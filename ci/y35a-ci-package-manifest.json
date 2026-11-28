@@ -91,6 +91,24 @@
     "runtime_qualified": false,
     "y35a_board_qualified": false
   },
+  "data_apfs_seed": {
+    "kind": "offline-ios12-data-apfs-seed",
+    "source_system_artifact_kind": "pinned-ios12-system-volume-source",
+    "source_path": "private/var",
+    "minimum_target_image_size": "2g",
+    "apfs_metadata_reserve_bytes": 536870912,
+    "minimum_free_percent": 10,
+    "capacity_rounding_bytes": 1073741824,
+    "partition_layout": "GPTSPUD",
+    "filesystem": "APFS",
+    "volume_name": "IOS12-DATA-SEED",
+    "metadata_round_trip_required": true,
+    "bootable": false,
+    "device_ready": false,
+    "device_run_allowed": false,
+    "runtime_qualified": false,
+    "y35a_board_qualified": false
+  },
   "dtc": {
     "repository": "https://github.com/dgibson/dtc.git",
     "commit": "2d10aa2afe35527728db30b35ec491ecb6959e5c"

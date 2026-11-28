@@ -22,6 +22,7 @@ on:
       - 'scripts/ci/build_y35a_tf_apfs_image.py'
       - 'scripts/ci/extract_y35a_stock_qcdt.py'
       - 'scripts/ci/build_y35a_system_apfs_control.py'
+      - 'scripts/ci/build_y35a_data_apfs_seed.py'
       - 'scripts/ci/verify_r208_fallback_v2_source.py'
       - 'scripts/ci/verify_r208_fallback_v3_source.py'
       - 'scripts/ci/build_y35a_qcdt.py'
@@ -56,6 +57,7 @@ on:
       - 'tests/test_y35a_tf_emmc_root_fallback_v3_patch.py'
       - 'tests/test_r208_native_kernel_gate.py'
       - 'tests/test_y35a_system_apfs_control.py'
+      - 'tests/test_y35a_data_apfs_seed.py'
   pull_request:
     paths:
       - '.github/workflows/y35a-ci-package.yml'
@@ -77,6 +79,7 @@ on:
       - 'scripts/ci/build_y35a_tf_apfs_image.py'
       - 'scripts/ci/extract_y35a_stock_qcdt.py'
       - 'scripts/ci/build_y35a_system_apfs_control.py'
+      - 'scripts/ci/build_y35a_data_apfs_seed.py'
       - 'scripts/ci/verify_r208_fallback_v2_source.py'
       - 'scripts/ci/verify_r208_fallback_v3_source.py'
       - 'scripts/ci/build_y35a_qcdt.py'
@@ -111,6 +114,7 @@ on:
       - 'tests/test_y35a_tf_emmc_root_fallback_v3_patch.py'
       - 'tests/test_r208_native_kernel_gate.py'
       - 'tests/test_y35a_system_apfs_control.py'
+      - 'tests/test_y35a_data_apfs_seed.py'
   workflow_dispatch:
     inputs:
       native_run_id:
@@ -168,6 +172,11 @@ on:
         required: false
         default: ''
         type: string
+      system_data_seed_only:
+        description: Build only an unqualified APFS seed from the pinned System private/var tree
+        required: false
+        default: false
+        type: boolean
       tf_apfs_run_id:
         description: Successful run that produced the exact stock-QCDT GPT/APFS TF intermediate
         required: false
@@ -262,7 +271,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Test package contracts
-        run: python -m unittest -v tests/test_ci_y35a_package.py tests/test_ci_native_input_prep.py tests/test_r208_storage_abi_contract.py tests/test_r208_tf_apfs_package_contract.py tests/test_y35a_tf_apfs_image.py tests/test_y35a_system_apfs_control.py tests/test_y35a_tf_emmc_root_fallback_v2_patch.py tests/test_y35a_tf_emmc_root_fallback_v3_patch.py tests/test_r208_native_kernel_gate.py tests/test_native_pack.py tests/test_y35a_tf_root_boot_package.py
+        run: python -m unittest -v tests/test_ci_y35a_package.py tests/test_ci_native_input_prep.py tests/test_r208_storage_abi_contract.py tests/test_r208_tf_apfs_package_contract.py tests/test_y35a_tf_apfs_image.py tests/test_y35a_system_apfs_control.py tests/test_y35a_data_apfs_seed.py tests/test_y35a_tf_emmc_root_fallback_v2_patch.py tests/test_y35a_tf_emmc_root_fallback_v3_patch.py tests/test_r208_native_kernel_gate.py tests/test_native_pack.py tests/test_y35a_tf_root_boot_package.py
       - name: Verify fallback v3 patch chain applies to exact XNU source
         run: python scripts/ci/verify_r208_fallback_v3_source.py --manifest ci/native-build-manifest.r208-fallback-v3.json --repo-root .
       - name: Validate R208 TF/APFS device-package design contract
@@ -1104,7 +1113,7 @@ jobs:
 
   system-root-apfs-control:
     needs: validate
-    if: github.event_name == 'workflow_dispatch' && inputs.system_root_run_id != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.system_root_run_id != '' && inputs.system_data_seed_only != true
     runs-on: macos-15
     timeout-minutes: 180
     steps:
@@ -1240,3 +1249,138 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+  data-apfs-seed:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && inputs.system_data_seed_only == true && inputs.system_root_run_id != ''
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.package_source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve exact System-source run and artifact for Data seed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.system_root_run_id }}
+          SOURCE_ARTIFACT_ID: ${{ inputs.system_root_artifact_id }}
+          SOURCE_ARTIFACT_DIGEST: ${{ inputs.system_root_artifact_digest }}
+          EXPECTED_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$SOURCE_ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          [[ "$SOURCE_ARTIFACT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh run view "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --json databaseId,workflowName,conclusion,headBranch,headSha \
+            > "$RUNNER_TEMP/data-system-source-run.json"
+          jq -e --arg id "$SOURCE_RUN_ID" --arg branch "$EXPECTED_BRANCH" '
+            .databaseId == ($id | tonumber)
+            and .workflowName == "Y35A CI RAM-boot package"
+            and .conclusion == "success"
+            and .headBranch == $branch
+            and (.headSha | test("^[0-9a-f]{40}$"))
+          ' "$RUNNER_TEMP/data-system-source-run.json" > /dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts" \
+            > "$RUNNER_TEMP/data-system-source-artifacts.json"
+          SOURCE_ARTIFACT_NAME="y35a-ios12-system-root-$SOURCE_RUN_ID"
+          jq -e --arg id "$SOURCE_ARTIFACT_ID" --arg digest "$SOURCE_ARTIFACT_DIGEST" \
+            --arg name "$SOURCE_ARTIFACT_NAME" --arg run "$SOURCE_RUN_ID" \
+            --arg sha "$(jq -r '.headSha' "$RUNNER_TEMP/data-system-source-run.json")" \
+            --arg branch "$EXPECTED_BRANCH" '
+            [.artifacts[] | select((.id|tostring) == $id and .name == $name
+              and .digest == $digest and .expired == false
+              and .workflow_run.id == ($run|tonumber)
+              and .workflow_run.head_sha == $sha
+              and .workflow_run.head_branch == $branch)] | length == 1
+          ' "$RUNNER_TEMP/data-system-source-artifacts.json" > /dev/null
+          jq -c --arg id "$SOURCE_ARTIFACT_ID" \
+            '[.artifacts[] | select((.id|tostring) == $id)][0]' \
+            "$RUNNER_TEMP/data-system-source-artifacts.json" > "$RUNNER_TEMP/data-system-source-artifact.json"
+      - name: Download exact System source for Data seed
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ inputs.system_root_artifact_id }}
+          run-id: ${{ inputs.system_root_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/data-system-source
+      - name: Build private/var APFS Data seed
+        env:
+          SOURCE_RUN_ID: ${{ inputs.system_root_run_id }}
+          SOURCE_ARTIFACT_ID: ${{ inputs.system_root_artifact_id }}
+          SOURCE_ARTIFACT_DIGEST: ${{ inputs.system_root_artifact_digest }}
+          SOURCE_BRANCH: ${{ github.ref_name }}
+          BUILDER_COMMIT: ${{ needs.validate.outputs.package_source_sha }}
+        run: |
+          set -euo pipefail
+          SOURCE="$RUNNER_TEMP/data-system-source/y35a-ios12-system-root-$SOURCE_RUN_ID"
+          OUT="$RUNNER_TEMP/y35a-ios12-data-seed.sparseimage"
+          python3 scripts/ci/build_y35a_data_apfs_seed.py \
+            --system-image "$SOURCE/system-root.dmg" \
+            --system-report "$SOURCE/system-root-source.json" \
+            --system-run-json "$RUNNER_TEMP/data-system-source-run.json" \
+            --system-artifact-json "$RUNNER_TEMP/data-system-source-artifact.json" \
+            --package-run-id "$SOURCE_RUN_ID" \
+            --package-commit "$(jq -r '.headSha' "$RUNNER_TEMP/data-system-source-run.json")" \
+            --system-artifact-id "$SOURCE_ARTIFACT_ID" \
+            --system-artifact-digest "$SOURCE_ARTIFACT_DIGEST" \
+            --expected-branch "$SOURCE_BRANCH" \
+            --builder-commit "$BUILDER_COMMIT" \
+            --manifest ci/y35a-ci-package-manifest.json \
+            --output "$OUT"
+          (cd "$RUNNER_TEMP" && shasum -a 256 -c y35a-ios12-data-apfs-seed.SHA256SUMS)
+          REPORT_SHA="$(shasum -a 256 "$OUT.json" | awk '{print $1}')"
+          jq -e --arg path "$(basename "$OUT.json")" --arg sha "$REPORT_SHA" \
+            '.schema_version == 1 and .report_path == $path and .report_sha256 == $sha' \
+            "$OUT.json.binding.json" > /dev/null
+          jq -e '
+            .status == "offline-ios12-data-apfs-seed-built"
+            and .candidate_kind == "pinned-j96ap-private-var-data-seed"
+            and .source_path == "private/var"
+            and .source_tree_sha256 == .target_tree_sha256
+            and .metadata_round_trip == "passed"
+            and .target_apfs_volume.uuid != null
+            and .gpt_apfs.partition_map_type == "GPT"
+            and .gpt_apfs.filesystem_type == "apfs"
+            and .qualification.data_seed_only == true
+            and .qualification.system_volume_included == false
+            and .qualification.y35a_board_qualified == false
+            and .qualification.root_mount_bound == false
+            and .qualification.bootable == false
+            and .qualification.device_run_allowed == false
+            and .qualification.runtime_qualified == false
+          ' "$OUT.json" > /dev/null
+          jq -e --arg source "$(jq -r '.source_tree_sha256' "$OUT.json")" \
+            --arg target "$(jq -r '.target_tree_sha256' "$OUT.json")" \
+            --arg entries "$(jq -r '.tree_metadata_manifest.entries_sha256' "$OUT.json")" \
+            '.source_tree_sha256 == $source and .target_tree_sha256 == $target
+             and .entries_sha256 == $entries and .entries_sha256 == .target_entries_sha256
+             and .entry_count > 0' \
+            "$OUT.tree-metadata.json" > /dev/null
+          {
+            echo "## iOS 12 Data APFS seed candidate"
+            echo
+            echo "Source package run: $SOURCE_RUN_ID"
+            echo "Source artifact ID: $SOURCE_ARTIFACT_ID"
+            echo "Source System SHA-256: $(jq -r '.source_system_artifact.system_image_sha256' "$OUT.json")"
+            echo "Data image SHA-256: $(shasum -a 256 "$OUT" | awk '{print $1}')"
+            echo "Data APFS volume UUID: $(jq -r '.target_apfs_volume.uuid' "$OUT.json")"
+            echo "Qualification: private/var seed only; no System/Data mount, Y35A, boot, or device qualification"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload private/var APFS Data seed candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: y35a-ios12-data-seed-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/y35a-ios12-data-seed.sparseimage
+            ${{ runner.temp }}/y35a-ios12-data-seed.sparseimage.json
+            ${{ runner.temp }}/y35a-ios12-data-seed.sparseimage.json.binding.json
+            ${{ runner.temp }}/y35a-ios12-data-seed.sparseimage.tree-metadata.json
+            ${{ runner.temp }}/y35a-ios12-data-apfs-seed.SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 6
