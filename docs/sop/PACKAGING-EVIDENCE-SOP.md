@@ -24,6 +24,7 @@
 3. 校验 build provenance 与 kernel SHA。
 4. 校验 linked order、symbol、marker owner、slot、offset、宽度和对齐。
 5. 校验 package manifest 的 kernel、entry、DT、boot args、rootfs、trustcache、container 和命令闭包。
+   Producer report、sidecar、API record 和 consumer 必须使用同一组 canonical 字段名；消费端不得猜测别名。每个跨阶段字段都要用生产端的真实 schema fixture 测试，负例需证明缺字段或错名字段会被拒绝。
 6. 校验 DT `source_type`。derived DT 必须包含原始来源和 derived 文件的双向 SHA。
 7. 校验 regular/clear probe 绑定 package 和 kernel，地址从 manifest 推导。
 8. 校验正对照和负对照。

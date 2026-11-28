@@ -142,7 +142,7 @@ def validate_data_seed_report(report: dict) -> None:
             or not isinstance(source.get("artifact_id"), int)
             or not re.fullmatch(r"[0-9a-f]{40}", str(source.get("head_sha", "")))
             or not re.fullmatch(r"sha256:[0-9a-f]{64}", str(source.get("artifact_digest", "")))
-            or not re.fullmatch(r"[0-9a-f]{64}", str(source.get("image_sha256", "")))
+            or not re.fullmatch(r"[0-9a-f]{64}", str(source.get("system_image_sha256", "")))
             or not re.fullmatch(r"[0-9a-f]{64}", str(source.get("source_report_sha256", "")))):
         raise ValueError("Data seed report does not bind the exact System-source artifact")
     image = report.get("target_image", {})

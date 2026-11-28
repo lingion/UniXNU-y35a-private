@@ -141,6 +141,13 @@ class DataApfsSeedContractTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source/target Data tree mismatch"):
             MODULE.validate_data_seed_report(report)
 
+    def test_seed_report_requires_the_canonical_system_image_hash_field(self):
+        report = self.report()
+        report["source_system_artifact"].pop("system_image_sha256")
+        report["source_system_artifact"]["image_sha256"] = "b" * 64
+        with self.assertRaisesRegex(ValueError, "exact System-source artifact"):
+            MODULE.validate_data_seed_report(report)
+
     def test_seed_report_rejects_y35a_or_boot_qualification(self):
         for field in ("y35a_board_qualified", "root_mount_bound", "bootable", "device_ready",
                       "device_run_allowed", "runtime_qualified"):

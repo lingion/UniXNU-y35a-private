@@ -33,6 +33,7 @@ For macOS root-tree metadata/content scans, retain xattr digests and file-conten
 3. Verify source commit, clean status, tree hash and ordered patch closure. Run `git apply --check` against the exact source tree.
 4. Verify build provenance, linked Mach-O and local disassembly. Check the actual instruction window, caller contract, marker codeword, owner, slot, offset, width and alignment.
 5. Verify package closure. Mark DT as `stock`, `derived` or `unknown`. A derived DT must include original source, extraction range, derived output and both hashes.
+5a. For cross-job package/report fields, use the producer's canonical JSON key names end-to-end. Contract tests must include a producer-shaped positive fixture and reject missing or alias-only fields; do not infer a field alias from a nearby manifest.
 6. Verify probe closure. Derive addresses from the current manifest. Reject copied addresses and old manifests.
 7. Verify positive and negative controls. A negative result without a working positive control remains unverified.
 8. Compute device permission from the complete contract. Never accept a runner-supplied permission override.

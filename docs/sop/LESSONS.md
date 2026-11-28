@@ -628,3 +628,13 @@
 - 证据：GitHub Actions run `46181992903`, job `validate`, step `Test package contracts`; exact failing tests were `test_contract_requires_nonbootable_single_data_seed_scope` and `test_private_var_source_rejects_symlink_components` in `tests/test_y35a_data_apfs_seed.py`.
 - 自动化入口：`scripts/ci/build_y35a_data_apfs_seed.py::validate_data_seed_contract`, `resolve_private_var_source`, `tests/test_y35a_data_apfs_seed.py`, and `.github/workflows/y35a-ci-package.yml` contract-test step.
 - 下一次触发：Any new output field checked through the normalized contract or any path-security error-message assertion.
+
+## L-2026-11-29-09 Consumer must read the producer's canonical System-image hash key
+
+- 现象：Data-seed Actions run `46182371056` on commit `388d61b24662b16fa405c20c6afd0432cf6265db` passed package validation and exact source artifact download, then built the APFS Data image and passed source/target tree metadata comparison. It failed before report output and upload in `validate_data_seed_report` with `Data seed report does not bind the exact System-source artifact`; no Data artifact was uploaded.
+- 根因：The report copied the validated producer binding, whose key is `system_image_sha256`, while the consumer validator looked for `image_sha256`. The producer/consumer contract used two names for the same digest.
+- 影响：The macOS APFS image and tree round-trip existed only on the Actions runner and were not published; no device or TF activity occurred.
+- 正确做法：Validate the producer's canonical `system_image_sha256` key and reject an alias-only `image_sha256` fixture. Cross-stage contract tests must model the actual producer report shape.
+- 证据：GitHub Actions run `46182371056`, job `data-apfs-seed`, step `Build private/var APFS Data seed`; traceback ends at `build_y35a_data_apfs_seed.py::validate_data_seed_report` after `build_data_seed` created the APFS image and compared the full source/target `private/var` tree hashes.
+- 自动化入口：`scripts/ci/build_y35a_data_apfs_seed.py::validate_data_seed_report`, `tests/test_y35a_data_apfs_seed.py::test_seed_report_requires_the_canonical_system_image_hash_field`, and package contract CI.
+- 下一次触发：Any cross-job report consumer that verifies source-artifact provenance or a producer-specific image hash.
