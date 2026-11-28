@@ -618,3 +618,13 @@
 跟进 validation run `46138718740`：123 项合同测试中仅 `test_mtime_restore_runs_privileged_script_with_source_manifest_records` 失败。修复代码路径不是失败点；测试误把嵌入 Python `-c` 脚本中的 `os.utime` 当成独立 argv 元素。应按 subprocess argv 契约检查 `command[3] == "-c"`，并在 `command[4]` 脚本文本中查 `os.utime`。APFS image control job skipped，因此该 run 没有给 metadata restore 提供运行证据。
 
 跟进 run `46139115066`：helper contract 已进入实际 System-control job，但 restore 在首个未记录路径上收到 `EPERM`，且当时 stderr 未输出 entry path，无法确定是哪类 APFS 条目受保护。下一个候选对 `EACCES/EPERM` 逐条收集 path/type/mtime/errno 后继续剩余恢复；所有非权限错误仍直接失败，随后全树 hash equality gate 仍为强制条件。该 run 没到 tree comparison，也没有 control artifact；只有下一次 CI 的 field samples 才能裁决剩余限制。
+
+## L-2026-11-29-08 New APFS Data-seed contracts must assert normalized fields and exact failure messages
+
+- 现象：GitHub Actions run `46181992903` on commit `ca3d2fad8d2f59511370c1ff6d25aa9c45ad9fd0` reached `Test package contracts` and ran 191 tests. The new Data-seed suite had one error (`KeyError: 'bootable'`) and one assertion failure for the private/var symlink rejection message; 189 tests passed and three pre-existing stock-input tests were skipped. All downstream build/package jobs were skipped, so no Data-seed image was produced.
+- 根因：The contract validator checked the unqualified `bootable` value but its normalized return object omitted that field; the unit test asserted the returned contract. The symlink behavior correctly rejected traversal, but the test's expected diagnostic text did not match the implementation message.
+- 影响：Only the Ubuntu package-validation job ran; the macOS Data-seed builder never started. The System-source and previous APFS-control artifacts remain separate inputs and this run produced no new artifact.
+- 正确做法：Return the validated nonbootable qualification fields in the normalized contract and use a precise, stable symlink-rejection message. Keep the source/target metadata equality gate and all qualification flags fail-closed.
+- 证据：GitHub Actions run `46181992903`, job `validate`, step `Test package contracts`; exact failing tests were `test_contract_requires_nonbootable_single_data_seed_scope` and `test_private_var_source_rejects_symlink_components` in `tests/test_y35a_data_apfs_seed.py`.
+- 自动化入口：`scripts/ci/build_y35a_data_apfs_seed.py::validate_data_seed_contract`, `resolve_private_var_source`, `tests/test_y35a_data_apfs_seed.py`, and `.github/workflows/y35a-ci-package.yml` contract-test step.
+- 下一次触发：Any new output field checked through the normalized contract or any path-security error-message assertion.

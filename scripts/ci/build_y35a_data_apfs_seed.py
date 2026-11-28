@@ -69,6 +69,10 @@ def validate_data_seed_contract(contract: dict) -> dict:
         "capacity_rounding_bytes": rounding,
         "partition_layout": contract["partition_layout"],
         "filesystem": contract["filesystem"],
+        "bootable": False,
+        "device_ready": False,
+        "device_run_allowed": False,
+        "runtime_qualified": False,
     }
 
 
@@ -112,7 +116,7 @@ def resolve_private_var_source(system_root: Path) -> Path:
         except FileNotFoundError as error:
             raise ValueError("pinned System source is missing private/var") from error
         if path.is_symlink() or not path.is_dir():
-            raise ValueError("private/var must resolve through real directories, without symlink traversal")
+            raise ValueError("private/var must not traverse a symlink; both path components must be real directories")
         try:
             path.resolve(strict=True).relative_to(system_root)
         except ValueError as error:
