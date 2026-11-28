@@ -52,7 +52,7 @@ class DataApfsSeedContractTest(unittest.TestCase):
                 "artifact_id": 15273247981,
                 "artifact_name": "y35a-ios12-system-root-46170560072",
                 "artifact_digest": "sha256:" + "a" * 64,
-                "image_sha256": "b" * 64,
+                "system_image_sha256": "b" * 64,
                 "source_report_sha256": "f" * 64,
             },
             "source_path": "private/var",

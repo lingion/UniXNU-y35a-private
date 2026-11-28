@@ -638,3 +638,13 @@
 - 证据：GitHub Actions run `46182371056`, job `data-apfs-seed`, step `Build private/var APFS Data seed`; traceback ends at `build_y35a_data_apfs_seed.py::validate_data_seed_report` after `build_data_seed` created the APFS image and compared the full source/target `private/var` tree hashes.
 - 自动化入口：`scripts/ci/build_y35a_data_apfs_seed.py::validate_data_seed_report`, `tests/test_y35a_data_apfs_seed.py::test_seed_report_requires_the_canonical_system_image_hash_field`, and package contract CI.
 - 下一次触发：Any cross-job report consumer that verifies source-artifact provenance or a producer-specific image hash.
+
+## L-2026-11-29-10 Positive fixtures must be renamed with their producer schema
+
+- 现象：Follow-up validation run `46183316855` on commit `ab6acb5f9cc50cf0ad4d1c93464c63f71867ad03` ran 192 tests and failed two errors plus six subtest assertions in the new Data-seed suite. The macOS Data-seed job was skipped.
+- 根因：The verifier fix changed its required key to the producer's `system_image_sha256`, but the shared positive report fixture still carried only `image_sha256`. The alias-only negative case then could not distinguish the old fixture from the intended negative input; qualification tests also failed before reaching their assertions.
+- 影响：No package artifact or Data-seed image was produced by this run; its failure was entirely in the Ubuntu contract-test step.
+- 正确做法：Update the positive fixture to the exact producer key, then mutate only that key for the alias-only negative fixture. Contract tests should preserve a valid base report so each negative case reaches its intended guard.
+- 证据：GitHub Actions run `46183316855`, job `validate`, step `Test package contracts`; the failing names were `test_seed_report_requires_source_tree_round_trip_and_unqualified_flags`, `test_seed_report_requires_the_canonical_system_image_hash_field`, and qualification subtests in `test_seed_report_rejects_y35a_or_boot_qualification`.
+- 自动化入口：`tests/test_y35a_data_apfs_seed.py::DataApfsSeedContractTest.report` and `test_seed_report_requires_the_canonical_system_image_hash_field`.
+- 下一次触发：Any producer-schema rename that changes a report validator's canonical field.
