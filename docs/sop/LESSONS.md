@@ -658,3 +658,13 @@
 - 证据：GitHub Actions run `46183649660`, job `data-apfs-seed`, step `Build private/var APFS Data seed`; emitted JSON had `source_tree_sha256=target_tree_sha256=6321b6ed4ac98bdd7355c78d8a2e00a6152c9cce8e13355371a92f2604fbe827`, and tree metadata had `tree_sha256=entries_sha256=target_entries_sha256` with 12,013 entries. All image/report/binding/metadata checksums passed before the workflow jq command exited 1.
 - 自动化入口：`scripts/ci/build_y35a_data_apfs_seed.py::validate_data_seed_tree_metadata`, `tests/test_y35a_data_apfs_seed.py::test_tree_metadata_uses_the_producer_tree_sha_field`, and the Data-seed workflow metadata jq gate.
 - 下一次触发：Any workflow-side JSON assertion that consumes a sidecar emitted by a package builder.
+
+## L-2026-11-29-12 GitHub CLI artifact downloads may stage large ZIPs on the internal disk
+
+- 现象：A read-only `gh run download 46173739478 --dir /Volumes/Portable/...` attempt created `/private/var/folders/.../gh-artifact.262205167.zip` on the internal disk; the file reached 1,015,021,568 bytes while the command was still running.
+- 根因：`gh run download` stages the Actions ZIP in its host temporary directory before extracting into `--dir`; the external destination does not redirect this intermediate.
+- 影响：The intended artifact inspection was incomplete. The process was interrupted, its exact temporary ZIP was unlinked, the Portable destination remained absent, and internal free space returned to 295 GiB. No downloaded bytes were accepted as verification.
+- 正确做法：Use Actions job/API summaries or a CI consumer to inspect large artifacts. Before any artifact download, inspect the actual process file descriptors and temp destination; do not assume `--dir` controls staging. Never retry the full download locally for these artifacts.
+- 证据：Process PID `46957` held TCP to local port 7890 and open FD `/private/var/folders/xc/g2dv0m8x6nz9knq3g4kc6rsw0000gn/T/gh-artifact.262205167.zip`; after Ctrl-C and `unlink`, `df -h /` reported 295 GiB available and `/Volumes/Portable/unixnu-artifact-46173739478` was absent.
+- 自动化入口：Manual artifact handling SOP and recovery workflow; continue to rely on Actions artifact API `size_in_bytes`/digest and CI-side report/checksum verification.
+- 下一次触发：Any `gh run download` or artifact API ZIP download whose output directory is on an external volume but uses a local CLI temp cache.

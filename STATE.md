@@ -1,23 +1,24 @@
 # UniXNU Y35A state
 
-Updated: 2026-11-28T03:06Z
-Goal: iOS 12.4.1 on Y35A. D1/D2/D3 remain IN_PROGRESS / NOT_MET; no verified Y35A iOS boot or interactive SpringBoard.
-Active branch: `codex/unixnu-ci-package-v2`, latest code commit `958df9b5dad9485a55d2beaeb19b1b75420a20e3`.
-Device: not queried or operated this turn. `device_run_allowed=false`; persistent writes: none.
-Local UniXNU builds/tests/static gates prohibited. `/Volumes/Mobile` remains forbidden; `/Volumes/Portable` used only for a 79 MB CI artifact sidecar inspection.
+Updated: 2026-11-28T20:29:55Z
+Goal: iOS 12.4.1 on vivo Y35A to launchd, then interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
+Active branch: `codex/unixnu-ci-package-v2`, HEAD `8332fc084e48c2a4930d0898fa020d7d61777f4e`.
+Repository visibility: PUBLIC, verified by GitHub API.
+Device: not queried or operated; `device_run_allowed=false`; persistent writes: none.
+Local UniXNU build/test/static gates forbidden. `/Volumes/Mobile` forbidden; `/Volumes/Portable` is temporary artifact staging only.
 
-## Current verified CI
+## Latest artifacts
 
-- Native run `46086948983` on commit `332843f94ee4eb5cb541a5b956f1c75ba3172eb8` passed build, linked verifier and kernel artifact contract. Kernel SHA-256 `ca948860a1e99542d2e4d8e45498a45ecbf1b454d64d672f124415504fdc0137`, 12,828,688 bytes. Artifact ID `15239965878`, digest `sha256:f388776022526f45628e1d7593adc247a97198eabfbc4a1dece5782402ab5578`.
-- Package run `46100598017` on `958df9b5dad9485a55d2beaeb19b1b75420a20e3` consumed that exact native artifact; validate and package jobs succeeded. TF/APFS intermediate and offline-control jobs were skipped because no stock-boot source path was supplied.
-- RAM diagnostic artifact `y35a-ramboot-46100598017`, ID `15245323039`, digest `sha256:4981c4c04afd0141afb6f3a0c69f8e4d03f74da94cefb97cc406ed0347a9fc4f`.
-- Root-tree artifact ID `15244974333`, digest `sha256:d3180a272f99da5cf9e36ee1add9e028ab2e396bb1c584bae3738be8fc12e55c`; single `root-tree.tar` artifact ID `15245193498`, digest `sha256:112df00c9b05ca97755c0c91d868c8c443b2607be5598d1849722a6372f31679`.
-- Full iOS 12.4.1 System-volume source artifact ID `15245028918`, digest `sha256:3a06bb3c3bc0364dd0ab83e921bda45c89390f1e9226db3118fabb1d5e08ae06`, artifact size 2,826,122,994 bytes. Its contained IPSW OS image is 2,826,117,884 bytes, SHA-256 `f740ff9931061a2adc10d7b1e766cbe907346f11180014fe8ee58a2f554a9880`.
-- Schema-2 source report binds `private/var`, `private/var/db`, and `private/var/mobile` as directories in the pinned j96ap/16G102 source. This is path metadata from a mounted source image; it does not prove writability, Y35A compatibility, or runtime mount. Apple introduced System/Data volume groups for iOS 13-era systems; do not make a paired group a prerequisite for the iOS 12.4.1 target. Legacy root initialization remains unverified.
+- Native run `46125102281` succeeded on `76304d84a0f8b8eaf10b7fa72b1b75a194444535`; kernel SHA-256 `bfc2eb28c0b7631e715ae2ad17ceffa90bee0ca764dd2c023168e16743049be7`; artifact ID `15255419295`, digest `sha256:efa6c3565398c15df69e603ffc3b1273e13cd0d4b2e520810ccd52f8d9d3fb20`.
+- Tracked stock boot: `evidence/y35a-20261102/stock-boot.img`, 67,108,864 bytes, expected full-image SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`. TF intermediate run `46171073681` passed QCDT extraction from this exact canonical path; artifact ID `15273349589`, digest `sha256:42a61eb341f50d56c8bf549df498a07524383599b6829a7ea0f7a562b2ed0f52`.
+- External-root diagnostic bundle run `46171304984` succeeded; artifact ID `15274281293`, digest `sha256:1bf7de3b519ce84639fdf9efb9f5b5c17d5b5650a12a6ef29f97ab38f55611da`; boot3 SHA-256 `6870b46e94f6aaa5be61592774a5d998508a581aeb9c7ef2ee19f4adfbf7aeb6`. Scope is 58-Mach-O launchd diagnostic; `bootable=false`, runtime unqualified, eMMC fallback unavailable.
+- Full-System APFS control run `46173739478` succeeded from System source run `46170560072` / artifact `15273247981` / digest `sha256:ebd79ae055dc2ea0fb18418411aac8e4363367064ee20ea6659dac5df7eb4dd5`. Artifact ID `15276971756`, digest `sha256:ae39f7a198c4a0720acbaba5dc1ae8dc82b318c892c448ab61b23ba3f29bd0cb`; internal image SHA-256 `fffe2679b29abd425ebfb62e2a2298414951822afbd086f4047a473cb655b6e5`, 6 GiB. System tree SHA-256 `b8b9fb2c173f3c29f603e39261de648060406bf3a7bd5bc4623398510d57832e`, 171,048 entries. Nonbootable, no Y35A/QCDT/root-selection/card/fallback qualification.
+- Data-seed run `46184569736` succeeded on `8332fc0`, consuming the exact System source artifact above. Data artifact ID `15278883359`, digest `sha256:1e8a07655ed3c8fc8e9b0e8ed5afbdc67eadfe9e9e3a1480cc5739c8f48bc121`; image SHA-256 `b66605c66bf250c080227872e044727529b022b4e313d70c00c9420c69b2207b`, APFS UUID `8B5798E3-8806-4BC1-9002-648B9D2A4D2F`, capacity 2 GiB. `/private/var` tree SHA-256 `6321b6ed4ac98bdd7355c78d8a2e00a6152c9cce8e13355371a92f2604fbe827`, source/target equal; 12,013 entries, 253,789,176 file bytes. It is a separate j96ap-derived seed, not combined or mount-qualified.
 
-## Blockers and next action
+## Current next step
 
-- No eligible stock PD1502A boot/QCDT bytes exist in the checked repository, artifact set, or official download sources. The original historical full boot image is recorded as exactly 67,108,864 bytes, SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`, but the file is missing. Third-party mirrors and derived DTS/QCDT are not acceptable substitutes.
-- CI now fails closed: the only stock intake path is tracked `evidence/y35a-20261102/stock-boot.img`; Actions checks the historical full-image hash, extracts QCDT from the Android header dt range, binds commit/path/offset/size/hash, then rechecks the original boot bytes in the APFS consumer.
-- Next code stage: add an offline-only GPT/APFS source-image control using the exact full System-volume artifact and clearly label the Y35A/boot/root-selection qualification as false; keep stock QCDT intake and production TF gate blocked on the original input.
-- Complete-system runtime, linked root selection/fallback, physical TF binding, probes, device boot, and SpringBoard remain unverified. Full partition backup and EDL/firehose recovery remain unverified; persistent boot/GPT writes stay prohibited.
+Combine System control artifact `15276971756` and Data seed artifact `15278883359` into a single GPT/APFS container with two distinct volumes; prove same-container relation, different UUIDs and both tree hashes in GitHub Actions. Then implement/verify XNU root selection and `/private/var` mount behavior plus eMMC fallback. No combined image or linked Data mount exists yet.
+
+Known gap: XNU root matching requires `boot-uuid-media`; a volume UUID alone does not prove IOMedia publication or `vfs_mountroot()` success. Full System source is iPad5,1/j96ap, not Y35A-qualified. Physical TF binding and all device boot evidence remain absent. Full partition backup/EDL recovery remain unverified; persistent GPT/boot writes prohibited.
+
+Artifact transfer note: a local `gh run download` attempt created a 1.0 GB temp ZIP on the internal SSD despite an external output directory. It was interrupted and its temp ZIP removed; no artifact download remains. Do not repeat locally.

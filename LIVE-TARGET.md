@@ -1,42 +1,34 @@
 # UniXNU 实时目标
 
-更新时间：2026-11-28。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可用。当前没有已验证的 Y35A iOS 启动或可交互 SpringBoard 证据，D1、D2、D3 均为 `IN_PROGRESS / NOT_MET`。
+更新时间：2026-11-28T20:29:55Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均未达成；没有当前候选的真机启动或 SpringBoard 证据。
 
 ## 最终验收
 
-- D1：同一精确镜像在 Y35A 上连续三次进入 launchd，每次稳定运行十分钟，并有绑定该镜像的新鲜现场证据。
-- D2：进入真实 SpringBoard，显示系统界面，触摸与实体按键可交互。
-- D3：完成项目目标定义的其余驱动和稳定性验收。
-- CI、离线包、完整 System-volume source artifact、derived-QCDT APFS control image 都是中间证据，不能替代设备验收。
+- D1：同一精确镜像在 Y35A 上连续三次进入 launchd，每次稳定运行十分钟，并有绑定镜像的新鲜证据。
+- D2：显示真实 SpringBoard 主屏幕，触摸和实体按键产生可观察响应。
+- D3：完成驱动矩阵的功能性验收。
+- CI、APFS 控制镜像、Data seed 和外置 root 诊断包都只是中间产物，不能替代真机验收。
 
-## 当前主线阶段：R208 CI 包与系统来源闭环
+## 当前阶段：System/Data APFS 镜像闭环
 
-所有 UniXNU 编译、测试、静态门禁、package/image 验证只在 GitHub Actions 执行。本机不运行 UniXNU build、测试或静态门禁；本轮未操作设备、TF、USB、fastboot、adb、串口或持久分区。`device_run_allowed=false`，无持久写入。
+所有 UniXNU 编译、测试、静态门禁、package/image 验证只在 GitHub Actions。本机未运行 UniXNU 构建或测试；本轮未操作设备、TF、USB、fastboot、adb、串口或持久分区。`device_run_allowed=false`，持久写入为零。仓库 `lingion/UniXNU-y35a-private` 维持 PUBLIC。
 
-Topic `codex/unixnu-ci-package-v2` 的精确 commit `332843f94ee4eb5cb541a5b956f1c75ba3172eb8` 已通过 native build run `46086948983`。Run 的 installhdrs、build、R208 static verifier、driver force-load 与 kernel artifact contract 全部成功。XNU 为 `494ffe1c29d37ca720c37328feb83069c9641b67`；fallback-v3 manifest SHA-256 为 `f967a2fe75a10c83ac8ec24d55284b1391d9c27bfb58514d42e5dcb30fbc1651`。Kernel SHA-256 为 `ca948860a1e99542d2e4d8e45498a45ecbf1b454d64d672f124415504fdc0137`，大小 `12,828,688` bytes。Native artifact `unixnu-kernel-46086948983` 的 ID 为 `15239965878`，digest 为 `sha256:f388776022526f45628e1d7593adc247a97198eabfbc4a1dece5782402ab5578`。这证明 CI 产出 hash-bound kernel，不证明其在设备上启动。
+当前 topic HEAD 为 `8332fc084e48c2a4930d0898fa020d7d61777f4e`。
 
-最新 package dispatch `46100598017` 在 commit `958df9b5dad9485a55d2beaeb19b1b75420a20e3` 成功，明确消费 native run `46086948983` / artifact `15239965878`，validate 与 package job 均实际成功。RAM-boot package artifact `y35a-ramboot-46100598017` 的 ID 为 `15245323039`，digest 为 `sha256:4981c4c04afd0141afb6f3a0c69f8e4d03f74da94cefb97cc406ed0347a9fc4f`。Root-tree artifact ID `15244974333`，digest `sha256:d3180a272f99da5cf9e36ee1add9e028ab2e396bb1c584bae3738be8fc12e55c`；单文件 `root-tree.tar` artifact ID `15245193498`，digest `sha256:112df00c9b05ca97755c0c91d868c8c443b2607be5598d1849722a6372f31679`。
-
-RAM package 明确为 `launchd-diagnostic-ramboot`，closure 有 58 个 Mach-O，SpringBoard 未包含，触摸未运行，`runtime_qualified=false`。包内 QCDT 来源为 derived DTS，不是 stock PD1502A QCDT；所以此 artifact 不是完整 iOS 系统包，也不是 TF/APFS 生产包或设备启动证据。
-
-本轮 package run `46100598017` 上传的 System-volume source artifact `y35a-ios12-system-root-46100598017`，ID `15245028918`，digest `sha256:3a06bb3c3bc0364dd0ab83e921bda45c89390f1e9226db3118fabb1d5e08ae06`，artifact 大小 `2,826,122,994` bytes。其内部 System image 为 `2,826,117,884` bytes，SHA-256 `f740ff9931061a2adc10d7b1e766cbe907346f11180014fe8ee58a2f554a9880`。Actions schema-2 handoff gate 验证 IPSW identity、GPT/APFS 和关键文件，并记录 `private/var`、`private/var/db`、`private/var/mobile` 在 pinned j96ap 12.4.1 源卷中均为目录。该卷从只读来源测得路径元数据，不能证明可写或已挂载到 Y35A。Apple 的 volume-group 机制适用于 iOS 13 及之后，因此不要把配对 System/Data volume 作为 iOS 12.4.1 必需条件；传统 root 初始化仍待核。
-
-## 未闭合门槛
-
-- pinned j96ap System source 中三个 `/private/var` 相关路径确实存在，但它是只读来源，Y35A 可写 root 与启动时初始化仍未证明。iOS 12.4.1 的 legacy 单根布局须按实际 IPSW/XNU 验证，不能沿用 iOS 13+ volume-group 假设。
-- 当前 RAM root 仍由 `scripts/stage-ios12-root.py` 的闭合清单产生 58-file launchd diagnostic tree，不是完整 System tree；单独的完整 System-volume DMG artifact 尚未进入可启动 root package 或 APFS TF image。
-- 可信 stock PD1502A QCDT 仍缺失。历史完整 stock boot 记录 SHA 为 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`、大小 `67,108,864` bytes，但原文件已缺失。新 CI intake 只接受精确文件 `evidence/y35a-20261102/stock-boot.img`，由 Actions 校验历史全镜像 SHA 后提取 QCDT；derived QCDT 不得冒充 stock。
-- fallback-v3 source candidate 已经过 exact XNU apply 与 native link/static gate，但尚无设备运行证据；stock QCDT、TF/APFS package、card binding 和真实 fallback 行为都未验证。source candidate 的 manifest 已独立于 production manifest。
-- 本次上传的 System-volume artifact 不包含 Y35A boot shim、stock QCDT、paired Data image、TF/GPT/APFS device image、root-selection 绑定或 probes。
+- Native run `46125102281` 在 commit `76304d84a0f8b8eaf10b7fa72b1b75a194444535` 成功，产出 kernel SHA-256 `bfc2eb28c0b7631e715ae2ad17ceffa90bee0ca764dd2c023168e16743049be7`，artifact ID `15255419295`，digest `sha256:efa6c3565398c15df69e603ffc3b1273e13cd0d4b2e520810ccd52f8d9d3fb20`。
+- Stock PD1502A boot 已被跟踪在 `evidence/y35a-20261102/stock-boot.img`，大小 67,108,864 bytes，历史全镜像 SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`。TF/APFS intermediate run `46171073681` 成功消费该路径并抽取 QCDT，artifact ID `15273349589`，digest `sha256:42a61eb341f50d56c8bf549df498a07524383599b6829a7ea0f7a562b2ed0f52`；这闭合 CI 中间输入来源，不等于物理卡绑定。
+- Package run `46171304984` 成功生成 external-root diagnostic bundle，artifact ID `15274281293`，digest `sha256:1bf7de3b519ce84639fdf9efb9f5b5c17d5b5650a12a6ef29f97ab38f55611da`。内含 boot3 SHA-256 `6870b46e94f6aaa5be61592774a5d998508a581aeb9c7ef2ee19f4adfbf7aeb6`，绑定 kernel `bfc2…49be7`、stock boot `92611f…fec012` 和 QCDT `4e717950…42c010`。产物仍为 58-Mach-O launchd diagnostic closure，`bootable=false`、`runtime_qualified=false`、`device_run_allowed=false`；eMMC root UUID 不可用，fallback 未验证。
+- Full-System APFS control run `46173739478` 在 commit `d9388f20531b2c8935f56b42382b259be17ea51f` 成功，消费 System-source run `46170560072` / artifact `15273247981` / digest `sha256:ebd79ae055dc2ea0fb18418411aac8e4363367064ee20ea6659dac5df7eb4dd5`。APFS control artifact ID `15276971756`，digest `sha256:ae39f7a198c4a0720acbaba5dc1ae8dc82b318c892c448ab61b23ba3f29bd0cb`，内部镜像 SHA-256 `fffe2679b29abd425ebfb62e2a2298414951822afbd086f4047a473cb655b6e5`，容量 6 GiB。System tree 171,048 entries、5,214,908,493 file bytes；source/target metadata-tree SHA-256 均为 `b8b9fb2c173f3c29f603e39261de648060406bf3a7bd5bc4623398510d57832e`。控制镜像明确不可启动、未绑定 Y35A/QCDT/root selection/card/fallback。
+- Data-seed run `46184569736` 在 commit `8332fc084e48c2a4930d0898fa020d7d61777f4e` 成功，精确消费 System-source artifact `15273247981`。Data seed artifact ID `15278883359`，digest `sha256:1e8a07655ed3c8fc8e9b0e8ed5afbdc67eadfe9e9e3a1480cc5739c8f48bc121`。内部 APFS image SHA-256 `b66605c66bf250c080227872e044727529b022b4e313d70c00c9420c69b2207b`，volume UUID `8B5798E3-8806-4BC1-9002-648B9D2A4D2F`，配置容量 2 GiB。它复制 `private/var` 的 12,013 entries、253,789,176 file bytes，源/目标 tree SHA-256 均为 `6321b6ed4ac98bdd7355c78d8a2e00a6152c9cce8e13355371a92f2604fbe827`，元数据往返和 GPT/APFS 检查通过。它是独立 Data seed，未与 System 合并，没有 XNU mount/UUID 绑定。
 
 ## 下一步
 
-1. 在 Actions 上创建完整 System-source 的 GPT/APFS 离线控制输入，验证文件树和只读/可写状态，不授予 bootable 或 Y35A 资格。
-2. 用户提供原始 stock boot 文件 `evidence/y35a-20261102/stock-boot.img`；必须精确为 `67,108,864` bytes、SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`，且来源为 PD1502A_A_1.18.0 的完整 boot 分区读回。CI 将从文件提取并绑定 QCDT。不得用 derived DTS 或第三方 ROM 代替。
-3. 将完整 root、stock QCDT、linked root selector/fallback、TF image 和 probes 闭合到 CI 哈希链；满足计划和既有门禁前不操作设备。
+建立一个 CI-only combined System+Data APFS image job，精确消费 System control artifact `15276971756` 和 Data seed artifact `15278883359`，在同一 GPT/APFS container 内生成两个独立 APFS volumes，并验证共享容器关系、不同 UUID 和两个 tree 的哈希。随后把两卷 UUID 接入候选 boot package，并在 pinned XNU 4903 中实现或绑定 `/private/var` 挂载路径、root selection 和 eMMC fallback。所有镜像仍标为离线候选，直到 linked gate、package/probe gate 和设备资格依次通过。
 
-## 持久化与恢复边界
+## 未闭合边界
 
-- GitHub Actions 是唯一 UniXNU 构建、测试、静态验证、package 和 hash-closure 环境。
-- `/Volumes/Portable` 只用于临时保存已下载 artifact 和证据；`/Volumes/Mobile` 保持禁止访问。
-- `device_run_allowed=false`；不写 TF、eMMC、GPT 或启动链。全分区备份和 EDL/firehose recovery 仍未验证，持久写入禁止。
+- XNU 4903 的 root matching 使用 `boot-uuid-media` IOMedia 资源；仅有 APFS volume 或 UUID 不证明目标驱动发布了正确资源或 `vfs_mountroot()` 成功。
+- 当前 full System source 来自 j96ap/iPad5,1 的 iOS 12.4.1/16G102；它不证明 Y35A 兼容。Data seed 来自该 System image 的 `/private/var`，不是设备 Data 分区读回。
+- external-root bundle 仍是 58-Mach-O diagnostic closure，不含完整可写 Data 方案；SpringBoard 不在当前 root closure，触摸未验证。
+- TF 卡尚未物理绑定；eMMC UUID/fallback runtime 未验证；全分区备份和 EDL/firehose 恢复仍未验证，持久分区和 GPT 写入禁止。
+- `/Volumes/Mobile` 禁止访问；`/Volumes/Portable` 只用于暂存 CI 下载产物。本轮曾发现 `gh run download` 将 1.0 GB 临时 ZIP 写入内置 `/private/var/folders`，已中止并删除该命令生成的临时文件，未留下下载物。
