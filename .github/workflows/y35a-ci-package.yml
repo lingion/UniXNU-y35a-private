@@ -1357,7 +1357,7 @@ jobs:
           jq -e --arg source "$(jq -r '.source_tree_sha256' "$OUT.json")" \
             --arg target "$(jq -r '.target_tree_sha256' "$OUT.json")" \
             --arg entries "$(jq -r '.tree_metadata_manifest.entries_sha256' "$OUT.json")" \
-            '.source_tree_sha256 == $source and .target_tree_sha256 == $target
+            '.tree_sha256 == $source and .target_tree_sha256 == $target
              and .entries_sha256 == $entries and .entries_sha256 == .target_entries_sha256
              and .entry_count > 0' \
             "$OUT.tree-metadata.json" > /dev/null

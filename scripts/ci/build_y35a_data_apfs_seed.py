@@ -171,6 +171,19 @@ def validate_data_seed_report(report: dict) -> None:
         raise ValueError("Data-seed qualification must remain unqualified")
 
 
+def validate_data_seed_tree_metadata(metadata: dict, report: dict) -> None:
+    entries = metadata.get("entries")
+    contract = report.get("tree_metadata_manifest", {})
+    if (not isinstance(entries, list) or not entries
+            or metadata.get("entry_count") != len(entries)
+            or metadata.get("tree_sha256") != report.get("source_tree_sha256")
+            or metadata.get("target_tree_sha256") != report.get("target_tree_sha256")
+            or metadata.get("entries_sha256") != contract.get("entries_sha256")
+            or metadata.get("entries_sha256") != metadata.get("target_entries_sha256")
+            or contract.get("target_entries_sha256") != metadata.get("target_entries_sha256")):
+        raise ValueError("Data-seed tree metadata does not match the source report")
+
+
 def _write_checksums(paths: list[Path], destination: Path) -> None:
     records = []
     for path in sorted(paths, key=lambda item: item.name):
@@ -393,6 +406,7 @@ def build_data_seed(system_image: Path, system_report_path: Path, output_image: 
                 "This Data seed is a separate APFS image, not combined with the System root image.",
             ],
         }
+        validate_data_seed_tree_metadata(tree_metadata, report)
         validate_data_seed_report(report)
         report_path = output_image.with_name(output_image.name + ".json")
         report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")

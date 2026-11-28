@@ -156,6 +156,26 @@ class DataApfsSeedContractTest(unittest.TestCase):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "must remain unqualified"):
                 MODULE.validate_data_seed_report(report)
 
+    def test_tree_metadata_uses_the_producer_tree_sha_field(self):
+        report = self.report()
+        entries = [{"path": ".", "type": "directory"}]
+        manifest = {
+            "tree_sha256": "c" * 64,
+            "target_tree_sha256": "c" * 64,
+            "entries_sha256": "e" * 64,
+            "target_entries_sha256": "e" * 64,
+            "entry_count": 1,
+            "entries": entries,
+        }
+        report["tree_metadata_manifest"] = {
+            "entries_sha256": "e" * 64,
+            "target_entries_sha256": "e" * 64,
+        }
+        MODULE.validate_data_seed_tree_metadata(manifest, report)
+        manifest["source_tree_sha256"] = manifest.pop("tree_sha256")
+        with self.assertRaisesRegex(ValueError, "tree metadata does not match"):
+            MODULE.validate_data_seed_tree_metadata(manifest, report)
+
     def test_workflow_has_an_independent_data_seed_dispatch_path(self):
         workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
         self.assertIn("system_data_seed_only:", workflow)
@@ -164,6 +184,8 @@ class DataApfsSeedContractTest(unittest.TestCase):
         self.assertIn("y35a-ios12-data-seed-${{ github.run_id }}", workflow)
         self.assertIn("inputs.system_data_seed_only != true", workflow)
         self.assertIn("compression-level: 6", workflow)
+        self.assertIn(".tree_sha256 == $source", workflow)
+        self.assertNotIn(".source_tree_sha256 == $source", workflow)
 
 if __name__ == "__main__":
     unittest.main()

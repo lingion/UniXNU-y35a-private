@@ -648,3 +648,13 @@
 - 证据：GitHub Actions run `46183316855`, job `validate`, step `Test package contracts`; the failing names were `test_seed_report_requires_source_tree_round_trip_and_unqualified_flags`, `test_seed_report_requires_the_canonical_system_image_hash_field`, and qualification subtests in `test_seed_report_rejects_y35a_or_boot_qualification`.
 - 自动化入口：`tests/test_y35a_data_apfs_seed.py::DataApfsSeedContractTest.report` and `test_seed_report_requires_the_canonical_system_image_hash_field`.
 - 下一次触发：Any producer-schema rename that changes a report validator's canonical field.
+
+## L-2026-11-29-11 Workflow must read the Data-seed tree manifest's canonical key
+
+- 现象：Data-seed run `46183649660` created the APFS image, verified the full 12,013-entry source/target tree SHA equality, checked GPT/APFS identity, and passed all four `SHA256SUMS` entries. It then failed in the workflow's post-build `jq` tree-sidecar gate before artifact upload.
+- 根因：The builder emits the canonical source tree digest as `tree_sha256`, matching the system APFS-control manifest schema. The new workflow queried nonexistent `source_tree_sha256`, so its gate rejected the valid report despite matching source and target hashes.
+- 影响：The sparseimage and sidecars remained only on the Actions runner; run `46183649660` has no Data-seed artifact. No device or TF operation occurred.
+- 正确做法：Compare report `.source_tree_sha256` to sidecar `.tree_sha256`, compare `.target_tree_sha256`, and bind `entries_sha256` to both source and target entries. Add a fixture test using the exact producer sidecar fields and reject alias-only fields.
+- 证据：GitHub Actions run `46183649660`, job `data-apfs-seed`, step `Build private/var APFS Data seed`; emitted JSON had `source_tree_sha256=target_tree_sha256=6321b6ed4ac98bdd7355c78d8a2e00a6152c9cce8e13355371a92f2604fbe827`, and tree metadata had `tree_sha256=entries_sha256=target_entries_sha256` with 12,013 entries. All image/report/binding/metadata checksums passed before the workflow jq command exited 1.
+- 自动化入口：`scripts/ci/build_y35a_data_apfs_seed.py::validate_data_seed_tree_metadata`, `tests/test_y35a_data_apfs_seed.py::test_tree_metadata_uses_the_producer_tree_sha_field`, and the Data-seed workflow metadata jq gate.
+- 下一次触发：Any workflow-side JSON assertion that consumes a sidecar emitted by a package builder.
