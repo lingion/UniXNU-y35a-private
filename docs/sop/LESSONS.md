@@ -748,3 +748,13 @@
 - 证据：Process PID `46957` held TCP to local port 7890 and open FD `/private/var/folders/xc/g2dv0m8x6nz9knq3g4kc6rsw0000gn/T/gh-artifact.262205167.zip`; after Ctrl-C and `unlink`, `df -h /` reported 295 GiB available and `/Volumes/Portable/unixnu-artifact-46173739478` was absent.
 - 自动化入口：Manual artifact handling SOP and recovery workflow; continue to rely on Actions artifact API `size_in_bytes`/digest and CI-side report/checksum verification.
 - 下一次触发：Any `gh run download` or artifact API ZIP download whose output directory is on an external volume but uses a local CLI temp cache.
+
+## L-2026-11-29-13 Same-workflow consumers cannot require the parent run conclusion
+
+- 现象：Combined producer job in run `46256618481` completed successfully and uploaded artifact ID `15309955036` with digest `sha256:e607c5825a100202097c9f1fbada10fb2ccce006c821af3c0ad535fa76bc0681`, while the same-run `combined-root-control` consumer failed before downloading it. The resolver was entered while the parent workflow was still running.
+- 根因：The consumer queried its own parent run and required top-level `.conclusion == "success"`. A workflow cannot have a successful top-level conclusion while one of its downstream jobs is executing, so the resolver rejected a valid in-progress parent run even though both required upstream jobs had already succeeded.
+- 影响：The combined System/Data image was produced and hash-bound, but the same-run provenance consumer did not run and no root-control artifact was emitted. No device or TF operation occurred.
+- 正确做法：For a same-workflow downstream consumer, verify the run ID, branch, head SHA, and the exact required upstream job conclusions. Do not require the parent run's final conclusion until all downstream jobs have finished. Keep artifact name, ID, digest, and workflow-run identity checks fail-closed.
+- 证据：Actions run `46256618481`, jobs `package=success`, `combined-system-data-apfs=success`, `combined-root-control=failure`; resolver step exited 1 at the parent-run jq assertion. Artifact API later listed `y35a-combined-system-data-apfs-46256618481` as ID `15309955036` with the digest above.
+- 自动化入口：`.github/workflows/y35a-ci-package.yml` same-run resolver and `tests/test_y35a_combined_root_control.py::test_same_run_resolver_does_not_require_parent_run_conclusion`.
+- 下一次触发：Any CI job that consumes artifacts from its own still-running workflow run.

@@ -24,6 +24,15 @@ class CombinedRootControlContractTest(unittest.TestCase):
         self.assertIn("y35a-ramboot-${{ github.run_id }}", workflow)
         self.assertIn("y35a-combined-root-control-${{ github.run_id }}", workflow)
 
+    def test_same_run_resolver_does_not_require_parent_run_conclusion(self):
+        workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
+        resolver_start = workflow.index("- name: Resolve same-run package and combined artifacts")
+        resolver_end = workflow.index("- name: Download exact same-run package and combined image", resolver_start)
+        resolver = workflow[resolver_start:resolver_end]
+        self.assertNotIn('and .conclusion == "success"', resolver)
+        self.assertIn('select(.name == "package" and .conclusion == "success")', resolver)
+        self.assertIn('select(.name == "combined-system-data-apfs" and .conclusion == "success")', resolver)
+
 
 if __name__ == "__main__":
     unittest.main()

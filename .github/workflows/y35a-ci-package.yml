@@ -1605,7 +1605,6 @@ jobs:
           jq -e --arg id "$RUN_ID" --arg sha "$HEAD_SHA" --arg branch "$BRANCH" '
             .databaseId == ($id|tonumber)
             and .workflowName == "Y35A CI RAM-boot package"
-            and .conclusion == "success"
             and .headSha == $sha and .headBranch == $branch
             and ([.jobs[]|select(.name == "package" and .conclusion == "success")]|length) == 1
             and ([.jobs[]|select(.name == "combined-system-data-apfs" and .conclusion == "success")]|length) == 1
