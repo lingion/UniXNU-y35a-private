@@ -109,6 +109,20 @@
     "runtime_qualified": false,
     "y35a_board_qualified": false
   },
+  "combined_system_data_apfs": {
+    "kind": "offline-ios12-combined-system-data-apfs",
+    "system_volume_name": "IOS12-SYSTEM-CONTROL",
+    "data_volume_name": "IOS12-DATA-SEED",
+    "partition_layout": "GPTSPUD",
+    "filesystem": "APFS",
+    "metadata_round_trip_required": true,
+    "bootable": false,
+    "device_ready": false,
+    "device_run_allowed": false,
+    "runtime_qualified": false,
+    "root_mount_bound": false,
+    "physical_card_binding": "pending"
+  },
   "dtc": {
     "repository": "https://github.com/dgibson/dtc.git",
     "commit": "2d10aa2afe35527728db30b35ec491ecb6959e5c"

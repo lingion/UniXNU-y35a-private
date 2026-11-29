@@ -23,6 +23,7 @@ on:
       - 'scripts/ci/extract_y35a_stock_qcdt.py'
       - 'scripts/ci/build_y35a_system_apfs_control.py'
       - 'scripts/ci/build_y35a_data_apfs_seed.py'
+      - 'scripts/ci/build_y35a_combined_apfs.py'
       - 'scripts/ci/verify_r208_fallback_v2_source.py'
       - 'scripts/ci/verify_r208_fallback_v3_source.py'
       - 'scripts/ci/build_y35a_qcdt.py'
@@ -58,6 +59,7 @@ on:
       - 'tests/test_r208_native_kernel_gate.py'
       - 'tests/test_y35a_system_apfs_control.py'
       - 'tests/test_y35a_data_apfs_seed.py'
+      - 'tests/test_y35a_combined_apfs.py'
   pull_request:
     paths:
       - '.github/workflows/y35a-ci-package.yml'
@@ -80,6 +82,7 @@ on:
       - 'scripts/ci/extract_y35a_stock_qcdt.py'
       - 'scripts/ci/build_y35a_system_apfs_control.py'
       - 'scripts/ci/build_y35a_data_apfs_seed.py'
+      - 'scripts/ci/build_y35a_combined_apfs.py'
       - 'scripts/ci/verify_r208_fallback_v2_source.py'
       - 'scripts/ci/verify_r208_fallback_v3_source.py'
       - 'scripts/ci/build_y35a_qcdt.py'
@@ -115,6 +118,7 @@ on:
       - 'tests/test_r208_native_kernel_gate.py'
       - 'tests/test_y35a_system_apfs_control.py'
       - 'tests/test_y35a_data_apfs_seed.py'
+      - 'tests/test_y35a_combined_apfs.py'
   workflow_dispatch:
     inputs:
       native_run_id:
@@ -177,6 +181,21 @@ on:
         required: false
         default: false
         type: boolean
+      combined_system_data_only:
+        description: Build an unqualified combined System/Data GPT/APFS candidate from exact CI artifacts
+        required: false
+        default: false
+        type: boolean
+      combined_system_run_id:
+        description: Run containing the System APFS control artifact
+        required: false
+        default: ''
+        type: string
+      combined_data_run_id:
+        description: Run containing the private-var Data seed artifact
+        required: false
+        default: ''
+        type: string
       tf_apfs_run_id:
         description: Successful run that produced the exact stock-QCDT GPT/APFS TF intermediate
         required: false
@@ -271,13 +290,26 @@ jobs:
         with:
           python-version: '3.12'
       - name: Test package contracts
-        run: python -m unittest -v tests/test_ci_y35a_package.py tests/test_ci_native_input_prep.py tests/test_r208_storage_abi_contract.py tests/test_r208_tf_apfs_package_contract.py tests/test_y35a_tf_apfs_image.py tests/test_y35a_system_apfs_control.py tests/test_y35a_data_apfs_seed.py tests/test_y35a_tf_emmc_root_fallback_v2_patch.py tests/test_y35a_tf_emmc_root_fallback_v3_patch.py tests/test_r208_native_kernel_gate.py tests/test_native_pack.py tests/test_y35a_tf_root_boot_package.py
+        run: python -m unittest -v tests/test_ci_y35a_package.py tests/test_ci_native_input_prep.py tests/test_r208_storage_abi_contract.py tests/test_r208_tf_apfs_package_contract.py tests/test_y35a_tf_apfs_image.py tests/test_y35a_system_apfs_control.py tests/test_y35a_data_apfs_seed.py tests/test_y35a_combined_apfs.py tests/test_y35a_tf_emmc_root_fallback_v2_patch.py tests/test_y35a_tf_emmc_root_fallback_v3_patch.py tests/test_r208_native_kernel_gate.py tests/test_native_pack.py tests/test_y35a_tf_root_boot_package.py
       - name: Verify fallback v3 patch chain applies to exact XNU source
         run: python scripts/ci/verify_r208_fallback_v3_source.py --manifest ci/native-build-manifest.r208-fallback-v3.json --repo-root .
       - name: Validate R208 TF/APFS device-package design contract
         run: |
           python3 scripts/y35a/verify_r208_tf_apfs_package_contract.py \
             --contract ci/manifests/r208-tf-apfs-package-contract.json
+      - name: Reject mutually exclusive APFS modes
+        env:
+          SYSTEM_DATA_SEED_ONLY: ${{ inputs.system_data_seed_only }}
+          COMBINED_SYSTEM_DATA_ONLY: ${{ inputs.combined_system_data_only }}
+        run: |
+          set -euo pipefail
+          modes=0
+          [[ "$SYSTEM_DATA_SEED_ONLY" == "true" ]] && modes=$((modes + 1))
+          [[ "$COMBINED_SYSTEM_DATA_ONLY" == "true" ]] && modes=$((modes + 1))
+          if (( modes > 1 )); then
+            echo "system_data_seed_only and combined_system_data_only are mutually exclusive" >&2
+            exit 1
+          fi
       - name: Resolve package source SHA
         id: package_source
         env:
@@ -1384,3 +1416,124 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 6
+
+  combined-system-data-apfs:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && inputs.combined_system_data_only == true
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.package_source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve exact System and Data artifacts
+        id: combined_artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYSTEM_RUN_ID: ${{ inputs.combined_system_run_id }}
+          DATA_RUN_ID: ${{ inputs.combined_data_run_id }}
+          EXPECTED_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          for value in "$SYSTEM_RUN_ID" "$DATA_RUN_ID"; do [[ "$value" =~ ^[0-9]+$ ]]; done
+          gh run view "$SYSTEM_RUN_ID" --repo "$GITHUB_REPOSITORY" --json databaseId,workflowName,conclusion,headBranch,headSha,jobs > "$RUNNER_TEMP/combined-system-run.json"
+          gh run view "$DATA_RUN_ID" --repo "$GITHUB_REPOSITORY" --json databaseId,workflowName,conclusion,headBranch,headSha,jobs > "$RUNNER_TEMP/combined-data-run.json"
+          jq -e --arg id "$SYSTEM_RUN_ID" --arg branch "$EXPECTED_BRANCH" '
+            .databaseId == ($id|tonumber) and .workflowName == "Y35A CI RAM-boot package" and .conclusion == "success" and .headBranch == $branch
+            and ([.jobs[]|select(.name == "system-root-apfs-control" and .conclusion == "success")]|length) == 1
+          ' "$RUNNER_TEMP/combined-system-run.json" > /dev/null
+          jq -e --arg id "$DATA_RUN_ID" --arg branch "$EXPECTED_BRANCH" '
+            .databaseId == ($id|tonumber) and .workflowName == "Y35A CI RAM-boot package" and .conclusion == "success" and .headBranch == $branch
+            and ([.jobs[]|select(.name == "data-apfs-seed" and .conclusion == "success")]|length) == 1
+          ' "$RUNNER_TEMP/combined-data-run.json" > /dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SYSTEM_RUN_ID/artifacts" > "$RUNNER_TEMP/combined-system-artifacts.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DATA_RUN_ID/artifacts" > "$RUNNER_TEMP/combined-data-artifacts.json"
+          SYSTEM_SHA="$(jq -r '.headSha' "$RUNNER_TEMP/combined-system-run.json")"
+          DATA_SHA="$(jq -r '.headSha' "$RUNNER_TEMP/combined-data-run.json")"
+          SYSTEM_ARTIFACT_NAME="y35a-system-root-apfs-control-$SYSTEM_RUN_ID"
+          DATA_ARTIFACT_NAME="y35a-ios12-data-seed-$DATA_RUN_ID"
+          SYSTEM_MATCHES="$(jq -c --arg name "$SYSTEM_ARTIFACT_NAME" --arg run "$SYSTEM_RUN_ID" --arg sha "$SYSTEM_SHA" --arg branch "$EXPECTED_BRANCH" '
+            [.artifacts[]|select(.name==$name and .expired==false and .workflow_run.id==($run|tonumber) and .workflow_run.head_sha==$sha and .workflow_run.head_branch==$branch)]
+          ' "$RUNNER_TEMP/combined-system-artifacts.json")"
+          DATA_MATCHES="$(jq -c --arg name "$DATA_ARTIFACT_NAME" --arg run "$DATA_RUN_ID" --arg sha "$DATA_SHA" --arg branch "$EXPECTED_BRANCH" '
+            [.artifacts[]|select(.name==$name and .expired==false and .workflow_run.id==($run|tonumber) and .workflow_run.head_sha==$sha and .workflow_run.head_branch==$branch)]
+          ' "$RUNNER_TEMP/combined-data-artifacts.json")"
+          test "$(jq 'length' <<< "$SYSTEM_MATCHES")" = 1
+          test "$(jq 'length' <<< "$DATA_MATCHES")" = 1
+          SYSTEM_ARTIFACT_ID="$(jq -r '.[0].id' <<< "$SYSTEM_MATCHES")"
+          SYSTEM_ARTIFACT_DIGEST="$(jq -r '.[0].digest' <<< "$SYSTEM_MATCHES")"
+          DATA_ARTIFACT_ID="$(jq -r '.[0].id' <<< "$DATA_MATCHES")"
+          DATA_ARTIFACT_DIGEST="$(jq -r '.[0].digest' <<< "$DATA_MATCHES")"
+          for value in "$SYSTEM_ARTIFACT_ID" "$DATA_ARTIFACT_ID"; do [[ "$value" =~ ^[0-9]+$ ]]; done
+          for value in "$SYSTEM_ARTIFACT_DIGEST" "$DATA_ARTIFACT_DIGEST"; do [[ "$value" =~ ^sha256:[0-9a-f]{64}$ ]]; done
+          jq -c '.[0]' <<< "$SYSTEM_MATCHES" > "$RUNNER_TEMP/combined-system-artifact.json"
+          jq -c '.[0]' <<< "$DATA_MATCHES" > "$RUNNER_TEMP/combined-data-artifact.json"
+          {
+            echo "system_artifact_id=$SYSTEM_ARTIFACT_ID"
+            echo "system_artifact_digest=$SYSTEM_ARTIFACT_DIGEST"
+            echo "data_artifact_id=$DATA_ARTIFACT_ID"
+            echo "data_artifact_digest=$DATA_ARTIFACT_DIGEST"
+          } >> "$GITHUB_OUTPUT"
+      - name: Download exact System control and Data seed artifacts
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.combined_artifacts.outputs.system_artifact_id }}
+          run-id: ${{ inputs.combined_system_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/combined-system
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.combined_artifacts.outputs.data_artifact_id }}
+          run-id: ${{ inputs.combined_data_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/combined-data
+      - name: Build combined System/Data GPT/APFS image
+        env:
+          SYSTEM_RUN_ID: ${{ inputs.combined_system_run_id }}
+          SYSTEM_ARTIFACT_ID: ${{ steps.combined_artifacts.outputs.system_artifact_id }}
+          SYSTEM_ARTIFACT_DIGEST: ${{ steps.combined_artifacts.outputs.system_artifact_digest }}
+          DATA_RUN_ID: ${{ inputs.combined_data_run_id }}
+          DATA_ARTIFACT_ID: ${{ steps.combined_artifacts.outputs.data_artifact_id }}
+          DATA_ARTIFACT_DIGEST: ${{ steps.combined_artifacts.outputs.data_artifact_digest }}
+          EXPECTED_BRANCH: ${{ github.ref_name }}
+          BUILDER_COMMIT: ${{ needs.validate.outputs.package_source_sha }}
+        run: |
+          set -euo pipefail
+          SYSTEM_ROOT="$RUNNER_TEMP/combined-system"
+          DATA_ROOT="$RUNNER_TEMP/combined-data"
+          python3 scripts/ci/build_y35a_combined_apfs.py \
+            --system-image "$SYSTEM_ROOT/y35a-system-root-apfs-control.dmg" \
+            --system-report "$SYSTEM_ROOT/y35a-system-root-apfs-control.dmg.json" \
+            --system-tree "$SYSTEM_ROOT/y35a-system-root-apfs-control.dmg.tree-metadata.json" \
+            --system-checksums "$SYSTEM_ROOT/y35a-system-root-apfs-control.SHA256SUMS" \
+            --data-image "$DATA_ROOT/y35a-ios12-data-seed.sparseimage" \
+            --data-report "$DATA_ROOT/y35a-ios12-data-seed.sparseimage.json" \
+            --data-tree "$DATA_ROOT/y35a-ios12-data-seed.sparseimage.tree-metadata.json" \
+            --data-checksums "$DATA_ROOT/y35a-ios12-data-apfs-seed.SHA256SUMS" \
+            --system-run-json "$RUNNER_TEMP/combined-system-run.json" \
+            --system-artifact-json "$RUNNER_TEMP/combined-system-artifact.json" \
+            --data-run-json "$RUNNER_TEMP/combined-data-run.json" \
+            --data-artifact-json "$RUNNER_TEMP/combined-data-artifact.json" \
+            --system-run-id "$SYSTEM_RUN_ID" --system-artifact-id "$SYSTEM_ARTIFACT_ID" --system-artifact-digest "$SYSTEM_ARTIFACT_DIGEST" \
+            --data-run-id "$DATA_RUN_ID" --data-artifact-id "$DATA_ARTIFACT_ID" --data-artifact-digest "$DATA_ARTIFACT_DIGEST" \
+            --expected-branch "$EXPECTED_BRANCH" --builder-commit "$BUILDER_COMMIT" \
+            --manifest ci/y35a-ci-package-manifest.json \
+            --output "$RUNNER_TEMP/y35a-combined-system-data-apfs.dmg"
+          (cd "$RUNNER_TEMP" && shasum -a 256 -c y35a-combined-system-data-apfs.SHA256SUMS)
+          jq -e '(.status == "offline-ios12-combined-system-data-apfs-built" and .qualification.bootable == false and .qualification.device_run_allowed == false and .qualification.root_mount_bound == false and .volumes.system.uuid != .volumes.data.uuid and .shared_container_relation.container_uuid != null and (.shared_container_relation.physical_stores|length == 1))' "$RUNNER_TEMP/y35a-combined-system-data-apfs.dmg.json" > /dev/null
+      - name: Upload combined System/Data APFS candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: y35a-combined-system-data-apfs-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/y35a-combined-system-data-apfs.dmg
+            ${{ runner.temp }}/y35a-combined-system-data-apfs.dmg.json
+            ${{ runner.temp }}/y35a-combined-system-data-apfs.dmg.json.binding.json
+            ${{ runner.temp }}/y35a-combined-system-data-apfs.SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
