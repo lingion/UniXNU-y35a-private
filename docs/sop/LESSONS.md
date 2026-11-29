@@ -719,6 +719,16 @@
 - 自动化入口：`scripts/ci/build_y35a_combined_apfs.py::_restore_system_entry_ownership` and the combined APFS job.
 - 下一次触发：Any APFS metadata diagnostic that performs a second stat after a protected-entry mutation fails.
 
+## L-2026-11-29-09 combined System ownership requires enableOwnership on the target volume
+
+- 现象：Combined run `46246904415` reached the full System tree diff. The only ownership-restore exception was the protected HFS metadata entry, but 171,044 GID and 159,082 UID differences remained across ordinary System paths; the two remaining missing paths were `private/var/root/Library` and `private/var/root/Library/Preferences`.
+- 根因：The combined builder enabled APFS ownership on the target Data volume but never enabled it on the mounted target System volume. Per-entry `chown` therefore could not change the runner-mapped ownership for normal System entries.
+- 影响：The strict System tree gate failed and no combined artifact was uploaded. The diff proves the failure is a target-volume ownership mode issue, while the two missing source directories remain a separate path restoration check.
+- 正确做法：Call `sudo -n diskutil enableOwnership <combined-system-device>` immediately after mounting the target System volume and before restoring metadata. Keep the protected-entry diagnostic and strict tree comparison in place; do not normalize UID/GID fields away.
+- 证据：Actions run `46246904415`, diagnostic artifact `y35a-combined-system-diagnostics-46246904415`; `changed_field_counts` reports `gid=171044`, `uid=159082`, and `ownership_restore_exceptions` contains only `.HFS+ Private Directory Data\r`.
+- 自动化入口：`scripts/ci/build_y35a_combined_apfs.py`, `tests/test_y35a_combined_apfs.py`, and the combined APFS workflow.
+- 下一步触发：Any combined APFS System/Data build that restores ownership after adding a second volume.
+
 ## L-2026-11-29-12 GitHub CLI artifact downloads may stage large ZIPs on the internal disk
 
 - 现象：A read-only `gh run download 46173739478 --dir /Volumes/Portable/...` attempt created `/private/var/folders/.../gh-artifact.262205167.zip` on the internal disk; the file reached 1,015,021,568 bytes while the command was still running.

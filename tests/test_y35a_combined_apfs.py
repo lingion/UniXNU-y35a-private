@@ -103,6 +103,7 @@ class CombinedApfsContractTest(unittest.TestCase):
         self.assertIn("verify_artifact_checksums(", source)
         self.assertIn("_restore_system_entry_ownership(", source)
         self.assertIn("restore_target_directory_and_entry_mtimes(system_mount, system_source_tree)", source)
+        self.assertIn('diskutil", "enableOwnership", combined_system_device', source)
         self.assertIn("diff[\"ownership_restore_exceptions\"] = system_ownership_restore_exceptions", source)
         self.assertIn("if error.errno != errno.EPERM:", source)
 

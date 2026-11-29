@@ -557,6 +557,7 @@ def build_combined_image(system_image: Path, system_report_path: Path,
             raise ValueError("combined APFS volumes have no device identifiers")
         _mount_volume(combined_system_device, system_mount)
         mounted.append(system_mount)
+        run_checked(["sudo", "-n", "diskutil", "enableOwnership", combined_system_device])
         data_attach_bytes = run_checked(
             ["hdiutil", "attach", "-readonly", "-nobrowse", "-nomount", "-plist", str(data_image)],
             text=False,
