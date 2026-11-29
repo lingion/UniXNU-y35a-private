@@ -122,7 +122,7 @@
     "tag": "xnu-4903.270.47"
   },
   "source_files": {
-    "ci/native-build-manifest.r208.json": "4121811ccd395de51cc67f2e8c64eb175fa0f43c79bb1cf9847356fff7056351",
+    "ci/native-build-manifest.r208.json": "e44ba8c8cfbb9d4c8b6764575e56e8f98173c031a86e08a58d4d88e11f2c05f0",
     "components.toml": "abc2efe231e7903dceaf3889b3f329b0819c1bb4980b004de5fec2e81a1cd390",
     "patches/arm-driver-4903/0006-qcom-sdcard-personality.patch": "51a61655b607b10bb913da3b7d969a3e933fffeaad1ff0146cdfb0d2cc33e93d",
     "patches/lk2nd/msm8916-sd-boot.patch": "8fffc29599a7bea709d66b8b68672a7eba214b526fcdb5a68341cb4bf7027bdc",

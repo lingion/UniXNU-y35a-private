@@ -3356,6 +3356,12 @@ VERIFY（本机仅运行纯 Python 单元测试与 mock，未运行 UniXNU 编�
 
 fallback-v2 保留其旧 native-manifest 与 source-provenance verifier pair，不作为当前执行候选。下一步在完成本次依赖摘要更新后再做 exact-SHA audit，并由 Actions 重新执行标准 R208 validation。当前仍无 driver bundle/native kernel artifact；`device_run_allowed=false`，D1/D2/D3 未达成。
 
+## L-2026-11-29T18:16:36Z-codex — base native manifest hash rebound from Actions audit
+
+事实: Exact-SHA audit-only run `46294297249` on `684b5053d6fb8f8a0ac0df1a98fead47a61d055e` succeeded. Artifact `15323252850`, digest `sha256:79277a70243db6f5100cd0aa06aa8cd19a4acf38d7d50780fac520cab73c1215`, reports `ci/native-build-manifest.r208.json=e44ba8c8cfbb9d4c8b6764575e56e8f98173c031a86e08a58d4d88e11f2c05f0`; the base and fallback-v3 source-provenance digests match the bound values, and the test SHA remains `a635af17...9f5c34fc`.
+
+该审计后已更新 R208 source pin。提交此 pin 后，下一项是对新 exact SHA 跑完整 R208 validation；还没有任何 storage bundle。fallback-v2 仍是旧 pair、非当前 native 输入；fallback-v3 的准确 driver artifact 仍需在 producer 成功后绑定。
+
 ## L-2026-11-29T17:29:01Z-codex — 双驱动对象编译通过，archive member byte round-trip 未闭合
 
 事实: R208 validation run `46289148024`（commit `c4f4416a1932e950ac07548495c4291f395c0c12`）通过 manifest validation、host/ADT/root/fallback/storage ABI/native-link contract、精确 XNU 和 IOStorageFamily checkout、XNU header generation，以及 `QcomSdcard`、`QcomSdcc` 两个 object compile。
