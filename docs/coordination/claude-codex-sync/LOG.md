@@ -3329,3 +3329,11 @@ VERIFY（本机仅运行纯 Python 单元测试与 mock，未运行 UniXNU 编�
 修复方向: producer 将使用 `ar -t` 返回的原始 member spelling 进行抽取，并在 payload mismatch 时输出两边 SHA/size 与 archive member list；native verifier、workflow preflight 与测试夹具同步使用 manifest 声明的 member 名称。此改动尚未 Actions 验证。该修正没有把 byte mismatch 预判为纯命名问题。
 
 下一步: 提交后先以新的 Actions source-hash audit 绑定变更的 producer/consumer/test 文件，再在精确 SHA 运行 R208 validation。必须看到两个对象、ar payload round-trip 和 bundle manifest 全绿并取得完整 artifact，之后才进入 fallback-v3 native manifest 重绑定。`device_run_allowed=false`；D1/D2/D3 未达成。
+
+## L-2026-11-29T17:36:04Z-codex — archive member 名称诊断代码的 Actions 哈希审计完成
+
+事实: Archive member diagnostic patch 已推送到公开 topic commit `d0c3770da35705b6e0a477d95d1447e441a3a8e4`。R208 audit-only run `46290344100` 完成成功；source-hash artifact ID `15322220068`，digest `sha256:c5e0eea0e5f8cd9a842fe97f7dab6d0b15ac6fe2ffbf75bf7fa1be43f2a1f5ef`。该 run 只收集哈希，offline producer job 按设计跳过。
+
+状态: 按此 audit 输出更新了 `.github/workflows/r208-tf-validation.yml`、`.github/workflows/unixnu-native-build.yml`、`scripts/build-xnu-4903-native.py`、`scripts/ci/verify_r208_native_kernel.py` 和相关 test paths 的 source pin；当前 commit 中这些新 pin 尚待 R208 manifest gate 实际验证。`latest_ci` 仍为 pending，旧 `46289148024` 的 23-file upload 仍仅作诊断，不能当完整 bundle。
+
+下一步: 推送 source pin 和交接记录，对新 SHA 运行标准 R208 validation。重点确认 audit-derived manifest pass 后，archive member exact extraction returns bytes matching `QcomStorage.o`；只有完整 `driver-bundle.json`、archive/source/object/composition hashes 通过并成功上传，才可写入 fallback-v3 native manifest。

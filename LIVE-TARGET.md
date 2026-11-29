@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-11-29T17:29:01Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均未达成；没有真机启动、launchd 或 SpringBoard 证据。
+更新时间：2026-11-29T17:36:04Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均未达成；没有真机启动、launchd 或 SpringBoard 证据。
 
 ## 最终验收
 
@@ -21,4 +21,4 @@
 
 ## 下一步
 
-Commit and push the current archive-member diagnostic patch, then run the R208 `audit_only` job because it changes source-pinned workflow, verifier and test files. Apply those exact SHA values to the manifest and run normal R208 validation. The producer is complete only when its strict archive payload gate passes and a complete bundle manifest is uploaded. Then rebind fallback-v3 native inputs to that exact bundle, run native on the same source SHA, and consume only its exact artifact in package. Keep `device_run_allowed=false`; do not operate the device, card, USB or `/Volumes/Mobile`.
+Archive-member diagnostic fixes are pushed in `d0c3770`; audit-only run `46290344100` passed and produced hash artifact `15322220068` (`sha256:c5e0eea0e5f8cd9a842fe97f7dab6d0b15ac6fe2ffbf75bf7fa1be43f2a1f5ef`). The audited pins are staged locally. Push those pins and rerun normal R208 validation. The producer is complete only when strict archive payload verification passes and a full bundle manifest is uploaded. Then bind that exact bundle into fallback-v3 native manifest, run native on the same source SHA, and consume only its exact artifact in package. Keep `device_run_allowed=false`; do not operate the device, card, USB or `/Volumes/Mobile`.
