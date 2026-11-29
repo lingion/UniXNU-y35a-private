@@ -3332,6 +3332,12 @@ VERIFY（本机仅运行纯 Python 单元测试与 mock，未运行 UniXNU 编�
 
 本轮本机误执行过一次 `git diff --check`；该命令不计为验证，已在 Lesson `L-2026-11-30-01` 明确披露。所有后续项目验证继续限定为 GitHub Actions。
 
+## L-2026-11-29T18:05:20Z-codex — 修复后的 test/native verifier 输入重新哈希
+
+事实: Commit `e9d7e2b95e1f2887e09881c471b8f19204edd808` 的 R208 audit-only run `46293216539` 成功；offline producer job 按 `audit_only=true` 预期跳过。source hash artifact `15322647576`，digest `sha256:373a039d0df6102d152cd7fa8a1c86ec8b43014470963915619236c135d7f8c3`。审计给出 `tests/test_r208_native_kernel_gate.py=8a9e6912...fbe4d6d0` 和 `ci/native-build-manifest.r208.json=4121811c...f7056351`，均已写入 `r208-tf-sd-driver.json::source_files`。
+
+下一步: 将这两个 source pins 推送后，对确切新 SHA 手动派发标准 R208 validation。只有新的 gate 测试通过、两个 storage object 编译成功、`ar -x` 成员文件大小/SHA 与 `QcomStorage.o` 完全相等并上传完整 `driver-bundle.json`，才算双驱动 producer 成功；其后才可更新 fallback-v3 native manifest 的真实 artifact identity，并派发 native build。当前尚无可消费 bundle，`device_run_allowed=false`，D1/D2/D3 仍未达成。
+
 ## L-2026-11-29T17:29:01Z-codex — 双驱动对象编译通过，archive member byte round-trip 未闭合
 
 事实: R208 validation run `46289148024`（commit `c4f4416a1932e950ac07548495c4291f395c0c12`）通过 manifest validation、host/ADT/root/fallback/storage ABI/native-link contract、精确 XNU 和 IOStorageFamily checkout、XNU header generation，以及 `QcomSdcard`、`QcomSdcc` 两个 object compile。
