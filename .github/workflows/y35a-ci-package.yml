@@ -1187,7 +1187,7 @@ jobs:
             and .workflowName == "Y35A CI RAM-boot package"
             and .headBranch == $branch
             and (.headSha | test("^[0-9a-f]{40}$"))
-            and ([.jobs[] | select(.name == "system-root-apfs-control" and .conclusion == "success")] | length == 1)
+            and ([.jobs[] | select(.name == "package" and .conclusion == "success")] | length == 1)
           ' "$RUNNER_TEMP/system-source-run.json" > /dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts" \
             > "$RUNNER_TEMP/system-source-artifacts.json"
@@ -1326,7 +1326,7 @@ jobs:
             and .workflowName == "Y35A CI RAM-boot package"
             and .headBranch == $branch
             and (.headSha | test("^[0-9a-f]{40}$"))
-            and ([.jobs[] | select(.name == "data-apfs-seed" and .conclusion == "success")] | length == 1)
+            and ([.jobs[] | select(.name == "package" and .conclusion == "success")] | length == 1)
           ' "$RUNNER_TEMP/data-system-source-run.json" > /dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts" \
             > "$RUNNER_TEMP/data-system-source-artifacts.json"

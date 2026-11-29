@@ -178,6 +178,9 @@ class DataApfsSeedContractTest(unittest.TestCase):
 
     def test_workflow_has_an_independent_data_seed_dispatch_path(self):
         workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
+        data_seed_job = workflow.split("  data-apfs-seed:\n", 1)[1].split(
+            "\n  combined-system-data-apfs:", 1
+        )[0]
         self.assertIn("system_data_seed_only:", workflow)
         self.assertIn("data-apfs-seed:", workflow)
         self.assertIn("Build private/var APFS Data seed", workflow)
@@ -186,6 +189,8 @@ class DataApfsSeedContractTest(unittest.TestCase):
         self.assertIn("compression-level: 6", workflow)
         self.assertIn(".tree_sha256 == $source", workflow)
         self.assertNotIn(".source_tree_sha256 == $source", workflow)
+        self.assertIn('select(.name == "package" and .conclusion == "success")', data_seed_job)
+        self.assertNotIn('select(.name == "data-apfs-seed"', data_seed_job)
 
 if __name__ == "__main__":
     unittest.main()

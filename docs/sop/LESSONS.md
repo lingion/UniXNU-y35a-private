@@ -979,3 +979,14 @@
 - 证据：This turn's command history contains local `git diff --check` invocations from the primary review and the delegated review; both were disclosed and are excluded from verification claims.
 - 自动化入口：GitHub Actions workflows remain the only project validation entry point.
 - 下一次触发：Any local command that evaluates source correctness or formatting.
+
+## L-2026-11-30-11 Source artifact gates must validate the producer job
+
+- 现象：System APFS control run `46309331776` failed in `Resolve exact System-source run and artifact` before download or image construction. The selected input was the `y35a-ios12-system-root-46308405333` artifact emitted by the successful `package` job, but the resolver required the source run's `system-root-apfs-control` job to have succeeded.
+- 根因：The source artifact producer is the `package` job. Requiring a downstream consumer job from the same source run is self-referential and rejects valid package artifacts. The parallel Data-seed resolver had the same defect: it required its own `data-apfs-seed` job on the System-source run.
+- 影响：No System APFS control artifact was created by `46309331776`; Data seed and combined System/Data jobs were skipped. The failure occurred at the source-run identity gate, before any image operation.
+- 错误做法：Authenticating an artifact name/path without checking its actual producer, or requiring the consumer stage to have succeeded in the source run.
+- 正确做法：Bind `y35a-ios12-system-root-*` to a successful `package` job and verify the exact artifact ID, digest, run, branch and SHA. Keep `combined-system-data-apfs` checks bound to the actual `system-root-apfs-control` and `data-apfs-seed` producer jobs because those artifacts come from those jobs.
+- 证据：Actions run `46309331776`, job `system-root-apfs-control`, step `Resolve exact System-source run and artifact`; its log shows source run `46308405333`, artifact ID `15329290729`, digest `sha256:d530d9a116e3367b76f1174b1e2005c6b8a577efc6d5863b152efaedbab048c5`, and the failing predicate required a `system-root-apfs-control` success in the source run. `46308405333` instead has a successful `package` job that uploaded that exact artifact.
+- 自动化入口：`.github/workflows/y35a-ci-package.yml` source-run resolvers and `tests/test_y35a_system_apfs_control.py` / `tests/test_y35a_data_apfs_seed.py` workflow-contract checks.
+- 下一次触发：Any workflow step that consumes a source artifact from another run; assert that the required successful job is the artifact's producer job, not the current consumer stage.

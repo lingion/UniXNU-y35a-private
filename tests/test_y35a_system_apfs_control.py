@@ -318,10 +318,15 @@ class SystemApfsControlBindingTest(unittest.TestCase):
 
     def test_dispatch_workflow_binds_system_artifact_and_preserves_offline_scope(self):
         workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
+        system_control_job = workflow.split("  system-root-apfs-control:\n", 1)[1].split(
+            "\n  data-apfs-seed:", 1
+        )[0]
         self.assertIn("system_root_run_id:", workflow)
         self.assertIn("system_root_artifact_id:", workflow)
         self.assertIn("system_root_artifact_digest:", workflow)
         self.assertIn("system-root-apfs-control:", workflow)
+        self.assertIn('select(.name == "package" and .conclusion == "success")', system_control_job)
+        self.assertNotIn('select(.name == "system-root-apfs-control"', system_control_job)
         self.assertIn("actions/download-artifact@v4", workflow)
         self.assertIn("--system-artifact-digest \"$SOURCE_ARTIFACT_DIGEST\"", workflow)
         self.assertIn("name: y35a-system-root-apfs-control-${{ github.run_id }}", workflow)
