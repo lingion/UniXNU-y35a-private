@@ -844,3 +844,13 @@
 - 证据：Actions run `46287835325`, job `offline`, step `Test native link input binding contracts`; 47 tests, 1 failure, 1 explicit skip. The traceback identifies the message mismatch at `tests/test_native_xnu_build_contract.py:154`.
 - 自动化入口：`scripts/build-xnu-4903-native.py::validate_driver_manifest` and `tests/test_native_xnu_build_contract.py::test_storage_bundle_binds_one_archive_and_both_driver_roles`.
 - 下一次触发：Any negative contract test that asserts an error-message regular expression.
+
+## L-2026-11-29-23 Source pins must follow the final source-audit commit
+
+- 现象：R208 validation run `46288690068` passed manifest pins for the driver sources and prior workflow changes, then failed `Validate manifest` only for `tests/test_native_xnu_build_contract.py`.
+- 根因：That test file was edited after source-hash audit run `46286749804` to align the negative assertion discovered by validation `46287835325`. The manifest still held the earlier test-file hash. The same run's source audit emitted the new exact SHA.
+- 影响：The run stopped before host contracts, source fetch, header generation, driver compilation and bundle upload. No driver artifact was produced by run `46288690068`.
+- 正确做法：After the last test or workflow edit, consume the source audit from a run whose checkout SHA includes that edit, then update all affected pins before expecting `Validate manifest` to pass. Do not reuse a hash audit from an earlier commit after changing pinned files.
+- 证据：GitHub Actions run `46288690068`, job `offline`, step `Validate manifest`; audit artifact output lists `tests/test_native_xnu_build_contract.py=86a095600711e8cfdb35a7b7d81aebbe11fa543d2435bb06c01e4c82523f545e`.
+- 自动化入口：`scripts/ci/validate_r208_tf_manifest.py` and `r208-tf-validation.yml::source-hash-audit`.
+- 下一次触发：Any edit to a path included in `ci/manifests/r208-tf-sd-driver.json::source_files`.

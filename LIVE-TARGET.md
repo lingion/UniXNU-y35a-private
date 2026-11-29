@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-11-29T17:09:40Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均未达成；没有真机启动、launchd 或 SpringBoard 证据。
+更新时间：2026-11-29T17:18:12Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均未达成；没有真机启动、launchd 或 SpringBoard 证据。
 
 ## 最终验收
 
@@ -20,4 +20,4 @@
 
 ## 下一步
 
-R208 audit-only run `46286749804` succeeded on `9ee98ba`; standard validation `46287502246` on `364fde4` exposed two duplicated source pins, corrected in `4a992f5`. Standard validation `46287835325` then passed manifest and earlier host contracts but failed one native-link contract test on a mismatched error-string expectation; lesson L-2026-11-29-22 records the case. The assertion correction is local and unvalidated. Push it and rerun validation. If the full source/compile/header/bundle job passes, bind its real artifact into fallback-v3 native manifest and continue exact-commit native then package runs. Keep `device_run_allowed=false`; do not operate the device, card, USB or `/Volumes/Mobile`.
+R208 audit-only run `46286749804` succeeded; standard validation `46287502246` exposed duplicated pins, then `46287835325` exposed one stale test error-string expectation. The assertion correction was pushed as `688e1d8`, and its run `46288690068` passed earlier gates but found that same test file's pin had not been refreshed after the edit. The exact hash is now set from that run's audit output and recorded in lesson L-2026-11-29-23. Push the pin correction and rerun validation. If the source/contract/header/dual-object/bundle job passes, bind its real artifact into fallback-v3 native manifest and continue exact-commit native then package runs. Keep `device_run_allowed=false`; do not operate the device, card, USB or `/Volumes/Mobile`.

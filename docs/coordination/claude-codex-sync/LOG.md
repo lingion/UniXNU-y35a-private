@@ -3309,3 +3309,13 @@ VERIFY（本机仅运行纯 Python 单元测试与 mock，未运行 UniXNU 编�
 修复: 将测试断言改为匹配实现实际语义文案，并新增 Lesson `L-2026-11-29-22`。本次尚未对该修复执行 Actions 验证，不引用本机测试结果。
 
 下一步: 提交并推送断言修复，对新 SHA 重新派发 R208 validation；只有 contract step 通过后继续观察 XNU headers、两个对象、bundle composition 与 artifact 闭环。此前 audit-only run `46286749804` 的状态边界仍只是 source hash collection；`46287835325` 没有 driver artifact。`device_run_allowed=false` 不变。
+
+## L-2026-11-29T17:18:12Z-codex — 后续 test edit 要重新绑定 source_files pin
+
+事实: Contract wording 修正 commit `688e1d81c643cc2873977c58706c5667c8e850e5` 的 validation run `46288690068` 再次在 `Validate manifest` 失败，唯一 mismatch 为 `tests/test_native_xnu_build_contract.py`。同 run 的 `source-hash-audit` 已输出该文件 SHA `86a095600711e8cfdb35a7b7d81aebbe11fa543d2435bb06c01e4c82523f545e`。
+
+根因: 文件在 audit run `46286749804` 之后为修正 `46287835325` 中的断言文案再次编辑，但 `source_files` 仍保留较早的 294994… hash。此前 pin 正确覆盖 producer 实现，却不再绑定最新测试字节。
+
+裁决: 修改后的 test gate 已在 `46287835325` 实际运行 47 项，只有 error-string regex 一项失败；本 run 的 validation 未继续重跑该测试，因 manifest gate 先拒绝该 test hash。已用 run `46288690068` 自身 audit 输出更新 pin，并新增 Lesson `L-2026-11-29-23`。
+
+下一步: 推送 pin/lesson 状态更新后，在最新 commit 上运行 R208 validation；若 `Validate manifest` 通过，则继续按 run 实际终态 adjudicate native-link tests、XNU header generation、双驱动对象编译与归档上传。尚无 storage-driver bundle，`device_run_allowed=false`，不进行设备操作。
