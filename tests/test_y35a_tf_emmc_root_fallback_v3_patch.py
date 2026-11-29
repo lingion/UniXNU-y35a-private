@@ -62,11 +62,24 @@ class TfEmmcRootFallbackV3PatchTest(unittest.TestCase):
         self.assertEqual(self.candidate["bounded_wait_attempts"], 3)
         self.assertEqual(self.candidate["device_run_allowed"], False)
         driver = self.manifest["driver_artifact"]
-        self.assertEqual(driver["run_id"], 46064499637)
-        self.assertEqual(driver["artifact_id"], 15230012212)
-        self.assertEqual(driver["artifact_zip_digest"],
-                         "sha256:c595d163be57d921d31270c680307f4277b9889f693c72b1d54241c06fa15e0e")
-        self.assertEqual(driver["head_sha"], "f2444c978e6750cbd6422a7c4b8790c300958333")
+        producer = driver["ci_provenance"]
+        self.assertEqual(driver["archive"], "libQcomStorage.a")
+        self.assertIsInstance(driver["run_id"], int)
+        self.assertGreater(driver["run_id"], 0)
+        self.assertIsInstance(driver["artifact_id"], int)
+        self.assertGreater(driver["artifact_id"], 0)
+        self.assertRegex(driver["artifact_zip_digest"], r"^sha256:[0-9a-f]{64}$")
+        self.assertRegex(driver["bundle_manifest_sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(driver["run_id"], producer["run_id"])
+        self.assertEqual(driver["name"], producer["artifact_name"])
+        self.assertEqual(driver["head_sha"], producer["head_sha"])
+        self.assertEqual(driver["head_branch"], producer["head_branch"])
+        self.assertEqual(
+            [(item["order"], item["component"], item["role"])
+             for item in driver["drivers"]],
+            [(0, "QcomSdcard", "tf-storage"), (1, "QcomSdcc", "userdata-window")],
+        )
+        self.assertEqual(driver["composition"]["archive_payload_member"]["name"], "QcomStorage.o")
 
     def test_candidate_is_not_the_production_manifest(self):
         production = (ROOT / "ci/native-build-manifest.r208.json").read_text()
