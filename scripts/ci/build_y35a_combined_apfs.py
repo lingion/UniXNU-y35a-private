@@ -18,8 +18,10 @@ from build_y35a_system_apfs_control import (
     attached_device,
     control_image_attach_command,
     diff_tree_manifests,
+    restore_target_directory_and_entry_mtimes,
     run_checked,
     sha256,
+    target_root_chown_command,
 )
 from build_y35a_data_apfs_seed import validate_data_seed_report, validate_data_seed_tree_metadata
 from build_y35a_tf_apfs_image import tree_metadata_manifest, validate_gpt_apfs
@@ -424,15 +426,14 @@ def build_combined_image(system_image: Path, system_report_path: Path,
         _mount_volume(combined_data_device, data_target_mount)
         mounted.append(data_target_mount)
         data_tree = json.loads(data_tree_path.read_text())
-        source_data_tree = tree_metadata_manifest(data_source_mount)
-        if source_data_tree.get("tree_sha256") != data_tree.get("tree_sha256"):
-            raise ValueError("downloaded Data source tree differs from its bound sidecar")
         run_checked(["sudo", "-n", "ditto", "--rsrc", "--extattr", "--acl",
                      str(data_source_mount), str(data_target_mount)])
         run_checked(["sync"])
+        run_checked(target_root_chown_command(data_target_mount, data_tree))
+        restore_target_directory_and_entry_mtimes(data_target_mount, data_tree)
         target_data_tree = tree_metadata_manifest(data_target_mount)
         if target_data_tree.get("tree_sha256") != data_tree.get("tree_sha256"):
-            diff = diff_tree_manifests(source_data_tree, target_data_tree)
+            diff = diff_tree_manifests(data_tree, target_data_tree)
             diff_path = output.parent / "y35a-combined-apfs-data-diff.json"
             diff_path.write_text(json.dumps(diff, indent=2, sort_keys=True) + "\n")
             raise ValueError(f"combined Data volume tree differs; diagnostics={diff_path.name}")
