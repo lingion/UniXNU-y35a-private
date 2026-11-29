@@ -598,7 +598,7 @@ class NativeArtifactBindingTest(unittest.TestCase):
                                            "embedded_name_bytes": 20,
                                            "declared_member_size": composition_output["size"] + 21,
                                            "raw_member_payload_size": composition_output["size"] + 1,
-                                           "policy": "bsd-extended-odd-member-lf-padding-v1",
+                                           "policy": "bsd-extended-odd-member-terminal-lf-v1",
                                            "normalized_payload_size": composition_output["size"],
                                            "trimmed_padding_hex": "0a",
                                        }},

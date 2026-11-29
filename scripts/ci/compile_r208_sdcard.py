@@ -62,15 +62,21 @@ def _ar_member_record(archive_path: Path, wanted_name: str) -> tuple[bytes, dict
         header = archive[offset:offset + 60]
         if len(header) != 60 or header[58:60] != b"`\n":
             raise ValueError(f"malformed ar member header at offset {offset}")
-        try:
-            declared_size = int(header[48:58].decode("ascii").strip())
-        except ValueError as error:
-            raise ValueError(f"invalid ar member size at offset {offset}") from error
+        size_field = header[48:58].strip(b" ")
+        if not size_field or any(byte < ord("0") or byte > ord("9") for byte in size_field):
+            raise ValueError(f"invalid ar member size at offset {offset}")
+        declared_size = int(size_field.decode("ascii"))
+        if declared_size < 0:
+            raise ValueError(f"negative ar member size at offset {offset}")
         payload_start = offset + 60
         payload_end = payload_start + declared_size
         if payload_end > len(archive):
             raise ValueError(f"truncated ar member at offset {offset}")
-        encoded_name = header[:16].decode("ascii", errors="replace").rstrip()
+        name_field = header[:16]
+        try:
+            encoded_name = name_field.decode("ascii").rstrip(" ")
+        except UnicodeDecodeError as error:
+            raise ValueError(f"invalid non-ASCII ar member name at offset {offset}") from error
         record = archive[payload_start:payload_end]
         if encoded_name.startswith("#1/"):
             try:
@@ -79,25 +85,32 @@ def _ar_member_record(archive_path: Path, wanted_name: str) -> tuple[bytes, dict
                 raise ValueError(f"invalid BSD ar extended name at offset {offset}") from error
             if embedded_name_bytes > declared_size:
                 raise ValueError(f"BSD ar name exceeds member size at offset {offset}")
+            raw_embedded_name = record[:embedded_name_bytes]
+            name_bytes = raw_embedded_name.rstrip(b"\0")
+            if b"\0" in name_bytes or raw_embedded_name != name_bytes.ljust(embedded_name_bytes, b"\0"):
+                raise ValueError(f"invalid BSD ar member name padding at offset {offset}")
             try:
-                record_name = record[:embedded_name_bytes].split(b"\0", 1)[0].decode("utf-8")
+                record_name = name_bytes.decode("utf-8")
             except UnicodeDecodeError as error:
                 raise ValueError(f"invalid BSD ar member name at offset {offset}") from error
             content = record[embedded_name_bytes:]
             name_format = "bsd-extended"
         else:
             embedded_name_bytes = 0
-            record_name = encoded_name.rstrip("/")
+            record_name = encoded_name[:-1] if encoded_name.endswith("/") else encoded_name
             content = record
             name_format = "short"
-        if record_name.rstrip("/") == wanted_name.rstrip("/"):
+        if record_name == wanted_name:
             matches.append((content, {
                 "name_format": name_format,
                 "embedded_name_bytes": embedded_name_bytes,
                 "declared_member_size": declared_size,
                 "raw_member_payload_size": len(content),
             }))
-        offset = payload_end + (declared_size & 1)
+        next_offset = payload_end + (declared_size & 1)
+        if next_offset <= offset:
+            raise ValueError(f"ar member parser did not advance at offset {offset}")
+        offset = next_offset
         if offset > len(archive):
             raise ValueError("truncated ar alignment byte")
     if offset != len(archive):
@@ -118,16 +131,17 @@ def validate_ar_extraction_metadata(metadata: object, expected_size: int) -> dic
     normalized_size = metadata.get("normalized_payload_size")
     trimmed_hex = metadata.get("trimmed_padding_hex")
     if (name_format not in {"short", "bsd-extended"}
-            or not isinstance(embedded_name_bytes, int) or embedded_name_bytes < 0
-            or not isinstance(declared_member_size, int) or declared_member_size <= 0
-            or not isinstance(raw_size, int) or raw_size <= 0
-            or not isinstance(expected_size, int) or expected_size <= 0
+            or type(embedded_name_bytes) is not int or embedded_name_bytes < 0
+            or type(declared_member_size) is not int or declared_member_size <= 0
+            or type(raw_size) is not int or raw_size <= 0
+            or type(expected_size) is not int or expected_size <= 0
+            or type(normalized_size) is not int
             or declared_member_size != embedded_name_bytes + raw_size
             or normalized_size != expected_size):
         raise ValueError("archive extraction metadata has an inconsistent member size/name record")
     exact = (policy == "exact" and raw_size == expected_size and trimmed_hex == "")
     odd_lf = (
-        policy == "bsd-extended-odd-member-lf-padding-v1"
+        policy == "bsd-extended-odd-member-terminal-lf-v1"
         and name_format == "bsd-extended"
         and embedded_name_bytes > 0
         and expected_size % 2 == 1
@@ -141,7 +155,7 @@ def validate_ar_extraction_metadata(metadata: object, expected_size: int) -> dic
 
 def normalize_ar_member_payload(archive_path: Path, member_name: str, extracted: bytes,
                                 expected_size: int, expected_sha256: str) -> tuple[bytes, dict]:
-    """Bind ar -x output and account only for the observed BSD odd-member LF pad."""
+    """Bind ar -x output and account only for the observed BSD odd-member terminal LF."""
     if member_name != "QcomStorage.o":
         raise ValueError("selected archive member name must be exactly QcomStorage.o")
     archive_payload, archive_record = _ar_member_record(archive_path, member_name)
@@ -161,11 +175,11 @@ def normalize_ar_member_payload(archive_path: Path, member_name: str, extracted:
           and extracted[-1:] == b"\n"
           and hashlib.sha256(extracted[:-1]).hexdigest() == expected_sha256):
         normalized = extracted[:-1]
-        policy = "bsd-extended-odd-member-lf-padding-v1"
+        policy = "bsd-extended-odd-member-terminal-lf-v1"
         trimmed_padding_hex = "0a"
     else:
         raise ValueError(
-            "archive member does not match the linked object or the pinned BSD ar odd-member padding rule: "
+            "archive member does not match the linked object or the pinned BSD ar odd-member terminal-LF rule: "
             f"expected_size={expected_size} expected_sha256={expected_sha256} "
             f"actual_size={len(extracted)} actual_sha256={digest} archive_record={archive_record}"
         )

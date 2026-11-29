@@ -31,7 +31,7 @@ def make_bsd_ar_archive(member_name: str, payload: bytes) -> tuple[bytes, dict]:
         "embedded_name_bytes": len(embedded_name),
         "declared_member_size": len(record),
         "raw_member_payload_size": len(payload),
-        "policy": "bsd-extended-odd-member-lf-padding-v1",
+        "policy": "bsd-extended-odd-member-terminal-lf-v1",
         "normalized_payload_size": len(payload) - 1,
         "trimmed_padding_hex": "0a",
     }

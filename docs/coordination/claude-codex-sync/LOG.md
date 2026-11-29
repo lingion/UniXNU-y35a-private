@@ -3372,6 +3372,16 @@ fallback-v2 保留其旧 native-manifest 与 source-provenance verifier pair，�
 
 本机针对下载 artifact 的字节解码违反项目“任何本机盘均不执行 UniXNU 静态/hash 验证”的边界；该内容只用于定位格式、不是验收结果，已在 Lesson 中披露。下一步先将 helper 和消费者改动整体提交，按 Actions source audit 固定所有哈希，再运行唯一一次完整 R208 validation；只有成功上传完整 bundle 后才进入 fallback-v3 native manifest 重绑定。
 
+## L-2026-11-29T18:54:38Z-codex — narrow archive-record normalization implementation staged for Actions
+
+事实: Push-triggered R208 run `46297278795` 在 `Validate manifest` 前置 hash gate 失败，列出 8 个本提交后变更文件的 source-pin mismatch；没有测试、header generation 或编译步骤运行。对应 R208 audit-only run `46297322541` 成功，artifact `15324523072`，digest `sha256:17e68f622ecdee5c250ef2f6b872acec0d532ef6a440ae900464f0eea292cbb6`。其 hash 输出已用于更新 manifest pins。
+
+实施范围: `compile_r208_sdcard.py` 新增 ar record parser 和 normalization metadata contract。producer 仅在 BSD extended-name、精确 `QcomStorage.o`、奇数预期对象、record 长度恰等于 embedded name+object+1、末字节为 LF、去掉该 byte 后对象 SHA 完全吻合时接受；抽取结果还必须逐字节等于 archive header 所声明的 raw member body。其他大小、名称、padding、损坏记录或字节差异都失败。Bundle 保存 `name_format`、name bytes、declared/raw/normalized sizes、policy 和裁掉的字节值。
+
+消费者: R208 producer、native workflow、`verify_r208_native_kernel.py`、`build-xnu-4903-native.py`、`run_native_build.py` 和 package-native artifact validator 共用解析/metadata contract；回归 fixture 覆盖标准精确成员、实测 terminal-LF normalization、extra byte/NULL、非奇数对象 normalization 拒绝、非零 ar exit、缺失成员及非规范 member name。该代码与测试尚无 Actions audit 或验证结论；下一步先提交并执行 exact-SHA audit，修正 base/v3 source-provenance 与 native manifest 双层摘要，再跑完整 R208 validation。公开 topic 与设备授权状态不变，device_run_allowed=false。
+
+独立 parser review 进一步发现 archive size 字段必须在游标推进前拒绝负数/非十进制值，并要求每轮 offset 增长；BSD 名称需严格按 UTF-8 名称加 NUL 填充验证，短名称最多去掉一个 ar 格式分隔斜线。当前 helper 和 CI fixtures 已加入负 size、`QcomStorage.o\0evil` 和 `QcomStorage.o//` 的负例。这些最后改动仍待 Actions audit 与完整 validation。
+
 ## L-2026-11-29T17:29:01Z-codex — 双驱动对象编译通过，archive member byte round-trip 未闭合
 
 事实: R208 validation run `46289148024`（commit `c4f4416a1932e950ac07548495c4291f395c0c12`）通过 manifest validation、host/ADT/root/fallback/storage ABI/native-link contract、精确 XNU 和 IOStorageFamily checkout、XNU header generation，以及 `QcomSdcard`、`QcomSdcc` 两个 object compile。

@@ -30,7 +30,7 @@ def make_bsd_ar_archive(member_name: str, member_payload: bytes) -> tuple[bytes,
         "embedded_name_bytes": len(embedded_name),
         "declared_member_size": len(record),
         "raw_member_payload_size": len(member_payload),
-        "policy": "bsd-extended-odd-member-lf-padding-v1",
+        "policy": "bsd-extended-odd-member-terminal-lf-v1",
         "normalized_payload_size": len(member_payload) - 1,
         "trimmed_padding_hex": "0a",
     }
@@ -78,10 +78,28 @@ class R208NativeKernelGateTests(unittest.TestCase):
                     archive_path, "QcomStorage.o", expected + b"\n\0", len(expected),
                     hashlib.sha256(expected).hexdigest())
 
+            hidden_suffix = bytearray(archive)
+            hidden_suffix[68:88] = b"QcomStorage.o\0evil".ljust(20, b"\0")
+            archive_path.write_bytes(hidden_suffix)
+            with self.assertRaisesRegex(ValueError, "BSD ar member name padding"):
+                MODULE._ar_member_record(archive_path, "QcomStorage.o")
+
+            slash_alias = bytearray(archive)
+            slash_alias[68:88] = b"QcomStorage.o//".ljust(20, b"\0")
+            archive_path.write_bytes(slash_alias)
+            with self.assertRaisesRegex(ValueError, "exactly one QcomStorage.o record"):
+                MODULE._ar_member_record(archive_path, "QcomStorage.o")
+
+            negative_size = bytearray(archive)
+            negative_size[56:66] = b"-60".ljust(10, b" ")
+            archive_path.write_bytes(negative_size)
+            with self.assertRaisesRegex(ValueError, "invalid ar member size"):
+                MODULE._ar_member_record(archive_path, "QcomStorage.o")
+
             even = b"even-sized objects"
             self.assertEqual(len(even) % 2, 0)
             archive_path.write_bytes(make_bsd_ar_archive("QcomStorage.o", even + b"\n")[0])
-            with self.assertRaisesRegex(ValueError, "pinned BSD ar odd-member padding rule"):
+            with self.assertRaisesRegex(ValueError, "pinned BSD ar odd-member terminal-LF rule"):
                 MODULE.normalize_ar_member_payload(
                     archive_path, "QcomStorage.o", even + b"\n", len(even),
                     hashlib.sha256(even).hexdigest())
