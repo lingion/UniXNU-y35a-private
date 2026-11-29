@@ -469,9 +469,9 @@ def build_combined_image(system_image: Path, system_report_path: Path,
         )
         _mount_volume(data_source_volume["DeviceIdentifier"], data_source_mount)
         mounted.append(data_source_mount)
-        run_checked(["sudo", "-n", "diskutil", "enableOwnership", combined_data_device])
         _mount_volume(combined_data_device, data_target_mount)
         mounted.append(data_target_mount)
+        run_checked(["sudo", "-n", "diskutil", "enableOwnership", combined_data_device])
         data_tree = json.loads(data_tree_path.read_text())
         run_checked(["sudo", "-n", "ditto", "--rsrc", "--extattr", "--acl",
                      str(data_source_mount), str(data_target_mount)])
