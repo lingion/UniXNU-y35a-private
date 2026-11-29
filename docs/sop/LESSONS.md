@@ -773,7 +773,7 @@
 
 - 现象：Package consumer run `46262379966` passed exact TF artifact resolution and all input SHA256SUMS, then rejected native plan `46255408048` because it did not bind fallback-v3 once.
 - 根因：The package contract requires `ci/native-build-manifest.r208-fallback-v3.json`, but the dispatch selected the standard native manifest and kernel artifact.
-- 正确做法：Select the native artifact and manifest as one immutable pair. Reuse only native run `46086948983` / artifact `15239965878` for the current fallback-v3 package contract.
+- 正确做法：Select the native artifact and manifest as one immutable pair. The reuse of native run `46086948983` / artifact `15239965878` was valid only while the package source stayed at commit `332843f`. It is superseded by L-2026-11-29-17: that kernel predates the eMMC slot fix and contains no `_native_sdcc_*` symbols, so it must not be reused for any newer package source.
 - 证据：Actions run `46262379966`, `build_y35a_tf_root_boot_package.py`, fallback-v3 manifest SHA `f967a2fe75a10c83ac8ec24d55284b1391d9c27bfb58514d42e5dcb30fbc1651`.
 
 ## L-2026-11-29-16 TF intermediate must share the native source package
@@ -782,3 +782,44 @@
 - 根因：A TF intermediate can be structurally valid while its root-tree/RAM package provenance points to the standard native build rather than the selected fallback-v3 build.
 - 正确做法：Generate the source RAM package, root-tree, TF intermediate and final TF bundle from one exact native run and one package-source commit. The successful closure is producer run `46264024745` followed by consumer `46264620802`.
 - 证据：Actions runs `46262914397`, `46264024745`, `46264620802`; final artifact ID `15311685750`, digest `sha256:bf66fbcfc9b5bbb92f2a99264f00cbc0eab8d3322a1018d87c716b709d41dc54`.
+
+## L-2026-11-29-17 Kernel reuse must be bound to the current source commit
+
+- 现象：Package consumer run `46278152005` reported success, but its validate job logged `NATIVE_TARGET_SHA: 332843f94ee4eb5cb541a5b956f1c75ba3172eb8` while the run's own `head_sha` was `a942506b1123f5a88851aad6ba34897f41a1da05`. The packaged kernel was built from an older commit than the package source.
+- 根因：`NATIVE_TARGET_SHA` resolves to `inputs.native_head_sha || github.sha`, and the resolver only asserts `native.headSha == $NATIVE_TARGET_SHA`. A caller-supplied value that matches the old run is self-consistent, so the gate passes. The gate validates declaration-versus-actual, not source equivalence between the native commit and the package commit.
+- 影响：Storage fixes after `332843f`, including `00bfe9a fix(storage): bind eMMC driver to sdhc1 slot`, never entered the linked kernel. The linked input was the single TF archive `libQcomSdcard.a`, and the symbol inventory contained 7 `_native_sdcard_*` symbols and 0 `_native_sdcc_*` symbols. Every linked gate for the eMMC role would fail against this kernel. This is the mechanism behind repeated green runs with no real forward progress.
+- 错误做法：Treating `conclusion=success` on a historical native run as sufficient evidence for reuse, as recorded in L-2026-11-29-15. Success only proves the build process completed; it does not prove the artifact contains every currently required component.
+- 正确做法：Require `native_head_sha` to equal the package source commit, or prove the two commits have no relevant source difference. Before reusing any historical kernel, inspect its actual link inputs and symbol inventory, not just the run conclusion. Bind name, count and hash together: a hash proves bytes are unchanged, not that the bytes came from the expected build input.
+- 证据：Actions run `46278152005` validate job log; artifact `15239846243` (`unixnu-native-link-diagnostics-46086948983`) whose `link-symbol-diagnostics.txt` lists `.../inputs/archives/libQcomSdcard.a` and zero `_native_sdcc_*` symbols.
+- 自动化入口：`.github/workflows/y35a-ci-package.yml` "Resolve successful native run" commit guard; `scripts/ci/verify_r208_native_kernel.py` archive-name check; `tests/test_ci_y35a_package.py::test_package_workflow_rejects_native_kernel_from_a_different_commit`; `tests/test_r208_native_kernel_gate.py::test_rejects_kernel_built_from_a_non_unified_storage_archive`.
+- 下一次触发：Any dispatch that passes `native_head_sha` different from the package source commit, or any attempt to reuse a historical kernel artifact for a newer package source.
+
+## L-2026-11-29-18 Repository visibility is an execution input, not background settings
+
+- 现象：`lingion/UniXNU-y35a-private` reports `visibility=PUBLIC` while `GOAL.md` describes it as the private sync repository. `evidence/y35a-20261102/stock-boot.img` (PD1502A boot partition, 67,108,864 bytes) was added by commit `6d71e75` using `git add -f`, bypassing `.gitignore:63`. An anonymous request to `https://raw.githubusercontent.com/lingion/UniXNU-y35a-private/6d71e75/evidence/y35a-20261102/stock-boot.img` returns HTTP 200.
+- 根因：`.gitignore` is a convenience filter, not a control. `git add -f` bypasses it, and nothing in the pipeline verifies repository visibility before dispatching workflows that publish third-party firmware and Apple IPSW derivatives.
+- 影响：Unexpired artifacts include 11 copies of `y35a-ios12-system-root-*` at 2,826,122,994 bytes each (about 31 GB), 3 copies of `y35a-combined-system-data-apfs-*` at 9,663,682,213 bytes each (about 29 GB), and 2 copies of `y35a-system-root-apfs-control-*` at about 6.5 GB each. Only artifacts over 2 GB total about 68 GB. These are publicly retrievable iOS 12.4.1 derivatives, plus vendor firmware in git history.
+- 错误做法：Assuming the repository name containing "private" implies private visibility, and treating artifact API 403 responses as evidence of privacy. That 403 is a generic GitHub artifact API restriction.
+- 正确做法：Check `gh repo view --json visibility` before dispatching any workflow that produces third-party derived artifacts. Use `git ls-files -ci --exclude-standard` as a gate for force-added ignored binaries. Ask the user to decide visibility; do not change it unilaterally.
+- 证据：`gh repo view lingion/UniXNU-y35a-private --json visibility,isPrivate`; `git ls-files -ci --exclude-standard` returning exactly one entry; anonymous raw request returning 200.
+- 下一次触发：Before any dispatch that publishes firmware-derived artifacts, and during repository onboarding or recovery.
+
+## L-2026-11-29-19 User-confirmed PUBLIC visibility overrides the earlier visibility prompt
+
+- 现象：A prior audit recommended stopping large-artifact CI and asking whether to change repository visibility. The user then explicitly directed that the repository remain PUBLIC and that the CI route continue.
+- 根因：The audit treated the repository name and earlier private-sync wording as the active visibility decision, despite the user's newer explicit instruction.
+- 影响：Continuing to ask about visibility or switching the repository to PRIVATE would contradict the current user instruction and pause the authorized CI path.
+- 正确做法：Keep `lingion/UniXNU-y35a-private` PUBLIC unless the user changes that instruction. Continue CI only with the exact source/artifact bindings and retain the nonbootable/runtime/device qualification fields. Do not change repository visibility unilaterally.
+- 证据：User instruction in the active Codex conversation, 2026-11-29; GitHub API on the current topic confirms `visibility=public`.
+- 自动化入口：Repository visibility preflight and the package/native workflow provenance gates.
+- 下一次触发：Any recovery note or automation that proposes changing visibility, pausing CI, or treating `PRIVATE` as a prerequisite.
+
+## L-2026-11-29-20 Delegated UniXNU tests are also CI-only
+
+- 现象：A delegated reviewer ran local Python unittest and red/green checks while auditing the current package and native gates.
+- 根因：The reviewer followed its local test workflow instead of the project's explicit rule that all UniXNU tests and static verification run only in GitHub Actions.
+- 影响：Those local test results are not accepted verification evidence and must not be cited as a passing project gate. The source tree was not built or linked locally.
+- 正确做法：Apply the CI-only prohibition to every sub-agent and helper process. Agents may inspect source and existing Actions logs read-only, but any proposed test must be added to the relevant Actions job and evaluated from its exact commit/run/job result.
+- 证据：Sub-agent report received 2026-11-29; local unittest/red-green commands were reported for `test_ci_y35a_package.py` and `test_r208_native_kernel_gate.py`. This record does not treat those results as a CI pass.
+- 自动化入口：`docs/skills/unixnu-evidence-gate/SKILL.md` and `docs/sop/PACKAGING-EVIDENCE-SOP.md`.
+- 下一次触发：Any delegation involving an executable verification command or a task that edits CI-bound code.

@@ -33,6 +33,8 @@
 
 macOS metadata scans may encounter root-owned or sealed files whose xattrs or contents are not readable by the hosted runner user. Preserve both in the tree identity; only retry an explicit permission-denied xattr/content read with non-interactive privileged read-only access. Do not convert unreadable metadata to an empty attribute list or omit content hashes.
 
+UniXNU validation is GitHub Actions only for the main thread and all sub-agents. A local test, diff check, static verifier, package builder or hash-closure command is not acceptable CI evidence and must not be run. Add the needed check to its Actions job and adjudicate the exact run, job, step and artifact instead.
+
 ## 判定
 
 - `CONFIRMED` 需要原始证据、完整镜像哈希、可复制命令和停止条件对照。

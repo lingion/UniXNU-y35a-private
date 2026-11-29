@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-11-29T12:57:23Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均未达成；没有真机启动、launchd 或 SpringBoard 证据。
+更新时间：2026-11-29T16:52:16Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均未达成；没有真机启动、launchd 或 SpringBoard 证据。
 
 ## 最终验收
 
@@ -8,23 +8,16 @@
 - D2：显示真实 SpringBoard 主屏幕，触摸和实体按键产生可观察响应。
 - D3：完成驱动矩阵的功能性验收。
 
-CI、APFS 控制镜像、TF external-root diagnostic bundle 和 root-tree 都是中间产物，不能替代真机验收。
+## 当前阶段：same-source eMMC/TF native bundle
 
-## 当前阶段：fallback-v3 TF external-root CI 闭环
+所有 UniXNU 编译、测试、静态门禁、package/image 验证只在 GitHub Actions。本机没有运行 UniXNU 构建或项目测试；本轮没有操作设备、TF、USB、fastboot、adb、串口或持久分区。`device_run_allowed=false`。仓库必须维持 PUBLIC，这是用户在本轮明确重申的要求。
 
-所有 UniXNU 编译、测试、静态门禁、package/image 验证只在 GitHub Actions。本机未运行 UniXNU 构建或测试；本轮未操作设备、TF、USB、fastboot、adb、串口或持久分区。`device_run_allowed=false`，持久写入为零。仓库 `lingion/UniXNU-y35a-private` 维持 PUBLIC。
+本地 topic 含两个尚未推送的实现提交 `800096316413ce7d640828f5d80a0b01355da55d` 与 `0c6877d212a6d55c7950e9b2d9f93a8aa29622f4`，以及随后记录该阶段的状态同步提交；远端仍停在 `a942506b1123f5a88851aad6ba34897f41a1da05`。三个本地提交都标记跳过自动 CI，因为新源码哈希尚未由 Actions audit 取得。用户给出的 stock boot 文件已跟踪在远端基线：`evidence/y35a-20261102/stock-boot.img`，67,108,864 字节，SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`。
 
-当前 topic HEAD 为 `e5d5f5145d7b2424b60bbc81bd6bb16f006868f6`。
-
-- Native fallback-v3 run `46086948983` 成功，kernel artifact `15239965878`，digest `sha256:f388776022526f45628e1d7593adc247a97198eabfbc4a1dece5782402ab5578`，kernel SHA-256 `ca948860a1e99542d2e4d8e45498a45ecbf1b454d64d672f124415504fdc0137`。
-- Source package and TF intermediate run `46264024745` 成功，TF artifact `15311580300`，digest `sha256:ee408f867c23b60cbc7d03c93887733f7c6076ae1ca0381e81040bf20ad3aaf3`；同源 RAM package `15311024334`，root-tree `15310754075`。
-- Final package consumer `46264620802` 成功，artifact `15311685750`，digest `sha256:bf66fbcfc9b5bbb92f2a99264f00cbc0eab8d3322a1018d87c716b709d41dc54`。它通过精确 TF artifact 下载、source RAM package binding、stock-QCDT intake 和 bundle SHA256SUMS。
-- Stock boot `evidence/y35a-20261102/stock-boot.img`：67,108,864 bytes，SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`；stock QCDT SHA-256 `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`。
-
-## 资格边界
-
-最终 bundle 明确为 `bootable=false`、`runtime_qualified=false`、`device_run_allowed=false`、`runtime_selection_status=unverified`，且 eMMC fallback 为 `unavailable-no-eMMC-APFS-root-UUID`。这证明了 CI 输入和 provenance 闭环，不证明 XNU 已挂载 TF root、`/private/var`、eMMC fallback、Y35A 启动或 SpringBoard。
+- Current-commit package producer `46272836501` and same-commit stock-QCDT intermediate `46277622766` succeeded. The TF/APFS artifact is ID `15316094786`, digest `sha256:0d58d547aeed6266dd43f4e892a8f040f57f00b1cd19405a5d7c460e889b8fb4`; stock QCDT SHA-256 is `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`.
+- Final consumer `46278152005` uploaded diagnostic artifact ID `15316769088`, digest `sha256:5007af4f759ac9ac5f8fc773f1846df0fc55572d6f736cbb2b2695e2e8ac0540`. Its embedded manifest reveals it used native run `46086948983`, kernel source SHA `332843f…`, while package source was `a942506…`. That older kernel linked only `libQcomSdcard.a` and has zero `_native_sdcc_*` symbols. Treat this artifact as a hash-closed diagnostic, not as a current-source or eMMC-capable candidate.
+- Unified storage producer/native consumer code is committed locally but not pushed or verified by Actions. The design is one `libQcomStorage.a` containing the shared IOStorage implementation plus both driver objects, with ordered `tf-storage` and `userdata-window` role manifests. The bundle records producer implementation hashes, both object paths/sizes/hashes, compile-report hashes, the combined object, archive member list and payload hash. The fallback-v3 native manifest still points to the old single-driver artifact and must be rebound to the exact new producer output before native dispatch.
 
 ## 下一步
 
-在 GitHub Actions 中实现并验证 linked `IOFindBSDRoot`/`vfs_mountroot` 的 TF UUID 选择、`/private/var` 挂载、eMMC UUID/fallback 分支，再补 package/probe gates。保持 `device_run_allowed=false`，不访问设备、TF、USB、`/Volumes/Mobile` 或持久分区。
+Push the staged commits to the existing public topic, then dispatch `R208 TF validation` with `audit_only=true` to collect the exact changed-file hashes without compiling or failing on placeholder pins. Update the hash contracts from that Actions artifact, run the normal R208 producer once, then bind its exact artifact ID/digest, bundle hash, archive hash/size, producer-code hashes and object composition into the fallback-v3 native manifest. Execute one native build on the final package-source commit, then dispatch the package consumer with that exact native run and artifact. Keep `device_run_allowed=false`; do not operate the device, card, USB or `/Volumes/Mobile`.

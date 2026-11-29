@@ -1,8 +1,8 @@
 # UniXNU Y35A state
 
-Updated: 2026-11-29T12:57:23Z
+Updated: 2026-11-29T16:52:16Z
 Goal: iOS 12.4.1 on vivo Y35A to launchd, then interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
-Active branch: `codex/unixnu-ci-package-v2`, HEAD `e5d5f5145d7b2424b60bbc81bd6bb16f006868f6`.
+Active branch: `codex/unixnu-ci-package-v2`; local implementation commits `800096316413ce7d640828f5d80a0b01355da55d` and `0c6877d212a6d55c7950e9b2d9f93a8aa29622f4` are not yet pushed; origin is still `a942506b1123f5a88851aad6ba34897f41a1da05`.
 Repository visibility: PUBLIC, verified by GitHub API.
 Device: not queried or operated; `device_run_allowed=false`; persistent writes: none.
 Local UniXNU build/test/static gates forbidden. `/Volumes/Mobile` forbidden; `/Volumes/Portable` is temporary artifact staging only.
@@ -19,4 +19,8 @@ Local UniXNU build/test/static gates forbidden. `/Volumes/Mobile` forbidden; `/V
 
 The final artifact is hash-closed but explicitly diagnostic: `bootable=false`, `runtime_qualified=false`, `device_run_allowed=false`, `runtime_selection_status=unverified`, and `emmc_fallback_status=unavailable-no-eMMC-APFS-root-UUID`.
 
-Next: link and verify TF `IOFindBSDRoot`/`vfs_mountroot` selection, `/private/var` mount behavior, eMMC UUID/fallback paths, package/probe gates, and only then design a single device MVE. Do not access the device, TF, USB, `/Volumes/Mobile`, or persistent partitions.
+Current-source package producer run `46272836501` and same-source stock-QCDT TF intermediate run `46277622766` succeeded on `a942506b1123f5a88851aad6ba34897f41a1da05`. TF intermediate ID `15316094786`, digest `sha256:0d58d547aeed6266dd43f4e892a8f040f57f00b1cd19405a5d7c460e889b8fb4`; stock boot SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; extracted QCDT SHA-256 `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`.
+
+Final consumer `46278152005` succeeded and uploaded diagnostic ID `15316769088`, digest `sha256:5007af4f759ac9ac5f8fc773f1846df0fc55572d6f736cbb2b2695e2e8ac0540`, inner APFS image SHA-256 `ad45c7cf3531e00f6a3a18c2c337d4c2bd70034c31836ff8a74b734b971c27c8`. It used old native run `46086948983` from `332843f…`, not `a942506`; its link input was only `libQcomSdcard.a` and it contains zero `_native_sdcc_*` symbols. Do not reuse it as current-source kernel.
+
+Two WIP commits, `800096316413ce7d640828f5d80a0b01355da55d` and `0c6877d212a6d55c7950e9b2d9f93a8aa29622f4`, stage a single `libQcomStorage.a` containing shared IOStorage objects plus QcomSdcard and QcomSdcc. The bundle contract binds ordered roles, producer code hashes, source/object/compile-report hashes, combined-object bytes, archive members and payload. No Actions verification has been run for these commits; source hashes are pending. Next: push the staged commits, run the R208 `audit_only` workflow input, pin its actual hashes, then run the normal dual-driver producer. Rebind its exact artifact in the fallback-v3 manifest before one `execute=true` native build on the package source commit. Package only that exact native artifact. `device_run_allowed=false`; no device or persistent write.

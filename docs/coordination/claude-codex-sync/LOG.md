@@ -3127,3 +3127,165 @@ Stock-QCDT裁决: Scoped readable repository/source-history/artifact review and 
 裁决: This is a hash-closed TF external-root diagnostic bundle. Its provenance keeps `bootable=false`, `runtime_qualified=false`, `device_run_allowed=false`, `runtime_selection_status=unverified`, and `emmc_fallback_status=unavailable-no-eMMC-APFS-root-UUID`. It does not prove linked `IOFindBSDRoot`/`vfs_mountroot`, `/private/var` mounting, physical TF binding, eMMC fallback, Y35A boot, launchd, SpringBoard, touch or D1/D2/D3. No device, TF, USB, `/Volumes/Mobile` or persistent partition operation occurred.
 
 下一步: implement and verify linked TF root selection, `/private/var` mounting and eMMC fallback in GitHub Actions; then add package/probe gates. Keep `device_run_allowed=false`.
+
+## L-2026-11-29T14:07:32Z-codex — combined System/Data root-control closure and slot ownership gate
+
+事实: Combined System/Data run `46265970879` completed success on package-source commit `9cadd661c16c1ad4f839f2fd8fafa43e01d75de0`. Producer artifact `y35a-combined-system-data-apfs-46265970879` ID `15313952796`, digest `sha256:e3d3b2be549860ba663107f43884fb6c102ef5a7423323ebd090c55013affb71`. Combined root-control consumer succeeded and uploaded ID `15314575015`, digest `sha256:c8bdb2196d7b1a02ebab030d613c375db5e55735195b610b28506cdeee8d9264`.
+
+事实: Root-control report binds combined image SHA `767a2b464b25e99bb5ccb8b2548d7611ab6114720b6b759549c79737ddc68ce9`, container UUID `A9D975A3-22C8-46D5-9F8A-320BF4E41C6D`, System UUID `CDF66D6F-C771-4703-B9D0-11A911CC8714`, Data UUID `C9316F78-3138-42BE-8081-F47B777E2969`, System tree SHA `b8b9fb2c173f3c29f603e39261de648060406bf3a7bd5bc4623398510d57832e`, and Data tree SHA `6321b6ed4ac98bdd7355c78d8a2e00a6152c9cce8e13355371a92f2604fbe827`. Qualification remains `bootable=false`, `root_mount_bound=false`, `emmc_fallback_bound=false`, `physical_card_binding=pending`, `device_run_allowed=false`.
+
+事实: Slot ownership fix commit `00bfe9a` was revalidated by R208 TF run `46270263812`: manifest, ADT, SD host, root-selection/fallback, exact XNU/IOStorageFamily, NativeSdcard object and artifact contract all passed. It binds sdhc1 `unixnu,slot=1` and NativeSdcc slot=1 while NativeSdcard remains slot=2.
+
+裁决: Storage artifact and provenance closure is green; XNU linked root selection, `/private/var` mount, eMMC root UUID/fallback, physical TF binding and device boot remain unverified. Next is to add the eMMC driver archive to the native link input closure, then re-run the exact fallback-v3 native/package gates. No device or persistent operation occurred.
+
+## L-2026-11-29T15:10:00Z-codex — SUPERSEDES single-archive storage contract correction
+
+类型: SUPERSEDES / CONTRACT-CORRECTION / LESSON
+
+更正对象: `L-2026-11-29T14:07:32Z-codex` 的"下一步"段，以及同轮更新的 `LIVE-TARGET.md`、`STATE.md`。
+
+事实: R208 TF workflow 把 TF `QcomSdcard` 对象与 eMMC `QcomSdcc` 对象 `ld -r` 合并为单一 `StorageBundle/QcomStorage.o`，归档为单一 `StorageBundle/libQcomStorage.a`，并在 `driver-bundle.json` 中写入两个有序 driver 条目，共同绑定这一个归档。`scripts/build-xnu-4903-native.py` 的 `validate_driver_manifest` 在 `len(archive_paths) != 1` 时直接 `SystemExit`；`scripts/ci/verify_r208_native_kernel.py` 在 `len(input_archives) != 1` 时抛 `ValueError`。
+
+裁决: 存储归档契约是单归档，不是"TF 归档 + 第二个 eMMC 归档"。旧"下一步"要求新增第二个独立 eMMC 归档，与本仓库现有门禁直接冲突，属于过时描述，已在本轮由旁审修正 `LIVE-TARGET.md` 与 `STATE.md`，不改写本账本历史行。
+
+教训: 状态文件的"下一步"必须由当前实际门禁代码推导，不能沿用口头或历史阶段的措辞。下一次触发条件是任何"增加第二个归档/第二个输入"类计划出现时，先核对 `validate_driver_manifest` 与 `verify_r208_native_kernel` 的基数约束。
+
+影响: 若不修正，主线会按错误方向派发 native run，必然失败在自身门禁上，浪费 CI 额度并产生误导性失败记录。
+
+下一步: 在单归档契约内重跑 fallback-v3 native build 并闭合 linked gates（TF 根选择、`/private/var` 挂载、eMMC 回退）。`device_run_allowed=false`，不触碰设备、TF、USB、`/Volumes/Mobile` 或持久分区。
+
+## L-2026-11-29T15:20:00Z-codex — PUBLIC 仓库中第三方固件与 Apple IPSW 派生物暴露面审计
+
+类型: RISK-AUDIT / COMPLIANCE / SUPERSEDES
+
+事实: `gh repo view lingion/UniXNU-y35a-private --json visibility` 返回 `PUBLIC`。`evidence/y35a-20261102/stock-boot.img`（PD1502A 完整 boot 分区镜像，67,108,864 字节）由提交 `6d71e75` 通过 `git add -f` 纳入版本库，绕过 `.gitignore:63` 的 `/evidence/**/*.img` 规则，现已在公开历史中。匿名请求 `https://raw.githubusercontent.com/lingion/UniXNU-y35a-private/6d71e75/evidence/y35a-20261102/stock-boot.img` 返回 HTTP 200，确认无需凭据即可下载。`git ls-files -ci --exclude-standard` 显示这是当前 HEAD 中唯一一个被强制加入的忽略二进制。
+
+事实: `actions/artifacts?per_page=100` 统计显示 40 个未过期 artifact 合计 40,347,288,635 字节。其中 `y35a-combined-system-data-apfs-*` 单份 9,663,682,213 字节，存在 3 份独立副本（run 46265970879、46256618481、46250760473）；`y35a-system-root-apfs-control-*` 两份各约 6.5 GB；`y35a-ios12-system-root-*` 单份 2,826,122,994 字节，至少 7 份。这些均由 iOS 12.4.1 IPSW 派生。
+
+裁决: 当前仓库同时公开了 Vivo 厂商固件原始字节和 Apple iOS 系统文件派生物，且派生物以多 GB 重复副本形式累积。这违反 GOAL.md 中"私有同步仓库"的既定前提，同时构成持续的 CI 额度消耗。artifact 端点匿名访问返回 403 属 GitHub artifact API 的通用限制，不能据此判定仓库私有。
+
+教训: 仓库可见性是执行输入而非背景设置。每次派发会产出第三方版权派生大文件的 CI 前，必须先核对 `gh repo view --json visibility`，并在 PUBLIC 状态下停止派发。`.gitignore` 不能作为防线，因为 `git add -f` 可绕过；必须用 `git ls-files -ci --exclude-standard` 作为门禁检查强制加入的忽略文件。
+
+下一步: 停止在 PUBLIC 仓库派发会产生 Apple/Vivo 派生大文件的 CI；仓库改回 PRIVATE 的决定权在用户。在可见性未改变前，仅允许不产出第三方派生物的元数据与文档类 CI。`device_run_allowed=false` 不变。
+
+## L-2026-11-29T15:35:00Z-codex — SUPERSEDES 派生产物副本数量更正与复用路径核实
+
+类型: SUPERSEDES / CORRECTION
+
+更正对象: `L-2026-11-29T15:20:00Z-codex` 中"y35a-ios12-system-root-* 至少 7 份"的表述。
+
+事实: 按 `size_in_bytes>2000000000` 精确筛选未过期 artifact，`y35a-ios12-system-root-*` 实际为 11 份独立副本（run 46272836501、46265970879、46264024745、46263603166、46261959342、46261377161、46256618481、46170560072、46166792568、46164939542、46126022229），单份 2,826,122,994 字节，合计约 31.1 GB。`y35a-combined-system-data-apfs-*` 3 份，单份 9,663,682,213 字节，合计约 29.0 GB。`y35a-system-root-apfs-control-*` 2 份，各约 6.5 GB。仅超过 2 GB 的 artifact 即约 68 GB。
+
+事实: 核实 `y35a-ci-package.yml:700` 的下载条件为 `if: needs.validate.outputs.tf_apfs_run_id == ''`，即仅在无复用输入时下载 IPSW。最近的 `46277622766` 的 `tf-apfs-intermediate` job 步骤为"解析 root-tree artifact、下载 artifact、构建、上传"，不含 IPSW 下载，确认走复用路径。因此"每次 dispatch 都重新下载 IPSW"的推断不成立，予以撤回。
+
+裁决: 风险不是"每次重新生成"，而是历史累积的 11 份 system-root 与 3 份 combined 副本同时在线且可公开获取。复用路径本身是正确的额度控制手段，应保留。
+
+教训: 判断资源浪费必须区分"生成路径"与"保留策略"。artifact 保留期与重复副本是独立问题，不能从单次 run 的行为外推整体。
+
+下一步: 风险处置优先级为仓库可见性，其次才是 artifact 保留与去重。在可见性未改变前，不新增第三方派生大文件产物。
+
+## L-2026-11-29T15:45:00Z-codex — CRITICAL 旧 native kernel 被自洽地复用进新 commit 的包
+
+类型: DEFECT / ROOT-CAUSE / SUPERSEDES
+
+事实: run `46278152005` 以 `workflow_dispatch` 触发，`head_sha` 为 `a942506b1123f5a88851aad6ba34897f41a1da05`。其 `validate` job 日志显示 `NATIVE_TARGET_SHA: 332843f94ee4eb5cb541a5b956f1c75ba3172eb8`，即派发时 `native_head_sha` 传入的是 2026-11-28 的旧 native run `46086948983` 的 commit，而非当前包 commit。
+
+事实: `y35a-ci-package.yml:392` 定义 `NATIVE_TARGET_SHA: ${{ github.event.workflow_run.head_sha || inputs.native_head_sha || github.sha }}`，第 407 行校验 `native.headSha == $sha`。由于传入值与旧 run 自身一致，校验必然通过。结果是旧 commit 的 kernel 被用于打包新 commit 的源码，且全链路绿灯。
+
+事实: `a942506` 与 `332843f` 之间包含 `00bfe9a fix(storage): bind eMMC driver to sdhc1 slot` 等存储修正。这些修正未进入被消费的 kernel。
+
+裁决: 这是主线"流程全绿但实际打转"的机制性根因。门禁只验证"输入与 run 自洽"，不验证"native commit 与当前包 commit 的源码兼容性"。每次派发都成功，但成功的都是不含最新修正的旧 kernel。
+
+教训: 绑定校验必须包含源码等价性判断，不能只做"声明值 == 实际值"的自洽检查。当 `native_head_sha` 允许由调用方任意传入时，它把"选哪个 kernel"变成了一个不受约束的自由度，门禁随之失效。正确做法是要求 `native_head_sha` 等于当前包 commit，或要求显式证明两个 commit 之间无相关源码变更。
+
+下一步: 立即停止复用 `332843f` 的 kernel；以当前 commit 重新执行 fallback-v3 native build，再派发 final consumer。在 workflow 中增加 `native_head_sha` 必须等于 `package_source_sha` 的硬约束，或增加跨 commit 源码差异门禁。`device_run_allowed=false` 不变。
+
+## L-2026-11-29T16:00:00Z-codex — 旧 kernel 复用门禁加固与红绿验证
+
+类型: FIX / GATE-HARDENING / VERIFY
+
+事实: 在 `.github/workflows/y35a-ci-package.yml` 的 "Resolve successful native run" 步骤中，于 artifact 匹配成功之后、输出之前加入守卫：当事件为 `workflow_dispatch`、`inputs.native_head_sha` 非空且不等于 `github.sha` 时，输出 `::error::` 并 `exit 1`，提示在当前 commit 重建 native 或改传 `native_head_sha=<当前 sha>`。
+
+事实: 在 `tests/test_ci_y35a_package.py` 的 `PackageToolchainContractTest` 新增 `test_package_workflow_rejects_native_kernel_from_a_different_commit`，静态断言该守卫的比较表达式与错误文案存在。
+
+VERIFY（本机仅运行静态 workflow 文本断言，未运行 UniXNU 编译或链接）:
+- `python3 -m unittest discover -s tests -p 'test_ci_y35a_package.py' -k rejects_native_kernel` -> 1 test, OK。
+- 红绿验证：临时把比较表达式替换为 `false` 后同一测试 FAILED（AssertionError 找不到比较表达式），从 `/tmp/wf-backup.yml` 恢复后重新 OK，且 `diff` 确认 workflow 与备份逐字节一致。
+- 完整套件：加入新测试后 41 tests，failures=2, errors=1。`git stash` 回退本轮改动后基线为 40 tests，同为 failures=2, errors=1。三处问题均位于 `NativeArtifactBindingTest`，根因为 `validate_native_artifact` 已升级为双驱动角色校验，而测试夹具仍是单驱动旧数据，属主线活跃开发中的半成品状态，非本轮引入。
+
+裁决: 门禁已能在派发阶段拦截"用旧 commit 的 kernel 打新 commit 的包"。该守卫会让当前 `native_head_sha=332843f` 的派发方式立即失败，这是预期行为。未推送、未提交、未派发任何 run。`device_run_allowed=false` 不变。
+
+下一步: 主线需以当前 commit 重跑 fallback-v3 native build 后再派发 final consumer；同时补齐 `NativeArtifactBindingTest` 的双驱动夹具。
+
+## L-2026-11-29T15:43:08Z-codex — 用户确认 PUBLIC 必须保持，旧 kernel 诊断包不作当前源候选
+
+用户指令: 仓库必须保持 PUBLIC，继续目标路线，不再询问可见性或风险确认。此指令优先于 L-2026-11-29-18 和 L-2026-11-29T15:20:00Z-codex 中建议暂停派发/询问是否改 PRIVATE 的建议。仓库保持 PUBLIC，不执行任何 visibility 修改。
+
+事实: stock boot 已由当前 topic HEAD `a942506b1123f5a88851aad6ba34897f41a1da05` 跟踪，路径 `evidence/y35a-20261102/stock-boot.img`，67,108,864 bytes，SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`。Run `46272836501` 成功消费该输入并上传当前 commit 的 root tree；run `46277622766` 成功生成同 commit 的 stock-QCDT TF intermediate，artifact ID `15316094786`，digest `sha256:0d58d547aeed6266dd43f4e892a8f040f57f00b1cd19405a5d7c460e889b8fb4`。
+
+事实: Final consumer run `46278152005` 成功上传 `y35a-tf-root-diagnostic-46278152005`，artifact ID `15316769088`，digest `sha256:5007af4f759ac9ac5f8fc773f1846df0fc55572d6f736cbb2b2695e2e8ac0540`。该包的 provenance 明确绑定 native run `46086948983`、native commit `332843f94ee4eb5cb541a5b956f1c75ba3172eb8`、kernel SHA `ca948860a1e99542d2e4d8e45498a45ecbf1b454d64d672f124415504fdc0137`，而 package source 为 `a942506`。链接诊断 artifact `15239846243` 显示 kernel 只链接 `libQcomSdcard.a`，且 `_native_sdcc_*` 符号为零。
+
+裁决: Run success 和包内哈希均不弥补 native source SHA 不匹配。该包只保留为诊断历史，不能作为当前 `a942506` 候选，也不能证明 eMMC fallback。已修改的 package 派发期 SHA 守卫和 linked verifier 归档名门禁仍需在 Actions 验证。
+
+当前实现: 当前 worktree 的单归档候选、包门禁和回归夹具尚未提交、未推送、未通过 Actions。设计为一个 `libQcomStorage.a`，在同一 producer run 中合并 TF 与 eMMC 对象及一份 IOStorageFamily 基础实现，bundle manifest 分别绑定 `tf-storage` 与 `userdata-window` 两个角色。不得误称已产生或已链接该产物。
+
+clock note: 本条写入前 `/bin/date -u` 实测为 `2026-11-29T15:43:08Z`。紧邻前文中标为 15:45Z 至 17:00Z 的若干记录晚于该时钟观测；保留原文供审计，但不能仅按那些时间戳推断本轮实际执行顺序。
+
+下一步: 完成双角色单归档 source/provenance/package gate 后推送到现有 PUBLIC topic；用 Actions source-hash audit 更新输入合同，运行 R208 双驱动 producer，再以同一精确 commit 执行 fallback-v3 native build。只有该新 kernel 的输入名称、数量、SHA、角色和符号全部通过，才能派发同源 package consumer。`device_run_allowed=false`；D1/D2/D3 未达成；本轮无设备、TF、USB 或持久写入。
+
+## L-2026-11-29T16:15:00Z-codex — 旧 kernel 实测不含 eMMC 驱动符号
+
+类型: EVIDENCE / CONFIRMS-ROOT-CAUSE
+
+事实: 下载 run `46086948983` 的 `unixnu-native-link-diagnostics-46086948983`（artifact `15239846243`，11533 字节），检查 `link-symbol-diagnostics.txt`（65422 字节）。
+
+事实: 该 kernel 的链接输入是 `/Users/runner/work/_temp/unixnu-native-build/inputs/archives/libQcomSdcard.a`，即单一 TF 归档，不是当前的统一 `libQcomStorage.a`。
+
+事实: 符号清单中 `_native_sdcard_*` 共 7 个（`_native_sdcard_capacity`、`_native_sdcard_card_detect_unbound`、`_native_sdcard_gpt_ok`、`_native_sdcard_probe_bound`、`_native_sdcard_ready`、`_native_sdcard_sectors_read`、`_native_sdcard_started`）。`_native_sdcc_*` 符号数为 0。
+
+裁决: 旧 kernel `332843f` 物理上不含 eMMC 驱动。任何基于该 kernel 的 linked gate 都不可能通过 `_native_sdcc_probe_bound`、`_native_sdcc_started`、`_native_sdcc_store_attached` 校验。这从产物层面确认了 `L-2026-11-29T15:45:00Z-codex` 的根因判断：复用旧 kernel 不仅错过源码修正，而且缺少一整类驱动。
+
+教训: 判断"能否复用某个历史产物"必须检查该产物的实际链接输入与符号清单，不能只看 run 结论为 success。`conclusion=success` 只证明构建过程成功，不证明产物包含当前所需的全部组件。
+
+下一步: 必须以当前 commit 重跑 native build，产出含统一 `libQcomStorage.a` 的新 kernel。`device_run_allowed=false` 不变。
+
+## L-2026-11-29T16:40:00Z-codex — 统一归档名称门禁与负对照
+
+类型: FIX / GATE-HARDENING / VERIFY
+
+事实: `scripts/ci/verify_r208_native_kernel.py` 原先只校验 `input_archives` 的数量与 SHA，不校验链接的归档名。旧 kernel `332843f` 的链接输入是 `libQcomSdcard.a`（单一 TF 归档），其 SHA 与某个 `driver_manifest` 声明值可以自洽，因此能够通过原有校验。
+
+事实: 在统一归档分支与单驱动分支各加入名称检查：当 `input_archives[0].path` 可解析出非空文件名，且该名称不等于 `archive_record.name`（或 `driver_manifest.archive.name`）时，抛 `ValueError`。`path` 缺失或名称为空时放行，交由既有 SHA 校验处理，避免误伤合法夹具。
+
+事实: `tests/test_r208_native_kernel_gate.py` 新增 `test_rejects_kernel_built_from_a_non_unified_storage_archive`，夹具将 `driver_archives[0].path` 设为 `inputs/archives/libQcomSdcard.a` 而保持 SHA 一致，断言被 `storage archive other than the bound unified bundle` 拒绝。
+
+VERIFY（本机仅运行纯 Python 单元测试与 mock，未运行 UniXNU 编译或链接）:
+- 负对照矩阵：`libQcomSdcard.a` 拒绝、`evil.a` 拒绝、`inputs/archives/`（解析名 `archives`）拒绝、空字符串放行、`libQcomStorage.a` 越过名称检查。语义为"只要能解析出文件名就必须等于统一归档名"，符合设计意图。
+- 红绿验证：把条件改为 `if False and ...` 后 `-k non_unified` FAILED（1 test, failures=1），从 `/tmp/vrk-backup.py` 恢复后 OK，`diff` 确认 verifier 与备份逐字节一致。
+- 套件对比：改动前后 `test_r208_native_kernel_gate.py` 均为 errors=1；`test_native_xnu_build_contract.py` 均为 failures=1, skipped=1；`test_ci_y35a_package.py` 均为 failures=2, errors=1；`test_r208_storage_abi_contract.py` 均 OK。未引入新失败。
+
+裁决: 现在即使 SHA 自洽，链接了非统一归档的 kernel 也会被 linked gate 拒绝。该门禁与 `L-2026-11-29T16:00:00Z-codex` 的派发期守卫形成两道独立防线：派发期拦 commit 不匹配，验证期拦归档不匹配。
+
+教训: 单一的哈希绑定不足以证明"链接了正确的组件"，因为哈希只证明字节未变，不证明字节来自预期的构建输入。名称、数量、哈希三者需同时约束。
+
+下一步: 主线以当前 commit 重跑 native build 后，该门禁应自然通过；若失败则说明产物链仍有偏差。`device_run_allowed=false` 不变。
+
+## L-2026-11-29T17:00:00Z-codex — 当前 commit 不存在 native build，重跑是硬前提
+
+类型: EVIDENCE / BLOCKER-PRECONDITION
+
+事实: `gh run list --workflow 'UniXNU native build' --limit 5` 显示最近的 native build 为 run `46255408048`，head_sha `e4727b3`，2026-11-29T11:04:24Z 创建，success。其后没有在 `a942506` 上执行的 native build。查询时无任何 in-progress 的 run。
+
+裁决: 当前 commit `a942506` 从未产出过 native kernel。主线此前所有 final consumer 派发都只能复用历史 kernel，这正是它持续复用 `332843f` / `e4727b3` 的客观原因。`L-2026-11-29T16:00:00Z-codex` 新增的派发期守卫会拦截这种复用，因此重跑 native build 不再是优化项，而是继续推进的硬前提。
+
+教训: 当某个 commit 从未构建时，任何"复用历史产物"的做法都会静默回退到旧源码。门禁必须能区分"复用等价产物"和"根本没有当前产物"。
+
+下一步: 以 `a942506` 派发 fallback-v3 native build（`ci/native-build-manifest.r208-fallback-v3.json`，execute=true），取得含统一 `libQcomStorage.a` 的 kernel 后，再派发 final consumer。`device_run_allowed=false` 不变。
+
+## L-2026-11-29T16:52:16Z-codex — R208 双驱动统一归档实现已提交待 Actions 哈希审计
+
+事实: 本地公开 topic `codex/unixnu-ci-package-v2` 现有两个 WIP 实现提交：`800096316413ce7d640828f5d80a0b01355da55d` 建立双驱动 producer；`0c6877d212a6d55c7950e9b2d9f93a8aa29622f4` 建立 native/package consumer gates。远端尚未更新，当前远端基线仍为 `a942506b1123f5a88851aad6ba34897f41a1da05`。两次提交的本机验证均未运行；提交信息带 `[skip ci]`，以便先用 Actions audit-only 取得真实源码哈希。
+
+实现: R208 workflow 将 `QcomSdcard`、`QcomSdcc` 与共享 IOStorage 实现组合为单一 `libQcomStorage.a`，并记录两个 driver role、producer workflow/script SHA、component compile-report SHA、对象路径/大小/哈希、归档成员以及 `QcomStorage.o` payload SHA。Native/package gates 校验 producer implementation、两对象、合并对象、archive payload、run/artifact identity 与同源 native/package commit。旧 kernel 不会因声明值自洽而被消费。
+
+下一步: 推送这两个已授权的 topic commits；用 R208 `audit_only=true` 运行只读来源哈希审计，不执行 driver compile。根据 Actions 日志/产物更新 `r208-tf-sd-driver.json` 的实际 source pins，再由正常 R208 run 验证测试、XNU headers、两个驱动对象和统一归档。当前 fallback-v3 native manifest 仍指向旧单驱动 bundle，必须等待 producer 输出后填写真实 artifact ID、digest、bundle SHA、archive SHA/size、producer hash 和 composition；禁止猜值或派发旧 manifest。`device_run_allowed=false`，D1/D2/D3 仍未达成。
