@@ -918,6 +918,16 @@
 - 自动化入口：`scripts/ci/compile_r208_sdcard.py::_ar_member_record` and `normalize_ar_member_payload`, R208 producer workflow, native preflight workflow, `scripts/ci/verify_r208_native_kernel.py`, and the linked-composition gate tests.
 - 下一次触发：Any odd-sized Mach-O object stored as a BSD extended-name ar member on the pinned macOS runner.
 
+## L-2026-11-30-06 CI tests must exercise the public parser contract, not a private helper on another module
+
+- 现象：R208 validation run `46298776373` passed manifest validation and earlier contracts, then errored in the new malformed-archive test with `AttributeError: module 'verify_r208_native_kernel' has no attribute '_ar_member_record'`.
+- 根因：The parser is implemented in `compile_r208_sdcard.py` and imported by the verifier; the test attempted to reach its private helper as if it were defined on the verifier module.
+- 影响：The native-link suite stopped with one error and one expected exact-XNU fixture skip. Exact source/header generation, driver object compilation and bundle assembly did not run. Run audit artifact `15324967222` (`sha256:c57130176c05db557e445d46be9700081e6a5c5f00a76b20d4ddef7619b7eacb`) only bound source hashes.
+- 正确做法：Exercise the exported `normalize_ar_member_payload()` contract with crafted archive bytes and assert its failure modes; keep the internal parser private. Run the corrected case through GitHub Actions only.
+- 证据：Actions run `46298776373`, step `Test native link input binding contracts`, traceback at `tests/test_r208_native_kernel_gate.py:85`.
+- 自动化入口：`tests/test_r208_native_kernel_gate.py` under `.github/workflows/r208-tf-validation.yml`.
+- 下一次触发：Any regression test that reaches into underscore-prefixed implementation helpers.
+
 
 ## L-2026-11-30-01 A local diff check is not CI evidence in the CI-only project
 

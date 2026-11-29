@@ -3394,6 +3394,14 @@ fallback-v2 保留其旧 native-manifest 与 source-provenance verifier pair，�
 
 接续: The audit is evidence for exact source bytes only; producer code has not yet passed updated Actions tests or recreated the 213064-to-213063 normalization result. Push the new source pin, then run standard R208 validation. Acceptance requires the new parser tests, both driver compiles, exact archive-record normalization, manifest creation, and a fully bound artifact. `device_run_allowed=false`, no device action.
 
+## L-2026-11-29T19:05:52Z-codex — malformed-archive test used a private helper on the wrong module
+
+事实: Standard validation `46298776373` on `cbe447757552c3b0ed2abb6cf3f52b457b149b4a` passed manifest, SD host, ADT, root-selection, fallback and storage-ABI gates, then failed the native-link suite with `AttributeError: module 'verify_r208_native_kernel' has no attribute '_ar_member_record'`. The test reached for a private parser helper that is defined in `compile_r208_sdcard.py`, not on the verifier module.
+
+影响: One new contract test errored; all other tests in that step passed except the expected exact-XNU-source fixture skip. Header generation and both storage-object compiles did not run. Audit artifact `15324967222`, digest `sha256:c57130176c05db557e445d46be9700081e6a5c5f00a76b20d4ddef7619b7eacb`, only records the commit's source hashes.
+
+修复: The malformed size/member-name cases now call the public `normalize_ar_member_payload` contract and assert the precise fail-closed error. No production code changed for this failure. Lesson `L-2026-11-30-06` records the test-interface rule. The updated test still needs an Actions source audit and full validation.
+
 独立 parser review 进一步发现 archive size 字段必须在游标推进前拒绝负数/非十进制值，并要求每轮 offset 增长；BSD 名称需严格按 UTF-8 名称加 NUL 填充验证，短名称最多去掉一个 ar 格式分隔斜线。当前 helper 和 CI fixtures 已加入负 size、`QcomStorage.o\0evil` 和 `QcomStorage.o//` 的负例。这些最后改动仍待 Actions audit 与完整 validation。
 
 ## L-2026-11-29T17:29:01Z-codex — 双驱动对象编译通过，archive member byte round-trip 未闭合

@@ -82,19 +82,25 @@ class R208NativeKernelGateTests(unittest.TestCase):
             hidden_suffix[68:88] = b"QcomStorage.o\0evil".ljust(20, b"\0")
             archive_path.write_bytes(hidden_suffix)
             with self.assertRaisesRegex(ValueError, "BSD ar member name padding"):
-                MODULE._ar_member_record(archive_path, "QcomStorage.o")
+                MODULE.normalize_ar_member_payload(
+                    archive_path, "QcomStorage.o", expected + b"\n", len(expected),
+                    hashlib.sha256(expected).hexdigest())
 
             slash_alias = bytearray(archive)
             slash_alias[68:88] = b"QcomStorage.o//".ljust(20, b"\0")
             archive_path.write_bytes(slash_alias)
             with self.assertRaisesRegex(ValueError, "exactly one QcomStorage.o record"):
-                MODULE._ar_member_record(archive_path, "QcomStorage.o")
+                MODULE.normalize_ar_member_payload(
+                    archive_path, "QcomStorage.o", expected + b"\n", len(expected),
+                    hashlib.sha256(expected).hexdigest())
 
             negative_size = bytearray(archive)
             negative_size[56:66] = b"-60".ljust(10, b" ")
             archive_path.write_bytes(negative_size)
             with self.assertRaisesRegex(ValueError, "invalid ar member size"):
-                MODULE._ar_member_record(archive_path, "QcomStorage.o")
+                MODULE.normalize_ar_member_payload(
+                    archive_path, "QcomStorage.o", expected + b"\n", len(expected),
+                    hashlib.sha256(expected).hexdigest())
 
             even = b"even-sized objects"
             self.assertEqual(len(even) % 2, 0)
