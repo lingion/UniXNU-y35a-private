@@ -3388,6 +3388,12 @@ fallback-v2 保留其旧 native-manifest 与 source-provenance verifier pair，�
 
 状态: The source audit is not a producer validation. The next required step is another exact-SHA source audit because updating `ci/native-build-manifest.r208.json` changes its bound source-file digest; then update that pin and run one standard R208 validation. No storage bundle/native kernel/package artifact exists from the current candidate. D1/D2/D3 remain NOT_MET; `device_run_allowed=false`.
 
+## L-2026-11-29T19:03:11Z-codex — refreshed audit closes base native-manifest provenance pin
+
+事实: Exact-SHA audit-only run `46298577742` on `88aefa9adf1a713ad62895b7c9bb64e4bd43ee15` succeeded. Artifact `15325575209`, digest `sha256:889208a213f693c73573a28694836ebf8b38a556c9beac2cb2d286e6a7232aac`, reports base native manifest SHA `e02b43dbb9b836a266601873ff7d7fb6a1e32a941fbcb433b5a12526ba599d28`; fallback-v3 manifest SHA `08f37d3631290959aa4df250264043ac697b726e0665ae5375737c98b9ffb8d5`; base and fallback-v3 provenance SHA `486b44a4...9d5d42` and `398ddef2...94d633`; source helper SHA `35cf68b3...d021455`. R208 source pins now bind the base native manifest to this output.
+
+接续: The audit is evidence for exact source bytes only; producer code has not yet passed updated Actions tests or recreated the 213064-to-213063 normalization result. Push the new source pin, then run standard R208 validation. Acceptance requires the new parser tests, both driver compiles, exact archive-record normalization, manifest creation, and a fully bound artifact. `device_run_allowed=false`, no device action.
+
 独立 parser review 进一步发现 archive size 字段必须在游标推进前拒绝负数/非十进制值，并要求每轮 offset 增长；BSD 名称需严格按 UTF-8 名称加 NUL 填充验证，短名称最多去掉一个 ar 格式分隔斜线。当前 helper 和 CI fixtures 已加入负 size、`QcomStorage.o\0evil` 和 `QcomStorage.o//` 的负例。这些最后改动仍待 Actions audit 与完整 validation。
 
 ## L-2026-11-29T17:29:01Z-codex — 双驱动对象编译通过，archive member byte round-trip 未闭合
