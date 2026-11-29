@@ -25,6 +25,18 @@ def main():
     if m.get('device_run_allowed') is not False: errors.append('device_run_allowed must remain false')
     if m.get('status')!='offline-plan-only': errors.append('status must be offline-plan-only')
     if m.get('source',{}).get('commit')!='494ffe1c29d37ca720c37328feb83069c9641b67': errors.append('XNU source commit mismatch')
+    storage_bundle=m.get('storage_driver_bundle',{})
+    expected_components=[('QcomSdcard','tf-storage'),('QcomSdcc','userdata-window')]
+    components=storage_bundle.get('components',[])
+    if storage_bundle.get('schema_version')!=1: errors.append('storage bundle schema_version must be 1')
+    if storage_bundle.get('archive')!='libQcomStorage.a': errors.append('storage bundle must use the unified libQcomStorage.a archive')
+    if storage_bundle.get('device_run_allowed') is not False: errors.append('storage bundle must keep device_run_allowed=false')
+    if storage_bundle.get('iostorage_commit')!='0e637763592184691a0e51a0995f10fa110f0780': errors.append('storage bundle IOStorageFamily commit mismatch')
+    if [(item.get('component'),item.get('role')) for item in components]!=expected_components: errors.append('storage bundle must bind TF and eMMC roles in order')
+    if [item.get('order') for item in components]!=[0,1]: errors.append('storage bundle component order must be [0,1]')
+    for item in components:
+        if not item.get('source') or item.get('source') not in item.get('source_inputs',[]): errors.append(f"storage bundle source/input mismatch: {item.get('component')}")
+        if not item.get('required_symbols'): errors.append(f"storage bundle required symbols missing: {item.get('component')}")
     patches=m.get('patches',[])
     for i,item in enumerate(patches):
         if item.get('order')!=i: errors.append(f'patch order mismatch at {i}')
@@ -44,14 +56,19 @@ def main():
         elif sha(p)!=digest: errors.append(f'source file hash mismatch: {path}')
     expected_archive = m.get('expected',{}).get('driver_archive_sha256')
     latest = m.get('latest_ci',{})
-    if not expected_archive or expected_archive != latest.get('archive_sha256'):
-        errors.append('expected driver archive SHA does not match latest CI artifact record')
     if latest.get('status') == 'success':
+        if not expected_archive or expected_archive != latest.get('archive_sha256'):
+            errors.append('expected driver archive SHA does not match latest CI artifact record')
         if not isinstance(latest.get('run_id'), int) or not isinstance(latest.get('commit'), str):
             errors.append('latest CI success must bind a run_id and full commit SHA')
         if (latest.get('archive_size', 0) <= 0 or latest.get('driver_manifest_sha256') is None
                 or latest.get('artifact_id') is None or not latest.get('artifact_zip_digest')):
             errors.append('latest CI success must bind archive size, artifact identity/digest, and producer manifest SHA')
+    elif latest.get('status') == 'pending':
+        if expected_archive is not None:
+            errors.append('pending driver bundle must not claim a previous archive SHA as its expected output')
+    else:
+        errors.append('latest_ci.status must be success or pending')
     adt=m.get('adt',{})
     for key in ('script','contract_test'):
         p=root/adt[key]; expected=adt[key+'_sha256']

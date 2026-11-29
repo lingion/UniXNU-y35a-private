@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Compile the R208 NativeSdcard object against an exact public XNU checkout."""
+"""Compile one R208 storage driver against an exact public XNU checkout.
+
+The R208 workflow invokes this producer once for each storage component and
+combines the resulting manifests into one hash-bound storage-driver bundle.
+"""
 from __future__ import annotations
 
 import argparse
@@ -93,13 +97,34 @@ def main() -> int:
     parser.add_argument("--iostorage-source", type=Path, required=True)
     parser.add_argument("--repo-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--component", choices=("QcomSdcard", "QcomSdcc"),
+                        default="QcomSdcard")
     args = parser.parse_args()
 
     xnu = args.xnu_source.resolve(strict=True)
     generated = args.generated_headers.resolve(strict=True)
     iostorage = args.iostorage_source.resolve(strict=True)
     repo = args.repo_root.resolve(strict=True)
-    source = repo / "drivers/QcomSdcard/NativeSdcard.cpp"
+    component = args.component
+    component_config = {
+        "QcomSdcard": {
+            "source": "drivers/QcomSdcard/NativeSdcard.cpp",
+            "include": "drivers/QcomSdcard",
+            "define": "-DXNU_NATIVE_SDCARD=1",
+            "role": "tf-storage",
+            "symbols": ["_native_sdcard_probe_bound", "_native_sdcard_ready",
+                        "_native_sdcard_started"],
+        },
+        "QcomSdcc": {
+            "source": "drivers/QcomSdcc/NativeSdcc.cpp",
+            "include": "drivers/QcomSdcc",
+            "define": "-DXNU_NATIVE_SDCC=1",
+            "role": "userdata-window",
+            "symbols": ["_native_sdcc_probe_bound", "_native_sdcc_started",
+                        "_native_sdcc_store_attached"],
+        },
+    }[component]
+    source = repo / component_config["source"]
     if not source.is_file():
         raise SystemExit(f"missing source: {source}")
     commit = run(["git", "-C", str(xnu), "rev-parse", "HEAD"])
@@ -146,7 +171,7 @@ def main() -> int:
         "-DKERNEL_PRIVATE", "-DXNU_KERNEL_PRIVATE", "-DCONFIG_EMBEDDED=1",
         "-DPRIVATE", "-D__MACHO__=1",
         "-DDRIVER_PRIVATE", "-DIOKIT_KERNEL_PRIVATE", "-DIOASSERT=1",
-        "-DIOMATCHDEBUG=1", "-DIOALLOCDEBUG=1", "-DXNU_NATIVE_SDCARD=1",
+        "-DIOMATCHDEBUG=1", "-DIOALLOCDEBUG=1", component_config["define"],
     ]
     include_roots = [
         xnu / "iokit", xnu / "osfmk", xnu / "bsd", xnu / "libkern",
@@ -170,11 +195,12 @@ def main() -> int:
         if not include.is_dir():
             raise SystemExit(f"missing XNU include root: {include}")
         command += ["-isystem", str(include)]
-    command += ["-I", str(repo / "drivers/QcomSdcard"), "-c", str(source), "-o", str(args.output)]
+    command += ["-I", str(repo / component_config["include"]), "-c", str(source), "-o", str(args.output)]
     version = run([clang, "--version"], env=env)
     abi_contract = verify_embedded_kext_abi(command[:command.index("-c")], env=env)
     result = subprocess.run(command, capture_output=True, text=True, env=env, check=False)
     report = {
+        "component": component,
         "source": str(source), "source_sha256": sha256(source),
         "xnu_source": str(xnu), "xnu_commit": commit,
         "iostorage_source": str(iostorage), "iostorage_commit": iostorage_commit,
@@ -195,7 +221,7 @@ def main() -> int:
         "IOBlockStorageDriver.cpp", "IOFDiskPartitionScheme.cpp",
         "IOFilterScheme.cpp", "IOGUIDPartitionScheme.cpp", "IOMedia.cpp",
         "IOMediaBSDClient.cpp", "IOPartitionScheme.cpp", "IOStorage.cpp",
-    )
+    ) if component == "QcomSdcard" else ()
     family_objects = []
     support_base = [value for value in command[:command.index("-c")]
                     if value not in ("-Werror", "-std=gnu++17")]
@@ -213,10 +239,12 @@ def main() -> int:
             args.output.with_name("compile-report.json").write_text(json.dumps(report, indent=2) + "\n")
             raise SystemExit("IOStorageFamily base object compile failed; report preserved")
         family_objects.append(object_path)
-    combined = args.output.with_name("IOStorageFamily-QcomSdcard.o")
-    link = run(["/usr/bin/xcrun", "ld", "-r", "-arch", "arm64", "-o", str(combined),
-                *[str(path) for path in [*family_objects, args.output]]], env=env)
-    archive = args.output.with_name("libQcomSdcard.a")
+    combined = (args.output.with_name("QcomSdcard-IOStorage.o") if family_objects
+                else args.output)
+    if family_objects:
+        run(["/usr/bin/xcrun", "ld", "-r", "-arch", "arm64", "-o", str(combined),
+             *[str(path) for path in [*family_objects, args.output]]], env=env)
+    archive = args.output.with_name(f"lib{component}.a")
     run(["/usr/bin/xcrun", "ar", "-rcs", str(archive), str(combined)], env=env)
     normalize_ar_timestamps(archive)
     try:
@@ -232,21 +260,26 @@ def main() -> int:
     report["combined_object"] = {"path": str(combined), "sha256": sha256(combined), "size": combined.stat().st_size}
     report["archive"] = {"path": str(archive), "sha256": sha256(archive), "size": archive.stat().st_size}
     driver_manifest = {
-        "schema_version": 1,
-        "component": "QcomSdcard",
-        "integration": {"role": "tf-storage", "force_load": True,
+        "schema_version": 2,
+        "component": component,
+        "integration": {"role": component_config["role"], "force_load": True,
                          "consumer": "scripts/build-xnu-4903-native.py"},
+        "required_symbols": component_config["symbols"],
         "archive": report["archive"],
         "source": {"path": str(source), "sha256": sha256(source)},
         "xnu": {"commit": commit},
         "iostorage": {"commit": iostorage_commit},
         "ci_provenance": {
             "run_id": int(os.environ["GITHUB_RUN_ID"]),
-            "artifact_name": f"r208-native-sdcard-{os.environ['GITHUB_RUN_ID']}",
+            "artifact_name": os.environ.get(
+                "R208_DRIVER_ARTIFACT_NAME",
+                f"r208-native-{component.lower()}-{os.environ['GITHUB_RUN_ID']}"),
             "head_sha": os.environ["GITHUB_SHA"],
             "head_branch": os.environ["GITHUB_REF_NAME"],
             "workflow_name": "R208 TF validation",
-            "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "created_at": os.environ.get(
+                "R208_PRODUCER_CREATED_AT",
+                datetime.datetime.now(datetime.timezone.utc).isoformat()),
         },
         "kext_abi": abi_contract,
         "archive_kext_abi": archive_abi,

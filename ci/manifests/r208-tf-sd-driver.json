@@ -37,7 +37,7 @@
   "candidate": "R208-tf-sd",
   "device_run_allowed": false,
   "driver": {
-    "compile_status": "ci-passed-object-and-storage-closure",
+    "compile_status": "pending-dual-driver-bundle-ci",
     "component": "QcomSdcard",
     "requires_native_headers": true,
     "role": "tf-storage",
@@ -47,11 +47,37 @@
       "drivers/QcomSdcard/SdCardCore.h": "7849ca2bb4111f6fde19684e8b442fd0f197ee164093cab917bfc0fe0cd1e7e8",
       "drivers/QcomSdcard/Test/Model.h": "7e2a87bf866926d076b2210817d901fd293d77e6c34ecdd9c9d72dd5c4732e0b",
       "drivers/QcomSdcard/Test/sdcard_host.cpp": "c7e9c5708cd5373f0557d87b287adb01773ec7ba16463892ed053586932cca98",
-      "drivers/QcomSdcc/NativeSdcc.cpp": "2f6eb389cc1b0f04eb86b8fe1be016cf2e85447fd2dd5fea19285096b09cd277"
+      "drivers/QcomSdcc/NativeSdcc.cpp": "2f6eb389cc1b0f04eb86b8fe1be016cf2e85447fd2dd5fea19285096b09cd277",
+      "drivers/QcomSdcc/SdciCore.h": "0000000000000000000000000000000000000000000000000000000000000000",
+      "drivers/QcomSdcc/PersistStore.h": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   },
+  "storage_driver_bundle": {
+    "schema_version": 1,
+    "archive": "libQcomStorage.a",
+    "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
+    "device_run_allowed": false,
+    "components": [
+      {
+        "order": 0,
+        "component": "QcomSdcard",
+        "role": "tf-storage",
+        "source": "drivers/QcomSdcard/NativeSdcard.cpp",
+        "source_inputs": ["drivers/QcomSdcard/NativeSdcard.cpp", "drivers/QcomSdcard/SdCardBus.h", "drivers/QcomSdcard/SdCardCore.h"],
+        "required_symbols": ["_native_sdcard_probe_bound", "_native_sdcard_ready", "_native_sdcard_started"]
+      },
+      {
+        "order": 1,
+        "component": "QcomSdcc",
+        "role": "userdata-window",
+        "source": "drivers/QcomSdcc/NativeSdcc.cpp",
+        "source_inputs": ["drivers/QcomSdcc/NativeSdcc.cpp", "drivers/QcomSdcc/SdciCore.h", "drivers/QcomSdcc/PersistStore.h"],
+        "required_symbols": ["_native_sdcc_probe_bound", "_native_sdcc_started", "_native_sdcc_store_attached"]
+      }
+    ]
+  },
   "expected": {
-    "driver_archive_sha256": "c7b344cfbf6d4b528ceed16164cbb541278c3b5eb2c1ab3d4b87030f7147ae4a",
+    "driver_archive_sha256": null,
     "kernel_sha256": null,
     "package_sha256": null,
     "probe_sha256": null
@@ -63,26 +89,15 @@
     }
   ],
   "latest_ci": {
-    "archive_sha256": "c7b344cfbf6d4b528ceed16164cbb541278c3b5eb2c1ab3d4b87030f7147ae4a",
-    "archive_size": 217912,
-    "combined_object_sha256": "b756ed200263ae999aa69eb9ee33b20548ea846cf3a6eafe74ae7a899cc0b175",
-    "combined_object_size": 194120,
-    "commit": "50ab0de1d3b0751b9edac26a560118bd8ed07e1e",
-    "head_branch": "codex/unixnu-ci-package-v2",
-    "driver_manifest_sha256": "e9a127e2d052e8ee1a16a6fe67a9944331296ad019c462282d37f9b8df2efe8e",
-    "native_sdcard_object_sha256": "a58aa07cd9b52c6486748cab35c9773990dd9f30985ba0f2d9ce7f5ffb6060ce",
-    "native_sdcard_object_size": 25568,
-    "run_id": 45991832027,
-    "artifact_id": 15193134761,
-    "artifact_zip_digest": "sha256:5a7339585293b8914952aef19a248e82d96690b331b9a7fd2b113e461fbdf3f8",
-    "status": "success"
+    "status": "pending",
+    "reason": "The previous artifact contains only the TF driver; the unified TF/eMMC bundle awaits a producer run."
   },
   "lk2nd_patch": {
     "apply_check": "passed",
     "path": "patches/lk2nd/msm8916-sd-boot.patch",
     "sha256": "8fffc29599a7bea709d66b8b68672a7eba214b526fcdb5a68341cb4bf7027bdc"
   },
-  "manifest_revision": "deterministic-ar-archive",
+  "manifest_revision": "unified-storage-bundle-v1",
   "next_stage": "CI-only XNU kernel link; exact native fakeroot/SDK overlay/source provenance closure required; package/probe/TF GPT/APFS/root/fallback remain pending",
   "patches": [
     {
@@ -132,6 +147,8 @@
     "tests/test_r208_storage_abi_contract.py": "65baf370282e099ff3a7693f5ad08217ca03304c3e0fd6ad8171b1280b7d470b",
     "ci/manifests/r208-root-fallback-contract.json": "fc87336466b6b13a25b4f72e084c22c6f4ef11dd981e723eeb95dd3a24b0293b",
     "drivers/QcomSdcc/NativeSdcc.cpp": "2f6eb389cc1b0f04eb86b8fe1be016cf2e85447fd2dd5fea19285096b09cd277",
+    "drivers/QcomSdcc/SdciCore.h": "0000000000000000000000000000000000000000000000000000000000000000",
+    "drivers/QcomSdcc/PersistStore.h": "0000000000000000000000000000000000000000000000000000000000000000",
     "scripts/ci/build_y35a_tf_apfs_image.py": "858abdd27ae74536a0050db7cd327d13874c5beece0f214e79efffc76374f8cb",
     "scripts/y35a/verify_sd_root_fallback_contract.py": "26f910ce95200d14ed53ea4cabb2c1d569c690f8ab5572f98b873dc0f38b93ec",
     "tests/test_y35a_sd_root_fallback_contract.py": "cedca752713e794fef7b32a6159f2cd01cb1f7cc774519b44da7bfe40d9126e5"

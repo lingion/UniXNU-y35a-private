@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -15,6 +16,32 @@ SPEC.loader.exec_module(MODULE)
 
 
 class R208StorageAbiContractTests(unittest.TestCase):
+    def test_manifest_pins_one_unified_archive_and_two_storage_roles(self):
+        manifest = json.loads((ROOT / "ci/manifests/r208-tf-sd-driver.json").read_text())
+        bundle = manifest["storage_driver_bundle"]
+        self.assertEqual(bundle["archive"], "libQcomStorage.a")
+        self.assertFalse(bundle["device_run_allowed"])
+        self.assertEqual([(item["order"], item["component"], item["role"])
+                          for item in bundle["components"]], [
+                              (0, "QcomSdcard", "tf-storage"),
+                              (1, "QcomSdcc", "userdata-window"),
+                          ])
+        self.assertEqual(bundle["iostorage_commit"], "0e637763592184691a0e51a0995f10fa110f0780")
+        self.assertIsNone(manifest["expected"]["driver_archive_sha256"])
+        self.assertEqual(manifest["latest_ci"]["status"], "pending")
+
+    def test_ci_storage_bundle_links_shared_iostorage_once_for_both_roles(self):
+        workflow = (ROOT / ".github/workflows/r208-tf-validation.yml").read_text()
+        self.assertIn("audit_only:", workflow)
+        self.assertIn("if: inputs.audit_only != true", workflow)
+        self.assertIn("source-hash-audit:", workflow)
+        self.assertIn("--component QcomSdcard", workflow)
+        self.assertIn("--component QcomSdcc", workflow)
+        self.assertIn('"$RUNNER_TEMP/r208/QcomSdcard/QcomSdcard-IOStorage.o"', workflow)
+        self.assertIn('"$RUNNER_TEMP/r208/QcomSdcc/NativeSdcc.o"', workflow)
+        self.assertIn('libQcomStorage.a', workflow)
+        self.assertIn('"device_run_allowed": False', workflow)
+
     def test_embedded_abi_probe_requires_matching_padding_and_alignment(self):
         source = MODULE.embedded_kext_abi_probe_source()
         self.assertIn("CONFIG_EMBEDDED != 1", source)
