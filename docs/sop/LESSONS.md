@@ -709,6 +709,16 @@
 - 自动化入口：`scripts/ci/build_y35a_combined_apfs.py`, `tests/test_y35a_combined_apfs.py`, and the combined APFS workflow job.
 - 下一次触发：Any refactor of shared System/Data metadata restoration helpers.
 
+## L-2026-11-29-08 protected APFS entries can reject both chown and lstat
+
+- 现象：Combined run `46243948357` reached the System ownership restore after passing the preceding Data path, then failed while recording an EPERM exception because `lstat` of `.HFS+ Private Directory Data\r` also returned `Operation not permitted`.
+- 根因：The first EPERM handler assumed the protected path could be stat'ed after `chown` failed. APFS/HFS special metadata can reject both mutations and metadata reads from the hosted runner process.
+- 影响：The run stopped before the strict System tree comparison and emitted no combined image artifact. No new content or root-tree failure was established.
+- 正确做法：Handle explicit EPERM separately for the `lstat` used only for diagnostics, record `actual_uid`/`actual_gid` as unknown when the read itself is denied, and continue. Do not widen the exception to EACCES, I/O errors, or normal file paths.
+- 证据：Actions run `46243948357`, job `combined-system-data-apfs`, traceback in `_restore_system_entry_ownership`; exact path `.HFS+ Private Directory Data\r`.
+- 自动化入口：`scripts/ci/build_y35a_combined_apfs.py::_restore_system_entry_ownership` and the combined APFS job.
+- 下一次触发：Any APFS metadata diagnostic that performs a second stat after a protected-entry mutation fails.
+
 ## L-2026-11-29-12 GitHub CLI artifact downloads may stage large ZIPs on the internal disk
 
 - 现象：A read-only `gh run download 46173739478 --dir /Volumes/Portable/...` attempt created `/private/var/folders/.../gh-artifact.262205167.zip` on the internal disk; the file reached 1,015,021,568 bytes while the command was still running.

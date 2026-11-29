@@ -204,11 +204,17 @@ for record in json.load(sys.stdin):
     except PermissionError as error:
         if error.errno != errno.EPERM:
             raise
-        info = os.lstat(path)
+        try:
+            info = os.lstat(path)
+            actual_uid, actual_gid = info.st_uid, info.st_gid
+        except PermissionError as stat_error:
+            if stat_error.errno != errno.EPERM:
+                raise
+            actual_uid = actual_gid = None
         permission_denied.append({
             "path": relative,
             "expected_uid": record["uid"], "expected_gid": record["gid"],
-            "actual_uid": info.st_uid, "actual_gid": info.st_gid,
+            "actual_uid": actual_uid, "actual_gid": actual_gid,
             "errno": error.errno, "errno_name": errno.errorcode.get(error.errno),
         })
 print(json.dumps(permission_denied, sort_keys=True))
