@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-11-29T20:02:44Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。没有该设备上的启动、launchd 或 SpringBoard 证据；D1、D2、D3 均未达成。
+更新时间：2026-11-29T20:09:25Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。没有该设备上的启动、launchd 或 SpringBoard 证据；D1、D2、D3 均未达成。
 
 ## 最终验收
 
@@ -8,21 +8,18 @@
 - D2：显示真实 SpringBoard 主屏幕，触摸和实体按键产生可观察响应。
 - D3：完成驱动矩阵的功能性验收。
 
-## 当前阶段：fallback-v3 same-source native build
+## 当前阶段：同一源版本的 fallback-v3 native build
 
 所有 UniXNU 编译、测试、静态门禁、package/image 验证只在 GitHub Actions。本机不运行 UniXNU 项目验证；不操作设备、TF、USB、fastboot、adb、串口或持久分区。`device_run_allowed=false`。仓库必须维持 PUBLIC。
 
-- 公开 topic `codex/unixnu-ci-package-v2` 当前已推送至 `cc02c4bbbd7180ba6a5f09ed7618263c77771e2f`。fallback-v3 native manifest 已绑定 R208 双驱动 bundle：producer run `46299215934`、artifact ID `15325860651`、artifact digest `sha256:ab0c5ff0e3a9da75901987ef44261a5c2896dba0281723960d22d2d349278596`、统一归档 `libQcomStorage.a`、bundle manifest SHA `7c199a6e881a13b7eb20b4b0a9bfb40311d7adb3a2b3a9abc33173dc571ce937`。Producer CI 把 `QcomSdcard` 与 `QcomSdcc` 对象按序合并；尚未链接进 XNU kernel。
-- Package run `46301801996` 的 `validate` job 成功：package contracts 与 fallback-v3 exact-XNU source-apply gate 均通过；`package`、`tf-apfs-intermediate` 等下游 jobs 因 push 没有 native run ID 而按设计跳过，没有产出包。UniXNU validation run `46301801876` 的 `host-validation` job 成功。
-- 旧 native plan run `46300950330` 已取消，未执行 kernel build，也未产出 kernel artifact。它不是通过的计划门。
-- 修正后的 fallback-v3 测试现在验证 producer identity 一致、统一归档名、`QcomSdcard`/TF 和 `QcomSdcc`/eMMC 顺序；package contract 和精确源码门已由 Actions run `46301801996` 验证通过。
-- Native plan run `46302269567` 的 overall conclusion 是 success，但 plan step 实际输出 `ok:false`：native manifest static-verifier SHA `0368793c...` 与 source-provenance SHA `8cfd9e10...` 不一致。旧 shell 管道未启用 `pipefail`，让 `tee` 的 0 退出码掩盖了 plan 失败。该 run 是 false-green plan，不得作为 `execute=true` 放行依据；没有编译或 kernel artifact。Lesson `L-2026-11-30-09` 已记录。
-- 已修正 fallback-v3 manifest 的 verifier SHA，并给 native plan step 加 `set -euo pipefail`；新增 CI 合同测试锁住 strict shell 位于 `python --plan-only | tee` 之前。R208 validation run `46303610453` 拒绝了两项已编辑但 source pin 未更新的文件；失败发生在 manifest source-hash gate，后续检查均跳过。Lesson `L-2026-11-30-10` 已记录。
-- 同一 SHA 的 audit-only run `46303625272` 成功，artifact `15326956582` / digest `sha256:2b4a615bfcbf842e64112da6370f837b6d6b3a1fdc12db686cff8a34be7db00f` 提供了新 native workflow 和 native gate test hashes。当前继续更新源 manifest，包括 latest successful unified-bundle provenance 和回归夹具；尚未通过 full R208 validation。
-- Commit `ce15d07` 更新了双驱动 producer manifest 与 source pins。其 R208 validation run `46304102296` 再次正确拒绝一个改动后的测试哈希（`tests/test_r208_storage_abi_contract.py`）；同 run 的 audit artifact `15326852472` / digest `sha256:d8ebecccab2a3393c8929d25b070005c191d1da905f0c87426b4be318a876c5b` 给出新 SHA `df31fdf78d06b0b73d27922ea8bc8d220b9df25e56b337ff21f0ff840718c7f2`。已更新本地源 manifest，待提交后由 R208 validation 复验。
+- R208 validation run `46304438905` 在 topic commit `f237dc4766e34d2a0bcffdc8460ca8282b806c11` 上成功，manifest、全部 host/link 合同、XNU 和 IOStorageFamily 头生成、QcomSdcard/QcomSdcc objects、统一归档 assembly 和 upload 均通过。producer artifact ID `15327552181`，digest `sha256:7396a616fa979782e515764f9ea25e57e25bb3d8b43665fb19a1c78e4ad3cf8e`，大小 `426935`；archive `libQcomStorage.a` SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`，大小 `238552`。R208 manifest 的 latest producer 已更新为这次 run。
+- Fallback-v3 native manifest 仍绑定已审计的 bundle run `46299215934` / artifact `15325860651`。该归档 SHA 与最新 producer 完全相同；两份 bundle 均来自相同 R208 driver source 和 producer implementation。当前 native candidate 仍未编译/链接。
+- Native plan run `46302269567` overall success 是 false-green：计划步骤实际输出 `ok:false`，因 verifier SHA 与 source-provenance 不一致，且旧 shell 管道缺少 `pipefail`。Lesson `L-2026-11-30-09` 已记录；该 run 不作放行证据。
+- 修复已推送到 `f237dc4`：native plan 使用 `set -euo pipefail`，fallback-v3 manifest 的 verifier SHA 与 source provenance 对齐，并加入管道失败回归契约。之后 R208 validation `46303610453`、`46304102296` 先后因源文件哈希 pin 过期而在 manifest gate 正确失败；两次没有编译驱动。对应 exact-SHA audit outputs 已逐项回填。
+- 当前 topic commit 是 `f237dc4766e34d2a0bcffdc8460ca8282b806c11`，其完整 R208 validation `46304438905` 已通过。需要在这个最终 SHA 上重跑 native `execute=false` plan，并检查计划 JSON 明确 `ok=true`。只有如此才进行一次 `execute=true` native build。
 
 ## 下一步
 
-提交并推送最新 R208 manifest test hash；确认 R208 完整 validation 通过（不只是 audit-only）。随后在最终精确 SHA 上重跑 `execute=false` plan，并要求 JSON `ok=true` 与 job 结论都成功。只有之后才执行一次 `execute=true` native build；成功后将精确 kernel run/artifact 消费到 package workflow。
+在 `f237dc4` 上运行 fallback-v3 native plan-only，固定 XNU `494ffe1c29d37ca720c37328feb83069c9641b67`、manifest `ci/native-build-manifest.r208-fallback-v3.json` 和 storage bundle run `46299215934` / artifact `15325860651`。必须同时确认 Actions job success 与 `native-build-plan.json` 中 `ok=true`。之后仅在同一 SHA 执行一次 native build；成功后再把精确 kernel run/artifact 交给 package workflow。R208 bundle、package validate、APFS control 和任何离线产物都不是 Y35A 真机启动证据。
 
-仓库当前为 PUBLIC，用户要求持续保持 PUBLIC。禁止访问 `/Volumes/Mobile`。设备和持久分区未操作；D1/D2/D3 仍未完成。
+仓库必须保持 PUBLIC。禁止访问 `/Volumes/Mobile`。本轮没有设备或持久分区操作；D1/D2/D3 仍未完成。
