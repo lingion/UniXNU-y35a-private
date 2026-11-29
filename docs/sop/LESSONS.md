@@ -659,6 +659,16 @@
 - 自动化入口：`scripts/ci/build_y35a_data_apfs_seed.py::validate_data_seed_tree_metadata`, `tests/test_y35a_data_apfs_seed.py::test_tree_metadata_uses_the_producer_tree_sha_field`, and the Data-seed workflow metadata jq gate.
 - 下一次触发：Any workflow-side JSON assertion that consumes a sidecar emitted by a package builder.
 
+## L-2026-11-29-03 combined APFS System comparison must restore ownership and reject only generated entries
+
+- 现象：Combined System/Data run `46236286435` verified both input artifacts, expanded the GPT/APFS image, added the Data volume, and passed the Data tree path before failing the System tree comparison. The diagnostic artifact reported 171,052 changed entries, mostly UID/GID changes, one root mtime change, generated `.fseventsd` entries, and missing `private/var/root/Library` directories.
+- 根因：The combined builder restored ownership, root ownership, and mtimes for the copied Data volume but did not apply the same metadata restoration to the System volume after adding the Data volume. APFS also created `.fseventsd` entries and omitted two empty source directories during the volume update.
+- 影响：No combined System/Data artifact was uploaded. The failure was in the strict post-mutation metadata round trip; input artifact identity, GPT/APFS relation and Data-tree checks remained valid.
+- 正确做法：After adding the Data volume, recreate only missing source directories as real directories, restore every System entry's recorded UID/GID and mtime, and compare against a source manifest normalized only for APFS-generated `.fseventsd` entries. Keep all other missing paths, ownership, timestamp, mode, symlink and content differences fail-closed.
+- 证据：Actions run `46236286435`, job `combined-system-data-apfs`, artifact `y35a-combined-system-diagnostics-46236286435`, diagnostic `y35a-combined-apfs-system-diff.json`; source path `scripts/ci/build_y35a_combined_apfs.py`.
+- 自动化入口：`scripts/ci/build_y35a_combined_apfs.py`, `tests/test_y35a_combined_apfs.py`, and the combined APFS job in `.github/workflows/y35a-ci-package.yml`.
+- 下一次触发：Any combined APFS build that mutates a sealed System volume after creating a second APFS volume.
+
 ## L-2026-11-29-12 GitHub CLI artifact downloads may stage large ZIPs on the internal disk
 
 - 现象：A read-only `gh run download 46173739478 --dir /Volumes/Portable/...` attempt created `/private/var/folders/.../gh-artifact.262205167.zip` on the internal disk; the file reached 1,015,021,568 bytes while the command was still running.

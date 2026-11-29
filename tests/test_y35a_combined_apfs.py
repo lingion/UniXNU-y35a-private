@@ -101,6 +101,26 @@ class CombinedApfsContractTest(unittest.TestCase):
         self.assertIn("validate_gpt_apfs(", source)
         self.assertIn("_require_uuid", source)
         self.assertIn("verify_artifact_checksums(", source)
+        self.assertIn("_restore_target_entry_ownership(system_mount, system_source_tree)", source)
+        self.assertIn("restore_target_directory_and_entry_mtimes(system_mount, system_source_tree)", source)
+
+    def test_apfs_generated_event_entries_are_excluded_without_dropping_source_paths(self):
+        source = {
+            "entries": [
+                {"path": ".", "type": "directory"},
+                {"path": "private/var", "type": "directory"},
+                {"path": ".fseventsd", "type": "directory"},
+                {"path": ".fseventsd/fseventsd-uuid", "type": "file"},
+            ],
+            "tree_sha256": "stale",
+        }
+        normalized = MODULE._without_generated_apfs_entries(source)
+        self.assertEqual(
+            [entry["path"] for entry in normalized["entries"]],
+            [".", "private/var"],
+        )
+        self.assertEqual(normalized["entry_count"], 2)
+        self.assertNotEqual(normalized["tree_sha256"], "stale")
 
 
 if __name__ == "__main__":

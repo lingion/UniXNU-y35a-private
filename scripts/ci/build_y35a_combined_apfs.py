@@ -223,6 +223,86 @@ def _without_generated_data_entries(manifest: dict) -> dict:
             "tree_sha256": hashlib.sha256(canonical).hexdigest()}
 
 
+def _without_generated_apfs_entries(manifest: dict) -> dict:
+    """Ignore APFS-created event-log entries while retaining source paths."""
+    entries = [
+        entry for entry in manifest.get("entries", [])
+        if entry.get("path") != ".fseventsd"
+        and not str(entry.get("path", "")).startswith(".fseventsd/")
+    ]
+    canonical = json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()
+    return {**manifest, "entries": entries, "entry_count": len(entries),
+            "tree_sha256": hashlib.sha256(canonical).hexdigest()}
+
+
+def _restore_target_entry_ownership(target_root: Path, source_manifest: dict) -> None:
+    records = []
+    for entry in source_manifest.get("entries", []):
+        relative = entry.get("path")
+        uid = entry.get("uid")
+        gid = entry.get("gid")
+        if (not isinstance(relative, str) or not isinstance(uid, int)
+                or not isinstance(gid, int)):
+            raise ValueError("System tree manifest has invalid ownership metadata")
+        records.append({"path": relative, "uid": uid, "gid": gid,
+                        "type": entry.get("type")})
+    script = r'''import json, os, sys
+root = sys.argv[1]
+for record in json.load(sys.stdin):
+    relative = record["path"]
+    path = root if relative == "." else os.path.join(root, *relative.split("/"))
+    try:
+        if record["type"] == "symlink":
+            os.chown(path, record["uid"], record["gid"], follow_symlinks=False)
+        else:
+            os.chown(path, record["uid"], record["gid"])
+    except FileNotFoundError:
+        continue
+'''
+    command = ["/usr/bin/sudo", "-n", os.sys.executable, "-c", script,
+               str(target_root)]
+    result = subprocess.run(command, input=json.dumps(records), text=True,
+                            capture_output=True)
+    if result.returncode:
+        raise RuntimeError(
+            f"privileged System ownership restore failed with exit {result.returncode}: "
+            f"stdout={result.stdout or ''} stderr={result.stderr or ''}"
+        )
+
+
+def _restore_missing_source_directories(target_root: Path, source_manifest: dict) -> None:
+    """Recreate real source directories omitted while adding the Data volume."""
+    directories = sorted({
+        entry["path"] for entry in source_manifest.get("entries", [])
+        if entry.get("type") == "directory" and entry.get("path") != "."
+    }, key=lambda path: (path.count("/"), path))
+    script = r'''import json, os, stat, sys
+root = sys.argv[1]
+for relative in json.load(sys.stdin):
+    path = os.path.join(root, *relative.split("/"))
+    parts = path[len(root):].lstrip(os.sep).split(os.sep)
+    current = root
+    for part in parts:
+        current = os.path.join(current, part)
+        try:
+            info = os.lstat(current)
+        except FileNotFoundError:
+            os.mkdir(current)
+            continue
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            raise RuntimeError(f"source directory path is not a real directory: {relative}")
+'''
+    command = ["/usr/bin/sudo", "-n", os.sys.executable, "-c", script,
+               str(target_root)]
+    result = subprocess.run(command, input=json.dumps(directories), text=True,
+                            capture_output=True)
+    if result.returncode:
+        raise RuntimeError(
+            f"source directory restoration failed with exit {result.returncode}: "
+            f"stdout={result.stdout or ''} stderr={result.stderr or ''}"
+        )
+
+
 def validate_shared_apfs_container(before: dict, after: dict, *, system_uuid: str,
                                    data_volume_name: str, store_partition: str) -> dict:
     system_uuid = _require_uuid(system_uuid, "System APFS volume UUID")
@@ -487,10 +567,18 @@ def build_combined_image(system_image: Path, system_report_path: Path,
             diff_path = output.parent / "y35a-combined-apfs-data-diff.json"
             diff_path.write_text(json.dumps(diff, indent=2, sort_keys=True) + "\n")
             raise ValueError(f"combined Data volume tree differs; diagnostics={diff_path.name}")
-        combined_system_tree = tree_metadata_manifest(system_mount)
-        if combined_system_tree.get("tree_sha256") != system_report.get("target_tree_sha256"):
+        system_source_tree = json.loads(system_tree_path.read_text())
+        _restore_missing_source_directories(system_mount, system_source_tree)
+        _restore_target_entry_ownership(system_mount, system_source_tree)
+        run_checked(target_root_chown_command(system_mount, system_source_tree))
+        restore_target_directory_and_entry_mtimes(system_mount, system_source_tree)
+        combined_system_tree = _without_generated_apfs_entries(
+            tree_metadata_manifest(system_mount)
+        )
+        expected_system_tree = _without_generated_apfs_entries(system_source_tree)
+        if combined_system_tree.get("tree_sha256") != expected_system_tree.get("tree_sha256"):
             diff = diff_tree_manifests(
-                json.loads(system_tree_path.read_text()), combined_system_tree
+                expected_system_tree, combined_system_tree
             )
             diff_path = output.parent / "y35a-combined-apfs-system-diff.json"
             diff_path.write_text(json.dumps(diff, indent=2, sort_keys=True) + "\n")
