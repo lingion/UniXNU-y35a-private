@@ -1,6 +1,6 @@
 # UniXNU Y35A state
 
-Updated: 2026-11-29T16:52:16Z
+Updated: 2026-11-29T17:05:43Z
 Goal: iOS 12.4.1 on vivo Y35A to launchd, then interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
 Active branch: `codex/unixnu-ci-package-v2`; local implementation commits `800096316413ce7d640828f5d80a0b01355da55d` and `0c6877d212a6d55c7950e9b2d9f93a8aa29622f4` are not yet pushed; origin is still `a942506b1123f5a88851aad6ba34897f41a1da05`.
 Repository visibility: PUBLIC, verified by GitHub API.
@@ -23,4 +23,4 @@ Current-source package producer run `46272836501` and same-source stock-QCDT TF 
 
 Final consumer `46278152005` succeeded and uploaded diagnostic ID `15316769088`, digest `sha256:5007af4f759ac9ac5f8fc773f1846df0fc55572d6f736cbb2b2695e2e8ac0540`, inner APFS image SHA-256 `ad45c7cf3531e00f6a3a18c2c337d4c2bd70034c31836ff8a74b734b971c27c8`. It used old native run `46086948983` from `332843f…`, not `a942506`; its link input was only `libQcomSdcard.a` and it contains zero `_native_sdcc_*` symbols. Do not reuse it as current-source kernel.
 
-Two WIP commits, `800096316413ce7d640828f5d80a0b01355da55d` and `0c6877d212a6d55c7950e9b2d9f93a8aa29622f4`, stage a single `libQcomStorage.a` containing shared IOStorage objects plus QcomSdcard and QcomSdcc. The bundle contract binds ordered roles, producer code hashes, source/object/compile-report hashes, combined-object bytes, archive members and payload. No Actions verification has been run for these commits; source hashes are pending. Next: push the staged commits, run the R208 `audit_only` workflow input, pin its actual hashes, then run the normal dual-driver producer. Rebind its exact artifact in the fallback-v3 manifest before one `execute=true` native build on the package source commit. Package only that exact native artifact. `device_run_allowed=false`; no device or persistent write.
+Local topic commits `8000963`, `0c6877d`, `9ee98ba` and `364fde4` are pushed. R208 audit-only run `46286749804` succeeded and emitted the source-hash audit artifact; standard run `46287502246` failed at manifest validation because two duplicated QcomSdcc header pins were left as zeros in `source_files`. The exact hashes from that run are now applied to both manifest maps, and lesson L-2026-11-29-21 records the cause. No driver compilation or bundle was produced. Next: push the corrected manifest/lesson, run normal R208 validation again, then continue from its exact producer artifact. The fallback-v3 native manifest still points at an old single-driver artifact and must be rebound only after the new bundle exists. `device_run_allowed=false`; no device or persistent write.

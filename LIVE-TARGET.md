@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-11-29T16:52:16Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均未达成；没有真机启动、launchd 或 SpringBoard 证据。
+更新时间：2026-11-29T17:05:43Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均未达成；没有真机启动、launchd 或 SpringBoard 证据。
 
 ## 最终验收
 
@@ -20,4 +20,4 @@
 
 ## 下一步
 
-Push the staged commits to the existing public topic, then dispatch `R208 TF validation` with `audit_only=true` to collect the exact changed-file hashes without compiling or failing on placeholder pins. Update the hash contracts from that Actions artifact, run the normal R208 producer once, then bind its exact artifact ID/digest, bundle hash, archive hash/size, producer-code hashes and object composition into the fallback-v3 native manifest. Execute one native build on the final package-source commit, then dispatch the package consumer with that exact native run and artifact. Keep `device_run_allowed=false`; do not operate the device, card, USB or `/Volumes/Mobile`.
+R208 audit-only run `46286749804` succeeded on `9ee98ba` and emitted actual source hashes. Standard validation `46287502246` on `364fde4` failed before compilation because two duplicated header pins remained zero in the manifest; both now use the exact audit values and are recorded in lesson L-2026-11-29-21. Push that correction and rerun standard R208 validation. Once a dual-driver bundle is actually uploaded, bind its exact identity, hashes and composition into the fallback-v3 manifest, run native on the same commit, and consume only that exact kernel in package. Keep `device_run_allowed=false`; do not operate the device, card, USB or `/Volumes/Mobile`.

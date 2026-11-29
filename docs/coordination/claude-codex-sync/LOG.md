@@ -3289,3 +3289,13 @@ VERIFY（本机仅运行纯 Python 单元测试与 mock，未运行 UniXNU 编�
 实现: R208 workflow 将 `QcomSdcard`、`QcomSdcc` 与共享 IOStorage 实现组合为单一 `libQcomStorage.a`，并记录两个 driver role、producer workflow/script SHA、component compile-report SHA、对象路径/大小/哈希、归档成员以及 `QcomStorage.o` payload SHA。Native/package gates 校验 producer implementation、两对象、合并对象、archive payload、run/artifact identity 与同源 native/package commit。旧 kernel 不会因声明值自洽而被消费。
 
 下一步: 推送这两个已授权的 topic commits；用 R208 `audit_only=true` 运行只读来源哈希审计，不执行 driver compile。根据 Actions 日志/产物更新 `r208-tf-sd-driver.json` 的实际 source pins，再由正常 R208 run 验证测试、XNU headers、两个驱动对象和统一归档。当前 fallback-v3 native manifest 仍指向旧单驱动 bundle，必须等待 producer 输出后填写真实 artifact ID、digest、bundle SHA、archive SHA/size、producer hash 和 composition；禁止猜值或派发旧 manifest。`device_run_allowed=false`，D1/D2/D3 仍未达成。
+
+## L-2026-11-29T17:05:43Z-codex — R208 哈希 audit 成功但双头文件复合 pin 首次校验失败
+
+事实: Audit-only run `46286749804` 在 commit `9ee98ba7df89224dd6596b0bcb19af0aac4b4075` 成功，artifact ID `15320139019`，digest `sha256:a34b0dcf62260c68f337af56a06a9fc7ce35774e3661bb753834c12fdff7cfc3`。它只运行 source-hash-audit，offline compile job 按设计跳过。
+
+事实: 正常 R208 validation run `46287502246` 在 commit `364fde4071147b3535bf0ac6bf5a379779d4b3f1` 进入 offline job，但 `Validate manifest` 因 `source_files` 子表仍留有两个零值而失败；同一 run audit 输出的实际 SHA 为 `SdciCore.h=e8d7061a24ddb35de6a3a8ffa0b4b6103b7c719763599599d95957fb7b57ef00`、`PersistStore.h=4927e5f72c5985445de9a408d45414742cbc37de4c7817b2eab69f6d096b9bd6`。后续 SD host、ADT、root/fallback contracts、header generation、两个 driver compile 和 bundle upload 均未运行；没有生成 driver artifact。
+
+根因与教训: manifest 将同一路径同时记录于 `driver.source_sha256` 和 `source_files`。先前只更新第一份映射，未同步第二份。Lesson `L-2026-11-29-21` 已要求 audit 后更新每一个重复 pin。
+
+下一步: 现已用 run `46287502246` 的实际 hash 输出更新第二份映射，提交并推送后，对精确新 SHA 运行正常 R208 validation。只有该 run 通过 source/contract/header gates 并上传统一 TF/eMMC bundle 后，才生成 native manifest 输入；当前 driver archive、kernel 和 package 仍未产生，`device_run_allowed=false`，D1/D2/D3 未达成。

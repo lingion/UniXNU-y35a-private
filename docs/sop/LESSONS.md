@@ -823,3 +823,14 @@
 - 证据：Sub-agent report received 2026-11-29; local unittest/red-green commands were reported for `test_ci_y35a_package.py` and `test_r208_native_kernel_gate.py`. This record does not treat those results as a CI pass.
 - 自动化入口：`docs/skills/unixnu-evidence-gate/SKILL.md` and `docs/sop/PACKAGING-EVIDENCE-SOP.md`.
 - 下一次触发：Any delegation involving an executable verification command or a task that edits CI-bound code.
+
+## L-2026-11-29-21 Duplicate source hash maps must be rebound together
+
+- 现象：R208 validation run `46287502246` failed at `Validate manifest` for `drivers/QcomSdcc/SdciCore.h` and `drivers/QcomSdcc/PersistStore.h`. The source-hash audit in the same run reported the correct hashes, while the `driver.source_sha256` map had been updated and the parallel top-level `source_files` map still retained zero placeholders.
+- 根因：The manifest carries overlapping source identities in two independent fields; updating the driver compile-input map did not update the repository-wide source inventory consumed by the validator.
+- 影响：Both host compilation and the dual-driver producer were skipped. No storage bundle artifact was produced by run `46287502246`.
+- 错误做法：Assuming a source pin is unique because the file appears once in the implementation contract; or trusting `audit_only` without checking every consumer field that repeats the path.
+- 正确做法：After source audit, update every occurrence of each audited path in the manifest. Keep `latest_ci.status=pending` until the normal producer finishes and uploads the unified bundle.
+- 证据：GitHub Actions run `46287502246`, job `offline`, step `Validate manifest`; same-run `source-hash-audit` output gives `SdciCore.h=e8d7061a24ddb35de6a3a8ffa0b4b6103b7c719763599599d95957fb7b57ef00` and `PersistStore.h=4927e5f72c5985445de9a408d45414742cbc37de4c7817b2eab69f6d096b9bd6`.
+- 自动化入口：`scripts/ci/validate_r208_tf_manifest.py` checks both `driver.source_sha256` and `source_files`; `tests/test_r208_storage_abi_contract.py` should retain both map bindings.
+- 下一次触发：Any file path added to more than one hash map or source contract.
