@@ -3348,6 +3348,14 @@ VERIFY（本机仅运行纯 Python 单元测试与 mock，未运行 UniXNU 编�
 
 状态: PUBLIC 仓库不变；设备、TF、USB 和持久分区均未操作，`device_run_allowed=false`。`ar -x` 生产步骤仍无成功 CI 证据，双驱动 bundle 尚未产出。
 
+## L-2026-11-29T18:15:15Z-codex — runner helper fixed, source-provenance verifier pins require rebinding
+
+事实: `46293436119` 的根因是测试 mock 对 `xcrun nm -u` 的实际先行调用未建模。测试回调已改为先处理该 ABI inventory 命令，再模拟 `ar -x` 的正常、extra-byte、非零退出和 missing-member 分支。
+
+另一个已定位的静态闭环问题: `ci/native-source-provenance.r208.json` 和 `ci/native-source-provenance.r208-fallback-v3.json` 也保存 static verifier SHA。它们此前仍绑定旧 SHA `35bc3fdb...015a0f5`，与已更新的 native manifest `0368793c...e97c63e86` 不一致，`run_native_build.py` 会在 source provenance/manifest 比较处拒绝。两份 provenance 已更新到当前 verifier；审计 `46294027555` 给出的 SHA 分别为 base `d19d19ba...df2ec4`、fallback-v3 `23ca9499...10d82b`。对应 base 与 v3 native manifests 的 `source_provenance_sha256` 及 R208 source file pins 已更新。
+
+fallback-v2 保留其旧 native-manifest 与 source-provenance verifier pair，不作为当前执行候选。下一步在完成本次依赖摘要更新后再做 exact-SHA audit，并由 Actions 重新执行标准 R208 validation。当前仍无 driver bundle/native kernel artifact；`device_run_allowed=false`，D1/D2/D3 未达成。
+
 ## L-2026-11-29T17:29:01Z-codex — 双驱动对象编译通过，archive member byte round-trip 未闭合
 
 事实: R208 validation run `46289148024`（commit `c4f4416a1932e950ac07548495c4291f395c0c12`）通过 manifest validation、host/ADT/root/fallback/storage ABI/native-link contract、精确 XNU 和 IOStorageFamily checkout、XNU header generation，以及 `QcomSdcard`、`QcomSdcc` 两个 object compile。

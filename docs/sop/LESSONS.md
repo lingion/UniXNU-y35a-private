@@ -896,6 +896,16 @@
 - 自动化入口：`tests/test_r208_native_kernel_gate.py` under `.github/workflows/r208-tf-validation.yml`.
 - 下一次触发：Any mocked subprocess path in the native kernel verifier.
 
+## L-2026-11-30-04 A mocked archive verifier must retain non-extraction subprocess behavior
+
+- 现象：In run `46293436119`, the new regression callback asserted that every `subprocess.run` call was `xcrun ar -x`. The production verifier first invokes `xcrun nm -u` to reject reserved KEXT ABI imports, so the test failed before reaching extraction.
+- 根因：The mock replaced the whole subprocess boundary instead of modeling the verifier's ordered command contract.
+- 影响：The producer test suite stopped with one failure; no XNU checkout/header generation, driver compilation, archive production or bundle upload occurred.
+- 正确做法：Dispatch the mock on argv: preserve the expected successful empty `nm -u` response, then exercise `ar -x` success, non-zero status, missing output and exact byte/size mismatch. Do not remove or reorder the production ABI check to satisfy a test double.
+- 证据：Actions run `46293436119`, `Test native link input binding contracts`, failing test `test_unified_storage_archive_must_bind_both_driver_roles_and_personalities`; traceback shows `['xcrun', 'nm', '-u', ...]` reached the extraction-only mock.
+- 自动化入口：`.github/workflows/r208-tf-validation.yml` native-link contract step and `tests/test_r208_native_kernel_gate.py`.
+- 下一次触发：Any test replacing `verify_r208_native_kernel.py::subprocess.run`.
+
 
 ## L-2026-11-30-01 A local diff check is not CI evidence in the CI-only project
 

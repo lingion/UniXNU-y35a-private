@@ -88,7 +88,7 @@
     }
   ],
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "bd3fd062621c543a849817eba3fb86f2941b9b7a27c62b29088cd9fa14d1a097",
+  "source_provenance_sha256": "23ca9499779277279bfbc17ee9ca48d46c61b75fab92852ebd6825400110d82b",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
