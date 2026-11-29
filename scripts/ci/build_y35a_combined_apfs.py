@@ -149,6 +149,19 @@ def _store_partition_for_whole(whole: str, disk_list: dict) -> str:
     raise ValueError("attached image has no Apple_APFS GPT partition")
 
 
+def _store_partition_from_container(whole: str, container: dict) -> str:
+    whole = whole.removeprefix("/dev/")
+    stores = sorted({
+        item.get("DeviceIdentifier")
+        for item in container.get("PhysicalStores", [])
+        if isinstance(item, dict) and isinstance(item.get("DeviceIdentifier"), str)
+    })
+    matches = [store for store in stores if store.startswith(whole + "s")]
+    if len(matches) != 1:
+        raise ValueError(f"APFS physical stores do not identify one partition of {whole}: {stores!r}")
+    return matches[0]
+
+
 def validate_shared_apfs_container(before: dict, after: dict, *, system_uuid: str,
                                    data_volume_name: str, store_partition: str) -> dict:
     system_uuid = _require_uuid(system_uuid, "System APFS volume UUID")
@@ -359,9 +372,7 @@ def build_combined_image(system_image: Path, system_report_path: Path,
         after_container, _ = _find_container_for_volume(
             after_listing, system_volume.get("APFSVolumeUUID"), normalized["system_volume_name"],
         )
-        store_partition = _store_partition_for_whole(
-            whole_id, plistlib.loads(run_checked(["diskutil", "list", "-plist", whole_id], text=False).stdout)
-        )
+        store_partition = _store_partition_from_container(whole_id, after_container)
         shared_relation = validate_shared_apfs_container(
             before, after_container,
             system_uuid=system_volume.get("APFSVolumeUUID"),
