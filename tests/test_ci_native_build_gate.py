@@ -16,6 +16,17 @@ SPEC.loader.exec_module(MODULE)
 
 
 class NativeBuildGateTests(unittest.TestCase):
+    def test_plan_workflow_fails_when_native_plan_command_fails(self):
+        workflow = (ROOT / ".github/workflows/unixnu-native-build.yml").read_text()
+        step_start = workflow.index("      - name: Validate native manifest and print command")
+        step_end = workflow.index("      - name: Run native build", step_start)
+        plan_step = workflow[step_start:step_end]
+        strict_mode = plan_step.index("set -euo pipefail")
+        command = plan_step.index("python scripts/ci/run_native_build.py")
+        pipeline = plan_step.index("--plan-only | tee")
+        self.assertLess(strict_mode, command)
+        self.assertLess(command, pipeline)
+
     def test_static_verifier_args_are_appended_once(self):
         command = ["python3", "build.py"]
         MODULE.append_static_verifier_args(command, Path("verify.py"), "a" * 64)

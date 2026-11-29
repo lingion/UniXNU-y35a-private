@@ -329,6 +329,7 @@ jobs:
             --jobs 4
       - name: Validate native manifest and print command
         run: |
+          set -euo pipefail
           python scripts/ci/run_native_build.py \
             --manifest "$BUILD_MANIFEST" \
             --source-root "$RUNNER_TEMP/xnu" \

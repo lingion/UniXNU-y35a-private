@@ -3449,3 +3449,13 @@ Commit `cc02c4bbbd7180ba6a5f09ed7618263c77771e2f` was pushed to the public topic
 UniXNU validation run `46301801876` completed successfully in job `host-validation`; text, Python helper compilation, evidence entry-point, persistent execution contract and focused verifier steps passed.
 
 The stale fallback-v3 test now binds producer identity fields internally and asserts the unified archive plus ordered TF/eMMC roles. Next: dispatch native plan-only on exact SHA `cc02c4b` with `ci/native-build-manifest.r208-fallback-v3.json`, XNU `494ffe1c29d37ca720c37328feb83069c9641b67`, and R208 bundle run `46299215934` / artifact `15325860651`. If and only if that plan gate succeeds, dispatch one `execute=true` native build on the same SHA. No kernel artifact exists for this commit yet. D1/D2/D3 remain NOT_MET; `device_run_allowed=false`; no device operation occurred.
+
+## L-2026-11-29T19:52:41Z-codex — native plan false-green 由 tee 管道和 verifier pin 错配共同造成
+
+Native plan run `46302269567` on commit `2a839f77f39025dcbd35afb3aafe71c12dab5ec8` completed with overall conclusion `success`, but its `Validate native manifest and print command` step output was `ok:false` with `candidate-specific static verifier does not match source provenance`. Candidate native manifest SHA was `0368793c6826879ada0400530730fde177f565b23e4cb364a718465e97c63e86`; source provenance and source audit bound `8cfd9e10b9b27c4846d0cc67bac9003905c839960411b23b9fd50b24c810e688`. `execute=false`; no kernel artifact was emitted.
+
+Cause: stale manifest/provenance verifier hash pair, plus plan workflow piped the command to `tee` without `pipefail`, allowing `tee` exit 0 to mask the plan command's failure. This run is invalid and must not authorize a build.
+
+Correction in current uncommitted diff: candidate manifest verifier SHA now matches the Actions-audited source provenance; plan step runs with `set -euo pipefail`; `tests/test_ci_native_build_gate.py` adds an ordering contract ensuring strict shell mode appears before the plan pipeline. Lesson `L-2026-11-30-09` records the failure. These changes still require an Actions source-hash audit, R208 validation, and a fresh native plan whose JSON explicitly says `ok:true`.
+
+No build, package artifact, device action, or persistent write occurred. Keep `device_run_allowed=false`; D1/D2/D3 remain unmet.

@@ -1208,3 +1208,9 @@ Next: commit/push the fixture and synchronization update; verify package contrac
 Topic SHA `cc02c4bbbd7180ba6a5f09ed7618263c77771e2f` contains the fallback-v3 stale producer-ID test fix and synchronized recovery notes. Package validation run `46301801996` succeeded in the `validate` job, including package contracts and the exact XNU fallback-v3 patch-application gate; downstream package and TF/APFS jobs were skipped because no native run was supplied. UniXNU host-validation run `46301801876` also succeeded.
 
 Next action: use `unixnu-native-build.yml` with `execute=false` on exact SHA `cc02c4b`, pinned XNU `494ffe1c29d37ca720c37328feb83069c9641b67`, native manifest `ci/native-build-manifest.r208-fallback-v3.json`, and R208 driver producer `46299215934` / artifact `15325860651`. Only after that exact plan succeeds, run `execute=true` on the same commit. Kernel and package artifacts remain absent for this SHA. No device operation; `device_run_allowed=false`; D1/D2/D3 NOT_MET.
+
+## 2026-11-29 19:52Z native-plan gate correction
+
+Run `46302269567` on `2a839f7` reports success at the workflow level, but its plan step printed `ok:false`: candidate verifier SHA mismatch (`0368793c...` in native manifest vs. `8cfd9e10...` in source provenance). The plan command's `tee` pipeline lacked `pipefail`, so the workflow hid the nonzero producer status. No build ran (`execute=false`) and no kernel artifact exists. Treat the plan as failed, not green.
+
+The corrective diff aligns the candidate verifier pin with the audited provenance, enables `set -euo pipefail` for the plan pipeline, and adds a contract test that fails if the strict shell setup is removed. Next: commit/push this correction, obtain Actions source-hash audit outputs for changed native workflow/test pins, pass R208 validation, then rerun plan-only. Execute build only after a successful plan with JSON `ok=true`. Device remains untouched, `device_run_allowed=false`, D1/D2/D3 NOT_MET.

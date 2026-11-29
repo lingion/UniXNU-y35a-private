@@ -258,6 +258,6 @@
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "0368793c6826879ada0400530730fde177f565b23e4cb364a718465e97c63e86"
+    "sha256": "8cfd9e10b9b27c4846d0cc67bac9003905c839960411b23b9fd50b24c810e688"
   }
 }

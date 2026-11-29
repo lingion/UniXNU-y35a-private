@@ -949,6 +949,17 @@
 - 自动化入口：`docs/sop/UNIXNU-EXECUTION-SOP.md` §本机执行限制 and `docs/skills/unixnu-evidence-gate/SKILL.md` §2a–2b.
 - 下一次触发：Any read-only Git inventory in this project worktree.
 
+## L-2026-11-30-09 Native plan pipelines must fail closed and candidate verifier pins must agree
+
+- 现象：Native plan run `46302269567` on commit `2a839f77f39025dcbd35afb3aafe71c12dab5ec8` completed `success` even though `Validate native manifest and print command` printed `{"ok": false}` with `candidate-specific static verifier does not match source provenance`. The shell used `python ... --plan-only | tee ...` without `pipefail`, so the pipeline status came from successful `tee`. The fallback-v3 native manifest pinned verifier SHA `0368793c...`, while its source-provenance and the R208 source-hash audit bound `8cfd9e10...`.
+- 根因：The candidate manifest and source provenance carried contradictory verifier identities, and the workflow did not propagate the producer command's nonzero status through the `tee` pipeline.
+- 影响：The plan was not validated even though Actions reported overall success. No native build ran because `execute=false`; no kernel artifact was produced. Treat run `46302269567` as an invalid false-green plan, not approval to execute.
+- 错误做法：Trusting the Actions conclusion without checking the plan JSON, and using a shell pipeline without `set -o pipefail` for a required gate.
+- 正确做法：Keep the manifest and source-provenance verifier path/SHA identical; obtain changed-file hashes from an Actions source-hash audit; run the plan step under `set -euo pipefail`; add a CI contract test that locks the strict-shell-before-plan-pipeline ordering.
+- 证据：Actions run `46302269567`, job `native-build`, step `Validate native manifest and print command`; output contains `ok:false` and the verifier mismatch. Earlier source-hash audit in run `46299215934` emitted verifier SHA `8cfd9e10b9b27c4846d0cc67bac9003905c839960411b23b9fd50b24c810e688`. No device or persistent write occurred.
+- 自动化入口：`.github/workflows/unixnu-native-build.yml`, `tests/test_ci_native_build_gate.py::test_plan_workflow_fails_when_native_plan_command_fails`, both fallback-v3 native manifest/provenance static-verification records, and the R208 source-hash audit.
+- 下一次触发：Any native plan workflow command piped to `tee`, or any candidate-specific verifier pin update.
+
 
 ## L-2026-11-30-01 A local diff check is not CI evidence in the CI-only project
 

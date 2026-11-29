@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-11-29T19:37:45Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。没有该设备上的启动、launchd 或 SpringBoard 证据；D1、D2、D3 均未达成。
+更新时间：2026-11-29T19:52:41Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。没有该设备上的启动、launchd 或 SpringBoard 证据；D1、D2、D3 均未达成。
 
 ## 最终验收
 
@@ -16,9 +16,11 @@
 - Package run `46301801996` 的 `validate` job 成功：package contracts 与 fallback-v3 exact-XNU source-apply gate 均通过；`package`、`tf-apfs-intermediate` 等下游 jobs 因 push 没有 native run ID 而按设计跳过，没有产出包。UniXNU validation run `46301801876` 的 `host-validation` job 成功。
 - 旧 native plan run `46300950330` 已取消，未执行 kernel build，也未产出 kernel artifact。它不是通过的计划门。
 - 修正后的 fallback-v3 测试现在验证 producer identity 一致、统一归档名、`QcomSdcard`/TF 和 `QcomSdcc`/eMMC 顺序；package contract 和精确源码门已由 Actions run `46301801996` 验证通过。
+- Native plan run `46302269567` 的 overall conclusion 是 success，但 plan step 实际输出 `ok:false`：native manifest static-verifier SHA `0368793c...` 与 source-provenance SHA `8cfd9e10...` 不一致。旧 shell 管道未启用 `pipefail`，让 `tee` 的 0 退出码掩盖了 plan 失败。该 run 是 false-green plan，不得作为 `execute=true` 放行依据；没有编译或 kernel artifact。Lesson `L-2026-11-30-09` 已记录。
+- 已修正 fallback-v3 manifest 的 verifier SHA，并给 native plan step 加 `set -euo pipefail`；新增 CI 合同测试锁住 strict shell 位于 `python --plan-only | tee` 之前。其源文件 SHA 和 R208 source manifest pins 尚待 Actions audit/validation。
 
 ## 下一步
 
-以当前 topic SHA 执行 fallback-v3 native `execute=false` plan gate，manifest 固定为 `ci/native-build-manifest.r208-fallback-v3.json`，driver bundle 固定为 run `46299215934` / artifact `15325860651`。计划门通过后，才在同一精确 SHA 上执行一次 `execute=true` native build。Kernel artifact 成功后，以同一 SHA、run 和 artifact ID/digest 派发 package workflow；核对 package job 实际执行与产物资格，不把诊断 RAM 包、APFS control image、TF intermediate 或 CI 绿灯写成设备启动成功。
+先提交并推送上面的 fail-closed workflow、合同测试、verifier pin 与状态记录；用 Actions source-hash audit 更新 `ci/manifests/r208-tf-sd-driver.json` 中受影响的测试/workflow hashes，再跑 R208 validation。修正 fallback-v3 manifest 与 provenance 的 verifier pin 后，在最终精确 SHA 上重跑 `execute=false` plan，并确认 plan 的 JSON `ok=true` 与 job 结论都成功。只有之后才执行一次 `execute=true` native build；成功后把精确 kernel run/artifact 消费到 package workflow。
 
 仓库当前为 PUBLIC，用户要求持续保持 PUBLIC。禁止访问 `/Volumes/Mobile`。设备和持久分区未操作；D1/D2/D3 仍未完成。
