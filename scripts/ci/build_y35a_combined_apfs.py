@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 
 from build_y35a_system_apfs_control import (
+    attached_device,
     control_image_attach_command,
     diff_tree_manifests,
     run_checked,
@@ -318,17 +319,14 @@ def build_combined_image(system_image: Path, system_report_path: Path,
             9 * (1 << 30),
         )
         run_checked(["hdiutil", "resize", "-size", str(grow_size), "-imageonly", str(rw_image)])
-        system_attach = plistlib.loads(run_checked(
+        system_attach_bytes = run_checked(
             ["hdiutil", "attach", "-readwrite", "-nobrowse", "-nomount", "-plist", str(rw_image)],
             text=False,
-        ).stdout)
-        system_whole_device = next((item.get("dev-entry") for item in system_attach.get("system-entities", [])
-                                    if item.get("whole-disk") is True and item.get("dev-entry", "").startswith("/dev/")), None)
-        if not system_whole_device:
-            raise ValueError("combined System image has no whole-disk device")
+        ).stdout
+        system_attach = plistlib.loads(system_attach_bytes)
+        system_whole_device = attached_device(system_attach_bytes)
         attached_devices.append(system_whole_device)
-        whole = next(item["dev-entry"] for item in system_attach.get("system-entities", [])
-                     if item.get("whole-disk") is True)
+        whole = system_whole_device
         whole_id = whole.removeprefix("/dev/")
         before_listing = plistlib.loads(run_checked(["diskutil", "apfs", "list", "-plist"], text=False).stdout)
         system_container, system_volume = _find_container_for_volume(
@@ -385,14 +383,12 @@ def build_combined_image(system_image: Path, system_report_path: Path,
             raise ValueError("combined APFS volumes have no device identifiers")
         _mount_volume(combined_system_device, system_mount)
         mounted.append(system_mount)
-        data_attach = plistlib.loads(run_checked(
+        data_attach_bytes = run_checked(
             ["hdiutil", "attach", "-readonly", "-nobrowse", "-nomount", "-plist", str(data_image)],
             text=False,
-        ).stdout)
-        data_source_device = next((item.get("dev-entry") for item in data_attach.get("system-entities", [])
-                                   if item.get("whole-disk") is True and item.get("dev-entry", "").startswith("/dev/")), None)
-        if not data_source_device:
-            raise ValueError("Data seed image has no whole-disk device")
+        ).stdout
+        data_attach = plistlib.loads(data_attach_bytes)
+        data_source_device = attached_device(data_attach_bytes)
         attached_devices.append(data_source_device)
         data_listing = plistlib.loads(run_checked(["diskutil", "apfs", "list", "-plist"], text=False).stdout)
         _, data_source_volume = _find_container_for_volume(
