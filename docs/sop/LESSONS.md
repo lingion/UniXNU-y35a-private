@@ -768,3 +768,17 @@
 - 证据：Actions run `46260629903`, step `Validate root-tree dispatch inputs`, exited 1 at the producer-run jq assertion; `46256618481` had `package=success`, `combined-system-data-apfs=success`, root-tree artifact ID `15308585613`, digest `sha256:90eeac704b1e9f4c0a421b8c989eaf54b1a1615cf06ad285f2b789dc186f6bab`, and only `combined-root-control=failure`.
 - 自动化入口：`.github/workflows/y35a-ci-package.yml` producer resolvers and `tests/test_y35a_combined_root_control.py::test_artifact_consumers_use_producer_job_conclusions`.
 - 下一次触发：Any new workflow input that consumes an artifact from a multi-job package run.
+
+## L-2026-11-29-15 Native manifest must match the downstream package qualification
+
+- 现象：Package consumer run `46262379966` passed exact TF artifact resolution and all input SHA256SUMS, then rejected native plan `46255408048` because it did not bind fallback-v3 once.
+- 根因：The package contract requires `ci/native-build-manifest.r208-fallback-v3.json`, but the dispatch selected the standard native manifest and kernel artifact.
+- 正确做法：Select the native artifact and manifest as one immutable pair. Reuse only native run `46086948983` / artifact `15239965878` for the current fallback-v3 package contract.
+- 证据：Actions run `46262379966`, `build_y35a_tf_root_boot_package.py`, fallback-v3 manifest SHA `f967a2fe75a10c83ac8ec24d55284b1391d9c27bfb58514d42e5dcb30fbc1651`.
+
+## L-2026-11-29-16 TF intermediate must share the native source package
+
+- 现象：Package consumer run `46262914397` used a valid fallback-v3 native artifact but rejected the TF bundle because its source RAM package was built from a different native run.
+- 根因：A TF intermediate can be structurally valid while its root-tree/RAM package provenance points to the standard native build rather than the selected fallback-v3 build.
+- 正确做法：Generate the source RAM package, root-tree, TF intermediate and final TF bundle from one exact native run and one package-source commit. The successful closure is producer run `46264024745` followed by consumer `46264620802`.
+- 证据：Actions runs `46262914397`, `46264024745`, `46264620802`; final artifact ID `15311685750`, digest `sha256:bf66fbcfc9b5bbb92f2a99264f00cbc0eab8d3322a1018d87c716b709d41dc54`.

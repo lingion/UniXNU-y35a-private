@@ -3113,3 +3113,17 @@ Stock-QCDT裁决: Scoped readable repository/source-history/artifact review and 
 裁决: Repository remains PUBLIC; branch HEAD is `8332fc0`. The latest package remains the unqualified 58-Mach-O external-root diagnostic bundle. System and Data artifacts are separate, both derived from j96ap/iPad5,1, and do not prove Y35A runtime. D1/D2/D3 remain NOT_MET; `device_run_allowed=false`; no device/TF/persistent write occurred. Data-seed contract failures `46181992903`, `46183316855`, and `46183649660` are documented in Lessons L-08 through L-11; final successful Data seed is `46184569736`.
 
 下一步: Combine exact System control artifact `15276971756` and Data seed artifact `15278883359` into one GPT/APFS image with distinct System/Data volumes, shared-container verification, distinct UUIDs and both tree hashes. After that, implement and link XNU root selection and `/private/var` mounting plus eMMC fallback; keep image unqualified until those gates and device evidence pass.
+
+## L-2026-11-29T12:57:23Z-codex — fallback-v3 stock-QCDT TF diagnostic bundle closed
+
+类型: CI-STATUS / PACKAGE-PROVENANCE / SUPERSEDES
+
+事实: 当前公开 topic HEAD `e5d5f5145d7b2424b60bbc81bd6bb16f006868f6`。Fallback-v3 native run `46086948983` succeeded on native source commit `332843f94ee4eb5cb541a5b956f1c75ba3172eb8`, using `ci/native-build-manifest.r208-fallback-v3.json`; kernel artifact ID `15239965878`, digest `sha256:f388776022526f45628e1d7593adc247a97198eabfbc4a1dece5782402ab5578`, kernel SHA-256 `ca948860a1e99542d2e4d8e45498a45ecbf1b454d64d672f124415504fdc0137`.
+
+事实: Source package and same-run TF intermediate `46264024745` succeeded on the current package commit. The TF artifact ID is `15311580300`, digest `sha256:ee408f867c23b60cbc7d03c93887733f7c6076ae1ca0381e81040bf20ad3aaf3`. The source RAM package ID is `15311024334`, digest `sha256:77f7df35e9fb9db1af87f75d498404694db986683014cf361b4dd52804a072dd`; root-tree ID `15310754075`, digest `sha256:cf01e8924825ba9204cf987b02a4f7084c6545855e31628e0e8e5173e2336b9e`.
+
+事实: Final package consumer `46264620802` completed success. It downloaded and verified the exact TF artifact, bound the same-run RAM package/root-tree provenance, re-extracted the tracked stock boot `evidence/y35a-20261102/stock-boot.img` (67,108,864 bytes, SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`), and verified stock QCDT SHA-256 `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`. Output artifact `y35a-tf-root-diagnostic-46264620802`, ID `15311685750`, digest `sha256:bf66fbcfc9b5bbb92f2a99264f00cbc0eab8d3322a1018d87c716b709d41dc54`.
+
+裁决: This is a hash-closed TF external-root diagnostic bundle. Its provenance keeps `bootable=false`, `runtime_qualified=false`, `device_run_allowed=false`, `runtime_selection_status=unverified`, and `emmc_fallback_status=unavailable-no-eMMC-APFS-root-UUID`. It does not prove linked `IOFindBSDRoot`/`vfs_mountroot`, `/private/var` mounting, physical TF binding, eMMC fallback, Y35A boot, launchd, SpringBoard, touch or D1/D2/D3. No device, TF, USB, `/Volumes/Mobile` or persistent partition operation occurred.
+
+下一步: implement and verify linked TF root selection, `/private/var` mounting and eMMC fallback in GitHub Actions; then add package/probe gates. Keep `device_run_allowed=false`.

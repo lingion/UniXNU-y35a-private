@@ -1,3 +1,11 @@
+## 2026-11-29 R208 fallback-v3 TF diagnostic closure
+
+Current package-source HEAD: `e5d5f5145d7b2424b60bbc81bd6bb16f006868f6`; repository PUBLIC. Native fallback-v3 run `46086948983` succeeded with kernel artifact `15239965878` / `sha256:f388776022526f45628e1d7593adc247a97198eabfbc4a1dece5782402ab5578`. Same-source producer run `46264024745` generated TF intermediate `15311580300` / `sha256:ee408f867c23b60cbc7d03c93887733f7c6076ae1ca0381e81040bf20ad3aaf3`. Final consumer `46264620802` succeeded and uploaded diagnostic artifact `15311685750` / `sha256:bf66fbcfc9b5bbb92f2a99264f00cbc0eab8d3322a1018d87c716b709d41dc54`.
+
+The artifact binds tracked stock boot SHA `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012` and stock QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`. Qualification remains `bootable=false`, `runtime_qualified=false`, `device_run_allowed=false`; TF root selection, `/private/var`, eMMC fallback, physical card binding and device evidence remain pending.
+
+Next: CI-only linked root-selection/mount/fallback gates. No device or local build.
+
 ## 2026-11-26 R205b paired MVE adjudication
 
 R205b preclear and baseline completed with fresh zero target windows and `PSTCOPY0 count=12`. Candidate boot was accepted, then fastboot returned `e00002ed / Write to device failed`; the device did not return to verified fastboot within the 600-second run window. No candidate or final raw exists. This does not adjudicate `ARG1RD00` execution or a kernel fault. Adjudication: `/Volumes/Mobile/unixnu-research/reboot-checkpoints/R205b-pe-bootargs-first-read-paired-run-20261126-01/R205b-adjudication.md`. Keep `device_run_allowed=false`; next is offline comparison with R204b package/shim and failure timing.
