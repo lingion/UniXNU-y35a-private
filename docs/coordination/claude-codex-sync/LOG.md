@@ -3299,3 +3299,13 @@ VERIFY（本机仅运行纯 Python 单元测试与 mock，未运行 UniXNU 编�
 根因与教训: manifest 将同一路径同时记录于 `driver.source_sha256` 和 `source_files`。先前只更新第一份映射，未同步第二份。Lesson `L-2026-11-29-21` 已要求 audit 后更新每一个重复 pin。
 
 下一步: 现已用 run `46287502246` 的实际 hash 输出更新第二份映射，提交并推送后，对精确新 SHA 运行正常 R208 validation。只有该 run 通过 source/contract/header gates 并上传统一 TF/eMMC bundle 后，才生成 native manifest 输入；当前 driver archive、kernel 和 package 仍未产生，`device_run_allowed=false`，D1/D2/D3 未达成。
+
+## L-2026-11-29T17:09:40Z-codex — R208 双驱动 contract 首次 Actions 验证定位到断言文案漂移
+
+事实: Manifest pin 修正提交 `4a992f5ca1516e88143fee2a65d2ef84b32cc2d6` 的 validation run `46287835325` 已通过 `Validate manifest`、SD host suite、ADT、root-selection、TF/eMMC fallback 和 embedded KEXT ABI contract。native-link contract step 共运行 47 项，1 项失败、1 项 exact-XNU fixture skip。
+
+根因: `tests/test_native_xnu_build_contract.py::test_storage_bundle_binds_one_archive_and_both_driver_roles` 期待错误文案 `exactly one unified archive`，而 `validate_driver_manifest()` 的实际拒绝文案为 `one unified archive`。只有测试正则与实现文案不同，单归档拒绝路径本身按预期触发。首个失败步骤后，exact XNU fetch、header generation、QcomSdcard/QcomSdcc compile、bundle upload 均未执行。
+
+修复: 将测试断言改为匹配实现实际语义文案，并新增 Lesson `L-2026-11-29-22`。本次尚未对该修复执行 Actions 验证，不引用本机测试结果。
+
+下一步: 提交并推送断言修复，对新 SHA 重新派发 R208 validation；只有 contract step 通过后继续观察 XNU headers、两个对象、bundle composition 与 artifact 闭环。此前 audit-only run `46286749804` 的状态边界仍只是 source hash collection；`46287835325` 没有 driver artifact。`device_run_allowed=false` 不变。

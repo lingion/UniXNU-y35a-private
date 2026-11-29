@@ -151,7 +151,7 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             result = MODULE.validate_driver_manifest(manifest_path, [archive], expected=expected)
             self.assertEqual([item["role"] for item in result["drivers"]],
                              ["tf-storage", "userdata-window"])
-            with self.assertRaisesRegex(SystemExit, "exactly one unified archive"):
+            with self.assertRaisesRegex(SystemExit, "one unified archive"):
                 MODULE.validate_driver_manifest(manifest_path, [archive, archive], expected=expected)
 
     def test_native_build_enables_firehose_spi_contract(self):

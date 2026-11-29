@@ -1,8 +1,8 @@
 # UniXNU Y35A state
 
-Updated: 2026-11-29T17:05:43Z
+Updated: 2026-11-29T17:09:40Z
 Goal: iOS 12.4.1 on vivo Y35A to launchd, then interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
-Active branch: `codex/unixnu-ci-package-v2`; local implementation commits `800096316413ce7d640828f5d80a0b01355da55d` and `0c6877d212a6d55c7950e9b2d9f93a8aa29622f4` are not yet pushed; origin is still `a942506b1123f5a88851aad6ba34897f41a1da05`.
+Active branch: `codex/unixnu-ci-package-v2`; pushed commits include producer `8000963`, native/package gates `0c6877d`, state `9ee98ba`, and manifest pins `364fde4`; latest pushed HEAD is `4a992f5ca1516e88143fee2a65d2ef84b32cc2d6`.
 Repository visibility: PUBLIC, verified by GitHub API.
 Device: not queried or operated; `device_run_allowed=false`; persistent writes: none.
 Local UniXNU build/test/static gates forbidden. `/Volumes/Mobile` forbidden; `/Volumes/Portable` is temporary artifact staging only.
@@ -23,4 +23,4 @@ Current-source package producer run `46272836501` and same-source stock-QCDT TF 
 
 Final consumer `46278152005` succeeded and uploaded diagnostic ID `15316769088`, digest `sha256:5007af4f759ac9ac5f8fc773f1846df0fc55572d6f736cbb2b2695e2e8ac0540`, inner APFS image SHA-256 `ad45c7cf3531e00f6a3a18c2c337d4c2bd70034c31836ff8a74b734b971c27c8`. It used old native run `46086948983` from `332843f…`, not `a942506`; its link input was only `libQcomSdcard.a` and it contains zero `_native_sdcc_*` symbols. Do not reuse it as current-source kernel.
 
-Local topic commits `8000963`, `0c6877d`, `9ee98ba` and `364fde4` are pushed. R208 audit-only run `46286749804` succeeded and emitted the source-hash audit artifact; standard run `46287502246` failed at manifest validation because two duplicated QcomSdcc header pins were left as zeros in `source_files`. The exact hashes from that run are now applied to both manifest maps, and lesson L-2026-11-29-21 records the cause. No driver compilation or bundle was produced. Next: push the corrected manifest/lesson, run normal R208 validation again, then continue from its exact producer artifact. The fallback-v3 native manifest still points at an old single-driver artifact and must be rebound only after the new bundle exists. `device_run_allowed=false`; no device or persistent write.
+R208 audit-only run `46286749804` succeeded and emitted source hashes. Validation `46287502246` first failed manifest pins; that was corrected in `4a992f5`. Validation `46287835325` then passed manifest, host/ADT/root/fallback/ABI checks, but one native-link contract test failed because its expected error wording differed from the actual single-archive gate. The implementation gate behaved as intended. This run did not fetch XNU, compile either driver, or upload a bundle. The assertion fix and lesson L-2026-11-29-22 are committed locally but await push and Actions validation. The fallback-v3 native manifest still points at an old single-driver artifact and must be rebound only after the new bundle exists. `device_run_allowed=false`; no device or persistent write.

@@ -834,3 +834,13 @@
 - 证据：GitHub Actions run `46287502246`, job `offline`, step `Validate manifest`; same-run `source-hash-audit` output gives `SdciCore.h=e8d7061a24ddb35de6a3a8ffa0b4b6103b7c719763599599d95957fb7b57ef00` and `PersistStore.h=4927e5f72c5985445de9a408d45414742cbc37de4c7817b2eab69f6d096b9bd6`.
 - 自动化入口：`scripts/ci/validate_r208_tf_manifest.py` checks both `driver.source_sha256` and `source_files`; `tests/test_r208_storage_abi_contract.py` should retain both map bindings.
 - 下一次触发：Any file path added to more than one hash map or source contract.
+
+## L-2026-11-29-22 Contract test error text must match the producer gate
+
+- 现象：R208 validation run `46287835325` passed manifest validation, SD host tests, ADT, root/fallback and storage ABI gates, then failed one of 47 native-link contract tests. `test_storage_bundle_binds_one_archive_and_both_driver_roles` expected the wording `exactly one unified archive`, while `validate_driver_manifest()` correctly emitted `one unified archive`.
+- 根因：The negative test was written against a paraphrased error string rather than the actual producer gate message; the validation predicate itself behaved as intended.
+- 影响：The contract suite stopped before exact XNU source fetch, header generation, both driver compiles and unified bundle upload. No driver bundle artifact was produced by run `46287835325`.
+- 正确做法：When a test asserts fail-closed diagnostics, bind it to the stable semantic clause actually emitted by the gate, or update both gate and test together if wording is intentionally part of the user-facing contract.
+- 证据：Actions run `46287835325`, job `offline`, step `Test native link input binding contracts`; 47 tests, 1 failure, 1 explicit skip. The traceback identifies the message mismatch at `tests/test_native_xnu_build_contract.py:154`.
+- 自动化入口：`scripts/build-xnu-4903-native.py::validate_driver_manifest` and `tests/test_native_xnu_build_contract.py::test_storage_bundle_binds_one_archive_and_both_driver_roles`.
+- 下一次触发：Any negative contract test that asserts an error-message regular expression.
