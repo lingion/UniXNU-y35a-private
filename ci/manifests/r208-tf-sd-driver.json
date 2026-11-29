@@ -103,7 +103,7 @@
     "tag": "xnu-4903.270.47"
   },
   "source_files": {
-    "ci/native-build-manifest.r208.json": "b32bdd9954381a232a1d211df0d9ec227075e31c8ed07d46395cc47aadc21e1e",
+    "ci/native-build-manifest.r208.json": "4b68d4127edf50a8fb30d332966f2292233e36a69196567dbe2df1c88f76791e",
     "components.toml": "abc2efe231e7903dceaf3889b3f329b0819c1bb4980b004de5fec2e81a1cd390",
     "patches/arm-driver-4903/0006-qcom-sdcard-personality.patch": "51a61655b607b10bb913da3b7d969a3e933fffeaad1ff0146cdfb0d2cc33e93d",
     "patches/lk2nd/msm8916-sd-boot.patch": "8fffc29599a7bea709d66b8b68672a7eba214b526fcdb5a68341cb4bf7027bdc",
@@ -119,7 +119,7 @@
     "scripts/ci/run_native_build.py": "c17da7c5fe3c387248b7c0b3bd643c2ad2d7bfb487467d25c88f60fc1ae784f9",
     "scripts/ci/verify_r208_native_kernel.py": "35bc3fdb6e8d400ce9bcfb060b0f607f11a8ca1d9115a7a2cc30c5070155a0f5",
     "scripts/ci/validate_r208_tf_manifest.py": "c42118e6cc83f7364b303778a4166d61a1530930e65ec76c412ab6f4adb3241c",
-    "ci/native-source-provenance.r208.json": "7dcb2b64efbe9c094acd0f0ca68ca278089770dc6c398fb5c9859c95f5aa66d5",
+    "ci/native-source-provenance.r208.json": "b100f459b94eb1d4a597948c4f79e3c43eebd43e5071063eb81ce333c2454397",
     "tests/test_ci_native_build_gate.py": "833658173ec5ddbaa43324391a77e62131bbdafd29ba80f76a390e43f7bf564e",
     "tests/test_r208_native_kernel_gate.py": "e343b181441d5e0d20a474ab6e3f3bfc17a541f3d9dc813b66fc96a4e4ab8e12",
     "tests/test_native_xnu_build_contract.py": "d992205ef75654ab4c90ac52f90c9a9d0a6094f55904906a86a0642cdc3e7762",

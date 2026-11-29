@@ -689,6 +689,16 @@
 - 自动化入口：`scripts/ci/run_native_build.py::validate_native_provenance`, `ci/native-build-manifest.r208.json`, `ci/native-source-provenance.r208.json`, and `.github/workflows/unixnu-native-build.yml`.
 - 下一次触发：Any edit to a candidate-specific static verifier or its native source-provenance contract.
 
+## L-2026-11-29-06 downstream TF manifest must rebind changed native JSON inputs
+
+- 现象：R208 TF validation run `46241942837` failed in `Validate manifest` before the SD host, ADT, root-selection, fallback, driver ABI, or native-input jobs. It reported source hash mismatches for `ci/native-build-manifest.r208.json` and `ci/native-source-provenance.r208.json`.
+- 根因：The native verifier/provenance repair updated both JSON files, but `ci/manifests/r208-tf-sd-driver.json` still carried the previous source-file hashes.
+- 影响：The native execute repair could not reach its own source/driver gates, and no downstream artifact was produced by this TF validation run.
+- 正确做法：Whenever a native manifest or provenance file changes, recompute the actual bytes hashes and update every downstream `source_files` contract that consumes them before dispatching native or TF validation.
+- 证据：Actions run `46241942837`, job `offline`, step `Validate manifest`; source contract `ci/manifests/r208-tf-sd-driver.json`.
+- 自动化入口：`scripts/ci/validate_r208_tf_manifest.py`, `ci/manifests/r208-tf-sd-driver.json`, `ci/native-build-manifest.r208.json`, and `ci/native-source-provenance.r208.json`.
+- 下一次触发：Any native provenance or manifest digest change consumed by an R208 TF validation manifest.
+
 ## L-2026-11-29-12 GitHub CLI artifact downloads may stage large ZIPs on the internal disk
 
 - 现象：A read-only `gh run download 46173739478 --dir /Volumes/Portable/...` attempt created `/private/var/folders/.../gh-artifact.262205167.zip` on the internal disk; the file reached 1,015,021,568 bytes while the command was still running.
