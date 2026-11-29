@@ -1538,6 +1538,15 @@ jobs:
             --output "$RUNNER_TEMP/y35a-combined-system-data-apfs.dmg"
           (cd "$RUNNER_TEMP" && shasum -a 256 -c y35a-combined-system-data-apfs.SHA256SUMS)
           jq -e '(.status == "offline-ios12-combined-system-data-apfs-built" and .qualification.bootable == false and .qualification.device_run_allowed == false and .qualification.root_mount_bound == false and .volumes.system.uuid != .volumes.data.uuid and .shared_container_relation.container_uuid != null and (.shared_container_relation.physical_stores|length == 1))' "$RUNNER_TEMP/y35a-combined-system-data-apfs.dmg.json" > /dev/null
+      - name: Upload combined Data tree diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: y35a-combined-apfs-diagnostics-${{ github.run_id }}
+          path: ${{ runner.temp }}/y35a-combined-apfs-data-diff.json
+          if-no-files-found: ignore
+          retention-days: 7
+          compression-level: 6
       - name: Upload combined System/Data APFS candidate
         uses: actions/upload-artifact@v4
         with:
