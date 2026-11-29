@@ -1202,3 +1202,9 @@ The active next phase is fallback-v3 native build on the current public topic SH
 Package validation `46300929526` failed only because a test fixture hard-coded obsolete producer run `46064499637`; 206/207 tests passed and 3 were expected skips. Native plan `46300950330` was cancelled before build and produced no kernel. The test has been updated to assert producer identity consistency, unified archive name and both ordered roles. It and the appended lesson/state entries remain uncommitted and unverified by Actions.
 
 Next: commit/push the fixture and synchronization update; verify package contracts and native plan on that exact SHA; only then run one `execute=true` native build with bundle run `46299215934` / artifact `15325860651`. Native success must be followed by package consumption of the exact run/artifact on the same source commit. D1/D2/D3 remain NOT_MET; `device_run_allowed=false`; no device or persistent writes.
+
+## 2026-11-29 19:37Z superseding CI queue
+
+Topic SHA `cc02c4bbbd7180ba6a5f09ed7618263c77771e2f` contains the fallback-v3 stale producer-ID test fix and synchronized recovery notes. Package validation run `46301801996` succeeded in the `validate` job, including package contracts and the exact XNU fallback-v3 patch-application gate; downstream package and TF/APFS jobs were skipped because no native run was supplied. UniXNU host-validation run `46301801876` also succeeded.
+
+Next action: use `unixnu-native-build.yml` with `execute=false` on exact SHA `cc02c4b`, pinned XNU `494ffe1c29d37ca720c37328feb83069c9641b67`, native manifest `ci/native-build-manifest.r208-fallback-v3.json`, and R208 driver producer `46299215934` / artifact `15325860651`. Only after that exact plan succeeds, run `execute=true` on the same commit. Kernel and package artifacts remain absent for this SHA. No device operation; `device_run_allowed=false`; D1/D2/D3 NOT_MET.
