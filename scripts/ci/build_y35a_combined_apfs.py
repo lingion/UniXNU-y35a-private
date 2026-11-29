@@ -177,6 +177,52 @@ def _attached_whole_device(output: bytes) -> str:
     return attached_device(output)
 
 
+def _restore_target_entry_ownership(target_root: Path, source_manifest: dict) -> None:
+    records = []
+    for entry in source_manifest.get("entries", []):
+        relative = entry.get("path")
+        uid = entry.get("uid")
+        gid = entry.get("gid")
+        if (not isinstance(relative, str) or not isinstance(uid, int)
+                or not isinstance(gid, int)):
+            raise ValueError("Data tree manifest has invalid ownership metadata")
+        records.append({"path": relative, "uid": uid, "gid": gid,
+                        "type": entry.get("type")})
+    script = r'''import json, os, sys
+root = sys.argv[1]
+for record in json.load(sys.stdin):
+    relative = record["path"]
+    path = root if relative == "." else os.path.join(root, *relative.split("/"))
+    try:
+        if record["type"] == "symlink":
+            os.chown(path, record["uid"], record["gid"], follow_symlinks=False)
+        else:
+            os.chown(path, record["uid"], record["gid"])
+    except FileNotFoundError:
+        continue
+'''
+    command = ["/usr/bin/sudo", "-n", os.sys.executable, "-c", script,
+               str(target_root)]
+    result = subprocess.run(command, input=json.dumps(records), text=True,
+                            capture_output=True)
+    if result.returncode:
+        raise RuntimeError(
+            f"privileged Data ownership restore failed with exit {result.returncode}: "
+            f"stdout={result.stdout or ''} stderr={result.stderr or ''}"
+        )
+
+
+def _without_generated_data_entries(manifest: dict) -> dict:
+    entries = [
+        entry for entry in manifest.get("entries", [])
+        if entry.get("path") != ".fseventsd"
+        and not str(entry.get("path", "")).startswith(".fseventsd/")
+    ]
+    canonical = json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()
+    return {**manifest, "entries": entries, "entry_count": len(entries),
+            "tree_sha256": hashlib.sha256(canonical).hexdigest()}
+
+
 def validate_shared_apfs_container(before: dict, after: dict, *, system_uuid: str,
                                    data_volume_name: str, store_partition: str) -> dict:
     system_uuid = _require_uuid(system_uuid, "System APFS volume UUID")
@@ -429,9 +475,12 @@ def build_combined_image(system_image: Path, system_report_path: Path,
         run_checked(["sudo", "-n", "ditto", "--rsrc", "--extattr", "--acl",
                      str(data_source_mount), str(data_target_mount)])
         run_checked(["sync"])
+        _restore_target_entry_ownership(data_target_mount, data_tree)
         run_checked(target_root_chown_command(data_target_mount, data_tree))
         restore_target_directory_and_entry_mtimes(data_target_mount, data_tree)
-        target_data_tree = tree_metadata_manifest(data_target_mount)
+        target_data_tree = _without_generated_data_entries(
+            tree_metadata_manifest(data_target_mount)
+        )
         if target_data_tree.get("tree_sha256") != data_tree.get("tree_sha256"):
             diff = diff_tree_manifests(data_tree, target_data_tree)
             diff_path = output.parent / "y35a-combined-apfs-data-diff.json"
