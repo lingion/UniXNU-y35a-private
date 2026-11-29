@@ -669,6 +669,16 @@
 - 自动化入口：`scripts/ci/build_y35a_combined_apfs.py`, `tests/test_y35a_combined_apfs.py`, and the combined APFS job in `.github/workflows/y35a-ci-package.yml`.
 - 下一次触发：Any combined APFS build that mutates a sealed System volume after creating a second APFS volume.
 
+## L-2026-11-29-04 privileged APFS owner restoration must report protected entries
+
+- 现象：Combined System/Data run `46240703962` passed validation, exact input resolution/download, input checksum checks, and Data setup, then failed during System ownership restoration on `.HFS+ Private Directory Data\r` with `PermissionError: [Errno 1] Operation not permitted`, even under `/usr/bin/sudo -n`.
+- 根因：Some APFS/HFS metadata entries reject `chown` at the filesystem layer; escalating to root does not make those entries mutable. The first System restoration attempt treated any such protected entry as fatal before the full tree diff could identify its scope.
+- 影响：No combined image artifact was uploaded. The run did not establish whether only filesystem-owned metadata entries are protected or whether additional System paths remain different.
+- 正确做法：Catch only explicit `EPERM` from per-entry ownership restoration, record the relative path plus expected/actual UID/GID, and continue restoring other entries. Preserve the exception list in the diff/report; then let the strict tree comparison decide. Do not suppress `EACCES`, I/O errors, or arbitrary UID/GID differences. Accept no protected path as an exception until a CI diagnostic proves its exact scope and semantics.
+- 证据：Actions run `46240703962`, job `combined-system-data-apfs`, step `Build combined System/Data GPT/APFS image`; traceback names `scripts/ci/build_y35a_combined_apfs.py::_restore_target_entry_ownership` and the exact protected path.
+- 自动化入口：`scripts/ci/build_y35a_combined_apfs.py::_restore_target_entry_ownership`, `tests/test_y35a_combined_apfs.py`, and the combined APFS job in `.github/workflows/y35a-ci-package.yml`.
+- 下一次触发：Any privileged per-entry metadata restoration on APFS volumes that contain OS-private metadata files or directories.
+
 ## L-2026-11-29-12 GitHub CLI artifact downloads may stage large ZIPs on the internal disk
 
 - 现象：A read-only `gh run download 46173739478 --dir /Volumes/Portable/...` attempt created `/private/var/folders/.../gh-artifact.262205167.zip` on the internal disk; the file reached 1,015,021,568 bytes while the command was still running.

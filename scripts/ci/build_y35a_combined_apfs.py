@@ -188,8 +188,9 @@ def _restore_target_entry_ownership(target_root: Path, source_manifest: dict) ->
             raise ValueError("Data tree manifest has invalid ownership metadata")
         records.append({"path": relative, "uid": uid, "gid": gid,
                         "type": entry.get("type")})
-    script = r'''import json, os, sys
+    script = r'''import errno, json, os, sys
 root = sys.argv[1]
+permission_denied = []
 for record in json.load(sys.stdin):
     relative = record["path"]
     path = root if relative == "." else os.path.join(root, *relative.split("/"))
@@ -200,6 +201,17 @@ for record in json.load(sys.stdin):
             os.chown(path, record["uid"], record["gid"])
     except FileNotFoundError:
         continue
+    except PermissionError as error:
+        if error.errno != errno.EPERM:
+            raise
+        info = os.lstat(path)
+        permission_denied.append({
+            "path": relative,
+            "expected_uid": record["uid"], "expected_gid": record["gid"],
+            "actual_uid": info.st_uid, "actual_gid": info.st_gid,
+            "errno": error.errno, "errno_name": errno.errorcode.get(error.errno),
+        })
+print(json.dumps(permission_denied, sort_keys=True))
 '''
     command = ["/usr/bin/sudo", "-n", os.sys.executable, "-c", script,
                str(target_root)]
@@ -268,6 +280,10 @@ for record in json.load(sys.stdin):
             f"privileged System ownership restore failed with exit {result.returncode}: "
             f"stdout={result.stdout or ''} stderr={result.stderr or ''}"
         )
+    try:
+        return json.loads(result.stdout)
+    except (TypeError, json.JSONDecodeError) as error:
+        raise RuntimeError("privileged System ownership restore returned malformed diagnostics") from error
 
 
 def _restore_missing_source_directories(target_root: Path, source_manifest: dict) -> None:
@@ -569,7 +585,9 @@ def build_combined_image(system_image: Path, system_report_path: Path,
             raise ValueError(f"combined Data volume tree differs; diagnostics={diff_path.name}")
         system_source_tree = json.loads(system_tree_path.read_text())
         _restore_missing_source_directories(system_mount, system_source_tree)
-        _restore_target_entry_ownership(system_mount, system_source_tree)
+        system_ownership_restore_exceptions = _restore_target_entry_ownership(
+            system_mount, system_source_tree,
+        )
         run_checked(target_root_chown_command(system_mount, system_source_tree))
         restore_target_directory_and_entry_mtimes(system_mount, system_source_tree)
         combined_system_tree = _without_generated_apfs_entries(
@@ -580,6 +598,7 @@ def build_combined_image(system_image: Path, system_report_path: Path,
             diff = diff_tree_manifests(
                 expected_system_tree, combined_system_tree
             )
+            diff["ownership_restore_exceptions"] = system_ownership_restore_exceptions
             diff_path = output.parent / "y35a-combined-apfs-system-diff.json"
             diff_path.write_text(json.dumps(diff, indent=2, sort_keys=True) + "\n")
             raise ValueError(f"adding Data volume changed the System volume tree; diagnostics={diff_path.name}")
@@ -631,6 +650,7 @@ def build_combined_image(system_image: Path, system_report_path: Path,
             "source_tree_sha256": system_report.get("target_tree_sha256"),
             "data_tree_sha256": data_tree.get("tree_sha256"),
             "combined_tree_checks": {"system": "passed", "data": "passed"},
+            "system_ownership_restore_exceptions": system_ownership_restore_exceptions,
             "gpt_apfs": {**gpt_apfs, "store_partition": store_partition,
                          "container_reference": container_ref,
                          "container_uuid": combined_container.get("APFSContainerUUID"),
