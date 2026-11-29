@@ -181,7 +181,7 @@ class R208NativeKernelGateTests(unittest.TestCase):
                                                      str(combined_object)],
                           "archive_members": ["QcomStorage.o"],
                           "archive_payload_member": {
-                              "name": "QcomStorage.o",
+                              "name": "QcomStorage.o/",
                               "sha256": hashlib.sha256(combined_object.read_bytes()).hexdigest(),
                               "size": combined_object.stat().st_size,
                           },

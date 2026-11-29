@@ -1,8 +1,8 @@
 # UniXNU Y35A state
 
-Updated: 2026-11-29T17:18:12Z
+Updated: 2026-11-29T17:29:01Z
 Goal: iOS 12.4.1 on vivo Y35A to launchd, then interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
-Active branch: `codex/unixnu-ci-package-v2`; pushed commits include producer `8000963`, native/package gates `0c6877d`, state `9ee98ba`, and manifest pins `364fde4`; latest pushed HEAD is `4a992f5ca1516e88143fee2a65d2ef84b32cc2d6`.
+Active branch: `codex/unixnu-ci-package-v2`; latest pushed HEAD `c4f4416a1932e950ac07548495c4291f395c0c12`; current worktree has uncommitted archive-payload diagnostic changes.
 Repository visibility: PUBLIC, verified by GitHub API.
 Device: not queried or operated; `device_run_allowed=false`; persistent writes: none.
 Local UniXNU build/test/static gates forbidden. `/Volumes/Mobile` forbidden; `/Volumes/Portable` is temporary artifact staging only.
@@ -23,4 +23,4 @@ Current-source package producer run `46272836501` and same-source stock-QCDT TF 
 
 Final consumer `46278152005` succeeded and uploaded diagnostic ID `15316769088`, digest `sha256:5007af4f759ac9ac5f8fc773f1846df0fc55572d6f736cbb2b2695e2e8ac0540`, inner APFS image SHA-256 `ad45c7cf3531e00f6a3a18c2c337d4c2bd70034c31836ff8a74b734b971c27c8`. It used old native run `46086948983` from `332843f…`, not `a942506`; its link input was only `libQcomSdcard.a` and it contains zero `_native_sdcc_*` symbols. Do not reuse it as current-source kernel.
 
-R208 audit-only run `46286749804` succeeded. Validation `46287502246` failed duplicated header pins, corrected in `4a992f5`; validation `46287835325` passed manifest and earlier host contracts, with one test failure caused by an error-string expectation, fixed in `688e1d8`. Validation `46288690068` then found that test file's source hash stale because it changed after the earlier audit; exact SHA `86a09560…f545e` is now applied, with lesson L-2026-11-29-23. That run stopped at manifest validation, so the native-link suite was not rerun and no source fetch, object compile or bundle upload occurred. Next: push the latest pin/lesson and run exact-commit R208 validation. Fallback-v3 native manifest still needs the actual new bundle artifact before native dispatch. `device_run_allowed=false`; no device or persistent write.
+R208 validation `46289148024` passed manifest pins and all contracts, exact XNU/IOStorageFamily fetch, header generation and both `QcomSdcard`/`QcomSdcc` object compiles. Bundle assembly then failed the `ar -p` payload-vs-linked-object hash/size comparison; no accepted `driver-bundle.json` was produced. Incomplete diagnostic artifact `15321134218` (digest `sha256:a0d07f457add17ea1b219a308bbe565cd22ee3071f3946a9de59298968460db7`) is not a usable bundle. Lesson L-2026-11-29-24 records the boundary. The worktree now extracts using the exact archive member spelling and reports both hashes and sizes on mismatch; this patch is uncommitted and unverified. Next: commit/push, run source-hash audit, update pins, then run normal validation. Fallback-v3 native manifest remains old single-driver and cannot be dispatched. `device_run_allowed=false`; no device or persistent write.

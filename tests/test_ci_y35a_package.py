@@ -590,7 +590,7 @@ class NativeArtifactBindingTest(unittest.TestCase):
                                       "/runner/_temp/r208/StorageBundle/libQcomStorage.a",
                                       "/runner/_temp/r208/StorageBundle/QcomStorage.o"],
             "archive_members": ["QcomStorage.o"],
-            "archive_payload_member": {"name": "QcomStorage.o",
+            "archive_payload_member": {"name": "QcomStorage.o/",
                                        "sha256": composition_output["sha256"],
                                        "size": composition_output["size"]},
         }

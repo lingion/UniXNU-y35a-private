@@ -298,7 +298,7 @@ def validate_native_artifact(
             or len(executed_archive) != 5
             or not str(executed_archive[3]).endswith("/StorageBundle/libQcomStorage.a")
             or not str(executed_archive[4]).endswith("/StorageBundle/QcomStorage.o")
-            or payload_member.get("name") != "QcomStorage.o"
+            or str(payload_member.get("name", "")).rstrip("/") != "QcomStorage.o"
             or payload_member.get("sha256") != composition_output.get("sha256")
             or payload_member.get("size") != composition_output.get("size")
             or "QcomStorage.o" not in composition.get("archive_members", [])):

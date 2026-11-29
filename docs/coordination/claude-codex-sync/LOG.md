@@ -3319,3 +3319,13 @@ VERIFY（本机仅运行纯 Python 单元测试与 mock，未运行 UniXNU 编�
 裁决: 修改后的 test gate 已在 `46287835325` 实际运行 47 项，只有 error-string regex 一项失败；本 run 的 validation 未继续重跑该测试，因 manifest gate 先拒绝该 test hash。已用 run `46288690068` 自身 audit 输出更新 pin，并新增 Lesson `L-2026-11-29-23`。
 
 下一步: 推送 pin/lesson 状态更新后，在最新 commit 上运行 R208 validation；若 `Validate manifest` 通过，则继续按 run 实际终态 adjudicate native-link tests、XNU header generation、双驱动对象编译与归档上传。尚无 storage-driver bundle，`device_run_allowed=false`，不进行设备操作。
+
+## L-2026-11-29T17:29:01Z-codex — 双驱动对象编译通过，archive member byte round-trip 未闭合
+
+事实: R208 validation run `46289148024`（commit `c4f4416a1932e950ac07548495c4291f395c0c12`）通过 manifest validation、host/ADT/root/fallback/storage ABI/native-link contract、精确 XNU 和 IOStorageFamily checkout、XNU header generation，以及 `QcomSdcard`、`QcomSdcc` 两个 object compile。
+
+失败: `Verify and assemble hash-bound R208 storage driver bundle` 在比对 `ar -p` 抽出的 `QcomStorage.o` 与独立合并对象时失败。错误输出没有 expected/actual SHA 和字节长度，当前只能确定 payload byte comparison 不相等，不能断言根因是 ar member 命名。后续 Upload step 存了不完整诊断 artifact `r208-native-storage-drivers-46289148024`，ID `15321134218`，digest `sha256:a0d07f457add17ea1b219a308bbe565cd22ee3071f3946a9de59298968460db7`，23 个文件/424,893 bytes；该文件没有完整 `driver-bundle.json`，不可消费为成功 bundle。
+
+修复方向: producer 将使用 `ar -t` 返回的原始 member spelling 进行抽取，并在 payload mismatch 时输出两边 SHA/size 与 archive member list；native verifier、workflow preflight 与测试夹具同步使用 manifest 声明的 member 名称。此改动尚未 Actions 验证。该修正没有把 byte mismatch 预判为纯命名问题。
+
+下一步: 提交后先以新的 Actions source-hash audit 绑定变更的 producer/consumer/test 文件，再在精确 SHA 运行 R208 validation。必须看到两个对象、ar payload round-trip 和 bundle manifest 全绿并取得完整 artifact，之后才进入 fallback-v3 native manifest 重绑定。`device_run_allowed=false`；D1/D2/D3 未达成。

@@ -131,7 +131,7 @@ class NativeXnuBuildContractTest(unittest.TestCase):
                     "executed_archive_argv": ["xcrun", "ar", "-rcs", str(archive),
                                                str(combined_object)],
                     "archive_members": ["QcomStorage.o"],
-                    "archive_payload_member": {"name": "QcomStorage.o",
+                    "archive_payload_member": {"name": "QcomStorage.o/",
                                                "sha256": MODULE.sha256_file(combined_object),
                                                "size": combined_object.stat().st_size},
                 },

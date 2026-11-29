@@ -376,7 +376,8 @@ def validate_driver_manifest(
                                  combined_object.get("path")]
         executed_link_argv = composition.get("executed_link_argv", [])
         executed_archive_argv = composition.get("executed_archive_argv", [])
-        if (payload_member.get("name") != "QcomStorage.o"
+        payload_name = str(payload_member.get("name", ""))
+        if (payload_name.rstrip("/") != "QcomStorage.o"
                 or payload_member.get("sha256") != combined_object.get("sha256")
                 or payload_member.get("size") != combined_object.get("size")
                 or composition.get("link_argv") != expected_link_argv

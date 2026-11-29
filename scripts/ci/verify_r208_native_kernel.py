@@ -160,12 +160,13 @@ def verify_storage_bundle_composition(bundle: dict, bundle_root: Path, archive_p
         raise ValueError("unified storage archive member list differs from composition manifest")
     payload_record = composition.get("archive_payload_member", {})
     payload_members = [name for name in archive_members if not name.startswith("__.SYMDEF")]
-    if (payload_members != ["QcomStorage.o"] or payload_record.get("name") != "QcomStorage.o"
+    payload_name = str(payload_record.get("name", ""))
+    if (payload_members != ["QcomStorage.o"] or payload_name.rstrip("/") != "QcomStorage.o"
             or payload_record.get("sha256") != output.get("sha256")
             or payload_record.get("size") != output.get("size")):
         raise ValueError("unified storage archive payload is not the bound combined object")
     if archive_member_payload is None:
-        payload_result = subprocess.run(["xcrun", "ar", "-p", str(archive_path), "QcomStorage.o"],
+        payload_result = subprocess.run(["xcrun", "ar", "-p", str(archive_path), payload_name],
                                         capture_output=True, check=False)
         if payload_result.returncode:
             raise ValueError(payload_result.stderr.decode(errors="replace")

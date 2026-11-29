@@ -333,19 +333,31 @@ jobs:
           ]
           combined_path = root / "StorageBundle/QcomStorage.o"
           combined_record = file_record(combined_path)
-          archive_members = [name.rstrip("/") for name in
-                             (root / "StorageBundle/archive-members.txt").read_text().splitlines()]
+          archive_members_raw = (root / "StorageBundle/archive-members.txt").read_text().splitlines()
+          archive_members = [name.rstrip("/") for name in archive_members_raw]
           payload_members = [name for name in archive_members if not name.startswith("__.SYMDEF")]
           if payload_members != ["QcomStorage.o"]:
               raise SystemExit(f"unified archive payload membership is unexpected: {archive_members}")
+          archive_member_name = next(
+              (name for name in archive_members_raw if name.rstrip("/") == "QcomStorage.o"), None)
+          if archive_member_name is None:
+              raise SystemExit("unified archive has no QcomStorage.o member")
           member_result = subprocess.run(
-              ["xcrun", "ar", "-p", str(archive_path), "QcomStorage.o"],
+              ["xcrun", "ar", "-p", str(archive_path), archive_member_name],
               capture_output=True, check=False)
           if member_result.returncode:
               raise SystemExit(member_result.stderr.decode(errors="replace") or "cannot read QcomStorage.o from archive")
           if (hashlib.sha256(member_result.stdout).hexdigest() != combined_record["sha256"]
                   or len(member_result.stdout) != combined_record["size"]):
-              raise SystemExit("archive QcomStorage.o payload differs from the linked combination object")
+              raise SystemExit(json.dumps({
+                  "error": "archive QcomStorage.o payload differs from the linked combination object",
+                  "archive_member_name": archive_member_name,
+                  "expected_sha256": combined_record["sha256"],
+                  "expected_size": combined_record["size"],
+                  "member_sha256": hashlib.sha256(member_result.stdout).hexdigest(),
+                  "member_size": len(member_result.stdout),
+                  "archive_members": archive_members,
+              }, sort_keys=True))
           symbols = set((root / "StorageBundle/archive-symbols.txt").read_text().splitlines())
           for _, _, _, required, _ in components:
               missing = sorted(set(required) - symbols)
@@ -375,7 +387,7 @@ jobs:
                         "executed_archive_argv": ["xcrun", "ar", "-rcs", str(archive_path),
                                                    str(combined_path)],
                         "archive_members": archive_members,
-                        "archive_payload_member": {"name": "QcomStorage.o",
+                        "archive_payload_member": {"name": archive_member_name,
                                                    "sha256": combined_record["sha256"],
                                                    "size": combined_record["size"]},
                     },

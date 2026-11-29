@@ -854,3 +854,13 @@
 - 证据：GitHub Actions run `46288690068`, job `offline`, step `Validate manifest`; audit artifact output lists `tests/test_native_xnu_build_contract.py=86a095600711e8cfdb35a7b7d81aebbe11fa543d2435bb06c01e4c82523f545e`.
 - 自动化入口：`scripts/ci/validate_r208_tf_manifest.py` and `r208-tf-validation.yml::source-hash-audit`.
 - 下一次触发：Any edit to a path included in `ci/manifests/r208-tf-sd-driver.json::source_files`.
+
+## L-2026-11-29-24 Archive payload verification must report and bind exact member bytes
+
+- 现象：R208 validation run `46289148024` passed both driver object compile steps and reached unified bundle assembly, then failed the archive-member round-trip check: `archive QcomStorage.o payload differs from the linked combination object`. The incomplete diagnostic artifact was uploaded as ID `15321134218`, digest `sha256:a0d07f457add17ea1b219a308bbe565cd22ee3071f3946a9de59298968460db7`.
+- 根因：The failure message did not include expected/actual member SHA, size, or the exact member spelling returned by `ar -t`, so the run proves a mismatch at extraction comparison but does not yet prove whether it is a member-name, ar-format, or byte-content issue.
+- 影响：No `driver-bundle.json` was emitted, and the uploaded 23-file artifact is diagnostic only. It is not an accepted unified storage producer artifact and cannot be consumed by native build.
+- 正确做法：Record the raw member spelling from `ar -t`, extract that exact member, and include expected/actual member SHA, size and complete member list in a failing diagnostic. Accept the candidate only after those bytes equal the separately linked `QcomStorage.o` and downstream CI independently repeats the closure.
+- 证据：Actions run `46289148024`, offline job, step `Verify and assemble hash-bound R208 storage driver bundle`; both `Compile R208 NativeSdcard object` and `Compile R208 NativeSdcc object` succeeded. Run artifact `15321134218` is incomplete and not a passed bundle.
+- 自动化入口：`.github/workflows/r208-tf-validation.yml` bundle assembly and `scripts/build-xnu-4903-native.py::validate_driver_manifest` archive payload verification.
+- 下一次触发：Any producer archive-member extraction whose bytes are compared with a separately linked object.

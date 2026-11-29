@@ -265,9 +265,12 @@ jobs:
           actual_members = [name.rstrip("/") for name in members_result.stdout.splitlines()]
           if actual_members != composition.get("archive_members"):
               raise SystemExit("unified storage archive member list differs from composition manifest")
-          payload_result = subprocess.run(["xcrun", "ar", "-p", str(archive), "QcomStorage.o"],
-                                          capture_output=True, check=False)
           payload = composition.get("archive_payload_member", {})
+          member_name = payload.get("name", "")
+          if member_name.rstrip("/") != "QcomStorage.o":
+              raise SystemExit("unified archive payload member name is invalid")
+          payload_result = subprocess.run(["xcrun", "ar", "-p", str(archive), member_name],
+                                          capture_output=True, check=False)
           if (payload_result.returncode
                   or hashlib.sha256(payload_result.stdout).hexdigest() != payload.get("sha256")
                   or len(payload_result.stdout) != payload.get("size")
