@@ -1226,3 +1226,9 @@ Commit `ce15d07` updated those known pins and producer record. R208 validation `
 Topic SHA `f237dc4766e34d2a0bcffdc8460ca8282b806c11` passed complete R208 validation `46304438905`, including the refreshed source pins, contracts, exact upstream inputs/header generation, both storage object compiles, archive composition/payload validation and upload. Artifact `15327552181` (`r208-native-storage-drivers-46304438905`) has API digest `sha256:7396a616fa979782e515764f9ea25e57e25bb3d8b43665fb19a1c78e4ad3cf8e`; archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`.
 
 Next: fallback-v3 native plan-only on exact SHA `f237dc4`, using manifest `ci/native-build-manifest.r208-fallback-v3.json`, XNU `494ffe1c29d37ca720c37328feb83069c9641b67` and pinned driver artifact `15325860651` / producer run `46299215934`. Require a successful native job and explicit JSON `ok=true`; then execute one native build. No kernel artifact exists yet; D1/D2/D3 NOT_MET; no device action; `device_run_allowed=false`.
+
+## 2026-11-29 20:16Z final R208 validation and native plan queue
+
+Full R208 validation `46305228378` passed on topic SHA `87e1e7f25a7d01d4ea89dcfca535e32084abf22b`: source manifest, contracts, exact XNU/IOStorageFamily, header generation, both storage objects, archive composition and upload. Artifact `15327552181` / digest `sha256:7396a616fa979782e515764f9ea25e57e25bb3d8b43665fb19a1c78e4ad3cf8e`; unified archive SHA remains `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`.
+
+Next: dispatch native plan-only on exact `87e1e7f` with fallback-v3 manifest and immutable bundle run `46299215934` / artifact `15325860651`. Check the emitted plan JSON for `ok=true`, not only the job conclusion. Only then execute one native build. No kernel artifact/device action; D1/D2/D3 NOT_MET; `device_run_allowed=false`.
