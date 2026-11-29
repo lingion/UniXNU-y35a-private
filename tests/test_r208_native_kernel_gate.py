@@ -225,6 +225,8 @@ class R208NativeKernelGateTests(unittest.TestCase):
             emit_member = True
 
             def extract_member(command, **kwargs):
+                if command[:3] == ["xcrun", "nm", "-u"]:
+                    return mock.Mock(returncode=0, stdout="", stderr="")
                 self.assertEqual(command[:3], ["xcrun", "ar", "-x"])
                 self.assertEqual(command[-1], "QcomStorage.o")
                 if emit_member:

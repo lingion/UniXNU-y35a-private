@@ -886,6 +886,16 @@
 - 自动化入口：`.github/workflows/r208-tf-validation.yml` runs `tests/test_r208_native_kernel_gate.py`; native manifests must also pin the exact current verifier SHA before native dispatch.
 - 下一次触发：Any syntax or fixture edit in the native kernel gate test, and any edit to the verifier it binds.
 
+## L-2026-11-30-03 Archive extraction mock must preserve the verifier's earlier nm call
+
+- 现象：R208 validation run `46293436119` passed manifest validation and the earlier host contracts, but the unified-bundle regression failed inside its mocked `subprocess.run` callback. The callback expected `xcrun ar -x`; the verifier first invoked `xcrun nm -u` on the archive.
+- 根因：The new fixture replaced every subprocess invocation with an archive-extraction-only mock, while the production verifier intentionally performs the undefined-symbol ABI check before archive payload extraction.
+- 影响：The 47-test contract step ended with one failure and one expected exact-XNU fixture skip. Exact XNU fetch, header generation, driver compilation, bundle assembly and artifact upload did not run. Audit artifact `15322624414` (`sha256:0a0cb28d4be66dbddf6b91ccb40c711fa11023451e3667c9f13dbe6a2c3c7290`) only contains source hashes.
+- 正确做法：Make the test double dispatch by argv: return an empty successful result for the expected `nm -u` inventory, and exercise `ar -x` behavior separately for success, non-zero exit, missing output and payload mismatch. Keep production ordering and ABI checks intact.
+- 证据：Actions run `46293436119`, step `Test native link input binding contracts`; traceback points to the extraction callback and the actual argv `['xcrun', 'nm', '-u', ...]`.
+- 自动化入口：`tests/test_r208_native_kernel_gate.py` under `.github/workflows/r208-tf-validation.yml`.
+- 下一次触发：Any mocked subprocess path in the native kernel verifier.
+
 
 ## L-2026-11-30-01 A local diff check is not CI evidence in the CI-only project
 

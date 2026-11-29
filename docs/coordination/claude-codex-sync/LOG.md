@@ -3338,6 +3338,16 @@ VERIFY（本机仅运行纯 Python 单元测试与 mock，未运行 UniXNU 编�
 
 下一步: 将这两个 source pins 推送后，对确切新 SHA 手动派发标准 R208 validation。只有新的 gate 测试通过、两个 storage object 编译成功、`ar -x` 成员文件大小/SHA 与 `QcomStorage.o` 完全相等并上传完整 `driver-bundle.json`，才算双驱动 producer 成功；其后才可更新 fallback-v3 native manifest 的真实 artifact identity，并派发 native build。当前尚无可消费 bundle，`device_run_allowed=false`，D1/D2/D3 仍未达成。
 
+## L-2026-11-29T18:11:11Z-codex — archive regression mock intercepted the verifier's ABI nm check
+
+事实: 标准 R208 validation run `46293436119`（commit `dd3fc61a73939333aa7bad5d29d60b857ad5e230`）通过 source manifest、SD host、ADT、root-selection、TF/eMMC fallback 和 storage ABI gates。47 项 native-link contract step 有 1 项失败、1 项 exact-XNU fixture skip。失败只发生在 `test_unified_storage_archive_must_bind_both_driver_roles_and_personalities` 的 subprocess mock：production verifier 先调用 `xcrun nm -u`，测试 callback 却把任何 argv 都当作 `ar -x`，因此抛 AssertionError。
+
+该 run 的 source audit artifact ID `15322624414`，digest `sha256:0a0cb28d4be66dbddf6b91ccb40c711fa11023451e3667c9f13dbe6a2c3c7290`；它只记录 hash。XNU/IOStorageFamily fetch、header generation、两个对象编译、归档组合与完整 bundle artifact 均未运行或生成。
+
+修复中: 测试 callback 现在按 argv 分开处理预期的 `nm -u` 与 `ar -x`；base R208 source provenance 和 fallback-v3 source provenance 的 verifier SHA 已更新为 `0368793c...e97c63e86`。fallback-v2 保留旧的 manifest/provenance pair，当前执行路线只允许 fallback-v3，不能将旧 v2 当作可 dispatch 输入。新测试与 provenance SHA 需要先由 Actions audit 绑定，再运行完整 R208 validation。
+
+状态: PUBLIC 仓库不变；设备、TF、USB 和持久分区均未操作，`device_run_allowed=false`。`ar -x` 生产步骤仍无成功 CI 证据，双驱动 bundle 尚未产出。
+
 ## L-2026-11-29T17:29:01Z-codex — 双驱动对象编译通过，archive member byte round-trip 未闭合
 
 事实: R208 validation run `46289148024`（commit `c4f4416a1932e950ac07548495c4291f395c0c12`）通过 manifest validation、host/ADT/root/fallback/storage ABI/native-link contract、精确 XNU 和 IOStorageFamily checkout、XNU header generation，以及 `QcomSdcard`、`QcomSdcc` 两个 object compile。
