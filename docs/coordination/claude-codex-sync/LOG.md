@@ -3380,6 +3380,14 @@ fallback-v2 保留其旧 native-manifest 与 source-provenance verifier pair，�
 
 消费者: R208 producer、native workflow、`verify_r208_native_kernel.py`、`build-xnu-4903-native.py`、`run_native_build.py` 和 package-native artifact validator 共用解析/metadata contract；回归 fixture 覆盖标准精确成员、实测 terminal-LF normalization、extra byte/NULL、非奇数对象 normalization 拒绝、非零 ar exit、缺失成员及非规范 member name。该代码与测试尚无 Actions audit 或验证结论；下一步先提交并执行 exact-SHA audit，修正 base/v3 source-provenance 与 native manifest 双层摘要，再跑完整 R208 validation。公开 topic 与设备授权状态不变，device_run_allowed=false。
 
+## L-2026-11-29T18:59:27Z-codex — source pins rebound for bounded archive parser; standard validation pending
+
+事实: Audit-only run `46298297790` on commit `079af90ed3e3e7cef1943d3afcab256cc9a46774` succeeded. Artifact `15325220754`, digest `sha256:cc21618edcb6c201596100829cb4806fe7d0ca34509b0902ca6273d7a157258f`, reports updated SHA-256 values for the producer helper, parser/consumer sources, tests, workflows, and both source-provenance JSONs. The corresponding R208 and native-manifest pins have been updated from those audit values.
+
+修正: A read-only reviewer identified two malformed-archive hazards: negative/nondecimal size fields could prevent parser progress, and NUL-hidden or repeated-slash member aliases could be normalized as the expected filename. The parser now rejects them, advances only after positive framed records, validates NUL-only BSD name padding and exact short-member separators; CI fixtures cover the negative size and name aliases.
+
+状态: The source audit is not a producer validation. The next required step is another exact-SHA source audit because updating `ci/native-build-manifest.r208.json` changes its bound source-file digest; then update that pin and run one standard R208 validation. No storage bundle/native kernel/package artifact exists from the current candidate. D1/D2/D3 remain NOT_MET; `device_run_allowed=false`.
+
 独立 parser review 进一步发现 archive size 字段必须在游标推进前拒绝负数/非十进制值，并要求每轮 offset 增长；BSD 名称需严格按 UTF-8 名称加 NUL 填充验证，短名称最多去掉一个 ar 格式分隔斜线。当前 helper 和 CI fixtures 已加入负 size、`QcomStorage.o\0evil` 和 `QcomStorage.o//` 的负例。这些最后改动仍待 Actions audit 与完整 validation。
 
 ## L-2026-11-29T17:29:01Z-codex — 双驱动对象编译通过，archive member byte round-trip 未闭合

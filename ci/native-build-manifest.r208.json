@@ -16,7 +16,7 @@
     "xnu_commit": "494ffe1c29d37ca720c37328feb83069c9641b67",
     "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780"
   },
-  "source_provenance_sha256": "d19d19ba948d7de3513e785dbe32fb092670d6c4561cc9f18afdb5b41dfd2ec4",
+  "source_provenance_sha256": "486b44a40b6bca11e0da462ecadef1abf77df267ba219d2e9b29c196ad9d5d42",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
     "sha256": "0368793c6826879ada0400530730fde177f565b23e4cb364a718465e97c63e86"
