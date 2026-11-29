@@ -31,7 +31,7 @@
   },
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "00263cf635c3b20bf9d76cd1f90485b8d5bddbd7a47b4bf25f99a45bd5860120"
+    "sha256": "35bc3fdb6e8d400ce9bcfb060b0f607f11a8ca1d9115a7a2cc30c5070155a0f5"
   },
   "build_policy": {
     "executor": "GitHub Actions",

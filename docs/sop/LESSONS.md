@@ -679,6 +679,16 @@
 - 自动化入口：`scripts/ci/build_y35a_combined_apfs.py::_restore_target_entry_ownership`, `tests/test_y35a_combined_apfs.py`, and the combined APFS job in `.github/workflows/y35a-ci-package.yml`.
 - 下一次触发：Any privileged per-entry metadata restoration on APFS volumes that contain OS-private metadata files or directories.
 
+## L-2026-11-29-05 native candidate verifier hashes must follow the checked-in verifier
+
+- 现象：Native execute run `46241113928` passed native-source fetch, dependency preparation, R208 driver artifact binding, and manifest/command validation, then failed immediately in `Run native build` before invoking the build. The wrapper reported `candidate-specific static verifier does not match source provenance`.
+- 根因：Both `ci/native-build-manifest.r208.json` and `ci/native-source-provenance.r208.json` still pinned verifier SHA-256 `00263cf635c3b20bf9d76cd1f90485b8d5bddbd7a47b4bf25f99a45bd5860120`, while the checked-in `scripts/ci/verify_r208_native_kernel.py` bytes hash to `35bc3fdb6e8d400ce9bcfb060b0f607f11a8ca1d9115a7a2cc30c5070155a0f5`.
+- 影响：The native build did not start and produced no accepted kernel artifact. The failure is a provenance digest mismatch, not an XNU compile or link error.
+- 正确做法：Pin the actual candidate verifier SHA identically in native manifest and source provenance, then recompute and update the manifest's source-provenance SHA. Run CI validation of the closure before dispatching the execute build.
+- 证据：Actions run `46241113928`, job `native-build`, step `Run native build`; local read-only SHA inspection of the exact checked-in verifier and JSON fields confirms both stale pins.
+- 自动化入口：`scripts/ci/run_native_build.py::validate_native_provenance`, `ci/native-build-manifest.r208.json`, `ci/native-source-provenance.r208.json`, and `.github/workflows/unixnu-native-build.yml`.
+- 下一次触发：Any edit to a candidate-specific static verifier or its native source-provenance contract.
+
 ## L-2026-11-29-12 GitHub CLI artifact downloads may stage large ZIPs on the internal disk
 
 - 现象：A read-only `gh run download 46173739478 --dir /Volumes/Portable/...` attempt created `/private/var/folders/.../gh-artifact.262205167.zip` on the internal disk; the file reached 1,015,021,568 bytes while the command was still running.
