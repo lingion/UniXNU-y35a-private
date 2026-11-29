@@ -24,6 +24,7 @@ on:
       - 'scripts/ci/build_y35a_system_apfs_control.py'
       - 'scripts/ci/build_y35a_data_apfs_seed.py'
       - 'scripts/ci/build_y35a_combined_apfs.py'
+      - 'scripts/ci/build_y35a_combined_root_control.py'
       - 'scripts/ci/verify_r208_fallback_v2_source.py'
       - 'scripts/ci/verify_r208_fallback_v3_source.py'
       - 'scripts/ci/build_y35a_qcdt.py'
@@ -60,6 +61,7 @@ on:
       - 'tests/test_y35a_system_apfs_control.py'
       - 'tests/test_y35a_data_apfs_seed.py'
       - 'tests/test_y35a_combined_apfs.py'
+      - 'tests/test_y35a_combined_root_control.py'
   pull_request:
     paths:
       - '.github/workflows/y35a-ci-package.yml'
@@ -83,6 +85,7 @@ on:
       - 'scripts/ci/build_y35a_system_apfs_control.py'
       - 'scripts/ci/build_y35a_data_apfs_seed.py'
       - 'scripts/ci/build_y35a_combined_apfs.py'
+      - 'scripts/ci/build_y35a_combined_root_control.py'
       - 'scripts/ci/verify_r208_fallback_v2_source.py'
       - 'scripts/ci/verify_r208_fallback_v3_source.py'
       - 'scripts/ci/build_y35a_qcdt.py'
@@ -119,6 +122,7 @@ on:
       - 'tests/test_y35a_system_apfs_control.py'
       - 'tests/test_y35a_data_apfs_seed.py'
       - 'tests/test_y35a_combined_apfs.py'
+      - 'tests/test_y35a_combined_root_control.py'
   workflow_dispatch:
     inputs:
       native_run_id:
@@ -1568,3 +1572,103 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
+
+  combined-root-control:
+    needs: [validate, package, combined-system-data-apfs]
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && inputs.combined_system_data_only == true
+      && inputs.native_run_id != ''
+      && needs.package.result == 'success'
+      && needs.combined-system-data-apfs.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.package_source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve same-run package and combined artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ needs.validate.outputs.package_source_sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --json databaseId,headSha,headBranch,workflowName,conclusion,jobs \
+            > "$RUNNER_TEMP/combined-root-run.json"
+          jq -e --arg id "$RUN_ID" --arg sha "$HEAD_SHA" --arg branch "$BRANCH" '
+            .databaseId == ($id|tonumber)
+            and .workflowName == "Y35A CI RAM-boot package"
+            and .conclusion == "success"
+            and .headSha == $sha and .headBranch == $branch
+            and ([.jobs[]|select(.name == "package" and .conclusion == "success")]|length) == 1
+            and ([.jobs[]|select(.name == "combined-system-data-apfs" and .conclusion == "success")]|length) == 1
+          ' "$RUNNER_TEMP/combined-root-run.json" > /dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+            > "$RUNNER_TEMP/combined-root-artifacts.json"
+          jq -e --arg run "$RUN_ID" --arg sha "$HEAD_SHA" --arg branch "$BRANCH" \
+            --arg package "y35a-ramboot-$RUN_ID" \
+            --arg combined "y35a-combined-system-data-apfs-$RUN_ID" '
+            [.artifacts[]|select((.name == $package or .name == $combined)
+              and .expired == false and .workflow_run.id == ($run|tonumber)
+              and .workflow_run.head_sha == $sha and .workflow_run.head_branch == $branch)]
+            | length == 2
+          ' "$RUNNER_TEMP/combined-root-artifacts.json" > /dev/null
+          jq -c --arg run "$RUN_ID" --arg name "y35a-ramboot-$RUN_ID" \
+            '[.artifacts[]|select(.name == $name and .workflow_run.id == ($run|tonumber))][0]' \
+            "$RUNNER_TEMP/combined-root-artifacts.json" > "$RUNNER_TEMP/package-artifact.json"
+          jq -c --arg run "$RUN_ID" --arg name "y35a-combined-system-data-apfs-$RUN_ID" \
+            '[.artifacts[]|select(.name == $name and .workflow_run.id == ($run|tonumber))][0]' \
+            "$RUNNER_TEMP/combined-root-artifacts.json" > "$RUNNER_TEMP/combined-artifact.json"
+          for file in "$RUNNER_TEMP/package-artifact.json" "$RUNNER_TEMP/combined-artifact.json"; do
+            jq -e '.id and (.digest|test("^sha256:[0-9a-f]{64}$"))' "$file" > /dev/null
+          done
+      - name: Download exact same-run package and combined image
+        uses: actions/download-artifact@v4
+        with:
+          name: y35a-ramboot-${{ github.run_id }}
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/combined-root/package
+      - uses: actions/download-artifact@v4
+        with:
+          name: y35a-combined-system-data-apfs-${{ github.run_id }}
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/combined-root/combined
+      - name: Build hash-closed combined root control provenance
+        env:
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ needs.validate.outputs.package_source_sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          PACKAGE_ARTIFACT_ID="$(jq -r '.id' "$RUNNER_TEMP/package-artifact.json")"
+          PACKAGE_ARTIFACT_DIGEST="$(jq -r '.digest' "$RUNNER_TEMP/package-artifact.json")"
+          COMBINED_ARTIFACT_ID="$(jq -r '.id' "$RUNNER_TEMP/combined-artifact.json")"
+          COMBINED_ARTIFACT_DIGEST="$(jq -r '.digest' "$RUNNER_TEMP/combined-artifact.json")"
+          python3 scripts/ci/build_y35a_combined_root_control.py \
+            --combined-dir "$RUNNER_TEMP/combined-root/combined" \
+            --package-dir "$RUNNER_TEMP/combined-root/package" \
+            --combined-artifact-json "$RUNNER_TEMP/combined-artifact.json" \
+            --package-artifact-json "$RUNNER_TEMP/package-artifact.json" \
+            --run-id "$RUN_ID" --head-sha "$HEAD_SHA" --branch "$BRANCH" \
+            --combined-artifact-id "$COMBINED_ARTIFACT_ID" \
+            --combined-artifact-digest "$COMBINED_ARTIFACT_DIGEST" \
+            --package-artifact-id "$PACKAGE_ARTIFACT_ID" \
+            --package-artifact-digest "$PACKAGE_ARTIFACT_DIGEST" \
+            --output "$RUNNER_TEMP/combined-root-control/combined-root-control.json"
+          cat "$RUNNER_TEMP/combined-root-control/combined-root-control.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload combined root control provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: y35a-combined-root-control-${{ github.run_id }}
+          path: ${{ runner.temp }}/combined-root-control
+          if-no-files-found: error
+          retention-days: 30

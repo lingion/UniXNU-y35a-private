@@ -729,6 +729,16 @@
 - 自动化入口：`scripts/ci/build_y35a_combined_apfs.py`, `tests/test_y35a_combined_apfs.py`, and the combined APFS workflow.
 - 下一步触发：Any combined APFS System/Data build that restores ownership after adding a second volume.
 
+## L-2026-11-29-10 combined APFS output needs an explicit same-run consumer
+
+- 现象：Combined run `46250760473` successfully produced the first hash-closed System/Data GPT/APFS control artifact, but the workflow had no downstream job consuming it with the native/RAM package. The artifact remained an isolated intermediate.
+- 根因：The existing TF root builder accepts one APFS root UUID and a 58-Mach-O diagnostic tree; it cannot represent separate System/Data UUIDs or bind the combined image to a same-run package. The producer and package stages were independently successful or skipped without a consumer closure.
+- 影响：The combined image proved storage and metadata relationships only; it did not prove a package contains or selects the combined image, and it did not prove root mount, card binding, eMMC fallback or device boot.
+- 正确做法：Add a same-dispatch `combined-root-control` job that runs only after `package` and `combined-system-data-apfs` succeed, resolves both artifact API records by the current run ID, and emits an offline provenance report binding kernel/package/combined image, System UUID, Data UUID, tree hashes and artifact digests. Keep all runtime/device qualification flags false.
+- 证据：Successful combined producer run `46250760473`, artifact ID `15307870170`, digest `sha256:16217cac2fdb6dd83493b41e039601d42d00feb3cdcf3815295d396dcb92cc5a`; current workflow previously had no combined consumer job.
+- 自动化入口：`.github/workflows/y35a-ci-package.yml`, `scripts/ci/build_y35a_combined_root_control.py`, and `tests/test_y35a_combined_root_control.py`.
+- 下一步触发：Any combined image intended to participate in a package or device run.
+
 ## L-2026-11-29-12 GitHub CLI artifact downloads may stage large ZIPs on the internal disk
 
 - 现象：A read-only `gh run download 46173739478 --dir /Volumes/Portable/...` attempt created `/private/var/folders/.../gh-artifact.262205167.zip` on the internal disk; the file reached 1,015,021,568 bytes while the command was still running.
