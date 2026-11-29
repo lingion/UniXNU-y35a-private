@@ -68,8 +68,119 @@ def fallback_v3_is_applied(provenance: dict) -> bool:
     return True
 
 
+def verify_storage_bundle_composition(bundle: dict, bundle_root: Path, archive_path: Path, *,
+                                     archive_members: list[str] | None = None,
+                                     archive_member_payload: bytes | None = None) -> None:
+    """Check the exact producer implementation and object-to-archive byte chain."""
+    expected_implementation = {
+        "scripts/ci/compile_r208_sdcard.py",
+        ".github/workflows/r208-tf-validation.yml",
+    }
+    implementation = bundle.get("producer_implementation", {})
+    if set(implementation) != expected_implementation:
+        raise ValueError("storage bundle does not bind the expected producer implementation")
+    for relative, expected_sha in implementation.items():
+        source = REPO_ROOT / relative
+        if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != expected_sha:
+            raise ValueError(f"storage producer implementation differs from current source: {relative}")
+
+    composition = bundle.get("composition", {})
+    if composition.get("schema_version") != 1:
+        raise ValueError("storage bundle lacks a supported object-composition manifest")
+    expected_paths = ["QcomSdcard/QcomSdcard-IOStorage.o", "QcomSdcc/NativeSdcc.o"]
+    input_objects = composition.get("input_objects", [])
+    drivers = bundle.get("drivers", [])
+    if ([item.get("path") for item in input_objects] != expected_paths
+            or [item.get("object_path") for item in drivers] != expected_paths):
+        raise ValueError("storage composition does not bind the ordered TF/eMMC object pair")
+    for index, (record, driver) in enumerate(zip(input_objects, drivers)):
+        relative = Path(str(record.get("path", "")))
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError(f"storage composition object path escapes bundle at entry {index}")
+        path = bundle_root / relative
+        if (not path.is_file() or path.stat().st_size != record.get("size")
+                or hashlib.sha256(path.read_bytes()).hexdigest() != record.get("sha256")
+                or driver.get("object_sha256") != record.get("sha256")
+                or driver.get("object_size") != record.get("size")):
+            raise ValueError(f"storage composition input object mismatch at entry {index}")
+        report_record = driver.get("compile_report", {})
+        report_relative = Path(str(report_record.get("path", "")))
+        if report_relative.is_absolute() or ".." in report_relative.parts:
+            raise ValueError(f"storage compile report path escapes bundle at entry {index}")
+        report_path = bundle_root / report_relative
+        if (not report_path.is_file() or report_path.stat().st_size != report_record.get("size")
+                or hashlib.sha256(report_path.read_bytes()).hexdigest() != report_record.get("sha256")):
+            raise ValueError(f"storage compile report mismatch at entry {index}")
+        report = json.loads(report_path.read_text())
+        object_field = "combined_object" if driver.get("component") == "QcomSdcard" else "object"
+        report_object = report.get(object_field, {})
+        if (report.get("component") != driver.get("component")
+                or report.get("source_sha256") != driver.get("source_sha256")
+                or report.get("xnu_commit") != driver.get("xnu_commit")
+                or report.get("iostorage_commit") != driver.get("iostorage_commit")
+                or Path(str(report_object.get("path", ""))).name != relative.name
+                or report_object.get("sha256") != record.get("sha256")
+                or report_object.get("size") != record.get("size")):
+            raise ValueError(f"storage compile report does not bind driver object at entry {index}")
+
+    output = composition.get("output_object", {})
+    output_relative = Path(str(output.get("path", "")))
+    if output_relative.is_absolute() or ".." in output_relative.parts:
+        raise ValueError("combined storage object path escapes bundle")
+    output_path = bundle_root / output_relative
+    if (not output_path.is_file() or output_path.stat().st_size != output.get("size")
+            or hashlib.sha256(output_path.read_bytes()).hexdigest() != output.get("sha256")):
+        raise ValueError("combined storage object bytes differ from composition manifest")
+    expected_link_argv = ["xcrun", "ld", "-r", "-arch", "arm64", "-o",
+                          output.get("path"), *expected_paths]
+    expected_archive_argv = ["xcrun", "ar", "-rcs", bundle.get("archive", {}).get("path"),
+                             output.get("path")]
+    executed_link = composition.get("executed_link_argv", [])
+    executed_archive = composition.get("executed_archive_argv", [])
+    if (composition.get("link_argv") != expected_link_argv
+            or composition.get("archive_argv") != expected_archive_argv
+            or executed_link[:6] != ["xcrun", "ld", "-r", "-arch", "arm64", "-o"]
+            or len(executed_link) != 9
+            or not str(executed_link[6]).endswith("/StorageBundle/QcomStorage.o")
+            or not str(executed_link[7]).endswith("/" + expected_paths[0])
+            or not str(executed_link[8]).endswith("/" + expected_paths[1])
+            or executed_archive[:3] != ["xcrun", "ar", "-rcs"]
+            or len(executed_archive) != 5
+            or not str(executed_archive[3]).endswith("/StorageBundle/libQcomStorage.a")
+            or not str(executed_archive[4]).endswith("/StorageBundle/QcomStorage.o")):
+        raise ValueError("storage object composition command does not match the bound inputs")
+
+    if archive_members is None:
+        members_result = subprocess.run(["xcrun", "ar", "-t", str(archive_path)],
+                                        capture_output=True, text=True, check=False)
+        if members_result.returncode:
+            raise ValueError(members_result.stderr.strip() or "cannot list unified storage archive")
+        archive_members = [name.rstrip("/") for name in members_result.stdout.splitlines()]
+    if archive_members != composition.get("archive_members"):
+        raise ValueError("unified storage archive member list differs from composition manifest")
+    payload_record = composition.get("archive_payload_member", {})
+    payload_members = [name for name in archive_members if not name.startswith("__.SYMDEF")]
+    if (payload_members != ["QcomStorage.o"] or payload_record.get("name") != "QcomStorage.o"
+            or payload_record.get("sha256") != output.get("sha256")
+            or payload_record.get("size") != output.get("size")):
+        raise ValueError("unified storage archive payload is not the bound combined object")
+    if archive_member_payload is None:
+        payload_result = subprocess.run(["xcrun", "ar", "-p", str(archive_path), "QcomStorage.o"],
+                                        capture_output=True, check=False)
+        if payload_result.returncode:
+            raise ValueError(payload_result.stderr.decode(errors="replace")
+                             or "cannot extract combined object from unified archive")
+        archive_member_payload = payload_result.stdout
+    if (len(archive_member_payload) != output.get("size")
+            or hashlib.sha256(archive_member_payload).hexdigest() != output.get("sha256")):
+        raise ValueError("archive QcomStorage.o payload differs from the bound combined object")
+
+
 def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
-           staged_source_path: Path, *, nm_symbols: set[str] | None = None) -> dict:
+           staged_source_path: Path, *, nm_symbols: set[str] | None = None,
+           archive_symbols: set[str] | None = None,
+           archive_members: list[str] | None = None,
+           archive_member_payload: bytes | None = None) -> dict:
     kernel = kernel.resolve(strict=True)
     provenance_path = provenance_path.resolve(strict=True)
     driver_manifest_path = driver_manifest_path.resolve(strict=True)
@@ -90,6 +201,15 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
     if "-DXNU_Y35A_PHASE_A_AMFI=1" not in provenance.get("build_profile", {}).get("other_cflags", []):
         raise ValueError("Phase-A AMFI macro is absent from recorded build flags")
     build_profile = provenance.get("build_profile", {})
+    linked_driver_flags = set(build_profile.get("other_cflags", []))
+    if not {"-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"}.issubset(linked_driver_flags):
+        raise ValueError("native build omitted one or more storage-driver personality defines")
+    personality_source = staged_source_path / "iokit/KernelConfigTables.cpp"
+    if not personality_source.is_file():
+        raise ValueError("staged XNU source lacks the storage personality table")
+    personality_text = personality_source.read_text(errors="replace")
+    if "NativeSdcc" not in personality_text or "NativeSdcard" not in personality_text:
+        raise ValueError("staged kernel personalities do not register both storage drivers")
     fallback_v3_present = fallback_v3_is_applied(provenance)
     fallback_macro = "-DXNU_Y35A_STORAGE_FALLBACK=1"
     if fallback_v3_present and (
@@ -127,15 +247,86 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
     layout = parse_macho(image)
 
     integration = provenance.get("driver_integration", {})
-    if (integration.get("status") != "passed" or integration.get("role") != "tf-storage"
-            or integration.get("force_load") is not True):
-        raise ValueError("build provenance does not contain a passed TF-storage force-load gate")
-    if integration.get("missing_symbols") != []:
-        raise ValueError("build provenance reports missing TF-storage symbols")
-    archive_expected = driver_manifest.get("archive", {}).get("sha256")
+    if integration.get("status") != "passed":
+        raise ValueError("build provenance does not contain a passed storage-driver link gate")
     input_archives = provenance.get("inputs", {}).get("driver_archives", [])
-    if len(input_archives) != 1 or input_archives[0].get("sha256") != archive_expected:
-        raise ValueError("kernel build did not consume the archive bound by driver manifest")
+    drivers = driver_manifest.get("drivers")
+    if isinstance(drivers, list):
+        expected_driver_contract = [
+            ("QcomSdcard", "tf-storage", {
+                "_native_sdcard_probe_bound", "_native_sdcard_started", "_native_sdcard_ready"}),
+            ("QcomSdcc", "userdata-window", {
+                "_native_sdcc_probe_bound", "_native_sdcc_started", "_native_sdcc_store_attached"}),
+        ]
+        actual_driver_contract = [
+            (item.get("component"), item.get("role"), set(item.get("required_symbols", [])))
+            for item in drivers
+        ]
+        if actual_driver_contract != expected_driver_contract:
+            raise ValueError("driver bundle does not bind the exact R208 TF/eMMC symbol contracts")
+        archive_record = driver_manifest.get("archive", {})
+        archive_rel = Path(str(archive_record.get("path", "")))
+        if archive_rel.is_absolute() or ".." in archive_rel.parts:
+            raise ValueError("unified storage archive path escapes its bound bundle")
+        archive_path = driver_manifest_path.parent / archive_rel
+        if not archive_path.is_file():
+            raise ValueError("unified storage archive is missing from its bundle")
+        archive_sha = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+        if (archive_sha != archive_record.get("sha256")
+                or archive_path.stat().st_size != archive_record.get("size")):
+            raise ValueError("unified storage archive bytes differ from the bundle manifest")
+        archive_result = subprocess.run(["xcrun", "nm", "-u", str(archive_path)],
+                                        capture_output=True, text=True, check=False)
+        if archive_result.returncode:
+            raise ValueError(archive_result.stderr.strip() or "storage archive nm failed")
+        reserved = sorted(line.strip() for line in archive_result.stdout.splitlines() if "_RESERVED" in line)
+        if reserved:
+            raise ValueError("unified storage archive imports reserved KEXT ABI slots: " + ", ".join(reserved))
+        if archive_symbols is None:
+            defined_result = subprocess.run(["xcrun", "nm", "-g", "-j", str(archive_path)],
+                                            capture_output=True, text=True, check=False)
+            if defined_result.returncode:
+                raise ValueError(defined_result.stderr.strip() or "storage archive symbol inventory failed")
+            archive_symbols = set(defined_result.stdout.splitlines())
+        required_archive_symbols = set().union(*(item[2] for item in expected_driver_contract))
+        missing_archive_symbols = sorted(required_archive_symbols - archive_symbols)
+        if missing_archive_symbols:
+            raise ValueError("unified storage archive lacks required driver symbols: "
+                             + ", ".join(missing_archive_symbols))
+        if not isinstance(integration.get("drivers"), list) or len(integration["drivers"]) != len(drivers):
+            raise ValueError("build provenance does not contain every storage-driver role")
+        archive_expected = archive_record.get("sha256")
+        if (len(input_archives) != 1 or input_archives[0].get("sha256") != archive_expected):
+            raise ValueError("kernel build did not consume the unified storage archive")
+        consumed_archive_name = Path(str(input_archives[0].get("path", ""))).name
+        if consumed_archive_name and consumed_archive_name != archive_record.get("name"):
+            raise ValueError("kernel build consumed a storage archive other than the bound unified bundle")
+        verify_storage_bundle_composition(
+            driver_manifest, driver_manifest_path.parent, archive_path,
+            archive_members=archive_members, archive_member_payload=archive_member_payload)
+        if (not archive_expected or integration.get("archive_sha256") != archive_expected
+                or integration.get("components") != [item.get("component") for item in drivers]):
+            raise ValueError("kernel integration does not bind the unified archive and ordered components")
+        for index, (driver, linked) in enumerate(zip(drivers, integration["drivers"])):
+            if (linked.get("archive_sha256") != archive_expected
+                    or linked.get("component") != driver.get("component")
+                    or linked.get("role") != driver.get("role")
+                    or linked.get("force_load") is not True
+                    or linked.get("required_symbols") != driver.get("required_symbols")
+                    or linked.get("status") != "passed"
+                    or linked.get("missing_symbols") != []):
+                raise ValueError(f"kernel build did not consume verified driver bundle entry {index}")
+    else:
+        if (integration.get("role") != "tf-storage" or integration.get("force_load") is not True
+                or integration.get("missing_symbols") != []):
+            raise ValueError("build provenance does not contain a passed TF-storage force-load gate")
+        archive_expected = driver_manifest.get("archive", {}).get("sha256")
+        if len(input_archives) != 1 or input_archives[0].get("sha256") != archive_expected:
+            raise ValueError("kernel build did not consume the archive bound by driver manifest")
+        consumed_archive_name = Path(str(input_archives[0].get("path", ""))).name
+        bound_archive_name = driver_manifest.get("archive", {}).get("name")
+        if consumed_archive_name and bound_archive_name and consumed_archive_name != bound_archive_name:
+            raise ValueError("kernel build consumed an archive other than the manifest-bound driver archive")
     driver_manifest_input = provenance.get("inputs", {}).get("driver_manifest", {})
     if driver_manifest_input.get("sha256") != hashlib.sha256(driver_manifest_path.read_bytes()).hexdigest():
         raise ValueError("driver manifest differs from the native build input snapshot")
@@ -146,10 +337,23 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         if result.returncode:
             raise ValueError(result.stderr.strip() or "xcrun nm failed")
         nm_symbols = set(result.stdout.splitlines())
-    required = set(integration.get("required_symbols", []))
-    missing = sorted(required - nm_symbols)
-    if not required or missing:
-        raise ValueError("final kernel is missing TF-storage symbols: " + ", ".join(missing))
+    if isinstance(drivers, list):
+        symbol_results = []
+        for driver in drivers:
+            required = set(driver.get("required_symbols", []))
+            missing = sorted(required - nm_symbols)
+            if not required or missing:
+                raise ValueError(f"final kernel is missing {driver.get('role')} symbols: "
+                                 + ", ".join(missing))
+            symbol_results.append({"component": driver["component"], "role": driver["role"],
+                                   "required_symbols": sorted(required), "missing_symbols": []})
+    else:
+        required = set(integration.get("required_symbols", []))
+        missing = sorted(required - nm_symbols)
+        if not required or missing:
+            raise ValueError("final kernel is missing TF-storage symbols: " + ", ".join(missing))
+        symbol_results = [{"role": integration["role"], "required_symbols": sorted(required),
+                           "missing_symbols": []}]
 
     return {
         "ok": True,
@@ -159,7 +363,7 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
                    "base": hex(layout["base"]), "entry": hex(layout["entry"])},
         "xnu_commit": provenance["source_identity"]["commit"],
         "driver_archive_sha256": archive_expected,
-        "required_driver_symbols": sorted(required),
+        "driver_symbols": symbol_results,
         "missing_driver_symbols": [],
         "native_steps": {name: steps[name]["status"] for name in ("installhdrs", "build")},
         "staged_source_sha256": provenance["staged_inputs"]["source_tree_after_compatibility_sha256"],

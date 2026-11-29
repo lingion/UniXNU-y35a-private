@@ -208,6 +208,8 @@ def validate_native_artifact(
     if source_identity.get("commit") != native_manifest.get("source_ref"):
         raise ValueError("native provenance XNU commit does not match the R208 build manifest")
     inputs = provenance.get("inputs", {})
+    if inputs.get("driver_contract", {}).get("sha256") != sha256(native_manifest_path):
+        raise ValueError("native provenance does not bind the selected R208 driver contract")
     expected_patches = [
         (Path(item["path"]).name, item["sha256"])
         for item in native_manifest.get("patches", [])
@@ -227,12 +229,80 @@ def validate_native_artifact(
         raise ValueError("native provenance source contract does not match the R208 build manifest")
     driver_artifact = native_manifest.get("driver_artifact", {})
     driver_archives = inputs.get("driver_archives", [])
+    integration = provenance.get("driver_integration", {})
+    producer_implementation = driver_artifact.get("producer_implementation", {})
+    expected_producer_paths = {
+        "scripts/ci/compile_r208_sdcard.py",
+        ".github/workflows/r208-tf-validation.yml",
+    }
+    if set(producer_implementation) != expected_producer_paths:
+        raise ValueError("R208 native manifest does not bind the storage producer implementation")
+    for relative_path, expected_sha in producer_implementation.items():
+        producer_path = ROOT / relative_path
+        if not producer_path.is_file() or sha256(producer_path) != expected_sha:
+            raise ValueError(f"current storage producer implementation differs from native manifest: {relative_path}")
     if (len(driver_archives) != 1
             or Path(driver_archives[0].get("path", "")).name != driver_artifact.get("archive")
             or driver_archives[0].get("sha256") != driver_artifact.get("sha256")):
-        raise ValueError("native provenance driver archive does not match the R208 build manifest")
-    if provenance.get("driver_integration", {}).get("status") != "passed":
-        raise ValueError("native provenance does not confirm the R208 driver integration")
+        raise ValueError("native provenance unified storage archive does not match the R208 build manifest")
+    expected_drivers = driver_artifact.get("drivers", [])
+    linked_drivers = integration.get("drivers", [])
+    composition = driver_artifact.get("composition", {})
+    expected_roles = [
+        ("QcomSdcard", "tf-storage", ["_native_sdcard_probe_bound", "_native_sdcard_ready",
+                                       "_native_sdcard_started"]),
+        ("QcomSdcc", "userdata-window", ["_native_sdcc_probe_bound", "_native_sdcc_started",
+                                          "_native_sdcc_store_attached"]),
+    ]
+    expected_role_pairs = [(component, role) for component, role, _ in expected_roles]
+    if (integration.get("status") != "passed"
+            or integration.get("archive_sha256") != driver_artifact.get("sha256")
+            or inputs.get("driver_manifest", {}).get("sha256") != driver_artifact.get("bundle_manifest_sha256")
+            or integration.get("components") != [component for component, _, _ in expected_roles]
+            or [(item.get("component"), item.get("role")) for item in expected_drivers] != expected_role_pairs
+            or [(item.get("component"), item.get("role")) for item in linked_drivers] != expected_role_pairs
+            or any(item.get("status") != "passed" or item.get("missing_symbols") != []
+                   or item.get("force_load") is not True
+                   or item.get("archive_sha256") != driver_artifact.get("sha256")
+                   for item in linked_drivers)
+            or any(item.get("required_symbols") != sorted(symbols)
+                   for item, (_, _, symbols) in zip(expected_drivers, expected_roles))
+            or any(item.get("required_symbols") != sorted(symbols)
+                   for item, (_, _, symbols) in zip(linked_drivers, expected_roles))):
+        raise ValueError("native provenance does not confirm both R208 storage-driver roles")
+    composition_inputs = composition.get("input_objects", [])
+    composition_output = composition.get("output_object", {})
+    payload_member = composition.get("archive_payload_member", {})
+    expected_object_paths = [
+        "QcomSdcard/QcomSdcard-IOStorage.o", "QcomSdcc/NativeSdcc.o"]
+    expected_link_argv = ["xcrun", "ld", "-r", "-arch", "arm64", "-o",
+                          composition_output.get("path"), *expected_object_paths]
+    expected_archive_argv = ["xcrun", "ar", "-rcs", "StorageBundle/libQcomStorage.a",
+                             composition_output.get("path")]
+    executed_link = composition.get("executed_link_argv", [])
+    executed_archive = composition.get("executed_archive_argv", [])
+    if (composition.get("schema_version") != 1
+            or [item.get("path") for item in composition_inputs] != expected_object_paths
+            or [item.get("object_path") for item in expected_drivers] != expected_object_paths
+            or any(item.get("sha256") != driver.get("object_sha256")
+                   or item.get("size") != driver.get("object_size")
+                   for item, driver in zip(composition_inputs, expected_drivers))
+            or composition.get("link_argv") != expected_link_argv
+            or composition.get("archive_argv") != expected_archive_argv
+            or executed_link[:6] != ["xcrun", "ld", "-r", "-arch", "arm64", "-o"]
+            or len(executed_link) != 9
+            or not str(executed_link[6]).endswith("/StorageBundle/QcomStorage.o")
+            or not str(executed_link[7]).endswith("/" + expected_object_paths[0])
+            or not str(executed_link[8]).endswith("/" + expected_object_paths[1])
+            or executed_archive[:3] != ["xcrun", "ar", "-rcs"]
+            or len(executed_archive) != 5
+            or not str(executed_archive[3]).endswith("/StorageBundle/libQcomStorage.a")
+            or not str(executed_archive[4]).endswith("/StorageBundle/QcomStorage.o")
+            or payload_member.get("name") != "QcomStorage.o"
+            or payload_member.get("sha256") != composition_output.get("sha256")
+            or payload_member.get("size") != composition_output.get("size")
+            or "QcomStorage.o" not in composition.get("archive_members", [])):
+        raise ValueError("native manifest does not bind the complete TF/eMMC archive composition")
 
     kernel_name = artifact.get("artifact_path")
     if not isinstance(kernel_name, str):

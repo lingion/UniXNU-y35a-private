@@ -31,6 +31,13 @@ WRITABLE_STATE_CONTRACT = {
 
 
 class PackageToolchainContractTest(unittest.TestCase):
+    def test_package_workflow_rejects_native_kernel_from_a_different_commit(self):
+        workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
+        native_step = workflow.split("- name: Resolve successful native run", 1)[1]
+        native_step = native_step.split("- name: Resolve exact TF/APFS intermediate artifact", 1)[0]
+        self.assertIn('"${{ inputs.native_head_sha }}" != "${{ github.sha }}"', native_step)
+        self.assertIn("refusing to package a kernel built from a different commit", native_step)
+
     def test_package_workflow_only_downgrades_gcc_specific_dtc_warning(self):
         workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
         self.assertIn("-Wno-error=unknown-warning-option -Wno-error=sign-compare", workflow)
@@ -544,11 +551,57 @@ class NativeArtifactBindingTest(unittest.TestCase):
         source_provenance_path = root / "source-provenance.json"
         source_provenance_path.write_text("pinned source contract\n")
         patch_hash = hashlib.sha256(b"pinned patch").hexdigest()
-        driver_hash = hashlib.sha256(b"pinned driver archive").hexdigest()
+        driver_hash = hashlib.sha256(b"pinned unified storage archive").hexdigest()
+        bundle_hash = hashlib.sha256(b"pinned storage bundle manifest").hexdigest()
+        producer_implementation = {
+            relative: package_ci.sha256(ROOT / relative)
+            for relative in ("scripts/ci/compile_r208_sdcard.py",
+                             ".github/workflows/r208-tf-validation.yml")
+        }
+        storage_roles = [
+            ("QcomSdcard", "tf-storage", ["_native_sdcard_probe_bound", "_native_sdcard_ready",
+                                           "_native_sdcard_started"]),
+            ("QcomSdcc", "userdata-window", ["_native_sdcc_probe_bound", "_native_sdcc_started",
+                                              "_native_sdcc_store_attached"]),
+        ]
+        object_paths = ["QcomSdcard/QcomSdcard-IOStorage.o", "QcomSdcc/NativeSdcc.o"]
+        driver_entries = [{"order": index, "component": component, "role": role,
+                           "required_symbols": symbols, "force_load": True,
+                           "object_path": object_paths[index],
+                           "object_sha256": "c" * 64 if index == 0 else "e" * 64,
+                           "object_size": 1234 + index}
+                          for index, (component, role, symbols) in enumerate(storage_roles)]
+        composition_output = {"path": "StorageBundle/QcomStorage.o",
+                              "sha256": "d" * 64, "size": 4321}
+        composition = {
+            "schema_version": 1,
+            "link_argv": ["xcrun", "ld", "-r", "-arch", "arm64", "-o",
+                          composition_output["path"], *object_paths],
+            "executed_link_argv": ["xcrun", "ld", "-r", "-arch", "arm64", "-o",
+                                    "/runner/_temp/r208/StorageBundle/QcomStorage.o",
+                                    "/runner/_temp/r208/" + object_paths[0],
+                                    "/runner/_temp/r208/" + object_paths[1]],
+            "input_objects": [{"path": item["object_path"], "sha256": item["object_sha256"],
+                                "size": item["object_size"]} for item in driver_entries],
+            "output_object": composition_output,
+            "archive_argv": ["xcrun", "ar", "-rcs", "StorageBundle/libQcomStorage.a",
+                             composition_output["path"]],
+            "executed_archive_argv": ["xcrun", "ar", "-rcs",
+                                      "/runner/_temp/r208/StorageBundle/libQcomStorage.a",
+                                      "/runner/_temp/r208/StorageBundle/QcomStorage.o"],
+            "archive_members": ["QcomStorage.o"],
+            "archive_payload_member": {"name": "QcomStorage.o",
+                                       "sha256": composition_output["sha256"],
+                                       "size": composition_output["size"]},
+        }
         native_manifest = {
             "source_ref": "xnu-commit",
             "source_provenance": str(source_provenance_path),
-            "driver_artifact": {"archive": "libQcomSdcard.a", "sha256": driver_hash},
+            "driver_artifact": {"archive": "libQcomStorage.a", "sha256": driver_hash,
+                                "bundle_manifest_sha256": bundle_hash,
+                                "producer_implementation": producer_implementation,
+                                "composition": composition,
+                                "drivers": driver_entries},
             "patches": [{"order": 0, "path": "patches/native.patch", "sha256": patch_hash}],
         }
         manifest_path.write_text(json.dumps(native_manifest))
@@ -569,9 +622,19 @@ class NativeArtifactBindingTest(unittest.TestCase):
                 "source_provenance": {"sha256": hashlib.sha256(
                     source_provenance_path.read_bytes(),
                 ).hexdigest()},
-                "driver_archives": [{"path": "/runner/libQcomSdcard.a", "sha256": driver_hash}],
+                "driver_contract": {"sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest()},
+                "driver_manifest": {"sha256": bundle_hash},
+                "driver_archives": [{"path": "/runner/libQcomStorage.a", "sha256": driver_hash}],
             },
-            "driver_integration": {"status": "passed"},
+            "driver_integration": {
+                "status": "passed", "archive_sha256": driver_hash,
+                "components": [component for component, _, _ in storage_roles],
+                "drivers": [{"component": component, "role": role,
+                             "archive_sha256": driver_hash, "force_load": True,
+                             "status": "passed", "missing_symbols": [],
+                             "required_symbols": symbols}
+                            for component, role, symbols in storage_roles],
+            },
             "kernel_static_verification": verification,
             "kernel_artifact": {"sha256": digest, "bytes": kernel.stat().st_size},
         }

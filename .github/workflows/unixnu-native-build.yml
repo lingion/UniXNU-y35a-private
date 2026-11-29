@@ -21,14 +21,14 @@ on:
         default: false
         type: boolean
       driver_run_id:
-        description: Existing successful R208 driver artifact run
+        description: Successful R208 storage-driver bundle run containing QcomSdcard and QcomSdcc
         required: true
-        default: '45979988462'
+        default: ''
         type: string
       driver_artifact_name:
-        description: Driver archive artifact name
+        description: Hash-bound storage-driver bundle artifact name
         required: true
-        default: r208-native-sdcard-45979988462
+        default: ''
         type: string
       driver_head_branch:
         description: Branch that produced the pinned driver artifact
@@ -116,9 +116,32 @@ jobs:
           if (driver.get("run_id") != int(run_id) or driver.get("name") != artifact_name
                   or driver.get("head_branch") != head_branch):
               raise SystemExit("selected driver run/artifact does not match native build manifest")
-          for key in ("sha256", "source_sha256", "head_sha", "xnu_commit", "iostorage_commit", "driver_manifest_sha256"):
+          for key in ("head_sha", "artifact_zip_digest", "bundle_manifest_sha256", "archive", "sha256"):
               if not isinstance(driver.get(key), str) or not driver[key]:
                   raise SystemExit(f"native manifest driver_artifact.{key} is required")
+          for key in ("composition", "producer_implementation", "ci_provenance"):
+              if not isinstance(driver.get(key), dict) or not driver[key]:
+                  raise SystemExit(f"native manifest driver_artifact.{key} is required")
+          if not isinstance(driver.get("size"), int) or driver["size"] <= 0:
+              raise SystemExit("native manifest driver_artifact.size must be a positive integer")
+          if not isinstance(driver.get("artifact_id"), int):
+              raise SystemExit("native manifest driver_artifact.artifact_id must be an integer")
+          entries = driver.get("drivers")
+          required = [(0, "QcomSdcard", "tf-storage"), (1, "QcomSdcc", "userdata-window")]
+          if not isinstance(entries, list) or len(entries) != len(required):
+              raise SystemExit("native manifest must bind both storage drivers")
+          for item, (order, component, role) in zip(entries, required):
+              if (item.get("order") != order or item.get("component") != component
+                      or item.get("role") != role or item.get("force_load") is not True
+                      or not item.get("object_sha256") or not item.get("driver_manifest_sha256")):
+                  raise SystemExit(f"native storage-driver binding is invalid: {component}")
+          producer = driver.get("ci_provenance", {})
+          if (producer.get("run_id") != int(run_id)
+                  or producer.get("artifact_name") != artifact_name
+                  or producer.get("head_branch") != head_branch
+                  or producer.get("head_sha") != driver.get("head_sha")
+                  or producer.get("workflow_name") != "R208 TF validation"):
+              raise SystemExit("native manifest producer identity disagrees with its selected R208 run")
           PY
           gh run view "$DRIVER_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --json databaseId,workflowName,conclusion,headBranch,headSha > "$RUNNER_TEMP/driver-run.json"
@@ -148,8 +171,117 @@ jobs:
             --repo "${{ github.repository }}" \
             --name "$DRIVER_ARTIFACT_NAME" \
             --dir "$RUNNER_TEMP/r208-driver"
-          test -f "$RUNNER_TEMP/r208-driver/libQcomSdcard.a"
-          test -f "$RUNNER_TEMP/r208-driver/driver-manifest.json"
+          python3 - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-driver/driver-bundle.json" "$RUNNER_TEMP/r208-driver" "$GITHUB_WORKSPACE" <<'PY'
+          import hashlib
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+          native = json.loads(Path(sys.argv[1]).read_text())["driver_artifact"]
+          bundle_path = Path(sys.argv[2])
+          root = Path(sys.argv[3])
+          workspace = Path(sys.argv[4])
+          bundle = json.loads(bundle_path.read_text())
+          if hashlib.sha256(bundle_path.read_bytes()).hexdigest() != native["bundle_manifest_sha256"]:
+              raise SystemExit("storage bundle manifest SHA does not match native pin")
+          if bundle.get("status") != "passed" or bundle.get("drivers") != native.get("drivers"):
+              raise SystemExit("downloaded storage bundle differs from native manifest")
+          expected_implementation_paths = {
+              "scripts/ci/compile_r208_sdcard.py",
+              ".github/workflows/r208-tf-validation.yml",
+          }
+          producer = bundle.get("producer_implementation", {})
+          if (producer != native.get("producer_implementation")
+                  or set(producer) != expected_implementation_paths
+                  or bundle.get("ci_provenance") != native.get("ci_provenance")):
+              raise SystemExit("storage producer implementation does not match native pin")
+          producer_identity = bundle.get("ci_provenance", {})
+          if (producer_identity.get("run_id") != native.get("run_id")
+                  or producer_identity.get("artifact_name") != native.get("name")
+                  or producer_identity.get("head_sha") != native.get("head_sha")
+                  or producer_identity.get("head_branch") != native.get("head_branch")
+                  or producer_identity.get("workflow_name") != "R208 TF validation"):
+              raise SystemExit("storage bundle producer identity differs from the bound native record")
+          for relative, expected_sha in producer.items():
+              path = workspace / relative
+              if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected_sha:
+                  raise SystemExit(f"current producer implementation differs from bound bundle: {relative}")
+          if bundle.get("qualification", {}).get("device_run_allowed") is not False:
+              raise SystemExit("storage bundle must remain device-run disallowed")
+          archive_record = bundle.get("archive", {})
+          archive = root / archive_record.get("path", "")
+          if (archive_record.get("name") != native.get("archive")
+                  or archive_record.get("sha256") != native.get("sha256")
+                  or archive_record.get("size") != native.get("size")
+                  or not archive.is_file()
+                  or archive.stat().st_size != archive_record.get("size")
+                  or hashlib.sha256(archive.read_bytes()).hexdigest() != archive_record.get("sha256")):
+              raise SystemExit("unified storage archive differs from native pin")
+          composition = bundle.get("composition", {})
+          pinned_composition = native.get("composition")
+          if composition != pinned_composition or composition.get("schema_version") != 1:
+              raise SystemExit("storage object composition does not match native pin")
+          input_objects = composition.get("input_objects", [])
+          expected_object_paths = [
+              "QcomSdcard/QcomSdcard-IOStorage.o", "QcomSdcc/NativeSdcc.o"]
+          if ([item.get("path") for item in input_objects] != expected_object_paths
+                  or [item.get("object_path") for item in bundle["drivers"]] != expected_object_paths):
+              raise SystemExit("storage composition does not bind the ordered TF/eMMC object pair")
+          executed_link = composition.get("executed_link_argv", [])
+          executed_archive = composition.get("executed_archive_argv", [])
+          if (executed_link[:6] != ["xcrun", "ld", "-r", "-arch", "arm64", "-o"]
+                  or len(executed_link) != 9
+                  or not executed_link[6].endswith("/StorageBundle/QcomStorage.o")
+                  or not executed_link[7].endswith("/" + expected_object_paths[0])
+                  or not executed_link[8].endswith("/" + expected_object_paths[1])
+                  or executed_archive[:3] != ["xcrun", "ar", "-rcs"]
+                  or len(executed_archive) != 5
+                  or not executed_archive[3].endswith("/StorageBundle/libQcomStorage.a")
+                  or not executed_archive[4].endswith("/StorageBundle/QcomStorage.o")):
+              raise SystemExit("storage composition does not record the actual runner commands")
+          for item in input_objects:
+              path = root / item["path"]
+              if (not path.is_file() or path.stat().st_size != item.get("size")
+                      or hashlib.sha256(path.read_bytes()).hexdigest() != item.get("sha256")):
+                  raise SystemExit(f"storage composition input object mismatch: {item.get('path')}")
+          for driver, object_record in zip(bundle["drivers"], input_objects):
+              if (driver.get("object_sha256") != object_record.get("sha256")
+                      or driver.get("object_size") != object_record.get("size")):
+                  raise SystemExit(f"driver role does not bind its compiled object: {driver.get('component')}")
+              report = driver.get("compile_report", {})
+              report_path = root / report.get("path", "")
+              if (not report_path.is_file() or report_path.stat().st_size != report.get("size")
+                      or hashlib.sha256(report_path.read_bytes()).hexdigest() != report.get("sha256")):
+                  raise SystemExit(f"driver compile report mismatch: {driver.get('component')}")
+          combined = composition.get("output_object", {})
+          combined_path = root / combined.get("path", "")
+          if (not combined_path.is_file() or combined_path.stat().st_size != combined.get("size")
+                  or hashlib.sha256(combined_path.read_bytes()).hexdigest() != combined.get("sha256")):
+              raise SystemExit("combined storage object differs from composition manifest")
+          members_result = subprocess.run(["xcrun", "ar", "-t", str(archive)],
+                                          capture_output=True, text=True, check=False)
+          if members_result.returncode:
+              raise SystemExit(members_result.stderr.strip() or "cannot list unified storage archive")
+          actual_members = [name.rstrip("/") for name in members_result.stdout.splitlines()]
+          if actual_members != composition.get("archive_members"):
+              raise SystemExit("unified storage archive member list differs from composition manifest")
+          payload_result = subprocess.run(["xcrun", "ar", "-p", str(archive), "QcomStorage.o"],
+                                          capture_output=True, check=False)
+          payload = composition.get("archive_payload_member", {})
+          if (payload_result.returncode
+                  or hashlib.sha256(payload_result.stdout).hexdigest() != payload.get("sha256")
+                  or len(payload_result.stdout) != payload.get("size")
+                  or payload.get("sha256") != combined.get("sha256")
+                  or payload.get("size") != combined.get("size")):
+              raise SystemExit("unified archive payload does not contain the bound combined object")
+          for entry in bundle["drivers"]:
+              component_manifest = root / entry["driver_manifest"]
+              if (not component_manifest.is_file()
+                      or hashlib.sha256(component_manifest.read_bytes()).hexdigest() != entry["driver_manifest_sha256"]):
+                  raise SystemExit(f"component manifest mismatch: {entry['component']}")
+          print(json.dumps({"ok": True, "bundle_manifest_sha256": native["bundle_manifest_sha256"],
+                            "components": [item["component"] for item in bundle["drivers"]]}, indent=2))
+          PY
       - name: Prepare exact native inputs
         run: |
           python scripts/ci/prepare_native_inputs.py \
@@ -181,8 +313,8 @@ jobs:
             --fakeroot "$RUNNER_TEMP/native-inputs/fakeroot" \
             --sdk-overlay "$RUNNER_TEMP/native-inputs/sdk-overlay" \
             --xcrun-wrapper "$RUNNER_TEMP/native-inputs/compat/bin/xcrun" \
-            --driver-archive "$RUNNER_TEMP/r208-driver/libQcomSdcard.a" \
-            --driver-manifest "$RUNNER_TEMP/r208-driver/driver-manifest.json" \
+            --driver-archive "$RUNNER_TEMP/r208-driver/StorageBundle/libQcomStorage.a" \
+            --driver-manifest "$RUNNER_TEMP/r208-driver/driver-bundle.json" \
             --plan-only | tee "$RUNNER_TEMP/native-build-plan.json"
       - name: Run native build
         if: inputs.execute == true
@@ -201,8 +333,8 @@ jobs:
             --fakeroot "$RUNNER_TEMP/native-inputs/fakeroot" \
             --sdk-overlay "$RUNNER_TEMP/native-inputs/sdk-overlay" \
             --xcrun-wrapper "$RUNNER_TEMP/native-inputs/compat/bin/xcrun" \
-            --driver-archive "$RUNNER_TEMP/r208-driver/libQcomSdcard.a" \
-            --driver-manifest "$RUNNER_TEMP/r208-driver/driver-manifest.json"
+            --driver-archive "$RUNNER_TEMP/r208-driver/StorageBundle/libQcomStorage.a" \
+            --driver-manifest "$RUNNER_TEMP/r208-driver/driver-bundle.json"
       - name: Upload build provenance and logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -230,7 +362,7 @@ jobs:
             "$ROOT/obj/DEVELOPMENT_ARM64_T7001/libkern/DEVELOPMENT/OSMetaClass.cpo" \
             "$ROOT/obj/DEVELOPMENT_ARM64_T7001/iokit/DEVELOPMENT/IORegistryEntry.cpo" \
             "$ROOT/obj/DEVELOPMENT_ARM64_T7001/iokit/DEVELOPMENT/IOService.cpo" \
-            "$ROOT/inputs/archives/libQcomSdcard.a"; do
+            "$ROOT/inputs/archives/libQcomStorage.a"; do
             echo "=== $path ===" >> "$OUT"
             if [[ -f "$path" ]]; then
               /usr/bin/xcrun nm -gU "$path" >> "$OUT" 2>&1

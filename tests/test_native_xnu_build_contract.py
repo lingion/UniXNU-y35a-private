@@ -31,6 +31,128 @@ class NativeXnuBuildContractTest(unittest.TestCase):
         libs = next(value for value in command if value.startswith('LD_KERNEL_LIBS='))
         self.assertIn('-Wl,-force_load,/tmp/libQcomSdcc.a', libs)
         self.assertLess(libs.index('libcc_kext.a'), libs.index('libQcomSdcc.a'))
+        flags = next(value for value in command if value.startswith('OTHER_CFLAGS='))
+        self.assertIn('-DXNU_NATIVE_SDCC=1', flags)
+        self.assertIn('-DXNU_NATIVE_SDCARD=1', flags)
+
+    def test_storage_bundle_binds_one_archive_and_both_driver_roles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "StorageBundle").mkdir()
+            (root / "QcomSdcard").mkdir()
+            (root / "QcomSdcc").mkdir()
+            archive = root / "StorageBundle/libQcomStorage.a"
+            archive.write_bytes(b"unified-storage-archive")
+            object_paths = [root / "QcomSdcard/QcomSdcard-IOStorage.o",
+                            root / "QcomSdcc/NativeSdcc.o"]
+            object_paths[0].write_bytes(b"TF and shared IOStorage object")
+            object_paths[1].write_bytes(b"eMMC object")
+            combined_object = root / "StorageBundle/QcomStorage.o"
+            combined_object.write_bytes(b"combined storage object")
+            ci = {"run_id": 123, "artifact_name": "r208-native-storage-drivers-123",
+                  "head_sha": "b" * 40, "head_branch": "topic",
+                  "workflow_name": "R208 TF validation", "created_at": "2026-11-29T00:00:00Z"}
+            producer_implementation = {
+                "scripts/ci/compile_r208_sdcard.py": "1" * 64,
+                ".github/workflows/r208-tf-validation.yml": "2" * 64,
+            }
+            definitions = [
+                ("QcomSdcard", "tf-storage", ["_native_sdcard_probe_bound", "_native_sdcard_started",
+                                                "_native_sdcard_ready"], "c" * 64, "d" * 64),
+                ("QcomSdcc", "userdata-window", ["_native_sdcc_probe_bound", "_native_sdcc_started",
+                                                 "_native_sdcc_store_attached"], "e" * 64, "f" * 64),
+            ]
+            drivers = []
+            input_objects = []
+            for order, (component, role, symbols, source_sha, _) in enumerate(definitions):
+                component_dir = root / component
+                manifest_path = component_dir / "driver-manifest.json"
+                object_field = "combined_object" if component == "QcomSdcard" else "object"
+                object_path = object_paths[order]
+                object_record = {"path": str(object_path),
+                                 "sha256": MODULE.sha256_file(object_path),
+                                 "size": object_path.stat().st_size}
+                report_path = component_dir / "compile-report.json"
+                report_path.write_text(json.dumps({
+                    "component": component, "source_sha256": source_sha,
+                    object_field: object_record,
+                }))
+                report_record = {"path": f"{component}/compile-report.json",
+                                 "sha256": MODULE.sha256_file(report_path),
+                                 "size": report_path.stat().st_size}
+                manifest_path.write_text(json.dumps({
+                    "component": component,
+                    "integration": {"role": role, "force_load": True},
+                    "required_symbols": sorted(symbols),
+                    "source": {"sha256": source_sha},
+                    "xnu": {"commit": "494ffe1c29d37ca720c37328feb83069c9641b67"},
+                    "iostorage": {"commit": "0e637763592184691a0e51a0995f10fa110f0780"},
+                    "ci_provenance": ci,
+                    "kext_abi": {"status": "passed", "config_embedded": 1,
+                                 "apple_kext_vtable_padding": 0,
+                                 "apple_kext_align_containers": 1},
+                    "archive_kext_abi": {"status": "passed", "reserved_abi_imports": []},
+                    object_field: object_record,
+                }))
+                drivers.append({
+                    "order": order, "component": component, "role": role,
+                    "driver_manifest": f"{component}/driver-manifest.json",
+                    "driver_manifest_sha256": MODULE.sha256_file(manifest_path),
+                    "source_path": f"drivers/{component}/Native.cpp", "source_sha256": source_sha,
+                    "source_files": {f"drivers/{component}/Native.cpp": source_sha},
+                    "object_path": object_path.relative_to(root).as_posix(),
+                    "object_sha256": object_record["sha256"], "object_size": object_record["size"],
+                    "compile_report": report_record, "required_symbols": sorted(symbols),
+                    "force_load": True,
+                    "xnu_commit": "494ffe1c29d37ca720c37328feb83069c9641b67",
+                    "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
+                    "ci_provenance": ci,
+                })
+                input_objects.append({"path": object_path.relative_to(root).as_posix(),
+                                      "sha256": object_record["sha256"],
+                                      "size": object_record["size"]})
+            bundle = {
+                "schema_version": 1, "status": "passed", "drivers": drivers,
+                "archive": {"path": "StorageBundle/libQcomStorage.a", "name": archive.name,
+                            "sha256": MODULE.sha256_file(archive), "size": archive.stat().st_size},
+                "producer_implementation": producer_implementation,
+                "composition": {
+                    "schema_version": 1,
+                    "link_argv": ["xcrun", "ld", "-r", "-arch", "arm64", "-o",
+                                  "StorageBundle/QcomStorage.o", *[item["path"] for item in input_objects]],
+                    "executed_link_argv": ["xcrun", "ld", "-r", "-arch", "arm64", "-o",
+                                            str(combined_object), str(object_paths[0]), str(object_paths[1])],
+                    "input_objects": input_objects,
+                    "output_object": {"path": "StorageBundle/QcomStorage.o",
+                                      "sha256": MODULE.sha256_file(combined_object),
+                                      "size": combined_object.stat().st_size},
+                    "archive_argv": ["xcrun", "ar", "-rcs", "StorageBundle/libQcomStorage.a",
+                                     "StorageBundle/QcomStorage.o"],
+                    "executed_archive_argv": ["xcrun", "ar", "-rcs", str(archive),
+                                               str(combined_object)],
+                    "archive_members": ["QcomStorage.o"],
+                    "archive_payload_member": {"name": "QcomStorage.o",
+                                               "sha256": MODULE.sha256_file(combined_object),
+                                               "size": combined_object.stat().st_size},
+                },
+                "ci_provenance": ci,
+            }
+            manifest_path = root / "driver-bundle.json"
+            manifest_path.write_text(json.dumps(bundle, sort_keys=True, indent=2) + "\n")
+            expected = {
+                "run_id": 123, "name": ci["artifact_name"], "head_sha": ci["head_sha"],
+                "head_branch": ci["head_branch"], "sha256": MODULE.sha256_file(archive),
+                "archive": archive.name, "size": archive.stat().st_size,
+                "bundle_manifest_sha256": MODULE.sha256_file(manifest_path),
+                "ci_provenance": ci, "drivers": drivers,
+                "producer_implementation": producer_implementation,
+                "composition": bundle["composition"],
+            }
+            result = MODULE.validate_driver_manifest(manifest_path, [archive], expected=expected)
+            self.assertEqual([item["role"] for item in result["drivers"]],
+                             ["tf-storage", "userdata-window"])
+            with self.assertRaisesRegex(SystemExit, "exactly one unified archive"):
+                MODULE.validate_driver_manifest(manifest_path, [archive, archive], expected=expected)
 
     def test_native_build_enables_firehose_spi_contract(self):
         command = self.make_command("build")

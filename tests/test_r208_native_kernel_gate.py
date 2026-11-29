@@ -18,6 +18,234 @@ SPEC.loader.exec_module(MODULE)
 
 
 class R208NativeKernelGateTests(unittest.TestCase):
+    def test_rejects_kernel_built_from_a_non_unified_storage_archive(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            kernel = root / "kernel.macho"
+            kernel.write_bytes(b"linked kernel fixture")
+            staged = root / "run/src"
+            table = staged / "iokit/KernelConfigTables.cpp"
+            table.parent.mkdir(parents=True)
+            table.write_text("NativeSdcard NativeSdcc\n")
+            (staged / "kernel-source.c").write_text("source")
+            diff = root / "run/inputs/staged-source-compatibility.diff"
+            diff.parent.mkdir(parents=True)
+            diff.write_bytes(b"compat diff")
+            archive = root / "StorageBundle/libQcomStorage.a"
+            archive.parent.mkdir(parents=True)
+            archive.write_bytes(b"unified storage archive")
+            drivers = [
+                {"order": 0, "component": "QcomSdcard", "role": "tf-storage",
+                 "required_symbols": ["_native_sdcard_probe_bound", "_native_sdcard_ready",
+                                      "_native_sdcard_started"], "force_load": True},
+                {"order": 1, "component": "QcomSdcc", "role": "userdata-window",
+                 "required_symbols": ["_native_sdcc_probe_bound", "_native_sdcc_started",
+                                      "_native_sdcc_store_attached"], "force_load": True},
+            ]
+            bundle = {"drivers": drivers,
+                      "archive": {"path": "StorageBundle/libQcomStorage.a",
+                                  "name": "libQcomStorage.a",
+                                  "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+                                  "size": archive.stat().st_size}}
+            manifest = root / "driver-bundle.json"
+            manifest.write_text(json.dumps(bundle))
+            provenance = root / "run/build-provenance.json"
+            provenance.write_text(json.dumps({
+                "run_root": str(root / "run"), "status": "complete",
+                "source_identity": {"commit": "494ffe1c29d37ca720c37328feb83069c9641b67"},
+                "build_profile": {"y35a_a53": True, "phase_a_amfi": True,
+                                  "y35a_storage_fallback": False,
+                                  "other_cflags": ["-DXNU_Y35A_A53=1", "-DXNU_Y35A_PHASE_A_AMFI=1",
+                                                   "-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]},
+                "staged_inputs": {
+                    "source_tree_after_compatibility_sha256": MODULE.tree_sha256(staged),
+                    "source_compatibility_diff": {"sha256": hashlib.sha256(diff.read_bytes()).hexdigest(),
+                                                   "bytes": diff.stat().st_size},
+                },
+                "steps": [{"name": name, "status": "passed", "exit_code": 0}
+                          for name in ("installhdrs", "build")],
+                "kernel_artifact": {"sha256": hashlib.sha256(kernel.read_bytes()).hexdigest(),
+                                    "bytes": kernel.stat().st_size},
+                "driver_integration": {
+                    "status": "passed", "archive_sha256": bundle["archive"]["sha256"],
+                    "components": ["QcomSdcard", "QcomSdcc"],
+                    "drivers": [{"component": item["component"], "role": item["role"],
+                                 "archive_sha256": bundle["archive"]["sha256"],
+                                 "force_load": True, "status": "passed", "missing_symbols": [],
+                                 "required_symbols": item["required_symbols"]}
+                                for item in drivers],
+                },
+                "inputs": {"source_diff": [],
+                           "driver_archives": [{
+                               "path": "inputs/archives/libQcomSdcard.a",
+                               "sha256": bundle["archive"]["sha256"]}],
+                           "driver_manifest": {"sha256": hashlib.sha256(manifest.read_bytes()).hexdigest()}},
+            }))
+            symbols = {symbol for item in drivers for symbol in item["required_symbols"]}
+            with mock.patch.object(MODULE, "parse_macho", return_value={
+                    "base": 0xfffffff007004000, "entry": 0xfffffff007004100}), \
+                 mock.patch.object(MODULE.subprocess, "run", return_value=mock.Mock(
+                     returncode=0, stdout="", stderr="")):
+                with self.assertRaisesRegex(
+                        ValueError, "storage archive other than the bound unified bundle"):
+                    MODULE.verify(kernel, provenance, manifest, staged,
+                                  nm_symbols=symbols, archive_symbols=symbols)
+
+    def test_unified_storage_archive_must_bind_both_driver_roles_and_personalities(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            kernel = root / "kernel.macho"
+            kernel.write_bytes(b"linked kernel fixture")
+            staged = root / "run/src"
+            table = staged / "iokit/KernelConfigTables.cpp"
+            table.parent.mkdir(parents=True)
+            table.write_text("NativeSdcard NativeSdcc\n")
+            (staged / "kernel-source.c").write_text("source")
+            diff = root / "run/inputs/staged-source-compatibility.diff"
+            diff.parent.mkdir(parents=True)
+            diff.write_bytes(b"compat diff")
+            archive = root / "StorageBundle/libQcomStorage.a"
+            archive.parent.mkdir(parents=True)
+            archive.write_bytes(b"unified storage archive")
+            object_paths = [
+                root / "QcomSdcard/QcomSdcard-IOStorage.o",
+                root / "QcomSdcc/NativeSdcc.o",
+            ]
+            object_paths[0].parent.mkdir(parents=True)
+            object_paths[0].write_bytes(b"combined tf and IOStorage object")
+            object_paths[1].parent.mkdir(parents=True)
+            object_paths[1].write_bytes(b"eMMC object")
+            combined_object = root / "StorageBundle/QcomStorage.o"
+            combined_object.write_bytes(b"linked storage bundle object")
+            drivers = [
+                {"order": 0, "component": "QcomSdcard", "role": "tf-storage",
+                 "required_symbols": ["_native_sdcard_probe_bound", "_native_sdcard_ready",
+                                      "_native_sdcard_started"], "force_load": True},
+                {"order": 1, "component": "QcomSdcc", "role": "userdata-window",
+                 "required_symbols": ["_native_sdcc_probe_bound", "_native_sdcc_started",
+                                      "_native_sdcc_store_attached"], "force_load": True},
+            ]
+            source_hashes = ["a" * 64, "b" * 64]
+            input_object_records = []
+            for index, (driver, component, source_sha, object_path) in enumerate(zip(
+                    drivers, ("QcomSdcard", "QcomSdcc"), source_hashes, object_paths)):
+                object_record = {"sha256": hashlib.sha256(object_path.read_bytes()).hexdigest(),
+                                 "size": object_path.stat().st_size,
+                                 "path": str(object_path)}
+                object_field = "combined_object" if component == "QcomSdcard" else "object"
+                report_path = root / component / "compile-report.json"
+                report_path.write_text(json.dumps({
+                    "component": component, "source_sha256": source_sha,
+                    "xnu_commit": "494ffe1c29d37ca720c37328feb83069c9641b67",
+                    "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
+                    object_field: object_record,
+                }))
+                report_record = {"path": report_path.relative_to(root).as_posix(),
+                                 "sha256": hashlib.sha256(report_path.read_bytes()).hexdigest(),
+                                 "size": report_path.stat().st_size}
+                driver.update({
+                    "source_sha256": source_sha,
+                    "object_path": object_path.relative_to(root).as_posix(),
+                    "object_sha256": object_record["sha256"],
+                    "object_size": object_record["size"],
+                    "compile_report": report_record,
+                    "xnu_commit": "494ffe1c29d37ca720c37328feb83069c9641b67",
+                    "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
+                })
+                input_object_records.append({"path": object_path.relative_to(root).as_posix(),
+                                             "sha256": object_record["sha256"],
+                                             "size": object_record["size"]})
+            bundle = {"drivers": drivers,
+                      "archive": {"path": "StorageBundle/libQcomStorage.a",
+                                  "name": archive.name,
+                                  "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+                                  "size": archive.stat().st_size},
+                      "producer_implementation": {
+                          relative: hashlib.sha256((MODULE.REPO_ROOT / relative).read_bytes()).hexdigest()
+                          for relative in ("scripts/ci/compile_r208_sdcard.py",
+                                           ".github/workflows/r208-tf-validation.yml")},
+                      "composition": {
+                          "schema_version": 1,
+                          "link_argv": ["xcrun", "ld", "-r", "-arch", "arm64", "-o",
+                                        "StorageBundle/QcomStorage.o", *[item["path"] for item in input_object_records]],
+                          "executed_link_argv": ["xcrun", "ld", "-r", "-arch", "arm64", "-o",
+                                                  str(combined_object),
+                                                  str(object_paths[0]), str(object_paths[1])],
+                          "input_objects": input_object_records,
+                          "output_object": {"path": "StorageBundle/QcomStorage.o",
+                                            "sha256": hashlib.sha256(combined_object.read_bytes()).hexdigest(),
+                                            "size": combined_object.stat().st_size},
+                          "archive_argv": ["xcrun", "ar", "-rcs", "StorageBundle/libQcomStorage.a",
+                                           "StorageBundle/QcomStorage.o"],
+                          "executed_archive_argv": ["xcrun", "ar", "-rcs", str(archive),
+                                                     str(combined_object)],
+                          "archive_members": ["QcomStorage.o"],
+                          "archive_payload_member": {
+                              "name": "QcomStorage.o",
+                              "sha256": hashlib.sha256(combined_object.read_bytes()).hexdigest(),
+                              "size": combined_object.stat().st_size,
+                          },
+                      }}
+            manifest = root / "driver-bundle.json"
+            manifest.write_text(json.dumps(bundle))
+            provenance = root / "run/build-provenance.json"
+            provenance.write_text(json.dumps({
+                "run_root": str(root / "run"), "status": "complete",
+                "source_identity": {"commit": "494ffe1c29d37ca720c37328feb83069c9641b67"},
+                "build_profile": {"y35a_a53": True, "phase_a_amfi": True,
+                                  "y35a_storage_fallback": False,
+                                  "other_cflags": ["-DXNU_Y35A_A53=1", "-DXNU_Y35A_PHASE_A_AMFI=1",
+                                                   "-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]},
+                "staged_inputs": {
+                    "source_tree_after_compatibility_sha256": MODULE.tree_sha256(staged),
+                    "source_compatibility_diff": {"sha256": hashlib.sha256(diff.read_bytes()).hexdigest(),
+                                                   "bytes": diff.stat().st_size},
+                },
+                "steps": [{"name": name, "status": "passed", "exit_code": 0}
+                          for name in ("installhdrs", "build")],
+                "kernel_artifact": {"sha256": hashlib.sha256(kernel.read_bytes()).hexdigest(),
+                                    "bytes": kernel.stat().st_size},
+                "driver_integration": {
+                    "status": "passed", "archive_sha256": bundle["archive"]["sha256"],
+                    "components": ["QcomSdcard", "QcomSdcc"],
+                    "drivers": [{"component": item["component"], "role": item["role"],
+                                 "archive_sha256": bundle["archive"]["sha256"],
+                                 "force_load": True, "status": "passed", "missing_symbols": [],
+                                 "required_symbols": item["required_symbols"]}
+                                for item in drivers],
+                },
+                "inputs": {"source_diff": [],
+                           "driver_archives": [{"path": "inputs/archives/libQcomStorage.a",
+                                                "sha256": bundle["archive"]["sha256"]}],
+                           "driver_manifest": {"sha256": hashlib.sha256(manifest.read_bytes()).hexdigest()}},
+            }))
+            symbols = {symbol for item in drivers for symbol in item["required_symbols"]}
+            with mock.patch.object(MODULE, "parse_macho", return_value={
+                    "base": 0xfffffff007004000, "entry": 0xfffffff007004100}), \
+                 mock.patch.object(MODULE.subprocess, "run", return_value=mock.Mock(
+                     returncode=0, stdout="", stderr="")):
+                result = MODULE.verify(kernel, provenance, manifest, staged,
+                                       nm_symbols=symbols, archive_symbols=symbols,
+                                       archive_members=["QcomStorage.o"],
+                                       archive_member_payload=combined_object.read_bytes())
+            self.assertTrue(result["ok"])
+            self.assertEqual([item["role"] for item in result["driver_symbols"]],
+                             ["tf-storage", "userdata-window"])
+
+            provenance_data = json.loads(provenance.read_text())
+            provenance_data["driver_integration"]["drivers"] = provenance_data[
+                "driver_integration"]["drivers"][:1]
+            provenance.write_text(json.dumps(provenance_data))
+            with mock.patch.object(MODULE, "parse_macho", return_value={
+                    "base": 0xfffffff007004000, "entry": 0xfffffff007004100}), \
+                 mock.patch.object(MODULE.subprocess, "run", return_value=mock.Mock(
+                     returncode=0, stdout="", stderr="")):
+                with self.assertRaisesRegex(ValueError, "every storage-driver role"):
+                    MODULE.verify(kernel, provenance, manifest, staged,
+                                  nm_symbols=symbols, archive_symbols=symbols,
+                                  archive_members=["QcomStorage.o"],
+                                  archive_member_payload=combined_object.read_bytes())
+
     def test_passes_only_with_matching_kernel_build_and_driver_symbols(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -26,6 +254,9 @@ class R208NativeKernelGateTests(unittest.TestCase):
             staged_source = root / "src"
             staged_source.mkdir()
             (staged_source / "kernel-source.c").write_text("source")
+            personality = staged_source / "iokit/KernelConfigTables.cpp"
+            personality.parent.mkdir(parents=True)
+            personality.write_text("NativeSdcard NativeSdcc\n")
             diff_path = root / "inputs/staged-source-compatibility.diff"
             diff_path.parent.mkdir()
             diff_path.write_bytes(b"compat diff")
@@ -42,7 +273,8 @@ class R208NativeKernelGateTests(unittest.TestCase):
                 "build_profile": {"y35a_a53": True, "phase_a_amfi": True,
                                    "y35a_storage_fallback": True,
                                    "other_cflags": ["-DXNU_Y35A_A53=1", "-DXNU_Y35A_PHASE_A_AMFI=1",
-                                                    "-DXNU_Y35A_STORAGE_FALLBACK=1"]},
+                                                    "-DXNU_Y35A_STORAGE_FALLBACK=1",
+                                                    "-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]},
                 "staged_inputs": {
                     "source_tree_after_compatibility_sha256": MODULE.tree_sha256(staged_source),
                     "source_compatibility_diff": {
@@ -144,6 +376,9 @@ class R208NativeKernelGateTests(unittest.TestCase):
             staged_source = root / "src"
             staged_source.mkdir()
             (staged_source / "kernel-source.c").write_text("source")
+            personality = staged_source / "iokit/KernelConfigTables.cpp"
+            personality.parent.mkdir(parents=True)
+            personality.write_text("NativeSdcard NativeSdcc\n")
             diff_path = root / "inputs/staged-source-compatibility.diff"
             diff_path.parent.mkdir()
             diff_path.write_bytes(b"compat diff")
@@ -155,7 +390,8 @@ class R208NativeKernelGateTests(unittest.TestCase):
                 "status": "prepared",
                 "source_identity": {"commit": "494ffe1c29d37ca720c37328feb83069c9641b67"},
                 "build_profile": {"y35a_a53": True, "phase_a_amfi": True,
-                                   "other_cflags": ["-DXNU_Y35A_A53=1", "-DXNU_Y35A_PHASE_A_AMFI=1"]},
+                                   "other_cflags": ["-DXNU_Y35A_A53=1", "-DXNU_Y35A_PHASE_A_AMFI=1",
+                                                    "-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]},
                 "staged_inputs": {
                     "source_tree_after_compatibility_sha256": MODULE.tree_sha256(staged_source),
                     "source_compatibility_diff": {

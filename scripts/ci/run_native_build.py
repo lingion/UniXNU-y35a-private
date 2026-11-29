@@ -196,7 +196,7 @@ def main() -> int:
     parser.add_argument("--fakeroot", type=Path)
     parser.add_argument("--sdk-overlay", type=Path)
     parser.add_argument("--xcrun-wrapper", type=Path)
-    parser.add_argument("--driver-archive", type=Path)
+    parser.add_argument("--driver-archive", type=Path, action="append")
     parser.add_argument("--driver-manifest", type=Path)
     args = parser.parse_args()
 
@@ -217,11 +217,13 @@ def main() -> int:
         failures.append(f"developer dir missing: {args.developer_dir}")
     for name, value in (
         ("--fakeroot", args.fakeroot), ("--sdk-overlay", args.sdk_overlay),
-        ("--xcrun-wrapper", args.xcrun_wrapper), ("--driver-archive", args.driver_archive),
+        ("--xcrun-wrapper", args.xcrun_wrapper),
         ("--driver-manifest", args.driver_manifest),
     ):
         if value is None:
             failures.append(f"{name} is required for the R208 native build contract")
+    if not args.driver_archive:
+        failures.append("at least one --driver-archive is required for the R208 native build contract")
     if manifest.get("source_ref") != args.source_ref:
         failures.append("workflow source_ref does not match native manifest")
     if not isinstance(manifest.get("driver_artifact"), dict):
@@ -234,9 +236,42 @@ def main() -> int:
             failures.append("selected driver artifact name does not match native manifest")
         if pinned_driver.get("head_branch") != args.driver_head_branch:
             failures.append("selected driver artifact branch does not match native manifest")
-        driver_source = repo_root / "drivers/QcomSdcard/NativeSdcard.cpp"
-        if not driver_source.is_file() or sha256(driver_source) != pinned_driver.get("source_sha256"):
-            failures.append("current NativeSdcard source does not match pinned driver artifact")
+        if isinstance(pinned_driver.get("drivers"), list):
+            producer_identity = pinned_driver.get("ci_provenance", {})
+            expected_producer_identity = {
+                "run_id": pinned_driver.get("run_id"),
+                "artifact_name": pinned_driver.get("name"),
+                "head_sha": pinned_driver.get("head_sha"),
+                "head_branch": args.driver_head_branch,
+                "workflow_name": "R208 TF validation",
+            }
+            if any(producer_identity.get(key) != value
+                   for key, value in expected_producer_identity.items()):
+                failures.append("storage bundle producer identity does not match native manifest")
+            producer_implementation = pinned_driver.get("producer_implementation", {})
+            expected_implementation_paths = {
+                "scripts/ci/compile_r208_sdcard.py",
+                ".github/workflows/r208-tf-validation.yml",
+            }
+            if set(producer_implementation) != expected_implementation_paths:
+                failures.append("native manifest must bind the exact storage producer implementation")
+            for relative_path, expected_sha in producer_implementation.items():
+                implementation_path = repo_root / relative_path
+                if (not implementation_path.is_file()
+                        or sha256(implementation_path) != expected_sha):
+                    failures.append(f"current storage producer implementation differs from bundle: {relative_path}")
+            for item in pinned_driver["drivers"]:
+                source = repo_root / str(item.get("source_path", ""))
+                if not source.is_file() or sha256(source) != item.get("source_sha256"):
+                    failures.append(f"current {item.get('component')} source does not match pinned driver artifact")
+                for source_path, expected_sha in item.get("source_files", {}).items():
+                    input_path = repo_root / source_path
+                    if not input_path.is_file() or sha256(input_path) != expected_sha:
+                        failures.append(f"current storage source input does not match bundle: {source_path}")
+        else:
+            driver_source = repo_root / "drivers/QcomSdcard/NativeSdcard.cpp"
+            if not driver_source.is_file() or sha256(driver_source) != pinned_driver.get("source_sha256"):
+                failures.append("current NativeSdcard source does not match pinned driver artifact")
 
     patch_paths: list[Path] = []
     for index, item in enumerate(patches if isinstance(patches, list) else []):
@@ -318,8 +353,8 @@ def main() -> int:
         command.extend(["--sdk-overlay", str(args.sdk_overlay.resolve())])
     if args.xcrun_wrapper:
         command.extend(["--xcrun-wrapper", str(args.xcrun_wrapper.resolve())])
-    if args.driver_archive:
-        command.extend(["--driver-archive", str(args.driver_archive.resolve())])
+    for archive in (args.driver_archive or []):
+        command.extend(["--driver-archive", str(archive.resolve())])
     if args.driver_manifest:
         command.extend(["--driver-manifest", str(args.driver_manifest.resolve())])
     if args.driver_archive:
@@ -339,6 +374,8 @@ def main() -> int:
         "driver_artifact": manifest["driver_artifact"],
         "driver_head_branch": manifest["driver_artifact"].get("head_branch"),
         "driver_manifest_sha256": sha256(args.driver_manifest.resolve()) if args.driver_manifest else None,
+        "driver_archives": [{"path": str(path.resolve()), "sha256": sha256(path.resolve())}
+                            for path in (args.driver_archive or [])],
         "static_verifier": str(static_verifier),
         "static_verifier_sha256": static_verifier_sha,
         "patches": [{"path": str(path), "sha256": sha256(path)} for path in patch_paths],

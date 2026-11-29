@@ -271,6 +271,8 @@ def make_step_command(
         other_cflags.append("-DXNU_Y35A_PHASE_A_AMFI=1")
     if y35a_storage_fallback:
         other_cflags.append("-DXNU_Y35A_STORAGE_FALLBACK=1")
+    if driver_archives:
+        other_cflags.extend(("-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"))
     command = [
         str(make), f"-j{jobs}", "-C", str(source), target,
         f"SDKROOT={overlay}", f"SDKROOT_RESOLVED={overlay}",
@@ -316,6 +318,180 @@ def validate_driver_manifest(
     expected: dict[str, object] | None = None,
 ) -> dict:
     data = json.loads(manifest_path.read_text())
+    drivers = data.get("drivers")
+    if isinstance(drivers, list):
+        if len(archive_paths) != 1:
+            raise SystemExit("storage driver bundle must be delivered as one unified archive")
+        archive = data.get("archive", {})
+        archive_path = archive_paths[0]
+        archive_rel = Path(str(archive.get("path", "")))
+        if (archive_rel.is_absolute() or ".." in archive_rel.parts
+                or archive_path.resolve() != (manifest_path.parent / archive_rel).resolve()):
+            raise SystemExit("unified storage archive path does not match its bundle manifest")
+        if (archive_path.name != archive.get("name")
+                or archive_path.stat().st_size != archive.get("size")
+                or sha256_file(archive_path) != archive.get("sha256")):
+            raise SystemExit("unified storage archive bytes do not match its bundle manifest")
+        if [item.get("order") for item in drivers] != [0, 1]:
+            raise SystemExit("storage driver bundle must contain exactly two ordered roles")
+        if [(item.get("component"), item.get("role")) for item in drivers] != [
+                ("QcomSdcard", "tf-storage"), ("QcomSdcc", "userdata-window")]:
+            raise SystemExit("storage driver bundle roles/components are not the R208 TF/eMMC pair")
+        if [item.get("order") for item in drivers] != list(range(len(drivers))):
+            raise SystemExit("storage driver bundle order must be unique and contiguous")
+        if len({item.get("role") for item in drivers}) != len(drivers):
+            raise SystemExit("storage driver bundle roles must be unique")
+        bundle_ci = data.get("ci_provenance", {})
+        if not isinstance(bundle_ci.get("run_id"), int) or not bundle_ci.get("head_sha"):
+            raise SystemExit("storage driver bundle lacks producer run/commit provenance")
+        producer_implementation = data.get("producer_implementation", {})
+        required_implementation_paths = {
+            "scripts/ci/compile_r208_sdcard.py",
+            ".github/workflows/r208-tf-validation.yml",
+        }
+        if set(producer_implementation) != required_implementation_paths:
+            raise SystemExit("storage bundle does not bind the expected producer implementation files")
+        bundle_root = manifest_path.parent
+        composition = data.get("composition", {})
+        if composition.get("schema_version") != 1:
+            raise SystemExit("storage bundle lacks a supported object-composition manifest")
+        expected_object_paths = [
+            "QcomSdcard/QcomSdcard-IOStorage.o", "QcomSdcc/NativeSdcc.o"]
+        input_objects = composition.get("input_objects", [])
+        if [item.get("path") for item in input_objects] != expected_object_paths:
+            raise SystemExit("storage bundle composition does not bind the ordered driver objects")
+        for index, (composition_input, driver) in enumerate(zip(input_objects, drivers)):
+            if (composition_input.get("sha256") != driver.get("object_sha256")
+                    or composition_input.get("size") != driver.get("object_size")):
+                raise SystemExit(f"storage composition input does not match driver role {index}")
+        combined_object = composition.get("output_object", {})
+        payload_member = composition.get("archive_payload_member", {})
+        combined_rel = Path(str(combined_object.get("path", "")))
+        if combined_rel.is_absolute() or ".." in combined_rel.parts:
+            raise SystemExit("combined storage object path escapes its bundle")
+        combined_path = bundle_root / combined_rel
+        expected_link_argv = ["xcrun", "ld", "-r", "-arch", "arm64", "-o",
+                              combined_object.get("path"), *expected_object_paths]
+        expected_archive_argv = ["xcrun", "ar", "-rcs", archive.get("path"),
+                                 combined_object.get("path")]
+        executed_link_argv = composition.get("executed_link_argv", [])
+        executed_archive_argv = composition.get("executed_archive_argv", [])
+        if (payload_member.get("name") != "QcomStorage.o"
+                or payload_member.get("sha256") != combined_object.get("sha256")
+                or payload_member.get("size") != combined_object.get("size")
+                or composition.get("link_argv") != expected_link_argv
+                or composition.get("archive_argv") != expected_archive_argv
+                or executed_link_argv[:6] != ["xcrun", "ld", "-r", "-arch", "arm64", "-o"]
+                or len(executed_link_argv) != 9
+                or not str(executed_link_argv[6]).endswith("/StorageBundle/QcomStorage.o")
+                or not str(executed_link_argv[7]).endswith("/" + expected_object_paths[0])
+                or not str(executed_link_argv[8]).endswith("/" + expected_object_paths[1])
+                or executed_archive_argv[:3] != ["xcrun", "ar", "-rcs"]
+                or len(executed_archive_argv) != 5
+                or not str(executed_archive_argv[3]).endswith("/StorageBundle/libQcomStorage.a")
+                or not str(executed_archive_argv[4]).endswith("/StorageBundle/QcomStorage.o")
+                or composition.get("archive_members", []).count("QcomStorage.o") != 1):
+            raise SystemExit("storage archive does not bind the combined-object payload")
+        if (not combined_path.is_file()
+                or combined_path.stat().st_size != combined_object.get("size")
+                or sha256_file(combined_path) != combined_object.get("sha256")):
+            raise SystemExit("combined storage object bytes differ from composition manifest")
+        for index, item in enumerate(drivers):
+            role = item.get("role")
+            required = DRIVER_REQUIRED_SYMBOLS_BY_ROLE.get(role)
+            if required is None:
+                raise SystemExit(f"unsupported storage driver bundle role {role!r}")
+            if item.get("force_load") is not True:
+                raise SystemExit(f"storage driver bundle entry {index} must require force_load=true")
+            if item.get("required_symbols") != sorted(required):
+                raise SystemExit(f"storage driver required symbol contract mismatch at entry {index}")
+            if item.get("xnu_commit") != XNU_COMMIT:
+                raise SystemExit(f"storage driver XNU commit mismatch at entry {index}")
+            if item.get("object_path") != expected_object_paths[index]:
+                raise SystemExit(f"storage driver object path mismatch at entry {index}")
+            object_rel = Path(str(item.get("object_path", "")))
+            if object_rel.is_absolute() or ".." in object_rel.parts:
+                raise SystemExit(f"storage driver object path escapes its bundle at entry {index}")
+            object_path = bundle_root / object_rel
+            if (not object_path.is_file()
+                    or object_path.stat().st_size != item.get("object_size")
+                    or sha256_file(object_path) != item.get("object_sha256")):
+                raise SystemExit(f"storage driver object bytes differ from bundle entry {index}")
+            report_record = item.get("compile_report", {})
+            report_rel = Path(str(report_record.get("path", "")))
+            if report_rel.is_absolute() or ".." in report_rel.parts:
+                raise SystemExit(f"storage compile report path escapes its bundle at entry {index}")
+            report_path = bundle_root / report_rel
+            if (not report_path.is_file()
+                    or report_path.stat().st_size != report_record.get("size")
+                    or sha256_file(report_path) != report_record.get("sha256")):
+                raise SystemExit(f"storage compile report bytes differ from bundle entry {index}")
+            driver_manifest_rel = Path(str(item.get("driver_manifest", "")))
+            if driver_manifest_rel.is_absolute() or ".." in driver_manifest_rel.parts:
+                raise SystemExit(f"invalid storage driver manifest path at entry {index}")
+            component_manifest_path = bundle_root / driver_manifest_rel
+            if (not component_manifest_path.is_file()
+                    or sha256_file(component_manifest_path) != item.get("driver_manifest_sha256")):
+                raise SystemExit(f"storage driver producer manifest SHA missing at entry {index}")
+            component_manifest = json.loads(component_manifest_path.read_text())
+            component_integration = component_manifest.get("integration", {})
+            object_field = "combined_object" if item.get("component") == "QcomSdcard" else "object"
+            component_abi = component_manifest.get("kext_abi", {})
+            component_archive_abi = component_manifest.get("archive_kext_abi", {})
+            expected_abi = {
+                "status": "passed", "config_embedded": 1,
+                "apple_kext_vtable_padding": 0, "apple_kext_align_containers": 1,
+            }
+            if (component_manifest.get("component") != item.get("component")
+                    or component_integration.get("role") != role
+                    or component_integration.get("force_load") is not True
+                    or component_manifest.get("required_symbols") != sorted(required)
+                    or component_manifest.get("source", {}).get("sha256") != item.get("source_sha256")
+                    or component_manifest.get(object_field, {}).get("sha256") != item.get("object_sha256")
+                    or component_manifest.get(object_field, {}).get("size") != item.get("object_size")
+                    or component_manifest.get("xnu", {}).get("commit") != item.get("xnu_commit")
+                    or component_manifest.get("iostorage", {}).get("commit") != item.get("iostorage_commit")
+                    or any(component_abi.get(key) != value for key, value in expected_abi.items())
+                    or component_archive_abi.get("status") != "passed"
+                    or component_archive_abi.get("reserved_abi_imports") != []
+                    or component_manifest.get("ci_provenance") != bundle_ci):
+                raise SystemExit(f"storage driver producer manifest mismatch at entry {index}")
+            if item.get("ci_provenance") != bundle_ci:
+                raise SystemExit(f"storage driver entry producer provenance mismatch at entry {index}")
+        if expected is not None:
+            expected_entries = expected.get("drivers")
+            if not isinstance(expected_entries, list) or len(expected_entries) != len(drivers):
+                raise SystemExit("storage driver bundle entry count does not match native manifest")
+            expected_fields = ("order", "component", "role", "required_symbols", "object_sha256",
+                               "driver_manifest", "driver_manifest_sha256", "source_sha256",
+                               "xnu_commit", "iostorage_commit", "ci_provenance", "source_path",
+                               "source_files", "force_load", "object_path", "object_size",
+                               "compile_report")
+            for index, (actual_entry, expected_entry) in enumerate(zip(drivers, expected_entries)):
+                if any(actual_entry.get(key) != expected_entry.get(key) for key in expected_fields):
+                    raise SystemExit(f"storage driver bundle contract mismatch at entry {index}")
+            if (archive.get("name") != expected.get("archive")
+                    or archive.get("sha256") != expected.get("sha256")
+                    or archive.get("size") != expected.get("size")):
+                raise SystemExit("unified storage archive does not match native build manifest")
+            expected_ci = expected.get("ci_provenance", {})
+            if data.get("ci_provenance") != expected_ci:
+                raise SystemExit("storage driver producer provenance does not match native manifest")
+            if data.get("producer_implementation") != expected.get("producer_implementation"):
+                raise SystemExit("storage producer implementation does not match native manifest")
+            if composition != expected.get("composition"):
+                raise SystemExit("storage object composition does not match native manifest")
+            expected_run_fields = {
+                "run_id": expected.get("run_id"), "artifact_name": expected.get("name"),
+                "head_sha": expected.get("head_sha"), "head_branch": expected.get("head_branch"),
+                "workflow_name": "R208 TF validation",
+            }
+            if any(bundle_ci.get(key) != value for key, value in expected_run_fields.items()):
+                raise SystemExit("storage driver bundle producer identity differs from native manifest")
+            if sha256_file(manifest_path) != expected.get("bundle_manifest_sha256"):
+                raise SystemExit("storage driver bundle manifest SHA-256 does not match native manifest")
+        return data
+
     integration = data.get("integration", {})
     role = integration.get("role")
     if role not in DRIVER_REQUIRED_SYMBOLS_BY_ROLE:
@@ -390,23 +566,39 @@ def audit_driver_kernel(kernel: Path, manifest: dict) -> dict:
         detail = result.stderr.strip() or result.stdout.strip()
         raise SystemExit(f"kernel symbol inventory failed: {detail}")
     symbols = set(result.stdout.splitlines())
+    entries = manifest.get("drivers")
+    if isinstance(entries, list):
+        audited = []
+        for entry in entries:
+            role = entry["role"]
+            required = DRIVER_REQUIRED_SYMBOLS_BY_ROLE.get(role)
+            if required is None:
+                raise SystemExit(f"unsupported driver integration role: {role!r}")
+            missing = sorted(required - symbols)
+            if missing:
+                raise SystemExit(f"force-loaded {role} driver symbols missing from kernel: "
+                                 + ", ".join(missing))
+            if entry.get("force_load") is not True:
+                raise SystemExit(f"storage role {role} is not marked force_load=true")
+            audited.append({"component": entry["component"], "role": role,
+                            "archive_sha256": manifest["archive"]["sha256"],
+                            "force_load": entry["force_load"],
+                            "required_symbols": sorted(required), "missing_symbols": [],
+                            "status": "passed"})
+        return {"status": "passed", "archive_sha256": manifest["archive"]["sha256"],
+                "components": [item["component"] for item in audited], "drivers": audited}
+
     role = manifest["integration"]["role"]
     required = DRIVER_REQUIRED_SYMBOLS_BY_ROLE.get(role)
     if required is None:
         raise SystemExit(f"unsupported driver integration role: {role!r}")
     missing = sorted(required - symbols)
     if missing:
-        raise SystemExit(
-            f"force-loaded {role} driver symbols missing from kernel: "
-            + ", ".join(missing)
-        )
-    return {
-        "role": role,
-        "force_load": manifest["integration"]["force_load"],
-        "required_symbols": sorted(required),
-        "missing_symbols": missing,
-        "status": "passed",
-    }
+        raise SystemExit(f"force-loaded {role} driver symbols missing from kernel: "
+                         + ", ".join(missing))
+    return {"role": role, "force_load": manifest["integration"]["force_load"],
+            "required_symbols": sorted(required), "missing_symbols": missing,
+            "status": "passed"}
 
 
 def load_driver_integration(
@@ -726,7 +918,8 @@ def _execute_run(
     if driver_manifest is not None:
         if args.driver_manifest is None:
             raise SystemExit("driver manifest source path is missing")
-        shutil.copy2(args.driver_manifest.resolve(strict=True), run_root / "inputs/driver-manifest.json")
+        bundle_snapshot = run_root / "inputs/storage-driver-bundle"
+        _copy_tree(args.driver_manifest.resolve(strict=True).parent, bundle_snapshot)
     staged_source = run_root / "src"
     fakeroot = run_root / "fakeroot"
     overlay = run_root / "sdk-overlay"
@@ -853,7 +1046,7 @@ def _execute_run(
     if args.static_verifier is not None:
         command.extend([
             "--provenance", str(provenance_path),
-            "--driver-manifest", str(run_root / "inputs/driver-manifest.json"),
+            "--driver-manifest", str(run_root / "inputs/storage-driver-bundle/driver-bundle.json"),
             "--staged-source", str(staged_source),
         ])
     provenance["kernel_static_verification"] = {"status": "running"}
@@ -902,7 +1095,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.jobs < 1:
         raise SystemExit("--jobs must be a positive integer")
-    driver_archives = [Path(path).resolve(strict=True) for path in args.driver_archive]
+    driver_archives = [Path(path).resolve(strict=True) for path in (args.driver_archive or [])]
     if driver_archives and args.driver_contract is None:
         raise SystemExit("--driver-archive requires --driver-contract")
     if driver_archives and args.driver_manifest is None:
@@ -979,6 +1172,8 @@ def main(argv: list[str] | None = None) -> int:
                               "phase_a_amfi": args.phase_a_amfi,
                               "y35a_storage_fallback": args.y35a_storage_fallback,
                               "other_cflags": ["-DXNU_NATIVE_EARLY_FAULT=1", "-DOS_FIREHOSE_SPI=1"]
+                              + (["-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]
+                                 if driver_archives else [])
                               + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
                               + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
                               + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
@@ -1016,6 +1211,8 @@ def main(argv: list[str] | None = None) -> int:
             "phase_a_amfi": args.phase_a_amfi,
             "y35a_storage_fallback": args.y35a_storage_fallback,
             "other_cflags": ["-DXNU_NATIVE_EARLY_FAULT=1", "-DOS_FIREHOSE_SPI=1"]
+            + (["-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]
+               if driver_archives else [])
             + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
             + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
             + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
