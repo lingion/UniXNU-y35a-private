@@ -394,7 +394,7 @@ def build_combined_image(system_image: Path, system_report_path: Path,
         )
         run_checked(["hdiutil", "resize", "-size", str(grow_size), "-imageonly", str(rw_image)])
         system_attach_bytes = run_checked(
-            ["hdiutil", "attach", "-readwrite", "-nobrowse", "-nomount", "-plist", str(rw_image)],
+            ["hdiutil", "attach", "-readwrite", "-owners", "on", "-nobrowse", "-nomount", "-plist", str(rw_image)],
             text=False,
         ).stdout
         system_attach = plistlib.loads(system_attach_bytes)
@@ -469,6 +469,7 @@ def build_combined_image(system_image: Path, system_report_path: Path,
         )
         _mount_volume(data_source_volume["DeviceIdentifier"], data_source_mount)
         mounted.append(data_source_mount)
+        run_checked(["sudo", "-n", "diskutil", "enableOwnership", combined_data_device])
         _mount_volume(combined_data_device, data_target_mount)
         mounted.append(data_target_mount)
         data_tree = json.loads(data_tree_path.read_text())
