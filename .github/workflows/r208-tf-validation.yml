@@ -215,6 +215,7 @@ jobs:
           import os
           import subprocess
           import sys
+          import tempfile
           from pathlib import Path
 
           contract = json.loads(Path(sys.argv[1]).read_text())
@@ -342,20 +343,26 @@ jobs:
               (name for name in archive_members_raw if name.rstrip("/") == "QcomStorage.o"), None)
           if archive_member_name is None:
               raise SystemExit("unified archive has no QcomStorage.o member")
-          member_result = subprocess.run(
-              ["xcrun", "ar", "-p", str(archive_path), archive_member_name],
-              capture_output=True, check=False)
-          if member_result.returncode:
-              raise SystemExit(member_result.stderr.decode(errors="replace") or "cannot read QcomStorage.o from archive")
-          if (hashlib.sha256(member_result.stdout).hexdigest() != combined_record["sha256"]
-                  or len(member_result.stdout) != combined_record["size"]):
+          with tempfile.TemporaryDirectory(dir=root / "StorageBundle") as extract_dir:
+              member_result = subprocess.run(
+                  ["xcrun", "ar", "-x", str(archive_path), archive_member_name],
+                  cwd=extract_dir, capture_output=True, check=False)
+              if member_result.returncode:
+                  raise SystemExit(member_result.stderr.decode(errors="replace")
+                                   or "cannot extract QcomStorage.o from archive")
+              extracted_member = Path(extract_dir) / archive_member_name.rstrip("/")
+              if not extracted_member.is_file():
+                  raise SystemExit(f"ar extraction did not emit the selected member: {archive_member_name}")
+              extracted_payload = extracted_member.read_bytes()
+          if (hashlib.sha256(extracted_payload).hexdigest() != combined_record["sha256"]
+                  or len(extracted_payload) != combined_record["size"]):
               raise SystemExit(json.dumps({
                   "error": "archive QcomStorage.o payload differs from the linked combination object",
                   "archive_member_name": archive_member_name,
                   "expected_sha256": combined_record["sha256"],
                   "expected_size": combined_record["size"],
-                  "member_sha256": hashlib.sha256(member_result.stdout).hexdigest(),
-                  "member_size": len(member_result.stdout),
+                  "member_sha256": hashlib.sha256(extracted_payload).hexdigest(),
+                  "member_size": len(extracted_payload),
                   "archive_members": archive_members,
               }, sort_keys=True))
           symbols = set((root / "StorageBundle/archive-symbols.txt").read_text().splitlines())

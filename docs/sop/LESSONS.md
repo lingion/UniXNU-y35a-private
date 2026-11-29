@@ -864,3 +864,24 @@
 - 证据：Actions run `46289148024`, offline job, step `Verify and assemble hash-bound R208 storage driver bundle`; both `Compile R208 NativeSdcard object` and `Compile R208 NativeSdcc object` succeeded. Run artifact `15321134218` is incomplete and not a passed bundle.
 - 自动化入口：`.github/workflows/r208-tf-validation.yml` bundle assembly and `scripts/build-xnu-4903-native.py::validate_driver_manifest` archive payload verification.
 - 下一次触发：Any producer archive-member extraction whose bytes are compared with a separately linked object.
+
+## L-2026-11-29-25 `ar -p` stream includes odd-member archive padding on the pinned macOS runner
+
+- 现象：Validation run `46290684403` reached the same archive round-trip check. `ar -t` reported the exact member `QcomStorage.o`; linked object size was 213,063 bytes, while `ar -p` returned 213,064 bytes. SHA-256 values also differed (`8da1f848...bf886522` expected, `7af582e4...ad9e8f4f` returned).
+- 根因：The archive member has odd byte length. `ar -p` emits a stream containing the archive's one-byte alignment padding, so it is not a valid byte-for-byte member extractor for this comparison. The member name was correct; the earlier member-spelling hypothesis is superseded.
+- 影响：R208 run `46290684403` failed before `driver-bundle.json`. Its incomplete bundle diagnostic is artifact `15322195857`, digest `sha256:2108bc37736c8397a51adb72894e6ebffc885cea62786576fa4d5012dc41f980`, size 424,896 bytes. The separate source-hash audit is artifact `15321539303`, digest `sha256:184db6f25fc31d400c2d5d927cdef097506fa0f1642eef01cf163a50108ec156`, size 1,890 bytes. Neither is an accepted storage bundle.
+- 错误做法：Hashing the complete `ar -p` stdout as if it were only member contents, or stripping arbitrary bytes from the stream without checking archive metadata.
+- 正确做法：Use `ar -x` in a fresh temporary directory and hash the extracted file, whose size is the member's declared payload length. Keep the exact raw `ar -t` member name, require one intended payload member, and fail on any extracted size/hash mismatch.
+- 证据：Actions run `46290684403`, step `Verify and assemble hash-bound R208 storage driver bundle`, emitted exact member name, expected/actual SHA and sizes. Producer code now switches to `ar -x`, but that change is not yet validated by Actions.
+- 自动化入口：`.github/workflows/r208-tf-validation.yml`, `.github/workflows/unixnu-native-build.yml`, and `scripts/ci/verify_r208_native_kernel.py` archive payload checks.
+- 下一次触发：Any archive member with odd byte size passed through `ar -p` or another stream-oriented extractor.
+
+
+## L-2026-11-30-01 A local diff check is not CI evidence in the CI-only project
+
+- 现象：During read-only review of the archive extraction fix, I accidentally ran `git diff --check` in the local UniXNU worktree.
+- 影响：This was a local static check and violates the project's CI-only validation rule. Its output is not counted as a validation result. No build, test suite, package, or device command was run locally.
+- 正确做法：Keep local activity to source/status inspection and editing. Run every diff/static/test/build/package gate through GitHub Actions, and record only the actual Actions run and its steps as validation evidence.
+- 证据：This turn's command history contains the accidental `git diff --check -- ...`; it is disclosed in the chat update and will be included in the next coordination-log entry.
+- 自动化入口：GitHub Actions workflows remain the only project validation entry point.
+- 下一次触发：Any local command that evaluates source correctness or formatting.

@@ -10,6 +10,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import tempfile
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts/y35a"))
@@ -166,12 +167,16 @@ def verify_storage_bundle_composition(bundle: dict, bundle_root: Path, archive_p
             or payload_record.get("size") != output.get("size")):
         raise ValueError("unified storage archive payload is not the bound combined object")
     if archive_member_payload is None:
-        payload_result = subprocess.run(["xcrun", "ar", "-p", str(archive_path), payload_name],
-                                        capture_output=True, check=False)
-        if payload_result.returncode:
-            raise ValueError(payload_result.stderr.decode(errors="replace")
-                             or "cannot extract combined object from unified archive")
-        archive_member_payload = payload_result.stdout
+        with tempfile.TemporaryDirectory() as extract_dir:
+            payload_result = subprocess.run(["xcrun", "ar", "-x", str(archive_path), payload_name],
+                                            cwd=extract_dir, capture_output=True, check=False)
+            if payload_result.returncode:
+                raise ValueError(payload_result.stderr.decode(errors="replace")
+                                 or "cannot extract combined object from unified archive")
+            extracted_path = Path(extract_dir) / payload_name.rstrip("/")
+            if not extracted_path.is_file():
+                raise ValueError("ar extraction did not emit the selected combined object")
+            archive_member_payload = extracted_path.read_bytes()
     if (len(archive_member_payload) != output.get("size")
             or hashlib.sha256(archive_member_payload).hexdigest() != output.get("sha256")):
         raise ValueError("archive QcomStorage.o payload differs from the bound combined object")

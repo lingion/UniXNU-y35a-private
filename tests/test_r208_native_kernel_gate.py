@@ -181,7 +181,7 @@ class R208NativeKernelGateTests(unittest.TestCase):
                                                      str(combined_object)],
                           "archive_members": ["QcomStorage.o"],
                           "archive_payload_member": {
-                              "name": "QcomStorage.o/",
+                              "name": "QcomStorage.o",
                               "sha256": hashlib.sha256(combined_object.read_bytes()).hexdigest(),
                               "size": combined_object.stat().st_size,
                           },
@@ -220,17 +220,33 @@ class R208NativeKernelGateTests(unittest.TestCase):
                            "driver_manifest": {"sha256": hashlib.sha256(manifest.read_bytes()).hexdigest()}},
             }))
             symbols = {symbol for item in drivers for symbol in item["required_symbols"]}
+            extracted_suffix = b""
+
+            def extract_member(command, **kwargs):
+                self.assertEqual(command[:3], ["xcrun", "ar", "-x"])
+                self.assertEqual(command[-1], "QcomStorage.o")
+                Path(kwargs["cwd"], "QcomStorage.o").write_bytes(
+                    combined_object.read_bytes() + extracted_suffix)
+                return mock.Mock(returncode=0, stdout=b"", stderr=b"")
+
             with mock.patch.object(MODULE, "parse_macho", return_value={
                     "base": 0xfffffff007004000, "entry": 0xfffffff007004100}), \
-                 mock.patch.object(MODULE.subprocess, "run", return_value=mock.Mock(
-                     returncode=0, stdout="", stderr="")):
+                 mock.patch.object(MODULE.subprocess, "run", side_effect=extract_member):
                 result = MODULE.verify(kernel, provenance, manifest, staged,
                                        nm_symbols=symbols, archive_symbols=symbols,
-                                       archive_members=["QcomStorage.o"],
-                                       archive_member_payload=combined_object.read_bytes())
+                                       archive_members=["QcomStorage.o"])
             self.assertTrue(result["ok"])
             self.assertEqual([item["role"] for item in result["driver_symbols"]],
                              ["tf-storage", "userdata-window"])
+
+            extracted_suffix = b"\0"
+            with mock.patch.object(MODULE, "parse_macho", return_value={
+                    "base": 0xfffffff007004000, "entry": 0xfffffff007004100}), \\
+                 mock.patch.object(MODULE.subprocess, "run", side_effect=extract_member):
+                with self.assertRaisesRegex(ValueError, "archive QcomStorage.o payload differs"):
+                    MODULE.verify(kernel, provenance, manifest, staged,
+                                  nm_symbols=symbols, archive_symbols=symbols,
+                                  archive_members=["QcomStorage.o"])
 
             provenance_data = json.loads(provenance.read_text())
             provenance_data["driver_integration"]["drivers"] = provenance_data[
