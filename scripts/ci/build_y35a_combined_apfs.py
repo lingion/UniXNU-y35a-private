@@ -177,7 +177,7 @@ def _attached_whole_device(output: bytes) -> str:
     return attached_device(output)
 
 
-def _restore_target_entry_ownership(target_root: Path, source_manifest: dict) -> None:
+def _restore_data_entry_ownership(target_root: Path, source_manifest: dict) -> None:
     records = []
     for entry in source_manifest.get("entries", []):
         relative = entry.get("path")
@@ -247,7 +247,7 @@ def _without_generated_apfs_entries(manifest: dict) -> dict:
             "tree_sha256": hashlib.sha256(canonical).hexdigest()}
 
 
-def _restore_target_entry_ownership(target_root: Path, source_manifest: dict) -> None:
+def _restore_system_entry_ownership(target_root: Path, source_manifest: dict) -> list[dict]:
     records = []
     for entry in source_manifest.get("entries", []):
         relative = entry.get("path")
@@ -277,13 +277,13 @@ for record in json.load(sys.stdin):
                             capture_output=True)
     if result.returncode:
         raise RuntimeError(
-            f"privileged System ownership restore failed with exit {result.returncode}: "
+            f"privileged ownership restore failed with exit {result.returncode}: "
             f"stdout={result.stdout or ''} stderr={result.stderr or ''}"
         )
     try:
         return json.loads(result.stdout)
     except (TypeError, json.JSONDecodeError) as error:
-        raise RuntimeError("privileged System ownership restore returned malformed diagnostics") from error
+        raise RuntimeError("privileged ownership restore returned malformed diagnostics") from error
 
 
 def _restore_missing_source_directories(target_root: Path, source_manifest: dict) -> None:
@@ -572,7 +572,7 @@ def build_combined_image(system_image: Path, system_report_path: Path,
         run_checked(["sudo", "-n", "ditto", "--rsrc", "--extattr", "--acl",
                      str(data_source_mount), str(data_target_mount)])
         run_checked(["sync"])
-        _restore_target_entry_ownership(data_target_mount, data_tree)
+        _restore_data_entry_ownership(data_target_mount, data_tree)
         run_checked(target_root_chown_command(data_target_mount, data_tree))
         restore_target_directory_and_entry_mtimes(data_target_mount, data_tree)
         target_data_tree = _without_generated_data_entries(
@@ -585,7 +585,7 @@ def build_combined_image(system_image: Path, system_report_path: Path,
             raise ValueError(f"combined Data volume tree differs; diagnostics={diff_path.name}")
         system_source_tree = json.loads(system_tree_path.read_text())
         _restore_missing_source_directories(system_mount, system_source_tree)
-        system_ownership_restore_exceptions = _restore_target_entry_ownership(
+        system_ownership_restore_exceptions = _restore_system_entry_ownership(
             system_mount, system_source_tree,
         )
         run_checked(target_root_chown_command(system_mount, system_source_tree))

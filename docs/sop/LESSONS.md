@@ -699,6 +699,16 @@
 - 自动化入口：`scripts/ci/validate_r208_tf_manifest.py`, `ci/manifests/r208-tf-sd-driver.json`, `ci/native-build-manifest.r208.json`, and `ci/native-source-provenance.r208.json`.
 - 下一次触发：Any native provenance or manifest digest change consumed by an R208 TF validation manifest.
 
+## L-2026-11-29-07 shared ownership helper changes require both System and Data callers
+
+- 现象：Combined run `46242645848` reached the image builder after passing validation and artifact downloads, then failed while restoring the Data volume because the shared ownership helper attempted to parse JSON diagnostics from a caller that still expected no output. The traceback ended in `_restore_target_entry_ownership` with an empty stdout JSON decode error.
+- 根因：The System ownership fix changed the helper's return contract to emit an exception list, but the Data caller was left on the old helper name/return contract. A duplicate helper definition then shadowed the intended System implementation.
+- 影响：The run did not reach the System comparison and produced no combined artifact. The failure was a CI code integration regression, not a new APFS metadata finding.
+- 正确做法：Use distinct `_restore_data_entry_ownership` and `_restore_system_entry_ownership` functions. The Data helper remains side-effect-only; the System helper returns a JSON list of explicit EPERM exceptions. Any shared helper contract change must update every caller and include a workflow-level regression path.
+- 证据：Actions run `46242645848`, job `combined-system-data-apfs`, traceback at `scripts/ci/build_y35a_combined_apfs.py::_restore_target_entry_ownership`.
+- 自动化入口：`scripts/ci/build_y35a_combined_apfs.py`, `tests/test_y35a_combined_apfs.py`, and the combined APFS workflow job.
+- 下一次触发：Any refactor of shared System/Data metadata restoration helpers.
+
 ## L-2026-11-29-12 GitHub CLI artifact downloads may stage large ZIPs on the internal disk
 
 - 现象：A read-only `gh run download 46173739478 --dir /Volumes/Portable/...` attempt created `/private/var/folders/.../gh-artifact.262205167.zip` on the internal disk; the file reached 1,015,021,568 bytes while the command was still running.
