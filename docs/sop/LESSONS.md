@@ -758,3 +758,13 @@
 - 证据：Actions run `46256618481`, jobs `package=success`, `combined-system-data-apfs=success`, `combined-root-control=failure`; resolver step exited 1 at the parent-run jq assertion. Artifact API later listed `y35a-combined-system-data-apfs-46256618481` as ID `15309955036` with the digest above.
 - 自动化入口：`.github/workflows/y35a-ci-package.yml` same-run resolver and `tests/test_y35a_combined_root_control.py::test_same_run_resolver_does_not_require_parent_run_conclusion`.
 - 下一次触发：Any CI job that consumes artifacts from its own still-running workflow run.
+
+## L-2026-11-29-14 Artifact consumers must qualify the producer job, not the producer run
+
+- 现象：Dispatch run `46260629903` failed in `Validate root-tree dispatch inputs` before reaching native, TF/APFS, or package jobs. The selected producer run `46256618481` had a successful `package` job and an exact root-tree artifact, but its overall conclusion was `failure` because its unrelated same-run root-control consumer had failed.
+- 根因：The root-tree input resolver required the producer workflow's top-level `.conclusion == "success"`. That treats an unrelated downstream job failure as invalidating an already successful producer job and its artifact.
+- 影响：A valid root-tree producer artifact could not be consumed, so the dispatch did not reach stock-QCDT extraction or package generation. No device or TF operation occurred.
+- 正确做法：For every workflow artifact input, require the exact producer job conclusion, run identity, branch, head SHA, artifact name, ID, digest and unexpired status. Do not require the producer run's aggregate conclusion when other jobs may be independent consumers. Apply the same rule to root-tree, System source, Data seed, TF intermediate and same-run combined consumers.
+- 证据：Actions run `46260629903`, step `Validate root-tree dispatch inputs`, exited 1 at the producer-run jq assertion; `46256618481` had `package=success`, `combined-system-data-apfs=success`, root-tree artifact ID `15308585613`, digest `sha256:90eeac704b1e9f4c0a421b8c989eaf54b1a1615cf06ad285f2b789dc186f6bab`, and only `combined-root-control=failure`.
+- 自动化入口：`.github/workflows/y35a-ci-package.yml` producer resolvers and `tests/test_y35a_combined_root_control.py::test_artifact_consumers_use_producer_job_conclusions`.
+- 下一次触发：Any new workflow input that consumes an artifact from a multi-job package run.

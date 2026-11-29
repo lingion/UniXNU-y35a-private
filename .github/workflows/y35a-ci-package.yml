@@ -343,7 +343,6 @@ jobs:
           jq -e --arg id "$ROOT_TREE_RUN_ID" --arg branch "$EXPECTED_BRANCH" '
             .databaseId == ($id | tonumber)
             and .workflowName == "Y35A CI RAM-boot package"
-            and .conclusion == "success"
             and .headBranch == $branch
             and (.headSha | test("^[0-9a-f]{40}$"))
             and ([.jobs[] | select(.name == "package" and .conclusion == "success")] | length == 1)
@@ -352,10 +351,12 @@ jobs:
             > "$RUNNER_TEMP/root-tree-artifacts.json"
           ARTIFACT_NAME="y35a-root-tree-$ROOT_TREE_RUN_ID"
           MATCHES=$(jq -c --arg name "$ARTIFACT_NAME" --arg run "$ROOT_TREE_RUN_ID" \
-            --arg branch "$EXPECTED_BRANCH" '
+            --arg branch "$EXPECTED_BRANCH" \
+            --arg sha "$(jq -r '.headSha' "$RUNNER_TEMP/root-tree-run.json")" '
             [.artifacts[] | select(.name == $name and .expired == false
               and .workflow_run.id == ($run|tonumber)
-              and .workflow_run.head_branch == $branch)]' \
+              and .workflow_run.head_branch == $branch
+              and .workflow_run.head_sha == $sha)]' \
             "$RUNNER_TEMP/root-tree-artifacts.json")
           test "$(jq 'length' <<< "$MATCHES")" = 1
           echo "artifact_id=$(jq -r '.[0].id' <<< "$MATCHES")" >> "$GITHUB_OUTPUT"
@@ -573,7 +574,6 @@ jobs:
             --arg sha "$SOURCE_PACKAGE_SHA" '
             .databaseId == ($id | tonumber)
             and .workflowName == "Y35A CI RAM-boot package"
-            and .conclusion == "success"
             and .headBranch == $branch and .headSha == $sha
             and ([.jobs[] | select(.name == "package" and .conclusion == "success")] | length == 1)
           ' "$RUNNER_TEMP/source-package-run.json" > /dev/null
@@ -925,7 +925,6 @@ jobs:
             --arg sha "$EXPECTED_ROOT_TREE_SHA" '
             .databaseId == ($id | tonumber)
             and .workflowName == "Y35A CI RAM-boot package"
-            and .conclusion == "success"
             and .headBranch == $branch
             and .headSha == $sha
             and ([.jobs[] | select(.name == "package" and .conclusion == "success")] | length == 1)
@@ -1173,14 +1172,14 @@ jobs:
           [[ "$SOURCE_ARTIFACT_ID" =~ ^[0-9]+$ ]]
           [[ "$SOURCE_ARTIFACT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           gh run view "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --json databaseId,workflowName,conclusion,headBranch,headSha \
+            --json databaseId,workflowName,conclusion,headBranch,headSha,jobs \
             > "$RUNNER_TEMP/system-source-run.json"
           jq -e --arg id "$SOURCE_RUN_ID" --arg branch "$EXPECTED_BRANCH" '
             .databaseId == ($id | tonumber)
             and .workflowName == "Y35A CI RAM-boot package"
-            and .conclusion == "success"
             and .headBranch == $branch
             and (.headSha | test("^[0-9a-f]{40}$"))
+            and ([.jobs[] | select(.name == "system-root-apfs-control" and .conclusion == "success")] | length == 1)
           ' "$RUNNER_TEMP/system-source-run.json" > /dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts" \
             > "$RUNNER_TEMP/system-source-artifacts.json"
@@ -1312,14 +1311,14 @@ jobs:
           [[ "$SOURCE_ARTIFACT_ID" =~ ^[0-9]+$ ]]
           [[ "$SOURCE_ARTIFACT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           gh run view "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --json databaseId,workflowName,conclusion,headBranch,headSha \
+            --json databaseId,workflowName,conclusion,headBranch,headSha,jobs \
             > "$RUNNER_TEMP/data-system-source-run.json"
           jq -e --arg id "$SOURCE_RUN_ID" --arg branch "$EXPECTED_BRANCH" '
             .databaseId == ($id | tonumber)
             and .workflowName == "Y35A CI RAM-boot package"
-            and .conclusion == "success"
             and .headBranch == $branch
             and (.headSha | test("^[0-9a-f]{40}$"))
+            and ([.jobs[] | select(.name == "data-apfs-seed" and .conclusion == "success")] | length == 1)
           ' "$RUNNER_TEMP/data-system-source-run.json" > /dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts" \
             > "$RUNNER_TEMP/data-system-source-artifacts.json"
@@ -1447,11 +1446,11 @@ jobs:
           gh run view "$SYSTEM_RUN_ID" --repo "$GITHUB_REPOSITORY" --json databaseId,workflowName,conclusion,headBranch,headSha,jobs > "$RUNNER_TEMP/combined-system-run.json"
           gh run view "$DATA_RUN_ID" --repo "$GITHUB_REPOSITORY" --json databaseId,workflowName,conclusion,headBranch,headSha,jobs > "$RUNNER_TEMP/combined-data-run.json"
           jq -e --arg id "$SYSTEM_RUN_ID" --arg branch "$EXPECTED_BRANCH" '
-            .databaseId == ($id|tonumber) and .workflowName == "Y35A CI RAM-boot package" and .conclusion == "success" and .headBranch == $branch
+            .databaseId == ($id|tonumber) and .workflowName == "Y35A CI RAM-boot package" and .headBranch == $branch
             and ([.jobs[]|select(.name == "system-root-apfs-control" and .conclusion == "success")]|length) == 1
           ' "$RUNNER_TEMP/combined-system-run.json" > /dev/null
           jq -e --arg id "$DATA_RUN_ID" --arg branch "$EXPECTED_BRANCH" '
-            .databaseId == ($id|tonumber) and .workflowName == "Y35A CI RAM-boot package" and .conclusion == "success" and .headBranch == $branch
+            .databaseId == ($id|tonumber) and .workflowName == "Y35A CI RAM-boot package" and .headBranch == $branch
             and ([.jobs[]|select(.name == "data-apfs-seed" and .conclusion == "success")]|length) == 1
           ' "$RUNNER_TEMP/combined-data-run.json" > /dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SYSTEM_RUN_ID/artifacts" > "$RUNNER_TEMP/combined-system-artifacts.json"

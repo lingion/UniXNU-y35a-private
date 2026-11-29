@@ -33,6 +33,24 @@ class CombinedRootControlContractTest(unittest.TestCase):
         self.assertIn('select(.name == "package" and .conclusion == "success")', resolver)
         self.assertIn('select(.name == "combined-system-data-apfs" and .conclusion == "success")', resolver)
 
+    def test_artifact_consumers_use_producer_job_conclusions(self):
+        workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
+        root_tree_start = workflow.index("- name: Validate root-tree dispatch inputs")
+        native_start = workflow.index("- name: Resolve native manifest selection", root_tree_start)
+        root_tree_resolver = workflow[root_tree_start:native_start]
+        self.assertNotIn('and .conclusion == "success"', root_tree_resolver)
+        self.assertIn('select(.name == "package" and .conclusion == "success")', root_tree_resolver)
+
+        for start_marker, end_marker, producer in (
+            ("- name: Resolve exact System-source run and artifact", "  system-root-apfs-control:", "system-root-apfs-control"),
+            ("- name: Resolve exact System-source run and artifact for Data seed", "  combined-system-data-apfs:", "data-apfs-seed"),
+        ):
+            start = workflow.index(start_marker)
+            end = workflow.index(end_marker, start)
+            resolver = workflow[start:end]
+            self.assertNotIn('and .conclusion == "success"', resolver)
+            self.assertIn(f'select(.name == "{producer}" and .conclusion == "success")', resolver)
+
 
 if __name__ == "__main__":
     unittest.main()
