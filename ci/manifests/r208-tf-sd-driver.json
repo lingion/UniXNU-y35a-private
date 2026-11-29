@@ -1,9 +1,9 @@
 {
   "adt": {
     "contract_test": "scripts/y35a/test_board_adt.py",
-    "contract_test_sha256": "02b5a58e74df2c2308d6b4ee81b241821533484147b2328ded2e9c477ec9fbce",
+    "contract_test_sha256": "6073f18775c1a301bcf9f65776267d2ac968e091dedf9e64ad7a7e1effe88980",
     "script": "scripts/y35a/make_adt.py",
-    "script_sha256": "72bcafc305f3a1cc1cbe9899e5df3e326da91c42a76595cde9f376a5936f4847",
+    "script_sha256": "66f529a395b5abda52d269420a6baeda4a78e9fb7fdc57c2ad8d15178e78cd54",
     "sdhc2": {
       "active_low": true,
       "base": "0x07864000",
@@ -12,6 +12,9 @@
       "hc": "0x07864900",
       "poll_only": true,
       "slot": 2
+    },
+    "sdhc1": {
+      "slot": 1
     }
   },
   "availability_versions": {
@@ -43,7 +46,8 @@
       "drivers/QcomSdcard/SdCardBus.h": "a174318f3ce17ebb400cfab24eb1fa5ec9ce6a0b637b18b226fabaee6a59f75c",
       "drivers/QcomSdcard/SdCardCore.h": "7849ca2bb4111f6fde19684e8b442fd0f197ee164093cab917bfc0fe0cd1e7e8",
       "drivers/QcomSdcard/Test/Model.h": "7e2a87bf866926d076b2210817d901fd293d77e6c34ecdd9c9d72dd5c4732e0b",
-      "drivers/QcomSdcard/Test/sdcard_host.cpp": "c7e9c5708cd5373f0557d87b287adb01773ec7ba16463892ed053586932cca98"
+      "drivers/QcomSdcard/Test/sdcard_host.cpp": "c7e9c5708cd5373f0557d87b287adb01773ec7ba16463892ed053586932cca98",
+      "drivers/QcomSdcc/NativeSdcc.cpp": "2f6eb389cc1b0f04eb86b8fe1be016cf2e85447fd2dd5fea19285096b09cd277"
     }
   },
   "expected": {
@@ -125,7 +129,12 @@
     "tests/test_native_xnu_build_contract.py": "d992205ef75654ab4c90ac52f90c9a9d0a6094f55904906a86a0642cdc3e7762",
     ".github/workflows/unixnu-native-build.yml": "910ffc377070703a09d2a6d4deb2cbc864261ce670c9ec71354d1f3096c8bddd",
     ".github/workflows/r208-tf-validation.yml": "24adddb8d0a9fd24aee3e28377fdf398a6fd456031b0754ec2849c411d033e06",
-    "tests/test_r208_storage_abi_contract.py": "65baf370282e099ff3a7693f5ad08217ca03304c3e0fd6ad8171b1280b7d470b"
+    "tests/test_r208_storage_abi_contract.py": "65baf370282e099ff3a7693f5ad08217ca03304c3e0fd6ad8171b1280b7d470b",
+    "ci/manifests/r208-root-fallback-contract.json": "fc87336466b6b13a25b4f72e084c22c6f4ef11dd981e723eeb95dd3a24b0293b",
+    "drivers/QcomSdcc/NativeSdcc.cpp": "2f6eb389cc1b0f04eb86b8fe1be016cf2e85447fd2dd5fea19285096b09cd277",
+    "scripts/ci/build_y35a_tf_apfs_image.py": "858abdd27ae74536a0050db7cd327d13874c5beece0f214e79efffc76374f8cb",
+    "scripts/y35a/verify_sd_root_fallback_contract.py": "26f910ce95200d14ed53ea4cabb2c1d569c690f8ab5572f98b873dc0f38b93ec",
+    "tests/test_y35a_sd_root_fallback_contract.py": "cedca752713e794fef7b32a6159f2cd01cb1f7cc774519b44da7bfe40d9126e5"
   },
   "status": "offline-plan-only",
   "toolchain": {

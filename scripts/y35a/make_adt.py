@@ -77,6 +77,7 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
                 ('qcom,bus-speed-mode',b'HS200_1p8v\0DDR_1p8v\0'),
                 ('vdd-always-on',struct.pack('<I',1)),
                 ('vdd-io-always-on',struct.pack('<I',1)),
+                ('unixnu,slot',struct.pack('<I',1)),
                 ('unixnu,handoff',struct.pack('<I',1))]),
             # Stock PD1502A exposes the removable TF controller as sdhc2:
             # 4-bit bus and active-low card detect on TLMM GPIO38. The first

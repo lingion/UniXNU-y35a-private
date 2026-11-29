@@ -95,6 +95,11 @@ class BoardADT(unittest.TestCase):
         self.assertEqual(struct.unpack('<I', props['unixnu,slot'])[0], 2)
         self.assertEqual(struct.unpack('<I', props['unixnu,poll-only'])[0], 1)
 
+    def test_sdhc1_eMMC_slot_contract(self):
+        root, _ = decode(make_tree(random_seed=bytes(64)))
+        props = root[1]['arm-io'][1]['sdhc1'][0]
+        self.assertEqual(struct.unpack('<I', props['unixnu,slot'])[0], 1)
+
     def test_touch_i2c_bus_node_encodes_measured_windows_and_irqs(self):
         # facts 49-60: BLSP1 QUP5 SE at 0x78b9000 len 0x600, qup_irq SPI 99
         # (INTID 131), bam_irq SPI 238 (INTID 270), 400 kHz out / 19.2 MHz in.

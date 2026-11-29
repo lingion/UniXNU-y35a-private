@@ -37,6 +37,18 @@ class SdRootFallbackContractTest(unittest.TestCase):
         contract = json.loads((ROOT / "ci/manifests/r208-root-fallback-contract.json").read_text())
         self.assertEqual(MODULE.validate_contract(contract), [])
 
+    def test_contract_names_the_actual_xnu_coordinator_and_helper(self):
+        contract = json.loads((ROOT / "ci/manifests/r208-root-fallback-contract.json").read_text())
+        implementation = contract["implementation"]
+        self.assertEqual(implementation["coordinator_symbol"], "IOFindBSDRoot")
+        self.assertEqual(implementation["fallback_helper_symbol"], "IOY35ARequestEmmcRootFallback")
+
+    def test_contract_uses_the_linked_fallback_v3_candidate(self):
+        contract = json.loads((ROOT / "ci/manifests/r208-root-fallback-contract.json").read_text())
+        patch = contract["implementation"]["candidate_patch"]
+        self.assertEqual(patch["path"], "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch")
+        self.assertEqual(patch["sha256"], "01c105678d3c959a868bafb774cbded77bde3e5b01b31fd4f34db845e7a5cf25")
+
     def test_contract_rejects_tf_priority_after_emmc(self):
         contract = json.loads((ROOT / "ci/manifests/r208-root-fallback-contract.json").read_text())
         contract["priority"] = ["emmc", "tf"]

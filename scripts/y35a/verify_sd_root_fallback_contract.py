@@ -44,8 +44,15 @@ def validate_contract(contract: dict) -> list[str]:
     if policy != expected_policy:
         failures.append("failure_policy does not match the required matrix")
     implementation = contract.get("implementation", {})
-    if implementation.get("coordinator_symbol") != "native_storage_select_root":
-        failures.append("coordinator_symbol must be native_storage_select_root")
+    if implementation.get("coordinator_symbol") != "IOFindBSDRoot":
+        failures.append("coordinator_symbol must be IOFindBSDRoot")
+    if implementation.get("fallback_helper_symbol") != "IOY35ARequestEmmcRootFallback":
+        failures.append("fallback_helper_symbol must be IOY35ARequestEmmcRootFallback")
+    candidate = implementation.get("candidate_patch", {})
+    if candidate.get("path") != "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch":
+        failures.append("candidate patch must be fallback-v3")
+    if candidate.get("sha256") != "01c105678d3c959a868bafb774cbded77bde3e5b01b31fd4f34db845e7a5cf25":
+        failures.append("candidate patch SHA must match fallback-v3")
     if implementation.get("status") not in {"unverified", "implemented"}:
         failures.append("implementation.status must be unverified or implemented")
     if contract.get("device_run_allowed") is not False:

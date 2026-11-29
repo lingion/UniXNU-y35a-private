@@ -73,6 +73,12 @@ class Driver4903Tests(unittest.TestCase):
             'consumer': 'scripts/build-xnu-4903-native.py',
         })
 
+    def test_qcom_sdcc_probe_owns_only_sdhc1_slot(self):
+        source = (ROOT / 'drivers/QcomSdcc/NativeSdcc.cpp').read_text()
+        self.assertIn('getProperty("unixnu,slot")', source)
+        self.assertIn('!= 1', source)
+        self.assertIn('NativeSdcard', source)
+
     def test_input_binding_detects_header_config_change_and_missing_file(self):
         with tempfile.TemporaryDirectory() as temp:
             header = Path(temp) / "T7000.h"

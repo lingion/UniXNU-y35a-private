@@ -23,12 +23,13 @@
     "unknown": "unverified"
   },
   "implementation": {
-    "coordinator_symbol": "native_storage_select_root",
+    "coordinator_symbol": "IOFindBSDRoot",
+    "fallback_helper_symbol": "IOY35ARequestEmmcRootFallback",
     "status": "unverified",
-    "reason": "SD and eMMC drivers currently register independently; no linked root coordinator is present",
+    "reason": "SD and eMMC drivers currently register independently; the fallback-v3 candidate routes through IOFindBSDRoot and setconf",
     "candidate_patch": {
-      "path": "patches/xnu/native-y35a-tf-emmc-root-fallback.patch",
-      "sha256": "f886e829b94999e79af06964ee274992d975382827191912d2ab8c8a8bd291eb",
+      "path": "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch",
+      "sha256": "01c105678d3c959a868bafb774cbded77bde3e5b01b31fd4f34db845e7a5cf25",
       "feature_macro": "XNU_Y35A_STORAGE_FALLBACK",
       "fallback_boot_arg": "emmc-boot-uuid"
     }

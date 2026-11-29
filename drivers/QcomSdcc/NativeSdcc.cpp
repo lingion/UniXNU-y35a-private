@@ -141,10 +141,14 @@ static NativeSdcc *gSdccInstance = nullptr;
 
 IOService *NativeSdcc::probe(IOService *provider, SInt32 *score)
 {
-  // The ADT writes compatible = "qcom,sdhci-msm\0" (15 bytes) for the sdhc1
-  // nub, matching the stock DTB string. Same shape as NativeVirtioBlock::probe.
+  // Both Y35A controllers use the same compatible. The ADT slot property is
+  // the ownership discriminator: NativeSdcc owns sdhc1 only; NativeSdcard
+  // owns removable sdhc2. Never let the eMMC driver probe the TF controller.
+  OSData *slot = OSDynamicCast(OSData, provider->getProperty("unixnu,slot"));
   OSData *compatible = OSDynamicCast(OSData, provider->getProperty("compatible"));
-  if (!compatible || compatible->getLength() != 15 ||
+  if (!slot || slot->getLength() != 4 ||
+      *static_cast<const uint32_t *>(slot->getBytesNoCopy()) != 1 ||
+      !compatible || compatible->getLength() != 15 ||
       memcmp(compatible->getBytesNoCopy(), "qcom,sdhci-msm", 15)) return nullptr;
   native_sdcc_probe_bound = 1;
   return IOBlockStorageDevice::probe(provider, score);

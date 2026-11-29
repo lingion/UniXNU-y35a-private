@@ -887,7 +887,8 @@ def build_image(root_tree: Path, qcdt_path: Path, qcdt_provenance: Path, output:
             "card_binding": {"status": "pending", "device": None},
             "root_selection": {
                 "status": "unverified",
-                "coordinator_symbol": "native_storage_select_root",
+                "coordinator_symbol": "IOFindBSDRoot",
+                "fallback_helper_symbol": "IOY35ARequestEmmcRootFallback",
             },
             "fallback": {"status": "unverified", "target": "eMMC"},
         }
