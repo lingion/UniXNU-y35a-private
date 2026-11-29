@@ -876,6 +876,16 @@
 - 自动化入口：`.github/workflows/r208-tf-validation.yml`, `.github/workflows/unixnu-native-build.yml`, and `scripts/ci/verify_r208_native_kernel.py` archive payload checks.
 - 下一次触发：Any archive member with odd byte size passed through `ar -p` or another stream-oriented extractor.
 
+## L-2026-11-30-02 CI contract test syntax failure must block all later build claims
+
+- 现象：R208 validation run `46292569198` passed manifest validation and earlier host contracts, then failed while importing `tests/test_r208_native_kernel_gate.py`. Python 3.12 reported `SyntaxError: unexpected character after line continuation character` at the continued `mock.patch` context manager.
+- 根因：The newly added extraction regression fixture contained a doubled backslash instead of Python's single explicit line continuation. The production archive extraction step did not run.
+- 影响：The run stopped before exact XNU source fetch, header generation, both driver compiles, bundle assembly and artifact upload. Audit artifact `15322591824` (`sha256:cf5d3bc2609e23aeabc1ccb1535732c3f4bbe552f48ead040f8b76e9236dc55b`) only records source hashes; no storage bundle was produced.
+- 正确做法：Correct the syntax and keep the regression fixture fail-closed for exact member bytes, an extra byte, extraction failure and missing extracted output. Re-run the full contract suite only in GitHub Actions.
+- 证据：Actions run `46292569198`, job `offline`, step `Test native link input binding contracts`; the exact traceback identifies line 244 in the test file.
+- 自动化入口：`.github/workflows/r208-tf-validation.yml` runs `tests/test_r208_native_kernel_gate.py`; native manifests must also pin the exact current verifier SHA before native dispatch.
+- 下一次触发：Any syntax or fixture edit in the native kernel gate test, and any edit to the verifier it binds.
+
 
 ## L-2026-11-30-01 A local diff check is not CI evidence in the CI-only project
 

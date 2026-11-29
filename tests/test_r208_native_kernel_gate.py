@@ -221,13 +221,17 @@ class R208NativeKernelGateTests(unittest.TestCase):
             }))
             symbols = {symbol for item in drivers for symbol in item["required_symbols"]}
             extracted_suffix = b""
+            extraction_exit_code = 0
+            emit_member = True
 
             def extract_member(command, **kwargs):
                 self.assertEqual(command[:3], ["xcrun", "ar", "-x"])
                 self.assertEqual(command[-1], "QcomStorage.o")
-                Path(kwargs["cwd"], "QcomStorage.o").write_bytes(
-                    combined_object.read_bytes() + extracted_suffix)
-                return mock.Mock(returncode=0, stdout=b"", stderr=b"")
+                if emit_member:
+                    Path(kwargs["cwd"], "QcomStorage.o").write_bytes(
+                        combined_object.read_bytes() + extracted_suffix)
+                return mock.Mock(returncode=extraction_exit_code, stdout=b"",
+                                 stderr=b"ar extraction failed" if extraction_exit_code else b"")
 
             with mock.patch.object(MODULE, "parse_macho", return_value={
                     "base": 0xfffffff007004000, "entry": 0xfffffff007004100}), \
@@ -241,9 +245,29 @@ class R208NativeKernelGateTests(unittest.TestCase):
 
             extracted_suffix = b"\0"
             with mock.patch.object(MODULE, "parse_macho", return_value={
-                    "base": 0xfffffff007004000, "entry": 0xfffffff007004100}), \\
+                    "base": 0xfffffff007004000, "entry": 0xfffffff007004100}), \
                  mock.patch.object(MODULE.subprocess, "run", side_effect=extract_member):
                 with self.assertRaisesRegex(ValueError, "archive QcomStorage.o payload differs"):
+                    MODULE.verify(kernel, provenance, manifest, staged,
+                                  nm_symbols=symbols, archive_symbols=symbols,
+                                  archive_members=["QcomStorage.o"])
+
+            extracted_suffix = b""
+            emit_member = False
+            with mock.patch.object(MODULE, "parse_macho", return_value={
+                    "base": 0xfffffff007004000, "entry": 0xfffffff007004100}), \
+                 mock.patch.object(MODULE.subprocess, "run", side_effect=extract_member):
+                with self.assertRaisesRegex(ValueError, "ar extraction did not emit"):
+                    MODULE.verify(kernel, provenance, manifest, staged,
+                                  nm_symbols=symbols, archive_symbols=symbols,
+                                  archive_members=["QcomStorage.o"])
+
+            emit_member = True
+            extraction_exit_code = 1
+            with mock.patch.object(MODULE, "parse_macho", return_value={
+                    "base": 0xfffffff007004000, "entry": 0xfffffff007004100}), \
+                 mock.patch.object(MODULE.subprocess, "run", side_effect=extract_member):
+                with self.assertRaisesRegex(ValueError, "ar extraction failed"):
                     MODULE.verify(kernel, provenance, manifest, staged,
                                   nm_symbols=symbols, archive_symbols=symbols,
                                   archive_members=["QcomStorage.o"])

@@ -3320,6 +3320,18 @@ VERIFY（本机仅运行纯 Python 单元测试与 mock，未运行 UniXNU 编�
 
 下一步: 推送 pin/lesson 状态更新后，在最新 commit 上运行 R208 validation；若 `Validate manifest` 通过，则继续按 run 实际终态 adjudicate native-link tests、XNU header generation、双驱动对象编译与归档上传。尚无 storage-driver bundle，`device_run_allowed=false`，不进行设备操作。
 
+## L-2026-11-29T18:03:38Z-codex — archive extraction contract test syntax blocked R208 validation
+
+事实: Commit `42af6b5eb5f90d3b7d2e3659e1bfdb027ceff4b5` 的 R208 validation run `46292569198` 通过 source manifest、SD host、ADT、root-selection、TF/eMMC fallback 和 storage ABI gates。`Test native link input binding contracts` 随后在导入 `tests/test_r208_native_kernel_gate.py` 时失败，Python 3.12 指向 line 244，错误为 `SyntaxError: unexpected character after line continuation character`。根因是新 `mock.patch` context manager 行错误写入了双反斜线，生产抽取步骤尚未执行。
+
+该 run 的 source-hash audit artifact 为 ID `15322591824`，digest `sha256:cf5d3bc2609e23aeabc1ccb1535732c3f4bbe552f48ead040f8b76e9236dc55b`，仅记录输入摘要；XNU fetch/header generation、两个驱动编译、archive assembly 和 bundle 上传均未发生。没有可消费的 storage bundle。
+
+修复中: 测试 fixture 已改为覆盖正确 `ar -x` payload、额外 1 字节、抽取命令非零退出和未生成成员四种边界；R208 base、fallback-v2、fallback-v3 native manifests 的 static verifier SHA 已对齐已审计实现 `0368793c6826879ada0400530730fde177f565b23e4cb364a718465e97c63e86`。这些新改动仍待 Actions source audit 与完整 R208 validation。
+
+边界: 先前 push 自动触发的 run `46292294664` 在 `Validate manifest` 失败，未进入对象编译，随后已取消；手动 audit-only run `46292310276` 成功，产物 `15322627354` digest `sha256:dc8aaa9a0d2aeefa5f74564841781dc7e92270ebc010f338fc3005084327901b`。其后的修订尚无终态验证。仓库 visibility 经 API 确认为 PUBLIC；没有设备或持久分区操作。
+
+本轮本机误执行过一次 `git diff --check`；该命令不计为验证，已在 Lesson `L-2026-11-30-01` 明确披露。所有后续项目验证继续限定为 GitHub Actions。
+
 ## L-2026-11-29T17:29:01Z-codex — 双驱动对象编译通过，archive member byte round-trip 未闭合
 
 事实: R208 validation run `46289148024`（commit `c4f4416a1932e950ac07548495c4291f395c0c12`）通过 manifest validation、host/ADT/root/fallback/storage ABI/native-link contract、精确 XNU 和 IOStorageFamily checkout、XNU header generation，以及 `QcomSdcard`、`QcomSdcc` 两个 object compile。
