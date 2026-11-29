@@ -188,9 +188,8 @@ def _restore_data_entry_ownership(target_root: Path, source_manifest: dict) -> N
             raise ValueError("Data tree manifest has invalid ownership metadata")
         records.append({"path": relative, "uid": uid, "gid": gid,
                         "type": entry.get("type")})
-    script = r'''import errno, json, os, sys
+    script = r'''import json, os, sys
 root = sys.argv[1]
-permission_denied = []
 for record in json.load(sys.stdin):
     relative = record["path"]
     path = root if relative == "." else os.path.join(root, *relative.split("/"))
@@ -201,23 +200,6 @@ for record in json.load(sys.stdin):
             os.chown(path, record["uid"], record["gid"])
     except FileNotFoundError:
         continue
-    except PermissionError as error:
-        if error.errno != errno.EPERM:
-            raise
-        try:
-            info = os.lstat(path)
-            actual_uid, actual_gid = info.st_uid, info.st_gid
-        except PermissionError as stat_error:
-            if stat_error.errno != errno.EPERM:
-                raise
-            actual_uid = actual_gid = None
-        permission_denied.append({
-            "path": relative,
-            "expected_uid": record["uid"], "expected_gid": record["gid"],
-            "actual_uid": actual_uid, "actual_gid": actual_gid,
-            "errno": error.errno, "errno_name": errno.errorcode.get(error.errno),
-        })
-print(json.dumps(permission_denied, sort_keys=True))
 '''
     command = ["/usr/bin/sudo", "-n", os.sys.executable, "-c", script,
                str(target_root)]
@@ -264,8 +246,9 @@ def _restore_system_entry_ownership(target_root: Path, source_manifest: dict) ->
             raise ValueError("System tree manifest has invalid ownership metadata")
         records.append({"path": relative, "uid": uid, "gid": gid,
                         "type": entry.get("type")})
-    script = r'''import json, os, sys
+    script = r'''import errno, json, os, sys
 root = sys.argv[1]
+permission_denied = []
 for record in json.load(sys.stdin):
     relative = record["path"]
     path = root if relative == "." else os.path.join(root, *relative.split("/"))
@@ -276,6 +259,23 @@ for record in json.load(sys.stdin):
             os.chown(path, record["uid"], record["gid"])
     except FileNotFoundError:
         continue
+    except PermissionError as error:
+        if error.errno != errno.EPERM:
+            raise
+        try:
+            info = os.lstat(path)
+            actual_uid, actual_gid = info.st_uid, info.st_gid
+        except PermissionError as stat_error:
+            if stat_error.errno != errno.EPERM:
+                raise
+            actual_uid = actual_gid = None
+        permission_denied.append({
+            "path": relative,
+            "expected_uid": record["uid"], "expected_gid": record["gid"],
+            "actual_uid": actual_uid, "actual_gid": actual_gid,
+            "errno": error.errno, "errno_name": errno.errorcode.get(error.errno),
+        })
+print(json.dumps(permission_denied, sort_keys=True))
 '''
     command = ["/usr/bin/sudo", "-n", os.sys.executable, "-c", script,
                str(target_root)]
