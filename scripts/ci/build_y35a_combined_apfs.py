@@ -162,6 +162,19 @@ def _store_partition_from_container(whole: str, container: dict) -> str:
     return matches[0]
 
 
+def _attached_whole_device(output: bytes) -> str:
+    entities = plistlib.loads(output).get("system-entities", [])
+    for item in entities:
+        value = item.get("dev-entry")
+        if item.get("whole-disk") is True and isinstance(value, str) and value.startswith("/dev/"):
+            return value
+    for item in entities:
+        value = item.get("dev-entry")
+        if isinstance(value, str) and re.fullmatch(r"/dev/disk[0-9]+", value):
+            return value
+    return attached_device(output)
+
+
 def validate_shared_apfs_container(before: dict, after: dict, *, system_uuid: str,
                                    data_volume_name: str, store_partition: str) -> dict:
     system_uuid = _require_uuid(system_uuid, "System APFS volume UUID")
@@ -337,7 +350,7 @@ def build_combined_image(system_image: Path, system_report_path: Path,
             text=False,
         ).stdout
         system_attach = plistlib.loads(system_attach_bytes)
-        system_whole_device = attached_device(system_attach_bytes)
+        system_whole_device = _attached_whole_device(system_attach_bytes)
         attached_devices.append(system_whole_device)
         whole = system_whole_device
         whole_id = whole.removeprefix("/dev/")
@@ -399,7 +412,7 @@ def build_combined_image(system_image: Path, system_report_path: Path,
             text=False,
         ).stdout
         data_attach = plistlib.loads(data_attach_bytes)
-        data_source_device = attached_device(data_attach_bytes)
+        data_source_device = _attached_whole_device(data_attach_bytes)
         attached_devices.append(data_source_device)
         data_listing = plistlib.loads(run_checked(["diskutil", "apfs", "list", "-plist"], text=False).stdout)
         _, data_source_volume = _find_container_for_volume(
