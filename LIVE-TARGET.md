@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-11-29T19:52:41Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。没有该设备上的启动、launchd 或 SpringBoard 证据；D1、D2、D3 均未达成。
+更新时间：2026-11-29T19:58:20Z。最终目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。没有该设备上的启动、launchd 或 SpringBoard 证据；D1、D2、D3 均未达成。
 
 ## 最终验收
 
@@ -17,10 +17,11 @@
 - 旧 native plan run `46300950330` 已取消，未执行 kernel build，也未产出 kernel artifact。它不是通过的计划门。
 - 修正后的 fallback-v3 测试现在验证 producer identity 一致、统一归档名、`QcomSdcard`/TF 和 `QcomSdcc`/eMMC 顺序；package contract 和精确源码门已由 Actions run `46301801996` 验证通过。
 - Native plan run `46302269567` 的 overall conclusion 是 success，但 plan step 实际输出 `ok:false`：native manifest static-verifier SHA `0368793c...` 与 source-provenance SHA `8cfd9e10...` 不一致。旧 shell 管道未启用 `pipefail`，让 `tee` 的 0 退出码掩盖了 plan 失败。该 run 是 false-green plan，不得作为 `execute=true` 放行依据；没有编译或 kernel artifact。Lesson `L-2026-11-30-09` 已记录。
-- 已修正 fallback-v3 manifest 的 verifier SHA，并给 native plan step 加 `set -euo pipefail`；新增 CI 合同测试锁住 strict shell 位于 `python --plan-only | tee` 之前。其源文件 SHA 和 R208 source manifest pins 尚待 Actions audit/validation。
+- 已修正 fallback-v3 manifest 的 verifier SHA，并给 native plan step 加 `set -euo pipefail`；新增 CI 合同测试锁住 strict shell 位于 `python --plan-only | tee` 之前。R208 validation run `46303610453` 拒绝了两项已编辑但 source pin 未更新的文件；失败发生在 manifest source-hash gate，后续检查均跳过。Lesson `L-2026-11-30-10` 已记录。
+- 同一 SHA 的 audit-only run `46303625272` 成功，artifact `15326956582` / digest `sha256:2b4a615bfcbf842e64112da6370f837b6d6b3a1fdc12db686cff8a34be7db00f` 提供了新 native workflow 和 native gate test hashes。当前继续更新源 manifest，包括 latest successful unified-bundle provenance 和回归夹具；尚未通过 full R208 validation。
 
 ## 下一步
 
-先提交并推送上面的 fail-closed workflow、合同测试、verifier pin 与状态记录；用 Actions source-hash audit 更新 `ci/manifests/r208-tf-sd-driver.json` 中受影响的测试/workflow hashes，再跑 R208 validation。修正 fallback-v3 manifest 与 provenance 的 verifier pin 后，在最终精确 SHA 上重跑 `execute=false` plan，并确认 plan 的 JSON `ok=true` 与 job 结论都成功。只有之后才执行一次 `execute=true` native build；成功后把精确 kernel run/artifact 消费到 package workflow。
+提交并推送 fail-closed plan workflow、合同测试、native manifest verifier pin、R208 source manifest 的精确 hashes，以及完整双驱动 producer latest-CI record。以 Actions source-hash-audit artifact 提供的 SHA 更新 source pins，随后通过完整 R208 validation。然后在最终精确 SHA 上重跑 `execute=false` plan，并要求 JSON `ok=true` 与 job 结论都成功。只有之后才执行一次 `execute=true` native build；成功后将精确 kernel run/artifact 消费到 package workflow。
 
 仓库当前为 PUBLIC，用户要求持续保持 PUBLIC。禁止访问 `/Volumes/Mobile`。设备和持久分区未操作；D1/D2/D3 仍未完成。

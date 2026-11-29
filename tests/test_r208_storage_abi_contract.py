@@ -27,8 +27,15 @@ class R208StorageAbiContractTests(unittest.TestCase):
                               (1, "QcomSdcc", "userdata-window"),
                           ])
         self.assertEqual(bundle["iostorage_commit"], "0e637763592184691a0e51a0995f10fa110f0780")
-        self.assertIsNone(manifest["expected"]["driver_archive_sha256"])
-        self.assertEqual(manifest["latest_ci"]["status"], "pending")
+        latest = manifest["latest_ci"]
+        self.assertEqual(latest["status"], "success")
+        self.assertEqual(manifest["expected"]["driver_archive_sha256"], latest["archive_sha256"])
+        self.assertGreater(latest["run_id"], 0)
+        self.assertEqual(len(latest["commit"]), 40)
+        self.assertGreater(latest["artifact_id"], 0)
+        self.assertRegex(latest["artifact_zip_digest"], r"^sha256:[0-9a-f]{64}$")
+        self.assertEqual(len(latest["driver_manifest_sha256"]), 64)
+        self.assertGreater(latest["archive_size"], 0)
 
     def test_ci_storage_bundle_links_shared_iostorage_once_for_both_roles(self):
         workflow = (ROOT / ".github/workflows/r208-tf-validation.yml").read_text()

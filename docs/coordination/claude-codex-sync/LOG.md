@@ -3459,3 +3459,13 @@ Cause: stale manifest/provenance verifier hash pair, plus plan workflow piped th
 Correction in current uncommitted diff: candidate manifest verifier SHA now matches the Actions-audited source provenance; plan step runs with `set -euo pipefail`; `tests/test_ci_native_build_gate.py` adds an ordering contract ensuring strict shell mode appears before the plan pipeline. Lesson `L-2026-11-30-09` records the failure. These changes still require an Actions source-hash audit, R208 validation, and a fresh native plan whose JSON explicitly says `ok:true`.
 
 No build, package artifact, device action, or persistent write occurred. Keep `device_run_allowed=false`; D1/D2/D3 remain unmet.
+
+## L-2026-11-29T19:58:20Z-codex — R208 source manifest 在 native gate 编辑后拒绝陈旧哈希
+
+Push validation run `46303610453` on `f38d0ea7bb416b6e6cf28920a658f169087fe166` failed at `Validate manifest` for exactly `tests/test_ci_native_build_gate.py` and `.github/workflows/unixnu-native-build.yml`. The source hash audit from the same run completed successfully, but offline host gates, exact source fetch and both object compiles were skipped.
+
+Audit-only run `46303625272` on that exact SHA succeeded and uploaded artifact `15326956582`, digest `sha256:2b4a615bfcbf842e64112da6370f837b6d6b3a1fdc12db686cff8a34be7db00f`, size 1,892 bytes. It binds native workflow SHA `be9a4d2b70cc0ad8e635a262e2bebd3194893c52c266e89136d4ed9215a5cb6c`, gate test SHA `659112d72e8ff524eca15a0dc25e2317450cb376da5318a9b8d5901ef19d52d8`, and verifier SHA `8cfd9e10b9b27c4846d0cc67bac9003905c839960411b23b9fd50b24c810e688`.
+
+Current correction updates the R208 source hash map for the audited native workflow/test, switches `latest_ci` from pending to the successful dual-driver producer run `46299215934` / artifact `15325860651`, binds archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec` and bundle manifest SHA `7c199a6e881a13b7eb20b4b0a9bfb40311d7adb3a2b3a9abc33173dc571ce937`, and updates the contract test to assert those live provenance fields rather than pending. Changes made after audit `46303625272` mean the changed contract test needs another source-hash audit before full R208 validation.
+
+`execute=true` remains blocked. Next: commit/push current manifest/test/record corrections, run exact-SHA audit, replace the updated test hash, then run full R208 validation. After R208 validation passes, rerun fallback-v3 plan-only with `pipefail`; require JSON `ok=true`. No kernel artifact or device operation occurred; `device_run_allowed=false`.

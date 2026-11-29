@@ -960,6 +960,16 @@
 - 自动化入口：`.github/workflows/unixnu-native-build.yml`, `tests/test_ci_native_build_gate.py::test_plan_workflow_fails_when_native_plan_command_fails`, both fallback-v3 native manifest/provenance static-verification records, and the R208 source-hash audit.
 - 下一次触发：Any native plan workflow command piped to `tee`, or any candidate-specific verifier pin update.
 
+## L-2026-11-30-10 R208 source hash pins must be refreshed after native-gate edits
+
+- 现象：R208 validation run `46303610453` on commit `f38d0ea7bb416b6e6cf28920a658f169087fe166` passed its source-hash-audit job but failed `Validate manifest` for `tests/test_ci_native_build_gate.py` and `.github/workflows/unixnu-native-build.yml`; all R208 contracts and compile steps were skipped.
+- 根因：The test that guards native plan `pipefail` and the native workflow were edited after the tracked R208 manifest had last recorded their hashes. The workflow did not consume stale code; its fail-closed source manifest correctly rejected it.
+- 影响：The dual-driver producer and other R208 validation gates did not run in `46303610453`. Audit-only run `46303625272` on the same commit succeeded and uploaded source-hash artifact `15326956582`, digest `sha256:2b4a615bfcbf842e64112da6370f837b6d6b3a1fdc12db686cff8a34be7db00f`, size 1,892 bytes.
+- 正确做法：After any edit to files in `ci/manifests/r208-tf-sd-driver.json::source_files`, consume a source audit from that exact commit and update all corresponding hashes before dispatching the full validation. Then use the actual producer job result to determine which downstream work ran.
+- 证据：Run `46303610453`, `Validate manifest` errors identify those two paths. The exact audit values are `.github/workflows/unixnu-native-build.yml=be9a4d2b70cc0ad8e635a262e2bebd3194893c52c266e89136d4ed9215a5cb6c` and `tests/test_ci_native_build_gate.py=659112d72e8ff524eca15a0dc25e2317450cb376da5318a9b8d5901ef19d52d8` from run `46303625272`.
+- 自动化入口：`r208-tf-validation.yml::source-hash-audit`, `scripts/ci/validate_r208_tf_manifest.py`, and the `source_files` contract in `ci/manifests/r208-tf-sd-driver.json`.
+- 下一次触发：Any native workflow, native gate test, verifier, or producer file listed by the R208 source manifest changes.
+
 
 ## L-2026-11-30-01 A local diff check is not CI evidence in the CI-only project
 
