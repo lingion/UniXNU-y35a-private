@@ -3469,3 +3469,11 @@ Audit-only run `46303625272` on that exact SHA succeeded and uploaded artifact `
 Current correction updates the R208 source hash map for the audited native workflow/test, switches `latest_ci` from pending to the successful dual-driver producer run `46299215934` / artifact `15325860651`, binds archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec` and bundle manifest SHA `7c199a6e881a13b7eb20b4b0a9bfb40311d7adb3a2b3a9abc33173dc571ce937`, and updates the contract test to assert those live provenance fields rather than pending. Changes made after audit `46303625272` mean the changed contract test needs another source-hash audit before full R208 validation.
 
 `execute=true` remains blocked. Next: commit/push current manifest/test/record corrections, run exact-SHA audit, replace the updated test hash, then run full R208 validation. After R208 validation passes, rerun fallback-v3 plan-only with `pipefail`; require JSON `ok=true`. No kernel artifact or device operation occurred; `device_run_allowed=false`.
+
+## L-2026-11-29T20:02:44Z-codex — latest bundle source pin and contract fixture refreshed
+
+R208 validation run `46304102296` on `ce15d075f12845e8350d50c43420bc80272a4624` failed at `Validate manifest` because the changed `tests/test_r208_storage_abi_contract.py` hash remained stale. The source-hash audit job passed, but host tests and the producer/compile steps were skipped. This is the expected closed gate; no artifact was produced.
+
+The same run uploaded source audit artifact `15326852472`, digest `sha256:d8ebecccab2a3393c8929d25b070005c191d1da905f0c87426b4be318a876c5b`, size 1,889 bytes. It binds `tests/test_r208_storage_abi_contract.py` to SHA-256 `df31fdf78d06b0b73d27922ea8bc8d220b9df25e56b337ff21f0ff840718c7f2`, now placed in the R208 manifest. The fixture now treats the unified dual-driver producer as current successful state and checks archive/provenance identity rather than expecting `pending`.
+
+Next: push this final source pin plus records, require full R208 validation run to pass. Then rerun the native plan-only on that exact SHA; the workflow now propagates Python plan failure through `tee`, and the candidate verifier hash matches provenance. Only a plan output with `ok=true` authorizes a later execute build. No kernel artifact/device action; `device_run_allowed=false`.
