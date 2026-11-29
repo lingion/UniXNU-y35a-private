@@ -1,3 +1,13 @@
+## 2026-11-29 R208 exact native-to-TF diagnostic chain
+
+The current public topic `63bad1178bcaac744579d4762480dc92839593f8` now has a successful exact-source native kernel, package producer, stock-QCDT TF/APFS intermediate and external-root diagnostic consumer. Native run `46317437468` produced kernel SHA `1e8c20e7e82ea7967d598872559542b2769bcbb483be7a2fbd82188d70cd89f2` in artifact `15332842190` (`sha256:6fc7ab98af832ea82a034c5df225c1cc64a39e551c2b3da77d6b5695b7a6b2b7`). Package producer `46318835566` produced root-tree artifact `15333077194` (`sha256:e5023989ac1b435c6fd2c86e66f02abf16e57d8098cac811091f2b39fd123200`).
+
+Combined System/Data run `46315529407` produced offline artifact `15332977821` (`sha256:1921a01957e6c6ac894c4796345f24aaaefb22b8258fb007530d90bb97fccebe`). Stock-QCDT TF intermediate run `46319265547` produced artifact `15333012807` (`sha256:b5dbe545de2dfc5ccd646566057b6b28f62bc05922f3296b94acb8b1db958d5d`) from the tracked stock boot SHA `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012` and QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`.
+
+External-root package run `46319763991` succeeded with diagnostic artifact `15333825175` (`sha256:2641026d475e54516b46cb9389bf6fe0e1b774f4baf1f16d629524da8efab491`). The TF UUID is `DC190A22-2363-4DE1-9C88-4596E61AFC56`; the report status is `offline-external-root-diagnostic-bundle-built`, with bootable/runtime/device/root-selection/eMMC fallback qualification still false or unverified. D1/D2/D3 remain NOT_MET and `device_run_allowed=false`.
+
+The next queue item is implementation and exact CI verification of the linked TF root coordinator, Data-volume `/private/var` mount timing, and eMMC fallback after TF/card/first-read failure. Do not create a device run plan from the diagnostic package.
+
 ## 2026-11-29 R208 fallback-v3 TF diagnostic closure
 
 Current package-source HEAD: `e5d5f5145d7b2424b60bbc81bd6bb16f006868f6`; repository PUBLIC. Native fallback-v3 run `46086948983` succeeded with kernel artifact `15239965878` / `sha256:f388776022526f45628e1d7593adc247a97198eabfbc4a1dece5782402ab5578`. Same-source producer run `46264024745` generated TF intermediate `15311580300` / `sha256:ee408f867c23b60cbc7d03c93887733f7c6076ae1ca0381e81040bf20ad3aaf3`. Final consumer `46264620802` succeeded and uploaded diagnostic artifact `15311685750` / `sha256:bf66fbcfc9b5bbb92f2a99264f00cbc0eab8d3322a1018d87c716b709d41dc54`.
