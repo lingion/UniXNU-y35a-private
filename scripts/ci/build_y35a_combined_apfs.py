@@ -489,7 +489,12 @@ def build_combined_image(system_image: Path, system_report_path: Path,
             raise ValueError(f"combined Data volume tree differs; diagnostics={diff_path.name}")
         combined_system_tree = tree_metadata_manifest(system_mount)
         if combined_system_tree.get("tree_sha256") != system_report.get("target_tree_sha256"):
-            raise ValueError("adding Data volume changed the System volume tree")
+            diff = diff_tree_manifests(
+                json.loads(system_tree_path.read_text()), combined_system_tree
+            )
+            diff_path = output.parent / "y35a-combined-apfs-system-diff.json"
+            diff_path.write_text(json.dumps(diff, indent=2, sort_keys=True) + "\n")
+            raise ValueError(f"adding Data volume changed the System volume tree; diagnostics={diff_path.name}")
         combined_physical_stores = combined_container.get("PhysicalStores", [])
         store_ids = sorted(item.get("DeviceIdentifier") for item in combined_physical_stores
                            if isinstance(item, dict) and item.get("DeviceIdentifier"))

@@ -1547,6 +1547,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           compression-level: 6
+      - name: Upload combined System tree diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: y35a-combined-system-diagnostics-${{ github.run_id }}
+          path: ${{ runner.temp }}/y35a-combined-apfs-system-diff.json
+          if-no-files-found: ignore
+          retention-days: 7
+          compression-level: 6
       - name: Upload combined System/Data APFS candidate
         uses: actions/upload-artifact@v4
         with:
