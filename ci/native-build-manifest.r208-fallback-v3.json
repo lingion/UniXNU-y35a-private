@@ -8,16 +8,182 @@
     "jobs": 4
   },
   "driver_artifact": {
-    "archive": "libQcomSdcard.a",
-    "artifact_id": 15230012212,
-    "artifact_zip_digest": "sha256:c595d163be57d921d31270c680307f4277b9889f693c72b1d54241c06fa15e0e",
-    "driver_manifest_sha256": "72b88453e9179447ff0ba2381b1edd4b996c916d09177b26c763e5f9ceb02fac",
+    "archive": "libQcomStorage.a",
+    "artifact_id": 15325860651,
+    "artifact_size_bytes": 426935,
+    "artifact_zip_digest": "sha256:ab0c5ff0e3a9da75901987ef44261a5c2896dba0281723960d22d2d349278596",
+    "bundle_manifest_sha256": "7c199a6e881a13b7eb20b4b0a9bfb40311d7adb3a2b3a9abc33173dc571ce937",
+    "ci_provenance": {
+      "artifact_name": "r208-native-storage-drivers-46299215934",
+      "created_at": "2026-11-29T19:11:37Z",
+      "head_branch": "codex/unixnu-ci-package-v2",
+      "head_sha": "2415a5a92084864c916ea04fde3527c0b4055638",
+      "run_id": 46299215934,
+      "workflow_name": "R208 TF validation"
+    },
+    "composition": {
+      "archive_argv": [
+        "xcrun",
+        "ar",
+        "-rcs",
+        "StorageBundle/libQcomStorage.a",
+        "StorageBundle/QcomStorage.o"
+      ],
+      "archive_members": [
+        "__.SYMDEF SORTED",
+        "QcomStorage.o"
+      ],
+      "archive_payload_member": {
+        "extraction": {
+          "declared_member_size": 213084,
+          "embedded_name_bytes": 20,
+          "name_format": "bsd-extended",
+          "normalized_payload_size": 213063,
+          "policy": "bsd-extended-odd-member-terminal-lf-v1",
+          "raw_member_payload_size": 213064,
+          "trimmed_padding_hex": "0a"
+        },
+        "name": "QcomStorage.o",
+        "sha256": "8da1f84831b26db8de7f5566c5e321c1539dfa6a7a084269fe6e9a81bf886522",
+        "size": 213063
+      },
+      "executed_archive_argv": [
+        "xcrun",
+        "ar",
+        "-rcs",
+        "/Users/runner/work/_temp/r208/StorageBundle/libQcomStorage.a",
+        "/Users/runner/work/_temp/r208/StorageBundle/QcomStorage.o"
+      ],
+      "executed_link_argv": [
+        "xcrun",
+        "ld",
+        "-r",
+        "-arch",
+        "arm64",
+        "-o",
+        "/Users/runner/work/_temp/r208/StorageBundle/QcomStorage.o",
+        "/Users/runner/work/_temp/r208/QcomSdcard/QcomSdcard-IOStorage.o",
+        "/Users/runner/work/_temp/r208/QcomSdcc/NativeSdcc.o"
+      ],
+      "input_objects": [
+        {
+          "path": "QcomSdcard/QcomSdcard-IOStorage.o",
+          "sha256": "b756ed200263ae999aa69eb9ee33b20548ea846cf3a6eafe74ae7a899cc0b175",
+          "size": 194120
+        },
+        {
+          "path": "QcomSdcc/NativeSdcc.o",
+          "sha256": "18ccf825097491fd9c0743d978e4214c2cc9ed0e4fa9c8d2e54b989eab3aabcf",
+          "size": 31392
+        }
+      ],
+      "link_argv": [
+        "xcrun",
+        "ld",
+        "-r",
+        "-arch",
+        "arm64",
+        "-o",
+        "StorageBundle/QcomStorage.o",
+        "QcomSdcard/QcomSdcard-IOStorage.o",
+        "QcomSdcc/NativeSdcc.o"
+      ],
+      "output_object": {
+        "path": "StorageBundle/QcomStorage.o",
+        "sha256": "8da1f84831b26db8de7f5566c5e321c1539dfa6a7a084269fe6e9a81bf886522",
+        "size": 213063
+      },
+      "schema_version": 1
+    },
+    "drivers": [
+      {
+        "ci_provenance": {
+          "artifact_name": "r208-native-storage-drivers-46299215934",
+          "created_at": "2026-11-29T19:11:37Z",
+          "head_branch": "codex/unixnu-ci-package-v2",
+          "head_sha": "2415a5a92084864c916ea04fde3527c0b4055638",
+          "run_id": 46299215934,
+          "workflow_name": "R208 TF validation"
+        },
+        "compile_report": {
+          "path": "QcomSdcard/compile-report.json",
+          "sha256": "79f16e2745d0aa5b864c81a18f2e3cead084ff5dbfebc0fa123c5ecdae535ec5",
+          "size": 8222
+        },
+        "component": "QcomSdcard",
+        "driver_manifest": "QcomSdcard/driver-manifest.json",
+        "driver_manifest_sha256": "2bd8621a709201ac26ed9e92cd4d7bf3ee865e2e9c09cddab86b55bc9a3f8a5c",
+        "force_load": true,
+        "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
+        "object_path": "QcomSdcard/QcomSdcard-IOStorage.o",
+        "object_sha256": "b756ed200263ae999aa69eb9ee33b20548ea846cf3a6eafe74ae7a899cc0b175",
+        "object_size": 194120,
+        "order": 0,
+        "required_symbols": [
+          "_native_sdcard_probe_bound",
+          "_native_sdcard_ready",
+          "_native_sdcard_started"
+        ],
+        "role": "tf-storage",
+        "source_files": {
+          "drivers/QcomSdcard/NativeSdcard.cpp": "aefce2d8b1081c2972a87be2b4c425dac92074f5f902ce7b2e7bb8591b08458e",
+          "drivers/QcomSdcard/SdCardBus.h": "a174318f3ce17ebb400cfab24eb1fa5ec9ce6a0b637b18b226fabaee6a59f75c",
+          "drivers/QcomSdcard/SdCardCore.h": "7849ca2bb4111f6fde19684e8b442fd0f197ee164093cab917bfc0fe0cd1e7e8"
+        },
+        "source_path": "drivers/QcomSdcard/NativeSdcard.cpp",
+        "source_sha256": "aefce2d8b1081c2972a87be2b4c425dac92074f5f902ce7b2e7bb8591b08458e",
+        "xnu_commit": "494ffe1c29d37ca720c37328feb83069c9641b67"
+      },
+      {
+        "ci_provenance": {
+          "artifact_name": "r208-native-storage-drivers-46299215934",
+          "created_at": "2026-11-29T19:11:37Z",
+          "head_branch": "codex/unixnu-ci-package-v2",
+          "head_sha": "2415a5a92084864c916ea04fde3527c0b4055638",
+          "run_id": 46299215934,
+          "workflow_name": "R208 TF validation"
+        },
+        "compile_report": {
+          "path": "QcomSdcc/compile-report.json",
+          "sha256": "223f1405684bb6a7cfd65c8331322c1fa3ed7af0af70a7d0dffd561dc2fa4465",
+          "size": 6436
+        },
+        "component": "QcomSdcc",
+        "driver_manifest": "QcomSdcc/driver-manifest.json",
+        "driver_manifest_sha256": "c3df95108d72d609391770d5373c45d348b34a8b3c52fe2992e3bc32a6537578",
+        "force_load": true,
+        "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
+        "object_path": "QcomSdcc/NativeSdcc.o",
+        "object_sha256": "18ccf825097491fd9c0743d978e4214c2cc9ed0e4fa9c8d2e54b989eab3aabcf",
+        "object_size": 31392,
+        "order": 1,
+        "required_symbols": [
+          "_native_sdcc_probe_bound",
+          "_native_sdcc_started",
+          "_native_sdcc_store_attached"
+        ],
+        "role": "userdata-window",
+        "source_files": {
+          "drivers/QcomSdcc/NativeSdcc.cpp": "2f6eb389cc1b0f04eb86b8fe1be016cf2e85447fd2dd5fea19285096b09cd277",
+          "drivers/QcomSdcc/PersistStore.h": "4927e5f72c5985445de9a408d45414742cbc37de4c7817b2eab69f6d096b9bd6",
+          "drivers/QcomSdcc/SdciCore.h": "e8d7061a24ddb35de6a3a8ffa0b4b6103b7c719763599599d95957fb7b57ef00"
+        },
+        "source_path": "drivers/QcomSdcc/NativeSdcc.cpp",
+        "source_sha256": "2f6eb389cc1b0f04eb86b8fe1be016cf2e85447fd2dd5fea19285096b09cd277",
+        "xnu_commit": "494ffe1c29d37ca720c37328feb83069c9641b67"
+      }
+    ],
     "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "f2444c978e6750cbd6422a7c4b8790c300958333",
+    "head_sha": "2415a5a92084864c916ea04fde3527c0b4055638",
     "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
-    "name": "r208-native-sdcard-46064499637",
-    "run_id": 46064499637,
-    "sha256": "c7b344cfbf6d4b528ceed16164cbb541278c3b5eb2c1ab3d4b87030f7147ae4a",
+    "name": "r208-native-storage-drivers-46299215934",
+    "producer_implementation": {
+      ".github/workflows/r208-tf-validation.yml": "938e27e2b29a6bfe9a6f2ee21e238a3690afb19d0145aef1aaae7e17f1545704",
+      "scripts/ci/compile_r208_sdcard.py": "35cf68b37528d3b664951026ef8544e6c47b6b61638f967023e3819fad021455"
+    },
+    "run_id": 46299215934,
+    "sha256": "f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec",
+    "size": 238552,
     "source_sha256": "aefce2d8b1081c2972a87be2b4c425dac92074f5f902ce7b2e7bb8591b08458e",
     "xnu_commit": "494ffe1c29d37ca720c37328feb83069c9641b67"
   },
