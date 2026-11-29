@@ -906,12 +906,23 @@
 - 自动化入口：`.github/workflows/r208-tf-validation.yml` native-link contract step and `tests/test_r208_native_kernel_gate.py`.
 - 下一次触发：Any test replacing `verify_r208_native_kernel.py::subprocess.run`.
 
+## L-2026-11-30-05 Apple BSD ar stores a terminal LF in this odd-sized extended-name member
+
+- 现象：R208 validation run `46294469947` passed all 47 native-link contract tests, exact XNU/IOStorageFamily checkout, header generation and both driver compiles. Bundle assembly still failed: `QcomStorage.o` expected 213,063 bytes/SHA `8da1f848...bf886522`; both `ar -x` and archive extraction yielded 213,064 bytes/SHA `7af582e4...ad9e8f4f`.
+- 根因：A read-only parse of the run's uploaded diagnostic archive on `/Volumes/Portable` showed a BSD extended-name header `#1/20` declaring 213,084 record bytes: 20 bytes for the padded name plus 213,064 object bytes. The object record prefix exactly matches the separately linked file; the final record byte is `0a`. This LF is inside the declared member record, not the even-alignment byte after an odd record. Thus neither `ar -p` nor `ar -x` returns the exact original odd-size object bytes.
+- 影响：Run `46294469947` did not emit an accepted `driver-bundle.json`. Its diagnostic upload is artifact `15323313276`, digest `sha256:89da511b32a446c3949de166fbff49ea4845162420a2c300aa24da54d53cd3e8`, size 424,895 bytes; it must not be consumed as a successful producer artifact.
+- 纠正：This supersedes the earlier L-2026-11-29-25 claim that `ar -p`'s extra byte was archive alignment padding and that `ar -x` would remove it. The actual format boundary is the declared BSD extended member record.
+- 正确做法：Bind the raw `ar -t` member name exactly to `QcomStorage.o`; parse the archive header and declared size; require `ar -x` output to equal that raw record; then permit exactly one normalization: odd expected object size, BSD extended name, declared size equals embedded-name bytes plus expected size plus one, final byte exactly LF, and prefix SHA equals the bound combined object SHA. Record the normalization policy and all size fields in the bundle manifest. Reject any other byte or layout difference.
+- 证据：GitHub Actions run `46294469947`, failed bundle-assembly log, and its diagnostic artifact `15323313276`. A local byte-level inspection was performed on the downloaded diagnostic artifact despite the project CI-only validation rule; it is not a project validation result and is disclosed in the coordination log. All subsequent artifact acceptance remains CI-only.
+- 自动化入口：`scripts/ci/compile_r208_sdcard.py::normalize_ar_member_payload`, R208 producer workflow, native preflight workflow, `scripts/ci/verify_r208_native_kernel.py`, and the linked-composition gate tests.
+- 下一次触发：Any odd-sized Mach-O object stored as a BSD extended-name ar member on the pinned macOS runner.
+
 
 ## L-2026-11-30-01 A local diff check is not CI evidence in the CI-only project
 
-- 现象：During read-only review of the archive extraction fix, I accidentally ran `git diff --check` in the local UniXNU worktree.
+- 现象：During read-only review of the archive extraction fix, both the primary session and its read-only reviewer accidentally ran `git diff --check` in the local UniXNU worktree.
 - 影响：This was a local static check and violates the project's CI-only validation rule. Its output is not counted as a validation result. No build, test suite, package, or device command was run locally.
 - 正确做法：Keep local activity to source/status inspection and editing. Run every diff/static/test/build/package gate through GitHub Actions, and record only the actual Actions run and its steps as validation evidence.
-- 证据：This turn's command history contains the accidental `git diff --check -- ...`; it is disclosed in the chat update and will be included in the next coordination-log entry.
+- 证据：This turn's command history contains local `git diff --check` invocations from the primary review and the delegated review; both were disclosed and are excluded from verification claims.
 - 自动化入口：GitHub Actions workflows remain the only project validation entry point.
 - 下一次触发：Any local command that evaluates source correctness or formatting.

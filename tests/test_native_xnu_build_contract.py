@@ -18,6 +18,26 @@ assert SPEC.loader is not None
 SPEC.loader.exec_module(MODULE)
 
 
+def make_bsd_ar_archive(member_name: str, payload: bytes) -> tuple[bytes, dict]:
+    embedded_name = member_name.encode("utf-8").ljust(20, b"\0")
+    record = embedded_name + payload
+    name_field = f"#1/{len(embedded_name)}".encode("ascii").ljust(16, b" ")
+    header = (name_field + b"0".ljust(12, b" ") + b"0".ljust(6, b" ")
+              + b"0".ljust(6, b" ") + b"100644".ljust(8, b" ")
+              + str(len(record)).encode("ascii").ljust(10, b" ") + b"`\n")
+    archive = b"!<arch>\n" + header + record + (b"\n" if len(record) & 1 else b"")
+    metadata = {
+        "name_format": "bsd-extended",
+        "embedded_name_bytes": len(embedded_name),
+        "declared_member_size": len(record),
+        "raw_member_payload_size": len(payload),
+        "policy": "bsd-extended-odd-member-lf-padding-v1",
+        "normalized_payload_size": len(payload) - 1,
+        "trimmed_padding_hex": "0a",
+    }
+    return archive, metadata
+
+
 class NativeXnuBuildContractTest(unittest.TestCase):
     def test_driver_archive_is_force_loaded_into_build_command(self):
         archive = Path('/tmp/libQcomSdcc.a')
@@ -49,6 +69,9 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             object_paths[1].write_bytes(b"eMMC object")
             combined_object = root / "StorageBundle/QcomStorage.o"
             combined_object.write_bytes(b"combined storage object")
+            archive_bytes, extraction_metadata = make_bsd_ar_archive(
+                "QcomStorage.o", combined_object.read_bytes() + b"\n")
+            archive.write_bytes(archive_bytes)
             ci = {"run_id": 123, "artifact_name": "r208-native-storage-drivers-123",
                   "head_sha": "b" * 40, "head_branch": "topic",
                   "workflow_name": "R208 TF validation", "created_at": "2026-11-29T00:00:00Z"}
@@ -131,9 +154,10 @@ class NativeXnuBuildContractTest(unittest.TestCase):
                     "executed_archive_argv": ["xcrun", "ar", "-rcs", str(archive),
                                                str(combined_object)],
                     "archive_members": ["QcomStorage.o"],
-                    "archive_payload_member": {"name": "QcomStorage.o/",
+                    "archive_payload_member": {"name": "QcomStorage.o",
                                                "sha256": MODULE.sha256_file(combined_object),
-                                               "size": combined_object.stat().st_size},
+                                               "size": combined_object.stat().st_size,
+                                               "extraction": extraction_metadata},
                 },
                 "ci_provenance": ci,
             }

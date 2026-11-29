@@ -14,7 +14,9 @@ import tempfile
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts/y35a"))
+sys.path.insert(0, str(REPO_ROOT / "scripts/ci"))
 from boot_layout import parse_macho  # noqa: E402
+from compile_r208_sdcard import normalize_ar_member_payload  # noqa: E402
 
 
 def tree_sha256(root: Path) -> str:
@@ -162,7 +164,7 @@ def verify_storage_bundle_composition(bundle: dict, bundle_root: Path, archive_p
     payload_record = composition.get("archive_payload_member", {})
     payload_members = [name for name in archive_members if not name.startswith("__.SYMDEF")]
     payload_name = str(payload_record.get("name", ""))
-    if (payload_members != ["QcomStorage.o"] or payload_name.rstrip("/") != "QcomStorage.o"
+    if (payload_members != ["QcomStorage.o"] or payload_name != "QcomStorage.o"
             or payload_record.get("sha256") != output.get("sha256")
             or payload_record.get("size") != output.get("size")):
         raise ValueError("unified storage archive payload is not the bound combined object")
@@ -177,8 +179,13 @@ def verify_storage_bundle_composition(bundle: dict, bundle_root: Path, archive_p
             if not extracted_path.is_file():
                 raise ValueError("ar extraction did not emit the selected combined object")
             archive_member_payload = extracted_path.read_bytes()
-    if (len(archive_member_payload) != output.get("size")
-            or hashlib.sha256(archive_member_payload).hexdigest() != output.get("sha256")):
+    normalized_payload, extraction_record = normalize_ar_member_payload(
+        archive_path, payload_name, archive_member_payload,
+        output.get("size"), output.get("sha256"))
+    if payload_record.get("extraction") != extraction_record:
+        raise ValueError("archive payload extraction metadata differs from the bound manifest")
+    if (len(normalized_payload) != output.get("size")
+            or hashlib.sha256(normalized_payload).hexdigest() != output.get("sha256")):
         raise ValueError("archive QcomStorage.o payload differs from the bound combined object")
 
 

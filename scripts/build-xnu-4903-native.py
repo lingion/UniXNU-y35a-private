@@ -20,6 +20,9 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts/ci"))
+from compile_r208_sdcard import validate_ar_member_binding  # noqa: E402
+
 XNU_TAG = "xnu-4903.270.47"
 XNU_COMMIT = "494ffe1c29d37ca720c37328feb83069c9641b67"
 KERNEL_TEXT_BASE = 0xFFFF_FFF0_0700_4000
@@ -370,6 +373,12 @@ def validate_driver_manifest(
         if combined_rel.is_absolute() or ".." in combined_rel.parts:
             raise SystemExit("combined storage object path escapes its bundle")
         combined_path = bundle_root / combined_rel
+        payload_name = payload_member.get("name")
+        try:
+            validate_ar_member_binding(archive_path, payload_name, payload_member.get("size"),
+                                       payload_member.get("sha256"), payload_member.get("extraction"))
+        except (OSError, TypeError, ValueError) as error:
+            raise SystemExit(f"unified archive payload record verification failed: {error}") from error
         expected_link_argv = ["xcrun", "ld", "-r", "-arch", "arm64", "-o",
                               combined_object.get("path"), *expected_object_paths]
         expected_archive_argv = ["xcrun", "ar", "-rcs", archive.get("path"),

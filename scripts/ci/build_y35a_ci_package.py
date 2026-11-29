@@ -32,6 +32,7 @@ from build_y35a_tf_apfs_image import (
     tree_sha256,
     validate_gpt_apfs,
 )
+from compile_r208_sdcard import validate_ar_extraction_metadata
 from extract_ios12_package_inputs import extract_inputs
 from verify_y35a_trustcache import verify_staged_root
 
@@ -298,11 +299,15 @@ def validate_native_artifact(
             or len(executed_archive) != 5
             or not str(executed_archive[3]).endswith("/StorageBundle/libQcomStorage.a")
             or not str(executed_archive[4]).endswith("/StorageBundle/QcomStorage.o")
-            or str(payload_member.get("name", "")).rstrip("/") != "QcomStorage.o"
+            or payload_member.get("name") != "QcomStorage.o"
             or payload_member.get("sha256") != composition_output.get("sha256")
             or payload_member.get("size") != composition_output.get("size")
             or "QcomStorage.o" not in composition.get("archive_members", [])):
         raise ValueError("native manifest does not bind the complete TF/eMMC archive composition")
+    try:
+        validate_ar_extraction_metadata(payload_member.get("extraction"), payload_member.get("size"))
+    except ValueError as error:
+        raise ValueError(f"native manifest archive extraction contract is invalid: {error}") from error
 
     kernel_name = artifact.get("artifact_path")
     if not isinstance(kernel_name, str):

@@ -108,6 +108,8 @@ jobs:
           import json
           import sys
           from pathlib import Path
+          sys.path.insert(0, str(Path.cwd() / "scripts/ci"))
+          from compile_r208_sdcard import validate_ar_extraction_metadata
           manifest_path, source_ref, run_id, artifact_name, head_branch = sys.argv[1:]
           manifest = json.loads(Path(manifest_path).read_text())
           driver = manifest.get("driver_artifact", {})
@@ -126,6 +128,14 @@ jobs:
               raise SystemExit("native manifest driver_artifact.size must be a positive integer")
           if not isinstance(driver.get("artifact_id"), int):
               raise SystemExit("native manifest driver_artifact.artifact_id must be an integer")
+          composition = driver.get("composition", {})
+          payload = composition.get("archive_payload_member", {})
+          if payload.get("name") != "QcomStorage.o":
+              raise SystemExit("native manifest must bind the exact QcomStorage.o member name")
+          try:
+              validate_ar_extraction_metadata(payload.get("extraction"), payload.get("size"))
+          except ValueError as error:
+              raise SystemExit(f"native manifest archive extraction metadata is invalid: {error}")
           entries = driver.get("drivers")
           required = [(0, "QcomSdcard", "tf-storage"), (1, "QcomSdcc", "userdata-window")]
           if not isinstance(entries, list) or len(entries) != len(required):
@@ -182,6 +192,8 @@ jobs:
           bundle_path = Path(sys.argv[2])
           root = Path(sys.argv[3])
           workspace = Path(sys.argv[4])
+          sys.path.insert(0, str(workspace / "scripts/ci"))
+          from compile_r208_sdcard import normalize_ar_member_payload
           bundle = json.loads(bundle_path.read_text())
           if hashlib.sha256(bundle_path.read_bytes()).hexdigest() != native["bundle_manifest_sha256"]:
               raise SystemExit("storage bundle manifest SHA does not match native pin")
@@ -268,8 +280,8 @@ jobs:
               raise SystemExit("unified storage archive member list differs from composition manifest")
           payload = composition.get("archive_payload_member", {})
           member_name = payload.get("name", "")
-          if member_name.rstrip("/") != "QcomStorage.o":
-              raise SystemExit("unified archive payload member name is invalid")
+          if member_name != "QcomStorage.o":
+              raise SystemExit("unified archive payload member name must be exactly QcomStorage.o")
           with tempfile.TemporaryDirectory() as extract_dir:
               payload_result = subprocess.run(["xcrun", "ar", "-x", str(archive), member_name],
                                               cwd=extract_dir, capture_output=True, check=False)
@@ -280,6 +292,13 @@ jobs:
               if not extracted_member.is_file():
                   raise SystemExit("ar extraction did not emit the selected archive member")
               payload_bytes = extracted_member.read_bytes()
+          try:
+              payload_bytes, extraction_record = normalize_ar_member_payload(
+                  archive, member_name, payload_bytes, payload.get("size"), payload.get("sha256"))
+          except ValueError as error:
+              raise SystemExit(str(error))
+          if payload.get("extraction") != extraction_record:
+              raise SystemExit("archive payload extraction metadata differs from the bundle manifest")
           if (hashlib.sha256(payload_bytes).hexdigest() != payload.get("sha256")
                   or len(payload_bytes) != payload.get("size")
                   or payload.get("sha256") != combined.get("sha256")

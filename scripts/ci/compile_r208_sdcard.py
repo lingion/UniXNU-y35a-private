@@ -52,6 +52,144 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _ar_member_record(archive_path: Path, wanted_name: str) -> tuple[bytes, dict]:
+    archive = archive_path.read_bytes()
+    if archive[:8] != b"!<arch>\n":
+        raise ValueError("unified storage output is not an ar archive")
+    offset = 8
+    matches: list[tuple[bytes, dict]] = []
+    while offset < len(archive):
+        header = archive[offset:offset + 60]
+        if len(header) != 60 or header[58:60] != b"`\n":
+            raise ValueError(f"malformed ar member header at offset {offset}")
+        try:
+            declared_size = int(header[48:58].decode("ascii").strip())
+        except ValueError as error:
+            raise ValueError(f"invalid ar member size at offset {offset}") from error
+        payload_start = offset + 60
+        payload_end = payload_start + declared_size
+        if payload_end > len(archive):
+            raise ValueError(f"truncated ar member at offset {offset}")
+        encoded_name = header[:16].decode("ascii", errors="replace").rstrip()
+        record = archive[payload_start:payload_end]
+        if encoded_name.startswith("#1/"):
+            try:
+                embedded_name_bytes = int(encoded_name[3:])
+            except ValueError as error:
+                raise ValueError(f"invalid BSD ar extended name at offset {offset}") from error
+            if embedded_name_bytes > declared_size:
+                raise ValueError(f"BSD ar name exceeds member size at offset {offset}")
+            try:
+                record_name = record[:embedded_name_bytes].split(b"\0", 1)[0].decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise ValueError(f"invalid BSD ar member name at offset {offset}") from error
+            content = record[embedded_name_bytes:]
+            name_format = "bsd-extended"
+        else:
+            embedded_name_bytes = 0
+            record_name = encoded_name.rstrip("/")
+            content = record
+            name_format = "short"
+        if record_name.rstrip("/") == wanted_name.rstrip("/"):
+            matches.append((content, {
+                "name_format": name_format,
+                "embedded_name_bytes": embedded_name_bytes,
+                "declared_member_size": declared_size,
+                "raw_member_payload_size": len(content),
+            }))
+        offset = payload_end + (declared_size & 1)
+        if offset > len(archive):
+            raise ValueError("truncated ar alignment byte")
+    if offset != len(archive):
+        raise ValueError("ar archive has invalid trailing bytes")
+    if len(matches) != 1:
+        raise ValueError(f"archive must contain exactly one {wanted_name} record")
+    return matches[0]
+
+
+def validate_ar_extraction_metadata(metadata: object, expected_size: int) -> dict:
+    if not isinstance(metadata, dict):
+        raise ValueError("archive payload extraction metadata is required")
+    name_format = metadata.get("name_format")
+    embedded_name_bytes = metadata.get("embedded_name_bytes")
+    declared_member_size = metadata.get("declared_member_size")
+    raw_size = metadata.get("raw_member_payload_size")
+    policy = metadata.get("policy")
+    normalized_size = metadata.get("normalized_payload_size")
+    trimmed_hex = metadata.get("trimmed_padding_hex")
+    if (name_format not in {"short", "bsd-extended"}
+            or not isinstance(embedded_name_bytes, int) or embedded_name_bytes < 0
+            or not isinstance(declared_member_size, int) or declared_member_size <= 0
+            or not isinstance(raw_size, int) or raw_size <= 0
+            or not isinstance(expected_size, int) or expected_size <= 0
+            or declared_member_size != embedded_name_bytes + raw_size
+            or normalized_size != expected_size):
+        raise ValueError("archive extraction metadata has an inconsistent member size/name record")
+    exact = (policy == "exact" and raw_size == expected_size and trimmed_hex == "")
+    odd_lf = (
+        policy == "bsd-extended-odd-member-lf-padding-v1"
+        and name_format == "bsd-extended"
+        and embedded_name_bytes > 0
+        and expected_size % 2 == 1
+        and raw_size == expected_size + 1
+        and trimmed_hex == "0a"
+    )
+    if not (exact or odd_lf):
+        raise ValueError("archive extraction metadata uses an unsupported payload normalization policy")
+    return metadata
+
+
+def normalize_ar_member_payload(archive_path: Path, member_name: str, extracted: bytes,
+                                expected_size: int, expected_sha256: str) -> tuple[bytes, dict]:
+    """Bind ar -x output and account only for the observed BSD odd-member LF pad."""
+    if member_name != "QcomStorage.o":
+        raise ValueError("selected archive member name must be exactly QcomStorage.o")
+    archive_payload, archive_record = _ar_member_record(archive_path, member_name)
+    if extracted != archive_payload:
+        raise ValueError("ar -x output differs from the raw archive member record")
+
+    digest = hashlib.sha256(extracted).hexdigest()
+    if len(extracted) == expected_size and digest == expected_sha256:
+        normalized = extracted
+        policy = "exact"
+        trimmed_padding_hex = ""
+    elif (expected_size % 2 == 1
+          and len(extracted) == expected_size + 1
+          and archive_record["name_format"] == "bsd-extended"
+          and archive_record["declared_member_size"]
+          == archive_record["embedded_name_bytes"] + expected_size + 1
+          and extracted[-1:] == b"\n"
+          and hashlib.sha256(extracted[:-1]).hexdigest() == expected_sha256):
+        normalized = extracted[:-1]
+        policy = "bsd-extended-odd-member-lf-padding-v1"
+        trimmed_padding_hex = "0a"
+    else:
+        raise ValueError(
+            "archive member does not match the linked object or the pinned BSD ar odd-member padding rule: "
+            f"expected_size={expected_size} expected_sha256={expected_sha256} "
+            f"actual_size={len(extracted)} actual_sha256={digest} archive_record={archive_record}"
+        )
+    metadata = {
+        **archive_record,
+        "policy": policy,
+        "normalized_payload_size": len(normalized),
+        "trimmed_padding_hex": trimmed_padding_hex,
+    }
+    return normalized, validate_ar_extraction_metadata(metadata, expected_size)
+
+
+def validate_ar_member_binding(archive_path: Path, member_name: str, expected_size: int,
+                               expected_sha256: str, expected_extraction: dict) -> None:
+    """Independently re-check archive record bytes against its normalized manifest binding."""
+    raw_payload, _ = _ar_member_record(archive_path, member_name)
+    normalized, extraction = normalize_ar_member_payload(
+        archive_path, member_name, raw_payload, expected_size, expected_sha256)
+    if (len(normalized) != expected_size
+            or hashlib.sha256(normalized).hexdigest() != expected_sha256
+            or extraction != expected_extraction):
+        raise ValueError("archive payload record does not match its normalized object and extraction metadata")
+
+
 def run(command: list[str], *, env: dict[str, str] | None = None) -> str:
     result = subprocess.run(command, capture_output=True, text=True, env=env, check=False)
     if result.returncode:

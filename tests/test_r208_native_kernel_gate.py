@@ -17,7 +17,75 @@ assert SPEC.loader is not None
 SPEC.loader.exec_module(MODULE)
 
 
+def make_bsd_ar_archive(member_name: str, member_payload: bytes) -> tuple[bytes, dict]:
+    embedded_name = member_name.encode("utf-8").ljust(20, b"\0")
+    record = embedded_name + member_payload
+    name_field = f"#1/{len(embedded_name)}".encode("ascii").ljust(16, b" ")
+    header = (name_field + b"0".ljust(12, b" ") + b"0".ljust(6, b" ")
+              + b"0".ljust(6, b" ") + b"100644".ljust(8, b" ")
+              + str(len(record)).encode("ascii").ljust(10, b" ") + b"`\n")
+    archive = b"!<arch>\n" + header + record + (b"\n" if len(record) & 1 else b"")
+    metadata = {
+        "name_format": "bsd-extended",
+        "embedded_name_bytes": len(embedded_name),
+        "declared_member_size": len(record),
+        "raw_member_payload_size": len(member_payload),
+        "policy": "bsd-extended-odd-member-lf-padding-v1",
+        "normalized_payload_size": len(member_payload) - 1,
+        "trimmed_padding_hex": "0a",
+    }
+    return archive, metadata
+
+
+def make_short_ar_archive(member_name: str, payload: bytes) -> bytes:
+    name_field = (member_name + "/").encode("ascii").ljust(16, b" ")
+    header = (name_field + b"0".ljust(12, b" ") + b"0".ljust(6, b" ")
+              + b"0".ljust(6, b" ") + b"100644".ljust(8, b" ")
+              + str(len(payload)).encode("ascii").ljust(10, b" ") + b"`\n")
+    return b"!<arch>\n" + header + payload + (b"\n" if len(payload) & 1 else b"")
+
+
 class R208NativeKernelGateTests(unittest.TestCase):
+    def test_ar_member_normalization_is_exact_or_one_bound_bsd_lf_byte(self):
+        with tempfile.TemporaryDirectory() as temp:
+            archive_path = Path(temp) / "libQcomStorage.a"
+            short_payload = b"ordinary member bytes"
+            archive_path.write_bytes(make_short_ar_archive("QcomStorage.o", short_payload))
+            normalized, exact_record = MODULE.normalize_ar_member_payload(
+                archive_path, "QcomStorage.o", short_payload, len(short_payload),
+                hashlib.sha256(short_payload).hexdigest())
+            self.assertEqual(normalized, short_payload)
+            self.assertEqual(exact_record["policy"], "exact")
+            self.assertEqual(exact_record["trimmed_padding_hex"], "")
+
+            expected = b"linked object payload!!"
+            self.assertEqual(len(expected) % 2, 1)
+            archive, metadata = make_bsd_ar_archive("QcomStorage.o", expected + b"\n")
+            archive_path.write_bytes(archive)
+
+            normalized, record = MODULE.normalize_ar_member_payload(
+                archive_path, "QcomStorage.o", expected + b"\n", len(expected),
+                hashlib.sha256(expected).hexdigest())
+            self.assertEqual(normalized, expected)
+            self.assertEqual(record, metadata)
+
+            with self.assertRaisesRegex(ValueError, "must be exactly"):
+                MODULE.normalize_ar_member_payload(
+                    archive_path, "QcomStorage.o/", expected + b"\n", len(expected),
+                    hashlib.sha256(expected).hexdigest())
+            with self.assertRaisesRegex(ValueError, "raw archive member record"):
+                MODULE.normalize_ar_member_payload(
+                    archive_path, "QcomStorage.o", expected + b"\n\0", len(expected),
+                    hashlib.sha256(expected).hexdigest())
+
+            even = b"even-sized objects"
+            self.assertEqual(len(even) % 2, 0)
+            archive_path.write_bytes(make_bsd_ar_archive("QcomStorage.o", even + b"\n")[0])
+            with self.assertRaisesRegex(ValueError, "pinned BSD ar odd-member padding rule"):
+                MODULE.normalize_ar_member_payload(
+                    archive_path, "QcomStorage.o", even + b"\n", len(even),
+                    hashlib.sha256(even).hexdigest())
+
     def test_rejects_kernel_built_from_a_non_unified_storage_archive(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -116,7 +184,11 @@ class R208NativeKernelGateTests(unittest.TestCase):
             object_paths[1].parent.mkdir(parents=True)
             object_paths[1].write_bytes(b"eMMC object")
             combined_object = root / "StorageBundle/QcomStorage.o"
-            combined_object.write_bytes(b"linked storage bundle object")
+            combined_object.write_bytes(b"linked storage bundle object!")
+            self.assertEqual(combined_object.stat().st_size % 2, 1)
+            archive_bytes, extraction_metadata = make_bsd_ar_archive(
+                "QcomStorage.o", combined_object.read_bytes() + b"\n")
+            archive.write_bytes(archive_bytes)
             drivers = [
                 {"order": 0, "component": "QcomSdcard", "role": "tf-storage",
                  "required_symbols": ["_native_sdcard_probe_bound", "_native_sdcard_ready",
@@ -184,6 +256,7 @@ class R208NativeKernelGateTests(unittest.TestCase):
                               "name": "QcomStorage.o",
                               "sha256": hashlib.sha256(combined_object.read_bytes()).hexdigest(),
                               "size": combined_object.stat().st_size,
+                              "extraction": extraction_metadata,
                           },
                       }}
             manifest = root / "driver-bundle.json"
@@ -220,7 +293,7 @@ class R208NativeKernelGateTests(unittest.TestCase):
                            "driver_manifest": {"sha256": hashlib.sha256(manifest.read_bytes()).hexdigest()}},
             }))
             symbols = {symbol for item in drivers for symbol in item["required_symbols"]}
-            extracted_suffix = b""
+            extracted_suffix = b"\n"
             extraction_exit_code = 0
             emit_member = True
 
@@ -245,11 +318,11 @@ class R208NativeKernelGateTests(unittest.TestCase):
             self.assertEqual([item["role"] for item in result["driver_symbols"]],
                              ["tf-storage", "userdata-window"])
 
-            extracted_suffix = b"\0"
+            extracted_suffix = b"\n\0"
             with mock.patch.object(MODULE, "parse_macho", return_value={
                     "base": 0xfffffff007004000, "entry": 0xfffffff007004100}), \
                  mock.patch.object(MODULE.subprocess, "run", side_effect=extract_member):
-                with self.assertRaisesRegex(ValueError, "archive QcomStorage.o payload differs"):
+                with self.assertRaisesRegex(ValueError, "ar -x output differs from the raw archive member record"):
                     MODULE.verify(kernel, provenance, manifest, staged,
                                   nm_symbols=symbols, archive_symbols=symbols,
                                   archive_members=["QcomStorage.o"])
@@ -286,7 +359,7 @@ class R208NativeKernelGateTests(unittest.TestCase):
                     MODULE.verify(kernel, provenance, manifest, staged,
                                   nm_symbols=symbols, archive_symbols=symbols,
                                   archive_members=["QcomStorage.o"],
-                                  archive_member_payload=combined_object.read_bytes())
+                                  archive_member_payload=combined_object.read_bytes() + b"\n")
 
     def test_passes_only_with_matching_kernel_build_and_driver_symbols(self):
         with tempfile.TemporaryDirectory() as temp:

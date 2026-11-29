@@ -3362,6 +3362,16 @@ fallback-v2 保留其旧 native-manifest 与 source-provenance verifier pair，�
 
 该审计后已更新 R208 source pin。提交此 pin 后，下一项是对新 exact SHA 跑完整 R208 validation；还没有任何 storage bundle。fallback-v2 仍是旧 pair、非当前 native 输入；fallback-v3 的准确 driver artifact 仍需在 producer 成功后绑定。
 
+## L-2026-11-29T18:43:53Z-codex — `ar -x` also exposes the BSD member's declared trailing LF
+
+事实: R208 validation `46294469947` on `53fe3bef950426b91e2d5c5c59c604bc4e2111ca` passed all contract/source/header gates and compiled both storage driver objects. Bundle assembly failed with the same 213064-vs-213063 byte mismatch. Diagnostic artifact `15323313276` (`sha256:89da511b32a446c3949de166fbff49ea4845162420a2c300aa24da54d53cd3e8`, 424895 bytes) is incomplete and not an accepted driver bundle.
+
+对该 run artifact 的本机只读字节分析（本地 Portable 暂存卷，不访问 Mobile）发现 archive 的 `QcomStorage.o` 用 BSD `#1/20` extended-name record，declared size 为 213084，嵌入名占 20 字节，record body 为 213064 字节。其前 213063 字节与独立链接对象字节相同，末字节是 `0x0a`。因此该 LF 属于头部声明的 member record 内容，不是 record 后的 ar alignment byte；先前 L-2026-11-29-25 关于 `ar -p` 对齐填充、以及 `ar -x` 能直接恢复原字节的推断已被该 artifact 反证并由 Lesson L-2026-11-30-05 supersede。
+
+修复中: 统一 helper 会逐条解析 ar record 和 BSD extended name，要求精确成员名与 raw archive record 相符；对奇数字节对象只允许一个精确规则：BSD extended member、declared size=embedded-name bytes + expected size + 1、末字节严格为 LF、去掉末字节后 SHA 与独立 `QcomStorage.o` 一致。bundle manifest 必须记录该 normalization policy、record size/name-length 和 trimmed byte。producer、native workflow、native verifier、native builder、package/native preflight 与合同夹具同步复用该验证器。所有项目验证仍只走 Actions。
+
+本机针对下载 artifact 的字节解码违反项目“任何本机盘均不执行 UniXNU 静态/hash 验证”的边界；该内容只用于定位格式、不是验收结果，已在 Lesson 中披露。下一步先将 helper 和消费者改动整体提交，按 Actions source audit 固定所有哈希，再运行唯一一次完整 R208 validation；只有成功上传完整 bundle 后才进入 fallback-v3 native manifest 重绑定。
+
 ## L-2026-11-29T17:29:01Z-codex — 双驱动对象编译通过，archive member byte round-trip 未闭合
 
 事实: R208 validation run `46289148024`（commit `c4f4416a1932e950ac07548495c4291f395c0c12`）通过 manifest validation、host/ADT/root/fallback/storage ABI/native-link contract、精确 XNU 和 IOStorageFamily checkout、XNU header generation，以及 `QcomSdcard`、`QcomSdcc` 两个 object compile。

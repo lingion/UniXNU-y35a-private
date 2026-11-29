@@ -220,6 +220,9 @@ jobs:
 
           contract = json.loads(Path(sys.argv[1]).read_text())
           root = Path(sys.argv[2])
+          workspace = Path(os.environ["GITHUB_WORKSPACE"])
+          sys.path.insert(0, str(workspace / "scripts/ci"))
+          from compile_r208_sdcard import normalize_ar_member_payload
           components = [
               ("QcomSdcard", "tf-storage", "NativeSdcard.cpp", [
                   "_native_sdcard_probe_bound", "_native_sdcard_ready", "_native_sdcard_started"],
@@ -239,8 +242,6 @@ jobs:
                       or entry.get("required_symbols") != sorted(symbols)):
                   raise SystemExit(f"producer implementation differs from R208 bundle contract: {component}")
           expected_sources = contract.get("driver", {}).get("source_sha256", {})
-          workspace = Path(os.environ["GITHUB_WORKSPACE"])
-
           def file_record(path):
               return {"path": path.relative_to(root).as_posix(),
                       "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -341,8 +342,8 @@ jobs:
               raise SystemExit(f"unified archive payload membership is unexpected: {archive_members}")
           archive_member_name = next(
               (name for name in archive_members_raw if name.rstrip("/") == "QcomStorage.o"), None)
-          if archive_member_name is None:
-              raise SystemExit("unified archive has no QcomStorage.o member")
+          if archive_member_name != "QcomStorage.o":
+              raise SystemExit("unified archive member name must be exactly QcomStorage.o")
           with tempfile.TemporaryDirectory(dir=root / "StorageBundle") as extract_dir:
               member_result = subprocess.run(
                   ["xcrun", "ar", "-x", str(archive_path), archive_member_name],
@@ -354,15 +355,21 @@ jobs:
               if not extracted_member.is_file():
                   raise SystemExit(f"ar extraction did not emit the selected member: {archive_member_name}")
               extracted_payload = extracted_member.read_bytes()
-          if (hashlib.sha256(extracted_payload).hexdigest() != combined_record["sha256"]
-                  or len(extracted_payload) != combined_record["size"]):
+          try:
+              normalized_payload, extraction_record = normalize_ar_member_payload(
+                  archive_path, archive_member_name, extracted_payload,
+                  combined_record["size"], combined_record["sha256"])
+          except ValueError as error:
+              raise SystemExit(str(error))
+          if (hashlib.sha256(normalized_payload).hexdigest() != combined_record["sha256"]
+                  or len(normalized_payload) != combined_record["size"]):
               raise SystemExit(json.dumps({
                   "error": "archive QcomStorage.o payload differs from the linked combination object",
                   "archive_member_name": archive_member_name,
                   "expected_sha256": combined_record["sha256"],
                   "expected_size": combined_record["size"],
-                  "member_sha256": hashlib.sha256(extracted_payload).hexdigest(),
-                  "member_size": len(extracted_payload),
+                  "member_sha256": hashlib.sha256(normalized_payload).hexdigest(),
+                  "member_size": len(normalized_payload),
                   "archive_members": archive_members,
               }, sort_keys=True))
           symbols = set((root / "StorageBundle/archive-symbols.txt").read_text().splitlines())
@@ -396,7 +403,8 @@ jobs:
                         "archive_members": archive_members,
                         "archive_payload_member": {"name": archive_member_name,
                                                    "sha256": combined_record["sha256"],
-                                                   "size": combined_record["size"]},
+                                                   "size": combined_record["size"],
+                                                   "extraction": extraction_record},
                     },
                     "ci_provenance": ci,
                     "qualification": {"kernel_linked": False, "device_run_allowed": False}}

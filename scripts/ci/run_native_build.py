@@ -9,6 +9,9 @@ import json
 import os
 import subprocess
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from compile_r208_sdcard import validate_ar_extraction_metadata
 
 
 def sha256(path: Path) -> str:
@@ -237,6 +240,14 @@ def main() -> int:
         if pinned_driver.get("head_branch") != args.driver_head_branch:
             failures.append("selected driver artifact branch does not match native manifest")
         if isinstance(pinned_driver.get("drivers"), list):
+            composition = pinned_driver.get("composition", {})
+            payload = composition.get("archive_payload_member", {})
+            if payload.get("name") != "QcomStorage.o":
+                failures.append("native manifest must bind the exact QcomStorage.o archive member name")
+            try:
+                validate_ar_extraction_metadata(payload.get("extraction"), payload.get("size"))
+            except ValueError as error:
+                failures.append(f"native manifest archive extraction metadata is invalid: {error}")
             producer_identity = pinned_driver.get("ci_provenance", {})
             expected_producer_identity = {
                 "run_id": pinned_driver.get("run_id"),
