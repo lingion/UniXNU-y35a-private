@@ -90,6 +90,8 @@ class CombinedApfsContractTest(unittest.TestCase):
         self.assertIn("--system-checksums", workflow)
         self.assertIn("--data-checksums", workflow)
         self.assertIn("are mutually exclusive", workflow)
+        self.assertEqual(workflow.count("merge-multiple: true"), 2)
+        self.assertIn("Check combined input file contract", workflow)
 
     def test_combined_builder_has_strict_identity_checks(self):
         source = (ROOT / "scripts/ci/build_y35a_combined_apfs.py").read_text()

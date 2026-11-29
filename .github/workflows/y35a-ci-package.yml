@@ -1485,12 +1485,25 @@ jobs:
           run-id: ${{ inputs.combined_system_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/combined-system
+          merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ steps.combined_artifacts.outputs.data_artifact_id }}
           run-id: ${{ inputs.combined_data_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/combined-data
+          merge-multiple: true
+      - name: Check combined input file contract
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/combined-system/y35a-system-root-apfs-control.dmg"
+          test -f "$RUNNER_TEMP/combined-system/y35a-system-root-apfs-control.dmg.json"
+          test -f "$RUNNER_TEMP/combined-system/y35a-system-root-apfs-control.dmg.tree-metadata.json"
+          test -f "$RUNNER_TEMP/combined-system/y35a-system-root-apfs-control.SHA256SUMS"
+          test -f "$RUNNER_TEMP/combined-data/y35a-ios12-data-seed.sparseimage"
+          test -f "$RUNNER_TEMP/combined-data/y35a-ios12-data-seed.sparseimage.json"
+          test -f "$RUNNER_TEMP/combined-data/y35a-ios12-data-seed.sparseimage.tree-metadata.json"
+          test -f "$RUNNER_TEMP/combined-data/y35a-ios12-data-apfs-seed.SHA256SUMS"
       - name: Build combined System/Data GPT/APFS image
         env:
           SYSTEM_RUN_ID: ${{ inputs.combined_system_run_id }}
