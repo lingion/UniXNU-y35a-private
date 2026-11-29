@@ -3402,6 +3402,12 @@ fallback-v2 保留其旧 native-manifest 与 source-provenance verifier pair，�
 
 修复: The malformed size/member-name cases now call the public `normalize_ar_member_payload` contract and assert the precise fail-closed error. No production code changed for this failure. Lesson `L-2026-11-30-06` records the test-interface rule. The updated test still needs an Actions source audit and full validation.
 
+## L-2026-11-29T19:07:56Z-codex — parser negative fixtures are rebound from exact-SHA audit
+
+事实: Audit-only run `46299062951` on `e5f676c90896b26404cb8e37143bee155249776c` succeeded. Artifact `15324888056`, digest `sha256:973c949f0cd01d8a6a12869cb616d379bef4c8ca9377c01041542cd3e639c5c8`, emitted updated test SHA `c3c09b5c180782b1b3f00eb4c63e9aa46fcb9609116d3068822ec4c62a1e4f41`. It only audited source hashes and skipped the producer.
+
+修复: The manifest now binds the revised parser test that tests public normalization errors for negative sizes and archive-name aliases. Next: commit/push this pin update, then run the full exact-SHA R208 validation; no parser test or object compile result is claimed yet.
+
 独立 parser review 进一步发现 archive size 字段必须在游标推进前拒绝负数/非十进制值，并要求每轮 offset 增长；BSD 名称需严格按 UTF-8 名称加 NUL 填充验证，短名称最多去掉一个 ar 格式分隔斜线。当前 helper 和 CI fixtures 已加入负 size、`QcomStorage.o\0evil` 和 `QcomStorage.o//` 的负例。这些最后改动仍待 Actions audit 与完整 validation。
 
 ## L-2026-11-29T17:29:01Z-codex — 双驱动对象编译通过，archive member byte round-trip 未闭合
