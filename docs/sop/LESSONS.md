@@ -1213,3 +1213,13 @@
 - 证据：Current task command history: `git diff --cached --check`, exit 0, in `/Users/lingion_k/unixnu-ci-package-worktree`; result excluded.
 - 自动化入口：`.github/workflows/unixnu-validation.yml` step `Check tracked text`; existing CI-only local execution rules in this SOP and `docs/skills/unixnu-evidence-gate/SKILL.md`.
 - 下一次触发：Any pre-commit or pre-push check of whitespace or diff cleanliness in the UniXNU worktree.
+
+## L-2026-11-30-33 Preserve the static verifier report in native artifact provenance
+
+- 现象：Package run `46383903378` successfully validated and downloaded the exact kernel artifact from native run `46381654894`, then failed in `validate_native_artifact()` with `native Phase-A AMFI contract is missing or exceeds its bounded HACK`.
+- 根因：The native runner executed `verify_r208_native_kernel.py` successfully but discarded its JSON stdout, replacing the complete result with only `{"status":"passed"}` in `build-provenance.json`. The package consumer correctly required the bounded Phase-A report and rejected the incomplete producer provenance.
+- 影响：The native job and kernel artifact were valid for their own static gate, but the package job produced no RAM package, root-tree or System-volume artifact. This is a producer-to-consumer evidence-schema mismatch; it does not invalidate the linked kernel bytes or indicate missing stock boot/QCDT input.
+- 正确做法：When the manifest-selected static verifier runs, parse its saved JSON report, require `ok=true`, require its kernel SHA-256 and size to match the linked artifact, and preserve the full report in build provenance. For a Phase-A build, fail closed unless the report contains the bounded policy contract. The kernel artifact manifest must bind this enriched provenance. Keep the legacy verifier path unchanged.
+- 证据：Actions package run `46383903378`, job `package`, step `Build and verify RAM-boot package`, exact error at `scripts/ci/build_y35a_ci_package.py:368`; native run `46381654894` succeeded with all 23 job steps and artifact `unixnu-kernel-46381654894` ID `15359601792`, but its provenance static-verification object contained only status. Repair commit `cd8cac8c9cf8dcbbf3217528dd54956f670072bb` adds producer serialization and CI fixtures; its host validation `46386105087` is successful, while package/R208 CI remain in progress and new native verification is pending.
+- 自动化入口：`scripts/build-xnu-4903-native.py::_execute_run`, `scripts/ci/verify_r208_native_kernel.py`, and `tests/test_native_xnu_build_contract.py`.
+- 下一次触发：Any downstream package or prelink consumer that depends on structured fields emitted by a native static verifier; validate the exact producer artifact through its consumer, not only by checking the producer job conclusion.

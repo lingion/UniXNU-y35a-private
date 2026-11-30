@@ -452,10 +452,13 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             "-DXNU_Y35A_PHASE_A_AMFI=1", command)
         with tempfile.TemporaryDirectory() as directory:
             commands = []
+            verifier = Path(directory) / "verify-native-kernel.py"
+            verifier.write_text("# verifier fixture\n")
             self.execute_fixture(
                 Path(directory),
                 profile=("--y35a-a53", "--y35a-low-vector", "--phase-a-amfi"),
                 commands=commands,
+                static_verifier=verifier,
             )
             self.assertIn(
                 "-DXNU_Y35A_PHASE_A_AMFI=1",
@@ -659,6 +662,48 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             saved = json.loads((root / "run/build-provenance.json").read_text())
             self.assertEqual(saved["status"], "failed")
             self.assertEqual(saved["kernel_static_verification"]["status"], "failed")
+
+    def test_phase_a_static_report_with_missing_field_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            verifier = root / "verify-native-kernel.py"
+            verifier.write_text("# verifier fixture\n")
+
+            def fake_step(name, command, **kwargs):
+                if name == "build":
+                    kernel = root / "run/obj/DEVELOPMENT_ARM64_T7001/mach.development.t7001.unstripped"
+                    kernel.parent.mkdir(parents=True)
+                    header = struct.pack("<IiiIIIII", MODULE.MACHO_MAGIC_64,
+                                         MODULE.CPU_TYPE_ARM64, 0, MODULE.MH_EXECUTE,
+                                         1, 72, 0, 0)
+                    segment = struct.pack("<II16sQQQQiiII", MODULE.LC_SEGMENT_64,
+                                          72, b"__TEXT", MODULE.KERNEL_TEXT_BASE,
+                                          4096, 0, 104, 7, 5, 0, 0)
+                    kernel.write_bytes(header + segment)
+                    return
+                if name == "kernel-static-verification":
+                    kernel = root / "run/obj/DEVELOPMENT_ARM64_T7001/mach.development.t7001.unstripped"
+                    Path(kwargs["log_path"]).write_text(json.dumps({
+                        "ok": True,
+                        "kernel_sha256": MODULE.sha256_file(kernel),
+                        "kernel_bytes": kernel.stat().st_size,
+                        "phase_a_amfi": {"kind": "phase-a-hack-source-bound"},
+                    }) + "\n")
+
+            with mock.patch.object(MODULE, "stage_source_tree", return_value="staged"), \
+                    mock.patch.object(MODULE, "_run_logged", side_effect=fake_step):
+                with self.assertRaisesRegex(SystemExit, "missing its bounded contract"):
+                    self.execute_fixture(
+                        root, profile=("--phase-a-amfi",), static_verifier=verifier)
+            saved = json.loads((root / "run/build-provenance.json").read_text())
+            self.assertEqual(saved["status"], "failed")
+            self.assertEqual(saved["kernel_static_verification"]["status"], "failed")
+
+    def test_phase_a_requires_candidate_specific_static_verifier(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(
+                    SystemExit, "require their candidate-specific static verifier"):
+                self.execute_fixture(Path(directory), profile=("--phase-a-amfi",))
 
     def test_expected_hash_failure_keeps_linked_artifact(self):
         with tempfile.TemporaryDirectory() as directory:

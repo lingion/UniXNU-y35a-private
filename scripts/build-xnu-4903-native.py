@@ -916,6 +916,8 @@ def _execute_run(
     driver_manifest: dict | None = None,
 ) -> int:
     driver_archives = list(driver_archives or [])
+    if args.phase_a_amfi and args.static_verifier is None:
+        raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
     (run_root / "logs").mkdir()
     (run_root / "tmp").mkdir()
     (run_root / "inputs").mkdir()
@@ -1079,8 +1081,27 @@ def _execute_run(
             if (verification_report.get("kernel_sha256") != artifact.get("sha256")
                     or verification_report.get("kernel_bytes") != artifact.get("bytes")):
                 raise ValueError("static verifier report does not bind the linked kernel bytes")
-            if args.phase_a_amfi and not isinstance(verification_report.get("phase_a_amfi"), dict):
-                raise ValueError("Phase-A static verifier report is missing its bounded contract")
+            if args.phase_a_amfi:
+                phase_a_report = verification_report.get("phase_a_amfi")
+                required_phase_a_fields = {
+                    "kind", "patch_sha256", "policy_name", "allowed_pid", "allowed_request",
+                    "output_flags", "other_requests", "vnode_signature_bypass",
+                    "trustcache_or_ppl_implementation", "runtime_qualified",
+                }
+                if (not isinstance(phase_a_report, dict)
+                        or not required_phase_a_fields.issubset(phase_a_report)
+                        or phase_a_report.get("kind") != "phase-a-hack-source-bound"
+                        or phase_a_report.get("policy_name") != "AMFI"
+                        or phase_a_report.get("allowed_pid") != 1
+                        or phase_a_report.get("allowed_request") != 90
+                        or phase_a_report.get("output_flags") != 255
+                        or phase_a_report.get("other_requests") != "ENOPOLICY"
+                        or phase_a_report.get("vnode_signature_bypass") is not False
+                        or phase_a_report.get("trustcache_or_ppl_implementation") is not False
+                        or phase_a_report.get("runtime_qualified") is not False
+                        or not isinstance(phase_a_report.get("patch_sha256"), str)
+                        or len(phase_a_report["patch_sha256"]) != 64):
+                    raise ValueError("Phase-A static verifier report is missing its bounded contract")
             verification_report["status"] = "passed"
             provenance["kernel_static_verification"] = verification_report
         except (OSError, ValueError, json.JSONDecodeError) as error:
@@ -1141,6 +1162,8 @@ def main(argv: list[str] | None = None) -> int:
         driver_archives, args.driver_manifest,
         expected=driver_contract.get("driver_artifact") if driver_contract else None)
     static_verifier = args.static_verifier.resolve(strict=True) if args.static_verifier else None
+    if args.phase_a_amfi and static_verifier is None:
+        raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
     if static_verifier is not None:
         actual_verifier_sha = sha256_file(static_verifier)
         if not args.static_verifier_sha256 or actual_verifier_sha != args.static_verifier_sha256:
