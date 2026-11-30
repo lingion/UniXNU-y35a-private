@@ -1768,6 +1768,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DATA_RUN_ID/artifacts" > "$RUNNER_TEMP/combined-data-artifacts.json"
           SYSTEM_SHA="$(jq -r '.headSha' "$RUNNER_TEMP/combined-system-run.json")"
           DATA_SHA="$(jq -r '.headSha' "$RUNNER_TEMP/combined-data-run.json")"
+          test "$SYSTEM_SHA" = "$DATA_SHA"
           SYSTEM_ARTIFACT_NAME="y35a-system-root-apfs-control-$SYSTEM_RUN_ID"
           DATA_ARTIFACT_NAME="y35a-ios12-data-seed-$DATA_RUN_ID"
           SYSTEM_MATCHES="$(jq -c --arg name "$SYSTEM_ARTIFACT_NAME" --arg run "$SYSTEM_RUN_ID" --arg sha "$SYSTEM_SHA" --arg branch "$EXPECTED_BRANCH" '

@@ -1,8 +1,17 @@
 from pathlib import Path
+import importlib.util
+import json
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location(
+    "build_y35a_combined_root_control",
+    ROOT / "scripts/ci/build_y35a_combined_root_control.py",
+)
+MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC.loader is not None
+SPEC.loader.exec_module(MODULE)
 
 
 class CombinedRootControlContractTest(unittest.TestCase):
@@ -15,6 +24,53 @@ class CombinedRootControlContractTest(unittest.TestCase):
             '"emmc_fallback_bound": False',
         ):
             self.assertIn(field, source)
+
+    def test_gpt_apfs_relation_rejects_missing_parent_or_wrong_store(self):
+        relation = {
+            "partition_map_type": "GPT",
+            "filesystem_type": "apfs",
+            "whole_disk": "disk6",
+            "expected_whole_disk": "disk6",
+            "volume_parent_whole_disk": "disk6",
+            "volume_device": "disk6s1",
+            "physical_stores": ["disk6s1"],
+            "store_partition": "disk6s1",
+        }
+        valid = {"gpt_apfs": relation}
+        self.assertEqual(
+            MODULE.validate_combined_gpt_apfs_relation(valid)["store_partition"],
+            "disk6s1",
+        )
+        broken = json.loads(json.dumps(valid))
+        broken["gpt_apfs"]["volume_parent_whole_disk"] = "disk7"
+        with self.assertRaisesRegex(ValueError, "inconsistent disk identities"):
+            MODULE.validate_combined_gpt_apfs_relation(broken)
+
+        broken = json.loads(json.dumps(valid))
+        broken["gpt_apfs"]["physical_stores"] = ["disk7s1"]
+        with self.assertRaisesRegex(ValueError, "physical store"):
+            MODULE.validate_combined_gpt_apfs_relation(broken)
+
+    def test_offline_qualification_rejects_any_upgrade_field(self):
+        qualification = {
+            "combined_offline_only": True,
+            "bootable": False,
+            "device_ready": False,
+            "runtime_qualified": False,
+            "device_run_allowed": False,
+            "y35a_board_qualified": False,
+            "root_mount_bound": False,
+            "emmc_fallback_bound": False,
+            "physical_card_binding": "pending",
+        }
+        MODULE.validate_offline_qualification({"qualification": qualification})
+        for field in qualification:
+            broken = {"qualification": dict(qualification)}
+            broken["qualification"][field] = True
+            with self.subTest(field=field), self.assertRaisesRegex(
+                ValueError, "complete offline qualification"
+            ):
+                MODULE.validate_offline_qualification(broken)
 
     def test_workflow_has_same_run_consumer_after_both_producers(self):
         workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()

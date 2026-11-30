@@ -32,6 +32,195 @@ _UUID_RE = re.compile(
     r"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-"
     r"[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"
 )
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _require_sha256(value: object, label: str) -> str:
+    if not isinstance(value, str) or not _SHA256_RE.fullmatch(value):
+        raise ValueError(f"{label} must be a lowercase SHA-256")
+    return value
+
+
+def _producer_manifest_sha_is_allowed(report_sha: str, contract: dict) -> bool:
+    current_sha = contract["_current_manifest_sha256"]
+    if report_sha == current_sha:
+        return True
+    allowed = contract.get("allowed_producer_manifest_sha256", [])
+    if not isinstance(allowed, list) or any(
+        not isinstance(value, str) or not _SHA256_RE.fullmatch(value)
+        for value in allowed
+    ):
+        raise ValueError("combined contract has malformed producer manifest allowlist")
+    return report_sha in allowed
+
+
+def _validate_producer_report_identity(
+    report: dict,
+    run: dict,
+    *,
+    report_label: str,
+    expected_builder_path: str,
+    expected_contract_kind: str,
+    contract_path: Path,
+    contract: dict,
+) -> dict:
+    builder = report.get("builder")
+    report_contract = report.get("contract")
+    if not isinstance(builder, dict) or not isinstance(report_contract, dict):
+        raise ValueError(f"{report_label} report lacks builder or contract identity")
+    builder_path = ROOT / expected_builder_path
+    if (builder.get("path") != expected_builder_path
+            or not builder_path.is_file()
+            or builder.get("sha256") != sha256(builder_path)
+            or not re.fullmatch(r"[0-9a-f]{40}", str(builder.get("commit", "")))
+            or builder.get("commit") != run.get("headSha")):
+        raise ValueError(f"{report_label} report builder identity does not match its producer run")
+    contract_relative = contract_path.relative_to(ROOT).as_posix()
+    if (report_contract.get("path") != contract_relative
+            or report_contract.get("kind") != expected_contract_kind
+            or not _SHA256_RE.fullmatch(str(report_contract.get("sha256", "")))):
+        raise ValueError(f"{report_label} report contract identity is malformed")
+    if not _producer_manifest_sha_is_allowed(report_contract["sha256"], contract):
+        raise ValueError(
+            f"{report_label} producer manifest SHA is stale and is not explicitly permitted"
+        )
+    return {
+        "path": builder.get("path"),
+        "sha256": builder.get("sha256"),
+        "commit": builder.get("commit"),
+        "contract_path": report_contract.get("path"),
+        "contract_sha256": report_contract.get("sha256"),
+        "contract_kind": report_contract.get("kind"),
+    }
+
+
+def validate_producer_lineage(
+    system_report: dict,
+    data_report: dict,
+    system_run: dict,
+    data_run: dict,
+    system_binding: dict,
+    data_binding: dict,
+    *,
+    expected_branch: str,
+    contract_path: Path,
+    contract: dict,
+    current_manifest: dict,
+) -> dict:
+    """Validate the two producer reports without binding them to this consumer SHA.
+
+    The System and Data jobs may have been produced by an earlier commit when the
+    producer implementation and relevant manifest are unchanged.  They must,
+    however, be one coherent producer pair with identical run SHA and source
+    System lineage.  The combined consumer's own builder commit is recorded
+    separately and is intentionally not compared with this producer SHA.
+    """
+    producer_contract = dict(current_manifest)
+    producer_contract["_current_manifest_sha256"] = sha256(contract_path)
+    if "allowed_producer_manifest_sha256" in contract:
+        producer_contract["allowed_producer_manifest_sha256"] = contract[
+            "allowed_producer_manifest_sha256"
+        ]
+    system_builder = _validate_producer_report_identity(
+        system_report, system_run,
+        report_label="System",
+        expected_builder_path="scripts/ci/build_y35a_system_apfs_control.py",
+        expected_contract_kind="offline-system-root-apfs-control",
+        contract_path=contract_path,
+        contract=producer_contract,
+    )
+    data_builder = _validate_producer_report_identity(
+        data_report, data_run,
+        report_label="Data",
+        expected_builder_path="scripts/ci/build_y35a_data_apfs_seed.py",
+        expected_contract_kind="offline-ios12-data-apfs-seed",
+        contract_path=contract_path,
+        contract=producer_contract,
+    )
+    producer_sha = system_binding.get("head_sha")
+    if (producer_sha != data_binding.get("head_sha")
+            or producer_sha != system_run.get("headSha")
+            or producer_sha != data_run.get("headSha")):
+        raise ValueError("System and Data producers must bind the same head SHA")
+    if (system_binding.get("head_branch") != expected_branch
+            or data_binding.get("head_branch") != expected_branch
+            or system_binding.get("head_branch") != data_binding.get("head_branch")):
+        raise ValueError("System and Data producers must bind the same expected branch")
+
+    system_origin = system_report.get("source_system_artifact")
+    data_origin = data_report.get("source_system_artifact")
+    if not isinstance(system_origin, dict) or not isinstance(data_origin, dict):
+        raise ValueError("System and Data reports lack their common System source binding")
+    for field in ("run_id", "head_sha", "artifact_id", "artifact_name", "artifact_digest"):
+        if data_origin.get(field) != system_origin.get(field):
+            raise ValueError(f"Data seed source binding differs from System source: {field}")
+    if (system_report.get("source_system_image_sha256")
+            != data_origin.get("system_image_sha256")
+            or system_report.get("source_system_report_sha256")
+            != data_origin.get("source_report_sha256")):
+        raise ValueError("System and Data reports do not share the same System source report")
+    for label, value in (
+        ("System source image SHA-256", system_report.get("source_system_image_sha256")),
+        ("System source report SHA-256", system_report.get("source_system_report_sha256")),
+        ("System lineage image SHA-256", system_origin.get("system_image_sha256")),
+        ("System lineage report SHA-256", system_origin.get("source_report_sha256")),
+    ):
+        _require_sha256(value, label)
+    source_tree_sha = system_report.get("source_system_tree_sha256")
+    data_source_tree_sha = data_report.get("source_tree_sha256")
+    for label, value in (
+        ("System source tree SHA-256", source_tree_sha),
+        ("Data source tree SHA-256", data_source_tree_sha),
+        ("System target tree SHA-256", system_report.get("target_tree_sha256")),
+        ("Data target tree SHA-256", data_report.get("target_tree_sha256")),
+    ):
+        _require_sha256(value, label)
+    return {
+        "producer_head_sha": producer_sha,
+        "producer_head_branch": expected_branch,
+        "system_builder": system_builder,
+        "data_builder": data_builder,
+        "source_system_artifact": dict(system_origin),
+        "source_system_report_sha256": system_report["source_system_report_sha256"],
+        "source_system_image_sha256": system_report["source_system_image_sha256"],
+        "source_system_tree_sha256": source_tree_sha,
+        "data_source_path": data_report.get("source_path"),
+        "data_source_tree_sha256": data_source_tree_sha,
+    }
+
+
+def _input_file_binding(path: Path) -> dict:
+    return {"path": path.name, "bytes": path.stat().st_size, "sha256": sha256(path)}
+
+
+def _validate_input_sidecars(
+    report: dict,
+    image: Path,
+    report_path: Path,
+    tree_path: Path,
+    checksums_path: Path,
+    tree: dict,
+) -> dict:
+    tree_contract = report.get("tree_metadata_manifest")
+    if not isinstance(tree_contract, dict):
+        raise ValueError("producer report lacks tree metadata sidecar identity")
+    if (tree_contract.get("path") != tree_path.name
+            or tree_contract.get("bytes") != tree_path.stat().st_size
+            or tree_contract.get("sha256") != sha256(tree_path)
+            or tree.get("tree_sha256") != report.get("target_tree_sha256")):
+        raise ValueError("producer tree metadata sidecar does not match its report")
+    binding_path = report_path.with_name(report_path.name + ".binding.json")
+    return {
+        "image": _input_file_binding(image),
+        "report": _input_file_binding(report_path),
+        "report_binding": _input_file_binding(binding_path),
+        "tree_metadata": {
+            **_input_file_binding(tree_path),
+            "tree_sha256": tree.get("tree_sha256"),
+            "entries_sha256": tree_contract.get("entries_sha256"),
+        },
+        "checksums": _input_file_binding(checksums_path),
+    }
 
 
 def validate_combined_contract(contract: dict) -> dict:
@@ -417,6 +606,7 @@ def build_combined_image(system_image: Path, system_report_path: Path,
                           data_artifact_id: int, data_artifact_digest: str,
                           expected_branch: str, builder_commit: str,
                           contract: dict, contract_path: Path,
+                          producer_contracts: dict,
                           system_checksums: Path, data_checksums: Path,
                           output: Path) -> dict:
     normalized = validate_combined_contract(contract)
@@ -446,16 +636,14 @@ def build_combined_image(system_image: Path, system_report_path: Path,
     if (data_report.get("qualification", {}).get("bootable") is not False
             or data_report.get("qualification", {}).get("device_run_allowed") is not False):
         raise ValueError("combined inputs must remain unqualified")
-    system_origin = system_report.get("source_system_artifact")
-    data_origin = data_report.get("source_system_artifact")
-    if not isinstance(system_origin, dict) or not isinstance(data_origin, dict):
-        raise ValueError("System and Data reports lack their common source binding")
-    for field in ("run_id", "head_sha", "artifact_id", "artifact_name", "artifact_digest"):
-        if data_origin.get(field) != system_origin.get(field):
-            raise ValueError(f"Data seed source binding differs from System source: {field}")
-    if (system_report.get("source_system_image_sha256")
-            != data_origin.get("system_image_sha256")):
-        raise ValueError("Data seed and System control do not use the same System image")
+    producer_lineage = validate_producer_lineage(
+        system_report, data_report, system_run, data_run,
+        system_binding, data_binding,
+        expected_branch=expected_branch,
+        contract_path=contract_path,
+        contract=contract,
+        current_manifest=producer_contracts,
+    )
     if (system_report.get("target_image", {}).get("sha256") != sha256(system_image)
             or data_report.get("target_image", {}).get("sha256") != sha256(data_image)):
         raise ValueError("combined input image bytes differ from their reports")
@@ -472,6 +660,14 @@ def build_combined_image(system_image: Path, system_report_path: Path,
         data_image.parent, data_checksums,
         {data_image.name, data_report_path.name,
          data_tree_path.name, data_report_path.name + ".binding.json"},
+    )
+    system_inputs = _validate_input_sidecars(
+        system_report, system_image, system_report_path, system_tree_path,
+        system_checksums, system_tree,
+    )
+    data_inputs = _validate_input_sidecars(
+        data_report, data_image, data_report_path, data_tree_path,
+        data_checksums, data_tree,
     )
     if output.exists():
         raise ValueError(f"refusing to overwrite combined image: {output}")
@@ -652,6 +848,8 @@ def build_combined_image(system_image: Path, system_report_path: Path,
                          "sha256": sha256(contract_path), "kind": contract["kind"]},
             "system_artifact": system_binding,
             "data_artifact": data_binding,
+            "producer_lineage": producer_lineage,
+            "input_provenance": {"system": system_inputs, "data": data_inputs},
             "system_image_sha256": sha256(system_image),
             "data_image_sha256": sha256(data_image),
             "source_tree_sha256": system_report.get("target_tree_sha256"),
@@ -662,7 +860,7 @@ def build_combined_image(system_image: Path, system_report_path: Path,
                          "container_reference": container_ref,
                          "container_uuid": combined_container.get("APFSContainerUUID"),
                          "physical_stores": store_ids},
-            "shared_container_relation": shared_relation,
+            "shared_container_relation": {**shared_relation, "store_partition": store_partition},
             "volumes": {
                 "system": {"name": normalized["system_volume_name"],
                             "device": target_system_info.get("DeviceIdentifier"),
@@ -749,6 +947,7 @@ def main() -> int:
         data_artifact_digest=args.data_artifact_digest,
         expected_branch=args.expected_branch, builder_commit=args.builder_commit,
         contract=manifest["combined_system_data_apfs"], contract_path=manifest_path,
+        producer_contracts=manifest,
         system_checksums=args.system_checksums, data_checksums=args.data_checksums,
         output=args.output,
     )
