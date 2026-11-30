@@ -990,3 +990,23 @@
 - 证据：Actions run `46309331776`, job `system-root-apfs-control`, step `Resolve exact System-source run and artifact`; its log shows source run `46308405333`, artifact ID `15329290729`, digest `sha256:d530d9a116e3367b76f1174b1e2005c6b8a577efc6d5863b152efaedbab048c5`, and the failing predicate required a `system-root-apfs-control` success in the source run. `46308405333` instead has a successful `package` job that uploaded that exact artifact.
 - 自动化入口：`.github/workflows/y35a-ci-package.yml` source-run resolvers and `tests/test_y35a_system_apfs_control.py` / `tests/test_y35a_data_apfs_seed.py` workflow-contract checks.
 - 下一次触发：Any workflow step that consumes a source artifact from another run; assert that the required successful job is the artifact's producer job, not the current consumer stage.
+
+## L-2026-11-30-12 Native source checkout must not depend on a shell credential prompt
+
+- 现象：Native run `46325738524` failed in `Fetch native input sources` while cloning the public pinned `apple-oss-distributions/Libc` commit. The runner stopped with `could not read Username for 'https://github.com': Device not configured`; XNU header generation, native input preparation and the kernel build did not run.
+- 根因：The workflow used a shell `git clone` for a public dependency whose hosted-runner transport unexpectedly entered Git's credential path. The dependency itself is public and the exact commit is reachable through the GitHub API.
+- 影响：The run produced no new kernel or native input artifact. This is a source-transport failure, not evidence against the XNU source, driver bundle or prelink candidate.
+- 正确做法：Use `actions/checkout` with the exact Libc commit and `persist-credentials: false`, then bind the checked-out path into `prepare_native_inputs.py`. Keep the commit pin and fail closed if the checkout identity differs.
+- 证据：Actions run `46325738524`, job `native-build`, step `Fetch native input sources`; GitHub API commit lookup for `899a3b2d52d95d75e05fb286a5e64975ec3de757` returned the requested commit.
+- 自动化入口：`.github/workflows/unixnu-native-build.yml` Libc checkout step and native input preparation path.
+- 下一次触发：Any native dependency fetched from a hosted runner with shell Git when `actions/checkout` can provide the same immutable commit.
+
+## L-2026-11-30-13 Prelink ABI must be source-bound before a prelink diagnostic
+
+- 现象：The native kernel has empty prelink placeholder segments, while the pinned XnuPrelink emitter requires `_kalloc_sparse_prelink_index_version` and optionally `_native_prelink_security_init_version` with value `1`. No current R208 source contract bound those symbols.
+- 根因：The native XNU link and the prelink consumer had no explicit ABI handoff. A successful native build alone could not establish that the emitter's sparse-index and early-security-init inputs existed in the linked kernel.
+- 影响：A prelink attempt without the ABI gate would fail late or, worse, be treated as an unrelated geometry failure. It could not be consumed as a root or boot artifact.
+- 正确做法：Apply the exact `native-y35a-prelink-abi-v1.patch` to XNU 4903, bind its SHA and both exported symbols in the fallback-v3 manifest and source provenance, require the symbols in the candidate static verifier, and run the pinned XnuPrelink emitter in a separate Actions-only diagnostic workflow against the exact native artifact and pinned 16G102 IPSW.
+- 证据：Pinned XnuPrelink revision `f876e3ee62e18fc06653dd75ed7dafcfb3950ac0` `emit_prelink.py` checks both ABI words; XNU 4903 `osfmk/kern/kalloc.c` is the exact source anchor; the new contract and workflow are in the current topic changes.
+- 自动化入口：`patches/xnu/native-y35a-prelink-abi-v1.patch`, fallback-v3 manifests, `scripts/ci/verify_r208_fallback_v3_source.py`, `scripts/ci/verify_r208_native_kernel.py`, and `.github/workflows/y35a-prelink-diagnostic.yml`.
+- 下一次触发：Any native kernel sent to XnuPrelink or another prelink consumer; require source patch, linked symbol presence, ABI value and exact kernel/KernelCache provenance first.

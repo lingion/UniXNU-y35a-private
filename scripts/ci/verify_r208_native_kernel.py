@@ -233,6 +233,16 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
             build_profile.get("y35a_storage_fallback") is True
             or fallback_macro in build_profile.get("other_cflags", [])):
         raise ValueError("fallback build macro is enabled without the fallback-v3 source patch")
+    applied_patches = provenance.get("staging", {}).get("applied_patches", [])
+    prelink_relative = "patches/xnu/native-y35a-prelink-abi-v1.patch"
+    prelink_suffix = "/" + prelink_relative
+    prelink_patch = next((item for item in applied_patches
+                          if str(item.get("path", "")).replace("\\", "/").endswith(
+                              (prelink_relative, prelink_suffix))), None)
+    prelink_symbols = {
+        "_kalloc_sparse_prelink_index_version",
+        "_native_prelink_security_init_version",
+    }
     if not provenance.get("staged_inputs", {}).get("source_tree_after_compatibility_sha256"):
         raise ValueError("final staged source tree hash is missing")
     if staged_source_path != Path(provenance.get("run_root", ""), "src").resolve(strict=True):
@@ -350,6 +360,14 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         if result.returncode:
             raise ValueError(result.stderr.strip() or "xcrun nm failed")
         nm_symbols = set(result.stdout.splitlines())
+    if prelink_patch is not None:
+        patch_sha = prelink_patch.get("sha256")
+        if patch_sha != "fe4b68b54befca09ba5ccf2fed7a643d273c502a45c74e8c711834f8e08265e4":
+            raise ValueError("prelink ABI patch has an unexpected SHA-256")
+        missing_prelink = sorted(prelink_symbols - nm_symbols)
+        if missing_prelink:
+            raise ValueError("final kernel is missing prelink ABI symbols: "
+                             + ", ".join(missing_prelink))
     if isinstance(drivers, list):
         symbol_results = []
         for driver in drivers:
@@ -378,6 +396,8 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         "driver_archive_sha256": archive_expected,
         "driver_symbols": symbol_results,
         "missing_driver_symbols": [],
+        "prelink_abi": ({"version": 1, "symbols": sorted(prelink_symbols),
+                         "missing_symbols": []} if prelink_patch is not None else None),
         "native_steps": {name: steps[name]["status"] for name in ("installhdrs", "build")},
         "staged_source_sha256": provenance["staged_inputs"]["source_tree_after_compatibility_sha256"],
     }

@@ -37,6 +37,16 @@
     "libplatform": "26a76f6563c7bf6472159b772349ff1ca599f8fb",
     "llvm": "58c46bae21181fb4240cf964461bea738d96d50e"
   },
+  "prelink_abi": {
+    "version": 1,
+    "symbols": [
+      "_kalloc_sparse_prelink_index_version",
+      "_native_prelink_security_init_version"
+    ],
+    "patch": "patches/xnu/native-y35a-prelink-abi-v1.patch",
+    "patch_sha256": "fe4b68b54befca09ba5ccf2fed7a643d273c502a45c74e8c711834f8e08265e4",
+    "status": "source-bound-native-gate"
+  },
   "patches": [
     {
       "order": 0,
@@ -67,6 +77,12 @@
       "path": "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch",
       "sha256": "01c105678d3c959a868bafb774cbded77bde3e5b01b31fd4f34db845e7a5cf25",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 5,
+      "path": "patches/xnu/native-y35a-prelink-abi-v1.patch",
+      "sha256": "fe4b68b54befca09ba5ccf2fed7a643d273c502a45c74e8c711834f8e08265e4",
+      "target_tree": "xnu-source"
     }
   ],
   "schema": 1,
@@ -78,6 +94,6 @@
   "source_diff": null,
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "8cfd9e10b9b27c4846d0cc67bac9003905c839960411b23b9fd50b24c810e688"
+    "sha256": "f23a338c54d13851b4daf4927849fc2e40bea3b84dadf95ec4552203ad862d44"
   }
 }

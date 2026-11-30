@@ -1,0 +1,23 @@
+--- a/osfmk/kern/kalloc.c
++++ b/osfmk/kern/kalloc.c
+@@ -89,10 +89,20 @@
+ #define KALLOC_MAP_SIZE_MIN  (16 * 1024 * 1024)
+ #define KALLOC_MAP_SIZE_MAX  (128 * 1024 * 1024)
+ vm_map_t kalloc_map;
+ vm_size_t kalloc_max;
+ vm_size_t kalloc_max_prerounded;
+ vm_size_t kalloc_kernmap_size;  /* size of kallocs that can come from kernel map */
+
++/*
++ * NativePrelink consumes these exported, read-only ABI words before it
++ * writes the sparse prelink index and the optional early security-init
++ * metadata.  They are deliberately volatile and used so the linker cannot
++ * fold or dead-strip the values from the native kernel.
++ */
++__attribute__((used, visibility("default")))
++const volatile uint32_t kalloc_sparse_prelink_index_version = 1;
++__attribute__((used, visibility("default")))
++const volatile uint32_t native_prelink_security_init_version = 1;
+
+ /* how many times we couldn't allocate out of kalloc_map and fell back to kernel_map */
+ unsigned long kalloc_fallback_count;

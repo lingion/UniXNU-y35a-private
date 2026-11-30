@@ -81,7 +81,7 @@ jobs:
       - name: Test native build and input contracts
         env:
           UNIXNU_XNU_SOURCE: ${{ runner.temp }}/xnu
-        run: python -m unittest -v tests/test_native_xnu_build_contract.py tests/test_ci_native_build_gate.py tests/test_r208_native_kernel_gate.py
+        run: python -m unittest -v tests/test_native_xnu_build_contract.py tests/test_ci_native_build_gate.py tests/test_r208_native_kernel_gate.py tests/test_y35a_prelink_abi_contract.py
       - name: Fetch native input sources
         run: |
           git clone --filter=blob:none --no-checkout https://github.com/apple-oss-distributions/AvailabilityVersions.git "$RUNNER_TEMP/AvailabilityVersions"
@@ -96,9 +96,14 @@ jobs:
           git clone --filter=blob:none --no-checkout https://github.com/llvm/llvm-project.git "$RUNNER_TEMP/llvm-project"
           git -C "$RUNNER_TEMP/llvm-project" fetch --depth=1 origin 58c46bae21181fb4240cf964461bea738d96d50e
           git -C "$RUNNER_TEMP/llvm-project" checkout --detach 58c46bae21181fb4240cf964461bea738d96d50e
-          git clone --filter=blob:none --no-checkout https://github.com/apple-oss-distributions/Libc.git "$RUNNER_TEMP/Libc"
-          git -C "$RUNNER_TEMP/Libc" fetch --depth=1 origin 899a3b2d52d95d75e05fb286a5e64975ec3de757
-          git -C "$RUNNER_TEMP/Libc" checkout --detach 899a3b2d52d95d75e05fb286a5e64975ec3de757
+      - name: Fetch pinned Libc source with Actions checkout
+        uses: actions/checkout@v4
+        with:
+          repository: apple-oss-distributions/Libc
+          ref: 899a3b2d52d95d75e05fb286a5e64975ec3de757
+          path: .ci-inputs/Libc
+          fetch-depth: 1
+          persist-credentials: false
       - name: Download hash-bound R208 driver archive
         env:
           GH_TOKEN: ${{ github.token }}
@@ -320,7 +325,7 @@ jobs:
             --libdispatch-source "$RUNNER_TEMP/libdispatch" \
             --libplatform-source "$RUNNER_TEMP/libplatform" \
             --llvm-source "$RUNNER_TEMP/llvm-project" \
-            --libc-source "$RUNNER_TEMP/Libc" \
+            --libc-source "$GITHUB_WORKSPACE/.ci-inputs/Libc" \
             --repo-root "$GITHUB_WORKSPACE" \
             --developer-dir "$DEVELOPER_DIR" \
             --iphoneos-sdk "$(xcrun --sdk iphoneos --show-sdk-path)" \

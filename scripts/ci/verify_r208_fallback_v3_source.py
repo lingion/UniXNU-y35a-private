@@ -59,6 +59,22 @@ def main() -> int:
     if provenance_patches != patches:
         raise SystemExit("fallback-v3 ordered patch list differs from source provenance")
 
+    expected_prelink = manifest.get("prelink_abi")
+    if not isinstance(expected_prelink, dict):
+        raise SystemExit("fallback-v3 manifest lacks the prelink ABI contract")
+    if provenance.get("prelink_abi") != expected_prelink:
+        raise SystemExit("fallback-v3 prelink ABI contract differs from source provenance")
+    prelink_patch = next(
+        (item for item in patches if item["path"] == expected_prelink.get("patch")), None)
+    if (prelink_patch is None
+            or prelink_patch.get("sha256") != expected_prelink.get("patch_sha256")
+            or expected_prelink.get("version") != 1
+            or expected_prelink.get("symbols") != [
+                "_kalloc_sparse_prelink_index_version",
+                "_native_prelink_security_init_version",
+            ]):
+        raise SystemExit("fallback-v3 prelink ABI is not bound to its ordered patch")
+
     candidate = manifest.get("fallback_candidate", {})
     candidate_path = candidate.get("path")
     if candidate_path != "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch":
@@ -111,6 +127,12 @@ def main() -> int:
                 "Y35A TF root failed without emmc-boot-uuid"):
             if required not in iokit:
                 raise SystemExit(f"patched IOKitBSDInit.cpp lacks required behavior: {required}")
+        kalloc = (checkout / "osfmk/kern/kalloc.c").read_text()
+        for required in (
+                "kalloc_sparse_prelink_index_version = 1",
+                "native_prelink_security_init_version = 1"):
+            if required not in kalloc:
+                raise SystemExit(f"patched kalloc.c lacks required prelink ABI: {required}")
 
     print(json.dumps({
         "ok": True,

@@ -251,13 +251,29 @@
       "path": "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch",
       "sha256": "01c105678d3c959a868bafb774cbded77bde3e5b01b31fd4f34db845e7a5cf25",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 5,
+      "path": "patches/xnu/native-y35a-prelink-abi-v1.patch",
+      "sha256": "fe4b68b54befca09ba5ccf2fed7a643d273c502a45c74e8c711834f8e08265e4",
+      "target_tree": "xnu-source"
     }
   ],
+  "prelink_abi": {
+    "version": 1,
+    "symbols": [
+      "_kalloc_sparse_prelink_index_version",
+      "_native_prelink_security_init_version"
+    ],
+    "patch": "patches/xnu/native-y35a-prelink-abi-v1.patch",
+    "patch_sha256": "fe4b68b54befca09ba5ccf2fed7a643d273c502a45c74e8c711834f8e08265e4",
+    "status": "source-bound-native-gate"
+  },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "398ddef225e206fae0968a7ebbabbde73a7efb0da732c2ec1835ef891594d633",
+  "source_provenance_sha256": "da93646f4ecccc6d536e8314c418655a291953d00bb4633d324fe2c854c067e2",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "8cfd9e10b9b27c4846d0cc67bac9003905c839960411b23b9fd50b24c810e688"
+    "sha256": "f23a338c54d13851b4daf4927849fc2e40bea3b84dadf95ec4552203ad862d44"
   }
 }

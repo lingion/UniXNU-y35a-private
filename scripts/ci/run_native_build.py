@@ -102,6 +102,9 @@ def validate_native_provenance(manifest: dict, repo_root: Path) -> dict:
     }
     if source_provenance.get("native_input_commits") != commit_map:
         raise SystemExit("native input commits differ from source provenance")
+    expected_prelink = manifest.get("prelink_abi")
+    if expected_prelink is not None and source_provenance.get("prelink_abi") != expected_prelink:
+        raise SystemExit("prelink ABI contract differs from source provenance")
     static_contract = manifest.get("static_verification", {})
     static_path = resolve(repo_root, static_contract.get("script"))
     if (source_provenance.get("static_verification", {}).get("script")
