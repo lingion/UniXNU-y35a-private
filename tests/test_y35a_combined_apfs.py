@@ -149,11 +149,12 @@ class CombinedApfsContractTest(unittest.TestCase):
             "scripts/ci/build_y35a_system_apfs_control.py",
             "offline-system-root-apfs-control", "f" * 64, "1" * 64,
         )
+        data_run_sha = "9" * 40
         data = report(
             "scripts/ci/build_y35a_data_apfs_seed.py",
             "offline-ios12-data-apfs-seed", "2" * 64, "3" * 64,
         )
-        data_run_sha = "9" * 40
+        data["builder"]["commit"] = data_run_sha
         system_run = {"headSha": producer_sha}
         data_run = {"headSha": data_run_sha}
         binding = {
