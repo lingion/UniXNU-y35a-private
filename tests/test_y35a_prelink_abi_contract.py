@@ -75,6 +75,16 @@ class Y35APrelinkAbiContractTests(unittest.TestCase):
         self.assertIn("validate_native_artifact(", workflow)
         self.assertIn("ci/native-build-manifest.r208-fallback-v3.json", workflow)
 
+    def test_prelink_mode_is_exclusive_and_flattens_exact_artifact_contents(self):
+        workflow = PACKAGE_WORKFLOW.read_text()
+        self.assertIn("Reject unrelated package modes for prelink diagnostic", workflow)
+        self.assertIn('prelink-diagnostic cannot be combined with $field', workflow)
+        self.assertIn("merge-multiple: true", workflow)
+        self.assertIn('OUTPUT_ROOT="$RUNNER_TEMP/y35a-prelink-artifacts"', workflow)
+        self.assertIn('> "$OUTPUT_ROOT/dispatch-inputs.json"', workflow)
+        self.assertIn('path: ${{ runner.temp }}/y35a-prelink-artifacts', workflow)
+        self.assertIn("if-no-files-found: error", workflow)
+
     def test_diagnostic_report_binds_native_artifact_and_stays_unqualified(self):
         runner = PRELINK_RUNNER.read_text()
         for field in (

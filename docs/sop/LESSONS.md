@@ -1040,3 +1040,23 @@
 - 证据：The attempted `gh workflow run .github/workflows/y35a-prelink-diagnostic.yml --repo lingion/UniXNU-y35a-private --ref codex/unixnu-ci-package-v2` returned HTTP 404; no Actions run was created. The corrective implementation integrates the mode into `.github/workflows/y35a-ci-package.yml` without adding a 26th workflow-dispatch input.
 - 自动化入口：`tests/test_y35a_prelink_abi_contract.py` and the `validate` job in `.github/workflows/y35a-ci-package.yml`.
 - 下一次触发：Any new workflow-dispatch definition that exists only on a non-default branch; first dispatch through an already registered workflow or land the new workflow on the default branch.
+
+## L-2026-11-30-17 Downloading an artifact by ID creates a named subdirectory
+
+- 现象：Prelink consumer run `46336214868` downloaded the correct native artifact ID `15340490019` and verified its API digest, then failed with `FileNotFoundError` for `$RUNNER_TEMP/native-kernel/kernel-artifact.json`.
+- 根因：`actions/download-artifact@v4` was called with `artifact-ids` and default `merge-multiple: false`; it extracted the single artifact under `$RUNNER_TEMP/native-kernel/unixnu-kernel-46335116288/`, so the validator's root path did not match the actual download layout.
+- 影响：The kernel bytes and artifact digest were correct, but internal `kernel-artifact.json`/plan/provenance validation did not run and prelink was skipped. The run produced no artifact.
+- 正确做法：When a consumer expects one exact artifact's files at the destination root, set `merge-multiple: true` and keep the artifact ID/run/digest checks before download; then validate the downloaded files and their internal manifest hashes.
+- 证据：Actions run `46336214868`, step `Download exact native kernel artifact` logs show `Starting download .../native-kernel/unixnu-kernel-46335116288`; the following step failed opening `/native-kernel/kernel-artifact.json`. Artifact API bound ID `15340490019` and digest `sha256:a68d2908af4526b19b78a8323485584c6bb85d1454462d92abb621cf3eae8a2f` to run `46335116288` and SHA `0506d427309aeebf5d184a88f55384ff7def2539`.
+- 自动化入口：`tests/test_y35a_prelink_abi_contract.py` and `merge-multiple: true` in `.github/workflows/y35a-ci-package.yml`.
+- 下一次触发：Any `download-artifact` consumer that addresses a file relative to `path`; assert the extraction root layout before calling the consumer.
+
+## L-2026-11-30-18 Initialize diagnostic artifacts before fallible input stages
+
+- 现象：The failed prelink consumer run `46336214868` had an `if: always()` upload step, but GitHub's artifact API returned no artifact for that run.
+- 根因：The upload path was created only inside `run_y35a_prelink.py`, which executes after artifact validation/download, IPSW download and external tool checkout. An earlier failure left the upload path absent; `if-no-files-found: warn` then completed without an artifact.
+- 影响：The run's original workflow logs preserved the FileNotFoundError, but the run did not publish a machine-readable input binding or diagnostic artifact for downstream review.
+- 正确做法：Create an artifact staging directory and exact input-binding JSON as the first job step, keep tool output in a child directory, and upload the staging directory with `if-no-files-found: error` under `if: always()`.
+- 证据：Actions run `46336214868` failed at `Verify native payload against the exact fallback-v3 manifest`; artifact API returned an empty artifact list despite the always-run upload step.
+- 自动化入口：`tests/test_y35a_prelink_abi_contract.py` and the prelink diagnostic initialization/upload steps in `.github/workflows/y35a-ci-package.yml`.
+- 下一次触发：Any workflow job whose failure evidence must be collected in an uploaded artifact; initialize its staging path before the first fallible step.
