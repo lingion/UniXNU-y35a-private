@@ -1030,3 +1030,13 @@
 - 证据：Read-only review of `.github/workflows/y35a-prelink-diagnostic.yml` and `scripts/ci/run_y35a_prelink.py` before any prelink dispatch; the pinned XnuPrelink emitter requires an early initializer to name a selected security extension.
 - 自动化入口：`tests/test_y35a_prelink_abi_contract.py`, `.github/workflows/y35a-prelink-diagnostic.yml`, and `scripts/ci/run_y35a_prelink.py`.
 - 下一次触发：Any cross-run consumer of a native kernel or any generated candidate whose sidecar controls qualification; bind exact source identity and validate output before publishing a success status.
+
+## L-2026-11-30-16 A new workflow_dispatch entry must exist on the default branch
+
+- 现象：Dispatching the newly added `.github/workflows/y35a-prelink-diagnostic.yml` from the topic branch returned HTTP 404 before GitHub created a run.
+- 根因：GitHub workflow dispatch can only target a workflow definition registered on the repository default branch; adding the file only to a topic branch does not make it dispatchable there.
+- 影响：No prelink diagnostic job ran and no output artifact was produced; treating the workflow file or a successful unrelated package validation as evidence would misstate progress.
+- 正确做法：For topic-only workflows, route the diagnostic through an existing default-branch-registered workflow using an existing typed input as an explicit mode selector. Keep mode-specific jobs and outputs isolated, enforce exact source/run/artifact bindings, and contract-test both the mode route and the normal package path.
+- 证据：The attempted `gh workflow run .github/workflows/y35a-prelink-diagnostic.yml --repo lingion/UniXNU-y35a-private --ref codex/unixnu-ci-package-v2` returned HTTP 404; no Actions run was created. The corrective implementation integrates the mode into `.github/workflows/y35a-ci-package.yml` without adding a 26th workflow-dispatch input.
+- 自动化入口：`tests/test_y35a_prelink_abi_contract.py` and the `validate` job in `.github/workflows/y35a-ci-package.yml`.
+- 下一次触发：Any new workflow-dispatch definition that exists only on a non-default branch; first dispatch through an already registered workflow or land the new workflow on the default branch.

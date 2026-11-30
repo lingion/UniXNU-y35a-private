@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PATCH = ROOT / "patches/xnu/native-y35a-prelink-abi-v1.patch"
 MANIFEST = ROOT / "ci/native-build-manifest.r208-fallback-v3.json"
 PROVENANCE = ROOT / "ci/native-source-provenance.r208-fallback-v3.json"
-PRELINK_WORKFLOW = ROOT / ".github/workflows/y35a-prelink-diagnostic.yml"
+PACKAGE_WORKFLOW = ROOT / ".github/workflows/y35a-ci-package.yml"
 PRELINK_RUNNER = ROOT / "scripts/ci/run_y35a_prelink.py"
 
 
@@ -45,26 +45,35 @@ class Y35APrelinkAbiContractTests(unittest.TestCase):
         self.assertIn("const volatile uint32_t native_prelink_security_init_version = 1;", patch)
 
     def test_prelink_workflow_rejects_native_artifacts_from_another_commit(self):
-        workflow = PRELINK_WORKFLOW.read_text()
-        self.assertIn("ref: ${{ github.sha }}", workflow)
-        self.assertIn("PACKAGE_SOURCE_SHA: ${{ github.sha }}", workflow)
+        workflow = PACKAGE_WORKFLOW.read_text()
+        self.assertIn("ref: ${{ needs.validate.outputs.package_source_sha }}", workflow)
+        self.assertIn("PACKAGE_SOURCE_SHA: ${{ needs.validate.outputs.package_source_sha }}", workflow)
         self.assertIn('test "$NATIVE_SHA" = "$PACKAGE_SOURCE_SHA"', workflow)
         self.assertIn('and .headSha == $sha', workflow)
 
     def test_prelink_tool_checkout_is_pinned_and_uses_actions_checkout(self):
-        workflow = PRELINK_WORKFLOW.read_text()
+        workflow = PACKAGE_WORKFLOW.read_text()
         self.assertIn("repository: UniXNU/XnuPrelink", workflow)
         self.assertIn("ref: f876e3ee62e18fc06653dd75ed7dafcfb3950ac0", workflow)
         self.assertNotIn("git clone", workflow)
 
     def test_prelink_workflow_selects_every_requested_root(self):
-        workflow = PRELINK_WORKFLOW.read_text()
+        workflow = PACKAGE_WORKFLOW.read_text()
         for root in (
                 "com.apple.driver.AppleARMPlatform",
                 "com.apple.driver.AppleMobileFileIntegrity",
                 "com.apple.filesystems.apfs"):
             self.assertIn(f"--root {root}", workflow)
         self.assertIn("--early-security-init com.apple.driver.AppleMobileFileIntegrity=", workflow)
+
+    def test_prelink_dispatch_uses_an_existing_input_and_validates_internal_provenance(self):
+        workflow = PACKAGE_WORKFLOW.read_text()
+        self.assertIn("inputs.native_manifest_path == 'prelink-diagnostic'", workflow)
+        self.assertIn("native_manifest_path: ${{ inputs.native_manifest_path == 'prelink-diagnostic'", workflow)
+        self.assertIn("prelink-diagnostic:\n    needs: validate", workflow)
+        self.assertIn("inputs.native_manifest_path != 'prelink-diagnostic'", workflow)
+        self.assertIn("validate_native_artifact(", workflow)
+        self.assertIn("ci/native-build-manifest.r208-fallback-v3.json", workflow)
 
     def test_diagnostic_report_binds_native_artifact_and_stays_unqualified(self):
         runner = PRELINK_RUNNER.read_text()
