@@ -1,6 +1,6 @@
 --- a/libkern/OSKextLib.cpp
 +++ b/libkern/OSKextLib.cpp
-@@ -43,6 +43,18 @@
+@@ -43,9 +43,20 @@
  *********************************************************************/
  kern_return_t
  OSKextLoadKextWithIdentifier(const char * bundle_id)
@@ -32,7 +32,7 @@
  #if SYSV_SHM
  extern void sysv_shm_lock_init(void);
  #endif
-@@ -409,6 +411,48 @@
+@@ -409,6 +411,44 @@
  /* hook called after root is mounted XXX temporary hack */
  void (*mountroot_post_hook)(void);
  void (*unmountroot_pre_hook)(void);
