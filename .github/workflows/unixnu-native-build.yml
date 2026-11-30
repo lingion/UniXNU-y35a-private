@@ -81,7 +81,7 @@ jobs:
       - name: Test native build and input contracts
         env:
           UNIXNU_XNU_SOURCE: ${{ runner.temp }}/xnu
-        run: python -m unittest -v tests/test_native_xnu_build_contract.py tests/test_ci_native_build_gate.py tests/test_r208_native_kernel_gate.py tests/test_y35a_prelink_abi_contract.py tests/test_y35a_phase_a_amfi_contract.py tests/test_native_source_pin_audit.py
+        run: python -m unittest -v tests/test_native_xnu_build_contract.py tests/test_ci_native_build_gate.py tests/test_r208_native_kernel_gate.py tests/test_y35a_prelink_abi_contract.py tests/test_y35a_phase_a_amfi_contract.py tests/test_y35a_apfs_preroot_source_contract.py tests/test_native_source_pin_audit.py
       - name: Fetch native input sources
         run: |
           git clone --filter=blob:none --no-checkout https://github.com/apple-oss-distributions/AvailabilityVersions.git "$RUNNER_TEMP/AvailabilityVersions"

@@ -55,6 +55,8 @@ on:
       - 'patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch'
       - 'patches/xnu/native-y35a-prelink-abi-v1.patch'
       - 'patches/xnu/native-y35a-phase-a-amfi-pid1.patch'
+      - 'patches/xnu/native-y35a-apfs-preroot-provider-v1.patch'
+      - 'scripts/ci/verify_apfs_preroot_source.py'
       - 'scripts/y35a/verify_r208_tf_apfs_package_contract.py'
       - 'tests/test_ci_y35a_package.py'
       - 'tests/test_native_pack.py'
@@ -128,6 +130,8 @@ on:
       - 'patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch'
       - 'patches/xnu/native-y35a-prelink-abi-v1.patch'
       - 'patches/xnu/native-y35a-phase-a-amfi-pid1.patch'
+      - 'patches/xnu/native-y35a-apfs-preroot-provider-v1.patch'
+      - 'scripts/ci/verify_apfs_preroot_source.py'
       - 'scripts/y35a/verify_r208_tf_apfs_package_contract.py'
       - 'tests/test_ci_y35a_package.py'
       - 'tests/test_native_pack.py'
@@ -337,7 +341,7 @@ jobs:
               -r ci/requirements-prelink.txt
           fi
       - name: Test package contracts
-        run: python -m unittest -v tests/test_ci_y35a_package.py tests/test_ci_native_input_prep.py tests/test_r208_storage_abi_contract.py tests/test_r208_tf_apfs_package_contract.py tests/test_y35a_tf_apfs_image.py tests/test_y35a_system_apfs_control.py tests/test_y35a_data_apfs_seed.py tests/test_y35a_combined_apfs.py tests/test_y35a_tf_emmc_root_fallback_v2_patch.py tests/test_y35a_tf_emmc_root_fallback_v3_patch.py tests/test_r208_native_kernel_gate.py tests/test_y35a_prelink_abi_contract.py tests/test_y35a_phase_a_amfi_contract.py tests/test_native_source_pin_audit.py tests/test_uncomplzss.py tests/test_native_pack.py tests/test_y35a_tf_root_boot_package.py
+        run: python -m unittest -v tests/test_ci_y35a_package.py tests/test_ci_native_input_prep.py tests/test_r208_storage_abi_contract.py tests/test_r208_tf_apfs_package_contract.py tests/test_y35a_tf_apfs_image.py tests/test_y35a_system_apfs_control.py tests/test_y35a_data_apfs_seed.py tests/test_y35a_combined_apfs.py tests/test_y35a_tf_emmc_root_fallback_v2_patch.py tests/test_y35a_tf_emmc_root_fallback_v3_patch.py tests/test_r208_native_kernel_gate.py tests/test_y35a_prelink_abi_contract.py tests/test_y35a_phase_a_amfi_contract.py tests/test_y35a_apfs_preroot_source_contract.py tests/test_native_source_pin_audit.py tests/test_uncomplzss.py tests/test_native_pack.py tests/test_y35a_tf_root_boot_package.py
       - name: Resolve fallback v3 pins or apply the exact XNU source chain
         run: |
           set -euo pipefail
@@ -345,6 +349,11 @@ jobs:
             --manifest ci/native-build-manifest.r208-fallback-v3.json \
             --repo-root . | tee "$RUNNER_TEMP/fallback-v3-source-state.json"
           cat "$RUNNER_TEMP/fallback-v3-source-state.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate APFS pre-root source candidate
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/verify_apfs_preroot_source.py --repo-root .
+
       - name: Validate R208 TF/APFS device-package design contract
         run: |
           python3 scripts/y35a/verify_r208_tf_apfs_package_contract.py \

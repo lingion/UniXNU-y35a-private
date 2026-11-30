@@ -1,0 +1,87 @@
+--- a/libkern/OSKextLib.cpp
++++ b/libkern/OSKextLib.cpp
+@@ -43,6 +43,18 @@
+ *********************************************************************/
+ kern_return_t
+ OSKextLoadKextWithIdentifier(const char * bundle_id)
+ {
+ 	return OSKext::loadKextWithIdentifier(bundle_id);
+ }
++
++/*
++ * Pre-root callers cannot accept kOSKextReturnDeferred: the filesystem
++ * provider must be present before IOFindBSDRoot()/vfs_mountroot().
++ */
++kern_return_t
++OSKextLoadKextWithIdentifierNoDefer(const char * bundle_id)
++{
++	return OSKext::loadKextWithIdentifier(bundle_id, false, false,
++	    kOSKextExcludeNone, kOSKextExcludeAll, NULL);
++}
+ 
+ uint32_t OSKextGetLoadTagForIdentifier(const char * kextIdentifier);
+ /*********************************************************************
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -329,6 +329,8 @@
+ 
+ static void setconf(void);
+ 
++extern kern_return_t OSKextLoadKextWithIdentifierNoDefer(const char *identifier);
++
+ #if SYSV_SHM
+ extern void sysv_shm_lock_init(void);
+ #endif
+@@ -409,6 +411,48 @@
+ /* hook called after root is mounted XXX temporary hack */
+ void (*mountroot_post_hook)(void);
+ void (*unmountroot_pre_hook)(void);
++
++/*
++ * Y35A Phase-A candidate: load the APFS provider synchronously before BSD
++ * autoconfiguration selects the root device.  These fields are diagnostic
++ * witnesses only; they do not qualify a linked kernel or a device boot.
++ */
++volatile int native_apfs_preroot_load_status = -1;
++volatile uint32_t native_apfs_preroot_match_count = 0;
++volatile uint32_t native_apfs_preroot_root_capable = 0;
++volatile uintptr_t native_apfs_preroot_vfsops = 0;
++volatile uintptr_t native_apfs_preroot_mountroot = 0;
++volatile uint32_t native_apfs_preroot_vfsflags = 0;
++
++static void
++native_apfs_preroot_provider_load(void)
++{
++	native_apfs_preroot_load_status =
++	    OSKextLoadKextWithIdentifierNoDefer("com.apple.filesystems.apfs");
++
++	mount_list_lock();
++	for (struct vfstable *entry = vfsconf; entry; entry = entry->vfc_next) {
++		if (strncmp(entry->vfc_name, "apfs", MFSNAMELEN) != 0) {
++			continue;
++		}
++		native_apfs_preroot_match_count++;
++		native_apfs_preroot_vfsops = (uintptr_t)entry->vfc_vfsops;
++		native_apfs_preroot_mountroot = (uintptr_t)entry->vfc_mountroot;
++		native_apfs_preroot_vfsflags = (uint32_t)entry->vfc_vfsflags;
++	}
++	mount_list_unlock();
++	if (native_apfs_preroot_load_status == KERN_SUCCESS &&
++	    native_apfs_preroot_match_count == 1 &&
++	    native_apfs_preroot_vfsops != 0 &&
++	    (native_apfs_preroot_mountroot != 0 ||
++	     (native_apfs_preroot_vfsflags & VFC_VFSCANMOUNTROOT) != 0)) {
++		native_apfs_preroot_root_capable = 1;
++	}
++}
+ 
+ /*
+  * This function is called before IOKit initialization, so that globals
+@@ -723,6 +767,7 @@
+ 	/* Initialize the file systems. */
+ 	bsd_init_kprintf("calling vfsinit\n");
+ 	vfsinit();
++	native_apfs_preroot_provider_load();
+ 
+ #if CONFIG_PROC_UUID_POLICY
+ 	/* Initial proc_uuid_policy subsystem */
