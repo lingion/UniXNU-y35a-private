@@ -31,7 +31,8 @@ class ApfsPrerootSourceContractTest(unittest.TestCase):
             "kOSKextExcludeNone",
             "kOSKextExcludeAll",
             '"com.apple.filesystems.apfs"',
-            "entry->vfc_mountroot != NULL",
+            "entry->vfc_mountroot",
+            "native_apfs_preroot_mountroot != 0",
             "VFC_VFSCANMOUNTROOT",
         ):
             self.assertIn(needle, patch)

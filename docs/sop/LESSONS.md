@@ -1223,3 +1223,14 @@
 - 证据：Actions package run `46383903378`, job `package`, step `Build and verify RAM-boot package`, exact error at `scripts/ci/build_y35a_ci_package.py:368`; native run `46381654894` succeeded with all 23 job steps and artifact `unixnu-kernel-46381654894` ID `15359601792`, but its provenance static-verification object contained only status. Repair commit `cd8cac8c9cf8dcbbf3217528dd54956f670072bb` adds producer serialization and CI fixtures; its host validation `46386105087` is successful, while package/R208 CI remain in progress and new native verification is pending.
 - 自动化入口：`scripts/build-xnu-4903-native.py::_execute_run`, `scripts/ci/verify_r208_native_kernel.py`, and `tests/test_native_xnu_build_contract.py`.
 - 下一次触发：Any downstream package or prelink consumer that depends on structured fields emitted by a native static verifier; validate the exact producer artifact through its consumer, not only by checking the producer job conclusion.
+
+## L-2026-12-01-01 Keep source contract fixtures aligned with normalized witnesses
+
+- 现象：Package validation run `46465065778` ran 254 contract tests and failed only `test_wrapper_is_non_deferred_and_root_capability_is_checked`; the APFS pre-root source candidate itself was not applied because the test step stopped first.
+- 根因：The candidate records `entry->vfc_mountroot` and `entry->vfc_vfsflags` into normalized witness fields, then evaluates the complete condition once after unlocking the VFS list. The new fixture still asserted the old inline `entry->vfc_mountroot != NULL` expression.
+- 影响：A stale string assertion blocked the package source gate even though the intended non-deferred wrapper, pre-root placement, and root-capability logic were present in the candidate patch. No native build or device action occurred.
+- 错误做法：Assert an implementation-local expression after the implementation has deliberately normalized fields for a single post-lock decision.
+- 正确做法：Assert the producer field capture and the normalized success condition separately; keep negative fixtures for deferred loading, missing VFS operations, missing root capability, and post-root placement.
+- 证据：Actions run `46465065778`, validate job, `Test package contracts`, failure in `tests/test_y35a_apfs_preroot_source_contract.py::test_wrapper_is_non_deferred_and_root_capability_is_checked`.
+- 自动化入口：`tests/test_y35a_apfs_preroot_source_contract.py` and `scripts/ci/verify_apfs_preroot_source.py`.
+- 下一次触发：Any source gate that changes a direct field check into a normalized witness or post-lock aggregate check.
