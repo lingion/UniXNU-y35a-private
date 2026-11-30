@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import struct
 import subprocess
 import sys
@@ -189,6 +191,84 @@ def extract_kernelcache(ipsw: Path, config_path: Path, work: Path) -> tuple[Path
     }
 
 
+def audit_kernel_binding_closure(xnu_prelink: Path, kernel: Path, kernelcache: Path,
+                                 roots: list[str], slide: int = 0) -> dict:
+    """Inventory every unresolved/ambiguous kernel import before emitter stops at the first."""
+    module_path = xnu_prelink.resolve(strict=True) / "native_prelink.py"
+    spec = importlib.util.spec_from_file_location("y35a_pinned_native_prelink", module_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load pinned prelink planner: {module_path}")
+    planner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(planner)
+    native_data = kernel.resolve(strict=True).read_bytes()
+    original_data = kernelcache.resolve(strict=True).read_bytes()
+    native_image = planner.macho(native_data)
+    native_text = next((segment for segment in native_image["segments"]
+                        if segment["name"] == "__TEXT" and segment["size"] > 0), None)
+    if native_text is None:
+        raise RuntimeError("native kernel has no mapped __TEXT fallback segment for closure inventory")
+    unresolved: dict[tuple[int, tuple[str, ...], tuple[int, ...]], dict] = {}
+    original_unique = planner.unique_kernel_binding
+
+    def collect_binding(address, original_exports, native_by_name):
+        names = tuple(original_exports.get(address, []))
+        choices = tuple(sorted({candidate for name in names
+                                for candidate in native_by_name.get(name, set())}))
+        if len(choices) == 1:
+            return original_unique(address, original_exports, native_by_name)
+        key = (address, names, choices)
+        entry = unresolved.setdefault(key, {
+            "target_address": hex(address),
+            "original_symbols": list(names),
+            "native_candidates": [hex(candidate) for candidate in choices],
+            "resolution": "missing" if not choices else "ambiguous",
+            "occurrences": 0,
+        })
+        entry["occurrences"] += 1
+        # The placeholder only lets the read-only planner finish its inventory. It is
+        # never emitted or consumed; any unresolved entry rejects before the emitter.
+        return native_text["va"]
+
+    planner.unique_kernel_binding = collect_binding
+    planner_error = None
+    try:
+        planned = planner.plan(native_data, original_data, roots, slide)
+    except Exception as error:
+        planned = None
+        planner_error = f"{type(error).__name__}: {error}"
+    finally:
+        planner.unique_kernel_binding = original_unique
+    entries = sorted(unresolved.values(), key=lambda item: (item["target_address"], item["original_symbols"]))
+    selected_components = set()
+    if planned is not None:
+        selected_components.update(planned["components"])
+        selected_components.update(planned.get("codeless_components", []))
+    return {
+        "planner_revision": "f876e3ee62e18fc06653dd75ed7dafcfb3950ac0",
+        "roots": list(roots),
+        "slide": slide,
+        "inventory_complete": planned is not None,
+        "planner_error": planner_error,
+        "selected_components": planned["components"] if planned is not None else [],
+        "original_amfi_component_selected": (
+            "com.apple.driver.AppleMobileFileIntegrity" in selected_components
+            if planned is not None else None),
+        "kernel_interfaces": planned["kernel_interfaces"] if planned is not None else [],
+        "pointer_counts_with_unresolved_placeholders": (
+            planned["pointer_counts"] if planned is not None else None),
+        "unresolved_count": sum(item["resolution"] == "missing" for item in entries),
+        "ambiguous_count": sum(item["resolution"] == "ambiguous" for item in entries),
+        "unresolved_reference_count": sum(
+            item["occurrences"] for item in entries if item["resolution"] == "missing"),
+        "ambiguous_reference_count": sum(
+            item["occurrences"] for item in entries if item["resolution"] == "ambiguous"),
+        "unresolved_bindings": entries,
+        "placeholder_bindings_emitted": False,
+        "loadable": False,
+        "runtime_qualified": False,
+    }
+
+
 def run(args: argparse.Namespace) -> int:
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -196,13 +276,21 @@ def run(args: argparse.Namespace) -> int:
     report_path = output / "prelink-report.json"
     roots = args.root or [
         "com.apple.driver.AppleARMPlatform",
-        "com.apple.driver.AppleMobileFileIntegrity",
         "com.apple.filesystems.apfs",
     ]
     report = {
         "schema": 1,
         "status": "running",
         "candidate_kind": "offline-prelink-diagnostic",
+        "phase_a_amfi": {
+            "kind": "bounded-kernel-policy-hack",
+            "policy_name": "AMFI",
+            "allowed_pid": 1,
+            "allowed_request": 0x5A,
+            "original_amfi_kext_selected": False,
+            "vnode_signature_bypass": False,
+            "runtime_qualified": False,
+        },
         "qualification": {
             "bootable": False,
             "device_ready": False,
@@ -229,73 +317,98 @@ def run(args: argparse.Namespace) -> int:
         "log": log_path.name,
     }
     report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    work_dir: Path | None = None
     try:
-        with tempfile.TemporaryDirectory(prefix="y35a-prelink-", dir=output.parent) as temp:
-            work = Path(temp)
-            cache, cache_report = extract_kernelcache(args.ipsw.resolve(strict=True), args.config, work)
-            tool_root = args.xnu_prelink.resolve(strict=True)
-            emit = tool_root / "emit_prelink.py"
-            if not emit.is_file():
-                raise FileNotFoundError(f"pinned XnuPrelink emitter is missing: {emit}")
-            command = [
-                sys.executable,
-                str(emit),
-                "--kernel", str(args.kernel.resolve(strict=True)),
-                "--prelinked", str(cache),
-                "--slide", str(args.slide),
-                "--output", str(output / "y35a-prelinked-candidate.macho"),
-            ]
-            for root in roots:
-                command.extend(["--root", root])
-            for initializer in args.early_security_init:
-                command.extend(["--early-security-init", initializer])
-            env = dict(os.environ)
-            env["PYTHONPATH"] = str(tool_root)
-            result = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
+        work_dir = Path(tempfile.mkdtemp(prefix="y35a-prelink-", dir=output.parent))
+        cache, cache_report = extract_kernelcache(args.ipsw.resolve(strict=True), args.config, work_dir)
+        tool_root = args.xnu_prelink.resolve(strict=True)
+        binding_closure = audit_kernel_binding_closure(
+            tool_root, args.kernel, cache, roots, slide=args.slide,
+        )
+        report.update({
+            "native_kernel": {
+                "path": args.kernel.name,
+                "bytes": args.kernel.stat().st_size,
+                "sha256": sha256(args.kernel),
+            },
+            "kernelcache": cache_report,
+            "binding_closure": binding_closure,
+        })
+        report["phase_a_amfi"]["original_amfi_kext_selected"] = (
+            binding_closure["original_amfi_component_selected"])
+        report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        if not binding_closure["inventory_complete"]:
+            raise RuntimeError(
+                "prelink planner did not complete its dependency inventory; see prelink-report.json")
+        if binding_closure["original_amfi_component_selected"]:
+            raise RuntimeError(
+                "original AppleMobileFileIntegrity KEXT remains in the selected prelink closure")
+        if binding_closure["unresolved_count"] or binding_closure["ambiguous_count"]:
             log_path.write_text(
-                "COMMAND\n" + " ".join(command) + "\n\nSTDOUT\n" + result.stdout
-                + "\nSTDERR\n" + result.stderr
+                "PRELINK BINDING CLOSURE AUDIT\n"
+                + json.dumps(binding_closure, indent=2, sort_keys=True)
+                + "\n"
             )
-            report.update({
-                "native_kernel": {
-                    "path": args.kernel.name,
-                    "bytes": args.kernel.stat().st_size,
-                    "sha256": sha256(args.kernel),
-                },
-                "kernelcache": cache_report,
-                "command": command,
-                "exit_code": result.returncode,
-            })
-            report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
-            if result.returncode:
-                raise RuntimeError("XnuPrelink emitter failed; see prelink.log")
-            candidate = output / "y35a-prelinked-candidate.macho"
-            candidate_report_path = candidate.with_suffix(".json")
-            if not candidate.is_file() or not candidate_report_path.is_file():
-                raise FileNotFoundError("XnuPrelink emitter did not produce the candidate and its JSON report")
-            candidate_report = json.loads(candidate_report_path.read_text())
-            candidate_sha = sha256(candidate)
-            if (candidate_report.get("candidate_sha256") != candidate_sha
-                    or candidate_report.get("candidate_bytes") != candidate.stat().st_size
-                    or candidate_report.get("loadable") is not False
-                    or candidate_report.get("runtime_qualified") is not False):
-                raise ValueError("XnuPrelink candidate report does not bind the offline-only output")
-            report["prelink_candidate"] = {
-                "path": candidate.name,
-                "bytes": candidate.stat().st_size,
-                "sha256": candidate_sha,
-                "report_path": candidate_report_path.name,
-                "report_sha256": sha256(candidate_report_path),
-                "loadable": False,
-                "runtime_qualified": False,
-            }
-            report["candidate"] = {
-                "path": candidate.name,
-                "bytes": candidate.stat().st_size,
-                "sha256": candidate_sha,
-            }
-            report["status"] = "passed"
-            report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+            raise RuntimeError(
+                "prelink binding closure is incomplete; all unresolved targets are in "
+                "prelink-report.json"
+            )
+        emit = tool_root / "emit_prelink.py"
+        if not emit.is_file():
+            raise FileNotFoundError(f"pinned XnuPrelink emitter is missing: {emit}")
+        command = [
+            sys.executable,
+            str(emit),
+            "--kernel", str(args.kernel.resolve(strict=True)),
+            "--prelinked", str(cache),
+            "--slide", str(args.slide),
+            "--output", str(output / "y35a-prelinked-candidate.macho"),
+        ]
+        for root in roots:
+            command.extend(["--root", root])
+        for initializer in args.early_security_init:
+            command.extend(["--early-security-init", initializer])
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(tool_root)
+        result = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
+        log_path.write_text(
+            "COMMAND\n" + " ".join(command) + "\n\nSTDOUT\n" + result.stdout
+            + "\nSTDERR\n" + result.stderr
+        )
+        report.update({
+            "command": command,
+            "exit_code": result.returncode,
+        })
+        report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        if result.returncode:
+            raise RuntimeError("XnuPrelink emitter failed; see prelink.log")
+        candidate = output / "y35a-prelinked-candidate.macho"
+        candidate_report_path = candidate.with_suffix(".json")
+        if not candidate.is_file() or not candidate_report_path.is_file():
+            raise FileNotFoundError("XnuPrelink emitter did not produce the candidate and its JSON report")
+        candidate_report = json.loads(candidate_report_path.read_text())
+        candidate_sha = sha256(candidate)
+        if (candidate_report.get("candidate_sha256") != candidate_sha
+                or candidate_report.get("candidate_bytes") != candidate.stat().st_size
+                or candidate_report.get("loadable") is not False
+                or candidate_report.get("runtime_qualified") is not False):
+            raise ValueError("XnuPrelink candidate report does not bind the offline-only output")
+        report["prelink_candidate"] = {
+            "path": candidate.name,
+            "bytes": candidate.stat().st_size,
+            "sha256": candidate_sha,
+            "report_path": candidate_report_path.name,
+            "report_sha256": sha256(candidate_report_path),
+            "loadable": False,
+            "runtime_qualified": False,
+        }
+        report["candidate"] = {
+            "path": candidate.name,
+            "bytes": candidate.stat().st_size,
+            "sha256": candidate_sha,
+        }
+        report["status"] = "passed"
+        report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     except Exception as error:
         report["status"] = "failed"
         report["error"] = str(error)
@@ -303,6 +416,9 @@ def run(args: argparse.Namespace) -> int:
             log_path.write_text(f"Prelink diagnostic failed before tool completion: {error}\n")
         report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
         raise
+    finally:
+        if work_dir is not None:
+            shutil.rmtree(work_dir, ignore_errors=True)
     print(json.dumps(json.loads(report_path.read_text()), indent=2, sort_keys=True))
     return 0
 

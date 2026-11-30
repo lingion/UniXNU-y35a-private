@@ -33,6 +33,7 @@ on:
       - 'scripts/ci/prepare_native_inputs.py'
       - 'scripts/ci/patch_xnu_host_tools.py'
       - 'scripts/ci/run_native_build.py'
+      - 'scripts/ci/audit_native_source_pins.py'
       - 'scripts/ci/run_y35a_prelink.py'
       - 'scripts/unixnu/complzss.py'
       - 'tools/uncomplzss.py'
@@ -53,6 +54,7 @@ on:
       - 'patches/xnu/native-y35a-tf-emmc-root-fallback-v2.patch'
       - 'patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch'
       - 'patches/xnu/native-y35a-prelink-abi-v1.patch'
+      - 'patches/xnu/native-y35a-phase-a-amfi-pid1.patch'
       - 'scripts/y35a/verify_r208_tf_apfs_package_contract.py'
       - 'tests/test_ci_y35a_package.py'
       - 'tests/test_native_pack.py'
@@ -65,6 +67,8 @@ on:
       - 'tests/test_y35a_tf_emmc_root_fallback_v3_patch.py'
       - 'tests/test_r208_native_kernel_gate.py'
       - 'tests/test_y35a_prelink_abi_contract.py'
+      - 'tests/test_y35a_phase_a_amfi_contract.py'
+      - 'tests/test_native_source_pin_audit.py'
       - 'tests/test_uncomplzss.py'
       - 'tests/test_y35a_system_apfs_control.py'
       - 'tests/test_y35a_data_apfs_seed.py'
@@ -102,6 +106,7 @@ on:
       - 'scripts/ci/prepare_native_inputs.py'
       - 'scripts/ci/patch_xnu_host_tools.py'
       - 'scripts/ci/run_native_build.py'
+      - 'scripts/ci/audit_native_source_pins.py'
       - 'scripts/ci/run_y35a_prelink.py'
       - 'scripts/unixnu/complzss.py'
       - 'tools/uncomplzss.py'
@@ -122,6 +127,7 @@ on:
       - 'patches/xnu/native-y35a-tf-emmc-root-fallback-v2.patch'
       - 'patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch'
       - 'patches/xnu/native-y35a-prelink-abi-v1.patch'
+      - 'patches/xnu/native-y35a-phase-a-amfi-pid1.patch'
       - 'scripts/y35a/verify_r208_tf_apfs_package_contract.py'
       - 'tests/test_ci_y35a_package.py'
       - 'tests/test_native_pack.py'
@@ -134,6 +140,8 @@ on:
       - 'tests/test_y35a_tf_emmc_root_fallback_v3_patch.py'
       - 'tests/test_r208_native_kernel_gate.py'
       - 'tests/test_y35a_prelink_abi_contract.py'
+      - 'tests/test_y35a_phase_a_amfi_contract.py'
+      - 'tests/test_native_source_pin_audit.py'
       - 'tests/test_uncomplzss.py'
       - 'tests/test_y35a_system_apfs_control.py'
       - 'tests/test_y35a_data_apfs_seed.py'
@@ -319,9 +327,14 @@ jobs:
             --no-build-isolation --no-deps --require-hashes \
             -r ci/requirements-prelink.txt
       - name: Test package contracts
-        run: python -m unittest -v tests/test_ci_y35a_package.py tests/test_ci_native_input_prep.py tests/test_r208_storage_abi_contract.py tests/test_r208_tf_apfs_package_contract.py tests/test_y35a_tf_apfs_image.py tests/test_y35a_system_apfs_control.py tests/test_y35a_data_apfs_seed.py tests/test_y35a_combined_apfs.py tests/test_y35a_tf_emmc_root_fallback_v2_patch.py tests/test_y35a_tf_emmc_root_fallback_v3_patch.py tests/test_r208_native_kernel_gate.py tests/test_y35a_prelink_abi_contract.py tests/test_uncomplzss.py tests/test_native_pack.py tests/test_y35a_tf_root_boot_package.py
-      - name: Verify fallback v3 patch chain applies to exact XNU source
-        run: python scripts/ci/verify_r208_fallback_v3_source.py --manifest ci/native-build-manifest.r208-fallback-v3.json --repo-root .
+        run: python -m unittest -v tests/test_ci_y35a_package.py tests/test_ci_native_input_prep.py tests/test_r208_storage_abi_contract.py tests/test_r208_tf_apfs_package_contract.py tests/test_y35a_tf_apfs_image.py tests/test_y35a_system_apfs_control.py tests/test_y35a_data_apfs_seed.py tests/test_y35a_combined_apfs.py tests/test_y35a_tf_emmc_root_fallback_v2_patch.py tests/test_y35a_tf_emmc_root_fallback_v3_patch.py tests/test_r208_native_kernel_gate.py tests/test_y35a_prelink_abi_contract.py tests/test_y35a_phase_a_amfi_contract.py tests/test_native_source_pin_audit.py tests/test_uncomplzss.py tests/test_native_pack.py tests/test_y35a_tf_root_boot_package.py
+      - name: Resolve fallback v3 pins or apply the exact XNU source chain
+        run: |
+          set -euo pipefail
+          python scripts/ci/verify_r208_fallback_v3_source.py \
+            --manifest ci/native-build-manifest.r208-fallback-v3.json \
+            --repo-root . | tee "$RUNNER_TEMP/fallback-v3-source-state.json"
+          cat "$RUNNER_TEMP/fallback-v3-source-state.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Validate R208 TF/APFS device-package design contract
         run: |
           python3 scripts/y35a/verify_r208_tf_apfs_package_contract.py \
@@ -1124,9 +1137,7 @@ jobs:
             --native-artifact-id "$EXPECTED_ARTIFACT_ID" \
             --native-artifact-digest "$EXPECTED_ARTIFACT_DIGEST" \
             --root com.apple.driver.AppleARMPlatform \
-            --root com.apple.driver.AppleMobileFileIntegrity \
             --root com.apple.filesystems.apfs \
-            --early-security-init com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0 \
             --output "$RUNNER_TEMP/y35a-prelink-artifacts/output"
           REPORT="$RUNNER_TEMP/y35a-prelink-artifacts/output/prelink-report.json"
           CANDIDATE_REPORT="$RUNNER_TEMP/y35a-prelink-artifacts/output/y35a-prelinked-candidate.json"
@@ -1148,6 +1159,16 @@ jobs:
             and .qualification.root_mount_bound == false
             and .qualification.card_binding.status == "pending"
             and .qualification.emmc_fallback_bound == false
+            and .phase_a_amfi.kind == "bounded-kernel-policy-hack"
+            and .phase_a_amfi.original_amfi_kext_selected == false
+            and .phase_a_amfi.runtime_qualified == false
+            and .binding_closure.unresolved_count == 0
+            and .binding_closure.ambiguous_count == 0
+            and .binding_closure.inventory_complete == true
+            and .binding_closure.placeholder_bindings_emitted == false
+            and .binding_closure.original_amfi_component_selected == false
+            and (.xnu_prelink.roots | index("com.apple.driver.AppleMobileFileIntegrity") | not)
+            and (.xnu_prelink.early_security_init | length == 0)
             and .prelink_candidate.loadable == false
             and .prelink_candidate.runtime_qualified == false
           ' "$REPORT" > /dev/null

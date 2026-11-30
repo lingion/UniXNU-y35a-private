@@ -87,12 +87,15 @@ class Y35APrelinkAbiContractTests(unittest.TestCase):
 
     def test_prelink_workflow_selects_every_requested_root(self):
         workflow = PACKAGE_WORKFLOW.read_text()
+        prelink_job = workflow.split("  prelink-diagnostic:", 1)[1].split("  tf-apfs-intermediate:", 1)[0]
         for root in (
                 "com.apple.driver.AppleARMPlatform",
-                "com.apple.driver.AppleMobileFileIntegrity",
                 "com.apple.filesystems.apfs"):
             self.assertIn(f"--root {root}", workflow)
-        self.assertIn("--early-security-init com.apple.driver.AppleMobileFileIntegrity=", workflow)
+        self.assertNotIn("com.apple.driver.AppleMobileFileIntegrity", prelink_job)
+        self.assertNotIn("--early-security-init", prelink_job)
+        self.assertIn('"phase_a_amfi": {', PRELINK_RUNNER.read_text())
+        self.assertIn('"original_amfi_kext_selected": False', PRELINK_RUNNER.read_text())
 
     def test_prelink_dispatch_uses_an_existing_input_and_validates_internal_provenance(self):
         workflow = PACKAGE_WORKFLOW.read_text()
