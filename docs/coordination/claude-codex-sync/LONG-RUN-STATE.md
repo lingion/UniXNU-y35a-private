@@ -1,3 +1,9 @@
+## Current handoff — 2026-11-30T03:01:05Z
+
+Latest validation is package run `46343642925` on code SHA `a7d41e82ea3f8bd0d59abaaeadfcfbf79f3fecde`: 232 contracts passed with 3 expected skips, hash-pinned LZSS install passed, fallback-v3 exact-source apply passed. It was push validation only; no prelink/package execution or artifact. Dispatch a native `execute=true` build on the final branch tip and then prelink against its exact same-SHA artifact.
+
+The stock boot named by the user exists at the exact mobile path and matches the tracked repository file, size 67,108,864 and SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; prior TF/APFS CI already extracted its QCDT. No need to recreate the input. Keep the repo PUBLIC, device operations/persistent writes closed, `device_run_allowed=false`, and D1/D2/D3 NOT_MET.
+
 ## 2026-11-29 R208 exact native-to-TF diagnostic chain
 
 The current public topic `63bad1178bcaac744579d4762480dc92839593f8` now has a successful exact-source native kernel, package producer, stock-QCDT TF/APFS intermediate and external-root diagnostic consumer. Native run `46317437468` produced kernel SHA `1e8c20e7e82ea7967d598872559542b2769bcbb483be7a2fbd82188d70cd89f2` in artifact `15332842190` (`sha256:6fc7ab98af832ea82a034c5df225c1cc64a39e551c2b3da77d6b5695b7a6b2b7`). Package producer `46318835566` produced root-tree artifact `15333077194` (`sha256:e5023989ac1b435c6fd2c86e66f02abf16e57d8098cac811091f2b39fd123200`).
@@ -1256,6 +1262,14 @@ Prelink consumer `46336214868` verified run/branch/SHA/artifact API metadata and
 Run `46334176795` remains a separate successful TF external-root diagnostic: artifact `15338848200`, digest `sha256:1b7a258a24ef9666116f9b681f41970bf487da99c060d311382805ae13b9b73e`; image SHA `936ba9349b06f4b6a7b89e440fd9276c503adf6ed95d9139f7bf70512a42b789`. It remains bootable=false, root selection unverified and eMMC fallback unavailable.
 
 Next: commit/push the correction and require Actions validation on the final exact SHA; run one `execute=true` native build on that SHA; dispatch prelink with the matching kernel artifact. Then use XNU `494ffe1c29d37ca720c37328feb83069c9641b67` to add APFS load/register before `vfs_mountroot()`. Data mount, TF binding and eMMC root UUID/fallback remain unverified. No device or persistent-write action; D1/D2/D3 remain NOT_MET.
+
+## 2026-11-30T03:01:05Z superseding current prelink stage
+
+Candidate `a7d41e82ea3f8bd0d59abaaeadfcfbf79f3fecde` contains the legacy `complzss` decoder path, SHA-pinned requirements, the known 16G102 ARM64 cache identity, and fail-closed Mach-O/fat-slice checks. Actions run `46343642925` passed validation: 232 contract tests, 3 expected skips, pinned dependency install, exact fallback-v3 patch apply and TF/APFS design contract. The run had no prelink/package/TF execution and no artifact; it is not proof of actual IPSW decoding.
+
+The mobile stock boot path identified by the user is present and was read-only verified at 67,108,864 bytes / SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`. The tracked Git copy is byte-identity-bound by the same hash; prior CI run `46323458287` consumed it and extracted stock QCDT. Do not restart stock-boot intake or treat the file as missing.
+
+After the documentation/status push, build one native kernel on the exact resulting branch tip and dispatch prelink with its exact artifact/run/SHA. Keep the repo PUBLIC, all project validation in Actions, and device/persistent-write actions closed. D1/D2/D3 remain NOT_MET.
 
 ## 2026-11-30T02:00:38Z current queue: prelink path fix contract-green
 

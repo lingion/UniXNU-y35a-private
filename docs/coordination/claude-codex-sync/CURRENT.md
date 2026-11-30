@@ -1,3 +1,9 @@
+## Current handoff — 2026-11-30T03:01:05Z
+
+Topic code commit `a7d41e82ea3f8bd0d59abaaeadfcfbf79f3fecde` passed GitHub Actions package validation run `46343642925`: 232 tests passed, 3 expected skips, the pinned LZSS dependency installed, exact fallback-v3 source apply passed, and the TF/APFS design gate passed. The push run skipped prelink/package/TF execution and emitted no artifacts. The next action after this status sync is one same-tip fallback-v3 native execute, followed by prelink dispatch using that exact artifact.
+
+The user-identified mobile `stock-boot.img` exists and matches the tracked Git copy at 67,108,864 bytes / SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`. Actions already consume the tracked copy. Keep the repository PUBLIC. Do not operate the device or write TF/persistent storage; `device_run_allowed=false`, D1/D2/D3 NOT_MET.
+
 ## 2026-11-29 R208 native, stock-QCDT and TF external-root diagnostic closure
 
 Current topic HEAD is `63bad1178bcaac744579d4762480dc92839593f8`, repository PUBLIC. GitHub Actions produced a successful exact-source native kernel in run `46317437468`: kernel SHA-256 `1e8c20e7e82ea7967d598872559542b2769bcbb483be7a2fbd82188d70cd89f2`, artifact `15332842190`, digest `sha256:6fc7ab98af832ea82a034c5df225c1cc64a39e551c2b3da77d6b5695b7a6b2b7`. The linked input is one `libQcomStorage.a` bundle with both QcomSdcard and QcomSdcc roles.
@@ -1514,3 +1520,13 @@ The prelink artifact path/staging repair was pushed in commit `e4b899b`, followe
 The earlier native run `46335116288` and prelink failure `46336214868` remain bound to older SHA `0506d42`; the latter failed only because artifact files were nested under the artifact-name subfolder. Do not reuse its kernel for current SHA.
 
 Next: run one native `execute=true` build on the resulting final source SHA, then dispatch prelink against that exact run/artifact. The actual prelink mode repair has not yet been exercised. APFS provider/root mount, `/private/var`, card binding and eMMC UUID/fallback remain unverified.
+
+## 2026-11-30T03:01:05Z superseding prelink decoder state
+
+Topic commit `a7d41e82ea3f8bd0d59abaaeadfcfbf79f3fecde` fixes the failure in prelink run `46339562208`: iOS 12.4.1/16G102 uses a legacy `complzss` LZSS payload, while the old consumer sent all payloads to the LZFSE decoder. It adds hash-pinned `lzss==0.3`/setuptools build requirements, format selection, output/header/checksum validation, bounded ARM64 Mach-O selection, and the exact 16G102 decompressed-cache byte/SHA contract.
+
+Package validation `46343642925` completed success on that exact SHA: decoder dependencies installed, 232 contract tests passed with 3 expected skips, exact fallback-v3 source apply passed, and the TF/APFS design contract passed. This push run skipped prelink, package and TF/APFS execution and produced no artifacts; real IPSW decode and macOS dependency installation remain pending.
+
+The user-identified mobile stock boot exists at `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img`; exact-path read-only checks found 67,108,864 bytes and SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`. The tracked copy has identical size and SHA, and prior Actions run `46323458287` consumed that tracked path to extract the stock QCDT. Do not treat this asset as missing or rebuild it.
+
+Next: after this status snapshot is pushed, run fallback-v3 native execute on the resulting branch tip, then dispatch prelink against that exact same-SHA native artifact. Repository remains PUBLIC; do not operate the device, TF, USB or persistent storage. `device_run_allowed=false`; D1/D2/D3 remain NOT_MET.

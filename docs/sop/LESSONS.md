@@ -1060,3 +1060,15 @@
 - 证据：Actions run `46336214868` failed at `Verify native payload against the exact fallback-v3 manifest`; artifact API returned an empty artifact list despite the always-run upload step.
 - 自动化入口：`tests/test_y35a_prelink_abi_contract.py` and the prelink diagnostic initialization/upload steps in `.github/workflows/y35a-ci-package.yml`.
 - 下一次触发：Any workflow job whose failure evidence must be collected in an uploaded artifact; initialize its staging path before the first fallible step.
+
+## L-2026-11-30-19 iOS 12.4.1 KernelCache is not necessarily LZFSE
+
+- 现象：Prelink run `46339562208` validated and downloaded the exact native artifact, then failed when `compression_tool -decode -a lzfse` returned `ERROR: decode failed (stream mode)` on the pinned iOS 12.4.1 / 16G102 KernelCache payload.
+- 根因：The consumer treated every IM4P KernelCache as LZFSE. The 16G102 payload uses Apple's legacy `complzss` header and LZSS stream; the repository's existing `tools/uncomplzss.py` and `docs/board/pivot-ios12.md` record that format and decoder.
+- 影响：No prelink candidate was generated. The diagnostics upload exists, but the failed run does not provide evidence that the candidate can be emitted or loaded.
+- 错误做法：Calling the LZFSE decoder without inspecting the payload magic, or accepting decompression based only on successful exit without checking the header's declared size and Adler-32.
+- 正确做法：Select the decoder by magic; pin the `lzss` source and build backend by SHA; validate the `complzss` header, version, reserved bytes, decoded length and Adler-32; then validate the ARM64 Mach-O header, fat-table ranges/non-overlap, CPU type and known 16G102 output size/SHA before passing it to XnuPrelink.
+- 证据：Run `46339562208`, prelink job, `Run pinned XnuPrelink against the exact native kernel`; repository files `tools/uncomplzss.py`, `docs/board/pivot-ios12.md`, `tests/ios12-prelink/test_ios12_prelink.py`, and `evidence/y35a-20261102/ios12-prelink-roundtrip-20261105.json`.
+- 自动化入口：`scripts/unixnu/complzss.py`, `scripts/ci/run_y35a_prelink.py`, `ci/requirements-prelink*.txt`, `ci/y35a-ci-package-manifest.json`, `tests/test_uncomplzss.py`, `tests/test_y35a_prelink_abi_contract.py`, and the validation/prelink jobs in `.github/workflows/y35a-ci-package.yml`.
+- 验证边界：Actions run `46343642925` passed 232 contract tests (3 expected skips), the pinned dependency install, exact fallback-v3 source apply and TF/APFS design gate. The push run skipped prelink execution and produced no artifact, so real IPSW decoding, macOS dependency installation and candidate generation remain unverified.
+- 下一次触发：Every prelink consumer update or 16G102 KernelCache input change; require an exact-SHA native artifact and an actual macOS prelink workflow_dispatch before claiming decode or candidate success.

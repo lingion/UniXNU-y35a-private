@@ -1,29 +1,24 @@
 # UniXNU Y35A state
 
-Updated: 2026-11-30T02:00:38Z
+Updated: 2026-11-30T03:01:05Z
 Goal: iOS 12.4.1 on vivo Y35A to launchd, interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
-Active branch: `codex/unixnu-ci-package-v2`; latest pushed SHA `35c7bd63b47ac41795233a6967fa28179589495b`.
-Repository: PUBLIC; it must remain PUBLIC.
+Branch: `codex/unixnu-ci-package-v2`; validated code commit `a7d41e82ea3f8bd0d59abaaeadfcfbf79f3fecde`.
+Repository: PUBLIC; keep it PUBLIC.
 Device: not queried or operated; `device_run_allowed=false`; persistent writes: none.
-All UniXNU builds, tests, gates and packages run only in GitHub Actions. `/Volumes/Mobile` is forbidden.
+All UniXNU builds, tests, gates and packages run only in GitHub Actions.
+`/Volumes/Mobile` is readable for exact user-identified existing assets; no broad scan or write.
 
-## Latest CI
+## Latest result
 
-- Package validation `46335019723` and host validation `46335019737` passed on `0506d42`.
-- Native execute `46335116288` succeeded on the same SHA; kernel SHA `d04eacf2b4f500e1ffe2ffdb43f767ae62dc170c9a9341aaa468ac1626396688`; artifact `15340490019`, digest `sha256:a68d2908af4526b19b78a8323485584c6bb85d1454462d92abb621cf3eae8a2f`.
-- TF/APFS intermediate `46333713824` produced artifact `15339196805`, digest `sha256:e1ca61d8df97351bee0d494a54f1291f9a5664e45a187906d94ffa249d788940`.
-- External-root consumer `46334176795` produced diagnostic artifact `15338848200`, digest `sha256:1b7a258a24ef9666116f9b681f41970bf487da99c060d311382805ae13b9b73e`; it remains `bootable=false`, root selection unverified, card binding pending, eMMC fallback unavailable.
-- Prelink consumer `46336214868` failed after exact API binding/download: artifact contents were nested under `native-kernel/unixnu-kernel-46335116288/`, but the validator expected the artifact root. No prelink candidate or artifact was produced.
-- Repair commits `e4b899b` and `35c7bd6` add flattened artifact extraction, early evidence staging, mode exclusion and a job-scoped combined-image assertion. Package validation `46337755500` passed on exact SHA `35c7bd6` (215 contract tests, exact XNU fallback-v3 apply and TF/APFS design gate); host validation `46337755606` passed. Push event correctly skipped prelink and native jobs; the repair still needs a prelink workflow_dispatch and current-SHA native build.
+- CI validation run `46343642925` completed success on exact code SHA `a7d41e82ea3f8bd0d59abaaeadfcfbf79f3fecde`.
+- The hash-pinned `setuptools==72.2.0` wheel and `lzss==0.3` source built and installed on Ubuntu/Python 3.12. Contract suite: 232 tests passed, 3 expected skips. Exact fallback-v3 XNU apply gate and TF/APFS design gate passed.
+- This was a push validation only. `prelink-diagnostic`, `package`, TF/APFS and other execution jobs were skipped; artifact API returned zero artifacts. It did not test the decoder on the pinned IPSW or macOS runner.
+- The source failure is confirmed by run `46339562208`: the prelink consumer sent the 16G102 `complzss` payload to `compression_tool -decode -a lzfse`, which failed with `ERROR: decode failed (stream mode)`.
+- The exact mobile source `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img` is 67,108,864 bytes and hashes to `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; the tracked Git copy has the same size and SHA. Existing Actions already consume the tracked path and extract stock QCDT; no asset re-creation is needed.
 
-## Current gates
+## Current gates and next actions
 
-- Prelink artifact extraction/evidence staging and mode-exclusion changes are committed and host/package-contract validated. Actual prelink consumption has not yet rerun; current SHA does not have a bound native artifact.
-- XNU 4903 exact-source review: `vfsinit()` precedes `vfs_mountroot()` and the static VFS table has no APFS provider. `mountroot_post_hook` runs after root mount and PID 1 bootstrap; it cannot provide APFS root mounting.
-- APFS prelink/load/register, linked root selection, launchd-before `/private/var` mount, TF card binding, eMMC APFS root UUID/fallback remain unverified. No Y35A launchd or SpringBoard evidence exists.
-
-## Next (maximum three actions)
-
-1. Run one `execute=true` native build on the final source SHA, and verify its kernel artifact contract and unified storage archive.
-2. Dispatch prelink against that exact run/artifact and inspect report/log; fix any source/tool geometry failure through Actions.
-3. Use the pinned XNU source contract to implement APFS load/register before `vfs_mountroot()` and validate it in Actions.
+- Prelink now selects LZSS or LZFSE by payload magic, verifies the legacy header/output length/Adler-32, selects a bounded ARM64 Mach-O slice, and checks the known 16G102 output size/SHA. The synthetic contract and source gate passed; actual macOS prelink consumption remains pending.
+- Dispatch one `execute=true` fallback-v3 native build from the current branch tip, using XNU `494ffe1c29d37ca720c37328feb83069c9641b67`, manifest `ci/native-build-manifest.r208-fallback-v3.json`, and its pinned unified storage driver artifact. Verify its kernel artifact contract.
+- Dispatch prelink against that exact native run, artifact ID/digest and same source SHA. Check macOS dependency installation, actual IPSW decode report, expected cache SHA, and candidate/artifact report. Do not count skipped jobs or validation-only runs as prelink evidence.
+- APFS provider registration before `vfs_mountroot()`, linked root selection, launchd-before `/private/var` mount, physical TF binding, eMMC root UUID/fallback, Y35A boot, launchd and SpringBoard remain unverified. Keep the candidate offline-only and `device_run_allowed=false`.
