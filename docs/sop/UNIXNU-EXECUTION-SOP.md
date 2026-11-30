@@ -17,9 +17,15 @@
 
 UniXNU 的编译、测试、静态门禁、diff 检查、package/image 验证只能在 GitHub Actions 执行。本机仅可编辑文件和被动阅读代码、日志与状态；不得运行 `git diff --check`、测试、lint、verifier、构建或 package 命令。误执行的结果必须明确排除，不能作为验收证据。
 
+Actions 在 clean checkout 后检查提交空白时必须把范围绑定到 `${GITHUB_SHA}`，使用 `git show --check --format=oneline --no-renames "$GITHUB_SHA"`；无参数的 `git diff --check` 不覆盖已提交 patch。
+
+执行每条本机命令前，先判断它是否会给出代码正确性、补丁格式或产物有效性的结论。若会，停止该命令并将对应检查加入 Actions；“只是顺手看空白”也属于验证。误执行后记录精确命令、退出状态和证据排除状态，随后只在 Actions 复验，不要本机重跑。
+
 运行本机只读 Git 盘点前，先逐条审阅将执行的 shell 命令；`git diff --check` 无论单独执行还是附在 `git status`/`git diff --stat` 命令串后面都属于被禁止的静态验证。需要核对空白错误时，只使用 GitHub Actions 中的 `Check tracked text` 步骤。
 
 为避免 shell 批次意外混入静态门禁，本机 UniXNU 工作树盘点只允许独立执行 `git status --short --branch`、`git rev-parse`、`git log`、`git diff --stat` 和指定路径的只读 `git diff -- <path>`。每条命令在工具调用前单独核对参数；不得将多个命令用 `;`、`&&` 或其他 shell 控制符串联，不得将 `git diff --check` 与状态或 diff 命令串联，也不得使用汇总脚本或别名隐藏检查项。若误执行，立即把该结果排除为证据、记录精确命令和 lesson，再继续以 Actions 为准。
+
+不要为了减少工具调用而把多个允许的 Git 盘点命令放进同一 shell；即使每条子命令单独只读，组合命令也不符合本机盘点合同。
 
 ## 长任务
 
