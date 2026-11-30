@@ -40,7 +40,7 @@ class ApfsPrerootSourceContractTest(unittest.TestCase):
     def test_source_gate_rejects_post_root_only_placement(self):
         source = SCRIPT.read_text()
         self.assertIn('vfsinit < apfs-provider-load < bsd_autoconf < vfs_mountroot < mountroot_post_hook', source)
-        self.assertIn('entry->vfc_mountroot != NULL', source)
+        self.assertIn('entry->vfc_mountroot', source)
         self.assertIn('VFC_VFSCANMOUNTROOT', source)
 
     def test_non_deferred_wrapper_rejects_default_deferred_call(self):

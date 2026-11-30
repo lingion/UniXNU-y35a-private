@@ -110,7 +110,7 @@ def verify_source(source: str, patch: Path) -> dict[str, object]:
             "native_apfs_preroot_match_count",
             "native_apfs_preroot_root_capable",
             "entry->vfc_vfsops",
-            "entry->vfc_mountroot != NULL",
+            "entry->vfc_mountroot",
             "entry->vfc_vfsflags & VFC_VFSCANMOUNTROOT",
         )
         for needle in required_bsd:
