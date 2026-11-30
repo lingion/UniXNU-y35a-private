@@ -145,9 +145,9 @@ class R208NativeKernelGateTests(unittest.TestCase):
             provenance.write_text(json.dumps({
                 "run_root": str(root / "run"), "status": "complete",
                 "source_identity": {"commit": "494ffe1c29d37ca720c37328feb83069c9641b67"},
-                "build_profile": {"y35a_a53": True, "phase_a_amfi": True,
+                "build_profile": {"y35a_a53": True, "phase_a_amfi": False,
                                   "y35a_storage_fallback": False,
-                                  "other_cflags": ["-DXNU_Y35A_A53=1", "-DXNU_Y35A_PHASE_A_AMFI=1",
+                                  "other_cflags": ["-DXNU_Y35A_A53=1",
                                                    "-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]},
                 "staged_inputs": {
                     "source_tree_after_compatibility_sha256": MODULE.tree_sha256(staged),
@@ -289,9 +289,9 @@ class R208NativeKernelGateTests(unittest.TestCase):
             provenance.write_text(json.dumps({
                 "run_root": str(root / "run"), "status": "complete",
                 "source_identity": {"commit": "494ffe1c29d37ca720c37328feb83069c9641b67"},
-                "build_profile": {"y35a_a53": True, "phase_a_amfi": True,
+                "build_profile": {"y35a_a53": True, "phase_a_amfi": False,
                                   "y35a_storage_fallback": False,
-                                  "other_cflags": ["-DXNU_Y35A_A53=1", "-DXNU_Y35A_PHASE_A_AMFI=1",
+                                  "other_cflags": ["-DXNU_Y35A_A53=1",
                                                    "-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]},
                 "staged_inputs": {
                     "source_tree_after_compatibility_sha256": MODULE.tree_sha256(staged),
@@ -409,9 +409,9 @@ class R208NativeKernelGateTests(unittest.TestCase):
                 "run_root": str(root),
                 "status": "prepared",
                 "source_identity": {"commit": "494ffe1c29d37ca720c37328feb83069c9641b67"},
-                "build_profile": {"y35a_a53": True, "phase_a_amfi": True,
+                "build_profile": {"y35a_a53": True, "phase_a_amfi": False,
                                    "y35a_storage_fallback": True,
-                                   "other_cflags": ["-DXNU_Y35A_A53=1", "-DXNU_Y35A_PHASE_A_AMFI=1",
+                                   "other_cflags": ["-DXNU_Y35A_A53=1",
                                                     "-DXNU_Y35A_STORAGE_FALLBACK=1",
                                                     "-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]},
                 "staged_inputs": {
@@ -528,8 +528,8 @@ class R208NativeKernelGateTests(unittest.TestCase):
                 "run_root": str(root),
                 "status": "prepared",
                 "source_identity": {"commit": "494ffe1c29d37ca720c37328feb83069c9641b67"},
-                "build_profile": {"y35a_a53": True, "phase_a_amfi": True,
-                                   "other_cflags": ["-DXNU_Y35A_A53=1", "-DXNU_Y35A_PHASE_A_AMFI=1",
+                "build_profile": {"y35a_a53": True, "phase_a_amfi": False,
+                                   "other_cflags": ["-DXNU_Y35A_A53=1",
                                                     "-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]},
                 "staged_inputs": {
                     "source_tree_after_compatibility_sha256": MODULE.tree_sha256(staged_source),

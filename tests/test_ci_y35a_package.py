@@ -844,6 +844,10 @@ class PackageSourceClosureTest(unittest.TestCase):
         self.assertIn("ci/manifests/r208-tf-emmc-root-fallback-v3-candidate.json", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("scripts/ci/verify_r208_fallback_v3_source.py", package_ci.PACKAGE_SOURCE_FILES)
+        self.assertIn("patches/xnu/native-y35a-phase-a-amfi-pid1.patch", package_ci.PACKAGE_SOURCE_FILES)
+        self.assertIn("scripts/ci/audit_native_source_pins.py", package_ci.PACKAGE_SOURCE_FILES)
+        self.assertIn("scripts/ci/verify_r208_native_kernel.py", package_ci.PACKAGE_SOURCE_FILES)
+        self.assertIn("scripts/ci/run_y35a_prelink.py", package_ci.PACKAGE_SOURCE_FILES)
 
     def test_candidate_native_manifest_is_selectable_but_external_paths_are_not(self):
         candidate = package_ci.resolve_native_manifest(

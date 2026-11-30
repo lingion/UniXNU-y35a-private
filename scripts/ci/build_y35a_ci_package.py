@@ -67,7 +67,11 @@ PACKAGE_SOURCE_FILES = (
     "ci/native-source-provenance.r208-fallback-v3.json",
     "ci/manifests/r208-tf-emmc-root-fallback-v3-candidate.json",
     "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch",
+    "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
+    "scripts/ci/audit_native_source_pins.py",
     "scripts/ci/verify_r208_fallback_v3_source.py",
+    "scripts/ci/verify_r208_native_kernel.py",
+    "scripts/ci/run_y35a_prelink.py",
     "ci/y35a-ci-package-manifest.json",
     "ci/manifests/r208-tf-apfs-package-contract.json",
     "scripts/ci/build_y35a_ci_package.py",
@@ -344,6 +348,26 @@ def validate_native_artifact(
         raise ValueError("native kernel static verification did not pass")
     if artifact.get("kernel_static_verification") != verification:
         raise ValueError("kernel artifact manifest does not match static verification provenance")
+    phase_a_contract = native_manifest.get("phase_a_amfi")
+    phase_a_static = verification.get("phase_a_amfi")
+    if phase_a_contract is not None:
+        if (phase_a_contract.get("status") != "phase-a-hack-source-bound"
+                or phase_a_static is None
+                or phase_a_static.get("kind") != phase_a_contract.get("status")
+                or phase_a_static.get("patch_sha256") != phase_a_contract.get("patch_sha256")
+                or phase_a_static.get("policy_name") != phase_a_contract.get("policy_name")
+                or phase_a_static.get("allowed_pid") != phase_a_contract.get("allowed_pid")
+                or phase_a_static.get("allowed_request") != phase_a_contract.get("allowed_request")
+                or phase_a_static.get("output_flags") != phase_a_contract.get("output_flags")
+                or phase_a_static.get("other_requests") != phase_a_contract.get("other_requests")
+                or phase_a_static.get("vnode_signature_bypass") is not False
+                or phase_a_static.get("trustcache_or_ppl_implementation") is not False
+                or phase_a_static.get("runtime_qualified") is not False
+                or phase_a_contract.get("device_run_allowed") is not False
+                or phase_a_contract.get("original_amfi_kext_selected_for_prelink") is not False):
+            raise ValueError("native Phase-A AMFI contract is missing or exceeds its bounded HACK")
+    elif provenance.get("build_profile", {}).get("phase_a_amfi") is True:
+        raise ValueError("native provenance claims Phase-A AMFI without a manifest contract")
     provenance_kernel = provenance.get("kernel_artifact", {})
     if (provenance_kernel.get("sha256") != kernel_sha256
             or provenance_kernel.get("bytes") != kernel_bytes):

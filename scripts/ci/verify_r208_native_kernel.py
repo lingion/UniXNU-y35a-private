@@ -209,10 +209,11 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         raise ValueError("kernel was not built with Y35A A53 profile")
     if "-DXNU_Y35A_A53=1" not in provenance.get("build_profile", {}).get("other_cflags", []):
         raise ValueError("Y35A A53 macro is absent from recorded build flags")
-    if provenance.get("build_profile", {}).get("phase_a_amfi") is not True:
-        raise ValueError("kernel was not built with the requested Phase-A AMFI profile")
-    if "-DXNU_Y35A_PHASE_A_AMFI=1" not in provenance.get("build_profile", {}).get("other_cflags", []):
-        raise ValueError("Phase-A AMFI macro is absent from recorded build flags")
+    phase_a_enabled = provenance.get("build_profile", {}).get("phase_a_amfi") is True
+    phase_a_macro_enabled = "-DXNU_Y35A_PHASE_A_AMFI=1" in provenance.get(
+        "build_profile", {}).get("other_cflags", [])
+    if phase_a_enabled != phase_a_macro_enabled:
+        raise ValueError("Phase-A AMFI profile and compile flag disagree")
     build_profile = provenance.get("build_profile", {})
     linked_driver_flags = set(build_profile.get("other_cflags", []))
     if not {"-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"}.issubset(linked_driver_flags):
@@ -243,6 +244,93 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         "_kalloc_sparse_prelink_index_version",
         "_native_prelink_security_init_version",
     }
+    source_provenance_path = REPO_ROOT / "ci/native-source-provenance.r208-fallback-v3.json"
+    source_provenance = json.loads(source_provenance_path.read_text())
+    phase_a_contract = None
+    if phase_a_enabled:
+        source_provenance_input = provenance.get("inputs", {}).get("source_provenance", {})
+        source_provenance_copy = Path(provenance.get("run_root", "")) / "inputs/source-provenance.json"
+        expected_source_provenance_sha = source_provenance_input.get("sha256")
+        if (not source_provenance_copy.is_file() or not expected_source_provenance_sha
+                or hashlib.sha256(source_provenance_copy.read_bytes()).hexdigest()
+                != expected_source_provenance_sha
+                or hashlib.sha256(source_provenance_copy.read_bytes()).hexdigest()
+                != hashlib.sha256(source_provenance_path.read_bytes()).hexdigest()):
+            raise ValueError("Phase-A source provenance snapshot does not match its pinned bytes")
+        staged_source_provenance = json.loads(source_provenance_copy.read_text())
+        phase_a_contract = staged_source_provenance.get("phase_a_amfi")
+        if not isinstance(phase_a_contract, dict):
+            raise ValueError("Phase-A profile is enabled without a source-bound policy contract")
+        native_manifest_patches = staged_source_provenance.get("patches", [])
+        phase_patch_records = [item for item in native_manifest_patches
+                               if item.get("path") == phase_a_contract.get("patch")
+                               and item.get("sha256") == phase_a_contract.get("patch_sha256")]
+        if len(phase_patch_records) != 1:
+            raise ValueError("Phase-A patch is not uniquely pinned by source provenance")
+        if source_provenance.get("phase_a_amfi") != phase_a_contract:
+            raise ValueError("Phase-A AMFI contract differs between manifest and source provenance")
+        if "-DXNU_Y35A_PHASE_A_AMFI=1" not in linked_driver_flags:
+            raise ValueError("Phase-A AMFI profile macro is absent from recorded build flags")
+        if (phase_a_contract.get("status") != "phase-a-hack-source-bound"
+                or phase_a_contract.get("policy_name") != "AMFI"
+                or phase_a_contract.get("allowed_pid") != 1
+                or phase_a_contract.get("allowed_request") != 90
+                or phase_a_contract.get("output_flags") != 255
+                or phase_a_contract.get("other_requests") != "ENOPOLICY"
+                or phase_a_contract.get("vnode_signature_bypass") is not False
+                or phase_a_contract.get("trustcache_or_ppl_implementation") is not False
+                or phase_a_contract.get("original_amfi_kext_selected_for_prelink") is not False
+                or phase_a_contract.get("device_run_allowed") is not False):
+            raise ValueError("Phase-A AMFI contract exceeds its explicitly bounded HACK scope")
+        phase_patch_path = phase_a_contract.get("patch")
+        phase_patch_sha = phase_a_contract.get("patch_sha256")
+        phase_patch = Path(str(phase_patch_path))
+        if (phase_patch.is_absolute() or ".." in phase_patch.parts
+                or not phase_patch_sha or len(phase_patch_sha) != 64):
+            raise ValueError("Phase-A AMFI patch identity is invalid")
+        ordered_phase_patches = [item for item in native_manifest_patches
+                                 if item.get("path") == phase_patch_path
+                                 and item.get("sha256") == phase_patch_sha]
+        if len(ordered_phase_patches) != 1:
+            raise ValueError("Phase-A AMFI patch is not uniquely bound by the native manifest")
+        declared_phase_patches = [
+            item for item in provenance.get("inputs", {}).get("source_diff", [])
+            if isinstance(item, dict)
+            and str(item.get("path", "")).replace("\\", "/").endswith(str(phase_patch_path))
+            and item.get("sha256") == phase_patch_sha
+        ]
+        staged_phase_patches = [
+            item for item in provenance.get("staging", {}).get("applied_patches", [])
+            if isinstance(item, dict)
+            and str(item.get("path", "")).replace("\\", "/").rsplit("/", 1)[-1]
+            == phase_patch.name
+            and item.get("sha256") == phase_patch_sha
+        ]
+        if len(declared_phase_patches) != 1 or len(staged_phase_patches) != 1:
+            raise ValueError("Phase-A AMFI patch is not uniquely bound to the staged native source")
+        policy_source = staged_source_path / "bsd/kern/kern_phase_a_amfi.c"
+        startup_source = staged_source_path / "osfmk/kern/startup.c"
+        if not policy_source.is_file() or not startup_source.is_file():
+            raise ValueError("staged XNU source lacks the Phase-A AMFI implementation or init callsite")
+        policy_text = policy_source.read_text(errors="replace")
+        startup_text = startup_source.read_text(errors="replace")
+        initmach_offset = startup_text.find("mac_policy_initmach();")
+        phase_init_offset = startup_text.find("y35a_phase_a_amfi_init();", initmach_offset)
+        if (initmach_offset < 0 or phase_init_offset < 0
+                or startup_text.count("y35a_phase_a_amfi_init();") != 1
+                or phase_init_offset <= initmach_offset):
+            raise ValueError("Phase-A AMFI registration is not called exactly once after mac_policy_initmach")
+        for required in (
+                "proc_pid(p) != 1",
+                "call != Y35A_PHASE_A_AMFI_DYLD_POLICY",
+                "return ENOPOLICY;",
+                "uint64_t output = 0xff;",
+                '.mpc_name = "AMFI"',
+                "mac_policy_register(&y35a_phase_a_amfi_conf"):
+            if required not in policy_text:
+                raise ValueError(f"Phase-A AMFI source lacks bounded behavior: {required}")
+        if "mpo_vnode_check_signature" in policy_text or "CS_PLATFORM_BINARY" in policy_text:
+            raise ValueError("Phase-A AMFI source contains an out-of-scope vnode/platform bypass")
     if not provenance.get("staged_inputs", {}).get("source_tree_after_compatibility_sha256"):
         raise ValueError("final staged source tree hash is missing")
     if staged_source_path != Path(provenance.get("run_root", ""), "src").resolve(strict=True):
@@ -360,6 +448,16 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         if result.returncode:
             raise ValueError(result.stderr.strip() or "xcrun nm failed")
         nm_symbols = set(result.stdout.splitlines())
+    if phase_a_contract is not None:
+        required_phase_a_symbols = {
+            "_y35a_phase_a_amfi_init",
+            "_y35a_phase_a_amfi_syscall",
+            "_mac_policy_register",
+        }
+        missing_phase_a_symbols = sorted(required_phase_a_symbols - nm_symbols)
+        if missing_phase_a_symbols:
+            raise ValueError("final kernel is missing Phase-A AMFI symbols: "
+                             + ", ".join(missing_phase_a_symbols))
     if prelink_patch is not None:
         patch_sha = prelink_patch.get("sha256")
         if patch_sha != "558deb072e71a66501354e7d1bbfe1321e662ca081a12a0c0fe62cdc1eb69c41":
@@ -396,6 +494,18 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         "driver_archive_sha256": archive_expected,
         "driver_symbols": symbol_results,
         "missing_driver_symbols": [],
+        "phase_a_amfi": ({
+            "kind": phase_a_contract["status"],
+            "patch_sha256": phase_a_contract["patch_sha256"],
+            "policy_name": phase_a_contract["policy_name"],
+            "allowed_pid": phase_a_contract["allowed_pid"],
+            "allowed_request": phase_a_contract["allowed_request"],
+            "output_flags": phase_a_contract["output_flags"],
+            "other_requests": phase_a_contract["other_requests"],
+            "vnode_signature_bypass": False,
+            "trustcache_or_ppl_implementation": False,
+            "runtime_qualified": False,
+        } if phase_a_contract is not None else None),
         "prelink_abi": ({"version": 1, "symbols": sorted(prelink_symbols),
                          "missing_symbols": []} if prelink_patch is not None else None),
         "native_steps": {name: steps[name]["status"] for name in ("installhdrs", "build")},
