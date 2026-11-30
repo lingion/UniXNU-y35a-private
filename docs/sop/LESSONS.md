@@ -1011,12 +1011,12 @@
 - 自动化入口：`patches/xnu/native-y35a-prelink-abi-v1.patch`, fallback-v3 manifests, `scripts/ci/verify_r208_fallback_v3_source.py`, `scripts/ci/verify_r208_native_kernel.py`, and `.github/workflows/y35a-prelink-diagnostic.yml`.
 - 下一次触发：Any native kernel sent to XnuPrelink or another prelink consumer; require source patch, linked symbol presence, ABI value and exact kernel/KernelCache provenance first.
 
-## L-2026-11-30-14 Unified-diff hunk counts are part of the native source gate
+## L-2026-11-30-14 Unified-diff context whitespace is part of the native source gate
 
 - 现象：Native run `46327767868` passed the exact source checkout, native contract tests, Libc Actions checkout, driver artifact handoff, native input preparation and plan validation, then failed before compilation at `git apply --check` for `05-native-y35a-prelink-abi-v1.patch` with `osfmk/kern/kalloc.c:89: patch does not apply`.
-- 根因：The newly added prelink ABI patch declared hunk counts for ten old and twenty new lines, while the actual hunk contained nine old and nineteen new lines. The source text anchor was correct; the unified-diff header was invalid for the exact XNU tree.
+- 根因：The newly added prelink ABI patch carried an extra context blank line before its insertion, although the pinned XNU source has only the blank line after the insertion point. The numeric hunk count was corrected, but that whitespace context still made the hunk fail against the exact source.
 - 影响：No installhdrs, kernel build, linked symbol gate or kernel artifact ran. The run's candidate/provenance diagnostics are not native build evidence.
-- 正确做法：Correct the hunk header to the exact line counts, refresh the patch SHA, source provenance SHA and candidate verifier pin, then rerun the source apply gate before another native execute. Keep the patch content unchanged while testing the format correction.
-- 证据：Actions run `46327767868`, `Run native build` log; the failed command lists the exact ordered patch chain and the first failure is the prelink ABI patch.
+- 正确做法：Match both context bytes and hunk counts to the pinned source, refresh the patch SHA, source provenance SHA and candidate verifier pin, then rerun the source apply gate before another native execute. Source hunk validation must precede expensive native input preparation whenever possible.
+- 证据：Actions runs `46327767868` and `46328904370`, `Run native build` logs; both fail at `git apply --check` of the prelink ABI patch on `osfmk/kern/kalloc.c:89`. Exact XNU API source shows the original declarations followed by one blank line and the existing `kalloc_fallback_count` comment.
 - 自动化入口：`scripts/ci/run_native_build.py`, `scripts/ci/verify_r208_fallback_v3_source.py`, fallback-v3 manifest/provenance and `tests/test_y35a_prelink_abi_contract.py`.
-- 下一次触发：Any new XNU unified-diff patch before native dispatch; exact-source `git apply --check` must pass on the pinned checkout.
+- 下一次触发：Any new XNU unified-diff patch before native dispatch; exact-source `git apply --check` must pass on the pinned checkout, including whitespace context.

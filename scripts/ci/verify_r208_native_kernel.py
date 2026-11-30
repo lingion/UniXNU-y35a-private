@@ -362,7 +362,7 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         nm_symbols = set(result.stdout.splitlines())
     if prelink_patch is not None:
         patch_sha = prelink_patch.get("sha256")
-        if patch_sha != "1ebc79f3d92383bcdca529a91a09ab34051145f8947c0c15b6bf331058ff1317":
+        if patch_sha != "558deb072e71a66501354e7d1bbfe1321e662ca081a12a0c0fe62cdc1eb69c41":
             raise ValueError("prelink ABI patch has an unexpected SHA-256")
         missing_prelink = sorted(prelink_symbols - nm_symbols)
         if missing_prelink:

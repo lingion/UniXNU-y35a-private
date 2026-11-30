@@ -44,7 +44,7 @@
       "_native_prelink_security_init_version"
     ],
     "patch": "patches/xnu/native-y35a-prelink-abi-v1.patch",
-    "patch_sha256": "1ebc79f3d92383bcdca529a91a09ab34051145f8947c0c15b6bf331058ff1317",
+    "patch_sha256": "558deb072e71a66501354e7d1bbfe1321e662ca081a12a0c0fe62cdc1eb69c41",
     "status": "source-bound-native-gate"
   },
   "patches": [
@@ -81,7 +81,7 @@
     {
       "order": 5,
       "path": "patches/xnu/native-y35a-prelink-abi-v1.patch",
-      "sha256": "1ebc79f3d92383bcdca529a91a09ab34051145f8947c0c15b6bf331058ff1317",
+      "sha256": "558deb072e71a66501354e7d1bbfe1321e662ca081a12a0c0fe62cdc1eb69c41",
       "target_tree": "xnu-source"
     }
   ],
@@ -94,6 +94,6 @@
   "source_diff": null,
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "d9be19a8d2b6e1d31ca6043898dca3fc3ae36e075bf5876316a280a65b337ec3"
+    "sha256": "b68512adeac2800a9a88ed3a4ebed3c08aa227f9368b40d2f5b43f76789abedd"
   }
 }

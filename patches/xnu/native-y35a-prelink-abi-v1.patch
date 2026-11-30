@@ -7,7 +7,6 @@
  vm_size_t kalloc_max;
  vm_size_t kalloc_max_prerounded;
  vm_size_t kalloc_kernmap_size;  /* size of kallocs that can come from kernel map */
-
 +/*
 + * NativePrelink consumes these exported, read-only ABI words before it
 + * writes the sparse prelink index and the optional early security-init
