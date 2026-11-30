@@ -162,8 +162,8 @@ def validate_producer_lineage(
     for label, value in (
         ("System source image SHA-256", system_report.get("source_system_image_sha256")),
         ("System source report SHA-256", system_report.get("source_system_report_sha256")),
-        ("System lineage image SHA-256", system_origin.get("system_image_sha256")),
-        ("System lineage report SHA-256", system_origin.get("source_report_sha256")),
+        ("Data lineage image SHA-256", data_origin.get("system_image_sha256")),
+        ("Data lineage report SHA-256", data_origin.get("source_report_sha256")),
     ):
         _require_sha256(value, label)
     source_tree_sha = system_report.get("source_system_tree_sha256")
