@@ -320,12 +320,22 @@ jobs:
       - name: Install hash-pinned legacy LZSS decoder
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check --index-url https://pypi.tuna.tsinghua.edu.cn/simple \
-            --only-binary=:all: --no-deps --require-hashes \
-            -r ci/requirements-prelink-build.txt
-          CFLAGS="-DPY_SSIZE_T_CLEAN" python -m pip install --disable-pip-version-check --index-url https://pypi.tuna.tsinghua.edu.cn/simple \
-            --no-build-isolation --no-deps --require-hashes \
-            -r ci/requirements-prelink.txt
+          if python -m pip install --disable-pip-version-check --index-url https://pypi.tuna.tsinghua.edu.cn/simple \
+              --retries 1 --timeout 20 --only-binary=:all: --no-deps --require-hashes \
+              -r ci/requirements-prelink-build.txt \
+            && CFLAGS="-DPY_SSIZE_T_CLEAN" python -m pip install --disable-pip-version-check --index-url https://pypi.tuna.tsinghua.edu.cn/simple \
+              --retries 1 --timeout 20 --no-build-isolation --no-deps --require-hashes \
+              -r ci/requirements-prelink.txt; then
+            echo "Installed legacy LZSS build dependencies from the configured Tsinghua PyPI mirror."
+          else
+            echo "::warning::Configured PyPI mirror failed; retrying the same hash-pinned requirements once against official PyPI."
+            python -m pip install --disable-pip-version-check --index-url https://pypi.org/simple \
+              --retries 1 --timeout 20 --only-binary=:all: --no-deps --require-hashes \
+              -r ci/requirements-prelink-build.txt
+            CFLAGS="-DPY_SSIZE_T_CLEAN" python -m pip install --disable-pip-version-check --index-url https://pypi.org/simple \
+              --retries 1 --timeout 20 --no-build-isolation --no-deps --require-hashes \
+              -r ci/requirements-prelink.txt
+          fi
       - name: Test package contracts
         run: python -m unittest -v tests/test_ci_y35a_package.py tests/test_ci_native_input_prep.py tests/test_r208_storage_abi_contract.py tests/test_r208_tf_apfs_package_contract.py tests/test_y35a_tf_apfs_image.py tests/test_y35a_system_apfs_control.py tests/test_y35a_data_apfs_seed.py tests/test_y35a_combined_apfs.py tests/test_y35a_tf_emmc_root_fallback_v2_patch.py tests/test_y35a_tf_emmc_root_fallback_v3_patch.py tests/test_r208_native_kernel_gate.py tests/test_y35a_prelink_abi_contract.py tests/test_y35a_phase_a_amfi_contract.py tests/test_native_source_pin_audit.py tests/test_uncomplzss.py tests/test_native_pack.py tests/test_y35a_tf_root_boot_package.py
       - name: Resolve fallback v3 pins or apply the exact XNU source chain
@@ -1025,12 +1035,22 @@ jobs:
       - name: Install hash-pinned legacy LZSS decoder
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check --index-url https://pypi.tuna.tsinghua.edu.cn/simple \
-            --only-binary=:all: --no-deps --require-hashes \
-            -r ci/requirements-prelink-build.txt
-          CFLAGS="-DPY_SSIZE_T_CLEAN" python -m pip install --disable-pip-version-check --index-url https://pypi.tuna.tsinghua.edu.cn/simple \
-            --no-build-isolation --no-deps --require-hashes \
-            -r ci/requirements-prelink.txt
+          if python -m pip install --disable-pip-version-check --index-url https://pypi.tuna.tsinghua.edu.cn/simple \
+              --retries 1 --timeout 20 --only-binary=:all: --no-deps --require-hashes \
+              -r ci/requirements-prelink-build.txt \
+            && CFLAGS="-DPY_SSIZE_T_CLEAN" python -m pip install --disable-pip-version-check --index-url https://pypi.tuna.tsinghua.edu.cn/simple \
+              --retries 1 --timeout 20 --no-build-isolation --no-deps --require-hashes \
+              -r ci/requirements-prelink.txt; then
+            echo "Installed legacy LZSS build dependencies from the configured Tsinghua PyPI mirror."
+          else
+            echo "::warning::Configured PyPI mirror failed; retrying the same hash-pinned requirements once against official PyPI."
+            python -m pip install --disable-pip-version-check --index-url https://pypi.org/simple \
+              --retries 1 --timeout 20 --only-binary=:all: --no-deps --require-hashes \
+              -r ci/requirements-prelink-build.txt
+            CFLAGS="-DPY_SSIZE_T_CLEAN" python -m pip install --disable-pip-version-check --index-url https://pypi.org/simple \
+              --retries 1 --timeout 20 --no-build-isolation --no-deps --require-hashes \
+              -r ci/requirements-prelink.txt
+          fi
       - name: Resolve exact native kernel artifact
         env:
           GH_TOKEN: ${{ github.token }}

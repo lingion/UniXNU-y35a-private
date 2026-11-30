@@ -31,6 +31,20 @@ WRITABLE_STATE_CONTRACT = {
 
 
 class PackageToolchainContractTest(unittest.TestCase):
+    def test_lzss_dependency_install_uses_mirror_then_pinned_official_fallback(self):
+        workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
+        install_steps = workflow.split("      - name: Install hash-pinned legacy LZSS decoder")
+        self.assertEqual(len(install_steps), 3)
+        for section in install_steps[1:]:
+            step = section.split("\n      - name:", 1)[0]
+            mirror = step.index("https://pypi.tuna.tsinghua.edu.cn/simple")
+            fallback = step.index("https://pypi.org/simple")
+            self.assertLess(mirror, fallback)
+            self.assertIn("if python -m pip install", step)
+            self.assertIn("Configured PyPI mirror failed; retrying", step)
+            self.assertGreaterEqual(step.count("--require-hashes"), 4)
+            self.assertGreaterEqual(step.count("--retries 1 --timeout 20"), 4)
+
     def test_package_workflow_rejects_native_kernel_from_a_different_commit(self):
         workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
         native_step = workflow.split("- name: Resolve successful native run", 1)[1]

@@ -1182,3 +1182,23 @@
 - 证据：Actions run `46366811197`; artifact `15352582806`, digest `sha256:5be353eccf180f3fed4cb709ec1120b02fef65793164114d5d3379dbecc6d23e`, reports `tests/test_ci_native_build_gate.py` SHA-256 `4f4793823a25cbfaff03e05c9492359be25b30e069da49a95549f7e312a854ec`. The exact source-apply step passed in package run `46366811211` on the same SHA.
 - 自动化入口：R208 source-hash-audit job, `scripts/ci/validate_r208_tf_manifest.py`, `ci/manifests/r208-tf-sd-driver.json`, and the `Validate manifest` step in `.github/workflows/r208-tf-validation.yml`.
 - 下一次触发：Any change to a path listed in the R208 manifest `source_files` map.
+
+## L-2026-11-30-31 Retry a pinned package dependency after the configured mirror times out
+
+- 现象：Package validation run `46368249782` failed before tests at `Install hash-pinned legacy LZSS decoder`. The configured Tsinghua PyPI index timed out five times while resolving `setuptools==72.2.0`; package contracts and all downstream package/source steps were skipped.
+- 根因：The validation job required the mirror for a pinned build dependency and had no alternate index path, so a mirror availability timeout was indistinguishable from an unavailable package and stopped unrelated contract/source validation.
+- 影响：No package tests, exact-source apply, package artifact, prelink or TF/APFS artifact was produced by this run. The independent R208 validation succeeded, but that does not replace package validation.
+- 正确做法：Keep the configured mirror as the first source with bounded retries; only if its install command fails, retry the same `--require-hashes` requirement files once against official PyPI. Hash verification remains mandatory on both paths. Preserve both installation blocks used by validate and package jobs, and add a workflow contract test for their ordering and hash requirement.
+- 证据：Actions run `46368249782`, validate job, failed step `Install hash-pinned legacy LZSS decoder`, exact `ReadTimeoutError` at `pypi.tuna.tsinghua.edu.cn/simple/setuptools/` followed by `No matching distribution found for setuptools==72.2.0`. The fallback edit and contract test are uncommitted and await new Actions validation.
+- 自动化入口：`.github/workflows/y35a-ci-package.yml` dependency-install steps; `tests/test_ci_y35a_package.py::test_lzss_dependency_install_uses_mirror_then_pinned_official_fallback`.
+- 下一次触发：Any failure installing the hash-pinned LZSS prelink dependency in either the validate or package job.
+
+## L-2026-11-30-32 A local diff check is forbidden project-validation evidence
+
+- 现象：While preparing the package workflow correction, `git diff --cached --check` was accidentally run in the UniXNU worktree and exited 0.
+- 根因：The local review command was mistakenly treated as a harmless staged-diff display, despite the CI-only execution contract explicitly forbidding local whitespace/static checks.
+- 影响：Its exit status is excluded from verification and cannot authorize the commit, package workflow, source apply or native plan. It did not modify the worktree.
+- 正确做法：Do not run any local `git diff --check`; use the Actions `Check tracked text` job over the explicit event commit range. Record this accidental invocation and do not repeat it locally.
+- 证据：Current task command history: `git diff --cached --check`, exit 0, in `/Users/lingion_k/unixnu-ci-package-worktree`; result excluded.
+- 自动化入口：`.github/workflows/unixnu-validation.yml` step `Check tracked text`; existing CI-only local execution rules in this SOP and `docs/skills/unixnu-evidence-gate/SKILL.md`.
+- 下一次触发：Any pre-commit or pre-push check of whitespace or diff cleanliness in the UniXNU worktree.
