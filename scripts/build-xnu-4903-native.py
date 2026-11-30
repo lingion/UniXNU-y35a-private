@@ -1111,7 +1111,7 @@ def _execute_run(
             }
             _write_json(provenance_path, provenance)
             raise SystemExit(
-                "kernel-static-verification produced no valid JSON report; "
+                f"kernel-static-verification report validation failed: {error}; "
                 f"report preserved at {verification_log}"
             ) from error
     else:
