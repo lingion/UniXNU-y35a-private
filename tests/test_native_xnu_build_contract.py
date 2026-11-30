@@ -264,7 +264,7 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             MODULE.load_driver_integration([], Path('/tmp/manifest.json'))
 
     def execute_fixture(self, root, *, expected=None, manifest=None, gate_error=None,
-                        malformed=False, profile=(), commands=None):
+                        malformed=False, profile=(), commands=None, static_verifier=None):
         """Exercise the runner orchestration with only expensive build work stubbed."""
         source = root / "source"
         source.mkdir()
@@ -308,6 +308,7 @@ class NativeXnuBuildContractTest(unittest.TestCase):
         }
         args.expected_sha256 = expected
         args.manifest = manifest
+        args.static_verifier = static_verifier
         xcode = {"developer_dir": "/xcode", "toolchain": "/xcode/toolchain",
                  "macosx_sdk": "/xcode/sdk", "memory_bytes": 1024,
                  "physical_cpu_count": 1, "logical_cpu_count": 1,
@@ -334,6 +335,29 @@ class NativeXnuBuildContractTest(unittest.TestCase):
                 self.assertEqual(saved["kernel_artifact"]["sha256"],
                                  MODULE.sha256_file(Path(saved["kernel_artifact"]["path"])))
                 self.assertTrue((run_root / "kernel-artifact.json").is_file())
+                if name == "kernel-static-verification":
+                    phase_a = None
+                    if args.phase_a_amfi:
+                        phase_a = {
+                            "kind": "phase-a-hack-source-bound",
+                            "patch_sha256": "a" * 64,
+                            "policy_name": "AMFI",
+                            "allowed_pid": 1,
+                            "allowed_request": 90,
+                            "output_flags": 255,
+                            "other_requests": "ENOPOLICY",
+                            "vnode_signature_bypass": False,
+                            "trustcache_or_ppl_implementation": False,
+                            "runtime_qualified": False,
+                        }
+                    kernel = Path(saved["kernel_artifact"]["path"])
+                    report = {
+                        "ok": True,
+                        "kernel_sha256": MODULE.sha256_file(kernel),
+                        "kernel_bytes": kernel.stat().st_size,
+                        "phase_a_amfi": phase_a,
+                    }
+                    Path(kwargs["log_path"]).write_text(json.dumps(report) + "\n")
                 if gate_error:
                     raise gate_error
 
@@ -581,6 +605,60 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             self.assertNotIn("--manifest", gates[0])
             self.assertEqual(provenance["manifest_verification"]["status"], "not-requested")
             self.assertEqual(provenance["kernel_static_verification"]["status"], "passed")
+
+    def test_phase_a_static_report_is_embedded_in_build_provenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            verifier = root / "verify-native-kernel.py"
+            verifier.write_text("# verifier fixture\n")
+            provenance, _ = self.execute_fixture(
+                root, profile=("--phase-a-amfi",), static_verifier=verifier)
+            report = provenance["kernel_static_verification"]
+            self.assertEqual(report["status"], "passed")
+            self.assertTrue(report["ok"])
+            self.assertEqual(report["kernel_sha256"], provenance["kernel_artifact"]["sha256"])
+            self.assertEqual(report["kernel_bytes"], provenance["kernel_artifact"]["bytes"])
+            self.assertEqual(report["phase_a_amfi"]["kind"], "phase-a-hack-source-bound")
+            self.assertEqual(report["phase_a_amfi"]["allowed_pid"], 1)
+            self.assertEqual(report["phase_a_amfi"]["allowed_request"], 90)
+            self.assertFalse(report["phase_a_amfi"]["vnode_signature_bypass"])
+            self.assertFalse(report["phase_a_amfi"]["runtime_qualified"])
+
+    def test_phase_a_static_report_missing_contract_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            verifier = root / "verify-native-kernel.py"
+            verifier.write_text("# verifier fixture\n")
+
+            def fake_step(name, command, **kwargs):
+                if name == "build":
+                    kernel = root / "run/obj/DEVELOPMENT_ARM64_T7001/mach.development.t7001.unstripped"
+                    kernel.parent.mkdir(parents=True)
+                    header = struct.pack("<IiiIIIII", MODULE.MACHO_MAGIC_64,
+                                         MODULE.CPU_TYPE_ARM64, 0, MODULE.MH_EXECUTE,
+                                         1, 72, 0, 0)
+                    segment = struct.pack("<II16sQQQQiiII", MODULE.LC_SEGMENT_64,
+                                          72, b"__TEXT", MODULE.KERNEL_TEXT_BASE,
+                                          4096, 0, 104, 7, 5, 0, 0)
+                    kernel.write_bytes(header + segment)
+                    return
+                if name == "kernel-static-verification":
+                    kernel = root / "run/obj/DEVELOPMENT_ARM64_T7001/mach.development.t7001.unstripped"
+                    Path(kwargs["log_path"]).write_text(json.dumps({
+                        "ok": True,
+                        "kernel_sha256": MODULE.sha256_file(kernel),
+                        "kernel_bytes": kernel.stat().st_size,
+                        "phase_a_amfi": None,
+                    }) + "\n")
+
+            with mock.patch.object(MODULE, "stage_source_tree", return_value="staged"), \
+                    mock.patch.object(MODULE, "_run_logged", side_effect=fake_step):
+                with self.assertRaisesRegex(SystemExit, "missing its bounded contract"):
+                    self.execute_fixture(
+                        root, profile=("--phase-a-amfi",), static_verifier=verifier)
+            saved = json.loads((root / "run/build-provenance.json").read_text())
+            self.assertEqual(saved["status"], "failed")
+            self.assertEqual(saved["kernel_static_verification"]["status"], "failed")
 
     def test_expected_hash_failure_keeps_linked_artifact(self):
         with tempfile.TemporaryDirectory() as directory:

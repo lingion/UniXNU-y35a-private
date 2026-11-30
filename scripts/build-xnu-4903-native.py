@@ -1070,7 +1070,32 @@ def _execute_run(
             "interrupted" if isinstance(error, KeyboardInterrupt) else "failed")
         _write_json(provenance_path, provenance)
         raise
-    provenance["kernel_static_verification"]["status"] = "passed"
+    if args.static_verifier is not None:
+        verification_log = run_root / "logs/kernel-static-verification.log"
+        try:
+            verification_report = json.loads(verification_log.read_text())
+            if not isinstance(verification_report, dict) or verification_report.get("ok") is not True:
+                raise ValueError("static verifier did not emit an ok JSON report")
+            if (verification_report.get("kernel_sha256") != artifact.get("sha256")
+                    or verification_report.get("kernel_bytes") != artifact.get("bytes")):
+                raise ValueError("static verifier report does not bind the linked kernel bytes")
+            if args.phase_a_amfi and not isinstance(verification_report.get("phase_a_amfi"), dict):
+                raise ValueError("Phase-A static verifier report is missing its bounded contract")
+            verification_report["status"] = "passed"
+            provenance["kernel_static_verification"] = verification_report
+        except (OSError, ValueError, json.JSONDecodeError) as error:
+            provenance["kernel_static_verification"] = {
+                "status": "failed",
+                "error": f"static verifier report is not valid JSON: {error}",
+            }
+            _write_json(provenance_path, provenance)
+            raise SystemExit(
+                "kernel-static-verification produced no valid JSON report; "
+                f"report preserved at {verification_log}"
+            ) from error
+    else:
+        provenance["kernel_static_verification"]["status"] = "passed"
+    _write_json(provenance_path, provenance)
     if args.manifest:
         snapshot = run_root / "inputs/readback-manifest.json"
         snapshot.write_bytes(args.manifest.resolve(strict=True).read_bytes())
