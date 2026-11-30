@@ -1,6 +1,6 @@
 --- a/osfmk/kern/kalloc.c
 +++ b/osfmk/kern/kalloc.c
-@@ -89,10 +89,20 @@
+@@ -89,9 +89,19 @@
  #define KALLOC_MAP_SIZE_MIN  (16 * 1024 * 1024)
  #define KALLOC_MAP_SIZE_MAX  (128 * 1024 * 1024)
  vm_map_t kalloc_map;

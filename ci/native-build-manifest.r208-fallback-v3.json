@@ -255,7 +255,7 @@
     {
       "order": 5,
       "path": "patches/xnu/native-y35a-prelink-abi-v1.patch",
-      "sha256": "fe4b68b54befca09ba5ccf2fed7a643d273c502a45c74e8c711834f8e08265e4",
+      "sha256": "1ebc79f3d92383bcdca529a91a09ab34051145f8947c0c15b6bf331058ff1317",
       "target_tree": "xnu-source"
     }
   ],
@@ -266,14 +266,14 @@
       "_native_prelink_security_init_version"
     ],
     "patch": "patches/xnu/native-y35a-prelink-abi-v1.patch",
-    "patch_sha256": "fe4b68b54befca09ba5ccf2fed7a643d273c502a45c74e8c711834f8e08265e4",
+    "patch_sha256": "1ebc79f3d92383bcdca529a91a09ab34051145f8947c0c15b6bf331058ff1317",
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "da93646f4ecccc6d536e8314c418655a291953d00bb4633d324fe2c854c067e2",
+  "source_provenance_sha256": "5f223743d513a4138e14a4efb861993e3605dd420e8b0ef0d41a1ae283f3a128",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "f23a338c54d13851b4daf4927849fc2e40bea3b84dadf95ec4552203ad862d44"
+    "sha256": "d9be19a8d2b6e1d31ca6043898dca3fc3ae36e075bf5876316a280a65b337ec3"
   }
 }
