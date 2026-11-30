@@ -115,6 +115,6 @@
   "source_diff": null,
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "2a0f4d32de6d2f4107e75435c260baace4f4c1db6b1563cb80b2615c30ae6c3c"
+    "sha256": "b53d0e1ce1faaa483725002d01f5eadfceee08e07fa0de04f3459de697f50a0e"
   }
 }
