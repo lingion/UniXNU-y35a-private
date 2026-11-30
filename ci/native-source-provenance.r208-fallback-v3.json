@@ -4,6 +4,21 @@
     "executor": "GitHub Actions",
     "local_build_allowed": false
   },
+  "phase_a_amfi": {
+    "version": 1,
+    "status": "pin-audit-pending",
+    "patch": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
+    "patch_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "policy_name": "AMFI",
+    "allowed_request": 90,
+    "allowed_pid": 1,
+    "output_flags": 255,
+    "other_requests": "ENOPOLICY",
+    "vnode_signature_bypass": false,
+    "trustcache_or_ppl_implementation": false,
+    "original_amfi_kext_selected_for_prelink": false,
+    "device_run_allowed": false
+  },
   "candidate": {
     "device_run_allowed": false,
     "kind": "fallback-v3-source-candidate",
@@ -83,6 +98,12 @@
       "path": "patches/xnu/native-y35a-prelink-abi-v1.patch",
       "sha256": "558deb072e71a66501354e7d1bbfe1321e662ca081a12a0c0fe62cdc1eb69c41",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 6,
+      "path": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "target_tree": "xnu-source"
     }
   ],
   "schema": 1,
@@ -94,6 +115,6 @@
   "source_diff": null,
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "b68512adeac2800a9a88ed3a4ebed3c08aa227f9368b40d2f5b43f76789abedd"
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
   }
 }
