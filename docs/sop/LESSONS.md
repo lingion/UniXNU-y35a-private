@@ -1234,3 +1234,14 @@
 - 证据：Actions run `46465065778`, validate job, `Test package contracts`, failure in `tests/test_y35a_apfs_preroot_source_contract.py::test_wrapper_is_non_deferred_and_root_capability_is_checked`.
 - 自动化入口：`tests/test_y35a_apfs_preroot_source_contract.py` and `scripts/ci/verify_apfs_preroot_source.py`.
 - 下一次触发：Any source gate that changes a direct field check into a normalized witness or post-lock aggregate check.
+
+## L-2026-12-01-02 Check normalized source witnesses at one contract boundary
+
+- 现象：The APFS exact-source gate failed twice after the patch applied cleanly because its secondary `required_bsd` string list still required the pre-normalized expressions `entry->vfc_mountroot != NULL` and `entry->vfc_vfsflags & VFC_VFSCANMOUNTROOT`.
+- 根因：The gate implemented the full load-status, unique-entry, ops, and root-capability predicate in `require_apfs_root_capability()`, then redundantly searched for an older inline expression in a second list. The candidate intentionally copies fields into canonical witnesses before evaluating the predicate after releasing the VFS list lock.
+- 影响：The exact source was fetched and the patch applied, but the gate stopped before reporting success; no native build ran and no APFS runtime claim is supported.
+- 错误做法：Require private expression fragments in a second textual list after the semantic predicate is already validated at the normalized witness boundary.
+- 正确做法：Verify the field-to-witness assignments in the collection loop, then verify the complete post-lock predicate separately. Keep contract fixtures that reject deferred loading, duplicate/missing registration, missing ops, missing root capability, and post-root placement.
+- 证据：Actions runs `46467123949` and `46467654518`, validate job, step `Validate APFS pre-root source candidate`; run `46467123949` failed on `entry->vfc_mountroot != NULL`, and `46467654518` failed on `entry->vfc_vfsflags & VFC_VFSCANMOUNTROOT`.
+- 自动化入口：`scripts/ci/verify_apfs_preroot_source.py::require_apfs_root_capability`, `tests/test_y35a_apfs_preroot_source_contract.py`, and package validation step `Validate APFS pre-root source candidate`.
+- 下一次触发：Any source checker that has both a semantic helper and a duplicate `required_*` string list for the same normalized condition.
