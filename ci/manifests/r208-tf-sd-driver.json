@@ -147,7 +147,7 @@
     "ci/native-source-provenance.r208.json": "486b44a40b6bca11e0da462ecadef1abf77df267ba219d2e9b29c196ad9d5d42",
     "tests/test_ci_native_build_gate.py": "4f4793823a25cbfaff03e05c9492359be25b30e069da49a95549f7e312a854ec",
     "tests/test_r208_native_kernel_gate.py": "eec06118c8ed580192137ecfa084ed1aa746666d80c11f7052f4cba506dd5775",
-    "tests/test_native_xnu_build_contract.py": "bf4b30aefde700d09428f882bae2977c4cb5609538e2b693220428da8c0cfaa6",
+    "tests/test_native_xnu_build_contract.py": "a71a0000d44f21b540b8af920904ee995716adc3370c1c2b026112b8360aa947",
     ".github/workflows/unixnu-native-build.yml": "59d8b6df061ca00375d05c7eb41a219fb3f7035e295f2d5dec0cd277b325a597",
     ".github/workflows/r208-tf-validation.yml": "938e27e2b29a6bfe9a6f2ee21e238a3690afb19d0145aef1aaae7e17f1545704",
     "tests/test_r208_storage_abi_contract.py": "df31fdf78d06b0b73d27922ea8bc8d220b9df25e56b337ff21f0ff840718c7f2",
