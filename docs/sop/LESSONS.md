@@ -1020,3 +1020,13 @@
 - 证据：Actions runs `46327767868` and `46328904370`, `Run native build` logs; both fail at `git apply --check` of the prelink ABI patch on `osfmk/kern/kalloc.c:89`. Exact XNU API source shows the original declarations followed by one blank line and the existing `kalloc_fallback_count` comment.
 - 自动化入口：`scripts/ci/run_native_build.py`, `scripts/ci/verify_r208_fallback_v3_source.py`, fallback-v3 manifest/provenance and `tests/test_y35a_prelink_abi_contract.py`.
 - 下一次触发：Any new XNU unified-diff patch before native dispatch; exact-source `git apply --check` must pass on the pinned checkout, including whitespace context.
+
+## L-2026-11-30-15 Prelink diagnostic consumers need the same source and qualification closure
+
+- 现象：A read-only review of the new, not-yet-dispatched XnuPrelink workflow found that it accepted an older kernel from the same branch, omitted AppleMobileFileIntegrity from the explicit root list, and could leave a `passed` report if post-emitter candidate validation failed.
+- 根因：The first diagnostic wrapper validated producer self-identity but did not bind the producer commit to the consumer workflow commit, did not align early-initializer bundle selection with root selection, and recorded success before verifying the candidate sidecar.
+- 影响：A prelink candidate could be attributed to newer source than the kernel used, fail late on a missing security-extension selection, or publish contradictory success/report data. No prelink run had occurred, so no artifact or boot claim was produced.
+- 正确做法：Require native SHA to equal the checked-out workflow SHA; include the early security bundle among explicit roots; bind native run/branch/SHA/artifact ID/digest into the output report; only set `passed` after candidate bytes and emitter sidecar agree; otherwise rewrite the report as failed. Enforce offline-only qualification fields and verify both wrapper and emitter reports in Actions.
+- 证据：Read-only review of `.github/workflows/y35a-prelink-diagnostic.yml` and `scripts/ci/run_y35a_prelink.py` before any prelink dispatch; the pinned XnuPrelink emitter requires an early initializer to name a selected security extension.
+- 自动化入口：`tests/test_y35a_prelink_abi_contract.py`, `.github/workflows/y35a-prelink-diagnostic.yml`, and `scripts/ci/run_y35a_prelink.py`.
+- 下一次触发：Any cross-run consumer of a native kernel or any generated candidate whose sidecar controls qualification; bind exact source identity and validate output before publishing a success status.

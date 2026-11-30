@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -57,6 +57,7 @@ jobs:
           NATIVE_RUN_ID: ${{ inputs.native_run_id }}
           NATIVE_BRANCH: ${{ inputs.native_head_branch }}
           NATIVE_SHA: ${{ inputs.native_head_sha }}
+          PACKAGE_SOURCE_SHA: ${{ github.sha }}
           EXPECTED_ARTIFACT_ID: ${{ inputs.native_artifact_id }}
           EXPECTED_ARTIFACT_DIGEST: ${{ inputs.native_artifact_digest }}
         run: |
@@ -66,6 +67,7 @@ jobs:
           [[ "$EXPECTED_ARTIFACT_ID" =~ ^[0-9]+$ ]]
           [[ "$EXPECTED_ARTIFACT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           test "$NATIVE_BRANCH" = "$GITHUB_REF_NAME"
+          test "$NATIVE_SHA" = "$PACKAGE_SOURCE_SHA"
           gh run view "$NATIVE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --json databaseId,workflowName,conclusion,headBranch,headSha \
             > "$RUNNER_TEMP/native-run.json"
@@ -100,14 +102,20 @@ jobs:
           curl --fail --location --retry 3 --retry-all-errors \
             --output "$RUNNER_TEMP/ios-12.4.1-16G102.ipsw" "$IPSW_URL"
       - name: Checkout pinned XnuPrelink
-        run: |
-          set -euo pipefail
-          git clone --filter=blob:none --no-checkout \
-            https://github.com/UniXNU/XnuPrelink.git "$RUNNER_TEMP/XnuPrelink"
-          git -C "$RUNNER_TEMP/XnuPrelink" fetch --depth=1 origin "$XNU_PRELINK_REVISION"
-          git -C "$RUNNER_TEMP/XnuPrelink" checkout --detach "$XNU_PRELINK_REVISION"
-          test "$(git -C "$RUNNER_TEMP/XnuPrelink" rev-parse HEAD)" = "$XNU_PRELINK_REVISION"
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/XnuPrelink
+          ref: f876e3ee62e18fc06653dd75ed7dafcfb3950ac0
+          path: .ci-inputs/XnuPrelink
+          fetch-depth: 1
+          persist-credentials: false
       - name: Run pinned XnuPrelink against the exact native kernel
+        env:
+          NATIVE_RUN_ID: ${{ inputs.native_run_id }}
+          NATIVE_BRANCH: ${{ inputs.native_head_branch }}
+          NATIVE_SHA: ${{ inputs.native_head_sha }}
+          EXPECTED_ARTIFACT_ID: ${{ inputs.native_artifact_id }}
+          EXPECTED_ARTIFACT_DIGEST: ${{ inputs.native_artifact_digest }}
         run: |
           set -euo pipefail
           KERNEL="$RUNNER_TEMP/native-kernel/kernel/mach.development.t7001.unstripped"
@@ -115,12 +123,43 @@ jobs:
           python3 scripts/ci/run_y35a_prelink.py \
             --ipsw "$RUNNER_TEMP/ios-12.4.1-16G102.ipsw" \
             --kernel "$KERNEL" \
-            --xnu-prelink "$RUNNER_TEMP/XnuPrelink" \
+            --xnu-prelink "$GITHUB_WORKSPACE/.ci-inputs/XnuPrelink" \
             --xnu-prelink-revision "$XNU_PRELINK_REVISION" \
+            --native-run-id "$NATIVE_RUN_ID" \
+            --native-head-branch "$NATIVE_BRANCH" \
+            --native-head-sha "$NATIVE_SHA" \
+            --native-artifact-id "$EXPECTED_ARTIFACT_ID" \
+            --native-artifact-digest "$EXPECTED_ARTIFACT_DIGEST" \
             --root com.apple.driver.AppleARMPlatform \
+            --root com.apple.driver.AppleMobileFileIntegrity \
             --root com.apple.filesystems.apfs \
             --early-security-init com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0 \
             --output "$RUNNER_TEMP/y35a-prelink-output"
+          REPORT="$RUNNER_TEMP/y35a-prelink-output/prelink-report.json"
+          CANDIDATE_REPORT="$RUNNER_TEMP/y35a-prelink-output/y35a-prelinked-candidate.json"
+          jq -e --arg sha "$NATIVE_SHA" --argjson run "$NATIVE_RUN_ID" \
+            --arg branch "$NATIVE_BRANCH" --argjson artifact_id "$EXPECTED_ARTIFACT_ID" \
+            --arg artifact_digest "$EXPECTED_ARTIFACT_DIGEST" '
+            .status == "passed"
+            and .candidate_kind == "offline-prelink-diagnostic"
+            and .native_artifact.run_id == $run
+            and .native_artifact.head_branch == $branch
+            and .native_artifact.head_sha == $sha
+            and .native_artifact.artifact_id == $artifact_id
+            and .native_artifact.artifact_digest == $artifact_digest
+            and .qualification.bootable == false
+            and .qualification.device_ready == false
+            and .qualification.runtime_qualified == false
+            and .qualification.device_run_allowed == false
+            and .qualification.root_selection_status == "unverified"
+            and .qualification.root_mount_bound == false
+            and .qualification.card_binding.status == "pending"
+            and .qualification.emmc_fallback_bound == false
+            and .prelink_candidate.loadable == false
+            and .prelink_candidate.runtime_qualified == false
+          ' "$REPORT" > /dev/null
+          jq -e '.candidate_sha256 != null and .loadable == false and .runtime_qualified == false' \
+            "$CANDIDATE_REPORT" > /dev/null
       - name: Upload prelink diagnostic
         if: always()
         uses: actions/upload-artifact@v4

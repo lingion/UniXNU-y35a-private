@@ -94,6 +94,41 @@ def run(args: argparse.Namespace) -> int:
     output.mkdir(parents=True, exist_ok=False)
     log_path = output / "prelink.log"
     report_path = output / "prelink-report.json"
+    roots = args.root or [
+        "com.apple.driver.AppleARMPlatform",
+        "com.apple.driver.AppleMobileFileIntegrity",
+        "com.apple.filesystems.apfs",
+    ]
+    report = {
+        "schema": 1,
+        "status": "running",
+        "candidate_kind": "offline-prelink-diagnostic",
+        "qualification": {
+            "bootable": False,
+            "device_ready": False,
+            "runtime_qualified": False,
+            "device_run_allowed": False,
+            "root_selection_status": "unverified",
+            "root_mount_bound": False,
+            "card_binding": {"status": "pending"},
+            "emmc_fallback_bound": False,
+        },
+        "native_artifact": {
+            "run_id": int(args.native_run_id),
+            "head_branch": args.native_head_branch,
+            "head_sha": args.native_head_sha,
+            "artifact_id": int(args.native_artifact_id),
+            "artifact_digest": args.native_artifact_digest,
+        },
+        "xnu_prelink": {
+            "revision": args.xnu_prelink_revision,
+            "tool": "emit_prelink.py",
+            "roots": roots,
+            "early_security_init": args.early_security_init,
+        },
+        "log": log_path.name,
+    }
+    report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     try:
         with tempfile.TemporaryDirectory(prefix="y35a-prelink-", dir=output.parent) as temp:
             work = Path(temp)
@@ -102,7 +137,6 @@ def run(args: argparse.Namespace) -> int:
             emit = tool_root / "emit_prelink.py"
             if not emit.is_file():
                 raise FileNotFoundError(f"pinned XnuPrelink emitter is missing: {emit}")
-            roots = args.root or ["com.apple.driver.AppleARMPlatform", "com.apple.filesystems.apfs"]
             command = [
                 sys.executable,
                 str(emit),
@@ -122,50 +156,52 @@ def run(args: argparse.Namespace) -> int:
                 "COMMAND\n" + " ".join(command) + "\n\nSTDOUT\n" + result.stdout
                 + "\nSTDERR\n" + result.stderr
             )
-            report = {
-                "schema": 1,
-                "status": "passed" if result.returncode == 0 else "failed",
-                "qualification": {
-                    "bootable": False,
-                    "runtime_qualified": False,
-                    "device_run_allowed": False,
-                },
+            report.update({
                 "native_kernel": {
                     "path": args.kernel.name,
                     "bytes": args.kernel.stat().st_size,
                     "sha256": sha256(args.kernel),
                 },
-                "xnu_prelink": {
-                    "revision": args.xnu_prelink_revision,
-                    "tool": "emit_prelink.py",
-                    "roots": roots,
-                    "early_security_init": args.early_security_init,
-                },
                 "kernelcache": cache_report,
                 "command": command,
                 "exit_code": result.returncode,
-                "log": log_path.name,
-            }
+            })
             report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
             if result.returncode:
                 raise RuntimeError("XnuPrelink emitter failed; see prelink.log")
             candidate = output / "y35a-prelinked-candidate.macho"
+            candidate_report_path = candidate.with_suffix(".json")
+            if not candidate.is_file() or not candidate_report_path.is_file():
+                raise FileNotFoundError("XnuPrelink emitter did not produce the candidate and its JSON report")
+            candidate_report = json.loads(candidate_report_path.read_text())
+            candidate_sha = sha256(candidate)
+            if (candidate_report.get("candidate_sha256") != candidate_sha
+                    or candidate_report.get("candidate_bytes") != candidate.stat().st_size
+                    or candidate_report.get("loadable") is not False
+                    or candidate_report.get("runtime_qualified") is not False):
+                raise ValueError("XnuPrelink candidate report does not bind the offline-only output")
+            report["prelink_candidate"] = {
+                "path": candidate.name,
+                "bytes": candidate.stat().st_size,
+                "sha256": candidate_sha,
+                "report_path": candidate_report_path.name,
+                "report_sha256": sha256(candidate_report_path),
+                "loadable": False,
+                "runtime_qualified": False,
+            }
             report["candidate"] = {
                 "path": candidate.name,
                 "bytes": candidate.stat().st_size,
-                "sha256": sha256(candidate),
+                "sha256": candidate_sha,
             }
+            report["status"] = "passed"
             report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     except Exception as error:
-        if not report_path.exists():
-            report_path.write_text(json.dumps({
-                "schema": 1,
-                "status": "failed",
-                "qualification": {"bootable": False, "runtime_qualified": False,
-                                   "device_run_allowed": False},
-                "error": str(error),
-                "log": log_path.name,
-            }, indent=2, sort_keys=True) + "\n")
+        report["status"] = "failed"
+        report["error"] = str(error)
+        if not log_path.exists():
+            log_path.write_text(f"Prelink diagnostic failed before tool completion: {error}\n")
+        report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
         raise
     print(json.dumps(json.loads(report_path.read_text()), indent=2, sort_keys=True))
     return 0
@@ -177,6 +213,11 @@ def main() -> int:
     parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--xnu-prelink", type=Path, required=True)
     parser.add_argument("--xnu-prelink-revision", required=True)
+    parser.add_argument("--native-run-id", required=True)
+    parser.add_argument("--native-head-branch", required=True)
+    parser.add_argument("--native-head-sha", required=True)
+    parser.add_argument("--native-artifact-id", required=True)
+    parser.add_argument("--native-artifact-digest", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--config", type=Path, default=ROOT / "ci/y35a-ci-package-manifest.json")
     parser.add_argument("--slide", type=lambda value: int(value, 0), default=0)
