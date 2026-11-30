@@ -1,25 +1,26 @@
 # UniXNU Y35A state
 
-Updated: 2026-11-30T05:58:24Z
+Updated: 2026-11-30T06:26:08Z
 Goal: iOS 12.4.1 on vivo Y35A to launchd, interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
-Branch: `codex/unixnu-ci-package-v2`; remote tip `65d40c84a8e63c949c4e37b489a133fa2e511097`; corrective changes are uncommitted.
-Repository: PUBLIC; keep it PUBLIC.
+Branch: `codex/unixnu-ci-package-v2`; pushed tip `5033eff724920b0379d56c8bd517188fdb24437b`; current source-pin/test corrections are uncommitted.
+Repository: PUBLIC by user instruction; keep it PUBLIC.
 Device: not queried or operated; `device_run_allowed=false`; persistent writes: none.
-All UniXNU builds, tests, gates and packages run only in GitHub Actions.
-Known user-identified `/Volumes/Mobile` paths may be read exactly; no broad scan or write.
+Build/test/package policy: GitHub Actions only; no local UniXNU validation or build.
+`/Volumes/Mobile` exact known paths may be read only; no broad scan or write.
 
-## Latest CI facts
+## Current evidence
 
-- Native run `46344756751` on `bf2ae18` succeeded with kernel SHA `7ac37ae3dcfd06e1cc25abfc0415a1fbbd0903534eb41ec52beb50600105cd8a`, artifact ID `15343024690`, digest `sha256:b86dce4fced1cff1bb17de25349daf35a0f24e618584ef5a7ac2e5e49cf79bdf`.
-- Prelink run `46345987262` validated/downloaded that artifact and decoded the pinned 16G102 cache, then failed because the original AMFI KEXT imports missing `_pmap_lookup_in_loaded_trust_caches`. Diagnostic artifact `15343789655`, digest `sha256:9daa4c2af82d457996d99315563aa42a12e6a84c1803d18f98dffa6c5a3c7869`. Package/TF jobs skipped.
-- Stock boot remains present at `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img`, 67,108,864 bytes, SHA `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; tracked copy matches and run `46323458287` already extracted its QCDT.
-- Candidate push `65d40c8`: validation run `46362546749` failed the shallow-tip text check; package run `46362546542` had one temporary-fixture error and one over-broad prelink assertion; R208 TF run `46362546605` passed source-hash audit but failed manifest validation before host/compile gates.
-- R208 source-hash audit artifact `15350432910`, digest `sha256:905c9253c36bfb50b15b720bcb15607bfbebbc618fb121cdd205acc21b9f5cc8`; updated five shared native source pins in the current worktree from this artifact.
+- Exact stock boot is present at the user-identified path and its tracked Git copy matches: 67,108,864 bytes, SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`. Actions `46323458287` already extracted stock QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`; no re-intake is needed.
+- Host validation `46363709695` passed at `5033eff`. Actions pin audit reported Phase-A patch `ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b`, verifier `2a0f4d32de6d2f4107e75435c260baace4f4c1db6b1563cb80b2615c30ae6c3c`, provenance `79606a77a24b66030b7d4a31554f76a705c652b9ae9bdbaea09d4249d5f4ce28`, manifest `7948d9221a1fe14c7ab87838aecafc356a429978b7d21244995a8f719cbf48d9`.
+- Package validation `46363709704` passed contract/source-state checks only; package, prelink and TF/APFS execution jobs were skipped.
+- R208 run `46363709697` failed one test in `Test native link input binding contracts`; other host/storage contract steps passed, but exact XNU fetch/header/object compilation were skipped. R208 audit artifact `15350988959`, digest `sha256:8a06a60a754119645ca15f6dfb7a50c2fd3a3054505ac335b968832bf0336967`.
+- Current uncommitted diff applies the Actions-reported Phase-A pins and fixes the test's shared mutable fixture. It has not yet passed CI. The R208 source manifest still needs hashes from an audit of the next exact commit.
 
-## Current gates and next actions
+## Next actions
 
-- Phase-A PID1/request-0x5a policy and prelink binding-closure audit remain source candidates. Their manifests say `pin-audit-pending`; no exact-source apply or native build passed for them.
-- Current corrective diff fixes the two package tests, changes whitespace checking to compare the explicit push base range, and refreshes R208 manifest hashes from Actions.
-- Push the corrective diff and follow package, host-validation and R208 TF runs. Once host validation passes, take Phase-A pins from its CI report, update manifest/provenance, then require exact XNU source apply and package contracts.
-- Only after those gates pass, dispatch one `execute=true` native build on that SHA and consume the new artifact in prelink. Do not reuse the older kernel from `46344756751`.
-- APFS provider before `vfs_mountroot()`, linked root selection, `/private/var` mount, physical TF binding, eMMC root UUID/fallback, Y35A launchd and SpringBoard remain unverified. Keep offline-only and `device_run_allowed=false`.
+1. Push the current pin/test correction and follow package, host-validation and R208 runs.
+2. Refresh R208 source-file hashes only from the new Actions audit artifact, then rerun until the full offline job and exact XNU source apply pass.
+3. Run native plan-only, then one exact-SHA `execute=true` build using the hash-bound dual-driver `libQcomStorage.a`; do not reuse old kernel `46344756751`.
+4. Consume that exact kernel in prelink and continue root selection, APFS provider, `/private/var` mount and eMMC fallback work.
+
+All candidate outputs remain offline-only and unqualified. No Y35A launchd/SpringBoard evidence exists; keep `device_run_allowed=false`.

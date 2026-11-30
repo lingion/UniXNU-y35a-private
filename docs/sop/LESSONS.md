@@ -1162,3 +1162,13 @@
 - 证据：Actions run `46362546605`, failed offline job step `Validate manifest`, and audit artifact `15350432910`.
 - 自动化入口：`scripts/ci/validate_r208_tf_manifest.py`, `ci/manifests/r208-tf-sd-driver.json`, and workflow `r208-tf-validation.yml`.
 - 下一次触发：Any shared file update listed under the R208 TF manifest `source_files`.
+
+## L-2026-11-30-29 Keep CI provenance fixtures independent while mutating pending pins
+
+- 现象：R208 run `46363709697` failed one of 50 native-link contract tests. The Phase-A fixture expected a manifest/provenance contract mismatch, but the validator reported `Phase-A AMFI source pins are pending; native build is prohibited`.
+- 根因：The fixture reused mutable `phase_patch` and `phase_contract` dictionaries across the source-provenance and native-manifest objects. Setting the test pins to zero also mutated the saved expected patch digest; the later “restore” copied zeros back, so the negative contract assertion never reached the intended comparison.
+- 影响：R208 exact-XNU fetch, header generation and driver compilation were skipped. The run did not validate the current Phase-A source or produce a new driver bundle.
+- 正确做法：Keep an immutable expected digest and deep-copy the Phase-A contract and ordered patch list into source and manifest fixtures. Mutate only the side under test so pending-pin refusal and contract-mismatch refusal are distinct assertions.
+- 证据：Actions run `46363709697`, step `Test native link input binding contracts`; source-hash audit artifact `15350988959`, digest `sha256:8a06a60a754119645ca15f6dfb7a50c2fd3a3054505ac335b968832bf0336967`. The fixture correction is currently uncommitted and awaits a new Actions run.
+- 自动化入口：`tests/test_ci_native_build_gate.py::test_phase_a_amfi_requires_matching_bounded_source_contract`, R208 step `Test native link input binding contracts`.
+- 下一次触发：Any provenance test that changes patch pins/status or intentionally diverges one manifest side from the other.

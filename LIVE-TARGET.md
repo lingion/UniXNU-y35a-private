@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-11-30T05:58:24Z。唯一目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互；目前没有 Y35A launchd 或 SpringBoard 证据，D1、D2、D3 均未达成。
+更新时间：2026-11-30T06:26:08Z。唯一目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互；目前没有 Y35A launchd 或 SpringBoard 证据，D1、D2、D3 均未达成。
 
 ## 最终验收
 
@@ -8,20 +8,21 @@
 - D2：显示 SpringBoard 主屏幕，触摸和实体按键产生可观察响应。
 - D3：P0、P1 驱动取得功能性确认；P2 通过升级阶梯或形成有证据的暂不可行结论。
 
-## 当前阶段：Phase-A AMFI source candidate / CI pin audit pending
+## 当前阶段：Phase-A AMFI candidate / exact-source and R208 CI gates pending
 
 仓库 `lingion/UniXNU-y35a-private` 已由用户指定保持 PUBLIC。所有 UniXNU 构建、测试、静态门禁、打包和哈希闭包只在 GitHub Actions。当前不操作设备、TF、USB、fastboot、adb、串口或持久分区；`device_run_allowed=false`。移动盘上的用户指定文件可以按精确路径只读核对；本机不做 UniXNU 编译或验证。
 
-- 最新同 SHA native build `46344756751`（`bf2ae1868fed9f3ac4ac7c93e2588d69e1a26b04`）成功，kernel SHA-256 为 `7ac37ae3dcfd06e1cc25abfc0415a1fbbd0903534eb41ec52beb50600105cd8a`，artifact ID `15343024690`，API digest `sha256:b86dce4fced1cff1bb17de25349daf35a0f24e618584ef5a7ac2e5e49cf79bdf`。这是上一版源码的旧候选，不能当作当前未提交 Phase-A patch 的 kernel。
+- Topic 当前推送 tip 为 `5033eff724920b0379d56c8bd517188fdb24437b`。host validation `46363709695` passed，并由 Actions 给出 Phase-A pins：patch `ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b`、static verifier `2a0f4d32de6d2f4107e75435c260baace4f4c1db6b1563cb80b2615c30ae6c3c`、source provenance `79606a77a24b66030b7d4a31554f76a705c652b9ae9bdbaea09d4249d5f4ce28`、native manifest `7948d9221a1fe14c7ab87838aecafc356a429978b7d21244995a8f719cbf48d9`。这些值已写入当前未提交 manifest/provenance diff；仍须用新 Actions run 验证绑定后的 source apply。
+- 旧版同 SHA native build `46344756751`（`bf2ae1868fed9f3ac4ac7c93e2588d69e1a26b04`）成功，kernel SHA-256 为 `7ac37ae3dcfd06e1cc25abfc0415a1fbbd0903534eb41ec52beb50600105cd8a`，artifact ID `15343024690`，API digest `sha256:b86dce4fced1cff1bb17de25349daf35a0f24e618584ef5a7ac2e5e49cf79bdf`。这是旧源码 kernel，不能复用于当前 Phase-A patch。
 - 预链接 run `46345987262` 在同一 SHA 上成功下载和验证 kernel，并成功下载、解码 16G102 KernelCache；XnuPrelink 随后因缺少 `_pmap_lookup_in_loaded_trust_caches` 失败。其余 package、TF/APFS jobs skipped。诊断 artifact `15343789655`，digest `sha256:9daa4c2af82d457996d99315563aa42a12e6a84c1803d18f98dffa6c5a3c7869`。失败不是 stock boot 输入问题。
-- 当前未提交代码准备 PID 1、request `0x5a` 专用的 Phase-A AMFI policy 和 emitter 前完整 binding-closure 审计。Manifest 明确为 `pin-audit-pending`；此阶段不得 native build，也不得把 source apply 记为通过。先由 GitHub Actions 产出 patch、verifier、provenance 与 manifest 精确 pins，完成闭合后再跑完整 source/package gates。
-- 推送提交 `65d40c8` 的 Actions 结果：`46362546749` 在浅克隆文本检查中误扫历史空白；`46362546542` 有一个临时目录 fixture error 和一个过宽的 AMFI root 字符串断言；`46362546605` 的 source-hash-audit 已上传 `15350432910`，但 R208 offline job 因五个共享 native source pins 过期在 manifest validation 失败。三项根因均已落实为工作树中的明确修正，不是固件资产缺失或 native build 失败。
+- Phase-A source 是 PID 1、request `0x5a` 限域 policy，并在 emitter 前审计完整 kernel-binding closure。远端 `5033eff` 仍保留 `pin-audit-pending`；当前工作树已按其 Actions pin report 填入 manifest/provenance，但该更新还未推送，exact source apply 也未验证。不得据此启动 native build。
+- `5033eff` 的 Actions 结果：host validation `46363709695` passed；package validation `46363709704` 的合同和 source-state steps passed，但 package、prelink、TF/APFS 等执行 jobs 均 skipped；R208 run `46363709697` 在 50 个 native-link contract tests 中因一个 Phase-A fixture alias 问题失败，exact XNU fetch/header/object steps skipped。该 run 上传 source-hash-audit artifact `15350988959`，digest `sha256:8a06a60a754119645ca15f6dfb7a50c2fd3a3054505ac335b968832bf0336967`。当前 test diff 已隔离 fixture 对象并保留原始 pin 值，尚待 Actions 验证。
 - 用户指出的移动盘原件 `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img` 已直接只读核对：67,108,864 字节，SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`。Git 跟踪副本大小与 SHA 完全相同。Actions run `46323458287` 已从该跟踪路径提取 stock QCDT；无需重建或重新导入此资产。
 
 ## 下一步
 
-1. 推送当前的三个修正并跟踪 package、host-validation、R208 TF validation 终态；只有 R208 offline job 走过 manifest gate 才能算下一阶段验证。
-2. host validation 通过后，从其 pin-audit JSON/summary 取得 Phase-A patch SHA、static-verifier SHA、source-provenance SHA 和 native manifest SHA，写回仓库；禁止本机计算这些闭包值。
-3. Pins 闭合后，由 GitHub Actions 运行完整 package validation 和 exact XNU 4903 patch apply。必须看到 source apply `passed` 才对该精确 SHA dispatch 一次 `execute=true` native build；不能复用 `46344756751`。
+1. 将当前 Phase-A pins 和修正后的 fixture 推到 topic；跟踪 package、host-validation、R208 终态。R208 source audit artifact `15350988959` 只对应 `5033eff`，须在新 SHA 上重新读取审计值。
+2. 用新 Actions 的 source-hash-audit 更新 `ci/manifests/r208-tf-sd-driver.json` 后再跑一次完整 R208 offline validation；package workflow 必须实际报告 fallback-v3 exact XNU 4903 source apply `passed`。
+3. 完成 exact-source 和 R208 gates 后，在同一 SHA 先执行 native `execute=false` plan，再只执行一次 `execute=true` build，绑定双驱动 `libQcomStorage.a`。旧 kernel `46344756751` 不得复用。
 4. 用新 native run 的精确 artifact ID、digest 和同 SHA dispatch prelink，先核对完整 missing/ambiguous binding 报告，再修复实际剩余依赖。Candidate 继续保持 `bootable=false`、`runtime_qualified=false`。
 5. 随后闭合 APFS provider 在 `vfs_mountroot()` 前注册、linked root selection、launchd 前 `/private/var` 挂载及 eMMC fallback。所有离线结果不能替代设备启动证据。

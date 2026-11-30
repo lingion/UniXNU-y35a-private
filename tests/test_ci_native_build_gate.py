@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 from pathlib import Path
@@ -93,17 +94,18 @@ class NativeBuildGateTests(unittest.TestCase):
             root = Path(temp)
             verifier = root / "verify.py"
             verifier.write_text("print('fixture')\n")
+            bound_patch_sha = "a" * 64
             phase_patch = {
                 "order": 0,
                 "target_tree": "xnu-source",
                 "path": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-                "sha256": "a" * 64,
+                "sha256": bound_patch_sha,
             }
             phase_contract = {
                 "version": 1,
                 "status": "phase-a-hack-source-bound",
                 "patch": phase_patch["path"],
-                "patch_sha256": phase_patch["sha256"],
+                "patch_sha256": bound_patch_sha,
                 "policy_name": "AMFI",
                 "allowed_request": 90,
                 "allowed_pid": 1,
@@ -125,7 +127,7 @@ class NativeBuildGateTests(unittest.TestCase):
                     "availability": "availability-commit", "libdispatch": "dispatch-commit",
                     "libplatform": "platform-commit", "llvm": "llvm-commit", "libc": "libc-commit"},
                 "static_verification": {"script": "verify.py", "sha256": MODULE.sha256(verifier)},
-                "phase_a_amfi": phase_contract,
+                "phase_a_amfi": copy.deepcopy(phase_contract),
             }
             source_path = root / "source.json"
             source_path.write_text(json.dumps(source))
@@ -134,10 +136,10 @@ class NativeBuildGateTests(unittest.TestCase):
                 "source_provenance": "source.json",
                 "source_provenance_sha256": MODULE.sha256(source_path),
                 "static_verification": {"script": "verify.py", "sha256": MODULE.sha256(verifier)},
-                "patches": [phase_patch],
+                "patches": copy.deepcopy([phase_patch]),
                 "external_driver_patches": [],
                 "build": {"flags": ["--phase-a-amfi"]},
-                "phase_a_amfi": phase_contract,
+                "phase_a_amfi": copy.deepcopy(phase_contract),
                 "native_inputs": {
                     "availability_commit": "availability-commit",
                     "libdispatch_tag": "dispatch-pin", "libdispatch_commit": "dispatch-commit",
@@ -156,12 +158,12 @@ class NativeBuildGateTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "pins are pending"):
                 MODULE.validate_native_provenance(manifest, root)
             source["phase_a_amfi"]["status"] = "phase-a-hack-source-bound"
-            source["phase_a_amfi"]["patch_sha256"] = phase_patch["sha256"]
-            source["patches"][0]["sha256"] = phase_patch["sha256"]
+            source["phase_a_amfi"]["patch_sha256"] = bound_patch_sha
+            source["patches"][0]["sha256"] = bound_patch_sha
             source_path.write_text(json.dumps(source))
             manifest["phase_a_amfi"]["status"] = "phase-a-hack-source-bound"
-            manifest["phase_a_amfi"]["patch_sha256"] = phase_patch["sha256"]
-            manifest["patches"][0]["sha256"] = phase_patch["sha256"]
+            manifest["phase_a_amfi"]["patch_sha256"] = bound_patch_sha
+            manifest["patches"][0]["sha256"] = bound_patch_sha
             manifest["source_provenance_sha256"] = MODULE.sha256(source_path)
             source["phase_a_amfi"]["allowed_pid"] = 2
             source_path.write_text(json.dumps(source))

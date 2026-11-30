@@ -6,9 +6,9 @@
   },
   "phase_a_amfi": {
     "version": 1,
-    "status": "pin-audit-pending",
+    "status": "phase-a-hack-source-bound",
     "patch": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-    "patch_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "patch_sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
     "policy_name": "AMFI",
     "allowed_request": 90,
     "allowed_pid": 1,
@@ -102,7 +102,7 @@
     {
       "order": 6,
       "path": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
       "target_tree": "xnu-source"
     }
   ],
@@ -115,6 +115,6 @@
   "source_diff": null,
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    "sha256": "2a0f4d32de6d2f4107e75435c260baace4f4c1db6b1563cb80b2615c30ae6c3c"
   }
 }

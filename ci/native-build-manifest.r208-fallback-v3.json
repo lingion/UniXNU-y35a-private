@@ -9,9 +9,9 @@
   },
   "phase_a_amfi": {
     "version": 1,
-    "status": "pin-audit-pending",
+    "status": "phase-a-hack-source-bound",
     "patch": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-    "patch_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "patch_sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
     "policy_name": "AMFI",
     "allowed_request": 90,
     "allowed_pid": 1,
@@ -276,7 +276,7 @@
     {
       "order": 6,
       "path": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
       "target_tree": "xnu-source"
     }
   ],
@@ -291,10 +291,10 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "11ee51c3a45e5216e14be53019f388154164bf7334ef317fead2519909820609",
+  "source_provenance_sha256": "79606a77a24b66030b7d4a31554f76a705c652b9ae9bdbaea09d4249d5f4ce28",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    "sha256": "2a0f4d32de6d2f4107e75435c260baace4f4c1db6b1563cb80b2615c30ae6c3c"
   }
 }
