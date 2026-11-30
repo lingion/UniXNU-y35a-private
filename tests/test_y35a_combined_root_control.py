@@ -64,7 +64,17 @@ class CombinedRootControlContractTest(unittest.TestCase):
             "physical_card_binding": "pending",
         }
         MODULE.validate_offline_qualification({"qualification": qualification})
-        for field in qualification:
+        forbidden_fields = (
+            "bootable",
+            "device_ready",
+            "runtime_qualified",
+            "device_run_allowed",
+            "y35a_board_qualified",
+            "root_mount_bound",
+            "emmc_fallback_bound",
+            "physical_card_binding",
+        )
+        for field in forbidden_fields:
             broken = {"qualification": dict(qualification)}
             broken["qualification"][field] = True
             with self.subTest(field=field), self.assertRaisesRegex(
