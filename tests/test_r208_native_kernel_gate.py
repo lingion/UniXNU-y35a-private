@@ -46,6 +46,18 @@ def make_short_ar_archive(member_name: str, payload: bytes) -> bytes:
 
 
 class R208NativeKernelGateTests(unittest.TestCase):
+    def test_staged_patch_binding_accepts_ordered_input_prefix(self):
+        self.assertTrue(MODULE.staged_patch_matches(
+            "/run/inputs/06-native-y35a-phase-a-amfi-pid1.patch",
+            "patches/xnu/native-y35a-phase-a-amfi-pid1.patch"))
+        self.assertTrue(MODULE.staged_patch_matches(
+            "/run/inputs/native-y35a-phase-a-amfi-pid1.patch",
+            "patches/xnu/native-y35a-phase-a-amfi-pid1.patch"))
+        self.assertFalse(MODULE.staged_patch_matches(
+            "/run/inputs/06-native-y35a-phase-a-amfi-pid1.patch",
+            "patches/xnu/native-y35a-phase-a-amfi-pid1.patch".replace(
+                "phase-a-amfi", "phase-b-amfi")))
+
     def test_ar_member_normalization_is_exact_or_one_bound_bsd_lf_byte(self):
         with tempfile.TemporaryDirectory() as temp:
             archive_path = Path(temp) / "libQcomStorage.a"

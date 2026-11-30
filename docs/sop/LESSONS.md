@@ -2,6 +2,17 @@
 
 本文只追加。每条记录现象、根因、影响、错误做法、正确做法、证据、自动化入口和下一次触发条件。
 
+## L-2026-11-30-33 Ordered staged patch names must remain provenance-bound
+
+- 现象：Native execute run `46374803203` 完成 XNU installhdrs、build 和 storage-driver link，随后 `kernel-static-verification` 失败，报告 `Phase-A AMFI patch is not uniquely bound to the staged native source`。构建保留了 kernel candidate，但没有发布正式 kernel artifact。
+- 根因：native builder 将有序 patch 快照命名为 `06-native-y35a-phase-a-amfi-pid1.patch`；verifier 只把 staged 文件的最后一段与未加序号的 manifest basename 比较，导致已按正确 SHA 应用的 Phase-A patch 被判为未绑定。
+- 影响：真实链接产物被错误拒绝，package consumer 无法消费该 kernel；这不是编译器、XNU source apply、R208 双驱动 archive 或 Phase-A 源码本身的失败。
+- 错误做法：只按裸 basename 识别 staged patch，或将 static verifier failure 当作 kernel link failure。
+- 正确做法：规范化路径后同时接受裸 patch 名和 builder 约定的十进制有序前缀加 patch 名，并继续要求声明路径唯一、staged SHA 唯一且完全相等；保留 candidate artifact 供诊断，但只有 verifier 通过才上传 package-consumable kernel artifact。
+- 证据：Actions run `46374803203`；artifact `15357035012` 的 `kernel-static-verification.log`；artifact `15355992528` 的 `build-provenance.json`，其中 `staging.applied_patches` 记录 `06-native-y35a-phase-a-amfi-pid1.patch`。
+- 自动化入口：`scripts/ci/verify_r208_native_kernel.py::staged_patch_matches`、`tests/test_r208_native_kernel_gate.py`、native workflow 的 `Prepare kernel artifact contract`。
+- 下一次触发：任何 native builder 给 patch 输入增加顺序前缀、目录前缀或新的 staging 命名时。
+
 ## L-2026-11-26-01 R205 malformed patch
 
 - 现象：R205 provenance 显示完成，但 staged source 只有 `first_arg_byte` 声明，缺少赋值、marker 和分支。

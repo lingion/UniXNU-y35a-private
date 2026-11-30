@@ -39,6 +39,22 @@ def tree_sha256(root: Path) -> str:
     return digest.hexdigest()
 
 
+def staged_patch_matches(path: object, relative_path: str) -> bool:
+    """Match an applied patch after the staging prefix is added to its filename."""
+    normalized = str(path).replace("\\", "/").rstrip("/")
+    expected = relative_path.replace("\\", "/").lstrip("./")
+    if not normalized or not expected:
+        return False
+    basename = expected.rsplit("/", 1)[-1]
+    staged_basename = normalized.rsplit("/", 1)[-1]
+    if staged_basename == basename:
+        return True
+    # stage_source_tree prefixes patches with their ordered input index, e.g.
+    # `06-native-y35a-phase-a-amfi-pid1.patch`.
+    prefix, separator, suffix = staged_basename.partition("-")
+    return separator == "-" and prefix.isdigit() and suffix == basename
+
+
 def fallback_v3_is_applied(provenance: dict) -> bool:
     """Require the candidate patch to be both declared and staged by digest."""
     relative_path = "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch"
@@ -63,7 +79,7 @@ def fallback_v3_is_applied(provenance: dict) -> bool:
     applied = [
         item for item in staged_patches
         if isinstance(item, dict)
-        and str(item.get("path", "")).replace("\\", "/").rsplit("/", 1)[-1].endswith(basename)
+        and staged_patch_matches(item.get("path", ""), relative_path)
         and item.get("sha256") == patch_sha
     ]
     if len(applied) != 1:
@@ -302,8 +318,7 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         staged_phase_patches = [
             item for item in provenance.get("staging", {}).get("applied_patches", [])
             if isinstance(item, dict)
-            and str(item.get("path", "")).replace("\\", "/").rsplit("/", 1)[-1]
-            == phase_patch.name
+            and staged_patch_matches(item.get("path", ""), str(phase_patch_path))
             and item.get("sha256") == phase_patch_sha
         ]
         if len(declared_phase_patches) != 1 or len(staged_phase_patches) != 1:
