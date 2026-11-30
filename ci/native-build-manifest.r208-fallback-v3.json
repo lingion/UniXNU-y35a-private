@@ -291,7 +291,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "79606a77a24b66030b7d4a31554f76a705c652b9ae9bdbaea09d4249d5f4ce28",
+  "source_provenance_sha256": "13e0f481c717f1de4dd6783821b318c7c7702f91c51808705de2be02d94050ba",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
