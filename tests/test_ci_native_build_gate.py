@@ -88,6 +88,87 @@ class NativeBuildGateTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "ordered XNU patch list"):
                 MODULE.validate_native_provenance(manifest, root)
 
+    def test_phase_a_amfi_requires_matching_bounded_source_contract(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            verifier = root / "verify.py"
+            verifier.write_text("print('fixture')\n")
+            phase_patch = {
+                "order": 0,
+                "target_tree": "xnu-source",
+                "path": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
+                "sha256": "a" * 64,
+            }
+            phase_contract = {
+                "version": 1,
+                "status": "phase-a-hack-source-bound",
+                "patch": phase_patch["path"],
+                "patch_sha256": phase_patch["sha256"],
+                "policy_name": "AMFI",
+                "allowed_request": 90,
+                "allowed_pid": 1,
+                "output_flags": 255,
+                "other_requests": "ENOPOLICY",
+                "vnode_signature_bypass": False,
+                "trustcache_or_ppl_implementation": False,
+                "original_amfi_kext_selected_for_prelink": False,
+                "device_run_allowed": False,
+            }
+            source = {
+                "source": {"commit": "xnu-pin"},
+                "patches": [phase_patch],
+                "external_driver_patches": [],
+                "source_diff": None,
+                "kernel_dependency_versions": {
+                    "libdispatch": "dispatch-pin", "libplatform": "platform-pin"},
+                "native_input_commits": {
+                    "availability": "availability-commit", "libdispatch": "dispatch-commit",
+                    "libplatform": "platform-commit", "llvm": "llvm-commit", "libc": "libc-commit"},
+                "static_verification": {"script": "verify.py", "sha256": MODULE.sha256(verifier)},
+                "phase_a_amfi": phase_contract,
+            }
+            source_path = root / "source.json"
+            source_path.write_text(json.dumps(source))
+            manifest = {
+                "source_ref": "xnu-pin",
+                "source_provenance": "source.json",
+                "source_provenance_sha256": MODULE.sha256(source_path),
+                "static_verification": {"script": "verify.py", "sha256": MODULE.sha256(verifier)},
+                "patches": [phase_patch],
+                "external_driver_patches": [],
+                "build": {"flags": ["--phase-a-amfi"]},
+                "phase_a_amfi": phase_contract,
+                "native_inputs": {
+                    "availability_commit": "availability-commit",
+                    "libdispatch_tag": "dispatch-pin", "libdispatch_commit": "dispatch-commit",
+                    "libplatform_tag": "platform-pin", "libplatform_commit": "platform-commit",
+                    "llvm_commit": "llvm-commit", "libc_commit": "libc-commit"},
+            }
+            self.assertEqual(MODULE.validate_native_provenance(manifest, root), source)
+            source["phase_a_amfi"]["status"] = "pin-audit-pending"
+            source["phase_a_amfi"]["patch_sha256"] = "0" * 64
+            source["patches"][0]["sha256"] = "0" * 64
+            source_path.write_text(json.dumps(source))
+            manifest["phase_a_amfi"]["status"] = "pin-audit-pending"
+            manifest["phase_a_amfi"]["patch_sha256"] = "0" * 64
+            manifest["patches"][0]["sha256"] = "0" * 64
+            manifest["source_provenance_sha256"] = MODULE.sha256(source_path)
+            with self.assertRaisesRegex(SystemExit, "pins are pending"):
+                MODULE.validate_native_provenance(manifest, root)
+            source["phase_a_amfi"]["status"] = "phase-a-hack-source-bound"
+            source["phase_a_amfi"]["patch_sha256"] = phase_patch["sha256"]
+            source["patches"][0]["sha256"] = phase_patch["sha256"]
+            source_path.write_text(json.dumps(source))
+            manifest["phase_a_amfi"]["status"] = "phase-a-hack-source-bound"
+            manifest["phase_a_amfi"]["patch_sha256"] = phase_patch["sha256"]
+            manifest["patches"][0]["sha256"] = phase_patch["sha256"]
+            manifest["source_provenance_sha256"] = MODULE.sha256(source_path)
+            source["phase_a_amfi"]["allowed_pid"] = 2
+            source_path.write_text(json.dumps(source))
+            manifest["source_provenance_sha256"] = MODULE.sha256(source_path)
+            with self.assertRaisesRegex(SystemExit, "contracts differ"):
+                MODULE.validate_native_provenance(manifest, root)
+
     def test_prepared_input_manifest_must_match_every_pinned_dependency(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "native-inputs.json"

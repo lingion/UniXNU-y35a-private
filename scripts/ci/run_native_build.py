@@ -55,13 +55,17 @@ def validate_native_provenance(manifest: dict, repo_root: Path) -> dict:
     source_provenance_path = resolve(repo_root, manifest.get("source_provenance"))
     if source_provenance_path is None or not source_provenance_path.is_file():
         raise SystemExit("native source provenance is missing")
+    source_provenance = json.loads(source_provenance_path.read_text())
+    phase_a_contract = manifest.get("phase_a_amfi")
+    if (isinstance(phase_a_contract, dict)
+            and phase_a_contract.get("status") == "pin-audit-pending"):
+        raise SystemExit("Phase-A AMFI source pins are pending; native build is prohibited")
     actual_provenance_sha = sha256(source_provenance_path)
     if actual_provenance_sha != manifest.get("source_provenance_sha256"):
         raise SystemExit(
             "native source provenance SHA-256 does not match native build manifest: "
             f"expected {manifest.get('source_provenance_sha256')!r}, actual {actual_provenance_sha}"
         )
-    source_provenance = json.loads(source_provenance_path.read_text())
     source = source_provenance.get("source", {})
     if source.get("commit") != manifest.get("source_ref"):
         raise SystemExit("native source provenance commit does not match source_ref")
@@ -105,6 +109,25 @@ def validate_native_provenance(manifest: dict, repo_root: Path) -> dict:
     expected_prelink = manifest.get("prelink_abi")
     if expected_prelink is not None and source_provenance.get("prelink_abi") != expected_prelink:
         raise SystemExit("prelink ABI contract differs from source provenance")
+    provenance_phase_a = source_provenance.get("phase_a_amfi")
+    phase_a_enabled = "--phase-a-amfi" in manifest.get("build", {}).get("flags", [])
+    if phase_a_enabled:
+        if not isinstance(phase_a_contract, dict) or provenance_phase_a != phase_a_contract:
+            raise SystemExit("Phase-A AMFI manifest and source-provenance contracts differ")
+        if (phase_a_contract.get("patch") is None
+                or phase_a_contract.get("patch_sha256") is None
+                or phase_a_contract.get("device_run_allowed") is not False
+                or phase_a_contract.get("original_amfi_kext_selected_for_prelink") is not False):
+            raise SystemExit("Phase-A AMFI contract is incomplete or exceeds offline scope")
+        if (phase_a_contract.get("status") != "phase-a-hack-source-bound"
+                or set(phase_a_contract.get("patch_sha256", "")) == {"0"}):
+            raise SystemExit("Phase-A AMFI source pins are pending; native build is prohibited")
+        phase_patch = {item.get("path"): item.get("sha256")
+                       for item in manifest.get("patches", [])}
+        if phase_patch.get(phase_a_contract.get("patch")) != phase_a_contract.get("patch_sha256"):
+            raise SystemExit("Phase-A AMFI patch is not bound by the ordered patch list")
+    elif phase_a_contract is not None or provenance_phase_a is not None:
+        raise SystemExit("Phase-A AMFI contract is present without its explicit build flag")
     static_contract = manifest.get("static_verification", {})
     static_path = resolve(repo_root, static_contract.get("script"))
     if (source_provenance.get("static_verification", {}).get("script")

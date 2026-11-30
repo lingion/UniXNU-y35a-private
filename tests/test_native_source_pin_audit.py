@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from scripts.ci.audit_native_source_pins import audit
+
+
+class NativeSourcePinAuditTests(unittest.TestCase):
+    def test_tracked_text_check_is_only_declared_in_the_actions_validation_job(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = root / ".github/workflows/unixnu-validation.yml"
+        text = workflow.read_text()
+        self.assertIn("- name: Check tracked text", text)
+        self.assertIn("set -euo pipefail", text)
+        self.assertIn('run: git show --check --format=oneline --no-renames "$GITHUB_SHA"', text)
+        self.assertNotIn("run: git diff --check", text)
+
+    def test_local_git_inventory_commands_are_separate_by_contract(self):
+        root = Path(__file__).resolve().parents[1]
+        sop = (root / "docs/sop/UNIXNU-EXECUTION-SOP.md").read_text()
+        skill = (root / "docs/skills/unixnu-evidence-gate/SKILL.md").read_text()
+        self.assertIn("不得将多个命令用 `;`、`&&` 或其他 shell 控制符串联", sop)
+        self.assertIn("one command per tool call is required", skill)
+
+    def test_reports_closed_candidate_pins_without_mutating_inputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            patch = root / "patches/phase-a.patch"
+            verifier = root / "scripts/verify.py"
+            provenance_path = root / "ci/provenance.json"
+            manifest_path = root / "ci/manifest.json"
+            for path in (patch, verifier, provenance_path.parent, manifest_path.parent):
+                path.parent.mkdir(parents=True, exist_ok=True)
+            patch.write_text("phase-a-source\n")
+            verifier.write_text("static-verifier\n")
+            patch_sha = hashlib.sha256(patch.read_bytes()).hexdigest()
+            verifier_sha = hashlib.sha256(verifier.read_bytes()).hexdigest()
+            phase = {"patch": "patches/phase-a.patch", "patch_sha256": "0" * 64}
+            pins = {
+                "source": {"commit": "xnu-pin"},
+                "patches": [{"order": 0, "path": phase["patch"], "sha256": "0" * 64}],
+                "phase_a_amfi": phase,
+                "static_verification": {"script": "scripts/verify.py", "sha256": "0" * 64},
+            }
+            provenance_path.write_text(json.dumps(pins, indent=2) + "\n")
+            manifest = {
+                "source_provenance": "ci/provenance.json",
+                "source_provenance_sha256": "0" * 64,
+                "patches": [{"order": 0, "path": phase["patch"], "sha256": "0" * 64}],
+                "phase_a_amfi": phase,
+                "static_verification": {"script": "scripts/verify.py", "sha256": "0" * 64},
+            }
+            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+            original_manifest = manifest_path.read_bytes()
+            original_provenance = provenance_path.read_bytes()
+
+            report = audit(manifest_path, root)
+
+            self.assertEqual(report["status"], "audit-only-not-applied")
+            self.assertEqual(report["expected_pins"]["phase_a_status"],
+                             "phase-a-hack-source-bound")
+            self.assertEqual(report["expected_pins"]["phase_a_patch_sha256"], patch_sha)
+            self.assertEqual(report["expected_pins"]["static_verifier_sha256"], verifier_sha)
+            self.assertEqual(manifest_path.read_bytes(), original_manifest)
+            self.assertEqual(provenance_path.read_bytes(), original_provenance)
+            self.assertFalse(report["qualification"]["native_build_executed"])
+
+    def test_rejects_phase_a_contract_drift_between_manifest_and_provenance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "patches").mkdir()
+            (root / "scripts").mkdir()
+            (root / "ci").mkdir()
+            (root / "patches/phase-a.patch").write_text("patch\n")
+            (root / "scripts/verify.py").write_text("verify\n")
+            phase = {"patch": "patches/phase-a.patch", "patch_sha256": "0" * 64}
+            provenance = {
+                "phase_a_amfi": {**phase, "allowed_pid": 1},
+                "patches": [{"path": phase["patch"], "sha256": "0" * 64}],
+                "static_verification": {"script": "scripts/verify.py"},
+            }
+            provenance_path = root / "ci/provenance.json"
+            provenance_path.write_text(json.dumps(provenance))
+            manifest = {
+                "source_provenance": "ci/provenance.json",
+                "phase_a_amfi": {**phase, "allowed_pid": 2},
+                "static_verification": {"script": "scripts/verify.py"},
+                "patches": [{"path": phase["patch"], "sha256": "0" * 64}],
+            }
+            manifest_path = root / "ci/manifest.json"
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "contracts differ"):
+                audit(manifest_path, root)
+
+
+if __name__ == "__main__":
+    unittest.main()

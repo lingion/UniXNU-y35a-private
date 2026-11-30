@@ -42,9 +42,24 @@ def main() -> int:
 
     provenance_path = (repo_root / manifest["source_provenance"]).resolve(strict=True)
     provenance_sha = sha256(provenance_path)
+    provenance = json.loads(provenance_path.read_text())
+    phase_a = manifest.get("phase_a_amfi")
+    phase_a_provenance = provenance.get("phase_a_amfi")
+    if (isinstance(phase_a, dict) and isinstance(phase_a_provenance, dict)
+            and phase_a.get("status") == "pin-audit-pending"
+            and phase_a_provenance == phase_a):
+        from audit_native_source_pins import audit
+        pin_report = audit(manifest_path, repo_root)
+        print(json.dumps({
+            "status": "awaiting_ci_pin_reconciliation",
+            "exact_source_apply": "not-run",
+            "native_build_allowed": False,
+            "device_run_allowed": False,
+            "expected_pins": pin_report["expected_pins"],
+        }, sort_keys=True))
+        return 0
     if provenance_sha != manifest.get("source_provenance_sha256"):
         raise SystemExit("fallback-v3 source provenance SHA does not match its manifest")
-    provenance = json.loads(provenance_path.read_text())
     if provenance.get("source", {}).get("commit") != source_ref:
         raise SystemExit("fallback-v3 provenance commit does not match source_ref")
 
@@ -84,6 +99,32 @@ def main() -> int:
         raise SystemExit("fallback-v3 candidate hash is not bound to the ordered patch list")
     if "--y35a-storage-fallback" not in manifest.get("build", {}).get("flags", []):
         raise SystemExit("native build manifest does not enable the fallback feature macro")
+
+    if not isinstance(phase_a, dict):
+        raise SystemExit("fallback-v3 manifest lacks the Phase-A AMFI contract")
+    expected_phase_a = {
+        "version": 1,
+        "status": "phase-a-hack-source-bound",
+        "patch": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
+        "patch_sha256": phase_a.get("patch_sha256"),
+        "policy_name": "AMFI",
+        "allowed_request": 90,
+        "allowed_pid": 1,
+        "output_flags": 255,
+        "other_requests": "ENOPOLICY",
+        "vnode_signature_bypass": False,
+        "trustcache_or_ppl_implementation": False,
+        "original_amfi_kext_selected_for_prelink": False,
+        "device_run_allowed": False,
+    }
+    if phase_a != expected_phase_a:
+        raise SystemExit("Phase-A AMFI contract is not the bounded, offline-only form")
+    if not {"--phase-a-amfi", "--y35a-a53"}.issubset(set(manifest.get("build", {}).get("flags", []))):
+        raise SystemExit("native build must explicitly enable both the Y35A and Phase-A AMFI profiles")
+    phase_patch = next(
+        (item for item in patches if item["path"] == phase_a["patch"]), None)
+    if phase_patch is None or phase_patch["sha256"] != phase_a["patch_sha256"]:
+        raise SystemExit("Phase-A AMFI patch SHA is not bound to the ordered source patch chain")
 
     xnu_patches: list[tuple[dict, Path]] = []
     for item in patches:
@@ -133,6 +174,25 @@ def main() -> int:
                 "native_prelink_security_init_version = 1"):
             if required not in kalloc:
                 raise SystemExit(f"patched kalloc.c lacks required prelink ABI: {required}")
+        startup = (checkout / "osfmk/kern/startup.c").read_text()
+        amfi = (checkout / "bsd/kern/kern_phase_a_amfi.c").read_text()
+        initmach = startup.index("mac_policy_initmach();")
+        phase_init = startup.index("y35a_phase_a_amfi_init();", initmach)
+        if phase_init <= initmach or startup.count("y35a_phase_a_amfi_init();") != 1:
+            raise SystemExit("Phase-A AMFI registration must occur exactly once after mac_policy_initmach")
+        for required in (
+                "proc_pid(p) != 1",
+                "call != Y35A_PHASE_A_AMFI_DYLD_POLICY",
+                "return ENOPOLICY;",
+                "uint64_t output = 0xff;",
+                '.mpc_name = "AMFI"',
+                "mac_policy_register(&y35a_phase_a_amfi_conf",
+                "if (error != 0)",
+                "Y35A Phase-A AMFI policy registration failed"):
+            if required not in amfi:
+                raise SystemExit(f"Phase-A AMFI source lacks required bounded behavior: {required}")
+        if "mpo_vnode_check_signature" in amfi or "CS_PLATFORM_BINARY" in amfi:
+            raise SystemExit("Phase-A AMFI source must not add a vnode or platform-signature bypass")
 
     print(json.dumps({
         "ok": True,
@@ -143,6 +203,14 @@ def main() -> int:
         "storage_fallback_build_flag": "--y35a-storage-fallback",
         "bounded_root_wait_attempts": 3,
         "emmc_failure_policy": "fail-closed",
+        "phase_a_amfi": {
+            "policy_name": phase_a["policy_name"],
+            "allowed_pid": phase_a["allowed_pid"],
+            "allowed_request": phase_a["allowed_request"],
+            "other_requests": phase_a["other_requests"],
+            "vnode_signature_bypass": phase_a["vnode_signature_bypass"],
+            "original_amfi_kext_selected_for_prelink": phase_a["original_amfi_kext_selected_for_prelink"],
+        },
         "device_run_allowed": False,
     }, sort_keys=True))
     return 0

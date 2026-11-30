@@ -44,7 +44,14 @@ jobs:
       - name: Install test tools
         run: python -m pip install --disable-pip-version-check pytest
       - name: Check tracked text
-        run: git diff --check
+        run: git show --check --format=oneline --no-renames "$GITHUB_SHA"
+      - name: Audit current fallback-v3 source pin values
+        run: |
+          set -euo pipefail
+          python scripts/ci/audit_native_source_pins.py \
+            --manifest ci/native-build-manifest.r208-fallback-v3.json \
+            --repo-root . | tee "$RUNNER_TEMP/native-source-pin-audit.json"
+          cat "$RUNNER_TEMP/native-source-pin-audit.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Compile Python helpers
         run: python -m compileall -q scripts
       - name: Validate evidence contract entry point
@@ -62,4 +69,5 @@ jobs:
         run: |
           python -m pytest -q \
             tests/test_capture_layout.py \
-            tests/test_readback_names.py
+            tests/test_readback_names.py \
+            tests/test_native_source_pin_audit.py
