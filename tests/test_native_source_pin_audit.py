@@ -16,8 +16,9 @@ class NativeSourcePinAuditTests(unittest.TestCase):
         text = workflow.read_text()
         self.assertIn("- name: Check tracked text", text)
         self.assertIn("set -euo pipefail", text)
-        self.assertIn('run: git show --check --format=oneline --no-renames "$GITHUB_SHA"', text)
-        self.assertNotIn("run: git diff --check", text)
+        self.assertIn("PUSH_BASE_SHA: ${{ github.event.before }}", text)
+        self.assertIn('git diff --check "$PUSH_BASE_SHA" "$GITHUB_SHA"', text)
+        self.assertIn('git diff --check "${GITHUB_SHA}^" "$GITHUB_SHA"', text)
 
     def test_local_git_inventory_commands_are_separate_by_contract(self):
         root = Path(__file__).resolve().parents[1]
@@ -33,8 +34,9 @@ class NativeSourcePinAuditTests(unittest.TestCase):
             verifier = root / "scripts/verify.py"
             provenance_path = root / "ci/provenance.json"
             manifest_path = root / "ci/manifest.json"
-            for path in (patch, verifier, provenance_path.parent, manifest_path.parent):
-                path.parent.mkdir(parents=True, exist_ok=True)
+            for directory in (patch.parent, verifier.parent,
+                              provenance_path.parent, manifest_path.parent):
+                directory.mkdir(parents=True, exist_ok=True)
             patch.write_text("phase-a-source\n")
             verifier.write_text("static-verifier\n")
             patch_sha = hashlib.sha256(patch.read_bytes()).hexdigest()

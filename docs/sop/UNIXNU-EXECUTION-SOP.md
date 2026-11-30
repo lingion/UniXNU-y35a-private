@@ -17,7 +17,7 @@
 
 UniXNU 的编译、测试、静态门禁、diff 检查、package/image 验证只能在 GitHub Actions 执行。本机仅可编辑文件和被动阅读代码、日志与状态；不得运行 `git diff --check`、测试、lint、verifier、构建或 package 命令。误执行的结果必须明确排除，不能作为验收证据。
 
-Actions 在 clean checkout 后检查提交空白时必须把范围绑定到 `${GITHUB_SHA}`，使用 `git show --check --format=oneline --no-renames "$GITHUB_SHA"`；无参数的 `git diff --check` 不覆盖已提交 patch。
+Actions 检查空白时必须比较明确的提交范围。push 使用事件的 `before` SHA 到 `${GITHUB_SHA}`，先获取缺失的 base commit；workflow_dispatch/PR 使用当前提交与其 parent。只检查单个浅克隆 commit 可能把它当成根提交并扫到整个仓库的历史空白。
 
 执行每条本机命令前，先判断它是否会给出代码正确性、补丁格式或产物有效性的结论。若会，停止该命令并将对应检查加入 Actions；“只是顺手看空白”也属于验证。误执行后记录精确命令、退出状态和证据排除状态，随后只在 Actions 复验，不要本机重跑。
 

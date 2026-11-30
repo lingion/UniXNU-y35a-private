@@ -37,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -44,7 +45,16 @@ jobs:
       - name: Install test tools
         run: python -m pip install --disable-pip-version-check pytest
       - name: Check tracked text
-        run: git show --check --format=oneline --no-renames "$GITHUB_SHA"
+        env:
+          PUSH_BASE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$PUSH_BASE_SHA" =~ ^[0-9a-f]{40}$ && "$PUSH_BASE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            git fetch --no-tags --depth=1 origin "$PUSH_BASE_SHA"
+            git diff --check "$PUSH_BASE_SHA" "$GITHUB_SHA"
+          else
+            git diff --check "${GITHUB_SHA}^" "$GITHUB_SHA"
+          fi
       - name: Audit current fallback-v3 source pin values
         run: |
           set -euo pipefail

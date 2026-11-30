@@ -92,8 +92,10 @@ class Y35APrelinkAbiContractTests(unittest.TestCase):
                 "com.apple.driver.AppleARMPlatform",
                 "com.apple.filesystems.apfs"):
             self.assertIn(f"--root {root}", workflow)
-        self.assertNotIn("com.apple.driver.AppleMobileFileIntegrity", prelink_job)
-        self.assertNotIn("--early-security-init", prelink_job)
+        self.assertNotIn(
+            "--root com.apple.driver.AppleMobileFileIntegrity", prelink_job)
+        self.assertNotIn(
+            "--early-security-init com.apple.driver.AppleMobileFileIntegrity=", prelink_job)
         self.assertIn('"phase_a_amfi": {', PRELINK_RUNNER.read_text())
         self.assertIn('"original_amfi_kext_selected": False', PRELINK_RUNNER.read_text())
 

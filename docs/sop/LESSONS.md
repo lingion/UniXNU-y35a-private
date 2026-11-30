@@ -1122,3 +1122,43 @@
 - 证据：Run `46345987262`, failed job `prelink-diagnostic`, exact kernel artifact from run `46344756751`, and the uploaded `prelink.log` / `prelink-report.json` artifact `15343789655`.
 - 自动化入口：`scripts/ci/run_y35a_prelink.py`, `scripts/ci/verify_r208_fallback_v3_source.py`, `scripts/ci/verify_r208_native_kernel.py`, and exact-source package/native workflows.
 - 下一次触发：Any prelink emitter failure or source-pinned Phase-A policy change.
+
+## L-2026-11-30-25 Temporary source-pin fixtures must create nested directories
+
+- 现象：Package validation run `46362546542` failed `test_reports_closed_candidate_pins_without_mutating_inputs` with `FileNotFoundError` writing `ci/provenance.json` in its temporary directory.
+- 根因：The fixture attempted to create `path.parent` for a path that was already a directory (`ci/`), so the nested directory itself was never created.
+- 影响：The source-pin audit test aborted before the audit logic; no pin report from that package job and no package/source apply result were produced.
+- 正确做法：Create every declared directory explicitly with `mkdir(parents=True, exist_ok=True)`; keep the temporary file tree shape identical to the paths the audit resolves.
+- 证据：Actions run `46362546542`, validate job, `Test package contracts`, `FileNotFoundError` at `tests/test_native_source_pin_audit.py:49`.
+- 自动化入口：`tests/test_native_source_pin_audit.py::test_reports_closed_candidate_pins_without_mutating_inputs`.
+- 下一次触发：Any source-pin fixture using nested paths.
+
+## L-2026-11-30-26 Prelink root tests must distinguish CLI selection from negative assertions
+
+- 现象：The same package contract run failed `test_prelink_workflow_selects_every_requested_root` because the test forbade the string `com.apple.driver.AppleMobileFileIntegrity` anywhere in the prelink job.
+- 根因：The job correctly removes AMFI from `--root` and early-init arguments but mentions the identifier in a `jq` negative assertion that verifies it is absent from the report.
+- 影响：The test rejected the intended fail-closed report contract even though the command arguments no longer select the original AMFI KEXT.
+- 正确做法：Assert absence only from the CLI argument forms (`--root ...` and `--early-security-init ...`), while retaining the report-level negative check.
+- 证据：Actions run `46362546542`, validate job, `Test package contracts`, assertion at `tests/test_y35a_prelink_abi_contract.py:95`.
+- 自动化入口：`tests/test_y35a_prelink_abi_contract.py::test_prelink_workflow_selects_every_requested_root`.
+- 下一次触发：When a workflow both excludes a component from selection and asserts that exclusion in result JSON.
+
+## L-2026-11-30-27 Check pushed text over the event commit range, not a shallow root
+
+- 现象：Host validation run `46362546749` failed `Check tracked text` and reported historical trailing whitespace and blank EOFs in files untouched by this task.
+- 根因：`git show --check "$GITHUB_SHA"` ran in a depth-one checkout, so Git treated the pushed tip as a root and checked more than the pushed change set.
+- 影响：The audit did not reach the pin report or focused tests and raised unrelated repository history as new failures.
+- 正确做法：Fetch the push event's exact `before` commit and run `git diff --check <before> <GITHUB_SHA>`. For PR/workflow dispatch, use the current commit's parent. Keep the range explicit and test the workflow contract.
+- 证据：Actions run `46362546749`, host-validation job log lists historical `PHASE-R11-BUNDLE`, QUP5 and other unchanged paths.
+- 自动化入口：`.github/workflows/unixnu-validation.yml` step `Check tracked text`; `tests/test_native_source_pin_audit.py`.
+- 下一次触发：Any clean or shallow Actions checkout that checks whitespace.
+
+## L-2026-11-30-28 Refresh R208 producer hashes after changing shared native-gate files
+
+- 现象：R208 TF run `46362546605` passed its source-hash-audit job but the offline job failed `Validate manifest` for `run_native_build.py`, `verify_r208_native_kernel.py`, two native-gate tests, and `unixnu-native-build.yml`.
+- 根因：The Phase-A contract changes touched source files already pinned by `ci/manifests/r208-tf-sd-driver.json`; the native workflow/test pins were not refreshed before running R208 validation.
+- 影响：SD host/ADT/root/fallback/compile steps were skipped. The same run's source-audit artifact ID `15350432910`, digest `sha256:905c9253c36bfb50b15b720bcb15607bfbebbc618fb121cdd205acc21b9f5cc8`, contains replacement hashes. No R208 object result is established by this run.
+- 正确做法：Update all R208 source-file hashes from that exact Actions audit artifact and rerun TF validation on the new manifest SHA; only a successful offline job counts. Keep Phase-A pin audit as a separate manifest closure.
+- 证据：Actions run `46362546605`, failed offline job step `Validate manifest`, and audit artifact `15350432910`.
+- 自动化入口：`scripts/ci/validate_r208_tf_manifest.py`, `ci/manifests/r208-tf-sd-driver.json`, and workflow `r208-tf-validation.yml`.
+- 下一次触发：Any shared file update listed under the R208 TF manifest `source_files`.
