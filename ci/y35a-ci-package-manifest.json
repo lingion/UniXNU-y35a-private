@@ -17,6 +17,10 @@
     "device_class": "j96ap",
     "version": "12.4.1",
     "build": "16G102",
+    "kernelcache": {
+      "decompressed_arm64_bytes": 30228480,
+      "decompressed_arm64_sha256": "70e80388d42fe2376096bb6248073b0380dd87b85b1a792b36205ba60c722ce1"
+    },
     "url": "https://updates.cdn-apple.com/2019SummerFCS/fullrestores/061-05476/A469FDC0-C4E7-11E9-94D6-11610AD8B7A1/iPad_64bit_TouchID_12.4.1_16G102_Restore.ipsw",
     "size": 3053369741,
     "sha256": "8a7f0750b9ba07884d2ff926b640c93285df8ed669b79970a223da62dc7df917",

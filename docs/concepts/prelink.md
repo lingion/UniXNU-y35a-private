@@ -12,7 +12,7 @@ The prelinked kernel combines a kernel built from source with the original Apple
 | Slide | `[kernel.prelink] slide` |
 | Early security initializer | `[kernel.prelink] early_security_init` |
 
-The kernelcache is the LZFSE payload of the `KernelCache` IM4P. The arm64 slice is selected and checked against `kernelcache_sha256`.
+The compression format is selected from the `KernelCache` IM4P payload magic. The pinned iOS 12.4.1 / 16G102 kernelcache uses Apple's legacy `complzss` LZSS container; it is not an LZFSE stream. The CI decoder validates its header, decompressed length and Adler-32 before selecting the arm64 slice. LZFSE payloads use Apple's `compression_tool`. The selected arm64 Mach-O is checked against the source/profile hash where one is defined.
 
 ## Prelink steps
 

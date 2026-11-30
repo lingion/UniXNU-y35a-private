@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+import struct
 import unittest
 
 
@@ -12,6 +13,33 @@ MANIFEST = ROOT / "ci/native-build-manifest.r208-fallback-v3.json"
 PROVENANCE = ROOT / "ci/native-source-provenance.r208-fallback-v3.json"
 PACKAGE_WORKFLOW = ROOT / ".github/workflows/y35a-ci-package.yml"
 PRELINK_RUNNER = ROOT / "scripts/ci/run_y35a_prelink.py"
+LZSS_REQUIREMENTS = ROOT / "ci/requirements-prelink.txt"
+LZSS_BUILD_REQUIREMENTS = ROOT / "ci/requirements-prelink-build.txt"
+LEGACY_LZSS = ROOT / "scripts/unixnu/complzss.py"
+PACKAGE_MANIFEST = ROOT / "ci/y35a-ci-package-manifest.json"
+
+from scripts.ci.run_y35a_prelink import select_arm64_macho, validate_arm64_kernelcache
+
+
+ARM64_CPU_TYPE = 0x0100000C
+MACHO64_LE_MAGIC = b"\xcf\xfa\xed\xfe"
+FAT_MAGIC = b"\xca\xfe\xba\xbe"
+
+
+def thin_macho(cpu_type: int = ARM64_CPU_TYPE) -> bytes:
+    return MACHO64_LE_MAGIC + struct.pack("<I", cpu_type) + bytes(24)
+
+
+def fat_macho(slices: list[tuple[int, bytes]]) -> bytes:
+    table_end = 8 + len(slices) * 20
+    entries = []
+    payload = bytearray()
+    offset = table_end
+    for cpu_type, data in slices:
+        entries.append(struct.pack(">5I", cpu_type, 0, offset, len(data), 0))
+        payload.extend(data)
+        offset += len(data)
+    return FAT_MAGIC + struct.pack(">I", len(slices)) + b"".join(entries) + bytes(payload)
 
 
 class Y35APrelinkAbiContractTests(unittest.TestCase):
@@ -105,6 +133,78 @@ class Y35APrelinkAbiContractTests(unittest.TestCase):
         self.assertIn('candidate_report.get("loadable") is not False', runner)
         self.assertIn('candidate_report.get("runtime_qualified") is not False', runner)
         self.assertIn('"candidate_kind": "offline-prelink-diagnostic"', runner)
+
+    def test_16g102_prelink_uses_pinned_legacy_complzss_decoder(self):
+        runner = PRELINK_RUNNER.read_text()
+        decoder = LEGACY_LZSS.read_text()
+        self.assertIn("payload.startswith(b\"complzss\")", runner)
+        self.assertIn("decode_complzss(payload)", runner)
+        self.assertIn("unsupported 16G102 KernelCache payload format", runner)
+        self.assertIn('MAGIC = b"complzss"', decoder)
+        self.assertIn("zlib.adler32(output)", decoder)
+        self.assertIn("len(output) != raw_size", decoder)
+        self.assertIn("lzss==0.3", LZSS_REQUIREMENTS.read_text())
+        self.assertIn("setuptools==72.2.0", LZSS_BUILD_REQUIREMENTS.read_text())
+
+    def test_16g102_kernelcache_output_hash_is_pinned(self):
+        firmware = json.loads(PACKAGE_MANIFEST.read_text())["firmware"]
+        self.assertEqual(firmware["kernelcache"]["decompressed_arm64_bytes"], 30228480)
+        self.assertEqual(
+            firmware["kernelcache"]["decompressed_arm64_sha256"],
+            "70e80388d42fe2376096bb6248073b0380dd87b85b1a792b36205ba60c722ce1",
+        )
+
+
+class Arm64KernelcacheSliceTests(unittest.TestCase):
+    def test_accepts_exact_arm64_macho_and_binds_size_and_hash(self):
+        image = thin_macho()
+        selected, report = validate_arm64_kernelcache(
+            image,
+            expected_bytes=len(image),
+            expected_sha256=hashlib.sha256(image).hexdigest(),
+        )
+        self.assertEqual(selected, image)
+        self.assertEqual(report["cpu_type"], "0x0100000c")
+
+    def test_selects_arm64_from_a_bounded_fat_image(self):
+        arm64 = thin_macho()
+        universal = fat_macho([(0x01000007, thin_macho(0x01000007)), (ARM64_CPU_TYPE, arm64)])
+        self.assertEqual(select_arm64_macho(universal), arm64)
+
+    def test_rejects_truncated_fat_architecture_table(self):
+        malformed = FAT_MAGIC + struct.pack(">I", 2) + bytes(20)
+        with self.assertRaisesRegex(ValueError, "architecture table is truncated"):
+            select_arm64_macho(malformed)
+
+    def test_rejects_fat_slice_outside_file(self):
+        malformed = FAT_MAGIC + struct.pack(">I", 1) + struct.pack(">5I", ARM64_CPU_TYPE, 0, 28, 32, 0)
+        with self.assertRaisesRegex(ValueError, "invalid range"):
+            select_arm64_macho(malformed)
+
+    def test_rejects_overlapping_fat_slices(self):
+        image = bytearray(fat_macho([(0x01000007, thin_macho(0x01000007)), (ARM64_CPU_TYPE, thin_macho())]))
+        struct.pack_into(">I", image, 36, 60)
+        with self.assertRaisesRegex(ValueError, "slices overlap"):
+            select_arm64_macho(bytes(image))
+
+    def test_rejects_wrong_cpu_type_even_when_macho_magic_is_valid(self):
+        with self.assertRaisesRegex(ValueError, "CPU type is not ARM64"):
+            select_arm64_macho(thin_macho(0x01000007))
+
+    def test_rejects_cache_size_or_digest_mismatch(self):
+        image = thin_macho()
+        with self.assertRaisesRegex(ValueError, "identity mismatch"):
+            validate_arm64_kernelcache(
+                image,
+                expected_bytes=len(image) + 1,
+                expected_sha256=hashlib.sha256(image).hexdigest(),
+            )
+        with self.assertRaisesRegex(ValueError, "identity mismatch"):
+            validate_arm64_kernelcache(
+                image,
+                expected_bytes=len(image),
+                expected_sha256="0" * 64,
+            )
 
 
 if __name__ == "__main__":

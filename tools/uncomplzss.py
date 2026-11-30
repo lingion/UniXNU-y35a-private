@@ -17,23 +17,23 @@ magic "complzss"):
   up to EOF zero padding
 
 This is NOT an LZVN/bvxn stream; the Apple lzfse repo decoder cannot be used.
-The actual codec is implemented by the `lzss` PyPI package (pylzss, C
-extension) which pyimg4 already calls for Compression.LZSS.
+The actual codec is implemented by the `lzss` PyPI package (a C extension)
+which pyimg4 already calls for Compression.LZSS.
 
 Usage (end-to-end recipe, verified 2026-11-04 on iPad mini 4 12.4.1):
   python3 uncomplzss.py kernelcache.release.ipad5.im4p -o kernelcache.decompressed
-Requires: python3 with pyimg4 + pylzss importable
+Requires: python3 with pyimg4 and the `lzss` module importable
 (both present on this Mac and in container unixnu-y35a-native-20261103).
 """
 import argparse
-import hashlib
 import json
+from pathlib import Path
 import struct
 import sys
-import zlib
 
-MAGIC = b"complzss"
-HEADER_SIZE = 0x180
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from unixnu.complzss import HEADER_BYTES, MAGIC, decode_complzss
+
 
 
 def find_payload(data: bytes) -> bytes:
@@ -73,48 +73,16 @@ def main() -> int:
     args = ap.parse_args()
 
     blob = find_payload(open(args.input, "rb").read())
-    if blob[:8] != MAGIC:
-        raise SystemExit("input is not a complzss stream")
-
-    adler_hdr, raw_size, cmp_size = struct.unpack_from(">3I", blob, 0x08)
-    version, = struct.unpack_from(">I", blob, 0x14)
-    stream = blob[HEADER_SIZE:HEADER_SIZE + cmp_size]
-    trailer = blob[HEADER_SIZE + cmp_size:]
-
-    import lzss
-    out = lzss.decompress(stream)
-
-    got_adler = zlib.adler32(out) & 0xFFFFFFFF
-    if len(out) != raw_size:
-        print(f"WARNING: decoded {len(out)} bytes, header promised {raw_size}",
-              file=sys.stderr)
-    if got_adler != adler_hdr:
-        raise SystemExit(f"FATAL: adler32 {got_adler:08x} != header {adler_hdr:08x}")
+    out, report = decode_complzss(blob)
 
     open(args.output, "wb").write(out)
-    report = {
-        "input": args.input,
-        "input_sha256": hashlib.sha256(blob).hexdigest(),
-        "format": "complzss (Apple legacy LZSS, pylzss/lzss.decompress)",
-        "adler32_of_raw": f"{got_adler:08x}",
-        "adler32_match": True,
-        "header": {
-            "raw_size": raw_size,
-            "compressed_size": cmp_size,
-            "version_flag": version,
-            "header_bytes": HEADER_SIZE,
-        },
-        "output": args.output,
-        "output_sha256": hashlib.sha256(out).hexdigest(),
-        "output_magic": out[:4].hex(),
-        "trailer_bytes": len(trailer),
-    }
+    report.update(input=args.input, output=args.output, output_magic=out[:4].hex())
+    trailer = blob[HEADER_BYTES + struct.unpack_from(">I", blob, 0x10)[0]:]
     if trailer and any(trailer):
         if args.extra:
             open(args.extra, "wb").write(trailer)
             report["extra_file"] = args.extra
-        print(f"note: {len(trailer)} trailer bytes (KPP region) preserved",
-              file=sys.stderr)
+        print(f"note: {len(trailer)} trailer bytes (KPP region) preserved", file=sys.stderr)
     if args.json:
         open(args.json, "w").write(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))

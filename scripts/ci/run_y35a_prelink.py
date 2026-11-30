@@ -22,9 +22,13 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
+ARM64_CPU_TYPE = 0x0100000C
+MACHO64_LE_MAGIC = b"\xcf\xfa\xed\xfe"
+FAT_MAGIC = b"\xca\xfe\xba\xbe"
 sys.path.insert(0, str(ROOT / "scripts/ci"))
 sys.path.insert(0, str(ROOT / "scripts"))
 from extract_ios12_package_inputs import file_hashes, select_identity  # noqa: E402
+from unixnu.complzss import decode_complzss  # noqa: E402
 from unixnu.ipsw import im4p_payload  # noqa: E402
 
 
@@ -32,35 +36,124 @@ def sha256(path: Path) -> str:
     return file_hashes(path)["sha256"]
 
 
-def arm64_kernelcache(payload: bytes, work: Path) -> Path:
-    packed = work / "kernelcache.lzfse"
-    fat = work / "kernelcache.fat"
-    packed.write_bytes(payload)
-    result = subprocess.run(
-        ["/usr/bin/compression_tool", "-decode", "-a", "lzfse", "-i", str(packed), "-o", str(fat)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode:
-        raise RuntimeError(
-            f"compression_tool failed with exit {result.returncode}\n"
-            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-        )
-    data = fat.read_bytes()
-    if data[:4] == b"\xca\xfe\xba\xbe":
+def select_arm64_macho(data: bytes) -> bytes:
+    """Select one bounded ARM64 Mach-O 64-bit slice from a thin or fat image."""
+    if data.startswith(FAT_MAGIC):
+        if len(data) < 8:
+            raise ValueError("fat Mach-O is shorter than its header")
         count = struct.unpack_from(">I", data, 4)[0]
-        slices = [struct.unpack_from(">5I", data, 8 + 20 * index) for index in range(count)]
-        arm64 = [entry for entry in slices if entry[0] == 0x0100000C]
-        if len(arm64) != 1:
-            raise ValueError(f"expected one arm64 kernelcache slice, found {len(arm64)}")
-        _, _, offset, size, _ = arm64[0]
-        data = data[offset:offset + size]
-    if data[:4] != b"\xcf\xfa\xed\xfe":
-        raise ValueError("decompressed KernelCache is not an arm64 Mach-O")
+        table_end = 8 + 20 * count
+        if count < 1 or table_end > len(data):
+            raise ValueError(f"fat Mach-O architecture table is truncated: count={count}")
+        entries = []
+        for index in range(count):
+            cpu_type, _, offset, size, _ = struct.unpack_from(">5I", data, 8 + 20 * index)
+            end = offset + size
+            if size < 32 or offset < table_end or end > len(data):
+                raise ValueError(
+                    f"fat Mach-O slice {index} has an invalid range: offset={offset}, size={size}"
+                )
+            entries.append((offset, end))
+        for left, right in zip(sorted(entries), sorted(entries)[1:]):
+            if left[1] > right[0]:
+                raise ValueError("fat Mach-O slices overlap")
+        arm64_entries = []
+        for index in range(count):
+            cpu_type, _, offset, size, _ = struct.unpack_from(">5I", data, 8 + 20 * index)
+            if cpu_type == ARM64_CPU_TYPE:
+                arm64_entries.append(data[offset:offset + size])
+        if len(arm64_entries) != 1:
+            raise ValueError(f"expected one fat ARM64 slice, found {len(arm64_entries)}")
+        selected = arm64_entries[0]
+    else:
+        selected = data
+
+    if len(selected) < 32 or selected[:4] != MACHO64_LE_MAGIC:
+        raise ValueError(
+            f"decompressed kernelcache is not a complete little-endian Mach-O 64-bit image: "
+            f"bytes={len(selected)}, magic={selected[:8].hex()}"
+        )
+    cpu_type = struct.unpack_from("<I", selected, 4)[0]
+    if cpu_type != ARM64_CPU_TYPE:
+        raise ValueError(f"decompressed Mach-O CPU type is not ARM64: 0x{cpu_type:08x}")
+    return selected
+
+
+def validate_arm64_kernelcache(data: bytes, *, expected_bytes: int, expected_sha256: str) -> tuple[bytes, dict]:
+    selected = select_arm64_macho(data)
+    actual_sha256 = hashlib.sha256(selected).hexdigest()
+    if len(selected) != expected_bytes or actual_sha256 != expected_sha256:
+        raise ValueError(
+            "decompressed 16G102 ARM64 kernelcache identity mismatch: "
+            f"expected={expected_bytes}/{expected_sha256}, "
+            f"actual={len(selected)}/{actual_sha256}"
+        )
+    return selected, {
+        "bytes": len(selected),
+        "sha256": actual_sha256,
+        "cpu_type": f"0x{ARM64_CPU_TYPE:08x}",
+    }
+
+
+def arm64_kernelcache(
+    payload: bytes,
+    work: Path,
+    *,
+    expected_bytes: int,
+    expected_sha256: str,
+) -> tuple[Path, dict]:
+    payload_sha = hashlib.sha256(payload).hexdigest()
+    if payload.startswith(b"complzss"):
+        try:
+            data, decoder_report = decode_complzss(payload)
+            decoder_report["decoder_source"] = "scripts/unixnu/complzss.py"
+            decoder_report["decoder_source_sha256"] = sha256(ROOT / "scripts/unixnu/complzss.py")
+            decoder_report["decoder_requirements_sha256"] = sha256(ROOT / "ci/requirements-prelink.txt")
+            decoder_report["decoder_build_requirements_sha256"] = sha256(
+                ROOT / "ci/requirements-prelink-build.txt")
+        except Exception as error:
+            raise RuntimeError(
+                f"legacy complzss kernelcache decode failed: bytes={len(payload)} "
+                f"sha256={payload_sha} magic={payload[:8].hex()}: {error}"
+            ) from error
+    elif payload[:4] in (b"bvx1", b"bvx2", b"bvxn"):
+        packed = work / "kernelcache.lzfse"
+        fat = work / "kernelcache.fat"
+        packed.write_bytes(payload)
+        result = subprocess.run(
+            ["/usr/bin/compression_tool", "-decode", "-a", "lzfse", "-i", str(packed), "-o", str(fat)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode:
+            raise RuntimeError(
+                f"compression_tool LZFSE decode failed with exit {result.returncode}; "
+                f"payload_bytes={len(payload)} payload_sha256={payload_sha} "
+                f"magic={payload[:8].hex()}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+            )
+        data = fat.read_bytes()
+        decoder_report = {
+            "format": "lzfse",
+            "input_bytes": len(payload),
+            "input_sha256": payload_sha,
+            "magic_hex": payload[:8].hex(),
+            "decoder": "/usr/bin/compression_tool",
+            "output_bytes": len(data),
+            "output_sha256": hashlib.sha256(data).hexdigest(),
+        }
+    else:
+        raise ValueError(
+            f"unsupported 16G102 KernelCache payload format: bytes={len(payload)} "
+            f"sha256={payload_sha} magic={payload[:8].hex()}"
+        )
+    data, macho_report = validate_arm64_kernelcache(
+        data, expected_bytes=expected_bytes, expected_sha256=expected_sha256,
+    )
+    decoder_report["arm64_macho"] = macho_report
     output = work / "kernelcache.decompressed"
     output.write_bytes(data)
-    return output
+    return output, decoder_report
 
 
 def extract_kernelcache(ipsw: Path, config_path: Path, work: Path) -> tuple[Path, dict]:
@@ -74,11 +167,18 @@ def extract_kernelcache(ipsw: Path, config_path: Path, work: Path) -> tuple[Path
         identity = select_identity(manifest, firmware)
         member = identity["Manifest"]["KernelCache"]["Info"]["Path"]
         packed_im4p = archive.read(member)
-    cache = arm64_kernelcache(im4p_payload(packed_im4p), work)
+    kernelcache_contract = firmware["kernelcache"]
+    cache, decoder_report = arm64_kernelcache(
+        im4p_payload(packed_im4p),
+        work,
+        expected_bytes=kernelcache_contract["decompressed_arm64_bytes"],
+        expected_sha256=kernelcache_contract["decompressed_arm64_sha256"],
+    )
     return cache, {
         "member": member,
         "bytes": cache.stat().st_size,
         "sha256": sha256(cache),
+        "decoder": decoder_report,
         "ipsw": archive_hashes,
         "identity": {
             "product": firmware["product"],

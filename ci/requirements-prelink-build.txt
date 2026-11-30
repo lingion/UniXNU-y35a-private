@@ -1,0 +1,2 @@
+setuptools==72.2.0 \
+    --hash=sha256:f11dd94b7bae3a156a95ec151f24e4637fb4fa19c878e4d191bfb8b2d82728c4

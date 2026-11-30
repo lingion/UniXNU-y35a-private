@@ -40,7 +40,8 @@ On Linux the kernel step builds with upstream clang and an open source Mach-O to
 | ld64, libtool, nm, lipo | cctools-port `1030.6.3-ld64-956.6` |
 | mig, iig | bootstrap_cmds-138, iig-port |
 | `xcrun`, `plutil`, `codesign`, Command Line Tools layout | shims in `scripts/linux` |
-| lzfse | lzfse, for the kernelcache |
+| lzfse | lzfse, for LZFSE-compressed kernelcaches |
+| Python `lzss` package | iOS 12 `complzss` legacy kernelcaches; use the pinned CI requirements for the Y35A prelink workflow |
 
 The installer runs on glibc Linux hosts. It detects the distribution through `/etc/os-release` and installs dependencies with its package manager:
 

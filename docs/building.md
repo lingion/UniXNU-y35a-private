@@ -263,7 +263,7 @@ The kernel step:
 5. Builds XNU for `ARM64`, machine `BCM2837`, configuration `DEVELOPMENT`, iOS 17, and links the archives.
 6. Prelinks the native kernel against the original kernelcache with `kits/XnuPrelink`. A rebuild replaces the earlier candidate.
 
-The kernelcache comes from the IPSW unless `--kernelcache` supplies one. The LZFSE payload of the `KernelCache` IM4P is decoded with macOS `compression_tool` (`lzfse` on Linux), the arm64 slice is selected, and the result is checked against `[kernel.prelink] kernelcache_sha256`.
+The kernelcache comes from the IPSW unless `--kernelcache` supplies one. Its `KernelCache` IM4P payload is selected by its compression magic: iOS 12-era `complzss` uses the legacy LZSS decoder, while LZFSE payloads use macOS `compression_tool` (`lzfse` on Linux). The arm64 slice is selected and the result is checked against `[kernel.prelink] kernelcache_sha256`.
 
 The output is `out/<device>/<os_profile>/<config>/kernel/kernel.macho`.
 
