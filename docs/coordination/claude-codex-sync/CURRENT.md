@@ -1504,3 +1504,13 @@ Commit `0506d427309aeebf5d184a88f55384ff7def2539` passed package validation `463
 Prelink consumer `46336214868` failed before internal provenance validation: `download-artifact@v4` placed exact artifact contents under `native-kernel/unixnu-kernel-46335116288/`, while the validator looked at the artifact root. The prelink runner did not execute, and Actions API returned no artifact because its staging directory had not been initialized before the failing validation. No prelink candidate was generated. The current uncommitted fix flattens the exact download, stages an input binding before fallible steps, uploads the staging tree, rejects mixed prelink/package modes, and adds regression tests plus lessons L-17/L-18.
 
 Exact XNU 4903.270.47 source review confirms `vfsinit()` precedes `vfs_mountroot()` and the static VFS table has no APFS entry. `mountroot_post_hook` runs only after root mount and `bsd_utaskbootstrap()`; it cannot provide an APFS root provider. Next: validate the current change in Actions, rebuild on that exact SHA, and rerun prelink with its matching native artifact; then implement APFS load/register before root selection. Data mount, TF binding and eMMC UUID/fallback remain open.
+
+## 2026-11-30T02:00:38Z superseding prelink consumer repair validation
+
+Repository remains PUBLIC. D1/D2/D3 remain NOT_MET; no device was queried/operated, persistent writes none, `device_run_allowed=false`.
+
+The prelink artifact path/staging repair was pushed in commit `e4b899b`, followed by test-only assertion scoping in `35c7bd6`. Package validation run `46337755500` passed on exact SHA `35c7bd63b47ac41795233a6967fa28179589495b`: 215 contract tests passed (3 expected skips), exact fallback-v3 patch application passed, and TF/APFS package design gate passed. Host validation `46337755606` also succeeded. Since both were push events, prelink/native/package execution jobs were skipped; no kernel artifact for `35c7bd6` exists yet.
+
+The earlier native run `46335116288` and prelink failure `46336214868` remain bound to older SHA `0506d42`; the latter failed only because artifact files were nested under the artifact-name subfolder. Do not reuse its kernel for current SHA.
+
+Next: run one native `execute=true` build on the resulting final source SHA, then dispatch prelink against that exact run/artifact. The actual prelink mode repair has not yet been exercised. APFS provider/root mount, `/private/var`, card binding and eMMC UUID/fallback remain unverified.

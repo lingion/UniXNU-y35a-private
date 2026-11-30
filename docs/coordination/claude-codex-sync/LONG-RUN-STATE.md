@@ -1256,3 +1256,9 @@ Prelink consumer `46336214868` verified run/branch/SHA/artifact API metadata and
 Run `46334176795` remains a separate successful TF external-root diagnostic: artifact `15338848200`, digest `sha256:1b7a258a24ef9666116f9b681f41970bf487da99c060d311382805ae13b9b73e`; image SHA `936ba9349b06f4b6a7b89e440fd9276c503adf6ed95d9139f7bf70512a42b789`. It remains bootable=false, root selection unverified and eMMC fallback unavailable.
 
 Next: commit/push the correction and require Actions validation on the final exact SHA; run one `execute=true` native build on that SHA; dispatch prelink with the matching kernel artifact. Then use XNU `494ffe1c29d37ca720c37328feb83069c9641b67` to add APFS load/register before `vfs_mountroot()`. Data mount, TF binding and eMMC root UUID/fallback remain unverified. No device or persistent-write action; D1/D2/D3 remain NOT_MET.
+
+## 2026-11-30T02:00:38Z current queue: prelink path fix contract-green
+
+Latest pushed SHA is `35c7bd63b47ac41795233a6967fa28179589495b`. Package validation `46337755500` passed with 215 contract tests, exact fallback-v3 XNU apply and TF/APFS design gate; host validation `46337755606` passed. Both were push events and intentionally skipped prelink/native/package execution. The prior native run `46335116288` and prelink consumer failure `46336214868` bind to `0506d42`, not current HEAD. No kernel artifact exists for `35c7bd6`.
+
+Next: commit the current status snapshot, run one native execute on that exact SHA and verify schema-2 artifact/provenance; then run prelink mode against that exact artifact. The consumer fix is not runtime-validated yet. TF external-root diagnostic `46334176795` remains non-bootable with unverified root selection/card binding and unavailable eMMC UUID. APFS provider, Data mount, real fallback and device evidence remain open; device/persistent writes prohibited, D1/D2/D3 NOT_MET.
