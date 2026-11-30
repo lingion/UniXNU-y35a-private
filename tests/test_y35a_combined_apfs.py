@@ -90,7 +90,9 @@ class CombinedApfsContractTest(unittest.TestCase):
         self.assertIn("--system-checksums", workflow)
         self.assertIn("--data-checksums", workflow)
         self.assertIn("are mutually exclusive", workflow)
-        self.assertEqual(workflow.count("merge-multiple: true"), 2)
+        combined_job = workflow.split("  combined-system-data-apfs:\n", 1)[1]
+        combined_job = combined_job.split("  combined-root-control:\n", 1)[0]
+        self.assertEqual(combined_job.count("merge-multiple: true"), 2)
         self.assertIn("Check combined input file contract", workflow)
         self.assertIn("Upload combined Data tree diagnostics", workflow)
 
