@@ -145,7 +145,7 @@
     "scripts/ci/verify_r208_native_kernel.py": "2a0f4d32de6d2f4107e75435c260baace4f4c1db6b1563cb80b2615c30ae6c3c",
     "scripts/ci/validate_r208_tf_manifest.py": "9cfd639a2ae20b52e6fceb49586744f1adf941bdbc01e563931e17e29cd4ec5b",
     "ci/native-source-provenance.r208.json": "486b44a40b6bca11e0da462ecadef1abf77df267ba219d2e9b29c196ad9d5d42",
-    "tests/test_ci_native_build_gate.py": "fe82b12d62dc0dae8fbd2224840b0064127a692bf1cefc03ac24ba72ca5daf1a",
+    "tests/test_ci_native_build_gate.py": "4f4793823a25cbfaff03e05c9492359be25b30e069da49a95549f7e312a854ec",
     "tests/test_r208_native_kernel_gate.py": "f4251c5df318e62b71b8a1debdb4b30343f025fecd03f9c818f719fb45426a64",
     "tests/test_native_xnu_build_contract.py": "624a8eb0c99bc2dd82adb8b02e3220b3d24213febe44b6021584ca9aedf2daff",
     ".github/workflows/unixnu-native-build.yml": "59d8b6df061ca00375d05c7eb41a219fb3f7035e295f2d5dec0cd277b325a597",

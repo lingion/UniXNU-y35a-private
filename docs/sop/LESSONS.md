@@ -1172,3 +1172,13 @@
 - 证据：Actions run `46363709697`, step `Test native link input binding contracts`; source-hash audit artifact `15350988959`, digest `sha256:8a06a60a754119645ca15f6dfb7a50c2fd3a3054505ac335b968832bf0336967`. The fixture correction is currently uncommitted and awaits a new Actions run.
 - 自动化入口：`tests/test_ci_native_build_gate.py::test_phase_a_amfi_requires_matching_bounded_source_contract`, R208 step `Test native link input binding contracts`.
 - 下一次触发：Any provenance test that changes patch pins/status or intentionally diverges one manifest side from the other.
+
+## L-2026-11-30-30 Refresh every R208 source pin from the candidate SHA audit
+
+- 现象：R208 run `46366811197` passed its source-hash-audit job and failed immediately at `Validate manifest` because `tests/test_ci_native_build_gate.py` changed in commit `fe3c507` but `ci/manifests/r208-tf-sd-driver.json` still had its previous hash.
+- 根因：The fixture correction updated a file already listed in the R208 `source_files` map. The audit artifact for the prior SHA `5033eff` could not provide the hash for the new commit, and the manifest pin was not refreshed before the full offline run.
+- 影响：The run did not execute the R208 host/ADT/root/fallback/KEXT tests, exact XNU/IOStorageFamily fetch, header generation, storage object compilation or archive upload. Package validation independently passed 244 contracts and applied the fallback-v3 patch to exact XNU 4903 source, but all package/artifact jobs were skipped.
+- 正确做法：Use the source-hash-audit artifact from the exact candidate SHA to update all changed `source_files` entries together, then require a new full R208 run. Keep the source audit and `Validate manifest` as separate recorded gates; audit-job success alone is not offline validation success.
+- 证据：Actions run `46366811197`; artifact `15352582806`, digest `sha256:5be353eccf180f3fed4cb709ec1120b02fef65793164114d5d3379dbecc6d23e`, reports `tests/test_ci_native_build_gate.py` SHA-256 `4f4793823a25cbfaff03e05c9492359be25b30e069da49a95549f7e312a854ec`. The exact source-apply step passed in package run `46366811211` on the same SHA.
+- 自动化入口：R208 source-hash-audit job, `scripts/ci/validate_r208_tf_manifest.py`, `ci/manifests/r208-tf-sd-driver.json`, and the `Validate manifest` step in `.github/workflows/r208-tf-validation.yml`.
+- 下一次触发：Any change to a path listed in the R208 manifest `source_files` map.
