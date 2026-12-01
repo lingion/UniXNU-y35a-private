@@ -57,6 +57,7 @@ jobs:
               "ci/native-build-manifest.r208-fallback-v3.json",
               "ci/native-source-provenance.r208-fallback-v3.json",
               "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
+              "patches/xnu/native-y35a-data-mount-v1.patch",
               "scripts/ci/audit_native_source_pins.py",
               "scripts/ci/verify_apfs_preroot_source.py",
               "scripts/ci/verify_r208_native_kernel.py",
