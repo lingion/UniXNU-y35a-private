@@ -68,6 +68,12 @@ class PackageToolchainContractTest(unittest.TestCase):
         self.assertIn("runs-on: macos-15-intel", package_job)
         self.assertNotIn("runs-on: macos-15\n", package_job)
 
+    def test_all_package_side_macos_jobs_use_the_intel_pool(self):
+        workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
+        macos_runners = [line.strip() for line in workflow.splitlines() if "runs-on: macos-" in line]
+        self.assertGreaterEqual(len(macos_runners), 7)
+        self.assertTrue(all(line == "runs-on: macos-15-intel" for line in macos_runners))
+
     def test_package_workflow_only_downgrades_gcc_specific_dtc_warning(self):
         workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
         self.assertIn("-Wno-error=unknown-warning-option -Wno-error=sign-compare", workflow)
