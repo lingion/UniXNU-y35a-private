@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Report candidate-native SHA-256 pins without modifying the worktree.
+"""Report or verify candidate-native SHA-256 pins without modifying the worktree.
 
 The script is intended to run in GitHub Actions when local UniXNU hashing is
-prohibited. It predicts the exact manifest/provenance hashes after replacing
-the Phase-A and APFS pre-root provider patch pins plus static-verifier pin, and
-closing the pending pin-audit statuses, using the bytes present in the commit.
+prohibited. For pending candidates it predicts the exact manifest/provenance
+hashes after binding the Phase-A and APFS pre-root provider patches and static
+verifier to the bytes present in the commit. For already source-bound
+candidates it verifies every stored pin and reports the same canonical hashes.
 """
 
 from __future__ import annotations
@@ -49,8 +50,10 @@ def audit(manifest_path: Path, repo_root: Path) -> dict:
         raise ValueError("candidate manifest and provenance must both define phase_a_amfi")
     if phase_a != provenance_phase_a:
         raise ValueError("candidate manifest and provenance Phase-A contracts differ before pin audit")
-    if phase_a.get("status") != "pin-audit-pending":
-        raise ValueError("Phase-A pins may be reconciled only from the explicit pending state")
+    phase_status = phase_a.get("status")
+    if phase_status not in ("pin-audit-pending", "phase-a-hack-source-bound"):
+        raise ValueError("Phase-A pin status must be pending or source-bound")
+    phase_pending = phase_status == "pin-audit-pending"
 
     patch_path = phase_a.get("patch")
     verifier_path = manifest.get("static_verification", {}).get("script")
@@ -65,10 +68,15 @@ def audit(manifest_path: Path, repo_root: Path) -> dict:
         raise ValueError("candidate manifest and provenance must both define apfs_preroot_provider")
     if provider != provenance_provider:
         raise ValueError("candidate manifest and provenance APFS provider contracts differ before pin audit")
-    if (provider.get("version") != 2 or provider.get("status") != "pin-audit-pending"
+    provider_status = provider.get("status")
+    if (provider.get("version") != 2
+            or provider_status not in ("pin-audit-pending", "source-bound-fail-closed-native-candidate")
             or provider.get("required_boot_argument") != "y35a-apfs-root=1"
             or provider.get("failure_policy") != "panic-before-root-selection"):
-        raise ValueError("APFS provider pins may be reconciled only from the fail-closed v2 pending state")
+        raise ValueError("APFS provider must be fail-closed v2 with pending or source-bound pins")
+    provider_pending = provider_status == "pin-audit-pending"
+    if phase_pending != provider_pending:
+        raise ValueError("Phase-A and APFS provider pins must transition together")
     provider_patch_path = provider.get("patch")
     if not isinstance(provider_patch_path, str):
         raise ValueError("APFS provider patch path is required")
@@ -76,24 +84,37 @@ def audit(manifest_path: Path, repo_root: Path) -> dict:
 
     for value, label in ((manifest, "manifest"), (provenance, "provenance")):
         contract = value["phase_a_amfi"]
-        contract["patch_sha256"] = patch_sha
-        contract["status"] = "phase-a-hack-source-bound"
         matching = [item for item in value.get("patches", []) if item.get("path") == patch_path]
         if len(matching) != 1:
             raise ValueError(f"{label} must contain the Phase-A patch exactly once")
-        matching[0]["sha256"] = patch_sha
+        if phase_pending:
+            contract["patch_sha256"] = patch_sha
+            contract["status"] = "phase-a-hack-source-bound"
+            matching[0]["sha256"] = patch_sha
+        elif (contract.get("patch_sha256") != patch_sha
+              or contract.get("status") != "phase-a-hack-source-bound"
+              or matching[0].get("sha256") != patch_sha):
+            raise ValueError(f"{label} Phase-A source-bound patch pin does not match the current source")
         provider_contract = value["apfs_preroot_provider"]
-        provider_contract["patch_sha256"] = provider_patch_sha
-        provider_contract["status"] = "source-bound-fail-closed-native-candidate"
         provider_matching = [item for item in value.get("patches", [])
                              if item.get("path") == provider_patch_path]
         if len(provider_matching) != 1:
             raise ValueError(f"{label} must contain the APFS provider patch exactly once")
-        provider_matching[0]["sha256"] = provider_patch_sha
+        if provider_pending:
+            provider_contract["patch_sha256"] = provider_patch_sha
+            provider_contract["status"] = "source-bound-fail-closed-native-candidate"
+            provider_matching[0]["sha256"] = provider_patch_sha
+        elif (provider_contract.get("patch_sha256") != provider_patch_sha
+              or provider_contract.get("status") != "source-bound-fail-closed-native-candidate"
+              or provider_matching[0].get("sha256") != provider_patch_sha):
+            raise ValueError(f"{label} APFS provider source-bound patch pin does not match the current source")
         static = value.get("static_verification", {})
         if static.get("script") != verifier_path:
             raise ValueError(f"{label} static-verifier path differs from the native manifest")
-        static["sha256"] = verifier_sha
+        if phase_pending:
+            static["sha256"] = verifier_sha
+        elif static.get("sha256") != verifier_sha:
+            raise ValueError(f"{label} static-verifier pin does not match the current source")
 
     # The tracked JSON files are formatted with Python's standard two-space
     # serializer. Refuse formatting drift so the predicted byte hash cannot
@@ -106,11 +127,15 @@ def audit(manifest_path: Path, repo_root: Path) -> dict:
         raise ValueError("native manifest is not in the canonical two-space JSON format")
 
     provenance_bytes = (json.dumps(provenance, indent=2) + "\n").encode("utf-8")
-    manifest["source_provenance_sha256"] = sha256_bytes(provenance_bytes)
+    provenance_sha = sha256_bytes(provenance_bytes)
+    if phase_pending:
+        manifest["source_provenance_sha256"] = provenance_sha
+    elif manifest.get("source_provenance_sha256") != provenance_sha:
+        raise ValueError("source-bound provenance SHA does not match the canonical provenance file")
     manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
     return {
         "schema": 1,
-        "status": "audit-only-not-applied",
+        "status": "audit-only-not-applied" if phase_pending else "source-bound-verified",
         "manifest_path": manifest_path.relative_to(repo_root).as_posix(),
         "source_provenance_path": manifest["source_provenance"],
         "expected_pins": {
@@ -119,7 +144,7 @@ def audit(manifest_path: Path, repo_root: Path) -> dict:
             "apfs_preroot_provider_status": "source-bound-fail-closed-native-candidate",
             "apfs_preroot_provider_patch_sha256": provider_patch_sha,
             "static_verifier_sha256": verifier_sha,
-            "source_provenance_sha256": sha256_bytes(provenance_bytes),
+            "source_provenance_sha256": provenance_sha,
             "native_manifest_sha256": sha256_bytes(manifest_bytes),
         },
         "qualification": {

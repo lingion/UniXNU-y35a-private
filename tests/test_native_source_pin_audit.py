@@ -95,6 +95,49 @@ class NativeSourcePinAuditTests(unittest.TestCase):
             self.assertEqual(provenance_path.read_bytes(), original_provenance)
             self.assertFalse(report["qualification"]["native_build_executed"])
 
+            for value in (manifest, pins):
+                phase_contract = value["phase_a_amfi"]
+                phase_contract["status"] = "phase-a-hack-source-bound"
+                phase_contract["patch_sha256"] = patch_sha
+                provider_contract = value["apfs_preroot_provider"]
+                provider_contract["status"] = "source-bound-fail-closed-native-candidate"
+                provider_contract["patch_sha256"] = provider_patch_sha
+                value["static_verification"]["sha256"] = verifier_sha
+                for item in value["patches"]:
+                    if item["path"] == phase["patch"]:
+                        item["sha256"] = patch_sha
+                    elif item["path"] == provider["patch"]:
+                        item["sha256"] = provider_patch_sha
+            provenance_path.write_text(json.dumps(pins, indent=2) + "\n")
+            manifest["source_provenance_sha256"] = hashlib.sha256(
+                provenance_path.read_bytes()).hexdigest()
+            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+            source_bound_manifest = manifest_path.read_bytes()
+            source_bound_provenance = provenance_path.read_bytes()
+
+            bound_report = audit(manifest_path, root)
+
+            self.assertEqual(bound_report["status"], "source-bound-verified")
+            self.assertEqual(bound_report["expected_pins"]["phase_a_patch_sha256"], patch_sha)
+            self.assertEqual(bound_report["expected_pins"]["apfs_preroot_provider_patch_sha256"],
+                             provider_patch_sha)
+            self.assertEqual(manifest_path.read_bytes(), source_bound_manifest)
+            self.assertEqual(provenance_path.read_bytes(), source_bound_provenance)
+
+            stale_pin = "f" * 64
+            manifest["phase_a_amfi"]["patch_sha256"] = stale_pin
+            pins["phase_a_amfi"]["patch_sha256"] = stale_pin
+            for value in (manifest, pins):
+                for item in value["patches"]:
+                    if item["path"] == phase["patch"]:
+                        item["sha256"] = stale_pin
+            provenance_path.write_text(json.dumps(pins, indent=2) + "\n")
+            manifest["source_provenance_sha256"] = hashlib.sha256(
+                provenance_path.read_bytes()).hexdigest()
+            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+            with self.assertRaisesRegex(ValueError, "Phase-A source-bound patch pin"):
+                audit(manifest_path, root)
+
     def test_rejects_phase_a_contract_drift_between_manifest_and_provenance(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
