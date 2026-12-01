@@ -52,6 +52,15 @@ class PackageToolchainContractTest(unittest.TestCase):
         self.assertIn('"${{ inputs.native_head_sha }}" != "${{ github.sha }}"', native_step)
         self.assertIn("refusing to package a kernel built from a different commit", native_step)
 
+    def test_tf_package_command_handles_missing_prelink_arguments_under_set_u(self):
+        workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
+        package_step = workflow.split("- name: Build and verify RAM-boot package", 1)[1]
+        package_step = package_step.split("- name: Upload verified package", 1)[0]
+        self.assertIn("PACKAGE_CMD=(", package_step)
+        self.assertIn("PACKAGE_CMD+=(", package_step)
+        self.assertIn('"${PACKAGE_CMD[@]}"', package_step)
+        self.assertNotIn('"${PRELINK_ARGS[@]}"', package_step)
+
     def test_package_workflow_only_downgrades_gcc_specific_dtc_warning(self):
         workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
         self.assertIn("-Wno-error=unknown-warning-option -Wno-error=sign-compare", workflow)

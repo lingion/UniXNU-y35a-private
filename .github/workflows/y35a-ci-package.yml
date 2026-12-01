@@ -1013,11 +1013,36 @@ jobs:
             SOURCE_PACKAGE_DIR="$RUNNER_TEMP/source-ram-package/y35a-ramboot-$SOURCE_PACKAGE_RUN_ID"
             test -d "$SOURCE_PACKAGE_DIR"
             (cd "$SOURCE_PACKAGE_DIR" && shasum -a 256 -c SHA256SUMS)
-            PRELINK_ARGS=()
+            PACKAGE_CMD=(
+              python3 scripts/ci/build_y35a_tf_root_boot_package.py
+              --ram-package "$SOURCE_PACKAGE_DIR"
+              --tf-artifact-dir "$TF_APFS_ARTIFACT_DIR"
+              --tf-run-json "$TF_APFS_RUN_JSON"
+              --tf-artifact-json "$TF_APFS_ARTIFACT_JSON"
+              --tf-run-id "$TF_APFS_RUN_ID"
+              --tf-artifact-id "$TF_APFS_ARTIFACT_ID"
+              --tf-artifact-digest "$TF_APFS_ARTIFACT_DIGEST"
+              --tf-branch "$TF_APFS_HEAD_BRANCH"
+              --tf-head-sha "$TF_APFS_HEAD_SHA"
+              --package-source-sha "$PACKAGE_SOURCE_SHA"
+              --source-package-run-json "$SOURCE_PACKAGE_RUN_JSON"
+              --source-package-artifact-json "$SOURCE_PACKAGE_ARTIFACT_JSON"
+              --source-package-run-id "$SOURCE_PACKAGE_RUN_ID"
+              --source-package-artifact-id "$SOURCE_PACKAGE_ARTIFACT_ID"
+              --source-package-artifact-digest "$SOURCE_PACKAGE_ARTIFACT_DIGEST"
+              --native-run-id "$NATIVE_RUN_ID"
+              --native-head-sha "$NATIVE_HEAD_SHA"
+              --native-artifact-id "$NATIVE_ARTIFACT_ID"
+              --native-artifact-digest "$NATIVE_ARTIFACT_DIGEST"
+              --stock-boot "$GITHUB_WORKSPACE/evidence/y35a-20261102/stock-boot.img"
+              --compiler "$CLANG"
+              --objcopy "$LLVM_OBJCOPY"
+              --output "$TF_BOOT_BUNDLE"
+            )
             if [[ -n "$PRELINK_RUN_ID" ]]; then
               [[ -f "$PRELINK_RUN_JSON" && -f "$PRELINK_ARTIFACT_JSON" ]]
               test -s "$PRELINK_ARTIFACT_DIR/output/prelink-report.json"
-              PRELINK_ARGS=(
+              PACKAGE_CMD+=(
                 --prelink-artifact-dir "$PRELINK_ARTIFACT_DIR"
                 --prelink-run-json "$PRELINK_RUN_JSON"
                 --prelink-artifact-json "$PRELINK_ARTIFACT_JSON"
@@ -1026,31 +1051,7 @@ jobs:
                 --prelink-artifact-digest "$PRELINK_ARTIFACT_DIGEST"
               )
             fi
-            python3 scripts/ci/build_y35a_tf_root_boot_package.py \
-              --ram-package "$SOURCE_PACKAGE_DIR" \
-              --tf-artifact-dir "$TF_APFS_ARTIFACT_DIR" \
-              --tf-run-json "$TF_APFS_RUN_JSON" \
-              --tf-artifact-json "$TF_APFS_ARTIFACT_JSON" \
-              --tf-run-id "$TF_APFS_RUN_ID" \
-              --tf-artifact-id "$TF_APFS_ARTIFACT_ID" \
-              --tf-artifact-digest "$TF_APFS_ARTIFACT_DIGEST" \
-              --tf-branch "$TF_APFS_HEAD_BRANCH" \
-              --tf-head-sha "$TF_APFS_HEAD_SHA" \
-              --package-source-sha "$PACKAGE_SOURCE_SHA" \
-              --source-package-run-json "$SOURCE_PACKAGE_RUN_JSON" \
-              --source-package-artifact-json "$SOURCE_PACKAGE_ARTIFACT_JSON" \
-              --source-package-run-id "$SOURCE_PACKAGE_RUN_ID" \
-              --source-package-artifact-id "$SOURCE_PACKAGE_ARTIFACT_ID" \
-              --source-package-artifact-digest "$SOURCE_PACKAGE_ARTIFACT_DIGEST" \
-              --native-run-id "$NATIVE_RUN_ID" \
-              --native-head-sha "$NATIVE_HEAD_SHA" \
-              --native-artifact-id "$NATIVE_ARTIFACT_ID" \
-              --native-artifact-digest "$NATIVE_ARTIFACT_DIGEST" \
-              --stock-boot "$GITHUB_WORKSPACE/evidence/y35a-20261102/stock-boot.img" \
-              --compiler "$CLANG" \
-              --objcopy "$LLVM_OBJCOPY" \
-              --output "$TF_BOOT_BUNDLE" \
-              "${PRELINK_ARGS[@]}"
+            "${PACKAGE_CMD[@]}"
             (cd "$TF_BOOT_BUNDLE" && shasum -a 256 -c SHA256SUMS)
             jq -e --arg prelink_run "$PRELINK_RUN_ID" '
               .status == (if $prelink_run == "" then "offline-external-root-diagnostic-bundle-built" else "offline-prelinked-external-root-diagnostic-bundle-built" end)
