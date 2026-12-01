@@ -27,6 +27,18 @@ ROOT = Path(__file__).resolve().parents[2]
 ARM64_CPU_TYPE = 0x0100000C
 MACHO64_LE_MAGIC = b"\xcf\xfa\xed\xfe"
 FAT_MAGIC = b"\xca\xfe\xba\xbe"
+COALESCED_PRELINK_SEGMENTS = (
+    "__PRELINK_TEXT",
+    "__PLK_TEXT_EXEC",
+    "__PLK_DATA_CONST",
+    "__PRELINK_DATA",
+)
+COMPONENT_SEGMENT_TO_COALESCED = {
+    "__TEXT": ("__PRELINK_TEXT", "__PRELINK_TEXT"),
+    "__TEXT_EXEC": ("__PLK_TEXT_EXEC", "__PLK_TEXT_EXEC"),
+    "__DATA_CONST": ("__PLK_DATA_CONST", "__PLK_DATA_CONST"),
+    "__DATA": ("__PRELINK_DATA", "__PRELINK_DATA"),
+}
 sys.path.insert(0, str(ROOT / "scripts/ci"))
 sys.path.insert(0, str(ROOT / "scripts"))
 from extract_ios12_package_inputs import file_hashes, select_identity  # noqa: E402
@@ -95,6 +107,289 @@ def validate_arm64_kernelcache(data: bytes, *, expected_bytes: int, expected_sha
         "sha256": actual_sha256,
         "cpu_type": f"0x{ARM64_CPU_TYPE:08x}",
     }
+
+
+def load_prelink_planner(xnu_prelink: Path):
+    module_path = xnu_prelink.resolve(strict=True) / "native_prelink.py"
+    spec = importlib.util.spec_from_file_location("y35a_pinned_native_prelink", module_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load pinned prelink planner: {module_path}")
+    planner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(planner)
+    return planner
+
+
+def derive_prelink_layout(
+    native_data: bytes,
+    original_data: bytes,
+    xnu_prelink: Path | None = None,
+    *,
+    macho_parser=None,
+) -> dict:
+    """Place the original prelink ranges at the native kernel's reserved base.
+
+    XNU 4903 links an empty ``__PRELINK_TEXT`` placeholder at the address passed
+    to ``-segaddr,__PRELINK_TEXT``.  The original 16G102 cache has the same
+    coalesced layout at a different base.  A single slide derived from those
+    two actual segment commands preserves every inter-segment offset; a
+    user-selected slide or a zero-slide default can put KEXTs over native code.
+    """
+
+    if macho_parser is None:
+        if xnu_prelink is None:
+            raise ValueError("pinned XnuPrelink path or Mach-O parser is required")
+        macho_parser = load_prelink_planner(xnu_prelink).macho
+    native = macho_parser(native_data)
+    original = macho_parser(original_data)
+
+    def one(segments: list[dict], name: str, image: str) -> dict:
+        matches = [segment for segment in segments if segment["name"] == name]
+        if len(matches) != 1:
+            raise ValueError(f"{image} must contain exactly one {name} segment; found {len(matches)}")
+        return matches[0]
+
+    native_anchor = one(native["segments"], "__PRELINK_TEXT", "native kernel")
+    original_anchor = one(original["segments"], "__PRELINK_TEXT", "original kernelcache")
+    if native_anchor["size"] != 0:
+        raise ValueError("native __PRELINK_TEXT is not an empty reservation")
+    if original_anchor["size"] == 0:
+        raise ValueError("original __PRELINK_TEXT has no mapped range")
+
+    slide = native_anchor["va"] - original_anchor["va"]
+    if slide % 4096:
+        raise ValueError(f"placeholder-derived prelink slide is not 4K aligned: {slide:#x}")
+
+    placements = []
+    for name in COALESCED_PRELINK_SEGMENTS:
+        source = one(original["segments"], name, "original kernelcache")
+        reservation = one(native["segments"], name, "native kernel")
+        if source["size"] == 0:
+            raise ValueError(f"original {name} range is empty")
+        if reservation["size"] != 0:
+            raise ValueError(f"native {name} is not an empty reservation")
+        if len(reservation.get("sections", [])) != 1:
+            raise ValueError(f"native {name} reservation must contain exactly one section slot")
+        start = source["va"] + slide
+        end = start + source["size"]
+        if start < 0 or end <= start or end > 1 << 64:
+            raise ValueError(f"placeholder-derived {name} range is outside 64-bit address space")
+        if start % 4096 or source["size"] % 4096:
+            raise ValueError(f"placeholder-derived {name} range is not 4K aligned")
+        collisions = [segment for segment in native["segments"]
+                      if segment["size"]
+                      and start < segment["va"] + segment["size"]
+                      and segment["va"] < end]
+        if collisions:
+            other = collisions[0]
+            raise ValueError(
+                f"placeholder-derived {name} range {start:#x}-{end:#x} collides "
+                f"with native {other['name']} {other['va']:#x}-"
+                f"{other['va'] + other['size']:#x}"
+            )
+        placements.append({
+            "name": name,
+            "original_va": source["va"],
+            "native_reservation_va": reservation["va"],
+            "mapped_va": start,
+            "size": source["size"],
+            "mapped_end": end,
+        })
+
+    ordered_placements = sorted(placements, key=lambda item: item["mapped_va"])
+    for left, right in zip(ordered_placements, ordered_placements[1:]):
+        if left["mapped_end"] > right["mapped_va"]:
+            raise ValueError(f"placeholder-derived ranges overlap: {left['name']} and {right['name']}")
+
+    return {
+        "status": "passed",
+        "policy": "native-empty-__PRELINK_TEXT-anchor",
+        "anchor": {
+            "segment": "__PRELINK_TEXT",
+            "original_va": original_anchor["va"],
+            "native_reserved_va": native_anchor["va"],
+        },
+        "slide": slide,
+        "slide_hex": f"{slide:#x}",
+        "mapped_ranges": placements,
+        "native_segment_collisions": 0,
+    }
+
+
+def verify_emitted_prelink_layout(candidate_data: bytes, layout: dict, macho_parser) -> dict:
+    """Confirm the emitter used each CI-derived coalesced range exactly."""
+    image = macho_parser(candidate_data)
+    emitted = []
+    for expected in layout["mapped_ranges"]:
+        matches = [segment for segment in image["segments"] if segment["name"] == expected["name"]]
+        if len(matches) != 1:
+            raise ValueError(
+                f"emitted candidate must contain exactly one {expected['name']} segment; "
+                f"found {len(matches)}"
+            )
+        actual = matches[0]
+        if actual["va"] != expected["mapped_va"] or actual["size"] != expected["size"]:
+            raise ValueError(
+                f"emitted {expected['name']} geometry differs from placeholder-derived layout: "
+                f"expected={expected['mapped_va']:#x}/{expected['size']:#x}, "
+                f"actual={actual['va']:#x}/{actual['size']:#x}"
+            )
+        emitted.append({"name": expected["name"], "va": actual["va"], "size": actual["size"]})
+    return {"status": "passed", "segments": emitted}
+
+
+def audit_component_placement(
+    xnu_prelink: Path,
+    kernel: Path,
+    kernelcache: Path,
+    roots: list[str],
+    slide: int,
+    layout: dict,
+) -> dict:
+    """Record the selected KEXT segment ranges and every native collision witness."""
+    planner = load_prelink_planner(xnu_prelink)
+    native_data = kernel.resolve(strict=True).read_bytes()
+    original_data = kernelcache.resolve(strict=True).read_bytes()
+    try:
+        native = planner.macho(native_data)
+        original = planner.macho(original_data)
+        parent = original["segments"]
+        info = next(segment for segment in parent if segment["name"] == "__PRELINK_INFO")
+        info_offset = planner.backed_offset(parent, info["va"], info["filesize"], len(original_data))
+        metadata = planner.unserialize_xml(original_data[info_offset:info_offset + info["filesize"]])
+        entries = {}
+        for entry in metadata["_PrelinkInfoDictionary"]:
+            identifier = entry["CFBundleIdentifier"]
+            if identifier in entries:
+                raise ValueError(f"duplicate prelink component {identifier}")
+            entries[identifier] = entry
+
+        selected: set[str] = set()
+        interfaces: set[str] = set()
+        missing_dependencies = []
+        pending = list(roots)
+        while pending:
+            identifier = pending.pop()
+            if identifier in selected or identifier in interfaces:
+                continue
+            entry = entries.get(identifier)
+            if entry is None:
+                missing_dependencies.append(identifier)
+                continue
+            if entry.get("OSKernelResource") is True:
+                interfaces.add(identifier)
+                continue
+            selected.add(identifier)
+            pending.extend(entry.get("OSBundleLibraries") or {})
+
+        source_segments = {segment["name"]: segment for segment in parent}
+        mapped_ranges = {item["name"]: item for item in layout["mapped_ranges"]}
+        native_segments = [segment for segment in native["segments"] if segment["size"]]
+        modules = {}
+        all_component_extents = []
+        for identifier, entry in entries.items():
+            if entry.get("OSKernelResource") is True:
+                continue
+            va = entry.get("_PrelinkExecutableLoadAddr")
+            if va is None or not entry.get("_PrelinkExecutableSize"):
+                continue
+            header = planner.backed_offset(parent, va, 32, len(original_data))
+            module = planner.macho(original_data, header)
+            if module["kind"] != 11:
+                raise ValueError(f"prelink component {identifier} is not MH_KEXT_BUNDLE")
+            modules[identifier] = module
+            for segment in module["segments"]:
+                if segment["size"] and segment["name"] != "__LINKEDIT":
+                    all_component_extents.append({
+                        "component": identifier,
+                        "segment": segment["name"],
+                        "start": segment["va"],
+                        "end": segment["va"] + segment["size"],
+                    })
+        all_component_extents.sort(key=lambda item: (item["start"], item["end"], item["component"]))
+        component_overlaps = []
+        for index, left in enumerate(all_component_extents):
+            for right in all_component_extents[index + 1:]:
+                if right["start"] >= left["end"]:
+                    break
+                component_overlaps.append({
+                    "left": left,
+                    "right": right,
+                    "intersection_start": max(left["start"], right["start"]),
+                    "intersection_end": min(left["end"], right["end"]),
+                })
+        component_segments = []
+        collisions = []
+        unmapped_segments = []
+        outside_coalesced_ranges = []
+        for identifier in sorted(selected):
+            module = modules.get(identifier)
+            if module is None:
+                continue
+            for segment in module["segments"]:
+                if not segment["size"] or segment["name"] == "__LINKEDIT":
+                    continue
+                mapping = COMPONENT_SEGMENT_TO_COALESCED.get(segment["name"])
+                record = {
+                    "component": identifier,
+                    "segment": segment["name"],
+                    "original_va": segment["va"],
+                    "rebased_va": segment["va"] + slide,
+                    "size": segment["size"],
+                }
+                component_segments.append(record)
+                if mapping is None:
+                    unmapped_segments.append(record)
+                    continue
+                coalesced_name, source_name = mapping
+                source = source_segments.get(source_name)
+                mapped = mapped_ranges.get(coalesced_name)
+                if source is None or mapped is None:
+                    unmapped_segments.append(record)
+                    continue
+                segment_end = segment["va"] + segment["size"]
+                if segment["va"] < source["va"] or segment_end > source["va"] + source["size"]:
+                    outside_coalesced_ranges.append({
+                        **record,
+                        "coalesced_segment": source_name,
+                        "coalesced_original_va": source["va"],
+                        "coalesced_size": source["size"],
+                    })
+                for native_segment in native_segments:
+                    native_end = native_segment["va"] + native_segment["size"]
+                    rebased_end = record["rebased_va"] + segment["size"]
+                    if record["rebased_va"] < native_end and native_segment["va"] < rebased_end:
+                        collisions.append({
+                            **record,
+                            "native_segment": native_segment["name"],
+                            "native_va": native_segment["va"],
+                            "native_size": native_segment["size"],
+                            "intersection_start": max(record["rebased_va"], native_segment["va"]),
+                            "intersection_end": min(rebased_end, native_end),
+                        })
+        return {
+            "status": "passed" if not (
+                missing_dependencies or collisions or unmapped_segments or outside_coalesced_ranges
+                or component_overlaps or not component_segments
+            ) else "failed",
+            "roots": list(roots),
+            "selected_components": sorted(selected),
+            "kernel_interfaces": sorted(interfaces),
+            "slide": slide,
+            "segment_count": len(component_segments),
+            "component_segments": component_segments,
+            "prelinked_component_overlap_count": len(component_overlaps),
+            "prelinked_component_overlaps": component_overlaps,
+            "collision_count": len(collisions),
+            "collisions": collisions,
+            "unmapped_segment_count": len(unmapped_segments),
+            "unmapped_segments": unmapped_segments,
+            "outside_coalesced_range_count": len(outside_coalesced_ranges),
+            "outside_coalesced_ranges": outside_coalesced_ranges,
+            "missing_dependency_count": len(missing_dependencies),
+            "missing_dependencies": missing_dependencies,
+        }
+    except Exception as error:
+        return {"status": "failed", "error": f"{type(error).__name__}: {error}"}
 
 
 def arm64_kernelcache(
@@ -194,12 +489,7 @@ def extract_kernelcache(ipsw: Path, config_path: Path, work: Path) -> tuple[Path
 def audit_kernel_binding_closure(xnu_prelink: Path, kernel: Path, kernelcache: Path,
                                  roots: list[str], slide: int = 0) -> dict:
     """Inventory every unresolved/ambiguous kernel import before emitter stops at the first."""
-    module_path = xnu_prelink.resolve(strict=True) / "native_prelink.py"
-    spec = importlib.util.spec_from_file_location("y35a_pinned_native_prelink", module_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load pinned prelink planner: {module_path}")
-    planner = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(planner)
+    planner = load_prelink_planner(xnu_prelink)
     native_data = kernel.resolve(strict=True).read_bytes()
     original_data = kernelcache.resolve(strict=True).read_bytes()
     native_image = planner.macho(native_data)
@@ -313,7 +603,9 @@ def run(args: argparse.Namespace) -> int:
             "tool": "emit_prelink.py",
             "roots": roots,
             "early_security_init": args.early_security_init,
+            "slide": None,
         },
+        "prelink_layout": {"status": "pending"},
         "log": log_path.name,
     }
     report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
@@ -322,8 +614,23 @@ def run(args: argparse.Namespace) -> int:
         work_dir = Path(tempfile.mkdtemp(prefix="y35a-prelink-", dir=output.parent))
         cache, cache_report = extract_kernelcache(args.ipsw.resolve(strict=True), args.config, work_dir)
         tool_root = args.xnu_prelink.resolve(strict=True)
+        prelink_layout = derive_prelink_layout(
+            args.kernel.resolve(strict=True).read_bytes(), cache.resolve(strict=True).read_bytes(),
+            tool_root,
+        )
+        slide = prelink_layout["slide"]
+        report["prelink_layout"] = prelink_layout
+        report["xnu_prelink"]["slide"] = slide
+        component_layout = audit_component_placement(
+            tool_root, args.kernel, cache, roots, slide, prelink_layout,
+        )
+        report["component_layout"] = component_layout
+        report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        if component_layout["status"] != "passed":
+            raise RuntimeError(
+                "selected component placement failed; see component_layout in prelink-report.json")
         binding_closure = audit_kernel_binding_closure(
-            tool_root, args.kernel, cache, roots, slide=args.slide,
+            tool_root, args.kernel, cache, roots, slide=slide,
         )
         report.update({
             "native_kernel": {
@@ -361,7 +668,7 @@ def run(args: argparse.Namespace) -> int:
             str(emit),
             "--kernel", str(args.kernel.resolve(strict=True)),
             "--prelinked", str(cache),
-            "--slide", str(args.slide),
+            "--slide", str(slide),
             "--output", str(output / "y35a-prelinked-candidate.macho"),
         ]
         for root in roots:
@@ -386,6 +693,11 @@ def run(args: argparse.Namespace) -> int:
         candidate_report_path = candidate.with_suffix(".json")
         if not candidate.is_file() or not candidate_report_path.is_file():
             raise FileNotFoundError("XnuPrelink emitter did not produce the candidate and its JSON report")
+        report["prelink_layout"]["emitted"] = verify_emitted_prelink_layout(
+            candidate.resolve(strict=True).read_bytes(),
+            prelink_layout,
+            load_prelink_planner(tool_root).macho,
+        )
         candidate_report = json.loads(candidate_report_path.read_text())
         candidate_sha = sha256(candidate)
         if (candidate_report.get("candidate_sha256") != candidate_sha
@@ -436,7 +748,6 @@ def main() -> int:
     parser.add_argument("--native-artifact-digest", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--config", type=Path, default=ROOT / "ci/y35a-ci-package-manifest.json")
-    parser.add_argument("--slide", type=lambda value: int(value, 0), default=0)
     parser.add_argument("--root", action="append")
     parser.add_argument("--early-security-init", action="append", default=[])
     return run(parser.parse_args())

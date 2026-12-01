@@ -1,26 +1,23 @@
 # UniXNU Y35A state
 
-Updated: 2026-11-30T07:00:25Z
+Updated: 2026-12-01T03:17:12Z
 Goal: iOS 12.4.1 on vivo Y35A to launchd, interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
-Branch: `codex/unixnu-ci-package-v2`; pushed tip `90b3b5753621c9f64027d90e6954fe7097802fd6`; package mirror fallback and native driver-artifact rebind are uncommitted.
+Branch: `codex/unixnu-ci-package-v2`; base tip `f6ba1d8b24b61bdaa2e8257829af956d8429f0a7`; prelink placement fix and docs are uncommitted.
 Repository: PUBLIC by user instruction; keep it PUBLIC.
 Device: not queried or operated; `device_run_allowed=false`; persistent writes: none.
 Build/test/package policy: GitHub Actions only; no local UniXNU validation or build.
-`/Volumes/Mobile` exact known paths may be read only; no broad scan or write.
+Mobile rule: exact user-identified paths may be read-only checked; no broad scan or write.
 
 ## Current evidence
 
-- Exact stock boot is present at the user-identified path and its tracked Git copy matches: 67,108,864 bytes, SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`. Actions `46323458287` already extracted stock QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`; no re-intake is needed.
-- Phase-A patch/verifier/provenance/manifest pins were reported by Actions host-validation `46363709695`; the same exact pins were reapplied and re-audited by `46366811219`.
-- R208 run `46368249802` passed the full offline job and uploaded `r208-native-storage-drivers-46368249802`, artifact ID `15352978909`, digest `sha256:7ecd1e07b9bf24ea079aacc72a4f475a77df6f3ce0074a91ee64dcf04420ed57`. It compiled both QcomSdcard and QcomSdcc and combined them into `libQcomStorage.a`, SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`, size 238,552 bytes. Combined object SHA `8da1f84831b26db8de7f5566c5e321c1539dfa6a7a084269fe6e9a81bf886522`, size 213,063 bytes.
-- Package run `46368249782` failed before contracts in `Install hash-pinned legacy LZSS decoder`: Tsinghua mirror timed out on `setuptools==72.2.0`; all later steps/jobs were skipped. No package artifact was produced.
-- Current uncommitted change adds a mirror-first, bounded official-PyPI fallback for the same `--require-hashes` requirements in both validate/package jobs, a contract test, L-31, and rebinds the native manifest to same-SHA R208 artifact `15352978909`. This workflow/native-plan input change is not yet Actions-validated.
+- Stock boot `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img` and tracked Git copy both: 67,108,864 bytes, SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`. Actions run `46323458287` extracted stock QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`.
+- Native plan `46556790185` and execute `46557884877` succeeded on `f6ba1d8`. Kernel SHA `bb0ecfd4e25f9de12c0853040f4f7834b736c3d06022b4ec01e592b1e309bbff`; artifact `15445146043`, digest `sha256:a9ed15972b0ae96669d5fded5d72776a95a91a01e7337d87f6ddf960ff012ab7`.
+- Package `46559490953` succeeded. TF/APFS intermediate `46560211369` succeeded with artifact `15446012023`, digest `sha256:e4c76bc7f436b0947c36ca3e8680a9151a38da2a22874d596c11f7c9846be6f6`; 4 GiB APFS image SHA `973f5932667e227c0e2ea6469be244d42fd428cf04ef31e8d5f55cf4eaa599c3`. It remains `bootable=false`, card binding pending, root selection/mount and eMMC fallback unverified.
+- Prelink run `46561877532` failed with pinned XnuPrelink `slide=0`: `Rebased component collides with native __TEXT_EXEC`. Diagnostic artifact `15445059026`, digest `sha256:fa3ce872178007259ab9dbb8ae4eb1ca0dad989a287af2bde06baf9b59db2ed3`.
+- Source-backed placement rule: derive one slide from native empty `__PRELINK_TEXT` `0xfffffff004004000` and original 16G102 `__PRELINK_TEXT` `0xfffffff005ca0000`, yielding `-0x1c9c000`; empty placeholders are expected emitter slots. Current patch/tests add four-range, section-slot, all-component overlap, selected-component collision/map and emitted VA/size checks. No Actions run has validated these edits yet.
 
-## Next actions
+## Next
 
-1. Push the mirror fallback and current driver-artifact binding; require package validation to pass dependency install, contracts and exact-source apply at the new SHA.
-2. Run native `execute=false` plan at that SHA; require a successful `ok=true` plan consuming artifact `15352978909`.
-3. Run one `execute=true` native build on the same SHA, then verify the kernel artifact and consume it in prelink.
-4. Continue linked root selection, APFS provider, `/private/var` mount and eMMC fallback. Device remains untouched and `device_run_allowed=false`.
-
-All candidate outputs remain offline-only and unqualified. No Y35A launchd/SpringBoard evidence exists; keep `device_run_allowed=false`.
+1. Commit and push the prelink placement repair with its lesson/state update; wait for exact-SHA host/package validation.
+2. On the validated final SHA, run one native plan then one execute build; package and prelink must consume that exact kernel artifact.
+3. Continue APFS root provider, TF root selection, Data mount, eMMC fallback and then a gated device plan. Never count offline/intermediate images as boot proof.

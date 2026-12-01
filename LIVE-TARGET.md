@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-11-30T07:00:25Z。唯一目标仍是 iOS 12.4.1 在 vivo Y35A 真机启动并可交互；目前没有 Y35A launchd 或 SpringBoard 证据，D1、D2、D3 均未达成。
+更新时间：2026-12-01T03:17:12Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。目前没有本轮 Y35A launchd PID 1、SpringBoard 或触摸响应证据；D1、D2、D3 均未达成。
 
 ## 最终验收
 
@@ -8,22 +8,22 @@
 - D2：显示 SpringBoard 主屏幕，触摸和实体按键产生可观察响应。
 - D3：P0、P1 驱动取得功能性确认；P2 通过升级阶梯或形成有证据的暂不可行结论。
 
-## 当前阶段：R208 dual-driver bundle passed / native plan and package validation pending
+## 当前阶段：native kernel 成功；prelink segment placement 修复待 Actions 验证
 
-仓库 `lingion/UniXNU-y35a-private` 已由用户指定保持 PUBLIC。所有 UniXNU 构建、测试、静态门禁、打包和哈希闭包只在 GitHub Actions。当前不操作设备、TF、USB、fastboot、adb、串口或持久分区；`device_run_allowed=false`。移动盘上的用户指定文件可以按精确路径只读核对；本机不做 UniXNU 编译或验证。
+仓库 `lingion/UniXNU-y35a-private` 按用户要求保持 PUBLIC。所有 UniXNU 构建、测试、静态门禁、打包和哈希闭包只在 GitHub Actions。本轮没有操作设备、TF、USB、fastboot、adb、串口或持久分区；`device_run_allowed=false`。本机只读核对了用户指出的移动盘精确 stock-boot 路径，没有扫描或写入整个卷。
 
-- Topic 当前推送 tip 为 `5033eff724920b0379d56c8bd517188fdb24437b`。host validation `46363709695` passed，并由 Actions 给出 Phase-A pins：patch `ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b`、static verifier `2a0f4d32de6d2f4107e75435c260baace4f4c1db6b1563cb80b2615c30ae6c3c`、source provenance `79606a77a24b66030b7d4a31554f76a705c652b9ae9bdbaea09d4249d5f4ce28`、native manifest `7948d9221a1fe14c7ab87838aecafc356a429978b7d21244995a8f719cbf48d9`。这些值已写入当前未提交 manifest/provenance diff；仍须用新 Actions run 验证绑定后的 source apply。
-- 旧版同 SHA native build `46344756751`（`bf2ae1868fed9f3ac4ac7c93e2588d69e1a26b04`）成功，kernel SHA-256 为 `7ac37ae3dcfd06e1cc25abfc0415a1fbbd0903534eb41ec52beb50600105cd8a`，artifact ID `15343024690`，API digest `sha256:b86dce4fced1cff1bb17de25349daf35a0f24e618584ef5a7ac2e5e49cf79bdf`。这是旧源码 kernel，不能复用于当前 Phase-A patch。
-- 预链接 run `46345987262` 在同一 SHA 上成功下载和验证 kernel，并成功下载、解码 16G102 KernelCache；XnuPrelink 随后因缺少 `_pmap_lookup_in_loaded_trust_caches` 失败。其余 package、TF/APFS jobs skipped。诊断 artifact `15343789655`，digest `sha256:9daa4c2af82d457996d99315563aa42a12e6a84c1803d18f98dffa6c5a3c7869`。失败不是 stock boot 输入问题。
-- Phase-A source 是 PID 1、request `0x5a` 限域 policy，并在 emitter 前审计完整 kernel-binding closure。远端 `5033eff` 仍保留 `pin-audit-pending`；当前工作树已按其 Actions pin report 填入 manifest/provenance，但该更新还未推送，exact source apply 也未验证。不得据此启动 native build。
-- `90b3b57` 的 host validation `46368249764` passed。R208 run `46368249802` 全部 offline steps passed：manifest、host/ADT/root/fallback/KEXT/native-link contracts、pinned XNU/IOStorageFamily fetch、header generation、QcomSdcard 与 QcomSdcc object compiles、统一 archive verification 与 upload。Artifact `r208-native-storage-drivers-46368249802`，ID `15352978909`，API digest `sha256:7ecd1e07b9bf24ea079aacc72a4f475a77df6f3ce0074a91ee64dcf04420ed57`；archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`，size `238,552`; QcomStorage.o SHA `8da1f84831b26db8de7f5566c5e321c1539dfa6a7a084269fe6e9a81bf886522`. 当前 native manifest 已改为绑定这个同 SHA artifact。
-- Package run `46368249782` 在安装 hash-pinned LZSS dependency 时失败：Tsinghua PyPI index 对 `setuptools==72.2.0` 超时；244-test suite 和 exact-source apply 未启动，所有包/预链接/TF artifacts skipped。当前未提交 workflow 改为先限次使用镜像，失败后对同一哈希约束依赖回退官方 PyPI，并加了合同测试与 L-31；该回退尚未 Actions 验证。
-- 用户指出的移动盘原件 `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img` 已直接只读核对：67,108,864 字节，SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`。Git 跟踪副本大小与 SHA 完全相同。Actions run `46323458287` 已从该跟踪路径提取 stock QCDT；无需重建或重新导入此资产。
+- 分支 `codex/unixnu-ci-package-v2` 当前推送 tip 为 `f6ba1d8b24b61bdaa2e8257829af956d8429f0a7`。native plan `46556790185` 与 execute build `46557884877` 均成功。kernel artifact `15445146043`，API digest `sha256:a9ed15972b0ae96669d5fded5d72776a95a91a01e7337d87f6ddf960ff012ab7`；kernel SHA-256 `bb0ecfd4e25f9de12c0853040f4f7834b736c3d06022b4ec01e592b1e309bbff`，12,852,272 bytes。provenance 绑定 XNU 4903.270.47、八个 ordered patches、统一 TF/eMMC `libQcomStorage.a`，以及 APFS pre-root source patch；runtime qualification 仍为 false。
+- 同 SHA package run `46559490953` 成功，生成 RAM diagnostic package、root-tree 和 System source artifacts；stock-QCDT TF/APFS intermediate run `46560211369` 成功，artifact `15446012023`，digest `sha256:e4c76bc7f436b0947c36ca3e8680a9151a38da2a22874d596c11f7c9846be6f6`。其 APFS image SHA-256 `973f5932667e227c0e2ea6469be244d42fd428cf04ef31e8d5f55cf4eaa599c3`，大小 4,294,967,296 bytes。报告资格仍为 intermediate/unqualified：root selection 与 root mount 未验证、card binding pending、eMMC fallback 未验证、bootable=false、device_run_allowed=false。
+- 精确 prelink consumer run `46561877532` 失败，原始报告 artifact `15445059026`，digest `sha256:fa3ce872178007259ab9dbb8ae4eb1ca0dad989a287af2bde06baf9b59db2ed3`。pinned XnuPrelink 收到默认 `slide=0` 后，在 selected component segment 与 native `__TEXT_EXEC` 相交检查处中止；因异常发生在 planner 完成 inventory 之前，报告里的空 `selected_components` 不能解释为 root selection 为空。
+- 根因已对照 native provenance、16G102 kernelcache 段记录和 pinned XnuPrelink 源码：两边的 `__PRELINK_TEXT` 起点不同。native 空 placeholder 为 `0xfffffff004004000`，16G102 原段为 `0xfffffff005ca0000`；唯一 anchor-derived slide 为 `-0x1c9c000`。空 placeholders 是 emitter 要求的段插槽，并非必须预先有非零容量。修复不使用任意 slide，而从本次实际 Mach-O segment commands 推导，并在 CI 报告每个 selected KEXT segment、未映射范围和 native collision witness。
+- 用户指出的 `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img` 已按精确路径只读复核：67,108,864 bytes，SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`。跟踪副本大小与 SHA 完全一致；Actions run `46323458287` 已从该输入提取 stock QCDT。该资产没有丢失，也不需要重做 intake。
+- 当前未提交改动包括 anchor-derived prelink placement、四个 coalesced segment 与 section-slot 校验、所有 cache component overlap 和 selected component collision 诊断、emitter 输出 VA/size 复核、正负合同测试、prelink workflow 强制证据和中英文 prelink 说明修正。它们尚无 Actions 结果。
 
 ## 下一步
 
-1. 推送当前 dependency mirror fallback 与精确 R208 artifact-binding 更新，等待新的 package validation 和 host validation 终态。package validation 必须跨过依赖安装、244 contracts 与 exact-source apply；单独的 validate job success 不够。
-2. 在这个新的 exact SHA 上用 `execute=false` 跑 native plan，确认 `ok=true` 与双驱动 artifact `15352978909` 绑定。
-3. plan 通过后只 dispatch 一次 `execute=true` native build，校验 kernel artifact run/commit/archive/source hashes，再以该 kernel 派发 package consumer。旧 kernel `46344756751` 不得复用。
-4. 用新 native run 的精确 artifact 同 SHA dispatch prelink，核对完整 missing/ambiguous binding 报告，再修复实际剩余依赖。Candidate 继续保持 `bootable=false`、`runtime_qualified=false`。
-5. 随后闭合 APFS provider 在 `vfs_mountroot()` 前注册、linked root selection、launchd 前 `/private/var` 挂载及 eMMC fallback。所有离线结果不能替代设备启动证据。
+1. 将当前 prelink placement 修复、对应 lesson 和状态同步为一个主题清楚的提交，推送到现有 PUBLIC topic；先看该 SHA 的 host/package validation 终态，尤其是新增 prelink 合同测试。
+2. 对通过验证的最终 SHA 执行一次 `execute=false` native plan，确认八个 patch、双驱动 archive 与来源绑定；随后执行一次同 SHA native build，因为 package consumer 的精确提交门禁要求 kernel 与 package source SHA 一致。
+3. 用新 kernel artifact 和同 SHA package source 运行 prelink consumer。必须看到 anchor-derived slide、四个 coalesced ranges、每个 selected KEXT segment 的碰撞/映射报告及 emitted segment geometry 全部通过；之后继续处理实际报告中的符号闭包或 emitter 错误，不重复旧的 `slide=0` 输入。
+4. prelink 通过仍不代表系统可启动。继续闭合 APFS KEXT root 前注册、TF root selection、`/private/var` 挂载、eMMC root 与 fallback，再按设备合同和 G0 申请一次真机验证。
+
+设备资格仍关闭；所有离线产物均未获真机启动资格。D1/D2/D3 保持 NOT_MET。

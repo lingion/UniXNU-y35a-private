@@ -18,7 +18,12 @@ LZSS_BUILD_REQUIREMENTS = ROOT / "ci/requirements-prelink-build.txt"
 LEGACY_LZSS = ROOT / "scripts/unixnu/complzss.py"
 PACKAGE_MANIFEST = ROOT / "ci/y35a-ci-package-manifest.json"
 
-from scripts.ci.run_y35a_prelink import select_arm64_macho, validate_arm64_kernelcache
+from scripts.ci.run_y35a_prelink import (
+    derive_prelink_layout,
+    select_arm64_macho,
+    verify_emitted_prelink_layout,
+    validate_arm64_kernelcache,
+)
 
 
 ARM64_CPU_TYPE = 0x0100000C
@@ -42,7 +47,129 @@ def fat_macho(slices: list[tuple[int, bytes]]) -> bytes:
     return FAT_MAGIC + struct.pack(">I", len(slices)) + b"".join(entries) + bytes(payload)
 
 
+def layout_fixture(segments: list[tuple[str, int, int]]) -> bytes:
+    return json.dumps({
+        "segments": [
+            {
+                "name": name,
+                "va": address,
+                "size": size,
+                "sections": [{}] if size == 0 else [],
+            }
+            for name, address, size in segments
+        ],
+    }).encode()
+
+
+def parse_layout_fixture(data: bytes) -> dict:
+    return json.loads(data)
+
+
 class Y35APrelinkAbiContractTests(unittest.TestCase):
+    def test_prelink_slide_is_derived_from_the_native_empty_reservation(self):
+        native = layout_fixture([
+            ("__PRELINK_TEXT", 0xFFFF_FFF0_0400_4000, 0),
+            ("__PLK_TEXT_EXEC", 0xFFFF_FFF0_077F_4000, 0),
+            ("__PLK_DATA_CONST", 0xFFFF_FFF0_077F_4000, 0),
+            ("__PRELINK_DATA", 0xFFFF_FFF0_077F_4000, 0),
+            ("__TEXT", 0xFFFF_FFF0_0700_4000, 0x1000),
+            ("__TEXT_EXEC", 0xFFFF_FFF0_0700_8000, 0x1000),
+        ])
+        original = layout_fixture([
+            ("__PRELINK_TEXT", 0xFFFF_FFF0_05CA_0000, 0x1000),
+            ("__PLK_TEXT_EXEC", 0xFFFF_FFF0_0612_8000, 0x1000),
+            ("__PLK_DATA_CONST", 0xFFFF_FFF0_06DE_C000, 0x1000),
+            ("__PRELINK_DATA", 0xFFFF_FFF0_076F_4000, 0x1000),
+        ])
+
+        layout = derive_prelink_layout(native, original, macho_parser=parse_layout_fixture)
+
+        self.assertEqual(layout["policy"], "native-empty-__PRELINK_TEXT-anchor")
+        self.assertEqual(layout["slide"], -0x01C9C000)
+        self.assertEqual(layout["mapped_ranges"][0]["mapped_va"], 0xFFFF_FFF0_0400_4000)
+        self.assertEqual(layout["native_segment_collisions"], 0)
+        emitted = layout_fixture([
+            (item["name"], item["mapped_va"], item["size"])
+            for item in layout["mapped_ranges"]
+        ])
+        self.assertEqual(
+            verify_emitted_prelink_layout(emitted, layout, parse_layout_fixture)["status"],
+            "passed",
+        )
+
+    def test_prelink_layout_rejects_any_mapped_range_overlapping_native_segments(self):
+        native = layout_fixture([
+            ("__PRELINK_TEXT", 0xFFFF_FFF0_0400_4000, 0),
+            ("__PLK_TEXT_EXEC", 0xFFFF_FFF0_077F_4000, 0),
+            ("__PLK_DATA_CONST", 0xFFFF_FFF0_077F_4000, 0),
+            ("__PRELINK_DATA", 0xFFFF_FFF0_077F_4000, 0),
+            ("__TEXT_EXEC", 0xFFFF_FFF0_0400_4000, 0x1000),
+        ])
+        original = layout_fixture([
+            ("__PRELINK_TEXT", 0xFFFF_FFF0_05CA_0000, 0x1000),
+            ("__PLK_TEXT_EXEC", 0xFFFF_FFF0_0612_8000, 0x1000),
+            ("__PLK_DATA_CONST", 0xFFFF_FFF0_06DE_C000, 0x1000),
+            ("__PRELINK_DATA", 0xFFFF_FFF0_076F_4000, 0x1000),
+        ])
+
+        with self.assertRaisesRegex(ValueError, "collides with native __TEXT_EXEC"):
+            derive_prelink_layout(native, original, macho_parser=parse_layout_fixture)
+
+    def test_prelink_layout_rejects_nonempty_native_reservation(self):
+        native = layout_fixture([
+            ("__PRELINK_TEXT", 0xFFFF_FFF0_0400_4000, 0x1000),
+            ("__PLK_TEXT_EXEC", 0xFFFF_FFF0_077F_4000, 0),
+            ("__PLK_DATA_CONST", 0xFFFF_FFF0_077F_4000, 0),
+            ("__PRELINK_DATA", 0xFFFF_FFF0_077F_4000, 0),
+        ])
+        original = layout_fixture([
+            ("__PRELINK_TEXT", 0xFFFF_FFF0_05CA_0000, 0x1000),
+            ("__PLK_TEXT_EXEC", 0xFFFF_FFF0_0612_8000, 0x1000),
+            ("__PLK_DATA_CONST", 0xFFFF_FFF0_06DE_C000, 0x1000),
+            ("__PRELINK_DATA", 0xFFFF_FFF0_076F_4000, 0x1000),
+        ])
+
+        with self.assertRaisesRegex(ValueError, "not an empty reservation"):
+            derive_prelink_layout(native, original, macho_parser=parse_layout_fixture)
+
+    def test_prelink_layout_rejects_reservation_without_emitter_section_slot(self):
+        native = json.loads(layout_fixture([
+            ("__PRELINK_TEXT", 0xFFFF_FFF0_0400_4000, 0),
+            ("__PLK_TEXT_EXEC", 0xFFFF_FFF0_077F_4000, 0),
+            ("__PLK_DATA_CONST", 0xFFFF_FFF0_077F_4000, 0),
+            ("__PRELINK_DATA", 0xFFFF_FFF0_077F_4000, 0),
+        ]))
+        native["segments"][1]["sections"] = []
+        original = layout_fixture([
+            ("__PRELINK_TEXT", 0xFFFF_FFF0_05CA_0000, 0x1000),
+            ("__PLK_TEXT_EXEC", 0xFFFF_FFF0_0612_8000, 0x1000),
+            ("__PLK_DATA_CONST", 0xFFFF_FFF0_06DE_C000, 0x1000),
+            ("__PRELINK_DATA", 0xFFFF_FFF0_076F_4000, 0x1000),
+        ])
+
+        with self.assertRaisesRegex(ValueError, "exactly one section slot"):
+            derive_prelink_layout(
+                json.dumps(native).encode(), original, macho_parser=parse_layout_fixture,
+            )
+
+    def test_prelink_runner_has_no_user_selected_slide_override(self):
+        runner = PRELINK_RUNNER.read_text()
+        self.assertIn("derive_prelink_layout(", runner)
+        self.assertIn('"slide": slide', runner)
+        self.assertNotIn('parser.add_argument("--slide"', runner)
+
+    def test_prelink_workflow_requires_derived_and_emitted_layout_evidence(self):
+        workflow = PACKAGE_WORKFLOW.read_text()
+        self.assertIn('.prelink_layout.policy == "native-empty-__PRELINK_TEXT-anchor"', workflow)
+        self.assertIn('.prelink_layout.native_segment_collisions == 0', workflow)
+        self.assertIn('.prelink_layout.slide == .xnu_prelink.slide', workflow)
+        self.assertIn('.prelink_layout.emitted.status == "passed"', workflow)
+        self.assertIn('.component_layout.status == "passed"', workflow)
+        self.assertIn('.component_layout.prelinked_component_overlap_count == 0', workflow)
+        self.assertIn('.component_layout.collision_count == 0', workflow)
+        self.assertIn('.component_layout.outside_coalesced_range_count == 0', workflow)
+        self.assertIn('.component_layout.missing_dependency_count == 0', workflow)
+
     def test_prelink_abi_is_bound_to_the_ordered_source_patch(self):
         manifest = json.loads(MANIFEST.read_text())
         provenance = json.loads(PROVENANCE.read_text())

@@ -34,14 +34,14 @@ kernelcache 是 `KernelCache` IM4P 的 LZFSE 负载。选出 arm64 切片，并�
 
 原始 kernelcache 把 kext 段放在合并范围：
 
-| 原始段 | 原生段 |
+| 原始段 | 原生空占位段 |
 | --- | --- |
-| `__PRELINK_TEXT` | `__TEXT` |
-| `__PLK_TEXT_EXEC` | `__TEXT_EXEC` |
-| `__PLK_DATA_CONST` | `__DATA_CONST` |
-| `__PRELINK_DATA` | `__DATA` |
+| `__PRELINK_TEXT` | `__PRELINK_TEXT` |
+| `__PLK_TEXT_EXEC` | `__PLK_TEXT_EXEC` |
+| `__PLK_DATA_CONST` | `__PLK_DATA_CONST` |
+| `__PRELINK_DATA` | `__PRELINK_DATA` |
 
-预链接把每个组件段复制到对应范围。范围保留原始虚拟地址，slide 后原始代码中的指针仍然有效。
+原生 XNU 链接会保留这些 Mach-O 段命令作为空槽位。预链接先将原始 `__PRELINK_TEXT` 基址对齐到原生同名空段基址，由此推导唯一 slide，再对四个原始范围应用相同 slide。在重绑定或输出前，门禁逐项检查平移后的完整范围和每个已选组件段，确保它们不与原生内核的任何非空段重叠。因此原始绝对虚拟地址会变化；四个原始合并段之间的相对布局保持不变，组件内部指针在重绑定后仍保留原有偏移关系。
 
 ## 指针重绑定
 

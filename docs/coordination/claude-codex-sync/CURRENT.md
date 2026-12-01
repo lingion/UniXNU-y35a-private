@@ -1,8 +1,10 @@
-## Current handoff — 2026-11-30T03:01:05Z
+## Current handoff — 2026-12-01T03:17:12Z
 
-Topic code commit `a7d41e82ea3f8bd0d59abaaeadfcfbf79f3fecde` passed GitHub Actions package validation run `46343642925`: 232 tests passed, 3 expected skips, the pinned LZSS dependency installed, exact fallback-v3 source apply passed, and the TF/APFS design gate passed. The push run skipped prelink/package/TF execution and emitted no artifacts. The next action after this status sync is one same-tip fallback-v3 native execute, followed by prelink dispatch using that exact artifact.
+The public topic is at `f6ba1d8b24b61bdaa2e8257829af956d8429f0a7`. Native plan `46556790185` and execute `46557884877` succeeded; exact kernel SHA-256 is `bb0ecfd4e25f9de12c0853040f4f7834b736c3d06022b4ec01e592b1e309bbff`, artifact `15445146043`, digest `sha256:a9ed15972b0ae96669d5fded5d72776a95a91a01e7337d87f6ddf960ff012ab7`. Package `46559490953` and stock-QCDT TF/APFS intermediate `46560211369` also completed successfully; TF artifact `15446012023`, digest `sha256:e4c76bc7f436b0947c36ca3e8680a9151a38da2a22874d596c11f7c9846be6f6`, remains non-bootable and unqualified.
 
-The user-identified mobile `stock-boot.img` exists and matches the tracked Git copy at 67,108,864 bytes / SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`. Actions already consume the tracked copy. Keep the repository PUBLIC. Do not operate the device or write TF/persistent storage; `device_run_allowed=false`, D1/D2/D3 NOT_MET.
+Prelink consumer `46561877532` failed with `slide=0` because a selected component range collided with native `__TEXT_EXEC`. The empty native `__PRELINK_TEXT` placeholder and original 16G102 anchor define a single 4K-aligned slide of `-0x1c9c000`; the failed report's empty component list is only an early-abort placeholder. Current uncommitted changes derive the slide from actual Mach-O segments, inventory all cache component overlaps and selected-component mapped ranges/collision witnesses, verify emitter section slots and emitted geometry, and add contract tests and bilingual documentation. They have no Actions validation yet. Exact stock boot is present at the user-named Mobile path and the tracked copy matches its 67,108,864-byte / `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012` identity.
+
+Next: push the unified prelink placement fix and require exact-SHA host/package validation; then run one same-SHA native plan/build and consume that exact artifact in prelink. Keep the repository PUBLIC, all verification in GitHub Actions, no device/TF/persistent-write actions, `device_run_allowed=false`, D1/D2/D3 NOT_MET.
 
 ## 2026-11-29 R208 native, stock-QCDT and TF external-root diagnostic closure
 

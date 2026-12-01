@@ -1196,6 +1196,18 @@ jobs:
             and .binding_closure.inventory_complete == true
             and .binding_closure.placeholder_bindings_emitted == false
             and .binding_closure.original_amfi_component_selected == false
+            and .prelink_layout.status == "passed"
+            and .prelink_layout.policy == "native-empty-__PRELINK_TEXT-anchor"
+            and .prelink_layout.native_segment_collisions == 0
+            and .prelink_layout.slide == .xnu_prelink.slide
+            and .prelink_layout.emitted.status == "passed"
+            and .component_layout.status == "passed"
+            and .component_layout.segment_count > 0
+            and .component_layout.prelinked_component_overlap_count == 0
+            and .component_layout.collision_count == 0
+            and .component_layout.unmapped_segment_count == 0
+            and .component_layout.outside_coalesced_range_count == 0
+            and .component_layout.missing_dependency_count == 0
             and (.xnu_prelink.roots | index("com.apple.driver.AppleMobileFileIntegrity") | not)
             and (.xnu_prelink.early_security_init | length == 0)
             and .prelink_candidate.loadable == false

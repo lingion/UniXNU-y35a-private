@@ -36,12 +36,12 @@ The original kernelcache places kext segments in coalesced ranges:
 
 | Original segment | Native segment |
 | --- | --- |
-| `__PRELINK_TEXT` | `__TEXT` |
-| `__PLK_TEXT_EXEC` | `__TEXT_EXEC` |
-| `__PLK_DATA_CONST` | `__DATA_CONST` |
-| `__PRELINK_DATA` | `__DATA` |
+| `__PRELINK_TEXT` | empty `__PRELINK_TEXT` placeholder |
+| `__PLK_TEXT_EXEC` | empty `__PLK_TEXT_EXEC` placeholder |
+| `__PLK_DATA_CONST` | empty `__PLK_DATA_CONST` placeholder |
+| `__PRELINK_DATA` | empty `__PRELINK_DATA` placeholder |
 
-The prelink copies each component segment into the matching range. The ranges keep their original virtual addresses, so pointers inside the original code stay valid after the slide.
+The native XNU link keeps these Mach-O segment commands as empty slots. The prelink derives one slide by aligning the original `__PRELINK_TEXT` base to the native empty `__PRELINK_TEXT` base, then applies that same slide to all four original ranges. Before rebinding or emitting, it checks every translated range and every selected component segment against all non-empty native kernel segments. The original absolute virtual addresses therefore change; the relative layout between the original coalesced ranges stays intact, so pointers within the selected original components preserve their offsets after rebinding.
 
 ## Pointer rebinding
 
