@@ -50,7 +50,7 @@
 +	    !bsdName || !bsdMajor || !bsdMinor) {
 +		return 0;
 +	}
-+	uint32_t pathLength = (uint32_t)devicePathSize;
++	int pathLength = (int)devicePathSize;
 +	service->getPath(devicePath, &pathLength, gIOServicePlane);
 +	char bsdPath[64];
 +	snprintf(bsdPath, sizeof(bsdPath), "/dev/%s", bsdName->getCStringNoCopy());
