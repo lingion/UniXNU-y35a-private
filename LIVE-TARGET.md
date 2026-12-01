@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-01T11:06:08Z。唯一目标是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。当前没有 launchd PID 1、SpringBoard 或触摸响应证据；D1、D2、D3 均 NOT_MET。
+更新时间：2026-12-01T11:31:29Z。唯一目标是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。当前没有 launchd PID 1、SpringBoard 或触摸响应证据；D1、D2、D3 均 NOT_MET。
 
 ## 验收
 
@@ -8,7 +8,7 @@
 - D2：显示 SpringBoard 主屏幕，触摸和实体按键产生可观察响应。
 - D3：P0、P1 驱动逐项功能确认；P2 通过升级阶梯或形成有证据的暂不可行结论。
 
-## 当前阶段：让 source-pin audit 支持 source-bound 状态，随后完整验证 ec97d56 候选
+## 当前阶段：用 2dc124d 的 CI 闭环冻结 native 输入并开始同 SHA 构建
 
 - 仓库 `lingion/UniXNU-y35a-private` 按用户要求保持 PUBLIC。分支 `codex/unixnu-ci-package-v2` 当前提交 `ec97d5623be46de43ad523f3c278946f717f75f7`。
 - 所有 UniXNU 构建、测试、静态门禁、打包和哈希验证只在 GitHub Actions。本轮没有操作设备、TF 卡、USB、fastboot、adb、串口或持久分区；`device_run_allowed=false`。
@@ -16,7 +16,7 @@
 - R208 run `46625987727` 在 `2a47681` 通过 SD/eMMC 双对象编译与统一 storage bundle；artifact `15474469075`，digest `sha256:48f73448c12123188a2b2950ee4afcc2afd37512e40cbbac5b54e9356c2de257`，内部 archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`，bundle manifest SHA `f760268d1923f4e19333051b159c195b9b347a582bbde2587a1fb2b356408463`。ec97d56 的 native manifest 已绑定这份 artifact 及 Phase-A/APFS provider pins。
 - Package run `46631767037` 在 ec97d56 的 `validate` job 成功，package/TF/APFS/prelink/System/Data artifact jobs 全部 skipped。Package exact-source steps 显示 fallback-v3 source gate `ok=true`、pinned XNU `494ffe1c29d37ca720c37328feb83069c9641b67`；APFS provider v2 `exact_source_apply=passed`。没有生成包或 kernel。
 - Host validation `46631766349` 的 `Check tracked text` passed，但 pin-audit 步骤失败：审计脚本只允许 `pin-audit-pending`，拒绝当前已经 source-bound 的候选。本地提交 `7272a1d` 修正为 pending 时预测 pins、source-bound 时逐项核对 patch/verifier/provenance hashes，并加通过和错误 pin 负例；该提交尚未推送或由 Actions 验证。没有运行本机测试。
-- R208 audit-only run `46631765888` success；artifact `15478654756`，digest `sha256:c6b0d7ce8b119cd161cf51e16f9f12db06a2611ce261b98459b951347f8e270a`。该 artifact 已用于更新本地 R208 `source_files` pins；这些源文件在当前测试修正中未改变。
+- R208 full offline run `46634893644` 在 `2dc124d` 上 success：Validate manifest、SD/ADT/root/fallback/KEXT/native-link contracts、exact XNU/IOStorage、headers、NativeSdcard/NativeSdcc compile、bundle verification/upload 全通过。Artifact `15480347943`，digest `sha256:1b1ed8d2fa9cba51cf124face806630efe9c42270c035bae7dbd1c578aee120b`；archive `libQcomStorage.a` SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`，238,552 bytes；bundle manifest SHA `e4e3d490c449d44a8d17a1f456cbb07384cb23280d8cdc5fb3ebdde395ef5684`. `source-hash-audit` artifact `15480572911` / `sha256:0e21f5edeb1a2f5d114a7f4b6c225f13a23244138e366ad418297d27bf1743c9`；source-map pins match exact SHA. 当前 native manifest 已本地改绑到同 SHA 的 bundle run `46634893644` / artifact `15480347943`，bundle/driver report 来源值来自该 artifact；这个新绑定尚未 Actions 验证，需先取得它自己的 source-pin audit 再允许 native build。
 
 ## 下一步
 

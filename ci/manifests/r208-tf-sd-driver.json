@@ -63,16 +63,32 @@
         "component": "QcomSdcard",
         "role": "tf-storage",
         "source": "drivers/QcomSdcard/NativeSdcard.cpp",
-        "source_inputs": ["drivers/QcomSdcard/NativeSdcard.cpp", "drivers/QcomSdcard/SdCardBus.h", "drivers/QcomSdcard/SdCardCore.h"],
-        "required_symbols": ["_native_sdcard_probe_bound", "_native_sdcard_ready", "_native_sdcard_started"]
+        "source_inputs": [
+          "drivers/QcomSdcard/NativeSdcard.cpp",
+          "drivers/QcomSdcard/SdCardBus.h",
+          "drivers/QcomSdcard/SdCardCore.h"
+        ],
+        "required_symbols": [
+          "_native_sdcard_probe_bound",
+          "_native_sdcard_ready",
+          "_native_sdcard_started"
+        ]
       },
       {
         "order": 1,
         "component": "QcomSdcc",
         "role": "userdata-window",
         "source": "drivers/QcomSdcc/NativeSdcc.cpp",
-        "source_inputs": ["drivers/QcomSdcc/NativeSdcc.cpp", "drivers/QcomSdcc/SdciCore.h", "drivers/QcomSdcc/PersistStore.h"],
-        "required_symbols": ["_native_sdcc_probe_bound", "_native_sdcc_started", "_native_sdcc_store_attached"]
+        "source_inputs": [
+          "drivers/QcomSdcc/NativeSdcc.cpp",
+          "drivers/QcomSdcc/SdciCore.h",
+          "drivers/QcomSdcc/PersistStore.h"
+        ],
+        "required_symbols": [
+          "_native_sdcc_probe_bound",
+          "_native_sdcc_started",
+          "_native_sdcc_store_attached"
+        ]
       }
     ]
   },
@@ -90,11 +106,11 @@
   ],
   "latest_ci": {
     "status": "success",
-    "run_id": 46625987727,
-    "commit": "2a4768189a60884c2f1ebcd1323a6a6105026814",
-    "artifact_id": 15474469075,
-    "artifact_zip_digest": "sha256:48f73448c12123188a2b2950ee4afcc2afd37512e40cbbac5b54e9356c2de257",
-    "driver_manifest_sha256": "f760268d1923f4e19333051b159c195b9b347a582bbde2587a1fb2b356408463",
+    "run_id": 46634893644,
+    "commit": "2dc124dcd2328873e3f3cb2d42996a67ed315446",
+    "artifact_id": 15480347943,
+    "artifact_zip_digest": "sha256:1b1ed8d2fa9cba51cf124face806630efe9c42270c035bae7dbd1c578aee120b",
+    "driver_manifest_sha256": "e4e3d490c449d44a8d17a1f456cbb07384cb23280d8cdc5fb3ebdde395ef5684",
     "archive_sha256": "f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec",
     "archive_size": 238552
   },
@@ -104,7 +120,7 @@
     "sha256": "8fffc29599a7bea709d66b8b68672a7eba214b526fcdb5a68341cb4bf7027bdc"
   },
   "manifest_revision": "unified-storage-bundle-v1",
-  "next_stage": "CI-only native kernel build on the same candidate SHA after source-map audit and exact-source package gates; package/probe/TF GPT/APFS/root/fallback remain pending",
+  "next_stage": "CI-only native kernel build on the exact candidate SHA after source-map and exact-source package gates; package/probe/TF GPT/APFS/root/fallback remain pending",
   "patches": [
     {
       "order": 0,

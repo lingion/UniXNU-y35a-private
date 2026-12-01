@@ -1,3 +1,15 @@
+## Current handoff — 2026-12-01T11:31:29Z
+
+唯一目标是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。仓库保持 PUBLIC，所有 UniXNU 构建与验证只在 GitHub Actions。设备/TF/USB/fastboot/adb/串口/持久分区未操作，`device_run_allowed=false`。
+
+移动盘用户指定文件仍然存在且已用来构建链路：stock boot 精确路径 `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img`，67,108,864 bytes，SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`；GitHub Contents API 确认跟踪路径/大小，run `46323458287` 已提取 stock QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`。
+
+提交 `7272a1d` 修复 source-pin audit pending/source-bound 两种状态；source-bound 复核与 stale-pin 负例已通过 host validation `46634713985`，focused tests `10 passed, 48 skipped`。Package validation `46634713582` 的 271 contracts 和 fallback-v3/provider exact-source gates 通过；artifact jobs skipped。R208 full offline run `46634893644` 在同 SHA `2dc124dcd2328873e3f3cb2d42996a67ed315446` 通过所有 host/header/storage bundle 步骤并上传 artifact `15480347943`，digest `sha256:1b1ed8d2fa9cba51cf124face806630efe9c42270c035bae7dbd1c578aee120b`。内部归档 SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`，bundle manifest SHA `e4e3d490c449d44a8d17a1f456cbb07384cb23280d8cdc5fb3ebdde395ef5684`。R208 source audit artifact `15480572911` / `sha256:0e21f5edeb1a2f5d114a7f4b6c225f13a23244138e366ad418297d27bf1743c9` 同 SHA。
+
+Native manifest 当前已在本地更新为使用 `46634893644`/artifact `15480347943` 这份同 SHA driver bundle（而非父 SHA `2a47681` 的 artifact）；bundle 内 objects、driver manifests、compile reports 与来源均由 `driver-bundle.json` 绑定。该 manifest 更新未提交、未 Actions 验证；新 SHA 尚无 native execute run 或 kernel artifact。
+
+下一步：提交/推送 exact-SHA native driver binding，取得该 SHA 的 source-pin audit 并刷新对应 map；要求 host/package/R208 gates 全绿后才派发 `execute=true` native build。之后同 SHA prelink/package/TF 消费。APFS root/runtime、`/private/var`、eMMC APFS UUID/fallback、卡绑定、设备启动/SpringBoard/触摸均未验证。
+
 ## Current handoff — 2026-12-01T11:06:08Z
 
 唯一目标是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。仓库保持 PUBLIC，UniXNU 构建与验证只走 GitHub Actions；本轮无设备、TF、USB、fastboot、adb、串口或持久分区操作，`device_run_allowed=false`。
