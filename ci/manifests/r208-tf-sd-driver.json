@@ -158,7 +158,7 @@
     "scripts/y35a/test_board_adt.py": "6073f18775c1a301bcf9f65776267d2ac968e091dedf9e64ad7a7e1effe88980",
     "scripts/ci/prepare_native_inputs.py": "0940ee46b9ee703b19f941f83da2771293dc7f3b3529d5d0db94ffe65b1ae4a3",
     "scripts/ci/run_native_build.py": "ebde16e4d793243965b52b98674ee98d3f523e2e1d00824e2b2800f0deabd40d",
-    "scripts/ci/verify_r208_native_kernel.py": "56179e56b916199ef9707ba4cb8198daaa4e2a1b222d0ddce987493ad3cf5202",
+    "scripts/ci/verify_r208_native_kernel.py": "72c33e29893c9947e57d156e8cc66892fcc9c1acbc7d63c43e764c3958251169",
     "scripts/ci/validate_r208_tf_manifest.py": "9cfd639a2ae20b52e6fceb49586744f1adf941bdbc01e563931e17e29cd4ec5b",
     "ci/native-source-provenance.r208.json": "486b44a40b6bca11e0da462ecadef1abf77df267ba219d2e9b29c196ad9d5d42",
     "tests/test_ci_native_build_gate.py": "4f4793823a25cbfaff03e05c9492359be25b30e069da49a95549f7e312a854ec",
