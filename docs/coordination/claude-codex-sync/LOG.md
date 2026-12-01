@@ -3620,3 +3620,11 @@ The native manifest is also rebound in the current diff to exact same-SHA R208 a
 当前未提交修复: runner 从 native/original Mach-O segment commands 推导唯一 slide；检查四个 coalesced ranges 的对齐、范围、互不重叠及 native collision，并确认每个 native placeholder 恰有一个 emitter 要求的 section slot；枚举原 kernelcache 中所有组件段并记录互相重叠、selected KEXT 的映射/未映射段、coalesced 越界和 native collision witness；同一 slide 传给 planner/emitter；解析 emitter 输出并核对四段 VA/size。workflow 对这些报告字段增加成功门禁，测试覆盖正确 anchor、slide、reservation/section-slot 冲突与 workflow 结果契约；中英文 prelink 文档改正绝对 VA 和空 placeholder 的描述，LESSONS 新增 L-2026-12-01-03。上述修复仍等待 GitHub Actions 验证，不能记为通过。
 
 下一步: 推送这个单一 prelink placement 修复与恢复状态，等待 exact-SHA host/package validation 终态。验证通过后，对最终 SHA 进行一次 native plan 和一次 execute build，再用同 SHA package/prelink consumer 消费 exact artifact。所有 candidate 继续是离线且未资格化；不操作设备或 TF。PUBLIC 保持，`device_run_allowed=false`，D1/D2/D3 NOT_MET。
+
+## 2026-12-01T03:25:34Z superseding prelink source-validation state
+
+Fix commit `a5a5952641b7783884f27dbcb80f6036b8d0dbb3` was pushed to the PUBLIC topic. Host validation `46567716068` completed success. Package validation `46567716092` also completed success: 261 package contract tests passed; fallback-v3 exact XNU apply returned `ok=true`; APFS pre-root source and R208 TF/APFS design gates passed. The `prelink-diagnostic`, `package`, TF/APFS image and other artifact-producing jobs were skipped on this push, so these results validate source/contracts only and provide no new kernel or prelink candidate.
+
+The root-cause repair remains bound to the `__PRELINK_TEXT` anchors: exact expected slide is `-0x1c9c000`. Current source will verify the four coalesced ranges, each native placeholder section slot, all original component extent overlaps, selected component mapping/collision witnesses, and emitted VA/size. It has not yet executed on a fresh kernel/cache pair. The next action is a status-only commit reflecting these validation results, followed by package/host validation on that final SHA; only then run native plan/execute and same-SHA package/prelink consumers.
+
+No local UniXNU tests/builds/static gates or device/TF/USB/persistent-write operations occurred. Repository remains PUBLIC; `device_run_allowed=false`; D1/D2/D3 remain NOT_MET.
