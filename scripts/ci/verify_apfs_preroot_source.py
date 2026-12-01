@@ -83,7 +83,7 @@ def require_fail_closed_root_mode(source: str) -> None:
             'panic("Y35A required APFS root provider unavailable "')
         autoconf = body.index("bsd_autoconf();")
     except ValueError as error:
-        raise ValueError("APFS root mode must fail closed before root selection when provider validation fails") from error
+        raise ValueError("APFS root mode must be fail-closed before root selection when provider validation fails") from error
     if not load < failure < panic or close_brace > autoconf:
         raise ValueError("APFS provider failure is not fail-closed before root selection")
     if body.count("native_apfs_preroot_provider_load();") != 1:
