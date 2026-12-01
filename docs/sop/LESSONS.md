@@ -1296,3 +1296,13 @@
 - 证据：Subagent report for this review: `git diff --numstat -- .github/workflows/y35a-ci-package.yml tests/test_y35a_tf_root_boot_package.py && git diff --check -- .github/workflows/y35a-ci-package.yml tests/test_y35a_tf_root_boot_package.py; git status --short`; compound exit status 0, individual `git diff --check` exit status unavailable, no diagnostics reported.
 - 自动化入口：`.github/workflows/unixnu-validation.yml` `Check tracked text` and the local prohibition in `docs/skills/unixnu-evidence-gate/SKILL.md` step 2a.
 - 下一次触发：Any local or delegated command containing `git diff --check` in a UniXNU worktree.
+
+## L-2026-12-01-08 Keep appended ledger entries free of extra EOF blank lines
+
+- 现象：Host validation run `46582382884` on commit `4a85020115532d940a78891befa28c76232873c0` failed in `Check tracked text` with `docs/coordination/claude-codex-sync/LOG.md:3654: new blank line at EOF`.
+- 根因：The appended ledger edit ended with an extra empty line beyond the required final newline.
+- 影响：The host-validation job stopped before pin audit, helper compilation, evidence-contract checks and focused tests. Package validation `46582382894` independently passed contracts/source gates, but it does not replace host validation. No native build or artifact job ran for this push.
+- 正确做法：Remove only the extra blank line and use Actions `Check tracked text` over the push base-to-head range. Do not run a local diff check to pre-verify the correction.
+- 证据：Actions run `46582382884`, job `host-validation`, step `Check tracked text`; exact reported path/line above. The current correction remains unverified until a new Actions run passes.
+- 自动化入口：`.github/workflows/unixnu-validation.yml` step `Check tracked text` and `docs/coordination/claude-codex-sync/LOG.md` append discipline.
+- 下一次触发：Any append to `LOG.md` before pushing a new topic commit.

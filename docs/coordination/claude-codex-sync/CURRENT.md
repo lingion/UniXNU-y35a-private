@@ -1,3 +1,13 @@
+## Current handoff — 2026-12-01T05:24:37Z
+
+The only goal remains iOS 12.4.1 on Y35A through D1/D2/D3; all remain NOT_MET. The repository is PUBLIC by user instruction. No device/TF/USB/fastboot/adb/serial or persistent partition operation occurred; `device_run_allowed=false`. UniXNU builds, tests, gates and packaging remain GitHub Actions only.
+
+The exact user-identified Mobile stock boot remains present and tracked: 67,108,864 bytes, SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; Actions run `46323458287` extracted its stock QCDT, SHA-256 `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`. Do not restart asset intake or treat the drive as empty.
+
+Fix commit `4a85020115532d940a78891befa28c76232873c0` is pushed. Package validation `46582382894` passed package contracts and exact XNU/APFS source gates, but push conditions skipped all artifact jobs. Host validation `46582382884` failed only at `Check tracked text`, reporting a new blank line at EOF in `docs/coordination/claude-codex-sync/LOG.md`. A local follow-up removes that single line and records L-2026-12-01-08; no local diff check or tests were run. The reusable native/package/TF outputs are bound to parent SHA `302aba040ed97efcdd6dc4bee74aa61ca5c5c281`: native `46577663252`; package `46579694266`; TF artifact `15455625337`, digest `sha256:de0be457e808904274f2e2f34c93b30d341ea9186b3325e7dcb8b4fccc5c57a7`, 4 GiB image SHA `7ac5a1292feff20796a1039e47f72acee7e9308865ee1be6286b6fbf99f531d8`, UUID `148A8CE6-4BB8-4FF8-9DD6-097B130E4907`. Do not reuse these artifacts in a new same-SHA consumer. The intermediate remains `bootable=false`, root selection unverified, card binding pending, and eMMC fallback unverified.
+
+Next: push the EOF correction and state update, wait for exact-SHA host/package validation. Then run native plan/execute, prelink, package/root-tree, stock-QCDT TF intermediate and prelink-to-TF `boot3` consumer on one final SHA. Rebuild after any source-SHA change. Do not call the intermediate a bootable package or device result.
+
 ## Current handoff — 2026-12-01T05:13:26Z
 
 The only goal remains iOS 12.4.1 booting on Y35A through D1/D2/D3. Current public topic SHA is `302aba040ed97efcdd6dc4bee74aa61ca5c5c281`; repository remains PUBLIC by user instruction. `device_run_allowed=false`; no device, TF, USB, fastboot, adb, serial or persistent partition operation occurred.

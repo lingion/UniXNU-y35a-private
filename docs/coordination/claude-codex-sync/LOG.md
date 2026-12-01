@@ -3652,3 +3652,12 @@ No device, TF card, USB, fastboot, adb, serial or persistent partition operation
 
 Correction for independent review hygiene: the read-only subagent reported this accidental local command, which is excluded from validation evidence: `git diff --numstat -- .github/workflows/y35a-ci-package.yml tests/test_y35a_tf_root_boot_package.py && git diff --check -- .github/workflows/y35a-ci-package.yml tests/test_y35a_tf_root_boot_package.py; git status --short`. Compound exit status was 0; the `git diff --check` subcommand's individual status was not captured. The subagent confirms it did not use the result as evidence. LESSON L-2026-12-01-07 records the incident; no local check was repeated.
 
+## 2026-12-01T05:24:37Z — prelink-only TF branch fix passed package validation; host text gate needs EOF correction
+
+Commit `4a85020115532d940a78891befa28c76232873c0` was pushed to the PUBLIC topic. Package validation run `46582382894` succeeded: the package contract step, fallback-v3 exact-XNU source gate, APFS pre-root gate and R208 package design gate passed. As a push-triggered validation, it skipped package, prelink, TF intermediate and other artifact-producing jobs; it produced no new package/kernel artifact.
+
+Host validation run `46582382884` failed only at `Check tracked text`: `docs/coordination/claude-codex-sync/LOG.md:3654: new blank line at EOF`, exit code 2. This was introduced by the just-appended ledger entry. The current follow-up removes that extra blank and adds lesson L-2026-12-01-08. No local diff check, test, build or static gate was run to verify it; Actions must do so.
+
+This package fix corrects run `46579558724`'s default `TF_APFS_HEAD_BRANCH` false-positive; the contract and validation job passed at `4a85020`. Current exact-input artifacts remain the parent's native run `46577663252` and TF intermediate run `46579694266` only; because the next commit changes source SHA, do not use them in a final same-SHA consumer. The TF intermediate is 4 GiB, SHA-256 `7ac5a1292feff20796a1039e47f72acee7e9308865ee1be6286b6fbf99f531d8`, UUID `148A8CE6-4BB8-4FF8-9DD6-097B130E4907`, and remains `bootable=false` with root selection, card binding and eMMC fallback unverified.
+
+No device/TF/USB/fastboot/adb/serial or persistent partition operation occurred. Repository remains PUBLIC, all UniXNU execution remains Actions-only, `device_run_allowed=false`, D1/D2/D3 NOT_MET. Next: push EOF correction, pass host and package validation on one exact SHA, then run fresh native/prelink/package/TF/boot3 stages at the final SHA.

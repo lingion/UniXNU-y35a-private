@@ -1,3 +1,13 @@
+## 2026-12-01T05:24:37Z — package fix validated; host check found one EOF blank
+
+Topic `codex/unixnu-ci-package-v2` pushed commit `4a85020115532d940a78891befa28c76232873c0`. On that SHA, package validation run `46582382894` succeeded through package contracts, fallback-v3 exact-XNU apply, and APFS pre-root gates; artifact-producing jobs were skipped on push. Host validation run `46582382884` failed only at `Check tracked text`, which identified a new blank line at EOF in `LOG.md`. The local follow-up removes that line and records the lesson; Actions revalidation is pending.
+
+The stock boot at `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img` is present and hash-matched to the tracked Git file: 67,108,864 bytes, SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`. Actions run `46323458287` already extracted stock QCDT SHA-256 `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`.
+
+The parent SHA `302aba040ed97efcdd6dc4bee74aa61ca5c5c281` has successful native run `46577663252`, package run `46579694266`, and TF/APFS intermediate artifact `15455625337` (`sha256:de0be457e808904274f2e2f34c93b30d341ea9186b3325e7dcb8b4fccc5c57a7`). The internal image is 4 GiB, SHA-256 `7ac5a1292feff20796a1039e47f72acee7e9308865ee1be6286b6fbf99f531d8`, APFS UUID `148A8CE6-4BB8-4FF8-9DD6-097B130E4907`. It is still `bootable=false`; root selection, card binding and eMMC fallback are unverified.
+
+Next: push the EOF correction and adjudication, require both host `Check tracked text` and package validation to pass, then rebuild the exact-source native/prelink/package/TF/boot3 consumer chain at the final SHA. Keep PUBLIC and CI-only policies; no device or persistent write; `device_run_allowed=false`; D1/D2/D3 NOT_MET.
+
 ## 2026-12-01T05:13:26Z — current source and stock-QCDT TF intermediate
 
 **Goal:** iOS 12.4.1 on Y35A to launchd, interactive SpringBoard, and D1/D2/D3 driver completion. All remain NOT_MET. Repository is PUBLIC by explicit user instruction. Builds/tests/gates/package run only in GitHub Actions; `device_run_allowed=false`; no device or persistent write.
