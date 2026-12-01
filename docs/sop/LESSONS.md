@@ -1256,3 +1256,13 @@
 - 证据：Actions run `46561877532`, diagnostic artifact `15445059026`, digest `sha256:fa3ce872178007259ab9dbb8ae4eb1ca0dad989a287af2bde06baf9b59db2ed3`; native artifact `15445146043`, kernel SHA `bb0ecfd4e25f9de12c0853040f4f7834b736c3d06022b4ec01e592b1e309bbff`; XNU 4903 linker recipe in `scripts/build-xnu-4903-kernel.py`; pinned XnuPrelink `native_prelink.py` and `emit_prelink.py` at `f876e3ee62e18fc06653dd75ed7dafcfb3950ac0`; 16G102 segment map in `docs/porting/ios12/boot-chain.md`. Fix commit `a5a5952641b7783884f27dbcb80f6036b8d0dbb3` passed host validation `46567716068` and package validation `46567716092`: 261 package contracts, exact fallback-v3 source apply, and APFS pre-root source gate passed. Push validation skipped prelink execution and generated no artifact; real layout execution remains pending a same-SHA native kernel.
 - 自动化入口：`scripts/ci/run_y35a_prelink.py::derive_prelink_layout`, `audit_component_placement`, and `verify_emitted_prelink_layout`; `tests/test_y35a_prelink_abi_contract.py`; prelink workflow's final report gate.
 - 下一次触发：Any prelink candidate using a native kernel whose empty placeholders do not share the original kernelcache's absolute segment bases.
+
+## L-2026-12-01-04 Keep exact Mobile reads available while blocking broad scans
+
+- 现象：A stale handoff instruction again described `/Volumes/Mobile` as wholly inaccessible, despite the active goal and L-2026-11-30-23 allowing an exact-path read of the user's stock boot.
+- 根因：The restriction on recursive volume scans and writes was generalized into a ban on a single known path; this discarded the distinction between asset discovery and reuse.
+- 影响：The 64 MiB PD1502A stock boot could have been treated as missing and its already-completed QCDT intake repeated, despite matching tracked bytes and existing CI provenance.
+- 正确做法：For a user-confirmed exact file, read only that path, verify size/SHA against the tracked copy and existing Actions provenance, then reuse it. Keep recursive searches and all writes prohibited. If the exact read errors, use the tracked or Actions copy instead of scanning the volume.
+- 证据：`/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img` read-only `stat` and SHA-256: 67,108,864 bytes, `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; tracked Git blob matches; Actions run `46323458287` extracted QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`.
+- 自动化入口：`docs/skills/unixnu-evidence-gate/SKILL.md` step 2a.1 and the exact-known-path rule in `GOAL.md`.
+- 下一次触发：Any warning to avoid an external volume that also contains an exact user-identified input.

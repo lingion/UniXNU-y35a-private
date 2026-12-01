@@ -90,6 +90,162 @@ class TfRootBootPackageContractTest(unittest.TestCase):
                 expected_branch="codex/test", expected_sha="a" * 40,
             )
 
+    def prelink_facts(self, root: Path):
+        output = root / "output"
+        output.mkdir()
+        candidate = output / "y35a-prelinked-candidate.macho"
+        candidate.write_bytes(b"prelinked-arm64-candidate")
+        candidate_sha = hashlib.sha256(candidate.read_bytes()).hexdigest()
+        candidate_report = output / "y35a-prelinked-candidate.json"
+        candidate_report.write_text(json.dumps({
+            "candidate_sha256": candidate_sha,
+            "candidate_bytes": candidate.stat().st_size,
+            "loadable": False,
+            "runtime_qualified": False,
+        }))
+        candidate_report_sha = hashlib.sha256(candidate_report.read_bytes()).hexdigest()
+        native_run_id = "123"
+        native_artifact_id = 456
+        native_artifact_digest = "sha256:" + "b" * 64
+        dispatch = {
+            "status": "preparing",
+            "candidate_kind": "offline-prelink-diagnostic",
+            "package_source_sha": "a" * 40,
+            "native_artifact": {
+                "run_id": native_run_id,
+                "head_branch": "codex/test",
+                "head_sha": "a" * 40,
+                "artifact_id": str(native_artifact_id),
+                "artifact_digest": native_artifact_digest,
+            },
+            "qualification": {
+                "bootable": False,
+                "runtime_qualified": False,
+                "device_run_allowed": False,
+            },
+        }
+        (root / "dispatch-inputs.json").write_text(json.dumps(dispatch))
+        report = {
+            "status": "passed",
+            "candidate_kind": "offline-prelink-diagnostic",
+            "native_artifact": {
+                **dispatch["native_artifact"],
+                "run_id": int(native_run_id),
+                "artifact_id": native_artifact_id,
+            },
+            "prelink_candidate": {
+                "path": candidate.name,
+                "bytes": candidate.stat().st_size,
+                "sha256": candidate_sha,
+                "report_path": candidate_report.name,
+                "report_sha256": candidate_report_sha,
+                "loadable": False,
+                "runtime_qualified": False,
+            },
+            "prelink_layout": {
+                "status": "passed",
+                "policy": "native-empty-__PRELINK_TEXT-anchor",
+                "slide": -29999104,
+                "native_segment_collisions": 0,
+                "emitted": {"status": "passed"},
+            },
+            "xnu_prelink": {"roots": ["com.apple.filesystems.apfs"], "slide": -29999104},
+            "binding_closure": {
+                "inventory_complete": True,
+                "unresolved_count": 0,
+                "ambiguous_count": 0,
+                "placeholder_bindings_emitted": False,
+                "original_amfi_component_selected": False,
+            },
+            "component_layout": {
+                "status": "passed",
+                "selected_components": ["com.apple.filesystems.apfs"],
+                "collision_count": 0,
+                "unmapped_segment_count": 0,
+                "outside_coalesced_range_count": 0,
+                "missing_dependency_count": 0,
+            },
+            "phase_a_amfi": {
+                "original_amfi_kext_selected": False,
+                "runtime_qualified": False,
+            },
+            "qualification": {
+                "bootable": False,
+                "runtime_qualified": False,
+                "device_run_allowed": False,
+            },
+        }
+        (output / "prelink-report.json").write_text(json.dumps(report))
+        run = {
+            "databaseId": 900,
+            "workflowName": "Y35A CI RAM-boot package",
+            "conclusion": "success",
+            "headBranch": "codex/test",
+            "headSha": "a" * 40,
+            "jobs": [{"name": "prelink-diagnostic", "conclusion": "success"}],
+        }
+        artifact = {
+            "id": 901,
+            "name": "y35a-prelink-diagnostic-900",
+            "digest": "sha256:" + "c" * 64,
+            "expired": False,
+            "workflow_run": {"id": 900, "head_sha": "a" * 40,
+                              "head_branch": "codex/test"},
+        }
+        return run, artifact, candidate, dispatch
+
+    def test_prelink_candidate_binding_requires_exact_successful_run_and_native_input(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            run, artifact, candidate, _ = self.prelink_facts(root)
+            result = MODULE.validate_prelink_candidate_binding(
+                run, artifact, root, run_id="900", artifact_id=901,
+                artifact_digest="sha256:" + "c" * 64,
+                expected_branch="codex/test", expected_sha="a" * 40,
+                expected_native_run_id="123", expected_native_artifact_id=456,
+                expected_native_artifact_digest="sha256:" + "b" * 64,
+            )
+            self.assertEqual(result["candidate_sha256"], hashlib.sha256(candidate.read_bytes()).hexdigest())
+            self.assertIs(result["loadable"], False)
+            artifact["digest"] = "sha256:" + "d" * 64
+            with self.assertRaisesRegex(ValueError, "artifact API record"):
+                MODULE.validate_prelink_candidate_binding(
+                    run, artifact, root, run_id="900", artifact_id=901,
+                    artifact_digest="sha256:" + "c" * 64,
+                    expected_branch="codex/test", expected_sha="a" * 40,
+                    expected_native_run_id="123", expected_native_artifact_id=456,
+                    expected_native_artifact_digest="sha256:" + "b" * 64,
+                )
+
+    def test_prelink_candidate_binding_rejects_a_different_native_artifact(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            run, artifact, _, dispatch = self.prelink_facts(root)
+            dispatch["native_artifact"]["artifact_id"] = 999
+            (root / "dispatch-inputs.json").write_text(json.dumps(dispatch))
+            with self.assertRaisesRegex(ValueError, "exact native kernel"):
+                MODULE.validate_prelink_candidate_binding(
+                    run, artifact, root, run_id="900", artifact_id=901,
+                    artifact_digest="sha256:" + "c" * 64,
+                    expected_branch="codex/test", expected_sha="a" * 40,
+                    expected_native_run_id="123", expected_native_artifact_id=456,
+                    expected_native_artifact_digest="sha256:" + "b" * 64,
+                )
+
+    def test_prelink_candidate_binding_rejects_modified_candidate_bytes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            run, artifact, candidate, _ = self.prelink_facts(root)
+            candidate.write_bytes(b"changed-candidate")
+            with self.assertRaisesRegex(ValueError, "exact native kernel"):
+                MODULE.validate_prelink_candidate_binding(
+                    run, artifact, root, run_id="900", artifact_id=901,
+                    artifact_digest="sha256:" + "c" * 64,
+                    expected_branch="codex/test", expected_sha="a" * 40,
+                    expected_native_run_id="123", expected_native_artifact_id=456,
+                    expected_native_artifact_digest="sha256:" + "b" * 64,
+                )
+
     def test_tf_artifact_api_binding_rejects_skipped_intermediate_job(self):
         run, artifact = self.api_facts()
         run["jobs"][0]["conclusion"] = "skipped"
@@ -343,6 +499,13 @@ class TfRootBootPackageContractTest(unittest.TestCase):
         self.assertEqual(workflow.count("- name: Download exact source RAM package"), 1)
         self.assertIn("--source-package-artifact-digest", workflow)
         self.assertIn("--native-artifact-digest", workflow)
+        self.assertIn("prelink_run_id:", inputs_block)
+        self.assertIn("Resolve exact prelink diagnostic artifact", workflow)
+        self.assertIn("Download exact prelink diagnostic artifact", workflow)
+        self.assertIn('test -s "$PRELINK_ARTIFACT_DIR/output/prelink-report.json"', workflow)
+        self.assertIn("prelink consumption requires a same-source TF/APFS intermediate run", workflow)
+        self.assertIn("--prelink-artifact-dir", workflow)
+        self.assertIn('"prelinked-candidate"', workflow)
         self.assertIn('"root_tree_artifact": root_tree_artifact_binding',
                       (ROOT / "scripts/ci/build_y35a_tf_apfs_image.py").read_text())
         self.assertIn('test "$STOCK_BOOT_PATH" = "evidence/y35a-20261102/stock-boot.img"', workflow)

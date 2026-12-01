@@ -178,6 +178,11 @@ on:
         required: false
         default: ''
         type: string
+      prelink_run_id:
+        description: Successful same-SHA prelink diagnostic run whose APFS candidate should be consumed by the TF boot package
+        required: false
+        default: ''
+        type: string
       native_manifest_path:
         description: Exact native build manifest, or prelink-diagnostic to run only the pinned offline prelink consumer
         required: false
@@ -240,11 +245,6 @@ on:
         type: string
       tf_apfs_artifact_digest:
         description: Exact TF/APFS artifact API digest including sha256 prefix
-        required: false
-        default: ''
-        type: string
-      tf_apfs_head_branch:
-        description: Branch that produced the selected TF/APFS intermediate
         required: false
         default: ''
         type: string
@@ -314,6 +314,11 @@ jobs:
       root_tree_artifact_digest: ${{ steps.root_tree.outputs.artifact_digest }}
       root_tree_head_sha: ${{ steps.root_tree.outputs.head_sha }}
       root_tree_head_branch: ${{ steps.root_tree.outputs.head_branch }}
+      prelink_run_id: ${{ steps.prelink.outputs.run_id }}
+      prelink_artifact_id: ${{ steps.prelink.outputs.artifact_id }}
+      prelink_artifact_digest: ${{ steps.prelink.outputs.artifact_digest }}
+      prelink_head_sha: ${{ steps.prelink.outputs.head_sha }}
+      prelink_head_branch: ${{ steps.prelink.outputs.head_branch }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -386,7 +391,7 @@ jobs:
           TF_APFS_RUN_ID: ${{ inputs.tf_apfs_run_id }}
           TF_APFS_ARTIFACT_ID: ${{ inputs.tf_apfs_artifact_id }}
           TF_APFS_ARTIFACT_DIGEST: ${{ inputs.tf_apfs_artifact_digest }}
-          TF_APFS_HEAD_BRANCH: ${{ inputs.tf_apfs_head_branch }}
+          TF_APFS_HEAD_BRANCH: ${{ github.ref_name }}
           TF_APFS_HEAD_SHA: ${{ inputs.tf_apfs_head_sha }}
           CONTROL_PACKAGE_RUN_ID: ${{ inputs.control_package_run_id }}
           CONTROL_PACKAGE_ARTIFACT_ID: ${{ inputs.control_package_artifact_id }}
@@ -559,7 +564,7 @@ jobs:
           TF_RUN_ID: ${{ inputs.tf_apfs_run_id }}
           EXPECTED_ARTIFACT_ID: ${{ inputs.tf_apfs_artifact_id }}
           EXPECTED_ARTIFACT_DIGEST: ${{ inputs.tf_apfs_artifact_digest }}
-          EXPECTED_TF_BRANCH: ${{ inputs.tf_apfs_head_branch }}
+          EXPECTED_TF_BRANCH: ${{ github.ref_name }}
           EXPECTED_TF_SHA: ${{ inputs.tf_apfs_head_sha }}
           PACKAGE_BRANCH: ${{ github.ref_name }}
         run: |
@@ -597,6 +602,51 @@ jobs:
           echo "artifact_digest=$EXPECTED_ARTIFACT_DIGEST" >> "$GITHUB_OUTPUT"
           echo "head_branch=$EXPECTED_TF_BRANCH" >> "$GITHUB_OUTPUT"
           echo "head_sha=$EXPECTED_TF_SHA" >> "$GITHUB_OUTPUT"
+      - name: Resolve exact prelink diagnostic artifact
+        id: prelink
+        if: github.event_name == 'workflow_dispatch' && inputs.prelink_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRELINK_RUN_ID: ${{ inputs.prelink_run_id }}
+          TF_APFS_RUN_ID: ${{ inputs.tf_apfs_run_id }}
+          EXPECTED_BRANCH: ${{ github.ref_name }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PRELINK_RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$TF_APFS_RUN_ID" =~ ^[0-9]+$ ]] || {
+            echo "prelink consumption requires a same-source TF/APFS intermediate run" >&2
+            exit 1
+          }
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh run view "$PRELINK_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --json databaseId,workflowName,conclusion,headBranch,headSha,jobs \
+            > "$RUNNER_TEMP/prelink-run.json"
+          jq -e --arg id "$PRELINK_RUN_ID" --arg branch "$EXPECTED_BRANCH" \
+            --arg sha "$EXPECTED_SHA" '
+            .databaseId == ($id | tonumber)
+            and .workflowName == "Y35A CI RAM-boot package"
+            and .conclusion == "success"
+            and .headBranch == $branch and .headSha == $sha
+            and ([.jobs[] | select(.name == "prelink-diagnostic" and .conclusion == "success")] | length == 1)
+          ' "$RUNNER_TEMP/prelink-run.json" > /dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PRELINK_RUN_ID/artifacts" \
+            > "$RUNNER_TEMP/prelink-artifacts.json"
+          ARTIFACT_NAME="y35a-prelink-diagnostic-$PRELINK_RUN_ID"
+          MATCHES=$(jq -c --arg name "$ARTIFACT_NAME" --arg run "$PRELINK_RUN_ID" \
+            --arg sha "$EXPECTED_SHA" --arg branch "$EXPECTED_BRANCH" '
+            [.artifacts[] | select(.name == $name and .expired == false
+              and .workflow_run.id == ($run|tonumber)
+              and .workflow_run.head_sha == $sha
+              and .workflow_run.head_branch == $branch)]' \
+            "$RUNNER_TEMP/prelink-artifacts.json")
+          test "$(jq 'length' <<< "$MATCHES")" = 1
+          jq -c '.[0]' <<< "$MATCHES" > "$RUNNER_TEMP/prelink-artifact.json"
+          echo "run_id=$PRELINK_RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "artifact_id=$(jq -r '.[0].id' <<< "$MATCHES")" >> "$GITHUB_OUTPUT"
+          echo "artifact_digest=$(jq -r '.[0].digest' <<< "$MATCHES")" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$EXPECTED_SHA" >> "$GITHUB_OUTPUT"
+          echo "head_branch=$EXPECTED_BRANCH" >> "$GITHUB_OUTPUT"
 
   package:
     needs: validate
@@ -652,6 +702,53 @@ jobs:
           run-id: ${{ needs.validate.outputs.tf_apfs_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/tf-apfs-root/input
+      - name: Resolve prelink API records for the exact diagnostic artifact
+        if: needs.validate.outputs.prelink_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRELINK_RUN_ID: ${{ needs.validate.outputs.prelink_run_id }}
+          PRELINK_ARTIFACT_ID: ${{ needs.validate.outputs.prelink_artifact_id }}
+          PRELINK_ARTIFACT_DIGEST: ${{ needs.validate.outputs.prelink_artifact_digest }}
+          PRELINK_HEAD_SHA: ${{ needs.validate.outputs.prelink_head_sha }}
+          PRELINK_HEAD_BRANCH: ${{ needs.validate.outputs.prelink_head_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$PRELINK_RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$PRELINK_ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          [[ "$PRELINK_ARTIFACT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh run view "$PRELINK_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --json databaseId,workflowName,conclusion,headBranch,headSha,jobs \
+            > "$RUNNER_TEMP/prelink-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$PRELINK_ARTIFACT_ID" \
+            > "$RUNNER_TEMP/prelink-artifact.json"
+          jq -e --arg run "$PRELINK_RUN_ID" --arg id "$PRELINK_ARTIFACT_ID" \
+            --arg digest "$PRELINK_ARTIFACT_DIGEST" --arg sha "$PRELINK_HEAD_SHA" \
+            --arg branch "$PRELINK_HEAD_BRANCH" '
+            .databaseId == ($run|tonumber)
+            and .workflowName == "Y35A CI RAM-boot package"
+            and .conclusion == "success"
+            and .headSha == $sha and .headBranch == $branch
+            and ([.jobs[] | select(.name == "prelink-diagnostic" and .conclusion == "success")] | length == 1)
+          ' "$RUNNER_TEMP/prelink-run.json" > /dev/null
+          jq -e --arg run "$PRELINK_RUN_ID" --arg id "$PRELINK_ARTIFACT_ID" \
+            --arg digest "$PRELINK_ARTIFACT_DIGEST" --arg sha "$PRELINK_HEAD_SHA" \
+            --arg branch "$PRELINK_HEAD_BRANCH" '
+            .id == ($id|tonumber)
+            and .name == ("y35a-prelink-diagnostic-" + $run)
+            and .digest == $digest and .expired == false
+            and .workflow_run.id == ($run|tonumber)
+            and .workflow_run.head_sha == $sha
+            and .workflow_run.head_branch == $branch
+          ' "$RUNNER_TEMP/prelink-artifact.json" > /dev/null
+      - name: Download exact prelink diagnostic artifact
+        if: needs.validate.outputs.prelink_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.validate.outputs.prelink_artifact_id }}
+          run-id: ${{ needs.validate.outputs.prelink_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/prelink-artifact
+          merge-multiple: true
       - name: Resolve source RAM package bound to the TF root tree
         id: source_ram_package
         if: needs.validate.outputs.tf_apfs_run_id != ''
@@ -838,6 +935,12 @@ jobs:
           SOURCE_PACKAGE_BRANCH: ${{ steps.source_ram_package.outputs.head_branch }}
           SOURCE_PACKAGE_RUN_JSON: ${{ runner.temp }}/source-package-run.json
           SOURCE_PACKAGE_ARTIFACT_JSON: ${{ runner.temp }}/source-package-artifact.json
+          PRELINK_RUN_ID: ${{ needs.validate.outputs.prelink_run_id }}
+          PRELINK_ARTIFACT_ID: ${{ needs.validate.outputs.prelink_artifact_id }}
+          PRELINK_ARTIFACT_DIGEST: ${{ needs.validate.outputs.prelink_artifact_digest }}
+          PRELINK_ARTIFACT_DIR: ${{ runner.temp }}/prelink-artifact
+          PRELINK_RUN_JSON: ${{ runner.temp }}/prelink-run.json
+          PRELINK_ARTIFACT_JSON: ${{ runner.temp }}/prelink-artifact.json
         run: |
           set -euo pipefail
           if [[ -n "$TF_APFS_RUN_ID" ]]; then
@@ -846,6 +949,19 @@ jobs:
             SOURCE_PACKAGE_DIR="$RUNNER_TEMP/source-ram-package/y35a-ramboot-$SOURCE_PACKAGE_RUN_ID"
             test -d "$SOURCE_PACKAGE_DIR"
             (cd "$SOURCE_PACKAGE_DIR" && shasum -a 256 -c SHA256SUMS)
+            PRELINK_ARGS=()
+            if [[ -n "$PRELINK_RUN_ID" ]]; then
+              [[ -f "$PRELINK_RUN_JSON" && -f "$PRELINK_ARTIFACT_JSON" ]]
+              test -s "$PRELINK_ARTIFACT_DIR/output/prelink-report.json"
+              PRELINK_ARGS=(
+                --prelink-artifact-dir "$PRELINK_ARTIFACT_DIR"
+                --prelink-run-json "$PRELINK_RUN_JSON"
+                --prelink-artifact-json "$PRELINK_ARTIFACT_JSON"
+                --prelink-run-id "$PRELINK_RUN_ID"
+                --prelink-artifact-id "$PRELINK_ARTIFACT_ID"
+                --prelink-artifact-digest "$PRELINK_ARTIFACT_DIGEST"
+              )
+            fi
             python3 scripts/ci/build_y35a_tf_root_boot_package.py \
               --ram-package "$SOURCE_PACKAGE_DIR" \
               --tf-artifact-dir "$TF_APFS_ARTIFACT_DIR" \
@@ -869,10 +985,19 @@ jobs:
               --stock-boot "$GITHUB_WORKSPACE/evidence/y35a-20261102/stock-boot.img" \
               --compiler "$CLANG" \
               --objcopy "$LLVM_OBJCOPY" \
-              --output "$TF_BOOT_BUNDLE"
+              --output "$TF_BOOT_BUNDLE" \
+              "${PRELINK_ARGS[@]}"
             (cd "$TF_BOOT_BUNDLE" && shasum -a 256 -c SHA256SUMS)
-            jq -e '.status == "offline-external-root-diagnostic-bundle-built" and .qualification.bootable == false and .qualification.device_run_allowed == false and .qualification.runtime_qualified == false and .fallback.status == "unavailable-no-eMMC-APFS-root-UUID"' "$TF_BOOT_BUNDLE/bundle-provenance.json" > /dev/null
-            echo "TF external-root diagnostic bundle SHA256SUMS passed; eMMC root UUID remains unavailable" >> "$GITHUB_STEP_SUMMARY"
+            jq -e --arg prelink_run "$PRELINK_RUN_ID" '
+              .status == (if $prelink_run == "" then "offline-external-root-diagnostic-bundle-built" else "offline-prelinked-external-root-diagnostic-bundle-built" end)
+              and .qualification.bootable == false
+              and .qualification.device_run_allowed == false
+              and .qualification.runtime_qualified == false
+              and .fallback.status == "unavailable-no-eMMC-APFS-root-UUID"
+              and ((.boot_kernel.prelink_artifact.run_id // "") == $prelink_run)
+              and ((.boot_kernel.source == "prelinked-candidate") == ($prelink_run != ""))
+            ' "$TF_BOOT_BUNDLE/bundle-provenance.json" > /dev/null
+            echo "TF external-root diagnostic bundle SHA256SUMS passed; device qualification remains false" >> "$GITHUB_STEP_SUMMARY"
           else
             PACKAGE_ARGS=(
               --native-run-id "$NATIVE_RUN_ID" \

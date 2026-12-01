@@ -101,6 +101,121 @@ def validate_source_ram_package_binding(run: dict, artifact: dict, *, run_id: st
     }
 
 
+def validate_prelink_candidate_binding(run: dict, artifact: dict, artifact_dir: Path, *,
+                                       run_id: str, artifact_id: int, artifact_digest: str,
+                                       expected_branch: str, expected_sha: str,
+                                       expected_native_run_id: str,
+                                       expected_native_artifact_id: int,
+                                       expected_native_artifact_digest: str) -> dict:
+    expected_name = f"y35a-prelink-diagnostic-{run_id}"
+    if (str(run.get("databaseId")) != run_id
+            or run.get("workflowName") != "Y35A CI RAM-boot package"
+            or run.get("conclusion") != "success"
+            or run.get("headBranch") != expected_branch
+            or run.get("headSha") != expected_sha
+            or not re.fullmatch(r"[0-9a-f]{40}", expected_sha)
+            or not any(job.get("name") == "prelink-diagnostic" and job.get("conclusion") == "success"
+                       for job in run.get("jobs", []))):
+        raise ValueError("prelink run is not a successful exact-branch/source candidate")
+    workflow_run = artifact.get("workflow_run", {})
+    if (artifact.get("id") != artifact_id
+            or artifact.get("name") != expected_name
+            or artifact.get("digest") != artifact_digest
+            or artifact.get("expired") is not False
+            or workflow_run.get("id") != int(run_id)
+            or workflow_run.get("head_sha") != expected_sha
+            or workflow_run.get("head_branch") != expected_branch
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", artifact_digest)):
+        raise ValueError("prelink artifact API record does not match the exact run, branch, SHA and digest")
+
+    artifact_dir = artifact_dir.resolve(strict=True)
+    dispatch_path = artifact_dir / "dispatch-inputs.json"
+    output_dir = artifact_dir / "output"
+    report_path = output_dir / "prelink-report.json"
+    candidate_path = output_dir / "y35a-prelinked-candidate.macho"
+    candidate_report_path = output_dir / "y35a-prelinked-candidate.json"
+    if (not dispatch_path.is_file() or not report_path.is_file()
+            or not candidate_path.is_file() or not candidate_report_path.is_file()):
+        raise ValueError("prelink artifact is missing its dispatch binding, report, candidate, or candidate report")
+    dispatch = json.loads(dispatch_path.read_text())
+    report = json.loads(report_path.read_text())
+    candidate_report = json.loads(candidate_report_path.read_text())
+    native = report.get("native_artifact", {})
+    candidate = report.get("prelink_candidate", {})
+    layout = report.get("prelink_layout", {})
+    closure = report.get("binding_closure", {})
+    component_layout = report.get("component_layout", {})
+    phase_a = report.get("phase_a_amfi", {})
+    if (report.get("status") != "passed"
+            or report.get("candidate_kind") != "offline-prelink-diagnostic"
+            or dispatch.get("status") != "preparing"
+            or dispatch.get("candidate_kind") != "offline-prelink-diagnostic"
+            or dispatch.get("package_source_sha") != expected_sha
+            or str(dispatch.get("native_artifact", {}).get("run_id")) != expected_native_run_id
+            or dispatch.get("native_artifact", {}).get("head_branch") != expected_branch
+            or dispatch.get("native_artifact", {}).get("head_sha") != expected_sha
+            or str(dispatch.get("native_artifact", {}).get("artifact_id")) != str(expected_native_artifact_id)
+            or dispatch.get("native_artifact", {}).get("artifact_digest") != expected_native_artifact_digest
+            or native.get("run_id") != int(expected_native_run_id)
+            or native.get("head_branch") != expected_branch
+            or native.get("head_sha") != expected_sha
+            or native.get("artifact_id") != expected_native_artifact_id
+            or native.get("artifact_digest") != expected_native_artifact_digest
+            or candidate.get("path") != candidate_path.name
+            or candidate.get("bytes") != candidate_path.stat().st_size
+            or candidate.get("sha256") != sha256(candidate_path)
+            or candidate.get("report_path") != candidate_report_path.name
+            or candidate.get("report_sha256") != sha256(candidate_report_path)
+            or candidate.get("loadable") is not False
+            or candidate.get("runtime_qualified") is not False
+            or candidate_report.get("candidate_sha256") != sha256(candidate_path)
+            or candidate_report.get("candidate_bytes") != candidate_path.stat().st_size
+            or candidate_report.get("loadable") is not False
+            or candidate_report.get("runtime_qualified") is not False
+            or layout.get("status") != "passed"
+            or layout.get("policy") != "native-empty-__PRELINK_TEXT-anchor"
+            or layout.get("native_segment_collisions") != 0
+            or layout.get("slide") != report.get("xnu_prelink", {}).get("slide")
+            or layout.get("emitted", {}).get("status") != "passed"
+            or not closure.get("inventory_complete")
+            or closure.get("unresolved_count") != 0
+            or closure.get("ambiguous_count") != 0
+            or closure.get("placeholder_bindings_emitted") is not False
+            or closure.get("original_amfi_component_selected") is not False
+            or phase_a.get("original_amfi_kext_selected") is not False
+            or phase_a.get("runtime_qualified") is not False
+            or component_layout.get("status") != "passed"
+            or "com.apple.filesystems.apfs" not in component_layout.get("selected_components", [])
+            or component_layout.get("collision_count") != 0
+            or component_layout.get("unmapped_segment_count") != 0
+            or component_layout.get("outside_coalesced_range_count") != 0
+            or component_layout.get("missing_dependency_count") != 0
+            or report.get("qualification", {}).get("bootable") is not False
+            or report.get("qualification", {}).get("device_run_allowed") is not False
+            or report.get("qualification", {}).get("runtime_qualified") is not False):
+        raise ValueError("prelink report does not bind the exact native kernel and unqualified candidate")
+    if "com.apple.filesystems.apfs" not in report.get("xnu_prelink", {}).get("roots", []):
+        raise ValueError("prelink candidate does not include the APFS root component")
+    return {
+        "run_id": run_id,
+        "head_branch": expected_branch,
+        "head_sha": expected_sha,
+        "artifact_id": artifact_id,
+        "artifact_name": expected_name,
+        "artifact_digest": artifact_digest,
+        "candidate_artifact_path": "output/y35a-prelinked-candidate.macho",
+        "candidate_sha256": sha256(candidate_path),
+        "candidate_bytes": candidate_path.stat().st_size,
+        "candidate_report_sha256": sha256(candidate_report_path),
+        "prelink_report_sha256": sha256(report_path),
+        "native_run_id": expected_native_run_id,
+        "native_artifact_id": expected_native_artifact_id,
+        "native_artifact_digest": expected_native_artifact_digest,
+        "loadable": False,
+        "runtime_qualified": False,
+    }
+
+
 def verify_tf_root_inputs(image: Path, report_path: Path, binding_path: Path,
                           report: dict, binding: dict, stock_boot: Path,
                           root_tree_artifact_binding: dict,
@@ -201,7 +316,13 @@ def build_bundle(*, package_dir: Path, tf_artifact_dir: Path, run_json: Path,
                  expected_native_run_id: str, expected_native_head_sha: str,
                  expected_native_artifact_id: int, expected_native_artifact_digest: str,
                  stock_boot: Path, output: Path,
-                 compiler: Path, objcopy: Path) -> dict:
+                 compiler: Path, objcopy: Path,
+                 prelink_artifact_dir: Path | None = None,
+                 prelink_run_json: Path | None = None,
+                 prelink_artifact_json: Path | None = None,
+                 prelink_run_id: str | None = None,
+                 prelink_artifact_id: int | None = None,
+                 prelink_artifact_digest: str | None = None) -> dict:
     package_dir = package_dir.resolve(strict=True)
     tf_artifact_dir = tf_artifact_dir.resolve(strict=True)
     stock_boot = stock_boot.resolve(strict=True)
@@ -254,10 +375,29 @@ def build_bundle(*, package_dir: Path, tf_artifact_dir: Path, run_json: Path,
     native_plan = json.loads((package_dir / "native-build-plan.json").read_text())
     native_binding = package_provenance.get("native_build", {})
     native_api_binding = package_provenance.get("native_kernel_artifact_api", {})
-    kernel = package_dir / "kernel.macho"
+    native_kernel = package_dir / "kernel.macho"
+    kernel = native_kernel
     trustcache = package_dir / "combined-trustcache.bin"
-    if not kernel.is_file() or sha256(kernel) != native_artifact.get("kernel_sha256"):
+    if not native_kernel.is_file() or sha256(native_kernel) != native_artifact.get("kernel_sha256"):
         raise ValueError("RAM package kernel differs from its native artifact manifest")
+    prelink_values = (prelink_artifact_dir, prelink_run_json, prelink_artifact_json,
+                      prelink_run_id, prelink_artifact_id, prelink_artifact_digest)
+    prelink_binding = None
+    if any(value is not None for value in prelink_values):
+        if any(value is None for value in prelink_values):
+            raise ValueError("prelink consumption requires a complete run, API and artifact binding")
+        prelink_binding = validate_prelink_candidate_binding(
+            json.loads(prelink_run_json.read_text()),
+            json.loads(prelink_artifact_json.read_text()),
+            prelink_artifact_dir,
+            run_id=str(prelink_run_id), artifact_id=int(prelink_artifact_id),
+            artifact_digest=str(prelink_artifact_digest),
+            expected_branch=expected_branch, expected_sha=package_source_sha,
+            expected_native_run_id=expected_native_run_id,
+            expected_native_artifact_id=expected_native_artifact_id,
+            expected_native_artifact_digest=expected_native_artifact_digest,
+        )
+        kernel = prelink_artifact_dir.resolve(strict=True) / "output" / "y35a-prelinked-candidate.macho"
     native_run_id = str(package_provenance.get("native_build", {}).get("run_id", ""))
     source_package_provenance = package_provenance.get("package_source", {})
     if (source_package_provenance.get("workflow_run_id") != source_package_run_id
@@ -283,7 +423,7 @@ def build_bundle(*, package_dir: Path, tf_artifact_dir: Path, run_json: Path,
             or package_provenance.get("qualification", {}).get("device_run_allowed") is not False
             or package_provenance.get("qualification", {}).get("runtime_qualified") is not False
             or package_manifest.get("status") != "offline-built experimental image; not device-boot validated"
-            or package_manifest.get("kernel_sha256") != sha256(kernel)
+            or package_manifest.get("kernel_sha256") != sha256(native_kernel)
             or package_manifest.get("boot_image_sha256") != sha256(package_dir / "boot3.img")
             or package_provenance.get("package", {}).get("image_sha256") != sha256(package_dir / "boot3.img")
             or trust_coverage.get("coverage") != "complete"
@@ -323,7 +463,9 @@ def build_bundle(*, package_dir: Path, tf_artifact_dir: Path, run_json: Path,
         "native_head_sha": native_artifact["head_sha"],
         "native_artifact_id": native_api_binding["id"],
         "native_artifact_digest": native_api_binding["digest"],
-        "native_kernel_sha256": sha256(kernel),
+        "native_kernel_sha256": sha256(native_kernel),
+        "boot_kernel_sha256": sha256(kernel),
+        "prelink_artifact": prelink_binding,
         "device_run_allowed": False,
         "bootable": False,
         "tf_root_uuid": {
@@ -351,6 +493,15 @@ def build_bundle(*, package_dir: Path, tf_artifact_dir: Path, run_json: Path,
     ]
     subprocess.run(command, cwd=ROOT, check=True)
     manifest = json.loads((package_output / "manifest.json").read_text())
+    manifest["boot_kernel_provenance"] = {
+        "source": "prelinked-candidate" if prelink_binding else "native-kernel",
+        "sha256": sha256(kernel),
+        "bytes": kernel.stat().st_size,
+        "prelink_artifact": prelink_binding,
+    }
+    (package_output / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+    )
     expected_cmdline = package_native.make_external_root_command_line(
         reference["apfs_volume_uuid"],
     )
@@ -371,6 +522,14 @@ def build_bundle(*, package_dir: Path, tf_artifact_dir: Path, run_json: Path,
             or manifest.get("root_selection", {}).get("tf_volume_uuid") != reference["apfs_volume_uuid"]
             or manifest.get("root_selection", {}).get("mode") != "external-apfs-diagnostic"):
         raise ValueError("external-root boot3 manifest does not bind the kernel, UUID boot args, and APFS root")
+    if (manifest.get("boot_kernel_provenance", {}).get("sha256") != sha256(kernel)
+            or manifest.get("boot_kernel_provenance", {}).get("source") !=
+               ("prelinked-candidate" if prelink_binding else "native-kernel")):
+        raise ValueError("external-root boot3 manifest does not bind the selected boot-kernel source")
+    if prelink_binding is not None:
+        shutil.copy2(prelink_artifact_dir / "output" / "prelink-report.json", output / "prelink-report.json")
+        shutil.copy2(prelink_artifact_dir / "output" / "y35a-prelinked-candidate.json",
+                     output / "prelinked-kernel-report.json")
     shutil.copy2(report_path, output / report_path.name)
     shutil.copy2(report_binding_path, output / report_binding_path.name)
     shutil.copy2(stock_intake["qcdt_path"], output / "y35a.qcdt")
@@ -384,10 +543,18 @@ def build_bundle(*, package_dir: Path, tf_artifact_dir: Path, run_json: Path,
             }
     bundle_provenance = {
         "schema_version": 1,
-        "status": "offline-external-root-diagnostic-bundle-built",
-        "candidate_kind": "launchd-diagnostic-tf-apfs-root",
+        "status": ("offline-prelinked-external-root-diagnostic-bundle-built"
+                    if prelink_binding else "offline-external-root-diagnostic-bundle-built"),
+        "candidate_kind": ("prelinked-diagnostic-tf-apfs-root"
+                           if prelink_binding else "launchd-diagnostic-tf-apfs-root"),
         "native": {"run_id": native_run_id, "head_sha": native_artifact["head_sha"],
-                   "kernel_sha256": sha256(kernel)},
+                   "kernel_sha256": sha256(native_kernel)},
+        "boot_kernel": {
+            "source": "prelinked-candidate" if prelink_binding else "native-kernel",
+            "sha256": sha256(kernel),
+            "bytes": kernel.stat().st_size,
+            "prelink_artifact": prelink_binding,
+        },
         "tf_apfs_artifact": artifact_binding,
         "source_ram_package_artifact": source_package_binding,
         "tf_root": tf_binding,
@@ -455,6 +622,12 @@ def main() -> int:
     parser.add_argument("--stock-boot", type=Path, required=True)
     parser.add_argument("--compiler", type=Path, required=True)
     parser.add_argument("--objcopy", type=Path, required=True)
+    parser.add_argument("--prelink-artifact-dir", type=Path)
+    parser.add_argument("--prelink-run-json", type=Path)
+    parser.add_argument("--prelink-artifact-json", type=Path)
+    parser.add_argument("--prelink-run-id")
+    parser.add_argument("--prelink-artifact-id", type=int)
+    parser.add_argument("--prelink-artifact-digest")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     result = build_bundle(
@@ -480,6 +653,12 @@ def main() -> int:
         stock_boot=args.stock_boot,
         compiler=args.compiler,
         objcopy=args.objcopy,
+        prelink_artifact_dir=args.prelink_artifact_dir,
+        prelink_run_json=args.prelink_run_json,
+        prelink_artifact_json=args.prelink_artifact_json,
+        prelink_run_id=args.prelink_run_id,
+        prelink_artifact_id=args.prelink_artifact_id,
+        prelink_artifact_digest=args.prelink_artifact_digest,
         output=args.output,
     )
     print(json.dumps(result, indent=2, sort_keys=True))
