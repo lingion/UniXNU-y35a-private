@@ -421,7 +421,7 @@ class ExternalRootBootModeContractTest(unittest.TestCase):
             with self.subTest(args=args):
                 cmd = pkg.make_external_root_command_line(*args)
                 self.assertIsInstance(cmd, str)
-                self.assertEqual(cmd, self.BASE + self.TF_CANON)
+                self.assertEqual(cmd, self.BASE + self.TF_CANON + self.APFS_ROOT_REQUIRED)
                 self.assertNotIn('emmc-boot-uuid', cmd)
 
     def test_legal_emmc_uuid_is_appended_after_tf_uuid(self):

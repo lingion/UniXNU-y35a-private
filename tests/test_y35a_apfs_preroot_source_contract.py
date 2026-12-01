@@ -119,7 +119,7 @@ class ApfsPrerootSourceContractTest(unittest.TestCase):
         valid = '''
         bsd_init(void) {
           vfsinit();
-          if (PE_parse_boot_argn("y35a-apfs-root", (void *)&native_apfs_preroot_required,
+          if (PE_parse_boot_argn("y35a-apfs-root", &native_apfs_preroot_required,
               sizeof(native_apfs_preroot_required))) {
             native_apfs_preroot_provider_load();
             if (native_apfs_preroot_root_capable != 1) {
@@ -138,7 +138,7 @@ class ApfsPrerootSourceContractTest(unittest.TestCase):
         valid = '''
         bsd_init(void) {
           vfsinit();
-          if (PE_parse_boot_argn("y35a-apfs-root", (void *)&native_apfs_preroot_required,
+          if (PE_parse_boot_argn("y35a-apfs-root", &native_apfs_preroot_required,
               sizeof(native_apfs_preroot_required))) {
             native_apfs_preroot_provider_load();
             if (native_apfs_preroot_root_capable != 1) { }
@@ -156,7 +156,7 @@ class ApfsPrerootSourceContractTest(unittest.TestCase):
         source = '''
         bsd_init(void) {
           vfsinit();
-          if (PE_parse_boot_argn("y35a-apfs-root", (void *)&native_apfs_preroot_required,
+          if (PE_parse_boot_argn("y35a-apfs-root", &native_apfs_preroot_required,
               sizeof(native_apfs_preroot_required))) {
             native_apfs_preroot_provider_load();
           }
