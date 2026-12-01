@@ -1,3 +1,13 @@
+## 2026-12-01T11:06:08Z — exact Mobile input reused; pin audit state-machine repair in progress
+
+- Mission D1/D2/D3 remains NOT_MET. Keep repository PUBLIC and all UniXNU build/test/gate/package execution in GitHub Actions. No device/TF/USB/fastboot/adb/serial/persistent write; `device_run_allowed=false`.
+- User's exact Mobile stock boot is present and source-bound: path `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img`, 67,108,864 bytes, SHA `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; GitHub Contents API at ec97d56 confirms tracked path/size. Run `46323458287` already extracted stock QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`.
+- `46631767037` package workflow on ec97d56 completed success for `validate`; all artifact jobs skipped. Package contracts passed, fallback-v3 source gate returned `ok=true`, APFS provider v2 exact-source apply passed. No native build or package artifact exists on ec97d56.
+- `46631766349` host validation failed at `Audit current fallback-v3 source pin values`: the helper accepted only `pin-audit-pending`, while the candidate is already source-bound. Exact error: `Phase-A pins may be reconciled only from the explicit pending state`. `Check tracked text` had passed. Local commit `7272a1d` now allows pending audit and source-bound verification, checks each pin, and adds a stale-pin negative assertion; it is not pushed or Actions-validated.
+- `46631765888` R208 `audit_only=true` succeeded and uploaded source hash artifact `15478654756`, digest `sha256:c6b0d7ce8b119cd161cf51e16f9f12db06a2611ce261b98459b951347f8e270a`. Current R208 source-file pins were refreshed using that exact-ec97d56 artifact. Do not treat audit-only as R208 offline validation.
+- Next: push local commit `7272a1d` plus state sync; require UniXNU validation, package exact-source validation, and full R208 offline validation to reach terminal success on the resulting SHA. Then dispatch one execute=true native build with unified driver artifact `15474469075`; after success continue same-SHA prelink/package/TF chain.
+- The only previous native kernel is on older f53/provider-v1 and is not reused for this provider-v2 candidate. Root mount, Data mount, real eMMC APFS UUID/fallback, physical card binding and device qualification remain open.
+
 ## 2026-12-01T10:45:14Z — stock boot retained; R208 current-SHA storage bundle ready, native gates pending
 
 - Mission: D1 launchd 3/3, D2 interactive SpringBoard/touch and D3 driver matrix. All NOT_MET. Repo PUBLIC; user requires it remain PUBLIC.

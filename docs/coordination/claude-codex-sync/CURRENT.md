@@ -1,3 +1,17 @@
+## Current handoff — 2026-12-01T11:06:08Z
+
+唯一目标是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。仓库保持 PUBLIC，UniXNU 构建与验证只走 GitHub Actions；本轮无设备、TF、USB、fastboot、adb、串口或持久分区操作，`device_run_allowed=false`。
+
+资产没有丢失：`/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img` 精确路径实测 67,108,864 bytes、SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`。GitHub Contents API 在 ec97d56 确认同路径为 tracked file、大小相同；run `46323458287` 已提取 QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`。不要重复 intake。
+
+R208 run `46625987727`（SHA `2a47681`）成功产出双驱动统一 storage bundle：artifact `15474469075`，digest `sha256:48f73448c12123188a2b2950ee4afcc2afd37512e40cbbac5b54e9356c2de257`；内部 archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`。ec97d56 已把 native manifest 绑定到此精确 artifact 并 source-bind Phase-A/APFS provider pins。
+
+Package run `46631767037` 在 ec97d56 的 validate job 成功，所有产物 jobs skipped。日志显示 fallback-v3 source verifier `ok=true` 且 APFS provider v2 exact source apply passed，因此源 patch 链已闭合到这一层；没有生成 kernel/package。R208 audit-only run `46631765888` 成功，artifact `15478654756`/`sha256:c6b0d7ce8b119cd161cf51e16f9f12db06a2611ce261b98459b951347f8e270a`；其源哈希已写入本地 R208 `source_files` map。
+
+Host validation run `46631766349` 在 tracked-text 成功后，因 `audit_native_source_pins.py` 只允许 pending 状态而拒绝已 source-bound 候选，结束失败。本地提交 `7272a1d` 修正该状态机，并加入 source-bound 成功复核与 stale hash 负例；当前未推送、未 Actions 验证。此错误没有进入 native build，不能把它称为 XNU/build 失败。
+
+下一步：推送本地提交 `7272a1d` 及状态同步；用 Actions 验证 host、package exact source gates、R208 `Validate manifest` 和完整 offline job。三者通过后才在最终 SHA 派发 `execute=true` native build，并绑定 `15474469075` 驱动 artifact。当前 ec97d56 没有 native build 或 package artifact。
+
 ## Current handoff — 2026-12-01T10:45:14Z
 
 唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。仓库按用户指示保持 PUBLIC；UniXNU 验证只在 GitHub Actions，设备/TF/USB/fastboot/adb/串口/持久写入均未操作，`device_run_allowed=false`。

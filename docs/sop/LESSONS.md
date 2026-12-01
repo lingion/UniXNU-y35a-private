@@ -1372,3 +1372,15 @@
 - 证据：本轮 command history；该次 compound Git inventory outputs 明确排除为验证证据。精确 stock boot 证据见 run `46323458287` 与 current-SHA Contents API record。
 - 自动化入口：`docs/sop/UNIXNU-EXECUTION-SOP.md` 本机 Git inventory 条款；`docs/skills/unixnu-evidence-gate/SKILL.md` step 2b。
 - 下一次触发：任何恢复会话、提交审查或分支盘点。
+
+
+## L-2026-12-01-15 Verify both pending and source-bound native pin states
+
+- 现象：Host validation run `46631766349` on ec97d56 failed at `Audit current fallback-v3 source pin values` with `Phase-A pins may be reconciled only from the explicit pending state`. Package validation `46631767037` on the same SHA passed package contracts and exact XNU fallback/provider source gates, while R208 audit-only run `46631765888` separately uploaded its source-hash report.
+- 根因：`audit_native_source_pins.py` was written only as a one-time pending-to-bound predictor. Once the manifest and provenance contain the valid source-bound statuses, the host workflow still invokes the same script, which unconditionally rejected that legitimate state before helper compilation or focused tests.
+- 影响：The host validation job stopped before compileall, evidence-entry checks and focused tests. This is a pin-audit state-machine failure; it does not invalidate the exact-source apply or prove a native build failure. No native kernel or package artifact was produced.
+- 错误做法：Run a one-way pin predictor as the recurring validation step after the candidate has already been source-bound, or leave the host workflow permanently red for valid bound candidates.
+- 正确做法：The audit must accept either a pending pair (predict the canonical bound pins without mutating files) or a bound pair (verify every patch, verifier and provenance digest against current bytes). It must reject mixed states, stale bound hashes and non-canonical JSON. Add positive bound-state and stale-pin negative tests. Keep `native_build_executed=false` and `device_run_allowed=false` in all audit-only reports.
+- 证据：Actions run `46631766349`, job `host-validation`, failed step above; package run `46631767037`, exact-source step outputs; R208 audit artifact `15478654756` from run `46631765888`. The helper/test correction is local and awaits Actions validation.
+- 自动化入口：`scripts/ci/audit_native_source_pins.py`, `tests/test_native_source_pin_audit.py`, `.github/workflows/unixnu-validation.yml` step `Audit current fallback-v3 source pin values`, plus the package contract job.
+- 下一次触发：Any candidate manifest/provenance that has transitioned from `pin-audit-pending` to source-bound before a later host-validation run.

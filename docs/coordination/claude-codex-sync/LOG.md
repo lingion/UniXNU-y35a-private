@@ -3724,3 +3724,18 @@ R208 Actions run `46625987727`（head `2a4768189a60884c2f1ebcd1323a6a6105026814`
 当前 SHA `2a47681` 尚无 `UniXNU native build` run，旧 run `46603701828` 属于 f53 SHA 和 provider-v1 候选，不能冒充本候选 kernel。唯一下一阶段：提交/推送本地 manifest 与恢复状态；使用新 SHA 对应的 `unixnu-validation` pin audit、package exact-source gates 与 R208 source audit；用同 SHA R208 audit artifact 更新全部 `source_files` pins；要求 fallback-v3 exact apply、provider-v2 exact apply 与 R208 offline job 完整通过后，才 dispatch exact-SHA `execute=true` native build。后续 prelink/package 必须绑定该 native SHA。
 
 本轮没有运行本机 UniXNU 构建、测试、静态门禁或 package；没有操作设备、TF、USB、fastboot、adb、串口或持久分区。仓库保持 PUBLIC，`device_run_allowed=false`，D1/D2/D3 仍 NOT_MET。
+
+
+## 2026-12-01T11:06:08Z — source-bound pin auditor rejected its own bound state
+
+Actions results on commit `ec97d5623be46de43ad523f3c278946f717f75f7`:
+
+- Host run `46631766349`: `Check tracked text` passed; `Audit current fallback-v3 source pin values` failed with `ValueError: Phase-A pins may be reconciled only from the explicit pending state`. The candidate had already moved Phase-A and APFS provider pins to source-bound. No helper compilation or host tests ran after that step.
+- Package run `46631767037`: `validate` succeeded; every artifact-producing job was skipped. Its package contract tests passed, fallback-v3 exact-source verifier returned `ok=true` for XNU `494ffe1c29d37ca720c37328feb83069c9641b67`, and APFS provider v2 `exact_source_apply=passed`. No kernel or package artifact was produced.
+- R208 run `46631765888` was deliberately `audit_only=true`: source-hash audit succeeded and offline job was skipped. Artifact `15478654756`, digest `sha256:c6b0d7ce8b119cd161cf51e16f9f12db06a2611ce261b98459b951347f8e270a`, size 2,102 bytes. Its exact SHA map refreshed current `source_files` entries.
+
+Root cause is the host pin-audit utility's state machine, not asset absence, XNU source apply, native compilation or package generation. It predicts pins only from pending state and refuses to verify an already-bound candidate. Local unvalidated fix now supports both paths: pending state computes predicted pins; source-bound state verifies Phase-A patch, provider patch, static verifier and canonical provenance SHA; inconsistent pins fail closed. A regression test covers bound success and stale bound hash rejection. No local test or build was run.
+
+The stock boot asset remains available and reusable: exact Mobile path size 67,108,864 and SHA `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; GitHub Contents API confirms the same tracked path at ec97d56; run `46323458287` extracted QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`. Earlier current-SHA driver bundle run `46625987727` produced artifact `15474469075` / `sha256:48f73448c12123188a2b2950ee4afcc2afd37512e40cbbac5b54e9356c2de257`, with combined archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`.
+
+Next: push the audit state-machine fix, regression test, source map and updated status. Actions must pass host validation, package exact-source gates and full R208 offline validation before an exact-SHA native `execute=true` dispatch. No native run/package exists on ec97d56; old f53 kernel is not reused. Repository remains PUBLIC; device and persistent storage remain untouched; `device_run_allowed=false`; D1/D2/D3 NOT_MET.
