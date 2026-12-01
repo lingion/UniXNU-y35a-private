@@ -1353,11 +1353,11 @@
 
 ## L-2026-12-01-13 Preserve exact context when extending a previously applicable XNU patch
 
-- 现象：Package run `46623568255` passed all 271 package contract tests and the fallback-v3 pin audit, then failed `Validate APFS pre-root source candidate` at `git apply --check` against pinned XNU 4903. Git reported `patch failed: libkern/OSKextLib.cpp:43` and `patch failed: bsd/kern/bsd_init.c:723`.
-- 根因：The v2 candidate copied the v1 wrapper hunk but changed the trailing separator context, and its later `bsd_init.c` hunk dropped the source tab before `/* Initial proc_uuid_policy subsystem */`. Those byte-level context differences prevent apply even though the edits are near valid locations.
-- 影响：Exact-source validation stopped before later design gates; package/artifact jobs were skipped. The source candidate is not applied or buildable evidence, and no native build/device run occurred.
-- 错误做法：Recreate context lines from a rendered patch or assume line-number proximity makes a hunk applicable.
-- 正确做法：Preserve unchanged hunk context byte-for-byte from the known applicable v1 patch, alter only the intended added lines and accurate hunk counts, then rerun the Actions exact-source gate before any native execute.
-- 证据：Actions run `46623568255`, job `validate`, step `Validate APFS pre-root source candidate`; exact `git apply --check` stderr above. The patch and its source metadata remain unverified until a newer Actions run passes.
+- 现象：Package run `46623568255` passed all 271 package contract tests and the fallback-v3 pin audit, then failed `Validate APFS pre-root source candidate` at `git apply --check` against pinned XNU 4903. Git reported `patch failed` in `libkern/OSKextLib.cpp:43` and `bsd/kern/bsd_init.c:723`. The next attempt, `46624830357`, reached the same exact-source step but Git rejected the patch as corrupt at line 99.
+- 根因：The v2 candidate first changed the v1 wrapper hunk's trailing separator and omitted the source tab in BSD context. While restoring that context, the literal tab was added without the leading unified-diff context marker; the final context line was then removed and hunk counts narrowed to avoid ambiguous whitespace encoding.
+- 影响：Neither run validated the candidate source; package/artifact jobs were skipped. No native build/device run occurred.
+- 错误做法：Recreate context lines from a rendered patch, paste tabs without checking the unified-diff marker, or assume line-number proximity makes a hunk applicable.
+- 正确做法：Preserve unchanged hunk context byte-for-byte from the known applicable v1 patch, alter only intended added lines, recount old/new hunk lines exactly, and end before whitespace-sensitive context when it adds no value. Require Actions exact-source application before any native execute.
+- 证据：Run `46623568255`, job `validate`, step `Validate APFS pre-root source candidate`, reported both target-file hunk failures. Run `46624830357`, same step, reported `corrupt patch ...provider-v2.patch:99`. The corrected patch now ends its last hunk at the stable `#if CONFIG_PROC_UUID_POLICY` line with counts `-723,5 +768,17`; this revision remains unverified until Actions passes.
 - 自动化入口：`scripts/ci/verify_apfs_preroot_source.py`, package validation step `Validate APFS pre-root source candidate`, and `tests/test_y35a_apfs_preroot_source_contract.py`.
 - 下一次触发：Any new hunk extending or replacing a previously validated XNU patch. Reuse exact unchanged context and require CI apply-check before build planning.
