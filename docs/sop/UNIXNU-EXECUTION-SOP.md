@@ -31,6 +31,8 @@ Actions 检查空白时必须比较明确的提交范围。push 使用事件的 
 
 如果候选 CI manifest 的 `source_files` 列出了将要修改的文件，先从同一候选 SHA 的 GitHub Actions source-hash-audit artifact 取得更新值，再一次性更新对应 pin。没有当前 SHA 的 audit artifact 时，不从本机计算替代值。审计 artifact 上传成功只证明审计 job 完成；仍须在后续完整 run 中看到 `Validate manifest` 和适用的 host/source/build steps 通过。若 `Validate manifest` 因 stale pin 停止，编译与后续门禁没有发生；使用该 run 的 audit artifact 更新全部受影响值后再派发完整验证。
 
+workflow_dispatch 跨 run 消费 artifact 时，从 GitHub artifact API 的同一条记录复制完整 digest，不手工补齐或转抄。validate job 必须在启动昂贵 consumer 前比对 producer run/job、branch、source SHA、artifact ID/name、expired 状态和完整 digest；不匹配时显示 API 实际值并提前失败。
+
 ## 长任务
 
 长任务只启动一个明确的 run root。每 30 至 60 秒核对真实进程、退出码和产物。进程存在不等于成功。等待期间只做与当前输入不冲突的参考检索、日志分析或独立裁决。

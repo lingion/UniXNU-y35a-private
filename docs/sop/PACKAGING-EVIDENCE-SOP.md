@@ -35,6 +35,8 @@ macOS metadata scans may encounter root-owned or sealed files whose xattrs or co
 
 UniXNU validation is GitHub Actions only for the main thread and all sub-agents. A local test, diff check, static verifier, package builder or hash-closure command is not acceptable CI evidence and must not be run. Add the needed check to its Actions job and adjudicate the exact run, job, step and artifact instead.
 
+For a `workflow_dispatch` consuming an existing Actions artifact, copy the complete digest from the producer run's artifact API record. Never reconstruct or transcribe a digest from a separate note. Before scheduling a macOS consumer, the Actions validate job must confirm the producer run, successful producer job, branch, source SHA, artifact ID, canonical name, unexpired state, and exact `sha256:` digest. On a mismatch, print the actual record and fail before download or image construction.
+
 ## 判定
 
 - `CONFIRMED` 需要原始证据、完整镜像哈希、可复制命令和停止条件对照。

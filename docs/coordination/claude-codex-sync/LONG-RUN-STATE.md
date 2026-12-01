@@ -1338,3 +1338,12 @@ R208 run `46368249802` completed success on SHA `90b3b5753621c9f64027d90e6954fe7
 Package validation `46368249782` failed at the first `Install hash-pinned legacy LZSS decoder` step: repeated read timeouts against the configured Tsinghua PyPI mirror for pinned `setuptools==72.2.0`. Package contracts, exact-source apply and package jobs did not run. The current workflow adds one bounded fallback to official PyPI using the same hash-pinned requirement files; tests and lesson L-31 cover the behavior. This correction and current driver-artifact rebinding await a new Actions run.
 
 Next: push and validate package dependency installation, contract suite and exact-source apply at the new SHA. Then run the exact native manifest as `execute=false`, require `ok=true`, and only then one `execute=true` native build using artifact `15352978909`. No kernel/package artifact exists for the candidate. Do not touch the device or reuse kernel `46344756751`; preserve PUBLIC and CI-only policies; D1/D2/D3 NOT_MET.
+
+## Current continuation — 2026-12-01T06:50:12Z
+
+- Overall target remains real Y35A boot to launchd, interactive SpringBoard and driver matrix. D1/D2/D3 remain unmet. Keep repository PUBLIC, CI-only execution, no device/TF/USB/fastboot/adb/serial/persistent writes.
+- Reuse the exact known stock boot and existing QCDT evidence. The Mobile path is allowed for exact-path read-only reuse; recursive scans and writes remain prohibited.
+- System producer run `46586947609` succeeded; artifact `15457368303`, exact API digest `sha256:b1cb846ca6bbb720af160d38ee7ef9e62b0bf811ecbd6c8d8fea143542697abc`.
+- Runs `46588643613` and `46588724748` failed before download/build because both dispatches had a one-character-short digest. Corrected System run `46590640924` passed resolver and download; its APFS builder is still in progress. Do not dispatch another System control.
+- Data run `46591521682` was cancelled before start to prevent duplicate output. Push and Actions-validate the new artifact identity preflight, then dispatch Data seed once on that commit using the exact API digest.
+- After System and Data outputs are available, generate a combined System/Data APFS control and continue linked root/provider, `/private/var` mount, card binding, and eMMC fallback work. No intermediate/control image qualifies as device boot.

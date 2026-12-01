@@ -318,6 +318,9 @@ class SystemApfsControlBindingTest(unittest.TestCase):
 
     def test_dispatch_workflow_binds_system_artifact_and_preserves_offline_scope(self):
         workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
+        preflight = workflow.split("- name: Validate System-source dispatch inputs\n", 1)[1].split(
+            "- name: Resolve native manifest selection", 1
+        )[0]
         system_control_job = workflow.split("  system-root-apfs-control:\n", 1)[1].split(
             "\n  data-apfs-seed:", 1
         )[0]
@@ -325,6 +328,17 @@ class SystemApfsControlBindingTest(unittest.TestCase):
         self.assertIn("system_root_artifact_id:", workflow)
         self.assertIn("system_root_artifact_digest:", workflow)
         self.assertIn("system-root-apfs-control:", workflow)
+        self.assertIn("gh api \"repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts\"", preflight)
+        self.assertIn('[[ "$SOURCE_ARTIFACT_DIGEST" =~ ^sha256:[0-9a-f]+$ ]]', preflight)
+        self.assertIn('select(.name == "package" and .conclusion == "success")', preflight)
+        self.assertIn(".[0].digest == $digest", preflight)
+        self.assertIn(".[0].expired == false", preflight)
+        self.assertIn(".[0].workflow_run.id == ($run|tonumber)", preflight)
+        self.assertIn(".[0].workflow_run.head_branch == $branch", preflight)
+        self.assertIn(".[0].workflow_run.head_sha == $sha", preflight)
+        self.assertIn("do not reconstruct or transcribe it", preflight)
+        self.assertLess(workflow.index("- name: Validate System-source dispatch inputs"),
+                        workflow.index("  system-root-apfs-control:"))
         self.assertIn('select(.name == "package" and .conclusion == "success")', system_control_job)
         self.assertNotIn('select(.name == "system-root-apfs-control"', system_control_job)
         self.assertIn("actions/download-artifact@v4", workflow)

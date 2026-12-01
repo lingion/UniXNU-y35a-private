@@ -1590,3 +1590,13 @@ R208 run `46368249802` completed successfully on exact topic SHA `90b3b5753621c9
 Package validation `46368249782` failed before tests in the first dependency-install step: `pypi.tuna.tsinghua.edu.cn` timed out resolving hash-pinned `setuptools==72.2.0`; no contracts, source apply or package ran, and all artifact jobs were skipped. A mirror-first, bounded official-PyPI fallback with the same hash-pinned requirements is now in the uncommitted workflow diff, with a contract test and lesson L-31. It awaits a new Actions run.
 
 Next: push the package dependency fallback/native-manifest rebinding, require host/package validation and package exact-source apply, then run native plan-only and one `execute=true` build on the same SHA using R208 artifact `15352978909`. No kernel or package artifact exists yet; exact stock boot/QCDT remains available; no device operation; PUBLIC; `device_run_allowed=false`; D1/D2/D3 NOT_MET.
+
+## 2026-12-01T06:50:12Z — exact stock System input reused; APFS control dispatch active
+
+Stock boot is a present, hash-bound input, not an absent asset: `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img`, 67,108,864 bytes, SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; Actions run `46323458287` already extracted QCDT SHA-256 `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`. Reuse exact file/tracked copy; no intake restart, recursive Mobile scan or write.
+
+System producer run `46586947609` succeeded on branch SHA `7a913667f06747bc04215546b25654e6a2336adf`, with package job success. Its unexpired artifact is ID `15457368303`, name `y35a-ios12-system-root-46586947609`, API digest `sha256:b1cb846ca6bbb720af160d38ee7ef9e62b0bf811ecbd6c8d8fea143542697abc`. Runs `46588643613` and `46588724748` failed before download/build because the manually supplied digest was one hex character short; neither produced an image.
+
+Corrected run `46590640924` passed exact run/artifact resolution and downloaded the source artifact. At this snapshot its full-System GPT/APFS builder remains in progress. Duplicate Data run `46591521682` was cancelled while pending, to avoid generating a second image before the new preflight is in the final source.
+
+Uncommitted changes add a validate-job preflight that checks the producer run/job, branch, SHA, artifact ID/name, expiry and complete digest before macOS work; it prints the actual API record on mismatch. A contract test, lesson L-2026-12-01-09, and packaging/execution SOP plus evidence-gate skill changes accompany it. This patch has not passed Actions. Device untouched; PUBLIC; CI-only; `device_run_allowed=false`; D1/D2/D3 NOT_MET.
