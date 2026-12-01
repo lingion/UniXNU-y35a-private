@@ -650,7 +650,7 @@ class NativeArtifactBindingTest(unittest.TestCase):
             "data_mount": {
                 "version": 1,
                 "status": "source-bound-native-candidate",
-                "patch": "patches/data-mount.patch",
+                "patch": "patches/xnu/native-y35a-data-mount-v1.patch",
                 "patch_sha256": "f" * 64,
                 "resolver_symbol": "_native_y35a_resolve_apfs_volume",
                 "mount_symbol": "_native_y35a_mount_data_before_launchd",

@@ -307,7 +307,7 @@
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "56179e56b916199ef9707ba4cb8198daaa4e2a1b222d0ddce987493ad3cf5202"
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
   },
   "apfs_preroot_provider": {
     "version": 2,
