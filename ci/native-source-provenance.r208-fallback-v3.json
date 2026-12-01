@@ -104,6 +104,12 @@
       "path": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
       "sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 7,
+      "path": "patches/xnu/native-y35a-apfs-preroot-provider-v1.patch",
+      "sha256": "c9cdfadc2e626f248fc3493c38cb1b0f35799af90cac988779900cbfd52e3762",
+      "target_tree": "xnu-source"
     }
   ],
   "schema": 1,
@@ -116,5 +122,19 @@
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
     "sha256": "b53d0e1ce1faaa483725002d01f5eadfceee08e07fa0de04f3459de697f50a0e"
+  },
+  "apfs_preroot_provider": {
+    "version": 1,
+    "status": "source-bound-native-candidate",
+    "patch": "patches/xnu/native-y35a-apfs-preroot-provider-v1.patch",
+    "patch_sha256": "c9cdfadc2e626f248fc3493c38cb1b0f35799af90cac988779900cbfd52e3762",
+    "bundle_id": "com.apple.filesystems.apfs",
+    "load_allow_defer": false,
+    "start_matching": "excluded",
+    "required_order": "vfsinit < apfs-provider-load < bsd_autoconf < vfs_mountroot",
+    "root_capability": "vfc_mountroot or VFC_VFSCANMOUNTROOT",
+    "linked_status": "unverified",
+    "runtime_status": "unverified",
+    "device_run_allowed": false
   }
 }
