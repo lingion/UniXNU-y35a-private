@@ -407,13 +407,14 @@ class ExternalRootBootModeContractTest(unittest.TestCase):
     EMMC_CANON = '1A2B3C4D-5E6F-4071-8293-A4B5C6D7E8F9'
     NIL = '00000000-0000-0000-0000-000000000000'
     BASE = '-v serial=3 cpus=1 debug=0x8 rd=uuid boot-uuid='
+    APFS_ROOT_REQUIRED = ' y35a-apfs-root=1'
 
     def test_tf_uuid_normalized_to_uppercase_canonical_text(self):
         for tf in (self.TF_LOWER, self.TF_MIXED, self.TF_CANON):
             with self.subTest(tf=tf):
                 cmd = pkg.make_external_root_command_line(tf)
                 self.assertIsInstance(cmd, str)
-                self.assertEqual(cmd, self.BASE + self.TF_CANON)
+                self.assertEqual(cmd, self.BASE + self.TF_CANON + self.APFS_ROOT_REQUIRED)
 
     def test_missing_emmc_uuid_emits_only_tf_token(self):
         for args in ((self.TF_LOWER,), (self.TF_LOWER, None)):
@@ -429,7 +430,8 @@ class ExternalRootBootModeContractTest(unittest.TestCase):
                 cmd = pkg.make_external_root_command_line(self.TF_LOWER, emmc)
                 self.assertIsInstance(cmd, str)
                 self.assertEqual(
-                    cmd, self.BASE + self.TF_CANON + ' emmc-boot-uuid=' + self.EMMC_CANON)
+                    cmd, self.BASE + self.TF_CANON + self.APFS_ROOT_REQUIRED
+                    + ' emmc-boot-uuid=' + self.EMMC_CANON)
 
     def test_malformed_tf_uuid_is_rejected(self):
         bad = [
@@ -481,6 +483,7 @@ class ExternalRootBootModeContractTest(unittest.TestCase):
         self.assertNotIn('rd=md', cmd)
         self.assertNotIn('ramdisk', cmd.lower())
         self.assertIn(' rd=uuid ', cmd)
+        self.assertIn(self.APFS_ROOT_REQUIRED, cmd)
 
     def test_boot3_container_emitted_with_empty_second_domain(self):
         img = pkg.android_container(arm64_image_kernel(8192), synthetic_qcdt(),

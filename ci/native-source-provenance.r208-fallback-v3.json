@@ -6,9 +6,9 @@
   },
   "phase_a_amfi": {
     "version": 1,
-    "status": "phase-a-hack-source-bound",
+    "status": "pin-audit-pending",
     "patch": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-    "patch_sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
+    "patch_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
     "policy_name": "AMFI",
     "allowed_request": 90,
     "allowed_pid": 1,
@@ -102,13 +102,13 @@
     {
       "order": 6,
       "path": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-      "sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "target_tree": "xnu-source"
     },
     {
       "order": 7,
-      "path": "patches/xnu/native-y35a-apfs-preroot-provider-v1.patch",
-      "sha256": "c9cdfadc2e626f248fc3493c38cb1b0f35799af90cac988779900cbfd52e3762",
+      "path": "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "target_tree": "xnu-source"
     }
   ],
@@ -121,18 +121,26 @@
   "source_diff": null,
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "b53d0e1ce1faaa483725002d01f5eadfceee08e07fa0de04f3459de697f50a0e"
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
   },
   "apfs_preroot_provider": {
-    "version": 1,
-    "status": "source-bound-native-candidate",
-    "patch": "patches/xnu/native-y35a-apfs-preroot-provider-v1.patch",
-    "patch_sha256": "c9cdfadc2e626f248fc3493c38cb1b0f35799af90cac988779900cbfd52e3762",
+    "version": 2,
+    "status": "pin-audit-pending",
+    "patch": "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
+    "patch_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
     "bundle_id": "com.apple.filesystems.apfs",
     "load_allow_defer": false,
     "start_matching": "excluded",
-    "required_order": "vfsinit < apfs-provider-load < bsd_autoconf < vfs_mountroot",
+    "required_boot_argument": "y35a-apfs-root=1",
+    "failure_policy": "panic-before-root-selection",
+    "required_order": "vfsinit < explicit-y35a-apfs-root-provider-check < bsd_autoconf < vfs_mountroot",
     "root_capability": "vfc_mountroot or VFC_VFSCANMOUNTROOT",
+    "required_symbols": [
+      "_native_apfs_preroot_load_status",
+      "_native_apfs_preroot_match_count",
+      "_native_apfs_preroot_root_capable",
+      "_native_apfs_preroot_required"
+    ],
     "linked_status": "unverified",
     "runtime_status": "unverified",
     "device_run_allowed": false

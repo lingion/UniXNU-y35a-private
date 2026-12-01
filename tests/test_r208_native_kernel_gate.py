@@ -46,6 +46,18 @@ def make_short_ar_archive(member_name: str, payload: bytes) -> bytes:
 
 
 class R208NativeKernelGateTests(unittest.TestCase):
+    def test_apfs_preroot_link_gate_requires_every_provider_witness_symbol(self):
+        required = [
+            "_native_apfs_preroot_load_status",
+            "_native_apfs_preroot_match_count",
+            "_native_apfs_preroot_root_capable",
+            "_native_apfs_preroot_required",
+        ]
+        self.assertEqual(MODULE.require_apfs_preroot_symbols(required, set(required)),
+                         required)
+        with self.assertRaisesRegex(ValueError, "missing APFS pre-root provider symbols"):
+            MODULE.require_apfs_preroot_symbols(required, set(required[:-1]))
+
     def test_staged_patch_binding_accepts_ordered_input_prefix(self):
         self.assertTrue(MODULE.staged_patch_matches(
             "/run/inputs/06-native-y35a-phase-a-amfi-pid1.patch",

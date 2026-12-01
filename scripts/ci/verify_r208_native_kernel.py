@@ -87,6 +87,18 @@ def fallback_v3_is_applied(provenance: dict) -> bool:
     return True
 
 
+def require_apfs_preroot_symbols(required_symbols: list[str], kernel_symbols: set[str]) -> list[str]:
+    if (not isinstance(required_symbols, list) or not required_symbols
+            or any(not isinstance(item, str) or not item for item in required_symbols)
+            or len(set(required_symbols)) != len(required_symbols)):
+        raise ValueError("APFS pre-root provider contract lacks linked witness symbols")
+    missing = sorted(set(required_symbols) - kernel_symbols)
+    if missing:
+        raise ValueError("final kernel is missing APFS pre-root provider symbols: "
+                         + ", ".join(missing))
+    return list(required_symbols)
+
+
 def verify_storage_bundle_composition(bundle: dict, bundle_root: Path, archive_path: Path, *,
                                      archive_members: list[str] | None = None,
                                      archive_member_payload: bytes | None = None) -> None:
@@ -263,6 +275,7 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
     source_provenance_path = REPO_ROOT / "ci/native-source-provenance.r208-fallback-v3.json"
     source_provenance = json.loads(source_provenance_path.read_text())
     phase_a_contract = None
+    apfs_preroot_contract = None
     if phase_a_enabled:
         source_provenance_input = provenance.get("inputs", {}).get("source_provenance", {})
         source_provenance_copy = Path(provenance.get("run_root", "")) / "inputs/source-provenance.json"
@@ -285,6 +298,35 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
             raise ValueError("Phase-A patch is not uniquely pinned by source provenance")
         if source_provenance.get("phase_a_amfi") != phase_a_contract:
             raise ValueError("Phase-A AMFI contract differs between manifest and source provenance")
+        apfs_preroot_contract = staged_source_provenance.get("apfs_preroot_provider")
+        if (not isinstance(apfs_preroot_contract, dict)
+                or source_provenance.get("apfs_preroot_provider") != apfs_preroot_contract
+                or apfs_preroot_contract.get("version") != 2
+                or apfs_preroot_contract.get("status") !=
+                "source-bound-fail-closed-native-candidate"
+                or apfs_preroot_contract.get("required_boot_argument") != "y35a-apfs-root=1"
+                or apfs_preroot_contract.get("failure_policy") != "panic-before-root-selection"):
+            raise ValueError("APFS pre-root provider contract is not the pinned fail-closed v2 form")
+        provider_patch_path = apfs_preroot_contract.get("patch")
+        provider_patch_sha = apfs_preroot_contract.get("patch_sha256")
+        provider_patch_records = [item for item in staged_source_provenance.get("patches", [])
+                                  if item.get("path") == provider_patch_path
+                                  and item.get("sha256") == provider_patch_sha]
+        declared_provider_patches = [
+            item for item in provenance.get("inputs", {}).get("source_diff", [])
+            if isinstance(item, dict)
+            and str(item.get("path", "")).replace("\\", "/").endswith(str(provider_patch_path))
+            and item.get("sha256") == provider_patch_sha
+        ]
+        staged_provider_patches = [
+            item for item in provenance.get("staging", {}).get("applied_patches", [])
+            if isinstance(item, dict)
+            and staged_patch_matches(item.get("path", ""), str(provider_patch_path))
+            and item.get("sha256") == provider_patch_sha
+        ]
+        if (len(provider_patch_records) != 1 or len(declared_provider_patches) != 1
+                or len(staged_provider_patches) != 1):
+            raise ValueError("APFS provider v2 patch is not uniquely bound to the staged native source")
         if "-DXNU_Y35A_PHASE_A_AMFI=1" not in linked_driver_flags:
             raise ValueError("Phase-A AMFI profile macro is absent from recorded build flags")
         if (phase_a_contract.get("status") != "phase-a-hack-source-bound"
@@ -473,6 +515,10 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         if missing_phase_a_symbols:
             raise ValueError("final kernel is missing Phase-A AMFI symbols: "
                              + ", ".join(missing_phase_a_symbols))
+    apfs_preroot_symbols: list[str] = []
+    if apfs_preroot_contract is not None:
+        apfs_preroot_symbols = require_apfs_preroot_symbols(
+            apfs_preroot_contract.get("required_symbols"), nm_symbols)
     if prelink_patch is not None:
         patch_sha = prelink_patch.get("sha256")
         if patch_sha != "558deb072e71a66501354e7d1bbfe1321e662ca081a12a0c0fe62cdc1eb69c41":
@@ -521,6 +567,15 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
             "trustcache_or_ppl_implementation": False,
             "runtime_qualified": False,
         } if phase_a_contract is not None else None),
+        "apfs_preroot_provider": ({
+            "version": apfs_preroot_contract["version"],
+            "status": "linked-symbols-present-source-failure-gate-passed",
+            "patch_sha256": apfs_preroot_contract["patch_sha256"],
+            "required_boot_argument": apfs_preroot_contract["required_boot_argument"],
+            "failure_policy": apfs_preroot_contract["failure_policy"],
+            "symbols": apfs_preroot_symbols,
+            "runtime_qualified": False,
+        } if apfs_preroot_contract is not None else None),
         "prelink_abi": ({"version": 1, "symbols": sorted(prelink_symbols),
                          "missing_symbols": []} if prelink_patch is not None else None),
         "native_steps": {name: steps[name]["status"] for name in ("installhdrs", "build")},

@@ -45,7 +45,7 @@
 +volatile int native_apfs_preroot_load_status = -1;
 +volatile uint32_t native_apfs_preroot_match_count = 0;
 +volatile uint32_t native_apfs_preroot_root_capable = 0;
-+volatile uint32_t native_apfs_preroot_required = 0;
++uint32_t native_apfs_preroot_required = 0;
 +volatile uintptr_t native_apfs_preroot_vfsops = 0;
 +volatile uintptr_t native_apfs_preroot_mountroot = 0;
 +volatile uint32_t native_apfs_preroot_vfsflags = 0;
@@ -83,7 +83,7 @@
  	bsd_init_kprintf("calling vfsinit\n");
  	vfsinit();
 +	if (PE_parse_boot_argn("y35a-apfs-root",
-+	    (void *)&native_apfs_preroot_required,
++	    &native_apfs_preroot_required,
 +	    sizeof(native_apfs_preroot_required))) {
 +		native_apfs_preroot_provider_load();
 +		if (native_apfs_preroot_root_capable != 1) {

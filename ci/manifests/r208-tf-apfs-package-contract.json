@@ -59,6 +59,8 @@
   "root_selection": {
     "coordinator_symbol": "IOFindBSDRoot",
     "linked_implementation_required": true,
+    "required_boot_argument": "y35a-apfs-root=1",
+    "provider_failure_policy": "panic-before-root-selection",
     "tf_selector": "boot-uuid",
     "emmc_selector": "emmc-boot-uuid",
     "tf_root_uuid": {
@@ -107,6 +109,7 @@
     "TF APFS root UUID is a build output and is not yet bound",
     "eMMC APFS root UUID is unavailable and must not be fabricated",
     "linked root coordinator and first-read fallback implementation are not verified",
+    "APFS provider v2 source gate requires y35a-apfs-root=1, but runtime KEXT loading and vfsconf registration are not verified",
     "package and probe hashes are not yet bound"
   ]
 }

@@ -31,6 +31,7 @@ class NativeSourcePinAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             patch = root / "patches/phase-a.patch"
+            provider_patch = root / "patches/apfs-provider.patch"
             verifier = root / "scripts/verify.py"
             provenance_path = root / "ci/provenance.json"
             manifest_path = root / "ci/manifest.json"
@@ -38,22 +39,41 @@ class NativeSourcePinAuditTests(unittest.TestCase):
                               provenance_path.parent, manifest_path.parent):
                 directory.mkdir(parents=True, exist_ok=True)
             patch.write_text("phase-a-source\n")
+            provider_patch.write_text("apfs-provider-source\n")
             verifier.write_text("static-verifier\n")
             patch_sha = hashlib.sha256(patch.read_bytes()).hexdigest()
+            provider_patch_sha = hashlib.sha256(provider_patch.read_bytes()).hexdigest()
             verifier_sha = hashlib.sha256(verifier.read_bytes()).hexdigest()
-            phase = {"patch": "patches/phase-a.patch", "patch_sha256": "0" * 64}
+            phase = {"status": "pin-audit-pending",
+                     "patch": "patches/phase-a.patch", "patch_sha256": "0" * 64}
+            provider = {
+                "version": 2,
+                "status": "pin-audit-pending",
+                "patch": "patches/apfs-provider.patch",
+                "patch_sha256": "0" * 64,
+                "required_boot_argument": "y35a-apfs-root=1",
+                "failure_policy": "panic-before-root-selection",
+            }
             pins = {
                 "source": {"commit": "xnu-pin"},
-                "patches": [{"order": 0, "path": phase["patch"], "sha256": "0" * 64}],
+                "patches": [
+                    {"order": 0, "path": phase["patch"], "sha256": "0" * 64},
+                    {"order": 1, "path": provider["patch"], "sha256": "0" * 64},
+                ],
                 "phase_a_amfi": phase,
+                "apfs_preroot_provider": provider,
                 "static_verification": {"script": "scripts/verify.py", "sha256": "0" * 64},
             }
             provenance_path.write_text(json.dumps(pins, indent=2) + "\n")
             manifest = {
                 "source_provenance": "ci/provenance.json",
                 "source_provenance_sha256": "0" * 64,
-                "patches": [{"order": 0, "path": phase["patch"], "sha256": "0" * 64}],
+                "patches": [
+                    {"order": 0, "path": phase["patch"], "sha256": "0" * 64},
+                    {"order": 1, "path": provider["patch"], "sha256": "0" * 64},
+                ],
                 "phase_a_amfi": phase,
+                "apfs_preroot_provider": provider,
                 "static_verification": {"script": "scripts/verify.py", "sha256": "0" * 64},
             }
             manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -66,6 +86,10 @@ class NativeSourcePinAuditTests(unittest.TestCase):
             self.assertEqual(report["expected_pins"]["phase_a_status"],
                              "phase-a-hack-source-bound")
             self.assertEqual(report["expected_pins"]["phase_a_patch_sha256"], patch_sha)
+            self.assertEqual(report["expected_pins"]["apfs_preroot_provider_status"],
+                             "source-bound-fail-closed-native-candidate")
+            self.assertEqual(report["expected_pins"]["apfs_preroot_provider_patch_sha256"],
+                             provider_patch_sha)
             self.assertEqual(report["expected_pins"]["static_verifier_sha256"], verifier_sha)
             self.assertEqual(manifest_path.read_bytes(), original_manifest)
             self.assertEqual(provenance_path.read_bytes(), original_provenance)
@@ -83,6 +107,14 @@ class NativeSourcePinAuditTests(unittest.TestCase):
             provenance = {
                 "phase_a_amfi": {**phase, "allowed_pid": 1},
                 "patches": [{"path": phase["patch"], "sha256": "0" * 64}],
+                "apfs_preroot_provider": {
+                    "version": 2,
+                    "status": "pin-audit-pending",
+                    "patch": "patches/apfs-provider.patch",
+                    "patch_sha256": "0" * 64,
+                    "required_boot_argument": "y35a-apfs-root=1",
+                    "failure_policy": "panic-before-root-selection",
+                },
                 "static_verification": {"script": "scripts/verify.py"},
             }
             provenance_path = root / "ci/provenance.json"
@@ -90,6 +122,7 @@ class NativeSourcePinAuditTests(unittest.TestCase):
             manifest = {
                 "source_provenance": "ci/provenance.json",
                 "phase_a_amfi": {**phase, "allowed_pid": 2},
+                "apfs_preroot_provider": provenance["apfs_preroot_provider"],
                 "static_verification": {"script": "scripts/verify.py"},
                 "patches": [{"path": phase["patch"], "sha256": "0" * 64}],
             }

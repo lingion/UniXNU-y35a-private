@@ -54,7 +54,7 @@ def _canonical_apfs_uuid(value, label):
 
 def make_external_root_command_line(tf_uuid, emmc_uuid=None):
     tf=_canonical_apfs_uuid(tf_uuid, 'TF APFS root UUID')
-    command=f'-v serial=3 cpus=1 debug=0x8 rd=uuid boot-uuid={tf}'
+    command=f'-v serial=3 cpus=1 debug=0x8 rd=uuid boot-uuid={tf} y35a-apfs-root=1'
     if emmc_uuid is not None:
         command+=' emmc-boot-uuid='+_canonical_apfs_uuid(emmc_uuid, 'eMMC APFS root UUID')
     if len(command.encode('ascii')) >= 256:

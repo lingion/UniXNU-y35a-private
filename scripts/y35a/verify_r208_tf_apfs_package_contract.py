@@ -137,6 +137,10 @@ def validate_contract(contract: dict) -> list[str]:
         failures.append("root coordinator symbol must name the linked XNU IOFindBSDRoot path")
     if root.get("linked_implementation_required") is not True:
         failures.append("linked root implementation is required")
+    if root.get("required_boot_argument") != "y35a-apfs-root=1":
+        failures.append("external APFS root package must enable the explicit y35a-apfs-root provider gate")
+    if root.get("provider_failure_policy") != "panic-before-root-selection":
+        failures.append("APFS provider failure must stop root selection before autoconf")
     if root.get("tf_selector") != "boot-uuid":
         failures.append("TF root selector must remain boot-uuid")
     if root.get("emmc_selector") != "emmc-boot-uuid":

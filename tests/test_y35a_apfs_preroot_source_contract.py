@@ -5,7 +5,7 @@ import importlib.util
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PATCH = ROOT / "patches/xnu/native-y35a-apfs-preroot-provider-v1.patch"
+PATCH = ROOT / "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch"
 SCRIPT = ROOT / "scripts/ci/verify_apfs_preroot_source.py"
 MANIFEST = ROOT / "ci/native-build-manifest.r208-fallback-v3.json"
 PROVENANCE = ROOT / "ci/native-source-provenance.r208-fallback-v3.json"
@@ -42,9 +42,10 @@ class ApfsPrerootSourceContractTest(unittest.TestCase):
 
     def test_source_gate_rejects_post_root_only_placement(self):
         source = SCRIPT.read_text()
-        self.assertIn('vfsinit < apfs-provider-load < bsd_autoconf < vfs_mountroot < mountroot_post_hook', source)
+        self.assertIn('vfsinit < explicit-y35a-apfs-root-provider-check < bsd_autoconf < vfs_mountroot < mountroot_post_hook', source)
         self.assertIn('native_apfs_preroot_mountroot = (uintptr_t)entry->vfc_mountroot;', source)
         self.assertIn('native_apfs_preroot_vfsflags & VFC_VFSCANMOUNTROOT', source)
+        self.assertIn('"failure_policy": "panic-before-root-selection-when-explicit-y35a-apfs-root-provider-is-invalid"', source)
 
     def test_non_deferred_wrapper_rejects_default_deferred_call(self):
         valid = """
@@ -72,6 +73,29 @@ class ApfsPrerootSourceContractTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "root-mount capability"):
             MODULE.require_apfs_root_capability(ops_only)
 
+    def test_provider_registration_capability_matrix_fails_closed(self):
+        self.assertTrue(MODULE.apfs_registration_is_root_capable(
+            load_succeeded=True, match_count=1, vfsops_present=True,
+            mountroot_present=True, scan_mountroot=False))
+        self.assertTrue(MODULE.apfs_registration_is_root_capable(
+            load_succeeded=True, match_count=1, vfsops_present=True,
+            mountroot_present=False, scan_mountroot=True))
+        invalid_states = (
+            {"load_succeeded": False, "match_count": 1, "vfsops_present": True,
+             "mountroot_present": True, "scan_mountroot": False},
+            {"load_succeeded": True, "match_count": 0, "vfsops_present": True,
+             "mountroot_present": True, "scan_mountroot": False},
+            {"load_succeeded": True, "match_count": 2, "vfsops_present": True,
+             "mountroot_present": True, "scan_mountroot": False},
+            {"load_succeeded": True, "match_count": 1, "vfsops_present": False,
+             "mountroot_present": True, "scan_mountroot": False},
+            {"load_succeeded": True, "match_count": 1, "vfsops_present": True,
+             "mountroot_present": False, "scan_mountroot": False},
+        )
+        for state in invalid_states:
+            with self.subTest(state=state):
+                self.assertFalse(MODULE.apfs_registration_is_root_capable(**state))
+
     def test_pre_root_order_rejects_mountroot_post_hook(self):
         valid = """
         bsd_init(void) {
@@ -91,24 +115,90 @@ class ApfsPrerootSourceContractTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pre-root order"):
             MODULE.require_pre_root_order(late)
 
+    def test_explicit_apfs_root_mode_fails_closed_before_autoconf(self):
+        valid = '''
+        bsd_init(void) {
+          vfsinit();
+          if (PE_parse_boot_argn("y35a-apfs-root", (void *)&native_apfs_preroot_required,
+              sizeof(native_apfs_preroot_required))) {
+            native_apfs_preroot_provider_load();
+            if (native_apfs_preroot_root_capable != 1) {
+              panic("Y35A required APFS root provider unavailable ", status);
+            }
+          }
+          bsd_autoconf();
+          vfs_mountroot();
+          mountroot_post_hook();
+        }
+        bsdinit_task(void) { }
+        '''
+        MODULE.require_fail_closed_root_mode(valid)
+
+    def test_explicit_apfs_root_mode_rejects_missing_failure_action(self):
+        valid = '''
+        bsd_init(void) {
+          vfsinit();
+          if (PE_parse_boot_argn("y35a-apfs-root", (void *)&native_apfs_preroot_required,
+              sizeof(native_apfs_preroot_required))) {
+            native_apfs_preroot_provider_load();
+            if (native_apfs_preroot_root_capable != 1) { }
+          }
+          bsd_autoconf();
+          vfs_mountroot();
+          mountroot_post_hook();
+        }
+        bsdinit_task(void) { }
+        '''
+        with self.assertRaisesRegex(ValueError, "fail-closed"):
+            MODULE.require_fail_closed_root_mode(valid)
+
+    def test_provider_load_and_failure_action_must_remain_inside_explicit_apfs_root_guard(self):
+        source = '''
+        bsd_init(void) {
+          vfsinit();
+          if (PE_parse_boot_argn("y35a-apfs-root", (void *)&native_apfs_preroot_required,
+              sizeof(native_apfs_preroot_required))) {
+            native_apfs_preroot_provider_load();
+          }
+          if (native_apfs_preroot_root_capable != 1) { }
+          bsd_autoconf();
+          vfs_mountroot();
+          mountroot_post_hook();
+        }
+        bsdinit_task(void) { }
+        '''
+        with self.assertRaisesRegex(ValueError, "fail-closed"):
+            MODULE.require_fail_closed_root_mode(source)
+
     def test_native_manifest_and_provenance_bind_the_candidate_patch(self):
         manifest = json.loads(MANIFEST.read_text())
         provenance = json.loads(PROVENANCE.read_text())
-        patch_sha = "c9cdfadc2e626f248fc3493c38cb1b0f35799af90cac988779900cbfd52e3762"
-        path = "patches/xnu/native-y35a-apfs-preroot-provider-v1.patch"
+        path = "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch"
         expected = {
             "order": 7,
             "path": path,
-            "sha256": patch_sha,
+            "sha256": manifest["patches"][-1]["sha256"],
             "target_tree": "xnu-source",
         }
         self.assertEqual(manifest["patches"][-1], expected)
         self.assertEqual(provenance["patches"][-1], expected)
         self.assertEqual(manifest["patches"], provenance["patches"])
         contract = manifest["apfs_preroot_provider"]
+        self.assertEqual(contract, provenance["apfs_preroot_provider"])
+        self.assertEqual(contract["version"], 2)
+        self.assertIn(contract["status"], (
+            "pin-audit-pending", "source-bound-fail-closed-native-candidate"))
         self.assertEqual(contract["patch"], path)
-        self.assertEqual(contract["patch_sha256"], patch_sha)
+        self.assertEqual(contract["patch_sha256"], expected["sha256"])
         self.assertFalse(contract["load_allow_defer"])
+        self.assertEqual(contract["required_boot_argument"], "y35a-apfs-root=1")
+        self.assertEqual(contract["failure_policy"], "panic-before-root-selection")
+        self.assertEqual(contract["required_symbols"], [
+            "_native_apfs_preroot_load_status",
+            "_native_apfs_preroot_match_count",
+            "_native_apfs_preroot_root_capable",
+            "_native_apfs_preroot_required",
+        ])
         self.assertEqual(contract["linked_status"], "unverified")
         self.assertFalse(contract["device_run_allowed"])
 

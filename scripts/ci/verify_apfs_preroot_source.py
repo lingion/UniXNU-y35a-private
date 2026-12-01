@@ -13,7 +13,14 @@ import tempfile
 
 
 SOURCE_REF = "494ffe1c29d37ca720c37328feb83069c9641b67"
-PATCH_PATH = "patches/xnu/native-y35a-apfs-preroot-provider-v1.patch"
+PATCH_PATH = "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch"
+
+
+def apfs_registration_is_root_capable(*, load_succeeded: bool, match_count: int,
+                                      vfsops_present: bool, mountroot_present: bool,
+                                      scan_mountroot: bool) -> bool:
+    return (load_succeeded is True and match_count == 1 and vfsops_present is True
+            and (mountroot_present is True or scan_mountroot is True))
 
 
 def require_non_deferred_wrapper(source: str) -> None:
@@ -45,6 +52,42 @@ def require_apfs_root_capability(source: str) -> None:
     )
     if expected not in normalized:
         raise ValueError("APFS registration must prove operations and root-mount capability")
+
+
+def require_fail_closed_root_mode(source: str) -> None:
+    try:
+        start = source.index("bsd_init(void)")
+        end = source.index("bsdinit_task(void)", start)
+        body = re.sub(r"\s+", " ", source[start:end])
+        guard = body.index(
+            'if (PE_parse_boot_argn("y35a-apfs-root", (void *)&native_apfs_preroot_required, '
+            'sizeof(native_apfs_preroot_required))) {')
+        open_brace = body.index("{", guard)
+        depth = 0
+        close_brace = None
+        for index in range(open_brace, len(body)):
+            if body[index] == "{":
+                depth += 1
+            elif body[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    close_brace = index
+                    break
+        if close_brace is None:
+            raise ValueError("APFS root-mode guard is not closed")
+        guarded_body = body[open_brace + 1:close_brace]
+        load = guarded_body.index("native_apfs_preroot_provider_load();")
+        failure = guarded_body.index(
+            "if (native_apfs_preroot_root_capable != 1) {")
+        panic = guarded_body.index(
+            'panic("Y35A required APFS root provider unavailable "')
+        autoconf = body.index("bsd_autoconf();")
+    except ValueError as error:
+        raise ValueError("APFS root mode must stop before root selection when provider validation fails") from error
+    if not load < failure < panic or close_brace > autoconf:
+        raise ValueError("APFS provider failure is not fail-closed before root selection")
+    if body.count("native_apfs_preroot_provider_load();") != 1:
+        raise ValueError("APFS provider must be loaded exactly once in the explicit root mode")
 
 
 def require_pre_root_order(source: str) -> None:
@@ -102,13 +145,16 @@ def verify_source(source: str, patch: Path) -> dict[str, object]:
         kext = (checkout / "libkern/OSKextLib.cpp").read_text()
         require_non_deferred_wrapper(kext)
         require_apfs_root_capability(bsd)
+        require_fail_closed_root_mode(bsd)
         require_pre_root_order(bsd)
         required_bsd = (
             "OSKextLoadKextWithIdentifierNoDefer",
             '"com.apple.filesystems.apfs"',
+            '"y35a-apfs-root"',
             "native_apfs_preroot_load_status",
             "native_apfs_preroot_match_count",
             "native_apfs_preroot_root_capable",
+            "native_apfs_preroot_required",
             "native_apfs_preroot_vfsops = (uintptr_t)entry->vfc_vfsops;",
             "native_apfs_preroot_mountroot = (uintptr_t)entry->vfc_mountroot;",
             "native_apfs_preroot_vfsflags = (uint32_t)entry->vfc_vfsflags;",
@@ -122,8 +168,10 @@ def verify_source(source: str, patch: Path) -> dict[str, object]:
         "patch": PATCH_PATH,
         "patch_sha256": sha256(patch),
         "exact_source_apply": "passed",
-        "order": "vfsinit < apfs-provider-load < bsd_autoconf < vfs_mountroot < mountroot_post_hook",
+        "order": "vfsinit < explicit-y35a-apfs-root-provider-check < bsd_autoconf < vfs_mountroot < mountroot_post_hook",
         "root_capability": "vfc_mountroot or VFC_VFSCANMOUNTROOT",
+        "failure_policy": "panic-before-root-selection-when-explicit-y35a-apfs-root-provider-is-invalid",
+        "required_boot_argument": "y35a-apfs-root=1",
         "device_run_allowed": False,
     }
 
@@ -137,7 +185,44 @@ def main() -> int:
     patch = (repo_root / PATCH_PATH).resolve(strict=True)
     if not patch.is_file():
         raise SystemExit(f"APFS pre-root patch is missing: {patch}")
-    print(json.dumps(verify_source(args.source_ref, patch), sort_keys=True))
+    manifest_path = repo_root / "ci/native-build-manifest.r208-fallback-v3.json"
+    manifest = json.loads(manifest_path.read_text())
+    provenance_path = repo_root / manifest["source_provenance"]
+    provenance = json.loads(provenance_path.read_text())
+    contract = manifest.get("apfs_preroot_provider", {})
+    provenance_contract = provenance.get("apfs_preroot_provider", {})
+    if contract != provenance_contract:
+        raise SystemExit("APFS pre-root provider contract differs between manifest and provenance")
+    patch_records = [item for item in manifest.get("patches", [])
+                     if item.get("path") == PATCH_PATH]
+    provenance_patch_records = [item for item in provenance.get("patches", [])
+                                if item.get("path") == PATCH_PATH]
+    if (contract.get("version") != 2
+            or contract.get("patch") != PATCH_PATH
+            or contract.get("required_boot_argument") != "y35a-apfs-root=1"
+            or contract.get("failure_policy") != "panic-before-root-selection"
+            or contract.get("required_symbols") != [
+                "_native_apfs_preroot_load_status",
+                "_native_apfs_preroot_match_count",
+                "_native_apfs_preroot_root_capable",
+                "_native_apfs_preroot_required",
+            ]
+            or len(patch_records) != 1
+            or patch_records != provenance_patch_records
+            or patch_records[0].get("sha256") != contract.get("patch_sha256")):
+        raise SystemExit("native manifest does not select the v2 APFS pre-root provider patch")
+    result = verify_source(args.source_ref, patch)
+    status = contract.get("status")
+    if status == "pin-audit-pending":
+        result["status"] = "pin-audit-pending"
+        result["manifest_patch_sha256"] = contract.get("patch_sha256")
+    elif status == "source-bound-fail-closed-native-candidate":
+        if contract.get("patch_sha256") != result["patch_sha256"]:
+            raise SystemExit("APFS pre-root provider patch SHA differs from the source-bound manifest")
+        result["status"] = "source-bound-fail-closed-native-candidate"
+    else:
+        raise SystemExit(f"unexpected APFS pre-root provider pin status: {status!r}")
+    print(json.dumps(result, sort_keys=True))
     return 0
 
 

@@ -60,7 +60,16 @@ class R208TfApfsPackageContractTest(unittest.TestCase):
         root = contract["root_selection"]
         self.assertEqual(root["tf_selector"], "boot-uuid")
         self.assertEqual(root["emmc_selector"], "emmc-boot-uuid")
+        self.assertEqual(root["required_boot_argument"], "y35a-apfs-root=1")
+        self.assertEqual(root["provider_failure_policy"], "panic-before-root-selection")
         self.assertEqual(MODULE.validate_contract(contract), [])
+
+    def test_apfs_root_mode_cannot_omit_provider_fail_closed_argument(self):
+        contract = self.contract()
+        contract["root_selection"].pop("required_boot_argument")
+        failures = MODULE.validate_contract(contract)
+        self.assertTrue(any("explicit y35a-apfs-root provider gate" in failure
+                            for failure in failures))
 
     def test_wrong_emmc_selector_is_rejected(self):
         contract = self.contract()

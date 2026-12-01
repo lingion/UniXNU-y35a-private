@@ -65,6 +65,8 @@ PACKAGE_SOURCE_FILES = (
     "scripts/ci/verify_r208_fallback_v2_source.py",
     "ci/native-build-manifest.r208-fallback-v3.json",
     "ci/native-source-provenance.r208-fallback-v3.json",
+    "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
+    "scripts/ci/verify_apfs_preroot_source.py",
     "ci/manifests/r208-tf-emmc-root-fallback-v3-candidate.json",
     "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch",
     "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
@@ -177,6 +179,27 @@ def load_json(path: Path) -> dict:
     if not isinstance(value, dict):
         raise ValueError(f"expected a JSON object in {path}")
     return value
+
+
+def require_apfs_preroot_static_gate(native_manifest: dict, verification: dict) -> None:
+    contract = native_manifest.get("apfs_preroot_provider")
+    if contract is None:
+        return
+    if (contract.get("version") != 2
+            or contract.get("status") != "source-bound-fail-closed-native-candidate"
+            or contract.get("failure_policy") != "panic-before-root-selection"
+            or contract.get("required_boot_argument") != "y35a-apfs-root=1"):
+        raise ValueError("native manifest does not bind the fail-closed APFS pre-root provider contract")
+    gate = verification.get("apfs_preroot_provider")
+    if (not isinstance(gate, dict)
+            or gate.get("status") != "linked-symbols-present-source-failure-gate-passed"
+            or gate.get("version") != contract.get("version")
+            or gate.get("patch_sha256") != contract.get("patch_sha256")
+            or gate.get("required_boot_argument") != contract.get("required_boot_argument")
+            or gate.get("failure_policy") != contract.get("failure_policy")
+            or gate.get("symbols") != contract.get("required_symbols")
+            or gate.get("runtime_qualified") is not False):
+        raise ValueError("native kernel artifact lacks the linked APFS provider gate from its manifest")
 
 
 def validate_native_artifact(
@@ -348,6 +371,7 @@ def validate_native_artifact(
         raise ValueError("native kernel static verification did not pass")
     if artifact.get("kernel_static_verification") != verification:
         raise ValueError("kernel artifact manifest does not match static verification provenance")
+    require_apfs_preroot_static_gate(native_manifest, verification)
     phase_a_contract = native_manifest.get("phase_a_amfi")
     phase_a_static = verification.get("phase_a_amfi")
     if phase_a_contract is not None:

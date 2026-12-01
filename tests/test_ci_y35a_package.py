@@ -559,6 +559,33 @@ class Y35aContainerValidationTest(unittest.TestCase):
 
 
 class NativeArtifactBindingTest(unittest.TestCase):
+    def test_apfs_preroot_package_gate_requires_bound_linked_symbols(self):
+        contract = {
+            "version": 2,
+            "status": "source-bound-fail-closed-native-candidate",
+            "patch_sha256": "a" * 64,
+            "required_boot_argument": "y35a-apfs-root=1",
+            "failure_policy": "panic-before-root-selection",
+            "required_symbols": ["_native_apfs_preroot_required"],
+        }
+        verification = {
+            "apfs_preroot_provider": {
+                "version": 2,
+                "status": "linked-symbols-present-source-failure-gate-passed",
+                "patch_sha256": "a" * 64,
+                "required_boot_argument": "y35a-apfs-root=1",
+                "failure_policy": "panic-before-root-selection",
+                "symbols": ["_native_apfs_preroot_required"],
+                "runtime_qualified": False,
+            },
+        }
+        package_ci.require_apfs_preroot_static_gate(
+            {"apfs_preroot_provider": contract}, verification)
+        verification["apfs_preroot_provider"]["symbols"] = []
+        with self.assertRaisesRegex(ValueError, "lacks the linked APFS provider gate"):
+            package_ci.require_apfs_preroot_static_gate(
+                {"apfs_preroot_provider": contract}, verification)
+
     @staticmethod
     def write_native_evidence(root, kernel, *, provenance_status="complete"):
         manifest_path = root / "native-build-manifest.json"
@@ -855,6 +882,8 @@ class PackageSourceClosureTest(unittest.TestCase):
         self.assertIn("ci/native-source-provenance.r208-fallback-v2.json", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("ci/native-build-manifest.r208-fallback-v3.json", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("ci/native-source-provenance.r208-fallback-v3.json", package_ci.PACKAGE_SOURCE_FILES)
+        self.assertIn("patches/xnu/native-y35a-apfs-preroot-provider-v2.patch", package_ci.PACKAGE_SOURCE_FILES)
+        self.assertIn("scripts/ci/verify_apfs_preroot_source.py", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("ci/manifests/r208-tf-emmc-root-fallback-v3-candidate.json", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("scripts/ci/verify_r208_fallback_v3_source.py", package_ci.PACKAGE_SOURCE_FILES)
