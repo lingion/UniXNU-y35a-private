@@ -647,6 +647,16 @@ class NativeArtifactBindingTest(unittest.TestCase):
         native_manifest = {
             "source_ref": "xnu-commit",
             "source_provenance": str(source_provenance_path),
+            "data_mount": {
+                "version": 1,
+                "status": "source-bound-native-candidate",
+                "patch": "patches/data-mount.patch",
+                "patch_sha256": "f" * 64,
+                "resolver_symbol": "_native_y35a_resolve_apfs_volume",
+                "mount_symbol": "_native_y35a_mount_data_before_launchd",
+                "mountpoint": "/private/var",
+                "failure_policy": "panic-before-launchd",
+            },
             "driver_artifact": {"archive": "libQcomStorage.a", "sha256": driver_hash,
                                 "bundle_manifest_sha256": bundle_hash,
                                 "producer_implementation": producer_implementation,
@@ -663,7 +673,18 @@ class NativeArtifactBindingTest(unittest.TestCase):
             "plan_only": True,
         }))
         digest = hashlib.sha256(kernel.read_bytes()).hexdigest()
-        verification = {"status": "passed"}
+        verification = {
+            "status": "passed",
+            "data_mount": {
+                "status": "linked-symbols-present-source-failure-gate-passed",
+                "patch_sha256": "f" * 64,
+                "resolver_symbol": "_native_y35a_resolve_apfs_volume",
+                "mount_symbol": "_native_y35a_mount_data_before_launchd",
+                "mountpoint": "/private/var",
+                "failure_policy": "panic-before-launchd",
+                "runtime_qualified": False,
+            },
+        }
         provenance = {
             "status": provenance_status,
             "source_identity": {"commit": "xnu-commit"},

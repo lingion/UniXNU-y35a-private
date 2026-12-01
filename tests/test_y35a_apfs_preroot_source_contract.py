@@ -177,11 +177,12 @@ class ApfsPrerootSourceContractTest(unittest.TestCase):
         expected = {
             "order": 7,
             "path": path,
-            "sha256": manifest["patches"][-1]["sha256"],
+            "sha256": next(item["sha256"] for item in manifest["patches"]
+                           if item["path"] == path),
             "target_tree": "xnu-source",
         }
-        self.assertEqual(manifest["patches"][-1], expected)
-        self.assertEqual(provenance["patches"][-1], expected)
+        self.assertEqual(next(item for item in manifest["patches"] if item["path"] == path), expected)
+        self.assertEqual(next(item for item in provenance["patches"] if item["path"] == path), expected)
         self.assertEqual(manifest["patches"], provenance["patches"])
         contract = manifest["apfs_preroot_provider"]
         self.assertEqual(contract, provenance["apfs_preroot_provider"])
