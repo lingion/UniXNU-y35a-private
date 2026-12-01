@@ -1,4 +1,14 @@
-## Current handoff — 2026-12-01T11:31:29Z
+## Current handoff — 2026-12-01T16:04:25Z
+
+唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。仓库保持 PUBLIC，UniXNU 构建、测试、门禁和打包只在 GitHub Actions；设备/TF/USB/fastboot/adb/串口/持久分区未操作，`device_run_allowed=false`。
+
+用户指定的 `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img` 已复用，大小 67,108,864 bytes、SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`；tracked 副本一致；run `46323458287` 提取 QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`。
+
+当前 SHA `d678550bdd071c9dcbf824c66de5366b2edb5012` 的 native run `46638587329` 成功，kernel artifact `15484243103` / digest `sha256:fc2b8de3448648b0c910dbeebec425ab654ab11d30a0334367eefe5482886d20`。精确 consumer `46672896909` 的 package、combined System/Data 和 combined-root-control jobs 全部成功。RAM artifact `15503625342` / `sha256:f89a1b0aca7814a8d4d65eda7137073e73571ca715c342606e042438fd16ae1a`；combined artifact `15508591133` / `sha256:1dae829161d222e3e8771e7da536f1ba7d0d38b0fa4d2367f5610e040e452cb2`；root-control artifact `15510021047` / `sha256:d3beb93a62957822808a9921da6f90e58a57411d58d901610fa4d8b31f213ea5`。
+
+组合镜像内层 SHA `653206f925feacab2df11900091adc7dbaaaeec54fbbf6cace9fd0a10586d6d7`，System UUID `854EC834-DB2D-4251-8373-1AF0182327B7`，Data UUID `20E9BD3C-EEE9-4F2F-956E-90DF547B25E7`。root-control 明确 `bootable=false`、`root_mount_bound=false`、`emmc_fallback_bound=false`、`physical_card_binding=pending`，因此这批产物仍是离线 control，不是 Y35A 启动证据。
+
+当前唯一关键路径是 Data UUID 到 BSD/GPT/APFS parent chain 的真实 resolver，以及 launchd exec 前 `/private/var` 的 APFS mount；现有 `native_ram_block_volume_seed` 只能作 mock/离线控制，不能证明 Y35A storage mapping。下一候选必须添加精确 XNU source apply、linked symbol/order 和 wrong UUID/device/readonly/mount failure negative gates，再由 Actions 重建。
 
 唯一目标是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。仓库保持 PUBLIC，所有 UniXNU 构建与验证只在 GitHub Actions。设备/TF/USB/fastboot/adb/串口/持久分区未操作，`device_run_allowed=false`。
 
