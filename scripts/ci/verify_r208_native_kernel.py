@@ -276,6 +276,7 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
     source_provenance = json.loads(source_provenance_path.read_text())
     phase_a_contract = None
     apfs_preroot_contract = None
+    data_mount_contract = None
     if phase_a_enabled:
         source_provenance_input = provenance.get("inputs", {}).get("source_provenance", {})
         source_provenance_copy = Path(provenance.get("run_root", "")) / "inputs/source-provenance.json"
@@ -307,6 +308,38 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
                 or apfs_preroot_contract.get("required_boot_argument") != "y35a-apfs-root=1"
                 or apfs_preroot_contract.get("failure_policy") != "panic-before-root-selection"):
             raise ValueError("APFS pre-root provider contract is not the pinned fail-closed v2 form")
+        data_mount_contract = staged_source_provenance.get("data_mount")
+        if (not isinstance(data_mount_contract, dict)
+                or source_provenance.get("data_mount") != data_mount_contract
+                or data_mount_contract.get("status") != "source-bound-native-candidate"
+                or data_mount_contract.get("patch") !=
+                "patches/xnu/native-y35a-data-mount-v1.patch"
+                or data_mount_contract.get("resolver_symbol") !=
+                "_native_y35a_resolve_apfs_volume"
+                or data_mount_contract.get("mount_symbol") !=
+                "_native_y35a_mount_data_before_launchd"
+                or data_mount_contract.get("failure_policy") != "panic-before-launchd"):
+            raise ValueError("Data mount contract is not the pinned fail-closed native form")
+        data_patch_path = data_mount_contract.get("patch")
+        data_patch_sha = data_mount_contract.get("patch_sha256")
+        data_patch_records = [item for item in staged_source_provenance.get("patches", [])
+                              if item.get("path") == data_patch_path
+                              and item.get("sha256") == data_patch_sha]
+        declared_data_patches = [
+            item for item in provenance.get("inputs", {}).get("source_diff", [])
+            if isinstance(item, dict)
+            and str(item.get("path", "")).replace("\\", "/").endswith(str(data_patch_path))
+            and item.get("sha256") == data_patch_sha
+        ]
+        staged_data_patches = [
+            item for item in provenance.get("staging", {}).get("applied_patches", [])
+            if isinstance(item, dict)
+            and staged_patch_matches(item.get("path", ""), str(data_patch_path))
+            and item.get("sha256") == data_patch_sha
+        ]
+        if (len(data_patch_records) != 1 or len(declared_data_patches) != 1
+                or len(staged_data_patches) != 1):
+            raise ValueError("Data mount patch is not uniquely bound to the staged native source")
         provider_patch_path = apfs_preroot_contract.get("patch")
         provider_patch_sha = apfs_preroot_contract.get("patch_sha256")
         provider_patch_records = [item for item in staged_source_provenance.get("patches", [])
@@ -519,6 +552,17 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
     if apfs_preroot_contract is not None:
         apfs_preroot_symbols = require_apfs_preroot_symbols(
             apfs_preroot_contract.get("required_symbols"), nm_symbols)
+    data_mount_symbols: list[str] = []
+    if data_mount_contract is not None:
+        required_data_symbols = {
+            "_native_y35a_resolve_apfs_volume",
+            "_native_y35a_mount_data_before_launchd",
+        }
+        missing_data_symbols = sorted(required_data_symbols - nm_symbols)
+        if missing_data_symbols:
+            raise ValueError("final kernel is missing Data mount symbols: "
+                             + ", ".join(missing_data_symbols))
+        data_mount_symbols = sorted(required_data_symbols)
     if prelink_patch is not None:
         patch_sha = prelink_patch.get("sha256")
         if patch_sha != "558deb072e71a66501354e7d1bbfe1321e662ca081a12a0c0fe62cdc1eb69c41":
@@ -576,6 +620,17 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
             "symbols": apfs_preroot_symbols,
             "runtime_qualified": False,
         } if apfs_preroot_contract is not None else None),
+        "data_mount": ({
+            "version": data_mount_contract.get("version", 1),
+            "status": "linked-symbols-present-source-failure-gate-passed",
+            "patch_sha256": data_mount_contract["patch_sha256"],
+            "resolver_symbol": data_mount_contract["resolver_symbol"],
+            "mount_symbol": data_mount_contract["mount_symbol"],
+            "symbols": data_mount_symbols,
+            "mountpoint": data_mount_contract["mountpoint"],
+            "failure_policy": data_mount_contract["failure_policy"],
+            "runtime_qualified": False,
+        } if data_mount_contract is not None else None),
         "prelink_abi": ({"version": 1, "symbols": sorted(prelink_symbols),
                          "missing_symbols": []} if prelink_patch is not None else None),
         "native_steps": {name: steps[name]["status"] for name in ("installhdrs", "build")},

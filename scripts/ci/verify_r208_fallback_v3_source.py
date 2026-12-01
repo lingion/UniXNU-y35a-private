@@ -139,6 +139,14 @@ def main() -> int:
         raise SystemExit("fallback-v3 patch must appear exactly once in the XNU patch chain")
     if "patches/xnu/native-y35a-tf-emmc-root-fallback-v2.patch" in ordered_paths:
         raise SystemExit("standalone fallback-v3 candidate must not apply the superseded v2 patch")
+    data_mount = manifest.get("data_mount")
+    data_mount_path = "patches/xnu/native-y35a-data-mount-v1.patch"
+    if (not isinstance(data_mount, dict)
+            or data_mount.get("patch") != data_mount_path
+            or data_mount.get("status") not in
+            ("pin-audit-pending-source-candidate", "source-bound-native-candidate")
+            or ordered_paths.count(data_mount_path) != 1):
+        raise SystemExit("fallback-v3 manifest lacks the uniquely bound Data mount candidate")
 
     with tempfile.TemporaryDirectory(prefix="r208-xnu-fallback-v3-") as temp_dir:
         checkout = Path(temp_dir) / "xnu"
@@ -155,6 +163,18 @@ def main() -> int:
 
         bsd = (checkout / "bsd/kern/bsd_init.c").read_text()
         iokit = (checkout / "iokit/bsddev/IOKitBSDInit.cpp").read_text()
+        kern_exec = (checkout / "bsd/kern/kern_exec.c").read_text()
+        for required in (
+                "native_y35a_resolve_apfs_volume",
+                "native_y35a_mount_data_before_launchd",
+                'PE_parse_boot_argn("y35a-data-mount"',
+                'PE_parse_boot_argn("y35a-data-uuid"',
+                'copyout("/private/var"',
+                'strcmp(vfs_statfs(dataMount)->f_fstypename, "apfs")'):
+            if required not in kern_exec and required not in iokit:
+                raise SystemExit(f"patched XNU lacks Data mount behavior: {required}")
+        if "IOUUIDMatching()" not in iokit or "kIOBSDMajorKey" not in iokit:
+            raise SystemExit("Data resolver does not use boot-uuid-media and BSD identity")
         setconf = bsd[bsd.index("setconf(void)"):]
         lookup = setconf.index("err = IOFindBSDRoot")
         retry = setconf.index("IOY35ARequestEmmcRootFallback()", lookup)
@@ -200,6 +220,8 @@ def main() -> int:
         "source_provenance_sha256": provenance_sha,
         "ordered_xnu_patches": ordered_paths,
         "fallback_v3_patch_sha256": candidate["sha256"],
+        "data_mount_patch": data_mount_path,
+        "data_mount_status": data_mount["status"],
         "storage_fallback_build_flag": "--y35a-storage-fallback",
         "bounded_root_wait_attempts": 3,
         "emmc_failure_policy": "fail-closed",

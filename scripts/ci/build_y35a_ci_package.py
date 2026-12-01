@@ -202,6 +202,28 @@ def require_apfs_preroot_static_gate(native_manifest: dict, verification: dict) 
         raise ValueError("native kernel artifact lacks the linked APFS provider gate from its manifest")
 
 
+def require_data_mount_static_gate(native_manifest: dict, verification: dict) -> None:
+    contract = native_manifest.get("data_mount")
+    if contract is None:
+        raise ValueError("native manifest does not bind the Data mount candidate")
+    if (contract.get("status") != "source-bound-native-candidate"
+            or contract.get("patch") != "patches/xnu/native-y35a-data-mount-v1.patch"
+            or contract.get("resolver_symbol") != "_native_y35a_resolve_apfs_volume"
+            or contract.get("mount_symbol") != "_native_y35a_mount_data_before_launchd"
+            or contract.get("failure_policy") != "panic-before-launchd"):
+        raise ValueError("native manifest does not bind the fail-closed Data mount contract")
+    gate = verification.get("data_mount")
+    if (not isinstance(gate, dict)
+            or gate.get("status") != "linked-symbols-present-source-failure-gate-passed"
+            or gate.get("patch_sha256") != contract.get("patch_sha256")
+            or gate.get("resolver_symbol") != contract.get("resolver_symbol")
+            or gate.get("mount_symbol") != contract.get("mount_symbol")
+            or gate.get("mountpoint") != "/private/var"
+            or gate.get("failure_policy") != contract.get("failure_policy")
+            or gate.get("runtime_qualified") is not False):
+        raise ValueError("native kernel artifact lacks the linked Data mount gate from its manifest")
+
+
 def validate_native_artifact(
     directory: Path,
     run_id: str,
@@ -372,6 +394,7 @@ def validate_native_artifact(
     if artifact.get("kernel_static_verification") != verification:
         raise ValueError("kernel artifact manifest does not match static verification provenance")
     require_apfs_preroot_static_gate(native_manifest, verification)
+    require_data_mount_static_gate(native_manifest, verification)
     phase_a_contract = native_manifest.get("phase_a_amfi")
     phase_a_static = verification.get("phase_a_amfi")
     if phase_a_contract is not None:

@@ -82,6 +82,21 @@ def audit(manifest_path: Path, repo_root: Path) -> dict:
         raise ValueError("APFS provider patch path is required")
     provider_patch_sha = sha256_file(repository_path(repo_root, provider_patch_path))
 
+    data_mount = copy.deepcopy(manifest.get("data_mount"))
+    provenance_data_mount = copy.deepcopy(provenance.get("data_mount"))
+    if not isinstance(data_mount, dict) or not isinstance(provenance_data_mount, dict):
+        raise ValueError("candidate manifest and provenance must both define data_mount")
+    if data_mount != provenance_data_mount:
+        raise ValueError("candidate manifest and provenance Data mount contracts differ")
+    data_mount_status = data_mount.get("status")
+    if data_mount_status not in ("pin-audit-pending-source-candidate",
+                                 "source-bound-native-candidate"):
+        raise ValueError("Data mount status must be pending or source-bound")
+    data_mount_patch_path = data_mount.get("patch")
+    if not isinstance(data_mount_patch_path, str):
+        raise ValueError("Data mount patch path is required")
+    data_mount_patch_sha = sha256_file(repository_path(repo_root, data_mount_patch_path))
+
     for value, label in ((manifest, "manifest"), (provenance, "provenance")):
         contract = value["phase_a_amfi"]
         matching = [item for item in value.get("patches", []) if item.get("path") == patch_path]
@@ -108,6 +123,19 @@ def audit(manifest_path: Path, repo_root: Path) -> dict:
               or provider_contract.get("status") != "source-bound-fail-closed-native-candidate"
               or provider_matching[0].get("sha256") != provider_patch_sha):
             raise ValueError(f"{label} APFS provider source-bound patch pin does not match the current source")
+        data_contract = value["data_mount"]
+        data_matching = [item for item in value.get("patches", [])
+                         if item.get("path") == data_mount_patch_path]
+        if len(data_matching) != 1:
+            raise ValueError(f"{label} must contain the Data mount patch exactly once")
+        if data_mount_status == "pin-audit-pending-source-candidate":
+            data_contract["patch_sha256"] = data_mount_patch_sha
+            data_contract["status"] = "source-bound-native-candidate"
+            data_matching[0]["sha256"] = data_mount_patch_sha
+        elif (data_contract.get("patch_sha256") != data_mount_patch_sha
+              or data_contract.get("status") != "source-bound-native-candidate"
+              or data_matching[0].get("sha256") != data_mount_patch_sha):
+            raise ValueError(f"{label} Data mount source-bound patch pin does not match the current source")
         static = value.get("static_verification", {})
         if static.get("script") != verifier_path:
             raise ValueError(f"{label} static-verifier path differs from the native manifest")
@@ -143,6 +171,8 @@ def audit(manifest_path: Path, repo_root: Path) -> dict:
             "phase_a_patch_sha256": patch_sha,
             "apfs_preroot_provider_status": "source-bound-fail-closed-native-candidate",
             "apfs_preroot_provider_patch_sha256": provider_patch_sha,
+            "data_mount_status": "source-bound-native-candidate",
+            "data_mount_patch_sha256": data_mount_patch_sha,
             "static_verifier_sha256": verifier_sha,
             "source_provenance_sha256": provenance_sha,
             "native_manifest_sha256": sha256_bytes(manifest_bytes),
