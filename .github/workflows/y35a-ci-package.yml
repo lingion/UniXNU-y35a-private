@@ -715,7 +715,10 @@ jobs:
   package:
     needs: validate
     if: needs.validate.outputs.native_manifest_path != 'prelink-diagnostic' && needs.validate.outputs.native_run_id != ''
-    runs-on: macos-15
+    # macos-15 has repeatedly cancelled this consumer while queued with zero steps.
+    # The package path already selects the darwin-x86_64 NDK host tag when needed,
+    # so use the standard Intel pool without changing native or TF producer inputs.
+    runs-on: macos-15-intel
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4

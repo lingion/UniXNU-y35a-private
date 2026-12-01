@@ -61,6 +61,13 @@ class PackageToolchainContractTest(unittest.TestCase):
         self.assertIn('"${PACKAGE_CMD[@]}"', package_step)
         self.assertNotIn('"${PRELINK_ARGS[@]}"', package_step)
 
+    def test_package_consumer_uses_the_intel_macos_pool(self):
+        workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
+        package_job = workflow.split("\n  package:\n", 1)[1]
+        package_job = package_job.split("\n  prelink-diagnostic:\n", 1)[0]
+        self.assertIn("runs-on: macos-15-intel", package_job)
+        self.assertNotIn("runs-on: macos-15\n", package_job)
+
     def test_package_workflow_only_downgrades_gcc_specific_dtc_warning(self):
         workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
         self.assertIn("-Wno-error=unknown-warning-option -Wno-error=sign-compare", workflow)
