@@ -1266,3 +1266,33 @@
 - 证据：`/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img` read-only `stat` and SHA-256: 67,108,864 bytes, `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; tracked Git blob matches; Actions run `46323458287` extracted QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`.
 - 自动化入口：`docs/skills/unixnu-evidence-gate/SKILL.md` step 2a.1 and the exact-known-path rule in `GOAL.md`.
 - 下一次触发：Any warning to avoid an external volume that also contains an exact user-identified input.
+
+## L-2026-12-01-05 Keep absent TF inputs empty in prelink-only validation
+
+- 现象：Package dispatch `46579558724` on SHA `302aba040ed97efcdd6dc4bee74aa61ca5c5c281` failed at `Reject unrelated package modes for prelink diagnostic` before native resolution or prelink execution. The log showed `TF_APFS_RUN_ID` empty but `TF_APFS_HEAD_BRANCH=codex/unixnu-ci-package-v2`; the prelink-only mode correctly rejected that non-empty TF field. No artifact was produced.
+- 根因：The workflow populated TF branch fields unconditionally from `github.ref_name`, so an unrelated dispatch inherited a value despite having no TF/APFS run selected.
+- 影响：The prelink candidate consumer did not run. This was a workflow input-default bug, not a native kernel, stock boot/QCDT, or prelink placement failure.
+- 正确做法：Only derive TF branch fields when `inputs.tf_apfs_run_id` is non-empty, and pin this rule in the package workflow contract test. Keep the prelink-only mode's rejection list fail-closed for actual TF inputs.
+- 证据：Actions run `46579558724`, validate job, step `Reject unrelated package modes for prelink diagnostic`; local corrective diff in `.github/workflows/y35a-ci-package.yml` and `tests/test_y35a_tf_root_boot_package.py` is not yet Actions-validated.
+- 自动化入口：`.github/workflows/y35a-ci-package.yml` `TF_APFS_HEAD_BRANCH` / `EXPECTED_TF_BRANCH` env values and `tests/test_y35a_tf_root_boot_package.py::TfRootBootPackageContractTest`.
+- 下一次触发：Any workflow_dispatch selecting `native_manifest_path=prelink-diagnostic` with `tf_apfs_run_id` empty.
+
+## L-2026-12-01-06 Retry only a failed TF intermediate job after runner DNS failure
+
+- 现象：Package run `46579694266` succeeded in its package job but the `tf-apfs-intermediate` job failed during `actions/checkout@v4`. Its log shows three fetch attempts ending with `Could not resolve host: github.com`; root-tree resolution, image build and upload were not reached in that attempt. Rerunning only the failed job made checkout and all later steps succeed.
+- 根因：The hosted runner temporarily could not resolve GitHub; the failure occurred before project source or artifacts were read.
+- 影响：The first attempt produced no TF intermediate artifact, while the successful package job's outputs remained usable. The failed job-only rerun reused the exact same-SHA root-tree input and avoided repeating the RAM/System package job.
+- 正确做法：After confirming the failure is confined to checkout DNS, rerun only the failed job once; keep the package job's successful artifacts and require the intermediate's own terminal success and uploaded artifact. Do not classify the initial run as successful until the rerun completes.
+- 证据：Run `46579694266`, first failed checkout log (`Could not resolve host: github.com` on three attempts), then rerun job `142414865733` completed success and uploaded artifact `15455625337`, digest `sha256:de0be457e808904274f2e2f34c93b30d341ea9186b3325e7dcb8b4fccc5c57a7`.
+- 自动化入口：`.github/workflows/y35a-ci-package.yml` job `tf-apfs-intermediate`, exact root-tree artifact resolver and `Build and verify TF/APFS intermediate` step.
+- 下一次触发：A hosted runner checkout failure whose logs show DNS resolution failure before checkout completes.
+
+## L-2026-12-01-07 Exclude delegated local diff checks from UniXNU evidence
+
+- 现象：A read-only subagent reported running `git diff --check` while auditing the package workflow diff, contrary to the UniXNU CI-only validation rule.
+- 根因：The command was combined with `git diff --numstat` and `git status` and treated as part of a passive review, although it performs a local whitespace check.
+- 影响：The compound command returned 0, but the subcommand's exit status was not captured separately. Neither its output nor status is valid UniXNU verification evidence.
+- 正确做法：Do not run `git diff --check` locally, including from a delegated agent. Use the Actions `Check tracked text` step over the required explicit commit range. The subagent confirmed it did not use this command as validation evidence.
+- 证据：Subagent report for this review: `git diff --numstat -- .github/workflows/y35a-ci-package.yml tests/test_y35a_tf_root_boot_package.py && git diff --check -- .github/workflows/y35a-ci-package.yml tests/test_y35a_tf_root_boot_package.py; git status --short`; compound exit status 0, individual `git diff --check` exit status unavailable, no diagnostics reported.
+- 自动化入口：`.github/workflows/unixnu-validation.yml` `Check tracked text` and the local prohibition in `docs/skills/unixnu-evidence-gate/SKILL.md` step 2a.
+- 下一次触发：Any local or delegated command containing `git diff --check` in a UniXNU worktree.

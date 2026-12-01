@@ -391,7 +391,7 @@ jobs:
           TF_APFS_RUN_ID: ${{ inputs.tf_apfs_run_id }}
           TF_APFS_ARTIFACT_ID: ${{ inputs.tf_apfs_artifact_id }}
           TF_APFS_ARTIFACT_DIGEST: ${{ inputs.tf_apfs_artifact_digest }}
-          TF_APFS_HEAD_BRANCH: ${{ github.ref_name }}
+          TF_APFS_HEAD_BRANCH: ${{ inputs.tf_apfs_run_id != '' && github.ref_name || '' }}
           TF_APFS_HEAD_SHA: ${{ inputs.tf_apfs_head_sha }}
           CONTROL_PACKAGE_RUN_ID: ${{ inputs.control_package_run_id }}
           CONTROL_PACKAGE_ARTIFACT_ID: ${{ inputs.control_package_artifact_id }}
@@ -564,7 +564,7 @@ jobs:
           TF_RUN_ID: ${{ inputs.tf_apfs_run_id }}
           EXPECTED_ARTIFACT_ID: ${{ inputs.tf_apfs_artifact_id }}
           EXPECTED_ARTIFACT_DIGEST: ${{ inputs.tf_apfs_artifact_digest }}
-          EXPECTED_TF_BRANCH: ${{ github.ref_name }}
+          EXPECTED_TF_BRANCH: ${{ inputs.tf_apfs_run_id != '' && github.ref_name || '' }}
           EXPECTED_TF_SHA: ${{ inputs.tf_apfs_head_sha }}
           PACKAGE_BRANCH: ${{ github.ref_name }}
         run: |

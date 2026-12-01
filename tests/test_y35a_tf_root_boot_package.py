@@ -502,6 +502,8 @@ class TfRootBootPackageContractTest(unittest.TestCase):
         self.assertIn("prelink_run_id:", inputs_block)
         self.assertIn("Resolve exact prelink diagnostic artifact", workflow)
         self.assertIn("Download exact prelink diagnostic artifact", workflow)
+        self.assertIn("TF_APFS_HEAD_BRANCH: ${{ inputs.tf_apfs_run_id != '' && github.ref_name || '' }}", workflow)
+        self.assertIn("EXPECTED_TF_BRANCH: ${{ inputs.tf_apfs_run_id != '' && github.ref_name || '' }}", workflow)
         self.assertIn('test -s "$PRELINK_ARTIFACT_DIR/output/prelink-report.json"', workflow)
         self.assertIn("prelink consumption requires a same-source TF/APFS intermediate run", workflow)
         self.assertIn("--prelink-artifact-dir", workflow)

@@ -1,3 +1,15 @@
+## 2026-12-01T05:13:26Z — current source and stock-QCDT TF intermediate
+
+**Goal:** iOS 12.4.1 on Y35A to launchd, interactive SpringBoard, and D1/D2/D3 driver completion. All remain NOT_MET. Repository is PUBLIC by explicit user instruction. Builds/tests/gates/package run only in GitHub Actions; `device_run_allowed=false`; no device or persistent write.
+
+**Asset correction:** User-identified `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img` is present, 67,108,864 bytes, SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; tracked copy matches. Existing Actions run `46323458287` extracted stock QCDT SHA-256 `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`. Keep exact-path read-only reuse available; no recursive scan or write.
+
+**Current SHA:** `302aba040ed97efcdd6dc4bee74aa61ca5c5c281`. Native run `46577663252` succeeded with kernel `f51eb83e3ca9b3146d2b4b880a1593062dce397589eb46f0c2cc2324b99cbf03`, artifact ID `15453941641`, digest `sha256:41212985610d85cb1dab58b9cb7e74abd376c1051ec732e6bd1c6f0d80d2cd9f`. Package run `46579694266` successfully produced RAM diagnostic, root-tree and System-source artifacts. Its TF job's first checkout failed after three `Could not resolve host: github.com` errors; rerun of the failed job alone succeeded. It consumed root-tree artifact ID `15454895115` from same-SHA run `46579151208`, then uploaded TF intermediate artifact `15455625337`, digest `sha256:de0be457e808904274f2e2f34c93b30d341ea9186b3325e7dcb8b4fccc5c57a7`. Internal image is 4,294,967,296 bytes, SHA-256 `7ac5a1292feff20796a1039e47f72acee7e9308865ee1be6286b6fbf99f531d8`, APFS UUID `148A8CE6-4BB8-4FF8-9DD6-097B130E4907`. It remains an intermediate: `bootable=false`; root selection, TF-card binding and eMMC fallback are unverified.
+
+**Known workflow defect and fix:** run `46579558724` failed `Reject unrelated package modes for prelink diagnostic` because the workflow populated `TF_APFS_HEAD_BRANCH` with the branch name even when no TF run was selected. The local diff conditions both branch environment values on `inputs.tf_apfs_run_id != ''` and adds a contract assertion. It is not yet Actions-validated.
+
+**Next:** commit/push the conditional fix with this evidence and its lesson; validate exact SHA in Actions. Because package consumers pin commit identity, run native plan/build and prelink again at the resulting SHA, regenerate same-SHA package/root-tree and stock-QCDT TF inputs, then run the exact prelink-to-TF `boot3` consumer. Continue APFS root selection, `/private/var` Data mount and eMMC fallback afterward. Do not report the intermediate or any CI green status as Y35A boot success.
+
 ## Current handoff — 2026-12-01T04:23:19Z
 
 Current public topic SHA: `83599cfe6ba5e06cfe261f1ed524b2284e6f9ff9`. Native execute run `46570233781` passed and produced kernel SHA `b2943050561c1abdfb5a5a5e2bda4de053c959c12a9ce24a4fcf1625d405e189`, artifact `15450277809`, digest `sha256:db4010435002b5d98cb61db4c7270f4ff1318216e641d59db1037eb0eeb08e48`.
