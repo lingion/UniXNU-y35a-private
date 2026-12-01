@@ -1350,3 +1350,14 @@
 - 证据：Actions run `46621813927`, job `offline`, step `Validate manifest`; exact failure list above. The correction commit `1099786` is now prepared locally; no Actions result exists for it yet.
 - 自动化入口：`.github/workflows/r208-tf-validation.yml::source-hash-audit`, `scripts/ci/validate_r208_tf_manifest.py`, and `ci/manifests/r208-tf-sd-driver.json::source_files`.
 - 下一次触发：Any edit to the four paths identified by the R208 manifest validation error.
+
+## L-2026-12-01-13 Preserve exact context when extending a previously applicable XNU patch
+
+- 现象：Package run `46623568255` passed all 271 package contract tests and the fallback-v3 pin audit, then failed `Validate APFS pre-root source candidate` at `git apply --check` against pinned XNU 4903. Git reported `patch failed: libkern/OSKextLib.cpp:43` and `patch failed: bsd/kern/bsd_init.c:723`.
+- 根因：The v2 candidate copied the v1 wrapper hunk but changed the trailing separator context, and its later `bsd_init.c` hunk dropped the source tab before `/* Initial proc_uuid_policy subsystem */`. Those byte-level context differences prevent apply even though the edits are near valid locations.
+- 影响：Exact-source validation stopped before later design gates; package/artifact jobs were skipped. The source candidate is not applied or buildable evidence, and no native build/device run occurred.
+- 错误做法：Recreate context lines from a rendered patch or assume line-number proximity makes a hunk applicable.
+- 正确做法：Preserve unchanged hunk context byte-for-byte from the known applicable v1 patch, alter only the intended added lines and accurate hunk counts, then rerun the Actions exact-source gate before any native execute.
+- 证据：Actions run `46623568255`, job `validate`, step `Validate APFS pre-root source candidate`; exact `git apply --check` stderr above. The patch and its source metadata remain unverified until a newer Actions run passes.
+- 自动化入口：`scripts/ci/verify_apfs_preroot_source.py`, package validation step `Validate APFS pre-root source candidate`, and `tests/test_y35a_apfs_preroot_source_contract.py`.
+- 下一次触发：Any new hunk extending or replacing a previously validated XNU patch. Reuse exact unchanged context and require CI apply-check before build planning.
