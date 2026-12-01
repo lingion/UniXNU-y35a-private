@@ -1361,3 +1361,14 @@
 - 证据：Run `46623568255`, job `validate`, step `Validate APFS pre-root source candidate`, reported both target-file hunk failures. Run `46624830357`, same step, reported `corrupt patch ...provider-v2.patch:99`. The corrected patch now ends its last hunk at the stable `#if CONFIG_PROC_UUID_POLICY` line with counts `-723,5 +768,17`; this revision remains unverified until Actions passes.
 - 自动化入口：`scripts/ci/verify_apfs_preroot_source.py`, package validation step `Validate APFS pre-root source candidate`, and `tests/test_y35a_apfs_preroot_source_contract.py`.
 - 下一次触发：Any new hunk extending or replacing a previously validated XNU patch. Reuse exact unchanged context and require CI apply-check before build planning.
+
+
+## L-2026-12-01-14 Keep passive Git inventory commands separate
+
+- 现象：本轮恢复盘点时，一个本机 shell 命令把 UniXNU worktree 的 `git status`、`git log`、`git diff --stat` 与多个 `git diff -- <path>` 串在一起；另一个命令把 `git ls-files -s` 和多次 `git rev-parse` 与精确文件的 `stat`/`shasum` 混在同一 shell 中。
+- 根因：为减少工具调用而把彼此独立的只读盘点合并，违反项目 SOP 对本机 Git 盘点的单命令调用约束；`git ls-files` 也不在本机只读 allowlist。
+- 影响：这些输出不作项目正确性、source gate 或 artifact hash-closure 证据。本轮关于 stock boot 路径存在/大小的结论改由精确路径只读 `stat`、SHA 和 GitHub Contents API/current Actions provenance 支持；其余 Git 状态由后续单命令只读调用获取。没有文件内容被改动。
+- 正确做法：每个本机 Git 盘点命令单独调用，不串联也不混入非 Git 命令；本地禁止的正确性、source/apply、测试和 hash closure 一律交给 GitHub Actions。
+- 证据：本轮 command history；该次 compound Git inventory outputs 明确排除为验证证据。精确 stock boot 证据见 run `46323458287` 与 current-SHA Contents API record。
+- 自动化入口：`docs/sop/UNIXNU-EXECUTION-SOP.md` 本机 Git inventory 条款；`docs/skills/unixnu-evidence-gate/SKILL.md` step 2b。
+- 下一次触发：任何恢复会话、提交审查或分支盘点。

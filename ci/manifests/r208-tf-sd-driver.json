@@ -90,11 +90,11 @@
   ],
   "latest_ci": {
     "status": "success",
-    "run_id": 46304438905,
-    "commit": "f237dc4766e34d2a0bcffdc8460ca8282b806c11",
-    "artifact_id": 15327552181,
-    "artifact_zip_digest": "sha256:7396a616fa979782e515764f9ea25e57e25bb3d8b43665fb19a1c78e4ad3cf8e",
-    "driver_manifest_sha256": "95b812a67ab6ea973e2bedcd71e9733da54700aae52fb784021363c0deed425f",
+    "run_id": 46625987727,
+    "commit": "2a4768189a60884c2f1ebcd1323a6a6105026814",
+    "artifact_id": 15474469075,
+    "artifact_zip_digest": "sha256:48f73448c12123188a2b2950ee4afcc2afd37512e40cbbac5b54e9356c2de257",
+    "driver_manifest_sha256": "f760268d1923f4e19333051b159c195b9b347a582bbde2587a1fb2b356408463",
     "archive_sha256": "f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec",
     "archive_size": 238552
   },
@@ -104,7 +104,7 @@
     "sha256": "8fffc29599a7bea709d66b8b68672a7eba214b526fcdb5a68341cb4bf7027bdc"
   },
   "manifest_revision": "unified-storage-bundle-v1",
-  "next_stage": "CI-only XNU kernel link; exact native fakeroot/SDK overlay/source provenance closure required; package/probe/TF GPT/APFS/root/fallback remain pending",
+  "next_stage": "CI-only native kernel build on the same candidate SHA after source-map audit and exact-source package gates; package/probe/TF GPT/APFS/root/fallback remain pending",
   "patches": [
     {
       "order": 0,

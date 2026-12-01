@@ -1,3 +1,15 @@
+## Current handoff — 2026-12-01T10:45:14Z
+
+唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。仓库按用户指示保持 PUBLIC；UniXNU 验证只在 GitHub Actions，设备/TF/USB/fastboot/adb/串口/持久写入均未操作，`device_run_allowed=false`。
+
+Mobile 上用户指定的 `evidence/y35a-20261102/stock-boot.img` 精确路径实测 67,108,864 bytes、SHA-256 `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`；当前 commit 的 GitHub Contents API 确认同路径为跟踪文件且大小相同。既有 run `46323458287` 已从它提取 stock QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`。不再把 `/Volumes/Mobile` 概括为不可读，也不重复资产 intake。
+
+当前 topic HEAD `2a4768189a60884c2f1ebcd1323a6a6105026814`。R208 run `46625987727` 在该 SHA 的 source audit 与 offline job 均成功，完成 TF 与 eMMC 两个对象编译、单一 `libQcomStorage.a` 的组合/符号/哈希检查并上传 artifact `15474469075`，digest `sha256:48f73448c12123188a2b2950ee4afcc2afd37512e40cbbac5b54e9356c2de257`。内部归档 SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`，size 238,552；bundle manifest SHA `f760268d1923f4e19333051b159c195b9b347a582bbde2587a1fb2b356408463`。
+
+Package run `46625987764` overall success 仅因 `validate` job 成功；package、TF/APFS、prelink、System/Data 等产物 jobs 全 skipped。日志显示 APFS provider v2 精确 XNU apply passed，fallback-v3 apply `not-run`，因为 native pins 当时仍待 reconciliation。当前本地三份 manifest 变更绑定 46625987727 artifact，并从 Actions audit 取了 Phase-A、provider、verifier pins；它们还未对新 SHA 验证。当前 commit 没有 native execute run；旧 `46603701828` 属于不同 SHA/provider，不复用。
+
+接续顺序：提交并推送本地候选与状态；从该 SHA 的 R208 source-hash-audit artifact 更新 `ci/manifests/r208-tf-sd-driver.json::source_files` 全部受影响 pins；让 Actions 完整通过 package/source gates 和 R208 validation；再对最终 SHA 运行 `execute=true` native build，随后只消费同 SHA kernel artifact。当前仍未生成该 SHA kernel 或新 package。
+
 ## Current handoff — 2026-12-01T05:24:37Z
 
 The only goal remains iOS 12.4.1 on Y35A through D1/D2/D3; all remain NOT_MET. The repository is PUBLIC by user instruction. No device/TF/USB/fastboot/adb/serial or persistent partition operation occurred; `device_run_allowed=false`. UniXNU builds, tests, gates and packaging remain GitHub Actions only.

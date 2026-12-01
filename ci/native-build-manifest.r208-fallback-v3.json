@@ -9,9 +9,9 @@
   },
   "phase_a_amfi": {
     "version": 1,
-    "status": "pin-audit-pending",
+    "status": "phase-a-hack-source-bound",
     "patch": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-    "patch_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "patch_sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
     "policy_name": "AMFI",
     "allowed_request": 90,
     "allowed_pid": 1,
@@ -24,16 +24,16 @@
   },
   "driver_artifact": {
     "archive": "libQcomStorage.a",
-    "artifact_id": 15364631465,
-    "artifact_size_bytes": 426935,
-    "artifact_zip_digest": "sha256:5bbe4deeebcbecd8e66f1faa9a53f742f7ac5e3471e4a36bf3116dd543c4386d",
-    "bundle_manifest_sha256": "02ac98d7935647a367a3e820ecf5a742b2a9f153f4b5ab6c44e0d1bd03a47011",
+    "artifact_id": 15474469075,
+    "artifact_size_bytes": 426933,
+    "artifact_zip_digest": "sha256:48f73448c12123188a2b2950ee4afcc2afd37512e40cbbac5b54e9356c2de257",
+    "bundle_manifest_sha256": "f760268d1923f4e19333051b159c195b9b347a582bbde2587a1fb2b356408463",
     "ci_provenance": {
-      "artifact_name": "r208-native-storage-drivers-46391876026",
-      "created_at": "2026-11-30T09:37:48Z",
+      "artifact_name": "r208-native-storage-drivers-46625987727",
+      "created_at": "2026-12-01T10:25:45Z",
       "head_branch": "codex/unixnu-ci-package-v2",
-      "head_sha": "36d58f53ec93f1adbc3c113e3247f9dea1386b55",
-      "run_id": 46391876026,
+      "head_sha": "2a4768189a60884c2f1ebcd1323a6a6105026814",
+      "run_id": 46625987727,
       "workflow_name": "R208 TF validation"
     },
     "composition": {
@@ -113,21 +113,21 @@
     "drivers": [
       {
         "ci_provenance": {
-          "artifact_name": "r208-native-storage-drivers-46391876026",
-          "created_at": "2026-11-30T09:37:48Z",
+          "artifact_name": "r208-native-storage-drivers-46625987727",
+          "created_at": "2026-12-01T10:25:45Z",
           "head_branch": "codex/unixnu-ci-package-v2",
-          "head_sha": "36d58f53ec93f1adbc3c113e3247f9dea1386b55",
-          "run_id": 46391876026,
+          "head_sha": "2a4768189a60884c2f1ebcd1323a6a6105026814",
+          "run_id": 46625987727,
           "workflow_name": "R208 TF validation"
         },
         "compile_report": {
           "path": "QcomSdcard/compile-report.json",
-          "sha256": "dc891f15bada48f572e2a4985f295b0abd0fae265e1f4458c4b2df8d85a6a6e9",
+          "sha256": "c93850c44cf8e84eb3038050a85029996a11fdf745bf1a247af928be6d3df885",
           "size": 8222
         },
         "component": "QcomSdcard",
         "driver_manifest": "QcomSdcard/driver-manifest.json",
-        "driver_manifest_sha256": "6b73fcc8540bd174ec60841420d9e6400a0753937f29674983b8aa0742ce3b88",
+        "driver_manifest_sha256": "2ada17c10ae8a082061d2ada3a8eaebf0417def824d29d2dd5953f8fd3343d35",
         "force_load": true,
         "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
         "object_path": "QcomSdcard/QcomSdcard-IOStorage.o",
@@ -151,21 +151,21 @@
       },
       {
         "ci_provenance": {
-          "artifact_name": "r208-native-storage-drivers-46391876026",
-          "created_at": "2026-11-30T09:37:48Z",
+          "artifact_name": "r208-native-storage-drivers-46625987727",
+          "created_at": "2026-12-01T10:25:45Z",
           "head_branch": "codex/unixnu-ci-package-v2",
-          "head_sha": "36d58f53ec93f1adbc3c113e3247f9dea1386b55",
-          "run_id": 46391876026,
+          "head_sha": "2a4768189a60884c2f1ebcd1323a6a6105026814",
+          "run_id": 46625987727,
           "workflow_name": "R208 TF validation"
         },
         "compile_report": {
           "path": "QcomSdcc/compile-report.json",
-          "sha256": "b5f08a4cd14bb050043ba9cb632851c38e36bfca4b21cbf186e36a16c635e09c",
+          "sha256": "d2b4d8ce9223a40a31ef211b0230a2d3f95ee368a0f6ce995fd155d905c2a60c",
           "size": 6436
         },
         "component": "QcomSdcc",
         "driver_manifest": "QcomSdcc/driver-manifest.json",
-        "driver_manifest_sha256": "7d7e75632009e6a6fd9dd4b80f476582e5d00819a702500a99e6411168a8c61d",
+        "driver_manifest_sha256": "72398fce435ad6f6413c279e6e6de888951a94484374189f1b5cff51aa39828a",
         "force_load": true,
         "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
         "object_path": "QcomSdcc/NativeSdcc.o",
@@ -189,14 +189,14 @@
       }
     ],
     "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "36d58f53ec93f1adbc3c113e3247f9dea1386b55",
+    "head_sha": "2a4768189a60884c2f1ebcd1323a6a6105026814",
     "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
-    "name": "r208-native-storage-drivers-46391876026",
+    "name": "r208-native-storage-drivers-46625987727",
     "producer_implementation": {
-      ".github/workflows/r208-tf-validation.yml": "938e27e2b29a6bfe9a6f2ee21e238a3690afb19d0145aef1aaae7e17f1545704",
+      ".github/workflows/r208-tf-validation.yml": "781cf02381abe35b9bbc6338377aa0a990374843784a3d5cf625692bd72acf5c",
       "scripts/ci/compile_r208_sdcard.py": "35cf68b37528d3b664951026ef8544e6c47b6b61638f967023e3819fad021455"
     },
-    "run_id": 46391876026,
+    "run_id": 46625987727,
     "sha256": "f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec",
     "size": 238552,
     "source_sha256": "aefce2d8b1081c2972a87be2b4c425dac92074f5f902ce7b2e7bb8591b08458e",
@@ -276,13 +276,13 @@
     {
       "order": 6,
       "path": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
       "target_tree": "xnu-source"
     },
     {
       "order": 7,
       "path": "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "sha256": "10b945d63c650eb4051a9b128637c5307c8b8f146a0826ac9ce63bfc492b45d7",
       "target_tree": "xnu-source"
     }
   ],
@@ -297,17 +297,17 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "a23e69f29d2e9cecef67d067e38eac3cfb951360844eff7889bcb18dd130319a",
+  "source_provenance_sha256": "c5fe43dddc1b11e045a87af6eccd984f89eaa4f5005b529da6272044aed9ace0",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    "sha256": "56179e56b916199ef9707ba4cb8198daaa4e2a1b222d0ddce987493ad3cf5202"
   },
   "apfs_preroot_provider": {
     "version": 2,
-    "status": "pin-audit-pending",
+    "status": "source-bound-fail-closed-native-candidate",
     "patch": "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
-    "patch_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "patch_sha256": "10b945d63c650eb4051a9b128637c5307c8b8f146a0826ac9ce63bfc492b45d7",
     "bundle_id": "com.apple.filesystems.apfs",
     "load_allow_defer": false,
     "start_matching": "excluded",
