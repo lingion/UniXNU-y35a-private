@@ -73,7 +73,7 @@
 +#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
 +extern int native_y35a_resolve_apfs_volume(const char *, dev_t *, char *, size_t);
 +
-+static int
++int
 +native_y35a_mount_data_before_launchd(proc_t p, user_addr_t scratch)
 +{
 +	char dataUUID[64] = {0};
