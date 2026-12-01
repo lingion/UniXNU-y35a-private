@@ -32,6 +32,7 @@ class NativeSourcePinAuditTests(unittest.TestCase):
             root = Path(temp)
             patch = root / "patches/phase-a.patch"
             provider_patch = root / "patches/apfs-provider.patch"
+            data_mount_patch = root / "patches/data-mount.patch"
             verifier = root / "scripts/verify.py"
             provenance_path = root / "ci/provenance.json"
             manifest_path = root / "ci/manifest.json"
@@ -40,9 +41,11 @@ class NativeSourcePinAuditTests(unittest.TestCase):
                 directory.mkdir(parents=True, exist_ok=True)
             patch.write_text("phase-a-source\n")
             provider_patch.write_text("apfs-provider-source\n")
+            data_mount_patch.write_text("data-mount-source\n")
             verifier.write_text("static-verifier\n")
             patch_sha = hashlib.sha256(patch.read_bytes()).hexdigest()
             provider_patch_sha = hashlib.sha256(provider_patch.read_bytes()).hexdigest()
+            data_mount_patch_sha = hashlib.sha256(data_mount_patch.read_bytes()).hexdigest()
             verifier_sha = hashlib.sha256(verifier.read_bytes()).hexdigest()
             phase = {"status": "pin-audit-pending",
                      "patch": "patches/phase-a.patch", "patch_sha256": "0" * 64}
@@ -54,14 +57,26 @@ class NativeSourcePinAuditTests(unittest.TestCase):
                 "required_boot_argument": "y35a-apfs-root=1",
                 "failure_policy": "panic-before-root-selection",
             }
+            data_mount = {
+                "version": 1,
+                "status": "pin-audit-pending-source-candidate",
+                "patch": "patches/data-mount.patch",
+                "patch_sha256": "0" * 64,
+                "resolver_symbol": "_native_y35a_resolve_apfs_volume",
+                "mount_symbol": "_native_y35a_mount_data_before_launchd",
+                "mountpoint": "/private/var",
+                "failure_policy": "panic-before-launchd",
+            }
             pins = {
                 "source": {"commit": "xnu-pin"},
                 "patches": [
                     {"order": 0, "path": phase["patch"], "sha256": "0" * 64},
                     {"order": 1, "path": provider["patch"], "sha256": "0" * 64},
+                    {"order": 2, "path": data_mount["patch"], "sha256": "0" * 64},
                 ],
                 "phase_a_amfi": phase,
                 "apfs_preroot_provider": provider,
+                "data_mount": data_mount,
                 "static_verification": {"script": "scripts/verify.py", "sha256": "0" * 64},
             }
             provenance_path.write_text(json.dumps(pins, indent=2) + "\n")
@@ -71,9 +86,11 @@ class NativeSourcePinAuditTests(unittest.TestCase):
                 "patches": [
                     {"order": 0, "path": phase["patch"], "sha256": "0" * 64},
                     {"order": 1, "path": provider["patch"], "sha256": "0" * 64},
+                    {"order": 2, "path": data_mount["patch"], "sha256": "0" * 64},
                 ],
                 "phase_a_amfi": phase,
                 "apfs_preroot_provider": provider,
+                "data_mount": data_mount,
                 "static_verification": {"script": "scripts/verify.py", "sha256": "0" * 64},
             }
             manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -90,6 +107,10 @@ class NativeSourcePinAuditTests(unittest.TestCase):
                              "source-bound-fail-closed-native-candidate")
             self.assertEqual(report["expected_pins"]["apfs_preroot_provider_patch_sha256"],
                              provider_patch_sha)
+            self.assertEqual(report["expected_pins"]["data_mount_status"],
+                             "source-bound-native-candidate")
+            self.assertEqual(report["expected_pins"]["data_mount_patch_sha256"],
+                             data_mount_patch_sha)
             self.assertEqual(report["expected_pins"]["static_verifier_sha256"], verifier_sha)
             self.assertEqual(manifest_path.read_bytes(), original_manifest)
             self.assertEqual(provenance_path.read_bytes(), original_provenance)
@@ -102,12 +123,17 @@ class NativeSourcePinAuditTests(unittest.TestCase):
                 provider_contract = value["apfs_preroot_provider"]
                 provider_contract["status"] = "source-bound-fail-closed-native-candidate"
                 provider_contract["patch_sha256"] = provider_patch_sha
+                data_contract = value["data_mount"]
+                data_contract["status"] = "source-bound-native-candidate"
+                data_contract["patch_sha256"] = data_mount_patch_sha
                 value["static_verification"]["sha256"] = verifier_sha
                 for item in value["patches"]:
                     if item["path"] == phase["patch"]:
                         item["sha256"] = patch_sha
                     elif item["path"] == provider["patch"]:
                         item["sha256"] = provider_patch_sha
+                    elif item["path"] == data_mount["patch"]:
+                        item["sha256"] = data_mount_patch_sha
             provenance_path.write_text(json.dumps(pins, indent=2) + "\n")
             manifest["source_provenance_sha256"] = hashlib.sha256(
                 provenance_path.read_bytes()).hexdigest()
