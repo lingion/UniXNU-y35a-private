@@ -4414,3 +4414,30 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 **规则违规记录：** 审计执行体 #157 在只读审查时于本机执行了 `python3 tests/test_y35a_d2_d3_offline_driver_gate.py`（输出 `Ran 9 tests ... OK`），违反 GOAL.md 的 Actions-only 主机验证合同。该结论**不作为门禁证据**，已记入 lesson `L-2026-12-02-04`。
 
 **状态：** D1/D2/D3 仍 `NOT_MET`；`device_run_allowed=false`；无设备、TF、USB、fastboot、adb、串口或持久分区操作；本轮未运行任何本机 UniXNU build、link、apply-check 或测试。
+
+## 2026-12-02 21:19 CST — v2 patch 已入库；CI 首轮红于行尾空格，修复后双 workflow 绿
+
+**分支：** `codex/unixnu-ci-package-v2`，已推送，远端 HEAD `b6ec839`（本地与远端一致，工作树干净）。
+
+**本轮提交（均已在 GitHub Actions 验证）：**
+
+| 提交 | 内容 |
+| --- | --- |
+| `68bd1f9` | `test(ci): tighten D2 D3 gate coverage` — 按独立审计意见收紧 D2/D3 离线门禁：逐设备块解析、跨行 `verified_devices` 数组合并、行尾注释剥离、跨行表格行归属、按 `git ls-files` 扫描全部 tracked JSON；读取失败即报错，不允许空过 |
+| `dc3dfd9` | `feat(unixnu): add Data resolver v2 patch` — 新增 `patches/xnu/native-y35a-data-mount-v2.patch`（256 行），当前**不在任何构建链** |
+| `b26d20c` | `docs(unixnu): strip trailing whitespace from design docs` — 清除 8 个设计文档的行尾空格 |
+| `b6ec839` | `build(ci): watch design docs for package gate` — package workflow 的 paths 增加 `docs/design/**` |
+
+**v2 patch 相对 v1 的实质变化（已按独立审查意见修正）：**
+- resolver 改为 `serviceMatching("IOMedia")` + `IOPropertyMatch{UUID}` 直接匹配 GPT 分区 IOMedia，不再发布或读取 `boot-uuid-media`；局部变量沿用 `volume` 命名，使现行 CI 门禁的 10 条必需串继续匹配。
+- ownership 修正为 `matching->retain()` → `waitForService()` → 只释放原始构造引用一次；v1 的双重释放缺陷不复现。
+- 补丁头显式声明三条边界：boot 参数操作数是 `uuid_unparse()` 小写 8-4-4-4-12 形式的**分区 IOMedia UUID**（不是 APFS 卷 UUID）；**v5 mount 幂等合同未集成**，`/private/var` 已挂载时 `mount()` 返回 EBUSY 并在 launchd 前 panic；v1 与 v2 在同一链中互斥（同名符号重复定义）。
+- `mnt_devvp` 可能为 NULL、`dev_t` 粒度可能无法区分 System 与 Data 卷两条继承风险未闭合，补丁头已引用对应风险文档。
+
+**CI 结果（真实 run）：**
+- run `46889120905`（UniXNU validation，`dc3dfd9`）**失败**：失败步骤 `Check tracked text`，原因是新提交的 8 个设计文档存在行尾空格。属真实门禁命中，非工具故障。
+- run `46889562526`（UniXNU validation，`b26d20c`）**成功**。
+- run `46889120722`（Y35A CI RAM-boot package，`dc3dfd9`）**成功**：`Test package contracts` 步骤通过，说明新增的 resolver source contract 测试与 D2/D3 离线门禁测试已在 Actions 中真实执行并通过；`Resolve fallback v3 pins or apply the exact XNU source chain` 同样通过，v1 仍在链内且 exact-source apply 未受影响。
+- run `46889908351`（Y35A CI RAM-boot package，`b6ec839`）**成功**。
+
+**仍未闭合：** v2 patch 的 exact-source apply 与 build 仍需在 Actions 中执行；v5 幂等合同未集成；`mnt_devvp`/snapshot/Content 时序/runtime owner 仍 `UNVERIFIED`；D1/D2/D3 仍 `NOT_MET`；`device_run_allowed=false`，本轮无任何设备操作。
