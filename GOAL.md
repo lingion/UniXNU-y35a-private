@@ -1,6 +1,6 @@
 # UniXNU Y35A 主线执行合同
 
-版本 2026-11-26。本文只保存长期有效的使命、边界和执行规则。轮次、实验号、PID、镜像哈希、当前卡点和下一步只写入 `LIVE-TARGET.md`、`STATE.md` 与账本。
+版本 2026-11-27。本文只保存长期有效的使命、边界和执行规则。轮次、实验号、PID、镜像哈希、当前卡点和下一步只写入 `LIVE-TARGET.md`、`STATE.md` 与账本。
 
 ## 恢复和每轮开始
 
@@ -48,13 +48,15 @@ Phase A 只追求 D1 和 D2。允许的 stub、绕过和硬编码必须登记为
 - 设备锁 `/Volumes/Mobile/unixnu-research/UniXNU-y35a/.device.lock`
 - Xcode `/Applications/Xcode.app`
 
-同步策略：`https://github.com/lingion/UniXNU-y35a-private` 是当前同步仓库，Git remote 名为 `github`，并设置为默认 push 目标。用户明确要求该仓库维持 PUBLIC，并确认公开状态与派生产物风险；不得擅自改为 PRIVATE。代码、目标、SOP、skill、脚本、CI、实验合同和证据元数据持续同步到 GitHub。旧 `origin` 继续保留为参考源。移动硬盘只保存大体积源码缓存、run root、构建产物、设备备份和 raw。
+同步策略：`https://github.com/lingion/UniXNU-y35a-private` 是当前同步仓库，Git remote 名为 `github`，并设置为默认 push 目标。用户明确要求该仓库维持 PUBLIC，并确认公开状态与派生产物风险；不得擅自改为 PRIVATE。代码、目标、SOP、skill、脚本、CI、实验合同和证据元数据持续同步到 GitHub。旧 `origin` 继续保留为参考源。机械盘只用于源码缓存、输入快照、CI 下载产物、设备备份和 raw 的存储或暂存，不能作为构建目录。
 
-所有可复现的 UniXNU 编译、链接、主机验证、静态门禁、package/probe plan 和产物 hash closure 必须由 GitHub Actions 执行，结论以对应 CI run 的真实日志、退出状态和绑定产物为准。任何本机磁盘，包括内置盘、外置盘和移动机械盘，都不得运行 UniXNU 编译、链接或大规模构建。`/Volumes/Mobile/unixnu-research` 保存源码缓存、run root、CI 产物、设备备份和 raw；用户明确指出的现有输入可按精确路径只读核对并哈希，不得因此把整个卷视为缺失或从头重做。若卷报告 I/O 错误或正在扫描，只停止广域搜索和写入，保留已知路径并使用可读的精确文件或 Git/Actions 副本。真机 USB、设备锁以及不能上传 CI 的私有本地输入可留在本机，但不得据此启动本地构建。CI workflow 失败时先修 CI、输入闭包或记录明确阻塞原因，不能以本地编译替代。
+UniXNU 的所有编译、链接、主机验证、静态门禁、文档检查、package/probe 验证和产物哈希闭包一律只在 GitHub Actions 执行，不以是否可复现、磁盘类型或输入来源作为本机构建例外。结论以绑定精确提交 SHA 的 CI run、job 终态、日志、退出状态及哈希绑定产物为准。任何本机磁盘，包括内置盘、机械盘、SSD 和临时 staging 盘，都禁止运行 UniXNU 编译或链接。真机 USB、设备锁及 CI 无法访问的私有输入可留在本机，但不得触发本机构建。CI 失败或因账户额度、服务状态而无法启动时，修复 CI 或将目标状态标为 `WAITING_FOR_CI` 并记录 blocker；禁止退回本机编译。
 
-当前平台路线：UniXNU 构建和可复现验证只在 GitHub Actions 执行。TF/SD 启动路线优先于继续重复已失败的 RAM-only boot-args 候选。TF 路线必须同时保留 eMMC 回退，完成 sdhc2 协议、card-detect、GPT/APFS、root selection、回退路径和完整 artifact 闭包后才允许设备写卡或启动。
+用户明确指出的现有输入可按精确路径只读核对并哈希，不得因此把整个卷视为缺失或从头重做。若卷报告 I/O 错误或正在扫描，只停止广域搜索和写入，保留已知路径并使用可读的精确文件或 Git/Actions 副本。
 
-外置卷用于保存源码缓存、CI 输入快照、run roots、下载后的 CI 产物、设备备份和 raw。可复现构建及其临时构建目录、日志和产物由 CI runner 管理。参考仓库只读。主线只针对 Y35A，不能把其他设备或模拟器结果写成 Y35A 结论。
+当前平台路线：GitHub Actions 是所有 UniXNU 构建与可复现验证的唯一执行环境。TF/SD 启动路线优先于继续重复已失败的 RAM-only boot-args 候选。TF 路线必须同时保留 eMMC 回退，完成 sdhc2 协议、card-detect、GPT/APFS、root selection、回退路径和完整 artifact 闭包后才允许设备写卡或启动。
+
+外置卷用于保存源码缓存、CI 输入快照、run roots、下载后的 CI 产物、设备备份和 raw。构建临时目录、构建日志及构建产物由 GitHub Actions runner 和 artifact 存储管理。参考仓库只读。主线只针对 Y35A，不能把其他设备或模拟器结果写成 Y35A 结论。
 
 ## 设备授权和恢复边界
 
@@ -74,7 +76,7 @@ Phase A 只追求 D1 和 D2。允许的 stub、绕过和硬编码必须登记为
 2. `REFERENCE` 读取 `REFERENCES.md`，检索相关本地仓库，记录 `REF path:line commit` 或 `NONE-FOUND query scope`。
 3. `DESIGN` 写单一假设、变量、成功条件、失败条件、不可判定条件、次数、时间上限和回退方式。
 4. `SOURCE` 固定源树、commit、patch 链和每个 patch 的 SHA，执行精确源树 `git apply --check`。
-5. `BUILD` 只提交到 GitHub Actions 执行。CI run 必须绑定精确源树、输入 manifest、构建命令、provenance、退出状态和产物大小及 SHA-256。所有本机磁盘均禁止运行 UniXNU 编译或链接；CI 缺少输入或失败时修复 CI 或记录 blocker，不回退到本机构建。
+5. `BUILD` 只在 GitHub Actions 构建。run 必须绑定精确源树、输入 manifest、构建命令和 provenance；只有 job 成功、产物存在且大小与 SHA-256 已记录才算完成。CI 失败或不可用时保持 `WAITING_FOR_CI` 并修复 CI，不得在任何本机磁盘启动构建。
 6. `LINKED-GATE` 对实际链接产物反汇编和符号检查，确认顺序、调用契约、地址、owner、segment 和边界。
 7. `PACKAGE-GATE` 绑定 kernel、entry、container、DT、rootfs、trustcache、boot args 和 manifest 的完整哈希与来源类型。
 8. `PROBE-GATE` 绑定 regular/clear probe、manifest、物理地址、长度、清零窗口、transport 和负对照。
@@ -122,7 +124,7 @@ Adjudication gate 必须保存 raw、日志、runner summary、设备恢复状�
 
 主线程负责设备互斥、最终整合和关键路径。sub-agent 只做离线工作，每个任务必须有独立输入、输出文件、停止条件和禁止事项。
 
-以下情况至少派发一个 sub-agent。存在两个或更多互不依赖任务时，同时派发两个或三个。
+以下情况至少派发3个 sub-agent。存在两个或更多互不依赖任务时，同时派发5个-7个。（模型：GPT6.1terra、haiku5.5、DeepSeek为同一Provider 支持3并发 sensenova GLM hy4 只要还能用就支持多并发）
 
 - 搜索多个参考仓库或超过五个文件
 - 实验独立裁决或原始回读裁决
@@ -147,7 +149,7 @@ Adjudication gate 必须保存 raw、日志、runner summary、设备恢复状�
 
 ## 长时间运行、恢复和停止
 
-长构建、设备启动和等待操作可以继续运行。主线程每 30 至 60 秒读取真实进程和产物状态，并继续做不冲突的离线工作。进程存在不代表成功，必须以 provenance、退出码、产物和完整哈希确认。
+GitHub Actions 构建、设备启动和等待操作可以继续运行。主线程每 30 至 60 秒读取实际 Actions job、runner、产物状态和设备状态，并继续做不冲突的离线工作。进程存在不代表成功，必须以 provenance、退出码、产物和完整哈希确认。
 
 上下文压缩、会话恢复或异常退出后，第一步重新读取本文件、`LIVE-TARGET.md`、`STATE.md` 和账本末尾，再检查进程与锁。不能依据记忆中的轮次、PID、路径、阶段或下一步继续。
 

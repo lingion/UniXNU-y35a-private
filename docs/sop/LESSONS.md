@@ -1398,3 +1398,28 @@
 - 对应 gate：Actions 的 `Validate APFS pre-root source candidate` 与 fallback-v3 exact XNU source gate。
 - 是否自动化：否，属于流程约束。同类错误第二次出现，需在同一轮把“恢复先读 SOP 与 evidence-gate skill，禁止本机 apply-check 与 fetch”写入 `UNIXNU-EXECUTION-SOP.md` 开工清单和 skill 步骤 0，并在账本记录入口。该动作尚未完成。
 - 下一次触发：任何恢复会话、会话压缩后继续、或接手他人暂停的 worktree。
+
+## L-2026-12-02-02 Workflow paths 过滤器缺少其读取的目录
+
+- 现象：提交 `89a98edc` 只修改 `ci/` 下两个 JSON（native manifest 与 source provenance），`.github/workflows/unixnu-validation.yml` 的 push/pull_request paths 过滤器不含 `ci/**`，push 后 UniXNU validation 的 host-validation job（含 `Audit current fallback-v3 source pin values` pin 审计）没有被自动触发，只能手动 workflow_dispatch 补跑。
+- 根因：写 workflow 时按当时修改过的文件类型逐个枚举 paths（GOAL.md、docs/**、scripts/**、tests/**、patches/**），没有从该 workflow 每个步骤实际读取的文件集合反推过滤器；后续新增 `ci/**` 输入（native-build-manifest、native-source-provenance、ci/manifests 等）时只加了 workflow_dispatch 输入，没有同步加 paths。
+- 影响：source-bound 状态的 pin 审计、`Check tracked text`、evidence-contract 检查和 focused tests 在只改 `ci/**` 的 push 上全部静默缺失；错误状态只能靠人工记住 dispatch 才被发现。
+- 错误做法：新增一类被 workflow 读取的输入目录后不改 paths 过滤器，或假设"手动 dispatch 一次就行"。
+- 正确做法：workflow 的 push/pull_request paths 过滤器必须覆盖其步骤实际读取的全部目录（本例为 `ci/**`）；新增输入类型时同步更新过滤器；只改过滤器的提交本身也要能触发该 workflow（`.github/workflows/<自身>.yml` 已在列表内）。
+- 证据：commit `89a98edc` 只含 `ci/` 两个 JSON；该 push 未产生 UniXNU validation run，随后手动 workflow_dispatch 补跑 host-validation。
+- 对应 gate：`.github/workflows/unixnu-validation.yml` 的 push/pull_request paths 过滤器与 host-validation job。
+- 是否自动化：本次是手工修复，过滤器与步骤读取文件的一致性暂无契约测试；下次新增 workflow 输入目录时应同时核对 paths。
+- 下一次触发：任何 workflow 新增读取一类仓库文件，或修改其 paths 过滤器时。
+
+
+## L-2026-12-02-03 设计阶段未核验 IORegistry 属性是否有内核态 publisher 就依赖其值
+
+- 现象：Data resolver v1b 的 9 个 patch 全部假设 `boot-uuid-media` 在 launchd 之前已有有效值，但全树检索显示该属性只有读者、没有任何内核态写者（由用户态 diskarbitrationd 写入），resolver 在 launchd 前调用必返回 0 并触发 patch 自带 panic。此缺陷在 SOURCE/PACKAGE/PROBE 的字符串与 hash 门禁下全部不可见，直到独立审计做 C++ 语义检索才发现。
+- 根因：DESIGN 阶段只检索到"如何读取/比较该属性"的参考实现（IOFindBSDRoot 等读者），没有反向确认"谁在 resolver 实际运行的时间点之前写入了这个属性"；REFERENCE 步骤的检索范围止步于用法示例，没有覆盖属性生产者。
+- 影响：候选可能顺利通过 exact-source apply、字符串 verifier、甚至未来的链接与打包门禁，到真机运行时才因为前提条件不成立而必然失败——属于会被设备消耗掉才能发现的高代价缺陷类别。
+- 错误做法：只检索"怎么读/怎么判断"这个属性，不检索"这个属性在目标运行时间点之前是否真的会被写入、由谁写入"。
+- 正确做法：任何 resolver/mount 类 patch 在 DESIGN 阶段必须对其读取的每一个 IORegistry 属性或内核状态分别做两条独立检索：读者参考 REF 与写者/publisher 参考 REF；若目标运行时间点（本例为 pre-launchd）早于已知写者执行时机，必须先设计写者或替代数据源，否则整个候选在 SOURCE 阶段就应标记为设计不完整，不得进入 BUILD。
+- 证据：`docs/evidence/audit-data-resolver-v1b-20261202.md`；全树 grep `boot-uuid-media` 只命中 `IOKitBSDInit.cpp:214/479/575`，均为读。
+- 对应 gate：REFERENCE 阶段检索范围；未来需在 DESIGN 阶段模板中加入"写者/publisher REF 或 NONE-FOUND"必填字段。
+- 是否自动化：否，当前无自动化手段区分"属性有读者但无写者"；需要人工或下一轮 REFERENCE 检索约定覆盖。
+- 下一次触发：任何新 patch 读取一个它自己不写入的 IORegistry/内核态属性或状态时。

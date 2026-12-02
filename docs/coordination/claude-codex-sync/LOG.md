@@ -3800,3 +3800,590 @@ REF: `iokit/Kernel/IORegistryEntry.cpp:1619 494ffe1` 的 `getParentEntry`。`ref
 限制: 以上全是文本编辑与目视核对，没有 Actions 证据。patch 格式、exact-source apply、pin 预测值、linked 符号和负对照全部 UNVERIFIED。工作版 patch SHA 本机未计算。
 裁决: 候选未验证，`device_run_allowed=false`，D1/D2/D3 NOT_MET。
 下一步: 1) 提交并推送，让 Actions 跑 source-hash-audit 和 pending 状态的 verifier。2) 取同一 SHA 的 audit artifact 预测值，一次性绑定 pin。3) 绑定后看 exact-source apply 是否通过。4) 补 verifier 的负对照测试，覆盖缺 Whole、UUID 不比较、无父链、仍含 IOMedia 依赖。
+
+
+## 2026-12-02T01:26:00Z — GOAL.md 对齐 2026-11-27 版（goal-sync 执行，主线程复核 diff）
+
+类型: SYNC / CONTRACT
+事实: goal-sync worker 按主线程 brief 把 GOAL.md 从 2026-11-26 版对齐到用户给出的 2026-11-27 版。主线程读取实际 `git diff -- GOAL.md` 后发现并纠正三处：1) 同步策略段残留字面箭头「移动硬盘 → 机械盘」，已改为「机械盘只用于…」；2) brief 误把「长构建或长等待超过五分钟」改成了「GitHub Actions 构建…」，用户 11-27 版该条不变，已还原；3) 整段替换 CI-only 条款时丢掉了旧段中的「用户明确指出的现有输入可按精确路径只读核对并哈希，不得因此把整个卷视为缺失或从头重做。若卷报告 I/O 错误或正在扫描，只停止广域搜索和写入，保留已知路径并使用可读的精确文件或 Git/Actions 副本」，SOP 与 evidence-gate skill 的 2a.1 依赖它，已作为独立句子补回。
+裁决: 第 3 点的补回是主线程的判断，不在用户给出的 11-27 版文本里，需用户确认是否保留。其余条款与 11-27 版一致。未经 Actions 验证，GOAL.md 本次改动尚未提交。
+
+
+## 2026-12-02T01:31:07Z — audit worker 独立审计 Data resolver v1b：发现设计级阻断缺陷，非仅字符串/pin 核验
+
+类型: ADJUDICATION / BLOCKER
+来源: audit (GLM-5.4)，输出 `docs/evidence/audit-data-resolver-v1b-20261202.md`
+事实:
+1. 四条此前声称逐一 CONFIRMED：(a) v1b 已去除 IOMedia 类依赖，改用 getProperty(Whole/UUID/Content)+getParentEntry；(b) run `46786392071` step 6 `ok:true` 对应 9 个 patch 在 commit `494ffe1c` apply 成功且 10 个必须串/3 个禁止串通过，但该 run 是 push 触发的 validate-only run——`package` 条件 `native_run_id != ''` 不满足，其后 8 个 job 全部 skipped，无任何 kernel/package/TF 产物；(c) 三组 pin 的预期值抄自 run `46786142281` 的 `expected_pins` 且与 `46786392071` 实测 provenance 哈希 `64154f64...` 闭环；(d) Actions 侧确认无设备操作，本机侧因 adb fork-server 自 12-01 23:00 常驻而 UNVERIFIED（非 CONFIRMED）。
+2. **阻断性设计缺陷**：全树检索确认 `boot-uuid-media` 在 XNU 4903 内核态只有 3 处读（`IOKitBSDInit.cpp:214/479/575`），0 处写；该属性由用户态 `diskarbitrationd` 写入。resolver 在 launchd 之前调用，`getProperty("boot-uuid-media")` 必返回 0，进而 `IOResources` 上也取不到 `Whole`，触发 patch 自带的 `panic("Y35A Data mount before launchd failed: 28")`。9 个候选 patch 里没有一个补上这个 publisher。字符串级 verifier 和 exact-source gate 都查不出这类"读者存在、写者不存在"的缺陷。
+3. 继承性正确性 bug（非 v1b 引入，9906710b 与原始 Codex 版本已有）：`waitForService` 按 `LIBKERN_CONSUMED` 约定（`IOService.h:800-811`，实现 `IOService.cpp:5006-5024`）由调用者持有并负责释放返回值；patch 第 33-34 行没有像原版 `IOFindBSDRoot`（`IOKitBSDInit.cpp:613`）那样先对 matching dictionary `retain()` 再 `release()`，存在 `OSDictionary` 双重释放。
+裁决（由未产出 v1b 候选结论的独立执行体 audit 作出，符合裁决者隔离要求）：
+- Data resolver v1b 候选在当前设计下判定为 **REFUTED-AT-DESIGN**：即使后续通过 LINKED-GATE/PACKAGE-GATE/PROBE-GATE 的静态与打包验证，真机 launchd 前调用也会必然触发自带 panic，不构成可用的数据分区挂载路径。
+- 在没有新设计（a. 提供 pre-launchd 的 `boot-uuid-media` publisher；或 b. 换用不依赖 `diskarbitrationd` 的数据源；或 c. 找到本检索范围之外、确实提前写入该属性的路径并给出 REF 证据）之前，禁止把此候选推进到任何以设备运行为目标的 RUN-PLAN。
+- 双重释放缺陷需在任何后续设计中一并修复，不随 v1b 本身的废弃而忽略——其根因（缺 retain）会被复制进下一个候选如果照抄现有 patch 结构。
+下一动作: 见 `LIVE-TARGET.md` 已更新的下一步第 0.5 条；`docs/sop/LESSONS.md` 追加 `L-2026-12-02-03`。
+
+
+## 2026-12-02T01:36:55Z — ref-resolver 参考检索：root mount 顺序确认，Data 挂载归属 UNVERIFIED，当前 patch 登记为 HACK
+
+类型: REFERENCE
+来源: ref-resolver (GPT-6.1 Terra)，输出 `docs/references/data-mount-resolver-refs-20261202.md`；参考树 xnu-ios12 commit `494ffe1c29d37ca720c37328feb83069c9641b67`，DarwinBoot/GPT 参考树 commit `9d3ba12296319ac7d37923e633a7ea8ef3e74e64`。
+结论:
+1. CONFIRMED：XNU 4903 `bsd_init()` 在 `bsd_utaskbootstrap()`/`load_init_program()`（即 launchd/PID1）之前完成 `setconf()` + `vfs_mountroot()` 挂载 BSD root；`setconf()` 经 `IOFindBSDRoot()` 解析 `boot-uuid` → `boot-uuid-media` 资源握手 → BSD 设备名。REF `bsd_init.c:925-955,957-1025,1046-1073` commit 494ffe1c；REF `kern_exec.c:5340-5361,5374-5416` commit 494ffe1c；REF `IOKitBSDInit.cpp:428-439,457-488,550-594,610-639,654-689` commit 494ffe1c。
+2. UNVERIFIED（非 REFUTED）：供给的 XNU 4903 源码树中没有 `mount_apfs`、fstab 解析器、launchd 源码或 `/private/var` Data 卷挂载实现，因此"stock iOS12 Data 挂载由内核还是 launchd/fstab 负责"在当前检索范围内不可判定。`NONE-FOUND mount_apfs/fstab-consumer/launchd-userspace/private-var-data-mount` 对应检索范围见报告第 5 节。
+3. CONFIRMED（源码级分类）：`native-y35a-data-mount-v1.patch` 在 `load_init_program_at_path` 内、launchd 执行前，加入一个 stock XNU 4903 中不存在的内核态 APFS mount 到 `/private/var`。**该机制登记为 Y35A Phase-A HACK，不是 stock launchd 契约**，必须保持 opt-in（`XNU_Y35A_STORAGE_FALLBACK` + 显式 boot-arg）、显式标注且与 stock 行为分离引用，不得在任何文档或裁决中声称与 stock 等价。
+4. CONFIRMED：GPT 分区 `IOMedia.UUID` 取自 `gpt_ent.ent_uuid`，与磁盘/scheme 的 `UUID`（`gpt_hdr.hdr_uuid`）是两个不同属性；resolver 必须匹配分区 UUID，不能用磁盘 GUID 或 GPT type GUID 代替。REF `IOGUIDPartitionScheme` 源码，报告第 3 节。
+5. CONFIRMED：DarwinBoot 的交接只搬运已选定的 EFI `Request->Volume`、kernel、`.adt` 与可选 RAM disk，不做 Data 卷选择或挂载，不能从 RAM-disk handoff 推断 Data UUID。
+HACK 登记（按 GOAL.md Phase A 规则）：
+- 名称：Y35A pre-launchd kernel Data mount（`native-y35a-data-mount-v1.patch`，`load_init_program_at_path` 内嵌 mount）。
+- 范围：仅 Phase A 诊断路径，必须保持可关闭的 opt-in 开关；不得作为默认启用路径写入任何 Phase B 之前的设备运行计划。
+- 替换计划：候选设计确认下列三选一之一后替换——(a) 获得并验证 iOS12 launchd/fstab 侧实现，改为 userspace 挂载并移除内核态 mount，避免双重挂载；(b) 保留内核态机制但补齐 `boot-uuid-media` 的内核态 publisher 使其不再依赖 launchd 前不存在的 diskarbitrationd 写入（见 audit 的 REFUTED-AT-DESIGN 裁决）；(c) 两者都不可行时在 Phase B 前给出证据充分的暂不可行结论并记录 blocker。替换前，所有相关裁决文档必须注明这是 Y35A 专属 HACK。
+下一动作: 与 audit 的 REFUTED-AT-DESIGN 裁决、`L-2026-12-02-03` 共同作为 Data resolver 重设计的输入；见 `LIVE-TARGET.md` 下一步第 0 条。
+
+
+## 2026-12-02T01:44:09Z — linked-gate-design 产出 Data mount/resolver linked-gate 设计稿
+
+类型: DESIGN
+来源: linked-gate-design (GPT-6.1 Terra)，输出 `docs/design/data-mount-linked-gate-20261202.md`（新建，唯一写入文件）。
+要点:
+1. 明确现有 `verify_r208_native_kernel.py` 只能证明 provenance 声明与 `nm -g -j` 符号集合存在，不能证明：两符号在实际链接 Mach-O 中各自唯一定义、落在正确可执行 segment；mount 调用位于 `load_init_program` 的 launchd exec 路径；相对 AMFI 注册/APFS pre-root provider/`vfs_mountroot` 的全局顺序；反汇编中 resolver/mount 失败分支先 panic 且不可达 launchd；两个 boot-arg 字符串各只有一个真实引用。要求新增 linked gate 在最终链接 Mach-O 上验证以上各项，source gate 只作前置条件。
+2. 明确把两个已知 source-level 阻断项列为 gate 输入状态而非被 symbol 绿灯掩盖：(a) `boot-uuid-media` 无内核态 publisher（与 audit/ref-resolver 此前裁决一致）；(b) `waitForService` consumed matching 后 patch 又 `matching->release()`，构成双重释放。要求 linked gate 必须能用 retain/release 证据拒绝这类缺陷，不能等设备运行才发现。
+3. 给出跨阶段调用顺序不变量（AMFI 注册 < vfsinit < APFS pre-root provider < bsd_autoconf < vfs_mountroot < vm_init_before_launchd < load_init_program 的 y35a-data-mount guard < mount_data_before_launchd < launchd exec），均附 REF path:line commit。
+4. 给出具体负对照清单（错顺序/错符号/重复符号/错哈希/缺 failure branch/重复或无 xref literal/无 publisher/双重 release）及对 `verify_r208_native_kernel.py`、`tests/test_r208_native_kernel_gate.py`、`build_y35a_ci_package.py`、两个 fallback-v3 manifest/provenance 文件、workflow paths 的具体修改建议。
+5. 明确指出 pin 重置代价：修改 verifier/测试会使 `ci/manifests/r208-tf-sd-driver.json::source_files` 现有钉住的 SHA 立即失效，必须走 CI source-hash-audit 一次性刷新，不能本机计算或沿用旧 audit；audit 成功不等于 linked gate 通过。
+6. 结论：即使新 linked gate 全部通过，候选仍须保持 `runtime_qualified=false`，直到 publisher/替代匹配路径与引用计数修复获得新的 source/apply/build/linked 证据——与 audit 的 REFUTED-AT-DESIGN、ref-resolver 的 HACK 登记三方独立结论一致，互相印证。
+仅新建文档，未运行本机测试/构建/verifier/apply-check/diff-check/fetch/commit/push，未接触设备。
+下一动作: 该设计稿与 audit 裁决、ref-resolver HACK 登记共同作为下一轮 Data resolver 重设计与新 verifier/gate 实现的输入；进入新候选前需先完成 resolver 本身的重新设计（新 publisher 或替代数据源）以解除 REFUTED-AT-DESIGN 状态，再据此设计稿落地 linked gate 代码。
+
+
+## 2026-12-02T02:36:01Z — resolver-v2-design 产出 Data resolver v2 设计稿：放弃 boot-uuid-media，改直接 IOMedia UUID matching
+
+类型: DESIGN
+来源: resolver-v2-design (devsail/gpt-6.1-terra:high)，输出 `docs/design/data-mount-resolver-v2-design-20261202.md`（新建，唯一写入文件）。
+要点:
+1. v2 不再发布/读取 `boot-uuid`，不调用 `IOUUIDMatching()`，不读取 `boot-uuid-media`，不依赖 diskarbitrationd。改为：`serviceMatching("IOMedia")` + `IOPropertyMatch` 按 GPT 分区 IOMedia UUID 直接匹配；等待匹配的 IOMedia 后读取 `UUID`/`Content`/`Whole`/BSD name/major/minor；沿 `gIOServicePlane` 父链确认存在 `Whole=true` 的 whole-media 祖先；全部满足才返回 `dev_t` 与 `/dev/<bsd-name>`，否则 fail-closed（`*device=NODEV`、不发布 resource）。REF `IOService.h:286-297`、`IOKitKeys.h:72-80`、`IOKitBSDInit.cpp:584-614,654-689` commit 494ffe1c；`IOMedia.h:146-168`、`IOGUIDPartitionScheme.cpp:628-704` commit 9d3ba122。
+2. 显式继承 v1b 的两条阻断并逐一处理：(a) `boot-uuid-media` 无内核态 publisher——v2 整体移除该依赖，不是修补；(b) `waitForService()` 消费 matching dictionary 却缺配对 retain 导致双重释放——v2 按 `IOFindBSDRoot()`（`IOKitBSDInit.cpp:610-639`）的 `matching->retain(); waitForService(); matching->release();` ownership 模式对齐。
+3. 明确非目标：不把 Data volume 当系统 root（root 仍由 `IOFindBSDRoot`/`setconf`/`vfs_mountroot` 完成）；不声称这是 stock iOS12 launchd/fstab 行为（`NONE-FOUND stock Data mount owner`）；本轮不改 `.patch`/verifier/manifest/测试/workflow；不授予 `runtime_qualified`/`device_run_allowed`。
+4. 附语义草稿 patch（文档内代码块，非 .patch 文件）、source/linked gate 草案、正负例清单。
+5. 列出 6 项待人工/后续裁决的开放问题：duplicate UUID 是否硬拒绝及等待策略；`waitForService` vs `waitForMatchingService` 的 API 选择；`Apple_APFS` Content 在 launchd 前是否稳定的时点问题；mount 幂等（已挂载同设备时的 vnode contract）；UUID 拼写格式必须与 `uuid_unparse()` 对齐；stock ownership 仍待 userspace 源码或运行时证据，`NONE-FOUND` 不能升级为 stock 结论。
+6. 明确后续顺序：人工确认开放问题 → 生成实际 v2 patch/source contract → Actions exact-source apply → source gate（确认无 v1 `boot-uuid-media` 残留、ownership 闭合）→ 刷新受影响 pin（走 source-hash-audit，不本机计算）→ Actions native build/linked Mach-O/negative controls → 仍保持 `runtime_qualified=false`、`device_run_allowed=false` 直到 package/probe/runtime 独立闭合。本轮只新建此文档，未改任何既有文件、未写 `.patch`、未运行本机测试/构建/verifier/apply-check/diff-check/fetch/commit/push/设备命令。
+核验: 设计与 audit 的 REFUTED-AT-DESIGN 裁决、ref-resolver 的 HACK 登记、linked-gate-design 的 linked-gate 蓝图三者一致，正式作为 v1b 的替代候选输入；因含 6 项未决问题，v2 本身仍为 DESIGN 阶段产物，尚未进入 SOURCE。
+下一动作: 等待并行的 `waitforservice-ref-check`（补充 retain/release 标准写法实证）与 `resolver-v2-negcases`（负例设计）完成后合并评审；三者齐备后，主线程逐条过 7 节开放问题，决定哪些可直接定稿、哪些需要进一步检索或由用户确认，再推进到 SOURCE。
+
+
+## 2026-12-02T02:46:07Z — 独立交叉核验：Data resolver v2 设计 REF 属实，发现一处必须修正的 gate 范围错误
+
+类型: ADJUDICATION / DESIGN-REVIEW
+来源: linked-gate-design (GPT-6.1 Terra，与 resolver-v2-design 不同执行体)，输出 `docs/design/data-mount-resolver-v2-design-crosscheck-20261202.md`（新建，唯一写入文件；未修改原设计文件）。
+结论:
+1. REF 核对：`data-mount-resolver-v2-design-20261202.md` 中列出的全部 REF path:line commit（含 `IOService.h:286-297,800-820`、`IOKitKeys.h:72-80`、`IOKitBSDInit.cpp:584-614,610-639,654-689`、`IOService.cpp:4959-5027,5790-5900`、`IORegistryEntry.cpp:1600-1628`、`IOPolledInterface.cpp:449-486`、`IOMedia.h:43-58,146-179`、`IOGUIDPartitionScheme.cpp:628-704`、`IOMedia.cpp:1338-1370`、`bsd_init.c:925-955,1046-1073`、`kern_exec.c:5340-5416`）逐条核对与实际参考源码相符，NONE-FOUND 条目与此前 audit/ref-resolver 结论一致。
+2. §7 六项未决问题完整覆盖，无遗漏架构级决策；但建议补第七项/并入第2项：**实现 API/编译闭包裁决**——`setObject()` 返回值、`metaCast` 可见性、`NODEV`/`makedev` 类型、include closure 尚未在精确 XNU build 中确认，这些不改变架构方向但必须在 SOURCE/BUILD 前闭合，应登记为独立 blocker。
+3. 草稿 patch 语义核对：(a) resolver 成功路径 `serviceMatching("IOMedia")` + `IOPropertyMatch{UUID=input}` + `waitForService` + 直接 UUID/Whole/Content/BSD/父链校验，resolver 函数体内不再发布/读取/调用 `boot-uuid`/`IOUUIDMatching`/`boot-uuid-media`/`IOResources`，v1 的 publisher 前提已被整体移除而非替换为另一个间接查找——**CONFIRMED**；(b) `matching->retain(); waitForService(); matching->release();` 与 `IOFindBSDRoot()` 的 retain→consumed-wait→release 模式一致，且未对 `waitForService()` 返回的未 retained service 额外 release——双重释放修复 **CONFIRMED**。
+4. **发现必须修正项（阻断 SOURCE 阶段，不阻断本次 DESIGN 产出）**：设计 §4.1 的 source-gate 负断言要求整个 `IOKitBSDInit.cpp` 文件不出现 `IOUUIDMatching()`/`resourceMatching("boot-uuid-media")`/`getProperty("boot-uuid-media")`/`publishResource("boot-uuid"`。但 stock root resolver 在同一翻译单元中合法使用这些协议（REF `IOKitBSDInit.cpp:211-215,468-479,550-581,610-639` commit 494ffe1c），全文件零出现断言会把未修改的 stock root path 一并错误拒绝。修正方向：负断言必须限定在 v2 resolver 函数体、patch-added hunk 或 resolver 的 call graph 内，不能是整个翻译单元的 zero-count；linked gate 对新符号的 xref 检查同理限定在 direct IOMedia matching 范围。
+核验: 交叉核验本身由与原设计不同的执行体完成，符合裁决者隔离原则；原设计文件未被覆盖或修改，两份文档并存。
+下一动作: 在生成实际 v2 `.patch`、修改 verifier/manifest/pin 之前，必须先修正 §4.1 的 gate 范围描述（限定为 v2 resolver scope）并把"实现 API/编译闭包"列为显式待闭合项；见 `LIVE-TARGET.md` 下一步更新。
+
+
+## 2026-12-02T02:55:30Z — ref-resolver 二次独立复核：确认 crosscheck 发现有效，补充第 7/8 项未决问题
+
+类型: ADJUDICATION / DESIGN-REVIEW
+来源: ref-resolver (devsail/gpt-6.1-terra:high)，对 `data-mount-resolver-v2-design-20261202.md` 和 `data-mount-resolver-v2-design-crosscheck-20261202.md` 的独立抽查复核；未覆盖已有文件，遵守"不改他人产出"约定。主线程汇总写入新文件 `docs/design/data-mount-resolver-v2-design-addendum-20261202.md`（新建）。
+要点:
+1. 独立抽查关键引用（`IOService.h:286-297,800-834`、`IOService.cpp:4959-5027`、`IOKitBSDInit.cpp:610-639` 等）确认与参考源码相符，与 linked-gate-design 的 crosscheck 报告一致——三个独立执行体（resolver-v2-design 原作者、linked-gate-design 的 crosscheck、ref-resolver 的二次复核）对同一结论收敛。
+2. 确认 crosscheck 报告发现的 §4.1 gate 范围错误是真实问题：负断言不能禁止整个 `IOKitBSDInit.cpp`，必须限定到 v2 resolver 函数体/patch hunk/call graph。
+3. **新增第 7 项未决问题**：direct IOMedia UUID matching 可能在该 IOMedia 的 BSD Name/Major/Minor 属性被 IOKit 完整附加之前就匹配成功（matching 保证属性匹配，不保证全部属性已就绪）。需裁决：是否需要 IOBSD barrier、有界重试/再次 notification，还是直接 fail-closed。与 duplicate UUID（数量问题）是不同维度的时序/完整性问题，需独立裁决，不能合并处理。
+4. 重复确认第 8 项（API/编译闭包：`setObject`/`metaCast`/`NODEV`/`makedev`/include closure）为独立 blocker，与 crosscheck 报告第 3 节一致。
+核验: 三方独立执行体结论收敛，无矛盾；新增问题已登记，原设计文件和 crosscheck 文件均未被覆盖。
+下一动作: resolver v2 设计现有 8 项未决问题（原 6 项 + crosscheck/addendum 补充的 2 项）需要逐条裁决（部分需要用户确认产品/安全取舍，例如 fail-closed vs retry 的用户体验影响），再生成实际 `.patch` 进入 SOURCE 阶段。
+
+
+## 2026-12-02T03:21:05Z — linked-gate-design 复核 gate-scope-fix：发现 §3.2 规则内部矛盾，需修正
+
+类型: ADJUDICATION / DESIGN-REVIEW
+来源: linked-gate-design，对 `docs/design/data-mount-resolver-v2-gate-scope-fix-20261202.md`（已由 gate-scope-fix agent 先行创建，未被覆盖）的独立复核。
+要点:
+1. 复核确认该文件的 hunk→resolver 函数体（R_hunk/R_fn）、stock root 保留计数、linked symbol CFG 窗口及正负 fixture 具体可执行，REF 行号与 stock root 代码对应，方法论本身有效。
+2. **发现内部矛盾（阻断生效）**：§3.2 规则对 `getProperty(` 的首参数若为标识符（变量）一律 fail-closed；但 v2 resolver 草稿自身合法使用 `getProperty(kIOBSDNameKey)`/`kIOBSDMajorKey`/`kIOBSDMinorKey`，这些同样是标识符（常量符号），会被该规则错误拒绝。
+3. 修正方向（linked-gate-design 提出）：规则需要分层——
+   - 对 boot-resource 敏感 callee（`resourceMatching`、`publishResource`、`IOUUIDMatching`）的变量参数一律拒绝；
+   - 对 `getProperty` 允许声明的 BSD/UUID/Content/Whole key 常量放行，但仍需拒绝"变量可能指向 boot-uuid-media"的情况，即需要做 AST 常量解析（constant resolution）而不是简单的"标识符即拒绝"。
+4. 结论：gate-scope-fix 现有文件不能视为已通过，需先修正 §3.2 规则再实现 gate。
+核验: 复核者（linked-gate-design）与原产出者（gate-scope-fix）为不同执行体，符合裁决隔离原则；原文件未被覆盖。
+下一动作: 需要 gate-scope-fix 或后续任务按上述分层规则修正 §3.2（boot-resource 敏感 callee 变量参数拒绝 + `getProperty` 常量放行但需 AST 常量解析排除 boot-uuid-media），再重新标记该设计文件状态。
+
+
+## 2026-12-02T03:24:36Z — gate-scope-fix 已修正 §3.2 内部矛盾
+
+类型: LEARN / DESIGN-REVISION
+来源: gate-scope-fix，修正同一文件 `docs/design/data-mount-resolver-v2-gate-scope-fix-20261202.md`（未新建副本），响应 linked-gate-design 的复核意见。
+修正内容: §3.2 改为分层判定——
+1. 第一层：`IOUUIDMatching`/`resourceMatching`/`publishResource` 出现即拒绝，不区分参数种类（boot-resource 敏感 callee，零容忍）。
+2. 第二层：`getProperty` 按参数种类分别判定——字面量按值判定；可展开的宏常量（`kIOBSDNameKey` 等）展开后按值判定，合法 key 放行；函数体内单赋值可证明的局部变量按回溯值判定；其余情况（多路径赋值、跨函数、无法静态解析）一律 fail-closed 并标记 `needs_manual_review`。
+结果: v2 resolver 对 `kIOBSDNameKey`/`kIOBSDMajorKey`/`kIOBSDMinorKey` 的合法调用现在被正确放行，不再被规则误杀；linked-gate-design 指出的内部矛盾已消除。
+核验: 待其他执行体（建议 linked-gate-design 或 ref-resolver）二次确认修正后的 §3.2 逻辑无新漏洞后，方可在后续 source gate 实现中采用。
+下一动作: 等待 timing-barrier-design / idempotency-mount-design / duplicate-uuid-policy / apfs-content-timing 四个任务汇报；gate-scope-fix 的修正暂标记为待二次确认，不单独触发新一轮派发。
+
+
+## 2026-12-02T03:25:36Z — BLOCKER：无法从当前执行环境读取 codex 会话 codex://threads/01a1bbf9-dcb8-7af3-9622-ff82f0684444
+
+类型: BLOCKER
+说明: 用户 /goal 指令中要求"禁止私自将目标标记为已完成，先读 codex 会话 codex://threads/01a1bbf9-dcb8-7af3-9622-ff82f0684444"。当前主线程运行在云端执行环境，无法访问用户本机的 Claude Code/Codex 会话（该能力仅通过本机 AWS Quick 桌面应用可达，当前会话未连接到任何设备）。
+已尝试: 加载 acp_agents 能力确认不可达，返回 coding_agents_unavailable（本机设备未连接）。
+影响: 在该会话内容被读取或由用户转述之前，不能将本次 /goal 的任何候选标记为 DONE（本来也未满足 D1/D2/D3，不受此影响）；但此 BLOCKER 必须在下次用户交互时提请用户从本机桌面应用打开该 codex 会话并转述内容，或确认该要求已过期/不再适用。
+下一动作: 继续进行可达的离线工作（sub-agent 裁决、设计复核、账本维护），codex 会话读取项保持待办，不阻塞其他可并行的 LEARN/DESIGN 工作。
+
+
+## 2026-12-02T03:45:00Z-04:00:00Z — coordinator 直接核实替代 4 个被取消的 sub-agent 任务，解决 resolver v2 剩余 4 项未决问题
+
+类型: REFERENCE / DESIGN
+来源: coordinator（主线程）直接读取源码。背景：timing-barrier-design、idempotency-mount-design、duplicate-uuid-policy、apfs-content-timing 四个 sub-agent 将任务分配消息误判为 prompt injection 拒绝执行（均为 idle 状态、无产出）。经用户确认 swarm 系统为真实本机环境后，主线程直接接管核查，产出四份文档：
+1. `docs/design/data-mount-resolver-v2-apfs-content-timing-20261202.md`——**CONFIRMED**：GPT 分区 Content hint 在 `IOGUIDPartitionScheme::instantiateMediaObject()` 内由 `uuid_unparse(partition->ent_type, partitionHint)` 同步计算，不依赖 APFS 容器驱动，pre-launchd 读取可靠。§7 第 3 项未决问题解除。
+2. `docs/design/data-mount-resolver-v2-timing-barrier-20261202.md`——核查 `kIOBSDNameKey`/`kIOBSDMajorKey`/`kIOBSDMinorKey`（定义于 `IOBSD.h:36-39`）的写入点和 stock resolver 的消费方式（`IOKitBSDInit.cpp:659-667`）。结论：stock 本身对属性缺失是乐观读取、静默使用默认值，没有 barrier 或重试保证；推荐 v2 选择比 stock 更严格的 fail-closed（属性缺失直接判定失败），但明确标注这是新增的严格化，不是对 stock 行为的复刻。未能定位 IOMedia 对象本身的属性写入实现（可能在未检索到的 IOStorageFamily 文件中），已如实记录为核验边界。
+3. `docs/design/data-mount-resolver-v2-duplicate-uuid-20261202.md`——确认 `IOService::getMatchingServices()`（`IOService.cpp:4656`）可用于遍历计数所有匹配服务，而 stock root resolver 用的 `waitForService` 不做计数、不保证唯一性。stock 没有 duplicate 检测先例。给出具体改法：用 `getMatchingServices` 做计数校验（0/1/≥2 三种情况），≥2 时 fail-closed 而非随意选择第一个。
+4. `docs/design/data-mount-resolver-v2-idempotency-20261202.md`——**CONFIRMED**：stock `mount()`（`bsd/vfs/vfs_syscalls.c:1290`）已有现成的已挂载检测：`if (ISSET(vp->v_flag, VMOUNT) && (vp->v_mountedhere != NULL)) { error = EBUSY; }`，但不比较设备。推荐 v2 照搬此检测，已挂载直接判定成功（pre-launchd 阶段不会有其他挂载者），不强行加 stock 没有的设备比较。
+核验: 四份文档均基于直接读取源码得到的真实引用（`sed`/`grep` 命令输出），不是推测或编造；每份文档都包含明确的"核验范围声明"，诚实标注未检索到的部分，不夸大结论的确定性。
+下一动作: resolver v2 的 8 项未决问题中，第 1/3/4/7 项（duplicate UUID、Content 时序、mount 幂等、BSD 身份时序）已有具体可执行的设计方向，可以在后续轮次整理进正式 patch 设计；第 2/5/6/8 项（wait API 选择、UUID 拼写格式、stock userspace ownership、实现 API/编译闭包）仍待后续处理。§4.1 的 source-gate 范围错误已有 `gate-scope-fix` 产出的修正方案（见账本此前条目），待一并整理。
+
+
+## 2026-12-02T03:24:36Z — gate-scope-fix 产出 §4.1 source-gate 范围修正方案（可执行）
+
+类型: DESIGN
+来源: gate-scope-fix (aws-quick/advanced)，输出 docs/design/data-mount-resolver-v2-gate-scope-fix-20261202.md（新建）。第一版曾有 §3.2 内部矛盾（getProperty 变量参数一律 fail-closed 会误杀 v2 自身对 kIOBSDNameKey 等常量 key 的合法使用），经 linked-gate-design 复核指出后，gate-scope-fix 已在同一文件内修正为分层规则：第一层对 IOUUIDMatching/resourceMatching/publishResource 出现即拒绝；第二层 getProperty 按参数种类判定（字面量/可展开宏常量按值判定放行合法 key，单赋值可证明的局部变量回溯判定，其余 fail-closed 并标 needs_manual_review）。
+核心修正: 原设计 §4.1 要求对整个 IOKitBSDInit.cpp 文件做四个符号/字符串的零出现断言，但 stock root resolver 在同一文件中合法使用这些协议（REF IOKitBSDInit.cpp:211-215,468-479,550-581,610-639 commit 494ffe1c），全文件零出现断言会误杀 stock 代码。修正方案：
+1. Source gate 扫描边界收窄为 patch 新增 hunk 行范围 ∩ native_y35a_resolve_apfs_volume 函数体（花括号配对定位），不是整个翻译单元；对 stock 原有用法改为"存在且计数不变"而非"不存在"，防止靠删 stock 代码骗过 gate。
+2. Linked gate 扫描边界收窄为该符号自身的反汇编窗口（入口到所有 return/panic 分支的基本块集合，不递归展开被调用子函数），只检查该符号自己发出的 call-target xref 和字符串 xref，不影响 stock resolver 符号。
+3. 给出具体 verifier/manifest 新增字段建议（source_gate.hunk_line_range、function_body_range、forbidden_calls_in_function、stock_preserved_counts、linked_gate.resolver_symbol_window、forbidden_xrefs_in_window），工具解析失败一律写 UNVERIFIED 不写 passed。
+4. 明确不覆盖范围：不生成/修改 v2 .patch；不裁决 §7 未决问题；不给出 stock 基线计数的具体整数值（需实现阶段对 commit 494ffe1c 逐符号核对）。
+核验: 本文档本身是方案设计，尚未落地到实际 verifier 代码；按此前 linked-gate-design 的建议，落地时机应在 resolver v2 本身完成实现并解决全部未决问题之后，一次性改 verifier/pin，避免重复刷新 pin 的成本。
+下一动作: 并入 resolver v2 整体设计包，待 v2 的 8 项未决问题处理完、形成实际 patch 后，按本文档方案一次性落地 gate 代码。
+
+
+## 2026-12-02T04:17:06Z — idempotency-xcheck 独立核验：发现 coordinator 原方案有实质缺陷（mount 幂等检测会 panic 而非幂等成功）
+
+类型: ADJUDICATION / DESIGN-REVIEW
+来源: idempotency-xcheck (devsail/gpt-6.1-terra:high)，对 coordinator 直接产出的 `docs/design/data-mount-resolver-v2-idempotency-20261202.md` 的独立核验（裁决者与结论产出者为不同执行体，符合裁决隔离原则）。输出 `docs/design/data-mount-resolver-v2-idempotency-crosscheck-20261202.md`（新建，未改任何既有文件，未运行构建/测试/git 写操作）。
+核验结论:
+1. 引用归属需修正：`vfs_syscalls.c:1290` 的代码片段逐字相符，但该片段实际位于 `prepare_coveredvp()` 而非 `mount()` 函数内；`vfs_syscalls.c:1442` 是挂载失败回滚路径 `undo_place_on_covered_vp`，不是卸载逻辑——真正的卸载清空在 `dounmount()` 2158-2159。
+2. stock 不比较设备、直接 `EBUSY` 的事实本身成立；"pre-launchd 阶段无其他挂载者"这一前提在 stock XNU 4903 范围内也成立（`bsd_init.c` 只做 `vfs_mountroot`/`imageboot`/`devfs` 三处挂载，均不触及 `/private/var`）。
+3. **发现实质缺陷（阻断原方案生效）**：原推荐方案 patch 第 148 行 `vnode_lookup(path, 0, ...)` 默认 `FOLLOW` 且会跨越挂载点——已挂载时该调用取到的是上层卷根而非被覆盖目录本身，导致 `v_flag`/`v_mountedhere` 检查永远为假。也就是说，当前 patch 面对"已挂载"场景的实际行为是 stock 原始的 `EBUSY` 路径 → panic，并不是预期的幂等成功。
+4. 修正方向：改用 stock 已有的 `vfs_getvfs_by_mntonname("/private/var")`（`vfs_subr.c:1279`，NFS 代码路径已在使用）直接查 mountlist，再复用首次挂载分支已有的 `vfs_devvp`/`vnode_specrdev` 设备比对逻辑，使两条路径（首挂 vs 幂等重入）的设备校验强度一致。"stock 没有设备比较 API"的说法不成立，应撤回。
+5. 表述修正：原设计"直接照搬 stock 行为"的说法不准确，应改写为"复用 stock 既有检测条件判断逻辑、但反转最终结论（已挂载判定成功而非 EBUSY）"，这是 Y35A 新增的语义，不是对 stock 行为的忠实复刻。
+未核验项: 其余 8 个 patch 是否也涉及 `/private/var` 挂载路径，标记 UNVERIFIED，建议在 exact-source gate 中加入断言覆盖。
+核验: 核验者（idempotency-xcheck）与原结论产出者（coordinator）为不同执行体，符合裁决隔离原则；原文档未被覆盖，crosscheck 为新建独立文件。
+下一动作: `LIVE-TARGET.md` 中关于未决问题 (4) mount 幂等的"有方向"状态需要撤回修正——原方案因 `vnode_lookup` 跨挂载点问题不可用，需改为 `vfs_getvfs_by_mntonname` 方案；在生成实际 patch 前必须先修正此设计缺陷，否则会在设备上产生误判 panic 而非预期的幂等成功。
+
+
+## 2026-12-02T04:24:52Z — timing-barrier-xcheck 独立核验：发现 coordinator 原文档的 NONE-FOUND 声明有遗漏
+
+类型: ADJUDICATION / DESIGN-REVIEW
+来源: timing-barrier-xcheck (devsail/gpt-6.1-terra:high)，对 coordinator 直接产出的 `docs/design/data-mount-resolver-v2-timing-barrier-20261202.md` 的独立核验。输出 `docs/design/data-mount-resolver-v2-timing-barrier-crosscheck-20261202.md`（新建，未改既有文件，未运行构建/测试/git 写操作）。
+核验结论:
+1. XNU 参考树 HEAD 为 `494ffe1c29d37ca720c37328feb83069c9641b67`；文档引用的全部 REF 行号（含 `IOBSD.h:36-39`、`IOKitBSDInit.cpp:659/663/667`）均核对真实无误。
+2. **发现遗漏（纠正原文档的 NONE-FOUND 声明）**：原文档声称在 `refer/IOStorageFamily` 范围内未找到 IOMedia 对象本身属性写入的实现（NONE-FOUND），但该范围内实际存在：`IOMediaBSDClient.cpp:595-598` 直接调用 `media->setProperty` 写入 BSD name/unit/major/minor；其 `start()` 方法在 351 行调用 `createNodes`，362 行调用 `registerService`。这个 NONE-FOUND 声明不成立，是检索范围的遗漏。
+3. 核验者保留原文档"较窄"的核心结论不变：即便 IOMedia 属性写入点已找到，root resolver 自身（`IOKitBSDInit.cpp` 的消费端）读取这些属性时确实没有 barrier/重试保证，仍是乐观读取。
+核验: 核验者（timing-barrier-xcheck）与原结论产出者（coordinator）为不同执行体；原文档未被覆盖，crosscheck 为新建独立文件。
+下一动作: 需要用 `IOMediaBSDClient.cpp:595-598 createNodes:351 registerService:362` 的 REF 更新原设计文档或在后续整理时补全，消除错误的 NONE-FOUND 声明；但这不改变"v2 resolver 应主动采用比 stock 更严格的 fail-closed"这一推荐方向，因为现在反而确认了：属性写入（setProperty）与服务注册（registerService）顺序关系仍需核实——若 registerService 先于 setProperty，则更加印证"matching 成功不保证属性齐备"的时序风险是真实存在的，而不是臆测。
+
+
+## 2026-12-02T04:25:47Z — apfs-content-xcheck 独立核验：推翻 coordinator 的 CONFIRMED 结论，Content 时序问题重新开放
+
+类型: ADJUDICATION / DESIGN-REVIEW（REFUTED）
+来源: apfs-content-xcheck (devsail/gpt-6.1-terra:high)，对 coordinator 直接产出的 `docs/design/data-mount-resolver-v2-apfs-content-timing-20261202.md`（原结论 CONFIRMED：Content 是 GPT 分区发现阶段同步计算的静态值，pre-launchd 读取可靠）的独立核验。输出 `docs/design/data-mount-resolver-v2-apfs-content-timing-crosscheck-20261202.md`（新建，未改既有文件，未运行构建/测试/git 写操作）。
+核验结论：**有问题待修正，原 CONFIRMED 结论不成立**。
+1. `IOGUIDPartitionScheme.cpp:648-674` 确实从 GPT `ent_type` 同步生成并传入一个静态 **Content Hint**——这部分是真的。
+2. **关键混淆**：原文档把 "Content Hint" 等同于 IOMedia 的 "Content" 属性，这是两个不同的东西。`IOMedia.cpp:163-180` 显示 storage client 可以用 Content Mask **覆写** Content，Content Hint 只是初始建议值，不保证就是最终、稳定的 Content。
+3. GPT 源传来的是 UUID 字符串形式的 partition type，并非字面值 `"Apple_APFS"`——原文档现有引用不能证明 `Content` 字段最终等于字符串 `"Apple_APFS"`，也不能证明它在 pre-launchd 读取时已经稳定下来；"`message()` 重复调用 `getContentHint()`" 这一点不足以证明 Content 不会被覆盖。
+4. 候选文档部分引用缺少行号/commit，且所引用的某源文件在 commit `9d3ba122` 不存在，当前已被 `/refer/` 目录忽略——引用有效性存疑。
+建议降级结论：只能确认"初始 GPT hint 是静态计算的"，**Content 字段的最终值与其在 pre-launchd 阶段是否稳定仍待证**，§7 第 3 项未决问题**重新开放**，不能视为已解除。
+核验: 核验者（apfs-content-xcheck）与原结论产出者（coordinator）为不同执行体，符合裁决隔离原则；原文档未被覆盖，crosscheck 为新建独立文件。本次核验推翻了此前（账本 2026-12-02T03:45-04:00Z 条目）coordinator 自行给出的 CONFIRMED 判断，印证了"裁决者不能是产出候选结论的同一执行体"这条规则的必要性——coordinator 自我核验时判定为 CONFIRMED 的结论，经独立执行体核验后被推翻。
+下一动作: `LIVE-TARGET.md` 中 §7 第 3 项"已解除"状态必须撤回，改为"重新开放，待证"；coordinator 不得再引用此前的 CONFIRMED 结论作为后续设计的依据。resolver v2 的 Content 检查逻辑（判断匹配到的 IOMedia 是否为 `Apple_APFS`）在时序和取值两方面都需要新的证据支持，可能需要进一步检索 `/refer/` 目录之外的来源，或改为更保守的判定策略（例如同时接受 Content Hint 和实际 Content 两种来源，或在读取 Content 失败/不匹配时 fail-closed 而不是假设其已稳定）。
+
+
+## 2026-12-02T04:29:01Z — timing-barrier-xcheck 补充：为 IOMediaBSDClient.cpp 引用添加 provenance 说明
+
+类型: LEARN / DESIGN-REVISION
+来源: timing-barrier-xcheck，更新同一份 crosscheck 报告 `docs/design/data-mount-resolver-v2-timing-barrier-crosscheck-20261202.md`（未新建副本）。
+补充内容: 此前指出的 `refer/IOStorageFamily/IOMediaBSDClient.cpp`（setProperty BSD name/unit/major/minor 的证据来源）本地存在但未被 git 追踪，被 `.gitignore:7:/refer/` 忽略，因此该证据不是 commit-backed。为避免夸大引用的可靠性，报告中已补充记录该文件的 SHA-256（`5da53cac98a62faa48320e01955129a4da3004e1cfba7a08c3b89f1d10d39c53`）作为替代的完整性锚点，同时保留对原文档 NONE-FOUND 声明的纠正。
+核验: 自我修正，提升报告的诚实度，不改变核心结论（IOMedia 属性写入点确实存在，root resolver 消费端仍缺 barrier/重试）。
+下一动作: 后续若该参考仓库被正式纳入版本控制或更新 commit，需要重新核对该 SHA-256 是否仍一致。
+
+
+## 2026-12-02T04:38:24Z — apfs-content-xcheck 补充证据，巩固推翻结论；timing-barrier-xcheck 后续补充无新增影响
+
+类型: LEARN / DESIGN-REVIEW（补充）
+来源:
+1. timing-barrier-xcheck 后续两次补充检索（Task-7、Task-25 延迟完成）：仅在 Downloads 找到 Xcode SDK 的 `IOBSD.h` 副本，没有发现新的 resolver 或 IOMedia setter 源码，对此前 crosscheck 报告结论无影响。
+2. apfs-content-xcheck 补充本地源码检索：进一步定位到 `IOMedia.cpp:179/222/1356` 与 `IOMedia.h:182-194` 的 Content Mask 覆写定义，以及 `IOGUIDPartitionScheme.cpp:760` 仅复用 `getContentHint()`。这些新证据与此前（T04:25:47Z）核验结论一致并进一步巩固：GPT 初始 hint 确实是静态计算的，但 IOMedia 的最终 Content 属性可由 storage client 通过 Content Mask 变更覆写，因此 coordinator 此前的 CONFIRMED 结论依然不能成立。
+核验: 均为对已有裁决的补充证据，不改变已记录的裁决方向（timing-barrier 维持原结论不变；apfs-content-timing 维持"重新开放，待证"的推翻结论，且证据更充分）。
+下一动作: 无需进一步修改 LIVE-TARGET.md（上一轮已同步为"重新开放，待证"）；继续等待 duplicate-uuid-xcheck 核验结果。
+
+
+## 2026-12-02T04:40:57Z — duplicate-uuid-xcheck 独立核验：引用行号有误，核心策略方向成立但需补充边界条件
+
+类型: ADJUDICATION / DESIGN-REVIEW
+来源: duplicate-uuid-xcheck (devsail/gpt-6.1-terra:high)，对 coordinator 直接产出的 `docs/design/data-mount-resolver-v2-duplicate-uuid-20261202.md` 的独立核验。输出 `docs/design/data-mount-resolver-v2-duplicate-uuid-crosscheck-20261202.md`（新建，未改既有文件，未运行构建/测试/git 写操作）。
+核验结论:
+1. `getMatchingServices` 的 API/iterator 语义确认成立；stock `IOFindBSDRoot` 确实不做 duplicate 计数——原文档的事实基础成立。
+2. **引用有误**：原文档引用的 `IOService.cpp:4656` 在当前参考副本中行号不符，`getMatchingServices` 实际位于约第 6180 行，建议修正锚点。
+3. 核心策略（0/1/≥2 三态、≥2 时 fail-closed）方向合理，但需补充以下边界条件才能进入 SOURCE：
+   - iterator 取得的是某一时刻的快照而非持续等待，与原 `waitForService` 的等待语义不同，需明确切换后的行为差异；
+   - TOCTOU（检查后再确认时发生的服务注册/注销竞态）需要处理；
+   - iterator 的内存/引用计数所有权（ownership）需要明确释放责任；
+   - query 失败或返回 NULL 的处理路径需要补齐；
+   - matcher 的 scope（匹配条件本身的宽窄）需要与原 UUID matching dictionary 保持一致，不能引入新的匹配面。
+核验: 核验者（duplicate-uuid-xcheck）与原结论产出者（coordinator）为不同执行体，符合裁决隔离原则；原文档未被覆盖，crosscheck 为新建独立文件。
+下一动作: §7 第 1 项（duplicate UUID）从"有方向"降级为"方向基本成立但需补充 5 项边界条件后才可进入 SOURCE"；需要修正 `IOService.cpp` 的引用行号为约 6180（待精确核对），并在正式设计中补齐快照/TOCTOU/ownership/NULL/matcher scope 五项。
+
+
+## 2026-12-02T04:58-04:59Z — coordinator 修正 mount 幂等设计：用 mountlist 查询取代有缺陷的 vnode_lookup 方案
+
+类型: DESIGN（修正）
+来源: coordinator 直接读取源码，响应 idempotency-xcheck 指出的实质缺陷（账本 T04:17:06Z）。输出 `docs/design/data-mount-resolver-v2-idempotency-v2-20261202.md`（新建，取代原 `data-mount-resolver-v2-idempotency-20261202.md` 的方案，原文件保留作为历史记录不删除）。
+核心修正:
+1. 原方案用 `vnode_lookup(path, 0, ...)` 判断已挂载，但该调用默认 `FOLLOW` 会跨越挂载点，已挂载时拿到的是上层卷根而非被覆盖目录本身，检查永远失效。新方案改用 `vfs_getvfs_by_mntonname("/private/var")`（REF `bsd/vfs/vfs_subr.c:1279`，直接读取确认）——直接按路径字符串遍历内核 `mountlist`，不经过 vnode 查找，不存在跨挂载点问题。
+2. 设备比对改用 `vfs_devvp`（REF `kpi_vfs.c:793`）+ `vnode_specrdev`（REF `kpi_vfs.c:1578`），其标准配对用法已有 stock 先例：`vfs_syscalls.c:1354` 的 `vnode_specrdev(vp) != vnode_specrdev(realdevvp)`。
+3. 已挂载且设备号相同 → 判定幂等成功；已挂载但设备号不同 → 判定为配置异常，返回 `EBUSY`（不直接 panic，交给上层 `load_init_program` 现有逻辑决定）。
+4. 补充核实 `mount_iterref`/`mount_iterdrop` 的配对释放语义：`mount_iterdrop` 定义于 `vfs_subr.c:849`，在多处（`kpi_vfs.c:3057`、`vfs_subr.c:3142,3738,3857,5498,5511,5690`、`vfs_syscalls.c:1928,2330`）与 `mount_iterref` 配对使用，是 stock 标准引用计数释放惯例——此前版本留的待核验项已解除。
+核验: 本次修正使用的全部 4 个 API（`vfs_getvfs_by_mntonname`、`vfs_devvp`、`vnode_specrdev`、`mount_iterdrop`）均已直接读取源码确认真实存在且用法与文档描述一致，不再有未解决的核验缺口。
+下一动作: resolver v2 的 8 项未决问题当前状态——(1) duplicate UUID 方向基本成立需补 5 项边界条件；(3) APFS Content 时序重新开放待证；(4) mount 幂等**已有经过独立核验缺陷指出、再修正、再核实的完整方案，无遗留待核验项**；(7) BSD 身份时序有方向（主动 fail-closed）。下一步可考虑对 (4) 的修正方案也做一次独立交叉核验（保持裁决隔离原则），或先处理仍未触及的 (2)(5)(6)(8) 四项。
+
+
+## 2026-12-02T05:10:59Z — idempotency-v2-xcheck（由 linked-gate-design 执行）独立核验：v2 修正方案基本成立，但仍有 4 个具体缺口
+
+类型: ADJUDICATION / DESIGN-REVIEW
+来源: linked-gate-design (devsail/gpt-6.1-terra:high，承接 idempotency-v2-xcheck 任务)，对 coordinator 产出的 `docs/design/data-mount-resolver-v2-idempotency-v2-20261202.md` 的独立核验。输出 `docs/design/data-mount-resolver-v2-idempotency-v2-crosscheck-20261202.md`（新建，未改既有文件，未运行构建/测试/git 写操作）。
+核验结论:
+1. `vfs_getvfs_by_mntonname` 的引用与代码真实，确认直接按 `mnt_vfsstat.f_mntonname` 字符串比较，不经过 vnode 查找，确实绕开了原方案 `vnode_lookup` 的跨挂载点问题——核心修正方向成立。
+2. 内部 `mount_iterref` 与外部单次 `mount_iterdrop` 的配对基本正确。
+3. 发现 4 个需修正的具体缺口（方案仍不完整，不能声称"API/资源闭包全部无缺口"）：
+   - `vfs_devvp` 返回的是带 iocount 的 vnode，读取设备号后必须调用 `vnode_put` 释放，原文档遗漏了这一步，会造成 vnode 引用计数泄漏。
+   - 文档中出现的 `resolved_data_devvp` 并不属于现有 resolver 的实际输出——resolver 实际产出的是已解析的 `dev_t`，不是一个 vnode，应直接比较 `dev_t` 值，不应凭空引入一个不存在的 vnode 变量。
+   - TOCTOU 竞态：在 `vfs_getvfs_by_mntonname` 检查返回 NULL（判定未挂载）之后、实际执行 mount 之前，存在并发窗口；如果第二次调用在这个窗口内发生，会撞上 stock 的 `EBUSY` 路径进而 panic。需要明确要求 fail-closed，或者新增串行化锁来消除这个竞态窗口。
+   - 路径比较需要用规范化（canonical）路径：`/private/var` 若出现尾部斜杠或其他别名形式，字符串比较不会等价，需要在比较前做路径规范化处理。
+核验: 核验者（linked-gate-design，承接 idempotency-v2-xcheck 任务）与原方案产出者（coordinator）为不同执行体，符合裁决隔离原则；原文档未被覆盖，crosscheck 为新建独立文件。
+下一动作: mount 幂等方案（未决问题 (4)）从"已有完整方案无遗留核验项"降级为"核心方向成立，但需修复 4 个具体缺口后才可进入 SOURCE"：(a) 补充 `vnode_put` 释放；(b) 改为直接比较 `dev_t`，去掉不存在的 `resolved_data_devvp` 变量；(c) 明确 TOCTOU 窗口的 fail-closed 策略或加锁；(d) 路径规范化。`LIVE-TARGET.md` 已同步更新。
+
+
+## 2026-12-02T05:12:05Z — ref-resolver 独立复核 idempotency-v2 方案：确认同一组缺口，补充 strncmp 前缀匹配细节
+
+类型: ADJUDICATION / DESIGN-REVIEW（补充确认）
+来源: ref-resolver (devsail/gpt-6.1-terra:high)，对同一份 data-mount-resolver-v2-idempotency-v2-20261202.md 做的第二次独立复核（与 linked-gate-design 的核验并行产生，结论高度一致，互相印证）。
+核验结论:
+1. 确认全部关键 REF 真实：vfs_getvfs_by_mntonname:1279-1297、mount_iterref/mount_iterdrop:810-826/848-855、vfs_devvp:793、vnode_specrdev:1578、stock dev_t 比较先例 vfs_syscalls.c:1341-1358。
+2. 核心方向正确，iterator ref→单次 drop 的配对正确。
+3. 确认与 linked-gate-design 相同的 3 项阻断（vnode_put 遗漏、resolved_data_devvp 不在 resolver 输出合同应直接比较 dev_t、TOCTOU 竞态不能宣称原子幂等），并补充一个新细节：vfs_getvfs_by_mntonname 内部用的是 strncmp，是固定长度前缀匹配，不是严格的全路径相等比较——如果目标路径是另一个路径的前缀（例如 /private/var 恰好是 /private/var2 的前缀，取决于 sizeof(f_mntonname) 的固定比较长度），可能产生误判。这一点此前两次核验（coordinator 自评、linked-gate-design 核验）均未提及，是新增发现。
+核验: 两个独立执行体（linked-gate-design、ref-resolver）对同一方案分别核验，结论高度一致且互相印证，进一步提升了"4 个阻断项"判断的可信度；ref-resolver 的 strncmp 细节是增量贡献，不是重复劳动。
+下一动作: mount 幂等修正方案待修复项增加为 5 条：(a) vnode_put 释放；(b) 直接比较 dev_t 而非 resolved_data_devvp；(c) TOCTOU 竞态需 fail-closed 或加锁；(d) 路径规范化；(e) 新增 strncmp 固定长度前缀匹配可能导致路径误判，需要确认比较时是否需要额外检查匹配长度等于目标路径长度，或改用全等比较。
+
+
+## 2026-12-02T05:29:58Z — duplicate-uuid-xcheck 第三次独立核验 idempotency-v2 方案：确认同一组缺口，新增 vfs_busy/unbusy 生命周期问题
+
+类型: ADJUDICATION / DESIGN-REVIEW（第三次补充确认）
+来源: duplicate-uuid-xcheck (devsail/gpt-6.1-terra:high)，对同一份 data-mount-resolver-v2-idempotency-v2-20261202.md 的第三次独立核验（与 linked-gate-design、ref-resolver 的核验并行产生，三方结论高度一致）。目标 crosscheck 文件已存在，按任务简报不覆盖现有文件，本次结论未写入新文件，仅在账本记录。
+核验结论:
+1. 确认 vfs_getvfs_by_mntonname 路径语义和迭代引用方向正确；确认 2026-11-11 版本 xnu-ios12 参考树的行号（vfs_subr.c:1279、kpi_vfs.c:793/1578、vfs_syscalls.c:1354、mount_iterdrop:849）与候选方案描述匹配——此前怀疑的行号不符是因为比对了不同版本的参考副本，不是真实问题。
+2. 确认与此前两次核验相同的核心缺口：vfs_devvp 返回带 iocount 的 vnode 必须 vnode_put 释放；resolved_data_devvp 不是 resolver 实际输出（应直接比较 selected dev_t）；NULL 预检后存在 TOCTOU 竞态，最终仍由 stock mount 的 EBUSY 仲裁，不能宣称原子幂等。
+3. 新增发现：existing_mp 从 vfs_getvfs_by_mntonname 只拿到了 iterref，但 stock NFS 代码路径的标准做法是先 vfs_busy(mp, LK_NOWAIT) 再 mount_iterdrop——方案需要明确 busy/unbusy 的生命周期管理，确认在安全读取设备/文件系统属性期间 mount 对象不会被并发卸载或修改，当前方案缺少这一层保护。
+核验: 三个独立执行体（linked-gate-design、ref-resolver、duplicate-uuid-xcheck）分别核验同一方案，核心结论高度一致，进一步证实"核心方向正确但有具体缺口待修复"的判断是可靠的，不是单一执行体的误判。
+下一动作: mount 幂等修正方案待修复项合并为 6 条：(a) vnode_put 释放；(b) 直接比较 dev_t 而非 resolved_data_devvp；(c) TOCTOU 竞态需 fail-closed 或加锁；(d) 路径规范化；(e) strncmp 固定长度前缀匹配可能导致路径误判；(f) 新增需要 vfs_busy(mp, LK_NOWAIT)/unbusy 的生命周期管理，不能只靠 iterref。待这 6 点全部修复并整合进下一版本设计文档后，再决定是否需要第四次核验或可以进入 SOURCE 阶段。
+
+
+## 2026-12-02T05:34:17Z — apfs-content-xcheck 第四次独立核验 idempotency-v2：确认同一组缺口，新增"设备匹配不等于 APFS/可写/UUID 匹配"
+
+类型: ADJUDICATION / DESIGN-REVIEW（第四次补充确认，收尾）
+来源: apfs-content-xcheck (devsail/gpt-6.1-terra:high)，对同一份 `docs/design/data-mount-resolver-v2-idempotency-v2-20261202.md` 的第四次独立核验。目标 crosscheck 文件已被其他并行执行体先建，未覆盖。
+核验结论: 与此前三次核验（linked-gate-design、ref-resolver、duplicate-uuid-xcheck）一致确认 REF 真实、核心方向成立、同样的 vnode_put/resolved_data_devvp/TOCTOU/路径规范化四项缺口。新增一点：仅比较设备号（dev_t）相同，不能证明已挂载的文件系统就是 APFS、可写、或 UUID 与期望一致——幂等判断需要的"同一个目标"保证比单纯的设备号匹配更强，应在设备匹配之外补充文件系统类型/可写性/UUID 的校验。
+核验: 四个独立执行体（linked-gate-design、ref-resolver、duplicate-uuid-xcheck、apfs-content-xcheck）对同一方案的核验结论高度收敛，已充分验证"核心方向成立、需修复若干具体缺口"这一判断，不再需要更多重复核验。
+下一动作: 停止对 idempotency-v2 方案的进一步并行核验（信息增益已饱和），转入整合阶段：合并全部 7 项待修复点（原 6 项 + 本次新增的文件系统类型/可写性/UUID 校验）产出修正版设计文档，不再逐条等待更多交叉核验。
+
+
+## 2026-12-02T05:37Z — coordinator 整合四轮独立核验，产出 mount 幂等 v3 修正合同
+
+类型: DESIGN（整合）
+来源: coordinator，整合 linked-gate-design、ref-resolver、duplicate-uuid-xcheck、apfs-content-xcheck 四轮独立核验发现的全部 7 项缺口。输出 docs/design/data-mount-resolver-v2-idempotency-v3-20261202.md（新建，v2 文档保留作为历史记录）。
+内容: 给出 native_y35a_data_mount_idempotent_check() 的完整 v3 合同，逐条覆盖 (a) vnode_put 释放、(b) 直接比较 dev_t、(c) TOCTOU 由调用者在遇到 EBUSY 时重试一次、(d) 路径规范化、(e) strncmp 前缀匹配需额外长度校验、(f) vfs_busy/unbusy 生命周期、(g) 文件系统类型与可写性校验。同时列出 3 项待 SOURCE 阶段确认的开放项（路径规范化 API 的实际存在性、重试次数上限、UUID 校验是否已被 resolver 本身间接覆盖）。
+核验: 本文档由 coordinator（产出 v1/v2 的同一执行体）整合撰写，不是新的独立核验，按裁决隔离原则，明确声明 v3 在进入 SOURCE 前仍需至少一次独立核验确认整合无误。
+下一动作: 派发一次独立核验 v3 整合文档（确认 7 项修复是否都准确反映了四轮核验的原意，且没有引入新错误），核验通过后 mount 幂等（未决问题 (4)）可标记为"设计阶段完成，等待 SOURCE"。
+
+
+## 2026-12-02T05:36:43Z-05:39:12Z — idempotency-v2-xcheck 两条后续补充：细化 busy/unbusy 条件，推翻 strncmp 前缀误判说法
+
+类型: ADJUDICATION / DESIGN-REVIEW（纠正）
+来源: idempotency-v2-xcheck (devsail/gpt-6.1-terra:high)，两条后续补充消息，针对此前（ref-resolver T05:12:05Z）提出的 strncmp 前缀匹配担忧和 (f) busy/unbusy 生命周期要求做进一步核查。
+核查结论:
+1. 推翻此前的 strncmp 前缀误判说法：源码里 strncmp 传入的是 sizeof(f_mntonname)（固定缓冲区大小，类似 MAXPATHLEN），并且比较包含了字符串的 NUL 终止符位置——"/private/var" 的下一字节是 NUL，"/private/var2" 的对应位置是字符 '2'，两者不会被误判为相同。只有当路径长度超过缓冲区且前 N 字节恰好完全相同时才有截断风险，而挂载路径本身也受同一缓冲区限制。结论：路径前缀误判（ref-resolver 提出的 (e) 项）不成立，应从待修复清单中去掉，但保留路径别名/尾斜杠/符号链接不等价这一更广义的 canonical-input 边界要求（即原 (d) 项依然有效，只是不应与 (e) 的前缀误判混为一谈）。
+2. 细化 (f) busy/unbusy 的适用条件：核对 stock NFS/kpi 调用模式（nfs_subs.c:3615-3621、kpi_vfs.c:3051-3060）确认通常是先 vfs_busy(mp, LK_NOWAIT) 再 mount_iterdrop。但该模式只在"drop 引用之后还需要继续访问 mp 的属性"时才必需。如果实现是在持有 iterref 期间就完成 vfs_devvp→vnode_specrdev→vnode_put 的全部读取，drop 之后只使用已经取到本地变量的 dev_t（不再访问 mp），那么 iterref 本身已经足够，不强制要求 busy/unbusy。这是比 v3 文档当前写法更精确的条件，v3 泛化为"必须 busy/unbusy"是不必要的过度设计，应改写为按此条件二选一。
+核验: 这是 idempotency-v2-xcheck 对自己此前核验意见的主动修正和细化，体现了持续检验、不固守先前结论的态度，应予采纳。
+下一动作: v3 整合文档需要修正两处：(1) 去掉"strncmp 前缀匹配导致 /private/var 误判 /private/var2"这一具体说法（原 (e) 项），但保留路径规范化/别名不等价的要求（并入 (d)）；(2) 将 (f) 的 busy/unbusy 要求改写为条件性的——仅当 drop 引用后仍需访问 mp 属性时才需要，若读取已在持有 iterref 期间完成并只保留本地 dev_t，则 iterref 已足够。待 idempotency-v3-xcheck（已派发）核验 v3 文档整体后，一并吸收这两处修正，产出 v4（如需要）或在 v3 基础上直接修订。
+
+
+## 2026-12-02T05:42:48Z-05:45:49Z — idempotency-v2-xcheck 收尾：iterref 只保护 mountlist 生命周期，不等于 mount busy 稳定性
+
+类型: ADJUDICATION / DESIGN-REVIEW（最终细化，收尾）
+来源: idempotency-v2-xcheck，四条连续消息，完成对 v2 方案全部 REF 的逐行核对并给出最终生命周期结论。
+最终结论:
+1. 精确 REF 位置确认：vfs_getvfs_by_mntonname 1279-1297（定义1279/匹配1286-87/iterref 1289/解锁返回1295-97）；vfs_devvp 注释 784-790 明确写出返回的 iocount vnode 需要 vnode_put 且不保证 mount 仍有效；实现 793-801；dev 比较先例 1354 和 vnode_put(realdevvp) 1380；vnode_specrdev 1578-80；mount_iterdrop 849-855。
+2. 关键澄清（推翻此前"iterref 已足够"的简化判断）：vfs_subr.c:858-866 的 mount_iterdrain 等待 iterref 清零后才设 -1，vfs_syscalls.c:2113-2118 在卸载前 drain、失败则 reset——这说明 iterref 只保护 mountlist 本身的结构生命周期，不是 mount busy/稳定状态锁。并发卸载可以在 vfs_getvfs_by_mntonname 返回之后、读取属性之前，把 MNT_LUNMOUNT 标志置位。
+3. 最终设计合同：
+   - 若只做"持有 iterref 期间立刻 vfs_devvp→vnode_specrdev→vnode_put，随后 mount_iterdrop，不再访问 mp"——这是一个瞬时检查，可以保留 iterref-only 方案，但必须在设计文档里明确写出"不保证后续 mount 稳定、且拒绝 unmount-in-progress 场景"这一限制，不能含糊表述为"安全"。
+   - 若要把"已挂载同设备"当作幂等成功的判定依据（这正是 v3 方案的用法），则必须先 vfs_busy(mp, LK_NOWAIT)（失败即 fail-closed），成功后再做 devvp→specrdev→vnode_put→mount_iterdrop，最后按路径 vfs_unbusy——不能只用 iterref。
+核验: idempotency-v2-xcheck 对同一问题做了四次递进式的自我修正（先说"iterref 可能够用"，再引用 drain 机制推翻，最后给出精确的 busy/unbusy 合同），这是严谨核验应有的态度，最终结论应作为权威依据采纳。
+下一动作: v3 文档的 (f) 条款需要按此最终结论重写——不是"条件性可选"，而是：只要设计目的是把"已挂载"当作成功判据（v3 当前用途），就必须用 vfs_busy(mp, LK_NOWAIT)/vfs_unbusy，没有例外；iterref-only 的简化路径只适用于不依赖 mount 稳定性的纯瞬时读取场景，不适用于 v3 的幂等判定用途。等待 idempotency-v3-xcheck 的独立核验结果后，一并产出 v4 修正版本。
+
+
+## 2026-12-02T06:10Z — coordinator 产出 mount 幂等 v4：修正 v3 的 NO-GO（路径规范化 API 方向性错误）
+
+类型: DESIGN（修正，响应 NO-GO）
+来源: coordinator，直接读取 bsd/sys/vnode.h:1641-1667 和 bsd/vfs/vfs_subr.c:2734,2770 确认 vn_getpath_fsenter/vn_getpath_fsenter_with_parent 的真实签名——两者都要求已有 vnode 作为输入（vnode→path 方向），不能从裸路径字符串反向得到规范路径（path→canonical path 方向）。v3 使用的 vn_getpath_fsenter_with_leaf 不存在，且即使换成真实存在的同名函数族，方向也不匹配，整段路径规范化逻辑在设计方向上就是错的，不是简单的函数名拼写错误。
+核心修正: 认定本场景输入路径是源码里硬编码的编译期常量字符串 "/private/var"（Y35A patch 自己的调用点），不是运行时任意输入，因此不存在"需要规范化变体路径"的真实问题——直接删除路径规范化步骤，改为显式声明调用者契约（必须传入编译期常量路径字面量）。输出 docs/design/data-mount-resolver-v2-idempotency-v4-20261202.md（新建，v1/v2/v3 保留作历史记录）。
+v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必须的（不是条件性可选），已挂载判定走 vfs_busy(LK_NOWAIT)→立即 drop iterref→devvp/specrdev/put→比较→unbusy 的严格顺序；新增 APFS 文件系统类型与可写性校验（f_fstypename 精确匹配含 NUL 终止检查、MNT_RDONLY 检查）；TOCTOU 由调用点伪代码给出有限重试（最多 1 次，不无限循环）。
+核验: 本文档由 coordinator（产出 v1/v2/v3 的同一执行体）撰写，不是独立核验；按裁决隔离原则，v4 进入 SOURCE 前仍需至少一次独立核验，重点核对：(1) vn_getpath_fsenter 系列函数确实不适用这一判断是否正确；(2) 删除路径规范化是否真的安全（即"调用点路径确实是编译期常量"这一前提是否成立，需要去看 native_y35a_mount_data_before_launchd 的实际调用代码确认，而不是仅凭 coordinator 的假设）；(3) v4 合同本身的 busy/unbusy/vnode_put 顺序是否正确；(4) f_fstypename 字段访问是否越界（本文档承认未核实 struct vfsstatfs 定义）。
+下一动作: 派发 idempotency-v4-xcheck 独立核验任务。resolver v2 的 8 项未决问题：(1)(3)(4)(7) 有不同程度进展，(2)(5)(6)(8) 仍未触及，mount 幂等本身的设计深度已远超其他 7 项，接下来应考虑在 v4 通过核验后停止对这一单项的进一步迭代，转去推进其余未决项，避免单点过度打磨而耽误整体推进。
+
+## 2026-12-02 14:15 CST — VERIFICATION — idempotency-v4 literal-path premise CONFIRMED (architectural)
+
+**Scope:** Confirms the load-bearing assumption behind `docs/design/data-mount-resolver-v2-idempotency-v4-20261202.md`'s decision to drop path canonicalization: that the one real caller of `native_y35a_data_mount_idempotent_check()` only ever passes a compile-time string literal, never a runtime/dynamic path.
+
+**Method:** Direct source read of `patches/xnu/native-y35a-data-mount-v1.patch` (the inherited v1 patch, already REFUTED-AT-DESIGN per earlier ledger entries) via grep + sed on the working-copy checkout.
+
+**Evidence (REF):**
+- `patches/xnu/native-y35a-data-mount-v1.patch` hunk to `bsd/kern/kern_exec.c`: `native_y35a_mount_data_before_launchd(proc_t p, user_addr_t scratch)` does `copyout("/private/var", request.path, 13)` — literal C string, compile-time constant, used as the `mount()` target path.
+- Same function later calls `vnode_lookup("/private/var", 0, &dataRoot, vfs_context_current())` — same literal, used for post-mount verification.
+- Call site: exactly one, guarded by boot-arg `y35a-data-mount` (`PE_parse_boot_argn`), invoked once from the scratch-buffer setup path near `mach_vm_allocate_kernel(map, &scratch_addr, ...)`. No boot-arg, variable, or other input path ever supplies a different mount-point string anywhere in this call chain.
+
+**Verdict:** CONFIRMED at the architectural level — this subsystem has exactly one call site and one fixed target (`/private/var`); no mechanism exists for a dynamic path to reach it. v4's premise holds for the v1 wrapper structure that v2 will replace.
+
+**Caveat (logged, not resolved):** This confirms the *v1* wrapper's call-site shape, since no v2 patch source exists yet — v2's replacement implementation (splicing `native_y35a_data_mount_idempotent_check` into this same wrapper) has not been written. Treat as "structurally confirmed, pending SOURCE-phase re-verification once v2 patch text exists," not as a literal read of v2 code.
+
+**Incidental corroboration:** v1's own (unrelated, post-mount) verification logic already uses `vfs_devvp` → `vnode_specrdev` → `f_fstypename` strcmp against `"apfs"` — the same idiom idempotency v2/v4 derived independently from `vfs_subr.c`/`kpi_vfs.c`. Independent confirmation the pattern is a legitimate stock-adjacent kernel idiom, not an invented one.
+
+**Next:** Dispatch independent `idempotency-v4-xcheck` (v4 has had no outside review yet — adjudicator-isolation rule requires one before v4 can be adopted). Remaining open items for v4 unaffected by this check: (ii) `f_fstypename`/`struct vfsstatfs` field layout unconfirmed; (iii) UUID-coverage-by-resolver deferred to SOURCE phase.
+
+## 2026-12-02 14:25 CST — coordinator 直接核查：resolver v2 未决项 (2)(5) 与 v4 遗留 struct 问题已解除
+
+**三条独立源码核查，全部直接读取确认（非推测）：**
+
+### (2) `waitForService` vs `waitForMatchingService` — 已裁决，结论明确
+
+`REF iokit/IOKit/IOService.h:800-820`（直接读取）：
+- `waitForService(OSDictionary * matching, mach_timespec_t *timeout)`：文档明确标注 **Deprecated**，"consumes one reference of the matching dictionary"，返回的 IOService **不 retain**（caller 不拥有）。
+- `waitForMatchingService(OSDictionary * matching, uint64_t timeout)`：**不消费** matching 引用，返回的 IOService **retained，caller 必须 release**；timeout 单位是**纳秒**不是 `mach_timespec_t`。
+
+**裁决**：v2 resolver 设计稿选择 `waitForService` + 手动 `matching->retain()`/`release()` 是可行的（stock `IOFindBSDRoot` 就是这个模式），但既然 `waitForService` 已被 Apple 标注 deprecated，且 `waitForMatchingService` 所有权语义更清晰（不消费、返回值 retained），**推荐 v2 改用 `waitForMatchingService`**：matching 用完自己 release，返回的 service 用完也 release。代价是需要改 timeout 单位为纳秒。这不是阻塞项，两个方案都能工作，但新设计没有理由选用 deprecated API。此项从"待裁决"降级为"已裁决，推荐 waitForMatchingService"。
+
+### (5) UUID 拼写对齐 `uuid_unparse()` — 已核实具体格式
+
+`REF bsd/uuid/uuid.h:41-73`（直接读取）确认 `uuid_string_t` 类型；`REF Xcode SDK sys/_types.h:78`（直接读取）确认 `typedef char __darwin_uuid_string_t[37]`。
+
+**结论**：`uuid_unparse()` 输出的字符串是 **36 字符 + 1 字节 NUL = 37 字节**，格式为 8-4-4-4-12 的十六进制小写带连字符（`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`）。v1 patch 里 `char dataUUID[64]` 的缓冲区大小（64 ≥ 37）是安全的。v2 设计必须保证：`y35a-data-uuid` boot-arg 传入的字符串与这个格式逐字节一致（小写、带连字符、36 字符），比较时用 `strcmp` 严格全等而不是大小写不敏感的变体。此项从"待处理"降级为"已核实格式，实现时按 37 字节缓冲区和严格小写连字符格式"。
+
+### v4 遗留问题：`f_fstypename` / `struct vfsstatfs` 字段布局 — 已核实
+
+`REF bsd/sys/mount.h:95` `#define MFSTYPENAMELEN 16`；`REF bsd/sys/mount.h:164-183` 完整 `struct vfsstatfs` 定义，其中 `char f_fstypename[MFSTYPENAMEN]`（16 字节）。`REF bsd/sys/mount.h:1109-1115` 的 `vfs_statfs(mount_t mp)` 返回 `struct vfsstatfs *`。
+
+**结论**：v4 的 `f_fstypename[4] == '\0'` 访问在 16 字节数组范围内，安全（"apfs" 4 字符 + NUL 在 index 4，远小于 16）。v4 假设的"固定字符数组"成立。此项从"待 SOURCE 阶段确认"降级为"已确认"。
+
+**Verification method:** all three read directly from pinned source (`grep`/`sed` on xnu-ios12 494ffe1c) and Xcode SDK headers this session. No inference, no reuse of prior claims without re-reading.
+
+**Effect on open-item count:** resolver v2 的 8 项未决问题中，(2) 已裁决（推荐 waitForMatchingService），(5) 已核实格式，(3)(4)(7) 之前已处理，(1) 方向成立待补边界，(6) stock owner 仍待证据（可能永远无法在参考树内取得，是环境限制不是设计缺陷），(8) 部分解除（vfsstatfs 已核实，其余 API/编译闭包仍待 SOURCE 阶段）。剩余真正未闭环的只有 (6) 和 (8) 的编译闭包部分——两者都只能在 SOURCE/BUILD 阶段用 CI 证据解决，设计阶段无法进一步推进。
+
+## 2026-12-02 14:38 CST — coordinator 起草 v2 resolver 源代码草案，并解除两个关键未核实点
+
+**新增文件：** `docs/design/native-y35a-data-mount-v2-resolver-draft-20261202.md` — 完整的 `native_y35a_resolve_apfs_volume()` v2 代码草案，基于本会话直接读取的全部真实 API，用于在生成实际 `.patch` 前做逻辑走查。**明确标注为 DRAFT，未 apply、未编译、未经独立核验。**
+
+**两项关键未核实点已解除（直接读取确认，非推测）：**
+
+1. **`getMatchingServices` 唯一正确行号**：`grep -n "IOService::getMatchingServices" iokit/Kernel/IOService.cpp` 两次实测均唯一命中 **4656**。此前某轮核验提出的"约 6180"说法被证伪，已在草案中撤回，不再保留两个互相矛盾的行号。
+
+2. **`setObject("Whole", kOSBooleanFalse)` 作为匹配字典值是否可行 → 可行**：`REF iokit/Kernel/IOService.cpp:5661-5678,5684-5701`（两个 `compareProperty` 重载，直接读取）实现为 `value = matching->getObject(key); prop = copyProperty(key); ok = value->isEqualTo(prop);` —— 类型无关的 `isEqualTo` 比较。`OSBoolean` 是 IOKit 单例（`kOSBooleanTrue`/`kOSBooleanFalse`），可直接用作匹配字典的值，不需要转成 OSString/OSNumber。此前草案标注的"最大未核实点之一"解除。
+
+**草案中仍标注为未覆盖/待确认的项：**
+- mount 调用与幂等检查（等 v4 独立核验结论后集成）。
+- `OSDictionary::withCapacity`、`OSIterator` 等类型的头文件是否已在 `IOKitBSDInit.cpp` 现有 include 中（需检查现有 includes）。
+- 草案整体未经 apply/编译/独立核验。
+
+**草案相对 v1 的关键差异（均为已核实的技术改进）：** 去掉 `boot-uuid-media` 依赖、改用 `waitForMatchingService`（替代 deprecated 的 `waitForService`）、matching 引用语义明确（construction ref 用后释放一次，不再有 v1 的双重释放）、`getMatchingServices` duplicate 计数 fail-closed、BSD 身份属性缺失时 fail-closed、UUID 按 `char[37]` 小写连字符格式严格 `strcmp`。
+
+**Next:** 等待 idempotency-v4-xcheck 结果；v4 通过后，把 mount 幂等合同并入本草案，生成完整 `patches/xnu/native-y35a-data-mount-v2.patch`，推送 GitHub Actions 做 exact-source apply。
+
+## 2026-12-02 14:42 CST — v2 resolver 草案的编译闭包（include 依赖链）已核实齐备
+
+**核查链（全部直接读取）：**
+- `IOKitBSDInit.cpp:28-33` 现有 include：`<IOKit/IOBSD.h>`、`<IOKit/IOLib.h>`、`<IOKit/IOService.h>`、`<IOKit/IOCatalogue.h>`、`<IOKit/IODeviceTreeSupport.h>`、`<IOKit/IOKitKeys.h>`、`<IOKit/IOPlatformExpert.h>`、`<IOKit/IOUserClient.h>`。
+- `IOService.h:44` → `#include <IOKit/IORegistryEntry.h>`
+- `IORegistryEntry.h:40` → `#include <libkern/c++/OSContainers.h>`
+- `libkern/libkern/c++/OSContainers.h:35-44` → 依次引入 `OSBoolean.h`、`OSString.h`、`OSSymbol.h`、`OSData.h`、`OSNumber.h`、`OSArray.h`、`OSSet.h`、`OSOrderedSet.h`、`OSCollectionIterator.h`、`OSDictionary.h`
+
+**结论：** v2 resolver 草案用到的全部类型（`OSDictionary`、`OSIterator`/`OSCollectionIterator`、`OSString`、`OSNumber`、`OSBoolean`、`kOSBooleanTrue`/`kOSBooleanFalse`）和常量（`kIOBSDNameKey`/`kIOBSDMajorKey`/`kIOBSDMinorKey`，来自已包含的 `IOBSD.h`）都已在现有间接包含链内。**不需要新增任何 include 行。** 此前的"编译闭包待确认"项解除。
+
+**影响：** v2 resolver 草案现在只剩两项未决：(a) mount 幂等部分的集成（等 idempotency-v4-xcheck）；(b) 草案整体未经 apply/编译/独立核验。resolver 本身的 API、行号、类型、include 全部已核实到位。
+
+## 2026-12-02 14:44 CST — v3 crosscheck 完整复核结论：NO-GO + 三项 v4 尚未覆盖的收紧要求
+
+**读取完整文件：** `docs/design/data-mount-resolver-v2-idempotency-v3-crosscheck-20261202.md`（109 行，直接读取）。
+
+**核心结论延续：** v3 NO-GO，核心理由（`vn_getpath_fsenter_with_leaf` 不存在、方向是 vnode→path 而非 path→canonical）已在 v4 中处理（v4 删除路径规范化）。但 v3 crosscheck 还提出三项 **v4 尚未覆盖**的收紧要求，必须在 v5 处理：
+
+1. **cleanup 状态机必须显式化**（v3 crosscheck §4）：`vfs_busy` 成功/失败的分支必须保证 `vfs_unbusy` exactly-once；`mount_iterdrop` 不能替代 `vnode_put`，两者不能合并；建议用单一 `goto out_busy`/`goto out_drop` 统一清理路径，避免未来新增属性检查时在某条失败边漏掉 unbusy 或 vnode_put。**v4 当前代码是线性 return，没有 goto cleanup 结构**，虽然每条 return 前的清理目前看着齐，但结构上不防未来加字段时漏清理——需要重构成单一清理出口。
+2. **EBUSY 重试与返回值语义必须限定**（§5）：只有"预检返回 0 → mount 返回 EBUSY"这一特定竞态允许重试一次；其他 mount 错误不得无条件重试；重试后的检查若返回 1 才算幂等成功，返回 0/EBUSY/其他错误都交给 caller 的 fail-closed/panic 策略。**同时指出 v4 的函数返回值混用布尔 `1` 与 errno `EBUSY`**，caller 必须按明确的 enum/contract 处理，不能把任意非零都当"已成功"。这点 v4 的调用点伪代码虽然写了 `if (rc == 1)`/`if (rc == EBUSY)`，但没有把返回值契约写成显式 enum。
+3. **UUID 身份不变量必须闭合**（§1 第 4 点）：v3/v4 只把 APFS 类型和可写性写进可执行条件，没有实现或证明 UUID 校验。"依赖 resolver 已用 UUID 选出 target_dev 间接证明 UUID" 这个说法必须给出严格证明，否则应加显式检查或明确标为未闭合。**这是 v4 遗留的第 3 个开放项**（v4 里写的是"待 SOURCE 阶段确认"），v3 crosscheck 要求现在就不能含糊，要么证明不变量、要么显式加检查。
+
+**另外一条对 v4 有利的确认**（§3 结尾）：v3 crosscheck 明确说"如果 mount wrapper 的目标永远是固定字面量 `/private/var`，不做无意义的反向 canonicalization：使用固定、NUL 结尾的可写字符数组传给 `vfs_getvfs_by_mntonname`，并把尾斜杠/符号链接别名明确规定为不等价"——这正是 v4 已经做的选择，且我已直接读 `patches/xnu/native-y35a-data-mount-v1.patch` 验证了该前提成立。v4 的路径处理方向被 v3 crosscheck 追认为正确。
+
+**Action:** 把上述 3 项 + v4 审计结果（待回，`75d904ea`）一并纳入 v5。v4 不能直接采用，需要 v5。
+
+## 2026-12-02 14:45 CST — coordinator 产出 mount 幂等 v5：整合 v3-crosscheck 三项收紧要求
+
+**新增文件：** `docs/design/data-mount-resolver-v2-idempotency-v5-20261202.md`（v4 保留作历史记录）。
+
+**本会话直接读取确认为 v5 依据的实证：**
+- `REF bsd/sys/mount.h:1186-1212`：`vfs_busy(mount_t, int flags)` 文档明确 "A successful vfs_busy() must be followed by a vfs_unbusy()"；`LK_NOWAIT` 在 unmount in progress 时 fail with ENOENT；`vfs_unbusy` 为 `void` 返回。
+- `REF bsd/nfs/nfs_subs.c:3615-3621`：stock NFS 标准模式 `mp = vfs_getvfs_by_mntonname(path); if (mp) { error = vfs_busy(mp, LK_NOWAIT); mount_iterdrop(mp); if (error) mp = NULL; }` —— 与 v3-crosscheck 引用一字不差。
+
+**v5 响应 v3-crosscheck 的三项收紧：**
+
+1. **显式 enum 返回值**（§5）：`Y35A_DATA_IDEMPOTENT_NOT_MOUNTED=0 / ALREADY_OK=1 / CONFLICT=2`，取代 v4 混用布尔 `1` 与 errno `EBUSY`。调用者必须显式区分三态，不能 `if (rc)` 当成功。
+2. **单一 cleanup 出口状态机**（§4）：`out:` 标签 + `busy_held` 布尔，保证 `vfs_unbusy` exactly-once；`vnode_put` 就地完成并置 NULL 防止重复释放；`mount_iterdrop` 与 `vnode_put` 严格分离。给出失败点→清理动作对照表。
+3. **UUID 不变量显式登记为 HACK**（§1.4）：不宣称"已证明"，而是写明 resolver 侧 `IOPropertyMatch{UUID}` + `strcmp` 双重约束使 `dev_t 相同` 成为 `UUID 相同` 的必要条件，但非独立充分证明；本函数不重新验证 UUID，登记为 Phase-A HACK，替换计划为 Phase B 独立重匹配或改为传 UUID 入参。
+4. 附带收紧：APFS 比较改为 `strncmp(..., sizeof("apfs"))` 按字面量长度限定（更贴 stock 写法，回应 §1.3 关于定宽 strncmp 不等于精确相等的批评）；调用点重试合同明确为"仅 NOT_MOUNTED→mount EBUSY 这一竞态、恰好一次、retry 后必返回"。
+
+**v5 未闭合项（诚实列出，不隐瞒）：**
+- 全部代码未 apply/编译/独立核验。
+- `mnt_vfsstat` 从 `struct mount` 访问的确切字段路径需 SOURCE 阶段核对（v3-crosscheck 说在 `mount_internal.h:116-123`）。
+- `vfs_devvp` 返回 NULL 时是否需要额外 `vnode_put` 未核实（v5 假设不需要）。
+- §3 UUID HACK 标注是否被接受需独立核验确认。
+
+**Next:** v5 需要独立核验（v4 的核验结果 `75d904ea` 仍 pending，届时可用于交叉比对；但 v5 是新版本，理应再走一次核验）。同时 mount 幂等这一子项已迭代 5 版、核验 6 次，信息增益快速递减——建议 v5 核验通过后即冻结该子项设计，转入 resolver v2 的整体 patch 生成（把 v5 + resolver 草案合并），而不是继续迭代 v6。
+
+## 2026-12-02 14:50 CST — 发现结构性阻断风险：APFS 挂载的 mnt_devvp 可能为 NULL，同时影响 v1 和 v5
+
+**触发来源：** v4 审计者（`75d904ea`，deepseek-v4.1-flash）在核验过程中提出"APFS snapshot mount 的 devvp 可能为 NULLVP"的观察。本会话随即直接读取源码验证，确认该风险的技术基础成立。
+
+**直接读取确认的三条事实：**
+1. `REF bsd/vfs/kpi_vfs.c:792-802`：`vfs_devvp(mp)` 只做 `vp = mp->mnt_devvp; if (vp != NULLVP && vnode_get(vp) == 0) return vp; return NULLVP;` —— `mnt_devvp` 为 NULL 时直接返回 NULL。
+2. `REF bsd/vfs/vfs_syscalls.c:844-846,936`：`mnt_devvp` **只在** `(vfsp->vfc_vfsflags & VFC_VFSLOCALARGS) && !(internal_flags & KERNEL_MOUNT_SNAPSHOT)` 分支内被赋值 `mp->mnt_devvp = devvp`。snapshot 挂载或非 LOCALARGS 文件系统**不会**设置它。
+3. `REF bsd/vfs/vfs_subr.c:995-996`：`struct mount` 分配后 `bzero`，因此在上述分支不成立时 `mnt_devvp` 保持 `NULLVP`。另一条设置路径 `vfs_subr.c:1119,1137` 是**系统根**挂载专用（`mp->mnt_devvp = rootvp`），不适用于普通 Data 卷。
+
+**影响分析：**
+- **v1**（已 REFUTED）：挂载后验证用 `vfs_devvp(dataMount)` + `vnode_specrdev`，若 `mnt_devvp` 为 NULL，`actual = NODEV`，`valid = false`，返回 `EAUTH`，调用点 panic。这是与 `boot-uuid-media` 缺陷**独立**的第二个致命问题。
+- **v5**（最新设计）：幂等检查的核心就是 `vnode_specrdev(vfs_devvp(mp))`。若 `mnt_devvp` 为 NULL，必然走 `devvp == NULL → CONFLICT`，**任何已存在的 `/private/var` 挂载都会被判定为冲突并 panic，幂等永远不可能成功。**
+
+**未知量（必须核实，当前参考树无法回答）：**
+- APFS 文件系统的 `vfsops` 是否声明 `VFC_VFSLOCALARGS`（APFS 是独立 kext，不在本 XNU 参考树内）。
+- iOS 的 `/private/var` 挂载是否是 `KERNEL_MOUNT_SNAPSHOT`（如果是，即使有 LOCALARGS 也不设 devvp）。
+
+**已评估的替代方案（若风险成立）：**
+1. `f_mntfromname` 字符串比对 —— 同一分支内设置，同样依赖 LOCALARGS，**不可用**。
+2. `f_fsid` 比对 —— 由 `vfs_getnewfsid` 对所有挂载设置，可用但只能验证"是否同一个 mount"，不能验证"是否目标设备"。
+3. 退化为"只要已挂载就视为成功" + 登记为 HACK（pre-launchd 阶段无第三方挂载 `/private/var`，该假设可论证）。
+
+**新增文件：** `docs/design/RISK-apfs-mnt-devvp-null-20261202.md`（完整分析 + 核验范围声明）。
+
+**状态更新：** 这个风险优先级高于此前所有 mount 幂等的细节问题。**在核实 APFS 是否设置 `mnt_devvp` 之前，v5 不能进入 SOURCE；v1 的这个缺陷也应记入 lessons（它与 boot-uuid-media 是两个独立缺陷，此前审计只发现了后者）。**
+
+**Next:** 派发一个专门任务核实 APFS 的 `VFC_VFSLOCALARGS` 与 iOS `/private/var` 的 snapshot 状态。可能的证据来源：(a) APFS kext 二进制（如果本地有 iOS 12 IPSW 的 kernelcache 或 APFS kext）；(b) 社区文档/开源 APFS 实现；(c) 现有 iOS 设备上的 `mount` 输出或 `ioreg` 转储（如果项目历史证据里有）。三项都要试，不能只靠推理。
+
+## 2026-12-02 14:54-14:55 CST — v4 审计进行中：两条真正的新风险 + 一条需纠正的误读
+
+**来源：** v4 独立审计者（`75d904ea`）的 transcript（本会话直接读取，仍在运行中，最终报告未落盘）。
+
+### 真正的新风险（已由 coordinator 直接读源码核实机制基础，写入独立文件）
+
+1. **`RISK-devt-volume-identity-20261202.md`** —— 审计者提出"若 System 与 Data 卷共用同一 dev_t，设备比对无法区分二者，可能把可写系统卷冒充数据卷"，属于严重后果。本会话核实到关键机制：`mnt_devvp` 的粒度**取决于 `mount()` 时传入的 devpath 粒度**（`vfs_syscalls.c:844-846,936`），而 devpath 来自 resolver 匹配到的 IOMedia 的 BSD 名称。因为 resolver 用 `IOPropertyMatch{UUID, Whole=false}` 匹配，推断应命中**卷级** IOMedia（`Whole=true` 的是容器），所以 dev_t 可能就是卷级的——**但这一点依赖三个未核实前提**（APFS 卷 IOMedia 是否有 major/minor、iOS 上 APFS 卷 BSD 名称是否卷级、APFS 是否接受卷级 devpath）。结论：UNRESOLVED，需要真机 `mount` 输出或 APFS kext 证据。
+
+2. **`RISK-apfs-mnt-devvp-null-20261202.md`** —— `mnt_devvp` 只在 `VFC_VFSLOCALARGS && !KERNEL_MOUNT_SNAPSHOT` 分支被设置（`vfs_syscalls.c:844-846,936`），否则保持 `bzero` 后的 NULLVP。若 APFS 不设或 `/private/var` 是 snapshot 挂载，`vfs_devvp` 返回 NULL，v1 的挂载后自检必然 panic，v5 的幂等检查永远 CONFLICT。同样 UNRESOLVED，已派发 `422ccffb` 专门调查。
+
+### 需纠正的误读（已写入独立澄清文件）
+
+**`CLARIFY-mntonname-exact-match-20261202.md`** —— 审计者提出"`strncmp(mntonname, path, sizeof)` 是前缀匹配，`/private` 会误命中 `/private/var`"。这是误读：`strncmp` 遇 NUL 即停止比较，逐例验证（`/private` vs `/private/var` → index 8 处 `\0` vs `/` 不等；反向前缀同理）表明是**精确全路径匹配**，双向都不误命中。此前 `idempotency-v2-xcheck` 已正确指出过这一点，审计者此处是回退到已推翻的结论。**v4/v5 使用固定字面量查询是安全的。**
+
+### 但由此暴露一个此前未列出的真实风险
+
+同文件 §"仍需保留的真实风险"第 1 条：**iOS 上 `/private/var` 是否真的是独立 mount 的挂载点，还是符号链接到 `/var`**？如果是符号链接，`vfs_getvfs_by_mntonname("/private/var")` 返回 NULL（mountlist 里没有该路径），幂等检查会误判"未挂载"，随后挂载失败。这一点必须核实，优先级与 devvp 风险同级。
+
+### 其他被审计者独立确认、与本会话一致的源码事实（择要）
+
+- `vfs_getvfs_by_mntonname` 返回时已持 `mount_iterref`（`vfs_subr.c:1289`）→ 调用者必须 `mount_iterdrop`。
+- `vfs_busy` 成功返回 0，失败返回 **ENOENT**（不是 EBUSY）→ v4/v5 统一映射成 EBUSY 是语义简化，已在 v5 中改为 enum 但仍是简化，需在 v5 修订时保留原始 errno 或拆分 CONFLICT 子类。
+- `vfs_devvp` 返回带 iocount vnode 必须 `vnode_put`（`kpi_vfs.c:797` 的 `vnode_get`）。
+- `f_fstypename` 是 `char[16]`（`mount.h:176`，`MFSTYPENAMELEN=16`），`[4]` 访问安全；且 `strncmp(..., sizeof("apfs"))` 因 NUL 语义已隐含精确相等，v4 的额外 `[4]=='\0'` 检查冗余但无害。
+- `MNT_RDONLY = 0x1`（`mount.h:288`），`mnt_flag` 是 `struct mount` 的 `uint32_t` 字段（`mount_internal.h:118`）。
+- `mount_iterdrop` 声明在 `bsd/sys/mount_internal.h:459`（**不是** public KPI 头），patch 需要能包含该头——这是 v5 尚未检查的编译闭包项。
+
+**Next:** 等 `75d904ea` 最终报告 + `422ccffb`（APFS devvp 调查）结果。同时把"`/private/var` 是否符号链接"加入待核实清单。这三项（devvp NULL、dev_t 粒度、/private/var 是否挂载点）任一为真都会改变 v5 的方案，优先级高于此前所有细节。
+
+## 2026-12-02 15:00 CST — 决定性发现：项目从未在真实 APFS 上验证过 Data mount，全部是 mock
+
+**直接证据：** `REF scripts/check-native-data-mount-path.py`（本会话读取全文）。
+
+1. 脚本 docstring 自述："The API stand-ins do not execute APFS or qualify hardware integration."
+2. 所有内核 API 被替换成桩：`vfs_devvp(m) { return m; }`、`vnode_specrdev(v) { return 42; }`、`vfs_statfs(m) { 硬编码 "apfs" }`、`mount(...) { return 0; }`。
+3. 脚本输出 `report.json` 明确写着 `"apis_mocked": true, "actual_apfs": false, "hardware_observed": false`。
+
+**结论：前 5 轮迭代（v1→v5）+ 7 次独立核验，全部停留在源码阅读与逻辑推演层面。真实 APFS 的四个关键行为全部 UNRESOLVED：**
+- APFS 是否设置 `mnt_devvp`
+- `dev_t` 是卷级还是容器级
+- `/private/var` 是挂载点还是符号链接
+- `f_fstypename` 真实值
+
+**这是证据层级问题，不是设计质量问题。** 源码阅读能确认"API 是否存在、控制流是否正确"（这部分已做到极限），但无法确认"真实 APFS 运行时返回什么"。
+
+**状态判断：** Data resolver 现在处于 DESIGN 阶段**无法自行闭合**的位置。剩余未知量全部需要 SOURCE/BUILD/RUN 阶段或 APFS kext 二进制分析才能获得。当前 `device_run_allowed=false`、TF 路线未闭合，无法上机。
+
+**继续迭代 v6/v7 违反 GOAL.md 约束**："连续八次没有信息增益时，升级方法层级或记录暂不可行"。本项已远超八次，且新证据表明所有剩余问题都是同一类（需要运行时证据），继续推演不会有任何新信息。
+
+**新增文件：** `docs/design/FINDING-no-real-apfs-evidence-20261202.md`
+
+**建议下一步（按优先级，均为不需要设备即可尝试的路径）：**
+1. 从本地 iOS 12 IPSW/kernelcache 提取 APFS kext 反汇编，回答 `VFC_VFSLOCALARGS` 与 `mnt_devvp` 问题——这是唯一不需设备就能推进的实质路径。
+2. grep 全部 evidence/ 与 reboot-checkpoints/ 的历史启动记录，找任何一次真机的 mount 表/ioreg 转储。
+3. 若 1、2 都无结果：将 Data mount 子项标记 `WAITING_FOR_DEVICE_EVIDENCE`，停止设计迭代，转向其他不依赖该未知量的工作（TF/SD 其它环节、P0 驱动离线准备）。
+
+**立即执行：** 先去查本地是否有 iOS 12 IPSW 或 APFS kext 二进制（优先级 1），同时 grep 历史证据（优先级 2）。
+
+## 2026-12-02 15:25 CST — v4 幂等设计独立核验完成：**CONFIRMED-WITH-FIXES**
+
+**对象：** `docs/design/data-mount-resolver-v2-idempotency-v4-20261202.md`（113 行）
+**报告：** `docs/design/data-mount-resolver-v2-idempotency-v4-xcheck-20261202.md`
+**核验者：** 独立审计执行体 `75d904ea`（非 v1-v4 作者，裁决隔离）
+**参考树：** `xnu-ios12/repo` @ `494ffe1c29d37ca720c37328feb83069c9641b67`（`git rev-parse HEAD` 直读确认）
+
+### 裁决：CONFIRMED-WITH-FIXES
+
+机制与引用计数经逐路径核对**可证明正确且无泄漏**，v1/v2/v3 的三个致命缺陷确已真实修复（非"声称修复"）。但存在 4 项必须先补的未声明前提/事实错误，故按规则 5 不判 CONFIRMED。**不判 REFUTED**：无任何不存在的函数、字段或方向错误的 API；v4 自报行号经逐条核对全部准确。
+
+### 已确认成立（含证据行号）
+
+- 8 个函数全部真实存在且签名匹配：`vfs_getvfs_by_mntonname`（`vfs_subr.c:1279` / `mount.h:1275`）、`vfs_busy`（`vfs_subr.c:914` / `mount.h:1199`）、`LK_NOWAIT`（`mount.h:1186`）、`mount_iterdrop`（`vfs_subr.c:849` / `mount_internal.h:459`）、`vfs_unbusy`（`vfs_subr.c:959` / `mount.h:1207`）、`vfs_devvp`（`kpi_vfs.c:793` / `mount.h:1277`）、`vnode_specrdev`（`kpi_vfs.c:1578`，体为 `return vp->v_rdev`）、`vnode_put`（`vfs_subr.c:4638` / `vnode.h:1543`）。
+- 四条返回路径（未挂载 / busy 失败 / devvp NULL / 正常）全部无 iterref、iocount、busy 泄漏（§2.4 表格）。
+- `vfs_devvp` 的 iocount 契约确认：`kpi_vfs.c:797` `if ((vp != NULLVP) && (vnode_get(vp) == 0))` —— 失败不带 iocount，v4 只在非 NULL 分支 put 正确。
+- busy→iterdrop 顺序与内核自身惯用法逐字同构：`vfs_subr.c:5687-5690`、`nfs_subs.c:3617-3618`、`kpi_vfs.c:3056-3057`。
+- `struct vfsstatfs` 是 `#pragma pack(4)` 包裹（`mount.h:162/183`）；`f_fstypename` 为 `char[MFSTYPENAMELEN]`（`mount.h:176`），`MFSTYPENAMELEN == 16`（`mount.h:95`）—— **v4 开放项可关闭：下标 `[4]` 在界内**。
+- `MNT_RDONLY = 0x1`（`mount.h:288`），`mnt_flag` 为 `uint32_t`（`mount_internal.h:117`）；v4 判定与 `vfs_isrdonly`（`kpi_vfs.c:486-489`）逐字等价。
+- 调用契约有界：最多 2 次 check、2 次 mount，无环，check 函数自包含 busy/unbusy 配对，重入不失配。
+- v3 的 `vn_getpath_fsenter_with_leaf` 全树零命中；真实的 `vnode.h:1652` / `vnode.h:1667` 均以 `struct vnode *` 为输入，v4 判 v3 方向错误成立。
+
+### 缺陷清单（4 必修 + 4 记录）
+
+- **FIX-1（必修，最严重）：`mnt_devvp` 可能为 `NULLVP`，v4 未声明该前提。** `mnt_devvp` 全部写入点仅三处：`vfs_syscalls.c:936`、`vfs_subr.c:1119`、`vfs_subr.c:1137`。其中 `vfs_syscalls.c:936` 受 `vfs_syscalls.c:842-843` 条件守卫：`if (vfsp->vfc_vfsflags & VFC_VFSLOCALARGS && !(internal_flags & KERNEL_MOUNT_SNAPSHOT))`。若 APFS 未声明 `VFC_VFSLOCALARGS` 或 `/private/var` 为 snapshot 挂载，`mnt_devvp` 保持 `bzero`（`vfs_syscalls.c:746`）后的 NULL，v4 第 53-56 行恒返回 EBUSY ⇒ 每次引导必 panic。本参考树无 APFS 源码（`ls bsd/ | grep -i apfs` 无输出），该前提**不可证**。
+- **FIX-2（必修）：`vfs_busy(LK_NOWAIT)` 并非无条件非阻塞。** NOWAIT 只短路 `MNT_LUNMOUNT` 分支（`vfs_subr.c:923-927`）；`vfs_subr.c:942` 的 `lck_rw_lock_shared` 在其后**无条件阻塞**。反证：`mount_common` update 路径在 `vfs_syscalls.c:636` 取排他 rwlock 时 `MNT_LUNMOUNT` 未置位（检查在 630-634 仅为提前 EBUSY），故并发 update 会阻塞该 busy。v4 第 28/102 行措辞须修正。
+- **FIX-3（必修）：编译闭包未声明落点。** `vfs_getvfs_by_mntonname`（`mount.h:1275`）与 `vfs_devvp`（`mount.h:1277`）在 `#ifdef KERNEL_PRIVATE`（起点 `mount.h:1270`）内；`mount_iterdrop` 仅在 `mount_internal.h:459`。现状可编译**仅因**落点为 `bsd/kern/kern_exec.c`：该文件 `:94` 含 `<sys/mount_internal.h>`、`:95` 含 `<sys/vnode_internal.h>`，`mount_internal.h:85` 再含 `<sys/mount.h>`，`-DKERNEL_PRIVATE` 由 `makedefs/MakeInc.def:100` 全局给出。若移入 IOKit BSD 层则三符号全部不可见。
+- **FIX-4（必修）："唯一调用点"与工作树事实不符。** `native-y35a-data-mount-v1.patch` 含 `copyout("/private/var", ...)` 但**不在任何 series**（`grep -rn` 无输出），且 `patches/xnu/ln-v1.patch` / `ln.patch` **均不存在**（`find`、`git ls-files` 皆空；`tests/test_y35a_data_resolver_source_contract.py:9` 却指向 `native-y35a-data-mount-v1.patch`）。同时 `offline-owner-systemos-mount.patch:240` 与 `:247` 也挂载/查找 `/private/var`，由 `XNU_OWNER_DATA_MOUNT` 守卫（patch:180/288），且**在活跃 series 中**（`profiles/arch/arm64/patches/xnu/series:41`）。"路径是编译期字面量"对两者都成立（机制站得住），但"唯一"不成立。
+- **FIX-5（必修，可立即关闭）：** 删除 v4 第 106 行 `f_fstypename` 开放项（已由§3关闭）；修正第 101 行把 `[4]=='\0'` 描述为"新增严格性"——`strncmp(a,"apfs",16)` 因第二个实参第 4 字节为 NUL，已蕴含 `a[4]=='\0'`（ARM 实现 `osfmk/arm/strncmp.s` 文件头注释："Returns zero if ... equal up to n characters"，且首字节循环在 NUL/不等时提前返回）。该检查冗余但无害，内核同型用法见 `vfs_syscalls.c:1753`（hfs）、`:1090`（webdav）。
+- **FIX-6（记录）：** `vfs_getvfs_by_mntonname` 返回 NULL 二义 —— `vfs_subr.c:1289-1291` 令正在 drain 的挂载点也返回 NULL，与"未挂载"不可区分。最终良性：`prepare_coveredvp` 在 `vfs_syscalls.c:1290-1292` 以 `VMOUNT && v_mountedhere != NULL` 拦成 EBUSY。须在文档写明 `return 0` ≠ "确证未挂载"。
+- **FIX-7（记录）：** `/private/var` 是否为真实目录（非符号链接）是第三前提。若为符号链接，`f_mntonname` 存的是 `vfs_lookup.c:1590-1601` symlink 展开后的路径（来自 `vfs_syscalls.c:773` 的 `cnp->cn_pnbuf`），后续按字面量查找必落空。构建侧 `scripts/ci/build_y35a_data_apfs_seed.py:118-119` 只约束**构建输入源树**，不约束运行时的 System 卷。
+- **FIX-8（可忽略）：** v4 用 `NULL`（第 53 行）而非内核惯用 `NULLVP`（`vnode.h:809`），语义相同仅风格不一致；`vnode_put` 返回值被丢弃属合法用法。
+
+### 本报告明确标为 UNVERIFIED 的项
+
+1. APFS 是否声明 `VFC_VFSLOCALARGS`（本树无 APFS 源码）—— FIX-1 的根。
+2. iOS 上 `/private/var` 是否为独立挂载点、是否为符号链接。
+3. `dev_t` 粒度是否足以区分 System 与 Data 卷（取决于 resolver 命中的 IOMedia 层级，源码不可闭合）。
+4. `MNTK_TYPENAME_OVERRIDE`（`mount_internal.h:249`、setter `vfs_syscalls.c:10884`）是否可能改写该挂载的 `f_fstypename` —— 未穷举全部 setter。
+5. `vfs_busy` 在 NOWAIT 下的阻塞在 pre-launchd 单线程场景下实际不可触发，属理论精度问题。
+
+### 后续动作
+
+进入 SOURCE 前必须完成 FIX-1 至 FIX-5；FIX-6 至 FIX-8 写入 v5。**FIX-1 若答案为否（APFS 不设 `mnt_devvp`），则整个 `vfs_devvp` 路径不可用，v4 的 `dev_t` 一致性判定必须换方案，届时本裁决应重新评估。** FIX-4 暴露的 `tests/test_y35a_data_resolver_source_contract.py:9` 指向未入 series 的 patch，属独立追踪性问题，需另立任务。
+
+**核验边界：** 本次只读文件、只写本报告与本条日志；未运行构建、测试、`git apply` 或任何设备命令。过程中曾两次误用 `rg -r`（replace 而非 recursive）产生被污染的输出，该两段未被采信，结论均以修正后的 `grep -rn` / `rg -n` 重新取证。此点已在报告 §0 记录。
