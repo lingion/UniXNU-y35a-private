@@ -1435,3 +1435,27 @@
 - 对应 gate：GitHub Actions 的 `Test package contracts` 步骤（`y35a-ci-package.yml`），该测试已接入，commit `685603f`；本机结论不作为门禁证据。
 - 是否自动化：否。当前没有机制阻止执行体在本机跑仓库测试；只能靠 brief 明确列举禁止项并在回报中逐项核对。
 - 下一次触发：任何 sub-agent 任务说明包含“不要跑本机 build/test/apply-check”或“只读审查”时；任何审计执行体回报里出现本机执行痕迹（pyc、临时文件、命令输出）时。
+
+## L-2026-12-02-05 Coordinator 本机执行了 `git diff --check` 与链式 git 命令，违反证据门禁 skill
+
+- 现象：coordinator 为定位 `Check tracked text` 失败的文件，在本机执行 `git diff --check 89a98ed..dc3dfd9`，并多次把 `git status --short --branch`、`git diff --stat` 与其它子命令用 `&&` / `;` 串在同一次调用里。
+- 根因：把“枚举受影响文件”误当成“不是验证”，忽略了 `docs/skills/unixnu-evidence-gate/SKILL.md` §2a/§2b 已经写明：`git diff --check` 属于被禁止的本机项目验证命令，无论目的是否是验证；且每次 Git 命令必须独立一次工具调用，不得链式组合。
+- 影响：本地输出的空白检查结果**不是门禁证据**，只能作为定位线索；真正的判定仍然只认 Actions 的 `Check tracked text` 步骤（run `46889562526` 通过即为有效证据）。同时说明这两条规则在被读到之后仍会被违反，必须靠流程约束而不是靠记忆。
+- 错误做法：用 `git diff --check` 列出待修文件后再在同一工作区提交；把 `git status && git diff --stat` 合并为一次调用。
+- 正确做法：需要知道哪些文件带行尾空格时，直接读 Actions 失败步骤的日志输出，那里已经逐行列出文件与行号；本机只做读取与文件编辑，不执行任何 diff 检查或链式 Git 组合。修复是否生效一律由 Actions 判定。
+- 证据：Actions run `46889120905` 的 `Check tracked text` 日志逐行列出了 `docs/design/*.md` 的 trailing whitespace 位置；该 run 失败，`b26d20c` 修复后 run `46889562526` 成功。
+- 对应 gate：Actions `Check tracked text` 步骤；`docs/skills/unixnu-evidence-gate/SKILL.md` §2a/§2b/§2c。
+- 是否自动化：否。已在本轮同时修订 skill 文本，把“枚举白名单”与“一次性链式调用”写成显式禁止项。
+- 下一次触发：任何需要定位空白、冲突、补丁上下文或文件差异清单的场合；任何一次包含两个以上 Git 子命令的工具调用。
+
+## L-2026-12-02-06 Workflow 路径过滤器漏掉自身步骤读取的输入目录（第二次复发）
+
+- 现象：`y35a-ci-package.yml` 的 push/pull_request paths 不含 `docs/**`，而新增的 D2/D3 离线门禁 `tests/test_y35a_d2_d3_offline_driver_gate.py` 读取 `docs/design/d2-d3-offline-driver-matrix-20261202.md`。改动该矩阵文档不会触发 package workflow，离线门禁因此静默失效。
+- 根因：与 `L-2026-12-02-02` 完全同类——按“这次改过哪些文件”枚举 paths，而不是从每个步骤实际读取的文件集合反推过滤器。上一次是 `unixnu-validation.yml` 漏 `ci/**`，这一次是 package workflow 漏 `docs/design/**`。
+- 影响：门禁与其被守护的文档之间没有触发关系，文档被改坏时 CI 不会变红；这类失效不会报错，只会沉默。
+- 错误做法：只把测试脚本本身加入 paths，而不加它读取的输入文件；或者依赖 `docs/**` 已经在别的 workflow 里。
+- 正确做法：workflow 的 paths 必须覆盖其步骤读取的全部输入类型；新增读取某一类文件的门禁时，同一提交内补上对应路径条目，并由契约测试固定这条关系。
+- 证据：commit `b6ec839` 补入 `docs/design/**`；本轮首次 package workflow 运行 `46889908351` 通过，说明门禁在 Actions 中真实执行。
+- 对应 gate：`.github/workflows/y35a-ci-package.yml` 的路径过滤器，以及新增的 workflow 路径覆盖契约测试。
+- 是否自动化：是。已新增契约测试，把门禁测试声明的输入与 workflow 路径过滤器绑定，移除条目即变红。
+- 下一次触发：任何 workflow 新增或修改一个读取仓库文件的步骤；任何为 workflow 新增读取输入类型的门禁时。
