@@ -116,6 +116,23 @@ def validate_native_provenance(manifest: dict, repo_root: Path) -> dict:
     expected_prelink = manifest.get("prelink_abi")
     if expected_prelink is not None and source_provenance.get("prelink_abi") != expected_prelink:
         raise SystemExit("prelink ABI contract differs from source provenance")
+    for contract_name in ("apfs_preroot_provider", "data_mount"):
+        manifest_contract = manifest.get(contract_name)
+        provenance_contract = source_provenance.get(contract_name)
+        if not isinstance(manifest_contract, dict) or manifest_contract != provenance_contract:
+            raise SystemExit(f"{contract_name} contract differs from native source provenance")
+    provider = manifest.get("apfs_preroot_provider")
+    if (provider.get("version") != 2
+            or provider.get("patch") != "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch"
+            or provider.get("status") != "source-bound-fail-closed-native-candidate"
+            or provider.get("device_run_allowed") is not False):
+        raise SystemExit("native APFS provider contract is not the bounded v2 candidate")
+    data_mount = manifest.get("data_mount")
+    if (data_mount.get("version") != 2
+            or data_mount.get("patch") != "patches/xnu/native-y35a-data-mount-v2.patch"
+            or data_mount.get("status") != "source-bound-native-candidate"
+            or data_mount.get("device_run_allowed") is not False):
+        raise SystemExit("native Data mount contract is not the bounded v2 candidate")
     provenance_phase_a = source_provenance.get("phase_a_amfi")
     phase_a_enabled = "--phase-a-amfi" in manifest.get("build", {}).get("flags", [])
     if phase_a_enabled:

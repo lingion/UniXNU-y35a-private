@@ -164,7 +164,18 @@ class NativeSourcePinAuditTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Phase-A source-bound patch pin"):
                 audit(manifest_path, root)
 
-    def test_rejects_phase_a_contract_drift_between_manifest_and_provenance(self):
+    def test_rejects_absolute_or_escaping_manifest_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "ci").mkdir()
+            manifest_path = root / "ci/manifest.json"
+            provenance_path = root / "ci/provenance.json"
+            provenance_path.write_text(json.dumps({}))
+            manifest_path.write_text(json.dumps({"source_provenance": "/tmp/provenance.json"}))
+            with self.assertRaisesRegex(ValueError, "relative and contained"):
+                audit(manifest_path, root)
+
+
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "patches").mkdir()
