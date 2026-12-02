@@ -19,5 +19,5 @@
 
 - Data resolver v1b 仍为 `REFUTED-AT-DESIGN`，禁止进入设备 RUN-PLAN。
 - v2 patch 已入库并进入 order 8 构建链：`patches/xnu/native-y35a-data-mount-v2.patch`；Actions exact-source apply 已通过。它已匹配现行 CI source-contract 串、修正 matching dictionary ownership，并在补丁头声明三条边界：boot 参数操作数是 `uuid_unparse()` 小写分区 UUID、v5 幂等合同未集成、v1 与 v2 互斥。
-- 下一步是重新 dispatch 同一 SHA 的 native plan-only；run `46914377323` 当前因 macOS runner capacity 处于 queued；此前 `46904533497` 已被取消，没有 native artifact。package validate 与 exact-source apply 已绿，但 native build、linked gate、package consumer 和 probe 尚未因本次 v2 promotion 运行。
+- 下一步是重新 dispatch 同一 SHA 的 native plan-only；run `46914377323` 已因 hosted macOS arm64 runner 未获取而取消；此前 `46904533497` 也因同类容量问题取消，没有 native artifact。package validate 与 exact-source apply 已绿，但 native build、linked gate、package consumer 和 probe 尚未因本次 v2 promotion 运行。
 - 在 native BUILD、LINKED-GATE、PACKAGE-GATE、PROBE-GATE 与独立裁决完成前，保持 `device_run_allowed=false`，不写 TF、不操作设备。

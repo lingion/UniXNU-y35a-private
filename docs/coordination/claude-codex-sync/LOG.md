@@ -4456,3 +4456,10 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Native plan-only run `46914377323` 使用当前 driver artifact 与 `execute=false` 重新 dispatch，目前 queued，macOS hosted runner capacity 尚未分配；没有 native build/link/package artifact，也没有设备操作。状态为 `WAITING_FOR_CI`，不是候选代码失败。
 - GitHub API 期间出现过 TLS handshake timeout；未改变输入、未绕过 Actions、未启动 execute=true。
 - `device_run_allowed=false`、D1/D2/D3 `NOT_MET` 保持不变。
+
+## 2026-12-02 23:43 CST — native plan-only 第二次因 hosted macOS runner 未获取而取消
+
+- run `46914377323` 使用当前分支 `dc78ef5` 与 driver artifact `46911987898`，`execute=false`，运行约 15 分钟后终态 `cancelled`。
+- Actions annotation：`The job was not acquired by Runner of type hosted even after multiple attempts`；同时提示 macOS arm64 hosted runner capacity constraints。没有 native input、plan、kernel、linked 或 package artifact，不能记为代码失败或成功。
+- `device_run_allowed=false`、D1/D2/D3 `NOT_MET` 保持；没有设备或 TF 操作。
+- 下一步：等待 runner capacity 恢复后，以同一 manifest/source_ref/driver artifact 重试 execute=false plan-only；不启动 execute=true，直到 plan-only 成功并完成 native gate。
