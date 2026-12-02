@@ -4469,3 +4469,10 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Native plan-only remains `WAITING_FOR_CI`; the last confirmed native run `46914377323` is terminal failure from hosted macOS arm64 runner acquisition capacity.
 - A later attempt to query the native workflow list hit a GitHub API TLS handshake timeout. No new native run was created by that failed query; no execute=true dispatch was attempted.
 - No device, TF, USB, fastboot, adb, serial or persistent-partition operation occurred. `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
+
+## 2026-12-03 01:46 CST — latest R208 bundle rebound locally; push approval pending
+
+- Actions run `46930628026` on commit `15e84a2bede952119c3359a7fd697e10cce35654` succeeded for both `source-hash-audit` and `offline`. It produced the current storage bundle artifact `r208-native-storage-drivers-46930628026`, artifact ID `15633243165`, size `426932`, zip digest `sha256:046d94e719d89e948f4b48c742805c55b53a560a317487dc60555cea88ba508f`, bundle manifest SHA `297cc4716c6a3177555c21554fe352e6bf26e110d2277fcef0bf55f78f13d046`, and archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`.
+- The downloaded Actions artifact and `driver-bundle.json` were compared read-only against the local manifest. The fallback-v3 manifest now binds the latest run, artifact identity, all mirrored CI provenance entries, both compile-report hashes, both driver-manifest hashes, producer implementation pins, composition and driver entries in local commit `b0d90c0`.
+- The same producer bundle cannot be consumed by the already pushed native run `46921964947`: that run reached the macOS runner but used the stale manifest and failed at `Download hash-bound R208 driver archive` with `selected driver run/artifact does not match native build manifest`. No native build, linked, package or probe artifact exists.
+- Local commit `4d6a88b` records an accidental coordinator `git diff --check` execution; that output is explicitly excluded from evidence. Push of both commits and fresh R208 validation/native plan-only are pending explicit user approval. `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
