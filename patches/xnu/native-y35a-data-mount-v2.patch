@@ -1,0 +1,256 @@
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -214,6 +214,148 @@
+ 	return IOService::resourceMatching( "boot-uuid-media" );
+ }
+ 
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++/* Y35A Data resolver v2. Match the GPT partition IOMedia directly on its UUID
++ * property (IOMedia class match plus IOPropertyMatch on UUID). No root-resource
++ * protocol field is published or read, so nothing outside this function has
++ * to have run beforehand. Matching-dictionary ownership mirrors IOFindBSDRoot:
++ * waitForService() consumes one reference, so retain first and then release
++ * the original construction reference exactly once. The returned service is
++ * not retained; it is only used synchronously in this function and never
++ * stored or released here. Parent entries are short-lived unretained pointers.
++ * Every predicate failure returns 0 with *device == NODEV and an empty path.
++ * UNVERIFIED: duplicate-UUID uniqueness (a single service is waited on) and
++ * the timing/stability of the Content property before launchd. A missing BSD
++ * identity fails closed instead of using defaults.
++ *
++ * Boot argument contract: the uuid operand is the GPT partition IOMedia UUID
++ * in the exact uuid_unparse() form (36 lowercase characters, 8-4-4-4-12 with
++ * hyphens, plus the terminating NUL). It is not the APFS container or volume
++ * UUID. The comparison is an exact strcmp with no case or hyphen
++ * normalization, so an operator-supplied APFS UUID matches nothing and the
++ * caller fails closed.
++ *
++ * Scope: this patch replaces the resolver only. The kern_exec.c mount caller
++ * is byte-identical to the v1 patch apart from the gate comments, so the
++ * v5 mount-idempotency contract (vfs_getvfs_by_mntonname plus
++ * vfs_busy/vfs_unbusy with a bounded EBUSY retry) is NOT integrated here.
++ * With /private/var already mounted, mount() returns EBUSY and the caller
++ * panics before launchd. Two further inherited risks stay open: vfs_devvp()
++ * may return NULLVP when the mounted filesystem did not set mnt_devvp, and
++ * a container-level mnt_devvp cannot distinguish the System volume from the
++ * Data volume. See docs/design/RISK-apfs-mnt-devvp-null-20261202.md and
++ * docs/design/RISK-devt-volume-identity-20261202.md.
++ *
++ * This patch is mutually exclusive with
++ * patches/xnu/native-y35a-data-mount-v1.patch: both define
++ * native_y35a_resolve_apfs_volume and native_y35a_mount_data_before_launchd
++ * under the same XNU_Y35A_STORAGE_FALLBACK guard, so applying both in one
++ * chain is a duplicate definition. */
++extern "C" int
++native_y35a_resolve_apfs_volume(const char *uuid, dev_t *device,
++    char *devicePath, size_t devicePathSize)
++{
++	if (!uuid || !device || !devicePath || devicePathSize == 0) {
++		return 0;
++	}
++	*device = NODEV;
++	devicePath[0] = 0;
++
++	OSDictionary *matching = IOService::serviceMatching("IOMedia");
++	if (!matching) {
++		return 0;
++	}
++	OSDictionary *properties = OSDictionary::withCapacity(1);
++	OSString *uuidString = OSString::withCString(uuid);
++	if (!properties || !uuidString) {
++		if (uuidString) {
++			uuidString->release();
++		}
++		if (properties) {
++			properties->release();
++		}
++		matching->release();
++		return 0;
++	}
++	bool uuidSet = properties->setObject("UUID", uuidString);
++	uuidString->release();
++	if (!uuidSet || !matching->setObject(gIOPropertyMatchKey, properties)) {
++		properties->release();
++		matching->release();
++		return 0;
++	}
++	properties->release();
++
++	mach_timespec_t timeout = { ROOTDEVICETIMEOUT, 0 };
++	matching->retain();
++	IOService *volume = IOService::waitForService(matching, &timeout);
++	/* waitForService() consumed the retained reference above; this releases
++	 * only the original construction reference. */
++	matching->release();
++	if (!volume || !volume->metaCast("IOMedia")) {
++		return 0;
++	}
++
++	OSString *volumeUUID = OSDynamicCast(OSString,
++	    volume->getProperty("UUID"));
++	if (!volumeUUID || strcmp(volumeUUID->getCStringNoCopy(), uuid) != 0) {
++		return 0;
++	}
++	OSBoolean *volumeWhole = OSDynamicCast(OSBoolean,
++	    volume->getProperty("Whole"));
++	if (volumeWhole != kOSBooleanFalse) {
++		return 0;
++	}
++	OSString *content = OSDynamicCast(OSString,
++	    volume->getProperty("Content"));
++	if (!content || strcmp(content->getCStringNoCopy(), "Apple_APFS") != 0) {
++		return 0;
++	}
++
++	bool foundWholeMedia = false;
++	IORegistryEntry *parent = volume;
++	for (unsigned int depth = 0; depth < 8 && parent; depth++) {
++		parent = parent->getParentEntry(gIOServicePlane);
++		if (parent && OSDynamicCast(OSBoolean,
++		    parent->getProperty("Whole")) == kOSBooleanTrue) {
++			foundWholeMedia = true;
++			break;
++		}
++	}
++	if (!foundWholeMedia) {
++		return 0;
++	}
++
++	OSString *bsdName = OSDynamicCast(OSString,
++	    volume->getProperty(kIOBSDNameKey));
++	OSNumber *bsdMajor = OSDynamicCast(OSNumber,
++	    volume->getProperty(kIOBSDMajorKey));
++	OSNumber *bsdMinor = OSDynamicCast(OSNumber,
++	    volume->getProperty(kIOBSDMinorKey));
++	if (!bsdName || !bsdMajor || !bsdMinor) {
++		return 0;
++	}
++	char bsdPath[64];
++	int pathLength = snprintf(bsdPath, sizeof(bsdPath), "/dev/%s",
++	    bsdName->getCStringNoCopy());
++	if (pathLength < 0 || (size_t)pathLength >= sizeof(bsdPath) ||
++	    (size_t)pathLength >= devicePathSize) {
++		return 0;
++	}
++	uint32_t devMajor = bsdMajor->unsigned32BitValue();
++	uint32_t devMinor = bsdMinor->unsigned32BitValue();
++	if (devMajor == 0 && devMinor == 0) {
++		return 0;
++	}
++	dev_t selected = makedev(devMajor, devMinor);
++	if (selected == NODEV) {
++		return 0;
++	}
++	strlcpy(devicePath, bsdPath, devicePathSize);
++	*device = selected;
++	return 1;
++}
++#endif
+ OSDictionary *
+ IONetworkNamePrefixMatching( const char * prefix )
+ {
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -5213,6 +5213,86 @@
+ 
+ #include <sys/reboot.h>
+ 
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++extern int native_y35a_resolve_apfs_volume(const char *, dev_t *, char *, size_t);
++
++/*
++ * Y35A HACK: opt-in kernel mount of the Data volume before launchd. This is
++ * not stock XNU 4903 behavior; no stock Data mount owner is demonstrated in
++ * the available source. Gates that must hold when this runs:
++ *  - devfs/VBLK: mount() copies in the device path and resolves it with
++ *    namei(), so /dev/<bsdName> must already exist as a VBLK node or the
++ *    mount fails (ENOTBLK). This is a devfs-ordering gate; the resolver only
++ *    supplies the name and dev_t and does not create the node.
++ *  - root credential: the first-exec credential must be uid 0 (suser() == 0).
++ *    A non-root credential silently adds MNT_NOSUID|MNT_NODEV and the
++ *    read-write mount then fails device vnode authorization.
++ * Any failure is returned to the caller, which panics before launchd.
++ */
++int
++native_y35a_mount_data_before_launchd(proc_t p, user_addr_t scratch)
++{
++	char dataUUID[64] = {0};
++	if (!PE_parse_boot_argn("y35a-data-uuid", dataUUID, sizeof(dataUUID))) {
++		return ENOENT;
++	}
++	dev_t selected = NODEV;
++	char devicePath[64] = {0};
++	if (!native_y35a_resolve_apfs_volume(dataUUID, &selected, devicePath,
++	    sizeof(devicePath))) {
++		return ENOENT;
++	}
++	uint8_t payload[0x150] = {0};
++	user64_addr_t spec = scratch + 0x160;
++	uint16_t mode = 1;
++	uint32_t anonymousOwner = 99;
++	memcpy(payload, &spec, sizeof(spec));
++	memcpy(payload + 16, &mode, sizeof(mode));
++	memcpy(payload + 0x144, &anonymousOwner, sizeof(anonymousOwner));
++	memcpy(payload + 0x148, &anonymousOwner, sizeof(anonymousOwner));
++	struct mount_args request = {
++		.type = scratch + 0x100,
++		.path = scratch + 0x120,
++		.flags = 0,
++		.data = scratch + 0x200,
++	};
++	int32_t result = 0;
++	int error = copyout("apfs", request.type, 5);
++	if (!error) {
++		error = copyout("/private/var", request.path, 13);
++	}
++	if (!error) {
++		error = copyout(devicePath, spec, strlen(devicePath) + 1);
++	}
++	if (!error) {
++		error = copyout(payload, request.data, sizeof(payload));
++	}
++	if (error) {
++		return error;
++	}
++	error = mount(p, &request, &result);
++	if (error) {
++		return error;
++	}
++	vnode_t dataRoot = NULLVP;
++	error = vnode_lookup("/private/var", 0, &dataRoot, vfs_context_current());
++	if (error) {
++		return error;
++	}
++	mount_t dataMount = vnode_mount(dataRoot);
++	vnode_t deviceNode = vfs_devvp(dataMount);
++	dev_t actual = deviceNode ? vnode_specrdev(deviceNode) : NODEV;
++	if (deviceNode) {
++		vnode_put(deviceNode);
++	}
++	int readOnly = (vfs_flags(dataMount) & MNT_RDONLY) != 0;
++	int valid = actual == selected && !readOnly &&
++	    !strcmp(vfs_statfs(dataMount)->f_fstypename, "apfs");
++	vnode_put(dataRoot);
++	return valid ? 0 : EAUTH;
++}
++#endif
++
+ /*
+  * load_init_program_at_path
+  *
+@@ -5367,6 +5447,15 @@
+ 	mach_vm_size_t map_page_size = vm_map_page_size(map);
+ 
+ 	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++	if (PE_parse_boot_argn("y35a-data-mount", &error, sizeof(error)) &&
++	    error != 0) {
++		error = native_y35a_mount_data_before_launchd(p, (user_addr_t)scratch_addr);
++		if (error) {
++			panic("Y35A Data mount before launchd failed: %d", error);
++		}
++	}
++#endif
+ #if CONFIG_MEMORYSTATUS
+ 	(void) memorystatus_init_at_boot_snapshot();
+ #endif /* CONFIG_MEMORYSTATUS */
