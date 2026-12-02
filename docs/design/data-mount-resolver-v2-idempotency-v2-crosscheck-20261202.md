@@ -1,7 +1,7 @@
 # Data mount 幂等设计 v2 交叉核验
 
-日期：2026-12-02  
-对象：[data-mount-resolver-v2-idempotency-v2.md](file:///Users/lingion_k/unixnu-ci-package-worktree/docs/design/data-mount-resolver-v2-idempotency-v2-20261202.md)  
+日期：2026-12-02
+对象：[data-mount-resolver-v2-idempotency-v2.md](file:///Users/lingion_k/unixnu-ci-package-worktree/docs/design/data-mount-resolver-v2-idempotency-v2-20261202.md)
 范围：只读核对 VFS 引用、路径匹配、设备比较和并发边界；未运行构建、测试、verifier 或 Git 写操作。
 
 ## 1. REF 核验

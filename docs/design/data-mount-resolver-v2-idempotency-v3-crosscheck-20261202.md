@@ -1,7 +1,7 @@
 # Data mount 幂等设计 v3 独立交叉核验
 
-日期：2026-12-02  
-对象：`docs/design/data-mount-resolver-v2-idempotency-v3-20261202.md`  
+日期：2026-12-02
+对象：`docs/design/data-mount-resolver-v2-idempotency-v3-20261202.md`
 范围：独立复核 v3 对四轮核验意见及其后续更正的整合、v3 代码中的符号与生命周期；仅执行只读文件检索，未运行构建、测试、apply-check、verifier 或 Git 写操作，未修改参考树。
 
 ## 结论

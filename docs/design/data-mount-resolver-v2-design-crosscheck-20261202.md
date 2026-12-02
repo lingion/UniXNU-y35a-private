@@ -1,7 +1,7 @@
 # Data resolver v2 设计交叉核验
 
-日期：2026-12-02  
-对象：[data-mount-resolver-v2-design-20261202.md](file:///Users/lingion_k/unixnu-ci-package-worktree/docs/design/data-mount-resolver-v2-design-20261202.md)  
+日期：2026-12-02
+对象：[data-mount-resolver-v2-design-20261202.md](file:///Users/lingion_k/unixnu-ci-package-worktree/docs/design/data-mount-resolver-v2-design-20261202.md)
 范围：只读交叉核对引用行号、未决问题和草稿 patch 语义；未运行构建、测试、verifier、apply-check、diff-check 或 Git 写操作。
 
 ## 1. 结论

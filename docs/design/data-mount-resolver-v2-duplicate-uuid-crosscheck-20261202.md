@@ -1,6 +1,6 @@
 # Duplicate UUID 策略独立交叉核验
 
-日期：2026-12-02  
+日期：2026-12-02
 核验范围：只读核对 `data-mount-resolver-v2-duplicate-uuid-20261202.md` 的 API 引用、stock resolver 行为和“≥2 fail-closed”策略；未运行构建、测试或 Git 写操作。
 
 ## 结论

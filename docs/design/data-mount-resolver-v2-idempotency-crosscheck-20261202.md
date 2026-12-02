@@ -1,9 +1,9 @@
 # Data mount 幂等设计交叉核验
 
-日期：2026-12-02  
-对象：[data-mount-resolver-v2-idempotency-20261202.md](file:///Users/lingion_k/unixnu-ci-package-worktree/docs/design/data-mount-resolver-v2-idempotency-20261202.md)  
-核验人：idempotency-xcheck（独立执行体，非原文作者）  
-参考树：`/Volumes/Mobile/unixnu-research/UniXNU-y35a/upstream-refresh/2026-11-11/sources/xnu-ios12/repo`，commit `494ffe1c29d37ca720c37328feb83069c9641b67`（`git rev-parse HEAD` 实测）  
+日期：2026-12-02
+对象：[data-mount-resolver-v2-idempotency-20261202.md](file:///Users/lingion_k/unixnu-ci-package-worktree/docs/design/data-mount-resolver-v2-idempotency-20261202.md)
+核验人：idempotency-xcheck（独立执行体，非原文作者）
+参考树：`/Volumes/Mobile/unixnu-research/UniXNU-y35a/upstream-refresh/2026-11-11/sources/xnu-ios12/repo`，commit `494ffe1c29d37ca720c37328feb83069c9641b67`（`git rev-parse HEAD` 实测）
 范围：只读核对原文引用的代码行与原文结论；未修改任何既有文件，未运行构建、测试、verifier、apply-check、diff-check 或 Git 写操作。
 
 ## 1. 结论

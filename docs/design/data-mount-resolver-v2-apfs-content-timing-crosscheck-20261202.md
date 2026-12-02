@@ -1,7 +1,7 @@
 # APFS Content 属性时序结论交叉核验
 
-日期：2026-12-02  
-核验对象：[data-mount-resolver-v2-apfs-content-timing-20261202.md](file:///Users/lingion_k/unixnu-ci-package-worktree/docs/design/data-mount-resolver-v2-apfs-content-timing-20261202.md)  
+日期：2026-12-02
+核验对象：[data-mount-resolver-v2-apfs-content-timing-20261202.md](file:///Users/lingion_k/unixnu-ci-package-worktree/docs/design/data-mount-resolver-v2-apfs-content-timing-20261202.md)
 范围：只读核对候选文档、其所指参考源码及相关 `IOMedia` 实现；只新建本文档，未修改既有文件，未运行构建、测试或 Git 写操作。
 
 ## 1. 独立结论

@@ -1,6 +1,6 @@
 # Y35A Data resolver v2 设计：直接 IOMedia UUID matching
 
-日期：2026-12-02  
+日期：2026-12-02
 候选：替代已判定 `REFUTED-AT-DESIGN` 的 `native-y35a-data-mount-v1.patch`  结果：设计稿，不是可应用 patch，不代表 source/build/linked/runtime 已通过。
 
 ## 1. 目标、边界与裁决状态
@@ -430,7 +430,7 @@ Data mount 继续是 Y35A opt-in HACK；没有 userspace/stock source 证据就�
 
 ## 10. 更正记录（2026-12-02，board #138）
 
-日期：2026-12-02  
+日期：2026-12-02
 范围：仅更正本设计稿中关于 mount 调用路径与 pre-launchd 门槛的表述；不是可应用 patch，不代表 source/build/linked/runtime 已通过。
 
 ### 10.1 更正内容

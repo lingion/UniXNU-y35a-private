@@ -1,7 +1,7 @@
 # Data resolver/mount linked gate 设计
 
-日期：2026-12-02  
-候选：R208 fallback-v3，`patches/xnu/native-y35a-data-mount-v1.patch`  
+日期：2026-12-02
+候选：R208 fallback-v3，`patches/xnu/native-y35a-data-mount-v1.patch`
 状态：设计稿；不表示当前 kernel 已通过 linked gate，也不表示可运行。
 
 ## 1. 结论先行
@@ -25,13 +25,13 @@
 
 ### 2.1 Data-mount patch 的源码意图
 
-`IOKitBSDInit.cpp` 新增 resolver：发布 `boot-uuid`、调用 `IOUUIDMatching()`、等待 service、读取 `boot-uuid-media`，再检查 `Whole=false`、UUID 相等、父链中存在 `Whole=true`、`Content=Apple_APFS` 和 BSD major/minor，最后返回 `dev_t` 与 `/dev/<bsd-name>`。  
+`IOKitBSDInit.cpp` 新增 resolver：发布 `boot-uuid`、调用 `IOUUIDMatching()`、等待 service、读取 `boot-uuid-media`，再检查 `Whole=false`、UUID 相等、父链中存在 `Whole=true`、`Content=Apple_APFS` 和 BSD major/minor，最后返回 `dev_t` 与 `/dev/<bsd-name>`。
 `REF iokit/bsddev/IOKitBSDInit.cpp:211-215,403-479 494ffe1c29d37ca720c37328feb83069c9641b67`
 
-`kern_exec.c` 新增 mount 函数：读取 `y35a-data-uuid`，调用 resolver，构造 APFS `/private/var` mount 参数，调用 `mount()`，再以 vnode 的真实 device、非只读标志和 `f_fstypename == "apfs"` 做闭环验证。  
+`kern_exec.c` 新增 mount 函数：读取 `y35a-data-uuid`，调用 resolver，构造 APFS `/private/var` mount 参数，调用 `mount()`，再以 vnode 的真实 device、非只读标志和 `f_fstypename == "apfs"` 做闭环验证。
 工作树 patch：`patches/xnu/native-y35a-data-mount-v1.patch:93-164`。
 
-`load_init_program()` 在分配 scratch 后读取 `y35a-data-mount`；若启用则调用 mount 函数，任何非零返回都进入 `panic("Y35A Data mount before launchd failed: %d", error)`，成功才继续原有 launchd 选择/exec 路径。  
+`load_init_program()` 在分配 scratch 后读取 `y35a-data-mount`；若启用则调用 mount 函数，任何非零返回都进入 `panic("Y35A Data mount before launchd failed: %d", error)`，成功才继续原有 launchd 选择/exec 路径。
 工作树 patch：`patches/xnu/native-y35a-data-mount-v1.patch:169-184`；原始 launchd 路径为 `REF bsd/kern/kern_exec.c:5217-5239,5360-5417 494ffe1c29d37ca720c37328feb83069c9641b67`。
 
 ### 2.2 跨阶段顺序不变量
@@ -52,18 +52,18 @@ mac_policy_initmach
   < execve
 ```
 
-AMFI 的参考位置是 `startup.c` 中 `mac_policy_initmach()`；当前 Phase-A patch 将注册调用放在它之后。  
+AMFI 的参考位置是 `startup.c` 中 `mac_policy_initmach()`；当前 Phase-A patch 将注册调用放在它之后。
 `REF osfmk/kern/startup.c:629-635 494ffe1c29d37ca720c37328feb83069c9641b67`；工作树 patch：`patches/xnu/native-y35a-phase-a-amfi-pid1.patch:23-32,76-83`。
 
-APFS pre-root provider 必须位于 `bsd_init` 的 `vfsinit()` 之后、`bsd_autoconf()` 和 `vfs_mountroot()` 之前；失败动作应在 root selection 前 fail-closed。  
+APFS pre-root provider 必须位于 `bsd_init` 的 `vfsinit()` 之后、`bsd_autoconf()` 和 `vfs_mountroot()` 之前；失败动作应在 root selection 前 fail-closed。
 工作树 patch：`patches/xnu/native-y35a-apfs-preroot-provider-v2.patch:79-98`；原始 root 顺序为 `REF bsd/kern/bsd_init.c:850-851,925-955 494ffe1c29d37ca720c37328feb83069c9641b67`。
 
-Data mount 不应被误判为 `vfs_mountroot` 的替代实现：它发生在首次 manufactured process 的 `bsdinit_task()` 中，`vm_init_before_launchd()` 之后，`load_init_program()` 内 launchd 自执行之前。  
+Data mount 不应被误判为 `vfs_mountroot` 的替代实现：它发生在首次 manufactured process 的 `bsdinit_task()` 中，`vm_init_before_launchd()` 之后，`load_init_program()` 内 launchd 自执行之前。
 `REF bsd/kern/bsd_init.c:1047-1073 494ffe1c29d37ca720c37328feb83069c9641b67`。
 
 ### 2.3 当前候选的 source/provenance 绑定
 
-manifest/provenance 当前声明：Data patch 为 order 8，两个符号为 resolver/mount，mountpoint 为 `/private/var`，filesystem 为 `apfs`，failure policy 为 `panic-before-launchd`，两个 boot args 为 `y35a-data-mount=1` 和 `y35a-data-uuid=<APFS UUID>`。  
+manifest/provenance 当前声明：Data patch 为 order 8，两个符号为 resolver/mount，mountpoint 为 `/private/var`，filesystem 为 `apfs`，failure policy 为 `panic-before-launchd`，两个 boot args 为 `y35a-data-mount=1` 和 `y35a-data-uuid=<APFS UUID>`。
 工作树：`ci/native-build-manifest.r208-fallback-v3.json:283-350`、`ci/native-source-provenance.r208-fallback-v3.json:109-170`。
 
 这只是候选合同；`linked_status` 仍是 `unverified`。`verify_r208_native_kernel.py` 在 535-565 行只检查 nm 名字集合，在 623-633 行只把该结果写成 artifact 字段，不能把这些字段解释成调用顺序或运行资格。
@@ -102,7 +102,7 @@ manifest/provenance 当前声明：Data patch 为 order 8，两个符号为 reso
 5. `_native_y35a_mount_data_before_launchd` 的 resolver callsite 必须唯一，并且参数寄存器/栈布局符合声明：UUID buffer、`dev_t*`、device path buffer、size；不能只命中 call target。
 6. 全局调用顺序至少输出以下 witness 地址：AMFI `mac_policy_register`、APFS provider load/check/panic、`bsd_autoconf`、`vfs_mountroot`、Data-mount guard、mount call、launchd exec。用地址排序和 caller identity 双重校验，防止同名函数在另一个 caller 中满足顺序。
 
-参考基线：系统 root 由 `bsd_autoconf()` 后的 `vfs_mountroot()` 完成；Data mount 是之后的 launchd exec 前操作，不得被 gate 接受为 root mount 的前置调用。  
+参考基线：系统 root 由 `bsd_autoconf()` 后的 `vfs_mountroot()` 完成；Data mount 是之后的 launchd exec 前操作，不得被 gate 接受为 root mount 的前置调用。
 `REF bsd/kern/bsd_init.c:850-851,925-955 494ffe1c29d37ca720c37328feb83069c9641b67`。
 
 ### 3.4 两个 boot-arg 字符串各恰好一次
