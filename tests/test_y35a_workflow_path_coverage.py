@@ -59,6 +59,14 @@ REQUIRED_WORKFLOW_GLOBS: dict[str, tuple[str, ...]] = {
         "scripts/**",
         "tests/**",
     ),
+    ".github/workflows/r208-tf-validation.yml": (
+        "ci/native-build-manifest.r208-fallback-v3.json",
+        "ci/native-source-provenance.r208-fallback-v3.json",
+        "patches/xnu/native-y35a-data-mount-v2.patch",
+        "scripts/ci/audit_native_source_pins.py",
+        "scripts/ci/verify_r208_fallback_v3_source.py",
+        "scripts/ci/verify_r208_native_kernel.py",
+    ),
 }
 
 

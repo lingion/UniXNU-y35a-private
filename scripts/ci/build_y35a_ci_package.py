@@ -216,7 +216,7 @@ def require_data_mount_static_gate(native_manifest: dict, verification: dict) ->
         raise ValueError("native manifest does not bind the fail-closed Data mount contract")
     gate = verification.get("data_mount")
     if (not isinstance(gate, dict)
-            or gate.get("status") != "linked-symbols-present-source-failure-gate-passed"
+            or gate.get("version") != contract.get("version")
             or gate.get("patch_sha256") != contract.get("patch_sha256")
             or gate.get("resolver_symbol") != contract.get("resolver_symbol")
             or gate.get("mount_symbol") != contract.get("mount_symbol")

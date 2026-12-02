@@ -311,6 +311,7 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         data_mount_contract = staged_source_provenance.get("data_mount")
         if (not isinstance(data_mount_contract, dict)
                 or source_provenance.get("data_mount") != data_mount_contract
+                or data_mount_contract.get("version") != 2
                 or data_mount_contract.get("status") != "source-bound-native-candidate"
                 or data_mount_contract.get("patch") !=
                 "patches/xnu/native-y35a-data-mount-v2.patch"

@@ -226,6 +226,7 @@ def main() -> int:
     data_mount = manifest.get("data_mount")
     data_mount_path = "patches/xnu/native-y35a-data-mount-v2.patch"
     if (not isinstance(data_mount, dict)
+            or data_mount.get("version") != 2
             or data_mount.get("patch") != data_mount_path
             or data_mount.get("status") not in
             ("pin-audit-pending-source-candidate", "source-bound-native-candidate")
