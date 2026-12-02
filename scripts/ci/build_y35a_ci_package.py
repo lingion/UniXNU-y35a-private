@@ -71,6 +71,7 @@ PACKAGE_SOURCE_FILES = (
     "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch",
     "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
     "scripts/ci/audit_native_source_pins.py",
+    "patches/xnu/native-y35a-data-mount-v2.patch",
     "scripts/ci/verify_r208_fallback_v3_source.py",
     "scripts/ci/verify_r208_native_kernel.py",
     "scripts/ci/run_y35a_prelink.py",
@@ -207,7 +208,7 @@ def require_data_mount_static_gate(native_manifest: dict, verification: dict) ->
     if contract is None:
         raise ValueError("native manifest does not bind the Data mount candidate")
     if (contract.get("status") != "source-bound-native-candidate"
-            or contract.get("patch") != "patches/xnu/native-y35a-data-mount-v1.patch"
+            or contract.get("patch") != "patches/xnu/native-y35a-data-mount-v2.patch"
             or contract.get("resolver_symbol") != "_native_y35a_resolve_apfs_volume"
             or contract.get("mount_symbol") != "_native_y35a_mount_data_before_launchd"
             or contract.get("failure_policy") != "panic-before-launchd"):

@@ -313,7 +313,7 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
                 or source_provenance.get("data_mount") != data_mount_contract
                 or data_mount_contract.get("status") != "source-bound-native-candidate"
                 or data_mount_contract.get("patch") !=
-                "patches/xnu/native-y35a-data-mount-v1.patch"
+                "patches/xnu/native-y35a-data-mount-v2.patch"
                 or data_mount_contract.get("resolver_symbol") !=
                 "_native_y35a_resolve_apfs_volume"
                 or data_mount_contract.get("mount_symbol") !=

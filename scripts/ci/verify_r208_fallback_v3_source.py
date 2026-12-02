@@ -28,26 +28,88 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def extract_data_resolver_body(iokit_text: str) -> str:
+    """Extract only the v2 Data resolver function body from applied IOKit source."""
+    marker = "native_y35a_resolve_apfs_volume"
+    marker_start = iokit_text.find(marker)
+    if marker_start < 0:
+        raise SystemExit("patched IOKitBSDInit.cpp lacks the v2 Data resolver symbol")
+    opening = iokit_text.find("{", marker_start)
+    if opening < 0:
+        raise SystemExit("v2 Data resolver has no function body")
+    depth = 0
+    for index in range(opening, len(iokit_text)):
+        character = iokit_text[index]
+        if character == "{":
+            depth += 1
+        elif character == "}":
+            depth -= 1
+            if depth == 0:
+                return iokit_text[opening:index + 1]
+    raise SystemExit("v2 Data resolver function body is unterminated")
+
+
 def check_data_resolver_source(iokit_text: str) -> None:
-    for required in (
-            'volume->getProperty("Whole")',
-            'volumeWhole != kOSBooleanFalse',
-            'volume->getProperty("UUID")',
-            'strcmp(volumeUUID->getCStringNoCopy(), uuid) != 0',
-            'parent->getParentEntry(gIOServicePlane)',
-            'parent->getProperty("Whole")',
-            'kOSBooleanTrue',
-            'foundWholeMedia',
-            'volume->getProperty("Content")',
-            '"Apple_APFS"'):
-        if required not in iokit_text:
-            raise SystemExit(f"Data resolver lacks UUID/whole-disk/parent-chain constraint: {required}")
+    """Enforce the v2 resolver contract without over-scoping to the IOKit file."""
+    resolver = extract_data_resolver_body(iokit_text)
+    required = (
+        'IOService::serviceMatching("IOMedia")',
+        'properties->setObject("UUID",',
+        'matching->setObject(gIOPropertyMatchKey, properties)',
+        'matching->retain()',
+        'volume->metaCast("IOMedia")',
+        'volume->getProperty("UUID")',
+        'strcmp(volumeUUID->getCStringNoCopy(), uuid) != 0',
+        'volumeWhole != kOSBooleanFalse',
+        'volume->getProperty("Content")',
+        'strcmp(content->getCStringNoCopy(), "Apple_APFS") != 0',
+        'parent->getParentEntry(gIOServicePlane)',
+        'for (unsigned int depth = 0; depth < 8 && parent; depth++)',
+        'parent->getProperty("Whole")',
+        '== kOSBooleanTrue',
+        'foundWholeMedia',
+        'if (!foundWholeMedia)',
+        'volume->getProperty(kIOBSDNameKey)',
+        'volume->getProperty(kIOBSDMajorKey)',
+        'volume->getProperty(kIOBSDMinorKey)',
+        'int pathLength = snprintf(bsdPath, sizeof(bsdPath), "/dev/%s",',
+        'pathLength < 0',
+        '(size_t)pathLength >= sizeof(bsdPath)',
+        '(size_t)pathLength >= devicePathSize',
+        'if (devMajor == 0 && devMinor == 0)',
+        'dev_t selected = makedev(devMajor, devMinor)',
+        'if (selected == NODEV)',
+        'strlcpy(devicePath, bsdPath, devicePathSize)',
+        '*device = NODEV',
+        'devicePath[0] = 0',
+        'return 0;',
+    )
+    for token in required:
+        if token not in resolver:
+            raise SystemExit(f"Data resolver v2 contract is missing: {token}")
+
+    wait_offset = resolver.find('IOService::waitForService(matching, &timeout)')
+    retain_offset = resolver.find('matching->retain()')
+    if retain_offset < 0 or wait_offset < 0 or retain_offset >= wait_offset:
+        raise SystemExit("Data resolver v2 must retain matching before waitForService")
+    post_wait = resolver[wait_offset:]
+    if post_wait.count('matching->release()') != 1:
+        raise SystemExit("Data resolver v2 must release the original matching reference exactly once after waitForService")
+
+    # Whole-file observations are diagnostic only. Other IOKit code may contain
+    # these tokens; they are intentionally not resolver contract gates.
+    _informational_token_counts = {
+        token: iokit_text.count(token)
+        for token in ("IOUUIDMatching()", 'publishResource("boot-uuid"',
+                      'getProperty("boot-uuid-media")')
+    }
+    del _informational_token_counts
     for forbidden in (
-            "IOKit/storage/IOMedia.h",
-            "OSDynamicCast(IOMedia",
-            "->isWhole()"):
-        if forbidden in iokit_text:
-            raise SystemExit(f"Data resolver must not depend on the IOStorageFamily class: {forbidden}")
+            "IOUUIDMatching()",
+            'publishResource("boot-uuid"',
+            'getProperty("boot-uuid-media")'):
+        if forbidden in resolver:
+            raise SystemExit(f"Data resolver v2 must not use superseded v1 protocol: {forbidden}")
 
 
 def main() -> int:
@@ -162,7 +224,7 @@ def main() -> int:
     if "patches/xnu/native-y35a-tf-emmc-root-fallback-v2.patch" in ordered_paths:
         raise SystemExit("standalone fallback-v3 candidate must not apply the superseded v2 patch")
     data_mount = manifest.get("data_mount")
-    data_mount_path = "patches/xnu/native-y35a-data-mount-v1.patch"
+    data_mount_path = "patches/xnu/native-y35a-data-mount-v2.patch"
     if (not isinstance(data_mount, dict)
             or data_mount.get("patch") != data_mount_path
             or data_mount.get("status") not in
@@ -195,8 +257,6 @@ def main() -> int:
                 'strcmp(vfs_statfs(dataMount)->f_fstypename, "apfs")'):
             if required not in kern_exec and required not in iokit:
                 raise SystemExit(f"patched XNU lacks Data mount behavior: {required}")
-        if "IOUUIDMatching()" not in iokit or "kIOBSDMajorKey" not in iokit:
-            raise SystemExit("Data resolver does not use boot-uuid-media and BSD identity")
         check_data_resolver_source(iokit)
         setconf = bsd[bsd.index("setconf(void)"):]
         lookup = setconf.index("err = IOFindBSDRoot")

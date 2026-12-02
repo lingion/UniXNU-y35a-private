@@ -1,0 +1,138 @@
+"""Contract test: workflow path filters must cover the inputs their gates read.
+
+Background: L-2026-12-02-02 and L-2026-12-12-06 are the same defect seen
+twice. A workflow path filter was written from the files a change happened to
+touch, instead of from the repository inputs its steps actually read. The
+consequence is silent: a gate stops running whenever the artifact it guards
+changes, and nothing turns red.
+
+This test pins the relationship. Each entry below names a gate test and the
+repository inputs that gate reads. The test asserts two things:
+
+1. the gate source really contains a reference to that input, so the mapping
+   cannot drift away from the code it describes; and
+2. the package workflow's push and pull_request path filters both cover that
+   input, either by an exact entry or by a directory glob that contains it.
+
+Removing a path entry, renaming an input, or pointing a gate at a new file
+without declaring it here all fail this test.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_WORKFLOW = ROOT / ".github/workflows/y35a-ci-package.yml"
+VALIDATION_WORKFLOW = ROOT / ".github/workflows/unixnu-validation.yml"
+
+# gate source -> repository inputs that the gate reads
+GATE_INPUTS: dict[str, tuple[str, ...]] = {
+    "tests/test_y35a_d2_d3_offline_driver_gate.py": (
+        "docs/design/d2-d3-offline-driver-matrix-20261202.md",
+        "devices.toml",
+        "components.toml",
+        "profiles/arch/arm64/patches/xnu/series",
+    ),
+    "tests/test_y35a_data_resolver_source_contract.py": (
+        "patches/xnu/native-y35a-data-mount-v2.patch",
+    ),
+}
+
+# workflow -> directory globs that must be watched by that workflow
+REQUIRED_WORKFLOW_GLOBS: dict[str, tuple[str, ...]] = {
+    ".github/workflows/y35a-ci-package.yml": (
+        "docs/design/**",
+        "devices.toml",
+        "components.toml",
+        "profiles/arch/arm64/patches/xnu/series",
+        "tests/test_y35a_data_resolver_source_contract.py",
+        "tests/test_y35a_d2_d3_offline_driver_gate.py",
+        "tests/test_y35a_workflow_path_coverage.py",
+    ),
+    ".github/workflows/unixnu-validation.yml": (
+        "ci/**",
+        "docs/**",
+        "scripts/**",
+        "tests/**",
+    ),
+}
+
+
+def workflow_paths(text: str, event: str) -> list[str]:
+    """Return the path filter entries of one ``on:`` event.
+
+    The workflow uses a single-quoted YAML list under ``paths:``. Only the
+    first ``paths:`` block that belongs to the requested event is read.
+    """
+    event_match = re.search(
+        rf"^  {re.escape(event)}:\n(?:(?!^  \w+:).*\n)*?^    paths:\n((?:      - .*\n)+)",
+        text,
+        re.MULTILINE,
+    )
+    if event_match is None:
+        raise AssertionError(f"no {event}.paths block found")
+    return re.findall(r"^      -\s+'?([^'\n]+)'?\s*$", event_match.group(1), re.MULTILINE)
+
+
+def covered(paths: list[str], candidate: str) -> bool:
+    """Return True when a path filter entry covers the candidate path."""
+    for entry in paths:
+        if entry == candidate:
+            return True
+        if entry.endswith("/**") and candidate.startswith(entry[:-2]):
+            return True
+    return False
+
+
+class WorkflowPathCoverageTest(unittest.TestCase):
+    def test_package_workflow_declares_both_path_lists(self) -> None:
+        text = PACKAGE_WORKFLOW.read_text(encoding="utf-8")
+        for event in ("push", "pull_request"):
+            with self.subTest(event=event):
+                self.assertTrue(workflow_paths(text, event))
+
+    def test_validation_workflow_declares_both_path_lists(self) -> None:
+        text = VALIDATION_WORKFLOW.read_text(encoding="utf-8")
+        for event in ("push", "pull_request"):
+            with self.subTest(event=event):
+                self.assertTrue(workflow_paths(text, event))
+
+    def test_gate_sources_really_read_their_declared_inputs(self) -> None:
+        for gate, inputs in GATE_INPUTS.items():
+            text = (ROOT / gate).read_text(encoding="utf-8")
+            for item in inputs:
+                with self.subTest(gate=gate, input=item):
+                    self.assertIn(
+                        item,
+                        text,
+                        f"{gate} no longer references {item}; update GATE_INPUTS",
+                    )
+
+    def test_package_workflow_watches_every_gate_input(self) -> None:
+        text = PACKAGE_WORKFLOW.read_text(encoding="utf-8")
+        for event in ("push", "pull_request"):
+            paths = workflow_paths(text, event)
+            for gate, inputs in GATE_INPUTS.items():
+                for item in inputs:
+                    with self.subTest(event=event, gate=gate, input=item):
+                        self.assertTrue(
+                            covered(paths, item),
+                            f"{event}.paths does not cover {item} read by {gate}",
+                        )
+
+    def test_required_workflow_globs_are_present(self) -> None:
+        for workflow, globs in REQUIRED_WORKFLOW_GLOBS.items():
+            text = (ROOT / workflow).read_text(encoding="utf-8")
+            for event in ("push", "pull_request"):
+                paths = workflow_paths(text, event)
+                for glob in globs:
+                    with self.subTest(workflow=workflow, event=event, glob=glob):
+                        self.assertIn(glob, paths)
+
+
+if __name__ == "__main__":
+    unittest.main()

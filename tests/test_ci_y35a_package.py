@@ -672,7 +672,7 @@ class NativeArtifactBindingTest(unittest.TestCase):
             "data_mount": {
                 "version": 1,
                 "status": "source-bound-native-candidate",
-                "patch": "patches/xnu/native-y35a-data-mount-v1.patch",
+                "patch": "patches/xnu/native-y35a-data-mount-v2.patch",
                 "patch_sha256": "f" * 64,
                 "resolver_symbol": "_native_y35a_resolve_apfs_volume",
                 "mount_symbol": "_native_y35a_mount_data_before_launchd",
@@ -932,6 +932,7 @@ class PackageSourceClosureTest(unittest.TestCase):
         self.assertIn("scripts/ci/verify_r208_fallback_v3_source.py", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("patches/xnu/native-y35a-phase-a-amfi-pid1.patch", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("scripts/ci/audit_native_source_pins.py", package_ci.PACKAGE_SOURCE_FILES)
+        self.assertIn("patches/xnu/native-y35a-data-mount-v2.patch", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("scripts/ci/verify_r208_native_kernel.py", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("scripts/ci/run_y35a_prelink.py", package_ci.PACKAGE_SOURCE_FILES)
 
