@@ -1,10 +1,10 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-02T23:48:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-02T23:52:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
 ## 当前阶段：v2 exact-source apply 与 CI 门禁已绿，等待 native build/link/package
 
-- 分支 `codex/unixnu-ci-package-v2`，远端 `e571892`，v2 promotion 两个 workflow 均绿：UniXNU validation `46901579312`、Y35A CI RAM-boot package `46901579491`。
+- 分支 `codex/unixnu-ci-package-v2`，远端 `32c4e71`；v2 promotion 两个 workflow 均绿：UniXNU validation `46901579312`、Y35A CI RAM-boot package `46901579491`。
 - 所有编译、链接、主机验证、静态门禁、打包和哈希验证只在 GitHub Actions；没有操作设备、TF、USB、fastboot、adb、串口或持久分区；`device_run_allowed=false`。
 - 既有 stock-QCDT TF 包仍为 `bootable=false`、`runtime_qualified=false`、`root_selection=unverified`、`card_binding=pending`、`emmc_fallback=unavailable-no-EMMC-APFS-root-UUID`，不是真机启动证据。
 
