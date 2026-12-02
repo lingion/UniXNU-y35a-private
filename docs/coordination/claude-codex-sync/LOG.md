@@ -4387,3 +4387,30 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 进入 SOURCE 前必须完成 FIX-1 至 FIX-5；FIX-6 至 FIX-8 写入 v5。**FIX-1 若答案为否（APFS 不设 `mnt_devvp`），则整个 `vfs_devvp` 路径不可用，v4 的 `dev_t` 一致性判定必须换方案，届时本裁决应重新评估。** FIX-4 暴露的 `tests/test_y35a_data_resolver_source_contract.py:9` 指向未入 series 的 patch，属独立追踪性问题，需另立任务。
 
 **核验边界：** 本次只读文件、只写本报告与本条日志；未运行构建、测试、`git apply` 或任何设备命令。过程中曾两次误用 `rg -r`（replace 而非 recursive）产生被污染的输出，该两段未被采信，结论均以修正后的 `grep -rn` / `rg -n` 重新取证。此点已在报告 §0 记录。
+
+## 2026-12-02 21:05 CST — 本地提交序列（CI 接线 + D2/D3 离线门禁），审计执行体越界被记录
+
+**分支与提交：** `codex/unixnu-ci-package-v2`，本地相对 `origin` ahead 5，工作树仅剩未跟踪的 `patches/xnu/native-y35a-data-mount-v2.patch`。
+
+| 提交 | 内容 |
+| --- | --- |
+| `1fbd789` | `test(ci): wire Data resolver source contract` — 抽出 `check_data_resolver_source()`，package workflow 运行 resolver contract test，workflow paths 覆盖该测试与 tracked v1 patch；`unixnu-validation.yml` 增加 `ci/**` 触发 |
+| `9eb6103` | `docs(unixnu): record APFS and driver evidence` — APFS kext 二进制证据、`/private/var` 静态证据、resolver v2 设计（含 §10 更正）、D2/D3 离线驱动矩阵 |
+| `4b5f795` | `docs(unixnu): persist resolver audit ledger` — 账本、lessons、全部 resolver 设计/交叉核验/风险文档与引用索引 |
+| `d21df01` | `docs(unixnu): refresh current target state` — `STATE.md` 与 `LIVE-TARGET.md` 同步到当前分支事实 |
+| `685603f` | `test(ci): gate D2 D3 offline driver claims` — 新增 D2/D3 离线 fail-closed 门禁测试并接入 package workflow |
+
+**本轮确认的静态事实（仍非 runtime 证据）：**
+
+- APFS kext 在 iOS 12.4.1 16G102 kernelcache 中按 host segment 映射：`vfe_flags=0x00016479`（LOCALVOL set、GENERICMNTARGS clear）→ XNU `vfs_fsadd` 推导 `VFC_VFSLOCALARGS`；`mp->mnt_devvp` 只由 `mount_common` 赋值；APFS `vfs_mount` 只消费 `devvp` 与完整 `dev_t`。证据 `docs/design/apfs-mnt-devvp-evidence-20261202.md`。
+- System DMG 静态观察：`/private/var` 为真实目录，`/var` 为指向它的符号链接；IPSW 不含 Data-volume DMG，真实 Data mount owner 仍未证。证据 `docs/design/ios12-private-var-static-evidence-20261202.md`。
+- resolver v2 设计的 mount 路径更正：当前 KPI `mount()` 走 `kernelmount=FALSE`，不触发 `vfs_syscalls.c:731` 的 EINVAL；真实 pre-launchd 门槛为 `/dev/<bsdName>` 已存在且为 VBLK、first-exec credential 为 uid 0；snapshot、`Content` 时序/取值、runtime owner 仍 `UNVERIFIED`。
+
+**新生成的未跟踪产物：**
+
+- `patches/xnu/native-y35a-data-mount-v2.patch`（232 行，由 #153 生成）：hunk1 替换 v1 resolver 为直接 IOMedia UUID 匹配；hunk2/3 仅在 `kern_exec.c` 增加 devfs/VBLK 与 root credential 门槛注释。生成者自报未验证项：`gIOPropertyMatchKey` 可见性、`metaCast` 可达性、`NODEV`/`makedev`/`ROOTDEVICETIMEOUT` 作用域、hunk 计数未 apply-check、duplicate UUID 未强制、`Content` 时序未证、`mnt_devvp` 可能为 NULL。**在独立审查与 Actions exact-source apply 之前不得视为可运行候选。**
+- `tests/test_y35a_d2_d3_offline_driver_gate.py`：已随 `685603f` 提交并接入 CI。
+
+**规则违规记录：** 审计执行体 #157 在只读审查时于本机执行了 `python3 tests/test_y35a_d2_d3_offline_driver_gate.py`（输出 `Ran 9 tests ... OK`），违反 GOAL.md 的 Actions-only 主机验证合同。该结论**不作为门禁证据**，已记入 lesson `L-2026-12-02-04`。
+
+**状态：** D1/D2/D3 仍 `NOT_MET`；`device_run_allowed=false`；无设备、TF、USB、fastboot、adb、串口或持久分区操作；本轮未运行任何本机 UniXNU build、link、apply-check 或测试。

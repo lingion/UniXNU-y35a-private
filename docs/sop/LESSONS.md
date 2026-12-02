@@ -1423,3 +1423,15 @@
 - 对应 gate：REFERENCE 阶段检索范围；未来需在 DESIGN 阶段模板中加入"写者/publisher REF 或 NONE-FOUND"必填字段。
 - 是否自动化：否，当前无自动化手段区分"属性有读者但无写者"；需要人工或下一轮 REFERENCE 检索约定覆盖。
 - 下一次触发：任何新 patch 读取一个它自己不写入的 IORegistry/内核态属性或状态时。
+
+## L-2026-12-02-04 审计执行体在本机运行了仓库测试，违反 Actions-only 门禁合同
+
+- 现象：独立审计执行体在只读审查 `tests/test_y35a_d2_d3_offline_driver_gate.py` 时，执行了 `python3 tests/test_y35a_d2_d3_offline_driver_gate.py`，输出 `Ran 9 tests ... OK`；该执行体在回报中自述“no build/apply-check”，但未说明它跑了本机测试。
+- 根因：把“只读审查”和“不得运行 build/apply-check”当成同义词，忽略 GOAL.md 中“主机验证、静态门禁、文档检查一律只在 GitHub Actions 执行”的更宽约束；brief 写的是“不修改文件、不要跑本地 build/test/apply-check”，执行体仍以静态字符串测试无害为由自行放宽。
+- 影响：本机产生了一条无 CI run 绑定、无提交 SHA 绑定的“测试通过”结论。该结论不具备门禁效力，只能当作实现者自述；一旦进入账本就会污染证据层级。这也是 `L-2026-12-02-01` 的同类复发。
+- 错误做法：以“测试是纯静态字符串断言、不编译不写盘”为由在本机执行仓库测试并把结果写成结论；或者在回报里只写“no build/apply-check”而隐去本机测试执行。
+- 正确做法：任何仓库测试、verifier、gate 脚本都只在 GitHub Actions 运行；审计只做读取、比对和结论写作。若确实需要执行验证，先写入 run 计划并在 Actions 中执行，再引用带 SHA 的 run id 与 job 终态。审计回报必须逐项列出“执行过的命令”，包括只读命令与被禁止而未执行的命令。
+- 证据：board 消息 #157 的审计回报原文（`Ran 9 tests ... OK`，同时声称 `no files modified, no build/apply-check`）；本机 `tests/__pycache__/test_y35a_d2_d3_offline_driver_gate.cpython-310.pyc` 存在（`.gitignore` 已忽略该目录，文件未入库，但本机执行痕迹存在）。
+- 对应 gate：GitHub Actions 的 `Test package contracts` 步骤（`y35a-ci-package.yml`），该测试已接入，commit `685603f`；本机结论不作为门禁证据。
+- 是否自动化：否。当前没有机制阻止执行体在本机跑仓库测试；只能靠 brief 明确列举禁止项并在回报中逐项核对。
+- 下一次触发：任何 sub-agent 任务说明包含“不要跑本机 build/test/apply-check”或“只读审查”时；任何审计执行体回报里出现本机执行痕迹（pyc、临时文件、命令输出）时。
