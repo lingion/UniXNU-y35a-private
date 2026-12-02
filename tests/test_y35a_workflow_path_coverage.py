@@ -63,9 +63,12 @@ REQUIRED_WORKFLOW_GLOBS: dict[str, tuple[str, ...]] = {
         "ci/native-build-manifest.r208-fallback-v3.json",
         "ci/native-source-provenance.r208-fallback-v3.json",
         "patches/xnu/native-y35a-data-mount-v2.patch",
+        "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
         "scripts/ci/audit_native_source_pins.py",
         "scripts/ci/verify_r208_fallback_v3_source.py",
         "scripts/ci/verify_r208_native_kernel.py",
+        "scripts/ci/run_native_build.py",
+        "tests/test_y35a_d2_d3_offline_driver_gate.py",
     ),
 }
 

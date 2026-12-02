@@ -44,15 +44,22 @@ def tree_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def resolve(root: Path, value: str | None) -> Path | None:
+def resolve(root: Path, value: str | None, label: str = "path") -> Path | None:
     if not value:
         return None
     path = Path(value)
-    return path if path.is_absolute() else root / path
+    if path.is_absolute():
+        raise SystemExit(f"native manifest {label} must be repository-relative: {value}")
+    resolved = (root / path).resolve()
+    try:
+        resolved.relative_to(root.resolve())
+    except ValueError as error:
+        raise SystemExit(f"native manifest {label} escapes repository root: {value}") from error
+    return resolved
 
 
 def validate_native_provenance(manifest: dict, repo_root: Path) -> dict:
-    source_provenance_path = resolve(repo_root, manifest.get("source_provenance"))
+    source_provenance_path = resolve(repo_root, manifest.get("source_provenance"), "source_provenance")
     if source_provenance_path is None or not source_provenance_path.is_file():
         raise SystemExit("native source provenance is missing")
     source_provenance = json.loads(source_provenance_path.read_text())
@@ -129,7 +136,7 @@ def validate_native_provenance(manifest: dict, repo_root: Path) -> dict:
     elif phase_a_contract is not None or provenance_phase_a is not None:
         raise SystemExit("Phase-A AMFI contract is present without its explicit build flag")
     static_contract = manifest.get("static_verification", {})
-    static_path = resolve(repo_root, static_contract.get("script"))
+    static_path = resolve(repo_root, static_contract.get("script"), "static_verification.script")
     if (source_provenance.get("static_verification", {}).get("script")
             != static_contract.get("script")
             or source_provenance.get("static_verification", {}).get("sha256")
@@ -191,7 +198,7 @@ def validate_native_inputs_manifest(
 
 def validate_static_verifier(manifest: dict, repo_root: Path) -> tuple[Path, str]:
     contract = manifest.get("static_verification", {})
-    path = resolve(repo_root, contract.get("script"))
+    path = resolve(repo_root, contract.get("script"), "static_verification.script")
     expected = contract.get("sha256")
     if path is None or not path.is_file() or not expected:
         raise SystemExit("native static verifier path and SHA-256 are required")
@@ -319,7 +326,7 @@ def main() -> int:
             failures.append(f"patches[{index}].order must equal {index}")
         if item.get("target_tree") != "xnu-source":
             failures.append(f"patches[{index}].target_tree must be xnu-source")
-        path = resolve(repo_root, item.get("path"))
+        path = resolve(repo_root, item.get("path"), f"patches[{index}].path")
         if path is None or not path.is_file():
             failures.append(f"patches[{index}] missing: {item.get('path')}")
             continue
@@ -371,7 +378,7 @@ def main() -> int:
         str(build.get("jobs", 4)),
     ]
     if manifest.get("source_diff"):
-        command.extend(["--source-diff", str(resolve(repo_root, manifest["source_diff"]))])
+        command.extend(["--source-diff", str(resolve(repo_root, manifest["source_diff"], "source_diff"))])
     else:
         command.append("--no-source-diff")
     for path in patch_paths:
@@ -381,9 +388,9 @@ def main() -> int:
     if build.get("expected_sha256"):
         command.extend(["--expected-sha256", str(build["expected_sha256"])])
     if build.get("manifest"):
-        command.extend(["--manifest", str(resolve(repo_root, build["manifest"]))])
+        command.extend(["--manifest", str(resolve(repo_root, build["manifest"], "build.manifest"))])
     if manifest.get("source_provenance"):
-        command.extend(["--source-provenance", str(resolve(repo_root, manifest["source_provenance"]))])
+        command.extend(["--source-provenance", str(resolve(repo_root, manifest["source_provenance"], "source_provenance"))])
     if args.fakeroot:
         command.extend(["--fakeroot", str(args.fakeroot.resolve())])
     if args.sdk_overlay:
@@ -405,7 +412,7 @@ def main() -> int:
         "source_root": str(args.source_root),
         "developer_dir": str(args.developer_dir),
         "source_ref": manifest["source_ref"],
-        "source_provenance_sha256": sha256(resolve(repo_root, manifest["source_provenance"])),
+        "source_provenance_sha256": sha256(resolve(repo_root, manifest["source_provenance"], "source_provenance")),
         "native_inputs_manifest": str(args.native_inputs_manifest.resolve()),
         "native_inputs_manifest_sha256": sha256(args.native_inputs_manifest.resolve()),
         "driver_artifact": manifest["driver_artifact"],

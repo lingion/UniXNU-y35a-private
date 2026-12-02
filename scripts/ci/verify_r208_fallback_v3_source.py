@@ -28,6 +28,19 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def repo_path(repo_root: Path, value: str, label: str) -> Path:
+    """Resolve a manifest path without allowing checkout escape."""
+    candidate = Path(value)
+    if candidate.is_absolute():
+        raise SystemExit(f"{label} must be repository-relative: {value}")
+    resolved = (repo_root / candidate).resolve(strict=True)
+    try:
+        resolved.relative_to(repo_root)
+    except ValueError as error:
+        raise SystemExit(f"{label} escapes repository root: {value}") from error
+    return resolved
+
+
 def extract_data_resolver_body(iokit_text: str) -> str:
     """Extract only the v2 Data resolver function body from applied IOKit source."""
     marker = "native_y35a_resolve_apfs_volume"
@@ -124,7 +137,7 @@ def main() -> int:
     manifest = json.loads(manifest_path.read_text())
     source_ref = manifest.get("source_ref")
 
-    provenance_path = (repo_root / manifest["source_provenance"]).resolve(strict=True)
+    provenance_path = repo_path(repo_root, manifest["source_provenance"], "source_provenance")
     provenance_sha = sha256(provenance_path)
     provenance = json.loads(provenance_path.read_text())
     phase_a = manifest.get("phase_a_amfi")
@@ -146,6 +159,15 @@ def main() -> int:
         raise SystemExit("fallback-v3 source provenance SHA does not match its manifest")
     if provenance.get("source", {}).get("commit") != source_ref:
         raise SystemExit("fallback-v3 provenance commit does not match source_ref")
+    for contract_name in ("apfs_preroot_provider", "data_mount"):
+        if manifest.get(contract_name) != provenance.get(contract_name):
+            raise SystemExit(f"fallback-v3 {contract_name} contract differs from source provenance")
+    provider = manifest.get("apfs_preroot_provider")
+    if (not isinstance(provider, dict)
+            or provider.get("version") != 2
+            or provider.get("patch") != "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch"
+            or provider.get("status") != "source-bound-fail-closed-native-candidate"):
+        raise SystemExit("fallback-v3 APFS provider contract is not fixed to the v2 source candidate")
 
     patches = [
         {key: item.get(key) for key in ("order", "target_tree", "path", "sha256")}
@@ -214,7 +236,7 @@ def main() -> int:
     for item in patches:
         if item["target_tree"] != "xnu-source":
             continue
-        patch_path = (repo_root / item["path"]).resolve(strict=True)
+        patch_path = repo_path(repo_root, item["path"], f"patches[{item.get('order')}] path")
         if not patch_path.is_file() or sha256(patch_path) != item["sha256"]:
             raise SystemExit(f"XNU patch SHA mismatch: {item['path']}")
         xnu_patches.append((item, patch_path))

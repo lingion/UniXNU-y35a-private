@@ -108,6 +108,28 @@ def toml_device_blocks(text: str) -> list[tuple[int, str]]:
     return blocks
 
 
+def strip_toml_comment(line: str) -> str:
+    """Strip an unquoted TOML comment while preserving # inside strings."""
+    quote: str | None = None
+    escaped = False
+    for index, character in enumerate(line):
+        if quote == '"':
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                quote = None
+        elif quote == "'":
+            if character == "'":
+                quote = None
+        elif character in ('"', "'"):
+            quote = character
+        elif character == "#":
+            return line[:index]
+    return line
+
+
 def toml_assignments(text: str) -> list[tuple[int, str, str]]:
     """Return ``(line, key, raw value)`` for every ``key = value`` line.
 
@@ -120,7 +142,7 @@ def toml_assignments(text: str) -> list[tuple[int, str, str]]:
     for number, line in enumerate(text.splitlines(), start=1):
         if line.strip().startswith("#"):
             continue
-        code = line.split("#", 1)[0]
+        code = strip_toml_comment(line)
         match = key_re.match(code)
         if not match:
             continue
@@ -145,8 +167,8 @@ def toml_array_values(text: str, key: str) -> list[tuple[int, str]]:
         depth = 0
         opened = False
         for line in rest.splitlines():
-            code = line.split("#", 1)[0]
-            value_lines.append(line)
+            code = strip_toml_comment(line)
+            value_lines.append(code)
             for char in code:
                 if char in "[{":
                     depth += 1

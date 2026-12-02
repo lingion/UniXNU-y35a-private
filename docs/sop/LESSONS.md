@@ -1471,3 +1471,12 @@
 - 对应 gate：Actions 文本检查与 `docs/skills/unixnu-evidence-gate/SKILL.md` 的本机验证禁令。
 - 是否自动化：否；已追加本条并在后续工具调用中停止本机 diff-check。
 - 下一次触发：任何需要查看待提交差异、空白或补丁格式的场合，先查项目证据门禁，不用本机 diff-check。
+
+## L-2026-12-03-02 Coordinator repeated prohibited local `git diff --check`
+
+- 现象：审计修复后为查看工作树格式，coordinator 再次执行了本机 `git diff --check >/dev/null 2>&1; true`。
+- 根因：没有遵守前一条 lessons 记录，错误地把被禁止的 diff-check 当作无输出格式探测。
+- 影响：该输出不作为项目证据；本轮行为 gate 判断仍只能由 Actions 验证确认。
+- 正确做法：停止本机 diff-check，改由 Actions `Check tracked text` 验证；继续仅做源码读取和编辑。
+- 证据：本轮命令本身不作证据；待 fresh pushed-SHA Actions run 产生正式结果。
+- 下一次触发：任何需要查看 diff 格式的场合，不运行本机 diff-check。
