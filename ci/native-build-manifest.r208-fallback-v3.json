@@ -24,16 +24,16 @@
   },
   "driver_artifact": {
     "archive": "libQcomStorage.a",
-    "artifact_id": 15527168349,
+    "artifact_id": 15624945263,
     "artifact_size_bytes": 426932,
-    "artifact_zip_digest": "sha256:1b3c0c58d1db071a0593745dfda17ccc01988a3de9c86a6dbf8ba2d50e0c46db",
-    "bundle_manifest_sha256": "fdbd9bd164908acec56f06cb27fbb13789f11e66ad84397309f133ed800fff37",
+    "artifact_zip_digest": "sha256:3a042c71ef3df54cbf88faea3a16796c6362384da7d80db30e25a3f5e7ff82c",
+    "bundle_manifest_sha256": "1b3d44daa7210f53846f31236bc0d28b845fa555392eb5c2d2202b96b80a88e9",
     "ci_provenance": {
-      "artifact_name": "r208-native-storage-drivers-46721083643",
-      "created_at": "2026-12-01T19:01:43Z",
+      "artifact_name": "r208-native-storage-drivers-46911987898",
+      "created_at": "2026-12-02T15:16:23Z",
       "head_branch": "codex/unixnu-ci-package-v2",
-      "head_sha": "af0e5cf1ac4f429620529c9ca0d48cb8956cbecc",
-      "run_id": 46721083643,
+      "head_sha": "16ac66e1813ae32aaaaa0d27cab2b9c173e3d2c4",
+      "run_id": 46911987898,
       "workflow_name": "R208 TF validation"
     },
     "composition": {
@@ -113,11 +113,11 @@
     "drivers": [
       {
         "ci_provenance": {
-          "artifact_name": "r208-native-storage-drivers-46721083643",
-          "created_at": "2026-12-01T19:01:43Z",
+          "artifact_name": "r208-native-storage-drivers-46911987898",
+          "created_at": "2026-12-02T15:16:23Z",
           "head_branch": "codex/unixnu-ci-package-v2",
-          "head_sha": "af0e5cf1ac4f429620529c9ca0d48cb8956cbecc",
-          "run_id": 46721083643,
+          "head_sha": "16ac66e1813ae32aaaaa0d27cab2b9c173e3d2c4",
+          "run_id": 46911987898,
           "workflow_name": "R208 TF validation"
         },
         "compile_report": {
@@ -151,11 +151,11 @@
       },
       {
         "ci_provenance": {
-          "artifact_name": "r208-native-storage-drivers-46721083643",
-          "created_at": "2026-12-01T19:01:43Z",
+          "artifact_name": "r208-native-storage-drivers-46911987898",
+          "created_at": "2026-12-02T15:16:23Z",
           "head_branch": "codex/unixnu-ci-package-v2",
-          "head_sha": "af0e5cf1ac4f429620529c9ca0d48cb8956cbecc",
-          "run_id": 46721083643,
+          "head_sha": "16ac66e1813ae32aaaaa0d27cab2b9c173e3d2c4",
+          "run_id": 46911987898,
           "workflow_name": "R208 TF validation"
         },
         "compile_report": {
