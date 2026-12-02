@@ -4496,3 +4496,9 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - The active package worktree remains `/Users/lingion_k/unixnu-ci-package-worktree`; local HEAD is `bc8c0ea`, origin is `65bcfc8`, ahead 5 and behind 0. The path reconciliation commit is now included in the local snapshot.
 - Manifest identity assertions read the current fallback-v3 JSON and confirm producer run `46930628026`, artifact ID `15633243165`, artifact name `r208-native-storage-drivers-46930628026`, and producer head SHA `15e84a2bede952119c3359a7fd697e10cce35654`.
 - No push or CI dispatch has occurred. `device_run_allowed=false`, D1/D2/D3 remain `NOT_MET`.
+
+## 2026-12-03 02:08 CST — final local snapshot before user push approval
+
+- Local HEAD is now `abb31bd`, origin remains `65bcfc8`, ahead 6 and behind 0. This snapshot only advances status documentation; no code, manifest, workflow, or device input changed after the verified producer binding.
+- Fresh local manifest identity assertions passed for producer run `46930628026`, artifact ID `15633243165`, artifact name `r208-native-storage-drivers-46930628026`, and producer head SHA `15e84a2bede952119c3359a7fd697e10cce35654`.
+- The repository is clean after the snapshot commit. Push and all subsequent Actions dispatch remain blocked only by the explicit user push-approval gate. Native plan-only, native build, linked/package/probe gates, RUN-PLAN, G0, device runs, D1/D2/D3 are not complete.
