@@ -1,3 +1,10 @@
+## 2026-12-02T01:25:00Z — takeover of paused Codex session; Data resolver v1b candidate unverified
+
+- D1/D2/D3 NOT_MET。无设备、TF、USB、fastboot、adb、串口或持久写入，`device_run_allowed=false`。
+- 最新 Actions 证据在 `41fed8ff`：native `46771265920`、package `46774084789`、TF `46775998675`、final consumer `46778259029` 均 success；仅离线诊断包，`runtime_qualified=false`。
+- 候选 Data resolver v1b：patch 去 IOMedia 类依赖，改 getProperty 加 getParentEntry；verifier 已扩展；三组 pin 已重置为 pending。无 Actions 证据。Codex 原版备份见 `reboot-checkpoints/data-mount-resolver-takeover-20261202/`。
+- 本会话本机误跑检查已排除，见 `L-2026-12-02-01`。下一步：推送，取 audit 预测值，绑定 pin，看 exact-source apply。
+
 ## 2026-12-01T11:06:08Z — exact Mobile input reused; pin audit state-machine repair in progress
 
 - Mission D1/D2/D3 remains NOT_MET. Keep repository PUBLIC and all UniXNU build/test/gate/package execution in GitHub Actions. No device/TF/USB/fastboot/adb/serial/persistent write; `device_run_allowed=false`.

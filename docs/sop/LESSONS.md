@@ -1385,3 +1385,16 @@
 - 自动化入口：`scripts/ci/audit_native_source_pins.py`, `tests/test_native_source_pin_audit.py`, `.github/workflows/unixnu-validation.yml` step `Audit current fallback-v3 source pin values`, plus the package contract job.
 - 下一次触发：Any candidate manifest/provenance that has transitioned from `pin-audit-pending` to source-bound before a later host-validation run.
 - 验证：The source-bound audit repair passed `UniXNU validation` run `46634713985` on `2dc124d` (host validation success; 10 focused tests passed, 48 skipped). The same SHA package validation `46634713582` passed 271 contracts and both exact-source gates. Full R208 offline run `46634893644` also passed; this verifies the input chain, not a native kernel or package artifact.
+
+
+## L-2026-12-02-01 恢复盘点时在本机运行静态验证并写入共享 .git
+
+- 现象：2026-12-02 恢复会话时，在读 SOP 之前，本机执行了 hunk 行数计数脚本 `/tmp/hunkcheck.py`，对 `xnu-ios12` 参考树两次执行 `git apply --check`，并对共享主仓库 `/Volumes/Mobile/unixnu-research/UniXNU/.git` 执行 `git fetch github codex/unixnu-ci-package-v2`。另有多条 shell 用 `;` 串联 git 与非 git 命令。
+- 根因：恢复时先盘点后读 `UNIXNU-EXECUTION-SOP.md` 和 `unixnu-evidence-gate` skill；把“参考仓库只读”误当成本机 apply-check 的例外；为了读远端分支状态选了 fetch，没有用 `gh api` Contents API。
+- 影响：这些输出全部排除，不作证据。未提交 `patches/xnu/native-y35a-data-mount-v1.patch` 的“2 个 hunk 行数不符、corrupt patch at line 10”和“IOMedia 符号在内核链接时可能缺失”只算线索，必须由 Actions exact-source apply gate 与 linked gate 复验。fetch 向共享 `.git` 增加了对象和 `refs/remotes/github/codex/unixnu-ci-package-v2`，未改任何工作树文件。
+- 错误做法：先动手盘点再读 SOP；把本机 `git apply --check` 当作快速预检；用 fetch 读远端状态；用 shell 控制符串联命令。
+- 正确做法：恢复时先读 SOP、skill 和相关 lessons，再盘点。远端状态用 `gh api` 的 Contents/Actions API 读取。patch 格式和 apply 问题只交给 Actions 的 exact-source gate。本机 git 盘点每条命令单独调用，且只用 allowlist 内的命令。
+- 证据：2026-12-02 约 01:02Z 至 01:09Z 的本会话命令历史，包含上述 hunk 计数脚本、两次 `git -C <xnu-ios12 repo> apply --check` 和一次 `git fetch`。
+- 对应 gate：Actions 的 `Validate APFS pre-root source candidate` 与 fallback-v3 exact XNU source gate。
+- 是否自动化：否，属于流程约束。同类错误第二次出现，需在同一轮把“恢复先读 SOP 与 evidence-gate skill，禁止本机 apply-check 与 fetch”写入 `UNIXNU-EXECUTION-SOP.md` 开工清单和 skill 步骤 0，并在账本记录入口。该动作尚未完成。
+- 下一次触发：任何恢复会话、会话压缩后继续、或接手他人暂停的 worktree。

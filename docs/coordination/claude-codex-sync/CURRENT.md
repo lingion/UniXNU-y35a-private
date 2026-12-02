@@ -1,4 +1,14 @@
-## Current handoff — 2026-12-01T16:04:25Z
+## Current handoff — 2026-12-02T01:25:00Z
+
+唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。设备、TF、USB、fastboot、adb、串口和持久分区未操作，`device_run_allowed=false`。所有 UniXNU 构建、测试、门禁和打包只在 GitHub Actions。
+
+已接手 Codex 会话 `01a1bbf9`（2026-12-02T00:58Z 被用户暂停）。权威最新证据是 SHA `41fed8ffd7256dc1c130be750b0550a50d37f790` 的 native `46771265920`、package producer `46774084789`、TF intermediate `46775998675`、final consumer `46778259029`，均 success。该 bundle 仅是离线诊断包：`bootable=false`、`runtime_qualified=false`、`root_selection_status=unverified`。
+
+当前候选 Data resolver v1b（未验证、未提交）：`patches/xnu/native-y35a-data-mount-v1.patch` 去掉 IOMedia 类依赖，改用 `getProperty("Whole"/"UUID"/"Content")` 加 `getParentEntry`；`verify_r208_fallback_v3_source.py` 增加必须出现与禁止出现的约束；Phase-A、APFS provider、Data mount 三组 pin 已整体重置为 pending。Codex 的未提交原版备份在 `/Volumes/Mobile/unixnu-research/reboot-checkpoints/data-mount-resolver-takeover-20261202/`，SHA `585d7816de10dbbbb49309388e8285010357bd59892fb6558161308ae2d79fdb`。
+
+本会话在本机误跑的 apply-check、hunk 计数和 fetch 已排除，见 `L-2026-12-02-01`。下一步：提交推送，取同一 SHA 的 source-hash-audit 预测值，一次性绑定 pin，再看 exact-source apply；补 verifier 负对照测试。
+
+## Previous handoff — 2026-12-01T16:04:25Z
 
 唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。仓库保持 PUBLIC，UniXNU 构建、测试、门禁和打包只在 GitHub Actions；设备/TF/USB/fastboot/adb/串口/持久分区未操作，`device_run_allowed=false`。
 

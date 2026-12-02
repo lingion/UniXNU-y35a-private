@@ -9,9 +9,9 @@
   },
   "phase_a_amfi": {
     "version": 1,
-    "status": "phase-a-hack-source-bound",
+    "status": "pin-audit-pending",
     "patch": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-    "patch_sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
+    "patch_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
     "policy_name": "AMFI",
     "allowed_request": 90,
     "allowed_pid": 1,
@@ -276,19 +276,19 @@
     {
       "order": 6,
       "path": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-      "sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "target_tree": "xnu-source"
     },
     {
       "order": 7,
       "path": "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
-      "sha256": "10b945d63c650eb4051a9b128637c5307c8b8f146a0826ac9ce63bfc492b45d7",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "target_tree": "xnu-source"
     },
     {
       "order": 8,
       "path": "patches/xnu/native-y35a-data-mount-v1.patch",
-      "sha256": "42f18fc9569d6e957c8b93a31db53373c0947c5ec90e2f0639a5b96345c38db9",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "target_tree": "xnu-source"
     }
   ],
@@ -303,17 +303,17 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "982994a70ce92e2e515ada541c80b0b80b7280a711771331f2732f11108a6844",
+  "source_provenance_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "72c33e29893c9947e57d156e8cc66892fcc9c1acbc7d63c43e764c3958251169"
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
   },
   "apfs_preroot_provider": {
     "version": 2,
-    "status": "source-bound-fail-closed-native-candidate",
+    "status": "pin-audit-pending",
     "patch": "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
-    "patch_sha256": "10b945d63c650eb4051a9b128637c5307c8b8f146a0826ac9ce63bfc492b45d7",
+    "patch_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
     "bundle_id": "com.apple.filesystems.apfs",
     "load_allow_defer": false,
     "start_matching": "excluded",
@@ -333,9 +333,9 @@
   },
   "data_mount": {
     "version": 1,
-    "status": "source-bound-native-candidate",
+    "status": "pin-audit-pending-source-candidate",
     "patch": "patches/xnu/native-y35a-data-mount-v1.patch",
-    "patch_sha256": "42f18fc9569d6e957c8b93a31db53373c0947c5ec90e2f0639a5b96345c38db9",
+    "patch_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
     "required_boot_arguments": [
       "y35a-data-mount=1",
       "y35a-data-uuid=<APFS UUID>"

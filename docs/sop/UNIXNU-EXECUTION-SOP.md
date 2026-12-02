@@ -44,3 +44,14 @@ workflow_dispatch 跨 run 消费 artifact 时，从 GitHub artifact API 的同�
 ## 结束
 
 候选成功、失败或不可判定都必须生成裁决。缺 candidate/final raw 时只能写 `UNVERIFIED` 或 `INCONCLUSIVE`。禁止把 transport 断联直接写成 XNU fault。
+
+
+## 恢复与接手前置（L-2026-12-02-01）
+
+开工清单的第 0 步：在任何盘点、检索或命令之前，先读完本 SOP、`docs/skills/unixnu-evidence-gate/SKILL.md` 和相关 lessons。
+
+- 恢复会话、会话压缩后继续、接手他人暂停的 worktree，都适用本节。
+- 远端分支、run 和 artifact 状态只用 `gh api` 或 `gh run` 读取。不得对共享主仓库 `.git` 执行 `git fetch`、`git pull` 或任何写入对象库的命令。
+- 本机不得运行 `git apply --check`、hunk 计数脚本或其他 patch 格式、apply 验证。未提交 patch 的格式与可应用性一律交给 Actions 的 exact-source gate。
+- 接手他人未提交的 patch 时，只读取 diff 并记录为线索，不据此判定对错，也不提交。
+- 误执行后记录精确命令和退出状态，排除其输出，不在本机重跑。

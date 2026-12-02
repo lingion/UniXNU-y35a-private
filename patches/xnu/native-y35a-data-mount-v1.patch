@@ -1,13 +1,15 @@
 --- a/iokit/bsddev/IOKitBSDInit.cpp
 +++ b/iokit/bsddev/IOKitBSDInit.cpp
-@@ -214,6 +214,63 @@
+@@ -214,6 +214,89 @@
  	return IOService::resourceMatching( "boot-uuid-media" );
  }
  
 +#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
 +/* Resolve one APFS volume through the same boot-uuid-media resource used by
-+ * IOFindBSDRoot, then require a complete BSD device identity before mount().
-+ * Parent-controller qualification remains a separate linked/runtime gate. */
++ * IOFindBSDRoot, then require the matching IOMedia UUID, APFS content,
++ * a non-whole volume, a whole-media ancestor and a complete BSD identity
++ * before mount(). Parent-controller qualification remains a separate
++ * linked/runtime gate. */
 +extern "C" int
 +native_y35a_resolve_apfs_volume(const char *uuid, dev_t *device,
 +    char *devicePath, size_t devicePathSize)
@@ -38,20 +40,44 @@
 +	if (media) {
 +		service = media;
 +	}
++	IORegistryEntry *volume = service;
++	OSBoolean *volumeWhole = OSDynamicCast(OSBoolean,
++	    volume->getProperty("Whole"));
++	if (volumeWhole != kOSBooleanFalse) {
++		return 0;
++	}
++	OSString *volumeUUID = OSDynamicCast(OSString,
++	    volume->getProperty("UUID"));
++	if (!volumeUUID || strcmp(volumeUUID->getCStringNoCopy(), uuid) != 0) {
++		return 0;
++	}
++	bool foundWholeMedia = false;
++	IORegistryEntry *parent = volume;
++	for (unsigned int depth = 0; depth < 8 && parent; depth++) {
++		parent = parent->getParentEntry(gIOServicePlane);
++		if (parent && OSDynamicCast(OSBoolean,
++		    parent->getProperty("Whole")) == kOSBooleanTrue) {
++			foundWholeMedia = true;
++			break;
++		}
++	}
++	if (!foundWholeMedia) {
++		return 0;
++	}
 +	OSString *content = OSDynamicCast(OSString,
-+	    service->getProperty("Content"));
++	    volume->getProperty("Content"));
 +	OSString *bsdName = OSDynamicCast(OSString,
-+	    service->getProperty(kIOBSDNameKey));
++	    volume->getProperty(kIOBSDNameKey));
 +	OSNumber *bsdMajor = OSDynamicCast(OSNumber,
-+	    service->getProperty(kIOBSDMajorKey));
++	    volume->getProperty(kIOBSDMajorKey));
 +	OSNumber *bsdMinor = OSDynamicCast(OSNumber,
-+	    service->getProperty(kIOBSDMinorKey));
++	    volume->getProperty(kIOBSDMinorKey));
 +	if (!content || strcmp(content->getCStringNoCopy(), "Apple_APFS") != 0 ||
 +	    !bsdName || !bsdMajor || !bsdMinor) {
 +		return 0;
 +	}
 +	int pathLength = (int)devicePathSize;
-+	service->getPath(devicePath, &pathLength, gIOServicePlane);
++	volume->getPath(devicePath, &pathLength, gIOServicePlane);
 +	char bsdPath[64];
 +	snprintf(bsdPath, sizeof(bsdPath), "/dev/%s", bsdName->getCStringNoCopy());
 +	strlcpy(devicePath, bsdPath, devicePathSize);

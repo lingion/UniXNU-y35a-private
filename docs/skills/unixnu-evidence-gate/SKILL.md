@@ -50,3 +50,13 @@ For macOS root-tree metadata/content scans, retain xattr digests and file-conten
 ## Delegation
 
 Use one reference agent for local source reuse, one evidence agent for independent hash/raw adjudication, and one control agent for competing hypotheses when those tasks are independent. Give each agent an input path, required references, output file, stop condition and forbidden actions. Review the output before using it as a run prerequisite.
+
+
+## Step 0: resume and takeover (L-2026-12-02-01)
+
+Before any inventory, search or command, read `docs/sop/UNIXNU-EXECUTION-SOP.md`, this skill and the relevant lessons. This applies to every resume, post-compaction continuation, and takeover of a paused worktree.
+
+- Read remote branch, run and artifact state only through `gh api` or `gh run`. Never run `git fetch`, `git pull` or any command that writes objects into the shared main repository `.git`.
+- Do not run `git apply --check`, hunk-count scripts or any patch format or apply validation locally. Route them to the Actions exact-source gate.
+- Treat another agent's uncommitted patch as a lead only. Record its diff, do not judge or commit it.
+- If a forbidden check was run by mistake, record the exact command and exit status, exclude the output, and do not repeat it locally.

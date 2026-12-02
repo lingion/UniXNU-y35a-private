@@ -3779,3 +3779,24 @@ Facts: On topic SHA `41fed8ffd7256dc1c130be750b0550a50d37f790`, native execute `
 Facts: Final consumer `46778259029` succeeded on the Intel package-side runner and uploaded `y35a-tf-root-diagnostic-46778259029`, artifact ID `15556165930`, API digest `sha256:1e45319ba5de363d05ddd220d8b47c11581386ef4dfb9a6a3650da886172e586`. The artifact was downloaded to `/Volumes/Portable/unixnu-artifacts/46778259029`; every entry in `SHA256SUMS` passed. Its provenance records native run `46771265920`, TF artifact `15555131432`, stock boot SHA, stock QCDT SHA, root-tree binding, and image SHA.
 
 Adjudication: The bundle status is `offline-external-root-diagnostic-bundle-built`; qualification is `bootable=false`, `runtime_qualified=false`, `device_run_allowed=false`, root selection unverified, physical card binding pending, and eMMC fallback unavailable because no eMMC APFS root UUID is bound. No launchd, SpringBoard, touch or device evidence exists. The next candidate must close Data UUID to BSD/GPT/APFS parent mapping and launchd-before-`/private/var` mount with exact source/apply/linked negative gates. No device or TF operation occurred.
+
+
+## 2026-12-02T01:10:00Z — INTAKE 恢复接手并记录误执行的本机检查
+
+类型: INTAKE / LESSON
+事实: 接手 Codex 会话 `01a1bbf9`，该会话在 2026-12-02T00:58Z 被用户暂停。远端分支 `codex/unixnu-ci-package-v2` 与本 worktree HEAD 均为 `9906710b7b7af0183115c710f50c806b88767c31`。Actions 对 `41fed8ffd7256dc1c130be750b0550a50d37f790` 的 native `46771265920`、package producer `46774084789`、TF intermediate `46775998675`、final consumer `46778259029` 均为 success。没有设备锁，没有设备进程，没有设备或 TF 操作，`device_run_allowed=false`，D1/D2/D3 NOT_MET。
+事实: worktree 留有一处未提交改动 `patches/xnu/native-y35a-data-mount-v1.patch`，+38/−7，内容是给 Data resolver 增加 IOMedia UUID、Whole 与父链约束。manifest 绑定的 SHA `42f18fc9569d6e957c8b93a31db53373c0947c5ec90e2f0639a5b96345c38db9` 对应 HEAD 版本，不对应工作版本。
+事实: 本会话在读 SOP 前于本机执行了 hunk 计数脚本、两次 `git apply --check` 和一次对共享 `.git` 的 `git fetch`，违反本机执行限制。这些输出全部排除，不作证据。详见 `L-2026-12-02-01`。
+裁决: 工作版 patch 的格式问题和 IOMedia 符号可用性均为 UNVERIFIED，只作线索，由 Actions exact-source gate 与 linked gate 复验。参考检索结果为 `NONE-FOUND`：xnu-ios12 `494ffe1` 与 xnu-current 中查不到 `IOMedia.h` 和 `kIOMedia*Key`。`REF iokit/Kernel/IORegistryEntry.cpp:1619 494ffe1` 确认内核内有 `getParentEntry`。
+下一步: 1) 不提交工作版 patch；2) 用 `gh api` 读取 IOStorageFamily 的属性键真值；3) 设计只依赖内核已有 API 的 resolver 约束，以新 patch 文件形式交给 Actions；4) 把 GOAL.md 与用户给出的 2026-11-27 版合同对齐。
+
+
+## 2026-12-02T01:17:00Z — Data resolver 候选 v1b：去 IOMedia 类依赖并整体重置 pin（未验证）
+
+类型: DESIGN / SOURCE-EDIT
+假设: Data UUID 到 BSD 的 resolver 只用内核已有 API 即可约束 UUID、非 whole、父链含 whole 和 APFS content，不需要 IOStorageFamily 的类或头文件。竞争假设: 内核链接可解析 IOMedia 元类符号，原写法可用。
+REF: `iokit/Kernel/IORegistryEntry.cpp:1619 494ffe1` 的 `getParentEntry`。`refer/IOStorageFamily/IOMedia.h:58,155` 的键值 `Content`、`UUID`，`Whole` 为 OSBoolean。NONE-FOUND: xnu-ios12 494ffe1 与 xnu-current 中无 `IOMedia.h`、`kIOMedia*Key`，`iokit/bsddev` 无 `getParentEntry` 用法。
+事实: 接手的 Codex 未提交版本已备份到 `/Volumes/Mobile/unixnu-research/reboot-checkpoints/data-mount-resolver-takeover-20261202/native-y35a-data-mount-v1.codex-uncommitted.patch`，文件 SHA `585d7816de10dbbbb49309388e8285010357bd59892fb6558161308ae2d79fdb`。当前工作树 patch 已改：删除 IOMedia include hunk，resolver 改为 `getProperty("Whole"/"UUID"/"Content")` 加 `getParentEntry`，resolver hunk 头改为 `+214,89`。`verify_r208_fallback_v3_source.py` 新增必须出现和禁止出现的串。manifest 与 provenance 的 Phase-A、APFS provider、Data mount 三组 pin 一起重置为 pending，各 SHA 置零，做法与 `3859db06` 一致。
+限制: 以上全是文本编辑与目视核对，没有 Actions 证据。patch 格式、exact-source apply、pin 预测值、linked 符号和负对照全部 UNVERIFIED。工作版 patch SHA 本机未计算。
+裁决: 候选未验证，`device_run_allowed=false`，D1/D2/D3 NOT_MET。
+下一步: 1) 提交并推送，让 Actions 跑 source-hash-audit 和 pending 状态的 verifier。2) 取同一 SHA 的 audit artifact 预测值，一次性绑定 pin。3) 绑定后看 exact-source apply 是否通过。4) 补 verifier 的负对照测试，覆盖缺 Whole、UUID 不比较、无父链、仍含 IOMedia 依赖。

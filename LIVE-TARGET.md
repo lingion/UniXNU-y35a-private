@@ -13,7 +13,15 @@
 - 最终 consumer `46778259029` 成功，artifact `15556165930`，digest `sha256:1e45319ba5de363d05ddd220d8b47c11581386ef4dfb9a6a3650da886172e586`；Portable 副本 `/Volumes/Portable/unixnu-artifacts/46778259029` 的 `SHA256SUMS` 全部通过。
 - 最终包资格明确为 `bootable=false`、`runtime_qualified=false`、`root_selection_status=unverified`、`card_binding=pending`、`emmc_fallback_status=unavailable-no-eMMC-APFS-root-UUID`。这是 hash-closed stock-QCDT TF external-root diagnostic bundle，不是真机启动证据。
 
+## 当前候选（未验证）
+
+- Data resolver v1b：patch 去掉 IOMedia 类依赖，改用 `getProperty("Whole"/"UUID"/"Content")` 与 `getParentEntry`；`verify_r208_fallback_v3_source.py` 已加必须出现与禁止出现的约束；三组 pin 已整体重置为 pending。尚无任何 Actions 证据，`device_run_allowed=false`。
+- 接手 Codex 会话 `01a1bbf9` 的未提交版本已备份到 `/Volumes/Mobile/unixnu-research/reboot-checkpoints/data-mount-resolver-takeover-20261202/`。
+- 本会话在本机误跑的 apply-check、hunk 计数与 fetch 已排除，见 `L-2026-12-02-01`。
+
 ## 下一步
+
+0. 推送后取同一 SHA 的 source-hash-audit，一次性绑定 pin，再看 exact-source apply；补 verifier 负对照测试。
 
 1. 对 Data UUID 到 BSD device、whole-disk、GPT/APFS parent chain 的 resolver 及 launchd 前 `/private/var` mount 做 exact XNU source/apply gate。
 2. 在 linked kernel 上检查 resolver/mount symbol、顺序及 wrong UUID/device/filesystem/readonly/mount-failure negative cases，全部由 Actions 验证。
