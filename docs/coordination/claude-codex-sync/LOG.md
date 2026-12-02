@@ -4502,3 +4502,8 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Local HEAD is now `abb31bd`, origin remains `65bcfc8`, ahead 6 and behind 0. This snapshot only advances status documentation; no code, manifest, workflow, or device input changed after the verified producer binding.
 - Fresh local manifest identity assertions passed for producer run `46930628026`, artifact ID `15633243165`, artifact name `r208-native-storage-drivers-46930628026`, and producer head SHA `15e84a2bede952119c3359a7fd697e10cce35654`.
 - The repository is clean after the snapshot commit. Push and all subsequent Actions dispatch remain blocked only by the explicit user push-approval gate. Native plan-only, native build, linked/package/probe gates, RUN-PLAN, G0, device runs, D1/D2/D3 are not complete.
+
+## 2026-12-03 02:10 CST — pre-push snapshot bookkeeping correction
+
+- After the previous snapshot entry, one additional documentation-only commit was created to keep its ledger tail synchronized. Therefore, this new status entry deliberately avoids stale ahead-count and tip-SHA claims; query the actual branch before any push.
+- The active package branch remains unpushed and `device_run_allowed=false`; the producer binding and user approval gate are unchanged.
