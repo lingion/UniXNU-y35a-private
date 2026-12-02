@@ -1,13 +1,13 @@
 # UniXNU Y35A state
 
-Updated: 2026-12-02T21:22:00Z. Branch `codex/unixnu-ci-package-v2` is pushed and green on GitHub Actions at `b6ec839`; the next local commit records the same state in the ledger.
+Updated: 2026-12-02T22:28:00Z. Branch `codex/unixnu-ci-package-v2` is clean and pushed at commit `e571892`.
 Goal: iOS 12.4.1 on vivo Y35A to launchd, interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
 Repository: PUBLIC by user instruction. All UniXNU build/test/gate/package only in GitHub Actions.
 Device: not operated; `device_run_allowed=false`; persistent writes: none.
 Qualification remains `bootable=false`, `runtime_qualified=false`, `root_selection_status=unverified`, `card_binding=pending`, `emmc_fallback_status=unavailable-no-eMMC-APFS-root-UUID`.
-CI status on the pushed branch: UniXNU validation run `46889562526` success; Y35A CI RAM-boot package run `46889908351` success. The first validation run `46889120905` failed only on trailing whitespace in newly added design docs, fixed in `b26d20c`.
+CI on the pushed branch: UniXNU validation `46901579312` success; Y35A CI RAM-boot package `46901579491` success. Package log confirms order-8 Data patch is v2, source provenance SHA matches, `data_mount_patch` reports v2, and exact-source apply passed. Build/package jobs were skipped because this push was a source/pin validation, not a native build request.
 Static evidence committed: APFS kext mapping and flags, `/private/var` System-DMG shape, resolver v2 design with corrected mount-path gates, D2/D3 offline driver matrix.
-Data resolver v1b remains REFUTED-AT-DESIGN (no kernel writer for `boot-uuid-media`, plus the inherited double release) and must not enter a device RUN-PLAN.
-Resolver v2 patch now exists as `patches/xnu/native-y35a-data-mount-v2.patch` and is deliberately NOT in any build chain. It matches the current CI source-contract strings, fixes the matching-dictionary ownership, and states its open boundaries in the patch header: the boot-argument operand is the lowercase `uuid_unparse()` GPT partition UUID, the v5 mount-idempotency contract is not integrated, and `mnt_devvp` NULL plus `dev_t` granularity risks remain open.
-CI gates now run in Actions: resolver source contract test and the new D2/D3 offline fail-closed gate, both wired into the package workflow, which also watches `docs/design/**` because the gate reads those documents.
-Next: bring v2 into the chain as one atomic change (patch, source-gate assertions, contract test fixtures, manifest and provenance rebinding, workflow paths), prove exact-source apply and build in Actions, and keep `device_run_allowed=false` until every gate passes.
+Data resolver v1b remains REFUTED-AT-DESIGN and must not enter a device RUN-PLAN.
+Resolver v2 patch `patches/xnu/native-y35a-data-mount-v2.patch` is now order 8 in the source chain. It matches the v2 source gate, fixes matching-dictionary ownership, and documents its boot-argument operand as the lowercase `uuid_unparse()` GPT partition UUID. v5 mount idempotency is not integrated; `mnt_devvp` NULL, `dev_t` granularity, duplicate UUID, Content timing, and runtime owner remain UNVERIFIED.
+CI gates now run in Actions: resolver source contract, D2/D3 offline fail-closed gate, and workflow path coverage contract. Package workflow watches gate inputs including `docs/design/**`, `devices.toml`, `components.toml`, and the patch series.
+Next: obtain a same-SHA native build/link/package run for the v2 chain; then complete LINKED-GATE, PACKAGE-GATE, PROBE-GATE and independent adjudication. Keep `device_run_allowed=false` until all prerequisites and G0 pass.

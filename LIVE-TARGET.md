@@ -1,10 +1,10 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-02T21:22:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-02T22:28:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
-## 当前阶段：静态证据与 CI 门禁已闭合，resolver v2 待上链
+## 当前阶段：v2 exact-source apply 与 CI 门禁已绿，等待 native build/link/package
 
-- 分支 `codex/unixnu-ci-package-v2`，远端 `b6ec839`，两个 workflow 在该分支均绿：UniXNU validation `46889562526`、Y35A CI RAM-boot package `46889908351`。
+- 分支 `codex/unixnu-ci-package-v2`，远端 `e571892`，v2 promotion 两个 workflow 均绿：UniXNU validation `46901579312`、Y35A CI RAM-boot package `46901579491`。
 - 所有编译、链接、主机验证、静态门禁、打包和哈希验证只在 GitHub Actions；没有操作设备、TF、USB、fastboot、adb、串口或持久分区；`device_run_allowed=false`。
 - 既有 stock-QCDT TF 包仍为 `bootable=false`、`runtime_qualified=false`、`root_selection=unverified`、`card_binding=pending`、`emmc_fallback=unavailable-no-EMMC-APFS-root-UUID`，不是真机启动证据。
 
@@ -18,6 +18,6 @@
 ## 当前候选与下一步
 
 - Data resolver v1b 仍为 `REFUTED-AT-DESIGN`，禁止进入设备 RUN-PLAN。
-- v2 patch 已入库：`patches/xnu/native-y35a-data-mount-v2.patch`，**不在任何构建链**。它已匹配现行 CI source-contract 串、修正 matching dictionary ownership，并在补丁头声明三条边界：boot 参数操作数是 `uuid_unparse()` 小写分区 UUID、v5 幂等合同未集成、v1 与 v2 互斥。
-- 下一步必须是一个原子变更：把 v2 换入链、同时改写 source gate 断言、契约测试 fixture、manifest/provenance 绑定与 workflow 路径，然后在 Actions 证明 exact-source apply 与 build。任何一项单独落地都会让树变红。
-- 在 v2 SOURCE、BUILD、LINKED-GATE、PACKAGE-GATE、PROBE-GATE 与独立裁决完成前，保持 `device_run_allowed=false`，不写 TF、不操作设备。
+- v2 patch 已入库并进入 order 8 构建链：`patches/xnu/native-y35a-data-mount-v2.patch`；Actions exact-source apply 已通过。它已匹配现行 CI source-contract 串、修正 matching dictionary ownership，并在补丁头声明三条边界：boot 参数操作数是 `uuid_unparse()` 小写分区 UUID、v5 幂等合同未集成、v1 与 v2 互斥。
+- 下一步是同一 SHA 的 native build/link/package/probe 验证。package validate 与 exact-source apply 已绿，但 native build、linked gate、package consumer 和 probe 尚未因本次 v2 promotion 运行。
+- 在 native BUILD、LINKED-GATE、PACKAGE-GATE、PROBE-GATE 与独立裁决完成前，保持 `device_run_allowed=false`，不写 TF、不操作设备。
