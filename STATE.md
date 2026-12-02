@@ -1,6 +1,6 @@
 # UniXNU Y35A state
 
-Updated: 2026-12-03T02:01:00Z. This active worktree is `/Users/lingion_k/unixnu-ci-package-worktree`, branch `codex/unixnu-ci-package-v2`; HEAD is `d2adfd6`, four commits ahead of `origin` at `65bcfc8`, zero behind. All four commits are local and unpushed; push requires explicit user approval.
+Updated: 2026-12-03T02:05:00Z. This active worktree is `/Users/lingion_k/unixnu-ci-package-worktree`, branch `codex/unixnu-ci-package-v2`; it is clean and has six local commits ahead of `origin` at `65bcfc8` after this snapshot commit. All pending commits are unpushed; push requires explicit user approval.
 Goal: iOS 12.4.1 on vivo Y35A to launchd, interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
 Repository: PUBLIC by user instruction. All UniXNU build/test/gate/package only in GitHub Actions.
 Device: not operated; `device_run_allowed=false`; persistent writes: none.

@@ -4490,3 +4490,9 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Actual active branch state: local HEAD `d2adfd6`, origin branch `65bcfc8`, ahead 4 and behind 0. The four commits are local and unpushed pending explicit approval. `GOAL.md`, `LIVE-TARGET.md`, and `STATE.md` now state this relationship and the current remote name (`origin`).
 - Neither clone currently has a `.device.lock` at the previously documented path. This does not authorize device work; the package branch has no current RUN-PLAN or G0, and `device_run_allowed=false` remains mandatory. Do not create an empty lock as a substitute for G0.
 - No native build artifact, linked kernel, package/probe manifest, or current RUN-PLAN exists for the refreshed manifest. The next valid action remains push approval, fresh Actions validation on the pushed SHA, then native `execute=false` plan-only.
+
+## 2026-12-03 02:06 CST — post-reconciliation commit count
+
+- The active package worktree remains `/Users/lingion_k/unixnu-ci-package-worktree`; local HEAD is `bc8c0ea`, origin is `65bcfc8`, ahead 5 and behind 0. The path reconciliation commit is now included in the local snapshot.
+- Manifest identity assertions read the current fallback-v3 JSON and confirm producer run `46930628026`, artifact ID `15633243165`, artifact name `r208-native-storage-drivers-46930628026`, and producer head SHA `15e84a2bede952119c3359a7fd697e10cce35654`.
+- No push or CI dispatch has occurred. `device_run_allowed=false`, D1/D2/D3 remain `NOT_MET`.
