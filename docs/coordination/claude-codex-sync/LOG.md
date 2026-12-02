@@ -4448,3 +4448,11 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - native workflow dispatch run `46904533497` 使用 manifest `ci/native-build-manifest.r208-fallback-v3.json`、source ref `494ffe1c29d37ca720c37328feb83069c9641b67`、driver run `46721083643`、`execute=false`。该 run 在 macOS runner 等待/执行期间因取消而结束；Actions 注明“Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times”。没有 native build、linked kernel 或设备结论，不能把它记为失败候选或成功候选。
 - `device_run_allowed=false` 保持；没有设备、TF、USB、fastboot、adb、串口或持久分区操作。
 - 下一步：在 macOS runner 容量可用时重新 dispatch 同一 `execute=false` plan-only；若 plan-only 成功，再以同一 SHA 和同一输入显式 dispatch `execute=true` native build。任何 native 产物都必须再过 linked/package/probe gates，不能因 source/package 绿而上机。
+
+## 2026-12-02 23:35 CST — native plan-only 再次等待 macOS runner capacity
+
+- R208 driver producer 已在当前分支重新生成并通过 Actions：run `46911987898` success，artifact `r208-native-storage-drivers-46911987898`，artifact ID `15624945263`，zip digest `sha256:3a042c71ef3df54cbf88faea3a16796c6362384da7d80bd30e25a3f5e7ff82c`，bundle manifest SHA `1b3d44daa7210f53846f31236bc0d28b845fa555392eb5c2d2202b96b80a88e9`，archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`。
+- Native plan-only run `46907050030` 首次失败根因已确认：旧 native manifest 绑定的 driver producer workflow SHA 过期，Actions 报 `current producer implementation differs from bound bundle: .github/workflows/r208-tf-validation.yml`；已用当前 source-hash-audit 结果更新并提交 driver pins。
+- Native plan-only run `46914377323` 使用当前 driver artifact 与 `execute=false` 重新 dispatch，目前 queued，macOS hosted runner capacity 尚未分配；没有 native build/link/package artifact，也没有设备操作。状态为 `WAITING_FOR_CI`，不是候选代码失败。
+- GitHub API 期间出现过 TLS handshake timeout；未改变输入、未绕过 Actions、未启动 execute=true。
+- `device_run_allowed=false`、D1/D2/D3 `NOT_MET` 保持不变。
