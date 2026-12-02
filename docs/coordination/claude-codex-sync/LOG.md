@@ -4517,3 +4517,14 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 
 - Local gate-hardening commit `04a0830` is not pushed. It changes only CI/source-gate behavior and test-gate parsing; no native or device evidence is promoted.
 - Fresh Actions validation is required before any native plan-only dispatch. D1/D2/D3 remain `NOT_MET`; `device_run_allowed=false` remains in force.
+
+## 2026-12-03 03:21 CST — native contract and pull-request trigger hardening
+
+- Local commit `5fdd1ce` closes the remaining audit findings: `run_native_build.py` now requires manifest/provenance equality for `apfs_preroot_provider` and `data_mount`, with fixed v2 paths/statuses and `device_run_allowed=false`; R208 validation now has a `pull_request` path trigger covering promoted inputs; source-pin tests cover absolute-path rejection.
+- No local UniXNU tests, verifier, apply-check, build, link, package or probe commands were run. The changes are not validated until a pushed-SHA Actions run.
+- Native plan-only and device milestones remain blocked; D1/D2/D3 are `NOT_MET` and `device_run_allowed=false`.
+
+## 2026-12-03 03:22 CST — native hardening status
+
+- Native contract hardening commit `5fdd1ce` is local only. Fresh pushed-SHA Actions validation is required before any `execute=false` native plan-only dispatch.
+- No runtime/device evidence changed; D1/D2/D3 remain `NOT_MET` and `device_run_allowed=false`.

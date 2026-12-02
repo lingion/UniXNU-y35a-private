@@ -1,6 +1,6 @@
 # UniXNU Y35A state
 
-Updated: 2026-12-03T03:10:00Z. Active worktree `/Users/lingion_k/unixnu-ci-package-worktree`, branch `codex/unixnu-ci-package-v2`; local HEAD is beyond origin `65bcfc8` and includes local gate-hardening commit `04a0830`. The worktree is clean before this state-only update; all local commits remain unpushed and require explicit user approval.
+Updated: 2026-12-03T03:22:00Z. Active worktree `/Users/lingion_k/unixnu-ci-package-worktree`, branch `codex/unixnu-ci-package-v2`; local commits now include `5fdd1ce` native contract hardening and remain unpushed beyond origin `65bcfc8`. Push requires explicit user approval; fresh Actions validation is mandatory before native plan-only.
 Goal: iOS 12.4.1 on vivo Y35A to launchd, interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
 Repository: PUBLIC by user instruction. All UniXNU build/test/gate/package only in GitHub Actions.
 Device: not operated; `device_run_allowed=false`; persistent writes: none.
