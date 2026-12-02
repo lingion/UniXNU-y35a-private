@@ -4463,3 +4463,9 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Actions annotation：`The job was not acquired by Runner of type hosted even after multiple attempts`；同时提示 macOS arm64 hosted runner capacity constraints。没有 native input、plan、kernel、linked 或 package artifact，不能记为代码失败或成功。
 - `device_run_allowed=false`、D1/D2/D3 `NOT_MET` 保持；没有设备或 TF 操作。
 - 下一步：等待 runner capacity 恢复后，以同一 manifest/source_ref/driver artifact 重试 execute=false plan-only；不启动 execute=true，直到 plan-only 成功并完成 native gate。
+
+## 2026-12-03 01:06 CST — native runner monitor hit GitHub API TLS timeout
+
+- Native plan-only remains `WAITING_FOR_CI`; the last confirmed native run `46914377323` is terminal failure from hosted macOS arm64 runner acquisition capacity.
+- A later attempt to query the native workflow list hit a GitHub API TLS handshake timeout. No new native run was created by that failed query; no execute=true dispatch was attempted.
+- No device, TF, USB, fastboot, adb, serial or persistent-partition operation occurred. `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
