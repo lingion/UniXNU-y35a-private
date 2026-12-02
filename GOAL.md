@@ -41,14 +41,16 @@ Phase A 只追求 D1 和 D2。允许的 stub、绕过和硬编码必须登记为
 
 ## 当前路径和范围
 
-- 活动工作根 `/Volumes/Mobile/unixnu-research/UniXNU-y35a`
-- 账本 `/Volumes/Mobile/unixnu-research/UniXNU-y35a/docs/coordination/claude-codex-sync/LOG.md`
-- 参考仓库根 `/Volumes/Mobile/unixnu-research/UniXNU-y35a/upstream-refresh/2026-11-11/sources/`
-- 备份根 `/Volumes/Mobile/unixnu-research/device-backups/efff9d92-20261119/`
-- 设备锁 `/Volumes/Mobile/unixnu-research/UniXNU-y35a/.device.lock`
+- 活动工作根（`codex/unixnu-ci-package-v2` 分支）：`/Users/lingion_k/unixnu-ci-package-worktree`
+- 该分支当前账本：`/Users/lingion_k/unixnu-ci-package-worktree/docs/coordination/claude-codex-sync/LOG.md`
+- 该分支参考仓库根：`/Volumes/Mobile/unixnu-research/UniXNU-y35a/upstream-refresh/2026-11-11/sources/`（只读参考；路径当前可用性需按需实测）
+- 备份根：`/Volumes/Mobile/unixnu-research/device-backups/efff9d92-20261119/`（只读；不得因另一个 clone 的存在而推断备份可用）
+- 设备锁：`/Users/lingion_k/unixnu-ci-package-worktree/.device.lock`（当前不存在；不得自行创建空锁或据此允许运行；本分支尚无 RUN-PLAN/G0）
 - Xcode `/Applications/Xcode.app`
 
-同步策略：`https://github.com/lingion/UniXNU-y35a-private` 是当前同步仓库，Git remote 名为 `github`，并设置为默认 push 目标。用户明确要求该仓库维持 PUBLIC，并确认公开状态与派生产物风险；不得擅自改为 PRIVATE。代码、目标、SOP、skill、脚本、CI、实验合同和证据元数据持续同步到 GitHub。旧 `origin` 继续保留为参考源。机械盘只用于源码缓存、输入快照、CI 下载产物、设备备份和 raw 的存储或暂存，不能作为构建目录。
+`/Volumes/Mobile/unixnu-research/UniXNU-y35a` 是独立的历史研究克隆，分支 `fix/readback-panic-globals`，不属于 `codex/unixnu-ci-package-v2` 当前活动工作树。其 GOAL/STATE/LIVE-TARGET 和账本快照、未提交文件及 `.bak-*` 备份不得覆盖本活动分支事实；设备实验互斥或恢复任务另有明确要求时，先分别核对两个 Git 工作树与锁协议，禁止把两树混当一个 clone。
+
+同步策略：`https://github.com/lingion/UniXNU-y35a-private` 是当前同步仓库；本活动 worktree 的 Git remote 当前名为 `origin`，指向内部镜像 `https://gh.qdp.qzz.io/lingion/UniXNU-y35a-private.git`。push 仍受用户明确批准闸门约束；不要把另一个历史 clone 的 remote 名称当作本 worktree 的事实。用户明确要求该仓库维持 PUBLIC，并确认公开状态与派生产物风险；不得擅自改为 PRIVATE。代码、目标、SOP、skill、脚本、CI、实验合同和证据元数据持续同步到 GitHub。机械盘只用于源码缓存、输入快照、CI 下载产物、设备备份和 raw 的存储或暂存，不能作为构建目录。
 
 UniXNU 的所有编译、链接、主机验证、静态门禁、文档检查、package/probe 验证和产物哈希闭包一律只在 GitHub Actions 执行，不以是否可复现、磁盘类型或输入来源作为本机构建例外。结论以绑定精确提交 SHA 的 CI run、job 终态、日志、退出状态及哈希绑定产物为准。任何本机磁盘，包括内置盘、机械盘、SSD 和临时 staging 盘，都禁止运行 UniXNU 编译或链接。真机 USB、设备锁及 CI 无法访问的私有输入可留在本机，但不得触发本机构建。CI 失败或因账户额度、服务状态而无法启动时，修复 CI 或将目标状态标为 `WAITING_FOR_CI` 并记录 blocker；禁止退回本机编译。
 

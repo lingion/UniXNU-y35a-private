@@ -1,10 +1,10 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-03T01:44:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-03T02:01:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
 ## 当前阶段：R208 producer 已重新绑定，等待 push 后 fresh Actions 验证
 
-- 分支 `codex/unixnu-ci-package-v2`，本地最新提交 `84ba51a`，比远端 `65bcfc8` 超前三个提交；因 push 需要用户明确批准，刷新后的 manifest 尚未进入远端。
+- 分支 `codex/unixnu-ci-package-v2`，本地最新提交 `d2adfd6`，比远端 `65bcfc8` 超前四个提交；因 push 需要用户明确批准，刷新后的 manifest 尚未进入远端。
 - R208 producer run `46930628026` 在 `15e84a2` 成功，driver artifact ID `15633243165`、名称 `r208-native-storage-drivers-46930628026`、zip digest `sha256:046d94e719d89e948f4b48c742805c55b53a560a317487dc60555cea88ba508f`、bundle manifest SHA `297cc4716c6a3177555c21554fe352e6bf26e110d2277fcef0bf55f78f13d046`、archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`。这些值已绑定到本地 commit `b0d90c0` 的 `ci/native-build-manifest.r208-fallback-v3.json`。
 - 上一次 native plan-only `46921964947` 已实际获得 macOS runner，但在下载 driver archive 前因 manifest 仍绑定旧 run `46911987898` 而失败；没有 native build、linked、package 或 probe 产物。不能把它记为代码构建失败。
 - 所有编译、链接、主机验证、静态门禁、打包和哈希验证只在 GitHub Actions；没有操作设备、TF、USB、fastboot、adb、串口或持久分区；`device_run_allowed=false`。
