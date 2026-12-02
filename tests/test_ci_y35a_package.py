@@ -670,7 +670,7 @@ class NativeArtifactBindingTest(unittest.TestCase):
             "source_ref": "xnu-commit",
             "source_provenance": str(source_provenance_path),
             "data_mount": {
-                "version": 1,
+                "version": 2,
                 "status": "source-bound-native-candidate",
                 "patch": "patches/xnu/native-y35a-data-mount-v2.patch",
                 "patch_sha256": "f" * 64,

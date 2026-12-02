@@ -207,7 +207,8 @@ def require_data_mount_static_gate(native_manifest: dict, verification: dict) ->
     contract = native_manifest.get("data_mount")
     if contract is None:
         raise ValueError("native manifest does not bind the Data mount candidate")
-    if (contract.get("status") != "source-bound-native-candidate"
+    if (contract.get("version") != 2
+            or contract.get("status") != "source-bound-native-candidate"
             or contract.get("patch") != "patches/xnu/native-y35a-data-mount-v2.patch"
             or contract.get("resolver_symbol") != "_native_y35a_resolve_apfs_volume"
             or contract.get("mount_symbol") != "_native_y35a_mount_data_before_launchd"

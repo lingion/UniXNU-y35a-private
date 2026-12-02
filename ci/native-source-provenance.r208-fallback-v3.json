@@ -113,8 +113,8 @@
     },
     {
       "order": 8,
-      "path": "patches/xnu/native-y35a-data-mount-v1.patch",
-      "sha256": "ca8721b7397e4fe14a76f93eb9a8983bca8c46d10ffddb7a9969f6c444eda0cd",
+      "path": "patches/xnu/native-y35a-data-mount-v2.patch",
+      "sha256": "c77c0f66733a507c8f569f9a411919952aaa3a1292685344847ea30379bedfc8",
       "target_tree": "xnu-source"
     }
   ],
@@ -127,7 +127,7 @@
   "source_diff": null,
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "72c33e29893c9947e57d156e8cc66892fcc9c1acbc7d63c43e764c3958251169"
+    "sha256": "8ecd1d37da267d0bb968b2567d768ab31201cda2b44ce37fa67e7290f1d1f22f"
   },
   "apfs_preroot_provider": {
     "version": 2,
@@ -152,13 +152,13 @@
     "device_run_allowed": false
   },
   "data_mount": {
-    "version": 1,
+    "version": 2,
     "status": "source-bound-native-candidate",
-    "patch": "patches/xnu/native-y35a-data-mount-v1.patch",
-    "patch_sha256": "ca8721b7397e4fe14a76f93eb9a8983bca8c46d10ffddb7a9969f6c444eda0cd",
+    "patch": "patches/xnu/native-y35a-data-mount-v2.patch",
+    "patch_sha256": "c77c0f66733a507c8f569f9a411919952aaa3a1292685344847ea30379bedfc8",
     "required_boot_arguments": [
       "y35a-data-mount=1",
-      "y35a-data-uuid=<APFS UUID>"
+      "y35a-data-uuid=<lowercase uuid_unparse GPT partition IOMedia UUID, not an APFS volume UUID>"
     ],
     "resolver_symbol": "_native_y35a_resolve_apfs_volume",
     "mount_symbol": "_native_y35a_mount_data_before_launchd",
