@@ -28,6 +28,28 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def check_data_resolver_source(iokit_text: str) -> None:
+    for required in (
+            'volume->getProperty("Whole")',
+            'volumeWhole != kOSBooleanFalse',
+            'volume->getProperty("UUID")',
+            'strcmp(volumeUUID->getCStringNoCopy(), uuid) != 0',
+            'parent->getParentEntry(gIOServicePlane)',
+            'parent->getProperty("Whole")',
+            'kOSBooleanTrue',
+            'foundWholeMedia',
+            'volume->getProperty("Content")',
+            '"Apple_APFS"'):
+        if required not in iokit_text:
+            raise SystemExit(f"Data resolver lacks UUID/whole-disk/parent-chain constraint: {required}")
+    for forbidden in (
+            "IOKit/storage/IOMedia.h",
+            "OSDynamicCast(IOMedia",
+            "->isWhole()"):
+        if forbidden in iokit_text:
+            raise SystemExit(f"Data resolver must not depend on the IOStorageFamily class: {forbidden}")
+
+
 def main() -> int:
     import argparse
 
@@ -175,25 +197,7 @@ def main() -> int:
                 raise SystemExit(f"patched XNU lacks Data mount behavior: {required}")
         if "IOUUIDMatching()" not in iokit or "kIOBSDMajorKey" not in iokit:
             raise SystemExit("Data resolver does not use boot-uuid-media and BSD identity")
-        for required in (
-                'volume->getProperty("Whole")',
-                'volumeWhole != kOSBooleanFalse',
-                'volume->getProperty("UUID")',
-                'strcmp(volumeUUID->getCStringNoCopy(), uuid) != 0',
-                'parent->getParentEntry(gIOServicePlane)',
-                'parent->getProperty("Whole")',
-                'kOSBooleanTrue',
-                'foundWholeMedia',
-                'volume->getProperty("Content")',
-                '"Apple_APFS"'):
-            if required not in iokit:
-                raise SystemExit(f"Data resolver lacks UUID/whole-disk/parent-chain constraint: {required}")
-        for forbidden in (
-                "IOKit/storage/IOMedia.h",
-                "OSDynamicCast(IOMedia",
-                "->isWhole()"):
-            if forbidden in iokit:
-                raise SystemExit(f"Data resolver must not depend on the IOStorageFamily class: {forbidden}")
+        check_data_resolver_source(iokit)
         setconf = bsd[bsd.index("setconf(void)"):]
         lookup = setconf.index("err = IOFindBSDRoot")
         retry = setconf.index("IOY35ARequestEmmcRootFallback()", lookup)
