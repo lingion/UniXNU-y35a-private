@@ -1,6 +1,6 @@
 # UniXNU Y35A state
 
-Updated: 2026-12-03T01:44:00Z. Branch `codex/unixnu-ci-package-v2` is clean locally and is ahead of origin by two commits (`b0d90c0`, `4d6a88b`); these commits are not pushed because push requires explicit user approval.
+Updated: 2026-12-03T01:54:00Z. Branch `codex/unixnu-ci-package-v2` is clean locally and is ahead of origin by three commits (`b0d90c0`, `4d6a88b`, `84ba51a`); these commits are not pushed because push requires explicit user approval.
 Goal: iOS 12.4.1 on vivo Y35A to launchd, interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
 Repository: PUBLIC by user instruction. All UniXNU build/test/gate/package only in GitHub Actions.
 Device: not operated; `device_run_allowed=false`; persistent writes: none.
