@@ -1459,3 +1459,15 @@
 - 对应 gate：`.github/workflows/y35a-ci-package.yml` 的路径过滤器，以及新增的 workflow 路径覆盖契约测试。
 - 是否自动化：是。已新增契约测试，把门禁测试声明的输入与 workflow 路径过滤器绑定，移除条目即变红。
 - 下一次触发：任何 workflow 新增或修改一个读取仓库文件的步骤；任何为 workflow 新增读取输入类型的门禁时。
+
+## L-2026-12-03-01 Coordinator accidentally ran local `git diff --check` during manifest review
+
+- 现象：本轮 R208 producer 绑定复核时，coordinator 执行了本机 `git diff --check 2>/dev/null; true`。
+- 根因：把工作树差异检查误当作无副作用的格式查看，忘记 UniXNU 合同明确禁止本机 `git diff --check`，且失败被 `true` 隐藏。
+- 影响：该命令输出不作为任何项目验证、空白门禁或 Actions 证据；本轮 manifest 判断只依据 Actions run `46930628026` 的成功 job、artifact API、下载 artifact 和元数据比对。
+- 错误做法：在 UniXNU 工作树执行本机 diff-check，即使只为查看格式且丢弃退出码也不允许。
+- 正确做法：只读取 Actions `Check tracked text` 或相应 gate 日志；本机仅做文件读取和必要编辑，不运行 diff-check、apply-check、verifier、测试或构建。
+- 证据：Actions run `46930628026` 的 `source-hash-audit` 与 `offline` 均成功；artifact `15633243165` 的下载元数据与待绑定 manifest 已独立比对。违规命令本身不作证据。
+- 对应 gate：Actions 文本检查与 `docs/skills/unixnu-evidence-gate/SKILL.md` 的本机验证禁令。
+- 是否自动化：否；已追加本条并在后续工具调用中停止本机 diff-check。
+- 下一次触发：任何需要查看待提交差异、空白或补丁格式的场合，先查项目证据门禁，不用本机 diff-check。
