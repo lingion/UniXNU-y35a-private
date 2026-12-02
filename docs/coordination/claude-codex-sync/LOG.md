@@ -4441,3 +4441,10 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - run `46889908351`（Y35A CI RAM-boot package，`b6ec839`）**成功**。
 
 **仍未闭合：** v2 patch 的 exact-source apply 与 build 仍需在 Actions 中执行；v5 幂等合同未集成；`mnt_devvp`/snapshot/Content 时序/runtime owner 仍 `UNVERIFIED`；D1/D2/D3 仍 `NOT_MET`；`device_run_allowed=false`，本轮无任何设备操作。
+
+## 2026-12-02 22:46 CST — v2 exact-source green；native plan-only 首次运行因 macOS runner 容量取消
+
+- v2 promotion commit `e571892` 已在 GitHub Actions 验证：UniXNU validation `46901579312` 成功；Y35A package `46901579491` 成功；package validate 日志明确报告 `data_mount_patch=patches/xnu/native-y35a-data-mount-v2.patch`、source provenance SHA `85ea7a3e...`、exact-source apply `passed`，ordered patch chain order 8 使用 v2。
+- native workflow dispatch run `46904533497` 使用 manifest `ci/native-build-manifest.r208-fallback-v3.json`、source ref `494ffe1c29d37ca720c37328feb83069c9641b67`、driver run `46721083643`、`execute=false`。该 run 在 macOS runner 等待/执行期间因取消而结束；Actions 注明“Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times”。没有 native build、linked kernel 或设备结论，不能把它记为失败候选或成功候选。
+- `device_run_allowed=false` 保持；没有设备、TF、USB、fastboot、adb、串口或持久分区操作。
+- 下一步：在 macOS runner 容量可用时重新 dispatch 同一 `execute=false` plan-only；若 plan-only 成功，再以同一 SHA 和同一输入显式 dispatch `execute=true` native build。任何 native 产物都必须再过 linked/package/probe gates，不能因 source/package 绿而上机。
