@@ -82,6 +82,7 @@ on:
       - 'tests/test_y35a_combined_apfs.py'
       - 'tests/test_y35a_combined_root_control.py'
       - 'tests/test_y35a_data_resolver_source_contract.py'
+      - 'tests/test_y35a_d2_d3_offline_driver_gate.py'
   pull_request:
     paths:
       - '.github/workflows/y35a-ci-package.yml'
@@ -163,6 +164,7 @@ on:
       - 'tests/test_y35a_combined_apfs.py'
       - 'tests/test_y35a_combined_root_control.py'
       - 'tests/test_y35a_data_resolver_source_contract.py'
+      - 'tests/test_y35a_d2_d3_offline_driver_gate.py'
   workflow_dispatch:
     inputs:
       native_run_id:
@@ -358,7 +360,7 @@ jobs:
               -r ci/requirements-prelink.txt
           fi
       - name: Test package contracts
-        run: python -m unittest -v tests/test_ci_y35a_package.py tests/test_ci_native_input_prep.py tests/test_r208_storage_abi_contract.py tests/test_r208_tf_apfs_package_contract.py tests/test_y35a_tf_apfs_image.py tests/test_y35a_system_apfs_control.py tests/test_y35a_data_apfs_seed.py tests/test_y35a_combined_apfs.py tests/test_y35a_tf_emmc_root_fallback_v2_patch.py tests/test_y35a_tf_emmc_root_fallback_v3_patch.py tests/test_r208_native_kernel_gate.py tests/test_y35a_prelink_abi_contract.py tests/test_y35a_phase_a_amfi_contract.py tests/test_y35a_apfs_preroot_source_contract.py tests/test_native_source_pin_audit.py tests/test_uncomplzss.py tests/test_native_pack.py tests/test_y35a_tf_root_boot_package.py tests/test_y35a_data_resolver_source_contract.py
+        run: python -m unittest -v tests/test_ci_y35a_package.py tests/test_ci_native_input_prep.py tests/test_r208_storage_abi_contract.py tests/test_r208_tf_apfs_package_contract.py tests/test_y35a_tf_apfs_image.py tests/test_y35a_system_apfs_control.py tests/test_y35a_data_apfs_seed.py tests/test_y35a_combined_apfs.py tests/test_y35a_tf_emmc_root_fallback_v2_patch.py tests/test_y35a_tf_emmc_root_fallback_v3_patch.py tests/test_r208_native_kernel_gate.py tests/test_y35a_prelink_abi_contract.py tests/test_y35a_phase_a_amfi_contract.py tests/test_y35a_apfs_preroot_source_contract.py tests/test_native_source_pin_audit.py tests/test_uncomplzss.py tests/test_native_pack.py tests/test_y35a_tf_root_boot_package.py tests/test_y35a_data_resolver_source_contract.py tests/test_y35a_d2_d3_offline_driver_gate.py
       - name: Resolve fallback v3 pins or apply the exact XNU source chain
         run: |
           set -euo pipefail
