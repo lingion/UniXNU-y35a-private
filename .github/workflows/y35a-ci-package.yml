@@ -83,6 +83,7 @@ on:
       - 'tests/test_y35a_combined_root_control.py'
       - 'tests/test_y35a_data_resolver_source_contract.py'
       - 'tests/test_y35a_d2_d3_offline_driver_gate.py'
+      - 'docs/design/**'
   pull_request:
     paths:
       - '.github/workflows/y35a-ci-package.yml'
@@ -165,6 +166,7 @@ on:
       - 'tests/test_y35a_combined_root_control.py'
       - 'tests/test_y35a_data_resolver_source_contract.py'
       - 'tests/test_y35a_d2_d3_offline_driver_gate.py'
+      - 'docs/design/**'
   workflow_dispatch:
     inputs:
       native_run_id:
