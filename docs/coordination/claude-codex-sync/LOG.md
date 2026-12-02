@@ -4507,3 +4507,13 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 
 - After the previous snapshot entry, one additional documentation-only commit was created to keep its ledger tail synchronized. Therefore, this new status entry deliberately avoids stale ahead-count and tip-SHA claims; query the actual branch before any push.
 - The active package branch remains unpushed and `device_run_allowed=false`; the producer binding and user approval gate are unchanged.
+
+## 2026-12-03 03:09 CST — promotion audit gaps hardened locally
+
+- The promotion audit identified fail-open or incomplete contracts in the fallback source gate, native path resolution, R208 source-hash audit, workflow path coverage, and D2/D3 TOML comment parsing. Local commit `04a0830` now: compares manifest/provenance `apfs_preroot_provider` and `data_mount` contracts; fixes APFS provider path/version/status; rejects absolute and repository-escaping manifest paths in source/native resolvers; fails source-hash audit on missing inputs; watches the promoted provider/native/gate inputs in R208 workflow paths; and preserves `#` inside quoted TOML strings.
+- No local repository tests, verifier, apply-check, build, link, package or probe commands were run. These changes require fresh Actions validation after push. The active worktree remains clean after commit and all device/native execution gates remain closed.
+
+## 2026-12-03 03:10 CST — gate-hardening status update
+
+- Local gate-hardening commit `04a0830` is not pushed. It changes only CI/source-gate behavior and test-gate parsing; no native or device evidence is promoted.
+- Fresh Actions validation is required before any native plan-only dispatch. D1/D2/D3 remain `NOT_MET`; `device_run_allowed=false` remains in force.
