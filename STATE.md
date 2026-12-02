@@ -1,14 +1,15 @@
 # UniXNU Y35A state
 
-Updated: 2026-12-01T16:04:25Z
+Updated: 2026-12-02T00:30:00Z
 Goal: iOS 12.4.1 on vivo Y35A to launchd, interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
-Branch: `codex/unixnu-ci-package-v2`; SHA `d678550bdd071c9dcbf824c66de5366b2edb5012`.
+Branch: `codex/unixnu-ci-package-v2`; SHA `41fed8ffd7256dc1c130be750b0550a50d37f790`.
 Repository: PUBLIC by user instruction. All UniXNU build/test/gate/package only in GitHub Actions.
 Device: not operated; `device_run_allowed=false`; persistent writes: none.
-Stock boot exact path is retained and hash-matched: 67,108,864 bytes, SHA `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010` from run `46323458287`.
-Native run `46638587329` passed; kernel artifact `15484243103`, digest `sha256:fc2b8de3448648b0c910dbeebec425ab654ab11d30a0334367eefe5482886d20`.
-Consumer run `46672896909`: validate/package/combined-system-data/combined-root-control all passed. RAM artifact `15503625342`, digest `sha256:f89a1b0aca7814a8d4d65eda7137073e73571ca715c342606e042438fd16ae1a`.
-Combined APFS artifact `15508591133`, digest `sha256:1dae829161d222e3e8771e7da536f1ba7d0d38b0fa4d2367f5610e040e452cb2`; image SHA `653206f925feacab2df11900091adc7dbaaaeec54fbbf6cace9fd0a10586d6d7`, System UUID `854EC834-DB2D-4251-8373-1AF0182327B7`, Data UUID `20E9BD3C-EEE9-4F2F-956E-90DF547B25E7`.
-Combined root-control artifact `15510021047`, digest `sha256:d3beb93a62957822808a9921da6f90e58a57411d58d901610fa4d8b31f213ea5`; qualification remains offline-only: bootable/root_mount/emmc/card/device all false or pending.
-Current blocker: no linked/runtime Data UUID to BSD/GPT/APFS parent mapping, no launchd-before-Data-mount proof, no real eMMC APFS UUID/fallback, no physical TF binding.
-Next: add the narrowly scoped Data resolver/mount source candidate and its CI-only exact-source/linked negative gates; then rebuild the exact SHA before any device plan.
+Stock boot: `/Volumes/Mobile/unixnu-research/evidence/y35a-20261102/stock-boot.img`, 67,108,864 bytes, SHA `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`; stock QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`.
+Native: run `46771265920` success; kernel artifact `15553727760`, digest `sha256:a85b536eef5f401412925c31ba4ebe96a17095d453b97b040f6c0d122435e82d`.
+Package producer: run `46774084789` success; root-tree artifact `15554101762`, digest `sha256:6ad0fe3f8ecc73f0ccaf6beb39f1e8bf1f464b8f5d4c19b0b050e77e24acbd51`.
+TF intermediate: run `46775998675` success; artifact `15555131432`, digest `sha256:85adf41799e84d45274c27dae878e1a89db8f5181b5fa0e76aaf49b3ec6bc604`; image SHA `0d35ceba1d67cb36b7df8e17d7089916d6188e007f0613dd3b6be08fa29d64f9`; UUID `3A9B2106-5711-4136-8A77-9027F7505EB6`.
+Final consumer: run `46778259029` success; artifact `15556165930`, digest `sha256:1e45319ba5de363d05ddd220d8b47c11581386ef4dfb9a6a3650da886172e586`; Portable copy SHA256SUMS passed.
+Qualification: `bootable=false`, `runtime_qualified=false`, `root_selection_status=unverified`, `card_binding=pending`, `emmc_fallback_status=unavailable-no-eMMC-APFS-root-UUID`, `device_run_allowed=false`; no launchd/SpringBoard/touch evidence.
+Current blocker: linked/runtime Data UUID to BSD/GPT/APFS parent mapping, `/private/var` mount before launchd, real eMMC root UUID/fallback, physical TF binding and device evidence remain open.
+Next: add or tighten the exact XNU source/apply/linked negative gates for Data resolver and pre-launchd mount; rebuild the resulting exact SHA in Actions; only then prepare a device plan. Do not access device or write TF.
