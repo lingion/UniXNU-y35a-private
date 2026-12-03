@@ -123,12 +123,12 @@ jobs:
           if (driver.get("run_id") != int(run_id) or driver.get("name") != artifact_name
                   or driver.get("head_branch") != head_branch):
               raise SystemExit("selected driver run/artifact does not match native build manifest")
-           for key in ("head_sha", "artifact_zip_digest", "bundle_manifest_sha256", "archive", "sha256"):
-               if key == "archive":
-                   if not isinstance(driver.get(key), dict) or not driver[key]:
-                       raise SystemExit("native manifest driver_artifact.archive is required")
-               elif not isinstance(driver.get(key), str) or not driver[key]:
-                   raise SystemExit(f"native manifest driver_artifact.{key} is required")
+          for key in ("head_sha", "artifact_zip_digest", "bundle_manifest_sha256", "archive", "sha256"):
+              if key == "archive":
+                  if not isinstance(driver.get(key), dict) or not driver[key]:
+                      raise SystemExit("native manifest driver_artifact.archive is required")
+              elif not isinstance(driver.get(key), str) or not driver[key]:
+                  raise SystemExit(f"native manifest driver_artifact.{key} is required")
           for key in ("composition", "producer_implementation", "ci_provenance"):
               if not isinstance(driver.get(key), dict) or not driver[key]:
                   raise SystemExit(f"native manifest driver_artifact.{key} is required")

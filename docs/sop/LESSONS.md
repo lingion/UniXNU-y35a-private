@@ -1524,3 +1524,10 @@
 - 根因：workflow validation expected the old scalar archive schema even though its later bundle comparison already accesses `native.get("archive")` as a structured object.
 - 正确做法：accept `archive` only as a non-empty dict in the preflight schema check, preserving the later exact name/hash/size checks. No native build or device evidence exists.
 - 证据：Actions run `47035086556`, failing step `Download hash-bound R208 driver archive`, final message `native manifest driver_artifact.archive is required`.
+
+## L-2026-12-03-09 Archive schema fix introduced workflow indentation error
+
+- 现象：native plan run `47036726173` failed after its contract tests at the archive preflight script with `IndentationError: unindent does not match any outer indentation level`.
+- 根因：the structured archive validation edit had one extra leading space in the embedded Python heredoc.
+- 正确做法：align the heredoc block indentation with surrounding Python, then push and rerun the same `execute=false` plan.
+- 证据：Actions run `47036726173`, log line reports `IndentationError` at the embedded preflight script; no native artifact or device evidence exists.
