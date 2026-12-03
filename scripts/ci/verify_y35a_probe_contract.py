@@ -136,6 +136,24 @@ def _check_bound_file(
     return path, expected
 
 
+def _check_control_file(
+    root: Path,
+    sums: dict[str, str],
+    value: Any,
+    label: str,
+    failures: list[str],
+) -> Path | None:
+    path, _ = _check_bound_file(root, sums, value, label, failures)
+    if not isinstance(value, dict):
+        return path
+    expected_size = value.get("bytes")
+    if not isinstance(expected_size, int) or expected_size < 0:
+        failures.append(f"{label}.bytes must be a non-negative integer")
+    if path is not None and isinstance(expected_size, int) and path.stat().st_size != expected_size:
+        failures.append(f"{label}: byte count mismatch")
+    return path
+
+
 def _check_package_components(
     root: Path,
     manifest: dict[str, Any],
@@ -503,6 +521,19 @@ def validate_contract(
         control = controls.get(name)
         if not isinstance(control, dict) or control.get("status") != "CONFIRMED":
             failures.append(f"controls.{name}.status must be CONFIRMED")
+            continue
+        path = _check_control_file(
+            probe_root,
+            probe_sums,
+            control,
+            f"controls.{name}",
+            failures,
+        )
+        if path is not None:
+            relative = path.relative_to(probe_root.resolve()).as_posix()
+            if relative in paths:
+                failures.append(f"controls.{name}: evidence path must be unique")
+            paths.add(relative)
     run = contract.get("run")
     if not isinstance(run, dict):
         failures.append("run must be an object")

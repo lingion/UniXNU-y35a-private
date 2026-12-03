@@ -102,8 +102,18 @@ def make_contract(kernel_sha: str, package_sha: str) -> dict:
             },
         },
         "controls": {
-            "positive": {"status": "CONFIRMED"},
-            "negative": {"status": "CONFIRMED"},
+            "positive": {
+                "status": "CONFIRMED",
+                "path": "controls/positive.raw",
+                "bytes": 0,
+                "sha256": "",
+            },
+            "negative": {
+                "status": "CONFIRMED",
+                "path": "controls/negative.raw",
+                "bytes": 0,
+                "sha256": "",
+            },
         },
         "run": {
             "device_run_allowed": False,
@@ -112,6 +122,18 @@ def make_contract(kernel_sha: str, package_sha: str) -> dict:
         },
         "verdict": {"status": "offline-only"},
     }
+
+
+def bind_controls(contract: dict, probe: Path) -> None:
+    controls = probe / "controls"
+    controls.mkdir()
+    for name, content in (("positive", b"positive-control"), ("negative", b"negative-control")):
+        path = controls / f"{name}.raw"
+        path.write_bytes(content)
+        contract["controls"][name].update({
+            "bytes": path.stat().st_size,
+            "sha256": digest(path),
+        })
 
 
 class ProbeContractTest(unittest.TestCase):
@@ -185,6 +207,7 @@ class ProbeContractTest(unittest.TestCase):
         contract = make_contract(digest(kernel), digest(image))
         for name, entry in evidence.items():
             contract["probe"][name]["sha256"] = entry["sha256"]
+        bind_controls(contract, probe)
         contract_path = write_json(probe / "experiment.json", contract)
         write_sums(probe)
         return {
@@ -273,6 +296,7 @@ class ProbeContractTest(unittest.TestCase):
         contract = make_contract(digest(kernel), digest(image))
         for name, entry in evidence.items():
             contract["probe"][name]["sha256"] = entry["sha256"]
+        bind_controls(contract, probe)
         contract_path = write_json(probe / "experiment.json", contract)
         write_sums(probe)
         return {
@@ -369,6 +393,44 @@ class ProbeContractTest(unittest.TestCase):
             Path(fixture["contract"]).write_text(json.dumps(contract))
             failures = self.validate_fixture(fixture)
             self.assertTrue(any("escapes bundle root" in failure for failure in failures))
+
+    def test_control_evidence_requires_bound_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            contract_path = Path(fixture["contract"])
+            contract = json.loads(contract_path.read_text())
+            contract["controls"]["positive"]["path"] = "missing-positive.raw"
+            contract_path.write_text(json.dumps(contract))
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("controls.positive" in failure for failure in failures))
+
+    def test_control_evidence_hash_and_size_are_verified(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            contract_path = Path(fixture["contract"])
+            contract = json.loads(contract_path.read_text())
+            contract["controls"]["negative"]["bytes"] += 1
+            contract["controls"]["negative"]["sha256"] = "0" * 64
+            contract_path.write_text(json.dumps(contract))
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("controls.negative: byte count mismatch" in failure
+                                for failure in failures))
+            self.assertTrue(any("controls.negative: sha256 mismatch" in failure
+                                for failure in failures))
+
+    def test_control_evidence_must_be_bound_in_sha256sums(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            probe = Path(fixture["probe"])
+            sums_path = probe / "SHA256SUMS"
+            lines = [
+                line for line in sums_path.read_text().splitlines()
+                if "controls/positive.raw" not in line
+            ]
+            sums_path.write_text("\n".join(lines) + "\n")
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("controls.positive: SHA256SUMS does not bind" in failure
+                                for failure in failures))
 
     def test_probe_workflow_is_dispatch_only_and_downloads_both_bundles(self):
         workflow = (ROOT / ".github/workflows/y35a-probe.yml").read_text(encoding="utf-8")

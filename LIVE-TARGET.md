@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-03T15:27:41Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-03T20:23:30Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
 ## 当前阶段：同 SHA external-root consumer 已完成，离线 package/hash closure 已确认，probe/runtime closure 待闭合
 
@@ -28,5 +28,6 @@
 ## 下一步
 
 - 保留 artifact `15730791663` 作为离线 package/hash closure 证据；不要把它解释为 probe、运行时、根选择或设备证据。
-- 在新的 exact-SHA 候选上启用并独立核对真实 probe job，必须绑定 regular/clear probe、正对照、负对照、manifest 和 kernel/package SHA；当前 probe closure 仍为 `UNVERIFIED`。
+- 控制证据合同已收紧：positive/negative 必须绑定唯一文件、字节数、SHA-256 与 `SHA256SUMS`。但仓库仍没有独立的 `Y35A probe evidence producer` workflow/job；现有 `y35a-probe.yml` 只能消费并验证 producer 产物，不能改名自证。
+- 只有在存在真实、证据支持的 producer（离线输入或专用 physical runner）后，才可在新的 exact-SHA 候选上闭合 regular/clear probe、正对照、负对照、manifest 和 kernel/package SHA；当前 probe closure 仍为 `UNVERIFIED`。
 - 在 probe、runtime、root selection、card binding 和 eMMC fallback closure 完成前，仍禁止生成 RUN-PLAN/G0、执行设备动作或写 GPT/分区/RPMB/eFuse/QFPROM；`device_run_allowed=false`。
