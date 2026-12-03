@@ -728,7 +728,7 @@ class NativeArtifactBindingTest(unittest.TestCase):
                 ).hexdigest()},
                 "driver_contract": {"sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest()},
                 "driver_manifest": {"sha256": bundle_hash},
-                "driver_archives": [{"path": "/runner/libQcomStorage.a",
+                "driver_archives": [{"path": "/runner/StorageBundle/libQcomStorage.a",
                                      "sha256": driver_hash, "size": 12345}],
             },
             "driver_integration": {
