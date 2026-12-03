@@ -1531,3 +1531,10 @@
 - 根因：the structured archive validation edit had one extra leading space in the embedded Python heredoc.
 - 正确做法：align the heredoc block indentation with surrounding Python, then push and rerun the same `execute=false` plan.
 - 证据：Actions run `47036726173`, log line reports `IndentationError` at the embedded preflight script; no native artifact or device evidence exists.
+
+## L-2026-12-03-10 Native archive record comparison still used scalar access
+
+- 现象：native plan run `47050837679` reached archive verification and failed `unified storage archive differs from native pin`.
+- 根因：the manifest's `driver_artifact.archive` is structured, but the later workflow comparison still compared the bundle archive dict against `native.get("archive")` as if it were scalar name/hash/size fields.
+- 正确做法：compare `archive_record.name/sha256/size` against `native.archive.name/sha256/size`, preserving exact archive bytes/hash checks.
+- 证据：Actions run `47050837679`, `Download hash-bound R208 driver archive`, final message `unified storage archive differs from native pin`.

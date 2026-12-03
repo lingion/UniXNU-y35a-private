@@ -231,9 +231,9 @@ jobs:
               raise SystemExit("storage bundle must remain device-run disallowed")
           archive_record = bundle.get("archive", {})
           archive = root / archive_record.get("path", "")
-          if (archive_record.get("name") != native.get("archive")
-                  or archive_record.get("sha256") != native.get("sha256")
-                  or archive_record.get("size") != native.get("size")
+          if (archive_record.get("name") != native.get("archive", {}).get("name")
+                  or archive_record.get("sha256") != native.get("archive", {}).get("sha256")
+                  or archive_record.get("size") != native.get("archive", {}).get("size")
                   or not archive.is_file()
                   or archive.stat().st_size != archive_record.get("size")
                   or hashlib.sha256(archive.read_bytes()).hexdigest() != archive_record.get("sha256")):
