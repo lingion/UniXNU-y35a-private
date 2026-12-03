@@ -679,7 +679,11 @@ class NativeArtifactBindingTest(unittest.TestCase):
                 "mountpoint": "/private/var",
                 "failure_policy": "panic-before-launchd",
             },
-            "driver_artifact": {"archive": "libQcomStorage.a", "sha256": driver_hash,
+            "driver_artifact": {"archive": {"name": "libQcomStorage.a",
+                                             "path": "StorageBundle/libQcomStorage.a",
+                                             "sha256": driver_hash,
+                                             "size": 12345},
+                                "sha256": driver_hash,
                                 "bundle_manifest_sha256": bundle_hash,
                                 "producer_implementation": producer_implementation,
                                 "composition": composition,
@@ -718,7 +722,8 @@ class NativeArtifactBindingTest(unittest.TestCase):
                 ).hexdigest()},
                 "driver_contract": {"sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest()},
                 "driver_manifest": {"sha256": bundle_hash},
-                "driver_archives": [{"path": "/runner/libQcomStorage.a", "sha256": driver_hash}],
+                "driver_archives": [{"path": "/runner/libQcomStorage.a",
+                                     "sha256": driver_hash, "size": 12345}],
             },
             "driver_integration": {
                 "status": "passed", "archive_sha256": driver_hash,
@@ -767,6 +772,42 @@ class NativeArtifactBindingTest(unittest.TestCase):
         self.assertEqual(found.name, "mach.development.t7001.unstripped")
         self.assertEqual(binding["kernel_sha256"], digest)
         self.assertIn("native_build_manifest_sha256", binding)
+
+    def test_native_artifact_accepts_structured_archive_contract(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kernel = root / "kernel/mach.development.t7001.unstripped"
+            kernel.parent.mkdir()
+            kernel.write_bytes(b"fixture kernel")
+            manifest_path = self.write_native_evidence(root, kernel)
+
+            found, _, _ = package_ci.validate_native_artifact(
+                root, "123", "a" * 40, manifest_path,
+            )
+
+        self.assertEqual(found.name, "mach.development.t7001.unstripped")
+
+    def test_native_artifact_rejects_invalid_structured_archive_contract(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kernel = root / "kernel/mach.development.t7001.unstripped"
+            kernel.parent.mkdir()
+            kernel.write_bytes(b"fixture kernel")
+            manifest_path = self.write_native_evidence(root, kernel)
+            manifest = json.loads(manifest_path.read_text())
+            manifest["driver_artifact"]["archive"]["sha256"] = "0" * 64
+            manifest_path.write_text(json.dumps(manifest))
+            plan_path = root / "native-build-plan.json"
+            plan = json.loads(plan_path.read_text())
+            plan["manifest_sha256"] = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+            plan_path.write_text(json.dumps(plan))
+            artifact_path = root / "kernel-artifact.json"
+            artifact = json.loads(artifact_path.read_text())
+            artifact["native_build_plan_sha256"] = hashlib.sha256(plan_path.read_bytes()).hexdigest()
+            artifact_path.write_text(json.dumps(artifact))
+
+            with self.assertRaisesRegex(ValueError, "archive contract is invalid"):
+                package_ci.validate_native_artifact(root, "123", "a" * 40, manifest_path)
 
     def test_native_artifact_rejects_incomplete_build(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -966,6 +1007,7 @@ class PackageSourceClosureTest(unittest.TestCase):
     def test_package_workflow_passes_selected_native_manifest(self):
         workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
         self.assertIn("native_manifest_path:", workflow)
+        self.assertIn("default: ci/native-build-manifest.r208-fallback-v3.json", workflow)
         self.assertIn("ci/native-build-manifest.r208-fallback-v2.json", workflow)
         self.assertIn("ci/native-build-manifest.r208-fallback-v3.json", workflow)
         self.assertIn('--native-manifest "$NATIVE_BUILD_MANIFEST_PATH"', workflow)

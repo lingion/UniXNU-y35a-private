@@ -210,7 +210,7 @@ on:
       native_manifest_path:
         description: Exact native build manifest, or prelink-diagnostic to run only the pinned offline prelink consumer
         required: false
-        default: ci/native-build-manifest.r208.json
+        default: ci/native-build-manifest.r208-fallback-v3.json
         type: string
       root_tree_run_id:
         description: Actions run containing a root-tree artifact for TF/APFS intermediate packaging

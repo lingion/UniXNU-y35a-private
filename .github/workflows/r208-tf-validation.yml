@@ -10,8 +10,15 @@ on:
         type: boolean
   pull_request:
     paths:
+      - '.github/workflows/r208-tf-validation.yml'
       - 'ci/manifests/r208-tf-sd-driver.json'
       - 'ci/native-build-manifest.r208.json'
+      - 'ci/native-source-provenance.r208.json'
+      - 'ci/manifests/r208-root-fallback-contract.json'
+      - 'patches/xnu/local-availability.patch'
+      - 'scripts/build-xnu-4903-native.py'
+      - 'scripts/y35a/package_native.py'
+      - 'scripts/ci/verify_apfs_preroot_source.py'
       - 'scripts/ci/validate_r208_tf_manifest.py'
       - 'scripts/ci/compile_r208_sdcard.py'
       - 'drivers/QcomSdcard/**'
@@ -32,8 +39,10 @@ on:
       - 'patches/arm-driver-4903/**'
   push:
     paths:
+      - '.github/workflows/r208-tf-validation.yml'
       - 'ci/manifests/r208-tf-sd-driver.json'
       - 'ci/native-build-manifest.r208.json'
+      - 'ci/native-source-provenance.r208.json'
       - 'scripts/ci/validate_r208_tf_manifest.py'
       - 'scripts/ci/compile_r208_sdcard.py'
       - 'drivers/QcomSdcard/**'
@@ -41,6 +50,7 @@ on:
       - 'scripts/y35a/make_adt.py'
       - 'scripts/y35a/test_board_adt.py'
       - 'scripts/y35a/verify_sd_root_fallback_contract.py'
+      - 'scripts/y35a/package_native.py'
       - 'tests/test_y35a_sd_root_fallback_contract.py'
       - 'tests/test_r208_storage_abi_contract.py'
       - 'tests/test_native_xnu_build_contract.py'
@@ -56,11 +66,13 @@ on:
       - 'ci/native-source-provenance.r208-fallback-v3.json'
       - 'patches/xnu/native-y35a-data-mount-v2.patch'
       - 'patches/xnu/native-y35a-apfs-preroot-provider-v2.patch'
+      - 'patches/xnu/local-availability.patch'
       - 'scripts/ci/audit_native_source_pins.py'
       - 'scripts/ci/verify_r208_fallback_v3_source.py'
       - 'scripts/ci/verify_r208_native_kernel.py'
       - 'scripts/ci/run_native_build.py'
       - 'tests/test_y35a_d2_d3_offline_driver_gate.py'
+      - 'scripts/ci/verify_apfs_preroot_source.py'
 
 permissions:
   contents: read

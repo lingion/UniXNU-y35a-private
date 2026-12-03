@@ -285,6 +285,24 @@ def validate_native_artifact(
         raise ValueError("native provenance source contract does not match the R208 build manifest")
     driver_artifact = native_manifest.get("driver_artifact", {})
     driver_archives = inputs.get("driver_archives", [])
+    archive_contract = driver_artifact.get("archive", {})
+    if isinstance(archive_contract, str):
+        archive_contract = {
+            "name": archive_contract,
+            "path": f"StorageBundle/{archive_contract}",
+            "sha256": driver_artifact.get("sha256"),
+        }
+    if (not isinstance(archive_contract, dict)
+            or not isinstance(archive_contract.get("name"), str)
+            or not archive_contract["name"]
+            or not isinstance(archive_contract.get("path"), str)
+            or Path(archive_contract["path"]).name != archive_contract["name"]
+            or not isinstance(archive_contract.get("sha256"), str)
+            or archive_contract["sha256"] != driver_artifact.get("sha256")
+            or ("size" in archive_contract
+                and (not isinstance(archive_contract["size"], int)
+                     or archive_contract["size"] <= 0))):
+        raise ValueError("R208 native manifest archive contract is invalid")
     integration = provenance.get("driver_integration", {})
     producer_implementation = driver_artifact.get("producer_implementation", {})
     expected_producer_paths = {
@@ -298,8 +316,10 @@ def validate_native_artifact(
         if not producer_path.is_file() or sha256(producer_path) != expected_sha:
             raise ValueError(f"current storage producer implementation differs from native manifest: {relative_path}")
     if (len(driver_archives) != 1
-            or Path(driver_archives[0].get("path", "")).name != driver_artifact.get("archive")
-            or driver_archives[0].get("sha256") != driver_artifact.get("sha256")):
+            or Path(driver_archives[0].get("path", "")).name != archive_contract.get("name")
+            or driver_archives[0].get("sha256") != archive_contract.get("sha256")
+            or ("size" in archive_contract
+                and driver_archives[0].get("size") != archive_contract.get("size"))):
         raise ValueError("native provenance unified storage archive does not match the R208 build manifest")
     expected_drivers = driver_artifact.get("drivers", [])
     linked_drivers = integration.get("drivers", [])
