@@ -1517,3 +1517,10 @@
 - 影响：native plan-only did not reach input preparation or native build; no native artifact or device evidence exists.
 - 正确做法：refresh both manifest/provenance static verifier pins from the Actions source-hash audit, then rerun R208 validation before native plan-only.
 - 证据：Actions run `47033686777`, step `Test native build and input contracts`; failing test `test_manifest_provenance_and_ordered_patch_bind_one_bounded_policy`.
+
+## L-2026-12-03-08 Native plan-only exposed archive schema mismatch
+
+- 现象：native plan-only run `47035086556` reached macOS and failed at `Download hash-bound R208 driver archive` before native inputs. The workflow rejected `driver_artifact.archive` as a string, while the manifest correctly stores the structured archive record `{name,path,sha256,size}`.
+- 根因：workflow validation expected the old scalar archive schema even though its later bundle comparison already accesses `native.get("archive")` as a structured object.
+- 正确做法：accept `archive` only as a non-empty dict in the preflight schema check, preserving the later exact name/hash/size checks. No native build or device evidence exists.
+- 证据：Actions run `47035086556`, failing step `Download hash-bound R208 driver archive`, final message `native manifest driver_artifact.archive is required`.
