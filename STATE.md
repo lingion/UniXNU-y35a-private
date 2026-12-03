@@ -1,6 +1,6 @@
 # UniXNU Y35A state
 
-Updated: 2026-12-03T20:23:30Z. User explicitly authorized unified push ownership and continued execution. Active worktree remains `/Users/lingion_k/unixnu-ci-package-worktree`; `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
+Updated: 2026-12-03T20:47:06Z. User explicitly authorized unified push ownership and continued execution. Active worktree remains `/Users/lingion_k/unixnu-ci-package-worktree`; `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
 Goal: iOS 12.4.1 on vivo Y35A to launchd, interactive SpringBoard and driver matrix. D1/D2/D3: NOT_MET.
 Repository: PUBLIC by user instruction. Formal build, gate and package evidence remains in GitHub Actions.
 Device: not operated; persistent writes: none; no `.device.lock`; no RUN-PLAN/G0.
@@ -18,4 +18,5 @@ Bound inputs: TF image `a0f133e9cb02e124520d846bef49bb46aac4602e56d27c862024251d
 Consumer status `offline-prelinked-external-root-diagnostic-bundle-built`; `bootable=false`, `device_ready=false`, `device_run_allowed=false`, `runtime_qualified=false`, `springboard_included=false`, `touch_runtime_validated=false`; root selection `unverified`, card binding `pending`, eMMC fallback `unavailable-no-eMMC-APFS-root-UUID`.
 Consumer adjudication: offline package/hash closure is `CONFIRMED` for artifact `15730791663`; `SHA256SUMS` passed for every listed consumer file. Run `47120850563` executed `validate` and `package` only; no `probe` job ran, so probe closure is `UNVERIFIED`. Documentation-only push `750c6897d083914cc12e10bfacd2b2def7a4708a` passed host validation `47132901551` and does not change the consumer's bound source SHA `44125c04412f6af8fc2ee827dfbae70ccf443240`.
 Current contract hardening now binds positive and negative controls to unique files, byte counts, SHA-256 values, and `SHA256SUMS`. The independent audit still finds no separate `Y35A probe evidence producer` workflow/job; the existing `y35a-probe.yml` remains only the consumer and must not self-validate.
+Push commit `856d485206618d898a968a7e90170cee840a919d` passed `UniXNU validation` run `47199580842` with `host-validation=success`; no package or probe producer run was triggered.
 Next: add a real producer only when an evidence-backed offline or physical-runner path exists; until then keep probe closure `UNVERIFIED`. Do not create RUN-PLAN/G0 or operate the device; do not reuse older-SHA artifacts.

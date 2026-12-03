@@ -4596,3 +4596,10 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Independent workflow audit confirms the repository still has no separate `Y35A probe evidence producer` workflow or `probe` job. `.github/workflows/y35a-probe.yml` is the consumer `Y35A probe evidence contract` with job `probe-contract`; it must not be renamed or treated as its own producer.
 - Current package run `47187759634` succeeded only because its `package` job was skipped; it produced no new package artifact. Host validation `47187759694` succeeded on `82b59d08e9f044b461fadf534cf09b28f51727ce`.
 - Decision: keep `device_run_allowed=false`, D1/D2/D3 `NOT_MET`, probe closure `UNVERIFIED`, and do not create RUN-PLAN/G0 or perform device operations. The untracked `.audit-probe-workflow.md` remains excluded from the commit.
+
+## 2026-12-03T20:47:06Z — control hardening push validated; producer still absent
+
+- Push commit `856d485206618d898a968a7e90170cee840a919d` reached `origin/codex/unixnu-ci-package-v2`; remote SHA equals local SHA.
+- `UniXNU validation` run `47199580842` completed successfully on the exact SHA. Its only job, `host-validation`, passed all listed checks, including Python compilation, evidence-contract validation, persistent execution contract checks and focused verifier tests.
+- No new `Y35A CI RAM-boot package` run or `Y35A probe evidence producer` run was triggered by this push. The package run list still ends at `47187759634` on the prior SHA and the repository still has no independent producer workflow/job.
+- Decision: retain offline package/hash closure only; probe/runtime/device qualification remains `UNVERIFIED` / `NOT_MET`, `device_run_allowed=false`, no RUN-PLAN/G0, and no device operation.
