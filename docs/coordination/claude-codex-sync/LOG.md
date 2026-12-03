@@ -4611,3 +4611,11 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Independent remote audit found no open PR, no registered self-hosted or physical runner, and no `Y35A probe evidence producer` workflow/job. The tracked `.github/workflows/y35a-probe.yml` remains a hosted consumer/adjudicator and must not self-validate.
 - Independent producer-path audit found that current readback/probe scripts only generate images/manifests or verify supplied captures. No current workflow produces the canonical regular/clear/baseline/candidate/final bundle with fresh raw evidence, controls, exact package/kernel binding, and artifact digest closure.
 - Ruling: retain offline package/hash closure only; probe/runtime/device qualification remains `UNVERIFIED` / `NOT_MET`, `device_run_allowed=false`, no RUN-PLAN/G0, and no device operation. Do not reuse historical or older-SHA raw captures as current evidence.
+
+## 2026-12-03T22:39:32Z — exact HEAD host validation and remote producer recheck
+
+- `git rev-parse HEAD` and `git ls-remote origin refs/heads/codex/unixnu-ci-package-v2` both resolve to `548763fb2624caa3e289a501b63a55f79f83ce4d`; the only worktree residue remains the pre-existing untracked `.audit-probe-workflow.md`, excluded from all changes.
+- Remote `UniXNU validation` run `47213010388` completed `success` on that exact SHA. Its only job, `host-validation`, completed `success`.
+- Remote read-only audit found zero registered Actions runners, no open PR, and no independent `Y35A probe evidence producer` workflow/job. `y35a-probe.yml` remains the hosted consumer/adjudicator.
+- The latest package artifact remains `15730791663` with digest `sha256:c72d189a6426332164efe01a65590d4f435fc7053610e6fa7c4626dd7acfd585`, bound to older source SHA `44125c04412f6af8fc2ee827dfbae70ccf443240`; it is offline package/hash evidence only and cannot be reused as current probe evidence.
+- Ruling: keep probe/runtime/device qualification `UNVERIFIED` / `NOT_MET`, `device_run_allowed=false`, and do not create RUN-PLAN/G0 or operate the device. A producer workflow remains inadmissible until an evidence-backed offline input or dedicated physical runner exists.
