@@ -1689,3 +1689,28 @@ The final bundle remains diagnostic: `bootable=false`, `runtime_qualified=false`
 当前 HEAD `ac9cc9c53441c6659ef1b09504265c3f9e257af3` 的 native execute run `47072851824` 已成功。kernel artifact `unixnu-kernel-47072851824` 的 artifact ID 为 `15703431242`，API digest 为 `sha256:c9a70a8487a3e5791f4958e3654d62b91a61a5eff4e02aae16f889cfcfaf619e`；kernel SHA-256 为 `4c8430359ef6dc7f991f4aca65898d43e2a06d875b5e54a57bd80601eab81d6b`，大小为 `12852680` bytes。
 
 native static verification 与 QcomSdcard/QcomSdcc required-symbol 检查通过，但产物仍标记 `runtime_qualified=false`、`bootable=false`。同一 native artifact 的 package dispatch `47076689246` 在 validate 测试阶段失败，package/probe jobs skipped；失败根因为 Data-mount fixture 缺少 `version=2`、fallback-v3 archive schema 断言过时和 R208 pull_request path 显式覆盖缺失。最小本地修复已写入，旧 SHA 产物不复用。
+## Current handoff — 2026-12-03T13:25:00Z
+
+唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。当前工作树为 `/Users/lingion_k/unixnu-ci-package-worktree`，精确 HEAD 为 `44125c04412f6af8fc2ee827dfbae70ccf443240`。没有设备、TF 卡、USB、fastboot、adb、串口或持久写入；没有 `.device.lock`、RUN-PLAN 或 G0，`device_run_allowed=false`。
+
+Native execute `47102546112` 成功，kernel artifact `15716123673`，API digest `sha256:49171834dd1e315056862b79bb49662b7b9bae969d8ea4c57cd3a1262953d248`。Package/root-tree `47104505855` 成功，RAM artifact `15717712410` / `sha256:87668e292d0b40ef78eca744021b2fefe479a7362bb2d45cd8169cdc9d141623`，root-tree artifact `15716379624` / `sha256:02cfe0f084c98b4474dff0d5f6b87fd0dca87fc0eea3578e597412fc020eef60`。
+
+Same-SHA prelink diagnostic `47111322975` 成功，artifact `15722406439` / `sha256:a10e15035ece91dc30af9c1f2c03aa23e1d1f2ef271a39c2eb15b26a3c471c71`，candidate SHA `4f0bd5c5ab8555859bcb510886c580df2dbbb365278c8b204ee17afe3d862802`。binding closure、prelink layout、component layout 通过，但 `loadable=false`、`runtime_qualified=false`、`bootable=false`，root selection 未验证，card binding pending，eMMC fallback 未绑定。
+
+TF/APFS intermediate `47114330431` 已按同一 SHA、root-tree 和 tracked stock boot dispatch，正在执行。完成后才可派发最终 external-root/package consumer；仍不得生成 RUN-PLAN 或执行设备动作。
+
+## Current handoff — 2026-12-03T13:25:49Z
+
+`SUPERSEDES` the immediately preceding running snapshot for TF/APFS run `47114330431`. The exact-SHA TF/APFS intermediate completed successfully and uploaded artifact `15722764598` with API digest `sha256:b0447c0cc391f11c5982c408a7084ee56d2fa1cbbd7619c7e899b53eb180d6d5`. Its image SHA is `a0f133e9cb02e124520d846bef49bb46aac4602e56d27c862024251de9af2cdd`, APFS volume UUID is `FAFB8B9E-CB5B-4F33-A471-5A7DF31D7D48`, and the report status is `intermediate-built` with qualification `stock-qcdt-intermediate-unqualified`.
+
+The TF artifact binds root-tree artifact `15716379624` / archive SHA `626d1819e2d3e34c3992b3210ff72ca9753d302927b2ecaf5cb9d3f75a5a701e`, tracked stock boot SHA `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012`, and stock QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`. It remains diagnostic only: `bootable=false`, `device_ready=false`, `device_run_allowed=false`, root selection `unverified`, card binding `pending`, eMMC fallback `unverified`; no device or persistent operation occurred.
+
+Next action is the exact-SHA external-root/package consumer bound to native `47102546112`, prelink `47111322975`, TF/APFS `47114330431`, and root-tree `15716379624`. Await package/probe/hash-closure evidence before considering RUN-PLAN/G0; do not operate the device.
+
+## Current handoff — 2026-12-03T14:40:53Z
+
+`SUPERSEDES` the immediately preceding wait-for-consumer snapshot. Exact-SHA external-root consumer run `47120850563` completed successfully on branch SHA `44125c04412f6af8fc2ee827dfbae70ccf443240`; its package job built and verified the diagnostic bundle, passed `SHA256SUMS`, and uploaded artifact `15730791663` with API digest `sha256:c72d189a6426332164efe01a65590d4f435fc7053610e6fa7c4626dd7acfd585`. Bundle SHA is `9898f66b4adc89ad067bc25cbf532163e731bc58685aac52cbbcbbb4e3468080`; `tf-root-reference.json` SHA is `3d9f7f909f6a9556d3c8bed86c8f7226e112c94240ce929b18ede64473c9422a`.
+
+The consumer binds TF image SHA `a0f133e9cb02e124520d846bef49bb46aac4602e56d27c862024251de9af2cdd`, prelink candidate SHA `4f0bd5c5ab8555859bcb510886c580df2dbbb365278c8b204ee17afe3d862802`, and native kernel SHA `16e3c9d06197729eee1ed3e3174db5654b67ba20ca8d2aee7a0c432607067a97`; produced `boot3.img` SHA is `c50c4fc89d9faf544a16636f95cc2d051b2ba65293e7f6b1a1690553c35cd84c`. Bundle status is `offline-prelinked-external-root-diagnostic-bundle-built`, not a device boot result.
+
+Qualification fields remain false: `bootable`, `device_ready`, `device_run_allowed`, `runtime_qualified`, `springboard_included`, and `touch_runtime_validated`. Root selection remains `unverified`, card binding `pending`, and eMMC fallback `unavailable-no-eMMC-APFS-root-UUID`. Next is independent package/probe/hash-closure review; no RUN-PLAN/G0 or device operation is allowed.

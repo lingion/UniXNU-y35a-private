@@ -1,15 +1,20 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-03T09:40:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-03T14:40:53Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
-## 当前阶段：修复 package validation 契约，等待 Actions 重跑
+## 当前阶段：同 SHA external-root consumer 已完成，package/probe/hash closure 待闭合
 
-- 用户已明确允许推进上机验证，也允许本机加速编译；本机所有编译临时目录、中间文件、日志和最终产物必须放在 `/Volumes/Mobile/UniXNU-build/`，并标记 `local-only-diagnostic=true`、`ci-evidence=false`。
+- 用户已明确授权统一负责 push 和后续推进；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
 - GitHub Actions 仍是正式 build/link/package/probe/hash 证据来源；本机结果不得自动提升为 CI 或 runtime 证据。
-- Native execute run `47072851824` 在当前 HEAD `ac9cc9c53441c6659ef1b09504265c3f9e257af3` 成功；kernel artifact `unixnu-kernel-47072851824`，artifact ID `15703431242`，API digest `sha256:c9a70a8487a3e5791f4958e3654d62b91a61a5eff4e02aae16f889cfcfaf619e`，kernel SHA-256 `4c8430359ef6dc7f991f4aca65898d43e2a06d875b5e54a57bd80601eab81d6b`，大小 `12852680` bytes。
-- Native static verification passed；QcomSdcard/QcomSdcc required symbols are present. `runtime_qualified=false`、`bootable=false`，不能据此生成设备运行许可。
-- Package dispatch `47076689246` 已按同一 native run、artifact ID/digest 和 `ci/native-build-manifest.r208-fallback-v3.json` 创建，但在 validate 的 307 项测试中失败；package/probe jobs 均 skipped，未产出包。失败项已定位为 Data-mount fixture 缺少 `version=2`、fallback-v3 archive schema 断言过时，以及 PR path 显式覆盖缺失。
-- 本地最小修复已写入测试夹具和 `r208-tf-validation.yml` 的 pull_request paths，尚未 Actions 验证。
+- Native execute run `47102546112` 在精确 SHA `44125c04412f6af8fc2ee827dfbae70ccf443240` 成功；kernel artifact `15716123673`，API digest `sha256:49171834dd1e315056862b79bb49662b7b9bae969d8ea4c57cd3a1262953d248`。
+- Package/root-tree run `47104505855` 成功；RAM package artifact `15717712410`，digest `sha256:87668e292d0b40ef78eca744021b2fefe479a7362bb2d45cd8169cdc9d141623`；root-tree artifact `15716379624`，digest `sha256:02cfe0f084c98b4474dff0d5f6b87fd0dca87fc0eea3578e597412fc020eef60`。
+- Same-SHA prelink run `47111322975` 成功；artifact `15722406439`，digest `sha256:a10e15035ece91dc30af9c1f2c03aa23e1d1f2ef271a39c2eb15b26a3c471c71`；candidate SHA `4f0bd5c5ab8555859bcb510886c580df2dbbb365278c8b204ee17afe3d862802`。
+- Prelink binding closure、layout 和 component layout 均通过，但 `loadable=false`、`runtime_qualified=false`、`bootable=false`、root selection 未验证、card binding pending、eMMC fallback 未绑定。
+- TF/APFS intermediate run `47114330431` 已完成；artifact `15722764598`，digest `sha256:b0447c0cc391f11c5982c408a7084ee56d2fa1cbbd7619c7e899b53eb180d6d5`，image SHA `a0f133e9cb02e124520d846bef49bb46aac4602e56d27c862024251de9af2cdd`，APFS volume UUID `FAFB8B9E-CB5B-4F33-A471-5A7DF31D7D48`。它绑定 root-tree artifact `15716379624` / archive SHA `626d1819e2d3e34c3992b3210ff72ca9753d302927b2ecaf5cb9d3f75a5a701e`、stock boot SHA `92611f876a022fb5af1138f0591f5dafe2b359a226b2f0b28d292211f2fec012` 和 stock QCDT SHA `4e717950b65b1a65a3071d8935f9aa5e47e595ec6df9d80679d306a68342c010`。
+- TF/APFS 报告为 `intermediate-built` / `stock-qcdt-intermediate-unqualified`；`bootable=false`、`device_ready=false`、`device_run_allowed=false`，root selection `unverified`、card binding `pending`、eMMC fallback `unverified`。这不是设备启动或运行时证据。
+- Exact-SHA external-root consumer run `47120850563` 在 `2026-12-03T14:01:43Z` 成功，branch SHA `44125c04412f6af8fc2ee827dfbae70ccf443240`；artifact `15730791663`，digest `sha256:c72d189a6426332164efe01a65590d4f435fc7053610e6fa7c4626dd7acfd585`。Bundle SHA `9898f66b4adc89ad067bc25cbf532163e731bc58685aac52cbbcbbb4e3468080`；`tf-root-reference.json` SHA `3d9f7f909f6a9556d3c8bed86c8f7226e112c94240ce929b18ede64473c9422a`。
+- Consumer input SHAs: TF image `a0f133e9cb02e124520d846bef49bb46aac4602e56d27c862024251de9af2cdd`; prelink candidate `4f0bd5c5ab8555859bcb510886c580df2dbbb365278c8b204ee17afe3d862802`; native kernel `16e3c9d06197729eee1ed3e3174db5654b67ba20ca8d2aee7a0c432607067a97`. Built `tf-boot3-package/boot3.img` SHA `c50c4fc89d9faf544a16636f95cc2d051b2ba65293e7f6b1a1690553c35cd84c`; bundle reports `offline-prelinked-external-root-diagnostic-bundle-built` and package `SHA256SUMS` passed.
+- Consumer qualification remains entirely false: `bootable=false`, `device_ready=false`, `device_run_allowed=false`, `runtime_qualified=false`, `springboard_included=false`, `touch_runtime_validated=false`. Root selection is `unverified`, card binding is `pending`, and eMMC fallback is `unavailable-no-eMMC-APFS-root-UUID`; this is not device or runtime evidence.
 - 当前没有 RUN-PLAN/G0，`device_run_allowed=false`；不得直接写 GPT/分区/RPMB/eFuse/QFPROM。
 - Codex 交接文档：`docs/coordination/claude-codex-sync/CODEX-HANDOFF-20261203.md`；本机编译契约：`docs/coordination/claude-codex-sync/LOCAL-BUILD-CONTRACT.md`。
 
@@ -21,6 +26,6 @@
 
 ## 下一步
 
-- 推送本地最小修复后，等待同一 SHA 的 validation/R208/package 结果。
-- 若验证通过，重新消费 native run `47072851824`；若失败，继续依据新的失败日志定位，不复用旧 SHA 产物。
+- 完成并独立核对 consumer artifact `15730791663` 的 package/probe/hash closure，确认其完整绑定和负资格字段。
+- 在 package/probe/hash-closure 裁决完成前，仍禁止生成 RUN-PLAN/G0、执行设备动作或写 GPT/分区/RPMB/eFuse/QFPROM；`device_run_allowed=false`。
 - native/package/probe 完成前，不生成设备 RUN-PLAN，不执行设备动作。
