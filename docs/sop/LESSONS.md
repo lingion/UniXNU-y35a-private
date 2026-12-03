@@ -1545,3 +1545,10 @@
 - 根因：fallback-v3 provenance changed during hardening but the native manifest's top-level `source_provenance_sha256` was not refreshed.
 - 正确做法：refresh the manifest SHA from the checked-in provenance and rerun native `execute=false`; no local verifier/test/build was run.
 - 证据：Actions run `47052908562`, failure message explicitly reported expected `85ea7a3e...` versus actual `47f6ef50...`.
+
+## L-2026-12-03-12 Execute build exposed second structured archive comparison
+
+- 现象：execute=true native run `47058570869` reached `Run native build` and failed before XNU build with `unified storage archive does not match native build manifest`.
+- 根因：`scripts/build-xnu-4903-native.py` independently retained the old scalar archive comparison, while `driver_artifact.archive` is structured.
+- 正确做法：compare builder `archive.name/sha256/size` against `expected.archive.name/sha256/size`, refresh the R208 builder source pin, and rerun plan/build. No device evidence exists.
+- 证据：Actions run `47058570869`, `Run native build`, exact failure message above.

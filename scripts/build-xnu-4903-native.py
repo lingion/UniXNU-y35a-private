@@ -480,9 +480,9 @@ def validate_driver_manifest(
             for index, (actual_entry, expected_entry) in enumerate(zip(drivers, expected_entries)):
                 if any(actual_entry.get(key) != expected_entry.get(key) for key in expected_fields):
                     raise SystemExit(f"storage driver bundle contract mismatch at entry {index}")
-            if (archive.get("name") != expected.get("archive")
-                    or archive.get("sha256") != expected.get("sha256")
-                    or archive.get("size") != expected.get("size")):
+            if (archive.get("name") != expected.get("archive", {}).get("name")
+                    or archive.get("sha256") != expected.get("archive", {}).get("sha256")
+                    or archive.get("size") != expected.get("archive", {}).get("size")):
                 raise SystemExit("unified storage archive does not match native build manifest")
             expected_ci = expected.get("ci_provenance", {})
             if data.get("ci_provenance") != expected_ci:
