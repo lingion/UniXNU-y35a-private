@@ -30,11 +30,11 @@
       "size": 238552
     },
     "ci_provenance": {
-      "artifact_name": "r208-native-storage-drivers-47048592089",
-      "created_at": "2026-12-03T06:18:18Z",
+      "artifact_name": "r208-native-storage-drivers-47094430979",
+      "created_at": "2026-12-03T11:19:43Z",
       "head_branch": "codex/unixnu-ci-package-v2",
-      "head_sha": "668fb7683435333ad3735bd8eef4af73d1e6bdc4",
-      "run_id": 47048592089,
+      "head_sha": "86aaf5d1ba1ad242dcc6e52cbfa5a60d824a2d08",
+      "run_id": 47094430979,
       "workflow_name": "R208 TF validation"
     },
     "composition": {
@@ -114,21 +114,21 @@
     "drivers": [
       {
         "ci_provenance": {
-          "artifact_name": "r208-native-storage-drivers-47048592089",
-          "created_at": "2026-12-03T06:18:18Z",
+          "artifact_name": "r208-native-storage-drivers-47094430979",
+          "created_at": "2026-12-03T11:19:43Z",
           "head_branch": "codex/unixnu-ci-package-v2",
-          "head_sha": "668fb7683435333ad3735bd8eef4af73d1e6bdc4",
-          "run_id": 47048592089,
+          "head_sha": "86aaf5d1ba1ad242dcc6e52cbfa5a60d824a2d08",
+          "run_id": 47094430979,
           "workflow_name": "R208 TF validation"
         },
         "compile_report": {
           "path": "QcomSdcard/compile-report.json",
-          "sha256": "334c777a5301c9232d297f5e7817b9c87c392e82b4222d06c2bfe1f29e3bb1e0",
+          "sha256": "9b0daaee49a809d6209efede71ba9f7f6e23457346726e9c4170da3b5273e99e",
           "size": 8222
         },
         "component": "QcomSdcard",
         "driver_manifest": "QcomSdcard/driver-manifest.json",
-        "driver_manifest_sha256": "88a1297750787936d7eb95c049ec78c6abcbc4e363080f9f1ad0e46d7f27445d",
+        "driver_manifest_sha256": "87e346c404d2e7fe92ad63d10cee79a5b4f133b7f45a0f9d2808e0dc7c77f480",
         "force_load": true,
         "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
         "object_path": "QcomSdcard/QcomSdcard-IOStorage.o",
@@ -152,21 +152,21 @@
       },
       {
         "ci_provenance": {
-          "artifact_name": "r208-native-storage-drivers-47048592089",
-          "created_at": "2026-12-03T06:18:18Z",
+          "artifact_name": "r208-native-storage-drivers-47094430979",
+          "created_at": "2026-12-03T11:19:43Z",
           "head_branch": "codex/unixnu-ci-package-v2",
-          "head_sha": "668fb7683435333ad3735bd8eef4af73d1e6bdc4",
-          "run_id": 47048592089,
+          "head_sha": "86aaf5d1ba1ad242dcc6e52cbfa5a60d824a2d08",
+          "run_id": 47094430979,
           "workflow_name": "R208 TF validation"
         },
         "compile_report": {
           "path": "QcomSdcc/compile-report.json",
-          "sha256": "72a09c7eba868676c5a90a6541726e55ab595eca55eda26be8b8dad3dee65200",
+          "sha256": "080443313797339d1fb4305a237e2942d829cefdb7412badf18c4e8845364bcd",
           "size": 6436
         },
         "component": "QcomSdcc",
         "driver_manifest": "QcomSdcc/driver-manifest.json",
-        "driver_manifest_sha256": "809757851263afe98bceb32d10e08a7d3ab4c1dd44af424bd40d098e7fc7f191",
+        "driver_manifest_sha256": "0fc2e482e26f20c81b47ddc70b6d3ef3e0cde7e8182c363073c8d8f90c9270c0",
         "force_load": true,
         "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
         "object_path": "QcomSdcc/NativeSdcc.o",
@@ -199,14 +199,14 @@
     },
     "schema_version": 1,
     "status": "passed",
-    "artifact_id": 15692147793,
-    "artifact_size_bytes": 426933,
-    "artifact_zip_digest": "sha256:967d0b8cb67bab99518c2fd9ae4f355bad70d782659529f4b6695f07a438ad2e",
-    "bundle_manifest_sha256": "776ce77616aa994bccf49a482a0f23180197e832c8ffba7ab06f3434e3cfc751",
+    "artifact_id": 15712886739,
+    "artifact_size_bytes": 426930,
+    "artifact_zip_digest": "sha256:26ba77916cb2d122b57d5ad44dad0b069dc1f4e8bdbcaa0715ab2583abff74fe",
+    "bundle_manifest_sha256": "008d66370456210d4b6732d5ed0a08352ef9dd8b4ddf1126dea95e57a9cf31c3",
     "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "668fb7683435333ad3735bd8eef4af73d1e6bdc4",
-    "name": "r208-native-storage-drivers-47048592089",
-    "run_id": 47048592089,
+    "head_sha": "86aaf5d1ba1ad242dcc6e52cbfa5a60d824a2d08",
+    "name": "r208-native-storage-drivers-47094430979",
+    "run_id": 47094430979,
     "sha256": "f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec",
     "size": 238552,
     "source_sha256": "aefce2d8b1081c2972a87be2b4c425dac92074f5f902ce7b2e7bb8591b08458e",
