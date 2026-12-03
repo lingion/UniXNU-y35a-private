@@ -1443,3 +1443,10 @@ The root-control report is explicitly `bootable=false`, `root_mount_bound=false`
 - Bound TF image SHA `a0f133e9cb02e124520d846bef49bb46aac4602e56d27c862024251de9af2cdd`, prelink candidate SHA `4f0bd5c5ab8555859bcb510886c580df2dbbb365278c8b204ee17afe3d862802`, native kernel SHA `16e3c9d06197729eee1ed3e3174db5654b67ba20ca8d2aee7a0c432607067a97`, and generated `boot3.img` SHA `c50c4fc89d9faf544a16636f95cc2d051b2ba65293e7f6b1a1690553c35cd84c`. `SHA256SUMS` passed; bundle is `offline-prelinked-external-root-diagnostic-bundle-built`.
 - All qualification gates remain false: `bootable=false`, `device_ready=false`, `device_run_allowed=false`, `runtime_qualified=false`, `springboard_included=false`, `touch_runtime_validated=false`; root selection `unverified`, card binding `pending`, eMMC fallback `unavailable-no-eMMC-APFS-root-UUID`. D1/D2/D3 remain `NOT_MET`; no device operation or persistent write occurred.
 - Next: independent package/probe/hash-closure review. Do not create RUN-PLAN/G0 or operate the device.
+
+## 2026-12-03T15:27:41Z — consumer closure adjudication and push verification
+
+- Consumer run `47120850563` is independently adjudicated as offline package/hash `CONFIRMED`: `validate` and `package` succeeded, artifact `15730791663` is hash-bound, and all listed files passed `SHA256SUMS`.
+- No `probe` job executed in that run. Probe closure is therefore `UNVERIFIED`; do not infer regular/clear probe, positive control, negative control, runtime, root selection, card binding or eMMC fallback from the successful package job.
+- Documentation-only push `750c6897d083914cc12e10bfacd2b2def7a4708a` passed host validation run `47132901551`. The consumer artifact remains bound to its producer source SHA `44125c04412f6af8fc2ee827dfbae70ccf443240`; the sync commit does not alter its build inputs.
+- Next: implement or enable a real exact-SHA probe path with explicit positive/negative controls, then independently close runtime/root-selection/card/eMMC evidence. Keep `device_run_allowed=false`, with no RUN-PLAN/G0 or device operation.

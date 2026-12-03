@@ -1714,3 +1714,11 @@ Next action is the exact-SHA external-root/package consumer bound to native `471
 The consumer binds TF image SHA `a0f133e9cb02e124520d846bef49bb46aac4602e56d27c862024251de9af2cdd`, prelink candidate SHA `4f0bd5c5ab8555859bcb510886c580df2dbbb365278c8b204ee17afe3d862802`, and native kernel SHA `16e3c9d06197729eee1ed3e3174db5654b67ba20ca8d2aee7a0c432607067a97`; produced `boot3.img` SHA is `c50c4fc89d9faf544a16636f95cc2d051b2ba65293e7f6b1a1690553c35cd84c`. Bundle status is `offline-prelinked-external-root-diagnostic-bundle-built`, not a device boot result.
 
 Qualification fields remain false: `bootable`, `device_ready`, `device_run_allowed`, `runtime_qualified`, `springboard_included`, and `touch_runtime_validated`. Root selection remains `unverified`, card binding `pending`, and eMMC fallback `unavailable-no-eMMC-APFS-root-UUID`. Next is independent package/probe/hash-closure review; no RUN-PLAN/G0 or device operation is allowed.
+
+## Current handoff — 2026-12-03T15:27:41Z
+
+`SUPERSEDES` the previous pending-closure wording. Independent review confirms that consumer run `47120850563` closed the offline package/hash portion only: `validate` and `package` succeeded, artifact `15730791663` is hash-bound, and every listed consumer file passed `SHA256SUMS`. The run did not execute a `probe` job, so probe closure is `UNVERIFIED`; runtime qualification, root selection, card binding and eMMC fallback remain open and negative.
+
+Push commit `750c6897d083914cc12e10bfacd2b2def7a4708a` is documentation-only state synchronization. Its push-triggered host validation `47132901551` passed. The consumer evidence remains bound to source SHA `44125c04412f6af8fc2ee827dfbae70ccf443240`; the documentation commit does not promote that artifact to the new HEAD.
+
+Next: create a new exact-SHA candidate that enables a real regular/clear probe with explicit positive and negative controls, then obtain independent runtime/root-selection/card/eMMC evidence. Keep `device_run_allowed=false`; do not create RUN-PLAN/G0 or operate the device.

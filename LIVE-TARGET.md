@@ -1,8 +1,8 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-03T14:40:53Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-03T15:27:41Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
-## 当前阶段：同 SHA external-root consumer 已完成，package/probe/hash closure 待闭合
+## 当前阶段：同 SHA external-root consumer 已完成，离线 package/hash closure 已确认，probe/runtime closure 待闭合
 
 - 用户已明确授权统一负责 push 和后续推进；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
 - GitHub Actions 仍是正式 build/link/package/probe/hash 证据来源；本机结果不得自动提升为 CI 或 runtime 证据。
@@ -15,6 +15,7 @@
 - Exact-SHA external-root consumer run `47120850563` 在 `2026-12-03T14:01:43Z` 成功，branch SHA `44125c04412f6af8fc2ee827dfbae70ccf443240`；artifact `15730791663`，digest `sha256:c72d189a6426332164efe01a65590d4f435fc7053610e6fa7c4626dd7acfd585`。Bundle SHA `9898f66b4adc89ad067bc25cbf532163e731bc58685aac52cbbcbbb4e3468080`；`tf-root-reference.json` SHA `3d9f7f909f6a9556d3c8bed86c8f7226e112c94240ce929b18ede64473c9422a`。
 - Consumer input SHAs: TF image `a0f133e9cb02e124520d846bef49bb46aac4602e56d27c862024251de9af2cdd`; prelink candidate `4f0bd5c5ab8555859bcb510886c580df2dbbb365278c8b204ee17afe3d862802`; native kernel `16e3c9d06197729eee1ed3e3174db5654b67ba20ca8d2aee7a0c432607067a97`. Built `tf-boot3-package/boot3.img` SHA `c50c4fc89d9faf544a16636f95cc2d051b2ba65293e7f6b1a1690553c35cd84c`; bundle reports `offline-prelinked-external-root-diagnostic-bundle-built` and package `SHA256SUMS` passed.
 - Consumer qualification remains entirely false: `bootable=false`, `device_ready=false`, `device_run_allowed=false`, `runtime_qualified=false`, `springboard_included=false`, `touch_runtime_validated=false`. Root selection is `unverified`, card binding is `pending`, and eMMC fallback is `unavailable-no-eMMC-APFS-root-UUID`; this is not device or runtime evidence.
+- Independent adjudication: offline package/hash closure is `CONFIRMED` for artifact `15730791663`; `SHA256SUMS` passed for every listed consumer file. The consumer run had `validate` and `package` only; no `probe` job executed, so probe closure is `UNVERIFIED`. Push commit `750c6897d083914cc12e10bfacd2b2def7a4708a` contains documentation-only state synchronization, and host validation run `47132901551` passed; it does not replace the consumer's bound source SHA `44125c04412f6af8fc2ee827dfbae70ccf443240`.
 - 当前没有 RUN-PLAN/G0，`device_run_allowed=false`；不得直接写 GPT/分区/RPMB/eFuse/QFPROM。
 - Codex 交接文档：`docs/coordination/claude-codex-sync/CODEX-HANDOFF-20261203.md`；本机编译契约：`docs/coordination/claude-codex-sync/LOCAL-BUILD-CONTRACT.md`。
 
@@ -26,6 +27,6 @@
 
 ## 下一步
 
-- 完成并独立核对 consumer artifact `15730791663` 的 package/probe/hash closure，确认其完整绑定和负资格字段。
-- 在 package/probe/hash-closure 裁决完成前，仍禁止生成 RUN-PLAN/G0、执行设备动作或写 GPT/分区/RPMB/eFuse/QFPROM；`device_run_allowed=false`。
-- native/package/probe 完成前，不生成设备 RUN-PLAN，不执行设备动作。
+- 保留 artifact `15730791663` 作为离线 package/hash closure 证据；不要把它解释为 probe、运行时、根选择或设备证据。
+- 在新的 exact-SHA 候选上启用并独立核对真实 probe job，必须绑定 regular/clear probe、正对照、负对照、manifest 和 kernel/package SHA；当前 probe closure 仍为 `UNVERIFIED`。
+- 在 probe、runtime、root selection、card binding 和 eMMC fallback closure 完成前，仍禁止生成 RUN-PLAN/G0、执行设备动作或写 GPT/分区/RPMB/eFuse/QFPROM；`device_run_allowed=false`。
