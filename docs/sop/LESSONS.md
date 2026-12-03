@@ -1480,3 +1480,11 @@
 - 正确做法：停止本机 diff-check，改由 Actions `Check tracked text` 验证；继续仅做源码读取和编辑。
 - 证据：本轮命令本身不作证据；待 fresh pushed-SHA Actions run 产生正式结果。
 - 下一次触发：任何需要查看 diff 格式的场合，不运行本机 diff-check。
+
+## L-2026-12-03-03 Fresh R208 Actions exposed stale producer source pins
+
+- 现象：push 后 fresh R208 validation run `47028216398` correctly triggered on `b717efc`; `source-hash-audit` passed, but `offline / Validate manifest` failed on stale pins for `scripts/ci/run_native_build.py` and `.github/workflows/r208-tf-validation.yml`.
+- 根因：the audit workflow enumerated the newly changed files, while `ci/manifests/r208-tf-sd-driver.json::source_files` still held hashes from the older producer implementation.
+- 影响：R208 driver compile and native plan-only did not run; no native or device evidence changed.
+- 正确做法：bind the exact hashes emitted by the fresh Actions source audit into the R208 manifest, commit, push, and require another fresh validation. Do not run local verifier/tests to compensate.
+- 证据：Actions run `47028216398`, job `offline`, step `Validate manifest`, failures exactly `source file hash mismatch: scripts/ci/run_native_build.py` and `.github/workflows/r208-tf-validation.yml`.
