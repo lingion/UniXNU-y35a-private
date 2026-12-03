@@ -1,12 +1,13 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-03T20:47:06Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-03T21:54:38Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
 ## 当前阶段：同 SHA external-root consumer 已完成，离线 package/hash closure 已确认，probe/runtime closure 待闭合
 
 - 用户已明确授权统一负责 push 和后续推进；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
 - GitHub Actions 仍是正式 build/link/package/probe/hash 证据来源；本机结果不得自动提升为 CI 或 runtime 证据。
 - Push commit `856d485206618d898a968a7e90170cee840a919d` 已由 `UniXNU validation` run `47199580842` 在 exact SHA 上完成；唯一 job `host-validation` 成功。该 push 没有触发新的 package 或 probe producer run。
+- Current HEAD `17048688458fd9c82a35f574ce084dea0a6770af` equals `origin/codex/unixnu-ci-package-v2`; `UniXNU validation` run `47200587444` completed successfully with `host-validation` success. This documentation sync also triggered no native, package, R208 producer, or probe producer run.
 - Native execute run `47102546112` 在精确 SHA `44125c04412f6af8fc2ee827dfbae70ccf443240` 成功；kernel artifact `15716123673`，API digest `sha256:49171834dd1e315056862b79bb49662b7b9bae969d8ea4c57cd3a1262953d248`。
 - Package/root-tree run `47104505855` 成功；RAM package artifact `15717712410`，digest `sha256:87668e292d0b40ef78eca744021b2fefe479a7362bb2d45cd8169cdc9d141623`；root-tree artifact `15716379624`，digest `sha256:02cfe0f084c98b4474dff0d5f6b87fd0dca87fc0eea3578e597412fc020eef60`。
 - Same-SHA prelink run `47111322975` 成功；artifact `15722406439`，digest `sha256:a10e15035ece91dc30af9c1f2c03aa23e1d1f2ef271a39c2eb15b26a3c471c71`；candidate SHA `4f0bd5c5ab8555859bcb510886c580df2dbbb365278c8b204ee17afe3d862802`。

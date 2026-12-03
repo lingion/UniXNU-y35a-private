@@ -4603,3 +4603,11 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - `UniXNU validation` run `47199580842` completed successfully on the exact SHA. Its only job, `host-validation`, passed all listed checks, including Python compilation, evidence-contract validation, persistent execution contract checks and focused verifier tests.
 - No new `Y35A CI RAM-boot package` run or `Y35A probe evidence producer` run was triggered by this push. The package run list still ends at `47187759634` on the prior SHA and the repository still has no independent producer workflow/job.
 - Decision: retain offline package/hash closure only; probe/runtime/device qualification remains `UNVERIFIED` / `NOT_MET`, `device_run_allowed=false`, no RUN-PLAN/G0, and no device operation.
+
+## 2026-12-03T21:54:38Z — current HEAD validation and producer-path audit
+
+- Local HEAD `17048688458fd9c82a35f574ce084dea0a6770af` equals `origin/codex/unixnu-ci-package-v2`; the worktree has only the pre-existing untracked `.audit-probe-workflow.md`, which remains excluded.
+- `UniXNU validation` run `47200587444` completed `success` on that exact SHA. Its only job, `host-validation`, completed `success`; no native, package, R208 producer, or probe producer run exists for this SHA.
+- Independent remote audit found no open PR, no registered self-hosted or physical runner, and no `Y35A probe evidence producer` workflow/job. The tracked `.github/workflows/y35a-probe.yml` remains a hosted consumer/adjudicator and must not self-validate.
+- Independent producer-path audit found that current readback/probe scripts only generate images/manifests or verify supplied captures. No current workflow produces the canonical regular/clear/baseline/candidate/final bundle with fresh raw evidence, controls, exact package/kernel binding, and artifact digest closure.
+- Ruling: retain offline package/hash closure only; probe/runtime/device qualification remains `UNVERIFIED` / `NOT_MET`, `device_run_allowed=false`, no RUN-PLAN/G0, and no device operation. Do not reuse historical or older-SHA raw captures as current evidence.
