@@ -63,7 +63,9 @@ class TfEmmcRootFallbackV3PatchTest(unittest.TestCase):
         self.assertEqual(self.candidate["device_run_allowed"], False)
         driver = self.manifest["driver_artifact"]
         producer = driver["ci_provenance"]
-        self.assertEqual(driver["archive"], "libQcomStorage.a")
+        self.assertEqual(driver["archive"]["name"], "libQcomStorage.a")
+        self.assertEqual(driver["archive"]["sha256"], "f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec")
+        self.assertGreater(driver["archive"]["size"], 0)
         self.assertIsInstance(driver["run_id"], int)
         self.assertGreater(driver["run_id"], 0)
         self.assertIsInstance(driver["artifact_id"], int)

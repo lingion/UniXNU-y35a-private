@@ -698,6 +698,7 @@ class NativeArtifactBindingTest(unittest.TestCase):
         verification = {
             "status": "passed",
             "data_mount": {
+                "version": 2,
                 "status": "linked-symbols-present-source-failure-gate-passed",
                 "patch_sha256": "f" * 64,
                 "resolver_symbol": "_native_y35a_resolve_apfs_volume",

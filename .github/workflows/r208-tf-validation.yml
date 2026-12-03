@@ -23,6 +23,11 @@ on:
       - 'patches/xnu/native-y35a-data-mount-v2.patch'
       - 'patches/xnu/native-y35a-apfs-preroot-provider-v2.patch'
       - 'scripts/ci/**'
+      - 'scripts/ci/audit_native_source_pins.py'
+      - 'scripts/ci/verify_r208_fallback_v3_source.py'
+      - 'scripts/ci/verify_r208_native_kernel.py'
+      - 'scripts/ci/run_native_build.py'
+      - 'tests/test_y35a_d2_d3_offline_driver_gate.py'
       - 'patches/lk2nd/**'
       - 'patches/arm-driver-4903/**'
   push:
