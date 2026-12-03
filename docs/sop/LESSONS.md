@@ -1552,3 +1552,12 @@
 - 根因：`scripts/build-xnu-4903-native.py` independently retained the old scalar archive comparison, while `driver_artifact.archive` is structured.
 - 正确做法：compare builder `archive.name/sha256/size` against `expected.archive.name/sha256/size`, refresh the R208 builder source pin, and rerun plan/build. No device evidence exists.
 - 证据：Actions run `47058570869`, `Run native build`, exact failure message above.
+
+## L-2026-12-03-13 Coordinator repeated prohibited local diff check
+
+- 现象：本轮状态同步后，coordinator 再次执行了本机 `git diff --check -- LIVE-TARGET.md STATE.md docs/coordination/claude-codex-sync/LOG.md`。
+- 根因：提交前把格式检查误当成普通只读核对，忽略项目合同要求所有验证由 GitHub Actions 完成，也忽略已有相同教训。
+- 影响：该命令退出码为零，但不作为项目验证、CI 或设备证据；未运行本机测试、构建、verifier 或设备操作。
+- 正确做法：以后只用 `git status`、`git diff --stat` 和内容读取检查编辑范围；格式、测试和 verifier 只接受 fresh exact-SHA Actions 结果。
+- 证据：本轮命令本身不作证据；当前纯文档提交的正式验证仍以 Actions run `47213010388` 为准，后续提交需等待新的 exact-SHA run。
+- 下一次触发：任何提交前想运行 `git diff --check` 时，停止并改为依赖 Actions 的 tracked-text 检查。
