@@ -1502,3 +1502,10 @@
 - 根因：the hardening added unconditional APFS/Data contract requirements to all native provenance fixtures, including legacy minimal fixtures that intentionally test unrelated contracts.
 - 正确做法：preserve strict equality when both contracts are present, but only enforce the bounded APFS/Data candidate shape when a contract is present; keep real fallback-v3 manifests fully bound. Refresh the R208 source pin and re-run Actions.
 - 证据：Actions run `47030072389`, job `offline`, step `Test native link input binding contracts`; source-hash audit succeeded and the failure was limited to fixture contract compatibility.
+
+## L-2026-12-03-06 Fourth R208 run confirmed missing-contract fixture compatibility
+
+- 现象：run `47031695815` passed source-hash audit but failed the same two minimal fixture tests because the gate still unconditionally dereferenced/validated provider and Data contracts after the comparison loop.
+- 根因：the compatibility fix skipped equality when both contracts were absent but still enforced the bounded candidate shape unconditionally.
+- 正确做法：make bounded provider/Data shape validation conditional on the contract being present; real fallback-v3 manifests remain strict because they contain both contracts. Refresh the source pin and rerun Actions.
+- 证据：Actions run `47031695815`, job `offline`, step `Test native link input binding contracts`; failing fixtures were `test_phase_a_amfi_requires_matching_bounded_source_contract` and `test_source_provenance_must_match_ordered_manifest_and_dependencies`.
