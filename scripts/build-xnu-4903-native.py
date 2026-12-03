@@ -355,6 +355,9 @@ def validate_driver_manifest(
         if set(producer_implementation) != required_implementation_paths:
             raise SystemExit("storage bundle does not bind the expected producer implementation files")
         bundle_root = manifest_path.parent
+        if expected is not None:
+            bundle_root = manifest_path.parent
+
         composition = data.get("composition", {})
         if composition.get("schema_version") != 1:
             raise SystemExit("storage bundle lacks a supported object-composition manifest")
@@ -480,9 +483,18 @@ def validate_driver_manifest(
             for index, (actual_entry, expected_entry) in enumerate(zip(drivers, expected_entries)):
                 if any(actual_entry.get(key) != expected_entry.get(key) for key in expected_fields):
                     raise SystemExit(f"storage driver bundle contract mismatch at entry {index}")
-            if (archive.get("name") != expected.get("archive", {}).get("name")
-                    or archive.get("sha256") != expected.get("archive", {}).get("sha256")
-                    or archive.get("size") != expected.get("archive", {}).get("size")):
+            expected_archive = expected.get("archive", {})
+            if isinstance(expected_archive, dict):
+                archive_name = expected_archive.get("name")
+                archive_sha = expected_archive.get("sha256")
+                archive_size = expected_archive.get("size")
+            else:
+                archive_name = expected_archive
+                archive_sha = expected.get("sha256")
+                archive_size = expected.get("size")
+            if (archive.get("name") != archive_name
+                    or archive.get("sha256") != archive_sha
+                    or archive.get("size") != archive_size):
                 raise SystemExit("unified storage archive does not match native build manifest")
             expected_ci = expected.get("ci_provenance", {})
             if data.get("ci_provenance") != expected_ci:
