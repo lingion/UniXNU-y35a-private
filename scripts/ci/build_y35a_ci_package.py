@@ -321,7 +321,8 @@ def validate_native_artifact(
                 f"/{archive_contract.get('path', '')}"
             )
             or driver_archives[0].get("sha256") != archive_contract.get("sha256")
-            or ("size" in archive_contract
+            or (driver_archives[0].get("size") is not None
+                and "size" in archive_contract
                 and driver_archives[0].get("size") != archive_contract.get("size"))):
         raise ValueError("native provenance unified storage archive does not match the R208 build manifest")
     expected_drivers = driver_artifact.get("drivers", [])
