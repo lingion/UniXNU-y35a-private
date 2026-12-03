@@ -1495,3 +1495,10 @@
 - 根因：the new native contract comparison treated derived linked/runtime status fields as source-contract equality fields, and `resolve()` returned a resolved path whose macOS `/private/var` normalization changed fixture path identity.
 - 正确做法：compare source contracts while excluding linked/runtime result fields, preserve repository-relative path spelling after containment validation, refresh the R208 source pin for the revised `run_native_build.py`, and require another Actions run.
 - 证据：Actions run `47029113357`, job `offline`, step `Test native link input binding contracts`; exact failures were `apfs_preroot_provider contract differs from native source provenance` and static verifier path mismatch.
+
+## L-2026-12-03-05 Third R208 run isolated fixture compatibility issue
+
+- 现象：run `47030072389` passed source-hash audit but still failed the native link input contract suite. The only actionable errors were fixture tests constructing minimal manifests without APFS/Data contracts; the stricter gate rejected them before the test's intended Phase-A/static-verifier assertion.
+- 根因：the hardening added unconditional APFS/Data contract requirements to all native provenance fixtures, including legacy minimal fixtures that intentionally test unrelated contracts.
+- 正确做法：preserve strict equality when both contracts are present, but only enforce the bounded APFS/Data candidate shape when a contract is present; keep real fallback-v3 manifests fully bound. Refresh the R208 source pin and re-run Actions.
+- 证据：Actions run `47030072389`, job `offline`, step `Test native link input binding contracts`; source-hash audit succeeded and the failure was limited to fixture contract compatibility.

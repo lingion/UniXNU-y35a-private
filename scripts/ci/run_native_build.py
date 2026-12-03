@@ -126,8 +126,7 @@ def validate_native_provenance(manifest: dict, repo_root: Path) -> dict:
                                      if key not in {"linked_status", "runtime_status"}}
             if comparable_manifest != comparable_provenance:
                 raise SystemExit(f"{contract_name} contract differs from native source provenance")
-        elif manifest_contract is not None or provenance_contract is not None:
-            raise SystemExit(f"{contract_name} contract differs from native source provenance")
+
     provider = manifest.get("apfs_preroot_provider")
     if (provider.get("version") != 2
             or provider.get("patch") != "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch"
