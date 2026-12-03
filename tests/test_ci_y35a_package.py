@@ -609,7 +609,13 @@ class NativeArtifactBindingTest(unittest.TestCase):
                 {"apfs_preroot_provider": contract}, verification)
 
     @staticmethod
-    def write_native_evidence(root, kernel, *, provenance_status="complete"):
+    def write_native_evidence(
+        root,
+        kernel,
+        *,
+        provenance_status="complete",
+        archive_contract_hash=None,
+    ):
         manifest_path = root / "native-build-manifest.json"
         source_provenance_path = root / "source-provenance.json"
         source_provenance_path.write_text("pinned source contract\n")
@@ -681,7 +687,7 @@ class NativeArtifactBindingTest(unittest.TestCase):
             },
             "driver_artifact": {"archive": {"name": "libQcomStorage.a",
                                              "path": "StorageBundle/libQcomStorage.a",
-                                             "sha256": driver_hash,
+                                             "sha256": archive_contract_hash or driver_hash,
                                              "size": 12345},
                                 "sha256": driver_hash,
                                 "bundle_manifest_sha256": bundle_hash,
@@ -793,20 +799,34 @@ class NativeArtifactBindingTest(unittest.TestCase):
             kernel = root / "kernel/mach.development.t7001.unstripped"
             kernel.parent.mkdir()
             kernel.write_bytes(b"fixture kernel")
-            manifest_path = self.write_native_evidence(root, kernel)
-            manifest = json.loads(manifest_path.read_text())
-            manifest["driver_artifact"]["archive"]["sha256"] = "0" * 64
-            manifest_path.write_text(json.dumps(manifest))
-            plan_path = root / "native-build-plan.json"
-            plan = json.loads(plan_path.read_text())
-            plan["manifest_sha256"] = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
-            plan_path.write_text(json.dumps(plan))
-            artifact_path = root / "kernel-artifact.json"
-            artifact = json.loads(artifact_path.read_text())
-            artifact["native_build_plan_sha256"] = hashlib.sha256(plan_path.read_bytes()).hexdigest()
-            artifact_path.write_text(json.dumps(artifact))
+            manifest_path = self.write_native_evidence(
+                root, kernel, archive_contract_hash="0" * 64,
+            )
 
             with self.assertRaisesRegex(ValueError, "archive contract is invalid"):
+                package_ci.validate_native_artifact(root, "123", "a" * 40, manifest_path)
+
+    def test_native_artifact_rejects_archive_from_wrong_bundle_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kernel = root / "kernel/mach.development.t7001.unstripped"
+            kernel.parent.mkdir()
+            kernel.write_bytes(b"fixture kernel")
+            manifest_path = self.write_native_evidence(root, kernel)
+            provenance_path = root / "build-provenance.json"
+            provenance = json.loads(provenance_path.read_text())
+            provenance["inputs"]["driver_archives"][0]["path"] = (
+                "/runner/another-bundle/libQcomStorage.a"
+            )
+            provenance_path.write_text(json.dumps(provenance))
+            artifact_path = root / "kernel-artifact.json"
+            artifact = json.loads(artifact_path.read_text())
+            artifact["build_provenance_sha256"] = hashlib.sha256(
+                provenance_path.read_bytes()
+            ).hexdigest()
+            artifact_path.write_text(json.dumps(artifact))
+
+            with self.assertRaisesRegex(ValueError, "unified storage archive"):
                 package_ci.validate_native_artifact(root, "123", "a" * 40, manifest_path)
 
     def test_native_artifact_rejects_incomplete_build(self):

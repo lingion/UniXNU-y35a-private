@@ -317,6 +317,9 @@ def validate_native_artifact(
             raise ValueError(f"current storage producer implementation differs from native manifest: {relative_path}")
     if (len(driver_archives) != 1
             or Path(driver_archives[0].get("path", "")).name != archive_contract.get("name")
+            or not driver_archives[0].get("path", "").endswith(
+                f"/{archive_contract.get('path', '')}"
+            )
             or driver_archives[0].get("sha256") != archive_contract.get("sha256")
             or ("size" in archive_contract
                 and driver_archives[0].get("size") != archive_contract.get("size"))):

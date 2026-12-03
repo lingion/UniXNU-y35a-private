@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+import json
 import unittest
 
 
@@ -150,6 +151,20 @@ class WorkflowPathCoverageTest(unittest.TestCase):
                 for glob in globs:
                     with self.subTest(workflow=workflow, event=event, glob=glob):
                         self.assertIn(glob, paths)
+
+    def test_r208_workflow_paths_cover_manifest_source_files(self) -> None:
+        manifest = json.loads(
+            (ROOT / "ci/manifests/r208-tf-sd-driver.json").read_text(encoding="utf-8")
+        )
+        workflow = (ROOT / ".github/workflows/r208-tf-validation.yml").read_text(encoding="utf-8")
+        for event in ("push", "pull_request"):
+            paths = workflow_paths(workflow, event)
+            for source_path in manifest["source_files"]:
+                with self.subTest(event=event, source_path=source_path):
+                    self.assertTrue(
+                        covered(paths, source_path),
+                        f"R208 {event}.paths does not cover source_files entry {source_path}",
+                    )
 
 
 if __name__ == "__main__":
