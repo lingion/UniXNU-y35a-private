@@ -1428,4 +1428,3 @@ The root-control report is explicitly `bootable=false`, `root_mount_bound=false`
 - Native execute run `47072851824` completed successfully. Kernel artifact ID `15703431242`, API digest `sha256:c9a70a8487a3e5791f4958e3654d62b91a61a5eff4e02aae16f889cfcfaf619e`, kernel SHA-256 `4c8430359ef6dc7f991f4aca65898d43e2a06d875b5e54a57bd80601eab81d6b`, size `12852680` bytes.
 - Static verification and required QcomSdcard/QcomSdcc symbols passed. The provenance remains `runtime_qualified=false` and `bootable=false`; it is not device evidence.
 - Package dispatch `47076689246` consumes the exact native run, artifact ID/digest and `ci/native-build-manifest.r208-fallback-v3.json`. Await its validate/package/probe outputs before any RUN-PLAN/G0 consideration. Do not reuse older-SHA artifacts.
-

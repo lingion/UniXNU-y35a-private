@@ -1689,4 +1689,3 @@ The final bundle remains diagnostic: `bootable=false`, `runtime_qualified=false`
 当前 HEAD `ac9cc9c53441c6659ef1b09504265c3f9e257af3` 的 native execute run `47072851824` 已成功。kernel artifact `unixnu-kernel-47072851824` 的 artifact ID 为 `15703431242`，API digest 为 `sha256:c9a70a8487a3e5791f4958e3654d62b91a61a5eff4e02aae16f889cfcfaf619e`；kernel SHA-256 为 `4c8430359ef6dc7f991f4aca65898d43e2a06d875b5e54a57bd80601eab81d6b`，大小为 `12852680` bytes。
 
 native static verification 与 QcomSdcard/QcomSdcc required-symbol 检查通过，但产物仍标记 `runtime_qualified=false`、`bootable=false`。同一 native artifact 的 package dispatch `47076689246` 在 validate 测试阶段失败，package/probe jobs skipped；失败根因为 Data-mount fixture 缺少 `version=2`、fallback-v3 archive schema 断言过时和 R208 pull_request path 显式覆盖缺失。最小本地修复已写入，旧 SHA 产物不复用。
-
