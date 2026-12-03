@@ -1,5 +1,11 @@
 ## 2026-12-02T01:25:00Z — takeover of paused Codex session; Data resolver v1b candidate unverified
 
+## 2026-12-03T09:40:00Z — package validation failure isolated; local repair ready
+
+- Package run `47076689246` failed in the validate job after 307 tests; package/probe jobs were skipped and no package artifact was produced.
+- Root causes are bounded: the native-artifact fixture omitted `data_mount.version=2`; the fallback-v3 test asserted the pre-migration string archive schema instead of the structured archive record; and the R208 pull-request path list lacked five explicit gate paths required by workflow coverage.
+- The local minimal repair updates only those fixtures/assertions and the R208 pull-request path list. No local tests, verifier, apply-check or diff-check were run. Fresh Actions validation is pending the authorized push.
+
 - D1/D2/D3 NOT_MET。无设备、TF、USB、fastboot、adb、串口或持久写入，`device_run_allowed=false`。
 - 最新 Actions 证据在 `41fed8ff`：native `46771265920`、package `46774084789`、TF `46775998675`、final consumer `46778259029` 均 success；仅离线诊断包，`runtime_qualified=false`。
 - 候选 Data resolver v1b：patch 去 IOMedia 类依赖，改 getProperty 加 getParentEntry；verifier 已扩展；三组 pin 已重置为 pending。无 Actions 证据。Codex 原版备份见 `reboot-checkpoints/data-mount-resolver-takeover-20261202/`。
@@ -1415,3 +1421,11 @@ The root-control report is explicitly `bootable=false`, `root_mount_bound=false`
 - Current exact-SHA chain on `41fed8f` passed native `46771265920`, package/root-tree `46774084789`, stock-QCDT TF intermediate `46775998675`, and final consumer `46778259029`. Final artifact `15556165930` has API digest `sha256:1e45319ba5de363d05ddd220d8b47c11581386ef4dfb9a6a3650da886172e586`; Portable `SHA256SUMS` passed.
 - Final bundle is explicitly `bootable=false`, `runtime_qualified=false`, `root_selection_status=unverified`, `card_binding=pending`, and `emmc_fallback_status=unavailable-no-eMMC-APFS-root-UUID`. It is a stock-QCDT-bound TF external-root diagnostic bundle, not device evidence.
 - Next single path: close the Data UUID to BSD/GPT/APFS parent chain and launchd-before-`/private/var` mount through exact source/apply/linked negative gates, then rebuild the new exact SHA in Actions. Do not reuse the old kernel after the state commit.
+## 2026-12-03T09:31:00Z — native artifact closed; package consumer queued
+
+- D1/D2/D3 remain NOT_MET. No device, fastboot, adb, serial or persistent write occurred; no `.device.lock`, RUN-PLAN or G0 exists; `device_run_allowed=false`.
+- Current branch HEAD is `ac9cc9c53441c6659ef1b09504265c3f9e257af3`.
+- Native execute run `47072851824` completed successfully. Kernel artifact ID `15703431242`, API digest `sha256:c9a70a8487a3e5791f4958e3654d62b91a61a5eff4e02aae16f889cfcfaf619e`, kernel SHA-256 `4c8430359ef6dc7f991f4aca65898d43e2a06d875b5e54a57bd80601eab81d6b`, size `12852680` bytes.
+- Static verification and required QcomSdcard/QcomSdcc symbols passed. The provenance remains `runtime_qualified=false` and `bootable=false`; it is not device evidence.
+- Package dispatch `47076689246` consumes the exact native run, artifact ID/digest and `ci/native-build-manifest.r208-fallback-v3.json`. Await its validate/package/probe outputs before any RUN-PLAN/G0 consideration. Do not reuse older-SHA artifacts.
+

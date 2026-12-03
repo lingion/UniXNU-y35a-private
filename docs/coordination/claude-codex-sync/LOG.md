@@ -4544,3 +4544,17 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 
 - User clarified the intended policy: AWS quick remains allowed and preferred for its worker slots. If one AWS quick instance malfunctions, emits abnormal output, or appears to hit prompt-injection monitoring, terminate that instance and create a replacement using the same AWS quick model; repeat replacement until a normal worker is obtained. Do not disable AWS quick because one instance failed.
 - Corrected `GOAL.md` and `CODEX-HANDOFF-20261203.md` to preserve this policy.
+
+## 2026-12-03 17:31 CST — native artifact verified and package consumer dispatched
+
+- Read-only recovery followed `GOAL.md`, `LIVE-TARGET.md`, `STATE.md`, the log tail, process inventory, `.device.lock`, manifests and handoff files. Active worktree is `/Users/lingion_k/unixnu-ci-package-worktree`; branch `codex/unixnu-ci-package-v2`; HEAD and origin are `ac9cc9c53441c6659ef1b09504265c3f9e257af3`; no `.device.lock` exists.
+- Actions run `47072851824` on the exact HEAD completed successfully through native build, link diagnostics, kernel artifact contract and provenance upload. Kernel artifact ID `15703431242`; API digest `sha256:c9a70a8487a3e5791f4958e3654d62b91a61a5eff4e02aae16f889cfcfaf619e`; kernel SHA-256 `4c8430359ef6dc7f991f4aca65898d43e2a06d875b5e54a57bd80601eab81d6b`; kernel size `12852680` bytes.
+- Native provenance binds XNU `494ffe1c29d37ca720c37328feb83069c9641b67`, manifest SHA `7ad7d6e0d7f31f4e1a3599e9b313c775d90cd832ddf7d9dbbf33a3fb59f91a11`, source provenance SHA `47f6ef50247846e3da5e0073968b2fd8a726dc8faccf2c630c0fb66c78a48a4b`, and driver archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`. Static verification passed with no missing required storage-driver symbols.
+- The same provenance records `runtime_qualified=false` and `bootable=false`; no runtime or device conclusion was promoted. `device_run_allowed=false`, D1/D2/D3 remain `NOT_MET`, and no RUN-PLAN/G0 was generated.
+- Package workflow dispatch `47076689246` was created with native run `47072851824`, branch `codex/unixnu-ci-package-v2`, native artifact ID/digest above, and manifest `ci/native-build-manifest.r208-fallback-v3.json`. Initial status was `queued`; package/probe evidence is pending.
+
+## 2026-12-03 17:40 CST — package validation failure isolated; local repair awaiting Actions
+
+- Package run `47076689246` completed with `failure` in `validate`; its package, prelink, TF/APFS, root-control and probe jobs were skipped. No package artifact or device evidence was produced.
+- The complete failure log showed 307 tests with one error and six failures. The error was `test_native_artifact_requires_successful_matching_provenance`: the fixture's linked Data-mount verification omitted required `version=2`. One fallback-v3 failure asserted `driver["archive"]` as a string even though the active manifest schema is a structured object with `name`, `sha256` and `size`. Five path-coverage failures showed the R208 `pull_request.paths` list omitted explicit entries for `audit_native_source_pins.py`, `verify_r208_fallback_v3_source.py`, `verify_r208_native_kernel.py`, `run_native_build.py`, and `tests/test_y35a_d2_d3_offline_driver_gate.py`.
+- Local minimal repair changes only `tests/test_ci_y35a_package.py`, `tests/test_y35a_tf_emmc_root_fallback_v3_patch.py`, and the R208 pull-request path list. No local tests, verifier, apply-check or diff-check were run. `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
