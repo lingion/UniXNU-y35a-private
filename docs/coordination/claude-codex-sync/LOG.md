@@ -4539,3 +4539,8 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Producer run `47048592089` passed R208 source-hash audit and offline validation at head `668fb7683435333ad3735bd8eef4af73d1e6bdc4`.
 - Its current artifact is `r208-native-storage-drivers-47048592089`, artifact ID `15692147793`, zip digest `sha256:967d0b8cb67bab99518c2fd9ae4f355bad70d782659529f4b6695f07a438ad2e`, bundle manifest SHA `776ce77616aa994bccf49a482a0f23180197e832c8ffba7ab06f3434e3cfc751`, archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`.
 - The fallback-v3 native manifest is locally rebound to this exact artifact. Native retry remains `execute=false`; no device work is authorized until native plan/package/probe gates and a new RUN-PLAN/G0 close.
+
+## 2026-12-03 17:00 CST — AWS quick replacement rule corrected
+
+- User clarified the intended policy: AWS quick remains allowed and preferred for its worker slots. If one AWS quick instance malfunctions, emits abnormal output, or appears to hit prompt-injection monitoring, terminate that instance and create a replacement using the same AWS quick model; repeat replacement until a normal worker is obtained. Do not disable AWS quick because one instance failed.
+- Corrected `GOAL.md` and `CODEX-HANDOFF-20261203.md` to preserve this policy.

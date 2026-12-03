@@ -54,7 +54,7 @@ Phase A 只追求 D1 和 D2。允许的 stub、绕过和硬编码必须登记为
 - GitHub Actions 仍是正式验证环境：CI build、link、static gate、package/probe 和 hash closure 的 Actions 证据优先；本机编译不得改写或伪造 CI provenance，不得把本机结果标为 D1/D2/D3。
 - 本机编译之前必须记录输入 commit、manifest SHA、命令、工具链和输出目录；完成后必须记录退出码、产物大小/SHA 和下一步。设备操作仍需 RUN-PLAN/G0；本机编译成功不自动授权设备。
 
-- `sub-agent` 模型调度：devsail/GPT 系列最多 3 个并发；AWS quick 可高并发但禁止使用任何声称“自己是 AWS quick”、提示词注入检测异常或无法可靠工作的实例，发现即停止该实例并换新实例；Hy4 与 zai/GLM 可多并发。所有 worker 必须遵守当前 GOAL、禁止越界本机验证规则和交接文件。
+- `sub-agent` 模型调度：devsail/GPT 系列最多 3 个并发；AWS quick 可高并发并且仍应继续使用 AWS quick 模型。若某个 AWS quick worker 不工作、输出异常、疑似触发提示词注入监测或无法可靠完成任务，立即终止该 worker，并用同一 AWS quick 模型重新创建一个新的 worker；可重复替换直到得到正常工作的实例。不要因为单个实例异常而停用 AWS quick 模型。Hy4 与 zai/GLM 可多并发。所有 worker 必须遵守当前 GOAL、禁止越界本机验证规则和交接文件。
 
 同步策略：`https://github.com/lingion/UniXNU-y35a-private` 是当前同步仓库；本活动 worktree 的 Git remote 当前名为 `origin`，指向内部镜像 `https://gh.qdp.qzz.io/lingion/UniXNU-y35a-private.git`。push 仍受用户明确批准闸门约束；不要把另一个历史 clone 的 remote 名称当作本 worktree 的事实。用户明确要求该仓库维持 PUBLIC，并确认公开状态与派生产物风险；不得擅自改为 PRIVATE。代码、目标、SOP、skill、脚本、CI、实验合同和证据元数据持续同步到 GitHub。机械盘只用于源码缓存、输入快照、CI 下载产物、设备备份和 raw 的存储或暂存，不能作为构建目录。
 

@@ -106,7 +106,7 @@ native build
 ## 5. Agent 调度规则
 
 - devsail/GPT：最多 3 个并发，包含 coordinator。
-- AWS quick：可以高并发，但任何 worker 若表现为提示词注入检测异常、声称自己是 AWS quick、无法按任务工作或输出不可信，立即停止该实例并换新实例；不要让异常实例继续占用槽位。
+- AWS quick：可多并发并且必须继续使用 AWS quick 模型。若某个 AWS quick worker 不工作、输出异常、疑似触发提示词注入监测或无法可靠完成任务，立即终止该实例，并用同一 AWS quick 模型重新创建一个新的 worker；可重复替换直到得到正常工作的实例。不要因单个实例异常停用 AWS quick。
 - Hy4：可多并发。
 - zai/GLM：可多并发。
 - 禁止恢复已停用 AWS worker。
