@@ -4619,3 +4619,9 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Remote read-only audit found zero registered Actions runners, no open PR, and no independent `Y35A probe evidence producer` workflow/job. `y35a-probe.yml` remains the hosted consumer/adjudicator.
 - The latest package artifact remains `15730791663` with digest `sha256:c72d189a6426332164efe01a65590d4f435fc7053610e6fa7c4626dd7acfd585`, bound to older source SHA `44125c04412f6af8fc2ee827dfbae70ccf443240`; it is offline package/hash evidence only and cannot be reused as current probe evidence.
 - Ruling: keep probe/runtime/device qualification `UNVERIFIED` / `NOT_MET`, `device_run_allowed=false`, and do not create RUN-PLAN/G0 or operate the device. A producer workflow remains inadmissible until an evidence-backed offline input or dedicated physical runner exists.
+
+## 2026-12-03T23:07:14Z — latest lesson commit host validation
+
+- Documentation lesson commit `350f2b0f64e8a578e500fb8fcc206a9258f79faf` is the current local and remote branch head.
+- `UniXNU validation` run `47222564326` completed `success` on that exact SHA; its only job, `host-validation`, completed `success`. No native, package, R208 producer, or probe producer run was triggered.
+- The lesson commit does not alter any package, probe, runtime, or device evidence. Keep `device_run_allowed=false`, D1/D2/D3 `NOT_MET`, and the producer blocker unchanged.
