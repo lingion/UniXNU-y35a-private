@@ -1509,3 +1509,11 @@
 - 根因：the compatibility fix skipped equality when both contracts were absent but still enforced the bounded candidate shape unconditionally.
 - 正确做法：make bounded provider/Data shape validation conditional on the contract being present; real fallback-v3 manifests remain strict because they contain both contracts. Refresh the source pin and rerun Actions.
 - 证据：Actions run `47031695815`, job `offline`, step `Test native link input binding contracts`; failing fixtures were `test_phase_a_amfi_requires_matching_bounded_source_contract` and `test_source_provenance_must_match_ordered_manifest_and_dependencies`.
+
+## L-2026-12-03-07 Native plan-only was blocked by stale static verifier pin
+
+- 现象：native plan-only run `47033686777` reached the hosted macOS runner but failed `Test native build and input contracts`; R208 Phase-A contract test reported manifest/provenance static verifier SHA `8ecd1d37...` while current verifier is `b92311c6...`.
+- 根因：fallback-v3 static verifier source changed earlier, but both fallback-v3 manifest and provenance retained the older pin.
+- 影响：native plan-only did not reach input preparation or native build; no native artifact or device evidence exists.
+- 正确做法：refresh both manifest/provenance static verifier pins from the Actions source-hash audit, then rerun R208 validation before native plan-only.
+- 证据：Actions run `47033686777`, step `Test native build and input contracts`; failing test `test_manifest_provenance_and_ordered_patch_bind_one_bounded_policy`.
