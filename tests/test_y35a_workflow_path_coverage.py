@@ -59,6 +59,7 @@ REQUIRED_WORKFLOW_GLOBS: dict[str, tuple[str, ...]] = {
         "docs/**",
         "scripts/**",
         "tests/**",
+        ".github/workflows/y35a-probe.yml",
     ),
     ".github/workflows/r208-tf-validation.yml": (
         ".github/workflows/r208-tf-validation.yml",

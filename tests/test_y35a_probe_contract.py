@@ -1,0 +1,389 @@
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location(
+    "verify_y35a_probe_contract",
+    ROOT / "scripts/ci/verify_y35a_probe_contract.py",
+)
+MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC.loader is not None
+SPEC.loader.exec_module(MODULE)
+
+
+SOURCE_SHA = "a" * 40
+BRANCH = "codex/unixnu-ci-package-v2"
+PACKAGE_DIGEST = "sha256:" + "1" * 64
+PROBE_DIGEST = "sha256:" + "2" * 64
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def write_json(path: Path, value: dict) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
+    return path
+
+
+def write_sums(root: Path) -> None:
+    entries = []
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and path.name != "SHA256SUMS":
+            entries.append(f"{digest(path)}  {path.relative_to(root).as_posix()}\n")
+    (root / "SHA256SUMS").write_text("".join(entries), encoding="utf-8")
+
+
+def artifact(artifact_id: str, name: str, artifact_digest: str, run_id: str) -> dict:
+    return {
+        "id": int(artifact_id),
+        "name": name,
+        "digest": artifact_digest,
+        "expired": False,
+        "workflow_run": {
+            "id": int(run_id),
+            "head_sha": SOURCE_SHA,
+            "head_branch": BRANCH,
+        },
+    }
+
+
+def run(run_id: str, workflow: str, job: str) -> dict:
+    return {
+        "databaseId": int(run_id),
+        "workflowName": workflow,
+        "status": "completed",
+        "conclusion": "success",
+        "headBranch": BRANCH,
+        "headSha": SOURCE_SHA,
+        "jobs": [{"name": job, "status": "completed", "conclusion": "success"}],
+    }
+
+
+def make_contract(kernel_sha: str, package_sha: str) -> dict:
+    return {
+        "source": {"commit": SOURCE_SHA},
+        "artifact_bindings": {
+            "package": {
+                "run_id": "100",
+                "artifact_id": "200",
+                "name": "package",
+                "digest": PACKAGE_DIGEST,
+            },
+            "probe": {
+                "run_id": "101",
+                "artifact_id": "201",
+                "name": "probe",
+                "digest": PROBE_DIGEST,
+            },
+        },
+        "probe": {
+            name: {"path": f"{name}.raw", "sha256": ""}
+            for name in ("regular", "clear", "baseline", "candidate", "final")
+        }
+        | {
+            "kernel_sha256": kernel_sha,
+            "package_sha256": package_sha,
+            "record_map": {
+                "marker": {
+                    "carrier": "diagnostic-memory",
+                    "slot": 4,
+                    "offset": "0x100",
+                    "width": 8,
+                }
+            },
+        },
+        "controls": {
+            "positive": {"status": "CONFIRMED"},
+            "negative": {"status": "CONFIRMED"},
+        },
+        "run": {
+            "device_run_allowed": False,
+            "retry_same_inputs": False,
+            "runs": 1,
+        },
+        "verdict": {"status": "offline-only"},
+    }
+
+
+class ProbeContractTest(unittest.TestCase):
+    def _fixture(self, root: Path) -> dict[str, Path | dict]:
+        package = root / "package"
+        probe = root / "probe"
+        kernel = package / "tf-boot3-package/kernel-packed.macho"
+        image = package / "tf-boot3-package/boot3.img"
+        kernel.parent.mkdir(parents=True)
+        kernel.write_bytes(b"kernel")
+        image.write_bytes(b"image")
+        entry = kernel.parent / "entry.bin"
+        entry.write_bytes(b"entry")
+        manifest = write_json(
+            package / "tf-boot3-package/manifest.json",
+            {
+                "kernel_sha256": digest(kernel),
+                "boot_image_sha256": digest(image),
+                "root_selection": {"runtime_selection_status": "unverified"},
+                "package_components": {
+                    "entry.bin": {
+                        "path": "entry.bin",
+                        "bytes": entry.stat().st_size,
+                        "sha256": digest(entry),
+                    },
+                },
+            },
+        )
+        write_json(
+            package / "bundle-provenance.json",
+            {
+                "schema_version": 1,
+                "status": "offline-prelinked-external-root-diagnostic-bundle-built",
+                "native": {"head_sha": SOURCE_SHA},
+                "files": {
+                    "tf-boot3-package/entry.bin": {
+                        "bytes": entry.stat().st_size,
+                        "sha256": digest(entry),
+                    },
+                    "tf-boot3-package/kernel-packed.macho": {
+                        "bytes": kernel.stat().st_size,
+                        "sha256": digest(kernel),
+                    },
+                    "tf-boot3-package/boot3.img": {
+                        "bytes": image.stat().st_size,
+                        "sha256": digest(image),
+                    },
+                    "tf-boot3-package/manifest.json": {
+                        "bytes": manifest.stat().st_size,
+                        "sha256": digest(manifest),
+                    },
+                },
+                "qualification": {
+                    "bootable": False,
+                    "device_ready": False,
+                    "device_run_allowed": False,
+                    "runtime_qualified": False,
+                    "springboard_included": False,
+                    "touch_runtime_validated": False,
+                },
+            },
+        )
+        write_sums(package)
+        probe.mkdir()
+        evidence = {}
+        for name in ("regular", "clear", "baseline", "candidate", "final"):
+            path = probe / f"{name}.raw"
+            path.write_bytes(name.encode("ascii"))
+            evidence[name] = {"path": path.name, "sha256": digest(path)}
+        write_sums(probe)
+        contract = make_contract(digest(kernel), digest(image))
+        for name, entry in evidence.items():
+            contract["probe"][name]["sha256"] = entry["sha256"]
+        contract_path = write_json(probe / "experiment.json", contract)
+        write_sums(probe)
+        return {
+            "package": package,
+            "probe": probe,
+            "contract": contract_path,
+            "package_artifact": write_json(
+                root / "package-artifact.json",
+                artifact("200", "package", PACKAGE_DIGEST, "100"),
+            ),
+            "package_run": write_json(
+                root / "package-run.json",
+                run("100", MODULE.PACKAGE_WORKFLOW, MODULE.PACKAGE_JOB),
+            ),
+            "probe_artifact": write_json(
+                root / "probe-artifact.json",
+                artifact("201", "probe", PROBE_DIGEST, "101"),
+            ),
+            "probe_run": write_json(
+                root / "probe-run.json",
+                run("101", MODULE.PROBE_WORKFLOW, MODULE.PROBE_JOB),
+            ),
+        }
+
+    def _ram_fixture(self, root: Path) -> dict[str, Path | dict]:
+        package = root / "package"
+        probe = root / "probe"
+        package.mkdir()
+        kernel = package / "kernel.macho"
+        image = package / "boot3.img"
+        kernel.write_bytes(b"ram-kernel")
+        image.write_bytes(b"ram-image")
+        entry = package / "entry.bin"
+        entry.write_bytes(b"entry")
+        write_json(
+            package / "package-manifest.json",
+            {
+                "status": "offline-built experimental image; not device-boot validated",
+                "kernel_sha256": digest(kernel),
+                "boot_image_sha256": digest(image),
+                "root_selection": {"runtime_selection_status": "unverified"},
+                "package_components": {
+                    "entry.bin": {
+                        "path": "entry.bin",
+                        "bytes": entry.stat().st_size,
+                        "sha256": digest(entry),
+                    },
+                },
+            },
+        )
+        write_json(
+            package / "package-provenance.json",
+            {
+                "schema_version": 1,
+                "status": "offline-package-complete",
+                "candidate_kind": "launchd-diagnostic-ramboot",
+                "native_build_status": "complete",
+                "package_source": {"commit": SOURCE_SHA},
+                "files": {
+                    "entry.bin": {"bytes": entry.stat().st_size, "sha256": digest(entry)},
+                    "kernel.macho": {"bytes": kernel.stat().st_size, "sha256": digest(kernel)},
+                    "boot3.img": {"bytes": image.stat().st_size, "sha256": digest(image)},
+                    "package-manifest.json": {
+                        "bytes": (package / "package-manifest.json").stat().st_size,
+                        "sha256": digest(package / "package-manifest.json"),
+                    },
+                },
+                "trust_cache": {"combined": {"coverage": {
+                    "coverage": "complete", "staged_macho_count": 58,
+                }}},
+                "qualification": {
+                    "device_run_allowed": False,
+                    "runtime_qualified": False,
+                    "springboard_included": False,
+                    "touch_runtime_validated": False,
+                },
+            },
+        )
+        write_sums(package)
+        probe.mkdir()
+        evidence = {}
+        for name in ("regular", "clear", "baseline", "candidate", "final"):
+            path = probe / f"{name}.raw"
+            path.write_bytes(name.encode("ascii"))
+            evidence[name] = {"path": path.name, "sha256": digest(path)}
+        contract = make_contract(digest(kernel), digest(image))
+        for name, entry in evidence.items():
+            contract["probe"][name]["sha256"] = entry["sha256"]
+        contract_path = write_json(probe / "experiment.json", contract)
+        write_sums(probe)
+        return {
+            "package": package,
+            "probe": probe,
+            "contract": contract_path,
+            "package_artifact": write_json(
+                root / "package-artifact.json",
+                artifact("200", "package", PACKAGE_DIGEST, "100"),
+            ),
+            "package_run": write_json(
+                root / "package-run.json",
+                run("100", MODULE.PACKAGE_WORKFLOW, MODULE.PACKAGE_JOB),
+            ),
+            "probe_artifact": write_json(
+                root / "probe-artifact.json",
+                artifact("201", "probe", PROBE_DIGEST, "101"),
+            ),
+            "probe_run": write_json(
+                root / "probe-run.json",
+                run("101", MODULE.PROBE_WORKFLOW, MODULE.PROBE_JOB),
+            ),
+        }
+
+    @staticmethod
+    def validate_fixture(fixture: dict[str, Path | dict]) -> list[str]:
+        return MODULE.validate(
+            contract_path=fixture["contract"],
+            package_root=fixture["package"],
+            package_artifact_path=fixture["package_artifact"],
+            package_run_path=fixture["package_run"],
+            probe_root=fixture["probe"],
+            probe_artifact_path=fixture["probe_artifact"],
+            probe_run_path=fixture["probe_run"],
+            expected_source_sha=SOURCE_SHA,
+            expected_branch=BRANCH,
+            package_run_id="100",
+            package_artifact_id="200",
+            package_artifact_name="package",
+            package_artifact_digest=PACKAGE_DIGEST,
+            probe_run_id="101",
+            probe_artifact_id="201",
+            probe_artifact_name="probe",
+            probe_artifact_digest=PROBE_DIGEST,
+        )
+
+    def test_valid_contract_and_content_bindings_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.validate_fixture(self._fixture(Path(directory))), [])
+
+    def test_valid_ram_package_and_content_bindings_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.validate_fixture(self._ram_fixture(Path(directory))), [])
+
+    def test_package_component_hash_mismatch_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._ram_fixture(Path(directory))
+            manifest_path = Path(fixture["package"]) / "package-manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["package_components"]["entry.bin"]["sha256"] = "0" * 64
+            write_json(manifest_path, manifest)
+            write_sums(Path(fixture["package"]))
+            self.assertTrue(
+                any("package_components.entry.bin: sha256 mismatch" in failure
+                    for failure in self.validate_fixture(fixture))
+            )
+
+    def test_mismatched_head_sha_and_digest_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            package = json.loads(Path(fixture["package_artifact"]).read_text())
+            package["workflow_run"]["head_sha"] = "b" * 40
+            package["digest"] = "sha256:" + "3" * 64
+            Path(fixture["package_artifact"]).write_text(json.dumps(package))
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("head_sha" in failure for failure in failures))
+            self.assertTrue(any("digest" in failure for failure in failures))
+
+    def test_package_qualification_cannot_be_promoted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            provenance_path = Path(fixture["package"]) / "bundle-provenance.json"
+            provenance = json.loads(provenance_path.read_text())
+            provenance["qualification"]["device_run_allowed"] = True
+            provenance_path.write_text(json.dumps(provenance))
+            failures = self.validate_fixture(fixture)
+            self.assertIn("package.qualification.device_run_allowed: expected False, got True", failures)
+
+    def test_path_escape_and_unbound_capture_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            contract = json.loads(Path(fixture["contract"]).read_text())
+            contract["probe"]["final"]["path"] = "../outside.raw"
+            Path(fixture["contract"]).write_text(json.dumps(contract))
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("escapes bundle root" in failure for failure in failures))
+
+    def test_probe_workflow_is_dispatch_only_and_downloads_both_bundles(self):
+        workflow = (ROOT / ".github/workflows/y35a-probe.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("source_branch:", workflow)
+        self.assertIn("Download package artifact", workflow)
+        self.assertIn("Download probe artifact", workflow)
+        self.assertIn("merge-multiple: true", workflow)
+        self.assertNotIn("push:", workflow)
+        self.assertNotIn("pull_request:", workflow)
+        self.assertNotIn("self-hosted", workflow)
+        self.assertNotIn("fastboot", workflow)
+        self.assertNotIn("adb ", workflow)
+        self.assertNotIn("verify_experiment_contract.py", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

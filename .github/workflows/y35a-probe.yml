@@ -1,0 +1,178 @@
+name: Y35A probe evidence contract
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: Producer branch shared by package and probe runs
+        required: true
+        type: string
+      package_run_id:
+        description: Successful package producer run ID
+        required: true
+        type: string
+      package_artifact_id:
+        description: Exact package artifact ID from the producer run
+        required: true
+        type: string
+      package_artifact_name:
+        description: Exact package artifact name from the producer run
+        required: true
+        type: string
+      package_artifact_digest:
+        description: Exact package artifact API digest including sha256 prefix
+        required: true
+        type: string
+      probe_run_id:
+        description: Successful probe-evidence producer run ID
+        required: true
+        type: string
+      probe_artifact_id:
+        description: Exact probe evidence artifact ID
+        required: true
+        type: string
+      probe_artifact_name:
+        description: Exact probe evidence artifact name
+        required: true
+        type: string
+      probe_artifact_digest:
+        description: Exact probe evidence artifact API digest including sha256 prefix
+        required: true
+        type: string
+      source_sha:
+        description: Full source SHA shared by package and probe producer runs
+        required: true
+        type: string
+      contract_path:
+        description: Relative experiment contract path inside the probe artifact
+        required: false
+        default: experiment.json
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: y35a-probe-contract-${{ inputs.source_sha }}
+  cancel-in-progress: false
+
+jobs:
+  probe-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate dispatch inputs
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          CONTRACT_PATH: ${{ inputs.contract_path }}
+        run: |
+          set -euo pipefail
+          test "$SOURCE_SHA" = "$WORKFLOW_SHA"
+          printf '%s\n' "$SOURCE_SHA" | grep -Eq '^[0-9a-f]{40}$'
+          test -n "$SOURCE_BRANCH"
+          test -n "$CONTRACT_PATH"
+          case "$CONTRACT_PATH" in
+            /*|*..*) echo "contract_path must stay relative to the artifact root" >&2; exit 1 ;;
+          esac
+      - name: Resolve exact producer metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PACKAGE_RUN_ID: ${{ inputs.package_run_id }}
+          PACKAGE_ARTIFACT_ID: ${{ inputs.package_artifact_id }}
+          PROBE_RUN_ID: ${{ inputs.probe_run_id }}
+          PROBE_ARTIFACT_ID: ${{ inputs.probe_artifact_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/y35a-probe-metadata"
+          gh api "repos/$REPOSITORY/actions/artifacts/$PACKAGE_ARTIFACT_ID" \
+            > "$RUNNER_TEMP/y35a-probe-metadata/package-artifact.json"
+          gh run view "$PACKAGE_RUN_ID" --repo "$REPOSITORY" \
+            --json databaseId,workflowName,status,conclusion,headBranch,headSha,jobs \
+            > "$RUNNER_TEMP/y35a-probe-metadata/package-run.json"
+          gh api "repos/$REPOSITORY/actions/artifacts/$PROBE_ARTIFACT_ID" \
+            > "$RUNNER_TEMP/y35a-probe-metadata/probe-artifact.json"
+          gh run view "$PROBE_RUN_ID" --repo "$REPOSITORY" \
+            --json databaseId,workflowName,status,conclusion,headBranch,headSha,jobs \
+            > "$RUNNER_TEMP/y35a-probe-metadata/probe-run.json"
+      - name: Download package artifact
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.package_run_id }}
+          artifact-ids: ${{ inputs.package_artifact_id }}
+          path: ${{ runner.temp }}/y35a-package
+          merge-multiple: true
+      - name: Download probe artifact
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.probe_run_id }}
+          artifact-ids: ${{ inputs.probe_artifact_id }}
+          path: ${{ runner.temp }}/y35a-probe
+          merge-multiple: true
+      - name: Verify package and probe hash closure
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          CONTRACT_PATH: ${{ inputs.contract_path }}
+          PACKAGE_RUN_ID: ${{ inputs.package_run_id }}
+          PACKAGE_ARTIFACT_ID: ${{ inputs.package_artifact_id }}
+          PACKAGE_ARTIFACT_NAME: ${{ inputs.package_artifact_name }}
+          PACKAGE_ARTIFACT_DIGEST: ${{ inputs.package_artifact_digest }}
+          PROBE_RUN_ID: ${{ inputs.probe_run_id }}
+          PROBE_ARTIFACT_ID: ${{ inputs.probe_artifact_id }}
+          PROBE_ARTIFACT_NAME: ${{ inputs.probe_artifact_name }}
+          PROBE_ARTIFACT_DIGEST: ${{ inputs.probe_artifact_digest }}
+        run: |
+          set -euo pipefail
+          PACKAGE="$RUNNER_TEMP/y35a-package"
+          PROBE="$RUNNER_TEMP/y35a-probe"
+          METADATA="$RUNNER_TEMP/y35a-probe-metadata"
+          test -f "$PACKAGE/SHA256SUMS"
+          test -f "$PROBE/SHA256SUMS"
+          test -f "$PROBE/$CONTRACT_PATH"
+          (cd "$PACKAGE" && sha256sum -c SHA256SUMS)
+          (cd "$PROBE" && sha256sum -c SHA256SUMS)
+          python scripts/ci/verify_y35a_probe_contract.py \
+            --contract "$PROBE/$CONTRACT_PATH" \
+            --package-root "$PACKAGE" \
+            --package-artifact "$METADATA/package-artifact.json" \
+            --package-run "$METADATA/package-run.json" \
+            --probe-root "$PROBE" \
+            --probe-artifact "$METADATA/probe-artifact.json" \
+            --probe-run "$METADATA/probe-run.json" \
+            --expected-source-sha "$SOURCE_SHA" \
+            --expected-branch "$SOURCE_BRANCH" \
+            --package-run-id "$PACKAGE_RUN_ID" \
+            --package-artifact-id "$PACKAGE_ARTIFACT_ID" \
+            --package-artifact-name "$PACKAGE_ARTIFACT_NAME" \
+            --package-artifact-digest "$PACKAGE_ARTIFACT_DIGEST" \
+            --probe-run-id "$PROBE_RUN_ID" \
+            --probe-artifact-id "$PROBE_ARTIFACT_ID" \
+            --probe-artifact-name "$PROBE_ARTIFACT_NAME" \
+            --probe-artifact-digest "$PROBE_ARTIFACT_DIGEST" \
+            | tee "$RUNNER_TEMP/y35a-probe-contract.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload adjudication
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: y35a-probe-contract-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/y35a-probe-contract.json
+            ${{ runner.temp }}/y35a-probe-metadata/*.json
+          if-no-files-found: warn
+          retention-days: 7

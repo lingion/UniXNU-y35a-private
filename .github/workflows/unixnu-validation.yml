@@ -12,6 +12,7 @@ on:
       - 'tests/**'
       - 'patches/**'
       - '.github/workflows/unixnu-validation.yml'
+      - '.github/workflows/y35a-probe.yml'
   pull_request:
     paths:
       - 'GOAL.md'
@@ -23,6 +24,7 @@ on:
       - 'tests/**'
       - 'patches/**'
       - '.github/workflows/unixnu-validation.yml'
+      - '.github/workflows/y35a-probe.yml'
   workflow_dispatch:
 
 permissions:
@@ -82,4 +84,6 @@ jobs:
           python -m pytest -q \
             tests/test_capture_layout.py \
             tests/test_readback_names.py \
-            tests/test_native_source_pin_audit.py
+            tests/test_native_source_pin_audit.py \
+            tests/test_y35a_probe_contract.py \
+            tests/test_y35a_workflow_path_coverage.py
