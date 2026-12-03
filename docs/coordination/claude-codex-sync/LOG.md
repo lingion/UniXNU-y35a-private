@@ -4528,3 +4528,14 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 
 - Native contract hardening commit `5fdd1ce` is local only. Fresh pushed-SHA Actions validation is required before any `execute=false` native plan-only dispatch.
 - No runtime/device evidence changed; D1/D2/D3 remain `NOT_MET` and `device_run_allowed=false`.
+
+## 2026-12-03 14:23 CST — user authorized device execution after CI closure
+
+- User explicitly authorized moving to on-device validation because R208 had stalled. This authorization permits device work only after the current native plan/build/package/probe gates and a new RUN-PLAN/G0 are complete; it does not waive the project's `device_run_allowed=false` state or the no-persistent-write boundary.
+- Current producer validation run `47048592089` on head `668fb7683435333ad3735bd8eef4af73d1e6bdc4` succeeded for both source-hash audit and offline jobs. Native plan-only still requires binding this current producer artifact before any device plan.
+
+## 2026-12-03 14:27 CST — current producer artifact bound for native retry
+
+- Producer run `47048592089` passed R208 source-hash audit and offline validation at head `668fb7683435333ad3735bd8eef4af73d1e6bdc4`.
+- Its current artifact is `r208-native-storage-drivers-47048592089`, artifact ID `15692147793`, zip digest `sha256:967d0b8cb67bab99518c2fd9ae4f355bad70d782659529f4b6695f07a438ad2e`, bundle manifest SHA `776ce77616aa994bccf49a482a0f23180197e832c8ffba7ab06f3434e3cfc751`, archive SHA `f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec`.
+- The fallback-v3 native manifest is locally rebound to this exact artifact. Native retry remains `execute=false`; no device work is authorized until native plan/package/probe gates and a new RUN-PLAN/G0 close.
