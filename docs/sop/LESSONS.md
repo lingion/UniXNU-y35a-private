@@ -1488,3 +1488,10 @@
 - 影响：R208 driver compile and native plan-only did not run; no native or device evidence changed.
 - 正确做法：bind the exact hashes emitted by the fresh Actions source audit into the R208 manifest, commit, push, and require another fresh validation. Do not run local verifier/tests to compensate.
 - 证据：Actions run `47028216398`, job `offline`, step `Validate manifest`, failures exactly `source file hash mismatch: scripts/ci/run_native_build.py` and `.github/workflows/r208-tf-validation.yml`.
+
+## L-2026-12-03-04 Fresh R208 link-contract tests exposed overstrict native gate and path normalization
+
+- 现象：fresh validation run `47029113357` passed source-hash audit but failed `Test native link input binding contracts`: two fixture tests raised APFS provider contract mismatch, and one static-verifier test saw `/private/var/...` versus `/var/...` path spelling.
+- 根因：the new native contract comparison treated derived linked/runtime status fields as source-contract equality fields, and `resolve()` returned a resolved path whose macOS `/private/var` normalization changed fixture path identity.
+- 正确做法：compare source contracts while excluding linked/runtime result fields, preserve repository-relative path spelling after containment validation, refresh the R208 source pin for the revised `run_native_build.py`, and require another Actions run.
+- 证据：Actions run `47029113357`, job `offline`, step `Test native link input binding contracts`; exact failures were `apfs_preroot_provider contract differs from native source provenance` and static verifier path mismatch.

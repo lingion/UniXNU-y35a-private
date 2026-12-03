@@ -55,7 +55,7 @@ def resolve(root: Path, value: str | None, label: str = "path") -> Path | None:
         resolved.relative_to(root.resolve())
     except ValueError as error:
         raise SystemExit(f"native manifest {label} escapes repository root: {value}") from error
-    return resolved
+    return root / path
 
 
 def validate_native_provenance(manifest: dict, repo_root: Path) -> dict:
@@ -119,7 +119,14 @@ def validate_native_provenance(manifest: dict, repo_root: Path) -> dict:
     for contract_name in ("apfs_preroot_provider", "data_mount"):
         manifest_contract = manifest.get(contract_name)
         provenance_contract = source_provenance.get(contract_name)
-        if not isinstance(manifest_contract, dict) or manifest_contract != provenance_contract:
+        if isinstance(manifest_contract, dict) and isinstance(provenance_contract, dict):
+            comparable_manifest = {key: value for key, value in manifest_contract.items()
+                                   if key not in {"linked_status", "runtime_status"}}
+            comparable_provenance = {key: value for key, value in provenance_contract.items()
+                                     if key not in {"linked_status", "runtime_status"}}
+            if comparable_manifest != comparable_provenance:
+                raise SystemExit(f"{contract_name} contract differs from native source provenance")
+        elif manifest_contract is not None or provenance_contract is not None:
             raise SystemExit(f"{contract_name} contract differs from native source provenance")
     provider = manifest.get("apfs_preroot_provider")
     if (provider.get("version") != 2
