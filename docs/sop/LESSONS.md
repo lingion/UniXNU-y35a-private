@@ -1538,3 +1538,10 @@
 - 根因：the manifest's `driver_artifact.archive` is structured, but the later workflow comparison still compared the bundle archive dict against `native.get("archive")` as if it were scalar name/hash/size fields.
 - 正确做法：compare `archive_record.name/sha256/size` against `native.archive.name/sha256/size`, preserving exact archive bytes/hash checks.
 - 证据：Actions run `47050837679`, `Download hash-bound R208 driver archive`, final message `unified storage archive differs from native pin`.
+
+## L-2026-12-03-11 Native plan exposed stale source provenance SHA
+
+- 现象：native plan run `47052908562` reached `Validate native manifest and print command` and failed before inputs/build because manifest expected source provenance SHA `85ea7a3e...`, while the actual checked-in provenance was `47f6ef50...`.
+- 根因：fallback-v3 provenance changed during hardening but the native manifest's top-level `source_provenance_sha256` was not refreshed.
+- 正确做法：refresh the manifest SHA from the checked-in provenance and rerun native `execute=false`; no local verifier/test/build was run.
+- 证据：Actions run `47052908562`, failure message explicitly reported expected `85ea7a3e...` versus actual `47f6ef50...`.
