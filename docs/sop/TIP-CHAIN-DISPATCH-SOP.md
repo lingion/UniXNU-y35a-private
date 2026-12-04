@@ -13,6 +13,9 @@
 | root_tree（TF 重做时才需要） | 只校验 same-branch | 可复用 `47297694341` root-tree `15823371938` |
 | combined system/data | 只校验 same-branch + artifact | 可复用 system `47300507790`/`15833996387`、data `47299487735`/`15822829857` |
 
+
+补充确认（2026-12-04 二次源码核对）：统一 package run 的 `package` job 消费 TF/APFS 时，用的是 `needs.validate.outputs.tf_apfs_head_sha`（即 dispatch 输入 `tf_apfs_head_sha`），而非 `github.sha`；`EXPECTED_PACKAGE_SHA` 约束的是 TF 内部 root binding 的 source package SHA 自洽，不要求等于 dispatch tip。因此复用跨 SHA 的 `47299173165` 合法，不会被 package job fail-closed。
+
 `combined-root-control` 只在同一 run 内 `package` 与 `combined-system-data-apfs` 都 success 时触发。
 
 ## 最小成本正确顺序（tip `T`）
