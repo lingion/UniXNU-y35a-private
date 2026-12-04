@@ -78,15 +78,9 @@ def make_contract(kernel_sha: str, package_sha: str) -> dict:
                 "name": "package",
                 "digest": PACKAGE_DIGEST,
             },
-            "probe": {
-                "run_id": "101",
-                "artifact_id": "201",
-                "name": "probe",
-                "digest": PROBE_DIGEST,
-            },
         },
         "probe": {
-            name: {"path": f"{name}.raw", "sha256": ""}
+            name: {"path": f"{name}.raw", "bytes": 0, "sha256": ""}
             for name in ("regular", "clear", "baseline", "candidate", "final")
         }
         | {
@@ -206,7 +200,10 @@ class ProbeContractTest(unittest.TestCase):
         write_sums(probe)
         contract = make_contract(digest(kernel), digest(image))
         for name, entry in evidence.items():
-            contract["probe"][name]["sha256"] = entry["sha256"]
+            contract["probe"][name].update({
+                "bytes": (probe / entry["path"]).stat().st_size,
+                "sha256": entry["sha256"],
+            })
         bind_controls(contract, probe)
         contract_path = write_json(probe / "experiment.json", contract)
         write_sums(probe)
@@ -295,7 +292,10 @@ class ProbeContractTest(unittest.TestCase):
             evidence[name] = {"path": path.name, "sha256": digest(path)}
         contract = make_contract(digest(kernel), digest(image))
         for name, entry in evidence.items():
-            contract["probe"][name]["sha256"] = entry["sha256"]
+            contract["probe"][name].update({
+                "bytes": (probe / entry["path"]).stat().st_size,
+                "sha256": entry["sha256"],
+            })
         bind_controls(contract, probe)
         contract_path = write_json(probe / "experiment.json", contract)
         write_sums(probe)
@@ -430,6 +430,52 @@ class ProbeContractTest(unittest.TestCase):
             sums_path.write_text("\n".join(lines) + "\n")
             failures = self.validate_fixture(fixture)
             self.assertTrue(any("controls.positive: SHA256SUMS does not bind" in failure
+                                for failure in failures))
+
+    def test_probe_identity_is_bound_by_api_not_self_referential_contract(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            contract_path = Path(fixture["contract"])
+            contract = json.loads(contract_path.read_text())
+            contract["artifact_bindings"]["probe"] = {
+                "run_id": "101",
+                "artifact_id": "201",
+                "name": "probe",
+                "digest": PROBE_DIGEST,
+            }
+            contract_path.write_text(json.dumps(contract), encoding="utf-8")
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("artifact_bindings.probe must be omitted" in failure
+                                for failure in failures))
+
+    def test_empty_probe_capture_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            probe = Path(fixture["probe"])
+            contract_path = Path(fixture["contract"])
+            contract = json.loads(contract_path.read_text())
+            empty = probe / "empty.raw"
+            empty.write_bytes(b"")
+            contract["probe"]["regular"] = {
+                "path": empty.name,
+                "bytes": 0,
+                "sha256": digest(empty),
+            }
+            write_sums(probe)
+            contract_path.write_text(json.dumps(contract), encoding="utf-8")
+            write_sums(probe)
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("probe.regular: evidence file must not be empty" in failure
+                                for failure in failures))
+
+    def test_unbound_probe_bundle_file_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            probe = Path(fixture["probe"])
+            (probe / "smuggled.bin").write_bytes(b"not declared")
+            write_sums(probe)
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("unbound file smuggled.bin" in failure
                                 for failure in failures))
 
     def test_probe_workflow_is_dispatch_only_and_downloads_both_bundles(self):

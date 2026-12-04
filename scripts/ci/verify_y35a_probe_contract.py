@@ -154,6 +154,19 @@ def _check_control_file(
     return path
 
 
+def _check_nonempty_file(
+    root: Path,
+    sums: dict[str, str],
+    value: Any,
+    label: str,
+    failures: list[str],
+) -> Path | None:
+    path = _check_control_file(root, sums, value, label, failures)
+    if path is not None and path.stat().st_size == 0:
+        failures.append(f"{label}: evidence file must not be empty")
+    return path
+
+
 def _check_package_components(
     root: Path,
     manifest: dict[str, Any],
@@ -445,6 +458,7 @@ def validate_contract(
 ) -> list[str]:
     failures: list[str] = []
     probe_sums = _parse_sums(probe_root / "SHA256SUMS", probe_root, failures)
+    contract_relative: str | None = None
     try:
         contract_relative = contract_path.resolve().relative_to(probe_root.resolve()).as_posix()
     except ValueError:
@@ -464,13 +478,21 @@ def validate_contract(
     if not isinstance(bindings, dict):
         failures.append("artifact_bindings must be an object")
         bindings = {}
-    for role, expected in (("package", package_metadata), ("probe", probe_metadata)):
-        binding = bindings.get(role)
-        if not isinstance(binding, dict):
-            failures.append(f"artifact_bindings.{role} must be an object")
-            continue
+    package_binding = bindings.get("package")
+    if not isinstance(package_binding, dict):
+        failures.append("artifact_bindings.package must be an object")
+    else:
         for field in ("run_id", "artifact_id", "name", "digest"):
-            _same(binding.get(field), expected[field], f"artifact_bindings.{role}.{field}", failures)
+            _same(
+                package_binding.get(field),
+                package_metadata[field],
+                f"artifact_bindings.package.{field}",
+                failures,
+            )
+    if "probe" in bindings:
+        failures.append(
+            "artifact_bindings.probe must be omitted; probe identity is bound by the Actions API"
+        )
 
     package_kernel, package_image = _validate_package(package_root, expected_source_sha, failures)
     probe = contract.get("probe")
@@ -479,7 +501,13 @@ def validate_contract(
         probe = {}
     paths: set[str] = set()
     for name in REQUIRED_EVIDENCE:
-        path, _ = _check_bound_file(probe_root, probe_sums, probe.get(name), f"probe.{name}", failures)
+        path = _check_nonempty_file(
+            probe_root,
+            probe_sums,
+            probe.get(name),
+            f"probe.{name}",
+            failures,
+        )
         if path is not None:
             relative = path.relative_to(probe_root.resolve()).as_posix()
             if relative in paths:
@@ -534,6 +562,11 @@ def validate_contract(
             if relative in paths:
                 failures.append(f"controls.{name}: evidence path must be unique")
             paths.add(relative)
+    if contract_relative is not None and contract_relative in probe_sums:
+        paths.add(contract_relative)
+    undeclared = sorted(set(probe_sums) - paths)
+    for relative in undeclared:
+        failures.append(f"probe bundle contains unbound file {relative}")
     run = contract.get("run")
     if not isinstance(run, dict):
         failures.append("run must be an object")

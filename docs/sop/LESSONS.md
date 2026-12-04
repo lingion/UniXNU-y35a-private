@@ -1561,3 +1561,12 @@
 - 正确做法：以后只用 `git status`、`git diff --stat` 和内容读取检查编辑范围；格式、测试和 verifier 只接受 fresh exact-SHA Actions 结果。
 - 证据：本轮命令本身不作证据；当前纯文档提交的正式验证仍以 Actions run `47213010388` 为准，后续提交需等待新的 exact-SHA run。
 - 下一次触发：任何提交前想运行 `git diff --check` 时，停止并改为依赖 Actions 的 tracked-text 检查。
+
+## L-2026-12-04-01 Coordinator accidentally fetched the shared repository locally
+
+- 现象：恢复现场时误执行了本机 `git fetch origin --prune`，退出码为零。
+- 根因：把远端 SHA 核对与普通 Git 状态读取混在同一条命令中，违反 UniXNU 仅允许通过 `gh api` 或 `gh run` 读取远端状态的恢复规则。
+- 影响：该命令不产生构建、设备或运行时证据；工作树文件内容和当前分支 SHA 未改变。
+- 正确做法：后续只用 `gh api`、`gh run` 读取 Actions 和远端事实；本机 Git 仅执行逐条允许的状态、哈希、日志和指定路径 diff 读取。
+- 证据：本轮命令为 `git fetch origin --prune`，退出码为零；随后 `git rev-parse HEAD` 与 `git rev-parse origin/codex/unixnu-ci-package-v2` 均为 `911e3f66463fef7aa051fa1d0a87cd5588a41f96`。
+- 下一次触发：任何恢复或推送前远端核对需要 Git 对象更新时，停止并改走 GitHub API/Actions 只读路径。
