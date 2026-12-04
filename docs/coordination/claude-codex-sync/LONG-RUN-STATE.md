@@ -1,4 +1,14 @@
-## 2026-12-02T01:25:00Z — takeover of paused Codex session; Data resolver v1b candidate unverified
+# UniXNU Y35A long-run state
+
+## 2026-12-05T03:10:00Z — exp-03 read XNU stage 0x0104; the entry word, not the stage, is the discriminator
+
+- D1/D2/D3 NOT_MET. Three RAM-only device runs, zero persistent writes, `device_run_allowed=false`.
+- `Y35A-EXP-20261205-03` booted `boot3.img` SHA `893211c1` (package artifact `15893222852`) once on `efff9d92`. Physical `0x859f0280` went from baseline `0` to `0x0000000000000104`, the last pre-MMU stage store.
+- Adjudication `/root/adjudicate_exp03`: claims 1-2 CONFIRMED, 3-4 CONFIRMED-narrow, 5 CONTRADICTED, 6 partly supported.
+- Main-thread review replaced the reason for claim 5: reachability analysis shows the four stages are strictly sequential from `_start_first_cpu` (208/244 reachable, blocking any stage makes `msr SCTLR_EL1` unreachable, S4-to-SCTLR span is branch-free and memory-free). The genuine gap is sibling entries `_resume_idle_cpu` `0x250000` and `_start_cpu` `0x25000c`, which jump to `common_start` and skip S1/S2.
+- Claim ceiling: XNU cold-boot code ran at EL1, MMU off, reached `common_start`, set `VBAR_EL1`, executed S3 and S4, fetched `msr SCTLR_EL1`. S1/S2 follow from the recorded entry `0xa02520a0` = `__start` -> `b _start_first_cpu` with `cpus=1`. Everything after `msr SCTLR_EL1` is unobserved.
+- Blocker unchanged and now precisely located: lk2nd reads only `0x859e0000..0x9fffffff`; all post-MMU witnesses land above `0xa0000000`; `LowExceptionVectorBase` slots are all `b .`, so an early exception spins invisibly.
+- Next: exp-04 candidate that persists a post-MMU witness or a real EL1 vector into the readable window, registered as HACK with a replacement plan; one RAM boot; independent adjudication.
 
 ## 2026-12-03T09:40:00Z — package validation failure isolated; local repair ready
 

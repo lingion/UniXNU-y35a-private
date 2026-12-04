@@ -1,3 +1,19 @@
+## Current handoff — 2026-12-05T03:10:00Z
+
+唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。`device_run_allowed=false`，三次 RAM-only 上机，零持久写。
+
+`Y35A-EXP-20261205-03` 是本轮决定性的那次：CI 包 artifact `15893222852`（`boot3.img` SHA `893211c1`，56,086,528 B）在 `efff9d92` 上启动一次，物理 `0x859f0280` 从基线 `0` 变成 `0x0000000000000104`，即 order-9 cold-boot 补丁的最后一条阶段桩已经执行，紧接着取指 `msr SCTLR_EL1`。
+
+独立裁决 `/root/adjudicate_exp03`：主张 1-2 CONFIRMED，3-4 CONFIRMED-narrow，5 CONTRADICTED，6 部分成立。主线程复核接受了窄化，但换掉了主张 5 的理由：可控性分析证明单入口下四桩线性必经（244 条指令中 208 条可达，屏蔽任一桩即令 `msr SCTLR_EL1` 不可达，S4 到 SCTLR 五条指令无分支无访存）。真正的缺口是 `_resume_idle_cpu` 与 `_start_cpu` 两个兄弟入口直跳 `common_start`，绕过 S1/S2，所以单看 `0x0104` 不能区分入口。入口由 `0x10018` 记录的 `0xa02520a0`（= `__start`）锁定，而 `__start` 首指令就是 `b _start_first_cpu`，加上 `cpus=1`，S1/S2 因此也执行。
+
+能力上限：XNU 冷启动代码确实在 EL1、MMU off 下执行到 `common_start`、设好 `VBAR_EL1`、跑完 S3/S4、取到 `msr SCTLR_EL1`。`msr` 是否完成，以及其后的 `isb`、`CPACR_EL1`、`TPIDR_EL1`、`ret`、`arm_init` 全部未观测，`ESR_EL1`/`FAR_EL1`/`ELR_EL1` 没有抓到且复位后不可恢复。不是 D1/D2/D3，也不是可启动性结论。
+
+卡点已精确定位：lk2nd 只能读 `0x859e0000..0x9fffffff`，`0xa0000000` 以上任何读都会中断 USB 传输；而 `LowExceptionVectorBase` 的 16 个槽在链接产物里全是 `b .`，早期同步异常会原地自旋到看门狗，什么都不留。
+
+下一步：CI 构建 exp-04，把 MMU 打开之后的见证或真正的 EL1 异常向量落进 lk2nd 可读窗口，并在 `LowExceptionVectorBase` 记录 `ESR`/`FAR`/`ELR`/`SPSR`；该手段登记为 HACK 并写替换计划。单次 RAM boot 加独立裁决。
+
+仓库 HEAD `6e0fc433a8e2e3eec18df67e9656cfc07257ec4b` 与 `origin/codex/unixnu-ci-package-v2` 一致。GitHub Actions 仍是唯一 build/link/package/hash 来源。DT 为 `derived`。probe、runtime、root selection、card binding、eMMC fallback 均未解决。
+
 ## Current handoff — 2026-12-02T01:25:00Z
 
 唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。设备、TF、USB、fastboot、adb、串口和持久分区未操作，`device_run_allowed=false`。所有 UniXNU 构建、测试、门禁和打包只在 GitHub Actions。

@@ -1,25 +1,29 @@
 # UniXNU Y35A state
 
-Updated: 2026-12-05T02:35:00Z. `device_run_allowed=false`; D1/D2/D3 `NOT_MET`. Two RAM-only device runs, zero persistent writes.
+Updated: 2026-12-05T03:10:00Z. `device_run_allowed=false`; D1/D2/D3 `NOT_MET`. Three RAM-only device runs, zero persistent writes.
 
 ## Where the boot actually stands
 
-`Y35A-EXP-20261205-02` ran the CI candidate `boot3.img` (SHA `751dea36`, 56088576 B, package run `47297694341` on exact SHA `39d0af6`, artifact `15822549701`) once on `efff9d92`. Independent adjudication `/root/exp02_adjudicator_v2` = **CONFIRMED, narrow**. Evidence: shim ran at EL1 with MMU off, copied every segment, stamped `Y35AXNU2` at physical `0x859f0000`, recorded entry `0xa02520a0`, and branched. Read-back `0xd503201f140007ee` matches `kernel-packed.macho` offset `0x24e0a0`. Baseline vs candidate differ in exactly 50 bytes, all inside the report page.
+`Y35A-EXP-20261205-03` ran `boot3.img` (SHA `893211c1`, 56,086,528 B, package artifact `15893222852` / run `47430018628`) once on `efff9d92` and read back, at physical `0x859f0280`, the word `0x0000000000000104`. Baseline at the same address was `0`. That is the fourth and last pre-MMU stage store of the order-9 cold-boot patch.
 
-Claim ceiling: control reached `br x1`. XNU executing `start_first_cpu` is NOT established.
+Independent adjudication `/root/adjudicate_exp03`: claims 1-2 CONFIRMED, claims 3-4 CONFIRMED-narrow, claim 5 CONTRADICTED, claim 6 partly supported. Main thread rechecked and replaced the reason for claim 5.
 
-## Measured blocker (2026-12-05 post-run, read-only)
+Reproducible control-flow review (`evidence/device-runs/Y35A-EXP-20261205-03/verify_exp03_stage_path.py`, SHA `eb675409`): from `_start_first_cpu`, 208 of 244 instructions reachable, all four stage stores reachable, blocking any one makes `msr SCTLR_EL1` unreachable, and the five instructions between the S4 store and `msr SCTLR_EL1` are branch-free and memory-free.
 
-DRAM survives the watchdog reset: `oem debug readq 0x859f0000` still returns `0x32554e5841353359`. But lk2nd maps only `0x859e0000..0x9fffffff`; every probe at `0xa0000000`, `0xa0004000`, `0xa0080000`, `0xa02520a0`, `0xa35ec000` kills the USB transfer with I/O error. XNU's bootstrap tables, boot args copy and carriers all sit above `0xa0000000`, so the existing image cannot be re-read for XNU evidence.
+Real limit: `_resume_idle_cpu` / `_start_cpu` are sibling entries that jump to `common_start` and skip S1/S2 (`xnu-ios12` `494ffe1c`, `osfmk/arm64/start.s:283-300`). `0x0104` proves `common_start`, `VBAR_EL1`, S3 and S4 ran; S1/S2 follow from the recorded entry `0xa02520a0` = `__start` -> `b _start_first_cpu`, with `cpus=1`.
 
-`gPanicBase=0x859e0000` is readable and holds `0x4000`, not `KNUF`; `oem ramoops raw` (524288 B) contains no `KNUF`/`panic`/`XNU`. Supporting hypothesis: a synchronous exception early in `start_first_cpu` before the panic path is armed, then a spin on XNU's own `LowExceptionVectorBase` until watchdog reset. Not confirmed; `ESR_EL1`/`FAR_EL1`/`ELR_EL1` are gone after reset.
+## Not claimed
 
-A shim-installed `VBAR_EL1` cannot witness this: `start_first_cpu` overwrites `VBAR_EL1` with XNU's `LowExceptionVectorBase` within its first few instructions.
+`msr SCTLR_EL1` completion, `isb`, `CPACR_EL1`, `TPIDR_EL1`, `ret`, `arm_init` and every fault register are unobserved. No `ESR_EL1`/`FAR_EL1`/`ELR_EL1` was captured and they are gone after the watchdog reset. Not D1, D2 or D3, not bootability.
+
+## Measured blocker
+
+lk2nd reads only `0x859e0000..0x9fffffff`; every probe at `0xa0000000` or above aborts the USB transfer. All XNU witnesses after `0x0104` land above `0xa0000000`. `gPanicBase` `0x859e0000` holds `0x4000`, not `KNUF`, and the 16 `LowExceptionVectorBase` slots are all `b .`, so an early synchronous exception spins silently until the watchdog.
 
 ## Next
 
-CI-build an early-witness candidate (progress markers plus a real EL1 vector writing into the readable `0x859f0xxx` page), one RAM boot, independent adjudication. `boot-args.bin` was re-parsed at the correct layout: all fields clean (virtBase `0xfffffff007004000`, physBase `0xa0004000`, memSize/memSizeActual `0x10000000`, topOfKernelData `0xa35ec000`, cmdline `-v serial=3 cpus=1 debug=0x8 rd=md0`). The earlier "dirty memSizeActual" note was a misparse, not a defect.
+exp-04: CI-build a candidate whose post-MMU witness or real EL1 vector persists into the lk2nd-readable window, plus a `LowExceptionVectorBase` handler that records `ESR`/`FAR`/`ELR`/`SPSR`. Register as HACK with a replacement plan. One RAM boot, independent adjudication.
 
 ## Repository
 
-HEAD `97561fe2c80385dfd7d1d8498c1bd8cda837552a` equals `origin/codex/unixnu-ci-package-v2`. GitHub Actions is the only build/link/package/hash source. DT is `derived`; `/tmp/unixnu-offline-audits/dt-derived-basis-20261205.md` rates its basis SUFFICIENT. Probe/runtime/root-selection/card-binding/eMMC-fallback all unresolved.
+HEAD `6e0fc433a8e2e3eec18df67e9656cfc07257ec4b` equals `origin/codex/unixnu-ci-package-v2`. GitHub Actions is the only build/link/package/hash source. DT is `derived`. Probe/runtime/root-selection/card-binding/eMMC-fallback unresolved.
