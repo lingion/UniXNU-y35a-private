@@ -1579,3 +1579,12 @@
 - 正确做法：为 kernel 与 boot image manifest 字段各增加一个 fixture-level fail-closed 负例，并保持 package provenance 与 `SHA256SUMS` 一致，避免测试被无关的完整性错误遮蔽。
 - 证据：`tests/test_y35a_probe_contract.py` 当前 focused suite 27/27 通过；`tests/test_ci_y35a_package.py` 49/49 通过；`tests/test_y35a_tf_root_boot_package.py` 17/17 通过；TF/eMMC fallback 套件 8/8 与 3/3 通过。
 - 下一次触发：任何 package manifest 新增顶层哈希、来源或资格字段时，必须同时添加字段错配负例，并由 exact-SHA Actions 验证。
+
+## L-2026-12-04-03 Combined APFS builder trusted stale attach-time disk identifiers
+
+- 现象：combined System/Data run `47322591254` 在 `combined-system-data-apfs` 失败，`ValueError: APFS physical stores do not identify one partition of disk3: ['disk2s2']`。
+- 根因：`diskutil apfs resizeContainer` 会重新合成 APFS 容器，初次 `hdiutil attach` 时记录的 whole-disk 编号在 resize 后不再权威；builder 把实时 physical store 与过期的初次盘号比较，必然失配。
+- 影响：第一次完整 System/Data 合并尝试失败，损失约 13 分钟 macOS runner 时间；未影响任何设备、runtime 或 probe 资格。
+- 正确做法：物理 store 及其 GPT 宿主盘必须从 resize/addVolume 之后的实时 APFS container listing 解析（`diskNsM` → `diskN`），并验证宿主确为 GPT 整盘；detach 记账也要同步到实时盘号。任何依赖 macOS disk 编号跨 hdiutil/diskutil 操作保持不变的假设都必须消除。
+- 证据：run `47322591254` job `145005893103` 日志 traceback；修复 commit `901024a95edf15882530cefe3366d3c9caa3733a` 的 `_live_store_partition_for_container`；回归测试 `tests/test_y35a_combined_apfs.py` 14/14。
+- 下一次触发：任何在 macOS runner 上依次执行 attach → resizeContainer/addVolume → 再引用盘号的镜像构建脚本，必须先核对盘号是否仍然有效，或直接从实时 listing 推导。
