@@ -1,11 +1,25 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-04T12:40:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-05T02:30:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
-## 当前阶段：combined System/Data APFS 修复验证运行中，probe/runtime/device closure 待闭合
+## 当前阶段：XNU 已进入入口，卡点转为“入口之后第一次异常不可见”
+
+已上机两次，均为 RAM-only、零持久写：
+
+- `Y35A-EXP-20261204-01`：探针镜像，transport 与新鲜度 CONFIRMED。
+- `Y35A-EXP-20261205-02`：首个真实 XNU 候选 `boot3.img`（SHA `751dea36`），独立裁决 `CONFIRMED（窄范围）`。证据：shim 在 EL1、MMU off 下完成全部段拷贝，写入 `Y35AXNU2`，并 `br x1` 到 `0xa02520a0`；读回的入口字节与 `kernel-packed.macho` 偏移 `0x24e0a0` 完全一致。
+
+卡点：进入 `0xa02520a0` 之后没有任何 XNU 侧证据。原因已实测确定：
+
+- DRAM 跨看门狗复位保留，`0x859f0000` 至今仍能读回 `Y35AXNU2`。
+- lk2nd `oem debug readq` 只能读 `0x859e0000..0x9fffffff`；`0xa0000000` 及以上全部 data abort。XNU 的 bootstrap 页表、boot args 副本、`_BootArgs` 载体都在 `0xa0000000` 以上，因此无法用现有镜像复读取证。
+- XNU panic 窗口 `gPanicBase=0x859e0000` 可读，但当前是 `0x4000`，不是 `KNUF`（`0x46554E4B`）；ramoops 524288 字节内也没有 `KNUF`、`panic`、`XNU` 字符串。证据支持“在 panic 路径建立前就同步异常，然后在 XNU 自己的 16 条 `b .` 向量上自旋直到看门狗复位”。
+- shim 自装 `VBAR_EL1` 不能作为见证：`start_first_cpu` 前几条指令就用 `MSR_VBAR_EL1` 覆盖成 XNU 的 `LowExceptionVectorBase`。早期异常取证必须落在 XNU 源码内。
+
+下一步：CI 构建带 XNU 早期见证的候选（进度标记 + 真正的 EL1 异常向量，写入 lk2nd 可读的 `0x859f0xxx`），单次 RAM boot，独立裁决。
 
 - 用户已明确授权统一负责 push 和后续推进；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
-- 当前 HEAD `267540e437ba0c6b16824b49e2cdc3ad5930b007` 与镜像 origin 及直连 github.com 远端引用一致（2026-12-04T12:33Z `git ls-remote` 双向核实）。此前镜像 push 失败报告实为 stale tracking ref 假象，推送早已落地。当前 feature branch 的 `.github/workflows/y35a-probe.yml` 尚未进入 `main`，GitHub Actions registry 对该 workflow 返回 404，因此不能安全 dispatch。
+- 当前 HEAD `97561fe2c80385dfd7d1d8498c1bd8cda837552a` 与 `origin/codex/unixnu-ci-package-v2` 一致。当前 feature branch 的 `.github/workflows/y35a-probe.yml` 尚未进入 `main`，GitHub Actions registry 对该 workflow 返回 404，因此不能安全 dispatch。
 - GitHub Actions 仍是正式 build/link/package/probe/hash 证据来源；本机结果不得自动提升为 CI 或 runtime 证据。
 - Native build run `47233963828` 在 exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a` 成功；kernel artifact `15789330308`，kernel API digest `sha256:19a419cb5e3e6e07ea8e985c802f583c51a5a11ff0ff619119f63871203c0c8d`，kernel payload SHA `b33fc6e6408d791de5a20243cd9fedc308a50eb292687a2b3cbc8299d66744b7`。静态验证通过，缺失 driver symbols 为零；这仍不是 runtime 或设备证据。
 - Package run `47237776016` 在同一 native 输入上成功完成 `validate` 与 `package`；RAM artifact `15790970120` digest `sha256:7d07d70c8efacb54c6b65379a006734748bb8c352c34da0fe73017fa2a3e56d3`，root-tree artifact `15791075125` digest `sha256:c3b34b16101493e5ba4e5596d94850db031c5730e09911599a5131d90bf95170`，system-root artifact `15791075103` digest `sha256:4ad85d8ab2d185a3b58f85a9cb96fd845034bf962004deb25f65286db4f48f27`，`y35a-root-tree-47237776016` artifact `15789788407` digest `sha256:ec98cc2b51fe5a26d85ce515397644db9f343886715d8a1037849ac3a4a722ee`。`SHA256SUMS` 独立执行并全部通过，`boot3.img` SHA `67c2b185dbc54bac47a40c161db5ebe4154700684075ffa07656dd9aba793117`。

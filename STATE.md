@@ -1,16 +1,25 @@
 # UniXNU Y35A state
 
-Updated: 2026-12-04T12:40:00Z. User explicitly authorized unified push ownership and continued execution. Active worktree remains `/Users/lingion_k/unixnu-ci-package-worktree`; `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
-Goal: iOS 12.4.1 on vivo Y35A to launchd, interactive SpringBoard and driver matrix. No device operation, persistent write, `.device.lock` or RUN-PLAN/G0 exists.
-Repository: PUBLIC by user instruction. GitHub Actions remains the only formal build, link, package and hash evidence source.
-Current HEAD is `267540e437ba0c6b16824b49e2cdc3ad5930b007` and equals both `origin/codex/unixnu-ci-package-v2` and direct github.com remote refs (verified `git ls-remote` 2026-12-04T12:33Z); the earlier mirror push failure was a stale-tracking-ref artifact, and the push had in fact landed. Pre-existing untracked `.audit-probe-workflow.md` and `.audit-producer-contract-design.md` remain excluded.
-Same-SHA offline chain on `39d0af69642f098d5996d78c4cfd080d2d979402` independently CONFIRMED as offline artifact chain only (evidence `/tmp/unixnu-offline-audits/chain-adjudication-20261204.md`): native `47294822770` kernel artifact `15822251243` digest `sha256:ab5447b795eb43df7e7363b68f0b90027d7da9470a80e782ccd915295f31d0b7`; package `47297694341` artifacts `15822549701`/`15823366896`/`15822982441`/`15823371938`; TF/APFS `47299173165` artifact `15822334874`; prelink `47299982453` artifact `15823826473`; data seed `47299487735` artifact `15822829857`; external-root `47301083272` artifact `15823942587`. None is runtime or device evidence.
-System-root APFS control run `47300507790` succeeded; artifact `15833996387` digest `sha256:67a4b24f232d823f29239ae5f8698a423203f64e2a33fcff5e9c391054ce88f0` (6508550080 bytes). TF offline-control run `47311155158` succeeded; artifact `15834145814` digest `sha256:2d2a4b6b19116359d86cfa004fd11bd4af09fa42d2771349a1d696ccf5c9899b`. Both are non-bootable offline control artifacts.
-Combined System/Data APFS first attempt `47322591254` failed with `ValueError: APFS physical stores do not identify one partition of disk3` — root cause: post-resize APFS container renumbering invalidated the initial whole-disk identifier. Fixed in commit `901024a95edf15882530cefe3366d3c9caa3733a` (`_live_store_partition_for_container` resolves the store host from the live post-resize listing; 14/14 regression tests pass; host-validation run `47328106559` success; lesson `L-2026-12-04-03`).
-Combined redispatch `47329695458` on exact SHA `901024a9` (fixed builder, no native inputs) is IN PROGRESS since 2026-12-04T11:57:14Z; monitor evidence `/tmp/unixnu-offline-audits/combined-run-47329695458-final.md`. A native-carrying dispatch `47328174074` correctly hit the anti-stale guard — confirms fail-closed SHA binding works.
-Root-selection reference audit completed (source-reading only, `/tmp/unixnu-offline-audits/root-selection-reference-20261204.md`): precedence `/chosen/root-matching` → `/chosen/boot-uuid` → `rd=mdX` → BSD name → Apple_HFS fallback; APFS root requires closed-source APFS kext publishing `boot-uuid-media`; xnu-ios12 has no SDHCI/MMC driver; MSM8916 uses `sdhci-msm-v4` which no existing XNU driver binds; no community precedent found.
-Probe closure remains `UNVERIFIED`; the repository has no independent `Y35A probe evidence producer` workflow/job; existing probe workflow is a consumer/adjudicator only. Fail-closed probe contract regression coverage is in place through commit `25e697b` and earlier.
-Qualification remains `device_boot=not-run`, `device_run_allowed=false`, `runtime_qualified=false`, `springboard_included=false`, `touch_runtime_validated=false`; root selection unverified; card binding pending; eMMC fallback unverified.
-Do not create RUN-PLAN/G0, operate the device, or write GPT/partitions/RPMB/eFuse/QFPROM before probe, runtime, root-selection, card-binding and eMMC-fallback closure.
-Temporary branch `ci/package-native-47233963828` is retained for the Actions evidence chain.
-Next: adjudicate combined run `47329695458` when terminal; in parallel, audit probe-producer feasibility (worker `/root/probe_producer_design_audit`) and emmc-boot-uuid reference detail (worker `/root/emmc_boot_uuid_reference_v2`); then decide whether a same-tip native rebuild is warranted for the combined-root-control path.
+Updated: 2026-12-05T02:35:00Z. `device_run_allowed=false`; D1/D2/D3 `NOT_MET`. Two RAM-only device runs, zero persistent writes.
+
+## Where the boot actually stands
+
+`Y35A-EXP-20261205-02` ran the CI candidate `boot3.img` (SHA `751dea36`, 56088576 B, package run `47297694341` on exact SHA `39d0af6`, artifact `15822549701`) once on `efff9d92`. Independent adjudication `/root/exp02_adjudicator_v2` = **CONFIRMED, narrow**. Evidence: shim ran at EL1 with MMU off, copied every segment, stamped `Y35AXNU2` at physical `0x859f0000`, recorded entry `0xa02520a0`, and branched. Read-back `0xd503201f140007ee` matches `kernel-packed.macho` offset `0x24e0a0`. Baseline vs candidate differ in exactly 50 bytes, all inside the report page.
+
+Claim ceiling: control reached `br x1`. XNU executing `start_first_cpu` is NOT established.
+
+## Measured blocker (2026-12-05 post-run, read-only)
+
+DRAM survives the watchdog reset: `oem debug readq 0x859f0000` still returns `0x32554e5841353359`. But lk2nd maps only `0x859e0000..0x9fffffff`; every probe at `0xa0000000`, `0xa0004000`, `0xa0080000`, `0xa02520a0`, `0xa35ec000` kills the USB transfer with I/O error. XNU's bootstrap tables, boot args copy and carriers all sit above `0xa0000000`, so the existing image cannot be re-read for XNU evidence.
+
+`gPanicBase=0x859e0000` is readable and holds `0x4000`, not `KNUF`; `oem ramoops raw` (524288 B) contains no `KNUF`/`panic`/`XNU`. Supporting hypothesis: a synchronous exception early in `start_first_cpu` before the panic path is armed, then a spin on XNU's own `LowExceptionVectorBase` until watchdog reset. Not confirmed; `ESR_EL1`/`FAR_EL1`/`ELR_EL1` are gone after reset.
+
+A shim-installed `VBAR_EL1` cannot witness this: `start_first_cpu` overwrites `VBAR_EL1` with XNU's `LowExceptionVectorBase` within its first few instructions.
+
+## Next
+
+CI-build an early-witness candidate (progress markers plus a real EL1 vector writing into the readable `0x859f0xxx` page), one RAM boot, independent adjudication. `boot-args.bin` was re-parsed at the correct layout: all fields clean (virtBase `0xfffffff007004000`, physBase `0xa0004000`, memSize/memSizeActual `0x10000000`, topOfKernelData `0xa35ec000`, cmdline `-v serial=3 cpus=1 debug=0x8 rd=md0`). The earlier "dirty memSizeActual" note was a misparse, not a defect.
+
+## Repository
+
+HEAD `97561fe2c80385dfd7d1d8498c1bd8cda837552a` equals `origin/codex/unixnu-ci-package-v2`. GitHub Actions is the only build/link/package/hash source. DT is `derived`; `/tmp/unixnu-offline-audits/dt-derived-basis-20261205.md` rates its basis SUFFICIENT. Probe/runtime/root-selection/card-binding/eMMC-fallback all unresolved.

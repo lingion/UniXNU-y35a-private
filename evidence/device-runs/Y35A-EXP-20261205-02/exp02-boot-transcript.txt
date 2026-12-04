@@ -1,0 +1,2 @@
+image /tmp/unixnu-offline-audits/ramboot-47297694341/pkg/boot3.img 56088576 751dea36aa83cf1e93fc29849c627d694fd452f3099d3d7ddd21299874aa1ac5
+boot_okay_at 2026-12-04T17:52:20Z
