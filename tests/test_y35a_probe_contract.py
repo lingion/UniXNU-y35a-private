@@ -364,6 +364,50 @@ class ProbeContractTest(unittest.TestCase):
                     for failure in self.validate_fixture(fixture))
             )
 
+    def test_package_manifest_kernel_sha_mismatch_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            package = Path(fixture["package"])
+            manifest_path = package / "tf-boot3-package/manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["kernel_sha256"] = "0" * 64
+            write_json(manifest_path, manifest)
+            provenance_path = package / "bundle-provenance.json"
+            provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+            binding = provenance["files"]["tf-boot3-package/manifest.json"]
+            binding.update({"bytes": manifest_path.stat().st_size, "sha256": digest(manifest_path)})
+            write_json(provenance_path, provenance)
+            write_sums(package)
+
+            failures = self.validate_fixture(fixture)
+
+            self.assertIn(
+                "package.manifest.kernel_sha256 does not match kernel-packed.macho",
+                failures,
+            )
+
+    def test_package_manifest_boot_image_sha_mismatch_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            package = Path(fixture["package"])
+            manifest_path = package / "tf-boot3-package/manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["boot_image_sha256"] = "0" * 64
+            write_json(manifest_path, manifest)
+            provenance_path = package / "bundle-provenance.json"
+            provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+            binding = provenance["files"]["tf-boot3-package/manifest.json"]
+            binding.update({"bytes": manifest_path.stat().st_size, "sha256": digest(manifest_path)})
+            write_json(provenance_path, provenance)
+            write_sums(package)
+
+            failures = self.validate_fixture(fixture)
+
+            self.assertIn(
+                "package.manifest.boot_image_sha256 does not match boot3.img",
+                failures,
+            )
+
     def test_mismatched_head_sha_and_digest_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             fixture = self._fixture(Path(directory))

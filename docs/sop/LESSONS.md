@@ -1570,3 +1570,12 @@
 - 正确做法：后续只用 `gh api`、`gh run` 读取 Actions 和远端事实；本机 Git 仅执行逐条允许的状态、哈希、日志和指定路径 diff 读取。
 - 证据：本轮命令为 `git fetch origin --prune`，退出码为零；随后 `git rev-parse HEAD` 与 `git rev-parse origin/codex/unixnu-ci-package-v2` 均为 `911e3f66463fef7aa051fa1d0a87cd5588a41f96`。
 - 下一次触发：任何恢复或推送前远端核对需要 Git 对象更新时，停止并改走 GitHub API/Actions 只读路径。
+
+## L-2026-12-04-02 Manifest binding coverage gap found by read-only audit
+
+- 现象：package builder 和 probe verifier 已经拒绝错误的 `kernel_sha256` 与 `boot_image_sha256`，但回归套件只覆盖了正确 fixture 和 package component 错误，没有分别把两个 manifest 字段改错并断言失败。
+- 根因：测试覆盖集中在组件和容器几何，遗漏了 manifest 顶层哈希字段的直接负例；生产校验路径本身没有放行错误绑定。
+- 影响：该缺口可能让生产 gate 的回归保护不足，但不改变当前离线 package、probe、runtime 或设备资格结论。
+- 正确做法：为 kernel 与 boot image manifest 字段各增加一个 fixture-level fail-closed 负例，并保持 package provenance 与 `SHA256SUMS` 一致，避免测试被无关的完整性错误遮蔽。
+- 证据：`tests/test_y35a_probe_contract.py` 当前 focused suite 27/27 通过；`tests/test_ci_y35a_package.py` 49/49 通过；`tests/test_y35a_tf_root_boot_package.py` 17/17 通过；TF/eMMC fallback 套件 8/8 与 3/3 通过。
+- 下一次触发：任何 package manifest 新增顶层哈希、来源或资格字段时，必须同时添加字段错配负例，并由 exact-SHA Actions 验证。
