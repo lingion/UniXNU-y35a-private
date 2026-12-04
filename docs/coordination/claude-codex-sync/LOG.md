@@ -4657,3 +4657,9 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Documentation commit `211c81e2e40499632644b90d19cfcb10d73715f2` contains only `LIVE-TARGET.md`, `STATE.md` and this ledger. Its author and committer are `lingion <lingion@hrbeu.edu.cn>`; the pre-existing untracked audit files remain excluded.
 - The commit was pushed to `origin/codex/unixnu-ci-package-v2`; `git ls-remote` returned the same SHA. `UniXNU validation` run `47247119546` completed `success` on the exact pushed SHA.
 - This push changes documentation state only. Native/package offline closure remains `CONFIRMED`; probe, runtime, root selection, card binding, eMMC fallback and device qualification remain unresolved. `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
+
+## 2026-12-04T02:01:07Z — second state synchronization push validated
+
+- Follow-up documentation commit `c00fa49169f68b7156be932cbdb4b109b13d0e8b` contains only the three authoritative state documents and preserves the two pre-existing untracked audit files outside the commit.
+- The commit reached `origin/codex/unixnu-ci-package-v2`; mirror `git ls-remote` and GitHub API both returned `c00fa49169f68b7156be932cbdb4b109b13d0e8b`. `UniXNU validation` run `47248248718` completed `success` on that exact SHA.
+- This remains documentation-only synchronization. Native/package/hash closure is offline `CONFIRMED`; probe, runtime, root selection, card binding, eMMC fallback and device qualification remain unresolved. `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
