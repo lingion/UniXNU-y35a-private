@@ -4684,3 +4684,9 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - `UniXNU validation` run `47260079849` completed `success` on the exact SHA. Its sole `host-validation` job `144797082541` passed `Check tracked text`, source-pin audit, Python helper compilation, evidence-contract entry-point validation, persistent execution contract checks, and focused verifier tests.
 - This validates only the verifier and state synchronization changes. It does not create a probe producer, runtime evidence, root selection, card binding, eMMC fallback, or device qualification. The Actions registry still lists no `Y35A probe evidence producer` workflow and no probe artifact exists.
 - Ruling unchanged: native/package/hash closure is offline `CONFIRMED`; probe closure is `UNVERIFIED`; `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`; no RUN-PLAN/G0, device operation, or persistent write is permitted.
+
+## 2026-12-04T03:38:34Z — state synchronization for latest validation push
+
+- Commit `8602db1a972e944836203215767026654ccd4e95` is the current local and remote tip for `codex/unixnu-ci-package-v2`; the pre-existing untracked audit drafts remain excluded.
+- `UniXNU validation` run `47260676842` completed `success` on the exact SHA; its only `host-validation` job `144799059133` completed `success`.
+- This is state-document synchronization only. The producer, probe, runtime, root-selection, card-binding and eMMC-fallback gates remain unresolved; `device_run_allowed=false` and D1/D2/D3 remain `NOT_MET`.

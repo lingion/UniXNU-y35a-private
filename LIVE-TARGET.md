@@ -5,7 +5,7 @@
 ## 当前阶段：同 SHA native/package 离线闭包已确认，probe/runtime/device closure 待闭合
 
 - 用户已明确授权统一负责 push 和后续推进；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
-- 当前 HEAD `911e3f66463fef7aa051fa1d0a87cd5588a41f96` 与远端分支一致；host-validation run `47250018964` 在 exact SHA 成功。当前 feature branch 的 `.github/workflows/y35a-probe.yml` 尚未进入 `main`，GitHub Actions registry 对该 workflow 返回 404，因此不能安全 dispatch。
+- 当前 HEAD `8602db1a972e944836203215767026654ccd4e95` 与远端分支一致；host-validation run `47260676842` 在 exact SHA 成功。当前 feature branch 的 `.github/workflows/y35a-probe.yml` 尚未进入 `main`，GitHub Actions registry 对该 workflow 返回 404，因此不能安全 dispatch。
 - GitHub Actions 仍是正式 build/link/package/probe/hash 证据来源；本机结果不得自动提升为 CI 或 runtime 证据。
 - Native build run `47233963828` 在 exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a` 成功；kernel artifact `15789330308`，kernel API digest `sha256:19a419cb5e3e6e07ea8e985c802f583c51a5a11ff0ff619119f63871203c0c8d`，kernel payload SHA `b33fc6e6408d791de5a20243cd9fedc308a50eb292687a2b3cbc8299d66744b7`。静态验证通过，缺失 driver symbols 为零；这仍不是 runtime 或设备证据。
 - Package run `47237776016` 在同一 native 输入上成功完成 `validate` 与 `package`；RAM artifact `15790970120` digest `sha256:7d07d70c8efacb54c6b65379a006734748bb8c352c34da0fe73017fa2a3e56d3`，root-tree artifact `15791075125` digest `sha256:c3b34b16101493e5ba4e5596d94850db031c5730e09911599a5131d90bf95170`，system-root artifact `15791075103` digest `sha256:4ad85d8ab2d185a3b58f85a9cb96fd845034bf962004deb25f65286db4f48f27`，`y35a-root-tree-47237776016` artifact `15789788407` digest `sha256:ec98cc2b51fe5a26d85ce515397644db9f343886715d8a1037849ac3a4a722ee`。`SHA256SUMS` 独立执行并全部通过，`boot3.img` SHA `67c2b185dbc54bac47a40c161db5ebe4154700684075ffa07656dd9aba793117`。
