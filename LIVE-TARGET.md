@@ -1,11 +1,11 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-04T04:51:47Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-04T04:56:37Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
 ## 当前阶段：同 SHA native/package 离线闭包已确认，probe/runtime/device closure 待闭合
 
 - 用户已明确授权统一负责 push 和后续推进；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
-- 当前 HEAD `2e57e14427b888fe326eccce3df38aad6c1af2d7` 与远端分支一致；host-validation run `47269611619` 在 exact SHA 成功。当前 feature branch 的 `.github/workflows/y35a-probe.yml` 尚未进入 `main`，GitHub Actions registry 对该 workflow 返回 404，因此不能安全 dispatch。
+- 当前 HEAD `08456980c09483f76b7a97bf0f588101a62fafc9` 与远端分支一致；host-validation run `47270179395` 在 exact SHA 成功。当前 feature branch 的 `.github/workflows/y35a-probe.yml` 尚未进入 `main`，GitHub Actions registry 对该 workflow 返回 404，因此不能安全 dispatch。
 - GitHub Actions 仍是正式 build/link/package/probe/hash 证据来源；本机结果不得自动提升为 CI 或 runtime 证据。
 - Native build run `47233963828` 在 exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a` 成功；kernel artifact `15789330308`，kernel API digest `sha256:19a419cb5e3e6e07ea8e985c802f583c51a5a11ff0ff619119f63871203c0c8d`，kernel payload SHA `b33fc6e6408d791de5a20243cd9fedc308a50eb292687a2b3cbc8299d66744b7`。静态验证通过，缺失 driver symbols 为零；这仍不是 runtime 或设备证据。
 - Package run `47237776016` 在同一 native 输入上成功完成 `validate` 与 `package`；RAM artifact `15790970120` digest `sha256:7d07d70c8efacb54c6b65379a006734748bb8c352c34da0fe73017fa2a3e56d3`，root-tree artifact `15791075125` digest `sha256:c3b34b16101493e5ba4e5596d94850db031c5730e09911599a5131d90bf95170`，system-root artifact `15791075103` digest `sha256:4ad85d8ab2d185a3b58f85a9cb96fd845034bf962004deb25f65286db4f48f27`，`y35a-root-tree-47237776016` artifact `15789788407` digest `sha256:ec98cc2b51fe5a26d85ce515397644db9f343886715d8a1037849ac3a4a722ee`。`SHA256SUMS` 独立执行并全部通过，`boot3.img` SHA `67c2b185dbc54bac47a40c161db5ebe4154700684075ffa07656dd9aba793117`。
