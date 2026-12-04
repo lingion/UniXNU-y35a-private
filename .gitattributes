@@ -15,3 +15,7 @@
 *.bin binary
 *.a binary
 *.o binary
+
+# Raw device captures keep the bytes fastboot printed, including trailing
+# spaces, so the text-content check must not treat them as edited text.
+evidence/device-runs/**/*.txt text eol=lf -whitespace
