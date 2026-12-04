@@ -1,0 +1,133 @@
+name: Y35A probe evidence producer
+
+on:
+  workflow_dispatch:
+    inputs:
+      stock_boot_path:
+        description: Canonical tracked PD1502A stock boot image path used as the Android-container donor
+        required: true
+        default: 'evidence/y35a-20261102/stock-boot.img'
+        type: string
+      experiment_id:
+        description: Unique experiment identifier bound into the probe artifact manifest
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: y35a-probe-producer-${{ github.ref }}-${{ inputs.experiment_id }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Validate inputs and toolchain
+        env:
+          STOCK_BOOT_PATH: ${{ inputs.stock_boot_path }}
+          EXPERIMENT_ID: ${{ inputs.experiment_id }}
+        run: |
+          set -euo pipefail
+          case "$STOCK_BOOT_PATH" in
+            /*|*..*) echo "stock boot path must be a safe repository-relative path" >&2; exit 1 ;;
+          esac
+          test "$STOCK_BOOT_PATH" = "evidence/y35a-20261102/stock-boot.img"
+          [[ "$EXPERIMENT_ID" =~ ^Y35A-EXP-[0-9]{8}-[0-9]{2}$ ]]
+          git ls-files --error-unmatch "$STOCK_BOOT_PATH" > /dev/null
+          test -f "$STOCK_BOOT_PATH"
+          test ! -L "$STOCK_BOOT_PATH"
+          # probe_rmi.py invokes /usr/bin/clang++ and /usr/bin/llvm-objcopy
+          # by absolute path (same convention as the kernel builder). Ubuntu
+          # images ship clang but llvm-objcopy may only exist versioned;
+          # materialise the exact paths the builder expects.
+          if ! test -x /usr/bin/llvm-objcopy; then
+            VOBJCOPY="$(command -v llvm-objcopy-18 || command -v llvm-objcopy-17 || command -v llvm-objcopy-16 || command -v llvm-objcopy || true)"
+            test -n "$VOBJCOPY"
+            sudo ln -sf "$VOBJCOPY" /usr/bin/llvm-objcopy
+          fi
+          test -x /usr/bin/clang++ || sudo ln -sf "$(command -v clang++-18 || command -v clang++-17 || command -v clang++)" /usr/bin/clang++
+          clang++ --version | head -1
+          /usr/bin/llvm-objcopy --version | head -1
+          python3 -m unittest -v tests/test_probe_rmi_contract.py
+
+      - name: Build RAM-only RMI probe image
+        env:
+          STOCK_BOOT_PATH: ${{ inputs.stock_boot_path }}
+          EXPERIMENT_ID: ${{ inputs.experiment_id }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/probe-build"
+          python3 scripts/y35a/probe_rmi.py \
+            --directory "$OUT" \
+            --stock-boot "$STOCK_BOOT_PATH" \
+            > "$RUNNER_TEMP/probe-build.stdout.json"
+          test -f "$OUT/rmi-probe-not-xnu.img"
+          test -f "$OUT/manifest.json"
+          cp "$OUT/rmi-probe-not-xnu.img" "$RUNNER_TEMP/rmi-probe-not-xnu.img"
+          cp "$OUT/manifest.json" "$RUNNER_TEMP/probe-manifest.json"
+
+      - name: Hash-bind probe evidence bundle
+        env:
+          EXPERIMENT_ID: ${{ inputs.experiment_id }}
+          STOCK_BOOT_PATH: ${{ inputs.stock_boot_path }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          IMG="rmi-probe-not-xnu.img"
+          IMG_SHA="$(shasum -a 256 "$IMG" | awk '{print $1}')"
+          IMG_BYTES="$(stat -c%s "$IMG")"
+          MAN_SHA="$(shasum -a 256 probe-manifest.json | awk '{print $1}')"
+          MAN_BYTES="$(stat -c%s probe-manifest.json)"
+          STOCK_SHA="$(shasum -a 256 "$GITHUB_WORKSPACE/$STOCK_BOOT_PATH" | awk '{print $1}')"
+          jq -n \
+            --arg experiment "$EXPERIMENT_ID" \
+            --arg img_sha "$IMG_SHA" \
+            --argjson img_bytes "$IMG_BYTES" \
+            --arg man_sha "$MAN_SHA" \
+            --argjson man_bytes "$MAN_BYTES" \
+            --arg stock_sha "$STOCK_SHA" \
+            --arg stock_path "$STOCK_BOOT_PATH" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg sha "$GITHUB_SHA" \
+            --arg branch "$GITHUB_REF_NAME" \
+            '{
+              experiment_id: $experiment,
+              purpose: "RAM-only probe image producer; offline build evidence only, not device evidence",
+              device_run_allowed: false,
+              runtime_qualified: false,
+              transport_mode: "minimal-boundary",
+              producer: {run_id: $run_id, head_sha: $sha, head_branch: $branch, workflow: "Y35A probe evidence producer", job: "probe"},
+              image: {path: "rmi-probe-not-xnu.img", sha256: $img_sha, bytes: $img_bytes},
+              manifest: {path: "probe-manifest.json", sha256: $man_sha, bytes: $man_bytes},
+              stock_boot_donor: {path: $stock_path, sha256: $stock_sha},
+              verdict_ceiling: "offline-only"
+            }' > probe-producer-binding.json
+          {
+            echo "$IMG_SHA  rmi-probe-not-xnu.img"
+            echo "$MAN_SHA  probe-manifest.json"
+            echo "$(shasum -a 256 probe-producer-binding.json | awk '{print $1}')  probe-producer-binding.json"
+          } > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+          cat probe-producer-binding.json
+
+      - name: Upload probe evidence producer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: y35a-probe-producer-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/rmi-probe-not-xnu.img
+            ${{ runner.temp }}/probe-manifest.json
+            ${{ runner.temp }}/probe-producer-binding.json
+            ${{ runner.temp }}/SHA256SUMS
+            ${{ runner.temp }}/probe-build.stdout.json
+          if-no-files-found: error
+          retention-days: 30
