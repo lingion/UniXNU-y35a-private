@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-04T02:01:07Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-04T02:07:16Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
 ## 当前阶段：同 SHA native/package 离线闭包已确认，probe/runtime/device closure 待闭合
 
@@ -9,7 +9,7 @@
 - Native build run `47233963828` 在 exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a` 成功；kernel artifact `15789330308`，kernel API digest `sha256:19a419cb5e3e6e07ea8e985c802f583c51a5a11ff0ff619119f63871203c0c8d`，kernel payload SHA `b33fc6e6408d791de5a20243cd9fedc308a50eb292687a2b3cbc8299d66744b7`。静态验证通过，缺失 driver symbols 为零；这仍不是 runtime 或设备证据。
 - Package run `47237776016` 在同一 native 输入上成功完成 `validate` 与 `package`；RAM artifact `15790970120` digest `sha256:7d07d70c8efacb54c6b65379a006734748bb8c352c34da0fe73017fa2a3e56d3`，root-tree artifact `15791075125` digest `sha256:c3b34b16101493e5ba4e5596d94850db031c5730e09911599a5131d90bf95170`，system-root artifact `15791075103` digest `sha256:4ad85d8ab2d185a3b58f85a9cb96fd845034bf962004deb25f65286db4f48f27`，`y35a-root-tree-47237776016` artifact `15789788407` digest `sha256:ec98cc2b51fe5a26d85ce515397644db9f343886715d8a1037849ac3a4a722ee`。`SHA256SUMS` 独立执行并全部通过，`boot3.img` SHA `67c2b185dbc54bac47a40c161db5ebe4154700684075ffa07656dd9aba793117`。
 - 当前候选为 `launchd-diagnostic-ramboot`，package status 为 `offline-package-complete`；`device_boot=not-run`、`device_run_allowed=false`、`runtime_qualified=false`、`springboard_included=false`、`touch_runtime_validated=false`。root selection 为 `ramdisk-diagnostic` / `rd=md0`，runtime selection `unverified`；manifest 明确为 offline-built experimental image，未经过设备启动验证。
-- 文档同步提交 `211c81e2e40499632644b90d19cfcb10d73715f2` 与后续状态提交 `c00fa49169f68b7156be932cbdb4b109b13d0e8b` 已推送到 `origin/codex/unixnu-ci-package-v2`；最新远端 SHA 与本地一致，host-validation runs `47247119546` 与 `47248248718` 均成功。临时分支 `ci/package-native-47233963828` 指向 native exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a`，保留用于 Actions 证据链。
+- 文档同步提交 `211c81e2e40499632644b90d19cfcb10d73715f2`、`c00fa49169f68b7156be932cbdb4b109b13d0e8b` 与 `6a133e33ff2d044b54f9c0897db15d102592164b` 已推送到 `origin/codex/unixnu-ci-package-v2`；最新远端 SHA 与本地一致，host-validation runs `47247119546`、`47248248718` 与 `47249065298` 均成功。临时分支 `ci/package-native-47233963828` 指向 native exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a`，保留用于 Actions 证据链。
 - R208 TF validation run `47228600985` 在 exact SHA `903cc46cd611d8c997aa9772a3cc550773b0e58b` 成功；storage artifact `15785771054`，名称 `r208-native-storage-drivers-47228600985`，zip digest `sha256:1b5c25dfc36d70d54bdd77d43337a733699acc94be8612215d3eff18a20e5540`，大小 `426938` bytes，`driver-bundle.json` SHA `fe8449edd9966dbaf93a8e2c24afcb9260851ad4b42d50811ac56ffebc55a8a4`。
 - Fresh R208 bundle preserves the prior archive/object/source payload hashes and updates both compile-report and driver-manifest hashes; `ci/native-build-manifest.r208-fallback-v3.json` now binds the run, artifact, exact producer provenance, and all nested driver provenance.
 - This R208 artifact remains a storage-driver producer only. The exact-SHA native and package closures are recorded above; no independent Y35A probe producer exists, and none of these offline artifacts is runtime or device evidence.
