@@ -1,0 +1,288 @@
+diff --git a/osfmk/arm64/caches_asm.s b/osfmk/arm64/caches_asm.s
+index a673aba..1f7fe98 100644
+--- a/osfmk/arm64/caches_asm.s
++++ b/osfmk/arm64/caches_asm.s
+@@ -229,6 +229,12 @@ LEXT(CleanPoC_DcacheRegion)
+ 	.align 2
+ 	.globl EXT(CleanPoC_DcacheRegion_Force_nopreempt)
+ LEXT(CleanPoC_DcacheRegion_Force_nopreempt)
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++	/* Cortex-A53: EHID4/HID4 are IMPDEF Apple registers. The non-Apple path
++	 * below already does the architecturally correct clean to PoC.
++	 */
++	b		EXT(CleanPoC_DcacheRegion_internal)
++#else
+ #if defined(APPLE_ARM64_ARCH_FAMILY)
+ 	ARM64_STACK_PROLOG
+ 	PUSH_FRAME
+@@ -248,6 +254,7 @@ LEXT(CleanPoC_DcacheRegion_Force_nopreempt)
+ #else
+ 	b		EXT(CleanPoC_DcacheRegion_internal)
+ #endif // APPLE_ARM64_ARCH_FAMILY
++#endif /* XNU_Y35A_A53 */
+ 
+ /*
+  *	void CleanPoC_DcacheRegion_Force(vm_offset_t va, unsigned length)
+@@ -259,6 +266,10 @@ LEXT(CleanPoC_DcacheRegion_Force_nopreempt)
+ 	.align 2
+ 	.globl EXT(CleanPoC_DcacheRegion_Force)
+ LEXT(CleanPoC_DcacheRegion_Force)
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++	/* Cortex-A53: skip the Apple preemption dance and clean directly. */
++	b		EXT(CleanPoC_DcacheRegion_internal)
++#else
+ #if defined(APPLE_ARM64_ARCH_FAMILY)
+ 	ARM64_STACK_PROLOG
+ 	PUSH_FRAME
+@@ -272,6 +283,7 @@ LEXT(CleanPoC_DcacheRegion_Force)
+ #else
+ 	b		EXT(CleanPoC_DcacheRegion_internal)
+ #endif // APPLE_ARM64_ARCH_FAMILY
++#endif /* XNU_Y35A_A53 */
+ 
+ /*
+  *	void FlushPoC_Dcache(void)
+diff --git a/osfmk/arm64/machine_routines_asm.s b/osfmk/arm64/machine_routines_asm.s
+index 08756dc..0c340ed 100644
+--- a/osfmk/arm64/machine_routines_asm.s
++++ b/osfmk/arm64/machine_routines_asm.s
+@@ -938,6 +938,16 @@ LEXT(arm_debug_set_cp14)
+ 	.align 2
+ 	.globl EXT(arm64_prepare_for_sleep)
+ LEXT(arm64_prepare_for_sleep)
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++	/* Cortex-A53: CYC_CFG/CYC_OVRD/HID2 are IMPDEF Apple registers. cpu.c
++	 * calls this unconditionally, so keep the symbol and just idle.
++	 */
++	dsb		sy
++	isb		sy
++1:
++	wfi
++	b		1b
++#else
+ 	PUSH_FRAME
+ 
+ #if defined(APPLECYCLONE) || defined(APPLETYPHOON)
+@@ -1001,6 +1011,7 @@ Lwfi_inst:
+ 	isb		sy
+ 	wfi
+ 	b		Lwfi_inst
++#endif /* XNU_Y35A_A53 */
+ 
+ /*
+  * Force WFI to use clock gating only
+@@ -1010,6 +1021,12 @@ Lwfi_inst:
+ 	.align 2
+ 	.globl EXT(arm64_force_wfi_clock_gate)
+ LEXT(arm64_force_wfi_clock_gate)
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++	/* Cortex-A53: no CYC_OVRD. cpu.c only calls this for wfi overhead
++	 * simulation under DEVELOPMENT||DEBUG; keep the symbol, do nothing.
++	 */
++	ret
++#else
+ 	ARM64_STACK_PROLOG
+ 	PUSH_FRAME
+ 
+@@ -1019,6 +1036,7 @@ LEXT(arm64_force_wfi_clock_gate)
+ 	
+ 	POP_FRAME
+ 	ARM64_STACK_EPILOG
++#endif /* XNU_Y35A_A53 */
+ 
+ 
+ 
+@@ -1029,6 +1047,10 @@ LEXT(arm64_force_wfi_clock_gate)
+ 	.globl EXT(cyclone_typhoon_prepare_for_wfi)
+ 
+ LEXT(cyclone_typhoon_prepare_for_wfi)
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++	/* Cortex-A53: HID2 is IMPDEF. cpu.c calls this around every WFI. */
++	ret
++#else
+ 	PUSH_FRAME
+ 
+ 	// <rdar://problem/15827409> CPU1 Stuck in WFIWT Because of MMU Prefetch
+@@ -1040,12 +1062,17 @@ LEXT(cyclone_typhoon_prepare_for_wfi)
+ 
+ 	POP_FRAME
+ 	ret
++#endif /* XNU_Y35A_A53 */
+ 
+ 
+ 	.text
+ 	.align 2
+ 	.globl EXT(cyclone_typhoon_return_from_wfi)
+ LEXT(cyclone_typhoon_return_from_wfi)
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++	/* Cortex-A53: HID2 is IMPDEF. cpu.c calls this around every WFI. */
++	ret
++#else
+ 	PUSH_FRAME
+ 
+ 	// <rdar://problem/15827409> CPU1 Stuck in WFIWT Because of MMU Prefetch
+@@ -1058,7 +1085,8 @@ LEXT(cyclone_typhoon_return_from_wfi)
+ 
+ 	POP_FRAME
+ 	ret
+-#endif
++#endif /* XNU_Y35A_A53 */
++#endif /* APPLECYCLONE || APPLETYPHOON */
+ 
+ #ifdef  APPLETYPHOON
+ 
+@@ -1091,6 +1119,13 @@ LEXT(cyclone_typhoon_return_from_wfi)
+ 	.align 2
+ 	.globl EXT(cpu_defeatures_set)
+ LEXT(cpu_defeatures_set)
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++	/* Cortex-A53: the HID0/1/2/3/4/7 defeature tables are Apple tunables.
++	 * arm_init.c references this symbol only under APPLETYPHOON, but keep it
++	 * a no-op so the object stays link-clean on either configuration.
++	 */
++	ret
++#else
+ 	PUSH_FRAME
+ 	cmp		x0, #2
+ 	b.eq		cpu_defeatures_set_2
+@@ -1154,6 +1189,7 @@ cpu_defeatures_set_2:
+ cpu_defeatures_set_ret:
+ 	POP_FRAME
+ 	ret
++#endif /* XNU_Y35A_A53 */
+ #endif
+ 
+ #else /* !defined(APPLE_ARM64_ARCH_FAMILY) */
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+index f709217..db0610c 100644
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -37,6 +37,35 @@
+ #include <arm/pmap.h>
+ #endif /* __ARM_KERNEL_PROTECT__ */
+ 
++/*
++ * Y35A: Cortex-A53 target. Every Apple-only system register in this file is
++ * IMPDEF or architecturally undefined on A53, so the Apple tuning blocks must
++ * not execute. Keep the condition in one place so it stays auditable.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++#define Y35A_A53_NONAPPLE 1
++#else
++#define Y35A_A53_NONAPPLE 0
++#endif
++
++#if Y35A_A53_NONAPPLE
++/*
++ * Cortex-A53 stage witness. lk2nd reads 0x859e0000..0x859f0fff from the running
++ * bootloader and that region survives a watchdog reset, while XNU's own
++ * physical window starts at 0xa0000000 and never covers it. Every store below
++ * runs with the MMU off, so a plain physical address is correct.
++ */
++.macro Y35A_STAGE value
++	movz	x16, #(((\value) >> 16) & 0xffff), lsl #16
++	movk	x16, #((\value) & 0xffff)
++	movz	x17, #0x859f, lsl #16
++	add	x17, x17, #0x280
++	str	x16, [x17]
++	dc	cvac, x17
++	dsb	sy
++.endmacro
++#endif
++
+ 
+ .macro MSR_VBAR_EL1_X0
+ #if defined(KERNEL_INTEGRITY_KTRR)
+@@ -451,6 +480,7 @@ LEXT(start_first_cpu)
+ 
+ 	// Unlock the core for debugging
+ 	msr		OSLAR_EL1, xzr
++	Y35A_STAGE 0x0101			// reached start_first_cpu
+ 	msr		DAIFSet, #(DAIFSC_ALL)				// Disable all interrupts
+ 	mov		x20, x0
+ 	mov		x21, #0
+@@ -468,6 +498,10 @@ LEXT(start_first_cpu)
+ 	ldr		x25, [x20, BA_TOP_OF_KERNEL_DATA]	// Get the top of the kernel data
+ 	ldr		x26, [x20, BA_BOOT_FLAGS]			// Get the kernel boot flags
+ 
++#if Y35A_A53_NONAPPLE
++	Y35A_STAGE 0x0102			// boot args read
++#endif
++
+ 	// Clear the register that will be used to store the userspace thread pointer and CPU number.
+ 	// We may not actually be booting from ordinal CPU 0, so this register will be updated
+ 	// in ml_parse_cpu_topology(), which happens later in bootstrap.
+@@ -661,6 +695,10 @@ common_start:
+ 	orr		x0, x0, x1
+ 	msr		MAIR_EL1, x0
+ 
++#if Y35A_A53_NONAPPLE
++	Y35A_STAGE 0x0103			// MAIR/TCR/TTBR set, MMU still off
++#endif
++
+ #if defined(APPLEHURRICANE)
+ 
+ 	// <rdar://problem/26726624> Increase Snoop reservation in EDB to reduce starvation risk
+@@ -725,13 +763,25 @@ common_start:
+ 
+ 
+ 	// Enable caches and MMU
++#if Y35A_A53_NONAPPLE
++	Y35A_STAGE 0x0104			// about to enable the MMU
++#endif
+ 	mov		x0, #(SCTLR_EL1_DEFAULT & 0xFFFF)
+ 	mov		x1, #(SCTLR_EL1_DEFAULT & 0xFFFF0000)
+ 	orr		x0, x0, x1
+ 	MSR_SCTLR_EL1_X0
+ 	isb		sy
+ 
+-#if (!CONFIG_KERNEL_INTEGRITY || (CONFIG_KERNEL_INTEGRITY && !defined(KERNEL_INTEGRITY_WT)))
++#if Y35A_A53_NONAPPLE
++	/* Cortex-A53 with no Watchtower monitor: nothing has enabled CPACR_EL1,
++	 * so any compiler-generated NEON instruction in the C bootstrap traps
++	 * with ESR.EC=7. Preserve the other CPACR bits and enable FP/SIMD.
++	 */
++	mrs		x0, CPACR_EL1
++	orr		x0, x0, #(CPACR_FPEN_ENABLE)
++	msr		CPACR_EL1, x0
++	isb		sy
++#elif (!CONFIG_KERNEL_INTEGRITY || (CONFIG_KERNEL_INTEGRITY && !defined(KERNEL_INTEGRITY_WT)))
+ 	/* Watchtower
+ 	 *
+ 	 * If we have a Watchtower monitor it will setup CPACR_EL1 for us, touching
+@@ -747,7 +797,7 @@ common_start:
+ 	mov		x0, #0
+ 	msr		TPIDR_EL1, x0						// Set thread register
+ 
+-#if defined(APPLE_ARM64_ARCH_FAMILY)
++#if defined(APPLE_ARM64_ARCH_FAMILY) && !Y35A_A53_NONAPPLE
+ 	// Initialization common to all Apple targets
+ 	ARM64_IS_PCORE x15
+ 	ARM64_READ_EP_SPR x15, x12, ARM64_REG_EHID4, ARM64_REG_HID4
+@@ -756,7 +806,7 @@ common_start:
+ 	ARM64_WRITE_EP_SPR x15, x12, ARM64_REG_EHID4, ARM64_REG_HID4
+ #endif  // APPLE_ARM64_ARCH_FAMILY
+ 
+-#if defined(APPLECYCLONE) || defined(APPLETYPHOON)
++#if (defined(APPLECYCLONE) || defined(APPLETYPHOON)) && !Y35A_A53_NONAPPLE
+ 	//
+ 	// Cyclone/Typhoon-Specific initialization
+ 	// For tunable summary, see <rdar://problem/13503621> Alcatraz/H6: Confirm Cyclone CPU tunables have been set
+@@ -798,7 +848,7 @@ common_start:
+ 	isb		sy
+ #endif	// APPLECYCLONE || APPLETYPHOON
+ 
+-#if defined(APPLETWISTER)
++#if defined(APPLETWISTER) && !Y35A_A53_NONAPPLE
+ 
+ 	// rdar://problem/36112905: Set CYC_CFG:skipInit to pull in isAlive by one DCLK
+ 	// to work around potential hang.  Must only be applied to Maui C0.
+@@ -877,7 +927,7 @@ Lskip_isalive:
+ 
+ #endif // APPLEHURRICANE
+ 
+-#if defined(APPLEMONSOON)
++#if defined(APPLEMONSOON) && !Y35A_A53_NONAPPLE
+ 
+ 	/***** Tunables that apply to all skye cores, all chip revs *****/
+ 

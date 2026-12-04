@@ -116,6 +116,12 @@
       "path": "patches/xnu/native-y35a-data-mount-v2.patch",
       "sha256": "c77c0f66733a507c8f569f9a411919952aaa3a1292685344847ea30379bedfc8",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 9,
+      "path": "patches/xnu/native-y35a-nonapple-coldboot-v1.patch",
+      "sha256": "70c290657f41dc82a34fd9a7ee4f7f84b20fe801f67f4e2cb07c4013de8f5096",
+      "target_tree": "xnu-source"
     }
   ],
   "schema": 1,

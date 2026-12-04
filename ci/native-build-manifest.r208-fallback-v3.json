@@ -301,6 +301,12 @@
       "path": "patches/xnu/native-y35a-data-mount-v2.patch",
       "sha256": "c77c0f66733a507c8f569f9a411919952aaa3a1292685344847ea30379bedfc8",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 9,
+      "path": "patches/xnu/native-y35a-nonapple-coldboot-v1.patch",
+      "sha256": "70c290657f41dc82a34fd9a7ee4f7f84b20fe801f67f4e2cb07c4013de8f5096",
+      "target_tree": "xnu-source"
     }
   ],
   "prelink_abi": {
@@ -314,7 +320,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "47f6ef50247846e3da5e0073968b2fd8a726dc8faccf2c630c0fb66c78a48a4b",
+  "source_provenance_sha256": "70d424b492461c3f37330de93de181e5a2e81c941ee3244c59aa7d4af6f0ecca",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
