@@ -4651,3 +4651,9 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Independent `SHA256SUMS` validation passed for the package files; `boot3.img` SHA is `67c2b185dbc54bac47a40c161db5ebe4154700684075ffa07656dd9aba793117`. Package status is `offline-package-complete`, candidate `launchd-diagnostic-ramboot`.
 - Qualification remains negative: `device_boot=not-run`, `device_run_allowed=false`, `runtime_qualified=false`, `springboard_included=false`, `touch_runtime_validated=false`; root selection is `ramdisk-diagnostic` / `rd=md0` and runtime selection is `unverified`. The manifest explicitly identifies an offline-built experimental image not validated by device boot.
 - Ruling: native/package/hash closure is `CONFIRMED` for this exact-SHA offline candidate only. Probe, runtime, root selection, card binding and eMMC fallback remain `UNVERIFIED` or pending; D1/D2/D3 remain `NOT_MET`. Do not create RUN-PLAN/G0, operate the device, or write GPT/partitions/RPMB/eFuse/QFPROM.
+
+## 2026-12-04T01:52:34Z — state synchronization push validated
+
+- Documentation commit `211c81e2e40499632644b90d19cfcb10d73715f2` contains only `LIVE-TARGET.md`, `STATE.md` and this ledger. Its author and committer are `lingion <lingion@hrbeu.edu.cn>`; the pre-existing untracked audit files remain excluded.
+- The commit was pushed to `origin/codex/unixnu-ci-package-v2`; `git ls-remote` returned the same SHA. `UniXNU validation` run `47247119546` completed `success` on the exact pushed SHA.
+- This push changes documentation state only. Native/package offline closure remains `CONFIRMED`; probe, runtime, root selection, card binding, eMMC fallback and device qualification remain unresolved. `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
