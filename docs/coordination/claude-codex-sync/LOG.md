@@ -4710,6 +4710,13 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - `UniXNU validation` run `47274375541` completed `success` on the exact SHA; its `host-validation` job `144844448816` completed `success`.
 - This synchronization records no qualification change: the default-branch Actions registry still has no `y35a-probe.yml` workflow, no independent Y35A probe producer run or artifact exists, `.device.lock` and RUN-PLAN/G0 are absent, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
 
+## 2026-12-04T06:40:11Z — exact-SHA validation state synchronization
+
+- Current local and mirror tip is `040ff828f06441c5f982f75959a09afc66931424`; the pre-existing untracked audit drafts remain excluded.
+- `UniXNU validation` run `47277931308` completed `success` on the exact SHA; its `host-validation` job `144856167828` completed `success`.
+- Direct remote checks resolved the branch to the same SHA, found no registered `y35a-probe.yml` workflow on the default branch, no independent Y35A probe producer run or artifact, and zero Actions runners.
+- No qualification state changed: probe/runtime/root-selection/card-binding/eMMC-fallback remain unresolved, `.device.lock` and RUN-PLAN/G0 are absent, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
+
 ## 2026-12-04T04:56:37Z — final state synchronization push validated
 
 - Documentation commit `08456980c09483f76b7a97bf0f588101a62fafc9` was pushed to `origin/codex/unixnu-ci-package-v2`; `git ls-remote` resolved the branch to that SHA. A hosting API read returned a transient EOF, so the Git mirror is the authoritative remote check for this push.

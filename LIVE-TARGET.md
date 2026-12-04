@@ -1,11 +1,11 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-04T05:46:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-04T06:40:11Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
 ## 当前阶段：同 SHA native/package 离线闭包已确认，probe/runtime/device closure 待闭合
 
 - 用户已明确授权统一负责 push 和后续推进；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
-- 当前 HEAD `151d2427a86ae341467bf14c1d4a7ee0464fbfae` 与远端分支一致；`UniXNU validation` run `47274375541` 的 `host-validation` job `144844448816` 在 exact SHA 成功。当前 feature branch 的 `.github/workflows/y35a-probe.yml` 尚未进入 `main`，GitHub Actions registry 对该 workflow 返回 404，因此不能安全 dispatch。
+- 当前 HEAD `040ff828f06441c5f982f75959a09afc66931424` 与远端分支一致；`UniXNU validation` run `47277931308` 的 `host-validation` job `144856167828` 在 exact SHA 成功。当前 feature branch 的 `.github/workflows/y35a-probe.yml` 尚未进入 `main`，GitHub Actions registry 对该 workflow 返回 404，因此不能安全 dispatch。
 - GitHub Actions 仍是正式 build/link/package/probe/hash 证据来源；本机结果不得自动提升为 CI 或 runtime 证据。
 - Native build run `47233963828` 在 exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a` 成功；kernel artifact `15789330308`，kernel API digest `sha256:19a419cb5e3e6e07ea8e985c802f583c51a5a11ff0ff619119f63871203c0c8d`，kernel payload SHA `b33fc6e6408d791de5a20243cd9fedc308a50eb292687a2b3cbc8299d66744b7`。静态验证通过，缺失 driver symbols 为零；这仍不是 runtime 或设备证据。
 - Package run `47237776016` 在同一 native 输入上成功完成 `validate` 与 `package`；RAM artifact `15790970120` digest `sha256:7d07d70c8efacb54c6b65379a006734748bb8c352c34da0fe73017fa2a3e56d3`，root-tree artifact `15791075125` digest `sha256:c3b34b16101493e5ba4e5596d94850db031c5730e09911599a5131d90bf95170`，system-root artifact `15791075103` digest `sha256:4ad85d8ab2d185a3b58f85a9cb96fd845034bf962004deb25f65286db4f48f27`，`y35a-root-tree-47237776016` artifact `15789788407` digest `sha256:ec98cc2b51fe5a26d85ce515397644db9f343886715d8a1037849ac3a4a722ee`。`SHA256SUMS` 独立执行并全部通过，`boot3.img` SHA `67c2b185dbc54bac47a40c161db5ebe4154700684075ffa07656dd9aba793117`。
@@ -43,6 +43,6 @@
 - 保留 native artifact `15789330308`、package artifact `15790970120` 及其配套 root/system artifacts 作为当前 exact-SHA 的离线 build/package/hash 证据；不要把它们解释为 probe、运行时、根选择或设备证据。
 - 只有在存在真实、证据支持的 producer（离线输入或专用 physical runner）后，才可在新的 exact-SHA 候选上闭合 regular/clear probe、正对照、负对照、manifest 和 kernel/package SHA；当前 probe closure 仍为 `UNVERIFIED`。当前仓库仍没有独立 `Y35A probe evidence producer` workflow/job。
 - 本轮收紧 probe consumer verifier：probe 身份仅由 Actions API 绑定，不再要求 contract 自引用 probe artifact digest；regular/clear/baseline/candidate/final 必须非空并带字节数；probe bundle 中未被 contract 或 `SHA256SUMS` allowlist 声明的文件会失败。提交 `7ca7607ce31dd41541b3198434162108600273cc` 已由 `UniXNU validation` run `47260079849` 的 `host-validation` 成功验证，包含 focused verifier tests。
-- 提交 `06ac3aeb2341cd537cd6226c8c966bb1b7004046` 新增 12 个 probe contract fail-closed 负例，覆盖捕获哈希/大小、重复路径、缺失文件、符号链接、record-map 对齐、合同哈希绑定、离线运行约束、verdict 天花板、过期 artifact、失败 producer、错误 workflow/job 和畸形 `SHA256SUMS`；后续状态同步提交 `151d2427a86ae341467bf14c1d4a7ee0464fbfae` 已由 exact-SHA host-validation run `47274375541` 成功验证。这些测试不产生 producer、probe、runtime 或设备证据。
+- 提交 `06ac3aeb2341cd537cd6226c8c966bb1b7004046` 新增 12 个 probe contract fail-closed 负例，覆盖捕获哈希/大小、重复路径、缺失文件、符号链接、record-map 对齐、合同哈希绑定、离线运行约束、verdict 天花板、过期 artifact、失败 producer、错误 workflow/job 和畸形 `SHA256SUMS`；后续状态同步提交 `040ff828f06441c5f982f75959a09afc66931424` 已由 exact-SHA host-validation run `47277931308` 成功验证。这些测试不产生 producer、probe、runtime 或设备证据。
 - 只读参考检索在 lk2nd、Linux MSM8916、DarwinBoot 和 XNU iOS 12 快照中未找到 `Y35A`、`PD1502` 或 `msm8916-vivo-pd1502` 专属命中。参考仅支持通用 SDCC1→SDCC2、MBR→GPT backup、fastboot RAM handoff 和 XNU imageboot/root selection，不能升级为 Y35A wiring、root fallback 或 runtime 证据。
 - 在 probe、runtime、root selection、card binding 和 eMMC fallback closure 完成前，仍禁止生成 RUN-PLAN/G0、执行设备动作或写 GPT/分区/RPMB/eFuse/QFPROM；`device_run_allowed=false`。
