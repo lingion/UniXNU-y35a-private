@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-04T03:23:47Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-04T03:35:50Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
 ## 当前阶段：同 SHA native/package 离线闭包已确认，probe/runtime/device closure 待闭合
 
@@ -42,6 +42,6 @@
 - 控制证据合同已收紧：positive/negative 必须绑定唯一文件、字节数、SHA-256 与 `SHA256SUMS`。但仓库仍没有独立的 `Y35A probe evidence producer` workflow/job；现有 `y35a-probe.yml` 只能消费并验证 producer 产物，不能改名自证。
 - 保留 native artifact `15789330308`、package artifact `15790970120` 及其配套 root/system artifacts 作为当前 exact-SHA 的离线 build/package/hash 证据；不要把它们解释为 probe、运行时、根选择或设备证据。
 - 只有在存在真实、证据支持的 producer（离线输入或专用 physical runner）后，才可在新的 exact-SHA 候选上闭合 regular/clear probe、正对照、负对照、manifest 和 kernel/package SHA；当前 probe closure 仍为 `UNVERIFIED`。当前仓库仍没有独立 `Y35A probe evidence producer` workflow/job。
-- 本轮收紧 probe consumer verifier：probe 身份仅由 Actions API 绑定，不再要求 contract 自引用 probe artifact digest；regular/clear/baseline/candidate/final 必须非空并带字节数；probe bundle 中未被 contract 或 `SHA256SUMS` allowlist 声明的文件会失败。该修改尚未获得 Actions 验证。
+- 本轮收紧 probe consumer verifier：probe 身份仅由 Actions API 绑定，不再要求 contract 自引用 probe artifact digest；regular/clear/baseline/candidate/final 必须非空并带字节数；probe bundle 中未被 contract 或 `SHA256SUMS` allowlist 声明的文件会失败。提交 `7ca7607ce31dd41541b3198434162108600273cc` 已由 `UniXNU validation` run `47260079849` 的 `host-validation` 成功验证，包含 focused verifier tests。
 - 只读参考检索在 lk2nd、Linux MSM8916、DarwinBoot 和 XNU iOS 12 快照中未找到 `Y35A`、`PD1502` 或 `msm8916-vivo-pd1502` 专属命中。参考仅支持通用 SDCC1→SDCC2、MBR→GPT backup、fastboot RAM handoff 和 XNU imageboot/root selection，不能升级为 Y35A wiring、root fallback 或 runtime 证据。
 - 在 probe、runtime、root selection、card binding 和 eMMC fallback closure 完成前，仍禁止生成 RUN-PLAN/G0、执行设备动作或写 GPT/分区/RPMB/eFuse/QFPROM；`device_run_allowed=false`。
