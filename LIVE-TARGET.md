@@ -1,14 +1,18 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-04T00:01:09Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-04T01:12:31Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
-## 当前阶段：同 SHA R208 storage producer 已绑定，完整 native/package/probe closure 待闭合
+## 当前阶段：同 SHA native/package 离线闭包已确认，probe/runtime/device closure 待闭合
 
 - 用户已明确授权统一负责 push 和后续推进；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
 - GitHub Actions 仍是正式 build/link/package/probe/hash 证据来源；本机结果不得自动提升为 CI 或 runtime 证据。
+- Native build run `47233963828` 在 exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a` 成功；kernel artifact `15789330308`，kernel API digest `sha256:19a419cb5e3e6e07ea8e985c802f583c51a5a11ff0ff619119f63871203c0c8d`，kernel payload SHA `b33fc6e6408d791de5a20243cd9fedc308a50eb292687a2b3cbc8299d66744b7`。静态验证通过，缺失 driver symbols 为零；这仍不是 runtime 或设备证据。
+- Package run `47237776016` 在同一 native 输入上成功完成 `validate` 与 `package`；RAM artifact `15790970120` digest `sha256:7d07d70c8efacb54c6b65379a006734748bb8c352c34da0fe73017fa2a3e56d3`，root-tree artifact `15791075125` digest `sha256:c3b34b16101493e5ba4e5596d94850db031c5730e09911599a5131d90bf95170`，system-root artifact `15791075103` digest `sha256:4ad85d8ab2d185a3b58f85a9cb96fd845034bf962004deb25f65286db4f48f27`，`y35a-root-tree-47237776016` artifact `15789788407` digest `sha256:ec98cc2b51fe5a26d85ce515397644db9f343886715d8a1037849ac3a4a722ee`。`SHA256SUMS` 独立执行并全部通过，`boot3.img` SHA `67c2b185dbc54bac47a40c161db5ebe4154700684075ffa07656dd9aba793117`。
+- 当前候选为 `launchd-diagnostic-ramboot`，package status 为 `offline-package-complete`；`device_boot=not-run`、`device_run_allowed=false`、`runtime_qualified=false`、`springboard_included=false`、`touch_runtime_validated=false`。root selection 为 `ramdisk-diagnostic` / `rd=md0`，runtime selection `unverified`；manifest 明确为 offline-built experimental image，未经过设备启动验证。
+- 本轮文档同步前 HEAD `e21ca090276442f5124b4bcf91a2722f0f6eb396` 与远端一致；临时分支 `ci/package-native-47233963828` 指向 native exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a`，保留用于 Actions 证据链。
 - R208 TF validation run `47228600985` 在 exact SHA `903cc46cd611d8c997aa9772a3cc550773b0e58b` 成功；storage artifact `15785771054`，名称 `r208-native-storage-drivers-47228600985`，zip digest `sha256:1b5c25dfc36d70d54bdd77d43337a733699acc94be8612215d3eff18a20e5540`，大小 `426938` bytes，`driver-bundle.json` SHA `fe8449edd9966dbaf93a8e2c24afcb9260851ad4b42d50811ac56ffebc55a8a4`。
 - Fresh R208 bundle preserves the prior archive/object/source payload hashes and updates both compile-report and driver-manifest hashes; `ci/native-build-manifest.r208-fallback-v3.json` now binds the run, artifact, exact producer provenance, and all nested driver provenance.
-- This is a storage-driver producer only. No complete native kernel producer, package producer, or independent Y35A probe producer exists for this SHA; native dispatch is the next offline CI action, not device evidence.
+- This R208 artifact remains a storage-driver producer only. The exact-SHA native and package closures are recorded above; no independent Y35A probe producer exists, and none of these offline artifacts is runtime or device evidence.
 - Push commit `856d485206618d898a968a7e90170cee840a919d` 已由 `UniXNU validation` run `47199580842` 在 exact SHA 上完成；唯一 job `host-validation` 成功。该 push 没有触发新的 package 或 probe producer run。
 - Current HEAD `350f2b0f64e8a578e500fb8fcc206a9258f79faf` equals `origin/codex/unixnu-ci-package-v2`; `UniXNU validation` run `47222564326` completed successfully with `host-validation` success. This documentation sync also triggered no native, package, R208 producer, or probe producer run.
 - Remote read-only audit at `2026-12-03T22:39:32Z` found zero registered Actions runners, no open PR, and no independent `Y35A probe evidence producer` workflow/job. The latest package artifact remains `15730791663`, bound to older source SHA `44125c04412f6af8fc2ee827dfbae70ccf443240`.
@@ -35,6 +39,6 @@
 
 - 保留 artifact `15730791663` 作为离线 package/hash closure 证据；不要把它解释为 probe、运行时、根选择或设备证据。
 - 控制证据合同已收紧：positive/negative 必须绑定唯一文件、字节数、SHA-256 与 `SHA256SUMS`。但仓库仍没有独立的 `Y35A probe evidence producer` workflow/job；现有 `y35a-probe.yml` 只能消费并验证 producer 产物，不能改名自证。
-- Native build run `47233963828` 已在 commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a` 派发，source ref 为 `494ffe1c29d37ca720c37328feb83069c9641b67`，`execute=true`，driver run/artifact 为 `47228600985` / `r208-native-storage-drivers-47228600985`；当前状态 `queued`。
-- 只有在存在真实、证据支持的 producer（离线输入或专用 physical runner）后，才可在新的 exact-SHA 候选上闭合 regular/clear probe、正对照、负对照、manifest 和 kernel/package SHA；当前 probe closure 仍为 `UNVERIFIED`。
+- 保留 native artifact `15789330308`、package artifact `15790970120` 及其配套 root/system artifacts 作为当前 exact-SHA 的离线 build/package/hash 证据；不要把它们解释为 probe、运行时、根选择或设备证据。
+- 只有在存在真实、证据支持的 producer（离线输入或专用 physical runner）后，才可在新的 exact-SHA 候选上闭合 regular/clear probe、正对照、负对照、manifest 和 kernel/package SHA；当前 probe closure 仍为 `UNVERIFIED`。当前仓库仍没有独立 `Y35A probe evidence producer` workflow/job。
 - 在 probe、runtime、root selection、card binding 和 eMMC fallback closure 完成前，仍禁止生成 RUN-PLAN/G0、执行设备动作或写 GPT/分区/RPMB/eFuse/QFPROM；`device_run_allowed=false`。
