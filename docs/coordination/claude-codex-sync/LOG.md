@@ -4735,3 +4735,60 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Documentation commit `08456980c09483f76b7a97bf0f588101a62fafc9` was pushed to `origin/codex/unixnu-ci-package-v2`; `git ls-remote` resolved the branch to that SHA. A hosting API read returned a transient EOF, so the Git mirror is the authoritative remote check for this push.
 - `UniXNU validation` run `47270179395` completed `success` on the exact SHA; its only `host-validation` job `144830589725` completed `success`.
 - No qualification state changed: the producer, probe, runtime, root-selection, card-binding and eMMC-fallback gates remain unresolved; `device_run_allowed=false` and D1/D2/D3 remain `NOT_MET`.
+
+
+## 2026-12-04T08:28:00Z — same-SHA native build completed; package chain dispatched
+
+- Native build run `47294822770` completed `success` on exact branch `codex/unixnu-ci-package-v2` and exact SHA `39d0af69642f098d5996d78c4cfd080d2d979402`; `native-build` job `144911688091` completed `success` with `Run native build` and artifact contract upload steps green.
+- Artifact API records for run `47294822770`: kernel artifact `15822251243` named `unixnu-kernel-47294822770`, unexpired, digest `sha256:ab5447b795eb43df7e7363b68f0b90027d7da9470a80e782ccd915295f31d0b7`; build artifact `15822590610`; linked-candidate artifact `15822405943`; link-diagnostics artifact `15821114395`. These are offline build artifacts only, not probe/runtime/device evidence.
+- The package workflow was dispatched on branch `codex/unixnu-ci-package-v2` with `native_run_id=47294822770`, `native_head_branch=codex/unixnu-ci-package-v2`, `native_head_sha=39d0af69642f098d5996d78c4cfd080d2d979402`, `native_artifact_id=15822251243`, `native_artifact_digest=sha256:ab5447b795eb43df7e7363b68f0b90027d7da9470a80e782ccd915295f31d0b7`, and `native_manifest_path=ci/native-build-manifest.r208-fallback-v3.json`.
+- Package run `47297694341` is in progress at the same exact SHA. No qualification state changed: probe/runtime/root-selection/card-binding/eMMC-fallback remain unresolved, `.device.lock` and RUN-PLAN/G0 are absent, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
+
+
+## 2026-12-04T08:41:00Z — same-SHA package completed; offline APFS chain dispatched
+
+- Package run `47297694341` completed `success` on exact branch `codex/unixnu-ci-package-v2` and exact SHA `39d0af69642f098d5996d78c4cfd080d2d979402`; `validate` job `144921210452` and `package` job `144921475542` completed `success`.
+- Artifact API records for run `47297694341`: `15822549701` `y35a-ramboot-47297694341` digest `sha256:82b4639dec8a71ef133a2a4cd819fd315050a2c4b0eebfcfa0780cef48a5fa42`; `15823366896` `y35a-ios12-system-root-47297694341` digest `sha256:4126b473610ba7ba0370a89bbad25e6c40eb3cd0dbae34b3e94af7025f2ff5d6`; `15822982441` `y35a-root-tree-47297694341` digest `sha256:4b40a3979e1fe5acf93de87d71437228b70448dca51513bcbf050a6474a527a5`; `15823371938` `root-tree.tar` digest `sha256:f3fd8f4388b989d8689a1ba214c7eccdb9586c6b9a324798bf4dc65449f1991d`; all unexpired at query time.
+- TF/APFS intermediate dispatch was accepted with `root_tree_run_id=47297694341` and `stock_boot_path=evidence/y35a-20261102/stock-boot.img`; run `47299173165` is in progress with `tf-apfs-intermediate` active.
+- Data APFS seed dispatch was accepted with `system_data_seed_only=true`, `system_root_run_id=47297694341`, artifact `15823366896`, and digest `sha256:4126b473610ba7ba0370a89bbad25e6c40eb3cd0dbae34b3e94af7025f2ff5d6`; run `47299487735` was pending at first check. A System-root APFS-control dispatch attempt hit transient hosting EOF twice and is not yet evidenced as created.
+- No qualification state changed: these are offline packaging/image artifacts only. Probe/runtime/root-selection/card-binding/eMMC-fallback remain unresolved, `.device.lock` and RUN-PLAN/G0 are absent, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
+
+
+## 2026-12-04T08:44:00Z — TF/APFS intermediate completed; prelink diagnostic dispatched
+
+- TF/APFS run `47299173165` completed `success` on exact branch `codex/unixnu-ci-package-v2` and exact SHA `39d0af69642f098d5996d78c4cfd080d2d979402`; `validate` job `144926104837` and `tf-apfs-intermediate` job `144926471335` completed `success`.
+- Artifact API record for run `47299173165`: `15822334874` `y35a-tf-apfs-intermediate-47299173165`, unexpired, digest `sha256:c1eeb0bc0b54394d2c385fea60040f14369da0edf4e50a39c060ff6e25b995dc`, bound to the same branch and SHA.
+- Prelink diagnostic dispatch was accepted with `native_manifest_path=prelink-diagnostic`, native run `47294822770`, artifact `15822251243`, digest `sha256:ab5447b795eb43df7e7363b68f0b90027d7da9470a80e782ccd915295f31d0b7`, branch `codex/unixnu-ci-package-v2`, and SHA `39d0af69642f098d5996d78c4cfd080d2d979402`; run `47299982453` is in progress.
+- Data APFS seed run `47299487735` remains in progress. A System-root APFS-control dispatch has not been evidenced because both CLI and REST dispatch attempts hit transient hosting EOF.
+- No qualification state changed: TF/APFS is `intermediate` offline evidence only. Probe/runtime/root-selection/card-binding/eMMC-fallback remain unresolved, `.device.lock` and RUN-PLAN/G0 are absent, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
+
+
+## 2026-12-04T08:51:00Z — prelink diagnostic completed; external-root and APFS controls in progress
+
+- Prelink diagnostic run `47299982453` completed `success` on exact branch `codex/unixnu-ci-package-v2` and exact SHA `39d0af69642f098d5996d78c4cfd080d2d979402`; `validate` job `144928817232` and `prelink-diagnostic` job `144929232326` completed `success`.
+- Artifact API record for run `47299982453`: `15823826473` `y35a-prelink-diagnostic-47299982453`, unexpired, digest `sha256:9938b15f408f5a136be05d04d821ef37aa5063bb6cbf75da7f78363b929ebd08`, bound to the same branch and SHA.
+- External-root diagnostic bundle dispatch was accepted with native run `47294822770`, native artifact `15822251243`, TF/APFS run `47299173165`, TF/APFS artifact `15822334874` digest `sha256:c1eeb0bc0b54394d2c385fea60040f14369da0edf4e50a39c060ff6e25b995dc`, TF/APFS head SHA `39d0af69642f098d5996d78c4cfd080d2d979402`, and prelink run `47299982453`; run `47301083272` is in progress.
+- System-root APFS-control dispatch was accepted after retry with system root run `47297694341`, artifact `15823366896`, digest `sha256:4126b473610ba7ba0370a89bbad25e6c40eb3cd0dbae34b3e94af7025f2ff5d6`; run `47300507790` was pending at first check.
+- Data APFS seed run `47299487735` remains in progress. All of these are offline artifacts only; probe/runtime/root-selection/card-binding/eMMC-fallback remain unresolved, `.device.lock` and RUN-PLAN/G0 are absent, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
+
+
+## 2026-12-04T08:55:00Z — Data APFS seed completed
+
+- Data APFS seed run `47299487735` completed `success` on exact branch `codex/unixnu-ci-package-v2` and exact SHA `39d0af69642f098d5996d78c4cfd080d2d979402`; `validate` job `144928042858` and `data-apfs-seed` job `144928385929` completed `success`.
+- Artifact API record for run `47299487735`: `15822829857` `y35a-ios12-data-seed-47299487735`, unexpired, digest `sha256:eaad39e8bcc2db0b04beea3639020b852d0a21a2c29d15790dce257bf9e7b8ac`, bound to the same branch and SHA.
+- The job log records `y35a-ios12-data-seed.sparseimage`, its JSON report, binding JSON, and tree metadata as `OK` under `SHA256SUMS`; this remains a private/var Data seed only, with no System/Data mount, Y35A boot, runtime, probe, or device qualification.
+- No qualification state changed: `.device.lock` and RUN-PLAN/G0 are absent, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
+
+
+## 2026-12-04T08:56:00Z — prelinked external-root diagnostic bundle completed
+
+- External-root diagnostic bundle run `47301083272` completed `success` on exact branch `codex/unixnu-ci-package-v2` and exact SHA `39d0af69642f098d5996d78c4cfd080d2d979402`; its `package` job consumed the exact native kernel, TF/APFS intermediate, source RAM package, and prelink diagnostic inputs.
+- Artifact API record for run `47301083272`: `15823942587` `y35a-tf-root-diagnostic-47301083272`, unexpired, digest `sha256:ee059b6643931651378d0bca3f1348a979911019efe8b850ea9686b6f72885e3`, bound to the same branch and SHA.
+- This is an offline prelinked external-root diagnostic bundle only. It does not establish bootability, runtime qualification, root selection, card binding, eMMC fallback, probe closure, or device permission. `.device.lock` and RUN-PLAN/G0 are absent, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
+
+
+## 2026-12-04T09:57:00Z — derived-QCDT offline control dispatched while System control runs
+
+- TF/APFS offline-control dispatch was accepted with package run `47297694341`, package artifact `15822549701` digest `sha256:82b4639dec8a71ef133a2a4cd819fd315050a2c4b0eebfcfa0780cef48a5fa42`, root-tree artifact `15823371938` digest `sha256:f3fd8f4388b989d8689a1ba214c7eccdb9586c6b9a324798bf4dc65449f1991d`; run `47311155158` was pending at first check.
+- System-root APFS-control run `47300507790` remains in progress in `Build full-System GPT/APFS offline control`. This is a long macOS image/metadata copy-and-rescan path; no failure conclusion exists yet.
+- No qualification state changed: offline controls are non-bootable diagnostic artifacts. Probe/runtime/root-selection/card-binding/eMMC-fallback remain unresolved, `.device.lock` and RUN-PLAN/G0 are absent, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
