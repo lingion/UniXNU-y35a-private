@@ -224,6 +224,33 @@ class CombinedApfsContractTest(unittest.TestCase):
         self.assertEqual(normalized["entry_count"], 2)
         self.assertNotEqual(normalized["tree_sha256"], "stale")
 
+    def test_live_store_partition_derives_host_from_store_not_attach_snapshot(self):
+        source = (ROOT / "scripts/ci/build_y35a_combined_apfs.py").read_text()
+        self.assertIn("def _live_store_partition_for_container(", source)
+        self.assertIn("store_partition = _live_store_partition_for_container(after_container)", source)
+        self.assertNotIn("store_partition = _store_partition_from_container(whole_id, after_container)", source)
+        self.assertIn('whole_id = re.fullmatch(r"(disk[0-9]+)s[0-9]+", store_partition).group(1)', source)
+
+    def test_live_store_partition_rejects_renumbered_multi_store(self):
+        container = {
+            "PhysicalStores": [
+                {"DeviceIdentifier": "disk2s2"},
+                {"DeviceIdentifier": "disk9s1"},
+            ]
+        }
+        with self.assertRaisesRegex(ValueError, "do not identify one GPT partition"):
+            MODULE._live_store_partition_for_container(container)
+
+    def test_live_store_partition_rejects_non_partition_store(self):
+        container = {"PhysicalStores": [{"DeviceIdentifier": "disk2"}]}
+        with self.assertRaisesRegex(ValueError, "do not identify one GPT partition"):
+            MODULE._live_store_partition_for_container(container)
+
+    def test_builder_replaces_stale_attach_identifier_for_cleanup(self):
+        source = (ROOT / "scripts/ci/build_y35a_combined_apfs.py").read_text()
+        self.assertIn("attached_devices[attached_devices.index(system_whole_device)] = whole", source)
+        self.assertIn("system_whole_device = whole", source)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -353,6 +353,45 @@ def _store_partition_from_container(whole: str, container: dict) -> str:
     return matches[0]
 
 
+def _live_store_partition_for_container(container: dict) -> str:
+    """Resolve the single GPT physical store of an APFS container.
+
+    ``diskutil apfs resizeContainer`` re-synthesizes the APFS container and can
+    renumber the GPT backing disk of an attached image, so the device identifier
+    captured at initial ``hdiutil attach`` time cannot be trusted after resizing.
+    Instead derive the host GPT disk from the live physical-store identifier
+    (``diskNsM`` -> ``diskN``) and prove that host really is a GPT whole disk.
+    The container itself was already resolved through the pinned System volume
+    UUID, so the store identity is bound to the exact attached input image.
+    """
+    stores = sorted({
+        item.get("DeviceIdentifier")
+        for item in container.get("PhysicalStores", [])
+        if isinstance(item, dict) and isinstance(item.get("DeviceIdentifier"), str)
+    })
+    hosts = sorted({
+        match.group(1)
+        for store in stores
+        for match in [re.fullmatch(r"(disk[0-9]+)s[0-9]+", store)]
+        if match
+    })
+    if len(stores) != 1 or len(hosts) != 1:
+        raise ValueError(f"APFS physical stores do not identify one GPT partition: {stores!r}")
+    host = hosts[0]
+    try:
+        info = plistlib.loads(run_checked(
+            ["diskutil", "info", "-plist", f"/dev/{host}"], text=False,
+        ).stdout)
+    except Exception as exc:  # pragma: no cover - defensive, runner specific
+        raise ValueError(f"cannot inspect APFS physical-store host disk {host}: {exc}") from exc
+    content = info.get("Content") or info.get("PartitionMapContent") or ""
+    if content != "GUID_partition_scheme":
+        raise ValueError(
+            f"APFS physical-store host {host} is not a GPT whole disk: content={content!r}"
+        )
+    return stores[0]
+
+
 def _attached_whole_device(output: bytes) -> str:
     entities = plistlib.loads(output).get("system-entities", [])
     for item in entities:
@@ -731,7 +770,22 @@ def build_combined_image(system_image: Path, system_report_path: Path,
         after_container, _ = _find_container_for_volume(
             after_listing, system_volume.get("APFSVolumeUUID"), normalized["system_volume_name"],
         )
-        store_partition = _store_partition_from_container(whole_id, after_container)
+        # ``resizeContainer`` re-synthesizes the APFS container and can renumber
+        # the GPT backing disk of the attached image, so the whole-disk
+        # identifier captured at initial attach time is no longer authoritative
+        # here. Resolve the live physical store and derive the authoritative
+        # whole-disk identity from it.
+        store_partition = _live_store_partition_for_container(after_container)
+        whole_id = re.fullmatch(r"(disk[0-9]+)s[0-9]+", store_partition).group(1)
+        whole = f"/dev/{whole_id}"
+        # Keep the detach bookkeeping aligned with the live backing disk: the
+        # initial attach identifier may be stale after the container resize, and
+        # detaching a stale identifier would fail the checked cleanup path.
+        if system_whole_device in attached_devices and system_whole_device != whole:
+            attached_devices[attached_devices.index(system_whole_device)] = whole
+            system_whole_device = whole
+        elif whole not in attached_devices:
+            attached_devices.append(whole)
         shared_relation = validate_shared_apfs_container(
             before, after_container,
             system_uuid=system_volume.get("APFSVolumeUUID"),
