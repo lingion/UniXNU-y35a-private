@@ -1588,3 +1588,12 @@
 - 正确做法：物理 store 及其 GPT 宿主盘必须从 resize/addVolume 之后的实时 APFS container listing 解析（`diskNsM` → `diskN`），并验证宿主确为 GPT 整盘；detach 记账也要同步到实时盘号。任何依赖 macOS disk 编号跨 hdiutil/diskutil 操作保持不变的假设都必须消除。
 - 证据：run `47322591254` job `145005893103` 日志 traceback；修复 commit `901024a95edf15882530cefe3366d3c9caa3733a` 的 `_live_store_partition_for_container`；回归测试 `tests/test_y35a_combined_apfs.py` 14/14。
 - 下一次触发：任何在 macOS runner 上依次执行 attach → resizeContainer/addVolume → 再引用盘号的镜像构建脚本，必须先核对盘号是否仍然有效，或直接从实时 listing 推导。
+
+## L-2026-12-04-04 Offline verifier hardening must bind API metadata, not producer self-report
+
+- 现象：probe contract 硬化子代理新增 freshness/`run_attempt`/`event` 检查，33/33 本地测试通过，但主线程复核拒绝合并。
+- 根因：两个独立缺陷。(1) 检查读取合同文件内的 `run.created_at`、`producer_run.*`（生产者自报字段），而权威 Actions API run JSON 从未传入 `validate_contract`；自报的 freshness/attempt 绑定没有防伪造价值，`run_attempt == 1` 还会误拒合法的消费端重跑。(2) record_map 派生检查硬性要求 `package.manifest.probe_record_map.args_physical/carrier_offset`，但全仓没有任何 package builder 生成该字段——它只存在于子代理自己新写的测试 fixture 里，导致 verifier 对所有真实合同一律 fail-closed。
+- 影响：改动未合并，已 `git checkout --` 撤销；verifier 与测试回到 HEAD 原状。未影响任何 CI、probe、runtime 或设备资格。
+- 正确做法：离线 verifier 硬化必须绑定权威 Actions API metadata（由 `validate()` 显式传入合同校验器），绝不绑定生产者自报字段；不得硬性要求任何 producer 未实际生成的 manifest 字段。新增必填字段前必须先确认至少一个真实 producer 已经发出该字段，否则 verifier 会把所有真实证据误判为无效。
+- 证据：`scripts/ci/verify_y35a_probe_contract.py` 复核 diff；`rg probe_record_map scripts/ci/build_y35a*.py scripts/y35a/*.py` 零命中；fixture-only 字段见 `tests/test_y35a_probe_contract.py:180,283`。
+- 下一次触发：任何为离线 verifier 新增「必填字段」或「新鲜度/次数绑定」时，先确认该字段有权威来源（API 注入）且至少一个真实 producer 已发出，再写负例。
