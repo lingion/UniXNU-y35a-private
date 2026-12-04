@@ -4625,3 +4625,12 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Documentation lesson commit `350f2b0f64e8a578e500fb8fcc206a9258f79faf` is the current local and remote branch head.
 - `UniXNU validation` run `47222564326` completed `success` on that exact SHA; its only job, `host-validation`, completed `success`. No native, package, R208 producer, or probe producer run was triggered.
 - The lesson commit does not alter any package, probe, runtime, or device evidence. Keep `device_run_allowed=false`, D1/D2/D3 `NOT_MET`, and the producer blocker unchanged.
+
+## 2026-12-04T00:01:09Z — exact-SHA R208 storage producer bound
+
+- R208 TF validation run `47228600985` completed `success` on exact HEAD `903cc46cd611d8c997aa9772a3cc550773b0e58b`. The `source-hash-audit` job and the offline producer job both passed.
+- The resulting storage artifact is `15785771054`, named `r208-native-storage-drivers-47228600985`, with zip digest `sha256:1b5c25dfc36d70d54bdd77d43337a733699acc94be8612215d3eff18a20e5540` and size `426938` bytes.
+- The artifact's `driver-bundle.json` was read back from `/tmp/r208-current-47228600985/` and hashes to `fe8449edd9966dbaf93a8e2c24afcb9260851ad4b42d50811ac56ffebc55a8a4`; this is the exact value required by the native manifest's `bundle_manifest_sha256` field.
+- The unified archive and linked object/source payload hashes match the previously pinned values. Fresh compile-report and driver-manifest hashes were updated for both `QcomSdcard` and `QcomSdcc`; all three CI provenance records now bind run `47228600985`, artifact `15785771054`, and exact SHA `903cc46cd611d8c997aa9772a3cc550773b0e58b`.
+- Decision: `ci/native-build-manifest.r208-fallback-v3.json` is now bound to the fresh same-SHA storage producer. This does not provide a complete native kernel, package, probe, runtime, root-selection, card-binding, or eMMC result. Keep `device_run_allowed=false`, D1/D2/D3 `NOT_MET`, probe closure `UNVERIFIED`, and do not create RUN-PLAN/G0.
+- Next action: after focused commit and push, dispatch the exact-SHA `UniXNU native build` with source ref `494ffe1c29d37ca720c37328feb83069c9641b67`, `execute=true`, and the fresh R208 run/artifact values. Bind package only after same-SHA kernel evidence succeeds.

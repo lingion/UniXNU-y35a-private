@@ -1,11 +1,14 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-03T23:07:14Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-04T00:01:09Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
-## 当前阶段：同 SHA external-root consumer 已完成，离线 package/hash closure 已确认，probe/runtime closure 待闭合
+## 当前阶段：同 SHA R208 storage producer 已绑定，完整 native/package/probe closure 待闭合
 
 - 用户已明确授权统一负责 push 和后续推进；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
 - GitHub Actions 仍是正式 build/link/package/probe/hash 证据来源；本机结果不得自动提升为 CI 或 runtime 证据。
+- R208 TF validation run `47228600985` 在 exact SHA `903cc46cd611d8c997aa9772a3cc550773b0e58b` 成功；storage artifact `15785771054`，名称 `r208-native-storage-drivers-47228600985`，zip digest `sha256:1b5c25dfc36d70d54bdd77d43337a733699acc94be8612215d3eff18a20e5540`，大小 `426938` bytes，`driver-bundle.json` SHA `fe8449edd9966dbaf93a8e2c24afcb9260851ad4b42d50811ac56ffebc55a8a4`。
+- Fresh R208 bundle preserves the prior archive/object/source payload hashes and updates both compile-report and driver-manifest hashes; `ci/native-build-manifest.r208-fallback-v3.json` now binds the run, artifact, exact producer provenance, and all nested driver provenance.
+- This is a storage-driver producer only. No complete native kernel producer, package producer, or independent Y35A probe producer exists for this SHA; native dispatch is the next offline CI action, not device evidence.
 - Push commit `856d485206618d898a968a7e90170cee840a919d` 已由 `UniXNU validation` run `47199580842` 在 exact SHA 上完成；唯一 job `host-validation` 成功。该 push 没有触发新的 package 或 probe producer run。
 - Current HEAD `350f2b0f64e8a578e500fb8fcc206a9258f79faf` equals `origin/codex/unixnu-ci-package-v2`; `UniXNU validation` run `47222564326` completed successfully with `host-validation` success. This documentation sync also triggered no native, package, R208 producer, or probe producer run.
 - Remote read-only audit at `2026-12-03T22:39:32Z` found zero registered Actions runners, no open PR, and no independent `Y35A probe evidence producer` workflow/job. The latest package artifact remains `15730791663`, bound to older source SHA `44125c04412f6af8fc2ee827dfbae70ccf443240`.
