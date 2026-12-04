@@ -1,11 +1,11 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-04T07:47:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-04T12:40:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
 
-## 当前阶段：同 SHA native/package 离线闭包已确认，probe/runtime/device closure 待闭合
+## 当前阶段：combined System/Data APFS 修复验证运行中，probe/runtime/device closure 待闭合
 
 - 用户已明确授权统一负责 push 和后续推进；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
-- 当前 HEAD `25e697b60bac0158baa96a996ed5ec9909ca87bb` 与远端分支一致；`UniXNU validation` run `47285179197` 的 `host-validation` job `144880020420` 在 exact SHA 成功。当前 feature branch 的 `.github/workflows/y35a-probe.yml` 尚未进入 `main`，GitHub Actions registry 对该 workflow 返回 404，因此不能安全 dispatch。
+- 当前 HEAD `267540e437ba0c6b16824b49e2cdc3ad5930b007` 与镜像 origin 及直连 github.com 远端引用一致（2026-12-04T12:33Z `git ls-remote` 双向核实）。此前镜像 push 失败报告实为 stale tracking ref 假象，推送早已落地。当前 feature branch 的 `.github/workflows/y35a-probe.yml` 尚未进入 `main`，GitHub Actions registry 对该 workflow 返回 404，因此不能安全 dispatch。
 - GitHub Actions 仍是正式 build/link/package/probe/hash 证据来源；本机结果不得自动提升为 CI 或 runtime 证据。
 - Native build run `47233963828` 在 exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a` 成功；kernel artifact `15789330308`，kernel API digest `sha256:19a419cb5e3e6e07ea8e985c802f583c51a5a11ff0ff619119f63871203c0c8d`，kernel payload SHA `b33fc6e6408d791de5a20243cd9fedc308a50eb292687a2b3cbc8299d66744b7`。静态验证通过，缺失 driver symbols 为零；这仍不是 runtime 或设备证据。
 - Package run `47237776016` 在同一 native 输入上成功完成 `validate` 与 `package`；RAM artifact `15790970120` digest `sha256:7d07d70c8efacb54c6b65379a006734748bb8c352c34da0fe73017fa2a3e56d3`，root-tree artifact `15791075125` digest `sha256:c3b34b16101493e5ba4e5596d94850db031c5730e09911599a5131d90bf95170`，system-root artifact `15791075103` digest `sha256:4ad85d8ab2d185a3b58f85a9cb96fd845034bf962004deb25f65286db4f48f27`，`y35a-root-tree-47237776016` artifact `15789788407` digest `sha256:ec98cc2b51fe5a26d85ce515397644db9f343886715d8a1037849ac3a4a722ee`。`SHA256SUMS` 独立执行并全部通过，`boot3.img` SHA `67c2b185dbc54bac47a40c161db5ebe4154700684075ffa07656dd9aba793117`。
@@ -38,6 +38,12 @@
 
 ## 下一步
 
+- 当前最高优先级：等待 combined System/Data APFS run `47329695458`（exact SHA `901024a9`，修复后 builder）到终态。监控证据 `/tmp/unixnu-offline-audits/combined-run-47329695458-final.md`。成功后记录 artifact ID/digest 并验证修复有效；失败则按 job 日志和 diagnostics artifact 再修。
+- 同 SHA `39d0af6` 离线链六 run 已独立裁决 CONFIRMED（`/tmp/unixnu-offline-audits/chain-adjudication-20261204.md`）；System control `47300507790` artifact `15833996387`、TF offline control `47311155158` artifact `15834145814` 均成功但均为不可启动离线控制产物。
+- combined 首次尝试 `47322591254` 因 resize 后 APFS 容器重编号失败；修复提交 `901024a95edf15882530cefe3366d3c9caa3733a` 已推送并由 host-validation run `47328106559` 验证。带 native 输入的 dispatch `47328174074` 撞 anti-stale guard 属设计正确行为（kernel 构建 SHA 与当前 SHA 不同即拒绝）。
+- 根选择参考审计已完成（`/tmp/unixnu-offline-audits/root-selection-reference-20261204.md`，纯源码证据）：APFS 根需闭源 APFS kext 发布 `boot-uuid-media`；xnu-ios12 无 SDHCI/MMC 驱动；MSM8916 的 `sdhci-msm-v4` 无任何现有 XNU 驱动绑定；无社区先例。
+- 并行进行中的离线审计：probe producer 可行性（`.audit-probe-workflow.md`/`.audit-producer-contract-design.md` 草稿消费）与 emmc-boot-uuid 参考细化；产出只写入 `/tmp/unixnu-offline-audits/`。
+- 评估是否需要在当前分支 tip SHA 重跑 native build 以走通 combined-root-control 路径；combined 镜像本身已是核心交付物，重跑成本高，需按证据必要性裁决。
 - 保留 artifact `15730791663` 作为离线 package/hash closure 证据；不要把它解释为 probe、运行时、根选择或设备证据。
 - 控制证据合同已收紧：positive/negative 必须绑定唯一文件、字节数、SHA-256 与 `SHA256SUMS`。但仓库仍没有独立的 `Y35A probe evidence producer` workflow/job；现有 `y35a-probe.yml` 只能消费并验证 producer 产物，不能改名自证。
 - 保留 native artifact `15789330308`、package artifact `15790970120` 及其配套 root/system artifacts 作为当前 exact-SHA 的离线 build/package/hash 证据；不要把它们解释为 probe、运行时、根选择或设备证据。
