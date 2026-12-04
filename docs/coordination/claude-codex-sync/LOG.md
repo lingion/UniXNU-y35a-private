@@ -4717,6 +4717,19 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Direct remote checks resolved the branch to the same SHA, found no registered `y35a-probe.yml` workflow on the default branch, no independent Y35A probe producer run or artifact, and zero Actions runners.
 - No qualification state changed: probe/runtime/root-selection/card-binding/eMMC-fallback remain unresolved, `.device.lock` and RUN-PLAN/G0 are absent, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
 
+## 2026-12-04T06:45:00Z — state synchronization push validated
+
+- Documentation commit `921d934f35130895439a66747755ed05e2062867` was pushed to `origin/codex/unixnu-ci-package-v2`; `git ls-remote` resolved the branch to that SHA. It synchronized the authoritative state documents for the prior validation run.
+- `UniXNU validation` run `47283750524` completed `success` on the exact SHA; its `host-validation` job completed `success`.
+- No qualification state changed: probe/runtime/root-selection/card-binding/eMMC-fallback remain unresolved, `.device.lock` and RUN-PLAN/G0 are absent, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
+
+## 2026-12-04T06:56:00Z — manifest hash binding regression push validated
+
+- Test commit `25e697b60bac0158baa96a996ed5ec9909ca87bb` was pushed to `origin/codex/unixnu-ci-package-v2`; `git ls-remote` and `git rev-parse HEAD` both resolve to the same SHA. The pre-existing untracked audit drafts `.audit-probe-workflow.md` and `.audit-producer-contract-design.md` remain excluded.
+- The commit adds two fail-closed regression cases in `tests/test_y35a_probe_contract.py` covering `kernel_sha256` and `boot_image_sha256` manifest mismatch, plus lesson `L-2026-12-04-02` in `docs/sop/LESSONS.md`. The production verifier already enforced both bindings; this closes only the regression-coverage gap and does not change production behavior.
+- `UniXNU validation` run `47285179197` completed `success` on the exact SHA; its `host-validation` job `144880020420` completed `success` with all steps green, including focused verifier tests. Before commit the focused suites ran 27/27 probe-contract, 49/49 package, 17/17 TF root package, 8/8 SD root fallback, and 3/3 TF/eMMC fallback tests.
+- No qualification state changed: the default-branch Actions registry still has no `y35a-probe.yml` workflow (API returns HTTP 404), no independent Y35A probe producer run or artifact exists, Actions runners total `0`, `.device.lock` and RUN-PLAN/G0 are absent, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
+
 ## 2026-12-04T04:56:37Z — final state synchronization push validated
 
 - Documentation commit `08456980c09483f76b7a97bf0f588101a62fafc9` was pushed to `origin/codex/unixnu-ci-package-v2`; `git ls-remote` resolved the branch to that SHA. A hosting API read returned a transient EOF, so the Git mirror is the authoritative remote check for this push.
