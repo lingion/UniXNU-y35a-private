@@ -1597,3 +1597,21 @@
 - 正确做法：离线 verifier 硬化必须绑定权威 Actions API metadata（由 `validate()` 显式传入合同校验器），绝不绑定生产者自报字段；不得硬性要求任何 producer 未实际生成的 manifest 字段。新增必填字段前必须先确认至少一个真实 producer 已经发出该字段，否则 verifier 会把所有真实证据误判为无效。
 - 证据：`scripts/ci/verify_y35a_probe_contract.py` 复核 diff；`rg probe_record_map scripts/ci/build_y35a*.py scripts/y35a/*.py` 零命中；fixture-only 字段见 `tests/test_y35a_probe_contract.py:180,283`。
 - 下一次触发：任何为离线 verifier 新增「必填字段」或「新鲜度/次数绑定」时，先确认该字段有权威来源（API 注入）且至少一个真实 producer 已发出，再写负例。
+
+## L-2026-12-05-01 Overwriting stage word needs a control-flow argument, and the argument has to include sibling entry points
+
+- 现象：exp-03 读回单值 `0x0104`，产出方记录为“四条阶段桩全部执行”。独立裁决判 CONTRADICTED，理由是覆盖写不能证明前三桩执行。主线程复核发现裁决的结论方向对、理由不成立，同时发现一个双方都没说中的问题。
+- 根因：(1) 覆盖写本身不构成反证。对单入口函数做可达性分析即可证明四桩线性必经：从 `_start_first_cpu` 可达 208 条指令，四桩均可达，屏蔽任一桩即令 `msr SCTLR_EL1` 不可达，S4 到 SCTLR 之间五条指令无分支无访存。(2) 真正的漏洞是 `_resume_idle_cpu` 与 `_start_cpu` 两个兄弟入口直接跳到 `common_start`，绕过 S1/S2；单看 `0x0104` 无法区分走的是哪条入口。
+- 影响：如果不分清这两层，会得出“覆盖写无法证明任何顺序”的错误一般结论，从而否定本来可以成立的单入口推理；也可能反过来把 `0x0104` 当成四桩全过的充分证据而高估。
+- 正确做法：阶段桩这类覆盖写见证必须同时给出三段论证。(a) 目标入口内的顺序性与必经性，用可达性分析加“屏蔽单点即目标不可达”的双向断言。(b) 见证区间到下一个可观测点之间无分支、无访存。(c) 明确列出所有兄弟入口，并说明它们能到达哪些桩、不能到达哪些桩；若见证无法区分入口，就必须找另一个已记录的通道（本例是 `0x10018` 记下的入口地址）来定入口。
+- 证据：`evidence/device-runs/Y35A-EXP-20261205-03/verify_exp03_stage_path.py`（SHA `eb675409ed1be83fc1b5cc2ee2af034f1449d88378a8139e186f94cd5fdc34de`）全部断言通过；符号解析确认 `_resume_idle_cpu` `0x250000`、`_start_cpu` `0x25000c`、`start_cpu` `0x250018`、`_start_first_cpu` `0x250058`、`common_start` `0x250270`；参考源 `xnu-ios12` `494ffe1c` 的 `osfmk/arm64/start.s:283-300` 与 `:600-604` 证实这两条是次级/空闲 CPU 入口。
+- 下一次触发：任何“写入固定阶段码再读回最后一个值”的见证设计，评审时必须问三个问题：目标入口是否唯一、区间内是否有旁路分支、见证能否区分兄弟入口。
+
+## L-2026-12-05-02 Disassembly must use the file-to-address mapping from the Mach-O segments, not a guessed base
+
+- 现象：exp-03 第一次反汇编阶段桩时得到乱码，桩地址与预期差了 0x400000 量级，一度误判补丁没有正确落进 `start_first_cpu`。
+- 根因：直接用 `物理地址 = macho_offset + 0xa0004000` 去反汇编，忽略了该 Mach-O 文件偏移 0 对应的是虚拟基址 `0xfffffff007004000`，而物理基址是 `0xa0004000`，两者的差正是 `0x5fffc000`；文件偏移与物理地址的关系只在首段成立，跨段时必须逐段读取 `LC_SEGMENT_64` 的 `vmaddr`/`fileoff`/`filesize`。
+- 影响：浪费一次完整复核轮次；若未纠正，会把正确补丁误判为未链接，进而在错误方向上改代码。
+- 正确做法：反汇编前先解析 `LC_SEGMENT_64`，建立 `offset -> vmaddr` 映射，再按段选择基址。对单段内核可以简化成 `file = vaddr - 0xfffffff007004000`，但必须写进脚本注释并做一次自校验（例如把已知符号 `_start_first_cpu` 的地址和文件偏移对上）。
+- 证据：`entry.bin` 在 `0xda60` 处内嵌 `kernel-packed.macho`，`__start` 位于文件 `0x24e0a0`，其首指令 `b #0xfffffff007254058` 与物理 `0xa02520a0` -> `0xa0254058` 吻合。
+- 下一次触发：任何跨段的 Mach-O 反汇编、符号解析或地址断言，先打印段表并对一个已知符号做锚定校验。
