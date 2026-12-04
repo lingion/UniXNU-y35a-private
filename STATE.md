@@ -1,10 +1,10 @@
 # UniXNU Y35A state
 
-Updated: 2026-12-04T04:56:37Z. User explicitly authorized unified push ownership and continued execution. Active worktree remains `/Users/lingion_k/unixnu-ci-package-worktree`; `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
+Updated: 2026-12-04T05:46:00Z. User explicitly authorized unified push ownership and continued execution. Active worktree remains `/Users/lingion_k/unixnu-ci-package-worktree`; `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
 Goal: iOS 12.4.1 on vivo Y35A to launchd, interactive SpringBoard and driver matrix. No device operation, persistent write, `.device.lock` or RUN-PLAN/G0 exists.
 Repository: PUBLIC by user instruction. GitHub Actions remains the only formal build, link, package and hash evidence source.
 Commits `211c81e2e40499632644b90d19cfcb10d73715f2`, `c00fa49169f68b7156be932cbdb4b109b13d0e8b` and `6a133e33ff2d044b54f9c0897db15d102592164b` are pushed to `origin/codex/unixnu-ci-package-v2`; remote and local SHA match, and host-validation runs `47247119546`, `47248248718` and `47249065298` succeeded. Pre-existing untracked `.audit-probe-workflow.md` and `.audit-producer-contract-design.md` remain excluded.
-Latest HEAD is `06ac3aeb2341cd537cd6226c8c966bb1b7004046`; `UniXNU validation` run `47274081651` completed successfully with `host-validation` success on that exact SHA. The feature-branch probe consumer workflow is not registered on the default branch (`gh workflow view y35a-probe.yml` returns HTTP 404), and no probe producer run or artifact exists.
+Latest HEAD is `151d2427a86ae341467bf14c1d4a7ee0464fbfae`; `UniXNU validation` run `47274375541` completed successfully with `host-validation` job `144844448816` on that exact SHA. The feature-branch probe consumer workflow is not registered on the default branch (`gh workflow view y35a-probe.yml` returns HTTP 404), and no probe producer run or artifact exists.
 Native run `47233963828` succeeded on exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a`; kernel artifact `15789330308`, API digest `sha256:19a419cb5e3e6e07ea8e985c802f583c51a5a11ff0ff619119f63871203c0c8d`, payload SHA `b33fc6e6408d791de5a20243cd9fedc308a50eb292687a2b3cbc8299d66744b7`.
 Native static verification passed with zero missing required driver symbols; this is not runtime or device evidence.
 Package run `47237776016` succeeded through `validate` and `package` on the native candidate.
@@ -19,7 +19,7 @@ Root selection is `ramdisk-diagnostic` / `rd=md0`; runtime selection is `unverif
 R208 storage producer remains bound through run `47228600985`, artifact `15785771054`, zip digest `sha256:1b5c25dfc36d70d54bdd77d43337a733699acc94be8612215d3eff18a20e5540`; it is not a complete native, package, probe or runtime result.
 Probe closure remains `UNVERIFIED`; the repository has no independent `Y35A probe evidence producer` workflow/job. Existing probe workflow is a consumer/adjudicator only.
 The verifier hardening now rejects self-referential probe artifact bindings, empty probe captures, and unbound files in the probe bundle; regular/clear/baseline/candidate/final records carry byte counts. Actions run `47260079849` also passed the focused verifier tests.
-Commit `06ac3aeb2341cd537cd6226c8c966bb1b7004046` adds 12 fail-closed probe-contract regression cases for capture bindings, SHA256SUMS, producer metadata, and offline qualification ceilings; exact-SHA host-validation run `47274081651` passed.
+Commit `06ac3aeb2341cd537cd6226c8c966bb1b7004046` adds 12 fail-closed probe-contract regression cases for capture bindings, SHA256SUMS, producer metadata, and offline qualification ceilings; synchronization commit `151d2427a86ae341467bf14c1d4a7ee0464fbfae` passed exact-SHA host-validation run `47274375541`.
 Reference search found no Y35A/PD1502-specific source in the read-only snapshots; generic MSM8916 fastboot, storage fallback, and XNU imageboot references do not establish board-specific wiring or runtime root selection.
 Do not create RUN-PLAN/G0, operate the device, or write GPT/partitions/RPMB/eFuse/QFPROM before probe, runtime, root-selection, card-binding and eMMC-fallback closure.
 Temporary branch `ci/package-native-47233963828` points to native exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a`; retain it for the Actions evidence chain.
