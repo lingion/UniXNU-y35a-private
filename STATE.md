@@ -1,10 +1,10 @@
 # UniXNU Y35A state
 
-Updated: 2026-12-04T03:35:50Z. User explicitly authorized unified push ownership and continued execution. Active worktree remains `/Users/lingion_k/unixnu-ci-package-worktree`; `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
+Updated: 2026-12-04T04:51:47Z. User explicitly authorized unified push ownership and continued execution. Active worktree remains `/Users/lingion_k/unixnu-ci-package-worktree`; `device_run_allowed=false`; D1/D2/D3 remain `NOT_MET`.
 Goal: iOS 12.4.1 on vivo Y35A to launchd, interactive SpringBoard and driver matrix. No device operation, persistent write, `.device.lock` or RUN-PLAN/G0 exists.
 Repository: PUBLIC by user instruction. GitHub Actions remains the only formal build, link, package and hash evidence source.
 Commits `211c81e2e40499632644b90d19cfcb10d73715f2`, `c00fa49169f68b7156be932cbdb4b109b13d0e8b` and `6a133e33ff2d044b54f9c0897db15d102592164b` are pushed to `origin/codex/unixnu-ci-package-v2`; remote and local SHA match, and host-validation runs `47247119546`, `47248248718` and `47249065298` succeeded. Pre-existing untracked `.audit-probe-workflow.md` and `.audit-producer-contract-design.md` remain excluded.
-Latest HEAD is `8602db1a972e944836203215767026654ccd4e95`; `UniXNU validation` run `47260676842` completed successfully with `host-validation` success on that exact SHA. The feature-branch probe consumer workflow is not registered on the default branch (`gh workflow view y35a-probe.yml` returns HTTP 404), and no probe producer run or artifact exists.
+Latest HEAD is `2e57e14427b888fe326eccce3df38aad6c1af2d7`; `UniXNU validation` run `47269611619` completed successfully with `host-validation` success on that exact SHA. The feature-branch probe consumer workflow is not registered on the default branch (`gh workflow view y35a-probe.yml` returns HTTP 404), and no probe producer run or artifact exists.
 Native run `47233963828` succeeded on exact commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a`; kernel artifact `15789330308`, API digest `sha256:19a419cb5e3e6e07ea8e985c802f583c51a5a11ff0ff619119f63871203c0c8d`, payload SHA `b33fc6e6408d791de5a20243cd9fedc308a50eb292687a2b3cbc8299d66744b7`.
 Native static verification passed with zero missing required driver symbols; this is not runtime or device evidence.
 Package run `47237776016` succeeded through `validate` and `package` on the native candidate.

@@ -4690,3 +4690,9 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - Commit `8602db1a972e944836203215767026654ccd4e95` is the current local and remote tip for `codex/unixnu-ci-package-v2`; the pre-existing untracked audit drafts remain excluded.
 - `UniXNU validation` run `47260676842` completed `success` on the exact SHA; its only `host-validation` job `144799059133` completed `success`.
 - This is state-document synchronization only. The producer, probe, runtime, root-selection, card-binding and eMMC-fallback gates remain unresolved; `device_run_allowed=false` and D1/D2/D3 remain `NOT_MET`.
+
+## 2026-12-04T04:51:47Z — latest state synchronization push validated
+
+- Documentation commit `2e57e14427b888fe326eccce3df38aad6c1af2d7` was pushed to `origin/codex/unixnu-ci-package-v2`; Git and hosting API both resolve the branch to that SHA.
+- `UniXNU validation` run `47269611619` completed `success` on the exact SHA; its only `host-validation` job `144828706980` completed `success`.
+- No qualification state changed: the producer, probe, runtime, root-selection, card-binding and eMMC-fallback gates remain unresolved; `device_run_allowed=false` and D1/D2/D3 remain `NOT_MET`.
