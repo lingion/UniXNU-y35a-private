@@ -1,6 +1,9 @@
 name: Y35A probe evidence producer
 
 on:
+  push:
+    paths:
+      - '.github/workflows/y35a-probe-producer.yml'
   workflow_dispatch:
     inputs:
       stock_boot_path:
@@ -31,17 +34,36 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Resolve push-trigger inputs
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISP_STOCK: ${{ inputs.stock_boot_path }}
+          DISP_EXP: ${{ inputs.experiment_id }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ]; then
+            # push trigger: derive a deterministic experiment id from the
+            # commit short-sha so the artifact is still uniquely bound.
+            SHORT="${GITHUB_SHA:0:8}"
+            echo "stock_boot=evidence/y35a-20261102/stock-boot.img" >> "$GITHUB_OUTPUT"
+            echo "experiment_id=Y35A-EXP-PUSH-${SHORT}" >> "$GITHUB_OUTPUT"
+          else
+            echo "stock_boot=${DISP_STOCK}" >> "$GITHUB_OUTPUT"
+            echo "experiment_id=${DISP_EXP}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Validate inputs and toolchain
         env:
-          STOCK_BOOT_PATH: ${{ inputs.stock_boot_path }}
-          EXPERIMENT_ID: ${{ inputs.experiment_id }}
+          STOCK_BOOT_PATH: ${{ steps.resolve.outputs.stock_boot }}
+          EXPERIMENT_ID: ${{ steps.resolve.outputs.experiment_id }}
         run: |
           set -euo pipefail
           case "$STOCK_BOOT_PATH" in
             /*|*..*) echo "stock boot path must be a safe repository-relative path" >&2; exit 1 ;;
           esac
           test "$STOCK_BOOT_PATH" = "evidence/y35a-20261102/stock-boot.img"
-          [[ "$EXPERIMENT_ID" =~ ^Y35A-EXP-[0-9]{8}-[0-9]{2}$ ]]
+          [[ "$EXPERIMENT_ID" =~ ^Y35A-EXP-([0-9]{8}-[0-9]{2}|PUSH-[0-9a-f]{8})$ ]]
           git ls-files --error-unmatch "$STOCK_BOOT_PATH" > /dev/null
           test -f "$STOCK_BOOT_PATH"
           test ! -L "$STOCK_BOOT_PATH"
@@ -61,8 +83,8 @@ jobs:
 
       - name: Build RAM-only RMI probe image
         env:
-          STOCK_BOOT_PATH: ${{ inputs.stock_boot_path }}
-          EXPERIMENT_ID: ${{ inputs.experiment_id }}
+          STOCK_BOOT_PATH: ${{ steps.resolve.outputs.stock_boot }}
+          EXPERIMENT_ID: ${{ steps.resolve.outputs.experiment_id }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/probe-build"
@@ -77,8 +99,8 @@ jobs:
 
       - name: Hash-bind probe evidence bundle
         env:
-          EXPERIMENT_ID: ${{ inputs.experiment_id }}
-          STOCK_BOOT_PATH: ${{ inputs.stock_boot_path }}
+          EXPERIMENT_ID: ${{ steps.resolve.outputs.experiment_id }}
+          STOCK_BOOT_PATH: ${{ steps.resolve.outputs.stock_boot }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
