@@ -4697,6 +4697,13 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - `UniXNU validation` run `47269611619` completed `success` on the exact SHA; its only `host-validation` job `144828706980` completed `success`.
 - No qualification state changed: the producer, probe, runtime, root-selection, card-binding and eMMC-fallback gates remain unresolved; `device_run_allowed=false` and D1/D2/D3 remain `NOT_MET`.
 
+## 2026-12-04T05:28:34Z — probe contract negative coverage push validated
+
+- Test commit `06ac3aeb2341cd537cd6226c8c966bb1b7004046` was pushed to `origin/codex/unixnu-ci-package-v2`; only `tests/test_y35a_probe_contract.py` changed, and the pre-existing untracked audit drafts remained excluded.
+- The commit adds 12 fail-closed regression cases for capture hash/size, duplicate/missing/symlink paths, record-map alignment, contract `SHA256SUMS` binding, offline run ceilings, verdict ceiling, expired artifacts, failed producer jobs, wrong workflow/job metadata, and malformed `SHA256SUMS`.
+- `UniXNU validation` run `47274081651` completed `success` on the exact SHA; its `host-validation` job passed. Focused probe tests ran 25/25 and the R208 TF/APFS contract tests ran 21/21 before commit.
+- No qualification state changed: no producer workflow or artifact exists; probe/runtime/root-selection/card-binding/eMMC-fallback remain unresolved, `device_run_allowed=false`, and D1/D2/D3 remain `NOT_MET`.
+
 ## 2026-12-04T04:56:37Z — final state synchronization push validated
 
 - Documentation commit `08456980c09483f76b7a97bf0f588101a62fafc9` was pushed to `origin/codex/unixnu-ci-package-v2`; `git ls-remote` resolved the branch to that SHA. A hosting API read returned a transient EOF, so the Git mirror is the authoritative remote check for this push.
