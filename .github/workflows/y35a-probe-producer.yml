@@ -67,16 +67,27 @@ jobs:
           git ls-files --error-unmatch "$STOCK_BOOT_PATH" > /dev/null
           test -f "$STOCK_BOOT_PATH"
           test ! -L "$STOCK_BOOT_PATH"
+          # The ubuntu image does not guarantee a clang/lld bare-metal
+          # toolchain. Install the exact packages the freestanding aarch64
+          # compile needs rather than relying on whatever is preinstalled.
+          if ! command -v clang++ >/dev/null 2>&1 || ! command -v llvm-objcopy >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq clang lld llvm >/dev/null
+          fi
           # probe_rmi.py invokes /usr/bin/clang++ and /usr/bin/llvm-objcopy
           # by absolute path (same convention as the kernel builder). Ubuntu
           # images ship clang but llvm-objcopy may only exist versioned;
           # materialise the exact paths the builder expects.
           if ! test -x /usr/bin/llvm-objcopy; then
-            VOBJCOPY="$(command -v llvm-objcopy-18 || command -v llvm-objcopy-17 || command -v llvm-objcopy-16 || command -v llvm-objcopy || true)"
-            test -n "$VOBJCOPY"
+            VOBJCOPY="$(command -v llvm-objcopy-18 || command -v llvm-objcopy-17 || command -v llvm-objcopy-16 || command -v llvm-objcopy || echo '')"
+            if [ -z "$VOBJCOPY" ]; then echo "no llvm-objcopy available after install" >&2; exit 1; fi
             sudo ln -sf "$VOBJCOPY" /usr/bin/llvm-objcopy
           fi
-          test -x /usr/bin/clang++ || sudo ln -sf "$(command -v clang++-18 || command -v clang++-17 || command -v clang++)" /usr/bin/clang++
+          if ! test -x /usr/bin/clang++; then
+            VCLANG="$(command -v clang++-18 || command -v clang++-17 || command -v clang++ || echo '')"
+            if [ -z "$VCLANG" ]; then echo "no clang++ available after install" >&2; exit 1; fi
+            sudo ln -sf "$VCLANG" /usr/bin/clang++
+          fi
           clang++ --version | head -1
           /usr/bin/llvm-objcopy --version | head -1
           python3 -m unittest -v tests/test_probe_rmi_contract.py
