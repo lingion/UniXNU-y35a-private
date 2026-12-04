@@ -478,6 +478,170 @@ class ProbeContractTest(unittest.TestCase):
             self.assertTrue(any("unbound file smuggled.bin" in failure
                                 for failure in failures))
 
+    def test_probe_capture_hash_and_size_are_verified(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            contract_path = Path(fixture["contract"])
+            contract = json.loads(contract_path.read_text())
+            contract["probe"]["regular"]["bytes"] += 1
+            contract["probe"]["regular"]["sha256"] = "0" * 64
+            contract_path.write_text(json.dumps(contract), encoding="utf-8")
+            write_sums(Path(fixture["probe"]))
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("probe.regular: byte count mismatch" in failure
+                                for failure in failures))
+            self.assertTrue(any("probe.regular: sha256 mismatch" in failure
+                                for failure in failures))
+
+    def test_duplicate_capture_paths_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            contract_path = Path(fixture["contract"])
+            contract = json.loads(contract_path.read_text())
+            regular = contract["probe"]["regular"]
+            contract["probe"]["final"] = dict(regular)
+            contract_path.write_text(json.dumps(contract), encoding="utf-8")
+            write_sums(Path(fixture["probe"]))
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("probe.final: capture path must be unique" in failure
+                                for failure in failures))
+
+    def test_missing_capture_file_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            contract_path = Path(fixture["contract"])
+            contract = json.loads(contract_path.read_text())
+            contract["probe"]["candidate"] = {
+                "path": "missing.raw",
+                "bytes": 0,
+                "sha256": "0" * 64,
+            }
+            contract_path.write_text(json.dumps(contract), encoding="utf-8")
+            write_sums(Path(fixture["probe"]))
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("probe.candidate.path: file must exist" in failure
+                                for failure in failures))
+
+    def test_symlink_capture_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            probe = Path(fixture["probe"])
+            contract_path = Path(fixture["contract"])
+            contract = json.loads(contract_path.read_text())
+            target = probe / "candidate.raw"
+            link = probe / "linked-candidate.raw"
+            link.symlink_to(target)
+            contract["probe"]["candidate"] = {
+                "path": link.name,
+                "bytes": target.stat().st_size,
+                "sha256": digest(target),
+            }
+            contract_path.write_text(json.dumps(contract), encoding="utf-8")
+            write_sums(probe)
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("probe.candidate.path: file must not be a symlink" in failure
+                                for failure in failures))
+
+    def test_record_map_alignment_is_verified(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            contract_path = Path(fixture["contract"])
+            contract = json.loads(contract_path.read_text())
+            contract["probe"]["record_map"]["marker"]["offset"] = "0x101"
+            contract_path.write_text(json.dumps(contract), encoding="utf-8")
+            write_sums(Path(fixture["probe"]))
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("probe.record_map.marker has invalid slot/offset/width alignment" in failure
+                                for failure in failures))
+
+    def test_contract_content_must_match_probe_sha256sums(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            contract_path = Path(fixture["contract"])
+            contract = json.loads(contract_path.read_text())
+            contract["verdict"]["status"] = "UNVERIFIED"
+            contract_path.write_text(json.dumps(contract), encoding="utf-8")
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("probe contract SHA256SUMS entry does not match content" in failure
+                                for failure in failures))
+
+    def test_run_must_remain_offline_single_attempt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            contract_path = Path(fixture["contract"])
+            contract = json.loads(contract_path.read_text())
+            contract["run"].update({
+                "device_run_allowed": True,
+                "retry_same_inputs": True,
+                "runs": 2,
+            })
+            contract_path.write_text(json.dumps(contract), encoding="utf-8")
+            write_sums(Path(fixture["probe"]))
+            failures = self.validate_fixture(fixture)
+            self.assertIn("run.device_run_allowed must remain false", failures)
+            self.assertIn("run.retry_same_inputs must be false", failures)
+            self.assertIn("run.runs must equal 1", failures)
+
+    def test_verdict_cannot_claim_runtime_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            contract_path = Path(fixture["contract"])
+            contract = json.loads(contract_path.read_text())
+            contract["verdict"]["status"] = "CONFIRMED"
+            contract_path.write_text(json.dumps(contract), encoding="utf-8")
+            write_sums(Path(fixture["probe"]))
+            failures = self.validate_fixture(fixture)
+            self.assertIn("verdict.status must remain offline-only, UNVERIFIED, or INCONCLUSIVE",
+                          failures)
+
+    def test_expired_probe_artifact_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            artifact_path = Path(fixture["probe_artifact"])
+            probe_artifact = json.loads(artifact_path.read_text())
+            probe_artifact["expired"] = True
+            artifact_path.write_text(json.dumps(probe_artifact), encoding="utf-8")
+            failures = self.validate_fixture(fixture)
+            self.assertIn("probe.artifact.expired must be false", failures)
+
+    def test_failed_package_producer_job_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            run_path = Path(fixture["package_run"])
+            package_run = json.loads(run_path.read_text())
+            package_run["status"] = "failed"
+            package_run["conclusion"] = "failure"
+            package_run["jobs"][0]["status"] = "failed"
+            package_run["jobs"][0]["conclusion"] = "failure"
+            run_path.write_text(json.dumps(package_run), encoding="utf-8")
+            failures = self.validate_fixture(fixture)
+            self.assertIn("package.run.status must be completed", failures)
+            self.assertIn("package.run.conclusion must be success", failures)
+            self.assertIn("package.producer job status must be completed", failures)
+            self.assertIn("package.producer job conclusion must be success", failures)
+
+    def test_wrong_probe_workflow_and_job_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            run_path = Path(fixture["probe_run"])
+            probe_run = json.loads(run_path.read_text())
+            probe_run["workflowName"] = "Wrong probe producer"
+            probe_run["jobs"][0]["name"] = "wrong-job"
+            run_path.write_text(json.dumps(probe_run), encoding="utf-8")
+            failures = self.validate_fixture(fixture)
+            self.assertIn(f"probe.run.workflow_name: expected {MODULE.PROBE_WORKFLOW!r}, "
+                          "got 'Wrong probe producer'", failures)
+            self.assertIn("probe.run.jobs must contain exactly one 'probe' job", failures)
+
+    def test_malformed_sha256sums_entry_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self._fixture(Path(directory))
+            sums_path = Path(fixture["probe"]) / "SHA256SUMS"
+            sums_path.write_text("not-a-hash  bogus.raw\n", encoding="utf-8")
+            failures = self.validate_fixture(fixture)
+            self.assertTrue(any("malformed SHA256SUMS entry" in failure
+                                for failure in failures))
+
     def test_probe_workflow_is_dispatch_only_and_downloads_both_bundles(self):
         workflow = (ROOT / ".github/workflows/y35a-probe.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
