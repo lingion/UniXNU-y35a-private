@@ -4634,3 +4634,11 @@ v4 同时吸收此前 idempotency-v2-xcheck 的最终结论：busy/unbusy 是必
 - The unified archive and linked object/source payload hashes match the previously pinned values. Fresh compile-report and driver-manifest hashes were updated for both `QcomSdcard` and `QcomSdcc`; all three CI provenance records now bind run `47228600985`, artifact `15785771054`, and exact SHA `903cc46cd611d8c997aa9772a3cc550773b0e58b`.
 - Decision: `ci/native-build-manifest.r208-fallback-v3.json` is now bound to the fresh same-SHA storage producer. This does not provide a complete native kernel, package, probe, runtime, root-selection, card-binding, or eMMC result. Keep `device_run_allowed=false`, D1/D2/D3 `NOT_MET`, probe closure `UNVERIFIED`, and do not create RUN-PLAN/G0.
 - Next action: after focused commit and push, dispatch the exact-SHA `UniXNU native build` with source ref `494ffe1c29d37ca720c37328feb83069c9641b67`, `execute=true`, and the fresh R208 run/artifact values. Bind package only after same-SHA kernel evidence succeeds.
+
+## 2026-12-04T00:10:27Z — exact-SHA native build dispatched
+
+- Push commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a` reached `origin/codex/unixnu-ci-package-v2`; `UniXNU validation` run `47233471782` completed `success` on the exact SHA.
+- The push-triggered `Y35A CI RAM-boot package` run `47233471675` completed `success` with validation only; all package-producing jobs were skipped because no native kernel artifact was supplied.
+- The push-triggered R208 run `47233471618` is a separate producer run on the new commit; its source-hash audit passed and its offline job remains in progress. The already successful same-SHA producer `47228600985` remains the selected artifact bound in the manifest.
+- Dispatched `UniXNU native build` run `47233963828` with manifest `ci/native-build-manifest.r208-fallback-v3.json`, source ref `494ffe1c29d37ca720c37328feb83069c9641b67`, `execute=true`, driver run `47228600985`, artifact `r208-native-storage-drivers-47228600985`, and branch `codex/unixnu-ci-package-v2`; initial status was `queued`.
+- Decision: no device operation, no RUN-PLAN/G0, and no package binding until native kernel evidence completes and is independently checked.

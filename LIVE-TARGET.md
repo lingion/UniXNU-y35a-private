@@ -35,5 +35,6 @@
 
 - 保留 artifact `15730791663` 作为离线 package/hash closure 证据；不要把它解释为 probe、运行时、根选择或设备证据。
 - 控制证据合同已收紧：positive/negative 必须绑定唯一文件、字节数、SHA-256 与 `SHA256SUMS`。但仓库仍没有独立的 `Y35A probe evidence producer` workflow/job；现有 `y35a-probe.yml` 只能消费并验证 producer 产物，不能改名自证。
+- Native build run `47233963828` 已在 commit `1d4a84df65b70ec7f59335dcc3a89c4c0d60897a` 派发，source ref 为 `494ffe1c29d37ca720c37328feb83069c9641b67`，`execute=true`，driver run/artifact 为 `47228600985` / `r208-native-storage-drivers-47228600985`；当前状态 `queued`。
 - 只有在存在真实、证据支持的 producer（离线输入或专用 physical runner）后，才可在新的 exact-SHA 候选上闭合 regular/clear probe、正对照、负对照、manifest 和 kernel/package SHA；当前 probe closure 仍为 `UNVERIFIED`。
 - 在 probe、runtime、root selection、card binding 和 eMMC fallback closure 完成前，仍禁止生成 RUN-PLAN/G0、执行设备动作或写 GPT/分区/RPMB/eFuse/QFPROM；`device_run_allowed=false`。
