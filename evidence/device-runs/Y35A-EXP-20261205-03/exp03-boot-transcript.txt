@@ -1,0 +1,4 @@
+image /tmp/y35a-exp03/pkgA/boot3.img 56086528 893211c13ebf769626a16b890a6c9dbc51ee5a995b4234c440197b18cabf1f9c
+download -> b'OKAY' b'' [] elapsed 1.79s
+boot -> b'OKAY' b'' [] elapsed 0.034s
+boot_okay_at 2026-12-04T22:20:18Z

@@ -1,0 +1,11 @@
+getvar:serialno -> OKAY efff9d92
+getvar:product -> OKAY lk2nd-msm8916
+getvar:unlocked -> OKAY yes
+getvar:secure -> OKAY no
+getvar:max-download-size -> OKAY 	0x10000000
+getvar:partition-size:boot -> OKAY 	 0x3f80000
+getvar:version-bootloader -> OKAY
+oem help -> OKAY  Available commands:|- upload|- download:|- getvar:|- oem help|- reboot-bootloader|- reboot|- continue|- boot|- erase:|- flash:|- oem ramoops raw|- oem ramoops regions|- oem ramoops console|- oem ramoops dump|- oem debug spmi-regulators|- oem debug readb|- oem debug writeb|- oem debug readhw|- oem debug writehw|- oem debug readl|- oem debug writel|- oem debug readq|- oem debug writeq|- oem debug readpmic|- oem debug writepmic|- oem y35a panic|- oem y35a layout|- oem debug cpuid|- oem dtb|- oem screenshot|- oem log|- oem reboot-edl|- oem hash|- fetch:|- oem read-partition|- oem parsed-tags|- oem parsed-cmdline
+getvar:version -> OKAY 0.5 
+getvar:version-baseband -> OKAY  
+oem y35a layout -> OKAY  Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000
