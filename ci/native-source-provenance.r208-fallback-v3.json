@@ -134,6 +134,12 @@
       "path": "patches/xnu/native-y35a-arminit-ladder-v1.patch",
       "sha256": "73fd7dfeeaeb3776067938e78aef96dcc65fdf7475b2b26215c1b9551c814b5b",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 12,
+      "path": "patches/xnu/native-y35a-console-tail-v1.patch",
+      "sha256": "86f9a744558e5105d8b921b4ff91851537a707a6a4354a5ab2938c0ceca331a7",
+      "target_tree": "xnu-source"
     }
   ],
   "schema": 1,

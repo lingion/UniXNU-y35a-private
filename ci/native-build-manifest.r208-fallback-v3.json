@@ -319,6 +319,12 @@
       "path": "patches/xnu/native-y35a-arminit-ladder-v1.patch",
       "sha256": "73fd7dfeeaeb3776067938e78aef96dcc65fdf7475b2b26215c1b9551c814b5b",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 12,
+      "path": "patches/xnu/native-y35a-console-tail-v1.patch",
+      "sha256": "86f9a744558e5105d8b921b4ff91851537a707a6a4354a5ab2938c0ceca331a7",
+      "target_tree": "xnu-source"
     }
   ],
   "prelink_abi": {
@@ -332,7 +338,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "aba59ccd0b8e17da7792656385c7ce74ca4ea436efeae9d00debb7a990a61df4",
+  "source_provenance_sha256": "b107f88b40cd814897675e2410ea399cbe14c21cf44ec1572d1f2a926e944d21",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

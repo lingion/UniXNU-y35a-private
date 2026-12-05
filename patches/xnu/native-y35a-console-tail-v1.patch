@@ -1,0 +1,282 @@
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -107,6 +107,8 @@
+ #define Y35A_C_MAGIC 0ULL
+ #endif
+ 
++#include <arm/y35a_diag.h>
++
+ extern vm_offset_t intstack_top;
+ #if __arm64__
+ extern vm_offset_t excepstack_top;
+@@ -489,20 +491,20 @@
+ 	 * its own text from the front of the region.
+ 	 */
+ #if Y35A_C_MAGIC
+-	{
+-		extern vm_offset_t gPanicBase;
+-		if (gPanicBase != 0) {
+-			volatile uint64_t *rec = (volatile uint64_t *)(uintptr_t)(gPanicBase + 0x100);
+-			rec[0] = 0x324e494334353359ULL;	/* "Y35ACIN2" */
+-			rec[1] = (uint64_t)gPanicBase;
+-			rec[2] = (uint64_t)__builtin_return_address(0);
+-			__asm__ volatile("dsb sy" ::: "memory");
+-		}
++	if (gPanicBase != 0) {
++		volatile uint64_t *rec = (volatile uint64_t *)(uintptr_t)(gPanicBase + 0x100);
++		rec[0] = 0x324e494341353359ULL;	/* "Y35ACIN2" */
++		rec[1] = (uint64_t)gPanicBase;
++		rec[2] = (uint64_t)__builtin_return_address(0);
++		Y35A_TAIL_REC(0) = Y35A_TAIL_MAGIC;
++		Y35A_TAIL_REC(1) = 0x01;
++		__asm__ volatile("dsb sy" ::: "memory");
+ 	}
+ #endif
+ 
+ 	/* setup console output */
+ 	PE_init_printf(FALSE);
++	Y35A_TMARK(0x02);
+ 
+ #if __arm64__
+ #if DEBUG
+@@ -511,6 +513,7 @@
+ #endif
+ 
+ 	cpu_machine_idle_init(TRUE);
++	Y35A_TMARK(0x03);
+ 
+ #if     (__ARM_ARCH__ == 7)
+ 	if (arm_diag & 0x8000) {
+@@ -519,8 +522,11 @@
+ #endif
+ 
+ 	PE_init_platform(TRUE, &BootCpuData);
++	Y35A_TMARK(0x04);
+ 	cpu_timebase_init(TRUE);
++	Y35A_TMARK(0x05);
+ 	fiq_context_bootstrap(TRUE);
++	Y35A_TMARK(0x06);
+ 
+ 
+ 	/*
+@@ -535,6 +541,7 @@
+ 	 * against string vulnerabilities
+ 	 */
+ 	__stack_chk_guard &= ~(0xFFULL << 8);
++	Y35A_TMARK(0x07);
+ 	machine_startup(args);
+ }
+ 
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -167,6 +167,12 @@
+ #endif
+ 
+ #include <san/kasan.h>
++#include <pexpert/pexpert.h>
++#if defined(__arm__) || defined(__arm64__)
++#include <arm/y35a_diag.h>
++#else
++#define Y35A_TMARK(v) do { } while (0)
++#endif
+ 
+ #if defined(__arm__) || defined(__arm64__)
+ #include <arm/misc_protos.h> // for arm_vm_prot_finalize
+@@ -277,6 +283,7 @@
+ 	char            namep[16];
+ 
+ 	printf("%s\n", version); /* log kernel version */
++	Y35A_TMARK(0x08);
+ 
+ 	if (PE_parse_boot_argn("-l", namep, sizeof(namep))) { /* leaks logging */
+ 		log_leaks = 1;
+@@ -298,6 +305,7 @@
+ 
+ 	kernel_bootstrap_log("vm_mem_init");
+ 	vm_mem_init();
++	Y35A_TMARK(0x09);
+ 
+ 	machine_info.memory_size = (uint32_t)mem_size;
+ 	machine_info.max_mem = max_mem;
+@@ -333,12 +341,14 @@
+ 
+ 	kernel_bootstrap_log("console_init");
+ 	console_init();
++	Y35A_TMARK(0x0A);
+ 
+ 	kernel_bootstrap_log("stackshot_init");
+ 	stackshot_init();
+ 
+ 	kernel_bootstrap_log("sched_init");
+ 	sched_init();
++	Y35A_TMARK(0x0B);
+ 
+ 	kernel_bootstrap_log("ltable_bootstrap");
+ 	ltable_bootstrap();
+@@ -363,12 +373,14 @@
+ 	 */
+ 	kernel_bootstrap_log("PMAP_ACTIVATE_KERNEL");
+ 	PMAP_ACTIVATE_KERNEL(master_cpu);
++	Y35A_TMARK(0x0C);
+ 
+ 	kernel_bootstrap_log("mapping_free_prime");
+ 	mapping_free_prime();                                           /* Load up with temporary mapping blocks */
+ 
+ 	kernel_bootstrap_log("machine_init");
+ 	machine_init();
++	Y35A_TMARK(0x0D);
+ 
+ 	kernel_bootstrap_log("clock_init");
+ 	clock_init();
+@@ -386,9 +398,11 @@
+ 
+ 	kernel_bootstrap_log("task_init");
+ 	task_init();
++	Y35A_TMARK(0x0E);
+ 
+ 	kernel_bootstrap_log("thread_init");
+ 	thread_init();
++	Y35A_TMARK(0x0F);
+ 
+ 	kernel_bootstrap_log("workq_init");
+ 	workq_init();
+@@ -438,6 +452,7 @@
+ 	thread_deallocate(thread);
+ 
+ 	kernel_bootstrap_log("load_context - done");
++	Y35A_TMARK(0x10);
+ 	load_context(thread);
+ 	/*NOTREACHED*/
+ }
+@@ -465,6 +480,7 @@
+ 	 * Create the idle processor thread.
+ 	 */
+ 	idle_thread_create(processor);
++	Y35A_TMARK(0x11);
+ 
+ 	/*
+ 	 * N.B. Do not stick anything else
+@@ -474,6 +490,7 @@
+ 	 */
+ 	kernel_bootstrap_thread_log("sched_startup");
+ 	sched_startup();
++	Y35A_TMARK(0x12);
+ 
+ 	/*
+ 	 * Thread lifecycle maintenance (teardown, stack allocation)
+@@ -489,6 +506,7 @@
+ 	 */
+ 	kernel_bootstrap_thread_log("thread_call_initialize");
+ 	thread_call_initialize();
++	Y35A_TMARK(0x13);
+ 
+ 	/*
+ 	 * Remain on current processor as
+@@ -519,6 +537,7 @@
+ 	 *	Create the device service.
+ 	 */
+ 	device_service_create();
++	Y35A_TMARK(0x14);
+ 
+ 	kth_started = 1;
+ 
+@@ -586,6 +605,7 @@
+ #ifdef  MACH_BSD
+ 	kernel_bootstrap_log("bsd_early_init");
+ 	bsd_early_init();
++	Y35A_TMARK(0x15);
+ #endif
+ 
+ #if defined(__arm64__)
+@@ -595,6 +615,7 @@
+ #ifdef  IOKIT
+ 	kernel_bootstrap_log("PE_init_iokit");
+ 	PE_init_iokit();
++	Y35A_TMARK(0x16);
+ #endif
+ 
+ 	assert(ml_get_interrupts_enabled() == FALSE);
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -106,6 +106,11 @@
+ #include <pexpert/pexpert.h> /* For gPanicBase */
+ #include <arm/caches_internal.h>
+ #include <arm/misc_protos.h>
++#if defined(__arm__) || defined(__arm64__)
++#include <arm/y35a_diag.h>
++#else
++#define Y35A_DIAG_RESERVE 0U
++#endif
+ extern volatile struct xnu_hw_shmem_dbg_command_info *hwsd_info;
+ #endif
+ 
+@@ -356,7 +361,20 @@
+ 	/* Shift debug buf start location and size by the length of the panic header */
+ 	debug_buf_base = (char *)gPanicBase + sizeof(struct embedded_panic_header);
+ 	debug_buf_ptr = debug_buf_base;
+-	debug_buf_size = gPanicSize - sizeof(struct embedded_panic_header);
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++	/*
++	 * The last 4 KiB of the pram region holds the Y35A stage records, which
++	 * must survive the kprintf ring that starts writing here. Stop the ring
++	 * before them instead of letting it wrap over the records.
++	 */
++	if (gPanicSize > Y35A_DIAG_RESERVE) {
++		debug_buf_size = gPanicSize - sizeof(struct embedded_panic_header)
++		    - Y35A_DIAG_RESERVE;
++	} else
++#endif
++	{
++		debug_buf_size = gPanicSize - sizeof(struct embedded_panic_header);
++	}
+ #else
+ 	bzero(panic_info, DEBUG_BUF_SIZE);
+ 
+diff --git a/osfmk/arm/y35a_diag.h b/osfmk/arm/y35a_diag.h
+new file mode 100644
+--- /dev/null
++++ b/osfmk/arm/y35a_diag.h
+@@ -0,0 +1,40 @@
++/*
++ * Y35A post-arm_vm_init diagnostic channel.
++ *
++ * lk2nd can read 0x859e0000..0x9fffffff only, and the kernel image lives at
++ * 0xa0004000. PE_create_console maps the DT "pram" node (0x859e0000, 64 KiB)
++ * at gPanicBase before arm_init's tail runs, which is the only window that is
++ * 0xa0000000 or above on the kernel side and still readable after a watchdog
++ * reset.
++ *
++ * The first 0x40 bytes carry the embedded panic header and the rest of the
++ * region is the kprintf ring that debug_log_init installs on top of it, so a
++ * record written mid-region would be overwritten. The last 4 KiB is past both
++ * and stays clean.
++ *
++ * Each slot holds its own index, so a slot that was never written reads 0 and
++ * a stale value from an earlier experimental image differs from the index.
++ */
++
++#ifndef _ARM_Y35A_DIAG_H_
++#define _ARM_Y35A_DIAG_H_
++
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_TAIL_MAGIC   0x36304C5441353359ULL	/* "Y35ATL06" */
++#define Y35A_TAIL_BASE    0xF000ULL
++#define Y35A_DIAG_RESERVE 0x1000U
++#define Y35A_TAIL_REC(i)  (*(volatile uint64_t *)(uintptr_t)(gPanicBase + Y35A_TAIL_BASE + 8ULL * (i)))
++#define Y35A_TMARK(v) do { \
++	if (gPanicBase != 0) { \
++		Y35A_TAIL_REC((v)) = (v); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_TAIL_MAGIC   0ULL
++#define Y35A_DIAG_RESERVE 0U
++#define Y35A_TAIL_REC(i)  (*(volatile uint64_t *)(uintptr_t)0)
++#define Y35A_TMARK(v)     do { } while (0)
++#endif
++
++#endif /* _ARM_Y35A_DIAG_H_ */
