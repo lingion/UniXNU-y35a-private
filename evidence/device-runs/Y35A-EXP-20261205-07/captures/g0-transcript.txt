@@ -1,0 +1,13 @@
+G0 start 2026-12-05T17:21:24Z
+  serialno=b'efff9d92' expect=b'efff9d92' OK
+  product=b'lk2nd-msm8916' expect=b'lk2nd-msm8916' OK
+  unlocked=b'yes' expect=b'yes' OK
+  secure=b'no' expect=b'no' OK
+  max-download-size=b'0x10000000' expect=b'0x10000000' OK
+  partition-size:boot=b'0x3f80000' expect=b'0x3f80000' OK
+  version=b'0.5' expect=b'0.5' OK
+  layout infos= ['Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000']
+  layout OK= True
+  oem help: b'OKAY' lists oem y35a panic= True
+G0 RESULT: PASS
+G0 end 2026-12-05T17:21:24Z

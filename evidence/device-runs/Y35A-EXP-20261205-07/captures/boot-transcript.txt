@@ -1,0 +1,8 @@
+image bytes 56086528 sha b4d96b73ebed3374c851c66b8662990eb8a16492760e8bbeb14bd66b36ba51dc stat 56086528
+download b'OKAY' b'' at 2026-12-05T17:21:53Z
+boot b'OKAY' b'' [] at 2026-12-05T17:21:53Z
+no fastboot device
+capture start 2026-12-05T17:22:39Z
+panic b'OKAY'
+candidate size 69632 infos [] at 2026-12-05T17:22:39Z
+bytes 69632 sha 53ea2e126e3c83e05413ffd39848f0022c5b5a2a2036901586a65736e6097154
