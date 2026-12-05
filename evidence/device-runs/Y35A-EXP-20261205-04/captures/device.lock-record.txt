@@ -1,0 +1,3 @@
+experiment=Y35A-EXP-20261205-04
+pid=50327
+started=2026-12-05T05:33:09Z

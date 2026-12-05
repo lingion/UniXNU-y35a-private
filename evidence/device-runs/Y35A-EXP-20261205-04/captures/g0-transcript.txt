@@ -1,0 +1,10 @@
+G0 read-only, 2026-12-05T05:33Z, serial efff9d92
+getvar:serialno -> OKAY efff9d92
+getvar:product -> OKAY lk2nd-msm8916
+getvar:unlocked -> OKAY yes
+getvar:secure -> OKAY no
+getvar:max-download-size -> OKAY 0x10000000
+getvar:partition-size:boot -> OKAY 0x3f80000
+getvar:version -> OKAY 0.5
+oem y35a layout -> OKAY "Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000"
+oem help -> OKAY (INFO lines) list includes "oem y35a panic", "oem log", "oem dtb", "upload", "download:"

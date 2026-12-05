@@ -1,0 +1,7 @@
+serialno=efff9d92
+product=lk2nd-msm8916
+unlocked=yes
+secure=no
+max-download-size=0x10000000
+partition-size:boot=0x3f80000
+version=0.5
