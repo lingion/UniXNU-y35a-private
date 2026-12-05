@@ -1,0 +1,30 @@
+diff --git a/iokit/Kernel/IOStartIOKit.cpp b/iokit/Kernel/IOStartIOKit.cpp
+index 196e910..5d68894 100644
+--- a/iokit/Kernel/IOStartIOKit.cpp
++++ b/iokit/Kernel/IOStartIOKit.cpp
+@@ -151,8 +151,25 @@ StartIOKit( void * p1, void * p2, void * p3, void * p4 )
+ 	// initialise as basic OS services.
+ 	//
+ 	IOLibInit();
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++	/*
++	 * The Y35A build links IOStorageFamily's kernel code into the kernel
++	 * binary instead of loading it as a kext after fastboot. Its peer
++	 * globals therefore run from OSRuntimeInitializeCPP() inside
++	 * OSlibkernInit() below, and IOMediaBSDClientGlobals() calls
++	 * bdevsw_add() there. bdevsw_add() takes devsw_lock_list_mtx, which
++	 * only exists after devsw_init(); without this the boot panics with
++	 * "Invalid mutex" in lck_mtx_unlock() before any driver probe runs.
++	 *
++	 * devsw_init() is not idempotent (it re-initialises the lock and
++	 * re-inits the queue), so it is called exactly once on either path.
++	 */
++	devsw_init();
++#endif
+ 	OSlibkernInit();
++#if !(defined(XNU_Y35A_A53) && XNU_Y35A_A53)
+ 	devsw_init();
++#endif
+ 
+ 	gIOProgressBackbufferKey  = OSSymbol::withCStringNoCopy(kIOProgressBackbufferKey);
+ 	gIORemoveOnReadProperties = OSSet::withObjects((const OSObject **) &gIOProgressBackbufferKey, 1);

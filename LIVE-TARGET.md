@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-06T04:20:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
+更新时间：2026-12-06T06:10:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
 ## 当前阶段：XNU 已过早期引导，停在 PE_init_iokit 内部的普通顺序缺陷
 
@@ -42,9 +42,11 @@ IOStorageFamily 静态链接进内核，构造函数提前进入 `OSlibkernInit(
 
 ## 唯一目标（exp-09）
 
-消除该顺序缺陷，让 slot 22 落值。首选方案：在 `XNU_Y35A_A53` 下把
-`devsw_init()` 前移到 `OSlibkernInit()` 之前，需先离线证明
-`lck_grp_alloc_init` / `lck_mtx_init` 在 `IOLibInit()` 之后即可用，且重复调用安全。
+消除该顺序缺陷，让 slot 22 落值。离线部分已完成：补丁 order 15
+`patches/xnu/native-y35a-devsw-order-v1.patch`（SHA `c271efab`），在
+`XNU_Y35A_A53` 下把 `devsw_init()` 前移到 `OSlibkernInit()` 之前并去掉原来那句，
+manifest 与 provenance 已绑定，叠加在 order 0..14 上干净应用，测试结果与改动前完全一致。
+`devsw_init()` 不幂等，所以两条分支各调用一次。剩余：native build、package、单次上机。
 
 ## 验收判据（可直接从现有通道读出）
 
@@ -62,4 +64,4 @@ IOStorageFamily 静态链接进内核，构造函数提前进入 `OSlibkernInit(
 ## 运行纪律
 
 - push 由主线程统一负责；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
-- 当前 HEAD `20f3008` 已推送到 `origin/codex/unixnu-ci-package-v2`。
+- push 由主线程统一负责；每次推送后核对 `origin/codex/unixnu-ci-package-v2` 与本地 HEAD 一致。

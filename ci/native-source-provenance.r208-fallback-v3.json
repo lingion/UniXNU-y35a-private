@@ -152,6 +152,12 @@
       "path": "patches/xnu/native-y35a-s2r-guard-v1.patch",
       "sha256": "2139b5fdd17e1623686218b4e7a47d62578a8207f64e9b96ea7b283986bf973e",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 15,
+      "path": "patches/xnu/native-y35a-devsw-order-v1.patch",
+      "sha256": "c271efab9f72d933425fd9f5bee671fb40204685fa5ff07e387b89a30573eb5d",
+      "target_tree": "xnu-source"
     }
   ],
   "schema": 1,
