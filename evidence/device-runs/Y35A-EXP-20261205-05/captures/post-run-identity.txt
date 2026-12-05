@@ -1,0 +1,5 @@
+getvar:serialno -> OKAY 'efff9d92'
+getvar:product -> OKAY 'lk2nd-msm8916'
+getvar:unlocked -> OKAY 'yes'
+getvar:secure -> OKAY 'no'
+getvar:version -> OKAY '0.5'

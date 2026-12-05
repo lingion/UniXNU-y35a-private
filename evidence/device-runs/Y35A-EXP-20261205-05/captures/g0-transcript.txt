@@ -1,0 +1,12 @@
+# G0 read-only 2026-12-05T13:08:16Z
+getvar:serialno -> OKAY 'efff9d92' expected 'efff9d92' [OK]
+getvar:product -> OKAY 'lk2nd-msm8916' expected 'lk2nd-msm8916' [OK]
+getvar:unlocked -> OKAY 'yes' expected 'yes' [OK]
+getvar:secure -> OKAY 'no' expected 'no' [OK]
+getvar:max-download-size -> OKAY '0x10000000' expected '0x10000000' [OK]
+getvar:partition-size:boot -> OKAY '0x3f80000' expected '0x3f80000' [OK]
+getvar:version -> OKAY '0.5'
+oem y35a layout -> OKAY 'Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000'
+oem help -> OKAY 'Available commands: | - upload | - download: | - getvar: | - oem help | - reboot-bootloader | - reboot | - continue | - boot | - erase: | - flash: | - oem ramoops raw | - oem ramoops regions | - oem ramoops console | - oem ramoops dump | - oem debug spmi-regulators | - oem debug readb | - oem debug writeb | - oem debug readhw | - oem debug writehw | - oem debug readl | - oem debug writel | - oem 
+G0 RESULT: PASS
+LOCK CREATED pid=30909 utc=2026-12-05T13:09:02Z exp=Y35A-EXP-20261205-05 serial=efff9d92 host=MacBook-Pro
