@@ -1,0 +1,19 @@
+diff --git a/osfmk/arm64/cpu.c b/osfmk/arm64/cpu.c
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -844,7 +844,14 @@
+ 		ResetHandlerData.assist_reset_handler = 0;
+ 		ResetHandlerData.cpu_data_entries = ml_static_vtop((vm_offset_t)CpuDataEntries);
+ 
+-#ifdef MONITOR
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++		/*
++		 * MSM8916 has no Apple EL3 monitor. monitor_call() is a bare
++		 * `smc #0x11`; on a non-Apple boot chain it raises a synchronous
++		 * exception that lands on the LowExceptionVectorBase `b .` self
++		 * loop and parks the CPU until the watchdog resets it.
++		 */
++#elif defined(MONITOR)
+ 		monitor_call(MONITOR_SET_ENTRY, (uintptr_t)ml_static_vtop((vm_offset_t)&LowResetVectorBase), 0, 0);
+ #elif !defined(NO_MONITOR)
+ #error MONITOR undefined, WFI power gating may not operate correctly
