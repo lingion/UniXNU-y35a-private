@@ -1,28 +1,65 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-05T03:10:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET；当前没有 launchd PID 1、SpringBoard 或触摸响应证据。
+更新时间：2026-12-06T04:20:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：XNU 已执行冷启动路径，卡点转为“MMU 打开瞬间之后不可见”
+## 当前阶段：XNU 已过早期引导，停在 PE_init_iokit 内部的普通顺序缺陷
 
-已上机三次，均为 RAM-only、零持久写：
+已上机八次，全部 RAM-only、零持久写。最近一次 `Y35A-EXP-20261206-08`：
 
-- `Y35A-EXP-20261204-01`：探针镜像，transport 与新鲜度 CONFIRMED。
-- `Y35A-EXP-20261205-02`：真实 XNU 候选，证据到 `br x1` 为止，独立裁决 CONFIRMED（窄范围）。
-- `Y35A-EXP-20261205-03`：带四条 cold-boot 阶段桩的真实 XNU 候选。物理 `0x859f0280` 从未写入的 0 变为 `0x0000000000000104`，即最后一条阶段桩执行完毕、紧接着取指 `msr SCTLR_EL1`。独立裁决 claims 1-2 CONFIRMED、3-4 CONFIRMED-narrow、5 CONTRADICTED、6 部分成立；主线程复核后用可达性分析替换了 claim 5 的理由，并发现 `_start_cpu` 兄弟入口会跳过前两桩，据此把结论收窄为“已到 common_start、VBAR_EL1 已设、S3/S4 已执行；S1/S2 由记录在 `0x10018` 的入口 `0xa02520a0` = `__start` 推出”。
+- `cpu_machine_idle_init(TRUE)` 首次返回，slot 3 落值，slot 4 到 slot 21 逐条落值（`PE_init_platform` 直至 `bsd_early_init`）。
+- slot 22（`PE_init_iokit` 返回之后）缺失。
+- 同一页读到真实 panic：`panic(cpu 0 caller 0xfffffff007246e04): "Invalid mutex 0xfffffff0077a8700"`。
 
-当前卡点（实测）：
+调用栈已对内核 `b216f505` 符号表解析：
 
-- lk2nd 只能读 `0x859e0000..0x9fffffff`；`0xa0000000` 以上任何读都让 USB 传输 abort。XNU 在 `0x0104` 之后写的一切都落在这个不可读区间。
-- `gPanicBase=0x859e0000` 当前是 `0x4000`，不是 `KNUF`；`LowExceptionVectorBase` 的 16 个槽在链接产物里全是 `b .`。同步异常会原地自旋到看门狗复位，且 `ESR_EL1`/`FAR_EL1`/`ELR_EL1` 复位后不可恢复。
+```
+_lck_mtx_unlock+0x34            <- panic
+_bdevsw_add+0xec
+IOMediaBSDClientGlobals ctor +0xa0
+OSRuntimeCallStructorsInSection
+_OSRuntimeInitializeCPP+0xd0
+_OSlibkernInit+0x28
+_StartIOKit+0xd0
+_PE_init_iokit+0x364
+_kernel_bootstrap_thread+0x268
+```
 
-下一步：CI 构建 exp-04，把 MMU 打开之后的见证或真正的 EL1 异常向量写进 lk2nd 可读窗口，同时在 `LowExceptionVectorBase` 记录 `ESR`/`FAR`/`ELR`/`SPSR`。该手段必须登记为 HACK 并写替换计划。单次 RAM boot，独立裁决。
+`0xfffffff0077a8700` = `_devsw_lock_list_mtx`。
+
+## 根因（源码已核对，非推断）
+
+`iokit/Kernel/IOStartIOKit.cpp:152-155`（xnu-4903.270.47，commit `494ffe1`）顺序是
+`IOLibInit(); OSlibkernInit(); devsw_init();`。
+
+`libkern/c++/OSRuntime.cpp:214` 让 `OSlibkernInit()` 执行全部内建 C++ 静态构造。
+其中 `IOMediaBSDClientGlobals::IOMediaBSDClientGlobals()`（IOStorageFamily
+`IOMediaBSDClient.cpp:3917`）第一件实质工作是 `devsw_add(...)`，而
+`devsw_add()`（`bsd/kern/bsd_stubs.c:172`）立刻 `lck_mtx_lock_spin(&devsw_lock_list_mtx)`；
+该互斥量要到 `devsw_init()`（`bsd/kern/bsd_stubs.c:424`）才 `lck_mtx_init`。
+
+Apple 上 IOStorageFamily 作为 kext 在 `devsw_init()` 之后加载，所以不炸；本项目把
+IOStorageFamily 静态链接进内核，构造函数提前进入 `OSlibkernInit()` 作用域。
+
+## 唯一目标（exp-09）
+
+消除该顺序缺陷，让 slot 22 落值。首选方案：在 `XNU_Y35A_A53` 下把
+`devsw_init()` 前移到 `OSlibkernInit()` 之前，需先离线证明
+`lck_grp_alloc_init` / `lck_mtx_init` 在 `IOLibInit()` 之后即可用，且重复调用安全。
+
+## 验收判据（可直接从现有通道读出）
+
+- `0xF0B0` 读 `0x16`。
+- `0x74` 起的文本不再含 `Invalid mutex`。
+
+## 禁止事项
+
+- 不改 Xcode、模拟器、任何本地编译依赖的存放位置。编译在本地盘，产物生成后立刻搬到 `/Volumes/Mobile/UniXNU-build/`。
+- 不搬、不删用户自己的 `/tmp` 目录（`/tmp/sysimg`、`/tmp/ipsw7`、`/tmp/com.apple.mobileassetd`、`/tmp/aws-quick-real-test`、`/tmp/bb.b64`、`/tmp/legacy-debs`）。
+- 设备操作只在主线程，锁 + 已提交 RUN-PLAN + G0，零持久写。
+- 禁 flash / erase / GPT / RPMB / eFuse / relock；禁 `oem debug readq >= 0xa0000000`。
+- 本机编译结果只能作为加速诊断，不替代 CI 证据。
 
 ## 运行纪律
 
-- 用户已明确授权统一负责 push 和后续推进；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
-- GitHub Actions 仍是正式 build/link/package/probe/hash 证据来源；本机结果不得自动提升为 CI 或 runtime 证据。本机禁止编译或链接 UniXNU。
-- 当前 HEAD `6e0fc433a8e2e3eec18df67e9656cfc07257ec4b` 与 `origin/codex/unixnu-ci-package-v2` 一致。
-
-## 证据分级纪律
-
-产出方自证、独立裁决、推断、未验证四者不得混同。“XNU 执行了 common_start”属已裁决事实；“S1/S2 也执行”属由入口字节推出的推断，已在 result 文件里标注。
+- push 由主线程统一负责；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
+- 当前 HEAD `20f3008` 已推送到 `origin/codex/unixnu-ci-package-v2`。

@@ -1,0 +1,34 @@
+baseline start 2026-12-05T20:00:28Z
+oem y35a panic -> b'OKAY' b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+get_staged -> b'OKAY' [] size 69632 2026-12-05T20:00:28Z
+file bytes 69632 sha 53ea2e126e3c83e05413ffd39848f0022c5b5a2a2036901586a65736e6097154
+slots:
+  v=0x00 off=0xf000 = 0x36304c5441353359
+  v=0x01 off=0xf008 = 0x0000000000000001
+  v=0x02 off=0xf010 = 0x0000000000000002
+  v=0x03 off=0xf018 = 0x0000000000000000
+  v=0x04 off=0xf020 = 0x0000000000000000
+  v=0x05 off=0xf028 = 0x0000000000000000
+  v=0x06 off=0xf030 = 0x0000000000000000
+  v=0x07 off=0xf038 = 0x0000000000000000
+  v=0x08 off=0xf040 = 0x0000000000000000
+  v=0x09 off=0xf048 = 0x0000000000000000
+  v=0x0a off=0xf050 = 0x0000000000000000
+  v=0x0b off=0xf058 = 0x0000000000000000
+  v=0x0c off=0xf060 = 0x0000000000000000
+  v=0x0d off=0xf068 = 0x0000000000000000
+  v=0x0e off=0xf070 = 0x0000000000000000
+  v=0x0f off=0xf078 = 0x0000000000000000
+  v=0x10 off=0xf080 = 0x0000000000000000
+  v=0x11 off=0xf088 = 0x0000000000000000
+  v=0x12 off=0xf090 = 0x0000000000000000
+  v=0x13 off=0xf098 = 0x0000000000000000
+  v=0x14 off=0xf0a0 = 0x0000000000000000
+  v=0x15 off=0xf0a8 = 0x0000000000000000
+  v=0x16 off=0xf0b0 = 0x0000000000000000
+  v=0x40 off=0xf200 = 0x0000000000000000
+all slots 0..22 zero: False | slot 0x40 zero: True
+page == exp-07 candidate: True
+RULE: baseline is the exp-07 candidate page, byte for byte. PROCEED
+RESULT: PROCEED-IDENTIFIED
+baseline end 2026-12-05T20:00:28Z

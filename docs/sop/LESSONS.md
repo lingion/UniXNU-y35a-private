@@ -1615,3 +1615,35 @@
 - 正确做法：反汇编前先解析 `LC_SEGMENT_64`，建立 `offset -> vmaddr` 映射，再按段选择基址。对单段内核可以简化成 `file = vaddr - 0xfffffff007004000`，但必须写进脚本注释并做一次自校验（例如把已知符号 `_start_first_cpu` 的地址和文件偏移对上）。
 - 证据：`entry.bin` 在 `0xda60` 处内嵌 `kernel-packed.macho`，`__start` 位于文件 `0x24e0a0`，其首指令 `b #0xfffffff007254058` 与物理 `0xa02520a0` -> `0xa0254058` 吻合。
 - 下一次触发：任何跨段的 Mach-O 反汇编、符号解析或地址断言，先打印段表并对一个已知符号做锚定校验。
+
+## L-2026-12-06-01 A workflow input taken from a run id instead of the manifest value fails closed, which is correct but costs a full round
+
+- 现象：`unixnu-native-build.yml` 第一次派发用了 `driver_run_id=47537247519`（一个 native build run），而 manifest 里绑定的是 `47228600985`（R208 TF validation）。run `47555394611` 失败，报错 `selected driver run/artifact does not match native build manifest`。
+- 根因：把「我看到过的一个相关 run id」当成了「manifest 要求的那一个」。manifest 的 `driver_artifact.ci_provenance.run_id` 才是权威值，run id 本身不代表它产出过驱动包。
+- 影响：一次完整的 CI 构建时间被浪费；门禁正确拦截，没有污染产物，但也说明派发前没有做参数回读。
+- 正确做法：派发前从 manifest 里 `python3 -c` 取值，把取到的值原样写进命令行，并在 RUN-PLAN 里记录「参数来自 manifest 哪一个字段」。派发后立刻核对 run 的 `head_sha` 与 manifest 的 `driver_artifact.ci_provenance.head_sha`。
+- 下一次触发：任何带 `*_run_id` 的 workflow 输入。
+
+## L-2026-12-06-02 A package run must be dispatched from the same commit the native run was built from
+
+- 现象：native run `47556469853` head 是 `e3d3d17`，但之后又提交了文档，HEAD 前移；直接在该分支派发 package 会构造出 `github.sha != native head_sha` 的包。
+- 根因：打包 workflow 用 `github.sha` 反向校验 native run 的 `head_sha`，而文档提交改变了 `github.sha`。
+- 影响：需要额外建临时分支；如果没意识到，会拿到一个哈希绑定不成立、但看起来"成功"的包。
+- 正确做法：打包前先比较 `git rev-parse HEAD` 与 native run 的 `head_sha`；不一致就建一个指向该 sha 的临时分支派发，派发后在产物里 grep `boot_image_sha256` 与本地 `shasum` 对账。临时分支用完删除。
+- 下一次触发：任何在 native build 之后还有提交、又要打包的轮次。
+
+## L-2026-12-06-03 Witness slot offset is 0xF000 + 8*v; a plan table can be wrong while every device command is right
+
+- 现象：exp-08 的 run plan 把 slot `0x40` 的偏移写成 `0xF140`，正确值是 `0xF200`（`Y35A_TMARK(v)` 写 `0xF000 + 8*v`，`0xF140` 对应槽值 `0x28`）。
+- 根因：从"槽值"手算偏移时没有代入宏本身，按某个"每槽 8 字节但起始不同"的直觉写表。
+- 影响：本轮没有设备命令用错地址（脚本按宏算），但 plan 里的表本身是错的，会误导下一次复用。
+- 正确做法：偏移一律由宏定义直接推导并写进注释；plan 表里同时写槽值和偏移，交付前用一个已实测的槽（例如 slot 0 `Y35ATL06` 在 `0xF000`）反向验算整张表。
+- 下一次触发：任何新增或修改 witness 槽。
+
+## L-2026-12-06-04 A static verifier gate that requires a retained `panic` call will fail when the compiler deletes the dead arm
+
+- 现象：exp-08 的门 3 要求 `_cpu_machine_idle_init` 里存在一个可达不到的 `_panic` 调用。实测该函数里 `_panic` 调用数为 0，门 3 "失败"。
+- 根因：把 `if ((from_boot) && (sleepTokenBuffer != NULL))` 加上之后，`sleepTokenBuffer == NULL` 分支在链接期被证明不可达，clang 删掉了 `panic`，连带 `"No sleep token buffer"` 字符串不再被任何代码引用（adrp+add 扫描 0 命中）。
+- 影响：如果把这个"失败"当成补丁没生效，会得出完全相反的结论；如果直接改门去迎合产物，又会失去验证意义。
+- 正确做法：把门改写成"从函数入口到 `_panic` 的每条路径都必须先经过对 `sleepTokenBuffer` 的 NULL 测试"，并给出实际指令序列作为判据（本例 `ccmp x0, #0, #4, eq` -> `b.eq` -> `ret`）。同时记录"门按原写法失败"这件事本身作为编译器行为的证据。
+- 下一次触发：任何针对"某分支不可达"的静态校验。
