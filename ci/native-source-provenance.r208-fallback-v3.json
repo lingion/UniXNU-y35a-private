@@ -146,6 +146,12 @@
       "path": "patches/xnu/native-y35a-el3-guard-v1.patch",
       "sha256": "13b4bfdfc405260cdf233ab2633f25dc2186a0ba809f0a0d35d177769b0c683e",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 14,
+      "path": "patches/xnu/native-y35a-s2r-guard-v1.patch",
+      "sha256": "2139b5fdd17e1623686218b4e7a47d62578a8207f64e9b96ea7b283986bf973e",
+      "target_tree": "xnu-source"
     }
   ],
   "schema": 1,

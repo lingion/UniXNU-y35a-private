@@ -331,6 +331,12 @@
       "path": "patches/xnu/native-y35a-el3-guard-v1.patch",
       "sha256": "13b4bfdfc405260cdf233ab2633f25dc2186a0ba809f0a0d35d177769b0c683e",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 14,
+      "path": "patches/xnu/native-y35a-s2r-guard-v1.patch",
+      "sha256": "2139b5fdd17e1623686218b4e7a47d62578a8207f64e9b96ea7b283986bf973e",
+      "target_tree": "xnu-source"
     }
   ],
   "prelink_abi": {
@@ -344,7 +350,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "37861e055cdb929334a793d9bc17aaa593a10f3bbbe0139c825df8834fb9d8c4",
+  "source_provenance_sha256": "8b876df28accbfa11cf514832a8eda09127c09bee697e6b3f72f036534c48b63",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

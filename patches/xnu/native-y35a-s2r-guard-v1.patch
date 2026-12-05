@@ -1,0 +1,39 @@
+diff --git a/osfmk/arm64/cpu.c b/osfmk/arm64/cpu.c
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -54,6 +54,8 @@
+ #include <pexpert/device_tree.h>
+ #include <sys/kdebug.h>
+ #include <arm/machine_routines.h>
++#include <pexpert/pexpert.h>
++#include <arm/y35a_diag.h>
+ 
+ #include <machine/atomic.h>
+ 
+@@ -872,8 +874,26 @@
+ 		resume_idle_cpu_paddr = ml_static_vtop((vm_offset_t)&resume_idle_cpu);
+ 	}
+ 
++	Y35A_TMARK(0x40);
+ #if WITH_CLASSIC_S2R
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++	/*
++	 * The Y35A ADT has no "stram" node, so sleep_token_buffer_init() returns
++	 * without mapping anything and sleepTokenBuffer stays NULL. The block
++	 * below would then panic with "No sleep token buffer" before this
++	 * function returns, which is where exp-07 stopped: slot 2 landed and
++	 * slot 3 did not.
++	 *
++	 * MSM8916 has no classic S2R resume in this bring-up: nothing reads the
++	 * sleep token and no low-power entry consumes it. Skip the copy when the
++	 * buffer was never mapped instead of panicking. The copy, and the panic
++	 * for every other platform, are unchanged, so a real S2R port on Y35A
++	 * that does publish "stram" still gets its token written.
++	 */
++	if ((cpu_data_ptr == &BootCpuData) && (sleepTokenBuffer != (vm_offset_t) NULL)) {
++#else
+ 	if (cpu_data_ptr == &BootCpuData) {
++#endif
+ 		static addr64_t SleepToken_low_paddr = (addr64_t)NULL;
+ 		if (sleepTokenBuffer != (vm_offset_t) NULL) {
+ 			SleepToken_low_paddr = ml_vtophys(sleepTokenBuffer);
