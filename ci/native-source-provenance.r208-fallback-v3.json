@@ -126,7 +126,7 @@
     {
       "order": 10,
       "path": "patches/xnu/native-y35a-mmuon-witness-v1.patch",
-      "sha256": "b7d4b949d15dae92cef144da167f1d0a3bf3e31b404975678656b7905cc73b68",
+      "sha256": "1b0a9b11938f91870cb4764694c212edc534e4a7d7f3f6140957c2a875458f3b",
       "target_tree": "xnu-source"
     }
   ],

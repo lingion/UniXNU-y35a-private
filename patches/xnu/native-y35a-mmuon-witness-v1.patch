@@ -69,13 +69,13 @@ diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
 + * V=P alias, and an isb on each side makes the transition architecturally
 + * visible. The MMU-off section is a handful of instructions long.
 + *
-+ * Newer code and data are not touched, so no breakpoint is lost. x16, x17 and
++ * Newer code and data are not touched, so no breakpoint is lost. x9, x17 and
 + * x18 are clobbered; \reg must be a different register.
 + */
 +.macro Y35A_MMUOFF_WRITE offset, reg
 +	mrs	x18, SCTLR_EL1
-+	bic	x16, x18, #1
-+	msr	SCTLR_EL1, x16
++	bic	x9, x18, #1
++	msr	SCTLR_EL1, x9
 +	isb	sy
 +	movz	x17, #0x859f, lsl #16
 +	add	x17, x17, #(\offset)
