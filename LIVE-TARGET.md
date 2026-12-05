@@ -63,5 +63,5 @@ manifest 与 provenance 已绑定，叠加在 order 0..14 上干净应用，测�
 
 ## 运行纪律
 
-- push 由主线程统一负责；设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
 - push 由主线程统一负责；每次推送后核对 `origin/codex/unixnu-ci-package-v2` 与本地 HEAD 一致。
+- 设备动作仍受 RUN-PLAN/G0 与 `device_run_allowed=false` 约束。
