@@ -1,0 +1,51 @@
+2026-12-05T16:11:39.128346Z device opened (18d1:d00d)
+2026-12-05T16:11:39.132065Z getvar:serialno -> OKAY 'efff9d92'
+2026-12-05T16:11:39.135324Z getvar:product -> OKAY 'lk2nd-msm8916'
+2026-12-05T16:11:39.138727Z getvar:unlocked -> OKAY 'yes'
+2026-12-05T16:11:39.141944Z getvar:secure -> OKAY 'no'
+2026-12-05T16:11:39.146440Z getvar:max-download-size -> OKAY '0x10000000'
+2026-12-05T16:11:39.150650Z getvar:partition-size:boot -> OKAY '0x3f80000'
+2026-12-05T16:11:39.153962Z getvar:version -> OKAY '0.5'
+2026-12-05T16:11:39.157589Z oem y35a layout -> OKAY
+    | Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000
+2026-12-05T16:11:39.198054Z oem help -> OKAY
+    | Available commands:
+    | - upload
+    | - download:
+    | - getvar:
+    | - oem help
+    | - reboot-bootloader
+    | - reboot
+    | - continue
+    | - boot
+    | - erase:
+    | - flash:
+    | - oem ramoops raw
+    | - oem ramoops regions
+    | - oem ramoops console
+    | - oem ramoops dump
+    | - oem debug spmi-regulators
+    | - oem debug readb
+    | - oem debug writeb
+    | - oem debug readhw
+    | - oem debug writehw
+    | - oem debug readl
+    | - oem debug writel
+    | - oem debug readq
+    | - oem debug writeq
+    | - oem debug readpmic
+    | - oem debug writepmic
+    | - oem y35a panic
+    | - oem y35a layout
+    | - oem debug cpuid
+    | - oem dtb
+    | - oem screenshot
+    | - oem log
+    | - oem reboot-edl
+    | - oem hash
+    | - fetch:
+    | - oem read-partition
+    | - oem parsed-tags
+    | - oem parsed-cmdline
+2026-12-05T16:11:39.205278Z oem log -> OKAY size=69632
+G0 RESULT: PASS  at 2026-12-05T16:11:39.205342Z
