@@ -128,6 +128,12 @@
       "path": "patches/xnu/native-y35a-mmuon-witness-v1.patch",
       "sha256": "1b0a9b11938f91870cb4764694c212edc534e4a7d7f3f6140957c2a875458f3b",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 11,
+      "path": "patches/xnu/native-y35a-arminit-ladder-v1.patch",
+      "sha256": "73fd7dfeeaeb3776067938e78aef96dcc65fdf7475b2b26215c1b9551c814b5b",
+      "target_tree": "xnu-source"
     }
   ],
   "schema": 1,

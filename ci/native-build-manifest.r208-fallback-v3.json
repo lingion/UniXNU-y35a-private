@@ -313,6 +313,12 @@
       "path": "patches/xnu/native-y35a-mmuon-witness-v1.patch",
       "sha256": "1b0a9b11938f91870cb4764694c212edc534e4a7d7f3f6140957c2a875458f3b",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 11,
+      "path": "patches/xnu/native-y35a-arminit-ladder-v1.patch",
+      "sha256": "73fd7dfeeaeb3776067938e78aef96dcc65fdf7475b2b26215c1b9551c814b5b",
+      "target_tree": "xnu-source"
     }
   ],
   "prelink_abi": {
@@ -326,7 +332,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "54e79cc2bb33562c436291e5ac952b0dd823cad64fa66e682319ff4a09c4d45a",
+  "source_provenance_sha256": "aba59ccd0b8e17da7792656385c7ce74ca4ea436efeae9d00debb7a990a61df4",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

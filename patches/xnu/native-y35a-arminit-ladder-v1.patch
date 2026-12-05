@@ -1,0 +1,215 @@
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+index cf49069..fe5629b 100644
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -82,6 +82,31 @@ extern void     patch_low_glo(void);
+ extern int      serial_init(void);
+ extern void sleep_token_buffer_init(void);
+ 
++/*
++ * Y35A C-bootstrap ladder.
++ *
++ * lk2nd can read 0x859e0000..0x9fffffff after the watchdog reset and never
++ * serves 0xa0000000 or above, where the kernel image lives. start.s installs a
++ * 2 MiB Device identity block for 0x85800000 in the bootstrap V=P table, so a
++ * store through that virtual address reaches the readable window while
++ * arm_init still runs on the bootstrap tables.
++ *
++ * arm_vm_init swaps TTBR0 for the invalid table, which removes that block.
++ * Marks below arm_vm_init use the identity window; nothing after it may. The
++ * only post-arm_vm_init channel is gPanicBase, mapped from the DT "pram" node
++ * once PE_create_console runs check_for_panic_log.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_C_MARK(mark) do { \
++	*(volatile uint64_t *)(uintptr_t)(0x859f0000ULL + (mark)) = (mark); \
++	__asm__ volatile("dsb sy" ::: "memory"); \
++} while (0)
++#define Y35A_C_MAGIC 0x859f0600ULL
++#else
++#define Y35A_C_MARK(mark) do { } while (0)
++#define Y35A_C_MAGIC 0ULL
++#endif
++
+ extern vm_offset_t intstack_top;
+ #if __arm64__
+ extern vm_offset_t excepstack_top;
+@@ -208,6 +233,12 @@ arm_init(
+ 	thread_t        thread;
+ 	processor_t     my_master_proc;
+ 
++#if Y35A_C_MAGIC
++	*(volatile uint64_t *)(uintptr_t)Y35A_C_MAGIC = 0x314e494334353359ULL; /* "Y35ACIN1" */
++	__asm__ volatile("dsb sy" ::: "memory");
++#endif
++	Y35A_C_MARK(0x608);
++
+ 	// rebase and sign jops
+ 	if (&__thread_starts_sect_end[0] != &__thread_starts_sect_start[0]) {
+ 		uintptr_t mh    = (uintptr_t) &_mh_execute_header;
+@@ -216,14 +247,17 @@ arm_init(
+ 		    &__thread_starts_sect_end[0],
+ 		    mh, mh - slide, slide);
+ 	}
++	Y35A_C_MARK(0x610);
+ 
+ 	/* If kernel integrity is supported, use a constant copy of the boot args. */
+ 	const_boot_args = *args;
+ 	BootArgs = args = &const_boot_args;
+ 
+ 	cpu_data_init(&BootCpuData);
++	Y35A_C_MARK(0x618);
+ 
+ 	PE_init_platform(FALSE, args); /* Get platform expert set up */
++	Y35A_C_MARK(0x620);
+ 
+ #if __arm64__
+ 
+@@ -287,10 +321,19 @@ arm_init(
+ #endif
+ 
+ 	ml_parse_cpu_topology();
++	Y35A_C_MARK(0x628);
+ 
+ 	master_cpu = ml_get_boot_cpu_number();
+ 	assert(master_cpu >= 0 && master_cpu <= ml_get_max_cpu_number());
+ 
++	/* Publish the topology the kernel picked, for the offline readback. */
++#if Y35A_C_MAGIC
++	*(volatile uint64_t *)(uintptr_t)(0x859f0000ULL + 0x630) = (uint64_t)master_cpu;
++	*(volatile uint64_t *)(uintptr_t)(0x859f0000ULL + 0x638) = (uint64_t)args->physBase;
++	*(volatile uint64_t *)(uintptr_t)(0x859f0000ULL + 0x640) = (uint64_t)args->topOfKernelData;
++	__asm__ volatile("dsb sy" ::: "memory");
++#endif
++
+ 	BootCpuData.cpu_number = (unsigned short)master_cpu;
+ #if     __arm__
+ 	BootCpuData.cpu_exc_vectors = (vm_offset_t)&ExceptionVectorsTable;
+@@ -336,12 +379,16 @@ arm_init(
+ 	BootCpuData.cpu_processor->processor_data.thread_timer = &thread->system_timer;
+ 
+ 	cpu_bootstrap();
++	Y35A_C_MARK(0x648);
+ 
+ 	rtclock_early_init();
++	Y35A_C_MARK(0x650);
+ 
+ 	kernel_early_bootstrap();
++	Y35A_C_MARK(0x658);
+ 
+ 	cpu_init();
++	Y35A_C_MARK(0x660);
+ 
+ 	EntropyData.index_ptr = EntropyData.buffer;
+ 
+@@ -381,6 +428,8 @@ arm_init(
+ 	__builtin_arm_wsr("pan", 1);
+ #endif  /* __ARM_PAN_AVAILABLE__ */
+ 
++	/* Last mark on the identity-window channel; arm_vm_init removes it. */
++	Y35A_C_MARK(0x670);
+ 	arm_vm_init(xmaxmem, args);
+ 
+ 	uint32_t debugmode;
+@@ -431,6 +480,26 @@ arm_init(
+ 		disableConsoleOutput = FALSE;     /* Allow printfs to happen */
+ 	}
+ 	PE_create_console();
++	/*
++	 * check_for_panic_log has now mapped the DT pram node (0x859e0000) through
++	 * ml_io_map_wcomb, which is the first readable channel that survives
++	 * arm_vm_init. Record only when the kernel really produced that mapping;
++	 * otherwise the absence of the magic is itself the finding. The marker
++	 * sits past the embedded panic header so a later panic still lays out
++	 * its own text from the front of the region.
++	 */
++#if Y35A_C_MAGIC
++	{
++		extern vm_offset_t gPanicBase;
++		if (gPanicBase != 0) {
++			volatile uint64_t *rec = (volatile uint64_t *)(uintptr_t)(gPanicBase + 0x100);
++			rec[0] = 0x324e494334353359ULL;	/* "Y35ACIN2" */
++			rec[1] = (uint64_t)gPanicBase;
++			rec[2] = (uint64_t)__builtin_return_address(0);
++			__asm__ volatile("dsb sy" ::: "memory");
++		}
++	}
++#endif
+ 
+ 	/* setup console output */
+ 	PE_init_printf(FALSE);
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+index add254a..2b4aaf9 100644
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -792,6 +792,51 @@ Linvalidate_bootstrap:							// do {
+ 	lsr		x5,  x24, #(ARM_TT_L2_SHIFT)
+ 	create_bootstrap_mapping x14, x15, x5, x3, x2, x9, x10, x11, x12, x13
+ 
++#if Y35A_A53_NONAPPLE && !__ARM_16K_PG__
++	/*
++	 * Identity-map the lk2nd-readable witness window for the stretch between
++	 * the MMU flip and arm_vm_init.
++	 *
++	 * arm_init runs at the KVA alias of its own code, so it cannot clear
++	 * SCTLR_EL1.M for one store the way the pre-ret code in this file does.
++	 * Instead the V=P table gets a 2 MiB Device block for 0x85800000, which
++	 * lets early C code address 0x859e0000 directly. arm_vm_init replaces
++	 * TTBR0, so this mapping deliberately disappears there; later stages use
++	 * ml_io_map_wcomb instead.
++	 *
++	 * The block lives in the same L2 page the V=P mapping already allocated,
++	 * so nothing extra is consumed from the bootstrap pool.
++	 */
++	movz	x6, #(0x85800000 >> 16), lsl #16		// window base
++	/*
++	 * create_bootstrap_mapping leaves x1 advanced past the last L1 entry it
++	 * touched, so recover the V=P L1 page from the same value that will be
++	 * programmed into TTBR0.
++	 */
++	and	x10, x25, #(TTBR_BADDR_MASK)			// V=P L1 base, PA
++	and	x7, x6, #(ARM_TT_L1_INDEX_MASK)
++	lsr	x7, x7, #(ARM_TT_L1_SHIFT)
++	lsl	x7, x7, #(TTE_SHIFT)
++	ldr	x8, [x10, x7]					// V=P L1 entry for that 1 GiB
++	and	x9, x8, #3
++	cmp	x9, #3						// valid | table, not a 1 GiB block
++	b.ne	Ly35a_window_skip
++	and	x8, x8, #(ARM_TTE_TABLE_MASK)			// its L2 table, PA
++	and	x9, x6, #(ARM_TT_L2_INDEX_MASK)
++	lsr	x9, x9, #(ARM_TT_L2_SHIFT)
++	lsl	x9, x9, #(TTE_SHIFT)
++	add	x8, x8, x9					// L2 entry for the 2 MiB block
++	/*
++	 * valid | block | AF | attrindx 3 (MAIR attr3 = Device nGnRnE) | NX | PXN.
++	 * Shareability is ignored for Device memory, so it is left at 0.
++	 */
++	movz	x9, #(0x006000000000040d & 0xffff)
++	movk	x9, #((0x006000000000040d >> 48) & 0xffff), lsl #48
++	orr	x9, x9, x6
++	str	x9, [x8]
++Ly35a_window_skip:
++#endif
++
+ 	/* Ensure TTEs are visible */
+ 	dsb		ish
+ 
+@@ -954,6 +999,18 @@ common_start:
+ 	Y35A_MMUOFF_WRITE 0x430, x16
+ 	mrs	x16, TCR_EL1
+ 	Y35A_MMUOFF_WRITE 0x438, x16
++	/*
++	 * Prove the identity block installed in _start_first_cpu actually
++	 * translates. This store runs with the MMU on and addresses 0x859f0680
++	 * through TTBR0, so it only lands if the 2 MiB Device block is live.
++	 * A wrong descriptor faults here and the recorder below captures FAR
++	 * inside the readable window.
++	 */
++	movz	x17, #0x859f, lsl #16
++	movk	x17, #0x0680
++	movz	x16, #0x0680
++	str	x16, [x17]
++	dsb	sy
+ 	adrp	x0, EXT(ExceptionVectorsBase)@page
+ 	add	x0, x0, EXT(ExceptionVectorsBase)@pageoff
+ 	add	x0, x0, x22
