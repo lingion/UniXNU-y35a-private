@@ -307,6 +307,12 @@
       "path": "patches/xnu/native-y35a-nonapple-coldboot-v1.patch",
       "sha256": "70c290657f41dc82a34fd9a7ee4f7f84b20fe801f67f4e2cb07c4013de8f5096",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 10,
+      "path": "patches/xnu/native-y35a-mmuon-witness-v1.patch",
+      "sha256": "b7d4b949d15dae92cef144da167f1d0a3bf3e31b404975678656b7905cc73b68",
+      "target_tree": "xnu-source"
     }
   ],
   "prelink_abi": {
@@ -320,7 +326,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "70d424b492461c3f37330de93de181e5a2e81c941ee3244c59aa7d4af6f0ecca",
+  "source_provenance_sha256": "95f7215a27875cca3daa0742ff345168bf58e18e8e57a6c2114db80b71c25eb8",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

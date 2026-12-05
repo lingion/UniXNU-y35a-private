@@ -1,0 +1,287 @@
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -50,10 +50,22 @@
+ 
+ #if Y35A_A53_NONAPPLE
+ /*
+- * Cortex-A53 stage witness. lk2nd reads 0x859e0000..0x859f0fff from the running
+- * bootloader and that region survives a watchdog reset, while XNU's own
+- * physical window starts at 0xa0000000 and never covers it. Every store below
+- * runs with the MMU off, so a plain physical address is correct.
++ * Cortex-A53 stage witness.
++ *
++ * Reachability limit, probed on the device: lk2nd serves 0x9ffffff8 and any
++ * read at 0xa0000000 or above kills the USB session, while the XNU mach header
++ * lives at 0xa0004000. The window at 0x859f0000 is therefore only reachable
++ * with the MMU off: the kernel's V=P map is an identity map of its own
++ * physical image and never covers it.
++ *
++ * Adding a low alias to the bootstrap page tables would also work, but it
++ * writes into a page table the linker owns and its guard can only compare the
++ * table against itself. Clearing SCTLR_EL1.M for the duration of one store
++ * touches no shared state, and the surrounding code keeps running because the
++ * PC is a V=P address that equals its own physical address.
++ *
++ * With M=0 every data access is Device-nGnRnE to a physical address, so the
++ * store is not cached and needs no cache maintenance.
+  */
+ .macro Y35A_STAGE value
+ 	movz	x16, #(((\value) >> 16) & 0xffff), lsl #16
+@@ -61,9 +73,74 @@
+ 	movz	x17, #0x859f, lsl #16
+ 	add	x17, x17, #0x280
+ 	str	x16, [x17]
+-	dc	cvac, x17
+ 	dsb	sy
+ .endmacro
++
++/*
++ * Y35A_PUB offset, reg
++ *
++ * Publishes one value. This is only valid with the MMU off: it stores to a
++ * physical address that the kernel's V=P map does not cover. Callers that run
++ * after SCTLR_EL1.M is set must go through Y35A_MMUOFF_WRITE below.
++ *
++ * Clobbers x17, so \reg must not be x17.
++ */
++.macro Y35A_PUB offset, reg
++	movz	x17, #0x859f, lsl #16
++	add	x17, x17, #(\offset)
++	str	\reg, [x17]
++	dsb	sy
++.endmacro
++
++.macro Y35A_MARK offset, value
++	movz	x13, #(((\value) >> 16) & 0xffff), lsl #16
++	movk	x13, #((\value) & 0xffff)
++	Y35A_PUB \offset, x13
++.endmacro
++
++/*
++ * Y35A_MMUOFF_WRITE offset, reg
++ *
++ * Write one value into the readable window while the MMU may be on.
++ *
++ * The window at physical 0x859f0000 is outside the kernel's identity map, so
++ * the only way to reach it after SCTLR_EL1.M is set is to clear M around the
++ * store. That is safe here because every instruction being executed also has a
++ * V=P alias, and an isb on each side makes the transition architecturally
++ * visible. The MMU-off section is a handful of instructions long.
++ *
++ * Newer code and data are not touched, so no breakpoint is lost. x16, x17 and
++ * x18 are clobbered; \reg must be a different register.
++ */
++.macro Y35A_MMUOFF_WRITE offset, reg
++	mrs	x18, SCTLR_EL1
++	bic	x16, x18, #1
++	msr	SCTLR_EL1, x16
++	isb	sy
++	movz	x17, #0x859f, lsl #16
++	add	x17, x17, #(\offset)
++	str	\reg, [x17]
++	dsb	sy
++	msr	SCTLR_EL1, x18
++	isb	sy
++.endmacro
++
++.macro Y35A_MMUOFF_MARK offset, value
++	movz	x19, #(((\value) >> 16) & 0xffff), lsl #16
++	movk	x19, #((\value) & 0xffff)
++	Y35A_MMUOFF_WRITE \offset, x19
++.endmacro
++
++/*
++ * Y35A_FAULT_SLOT index
++ * One 128-byte vector slot that hands the index to the shared recorder.
++ * x9 is the only register it touches, and the recorder preserves it first.
++ */
++.macro Y35A_FAULT_SLOT index
++	movz	x9, #(\index)
++	b	EXT(y35a_fault_record)
++.endmacro
++
+ #endif
+ 
+ 
+@@ -260,6 +337,84 @@
+ 	.align 12, 0
+ 	.global	EXT(LowExceptionVectorBase)
+ LEXT(LowExceptionVectorBase)
++#if Y35A_A53_NONAPPLE
++	/*
++	 * Diagnostic vector table. Each slot records its own index and the whole
++	 * EL1 syndrome set into the readable window, then stops for good.
++	 *
++	 * The table is fetched at 0xa0253000, which is inside the V=P identity
++	 * map, so a post-MMU synchronous exception lands here instead of in the
++	 * real vector table. The recorder turns the MMU off before storing, so it
++	 * also works when the fault happened while translation was on.
++	 *
++	 * This is a bootstrap-only table. Once the real ExceptionVectorsBase is
++	 * installed, VBAR_EL1 must be repointed at it, otherwise every later
++	 * exception would stop here instead of reaching panic().
++	 */
++	Y35A_FAULT_SLOT 0
++	.align	7
++	Y35A_FAULT_SLOT 1
++	.align	7
++	Y35A_FAULT_SLOT 2
++	.align	7
++	Y35A_FAULT_SLOT 3
++	.align	7
++	Y35A_FAULT_SLOT 4
++	.align	7
++	Y35A_FAULT_SLOT 5
++	.align	7
++	Y35A_FAULT_SLOT 6
++	.align	7
++	Y35A_FAULT_SLOT 7
++	.align	7
++	Y35A_FAULT_SLOT 8
++	.align	7
++	Y35A_FAULT_SLOT 9
++	.align	7
++	Y35A_FAULT_SLOT 10
++	.align	7
++	Y35A_FAULT_SLOT 11
++	.align	7
++	Y35A_FAULT_SLOT 12
++	.align	7
++	Y35A_FAULT_SLOT 13
++	.align	7
++	Y35A_FAULT_SLOT 14
++	.align	7
++	Y35A_FAULT_SLOT 15
++	.align	7
++LEXT(y35a_fault_record)
++	/*
++	 * x9 holds the vector index. Save it first, then the syndrome set and the
++	 * SCTLR that was live at the fault, then drop the MMU and stay off: the
++	 * stores need physical addressing, and spinning with M clear can never
++	 * fault again on its own loop.
++	 */
++	mov	x15, x9
++	mrs	x9, ESR_EL1
++	mrs	x10, FAR_EL1
++	mrs	x11, ELR_EL1
++	mrs	x12, SPSR_EL1
++	mrs	x18, SCTLR_EL1
++	bic	x13, x18, #1
++	msr	SCTLR_EL1, x13
++	isb	sy
++	movz	x17, #0x859f, lsl #16
++	movk	x17, #0x0500
++	str	x15, [x17, #0x08]
++	str	x9,  [x17, #0x10]
++	str	x10, [x17, #0x18]
++	str	x11, [x17, #0x20]
++	str	x12, [x17, #0x28]
++	str	x18, [x17, #0x30]
++	movz	x9, #0x3359
++	movk	x9, #0x4135, lsl #16
++	movk	x9, #0x4c46, lsl #32
++	movk	x9, #0x3154, lsl #48		/* "Y35AFLT1" */
++	str	x9, [x17]
++	dsb	sy
++1:	b	1b
++#else
+ 	/* EL1 SP 0 */
+ 	b		.
+ 	.align	7
+@@ -295,6 +450,7 @@
+ 	b		.
+ 	.align	7
+ 	b		.
++#endif /* Y35A_A53_NONAPPLE */
+ 	.align 12, 0
+ 
+ #if defined(KERNEL_INTEGRITY_KTRR)
+@@ -480,7 +636,9 @@
+ 
+ 	// Unlock the core for debugging
+ 	msr		OSLAR_EL1, xzr
++#if Y35A_A53_NONAPPLE
+ 	Y35A_STAGE 0x0101			// reached start_first_cpu
++#endif
+ 	msr		DAIFSet, #(DAIFSC_ALL)				// Disable all interrupts
+ 	mov		x20, x0
+ 	mov		x21, #0
+@@ -759,7 +917,17 @@
+ 	add		x0, x0, x22									// Convert exception vector address to KVA
+ 	sub		x0, x0, x23
+ 1:
++#if Y35A_A53_NONAPPLE
++	/*
++	 * Keep the bootstrap recorder installed across the MMU flip. VBAR_EL1 is
++	 * already the physical LowExceptionVectorBase, which stays valid with M
++	 * clear, and this code runs from a V=P address that is unaffected by the
++	 * switch. The real table is installed right after the witnesses, before
++	 * anything else can fault.
++	 */
++#else
+ 	MSR_VBAR_EL1_X0
++#endif
+ 
+ 
+ 	// Enable caches and MMU
+@@ -771,6 +939,28 @@
+ 	orr		x0, x0, x1
+ 	MSR_SCTLR_EL1_X0
+ 	isb		sy
++#if Y35A_A53_NONAPPLE
++	/* MMU on and the very next fetch succeeded through the new map. Every
++	 * write from here on has to go through the MMU-off window, and the real
++	 * vector table is installed before that so a later fault still panics
++	 * normally instead of stopping in the bootstrap recorder.
++	 */
++	Y35A_MMUOFF_MARK 0x400, 0x0105
++	mrs	x16, SCTLR_EL1
++	Y35A_MMUOFF_WRITE 0x420, x16
++	mrs	x16, TTBR0_EL1
++	Y35A_MMUOFF_WRITE 0x428, x16
++	mrs	x16, TTBR1_EL1
++	Y35A_MMUOFF_WRITE 0x430, x16
++	mrs	x16, TCR_EL1
++	Y35A_MMUOFF_WRITE 0x438, x16
++	adrp	x0, EXT(ExceptionVectorsBase)@page
++	add	x0, x0, EXT(ExceptionVectorsBase)@pageoff
++	add	x0, x0, x22
++	sub	x0, x0, x23
++	MSR_VBAR_EL1_X0
++	isb	sy
++#endif
+ 
+ #if Y35A_A53_NONAPPLE
+ 	/* Cortex-A53 with no Watchtower monitor: nothing has enabled CPACR_EL1,
+@@ -781,6 +971,9 @@
+ 	orr		x0, x0, #(CPACR_FPEN_ENABLE)
+ 	msr		CPACR_EL1, x0
+ 	isb		sy
++	Y35A_MMUOFF_MARK 0x408, 0x0106
++	mrs	x16, CPACR_EL1
++	Y35A_MMUOFF_WRITE 0x440, x16
+ #elif (!CONFIG_KERNEL_INTEGRITY || (CONFIG_KERNEL_INTEGRITY && !defined(KERNEL_INTEGRITY_WT)))
+ 	/* Watchtower
+ 	 *
+@@ -796,6 +989,9 @@
+ 	// Clear thread pointer
+ 	mov		x0, #0
+ 	msr		TPIDR_EL1, x0						// Set thread register
++#if Y35A_A53_NONAPPLE
++	Y35A_MMUOFF_MARK 0x410, 0x0107
++#endif
+ 
+ #if defined(APPLE_ARM64_ARCH_FAMILY) && !Y35A_A53_NONAPPLE
+ 	// Initialization common to all Apple targets
+@@ -1025,6 +1221,10 @@
+ 	mov	lr, x21
+ #endif
+ 
++#if Y35A_A53_NONAPPLE
++	/* Cold path reached the return; arm_init is the next fetch. */
++	Y35A_MMUOFF_MARK 0x418, 0x0108
++#endif
+ 	// Return to arm_init()
+ 	ret
+ 

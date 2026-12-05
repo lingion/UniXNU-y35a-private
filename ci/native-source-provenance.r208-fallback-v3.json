@@ -122,6 +122,12 @@
       "path": "patches/xnu/native-y35a-nonapple-coldboot-v1.patch",
       "sha256": "70c290657f41dc82a34fd9a7ee4f7f84b20fe801f67f4e2cb07c4013de8f5096",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 10,
+      "path": "patches/xnu/native-y35a-mmuon-witness-v1.patch",
+      "sha256": "b7d4b949d15dae92cef144da167f1d0a3bf3e31b404975678656b7905cc73b68",
+      "target_tree": "xnu-source"
     }
   ],
   "schema": 1,
