@@ -1,0 +1,27 @@
+2026-12-06T17:49:24Z getvar:product OKAY lk2nd-msm8916
+2026-12-06T17:49:24Z getvar:serialno OKAY efff9d92
+2026-12-06T17:49:24Z oem y35a panic OKAY  Staged. Use 'fastboot get_staged <file>' to fetch.
+2026-12-06T17:49:24Z candidate_upload attempt 1 OKAY size 69632
+2026-12-06T17:49:24Z candidate_sha c2d871356192b10727ff69b589bbc7a90b581661817f41da8e0427ba7a378ecb
+2026-12-06T17:49:24Z slot 0x16 off 0xf0b0 value 0x16
+2026-12-06T17:49:24Z slot 0x17 off 0xf0b8 value 0x17
+2026-12-06T17:49:24Z slot 0x23 off 0xf118 value 0x23
+2026-12-06T17:49:24Z slot 0x24 off 0xf120 value 0x24
+2026-12-06T17:49:24Z slot 0x27 off 0xf138 value 0x27
+2026-12-06T17:49:24Z slot 0x28 off 0xf140 value 0x28
+2026-12-06T17:49:24Z slot 0x29 off 0xf148 value 0x29
+2026-12-06T17:49:24Z slot 0x40 off 0xf200 value 0x40
+2026-12-06T17:49:24Z slot 0x41 off 0xf208 value 0x41
+2026-12-06T17:49:24Z slot 0x42 off 0xf210 value 0x42
+2026-12-06T17:49:24Z slot 0x43 off 0xf218 value 0x0
+2026-12-06T17:49:24Z slot 0x44 off 0xf220 value 0x0
+2026-12-06T17:49:24Z slot 0x45 off 0xf228 value 0x0
+2026-12-06T17:49:24Z slot 0x46 off 0xf230 value 0x0
+2026-12-06T17:49:24Z slot 0x47 off 0xf238 value 0x0
+2026-12-06T17:49:24Z slot 0x48 off 0xf240 value 0x0
+2026-12-06T17:49:24Z slot 0x49 off 0xf248 value 0x0
+2026-12-06T17:49:24Z slot 0x4a off 0xf250 value 0x0
+2026-12-06T17:49:24Z slot 0x4b off 0xf258 value 0x0
+2026-12-06T17:49:24Z slot 0x4c off 0xf260 value 0x0
+2026-12-06T17:49:24Z kernel_prefix 2c7fa8500555c46e
+2026-12-06T17:49:24Z finished_at 2026-12-06T17:49:24Z
