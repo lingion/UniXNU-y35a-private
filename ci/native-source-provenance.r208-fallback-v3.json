@@ -158,6 +158,12 @@
       "path": "patches/xnu/native-y35a-devsw-order-v1.patch",
       "sha256": "c271efab9f72d933425fd9f5bee671fb40204685fa5ff07e387b89a30573eb5d",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 16,
+      "path": "patches/xnu/native-y35a-armdt-platform-builtin-v1.patch",
+      "sha256": "178f704211787ef0f57584d21bf4bf8e547cc34be5945aa2fd92fe3ac8b7b7d6",
+      "target_tree": "xnu-source"
     }
   ],
   "schema": 1,
