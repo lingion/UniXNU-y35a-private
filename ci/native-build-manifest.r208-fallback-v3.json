@@ -371,8 +371,8 @@
     {
       "order": 20,
       "target_tree": "xnu-source",
-      "path": "patches/xnu/native-y35a-commpage-max-cpus-v1.patch",
-      "sha256": "a3070d1a709bdab69903aadc4d0fdd91cfa58dd08beffc6713586f661ed8f1de"
+      "path": "patches/xnu/native-y35a-commpage-max-cpus-v2.patch",
+      "sha256": "68915f957c26da3368652c39d59ecdb99a0d4b2579e5fc1e7230a53cc24bb639"
     }
   ],
   "prelink_abi": {
@@ -386,7 +386,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "514971ee68205e09ca2dcb8b98996715bea156c0c10f8e2e571a60f9079f47ac",
+  "source_provenance_sha256": "0f2954701a094297f197ecfb896644ee660da47e3f81aa4a430f73b5e08f53b1",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

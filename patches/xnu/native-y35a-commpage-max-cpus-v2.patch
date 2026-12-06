@@ -1,0 +1,56 @@
+diff --git a/osfmk/arm/commpage/commpage.c b/osfmk/arm/commpage/commpage.c
+index 82b8c04..a82a3ac 100644
+--- a/osfmk/arm/commpage/commpage.c
++++ b/osfmk/arm/commpage/commpage.c
+@@ -288,6 +288,7 @@ commpage_init_cpu_capabilities( void )
+ 		break;
+ 	}
+ 	cpus = commpage_cpus();
++	Y35A_TMARK(0x4B);
+ 
+ 	if (cpus == 1) {
+ 		bits |= kUP;
+@@ -337,6 +338,7 @@ commpage_init_cpu_capabilities( void )
+ 	}
+ #endif
+ 	_cpu_capabilities = bits;
++	Y35A_TMARK(0x4C);
+ 
+ 	*((uint32_t *)(_COMM_PAGE_CPU_CAPABILITIES + _COMM_PAGE_RW_OFFSET)) = _cpu_capabilities;
+ }
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+index 569a28b..a28889a 100644
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -170,6 +170,7 @@ extern void vnguard_policy_init(void);
+ #include <pexpert/pexpert.h>
+ #if defined(__arm__) || defined(__arm64__)
+ #include <arm/y35a_diag.h>
++#include <arm/machine_routines.h>
+ #else
+ #define Y35A_TMARK(v) do { } while (0)
+ #endif
+@@ -645,6 +646,23 @@ kernel_bootstrap_thread(void)
+ 	cpu_userwindow_init(0);
+ #endif
+ 
++	/*
++	 * Y35A Phase A: publish the CPU count after the bootstrap thread exists
++	 * but before vm_commpage_init() asks for it. On real Apple silicon the GIC
++	 * driver reaches ml_init_max_cpus() from
++	 * IOCPUInterruptController::initCPUInterruptController() during
++	 * PE_init_iokit(). The Y35A device tree describes no such driver, so that
++	 * call never arrives and ml_get_max_cpus() blocks forever the first time
++	 * vm_commpage_init() asks for the CPU count.
++	 * HACK(Y35A-PHASE-A): replace with the real interrupt controller once the
++	 * GIC driver exists; it will call ml_init_max_cpus() itself.
++	 */
++	Y35A_TMARK(0x50);
++	if (ml_get_cpu_count() != 0) {
++		ml_init_max_cpus(ml_get_cpu_count());
++	}
++	Y35A_TMARK(0x51);
++
+ 	/*
+ 	 *	Initialize the shared region module.
+ 	 */
