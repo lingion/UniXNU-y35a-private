@@ -19,6 +19,11 @@
 | 10 | `d2dbf42e` | 平台匹配已应答，`0x17` 仍为 0，停在 `read_random`，PRNG 互斥量为空 |
 | 11 | `ae8a1242` | 六条字节判据通过，PRNG fallback 和平台服务注册已到达；运行纪律总体 FAIL |
 | 12 | `be24c401` | 零功能变量观察跑；`0x27..0x29` 落值，`0x2A` 空，卡点缩小到 `vm_commpage_init()` 内部 |
+| 13 | `dea1132a` | `0x41`/`0x42` 落值，`0x43` 起空；停在 `commpage_init_cpu_capabilities()` 的 `ml_get_max_cpus()` 等待 |
+| 14 | `2c7fa850` | INCONCLUSIVE：v1 标记编译成未对齐 Device 写，读不到，判据作废 |
+| 15 | `bcc27c26` | `kernel_bootstrap_thread()` 提前调 `ml_init_max_cpus()`；`0x41..0x4C`、`0x50`、`0x51` 全落值 |
+| 16 | `f6371beb` | `0x52` 落值、`0x53`/`0x54` 空；pthread panic 消失，改在 `_aes_encrypt_key128+0x24` 数据中止 |
+| 17 | `81e00247` | `0x55` 落值、`0x56`/`0x57` 空；整页无 panic 文本，boot 后约 35 s 被看门狗复位，停点未知 |
 
 ## 长期约束
 
@@ -33,18 +38,13 @@
 
 ## 当前卡点
 
-`prng.lock.mutex` 空指针故障已被一个登记在案的 HACK 绕过：
-`read_random()` 在没有 provider 时走 `read_frandom()`。exp-11 显示 fallback
-已经进入（`0xF118`=`0x23`，`0xF120`=`0x24`），
-`ArmDTPlatform::configure()` 和 `registerService()` 已经完成，启动在
-`0x16` 之后静默；挂起位置仍未测量。
+一路的 HACK 已经把启动推过 `vm_commpage_init()`、`pthread_init()` 和
+`tcp_tfo_init()` 的 AES 密钥调度。exp-17 之后不再有 panic 文本，设备在 boot
+后约 35 s 被看门狗复位，说明内核在更后面的位置停住或空转，但停在哪里还没有
+测量。
 
-exp-12 已把挂起位置从“`0x16` 之后到 `bsd_init` 之间十几个阶段”缩小到
-`vm_commpage_init()` 一个函数。`0x27`（`early_boot_complete`）、`0x28`
-（`spllo()` 返回）、`0x29`（`vm_shared_region_init()` 返回）落值，`0x2A`
-（`vm_commpage_init()` 返回）为空，`0x2A..0x3F` 全零。下一轮在
-`commpage_populate()` 内部插桩。exp-11 的运行纪律违规已按用户授权作限定豁免，
-范围只覆盖那一次越线 readq。
+下一步是在 `bsd_init` 到 launchd `execve` 之间加里程碑标记，用一次构建把
+停点二分成已知区间；仍然只改一个变量。既有的 `0x41..0x57` 槽全部保留。
 
 exp-11 不能作为合规 PASS 接受。本次运行执行了
 `oem debug readq 0xa0cd8800`，高于 `0xa0000000` 红线，结果却写成低于禁止

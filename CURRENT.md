@@ -5,8 +5,30 @@
 
 ## 任务状态
 
-D1、D2、D3 均 `NOT_MET`。已上机十二次，全部 RAM-only，零持久写，没有
+D1、D2、D3 均 `NOT_MET`。已上机十七次，全部 RAM-only，零持久写，没有
 `.device.lock`。
+
+## exp-17 结果
+
+`boot3.img` `7852b079`，内核 `81e00247`，native run `47702151354`，
+package run `47703332975`。基线页 `4fc565d3`（exp-16 候选页），候选页
+`357951fb`。`0x55` 落值、`0x56`/`0x57` 空，`0x41..0x52` 与 `0x10008`
+全部符合预期；整页 `0x0..0x1000` 全零，没有任何 panic 文本。
+
+TFO 的 AES 密钥调度确实被跳过，`_aes_encrypt_key128+0x24` 的数据中止消失。
+设备在 boot 后约 35 s 被看门狗复位，说明停点前移到尚未测量的位置。
+局限：单次 boot、无 nonce、没有记录 boot 期间的 USB 枚举、页面在看门狗复位
+后由新进程读取。
+
+## exp-13 到 exp-16 一句话
+
+- exp-13 `dea1132a`：`0x41`/`0x42` 落值、`0x43` 起空，停在
+  `commpage_init_cpu_capabilities()` 等 `ml_get_max_cpus()`。
+- exp-14 `2c7fa850`：INCONCLUSIVE，v1 标记地址不可读，判据作废。
+- exp-15 `bcc27c26`：`kernel_bootstrap_thread()` 提前调
+  `ml_init_max_cpus()`，`0x41..0x4C`、`0x50`、`0x51` 全落值。
+- exp-16 `f6371beb`：`0x52` 落值、`0x53`/`0x54` 空；pthread panic 消失，
+  改在 `_aes_encrypt_key128+0x24` 数据中止。
 
 ## exp-11 独立裁决
 
