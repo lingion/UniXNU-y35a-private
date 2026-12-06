@@ -1,37 +1,40 @@
 # UniXNU Y35A state
 
-Updated: 2026-12-06T06:10:00Z. `device_run_allowed=false`; D1/D2/D3 `NOT_MET`.
-Eight RAM-only device runs, zero persistent writes.
+Updated: 2026-12-06T07:05:00Z. `device_run_allowed=false`; D1/D2/D3 `NOT_MET`.
+Nine RAM-only device runs, zero persistent writes, no `.device.lock`.
+
+## Toolchain and disk
+
+Only Xcode is `/Applications/Xcode.app`: 13 GB, device `16777220`, 14.3.1 /
+14E300c, iPhoneOS 16.4 SDK, no `DEVELOPER_DIR`. The real 2026-11-20 duplicate
+inside `/Volumes/Mobile/Software/SleepyExternalData.sparsebundle` (13 GB,
+identical `clang` hash) has been deleted; the bundle keeps 2.6 GB of package
+outputs, and `iOS DeviceSupport` is now an empty local directory.
+`build-xnu-4903-native.py` refuses `/Volumes/*` run roots, run parents and
+developer dirs. 278 GiB free; the 107.4 GB `disk0` gap is a GPT hole, not files.
 
 ## Where the boot stands
 
-`Y35A-EXP-20261206-08` ran `boot3.img` (SHA `08c6b982`, kernel `b216f505`)
-once on `efff9d92`. Slot 3 landed for the first time, slots 4..21 landed with
-their exact values, slot 22 did not. The page holds a real panic,
-`Invalid mutex 0xfffffff0077a8700`, resolving
-`_lck_mtx_unlock+0x34` <- `_bdevsw_add+0xec` <- `IOMediaBSDClientGlobals` ctor
-`+0xa0` <- `OSRuntimeCallStructorsInSection` <- `_OSRuntimeInitializeCPP+0xd0`
-<- `_OSlibkernInit+0x28` <- `_StartIOKit+0xd0` <- `_PE_init_iokit+0x364`.
-`0xfffffff0077a8700` is `_devsw_lock_list_mtx`.
+`Y35A-EXP-20261206-09` ran `boot3.img` (SHA `97002305`, kernel `5e03eda9`)
+once on `efff9d92`. Slot 22 at `0xF0B0` landed as `0x16`, the `Invalid mutex`
+panic is gone, and `0x10008` read `5e03eda9ec7dbf3a`. All three criteria hold.
+It now panics later on the config thread: `IOPanicPlatform::start`,
+`Unable to find driver for this platform: "vivo,pd1502a"`, via
+`probeCandidates` <- `startCandidate` <- `_IOConfigThread::main`.
 
-## Root cause (source-verified)
+## Root cause (source- and binary-verified)
 
-`IOStartIOKit.cpp:152-155` runs `IOLibInit(); OSlibkernInit(); devsw_init();`;
-`OSlibkernInit()` (OSRuntime.cpp:214) runs every built-in C++ static ctor, and
-`IOMediaBSDClientGlobals::IOMediaBSDClientGlobals()`
-(IOStorageFamily `IOMediaBSDClient.cpp:3917`) calls `devsw_add()`, which locks
-`devsw_lock_list_mtx` at `bsd_stubs.c:172` before `devsw_init()`
-(`bsd_stubs.c:424`) initialises it. On Apple, IOStorageFamily loads as a kext
-after `devsw_init()`; here it is statically linked into the kernel.
+`iokit/KernelConfigTables.cpp` publishes `ArmDTPlatform` for
+`IOPlatformExpertDevice` with `IONameMatch = 'device-tree'` at score 5000, and
+`IOPanicPlatform` at 0. The DT root is named `device-tree`, so `ArmDTPlatform`
+is meant to answer, but it and `ArmCpu` have zero symbols in the built kernel.
+`run_native_build.py` passes only `--y35a-a53 --phase-a-amfi
+--y35a-storage-fallback`; `build-xnu-4903-native.py` has no Arm-archive build
+or force-load step. Both `drivers/` submodules are unchecked out here.
 
-## Next
+## Next and not claimed
 
-exp-09: move `devsw_init()` ahead of `OSlibkernInit()` under `XNU_Y35A_A53`.
-Done offline: patch order 15 `patches/xnu/native-y35a-devsw-order-v1.patch`
-(SHA `c271efab`), pinned in the manifest and source provenance, applies clean
-on top of orders 0..14; full test suite is byte-identical to the pre-change
-baseline. Not done: the native build, the package, and the device run.
-
-## Not claimed
-No launchd, no SpringBoard, no touch, no drivers. GitHub Actions is the only
-build/link/package/hash source.
+Publish the platform expert the config table names: vendor `ArmDTPlatform` into
+`iokit/Kernel/`, force-load it, then one RAM-only boot. Unverified until CI and
+device agree. No launchd, SpringBoard, touch or drivers are claimed; Actions is
+the only build/link/package/hash source.

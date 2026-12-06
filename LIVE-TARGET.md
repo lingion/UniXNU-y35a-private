@@ -1,57 +1,55 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-06T06:10:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
+更新时间：2026-12-06T07:30:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：XNU 已过早期引导，停在 PE_init_iokit 内部的普通顺序缺陷
+## 当前阶段：XNU 已过 PE_init_iokit，停在 IOService 匹配找不到平台专家
 
-已上机八次，全部 RAM-only、零持久写。最近一次 `Y35A-EXP-20261206-08`：
+已上机九次，全部 RAM-only、零持久写。最近一次 `Y35A-EXP-20261206-09`：
 
-- `cpu_machine_idle_init(TRUE)` 首次返回，slot 3 落值，slot 4 到 slot 21 逐条落值（`PE_init_platform` 直至 `bsd_early_init`）。
-- slot 22（`PE_init_iokit` 返回之后）缺失。
-- 同一页读到真实 panic：`panic(cpu 0 caller 0xfffffff007246e04): "Invalid mutex 0xfffffff0077a8700"`。
+- slot 22 首次落值 `0x16`，`Invalid mutex` 消失，`0x10008` 读到本内核哈希前缀
+  `5e03eda9ec7dbf3a`，三条判据全部通过。
+- 新的 panic 来自配置线程的普通服务匹配：
+  `panic(cpu 0 caller 0xfffffff00765605c): "Unable to find driver for this platform: \"vivo,pd1502a\"."`
 
-调用栈已对内核 `b216f505` 符号表解析：
+调用栈已对内核 `5e03eda9` 符号表解析：
 
 ```
-_lck_mtx_unlock+0x34            <- panic
-_bdevsw_add+0xec
-IOMediaBSDClientGlobals ctor +0xa0
-OSRuntimeCallStructorsInSection
-_OSRuntimeInitializeCPP+0xd0
-_OSlibkernInit+0x28
-_StartIOKit+0xd0
-_PE_init_iokit+0x364
-_kernel_bootstrap_thread+0x268
+IOPanicPlatform::start(IOService*) +0x40   <- panic
+IOService::startCandidate(IOService*) +0x88
+IOService::probeCandidates(OSOrderedSet*) +0x95c
+IOService::doServiceMatch(unsigned int) +0x2bc
+_IOConfigThread::main(void*, int) +0x1ac
 ```
 
-`0xfffffff0077a8700` = `_devsw_lock_list_mtx`。
+## 根因（源码与二进制均已核对，非推断）
 
-## 根因（源码已核对，非推断）
+`iokit/KernelConfigTables.cpp` 已经写了 `ArmDTPlatform` 人格：
+`IOProviderClass = IOPlatformExpertDevice`、`IONameMatch = 'device-tree'`、
+score 5000；同时最后一条是 score 0 的 `IOPanicPlatform`。本包设备树根节点名正好是
+`device-tree`，所以本该由 `ArmDTPlatform` 应答。
 
-`iokit/Kernel/IOStartIOKit.cpp:152-155`（xnu-4903.270.47，commit `494ffe1`）顺序是
-`IOLibInit(); OSlibkernInit(); devsw_init();`。
+但 `ArmDTPlatform` 和 `ArmCpu` 在这个内核里根本不存在：`llvm-nm -n kernel.macho`
+两个类名都是零符号，`strings` 里只有配置表那两条字面量。原因是
+`scripts/ci/run_native_build.py` 只把 manifest 的
+`--y35a-a53 --phase-a-amfi --y35a-storage-fallback` 传给
+`scripts/build-xnu-4903-native.py`，而这个脚本没有任何 Arm archive 构建或
+force-load 步骤；那套机制只存在于旧的 `scripts/build-xnu-4k-baseline.sh` 路径里
+（`XNU_ARM_DT_PLATFORM`、`XNU_ARMCPU`）。`drivers/ArmDTPlatform` 和
+`drivers/ArmCpu` 在本工作树也没有 checkout。
 
-`libkern/c++/OSRuntime.cpp:214` 让 `OSlibkernInit()` 执行全部内建 C++ 静态构造。
-其中 `IOMediaBSDClientGlobals::IOMediaBSDClientGlobals()`（IOStorageFamily
-`IOMediaBSDClient.cpp:3917`）第一件实质工作是 `devsw_add(...)`，而
-`devsw_add()`（`bsd/kern/bsd_stubs.c:172`）立刻 `lck_mtx_lock_spin(&devsw_lock_list_mtx)`；
-该互斥量要到 `devsw_init()`（`bsd/kern/bsd_stubs.c:424`）才 `lck_mtx_init`。
+于是匹配器只剩 `IOPanicPlatform`，而它就是专门用来 panic 的。
 
-Apple 上 IOStorageFamily 作为 kext 在 `devsw_init()` 之后加载，所以不炸；本项目把
-IOStorageFamily 静态链接进内核，构造函数提前进入 `OSlibkernInit()` 作用域。
+## 唯一目标（exp-10）
 
-## 唯一目标（exp-09）
-
-消除该顺序缺陷，让 slot 22 落值。离线部分已完成：补丁 order 15
-`patches/xnu/native-y35a-devsw-order-v1.patch`（SHA `c271efab`），在
-`XNU_Y35A_A53` 下把 `devsw_init()` 前移到 `OSlibkernInit()` 之前并去掉原来那句，
-manifest 与 provenance 已绑定，叠加在 order 0..14 上干净应用，测试结果与改动前完全一致。
-`devsw_init()` 不幂等，所以两条分支各调用一次。剩余：native build、package、单次上机。
+把配置表已经点名的平台专家真正发布出来：用 4903 补丁构建 `ArmDTPlatform`，
+连同 `ArmCpu` 一起 force-load 进 native 链接，然后单次 RAM-only 上机。
+在 CI 与设备都同意之前，这一步视为未验证。
 
 ## 验收判据（可直接从现有通道读出）
 
-- `0xF0B0` 读 `0x16`。
-- `0x74` 起的文本不再含 `Invalid mutex`。
+- `0xF0B0` 读 `0x16`（保持）。
+- `0x74` 起的文本不含 `Unable to find driver for this platform`。
+- `0x74` 起给出新的停止点或前进证据。
 
 ## 禁止事项
 

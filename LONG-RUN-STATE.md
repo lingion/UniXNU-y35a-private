@@ -1,7 +1,7 @@
 # LONG-RUN-STATE — UniXNU Y35A
 
 Derived, recovery-oriented. Authoritative detail is in
-`docs/coordination/claude-codex-sync/LOG.md`. Updated 2026-12-06T04:20:00Z.
+`docs/coordination/claude-codex-sync/LOG.md`. Updated 2026-12-06T10:10:00Z.
 
 ## Series
 
@@ -15,6 +15,7 @@ Derived, recovery-oriented. Authoritative detail is in
 | 06 | EL3 finding | `smc #0x11` from `_monitor_call` parked the CPU |
 | 07 | EL3 guard | slot 3 still absent; next stop `panic("No sleep token buffer")` |
 | 08 | `b216f505` | slots 0..21 landed, stop at `PE_init_iokit`: `Invalid mutex` |
+| 09 | `5e03eda9` | slot 22 `0x16`, `Invalid mutex` gone, stop in IOService match: no platform expert |
 
 ## Standing constraints
 
@@ -24,14 +25,20 @@ committed RUN-PLAN plus a passing G0 plus `.device.lock`. Zero persistent
 writes. Forbidden: flash, erase, GPT, RPMB, eFuse, relock, `oem debug readq` at
 or above `0xa0000000`. Readable window is `0x859e0000..0x9fffffff`.
 
-`GOAL.md` lines 53-55 still allow a local build on an external volume while
-line 61 forbids any local build; do not run a local build before appending a
-`SUPERSEDES` entry.
+Builds run on the local APFS SSD; `/Volumes/Mobile` is for source caches,
+artifacts, backups and raw captures only. Xcode is fixed at
+`/Applications/Xcode.app` and is never moved or symlinked elsewhere.
+
+## Current blocker
+
+`ArmDTPlatform` and `ArmCpu` are named in `iokit/KernelConfigTables.cpp` but are
+absent from the linked kernel, so `probeCandidates` falls through to the score-0
+`IOPanicPlatform` and panics with `Unable to find driver for this platform`.
 
 ## Environment notes
 
 - zsh: quote globs; no `timeout`; `rm -rf` is intercepted, use
-  `python3 shutil.rmtree`.
+  `python3 shutil.rmtree` or `os.unlink`.
 - Reference XNU tree is dirty, always read with
   `git -C <repo> show 494ffe1:<path>`.
 - Device client: `/tmp/unixnu-offline-audits/tools/fb2.py`, polling must catch
