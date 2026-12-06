@@ -188,6 +188,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-commpage-max-cpus-v2.patch",
       "sha256": "68915f957c26da3368652c39d59ecdb99a0d4b2579e5fc1e7230a53cc24bb639"
+    },
+    {
+      "order": 21,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-pthread-kpi-probe-v1.patch",
+      "sha256": "8d0c652a7ebb5b9f862cc113ab508a60b777abf32c9ce0fbd8d73795bb8a80e1"
     }
   ],
   "schema": 1,

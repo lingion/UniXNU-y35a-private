@@ -1,0 +1,35 @@
+diff --git a/bsd/pthread/pthread_shims.c b/bsd/pthread/pthread_shims.c
+--- a/bsd/pthread/pthread_shims.c
++++ b/bsd/pthread/pthread_shims.c
+@@ -53,6 +53,8 @@
+ #include <vm/vm_map.h>
+ #include <vm/vm_protos.h>
+ #include <kern/kcdata.h>
++#include <pexpert/pexpert.h>
++#include <arm/y35a_diag.h>
+ 
+ /* version number of the in-kernel shims given to pthread.kext */
+ #define PTHREAD_SHIMS_VERSION 1
+@@ -313,10 +315,21 @@
+ void
+ pthread_init(void)
+ {
++	/*
++	 * Y35A Phase A probe: this kernel is built without the pthread kext, so
++	 * pthread_functions is NULL until a kext registers it. bsd_init reaches
++	 * this call before any kext can run, and the original code panics. Return
++	 * instead so the boot continues to the next real blocker; the marker
++	 * records that the NULL branch was taken.
++	 * HACK(Y35A-PHASE-A): replace with the real pthread kext registration.
++	 */
+ 	if (!pthread_functions) {
+-		panic("pthread kernel extension not loaded (function table is NULL).");
++		Y35A_TMARK(0x52);
++		return;
+ 	}
++	Y35A_TMARK(0x53);
+ 	pthread_functions->pthread_init();
++	Y35A_TMARK(0x54);
+ }
+ 
+ void
