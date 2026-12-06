@@ -1,0 +1,114 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -207,6 +207,22 @@
+ } while (0)
+ #else
+ #define Y35A_BMARK(v) do { } while (0)
++#endif
++/*
++ * Y35A Phase A root-mount probe: value form of the same store, used to carry
++ * the vfs_mountroot() errno out of a boot that never reaches the next
++ * milestone. Same region and store form as Y35A_BMARK.
++ * HACK(Y35A-PHASE-A): instrumentation only.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_BSTORE(slot, value) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (slot)) = (uint64_t)(value); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_BSTORE(slot, value) do { } while (0)
+ #endif
+ /*
+  * The bsd build does not put osfmk/ on its include path, so the y35a_diag.h
+@@ -1024,8 +1040,10 @@
+ 	while (TRUE) {
+ 		int err;
+ 
++		Y35A_BMARK(0x65);
+ 		bsd_init_kprintf("calling setconf\n");
+ 		setconf();
++		Y35A_BMARK(0x66);
+ 		Y35A_TMARK(0x38);
+ #if NFSCLIENT
+ 		netboot = (mountroot == netboot_mountroot);
+@@ -1033,9 +1051,11 @@
+ 
+ 		bsd_init_kprintf("vfs_mountroot\n");
+ 		if (0 == (err = vfs_mountroot())) {
++			Y35A_BMARK(0x67);
+ 			Y35A_TMARK(0x39);
+ 			break;
+ 		}
++		Y35A_BSTORE(0x68, 0xEF000000ULL | (uint64_t)(uint32_t)err);
+ #if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
+ 		if (!storageFallbackAttempted && IOY35ARequestEmmcRootFallback()) {
+ 			storageFallbackAttempted = TRUE;
+diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -563,10 +563,28 @@
+ }
+ #endif
+ 
++/*
++ * Y35A Phase A root-mount probe: one 8-byte store per milestone into the same
++ * panic-log page the kernel-side markers use (0xF000 + 8*slot). This file is
++ * where setconf() blocks, so the interval needs its own points.
++ * HACK(Y35A-PHASE-A): instrumentation only.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_RMARK(v) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (v); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_RMARK(v) do { } while (0)
++#endif
++
+ kern_return_t
+ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+     dev_t * root, u_int32_t * oflags )
+ {
++	Y35A_RMARK(0x6C);
+ 	mach_timespec_t     t;
+ 	IOService *         service;
+ 	IORegistryEntry *   regEntry;
+@@ -603,6 +621,7 @@
+ 	} else {
+ 		IOLog("!BSD\n");
+ 	}
++	Y35A_RMARK(0x6D);
+ 	matching->release();
+ 	matching = NULL;
+ 
+@@ -704,6 +723,8 @@
+ 		}
+ 	}
+ 
++	Y35A_RMARK(0x6E);
++
+ //
+ //	Now check if we are trying to root on a memory device
+ //
+@@ -740,6 +761,7 @@
+ 				}
+ #endif
+ 
++				Y35A_RMARK(0x6F);
+ 				goto iofrootx;                                                                  /* Join common exit... */
+ 			}
+ 			panic("IOFindBSDRoot: specified root memory device, %s, has not been configured\n", rdBootVar); /* Not there */
+@@ -835,6 +857,7 @@
+ 				}
+ 			}
+ #if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++			Y35A_RMARK(0x70);
+ 			if (!service && y35aBoundedRootWait && ++y35aRootWaitAttempts >= 3) {
+ 				break;
+ 			}
