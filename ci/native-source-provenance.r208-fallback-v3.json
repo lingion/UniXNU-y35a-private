@@ -174,7 +174,7 @@
     {
       "order": 18,
       "path": "patches/xnu/native-y35a-post16-trace-v1.patch",
-      "sha256": "d5d4eb5130483aaa2d1e9029887142a354dc86aaad18caa54dc675943160eb50",
+      "sha256": "7cd2624e64a57d8b633f3553ee3e5234c74383885139c6759c8bc01bb34df197",
       "target_tree": "xnu-source"
     }
   ],

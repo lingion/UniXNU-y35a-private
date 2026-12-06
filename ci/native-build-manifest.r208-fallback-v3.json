@@ -359,7 +359,7 @@
     {
       "order": 18,
       "path": "patches/xnu/native-y35a-post16-trace-v1.patch",
-      "sha256": "d5d4eb5130483aaa2d1e9029887142a354dc86aaad18caa54dc675943160eb50",
+      "sha256": "7cd2624e64a57d8b633f3553ee3e5234c74383885139c6759c8bc01bb34df197",
       "target_tree": "xnu-source"
     }
   ],
@@ -374,7 +374,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "f6ae7094f4fa23063c3f9ac6b9ded19fe75bfbaecd17b2836d5cf26c4bb7f47f",
+  "source_provenance_sha256": "ab8fce667a2e1361373a9d81cd777d6995941a0ca7e5913da8b548c64edf9867",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
