@@ -1,7 +1,7 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-07T21:30:00Z。`device_run_allowed=false`；D1、D2、D3 均
-`NOT_MET`。已上机十六次，RAM-only，零持久写，`.device.lock` 已删除。
+更新时间：2026-12-07T22:05:00Z。`device_run_allowed=true`（仅限 exp-17 单次
+RAM-only boot）；D1、D2、D3 均 `NOT_MET`。已上机十六次，零持久写。
 
 ## 环境事实（已实测）
 - Xcode 在内置盘 `/Applications/Xcode.app`（13 GB，`dev=16777220`，2023-05-20

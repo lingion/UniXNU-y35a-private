@@ -14,8 +14,9 @@ exp-17 只改一个变量：order 22 `native-y35a-tfo-crypto-guard-v1.patch`，
 `tcp_tfo_init()` 在 `g_crypto_funcs == NULL` 时记 `0x55` 并跳过 AES，
 否则照常调用并记 `0x56`/`0x57`。exp-16 已由独立裁决判定
 PASS-WITH-CAVEATS；exp-17 native run `47702151354` success（headSha
-`924b068`，artifact `16009649418`）。设备门仍关闭：等 package 产物绑定与
-boot gate 重开。
+`924b068`，artifact `16009649418`），package run `47703332975` success
+（`boot3.img` `7852b079`，内核 `81e00247`，23 个补丁）。下一动作：单次
+RAM-only 上机，读 `0x55` 落值与新卡点。
 
 exp-15 已确认 H1：`0x41..0x4C`、`0x50`、`0x51` 全部落值且等于自身索引，
 commpage 通过。该镜像随即在新的位置 panic：
@@ -60,6 +61,6 @@ exp-16 只改一个变量：补上 pthread 内核扩展函数表，或者绕开
 
 ## 验收判据（可直接从现有通道读出）
 
-- 基线页允许值 `a6bf1699...`（exp-15 候选页）或全零。
+- 基线页允许值 `4fc565d3...`（exp-16 候选页）或全零。
 - `0x52` 落值、`0x53`/`0x54` 空；`0x50`/`0x51`、`0x4B`/`0x4C` 保持落值；
   `0x10008` 为新内核前缀。
