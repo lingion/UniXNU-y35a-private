@@ -361,6 +361,12 @@
       "path": "patches/xnu/native-y35a-post16-trace-v1.patch",
       "sha256": "7cd2624e64a57d8b633f3553ee3e5234c74383885139c6759c8bc01bb34df197",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 19,
+      "path": "patches/xnu/native-y35a-commpage-trace-v1.patch",
+      "sha256": "5b4201ae769d9141a9931dd7e2e9d9991e6d853c5b34f0cc648e70e506fd4fd6",
+      "target_tree": "xnu-source"
     }
   ],
   "prelink_abi": {

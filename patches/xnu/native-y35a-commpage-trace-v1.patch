@@ -1,0 +1,64 @@
+diff --git a/osfmk/arm/commpage/commpage.c b/osfmk/arm/commpage/commpage.c
+index a9b48ce..82b8c04 100644
+--- a/osfmk/arm/commpage/commpage.c
++++ b/osfmk/arm/commpage/commpage.c
+@@ -56,6 +56,8 @@
+ 
+ #include <sys/kdebug.h>
+ 
++#include <arm/y35a_diag.h>
++
+ #if CONFIG_ATM
+ #include <atm/atm_internal.h>
+ #endif
+@@ -78,13 +80,17 @@ commpage_populate(
+ 	uint16_t        c2;
+ 	int cpufamily;
+ 
++	Y35A_TMARK(0x41);
+ 	sharedpage_rw_addr = pmap_create_sharedpage();
++	Y35A_TMARK(0x42);
+ 	commPagePtr = (vm_address_t)_COMM_PAGE_BASE_ADDRESS;
+ 
+ 	*((uint16_t*)(_COMM_PAGE_VERSION + _COMM_PAGE_RW_OFFSET)) = (uint16_t) _COMM_PAGE_THIS_VERSION;
+ 
+ 	commpage_init_cpu_capabilities();
++	Y35A_TMARK(0x43);
+ 	commpage_set_timestamp(0, 0, 0, 0, 0);
++	Y35A_TMARK(0x44);
+ 
+ 	if (_cpu_capabilities & kCache32) {
+ 		c2 = 32;
+@@ -100,6 +106,7 @@ commpage_populate(
+ 	*((uint32_t*)(_COMM_PAGE_SPIN_COUNT + _COMM_PAGE_RW_OFFSET)) = 1;
+ 
+ 	commpage_update_active_cpus();
++	Y35A_TMARK(0x45);
+ 	cpufamily = cpuid_get_cpufamily();
+ 
+ 	/* machine_info valid after ml_get_max_cpus() */
+@@ -125,12 +132,16 @@ commpage_populate(
+ #endif /* __arm64__ */
+ 
+ 	commpage_update_timebase();
++	Y35A_TMARK(0x46);
+ 	commpage_update_mach_continuous_time(0);
++	Y35A_TMARK(0x47);
+ 
+ 	clock_sec_t secs;
+ 	clock_usec_t microsecs;
+ 	clock_get_boottime_microtime(&secs, &microsecs);
++	Y35A_TMARK(0x48);
+ 	commpage_update_boottime(secs * USEC_PER_SEC + microsecs);
++	Y35A_TMARK(0x49);
+ 
+ 	/*
+ 	 * set commpage approximate time to zero for initialization.
+@@ -151,6 +162,7 @@ commpage_populate(
+ 
+ 
+ 	*((uint64_t*)(_COMM_PAGE_REMOTETIME_PARAMS + _COMM_PAGE_RW_OFFSET)) = BT_RESET_SENTINEL_TS;
++	Y35A_TMARK(0x4A);
+ }
+ 
+ struct mu {
