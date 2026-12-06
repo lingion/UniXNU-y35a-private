@@ -26,6 +26,7 @@ secure `no`，`max-download-size 0x10000000`，
 | 候选页（复位后） | 69,632 B `2fe8efc738077dfb590562e6b82753eefc442a743eafc99861155f7074398850` |
 | `0x10008` | `be4d3e0ac702203b`，等于本轮 kernel.macho SHA-256 前 8 字节 |
 | panic 文本 | 整页 0 命中 |
+| 页面内旧标记 `0x38` / `0x39` | 均为 0 |
 
 ## 槽位
 
@@ -40,21 +41,34 @@ secure `no`，`max-download-size 0x10000000`，
 - bootstrap 链 `58 → 59 → 5A → 5B → 60`：`0x58`、`0x59`、`0x5A` 落值，
   `0x5B` 未落。即 `throttle_init()`、`domaininit()`、`bsd_autoconf()` 都返回了，
   `bsd_init()` 没有走到 `init_system_override()` 返回点。
+- 同一页里 exp-18 之前的 `0x38`（`setconf()` 返回后）与 `0x39`
+  （`vfs_mountroot()` 成功后）也为 0，所以能确定的上界不是 `bsd_init()` 结尾，
+  而是 `setconf()` 返回之前。区间为 `bsd_autoconf()` 返回之后、
+  `setconf()` 返回之前。
 - PID 1 链 `5C → 5D → 5E → 5F`：一个都没落，PID 1 线程从未创建。
   `0x3A`（同一返回点的旧标记）与 `0x60` 同时为空，交叉校验一致。
 
-结论：卡点区间收缩为 `bsd_autoconf()` 返回之后、`bsd_init()` 结束之前，
-也就是根文件系统挂载（`bsd_init.c` 926–971）、`bsd_utaskbootstrap()`
-（1025）、`init_system_override()`（1041）这一段。launchd 的 `execve`、
-代码签名校验、crypto/effaceable storage 都还没有被触及，全部排除。
+结论：卡点区间收缩为 `bsd_autoconf()` 返回之后、`setconf()` 返回之前。
+本轮证据不能进一步区分 `setconf()` 内部的哪一段，也不能区分挂起、
+长时间等待与无文本崩溃三种停止原因。launchd 的 `execve` 与代码签名路径
+没有被本页证据触及；crypto/effaceable storage 与本次停点的关系本轮未证明。
 
 ## 时序
 
-- 22:34:36Z 左右 `download` OKAY，`boot` OKAY
-- 设备从 fastboot 消失，USB 记录 32.9 s 处一次枚举变化，未出现 Apple
-  vendor `0x05ac`
-- 22:35:12Z 设备重新出现在 fastboot（约 36 s）
-- 复位后新进程 `oem y35a panic` + `get_staged` 一次成功，页面 69,632 B
+- `download` OKAY、`boot` OKAY，时间见 `captures/run-transcript.txt`。
+- 本轮的 USB 观察日志只有启动前的一次全量快照，没有记录到枚举变化；
+  日志中出现的 `0x05ac:0x129e` 是本机自带的 Apple USB 设备，不是设备端
+  出现的新设备。因此本轮没有可用的 USB 侧"用户态启动"证据。
+- 设备重新出现在 fastboot 的准确时刻没有独立记录；文件时间推算约 44 s。
+- 复位后由新进程 `oem y35a panic` + `get_staged` 取页一次成功，69,632 B。
+  该进程的完整命令没有留存，只有 `captures/capture-transcript.txt` 的输出。
+
+## 与独立裁决的差异
+
+独立裁决为 PASS-WITH-CAVEATS，更正了本节初稿的三处问题：USB 结论不成立、
+"约 36 s"无原始记录、`0x38`/`0x39` 为空使区间上界更窄。本文件已按裁决改写。
+`captures/run-transcript.txt` 结尾的 Access denied Traceback 属于启动前句柄
+在后复位后失效，不是第二次 boot。
 
 ## 限定
 
