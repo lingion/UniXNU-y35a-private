@@ -5573,3 +5573,42 @@ to wait until the watchdog reset returns the device to fastboot (about 45 s),
 then open one fresh process and read `oem y35a panic` + `get_staged`. No second
 boot was issued. `device_run_allowed` is `false` again and `.device.lock` was
 removed after the capture.
+
+## 2026-12-07: exp-16 native run 47695203343 failed on a bsd include path, fixed and re-dispatched
+
+Command: `gh run view 47695203343 --json status,conclusion,jobs`, then
+`gh run download 47695203343 -n unixnu-native-build-47695203343 -D /Volumes/Mobile/UniXNU-build/artifacts/47695203343`.
+
+Fact: the run is `failure`, headSha `55731a374340f2d305f5d810984789fac4c400bc`.
+The failing step is `Run native build`. The uploaded build log
+`unixnu-native-build/logs/build.log` line 131130 carries the real error:
+
+```
+src/bsd/pthread/pthread_shims.c:57:10: fatal error: 'arm/y35a_diag.h' file not found
+make[7]: *** [pthread_shims.o] Error 1
+```
+
+Cause: the bsd subtree does not put `osfmk/` on its include path, so the header
+that patch order 21 included is unreachable from `bd/pthread`. `bsd_init.c`
+already solved the same problem in `native-y35a-post16-trace-v1.patch` by
+defining the marker store locally instead of including the osfmk header.
+
+Fix, commit `2f50e3c` (pushed): the pthread patch now includes
+`<pexpert/pexpert.h>` for `gPanicBase` and defines `Y35A_TMARK` locally with the
+same eight-byte store and `dsb sy`. Patch SHA-256 is
+`5f56789f09dda7f8e7460abdaec5e43a3bef07a94fd9443e87a6e7d4e9a70936`; the
+manifest entry, the provenance entry, the manifest `source_provenance_sha256`
+(now `6dee8d1bee5d474fcb2b52f901971d9cdaa5bb6c1a9994155e172ed298bbe60b`) and
+the exp-16 run plan all carry it.
+
+Also recorded: the package run `47695137529` that push `55731a3` triggered is
+`success` but only its `validate` job ran; `package` and every build job are
+`skipped`. It produced no boot image and cannot be used for a device run.
+
+Verification: `python3 scripts/ci/verify_r208_fallback_v3_source.py --manifest
+ci/native-build-manifest.r208-fallback-v3.json --repo-root .` returns `ok: true`
+with 22 ordered patches; `patch -p1 --dry-run --forward` against the pinned
+`bsd/pthread/pthread_shims.c` prints `DRYRUN-OK`.
+
+Next: native run `47696516587` (headSha `2f50e3c`) is in progress. No device
+action, no package and no lock were created for the failed run.

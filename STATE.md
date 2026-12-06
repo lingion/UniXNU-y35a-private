@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-07T19:55:00Z。`device_run_allowed=false`；D1、D2、D3 均
+更新时间：2026-12-07T20:18:00Z。`device_run_allowed=false`；D1、D2、D3 均
 `NOT_MET`。已上机十五次，RAM-only，零持久写，`.device.lock` 已删除。
 
 ## 环境事实（已实测）
@@ -16,7 +16,8 @@
   92 MB 与 `~/.cache/exp13/xnu-src` 82 MB。
 
 ## 独立裁决
-exp-14 INCONCLUSIVE，v1 调用点作废。exp-15 等待独立裁决。
+exp-14 INCONCLUSIVE，v1 调用点作废。exp-15 PASS-WITH-CAVEATS（`0x41`/`0x42`
+是继承值；候选页由另一个进程读取；锁只有结束时间）。
 
 ## 当前启动状态
 exp-15 镜像 `4deaeb0c`，内核 `bcc27c26`；基线页 `c2d87135`，候选页
@@ -27,10 +28,12 @@ H1 已确认：commpage 通过。
 `_pthread_init + 0x24` → panic
 `"pthread kernel extension not loaded (function table is NULL)."`。
 
-## 唯一目标（exp-16，未开始）
-只改一个变量：补 pthread KPI。先读 pinned `pthread_init` 与本 build 的 kext
-列表，再定方案；不得与 max_cpus 改动合并。单次 boot、锁、已提交 RUN-PLAN、
-G0 前不得上机。
+## 唯一目标（exp-16，CI 构建中）
+只改一个变量：order 21 `native-y35a-pthread-kpi-probe-v1.patch`，NULL 分支
+记 `0x52` 后返回、非空分支记 `0x53`/`0x54`，不再 panic。RUN-PLAN 已提交
+（`1cc88d0`）。native run `47695203343` 因 bsd 头文件路径编译失败，已修为
+本地宏，commit `2f50e3c`；重跑 `47696516587` 进行中。单次 boot、锁、G0 前
+不得上机。
 
 ## HACK 与未证明事项
 `read_random()` 无 provider 走 `read_frandom()`；提前调用

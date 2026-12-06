@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-07T19:55:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
+更新时间：2026-12-07T20:18:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
 并可交互。D1、D2、D3 均 NOT_MET。
 
 ## 当前阶段：exp-16 补 pthread KPI
@@ -19,6 +19,8 @@ exp-16 只改一个变量：补上 pthread 内核扩展函数表，或者绕开
 
 - exp-15 产物：`boot3.img` `4deaeb0c`，内核 `bcc27c26`，
   native run `47691828008`，package run `47692874752`
+- exp-16 变量：order 21，patch sha256 `5f56789f...a70936`；RUN-PLAN 已提交
+  `1cc88d0`；native run `47696516587`（headSha `2f50e3c`）进行中
 - source_ref: `494ffe1c29d37ca720c37328feb83069c9641b67`
 - build flags: `--y35a-a53 --phase-a-amfi --y35a-storage-fallback`
 
@@ -43,5 +45,6 @@ exp-16 只改一个变量：补上 pthread 内核扩展函数表，或者绕开
 
 ## 验收判据（可直接从现有通道读出）
 
-- 基线页允许值 `c2d87135...` 或全零。
-- `0x50`/`0x51` 落值，`0x4B`/`0x4C` 落值，`0x10008` 为新内核前缀。
+- 基线页允许值 `a6bf1699...`（exp-15 候选页）或全零。
+- `0x52` 落值、`0x53`/`0x54` 空；`0x50`/`0x51`、`0x4B`/`0x4C` 保持落值；
+  `0x10008` 为新内核前缀。
