@@ -5648,3 +5648,57 @@ plus `0x78`. The pthread panic no longer appears in the page.
 
 Independent adjudication is running; the result is not accepted until it
 returns.
+
+## 2026-12-07: exp-17 ran once; the TFO crypto guard executed and the panic is gone
+
+`Y35A-EXP-20261207-17` booted once on serial `efff9d92`, RAM-only, zero
+persistent writes. `.device.lock` was created `2026-12-06T21:35:18Z` and removed
+after the capture at `21:36:24Z`. Native run `47702151354` (headSha `924b068`,
+artifact `16009649418`) and package run `47703332975` (artifact `16010855958`)
+succeeded; `boot3.img` SHA-256
+`7852b07960758df0326f548761567c33d5e7d0302fb68ae03f666a286a4ea852` (56,094,720
+B), `kernel.macho` SHA-256
+`81e002478bdd3f7b0b78d7edff6f412c6e5e77ddea0e58f0da258acf75254cd8`
+(12,859,592 B), 23 patches, last patch
+`3af5d914932387caa12b46d6a9a68f1570ff737b9e83e248e6ae0629bf153647`.
+`_download/SHA256SUMS` verified 29/29.
+
+Baseline page before `download` was
+`4fc565d3201e7901fdc8e9e267b021e17e79711e98576131c8dc6c82e9a0d28a`, the exp-16
+candidate page still resident, one of the two permitted values. Candidate page
+`357951fb3e0a53bfc26d074ccd275bf58028b4b536fb1ff3ab6d77955ac3e174`.
+
+Slots: `0x41`..`0x4C`, `0x50`, `0x51`, `0x52` equal their own indexes and are
+inherited from exp-16. `0x55` is `0` in the baseline and `0x55` in the
+candidate; `0x56` and `0x57` stay `0`. `0x10008` reads `81e002478bdd3f7b`, the
+first eight bytes of this kernel's SHA-256. The region `0x0..0x1000` holds no
+`panic(`, no `Kernel data abort` and no `0xfffffff00760e2c0`; the exp-16 page
+had all three. The boot no longer dies in `_aes_encrypt_key128`.
+
+The device disappeared from fastboot after `boot` and re-enumerated at
+`21:35:57Z`, about 35 s later, consistent with the APCS watchdog. The
+candidate page was read afterwards by a fresh process.
+
+Independent adjudication:
+`evidence/device-runs/Y35A-EXP-20261207-17/VERDICT.md`, **PASS-WITH-CAVEATS**.
+It re-hashed both pages, re-decoded every slot, verified the packaged image and
+kernel hashes, and disassembled `_tcp_init` in this exact `kernel.macho`:
+`0xfffffff0074777a0 ldr x9,[x8,#0xa50]`, `0xfffffff0074777b0 cbz x9,...`,
+NULL branch stores `0x55` at `[x8,#0xf2a8]`, non-NULL branch stores `0x56`,
+calls `_aes_encrypt_key128`, stores `0x57`.
+
+SUPERSEDES two statements in
+`evidence/device-runs/Y35A-EXP-20261207-17/RESULT.md`:
+
+- The claim that `0x0..0x1000` is all zero is wrong. Twenty-three non-zero
+  bytes sit in `[0x100,0x118)`, starting with ASCII `Y35ACIN2`. The correct
+  statement is "no panic text in that region", not "empty page".
+- The claim "H1 成立" is too strong. `0x55` proves the NULL branch of
+  `tcp_tfo_init()` executed; it does not prove `tcp_init()` returned, and no
+  later marker or panic in this run shows the boot crossed into another
+  subsystem. The supported claim is that the AES key schedule was skipped and
+  the previous data abort is absent.
+
+Caveats carried forward: single boot, no nonce, no USB enumeration record
+during boot, page read after the watchdog reset, and the remote CI lineage was
+not audited by the adjudicator.
