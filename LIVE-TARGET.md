@@ -3,7 +3,17 @@
 更新时间：2026-12-07T20:52:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
 并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-16 补 pthread KPI
+## 当前阶段：exp-17 跳过无 provider 时的 TFO AES 密钥调度
+
+exp-16 已完成单次上机：`0x52` 落值、`0x53`/`0x54` 空，pthread panic 消失，
+新卡点是 `_tcp_init + 0x11c` 下游 `_aes_encrypt_key128 + 0x24` 的
+kernel data abort（`far=0x78`）。反汇编与符号表已确认
+`0xfffffff00760e2bc` 加载 `_g_crypto_funcs`，该指针全程为 NULL。
+
+exp-17 只改一个变量：order 22 `native-y35a-tfo-crypto-guard-v1.patch`，
+`tcp_tfo_init()` 在 `g_crypto_funcs == NULL` 时记 `0x55` 并跳过 AES，
+否则照常调用并记 `0x56`/`0x57`。设备门仍关闭：等 exp-16 独立裁决、
+native/package 产物绑定与 boot gate 重开。
 
 exp-15 已确认 H1：`0x41..0x4C`、`0x50`、`0x51` 全部落值且等于自身索引，
 commpage 通过。该镜像随即在新的位置 panic：

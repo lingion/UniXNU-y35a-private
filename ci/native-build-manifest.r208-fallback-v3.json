@@ -379,6 +379,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-pthread-kpi-probe-v1.patch",
       "sha256": "5f56789f09dda7f8e7460abdaec5e43a3bef07a94fd9443e87a6e7d4e9a70936"
+    },
+    {
+      "order": 22,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-tfo-crypto-guard-v1.patch",
+      "sha256": "3af5d914932387caa12b46d6a9a68f1570ff737b9e83e248e6ae0629bf153647"
     }
   ],
   "prelink_abi": {
@@ -392,7 +398,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "6dee8d1bee5d474fcb2b52f901971d9cdaa5bb6c1a9994155e172ed298bbe60b",
+  "source_provenance_sha256": "7564f53c83edff3eaf7dc3aa8c86fd91d4c59e299dcbf31dfe5f42c0aa7c5c20",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

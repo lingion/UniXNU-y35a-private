@@ -1,0 +1,51 @@
+diff --git a/bsd/netinet/tcp_subr.c b/bsd/netinet/tcp_subr.c
+--- a/bsd/netinet/tcp_subr.c
++++ b/bsd/netinet/tcp_subr.c
+@@ -84,6 +84,22 @@
+ #include <sys/mcache.h>
+ #include <kern/locks.h>
+ #include <kern/zalloc.h>
++#include <pexpert/pexpert.h>
++/*
++ * Y35A: the bsd build does not put osfmk/ on its include path, so
++ * osfmk/arm/y35a_diag.h is not reachable here. This is the same marker
++ * store that bsd_init.c and pthread_shims.c define locally.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_TMARK(v) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (v); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_TMARK(v) do { } while (0)
++#endif
+ 
+ #include <dev/random/randomdev.h>
+ 
+@@ -447,9 +463,24 @@
+ tcp_tfo_init(void)
+ {
+ 	u_char key[TCP_FASTOPEN_KEYLEN];
++	extern void *g_crypto_funcs;
+ 
+ 	read_frandom(key, sizeof(key));
++	/*
++	 * Y35A Phase A: this kernel is built without the Apple corecrypto
++	 * provider, so g_crypto_funcs stays NULL and aes_encrypt_key128()
++	 * dereferences NULL+0x78 inside _aes_encrypt_key128. TFO is not used
++	 * during bring-up; skip the key schedule and keep the boot moving.
++	 * HACK(Y35A-PHASE-A): replace with a registered crypto provider (or a
++	 * local software AES) in Phase B.
++	 */
++	if (g_crypto_funcs == NULL) {
++		Y35A_TMARK(0x55);
++		return;
++	}
++	Y35A_TMARK(0x56);
+ 	aes_encrypt_key128(key, &tfo_ctx);
++	Y35A_TMARK(0x57);
+ }
+ 
+ /*
