@@ -753,6 +753,19 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             self.assertTrue(first.is_dir())
             self.assertTrue(second.is_dir())
 
+    def test_run_root_and_developer_dir_on_an_external_volume_are_refused(self):
+        external = Path("/Volumes/unreachable-build-volume/native-run")
+        with self.assertRaisesRegex(SystemExit, "external volume"):
+            MODULE.allocate_run_root(explicit=external)
+        self.assertFalse(external.exists())
+        with self.assertRaisesRegex(SystemExit, "external volume"):
+            MODULE.reject_external_build_path(external / "Developer", "developer dir")
+
+    def test_internal_paths_pass_the_external_volume_gate(self):
+        MODULE.reject_external_build_path(Path("/Applications/Xcode.app/Contents/Developer"), "developer dir")
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertTrue(MODULE.allocate_run_root(explicit=Path(directory) / "run").is_dir())
+
     def test_explicit_run_root_cannot_be_created_inside_an_input_tree(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source"

@@ -120,6 +120,7 @@ def allocate_run_root(
     """Create a new output directory; never reuse, truncate, or delete one."""
     if explicit is not None:
         requested = Path(explicit).expanduser()
+        reject_external_build_path(requested, "run root")
         if requested.exists() or requested.is_symlink():
             raise SystemExit(f"run root already exists; refusing to reuse it: {requested}")
         resolved = requested.resolve(strict=False)
@@ -134,6 +135,7 @@ def allocate_run_root(
         return resolved
 
     parent = Path(parent or "/tmp").expanduser().resolve(strict=True)
+    reject_external_build_path(parent, "run parent")
     try:
         parent.relative_to(ROOT.resolve())
     except ValueError:
@@ -645,8 +647,23 @@ def _capture(command: list[str], *, env: dict[str, str] | None = None) -> str:
     return result.stdout.strip()
 
 
+def reject_external_build_path(path: Path, label: str) -> None:
+    """Compilation stays on the internal disk; external volumes are offload-only.
+
+    resolve() follows the macOS ``/Volumes/<boot volume>`` symlink back to ``/``,
+    so a path that still starts with ``/Volumes`` is a real external volume.
+    """
+    resolved = Path(path).expanduser().resolve(strict=False)
+    if len(resolved.parts) > 2 and resolved.parts[1] == "Volumes":
+        raise SystemExit(
+            f"{label} resolves onto external volume {resolved}; compile on the internal "
+            "disk and move finished artifacts to /Volumes afterwards"
+        )
+
+
 def _xcode_inputs(developer_dir: Path) -> dict[str, object]:
     developer_dir = developer_dir.resolve(strict=True)
+    reject_external_build_path(developer_dir, "developer dir")
     selected_env = os.environ.copy()
     selected_env["DEVELOPER_DIR"] = str(developer_dir)
     xcrun = Path("/usr/bin/xcrun")
