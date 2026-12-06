@@ -193,7 +193,7 @@
       "order": 21,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-pthread-kpi-probe-v1.patch",
-      "sha256": "8d0c652a7ebb5b9f862cc113ab508a60b777abf32c9ce0fbd8d73795bb8a80e1"
+      "sha256": "5f56789f09dda7f8e7460abdaec5e43a3bef07a94fd9443e87a6e7d4e9a70936"
     }
   ],
   "schema": 1,

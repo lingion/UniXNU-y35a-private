@@ -1,16 +1,30 @@
 diff --git a/bsd/pthread/pthread_shims.c b/bsd/pthread/pthread_shims.c
 --- a/bsd/pthread/pthread_shims.c
 +++ b/bsd/pthread/pthread_shims.c
-@@ -53,6 +53,8 @@
+@@ -53,6 +53,22 @@
  #include <vm/vm_map.h>
  #include <vm/vm_protos.h>
  #include <kern/kcdata.h>
 +#include <pexpert/pexpert.h>
-+#include <arm/y35a_diag.h>
++/*
++ * The bsd build does not put osfmk/ on its include path, so osfmk/arm/
++ * y35a_diag.h is not reachable here. This is the same marker store that
++ * bsd_init.c defines locally, kept local here for the same reason.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_TMARK(v) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (v); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_TMARK(v) do { } while (0)
++#endif
  
  /* version number of the in-kernel shims given to pthread.kext */
  #define PTHREAD_SHIMS_VERSION 1
-@@ -313,10 +315,21 @@
+@@ -313,10 +329,21 @@
  void
  pthread_init(void)
  {
