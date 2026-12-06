@@ -133,7 +133,7 @@ R205b preclear and baseline completed with fresh zero target windows and `PSTCOP
 当前参考根：`/Volumes/Mobile/unixnu-research/UniXNU-y35a/upstream-refresh/2026-11-11/sources/`。
 当前设备锁：`/Volumes/Mobile/unixnu-research/UniXNU-y35a/.device.lock`。
 当前备份根：`/Volumes/Mobile/unixnu-research/device-backups/efff9d92-20261119/`。
-Xcode 仅由 GitHub Actions runner 用于 UniXNU 构建。`/Volumes/Mobile` 只保存源码缓存、CI 输入快照、CI 下载产物、备份和 raw；`/Volumes/Portable` 仅作临时 staging。本机任何磁盘均不运行 UniXNU 编译或链接。
+Xcode 固定在本地盘 `/Applications/Xcode.app`，禁止迁移到任何外盘。编译和链接在本机内置盘执行，产物一生成立刻搬到 `/Volumes/Mobile/UniXNU-build/`；`/Volumes/Mobile` 只保存源码缓存、CI 输入快照、CI 下载产物、编译产物、备份和 raw。正式证据仍只认 GitHub Actions。
 历史条目中的旧路径保持原样，作为当时证据位置，不代表当前活动路径。
 
 ## 2026-11-26 R208 CI-only and temporary staging handoff
@@ -758,6 +758,10 @@ A new paired RAM-only replay on `efff9d92` used kernel `9b9c2f0302f08d5637835337
 ## 2026-11-20: Xcode restored, formal rebuild and replay
 
 The official Xcode 14.3.1 (14E300c) with iPhoneOS 16.4 SDK was restored to `/Volumes/SleepyExternalData/Offloaded/Applications/Xcode.app`, and `/Applications/Xcode.app` again resolves to that path. A formal native rebuild from the durable XNU snapshot/patch/force-load inputs completed compilation and linking on `/Volumes/Mobile/r326-native-rebuild-20261120`; the historical phase verifier rejected old R84/slot64 contracts, but the linked kernel was packaged with a matched probe and booted RAM-only.
+
+> SUPERSEDES (2026-12-06): the path claim above is wrong and has been wrong since it was written. `/Applications/Xcode.app` is a real 13 GB bundle on `disk1s1` (`/System/Volumes/Data`, the internal SSD); it was never a symlink into `/Volumes/SleepyExternalData`. The 2026-11-20 statement recorded the intent of that round, not the resulting filesystem. That external volume does not exist. Xcode now lives only at `/Applications/Xcode.app` and must never be moved or symlinked off the internal disk. Keeping the original sentence is deliberate: the record of what was written is itself the evidence for why later rounds copied the mistake.
+
+> SUPERSEDES (2026-12-06, later same day): the sentence "That external volume does not exist" in the correction above is itself wrong, because it was written from an unmounted-volume `ls`. The external volume exists as `/Volumes/Mobile/Software/SleepyExternalData.sparsebundle`, and once attached it contained a full 13 GB `Offloaded/Applications/Xcode.app` whose `clang` and `xcodebuild` are byte-identical to the local ones. So the original 2026-11-20 sentence was half true: `/Applications/Xcode.app` never resolved there, but a duplicate Xcode really was copied there. That duplicate has now been deleted; the `iOS DeviceSupport` symlink into it has been replaced by an empty local directory; `/Volumes/SleepyExternalData` holds 2.6 GB of this project's R159/R326 package outputs. Do not restate "the volume does not exist". Verify with `mount`, then `hdiutil imageinfo`, then `hdiutil attach -nobrowse`.
 
 New identities: kernel `f309866a8a6329bd493568c883495f6cc504e5e4667295a169d4ce55b2f54101`, boot `8ace3aac0d7cc9f295d63c41f5d7a250769538e985239f1386af2579dbcadb27`, probe `fba84fac0c10ce0a3eb79f83bf5776b7f92516a9ae441325a1581ca6b57738f0`. Paired raw are baseline `4ed154d1d2673a58e4c3b572ec5173f8283e69b5a0ef2014a26294bd9d92ca47` and final `84b2f817297422b61d8eba0d67a0e6a766a6cc863a9cb5436b5cdc3e7752a080`. Final contains fresh `Y35AXNU2`, `R84ENT00` and current handoff markers, with the same current `launchd`/`amfi_check_dyld_policy_self()` panic. Device returned to fastboot; persistent writes were false.
 

@@ -102,7 +102,7 @@ R205b preclear and baseline completed with fresh zero target windows and `PSTCOP
 当前参考根：`/Volumes/Mobile/unixnu-research/UniXNU-y35a/upstream-refresh/2026-11-11/sources/`。
 当前设备锁：`/Volumes/Mobile/unixnu-research/UniXNU-y35a/.device.lock`。
 当前备份根：`/Volumes/Mobile/unixnu-research/device-backups/efff9d92-20261119/`。
-Xcode 目标：由 GitHub Actions runner 用于 UniXNU 构建；`/Volumes/Mobile` 保存源码缓存、CI 输入快照、CI 下载产物、备份和 raw，`/Volumes/Portable` 仅作临时 staging。本机任何磁盘不运行 UniXNU 编译或链接。
+Xcode 固定在本地盘 `/Applications/Xcode.app`，禁止迁移到外盘。编译和链接在本机内置盘执行，产物一生成立刻搬到 `/Volumes/Mobile/UniXNU-build/`；`/Volumes/Mobile` 只保存源码缓存、CI 输入快照、CI 下载产物、编译产物、备份和 raw。`/Volumes/Portable` 仅作临时 staging。正式证据只认 GitHub Actions。
 历史条目中的旧路径保持原样，作为当时证据位置，不代表当前活动路径。
 
 ## 2026-11-26 R208 CI-only and temporary staging handoff
@@ -505,6 +505,10 @@ R113 linked kernel SHA-256 is 6c218e46058099d7c15d5bad426fe04b0c9a25b1ec2a24134f
 ## 2026-11-20 current security and toolchain update
 
 The official Xcode 14.3.1 (14E300c) and iPhoneOS 16.4 SDK are restored at `/Volumes/SleepyExternalData/Offloaded/Applications/Xcode.app`; `/Applications/Xcode.app` resolves there. A new formal Xcode rebuild produced kernel `f309866a8a6329bd493568c883495f6cc504e5e4667295a169d4ce55b2f54101`, boot `8ace3aac0d7cc9f295d63c41f5d7a250769538e985239f1386af2579dbcadb27`, matching probe `fba84fac0c10ce0a3eb79f83bf5776b7f92516a9ae441325a1581ca6b57738f0`, and paired final raw `84b2f817297422b61d8eba0d67a0e6a766a6cc863a9cb5436b5cdc3e7752a080`. The final raw contains fresh `Y35AXNU2`/`R84ENT00` and current `launchd`/AMFI failure; no UI or driver attach claim is added.
+
+SUPERSEDES (2026-12-06): "/Applications/Xcode.app resolves there" is false and always was. Measured on 2026-12-06: `/Applications/Xcode.app` is a real directory on device `16777220` (`/System/Volumes/Data`), 13 GB, `xcodebuild -version` 14.3.1 (14E300c), iPhoneOS 16.4 SDK present. The build hashes and device results in this entry are unaffected; only the toolchain path claim is corrected. Rule now in force: Xcode stays at `/Applications/Xcode.app` and is never moved or symlinked onto another volume.
+
+SUPERSEDES (2026-12-06, later same day): the claim "/Volumes/SleepyExternalData does not exist" in the correction above is wrong; it was measured with the sparse bundle unmounted. `/Volumes/Mobile/Software/SleepyExternalData.sparsebundle` attaches as `/Volumes/SleepyExternalData` and held a duplicate 13 GB `Offloaded/Applications/Xcode.app`, `clang` SHA-256 `aaeefef12648420e157784162635089f256eaa9e8d086eb555768c677a5ab56e`, identical to the local copy. That duplicate has been deleted, `~/Library/Developer/Xcode/iOS DeviceSupport` is now an empty real directory instead of a dangling symlink into the volume, and the volume retains only 2.6 GB of this project's package outputs. The local Xcode was never replaced at any point.
 
 R159 legacy pmap/TrustCache host closure linked kernel `69fb5f078119213df42649f777ce3ab66686e09a1fb9b2dfc8116b351f3e18d1` and emitted security candidate `b37cee63a1a8987ecc4c2b562cf1c896270bd2d14f0980d57cd8cad3b6c2e833`. The candidate has 799 bindings, zero missing exports/collisions/nulls and 18 prelink entries including AMFI/CoreTrust/corecrypto. It remains `loadable=false`/`runtime_qualified=false`; no device boot is allowed until register/dataflow, loader, Image4/CoreTrust and protected-page behavior are closed.
 
