@@ -1,0 +1,170 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 2b2b6a6..26041ce 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -191,6 +191,11 @@
+ 
+ 
+ #include <pexpert/pexpert.h>
++#if defined(__arm__) || defined(__arm64__)
++#include <arm/y35a_diag.h>
++#else
++#define Y35A_TMARK(v) do { } while (0)
++#endif
+ #include <machine/pal_routines.h>
+ #include <console/video_console.h>
+ 
+@@ -499,11 +504,13 @@ bsd_init(void)
+ #define bsd_init_kprintf(x...) /* kprintf("bsd_init: " x) */
+ 
+ 	throttle_init();
++	Y35A_TMARK(0x34);
+ 
+ 	printf(copyright);
+ 
+ 	bsd_init_kprintf("calling kmeminit\n");
+ 	kmeminit();
++	Y35A_TMARK(0x35);
+ 
+ 	bsd_init_kprintf("calling parse_bsd_args\n");
+ 	parse_bsd_args();
+@@ -770,6 +777,7 @@ bsd_init(void)
+ 	/* Initialize the file systems. */
+ 	bsd_init_kprintf("calling vfsinit\n");
+ 	vfsinit();
++	Y35A_TMARK(0x36);
+ 	if (PE_parse_boot_argn("y35a-apfs-root",
+ 	    &native_apfs_preroot_required,
+ 	    sizeof(native_apfs_preroot_required))) {
+@@ -908,6 +916,7 @@ bsd_init(void)
+ 
+ 	bsd_init_kprintf("calling bsd_autoconf\n");
+ 	bsd_autoconf();
++	Y35A_TMARK(0x37);
+ 
+ 	bsd_init_kprintf("calling os_reason_init\n");
+ 	os_reason_init();
+@@ -987,12 +996,14 @@ bsd_init(void)
+ 
+ 		bsd_init_kprintf("calling setconf\n");
+ 		setconf();
++		Y35A_TMARK(0x38);
+ #if NFSCLIENT
+ 		netboot = (mountroot == netboot_mountroot);
+ #endif
+ 
+ 		bsd_init_kprintf("vfs_mountroot\n");
+ 		if (0 == (err = vfs_mountroot())) {
++			Y35A_TMARK(0x39);
+ 			break;
+ 		}
+ #if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+index d2c94e2..569a28b 100644
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -625,12 +625,14 @@ kernel_bootstrap_thread(void)
+ 	 * interrupts or preemption enabled may begin enforcement.
+ 	 */
+ 	early_boot_complete = TRUE;
++	Y35A_TMARK(0x27);
+ 
+ #if INTERRUPT_MASKED_DEBUG
+ 	// Reset interrupts masked timeout before we enable interrupts
+ 	ml_spin_debug_clear_self();
+ #endif
+ 	(void) spllo();         /* Allow interruptions */
++	Y35A_TMARK(0x28);
+ 
+ #if (defined(__i386__) || defined(__x86_64__)) && NCOPY_WINDOWS > 0
+ 	/*
+@@ -647,8 +649,11 @@ kernel_bootstrap_thread(void)
+ 	 *	Initialize the shared region module.
+ 	 */
+ 	vm_shared_region_init();
++	Y35A_TMARK(0x29);
+ 	vm_commpage_init();
++	Y35A_TMARK(0x2A);
+ 	vm_commpage_text_init();
++	Y35A_TMARK(0x2B);
+ 
+ #if CONFIG_MACF
+ 	kernel_bootstrap_log("mac_policy_initmach");
+@@ -660,6 +665,7 @@ kernel_bootstrap_thread(void)
+ 	vnguard_policy_init();
+ #endif
+ #endif
++	Y35A_TMARK(0x2C);
+ 
+ #if CONFIG_DTRACE
+ 	dtrace_early_init();
+@@ -674,19 +680,23 @@ kernel_bootstrap_thread(void)
+ 	 * the static KVA mappings used for the jettisoned bootstrap segments.
+ 	 */
+ 	OSKextRemoveKextBootstrap();
++	Y35A_TMARK(0x2D);
+ #if defined(__arm__) || defined(__arm64__)
+ #if CONFIG_KERNEL_INTEGRITY
+ 	machine_lockdown_preflight();
++	Y35A_TMARK(0x2E);
+ #endif
+ 	/*
+ 	 *  Finalize protections on statically mapped pages now that comm page mapping is established.
+ 	 */
+ 	arm_vm_prot_finalize(PE_state.bootArgs);
++	Y35A_TMARK(0x2F);
+ #endif
+ 
+ #if CONFIG_SCHED_SFI
+ 	kernel_bootstrap_log("sfi_init");
+ 	sfi_init();
++	Y35A_TMARK(0x30);
+ #endif
+ 
+ 	/*
+@@ -706,8 +716,10 @@ kernel_bootstrap_thread(void)
+ 	vm_kernel_addrperm_ext |= 1;
+ 	read_random(&vm_kernel_addrhash_salt, sizeof(vm_kernel_addrhash_salt));
+ 	read_random(&vm_kernel_addrhash_salt_ext, sizeof(vm_kernel_addrhash_salt_ext));
++	Y35A_TMARK(0x31);
+ 
+ 	vm_set_restrictions();
++	Y35A_TMARK(0x32);
+ 
+ 
+ #ifdef CONFIG_XNUPOST
+@@ -724,7 +736,9 @@ kernel_bootstrap_thread(void)
+ 	 *	Start the user bootstrap.
+ 	 */
+ #ifdef  MACH_BSD
++	Y35A_TMARK(0x33);
+ 	bsd_init();
++	Y35A_TMARK(0x3A);
+ #endif
+ 
+ 
+@@ -732,12 +746,16 @@ kernel_bootstrap_thread(void)
+ 	 * Get rid of pages used for early boot tracing.
+ 	 */
+ 	kdebug_free_early_buf();
++	Y35A_TMARK(0x3B);
+ 
+ 	serial_keyboard_init();         /* Start serial keyboard if wanted */
++	Y35A_TMARK(0x3C);
+ 
+ 	vm_page_init_local_q();
++	Y35A_TMARK(0x3D);
+ 
+ 	thread_bind(PROCESSOR_NULL);
++	Y35A_TMARK(0x3E);
+ 
+ 	/*
+ 	 * Now that all CPUs are available to run threads, this is essentially
+@@ -745,6 +763,7 @@ kernel_bootstrap_thread(void)
+ 	 * any remaining vm_pages that were delayed earlier by pmap_startup().
+ 	 */
+ 	vm_free_delayed_pages();
++	Y35A_TMARK(0x3F);
+ 
+ 	/*
+ 	 *	Become the pageout daemon.

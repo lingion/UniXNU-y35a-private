@@ -355,6 +355,12 @@
       "path": "patches/xnu/native-y35a-prng-fallback-v1.patch",
       "sha256": "c98e5f5473b5cf10783dbd9bf627a40becb9c057ea1963f8d07b5a1742110cd9",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 18,
+      "path": "patches/xnu/native-y35a-post16-trace-v1.patch",
+      "sha256": "d5d4eb5130483aaa2d1e9029887142a354dc86aaad18caa54dc675943160eb50",
+      "target_tree": "xnu-source"
     }
   ],
   "prelink_abi": {
@@ -368,7 +374,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "efde1647fb016c58f81e8a6bbe7a273b78f6869c29477836a9b5271b30e73a4b",
+  "source_provenance_sha256": "f6ae7094f4fa23063c3f9ac6b9ded19fe75bfbaecd17b2836d5cf26c4bb7f47f",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
