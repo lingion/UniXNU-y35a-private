@@ -1,0 +1,46 @@
+# exp-10 gate measurements (2026-12-06T08:30Z)
+
+## native kernel
+```
+d2dbf42e8bd12fb1971d59899a2f795a2f239edd64f2825d979f6d4a549197bf  /Volumes/Mobile/UniXNU-build/artifacts/47625321605/kernel/kernel/mach.development.t7001.unstripped
+12859592 /Volumes/Mobile/UniXNU-build/artifacts/47625321605/kernel/kernel/mach.development.t7001.unstripped
+```
+
+## ArmDTPlatform symbols in the linked kernel
+```
+fffffff0070e0968 S __ZN13ArmDTPlatform9metaClassE
+fffffff0070e0970 S __ZN13ArmDTPlatform10superClassE
+fffffff0070e0978 S __ZTV13ArmDTPlatform
+fffffff0070e1030 S __ZTVN13ArmDTPlatform9MetaClassE
+fffffff0076561b4 S __ZN13ArmDTPlatform9MetaClassC1Ev
+fffffff0076561e8 s __ZN13ArmDTPlatform9MetaClassD1Ev
+fffffff0076561ec S __ZN13ArmDTPlatformC2EPK11OSMetaClass
+fffffff00765620c S __ZN13ArmDTPlatformC1EPK11OSMetaClass
+fffffff00765622c S __ZN13ArmDTPlatformD2Ev
+fffffff007656230 S __ZN13ArmDTPlatformD1Ev
+fffffff007656234 S __ZN13ArmDTPlatformD0Ev
+fffffff00765624c S __ZNK13ArmDTPlatform12getMetaClassEv
+fffffff007656258 S __ZN13ArmDTPlatform9MetaClassC2Ev
+fffffff00765628c S __ZNK13ArmDTPlatform9MetaClass5allocEv
+fffffff0076562d8 S __ZN13ArmDTPlatformC1Ev
+fffffff00765631c S __ZN13ArmDTPlatformC2Ev
+fffffff00765637c S __ZN13ArmDTPlatform15getGMTTimeOfDayEv
+fffffff007656950 S __ZN13ArmDTPlatform15setGMTTimeOfDayEl
+fffffff007656974 S __ZN13ArmDTPlatform10deleteListEv
+fffffff007656980 S __ZN13ArmDTPlatform11excludeListEv
+fffffff00765698c S __ZN13ArmDTPlatform13hasNVRAMProxyEP9IOService
+fffffff007656a8c S __ZN13ArmDTPlatform16createDeviceNubsEP9IOService
+fffffff007656bf8 S __ZN13ArmDTPlatform9configureEP9IOService
+fffffff0076571f4 s __ZN13ArmDTPlatform9MetaClassD0Ev
+fffffff007657308 s __GLOBAL__sub_I_ArmDTPlatform.cpp
+fffffff0077a9c90 S __ZN13ArmDTPlatform10gMetaClassE
+```
+
+## package
+```
+949fdbde7486b0de9f011bd7134dd6c5617ed94a84b221278bf25d7939f2d3b4  boot3.img
+b142cfdb8653a72790b35c3242d4ac218348bd4ef77c8543218c575b29308e8b  entry.bin
+d2dbf42e8bd12fb1971d59899a2f795a2f239edd64f2825d979f6d4a549197bf  kernel.macho
+d2dbf42e8bd12fb1971d59899a2f795a2f239edd64f2825d979f6d4a549197bf  kernel-packed.macho
+29
+```
