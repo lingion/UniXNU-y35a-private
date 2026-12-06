@@ -64,6 +64,8 @@ PRNG 空锁已解决（HACK：无 provider 时走 `read_frandom`）。
 
 ## 禁止事项
 
+- 工具链固定在 `/Applications/Xcode.app`（内置盘，`dev=16777220`）。禁止迁移、禁软链到外盘、禁 `DEVELOPER_DIR=/Volumes/*`。`/Volumes/Mobile/r326-native-rebuild-20261120` 与 `r159-native-rebuild-20261120` 是 2026-11-20 外盘编译的遗留证据，只读，不再喂编译器。
+- 本机盘 107.4 GB 是 GPT 空洞，不是垃圾文件；重写 GPT 属破坏性操作，未授权前禁止尝试。
 - 不改 Xcode、模拟器、任何本地编译依赖的存放位置。编译在本地盘，产物生成后立刻搬到 `/Volumes/Mobile/UniXNU-build/`。
 - 不搬、不删用户自己的 `/tmp` 目录。
 - 设备操作只在主线程，锁 + 已提交 RUN-PLAN + G0，零持久写。

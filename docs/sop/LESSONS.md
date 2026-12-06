@@ -1660,6 +1660,7 @@
   4. `/Applications` 下任何指向 `/Volumes/*` 的软链一律视为事故残留，先 `stat` 确认是软链再 `os.unlink`，不碰真实 bundle。
 - 证据：`stat -f '%d' /Applications/Xcode.app` = `16777220`（`/System/Volumes/Data`）；`du -sh` = 13 GB；`/Applications/Xcode.app/Contents/Developer` 同为 `16777220`；`xcodebuild -version` = Xcode 14.3.1 / 14E300c；`os.path.lexists` 在删除悬空链后为 `False`。`/Applications` 另有两条同类悬空软链（`Roon.app`、`Claude.app.previous-*`），属于用户自己的应用，未处理，只登记为失效。
 - 更正（2026-12-06 晚）：本条早先写的"`/Volumes/SleepyExternalData` 一直不存在"是错的，只量了卷没挂载。那个 sparsebundle 一挂就有：`/Volumes/Mobile/Software/SleepyExternalData.sparsebundle` → `/Volumes/SleepyExternalData`，里面 `Offloaded/Applications/Xcode.app` 是 13 GB、版本 14.3.1，`clang` 与 `xcodebuild` 的 SHA-256 与本地逐字节相同。也就是说 2026-11-20 那一轮真的复制了一份，并且 `~/Library/Developer/Xcode/iOS DeviceSupport` 被软链了过去。可见"路径不存在"这种结论必须先挂载再拒绝；不挂载只证明"没挂载"。
+- 再更正（2026-12-07）：上面两段仍然把范围说小了一半。那份外盘 Xcode 不只是"复制了一份放在那里"，它**被真正用来编译**。`/Volumes/Mobile/r326-native-rebuild-20261120/build-provenance.json` 的 `build_environment` 里 `DEVELOPER_DIR` 就是 `/Volumes/SleepyExternalData/Offloaded/Applications/Xcode.app/Contents/Developer`，`TMPDIR` 是 `/Volumes/Mobile/r326-native-rebuild-20261120/tmp`，`PATH` 以该工具链开头；那棵树有 6107 个文件、`obj/` 1.0 GB、`src/` 1.2 GB、总计 3.8 GB。`/Volumes/Mobile/r159-native-rebuild-20261120` 同形同大小。所以在机械盘上编译这件事**确实发生过**，不是用户的错觉，只是不在这一轮、也不在 `/Applications`。回应的正确顺序是：先承认历史里真有过外盘编译，再给出当前实测（Xcode 在内置盘 `dev=16777220`，外盘 `Xcode*.app` 为空），最后说明外盘那两棵旧构建树仍在、只作证据不再喂编译器。只答"从没搬过"，等于把用户记住的真事说成记错，这也是第二次惹火的原因。
 - 下一次触发：任何写恢复摘要、写环境规则、或看到 `/Volumes/.../Xcode.app` 字样的场合。
 
 ## L-2026-12-06-09 "Path does not exist" means the mount is absent, not that the data is absent
@@ -1692,7 +1693,7 @@
 ## L-2026-12-06-11 "磁盘少了 100 GB" 先分清楚是文件还是 GPT 空洞
 
 - 现象：用户反复报"电脑上又少了 100 多个 G"，而 `df` 一直显示 276 GiB 可用，找不出对应的 100 GB 文件。
-- 根因：`diskutil list disk0` 在 `disk0s1 EFI`（209.7 MB）与 `disk0s2 Apple_APFS`（916.6 GB）之间有一行 `(free space) 107.4 GB`。这是分区表里的未分配空洞，不是任何文件，`du` 永远找不到。`~/.zsh_history:773-775` 有三次 `sudo diskutil addPartition disk0 MS-DOS EFI_NEW 1G`，失败后正是这种残留。
+- 根因：`diskutil list disk0` 在 `disk0s1 EFI`（209.7 MB）与 `disk0s2 Apple_APFS`（916.6 GB）之间有一行 `(free space) 107.4 GB`。这是分区表里的未分配空洞，不是任何文件，`du` 永远找不到。精确几何：`disk0` 共 1,024,209,543,168 字节，`disk0s2` 起始于 107,585,994,752 字节，空档 107,375,230,976 字节 = 100.001 GiB，即整 100 GiB 加 1 MiB 对齐余量。这个尺寸说明它原本是一块 100 GiB 的分区，后来被删掉了；`~/.zsh_history:773-775` 那三次 `addPartition` 只要 1 GB，而且是在 `disk0s2` 之后追加，与"前面 100 GiB 被删"的几何不合，不能作为成因（2026-12-07 已更正）。
 - 影响：把 GPT 空洞当成"某处有 100 GB 垃圾"会导致长时间乱扫，也会错误怀疑迁移/缓存/快照。
 - 正确做法：报容量差异时同时给 `df -h`、`diskutil apfs list`（看 Capacity Not Allocated）和 `diskutil list disk0`（看 free space 行）。回收空洞要重写 GPT（`diskutil resizeContainer` 或重建分区），属于破坏性操作，必须先取得明确同意，不能当作清理。另注意 `disk0s2` 的 916.6 GB 与容器 Capacity Ceiling 一致，说明空洞在容器外，扩容器才是回收路径。
 - 证据：2026-12-06 实测 `diskutil list disk0` 输出与 `/System/Volumes/Data` 276 GiB 可用；`diskutil apfs list` 显示 296.5 GB Capacity Not Allocated。

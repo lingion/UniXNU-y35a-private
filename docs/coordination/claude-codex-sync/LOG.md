@@ -5385,3 +5385,57 @@ PASS-WITH-CAVEATS。run plan 的五条 Pass criteria 全部成立，H1 未被证
   和 `gPanicBase` 非零检查，没有其他分支。
 - run plan 在采集前已冻结：工作树内容与提交 `63e1f7c` 相同，提交时间
   22:23:57，基线页 22:27:46，候选页 22:29:32，不存在事后改判据的时间窗口。
+
+## 2026-12-07: toolchain location and the 107.4 GB hole, measured
+
+The user reported that Xcode had been moved onto the mechanical disk and that
+the internal SSD had lost another 100-plus GB. Both claims were checked against
+the live filesystem before replying.
+
+Xcode is internal and was not moved this round. `/Applications/Xcode.app` is a
+real directory, `dev=16777220`, the same device as `/` and
+`/System/Volumes/Data`; 13 GB; `xcodebuild -version` 14.3.1 / 14E300c;
+`xcode-select -p` = `/Applications/Xcode.app/Contents/Developer`;
+`DEVELOPER_DIR` is empty. A bounded search of `/Volumes/Mobile` found no
+`Xcode*.app`, `/Volumes/SleepyExternalData/Offloaded/Applications` is empty, and
+no `ditto` or `rsync` process was running. Every build this round ran in GitHub
+Actions on `macos-15`; no local compile happened.
+
+The user's memory is not baseless, and the earlier record was incomplete. A
+full duplicate Xcode really did exist at
+`/Volumes/SleepyExternalData/Offloaded/Applications/Xcode.app`, and it really
+was used to compile.
+`/Volumes/Mobile/r326-native-rebuild-20261120/build-provenance.json` records
+`DEVELOPER_DIR` pointing at that path, `TMPDIR` =
+`/Volumes/Mobile/r326-native-rebuild-20261120/tmp`, `PATH` beginning with that
+toolchain, 6107 files under the tree, `obj/` 1.0 GB and `src/` 1.2 GB;
+`/Volumes/Mobile/r159-native-rebuild-20261120` is the same shape at 3.8 GB.
+That duplicate was deleted on 2026-12-06, and
+`scripts/build-xnu-4903-native.py` now refuses any `--run-root`, `--run-parent`
+or `--developer-dir` that resolves under `/Volumes`. The two 2026-11-20 build
+trees stay on the external disk as offloaded evidence; neither is on the
+internal disk.
+
+Disk geometry, from `diskutil list -plist disk0`: `disk0` is
+1,024,209,543,168 bytes; `disk0s1 EFI` is 209,715,200 bytes at offset 0;
+`disk0s2 Apple_APFS` starts at 107,585,994,752 bytes. The gap is
+107,375,230,976 bytes = 100.001 GiB, exactly 100 GiB plus 1 MiB of alignment.
+It is unallocated GPT space, not files: `df` reports 261 GiB available on
+`/System/Volumes/Data`, and no directory on the internal disk is near 100 GB
+except the pre-existing 40 GB iPod recovery workspace and `Library` subtrees
+that predate this round.
+
+SUPERSEDES the earlier sentence in this file that attributed the hole to three
+`sudo diskutil addPartition disk0 MS-DOS EFI_NEW 1G` attempts. Those asked for
+1 GB, not 100 GiB, and the hole sits before `disk0s2` rather than after it; that
+explanation does not fit the measured geometry. No log this round establishes
+what created the 100 GiB hole. Reclaiming it means rewriting the GPT, which is
+destructive; it was not attempted and needs explicit approval plus a verified
+backup.
+
+Footprint of this round's work, removed before this entry was written:
+`~/.cache/exp12` 78 MB, `~/.cache/post16-verify` 390 MB,
+`~/.cache/exp12-logs` 41 MB, `/tmp/exp12-*`, `/tmp/adjudicate-exp11`,
+`/tmp/adjudicate-exp12` and `/tmp/commpage-probe`. Nothing else on the internal
+disk was deleted or moved. Finished build products still land in
+`/Volumes/Mobile/UniXNU-build/`.

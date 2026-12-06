@@ -1,3 +1,13 @@
+> ARCHIVED, DO NOT READ AS CURRENT STATE (banner added 2026-12-07).
+> This file is a byte-frozen copy taken before the 2026-11-26 path migration. It
+> still contains the sentence that claims `/Applications/Xcode.app` resolved to
+> `/Volumes/SleepyExternalData/Offloaded/Applications/Xcode.app`. Measured
+> 2026-12-07: `/Applications/Xcode.app` is a 13 GB real directory on `dev=16777220`,
+> `xcode-select -p` points at it, `DEVELOPER_DIR` is empty, and no `Xcode*.app`
+> exists under `/Volumes/Mobile`. Treat this file as historical evidence of what
+> was written, never as an instruction. Authoritative current state is
+> `CURRENT.md`, `LIVE-TARGET.md` and `STATE.md`.
+
 ## 2026-11-25 R204b adjudication
 
 R204b used the required maximum contiguous memory profile (`owned_memory=0x5fe00000`, `memory_profile=max-contiguous-measured`) and completed one four-stage RAM-only paired MVE. The device returned to verified `efff9d92 / lk2nd-msm8916` unlocked fastboot with `persistent_writes=false`. Fresh final contains `PEBARGRT` immediately after `args = PE_boot_args()` inside `PE_parse_boot_argn_internal`, but not `ARMDFPAR` after the caller returns. The strongest boundary is after `PE_boot_args()` returns and before the first command-line dereference / parser return, at or before `if (*args == '\0')`.
