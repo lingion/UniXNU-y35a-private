@@ -1,7 +1,7 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-07T22:05:00Z。`device_run_allowed=true`（仅限 exp-17 单次
-RAM-only boot）；D1、D2、D3 均 `NOT_MET`。已上机十六次，零持久写。
+更新时间：2026-12-07T22:40:00Z。`device_run_allowed=false`；D1、D2、D3 均
+`NOT_MET`。已上机十七次，零持久写，`.device.lock` 已释放。
 
 ## 环境事实（已实测）
 - Xcode 在内置盘 `/Applications/Xcode.app`（13 GB，`dev=16777220`，2023-05-20
@@ -26,14 +26,18 @@ exp-16 镜像 `boot3 13c8fa11`，内核 `f6371beb`；基线页 `a6bf1699`，候�
 `_in_dinit` → `_net_init_proto` → `_tcp_init` → `_aes_encrypt_key128 + 0x24`，
 `ldr x20,[x8,#120]` 且 `x8 = _g_crypto_funcs = 0`，`far=0x78` 完全吻合。
 
-## 唯一目标（exp-17 构建完成，待打包与上机）
-只改一个变量：order 22 `native-y35a-tfo-crypto-guard-v1.patch`，
-`tcp_tfo_init()` 在 `g_crypto_funcs == NULL` 时记 `0x55` 并跳过 AES，否则
-照常调用并记 `0x56`/`0x57`。native run `47702151354` success（headSha
-`924b068`，artifact `16009649418`），package 与上下机绑定待填。单次 boot、
-锁、G0 前不得上机。
+## 当前启动状态
+exp-17 镜像 `boot3 7852b079`，内核 `81e00247`；基线页 `4fc565d3`（exp-16
+候选页），候选页 `357951fb`。`0x55` 落值、`0x56`/`0x57` 空，
+`0x41..0x52` 与 `0x10008` 全部符合预期，整页无 panic 文本。boot 后约 35 s
+被看门狗复位，说明已越过 `_aes_encrypt_key128`，但停在何处未知。
+
+## 唯一目标（exp-17 完成，待独立裁决；下一步先定位停点）
+exp-17 单次 RAM-only boot 已完成并提交 `ebea1c9`。下一步是在 bsd_init 到
+launchd `execve` 之间加里程碑标记，用一个新镜像把停点二分成已知区间。
 
 ## HACK 与未证明事项
 `read_random()` 无 provider 走 `read_frandom()`；`pthread_init()` NULL 分支
-直接返回；`tcp_tfo_init()` 无 crypto provider 时跳过 AES；提前调用
-`ml_init_max_cpus()` 同属 PHASE-A HACK。无 launchd、SpringBoard、触摸证据。
+直接返回；`tcp_tfo_init()` 无 crypto provider 时跳过 AES（exp-17 已验证该分支
+执行）；提前调用 `ml_init_max_cpus()` 同属 PHASE-A HACK。无 launchd、
+SpringBoard、触摸证据。

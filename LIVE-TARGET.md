@@ -1,22 +1,22 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-07T20:52:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
+更新时间：2026-12-07T22:40:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
 并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-17 跳过无 provider 时的 TFO AES 密钥调度
+## 当前阶段：定位 exp-17 之后的停点
 
 exp-16 已完成单次上机：`0x52` 落值、`0x53`/`0x54` 空，pthread panic 消失，
 新卡点是 `_tcp_init + 0x11c` 下游 `_aes_encrypt_key128 + 0x24` 的
 kernel data abort（`far=0x78`）。反汇编与符号表已确认
 `0xfffffff00760e2bc` 加载 `_g_crypto_funcs`，该指针全程为 NULL。
 
-exp-17 只改一个变量：order 22 `native-y35a-tfo-crypto-guard-v1.patch`，
-`tcp_tfo_init()` 在 `g_crypto_funcs == NULL` 时记 `0x55` 并跳过 AES，
-否则照常调用并记 `0x56`/`0x57`。exp-16 已由独立裁决判定
-PASS-WITH-CAVEATS；exp-17 native run `47702151354` success（headSha
-`924b068`，artifact `16009649418`），package run `47703332975` success
-（`boot3.img` `7852b079`，内核 `81e00247`，23 个补丁）。下一动作：单次
-RAM-only 上机，读 `0x55` 落值与新卡点。
+exp-17 单次上机完成：`0x55` 落值、`0x56`/`0x57` 空，`0x41..0x52` 与
+`0x10008` 全部符合预期，整页没有 panic 文本。AES 密钥调度确实被跳过，
+原 data abort 消失；设备在 boot 后约 35 s 被看门狗复位，停点未知。
+证据在 `evidence/device-runs/Y35A-EXP-20261207-17/`，待独立裁决。
+
+下一动作：在 `bsd_init` 到 launchd `execve` 之间加入里程碑标记，用一次
+构建把停点二分成已知区间；仍然只改一个变量。
 
 exp-15 已确认 H1：`0x41..0x4C`、`0x50`、`0x51` 全部落值且等于自身索引，
 commpage 通过。该镜像随即在新的位置 panic：
@@ -61,6 +61,6 @@ exp-16 只改一个变量：补上 pthread 内核扩展函数表，或者绕开
 
 ## 验收判据（可直接从现有通道读出）
 
-- 基线页允许值 `4fc565d3...`（exp-16 候选页）或全零。
-- `0x52` 落值、`0x53`/`0x54` 空；`0x50`/`0x51`、`0x4B`/`0x4C` 保持落值；
+- 基线页允许值 `357951fb...`（exp-17 候选页）或全零。
+- `0x55` 落值、`0x56`/`0x57` 空；`0x41..0x52` 保持落值；
   `0x10008` 为新内核前缀。
