@@ -1,0 +1,5 @@
+experiment=Y35A-EXP-20261207-16
+host=MacBook-Pro
+mode=ram-only-single-boot
+started=2026-12-06T20:42:13Z
+ended=2026-12-06T20:43:44Z
