@@ -1,7 +1,7 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-07T20:52:00Z。`device_run_allowed=false`；D1、D2、D3 均
-`NOT_MET`。已上机十五次，RAM-only，零持久写，`.device.lock` 已删除。
+更新时间：2026-12-07T21:30:00Z。`device_run_allowed=false`；D1、D2、D3 均
+`NOT_MET`。已上机十六次，RAM-only，零持久写，`.device.lock` 已删除。
 
 ## 环境事实（已实测）
 - Xcode 在内置盘 `/Applications/Xcode.app`（13 GB，`dev=16777220`，2023-05-20
@@ -16,27 +16,24 @@
   92 MB 与 `~/.cache/exp13/xnu-src` 82 MB。
 
 ## 独立裁决
-exp-14 INCONCLUSIVE，v1 调用点作废。exp-15 PASS-WITH-CAVEATS（`0x41`/`0x42`
-是继承值；候选页由另一个进程读取；锁只有结束时间）。
+exp-14 INCONCLUSIVE。exp-15 PASS-WITH-CAVEATS。exp-16 PASS-WITH-CAVEATS：
+`0x52` 是本轮唯一新证据，`0x53`/`0x54` 空，pthread panic 消失，新内核在
+`_aes_encrypt_key128+0x24` 数据中止（`far=0x78`）。
 
 ## 当前启动状态
-exp-15 镜像 `4deaeb0c`，内核 `bcc27c26`；基线页 `c2d87135`，候选页
-`a6bf1699`。`0x41..0x4C`、`0x50`、`0x51` 全部落值，均等于自身索引。
-H1 已确认：commpage 通过。
+exp-16 镜像 `boot3 13c8fa11`，内核 `f6371beb`；基线页 `a6bf1699`，候选页
+`4fc565d3`。panic：`_bsd_init + 0xb9c` → `_domaininit` → `_init_domain` →
+`_in_dinit` → `_net_init_proto` → `_tcp_init` → `_aes_encrypt_key128 + 0x24`，
+`ldr x20,[x8,#120]` 且 `x8 = _g_crypto_funcs = 0`，`far=0x78` 完全吻合。
 
-exp-16 结果：`0x52` 落值（基线 0），`0x53`/`0x54` 空，pthread panic 消失；
-新卡点是 `panic: Kernel data abort`，`far=0x78`，回溯
-`_bsd_init + 0xb9c` → `_domaininit` → `_init_domain` → `_in_dinit` →
-`_net_init_proto` → `_tcp_init + 0x11c`，pc `0xfffffff00760e2c0`。
-
-## 唯一目标（exp-16 已跑完，待独立裁决）
-只改一个变量：order 21 `native-y35a-pthread-kpi-probe-v1.patch`，NULL 分支
-记 `0x52` 后返回、非空分支记 `0x53`/`0x54`，不再 panic。RUN-PLAN 已提交
-（`1cc88d0`）。native run `47695203343` 因 bsd 头文件路径编译失败，已修为
-本地宏，commit `2f50e3c`；重跑 `47696516587` 进行中。单次 boot、锁、G0 前
-不得上机。exp-16 已于 2026-12-07T20:52Z 单次 RAM-only 跑完。
+## 唯一目标（exp-17 构建完成，待打包与上机）
+只改一个变量：order 22 `native-y35a-tfo-crypto-guard-v1.patch`，
+`tcp_tfo_init()` 在 `g_crypto_funcs == NULL` 时记 `0x55` 并跳过 AES，否则
+照常调用并记 `0x56`/`0x57`。native run `47702151354` success（headSha
+`924b068`，artifact `16009649418`），package 与上下机绑定待填。单次 boot、
+锁、G0 前不得上机。
 
 ## HACK 与未证明事项
-`read_random()` 无 provider 走 `read_frandom()`；提前调用
-`ml_init_max_cpus()` 同属 PHASE-A HACK。无 launchd、SpringBoard、触摸证据；
-exp-15 的 panic 只说明启动越过 commpage，不说明稳定。
+`read_random()` 无 provider 走 `read_frandom()`；`pthread_init()` NULL 分支
+直接返回；`tcp_tfo_init()` 无 crypto provider 时跳过 AES；提前调用
+`ml_init_max_cpus()` 同属 PHASE-A HACK。无 launchd、SpringBoard、触摸证据。

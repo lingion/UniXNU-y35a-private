@@ -12,8 +12,10 @@ kernel data abort（`far=0x78`）。反汇编与符号表已确认
 
 exp-17 只改一个变量：order 22 `native-y35a-tfo-crypto-guard-v1.patch`，
 `tcp_tfo_init()` 在 `g_crypto_funcs == NULL` 时记 `0x55` 并跳过 AES，
-否则照常调用并记 `0x56`/`0x57`。设备门仍关闭：等 exp-16 独立裁决、
-native/package 产物绑定与 boot gate 重开。
+否则照常调用并记 `0x56`/`0x57`。exp-16 已由独立裁决判定
+PASS-WITH-CAVEATS；exp-17 native run `47702151354` success（headSha
+`924b068`，artifact `16009649418`）。设备门仍关闭：等 package 产物绑定与
+boot gate 重开。
 
 exp-15 已确认 H1：`0x41..0x4C`、`0x50`、`0x51` 全部落值且等于自身索引，
 commpage 通过。该镜像随即在新的位置 panic：
