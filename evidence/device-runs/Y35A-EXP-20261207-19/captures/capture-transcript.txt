@@ -1,4 +1,4 @@
-capture: 2026-12-07T23:47 local (Asia/Taipei), device in fastboot after exp-19 boot reset
+capture: 2026-12-07T07:28:32 local (Asia/Taipei), device in fastboot after exp-19 boot reset; assembled afterwards
 0.60s device opened
 0.60s attempt 1 oem y35a panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
 0.61s attempt 1 get_staged -> OKAY [] size=69632
