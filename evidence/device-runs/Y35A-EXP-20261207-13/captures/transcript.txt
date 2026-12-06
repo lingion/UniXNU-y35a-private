@@ -1,0 +1,24 @@
+image /Volumes/Mobile/UniXNU-build/artifacts/47676208935/ramboot/boot3.img size 56094720 sha256 2053c8cbf2d675e00474a919f918ecd8c44e74c4dde28d7166de77f5b70e1721
+started_at 2026-12-06T17:07:13Z
+G0 getvar:product OKAY 
+G0 getvar:version OKAY 
+G0 getvar:unlocked OKAY 
+G0 getvar:secure OKAY 
+G0 getvar:serialno OKAY 
+G0 getvar:max-download-size OKAY 
+G0 oem y35a layout OKAY Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000
+G0 oem help OKAY Available commands:|- upload|- download:|- getvar:
+stage OKAY Staged. Use 'fastboot get_staged <file>' to fetch.
+baseline_upload OKAY size 69632 
+baseline_sha 512561c0a9b85ce296524215f8da6e5ae890bd8270343812b1fd85262c4fded9
+download OKAY elapsed_s 1.8
+boot OKAY 
+boot_at 2026-12-06T17:07:16Z
+reenum_at 2026-12-06T17:07:18Z
+capture_resume_at 2026-12-06T17:07:59Z
+post getvar:product OKAY 
+post getvar:serialno OKAY 
+stage2 OKAY Staged. Use 'fastboot get_staged <file>' to fetch.
+candidate_upload OKAY size 69632
+candidate_sha 902536a8406686cea081b282aedb90c5e13e69d60d621cc5f3e5809ca47468c5
+finished_at 2026-12-06T17:08:00Z

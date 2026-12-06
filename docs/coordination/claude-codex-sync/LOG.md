@@ -5439,3 +5439,56 @@ Footprint of this round's work, removed before this entry was written:
 `/tmp/adjudicate-exp12` and `/tmp/commpage-probe`. Nothing else on the internal
 disk was deleted or moved. Finished build products still land in
 `/Volumes/Mobile/UniXNU-build/`.
+
+## 2026-12-07: exp-13 device run, hang localized inside commpage_init_cpu_capabilities
+
+`Y35A-EXP-20261207-13` ran once on serial `efff9d92`, RAM-only, zero persistent
+writes. Native run `47674351969` (headSha `d364728`) and package run
+`47676208935` (headSha `d364728`) both succeeded; `boot3.img` SHA-256
+`2053c8cbf2d675e00474a919f918ecd8c44e74c4dde28d7166de77f5b70e1721`, kernel
+SHA-256 `dea1132a97fcfb1d9f3e2e75fa893923efde287538735d9e0ae384c59131863b`.
+
+Baseline page before `download` was
+`512561c0a9b85ce296524215f8da6e5ae890bd8270343812b1fd85262c4fded9`, the exp-12
+candidate page still resident, one of the two values the run plan permits.
+Candidate page `902536a8406686cea081b282aedb90c5e13e69d60d621cc5f3e5809ca47468c5`.
+
+Slot readings on the candidate page: `0x16`/`0x17`/`0x23`/`0x24`/`0x27`/`0x28`/
+`0x29` each equal their own index, carrying over from exp-12. `0x40` is `0x40` in
+both pages and is not a fresh witness. `0x41` is `0x41` and `0x42` is `0x42`: the
+boot enters `commpage_populate()` and returns from `pmap_create_sharedpage()`.
+`0x43` is the first empty slot and `0x44..0x4A` stay zero, so the hang is inside
+`commpage_init_cpu_capabilities()`. `0x2A..0x3F` stay zero as expected. `0x10008`
+reads `dea1132a97fcfb1d`, the new kernel's first eight SHA-256 bytes.
+
+H1 is confirmed and the free-page-queue hypothesis is falsified: the page queue
+was never the block, because the allocation returned.
+
+Static root cause, from the pinned source: `commpage_cpus()` calls
+`ml_get_max_cpus()`, which parks on `max_cpus_initialized` unless
+`ml_init_max_cpus()` set it. In this tree the only caller of `ml_init_max_cpus()`
+is `IOCPUInterruptController::initCPUInterruptController()`, reachable only from
+a CPU interrupt-controller driver. The Y35A device tree describes no such
+driver, `iokit/Kernel/ArmDTPlatform.cpp` publishes the arm-io children without
+one, so the call never arrives and the boot blocks on an assert_wait that
+nothing wakes. This also explains the 20-35 s watchdog reset.
+
+Independent adjudication: `evidence/device-runs/Y35A-EXP-20261207-13/VERDICT.md`,
+PASS-WITH-CAVEATS. All five Pass criteria pass; the caveats are about evidence
+coverage (four-line transcript cannot prove G0 ordering or exactly one boot),
+not about the criteria. The hang location is stated as "no observed marker
+after that call", not as proof of the instruction that blocked.
+
+Device lock `cca7088d4032dc9b5d97a01b65529e8c198268dd29f08d9ea8ae4e309f886a60`
+was removed after the run and capture. Removed this round, all created by this
+line of work: `/tmp/y35a-exp13-disasm.txt` 77 MB, `/tmp/exp13-run`,
+`/tmp/exp13_precheck.py`, and `~/.cache/exp13` subtrees other than `xnu-src`
+(418 MB total; `xnu-src` stays as the pinned reference tree). 500 MB internal
+disk returned. Nothing of the user's was touched.
+
+Errors in this round, recorded rather than smoothed over: (1) the build failed
+once because the manifest gained patch order 19 while the provenance file did
+not, and the gate compares them item by item, so both files must move together;
+(2) the package dispatch first pointed at the wrong artifact, the kernel artifact
+rather than `unixnu-kernel-<run>`; (3) a re-enumeration check two seconds after
+`boot` reported the device gone when lk2nd needs 20-40 s to come back.
