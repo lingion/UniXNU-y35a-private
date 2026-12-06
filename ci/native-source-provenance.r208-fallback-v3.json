@@ -212,6 +212,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-root-mount-probe-v1.patch",
       "sha256": "74e1f15ef65d575ef146f604adcb7dd25647ff02325020628ff4da3b44ba4469"
+    },
+    {
+      "order": 25,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-giobsd-wait-bound-v1.patch",
+      "sha256": "81a8f5050a64c6341fbe5e14f6f0428b045ff6407c960113333c7d169a9e44ea"
     }
   ],
   "schema": 1,
