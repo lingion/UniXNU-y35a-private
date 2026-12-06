@@ -1765,3 +1765,31 @@
 - 证据：本轮 `ls -ld /Applications/Xcode.app`、`stat -f '%d'`、`xcode-select -p`、
   `ls -d /Volumes/Mobile/*Xcode*`、`pgrep -fl 'ditto|rsync'` 的实际输出。
 - 下一次触发：任何关于“某工具或源码是否被移动到外盘”的判断。
+
+## L-2026-12-07-01 manifest 与 provenance 必须同一次改动
+
+- 触发条件：给 native build 增加一个 XNU 补丁时。
+- 漏检环节：只把 order 19 加进 `ci/native-build-manifest.r208-fallback-v3.json`，
+  没有同步 `ci/native-source-provenance.r208-fallback-v3.json` 的 `patches`。
+- 根因：`verify_r208_fallback_v3_source.py` 对两份文件的 ordered patch list 逐条
+  比对，并且 `source_provenance_sha256` 是对 provenance 文件字节算的。
+- 修正动作：改补丁栈时一次改三处：manifest 的 `patches`、provenance 的
+  `patches`、manifest 的 `source_provenance_sha256`（按 provenance 文件的
+  canonical 两空格 JSON 重新算）。改完直接跑
+  `python3 scripts/ci/audit_native_source_pins.py --manifest ... --repo-root .`。
+- 下一次触发：任何 `ci/native-build-manifest*.json` 或
+  `ci/native-source-provenance*.json` 的编辑。
+
+## L-2026-12-07-02 package 派发要选内核 artifact 名
+
+- 触发条件：用 `workflow_dispatch` 派发 `Y35A CI RAM-boot package`。
+- 漏检环节：第一次填成了 package 自己的 artifact 名，而不是 native run 的
+  `unixnu-kernel-<run_id>`。
+- 修正动作：`native_artifact_name` 固定取 `unixnu-kernel-<native_run_id>`，
+  `native_artifact_id` 从该 run 的 artifacts 列表里取；填之前先 `gh api` 核对。
+
+## L-2026-12-07-03 boot 后重新枚举至少等 40 秒
+
+- 触发条件：`fastboot boot` 返回 OKAY 之后判断设备是否回来。
+- 漏检环节：boot 后 2 秒就判定“设备消失”，实际 lk2nd 需要 20-40 秒。
+- 修正动作：固定轮询窗口 3 分钟、间隔 2 秒；首次失败不记为结论。
