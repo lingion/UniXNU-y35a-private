@@ -28,9 +28,14 @@ exp-19 已完成单次上机（native `47713787965`、package `47715339681`，he
 判读：本平台没有 `gIOResources/gIOBSD` 匹配服务，`IOFindBSDRoot()` 把整个
 上机窗口耗在 30 秒有界等待里，`/chosen` 与 ramdisk 解析从未执行。
 
-下一动作：exp-20 单变量，在 `XNU_Y35A_A53` 下把该等待缩短为 1 秒，登记 HACK
-并写替换计划；目标是让 `0x6D/0x6E/0x6F` 落值，暴露 `/chosen` 与 ramdisk 路径。
-exp-19 证据待独立裁决后进入下一轮绑定。
+exp-19 独立裁决 PASS-WITH-CAVEATS：观测成立，但"没有 provider、30 秒等待吃掉
+整个窗口、看门狗复位"只是推断；等待前置锁、`copyExistingServices`、
+`IOLog` 阻塞、30 秒内复位同样能产生同一页面。
+
+下一动作：exp-20 已绑定，order 25 `native-y35a-giobsd-wait-bound-v1.patch`
+`907f5c0c`，把该等待缩为 1 秒，并在等待调用前加只做存储的 `0x71`。native
+在 head `f730f91` 上重建，等 native 与 package 产物后回填 RUN-PLAN，再单次
+上机；`device_run_allowed=false` 直到回填完成。
 
 exp-15 已确认 H1：`0x41..0x4C`、`0x50`、`0x51` 全部落值且等于自身索引，
 commpage 通过。该镜像随即在新的位置 panic：

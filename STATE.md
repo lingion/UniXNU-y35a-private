@@ -11,7 +11,10 @@ D1、D2、D3 均 `NOT_MET`。已上机十九次，零持久写，`.device.lock` 
   内盘本项目只剩工作树 92 MB。`/private/tmp` 已清掉 3.4 GB 本项目解包残留。
 
 ## 独立裁决
-exp-14 INCONCLUSIVE。exp-15/16/17/18 均 PASS-WITH-CAVEATS。exp-19 待裁决。
+exp-14 INCONCLUSIVE。exp-15/16/17/18/19 均 PASS-WITH-CAVEATS。exp-19 的裁决
+把结论降级为观测边界：到达 `IOFindBSDRoot()` 入口，未到达 `0x6D`；30 秒等待
+只是最可能停点，等待前置锁、`copyExistingServices`、`setNotification`、
+`IOLog` 阻塞、30 秒内复位都产生同一页面。
 
 ## 当前启动状态
 exp-17 镜像 `boot3 7852b079`、内核 `81e00247`：越过 AES，35 s 看门狗复位。
@@ -28,8 +31,11 @@ exp-19 镜像 `boot3 a0f66b8f`、内核 `76f5f465`、25 补丁；候选页 `1cfb
 上机窗口耗在 30 秒有界等待里，`/chosen` 与 ramdisk 解析从未执行。
 
 ## 下一动作
-exp-20 单变量：在 `XNU_Y35A_A53` 下把该等待缩短为 1 秒，看 `0x6D/0x6E/0x6F`
-是否落值，从而暴露 `/chosen` 与 ramdisk 路径；登记 HACK 并写替换计划。
+exp-20 已绑定、待 CI 产物：order 25 `native-y35a-giobsd-wait-bound-v1.patch`
+`907f5c0c`，在 `XNU_Y35A_A53` 下把该等待缩为 1 秒，并在等待调用前加只做
+存储的 `0x71`，用来区分"没到等待调用"与"到了但没返回"。native 在 head
+`f730f91` 上重建，`device_run_allowed=false` 直到 package 产物落盘并回填
+RUN-PLAN。
 
 ## HACK 与未证明事项
 `read_random()` 无 provider 走 `read_frandom()`；`pthread_init()` NULL 分支
