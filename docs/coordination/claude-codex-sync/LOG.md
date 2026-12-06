@@ -5408,7 +5408,7 @@ was used to compile.
 `/Volumes/Mobile/r326-native-rebuild-20261120/build-provenance.json` records
 `DEVELOPER_DIR` pointing at that path, `TMPDIR` =
 `/Volumes/Mobile/r326-native-rebuild-20261120/tmp`, `PATH` beginning with that
-toolchain, 6107 files under the tree, `obj/` 1.0 GB and `src/` 1.2 GB;
+toolchain, 13580 files under the tree, `obj/` 1.0 GB and `src/` 1.2 GB;
 `/Volumes/Mobile/r159-native-rebuild-20261120` is the same shape at 3.8 GB.
 That duplicate was deleted on 2026-12-06, and
 `scripts/build-xnu-4903-native.py` now refuses any `--run-root`, `--run-parent`
