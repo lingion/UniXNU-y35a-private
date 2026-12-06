@@ -5492,3 +5492,40 @@ not, and the gate compares them item by item, so both files must move together;
 (2) the package dispatch first pointed at the wrong artifact, the kernel artifact
 rather than `unixnu-kernel-<run>`; (3) a re-enumeration check two seconds after
 `boot` reported the device gone when lk2nd needs 20-40 s to come back.
+
+## 2026-12-07: exp-14 ran once; v1 call site is unreadable and INCONCLUSIVE
+
+`Y35A-EXP-20261207-14` booted once on serial `efff9d92`, RAM-only, zero persistent
+writes. Native run `47678772783` (headSha `7d79a07`) and package run
+`47680313621` succeeded; `boot3.img` SHA-256
+`e768869b9219d9a6d3c941b3049e4f7c688f0214cb387366ca1509ddd4784bfe`
+(56,094,720 B), kernel SHA-256
+`2c7fa8500555c46ebc09960de167580ea0c0c2aab2c9fdb7c67ad314c837e46c`.
+
+Baseline page `902536a8406686cea081b282aedb90c5e13e69d60d621cc5f3e5809ca47468c5`
+(the exp-13 candidate page still resident), candidate page
+`c2d871356192b10727ff69b589bbc7a90b581661817f41da8e0427ba7a378ecb`. The two pages
+are 69,632 B each and differ in exactly eight bytes, `0x10008..0x1000F`: the
+kernel SHA prefix `dea1132a97fcfb1d` became `2c7fa8500555c46e`. That prefix is
+written by `entry.S` before `br x1`; it proves the shim started, not that the
+kernel entry or `arm_init` ran.
+
+No new T-channel mark landed. `0x41` and `0x42` are inherited from exp-13;
+`0x43..0x4C` are zero and `0x4B`/`0x4C` never landed. The v1 marker `0x661`
+compiled to `stur x8,[x22,#97]`, an eight-byte Device store at the odd address
+`0x859F0661`; that is an unaligned Device access under ARMv8, and even if it
+were allowed the later eight-byte `0x660` store at `0x859F0660` would overwrite
+it. `0x661` is therefore unreadable and cannot distinguish "not executed" from
+"faulted" or "overwritten".
+
+Independent verdict:
+`evidence/device-runs/Y35A-EXP-20261207-14/VERDICT.md`, INCONCLUSIVE. The v1
+call site is discarded. exp-15 moves the same functional change to
+`kernel_bootstrap_thread()` after `spllo()` and before `vm_shared_region_init()`,
+with markers `0x50` before and `0x51` after the call; `0x4B`/`0x4C` stay in
+`commpage.c`.
+
+The exp-14 run plan also mislabelled two disassembly addresses as `0x4B`/`0x4C`
+when they were `0x47`/`0x48`; the verdict records the correction. The device
+lock was absent after the run. Removed this round: `~/.cache/exp15-stage`
+(92 MB, the patch-generation tree). Nothing of the user's was touched.
