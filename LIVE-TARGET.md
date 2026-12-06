@@ -1,9 +1,9 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-07T23:05:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
+更新时间：2026-12-07T23:45:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
 并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-19 细分根挂载区间
+## 当前阶段：exp-19 上机，细分 IOFindBSDRoot 内部
 
 exp-16 已完成单次上机：`0x52` 落值、`0x53`/`0x54` 空，pthread panic 消失，
 新卡点是 `_tcp_init + 0x11c` 下游 `_aes_encrypt_key128 + 0x24` 的
@@ -15,12 +15,16 @@ exp-17 单次上机完成：`0x55` 落值、`0x56`/`0x57` 空，`0x41..0x52` 与
 原 data abort 消失；设备在 boot 后约 35 s 被看门狗复位，停点未知。
 证据在 `evidence/device-runs/Y35A-EXP-20261207-17/`，待独立裁决。
 
-exp-18 已单次上机：`0x58`/`0x59`/`0x5A` 落值，`0x5B` 空，PID 1 链全空，
-整页无 panic，约 36 s 回 fastboot。卡点锁定在 `bsd_autoconf()` 返回后到
-`bsd_init()` 结束前的根挂载段。
+exp-18 独立裁决 PASS-WITH-CAVEATS，并把上界收窄：旧标记 `0x38`（`setconf`
+返回后）与 `0x39` 也为空，所以停点在 `bsd_autoconf()` 返回之后、`setconf()`
+返回之前，即 `IOFindBSDRoot()` 内部。
 
-下一动作：exp-19 只加这一段内的节点标记（根挂载开始/返回、
-`bsd_utaskbootstrap` 前后、`init_system_override` 前后），仍单变量单次上机。
+exp-19 已绑定：native `47713787965`、package `47715339681`（head `a0340ab`），
+`boot3.img` `a0f66b8f`（56,094,720 B）、`kernel.macho` `76f5f465`
+（12,859,592 B）、25 个补丁。九个新槽 `0x65..0x68`、`0x6C..0x70`。
+
+下一动作：单次 RAM-only 上机，按 RUN-PLAN 的判读规则定位到
+`30 秒 gIOResources 等待` / `/chosen 遍历` / `根介质 waitForService` 三者之一。
 
 exp-15 已确认 H1：`0x41..0x4C`、`0x50`、`0x51` 全部落值且等于自身索引，
 commpage 通过。该镜像随即在新的位置 panic：

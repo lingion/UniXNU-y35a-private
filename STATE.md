@@ -1,7 +1,7 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-07T23:15:00Z。`device_run_allowed=false`；D1、D2、D3 均
-`NOT_MET`。已上机十八次，零持久写，`.device.lock` 已释放。
+更新时间：2026-12-07T23:45:00Z。`device_run_allowed=true`（仅 exp-19 单次）；
+D1、D2、D3 均 `NOT_MET`。已上机十八次，零持久写，`.device.lock` 已释放。
 
 ## 环境事实（已实测）
 - Xcode 在内置盘 `/Applications/Xcode.app`（13 GB，`dev=16777220`，2023-05-20
@@ -32,13 +32,12 @@ exp-17 镜像 `boot3 7852b079`，内核 `81e00247`；基线页 `4fc565d3`（exp-
 `0x41..0x52` 与 `0x10008` 全部符合预期，整页无 panic 文本。boot 后约 35 s
 被看门狗复位，说明已越过 `_aes_encrypt_key128`，但停在何处未知。
 
-## 唯一目标（exp-18 已上机，待独立裁决）
-exp-18 结果：`0x58`、`0x59`、`0x5A` 落值，`0x5B` 空，`0x5C..0x60` 全空，
-`0x10008`=`be4d3e0ac702203b`，整页无 panic 文本，约 36 s 后回 fastboot。
-卡点收缩到 `bsd_autoconf()` 返回之后、`bsd_init()` 结束之前：根挂载
-（`bsd_init.c` 926–971）、`bsd_utaskbootstrap()`（1025）、
-`init_system_override()`（1041）。PID 1 从未创建，launchd exec、签名、
-crypto 全部排除。下一步 exp-19 只在这一段里加节点标记。
+## 唯一目标（exp-19 已绑定，待上机）
+exp-18 独立裁决 PASS-WITH-CAVEATS：`0x38`/`0x39` 也为空，卡点实际区间是
+`bsd_autoconf()` 返回之后、`setconf()` 返回之前，即 `IOFindBSDRoot()` 内部。
+exp-19 在 `setconf`/`IOFindBSDRoot` 里加 `0x65..0x68`、`0x6C..0x70` 九个槽，
+native `47713787965`、package `47715339681`（head `a0340ab`），
+`boot3.img` `a0f66b8f`、`kernel.macho` `76f5f465`、25 个补丁。
 
 ## HACK 与未证明事项
 `read_random()` 无 provider 走 `read_frandom()`；`pthread_init()` NULL 分支
