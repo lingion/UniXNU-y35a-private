@@ -4961,3 +4961,182 @@ Measured on 2026-12-06:
 Action taken: the external `Xcode.app` copy was deleted (`shutil.rmtree` after an RW mount, since a read-only mount could not remove anything); `/Volumes/SleepyExternalData` now holds 2.6 GB of this project's R159/R326 package outputs and nothing else under `Offloaded/Applications`. The dangling `iOS DeviceSupport` symlink was replaced with an empty local directory so Xcode stops resolving a device-support path that does not exist; its 13 device images already live inside `/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/DeviceSupport`. The two `/Applications` symlinks belong to the user's applications and were left alone, but they are now recorded as dead.
 
 Rule now enforced in code, not only in prose: `scripts/build-xnu-4903-native.py` rejects an external-volume `--run-root`, `--run-parent` or `--developer-dir` through `reject_external_build_path`. It works because `cos.path.realpath` follows `/Volumes/Macintosh HD` back to `/`, so any surviving `/Volumes/...` prefix is a genuine external mount. Tests `test_run_root_and_developer_dir_on_an_external_volume_are_refused` and `test_internal_paths_pass_the_external_volume_gate` cover both directions; `tests/test_native_xnu_build_contract.py` is 42 passed, 1 skipped.
+
+## 2026-12-06: exp-10 changed the argument — the platform class is in, the PRNG is not
+
+`Y35A-EXP-20261206-10` ran one RAM-only `boot3.img` (SHA-256
+`949fdbde7486b0de9f011bd7134dd6c5617ed94a84b221278bf25d7939f2d3b4`,
+kernel `d2dbf42e8bd12fb1971d59899a2f795a2f239edd64f2825d979f6d4a549197bf`)
+on serial `efff9d92`. Plan at `1c70040`, result in
+`evidence/run-plans/Y35A-EXP-20261206-10-result.md`, captures under
+`evidence/device-runs/Y35A-EXP-20261206-10/captures/` with `SHA256SUMS`
+covering all five files.
+
+G0 at `08:26:48Z` PASS: product `lk2nd-msm8916`, version `0.5`, unlocked `yes`,
+secure `no`, `max-download-size 0x10000000`, `partition-size:boot 0x3f80000`,
+`oem y35a layout` = `ramdisk=0x85700000 tags=0x85800000`. Lock created
+`08:26:53Z` under plan `Y35A-EXP-20261206-10`, pid 72144, and moved to
+`captures/device-lock-released.txt` after the capture; `.device.lock` does not
+exist now.
+
+Recorded honestly because it is a tooling fact, not a device event: the stock
+`fastboot` v36 binary rejects lk2nd's `download:<addr>` syntax with
+`unknown command download:0357d000`. That attempt happened before any image
+byte moved. The transfer then used the pyusb client already in the archive
+(`/tmp/unixnu-offline-audits/tools/fb2.py`, driver
+`exp10_boot.py`): `download` 1.8 s, `boot` `OKAY`, re-enumeration about 40 s
+later. Both attempts are verbatim in `captures/run-transcript.txt`; nothing is
+hidden.
+
+Baseline at `08:26:58Z` was 69,632 B SHA
+`7de327f5cc8e9f0aec71f0791f59a2bd742e1448342f718c6c5ab40fbe47b787`, exactly
+branch one of the two the plan permitted (exp-09's page still resident), with
+slot 22 `0x16`, slots `0x17..0x22` zero, and `0x10008` reading
+`5e03eda9ec7dbf3a` — the previous kernel. Candidate at `08:28:20Z` was 69,632 B
+SHA `a00221f981dddbc06c81230cf647e9f473492b5684bcd3b19318f6fc4c7a07a6`.
+
+Criteria, by offset, without smoothing:
+
+| criterion | offset | measured | verdict |
+| --- | --- | --- | --- |
+| slot 22 unchanged | `0xF0B0` | `0x16` | PASS |
+| `configure()` entry | `0xF0B8` | `0` | **FAIL** |
+| `Unable to find driver` absent | `0x74`.. | absent | PASS |
+| kernel identity | `0x10008` | `d2dbf42e8bd12fb1` | PASS |
+
+`Invalid mutex` is absent from the page. Slots `0x18..0x22` are all zero, which
+is consistent: nothing after an entry that never happened can be recorded.
+
+New stop, `esr 0x96000005` (same-EL data abort, DFSC `0b000101`, translation
+fault level 1), `far 0xb`, `pc 0xfffffff00724623c`, `x0 0`, kernel UUID
+`92AC371D-9BEC-3685-B614-1500D538033C`. Backtrace resolved against this
+kernel's own `llvm-nm` table:
+
+```
+pc  _lck_mtx_lock+0x14              0xfffffff00724623c
+<-  _read_random+0x44               0xfffffff0072264d0
+<-  _uuid_generate+0x18             0xfffffff0075ff33c
+<-  IOPlatformExpert::start+0x188   0xfffffff007653298
+<-  _IOPMrootDomain::start+0x50c    0xfffffff00767ba08
+```
+
+Root cause of the new stop: `prng.lock.mutex` is NULL. `osfmk/prng/prng_random.c`
+`register_and_init_prng` at `:531` is the only writer of that mutex, and
+`read_random` at `:567` takes it unconditionally at `:571`.
+`git grep register_and_init_prng 494ffe1` returns only the definition and the
+declaration in `osfmk/prng/random.h:102`; there is no caller. `bsd/dev/random/
+randomdev.c` only calls `cdevsw_add` and `devfs_make_node`. The symbol is
+present in this kernel at `fffffff00722634c`, so the link is fine and the call
+site is simply missing.
+
+Why it fires before `configure()`: `iokit/Kernel/IOPlatformExpert.cpp`
+`IOPlatformExpert::start` runs `PMInstantiatePowerDomains()` roughly forty lines
+before its final `return configure(provider)`. `PMInstantiatePowerDomains`
+starts `IOPMrootDomain`, whose `start` calls `uuid_generate`, which calls
+`read_random`. That is precisely the frame order above, and it makes
+`ArmDTPlatform::configure()` unreachable no matter how well the class links.
+
+What exp-10 therefore did prove, stated narrowly: `ArmDTPlatform` is now in the
+kernel and it is the personality answering the `device-tree` match — the
+`IOPanicPlatform` panic is gone and the boot reaches a much later service
+`start`. What it did not prove: that `configure()` executes, or anything about
+the device tree walk, NVRAM proxy, nub creation or `registerService`.
+
+Correction to the previous STATE paragraph that said the remaining work was
+"publish the platform expert": that step is done. The remaining Phase A work at
+this stop is to give the kernel a PRNG provider before IOKit starts.
+
+Next single variable: call the single-CPU HMAC-DRBG adapter at the head of
+`kernel_bootstrap_thread`, before `PE_init_iokit()` at `osfmk/kern/startup.c:594`.
+The historical clone at `/Volumes/Mobile/unixnu-research/UniXNU-y35a` carries
+`patches/xnu/native-y35a-prng-bootstrap-v1.patch` (SHA
+`c660ac85b55061435edc7731f4d7a366b3f2a5c8020047b4d2b5c72b09ca9fd5`) placing the
+call exactly there, plus `native-y35a-prng-before-iokit-v1.patch` (SHA
+`e6f8e2e38886e3ef7f9269d4b2a8c13bebe5e67b26117dde97c3c2a744929b51`) and
+`native-y35a-prng-entry-witness-v1.patch` adding cache-clean witnesses. Its own
+ledger reports R134b/R135 reaching a non-null lock and produced random output on
+hardware — that is the other clone's evidence, not this branch's, and it is
+recorded as such. Offline adaptation and `git apply --check` against the 17-patch
+manifest stack are running now; nothing is claimed until CI and a further
+RAM-only boot agree.
+
+Device returned to fastboot and answers `fastboot devices` as `efff9d92`. One
+boot, three capture attempts unused, no `flash`, `erase`, GPT, RPMB, eFuse,
+relock, `adb` data operation or high-address `oem debug readq`.
+
+## 2026-12-06: toolchain and disk, measured again rather than remembered
+
+Xcode is not on the external disk and was not moved this round. `/Applications/
+Xcode.app` is a real directory with `dev=16777220`, the same device as `/` and
+`/Applications`; `xcodebuild -version` reports 14.3.1 / 14E300c,
+`xcode-select -p` is `/Applications/Xcode.app/Contents/Developer`,
+`DEVELOPER_DIR` is empty, and the bundle is 13 GB on the internal APFS volume.
+A bounded `find` for `Xcode*.app` under `/Volumes/Mobile` (depth 4) and
+`/Volumes/SleepyExternalData` (depth 5) returned nothing, and
+`/Volumes/SleepyExternalData/Offloaded/Applications` is empty. The only Xcode on
+this machine is the internal one, and every build this round ran in GitHub
+Actions, not locally.
+
+The "100 GB missing" figure is a partition-table artefact, not files.
+`diskutil list disk0` shows `(free space) 107.4 GB` between `disk0s1 EFI` and
+`disk0s2 Apple_APFS Container disk1`, and `~/.zsh_history:773-775` records three
+failed `sudo diskutil addPartition disk0 MS-DOS EFI_NEW 1G` attempts that would
+leave exactly such a hole. `/System/Volumes/Data` reports 276 GiB available and
+the APFS container reports 296.5 GB unallocated. Recovering the hole requires
+rewriting the GPT, which is destructive and was not attempted.
+
+What did move off the internal disk this round: the CI artifact tree for run
+`47625321605` was relocated to `/Volumes/Mobile/UniXNU-build/artifacts/47625321605/`
+and the package artifacts for `47626922855` were downloaded straight into
+`/Volumes/Mobile/UniXNU-build/artifacts/47626922855/ramboot/`. No Xcode, SDK,
+simulator or local build dependency was moved anywhere.
+
+## 2026-12-06: exp-11 — the PRNG fallback carries the boot past IOKit
+
+Device run `Y35A-EXP-20261206-11` used the hash-bound package of native run
+`47636224997` (kernel `ae8a124248924ec8ce726eb0d3cebc4e0e994df41e4aa381ceed4eb550c7305b`)
+and package run `47637560374` (`boot3.img`
+`f48c94ccaa165b84ddcaaea34d8a3511334c590e7c9ecab681b992a4c9e4c4e1`, 29/29
+`SHA256SUMS`). Plan `bbf68c0` was pushed before the first fastboot command;
+the run was one RAM-only `fastboot boot` on `efff9d92` with no persistent
+write, no second boot, no `flash`/`erase`/GPT/RPMB/eFuse/relock, and no
+high-address `oem debug readq`. `.device.lock` was created at
+`2026-12-06T10:51:10Z` and released after capture.
+
+Six of six criteria passed, read from
+`evidence/device-runs/Y35A-EXP-20261206-11/captures/candidate-panic-page.bin`
+(SHA-256 `86aa8929…`):
+
+- `0xF0B0` slot 22 `0x16`, `0xF118` slot `0x23` `0x23`, `0xF120` slot `0x24`
+  `0x24`, `0xF0B8` slot `0x17` `0x17`, `0x74` onwards without
+  `Unable to find driver for this platform`, `0x10008` = `ae8a124248924ec8`.
+- Full ladder: `0x19` (four nodes), `0x1B` (NVRAM proxy), `0x1D` (base
+  `configure` true), `0x20` (nubs non-zero), `0x21`/`0x22`
+  (`registerService` before/after), and `0x40` from the exp-07 s2r guard.
+
+So `read_random()` took `read_frandom()` instead of faulting on a NULL mutex,
+and `ArmDTPlatform::configure()` ran to completion and registered its service.
+The earlier exp-10 stop in `_lck_mtx_lock` is gone.
+
+The candidate page has no `KNUF` EPH header and no panic text; `debug_log_init`
+zeroed the header and ring, and no panic committed a new one. The phone
+re-enumerated as fastboot about 35 s after `boot`, the same watchdog-reset
+re-entry earlier runs documented. That is a hang, not a crash, and the ladder
+does not yet say where it hung: the last landmark is `0x16` /
+`PE_init_iokit` plus the platform service.
+
+HACK in force and still to be replaced: `read_random()` uses the per-CPU early
+HMAC-DRBG whenever no provider is registered. Replacement (exp-12, single
+functional variable) is `register_and_init_prng` with the historical single-CPU
+adapter at the head of `kernel_bootstrap_thread`, narrowing the fallback to a
+`prng_ready` flag. Observation-only post-`0x16` slots and watchdog handling
+ride along because they do not change behaviour.
+
+Independent adjudication for exp-10 (`/tmp/adjudicate-exp10/VERDICT.md`) returned
+FAIL: `0xF0B8` was zero, `ArmDTPlatform::configure()` never entered, and the
+claim that the class was the one matching `device-tree` was not supported by
+that page. The root cause it named — a NULL `prng.lock.mutex` reached through
+`uuid_generate` — is exactly what this run removes.
+
+D1, D2 and D3 remain `NOT_MET`. `device_run_allowed=false`; no
+`.device.lock`.

@@ -1,0 +1,5 @@
+experiment=Y35A-EXP-20261206-11
+host=MacBook-Pro
+mode=ram-only
+started=2026-12-06T10:51:10Z
+pid=5507

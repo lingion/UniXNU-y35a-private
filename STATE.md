@@ -1,40 +1,50 @@
 # UniXNU Y35A state
 
-Updated: 2026-12-06T07:05:00Z. `device_run_allowed=false`; D1/D2/D3 `NOT_MET`.
-Nine RAM-only device runs, zero persistent writes, no `.device.lock`.
+Updated: 2026-12-06T11:00:00Z. `device_run_allowed=false`; D1/D2/D3 `NOT_MET`.
+Eleven RAM-only device runs, zero persistent writes, no `.device.lock`.
 
 ## Toolchain and disk
 
-Only Xcode is `/Applications/Xcode.app`: 13 GB, device `16777220`, 14.3.1 /
-14E300c, iPhoneOS 16.4 SDK, no `DEVELOPER_DIR`. The real 2026-11-20 duplicate
-inside `/Volumes/Mobile/Software/SleepyExternalData.sparsebundle` (13 GB,
-identical `clang` hash) has been deleted; the bundle keeps 2.6 GB of package
-outputs, and `iOS DeviceSupport` is now an empty local directory.
-`build-xnu-4903-native.py` refuses `/Volumes/*` run roots, run parents and
-developer dirs. 278 GiB free; the 107.4 GB `disk0` gap is a GPT hole, not files.
+Only Xcode is `/Applications/Xcode.app`: 13 GB, device `16777220` (same as `/`,
+so it is on the internal volume), 14.3.1, IPv6 `xcode-select` local, no
+`DEVELOPER_DIR`. No `Xcode*.app` exists under `/Volumes/Mobile` (depth 4).
+Every build runs in GitHub Actions, not locally; artifacts move to
+`/Volumes/Mobile/UniXNU-build/` immediately.
+
+`df` reads 276 GiB available on `/System/Volumes/Data`. The 107.4 GB is not
+files: `diskutil list disk0` shows unallocated free space between `disk0s1 EFI`
+and `disk0s2 APFS`. It is a GPT hole left by three failed `diskutil
+addPartition` calls in `~/.zsh_history:773-775`. Reclaiming it requires
+rewriting the GPT, which is destructive and not attempted.
 
 ## Where the boot stands
 
-`Y35A-EXP-20261206-09` ran `boot3.img` (SHA `97002305`, kernel `5e03eda9`)
-once on `efff9d92`. Slot 22 at `0xF0B0` landed as `0x16`, the `Invalid mutex`
-panic is gone, and `0x10008` read `5e03eda9ec7dbf3a`. All three criteria hold.
-It now panics later on the config thread: `IOPanicPlatform::start`,
-`Unable to find driver for this platform: "vivo,pd1502a"`, via
-`probeCandidates` <- `startCandidate` <- `_IOConfigThread::main`.
+`Y35A-EXP-20261206-11` ran `boot3.img` (SHA `f48c94cc`, kernel `ae8a1242`)
+once on `efff9d92`. Six of six criteria passed: the PRNG fallback was taken
+(`0xF118`=`0x23`, `0xF120`=`0x24`), `ArmDTPlatform::configure()` ran
+(`0xF0B8`=`0x17`), all four required nodes were present (`0xF0C8`=`0x19`),
+the NVRAM proxy was found (`0xF0D8`=`0x1B`), base `configure()` returned true
+(`0xF0E8`=`0x1D`), nubs were created (`0xF100`=`0x20`), and
+`registerService()` returned (`0xF108`=`0x21`, `0xF110`=`0x22`).
+`0x10008` reads `ae8a124248924ec8`. `0x74` onwards has no
+`Unable to find driver for this platform`.
 
-## Root cause (source- and binary-verified)
+The page has no `KNUF` EPH. No panic happened; the guest went quiet and the
+APCS watchdog reset the phone to fastboot after about 35 s. Last landmark is
+`PE_init_iokit` plus the platform service; nothing after `0x16` is instrumented,
+so the hang position is not yet measured.
 
-`iokit/KernelConfigTables.cpp` publishes `ArmDTPlatform` for
-`IOPlatformExpertDevice` with `IONameMatch = 'device-tree'` at score 5000, and
-`IOPanicPlatform` at 0. The DT root is named `device-tree`, so `ArmDTPlatform`
-is meant to answer, but it and `ArmCpu` have zero symbols in the built kernel.
-`run_native_build.py` passes only `--y35a-a53 --phase-a-amfi
---y35a-storage-fallback`; `build-xnu-4903-native.py` has no Arm-archive build
-or force-load step. Both `drivers/` submodules are unchecked out here.
+## HACK in force
+
+`read_random()` falls back to `read_frandom()` whenever `prng_fns` or
+`prng.lock.mutex` is NULL. It is a NIST HMAC-DRBG, so not weak, but it bypasses
+the CCKPRNG provider for every strong consumer. Replacement is exp-12:
+`register_and_init_prng` with the historical single-CPU adapter at the head of
+`kernel_bootstrap_thread`, fallback narrowed to a `prng_ready` flag.
 
 ## Next and not claimed
 
-Publish the platform expert the config table names: vendor `ArmDTPlatform` into
-`iokit/Kernel/`, force-load it, then one RAM-only boot. Unverified until CI and
-device agree. No launchd, SpringBoard, touch or drivers are claimed; Actions is
-the only build/link/package/hash source.
+exp-12 carries three things: the provider registration (single functional
+variable), observation-only slots after `0x16`, and watchdog handling so D1's
+ten-minute window is physically possible. No launchd, SpringBoard, touch or
+driver progress is claimed.
