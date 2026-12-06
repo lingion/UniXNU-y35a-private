@@ -217,7 +217,7 @@
       "order": 25,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-giobsd-wait-bound-v1.patch",
-      "sha256": "81a8f5050a64c6341fbe5e14f6f0428b045ff6407c960113333c7d169a9e44ea"
+      "sha256": "907f5c0c679358f443a9397db7a87c3a5aed8808f3eb534b9dfc2d377788536f"
     }
   ],
   "schema": 1,
