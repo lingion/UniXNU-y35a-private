@@ -1647,3 +1647,35 @@
 - 影响：如果把这个"失败"当成补丁没生效，会得出完全相反的结论；如果直接改门去迎合产物，又会失去验证意义。
 - 正确做法：把门改写成"从函数入口到 `_panic` 的每条路径都必须先经过对 `sleepTokenBuffer` 的 NULL 测试"，并给出实际指令序列作为判据（本例 `ccmp x0, #0, #4, eq` -> `b.eq` -> `ret`）。同时记录"门按原写法失败"这件事本身作为编译器行为的证据。
 - 下一次触发：任何针对"某分支不可达"的静态校验。
+
+## L-2026-12-06-05 A summary line claiming Xcode was "restored to the external disk" is a standing instruction to move Xcode
+
+- 现象：2026-11-20 的 `CURRENT.md` 与 `LONG-RUN-STATE.md` 写下了 "Xcode was restored to `/Volumes/SleepyExternalData/Offloaded/Applications/Xcode.app`, and `/Applications/Xcode.app` again resolves to that path"。该路径从未存在。2026-12-06 用户为此发火，认为 Xcode 被搬到机械硬盘上编译。
+- 根因：那一轮把「打算怎么做」写成了「已经这么做」，而且写进的是恢复摘要。后续会话按摘要执行时，摘要本身就是搬移指令。真正的状态是：`/Applications/Xcode.app` 一直是内置盘上的 13 GB 实体目录（device `16777220`），`/Volumes/SleepyExternalData` 一直不存在；只有 2026-11-11 留下的悬空软链 `Xcode.app.external-link-20261126` 指向那里。
+- 影响：浪费两轮完整排查；用户对文档的信任下降；如果真有会话照摘要执行 `ditto`，会把唯一的可用 Xcode 挪到 USB 机械盘上，编译速度下降一个数量级并且掉盘即坏。
+- 正确做法：
+  1. 摘要只写实测过的结果，写"做了什么"和"实测值是什么"，不写计划和意图。
+  2. 工具链位置写成不变量：Xcode 固定在 `/Applications/Xcode.app`，禁止迁移、禁止软链到任何外盘、禁止设 `DEVELOPER_DIR` 指向 `/Volumes/*`。
+  3. 就地保留错误原文并追加 `SUPERSEDES`，不删除历史；删掉之后下一次没人知道为什么会有人去搬。
+  4. `/Applications` 下任何指向 `/Volumes/*` 的软链一律视为事故残留，先 `stat` 确认是软链再 `os.unlink`，不碰真实 bundle。
+- 证据：`stat -f '%d' /Applications/Xcode.app` = `16777220`（`/System/Volumes/Data`）；`du -sh` = 13 GB；`/Applications/Xcode.app/Contents/Developer` 同为 `16777220`；`xcodebuild -version` = Xcode 14.3.1 / 14E300c；`os.path.lexists` 在删除悬空链后为 `False`。`/Applications` 另有两条同类悬空软链（`Roon.app`、`Claude.app.previous-*`），属于用户自己的应用，未处理，只登记为失效。
+- 更正（2026-12-06 晚）：本条早先写的"`/Volumes/SleepyExternalData` 一直不存在"是错的，只量了卷没挂载。那个 sparsebundle 一挂就有：`/Volumes/Mobile/Software/SleepyExternalData.sparsebundle` → `/Volumes/SleepyExternalData`，里面 `Offloaded/Applications/Xcode.app` 是 13 GB、版本 14.3.1，`clang` 与 `xcodebuild` 的 SHA-256 与本地逐字节相同。也就是说 2026-11-20 那一轮真的复制了一份，并且 `~/Library/Developer/Xcode/iOS DeviceSupport` 被软链了过去。可见"路径不存在"这种结论必须先挂载再拒绝；不挂载只证明"没挂载"。
+- 下一次触发：任何写恢复摘要、写环境规则、或看到 `/Volumes/.../Xcode.app` 字样的场合。
+
+## L-2026-12-06-09 "Path does not exist" means the mount is absent, not that the data is absent
+
+- 现象：同一轮里先得出"外盘路径不存在，所以从未复制过"，随后把 sparse bundle 挂上，`Offloaded/Applications/Xcode.app` 完整 13 GB 就在那里。
+- 根因：用 `ls /Volumes/<name>` 判断存在性。APFS sparse bundle 必须 `hdiutil attach` 才会出现挂载点，未挂载时 `ls` 报 "No such file or directory"，和"目录真的不存在"无法区分。
+- 影响：一句"从未迁移"会让上一轮的真实搬运永远不被清理，也会让下一轮的会话继续相信错误的恢复快照。
+- 正确做法：判定外盘数据先 `mount | grep`，再 `hdiutil imageinfo <bundle>`，最后 `hdiutil attach -nobrowse` 看里面；只有三者都无内容才写"不存在"。删除外盘文件必须 RW 挂载，`-readonly` 下 `rmtree` 会对每个文件报 `[Errno 30] Read-only file system` 并且什么也没删掉。
+- 证据：`hdiutil imageinfo` 给出 `Total Bytes: 37580963840`、`Class Name: CSparseBundleDiskImage`；挂载后 `du -sh` 得 13 GB；两份 `clang` 的 SHA-256 都是 `aaeefef12648420e157784162635089f256eaa9e8d086eb555768c677a5ab56e`。
+- 下一次触发：任何"这个外盘路径没有"、任何清理外盘残留的场合。
+
+## L-2026-12-06-06 A config table can name a class that was never linked, and every existing gate still passes
+
+- 现象：`iokit/KernelConfigTables.cpp` 的 `gIOKernelConfigTables` 声明了 `ArmCpu`（score 2000）、`ArmDTPlatform`（score 5000）、`IOPanicPlatform`（score 0）。exp-09 内核里 `ArmDTPlatform` 与 `ArmCpu` 零符号，`llvm-nm -n` 只找得到 `__ZTV15IOPanicPlatform`、`__ZTV16IOPlatformExpert`、`__ZTV18IODTPlatformExpert`。设备上 `probeCandidates` 打印 `Couldn't alloc class` 后 continue，最终由 score 0 的 `IOPanicPlatform` 匹配并 panic。
+- 根因：配置表是字符串常量，编译器不检查 `IOClass` 里的名字是否有对应 vtable/元类。链接器也不会因为"没人引用"报错，因为配置表只被运行时按名字查找。现有 CI 门检查补丁是否应用、符号是否导出、静态结构是否成立，但没有一条把「配置表声明的类」和「符号表里实际存在的类」对账。
+- 影响：一个功能完全不可用的内核以全绿状态通过 CI 并上机，把「驱动缺失」误判成「匹配逻辑有 bug」，方向错了整整一轮。
+- 正确做法：在 `scripts/ci/verify_r208_native_kernel.py` 增加一道门：解析 `gIOKernelConfigTables` 字面量里的每个 `'IOClass' = <Name>;`，对每个名字断言符号表里存在 `__ZTV<len><Name>`（Itanium 长度前缀修饰，例如 `__ZTV15IOPanicPlatform`）。内核内置类强制存在；由 driver manifest force-load 的类（`NativeSdcard`、`NativeSdcc`）在 manifest 声明后才强制。失败信息里带类名和缺失证据。
+- 证据（2026-12-06 实测）：`/Volumes/Mobile/UniXNU-build/artifacts/47576554332/y35a-ramboot-47576554332/kernel.macho`，SHA-256 `5e03eda9ec7dbf3a4d75353486f3d9badde191dc0d6651b4a209fdc2c94f82fb`，40,028 个符号，`grep -c 'ArmDTPlatform\|ArmCpu'` = 0，`grep -c 'PanicPlatform'` = 10。
+- 下一次触发：任何修改 `KernelConfigTables.cpp`、新增 driver force-load、或新增 `IOClass` 名字的改动。
