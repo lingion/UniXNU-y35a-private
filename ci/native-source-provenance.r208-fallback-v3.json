@@ -182,6 +182,12 @@
       "path": "patches/xnu/native-y35a-commpage-trace-v1.patch",
       "sha256": "5b4201ae769d9141a9931dd7e2e9d9991e6d853c5b34f0cc648e70e506fd4fd6",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 20,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-commpage-max-cpus-v1.patch",
+      "sha256": "a3070d1a709bdab69903aadc4d0fdd91cfa58dd08beffc6713586f661ed8f1de"
     }
   ],
   "schema": 1,

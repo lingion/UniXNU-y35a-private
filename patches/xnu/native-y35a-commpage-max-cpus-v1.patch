@@ -1,0 +1,47 @@
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+index 699e009..67a8194 100644
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -325,6 +325,22 @@ arm_init(
+ 	ml_parse_cpu_topology();
+ 	Y35A_C_MARK(0x628);
+ 
++	/*
++	 * Y35A Phase A: publish the CPU count before anything calls
++	 * ml_get_max_cpus(). On real Apple silicon the GIC driver reaches
++	 * ml_init_max_cpus() from IOCPUInterruptController::initCPUInterruptController()
++	 * during PE_init_iokit(). The Y35A device tree describes no such driver, so
++	 * that call never arrives and ml_get_max_cpus() blocks forever the first
++	 * time vm_commpage_init() asks for the CPU count. The count is already known
++	 * here: ml_parse_cpu_topology() just walked /cpus.
++	 * HACK(Y35A-PHASE-A): replace with the real interrupt controller once the
++	 * GIC driver exists; it will call ml_init_max_cpus() itself.
++	 */
++	if (ml_get_cpu_count() != 0) {
++		ml_init_max_cpus(ml_get_cpu_count());
++	}
++	Y35A_C_MARK(0x661);
++
+ 	master_cpu = ml_get_boot_cpu_number();
+ 	assert(master_cpu >= 0 && master_cpu <= ml_get_max_cpu_number());
+ 
+diff --git a/osfmk/arm/commpage/commpage.c b/osfmk/arm/commpage/commpage.c
+index 82b8c04..a82a3ac 100644
+--- a/osfmk/arm/commpage/commpage.c
++++ b/osfmk/arm/commpage/commpage.c
+@@ -288,6 +288,7 @@ commpage_init_cpu_capabilities( void )
+ 		break;
+ 	}
+ 	cpus = commpage_cpus();
++	Y35A_TMARK(0x4B);
+ 
+ 	if (cpus == 1) {
+ 		bits |= kUP;
+@@ -337,6 +338,7 @@ commpage_init_cpu_capabilities( void )
+ 	}
+ #endif
+ 	_cpu_capabilities = bits;
++	Y35A_TMARK(0x4C);
+ 
+ 	*((uint32_t *)(_COMM_PAGE_CPU_CAPABILITIES + _COMM_PAGE_RW_OFFSET)) = _cpu_capabilities;
+ }
