@@ -5612,3 +5612,39 @@ with 22 ordered patches; `patch -p1 --dry-run --forward` against the pinned
 
 Next: native run `47696516587` (headSha `2f50e3c`) is in progress. No device
 action, no package and no lock were created for the failed run.
+
+## 2026-12-07: exp-16 booted once; the pthread probe lands and bsd_init dies on a data abort
+
+Run plan `evidence/run-plans/Y35A-EXP-20261207-16-run-plan.md` (commit
+`1cc88d0`, binding in `d333a56`). Native run `47696516587` (headSha
+`2f50e3c`) and package run `47697603959` on tag `y35a-native-2f50e3c` both
+succeeded. `boot3.img` 56,094,720 B
+`13c8fa1181ba8d97b2eef318a13c79e40c3a9b405d44a67e5714c3474c38963a`;
+`kernel.macho` 12,859,592 B
+`f6371beb0ce974f516f91ec412f10bf7304d97554d00991c94d1e5fb863f330c`; 22 ordered
+patches with the pthread patch last.
+
+One RAM-only boot, zero persistent writes, serial `efff9d92`, G0 unchanged,
+`.device.lock` removed after the capture. Baseline page
+`a6bf16998b3429ea9c6323f7d3f1d1a3f805c7fe395e5538996bb152958807cb` (the
+permitted exp-15 candidate page); candidate page
+`4fc565d3201e7901fdc8e9e267b021e17e79711e98576131c8dc6c82e9a0d28a`.
+
+Slots: `0x41`..`0x4C`, `0x50` and `0x51` are present in the baseline, so they
+are inherited from exp-15 and not new evidence. `0x52` is `0` in the baseline
+and `0x52` in the candidate; `0x53` and `0x54` stay `0`. That is direct evidence
+that this boot took the NULL branch of `pthread_init` and did not reach the
+function-table call. `0x10008` moved from `0xa67ec34d267cc2bc` to
+`0xf574e90ceb1b37f6`, the byte-reversed first eight bytes of `f6371beb0ce974f5`,
+so the page belongs to this kernel.
+
+New blocker: `panic(cpu 0 caller 0xfffffff007250130): Kernel data abort`,
+`pc 0xfffffff00760e2c0`, `esr 0x96000005`, `far 0x78`, kernel UUID
+`28B34972-562B-3686-A573-BEEB093DAF2D`. Backtrace symbolication:
+`_bsd_init + 0xb9c` -> `_domaininit + 0x2fc` -> `_init_domain + 0x58` ->
+`_in_dinit + 0x138` -> `_net_init_proto + 0x54` -> `_tcp_init + 0x11c` -> pc.
+The fault is a level-1 translation fault on a load through a near-NULL base
+plus `0x78`. The pthread panic no longer appears in the page.
+
+Independent adjudication is running; the result is not accepted until it
+returns.

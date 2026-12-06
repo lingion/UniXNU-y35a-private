@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-07T20:18:00Z。`device_run_allowed=false`；D1、D2、D3 均
+更新时间：2026-12-07T20:52:00Z。`device_run_allowed=false`；D1、D2、D3 均
 `NOT_MET`。已上机十五次，RAM-only，零持久写，`.device.lock` 已删除。
 
 ## 环境事实（已实测）
@@ -24,16 +24,17 @@ exp-15 镜像 `4deaeb0c`，内核 `bcc27c26`；基线页 `c2d87135`，候选页
 `a6bf1699`。`0x41..0x4C`、`0x50`、`0x51` 全部落值，均等于自身索引。
 H1 已确认：commpage 通过。
 
-新卡点：`_kernel_bootstrap_thread + 0x4f4` → `_bsd_init + 0xb78` →
-`_pthread_init + 0x24` → panic
-`"pthread kernel extension not loaded (function table is NULL)."`。
+exp-16 结果：`0x52` 落值（基线 0），`0x53`/`0x54` 空，pthread panic 消失；
+新卡点是 `panic: Kernel data abort`，`far=0x78`，回溯
+`_bsd_init + 0xb9c` → `_domaininit` → `_init_domain` → `_in_dinit` →
+`_net_init_proto` → `_tcp_init + 0x11c`，pc `0xfffffff00760e2c0`。
 
-## 唯一目标（exp-16，CI 构建中）
+## 唯一目标（exp-16 已跑完，待独立裁决）
 只改一个变量：order 21 `native-y35a-pthread-kpi-probe-v1.patch`，NULL 分支
 记 `0x52` 后返回、非空分支记 `0x53`/`0x54`，不再 panic。RUN-PLAN 已提交
 （`1cc88d0`）。native run `47695203343` 因 bsd 头文件路径编译失败，已修为
 本地宏，commit `2f50e3c`；重跑 `47696516587` 进行中。单次 boot、锁、G0 前
-不得上机。
+不得上机。exp-16 已于 2026-12-07T20:52Z 单次 RAM-only 跑完。
 
 ## HACK 与未证明事项
 `read_random()` 无 provider 走 `read_frandom()`；提前调用

@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-07T20:18:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
+更新时间：2026-12-07T20:52:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
 并可交互。D1、D2、D3 均 NOT_MET。
 
 ## 当前阶段：exp-16 补 pthread KPI
@@ -19,8 +19,9 @@ exp-16 只改一个变量：补上 pthread 内核扩展函数表，或者绕开
 
 - exp-15 产物：`boot3.img` `4deaeb0c`，内核 `bcc27c26`，
   native run `47691828008`，package run `47692874752`
-- exp-16 变量：order 21，patch sha256 `5f56789f...a70936`；RUN-PLAN 已提交
-  `1cc88d0`；native run `47696516587`（headSha `2f50e3c`）进行中
+- exp-16 变量：order 21，patch sha256 `5f56789f...a70936`；RUN-PLAN 提交
+  `1cc88d0`、绑定 `d333a56`；native `47696516587`、package `47697603959`；
+  `boot3.img` `13c8fa11`，内核 `f6371beb`；已单次上机，候选页 `4fc565d3`
 - source_ref: `494ffe1c29d37ca720c37328feb83069c9641b67`
 - build flags: `--y35a-a53 --phase-a-amfi --y35a-storage-fallback`
 
@@ -30,7 +31,9 @@ exp-16 只改一个变量：补上 pthread 内核扩展函数表，或者绕开
   NULL` 的确切来源。
 - exp-16 的 RUN-PLAN 必须写明唯一变量、基线与候选页允许值、单次 boot、
   期望的新标记和失败分支。
-- 在独立裁决 exp-15 之前不得把 exp-15 标成 PASS。
+- exp-15 已由独立裁决判定 PASS-WITH-CAVEATS；exp-16 待独立裁决。
+- 新卡点：`_tcp_init + 0x11c` 下游 `far=0x78` 的数据访问异常，下一次实验先做
+  反汇编与源码定位，再决定唯一变量。
 
 ## 禁止事项
 
