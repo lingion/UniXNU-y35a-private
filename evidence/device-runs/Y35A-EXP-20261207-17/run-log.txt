@@ -1,0 +1,14 @@
+image /Volumes/Mobile/UniXNU-build/artifacts/47703332975/ramboot/boot3.img size=56094720 sha256=7852b07960758df0326f548761567c33d5e7d0302fb68ae03f666a286a4ea852
+getvar:product -> OKAY b'lk2nd-msm8916'
+getvar:version -> OKAY b'0.5'
+getvar:unlocked -> OKAY b'yes'
+getvar:secure -> OKAY b'no'
+getvar:max-download-size -> OKAY b'\t0x10000000'
+getvar:serialno -> OKAY b'efff9d92'
+oem y35a layout -> OKAY ['Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000']
+baseline page size=69632 sha256=4fc565d3201e7901fdc8e9e267b021e17e79711e98576131c8dc6c82e9a0d28a
+baseline accepted
+download -> OKAY elapsed_s=1.8
+boot -> OKAY elapsed_s=0.0
+device re-enumerated at 21:35:57Z after watchdog window
+candidate page size=69632 sha256=357951fb3e0a53bfc26d074ccd275bf58028b4b536fb1ff3ab6d77955ac3e174
