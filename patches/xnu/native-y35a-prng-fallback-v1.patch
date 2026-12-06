@@ -1,0 +1,41 @@
+diff --git a/osfmk/prng/prng_random.c b/osfmk/prng/prng_random.c
+index 44c865a..3a7fe0d 100644
+--- a/osfmk/prng/prng_random.c
++++ b/osfmk/prng/prng_random.c
+@@ -57,6 +57,12 @@
+ #include <console/serial_protos.h>
+ #include <pexpert/pexpert.h>
+ 
++#if defined(__arm__) || defined(__arm64__)
++#include <arm/y35a_diag.h>
++#else
++#define Y35A_TMARK(v) do { } while (0)
++#endif
++
+ #include <libkern/section_keywords.h>
+ 
+ #if defined(__arm__) || defined(__arm64__)
+@@ -568,6 +574,23 @@ read_random(void * buffer, u_int numbytes)
+ {
+ 	int err;
+ 
++	/*
++	 * Y35A bring-up: this port has no Apple PRNG provider, so
++	 * register_and_init_prng() is never called and this mutex stays NULL.
++	 * IOKit reaches read_random() during IOPlatformExpert::start (through
++	 * IOPMrootDomain and uuid_generate) long before any out-of-tree
++	 * provider could install one. Fall back to early_random()'s per-CPU
++	 * HMAC-DRBG, which is already seeded from the boot entropy by
++	 * arm_init, instead of taking a NULL mutex. The two observation slots
++	 * prove on hardware that this branch executed.
++	 */
++	if (prng_fns == NULL || prng.lock.mutex == NULL) {
++		Y35A_TMARK(0x23);
++		read_frandom(buffer, numbytes);
++		Y35A_TMARK(0x24);
++		return;
++	}
++
+ 	lck_mtx_lock(prng.lock.mutex);
+ 
+ 	/*

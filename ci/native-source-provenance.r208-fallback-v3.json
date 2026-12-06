@@ -164,6 +164,12 @@
       "path": "patches/xnu/native-y35a-armdt-platform-builtin-v1.patch",
       "sha256": "178f704211787ef0f57584d21bf4bf8e547cc34be5945aa2fd92fe3ac8b7b7d6",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 17,
+      "path": "patches/xnu/native-y35a-prng-fallback-v1.patch",
+      "sha256": "c98e5f5473b5cf10783dbd9bf627a40becb9c057ea1963f8d07b5a1742110cd9",
+      "target_tree": "xnu-source"
     }
   ],
   "schema": 1,
