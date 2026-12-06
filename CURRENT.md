@@ -1,61 +1,65 @@
 # CURRENT — UniXNU Y35A
 
-Derived summary. Source of record is `LIVE-TARGET.md`, `STATE.md` and
-`docs/coordination/claude-codex-sync/LOG.md`. Updated 2026-12-06T10:10:00Z.
+派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
+`docs/coordination/claude-codex-sync/LOG.md`。更新时间：2026-12-06T14:50:00Z。
 
-## Mission state
+## 任务状态
 
-D1 `NOT_MET`, D2 `NOT_MET`, D3 `NOT_MET`. Nine RAM-only device runs, zero
-persistent writes, no `.device.lock`.
+D1、D2、D3 均 `NOT_MET`。已上机十二次，全部 RAM-only，零持久写，没有
+`.device.lock`。
 
-## Where the boot stops now
+## exp-11 独立裁决
 
-`Y35A-EXP-20261206-09` (kernel `5e03eda9`, `boot3.img` `97002305`, native run
-`47573946841`, package run `47576554332`) booted once on serial `efff9d92`.
-All three pass criteria hold: slot 22 at `0xF0B0` read `0x16` for the first
-time, no `Invalid mutex` remains in the page, and `0x10008` read
-`5e03eda9ec7dbf3a`, this kernel's own SHA-256 prefix. The `devsw_init()`
-ordering defect is closed.
+独立裁决文件 `/tmp/adjudicate-exp11/VERDICT.md` 的总体结论是 FAIL，口径是
+运行纪律；六条字节判据 6/6 PASS。结果文档记录了
+`oem debug readq 0xa0cd8800`，该地址高于 run plan 的 `0xa0000000` 红线，却
+写成 “below the forbidden threshold”；该原文由本账本的 SUPERSEDES 段更正，
+结果文档本身没有改写。结果还把 `0xF200` 的 `0x40` 当作本次 s2r guard 新鲜
+证据，但基线页该槽本来就是 `0x40`；该结论也由同一段 SUPERSEDES 撤回。
+PRNG fallback、`ArmDTPlatform::configure()` 和
+`registerService()` 的字节结论仍建立在本次新鲜的 `0x17..0x24` 槽上。
 
-Panic in the same page at `0x74`:
+## exp-12 结果（独立裁决 PASS-WITH-CAVEATS）
 
-```
-panic(cpu 0 caller 0xfffffff00765605c): "Unable to find driver for this platform: \"vivo,pd1502a\"."
-```
+零功能变量观察跑。镜像 `boot3.img` `a0a6ac62`，内核 `be24c401`，native run
+`47655869344`，package run `47658657055`，两 run 的 `headSha` 都是 `bed9ae1`。
+一次 RAM-only boot，18.6 秒后回到 fastboot。
 
-Stack: `IOPanicPlatform::start+0x40` <- `IOService::startCandidate+0x88` <-
-`IOService::probeCandidates+0x95c` <- `IOService::doServiceMatch+0x2bc` <-
-`_IOConfigThread::main+0x1ac`.
+`0x27`、`0x28`、`0x29` 连续落值，`0x2A` 到 `0x3F` 全零。`0x2A` 的语义是
+`vm_commpage_init()` 返回，因此挂起位置缩小到这一个函数内部。基线页
+`86aa8929` 等于 exp-11 候选页残留，属于 run plan 允许值；候选页 `512561c0`；
+`0x10008` 从 `c84e924842128aae` 变为 `f3e43be901c424be`。
 
-## Root cause
+裁决额外修正：补丁声明 25 个标记，本镜像因 `CONFIG_SCHED_SFI` 未生效只编入
+24 个，`0x30` 是结构性空槽，不能用来判定 `sfi_init()` 卡住。
 
-`iokit/KernelConfigTables.cpp` publishes `ArmDTPlatform` for
-`IOProviderClass = IOPlatformExpertDevice`, `IONameMatch = 'device-tree'`,
-score 5000, plus `IOPanicPlatform` at score 0. The shipped device tree root is
-named `device-tree`, so `ArmDTPlatform` is the personality meant to answer.
+## 当前启动状态
 
-`ArmDTPlatform` and `ArmCpu` do not exist in the built kernel: `llvm-nm` finds
-zero symbols for either class and only the two literal config entries appear in
-`strings`. `scripts/ci/run_native_build.py` forwards only the manifest's
-`--y35a-a53 --phase-a-amfi --y35a-storage-fallback` to
-`scripts/build-xnu-4903-native.py`, which has no Arm-archive build or
-force-load step; that machinery exists only in the older
-`scripts/build-xnu-4k-baseline.sh` path. `drivers/ArmDTPlatform` and
-`drivers/ArmCpu` are not checked out here.
+`Y35A-EXP-20261206-11`（内核 `ae8a1242`，`boot3.img` `f48c94cc`，native run
+`47636224997`，package run `47637560374`）在序列号 `efff9d92` 上启动一次。
+六条判据全部成立：`0xF0B0` 槽 22 为 `0x16`，fallback 已进入
+（`0xF118`=`0x23`），`read_frandom()` 已返回（`0xF120`=`0x24`），
+`configure()` 已进入（`0xF0B8`=`0x17`），驱动信息不存在，`0x10008` 为
+`ae8a124248924ec8`。候选页在本次捕获窗口内没有 `KNUF`，也没有可见 panic
+文本；这不能证明设备全局没有 panic。设备约 35 秒后回到 fastboot，`0x16`
+之后停在哪里仍未测量。
 
-## Next action
+## HACK 与下一步
 
-exp-10: publish the platform expert the config table already names. Build
-`ArmDTPlatform` with the 4903 patches and force-load it into the native link,
-with `ArmCpu` as its companion, then one RAM-only boot. Fallback route is the
-historical r150 `IOPanicPlatform` takeover, which is a registered HACK.
+`read_random()` 仍使用已登记的 HACK：没有 PRNG provider 时走
+`read_frandom()`。进入 exp-12 前，应先做一次不含任何禁止命令的合规 exp-11
+复跑，或取得明确豁免；否则 exp-12 的证据链会继承这次违规。exp-12 的唯一
+功能性变量是在 `kernel_bootstrap_thread` 开头、`PE_init_iokit()` 之前，用
+单 CPU 的 HMAC-DRBG 适配器调用 `register_and_init_prng`，并把 fallback
+收窄为 `prng_ready` 标志。`0x16` 之后的观察槽和看门狗处理随行，不算第二个
+行为变量。
 
-## Environment rules in force
+## 仍然有效的环境规则
 
-- Source trees, temporary build directories and all intermediate files go on
-  the local APFS SSD. Never compile on `/Volumes/Mobile`.
-- Move artifacts to `/Volumes/Mobile/UniXNU-build/` as soon as they exist.
-- Xcode is fixed at `/Applications/Xcode.app`. Never move Xcode, simulators,
-  SDKs or any local build dependency to an external disk.
-- Local builds do not replace GitHub Actions as formal evidence.
-- Do not touch the user's own `/tmp` directories.
+- 源码树、临时构建目录和全部中间文件放在本机 APFS SSD，禁止在
+  `/Volumes/Mobile` 上编译。
+- 产物一生成就搬到 `/Volumes/Mobile/UniXNU-build/`。
+- Xcode 固定在 `/Applications/Xcode.app`，禁止迁移、软链到外盘，也禁止把
+  模拟器、SDK 或任何本地编译依赖搬到外盘。
+- 本机编译结果不能替代 GitHub Actions 的正式证据。
+- 不碰用户自己的 `/tmp` 目录。

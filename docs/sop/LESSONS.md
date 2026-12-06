@@ -1679,3 +1679,88 @@
 - 正确做法：在 `scripts/ci/verify_r208_native_kernel.py` 增加一道门：解析 `gIOKernelConfigTables` 字面量里的每个 `'IOClass' = <Name>;`，对每个名字断言符号表里存在 `__ZTV<len><Name>`（Itanium 长度前缀修饰，例如 `__ZTV15IOPanicPlatform`）。内核内置类强制存在；由 driver manifest force-load 的类（`NativeSdcard`、`NativeSdcc`）在 manifest 声明后才强制。失败信息里带类名和缺失证据。
 - 证据（2026-12-06 实测）：`/Volumes/Mobile/UniXNU-build/artifacts/47576554332/y35a-ramboot-47576554332/kernel.macho`，SHA-256 `5e03eda9ec7dbf3a4d75353486f3d9badde191dc0d6651b4a209fdc2c94f82fb`，40,028 个符号，`grep -c 'ArmDTPlatform\|ArmCpu'` = 0，`grep -c 'PanicPlatform'` = 10。
 - 下一次触发：任何修改 `KernelConfigTables.cpp`、新增 driver force-load、或新增 `IOClass` 名字的改动。
+
+## L-2026-12-06-10 A class can be linked, matching and still never configured, because IOKit reads entropy first
+
+- 现象：exp-10 把 `ArmDTPlatform` 编进内核后，`Unable to find driver for this platform` 消失、`0x10008` 读到新内核哈希、slot 22 仍为 `0x16`，但 `configure()` 入口槽 `0x17` 读出 0，九个新槽全是 0。停止点变成 `Kernel data abort`，`esr 0x96000005`、`far 0xb`、`x0 0`。
+- 根因：`prng.lock.mutex` 为 NULL。`osfmk/prng/prng_random.c` 的 `register_and_init_prng` 是这把锁的唯一写者，`read_random` 无条件取锁；`git grep register_and_init_prng 494ffe1` 只有定义和 `random.h` 声明，没有调用点，`bsd/dev/random/randomdev.c` 只注册字符设备。而 `IOPlatformExpert::start` 在 `return configure(provider)` 前约四十行调用 `PMInstantiatePowerDomains()`，其中 `IOPMrootDomain::start -> uuid_generate -> read_random` 先跑。
+- 影响：一类"链接成功即等于 configure 会跑"的推断被证伪。槽位全零不是"补丁没生效"，而是执行顺序上永远到不了；如果不按调用顺序读栈，会误判成 ArmDTPlatform 又有问题，再浪费一轮。
+- 正确做法：判定"某虚函数是否执行"只能看它自己的入口槽，不能由"没有 panic 了"或"周围槽有值"反推。与此同时，比较 `start()` 内部调用顺序：任何在 `configure()` 之前的 IOKit 早期消费者都可能先触发别的缺陷。修 PRNG 必须放在 `PE_init_iokit()` 之前（`kernel_bootstrap_thread` 开头），不是放在 `read_random` 之前。
+- 证据：`evidence/run-plans/Y35A-EXP-20261206-10-result.md`，`evidence/device-runs/Y35A-EXP-20261206-10/captures/exp10-candidate-raw.bin` 的 `0xF0B8` = 0，栈帧 `_lck_mtx_lock+0x14 <- _read_random+0x44 <- _uuid_generate+0x18 <- IOPlatformExpert::start+0x188 <- _IOPMrootDomain::start+0x50c`。
+- 下一次触发：任何新增 observation slot、任何"某类是否执行"的判定、任何 IOPlatformExpert 相关改动。
+
+## L-2026-12-06-11 "磁盘少了 100 GB" 先分清楚是文件还是 GPT 空洞
+
+- 现象：用户反复报"电脑上又少了 100 多个 G"，而 `df` 一直显示 276 GiB 可用，找不出对应的 100 GB 文件。
+- 根因：`diskutil list disk0` 在 `disk0s1 EFI`（209.7 MB）与 `disk0s2 Apple_APFS`（916.6 GB）之间有一行 `(free space) 107.4 GB`。这是分区表里的未分配空洞，不是任何文件，`du` 永远找不到。`~/.zsh_history:773-775` 有三次 `sudo diskutil addPartition disk0 MS-DOS EFI_NEW 1G`，失败后正是这种残留。
+- 影响：把 GPT 空洞当成"某处有 100 GB 垃圾"会导致长时间乱扫，也会错误怀疑迁移/缓存/快照。
+- 正确做法：报容量差异时同时给 `df -h`、`diskutil apfs list`（看 Capacity Not Allocated）和 `diskutil list disk0`（看 free space 行）。回收空洞要重写 GPT（`diskutil resizeContainer` 或重建分区），属于破坏性操作，必须先取得明确同意，不能当作清理。另注意 `disk0s2` 的 916.6 GB 与容器 Capacity Ceiling 一致，说明空洞在容器外，扩容器才是回收路径。
+- 证据：2026-12-06 实测 `diskutil list disk0` 输出与 `/System/Volumes/Data` 276 GiB 可用；`diskutil apfs list` 显示 296.5 GB Capacity Not Allocated。
+- 下一次触发：任何"磁盘空间去哪了"、任何清理外盘/本盘的场合。
+
+## L-2026-12-06-12 编译只在本机盘，产物立刻搬到外盘 —— 用代码强制，不靠提醒
+
+- 现象：同一件事被用户重复纠正多次：不许把 Xcode/编译依赖搬到机械盘，编译必须在本机盘，产物一生成就搬到 `/Volumes/Mobile`。
+- 根因：把"约定"只写在文档里，下一轮换会话就失效；而外盘复制一份 Xcode 又会让后续会话有机会把 `DEVELOPER_DIR` 指过去。
+- 影响：机械盘上编译极慢，且第二份工具链让证据来源不可控。
+- 正确做法：`scripts/build-xnu-4903-native.py` 用 `reject_external_build_path` 直接拒绝 `/Volumes/*` 的 `--run-root`、`--run-parent`、`--developer-dir`，并用 `realpath` 先消掉 `/Volumes/Macintosh HD -> /` 这种别名。产物一律先落 `/Volumes/Mobile/UniXNU-build/artifacts/<run-id>/`，本机盘不留包字节。当前 `Xcode` 只有 `/Applications/Xcode.app`（`dev=16777220`，与 `/` 同设备），外盘无第二份。
+- 证据：`tests/test_native_xnu_build_contract.py` 42 passed 1 skipped；`/Volumes/Mobile` 与 `/Volumes/SleepyExternalData` 的 `Xcode*.app` 有界搜索为空；`Offloaded/Applications` 为空。
+- 下一次触发：任何构建脚本、任何工具链路径改动、任何"要不要放外盘"的讨论。
+
+## L-2026-12-06-13 越过 oem debug 地址红线、把基线已有值当新鲜证据、文档措辞与命令不符
+
+- 现象：exp-11 六条字节判据全部通过，但独立裁决总体 FAIL。结果文档先写没有
+  `oem debug readq` at or above `0xa0000000`，随后承认执行了一次
+  `oem debug readq 0xa0cd8800`，并写 “it is below the forbidden threshold”。
+  `0xa0cd8800` 高于 `0xa0000000`，这句话与命令事实相反。同一份结果还把
+  `0xF200` 的 `0x40` 当作本次到达 exp-07 s2r guard 的新鲜证据，但基线页该槽
+  本来就是 `0x40`。
+- 触发条件：运行计划里有绝对地址红线；结果文档需要在同一段里叙述“没有越线”
+  和“尝试过某条读取”；候选页与基线页共享同一个 witness 页；某个槽值在基线
+  页已经与自身索引相等。
+- 漏检环节：第一，执行时没有把禁止地址写成可执行断言，只在计划文本里写
+  “禁止”，于是执行路径仍然发出了越线 USB 请求。第二，写结果时把
+  “返回 I/O error、没有取到值”误当成“没有发生禁止操作”，没有把命令参数本身
+  与返回结果分开判定。第三，读槽时只检查“值等于自身索引”，没有同时检查
+  “基线页同槽是多少”，于是把旧值残留写成本次新鲜证据。第四，结果文本没有
+  回读自己的命令清单，导致“没有高地址读取”和“执行了 `0xa0cd8800`”同时留在
+  文档里。
+- 根因：把“没有成功取到值”当成“没有越线”；把“自索引相等”当成“本次写入”；
+  把“计划里写了禁止”当成“执行路径会拦住”。三处都把证据强度抬高了一级。
+- 影响：exp-11 不能作为合规 PASS 接受。字节层面的 PRNG fallback 和平台专家
+  配置结论仍然成立，但运行纪律已经 FAIL；如果不做合规复跑或明确豁免，exp-12
+  的证据链会继承这次违规。`0x40` 的 s2r guard 结论被撤回，不能用来证明本次
+  到达该 guard。
+- 修正动作：在账本中用 `SUPERSEDES` 点名更正结果文档里的错误措辞和错误结论，
+  不删除结果文档原文，也不改写历史。运行前把禁止地址区间写成脚本断言，命令
+  参数一进入发送路径就先拒绝，
+  不依赖操作者记忆。读 witness 时同时输出基线值和候选值，只有“基线不是该值、
+  候选是该值”才算本次新鲜证据；基线已有的值只能写成“与基线相同，不能区分
+  新旧”。写结果时先列实际命令，再逐条与计划禁区比对，最后写结论。
+- 证据：`/tmp/adjudicate-exp11/VERDICT.md` 第 9 至 11 行和第 167 至 173 行
+  对违规的认定；
+  `evidence/run-plans/Y35A-EXP-20261206-11-result.md:42-45` 的自相矛盾原文；
+  `evidence/run-plans/Y35A-EXP-20261206-11-run-plan.md:168-170` 的禁止条款；
+  `evidence/device-runs/Y35A-EXP-20261206-11/captures/baseline-page.bin` 的
+  `0xF200` 为 `0x40`，候选页同槽仍为 `0x40`。
+- 下一次触发：任何带绝对地址红线的设备读取；任何把 witness 槽当作本次新鲜
+  证据的结论；任何结果文档同时出现“没有执行”和“执行了一次”的叙述。
+
+## L-2026-12-06-14 外盘与 Xcode 位置的事实核对
+
+- 触发条件：用户强烈认为把 Xcode 迁移到了机械硬盘，并且要求编译只在本机进行、
+  产物立即移出。
+- 漏检环节：先接受了“Xcode 被迁移”的前提去解释磁盘占用，而没有在回复前把
+  `xcode-select -p`、`DEVELOPER_DIR`、`/Applications/Xcode.app` 的设备号和
+  `/Volumes/Mobile` 下的实际内容一次性实测出来。
+- 根因：把用户的推断当成已验证事实；只解释磁盘空间，没有同步给出“Xcode 在
+  哪块盘”的直接证据。
+- 影响：浪费一轮沟通，用户认为编译环境被放到慢盘上。
+- 修正动作：本机实测结果为 `/Applications/Xcode.app` 是真目录、13 GB、设备号
+  `16777220`，与 `/` 和 `/System/Volumes/Data` 同盘；`xcode-select -p` 指向该
+  路径；`DEVELOPER_DIR` 为空；`/Volumes/Mobile` 下没有任何 `Xcode*.app`；没有
+  `ditto`/`rsync` 搬运进程。以后固定口径：编译只在本机 SSD，临时目录只放本机，
+  产物 link 完立即搬到 `/Volumes/Mobile/UniXNU-build/`，不把源码或 Xcode 放外盘。
+- 证据：本轮 `ls -ld /Applications/Xcode.app`、`stat -f '%d'`、`xcode-select -p`、
+  `ls -d /Volumes/Mobile/*Xcode*`、`pgrep -fl 'ditto|rsync'` 的实际输出。
+- 下一次触发：任何关于“某工具或源码是否被移动到外盘”的判断。

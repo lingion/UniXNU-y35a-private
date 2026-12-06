@@ -5273,3 +5273,115 @@ exp-12 的唯一功能性变量仍应是在 `kernel_bootstrap_thread` 开头、
   `mov w9,#0xF0xx` / `mov w10,#slot` / `str x10,[x8,x9]` / `dsb sy`，
   覆盖 `0x21..0x24` 与 `0x27..0x3F`，其中 `bsd_init` 内有 `0x34..0x39`
   六个槽。这证明补丁不是空宏，宏已进入 bsd 与 osfmk 两侧的目标文件。
+
+## 2026-12-06 exp-12 运行事实（原始证据，待独立裁决）
+
+### 生产绑定与执行
+
+- native run `47655869344` success，artifact `15990831120`，
+  digest `sha256:47d368c314a79b7ae3279b0cdffdd0255cdb98740bc04fa8d3c2096e47f759e7`。
+- package run `47658657055` success，artifact `15992161014`，
+  digest `sha256:d5885a99dfb5486e15250a113b279ac10addd73cc02601174b1b1734d16bc50a`。
+- 两 run `headSha` 都是 `bed9ae1398a0e1cb05058a7b576d409a935b4641`，与本地 HEAD 一致。
+- 产物定位在外盘
+  `/Volumes/Mobile/UniXNU-build/artifacts/47658657055/ramboot/`；本轮零本机编译。
+- `boot3.img` 56,094,720 B，SHA-256
+  `a0a6ac6286732a67ddf9fd2446040987bf40bfb457d3811f0aa3d6685c0cb88d`；
+  `kernel.macho` 与 `kernel-packed.macho` 同为
+  `be24c401e93be4f315e59fbc3fed22a52c792ed86d409f9578be61d9d482bc6c`，
+  与 native 产物一致；包内 `SHA256SUMS` 全部通过。
+- 反汇编核对：`mach.development.t7001.unstripped` 中 27 组
+  `mov w9,#0xF0xx` / `mov w10,#slot` / `str x10,[x8,x9]` / `dsb sy`，
+  覆盖 `0x21..0x24` 与 `0x27..0x3F`，其中 `bsd_init` 内 `0x34..0x39` 六个槽
+  全部在，证明补丁不是空宏。
+
+### 设备事实
+
+- 设备 `efff9d92`，`lk2nd-msm8916` 0.5，unlocked yes，secure no，
+  `max-download-size 0x10000000`。
+- 基线页 69,632 B，SHA-256
+  `86aa89294636bc7d7bfb5cdcd8a96c6ae0eb27b907788e74f7690f85d710d7dd`，
+  正好是 run plan 允许的第一种值（exp-11 候选页仍驻留）。基线槽位：
+  `0x16`=`0x16`，`0x17`=`0x17`，`0x23`=`0x23`，`0x24`=`0x24`，
+  `0x27..0x3F` 全零，`0x40`=`0x40`，`0x10008`=`c84e924842128aae`。
+- `download` 1.8 s OKAY，`boot` OKAY，18.6 s 后重新枚举为 fastboot。
+- 候选页 69,632 B，SHA-256
+  `512561c0a9b85ce296524215f8da6e5ae890bd8270343812b1fd85262c4fded9`。
+- 候选页槽位：`0x16`=`0x16`，`0x17`=`0x17`，`0x23`=`0x23`，`0x24`=`0x24`，
+  `0x40`=`0x40`，`0x10008`=`f3e43be901c424be`。
+- 新增观察槽：`0x27`=`0x27`，`0x28`=`0x28`，`0x29`=`0x29`；
+  `0x2A` 到 `0x3F` 全部为 0。
+- 两个页 `KNUF` 计数都是 0。本轮捕获窗口没有提交 XNU embedded panic header。
+
+### 直接结论
+
+挂起位置从“`0x16` 之后到 `bsd_init` 之间十几个阶段”缩小到一个阶段：
+`vm_commpage_init()` 进入了但没有返回。`0x27`（`early_boot_complete = TRUE` 之后）、
+`0x28`（`spllo()` 返回）、`0x29`（`vm_shared_region_init()` 返回）落值，
+`0x2A`（`vm_commpage_init()` 返回）为空。
+
+### 本轮仍未证明的事
+
+- 没有 launchd、SpringBoard、触摸或任何用户态证据；D1、D2、D3 仍是 NOT_MET。
+- 没有证明复位来自挂起而不是其他未记录异常；只能说本次窗口没有 embedded panic。
+- 没有证明 `vm_commpage_init()` 内部具体哪个子调用卡住；需要下一轮在
+  `commpage_populate()` 内部插桩。
+- 本轮没有执行任何 `oem debug readq`、flash、erase、GPT、RPMB、eFuse、relock
+  或第二次 boot。`boot-transcript.txt` 只记录 download 与 boot 两条命令。
+
+## 2026-12-06 exp-12 独立裁决
+
+裁决实体未参与计划、镜像制作或设备采集，只读工作树，未改文件，未接触设备；
+裁决全文见 `/tmp/adjudicate-exp12/VERDICT.md` 与
+`evidence/device-runs/Y35A-EXP-20261206-12/VERDICT.md`。
+
+### 总体裁决
+
+PASS-WITH-CAVEATS。run plan 的五条 Pass criteria 全部成立，H1 未被证伪：
+最高落值槽 `0x29`，下一个槽 `0x2A` 从未落值，`0x27..0x29` 连续。
+
+逐条：
+
+1. 基线页 SHA-256 `86aa89294636bc7d7bfb5cdcd8a96c6ae0eb27b907788e74f7690f85d710d7dd`
+   等于 run plan 允许的第一种值，且与 exp-11 候选页逐字节相同。内容判定 PASS；
+   “在 `download` 之前读取”只有文件时间旁证，不是设备日志证明。
+2. `0xF0B0`=`0x16`、`0xF0B8`=`0x17`、`0xF118`=`0x23`、`0xF120`=`0x24`，
+   PASS。
+3. `0x10008` 文件顺序 8 字节为 `be24c401e93be4f3`，等于内核 SHA-256
+   `be24c401...bc6c` 的前 8 字节，PASS。
+4. `0x27..0x3F` 至少一个非零，PASS（`0x27`、`0x28`、`0x29`）。
+5. 每个非零槽等于自身索引，PASS。
+
+### 裁决额外发现的修正
+
+补丁声明 25 个标记，但本镜像实际只编入 24 个：`0x30`（`sfi_init()` 返回）
+位于 `#if CONFIG_SCHED_SFI` 内，而本次构建没有打开该选项。`kernel.macho` 中
+没有 `_sfi_init` 符号，`_kernel_bootstrap_thread` 里也没有 `0x30` 的存储序列。
+因此 `0x30` 是结构性空槽，未来阶梯走到 `0x31` 而 `0x30` 为空时，不能据此
+判定 `sfi_init()` 卡住。这一点 `SUPERSEDES` 本账本上一条 exp-12 事实段里
+“补丁不是空宏”“27 组”的措辞在计数层面的含义：反汇编确实找到 27 组存储
+（含 `0x21..0x24` 四个旧槽），但 `0x27..0x3F` 这一段只有 24 个，`0x30` 缺席。
+
+另一处语义校正：`0x2C` 的插入点在 `#if CONFIG_MACF` 整块之后，
+本镜像 `CONFIG_MACF` 打开，所以它证明的是 `mac_policy_initmach()`、
+`y35a_phase_a_amfi_init()`、`vnguard_policy_init()` 整块返回，而不只是
+`mac_policy_initmach()`。
+
+### 关键限制（裁决原文）
+
+现有材料不是完整设备会话日志。transcript 只有 4 行，无法独立证明 G0 六项、
+`oem y35a panic`/`get_staged` 的调用时序、恰好一次启动，也无法证明禁项合规。
+准确说法是“未发现越线证据”，不是“证明合规”。本次不能证明进入 `bsd_init`，
+不能声称 launchd、SpringBoard、D1/D2/D3 有任何进展。
+
+### 独立佐证
+
+- 候选页与基线只差 15 字节，位置为 `0x010A`、`0x0110..0x0112`、
+  `0xF138`、`0xF140`、`0xF148`、`0x10008..0x1000F`。除 `gPanicBase` 记录本身
+  随本次启动重新分配的三处外，其余差异正好是三个落值槽与内核前缀。这排除了
+  “候选页是 exp-11 页回放”的可能。
+- `gPanicBase` 从 `0xfffffff032601000` 变为 `0xfffffff032c01000`。
+- 反汇编显示 `0x29` 存储与 `0x2A` 存储之间只有一次 `_vm_commpage_init` 调用
+  和 `gPanicBase` 非零检查，没有其他分支。
+- run plan 在采集前已冻结：工作树内容与提交 `63e1f7c` 相同，提交时间
+  22:23:57，基线页 22:27:46，候选页 22:29:32，不存在事后改判据的时间窗口。
