@@ -1,46 +1,34 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-07T03:40:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
+更新时间：2026-12-07T19:55:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
 并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-15 把 max_cpus 发布点移到线程已存在的 startup
+## 当前阶段：exp-16 补 pthread KPI
 
-exp-14 的 v1 调用点在 `arm_init()`；`0x661` 被编译成对 `0x859F0661` 的非对齐
-8 字节 Device 写，且会被 `0x660` 覆盖。候选页只有 `0x10008` 的内核前缀变化，
-没有任何新 T 标记。独立裁决 INCONCLUSIVE，v1 作废。
-
-exp-15 的 order 20 改为 v2：在 `osfmk/kern/startup.c` 的
-`kernel_bootstrap_thread()` 中，`spllo()` 之后、`vm_shared_region_init()` 之前：
+exp-15 已确认 H1：`0x41..0x4C`、`0x50`、`0x51` 全部落值且等于自身索引，
+commpage 通过。该镜像随即在新的位置 panic：
 
 ```
-Y35A_TMARK(0x50);
-if (ml_get_cpu_count() != 0) {
-    ml_init_max_cpus(ml_get_cpu_count());
-}
-Y35A_TMARK(0x51);
+panic(cpu 0 caller 0xfffffff00750cbac): "pthread kernel extension not loaded (function table is NULL)."
+_kernel_bootstrap_thread + 0x4f4 -> _bsd_init + 0xb78 -> _pthread_init + 0x24
 ```
 
-保留 `commpage.c` 的 `0x4B`（`commpage_cpus()` 返回）与 `0x4C`
-（capabilities 尾部）。该点 `current_thread()` 有效，`0x28` 已落值，
-槽 `0x50`/`0x51` 历史从未写过。
+exp-16 只改一个变量：补上 pthread 内核扩展函数表，或者绕开
+`pthread_init + 0x24` 处的 provider 调用。先读 pinned `pthread_init` 源码与
+本 build 的 kext 列表再定方案；不得与 max_cpus 改动合并，不得顺带改别的。
 
-- patch: `patches/xnu/native-y35a-commpage-max-cpus-v2.patch`
-- sha256: `68915f957c26da3368652c39d59ecdb99a0d4b2579e5fc1e7230a53cc24bb639`
-- native run: `47691828008`，headSha `34bf9ae`
+- exp-15 产物：`boot3.img` `4deaeb0c`，内核 `bcc27c26`，
+  native run `47691828008`，package run `47692874752`
 - source_ref: `494ffe1c29d37ca720c37328feb83069c9641b67`
 - build flags: `--y35a-a53 --phase-a-amfi --y35a-storage-fallback`
-- 其它补丁 0..19 保持 exp-13/14。
 
 ## 判据
 
-- 基线页为 exp-14 候选页 `c2d87135...`，或 `0xF000..0x10010` 全零。
-- `0x16`/`0x17`/`0x23`/`0x24`/`0x27`/`0x28`/`0x29` 各自等于自身索引。
-- `0x41`/`0x42` 保持自身索引。
-- `0x50`、`0x51` 落值；`0x4B`、`0x4C` 落值。
-- `0x10008` 等于新内核 SHA-256 前 8 字节。
-- `0x51` 落且 `0x4B` 落、`0x43` 落：H1 确认，越过 `0x43`。
-- `0x50` 落而 `0x51` 空：线程已存在仍崩在 `ml_init_max_cpus`。
-- `0x51` 落而 `0x4B` 空：卡在 `ml_cpu_get_info()` 或 `commpage_cpus()` 之前。
+- 先给出 pinned 源码里 `pthread_init` 的完整调用链，以及 `function table is
+  NULL` 的确切来源。
+- exp-16 的 RUN-PLAN 必须写明唯一变量、基线与候选页允许值、单次 boot、
+  期望的新标记和失败分支。
+- 在独立裁决 exp-15 之前不得把 exp-15 标成 PASS。
 
 ## 禁止事项
 

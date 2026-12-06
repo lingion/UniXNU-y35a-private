@@ -5529,3 +5529,47 @@ The exp-14 run plan also mislabelled two disassembly addresses as `0x4B`/`0x4C`
 when they were `0x47`/`0x48`; the verdict records the correction. The device
 lock was absent after the run. Removed this round: `~/.cache/exp15-stage`
 (92 MB, the patch-generation tree). Nothing of the user's was touched.
+
+## 2026-12-07: exp-15 booted once; commpage passes and bsd_init panics on pthread
+
+`Y35A-EXP-20261207-15` booted once on serial `efff9d92`, RAM-only, zero
+persistent writes. Native run `47691828008` (headSha `34bf9ae`) and package run
+`47692874752` (tag `y35a-native-34bf9ae`) both succeeded; `boot3.img` SHA-256
+`4deaeb0ca74d3c9885c7932ddd93966b9e89adff16be7e2efb21b17834572661`
+(56,094,720 B), kernel SHA-256
+`bcc27c264dc37ea6e74489d0186c8473d19c6b552007c6ee3bb6834595972285`
+(12,859,592 B).
+
+G0 passed: product `lk2nd-msm8916`, version `0.5`, unlocked `yes`, secure `no`,
+max-download-size `0x10000000`, serialno `efff9d92`, layout
+`ramdisk=0x85700000 tags=0x85800000`. Baseline page before `download` was
+`c2d871356192b10727ff69b589bbc7a90b581661817f41da8e0427ba7a378ecb`, exactly the
+exp-14 candidate page and one of the two permitted values. Candidate page after
+the boot was
+`a6bf16998b3429ea9c6323f7d3f1d1a3f805c7fe395e5538996bb152958807cb`, and
+`0x10008..0x1000F` read `bcc27c264dc37ea6`, the new kernel's SHA-256 prefix.
+
+Every marker landed and every landed value equals its own index: `0x41` through
+`0x4C` plus the new `0x50` and `0x51`. That means `commpage_populate()` was
+entered, `pmap_create_sharedpage()` returned, `commpage_init_cpu_capabilities()`
+returned, `commpage_cpus()` returned and the tail of the function completed.
+H1 is confirmed: publishing `ml_init_max_cpus(ml_get_cpu_count())` from
+`kernel_bootstrap_thread()` removed the permanent `ml_get_max_cpus()` wait and
+the boot is past the commpage.
+
+The candidate page also carries a panic record:
+`panic(cpu 0 caller 0xfffffff00750cbac): "pthread kernel extension not loaded (function table is NULL)."`
+Symbolication of this exact `kernel.macho` gives the path
+`_Call_continuation -> _kernel_bootstrap_thread + 0x4f4 -> _bsd_init + 0xb78 ->
+_pthread_init + 0x24 -> _panic`. So the bootstrap thread continues past
+`vm_shared_region_init()` into `bsd_init()` and panics inside `pthread_init`
+because the pthread kernel extension function table is NULL. That is the next
+single blocker and a separate variable for exp-16.
+
+Device procedure note: the device re-enumerates within about three seconds of
+`boot`, but the first handle opened at that moment cannot claim the interface
+(`Access denied`), and the pre-boot handle is stale. The successful pattern is
+to wait until the watchdog reset returns the device to fastboot (about 45 s),
+then open one fresh process and read `oem y35a panic` + `get_staged`. No second
+boot was issued. `device_run_allowed` is `false` again and `.device.lock` was
+removed after the capture.

@@ -1,0 +1,7 @@
+03:51:31 opened
+03:51:31 panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+03:51:31 get_staged -> OKAY [] size=69632
+03:51:31 sha256=a6bf16998b3429ea9c6323f7d3f1d1a3f805c7fe395e5538996bb152958807cb bytes=69632
+Traceback (most recent call last):
+  File "<stdin>", line 10, in <module>
+AttributeError: 'Device' object has no attribute 'dispose_resources'
