@@ -385,6 +385,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-tfo-crypto-guard-v1.patch",
       "sha256": "3af5d914932387caa12b46d6a9a68f1570ff737b9e83e248e6ae0629bf153647"
+    },
+    {
+      "order": 23,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-bsd-milestone-probe-v1.patch",
+      "sha256": "5ebbb37e9c958d795b846de11963e41efe902611872e95ac3af435bc1de02277"
     }
   ],
   "prelink_abi": {

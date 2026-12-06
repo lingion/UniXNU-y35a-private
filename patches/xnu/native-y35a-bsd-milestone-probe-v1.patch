@@ -1,0 +1,156 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -191,7 +191,24 @@
+ 
+ 
+ #include <pexpert/pexpert.h>
++
+ /*
++ * Y35A Phase A milestone probe: one 8-byte store per boot milestone into the
++ * panic log page, same store form as the earlier T-channel markers.
++ * HACK(Y35A-PHASE-A): instrumentation only, removed once the boot reaches
++ * launchd and the driver work starts.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_BMARK(v) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (v); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_BMARK(v) do { } while (0)
++#endif
++/*
+  * The bsd build does not put osfmk/ on its include path, so the y35a_diag.h
+  * macro is not reachable from here. This is the same store, kept local so the
+  * post-0x16 ladder can be compiled without touching shared include paths.
+@@ -514,6 +531,7 @@
+ #define bsd_init_kprintf(x...) /* kprintf("bsd_init: " x) */
+ 
+ 	throttle_init();
++	Y35A_BMARK(0x58);
+ 	Y35A_TMARK(0x34);
+ 
+ 	printf(copyright);
+@@ -890,6 +908,7 @@
+ 	socketinit();
+ 	bsd_init_kprintf("calling domaininit\n");
+ 	domaininit();
++	Y35A_BMARK(0x59);
+ 	iptap_init();
+ #if FLOW_DIVERT
+ 	flow_divert_init();
+@@ -926,6 +945,7 @@
+ 
+ 	bsd_init_kprintf("calling bsd_autoconf\n");
+ 	bsd_autoconf();
++	Y35A_BMARK(0x5A);
+ 	Y35A_TMARK(0x37);
+ 
+ 	bsd_init_kprintf("calling os_reason_init\n");
+@@ -1130,6 +1150,7 @@
+ 
+ 	/* Initialize System Override call */
+ 	init_system_override();
++	Y35A_BMARK(0x5B);
+ 
+ 	bsd_init_kprintf("done\n");
+ }
+@@ -1138,6 +1159,8 @@
+ bsdinit_task(void)
+ {
+ 	proc_t p = current_proc();
++
++	Y35A_BMARK(0x5C);
+ 
+ 	process_name("init", p);
+ 
+@@ -1149,6 +1172,7 @@
+ #endif
+ 
+ 	vm_init_before_launchd();
++	Y35A_BMARK(0x5D);
+ 
+ #if CONFIG_XNUPOST
+ 	int result = bsd_list_tests();
+@@ -1161,6 +1185,7 @@
+ 	bsd_init_kprintf("bsd_do_post - done");
+ 
+ 	load_init_program(p);
++	Y35A_BMARK(0x5F);
+ 	lock_trace = 1;
+ }
+ 
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -158,6 +158,23 @@
+ 
+ #include <pexpert/pexpert.h>
+ 
++/*
++ * Y35A Phase A milestone probe: one 8-byte store per boot milestone into the
++ * panic log page, same store form as the earlier T-channel markers.
++ * HACK(Y35A-PHASE-A): instrumentation only, removed once the boot reaches
++ * launchd and the driver work starts.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_BMARK(v) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (v); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_BMARK(v) do { } while (0)
++#endif
++
+ #if CONFIG_MEMORYSTATUS
+ #include <sys/kern_memorystatus.h>
+ #endif
+@@ -5441,6 +5458,8 @@
+ load_init_program(proc_t p)
+ {
+ 	uint32_t i;
++
++	Y35A_BMARK(0x5E);
+ 	int error;
+ 	vm_map_t map = current_map();
+ 	mach_vm_offset_t scratch_addr = 0;
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -168,6 +168,23 @@
+ 
+ #include <san/kasan.h>
+ #include <pexpert/pexpert.h>
++
++/*
++ * Y35A Phase A milestone probe: one 8-byte store per boot milestone into the
++ * panic log page, same store form as the earlier T-channel markers.
++ * HACK(Y35A-PHASE-A): instrumentation only, removed once the boot reaches
++ * launchd and the driver work starts.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_BMARK(v) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (v); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_BMARK(v) do { } while (0)
++#endif
+ #if defined(__arm__) || defined(__arm64__)
+ #include <arm/y35a_diag.h>
+ #include <arm/machine_routines.h>
+@@ -756,6 +773,7 @@
+ #ifdef  MACH_BSD
+ 	Y35A_TMARK(0x33);
+ 	bsd_init();
++	Y35A_BMARK(0x60);
+ 	Y35A_TMARK(0x3A);
+ #endif
+ 
