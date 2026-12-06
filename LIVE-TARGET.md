@@ -1,9 +1,9 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-07T23:45:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
+更新时间：2026-12-07T23:55:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
 并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-19 上机，细分 IOFindBSDRoot 内部
+## 当前阶段：exp-19 已上机判读完成，停点锁定为 gIOBSD 30 秒等待
 
 exp-16 已完成单次上机：`0x52` 落值、`0x53`/`0x54` 空，pthread panic 消失，
 新卡点是 `_tcp_init + 0x11c` 下游 `_aes_encrypt_key128 + 0x24` 的
@@ -19,12 +19,18 @@ exp-18 独立裁决 PASS-WITH-CAVEATS，并把上界收窄：旧标记 `0x38`（
 返回后）与 `0x39` 也为空，所以停点在 `bsd_autoconf()` 返回之后、`setconf()`
 返回之前，即 `IOFindBSDRoot()` 内部。
 
-exp-19 已绑定：native `47713787965`、package `47715339681`（head `a0340ab`），
-`boot3.img` `a0f66b8f`（56,094,720 B）、`kernel.macho` `76f5f465`
-（12,859,592 B）、25 个补丁。九个新槽 `0x65..0x68`、`0x6C..0x70`。
+exp-19 已完成单次上机（native `47713787965`、package `47715339681`，head
+`a0340ab`；`boot3 a0f66b8f`、`kernel 76f5f465`、25 补丁；候选页 `1cfbcc4b`）。
+结果：`0x65`（挂载循环入口）与 `0x6C`（`IOFindBSDRoot()` 入口）落值，
+`0x6D`（30 s `gIOResources/gIOBSD` 等待之后）为空，`0x6E/0x6F/0x70` 全空，
+内核侧 `0x66/0x67/0x68` 全空，整页无 panic 文本。
 
-下一动作：单次 RAM-only 上机，按 RUN-PLAN 的判读规则定位到
-`30 秒 gIOResources 等待` / `/chosen 遍历` / `根介质 waitForService` 三者之一。
+判读：本平台没有 `gIOResources/gIOBSD` 匹配服务，`IOFindBSDRoot()` 把整个
+上机窗口耗在 30 秒有界等待里，`/chosen` 与 ramdisk 解析从未执行。
+
+下一动作：exp-20 单变量，在 `XNU_Y35A_A53` 下把该等待缩短为 1 秒，登记 HACK
+并写替换计划；目标是让 `0x6D/0x6E/0x6F` 落值，暴露 `/chosen` 与 ramdisk 路径。
+exp-19 证据待独立裁决后进入下一轮绑定。
 
 exp-15 已确认 H1：`0x41..0x4C`、`0x50`、`0x51` 全部落值且等于自身索引，
 commpage 通过。该镜像随即在新的位置 panic：

@@ -5702,3 +5702,55 @@ SUPERSEDES two statements in
 Caveats carried forward: single boot, no nonce, no USB enumeration record
 during boot, page read after the watchdog reset, and the remote CI lineage was
 not audited by the adjudicator.
+
+## 2026-12-07T23:55:00Z — exp-19: IOFindBSDRoot blocks in the 30 s gIOBSD wait
+
+Run `Y35A-EXP-20261207-19`, single RAM-only boot on `efff9d92`, zero persistent
+writes. Package native `47713787965`, package `47715339681`, head `a0340ab`.
+`boot3.img` 56,094,720 B `a0f66b8f4d8d6390333740352830daca70c2846accf78a4beb4ac2e370003c33`,
+`kernel.macho` 12,859,592 B `76f5f46582e0fc5aca498ff9ef3a5c0d71253e68a938663524799118a0e8b1f3`,
+25 patches, last one `native-y35a-root-mount-probe-v1.patch`
+`74e1f15ef65d575ef146f604adcb7dd25647ff02325020628ff4da3b44ba4469`.
+
+G0 passed: product `lk2nd-msm8916`, unlocked `yes`, secure `no`,
+`max-download-size 0x10000000`, `layout = Y35A XNU layout v1:
+ramdisk=0x85700000 tags=0x85800000`.
+
+Baseline page 69,632 B `2fe8efc7…` equals the exp-18 candidate page and was
+accepted. Candidate page 69,632 B `1cfbcc4b64141bbe393e89c73c9ca4e022b82bac0f70a22ea799a14ea8d4aa65`.
+No `panic(` and no `Kernel data abort` anywhere in the page. The main thread
+re-decoded every slot as little-endian u64 at `0xF000 + 8*slot` and got the
+same result as `exp19_analyze.py`.
+
+Slots set to their own index: `0x20`, `0x41..0x4C`, `0x50`, `0x51`, `0x52`,
+`0x55`, `0x58`, `0x59`, `0x5A`, `0x65`, `0x6C`. Still zero: `0x25`, `0x26`,
+`0x38`, `0x39`, `0x5B`, `0x5C`, `0x66`, `0x67`, `0x68`, `0x6D`, `0x6E`,
+`0x6F`, `0x70`.
+
+Reading, bound to the patch insertion points: `0x65` is the `bsd_init()` mount
+loop entry, `0x6C` is the first statement of `IOFindBSDRoot()`; `0x6D` sits
+after `IOService::waitForMatchingService(matching, 30 * kSecondScale)` and after
+`IOLog("!BSD\n")` plus `matching->release()`. Only `serviceMatching()` and
+`setObject()` sit between `0x6C` and the wait, and neither blocks. `0x6D` is
+empty, so the stop is inside the 30 s `gIOResources/gIOBSD` matching wait.
+Therefore `0x6E` (after `/chosen` and `mdevadd`), `0x6F` (before the `rd=md0`
+goto) and `0x70` (root-media wait, no service) cannot have run, which matches
+the zeros. The kernel side agrees: `0x66` (`setconf()` returned), `0x67`
+(`vfs_mountroot()` succeeded) and `0x68` (encoded errno) are all zero.
+
+Conclusion: this platform publishes no service matching
+`gIOResources`/`gIOBSD`, so `IOFindBSDRoot()` spends the whole boot window in
+the bounded 30 s wait and is then reset by the watchdog. `/chosen` and the
+ramdisk/rootdev parsing in that function never executed.
+
+Caveats: single boot, no retry, no panic text, so the watchdog reset is
+inferred from boot duration and USB behaviour rather than read from a log. The
+run cannot show whether the 30 s wait actually expired or the watchdog fired
+first, and no slot so far separates `0x65` from any other blocking point inside
+`setconf()` before `IOFindBSDRoot()`.
+
+Next candidate: exp-20 with one variable, shorten that wait to 1 s under
+`XNU_Y35A_A53` and register it as HACK with a replacement plan, to see whether
+`0x6D`, `0x6E`, `0x6F` then land.
+
+`.device.lock` created and released in this same round.
