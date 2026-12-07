@@ -1032,3 +1032,14 @@
  iokit/Kernel/IOSubMemoryDescriptor.cpp			optional iokitcpp
  
  iokit/Kernel/IOPlatformExpert.cpp			optional iokitcpp
+--- a/iokit/conf/Makefile.arm64
++++ b/iokit/conf/Makefile.arm64
+@@ -9,6 +9,8 @@ IOUserClient.cpo_CXXWARNFLAGS_ADD += -Wno-cast-align
+ IOPMrootDomain.cpo_CXXWARNFLAGS_ADD += -Wno-cast-align
+ IOSharedDataQueue.cpo_CXXWARNFLAGS_ADD += -Wno-cast-align
+ IOUserClient.cpo_CXXWARNFLAGS_ADD += -Wno-cast-align
++
++ArmCpu.cpo_CFLAGS_ADD += -DARMCPU_4903_BOOT_CPU_ONLY=1
+ 
+ # Files that must go in the __HIB segment:
+ HIB_FILES=
