@@ -1,0 +1,26 @@
+{
+  "experiment_id": "Y35A-EXP-20261208-26",
+  "native_run_id": 47893970778,
+  "native_head_sha": "ea91a847b4867de9dce011517cfe2796d57efe69",
+  "native_artifact_id": 16093908623,
+  "native_artifact_digest": "sha256:0c2d826345a9ed1560648f8f10a96b81ae872ca1fcaaceceb37c705fedc774dd",
+  "package_run_id": 47896670848,
+  "package_head_sha": "ea91a847b4867de9dce011517cfe2796d57efe69",
+  "package_artifact_id": 16095670857,
+  "package_artifact_digest": "sha256:cbb2bd0fdbdfed98218a62c8712c6663fc72e78314043f7ca9015b84faf8eef6",
+  "manifest": "ci/native-build-manifest.r208-fallback-v3.json",
+  "source_provenance_sha256": "e3bb6b9dc216c81ade1087cd41fded885829853ccf318e9f5fa5e1777d93a0a1",
+  "order31_patch": "patches/xnu/native-y35a-armcpu-init-probe-v1.patch",
+  "order31_sha256": "18a4270ade9db53c755555834b288b044e93ca31992d72b7e0f701bed6c6f918",
+  "img": "/private/tmp/exp26-package-direct-20261208032617/unpack/boot3.img",
+  "img_size": 56137728,
+  "img_sha": "c9fd7e16d77acc279ad169263026a3e63654e1fc244b60c8ac333beff8e16a06",
+  "kernel": "/private/tmp/exp26-package-direct-20261208032617/unpack/kernel.macho",
+  "kernel_size": 12903472,
+  "kernel_sha": "094b1c5005395eb9a0e38ad89dbd12f613064ad65df85efad6dc58066b5f93d7",
+  "kernel_prefix": "094b1c5005395eb9",
+  "baseline_allowed": [
+    "e57dc198c8fc51b0c05819046a1e3481dbd3879fd6f941392e80585c61084ff5",
+    "ed3539e5637368bbc90dc618344923fe1c46bb050972e71ddb773a802056f6ae"
+  ]
+}
