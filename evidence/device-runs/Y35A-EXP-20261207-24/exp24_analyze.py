@@ -286,14 +286,40 @@ def landed(value, slot):
     return value == slot
 
 
-def verdict_class(tick_nonzero, landed_81, landed_7f):
+def verdict_class(tick_nonzero, landed_81, landed_7f, landed_80=None,
+                  tick_after_entry=None):
+    """Classify a candidate page.
+
+    0x86 is a monotonic counter and 0x8E only keeps the last tick timestamp, so
+    "a tick happened during the wait" is decided by comparing 0x8E against the
+    entry timestamp in 0x88. A tick count that is nonzero but entirely earlier
+    than the wait does not prove the deadline could fire.
+    """
     if not tick_nonzero:
         return "T0", "tick 恒 0: 通用定时器中断从未执行"
+    # The tick counter is unguarded, so tick==0 is an answer about the timer
+    # even when the guarded thread probe never wrote. Only after a nonzero
+    # count does an empty 0x80 mean the guard chain failed.
+    if landed_80 is False:
+        return "T4", ("0x80 空而 0x7B 落值: 三重守卫失效 (armed / "
+                      "iolock_sleep_active / 线程身份)，或该镜像根本不含 "
+                      "order 29；先用 0x10008 内核前缀排除后者，前缀相符时"
+                      "本轮守卫链作废，不得据此下定时器结论")
+    if tick_after_entry is None:
+        return "T6", ("tick 非零且 0x80 落，但 0x88 或 0x8E 为 0，无法判断 tick "
+                      "是否落在等待期间。0x88 为 0 表示入口 store 没写进去，可能"
+                      "是 y35a_iolock_sleep_active 这个全局量被另一个线程的进出"
+                      "中途清零；0x8E 为 0 而 0x86 非零表示同一无守卫序列里 "
+                      "Y35A_RTC_TICK 生效而 Y35A_RTC_SLOT 没生效。两种都属于"
+                      "页内自相矛盾，本轮作废重跑")
+    if tick_after_entry is False:
+        return "T5", ("tick 全部早于本次等待入口 (0x8E <= 0x88): 定时器曾经工作，"
+                      "但 deadline 窗口内没有任何 tick，等价于本次唤醒不可能发生")
     if not landed_81:
         return "T1", "tick 非零而 0x81 空: deadline 路径或调度器唤醒投递有问题"
     if not landed_7f:
         return "T2", "0x81 落而 0x7F 空: 定位于 thread_block 返回前的丢唤醒或锁竞争"
-    return "T3", "0x81 与 0x7F 同时落值: LIVE-TARGET.md 判读表没有对应规则"
+    return "T3", "0x81 与 0x7F 同时落值: 等待正常返回，exp-23 的 S2 需重审"
 
 
 def parse_slot_range(text):
@@ -551,6 +577,10 @@ def render(args, baseline, candidate, patch_info, map_check):
     add("tick × 0x81 × 0x7F 交叉表:")
     add("tick | 0x81 | 0x7F | 类别 | 判读")
     add("--- | --- | --- | --- | ---")
+    if tick_nonzero and entry and last_tick:
+        tick_after_entry = last_tick > entry
+    else:
+        tick_after_entry = None
     actual_row = None
     for tick_flag in (False, True):
         for flag_81 in (False, True):
@@ -578,6 +608,21 @@ def render(args, baseline, candidate, patch_info, map_check):
     if actual_row:
         add(f"判定类别: {actual_row[0]}")
         add(f"判读: {actual_row[1]}")
+    refined_code, refined_text = verdict_class(
+        tick_nonzero, landed_81, landed_7f, landed_80, tick_after_entry
+    )
+    add(
+        f"精化类别: {refined_code} "
+        f"(附加轴 0x80={'落' if landed_80 else '空'}, "
+        f"tick 晚于入口="
+        f"{'未知' if tick_after_entry is None else ('是' if tick_after_entry else '否')})"
+    )
+    add(f"精化判读: {refined_text}")
+    if tick_nonzero and (not entry or not last_tick):
+        add(
+            "注意: 0x86 非零但 0x88 或 0x8E 为 0，页内自相矛盾，"
+            "本轮按写异常作废。"
+        )
     add("")
 
     add("== 保留槽检查 ==")
@@ -700,6 +745,12 @@ def main():
         help="断言 exp-23 回归: 0x7B 变为 0x7b，0x7C..0x7F 不变且为空，"
         "0x80..0x8F 全零",
     )
+    parser.add_argument(
+        "--expect-kernel-prefix",
+        default=None,
+        help="断言候选页 0x10008 的内核前缀等于绑定的 kernel.macho SHA-256 "
+        "前 8 字节；不等则说明抓到的页不是本轮镜像，T4 必须按作废处理",
+    )
     args = parser.parse_args()
 
     # evidence/device-runs/Y35A-EXP-20261207-24/exp24_analyze.py -> 仓库根
@@ -744,6 +795,22 @@ def main():
                 "通过: 0x7B 由 0 变为 0x7b；0x7C..0x7F 相对 baseline 不变且为空；"
                 "0x80..0x8F 全部为 0 (exp-23 镜像不含 order 29)。"
             )
+
+    if args.expect_kernel_prefix:
+        expected = args.expect_kernel_prefix.lower().strip()
+        actual = candidate["kernel_prefix"]
+        print("== 内核前缀断言 ==")
+        print(f"绑定前缀 {expected} / 候选页前缀 {actual}")
+        if actual != expected:
+            print(
+                "失败: 候选页内核前缀与绑定值不符，抓到的页不属于本轮镜像，"
+                "任何 T4/T5 结论都不得据此得出。",
+                file=sys.stderr,
+            )
+            if exit_code == 0:
+                exit_code = 4
+        else:
+            print("通过: 候选页内核前缀与绑定的 kernel.macho SHA-256 前 8 字节一致。")
 
     return exit_code
 
