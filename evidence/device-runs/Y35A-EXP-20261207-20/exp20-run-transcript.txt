@@ -1,0 +1,41 @@
+    1.23s image /Volumes/Mobile/UniXNU-build/artifacts/47720425825/boot3.img size=56094720 sha256=5aeea4260a63d65d2216a2d03ca4fcc33d42907a29cf44eadfe80e92ef9f6d4d
+    1.82s device opened (pre-boot)
+    1.82s getvar:product -> OKAY b'lk2nd-msm8916' []
+    1.83s getvar:version -> OKAY b'0.5' []
+    1.83s getvar:unlocked -> OKAY b'yes' []
+    1.83s getvar:secure -> OKAY b'no' []
+    1.84s getvar:max-download-size -> OKAY b'\t0x10000000' []
+    1.84s getvar:serialno -> OKAY b'efff9d92' []
+    1.84s oem y35a layout -> OKAY b'' ['Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000']
+    1.88s oem help -> OKAY b'' ['Available commands:', '- upload', '- download:', '- getvar:', '- oem help', '- reboot-bootloader', '- reboot', '- continue', '- boot', '- erase:', '- flash:', '- oem ramoops raw', '- oem ramoops regions', '- oem ramoops console', '- oem ramoops dump', '- oem debug spmi-regulators', '- oem debug readb', '- oem debug writeb', '- oem debug readhw', '- oem debug writehw', '- oem debug readl', '- oem debug writel', '- oem debug readq', '- oem debug writeq', '- oem debug readpmic', '- oem debug writepmic', '- oem y35a panic', '- oem y35a layout', '- oem debug cpuid', '- oem dtb', '- oem screenshot', '- oem log', '- oem reboot-edl', '- oem hash', '- fetch:', '- oem read-partition', '- oem parsed-tags', '- oem parsed-cmdline']
+    1.89s baseline oem y35a panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+    1.89s baseline get_staged -> OKAY [] size=69632
+    1.90s baseline page /Users/lingion_k/unixnu-ci-package-worktree/evidence/device-runs/Y35A-EXP-20261207-20/captures/baseline-page.bin size=69632 sha256=1cfbcc4b64141bbe393e89c73c9ca4e022b82bac0f70a22ea799a14ea8d4aa65
+    1.90s baseline accepted
+    3.67s download -> OKAY b'' elapsed_s=1.8
+    3.70s boot -> OKAY b'' elapsed_s=0.0
+    3.70s device re-enumerated
+Traceback (most recent call last):
+  File "/private/tmp/unixnu-offline-audits/tools/exp20_run.py", line 109, in <module>
+    main()
+  File "/private/tmp/unixnu-offline-audits/tools/exp20_run.py", line 100, in main
+    size, digest = capture(d2, OUT / "candidate-page.bin", "candidate")
+  File "/private/tmp/unixnu-offline-audits/tools/exp20_run.py", line 38, in capture
+    tag, data, infos = fb2.cmd(d, b"oem y35a panic", 30000)
+  File "/private/tmp/unixnu-offline-audits/tools/fb2.py", line 50, in cmd
+    d.write(EP_OUT, payload, timeout=timeout_ms)
+  File "/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/site-packages/usb/core.py", line 1000, in write
+    intf, ep = self._ctx.setup_request(self, endpoint)
+  File "/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/site-packages/usb/core.py", line 113, in wrapper
+    return f(self, *args, **kwargs)
+  File "/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/site-packages/usb/core.py", line 234, in setup_request
+    self.managed_claim_interface(device, intf)
+  File "/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/site-packages/usb/core.py", line 113, in wrapper
+    return f(self, *args, **kwargs)
+  File "/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/site-packages/usb/core.py", line 180, in managed_claim_interface
+    self.backend.claim_interface(self.handle, i)
+  File "/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/site-packages/usb/backend/libusb1.py", line 833, in claim_interface
+    _check(self.lib.libusb_claim_interface(dev_handle.handle, intf))
+  File "/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/site-packages/usb/backend/libusb1.py", line 604, in _check
+    raise USBError(_strerror(ret), ret, _libusb_errno[ret])
+usb.core.USBError: [Errno 13] Access denied (insufficient permissions)

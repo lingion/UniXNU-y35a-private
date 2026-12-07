@@ -1,0 +1,13 @@
+perl: warning: Setting locale failed.
+perl: warning: Please check that your locale settings:
+	LC_ALL = "C.UTF-8",
+	LC_CTYPE = "C.UTF-8",
+	LANG = "C.UTF-8"
+    are supported and installed on your system.
+perl: warning: Falling back to the standard locale ("C").
+1cfbcc4b64141bbe393e89c73c9ca4e022b82bac0f70a22ea799a14ea8d4aa65  captures/baseline-page.bin
+7dadefba01732929f6d6919d6c5055ca3f69e54114f57d045a5979f7efab0fc8  captures/candidate-page.bin
+2b41c718153b467ea16300bc079152cd63a288a69bb4a7284d22e7f842a442dd  captures/device-lock.txt
+97711aef6a28f9aac630ed226d4569fee6a7adf2f87630742b694bd56179af01  RESULT.md
+4b568223f2b0ed4c01a68b7fa27d59bd2db8d69a0b331d905f12a258f2a8e87a  exp20-run-transcript.txt
+18cc12d3e58d64e23cc0808cbc731e03e522f77c01b155c7f31bf61550db42b5  exp20-capture-transcript.txt

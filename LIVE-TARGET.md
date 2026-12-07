@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-07T23:55:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
+更新时间：2026-12-07T00:33:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
 并可交互。D1、D2、D3 均 NOT_MET。
 
 ## 当前阶段：exp-19 已上机判读完成，停点锁定为 gIOBSD 30 秒等待
@@ -32,10 +32,15 @@ exp-19 独立裁决 PASS-WITH-CAVEATS：观测成立，但"没有 provider、30 
 整个窗口、看门狗复位"只是推断；等待前置锁、`copyExistingServices`、
 `IOLog` 阻塞、30 秒内复位同样能产生同一页面。
 
-下一动作：exp-20 已绑定，order 25 `native-y35a-giobsd-wait-bound-v1.patch`
-`907f5c0c`，把该等待缩为 1 秒，并在等待调用前加只做存储的 `0x71`。native
-在 head `f730f91` 上重建，等 native 与 package 产物后回填 RUN-PLAN，再单次
-上机；`device_run_allowed=false` 直到回填完成。
+exp-20 已完成单次上机（native `47719263217`、package `47720425825`，head
+`c8ba672`；`boot3 5aeea426`、`kernel f6b6243e`；候选页 `7dadefba`）。
+结果：`0x71` 落值、`0x6D` 仍为空。代码确实到达了 `waitForMatchingService()`
+调用点，但 1 秒上限内没有返回。把 30 秒压到 1 秒后页面完全不变，因此
+"超时太长" 被否定；卡点在等待函数内部或返回后的
+`notify->remove()` / `IOLog` / `service->release()`，本轮无法再细分。
+`device_run_allowed=false`，`.device.lock` 已释放。
+
+下一动作：exp-21 直接用第二个标记把等待函数返回点切开，先离线设计再上机。
 
 exp-15 已确认 H1：`0x41..0x4C`、`0x50`、`0x51` 全部落值且等于自身索引，
 commpage 通过。该镜像随即在新的位置 panic：

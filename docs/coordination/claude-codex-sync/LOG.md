@@ -5754,3 +5754,59 @@ Next candidate: exp-20 with one variable, shorten that wait to 1 s under
 `0x6D`, `0x6E`, `0x6F` then land.
 
 `.device.lock` created and released in this same round.
+
+## 2026-12-07T00:31:31Z — exp-20: the 1 s bound does not make the gIOBSD wait return
+
+Facts. Patched `IOFindBSDRoot()` under `XNU_Y35A_A53` to bound the
+`gIOResources`/`gIOBSD` match wait at 1 s instead of 30 s, and added a store-only
+`0x71` immediately before the `waitForMatchingService()` call. Orders 0..24 are
+identical to exp-19; order 25 is
+`patches/xnu/native-y35a-giobsd-wait-bound-v1.patch`, SHA-256
+`907f5c0c679358f443a9397db7a87c3a5aed8808f3eb534b9dfc2d377788536f`.
+
+Binding. native run `47719263217`, package run `47720425825`, both on head
+`c8ba6720de6daaaa35c78bb088b623b07d6a43f0`. `boot3.img` 56,094,720 B
+`5aeea4260a63d65d2216a2d03ca4fcc33d42907a29cf44eadfe80e92ef9f6d4d`;
+`kernel.macho` 12,859,592 B
+`f6b6243ebb9cead303f26df1ad752f1d21150913fe21d06f6f29527fee95e1a1`;
+`KERNEL_PREFIX` `f6b6243ebb9cead3`. Artifacts at
+`/Volumes/Mobile/UniXNU-build/artifacts/47720425825/`, and the 26-patch plan was
+verified from the downloaded `native-build-plan.json`.
+
+G0 passed on serial `efff9d92`, `lk2nd-msm8916`, unlocked, secure no,
+`layout = ramdisk=0x85700000 tags=0x85800000`. Baseline page 69,632 B
+`1cfbcc4b64141bbe393e89c73c9ca4e022b82bac0f70a22ea799a14ea8d4aa65`, equal to
+the exp-19 candidate page.
+
+One boot, no retry. The in-process capture hit `USBError: [Errno 13] Access
+denied` on the resetting device, which is expected; a fresh process
+(`exp20_capture.py`) re-enumerated and captured once. Candidate page 69,632 B
+`7dadefba01732929f6d6919d6c5055ca3f69e54114f57d045a5979f7efab0fc8`.
+`0x10008` is `f6b6243ebb9cead3`, matching this kernel. No `panic(` and no
+`Kernel data abort` text.
+
+Slots. `0x65`, `0x6C`, `0x71` are set to their own index. `0x6D`, `0x6E`,
+`0x6F`, `0x70`, `0x66`, `0x67`, `0x68` remain zero. Cross-check slots
+`0x41..0x4C`, `0x50..0x52`, `0x55`, `0x58..0x5A`, `0x20` are unchanged.
+
+Adjudication by the producer (provisional, needs an independent adjudicator).
+The `0x71` store rules out the previous reading that execution stops between the
+`IOFindBSDRoot()` entry and the wait; execution reaches the wait call. `0x6D`
+stays empty with a 1 s bound, and the page is otherwise identical to the 30 s
+version, so "the timeout is too long and eats the boot window" is refuted as the
+sole explanation. Remaining candidates, indistinguishable from this page:
+`LOCKWRITENOTIFY()` on `gNotificationLock`, `copyExistingServices()` walking the
+registry, `setNotification()`, `SLEEPNOTIFYTO` never waking (clock/wakeup path),
+or a return followed by a block in `notify->remove()`, `IOLog("!BSD\n")`, or
+`service->release()`.
+
+Correction to the exp-19 reading. exp-19 wrote "this platform publishes no
+`gIOResources`/`gIOBSD` provider, so the 30 s wait eats the window" as a
+reading; exp-20 shows even a 1 s bound does not return, so that statement cannot
+stand as the mechanism. `IOKitBSDInit()` does call
+`IOService::publishResource("IOBSD")` before `bsd_init()`, which is a separate
+resource key from the `gIOResources`/`gIOBSD` match; whether the match can ever
+succeed on this platform is still unproven.
+
+`device_run_allowed` is back to `false`; `.device.lock` was created at
+`2026-12-07T00:31:31Z` for this run only and removed at `2026-12-07T00:46:45Z`.

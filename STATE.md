@@ -1,12 +1,13 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-07T23:55:00Z。`device_run_allowed=false`（exp-19 已用完）；
-D1、D2、D3 均 `NOT_MET`。已上机十九次，零持久写，`.device.lock` 已释放。
+更新时间：2026-12-07T00:55:00Z。`device_run_allowed=false`（exp-20 已用完）；
+D1、D2、D3 均 `NOT_MET`。已上机二十次，零持久写，`.device.lock` 已释放。
 
 ## 环境事实（已实测）
-- Xcode 在内置盘 `/Applications/Xcode.app`（13 GB，`dev=16777220`），
-  `xcode-select -p` 指向它，`DEVELOPER_DIR` 为空；`/Volumes/Mobile` 下无
-  `Xcode*.app`；本机不编译 XNU，build/link/package 只走 GitHub Actions。
+- Xcode 在内置盘 `/Applications/Xcode.app`（25.0 GB，`dev=16777220`，与
+  `/System/Volumes/Data` 同设备），`xcode-select -p` 指向它，`DEVELOPER_DIR`
+  为空；`/Volumes/Mobile` 下无 `Xcode*.app`；本机不编译 XNU，
+  build/link/package 只走 GitHub Actions。
 - 编译产物在 `/Volumes/Mobile/UniXNU-build`（artifacts 9.6 GB + local-archive 23 GB）；
   内盘本项目只剩工作树 92 MB。`/private/tmp` 已清掉 3.4 GB 本项目解包残留。
 
@@ -31,11 +32,11 @@ exp-19 镜像 `boot3 a0f66b8f`、内核 `76f5f465`、25 补丁；候选页 `1cfb
 上机窗口耗在 30 秒有界等待里，`/chosen` 与 ramdisk 解析从未执行。
 
 ## 下一动作
-exp-20 已绑定、待 CI 产物：order 25 `native-y35a-giobsd-wait-bound-v1.patch`
-`907f5c0c`，在 `XNU_Y35A_A53` 下把该等待缩为 1 秒，并在等待调用前加只做
-存储的 `0x71`，用来区分"没到等待调用"与"到了但没返回"。native 在 head
-`f730f91` 上重建，`device_run_allowed=false` 直到 package 产物落盘并回填
-RUN-PLAN。
+exp-20 结果：`0x71` 落值、`0x6D` 仍为空，候选页 `7dadefba`。1 秒上限没有让
+等待返回，页面与 30 秒版本一致，因此"超时太长"被否定；卡点在
+`waitForMatchingService()` 内部或其后 `notify->remove()`/`IOLog`/
+`service->release()`。exp-21 计划在等待返回点加 `0x72` 切开这两段，先离线
+设计、构建、审查，再单次上机。
 
 ## HACK 与未证明事项
 `read_random()` 无 provider 走 `read_frandom()`；`pthread_init()` NULL 分支
