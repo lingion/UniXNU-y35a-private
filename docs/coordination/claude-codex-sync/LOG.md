@@ -6234,3 +6234,33 @@ second dispatch.
 Local disk: `exp24-scratch` intermediate trees moved to
 `/Volumes/Mobile/UniXNU-build/scratch-archive/`; Xcode untouched on
 `/Applications/Xcode.app`; no local build performed.
+
+## 2026-12-07T12:55:00Z — exp-24 second native dispatch and local disk facts
+
+Fact: native run `47824961424` dispatched on `codex/unixnu-ci-package-v2` at
+`2026-12-07T12:54:56Z` from head `0ba7658` with inputs
+`manifest=ci/native-build-manifest.r208-fallback-v3.json`,
+`source_ref=494ffe1c29d37ca720c37328feb83069c9641b67`, `execute=true`,
+`driver_run_id=47228600985`,
+`driver_artifact_name=r208-native-storage-drivers-47228600985`. Patch order 29
+in the tree is `8058fa29f042cc11ecf3a6f00251be504c1ba8b51c32d2ce76ae09b532a8e419`
+and the manifest records the same value; `audit_native_source_pins.py` reports
+`source-bound-verified`. `STATE.md` is now 40 lines, inside the 40-line contract
+limit.
+
+Fact: device present before dispatch — `fastboot devices` reports
+`efff9d92 fastboot`, `ioreg` shows the serial, `.device.lock` absent. exp-24
+boot/capture runners copied from the exp-23 pair into
+`evidence/device-runs/Y35A-EXP-20261207-24/` (`exp24_boot.py`,
+`exp24_capture.py`), both syntax-checked, both still require a committed BOUND
+run plan and a binding JSON with the CI image hash before any boot.
+
+Disk: `Xcode.app` verified untouched on the internal volume
+(`/Applications/Xcode.app`, `dev=16777220`, a real directory, not a symlink; no
+`Xcode*.app` under any `/Volumes` mount). Local `exp24-scratch` (718 MB, my own
+intermediate patch-replay trees) moved to
+`/Volumes/Mobile/UniXNU-build/scratch-archive/exp24-scratch-20261207/`; nothing
+belonging to another task was moved or deleted. The 100-plus GB the user notices
+is a GPT unallocated hole of 107,375,230,976 bytes between `disk0s1` and
+`disk0s2`; it is not a file, and reclaiming it means rewriting the partition
+map, which is destructive and therefore not attempted.
