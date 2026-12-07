@@ -6145,3 +6145,43 @@ Next: cut inside `lck_mtx_sleep_deadline()` — slots around
 separate a frozen timebase, a wrong deadline computation, and a timer
 interrupt that is never delivered. This needs a new RUN-PLAN and a new
 single-boot authorization.
+
+## 2026-12-07T10:46:27Z — SUPERSEDES the exp-23 08:26:03Z interpretation and metadata
+
+This entry supersedes the `2026-12-07T08:26:03Z` exp-23 entry, and the matching
+exp-23 wording in `RESULT.md`, `LIVE-TARGET.md`, `STATE.md`, `CURRENT.md`,
+`LONG-RUN-STATE.md` and the exp-23 run plan. Raw pages, hashes, transcripts,
+patch chain and slot readings are unchanged; the corrections are to field
+description, arithmetic, evidence boundary, and run-plan wording and
+attribution. Independent adjudication: PASS-WITH-CAVEATS
+(`/private/tmp/exp23-adjudication.md`).
+
+1. `0x110` is not the tail or high half of the `0x108` field. `0x108` is a u64
+   field. `0x110` is an independent field `rec[2] =
+   __builtin_return_address(0)`, i.e. the `_arm_init` address; it changed
+   `0xfffffff0072401a0 -> 0xfffffff0072401e0`.
+2. `0x10A..0x10B` are bits 16..31 of the `0x108` u64. Byte `0x10B` changed
+   `0x58 -> 0x27`, decimal 88 -> 39, not 88 -> 57. The full bytes are
+   `a058 -> 2027`, i.e. `0xfffffff058a01000 -> 0xfffffff027201000`.
+3. S2 page reading: the page proves `0x7B` landed and there is no return
+   evidence. It does not by itself prove `lck_mtx_sleep_deadline()` was called
+   or that it never returned. The unobserved windows are between the `0x7B`
+   store and the call, and between `thread_block()` returning and the `0x7F`
+   store. An empty `0x7F` only means there is no evidence of reaching the
+   re-lock path. Only after excluding faults or resets in both windows can the
+   call be judged non-returning and the stop narrowed inside
+   `lck_mtx_sleep_deadline()`; before that, the stop may also be a fault or
+   reset in either window. Likewise, exp-22's "stuck inside SLEEPNOTIFYTO" is
+   promoted to a direct page reading only after that exclusion.
+4. Run plan slot ownership: `0x6C..0x70` belongs to exp-19 order 24 root-mount
+   probe, not exp-20; `0x71` belongs to exp-20; `0x72..0x73` to exp-21;
+   `0x74..0x7A` to exp-22; `0x7B..0x7F` to exp-23.
+5. Run plan baseline alternative range is `0xF3D8..0xF400`, not
+   `0xF3D8..0xF3F8`; the latter stops at the `0x7F` start address.
+6. Run plan S2 row deletes "or re-lock"; all listed S2 stops are scoped before
+   `0x7F`, and an empty `0x7F` cannot prove entry into the re-lock branch.
+7. The BOUND run plan commit and push times are separate: commit `8c70635` at
+   `08:09:10Z`; push of `8c70635` at `08:09:15Z`. The run plan was added as a
+   new file in `8c70635` (parent `e150207` had no such path), not updated in
+   place. The pre-boot `07:56:00Z` phrase "Run plan updated in place" is
+   corrected accordingly.

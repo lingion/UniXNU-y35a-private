@@ -15,11 +15,15 @@ package `47773891891`，head `e150207`，29 补丁。BOUND 计划在 boot 前以
 `0x7B` 落，`0x7C..0x7F` 全空（S2）；`0x74..0x76` 落，`0x77..0x7A` 空。
 两页差 12 字节，无 panic 文本。
 
-判读：线程进入 `IORecursiveLockSleepDeadline()`，在调用
-`lck_mtx_sleep_deadline()` 前落 `0x7B`，此后没有返回。`0x7F` 在
-`thread_block()` 返回之后，为空，排除“已唤醒但卡在重新加锁”。停点只剩
-`lck_mtx_sleep_deadline()` 内部的 `assert_wait_deadline`、`lck_mtx_unlock`
-或 `thread_block()`。exp-22 的“停在 `SLEEPNOTIFYTO` 内部”升级为页面直读。
+判读：页面证明代码到达 `IORecursiveLockSleepDeadline()` 内、调用
+`lck_mtx_sleep_deadline()` 前的 `0x7B` store，且没有返回证据。页面本身
+不能证明 `lck_mtx_sleep_deadline()` 已调用或一定未返回；未观测窗口是
+`0x7B` store 到调用之间，以及 `thread_block()` 返回到 `0x7F` store 之间。
+`0x7F` 在 `thread_block()` 返回之后，为空只说明没有到达重新加锁路径的
+证据。只有在排除上述两段内的异常或复位后，才能判定调用未返回，并把停点
+收窄到 `lck_mtx_sleep_deadline()` 内部的 `assert_wait_deadline`、
+`lck_mtx_unlock` 或 `thread_block()`。在排除之前，停点也可能是上述窗口内的
+异常或复位。届时 exp-22 的“停在 `SLEEPNOTIFYTO` 内部”才可升级为页面直读。
 
 时间：boot 08:11:10Z，USB 缺席窗口约 33 s，候选页 08:15:46Z 一次抓到。
 

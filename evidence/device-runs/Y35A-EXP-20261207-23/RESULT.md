@@ -1,4 +1,4 @@
-# Y35A-EXP-20261207-23 — 线程没有从有界睡眠返回
+# Y35A-EXP-20261207-23 — S2：有界睡眠没有返回证据
 
 Status: `CONFIRMED`（单次 boot，仅限本页证据）。读数合法，一次设备运行已用完。
 
@@ -6,16 +6,20 @@ Status: `CONFIRMED`（单次 boot，仅限本页证据）。读数合法，一�
 
 落值集合是 `0x7B` 落、`0x7C..0x7F` 全空。按 RUN-PLAN 判读表，这是 **S2**：
 
-- 线程已经进入 `IORecursiveLockSleepDeadline()`，执行到清零 `count`/`thread`
-  之后、调用 `lck_mtx_sleep_deadline()` 之前；
-- `lck_mtx_sleep_deadline()` 没有返回，因此 `0x7C`、`0x7D`、`0x7E` 全空；
-- `thread_block()` 也没有返回，因此 `lck_mtx_sleep_deadline()` 内 `0x7F` 空。
+- 页面证明代码到达 `0x7B` store（位于 `IORecursiveLockSleepDeadline()` 内、
+  调用 `lck_mtx_sleep_deadline()` 之前），且没有返回证据；
+- `0x7C`、`0x7D`、`0x7E`、`0x7F` 全空，页面没有保留返回落值；
+- 页面本身不能证明 `lck_mtx_sleep_deadline()` 已被调用，也不能证明它一定
+  没有返回。未观测窗口有两个：`0x7B` store 到 `lck_mtx_sleep_deadline()`
+  调用之间，以及 `thread_block()` 返回到 `0x7F` store 之间；这两段内的
+  异常或复位没有被页面排除。
 
-exp-22 的“卡在 `SLEEPNOTIFYTO` 内部”现在是页面直读，不再是页面加反汇编的
-联合推断。可能的停点只剩 `assert_wait_deadline` 之前的准备段、
-`lck_mtx_unlock`、`thread_block()` 本身，以及唤醒后尚未执行的
-`0x7F` store 之前的极短窗口；后两者都是“被阻塞或未被唤醒”，不是重新加锁
-竞争，因为 `0x7F` 在重新加锁分支之前。
+只有在排除上述两个未观测窗口后，才能判定 `lck_mtx_sleep_deadline()` 未返回，
+并把停点收窄到 `assert_wait_deadline` 之前的准备段、`lck_mtx_unlock` 或
+`thread_block()`。在排除之前，停点也可能是上述窗口内的异常或复位。
+`0x7F` 空只说明没有到达重新加锁路径的证据，不单独证明线程已被唤醒或卡在
+重新加锁。在同样排除未观测窗口后，exp-22 的“卡在 `SLEEPNOTIFYTO` 内部”
+才从页面加反汇编的联合推断升级为页面直读。
 
 ## 页面
 
@@ -25,10 +29,11 @@ exp-22 的“卡在 `SLEEPNOTIFYTO` 内部”现在是页面直读，不再是�
 - candidate 69,632 B
   `9b5b12d7cf8d4a3a5bfec20f521426cc022972def2ee6a80c873a38101d0117b`
 - 两页差异 12 字节：
-  - `0x10A..0x10B`：`a058 -> 2027`（页内 u32 字段从
-    `0xfffffff058a01000` 变为 `0xfffffff027201000`，即启动时
-    `gPanicBase` 低位；低位字节 `0x10B` 从 88 变为 57）
-  - `0x110`：`a0 -> e0`（同字段的 u64 高位体现，`_arm_init` 由
+  - `0x10A..0x10B`：`a058 -> 2027`（`0x108` 是页内 u64 字段，从
+    `0xfffffff058a01000` 变为 `0xfffffff027201000`；`0x10A..0x10B` 是它的
+    bits 16..31，字节 `0x10B` 从 `0x58` 变为 `0x27`，十进制 88 -> 39）
+  - `0x110`：`a0 -> e0`（独立字段 `rec[2] = __builtin_return_address(0)`，
+    即 `_arm_init`；不是 `0x108` 的 u64 尾部或高位。`_arm_init` 由
     `0xfffffff0072401a0` 变为 `0xfffffff0072401e0`）
   - `0xF3D8`：`00 -> 7b`（新槽 `0x7B`）
   - `0x10008..0x1000F`：`5a38a38898c8b11c -> 541582714d13ffe6`
@@ -94,10 +99,15 @@ boot 本身；已原样记录在 transcript。
 ## 限制
 
 - 单次 boot，没有重复。S2 是否每次都出现，本轮没有验证。
-- 页面只能证明 `lck_mtx_sleep_deadline()` 未返回，无法区分停点在其内部的
-  `assert_wait_deadline`、`lck_mtx_unlock` 还是 `thread_block()`。
-- `0x7F` 位于 `thread_block()` 返回之后，所以 `0x7F` 空排除“已唤醒但卡在
-  重新加锁”；本轮没有证据表明 1 秒 deadline 触发了任何唤醒。
+- 页面只证明 `0x7B` 落值、没有返回证据；它不能单独证明
+  `lck_mtx_sleep_deadline()` 已被调用，也不能单独证明它未返回。未观测窗口是
+  `0x7B` store 到调用之间，以及 `thread_block()` 返回到 `0x7F` store 之间。
+  排除这两段内的异常或复位后，才能把停点收窄到 `assert_wait_deadline`、
+  `lck_mtx_unlock` 或 `thread_block()`；在排除之前，停点也可能是上述窗口内
+  的异常或复位。
+- `0x7F` 位于 `thread_block()` 返回之后、重新加锁分支之前，所以 `0x7F` 空
+  只说明没有到达重新加锁路径的证据，不单独证明“已唤醒但卡在重新加锁”或
+  “从未被唤醒”；本轮没有证据表明 1 秒 deadline 触发了任何唤醒。
 - 约 33 s 是 USB 重新枚举窗口，不是精确复位时刻；本轮不判定是看门狗还是
   固件复位。
 - 本实验的 store 是 HACK(Y35A-PHASE-A) 插桩，不改变语义，但仍需在 Phase B
