@@ -6185,3 +6185,52 @@ attribution. Independent adjudication: PASS-WITH-CAVEATS
    new file in `8c70635` (parent `e150207` had no such path), not updated in
    place. The pre-boot `07:56:00Z` phrase "Run plan updated in place" is
    corrected accordingly.
+
+## 2026-12-07T12:05:00Z — exp-24 patch order 29: first version rejected, second version verified offline
+
+Fact: native run `47808428307` (head `412de8c`, patch
+`native-y35a-timer-wait-probe-v1.patch` order 29 SHA-256 `d12ebcd6…`) failed at
+step "Run native build" with `git apply 29-native-y35a-timer-wait-probe-v1.patch
+--check failed: error: patch failed: osfmk/kern/locks.c:79`. The earlier dispatch
+`47808214122` was built from `main` head `2b272f9`, not this branch, and was
+cancelled; it is not evidence about the patch.
+
+Root cause: the first patch version was generated against a clean upstream
+`494ffe1` tree. Its first hunk context ended on `#include <sys/kdebug.h>` plus a
+blank line. Patch order 28 inserts 25 lines immediately after that include, so by
+the time order 29 is applied the file no longer has that exact context window;
+`git apply` anchors strictly and rejected it. The other 29 patches apply in
+manifest order, so the sequence assumption was correct and only order 29 context
+was wrong.
+
+Fix: regenerate order 29 against the tree that already has orders 0..28 applied.
+The new first hunk ends after order 28's own `#endif` and reuses order 28's
+`extern` declarations (it does not re-declare them). The `0x80/0x81/0x82` marker
+slots, `0x88..0x8F` value slots and the unguarded `0x86` tick counter plus
+`0x8E` timestamp are unchanged. Slot-to-address mapping is unchanged:
+`0x80 -> gPanicBase+0xF400` through `0x8F -> gPanicBase+0xF478`, all inside the
+69,632-byte page. New SHA-256 `8058fa29f042cc11ecf3a6f00251be504c1ba8b51c32d2ce
+76ae09b532a8e419`. Manifest `source_provenance_sha256` recomputed to
+`9cb4fe29364492db5def8c2336f90c2ace4208005e7dce1d472eb3993d284b8b`.
+
+Offline verification, same command form as the build script
+(`git -C <staged-tree> apply --binary [--check] <patch>`): a fresh `494ffe1`
+tree accepted all 30 patches in manifest order, orders 0..28 first and order 29
+last. `rg` on the resulting tree shows `0x80, 0x88, 0x89, 0x8F` before
+`assert_wait_deadline`, `0x81, 0x8A, 0x8B, 0x8C, 0x8D` after it, order 28's
+`Y35A_MTX_SLEEP_MARK(0x7F)` still in place, `0x82` after the unlock/sleep branch,
+and `Y35A_RTC_TICK();` plus `Y35A_RTC_SLOT(0x8E, …)` as the first stores in
+`rtclock_intr`. `audit_native_source_pins.py` reports
+`source-bound-verified`. `pytest tests/test_native_source_pin_audit.py
+tests/test_ci_native_build_gate.py -q` reports 10 passed.
+
+Method: a patch that inserts into a region another patch in the same chain
+already modifies must be generated against the post-chain tree, not against
+upstream. The clean-tree `git apply --check` that passed before the dispatch only
+proves independence from upstream, not compatibility with the chain. Verified
+locally by replaying the full chain in CI's exact invocation form before the
+second dispatch.
+
+Local disk: `exp24-scratch` intermediate trees moved to
+`/Volumes/Mobile/UniXNU-build/scratch-archive/`; Xcode untouched on
+`/Applications/Xcode.app`; no local build performed.

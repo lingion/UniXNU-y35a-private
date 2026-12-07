@@ -241,7 +241,7 @@
       "order": 29,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-timer-wait-probe-v1.patch",
-      "sha256": "d12ebcd675a721baebc81784ff84da27cc0d2d6c63866ac70c2791a70027a5e6"
+      "sha256": "8058fa29f042cc11ecf3a6f00251be504c1ba8b51c32d2ce76ae09b532a8e419"
     }
   ],
   "schema": 1,

@@ -27,7 +27,7 @@ boot 到重新枚举约 33 s。
 
 ## 下一步：exp-24 定时器中断探针
 
-order 29 `native-y35a-timer-wait-probe-v1.patch`（SHA-256 `d12ebcd6…`）已加入
+order 29 `native-y35a-timer-wait-probe-v1.patch`（SHA-256 `8058fa29…`）已加入
 fallback-v3。标记槽 `0x80` 进入 `lck_mtx_sleep_deadline`、`0x81`
 `assert_wait_deadline` 返回、`0x82` 解锁/睡眠分支之后；值槽 `0x88` 入口
 `mach_absolute_time`、`0x89` deadline、`0x8A` assert 返回值、`0x8B/0x8C/0x8D`

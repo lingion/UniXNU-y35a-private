@@ -426,7 +426,7 @@
       "order": 29,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-timer-wait-probe-v1.patch",
-      "sha256": "d12ebcd675a721baebc81784ff84da27cc0d2d6c63866ac70c2791a70027a5e6"
+      "sha256": "8058fa29f042cc11ecf3a6f00251be504c1ba8b51c32d2ce76ae09b532a8e419"
     }
   ],
   "prelink_abi": {
@@ -440,7 +440,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "221e84f0e84df48fa490f0e090f7c3da350c3201aa2278b523465c318fd87d28",
+  "source_provenance_sha256": "9cb4fe29364492db5def8c2336f90c2ace4208005e7dce1d472eb3993d284b8b",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
