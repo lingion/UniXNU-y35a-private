@@ -1793,3 +1793,25 @@
 - 触发条件：`fastboot boot` 返回 OKAY 之后判断设备是否回来。
 - 漏检环节：boot 后 2 秒就判定“设备消失”，实际 lk2nd 需要 20-40 秒。
 - 修正动作：固定轮询窗口 3 分钟、间隔 2 秒；首次失败不记为结论。
+
+## 2026-12-07 package 派发的同 SHA 门禁要求 native 先跑在分支顶端
+
+现象：native run `47824961424` 在 `0ba7658` 构建成功，但随后
+`gh workflow run y35a-ci-package.yml --ref 0ba76583…` 返回
+`HTTP 422: No ref found`。GitHub Actions 的 `workflow_dispatch` 只接受分支或
+标签作为 `--ref`，不接受任意提交号。
+
+后果：如果改用 `--ref codex/unixnu-ci-package-v2` 并传
+`native_head_sha=0ba7658`，`y35a-ci-package.yml:623-629` 的比较
+`inputs.native_head_sha != github.sha` 会命中，因为此时 `github.sha` 已经是
+分支顶端（本轮是 `a10ea03`，只多了脚本与 LOG 提交）。这是有意的防串构建门禁，
+不是可以绕过的噪音。
+
+正确顺序：确定镜像内容的那次提交必须是分支顶端，或者顶端到该提交之间只允许有
+不影响构建输入的提交、并且仍然要在顶端重新跑一次 native，让
+`native_head_sha == github.sha`。本轮采用后者：在 `a10ea03` 重新派发 native，
+并用 `git diff --stat 0ba7658 a10ea03 -- ci/ patches/ scripts/ .github/` 为空
+证明两次 native 的构建输入完全相同，因此内核字节一致。
+
+规则：以后 exp 轮次把 boot/capture/analyze 脚本与 BOUND 运行计划一次性提交到
+同一个提交，使该提交成为分支顶端，再派 native，再派 package，避免多跑一轮 CI。
