@@ -1,0 +1,17 @@
+    0.24s image /Volumes/Mobile/UniXNU-build/artifacts/47732883750/boot3.img size=56094720 sha256=69a0963bb85017b7f20d9c73a62f17bd758e3ad91b6588714e8ae787c61f5fe5
+    0.24s lock created /Users/lingion_k/unixnu-ci-package-worktree/.device.lock
+    0.83s device opened (pre-boot)
+    0.83s getvar:product -> OKAY b'lk2nd-msm8916' []
+    0.84s getvar:version -> OKAY b'0.5' []
+    0.84s getvar:unlocked -> OKAY b'yes' []
+    0.84s getvar:secure -> OKAY b'no' []
+    0.85s getvar:max-download-size -> OKAY b'\t0x10000000' []
+    0.85s getvar:serialno -> OKAY b'efff9d92' []
+    0.85s oem y35a layout -> OKAY b'' ['Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000']
+    0.89s oem help -> OKAY b'' ['Available commands:', '- upload', '- download:', '- getvar:', '- oem help', '- reboot-bootloader', '- reboot', '- continue', '- boot', '- erase:', '- flash:', '- oem ramoops raw', '- oem ramoops regions', '- oem ramoops console', '- oem ramoops dump', '- oem debug spmi-regulators', '- oem debug readb', '- oem debug writeb', '- oem debug readhw', '- oem debug writehw', '- oem debug readl', '- oem debug writel', '- oem debug readq', '- oem debug writeq', '- oem debug readpmic', '- oem debug writepmic', '- oem y35a panic', '- oem y35a layout', '- oem debug cpuid', '- oem dtb', '- oem screenshot', '- oem log', '- oem reboot-edl', '- oem hash', '- fetch:', '- oem read-partition', '- oem parsed-tags', '- oem parsed-cmdline']
+    0.90s baseline oem y35a panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+    0.90s baseline get_staged -> OKAY [] size=69632
+    0.91s baseline page sha256=7dadefba01732929f6d6919d6c5055ca3f69e54114f57d045a5979f7efab0fc8
+    0.91s baseline accepted
+    2.68s download -> OKAY b'' elapsed_s=1.8
+    2.71s boot -> OKAY b'' elapsed_s=0.0

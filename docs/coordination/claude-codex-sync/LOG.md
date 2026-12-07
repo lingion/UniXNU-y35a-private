@@ -5810,3 +5810,74 @@ succeed on this platform is still unproven.
 
 `device_run_allowed` is back to `false`; `.device.lock` was created at
 `2026-12-07T00:31:31Z` for this run only and removed at `2026-12-07T00:46:45Z`.
+
+## 2026-12-07T02:12:59Z — exp-21: the gIOBSD wait still has not returned
+
+Facts. Added patch order 26
+`patches/xnu/native-y35a-giobsd-return-probe-v1.patch` (SHA-256
+`d1b9394d1f23a9de888ec9d44e5a7cc92a5182f3f92d8d475934fa3f7af3e09b`). It writes a
+fresh reach slot `0x73` right after the existing `0x71`, splits
+`if ((service = waitForMatchingService(...)))` into an assignment plus
+`Y35A_RMARK(0x72)`, and leaves the 30 s `#else` branch byte-identical.
+Provenance file SHA-256 `72b68e356ab9b2c459b7e6a5bdc21125f2651dd1de8770caed1b23fc2df22de9`.
+
+Binding. native run `47731995603`, package run `47732883750`, both on head
+`123484141b751ec0e9b85596950dc5693e0d33d4`. `boot3.img` 56,094,720 B
+`69a0963bb85017b7f20d9c73a62f17bd758e3ad91b6588714e8ae787c61f5fe5`;
+`kernel.macho` 12,859,592 B
+`89e4f2622d315dceda9d90d98b0a83c562f9c34510ba6c605ebbe96b5906e004`;
+`KERNEL_PREFIX` `89e4f2622d315dce`. The kernel inside `boot3.img` at offset
+57,952 is byte-identical to the packaged `kernel.macho`. Artifacts at
+`/Volumes/Mobile/UniXNU-build/artifacts/47732883750/`.
+
+G0 passed on serial `efff9d92`, `lk2nd-msm8916`, unlocked, secure no.
+Baseline page 69,632 B
+`7dadefba01732929f6d6919d6c5055ca3f69e54114f57d045a5979f7efab0fc8`, byte-equal
+to the exp-20 candidate page.
+
+One boot, no retry. Candidate page 69,632 B
+`f29738396d4c99ed6f578bb89409f28cb97b652a4860920fbe5b2b3710d6ae18`. Compared
+with the exp-20 candidate page the whole 69,632 B differs in exactly three runs
+totalling 11 bytes: `0x10A..0x10B` (gPanicBase low bits), `0xF398` (the `0x73`
+store), and `0x10008..0x1000F` (kernel prefix `f6b6243ebb9cead3` to
+`89e4f2622d315dce`).
+
+Slots. `0x65`, `0x6C`, `0x71`, `0x73` are set to their own index. `0x72`,
+`0x6D`, `0x6E`, `0x6F`, `0x70`, `0x66`, `0x67`, `0x68` remain zero. Cross-check
+slots `0x20`, `0x41..0x4C`, `0x50..0x52`, `0x55`, `0x58..0x5A` unchanged. No
+`panic(`, no `Kernel data abort`, no `!BSD` text.
+
+Timing. `boot` returned OKAY at 2.71 s in the run script, about
+`2026-12-07T02:13:01.7Z`; the device re-enumerated 28.74 s into a separate
+capture process, about `2026-12-07T02:13:37.0Z`. So the whole 35.3 s window
+passed with `0x72` empty.
+
+Reading. With a 1 s bound in the binary, a returned call would have written
+`0x72` before any later block. It stayed empty for 35 s, so the stop is inside
+`IOService::waitForMatchingService()` before its return: `LOCKWRITENOTIFY()`,
+`copyExistingServices()`, `setNotification()`, `SLEEPNOTIFYTO()`, or
+`notify->remove()`/`wait()` after `UNLOCKNOTIFY()`, or a watchdog reset before
+the return. This also removes the "1 s bound is too short" direction, because
+the reset came about 35 s after boot, not 1 s.
+
+Harness defect. After printing `boot -> OKAY` the run script called
+`Device.dispose_resources()`, which this pyusb build does not provide, so it
+ended with `AttributeError`. The `boot` command had already been sent and the
+separate capture process worked normally; the defect is recorded in
+`exp21-run-transcript.txt`, and the next script avoids that call.
+
+Evidence at `evidence/device-runs/Y35A-EXP-20261207-21/`. `device_run_allowed`
+is back to `false`; `.device.lock` was created at `2026-12-07T02:12:59Z` and
+removed at `2026-12-07T02:13:37Z`.
+
+## 2026-12-07T02:14:00Z — SUPERSEDES the exp-20 placement of notify->remove()
+
+The exp-20 round recorded the candidate list as including "a return followed by
+a block in `notify->remove()`", i.e. placing `notify->remove()` after the
+function return. Independent adjudication of exp-20 (PASS-WITH-CAVEATS) checked
+`IOService.cpp` 4959-5002 and the disassembly at `0xfffffff0076249c8`:
+`UNLOCKNOTIFY()` and `notify->remove()` both run inside
+`IOService::waitForMatchingService()`, before its `return result`. The exp-20
+candidate set is therefore corrected to "inside the call, including
+`notify->remove()` and the `wait()` in `_IOServiceNotifier::remove()`".
+The exp-21 run plan already lists that candidate and is the governing reading.
