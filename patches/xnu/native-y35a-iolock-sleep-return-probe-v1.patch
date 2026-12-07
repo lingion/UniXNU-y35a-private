@@ -1,0 +1,106 @@
+--- a/iokit/Kernel/IOLocks.cpp
++++ b/iokit/Kernel/IOLocks.cpp
+@@ -34,6 +34,39 @@
+ 
+ #include <IOKit/IOLocksPrivate.h>
+ 
++/*
++ * Y35A Phase A IOLocks sleep-return probe. Same thread-bound store as the
++ * waitForMatchingService inner probe: the target thread is armed around the
++ * single one-second IOFindBSDRoot wait, so earlier IOSecureBSDRoot and
++ * IOWorkLoop deadline sleeps cannot prefill these slots. Stores only, no
++ * return-value, lock, allocation or sleep changes.
++ * HACK(Y35A-PHASE-A): instrumentation only.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && defined(CONFIG_EMBEDDED) && CONFIG_EMBEDDED && !defined(__ARM_16K_PG__)
++#include <pexpert/pexpert.h>
++extern "C" {
++extern volatile uint32_t y35a_wait_probe_armed;
++extern volatile uint64_t y35a_wait_probe_thread;
++volatile uint32_t y35a_iolock_sleep_active = 0;
++}
++#define Y35A_IOLOCK_MARK(v) do { \
++	if (y35a_wait_probe_armed != 0 && \
++	    (uint64_t)(uintptr_t)IOThreadSelf() == y35a_wait_probe_thread && \
++	    gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (v); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#define Y35A_IOLOCK_SET_ACTIVE(on) do { \
++	if ((uint64_t)(uintptr_t)IOThreadSelf() == y35a_wait_probe_thread) { \
++		y35a_iolock_sleep_active = (on); \
++	} \
++} while (0)
++#else
++#define Y35A_IOLOCK_MARK(v) do { } while (0)
++#define Y35A_IOLOCK_SET_ACTIVE(on) do { } while (0)
++#endif
++
+ extern "C" {
+ #include <kern/locks.h>
+ 
+@@ -274,15 +307,21 @@ IORecursiveLockSleepDeadline( IORecursiveLock * _lock, void *event,
+ 
+ 	lock->count = 0;
+ 	lock->thread = 0;
++	Y35A_IOLOCK_MARK(0x7B);
++	Y35A_IOLOCK_SET_ACTIVE(1);
+ 	res = lck_mtx_sleep_deadline(&lock->mutex, LCK_SLEEP_PROMOTED_PRI, (event_t) event,
+ 	    (wait_interrupt_t) interType, __OSAbsoluteTime(deadline));
++	Y35A_IOLOCK_MARK(0x7C);
+ 
+ 	// Must re-establish the recursive lock no matter why we woke up
+ 	// otherwise we would potentially leave the return path corrupted.
+ 	assert(lock->thread == 0);
+ 	assert(lock->count == 0);
++	Y35A_IOLOCK_MARK(0x7D);
+ 	lock->thread = IOThreadSelf();
+ 	lock->count = count;
++	Y35A_IOLOCK_SET_ACTIVE(0);
++	Y35A_IOLOCK_MARK(0x7E);
+ 	return res;
+ }
+ 
+--- a/osfmk/kern/locks.c
++++ b/osfmk/kern/locks.c
+@@ -79,6 +79,31 @@
+ 
+ #include <sys/kdebug.h>
+ 
++/*
++ * Y35A Phase A mutex sleep-return probe. Y35A_MTX_SLEEP_MARK(0x7F) fires only
++ * after thread_block() returns and before the shared spin/sleep re-lock
++ * branch, and only for the thread armed around the IOFindBSDRoot one-second
++ * wait. Stores only; no lock, allocation or sleep change.
++ * HACK(Y35A-PHASE-A): instrumentation only.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && defined(CONFIG_EMBEDDED) && CONFIG_EMBEDDED && !defined(__ARM_16K_PG__)
++#include <pexpert/pexpert.h>
++extern volatile uint32_t y35a_wait_probe_armed;
++extern volatile uint64_t y35a_wait_probe_thread;
++extern volatile uint32_t y35a_iolock_sleep_active;
++#define Y35A_MTX_SLEEP_MARK(v) do { \
++	if (y35a_wait_probe_armed != 0 && \
++	    y35a_iolock_sleep_active != 0 && \
++	    (uint64_t)(uintptr_t)current_thread() == y35a_wait_probe_thread && \
++	    gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (v); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_MTX_SLEEP_MARK(v) do { } while (0)
++#endif
++
+ #define LCK_MTX_SLEEP_CODE              0
+ #define LCK_MTX_SLEEP_DEADLINE_CODE     1
+ #define LCK_MTX_LCK_WAIT_CODE           2
+@@ -954,6 +979,7 @@ lck_mtx_sleep_deadline(
+ 	if (res == THREAD_WAITING) {
+ 		lck_mtx_unlock(lck);
+ 		res = thread_block(THREAD_CONTINUE_NULL);
++		Y35A_MTX_SLEEP_MARK(0x7F);
+ 		if (!(lck_sleep_action & LCK_SLEEP_UNLOCK)) {
+ 			if ((lck_sleep_action & LCK_SLEEP_SPIN)) {
+ 				lck_mtx_lock_spin(lck);

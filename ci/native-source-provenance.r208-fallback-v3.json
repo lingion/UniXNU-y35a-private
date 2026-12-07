@@ -230,6 +230,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-giobsd-wait-inner-probe-v1.patch",
       "sha256": "66d5105d50e47c4c49194add64e00e79a2f661309649e47a9e4cbcf9098e3398"
+    },
+    {
+      "order": 28,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-iolock-sleep-return-probe-v1.patch",
+      "sha256": "0fa886ca928474561d0a6e5154e86fd2c3ceaf701c16b238adead1cb822851f0"
     }
   ],
   "schema": 1,
