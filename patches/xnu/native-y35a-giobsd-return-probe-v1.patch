@@ -1,0 +1,17 @@
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -616,10 +616,13 @@
+ 	assert(matching);
+ 	matching->setObject(gIOResourceMatchedKey, gIOBSDKey);
+ 	Y35A_RMARK(0x71);
++	Y35A_RMARK(0x73);
+ 
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+ 	/* HACK(Y35A-PHASE-A): bounded to 1 s because this platform publishes no gIOResources/gIOBSD provider; replace when a real provider exists. */
+-	if ((service = IOService::waitForMatchingService(matching, 1ULL * kSecondScale))) {
++	service = IOService::waitForMatchingService(matching, 1ULL * kSecondScale);
++	Y35A_RMARK(0x72);
++	if (service) {
+ #else
+ 	if ((service = IOService::waitForMatchingService(matching, 30ULL * kSecondScale))) {
+ #endif

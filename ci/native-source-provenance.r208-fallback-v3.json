@@ -218,6 +218,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-giobsd-wait-bound-v1.patch",
       "sha256": "907f5c0c679358f443a9397db7a87c3a5aed8808f3eb534b9dfc2d377788536f"
+    },
+    {
+      "order": 26,
+      "path": "patches/xnu/native-y35a-giobsd-return-probe-v1.patch",
+      "target_tree": "xnu-source",
+      "sha256": "d1b9394d1f23a9de888ec9d44e5a7cc92a5182f3f92d8d475934fa3f7af3e09b"
     }
   ],
   "schema": 1,
