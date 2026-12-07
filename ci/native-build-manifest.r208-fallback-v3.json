@@ -409,6 +409,12 @@
       "path": "patches/xnu/native-y35a-giobsd-return-probe-v1.patch",
       "target_tree": "xnu-source",
       "sha256": "d1b9394d1f23a9de888ec9d44e5a7cc92a5182f3f92d8d475934fa3f7af3e09b"
+    },
+    {
+      "order": 27,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-giobsd-wait-inner-probe-v1.patch",
+      "sha256": "66d5105d50e47c4c49194add64e00e79a2f661309649e47a9e4cbcf9098e3398"
     }
   ],
   "prelink_abi": {
@@ -422,7 +428,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "72b68e356ab9b2c459b7e6a5bdc21125f2651dd1de8770caed1b23fc2df22de9",
+  "source_provenance_sha256": "4a63f5b9a36e7974327280dac538fa06157bf094977ce93b587c9b74f76cc304",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

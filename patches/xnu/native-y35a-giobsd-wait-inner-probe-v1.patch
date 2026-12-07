@@ -1,0 +1,115 @@
+--- a/iokit/Kernel/IOService.cpp
++++ b/iokit/Kernel/IOService.cpp
+@@ -61,6 +61,31 @@
+ #include <string.h>
+ 
+ #include <machine/pal_routines.h>
++
++/*
++ * Y35A Phase A inner-wait probe: one 8-byte store at each step of
++ * waitForMatchingService() and _IOServiceNotifier::remove(). The caller arms
++ * the probe for its own thread, so earlier waitForService() callers cannot
++ * prefill these slots. Stores only; no return value, lock, or sleep changes.
++ * HACK(Y35A-PHASE-A): instrumentation only.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && defined(CONFIG_EMBEDDED) && CONFIG_EMBEDDED && !defined(__ARM_16K_PG__)
++#include <pexpert/pexpert.h>
++extern "C" {
++volatile uint32_t y35a_wait_probe_armed = 0;
++volatile uint64_t y35a_wait_probe_thread = 0;
++}
++#define Y35A_WMARK(v) do { \
++	if (y35a_wait_probe_armed != 0 && \
++	    (uint64_t)(uintptr_t)IOThreadSelf() == y35a_wait_probe_thread && \
++	    gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (v); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_WMARK(v) do { } while (0)
++#endif
+ 
+ #define LOG kprintf
+ //#define LOG IOLog
+@@ -4972,15 +4997,18 @@
+ 	result = NULL;
+ 
+ 	LOCKWRITENOTIFY();
++	Y35A_WMARK(0x74);
+ 	do{
+ 		result = (IOService *) copyExistingServices( matching,
+ 		    kIOServiceMatchedState, kIONotifyOnce );
++		Y35A_WMARK(0x75);
+ 		if (result) {
+ 			break;
+ 		}
+ 		notify = IOService::setNotification( gIOMatchedNotification, matching,
+ 		    &IOService::syncNotificationHandler, (void *) 0,
+ 		    &result, priority );
++		Y35A_WMARK(0x76);
+ 		if (!notify) {
+ 			break;
+ 		}
+@@ -4989,12 +5017,14 @@
+ 			nanoseconds_to_absolutetime(timeout, &deadline);
+ 			clock_absolutetime_interval_to_deadline(deadline, &deadline);
+ 			SLEEPNOTIFYTO(&result, deadline);
++			Y35A_WMARK(0x77);
+ 		} else {
+ 			SLEEPNOTIFY(&result);
+ 		}
+ 	}while (false);
+ 
+ 	UNLOCKNOTIFY();
++	Y35A_WMARK(0x78);
+ 
+ 	if (notify) {
+ 		notify->remove(); // dequeues
+@@ -5277,6 +5307,7 @@
+ _IOServiceNotifier::remove()
+ {
+ 	LOCKWRITENOTIFY();
++	Y35A_WMARK(0x79);
+ 
+ 	if (whence) {
+ 		whence->removeObject((OSObject *) this );
+@@ -5290,6 +5321,7 @@
+ 	state &= ~kIOServiceNotifyEnable;
+ 
+ 	wait();
++	Y35A_WMARK(0x7A);
+ 
+ 	UNLOCKNOTIFY();
+ 
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -578,6 +578,13 @@
+ } while (0)
+ #else
+ #define Y35A_RMARK(v) do { } while (0)
++#endif
++
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && defined(CONFIG_EMBEDDED) && CONFIG_EMBEDDED && !defined(__ARM_16K_PG__)
++extern "C" {
++extern volatile uint32_t y35a_wait_probe_armed;
++extern volatile uint64_t y35a_wait_probe_thread;
++}
+ #endif
+ 
+ kern_return_t
+@@ -620,7 +627,14 @@
+ 
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+ 	/* HACK(Y35A-PHASE-A): bounded to 1 s because this platform publishes no gIOResources/gIOBSD provider; replace when a real provider exists. */
++#if defined(CONFIG_EMBEDDED) && CONFIG_EMBEDDED
++	y35a_wait_probe_thread = (uint64_t)(uintptr_t)IOThreadSelf();
++	y35a_wait_probe_armed = 1;
++#endif
+ 	service = IOService::waitForMatchingService(matching, 1ULL * kSecondScale);
++#if defined(CONFIG_EMBEDDED) && CONFIG_EMBEDDED
++	y35a_wait_probe_armed = 0;
++#endif
+ 	Y35A_RMARK(0x72);
+ 	if (service) {
+ #else

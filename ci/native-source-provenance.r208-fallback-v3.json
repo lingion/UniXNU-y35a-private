@@ -224,6 +224,12 @@
       "path": "patches/xnu/native-y35a-giobsd-return-probe-v1.patch",
       "target_tree": "xnu-source",
       "sha256": "d1b9394d1f23a9de888ec9d44e5a7cc92a5182f3f92d8d475934fa3f7af3e09b"
+    },
+    {
+      "order": 27,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-giobsd-wait-inner-probe-v1.patch",
+      "sha256": "66d5105d50e47c4c49194add64e00e79a2f661309649e47a9e4cbcf9098e3398"
     }
   ],
   "schema": 1,
