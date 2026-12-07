@@ -14,13 +14,13 @@ package `47745355488`，head `cbb0c27`，28 补丁。基线页 `f2973839`（exp-
 候选页），候选页 `872c097e`。`0x74`、`0x75`、`0x76` 落，`0x77..0x7A` 全空；
 `0x71`/`0x73` 落，`0x72` 空，`0x6D` 空。两页差 12 字节，无 panic 文本。
 
-判读（R4）：通知锁已获得，`copyExistingServices()` 返回空，
-`setNotification()` 返回非空，`SLEEPNOTIFYTO()` 没有返回。反汇编显示 `0x77`
-的 store 在 `_IORecursiveLockSleepDeadline` 的 `bl` 返回之后，线程停在
-`lck_mtx_sleep_deadline` 内部，1 秒 deadline 没有唤醒它。
-`_IORecursiveLockUnlock` 无睡眠路径。
+判读（R4）：通知锁已获得，`copyExistingServices()` 返回空，`setNotification()`
+返回，存储序列停在 `0x77` 之前。页面单独只到 R4 两义；“返回非空且停在
+`SLEEPNOTIFYTO`”是页面加反汇编的联合推断（`_IORecursiveLockUnlock` 无睡眠
+路径）。`0x77` 的 store 在 `0xfffffff007624bb4`，位于 `bl` 返回之后。
 
-时间：boot 04:08:18Z，重新枚举 04:08:52Z，约 34 s，首次有明确复位时间戳。
+时间：boot 04:08:18Z，重新枚举 04:08:52Z，约 34 s，是首次有独立 usb-watch
+双时间点，不是精确复位时刻。
 
 ## 下一动作
 

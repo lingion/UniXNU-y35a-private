@@ -28,7 +28,7 @@
 | 19 | `76f5f465` | `0x65`/`0x6C` 落、`0x6D` 空；30 秒 gIOBSD 等待 |
 | 20 | `f6b6243e` | 1 秒上限下 `0x71` 落、`0x6D` 仍空 |
 | 21 | `89e4f262` | `0x73`/`0x71` 落、`0x72` 空；等待函数在 35 s 内未返回 |
-| 22 | `5a38a388` | `0x74..0x76` 落、`0x77..0x7A` 空；停在 `lck_mtx_sleep_deadline`，34 s 复位 |
+| 22 | `5a38a388` | `0x74..0x76` 落、`0x77..0x7A` 空；停在 `0x77` 之前，34 s 后重新枚举 |
 
 ## 长期约束
 
@@ -46,11 +46,10 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 `IOFindBSDRoot()` 的 `gIOResources`/`gIOBSD` 匹配等待在 1 秒上限下仍未返回。
 exp-22 证明通知锁已获得、`copyExistingServices()` 返回空、`setNotification()`
-返回非空，停点在 `SLEEPNOTIFYTO()` 内部，即
-`IORecursiveLockSleepDeadline` 的 `lck_mtx_sleep_deadline`，1 秒 deadline
-没有唤醒线程。下一步验证定时唤醒本身是否工作。
+返回，存储序列停在 `0x77` 之前。“停在 `SLEEPNOTIFYTO()` 内部”是页面加
+反汇编的联合推断，不是页面直读。下一步验证定时唤醒本身是否工作。
 
-exp-14 INCONCLUSIVE；exp-15/16/17/18/19/20 均 PASS-WITH-CAVEATS；exp-22 待独立裁决。
+exp-14 INCONCLUSIVE；exp-15/16/17/18/19/20/21/22 均 PASS-WITH-CAVEATS。
 D1、D2、D3 仍为 `NOT_MET`。
 
 ## 环境备注

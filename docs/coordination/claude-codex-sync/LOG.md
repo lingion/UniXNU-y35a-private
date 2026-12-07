@@ -5986,3 +5986,55 @@ iPhone backups and the Developer caches, not this project, and Xcode was never
 moved to the external disk. The user's memory is not baseless: a duplicate
 Xcode really did exist externally in November 2026 and really was used to
 compile then; that copy is gone and the build script now blocks that path.
+
+## 2026-12-07T05:05:00Z — SUPERSEDES: corrections from the independent exp-21 and exp-22 adjudications
+
+This entry supersedes the exp-21 and exp-22 RESULT and LOG wording listed
+below. The raw pages, transcripts, artifact hashes, patch chain and slot
+readings are unchanged; only interpretation and wording are corrected. The
+adjudications themselves are the authority for this correction.
+
+exp-21 (`Y35A-EXP-20261207-21`). "The whole 35 s window had 0x72 empty" is
+unsupported: there is one page snapshot, no usb-watch and no continuous
+sampling. Correct reading: at the single captured page, `0x73` had landed and
+`0x72` was still empty, bound to that kernel; so the normal return path had
+not completed by that snapshot. The 35.3 s is the script-internal interval
+from boot to the first successful page read, not a measured reset time.
+`0x72` empty rules out a normal return that continued into `service->release()`
+or `IOLog("!BSD\n")`; it does not rule out a panic or reset inside
+`waitForMatchingService` before returning. `gPanicBase` change is in bits
+16..31 of the full u64 (only byte `0x10B` moved), not "low bits". The boot
+transcript has no `AttributeError` traceback and the exp-21 capture script was
+not archived, so that code path cannot be re-checked; this does not affect the
+boot or the captured page.
+
+exp-22 (`Y35A-EXP-20261207-22`). R4 is: `0x74`, `0x75`, `0x76` landed,
+`0x77..0x7A` empty, so the first notification lock was taken,
+`copyExistingServices()` returned NULL (page-direct), `setNotification()`
+returned, and the store sequence stopped before `0x77`. "setNotification
+returned non-NULL and the thread is stuck in SLEEPNOTIFYTO" is a page plus
+disassembly joint inference, not a page fact: the page alone leaves "returned
+NULL and stuck inside the first `UNLOCKNOTIFY()`" as the second R4 reading;
+the disassembly shows `_IORecursiveLockUnlock` has no sleep path, which is
+what excludes it. `_IORecursiveLockUnlock` also checks the current thread and
+has a cold.1 panic branch; it only decrements and tail-calls `lck_mtx_unlock`
+on the normal path. The `0x77` store is at `0xfffffff007624bb4`, not
+`0xfffffff007624b8c`; the latter is the `bl` return point and guard head.
+"First exp with a real reset timestamp" is wrong: exp-21 already recorded a
+script-reconstructed about 35.3 s; exp-22 is the first with an independent
+usb-watch present/absent/present log. The two pages differ in exactly 12
+bytes: `0x10B` (one byte), `0xF3A0`, `0xF3A8`, `0xF3B0` (one byte each),
+`0x10008..0x1000F` (eight bytes). The earlier `0x10A..0x10B` wording was
+written wide.
+
+exp-22 program gate. "The run plan bound and committed before the single
+boot" is not true. At boot `04:08:18Z` the committed head was `cbb0c27`, whose
+run plan was `Status: DESIGN-ONLY`, `device_run_allowed=false`, bindings
+PENDING. The only pre-boot binding was the uncommitted BOUND draft plus
+`/Volumes/Mobile/UniXNU-build/tools/exp22-binding.json` (mtime `04:08:06Z`,
+image SHA and baseline page only, no run, artifact, digest or patch chain).
+The BOUND run plan was committed at `04:21:53Z` in `be288f7`, about 13.5 min
+after boot. The physical traceability still holds (`7e3eb931` maps uniquely
+to artifact `16027622400` to run `47745355488`), but this boot is recorded as
+a program-gate violation, not as a clean compliant run. exp-23 must have the
+BOUND run plan committed before boot.

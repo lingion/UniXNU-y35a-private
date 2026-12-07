@@ -22,10 +22,13 @@ exp-22 单次上机完成：`0x74`、`0x75`、`0x76` 落，`0x77..0x7A` 全空�
 `5a38a38898c8b11c`，boot 到重新枚举约 34 s。
 
 判读（R4）：通知锁已获得，`copyExistingServices()` 已返回空，
-`setNotification()` 已返回非空，停点在
-`IORecursiveLockSleepDeadline()`（`lck_mtx_sleep_deadline`）内部，1 秒
-deadline 没有唤醒线程。`_IORecursiveLockUnlock` 在二进制里只有递减和尾调
-`lck_mtx_unlock`，没有睡眠路径，因此 R4 的第二种解释基本排除。
+`setNotification()` 已返回，存储序列停在 `0x77` 之前。页面单独只到 R4
+两义；“返回非空且停在 `SLEEPNOTIFYTO`（`lck_mtx_sleep_deadline`）”是
+页面加反汇编的联合推断，依据是 `_IORecursiveLockUnlock` 在正常路径只递减
+并尾调 `lck_mtx_unlock`，没有睡眠路径（另有线程校验和 cold.1 panic 分支）。
+exp-22 独立裁决 PASS-WITH-CAVEATS；exp-21/exp-22 的文字更正见 LOG 的
+`SUPERSEDES` 条目。exp-22 boot 时已提交 run plan 仍是 DESIGN-ONLY，
+BOUND 版本晚约 13.5 分钟提交，记为程序门禁违规。
 
 ## 下一动作
 exp-23 应验证“定时唤醒是否工作”：在 `IORecursiveLockSleepDeadline` 前后加
