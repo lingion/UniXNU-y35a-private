@@ -1,0 +1,21 @@
+    0.00s 2026-12-07T04:08:15 exp=Y35A-EXP-20261207-22 binding=exp22-binding.json
+    0.23s 2026-12-07T04:08:15 image /Volumes/Mobile/UniXNU-build/artifacts/47745355488/boot3.img size=56094720 sha256=7e3eb931fb93e1cfd50c37d5861fc195194d6a9f7817187f183d7f38efcfed21
+    0.23s 2026-12-07T04:08:15 lock created
+    0.84s 2026-12-07T04:08:15 device opened (pre-boot)
+    0.84s 2026-12-07T04:08:15 getvar:product -> OKAY b'lk2nd-msm8916' []
+    0.85s 2026-12-07T04:08:15 getvar:version -> OKAY b'0.5' []
+    0.85s 2026-12-07T04:08:15 getvar:unlocked -> OKAY b'yes' []
+    0.85s 2026-12-07T04:08:15 getvar:secure -> OKAY b'no' []
+    0.86s 2026-12-07T04:08:15 getvar:max-download-size -> OKAY b'\t0x10000000' []
+    0.86s 2026-12-07T04:08:15 getvar:serialno -> OKAY b'efff9d92' []
+    0.86s 2026-12-07T04:08:15 oem y35a layout -> OKAY b'' ['Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000']
+    0.90s 2026-12-07T04:08:15 oem help -> OKAY b'' ['Available commands:', '- upload', '- download:', '- getvar:', '- oem help', '- reboot-bootloader', '- reboot', '- continue', '- boot', '- erase:', '- flash:', '- oem ramoops raw', '- oem ramoops regions', '- oem ramoops console', '- oem ramoops dump', '- oem debug spmi-regulators', '- oem debug readb', '- oem debug writeb', '- oem debug readhw', '- oem debug writehw', '- oem debug readl', '- oem debug writel', '- oem debug readq', '- oem debug writeq', '- oem debug readpmic', '- oem debug writepmic', '- oem y35a panic', '- oem y35a layout', '- oem debug cpuid', '- oem dtb', '- oem screenshot', '- oem log', '- oem reboot-edl', '- oem hash', '- fetch:', '- oem read-partition', '- oem parsed-tags', '- oem parsed-cmdline']
+    0.91s 2026-12-07T04:08:15 baseline oem y35a panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+    0.92s 2026-12-07T04:08:15 baseline get_staged -> OKAY [] size=69632
+    0.92s 2026-12-07T04:08:15 baseline page sha256=f29738396d4c99ed6f578bb89409f28cb97b652a4860920fbe5b2b3710d6ae18
+    0.92s 2026-12-07T04:08:15 baseline accepted
+    0.92s 2026-12-07T04:08:15 usb watcher pid=69443 log=/Users/lingion_k/unixnu-ci-package-worktree/evidence/device-runs/Y35A-EXP-20261207-22/usb-watch.log
+    3.22s 2026-12-07T04:08:18 download -> OKAY b'' elapsed_s=1.8
+    3.25s 2026-12-07T04:08:18 boot -> OKAY b'' elapsed_s=0.0 wall=2026-12-07T04:08:18
+   37.56s 2026-12-07T04:08:52 usb watcher finished rc=0
+   37.56s 2026-12-07T04:08:52 boot step finished; capture must run as a separate process

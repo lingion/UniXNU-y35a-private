@@ -1,0 +1,5 @@
+    0.57s 2026-12-07T04:09:14 device opened
+    0.58s 2026-12-07T04:09:14 attempt 1 oem y35a panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+    0.58s 2026-12-07T04:09:14 attempt 1 get_staged -> OKAY [] size=69632
+    0.59s 2026-12-07T04:09:14 candidate page size=69632 sha256=872c097ed7cafec070136d76558f592ba3db8475dc1b18e9f53e0b7c34df9e7e
+    0.59s 2026-12-07T04:09:14 lock released

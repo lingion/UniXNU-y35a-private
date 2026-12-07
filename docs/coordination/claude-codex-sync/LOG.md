@@ -5881,3 +5881,108 @@ function return. Independent adjudication of exp-20 (PASS-WITH-CAVEATS) checked
 candidate set is therefore corrected to "inside the call, including
 `notify->remove()` and the `wait()` in `_IOServiceNotifier::remove()`".
 The exp-21 run plan already lists that candidate and is the governing reading.
+
+## 2026-12-07T04:09:14Z — exp-22: the wait stops inside IORecursiveLockSleepDeadline
+
+Facts. Added patch order 27
+`patches/xnu/native-y35a-giobsd-wait-inner-probe-v1.patch` (SHA-256
+`66d5105d50e47c4c49194add64e00e79a2f661309649e47a9e4cbcf9098e3398`), committed
+as `cbb0c27aaee49489d3f37cc4d61df70f32e78847` and pushed to
+`origin/codex/unixnu-ci-package-v2`. It adds seven reach slots inside
+`IOService::waitForMatchingService()`: `0x74` after the first
+`LOCKWRITENOTIFY()`, `0x75` after `copyExistingServices()`, `0x76` after
+`setNotification()`, `0x77` after `SLEEPNOTIFYTO()`, `0x78` after
+`UNLOCKNOTIFY()`, `0x79` after the second `LOCKWRITENOTIFY()` inside
+`_IOServiceNotifier::remove()`, `0x7A` after its inner `wait()`. The guard is
+`XNU_Y35A_A53 && CONFIG_EMBEDDED && !__ARM_16K_PG__`. Every patch was replayed
+against a fresh `git archive` of `494ffe1c` and re-diffed byte-identically;
+62 + 42 local tests passed. No local kernel build; builds ran in GitHub Actions.
+
+Binding. native run `47743097435`, artifact `unixnu-kernel-47743097435` id
+`16026768102` `sha256:d71fd9205436a0e1dc9417a69a66577ea2d47f300f81f6c930fe8607f8e810e8`;
+package run `47745355488`, artifact `y35a-ramboot-47745355488` id
+`16027622400` `sha256:6a6532d83b0eeb6686a0f626c65e5603ec62ffa724be0dee225723a574419580`.
+Both on head `cbb0c27`. `boot3.img` 56,094,720 B
+`7e3eb931fb93e1cfd50c37d5861fc195194d6a9f7817187f183d7f38efcfed21`;
+`kernel.macho` 12,859,752 B
+`5a38a38898c8b11c5a1a980ad8331ef7392baa5d5e8d48192176cf3e6bbfe16b`, byte-identical
+to the kernel inside `boot3.img` at offset 57,952. 28 patches, last order 27.
+Artifacts at `/Volumes/Mobile/UniXNU-build/artifacts/47745355488/`, `SHA256SUMS`
+fully verified.
+
+G0 passed on serial `efff9d92`; the run plan bound and committed before the
+single boot. Baseline page 69,632 B
+`f29738396d4c99ed6f578bb89409f28cb97b652a4860920fbe5b2b3710d6ae18`, byte-equal to
+the exp-21 candidate page.
+
+One boot, no retry, no flash or erase. Candidate page 69,632 B
+`872c097ed7cafec070136d76558f592ba3db8475dc1b18e9f53e0b7c34df9e7e`. The two pages
+differ in exactly 12 bytes: `0x10A..0x10B` (gPanicBase low bits), `0xF3A0`,
+`0xF3A8`, `0xF3B0` (the three new slots that landed), and
+`0x10008..0x1000F` (kernel prefix). Both magics `Y35ACIN2`/`Y35AXNU2` are
+intact; neither page contains `panic(` or `Kernel data abort`.
+
+Slots. `0x74`, `0x75`, `0x76` are set; `0x77`, `0x78`, `0x79`, `0x7A` are all
+zero. `0x71` and `0x73` set, `0x72` and `0x6D` zero. Per the run plan this is
+R4: the notification lock was acquired, `copyExistingServices()` returned
+empty, `setNotification()` returned non-NULL, and `SLEEPNOTIFYTO()` did not
+return.
+
+Timing. `usb-watch.log` recorded the device absent at 04:08:18Z and present
+again at 04:08:52Z, about 34 s. This is the first exp with a real reset
+timestamp; it matches the historical 30-35 s window.
+
+Disassembly. The `0x77` store sits at `0xfffffff007624b8c`, immediately after
+the `bl` to `_IORecursiveLockSleepDeadline` returns, followed by a `cbz` and a
+branch back to `0xfffffff007624a8c`. So the thread is inside
+`IORecursiveLockSleepDeadline(gNotificationLock, &result, deadline,
+THREAD_UNINT)`, a single `lck_mtx_sleep_deadline` at `0xfffffff007138754`, and
+the 1 s deadline did not wake it. `_IORecursiveLockUnlock` at
+`0xfffffff007611b6c` only decrements and tail-calls `lck_mtx_unlock`, with no
+sleep path, so the second reading of R4 (a re-block on the unlock side) is
+essentially excluded.
+
+Evidence at `evidence/device-runs/Y35A-EXP-20261207-22/`: `RESULT.md`,
+`run-transcript.txt`, `capture-transcript.txt`, `usb-watch.log`,
+`device-lock.txt` (`ended=2026-12-07T04:09:14Z`), and
+`captures/{baseline,candidate}-page.bin` with `SHA256SUMS`. `SHA256SUMS` was
+regenerated under `LC_ALL=en_US` and re-verified clean. `device_run_allowed`
+is back to `false`; `.device.lock` does not exist.
+
+Independent adjudication of exp-22 is dispatched separately; this entry is the
+producer record only.
+
+## 2026-12-07T04:25:00Z — toolchain and disk re-measured after the user's complaint
+
+The user again reported that Xcode had been moved to the mechanical disk and
+that the internal SSD had lost another 100-plus GB.
+
+Measured now. `/Applications/Xcode.app` is a real directory (not a symlink),
+`dev=16777220` = the `/System/Volumes/Data` device, 13 GiB, directory mtime
+2023-05-20 09:22:57, `xcode-select -p` =
+`/Applications/Xcode.app/Contents/Developer`, `DEVELOPER_DIR` unset. A bounded
+`find` under `/Volumes/Mobile` and `/Volumes/SleepyExternalData` for
+`Xcode*.app` returns nothing; the old external duplicate at
+`/Volumes/SleepyExternalData/Offloaded/Applications/Xcode.app` was removed on
+2026-12-06 and the build script now refuses any developer dir under `/Volumes`.
+No local compile happened this round; every build ran in GitHub Actions.
+Xcode is not on the mechanical disk and was not moved this round.
+
+Internal Data volume: 854 GiB total, 582 GiB used, 256 GiB available. The
+large consumers are the pre-existing 40 GB
+`~/iPod-touch-4-recovery-2026-12-04-internal` (still running: `mitm_relay.py`,
+`provision_server.py` and two keepalive shells), the 38 GB
+`~/Library/Application Support/MobileSync/Backup`, and 31 GB under
+`~/Library/Developer` (19 GB CoreSimulator plus 11 GB Xcode DerivedData, all
+Sleepy). None of these belong to this project; the project worktree is 94 MB
+and `unixnu-y35a-private-sync` is 126 MB.
+
+Cleanup this round, own artifacts only: 66 exp/y35a leftovers in `/private/tmp`,
+about 391 MB, including six 64-65 MB temporary patch trees, removed with
+Python `shutil`. Nothing belonging to the user was touched.
+
+So the 100-plus GB the user is missing is the iPod recovery workspace, the
+iPhone backups and the Developer caches, not this project, and Xcode was never
+moved to the external disk. The user's memory is not baseless: a duplicate
+Xcode really did exist externally in November 2026 and really was used to
+compile then; that copy is gone and the build script now blocks that path.

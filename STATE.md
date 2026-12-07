@@ -1,7 +1,7 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-07T02:14:00Z。`device_run_allowed=false`（exp-21 已用完）；
-D1、D2、D3 均 `NOT_MET`。已上机二十一次，零持久写，`.device.lock` 已释放。
+更新时间：2026-12-07T04:20:00Z。`device_run_allowed=false`（exp-22 已用完）；
+D1、D2、D3 均 `NOT_MET`。已上机二十二次，零持久写，`.device.lock` 已释放。
 
 ## 环境事实（已实测）
 - Xcode 在内置盘 `/Applications/Xcode.app`（13 GiB，`dev=16777220`，与
@@ -17,20 +17,20 @@ exp-20 独立裁决 PASS-WITH-CAVEATS，关键更正：`UNLOCKNOTIFY()` 与
 `notify->remove()` 在 `waitForMatchingService()` 返回之前、函数内部。
 
 ## 当前启动状态
-exp-21 单次上机完成：`0x73` 落、`0x71` 落、`0x72` 空、`0x6D` 空，
-`0x6E/0x6F/0x70` 与 `0x66/0x67/0x68` 全空，整页无 panic 文本。
-候选页 `f2973839…`，kernel 前缀 `89e4f2622d315dce`，boot 后约 35.3 s 设备
-重新枚举。
+exp-22 单次上机完成：`0x74`、`0x75`、`0x76` 落，`0x77..0x7A` 全空；
+`0x71`/`0x73` 落，`0x72` 空，`0x6D` 空。候选页 `872c097e…`，kernel 前缀
+`5a38a38898c8b11c`，boot 到重新枚举约 34 s。
 
-判读：`waitForMatchingService()` 在 1 秒上限下仍未返回，停点在该函数返回
-之前的内部（锁、遍历、通知注册、睡眠未唤醒，或 `notify->remove()`/`wait()`），
-或在返回前被看门狗复位。exp-20 的“1 秒后卡在 release/IOLog”分支被排除。
+判读（R4）：通知锁已获得，`copyExistingServices()` 已返回空，
+`setNotification()` 已返回非空，停点在
+`IORecursiveLockSleepDeadline()`（`lck_mtx_sleep_deadline`）内部，1 秒
+deadline 没有唤醒线程。`_IORecursiveLockUnlock` 在二进制里只有递减和尾调
+`lck_mtx_unlock`，没有睡眠路径，因此 R4 的第二种解释基本排除。
 
 ## 下一动作
-exp-22 设计：在 `IOService::waitForMatchingService()` 内部插桩，用只在
-`XNU_Y35A_A53` 目标构建生效的开关，把 `LOCKWRITENOTIFY()`、
-`copyExistingServices()`、`setNotification()`、`SLEEPNOTIFYTO()` 和
-`notify->remove()` 逐点切开；先离线设计、构建、审查，再单次上机。
+exp-23 应验证“定时唤醒是否工作”：在 `IORecursiveLockSleepDeadline` 前后加
+槽位，并在同一 boot 内用 `mach_absolute_time()` 忙等对照，区分时间基冻结、
+deadline 计算错误与定时器中断不投递。先离线设计，再单次上机。
 
 ## 禁止
 flash、erase、GPT、RPMB、eFuse、relock、adb 数据操作、第二次 boot、

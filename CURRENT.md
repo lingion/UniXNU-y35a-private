@@ -1,28 +1,32 @@
 # CURRENT — UniXNU Y35A
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
-`docs/coordination/claude-codex-sync/LOG.md`。更新时间：2026-12-07T02:14:00Z。
+`docs/coordination/claude-codex-sync/LOG.md`。更新时间：2026-12-07T04:25:00Z。
 
 ## 任务状态
 
-D1、D2、D3 均 `NOT_MET`。已上机二十一次，全部 RAM-only，零持久写。
+D1、D2、D3 均 `NOT_MET`。已上机二十二次，全部 RAM-only，零持久写。
 
-## exp-21 结果
+## exp-22 结果
 
-`boot3.img` `69a0963b`，内核 `89e4f262`，native `47731995603`，
-package `47732883750`，head `1234841`，27 补丁。基线页 `7dadefba`（exp-20
-候选页），候选页 `f2973839`。`0x73` 落、`0x71` 落、`0x72` 空、`0x6D` 空，
-`0x6E/0x6F/0x70`、`0x66/0x67/0x68` 全空，整页无 panic 文本。
+`boot3.img` `7e3eb931`，内核 `5a38a388`，native `47743097435`，
+package `47745355488`，head `cbb0c27`，28 补丁。基线页 `f2973839`（exp-21
+候选页），候选页 `872c097e`。`0x74`、`0x75`、`0x76` 落，`0x77..0x7A` 全空；
+`0x71`/`0x73` 落，`0x72` 空，`0x6D` 空。两页差 12 字节，无 panic 文本。
 
-判读：`waitForMatchingService()` 在 1 秒上限下 35 秒内没有返回。exp-20 的
-“1 秒超时后卡在 `service->release()`/`IOLog`”分支被 `0x72` 为空排除。
-剩余候选：`LOCKWRITENOTIFY()`、`copyExistingServices()`、`setNotification()`、
-`SLEEPNOTIFYTO()`、`notify->remove()`/`wait()`，或返回前被看门狗复位。
+判读（R4）：通知锁已获得，`copyExistingServices()` 返回空，
+`setNotification()` 返回非空，`SLEEPNOTIFYTO()` 没有返回。反汇编显示 `0x77`
+的 store 在 `_IORecursiveLockSleepDeadline` 的 `bl` 返回之后，线程停在
+`lck_mtx_sleep_deadline` 内部，1 秒 deadline 没有唤醒它。
+`_IORecursiveLockUnlock` 无睡眠路径。
+
+时间：boot 04:08:18Z，重新枚举 04:08:52Z，约 34 s，首次有明确复位时间戳。
 
 ## 下一动作
 
-exp-22：在 `IOService::waitForMatchingService()` 内部插桩，开关只在
-`XNU_Y35A_A53` 目标构建生效。先离线设计、构建、审查，再单次上机。
+exp-23：在 `IORecursiveLockSleepDeadline` 前后加槽位（`0x7B` 起），同一 boot
+内用 `mach_absolute_time()` 忙等对照，区分时间基冻结、deadline 计算错误和
+定时器中断不投递。先离线设计、构建、审查，再单次上机。
 
 ## 仍然有效的环境规则
 
