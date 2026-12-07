@@ -6466,3 +6466,77 @@ image-embedded magic is `Y35AXNU1`. Static evidence is limited to confirmed
 function symbols and the PPI30 call site because offset immediates may be folded.
 The four failure hypotheses are explicitly pending exp-26. Adjudication evidence
 copy: `/private/tmp/exp25-adjudication.md`.
+
+## 2026-12-08T04:22:00+08:00 — exp-26 device result and independent adjudication
+
+Fact: exp-26 completed exactly one authorized `G0+download+boot` on serial
+`efff9d92` under BOUND plan commit
+`97b7e610b29a8dcd052de10ae01646fbd783aed1`. Native run `47893970778` and
+package run `47896670848` both succeeded at head
+`ea91a847b4867de9dce011517cfe2796d57efe69`. The native artifact was
+`unixnu-kernel-47893970778` id `16093908623` with API digest
+`sha256:0c2d826345a9ed1560648f8f10a96b81ae872ca1fcaaceceb37c705fedc774dd`;
+the package artifact was `y35a-ramboot-47896670848` id `16095670857` with API
+digest
+`sha256:cbb2bd0fdbdfed98218a62c8712c6663fc72e78314043f7ca9015b84faf8eef6`.
+Unpacked `boot3.img` was 56,137,728 B with SHA-256
+`c9fd7e16d77acc279ad169263026a3e63654e1fc244b60c8ac333beff8e16a06`;
+`kernel.macho` was 12,903,472 B with SHA-256
+`094b1c5005395eb9a0e38ad89dbd12f613064ad65df85efad6dc58066b5f93d7`; package
+`SHA256SUMS` recheck was 29/29 OK.
+
+Fact: baseline page SHA-256 is
+`ed3539e5637368bbc90dc618344923fe1c46bb050972e71ddb773a802056f6ae`; candidate
+page SHA-256 is
+`315223cc7083d4de2fd459eeb3ae2325c3b95e6bf1a1792358a43e20307ccf62`. Both are
+69,632 B with valid `Y35ACIN2` and `Y35AXNU2` magic and no panic evidence. The
+candidate `0x10008` prefix is `094b1c5005395eb9`. `download` returned `OKAY`
+after 1.8 s and `boot` returned `OKAY` at `2026-12-07T19:39:30Z`; the capture
+then read the candidate and released `.device.lock`. This was the 26th
+RAM-only run with zero persistent writes.
+
+Fact: independent reads produced `0x80=0x80`, `0x81=0x81`, `0x82=0`,
+`0x86=0`, `0x88=97727190029`, `0x89=97746389997`, `0x8A=-1`, `0x8B=5`,
+`0x8C=0`, `0x8D=4294692004`, `0x8E=0`, `0x8F=5`, `0x90..0x95=0`, `0x96=1`,
+`0x97=0`, `0x98=1`, `0x99=0`, `0x9A..0x9D=0`, `0x9E=1`, and `0x9F=1`.
+Reserved slots `0x83/0x84/0x85/0x87` remained zero. The verdict is
+`GIC_INIT_OK_NO_IRQ_DISPATCH`: ArmCpu start succeeded, validateBootCPU passed,
+skipGic was false, GIC preparation succeeded, IOCPU start returned true, and
+enableGic was entered, but no IRQ reached ArmCpu interrupt and rtclock_intr did
+not execute.
+
+Correction: the first analyzer had three display-layer defects. `RESERVED` was
+derived before merging `EXP26`; semantic slots `0x8B/0x8C/0x8D` were missing;
+and `0x8F` retained the obsolete arming label. These defects did not change the
+raw page or primary verdict. The final analyzer SHA-256 is
+`218d26fddf41feb21d3bb9572109766b6d1d4b465516af9ede7420eec7f4dd0d`; final
+output SHA-256 is
+`8e53f101400fac08d446aa59460de9b73efef8f230040b96cf0c6e9846093b3f`; both are
+now covered by evidence `SHA256SUMS`.
+
+Fact: local offline gate passed with all 32 patches applied in manifest order,
+`source-bound-verified`, and 10 focused tests passing. Final CI kernel
+disassembly contains the target CNTP/CNTV `mrs` instructions around
+`fffffff007138890..fffffff007138978`. Independent adjudication is
+`PASS-WITH-CAVEATS` at `/private/tmp/exp26-adjudication.md`; CI closure is
+`PASS-WITH-CAVEATS` at `/private/tmp/exp26-ci-closure.md`. The adjudicator
+accepted the primary verdict and required analyzer/output hash closure. CI
+closure corrected the lineage to `64c12bb -> ea91a847 -> 97b7e610`: the native
+head is `ea91a847`, not the parent of `97b7e610`. It left three checks
+`UNVERIFIED`: workflow digest mismatch enforcement, ramboot manifest hash in
+binding, and root-tree coverage by the package top-level sums.
+
+Fact: offline exp-27 design narrowed the next hypothesis to GICR
+`ISENABLER0` write behavior. The exp-26 page recorded write-then-read value
+`0x95=0` although `kSgiPpiEnable` should contain PPI30. The design proposes
+read-only slots `0xA0..0xAF` to distinguish GICR enable drop, CPU interface
+state, PPI grouping/priority, PSTATE masking, timer arming, pending state, and
+dispatch entry. It does not change ArmCpu semantics and requires a new committed
+BOUND plan, CI closure, G0, and lock before any future boot. Design copies:
+`/private/tmp/exp27-timer-design.md` and
+`/private/tmp/exp27-init-route-map.md`.
+
+State: `device_run_allowed=false`, `.device.lock` is absent, current derived
+summaries record 26 RAM-only device runs, and no second boot was attempted.
+RESULT is `evidence/device-runs/Y35A-EXP-20261208-26/RESULT.md`; the analyzer
+lesson is in `docs/sop/LESSONS.md`.

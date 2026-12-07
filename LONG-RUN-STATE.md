@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T02:28:00+08:00。
+2026-12-08T04:05:00+08:00。
 
 ## 实验序列
 
@@ -33,6 +33,7 @@
 | 23 | `54158271` | S2：`0x7B` 落、`0x7C..0x7F` 空，没有返回证据；33 s 后重新枚举 |
 | 24 | `bd535d06` | T0：`0x86=0`，`rtclock_intr()` 从未执行；等待路径永久睡眠 |
 | 25 | `d4460983` | ROUTE_NOT_REACHED：`0x90..0x95` 全 0，未到达 `enableGic()` 观测点 |
+| 26 | `094b1c50` | GIC_INIT_OK_NO_IRQ_DISPATCH：初始化链完整成功，仍无 IRQ dispatch |
 
 ## 长期约束
 
@@ -48,12 +49,14 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-exp-25 已确认路由探针链未到达：候选页 `ed3539e5…` 的 `0x90..0x95` 全为 0，
-既没有 IRQ 进入 `ArmCpu::interrupt()`，也没有执行到 `ArmCpu::enableGic()` 中
-`0x95` 的 store/readback。绑定 native `47879446244` / package
-`47883658838`（head `5926b80b`），`KERNEL_PREFIX=d446098345e90111`。
+exp-26 已排除 exp-25 的早停假设：候选页 `315223cc…` 显示 ArmCpu start 成功
+返回，`prepareGic()`、`mapGic()`、`initDistributor()`、
+`wakeRedistributor()` 全部成功，`IOCPU::start()` 返回 true，`enableGic()`
+进入一次。绑定 native `47893970778` / package `47896670848`
+（head `ea91a847…`），`KERNEL_PREFIX=094b1c5005395eb9`。
 
-exp-26 必须在完整初始化链分支加只写探针，定位 `start()` 未执行、skip 设置、
-`prepareGic()`/`mapGic()` 失败或 `IOCPU::start()` 早退；同时修复 exp-24 的
-`mrs` 输出复用缺陷。最终反汇编必须证明每个新槽唯一命中且真实 `mrs` 存在，
-再走 CI 和一次 BOUND boot。
+exp-27 必须区分 `enableGic()` 之后的中断未投递：GIC distributor /
+redistributor timer enable、CPU interface enable、PPI target/priority/
+group、PSTATE mask、CNTP_CVAL 与 pending 状态。新槽优先使用 `0xA0` 以后，
+先不改驱动语义。最终反汇编必须证明每个新槽唯一命中，再走 CI 和一次 BOUND
+boot。

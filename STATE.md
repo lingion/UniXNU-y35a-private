@@ -1,8 +1,8 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-08T02:28:00+08:00。`device_run_allowed=false`；exp-25 已
+更新时间：2026-12-08T04:05:00+08:00。`device_run_allowed=false`；exp-26 已
 完成一次授权 `G0+download+boot` 并释放 `.device.lock`。D1、D2、D3 均
-`NOT_MET`。已上机二十五次，零持久写。
+`NOT_MET`。已上机二十六次，零持久写。
 
 ## 环境事实（已实测）
 
@@ -17,26 +17,24 @@
 
 ## 独立裁决
 
-exp-14 INCONCLUSIVE。exp-15/16/17/18/19/20 PASS-WITH-CAVEATS；exp-20 关键更正：
-`UNLOCKNOTIFY()` 与 `notify->remove()` 在 `waitForMatchingService()` 返回之前。
+exp-14 INCONCLUSIVE。exp-15/16/17/18/19/20/25/26 PASS-WITH-CAVEATS。
+exp-26 独立裁决确认初始化链完整，主 verdict
+`GIC_INIT_OK_NO_IRQ_DISPATCH`；已采纳 analyzer 哈希和提交关系更正。
 
 ## 当前启动状态
 
-exp-25 候选页 `ed3539e5…`，kernel 前缀 `d446098345e90111`。路由槽
-`0x90..0x95` 全为 0，判定 `ROUTE_NOT_REACHED`：控制流未到
-`ArmCpu::enableGic()` 的 `0x95` 点，`ArmCpu::interrupt()` 也未进入。页面无
-panic。exp-24 槽继续显示等待入口落、`assert_wait_deadline()` 返回
-`THREAD_WAITING`、`0x86=0`；两种故障相容但本轮不能进一步归因。
+exp-26 候选页 `315223cc…`，kernel 前缀 `094b1c5005395eb9`。初始化槽证明
+ArmCpu start 成功、GIC 准备成功、IOCPU start 返回 true、enableGic 进入。
+`0x90=0` 与 `0x86=0` 证明无 IRQ dispatch，`rtclock_intr()` 未执行；CNTP
+enabled 且 TVAL 非零，CNTV disabled。页面无 panic。
 
 ## 下一动作
 
-exp-25 已上机并判 `ROUTE_NOT_REACHED`。exp-26 离线设计完整初始化链探针：
-`start()`、`skipGic`、`prepareGic()`、`mapGic()`、分发器/重分配器初始化、
-`IOCPU::start()` 和 `enableGic()`，并修复 `mrs` 寄存器探针。补丁、manifest、
-provenance、BOUND run plan 必须先提交推送，再走 native/package CI；CI 通过并
-绑定后才能生成新的 `device_run_allowed=true`。
-
+exp-27 离线设计 `enableGic()` 后置中断区分探针：GIC timer enable、CPU
+interface、PPI target/priority/group、PSTATE mask、CNTP_CVAL 和 pending
+状态。先不改驱动语义；新槽优先使用 `0xA0` 以后。补丁、manifest、
+provenance、BOUND run plan 必须先提交推送，再走 native/package CI；CI 通过
+并绑定后才能生成新的 `device_run_allowed=true`。
 ## 禁止
-
 flash、erase、GPT、RPMB、eFuse、relock、adb 数据操作、第二次 boot、
 `oem debug readq >= 0xa0000000`、覆盖备份/LKG/账本。

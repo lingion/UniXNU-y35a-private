@@ -1,0 +1,43 @@
+== identity ==
+evidence/device-runs/Y35A-EXP-20261208-26/captures/baseline-page.bin size=69632 sha256=ed3539e5637368bbc90dc618344923fe1c46bb050972e71ddb773a802056f6ae prefix=d446098345e90111 panic=False
+evidence/device-runs/Y35A-EXP-20261208-26/captures/candidate-page.bin size=69632 sha256=315223cc7083d4de2fd459eeb3ae2325c3b95e6bf1a1792358a43e20307ccf62 prefix=094b1c5005395eb9 panic=False
+== slots ==
+0x80 wait entry                         128 (0x80)
+0x81 assert_wait returned               129 (0x81)
+0x82 sleep branch                       0 (0x0)
+0x86 rtclock_intr count                 0 (0x0)
+0x88 wait entry timestamp               97727190029 (0x16c0fe940d)
+0x89 wait deadline                      97746389997 (0x16c2238bed)
+0x8A assert_wait result                 18446744073709551615 (0xffffffffffffffff)
+0x8B CNTP_CTL_EL0 after assert          5 (0x5)
+0x8C CNTV_CTL_EL0 after assert          0 (0x0)
+0x8D CNTP_TVAL_EL0 after assert         4294692004 (0xfffbcca4)
+0x8E latest rtclock timestamp           0 (0x0)
+0x8F CNTP_CTL_EL0 before assert         5 (0x5)
+0x90 ArmCpu interrupt count             0 (0x0)
+0x91 latest INTID                       0 (0x0)
+0x92 configured timer INTID hits        0 (0x0)
+0x93 physical PPI30 hits                0 (0x0)
+0x94 unexpected architectural IRQ count 0 (0x0)
+0x95 GIC ISENABLER0                     0 (0x0)
+0x96 ArmCpu start entry count           1 (0x1)
+0x97 ArmCpu start exit reason           0 (0x0)
+0x98 validateBootCPU result             1 (0x1)
+0x99 skipGic value                      0 (0x0)
+0x9A prepareGic result                  0 (0x0)
+0x9B mapGic result                      0 (0x0)
+0x9C initDistributor result             0 (0x0)
+0x9D wakeRedistributor result           0 (0x0)
+0x9E IOCPU::start result                1 (0x1)
+0x9F enableGic entry count              1 (0x1)
+== reserved ==
+0x83 0
+0x84 0
+0x85 0
+0x87 0
+== verdict ==
+R0: no IRQ reached ArmCpu interrupt(); inspect initialization slots 0x96..0x9F
+timer: rtclock_intr never executed
+wait: exp-24 target wait entered
+wait: assert_wait_deadline returned
+wait result: THREAD_WAITING

@@ -1,23 +1,24 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-08T02:28:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A
-真机启动并可交互。D1、D2、D3 均 NOT_MET。
+更新时间：2026-12-08T04:05:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-25 已上机，判为 ROUTE_NOT_REACHED；准备 exp-26
+## 当前阶段：exp-26 已独立裁决，准备 exp-27 离线探针
 
-exp-25 已完成 BOUND 计划授权的一次 `G0+download+boot`。候选页
-`ed3539e5637368bbc90dc618344923fe1c46bb050972e71ddb773a802056f6ae` 的内核前缀
-`d446098345e90111` 与绑定镜像一致；页面无 panic，保留槽全空。新增路由槽
-`0x90..0x95` 全为 0，判定 `ROUTE_NOT_REACHED`：控制流没有到达
-`ArmCpu::enableGic()` 的 `0x95` 观测点，也没有 IRQ 进入
-`ArmCpu::interrupt()`。不能证明新路由成功或失败。
-`device_run_allowed=false`；`.device.lock` 已释放。
+exp-26 已完成 BOUND 计划授权的一次 `G0+download+boot`。native run
+`47893970778` 与 package run `47896670848` 均在 `ea91a847…` 成功。BOUND
+plan commit 是 `97b7e610…`。`boot3.img` SHA `c9fd7e16…`，`kernel.macho`
+SHA `094b1c50…`，候选页 SHA
+`315223cc7083d4de2fd459eeb3ae2325c3b95e6bf1a1792358a43e20307ccf62`，
+内核前缀一致，无 panic。初始化链全部成功：`0x96=1`、`0x97=0`、
+`0x98=1`、`0x99=0`、`0x9A..0x9D=0`、`0x9E=1`、`0x9F=1`；但
+`0x90..0x95=0`、`0x86=0`，判定 `GIC_INIT_OK_NO_IRQ_DISPATCH`。独立裁决
+`PASS-WITH-CAVEATS`。`device_run_allowed=false`；`.device.lock` 已释放。
 
-exp-26 必须观测完整 ArmCpu 初始化链：`start()` 入口、skip 判定、
-`prepareGic()` 入口、每条 false 返回路径、`mapGic()` 关键失败点、
-`IOCPU::start()` 前后和 `enableGic()` 入口。同时修复 exp-24 的 `mrs`
-输出复用缺陷，使 `0x8B/0x8C/0x8D/0x8F` 真正记录 CNTP/CNTV；最终内核
-反汇编必须确认真实 `mrs` 和新槽唯一命中。
+exp-27 必须继续区分 `enableGic()` 之后的中断未投递：GIC distributor /
+redistributor timer enable、CPU interface enable、PPI target/priority/
+group、PSTATE mask、CNTP_CVAL 与 pending 状态。先做只写观测探针，不改
+驱动语义；新槽优先使用 `0xA0` 以后。
 
 exp-24 已完成 BOUND 计划授权的一次 `G0+download+boot`。候选页
 `e57dc198c8fc51b0c05819046a1e3481dbd3879fd6f941392e80585c61084ff5` 的内核前缀
@@ -27,10 +28,9 @@ exp-24 已完成 BOUND 计划授权的一次 `G0+download+boot`。候选页
 解锁/`thread_block()` 等待路径并永久睡眠，唤醒依赖的通用定时器中断未投递。
 `device_run_allowed=false`；`.device.lock` 已释放。
 
-exp-25 必须同时修两个已证实缺陷：(1) ArmCpu/GIC 定时器中断路由未到
-`rtclock_intr()`，区分 INTID 27、物理 PPI 30 与虚拟 PPI 20；(2) 内联汇编
-`mrs` 输出被编译器复用，`0x8B/0x8C/0x8D/0x8F` 记录的是线程指针，不是
-CNTP/CNTV 寄存器值。新内核反汇编必须在目标函数内确认真实 `mrs`。
+exp-25 的早期路由控制流假设已被 exp-26 排除。exp-26 已确认
+`0x8B=5`、`0x8C=0`、`0x8D=4294692004`、`0x8F=5`，反汇编存在四条目标
+`mrs`；analyzer 缺陷已修正并纳入最终 evidence closure。
 
 ## exp-25 BOUND 镜像（已完成）
 

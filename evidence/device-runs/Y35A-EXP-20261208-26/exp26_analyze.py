@@ -19,8 +19,11 @@ SLOTS = {
     0x88: "wait entry timestamp",
     0x89: "wait deadline",
     0x8A: "assert_wait result",
+    0x8B: "CNTP_CTL_EL0 after assert",
+    0x8C: "CNTV_CTL_EL0 after assert",
+    0x8D: "CNTP_TVAL_EL0 after assert",
     0x8E: "latest rtclock timestamp",
-    0x8F: "arming CNTP_CTL",
+    0x8F: "CNTP_CTL_EL0 before assert",
     0x90: "ArmCpu interrupt count",
     0x91: "latest INTID",
     0x92: "configured timer INTID hits",
@@ -28,8 +31,6 @@ SLOTS = {
     0x94: "unexpected architectural IRQ count",
     0x95: "GIC ISENABLER0",
 }
-
-RESERVED = [slot for slot in range(0x80, 0xA0) if slot not in SLOTS]
 
 EXP26 = {
     0x96: "ArmCpu start entry count",
@@ -44,6 +45,8 @@ EXP26 = {
     0x9F: "enableGic entry count",
 }
 SLOTS.update(EXP26)
+
+RESERVED = [slot for slot in range(0x80, 0xA0) if slot not in SLOTS]
 
 
 
@@ -76,7 +79,7 @@ def main():
     parser.add_argument("--expect-kernel-prefix", default=PREFIX.hex())
     args = parser.parse_args()
     if args.expect_kernel_prefix and args.expect_kernel_prefix != PREFIX.hex():
-        raise SystemExit("this exp-26 decoder only accepts d446098345e90111")
+        raise SystemExit("this exp-26 decoder only accepts %s" % PREFIX.hex())
 
     baseline = validate(args.baseline)
     candidate = validate(args.candidate, require_prefix=True)

@@ -1857,3 +1857,19 @@
 - 证据：`evidence/device-runs/Y35A-EXP-20261208-25/RESULT.md`、
   `exp25-analyze.txt`、`/tmp/exp25.disasm`。
 - 下一次触发：任何跨函数初始化链探针或“入口无观测”类候选页。
+
+## 2026-12-08 exp-26 analyzer 语义槽合并顺序错误
+
+- 触发条件：在既有 analyzer 上追加新实验语义槽时。
+- 漏检环节：`RESERVED` 在 `EXP26` 合并进 `SLOTS` 之前生成，导致新槽被误判
+  reserved；同时漏加 `0x8B/0x8C/0x8D`，并把真实 `0x8F mrs` 继续标成旧的
+  “arming”语义。
+- 根因：先构造保留槽，后合并语义槽；新增寄存器槽没有同步进语义表。
+- 影响：候选页误报 `RESERVED_SLOT_VIOLATION`。原始 captures、镜像绑定和
+  主 verdict 不受影响。
+- 修正动作：语义槽表先合并再派生保留槽；每次新增槽立即更新语义表和标签；
+  重跑 analyzer 后要求最终输出没有 reserved violation，并把补写值记录进
+  RESULT。
+- 证据：`evidence/device-runs/Y35A-EXP-20261208-26/exp26-analyze.txt`、
+  `RESULT.md`、候选页 SHA `315223cc…`。
+- 下一次触发：任何 analyzer 追加槽、改槽语义或重判候选页。
