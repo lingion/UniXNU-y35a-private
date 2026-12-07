@@ -248,6 +248,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-armcpu-gic-v1.patch",
       "sha256": "b934df87dbcc4d6f1a3db2998fd0e173e87168db1be640e91a90dcd8bd18d773"
+    },
+    {
+      "order": 31,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-armcpu-init-probe-v1.patch",
+      "sha256": "18a4270ade9db53c755555834b288b044e93ca31992d72b7e0f701bed6c6f918"
     }
   ],
   "schema": 1,

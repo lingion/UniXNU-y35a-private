@@ -1,0 +1,261 @@
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -36,6 +36,14 @@
+     *cell = *cell + 1;
+     __asm__ volatile ("dsb sy" ::: "memory");
+   }
++}
++
++// Y35A exp-26 init ladder: slots 0x96..0x9F, observational only. The value 0x100
++// marks an entry whose exit has not been recorded; every exit overwrites it.
++static inline bool y35aRecordIOCPUStart (bool started)
++{
++  y35aGicMark (0x9E, started ? 1 : 2);
++  return started;
+ }
+ 
+ extern "C" {
+@@ -231,6 +239,7 @@
+   if (type == nullptr || type->getLength () != 4 ||
+       memcmp (type->getBytesNoCopy (), "cpu", 4) != 0 ||
+       reg == nullptr || reg->getLength () != sizeof (*physical)) {
++    y35aGicMark (0x98, 2);
+     return false;
+   }
+   memcpy (physical, reg->getBytesNoCopy (), sizeof (*physical));
+@@ -245,12 +254,14 @@
+       *physical, ml_get_cpu_number (*physical), ml_get_boot_cpu_number (),
+       ml_get_cpu_count (), ml_get_max_cpu_number (), mpidr, smp, remote, requestedCPUs);
+   if (result != ArmCpu4903BootOK) {
++    y35aGicMark (0x98, 0x100 + static_cast<uint64_t> (result));
+     armcpu_4903_rejected_cpus = armcpu_4903_rejected_cpus + 1;
+     armcpu_4903_last_rejection = static_cast<uint32_t> (result);
+     IOLog ("ArmCpu 4903: refusing CPU %u reason %u; boot-only mode requires cpus=1 and no SMP request\n",
+            *physical, static_cast<unsigned> (result));
+     return false;
+   }
++  y35aGicMark (0x98, 1);
+   return true;
+ }
+ 
+@@ -263,6 +274,7 @@
+ 
+ bool ArmCpu::mapGic (void)
+ {
++  y35aGicMark (0x9B, 0x100);
+   IORegistryEntry *timerNode = IORegistryEntry::fromPath ("/timer", gIODTPlane);
+   if (timerNode != nullptr) {
+     OSData *interrupts = OSDynamicCast (OSData, timerNode->getProperty ("interrupts"));
+@@ -277,7 +289,7 @@
+       validTimer = armcpuVirtualTimerInterrupt (cells, sizeof (cells), &selected);
+     }
+     timerNode->release ();
+-    if (!validTimer) { return false; }
++    if (!validTimer) { y35aGicMark (0x9B, 1); return false; }
+     armcpu_timer_intid = selected;
+   }
+   IORegistryEntry *soc = IORegistryEntry::fromPath ("/arm-io", gIODTPlane);
+@@ -285,6 +297,7 @@
+   if ((soc == nullptr) || (gic == nullptr)) {
+     if (soc != nullptr) { soc->release (); }
+     if (gic != nullptr) { gic->release (); }
++    y35aGicMark (0x9B, 2);
+     return false;
+   }
+   OSData *ranges = OSDynamicCast (OSData, soc->getProperty ("ranges"));
+@@ -313,12 +326,14 @@
+   gic->release ();
+   if (!valid || (regions[1] < (gGicV2 ? 0x1000U : 0x10000U)) ||
+       (regions[3] < (gGicV2 ? 0x2000U : 0x20000U))) {
++    y35aGicMark (0x9B, 3);
+     return false;
+   }
+   for (unsigned index = 0; index < 4; index += 2) {
+     if ((regions[index] < bus[0]) || (regions[index] - bus[0] > bus[2]) ||
+         (regions[index + 1] > bus[2] - (regions[index] - bus[0])) ||
+         (bus[1] + regions[index] - bus[0] < bus[1])) {
++      y35aGicMark (0x9B, 4);
+       return false;
+     }
+   }
+@@ -326,10 +341,12 @@
+       bus[1] + regions[0] - bus[0], regions[1],
+       bus[1] + regions[2] - bus[0], regions[3], kIODirectionInOut,
+       static_cast<IOOptionBits> (kIOMapAnywhere | kIOMapInhibitCache), distributor, redistributors)) {
++    y35aGicMark (0x9B, 5);
+     return false;
+   }
+   dist = static_cast<uintptr_t> (distributor->getVirtualAddress ());
+   if (!gGicV2 && ((read32 (dist, 0xffe8) >> 4) & 15) != 3) {
++    y35aGicMark (0x9B, 6);
+     return false;
+   }
+   redistBase = static_cast<uintptr_t> (redistributors->getVirtualAddress ());
+@@ -338,26 +355,30 @@
+   if (gGicV2) { gCpuIf = redistBase; } // second reg pair is GICC, never a redistributor
+   gFrames = gGicV2 ? 0 : redistBase;
+   gFramesSize = gGicV2 ? 0 : redistSize;
++  y35aGicMark (0x9B, 0);
+   return true;
+ }
+ 
+ bool ArmCpu::initDistributor (void)
+ {
++  y35aGicMark (0x9C, 0x100);
+   uint32_t ctl = read32 (dist, 0);
+   write32 (dist, 0, ctl & ~3U);
+-  if (!waitClear (dist, 0, 1U << 31)) { return false; }
++  if (!waitClear (dist, 0, 1U << 31)) { y35aGicMark (0x9C, 1); return false; }
+   write32 (dist, 0, (ctl & ~3U) | 16U);
+-  if (!waitClear (dist, 0, 1U << 31)) { return false; }
++  if (!waitClear (dist, 0, 1U << 31)) { y35aGicMark (0x9C, 2); return false; }
+   unsigned interrupts = ((read32 (dist, 4) & 31) + 1) * 32;
+   for (unsigned id = 32; id < interrupts && id < 1020; id += 32) {
+     write32 (dist, 0x180 + id / 8, 0xffffffff);
+   }
++  y35aGicMark (0x9C, 0);
+   return true;
+ }
+ 
+ // Runs on the core whose redistributor is configured: the frame is selected by that core's own MPIDR affinity.
+ bool ArmCpu::wakeRedistributor (bool local)
+ {
++  y35aGicMark (0x9D, 0x100);
+   uintptr_t frames = redistBase;
+   // local: this core finds its own frame from MPIDR. Remote: the boot CPU prepares a not-yet-started core's frame
+   // from the DT affinity, so the new core never needs GIC MMIO of its own.
+@@ -375,9 +396,9 @@
+     if ((typer & 16) != 0) { break; }
+     offset += gRedistStride != 0 ? gRedistStride : ((typer & 2) != 0 ? 0x40000 : 0x20000);
+   }
+-  if (redist == 0) { return false; }
++  if (redist == 0) { y35aGicMark (0x9D, 1); return false; }
+   write32 (redist, 0x14, read32 (redist, 0x14) & ~2U);
+-  if (!waitClear (redist, 0x14, 4)) { return false; }
++  if (!waitClear (redist, 0x14, 4)) { y35aGicMark (0x9D, 2); return false; }
+   uintptr_t sgi = redist + 0x10000;
+   write32 (sgi, 0x180, 0xffffffff);
+   write32 (sgi, 0x80, 0xffffffff);
+@@ -388,22 +409,30 @@
+   }
+   if (!local) { write32 (sgi, 0x100, kSgiPpiEnable); }
+   __asm__ volatile ("dsb sy" ::: "memory");
+-  return waitClear (redist, 0, 8);
++  bool ready = waitClear (redist, 0, 8);
++  y35aGicMark (0x9D, ready ? 0 : 3);
++  return ready;
+ }
+ 
+ bool ArmCpu::prepareGic (void)
+ {
+-  if (!mapGic ()) { return false; }
++  y35aGicMark (0x9A, 0x100);
++  if (!mapGic ()) { y35aGicMark (0x9A, 1); return false; }
+   if (gGicV2) {
+     __asm__ volatile ("mrs %0, mpidr_el1" : "=r" (affinity));
+     gBootAffinity = affinity & 0xff00ffffffULL;
+-    if ((gBootAffinity & 0xff) >= 8 || !gicV2 ().initialize ()) { return false; }
+-  } else if (!initDistributor () || !wakeRedistributor (true)) { return false; }
++    if ((gBootAffinity & 0xff) >= 8 || !gicV2 ().initialize ()) { y35aGicMark (0x9A, 4); return false; }
++  } else {
++    if (!initDistributor ()) { y35aGicMark (0x9A, 2); return false; }
++    if (!wakeRedistributor (true)) { y35aGicMark (0x9A, 3); return false; }
++  }
++  y35aGicMark (0x9A, 0);
+   return true;
+ }
+ 
+ void ArmCpu::enableGic (void)
+ {
++  y35aGicCount (0x9F);
+   if (gGicV2) {
+     gicV2 ().enable ();
+     armcpu_gic_boot[0] = read32 (gDist, 0x80);
+@@ -459,10 +488,13 @@
+ bool ArmCpu::start (IOService *provider)
+ {
+   uint32_t physical;
+-  if (!validateBootCPU (provider, &physical)) { return false; }
++  y35aGicCount (0x96);
++  y35aGicMark (0x97, 0x100);
++  if (!validateBootCPU (provider, &physical)) { y35aGicMark (0x97, 1); return false; }
+   ArmCpu *expected = nullptr;
+   if (!__atomic_compare_exchange_n (&gBootOwner, &expected, this, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+     IOLog ("ArmCpu 4903: duplicate boot CPU start refused\n");
++    y35aGicMark (0x97, 2);
+     return false;
+   }
+   logicalId = static_cast<uint32_t> (ml_get_cpu_number (physical));
+@@ -471,6 +503,7 @@
+   unsigned skip = 0, selfIpi = 0, spiIpi = 0, diagnostic = 0;
+   PE_parse_boot_argn ("armcpu-skip-gic", &skip, sizeof (skip));
+   skipGic = skip != 0;
++  y35aGicMark (0x99, skipGic ? 1 : 0);
+   PE_parse_boot_argn ("armcpu-self-ipi", &selfIpi, sizeof (selfIpi));
+   gSelfIpi = selfIpi == 1;
+   PE_parse_boot_argn ("armcpu-spi-ipi", &spiIpi, sizeof (spiIpi));
+@@ -478,10 +511,12 @@
+   diagnosePower = diagnostic == 1;
+   cpuName = OSSymbol::withCStringNoCopy ("ARM architectural boot CPU (XNU 4903 boot-only)");
+   if (cpuName == nullptr) {
++    y35aGicMark (0x97, 3);
+     __atomic_store_n (&gBootOwner, static_cast<ArmCpu *> (nullptr), __ATOMIC_RELEASE);
+     return false;
+   }
+-  if ((!skipGic && !prepareGic ()) || !IOCPU::start (provider)) {
++  if ((!skipGic && !prepareGic ()) || !y35aRecordIOCPUStart (IOCPU::start (provider))) {
++    y35aGicMark (0x97, 4);
+     releaseMappings ();
+     cpuName->release (); cpuName = nullptr;
+     __atomic_store_n (&gBootOwner, static_cast<ArmCpu *> (nullptr), __ATOMIC_RELEASE);
+@@ -518,6 +553,7 @@
+   }
+   initCPU (true);
+   registerService ();
++  y35aGicMark (0x97, 0);
+   return true;
+ }
+ 
+--- a/osfmk/kern/locks.c
++++ b/osfmk/kern/locks.c
+@@ -128,8 +128,10 @@
+ 		__asm__ volatile("dsb sy" ::: "memory"); \
+ 	} \
+ } while (0)
++#define Y35A_SYSREG_PROBE 1
+ #else
+ #define Y35A_TIMER_SLOT(v, value) do { } while (0)
++#define Y35A_SYSREG_PROBE 0
+ #endif
+ 
+ #define LCK_MTX_SLEEP_CODE              0
+@@ -1006,13 +1008,25 @@
+ 	Y35A_TIMER_SLOT(0x80, 0x80);
+ 	Y35A_TIMER_SLOT(0x88, mach_absolute_time());
+ 	Y35A_TIMER_SLOT(0x89, deadline);
+-	Y35A_TIMER_SLOT(0x8F, 0x8F);
++#if Y35A_SYSREG_PROBE
++	uint64_t y35a_cntp_ctl_el0_8f = 0;
++	__asm__ volatile ("mrs %0, cntp_ctl_el0" : "=r" (y35a_cntp_ctl_el0_8f) :: "memory");
++#endif
++	Y35A_TIMER_SLOT(0x8F, y35a_cntp_ctl_el0_8f);
+ 	res = assert_wait_deadline(event, interruptible, deadline);
+ 	Y35A_TIMER_SLOT(0x81, 0x81);
+ 	Y35A_TIMER_SLOT(0x8A, (uint64_t)res);
+-	Y35A_TIMER_SLOT(0x8B, 0x8B);
+-	Y35A_TIMER_SLOT(0x8C, 0x8C);
+-	Y35A_TIMER_SLOT(0x8D, 0x8D);
++#if Y35A_SYSREG_PROBE
++	uint64_t y35a_cntp_ctl_el0_8b = 0;
++	uint64_t y35a_cntv_ctl_el0_8c = 0;
++	uint64_t y35a_cntp_tval_el0_8d = 0;
++	__asm__ volatile ("mrs %0, cntp_ctl_el0" : "=r" (y35a_cntp_ctl_el0_8b) :: "memory");
++	__asm__ volatile ("mrs %0, cntv_ctl_el0" : "=r" (y35a_cntv_ctl_el0_8c) :: "memory");
++	__asm__ volatile ("mrs %0, cntp_tval_el0" : "=r" (y35a_cntp_tval_el0_8d) :: "memory");
++#endif
++	Y35A_TIMER_SLOT(0x8B, y35a_cntp_ctl_el0_8b);
++	Y35A_TIMER_SLOT(0x8C, y35a_cntv_ctl_el0_8c);
++	Y35A_TIMER_SLOT(0x8D, y35a_cntp_tval_el0_8d);
+ 	if (res == THREAD_WAITING) {
+ 		lck_mtx_unlock(lck);
+ 		res = thread_block(THREAD_CONTINUE_NULL);
