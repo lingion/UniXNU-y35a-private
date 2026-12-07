@@ -1815,3 +1815,22 @@
 
 规则：以后 exp 轮次把 boot/capture/analyze 脚本与 BOUND 运行计划一次性提交到
 同一个提交，使该提交成为分支顶端，再派 native，再派 package，避免多跑一轮 CI。
+
+## 2026-12-08 exp-24 长观测进程与内联汇编双重教训
+
+- 触发条件：设备 boot 后需要独立 usb-watch，同时探针需要读取 ARM 定时器
+  寄存器。
+- 漏检环节：usb-watch 用短生命周期父 shell 的 `nohup ... &` 派生，父 shell 退出
+  后子进程被连带终止；内联汇编把 `mrs` 输出绑定到 `"=r"`，编译器分配后又被
+  守卫寄存器复用。
+- 根因：把长观测当成普通后台任务；没有在最终反汇编中验证每条 `mrs` 实际存在
+  且输出寄存器独立。
+- 影响：usb-watch 只有 4.9 s，不能当 240 s 完整观测；`0x8B/0x8C/0x8D/0x8F`
+  记录的是线程指针，不是寄存器值。
+- 修正动作：以后长观测独立前台执行或 `setsid`；定时器寄存器探针必须用显式
+  `asm volatile` 和独立寄存器绑定，提交构建前对最终内核检查目标函数内的
+  `mrs`。exp-24 的 T0 不受影响，因为判决只依赖 `0x86/0x80/0x81/0x8A/0x82/
+  0x7F` 与保留槽。
+- 证据：`evidence/device-runs/Y35A-EXP-20261208-24/RESULT.md`、
+  `exp24-run-transcript.txt`、`usb-watch.log`、`/private/tmp/exp24-dis.txt`。
+- 下一次触发：任何设备长观测；任何 `mrs/msr` 探针进入 CI 构建前。

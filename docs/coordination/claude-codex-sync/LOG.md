@@ -6343,3 +6343,62 @@ already accepts it (`source-bound-verified`). A naive
 that is not the script's canonicalization rule; it is not evidence of a manifest
 defect. Do not "fix" the manifest with that value. Verified by reading the field from
 `git show d947421:ci/native-build-manifest.r208-fallback-v3.json`.
+
+## 2026-12-08T00:35:00+08:00 — exp-24 device result
+
+Fact: exp-24 completed exactly one authorized `G0+download+boot` on serial
+`efff9d92`. G0 was `lk2nd-msm8916`, version `0.5`, unlocked `yes`, secure `no`,
+max-download-size `0x10000000`. Baseline page SHA-256
+`9b5b12d7cf8d4a3a5bfec20f521426cc022972def2ee6a80c873a38101d0117b` matched the
+exp-23 allowed candidate. `download` returned `OKAY` after 1.8 s and `boot`
+returned `OKAY` at `2026-12-07T15:59:21Z`.
+
+Fact: candidate page SHA-256
+`e57dc198c8fc51b0c05819046a1e3481dbd3879fd6f941392e80585c61084ff5`; its
+`0x10008` kernel prefix is `bd535d06165e8d72`, matching the bound
+`kernel.macho`. Reserved slots `0x83/0x84/0x85/0x87` remained zero. Neither page
+contains `panic(`, `Kernel data abort`, or the bare string `panic`.
+
+Fact: decoder verdict is `T0` and the gated run exited 0:
+`exp24_analyze.py captures/baseline-page.bin captures/candidate-page.bin
+--expect-kernel-prefix bd535d06165e8d72`. Slot `0x86` is 0, so `rtclock_intr()`
+never executed during boot. Slot `0x80` fell, `0x81` fell, `0x8A` is
+`THREAD_WAITING(-1)`, while `0x82` and `0x7F` remain zero. The stall is now
+bounded to the waiting path after `assert_wait_deadline()` returned
+`THREAD_WAITING`; the timer wake never reached `rtclock_intr()`.
+
+Fact: slots `0x8B/0x8C/0x8D/0x8F` all contain
+`0xfffffff0077b9af0`, which is a kernel data address/thread-pointer value, not a
+timer register value. Final-image disassembly has no `mrs CNT*` inside
+`_lck_mtx_sleep_deadline`; the inline-assembly output allocation is defective.
+This does not invalidate T0, whose judgment does not use those four slots. The
+defect is registered in RESULT.md and must be repaired in exp-25.
+
+Fact: `usb-watch.log` contains only 4.9 s because its parent shell was
+short-lived; it is not a complete 240 s observation. The boot itself is proven
+by `exp24-run-transcript.txt`: `download -> OKAY elapsed_s=1.8` and
+`boot -> OKAY wall=2026-12-07T15:59:21Z`. Future usb-watch execution must run
+as an independent foreground process or under `setsid`.
+
+Command: `LC_ALL=en_US shasum -a 256 captures/*.bin exp24-run-transcript.txt
+exp24-capture-transcript.txt usb-watch.log`; recorded hashes are
+`9b5b12d7…`, `e57dc198…`, `6c275a83…`, `cc9078e5…`,
+`44d61a0e…`. `evidence/device-runs/Y35A-EXP-20261207-24/RESULT.md` is now the
+result record. `.device.lock` was removed by the capture process; after the
+candidate completed, `device_run_allowed=false`.
+
+## 2026-12-08T00:41:00+08:00 — SUPERSEDES: exp-24 evidence root date
+
+SUPERSEDES the new result note's temporary evidence root
+`evidence/device-runs/Y35A-EXP-20261207-24/`. The run plan and
+`experiment_id` remain immutable as `Y35A-EXP-20261207-24`. The device result
+was committed and decoded on 2026-12-08 local time, so the evidence root is
+`evidence/device-runs/Y35A-EXP-20261208-24/`. Same root-name mistake also
+appeared in LESSONS; that path is corrected in place because LESSONS records
+the current lesson entry, while LOG remains append-only.
+
+Correction to the immediately preceding result note: its explicit
+`evidence/device-runs/Y35A-EXP-20261207-24/RESULT.md` path is superseded by the
+physical evidence root
+`evidence/device-runs/Y35A-EXP-20261208-24/RESULT.md`. Earlier plan history and
+`experiment_id` remain `Y35A-EXP-20261207-24`.

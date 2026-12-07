@@ -1,0 +1,4 @@
+    0.65s attempt 1 oem y35a panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+    0.66s attempt 1 get_staged -> OKAY [] size=69632
+    0.66s candidate page size=69632 sha256=e57dc198c8fc51b0c05819046a1e3481dbd3879fd6f941392e80585c61084ff5
+    0.67s lock removed
