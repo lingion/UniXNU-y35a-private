@@ -6447,3 +6447,22 @@ evidence/device-runs/Y35A-EXP-20261208-25/captures/candidate-page.bin
 --expect-kernel-prefix d446098345e90111`. The full result record is
 `evidence/device-runs/Y35A-EXP-20261208-25/RESULT.md`. Current derived summaries
 now record 25 RAM-only device runs and `device_run_allowed=false`.
+
+## 2026-12-08T02:50:00+08:00 — exp-25 independent adjudication
+
+Adjudication: `PASS-WITH-CAVEATS`, produced by an executor that did not create
+the RUN-PLAN, images, captures, or RESULT. It independently recomputed both page
+sizes, hashes, `Y35AXNU2` magic, the 8-byte kernel prefix, all listed slots, and
+patch order 30. It accepted the primary verdict `R0`/`ROUTE_NOT_REACHED` because
+the boot-args contain no `armcpu-skip-gic`.
+
+Corrections applied to RESULT and LESSONS: `0x8B=139`, `0x8C=140`, `0x8D=141`,
+and `0x8F=143` are order29 slot constants, not defective `mrs` values. The
+analyzer status `RESERVED_SLOT_VIOLATION` is recorded; the four slots remain
+outside this verdict. `0x95=0` cannot by itself distinguish an unreached store
+from a reached store whose ISENABLER0 readback is zero. The original prefix
+length was 18 hex characters, not 17. Captured-page magic is `Y35AXNU2`; the
+image-embedded magic is `Y35AXNU1`. Static evidence is limited to confirmed
+function symbols and the PPI30 call site because offset immediates may be folded.
+The four failure hypotheses are explicitly pending exp-26. Adjudication evidence
+copy: `/private/tmp/exp25-adjudication.md`.

@@ -1,10 +1,12 @@
 # RESULT Y35A-EXP-20261208-25
 
-结论：`ROUTE_NOT_REACHED`。exp-25 授权的一次 `G0+download+boot` 已完成，
-候选页无 panic，但六个新增 ArmCpu/GIC 观测槽全部为 0。这证明控制流没有到达
-`ArmCpu::enableGic()` 中 `0x95` 的 store 点，也没有任何 IRQ 进入
-`ArmCpu::interrupt()`。本页不能证明 exp-25 的新路由成功或失败；失败位置在
-更早的初始化或条件分支。`device_run_allowed=false`，`.device.lock` 已释放。
+结论：`ROUTE_NOT_REACHED`（独立裁决 `PASS-WITH-CAVEATS`）。exp-25 授权的一次
+`G0+download+boot` 已完成，候选页无 panic，六个新增 ArmCpu/GIC 观测槽全部
+为 0。boot-args 不含 `armcpu-skip-gic`，所以 `0x90=0` 证明没有 IRQ 通过
+`ArmCpu::interrupt()` 的 skip 检查并到达计数点。`0x95=0` 只说明没有留下
+非零 ISENABLER0 回读，不能单独区分"未到达"与"到达但回读为 0"。四个待验证
+假设是驱动未启动、skip 设置、GIC 准备失败或 CPU 发布失败。
+`device_run_allowed=false`，`.device.lock` 已释放。
 
 ## 镜像与页面身份
 
@@ -51,17 +53,18 @@
 | `0x94` | 0 | unexpected architectural IRQ 计数为 0 |
 | `0x95` | 0 | 控制流未到达 redistributor `ISENABLER0` store/readback |
 
-保留槽 `0x83/0x84/0x85/0x87` 均为 0。`0x8B=139`、`0x8C=140`、`0x8D=141`
-沿用 exp-24 已登记的坏 `mrs` 输出语义，不参与本轮判决。
+保留槽 `0x83/0x84/0x85/0x87` 均为 0。`0x8B=139`、`0x8C=140`、`0x8D=141`、
+`0x8F=143` 是 order29 槽号常量，不是 exp-24 的坏 `mrs` 输出，也不是寄存器
+读数。analyzer 因此输出 `RESERVED_SLOT_VIOLATION`；RUN-PLAN 把 `0x80..0x8F`
+定义为已提交 exp-24 探针，本轮判决不依赖这四槽，所以归类差异不改结论。
 
 ## 静态反汇编核对
 
-`/tmp/exp25.disasm` 中六个槽立即数只在 `__ZN6ArmCpu` 函数区域唯一命中。
-`ArmCpu::enableGic()` 起点 `fffffff007658994`；`0x95` 的 store/readback 位于
-该函数内。`ArmCpu::interrupt()` 起点 `fffffff007659030`，`0x90` 入口计数在
-skip 分支之后；PPI 30 分支调用 `_rtclock_intr` 的位置是
-`fffffff0076591d4`。反汇编证据与源码控制流一致，因此 `0x95=0` 不是解码偏移
-错误。
+`/tmp/exp25.disasm` 已确认 `__ZN6ArmCpu9enableGicEv` 与
+`__ZN6ArmCpu9interruptEv` 符号存在；`ArmCpu::interrupt()` 起点
+`fffffff007659030`，PPI 30 分支调用 `_rtclock_intr` 的位置是
+`fffffff0076591d4`。`0x95` 的地址偏移可能被编译器折叠进寄存器计算，按立即数
+grep 不能证明 store 位置；该点只作为符号级事实，不做强定位断言。
 
 ## 判定与根因边界
 
@@ -69,7 +72,7 @@ skip 分支之后；PPI 30 分支调用 `_rtclock_intr` 的位置是
 同时 `0x95=0` 说明新的 GIC 初始化代码没有执行到最后一个新增观测点。可能根因
 只收窄为以下离线可测分支：
 
-1. `ArmCpu::start()` 未执行或早退；
+1. `ArmCpu::start()` 未执行或早退（待 exp-26 验证）；
 2. `skipGic` 被设置；
 3. `prepareGic()` 在 `mapGic()`、`initDistributor()` 或
    `wakeRedistributor()` 返回 false；
@@ -80,10 +83,12 @@ exp-24 的等待线程继续永久等待、`0x86=0`，与 R0 相容，但不能�
 
 ## 探针缺陷更正
 
-原 analyzer 把 `KERNEL_PREFIX` 当成 17 个 hex 字符读取，导致一次身份门禁误报。
+原 analyzer 把 `KERNEL_PREFIX` 当成 18 个 hex 字符读取，导致一次身份门禁误报。
 正确宽度是 8 字节，即 16 个 hex 字符 `d446098345e90111`。当前 analyzer 已按
 此修正，并在本地重新通过两页身份、槽位和保留槽检查。该缺陷已追加
-`docs/sop/LESSONS.md`。
+`docs/sop/LESSONS.md`。bound RUN-PLAN 和 `exp25-binding.json` 保留 9 字节旧
+字符串，按不可改历史记录；执行身份门禁以 8 字节修正值为准。采集页 magic 是
+`Y35AXNU2`；`Y35AXNU1` 在 `boot3.img + 0xa68`。
 
 ## 下一步
 
