@@ -9,7 +9,7 @@ import struct
 PAGE_SIZE = 69632
 MARKER_BASE = 0xF000
 PREFIX_OFFSET = 0x10008
-PREFIX = bytes.fromhex("d446098345e9011198")
+PREFIX = bytes.fromhex("d446098345e90111")
 
 SLOTS = {
     0x80: "wait entry",
@@ -43,7 +43,7 @@ def validate(path, require_prefix=False):
         raise SystemExit("%s size %d != %d" % (path, len(data), PAGE_SIZE))
     if data[0x100:0x108] != b"Y35ACIN2" or data[0x10000:0x10008] != b"Y35AXNU2":
         raise SystemExit("%s magic mismatch" % path)
-    prefix = data[PREFIX_OFFSET:PREFIX_OFFSET + 8]
+    prefix = data[PREFIX_OFFSET:PREFIX_OFFSET + len(PREFIX)]
     if require_prefix and prefix != PREFIX:
         raise SystemExit("candidate prefix %s != %s" % (prefix.hex(), PREFIX.hex()))
     return {
@@ -61,7 +61,7 @@ def main():
     parser.add_argument("--expect-kernel-prefix", default=PREFIX.hex())
     args = parser.parse_args()
     if args.expect_kernel_prefix != PREFIX.hex():
-        raise SystemExit("this exp-25 decoder only accepts d446098345e9011198")
+        raise SystemExit("this exp-25 decoder only accepts d446098345e90111")
 
     baseline = validate(args.baseline)
     candidate = validate(args.candidate, require_prefix=True)

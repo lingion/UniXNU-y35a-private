@@ -1,0 +1,20 @@
+    0.23s lock created /Users/lingion_k/unixnu-ci-package-worktree/.device.lock
+    0.23s usb-watch started pid=36545
+    2.83s device opened
+    2.83s getvar:product -> OKAY b'lk2nd-msm8916' []
+    2.83s getvar:version -> OKAY b'0.5' []
+    2.84s getvar:unlocked -> OKAY b'yes' []
+    2.84s getvar:secure -> OKAY b'no' []
+    2.84s getvar:max-download-size -> OKAY b'\t0x10000000' []
+    2.85s getvar:serialno -> OKAY b'efff9d92' []
+    2.87s max-download-size parsed=268435456
+    2.87s oem y35a layout -> OKAY b'' ['Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000']
+    2.91s oem help -> OKAY b'' ['Available commands:', '- upload', '- download:', '- getvar:', '- oem help', '- reboot-bootloader', '- reboot', '- continue', '- boot', '- erase:', '- flash:', '- oem ramoops raw', '- oem ramoops regions', '- oem ramoops console', '- oem ramoops dump', '- oem debug spmi-regulators', '- oem debug readb', '- oem debug writeb', '- oem debug readhw', '- oem debug writehw', '- oem debug readl', '- oem debug writel', '- oem debug readq', '- oem debug writeq', '- oem debug readpmic', '- oem debug writepmic', '- oem y35a panic', '- oem y35a layout', '- oem debug cpuid', '- oem dtb', '- oem screenshot', '- oem log', '- oem reboot-edl', '- oem hash', '- fetch:', '- oem read-partition', '- oem parsed-tags', '- oem parsed-cmdline']
+    2.92s baseline panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+    2.92s baseline size=69632 sha256=e57dc198c8fc51b0c05819046a1e3481dbd3879fd6f941392e80585c61084ff5
+    4.70s download -> OKAY b'' elapsed_s=1.8
+    4.73s boot -> OKAY b'' wall=2026-12-07T18:14:12Z
+    4.73s boot accepted; watchdog starts
+   31.73s 27s boot watchdog fired; continuing to independent capture
+   31.74s usb-watch terminated early
+   31.74s boot process finished; lock remains for exp25_capture.py

@@ -1,0 +1,34 @@
+== identity ==
+captures/baseline-page.bin size=69632 sha256=e57dc198c8fc51b0c05819046a1e3481dbd3879fd6f941392e80585c61084ff5 prefix=bd535d06165e8d72 panic=False
+captures/candidate-page.bin size=69632 sha256=ed3539e5637368bbc90dc618344923fe1c46bb050972e71ddb773a802056f6ae prefix=d446098345e90111 panic=False
+== slots ==
+0x80 wait entry                         128 (0x80)
+0x81 assert_wait returned               129 (0x81)
+0x82 sleep branch                       0 (0x0)
+0x86 rtclock_intr count                 0 (0x0)
+0x88 wait entry timestamp               154821984658 (0x240c1c0192)
+0x89 wait deadline                      154841184631 (0x240d40f977)
+0x8A assert_wait result                 18446744073709551615 (0xffffffffffffffff)
+0x8E latest rtclock timestamp           0 (0x0)
+0x8F arming CNTP_CTL                    143 (0x8f)
+0x90 ArmCpu interrupt count             0 (0x0)
+0x91 latest INTID                       0 (0x0)
+0x92 configured timer INTID hits        0 (0x0)
+0x93 physical PPI30 hits                0 (0x0)
+0x94 unexpected architectural IRQ count 0 (0x0)
+0x95 GIC ISENABLER0                     0 (0x0)
+== reserved ==
+0x83 0
+0x84 0
+0x85 0
+0x87 0
+0x8B 139
+0x8C 140
+0x8D 141
+== verdict ==
+R0: no IRQ reached ArmCpu interrupt(); inspect initialization and 0x95
+timer: rtclock_intr never executed
+wait: exp-24 target wait entered
+wait: assert_wait_deadline returned
+wait result: THREAD_WAITING
+status: RESERVED_SLOT_VIOLATION

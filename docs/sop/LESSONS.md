@@ -1834,3 +1834,26 @@
 - 证据：`evidence/device-runs/Y35A-EXP-20261208-24/RESULT.md`、
   `exp24-run-transcript.txt`、`usb-watch.log`、`/private/tmp/exp24-dis.txt`。
 - 下一次触发：任何设备长观测；任何 `mrs/msr` 探针进入 CI 构建前。
+
+## 2026-12-08 exp-25 内核前缀宽度教训
+
+- 触发条件：把 `kernel.macho` SHA-256 前 8 字节写成 `0x10008` 槽。
+- 漏检环节：计划和解码器把 16 个十六进制字符当成 8 字节，第一次解码误判身份门禁失败。
+- 根因：混淆十六进制字符数和字节数。
+- 修正动作：前 8 字节固定为 16 个 hex 字符，即 `d446098345e90111`；运行前必须用页内 `Y35AXNU1` 后 8 字节与 `kernel.macho` SHA-256 前 8 字节双证。
+- 证据：`boot3.img` 实测 magic 偏移 `0xa68`，后 8 字节 `d446098345e90111`；`kernel.macho` SHA-256 `d446098345e9011198…`。
+- 下一次触发：任何 `KERNEL_PREFIX`、页前缀槽或哈希截断门禁。
+
+## 2026-12-08 exp-25 路由探针未到达启用点
+
+- 触发条件：在 `enableGic()` 尾部和 `interrupt()` 入口加观测，验证 GIC 路由。
+- 漏检环节：只观测了 `0x95` 写读和 IRQ dispatch，没有观测 `start()`、
+  `skipGic`、`prepareGic()` 每条 false 路径和 `IOCPU::start()`。
+- 根因：假设 ArmCpu 初始化一定到达 `enableGic()`；候选页证明该假设不成立。
+- 影响：`0x90..0x95` 全为 0 只能判 `ROUTE_NOT_REACHED`，不能区分驱动未启动、
+  skip 设置、GIC 准备失败或 CPU 发布失败。
+- 修正动作：下一轮在初始化控制流的所有分支出口加只写槽；保留既有路由槽，
+  并用最终反汇编核对每个槽立即数唯一命中。
+- 证据：`evidence/device-runs/Y35A-EXP-20261208-25/RESULT.md`、
+  `exp25-analyze.txt`、`/tmp/exp25.disasm`。
+- 下一次触发：任何跨函数初始化链探针或“入口无观测”类候选页。

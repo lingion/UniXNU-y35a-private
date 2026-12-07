@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T00:35:00+08:00。
+2026-12-08T02:28:00+08:00。
 
 ## 实验序列
 
@@ -32,6 +32,7 @@
 | 22 | `5a38a388` | `0x74..0x76` 落、`0x77..0x7A` 空；停在 `0x77` 之前，34 s 后重新枚举 |
 | 23 | `54158271` | S2：`0x7B` 落、`0x7C..0x7F` 空，没有返回证据；33 s 后重新枚举 |
 | 24 | `bd535d06` | T0：`0x86=0`，`rtclock_intr()` 从未执行；等待路径永久睡眠 |
+| 25 | `d4460983` | ROUTE_NOT_REACHED：`0x90..0x95` 全 0，未到达 `enableGic()` 观测点 |
 
 ## 长期约束
 
@@ -47,13 +48,12 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-exp-24 已确认 T0：无守卫的 `rtclock_intr` 入口计数 `0x86` 为 0，说明整机启动
-期间通用定时器中断从未执行。等待线程 `0x80`、`0x81` 落，`0x8A=-1`
-（`THREAD_WAITING`），`0x82` 与 `0x7F` 空；停点收窄为进入解锁/`thread_block()`
-等待路径并永久睡眠。绑定 native `47828253307` / package `47830306968`（head
-`d947421`），候选页 `e57dc198…`，`KERNEL_PREFIX=bd535d06165e8d72`。
+exp-25 已确认路由探针链未到达：候选页 `ed3539e5…` 的 `0x90..0x95` 全为 0，
+既没有 IRQ 进入 `ArmCpu::interrupt()`，也没有执行到 `ArmCpu::enableGic()` 中
+`0x95` 的 store/readback。绑定 native `47879446244` / package
+`47883658838`（head `5926b80b`），`KERNEL_PREFIX=d446098345e90111`。
 
-exp-25 判定分叉只剩离线双线：ArmCpu/GIC 路由（驱动只把 INTID 27 接给
-`rtclock_intr`，而 `ml_set_decrementer()` 在 MSM8916 编程 CNTP 物理定时器）
-与 `mrs` 探针缺陷（`0x8B/0x8C/0x8D/0x8F` 是线程指针，不是寄存器值）。下一轮
-必须先用最终反汇编证明目标函数内存在真实 `mrs`，再上机。
+exp-26 必须在完整初始化链分支加只写探针，定位 `start()` 未执行、skip 设置、
+`prepareGic()`/`mapGic()` 失败或 `IOCPU::start()` 早退；同时修复 exp-24 的
+`mrs` 输出复用缺陷。最终反汇编必须证明每个新槽唯一命中且真实 `mrs` 存在，
+再走 CI 和一次 BOUND boot。

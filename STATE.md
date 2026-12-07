@@ -1,8 +1,8 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-08T00:35:00+08:00。`device_run_allowed=false`；exp-24 已
+更新时间：2026-12-08T02:28:00+08:00。`device_run_allowed=false`；exp-25 已
 完成一次授权 `G0+download+boot` 并释放 `.device.lock`。D1、D2、D3 均
-`NOT_MET`。已上机二十四次，零持久写。
+`NOT_MET`。已上机二十五次，零持久写。
 
 ## 环境事实（已实测）
 
@@ -22,17 +22,19 @@ exp-14 INCONCLUSIVE。exp-15/16/17/18/19/20 PASS-WITH-CAVEATS；exp-20 关键更
 
 ## 当前启动状态
 
-exp-24 候选页 `e57dc198…`，kernel 前缀 `bd535d06165e8d72`。`0x86=0`，判定
-`T0`：整机启动期间 `rtclock_intr()` 从未执行。`0x80` 与 `0x81` 落，`0x8A=-1`
-（`THREAD_WAITING`），`0x82` 与 `0x7F` 空；线程已进入等待路径并永久睡眠，
-唤醒依赖的通用定时器中断未到达二级处理。exp-23 的 S2 停点由本页收窄。
+exp-25 候选页 `ed3539e5…`，kernel 前缀 `d446098345e90111`。路由槽
+`0x90..0x95` 全为 0，判定 `ROUTE_NOT_REACHED`：控制流未到
+`ArmCpu::enableGic()` 的 `0x95` 点，`ArmCpu::interrupt()` 也未进入。页面无
+panic。exp-24 槽继续显示等待入口落、`assert_wait_deadline()` 返回
+`THREAD_WAITING`、`0x86=0`；两种故障相容但本轮不能进一步归因。
 
 ## 下一动作
 
-exp-25 只做离线设计和 CI 构建：修复 `mrs` 寄存器探针，并在 ArmCpu/GIC 路径
-加最小观测，区分物理 PPI 30、虚拟 PPI 20 与驱动硬编码 INTID 27。补丁、
-manifest、provenance、BOUND run plan 必须先提交推送，再走 native/package CI；
-CI 通过并绑定后才能生成新的 `device_run_allowed=true`。
+exp-25 已上机并判 `ROUTE_NOT_REACHED`。exp-26 离线设计完整初始化链探针：
+`start()`、`skipGic`、`prepareGic()`、`mapGic()`、分发器/重分配器初始化、
+`IOCPU::start()` 和 `enableGic()`，并修复 `mrs` 寄存器探针。补丁、manifest、
+provenance、BOUND run plan 必须先提交推送，再走 native/package CI；CI 通过并
+绑定后才能生成新的 `device_run_allowed=true`。
 
 ## 禁止
 

@@ -6402,3 +6402,48 @@ Correction to the immediately preceding result note: its explicit
 physical evidence root
 `evidence/device-runs/Y35A-EXP-20261208-24/RESULT.md`. Earlier plan history and
 `experiment_id` remain `Y35A-EXP-20261207-24`.
+
+## 2026-12-08T02:28:00+08:00 — exp-25 device result
+
+Fact: exp-25 completed exactly one authorized `G0+download+boot` on serial
+`efff9d92` under BOUND plan commit `72234ca7d0147ba50cad7afaa58faf342a57bfab`.
+G0 was `lk2nd-msm8916`, version `0.5`, unlocked `yes`, secure `no`,
+max-download-size `0x10000000`. Baseline page SHA-256
+`e57dc198c8fc51b0c05819046a1e3481dbd3879fd6f941392e80585c61084ff5` was allowed.
+`download` returned `OKAY` after 1.8 s and `boot` returned `OKAY` at
+`2026-12-07T18:14:12Z`. Independent capture then read and released
+`.device.lock`.
+
+Fact: candidate page SHA-256 is
+`ed3539e5637368bbc90dc618344923fe1c46bb050972e71ddb773a802056f6ae`; its
+`0x10008` kernel prefix is `d446098345e90111`, matching the bound
+`kernel.macho` SHA-256 `d446098345e9011198412a4522a47983a628900deb5b7c8bd73bb7fb107a77a6`.
+Reserved slots `0x83/0x84/0x85/0x87` remained zero. Neither page contains panic
+evidence. Slots `0x90/0x91/0x92/0x93/0x94/0x95` are all zero.
+
+Fact: verdict is `ROUTE_NOT_REACHED`. No IRQ reached `ArmCpu::interrupt()`
+(`0x90=0`), and control flow did not reach the `0x95` store/readback inside
+`ArmCpu::enableGic()`. The page therefore cannot prove or disprove the new
+route after that point. Retained exp-24 slots show `0x80=0x80`, `0x81=0x81`,
+`0x8A=THREAD_WAITING`, and `0x86=0`, compatible with the earlier permanent-wait
+finding but not sufficient to choose between routing-init failure and wait
+semantics.
+
+Fact: static disassembly `/tmp/exp25.disasm` has unique hits for the six probe
+immediates inside `__ZN6ArmCpu`; `0x95` is inside `ArmCpu::enableGic()`,
+`ArmCpu::interrupt()` starts at `fffffff007659030`, and the PPI30 branch calls
+`_rtclock_intr` at `fffffff0076591d4`. Thus the zero page reflects control flow,
+not a decoder offset error.
+
+Correction: the first analyzer pass used 17 hex chars for an 8-byte
+`KERNEL_PREFIX`; the correct value is 16 hex chars `d446098345e90111`. The
+analyzer was corrected in place and rerun successfully as
+`evidence/device-runs/Y35A-EXP-20261208-25/exp25-analyze.txt`. The width lesson
+and the missing-init-observation lesson are recorded in `docs/sop/LESSONS.md`.
+
+Command: `python3 evidence/device-runs/Y35A-EXP-20261208-25/exp25_analyze.py
+evidence/device-runs/Y35A-EXP-20261208-25/captures/baseline-page.bin
+evidence/device-runs/Y35A-EXP-20261208-25/captures/candidate-page.bin
+--expect-kernel-prefix d446098345e90111`. The full result record is
+`evidence/device-runs/Y35A-EXP-20261208-25/RESULT.md`. Current derived summaries
+now record 25 RAM-only device runs and `device_run_allowed=false`.
