@@ -1,11 +1,23 @@
 # CURRENT — UniXNU Y35A
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
-`docs/coordination/claude-codex-sync/LOG.md`。更新时间：2026-12-07T08:26:03Z。
+`docs/coordination/claude-codex-sync/LOG.md`。更新时间：2026-12-07T16:00:00Z。
 
 ## 任务状态
 
-D1、D2、D3 均 `NOT_MET`。已上机二十三次，全部 RAM-only，零持久写。
+D1、D2、D3 均 `NOT_MET`。已上机二十三次，全部 RAM-only，零持久写。exp-24 已
+BOUND，正在执行第二十四次上机（一次 `G0+download+boot`，不重试）。
+
+## exp-24 绑定（进行中）
+
+native `47828253307`（id `16063054193`，digest `sha256:3ffed0ab…`）、package
+`47830306968`（id `16064409987`），两者 head `d947421`，均 `success`。
+zip SHA `c9f7db9e…` 与 CI digest 逐字节一致，29/29 内容 OK。`boot3.img`
+56,111,104 B `d0f9d2d6…`，`kernel.macho` 12,876,224 B `bd535d06…`，
+`KERNEL_PREFIX=bd535d06165e8d72`。30 补丁链末位 order 29 `8058fa29…`。
+反汇编（Xcode `llvm-objdump --macho --section=__text -d`）实测：12 个槽全部落在
+`_lck_mtx_sleep_deadline` 与 `_rtclock_intr`，4 个保留槽零命中，store 后紧跟
+`dsb sy`，守卫是 `gPanicBase` + 线程身份 `ccmp/b.eq`。
 
 ## exp-23 结果
 
@@ -29,10 +41,10 @@ package `47773891891`，head `e150207`，29 补丁。BOUND 计划在 boot 前以
 
 ## 下一动作
 
-exp-24：在 `lck_mtx_sleep_deadline` 内部的 `assert_wait_deadline` 与
-`lck_mtx_unlock` 前后加槽，同 boot 记录 `mach_absolute_time()` 与
-`assert_wait_deadline` 入参，区分时间基冻结、deadline 计算错误和定时器
-中断不投递。先离线设计、CI 构建、独立审查，再单次上机。
+exp-24 单次上机（`exp24_boot.py` → 独立 `exp24_capture.py`），随后
+`exp24_analyze.py --expect-kernel-prefix bd535d06165e8d72` 解码，写 RESULT.md，
+按 T0/T4/T5/T1/T2/T3/T6 定判读，再派独立裁决。目标是把停点从 exp-23 的
+“停在 `0x7B` 之后”收窄到“定时器中断根本没发生”或“发生了但没唤醒本线程”。
 
 ## 仍然有效的环境规则
 

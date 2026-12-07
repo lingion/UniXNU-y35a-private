@@ -1,8 +1,8 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-07T12:45:00Z。`device_run_allowed=false`（exp-23 已用完，
-exp-24 尚未绑定）；D1、D2、D3 均 `NOT_MET`。已上机二十三次，零持久写，
-`.device.lock` 已释放。
+更新时间：2026-12-07T15:55:00Z。`device_run_allowed=true`，仅授权 exp-24 一次
+`G0+download+boot`（BOUND 计划见 `evidence/run-plans/`）；D1、D2、D3 均
+`NOT_MET`。已上机二十三次，零持久写，`.device.lock` 当前未创建。
 
 ## 环境事实（已实测）
 - Xcode 在内置盘 `/Applications/Xcode.app`（`dev=16777220`，与
@@ -15,8 +15,7 @@ exp-24 尚未绑定）；D1、D2、D3 均 `NOT_MET`。已上机二十三次，�
   属破坏性操作，未经批准不动。
 
 ## 独立裁决
-exp-14 INCONCLUSIVE。exp-15/16/17/18/19/20 PASS-WITH-CAVEATS；exp-20 关键更正：
-`UNLOCKNOTIFY()` 与 `notify->remove()` 在 `waitForMatchingService()` 返回之前。
+exp-14 INCONCLUSIVE。exp-15/16/17/18/19/20 PASS-WITH-CAVEATS；exp-20 关键更正：`UNLOCKNOTIFY()` 与 `notify->remove()` 在 `waitForMatchingService()` 返回之前。
 
 ## 当前启动状态
 exp-23 单次上机完成：`0x7B` 落，`0x7C..0x7F` 全空（S2）；`0x74..0x76` 落，
@@ -24,16 +23,17 @@ exp-23 单次上机完成：`0x7B` 落，`0x7C..0x7F` 全空（S2）；`0x74..0x
 kernel 前缀 `541582714d13ffe6`，boot 到重新枚举约 33 s。
 
 判读：页面只证明代码到达 `IORecursiveLockSleepDeadline()` 内、调用
-`lck_mtx_sleep_deadline()` 前的 `0x7B` store。不能证明该调用已发生或一定未返回；
-未观测窗口是 `0x7B` store 到调用之间、`thread_block()` 返回到 `0x7F` store 之间。
-排除这两段内的异常或复位之前，停点也可能在窗口内。exp-23 的 BOUND 计划在 boot 前
-以 `8c70635` 提交并推送。exp-21/exp-22 更正见 LOG 的 `SUPERSEDES` 条目。
+`lck_mtx_sleep_deadline()` 前的 `0x7B` store，不能证明该调用已发生或一定未返回；
+未观测窗口是 `0x7B` store 到调用之间、`thread_block()` 返回到 `0x7F` store 之间，
+排除这两段内的异常或复位之前停点也可能在窗口内。exp-23 的 BOUND 计划以 `8c70635`
+在 boot 前提交并推送；exp-21/exp-22 更正见 LOG 的 `SUPERSEDES` 条目。
 
 ## 下一动作
-exp-24 order 29 `native-y35a-timer-wait-probe-v1.patch`（`8058fa29…`）已入链并推送：
-`lck_mtx_sleep_deadline` 内 `0x80/0x81/0x82` 标记、`0x88..0x8F` 值槽、`rtclock_intr`
-入口 `0x86` tick 计数（无守卫）。首版 CI run `47808428307` 因上下文锚点失败已修正；
-正重新派 native CI，之后 package CI、BOUND RUN-PLAN、单次上机。
+exp-24 已绑定并完成离线核对，立即单次上机：native `47828253307`、package
+`47830306968`（两者 head `d947421`）；zip SHA `c9f7db9e…` 与 CI digest 一致、
+29/29 内容 OK；`boot3.img` `d0f9d2d6`、`kernel.macho` `bd535d06`、
+`KERNEL_PREFIX=bd535d06165e8d72`；反汇编实测 12 槽全在目标函数且 4 个保留槽
+零命中。抓页后用 `exp24_analyze.py` 判 T0/T4/T5/T1/T2/T3/T6。
 
 ## 禁止
 flash、erase、GPT、RPMB、eFuse、relock、adb 数据操作、第二次 boot、

@@ -1,7 +1,7 @@
 # LONG-RUN-STATE — UniXNU Y35A
 
 面向恢复的派生摘要。权威细节在
-`docs/coordination/claude-codex-sync/LOG.md`。更新时间：2026-12-07T08:26:03Z。
+`docs/coordination/claude-codex-sync/LOG.md`。更新时间：2026-12-07T16:00:00Z。
 
 ## 实验序列
 
@@ -30,6 +30,7 @@
 | 21 | `89e4f262` | `0x73`/`0x71` 落、`0x72` 空；等待函数在 35 s 内未返回 |
 | 22 | `5a38a388` | `0x74..0x76` 落、`0x77..0x7A` 空；停在 `0x77` 之前，34 s 后重新枚举 |
 | 23 | `54158271` | S2：`0x7B` 落、`0x7C..0x7F` 空，没有返回证据；33 s 后重新枚举 |
+| 24 | `bd535d06` | 运行中：order 29 定时器中断见证（`0x80..0x8F`），绑定 package `47830306968` |
 
 ## 长期约束
 
@@ -45,7 +46,7 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-exp-23 页面直读 S2：页面证明代码到达 `IORecursiveLockSleepDeadline()` 内、
+exp-23 已确认的观测边界（不变）：页面证明代码到达 `IORecursiveLockSleepDeadline()` 内、
 调用 `lck_mtx_sleep_deadline()` 前的 `0x7B` store，且没有返回证据。页面
 本身不能证明 `lck_mtx_sleep_deadline()` 已调用或一定未返回；未观测窗口是
 `0x7B` store 到调用之间，以及 `thread_block()` 返回到 `0x7F` store 之间。
@@ -56,6 +57,13 @@ exp-23 页面直读 S2：页面证明代码到达 `IORecursiveLockSleepDeadline(
 或 `thread_block()`。在排除之前，停点也可能是上述窗口内的异常或复位。
 届时 exp-22 的“停在 `SLEEPNOTIFYTO` 内部”才可升级为页面直读。
 
-下一步是切这一层：`assert_wait_deadline` 前后、`lck_mtx_unlock` 前后加槽，
-并在同一 boot 内记录 `mach_absolute_time()` 与 `assert_wait_deadline` 入参，
-区分时间基冻结、deadline 计算错误和定时器中断不投递。
+exp-24 已经在切这一层，并且额外加了无条件见证：`rtclock_intr` 入口的 `0x86`
+tick 计数与 `0x8E` tick 时间戳只受 `gPanicBase` 守卫，因此即使三重守卫链失效，
+`tick==0` 仍然是关于“定时器中断在整机启动过程中从未执行”的有效答案。绑定
+native `47828253307` / package `47830306968`（head `d947421`），`boot3.img`
+`d0f9d2d6…`，`KERNEL_PREFIX=bd535d06165e8d72`，BOUND 计划在 boot 前提交推送。
+
+判定分叉：T0/T5 指向 ArmCpu 与 GIC 路由（驱动只把 INTID 27 接给
+`rtclock_intr`，而 `ml_set_decrementer()` 在无 Apple `tbd_set_decrementer` 的
+MSM8916 上编程的是 CNTP 物理定时器）；T1 指向 timer_call 队列投递；T2 指向
+`thread_block` 与调度器；T3 要求重审 exp-23 的 S2；T4/T6 本轮作废。

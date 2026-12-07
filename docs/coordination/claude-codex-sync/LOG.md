@@ -6264,3 +6264,82 @@ belonging to another task was moved or deleted. The 100-plus GB the user notices
 is a GPT unallocated hole of 107,375,230,976 bytes between `disk0s1` and
 `disk0s2`; it is not a file, and reclaiming it means rewriting the partition
 map, which is destructive and therefore not attempted.
+
+## 2026-12-07T16:02:00Z — exp-24 package artifact recovered by ranged fetch and bound
+
+Fact: the exp-24 package artifact (`y35a-ramboot-47830306968`, id `16064409987`)
+downloaded successfully as
+`/Volumes/Mobile/UniXNU-build/artifacts/47830306968/ramboot.zip`, 79,498,472 B,
+SHA-256 `c9f7db9e9de301771772beb70ad4e968bf103193d281311742cde374fb12021b`,
+which equals the CI artifact digest byte for byte. Unpacked content verified
+29/29 `OK` with `LC_ALL=en_US shasum -a 256 -c SHA256SUMS`.
+
+Root cause of the earlier three failures: `gh run download` and `gh api .../zip`
+open one streamed connection to the Azure blob
+(`productionresultssa1.blob.core.windows.net`) and that single stream is throttled
+to roughly 40 KB/s here, so the connection hit an idle/deadline limit and returned
+`unexpected EOF` before the body finished. Fix: resolve the 302 `Location` once with
+`curl -w '%{redirect_url}'`, then fetch the blob in 16 concurrent ranged segments
+(`Range: bytes=a-b`), verify each segment length before appending, and concatenate.
+Total time 47 s for 79 MB. No retry-loop on the GitHub API side was needed.
+
+Fact (bindings, all read from the fetched CI product, not asserted):
+`boot3.img` 56,111,104 B
+SHA-256 `d0f9d2d622739eddb8e0dc79df7e9f3506765f6edb466f635715be964f21c350`;
+`kernel.macho` 12,876,224 B
+SHA-256 `bd535d06165e8d72882b824b5934f383a9eeeccd8697bbad3bf3f32e54aaa7ac`,
+Mach-O header `cffaedfe0c000001`; the kernel is embedded byte-identical at
+`boot3.img + 0xe270`. Native run `47828253307` and package run `47830306968` both
+completed `success` at head `d9474215bf3b3b226e0efc60c7f060c3200287cc`; both
+artifacts `expired=false`. Patch order 29 is
+`8058fa29f042cc11ecf3a6f00251be504c1ba8b51c32d2ce76ae09b532a8e419` and the same
+value appears in `native-build-provenance.json` at `inputs.source_diff[29]`,
+`staging.applied_patches[29]` and `staging.patch`.
+
+Fact (identity gate, two independent proofs): `KERNEL_PREFIX = bd535d06165e8d72`
+is both the first 8 bytes of the `kernel.macho` SHA-256 and, measured directly, the
+8 bytes following the `Y35AXNU1` magic at `boot3.img + 2664`. It differs from the
+exp-23 prefix `541582714d13ffe6` and the exp-22 prefix `5a38a38898c8b11c`, so the
+`0x10008` gate can actually discriminate images rather than passing vacuously.
+
+Fact (static disassembly, Xcode `llvm-objdump --macho --section=__text -d` on the
+final `kernel.macho`, toolchain strictly under `/Applications/Xcode.app`): all twelve
+slot stores are present in the intended functions. In `_lck_mtx_sleep_deadline` the
+`mov` immediates `#62464 #62472 #62480 #62528 #62536 #62544 #62552 #62560 #62568
+#62584` equal slots `0x80 0x81 0x82 0x88 0x89 0x8A 0x8B 0x8C 0x8D 0x8F`; in
+`_rtclock_intr` `#62512` and `#62576` equal `0x86` and `0x8E`. Slots
+`0x83/0x84/0x85/0x87` have zero hits image-wide. Every store is followed by
+`dsb sy`. The guarded sequence is `adrp/ldr x8,[x8,#1840]` for `gPanicBase` plus
+`cmp x9,x19` + `ccmp x8,#0,#4,eq` + `b.eq` for thread identity. `0x86` is the
+non-atomic `ldr/add #1/str` read-modify-write, and `0x8E` store follows
+`bl _mach_absolute_time`.
+
+Fact (offline gates re-run on this tree): `shasum -a 256` on the local patch equals
+the manifest value; `audit_native_source_pins.py` reports `source-bound-verified`;
+`pytest tests/test_native_source_pin_audit.py tests/test_ci_native_build_gate.py -q`
+reports 10 passed; `grep -oE '0x8[0-9A-F]'` across `patches/xnu/*.patch` shows the
+`0x80..0x8F` range only in the order 29 patch, so no slot collision exists in the
+30-patch chain.
+
+Correction to my own tooling: `exp24_boot.py` inherited a
+`d.dispose_resources()` call from the exp-23 script. `fb2` exposes no such method,
+so exp-23 logged a spurious `AttributeError` right after a successful boot. The call
+is removed in this commit. It was cosmetic (it sat in its own `try`), but it polluted
+the transcript at exactly the moment the boot result is read, which is why it goes.
+
+Method: `Y35A-EXP-20261207-24-run-plan.md` is written as BOUND and committed before
+any device contact. `device_run_allowed=true` authorizes exactly one
+`G0+download+boot` for this candidate.
+
+## 2026-12-07T16:02:30Z — SUPERSEDES: manifest source_provenance_sha256 recomputation note
+
+SUPERSEDES the earlier planning note that suggested recomputing
+`source_provenance_sha256` by hashing a canonicalized
+`ci/native-source-provenance.r208-fallback-v3.json`. The authoritative value for the
+bound build is the one recorded in the manifest at the build head,
+`9cb4fe29364492db5def8c2336f90c2ace4208005e7dce1d472eb3993d284b8b`, and the pin audit
+already accepts it (`source-bound-verified`). A naive
+`json.dumps(sort_keys, indent=2) + "\n"` digest gives `530a6929…` precisely because
+that is not the script's canonicalization rule; it is not evidence of a manifest
+defect. Do not "fix" the manifest with that value. Verified by reading the field from
+`git show d947421:ci/native-build-manifest.r208-fallback-v3.json`.
