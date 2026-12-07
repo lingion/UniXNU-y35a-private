@@ -1,0 +1,21 @@
+    0.26s image /Volumes/Mobile/UniXNU-build/artifacts/47773891891/boot3.img size=56094720 sha256=4d9662f60e007178ece36cf866e491f9c9a6c73d4db4e95e08e7b20250ccd111
+    0.27s lock created /Users/lingion_k/unixnu-ci-package-worktree/.device.lock
+    0.27s usb-watch started pid=24857
+    3.17s device opened (pre-boot)
+    3.17s getvar:product -> OKAY b'lk2nd-msm8916' []
+    3.18s getvar:version -> OKAY b'0.5' []
+    3.18s getvar:unlocked -> OKAY b'yes' []
+    3.18s getvar:secure -> OKAY b'no' []
+    3.19s getvar:max-download-size -> OKAY b'\t0x10000000' []
+    3.19s getvar:serialno -> OKAY b'efff9d92' []
+    3.19s oem y35a layout -> OKAY b'' ['Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000']
+    3.23s oem help -> OKAY b'' ['Available commands:', '- upload', '- download:', '- getvar:', '- oem help', '- reboot-bootloader', '- reboot', '- continue', '- boot', '- erase:', '- flash:', '- oem ramoops raw', '- oem ramoops regions', '- oem ramoops console', '- oem ramoops dump', '- oem debug spmi-regulators', '- oem debug readb', '- oem debug writeb', '- oem debug readhw', '- oem debug writehw', '- oem debug readl', '- oem debug writel', '- oem debug readq', '- oem debug writeq', '- oem debug readpmic', '- oem debug writepmic', '- oem y35a panic', '- oem y35a layout', '- oem debug cpuid', '- oem dtb', '- oem screenshot', '- oem log', '- oem reboot-edl', '- oem hash', '- fetch:', '- oem read-partition', '- oem parsed-tags', '- oem parsed-cmdline']
+    3.24s baseline oem y35a panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+    3.25s baseline get_staged -> OKAY [] size=69632
+    3.25s baseline page sha256=872c097ed7cafec070136d76558f592ba3db8475dc1b18e9f53e0b7c34df9e7e
+    3.25s baseline accepted
+    5.06s download -> OKAY b'' elapsed_s=1.8
+    5.09s boot -> OKAY b'' wall=2026-12-07T08:11:10Z
+    5.09s dispose note: AttributeError("'Device' object has no attribute 'dispose_resources'")
+  240.43s usb-watch exited rc=0
+  240.43s boot step finished; capture must run as a separate process

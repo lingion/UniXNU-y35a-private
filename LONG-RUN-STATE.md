@@ -1,7 +1,7 @@
 # LONG-RUN-STATE — UniXNU Y35A
 
 面向恢复的派生摘要。权威细节在
-`docs/coordination/claude-codex-sync/LOG.md`。更新时间：2026-12-07T04:25:00Z。
+`docs/coordination/claude-codex-sync/LOG.md`。更新时间：2026-12-07T08:26:03Z。
 
 ## 实验序列
 
@@ -29,6 +29,7 @@
 | 20 | `f6b6243e` | 1 秒上限下 `0x71` 落、`0x6D` 仍空 |
 | 21 | `89e4f262` | `0x73`/`0x71` 落、`0x72` 空；等待函数在 35 s 内未返回 |
 | 22 | `5a38a388` | `0x74..0x76` 落、`0x77..0x7A` 空；停在 `0x77` 之前，34 s 后重新枚举 |
+| 23 | `54158271` | `0x7B` 落、`0x7C..0x7F` 空；`lck_mtx_sleep_deadline()` 未返回，33 s 后重新枚举 |
 
 ## 长期约束
 
@@ -44,18 +45,14 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-`IOFindBSDRoot()` 的 `gIOResources`/`gIOBSD` 匹配等待在 1 秒上限下仍未返回。
-exp-22 证明通知锁已获得、`copyExistingServices()` 返回空、`setNotification()`
-返回，存储序列停在 `0x77` 之前。“停在 `SLEEPNOTIFYTO()` 内部”是页面加
-反汇编的联合推断，不是页面直读。下一步验证定时唤醒本身是否工作。
+exp-23 页面直读 S2：线程进入 `IORecursiveLockSleepDeadline()`，在调用
+`lck_mtx_sleep_deadline()` 前落 `0x7B`，此后没有返回。`0x7F` 位于
+`thread_block()` 返回之后、重新加锁分支之前，为空；这排除“已被 1 秒
+deadline 唤醒但卡在重新加锁”，也说明本轮没有任何唤醒后继续执行的证据。
+停点只剩 `lck_mtx_sleep_deadline()` 内部的 `assert_wait_deadline`、
+`lck_mtx_unlock` 或 `thread_block()`。exp-22 的“停在 `SLEEPNOTIFYTO`
+内部”已升级为页面直读。
 
-exp-14 INCONCLUSIVE；exp-15/16/17/18/19/20/21/22 均 PASS-WITH-CAVEATS。
-D1、D2、D3 仍为 `NOT_MET`。
-
-## 环境备注
-
-- zsh 下要引号包裹 glob；没有 `timeout` 命令；`rm -rf` 会被拦截，改用
-  `python3` 的 `os.unlink` 或 `shutil.rmtree`。
-- 参考 XNU 树是脏的，一律用 `git -C <repo> show 494ffe1c:<path>` 读取。
-- 设备客户端是 `/private/tmp/unixnu-offline-audits/tools/fb2.py`，
-  `open_dev()` 抛 `SystemExit`，轮询必须捕获 `BaseException`。
+下一步是切这一层：`assert_wait_deadline` 前后、`lck_mtx_unlock` 前后加槽，
+并在同一 boot 内记录 `mach_absolute_time()` 与 `assert_wait_deadline` 入参，
+区分时间基冻结、deadline 计算错误和定时器中断不投递。

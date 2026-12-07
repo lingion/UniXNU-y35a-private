@@ -1,34 +1,33 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-07T04:20:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A 真机启动
-并可交互。D1、D2、D3 均 NOT_MET。
+更新时间：2026-12-07T08:26:03Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A
+真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-22 已上机，停点收窄到 1 秒定时睡眠
+## 当前阶段：exp-23 已上机，线程没有从有界睡眠返回
 
-exp-22 单次上机完成。绑定 native `47743097435`、package `47745355488`，head
-`cbb0c27`；`boot3.img` `7e3eb931`、`kernel.macho` `5a38a388`、28 补丁，末位
-`native-y35a-giobsd-wait-inner-probe-v1.patch` `66d5105d`。
+exp-23 单次上机完成。绑定 native `47771329378`、package `47773891891`，head
+`e150207`；BOUND 计划在 boot 前以 `8c70635` 提交并推送。`boot3.img`
+`4d9662f6`、`kernel.macho` `54158271`、29 补丁，末位
+`native-y35a-iolock-sleep-return-probe-v1.patch` `0fa886ca`。
 
-槽位：`0x74`、`0x75`、`0x76` 落；`0x77`、`0x78`、`0x79`、`0x7A` 空；
-`0x71`/`0x73` 落，`0x72` 空，`0x6D` 空。候选页 `872c097e`。整页无
-`panic(`、无 `Kernel data abort`。boot 到设备重新枚举约 34 s。
+槽位：`0x7B` 落；`0x7C`、`0x7D`、`0x7E`、`0x7F` 全空。按判读表是 S2。
+`0x74..0x76` 继续落，`0x77..0x7A` 继续空；`0x71`/`0x73` 落，`0x72` 空，
+`0x6D` 空。候选页 `9b5b12d7`。整页无 `panic(`、无 `Kernel data abort`。
+boot 到重新枚举约 33 s。
 
-结论（R4）：通知锁已获得，`copyExistingServices()` 已返回空，
-`setNotification()` 已返回，存储序列停在 `0x77` 之前。页面单独只到 R4
-两义；“返回非空且停在 `SLEEPNOTIFYTO`”是页面加反汇编的联合推断，依据是
-`_IORecursiveLockUnlock` 在二进制里没有睡眠路径（另一解释是返回空停在
-第一次 `UNLOCKNOTIFY` 内）。`0x77` 的 store 在 `0xfffffff007624bb4`，位于
-`_IORecursiveLockSleepDeadline` 的 `bl` 返回之后。约 34 s 是 usb-watch
-记录的重新枚举间隔，不是精确复位时刻。exp-22 boot 时已提交的 run plan
-仍是 DESIGN-ONLY，BOUND 版本在 boot 后约 13.5 分钟才提交，本轮记为程序
-门禁违规；exp-23 必须先提交 BOUND 计划再上机。
+结论：线程已进入 `IORecursiveLockSleepDeadline()`，在调用
+`lck_mtx_sleep_deadline()` 之前落 `0x7B`，之后再也没有返回；`0x7F` 空同时
+排除“已被唤醒但卡在重新加锁”。停点收窄到 `lck_mtx_sleep_deadline()` 内部
+的 `assert_wait_deadline`/`lck_mtx_unlock`/`thread_block()` 之一。exp-22 的
+“卡在 `SLEEPNOTIFYTO` 内部”现在是页面直读。
 
-## 下一步：exp-23 验证定时唤醒
+## 下一步：切 `lck_mtx_sleep_deadline` 内部
 
-在 `IORecursiveLockSleepDeadline` 前后加槽位，并在同一 boot 内用
-`mach_absolute_time()` 忙等对照，区分时间基冻结、deadline 计算错误和定时器
-中断不投递。先离线设计、构建、审查，再单次上机。设备命令仍然只在已提交
-RUN-PLAN、G0 PASS 和 `.device.lock` 存在时执行。
+在 `assert_wait_deadline` 前后、`lck_mtx_unlock` 前后加新槽，并在同一 boot
+内记录 `mach_absolute_time()` 与 `assert_wait_deadline` 入参，区分时间基
+冻结、deadline 计算错误和定时器中断不投递。先离线设计、CI 构建、独立审查，
+再单次上机。设备命令仍然只在已提交 RUN-PLAN、G0 PASS 和 `.device.lock`
+存在时执行。
 
 ## 禁止
 flash、erase、GPT、RPMB、eFuse、relock、adb 数据操作、第二次 boot、

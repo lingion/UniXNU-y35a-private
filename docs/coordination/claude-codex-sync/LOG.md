@@ -6080,3 +6080,68 @@ Run plan updated in place to BOUND with the above bindings and committed
 before the single boot, so the exp-22 gate violation is not repeated. This
 entry is the pre-boot record; device execution and page readings follow in
 the exp-23 result entry.
+
+## 2026-12-07T08:26:03Z — exp-23: the bounded sleep call never returns (S2)
+
+Single RAM boot of `Y35A-EXP-20261207-23`, bound to native run `47771329378`
+(artifact `unixnu-kernel-47771329378`, id `16038343680`,
+`sha256:e7a19c5c…`) and package run `47773891891` (artifact
+`y35a-ramboot-47773891891`, id `16039636976`,
+`sha256:7624dff8…`), head `e150207`. The BOUND run plan was committed and
+pushed as `8c70635` at `08:09:10Z`, before this boot at `08:11:10Z`; the
+exp-22 program-gate violation was not repeated.
+
+Images: `boot3.img` 56,094,720 B
+`4d9662f60e007178ece36cf866e491f9c9a6c73d4db4e95e08e7b20250ccd111`;
+`kernel.macho` 12,859,840 B
+`541582714d13ffe6fb4cc7866e9959219599f64930d3734d3f90034906de68f6`,
+prefix `541582714d13ffe6`, embedded at offset 57,952 byte-identical. Package
+`SHA256SUMS` 29/29 `OK`.
+
+Page: baseline `872c097e…` (exp-22 candidate, accepted), candidate
+`9b5b12d7cf8d4a3a5bfec20f521426cc022972def2ee6a80c873a38101d0117b`, both
+69,632 B. Slots: `0x7B` landed; `0x7C`, `0x7D`, `0x7E`, `0x7F` empty. This
+is **S2**: the thread entered `IORecursiveLockSleepDeadline()`, stored
+`0x7B` before `lck_mtx_sleep_deadline()`, and the call never returned.
+Because the `0x7F` store sits after `_thread_block` returns and before the
+re-lock branch, its emptiness also rules out "woken but stuck re-acquiring
+the mutex". The remaining stop is inside `lck_mtx_sleep_deadline()`:
+`assert_wait_deadline`, `lck_mtx_unlock`, or `thread_block()`.
+
+`0x74..0x76` still landed, `0x77..0x7A` still empty, `0x71`/`0x73` landed,
+`0x72` and `0x6D` empty. Two pages differ in 12 bytes: `0x10A..0x10B`
+(the boot-time `gPanicBase` low u32 `0xfffffff058a01000 -> 0xfffffff027201000`),
+`0x110` (`_arm_init` `…401a0 -> …401e0`, the same field's u64 tail), `0xF3D8`
+(`00 -> 7b`), `0x10008..0x1000F` (kernel SHA prefix). Both pages keep
+`Y35ACIN2` at `0x100` and `Y35AXNU2` at `0x10000`, and neither contains
+`panic`, `panic(` or `Kernel data abort`.
+
+That `0x7B` empty-run boundary makes exp-22's "stuck inside SLEEPNOTIFYTO"
+a direct page reading rather than a page-plus-disassembly inference.
+
+Timeline: device lock created `08:11:05Z`, `boot` `OKAY` at `08:11:10Z`,
+usb-watch `removed` at +5.2 s and `added` at +38.4 s (about 33 s absent),
+candidate page captured once by a separate process at `08:15:46Z`, lock
+released same second. The boot-side `dispose_resources()` AttributeError
+occurred after `boot` already returned `OKAY` and only during USB handle
+close; it did not affect the boot.
+
+Operation discipline: `getvar` x6, `oem y35a layout`, `oem help`, baseline
+`oem y35a panic` + `get_staged`, one `download`, one `boot`, 240 s
+usb-watch, one post-reset `oem y35a panic` + `get_staged`. No flash, erase,
+reboot-bootloader, GPT, RPMB, eFuse, relock, adb data operation or second
+boot.
+
+Static disassembly of the final `kernel.macho` confirms the five stores at
+`gPanicBase+0xF3D8/0xF3E0/0xF3E8/0xF3F0/0xF3F8` with immediates
+`0x7B..0x7F`, each `dsb sy`-terminated, the last one gated by
+`y35a_wait_probe_armed` (`0x7a9278`), `y35a_iolock_sleep_active`
+(`0x7a90e0`) and the armed thread (`0x7a9280`); `gPanicBase` at
+`0xfffffff0077aa730`.
+
+Next: cut inside `lck_mtx_sleep_deadline()` — slots around
+`assert_wait_deadline` and `lck_mtx_unlock`, plus same-boot
+`mach_absolute_time()` and `assert_wait_deadline` argument recording — to
+separate a frozen timebase, a wrong deadline computation, and a timer
+interrupt that is never delivered. This needs a new RUN-PLAN and a new
+single-boot authorization.
