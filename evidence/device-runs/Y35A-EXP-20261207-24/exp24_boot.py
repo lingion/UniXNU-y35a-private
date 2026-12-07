@@ -94,10 +94,10 @@ def main():
         time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
     if bt != b"OKAY":
         raise SystemExit("boot command failed")
-    try:
-        d.dispose_resources()
-    except BaseException as exc:
-        out("dispose note: %r" % (exc,))
+    # The device detaches as soon as boot starts, so there is nothing to
+    # release here. exp-23 called a non-existent fb2 helper and logged a
+    # spurious AttributeError; that call is intentionally gone.
+    out("boot accepted; device expected to detach and re-enumerate")
     try:
         watch.wait(timeout=300)
         out("usb-watch exited rc=%s" % watch.returncode)
