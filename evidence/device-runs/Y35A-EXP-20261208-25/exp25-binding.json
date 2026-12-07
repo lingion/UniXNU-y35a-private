@@ -1,0 +1,12 @@
+{
+  "exp": "Y35A-EXP-20261208-25",
+  "img": "/private/tmp/exp25-package-download/unpack/boot3.img",
+  "img_size": 56137728,
+  "img_sha": "514285aedf3dd36ae3310f3dc1ec551bab8b00b70318185ed3d52431120080be",
+  "kernel_sha": "d446098345e9011198412a4522a47983a628900deb5b7c8bd73bb7fb107a77a6",
+  "kernel_prefix": "d446098345e9011198",
+  "baseline_allowed": [
+    "9b5b12d7cf8d4a3a5bfec20f521426cc022972def2ee6a80c873a38101d0117b",
+    "e57dc198c8fc51b0c05819046a1e3481dbd3879fd6f941392e80585c61084ff5"
+  ]
+}
