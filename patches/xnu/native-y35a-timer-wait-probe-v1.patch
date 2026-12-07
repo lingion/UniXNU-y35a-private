@@ -1,6 +1,6 @@
 --- a/osfmk/kern/locks.c
 +++ b/osfmk/kern/locks.c
-@@ -104,6 +104,55 @@
+@@ -104,6 +104,34 @@
  #define Y35A_MTX_SLEEP_MARK(v) do { } while (0)
  #endif
  
@@ -9,8 +9,8 @@
 + * own thread around IOFindBSDRoot's single one-second wait, so only that wait
 + * writes these slots. Marker slots 0x80..0x82 bracket the path inside
 + * lck_mtx_sleep_deadline(); value slots record the clock, the deadline and the
-+ * two timer control registers, so one page answers "was the deadline ever
-+ * programmed, and which timer owns it". Stores only; no return value, lock,
++ * bounded-sleep path sentinels, so one page answers "was the deadline ever
++ * programmed and did the wait return". Stores only; no return value, lock,
 + * allocation or sleep behavior changes.
 + * HACK(Y35A-PHASE-A): instrumentation only.
 + */
@@ -28,27 +28,6 @@
 +		__asm__ volatile("dsb sy" ::: "memory"); \
 +	} \
 +} while (0)
-+static inline uint64_t
-+y35a_read_cntp_ctl(void)
-+{
-+	uint64_t value;
-+	__asm__ volatile("isb; mrs %0, CNTP_CTL_EL0" : "=r"(value));
-+	return value;
-+}
-+static inline uint64_t
-+y35a_read_cntv_ctl(void)
-+{
-+	uint64_t value;
-+	__asm__ volatile("isb; mrs %0, CNTV_CTL_EL0" : "=r"(value));
-+	return value;
-+}
-+static inline uint64_t
-+y35a_read_cntp_tval(void)
-+{
-+	uint64_t value;
-+	__asm__ volatile("isb; mrs %0, CNTP_TVAL_EL0" : "=r"(value));
-+	return value;
-+}
 +#else
 +#define Y35A_TIMER_SLOT(v, value) do { } while (0)
 +#endif
@@ -63,13 +42,13 @@
 +	Y35A_TIMER_SLOT(0x80, 0x80);
 +	Y35A_TIMER_SLOT(0x88, mach_absolute_time());
 +	Y35A_TIMER_SLOT(0x89, deadline);
-+	Y35A_TIMER_SLOT(0x8F, y35a_read_cntp_ctl());
++	Y35A_TIMER_SLOT(0x8F, 0x8F);
  	res = assert_wait_deadline(event, interruptible, deadline);
 +	Y35A_TIMER_SLOT(0x81, 0x81);
 +	Y35A_TIMER_SLOT(0x8A, (uint64_t)res);
-+	Y35A_TIMER_SLOT(0x8B, y35a_read_cntp_ctl());
-+	Y35A_TIMER_SLOT(0x8C, y35a_read_cntv_ctl());
-+	Y35A_TIMER_SLOT(0x8D, y35a_read_cntp_tval());
++	Y35A_TIMER_SLOT(0x8B, 0x8B);
++	Y35A_TIMER_SLOT(0x8C, 0x8C);
++	Y35A_TIMER_SLOT(0x8D, 0x8D);
  	if (res == THREAD_WAITING) {
  		lck_mtx_unlock(lck);
  		res = thread_block(THREAD_CONTINUE_NULL);

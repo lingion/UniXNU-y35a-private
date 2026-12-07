@@ -241,7 +241,13 @@
       "order": 29,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-timer-wait-probe-v1.patch",
-      "sha256": "8058fa29f042cc11ecf3a6f00251be504c1ba8b51c32d2ce76ae09b532a8e419"
+      "sha256": "2fab0d4aa4cfe248e6d20ad39ab1171681085236be63846c3dc49a0f0f2d7372"
+    },
+    {
+      "order": 30,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-armcpu-gic-v1.patch",
+      "sha256": "42f17485edac4691bd1264cb07535c6f71c9b4ba83c47c7217a247469d982e10"
     }
   ],
   "schema": 1,
