@@ -6038,3 +6038,45 @@ after boot. The physical traceability still holds (`7e3eb931` maps uniquely
 to artifact `16027622400` to run `47745355488`), but this boot is recorded as
 a program-gate violation, not as a clean compliant run. exp-23 must have the
 BOUND run plan committed before boot.
+
+## 2026-12-07T07:56:00Z — exp-23 package bound and verified offline
+
+`Y35A-EXP-20261207-23` package run `47773891891` (head
+`e15020763b3b48b453acf876f9aa26fc31098dbd`) completed `success`. Artifact
+`y35a-ramboot-47773891891`, id `16039636976`, digest
+`sha256:7624dff8e678fc92bad22607568c20f5436b3560286e5c7d97a4282c6f70b672`,
+downloaded once to `/Volumes/Mobile/UniXNU-build/artifacts/47773891891`;
+all 29 `SHA256SUMS` entries verify `OK`.
+
+- `boot3.img` 56,094,720 B
+  `4d9662f60e007178ece36cf866e491f9c9a6c73d4db4e95e08e7b20250ccd111`
+- `kernel.macho` 12,859,840 B
+  `541582714d13ffe6fb4cc7866e9959219599f64930d3734d3f90034906de68f6`;
+  `KERNEL_PREFIX` `541582714d13ffe6`; embedded at `boot3.img` offset 57,952
+  byte-identical
+- native run `47771329378`, artifact `unixnu-kernel-47771329378` id
+  `16038343680`, digest
+  `sha256:e7a19c5c4a247ad1f3f35a5db8208ecdc8c54d3d2c08d33e28815de1ee35d325`
+- 29-patch chain, order 28 `native-y35a-iolock-sleep-return-probe-v1.patch`
+  SHA-256 `0fa886ca…`; source provenance `0c554600…`
+
+Static disassembly of the final `kernel.macho` (Xcode `llvm-objdump`,
+`__TEXT_EXEC,__text`):
+
+- `_IORecursiveLockSleepDeadline` at `0xfffffff007611c90` stores `0x7B` at
+  `0xfffffff007611d10-1d1c` (`str x10,[x8,#62424]` = `gPanicBase+0xF3D8`,
+  `dsb sy`) immediately before the `bl _lck_mtx_sleep_deadline` at
+  `0xfffffff007611d50`; stores `0x7C` at `+0xF3E0` (`0x…1d78-1d84`), `0x7D`
+  at `+0xF3E8` (`0x…1db8-1dc4`), `0x7E` at `+0xF3F0` (`0x…1e08-1e14`), each
+  followed by `dsb sy`, in that order.
+- `_lck_mtx_sleep_deadline` at `0xfffffff007138754` stores `0x7F` at
+  `0xfffffff00713882c-8838` (`str x10,[x8,#62456]` = `gPanicBase+0xF3F8`,
+  `dsb sy`) after `bl _thread_block` at `0x…387e4` and before the re-lock
+  branch at `0x…3883c`; guarded by `y35a_wait_probe_armed` (`0x7a9278`),
+  `y35a_iolock_sleep_active` (`0x7a90e0`) and the armed thread (`0x7a9280`).
+- `gPanicBase` at `0xfffffff0077aa730`.
+
+Run plan updated in place to BOUND with the above bindings and committed
+before the single boot, so the exp-22 gate violation is not repeated. This
+entry is the pre-boot record; device execution and page readings follow in
+the exp-23 result entry.
