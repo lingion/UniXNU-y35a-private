@@ -236,6 +236,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-iolock-sleep-return-probe-v1.patch",
       "sha256": "0fa886ca928474561d0a6e5154e86fd2c3ceaf701c16b238adead1cb822851f0"
+    },
+    {
+      "order": 29,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-timer-wait-probe-v1.patch",
+      "sha256": "d12ebcd675a721baebc81784ff84da27cc0d2d6c63866ac70c2791a70027a5e6"
     }
   ],
   "schema": 1,

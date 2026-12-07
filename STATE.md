@@ -1,7 +1,8 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-07T08:26:03Z。`device_run_allowed=false`（exp-23 已用完）；
-D1、D2、D3 均 `NOT_MET`。已上机二十三次，零持久写，`.device.lock` 已释放。
+更新时间：2026-12-07T10:55:00Z。`device_run_allowed=false`（exp-23 已用完，
+exp-24 尚未绑定）；D1、D2、D3 均 `NOT_MET`。已上机二十三次，零持久写，
+`.device.lock` 已释放。
 
 ## 环境事实（已实测）
 - Xcode 在内置盘 `/Applications/Xcode.app`（13 GiB，`dev=16777220`，与
@@ -35,10 +36,12 @@ exp-23 单次上机完成：`0x7B` 落，`0x7C..0x7F` 全空（S2）；`0x74..0x
 `SUPERSEDES` 条目。
 
 ## 下一动作
-切 `lck_mtx_sleep_deadline` 内部：`assert_wait_deadline` 前后、
-`lck_mtx_unlock` 前后加槽，并在同一 boot 内记录 `mach_absolute_time()` 与
-`assert_wait_deadline` 入参，区分时间基冻结、deadline 计算错误与定时器
-中断不投递。先离线设计、CI 构建、独立审查，再单次上机。
+exp-24 已把 order 29 `native-y35a-timer-wait-probe-v1.patch`
+（SHA-256 `d12ebcd6…`）加入 fallback-v3 patch 链：`lck_mtx_sleep_deadline`
+内 `0x80/0x81/0x82` 标记与 `0x88..0x8F` 值槽（`mach_absolute_time`、
+deadline、`assert_wait_deadline` 返回值、CNTP_CTL/CNTV_CTL/CNTP_TVAL），
+`rtclock_intr` 入口 `0x86` tick 计数与 `0x8E` 时间戳（无线程守卫）。
+下一步是 CI native 构建、独立审查、已提交 BOUND RUN-PLAN 后的单次上机。
 
 ## 禁止
 flash、erase、GPT、RPMB、eFuse、relock、adb 数据操作、第二次 boot、

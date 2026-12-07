@@ -421,6 +421,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-iolock-sleep-return-probe-v1.patch",
       "sha256": "0fa886ca928474561d0a6e5154e86fd2c3ceaf701c16b238adead1cb822851f0"
+    },
+    {
+      "order": 29,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-timer-wait-probe-v1.patch",
+      "sha256": "d12ebcd675a721baebc81784ff84da27cc0d2d6c63866ac70c2791a70027a5e6"
     }
   ],
   "prelink_abi": {
@@ -434,7 +440,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "0c55460085b1847d37cbebea1b7492389a0603cb7450713468572c09aba20f33",
+  "source_provenance_sha256": "221e84f0e84df48fa490f0e090f7c3da350c3201aa2278b523465c318fd87d28",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

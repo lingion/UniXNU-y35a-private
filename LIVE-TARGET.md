@@ -1,6 +1,6 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-07T08:26:03Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A
+更新时间：2026-12-07T10:55:00Z。唯一目标仍是让 iOS 12.4.1 在 vivo Y35A
 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
 ## 当前阶段：exp-23 已上机，S2 没有返回证据
@@ -25,13 +25,19 @@ boot 到重新枚举约 33 s。
 停点也可能是上述窗口内的异常或复位。届时 exp-22 的“卡在
 `SLEEPNOTIFYTO` 内部”才可升级为页面直读。
 
-## 下一步：切 `lck_mtx_sleep_deadline` 内部
+## 下一步：exp-24 定时器中断探针
 
-在 `assert_wait_deadline` 前后、`lck_mtx_unlock` 前后加新槽，并在同一 boot
-内记录 `mach_absolute_time()` 与 `assert_wait_deadline` 入参，区分时间基
-冻结、deadline 计算错误和定时器中断不投递。先离线设计、CI 构建、独立审查，
-再单次上机。设备命令仍然只在已提交 RUN-PLAN、G0 PASS 和 `.device.lock`
-存在时执行。
+order 29 `native-y35a-timer-wait-probe-v1.patch`（SHA-256 `d12ebcd6…`）已加入
+fallback-v3。标记槽 `0x80` 进入 `lck_mtx_sleep_deadline`、`0x81`
+`assert_wait_deadline` 返回、`0x82` 解锁/睡眠分支之后；值槽 `0x88` 入口
+`mach_absolute_time`、`0x89` deadline、`0x8A` assert 返回值、`0x8B/0x8C/0x8D`
+CNTP_CTL/CNTV_CTL/CNTP_TVAL、`0x8F` arming 前 CNTP_CTL；`0x86` 是
+`rtclock_intr` 无条件 tick 计数，`0x8E` 是最近一次 tick 的时间戳。
+
+判读目标：tick 恒 0 则通用定时器中断从未执行；tick 非零而 `0x81` 空则
+deadline 路径或调度器唤醒投递有问题；`0x81` 落而 `0x7F` 空则定位于
+`thread_block` 返回前的丢唤醒或锁竞争。先 CI 构建、独立审查，再在已提交
+BOUND RUN-PLAN、G0 PASS 和 `.device.lock` 存在时单次上机。
 
 ## 禁止
 flash、erase、GPT、RPMB、eFuse、relock、adb 数据操作、第二次 boot、
