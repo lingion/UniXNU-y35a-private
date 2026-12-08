@@ -6938,3 +6938,81 @@ State: `device_run_allowed=true` (authorized solely for one RAM-only boot of
 `Y35A-EXP-20261208-29`, reset to `false` immediately after capture). Next: commit
 and push this `BOUND` plan before device contact, then execute one
 `exp29_boot.py` -> `exp29_capture.py` -> `exp29_analyze.py` (`2>&1`).
+
+
+## 2026-12-08T20:17:00+08:00 — exp-29 RUN & telemetry decode (`ROOT_OR_SETCONF_PROGRESS`, pending adjudication)
+
+Fact: Executed the single authorized RAM-only run for `Y35A-EXP-20261208-29`
+under `BOUND` run-plan commit `6d25e3d77fad0a2f9c5f694fc972ae75767553ac` and
+immediately reset `device_run_allowed=false`:
+- G0 & baseline: `lk2nd-msm8916` `0.5`, `unlocked=yes`, `secure=no`,
+  `serialno=efff9d92`, `max-download-size=0x10000000`, `baseline-page.bin`
+  `69,632` B SHA-256
+  `14f10bf089a22a041ea090cba63fe7b507543049656a2cc62362284c028e9fcf` (`exp-28`
+  candidate page in `baseline_allowed`). Zero persistent writes.
+- Boot & capture: `exp29_boot.py` downloaded and sent `boot -> OKAY` at
+  `2026-12-08T12:13:16Z`; `usb-watch.log` recorded detach at `1.9s` and
+  fastboot re-enumeration at `35.6s` (`33.7s` boot window). `exp29_capture.py`
+  fetched `69,632` B `captures/candidate-page.bin` (SHA-256
+  `ba90a52316fa3131a98f9ff30e332b032d299668e7d9105e2f9e2b3c3a87c38c`, `0x10008`
+  prefix `b255bce64ed01fef`) on attempt 1 and removed `.device.lock` at
+  `2026-12-08T12:14:14Z`.
+- Decoded (`exp29_analyze.py ... > exp29-analyze.txt 2>&1`, exit code `0`):
+  - `ROOT_OR_SETCONF_PROGRESS: sha256_fb=1 sha1_fb=0 setconf_ret=0x66 vfs_mount=0x0 vfs_err=0xef000013 rtclock=50014`
+  - Clean `Y35ACIN2` page (`panic=False`, `0xF000=Y35ATL06`, `0x10000=Y35AXNU2`,
+    all reserved slots `0x83..0x85, 0x87, 0xBC..0xBF` strictly `0`).
+  - `0xBA=1` (`SHA256_Init` fallback executed once with zero abort), `0xBB=0`.
+  - Timer & scheduler: `0xA1=19`, `0xA7=0x80001`, `0xAD=0xffffff7f`,
+    `0xAB=50015`, `0x90=50015`, `0x92=50014`, `0x86=50014`, `0x8E=0x3156b16c5e`.
+  - BSD root progress: `0x82=0x82` (`0x77..0x7A` set), `0x6C=0x6C`,
+    `0x6D=0x6D`, `0x6E=0x6E`, raw `0x6F=0x6F` (`md0` branch reached),
+    `0x66=0x66` + `0x38=0x38` (`setconf()` returned), `0x67=0`, `0x68=0xef000013`
+    (`vfs_mountroot()` returned `errno=19=ENODEV`).
+- Next-bottleneck verification: `ramdisk-hfs.raw` (`42,991,616` B) carries HFS+
+  magic `HX` at `0x400`, while packed `kernel.macho` in `48054339527` only has
+  `_nfs_vfsops`, `_devfs_vfsops`, `_routefs_vfsops`, and
+  `_native_apfs_preroot_*` (no HFS/APFS root filesystem `vfc_mountroot`).
+
+State: `device_run_allowed=false`. Next: verify `SHA256SUMS`, run independent
+read-only adjudicator on `exp-29`, and research `exp-30` prelink / HFS / APFS /
+TF root packaging path.
+
+
+## 2026-12-08T20:31:00+08:00 — exp-29 ADJUDICATION (`PASS-WITH-CAVEATS`, `ba9e1152`) & LEARN
+
+Fact: Independent read-only adjudicator `ba9e1152-745d-4bf4-b810-718bb2dc6713`
+verified commits (`27132c27` / `6d25e3d7`), patches `0..34`, artifacts `47989341267`
+and `48054339527` (`SHA256SUMS` 29/29 OK, `boot3.img` `3f4db4c7...` embedded
+prefix `b255bce64ed01fef`, `ramdisk-hfs.raw` `HX` at `0x400`), Mach-O
+`_vfstbllist` dump (`nfs`, `devfs`, `routefs` only; empty `__PRELINK_*`),
+`/private/tmp/exp29-27132c2-kernel.disasm` (`cd313a41...`, exact `objdump`
+match), raw `captures/baseline-page.bin` (`14f10bf0...`) and
+`captures/candidate-page.bin` (`ba90a523...`), governance rules (`.device.lock`
+absent, `STATE.md` 36 lines, `device_run_allowed=false`), and zero persistent
+writes (`UNVERIFIED-NETWORK` inside offline sandbox; main session separately
+verified live `gh run view 47989341267` and `48054339527` `status=completed`,
+`conclusion=success`, `headSha=27132c2752fd2b88848d8f9a62ac95e510da03e3`),
+issuing **`PASS-WITH-CAVEATS`** (`ROOT_OR_SETCONF_PROGRESS`):
+- Confirmed primary objective: order 34 (`SHA256_Init` fallback `0xBA=1`,
+  `0xBB=0`) eliminated the NULL `_g_crypto_funcs` abort cleanly without panic,
+  progressed through `waitForMatchingService` (`0x82`, `0x77..0x7A`),
+  `IOFindBSDRoot` `md0` (`0x6E`, raw `0x6F`), and `setconf()` return (`0x66`,
+  `0x38`), and isolated `vfs_mountroot()` `errno=19=ENODEV` (`0x68=0xef000013`)
+  because packed `kernel.macho` lacks any HFS/APFS root filesystem in
+  `_vfstbllist`.
+- Applied adjudicator caveats & `LEARN` (`docs/sop/LESSONS.md`) in `RESULT.md`,
+  `LIVE-TARGET.md`, `STATE.md`, `CURRENT.md`, and `LONG-RUN-STATE.md`:
+  1. Corrected `19.2 MHz` timestamp bound: all `50,014` `rtclock_intr` ticks
+     occurred before `0x8E=211907865694` (`1.0010 s` past `0x88`); zero timer
+     ticks or new `0x88`/`0x8E` updates occurred over the remaining ~32 s before
+     the `35.6s` fastboot return.
+  2. Corrected `exp-28` comparison column (`0x65=0x65` and `0x6C=0x6C` were
+     already set in `baseline-page.bin`), noted HFSX (`HX`) nomenclature, and
+     kept `0xBB=0` / `HACK(Y35A-PHASE-A)-corecrypto-digest-fallback-v1` /
+     `derived` QCDT bounds explicit.
+  3. Scheduled fixing `exp29_analyze.py:35` (`0x6F`/`0x70` labels and printing
+     all populated slots `0x00..0xFF`) for `exp-30`.
+
+State: `device_run_allowed=false`. Next: refresh & verify `exp-29` `SHA256SUMS`,
+commit and push `exp-29` closure to `origin codex/unixnu-ci-package-v2`, then
+complete `exp-30` `REFERENCE` & `DESIGN`.

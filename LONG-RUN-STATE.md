@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T20:11:00+08:00。
+2026-12-08T20:30:00+08:00。
 
 ## 实验序列
 
@@ -36,7 +36,7 @@
 | 26 | `094b1c50` | GIC_INIT_OK_NO_IRQ_DISPATCH：初始化链完整成功，仍无 IRQ dispatch |
 | 27 | `ac070b22` | CONFIRMED_PPI19_MASKED：`GICD_ISPENDR0=0x80000` 证实 PPI 19 已挂起但被屏蔽（`PASS-WITH-CAVEATS`） |
 | 28 | `4a36da46` | H5 LATER_PANIC：PPI 19 触发 `rtclock_intr=43`，推进至 `NativeSdcc::start` 的 `SHA256_Init` 空 `_g_crypto_funcs` 中止（`PASS-WITH-CAVEATS`） |
-| 29 | `b255bce6` | order 34（`27132c2`）已完成 CI 构建、`LINKED-GATE`、`PACKAGE-GATE` 与 `PROBE-GATE`，`BOUND` 准备上机 |
+| 29 | `b255bce6` | `ROOT_OR_SETCONF_PROGRESS`（`PASS-WITH-CAVEATS`，`ba9e1152`）：`0xBA=1` 消除崩溃，`rtclock_intr=50014`，`setconf()` 返回（`0x66`/`0x38`），`vfs_mountroot()` 返回 `ENODEV (19)`（`0x68=0xef000013`） |
 
 ## 长期约束
 
@@ -52,7 +52,7 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-`exp-28` 突破 GICv2 PPI 19 并推进到 `NativeSdcc::start` 成功读出 eMMC 扇区 0
-后的 `SHA256_Init+0x24`（空 `_g_crypto_funcs`）崩溃。`exp-29`（`27132c2`，内核
-`b255bce6`）已完成 order 34 内置 `ccsha256_di()`/`ccsha1_eay_di` 回退补丁全部 CI
-构建与四层离线门禁并生成 `BOUND` 计划，即将上机一次验证消除该崩溃后的启动推进。
+`exp-29` 已消除 `SHA256_Init` 空表崩溃并让 `setconf()` 首次返回（命中 `md0`），
+但当前 `boot3.img` 打包 `__PRELINK_*` 为空的 `kernel.macho`，`_vfstbllist` 仅含
+`nfs`/`devfs`/`routefs`，导致 `vfs_mountroot()` 对 HFSX `ramdisk-hfs.raw` 返回
+`ENODEV (19)`。正在完成 `exp-29` 闭环并推进 `exp-30` 根挂载能力接入设计。

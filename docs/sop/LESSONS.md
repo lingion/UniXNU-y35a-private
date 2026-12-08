@@ -1894,3 +1894,13 @@
 - 修正动作：从 `exp-29` 起，（1）解码脚本判定页头合法时，在 `0x100 == Y35ACIN2` 之外明确接受合法 XNU `KNUF` panic 页（需同时满足 `0x0000 == b"KNUF"`、`b"panic(" in data`、`0xF000 == b"Y35ATL06"` 且 `0x10000..0x10010` 命中 `b"Y35AXNU2"` 与当前 `KERNEL_PREFIX`）；（2）所有落盘分析命令一律使用 `> file.txt 2>&1` 并明确记录退出码；（3）在 `PROBE-GATE` 中为 `analyze.py` 执行并记录负对照（错误 prefix 拒绝、`KNUF` 真崩溃页放行、篡改 `0x10000` 拒绝）。
 - 证据：`evidence/device-runs/Y35A-EXP-20261208-28/captures/candidate-page.bin`、`exp28-raw-decode.txt`、`RESULT.md`、裁决报告 `47d9f505`。
 - 下一次触发：编写任何新实验的 `analyze.py`、`RUN-PLAN` 与 `PROBE-GATE` 负对照时。
+
+
+## 2026-12-08 exp-29 原始全槽校对、19.2 MHz 时间戳边界与未 prelink 根挂载缺口
+
+- 触发条件：冻结 `exp29_analyze.py` 仅打印部分命名槽，以及总结长达 33.7 s 启动窗内的定时器和循环状态。
+- 漏检环节：`MILESTONE_SLOTS` 漏列已写入的 `0x6F`（`IOFindBSDRoot` 的 `md0` 分支）与 `0x71..0x73`、`0x7B..0x7F`，并把非 `md0` 循环内的 `0x70` 误标为 `IOFindBSDRoot return`；此外初版 `RESULT.md` 把 `rtclock_intr=50014` 推断为覆盖整个 33.7 s 窗的持续滴答。
+- 根因：独立裁决 `ba9e1152` 通过 `0x89 - 0x88 = 19,199,990`（`1.0 s` 对应 `19.2 MHz`）反推 `0x8E = 211907865694`，证明全部 50,014 次 `rtclock_intr` 发生在等待后 `1.0010 s`（`~50 kHz`）内，之后 ~32 s 无新 `0x88`/`0x8E` 写入；同时直读 `_vfstbllist` 证实未 prelink 的 `kernel.macho` 仅含 `nfs`/`devfs`/`routefs` 而无 HFS/APFS `vfc_mountroot`，导致 `ramdisk-hfs.raw`（`HX`）命中 `ENODEV (19)`。
+- 修正动作：从 `exp-30` 起，解码器必须核对 `0x00..0xFF` 全部非零槽并修正 `0x6F`/`0x70` 标签；时间表述必须受限于 `0x88`/`0x8E` 实测差值；进入下一轮前通过 `LINKED-GATE` 核实目标根文件系统挂载提供者真实存在于镜像中。
+- 证据：`evidence/device-runs/Y35A-EXP-20261208-29/captures/candidate-page.bin`、`exp29_analyze.py:35`、`RESULT.md`、`48054339527/kernel.macho` `_vfstbllist`、裁决 `ba9e1152`。
+- 下一次触发：编写任何 `expNN_analyze.py`、`RESULT.md` 时间线分析及根挂载候选 `LINKED-GATE` 时。

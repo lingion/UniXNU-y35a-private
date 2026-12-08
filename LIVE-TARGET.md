@@ -1,37 +1,31 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-08T20:11:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-08T20:30:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-29 完成全部离线构建与四层门禁，运行计划已 BOUND
+## 当前阶段：exp-29 已裁决 `PASS-WITH-CAVEATS`，推进 exp-30 根挂载设计
 
-`exp-29`（`27132c2`）已完成 CI 构建、打包、链接门禁、包门禁与探针门禁闭环：
-- push 验证（`47989138661`、`47989138451`、`47989138570`）全绿。
-- `unixnu-native-build`（`47989341267`，产物 `unixnu-kernel-47989341267` id
-  `16137445168`）成功，产出 `kernel/mach.development.t7001.unstripped`
-  （`12,903,728` B，SHA-256 `b255bce64ed01fefba76933afc9e26fb5d706ccc8086219ae4ab83b87f538b40`）。
-- `LINKED-GATE`（`evidence/gates/2026-12-08T1200Z-exp29/linked-gate.txt`）确认
-  `_SHA256_Init`/`_SHA256_Update`/`_SHA256_Final` 回退 `_ccsha256_di` +
-  `_ccdigest_*` 与槽 `0xBA`（`#62928`），`_SHA1Init`/`_SHA1Update`/`_SHA1Final`
-  回退 `_ccsha1_eay_di` + `_ccdigest_*` 与槽 `0xBB`（`#62936`），`0xBC..0xBF`
-  为 `0`，同格式 `xcrun objdump` 负对照拒绝 `ac3bd64`（11 项）与 `c77051a`（13 项）。
-- `y35a-ci-package`（`48054339527`，产物 `y35a-ramboot-48054339527` id
-  `16165323626`）成功，本机 `SHA256SUMS` 29/29 通过，`boot3.img`（`56,137,728` B，
-  SHA-256 `3f4db4c766af7bd14f1e5e6b2078b99849778eb5e537004b00e7f51a350df5e1`）内嵌
-  前缀 `b255bce64ed01fef` 已校验。
-- `PROBE-GATE`（`evidence/gates/2026-12-08T1200Z-exp29/probe-gate.txt`）证实
-  `exp29_analyze.py` 接受合法 `Y35ACIN2` 与真实 `KNUF` panic 页并拒绝所有错误
-  前缀、篡改魔数及尺寸异常页面。
+`exp-29`（`27132c2`，内核 `b255bce64ed01fefba76933afc9e26fb5d706ccc8086219ae4ab83b87f538b40`）已完成一次 RAM-only 启动与捕获（`ba90a52316fa3131a98f9ff30e332b032d299668e7d9105e2f9e2b3c3a87c38c`，`.device.lock` 已移除，`device_run_allowed=false`），并由独立只读子代理 `ba9e1152` 裁决为 `PASS-WITH-CAVEATS`：
+- 内置 `SHA256_Init` 摘要回退生效（`0xBA=1`、`0xBB=0` 仅静态验证），完全消除
+  `exp-28` 在 `_SHA256_Init+0x24` 的空 `_g_crypto_funcs` 数据中止；无 panic 证据。
+- `0x88` 进入等待后约 `1.001 s` 内触发 `50,014` 次 `rtclock_intr`（`0x8E=211907865694`，
+  `19.2 MHz` 基准下超出截止线 `1.002 ms`），`waitForMatchingService` 正常返回
+  （`0x82=0x82`、`0x77..0x7A`）；此后约 `32 s` 至 `35.6s` fastboot 重枚举无新增
+  `0x88` 或 `0x8E` 写入。
+- `IOFindBSDRoot` 找到 `md0`（`0x6E`/`0x6F`），`setconf()` 首次返回（`0x66=0x66`、
+  `0x38=0x38`），随后 `vfs_mountroot()` 返回 `0x68=0xef000013`（`errno=19=ENODEV`）。
 
-已绑定 `evidence/run-plans/Y35A-EXP-20261208-29-run-plan.md`（`Status: BOUND`，
-`device_run_allowed=true` 仅授权一次 RAM-only 启动），正在提交推送后执行一次
-`exp29_boot.py`、`exp29_capture.py` 与 `exp29_analyze.py` 并进行独立裁决。
+核验下一步瓶颈：`48054339527` 的 `ramdisk-hfs.raw`（`42,991,616` B）为 HFSX
+（区分大小写 HFS+，`0x400` 处 `HX`），而 `kernel.macho` 的 `__PRELINK_*` 段大小为 `0`，
+`_vfstbllist` 仅含 `nfs`、`devfs`、`routefs`（`vfc_mountroot=0`），没有 HFS 或 APFS
+根文件系统 `vfc_mountroot`。当前正在刷新 `SHA256SUMS` 并推送 `exp-29` 闭环，同步完成
+`exp-30` 的 prelink / HFS / APFS / TF root 路径研究与设计。
 
-## 前序实验摘要（exp-24 .. exp-27）
+## 前序实验摘要（exp-24 .. exp-28）
 
 - `exp-24`（`bd535d06`）：`T0`，整机启动期间 `0x86=0`。
 - `exp-25`（`d4460983`）：`ROUTE_NOT_REACHED`，`0x90..0x95` 全 0。
 - `exp-26`（`094b1c50`）：`GIC_INIT_OK_NO_IRQ_DISPATCH`（`PASS-WITH-CAVEATS`）。
-- `exp-27`（`ac070b22`）：`CONFIRMED_PPI19_MASKED`（`PASS-WITH-CAVEATS`），证实
-  `CNTP` PPI 19 已挂起在 `GICD_ISPENDR0=0x80000` 并被 `GICD_ISENABLER0` 位 19
-  屏蔽且保持边沿触发。
+- `exp-27`（`ac070b22`）：`CONFIRMED_PPI19_MASKED`（`PASS-WITH-CAVEATS`）。
+- `exp-28`（`4a36da46`）：`H5 LATER_PANIC`（`PASS-WITH-CAVEATS`），证实 PPI 19 触发
+  `rtclock_intr=43`，并暴露 `NativeSdcc::start` 读扇区 0 后的 `SHA256_Init` 空表崩溃。
