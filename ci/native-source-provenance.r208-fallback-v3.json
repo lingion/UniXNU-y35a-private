@@ -266,6 +266,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch",
       "sha256": "823d39cbea6735a3901b78d48566e6c0a22b058325f9681da8be8c1e91f20a43"
+    },
+    {
+      "order": 34,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-corecrypto-digest-fallback-v1.patch",
+      "sha256": "4ee48876d3e24e968edcd318bb725585530e90f9ba3c2218b23cffc6f052a1d9"
     }
   ],
   "schema": 1,

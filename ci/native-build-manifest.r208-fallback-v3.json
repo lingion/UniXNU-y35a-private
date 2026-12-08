@@ -451,6 +451,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch",
       "sha256": "823d39cbea6735a3901b78d48566e6c0a22b058325f9681da8be8c1e91f20a43"
+    },
+    {
+      "order": 34,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-corecrypto-digest-fallback-v1.patch",
+      "sha256": "4ee48876d3e24e968edcd318bb725585530e90f9ba3c2218b23cffc6f052a1d9"
     }
   ],
   "prelink_abi": {
@@ -464,7 +470,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "90d6035033e0be72e03c0905a7d4835525fd58155e41412236468d8ab0928fdd",
+  "source_provenance_sha256": "86f1dd9d645c337596e137b2d5517e8fc47bfd2b2e21b05965d703ecdab114c3",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

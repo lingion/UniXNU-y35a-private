@@ -2,27 +2,26 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T12:35:00+08:00。
+2026-12-08T12:44:00+08:00。
 
 ## 任务状态
 
 D1、D2、D3 均 `NOT_MET`。已上机二十八次，全部 RAM-only，零持久写，`.device.lock`
-已清除，`device_run_allowed=false`。`exp-28`（`ac3bd64`，`boot3.img` `ffecba60...`）
-已由独立只读子代理 `47d9f505` 裁决为 `PASS-WITH-CAVEATS`（`H5 LATER_PANIC`）：
+已清除，`device_run_allowed=false`。`exp-28` 已独立裁决 `PASS-WITH-CAVEATS`
+（`28a42a4`），当前进入 `exp-29` `SOURCE`：
 
-- GICv2 NS 物理定时器 PPI 19（`0xA1=19`, `0xA7=0x80001`, `0xAD=0xffffff7f`）
-  成功触发 `ArmCpu::dispatch=43`、`ArmCpu::interrupt=43`、`timer_hits=43`、
-  `rtclock_intr=43`。
-- 系统推进至 `NativeSdcc::start(IOService*)`（完成 `card.resume`/`gptCheck`/
-  `readSectors(0, 512)`），并于 `SHA256_Init + 0x24` 因 `_g_crypto_funcs == NULL`
-  （`far=0x30`）触发 `Kernel data abort`。
-- 冻结的 `exp28_analyze.py` 因 XNU `KNUF` paniclog 覆写 `0x100` `Y35ACIN2`
-  报错退出（`1`），完整证据与 `LESSONS.md` 改进项已更新。
+- 新增 order 34 `patches/xnu/native-y35a-corecrypto-digest-fallback-v1.patch`
+  （SHA-256 `4ee48876...`），在 `g_crypto_funcs == NULL` 时由 `SHA256_*` 和
+  `SHA1*` 回退使用内核内置 `ccsha256_di()` / `&ccsha1_eay_di` 与 `ccdigest_*`
+  真实实现，并在槽 `0xBA` / `0xBB` 计数。
+- 已固定至 `ci/native-source-provenance.r208-fallback-v3.json`（`86f1dd9d...`）与
+  `ci/native-build-manifest.r208-fallback-v3.json`（`ef172aa0...`）。
 
 ## 下一动作
 
-提交推送 `exp-28` 证据闭环，随后基于 `_g_crypto_funcs == NULL` 与内核内置
-`_ccsha256_di`/`_ccdigest_*` 设计 `exp-29`。
+提交推送 `exp-29` 源码变更至 `codex/unixnu-ci-package-v2`，验证 push checks，
+执行 `unixnu-native-build`、`y35a-ci-package`、`LINKED-GATE`、`PACKAGE-GATE` 与
+`PROBE-GATE` 后生成 `BOUND` 计划。
 
 ## 仍然有效的环境规则
 

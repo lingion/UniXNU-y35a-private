@@ -6848,3 +6848,42 @@ at `ac3bd64`), issuing **`PASS-WITH-CAVEATS`** (`H5` / `LATER_PANIC`):
 
 State: `device_run_allowed=false`. D1, D2, D3 remain `NOT_MET`. Entering
 `exp-29` `REFERENCE` / `DESIGN` after committing and pushing `exp-28` closure.
+
+
+## 2026-12-08T12:44:00+08:00 — exp-29 INTAKE, REFERENCE, DESIGN, and SOURCE (order 34 digest fallback)
+
+Fact (`REFERENCE`, commit `494ffe1c29d37ca720c37328feb83069c9641b67` in
+`/Volumes/Mobile/unixnu-research/UniXNU-y35a/upstream-refresh/2026-11-11/sources/xnu-ios12/repo`):
+- `libkern/crypto/corecrypto_sha2.c:38-67`: `SHA256_Init`, `SHA256_Update`,
+  `SHA256_Final` dereference `g_crypto_funcs->ccsha256_di` unconditionally.
+- `libkern/crypto/corecrypto_sha1.c:40-70`: `SHA1Init`, `SHA1Update`, `SHA1Final`
+  dereference `g_crypto_funcs->ccsha1_di` unconditionally.
+- `osfmk/conf/files:319-338`: XNU already compiles and links real software
+  SHA-256 and SHA-1 digest primitives (`ccsha256_di()` returning
+  `&ccsha256_ltc_di`, `&ccsha1_eay_di`, `ccdigest_init`, `ccdigest_update`, and
+  `ccdigest_final_64be`), verified present as `_ccsha256_di`, `_ccsha1_eay_di`,
+  `_ccdigest_init`, `_ccdigest_update`, `_ccdigest_final_64be` in `exp-28`
+  `mach.development.t7001.unstripped`.
+- Callers requiring these wrappers during Phase A single-Mach-O boot:
+  `drivers/QcomSdcc/NativeSdcc.cpp:197-199`, `bsd/kern/ubc_subr.c:170-194`
+  (Mach-O code-signing validation), `bsd/kern/imageboot.c:436,562`,
+  `osfmk/vm/vm_kern.c:1560`, and `iokit/Kernel/IOPlatformExpert.cpp:1289,1335`.
+
+Design & Source (`SOURCE`):
+- Generated order 34 patch
+  `patches/xnu/native-y35a-corecrypto-digest-fallback-v1.patch` (4,772 B, SHA-256
+  `4ee48876d3e24e968edcd318bb725585530e90f9ba3c2218b23cffc6f052a1d9`) via
+  `scratch/build_exp29_patch.py`: falls back to built-in `ccsha256_di()` +
+  `ccdigest_*` (incrementing slot `0xBA`) and `&ccsha1_eay_di` + `ccdigest_*`
+  (incrementing slot `0xBB`) when `g_crypto_funcs == NULL`, while preserving the
+  exact `g_crypto_funcs` dispatch whenever a provider is registered. Keeps
+  slots `0xBC..0xBF` reserved `0`.
+- Pinned in `ci/native-source-provenance.r208-fallback-v3.json` (SHA-256
+  `86f1dd9d645c337596e137b2d5517e8fc47bfd2b2e21b05965d703ecdab114c3`) and
+  `ci/native-build-manifest.r208-fallback-v3.json` (SHA-256
+  `ef172aa07bf51b6758d67dd5a75cd65fe5fa2b10fc8c2442f6a815cfefb8e11c`).
+
+State: `device_run_allowed=false`. Next: commit/push order 34 changes, confirm
+push validation workflows pass, trigger `unixnu-native-build` and
+`y35a-ci-package`, verify `LINKED-GATE` / `PACKAGE-GATE` / `PROBE-GATE` (with
+`KNUF` support and negative controls), and bind `exp-29` run plan.
