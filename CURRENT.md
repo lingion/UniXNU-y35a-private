@@ -2,31 +2,30 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T11:00:00+08:00。
+2026-12-08T11:28:00+08:00。
 
 ## 任务状态
 
 D1、D2、D3 均 `NOT_MET`。已上机二十六次，全部 RAM-only，零持久写。当前
-`exp-27` 已修正 `0xB5` `CNTPCT_EL0` 内联汇编分号截断缺陷（`01d94f6e…`），
-准备推送并重走 Actions 构建与打包（`device_run_allowed=false`）。
+`exp-27` 已通过 Actions 构建与打包（`47975703174` / `47977353978`）、
+`LINKED-GATE` 反汇编与负对照验证、以及 `PACKAGE-GATE` 29/29 哈希校验，
+`RUN-PLAN` 已设为 `BOUND`，准备提交推送至 `origin/codex/unixnu-ci-package-v2`
+并执行唯一一次 RAM-only 上机与抓页。
 
-## exp-26 结论与 exp-27 设计重点
+## exp-27 已绑定闭包（head `c77051a3`）
 
-exp-26（`ea91a847…`）已确认初始化链完整并给出 `GIC_INIT_OK_NO_IRQ_DISPATCH`。
-随后对照 `board.adt`、`xnu-ios12`、`lk2nd` 与 `exp-26` 反汇编确认：Y35A
-使用 `GICv2`（非 GICv3），`XNU` 物理定时器对应 PPI 3（INTID 19），而当前
-`GicV2.h` 解析并启用虚拟定时器 PPI 4（INTID 20）。
-
-按阶段要求，`exp-27` 先不改驱动语义，已编写只观测探针补丁 order 32
-`patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch`（`dce8c9db…`），
-覆盖槽位 `0xA0..0xB9`，同时在 `enableGic()` 与 `lck_mtx_sleep_deadline()`
-实测 GICv2 寄存器、`DAIF`、`CNTP_CVAL_EL0`/`CNTPCT_EL0` 与 live
-`ISPENDR0`/`GICC_HPPIR`。
+- order 32 补丁：`patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch`（`01d94f6e...`）
+- 内核：`kernel/mach.development.t7001.unstripped`（`ac070b22c2df2616...`，`12,903,728` B）
+- 镜像：`/Volumes/Mobile/UniXNU-build/artifacts/47977353978/boot3.img`（`259d915e...`，`56,137,728` B）
+- 前缀：`ac070b22c2df2616`（已核对 `boot3.img` `Y35AXNU1@0xa68+8`）
+- 门禁与脚本：`evidence/gates/2026-12-08T0326Z-exp27/GATES.md`、
+  `evidence/device-runs/Y35A-EXP-20261208-27/{exp27-binding.json,exp27_boot.py,exp27_capture.py,exp27_analyze.py}`、
+  `evidence/run-plans/Y35A-EXP-20261208-27-run-plan.md`
 
 ## 下一动作
 
-提交推送 `exp-27` 源码变更至 `codex/unixnu-ci-package-v2` 并执行 GitHub
-Actions native/package 构建；完成后核对反汇编与 hash 闭包再生成 BOUND 计划。
+提交推送 `BOUND` 计划并确认与 `c77051a..HEAD` 无源码/CI 改动；随后执行单次
+`G0+download+boot`、`exp27_capture.py`、`exp27_analyze.py` 及独立裁决，进入 `exp-28`。
 
 ## 仍然有效的环境规则
 

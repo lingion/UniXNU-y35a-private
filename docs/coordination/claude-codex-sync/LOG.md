@@ -6619,3 +6619,34 @@ Fix: split `0xB5` into separate `__asm__ volatile ("isb" ::: "memory");` and
 `7091605e2431e7538e6364cfa5c45df655173f20e5aece6e31e0d192363dd15c`) and
 `ci/native-build-manifest.r208-fallback-v3.json`, and logged the rule in
 `docs/sop/LESSONS.md`. State remains `device_run_allowed=false`.
+
+
+## 2026-12-08T11:28:00+08:00 — exp-27 CI build/package, LINKED-GATE, PACKAGE-GATE, and BOUND run plan
+
+Fact: All push validation workflows (`47975664500`, `47975664562`,
+`47975664468`), `unixnu-native-build` (`47975703174`, artifact `16130097738`,
+digest `sha256:4c7cf5a05fe5ee4c4f16f8d5e5c0eba18c082dc41ecf7f2d8e7c5ac641efd121`,
+`kernel/mach.development.t7001.unstripped` `12,903,728` B SHA-256
+`ac070b22c2df2616883103fcbe52c5dcaa7ea89cc7174148ab8536d968a08b9e`), and
+`y35a-ci-package` (`47977353978`, artifact `16131306312`, digest
+`sha256:5ea43fbc0c640a3f0f8e7dce5e8c1881b83d147f32c5cf400ba85b0a0f09c1d5`)
+completed with `success` on head commit `c77051a3453f05b0cb532c2c0e90ba672f98911b`.
+
+Verification:
+- `LINKED-GATE` (`llvm-nm`, `otool -l`, `__text` disassembly scan on
+  `/private/tmp/exp27-c77051a-kernel.disasm`): slots `0xA0..0xB9` each appear
+  exactly once in target owner functions, `0xBA..0xBF` appear 0 times, and
+  `_lck_mtx_sleep_deadline` explicitly executes `mrs DAIF`, `mrs CNTP_CVAL_EL0`,
+  `isb`, `mrs CNTPCT_EL0`, and calls `_armcpu_y35a_read_gicd` / `_armcpu_y35a_read_gicc`
+  in monotonic order. Negative controls rejected superseded `2fb7f26` (missing
+  `mrs CNTPCT_EL0`) and out-of-order slot writes.
+- `PACKAGE-GATE` (`/Volumes/Mobile/UniXNU-build/artifacts/47977353978/`):
+  `SHA256SUMS` `29/29 OK`; `boot3.img` (`56,137,728` B, SHA-256
+  `259d915e3e6e777a2799d8fb0ea5e0ca6a067449de6a85d127c4484e6da3cd1d`) embeds
+  `KERNEL_PREFIX=ac070b22c2df2616` at `Y35AXNU1@0xa68+8`.
+
+Bound files:
+- `evidence/gates/2026-12-08T0326Z-exp27/GATES.md`
+- `evidence/device-runs/Y35A-EXP-20261208-27/{exp27-binding.json,exp27_boot.py,exp27_capture.py,exp27_analyze.py}`
+- `evidence/run-plans/Y35A-EXP-20261208-27-run-plan.md` (`Status: BOUND`,
+  `device_run_allowed=true` for one RAM-only boot after commit/push).

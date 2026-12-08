@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T10:40:00+08:00。
+2026-12-08T11:28:00+08:00。
 
 ## 实验序列
 
@@ -34,7 +34,7 @@
 | 24 | `bd535d06` | T0：`0x86=0`，`rtclock_intr()` 从未执行；等待路径永久睡眠 |
 | 25 | `d4460983` | ROUTE_NOT_REACHED：`0x90..0x95` 全 0，未到达 `enableGic()` 观测点 |
 | 26 | `094b1c50` | GIC_INIT_OK_NO_IRQ_DISPATCH：初始化链完整成功，仍无 IRQ dispatch |
-| 27 | `pending` | 已完成参考核查与 `0xA0..0xB9` GICv2/DAIF/CNTP 只观测探针补丁（order 32） |
+| 27 | `ac070b22` | `47975703174`/`47977353978` CI 与 Linked/Package 门禁通过，`RUN-PLAN` 已 BOUND 待上机 |
 
 ## 长期约束
 
@@ -57,9 +57,6 @@ GICv2 定时器 PPI 失配机制：`board.adt` 使用 `qcom,msm-qgic2`（`gGicV2
 `GICD_ISENABLER0` 开启 `CNTV`（PPI 4，INTID 20），且未清除 `lk2nd` 在
 `GICD_ICFGR1` 上预置的 INTID 19 边沿触发位。
 
-exp-27 按先观测不改语义的原则生成 order 32 探针补丁
-`patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch`（`dce8c9db…`），
-使用未占用槽位 `0xA0..0xB9` 同时测量 `enableGic()` 后的 GICv2 配置与等待点
-实时 `DAIF`、`CNTP_CVAL_EL0`/`CNTPCT_EL0`、`GICD_ISPENDR0`、`GICC_HPPIR`。
-待 CI 构建验证与 BOUND run plan 提交后上机取得实测证据，随后在 exp-28
-实施修复。
+exp-27 按先观测不改语义的原则以 order 32 探针 `01d94f6e...` 在 CI 完成构建与
+打包（`ac070b22c2df2616`），`LINKED-GATE` 与 `PACKAGE-GATE` 已全部通过，`BOUND`
+运行计划已备妥，待提交推送后执行唯一一次 RAM 启动取得实测证据，随后进入 `exp-28`。
