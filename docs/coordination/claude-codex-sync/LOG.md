@@ -6709,3 +6709,31 @@ LEARN for `exp-28`:
 2. Disassembly of `47975703174` also confirmed `ArmCpu::enableCPUTimeBase`
    (`msr cntp_ctl_el0, %0; isb`) silently dropped `isb` due to Apple Clang's `;`
    comment delimiter; `exp-28` will split `;` in touched inline-asm blocks.
+
+
+## 2026-12-08T11:44:00+08:00 — exp-28 SOURCE prepared (GICv2 NS physical timer PPI 19 fix, order 33)
+
+Fact: Based on adjudicated `exp-27` (`CONFIRMED_PPI19_MASKED`), prepared order
+33 patch `patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch` (SHA-256
+`823d39cbea6735a3901b78d48566e6c0a22b058325f9681da8be8c1e91f20a43`) and pinned
+in `ci/native-source-provenance.r208-fallback-v3.json` (SHA-256
+`90d6035033e0be72e03c0905a7d4835525fd58155e41412236468d8ab0928fdd`) and
+`ci/native-build-manifest.r208-fallback-v3.json` (SHA-256
+`597fc71e88bb4c359e486aaaa257dc27c41aa6648bd8feb624c103d753d583d4`).
+
+Changes in order 33:
+- `iokit/Kernel/GicV2.h`: parameterize `armcpuTimerInterruptAt(cells, size,
+  triple, result)`, preserve `armcpuVirtualTimerInterrupt` (`triple=2`), add
+  `armcpuPhysicalTimerInterrupt` (`triple=1`, non-secure physical timer
+  `cells[3..5]` = PPI 19 on Y35A).
+- `iokit/Kernel/ArmCpu.cpp`: parse both physical and virtual timer triples in
+  `ArmCpu::mapGic()` and select `physSelected` when `gGicV2` is true (keeping
+  `virtSelected` for GICv3), so `ArmCpuGicV2::initialize()` clears PPI 19 edge
+  trigger bit 7 in `GICD_ICFGR1`, `ArmCpuGicV2::enable()` writes `(1U << 19) |
+  1U` (`0x80001`) to `GICD_ISENABLER0`, and `ArmCpu::interrupt()` dispatches
+  INTID 19 to `rtclock_intr(0)`. Split inline-asm `;` statements in `counter()`,
+  `ArmCpuMmio::barrier()`, and `ArmCpu::enableCPUTimeBase()` so Apple Clang
+  emits both `dsb sy`/`msr` and `isb`/`mrs`. Retain slots `0x80..0xB9`.
+
+State: `device_run_allowed=false`. Ready to commit, push, validate in GitHub
+Actions, and run `unixnu-native-build` + `y35a-ci-package`.

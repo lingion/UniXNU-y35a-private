@@ -260,6 +260,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch",
       "sha256": "01d94f6e4fb05bd710bb127de17510bd4e2e1f56ba0b7e95494671f716f33e7a"
+    },
+    {
+      "order": 33,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch",
+      "sha256": "823d39cbea6735a3901b78d48566e6c0a22b058325f9681da8be8c1e91f20a43"
     }
   ],
   "schema": 1,

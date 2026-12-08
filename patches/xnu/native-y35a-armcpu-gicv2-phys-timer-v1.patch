@@ -1,0 +1,102 @@
+--- a/iokit/Kernel/GicV2.h
++++ b/iokit/Kernel/GicV2.h
+@@ -29,13 +29,22 @@
+ 
+ // Native-endian ADT translation of the ARM timer binding: four GIC interrupt
+ // triples, ordered secure physical, non-secure physical, virtual, hypervisor.
++static inline bool armcpuTimerInterruptAt (const uint32_t *cells, unsigned size, unsigned triple, uint32_t *result)
++{
++  if (cells == nullptr || result == nullptr || size != 12 * sizeof(uint32_t) || triple >= 4) { return false; }
++  const unsigned base = triple * 3;
++  if (cells[base] != 1 || cells[base + 1] > 15 ||
++      ((cells[base + 2] & 15) != 4 && (cells[base + 2] & 15) != 8)) { return false; }
++  *result = 16 + cells[base + 1];
++  return true;
++}
++static inline bool armcpuPhysicalTimerInterrupt (const uint32_t *cells, unsigned size, uint32_t *result)
++{
++  return armcpuTimerInterruptAt (cells, size, 1, result);
++}
+ static inline bool armcpuVirtualTimerInterrupt (const uint32_t *cells, unsigned size, uint32_t *result)
+ {
+-  if (cells == nullptr || result == nullptr || size != 12 * sizeof(uint32_t) ||
+-      cells[6] != 1 || cells[7] > 15 ||
+-      ((cells[8] & 15) != 4 && (cells[8] & 15) != 8)) { return false; }
+-  *result = 16 + cells[7];
+-  return true;
++  return armcpuTimerInterruptAt (cells, size, 2, result);
+ }
+ 
+ // Register offsets and banked CPU target discovery follow LK2nd 23.1
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -157,7 +157,8 @@
+ static uint64_t counter (void)
+ {
+   uint64_t value;
+-  __asm__ volatile ("isb; mrs %0, cntvct_el0" : "=r" (value));
++  __asm__ volatile ("isb" ::: "memory");
++  __asm__ volatile ("mrs %0, cntvct_el0" : "=r" (value) :: "memory");
+   return value;
+ }
+ 
+@@ -196,7 +197,7 @@
+   uint32_t read32 (uintptr_t address) { return ::read32 (address, 0); }
+   void write32 (uintptr_t address, uint32_t value) { ::write32 (address, 0, value); }
+   void write8 (uintptr_t address, uint8_t value) { *reinterpret_cast<volatile uint8_t *> (address) = value; }
+-  void barrier () { __asm__ volatile ("dsb sy; isb" ::: "memory"); }
++  void barrier () { __asm__ volatile ("dsb sy" ::: "memory"); __asm__ volatile ("isb" ::: "memory"); }
+ };
+ static ArmCpuMmio gMmio;
+ static ArmCpuGicV2<ArmCpuMmio> gicV2 (void) { return {gMmio, gDist, gCpuIf, armcpu_timer_intid}; }
+@@ -296,22 +297,26 @@
+ bool ArmCpu::mapGic (void)
+ {
+   y35aGicMark (0x9B, 0x100);
++  bool hasTimerNode = false;
++  uint32_t physSelected = 0, virtSelected = 0;
+   IORegistryEntry *timerNode = IORegistryEntry::fromPath ("/timer", gIODTPlane);
+   if (timerNode != nullptr) {
+     OSData *interrupts = OSDynamicCast (OSData, timerNode->getProperty ("interrupts"));
+     OSData *kind = OSDynamicCast (OSData, timerNode->getProperty ("compatible"));
+-    uint32_t cells[12], selected = 0;
++    uint32_t cells[12];
+     bool validTimer = kind != nullptr && kind->getLength () == sizeof ("arm,armv8-timer") &&
+         (memcmp (kind->getBytesNoCopy (), "arm,armv8-timer", sizeof ("arm,armv8-timer")) == 0 ||
+          memcmp (kind->getBytesNoCopy (), "arm,armv7-timer", sizeof ("arm,armv7-timer")) == 0) &&
+         interrupts != nullptr && interrupts->getLength () == sizeof (cells);
+     if (validTimer) {
+       memcpy (cells, interrupts->getBytesNoCopy (), sizeof (cells));
+-      validTimer = armcpuVirtualTimerInterrupt (cells, sizeof (cells), &selected);
++      validTimer = armcpuPhysicalTimerInterrupt (cells, sizeof (cells), &physSelected) &&
++                   armcpuVirtualTimerInterrupt (cells, sizeof (cells), &virtSelected);
+     }
+     timerNode->release ();
+     if (!validTimer) { y35aGicMark (0x9B, 1); return false; }
+-    armcpu_timer_intid = selected;
++    hasTimerNode = true;
++    armcpu_timer_intid = virtSelected;
+   }
+   IORegistryEntry *soc = IORegistryEntry::fromPath ("/arm-io", gIODTPlane);
+   IORegistryEntry *gic = IORegistryEntry::fromPath ("/arm-io/intc", gIODTPlane);
+@@ -329,6 +334,10 @@
+   unsigned version = compatible == nullptr ? 0 : armcpuGicVersion (
+       static_cast<const char *> (compatible->getBytesNoCopy ()), compatible->getLength ());
+   gGicV2 = version == 2;
++  if (hasTimerNode) {
++    // On GICv2 boards (MSM8916), XNU programs CNTP_*_EL0 (non-secure physical PPI 19).
++    armcpu_timer_intid = gGicV2 ? physSelected : virtSelected;
++  }
+   bool valid = (ranges != nullptr) && (ranges->getLength () == sizeof (bus)) &&
+                (reg != nullptr) && version != 0 && (gGicV2 || armcpu_timer_intid == 27) &&
+                (gGicV2 ? (reg->getLength () >= sizeof (regions) && reg->getLength () % 16 == 0)
+@@ -827,7 +836,8 @@
+ void ArmCpu::enableCPUTimeBase (bool enabled)
+ {
+   uint64_t value = enabled ? 1 : 2;
+-  __asm__ volatile ("msr cntp_ctl_el0, %0; isb" :: "r" (value) : "memory");
++  __asm__ volatile ("msr cntp_ctl_el0, %0" :: "r" (value) : "memory");
++  __asm__ volatile ("isb" ::: "memory");
+ }
+ 
+ void ArmCpu::quiesceCPU (void)

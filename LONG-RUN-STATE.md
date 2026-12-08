@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T11:31:00+08:00。
+2026-12-08T11:44:00+08:00。
 
 ## 实验序列
 
@@ -34,7 +34,8 @@
 | 24 | `bd535d06` | T0：`0x86=0`，`rtclock_intr()` 从未执行；等待路径永久睡眠 |
 | 25 | `d4460983` | ROUTE_NOT_REACHED：`0x90..0x95` 全 0，未到达 `enableGic()` 观测点 |
 | 26 | `094b1c50` | GIC_INIT_OK_NO_IRQ_DISPATCH：初始化链完整成功，仍无 IRQ dispatch |
-| 27 | `ac070b22` | CONFIRMED_PPI19_MASKED：`GICD_ISPENDR0=0x80000` 证实 PPI 19 已挂起但被屏蔽 |
+| 27 | `ac070b22` | CONFIRMED_PPI19_MASKED：`GICD_ISPENDR0=0x80000` 证实 PPI 19 已挂起但被屏蔽（`PASS-WITH-CAVEATS`） |
+| 28 | `pending` | order 33 补丁切换 GICv2 至 NS 物理定时器 PPI 19 并拆分内联汇编分号，准备 CI 构建 |
 
 ## 长期约束
 
@@ -50,8 +51,6 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-exp-27 实测关闭了 `ROUTE`、`DAIF` 与硬件定时器猜测：`CNTP` 已触发（`+277641`
-滴答）并在 GICv2 分发器置起 PPI 19 挂起位（`GICD_ISPENDR0=0x80000`），而
-`GicV2.h` 启用了虚拟定时器 PPI 20（`GICD_ISENABLER0=0x100001`）且未清除 PPI 19
-在 `GICD_ICFGR1` 中的边沿触发位（`0xfffffdff`），导致 `GICC_HPPIR=0x3ff`。待
-独立裁决后立即进入 `exp-28` 实施 GICv2 NS 物理定时器 PPI 19 配置与分发修复。
+exp-27 独立裁决关闭了所有非硬件路径猜测：问题唯一锁定在 `GicV2.h` 对
+`CNTV`（PPI 20）的错误选择，导致 XNU 所用 `CNTP`（PPI 19）处于屏蔽与边沿
+状态并在分发器滞留。exp-28 已编制 order 33 补丁 `823d39cb...` 提交 CI 构建。

@@ -2,33 +2,31 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T11:31:00+08:00。
+2026-12-08T11:44:00+08:00。
 
 ## 任务状态
 
 D1、D2、D3 均 `NOT_MET`。已上机二十七次，全部 RAM-only，零持久写。`exp-27`
-（`ac070b22c2df2616`，BOUND commit `829eb70`）已完成单次上机与抓页，
-`.device.lock` 已释放，`device_run_allowed=false`。
+已独立裁决为 `PASS-WITH-CAVEATS`（`CONFIRMED_PPI19_MASKED`，提交
+`310feb0`）。当前进入 `exp-28`（`device_run_allowed=false`）：以 order 33
+补丁修复 Y35A GICv2 对 NS 物理定时器 PPI 19 的配置、使能与分发。
 
-## exp-27 实测结论
+## exp-28 变更摘要
 
-独立只读裁决 `1e0a3723` 为 `PASS-WITH-CAVEATS`，确认主结论
-`CONFIRMED_PPI19_MASKED`：
-- 设备使用 GICv2（`0xA2=1`），当前读取 DT virtual timer 描述符 `armcpu_timer_intid=20`（`0xA1`）。
-- `GICD_ISENABLER0=0x100001`（`0xA7`）只开启了 PPI 20 与 INTID 0，而将 PPI 19
-  保持屏蔽；`GICD_ICFGR1=0xfffffdff`（`0xAD`）只清除了 PPI 20 边沿位而保持 PPI 19
-  为边沿触发。
-- `DAIF=0x200`（`I=0`）、`GICD_CTLR=1`、`GICC_CTLR=1`、`GICC_PMR=0xf0` 均已开启，
-  等待点实测 `CNTPCT_EL0 - CNTP_CVAL_EL0 = +277641` 且 `GICD_ISPENDR0=0x80000`
-  （bit 19 正在挂起），`GICC_HPPIR=0x3ff` 证实在进入 `wfi` 前 PPI 19 已被分发器锁住，
-  导致 `ArmCpu::dispatch=0` 与 `rtclock_intr=0`。
+- `patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch`（order 33，
+  `823d39cb...`）：在 `GicV2.h` 新增 `armcpuPhysicalTimerInterrupt` 解析
+  `cells[3..5]`（PPI 19）；在 `ArmCpu::mapGic()` 对 `gGicV2=true` 选用物理
+  定时器 PPI 19 使 `initialize()` 设电平触发、`enable()` 写 `(1U << 19) | 1U`
+  且 `interrupt()` 分发至 `rtclock_intr(0)`；同步拆分 `counter()`、
+  `ArmCpuMmio::barrier()` 与 `ArmCpu::enableCPUTimeBase()` 中的 `;` 内联汇编。
+- `ci/native-source-provenance.r208-fallback-v3.json`（`90d60350...`）
+- `ci/native-build-manifest.r208-fallback-v3.json`（`597fc71e...`）
 
 ## 下一动作
 
-对 `exp-27` 进行独立裁决与 `LEARN` 归档，随即进入 `exp-28` 设计与 CI 构建：
-将 Y35A GICv2 定时器从误配的 virtual PPI 20（`armcpuVirtualTimerInterrupt`）
-修正为物理定时器 PPI 19（包含 `GICD_ICFGR1` 电平触发、`GICD_ISENABLER0` bit 19
-使能及 `ArmCpu::interrupt()` 分发），同时清理既有 `enableGic` 内联汇编中的分号风险。
+提交推送 `exp-28` 源码至 `codex/unixnu-ci-package-v2`，运行 Actions 验证、
+`unixnu-native-build` 与 `y35a-ci-package`，完成 `LINKED-GATE` 与
+`PACKAGE-GATE` 后生成 `BOUND` 运行计划。
 
 ## 仍然有效的环境规则
 
