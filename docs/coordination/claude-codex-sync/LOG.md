@@ -6782,3 +6782,69 @@ State: `device_run_allowed=true` (authorized solely for one RAM-only boot of
 `Y35A-EXP-20261208-28`, reset to `false` immediately after capture). Next: commit
 and push this `BOUND` plan to `origin/codex/unixnu-ci-package-v2` before device
 contact, then execute one `exp28_boot.py` -> `exp28_capture.py` -> `exp28_analyze.py`.
+
+
+## 2026-12-08T12:28:00+08:00 — exp-28 RUN executed, GICv2 PPI 19 confirmed (`rtclock_intr=43`), new crash at `SHA256_Init`
+
+Fact: Executed bound single RAM-only boot (`d02a157a8c786260e46b749bbef7ea9f6472961e`)
+on Y35A (`efff9d92`, zero persistent writes, `.device.lock` created
+`2026-12-08T04:24:33Z` and removed `2026-12-08T04:25:10Z`, `device_run_allowed`
+immediately reset to `false`):
+- G0 & baseline: `lk2nd-msm8916` `0.5`, `unlocked=yes`, `secure=no`,
+  `baseline-page.bin` `69,632` B SHA-256
+  `1584628b681a3e75739761acc1bce0ab3b95e96f196de2e9c63f119c4a59e910` accepted.
+- Boot & capture: `boot OKAY` at `2026-12-08T04:24:36Z`, USB disconnect at
+  `1.9s` -> return at `35.6s`, capture attempt 1 returned `69,632` B
+  `captures/candidate-page.bin` (SHA-256
+  `14f10bf089a22a041ea090cba63fe7b507543049656a2cc62362284c028e9fcf`, `0x10008`
+  prefix `4a36da46c57d8060`).
+- Decoder caveat: bound `exp28_analyze.py` exited `1` with `magic mismatch`
+  because XNU's real paniclog (`KNUF` at `0x0000..0x3fff`) overwrote
+  `gPanicBase + 0x100` (`Y35ACIN2`); `0x0F000` (`Y35ATL06`), `0x10000`
+  (`Y35AXNU2` + `4a36da46c57d8060`), and all reserved slots (`0`) remain intact.
+- Telemetry (`exp28-raw-decode.txt`, `RESULT.md`): `0xA1=19`, `0xA2=1`,
+  `0xA7=0x80001` (PPI 19 enabled), `0xAD=0xffffff7f` (PPI 19 level-triggered),
+  `0xB4=0xe8a960ead`, `0xB5=0xe8a93d168`, `0x8D=0x23d4f`, `0xB6=0x20000000`
+  (`ppi19_pending=0` at wait entry), `0xAB=43`, `0x90=43`, `0x92=43`, `0x86=43`,
+  `0x8E=0xe8a94c016`.
+- Crash (`KNUF` at `0x0074`, `mach_absolute_time=0xe8a94ef0e`, `30 threads`,
+  `tid: 131`): `panic(cpu 0 caller 0xfffffff007254130): Kernel data abort.` at
+  `pc=0xfffffff00761169c` (`_SHA256_Init+0x24`, reading `[_g_crypto_funcs + 0x30]`
+  when `_g_crypto_funcs == NULL`), called from `lr=0xfffffff0076bf518`
+  (`NativeSdcc::start(IOService*)+0x210`, immediately after `readSectors(0, 512)`
+  returned `0`), via `IOService::startCandidate` -> `probeCandidates` ->
+  `doServiceMatch` -> `_IOConfigThread::main`.
+
+Next: run independent read-only adjudication on `Y35A-EXP-20261208-28`, record
+`ADJUDICATION` + `LEARN`, commit/push evidence, and advance to `exp-29`.
+
+
+## 2026-12-08T12:35:00+08:00 — exp-28 ADJUDICATION (`PASS-WITH-CAVEATS`, `47d9f505`) & LEARN
+
+Fact: Independent read-only adjudicator `47d9f505-be0d-4732-9879-0168061deff6`
+verified all local artifacts, Mach-O disassembly, G0/boot/capture transcripts,
+lock state (`.device.lock` absent, `STATE.md` 34 lines `device_run_allowed=false`),
+`baseline-page.bin`, and `candidate-page.bin` (`14f10bf0...`, `0x10008` prefix
+`4a36da46c57d8060`) (`UNVERIFIED-NETWORK` inside offline sandbox; main agent
+separately confirmed live `gh run view 47981698450` and `47982949362` `success`
+at `ac3bd64`), issuing **`PASS-WITH-CAVEATS`** (`H5` / `LATER_PANIC`):
+- Confirmed primary objective: GICv2 NS physical timer PPI 19 fix resolved the
+  silent wait stall (`0xA1=19`, `0xA7=0x80001`, `0xAD=0xffffff7f`, `0xAB=43`,
+  `0x90=43`, `0x92=43`, `0x86=43`, `0x8E=0xe8a94c016`), unblocking scheduler
+  progress (`30` threads) into `NativeSdcc::start` (completing `card.resume`,
+  `gptCheck`, and `readSectors(0, 512)`) before hitting downstream NULL
+  `_g_crypto_funcs` abort at `SHA256_Init + 0x24` (`far=0x30`).
+- Recorded caveats & remediations applied:
+  1. Corrected `RESULT.md` inaccuracies flagged by `47d9f505` (line 34 `stderr` /
+     `0`-byte `exp28-analyze.txt` note, line 70 `73,126` vs `73,288` tick delta
+     reference, line 92 `order 22` vs `order 15`) and re-ran `exp28_analyze.py`
+     read-only with `2>&1` so `exp28-analyze.txt` captures the stderr line and
+     `exit_code=1`.
+  2. Recorded `LEARN` in `docs/sop/LESSONS.md` for `exp-29`+: `expNN_analyze.py`
+     must accept valid `KNUF` panic pages (`0x0000=KNUF`, `0xF000=Y35ATL06`,
+     `0x10000=Y35AXNU2+KERNEL_PREFIX`) rather than requiring un-clobbered `0x100`
+     `Y35ACIN2`, redirect `2>&1` with explicit exit code, and execute an
+     explicit `PROBE-GATE` negative-control transcript.
+
+State: `device_run_allowed=false`. D1, D2, D3 remain `NOT_MET`. Entering
+`exp-29` `REFERENCE` / `DESIGN` after committing and pushing `exp-28` closure.

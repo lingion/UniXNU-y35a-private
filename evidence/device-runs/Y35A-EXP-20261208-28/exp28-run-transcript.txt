@@ -1,0 +1,21 @@
+    0.24s image /Volumes/Mobile/UniXNU-build/artifacts/47982949362/boot3.img size=56137728 sha256=ffecba60122c337e937ffd2c1648dab644bfe5708b7d312462b9e2808977758f
+    0.29s kernel_prefix=4a36da46c57d8060 verified in boot3.img@0xa68
+    0.29s lock created /Users/lingion_k/unixnu-ci-package-worktree/.device.lock
+    0.92s device opened (pre-boot)
+    0.92s getvar:product -> OKAY b'lk2nd-msm8916' []
+    0.92s getvar:version -> OKAY b'0.5' []
+    0.93s getvar:unlocked -> OKAY b'yes' []
+    0.93s getvar:secure -> OKAY b'no' []
+    0.93s getvar:max-download-size -> OKAY b'\t0x10000000' []
+    0.94s getvar:serialno -> OKAY b'efff9d92' []
+    0.94s oem y35a layout -> OKAY b'' ['Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000']
+    0.98s oem help -> OKAY b'' ['Available commands:', '- upload', '- download:', '- getvar:', '- oem help', '- reboot-bootloader', '- reboot', '- continue', '- boot', '- erase:', '- flash:', '- oem ramoops raw', '- oem ramoops regions', '- oem ramoops console', '- oem ramoops dump', '- oem debug spmi-regulators', '- oem debug readb', '- oem debug writeb', '- oem debug readhw', '- oem debug writehw', '- oem debug readl', '- oem debug writel', '- oem debug readq', '- oem debug writeq', '- oem debug readpmic', '- oem debug writepmic', '- oem y35a panic', '- oem y35a layout', '- oem debug cpuid', '- oem dtb', '- oem screenshot', '- oem log', '- oem reboot-edl', '- oem hash', '- fetch:', '- oem read-partition', '- oem parsed-tags', '- oem parsed-cmdline']
+    0.99s baseline oem y35a panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+    0.99s baseline get_staged -> OKAY [] size=69632
+    0.99s baseline page sha256=1584628b681a3e75739761acc1bce0ab3b95e96f196de2e9c63f119c4a59e910
+    0.99s baseline accepted
+    1.00s usb_watch started (240s)
+    2.77s download -> OKAY b'' elapsed_s=1.8
+    2.81s boot -> OKAY b'' elapsed_s=0.0 wall=2026-12-08T04:24:36Z
+   30.06s watchdog 27s reached without re-enumeration (capture will wait separately)
+   30.06s boot step finished; capture must run as a separate process

@@ -1,0 +1,2 @@
+/Users/lingion_k/unixnu-ci-package-worktree/evidence/device-runs/Y35A-EXP-20261208-28/captures/candidate-page.bin magic mismatch
+exit_code=1

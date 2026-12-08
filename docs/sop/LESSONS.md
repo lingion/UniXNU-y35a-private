@@ -1883,3 +1883,14 @@
 - 修正动作：把 `"isb; mrs %0, cntpct_el0"` 拆成两条独立 `__asm__ volatile` 语句，并重新做 `LINKED-GATE` 反汇编确认 `_lck_mtx_sleep_deadline` 内同时出现三条 `mrs`（`DAIF`、`CNTP_CVAL_EL0`、`CNTPCT_EL0`）。同时记入后续 `exp-28` 检查项：清理 `ArmCpu`/`GicV2` 内原有 `"msr ...; isb"` / `"dsb sy; isb"` 中的分号。
 - 证据：`47973365994` 内核 `/private/tmp/exp27-kernel.disasm` lines 71377-71427、patches order 32 修正 SHA `01d94f6e…`。
 - 下一次触发：任何在 Apple Mach-O C/C++ 中新增多条指令内联汇编或审核已有 `"..; .."` 屏障语句时。
+
+
+## 2026-12-08 exp-28 真实 KNUF paniclog 覆写 `gPanicBase+0x100` 及 `tee` 丢弃 `stderr`
+
+- 触发条件：内核突破早期阻塞并首次命中真实 `panic()` 时，在冻结运行计划下使用仅检查 `0x100` `Y35ACIN2` 且仅重定向 stdout（`| tee`）的 `analyze.py` 解码候选页。
+- 漏检环节：自 `exp-17` 以来多个实验均未触发 `panic()`，导致运行计划虽将 `H5 LATER_PANIC` 列为成功判定之一，`exp28_analyze.py` 却仍将 `data[0x100:0x108] == b"Y35ACIN2"` 作为硬性前提，也未通过 `PROBE-GATE` 负对照测试真实 `KNUF` 覆写场景；同时 `cmd | tee out.txt` 在无 `2>&1` 与 `pipefail` 下把 `SystemExit` 的 `stderr` 错误吞掉并掩盖退出码 `1`，使初始 `exp28-analyze.txt` 为 `0` 字节。
+- 根因：XNU paniclog（以 `KNUF` 魔数起始于 `gPanicBase+0x0000`）随正文和 stackshot 延展至 `0x3fcc`，必定覆盖位于 `0x0100` 的前序魔数，而诊断尾槽 `Y35ATL06`（`0x0F000`）与 `Y35AXNU2 + KERNEL_PREFIX`（`0x10000..0x10010`）则保持完整。
+- 影响：导致绑定脚本 `exp28_analyze.py` 退出码为 `1`（`magic mismatch`），必须依赖原始字节复核并在独立裁决 `47d9f505` 中记为 `PASS-WITH-CAVEATS`。
+- 修正动作：从 `exp-29` 起，（1）解码脚本判定页头合法时，在 `0x100 == Y35ACIN2` 之外明确接受合法 XNU `KNUF` panic 页（需同时满足 `0x0000 == b"KNUF"`、`b"panic(" in data`、`0xF000 == b"Y35ATL06"` 且 `0x10000..0x10010` 命中 `b"Y35AXNU2"` 与当前 `KERNEL_PREFIX`）；（2）所有落盘分析命令一律使用 `> file.txt 2>&1` 并明确记录退出码；（3）在 `PROBE-GATE` 中为 `analyze.py` 执行并记录负对照（错误 prefix 拒绝、`KNUF` 真崩溃页放行、篡改 `0x10000` 拒绝）。
+- 证据：`evidence/device-runs/Y35A-EXP-20261208-28/captures/candidate-page.bin`、`exp28-raw-decode.txt`、`RESULT.md`、裁决报告 `47d9f505`。
+- 下一次触发：编写任何新实验的 `analyze.py`、`RUN-PLAN` 与 `PROBE-GATE` 负对照时。

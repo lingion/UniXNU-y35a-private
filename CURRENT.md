@@ -2,29 +2,27 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T12:23:00+08:00。
+2026-12-08T12:35:00+08:00。
 
 ## 任务状态
 
-D1、D2、D3 均 `NOT_MET`。已上机二十七次，全部 RAM-only，零持久写。`exp-27`
-已独立裁决为 `PASS-WITH-CAVEATS`（`CONFIRMED_PPI19_MASKED`，提交
-`310feb0`）。`exp-28`（`ac3bd64`）已完成 CI 构建（`47981698450`）、
-`LINKED-GATE` 反汇编与 `y35a-ci-package`（`47982949362`，29/29 `OK`），当前
-`Y35A-EXP-20261208-28-run-plan.md` 已 `BOUND`（`device_run_allowed=true`，仅授权
-一次 RAM-only 启动）。
+D1、D2、D3 均 `NOT_MET`。已上机二十八次，全部 RAM-only，零持久写，`.device.lock`
+已清除，`device_run_allowed=false`。`exp-28`（`ac3bd64`，`boot3.img` `ffecba60...`）
+已由独立只读子代理 `47d9f505` 裁决为 `PASS-WITH-CAVEATS`（`H5 LATER_PANIC`）：
 
-## exp-28 变更与产物摘要
-
-- order 33 `patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch`（SHA-256
-  `823d39cbea6735a3901b78d48566e6c0a22b058325f9681da8be8c1e91f20a43`）：在
-  `GicV2.h`/`ArmCpu.cpp` 使能 GICv2 NS 物理定时器 PPI 19 并拆分内联汇编分号。
-- 内核 `kernel.macho`：`12,903,728` B，SHA-256 `4a36da46c57d80601d16f6db4fba6d83e7386f2ec83a090979b633a73166a35e`。
-- 包体 `boot3.img`：`56,137,728` B，SHA-256 `ffecba60122c337e937ffd2c1648dab644bfe5708b7d312462b9e2808977758f`。
+- GICv2 NS 物理定时器 PPI 19（`0xA1=19`, `0xA7=0x80001`, `0xAD=0xffffff7f`）
+  成功触发 `ArmCpu::dispatch=43`、`ArmCpu::interrupt=43`、`timer_hits=43`、
+  `rtclock_intr=43`。
+- 系统推进至 `NativeSdcc::start(IOService*)`（完成 `card.resume`/`gptCheck`/
+  `readSectors(0, 512)`），并于 `SHA256_Init + 0x24` 因 `_g_crypto_funcs == NULL`
+  （`far=0x30`）触发 `Kernel data abort`。
+- 冻结的 `exp28_analyze.py` 因 XNU `KNUF` paniclog 覆写 `0x100` `Y35ACIN2`
+  报错退出（`1`），完整证据与 `LESSONS.md` 改进项已更新。
 
 ## 下一动作
 
-提交推送 `exp-28` `BOUND` 运行计划、门禁与脚本后执行一次 RAM-only 启动、捕获、
-解码并由独立子代理裁决。
+提交推送 `exp-28` 证据闭环，随后基于 `_g_crypto_funcs == NULL` 与内核内置
+`_ccsha256_di`/`_ccdigest_*` 设计 `exp-29`。
 
 ## 仍然有效的环境规则
 
