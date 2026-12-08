@@ -6650,3 +6650,62 @@ Bound files:
 - `evidence/device-runs/Y35A-EXP-20261208-27/{exp27-binding.json,exp27_boot.py,exp27_capture.py,exp27_analyze.py}`
 - `evidence/run-plans/Y35A-EXP-20261208-27-run-plan.md` (`Status: BOUND`,
   `device_run_allowed=true` for one RAM-only boot after commit/push).
+
+
+## 2026-12-08T11:31:00+08:00 — exp-27 device run completed (`CONFIRMED_PPI19_MASKED`)
+
+Fact: Single RAM-only boot (`829eb7044e86c8134fb67effe8fa7242475bd4e7` pushed to
+`origin/codex/unixnu-ci-package-v2` prior to device contact) succeeded under
+`G0`, captured clean `69,632`-byte candidate page
+`1584628b681a3e75739761acc1bce0ab3b95e96f196de2e9c63f119c4a59e910` (prefix
+`ac070b22c2df2616`, `panic=False`, reserved slots `0x83/84/85/87/BA..BF` all
+zero), and released `.device.lock` at `2026-12-08T03:30:26Z`. `device_run_allowed`
+is reset to `false`. Zero persistent writes performed.
+
+Baseline: `315223cc7083d4de2fd459eeb3ae2325c3b95e6bf1a1792358a43e20307ccf62`
+(`69,632` B, `exp-26` candidate, inside `baseline_allowed`). `usb-watch.log`
+recorded disconnect at `1.9s` and fastboot re-enumeration at `35.8s`.
+
+Measured telemetry (`exp27_analyze.py`):
+- `0xA0=0x27000002`, `0xA2=1` (`gGicV2=1`), `0xA1=20` (`armcpu_timer_intid`),
+  `0xA7=0x100001` (`GICD_ISENABLER0`: `ppi19_enabled=0`, `ppi20_enabled=1`),
+  `0xAD=0xfffffdff` (`GICD_ICFGR1`: `ppi19_cfg=0x3` edge-triggered, `ppi20_cfg=0x1` level).
+- `0xA8=1`, `0xA9=1`, `0xAA=0xf0`, `0xAE=0x80808080`, `0xB0=0x01010101`,
+  `0xB2=0x200`, `0xB3=0x200` (`DAIF.I=0, F=0`).
+- Wait point: `CNTP_CVAL_EL0=213570221158` (`0xB4`), `CNTPCT_EL0=213570498799`
+  (`0xB5`, `delta=+277641`), `CNTP_TVAL_EL0=0xfffbc381` (`-277631` ticks),
+  `GICD_ISPENDR0=0x80000` (`0xB6`, `ppi19_pending=1`), `GICC_HPPIR=0x3ff` (`0xB7`),
+  `0xAB=0`, `0x90=0`, `0x86=0`.
+
+Next: Independent adjudication of `Y35A-EXP-20261208-27`, `LEARN` archival,
+then enter `exp-28` (`REFERENCE`/`DESIGN`) to enable/configure NS physical timer
+PPI 19 level-triggered in GICv2 and dispatch it in `ArmCpu::interrupt()`.
+
+
+## 2026-12-08T11:39:00+08:00 — exp-27 ADJUDICATION (`PASS-WITH-CAVEATS`) & LEARN
+
+Adjudication (`1e0a3723-1fd2-44ba-a069-c1be4640c28a`, independent read-only):
+Verdict `PASS-WITH-CAVEATS`, confirming primary conclusion
+`CONFIRMED_PPI19_MASKED`. Independently recomputed `829eb70` ancestry on
+`c77051a`, package `29/29` `SHA256SUMS`, `boot3.img` embedded prefix
+`ac070b22c2df2616`, Mach-O `__TEXT_EXEC` symbols and `DAIF`/`CNTP_CVAL`/`CNTPCT`
+instructions, raw page sizes/magics/`panic` scans, and `0x80..0xBF` uint64 slots.
+Network `gh` API verification could not run in the sandbox
+(`UNVERIFIED-NETWORK`, already observed online in coordinator session). Applied
+all four wording corrections to `evidence/device-runs/Y35A-EXP-20261208-27/RESULT.md`
+(moving `GICD_ICFGR1` write attribution to `prepareGic()`/`gicV2().initialize()`,
+typo fix `分发器`, clarifying `0xB7` wait-point sample, adding `0x8E=0`, and
+clarifying `DAIF=0x200` is `D=1,A=0,I=0,F=0` and `0xB4 < 0x88` reflects an
+earlier expired deadline stuck pending in `ISPENDR0`).
+
+LEARN for `exp-28`:
+1. `board.adt` `/timer` has 4 triples `[0..2]=CNTPS(18)`, `[3..5]=CNTP(19)`,
+   `[6..8]=CNTV(20)`, `[9..11]=CNTHP(17)`. XNU 4903 uses `CNTP_*_EL0`, whereas
+   `GicV2.h` only parsed `cells[6..8]` (`CNTV` 20). On GICv2 (`gGicV2=1`),
+   selecting non-secure physical timer PPI (`cells[3..5]`, INTID 19) makes
+   `GicV2::initialize()` clear PPI 19 edge bit in `GICD_ICFGR1`, `GicV2::enable()`
+   enable `(1U << 19) | 1U` in `GICD_ISENABLER0`, and `ArmCpu::interrupt()`
+   dispatch INTID 19 (`armcpu_timer_intid`) to `rtclock_intr(0)`.
+2. Disassembly of `47975703174` also confirmed `ArmCpu::enableCPUTimeBase`
+   (`msr cntp_ctl_el0, %0; isb`) silently dropped `isb` due to Apple Clang's `;`
+   comment delimiter; `exp-28` will split `;` in touched inline-asm blocks.

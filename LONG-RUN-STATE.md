@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T11:28:00+08:00。
+2026-12-08T11:31:00+08:00。
 
 ## 实验序列
 
@@ -34,7 +34,7 @@
 | 24 | `bd535d06` | T0：`0x86=0`，`rtclock_intr()` 从未执行；等待路径永久睡眠 |
 | 25 | `d4460983` | ROUTE_NOT_REACHED：`0x90..0x95` 全 0，未到达 `enableGic()` 观测点 |
 | 26 | `094b1c50` | GIC_INIT_OK_NO_IRQ_DISPATCH：初始化链完整成功，仍无 IRQ dispatch |
-| 27 | `ac070b22` | `47975703174`/`47977353978` CI 与 Linked/Package 门禁通过，`RUN-PLAN` 已 BOUND 待上机 |
+| 27 | `ac070b22` | CONFIRMED_PPI19_MASKED：`GICD_ISPENDR0=0x80000` 证实 PPI 19 已挂起但被屏蔽 |
 
 ## 长期约束
 
@@ -50,13 +50,8 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-exp-26 已证实 ArmCpu/GIC 初始化链成功且 `CNTP_CTL_EL0=5` 处于待触发状态，
-但无任何中断进入 `ArmCpu::interrupt()`。离线参考排查定位了导致零中断的
-GICv2 定时器 PPI 失配机制：`board.adt` 使用 `qcom,msm-qgic2`（`gGicV2=1`），
-`XNU 4903` 使用 `CNTP`（PPI 3，INTID 19），而 `GicV2.h` 解析并仅在
-`GICD_ISENABLER0` 开启 `CNTV`（PPI 4，INTID 20），且未清除 `lk2nd` 在
-`GICD_ICFGR1` 上预置的 INTID 19 边沿触发位。
-
-exp-27 按先观测不改语义的原则以 order 32 探针 `01d94f6e...` 在 CI 完成构建与
-打包（`ac070b22c2df2616`），`LINKED-GATE` 与 `PACKAGE-GATE` 已全部通过，`BOUND`
-运行计划已备妥，待提交推送后执行唯一一次 RAM 启动取得实测证据，随后进入 `exp-28`。
+exp-27 实测关闭了 `ROUTE`、`DAIF` 与硬件定时器猜测：`CNTP` 已触发（`+277641`
+滴答）并在 GICv2 分发器置起 PPI 19 挂起位（`GICD_ISPENDR0=0x80000`），而
+`GicV2.h` 启用了虚拟定时器 PPI 20（`GICD_ISENABLER0=0x100001`）且未清除 PPI 19
+在 `GICD_ICFGR1` 中的边沿触发位（`0xfffffdff`），导致 `GICC_HPPIR=0x3ff`。待
+独立裁决后立即进入 `exp-28` 实施 GICv2 NS 物理定时器 PPI 19 配置与分发修复。

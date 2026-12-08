@@ -1,0 +1,79 @@
+== identity ==
+/Users/lingion_k/unixnu-ci-package-worktree/evidence/device-runs/Y35A-EXP-20261208-27/captures/baseline-page.bin size=69632 sha256=315223cc7083d4de2fd459eeb3ae2325c3b95e6bf1a1792358a43e20307ccf62 prefix=094b1c5005395eb9 panic=False
+/Users/lingion_k/unixnu-ci-package-worktree/evidence/device-runs/Y35A-EXP-20261208-27/captures/candidate-page.bin size=69632 sha256=1584628b681a3e75739761acc1bce0ab3b95e96f196de2e9c63f119c4a59e910 prefix=ac070b22c2df2616 panic=False
+== slots ==
+0x80 wait entry                         128 (0x80)
+0x81 assert_wait returned               129 (0x81)
+0x82 sleep branch                       0 (0x0)
+0x86 rtclock_intr count                 0 (0x0)
+0x88 wait entry timestamp               213570498648 (0x31b9cb3058)
+0x89 wait deadline                      213589698625 (0x31baf02841)
+0x8A assert_wait result                 18446744073709551615 (0xffffffffffffffff)
+0x8B CNTP_CTL_EL0 after assert          5 (0x5)
+0x8C CNTV_CTL_EL0 after assert          0 (0x0)
+0x8D CNTP_TVAL_EL0 after assert         4294689665 (0xfffbc381)
+0x8E latest rtclock timestamp           0 (0x0)
+0x8F CNTP_CTL_EL0 before assert         5 (0x5)
+0x90 ArmCpu interrupt count             0 (0x0)
+0x91 latest INTID                       0 (0x0)
+0x92 configured timer INTID hits        0 (0x0)
+0x93 physical PPI30 hits                0 (0x0)
+0x94 unexpected architectural IRQ count 0 (0x0)
+0x95 GICv3 GICR ISENABLER0              0 (0x0)
+0x96 ArmCpu start entry count           1 (0x1)
+0x97 ArmCpu start exit reason           0 (0x0)
+0x98 validateBootCPU result             1 (0x1)
+0x99 skipGic value                      0 (0x0)
+0x9A prepareGic result                  0 (0x0)
+0x9B mapGic result                      0 (0x0)
+0x9C initDistributor result             0 (0x0)
+0x9D wakeRedistributor result           0 (0x0)
+0x9E IOCPU::start result                1 (0x1)
+0x9F enableGic entry count              1 (0x1)
+0xA0 exp-27 build mark                  654311426 (0x27000002)
+0xA1 armcpu_timer_intid                 20 (0x14)
+0xA2 gGicV2 flag                        1 (0x1)
+0xA3 prepareGic GICD_ISENABLER0         0 (0x0)
+0xA4 prepareGic GICD_CTLR               0 (0x0)
+0xA5 prepareGic GICC_PMR                240 (0xf0)
+0xA6 prepareGic GICC_CTLR               0 (0x0)
+0xA7 enableGic GICD_ISENABLER0          1048577 (0x100001)
+0xA8 enableGic GICD_CTLR                1 (0x1)
+0xA9 enableGic GICC_CTLR                1 (0x1)
+0xAA enableGic GICC_PMR                 240 (0xf0)
+0xAB ArmCpu::dispatch count             0 (0x0)
+0xAC enableGic GICD_IGROUPR0            0 (0x0)
+0xAD enableGic GICD_ICFGR1              4294966783 (0xfffffdff)
+0xAE enableGic GICD_IPRIORITYR4         2155905152 (0x80808080)
+0xAF enableGic GICD_IPRIORITYR5         2155905152 (0x80808080)
+0xB0 enableGic GICD_ITARGETSR4          16843009 (0x1010101)
+0xB1 enableGic GICD_ITARGETSR5          16843009 (0x1010101)
+0xB2 enableGic DAIF                     512 (0x200)
+0xB3 wait DAIF                          512 (0x200)
+0xB4 wait CNTP_CVAL_EL0                 213570221158 (0x31b9c6f466)
+0xB5 wait CNTPCT_EL0                    213570498799 (0x31b9cb30ef)
+0xB6 wait GICD_ISPENDR0                 524288 (0x80000)
+0xB7 wait GICC_HPPIR                    1023 (0x3ff)
+0xB8 wait GICD_ISACTIVER0               0 (0x0)
+0xB9 wait GICC_RPR                      240 (0xf0)
+== reserved ==
+0x83 0
+0x84 0
+0x85 0
+0x87 0
+0xBA 0
+0xBB 0
+0xBC 0
+0xBD 0
+0xBE 0
+0xBF 0
+== decoded ==
+gicv2=1 configured_timer_intid=20 build_mark=0x27000002
+enableGic_ISENABLER0=0x100001 ppi19_enabled=0 ppi20_enabled=1
+enableGic_ICFGR1=0xfffffdff ppi19_cfg=0x3 ppi20_cfg=0x1
+wait_DAIF=0x200 daif_I=0 daif_F=0
+wait_CNTPCT_minus_CVAL=277641
+wait_ISPENDR0=0x80000 ppi19_pending=1 ppi20_pending=0
+wait_GICC_HPPIR=0x3ff intid=1023
+== verdict ==
+CONFIRMED_PPI19_MASKED: timer_intid=20 enable=0x100001 pend=0x80000 hppir=0x3ff daif=0x200
