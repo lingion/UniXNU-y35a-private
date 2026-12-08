@@ -2,33 +2,30 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T04:05:00+08:00。
+2026-12-08T10:40:00+08:00。
 
 ## 任务状态
 
-D1、D2、D3 均 `NOT_MET`。已上机二十六次，全部 RAM-only，零持久写。exp-26
-已完成一次授权上机并判为 `GIC_INIT_OK_NO_IRQ_DISPATCH`；当前禁止新设备
-操作。
+D1、D2、D3 均 `NOT_MET`。已上机二十六次，全部 RAM-only，零持久写。当前处于
+`exp-27` 源码与 CI pin 准备阶段（`device_run_allowed=false`）。
 
-## exp-26 结果
+## exp-26 结论与 exp-27 设计重点
 
-native `47893970778`、package `47896670848`，两者 head `ea91a847…`，均
-`success`。`boot3.img` `c9fd7e16…`，`kernel.macho` `094b1c5005395eb9…`，
-`KERNEL_PREFIX=094b1c5005395eb9`。候选页 `315223cc…` 前缀一致，保留槽
-`0x83/0x84/0x85/0x87` 全为 0，无 panic。
+exp-26（`ea91a847…`）已确认初始化链完整并给出 `GIC_INIT_OK_NO_IRQ_DISPATCH`。
+随后对照 `board.adt`、`xnu-ios12`、`lk2nd` 与 `exp-26` 反汇编确认：Y35A
+使用 `GICv2`（非 GICv3），`XNU` 物理定时器对应 PPI 3（INTID 19），而当前
+`GicV2.h` 解析并启用虚拟定时器 PPI 4（INTID 20）。
 
-`0x96=1`、`0x97=0`、`0x98=1`、`0x99=0`、`0x9A..0x9D=0`、`0x9E=1`、
-`0x9F=1`；`0x90..0x95` 与 `0x86` 全为 0，判定
-`GIC_INIT_OK_NO_IRQ_DISPATCH`。`0x8B=5`、`0x8F=5`、`0x8D` 非零，
-`0x8C=0`。exp-24 槽继续显示等待入口落、`assert_wait_deadline()` 返回
-`THREAD_WAITING`。
+按阶段要求，`exp-27` 先不改驱动语义，已编写只观测探针补丁 order 32
+`patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch`（`dce8c9db…`），
+覆盖槽位 `0xA0..0xB9`，同时在 `enableGic()` 与 `lck_mtx_sleep_deadline()`
+实测 GICv2 寄存器、`DAIF`、`CNTP_CVAL_EL0`/`CNTPCT_EL0` 与 live
+`ISPENDR0`/`GICC_HPPIR`。
 
 ## 下一动作
 
-exp-27 离线设计 `enableGic()` 后置中断区分探针：GIC timer enable、CPU
-interface、PPI target/priority/group、PSTATE mask、CNTP_CVAL 与 pending
-状态。新槽优先使用 `0xA0` 以后，先不改驱动语义。提交 BOUND run plan 前
-禁止设备操作；CI 通过后才有资格申请新的一次 boot。
+提交推送 `exp-27` 源码变更至 `codex/unixnu-ci-package-v2` 并执行 GitHub
+Actions native/package 构建；完成后核对反汇编与 hash 闭包再生成 BOUND 计划。
 
 ## 仍然有效的环境规则
 

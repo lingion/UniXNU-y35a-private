@@ -1,24 +1,41 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-08T04:05:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-08T10:40:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-26 已独立裁决，准备 exp-27 离线探针
+## 当前阶段：exp-27 源码与 manifest 已绑定，准备提交推送并运行 CI
 
-exp-26 已完成 BOUND 计划授权的一次 `G0+download+boot`。native run
-`47893970778` 与 package run `47896670848` 均在 `ea91a847…` 成功。BOUND
-plan commit 是 `97b7e610…`。`boot3.img` SHA `c9fd7e16…`，`kernel.macho`
-SHA `094b1c50…`，候选页 SHA
-`315223cc7083d4de2fd459eeb3ae2325c3b95e6bf1a1792358a43e20307ccf62`，
-内核前缀一致，无 panic。初始化链全部成功：`0x96=1`、`0x97=0`、
-`0x98=1`、`0x99=0`、`0x9A..0x9D=0`、`0x9E=1`、`0x9F=1`；但
-`0x90..0x95=0`、`0x86=0`，判定 `GIC_INIT_OK_NO_IRQ_DISPATCH`。独立裁决
-`PASS-WITH-CAVEATS`。`device_run_allowed=false`；`.device.lock` 已释放。
+exp-26 已独立裁决为 `GIC_INIT_OK_NO_IRQ_DISPATCH`（`PASS-WITH-CAVEATS`），
+`device_run_allowed=false`，`.device.lock` 已释放。离线参考检索与 `exp-26` 反汇编
+复核已排除早先关于 `GICv3 GICR` 的猜测，确认以下事实：
+`board.adt` `/arm-io/intc` 使用 `qcom,msm-qgic2`，`gGicV2=1`，`prepareGic()` 与
+`enableGic()` 实际走 GICv2 分支并提前返回，因此 `0x9C=0`、`0x9D=0`、`0x95=0`
+是未进入 GICv3 分支所致；`XNU 4903` 内核与 `ArmCpu::enableCPUTimeBase()` 使用
+`CNTP_CTL_EL0`/`CNTP_TVAL_EL0`（非安全物理定时器 PPI 3，对应 INTID 19），而
+`GicV2.h` 的 `armcpuVirtualTimerInterrupt()` 读取 `/timer` 的第 3 组 virtual
+timer 描述符（PPI 4，INTID 20），`lk2nd` 在 `GICD_ICFGR1` 中将所有 PPI
+预设为边沿触发，`GicV2::enable()` 只开启 `(1U<<20)|1U` 而未开启 INTID 19，且
+`ArmCpu::interrupt()` 只分发 `armcpu_timer_intid`（20）与 `30`；XNU 中
+`IOCPUInterruptController::handleInterrupt` 通过 `sleh_irq` 投递，`cpu_idle()`
+在 `DAIF.I=1,F=1` 下 `wfi`，唤醒后于 `machine_idle()` 解除屏蔽。
 
-exp-27 必须继续区分 `enableGic()` 之后的中断未投递：GIC distributor /
-redistributor timer enable、CPU interface enable、PPI target/priority/
-group、PSTATE mask、CNTP_CVAL 与 pending 状态。先做只写观测探针，不改
-驱动语义；新槽优先使用 `0xA0` 以后。
+按照 `LIVE-TARGET` 与 `STATE` 先观测、不改驱动语义的要求，`exp-27` 新增 order
+32 补丁 `patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch`（SHA-256
+`dce8c9db05e55a7052f7540c3ee772fc14de410135388a2b7bebf93adb5b803b`），使用
+完全未占用的 `0xA0..0xB9` 槽观测：`armcpu_timer_intid`、`gGicV2`、`prepareGic`
+与 `enableGic` 后的 `GICD_ISENABLER0`、`GICD_CTLR`、`GICC_CTLR`、`GICC_PMR`、
+`GICD_IGROUPR0`、`GICD_ICFGR1`、`GICD_IPRIORITYR4/5`、`GICD_ITARGETSR4/5`、
+`DAIF`，以及等待点处（与 `0x8B..0x8D` 同步）实时读取 `DAIF`、`CNTP_CVAL_EL0`、
+`CNTPCT_EL0`、`GICD_ISPENDR0`、`GICC_HPPIR`、`GICD_ISACTIVER0`、`GICC_RPR` 与
+`ArmCpu::dispatch()` 计数，用于一次性实证区分各候选假设。
+
+已更新 `ci/native-build-manifest.r208-fallback-v3.json` 与
+`ci/native-source-provenance.r208-fallback-v3.json`（`source_provenance_sha256`
+为 `6cb62742905c792355d8ad76853bc58c2cd613f0f22129b25c990ca9ada29367`）。在
+GitHub Actions `unixnu-native-build` 与 `y35a-ci-package` 通过、产出完成静态
+与反汇编验证并提交推送 `BOUND` 运行计划前，继续保持 `device_run_allowed=false`。
+
+## exp-26 已完成记录
 
 exp-24 已完成 BOUND 计划授权的一次 `G0+download+boot`。候选页
 `e57dc198c8fc51b0c05819046a1e3481dbd3879fd6f941392e80585c61084ff5` 的内核前缀

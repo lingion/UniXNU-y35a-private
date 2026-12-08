@@ -6540,3 +6540,58 @@ State: `device_run_allowed=false`, `.device.lock` is absent, current derived
 summaries record 26 RAM-only device runs, and no second boot was attempted.
 RESULT is `evidence/device-runs/Y35A-EXP-20261208-26/RESULT.md`; the analyzer
 lesson is in `docs/sop/LESSONS.md`.
+
+## 2026-12-08T10:40:00+08:00 — SUPERSEDES exp-27 GICR draft assumption & exp-27 SOURCE binding
+
+SUPERSEDES the earlier `/private/tmp/exp27-timer-design.md` and
+`/private/tmp/exp27-init-route-map.md` hypothesis that `exp-26` executed the
+GICv3 redistributor path and failed at `GICR_ISENABLER0` (`0x95=0`).
+
+Fact (reference & disassembly root-cause verification):
+1. `scripts/y35a/make_adt.py` and `/arm-io/intc` (`qcom,msm-qgic2`) select GICv2
+   (`gGicV2 == 1`). In `exp-26` disassembly (`/private/tmp/exp26-kernel.disasm`
+   `__ZN6ArmCpu9enableGicEv` at `0xfffffff007658c54..cf8`), `ArmCpu::enableGic()`
+   branches on `gGicV2 == 1`, calls `gicV2().enable()`, and returns early before
+   the GICv3 `0x95` store; `ArmCpu::prepareGic()` similarly takes the `gGicV2`
+   branch instead of `initDistributor()` (`0x9C`) and `wakeRedistributor()`
+   (`0x9D`). Thus `0x9C=0`, `0x9D=0`, and `0x95=0` are unexecuted GICv3 stores.
+2. In `xnu-ios12` (`osfmk/arm64/locore.s`, `sleh.c:1375-1477`, `cpu.c:282-380`,
+   `machine_routines.c:142-205,1582-1843`, `machine_routines_common.c:543-596`),
+   `IOCPUInterruptController::handleInterrupt` runs solely from `sleh_irq`,
+   `cpu_idle()` runs `wfi` with `DAIF.I=1,F=1`, and `machine_idle()` unmasks
+   both on wakeup.
+3. On MSM8916 (`msm8916.dtsi:2503-2757`, `dtb10-stock.dts:5061-5095`,
+   `lk2nd-msm8916-mainline` `platform/msm8916/include/platform/irqs.h:40-44`
+   and `platform/msm_shared/qgic_common.c:52`), `CNTP` (NS physical timer) is
+   PPI 3 (`INTID 19`) and `CNTV` (virtual timer) is PPI 4 (`INTID 20`); `lk2nd`
+   writes `0xffffffff` to `GICD_ICFGR1` (`0x0b000c04`), setting all PPIs to
+   edge-triggered.
+4. `patches/xnu/native-y35a-armcpu-gic-v1.patch` parses virtual timer cell `4`
+   (`armcpu_timer_intid = 20`) instead of physical timer cell `3` (`INTID 19`),
+   writes `GICD_ISENABLER0 = (1U << 20) | 1U`, clears `GICD_ICFGR1` only for
+   INTID 20, and dispatches `rtclock_intr` only for `armcpu_timer_intid` or
+   `30`, leaving INTID 19 (used by XNU's `CNTP_CTL_EL0`) disabled and
+   edge-triggered. Note `drivers/irqchip/` and `drivers/clocksource/` are absent
+   from the sparse local `linux-msm8916` snapshot.
+
+Design & Source (`exp-27` strictly observational probe, no semantic change):
+- Created `patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch` (SHA-256
+  `dce8c9db05e55a7052f7540c3ee772fc14de410135388a2b7bebf93adb5b803b`) against
+  exact post-order-31 `iokit/Kernel/ArmCpu.cpp` and `osfmk/kern/locks.c` (do
+  not use `/private/tmp/exp27-src-20261208T0501/iokit/Kernel/ArmCpu.cpp`, which
+  carried an uncommitted partial draft).
+- Allocated clean slots `0xA0..0xB9` (`gPanicBase + 0xF000 + 8 * slot`),
+  verified free across all patches `00..31`:
+  `0xA0=0x27000002ULL` mark, `0xA1=armcpu_timer_intid`, `0xA2=gGicV2`,
+  `0xA3..0xA6` post-`initialize()` (`GICD_ISENABLER0/CTLR`, `GICC_PMR/CTLR`),
+  `0xA7..0xAA` & `0xAC..0xB2` post-`enable()` (`ISENABLER0`, `GICD_CTLR`,
+  `GICC_CTLR`, `GICC_PMR`, `IGROUPR0`, `ICFGR1`, `IPRIORITYR4/5`, `ITARGETSR4/5`,
+  `DAIF`), `0xAB` `ArmCpu::dispatch()` counter, and live wait-point reads
+  `0xB3..0xB9` (`DAIF`, `CNTP_CVAL_EL0`, `CNTPCT_EL0`, `GICD_ISPENDR0`,
+  `GICC_HPPIR`, `GICD_ISACTIVER0`, `GICC_RPR`) inside `lck_mtx_sleep_deadline()`.
+- Updated `ci/native-source-provenance.r208-fallback-v3.json` (canonical two-space
+  SHA-256 `6cb62742905c792355d8ad76853bc58c2cd613f0f22129b25c990ca9ada29367`)
+  and `ci/native-build-manifest.r208-fallback-v3.json` to bind `order: 32`.
+
+State: `device_run_allowed=false`, `.device.lock` absent, ready to commit/push
+and execute GitHub Actions validation, native build, and package workflows.

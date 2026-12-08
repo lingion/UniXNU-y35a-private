@@ -1,0 +1,114 @@
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -205,6 +205,27 @@
+ volatile uint32_t armcpu_spi_unhandled_id = 0;
+ }
+ 
++// Y35A exp-27 GICv2 post-init diagnostic probe: slots 0xA0..0xB9, observational only.
++static const uint64_t kY35aExp27BuildMark = 0x27000002ULL;
++
++extern "C" uint64_t armcpu_y35a_read_gicd (uint32_t offset)
++{
++  if (!gGicV2 || armcpu_gic_ready == 0 || gDist == 0 || offset >= 0x1000U || (offset & 3U) != 0) {
++    return ~0ULL;
++  }
++  __asm__ volatile ("dsb sy" ::: "memory");
++  return static_cast<uint64_t> (read32 (gDist, offset));
++}
++
++extern "C" uint64_t armcpu_y35a_read_gicc (uint32_t offset)
++{
++  if (!gGicV2 || armcpu_gic_ready == 0 || gCpuIf == 0 || offset >= 0x2000U || (offset & 3U) != 0) {
++    return ~0ULL;
++  }
++  __asm__ volatile ("dsb sy" ::: "memory");
++  return static_cast<uint64_t> (read32 (gCpuIf, offset));
++}
++
+ void ArmCpu::releaseMappings (void)
+ {
+   if (dist != 0 && gDist == dist) {
+@@ -422,6 +443,10 @@
+     __asm__ volatile ("mrs %0, mpidr_el1" : "=r" (affinity));
+     gBootAffinity = affinity & 0xff00ffffffULL;
+     if ((gBootAffinity & 0xff) >= 8 || !gicV2 ().initialize ()) { y35aGicMark (0x9A, 4); return false; }
++    y35aGicMark (0xA3, read32 (dist, 0x100));
++    y35aGicMark (0xA4, read32 (dist, 0));
++    y35aGicMark (0xA5, read32 (gCpuIf, 0x04));
++    y35aGicMark (0xA6, read32 (gCpuIf, 0));
+   } else {
+     if (!initDistributor ()) { y35aGicMark (0x9A, 2); return false; }
+     if (!wakeRedistributor (true)) { y35aGicMark (0x9A, 3); return false; }
+@@ -433,6 +458,9 @@
+ void ArmCpu::enableGic (void)
+ {
+   y35aGicCount (0x9F);
++  y35aGicMark (0xA0, kY35aExp27BuildMark);
++  y35aGicMark (0xA1, armcpu_timer_intid);
++  y35aGicMark (0xA2, gGicV2 ? 1 : 0);
+   if (gGicV2) {
+     gicV2 ().enable ();
+     armcpu_gic_boot[0] = read32 (gDist, 0x80);
+@@ -443,6 +471,21 @@
+     armcpu_gic_boot[5] = read32 (gCpuIf, 4);
+     armcpu_gic_boot[6] = read32 (gCpuIf, 0); // GICC_CTLR, not ICC_IGRPEN1
+     armcpu_gic_boot[7] = 0; // SRE absent in v2
++    y35aGicMark (0xA7, armcpu_gic_boot[1]);
++    y35aGicMark (0xA8, armcpu_gic_boot[2]);
++    y35aGicMark (0xA9, armcpu_gic_boot[6]);
++    y35aGicMark (0xAA, armcpu_gic_boot[5]);
++    y35aGicMark (0xAC, armcpu_gic_boot[0]);
++    y35aGicMark (0xAD, read32 (gDist, 0xc04));
++    y35aGicMark (0xAE, read32 (gDist, 0x410));
++    y35aGicMark (0xAF, read32 (gDist, 0x414));
++    y35aGicMark (0xB0, read32 (gDist, 0x810));
++    y35aGicMark (0xB1, read32 (gDist, 0x814));
++    {
++      uint64_t daif = 0;
++      __asm__ volatile ("mrs %0, daif" : "=r" (daif) :: "memory");
++      y35aGicMark (0xB2, daif);
++    }
+     armcpu_gic_ready = 1;
+     return;
+   }
+@@ -576,6 +619,7 @@
+ 
+ void ArmCpu::dispatch (void *target, void *, void *, int)
+ {
++  y35aGicCount (0xAB);
+   static_cast<ArmCpu *> (target)->interrupt ();
+ }
+ 
+--- a/osfmk/kern/locks.c
++++ b/osfmk/kern/locks.c
+@@ -119,6 +119,8 @@
+ extern volatile uint32_t y35a_wait_probe_armed;
+ extern volatile uint64_t y35a_wait_probe_thread;
+ extern volatile uint32_t y35a_iolock_sleep_active;
++extern uint64_t armcpu_y35a_read_gicd(uint32_t offset);
++extern uint64_t armcpu_y35a_read_gicc(uint32_t offset);
+ #define Y35A_TIMER_SLOT(v, value) do { \
+ 	if (y35a_wait_probe_armed != 0 && \
+ 	    y35a_iolock_sleep_active != 0 && \
+@@ -1027,6 +1029,21 @@
+ 	Y35A_TIMER_SLOT(0x8B, y35a_cntp_ctl_el0_8b);
+ 	Y35A_TIMER_SLOT(0x8C, y35a_cntv_ctl_el0_8c);
+ 	Y35A_TIMER_SLOT(0x8D, y35a_cntp_tval_el0_8d);
++#if Y35A_SYSREG_PROBE
++	uint64_t y35a_daif_b3 = 0;
++	uint64_t y35a_cntp_cval_el0_b4 = 0;
++	uint64_t y35a_cntpct_el0_b5 = 0;
++	__asm__ volatile ("mrs %0, daif" : "=r" (y35a_daif_b3) :: "memory");
++	__asm__ volatile ("mrs %0, cntp_cval_el0" : "=r" (y35a_cntp_cval_el0_b4) :: "memory");
++	__asm__ volatile ("isb; mrs %0, cntpct_el0" : "=r" (y35a_cntpct_el0_b5) :: "memory");
++	Y35A_TIMER_SLOT(0xB3, y35a_daif_b3);
++	Y35A_TIMER_SLOT(0xB4, y35a_cntp_cval_el0_b4);
++	Y35A_TIMER_SLOT(0xB5, y35a_cntpct_el0_b5);
++	Y35A_TIMER_SLOT(0xB6, armcpu_y35a_read_gicd(0x200));
++	Y35A_TIMER_SLOT(0xB7, armcpu_y35a_read_gicc(0x18));
++	Y35A_TIMER_SLOT(0xB8, armcpu_y35a_read_gicd(0x300));
++	Y35A_TIMER_SLOT(0xB9, armcpu_y35a_read_gicc(0x14));
++#endif
+ 	if (res == THREAD_WAITING) {
+ 		lck_mtx_unlock(lck);
+ 		res = thread_block(THREAD_CONTINUE_NULL);
