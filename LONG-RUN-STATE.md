@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T11:44:00+08:00。
+2026-12-08T12:23:00+08:00。
 
 ## 实验序列
 
@@ -35,7 +35,7 @@
 | 25 | `d4460983` | ROUTE_NOT_REACHED：`0x90..0x95` 全 0，未到达 `enableGic()` 观测点 |
 | 26 | `094b1c50` | GIC_INIT_OK_NO_IRQ_DISPATCH：初始化链完整成功，仍无 IRQ dispatch |
 | 27 | `ac070b22` | CONFIRMED_PPI19_MASKED：`GICD_ISPENDR0=0x80000` 证实 PPI 19 已挂起但被屏蔽（`PASS-WITH-CAVEATS`） |
-| 28 | `pending` | order 33 补丁切换 GICv2 至 NS 物理定时器 PPI 19 并拆分内联汇编分号，准备 CI 构建 |
+| 28 | `4a36da46` | order 33（`ac3bd64`）已完成 CI 构建、`LINKED-GATE` 与 `PACKAGE-GATE`，`BOUND` 准备上机 |
 
 ## 长期约束
 
@@ -51,6 +51,7 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-exp-27 独立裁决关闭了所有非硬件路径猜测：问题唯一锁定在 `GicV2.h` 对
+`exp-27` 独立裁决关闭了所有非硬件路径猜测：问题唯一锁定在 `GicV2.h` 对
 `CNTV`（PPI 20）的错误选择，导致 XNU 所用 `CNTP`（PPI 19）处于屏蔽与边沿
-状态并在分发器滞留。exp-28 已编制 order 33 补丁 `823d39cb...` 提交 CI 构建。
+状态并在分发器滞留。`exp-28`（`ac3bd64`，内核 `4a36da46`）已完成全部离线构建
+与门禁并生成 `BOUND` 运行计划，即将上机一次验证 PPI 19 触发与唤醒。

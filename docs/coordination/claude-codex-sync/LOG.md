@@ -6737,3 +6737,48 @@ Changes in order 33:
 
 State: `device_run_allowed=false`. Ready to commit, push, validate in GitHub
 Actions, and run `unixnu-native-build` + `y35a-ci-package`.
+
+
+## 2026-12-08T12:23:00+08:00 — exp-28 CI/LINKED-GATE/PACKAGE-GATE passed and RUN-PLAN BOUND
+
+Fact: Head commit `ac3bd64d0d3d76ac253f72572832c3f0fa9785b4` passed all CI and
+offline verification gates for `Y35A-EXP-20261208-28`:
+- Push workflows: `UniXNU validation` (`47981426025`), `Y35A CI RAM-boot package`
+  (`47981426031`, `apply --check` on orders 0..33), and `R208 TF validation`
+  (`47981426268`), all `success`.
+- Native build (`unixnu-native-build.yml`, run `47981698450`): `success`.
+  Artifact `unixnu-kernel-47981698450` (id `16132762462`, digest
+  `sha256:3f4f502b78d893a1677999d6475339293e5b6b14a420992e49c2a31f8f73725c`),
+  `kernel/mach.development.t7001.unstripped` (`12,903,728` B, SHA-256
+  `4a36da46c57d80601d16f6db4fba6d83e7386f2ec83a090979b633a73166a35e`),
+  `kernel-artifact.json` SHA-256
+  `cf02b51bd1c7a465eb7c6cf494efbc4a5c8c34c2f8f367088be58240c1ce6e02`
+  (`kernel_static_verification.ok=true`), `build-provenance.json` SHA-256
+  `3494da88459ee2e6f68c20cfb6f3604ffa446a4a9327cf24ff032c98394d5fb8`
+  (`applied_patches[33]` = `823d39cb...`).
+- `LINKED-GATE` (`/private/tmp/exp28-ac3bd64-kernel.disasm`): verified
+  `ArmCpu::mapGic()` parses triple 1 and triple 2 and selects via `csel` on
+  `gGicV2 != 0` into `_armcpu_timer_intid`; `ArmCpu::enableCPUTimeBase()` emits
+  `msr CNTP_CTL_EL0, x8` + standalone `isb` + `ret`; `prepareGic`/`enableGic`
+  retain GICv2 `dsb sy` + `isb`; slots `0xA0..0xB9` appear once each and
+  `0xBA..0xBF` zero times; negative controls rejected `c77051a` and `2fb7f26`.
+- Package build (`y35a-ci-package.yml`, run `47982949362`): `success`. Artifact
+  `y35a-ramboot-47982949362` (id `16134240080`, digest
+  `sha256:1b29fd935231c9a54c184e2c12276e5d939e6ed382590e24ad39950cc16858f0`)
+  unpacked to `/Volumes/Mobile/UniXNU-build/artifacts/47982949362/` with
+  `SHA256SUMS` `29/29 OK`, `boot3.img` (`56,137,728` B, SHA-256
+  `ffecba60122c337e937ffd2c1648dab644bfe5708b7d312462b9e2808977758f`), embedded
+  `KERNEL_PREFIX` `4a36da46c57d8060` at `Y35AXNU1@0xa68+8`,
+  `package-manifest.json` SHA-256
+  `8fccdd166abfd4959b7a612f02e600a62dc717487e71ab4afdd2c2f8a76ad4fc`, and
+  `package-provenance.json` SHA-256
+  `6b77e16d74bbba72368e80769f4d3f639102d5bb93ac158f21a0c797e08fc901`.
+- Bound `evidence/run-plans/Y35A-EXP-20261208-28-run-plan.md` (`Status: BOUND`)
+  with gate (`3214ccdc...`), binding (`51676b86...`), `exp28_boot.py`
+  (`a16130d7...`), `exp28_capture.py` (`aace84bc...`), and `exp28_analyze.py`
+  (`d28467b2...`).
+
+State: `device_run_allowed=true` (authorized solely for one RAM-only boot of
+`Y35A-EXP-20261208-28`, reset to `false` immediately after capture). Next: commit
+and push this `BOUND` plan to `origin/codex/unixnu-ci-package-v2` before device
+contact, then execute one `exp28_boot.py` -> `exp28_capture.py` -> `exp28_analyze.py`.

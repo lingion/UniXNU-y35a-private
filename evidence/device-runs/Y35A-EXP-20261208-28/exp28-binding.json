@@ -1,0 +1,32 @@
+{
+  "experiment_id": "Y35A-EXP-20261208-28",
+  "native_run_id": 47981698450,
+  "native_head_sha": "ac3bd64d0d3d76ac253f72572832c3f0fa9785b4",
+  "native_artifact_id": 16132762462,
+  "native_artifact_digest": "sha256:3f4f502b78d893a1677999d6475339293e5b6b14a420992e49c2a31f8f73725c",
+  "kernel_artifact_sha256": "cf02b51bd1c7a465eb7c6cf494efbc4a5c8c34c2f8f367088be58240c1ce6e02",
+  "build_provenance_sha256": "3494da88459ee2e6f68c20cfb6f3604ffa446a4a9327cf24ff032c98394d5fb8",
+  "package_run_id": 47982949362,
+  "package_head_sha": "ac3bd64d0d3d76ac253f72572832c3f0fa9785b4",
+  "package_artifact_id": 16134240080,
+  "package_artifact_digest": "sha256:1b29fd935231c9a54c184e2c12276e5d939e6ed382590e24ad39950cc16858f0",
+  "package_manifest_sha256": "8fccdd166abfd4959b7a612f02e600a62dc717487e71ab4afdd2c2f8a76ad4fc",
+  "package_provenance_sha256": "6b77e16d74bbba72368e80769f4d3f639102d5bb93ac158f21a0c797e08fc901",
+  "manifest": "ci/native-build-manifest.r208-fallback-v3.json",
+  "manifest_sha256": "597fc71e88bb4c359e486aaaa257dc27c41aa6648bd8feb624c103d753d583d4",
+  "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
+  "source_provenance_sha256": "90d6035033e0be72e03c0905a7d4835525fd58155e41412236468d8ab0928fdd",
+  "order33_patch": "patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch",
+  "order33_sha256": "823d39cbea6735a3901b78d48566e6c0a22b058325f9681da8be8c1e91f20a43",
+  "img": "/Volumes/Mobile/UniXNU-build/artifacts/47982949362/boot3.img",
+  "img_size": 56137728,
+  "img_sha": "ffecba60122c337e937ffd2c1648dab644bfe5708b7d312462b9e2808977758f",
+  "kernel": "/Volumes/Mobile/UniXNU-build/artifacts/47982949362/kernel.macho",
+  "kernel_size": 12903728,
+  "kernel_sha": "4a36da46c57d80601d16f6db4fba6d83e7386f2ec83a090979b633a73166a35e",
+  "kernel_prefix": "4a36da46c57d8060",
+  "baseline_allowed": [
+    "1584628b681a3e75739761acc1bce0ab3b95e96f196de2e9c63f119c4a59e910",
+    "315223cc7083d4de2fd459eeb3ae2325c3b95e6bf1a1792358a43e20307ccf62"
+  ]
+}

@@ -2,31 +2,29 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T11:44:00+08:00。
+2026-12-08T12:23:00+08:00。
 
 ## 任务状态
 
 D1、D2、D3 均 `NOT_MET`。已上机二十七次，全部 RAM-only，零持久写。`exp-27`
 已独立裁决为 `PASS-WITH-CAVEATS`（`CONFIRMED_PPI19_MASKED`，提交
-`310feb0`）。当前进入 `exp-28`（`device_run_allowed=false`）：以 order 33
-补丁修复 Y35A GICv2 对 NS 物理定时器 PPI 19 的配置、使能与分发。
+`310feb0`）。`exp-28`（`ac3bd64`）已完成 CI 构建（`47981698450`）、
+`LINKED-GATE` 反汇编与 `y35a-ci-package`（`47982949362`，29/29 `OK`），当前
+`Y35A-EXP-20261208-28-run-plan.md` 已 `BOUND`（`device_run_allowed=true`，仅授权
+一次 RAM-only 启动）。
 
-## exp-28 变更摘要
+## exp-28 变更与产物摘要
 
-- `patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch`（order 33，
-  `823d39cb...`）：在 `GicV2.h` 新增 `armcpuPhysicalTimerInterrupt` 解析
-  `cells[3..5]`（PPI 19）；在 `ArmCpu::mapGic()` 对 `gGicV2=true` 选用物理
-  定时器 PPI 19 使 `initialize()` 设电平触发、`enable()` 写 `(1U << 19) | 1U`
-  且 `interrupt()` 分发至 `rtclock_intr(0)`；同步拆分 `counter()`、
-  `ArmCpuMmio::barrier()` 与 `ArmCpu::enableCPUTimeBase()` 中的 `;` 内联汇编。
-- `ci/native-source-provenance.r208-fallback-v3.json`（`90d60350...`）
-- `ci/native-build-manifest.r208-fallback-v3.json`（`597fc71e...`）
+- order 33 `patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch`（SHA-256
+  `823d39cbea6735a3901b78d48566e6c0a22b058325f9681da8be8c1e91f20a43`）：在
+  `GicV2.h`/`ArmCpu.cpp` 使能 GICv2 NS 物理定时器 PPI 19 并拆分内联汇编分号。
+- 内核 `kernel.macho`：`12,903,728` B，SHA-256 `4a36da46c57d80601d16f6db4fba6d83e7386f2ec83a090979b633a73166a35e`。
+- 包体 `boot3.img`：`56,137,728` B，SHA-256 `ffecba60122c337e937ffd2c1648dab644bfe5708b7d312462b9e2808977758f`。
 
 ## 下一动作
 
-提交推送 `exp-28` 源码至 `codex/unixnu-ci-package-v2`，运行 Actions 验证、
-`unixnu-native-build` 与 `y35a-ci-package`，完成 `LINKED-GATE` 与
-`PACKAGE-GATE` 后生成 `BOUND` 运行计划。
+提交推送 `exp-28` `BOUND` 运行计划、门禁与脚本后执行一次 RAM-only 启动、捕获、
+解码并由独立子代理裁决。
 
 ## 仍然有效的环境规则
 
