@@ -259,7 +259,7 @@
       "order": 32,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch",
-      "sha256": "dce8c9db05e55a7052f7540c3ee772fc14de410135388a2b7bebf93adb5b803b"
+      "sha256": "01d94f6e4fb05bd710bb127de17510bd4e2e1f56ba0b7e95494671f716f33e7a"
     }
   ],
   "schema": 1,

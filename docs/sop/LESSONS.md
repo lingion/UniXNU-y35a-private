@@ -1873,3 +1873,13 @@
 - 证据：`evidence/device-runs/Y35A-EXP-20261208-26/exp26-analyze.txt`、
   `RESULT.md`、候选页 SHA `315223cc…`。
 - 下一次触发：任何 analyzer 追加槽、改槽语义或重判候选页。
+
+## 2026-12-08 exp-27 内联汇编分号截断导致 mrs CNTPCT_EL0 被吞
+
+- 触发条件：在 Apple Mach-O ARM64 Clang 下编写多条指令的内联 `__asm__ volatile`，用分号分隔指令（例如 `"isb; mrs %0, cntpct_el0"`）。
+- 漏检环节：语法编译与静态符号检查均通过；只有在 `LINKED-GATE` 核对 `47973365994` 的 `__text` 反汇编 `/private/tmp/exp27-kernel.disasm` 时，才发现 `_lck_mtx_sleep_deadline` 在 `0xB5` 之前只有 `isb` 而没有 `mrs x?, CNTPCT_EL0`，且寄存器 `x8` 仍残留 `CNTP_TVAL_EL0` 的旧值并被写入 `0xB5`。
+- 根因：Apple Mach-O ARM64 汇编器将分号 `;` 视作行内注释分隔符而非指令分隔符，导致分号后的 `mrs`（以及同理 `dsb sy; isb` 中的 `isb`）被静默忽略，而未加引号的 C 输出操作数也因无警告而继续读取原寄存器残留值。
+- 影响：若未拦截即打包上机，`0xB5`（`CNTPCT_EL0`）会记录残留的 `CNTP_TVAL_EL0`，扭曲 `CNTPCT_EL0 - CNTP_CVAL_EL0` 判决。我们在本轮直接取消已触发的 `47974521937` 打包任务，不打包该缺陷内核。
+- 修正动作：把 `"isb; mrs %0, cntpct_el0"` 拆成两条独立 `__asm__ volatile` 语句，并重新做 `LINKED-GATE` 反汇编确认 `_lck_mtx_sleep_deadline` 内同时出现三条 `mrs`（`DAIF`、`CNTP_CVAL_EL0`、`CNTPCT_EL0`）。同时记入后续 `exp-28` 检查项：清理 `ArmCpu`/`GicV2` 内原有 `"msr ...; isb"` / `"dsb sy; isb"` 中的分号。
+- 证据：`47973365994` 内核 `/private/tmp/exp27-kernel.disasm` lines 71377-71427、patches order 32 修正 SHA `01d94f6e…`。
+- 下一次触发：任何在 Apple Mach-O C/C++ 中新增多条指令内联汇编或审核已有 `"..; .."` 屏障语句时。

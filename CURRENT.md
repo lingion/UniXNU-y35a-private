@@ -2,12 +2,13 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T10:40:00+08:00。
+2026-12-08T11:00:00+08:00。
 
 ## 任务状态
 
-D1、D2、D3 均 `NOT_MET`。已上机二十六次，全部 RAM-only，零持久写。当前处于
-`exp-27` 源码与 CI pin 准备阶段（`device_run_allowed=false`）。
+D1、D2、D3 均 `NOT_MET`。已上机二十六次，全部 RAM-only，零持久写。当前
+`exp-27` 已修正 `0xB5` `CNTPCT_EL0` 内联汇编分号截断缺陷（`01d94f6e…`），
+准备推送并重走 Actions 构建与打包（`device_run_allowed=false`）。
 
 ## exp-26 结论与 exp-27 设计重点
 

@@ -444,7 +444,7 @@
       "order": 32,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch",
-      "sha256": "dce8c9db05e55a7052f7540c3ee772fc14de410135388a2b7bebf93adb5b803b"
+      "sha256": "01d94f6e4fb05bd710bb127de17510bd4e2e1f56ba0b7e95494671f716f33e7a"
     }
   ],
   "prelink_abi": {
@@ -458,7 +458,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "6cb62742905c792355d8ad76853bc58c2cd613f0f22129b25c990ca9ada29367",
+  "source_provenance_sha256": "7091605e2431e7538e6364cfa5c45df655173f20e5aece6e31e0d192363dd15c",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

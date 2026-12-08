@@ -6595,3 +6595,27 @@ Design & Source (`exp-27` strictly observational probe, no semantic change):
 
 State: `device_run_allowed=false`, `.device.lock` absent, ready to commit/push
 and execute GitHub Actions validation, native build, and package workflows.
+
+## 2026-12-08T11:00:00+08:00 — exp-27 LINKED-GATE caught dropped CNTPCT_EL0 mrs & superseded 2fb7f26
+
+Fact: `unixnu-native-build` run `47973365994` on commit `2fb7f26` succeeded and
+produced `mach.development.t7001.unstripped` (`12,903,728` B, SHA-256
+`2ea8b2edc71f657af0717fcefcd135cc152345f6d90cede069662f45fa78a9fe`), with
+`_armcpu_y35a_read_gicd`, `_armcpu_y35a_read_gicc`, and slots `0xA0..0xB9` each
+present once in `/private/tmp/exp27-kernel.disasm`.
+
+Finding (LINKED-GATE defect catch): in `_lck_mtx_sleep_deadline`
+(`0xfffffff007138a44`), `__asm__ volatile ("isb; mrs %0, cntpct_el0" ...)`
+emitted only `isb` without `mrs cntpct_el0` because Apple Mach-O ARM64
+assembler treats `;` as an end-of-line comment delimiter, leaving `x8` holding
+residual `CNTP_TVAL_EL0` for slot `0xB5`. Package run `47974521937` was
+immediately cancelled (`gh run cancel`) before packaging.
+
+Fix: split `0xB5` into separate `__asm__ volatile ("isb" ::: "memory");` and
+`__asm__ volatile ("mrs %0, cntpct_el0" ...);` statements in
+`patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch` (new SHA-256
+`01d94f6e4fb05bd710bb127de17510bd4e2e1f56ba0b7e95494671f716f33e7a`), updated
+`ci/native-source-provenance.r208-fallback-v3.json` (SHA-256
+`7091605e2431e7538e6364cfa5c45df655173f20e5aece6e31e0d192363dd15c`) and
+`ci/native-build-manifest.r208-fallback-v3.json`, and logged the rule in
+`docs/sop/LESSONS.md`. State remains `device_run_allowed=false`.

@@ -90,7 +90,7 @@
  #define Y35A_TIMER_SLOT(v, value) do { \
  	if (y35a_wait_probe_armed != 0 && \
  	    y35a_iolock_sleep_active != 0 && \
-@@ -1027,6 +1029,21 @@
+@@ -1027,6 +1029,22 @@
  	Y35A_TIMER_SLOT(0x8B, y35a_cntp_ctl_el0_8b);
  	Y35A_TIMER_SLOT(0x8C, y35a_cntv_ctl_el0_8c);
  	Y35A_TIMER_SLOT(0x8D, y35a_cntp_tval_el0_8d);
@@ -100,7 +100,8 @@
 +	uint64_t y35a_cntpct_el0_b5 = 0;
 +	__asm__ volatile ("mrs %0, daif" : "=r" (y35a_daif_b3) :: "memory");
 +	__asm__ volatile ("mrs %0, cntp_cval_el0" : "=r" (y35a_cntp_cval_el0_b4) :: "memory");
-+	__asm__ volatile ("isb; mrs %0, cntpct_el0" : "=r" (y35a_cntpct_el0_b5) :: "memory");
++	__asm__ volatile ("isb" ::: "memory");
++	__asm__ volatile ("mrs %0, cntpct_el0" : "=r" (y35a_cntpct_el0_b5) :: "memory");
 +	Y35A_TIMER_SLOT(0xB3, y35a_daif_b3);
 +	Y35A_TIMER_SLOT(0xB4, y35a_cntp_cval_el0_b4);
 +	Y35A_TIMER_SLOT(0xB5, y35a_cntpct_el0_b5);

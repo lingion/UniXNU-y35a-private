@@ -1,9 +1,20 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-08T10:40:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-08T11:00:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-27 源码与 manifest 已绑定，准备提交推送并运行 CI
+## 当前阶段：exp-27 修正 0xB5 内联汇编缺陷后重新进入 CI 构建
+
+`exp-27` 首版在 `47973365994`（提交 `2fb7f26`）构建成功（内核 SHA
+`2ea8b2ed…`），但在 `LINKED-GATE` 反汇编检查中发现 `_lck_mtx_sleep_deadline`
+的 `"isb; mrs %0, cntpct_el0"` 因 Apple Mach-O ARM64 汇编器将分号视为注释而
+丢失 `mrs cntpct_el0`（`0xB5` 会读入 `x8` 残留值）。已立即取消打包 run
+`47974521937`，将该探针拆为两条独立 `__asm__ volatile` 语句，重新更新 order
+32 补丁 `patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch`（SHA-256
+`01d94f6e4fb05bd710bb127de17510bd4e2e1f56ba0b7e95494671f716f33e7a`）以及
+`provenance`（SHA-256
+`7091605e2431e7538e6364cfa5c45df655173f20e5aece6e31e0d192363dd15c`）与
+`manifest`。继续保持 `device_run_allowed=false`。
 
 exp-26 已独立裁决为 `GIC_INIT_OK_NO_IRQ_DISPATCH`（`PASS-WITH-CAVEATS`），
 `device_run_allowed=false`，`.device.lock` 已释放。离线参考检索与 `exp-26` 反汇编
