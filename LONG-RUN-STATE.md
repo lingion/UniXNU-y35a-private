@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T12:44:00+08:00。
+2026-12-08T20:11:00+08:00。
 
 ## 实验序列
 
@@ -36,7 +36,7 @@
 | 26 | `094b1c50` | GIC_INIT_OK_NO_IRQ_DISPATCH：初始化链完整成功，仍无 IRQ dispatch |
 | 27 | `ac070b22` | CONFIRMED_PPI19_MASKED：`GICD_ISPENDR0=0x80000` 证实 PPI 19 已挂起但被屏蔽（`PASS-WITH-CAVEATS`） |
 | 28 | `4a36da46` | H5 LATER_PANIC：PPI 19 触发 `rtclock_intr=43`，推进至 `NativeSdcc::start` 的 `SHA256_Init` 空 `_g_crypto_funcs` 中止（`PASS-WITH-CAVEATS`） |
-| 29 | `pending` | order 34 为 `SHA256_*` 与 `SHA1*` 启用内核内置 `ccsha256_di()`/`ccsha1_eay_di` 回退，消除空 `_g_crypto_funcs` 中止并准备 CI 构建 |
+| 29 | `b255bce6` | order 34（`27132c2`）已完成 CI 构建、`LINKED-GATE`、`PACKAGE-GATE` 与 `PROBE-GATE`，`BOUND` 准备上机 |
 
 ## 长期约束
 
@@ -52,8 +52,7 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-`exp-28`（独立裁决 `PASS-WITH-CAVEATS`）证实 GICv2 物理定时器 PPI 19 正常
-工作并将启动推进到 `NativeSdcc::start` 读取 eMMC 扇区 0 之后。针对新卡点
-`SHA256_Init+0x24` 空 `_g_crypto_funcs` 崩溃（以及后续代码签名 `ubc_subr` 与
-`IOPlatformExpert` 对 SHA-256 / SHA-1 的依赖），`exp-29` 已生成并固定
-order 34 补丁 `native-y35a-corecrypto-digest-fallback-v1.patch` 提交 CI 构建。
+`exp-28` 突破 GICv2 PPI 19 并推进到 `NativeSdcc::start` 成功读出 eMMC 扇区 0
+后的 `SHA256_Init+0x24`（空 `_g_crypto_funcs`）崩溃。`exp-29`（`27132c2`，内核
+`b255bce6`）已完成 order 34 内置 `ccsha256_di()`/`ccsha1_eay_di` 回退补丁全部 CI
+构建与四层离线门禁并生成 `BOUND` 计划，即将上机一次验证消除该崩溃后的启动推进。

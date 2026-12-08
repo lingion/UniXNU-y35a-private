@@ -1,0 +1,7 @@
+POSITIVE clean-Y35ACIN2: OK
+POSITIVE real-KNUF-baseline: OK
+POSITIVE clean-base-knuf-cand: OK
+NEGATIVE negative-wrong-prefix-exp28: REJECTED rc=1 (candidate prefix 4a36da46c57d8060 != b255bce64ed01fef)
+NEGATIVE negative-missing-0x100-without-KNUF: REJECTED rc=1 (/var/folders/xc/g2dv0m8x6nz9knq3g4kc6rsw0000gn/T/tmpajitu1af/bad_hdr.bin 0x100 magic mismatch without valid KNUF paniclog)
+NEGATIVE negative-corrupted-0x10000: REJECTED rc=1 (/var/folders/xc/g2dv0m8x6nz9knq3g4kc6rsw0000gn/T/tmpajitu1af/bad_xnu.bin tail/xnu magic mismatch)
+NEGATIVE negative-bad-size: REJECTED rc=1 (/var/folders/xc/g2dv0m8x6nz9knq3g4kc6rsw0000gn/T/tmpajitu1af/bad_size.bin size 4096 != 69632)

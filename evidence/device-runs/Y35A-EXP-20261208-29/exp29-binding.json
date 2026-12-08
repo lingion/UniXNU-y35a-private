@@ -1,0 +1,33 @@
+{
+  "experiment_id": "Y35A-EXP-20261208-29",
+  "native_run_id": 47989341267,
+  "native_head_sha": "27132c2752fd2b88848d8f9a62ac95e510da03e3",
+  "native_artifact_id": 16137445168,
+  "native_artifact_digest": "sha256:9cd55ada5b2df690e163d46f14bc7904ddc1a70638a3faf31fa5b6a453790ee7",
+  "kernel_artifact_sha256": "97f2bb408522aad516b9391607f97c44c1255ccae37097fb9b6aa4495f5a3a0c",
+  "build_provenance_sha256": "ed21ea08268dd4ac7a271559d8c97af7173c72895940a954ef571f47f74494a8",
+  "package_run_id": 48054339527,
+  "package_head_sha": "27132c2752fd2b88848d8f9a62ac95e510da03e3",
+  "package_artifact_id": 16165323626,
+  "package_artifact_digest": "sha256:228b9c63f9df7b5948da890c48b5925ad71d80342e062a487dd4a7bff035b811",
+  "package_manifest_sha256": "d3b7e3cbadac8d600df0ea59efc33246af5fc0b53aaf3d19564a5f80a59ab5a4",
+  "package_provenance_sha256": "447815afa04a79c2df3acb6e2a85067f98954c5e56f35e31d668d825596843cd",
+  "manifest": "ci/native-build-manifest.r208-fallback-v3.json",
+  "manifest_sha256": "ef172aa07bf51b6758d67dd5a75cd65fe5fa2b10fc8c2442f6a815cfefb8e11c",
+  "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
+  "source_provenance_sha256": "86f1dd9d645c337596e137b2d5517e8fc47bfd2b2e21b05965d703ecdab114c3",
+  "order34_patch": "patches/xnu/native-y35a-corecrypto-digest-fallback-v1.patch",
+  "order34_sha256": "4ee48876d3e24e968edcd318bb725585530e90f9ba3c2218b23cffc6f052a1d9",
+  "img": "/Volumes/Mobile/UniXNU-build/artifacts/48054339527/boot3.img",
+  "img_size": 56137728,
+  "img_sha": "3f4db4c766af7bd14f1e5e6b2078b99849778eb5e537004b00e7f51a350df5e1",
+  "kernel": "/Volumes/Mobile/UniXNU-build/artifacts/48054339527/kernel.macho",
+  "kernel_size": 12903728,
+  "kernel_sha": "b255bce64ed01fefba76933afc9e26fb5d706ccc8086219ae4ab83b87f538b40",
+  "kernel_prefix": "b255bce64ed01fef",
+  "baseline_allowed": [
+    "14f10bf089a22a041ea090cba63fe7b507543049656a2cc62362284c028e9fcf",
+    "1584628b681a3e75739761acc1bce0ab3b95e96f196de2e9c63f119c4a59e910",
+    "315223cc7083d4de2fd459eeb3ae2325c3b95e6bf1a1792358a43e20307ccf62"
+  ]
+}

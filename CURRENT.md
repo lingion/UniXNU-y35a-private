@@ -2,26 +2,21 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T12:44:00+08:00。
+2026-12-08T20:11:00+08:00。
 
 ## 任务状态
 
 D1、D2、D3 均 `NOT_MET`。已上机二十八次，全部 RAM-only，零持久写，`.device.lock`
-已清除，`device_run_allowed=false`。`exp-28` 已独立裁决 `PASS-WITH-CAVEATS`
-（`28a42a4`），当前进入 `exp-29` `SOURCE`：
-
-- 新增 order 34 `patches/xnu/native-y35a-corecrypto-digest-fallback-v1.patch`
-  （SHA-256 `4ee48876...`），在 `g_crypto_funcs == NULL` 时由 `SHA256_*` 和
-  `SHA1*` 回退使用内核内置 `ccsha256_di()` / `&ccsha1_eay_di` 与 `ccdigest_*`
-  真实实现，并在槽 `0xBA` / `0xBB` 计数。
-- 已固定至 `ci/native-source-provenance.r208-fallback-v3.json`（`86f1dd9d...`）与
-  `ci/native-build-manifest.r208-fallback-v3.json`（`ef172aa0...`）。
+未持有。`exp-29`（`27132c2`，order 34 内置 `SHA256_*`/`SHA1*` 摘要回退）已通过
+CI 构建（`47989341267`，内核 `b255bce6...`）、`y35a-ci-package`（`48054339527`，
+`boot3.img` `3f4db4c7...` 29/29 OK）、`LINKED-GATE`（含 `ac3bd64`/`c77051a` 负对照）
+与 `PROBE-GATE`（含 `KNUF` 页与 4 项负对照），当前 `Y35A-EXP-20261208-29-run-plan.md`
+已 `BOUND`（`device_run_allowed=true`，仅授权一次 RAM-only 启动）。
 
 ## 下一动作
 
-提交推送 `exp-29` 源码变更至 `codex/unixnu-ci-package-v2`，验证 push checks，
-执行 `unixnu-native-build`、`y35a-ci-package`、`LINKED-GATE`、`PACKAGE-GATE` 与
-`PROBE-GATE` 后生成 `BOUND` 计划。
+提交推送 `exp-29` `BOUND` 运行计划、门禁与脚本后执行一次 RAM-only 启动、捕获、
+`2>&1` 解码并由独立子代理裁决。
 
 ## 仍然有效的环境规则
 

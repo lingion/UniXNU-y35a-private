@@ -6887,3 +6887,54 @@ State: `device_run_allowed=false`. Next: commit/push order 34 changes, confirm
 push validation workflows pass, trigger `unixnu-native-build` and
 `y35a-ci-package`, verify `LINKED-GATE` / `PACKAGE-GATE` / `PROBE-GATE` (with
 `KNUF` support and negative controls), and bind `exp-29` run plan.
+
+
+## 2026-12-08T20:11:00+08:00 — exp-29 CI, LINKED-GATE, PACKAGE-GATE, PROBE-GATE passed and RUN-PLAN BOUND
+
+Fact: Head commit `27132c2752fd2b88848d8f9a62ac95e510da03e3` passed all CI and
+offline verification gates for `Y35A-EXP-20261208-29`:
+- Push workflows: `UniXNU validation` (`47989138661`), `Y35A CI RAM-boot package`
+  (`47989138451`, `apply --check` on orders 0..34), and `R208 TF validation`
+  (`47989138570`), all `success`.
+- Native build (`unixnu-native-build.yml`, run `47989341267`): `success`.
+  Artifact `unixnu-kernel-47989341267` (id `16137445168`, digest
+  `sha256:9cd55ada5b2df690e163d46f14bc7904ddc1a70638a3faf31fa5b6a453790ee7`),
+  `kernel/mach.development.t7001.unstripped` (`12,903,728` B, SHA-256
+  `b255bce64ed01fefba76933afc9e26fb5d706ccc8086219ae4ab83b87f538b40`),
+  `kernel-artifact.json` SHA-256
+  `97f2bb408522aad516b9391607f97c44c1255ccae37097fb9b6aa4495f5a3a0c`
+  (`kernel_static_verification.ok=true`), `build-provenance.json` SHA-256
+  `ed21ea08268dd4ac7a271559d8c97af7173c72895940a954ef571f47f74494a8`
+  (`applied_patches[34]` = `4ee48876...`).
+- `LINKED-GATE` (`evidence/gates/2026-12-08T1200Z-exp29/linked-gate.txt`,
+  `4740a019...`): verified `_SHA256_Init`, `_SHA256_Update`, `_SHA256_Final` fallback
+  to `_ccsha256_di` + `_ccdigest_*` and slot `0xBA` (`#62928`); `_SHA1Init`,
+  `_SHA1Update`, `_SHA1Final` fallback to `_ccsha1_eay_di` + `_ccdigest_*` and
+  slot `0xBB` (`#62936`); retained `0xA0..0xB9` once each and `0xBC..0xBF` zero;
+  same-format `xcrun objdump` negative controls rejected `exp-28` (`ac3bd64`, 11
+  defects) and `exp-27` (`c77051a`, 13 defects).
+- Package build (`y35a-ci-package.yml`, run `48054339527`): `success`. Artifact
+  `y35a-ramboot-48054339527` (id `16165323626`, digest
+  `sha256:228b9c63f9df7b5948da890c48b5925ad71d80342e062a487dd4a7bff035b811`)
+  unpacked to `/Volumes/Mobile/UniXNU-build/artifacts/48054339527/` with
+  `SHA256SUMS` `29/29 OK`, `boot3.img` (`56,137,728` B, SHA-256
+  `3f4db4c766af7bd14f1e5e6b2078b99849778eb5e537004b00e7f51a350df5e1`), embedded
+  `KERNEL_PREFIX` `b255bce64ed01fef` at `Y35AXNU1@0xa68+8`,
+  `package-manifest.json` SHA-256
+  `d3b7e3cbadac8d600df0ea59efc33246af5fc0b53aaf3d19564a5f80a59ab5a4`, and
+  `package-provenance.json` SHA-256
+  `447815afa04a79c2df3acb6e2a85067f98954c5e56f35e31d668d825596843cd`.
+- `PROBE-GATE` (`evidence/gates/2026-12-08T1200Z-exp29/probe-gate.txt`,
+  `3e6c75ad...`): `exp29_analyze.py` (`3fe33a81...`) passed clean `Y35ACIN2`
+  pages, real `exp-28` `KNUF` baseline, and valid `KNUF` panic pages while
+  rejecting (`rc=1`) wrong prefix, missing `0x100` without `KNUF`, corrupted
+  `0x10000`, and bad size.
+- Bound `evidence/run-plans/Y35A-EXP-20261208-29-run-plan.md` (`Status: BOUND`)
+  with gate (`7df32104...`), `exp29-binding.json` (`55c75f98...`), `exp29_boot.py`
+  (`f1c54bf9...`), `exp29_capture.py` (`e7812de1...`), and `exp29_analyze.py`
+  (`3fe33a81...`).
+
+State: `device_run_allowed=true` (authorized solely for one RAM-only boot of
+`Y35A-EXP-20261208-29`, reset to `false` immediately after capture). Next: commit
+and push this `BOUND` plan before device contact, then execute one
+`exp29_boot.py` -> `exp29_capture.py` -> `exp29_analyze.py` (`2>&1`).

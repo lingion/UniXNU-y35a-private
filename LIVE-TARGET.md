@@ -1,37 +1,31 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-08T12:44:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-08T20:11:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-29 内置核心摘要（SHA-256 / SHA-1）回退补丁进入 CI 构建
+## 当前阶段：exp-29 完成全部离线构建与四层门禁，运行计划已 BOUND
 
-`exp-28`（`ac3bd64` / `d02a157` / `28a42a4`，独立裁决 `PASS-WITH-CAVEATS`）
-证实 GICv2 物理定时器 PPI 19 已正常触发 `rtclock_intr=43`，并将系统推进至
-`_IOConfigThread::main -> NativeSdcc::start` 成功读取 eMMC 扇区 0 后在
-`SHA256_Init+0x24` 因 `_g_crypto_funcs == NULL` 崩溃。
+`exp-29`（`27132c2`）已完成 CI 构建、打包、链接门禁、包门禁与探针门禁闭环：
+- push 验证（`47989138661`、`47989138451`、`47989138570`）全绿。
+- `unixnu-native-build`（`47989341267`，产物 `unixnu-kernel-47989341267` id
+  `16137445168`）成功，产出 `kernel/mach.development.t7001.unstripped`
+  （`12,903,728` B，SHA-256 `b255bce64ed01fefba76933afc9e26fb5d706ccc8086219ae4ab83b87f538b40`）。
+- `LINKED-GATE`（`evidence/gates/2026-12-08T1200Z-exp29/linked-gate.txt`）确认
+  `_SHA256_Init`/`_SHA256_Update`/`_SHA256_Final` 回退 `_ccsha256_di` +
+  `_ccdigest_*` 与槽 `0xBA`（`#62928`），`_SHA1Init`/`_SHA1Update`/`_SHA1Final`
+  回退 `_ccsha1_eay_di` + `_ccdigest_*` 与槽 `0xBB`（`#62936`），`0xBC..0xBF`
+  为 `0`，同格式 `xcrun objdump` 负对照拒绝 `ac3bd64`（11 项）与 `c77051a`（13 项）。
+- `y35a-ci-package`（`48054339527`，产物 `y35a-ramboot-48054339527` id
+  `16165323626`）成功，本机 `SHA256SUMS` 29/29 通过，`boot3.img`（`56,137,728` B，
+  SHA-256 `3f4db4c766af7bd14f1e5e6b2078b99849778eb5e537004b00e7f51a350df5e1`）内嵌
+  前缀 `b255bce64ed01fef` 已校验。
+- `PROBE-GATE`（`evidence/gates/2026-12-08T1200Z-exp29/probe-gate.txt`）证实
+  `exp29_analyze.py` 接受合法 `Y35ACIN2` 与真实 `KNUF` panic 页并拒绝所有错误
+  前缀、篡改魔数及尺寸异常页面。
 
-经核查 XNU `osfmk/conf/files`、`libkern/crypto/corecrypto_sha{1,2}.c` 与实际链接
-产物 `mach.development.t7001.unstripped`，内核已自带并链接 `_ccsha256_di`、
-`_ccsha1_eay_di`、`_ccdigest_init`、`_ccdigest_update` 与 `_ccdigest_final_64be`；
-而在单 Mach-O 启动阶段没有预链接 `com.apple.kec.corecrypto`，不仅
-`NativeSdcc::start`，后续代码签名路径（`ubc_subr.c` 的 `cs_hash_sha256` /
-`cs_hash_sha1`）与 `IOPlatformExpert.cpp` 均依赖这两个摘要封装。
-
-为此编制 order 34 补丁
-`patches/xnu/native-y35a-corecrypto-digest-fallback-v1.patch`（SHA-256
-`4ee48876d3e24e968edcd318bb725585530e90f9ba3c2218b23cffc6f052a1d9`）并固定至
-`ci/native-source-provenance.r208-fallback-v3.json`（`86f1dd9d...`）及
-`ci/native-build-manifest.r208-fallback-v3.json`（`ef172aa0...`）：
-- `libkern/crypto/corecrypto_sha2.c`: `g_crypto_funcs == NULL` 时启用真实内置
-  `ccsha256_di()` + `ccdigest_{init,update,final}` 并在槽 `0xBA` 计数。
-- `libkern/crypto/corecrypto_sha1.c`: `g_crypto_funcs == NULL` 时启用真实内置
-  `&ccsha1_eay_di` + `ccdigest_{init,update,final}` 并在槽 `0xBB` 计数。
-- 槽 `0xBC..0xBF` 继续保留为 `0`；若未来注册了 `corecrypto` kext 仍优先走
-  `g_crypto_funcs`。
-
-在 GitHub Actions 验证、`unixnu-native-build`、`y35a-ci-package`、
-`LINKED-GATE`、`PACKAGE-GATE`、`PROBE-GATE`（含 `KNUF` 页与负对照）及
-`BOUND` 计划推送前，保持 `device_run_allowed=false`。
+已绑定 `evidence/run-plans/Y35A-EXP-20261208-29-run-plan.md`（`Status: BOUND`，
+`device_run_allowed=true` 仅授权一次 RAM-only 启动），正在提交推送后执行一次
+`exp29_boot.py`、`exp29_capture.py` 与 `exp29_analyze.py` 并进行独立裁决。
 
 ## 前序实验摘要（exp-24 .. exp-27）
 
