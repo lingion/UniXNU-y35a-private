@@ -178,8 +178,53 @@ class WiringContract(unittest.TestCase):
         # prefix header only, and no core source includes it.
 
 
+class JournalSysctlAdaptationContract(unittest.TestCase):
+    """First-CI-compile adaptation (run 48357298701, 1 error): the pin's
+    hfs_journal.c calls userspace sysctlbyname("hw.memsize") in
+    size_up_tbuffer; in-kernel 4903 only exports kernel_sysctlbyname
+    (bsd/kern/kern_newsysctl.c:1847, declared locally at :128, not in
+    sys/sysctl.h). The vendored payload must add the extern declaration
+    after the sys/sysctl.h include and swap the single call site, nothing
+    else."""
+
+    EXTERN_LINE = (
+        "/* Y35A-EXP31 adaptation: in-kernel equivalent of sysctlbyname;\n"
+        " * declared locally in kern_newsysctl.c, not exported via sysctl.h. */\n"
+        "extern int kernel_sysctlbyname(const char *name, void *oldp,\n"
+        "    size_t *oldlenp, void *newp, size_t newlen);"
+    )
+
+    def test_extern_declared_after_sysctl_include(self):
+        payload = file_payload("bsd/hfs/hfs_journal.c").decode("latin-1")
+        self.assertIn("#include <sys/sysctl.h>\n" + self.EXTERN_LINE, payload,
+                      "extern must sit directly after the sysctl.h include")
+
+    def test_call_site_swapped_to_kernel_kpi(self):
+        payload = file_payload("bsd/hfs/hfs_journal.c").decode("latin-1")
+        self.assertNotIn('\tsysctlbyname("hw.memsize"', payload)
+        self.assertEqual(
+            payload.count('kernel_sysctlbyname("hw.memsize", &memsize, &l, NULL, 0);'),
+            1, "exactly one swapped call site")
+
+    def test_red_control_pin_call_is_userspace_only(self):
+        # The pin itself carries the userspace call; without the swap the
+        # kernel build hits an implicit declaration (the observed CI error).
+        import subprocess
+        hfs = Path(os.environ.get(
+            "HFS_SOURCE", "/Users/lingion_k/unixnu-ref-hfs-407.30.1"))
+        if not (hfs / ".git").exists():
+            self.skipTest("pinned hfs repo unavailable")
+        r = subprocess.run(
+            ["git", "-C", str(hfs), "show", f"{HFS_COMMIT}:core/hfs_journal.c"],
+            capture_output=True)
+        self.assertEqual(r.returncode, 0)
+        pin = r.stdout.decode("latin-1")
+        self.assertIn('\tsysctlbyname("hw.memsize"', pin)
+        self.assertNotIn("kernel_sysctlbyname", pin)
+
+
 class PinFidelityContract(unittest.TestCase):
-    """Vendored bytes equal the pinned sources except one recorded edit."""
+    """Vendored bytes equal the pinned sources except the recorded edits."""
 
     @classmethod
     def setUpClass(cls):
@@ -210,6 +255,21 @@ class PinFidelityContract(unittest.TestCase):
                 self.assertEqual(text.count(IOKIT_INCLUDE_OLD), 1)
                 expected = text.replace(
                     IOKIT_INCLUDE_OLD, IOKIT_INCLUDE_NEW).encode("latin-1")
+            if Path(rel).name == "hfs_journal.c":
+                # Second recorded edit: userspace sysctlbyname -> in-kernel
+                # kernel_sysctlbyname (JournalSysctlAdaptationContract).
+                text = expected.decode("latin-1")
+                anchor = "#include <sys/sysctl.h>\n"
+                self.assertEqual(text.count(anchor), 1)
+                text = text.replace(
+                    anchor,
+                    anchor + JournalSysctlAdaptationContract.EXTERN_LINE + "\n")
+                call_old = '\tsysctlbyname("hw.memsize", &memsize, &l, NULL, 0);'
+                self.assertEqual(text.count(call_old), 1)
+                text = text.replace(
+                    call_old,
+                    '\tkernel_sysctlbyname("hw.memsize", &memsize, &l, NULL, 0);')
+                expected = text.encode("latin-1")
             self.assertEqual(file_payload(rel), expected,
                              f"payload drift from pin: {rel}")
 

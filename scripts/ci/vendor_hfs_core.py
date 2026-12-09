@@ -15,7 +15,10 @@ byte-identical whether or not the minicrypto patch is applied first
     `git -C <source> show <commit>:<path>`. 13 core files carry MacRoman
     bytes in comments, so the diff payload is emitted as latin-1
     round-trip bytes, never re-encoded.
-  - the single recorded source edit: core/hfs_iokit.h swaps its
+  - recorded source edit 2: core/hfs_journal.c swaps userspace
+    sysctlbyname for in-kernel kernel_sysctlbyname (extern added after
+    the sys/sysctl.h include; first CI compile run 48357298701).
+  - recorded source edit 1: core/hfs_iokit.h swaps its
     <AppleKeyStore/AppleKeyStoreFSServices.h> include (closed kext header,
     absent from the 4903 public drop) for the local y35a_aks_stub.h.
   - glue + AKS type stub: scripts/ci/templates/y35a_hfs_glue.c and
@@ -66,9 +69,23 @@ AKS_TEMPLATE = ROOT / "scripts/ci/templates/y35a_aks_stub.h"
 GLUE_TARGET = "bsd/hfs/y35a_hfs_glue.c"
 AKS_TARGET = "bsd/hfs/y35a_aks_stub.h"
 
-# The single recorded source edit (design 2.2: every adaptation recorded).
+# Recorded source edit 1 (design 2.2: every adaptation recorded).
 IOKIT_INCLUDE_OLD = "#include <AppleKeyStore/AppleKeyStoreFSServices.h>"
 IOKIT_INCLUDE_NEW = '#include "y35a_aks_stub.h"'
+
+# Recorded source edit 2 (first CI compile, run 48357298701, 1 error):
+# hfs_journal.c size_up_tbuffer calls userspace sysctlbyname("hw.memsize");
+# in-kernel 4903 only exports kernel_sysctlbyname (kern_newsysctl.c:1847,
+# declared locally at :128, not in sys/sysctl.h). Add the extern after the
+# sysctl.h include and swap the single call site.
+JOURNAL_SYSCTL_INCLUDE_ANCHOR = "#include <sys/sysctl.h>\n"
+JOURNAL_SYSCTL_EXTERN = (
+    "/* Y35A-EXP31 adaptation: in-kernel equivalent of sysctlbyname;\n"
+    " * declared locally in kern_newsysctl.c, not exported via sysctl.h. */\n"
+    "extern int kernel_sysctlbyname(const char *name, void *oldp,\n"
+    "    size_t *oldlenp, void *newp, size_t newlen);\n")
+JOURNAL_CALL_OLD = '\tsysctlbyname("hw.memsize", &memsize, &l, NULL, 0);'
+JOURNAL_CALL_NEW = '\tkernel_sysctlbyname("hw.memsize", &memsize, &l, NULL, 0);'
 
 # Per-file compile flags for every vendored object (see module docstring).
 HFS_OBJECT_FLAGS = (
@@ -119,6 +136,17 @@ def vendor_files(source: Path) -> dict:
             if text.count(IOKIT_INCLUDE_OLD) != 1:
                 raise SystemExit("hfs_iokit.h AppleKeyStore include anchor drift")
             data = text.replace(IOKIT_INCLUDE_OLD, IOKIT_INCLUDE_NEW).encode("latin-1")
+        if name == "hfs_journal.c":
+            text = data.decode("latin-1")
+            if text.count(JOURNAL_SYSCTL_INCLUDE_ANCHOR) != 1:
+                raise SystemExit("hfs_journal.c sysctl.h include anchor drift")
+            if text.count(JOURNAL_CALL_OLD) != 1:
+                raise SystemExit("hfs_journal.c sysctlbyname call anchor drift")
+            text = text.replace(
+                JOURNAL_SYSCTL_INCLUDE_ANCHOR,
+                JOURNAL_SYSCTL_INCLUDE_ANCHOR + JOURNAL_SYSCTL_EXTERN)
+            text = text.replace(JOURNAL_CALL_OLD, JOURNAL_CALL_NEW)
+            data = text.encode("latin-1")
         out[f"bsd/hfs/{name}"] = data
     out["bsd/hfs_encodings/hfs_encodings.h"] = git_show(
         source, "hfs_encodings/hfs_encodings.h")
