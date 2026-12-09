@@ -285,13 +285,13 @@
       "order": 36,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-minicrypto-v1.patch",
-      "sha256": "5b06d1d57348bac522931c8ea2438c880f941e35bb4f2ca1b7be8ac264c0d243"
+      "sha256": "549e429ce511df122870459457bce36cc7e7a721663c6dfd718003a4969259f3"
     },
     {
       "order": 37,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-hfs-root-v1.patch",
-      "sha256": "d85ebe676a908a41e440727ca3a4c70b66328e9afb7374ac9e36c03aad1a127f"
+      "sha256": "bdff16f95f20924adf0877320e6742871d6220a7f9a6da27dccd113525aa5822"
     }
   ],
   "schema": 1,

@@ -54662,7 +54662,7 @@
 +#endif /* ! _HFS_QUOTA_H_ */
 --- /dev/null
 +++ b/bsd/hfs/hfs_readwrite.c
-@@ -0,0 +1,5761 @@
+@@ -0,0 +1,5767 @@
 +/*
 + * Copyright (c) 2000-2015 Apple Inc. All rights reserved.
 + *
@@ -54713,6 +54713,12 @@
 +#include <sys/sysctl.h>
 +#include <sys/fsctl.h>
 +#include <sys/ubc.h>
++/* Y35A-EXP31 adaptation: 4903 hides ubc_create_upl behind
++ * !XNU_KERNEL_PRIVATE and defines only ubc_create_upl_kernel;
++ * route the KPI name onto it with the decmpfs.c file tag. */
++#define ubc_create_upl(vp, off, size, uplp, plp, flags) \
++	ubc_create_upl_kernel((vp), (off), (size), (uplp), (plp), \
++	    (flags), VM_KERN_MEMORY_FILE)
 +#include <sys/fsevents.h>
 +#include <uuid/uuid.h>
 +

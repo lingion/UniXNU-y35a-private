@@ -428,7 +428,7 @@
 +}
 --- /dev/null
 +++ b/libkern/minicrypto/mc_aes.c
-@@ -0,0 +1,454 @@
+@@ -0,0 +1,457 @@
 +/*
 + * minicrypto: AES (FIPS 197) with ECB, CBC and CTR modes, in the descriptor
 + * format the kernel's crypto interface expects (struct ccmode_*).
@@ -447,6 +447,9 @@
 +#include <corecrypto/cc.h>
 +#include <corecrypto/cc_error.h>
 +#include <string.h>
++/* Y35A-EXP31 adaptation: bool for mc_aes_keyed; 4903 corecrypto
++ * headers do not pull stdbool.h (in-tree precedent ubc_subr.c). */
++#include <stdbool.h>
 +
 +#include "minicrypto.h"
 +

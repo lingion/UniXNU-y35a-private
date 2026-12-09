@@ -472,13 +472,13 @@
       "order": 36,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-minicrypto-v1.patch",
-      "sha256": "5b06d1d57348bac522931c8ea2438c880f941e35bb4f2ca1b7be8ac264c0d243"
+      "sha256": "549e429ce511df122870459457bce36cc7e7a721663c6dfd718003a4969259f3"
     },
     {
       "order": 37,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-hfs-root-v1.patch",
-      "sha256": "d85ebe676a908a41e440727ca3a4c70b66328e9afb7374ac9e36c03aad1a127f"
+      "sha256": "bdff16f95f20924adf0877320e6742871d6220a7f9a6da27dccd113525aa5822"
     }
   ],
   "prelink_abi": {
@@ -492,7 +492,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "e71900efae7abbcf982f8a38d8cf4f5f8b1e778b40fc5b6405a30ab56696ab37",
+  "source_provenance_sha256": "2a9f949e73a9a0b5a2283cb6c8e3b7f06d73dab1774aaf004c2711de1a9c925f",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
