@@ -103,4 +103,25 @@ jobs:
             tests/test_y35a_workflow_path_coverage.py \
             tests/test_asm_semicolon_contract.py \
             tests/test_y35a_minicrypto_vendor.py \
-            tests/test_y35a_page_decoder.py
+            tests/test_y35a_page_decoder.py \
+            tests/test_y35a_combined_root_control.py \
+            tests/test_arm_driver_4903.py \
+            tests/test_y35a_prng_contract.py \
+            tests/test_c_vector_contract.py \
+            tests/test_capture_format.py \
+            tests/test_ci_native_build_gate.py \
+            tests/test_memory_and_marker_gates.py \
+            tests/test_native_xnu_build_contract.py \
+            tests/test_package_native_entry_copy_witness_r260_contract.py \
+            tests/test_package_native_kernel_data_pointer.py \
+            tests/test_phase_instrumentation_contract.py \
+            tests/test_probe_rmi_contract.py \
+            tests/test_r83_entry_ladder_contract.py \
+            tests/test_r84_entry_ladder_contract.py \
+            tests/test_r85_machine_startup_contract.py \
+            tests/test_readback_manifest_integrity.py \
+            tests/test_terminal_fault_decoder.py \
+            tests/test_verify_readback_transport.py \
+            tests/test_y35a_root_selection_contract.py \
+            tests/test_y35a_sd_root_fallback_contract.py \
+            tests/test_y35a_tf_emmc_root_fallback_patch.py
