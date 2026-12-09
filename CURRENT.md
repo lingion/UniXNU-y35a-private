@@ -2,7 +2,7 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-09T23:14:00+08:00。
+2026-12-10T03:20:00+08:00。
 
 ## 任务状态
 
@@ -29,19 +29,25 @@ exp-31）；解码器 exp-30 契约 TDD 入 CI（`02c9d52`）；validation pytes
 TF UUID 与 eMMC 回退未绑定）。全套本机 4 failed 643 passed 75 skipped，
 4 失败均本地环境性，CI 预期绿。
 
-2026-12-09 深夜完成 exp-30 候选 CI 侧准备（本地提交）：`b1fa807` 七仪器槽
-观测补丁入 fallback-v3 链 order 35（契约 19 用例 TDD 红绿，manifest/
-provenance 重绑）；`2c00651` validation pytest 29 扩 30 文件、minicrypto
-口径改 exp-31/order 36；`225edf5` exp-30 run plan 草案（DRAFT，四项设计
-裁决入档）。全套本机 4 failed 664 passed 73 skipped，4 失败均本地环境性。
+2026-12-10 凌晨完成 exp-30 CI 闭包并升 BOUND：pin head `925773a` 经用户批准
+推送，三个真实 Actions run 全部 success（validation `48339915769` 322 passed
+69 skipped 228 subtests；native `48345783934` 内核 `eb1c6a3f...`；package
+`48355389425` boot3.img `5d6f7b7e...`，包内 SHA256SUMS 29/29 OK）。PROBE-GATE
+与 LINKED-GATE（15 修复位全命中、三代基线镜像 15/15 反证、7 仪器槽、SHARED
+26846 函数归一化判等）双门禁 rc=0；`exp30-binding.json`（sha256 `b6a0ca66...`）
+生成并离线复演 boot 脚本全部校验分支通过，run plan 升 BOUND（`8b284a9`、
+`b3a1abf`）。分支头被协作者 exp-31 vendor 工作推进至 `0ab783b`：exp-30 相关
+文件自 pin head 至新头 diff 为空，引脚锚定 pin head blob，隔离已登记。本地
+领先 origin 两笔证据提交，未推送。
 
 ## 下一动作
 
-会话目标指令（GOAL 契约）已锁定沿当前分支推进 `exp-30`。下一步：用户批准
-推送后以真实 CI run 验证 30 文件列表与哈希闭包，run plan 填真实 CI 证据后
-升 BOUND；BOUND 且批准后按 run plan 执行一次 G0+download+boot；exp-30 裁决
-后按前置门禁进入 exp-31，风暴未解释则插 exp-30b。本地提交持续自主进行；
-`git push` 与任何上机仍分别受用户批准闸门与 `device_run_allowed=false` 约束。
+会话目标指令（GOAL 契约）已锁定沿当前分支推进 `exp-30`。CI 侧闭包已齐备，
+run plan 已 BOUND。下一步：用户批准推送本地两笔证据提交（`8b284a9`、
+`b3a1abf`）与状态同步后，再经用户明确批准执行一次 G0+download+boot →
+capture → 解码 → 独立裁决；exp-30 裁决后按前置门禁进入 exp-31，风暴未解释
+则插 exp-30b。本地提交持续自主进行；`git push` 与任何上机仍分别受用户批准
+闸门与 `device_run_allowed=false` 约束，BOUND 本身不构成上机许可。
 
 ## 仍然有效的环境规则
 

@@ -1,9 +1,9 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-09T23:14:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-10T03:20:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-30 候选 CI 侧准备完成，待批准推送后走真实 Actions 门禁
+## 当前阶段：exp-30 CI 闭包齐备，run plan 已 BOUND，待批准推送证据提交与上机
 
 `exp-29`（`27132c2`，内核 `b255bce64ed01fefba76933afc9e26fb5d706ccc8086219ae4ab83b87f538b40`）已完成一次 RAM-only 启动与捕获（`ba90a52316fa3131a98f9ff30e332b032d299668e7d9105e2f9e2b3c3a87c38c`，`.device.lock` 已移除，`device_run_allowed=false`），并由独立只读子代理 `ba9e1152` 裁决为 `PASS-WITH-CAVEATS`。
 
@@ -20,10 +20,16 @@ Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 7. **审计第四节补记与 TF 主线缺口实物复核**（`6c0da75`）：card-detect 恒真且全仓无消费者（NativeSdcard.cpp:14）、`native_sdcard_gpt_ok` 实为 sector0 读成功而非 GPT 校验（NativeSdcard.cpp:154）、TF 卷 UUID 与 eMMC 回退未绑定（combined_root_control 契约锁 `emmc_fallback_bound: False`）；五处跨 run 顶层 conclusion 断言（y35a-ci-package.yml 598/668/713/816/1299）核对为合法跨 run 域，与同 run 守卫口径一致。TF 三缺口是设备写卡前置条件，归 exp-31 及后续 TF 主线。
 8. **exp-30 候选 CI 侧准备完成**（2026-12-09 深夜，本地提交）：`b1fa807` 七仪器槽观测补丁 `patches/xnu/native-y35a-exp30-instrumentation-v1.patch`（sha256 `2ca1e726...`）入 fallback-v3 链 order 35，全部 gPanicBase 守卫、只写不改控制流（0x6B 经 `Y35A_EXP30_DEC` 表达式包裹逐 return 一比一），契约测试 `tests/test_y35a_exp30_instrumentation.py` 19 用例 TDD 红绿（红态 16 failed），manifest/provenance 同步接线并重绑 `source_provenance_sha256=804b7a4e...`；`2c00651` minicrypto 口径改 exp-31/order 36、validation pytest 列表 29 扩 30 文件；`225edf5` run plan 草案 `evidence/run-plans/Y35A-EXP-20261209-30-run-plan.md`（DRAFT，四项设计裁决与七槽语义入档，CI 证据留待推送后填真实值升 BOUND）。全套本机 4 failed 664 passed 73 skipped，4 失败同前均本地环境性。
 
+2026-12-10 凌晨追加（CI 真实证据回填，本地提交未推送）：
+
+9. **exp-30 CI 闭包完成，run plan 升 BOUND**：pin head `925773a` 经用户批准推送后，三个真实 Actions run 全部 success——validation `48339915769`（322 passed 69 skipped 228 subtests，source-bound-verified）、native `48345783934`（内核 unstripped `eb1c6a3f...` 12,903,848 B）、package `48355389425`（boot3.img `5d6f7b7e...` 56,139,776 B，Y35AXNU1 +8..16 前缀判等内核 sha，包内 SHA256SUMS 29/29 OK，boot args `-v serial=3 cpus=1 debug=0x8 rd=md0`）。PROBE-GATE 与 LINKED-GATE 双门禁 rc=0：LINKED-GATE 15 修复位全命中、exp-27/28/29 三代基线镜像各 15/15 反证截断复现、7 仪器槽只在候选镜像、3 个 DEC 宿主、SHARED 26846 函数目标解析归一化后判等（26860 共同函数减 14 豁免）、两补丁无分号残留（order-33 委托三语句豁免证据绑定）。`exp30-binding.json`（sha256 `b6a0ca66...`）以实测字段语义生成（kernel_artifact_sha256=kernel-artifact.json 文件自身哈希；baseline_allowed 单条目 `ba90a523...`=exp-29 已裁决页白名单），离线复演 `exp30_boot.py` 全部校验分支通过。提交 `8b284a9`（生成器+22 契约测试+linked-gate.txt）与 `b3a1abf`（binding+run plan BOUND）。
+10. **分支头前进登记**：协作者把 exp-31 vendor 工作（minicrypto order 36、HFS order 37 等）提交并推送，分支头前进至 `0ab783b`。exp-30 全部构建输入锚定 pin head `925773a` blob（manifest `0d00c595...`、provenance `804b7a4e...` 经 `git show` 判等引脚）；exp-30 相关文件自 pin head 至新头 diff 为空，新头下归一化 22 用例与仪器契约 25 用例实测全绿，链序 0..37 连续且 0..35 段无 vendor。裁决：不 rebase、不重跑 CI、不改已绑定输入（run plan Rulings 第 5 条）。
+
 ## 禁止事项
 
 - 禁止在 `device_run_allowed=false` 期间执行任何真机启动或写入操作。
 - 禁止在未取得用户明确确认前修改主线架构路线、执行 `git push`/tag/发布或重跑已锁定引脚的包（本地 commit 按 commit-sop 自主进行）。
+- BOUND 本身不构成上机许可：推送 BOUND 版 run plan 后仍须用户明确批准方可执行一次 G0+download+boot。
 
 ## 前序实验摘要（exp-24 .. exp-29）
 
