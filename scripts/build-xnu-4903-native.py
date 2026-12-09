@@ -261,6 +261,8 @@ def make_step_command(
     y35a_low_vector: bool = False,
     phase_a_amfi: bool = False,
     y35a_storage_fallback: bool = False,
+    native_minicrypto: bool = False,
+    native_hfs: bool = False,
     driver_archives: list[Path] | None = None,
 ) -> list[str]:
     if target not in ("installhdrs", "build"):
@@ -276,6 +278,12 @@ def make_step_command(
         other_cflags.append("-DXNU_Y35A_PHASE_A_AMFI=1")
     if y35a_storage_fallback:
         other_cflags.append("-DXNU_Y35A_STORAGE_FALLBACK=1")
+    # exp-31 vendored slices: the shell/glue translation units are guarded;
+    # these defines activate their init/register calls.
+    if native_minicrypto:
+        other_cflags.append("-DXNU_NATIVE_MINICRYPTO=1")
+    if native_hfs:
+        other_cflags.append("-DXNU_NATIVE_HFS=1")
     if driver_archives:
         other_cflags.extend(("-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"))
     command = [
@@ -838,6 +846,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="enable Phase-A AMFI entry/return witness instrumentation")
     parser.add_argument("--y35a-storage-fallback", action="store_true",
                         help="enable the candidate Y35A TF-to-eMMC root fallback path")
+    parser.add_argument("--native-minicrypto", action="store_true",
+                        help="activate the vendored minicrypto slice (XNU_NATIVE_MINICRYPTO)")
+    parser.add_argument("--native-hfs", action="store_true",
+                        help="activate the vendored HFS root slice (XNU_NATIVE_HFS)")
     parser.add_argument("--expected-sha256", help="optional exact kernel hash gate")
     parser.add_argument("--manifest", type=Path,
                         help="optional matching readback manifest for the final XNU static gate")
@@ -1060,6 +1072,8 @@ def _execute_run(
             y35a_a53=args.y35a_a53, y35a_low_vector=args.y35a_low_vector,
             phase_a_amfi=args.phase_a_amfi,
             y35a_storage_fallback=args.y35a_storage_fallback,
+            native_minicrypto=args.native_minicrypto,
+            native_hfs=args.native_hfs,
             driver_archives=staged_driver_archives,
         )
         _run_logged(target, command, cwd=staged_source, env=env,
@@ -1250,6 +1264,8 @@ def main(argv: list[str] | None = None) -> int:
             y35a_a53=args.y35a_a53, y35a_low_vector=args.y35a_low_vector,
             phase_a_amfi=args.phase_a_amfi,
             y35a_storage_fallback=args.y35a_storage_fallback,
+            native_minicrypto=args.native_minicrypto,
+            native_hfs=args.native_hfs,
             driver_archives=[Path(path) for path in args.driver_archive],
         ) for target in ("installhdrs", "build")]
         print(json.dumps({"ok": True, "plan_only": True, "inputs": assets,
@@ -1258,13 +1274,17 @@ def main(argv: list[str] | None = None) -> int:
                               "y35a_low_vector": args.y35a_low_vector,
                               "phase_a_amfi": args.phase_a_amfi,
                               "y35a_storage_fallback": args.y35a_storage_fallback,
+                              "native_minicrypto": args.native_minicrypto,
+                              "native_hfs": args.native_hfs,
                               "other_cflags": ["-DXNU_NATIVE_EARLY_FAULT=1", "-DOS_FIREHOSE_SPI=1"]
                               + (["-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]
                                  if driver_archives else [])
                               + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
                               + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
                               + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
-                              + (["-DXNU_Y35A_STORAGE_FALLBACK=1"] if args.y35a_storage_fallback else []),
+                              + (["-DXNU_Y35A_STORAGE_FALLBACK=1"] if args.y35a_storage_fallback else [])
+                              + (["-DXNU_NATIVE_MINICRYPTO=1"] if args.native_minicrypto else [])
+                              + (["-DXNU_NATIVE_HFS=1"] if args.native_hfs else []),
                           }, "commands": planned}, indent=2))
         return 0
 
@@ -1297,13 +1317,17 @@ def main(argv: list[str] | None = None) -> int:
             "y35a_low_vector": args.y35a_low_vector,
             "phase_a_amfi": args.phase_a_amfi,
             "y35a_storage_fallback": args.y35a_storage_fallback,
+            "native_minicrypto": args.native_minicrypto,
+            "native_hfs": args.native_hfs,
             "other_cflags": ["-DXNU_NATIVE_EARLY_FAULT=1", "-DOS_FIREHOSE_SPI=1"]
             + (["-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]
                if driver_archives else [])
             + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
             + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
             + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
-            + (["-DXNU_Y35A_STORAGE_FALLBACK=1"] if args.y35a_storage_fallback else []),
+            + (["-DXNU_Y35A_STORAGE_FALLBACK=1"] if args.y35a_storage_fallback else [])
+            + (["-DXNU_NATIVE_MINICRYPTO=1"] if args.native_minicrypto else [])
+            + (["-DXNU_NATIVE_HFS=1"] if args.native_hfs else []),
         },
         "warning": "Diagnostic-patched XNU input; not a vanilla or production release build.",
     }

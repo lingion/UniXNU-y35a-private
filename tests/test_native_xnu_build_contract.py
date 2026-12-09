@@ -300,11 +300,15 @@ class NativeXnuBuildContractTest(unittest.TestCase):
                 "y35a_low_vector": args.y35a_low_vector,
                 "phase_a_amfi": args.phase_a_amfi,
                 "y35a_storage_fallback": args.y35a_storage_fallback,
+                "native_minicrypto": args.native_minicrypto,
+                "native_hfs": args.native_hfs,
                 "other_cflags": ["-DXNU_NATIVE_EARLY_FAULT=1", "-DOS_FIREHOSE_SPI=1"]
                 + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
                 + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
                 + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
-                + (["-DXNU_Y35A_STORAGE_FALLBACK=1"] if args.y35a_storage_fallback else []),
+                + (["-DXNU_Y35A_STORAGE_FALLBACK=1"] if args.y35a_storage_fallback else [])
+                + (["-DXNU_NATIVE_MINICRYPTO=1"] if args.native_minicrypto else [])
+                + (["-DXNU_NATIVE_HFS=1"] if args.native_hfs else []),
             },
         }
         args.expected_sha256 = expected
@@ -442,6 +446,8 @@ class NativeXnuBuildContractTest(unittest.TestCase):
                 "y35a_a53": True, "y35a_low_vector": True,
                 "phase_a_amfi": False,
                 "y35a_storage_fallback": False,
+                "native_minicrypto": False,
+                "native_hfs": False,
                 "other_cflags": ["-DXNU_NATIVE_EARLY_FAULT=1", "-DOS_FIREHOSE_SPI=1",
                                  "-DXNU_Y35A_A53=1", "-DXNU_Y35A_LOW_VECTOR=1"],
             })
@@ -472,6 +478,55 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             self.assertTrue(recorded["build_profile"]["phase_a_amfi"])
             self.assertIn(
                 "-DXNU_Y35A_PHASE_A_AMFI=1",
+                recorded["build_profile"]["other_cflags"],
+            )
+
+    def test_vendor_activation_flags_reach_make_and_provenance(self):
+        # exp-31 slices: the vendored minicrypto shell and HFS glue are
+        # compiled unconditionally but guarded; these -D flags activate
+        # their init/register calls (arm_init.c / bsd_init.c edits).
+        command = self.make_command(
+            y35a_a53=True, native_minicrypto=True, native_hfs=True)
+        self.assertIn(
+            "OTHER_CFLAGS=-DXNU_NATIVE_EARLY_FAULT=1 -DOS_FIREHOSE_SPI=1 "
+            "-DXNU_Y35A_A53=1 -DXNU_NATIVE_MINICRYPTO=1 -DXNU_NATIVE_HFS=1",
+            command,
+        )
+        defaults = MODULE.parse_args([])
+        self.assertFalse(defaults.native_minicrypto)
+        self.assertFalse(defaults.native_hfs)
+        default_command = self.make_command()
+        flags = next(v for v in default_command if v.startswith("OTHER_CFLAGS="))
+        self.assertNotIn("XNU_NATIVE_MINICRYPTO", flags)
+        self.assertNotIn("XNU_NATIVE_HFS", flags)
+        explicit = MODULE.parse_args(["--native-minicrypto", "--native-hfs"])
+        self.assertTrue(explicit.native_minicrypto)
+        self.assertTrue(explicit.native_hfs)
+        with tempfile.TemporaryDirectory() as directory:
+            commands = []
+            self.execute_fixture(
+                Path(directory),
+                profile=("--y35a-a53", "--native-minicrypto", "--native-hfs"),
+                commands=commands,
+            )
+            self.assertIn(
+                "-DXNU_NATIVE_MINICRYPTO=1",
+                " ".join(commands[1][1]),
+            )
+            self.assertIn(
+                "-DXNU_NATIVE_HFS=1",
+                " ".join(commands[1][1]),
+            )
+            recorded = json.loads(
+                (Path(directory) / "run/build-provenance.json").read_text())
+            self.assertTrue(recorded["build_profile"]["native_minicrypto"])
+            self.assertTrue(recorded["build_profile"]["native_hfs"])
+            self.assertIn(
+                "-DXNU_NATIVE_MINICRYPTO=1",
+                recorded["build_profile"]["other_cflags"],
+            )
+            self.assertIn(
+                "-DXNU_NATIVE_HFS=1",
                 recorded["build_profile"]["other_cflags"],
             )
 
