@@ -34,6 +34,24 @@ needs_iostorage_family_191 = unittest.skipUnless(
     "upstream-refresh/2026-11-15/sources/IOStorageFamily-191 not present in this lineage")
 
 
+def host_cxx_compile_command():
+    """Resolve the host C++ compiler portably.
+
+    xcrun only exists on macOS; GitHub Actions validation runs on ubuntu,
+    which ships clang++ directly. The compile contract (std, warnings,
+    sanitizers) is identical either way.
+    """
+    if shutil.which("xcrun"):
+        driver = ["xcrun", "clang++"]
+    else:
+        clang = shutil.which("clang++")
+        if clang is None:
+            raise unittest.SkipTest("no xcrun or clang++ on this host")
+        driver = [clang]
+    return driver + ["-std=c++17", "-Wall", "-Wextra", "-Werror",
+                     "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+
+
 def object_bytes(cpu=0x0100000C, kind=1, platform=2, minimum=0x0C0400):
     command = struct.pack("<6I", 0x32, 24, platform, minimum, 0, 0)
     return struct.pack("<8I", 0xFEEDFACF, cpu, 0, kind, 1, len(command), 0, 0) + command
@@ -146,9 +164,8 @@ class Driver4903Tests(unittest.TestCase):
     def test_boot_policy_and_mapping_ownership_on_host(self):
         run = Path(tempfile.mkdtemp(prefix="armcpu-4903-ownership-", dir="/tmp"))
         source = ROOT / "patches/arm-driver-4903/test-support.cpp"
-        command = ["xcrun", "clang++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
-                   "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                   str(source), "-o", str(run / "ownership-test")]
+        command = host_cxx_compile_command() + [
+            str(source), "-o", str(run / "ownership-test")]
         result = subprocess.run(command, capture_output=True, text=True)
         (run / "compile-command.json").write_text(json.dumps(command, indent=2))
         (run / "compile.log").write_text(result.stdout + result.stderr)
