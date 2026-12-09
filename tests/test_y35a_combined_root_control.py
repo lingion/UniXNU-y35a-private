@@ -1,6 +1,7 @@
 from pathlib import Path
 import importlib.util
 import json
+import re
 import unittest
 
 
@@ -15,6 +16,31 @@ SPEC.loader.exec_module(MODULE)
 
 
 class CombinedRootControlContractTest(unittest.TestCase):
+    def assert_conclusion_only_in_job_selects(self, resolver, allowed_selects):
+        """Producer-job qualification (e5d5f51): conclusion checks are allowed
+        only inside the exact producer job-select filters; any remaining
+        aggregate parent-run conclusion clause (standalone line or inline in a
+        run-level jq expression) must be absent. The workflow jq spells the
+        same predicate with or without inner spaces around == and |."""
+        stripped = re.sub(r'\s*([=|]+)\s*', r'\1', resolver)
+        for select in allowed_selects:
+            normalized = re.sub(r'\s*([=|]+)\s*', r'\1', select)
+            self.assertIn(normalized, stripped)
+            stripped = stripped.replace(normalized, "")
+        self.assertNotRegex(stripped, r'and\s*\.conclusion\s*==\s*"success"')
+
+    def test_conclusion_guard_rejects_standalone_and_inline_aggregate_checks(self):
+        job_select = 'select(.name == "package" and .conclusion == "success")'
+        standalone = job_select + '\n            and .conclusion == "success"\n'
+        inline = (
+            job_select
+            + '\n.databaseId == ($id|tonumber) and .conclusion == "success"'
+            + ' and .headBranch == $branch\n'
+        )
+        for bad in (standalone, inline):
+            with self.assertRaises(AssertionError):
+                self.assert_conclusion_only_in_job_selects(bad, (job_select,))
+        self.assert_conclusion_only_in_job_selects(job_select, (job_select,))
     def test_builder_binds_both_volume_uuids_and_stays_unqualified(self):
         source = (ROOT / "scripts/ci/build_y35a_combined_root_control.py").read_text()
         for field in (
@@ -95,27 +121,33 @@ class CombinedRootControlContractTest(unittest.TestCase):
         resolver_start = workflow.index("- name: Resolve same-run package and combined artifacts")
         resolver_end = workflow.index("- name: Download exact same-run package and combined image", resolver_start)
         resolver = workflow[resolver_start:resolver_end]
-        self.assertNotIn('and .conclusion == "success"', resolver)
-        self.assertIn('select(.name == "package" and .conclusion == "success")', resolver)
-        self.assertIn('select(.name == "combined-system-data-apfs" and .conclusion == "success")', resolver)
+        self.assert_conclusion_only_in_job_selects(resolver, (
+            'select(.name == "package" and .conclusion == "success")',
+            'select(.name == "combined-system-data-apfs" and .conclusion == "success")',
+        ))
 
     def test_artifact_consumers_use_producer_job_conclusions(self):
         workflow = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
         root_tree_start = workflow.index("- name: Validate root-tree dispatch inputs")
         native_start = workflow.index("- name: Resolve native manifest selection", root_tree_start)
         root_tree_resolver = workflow[root_tree_start:native_start]
-        self.assertNotIn('and .conclusion == "success"', root_tree_resolver)
-        self.assertIn('select(.name == "package" and .conclusion == "success")', root_tree_resolver)
+        self.assert_conclusion_only_in_job_selects(root_tree_resolver, (
+            'select(.name == "package" and .conclusion == "success")',
+        ))
 
+        # Both System-source resolvers consume y35a-ios12-system-root-<run>,
+        # which is uploaded by the package job; the qualified producer job is
+        # therefore "package" in both windows. Windows end at the next job.
         for start_marker, end_marker, producer in (
-            ("- name: Resolve exact System-source run and artifact", "  system-root-apfs-control:", "system-root-apfs-control"),
-            ("- name: Resolve exact System-source run and artifact for Data seed", "  combined-system-data-apfs:", "data-apfs-seed"),
+            ("- name: Resolve exact System-source run and artifact\n", "  data-apfs-seed:", "package"),
+            ("- name: Resolve exact System-source run and artifact for Data seed", "  combined-system-data-apfs:", "package"),
         ):
             start = workflow.index(start_marker)
             end = workflow.index(end_marker, start)
             resolver = workflow[start:end]
-            self.assertNotIn('and .conclusion == "success"', resolver)
-            self.assertIn(f'select(.name == "{producer}" and .conclusion == "success")', resolver)
+            self.assert_conclusion_only_in_job_selects(resolver, (
+                f'select(.name == "{producer}" and .conclusion == "success")',
+            ))
 
 
 if __name__ == "__main__":
