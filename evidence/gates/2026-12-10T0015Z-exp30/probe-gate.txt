@@ -1,0 +1,10 @@
+POSITIVE synthetic-exp30-slots-complete: OK rc=0
+POSITIVE real-exp29-pages-classified: OK rc=3 INCONCLUSIVE irq_storm=True rtclock_intr=50014 (exp-29 pages predate exp-30 slots; expected)
+NEGATIVE wrong-prefix: REJECTED rc=1 (/var/folders/xc/g2dv0m8x6nz9knq3g4kc6rsw0000gn/T/exp30-probe-gate-p3gr_xb3/cand_wrongprefix.bin: candidate prefix aaaaaaaaaaaaaaaa != b255bce64ed01fef)
+NEGATIVE bad-size: REJECTED rc=1 (/var/folders/xc/g2dv0m8x6nz9knq3g4kc6rsw0000gn/T/exp30-probe-gate-p3gr_xb3/cand_badsize.bin: size 4096 != 69632)
+NEGATIVE corrupted-0x10000: REJECTED rc=1 (/var/folders/xc/g2dv0m8x6nz9knq3g4kc6rsw0000gn/T/exp30-probe-gate-p3gr_xb3/cand_badxnu.bin: tail/xnu magic mismatch)
+NEGATIVE reserved-slot-0x83-nonzero: REJECTED rc=2 RESERVED_SLOT_VIOLATION
+NEGATIVE exp30-slots-absent: REJECTED rc=3 INCONCLUSIVE
+NEGATIVE exp30-slots-all-zero: REJECTED rc=3 INCONCLUSIVE
+BOUNDARY rate-5000: OK rc=0 irq_storm=False
+BOUNDARY rate-5001: OK rc=0 irq_storm=True
