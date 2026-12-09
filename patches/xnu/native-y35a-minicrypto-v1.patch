@@ -1,0 +1,1423 @@
+--- /dev/null
++++ b/libkern/minicrypto/mc_digests.c
+@@ -0,0 +1,410 @@
++/*
++ * minicrypto: message digests that the kernel's crypto interface needs but
++ * that are not part of the SHA-256-only "built-in corecrypto" shipped in the
++ * XNU sources: MD5, SHA-1, SHA-384 and SHA-512.
++ *
++ * Written from the public algorithm specifications (RFC 1321, FIPS 180-4).
++ * The constant tables were generated from their mathematical definitions.
++ * Plain portable C, no assembly; correctness is checked at boot against
++ * reference vectors (see mc_digest_selftest).
++ */
++#include <corecrypto/ccdigest.h>
++#include <corecrypto/ccdigest_priv.h>
++#include <corecrypto/cc_priv.h>
++#include <corecrypto/ccsha1.h>
++#include <corecrypto/ccsha2.h>
++#include <string.h>
++
++#include "minicrypto.h"
++
++/* from the kernel's built-in corecrypto subset (osfmk/corecrypto) */
++extern void ccdigest_final_64be(const struct ccdigest_info *di, ccdigest_ctx_t ctx, unsigned char *digest);
++
++#define ROL32(x, n) (((x) << (n)) | ((x) >> (32 - (n))))
++#define ROR64(x, n) (((x) >> (n)) | ((x) << (64 - (n))))
++
++/* ---------------------------------------------------------------- MD5 --- */
++
++#define MD5_STATE_SIZE  16
++#define MD5_BLOCK_SIZE  64
++#define MD5_OUTPUT_SIZE 16
++
++static const uint32_t md5_initial_state[4] = { 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476 };
++
++static const uint32_t md5_k[64] = {
++	0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee,
++	0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
++	0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be,
++	0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
++	0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa,
++	0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
++	0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
++	0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
++	0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
++	0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
++	0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05,
++	0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
++	0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039,
++	0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
++	0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1,
++	0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
++};
++
++static const uint8_t md5_s[64] = {
++	7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
++	5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
++	4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
++	6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
++};
++
++static void
++md5_compress(ccdigest_state_t state, size_t nblocks, const void *in)
++{
++	uint32_t *s = ccdigest_u32(state);
++	const uint8_t *buf = in;
++
++	for (; nblocks > 0; nblocks--, buf += MD5_BLOCK_SIZE) {
++		uint32_t m[16], a = s[0], b = s[1], c = s[2], d = s[3];
++
++		for (int i = 0; i < 16; i++) {
++			m[i] = cc_load32_le(buf + 4 * i);
++		}
++		for (int i = 0; i < 64; i++) {
++			uint32_t f;
++			int g;
++			if (i < 16) {
++				f = (b & c) | (~b & d);
++				g = i;
++			} else if (i < 32) {
++				f = (d & b) | (~d & c);
++				g = (5 * i + 1) & 15;
++			} else if (i < 48) {
++				f = b ^ c ^ d;
++				g = (3 * i + 5) & 15;
++			} else {
++				f = c ^ (b | ~d);
++				g = (7 * i) & 15;
++			}
++			f += a + md5_k[i] + m[g];
++			a = d;
++			d = c;
++			c = b;
++			b += ROL32(f, md5_s[i]);
++		}
++		s[0] += a;
++		s[1] += b;
++		s[2] += c;
++		s[3] += d;
++	}
++}
++
++/* Finalisation for digests with a 64-byte block and a little-endian bit count. */
++static void
++mc_final_64le(const struct ccdigest_info *di, ccdigest_ctx_t ctx, unsigned char *digest)
++{
++	if (ccdigest_num(di, ctx) >= di->block_size) {
++		ccdigest_num(di, ctx) = 0;
++	}
++	ccdigest_di_decl(di, tmp);
++	memcpy(tmp, ctx, ccdigest_di_size(di));
++
++	ccdigest_nbits(di, tmp) += ccdigest_num(di, tmp) * 8;
++	ccdigest_data(di, tmp)[ccdigest_num(di, tmp)++] = 0x80;
++	if (ccdigest_num(di, tmp) > 64 - 8) {
++		while (ccdigest_num(di, tmp) < 64) {
++			ccdigest_data(di, tmp)[ccdigest_num(di, tmp)++] = 0;
++		}
++		di->compress(ccdigest_state(di, tmp), 1, ccdigest_data(di, tmp));
++		ccdigest_num(di, tmp) = 0;
++	}
++	while (ccdigest_num(di, tmp) < 64 - 8) {
++		ccdigest_data(di, tmp)[ccdigest_num(di, tmp)++] = 0;
++	}
++	uint64_t nbits = ccdigest_nbits(di, tmp);
++	cc_store32_le((uint32_t)nbits, ccdigest_data(di, tmp) + 56);
++	cc_store32_le((uint32_t)(nbits >> 32), ccdigest_data(di, tmp) + 60);
++	di->compress(ccdigest_state(di, tmp), 1, ccdigest_data(di, tmp));
++
++	for (unsigned int i = 0; i < di->output_size / 4; i++) {
++		cc_store32_le(ccdigest_state_u32(di, tmp)[i], digest + 4 * i);
++	}
++	ccdigest_di_clear(di, tmp);
++}
++
++const struct ccdigest_info mc_md5_di = {
++	.output_size = MD5_OUTPUT_SIZE,
++	.state_size = MD5_STATE_SIZE,
++	.block_size = MD5_BLOCK_SIZE,
++	.oid_size = 10,
++	.oid = CC_DIGEST_OID_MD5,
++	.initial_state = md5_initial_state,
++	.compress = md5_compress,
++	.final = mc_final_64le,
++};
++
++/* -------------------------------------------------------------- SHA-1 --- */
++
++static const uint32_t sha1_initial_state[5] = { 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0 };
++
++static void
++sha1_compress(ccdigest_state_t state, size_t nblocks, const void *in)
++{
++	uint32_t *s = ccdigest_u32(state);
++	const uint8_t *buf = in;
++
++	for (; nblocks > 0; nblocks--, buf += CCSHA1_BLOCK_SIZE) {
++		uint32_t w[80], a = s[0], b = s[1], c = s[2], d = s[3], e = s[4];
++
++		for (int i = 0; i < 16; i++) {
++			w[i] = cc_load32_be(buf + 4 * i);
++		}
++		for (int i = 16; i < 80; i++) {
++			w[i] = ROL32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
++		}
++		for (int i = 0; i < 80; i++) {
++			uint32_t f, k;
++			if (i < 20) {
++				f = (b & c) | (~b & d);
++				k = 0x5a827999;
++			} else if (i < 40) {
++				f = b ^ c ^ d;
++				k = 0x6ed9eba1;
++			} else if (i < 60) {
++				f = (b & c) | (b & d) | (c & d);
++				k = 0x8f1bbcdc;
++			} else {
++				f = b ^ c ^ d;
++				k = 0xca62c1d6;
++			}
++			uint32_t t = ROL32(a, 5) + f + e + k + w[i];
++			e = d;
++			d = c;
++			c = ROL32(b, 30);
++			b = a;
++			a = t;
++		}
++		s[0] += a;
++		s[1] += b;
++		s[2] += c;
++		s[3] += d;
++		s[4] += e;
++	}
++}
++
++const struct ccdigest_info mc_sha1_di = {
++	.output_size = CCSHA1_OUTPUT_SIZE,
++	.state_size = CCSHA1_STATE_SIZE,
++	.block_size = CCSHA1_BLOCK_SIZE,
++	.oid_size = ccoid_sha1_len,
++	.oid = CC_DIGEST_OID_SHA1,
++	.initial_state = sha1_initial_state,
++	.compress = sha1_compress,
++	.final = ccdigest_final_64be,
++};
++
++/* ------------------------------------------------- SHA-512 / SHA-384 --- */
++
++static const uint64_t sha512_initial_state[8] = {
++	0x6a09e667f3bcc908ULL, 0xbb67ae8584caa73bULL,
++	0x3c6ef372fe94f82bULL, 0xa54ff53a5f1d36f1ULL,
++	0x510e527fade682d1ULL, 0x9b05688c2b3e6c1fULL,
++	0x1f83d9abfb41bd6bULL, 0x5be0cd19137e2179ULL,
++};
++
++static const uint64_t sha384_initial_state[8] = {
++	0xcbbb9d5dc1059ed8ULL, 0x629a292a367cd507ULL,
++	0x9159015a3070dd17ULL, 0x152fecd8f70e5939ULL,
++	0x67332667ffc00b31ULL, 0x8eb44a8768581511ULL,
++	0xdb0c2e0d64f98fa7ULL, 0x47b5481dbefa4fa4ULL,
++};
++
++static const uint64_t sha512_k[80] = {
++	0x428a2f98d728ae22ULL, 0x7137449123ef65cdULL,
++	0xb5c0fbcfec4d3b2fULL, 0xe9b5dba58189dbbcULL,
++	0x3956c25bf348b538ULL, 0x59f111f1b605d019ULL,
++	0x923f82a4af194f9bULL, 0xab1c5ed5da6d8118ULL,
++	0xd807aa98a3030242ULL, 0x12835b0145706fbeULL,
++	0x243185be4ee4b28cULL, 0x550c7dc3d5ffb4e2ULL,
++	0x72be5d74f27b896fULL, 0x80deb1fe3b1696b1ULL,
++	0x9bdc06a725c71235ULL, 0xc19bf174cf692694ULL,
++	0xe49b69c19ef14ad2ULL, 0xefbe4786384f25e3ULL,
++	0x0fc19dc68b8cd5b5ULL, 0x240ca1cc77ac9c65ULL,
++	0x2de92c6f592b0275ULL, 0x4a7484aa6ea6e483ULL,
++	0x5cb0a9dcbd41fbd4ULL, 0x76f988da831153b5ULL,
++	0x983e5152ee66dfabULL, 0xa831c66d2db43210ULL,
++	0xb00327c898fb213fULL, 0xbf597fc7beef0ee4ULL,
++	0xc6e00bf33da88fc2ULL, 0xd5a79147930aa725ULL,
++	0x06ca6351e003826fULL, 0x142929670a0e6e70ULL,
++	0x27b70a8546d22ffcULL, 0x2e1b21385c26c926ULL,
++	0x4d2c6dfc5ac42aedULL, 0x53380d139d95b3dfULL,
++	0x650a73548baf63deULL, 0x766a0abb3c77b2a8ULL,
++	0x81c2c92e47edaee6ULL, 0x92722c851482353bULL,
++	0xa2bfe8a14cf10364ULL, 0xa81a664bbc423001ULL,
++	0xc24b8b70d0f89791ULL, 0xc76c51a30654be30ULL,
++	0xd192e819d6ef5218ULL, 0xd69906245565a910ULL,
++	0xf40e35855771202aULL, 0x106aa07032bbd1b8ULL,
++	0x19a4c116b8d2d0c8ULL, 0x1e376c085141ab53ULL,
++	0x2748774cdf8eeb99ULL, 0x34b0bcb5e19b48a8ULL,
++	0x391c0cb3c5c95a63ULL, 0x4ed8aa4ae3418acbULL,
++	0x5b9cca4f7763e373ULL, 0x682e6ff3d6b2b8a3ULL,
++	0x748f82ee5defb2fcULL, 0x78a5636f43172f60ULL,
++	0x84c87814a1f0ab72ULL, 0x8cc702081a6439ecULL,
++	0x90befffa23631e28ULL, 0xa4506cebde82bde9ULL,
++	0xbef9a3f7b2c67915ULL, 0xc67178f2e372532bULL,
++	0xca273eceea26619cULL, 0xd186b8c721c0c207ULL,
++	0xeada7dd6cde0eb1eULL, 0xf57d4f7fee6ed178ULL,
++	0x06f067aa72176fbaULL, 0x0a637dc5a2c898a6ULL,
++	0x113f9804bef90daeULL, 0x1b710b35131c471bULL,
++	0x28db77f523047d84ULL, 0x32caab7b40c72493ULL,
++	0x3c9ebe0a15c9bebcULL, 0x431d67c49c100d4cULL,
++	0x4cc5d4becb3e42b6ULL, 0x597f299cfc657e2aULL,
++	0x5fcb6fab3ad6faecULL, 0x6c44198c4a475817ULL,
++};
++
++static void
++sha512_compress(ccdigest_state_t state, size_t nblocks, const void *in)
++{
++	uint64_t *s = ccdigest_u64(state);
++	const uint8_t *buf = in;
++
++	for (; nblocks > 0; nblocks--, buf += CCSHA512_BLOCK_SIZE) {
++		uint64_t w[80], v[8];
++
++		for (int i = 0; i < 16; i++) {
++			w[i] = cc_load64_be(buf + 8 * i);
++		}
++		for (int i = 16; i < 80; i++) {
++			uint64_t s0 = ROR64(w[i - 15], 1) ^ ROR64(w[i - 15], 8) ^ (w[i - 15] >> 7);
++			uint64_t s1 = ROR64(w[i - 2], 19) ^ ROR64(w[i - 2], 61) ^ (w[i - 2] >> 6);
++			w[i] = w[i - 16] + s0 + w[i - 7] + s1;
++		}
++		memcpy(v, s, sizeof(v));
++		for (int i = 0; i < 80; i++) {
++			uint64_t S1 = ROR64(v[4], 14) ^ ROR64(v[4], 18) ^ ROR64(v[4], 41);
++			uint64_t ch = (v[4] & v[5]) ^ (~v[4] & v[6]);
++			uint64_t t1 = v[7] + S1 + ch + sha512_k[i] + w[i];
++			uint64_t S0 = ROR64(v[0], 28) ^ ROR64(v[0], 34) ^ ROR64(v[0], 39);
++			uint64_t maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
++			uint64_t t2 = S0 + maj;
++			v[7] = v[6];
++			v[6] = v[5];
++			v[5] = v[4];
++			v[4] = v[3] + t1;
++			v[3] = v[2];
++			v[2] = v[1];
++			v[1] = v[0];
++			v[0] = t1 + t2;
++		}
++		for (int i = 0; i < 8; i++) {
++			s[i] += v[i];
++		}
++	}
++}
++
++/* Finalisation for 128-byte-block digests with a 128-bit big-endian bit count. */
++static void
++mc_final_128be(const struct ccdigest_info *di, ccdigest_ctx_t ctx, unsigned char *digest)
++{
++	if (ccdigest_num(di, ctx) >= di->block_size) {
++		ccdigest_num(di, ctx) = 0;
++	}
++	ccdigest_di_decl(di, tmp);
++	memcpy(tmp, ctx, ccdigest_di_size(di));
++
++	ccdigest_nbits(di, tmp) += ccdigest_num(di, tmp) * 8;
++	ccdigest_data(di, tmp)[ccdigest_num(di, tmp)++] = 0x80;
++	if (ccdigest_num(di, tmp) > 128 - 16) {
++		while (ccdigest_num(di, tmp) < 128) {
++			ccdigest_data(di, tmp)[ccdigest_num(di, tmp)++] = 0;
++		}
++		di->compress(ccdigest_state(di, tmp), 1, ccdigest_data(di, tmp));
++		ccdigest_num(di, tmp) = 0;
++	}
++	while (ccdigest_num(di, tmp) < 128 - 8) {
++		ccdigest_data(di, tmp)[ccdigest_num(di, tmp)++] = 0;
++	}
++	cc_store64_be(ccdigest_nbits(di, tmp), ccdigest_data(di, tmp) + 128 - 8);
++	di->compress(ccdigest_state(di, tmp), 1, ccdigest_data(di, tmp));
++
++	for (unsigned int i = 0; i < di->output_size / 8; i++) {
++		cc_store64_be(ccdigest_state_u64(di, tmp)[i], digest + 8 * i);
++	}
++	ccdigest_di_clear(di, tmp);
++}
++
++const struct ccdigest_info mc_sha512_di = {
++	.output_size = CCSHA512_OUTPUT_SIZE,
++	.state_size = CCSHA512_STATE_SIZE,
++	.block_size = CCSHA512_BLOCK_SIZE,
++	.oid_size = ccoid_sha512_len,
++	.oid = CC_DIGEST_OID_SHA512,
++	.initial_state = sha512_initial_state,
++	.compress = sha512_compress,
++	.final = mc_final_128be,
++};
++
++const struct ccdigest_info mc_sha384_di = {
++	.output_size = CCSHA384_OUTPUT_SIZE,
++	.state_size = CCSHA512_STATE_SIZE,
++	.block_size = CCSHA512_BLOCK_SIZE,
++	.oid_size = ccoid_sha384_len,
++	.oid = CC_DIGEST_OID_SHA384,
++	.initial_state = sha384_initial_state,
++	.compress = sha512_compress,
++	.final = mc_final_128be,
++};
++
++/* ---------------------------------------------------------- self test --- */
++
++void
++mc_digest(const struct ccdigest_info *di, size_t len, const void *data, void *digest)
++{
++	ccdigest_di_decl(di, ctx);
++	ccdigest_init(di, ctx);
++	ccdigest_update(di, ctx, len, data);
++	di->final(di, ctx, digest);
++	ccdigest_di_clear(di, ctx);
++}
++
++/* Reference digests of "abc" and of the 300-byte pattern msg[i] = 7*i + 3 (computed with OpenSSL). */
++static const struct mc_vector {
++	const struct ccdigest_info *di;
++	const char *name;
++	uint8_t abc[64];
++	uint8_t pattern[64];
++} mc_vectors[] = {
++	{ &mc_md5_di, "md5", { 0x90, 0x01, 0x50, 0x98, 0x3c, 0xd2, 0x4f, 0xb0, 0xd6, 0x96, 0x3f, 0x7d, 0x28, 0xe1, 0x7f, 0x72 }, { 0x3e, 0xa7, 0x4b, 0x65, 0x67, 0x3e, 0x13, 0x90, 0xb9, 0x0d, 0xa3, 0xe4, 0x62, 0xc0, 0x2f, 0x9f } },
++	{ &mc_sha1_di, "sha1", { 0xa9, 0x99, 0x3e, 0x36, 0x47, 0x06, 0x81, 0x6a, 0xba, 0x3e, 0x25, 0x71, 0x78, 0x50, 0xc2, 0x6c, 0x9c, 0xd0, 0xd8, 0x9d }, { 0x2b, 0x49, 0x8a, 0x21, 0x77, 0xb1, 0x81, 0xad, 0x0e, 0x5e, 0xdd, 0xbd, 0x5c, 0xb5, 0x8b, 0x8d, 0x52, 0xcf, 0x69, 0x41 } },
++	{ &mc_sha384_di, "sha384", { 0xcb, 0x00, 0x75, 0x3f, 0x45, 0xa3, 0x5e, 0x8b, 0xb5, 0xa0, 0x3d, 0x69, 0x9a, 0xc6, 0x50, 0x07, 0x27, 0x2c, 0x32, 0xab, 0x0e, 0xde, 0xd1, 0x63, 0x1a, 0x8b, 0x60, 0x5a, 0x43, 0xff, 0x5b, 0xed, 0x80, 0x86, 0x07, 0x2b, 0xa1, 0xe7, 0xcc, 0x23, 0x58, 0xba, 0xec, 0xa1, 0x34, 0xc8, 0x25, 0xa7 }, { 0x06, 0x0e, 0xb8, 0xe1, 0xc0, 0x1c, 0xc6, 0xc6, 0xc8, 0xc0, 0x3f, 0xcb, 0x78, 0x98, 0x15, 0x5f, 0x2b, 0x83, 0x6f, 0xb9, 0x7c, 0x9d, 0x33, 0x1a, 0x7a, 0x29, 0x6a, 0x1a, 0x20, 0x9a, 0xac, 0x9d, 0x26, 0x1b, 0x2b, 0x26, 0x8c, 0x4b, 0xa3, 0xc7, 0x29, 0x9a, 0x3d, 0xd1, 0x2b, 0x5b, 0xf8, 0x1f } },
++	{ &mc_sha512_di, "sha512", { 0xdd, 0xaf, 0x35, 0xa1, 0x93, 0x61, 0x7a, 0xba, 0xcc, 0x41, 0x73, 0x49, 0xae, 0x20, 0x41, 0x31, 0x12, 0xe6, 0xfa, 0x4e, 0x89, 0xa9, 0x7e, 0xa2, 0x0a, 0x9e, 0xee, 0xe6, 0x4b, 0x55, 0xd3, 0x9a, 0x21, 0x92, 0x99, 0x2a, 0x27, 0x4f, 0xc1, 0xa8, 0x36, 0xba, 0x3c, 0x23, 0xa3, 0xfe, 0xeb, 0xbd, 0x45, 0x4d, 0x44, 0x23, 0x64, 0x3c, 0xe8, 0x0e, 0x2a, 0x9a, 0xc9, 0x4f, 0xa5, 0x4c, 0xa4, 0x9f }, { 0x46, 0xe5, 0x6a, 0xd3, 0x0d, 0xb9, 0xef, 0x50, 0xf8, 0xb6, 0x76, 0x2b, 0xa5, 0x58, 0x39, 0x73, 0x7f, 0x3f, 0xba, 0x34, 0xab, 0x47, 0x86, 0x3c, 0x9d, 0xaf, 0xf7, 0xb3, 0xf5, 0x8f, 0x97, 0xfe, 0x34, 0x65, 0xa5, 0x2d, 0xd3, 0x64, 0x56, 0x0d, 0xb4, 0x7f, 0x80, 0x29, 0x09, 0xce, 0xd4, 0x90, 0x93, 0x32, 0x26, 0x21, 0xea, 0x0a, 0xeb, 0xf8, 0xe0, 0x69, 0x6b, 0x85, 0xca, 0x8f, 0x81, 0xf0 } },
++};
++
++/* Returns the name of the first digest that fails, or NULL if all pass. */
++const char *
++mc_digest_selftest(void)
++{
++	uint8_t pattern[300], out[64];
++
++	for (unsigned i = 0; i < sizeof(pattern); i++) {
++		pattern[i] = (uint8_t)(i * 7 + 3);
++	}
++	for (unsigned v = 0; v < sizeof(mc_vectors) / sizeof(mc_vectors[0]); v++) {
++		const struct mc_vector *vec = &mc_vectors[v];
++
++		mc_digest(vec->di, 3, "abc", out);
++		if (memcmp(out, vec->abc, vec->di->output_size) != 0) {
++			return vec->name;
++		}
++		/* feed the pattern in uneven pieces to exercise the buffering */
++		ccdigest_di_decl(vec->di, ctx);
++		ccdigest_init(vec->di, ctx);
++		ccdigest_update(vec->di, ctx, 1, pattern);
++		ccdigest_update(vec->di, ctx, 130, pattern + 1);
++		ccdigest_update(vec->di, ctx, 169, pattern + 131);
++		vec->di->final(vec->di, ctx, out);
++		if (memcmp(out, vec->pattern, vec->di->output_size) != 0) {
++			return vec->name;
++		}
++	}
++	return NULL;
++}
+--- /dev/null
++++ b/libkern/minicrypto/mc_aes.c
+@@ -0,0 +1,454 @@
++/*
++ * minicrypto: AES (FIPS 197) with ECB, CBC and CTR modes, in the descriptor
++ * format the kernel's crypto interface expects (struct ccmode_*).
++ *
++ * A compact byte-oriented implementation written from the specification; the
++ * S-boxes were generated from their definition. It is not constant-time and
++ * not fast: it exists so that kernel code which merely needs a block cipher
++ * at boot (the TCP stack keys an AES context during initialisation) works.
++ * Checked at boot against FIPS-197 / OpenSSL vectors (mc_aes_selftest).
++ *
++ * Not implemented: XTS, GCM.
++ */
++#include <corecrypto/ccmode.h>
++#include <corecrypto/ccmode_impl.h>
++#include <corecrypto/ccaes.h>
++#include <corecrypto/cc.h>
++#include <corecrypto/cc_error.h>
++#include <string.h>
++
++#include "minicrypto.h"
++
++static const uint8_t aes_sbox[256] = {
++	0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
++	0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
++	0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
++	0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
++	0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
++	0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
++	0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
++	0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
++	0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
++	0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
++	0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
++	0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
++	0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
++	0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
++	0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
++	0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
++};
++
++static const uint8_t aes_inv_sbox[256] = {
++	0x52, 0x09, 0x6a, 0xd5, 0x30, 0x36, 0xa5, 0x38, 0xbf, 0x40, 0xa3, 0x9e, 0x81, 0xf3, 0xd7, 0xfb,
++	0x7c, 0xe3, 0x39, 0x82, 0x9b, 0x2f, 0xff, 0x87, 0x34, 0x8e, 0x43, 0x44, 0xc4, 0xde, 0xe9, 0xcb,
++	0x54, 0x7b, 0x94, 0x32, 0xa6, 0xc2, 0x23, 0x3d, 0xee, 0x4c, 0x95, 0x0b, 0x42, 0xfa, 0xc3, 0x4e,
++	0x08, 0x2e, 0xa1, 0x66, 0x28, 0xd9, 0x24, 0xb2, 0x76, 0x5b, 0xa2, 0x49, 0x6d, 0x8b, 0xd1, 0x25,
++	0x72, 0xf8, 0xf6, 0x64, 0x86, 0x68, 0x98, 0x16, 0xd4, 0xa4, 0x5c, 0xcc, 0x5d, 0x65, 0xb6, 0x92,
++	0x6c, 0x70, 0x48, 0x50, 0xfd, 0xed, 0xb9, 0xda, 0x5e, 0x15, 0x46, 0x57, 0xa7, 0x8d, 0x9d, 0x84,
++	0x90, 0xd8, 0xab, 0x00, 0x8c, 0xbc, 0xd3, 0x0a, 0xf7, 0xe4, 0x58, 0x05, 0xb8, 0xb3, 0x45, 0x06,
++	0xd0, 0x2c, 0x1e, 0x8f, 0xca, 0x3f, 0x0f, 0x02, 0xc1, 0xaf, 0xbd, 0x03, 0x01, 0x13, 0x8a, 0x6b,
++	0x3a, 0x91, 0x11, 0x41, 0x4f, 0x67, 0xdc, 0xea, 0x97, 0xf2, 0xcf, 0xce, 0xf0, 0xb4, 0xe6, 0x73,
++	0x96, 0xac, 0x74, 0x22, 0xe7, 0xad, 0x35, 0x85, 0xe2, 0xf9, 0x37, 0xe8, 0x1c, 0x75, 0xdf, 0x6e,
++	0x47, 0xf1, 0x1a, 0x71, 0x1d, 0x29, 0xc5, 0x89, 0x6f, 0xb7, 0x62, 0x0e, 0xaa, 0x18, 0xbe, 0x1b,
++	0xfc, 0x56, 0x3e, 0x4b, 0xc6, 0xd2, 0x79, 0x20, 0x9a, 0xdb, 0xc0, 0xfe, 0x78, 0xcd, 0x5a, 0xf4,
++	0x1f, 0xdd, 0xa8, 0x33, 0x88, 0x07, 0xc7, 0x31, 0xb1, 0x12, 0x10, 0x59, 0x27, 0x80, 0xec, 0x5f,
++	0x60, 0x51, 0x7f, 0xa9, 0x19, 0xb5, 0x4a, 0x0d, 0x2d, 0xe5, 0x7a, 0x9f, 0x93, 0xc9, 0x9c, 0xef,
++	0xa0, 0xe0, 0x3b, 0x4d, 0xae, 0x2a, 0xf5, 0xb0, 0xc8, 0xeb, 0xbb, 0x3c, 0x83, 0x53, 0x99, 0x61,
++	0x17, 0x2b, 0x04, 0x7e, 0xba, 0x77, 0xd6, 0x26, 0xe1, 0x69, 0x14, 0x63, 0x55, 0x21, 0x0c, 0x7d,
++};
++
++struct mc_aes_key {
++	uint32_t rounds;
++	uint8_t  rk[240];           /* (rounds + 1) round keys of 16 bytes */
++};
++
++static inline uint8_t
++xtime(uint8_t x)
++{
++	return (uint8_t)((x << 1) ^ ((x >> 7) * 0x1b));
++}
++
++static inline uint8_t
++gmul(uint8_t a, uint8_t b)
++{
++	uint8_t p = 0;
++	while (b) {
++		if (b & 1) {
++			p ^= a;
++		}
++		a = xtime(a);
++		b >>= 1;
++	}
++	return p;
++}
++
++/*
++ * A context only counts as keyed when its round count is one AES has. Callers
++ * do not all check what init returned (ESP's key schedule does not), and a
++ * context that was never keyed -- zeroed memory, or one whose key had a length
++ * AES does not take -- would otherwise run zero rounds and hand the plaintext
++ * back as the ciphertext.
++ */
++static inline bool
++mc_aes_keyed(const struct mc_aes_key *k)
++{
++	return k->rounds == 10 || k->rounds == 12 || k->rounds == 14;
++}
++
++static int
++mc_aes_setkey(struct mc_aes_key *k, size_t key_len, const uint8_t *key)
++{
++	uint32_t nk = (uint32_t)key_len / 4;
++	uint8_t rcon = 1;
++	uint8_t t[4];
++
++	if (key_len != 16 && key_len != 24 && key_len != 32) {
++		/* whatever key the context held before must not stay usable */
++		cc_clear(sizeof(*k), k);
++		return CCERR_PARAMETER;
++	}
++	k->rounds = nk + 6;
++	memcpy(k->rk, key, key_len);
++	for (uint32_t i = nk; i < 4 * (k->rounds + 1); i++) {
++		memcpy(t, k->rk + 4 * (i - 1), 4);
++		if (i % nk == 0) {
++			uint8_t first = t[0];
++			t[0] = aes_sbox[t[1]] ^ rcon;
++			t[1] = aes_sbox[t[2]];
++			t[2] = aes_sbox[t[3]];
++			t[3] = aes_sbox[first];
++			rcon = xtime(rcon);
++		} else if (nk > 6 && i % nk == 4) {
++			for (int j = 0; j < 4; j++) {
++				t[j] = aes_sbox[t[j]];
++			}
++		}
++		for (int j = 0; j < 4; j++) {
++			k->rk[4 * i + j] = k->rk[4 * (i - nk) + j] ^ t[j];
++		}
++	}
++	cc_clear(sizeof(t), t);
++	return 0;
++}
++
++static void
++mc_aes_encrypt_block(const struct mc_aes_key *k, const uint8_t *in, uint8_t *out)
++{
++	uint8_t s[16], t[16];
++
++	for (int i = 0; i < 16; i++) {
++		s[i] = in[i] ^ k->rk[i];
++	}
++	for (uint32_t r = 1; r <= k->rounds; r++) {
++		/* SubBytes + ShiftRows (state is column-major: s[4*col + row]) */
++		for (int c = 0; c < 4; c++) {
++			for (int row = 0; row < 4; row++) {
++				t[4 * c + row] = aes_sbox[s[4 * ((c + row) & 3) + row]];
++			}
++		}
++		if (r != k->rounds) {
++			for (int c = 0; c < 4; c++) {
++				uint8_t *p = t + 4 * c;
++				uint8_t a0 = p[0], a1 = p[1], a2 = p[2], a3 = p[3];
++				p[0] = (uint8_t)(xtime(a0) ^ xtime(a1) ^ a1 ^ a2 ^ a3);
++				p[1] = (uint8_t)(a0 ^ xtime(a1) ^ xtime(a2) ^ a2 ^ a3);
++				p[2] = (uint8_t)(a0 ^ a1 ^ xtime(a2) ^ xtime(a3) ^ a3);
++				p[3] = (uint8_t)(xtime(a0) ^ a0 ^ a1 ^ a2 ^ xtime(a3));
++			}
++		}
++		for (int i = 0; i < 16; i++) {
++			s[i] = t[i] ^ k->rk[16 * r + i];
++		}
++	}
++	memcpy(out, s, 16);
++	/* t xor the output is the last round key, from which the whole key follows */
++	cc_clear(sizeof(t), t);
++	cc_clear(sizeof(s), s);
++}
++
++static void
++mc_aes_decrypt_block(const struct mc_aes_key *k, const uint8_t *in, uint8_t *out)
++{
++	uint8_t s[16], t[16];
++
++	for (int i = 0; i < 16; i++) {
++		s[i] = in[i] ^ k->rk[16 * k->rounds + i];
++	}
++	for (uint32_t r = k->rounds; r-- > 0;) {
++		/* InvShiftRows + InvSubBytes */
++		for (int c = 0; c < 4; c++) {
++			for (int row = 0; row < 4; row++) {
++				t[4 * ((c + row) & 3) + row] = aes_inv_sbox[s[4 * c + row]];
++			}
++		}
++		for (int i = 0; i < 16; i++) {
++			t[i] ^= k->rk[16 * r + i];
++		}
++		if (r != 0) {
++			for (int c = 0; c < 4; c++) {
++				uint8_t *p = t + 4 * c;
++				uint8_t a0 = p[0], a1 = p[1], a2 = p[2], a3 = p[3];
++				p[0] = (uint8_t)(gmul(a0, 14) ^ gmul(a1, 11) ^ gmul(a2, 13) ^ gmul(a3, 9));
++				p[1] = (uint8_t)(gmul(a0, 9) ^ gmul(a1, 14) ^ gmul(a2, 11) ^ gmul(a3, 13));
++				p[2] = (uint8_t)(gmul(a0, 13) ^ gmul(a1, 9) ^ gmul(a2, 14) ^ gmul(a3, 11));
++				p[3] = (uint8_t)(gmul(a0, 11) ^ gmul(a1, 13) ^ gmul(a2, 9) ^ gmul(a3, 14));
++			}
++		}
++		memcpy(s, t, 16);
++	}
++	memcpy(out, s, 16);
++	cc_clear(sizeof(t), t);
++	cc_clear(sizeof(s), s);
++}
++
++/* ---------------------------------------------------------------- ECB --- */
++
++static int
++mc_ecb_init(const struct ccmode_ecb *ecb __unused, ccecb_ctx *ctx, size_t key_nbytes, const void *key)
++{
++	return mc_aes_setkey((struct mc_aes_key *)ctx, key_nbytes, key);
++}
++
++/*
++ * What the mode functions do with a context that holds no key: the output is
++ * zeroed rather than left as it was, for a caller that ignores the error and
++ * sends the buffer anyway (in place it would be the plaintext, in a fresh
++ * buffer whatever memory was there before).
++ */
++static int
++mc_aes_refuse(size_t nbytes, void *out)
++{
++	cc_clear(nbytes, out);
++	return CCMODE_INVALID_CALL_SEQUENCE;
++}
++
++static int
++mc_ecb_encrypt(const ccecb_ctx *ctx, size_t nblocks, const void *in, void *out)
++{
++	const struct mc_aes_key *k = (const struct mc_aes_key *)ctx;
++	const uint8_t *i = in;
++	uint8_t *o = out;
++
++	if (!mc_aes_keyed(k)) {
++		return mc_aes_refuse(nblocks * 16, out);
++	}
++	for (; nblocks > 0; nblocks--, i += 16, o += 16) {
++		mc_aes_encrypt_block(k, i, o);
++	}
++	return 0;
++}
++
++static int
++mc_ecb_decrypt(const ccecb_ctx *ctx, size_t nblocks, const void *in, void *out)
++{
++	const struct mc_aes_key *k = (const struct mc_aes_key *)ctx;
++	const uint8_t *i = in;
++	uint8_t *o = out;
++
++	if (!mc_aes_keyed(k)) {
++		return mc_aes_refuse(nblocks * 16, out);
++	}
++	for (; nblocks > 0; nblocks--, i += 16, o += 16) {
++		mc_aes_decrypt_block(k, i, o);
++	}
++	return 0;
++}
++
++const struct ccmode_ecb mc_aes_ecb_encrypt = {
++	.size = sizeof(struct mc_aes_key),
++	.block_size = 16,
++	.init = mc_ecb_init,
++	.ecb = mc_ecb_encrypt,
++};
++
++const struct ccmode_ecb mc_aes_ecb_decrypt = {
++	.size = sizeof(struct mc_aes_key),
++	.block_size = 16,
++	.init = mc_ecb_init,
++	.ecb = mc_ecb_decrypt,
++};
++
++/* ---------------------------------------------------------------- CBC --- */
++
++static int
++mc_cbc_init(const struct ccmode_cbc *cbc __unused, cccbc_ctx *ctx, size_t key_len, const void *key)
++{
++	return mc_aes_setkey((struct mc_aes_key *)ctx, key_len, key);
++}
++
++static int
++mc_cbc_encrypt(const cccbc_ctx *ctx, cccbc_iv *iv, size_t nblocks, const void *in, void *out)
++{
++	const struct mc_aes_key *k = (const struct mc_aes_key *)ctx;
++	const uint8_t *i = in;
++	uint8_t *o = out, *chain = (uint8_t *)iv;
++
++	if (!mc_aes_keyed(k)) {
++		return mc_aes_refuse(nblocks * 16, out);
++	}
++	for (; nblocks > 0; nblocks--, i += 16, o += 16) {
++		for (int b = 0; b < 16; b++) {
++			chain[b] ^= i[b];
++		}
++		mc_aes_encrypt_block(k, chain, chain);
++		memcpy(o, chain, 16);
++	}
++	return 0;
++}
++
++static int
++mc_cbc_decrypt(const cccbc_ctx *ctx, cccbc_iv *iv, size_t nblocks, const void *in, void *out)
++{
++	const struct mc_aes_key *k = (const struct mc_aes_key *)ctx;
++	const uint8_t *i = in;
++	uint8_t *o = out, *chain = (uint8_t *)iv;
++	uint8_t cipher[16], plain[16];
++
++	if (!mc_aes_keyed(k)) {
++		return mc_aes_refuse(nblocks * 16, out);
++	}
++	for (; nblocks > 0; nblocks--, i += 16, o += 16) {
++		memcpy(cipher, i, 16); /* in and out may be the same buffer */
++		mc_aes_decrypt_block(k, cipher, plain);
++		for (int b = 0; b < 16; b++) {
++			o[b] = plain[b] ^ chain[b];
++		}
++		memcpy(chain, cipher, 16);
++	}
++	cc_clear(sizeof(plain), plain);
++	cc_clear(sizeof(cipher), cipher);
++	return 0;
++}
++
++const struct ccmode_cbc mc_aes_cbc_encrypt = {
++	.size = sizeof(struct mc_aes_key),
++	.block_size = 16,
++	.init = mc_cbc_init,
++	.cbc = mc_cbc_encrypt,
++};
++
++const struct ccmode_cbc mc_aes_cbc_decrypt = {
++	.size = sizeof(struct mc_aes_key),
++	.block_size = 16,
++	.init = mc_cbc_init,
++	.cbc = mc_cbc_decrypt,
++};
++
++/* ---------------------------------------------------------------- CTR --- */
++
++struct mc_aes_ctr {
++	struct mc_aes_key key;
++	uint8_t  counter[16];       /* 128-bit big-endian counter */
++	uint8_t  stream[16];
++	uint32_t used;              /* bytes of stream[] already consumed */
++};
++
++static int
++mc_ctr_setctr(const struct ccmode_ctr *mode __unused, ccctr_ctx *ctx, const void *ctr)
++{
++	struct mc_aes_ctr *c = (struct mc_aes_ctr *)ctx;
++	memcpy(c->counter, ctr, 16);
++	c->used = 16;
++	return 0;
++}
++
++static int
++mc_ctr_init(const struct ccmode_ctr *mode, ccctr_ctx *ctx, size_t key_len, const void *key, const void *iv)
++{
++	struct mc_aes_ctr *c = (struct mc_aes_ctr *)ctx;
++	int rc = mc_aes_setkey(&c->key, key_len, key);
++	if (rc != 0) {
++		/* the keystream left from an earlier key goes too */
++		cc_clear(sizeof(*c), c);
++		return rc;
++	}
++	return mc_ctr_setctr(mode, ctx, iv);
++}
++
++static int
++mc_ctr_crypt(ccctr_ctx *ctx, size_t nbytes, const void *in, void *out)
++{
++	struct mc_aes_ctr *c = (struct mc_aes_ctr *)ctx;
++	const uint8_t *i = in;
++	uint8_t *o = out;
++
++	if (!mc_aes_keyed(&c->key)) {
++		return mc_aes_refuse(nbytes, out);
++	}
++	for (; nbytes > 0; nbytes--) {
++		if (c->used == 16) {
++			mc_aes_encrypt_block(&c->key, c->counter, c->stream);
++			for (int b = 15; b >= 0 && ++c->counter[b] == 0; b--) {
++			}
++			c->used = 0;
++		}
++		*o++ = *i++ ^ c->stream[c->used++];
++	}
++	return 0;
++}
++
++const struct ccmode_ctr mc_aes_ctr_crypt = {
++	.size = sizeof(struct mc_aes_ctr),
++	.block_size = 1,
++	.ecb_block_size = 16,
++	.init = mc_ctr_init,
++	.setctr = mc_ctr_setctr,
++	.ctr = mc_ctr_crypt,
++};
++
++/* ---------------------------------------------------------- self test --- */
++
++/* Returns a description of the first failing check, or NULL if all pass. */
++const char *
++mc_aes_selftest(void)
++{
++	static const uint8_t key[32] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f };
++	static const uint8_t iv[16] = { 0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd, 0xfe, 0xff };
++	static const uint8_t plain[48] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x6b, 0xc1, 0xbe, 0xe2, 0x2e, 0x40, 0x9f, 0x96, 0xe9, 0x3d, 0x7e, 0x11, 0x73, 0x93, 0x17, 0x2a, 0xae, 0x2d, 0x8a, 0x57, 0x1e, 0x03, 0xac, 0x9c, 0x9e, 0xb7, 0x6f, 0xac, 0x45, 0xaf, 0x8e, 0x51 };
++	static const uint8_t ecb128[16] = { 0x69, 0xc4, 0xe0, 0xd8, 0x6a, 0x7b, 0x04, 0x30, 0xd8, 0xcd, 0xb7, 0x80, 0x70, 0xb4, 0xc5, 0x5a };   /* FIPS 197 C.1 */
++	static const uint8_t ecb256[16] = { 0x8e, 0xa2, 0xb7, 0xca, 0x51, 0x67, 0x45, 0xbf, 0xea, 0xfc, 0x49, 0x90, 0x4b, 0x49, 0x60, 0x89 };   /* FIPS 197 C.3 */
++	static const uint8_t cbc128[48] = { 0x77, 0x02, 0xfc, 0x9b, 0x71, 0xc6, 0x3d, 0x26, 0xa2, 0xf0, 0x9d, 0xf5, 0xc4, 0x45, 0x10, 0x2a, 0x12, 0x4e, 0x7d, 0x18, 0xd9, 0x0f, 0xb7, 0x68, 0x47, 0x71, 0xd3, 0xb9, 0x5b, 0x9b, 0x45, 0xcd, 0x56, 0x95, 0x95, 0xd6, 0xeb, 0x0c, 0x39, 0x43, 0x74, 0xf8, 0x70, 0x7e, 0xa5, 0x3e, 0xe7, 0x03 };      /* OpenSSL */
++	static const uint8_t ctr256[40] = { 0x92, 0x11, 0xef, 0xbe, 0x67, 0xc3, 0xe6, 0xbc, 0xd2, 0xf0, 0x4c, 0xef, 0x8c, 0xef, 0x8d, 0xeb, 0xa1, 0x9e, 0xc5, 0xa2, 0xdf, 0x6a, 0xab, 0x57, 0x87, 0x9a, 0x2b, 0x30, 0x39, 0xe4, 0x91, 0xa4, 0x37, 0x41, 0xab, 0x0c, 0x0a, 0x1b, 0x59, 0x04 };      /* OpenSSL */
++	struct mc_aes_key k;
++	struct mc_aes_ctr c;
++	uint8_t chain[16], out[48];
++
++	mc_aes_setkey(&k, 16, key);
++	mc_aes_encrypt_block(&k, plain, out);
++	if (memcmp(out, ecb128, 16) != 0) {
++		return "aes-128 encrypt";
++	}
++	mc_aes_decrypt_block(&k, ecb128, out);
++	if (memcmp(out, plain, 16) != 0) {
++		return "aes-128 decrypt";
++	}
++	mc_aes_setkey(&k, 32, key);
++	mc_aes_encrypt_block(&k, plain, out);
++	if (memcmp(out, ecb256, 16) != 0) {
++		return "aes-256 encrypt";
++	}
++	mc_aes_decrypt_block(&k, ecb256, out);
++	if (memcmp(out, plain, 16) != 0) {
++		return "aes-256 decrypt";
++	}
++
++	mc_aes_setkey(&k, 16, key);
++	memcpy(chain, iv, 16);
++	mc_cbc_encrypt((const cccbc_ctx *)&k, (cccbc_iv *)chain, 3, plain, out);
++	if (memcmp(out, cbc128, 48) != 0) {
++		return "aes-128-cbc encrypt";
++	}
++	memcpy(chain, iv, 16);
++	mc_cbc_decrypt((const cccbc_ctx *)&k, (cccbc_iv *)chain, 3, out, out); /* in place */
++	if (memcmp(out, plain, 48) != 0) {
++		return "aes-128-cbc decrypt";
++	}
++
++	mc_ctr_init(&mc_aes_ctr_crypt, (ccctr_ctx *)&c, 32, key, iv);
++	mc_ctr_crypt((ccctr_ctx *)&c, 7, plain, out);          /* uneven pieces */
++	mc_ctr_crypt((ccctr_ctx *)&c, 33, plain + 7, out + 7);
++	if (memcmp(out, ctr256, 40) != 0) {
++		return "aes-256-ctr";
++	}
++	return NULL;
++}
+--- /dev/null
++++ b/libkern/minicrypto/minicrypto.h
+@@ -0,0 +1,27 @@
++/*
++ * minicrypto: a minimal stand-in for Apple's corecrypto kext, enough for the
++ * open-source kernel to boot without it. See mc_provider.c.
++ */
++#ifndef _MINICRYPTO_H_
++#define _MINICRYPTO_H_
++
++#include <corecrypto/ccdigest.h>
++
++extern const struct ccdigest_info mc_md5_di;
++extern const struct ccdigest_info mc_sha1_di;
++extern const struct ccdigest_info mc_sha384_di;
++extern const struct ccdigest_info mc_sha512_di;
++
++void mc_digest(const struct ccdigest_info *di, size_t len, const void *data, void *digest);
++const char *mc_digest_selftest(void);
++
++/* AES (mc_aes.c) */
++struct ccmode_ecb;
++struct ccmode_cbc;
++struct ccmode_ctr;
++extern const struct ccmode_ecb mc_aes_ecb_encrypt, mc_aes_ecb_decrypt;
++extern const struct ccmode_cbc mc_aes_cbc_encrypt, mc_aes_cbc_decrypt;
++extern const struct ccmode_ctr mc_aes_ctr_crypt;
++const char *mc_aes_selftest(void);
++
++#endif /* _MINICRYPTO_H_ */
+--- /dev/null
++++ b/libkern/minicrypto/y35a_minicrypto_4903.c
+@@ -0,0 +1,479 @@
++/*
++ * Y35A minicrypto registration shell for XNU 4903 (Darwin 18).
++ *
++ * Derived from hakios-xnu-kernel crypto/mc_provider.c (MIT, commit
++ * e72c3edd61e1fde30a1588fabdfb6c00b97b861e), which targets Darwin 27.
++ * This shell is a 4903 adaptation, not a copy:
++ *   - the 16 Darwin-27-only fields (random_*, digest_* KPI, hmac_* KPI)
++ *     do not exist in 4903's struct crypto_functions and are removed;
++ *   - STARTUP()/register_and_init_prng(cckprng) do not exist in 4903;
++ *     registration is an explicit call from arm_init() after early_random()
++ *     has seeded the built-in HMAC-DRBG, and ccrng draws from read_frandom();
++ *   - the 17 fields hakios leaves NULL (XTS/GCM/RC4/blowfish/CAST/pad/RSA)
++ *     are filled with explicit refusal descriptors instead, so an unchecked
++ *     call fails closed rather than faulting on NULL.
++ * Algorithm bodies (mc_digests.c, mc_aes.c) are vendored byte-exact.
++ */
++#if defined(XNU_NATIVE_MINICRYPTO) && XNU_NATIVE_MINICRYPTO
++
++#include <mach/mach_types.h>
++#include <kern/debug.h>
++#include <libkern/crypto/register_crypto.h>
++#include <libkern/section_keywords.h>
++#include <corecrypto/cc.h>
++#include <corecrypto/cc_error.h>
++#include <corecrypto/ccdes.h>
++#include <corecrypto/ccdigest.h>
++#include <corecrypto/cchmac.h>
++#include <corecrypto/ccrc4.h>
++#include <corecrypto/ccrng.h>
++#include <corecrypto/ccrsa.h>
++#include <corecrypto/ccsha2.h>
++#include <corecrypto/ccchacha20poly1305.h>
++#include <string.h>
++
++#include "minicrypto.h"
++
++extern void read_frandom(void *buffer, u_int numBytes);
++extern int printf(const char *format, ...) __printflike(1, 2);
++
++/* ---------------------------------------------------- generic wrappers --- */
++
++static void
++y35a_mc_ccdigest_final(const struct ccdigest_info *di, ccdigest_ctx_t ctx, void *digest)
++{
++	di->final(di, ctx, digest);
++}
++
++static void
++y35a_mc_ccdigest(const struct ccdigest_info *di, unsigned long len, const void *data, void *digest)
++{
++	mc_digest(di, len, data, digest);
++}
++
++/* ccrng handle: bytes from the built-in early HMAC-DRBG (seeded in arm_init
++ * before this provider registers; patch 17 keeps read_random on the same
++ * source while no cckprng provider exists in 4903). */
++static int
++y35a_mc_rng_generate(struct ccrng_state *rng __unused, size_t outlen, void *out)
++{
++	read_frandom(out, (u_int)outlen);
++	return 0;
++}
++
++static const struct ccrng_state y35a_mc_rng_state = { .generate = y35a_mc_rng_generate };
++
++static struct ccrng_state *
++y35a_mc_ccrng(int *error)
++{
++	if (error != NULL) {
++		*error = 0;
++	}
++	return __DECONST(struct ccrng_state *, &y35a_mc_rng_state);
++}
++
++/* ------------------------------------------------------- refusal stubs --- */
++/* DES/3DES/ChaCha refusal pattern follows hakios mc_provider.c: every call
++ * fails with CCMODE_NOT_SUPPORTED and zeroes what it would have written. */
++
++#define Y35A_MC_REFUSED_CTX_SIZE 16
++
++static int
++y35a_mc_refused_ecb_init(const struct ccmode_ecb *ecb __unused, ccecb_ctx *ctx,
++    size_t key_nbytes __unused, const void *key __unused)
++{
++	cc_clear(Y35A_MC_REFUSED_CTX_SIZE, ctx);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_ecb(const ccecb_ctx *ctx __unused, size_t nblocks, const void *in __unused, void *out)
++{
++	cc_clear(nblocks * CCDES_BLOCK_SIZE, out);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_cbc_init(const struct ccmode_cbc *cbc __unused, cccbc_ctx *ctx,
++    size_t key_len __unused, const void *key __unused)
++{
++	cc_clear(Y35A_MC_REFUSED_CTX_SIZE, ctx);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_cbc(const cccbc_ctx *ctx __unused, cccbc_iv *iv __unused,
++    size_t nblocks, const void *in __unused, void *out)
++{
++	cc_clear(nblocks * CCDES_BLOCK_SIZE, out);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static const struct ccmode_ecb y35a_mc_refused_des_ecb = {
++	.size = Y35A_MC_REFUSED_CTX_SIZE,
++	.block_size = CCDES_BLOCK_SIZE,
++	.init = y35a_mc_refused_ecb_init,
++	.ecb = y35a_mc_refused_ecb,
++};
++
++static const struct ccmode_cbc y35a_mc_refused_des_cbc = {
++	.size = Y35A_MC_REFUSED_CTX_SIZE,
++	.block_size = CCDES_BLOCK_SIZE,
++	.init = y35a_mc_refused_cbc_init,
++	.cbc = y35a_mc_refused_cbc,
++};
++
++static int
++y35a_mc_refused_des_key_is_weak(void *key __unused, unsigned long length __unused)
++{
++	return 1;
++}
++
++static void
++y35a_mc_refused_des_key_set_odd_parity(void *key __unused, unsigned long length __unused)
++{
++}
++
++/* AES-XTS refusal (APFS encrypted volumes are out of scope for this boot). */
++static int
++y35a_mc_refused_xts_init(const struct ccmode_xts *xts __unused, ccxts_ctx *ctx,
++    size_t key_nbytes __unused, const void *data_key __unused, const void *tweak_key __unused)
++{
++	cc_clear(Y35A_MC_REFUSED_CTX_SIZE, ctx);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static void
++y35a_mc_refused_xts_key_sched(const struct ccmode_xts *xts __unused, ccxts_ctx *ctx,
++    size_t key_nbytes __unused, const void *data_key __unused, const void *tweak_key __unused)
++{
++	cc_clear(Y35A_MC_REFUSED_CTX_SIZE, ctx);
++}
++
++static int
++y35a_mc_refused_xts_set_tweak(const ccxts_ctx *ctx __unused, ccxts_tweak *tweak, const void *iv __unused)
++{
++	cc_clear(Y35A_MC_REFUSED_CTX_SIZE, tweak);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static void *
++y35a_mc_refused_xts(const ccxts_ctx *ctx __unused, ccxts_tweak *tweak,
++    size_t nblocks, const void *in __unused, void *out)
++{
++	cc_clear(nblocks * CCAES_BLOCK_SIZE, out);
++	return tweak;
++}
++
++static const struct ccmode_xts y35a_mc_refused_xts = {
++	.size = Y35A_MC_REFUSED_CTX_SIZE,
++	.tweak_size = Y35A_MC_REFUSED_CTX_SIZE,
++	.block_size = CCAES_BLOCK_SIZE,
++	.init = y35a_mc_refused_xts_init,
++	.key_sched = y35a_mc_refused_xts_key_sched,
++	.set_tweak = y35a_mc_refused_xts_set_tweak,
++	.xts = y35a_mc_refused_xts,
++};
++
++/* AES-GCM refusal. */
++static int
++y35a_mc_refused_gcm_init(const struct ccmode_gcm *gcm __unused, ccgcm_ctx *ctx,
++    size_t key_nbytes __unused, const void *key __unused)
++{
++	cc_clear(Y35A_MC_REFUSED_CTX_SIZE, ctx);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_gcm_set_iv(ccgcm_ctx *ctx __unused, size_t iv_nbytes __unused, const void *iv __unused)
++{
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_gcm_gmac(ccgcm_ctx *ctx __unused, size_t nbytes __unused, const void *in __unused)
++{
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_gcm_crypt(ccgcm_ctx *ctx __unused, size_t nbytes, const void *in __unused, void *out)
++{
++	cc_clear(nbytes, out);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_gcm_finalize(ccgcm_ctx *ctx __unused, size_t tag_nbytes, void *tag)
++{
++	cc_clear(tag_nbytes, tag);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_gcm_reset(ccgcm_ctx *ctx __unused)
++{
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static const struct ccmode_gcm y35a_mc_refused_gcm_encrypt = {
++	.size = Y35A_MC_REFUSED_CTX_SIZE,
++	.encdec = 1,
++	.block_size = CCAES_BLOCK_SIZE,
++	.init = y35a_mc_refused_gcm_init,
++	.set_iv = y35a_mc_refused_gcm_set_iv,
++	.gmac = y35a_mc_refused_gcm_gmac,
++	.gcm = y35a_mc_refused_gcm_crypt,
++	.finalize = y35a_mc_refused_gcm_finalize,
++	.reset = y35a_mc_refused_gcm_reset,
++};
++
++static const struct ccmode_gcm y35a_mc_refused_gcm_decrypt = {
++	.size = Y35A_MC_REFUSED_CTX_SIZE,
++	.encdec = 0,
++	.block_size = CCAES_BLOCK_SIZE,
++	.init = y35a_mc_refused_gcm_init,
++	.set_iv = y35a_mc_refused_gcm_set_iv,
++	.gmac = y35a_mc_refused_gcm_gmac,
++	.gcm = y35a_mc_refused_gcm_crypt,
++	.finalize = y35a_mc_refused_gcm_finalize,
++	.reset = y35a_mc_refused_gcm_reset,
++};
++
++static int
++y35a_mc_refused_gcm_init_with_iv(const struct ccmode_gcm *mode __unused, ccgcm_ctx *ctx,
++    size_t key_nbytes __unused, const void *key __unused, const void *iv __unused)
++{
++	cc_clear(Y35A_MC_REFUSED_CTX_SIZE, ctx);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_gcm_inc_iv(const struct ccmode_gcm *mode __unused, ccgcm_ctx *ctx __unused, void *iv)
++{
++	cc_clear(CCAES_BLOCK_SIZE, iv);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++/* RC4: void-returning KPI, so refusal zeroes the output. */
++static void
++y35a_mc_refused_rc4_init(ccrc4_ctx *ctx, size_t key_len __unused, const void *key __unused)
++{
++	cc_clear(Y35A_MC_REFUSED_CTX_SIZE, ctx);
++}
++
++static void
++y35a_mc_refused_rc4_crypt(ccrc4_ctx *ctx __unused, size_t nbytes, const void *in __unused, void *out)
++{
++	cc_clear(nbytes, out);
++}
++
++static const struct ccrc4_info y35a_mc_refused_rc4 = {
++	.size = Y35A_MC_REFUSED_CTX_SIZE,
++	.init = y35a_mc_refused_rc4_init,
++	.crypt = y35a_mc_refused_rc4_crypt,
++};
++
++/* XTS/CTS3 padding helpers: void/size_t KPIs, refusal zeroes the output. */
++static void
++y35a_mc_refused_pad_xts(const struct ccmode_xts *xts __unused, ccxts_ctx *ctx __unused,
++    unsigned long nbytes, const void *in __unused, void *out)
++{
++	cc_clear(nbytes, out);
++}
++
++static size_t
++y35a_mc_refused_pad_cts3(const struct ccmode_cbc *cbc __unused, cccbc_ctx *cbc_key __unused,
++    cccbc_iv *iv __unused, size_t nbytes, const void *in __unused, void *out)
++{
++	cc_clear(nbytes, out);
++	return 0;
++}
++
++/* RSA refusal (signature verification is out of scope for this boot). */
++static int
++y35a_mc_refused_rsa_make_pub(ccrsa_pub_ctx_t pubk __unused,
++    size_t exp_nbytes __unused, const uint8_t *exp __unused,
++    size_t mod_nbytes __unused, const uint8_t *mod __unused)
++{
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_rsa_verify(ccrsa_pub_ctx_t key __unused, const uint8_t *oid __unused,
++    size_t digest_len __unused, const uint8_t *digest __unused,
++    size_t sig_len __unused, const uint8_t *sig __unused, bool *valid)
++{
++	if (valid != NULL) {
++		*valid = false;
++	}
++	return CCMODE_NOT_SUPPORTED;
++}
++
++/* ChaCha20-Poly1305 refusal (hakios pattern). */
++static const struct ccchacha20poly1305_info *
++y35a_mc_refused_chacha_info(void)
++{
++	return NULL;
++}
++
++static int
++y35a_mc_refused_chacha_init(const struct ccchacha20poly1305_info *info __unused,
++    ccchacha20poly1305_ctx *ctx, const uint8_t *key __unused)
++{
++	cc_clear(sizeof(*ctx), ctx);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_chacha_reset(const struct ccchacha20poly1305_info *info __unused,
++    ccchacha20poly1305_ctx *ctx __unused)
++{
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_chacha_setnonce(const struct ccchacha20poly1305_info *info __unused,
++    ccchacha20poly1305_ctx *ctx __unused, const uint8_t *nonce __unused)
++{
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_chacha_incnonce(const struct ccchacha20poly1305_info *info __unused,
++    ccchacha20poly1305_ctx *ctx __unused, uint8_t *nonce __unused)
++{
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_chacha_aad(const struct ccchacha20poly1305_info *info __unused,
++    ccchacha20poly1305_ctx *ctx __unused, size_t nbytes __unused, const void *aad __unused)
++{
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_chacha_crypt(const struct ccchacha20poly1305_info *info __unused,
++    ccchacha20poly1305_ctx *ctx __unused, size_t nbytes, const void *in __unused, void *out)
++{
++	cc_clear(nbytes, out);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_chacha_finalize(const struct ccchacha20poly1305_info *info __unused,
++    ccchacha20poly1305_ctx *ctx __unused, uint8_t *tag)
++{
++	cc_clear(CCCHACHA20POLY1305_TAG_NBYTES, tag);
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static int
++y35a_mc_refused_chacha_verify(const struct ccchacha20poly1305_info *info __unused,
++    ccchacha20poly1305_ctx *ctx __unused, const uint8_t *tag __unused)
++{
++	return CCMODE_NOT_SUPPORTED;
++}
++
++static const struct ccchacha20poly1305_fns y35a_mc_refused_chacha = {
++	.info = y35a_mc_refused_chacha_info,
++	.init = y35a_mc_refused_chacha_init,
++	.reset = y35a_mc_refused_chacha_reset,
++	.setnonce = y35a_mc_refused_chacha_setnonce,
++	.incnonce = y35a_mc_refused_chacha_incnonce,
++	.aad = y35a_mc_refused_chacha_aad,
++	.encrypt = y35a_mc_refused_chacha_crypt,
++	.finalize = y35a_mc_refused_chacha_finalize,
++	.decrypt = y35a_mc_refused_chacha_crypt,
++	.verify = y35a_mc_refused_chacha_verify,
++};
++
++/* --------------------------------------------------------- registration --- */
++
++SECURITY_READ_ONLY_LATE(static struct crypto_functions) y35a_mc_funcs = {
++	.ccdigest_init_fn = ccdigest_init,
++	.ccdigest_update_fn = ccdigest_update,
++	.ccdigest_final_fn = y35a_mc_ccdigest_final,
++	.ccdigest_fn = y35a_mc_ccdigest,
++	/* ccsha256_di has no static initializer: it is filled from the built-in
++	 * ccsha256_di() accessor inside y35a_minicrypto_init() before registration
++	 * (the table is writable; SECURITY_READ_ONLY_LATE is identity in 4903). */
++	.ccmd5_di = &mc_md5_di,
++	.ccsha1_di = &mc_sha1_di,
++	.ccsha384_di = &mc_sha384_di,
++	.ccsha512_di = &mc_sha512_di,
++
++	.cchmac_init_fn = cchmac_init,
++	.cchmac_update_fn = cchmac_update,
++	.cchmac_final_fn = cchmac_final,
++	.cchmac_fn = cchmac,
++
++	.ccaes_ecb_encrypt = &mc_aes_ecb_encrypt,
++	.ccaes_ecb_decrypt = &mc_aes_ecb_decrypt,
++	.ccaes_cbc_encrypt = &mc_aes_cbc_encrypt,
++	.ccaes_cbc_decrypt = &mc_aes_cbc_decrypt,
++	.ccaes_ctr_crypt = &mc_aes_ctr_crypt,
++	.ccaes_xts_encrypt = &y35a_mc_refused_xts,
++	.ccaes_xts_decrypt = &y35a_mc_refused_xts,
++	.ccaes_gcm_encrypt = &y35a_mc_refused_gcm_encrypt,
++	.ccaes_gcm_decrypt = &y35a_mc_refused_gcm_decrypt,
++
++	.ccgcm_init_with_iv_fn = y35a_mc_refused_gcm_init_with_iv,
++	.ccgcm_inc_iv_fn = y35a_mc_refused_gcm_inc_iv,
++
++	.ccchacha20poly1305_fns = &y35a_mc_refused_chacha,
++
++	.ccdes_ecb_encrypt = &y35a_mc_refused_des_ecb,
++	.ccdes_ecb_decrypt = &y35a_mc_refused_des_ecb,
++	.ccdes_cbc_encrypt = &y35a_mc_refused_des_cbc,
++	.ccdes_cbc_decrypt = &y35a_mc_refused_des_cbc,
++	.cctdes_ecb_encrypt = &y35a_mc_refused_des_ecb,
++	.cctdes_ecb_decrypt = &y35a_mc_refused_des_ecb,
++	.cctdes_cbc_encrypt = &y35a_mc_refused_des_cbc,
++	.cctdes_cbc_decrypt = &y35a_mc_refused_des_cbc,
++	.ccrc4_info = &y35a_mc_refused_rc4,
++	.ccblowfish_ecb_encrypt = &y35a_mc_refused_des_ecb,
++	.ccblowfish_ecb_decrypt = &y35a_mc_refused_des_ecb,
++	.cccast_ecb_encrypt = &y35a_mc_refused_des_ecb,
++	.cccast_ecb_decrypt = &y35a_mc_refused_des_ecb,
++	.ccdes_key_is_weak_fn = y35a_mc_refused_des_key_is_weak,
++	.ccdes_key_set_odd_parity_fn = y35a_mc_refused_des_key_set_odd_parity,
++	.ccpad_xts_encrypt_fn = y35a_mc_refused_pad_xts,
++	.ccpad_xts_decrypt_fn = y35a_mc_refused_pad_xts,
++	.ccpad_cts3_encrypt_fn = y35a_mc_refused_pad_cts3,
++	.ccpad_cts3_decrypt_fn = y35a_mc_refused_pad_cts3,
++
++	.ccrng_fn = y35a_mc_ccrng,
++
++	.ccrsa_make_pub_fn = y35a_mc_refused_rsa_make_pub,
++	.ccrsa_verify_pkcs1v15_fn = y35a_mc_refused_rsa_verify,
++};
++
++/*
++ * Explicit registration, called from arm_init() after early_random() seeded
++ * the built-in HMAC-DRBG and before machine_startup()/IOKit. 4903 has no
++ * STARTUP() macro rank system; this is the deterministic equivalent.
++ */
++void
++y35a_minicrypto_init(void)
++{
++	const char *failed = mc_digest_selftest();
++	if (failed == NULL) {
++		failed = mc_aes_selftest();
++	}
++	if (failed != NULL) {
++		panic("minicrypto: %s self-test failed", failed);
++	}
++
++	y35a_mc_funcs.ccsha256_di = ccsha256_di();
++	if (register_crypto_functions(&y35a_mc_funcs) != 0) {
++		return; /* a real provider got there first */
++	}
++	printf("minicrypto: registered (md5, sha1, sha2, hmac, aes-ecb/cbc/ctr); "
++	    "xts/gcm/rc4/blowfish/cast/rsa, des, 3des and chacha20-poly1305 refused\n");
++}
++
++#else
++typedef int y35a_minicrypto_disabled_t;
++#endif /* XNU_NATIVE_MINICRYPTO */
+--- a/libkern/conf/files
++++ b/libkern/conf/files
+@@ -79,7 +79,11 @@
+ libkern/crypto/corecrypto_aesxts.c		optional crypto
+ libkern/crypto/corecrypto_rand.c		optional crypto
+ libkern/crypto/corecrypto_rsa.c		    optional crypto
+ libkern/crypto/corecrypto_chacha20poly1305.c	optional	crypto
++
++libkern/minicrypto/mc_digests.c			standard
++libkern/minicrypto/mc_aes.c			standard
++libkern/minicrypto/y35a_minicrypto_4903.c	standard
+ 
+ libkern/img4/interface.c 		standard
+ 
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -107,7 +107,11 @@
+ #define Y35A_C_MAGIC 0ULL
+ #endif
+ 
+ #include <arm/y35a_diag.h>
++
++#if defined(XNU_NATIVE_MINICRYPTO) && XNU_NATIVE_MINICRYPTO
++extern void y35a_minicrypto_init(void);
++#endif
+ 
+ extern vm_offset_t intstack_top;
+ #if __arm64__
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -541,7 +541,10 @@
+ 	 * against string vulnerabilities
+ 	 */
+ 	__stack_chk_guard &= ~(0xFFULL << 8);
+ 	Y35A_TMARK(0x07);
++#if defined(XNU_NATIVE_MINICRYPTO) && XNU_NATIVE_MINICRYPTO
++	y35a_minicrypto_init();
++#endif
+ 	machine_startup(args);
+ }
+ 
