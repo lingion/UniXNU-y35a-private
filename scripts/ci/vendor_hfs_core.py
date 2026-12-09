@@ -15,6 +15,9 @@ byte-identical whether or not the minicrypto patch is applied first
     `git -C <source> show <commit>:<path>`. 13 core files carry MacRoman
     bytes in comments, so the diff payload is emitted as latin-1
     round-trip bytes, never re-encoded.
+  - recorded source edit 3: core/hfs_readwrite.c shims ubc_create_upl
+    onto ubc_create_upl_kernel(…, VM_KERN_MEMORY_FILE) after the first
+    sys/ubc.h include (second CI compile run 48368013658).
   - recorded source edit 2: core/hfs_journal.c swaps userspace
     sysctlbyname for in-kernel kernel_sysctlbyname (extern added after
     the sys/sysctl.h include; first CI compile run 48357298701).
@@ -87,6 +90,22 @@ JOURNAL_SYSCTL_EXTERN = (
 JOURNAL_CALL_OLD = '\tsysctlbyname("hw.memsize", &memsize, &l, NULL, 0);'
 JOURNAL_CALL_NEW = '\tkernel_sysctlbyname("hw.memsize", &memsize, &l, NULL, 0);'
 
+# Recorded source edit 3 (second CI compile, run 48368013658, 2 errors):
+# hfs_readwrite.c calls ubc_create_upl, which 4903 sys/ubc.h declares only
+# under !XNU_KERNEL_PRIVATE (:135-137) and no .c defines; the KERNEL_PRIVATE
+# equivalent is ubc_create_upl_kernel with an explicit vm_tag (in-tree
+# precedent decmpfs.c:1501 uses VM_KERN_MEMORY_FILE). A KPI-name shim after
+# the first ubc.h include keeps both compiled call sites byte-exact; the
+# third site sits inside #if CONFIG_PROTECT (=0 in the trim flags).
+READWRITE_UBC_INCLUDE_ANCHOR = "#include <sys/ubc.h>\n"
+READWRITE_UPL_SHIM = (
+    "/* Y35A-EXP31 adaptation: 4903 hides ubc_create_upl behind\n"
+    " * !XNU_KERNEL_PRIVATE and defines only ubc_create_upl_kernel;\n"
+    " * route the KPI name onto it with the decmpfs.c file tag. */\n"
+    "#define ubc_create_upl(vp, off, size, uplp, plp, flags) \\\n"
+    "\tubc_create_upl_kernel((vp), (off), (size), (uplp), (plp), \\\n"
+    "\t    (flags), VM_KERN_MEMORY_FILE)\n")
+
 # Per-file compile flags for every vendored object (see module docstring).
 HFS_OBJECT_FLAGS = (
     "-DCONFIG_PROTECT=0 -DCONFIG_HFS_STD=0 -DHFS_COMPRESSION=1 "
@@ -136,6 +155,14 @@ def vendor_files(source: Path) -> dict:
             if text.count(IOKIT_INCLUDE_OLD) != 1:
                 raise SystemExit("hfs_iokit.h AppleKeyStore include anchor drift")
             data = text.replace(IOKIT_INCLUDE_OLD, IOKIT_INCLUDE_NEW).encode("latin-1")
+        if name == "hfs_readwrite.c":
+            text = data.decode("latin-1")
+            if text.count(READWRITE_UBC_INCLUDE_ANCHOR) != 2:
+                raise SystemExit("hfs_readwrite.c ubc.h include anchor drift")
+            text = text.replace(
+                READWRITE_UBC_INCLUDE_ANCHOR,
+                READWRITE_UBC_INCLUDE_ANCHOR + READWRITE_UPL_SHIM, 1)
+            data = text.encode("latin-1")
         if name == "hfs_journal.c":
             text = data.decode("latin-1")
             if text.count(JOURNAL_SYSCTL_INCLUDE_ANCHOR) != 1:

@@ -223,6 +223,53 @@ class JournalSysctlAdaptationContract(unittest.TestCase):
         self.assertNotIn("kernel_sysctlbyname", pin)
 
 
+class ReadwriteUplAdaptationContract(unittest.TestCase):
+    """Second-CI-compile adaptation (run 48368013658, 2 errors): the pin's
+    hfs_readwrite.c calls ubc_create_upl, which 4903 sys/ubc.h declares
+    only under !XNU_KERNEL_PRIVATE (:135-137) and no .c defines. The
+    KERNEL_PRIVATE equivalent is ubc_create_upl_kernel with an explicit
+    vm_tag (in-tree precedent: decmpfs.c:1501 uses VM_KERN_MEMORY_FILE).
+    Swap the two compiled call sites; the third site sits inside
+    #if CONFIG_PROTECT which the trim flags set to 0, so it stays as-is."""
+
+    SHIM_BLOCK = (
+        "/* Y35A-EXP31 adaptation: 4903 hides ubc_create_upl behind\n"
+        " * !XNU_KERNEL_PRIVATE and defines only ubc_create_upl_kernel;\n"
+        " * route the KPI name onto it with the decmpfs.c file tag. */\n"
+        "#define ubc_create_upl(vp, off, size, uplp, plp, flags) \\\n"
+        "\tubc_create_upl_kernel((vp), (off), (size), (uplp), (plp), \\\n"
+        "\t    (flags), VM_KERN_MEMORY_FILE)\n")
+
+    def test_shim_defined_after_ubc_include(self):
+        payload = file_payload("bsd/hfs/hfs_readwrite.c").decode("latin-1")
+        anchor = "#include <sys/ubc.h>\n"
+        self.assertIn(anchor + self.SHIM_BLOCK, payload,
+                      "shim must sit directly after the first ubc.h include")
+
+    def test_shim_routes_to_kernel_kpi_with_file_tag(self):
+        payload = file_payload("bsd/hfs/hfs_readwrite.c").decode("latin-1")
+        self.assertIn("ubc_create_upl_kernel((vp), (off), (size), (uplp), (plp),",
+                      payload)
+        self.assertIn("VM_KERN_MEMORY_FILE)", payload)
+        # Both compiled call sites keep their original spelling; the macro
+        # rewrites them, so the pin's call text stays byte-exact.
+        self.assertEqual(payload.count("kret = ubc_create_upl(vp,"), 2)
+
+    def test_red_control_pin_has_no_shim(self):
+        import subprocess
+        hfs = Path(os.environ.get(
+            "HFS_SOURCE", "/Users/lingion_k/unixnu-ref-hfs-407.30.1"))
+        if not (hfs / ".git").exists():
+            self.skipTest("pinned hfs repo unavailable")
+        r = subprocess.run(
+            ["git", "-C", str(hfs), "show", f"{HFS_COMMIT}:core/hfs_readwrite.c"],
+            capture_output=True)
+        self.assertEqual(r.returncode, 0)
+        pin = r.stdout.decode("latin-1")
+        self.assertNotIn("ubc_create_upl_kernel", pin)
+        self.assertEqual(pin.count("ubc_create_upl"), 3)
+
+
 class PinFidelityContract(unittest.TestCase):
     """Vendored bytes equal the pinned sources except the recorded edits."""
 
@@ -255,6 +302,16 @@ class PinFidelityContract(unittest.TestCase):
                 self.assertEqual(text.count(IOKIT_INCLUDE_OLD), 1)
                 expected = text.replace(
                     IOKIT_INCLUDE_OLD, IOKIT_INCLUDE_NEW).encode("latin-1")
+            if Path(rel).name == "hfs_readwrite.c":
+                # Third recorded edit: ubc_create_upl KPI shim onto
+                # ubc_create_upl_kernel (ReadwriteUplAdaptationContract).
+                text = expected.decode("latin-1")
+                anchor = "#include <sys/ubc.h>\n"
+                self.assertEqual(text.count(anchor), 2)
+                text = text.replace(
+                    anchor,
+                    anchor + ReadwriteUplAdaptationContract.SHIM_BLOCK, 1)
+                expected = text.encode("latin-1")
             if Path(rel).name == "hfs_journal.c":
                 # Second recorded edit: userspace sysctlbyname -> in-kernel
                 # kernel_sysctlbyname (JournalSysctlAdaptationContract).
