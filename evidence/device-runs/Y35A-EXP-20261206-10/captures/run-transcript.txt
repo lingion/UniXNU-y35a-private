@@ -1,0 +1,33 @@
+run start 2026-12-06T08:26:58Z
+(bootloader) Staged. Use 'fastboot get_staged <file>' to fetch.
+OKAY [  0.003s]
+Finished. Total time: 0.003s
+Uploading 'evidence/device-runs/Y35A-EXP-20261206-10/captures/exp10-baseline-raw.bin' OKAY [  0.006s]
+Finished. Total time: 0.006s
+perl: warning: Setting locale failed.
+perl: warning: Please check that your locale settings:
+	LC_ALL = "C.UTF-8",
+	LC_CTYPE = "C.UTF-8",
+	LANG = "C.UTF-8"
+    are supported and installed on your system.
+perl: warning: Falling back to the standard locale ("C").
+baseline sha 7de327f5cc8e9f0aec71f0791f59a2bd742e1448342f718c6c5ab40fbe47b787 size 69632
+download start 2026-12-06T08:27:01Z
+fastboot: usage: unknown command download:0357d000
+download end 2026-12-06T08:27:02Z
+image /Volumes/Mobile/UniXNU-build/artifacts/47626922855/ramboot/boot3.img size 56094720 sha256 949fdbde7486b0de9f011bd7134dd6c5617ed94a84b221278bf25d7939f2d3b4
+download b'OKAY' b'' elapsed_s 1.8
+boot b'OKAY' b'' elapsed_s 0.0
+capture start 2026-12-06T08:28:20Z
+(bootloader) Staged. Use 'fastboot get_staged <file>' to fetch.
+Uploading 'evidence/device-runs/Y35A-EXP-20261206-10/captures/exp10-candidate-raw.bin' OKAY [  0.008s]
+Finished. Total time: 0.008s
+capture end 2026-12-06T08:28:20Z
+perl: warning: Setting locale failed.
+perl: warning: Please check that your locale settings:
+	LC_ALL = "C.UTF-8",
+	LC_CTYPE = "C.UTF-8",
+	LANG = "C.UTF-8"
+    are supported and installed on your system.
+perl: warning: Falling back to the standard locale ("C").
+candidate sha a00221f981dddbc06c81230cf647e9f473492b5684bcd3b19318f6fc4c7a07a6 size 69632

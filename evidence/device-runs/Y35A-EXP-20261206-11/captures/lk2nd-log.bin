@@ -1,0 +1,30 @@
+[0] welcome to lk
+
+[10] platform_init()
+[10] target_init()
+[20] MMC card: Q313MB (0.6, 02 2008), manufacturer: 15, OEM: 100, capacity: 15634268160 bytes
+[30] SDHC Running in HS200 mode
+[30] Done initialization of the card
+[40] lk2nd_init()
+[40] Booted @ 0x80008000, r0=0x0, r1=0x0, r2=0x81e00000
+[40] Found valid DTB with 803 bytes total
+[50] Command line from previous bootloader: lk2nd bootreason=65 warmreset=0 androidboot.emmc=true androidboot.serialno=efff9d92 androidboot.baseband=msm mdss_mdp.panel=1:dsi:0:qcom,mdss_dsi_pd1502a_nt35521_720p_video:1:none
+[70] Detected device: Vivo Y35A (PD1502A) experimental (compatible: vivo,pd1502a)
+[80] MDP continuous splash detected: pipe RGB_0, base: 0x83200000, stride: 2160, src: 720x1280 (0,0), img: 720x1280, out: 720x1280 (0,0), format: 0x2243f (bpp: 3)
+[100] Display refresh: cmd mode: 0, auto refresh: 0 (sel: 0x1f20)
+[100] Fastboot mode was forced with compile-time flag.
+[110] fastboot_init()
+[210] USB init ept @ 0x8f68c000
+[230] udc_start()
+[480] -- reset --
+[480] -- portchange --
+[540] fastboot: processing commands
+[15730] fastboot: upload
+[25740] fastboot: upload
+[35740] fastboot: upload
+[56770] fastboot: oem y35a panic
+[56770] fastboot: oem screenshot
+[67250] fastboot: upload
+[86530] fastboot: oem y35a panic
+[86540] fastboot: upload
+[142750] fastboot: oem log

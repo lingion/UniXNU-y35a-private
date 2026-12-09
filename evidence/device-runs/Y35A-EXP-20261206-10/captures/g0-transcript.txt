@@ -1,0 +1,12 @@
+G0 START 2026-12-06T08:26:48Z
+getvar:product -> product: lk2nd-msm8916
+getvar:version -> version: 0.5
+getvar:unlocked -> unlocked: yes
+getvar:secure -> secure: no
+getvar:max-download-size -> max-download-size: 	0x10000000
+getvar:serialno -> serialno: efff9d92
+getvar:partition-size:boot -> partition-size:boot: 	 0x3f80000
+oem y35a layout -> (bootloader) Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000
+oem help -> 1
+G0 END 2026-12-06T08:26:49Z
+G0 RESULT: PASS (product lk2nd-msm8916, serial efff9d92, unlocked yes, secure no)
