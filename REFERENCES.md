@@ -36,8 +36,8 @@
 
 ## Vendored 源码归属（exp-31 入链切片）
 
-- minicrypto（order 36，`patches/xnu/native-y35a-minicrypto-v1.patch`）：来自 `hakios-xnu-kernel` commit `e72c3edd61e1fde30a1588fabdfb6c00b97b861e` 的 `crypto/mc_digests.c`、`crypto/mc_aes.c`、`crypto/minicrypto.h`，MIT 许可，vendored 文件原样保留版权头；4903 注册壳 `scripts/ci/templates/y35a_minicrypto_4903.c` 为本仓原创。
-- hfs core（order 37，`patches/xnu/native-y35a-hfs-root-v1.patch`）：来自 `apple-oss-distributions/hfs` commit `8739f992afd296878117b2ba93490e72c26d4b47` 的 `core/` 38 个 .c 与 30 个 .h 加 `hfs_encodings/hfs_encodings.h`，APSL-2.0，文件头自带 Apple 许可声明原样保留；唯一源码改动是 `hfs_iokit.h` 的闭源 AppleKeyStore include 换为本地类型桩 `y35a_aks_stub.h`；派生胶水 `y35a_hfs_glue.c` 注明基于 `hfs_iokit.cpp` start()。
+- minicrypto（order 36，`patches/xnu/native-y35a-minicrypto-v1.patch`）：来自 `hakios-xnu-kernel` commit `e72c3edd61e1fde30a1588fabdfb6c00b97b861e` 的 `crypto/mc_digests.c`、`crypto/mc_aes.c`、`crypto/minicrypto.h`，MIT 许可，vendored 文件原样保留版权头；已记录源码适配一处：`mc_digests.c` 在 ccdigest_final_64be extern 后插入五个 static inline 桥，把新一代 corecrypto 的值风格 `cc_load/cc_store` 帮助函数落到 4903 `cc_priv.h` 的语句风格 `CC_LOAD/CC_STORE` 宏族（首编译 run 48357298701 裁决）；4903 注册壳 `scripts/ci/templates/y35a_minicrypto_4903.c` 为本仓原创。
+- hfs core（order 37，`patches/xnu/native-y35a-hfs-root-v1.patch`）：来自 `apple-oss-distributions/hfs` commit `8739f992afd296878117b2ba93490e72c26d4b47` 的 `core/` 38 个 .c 与 30 个 .h 加 `hfs_encodings/hfs_encodings.h`，APSL-2.0，文件头自带 Apple 许可声明原样保留；已记录源码适配两处：`hfs_iokit.h` 的闭源 AppleKeyStore include 换为本地类型桩 `y35a_aks_stub.h`；`hfs_journal.c` 的用户态 `sysctlbyname` 换为内核 KPI `kernel_sysctlbyname`（extern 加在 sys/sysctl.h include 后，首编译 run 48357298701 裁决）；派生胶水 `y35a_hfs_glue.c` 注明基于 `hfs_iokit.cpp` start()。
 - 两个补丁均由 `scripts/ci/vendor_minicrypto.py` / `scripts/ci/vendor_hfs_core.py` 从上述 pin 可复现生成，`scripts/ci/verify_y35a_vendor_provenance.py` 在 CI 断言字节一致。
 
 ## 历史外置参考根说明

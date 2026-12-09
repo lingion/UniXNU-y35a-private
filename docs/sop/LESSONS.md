@@ -1925,3 +1925,13 @@
 - 修正动作：HFS_COMPRESSION 保持 1（4903 decmpfs KPI 全在，decmpfs.c standard，零额外源码改动）；链位以现行 manifest 为准（minicrypto 36、HFS 37），vendor 脚本与测试注释同步改口径；注释剥离后再断言、顺序测试匹配 if (0 == (err = vfs_mountroot())) 真实调用行；链长变化波及的三个既有测试统一截取 order<=35 前像链段。
 - 证据：scripts/ci/vendor_hfs_core.py 模块注释、tests/test_y35a_hfs_vendor.py（16 用例）、tests/test_y35a_vendor_manifest_binding.py（6 用例）、git apply 链 0..35 + 36 + 37 顺序应用通过。
 - 下一次触发：任何 vendored 源码裁剪宏决定、向 patches 链追加新 order、或写源码文本断言时。
+
+
+## 2026-12-10 exp-31 首编译：vendored 源对 4903 API 世代差的两处适配
+
+- 触发条件：run 48357298701 首次在 CI 编译入链的 minicrypto（order 36）与 hfs core（order 37），bsd 段编译失败退出码 2。
+- 漏检环节：第一，hakios mc_digests.c 调用的 cc_load32_le/cc_store32_le/cc_load32_be/cc_load64_be/cc_store64_be 是新一代 corecrypto 的值风格帮助函数，4903 的 EXTERNAL_HEADERS/corecrypto/cc_priv.h 只有语句风格 CC_LOAD/CC_STORE 宏族，pin 保真检查只保证字节等于 hakios 源，未核对被调符号在 4903 头文件里是否存在，5 处 implicit-function-declaration；第二，hfs pin 的 hfs_journal.c size_up_tbuffer 调用户态 sysctlbyname("hw.memsize")，内核侧 4903 只在 kern_newsysctl.c:128 本地声明 kernel_sysctlbyname（:1847 实现），sys/sysctl.h 不导出，1 处同类错误。
+- 根因：vendored 契约只锁"与上游 pin 字节一致"，缺一层"被调符号在目标树可见"的核对；两处都是源仓库与目标 XNU 的 API 世代差，恰是设计 2.2 预留给首编译输出裁决的适配类别。
+- 修正动作：两处适配全部写进 vendor 生成器（禁手改补丁字节）：minicrypto 在 ccdigest_final_64be extern 后插入五个 static inline 桥（值风格转 CC_* 宏，语义逐字节等价）；hfs_journal.c 在 sys/sysctl.h include 后加 kernel_sysctlbyname extern 并把唯一调用点换名，参数逐位相同。新增 DigestLoadStoreAdaptationContract（3 用例）与 JournalSysctlAdaptationContract（3 用例）先红后绿，PinFidelityContract 扩为两处已记录编辑；重生成补丁、重绑双文件 sha 与 provenance 闭包（e71900efae7abbcf982f8a38d8cf4f5f8b1e778b40fc5b6405a30ab56696ab37），链 0..37 顺序应用通过。
+- 证据：build.log（工件 unixnu-native-build-48357298701）10 条 error 行去重后 6 个错误点；4903 cc_priv.h:76-190 宏族、kern_newsysctl.c:128/:1847；60 用例四套件绿；verify_y35a_vendor_provenance.py 双补丁字节一致。
+- 下一次触发：任何 vendored 外部源入链前，除 pin 保真外必须逐符号核对目标树头文件声明；首编译失败先取 logs/build.log 去重错误全集再动手。
