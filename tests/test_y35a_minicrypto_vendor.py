@@ -230,8 +230,12 @@ class ReDerivationContract(unittest.TestCase):
         import json
         manifest = json.loads(
             (ROOT / "ci/native-build-manifest.r208-fallback-v3.json").read_text())
+        # The manifest now binds the vendor slices themselves (minicrypto
+        # order 36, HFS order 37); the pre-image chain stops at the exp-30
+        # instrumentation patch (order 35).
         patches = sorted(
-            (p for p in manifest["patches"] if p.get("target_tree") == "xnu-source"),
+            (p for p in manifest["patches"]
+             if p.get("target_tree") == "xnu-source" and p["order"] <= 35),
             key=lambda p: p["order"])
         tree = tmp / "xnu"
         tree.mkdir()

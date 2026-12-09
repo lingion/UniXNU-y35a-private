@@ -111,6 +111,12 @@ def validate_native_provenance(manifest: dict, repo_root: Path) -> dict:
         "llvm": native_inputs.get("llvm_commit"),
         "libc": native_inputs.get("libc_commit"),
     }
+    # exp-31 vendored slices: pins are optional so older candidates keep
+    # validating, but when present they must match the provenance map.
+    for key, field in (("minicrypto", "minicrypto_source_commit"),
+                       ("hfs", "hfs_source_commit")):
+        if native_inputs.get(field) is not None:
+            commit_map[key] = native_inputs[field]
     if source_provenance.get("native_input_commits") != commit_map:
         raise SystemExit("native input commits differ from source provenance")
     expected_prelink = manifest.get("prelink_abi")

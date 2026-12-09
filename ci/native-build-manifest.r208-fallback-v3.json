@@ -3,7 +3,9 @@
     "flags": [
       "--y35a-a53",
       "--phase-a-amfi",
-      "--y35a-storage-fallback"
+      "--y35a-storage-fallback",
+      "--native-minicrypto",
+      "--native-hfs"
     ],
     "jobs": 4
   },
@@ -245,7 +247,9 @@
     "libdispatch_tag": "libdispatch-1477.100.9",
     "libplatform_commit": "26a76f6563c7bf6472159b772349ff1ca599f8fb",
     "libplatform_tag": "libplatform-177.270.1",
-    "llvm_commit": "58c46bae21181fb4240cf964461bea738d96d50e"
+    "llvm_commit": "58c46bae21181fb4240cf964461bea738d96d50e",
+    "minicrypto_source_commit": "e72c3edd61e1fde30a1588fabdfb6c00b97b861e",
+    "hfs_source_commit": "8739f992afd296878117b2ba93490e72c26d4b47"
   },
   "patches": [
     {
@@ -463,6 +467,18 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-exp30-instrumentation-v1.patch",
       "sha256": "2ca1e726d9fd42abed79ec21ae7a396d79f3ab4dbc5dba5bc330549d734cad41"
+    },
+    {
+      "order": 36,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-minicrypto-v1.patch",
+      "sha256": "6f76d7c932fb49f5706750b42c95a7d63833bb61678fca0ad82e8da38b9598b1"
+    },
+    {
+      "order": 37,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-hfs-root-v1.patch",
+      "sha256": "12b2de28a492a17ae73809ef9b7dfbacb641ef14b5978f53d89e019892bcf605"
     }
   ],
   "prelink_abi": {
@@ -476,7 +492,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "804b7a4e437e35011cb74d30cb429d66092f382404433f5fcca68469920c950d",
+  "source_provenance_sha256": "400dcdedd8c74adb972abe7c05c2ab1f940f9fb38226c86154a35d31fd3a70a7",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

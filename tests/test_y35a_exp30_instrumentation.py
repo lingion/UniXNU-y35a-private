@@ -193,11 +193,14 @@ class ManifestBindingContract(unittest.TestCase):
         self.assertEqual(manifest["source_provenance_sha256"],
                          hashlib.sha256((ROOT / manifest["source_provenance"]).read_bytes()).hexdigest())
 
-    def test_minicrypto_not_in_exp30_chain(self):
+    def test_minicrypto_not_in_exp30_chain_segment(self):
         manifest = json.loads(MANIFEST.read_text())
-        paths = [p["path"] for p in manifest["patches"]]
-        self.assertNotIn("patches/xnu/native-y35a-minicrypto-v1.patch", paths,
-                         "minicrypto belongs to exp-31, not the exp-30 single-variable chain")
+        exp30_segment = [p["path"] for p in manifest["patches"] if p["order"] <= 35]
+        self.assertNotIn("patches/xnu/native-y35a-minicrypto-v1.patch", exp30_segment,
+                         "minicrypto belongs to exp-31 (order 36+), not the exp-30 "
+                         "single-variable chain segment (orders 0-35)")
+        # The exp-31 binding itself is locked by
+        # tests/test_y35a_vendor_manifest_binding.py.
 
 
 class CompositionContract(unittest.TestCase):
@@ -216,8 +219,12 @@ class CompositionContract(unittest.TestCase):
     def _compose(self, tmp: Path, include_exp30: bool = True,
                  overrides: dict | None = None) -> Path:
         manifest = json.loads(MANIFEST.read_text())
+        # exp-30 composition stops at order 35; the exp-31 vendor slices
+        # (minicrypto 36, HFS 37) are bound in the manifest but are not
+        # part of this single-variable composition.
         patches = sorted(
-            (p for p in manifest["patches"] if p.get("target_tree") == "xnu-source"),
+            (p for p in manifest["patches"]
+             if p.get("target_tree") == "xnu-source" and p["order"] <= 35),
             key=lambda p: p["order"])
         if not include_exp30:
             patches = [p for p in patches if "exp30-instrumentation" not in p["path"]]
