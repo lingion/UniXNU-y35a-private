@@ -113,9 +113,17 @@ class Driver4903Tests(unittest.TestCase):
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             source = (staged / "ArmCpu.cpp").read_text()
+        # 0004 now emits split single-instruction asm statements: Apple Mach-O
+        # ARM64 treats ';' inside a template as a comment start (exp-27 lesson).
+        # The write must still consume input `sgi`, the read must still produce
+        # output `tb`, and no template may carry a semicolon.
         self.assertIn(
-            '"msr icc_sgi1r_el1, %1; isb; mrs %0, cntvct_el0" : "=r" (tb) : "r" (sgi)',
+            '"msr icc_sgi1r_el1, %0" :  : "r" (sgi)',
             source)
+        self.assertIn(
+            '"mrs %0, cntvct_el0" : "=r" (tb)',
+            source)
+        self.assertNotRegex(source, r'__asm__\s+volatile\s*\(\s*"[^"]*;[^"]*"')
 
     def test_boot_policy_and_mapping_ownership_on_host(self):
         run = Path(tempfile.mkdtemp(prefix="armcpu-4903-ownership-", dir="/tmp"))
