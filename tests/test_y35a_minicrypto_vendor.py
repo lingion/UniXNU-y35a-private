@@ -1,4 +1,5 @@
-"""Contract for the vendored minicrypto provider (order-35 patch).
+"""Contract for the vendored minicrypto provider (exp-31 patch, joins the
+fallback-v3 chain at order 36; order 35 is the exp-30 instrumentation).
 
 Two tiers:
   - small tests (always run): parse the checked-in patch and the in-tree
@@ -8,7 +9,7 @@ Two tiers:
     the added lines, and the patch carries no ';' inline-asm templates.
   - re-derivation test (skipped locally when pinned repos are absent, runs
     in CI where they are cloned): regenerate the patch bytes from the pinned
-    hakios commit plus a pinned XNU tree with patches 01-34 applied, and
+    hakios commit plus a pinned XNU tree with the fallback-v3 chain applied, and
     require byte-identity with the checked-in patch. Red control: flipping
     one byte of the vendored payload must break the comparison.
 """
@@ -161,7 +162,7 @@ class ShellTableContract(unittest.TestCase):
         added = [l[1:] for l in PATCH.read_text().split("\n")
                  if l.startswith("+") and not l.startswith("+++")]
         hits = [l.strip() for l in added if ASM_SEMICOLON.search(l)]
-        self.assertEqual(hits, [], f"semicolon asm in order-35 patch: {hits}")
+        self.assertEqual(hits, [], f"semicolon asm in minicrypto patch: {hits}")
 
     def test_patch_payload_matches_in_tree_template(self):
         self.assertEqual(shell_text_from_patch() + "\n", TEMPLATE.read_text())

@@ -103,6 +103,7 @@ jobs:
             tests/test_y35a_workflow_path_coverage.py \
             tests/test_asm_semicolon_contract.py \
             tests/test_y35a_minicrypto_vendor.py \
+            tests/test_y35a_exp30_instrumentation.py \
             tests/test_y35a_page_decoder.py \
             tests/test_y35a_combined_root_control.py \
             tests/test_arm_driver_4903.py \
