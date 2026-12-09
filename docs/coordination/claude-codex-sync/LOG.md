@@ -7016,3 +7016,34 @@ issuing **`PASS-WITH-CAVEATS`** (`ROOT_OR_SETCONF_PROGRESS`):
 State: `device_run_allowed=false`. Next: refresh & verify `exp-29` `SHA256SUMS`,
 commit and push `exp-29` closure to `origin codex/unixnu-ci-package-v2`, then
 complete `exp-30` `REFERENCE` & `DESIGN`.
+
+
+## 2026-12-09T18:30:00+08:00 — 官方上游同步、全面重复造轮子与严谨性审计及 exp-30 设计就绪
+
+Fact: 已将官方 `UniXNU/UniXNU` 主仓同步至 `0ae5817064e64896e2bdb1b73ec5bbce6d7d68ff`（`/Users/lingion_k/unixnu-upstream-20261208`，补齐 590 个近期提交，20 个子模块全部对齐远端 HEAD）及 10 个近期更新的官方组织独立仓库（`/Users/lingion_k/unixnu-upstream-20261209-org/`），并将 `CodeDevB7/UniXNU-kenzo`（`cefdb82b`）与 `oosexgang/hakios-xnu-kernel`（`e72c3edd`）同步至 `/Users/lingion_k/unixnu-external-refs/`。
+
+Fact: 完成全仓审计（`docs/audit/2026-12-09-wheel-reinvention-and-rigor-audit.md`）：
+- 发现 7 类重复造轮子：碎片加密回退（缺失 HFS 挂载调用的 `MD5Init`）、内嵌分叉版 `ArmCpu`、拆分为两套且包含多余 `SHA256_Init` 调用的 `QcomSdcc` 与 `QcomSdcard`、未预链接内核配 HFSX 镜像并叠加大量未运行 APFS 打包脚本、仅放行 PID 1 的 AMFI 窄桩、4,258 行逐轮复制的实验脚本与 26,700 余行定制脚本，以及已被 3 个公开实机 SpringBoard 端口证伪的 `pivot-ios12.md` 假设。
+- 发现 P0/P1/P2 严谨性缺陷：已合入补丁 `native-y35a-armcpu-gic-v1.patch`（14 处有效分号语句）及 `0004-armcpu-sgi-probe-constraints.patch:9` 仍残留 Apple Mach-O 内联汇编分号截断漏洞；`exp-29` 实测存在 `1.0010 s` 内 `50,014` 次约 `50 kHz` 定时器中断风暴；CI 仅执行 74 个测试中的 5 个（`43 passed, 48 skipped`）且 `y35a-ci-package.yml` 在 48054339527 跳过 `prelink-diagnostic`；`REFERENCES.md` 曾将 6 个仓库写成同一假哈希；`components.toml` 含虚假 GitHub URL 与 18 项过期引脚；`GOAL.md` 与双工作树存在内部自相矛盾；35 个补丁含 14 个长期探针与 20 处槽位碰撞。
+
+Action (local-only, off-device):
+1. 按真实 `git rev-parse HEAD` 更新 `REFERENCES.md`。
+2. 修复 `scripts/ci/run_y35a_prelink.py:538` 过期 `planner_revision` 硬编码并绑定 `args.xnu_prelink_revision`。
+3. 新增统一页面解码器 `scripts/y35a/decode_y35a_page.py`（补齐 `0x6F`/`0x70` 标签、全非零槽转储、`19.2 MHz` 频率与中断风暴检测，并用 `exp-29` 真捕捉页正反对照校验通过）。
+4. 编写 `docs/board/exp30-reference-and-design.md`，给出 `exp-30` `REFERENCE`、`DESIGN` 与三条架构演进路线对比。
+5. 同步更新 `LIVE-TARGET.md`、`STATE.md`（<= 40 行）、`CURRENT.md` 与 `docs/sop/LESSONS.md`。未改动 `ci/native-build-manifest.r208-fallback-v3.json`、`ci/native-source-provenance.r208-fallback-v3.json` 或任何已锁定补丁，`device_run_allowed=false`，`.device.lock` 不存在，零设备动作，零提交推送。
+
+State: `device_run_allowed=false`. Next: 待用户确认主线方向（继续 `exp-30`、切换官方 Format 2 或 HakiOS 路线）与提交审批后，清理 14 处内联汇编分号与 `50 kHz` 定时器风暴，并接入完整加密与 HFSX 根挂载。
+
+
+## 2026-12-09T20:50:00+08:00 — GOAL 契约锁定路线，现场原子提交完成，分号修复落地
+
+Fact: 会话级 GOAL 契约（带 Stop hook）已锁定沿当前分支推进 `exp-30` 至 D1/D2/D3，上一条「待用户确认主线方向」不再阻塞离线工作；本地 commit 按 commit-sop 自主，`git push`/tag/发布与任何上机仍分别受用户批准闸门与 `device_run_allowed=false` 约束。
+
+Action (local-only, off-device)：现场全部未提交工作已拆 14 笔原子提交（`00fbe0e` prelink planner 参数化、`4762bf1` 统一解码器、`7e959db` 分号外科工具、`c694571` 参考索引重建、`7967dc3`/`b20081d` probe 审计、`adfa61c` 全面审计、`6b59061` exp-30 检索设计、`2b6bdc9` 历史证据归档 51 files、`d729647` LESSONS、`a83aca7` 分号修复应用、`d3dda6b` manifest 哈希闭包重绑定、`2819e8e` 集成设计入档，另加本笔状态同步）。
+
+Fact: 协作者应用的分号修复经字节级验证：从 HEAD 补丁用提交版 `fix_asm_semicolons.py` 重推导（gic-v1 14 处 + 0004 1 处，第 155/194/753 行按 skip 规则由 33 号补丁接管），cmp 与工作树逐字节一致；r208 三组 manifest/provenance 共 58 项 sha256 实测零失配。审计中「14 处」的口径修正为 15 处实际拆分（gic-v1 14 + 0004 1）。
+
+Fact: 协作者新交付 `docs/board/exp30-integration-plan.md`：hakios minicrypto 面向 Darwin 27，与 4903 的 47 字段表有 16 个多余字段 + 17 个未填字段，注册壳需重写（<300 行），算法体 `mc_digests.c`/`mc_aes.c` 可近零改动复用；HFS 走确定性 `vfs_fsadd` 胶水而非异步 IOCatalogue。
+
+State: `device_run_allowed=false`，`.device.lock` 不存在，D1/D2/D3 均 NOT_MET，零设备动作，零推送。Next: rebase 到 origin/main（落后 10 笔全 docs），合并独立反证 9 项有效发现进 exp-30 单变量设计，解码器 TDD 回归入 CI，定位 `50 kHz` 定时器风暴。
