@@ -49,6 +49,15 @@ SHELL_TARGET = "libkern/minicrypto/y35a_minicrypto_4903.c"
 DIGEST_EXTERN_ANCHOR = (
     "extern void ccdigest_final_64be(const struct ccdigest_info *di, "
     "ccdigest_ctx_t ctx, unsigned char *digest);")
+# Recorded adaptation 2 (second CI compile, run 48368013658, 1 error):
+# mc_aes.c uses bool (mc_aes_keyed) but 4903 corecrypto headers never pull
+# stdbool.h; add the include after string.h (in-tree precedent ubc_subr.c).
+AES_STRING_INCLUDE_ANCHOR = "#include <string.h>\n"
+AES_STDBOOL_BLOCK = (
+    "/* Y35A-EXP31 adaptation: bool for mc_aes_keyed; 4903 corecrypto\n"
+    " * headers do not pull stdbool.h (in-tree precedent ubc_subr.c). */\n"
+    "#include <stdbool.h>\n")
+
 DIGEST_BRIDGE_BLOCK = (
     "\n"
     "/* Y35A-EXP31 adaptation: 4903 cc_priv.h provides only the\n"
@@ -114,6 +123,16 @@ def extract_sources(source: Path) -> dict:
                     "mc_digests.c: ccdigest_final_64be extern anchor hits "
                     f"{text.count(anchor)} (need exactly 1)")
             text = text.replace(anchor, anchor + DIGEST_BRIDGE_BLOCK)
+            payload = text.encode("utf-8")
+        if dst_rel == "libkern/minicrypto/mc_aes.c":
+            text = payload.decode("utf-8")
+            if text.count(AES_STRING_INCLUDE_ANCHOR) != 1:
+                raise SystemExit(
+                    "mc_aes.c: string.h include anchor hits "
+                    f"{text.count(AES_STRING_INCLUDE_ANCHOR)} (need exactly 1)")
+            text = text.replace(
+                AES_STRING_INCLUDE_ANCHOR,
+                AES_STRING_INCLUDE_ANCHOR + AES_STDBOOL_BLOCK)
             payload = text.encode("utf-8")
         out[dst_rel] = payload
     out[SHELL_TARGET] = SHELL_TEMPLATE.read_bytes()

@@ -273,6 +273,34 @@ class DigestLoadStoreAdaptationContract(unittest.TestCase):
             self.assertNotRegex(stripped, rf"static inline [^\n]*\b{name}\(")
 
 
+class AesStdboolAdaptationContract(unittest.TestCase):
+    """Second-CI-compile adaptation (run 48368013658, 1 error): hakios
+    mc_aes.c uses `bool` (mc_aes_keyed) but its include set never pulls
+    stdbool.h under 4903 headers. Add the include after string.h; in-tree
+    precedent: bsd/kern/ubc_subr.c includes stdbool.h."""
+
+    STDBOOL_BLOCK = (
+        "#include <string.h>\n"
+        "/* Y35A-EXP31 adaptation: bool for mc_aes_keyed; 4903 corecrypto\n"
+        " * headers do not pull stdbool.h (in-tree precedent ubc_subr.c). */\n"
+        "#include <stdbool.h>\n")
+
+    def test_stdbool_included_after_string_h(self):
+        lines = PATCH.read_text().split("\n")
+        out, inside = [], False
+        for l in lines:
+            if l.startswith("+++ b/"):
+                inside = l == "+++ b/libkern/minicrypto/mc_aes.c"
+                continue
+            if inside and l.startswith("+"):
+                out.append(l[1:])
+        payload = "\n".join(out)
+        self.assertIn(self.STDBOOL_BLOCK, payload,
+                      "stdbool.h must be included right after string.h")
+        self.assertIn("static inline bool\nmc_aes_keyed", payload,
+                      "the bool user must still be present")
+
+
 class ReDerivationContract(unittest.TestCase):
     """Byte-identical regeneration from pinned sources (CI clones both)."""
 
