@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/libkern/minicrypto/mc_digests.c
-@@ -0,0 +1,410 @@
+@@ -0,0 +1,425 @@
 +/*
 + * minicrypto: message digests that the kernel's crypto interface needs but
 + * that are not part of the SHA-256-only "built-in corecrypto" shipped in the
@@ -22,6 +22,21 @@
 +
 +/* from the kernel's built-in corecrypto subset (osfmk/corecrypto) */
 +extern void ccdigest_final_64be(const struct ccdigest_info *di, ccdigest_ctx_t ctx, unsigned char *digest);
++
++/* Y35A-EXP31 adaptation: 4903 cc_priv.h provides only the
++ * statement-style CC_LOAD/CC_STORE macro family; hakios targets a
++ * newer corecrypto with value-style cc_load/cc_store helpers.
++ * Bridge the five names used below onto the 4903 macros. */
++static inline uint32_t cc_load32_le(const void *p)
++{ uint32_t v; CC_LOAD32_LE(v, p); return v; }
++static inline void cc_store32_le(uint32_t v, void *p)
++{ CC_STORE32_LE(v, p); }
++static inline uint32_t cc_load32_be(const void *p)
++{ uint32_t v; CC_LOAD32_BE(v, p); return v; }
++static inline uint64_t cc_load64_be(const void *p)
++{ uint64_t v; CC_LOAD64_BE(v, p); return v; }
++static inline void cc_store64_be(uint64_t v, void *p)
++{ CC_STORE64_BE(v, p); }
 +
 +#define ROL32(x, n) (((x) << (n)) | ((x) >> (32 - (n))))
 +#define ROR64(x, n) (((x) >> (n)) | ((x) << (64 - (n))))

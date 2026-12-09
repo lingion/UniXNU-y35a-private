@@ -44076,7 +44076,7 @@
 +#endif /* hfs_iokit_h */
 --- /dev/null
 +++ b/bsd/hfs/hfs_journal.c
-@@ -0,0 +1,4892 @@
+@@ -0,0 +1,4896 @@
 +/*
 + * Copyright (c) 2002-2015 Apple Inc. All rights reserved.
 + *
@@ -44130,6 +44130,10 @@
 +#include <sys/kdebug.h>
 +#include <sys/kpi_private.h>
 +#include <sys/sysctl.h>
++/* Y35A-EXP31 adaptation: in-kernel equivalent of sysctlbyname;
++ * declared locally in kern_newsysctl.c, not exported via sysctl.h. */
++extern int kernel_sysctlbyname(const char *name, void *oldp,
++    size_t *oldlenp, void *newp, size_t newlen);
 +#include <sys/systm.h>
 +#include <miscfs/specfs/specdev.h>
 +#include <libkern/OSAtomic.h>	/* OSAddAtomic */
@@ -45611,7 +45615,7 @@
 +	if (def_tbuffer_size == 0) {
 +		uint64_t memsize = 0;
 +		size_t l = sizeof(memsize);
-+		sysctlbyname("hw.memsize", &memsize, &l, NULL, 0);
++		kernel_sysctlbyname("hw.memsize", &memsize, &l, NULL, 0);
 +
 +		if (memsize < (256*1024*1024)) {
 +			def_tbuffer_size = DEFAULT_TRANSACTION_BUFFER_SIZE;
