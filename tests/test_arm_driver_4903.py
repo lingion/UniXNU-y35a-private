@@ -17,6 +17,22 @@ SPEC = importlib.util.spec_from_file_location("arm_driver_4903", ROOT / "scripts
 M = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(M)
 
+# Partial-lineage guard: drivers/ArmCpu, drivers/ArmDTPlatform and
+# upstream-refresh/ were never committed to this repository (see
+# docs/audit/2026-12-09-wheel-reinvention-and-rigor-audit.md). Tests that
+# read those artifacts skip explicitly while they are absent and re-arm
+# automatically once the sources are restored.
+ARM_DRIVER_SOURCES_PRESENT = (ROOT / "drivers/ArmCpu/ArmCpu.cpp").is_file() and (
+    ROOT / "drivers/ArmDTPlatform/ArmDTPlatform.cpp").is_file()
+IOSTORAGE_FAMILY_191_PRESENT = (
+    ROOT / "upstream-refresh/2026-11-15/sources/IOStorageFamily-191").is_dir()
+needs_arm_driver_sources = unittest.skipUnless(
+    ARM_DRIVER_SOURCES_PRESENT,
+    "drivers/ArmCpu and drivers/ArmDTPlatform sources not present in this lineage")
+needs_iostorage_family_191 = unittest.skipUnless(
+    IOSTORAGE_FAMILY_191_PRESENT,
+    "upstream-refresh/2026-11-15/sources/IOStorageFamily-191 not present in this lineage")
+
 
 def object_bytes(cpu=0x0100000C, kind=1, platform=2, minimum=0x0C0400):
     command = struct.pack("<6I", 0x32, 24, platform, minimum, 0, 0)
@@ -53,6 +69,7 @@ class Driver4903Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 M.validate_iostorage_family_source(source)
 
+    @needs_iostorage_family_191
     def test_qcom_sdcc_component_support_sources_are_io_storage_family_sources(self):
         support = M.component_support_sources(
             "QcomSdcc", ROOT / "upstream-refresh/2026-11-15/sources/IOStorageFamily-191")
@@ -96,6 +113,7 @@ class Driver4903Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             M.effective_configuration("#define ARM64_BOARD_CONFIG_T7001 1\n")
 
+    @needs_arm_driver_sources
     def test_armcpu_sgi_probe_uses_input_register_for_write_and_output_for_counter(self):
         with tempfile.TemporaryDirectory(prefix="armcpu-4903-sgi-patch-") as temp:
             root = Path(temp)
@@ -214,6 +232,8 @@ class Driver4903Tests(unittest.TestCase):
             escaped = str(header).replace(" ", "\\ ")
             self.assertEqual(M.audit_dependencies(f"out: {escaped}", root)[0]["sha256"], M.sha256(header))
 
+    @needs_arm_driver_sources
+    @needs_iostorage_family_191
     def test_qcom_sdcc_component_selects_only_its_own_source_patch_and_personality(self):
         self.assertEqual(M.component_patches("QcomSdcc"), [])
         self.assertEqual(M.component_defines("QcomSdcc"), [
@@ -233,6 +253,7 @@ class Driver4903Tests(unittest.TestCase):
              for name in M.IOSTORAGE_FAMILY_SOURCE_FILES])
         self.assertEqual(M.component_support_sources("ArmDTPlatform"), [])
 
+    @needs_arm_driver_sources
     def test_arm_components_stage_exact_existing_translation_unit_inputs(self):
         expected = {
             "ArmDTPlatform": ("ArmDTPlatform.cpp",),
