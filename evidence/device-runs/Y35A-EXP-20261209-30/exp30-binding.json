@@ -1,0 +1,37 @@
+{
+  "experiment_id": "Y35A-EXP-20261209-30",
+  "bound": true,
+  "native_run_id": 48345783934,
+  "native_head_sha": "925773a151084628125edb1b143ae980414aaa4b",
+  "native_artifact_id": 16309525159,
+  "native_artifact_digest": "sha256:97c08ec560c1da618423e1731eaba30c42fd565d9e399fe868121dcfbebef692",
+  "kernel_artifact_sha256": "32d099eacfb8eedc2f0b4fb717d9f3e9cf8a6a7fe923a035c897971e5bc7b7dd",
+  "build_provenance_sha256": "9ff157713afa187f0403d6fd410774a7787d30621eaaf81b0e3a33c3d0369d6c",
+  "package_run_id": 48355389425,
+  "package_head_sha": "925773a151084628125edb1b143ae980414aaa4b",
+  "package_artifact_id": 16309637737,
+  "package_artifact_digest": "sha256:0eb735fe70ea9581ff097f43979d8f84e05715ba82596581155350a735428809",
+  "package_manifest_sha256": "116c17e2ade0e3428547075c1ddf8175d6dcf3538aa0abfdd775f12a1d1d9e69",
+  "package_provenance_sha256": "4f8af05c59a5eaf47b253f50cd5c640f35f91ae0ef898c48ca2b5d10eb2e11b8",
+  "manifest": "ci/native-build-manifest.r208-fallback-v3.json",
+  "manifest_sha256": "0d00c59573869e151d05263c559b05ae6b03130c17f4a24ccca1f5d562b51640",
+  "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
+  "source_provenance_sha256": "804b7a4e437e35011cb74d30cb429d66092f382404433f5fcca68469920c950d",
+  "order35_patch": "patches/xnu/native-y35a-exp30-instrumentation-v1.patch",
+  "order35_sha256": "2ca1e726d9fd42abed79ec21ae7a396d79f3ab4dbc5dba5bc330549d734cad41",
+  "img": "/Volumes/Mobile/UniXNU-build/artifacts/48355389425/ramboot-unpacked/boot3.img",
+  "img_size": 56139776,
+  "img_sha": "5d6f7b7e3aba5771848583539c03399822b37c1678295a8e896659348e96bc51",
+  "kernel": "/Volumes/Mobile/UniXNU-build/artifacts/48355389425/ramboot-unpacked/kernel.macho",
+  "kernel_size": 12903848,
+  "kernel_sha": "eb1c6a3fe29ec73c94ba63a676636f34d875dc36da6c7a2a278c714a8dabd08c",
+  "kernel_prefix": "eb1c6a3fe29ec73c",
+  "baseline_allowed": [
+    "ba90a52316fa3131a98f9ff30e332b032d299668e7d9105e2f9e2b3c3a87c38c"
+  ],
+  "notes": {
+    "kernel_artifact_sha256": "SHA-256 of the kernel-artifact.json file itself from unixnu-kernel-48345783934 (same convention as exp-27/28/29 bindings); equals the ramboot package's native-kernel-artifact.json byte-for-byte.",
+    "manifest_sha256": "Pinned to the pin-head 925773a git blob, not the working tree: the branch head has since advanced to 0ab783b (exp-31 vendor entries appended at orders 36/37). Verified via git show 925773a:<path> | shasum -a 256.",
+    "baseline_allowed": "Single entry: the adjudicated exp-29 candidate page (69632 B) stored at evidence/device-runs/Y35A-EXP-20261208-29/captures/candidate-page.bin; exp30_boot.py sha-checks the stored page against this allowlist and requires the pre-boot device read to match it byte-for-byte."
+  }
+}
