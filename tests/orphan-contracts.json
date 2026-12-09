@@ -1,0 +1,219 @@
+{
+  "orphan_tests": {
+    "tests/ios12-prelink/test_ios12_prelink.py": {
+      "reason": "imports legacy_prelink from kits/XnuPrelink; the module never existed in any XnuPrelink branch history and kits/ is not version-controlled here",
+      "required_artifacts": [
+        "kits/XnuPrelink/legacy_prelink.py"
+      ]
+    },
+    "tests/test_kernel_build_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-args-physical-witness.patch",
+        "patches/xnu/native-bootargs-witness.patch",
+        "patches/xnu/native-entry-witness.patch",
+        "patches/xnu/native-fault-publish-witness.patch",
+        "patches/xnu/native-handoff-witness.patch",
+        "patches/xnu/native-header-adjust-witness.patch",
+        "patches/xnu/native-invalidation-loop-state.patch",
+        "patches/xnu/native-invalidation-setup-witness.patch",
+        "patches/xnu/native-invalidation-witness.patch",
+        "patches/xnu/native-mapping-witness.patch",
+        "patches/xnu/native-phase-c-enable.patch",
+        "patches/xnu/native-phase-c-entry-markers.patch",
+        "patches/xnu/native-phase-console-marker.patch",
+        "patches/xnu/native-phase-markers.patch",
+        "patches/xnu/native-pre-mmu-witness.patch",
+        "patches/xnu/native-stack-link-physical.patch",
+        "patches/xnu/native-stack-link-witness.patch",
+        "patches/xnu/native-startup-witness.patch"
+      ]
+    },
+    "tests/test_legacy_graft_emit_kaslr.py": {
+      "reason": "imports legacy_graft_emit from kits/XnuPrelink; the module never existed in any XnuPrelink branch history and kits/ is not version-controlled here",
+      "required_artifacts": [
+        "kits/XnuPrelink/legacy_graft_emit.py"
+      ]
+    },
+    "tests/test_low_vector_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-low-vector-v1.patch"
+      ]
+    },
+    "tests/test_r150b_readback_decoder.py": {
+      "reason": "module-level exec of an evidence device-sequence script that was never committed to git",
+      "required_artifacts": [
+        "evidence/y35a-20261102/boot3-20261106/phase-r150b-platform-fallback-root-20261115/device-sequence-r150b.py"
+      ]
+    },
+    "tests/test_r152_device_sequence_contract.py": {
+      "reason": "module-level exec of an evidence device-sequence script that was never committed to git",
+      "required_artifacts": [
+        "evidence/y35a-20261102/boot3-20261106/phase-r152-secure-root-global-fallback-20261115/device-sequence-r152.py"
+      ]
+    },
+    "tests/test_r68e7_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-r68e7-boundary-witness-v4.patch"
+      ]
+    },
+    "tests/test_r68e_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-fault-publish-witness.patch",
+        "patches/xnu/native-handoff-witness.patch",
+        "patches/xnu/native-header-adjust-witness.patch",
+        "patches/xnu/native-mapping-witness.patch",
+        "patches/xnu/native-pre-mmu-witness.patch",
+        "patches/xnu/native-r68e-boundary-witness.patch",
+        "patches/xnu/native-r68e-entry-path-witness.patch",
+        "patches/xnu/native-startup-witness.patch"
+      ]
+    },
+    "tests/test_y35a_amfi_slide_witness_r256_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-amfi-slide-witness-r256.patch"
+      ]
+    },
+    "tests/test_y35a_amfi_stage_witness_r255_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-amfi-stage-witness-r255.patch"
+      ]
+    },
+    "tests/test_y35a_amfi_syscall_errno_r154_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-amfi-syscall-errno-r154.patch",
+        "patches/xnu/native-y35a-platform-fallback-root-r150.patch"
+      ]
+    },
+    "tests/test_y35a_commpage_inner_cursor_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-commpage-inner-cursor-r140.patch"
+      ]
+    },
+    "tests/test_y35a_entry_retained_carrier_r261_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-entry-retained-carrier-r261.patch"
+      ]
+    },
+    "tests/test_y35a_iokit_cursor_r258_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-iokit-cursor-r258.patch"
+      ]
+    },
+    "tests/test_y35a_iokit_cursor_r259_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-iokit-cursor-r259-bss.patch"
+      ]
+    },
+    "tests/test_y35a_iomapper_platform_state_r149_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-iomapper-platform-state-r149.patch"
+      ]
+    },
+    "tests/test_y35a_iomapper_wait_cursor_r147_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-iomapper-wait-cursor-r147.patch",
+        "patches/xnu/native-y35a-mbuf-allocation-cursors-r146.patch"
+      ]
+    },
+    "tests/test_y35a_iomapper_wait_slot_separation_r148_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-iomapper-wait-cursor-r147.patch",
+        "patches/xnu/native-y35a-iomapper-wait-slot-separation-r148.patch"
+      ]
+    },
+    "tests/test_y35a_max_cpus_bootstrap_r141_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-max-cpus-bootstrap-r141.patch"
+      ]
+    },
+    "tests/test_y35a_mbuf_allocation_cursors_r146_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-mbuf-allocation-cursors-r146.patch",
+        "patches/xnu/native-y35a-mbuf-internal-cursors-r145.patch"
+      ]
+    },
+    "tests/test_y35a_mbuf_internal_cursors_r145_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-mbuf-internal-cursors-r145.patch",
+        "patches/xnu/native-y35a-mcache-mbinit-cursor-r144.patch"
+      ]
+    },
+    "tests/test_y35a_mcache_mbinit_cursor_r144_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-mcache-mbinit-cursor-r144.patch",
+        "patches/xnu/native-y35a-post-buffer-init-cursors-r143.patch",
+        "patches/xnu/native-y35a-post-fpx-vnode-cursor-r142.patch"
+      ]
+    },
+    "tests/test_y35a_platform_fallback_root_r150_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-platform-fallback-root-r150.patch"
+      ]
+    },
+    "tests/test_y35a_post_buffer_init_cursor_r143_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-post-buffer-init-cursors-r143.patch",
+        "patches/xnu/native-y35a-post-fpx-vnode-cursor-r142.patch"
+      ]
+    },
+    "tests/test_y35a_post_fpx_vnode_cursor_r142_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-post-fpx-vnode-cursor-r142.patch"
+      ]
+    },
+    "tests/test_y35a_prelinked_kmod_alias_r257_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-prelinked-kmod-alias-r257.patch"
+      ]
+    },
+    "tests/test_y35a_secure_root_global_platform_fallback_r152_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-platform-fallback-root-r150.patch",
+        "patches/xnu/native-y35a-secure-root-global-platform-fallback-r152.patch",
+        "patches/xnu/native-y35a-secure-root-platform-fallback-r151.patch"
+      ]
+    },
+    "tests/test_y35a_secure_root_platform_fallback_r151_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-platform-fallback-root-r150.patch",
+        "patches/xnu/native-y35a-secure-root-platform-fallback-r151.patch"
+      ]
+    },
+    "tests/test_y35a_shared_region_cursor_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-shared-region-cursor-r139.patch"
+      ]
+    },
+    "tests/test_y35a_tcp_fastopen_crypto_contract.py": {
+      "reason": "contract tests imported by the heartbeat state mirror (773bfda) reference patches that never existed in this repository's history; kept as-is, excluded from pytest collection until their lineage is restored or the contracts are formally retired",
+      "required_artifacts": [
+        "patches/xnu/native-y35a-tcp-fastopen-r138.patch"
+      ]
+    }
+  }
+}
