@@ -207,6 +207,72 @@ class ChainEditContract(unittest.TestCase):
         self.assertIn("MIT", shell_text_from_patch())
 
 
+class DigestLoadStoreAdaptationContract(unittest.TestCase):
+    """First-CI-compile adaptation (run 48357298701, 5 errors): hakios
+    mc_digests.c calls cc_load32_le / cc_store32_le / cc_load32_be /
+    cc_load64_be / cc_store64_be as value-style helpers that its newer
+    corecrypto provides; 4903 cc_priv.h only ships the statement-style
+    CC_LOAD32_LE(x, y) macro family. The vendored payload must bridge the
+    five names to those macros with static inline functions, inserted after
+    the ccdigest_final_64be extern, and touch nothing else."""
+
+    HELPER_NAMES = ("cc_load32_le", "cc_store32_le", "cc_load32_be",
+                    "cc_load64_be", "cc_store64_be")
+    BRIDGE_BLOCK = (
+        "\n"
+        "/* Y35A-EXP31 adaptation: 4903 cc_priv.h provides only the\n"
+        " * statement-style CC_LOAD/CC_STORE macro family; hakios targets a\n"
+        " * newer corecrypto with value-style cc_load/cc_store helpers.\n"
+        " * Bridge the five names used below onto the 4903 macros. */\n"
+        "static inline uint32_t cc_load32_le(const void *p)\n"
+        "{ uint32_t v; CC_LOAD32_LE(v, p); return v; }\n"
+        "static inline void cc_store32_le(uint32_t v, void *p)\n"
+        "{ CC_STORE32_LE(v, p); }\n"
+        "static inline uint32_t cc_load32_be(const void *p)\n"
+        "{ uint32_t v; CC_LOAD32_BE(v, p); return v; }\n"
+        "static inline uint64_t cc_load64_be(const void *p)\n"
+        "{ uint64_t v; CC_LOAD64_BE(v, p); return v; }\n"
+        "static inline void cc_store64_be(uint64_t v, void *p)\n"
+        "{ CC_STORE64_BE(v, p); }\n"
+    )
+
+    def _payload(self, rel: str) -> str:
+        lines = PATCH.read_text().split("\n")
+        out, inside = [], False
+        for l in lines:
+            if l.startswith("+++ b/"):
+                inside = l == f"+++ b/{rel}"
+                continue
+            if inside and l.startswith("+"):
+                out.append(l[1:])
+        return "\n".join(out)
+
+    def test_bridge_block_present_after_extern(self):
+        payload = self._payload("libkern/minicrypto/mc_digests.c")
+        extern = ("extern void ccdigest_final_64be(const struct ccdigest_info "
+                  "*di, ccdigest_ctx_t ctx, unsigned char *digest);")
+        self.assertIn(extern + "\n" + self.BRIDGE_BLOCK, payload,
+                      "bridge block must sit directly after the extern line")
+
+    def test_every_helper_bridges_to_a_4903_macro(self):
+        payload = self._payload("libkern/minicrypto/mc_digests.c")
+        for name in self.HELPER_NAMES:
+            macro = "CC_" + name[3:].upper()
+            self.assertRegex(payload,
+                             rf"static inline [^\n]*\b{name}\([^\n]*\)\n"
+                             rf"\{{[^}}]*{macro}\(",
+                             f"{name} must bridge to {macro}")
+
+    def test_red_control_missing_bridge_leaves_calls_undeclared(self):
+        payload = self._payload("libkern/minicrypto/mc_digests.c")
+        stripped = payload.replace(self.BRIDGE_BLOCK, "\n")
+        self.assertNotEqual(stripped, payload, "mutation anchor missing")
+        for name in self.HELPER_NAMES:
+            self.assertRegex(stripped, rf"\b{name}\(",
+                             "call sites must still exist without the bridge")
+            self.assertNotRegex(stripped, rf"static inline [^\n]*\b{name}\(")
+
+
 class ReDerivationContract(unittest.TestCase):
     """Byte-identical regeneration from pinned sources (CI clones both)."""
 

@@ -42,6 +42,30 @@ VENDOR_FILES = [
 ]
 SHELL_TARGET = "libkern/minicrypto/y35a_minicrypto_4903.c"
 
+# Recorded adaptation 1 (first CI compile, run 48357298701, 5 errors):
+# hakios mc_digests.c calls value-style cc_load/cc_store helpers from a
+# newer corecrypto; 4903 cc_priv.h only ships the statement-style
+# CC_LOAD/CC_STORE macro family. Bridge the five names used, nothing else.
+DIGEST_EXTERN_ANCHOR = (
+    "extern void ccdigest_final_64be(const struct ccdigest_info *di, "
+    "ccdigest_ctx_t ctx, unsigned char *digest);")
+DIGEST_BRIDGE_BLOCK = (
+    "\n"
+    "/* Y35A-EXP31 adaptation: 4903 cc_priv.h provides only the\n"
+    " * statement-style CC_LOAD/CC_STORE macro family; hakios targets a\n"
+    " * newer corecrypto with value-style cc_load/cc_store helpers.\n"
+    " * Bridge the five names used below onto the 4903 macros. */\n"
+    "static inline uint32_t cc_load32_le(const void *p)\n"
+    "{ uint32_t v; CC_LOAD32_LE(v, p); return v; }\n"
+    "static inline void cc_store32_le(uint32_t v, void *p)\n"
+    "{ CC_STORE32_LE(v, p); }\n"
+    "static inline uint32_t cc_load32_be(const void *p)\n"
+    "{ uint32_t v; CC_LOAD32_BE(v, p); return v; }\n"
+    "static inline uint64_t cc_load64_be(const void *p)\n"
+    "{ uint64_t v; CC_LOAD64_BE(v, p); return v; }\n"
+    "static inline void cc_store64_be(uint64_t v, void *p)\n"
+    "{ CC_STORE64_BE(v, p); }\n")
+
 # (anchor line verbatim, added lines, position)
 CONF_FILES_ANCHOR = "libkern/crypto/corecrypto_chacha20poly1305.c\toptional\tcrypto"
 CONF_FILES_ADD = [
@@ -81,7 +105,17 @@ def extract_sources(source: Path) -> dict:
             raise SystemExit(
                 f"cannot extract {src_rel} at pin {MINICRYPTO_SOURCE_COMMIT} "
                 f"from {source}: {result.stderr.decode(errors='replace')}")
-        out[dst_rel] = result.stdout
+        payload = result.stdout
+        if dst_rel == "libkern/minicrypto/mc_digests.c":
+            text = payload.decode("utf-8")
+            anchor = DIGEST_EXTERN_ANCHOR + "\n"
+            if text.count(anchor) != 1:
+                raise SystemExit(
+                    "mc_digests.c: ccdigest_final_64be extern anchor hits "
+                    f"{text.count(anchor)} (need exactly 1)")
+            text = text.replace(anchor, anchor + DIGEST_BRIDGE_BLOCK)
+            payload = text.encode("utf-8")
+        out[dst_rel] = payload
     out[SHELL_TARGET] = SHELL_TEMPLATE.read_bytes()
     return out
 
