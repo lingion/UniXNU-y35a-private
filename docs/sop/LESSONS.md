@@ -1915,3 +1915,13 @@
 - 修正动作：第一，建立 `scripts/y35a/decode_y35a_page.py` 统一读回解码，停止复制 `expNN_analyze.py`；第二，用真实 `git rev-parse HEAD` 重建 `REFERENCES.md`，修复 `run_y35a_prelink.py` 过期硬编码；第三，完成审计报告 `docs/audit/2026-12-09-wheel-reinvention-and-rigor-audit.md` 与 `exp-30` 设计 `docs/board/exp30-reference-and-design.md`，将清理 14 处汇编分号、定位 `50 kHz` 定时器风暴与接入完整加密（含 `MD5Init`）列为 `exp-30` 先决门禁。
 - 证据：`docs/audit/2026-12-09-wheel-reinvention-and-rigor-audit.md`、`docs/board/exp30-reference-and-design.md`、`REFERENCES.md`、`scripts/y35a/decode_y35a_page.py`。
 - 下一次触发：任何新建驱动或补丁、编写 CI 门禁、登记参考仓库提交哈希或新增实验解码脚本时。
+
+
+## 2026-12-10 exp-31 slice 2：HFS_COMPRESSION 裁剪臆断与链位口径漂移
+
+- 触发条件：为 vendored hfs-407.30.1 核心生成 order 37 补丁并接入 fallback-v3 链。
+- 漏检环节：第一，初版逐对象编译旗标把 HFS_COMPRESSION 一并关 0，但 guard 栈扫描证实 hfs_vfsutils.c:3753（check_for_dataless_file）与 hfs_vnops.c:5704（readdirattr UF_COMPRESSED 路径）无守卫触达 VTOCMP()/c_decmp/hfs_file_is_compressed，而这些只在 HFS_COMPRESSION 下存在（hfs_cnode.h:350），关 0 必编译失败；第二，设计稿写 minicrypto order 35 / HFS order 36，另一会话已把 exp-30 仪器槽补丁落在 order 35，照抄设计稿编号会撞链；第三，测试初版拿注释里的 IOService/hfs_std 字样与 213 行注释中的 vfs_mountroot() 当代码证据，产生三个假红。
+- 根因：裁剪宏凭"多关多省"直觉而非逐宏 guard 栈核对；链位凭设计文档记忆而非读现行 manifest；断言锚点未区分注释与代码、未匹配真实调用行。
+- 修正动作：HFS_COMPRESSION 保持 1（4903 decmpfs KPI 全在，decmpfs.c standard，零额外源码改动）；链位以现行 manifest 为准（minicrypto 36、HFS 37），vendor 脚本与测试注释同步改口径；注释剥离后再断言、顺序测试匹配 if (0 == (err = vfs_mountroot())) 真实调用行；链长变化波及的三个既有测试统一截取 order<=35 前像链段。
+- 证据：scripts/ci/vendor_hfs_core.py 模块注释、tests/test_y35a_hfs_vendor.py（16 用例）、tests/test_y35a_vendor_manifest_binding.py（6 用例）、git apply 链 0..35 + 36 + 37 顺序应用通过。
+- 下一次触发：任何 vendored 源码裁剪宏决定、向 patches 链追加新 order、或写源码文本断言时。

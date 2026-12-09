@@ -34,6 +34,12 @@
 | hakios-xnu-kernel | `/Users/lingion_k/unixnu-external-refs/hakios-xnu-kernel` | `e72c3edd61e1fde30a1588fabdfb6c00b97b861e` | `https://github.com/oosexgang/hakios-xnu-kernel`（MIT 与 APSL-2.0） | 洁净室内核加密提供者 `crypto/mc_provider.c`、`mc_digests.c`、`mc_aes.c`（1,667 行，覆盖 MD5、SHA1、SHA256、SHA384、SHA512、HMAC、DRBG、AES）、洁净室读写 APFS `fs/apfs/`、洁净室 AMFI `security/amfi/miniamfi.c` |
 | coreprime-ios | 仅远程只读研读（未克隆复制） | 2026-11-04 远端主分支 | `https://github.com/tadashiutau/coreprime-ios`（仓库未声明开源许可证，禁止直接复制源码，仅作硬件先验研究参考） | 同款 Qualcomm MSM8916 4 核 Cortex-A53 手机通过 lk2nd 与 microSD APFS 启动 iOS 16.5 至 SpringBoard；记录无 ARMv8 加密指令模拟、无 PSCI 时 APCS ACC 启核及 4K dyld 共享缓存签名重算等 MSM8916 关键经验 |
 
+## Vendored 源码归属（exp-31 入链切片）
+
+- minicrypto（order 36，`patches/xnu/native-y35a-minicrypto-v1.patch`）：来自 `hakios-xnu-kernel` commit `e72c3edd61e1fde30a1588fabdfb6c00b97b861e` 的 `crypto/mc_digests.c`、`crypto/mc_aes.c`、`crypto/minicrypto.h`，MIT 许可，vendored 文件原样保留版权头；4903 注册壳 `scripts/ci/templates/y35a_minicrypto_4903.c` 为本仓原创。
+- hfs core（order 37，`patches/xnu/native-y35a-hfs-root-v1.patch`）：来自 `apple-oss-distributions/hfs` commit `8739f992afd296878117b2ba93490e72c26d4b47` 的 `core/` 38 个 .c 与 30 个 .h 加 `hfs_encodings/hfs_encodings.h`，APSL-2.0，文件头自带 Apple 许可声明原样保留；唯一源码改动是 `hfs_iokit.h` 的闭源 AppleKeyStore include 换为本地类型桩 `y35a_aks_stub.h`；派生胶水 `y35a_hfs_glue.c` 注明基于 `hfs_iokit.cpp` start()。
+- 两个补丁均由 `scripts/ci/vendor_minicrypto.py` / `scripts/ci/vendor_hfs_core.py` 从上述 pin 可复现生成，`scripts/ci/verify_y35a_vendor_provenance.py` 在 CI 断言字节一致。
+
 ## 历史外置参考根说明
 
 旧索引根 `/Volumes/Mobile/unixnu-research/UniXNU-y35a/upstream-refresh/2026-11-11/sources/` 属于 2026-11-11 历史外置快照，曾因外置盘 I/O 错误暂停广域扫描。当前主线以本文件上列本地已核对提交为准；如需查阅 `linux-msm8916` 或 `lk2nd-msm8916-mainline`，必须单独核实精确路径及真实 `git rev-parse HEAD` 后再登记。
