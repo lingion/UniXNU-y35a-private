@@ -34,7 +34,7 @@
     {
       "path": "patches/arm-driver-4903/0004-armcpu-sgi-probe-constraints.patch",
       "scope": "ArmCpu source tree",
-      "sha256": "cbbcb0286f87220b75d447158464d5cdb6bb01d8b62cae0326536251da9fd287"
+      "sha256": "0896df12ba768d67fc45baed73eb2c0bbe7664bdca5ca8b70dcbe011dbe64de8"
     }
   ],
   "fallback_candidate": {
@@ -87,7 +87,7 @@
     }
   ],
   "source_provenance": "ci/native-source-provenance.r208-fallback-v2.json",
-  "source_provenance_sha256": "3cfcc009098eb9316f69675028f1ce8344b6e54babb46b3b2a51c2d47f0ea905",
+  "source_provenance_sha256": "b14818907e7dfe51320bcc647c2da888ed69d9f02f473b14a7d564bc30e7d348",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

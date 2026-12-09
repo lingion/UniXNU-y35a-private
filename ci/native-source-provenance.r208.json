@@ -15,7 +15,7 @@
   "external_driver_patches": [
     {"scope": "ArmDTPlatform source tree", "path": "patches/arm-driver-4903/0001-armdt-ownership.patch", "sha256": "9feb8f558124f4a76e9df92dbf78a7c94b48d6cf4895ce4717c4c16eae4914a2"},
     {"scope": "ArmCpu source tree", "path": "patches/arm-driver-4903/0002-armcpu-boot-only.patch", "sha256": "6e6a94546b6e3958928783513ed05f3a3e3d02ba2bcf337e2e4db53dfa6d90ca"},
-    {"scope": "ArmCpu source tree", "path": "patches/arm-driver-4903/0004-armcpu-sgi-probe-constraints.patch", "sha256": "cbbcb0286f87220b75d447158464d5cdb6bb01d8b62cae0326536251da9fd287"}
+    {"scope": "ArmCpu source tree", "path": "patches/arm-driver-4903/0004-armcpu-sgi-probe-constraints.patch", "sha256": "0896df12ba768d67fc45baed73eb2c0bbe7664bdca5ca8b70dcbe011dbe64de8"}
   ],
   "source_diff": null,
   "kernel_dependency_versions": {

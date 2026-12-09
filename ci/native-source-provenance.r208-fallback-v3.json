@@ -38,7 +38,7 @@
     {
       "path": "patches/arm-driver-4903/0004-armcpu-sgi-probe-constraints.patch",
       "scope": "ArmCpu source tree",
-      "sha256": "cbbcb0286f87220b75d447158464d5cdb6bb01d8b62cae0326536251da9fd287"
+      "sha256": "0896df12ba768d67fc45baed73eb2c0bbe7664bdca5ca8b70dcbe011dbe64de8"
     }
   ],
   "kernel_dependency_versions": {
@@ -247,7 +247,7 @@
       "order": 30,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-armcpu-gic-v1.patch",
-      "sha256": "b934df87dbcc4d6f1a3db2998fd0e173e87168db1be640e91a90dcd8bd18d773"
+      "sha256": "65be074ef72c650c0ff62755b7314249df64ea26ec8c3337f8bf7ce74db0a69b"
     },
     {
       "order": 31,

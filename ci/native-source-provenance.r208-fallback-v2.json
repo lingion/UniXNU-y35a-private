@@ -23,7 +23,7 @@
     {
       "path": "patches/arm-driver-4903/0004-armcpu-sgi-probe-constraints.patch",
       "scope": "ArmCpu source tree",
-      "sha256": "cbbcb0286f87220b75d447158464d5cdb6bb01d8b62cae0326536251da9fd287"
+      "sha256": "0896df12ba768d67fc45baed73eb2c0bbe7664bdca5ca8b70dcbe011dbe64de8"
     }
   ],
   "kernel_dependency_versions": {
