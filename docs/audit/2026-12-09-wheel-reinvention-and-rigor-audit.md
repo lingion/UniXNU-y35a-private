@@ -1,7 +1,7 @@
 # UniXNU Y35A 项目全面审计报告：重复造轮子、上游同步与工程严谨性
 
 审计日期：2026 年 12 月 9 日
-审计目标工作树：[unixnu-ci-package-worktree](file:///Users/lingion_k/unixnu-ci-package-worktree)（分支 `codex/unixnu-ci-package-v2`，HEAD `840b6a6`）
+审计目标工作树：[unixnu-ci-package-worktree](file:///Users/lingion_k/unixnu-ci-package-worktree)（分支 `codex/unixnu-ci-package-v2`，审计时 HEAD `840b6a6`）。同日夜间整改落地与复核记录见第四节（补记时 HEAD `1362654`）。
 只读对比基准：官方主仓 [unixnu-upstream-20261208](file:///Users/lingion_k/unixnu-upstream-20261208)、官方组织独立仓集合 `unixnu-upstream-20261209-org`、外部社区可复用参考 `unixnu-external-refs`、Apple 开源基线 [xnu-4903.270.47](file:///Users/lingion_k/exp25-scratch/xnu) 与 [hfs-407.30.1](file:///Users/lingion_k/unixnu-ref-hfs-407.30.1)。
 
 ## 一、官方上游与外部参考本地同步清单
@@ -83,3 +83,45 @@
 7. **14 个诊断探针补丁长期驻留内核并发生 20 处槽位碰撞**
    - 当前 35 个已合入补丁中，有 14 个是诊断探针或跟踪补丁，共写入 172 个不同的 `gPanicBase+0xF000` 物理槽位，其中 `0x33`、`0x34`、`0x37` 至 `0x3A`、`0x71`、`0x72`、`0x80`、`0x81`、`0x88` 至 `0x8D`、`0x8F`、`0x9A`、`0x9B`、`0x9F` 共 20 个槽位被 2 至 3 个不同补丁同时写入，热路径（`lck_mtx_sleep_deadline`、`rtclock_intr`、`ArmCpu::interrupt`）带有无条件 MMIO 写与 `dsb sy` 屏障。
    - [run_y35a_prelink.py](file:///Users/lingion_k/unixnu-ci-package-worktree/scripts/ci/run_y35a_prelink.py#L538) 曾硬编码过期的 `planner_revision` 字符串 `f876e3ee...` 而未绑定参数 `args.xnu_prelink_revision`（本次已修复）。
+
+## 四、2026-12-09 夜间整改落地与复核补记
+
+本节记录第三节各缺陷在本分支的实际处置终态。补记时 HEAD 为 `1362654`，全部提交均为本地提交，未推送；正式 CI 结论以推送后 GitHub Actions 真实 run 为准，本节所有测试数字均为本机离线实测。
+
+### 4.1 CI 测试绑定缺口收敛（对应第三节第 3 条）
+
+[unixnu-validation.yml](file:///Users/lingion_k/unixnu-ci-package-worktree/.github/workflows/unixnu-validation.yml#L96-L127) 的 pytest 绑定列表由原 7 个文件扩至 29 个（提交 `02c9d52` 绑定解码器、协作者提交 `90d18db` 绑定 minicrypto 契约、提交 `1362654` 扩绑 21 个）。筛选口径：只绑本机全绿且在 ubuntu-latest + Python 3.12 + 仅装 pytest 的环境可运行的文件；排除孤儿谱系（见 4.2）、依赖 lzss 或 kits 子模块的文件（归 package job 管辖）、依赖 macOS 路径行为的文件（见 4.4）；29 个文件引用的全部脚本与工件路径均已核实为 git 跟踪文件。新增两个 pinned 源 fetch 步骤（hakios `e72c3edd` 与 xnu `494ffe1c`，写入 MINICRYPTO_SOURCE / XNU_PINNED_SOURCE 环境变量）供 minicrypto 再推导契约使用。package job 的显式 unittest 21 文件列表保持不变（y35a-ci-package.yml:377）。
+
+本机实测：新 validation 29 文件列表 `python3 -m pytest -q`（按 workflow 同一列表）302 passed、70 skipped、228 subtests passed；全套（守卫后）4 failed、643 passed、75 skipped、358 subtests，4 个失败全部归因为本地环境性（见 4.4），CI 侧对应环境预期为绿。
+
+### 4.2 孤儿契约测试处置 ruling（对应第三节第 6 条目录杂乱谱系问题）
+
+全套 pytest 原有 30 个收集错误/失败源于 `773bfda` heartbeat state mirror 带入的另一谱系契约测试：其引用的 witness 补丁、evidence device-sequence 脚本与 `kits/XnuPrelink` legacy 模块在本仓全历史从未存在。处置（提交 `71e6e89`）：文件保留原样，不删不改，作为历史谱系记录；[tests/orphan-contracts.json](file:///Users/lingion_k/unixnu-ci-package-worktree/tests/orphan-contracts.json) 登记 30 条（26 个缺补丁文件 + 2 个 device-sequence 脚本 + 2 个 kits legacy 模块），每条列 required_artifacts；[tests/conftest.py](file:///Users/lingion_k/unixnu-ci-package-worktree/tests/conftest.py) 按工件存在性 collect_ignore——任一登记工件缺失即排除收集，全部工件恢复落盘即自动重新纳入，谱系恢复即契约重新设防。该守卫只影响 pytest 收集，package job 显式 unittest 列表不受影响。
+
+复核确认的实例：`test_r68e_contract.py` / `test_r68e7_contract.py` 显式点名运行仍红（12 failed、19 passed、1 skipped），失败形态为 `readback_native` 无 `entry_path_window_physical` / `r68e7_store_window_physical` 属性与 witness 补丁缺失——契约锁的是从未进入本仓的 r68e witness 谱系，脚本已沿本仓路线演进，二者脱节属谱系差异而非现行脚本缺陷。两文件均已登记孤儿，全套收集不再受其污染；若未来引入 r68e witness 谱系，须连同 `readback_native` 对应函数一并恢复，否则契约红是正确的。
+
+`test_arm_driver_4903.py` 采用用例粒度守卫（提交 `6cfd648`）：19 个纯离线用例保留设防，4 个依赖 `drivers/ArmCpu`、`drivers/ArmDTPlatform` 或 IOStorageFamily-191 源码目录的用例以 skipUnless 显式声明存在性前提，缺工件时 skip 并注明原因；本机 18 passed、6 skipped、12 subtests。
+
+### 4.3 combined_root_control 守卫修复与顶层 conclusion 一致性评估（对应第三节第 3、4 条）
+
+提交 `9e86123` 修复两处缺陷，均有真实红绿记录（RED 2 failed 5 passed 到 GREEN 7 passed 8 subtests）：
+
+1. `e5d5f51` 引入的断言自相矛盾：assertNotIn 的子串包含于 assertIn 要求的同一字符串，两断言永不能同过。修复为守卫式检查：先归一化 jq 排版（`==`/`|` 周边空白两可），剥离白名单 producer job-select 后以正则抓取任何残留的顶层聚合 conclusion 子句（独立行与内联两种形态均拒），并对守卫自身写了正反自测。
+2. 窗口锚点过期：两个 System-source resolver 已迁入 job 内部，旧终点锚（自身 job 名）位于窗口起点之前导致 ValueError。核实 `y35a-ios12-system-root-<run>` 由 package job 上传（y35a-ci-package.yml:1188）后，窗口终点改为下一 job 边界、合格 producer 均改为 package。
+
+顶层 conclusion 断言一致性复核：y35a-ci-package.yml 第 598、668、713、816、1299 行现存五处独立 `and .conclusion == "success"`，逐处核对 jq 上下文后确认全部作用于显式指定历史 run id 的跨 run 解析器（native build run、TF/APFS intermediate run、prelink run），其父 run 聚合 conclusion 是合法校验对象，与 e5d5f51 所禁的同 run 消费者场景（同 run 内父 run 尚在运行、聚合 conclusion 必为空）不同域。裁定：五处保留，守卫测试只约束同 run resolver 窗口，口径一致，无矛盾。
+
+### 4.4 全套剩余 4 个失败的本地环境性归因
+
+1. `test_uncomplzss.py` 2 个失败：本机未安装 lzss 解码依赖；package job 已装 hash-pinned lzss，该文件在 package CI 列表内，CI 侧预期绿。未绑入 validation（其环境仅装 pytest）。
+2. `test_y35a_data_apfs_seed.py::test_private_var_source_must_be_a_real_directory_inside_system_root` 与 `test_y35a_tf_apfs_image.py::test_main_offline_control_binds_arguments_by_name`：macOS `/var` 为指向 `/private/var` 的符号链接，Path.resolve 行为与 Linux 不同导致断言分叉；两文件归 package job 显式 unittest 列表，CI ubuntu 环境预期绿。未绑入 validation 以免把 macOS 专属行为差异误报为回归。
+
+### 4.5 TF/SD 启动主线缺口清单（设备写卡前置条件，全部本轮实物复核）
+
+1. **card-detect 恒真且无消费者**：[NativeSdcard.cpp:14](file:///Users/lingion_k/unixnu-ci-package-worktree/drivers/QcomSdcard/NativeSdcard.cpp#L14) `native_sdcard_card_detect_unbound = 1` 全仓（排除 .git）仅此一处赋值，无任何读取或翻转为 0 的路径；GPIO38 卡检测未绑定。名字自带 unbound 诚实标注，但 TF 路线要求的 card-detect 协议闭环尚未开始。
+2. **native_sdcard_gpt_ok 名实不符**：[NativeSdcard.cpp:154](file:///Users/lingion_k/unixnu-ci-package-worktree/drivers/QcomSdcard/NativeSdcard.cpp#L154) 在 `readSectors(0, 1, ...)` 成功后即置 1，未校验 LBA0 保护 MBR、GPT 头 `EFI PART` 签名、头 CRC 或分区表项——"gpt_ok" 实际语义是 "sector0_read_ok"。GPT/APFS 验证环节缺位，须补真实 GPT 解析校验或改名并另立 gpt 验证步骤。
+3. **TF 卷 UUID 与 eMMC 回退未绑定**：combined_root_control 契约锁定 `emmc_fallback_bound: False` 且 offline qualification 拒绝任何升级字段——离线包边界诚实，但 root selection 到物理卡的 UUID 绑定与 eMMC 回退路径的运行时闭环仍全部待做，属 exp-31 及后续 TF 主线工作，与执行契约"完成 sdhc2 协议、card-detect、GPT/APFS、root selection、回退路径和完整 artifact 闭包后才允许设备写卡"一致。
+
+### 4.6 整改期间提交清单（作者均为 lingion，未推送）
+
+`ece4934` exp-30 单变量拆分修订；`29e131a` TF manifest sha256 重绑核实保留；`02c9d52` 解码器 exp-30 槽位与 INCONCLUSIVE 契约（16 用例含 exp-29 真页对照）；`9e86123` combined_root_control 守卫修复；`71e6e89` 孤儿契约登记与收集守卫；`6cfd648` arm driver 存在性守卫；协作者 `690ed0d` minicrypto order 35 补丁与红绿契约、`90d18db` validation 接入与 pinned 源克隆、`c8ded79` exp-29 风暴根因静态分析；`1362654` validation 扩绑 21 文件。
