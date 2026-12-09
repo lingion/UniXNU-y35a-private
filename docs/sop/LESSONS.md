@@ -1935,3 +1935,13 @@
 - 修正动作：两处适配全部写进 vendor 生成器（禁手改补丁字节）：minicrypto 在 ccdigest_final_64be extern 后插入五个 static inline 桥（值风格转 CC_* 宏，语义逐字节等价）；hfs_journal.c 在 sys/sysctl.h include 后加 kernel_sysctlbyname extern 并把唯一调用点换名，参数逐位相同。新增 DigestLoadStoreAdaptationContract（3 用例）与 JournalSysctlAdaptationContract（3 用例）先红后绿，PinFidelityContract 扩为两处已记录编辑；重生成补丁、重绑双文件 sha 与 provenance 闭包（e71900efae7abbcf982f8a38d8cf4f5f8b1e778b40fc5b6405a30ab56696ab37），链 0..37 顺序应用通过。
 - 证据：build.log（工件 unixnu-native-build-48357298701）10 条 error 行去重后 6 个错误点；4903 cc_priv.h:76-190 宏族、kern_newsysctl.c:128/:1847；60 用例四套件绿；verify_y35a_vendor_provenance.py 双补丁字节一致。
 - 下一次触发：任何 vendored 外部源入链前，除 pin 保真外必须逐符号核对目标树头文件声明；首编译失败先取 logs/build.log 去重错误全集再动手。
+
+
+## 2026-12-10 exp-31 第二次编译：守卫内声明与 include 闭包的两处世代差
+
+- 触发条件：run 48368013658 第二次 CI 编译,minicrypto 与 hfs 各再暴露一类首编译未触达的错误(共 3 个错误点)。
+- 漏检环节：第一,hakios mc_aes.c 的 mc_aes_keyed 用 bool,但其 include 集在 4903 corecrypto 头下不拉入 stdbool.h,1 处 unknown type name;第二,hfs pin 的 hfs_readwrite.c 调 ubc_create_upl,4903 sys/ubc.h 只在 !XNU_KERNEL_PRIVATE 下声明(:135-137)且全树无该符号定义,KERNEL_PRIVATE 等价物是带显式 vm_tag 的 ubc_create_upl_kernel,2 处 implicit-function-declaration;第三个调用点在 #if CONFIG_PROTECT 内(裁剪旗标 =0)不参与编译。
+- 根因：与上一条同源——pin 保真不等于目标树可见;这次进一步暴露"声明存在但被预处理守卫裁掉"与"include 传递闭包在不同头文件世代下不同"两个亚型,逐符号核对必须连同守卫条件与 include 闭包一起核。
+- 修正动作：mc_aes.c 在 string.h include 后加 stdbool.h(内核先例 ubc_subr.c);hfs_readwrite.c 在首个 sys/ubc.h include 后加 KPI 名 shim 宏,把 ubc_create_upl 路由到 ubc_create_upl_kernel(…, VM_KERN_MEMORY_FILE)(内核先例 decmpfs.c:1501),两个编译调用点字节保持 pin 原样。新增 AesStdboolAdaptationContract(1 用例)与 ReadwriteUplAdaptationContract(3 用例含 pin 红控制)先红后绿;重生成、重绑 sha(549e429c…/bdff16f9…)与闭包(2a9f949e…),链 0..37 顺序应用通过。
+- 证据：build.log(工件 unixnu-native-build-48368013658)去重 3 错误点;4903 sys/ubc.h:135-137 守卫、ubc_subr.c:2404-2412 external 包装、decmpfs.c:1501 先例;四套件 64 passed,全量 721 passed(4 失败仍为既有环境问题)。
+- 下一次触发：vendored 源符号核对时,除声明存在外必须核对声明的预处理守卫在目标编译单元旗标下是否可见,以及类型依赖的 include 闭包。
