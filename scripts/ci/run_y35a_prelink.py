@@ -487,7 +487,8 @@ def extract_kernelcache(ipsw: Path, config_path: Path, work: Path) -> tuple[Path
 
 
 def audit_kernel_binding_closure(xnu_prelink: Path, kernel: Path, kernelcache: Path,
-                                 roots: list[str], slide: int = 0) -> dict:
+                                 roots: list[str], slide: int = 0,
+                                 planner_revision: str = "f876e3ee62e18fc06653dd75ed7dafcfb3950ac0") -> dict:
     """Inventory every unresolved/ambiguous kernel import before emitter stops at the first."""
     planner = load_prelink_planner(xnu_prelink)
     native_data = kernel.resolve(strict=True).read_bytes()
@@ -534,7 +535,7 @@ def audit_kernel_binding_closure(xnu_prelink: Path, kernel: Path, kernelcache: P
         selected_components.update(planned["components"])
         selected_components.update(planned.get("codeless_components", []))
     return {
-        "planner_revision": "f876e3ee62e18fc06653dd75ed7dafcfb3950ac0",
+        "planner_revision": planner_revision,
         "roots": list(roots),
         "slide": slide,
         "inventory_complete": planned is not None,
@@ -631,6 +632,7 @@ def run(args: argparse.Namespace) -> int:
                 "selected component placement failed; see component_layout in prelink-report.json")
         binding_closure = audit_kernel_binding_closure(
             tool_root, args.kernel, cache, roots, slide=slide,
+            planner_revision=args.xnu_prelink_revision,
         )
         report.update({
             "native_kernel": {
