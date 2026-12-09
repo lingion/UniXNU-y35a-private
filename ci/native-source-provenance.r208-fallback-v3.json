@@ -272,6 +272,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-corecrypto-digest-fallback-v1.patch",
       "sha256": "4ee48876d3e24e968edcd318bb725585530e90f9ba3c2218b23cffc6f052a1d9"
+    },
+    {
+      "order": 35,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-exp30-instrumentation-v1.patch",
+      "sha256": "2ca1e726d9fd42abed79ec21ae7a396d79f3ab4dbc5dba5bc330549d734cad41"
     }
   ],
   "schema": 1,

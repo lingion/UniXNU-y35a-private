@@ -457,6 +457,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-corecrypto-digest-fallback-v1.patch",
       "sha256": "4ee48876d3e24e968edcd318bb725585530e90f9ba3c2218b23cffc6f052a1d9"
+    },
+    {
+      "order": 35,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-exp30-instrumentation-v1.patch",
+      "sha256": "2ca1e726d9fd42abed79ec21ae7a396d79f3ab4dbc5dba5bc330549d734cad41"
     }
   ],
   "prelink_abi": {
@@ -470,7 +476,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "80fc91286feeae70aa414a435d38cc86577082ee3a45c003b8fa650e9a8a6927",
+  "source_provenance_sha256": "804b7a4e437e35011cb74d30cb429d66092f382404433f5fcca68469920c950d",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
