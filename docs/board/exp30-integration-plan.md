@@ -3,6 +3,8 @@
 编制：2026-12-09，只读设计代理。上游总纲见 [exp30-reference-and-design.md](exp30-reference-and-design.md)。
 本文所有行号均已在当日实际打开核对。禁止本地构建；全部编译验证走 GitHub Actions（GOAL CI-only 铁律）。
 
+> 2026-12-09 修订注：按总纲 §3.0 单变量拆分裁决，本文的 minicrypto + HFS 实施清单整体后移为 **exp-31**；exp-30 只做汇编语义恢复候选（15 处拆分已应用）。本文前置门禁相应改为「exp-30 已裁决且 50 kHz 定时器风暴已解释或已修复」。文中「exp-30」字样按此映射读作 exp-31，实施轮按其 run plan 重新编号绑定。
+
 ## 0. 关键新发现：hakios minicrypto 不是 4903 的直接可用件（修正总审计的表述）
 
 `hakios-xnu-kernel` 的目标是 Darwin 27（iOS 26 代）：`build.config.darwin27:8` 明写 IPSW `24B119 is Darwin 27.2`。

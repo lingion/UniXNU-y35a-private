@@ -29,25 +29,38 @@
 
 | 路线 | 核心做法 | 优点与风险 | 适用前提 |
 | --- | --- | --- | --- |
-| 路线一：留在当前分支增量推进 iOS 12.4.1 `exp-30` | 1. 修复 `native-y35a-armcpu-gic-v1.patch` 与 `0004` 的 14 处 `;` 内联汇编并排查 `50 kHz` 定时器风暴；2. 接入 `hakios` 洁净室 `minicrypto`（或 `build-corecrypto-14.py`）补全 `MD5Init` 等全部 `g_crypto_funcs`；3. 通过 `apple-oss-distributions/hfs-407.30.1/core/` 静态内建或更新版 `XnuPrelink` 挂入 HFSX `vfc_mountroot` | 与当前 `GOAL.md`、35 个补丁基线和现有 CI 管道连续兼容，能最快验证 `md0` 根挂载与 `/sbin/launchd` `execve`；缺点是仍需背负当前分支复杂的定制脚本与历史债务 | 不改变当前目标系统，可立即作为 `exp-30` 默认设计落地 |
+| 路线一：留在当前分支增量推进 iOS 12.4.1 `exp-30`（GOAL 契约已锁定本路线） | 1. 修复 `native-y35a-armcpu-gic-v1.patch` 与 `0004` 的 `;` 内联汇编（已完成：`a83aca7`，实测 15 处拆分 = gic-v1 14 + 0004 1，第 155/194/753 行由 33 号补丁接管）并排查 `50 kHz` 定时器风暴；2. 接入 `hakios` 洁净室 `minicrypto` 4903 适配壳（见 exp30-integration-plan.md §0–1）补全 `MD5Init` 等全部 `g_crypto_funcs`；3. 通过 `apple-oss-distributions/hfs-407.30.1/core/` 静态 `vfs_fsadd` 内建挂入 HFSX `vfc_mountroot` | 与当前 `GOAL.md`、补丁基线和现有 CI 管道连续兼容，能最快验证 `md0` 根挂载与 `/sbin/launchd` `execve`；缺点是仍需背负当前分支复杂的定制脚本与历史债务 | GOAL 会话契约已锁定沿本分支推进，无需再等待路线拍板 |
 | 路线二：对齐官方 `UniXNU` Format 2 设备仓 | 新建标准 `board.toml` 设备仓，使用官方 `0ae5817` 工具链与 `UniXNU-kenzo` 经验证的 `armcpu-gicv2.patch` 与 `NativeSdhciBlock.cpp`，将 35 个补丁精简至约 5 个板级补丁 | 彻底消除 26,700 行定制胶水脚本与子模块断链，自动同步官方修复；但需要重新处理 `pivot-ios12.md` 裁决并补充 MSM8916 用户态加密指令模拟与 4K 签名缓存 | 需用户明确批准从当前私有定制树迁移到官方 Format 2 架构 |
 | 路线三：参考或迁移至 `hakios-xnu-kernel` 路线 | 直接借鉴或采用 HakiOS 洁净室读写 APFS、minicrypto、miniamfi 与 `coreprime-ios` 已实机验证的 MSM8916 启动方案 | 已有同款 MSM8916 手机跑通 SpringBoard 的完整先验链路；缺点是内核与引导器技术栈完全替换，现有 29 轮工作需整体重构 | 需用户明确批准更换内核底座 |
 
-## 三、`exp-30` 单一假设设计（若沿路线一推进）
+## 三、`exp-30` 单一变量设计（2026-12-09 合并独立反证后的修订版）
 
-由于在没有消除 P0 级定时器和内联汇编缺陷前同时引入 HFSX 挂载会混淆变量，按 `GOAL.md` 单一变量原则建议将 `exp-30` 严格拆为两小步或明确先决门禁：
+本节为权威版本，合并了独立反证代理的 9 项有效发现（HIGH-1/2/3/4/5/6、MED-7/8/9；MED-10 已证伪：exp-29 run plan 实际存在于 `evidence/run-plans/Y35A-EXP-20261208-29-run-plan.md`）。初版把加密、汇编修复与 HFSX 挂载同时列为 exp-30 内容，违反 GOAL 单一变量原则，本版裁决如下。
 
-### `exp-30` 唯一假设与设计参数
+### 3.0 单变量拆分裁决
 
-- **前置代码卫生门禁（进入 `exp-30` 构建前必做）**：
-  1. 清理 `patches/xnu/native-y35a-armcpu-gic-v1.patch` 与 `patches/arm-driver-4903/0004-armcpu-sgi-probe-constraints.patch` 全部 14 处 `;` 内联汇编，并在 `LINKED-GATE` 加入反汇编验证。
-  2. 核查 `50,014` 次 `rtclock_intr` 风暴根因（确认 `GICv2` `PPI 19` 触发方式与 `rtclock_intr` 返回前重设 `CNTP_TVAL_EL0` 路径是否因 `DECREMENTER_MIN` 或未清挂起位导致连续重入）。
-- **核心单一假设（H-EXP30-HFSX）**：在保持 `ramdisk-hfs.raw`（42,991,616 B，HFSX）不变、并具备完整 `g_crypto_funcs`（含 `MD5Init`）的前提下，将 `apple-oss-distributions/hfs-407.30.1` 的 `core/`（通过 `vfs_fsadd` 注册 `VFS_TBLCANMOUNTROOT`）或等价 HFS prelink KEXT 编入镜像后，`vfs_mountroot()` 将对 `md0` 返回 `0`（不再返回 `ENODEV=19`），并推进至 `load_init_program("/sbin/launchd")`（槽位 `0x5E`）。
-- **控制变量**：保持 `boot3.img`、QCDT、内存窗口与 `ramdisk-hfs.raw` 不变；不再复用 per-experiment 复制粘贴的 `expNN_analyze.py`，统一调用 `scripts/y35a/decode_y35a_page.py --expect-kernel-prefix <16-hex>` 校验全槽位 `0x01..0xFF`、保留槽全零与 `19.2 MHz` 定时器频率。
-- **成功条件**：
-  1. `LINKED-GATE` 确认镜像中存在 HFS `vfs_fsadd` 符号与 `MD5Init` 有效后端且无 `;` 内联汇编遗留。
-  2. 唯一一次 RAM-only 上机回读中，保留槽严格为 0，`0x67=0x67`（`vfs_mountroot ok`）且 `0x68=0`，同时记录 `0x5C`（`bsdinit_task`）或 `0x5E`（`load_init_program`），且定时器中断频率处于正常范围（不高于 `5,000 Hz`）。
-- **失败条件与不可判定条件**：
-  - 失败：`0x68` 仍返回非零错误码（如 `ENODEV=19` 或 `EINVAL=22`），或命中 `KNUF` panic（如 `MD5Init` 空指针或 HFS 卷校验失败）。
-  - 不可判定：缺少新鲜 `baseline-page.bin` 与 `candidate-page.bin`，或 `0x10008` 前缀与本次内核 SHA-256 前 8 字节不匹配，或 `fastboot` 未在超时窗内返回导致无采集页。
-- **失败后下一离线动作**：立即保持 `device_run_allowed=false`，依据 `decode_y35a_page.py` 输出的 `0x68` 错误码与 `KNUF` 栈回溯，对比 `hfs-407.30.1` 的 `hfs_mount` 返回点与 `ramdisk-hfs.raw` 扇区格式，或改走 `XnuPrelink`（`34c8064`）官方预链接方案。
+- **exp-30 = 汇编语义恢复候选**：唯一处理变量是 15 处内联汇编分号修复（`a83aca7` 已应用，字节级重推导验证）。不加 minicrypto、不加 HFS、不动任何其他补丁。目的：(a) 证实修复后的屏障/EOI/SGI/计数器读指令真实生效；(b) 用同内核对照裁决 `50 kHz` 定时器风暴是否由分号截断（`isb`/`dsb sy` 丢失、`mrs cntvct_el0` 丢失）引起。
+- **exp-31 = HFSX 根挂载候选**：`exp30-integration-plan.md` 的 minicrypto 4903 适配 + HFS 静态编入整体后移为 exp-31 实施设计，其前置门禁改为「exp-30 已裁决且定时器风暴已解释或已修复」。exp-31 必须使用 HFS 专用源补丁（load `com.apple.filesystems.hfs`、精确匹配 `hfs` VFS 名、拒绝重复与非法 vfsops），不复用 APFS 专用 loader（`native-y35a-apfs-preroot-provider-v2.patch:56-57` 硬编码 `com.apple.filesystems.apfs`），并显式禁用 `y35a-apfs-root` boot 路径。
+- **Ruling**：若 exp-30 后风暴仍在，exp-31 前插入 exp-30b 定时器专项（GICv2 PPI 19 电平触发/挂起位清除路径），不得带未解释的 50 kHz 风暴进入挂载实验。
+
+### 3.1 exp-30 实验绑定（REFERENCE→DESIGN 契约字段）
+
+- **实验 ID**：`Y35A-EXP-20261209-30`；**parent**：`Y35A-EXP-20261208-29`（kernel `b255bce64ed01fefba76933afc9e26fb5d706ccc8086219ae4ab83b87f538b40`，源码 HEAD `27132c2752fd2b88848d8f9a62ac95e510da03e3`，run plan commit `6d25e3d`，verdict PASS-WITH-CAVEATS / ROOT_OR_SETCONF_PROGRESS）。
+- **唯一假设（H-EXP30-ASM）**：分号截断使 gic-v1 中 `isb`/`dsb sy` 屏障、EOI 后屏障与 `mrs cntvct_el0` 计数器读被静默丢弃；恢复这些指令后，等待窗内 `rtclock_intr` 频率从约 49,963.9 Hz 降至正常范围（≤5,000 Hz），或风暴依旧（则根因在 GICv2 触发配置/重设路径，转 exp-30b）。
+- **竞争假设**：H-A1 风暴由 `DECREMENTER_MIN=0xA` 高频重设引起（`rtclock.c:361-395`，与分号无关）；H-A2 风暴由 GICv2 PPI 19 电平触发未清挂起引起。三假设的判别证据 = 修复前后同窗口 `0x8E−0x88` 计数差与新增计数器读槽位。
+- **控制变量（冻结共同加载器与仪器）**：candidate 与 baseline 的 boot3.img 结构、QCDT、内存窗口、`ramdisk-hfs.raw`（42,991,616 B HFSX）、boot args（`-v serial=3 cpus=1 debug=0x8 rd=md0`）、全部探针补丁与槽位写入完全一致；唯一差异 = 15 处拆分后的汇编语句。baseline 直接复用 exp-29 已裁决捕捉页（allowlist 哈希 `14f10bf0...`/`1584628b...`/`315223cc...` 三选其一按 run plan），不重新上机采 baseline。
+- **正负对照定义**：正对照 = exp-29 已裁决页（旧指令语义，风暴存在，`0x8E−0x88=50014`）；负对照 = 候选页若前缀不匹配或仪器槽缺失则判 INCONCLUSIVE 而非失败。两页的可执行仪器必须逐槽位一致（LINKED-GATE 断言仪器写入点字节级相同）。
+- **provenance 完整绑定**（构建时由 CI 写全，禁止只写解压 kernelcache SHA）：IPSW 全量 size/SHA（`8a7f0750...`）、BuildManifest 身份与 kernelcache 成员、解压 cache bytes/SHA（`70e80388...`）、native manifest 三组 r208 JSON 的 SHA、全部补丁 SHA（含 `a83aca7` 后 0004=`0896df12...`、provenance=`d6ef567c...`）、XnuPrelink revision（`34c8064`）、native Actions run/artifact 身份、最终 kernel/boot3.img SHA。
+- **新增仪器槽位**（已实测全部补丁宏扫描零写入者，无碰撞；扫描口径 = `gPanicBase + 0xF000 + 8*slot` 槽域宏，排除 arminit-ladder 的 `Y35A_C_MARK`——它是 `0x859f0000 + mark` 身份窗口字节偏移，非槽索引，其 0x608..0x670 参数与本槽域无地址重叠；128 个槽索引参数中此 7 槽零命中，解码器亦无同址标签）：`0x61`=修复版 counter() 读回值低 32 位有效性标记、`0x62`=EOI 路径执行计数、`0x63`=SGI 发送路径执行计数、`0x64`=enableCPUTimeBase 调用值、`0x69`=等待窗第 2 秒 `rtclock_intr` 计数、`0x6A`=等待窗第 3 秒计数、`0x6B`=最后一次 `deadline_to_decrementer` 返回值。全返回路径覆盖：每条被修复语句所在函数的入口/返回都有既有或新增槽位，缺任一仪器槽的组合判 INCONCLUSIVE。
+- **解码器契约**：统一用 `scripts/y35a/decode_y35a_page.py --expect-kernel-prefix <16-hex>`；新槽位标签与负测试（stale prefix 拒绝、保留槽非零 exit 2、缺仪器槽 INCONCLUSIVE、`0x6F`/`0x70` 正确标签、timer 边界）由回归测试锁死；历史 `exp29_analyze.py` 不可变。
+- **运行规程（继承 exp-29 run plan 实测字段）**：恰好一次 RAM-only boot；usb_watch 240 s；boot 后等 27 s watchdog 窗；capture 180 s fastboot wait；最多 3 次 `oem y35a panic` + upload 间隔 10 s、要求 69,632 B；G0 = lk2nd-msm8916 / 0.5 / unlocked=yes / secure=no / efff9d92 / max-download-size ≥ 56,137,728；nonce 由 run plan 生成并写入页内校验；禁 flash/erase/GPT 写/RPMB/eFuse/relock/adb 数据写/二次 boot/同输入自动重试。
+- **成功**：保留槽全零、prefix 匹配、`0x61..0x64` 仪器齐全，且等待窗频率 ≤5,000 Hz（H-EXP30-ASM 成立）；或仪器齐全但风暴依旧（H-EXP30-ASM 证伪，H-A1/H-A2 存活，同样是有裁决价值的 PASS-WITH-CAVEATS）。
+- **失败**：KNUF panic、看门狗前仪器槽写入路径本身崩溃。
+- **INCONCLUSIVE**：无新鲜 candidate 页、prefix 不匹配、仪器槽缺失、fastboot 超时窗未返回。
+- **失败/不可判定后下一离线动作**：立即 `device_run_allowed=false`，进入 ADJUDICATION 或 LEARN，按 `0x69/0x6A/0x6B` 分层定位（vfs_fsadd 之前的失败归 loader/仪器层，注册与 mountroot 之间归选择层——本实验无 HFS，故所有失败均在 ASM/定时器层），不改写历史证据，不申请第二次同输入上机。
+
+### 3.2 后续 exp-31 的补充绑定要求（从反证继承，实施时写入其 run plan）
+
+- 冻结共同加载器后唯一处理变量 = HFS 提供者在精确依赖闭包 prelink/静态表中的存在性；treatment 与 control 的完整组件清单必须公布，任何额外组件差异显式分类后才可声称单变量（MED-7）。
+- 正对照必须证实 HFS 真实加载：恰好一个非 bogus `hfs` vfstable 条目、合法 vfsops、`VFC_VFSCANMOUNTROOT`、`hfs_init_zones` witness；personality-only 或零提供者结果判对照失败而非挂载实验（HIGH-3）。
+- 失败分层：`vfs_fsadd` 前 = prelink/loader 失败；注册与 mountroot 之间 = 注册/选择失败；之后才许解读为 HFS 挂载进展（HIGH-5）。LINKED-GATE 须查绑定、依赖闭包、指令保真与加载序几何。
