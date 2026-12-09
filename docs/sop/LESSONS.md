@@ -1904,3 +1904,14 @@
 - 修正动作：从 `exp-30` 起，解码器必须核对 `0x00..0xFF` 全部非零槽并修正 `0x6F`/`0x70` 标签；时间表述必须受限于 `0x88`/`0x8E` 实测差值；进入下一轮前通过 `LINKED-GATE` 核实目标根文件系统挂载提供者真实存在于镜像中。
 - 证据：`evidence/device-runs/Y35A-EXP-20261208-29/captures/candidate-page.bin`、`exp29_analyze.py:35`、`RESULT.md`、`48054339527/kernel.macho` `_vfstbllist`、裁决 `ba9e1152`。
 - 下一次触发：编写任何 `expNN_analyze.py`、`RESULT.md` 时间线分析及根挂载候选 `LINKED-GATE` 时。
+
+
+## 2026-12-09 全面审计：内联汇编遗漏、重复造轮子、假绿门禁与参考索引失真
+
+- 触发条件：项目推进至第 29 次上机（`ENODEV=19`）后停步清查重复造轮子、上游更新与工程严谨性。
+- 漏检环节：第一，虽然 `exp-27` 已发现 Apple Mach-O 汇编器吞分号漏洞并要求清理 `ArmCpu` 与 `GicV2` 中原有 `"..; .."` 语句，但已合入的 `native-y35a-armcpu-gic-v1.patch` 仍有 14 处及 `0004-armcpu-sgi-probe-constraints.patch` 第 9 行未清理；第二，`exp-29` 在 `1.0010 s` 内触发 `50,014` 次 `rtclock_intr`（约 `50 kHz`）未作根因排查；第三，加密回退仅覆盖 SHA-256 与 SHA-1，未检出 HFS 挂载依赖的 `MD5Init`；第四，`unixnu-validation.yml` 仅执行 74 个测试文件中的 5 个且 `y35a-ci-package.yml` 在打包时跳过了 `prelink-diagnostic`；第五，`REFERENCES.md` 长期存在 6 个仓库共用同一个假哈希的复制粘贴错误，且 `exp23..exp29` 连续复制了 4,258 行独立运行与解码脚本。
+- 根因：急于按单点症状打补丁与复制模板脚本，未对官方 `UniXNU` 上游更新与社区同架构实机方案（`UniXNU-kenzo`、`hakios-xnu-kernel`）做完整对齐检索，且缺少阻止伪造引脚与分号内联汇编的自动化门禁。
+- 影响：导致内核累计 35 个补丁（含 14 个诊断探针和 20 处槽位碰撞）、脚本与 CI 配置严重膨胀，并使不带 HFS/APFS 驱动的内核被打包上机后才暴露 `ENODEV (19)`。
+- 修正动作：第一，建立 `scripts/y35a/decode_y35a_page.py` 统一读回解码，停止复制 `expNN_analyze.py`；第二，用真实 `git rev-parse HEAD` 重建 `REFERENCES.md`，修复 `run_y35a_prelink.py` 过期硬编码；第三，完成审计报告 `docs/audit/2026-12-09-wheel-reinvention-and-rigor-audit.md` 与 `exp-30` 设计 `docs/board/exp30-reference-and-design.md`，将清理 14 处汇编分号、定位 `50 kHz` 定时器风暴与接入完整加密（含 `MD5Init`）列为 `exp-30` 先决门禁。
+- 证据：`docs/audit/2026-12-09-wheel-reinvention-and-rigor-audit.md`、`docs/board/exp30-reference-and-design.md`、`REFERENCES.md`、`scripts/y35a/decode_y35a_page.py`。
+- 下一次触发：任何新建驱动或补丁、编写 CI 门禁、登记参考仓库提交哈希或新增实验解码脚本时。
