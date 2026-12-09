@@ -503,6 +503,131 @@ class R208NativeKernelGateTests(unittest.TestCase):
                         kernel, provenance, driver_manifest, staged_source,
                         nm_symbols={"_native_sdcard_started", "_native_sdcard_ready"})
 
+    def _vendor_fixture(self, root: Path, *, minicrypto: bool, hfs: bool):
+        """Minimal provenance fixture carrying the two exp-31 vendor slices."""
+        kernel = root / "kernel.macho"
+        kernel.write_bytes(b"linked kernel fixture")
+        staged_source = root / "src"
+        staged_source.mkdir()
+        personality = staged_source / "iokit/KernelConfigTables.cpp"
+        personality.parent.mkdir(parents=True)
+        personality.write_text("NativeSdcard NativeSdcc\n")
+        diff_path = root / "inputs/staged-source-compatibility.diff"
+        diff_path.parent.mkdir()
+        diff_path.write_bytes(b"compat diff")
+        driver_manifest = root / "driver-manifest.json"
+        driver_manifest.write_text(json.dumps({"archive": {"sha256": "a" * 64}}))
+        driver_manifest_sha = hashlib.sha256(driver_manifest.read_bytes()).hexdigest()
+        cflags = ["-DXNU_Y35A_A53=1", "-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]
+        source_diff, applied = [], []
+        slices = []
+        if minicrypto:
+            slices.append(("36-native-y35a-minicrypto-v1.patch",
+                           "patches/xnu/native-y35a-minicrypto-v1.patch", "e" * 64))
+            cflags.append("-DXNU_NATIVE_MINICRYPTO=1")
+        if hfs:
+            slices.append(("37-native-y35a-hfs-root-v1.patch",
+                           "patches/xnu/native-y35a-hfs-root-v1.patch", "f" * 64))
+            cflags.append("-DXNU_NATIVE_HFS=1")
+        for staged_name, rel, sha in slices:
+            source_diff.append({"path": "/repo/" + rel, "sha256": sha})
+            applied.append({"path": str(root / "inputs" / staged_name), "sha256": sha})
+        provenance = root / "build-provenance.json"
+        provenance.write_text(json.dumps({
+            "run_root": str(root),
+            "status": "prepared",
+            "source_identity": {"commit": "494ffe1c29d37ca720c37328feb83069c9641b67"},
+            "build_profile": {"y35a_a53": True, "phase_a_amfi": False,
+                               "y35a_storage_fallback": False,
+                               "native_minicrypto": minicrypto,
+                               "native_hfs": hfs,
+                               "other_cflags": cflags},
+            "staged_inputs": {
+                "source_tree_after_compatibility_sha256": MODULE.tree_sha256(staged_source),
+                "source_compatibility_diff": {
+                    "sha256": hashlib.sha256(diff_path.read_bytes()).hexdigest(),
+                    "bytes": diff_path.stat().st_size,
+                },
+            },
+            "steps": [
+                {"name": "installhdrs", "status": "passed", "exit_code": 0},
+                {"name": "build", "status": "passed", "exit_code": 0},
+            ],
+            "kernel_artifact": {
+                "sha256": hashlib.sha256(kernel.read_bytes()).hexdigest(),
+                "bytes": kernel.stat().st_size,
+            },
+            "driver_integration": {
+                "status": "passed", "role": "tf-storage", "force_load": True,
+                "required_symbols": ["_native_sdcard_started", "_native_sdcard_ready"],
+                "missing_symbols": [],
+            },
+            "inputs": {
+                "source_diff": source_diff,
+                "driver_archives": [{"sha256": "a" * 64}],
+                "driver_manifest": {"sha256": driver_manifest_sha},
+            },
+            "staging": {"applied_patches": applied},
+        }))
+        return kernel, provenance, driver_manifest, staged_source
+
+    VENDOR_SYMBOLS = {"_native_sdcard_started", "_native_sdcard_ready",
+                      "_y35a_minicrypto_init", "_mc_md5_di",
+                      "_hfs_vfsops", "_y35a_hfs_register"}
+
+    def test_vendor_slices_require_activation_flags_and_linked_symbols(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            kernel, provenance, dm, src = self._vendor_fixture(
+                root, minicrypto=True, hfs=True)
+            with mock.patch.object(MODULE, "parse_macho", return_value={
+                "base": 0xfffffff007004000, "entry": 0xfffffff007004100,
+            }):
+                result = MODULE.verify(kernel, provenance, dm, src,
+                                       nm_symbols=set(self.VENDOR_SYMBOLS))
+            self.assertTrue(result["ok"])
+            # Negative control 1: HFS glue symbol absent from the link.
+            with mock.patch.object(MODULE, "parse_macho", return_value={
+                "base": 0xfffffff007004000, "entry": 0xfffffff007004100,
+            }):
+                with self.assertRaisesRegex(ValueError, "HFS root slice symbols"):
+                    MODULE.verify(kernel, provenance, dm, src,
+                                  nm_symbols=self.VENDOR_SYMBOLS - {"_y35a_hfs_register"})
+            # Negative control 2: minicrypto MD5 dispatch absent.
+            with mock.patch.object(MODULE, "parse_macho", return_value={
+                "base": 0xfffffff007004000, "entry": 0xfffffff007004100,
+            }):
+                with self.assertRaisesRegex(ValueError, "minicrypto slice symbols"):
+                    MODULE.verify(kernel, provenance, dm, src,
+                                  nm_symbols=self.VENDOR_SYMBOLS - {"_mc_md5_di"})
+            # Negative control 3: patch applied but activation flag off.
+            data = json.loads(provenance.read_text())
+            data["build_profile"]["native_hfs"] = False
+            data["build_profile"]["other_cflags"].remove("-DXNU_NATIVE_HFS=1")
+            provenance.write_text(json.dumps(data))
+            with mock.patch.object(MODULE, "parse_macho", return_value={
+                "base": 0xfffffff007004000, "entry": 0xfffffff007004100,
+            }):
+                with self.assertRaisesRegex(ValueError, "HFS root slice.*not enabled"):
+                    MODULE.verify(kernel, provenance, dm, src,
+                                  nm_symbols=set(self.VENDOR_SYMBOLS))
+
+    def test_vendor_activation_flag_without_patch_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            kernel, provenance, dm, src = self._vendor_fixture(
+                root, minicrypto=False, hfs=False)
+            data = json.loads(provenance.read_text())
+            data["build_profile"]["native_minicrypto"] = True
+            data["build_profile"]["other_cflags"].append("-DXNU_NATIVE_MINICRYPTO=1")
+            provenance.write_text(json.dumps(data))
+            with mock.patch.object(MODULE, "parse_macho", return_value={
+                "base": 0xfffffff007004000, "entry": 0xfffffff007004100,
+            }):
+                with self.assertRaisesRegex(ValueError, "minicrypto.*without.*patch"):
+                    MODULE.verify(kernel, provenance, dm, src,
+                                  nm_symbols=set(self.VENDOR_SYMBOLS))
+
     def test_fallback_patch_must_match_the_staged_applied_patch_digest(self):
         with tempfile.TemporaryDirectory() as temp:
             provenance = {

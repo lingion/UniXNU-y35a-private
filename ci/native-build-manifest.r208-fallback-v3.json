@@ -492,11 +492,11 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "400dcdedd8c74adb972abe7c05c2ab1f940f9fb38226c86154a35d31fd3a70a7",
+  "source_provenance_sha256": "5a1d8b9a46fab65564a82d47e29328dfab826438fa9a2ba69d5670bd5e7a6c54",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "b92311c63cc5b3bfd2ca992d8a236b08e4a976e036774697a533c5687ef30c4e"
+    "sha256": "b1d39933a03aca3ee812efa5e92257714662676f0c0376ed186c7f6cf1ca9cb4"
   },
   "apfs_preroot_provider": {
     "version": 2,

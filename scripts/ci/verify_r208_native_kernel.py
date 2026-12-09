@@ -263,6 +263,41 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
             or fallback_macro in build_profile.get("other_cflags", [])):
         raise ValueError("fallback build macro is enabled without the fallback-v3 source patch")
     applied_patches = provenance.get("staging", {}).get("applied_patches", [])
+    # exp-31 vendored slices: patch application and activation flag must
+    # agree in both directions (same discipline as the fallback-v3 macro).
+    vendor_slices = []
+    for label, relative, flag, profile_key, symbols in (
+        ("minicrypto", "patches/xnu/native-y35a-minicrypto-v1.patch",
+         "-DXNU_NATIVE_MINICRYPTO=1", "native_minicrypto",
+         {"_y35a_minicrypto_init", "_mc_md5_di"}),
+        ("HFS root", "patches/xnu/native-y35a-hfs-root-v1.patch",
+         "-DXNU_NATIVE_HFS=1", "native_hfs",
+         {"_hfs_vfsops", "_y35a_hfs_register"}),
+    ):
+        suffix = "/" + relative
+        declared = [item for item in provenance.get("inputs", {}).get("source_diff", [])
+                    if isinstance(item, dict)
+                    and str(item.get("path", "")).replace("\\", "/").endswith((relative, suffix))]
+        if len(declared) > 1:
+            raise ValueError(f"{label} slice patch is declared more than once")
+        present = False
+        if declared:
+            patch_sha = declared[0].get("sha256")
+            applied = [item for item in applied_patches
+                       if isinstance(item, dict)
+                       and staged_patch_matches(item.get("path", ""), relative)
+                       and item.get("sha256") == patch_sha]
+            if len(applied) != 1:
+                raise ValueError(f"{label} slice patch is not uniquely bound to staged applied patches")
+            present = True
+        enabled = (build_profile.get(profile_key) is True
+                   and flag in build_profile.get("other_cflags", []))
+        if present and not enabled:
+            raise ValueError(f"{label} slice patch is present but its activation flag is not enabled")
+        if enabled and not present:
+            raise ValueError(f"{label} slice activation flag is enabled without its source patch")
+        if present:
+            vendor_slices.append((label, symbols))
     prelink_relative = "patches/xnu/native-y35a-prelink-abi-v1.patch"
     prelink_suffix = "/" + prelink_relative
     prelink_patch = next((item for item in applied_patches
@@ -564,6 +599,11 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
             raise ValueError("final kernel is missing Data mount symbols: "
                              + ", ".join(missing_data_symbols))
         data_mount_symbols = sorted(required_data_symbols)
+    for label, symbols in vendor_slices:
+        missing_vendor = sorted(symbols - nm_symbols)
+        if missing_vendor:
+            raise ValueError(f"final kernel is missing {label} slice symbols: "
+                             + ", ".join(missing_vendor))
     if prelink_patch is not None:
         patch_sha = prelink_patch.get("sha256")
         if patch_sha != "558deb072e71a66501354e7d1bbfe1321e662ca081a12a0c0fe62cdc1eb69c41":
