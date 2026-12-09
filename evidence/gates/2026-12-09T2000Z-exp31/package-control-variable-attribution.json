@@ -1,0 +1,211 @@
+{
+  "schema_version": 1,
+  "title": "exp-31 vs exp-29 ramboot package control-variable byte-level attribution",
+  "exp31_package_run": 48383605424,
+  "exp31_native_run": 48378178888,
+  "exp31_head_sha": "0ab783b55443b05702ffe2a85c75cbd8fa3f8507",
+  "exp29_package_run": 48355389425,
+  "exp29_native_run": 48345783934,
+  "exp29_head_sha": "925773a",
+  "files_compared": 30,
+  "files_identical": 10,
+  "sha_table": [
+    {
+      "file": "SHA256SUMS",
+      "exp31_sha256": "81dbcd2a3da1f4b634216a676ed664093f5da95f50222a7e04240cd2cd26c64f",
+      "exp29_sha256": "1d798d3784233d1533daad353a7957416001d355b6baccdf323315622378ebba",
+      "identical": false
+    },
+    {
+      "file": "board.adt",
+      "exp31_sha256": "bc814d5e9c78b80606671c4e850cbdc222f1b613dd00a0fe97211c53cba767c4",
+      "exp29_sha256": "6fc25eadc188b48da8e01920b942856ad65073c35567aaeb0e019d19812114dd",
+      "identical": false
+    },
+    {
+      "file": "boot-args.bin",
+      "exp31_sha256": "06cd96e49d438a1e170ac61bdd077aa0251130f7df7c8c0c150700178bbd235e",
+      "exp29_sha256": "8f1c6cb706f7a78fcb426106e90bf9e342ef3634bb929783adc8fbdae1ba2d08",
+      "identical": false
+    },
+    {
+      "file": "boot3.img",
+      "exp31_sha256": "0241c8fe26bf283f95cf11e448810f6bec886d35e2c6f629be59417a0d6e973b",
+      "exp29_sha256": "5d6f7b7e3aba5771848583539c03399822b37c1678295a8e896659348e96bc51",
+      "identical": false
+    },
+    {
+      "file": "combined-trustcache.bin",
+      "exp31_sha256": "00729ce8d7f64cbcac06dd9ccf868862e1ff30a8eb7d09b5bd96d943eea93244",
+      "exp29_sha256": "00729ce8d7f64cbcac06dd9ccf868862e1ff30a8eb7d09b5bd96d943eea93244",
+      "identical": true
+    },
+    {
+      "file": "entry.S",
+      "exp31_sha256": "cefe4282d4c27a427e3384c7f5ef273864b5c7353fa005e84584ece5d8878e36",
+      "exp29_sha256": "8695c853e46690df93f3a3d05c0e31cad1379b70bfb6b9f23c2e10f37ad6542e",
+      "identical": false
+    },
+    {
+      "file": "entry.bin",
+      "exp31_sha256": "4967b13adfbd83c483e36a51b48cb7a2877e2b0b0d576d78e1fca6ef55be9062",
+      "exp29_sha256": "44a1f0df4e28433399cb9c0af0fe76db7d6691825aa038ba4c276c552319abc7",
+      "identical": false
+    },
+    {
+      "file": "firmware-inputs.json",
+      "exp31_sha256": "fab243bb1d5857243513026efe19a07f1ace5ed583fcb0d23ac8fb208b4db3aa",
+      "exp29_sha256": "fab243bb1d5857243513026efe19a07f1ace5ed583fcb0d23ac8fb208b4db3aa",
+      "identical": true
+    },
+    {
+      "file": "kernel-packed.macho",
+      "exp31_sha256": "787732273eaf8d99a3becd1163d489f30f3ffbfa966861c66f29cec1db97ad96",
+      "exp29_sha256": "eb1c6a3fe29ec73c94ba63a676636f34d875dc36da6c7a2a278c714a8dabd08c",
+      "identical": false
+    },
+    {
+      "file": "kernel.macho",
+      "exp31_sha256": "787732273eaf8d99a3becd1163d489f30f3ffbfa966861c66f29cec1db97ad96",
+      "exp29_sha256": "eb1c6a3fe29ec73c94ba63a676636f34d875dc36da6c7a2a278c714a8dabd08c",
+      "identical": false
+    },
+    {
+      "file": "native-build-plan.json",
+      "exp31_sha256": "11b445b1b51cee23133639f7a8d2aef3a8e1e3b8ae4d259c4c973b6f84ff03df",
+      "exp29_sha256": "829925412db719a55f66afb942dc1ab34998d13d0976f1c9d569699c3ed29940",
+      "identical": false
+    },
+    {
+      "file": "native-build-provenance.json",
+      "exp31_sha256": "e020e18ce0e95fcc447f3e0c4d5700c1167ad4290caff22de217da2d30485258",
+      "exp29_sha256": "9ff157713afa187f0403d6fd410774a7787d30621eaaf81b0e3a33c3d0369d6c",
+      "identical": false
+    },
+    {
+      "file": "native-kernel-artifact.json",
+      "exp31_sha256": "9a6c6788f12f5795b471d28c6281440c2b2d593729b5af71a3c0ca94460a6516",
+      "exp29_sha256": "32d099eacfb8eedc2f0b4fb717d9f3e9cf8a6a7fe923a035c897971e5bc7b7dd",
+      "identical": false
+    },
+    {
+      "file": "package-manifest.json",
+      "exp31_sha256": "60c3fb5882b0cdd367ac4ac2b3c535f20af0e56dd156f08831122ab8466272e3",
+      "exp29_sha256": "116c17e2ade0e3428547075c1ddf8175d6dcf3538aa0abfdd775f12a1d1d9e69",
+      "identical": false
+    },
+    {
+      "file": "package-provenance.json",
+      "exp31_sha256": "a70e451708d70edda715cfb6c0cd84a119e44ad92784a3f3eebbda9df9ece9b8",
+      "exp29_sha256": "4f8af05c59a5eaf47b253f50cd5c640f35f91ae0ef898c48ca2b5d10eb2e11b8",
+      "identical": false
+    },
+    {
+      "file": "package-toolchain-manifest.json",
+      "exp31_sha256": "acaf5c2b5b0a9e87505a12caf3b45a12a2330cec368bafdd277816b4d5b16db9",
+      "exp29_sha256": "acaf5c2b5b0a9e87505a12caf3b45a12a2330cec368bafdd277816b4d5b16db9",
+      "identical": true
+    },
+    {
+      "file": "ramdisk-hfs.raw",
+      "exp31_sha256": "736bb2a191892db81319b0a96d33ee40eacd1c1726d494eae6f5491e2c238dd5",
+      "exp29_sha256": "1fc72acaa98faec2b2af84f31956f4fdbe75c17f253daff4a3b194f481046cc3",
+      "identical": false
+    },
+    {
+      "file": "ramdisk-second.bin",
+      "exp31_sha256": "736bb2a191892db81319b0a96d33ee40eacd1c1726d494eae6f5491e2c238dd5",
+      "exp29_sha256": "1fc72acaa98faec2b2af84f31956f4fdbe75c17f253daff4a3b194f481046cc3",
+      "identical": false
+    },
+    {
+      "file": "restore-trustcache.bin",
+      "exp31_sha256": "099a621d60e0333eef68d11c2820f99aea0e0e3674d1873d7a52193877a44ba0",
+      "exp29_sha256": "099a621d60e0333eef68d11c2820f99aea0e0e3674d1873d7a52193877a44ba0",
+      "identical": true
+    },
+    {
+      "file": "restore-trustcache.im4p",
+      "exp31_sha256": "695f912e494cbfe15fab46d424e7c7e3711b32bc1794d8d6d4e4503787ec7f6e",
+      "exp29_sha256": "695f912e494cbfe15fab46d424e7c7e3711b32bc1794d8d6d4e4503787ec7f6e",
+      "identical": true
+    },
+    {
+      "file": "root-tree.metadata.json",
+      "exp31_sha256": "6ca8fee0bec9961942a99c6e5405f955c6f4c983f1232f1a64869f8a51824a58",
+      "exp29_sha256": "7bf57d9c8547e3f902f6417d98589a971bce763c1c2de02d15ac8c949022d569",
+      "identical": false
+    },
+    {
+      "file": "root-tree.tar",
+      "exp31_sha256": "c6f5f2b6712bf57226c8325d16095f2dc6e43ff89234c8618443529739dfc629",
+      "exp29_sha256": "49d175b7d2ffccf0acd659781d1c217980e360d3be575d4ec31b3c482af1b0d4",
+      "identical": false
+    },
+    {
+      "file": "rootfs-closure.json",
+      "exp31_sha256": "96d00b29e3706d46495901965a8dd75ee484e3b46e94bfc0977662b36338541e",
+      "exp29_sha256": "a8032336c285d4b310a60611351c0016269cf7627768a2874161e08f938649fc",
+      "identical": false
+    },
+    {
+      "file": "static-trustcache.bin",
+      "exp31_sha256": "038e52dde819694d731ae7a3d86be394f936df64743d255a867b8c7ee3d3eb0b",
+      "exp29_sha256": "038e52dde819694d731ae7a3d86be394f936df64743d255a867b8c7ee3d3eb0b",
+      "identical": true
+    },
+    {
+      "file": "static-trustcache.im4p",
+      "exp31_sha256": "06836b6f7d83ee3a4300580e2790581c38dc466521b52dbd8a21727c82535216",
+      "exp29_sha256": "06836b6f7d83ee3a4300580e2790581c38dc466521b52dbd8a21727c82535216",
+      "identical": true
+    },
+    {
+      "file": "system-root-source.json",
+      "exp31_sha256": "43be2ee2cd8e048c8d500f9a0fbeb00d626088ab5773ff7a9709e1575aea0cab",
+      "exp29_sha256": "96b857f959235285a5e5f290bad7e803a5bd2db403787f4532f0af01f544f23a",
+      "identical": false
+    },
+    {
+      "file": "trustcache-coverage.json",
+      "exp31_sha256": "118224c836131c9bd7e072d7dd03a0c20e42874e95dd33202b309a4c4f61f4f4",
+      "exp29_sha256": "118224c836131c9bd7e072d7dd03a0c20e42874e95dd33202b309a4c4f61f4f4",
+      "identical": true
+    },
+    {
+      "file": "trustcache.bin",
+      "exp31_sha256": "00729ce8d7f64cbcac06dd9ccf868862e1ff30a8eb7d09b5bd96d943eea93244",
+      "exp29_sha256": "00729ce8d7f64cbcac06dd9ccf868862e1ff30a8eb7d09b5bd96d943eea93244",
+      "identical": true
+    },
+    {
+      "file": "y35a.qcdt",
+      "exp31_sha256": "25c4a5fb32ae7b6f7d449c593baf15e358adec3258b0e6a102cd50d6c2c942fc",
+      "exp29_sha256": "25c4a5fb32ae7b6f7d449c593baf15e358adec3258b0e6a102cd50d6c2c942fc",
+      "identical": true
+    },
+    {
+      "file": "y35a.qcdt.json",
+      "exp31_sha256": "80f204ba61a45d2935c08250c7e9f0bcbd58f88cdc18714dbbd66fc7968a182e",
+      "exp29_sha256": "123eb36e664f68b6f8a7cdf8bb9c86808984759bbc2afed213303e511dad08bd",
+      "identical": false
+    }
+  ],
+  "attribution": {
+    "kernel.macho / kernel-packed.macho": "intended single variable: exp-31 vendored minicrypto+HFS; size 13418608 vs 12903848 (+514760 B); LINKED-GATE passed in native run 48378178888",
+    "entry.S / entry.bin / boot3.img": "derived from kernel: segment_table file sizes grow with kernel segments (e.g. __TEXT 851968 vs 802816); all RAM/scratch addresses shift by uniform +0x80000 (page-rounded kernel delta); zero-loop size 0xd60000 vs 0xce0000 (+0x80000); boot cookie at report page 0x859f0008 is kernel sha256 first 8 bytes little-endian (package_native.py:124), 0x998daf3e27327778 vs 0x3cc79ee23f6a1ceb; entry.S 4245 vs 4243 B = two address literals widened one hex digit (0xa0ce4000 -> 0xa0d64000)",
+    "boot-args.bin": "exactly 2 differing byte positions (34, 98); command line strings byte-identical (-v serial=3 cpus=1 debug=0x8 rd=md0); u64@32 0xa3678000 vs 0xa35f8000 and u64@96 0xfffffff007d65000 vs 0xfffffff007ce5000, both +0x80000 address fields derived from kernel size",
+    "board.adt": "66 differing bytes in 3 clusters: chosen/random-seed 64 B (os.urandom(64) per build, package_native.py:369, make_adt.py contract 64 supplied entropy bytes); memory-map RAMDisk address byte 0xa0d6c000 vs 0xa0ce4000 and TrustCache address byte 0xa366c000 vs 0xa35ec000, both +0x80000 kernel-derived sidecar placement; sizes identical (0x29000 / 0xa166)",
+    "ramdisk-hfs.raw (identical file copied as ramdisk-second.bin)": "42991616 B both; exactly 6 differing 64K chunks, all attributed: (1) MDB at 0x400: createDate/modifyDate/backupDate 0xe73f5ab6/0xe73f5ab9 vs 0xe73f3a5e/0xe73f3a60 (HFS 1904-epoch local time = build wall clock 2026-12-09 19:21 vs 17:03 UTC) + finderInfo[0:8] 8 B random Finder directory CNID pair stamped by newfs_hfs at format time (hfs_format.h:700); (2) backup MDB at 0x28ffc00 mirrors the same 14 B; (3) catalog B-tree nodes at 0x3d0000/0x3e0000: 1163 differing bytes, 1146 inside per-record createDate/contentModDate/backupDate u32 fields (0xe73fxxxx HFS dates / 0x6b19xxxx unix access dates), remaining 17 B are UTF-16BE filename digits of auto-created .fseventsd event-log files (0000000008ee9f5c/5d vs 0000000008eea9a1/a2) and their parent-thread record; (4) .fseventsd/fseventsd-uuid file content 36-char UUID regenerated per volume mount (80438FE7-... vs 109096EA-...); (5) two gzip-wrapped HFS compression resource forks (3SLD decmpfs at 0x23c5000, 1SLD .fseventsd header at 0x23c6000) whose 8666/58-byte members differ only where they encode the same per-build fseventsd filenames/dates; no payload file content differs",
+    "root-tree.tar": "114 members both, name set identical; metadata diff = mtime only on all 114 (stager rebuilds tree each run, stage-ios12-root.py docstring: output tree rebuilt from scratch); content diff = exactly 2 files: rootfs.cpio.gz and CLOSURE.json",
+    "root-tree.tar::rootfs.cpio.gz": "gzip header mtime=0 both (gzip -9n); decompressed cpio 29630976 B both, 110 newc entries, name order and file sizes identical, all file contents byte-identical; exactly 110 differing bytes = devminor field of every entry, uniform (1,4) vs (1,8): st_dev of the freshly created scratch filesystem on the CI runner, stamped by cpio -o --format=newc (stage-ios12-root.py:286); zero diffs outside devmaj/devmin fields",
+    "CLOSURE.json / rootfs-closure.json": "58 differing leaves each, all entries/*/origin absolute paths containing the per-run mktemp suffix (y35a-package-th4ofcvw vs y35a-package-huo5emva); zero non-origin diffs",
+    "root-tree.metadata.json": "122 differing leaves = archive_sha256 (consequence of tar mtime drift) + 121 entries/*/mtime_ns; content hashes unchanged",
+    "y35a.qcdt.json": "only dtc_sha256 differs (e70a88b8... vs 37cd825c...): sha256 of the locally compiled dtc BINARY (build_y35a_qcdt.py:74), built from pinned dtc revision 2d10aa2afe35527728db30b35ec491ecb6959e5c on each runner; compiler output is not bit-reproducible across runner images. dtb_sha256 identical 673f352f..., qcdt_sha256 identical 25c4a5fb..., y35a.qcdt binary byte-identical: the derived artifact is deterministic, only the tool fingerprint moved",
+    "system-root-source.json / native-*.json / package-*.json / SHA256SUMS": "provenance fields (run ids, head sha, artifact ids, digests) and hash tables of the above; expected",
+    "identical set (10)": "combined-trustcache.bin, firmware-inputs.json, package-toolchain-manifest.json, restore-trustcache.bin/.im4p, static-trustcache.bin/.im4p, trustcache-coverage.json, trustcache.bin, y35a.qcdt"
+  },
+  "conclusion": "single-variable control satisfied: besides the intended kernel change and its mechanical address/size derivations, every remaining diff is build-environment non-determinism already present between any two runs (wall-clock timestamps, per-run temp paths, runner scratch dev id, per-format Finder CNIDs, fseventsd UUID/names, os.urandom boot entropy, dtc binary fingerprint). No payload/control drift found. LINKED-GATE passed; package static_container_checks passed; device_run_allowed=false everywhere.",
+  "verification_method": "python3 -I byte-level comparison of all 30 files; newc cpio walker verifying all 110 diffs inside devmaj/devmin; HFS date-word classification covering 1146/1163 catalog diff bytes with remaining 17 attributed to fseventsd UTF-16BE filename digits; tar member metadata/content walk; JSON leaf diff",
+  "recorded_utc": "2026-12-09T20:03:52Z"
+}
