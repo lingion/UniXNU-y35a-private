@@ -1945,3 +1945,13 @@
 - 修正动作：mc_aes.c 在 string.h include 后加 stdbool.h(内核先例 ubc_subr.c);hfs_readwrite.c 在首个 sys/ubc.h include 后加 KPI 名 shim 宏,把 ubc_create_upl 路由到 ubc_create_upl_kernel(…, VM_KERN_MEMORY_FILE)(内核先例 decmpfs.c:1501),两个编译调用点字节保持 pin 原样。新增 AesStdboolAdaptationContract(1 用例)与 ReadwriteUplAdaptationContract(3 用例含 pin 红控制)先红后绿;重生成、重绑 sha(549e429c…/bdff16f9…)与闭包(2a9f949e…),链 0..37 顺序应用通过。
 - 证据：build.log(工件 unixnu-native-build-48368013658)去重 3 错误点;4903 sys/ubc.h:135-137 守卫、ubc_subr.c:2404-2412 external 包装、decmpfs.c:1501 先例;四套件 64 passed,全量 721 passed(4 失败仍为既有环境问题)。
 - 下一次触发：vendored 源符号核对时,除声明存在外必须核对声明的预处理守卫在目标编译单元旗标下是否可见,以及类型依赖的 include 闭包。
+
+
+## 2026-12-10 exp-31 第三次编译:注册壳对象与函数同名冲突
+
+- 触发条件:run 48374909901 第三次 CI 编译,mc_digests.o 与 mc_aes.o 均已过(前两轮适配成立),bsd 段全部编译到 LDFILELIST,仅剩注册壳 1 处错误。
+- 漏检环节:本仓原创注册壳 y35a_minicrypto_4903.c 把 XTS crypt 函数与 ccmode_xts 描述符对象都命名为 y35a_mc_refused_xts,C 语言对象与函数共用一个命名空间,redefinition as different kind of symbol,且 47 字段表的两个 xts 槽拿到的是函数指针而非描述符指针(2 处 incompatible-pointer-types 警告)。
+- 根因:壳模板手写时未做对象/函数名集合交叉检查;既有契约锁了字段表、拒绝桩返回值与守卫,唯独没锁命名空间唯一性。
+- 修正动作:描述符更名 y35a_mc_refused_xts_mode,crypt 函数与 .xts 槽保持原名,表槽改绑 &y35a_mc_refused_xts_mode;新增 ShellNamespaceContract 两用例(全壳对象函数名集合交集必须为空 + xts 更名与表绑定断言)先红后绿;全壳扫描确认仅此一处冲突(8 对象 39 函数)。
+- 证据:build.log(工件 unixnu-native-build-48374909901)唯一 error 行;重生成 minicrypto sha 85804045fa59…,闭包 e3a9a7dc70d2…;四套件 66 passed。
+- 下一次触发:任何手写 C 注册壳/描述符表时,对象与函数名集合交集检查纳入契约测试。

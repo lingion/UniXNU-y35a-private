@@ -165,7 +165,7 @@ y35a_mc_refused_xts(const ccxts_ctx *ctx __unused, ccxts_tweak *tweak,
 	return tweak;
 }
 
-static const struct ccmode_xts y35a_mc_refused_xts = {
+static const struct ccmode_xts y35a_mc_refused_xts_mode = {
 	.size = Y35A_MC_REFUSED_CTX_SIZE,
 	.tweak_size = Y35A_MC_REFUSED_CTX_SIZE,
 	.block_size = CCAES_BLOCK_SIZE,
@@ -414,8 +414,8 @@ SECURITY_READ_ONLY_LATE(static struct crypto_functions) y35a_mc_funcs = {
 	.ccaes_cbc_encrypt = &mc_aes_cbc_encrypt,
 	.ccaes_cbc_decrypt = &mc_aes_cbc_decrypt,
 	.ccaes_ctr_crypt = &mc_aes_ctr_crypt,
-	.ccaes_xts_encrypt = &y35a_mc_refused_xts,
-	.ccaes_xts_decrypt = &y35a_mc_refused_xts,
+	.ccaes_xts_encrypt = &y35a_mc_refused_xts_mode,
+	.ccaes_xts_decrypt = &y35a_mc_refused_xts_mode,
 	.ccaes_gcm_encrypt = &y35a_mc_refused_gcm_encrypt,
 	.ccaes_gcm_decrypt = &y35a_mc_refused_gcm_decrypt,
 

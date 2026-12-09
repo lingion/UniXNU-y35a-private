@@ -472,7 +472,7 @@
       "order": 36,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-minicrypto-v1.patch",
-      "sha256": "549e429ce511df122870459457bce36cc7e7a721663c6dfd718003a4969259f3"
+      "sha256": "85804045fa59a73d42c3a93ffaa63c5dd77318a50b8ef5f4512bd770894eab01"
     },
     {
       "order": 37,
@@ -492,7 +492,7 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "2a9f949e73a9a0b5a2283cb6c8e3b7f06d73dab1774aaf004c2711de1a9c925f",
+  "source_provenance_sha256": "e3a9a7dc70d2a164d104b251258d380f8fe22596dd682a977eed6c8a713dc323",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",

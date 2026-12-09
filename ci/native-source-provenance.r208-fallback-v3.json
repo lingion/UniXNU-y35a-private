@@ -285,7 +285,7 @@
       "order": 36,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-minicrypto-v1.patch",
-      "sha256": "549e429ce511df122870459457bce36cc7e7a721663c6dfd718003a4969259f3"
+      "sha256": "85804045fa59a73d42c3a93ffaa63c5dd77318a50b8ef5f4512bd770894eab01"
     },
     {
       "order": 37,

@@ -273,6 +273,31 @@ class DigestLoadStoreAdaptationContract(unittest.TestCase):
             self.assertNotRegex(stripped, rf"static inline [^\n]*\b{name}\(")
 
 
+class ShellNamespaceContract(unittest.TestCase):
+    """Third-CI-compile fix (run 48374909901): the shell defined the XTS
+    crypt function and the ccmode_xts descriptor object under the same
+    identifier y35a_mc_refused_xts (C has one namespace for objects and
+    functions) -> redefinition error plus two incompatible-pointer
+    warnings on the table slots. The descriptor is renamed
+    y35a_mc_refused_xts_mode; no object and function may share a name."""
+
+    def test_no_object_function_name_clash(self):
+        shell = shell_text_from_patch()
+        objs = set(re.findall(r"static const struct \w+\s+(\w+)\s*=", shell))
+        funcs = set(re.findall(r"^(\w+)\(", shell, re.M))
+        self.assertEqual(objs & funcs, set(),
+                         f"object/function name clash: {objs & funcs}")
+
+    def test_xts_descriptor_renamed_and_table_binds_object(self):
+        shell = shell_text_from_patch()
+        self.assertIn("static const struct ccmode_xts y35a_mc_refused_xts_mode = {",
+                      shell)
+        self.assertIn("\t.xts = y35a_mc_refused_xts,\n", shell,
+                      "the crypt function keeps its name inside the descriptor")
+        self.assertIn(".ccaes_xts_encrypt = &y35a_mc_refused_xts_mode,", shell)
+        self.assertIn(".ccaes_xts_decrypt = &y35a_mc_refused_xts_mode,", shell)
+
+
 class AesStdboolAdaptationContract(unittest.TestCase):
     """Second-CI-compile adaptation (run 48368013658, 1 error): hakios
     mc_aes.c uses `bool` (mc_aes_keyed) but its include set never pulls
