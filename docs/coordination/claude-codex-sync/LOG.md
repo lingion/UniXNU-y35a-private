@@ -7063,3 +7063,14 @@ Action (local-only, off-device):
 5. 协作者提交核实保留：`690ed0d` minicrypto order 35 补丁与红绿契约、`90d18db` validation 接入、`c8ded79` exp-29 风暴根因静态分析（作者均合规）。
 
 State: `device_run_allowed=false`，`.device.lock` 不存在，D1/D2/D3 均 NOT_MET，零设备动作，零推送（HEAD `6c0da75` 及之前全部为本地提交）。Next: exp-30 候选 CI 侧准备（7 仪器槽补丁与运行计划草案）；用户批准推送后以真实 Actions run 验证 29 文件列表与哈希闭包；exp-30 裁决后按门禁进 exp-31。
+
+
+## 2026-12-09T23:15:00+08:00 — exp-30 候选 CI 侧准备完成：七槽仪器入链 order 35，run plan 草案入档
+
+Fact: `b1fa807` 仪器补丁 `native-y35a-exp30-instrumentation-v1.patch`（sha256 `2ca1e726d9fd42abed79ec21ae7a396d79f3ab4dbc5dba5bc330549d734cad41`）入 fallback-v3 链 order 35。七槽语义：0x61 counter() 读回低 32 位有效性标记（1 非零/2 零）；0x62 EOI 路径计数（GICv2/v3 共用尾部）；0x63 signalCPU 两路径 SGI 计数（不含 selftest）；0x64 enableCPUTimeBase 调用值；0x69/0x6A 以 0x88 为原点、19.2 MHz 定频，elapsed 首次 >=19200000/38400000（进入第 2/3 秒）时 write-once 快照 0x86；0x6B deadline_to_decrementer 最近返回值，`Y35A_EXP30_DEC` 表达式包裹求值即原参数、两条 return 全覆盖、非 Y35A 构建恒等退化。全部 gPanicBase 守卫只写，HACK(Y35A-EXP30) 登记替换计划=裁决后随下一候选移除。
+
+Fact: TDD 真实红绿：契约 `tests/test_y35a_exp30_instrumentation.py` 19 用例先跑红 16 failed 3 passed，补丁+接线后与分号契约、minicrypto 契约合跑 35 passed。组合链预像一律 `git show 494ffe1c:path`（scratch 工作树脏且缺补丁创建文件，直读会污染上下文）；补丁经 difflib 对干净链树生成，`git apply --check` exit 0 且应用后逐字节一致。manifest/provenance 追加 order 35 并重绑 `source_provenance_sha256=804b7a4e...`，`audit_native_source_pins.py` = source-bound-verified。
+
+Action (local-only, off-device): `2c00651` minicrypto 文案改口径（exp-31 入链占 order 36，vendor/测试不再自称 order-35）、validation pytest 29 扩 30 文件；`225edf5` run plan 草案 `evidence/run-plans/Y35A-EXP-20261209-30-run-plan.md`（DRAFT）：四项 ruling 入档（单补丁跨 ArmCpu.cpp+rtclock.c 占 order 35、minicrypto 归 exp-31、秒界与 0x61/0x63 语义、LINKED-GATE exp30 槽只检 candidate 而共享既有槽字节级一致）；baseline 复用 exp-29 已裁决页 `ba90a523...` 不重新上机；CI run id/产物哈希/KERNEL_PREFIX 留待推送后填真实值升 BOUND。全套本机 4 failed 664 passed 73 skipped 358 subtests，4 失败同前均本地环境性（lzss ×2、macOS /private/var ×2）。
+
+State: `device_run_allowed=false`，`.device.lock` 不存在，D1/D2/D3 均 NOT_MET，零设备动作，零推送（HEAD `225edf5` 及之前全部本地提交）。Next: 用户批准推送后真实 Actions run 验证 30 文件列表与哈希闭包 → run plan 升 BOUND → 批准后一次 G0+download+boot → 独立裁决 → exp-31 或 exp-30b。

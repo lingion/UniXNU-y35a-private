@@ -2,7 +2,7 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-09T22:25:00+08:00。
+2026-12-09T23:14:00+08:00。
 
 ## 任务状态
 
@@ -29,13 +29,19 @@ exp-31）；解码器 exp-30 契约 TDD 入 CI（`02c9d52`）；validation pytes
 TF UUID 与 eMMC 回退未绑定）。全套本机 4 failed 643 passed 75 skipped，
 4 失败均本地环境性，CI 预期绿。
 
+2026-12-09 深夜完成 exp-30 候选 CI 侧准备（本地提交）：`b1fa807` 七仪器槽
+观测补丁入 fallback-v3 链 order 35（契约 19 用例 TDD 红绿，manifest/
+provenance 重绑）；`2c00651` validation pytest 29 扩 30 文件、minicrypto
+口径改 exp-31/order 36；`225edf5` exp-30 run plan 草案（DRAFT，四项设计
+裁决入档）。全套本机 4 failed 664 passed 73 skipped，4 失败均本地环境性。
+
 ## 下一动作
 
-会话目标指令（GOAL 契约）已锁定沿当前分支推进 `exp-30`。下一步：exp-30 候选
-CI 侧准备（7 仪器槽补丁与运行计划草案，构建门禁全在 GitHub Actions）；用户
-批准推送后以真实 CI run 验证 29 文件列表与哈希闭包；exp-30 裁决后按前置门禁
-进入 exp-31，风暴未解释则插 exp-30b。本地提交持续自主进行；`git push` 与任何
-上机仍分别受用户批准闸门与 `device_run_allowed=false` 约束。
+会话目标指令（GOAL 契约）已锁定沿当前分支推进 `exp-30`。下一步：用户批准
+推送后以真实 CI run 验证 30 文件列表与哈希闭包，run plan 填真实 CI 证据后
+升 BOUND；BOUND 且批准后按 run plan 执行一次 G0+download+boot；exp-30 裁决
+后按前置门禁进入 exp-31，风暴未解释则插 exp-30b。本地提交持续自主进行；
+`git push` 与任何上机仍分别受用户批准闸门与 `device_run_allowed=false` 约束。
 
 ## 仍然有效的环境规则
 
