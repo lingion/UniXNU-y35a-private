@@ -93,6 +93,15 @@ jobs:
           git -C "$RUNNER_TEMP/xnu-vendor" fetch --depth=1 origin 494ffe1c29d37ca720c37328feb83069c9641b67
           git -C "$RUNNER_TEMP/xnu-vendor" checkout --detach 494ffe1c29d37ca720c37328feb83069c9641b67
           echo "XNU_PINNED_SOURCE=$RUNNER_TEMP/xnu-vendor" >> "$GITHUB_ENV"
+      - name: Fetch pinned hfs source
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/apple-oss-distributions/hfs.git "$RUNNER_TEMP/hfs-vendor"
+          git -C "$RUNNER_TEMP/hfs-vendor" fetch --depth=1 origin 8739f992afd296878117b2ba93490e72c26d4b47
+          test "$(git -C "$RUNNER_TEMP/hfs-vendor" rev-parse FETCH_HEAD)" = 8739f992afd296878117b2ba93490e72c26d4b47
+          echo "HFS_SOURCE=$RUNNER_TEMP/hfs-vendor" >> "$GITHUB_ENV"
+      - name: Verify vendored slice reproducibility
+        run: python scripts/ci/verify_y35a_vendor_provenance.py
       - name: Run focused verifier tests
         run: |
           python -m pytest -q \
@@ -103,6 +112,8 @@ jobs:
             tests/test_y35a_workflow_path_coverage.py \
             tests/test_asm_semicolon_contract.py \
             tests/test_y35a_minicrypto_vendor.py \
+            tests/test_y35a_hfs_vendor.py \
+            tests/test_y35a_vendor_manifest_binding.py \
             tests/test_y35a_exp30_instrumentation.py \
             tests/test_y35a_page_decoder.py \
             tests/test_y35a_combined_root_control.py \
