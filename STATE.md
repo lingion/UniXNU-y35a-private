@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-09T20:50:00+08:00。`device_run_allowed=false`；已上机
+更新时间：2026-12-09T22:25:00+08:00。`device_run_allowed=false`；已上机
 二十九次（`Y35A-EXP-20261208-29` 已裁决为 `PASS-WITH-CAVEATS`），零持久写，
 `.device.lock` 不存在。D1、D2、D3 均 `NOT_MET`。
 
@@ -13,25 +13,24 @@
   （`e72c3edd`）已镜像至本机。
 - 设备 `efff9d92` 处于 `fastboot`（`lk2nd-msm8916`），`device_run_allowed=false`。
 
-## 2026-12-09 审计与 exp-30 设计已就绪
+## 2026-12-09 审计、exp-30 拆分修订与 CI 绑定收敛（详见审计第四节）
 
-- 完成全面审计（`docs/audit/2026-12-09-wheel-reinvention-and-rigor-audit.md`）：
-  定位 7 类重复造轮子与 P0/P1/P2 缺陷（含 14 处未修内联汇编分号截断、`exp-29`
-  约 `50 kHz` 定时器风暴、缺失 `MD5Init`、CI 只跑 5/74 测试与 `prelink` 跳过）。
-- 已交付统一解码器 `scripts/y35a/decode_y35a_page.py`，修正 `REFERENCES.md`
-  假哈希与 `scripts/ci/run_y35a_prelink.py` 过期硬编码，并完成 `exp-30`
-  `REFERENCE` 与 `DESIGN`（`docs/board/exp30-reference-and-design.md`）。
+- 审计与 exp-30 REFERENCE/DESIGN 已交付；拆分修订落地（`ece4934`）：
+  exp-30 唯一变量 15 处汇编分号修复，H-EXP30-ASM 对 H-A1（DECREMENTER_MIN
+  =0xA）/H-A2（GICv2 PPI19 电平），7 新仪器槽；minicrypto+HFS 移入 exp-31，
+  前置门禁为 exp-30 已裁决且风暴已解释。
+- 解码器契约 TDD 入 CI（`02c9d52`）；validation pytest 7 扩至 29 文件
+  （`1362654`）、孤儿契约 30 条守卫（`71e6e89`）、arm driver 存在性守卫
+  （`6cfd648`）、combined_root_control 守卫修复（`9e86123`）。全套本机
+  4 failed 643 passed 75 skipped，4 失败均本地环境性，CI 预期绿。
+- 审计补记 TF 三缺口实物复核（`6c0da75`）：card-detect 恒真无消费者、
+  `native_sdcard_gpt_ok` 实为 sector0 读成功、TF UUID 与 eMMC 回退未绑定。
 
 ## 下一动作
 
-GOAL 契约已锁定沿当前分支推进 `exp-30`。15 处汇编分号修复已应用
-（`a83aca7`），r208 三组 manifest/provenance 哈希闭包已重绑定并实测
-（`d3dda6b`，58 项零失配）。接下来：
-
-1. 合并独立反证 9 项有效发现进 exp-30 单变量设计（冻结共同加载器/仪器、
-   HFS 专用 patch、同内核正负对照、全返回路径槽位、完整 provenance）。
-2. 解码器 TDD 回归测试入 CI，补齐 validation 只跑 5/74 测试的绑定缺口。
-3. 定位 `50 kHz` 定时器风暴根因后，再接入完整加密提供者与 HFSX 根挂载。
+1. exp-30 候选 CI 侧准备：7 仪器槽补丁与运行计划草案，构建门禁全在 Actions。
+2. 用户批准推送后以真实 CI run 验证 29 文件列表与哈希闭包。
+3. exp-30 裁决后按门禁进 exp-31；风暴未解释则插 exp-30b。
 
 本地提交自主；push 与上机仍受用户批准与 `device_run_allowed=false` 约束。
 

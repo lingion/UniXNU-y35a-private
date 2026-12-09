@@ -2,7 +2,7 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-09T20:50:00+08:00。
+2026-12-09T22:25:00+08:00。
 
 ## 任务状态
 
@@ -20,15 +20,22 @@ HFSX `ramdisk-hfs.raw` 返回 `ENODEV (19)`（`0x68=0xef000013`）。
 `scripts/y35a/decode_y35a_page.py`、修正 `REFERENCES.md` 与
 `scripts/ci/run_y35a_prelink.py`，完成 `exp-30` 参考检索与实验设计。
 
+2026-12-09 夜间已完成：exp-30 单变量拆分修订定稿（`ece4934`，唯一变量 15 处
+汇编分号修复，H-EXP30-ASM 对 H-A1/H-A2，7 新仪器槽，minicrypto+HFS 移入
+exp-31）；解码器 exp-30 契约 TDD 入 CI（`02c9d52`）；validation pytest 绑定
+7 扩至 29 文件（`1362654`）并配套孤儿契约守卫（`71e6e89`）、arm driver 存在性
+守卫（`6cfd648`）、combined_root_control 守卫修复（`9e86123`）；审计第四节补记
+整改终态与 TF 三缺口实物复核（`6c0da75`：card-detect 恒真、gpt_ok 名实不符、
+TF UUID 与 eMMC 回退未绑定）。全套本机 4 failed 643 passed 75 skipped，
+4 失败均本地环境性，CI 预期绿。
+
 ## 下一动作
 
-会话目标指令（GOAL 契约）已锁定沿当前分支推进 `exp-30`，无需再等待路线拍板。
-15 处汇编分号修复已应用并提交（`a83aca7`，gic-v1 14 处 + 0004 1 处，第 155/194/753
-行由 33 号补丁接管），manifest 哈希闭包已重绑定（`d3dda6b`，58 项实测零失配）。
-下一步：把独立反证的 9 项有效发现合并进 exp-30 单变量设计（冻结共同加载器、
-HFS 专用 patch、同内核正负对照、全返回路径槽位、完整 provenance），补齐解码器
-回归测试与 CI 测试绑定，再定位 `50 kHz` 定时器风暴。本地提交持续自主进行；
-`git push` 与任何上机仍分别受用户批准闸门与 `device_run_allowed=false` 约束。
+会话目标指令（GOAL 契约）已锁定沿当前分支推进 `exp-30`。下一步：exp-30 候选
+CI 侧准备（7 仪器槽补丁与运行计划草案，构建门禁全在 GitHub Actions）；用户
+批准推送后以真实 CI run 验证 29 文件列表与哈希闭包；exp-30 裁决后按前置门禁
+进入 exp-31，风暴未解释则插 exp-30b。本地提交持续自主进行；`git push` 与任何
+上机仍分别受用户批准闸门与 `device_run_allowed=false` 约束。
 
 ## 仍然有效的环境规则
 

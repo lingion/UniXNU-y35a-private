@@ -7047,3 +7047,19 @@ Fact: 协作者应用的分号修复经字节级验证：从 HEAD 补丁用提�
 Fact: 协作者新交付 `docs/board/exp30-integration-plan.md`：hakios minicrypto 面向 Darwin 27，与 4903 的 47 字段表有 16 个多余字段 + 17 个未填字段，注册壳需重写（<300 行），算法体 `mc_digests.c`/`mc_aes.c` 可近零改动复用；HFS 走确定性 `vfs_fsadd` 胶水而非异步 IOCatalogue。
 
 State: `device_run_allowed=false`，`.device.lock` 不存在，D1/D2/D3 均 NOT_MET，零设备动作，零推送。Next: rebase 到 origin/main（落后 10 笔全 docs），合并独立反证 9 项有效发现进 exp-30 单变量设计，解码器 TDD 回归入 CI，定位 `50 kHz` 定时器风暴。
+
+
+## 2026-12-09T22:25:00+08:00 — exp-30 拆分修订定稿，CI 测试绑定缺口收敛，审计补记 TF 缺口
+
+Fact: exp-30 单变量拆分修订已落地（`ece4934`）：exp-30（`Y35A-EXP-20261209-30`）唯一变量为 15 处汇编分号修复（`a83aca7`），假设 H-EXP30-ASM 对 H-A1（`DECREMENTER_MIN=0xA`）/H-A2（GICv2 PPI19 电平未清）；新增 7 仪器槽 `0x61/0x62/0x63/0x64/0x69/0x6A/0x6B`；minicrypto+HFS 移入 exp-31，前置门禁为 exp-30 已裁决且风暴已解释，风暴仍在则插 exp-30b。TF manifest sha256 重绑经核实保留（`29e131a`）。
+
+Fact: CI 测试绑定终态：validation pytest 列表 7 扩至 29 文件（`02c9d52` 解码器 16 用例含 exp-29 真页对照 + 协作者 `90d18db` minicrypto 契约与两个 pinned 源 fetch + `1362654` 扩绑 21 个）。筛选口径：本机全绿且 ubuntu-latest/Python3.12/仅 pytest 可运行；排除孤儿谱系、lzss/kits 依赖（归 package job）与 macOS 路径依赖。新列表本机实测 302 passed 70 skipped 228 subtests；全套（守卫后）4 failed 643 passed 75 skipped 358 subtests，4 失败均本地环境性（`test_uncomplzss` 2 个 lzss 未装、`tf_apfs_image`/`data_apfs_seed` 各 1 个 macOS /private/var resolve 差异），CI 对应环境预期绿。
+
+Action (local-only, off-device):
+1. `9e86123` combined_root_control 守卫修复：e5d5f51 的 assertNotIn/assertIn 自相矛盾改为剥离白名单 job-select 后正则抓残留（jq 排版归一化，独立行与内联双形态自测）；两个 System-source resolver 窗口锚点过期修正（核实 system-root 工件由 package job 上传，y35a-ci-package.yml:1188），producer 改 package。真实红绿：RED 2 failed 5 passed 到 GREEN 7 passed 8 subtests。
+2. `71e6e89` 孤儿契约处置：773bfda heartbeat mirror 带入的另一谱系测试引用的补丁/evidence 脚本/kits legacy 模块本仓全历史从未存在；30 条登记 tests/orphan-contracts.json + conftest collect_ignore 按工件存在性排除，工件恢复自动重新纳入；文件原样保留。r68e/r68e7 显式点名仍红（12 failed 19 passed）系 readback_native 无对应函数的谱系脱节，属预期。package job 显式 unittest 21 文件列表不受影响。
+3. `6cfd648` test_arm_driver_4903 用例粒度 skipUnless 存在性守卫：19 个纯离线用例保留设防，4 个缺工件用例显式 skip；本机 18 passed 6 skipped。
+4. `6c0da75` 审计第四节补记：整改终态、五处跨 run 顶层 conclusion 断言（598/668/713/816/1299）核对为合法跨 run 域与同 run 守卫口径一致、TF 三缺口实物复核（card-detect 恒真全仓无消费者、`native_sdcard_gpt_ok` 实为 sector0 读成功无 GPT 校验、TF UUID 与 eMMC 回退未绑定）。
+5. 协作者提交核实保留：`690ed0d` minicrypto order 35 补丁与红绿契约、`90d18db` validation 接入、`c8ded79` exp-29 风暴根因静态分析（作者均合规）。
+
+State: `device_run_allowed=false`，`.device.lock` 不存在，D1/D2/D3 均 NOT_MET，零设备动作，零推送（HEAD `6c0da75` 及之前全部为本地提交）。Next: exp-30 候选 CI 侧准备（7 仪器槽补丁与运行计划草案）；用户批准推送后以真实 Actions run 验证 29 文件列表与哈希闭包；exp-30 裁决后按门禁进 exp-31。
