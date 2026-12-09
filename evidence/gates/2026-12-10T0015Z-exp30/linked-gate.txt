@@ -1,0 +1,35 @@
+POSITIVE fix-site gic-v1:426: OK (contiguous at insn 147)
+POSITIVE fix-site gic-v1:443: OK (contiguous at insn 186)
+POSITIVE fix-site gic-v1:611: OK (contiguous at insn 32)
+POSITIVE fix-site gic-v1:635: OK (contiguous at insn 83)
+POSITIVE fix-site gic-v1:686: OK (contiguous at insn 7)
+POSITIVE fix-site gic-v1:699: OK (contiguous at insn 51)
+POSITIVE fix-site gic-v1:700: OK (contiguous at insn 55)
+POSITIVE fix-site gic-v1:710: OK (contiguous at insn 45)
+POSITIVE fix-site gic-v1:713: OK (contiguous at insn 69)
+POSITIVE fix-site gic-v1:722: OK (contiguous at insn 86)
+POSITIVE fix-site gic-v1:728: OK (contiguous at insn 96)
+POSITIVE fix-site gic-v1:731: OK (contiguous at insn 104)
+POSITIVE fix-site gic-v1:747: OK (contiguous at insn 110)
+POSITIVE fix-site gic-v1:764: OK (contiguous at insn 41)
+POSITIVE fix-site 0004:9: OK (contiguous at insn 55)
+NEGATIVE exp29-kernel: REJECTED_AS_EXPECTED 15/15 fix-sites absent (truncation reproduced)
+NEGATIVE exp28-kernel: REJECTED_AS_EXPECTED 15/15 fix-sites absent (truncation reproduced)
+NEGATIVE exp27-kernel: REJECTED_AS_EXPECTED 15/15 fix-sites absent (truncation reproduced)
+POSITIVE exp30-slot-0x61: present
+POSITIVE exp30-slot-0x62: present
+POSITIVE exp30-slot-0x63: present
+POSITIVE exp30-slot-0x64: present
+POSITIVE exp30-slot-0x69: present
+POSITIVE exp30-slot-0x6A: present
+POSITIVE exp30-slot-0x6B: present
+NEGATIVE exp29-exp30-slots: REJECTED_AS_EXPECTED none of the seven slots present anywhere in baseline image
+POSITIVE dec-host _setPop: 0x6B slot candidate-only (Y35A_EXP30_DEC inlining)
+POSITIVE dec-host _ClearIdlePop: 0x6B slot candidate-only (Y35A_EXP30_DEC inlining)
+POSITIVE dec-host _SetIdlePop: 0x6B slot candidate-only (Y35A_EXP30_DEC inlining)
+SHARED untouched-functions: 26846 functions identical to exp-29 after target-resolving normalization
+SHARED raw-byte-identical asm functions (adr/ldr-literal pool annotation drift only): _lz4_decode_asm, fleh_irq_sp1, fleh_fiq_sp1, rwlock_count_notzero, _set_tcr
+SHARED rtclock cold-path __LINE__ shift (order-35 rtclock.c net +37 lines, sha pinned): _rtclock_intr.cold.2
+POSITIVE order33-delegation patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch: OK (sha pinned, three delegated statements removed in '-' hunks)
+POSITIVE no-semicolon-residue patches/xnu/native-y35a-armcpu-gic-v1.patch: OK (three order-33-delegated lines exempt, evidence-bound)
+POSITIVE no-semicolon-residue patches/arm-driver-4903/0004-armcpu-sgi-probe-constraints.patch: OK (three order-33-delegated lines exempt, evidence-bound)
