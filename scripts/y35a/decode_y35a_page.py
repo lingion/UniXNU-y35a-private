@@ -38,10 +38,17 @@ SLOT_LABELS: dict[int, str] = {
     0x5E: "load_init_program entry",
     0x5F: "load_init_program returned",
     0x60: "startup bsd_init returned (B)",
+    0x61: "exp30 counter() readback validity marker",
+    0x62: "exp30 EOI path execution count",
+    0x63: "exp30 SGI send path execution count",
+    0x64: "exp30 enableCPUTimeBase call value",
     0x65: "bsd_init setconf entry",
     0x66: "bsd_init setconf returned",
     0x67: "bsd_init vfs_mountroot ok",
     0x68: "bsd_init vfs_mountroot err",
+    0x69: "exp30 rtclock count at wait second 2",
+    0x6A: "exp30 rtclock count at wait second 3",
+    0x6B: "exp30 last deadline_to_decrementer return",
     0x6C: "IOFindBSDRoot entry",
     0x6D: "IOFindBSDRoot wait returned",
     0x6E: "IOFindBSDRoot md0 branch entry",
@@ -121,6 +128,11 @@ SLOT_LABELS: dict[int, str] = {
 }
 
 DEFAULT_RESERVED = (0x83, 0x84, 0x85, 0x87, 0xBC, 0xBD, 0xBE, 0xBF)
+
+# exp-30 instrumentation contract (docs/board/exp30-reference-and-design.md §3.1):
+# a candidate page missing any of these written slots cannot adjudicate
+# H-EXP30-ASM and is INCONCLUSIVE, not a pass and not a fail.
+EXP30_INSTRUMENTATION_SLOTS = (0x61, 0x62, 0x63, 0x64, 0x69, 0x6A, 0x6B)
 
 
 def slot_value(page: bytes, slot: int) -> int:
@@ -260,9 +272,16 @@ def main(argv: list[str] | None = None) -> int:
         f"sha256_fb={slot_value(raw, 0xBA)} sha1_fb={slot_value(raw, 0xBB)} "
         f"irq_storm={storm_detected} reserved_bad={reserved_bad} panic={cand_info['panic']}"
     )
+    missing_instr = [s for s in EXP30_INSTRUMENTATION_SLOTS if slot_value(raw, s) == 0]
+    if missing_instr:
+        print("== exp30 instrumentation check ==")
+        print("missing slots:", ", ".join(f"0x{s:02X}" for s in missing_instr))
     if reserved_bad:
         print("status: RESERVED_SLOT_VIOLATION")
         return 2
+    if missing_instr:
+        print("status: INCONCLUSIVE (exp-30 instrumentation slots missing)")
+        return 3
     return 0
 
 

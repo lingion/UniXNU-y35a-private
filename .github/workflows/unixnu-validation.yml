@@ -87,4 +87,5 @@ jobs:
             tests/test_native_source_pin_audit.py \
             tests/test_y35a_probe_contract.py \
             tests/test_y35a_workflow_path_coverage.py \
-            tests/test_asm_semicolon_contract.py
+            tests/test_asm_semicolon_contract.py \
+            tests/test_y35a_page_decoder.py
