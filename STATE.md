@@ -44,13 +44,16 @@ usb_watch 字节入仓 evidence/tools/，哈希判等原钉不动）。58622 对
 
 ## 下一动作
 
-1. run plan 同步与 binding 生成/修正已完成（491e63f/145a345/1190426，
-   bound=false 六 blocker 维持）→gen_linked_gate_30b.py 落库（仓内母本
-   复制改锚，normalize 两修正+红绿，NEW_SLOTS 两组+DEC_HOSTS 改口径+
-   cold 豁免逐符号锁）+GATE_INPUTS/normalize 测试改指本仓→设计 C 节
-   六处小改→PROBE-GATE+LINKED-GATE 双门禁 rc0→派生 exp30b_boot.py/
-   exp30b_capture.py+boot-args.bin+30B 实验 package run→binding 补全
-   置 bound=true→协作全量 READY→run plan 升 BOUND→G0 后一次上机。
+1. gen_linked_gate_30b.py 已落库（本批 commit：normalize 两修正+槽方向
+   四组+DEC 实测口径+28 cold 逐符号位移锁+udf 剥尾+双自比守卫+三负例
+   sha 钉定；30b 47+母本 22=69 passed，实物 dry-run rc0，CI 等价全套
+   37 文件 587 passed/73 skipped；GATE_INPUTS 已指本仓，validation
+   清单 37；设计 rev6.12 与 LOG 00:40 批已登记）→三方回执（58622
+   干净抽取+母本 diff+红绿+rc0 终签核；18778 六项只读复演；17415
+   仓外纯函数红绿+证据闭包验收）→PROBE-GATE rc0（LINKED-GATE 正式
+   产物走 Actions）→派生 exp30b_boot.py/exp30b_capture.py+
+   boot-args.bin+30B 实验 package run→binding 补全置 bound=true→
+   协作全量 READY→run plan 升 BOUND→G0 后一次上机。
 2. 17415 七页跨窗物理冲突（33/52/53/54/57/71/72）裁决批：生成器与仓内
    构造器补机械写序卫生断言→重生页/expected/SHA256SUMS 一批落库；
    0x88=0/W>=1 瞬态吞并 0x87=0 残留点同轮裁决。
