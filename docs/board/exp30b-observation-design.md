@@ -1,7 +1,7 @@
 # exp-30b 纯观测候选设计(Y35A-EXP-20261210-30B)
 
-状态:DESIGN rev4(rev4 吸收 workflow reachability 镜头三 major:M1 时钟域纪律+新增 0xC1 CNTPCT 同点槽、M2 CTL +1 偏置消合法零歧义、M3 W 语义改「受保护等待进入次数」并删预期值;rev3 rev2 三处修订协作复核通过;rev3 按协作边界四实算删 §6 量纲错误的「严格式」句、第 2 秒速率降为辅助观察量、自洽失败条款点名 0x69/0x6A 双零归 INCONCLUSIVE-SHORT-BOOT;另采纳 draft D7 baseline 双角色分离。待协作对 rev3 diff 签字与 workflow 对抗验证回收后定稿冻结,再产 run plan DRAFT)。
-编制:主线程,2026-12-10 12:10 CST;rev2 修订 12:25 CST;rev3 修订 12:32 CST;rev4 修订 12:41 CST(reachability 镜头 M1/M2/M3 实物抽查后吸收,semantics/purity 两镜头待回收)。真源:四路侦察报告(/tmp/exp30b-design-recon/)+ 主线程碰撞裁决(mainthread-collision-adjudication.md,覆盖 hosts.md 第 6 节错误分配)+ 源码实读抽查 + 协作评审实物复演(合成页 rc=0 静默通道、夹具行号、line 255 混叠口径均主线程实测确认)。
+状态:DESIGN rev5(rev5 吸收 purity 镜头 BLOCK 级发现:package CI 两道硬门参数化预注册(§2)、DEC_HOSTS 证据绑定改「0x6B 两镜像都在+三桶候选独有」、cold-path __LINE__ 豁免扩为基线 disasm 枚举证据绑定、P 口径改「截至最后 tick」、0x63 前提校验落 binding 层+页内见证、实验 provenance 配对文件入清单;协作 rev4 复核两 MINOR 同笔落:锚点统一 arm64/ 前缀、CTL disable 路补 gic-v1 补丁实证行号。rev4 三实质改动协作已签字;rev3 四边界已签字。semantics 镜头待回收,回收后无实质改动即冻结,再产 run plan DRAFT)。
+编制:主线程,2026-12-10 12:10 CST;rev2 12:25;rev3 12:32;rev4 12:41;rev5 12:47 CST(reachability/purity 两镜头实物抽查后吸收)。真源:四路侦察报告(/tmp/exp30b-design-recon/)+ 主线程碰撞裁决(mainthread-collision-adjudication.md,覆盖 hosts.md 第 6 节错误分配)+ 源码实读抽查 + 协作评审实物复演(合成页 rc=0 静默通道、夹具行号、line 255 混叠口径均主线程实测确认)。
 上游裁决:exp-30 INCONCLUSIVE(LOG 10:46),仪器可达性缺口定性;风暴逐 tick 复现 exp-29,方向指向 past-deadline 自重装家族;exp-31 补遗(efa7996 版 RESULT)证实早期强度几乎不变、持续期缩短、尾部低频持续 26.26 s。
 
 ## 1. 目标与假设
@@ -15,8 +15,9 @@
 
 ## 2. 单变量纪律与链组织
 
-- 新补丁独立文件 `patches/xnu/native-y35a-exp30b-instrumentation-v1.patch`,order 38 append 进 ci/native-build-manifest.r208-fallback-v3.json 与 ci/native-source-provenance.r208-fallback-v3.json 两处(逐字节同值,改后重算 provenance 哈希回写 manifest)。wiring 侦察实证:verify_r208_fallback_v3_source.py 无 order 上限硬编码,零脚本改动;38 号只碰 rtclock.c/arm_timer.c/locks.c(+宏),与 36(minicrypto)/37(HFS)文件集不相交,两种树上均干净应用。
-- 构建链段截取(方案 A,run plan Rulings 定死):上机镜像以 exp-30 pin head 925773a 的 manifest blob(sha 0d00c595...,链 0..35,flags 三项 --y35a-a53/--phase-a-amfi/--y35a-storage-fallback)为基,另立实验专用 manifest 变体 append 本观测补丁(实验链内 order 36),不含 minicrypto/HFS。对照基线 = exp-30 候选页 0fdeb572...(白名单),历史参照 exp-29 页 ba90a523...。不重新上机采 baseline。
+- 新补丁独立文件 `patches/xnu/native-y35a-exp30b-instrumentation-v1.patch`,order 38 append 进 ci/native-build-manifest.r208-fallback-v3.json 与 ci/native-source-provenance.r208-fallback-v3.json 两处(逐字节同值,改后重算 provenance 哈希回写 manifest)。wiring 侦察实证:verify_r208_fallback_v3_source.py 无 order 上限硬编码,该脚本零改动;但 package workflow 两道硬门必须参数化(rev5 purity blocker,见下「package 门参数化」条),「全 CI 零改动」声明作废。38 号只碰 rtclock.c/arm_timer.c/locks.c(+宏),与 36(minicrypto)/37(HFS)文件集不相交,两种树上均干净应用。
+- 构建链段截取(方案 A,run plan Rulings 定死):上机镜像以 exp-30 pin head 925773a 的 manifest blob(sha 0d00c595...,链 0..35,flags 三项 --y35a-a53/--phase-a-amfi/--y35a-storage-fallback)为基,另立实验专用 manifest 变体 append 本观测补丁(实验链内 order 36),不含 minicrypto/HFS;同时另立配对实验 provenance JSON(链 0..35+36,契约节照抄 pin blob),先落 provenance 再重算其 sha 回写实验 manifest.source_provenance_sha256(verify_r208_fallback_v3_source.py:140-160 要求存在+哈希闭包+patches 四元组全等,实读证实)。对照基线 = exp-30 候选页 0fdeb572...(白名单),历史参照 exp-29 页 ba90a523...。不重新上机采 baseline。
+- package 门参数化(rev5,purity 镜头 blocker 修订,预注册接线变更项):方案 A 的实验 manifest 按现状过不了 package CI 两道硬门,主线程实读证实——①y35a-ci-package.yml:561-571 manifest 白名单 case 只收 r208/fallback-v2/fallback-v3 三路径,其余 exit 1;②:1321-1345 payload 校验硬编码 fallback-v3 传 validate_native_artifact(build_y35a_ci_package.py:257-261 plan.manifest_sha256 判等+269-278 patches 全等),实验链内核必红。修法(入 run plan Rulings「package 门参数化」):白名单 append 实验 manifest 路径一项;payload 校验步改用 steps.native_manifest.outputs.path(所选 manifest)作绑定真源,不再硬编码;该 workflow 改动进契约测试(所选 manifest 与 plan/provenance 三方判等的正负用例)与 workflow paths 覆盖核对。替代路线(实验链临时写回 fallback-v3 文件)违反 order 0..37 字节不动红线,不采纳。unixnu-native-build.yml dispatch inputs.manifest 接受任意仓内路径(实读),native 环零改动。
 - workflow paths:y35a-ci-package.yml 与 r208-tf-validation.yml 两段(push/pull_request)append 新补丁与新测试路径;unixnu-validation.yml 通配天然覆盖;test_y35a_workflow_path_coverage.py 强制核对。
 - 全部新增写入 gPanicBase 守卫、纯 store/比较、零控制流改动;全部新增 mrs 读回单指令单 __asm__ volatile 语句,禁分号串接(15 处截断事故同型防线)。
 
@@ -58,11 +59,11 @@
 
 关键语义裁决:
 1. 0x69/0x6A 保持 exp-30 全 boot write-once 原语义(三页同槽直接可比),只加窗号伴随;第 2 秒速率 (0x6A−0x69) 仅当 0x4E==0x4F 时有定义(辅助观察量,§6);0x4E/0x4F < W 终值即证快照来自早期窗(跨窗混叠显式化)。
-2. +1 偏置统一消零值歧义:读回 0=仪器缺失(rc=3);1=已布防/真零计数(合法观测,否定对应机制);>=2 减 1 即真计数。P 用必达宿主镜像(rtclock_intr),不依赖递增分支是否走过。rev4 扩展:0x25(CTL)同法 +1 偏置——CNTP_CTL 有第二写入者 _enable_virtual_timer(machine_routines.c:1827-1833,fiq_context_init 调用),disable 路可写 IMASK=1|ENABLE=0(值 2),极端组合 CTL 读回 0(ENABLE=0 且 IMASK=0)是合法观测而非缺失,裸「非零」齐全性判据会把合法零判 rc=3(0x61 事故同型);偏置后读回 1=真 CTL=0,归 C6 终态分支。
-3. 0x61/0x63 采方案乙:内核零新增写入,沿用已合入的 49a6148 条件豁免(0x61 页自证 gGicV2=1、0x63 恒豁免);run plan 冻结条款登记豁免前提(gGicV2=1、cpus=1、无 self-ipi),改配置须同步收紧。布防值 3 方案登记为后续仪器层专项。
+2. +1 偏置统一消零值歧义:读回 0=仪器缺失(rc=3);1=已布防/真零计数(合法观测,否定对应机制);>=2 减 1 即真计数。P 用必达宿主镜像(rtclock_intr),不依赖递增分支是否走过。rev4 扩展:0x25(CTL)同法 +1 偏置——CNTP_CTL 在 stock 树有第二写入者 _enable_virtual_timer(osfmk/arm64/machine_routines.c:1827-1833,fiq_context_init 调用,写 ENABLE=1);disable 路在链上补丁:native-y35a-armcpu-gic-v1.patch 的 ArmCpu::enableCPUTimeBase 写 enabled?1:2(补丁行 :752-753),quiesceCPU 调 false(:760),即 IMASK=1|ENABLE=0。CTL 采样点可合法读 0(复位态/初始化时序,ENABLE=0 且 IMASK=0),是合法观测而非缺失,裸「非零」齐全性判据会把合法零判 rc=3(0x61 事故同型);偏置后读回 1=真 CTL=0,归 C6 终态分支。
+3. 0x61/0x63 采方案乙:内核零新增写入,沿用已合入的 49a6148 条件豁免(0x61 页自证 gGicV2=1、0x63 恒豁免);run plan 冻结条款登记豁免前提(gGicV2=1、cpus=1、无 self-ipi),改配置须同步收紧。前提校验执行位置(rev5,purity minor-6):cpus=1 与无 self-ipi 不在页内,由 binding/boot-args.bin 哈希闭包在 boot 前强制(exp-30 先例机制);解码器侧 0x63 豁免收紧为页内见证条件 0x98==1(boot-only 见证)可选加固,gGicV2 前提已由 0xA2 页内自证。两层各落 run plan 仪器节,不留悬空「校验」。布防值 3 方案登记为后续仪器层专项。
 4. 三桶互斥完备:N_MIN=(v==0xA)、N_LT=(v!=0xA && v<1920)、N_GE=(v>=1920);sum>0 判 DEC 仪器活着,单桶零合法;sum 与独立调用计数无硬断言(SetIdlePop/ClearIdlePop 也调 DEC),但 sum==0 而 0x86>0 为仪器故障。
 5. DEFAULT_RESERVED 迁 (0xC0,)(八保留槽全占用后金丝雀顺延,0xC0 全链零写入者+页实读零,rev3 协作已签不动);rev4 新增 0xC1 取未登记空洞(全链零写入者+页实读零+解码器零标签,实测 NONE),0xC2 留作下一金丝雀候补。保留槽违约 exit 2 语义不降级。
-6. 时钟域纪律(rev4 M1):0x8E 存 mach_absolute_time = CNTPCT + cpu_base_timebase(machine_routines.c:1611-1614),0xBF/0xC1 是 CNTPCT 裸域;cpu_base_timebase 冷启动为 0 但唤醒路径非零(cpu.c:679/:684),不得作无登记前提。停止点硬件余量判读一律用同域对 0xBF−0xC1(exp-27 探针 0xB4−0xB5 成对采样先例);0xBE/0x26/0x8E 之间差分才属 abstime 域。跨域差分(如 0xBF−0x8E)禁入判据;若需域偏移旁证,用 0xC1 对 0x8E 同点差(即 cpu_base_timebase 实测值)显式输出,非零时登记而非隐式假设。
+6. 时钟域纪律(rev4 M1):0x8E 存 mach_absolute_time = CNTPCT + cpu_base_timebase(osfmk/arm64/machine_routines.c:1611-1614),0xBF/0xC1 是 CNTPCT 裸域;cpu_base_timebase 冷启动为 0 但唤醒路径非零(osfmk/arm64/cpu.c:679/:684),不得作无登记前提。停止点硬件余量判读一律用同域对 0xBF−0xC1(exp-27 探针 0xB4−0xB5 成对采样先例);0xBE/0x26/0x8E 之间差分才属 abstime 域。跨域差分(如 0xBF−0x8E)禁入判据;若需域偏移旁证,用 0xC1 对 0x8E 同点差(即 cpu_base_timebase 实测值)显式输出,非零时登记而非隐式假设。
 
 ## 4. 可达性登记表(每槽宿主在本 run 冻结配置下必达或有哨兵)
 
@@ -70,7 +71,7 @@
 | --- | --- |
 | 0x4D/0x4E/0x4F | 与 0x88/0x69/0x6A 同点同守卫,exp-30 页四槽非零实证 |
 | 0x83/0x84/0x85 | 与 0x6B 同宿主同守卫,exp-30 页 0x6B=72618586 实证;sum>0 判活 |
-| 0x87/0xBE/0xBF/0x25/0xC1 | 与 0x86/0x8E 同点(rtclock_intr 入口),exp-30 页 0x86=50016 实证每 tick 必达;0x25 偏置后任意 CTL 值(含真 0)均合法,0xBE rtcPop 全部赋值点非零(cpu.c:542 EndOfAllTime 初始化或 delay+current_time,current_time>0) |
+| 0x87/0xBE/0xBF/0x25/0xC1 | 与 0x86/0x8E 同点(rtclock_intr 入口),exp-30 页 0x86=50016 实证每 tick 必达;0x25 偏置后任意 CTL 值(含真 0)均合法,0xBE rtcPop 全部赋值点非零(osfmk/arm64/cpu.c:542 EndOfAllTime 初始化或 delay+current_time,current_time>0;本板 arm64 构建,arm/cpu.c:331 为 32 位对应点,锚点以 arm64 为准) |
 | 0xBC/0xBD | 宿主 timer_intr 每 tick 必达(0x86 实证);布防写在入口(必达),递增在条件分支;+1 偏置区分未布防与未到期 |
 | 0x26 | timer_resync_deadlines 由 timer_intr:117 每 tick 尾调用;setPop 分支条件(:189-190)风暴期必中;若全 boot 未编程则读回 0 判 missing(与 0x8D=190216 编程实证矛盾即仪器故障) |
 | 0x61/0x63 | 设计性不可达(裁决已闭环),条件豁免+冻结前提登记 |
@@ -78,8 +79,8 @@
 LINKED-GATE 扩展(gen_linked_gate_30b.py 复制改锚,draft 5.4 采纳并适配 14 槽):
 1. 基线换轨 exp-30 候选镜像(eb1c6a3f...):15 处修复位点 POSITIVE 双绿(30b 候选+exp-30 基线),NEGATIVE 保留 exp-29/28/27。
 2. NEW_SLOTS 拆两组:exp-30 七槽「两镜像都在」(继承仪器);30b 十四槽「候选独有、exp-30 基线零命中」。
-3. INSTR_FUNCS 增补:locks.c lck_mtx_sleep_deadline(既有豁免集复核)、rtclock_intr(已在集)、arm_timer.c timer_intr 与 timer_resync_deadlines 宿主(本枚新增,DEC_HOSTS 证据绑定沿用)。
-4. cold-path __LINE__ 豁免:ORDER38/ORDER38_SHA 常量新增,rtclock.c/locks.c/arm_timer.c 净 delta 制作时实测登记;既有 ORDER35 用例不动,新增 30b 对应用例。
+3. INSTR_FUNCS 增补(rev5 确定句):新增 _lck_mtx_sleep_deadline 进豁免集(gen_linked_gate.py:94-106 实读现值不含,证据绑定=0x4D/0x4E/0x4F 候选独有);rtclock_intr 已在集;arm_timer.c timer_intr 与 timer_resync_deadlines 宿主新增(证据绑定=0xBC/0xBD/0x26 候选独有)。DEC_HOSTS 证据绑定改口径(rev5,purity major-2):原断言「0x6B candidate-only、基线零命中」对 exp-30 新基线为假(三 DEC 宿主已含 0x6B,gen_linked_gate.py:642-649 实读),照抄必红;改为「0x6B 两镜像都在(继承仪器)且三桶槽 0x83/0x84/0x85 候选独有、exp-30 基线零命中」,与 NEW_SLOTS 拆两组同口径,normalize 测试新增用例锁该拆分语义。
+4. cold-path __LINE__ 豁免(rev5 扩写,purity major-4):现行机制只豁免 _rtclock_intr.cold.N 单符号正则(gen_linked_gate.py:677)+恰一个 mov 立即数差等于文件净增行数(:419-433);locks.c :1028 之后 27 处 assert/panic(主线程 grep 实测),插入 N 行后其后全部函数的 cold 符号 __LINE__ 平移 N,现机制覆盖不住。修法:制作时从 exp-30 基线 disasm 枚举 locks.c/arm_timer.c 插入点之后受影响 cold 符号清单(连同各自预期 delta),清单与 ORDER38_SHA 一起证据绑定进 gen_linked_gate_30b.py,normalize 测试逐符号锁;若基线 disasm 实测零 cold 分裂则以零命中登记后豁免可免——先实测再写死,禁赌编译形态。rtclock.c 侧沿用 exp-30 累计 delta 先例(exp-30 +37 加本枚净增,制作时实测)。既有 ORDER35 用例不动,新增 30b 对应用例。
 5. SHARED 归一化:30b 候选对 exp-30 基线,豁免集外全部函数指令流逐条相等——唯一差异一枚观测补丁的最强离线证明。
 6. 宿主可达性静态检查(新增门,missing-slots-analysis D.5):每个新槽枚举写入宿主与 bl 调用者链,对冻结配置求值;0x61/0x63 登记「设计性不可达+条件豁免」并验证豁免前提槽 0xA2 写入点存在。
 
@@ -99,7 +100,7 @@ PROBE-GATE 扩展(gen_probe_gate_30b.py 照抄改锚,14 槽适配):POSITIVE=合�
 
 ## 6. 判据预注册(采 criteria.md 第四节,RQ/RQn/P 一律用减偏置后真值;带宽 BOUND 冻结后不得调)
 
-测量量:S=0x86(全程);P=0x87−1;N_MIN/N_LT/N_GE=0x83/0x84/0x85,N_DEC=三桶和;RQ=0xBC−1;RQn=0xBD−1;W=0x4D。比值统一全程累计对,分窗快照只用于归窗。
+测量量:S=0x86(截至最后一次 rtclock tick 的全程计数);P=0x87−1(截至最后一次 tick 的 past_deadline_timers 累计值——镜像每 tick 覆盖,最后 tick 之后的入队事件不可见,rev5 purity minor-5 口径修正;S 同截断,P/S 分子分母同窗,比值判据不受影响);N_MIN/N_LT/N_GE=0x83/0x84/0x85,N_DEC=三桶和(DEC 宏内累计,含最后 tick 后调用,与 S 截断点不同——差异远小于带宽,登记);RQ=0xBC−1;RQn=0xBD−1(timer_intr 内累计,同 S 截断);W=0x4D。比值统一累计对,分窗快照只用于归窗。计数交错登记:cpus=1 下 rtclock_intr 读全局与入队路径 ++ 非原子交错最坏错 1,远小于 0.8/1.25 带宽,可忽略但预注册在案。
 
 rate 定义条款(协作评审 MAJOR-2 修订,判据中的 rate 一律指此定义):
 - 风暴判据速率 rate_storm = 0x69 / (1 s) = 0x69 Hz(同源快照速率:0x69 是首秒 write-once 计数,分子分母同窗,write-once 窗口定义即 1 秒)。C1/C3/C4 的 rate>5000 与 C5 的 rate<=5000 全部用 rate_storm。(rev3 删除原「严格式」句:实数代入 39195/((50006−39195)/19200000)=69609101.8 Hz 量纲错配,且两 write-once 锚点恰隔 19200000 ticks,任何严格式退化为平凡差值,无信息增量。)
