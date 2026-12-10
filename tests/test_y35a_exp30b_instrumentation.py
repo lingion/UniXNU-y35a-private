@@ -130,15 +130,12 @@ def call_positions(body: str, slot: str) -> list[int]:
 
 
 def strip_comments(text: str) -> str:
+    # Block comments are removed whole by the first regex; no line-level
+    # star heuristic afterwards -- a line starting with "*" can be a legal
+    # C statement continuation (*ptr = value;), audit P2: the old skip
+    # deleted real code from the assertion input.
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    out = []
-    for l in text.split("\n"):
-        s = l.strip()
-        # block-comment continuation lines ("* ...") are comment bodies
-        if s.startswith("*"):
-            continue
-        out.append(l.split("//", 1)[0])
-    return "\n".join(out)
+    return "\n".join(l.split("//", 1)[0] for l in text.split("\n"))
 
 
 def patch_text() -> str:
@@ -524,11 +521,15 @@ class CompositionContract(unittest.TestCase):
             patches = [p for p in patches
                        if "exp30b-instrumentation" not in p["path"]]
         tree = tmp / "xnu"
-        tree.mkdir()
+        tree.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "init", "-q", str(tree)], check=True)
         needed, created = set(), set()
         for p in patches:
-            lines = (ROOT / p["path"]).read_text().split("\n")
+            # hfs-root embeds non-UTF-8 bytes in comment payloads;
+            # latin-1 is byte-preserving for the header scan, apply
+            # below still reads raw bytes via git
+            lines = (ROOT / p["path"]).read_text(
+                encoding="latin-1").split("\n")
             prev = None
             for i, line in enumerate(lines):
                 if line.startswith("--- "):
@@ -553,6 +554,15 @@ class CompositionContract(unittest.TestCase):
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(result.stdout)
         for p in patches:
+            # audit P2: verify every applied patch byte-matches its
+            # manifest sha256 -- a drifted on-disk patch must fail here,
+            # not silently compose a different tree.
+            data = (ROOT / p["path"]).read_bytes()
+            actual = hashlib.sha256(data).hexdigest()
+            if actual != p["sha256"]:
+                raise AssertionError(
+                    f"patch {p['path']} sha256 {actual} != manifest "
+                    f"{p['sha256']} (order {p['order']})")
             result = subprocess.run(
                 ["git", "-C", str(tree), "apply", str(ROOT / p["path"])],
                 capture_output=True, text=True)
@@ -561,6 +571,40 @@ class CompositionContract(unittest.TestCase):
                     f"chain apply failed at order {p['order']}: "
                     f"{result.stderr}")
         return tree
+
+    @staticmethod
+    def _if_blocks(text: str) -> list[tuple[str, int, int]]:
+        """audit P2: brace-domination helper. Returns (condition,
+        body_start, body_end) for every if-statement block; a write is
+        dominated by a guard only if it lies inside that guard's braces,
+        not merely after the guard text."""
+        blocks = []
+        for m in re.finditer(r"\bif\s*\(", text):
+            i = m.end() - 1
+            depth = 0
+            j = i
+            while j < len(text):
+                if text[j] == "(":
+                    depth += 1
+                elif text[j] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            cond = text[i + 1:j]
+            k = text.find("{", j)
+            if k == -1:
+                continue
+            depth = 0
+            for e in range(k, len(text)):
+                if text[e] == "{":
+                    depth += 1
+                elif text[e] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        blocks.append((cond, k, e))
+                        break
+        return blocks
 
     @staticmethod
     def _function_body(source: str, signature: str) -> str:
@@ -592,7 +636,9 @@ class CompositionContract(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="exp30b-compose-") as td:
             tree = self._compose(Path(td))
             src = (tree / "osfmk/kern/locks.c").read_text()
-            body = self._function_body(src, "lck_mtx_sleep_deadline(")
+            # line-anchored: the first textual hit of the signature is a
+            # comment mention at locks.c:111, not the definition at :986
+            body = self._function_body(src, "\nlck_mtx_sleep_deadline(")
             inv = body.index("Y35A_TIMER_SLOT(0x88, 0)")
             # rev6.9: timestamp sampled BEFORE the invalidate store, so the
             # published start is never later than the baseline sampling
@@ -640,18 +686,107 @@ class CompositionContract(unittest.TestCase):
                           "\tif (y35a_wait_probe_armed"), 1,
                 "the four-condition guarded macro must be the single "
                 "definition, unmodified")
+            # audit P2: exactly-once + adjacency + uniqueness, scanned on
+            # comment-stripped code so HACK prose can neither satisfy nor
+            # break the assertions.
+            code = strip_comments(body)
+            inv_c = code.index("Y35A_TIMER_SLOT(0x88, 0)")
+            pub_c = code.index("Y35A_TIMER_SLOT(0x88, y35a_wait_start)")
+            self.assertEqual(
+                code.count("Y35A_TIMER_SLOT(0x88, 0)"), 1,
+                "exactly one invalidate store in the wait entry")
+            self.assertEqual(
+                code.count("Y35A_TIMER_SLOT(0x88, y35a_wait_start)"), 1,
+                "exactly one publish store in the wait entry")
+            for slot in ("0x4D", "0xC3"):
+                self.assertEqual(
+                    len(call_positions(code, slot)), 1,
+                    f"{slot}: exactly one store in the wait entry")
+            w_c = call_positions(code, "0x4D")[0]
+            c3_c = call_positions(code, "0xC3")[0]
+            protocol = code[inv_c:pub_c]
+            others = [m for m in re.finditer(
+                r"Y35A_TIMER_SLOT\s*\(\s*(0x[0-9A-Fa-f]+)\s*,", protocol)
+                if m.group(1) not in ("0x88", "0x4D", "0xC3")]
+            self.assertEqual(
+                others, [],
+                "the four protocol stores must be adjacent: no other "
+                "Y35A_TIMER_SLOT call between invalidate and publish")
+            self.assertLess(inv_c, w_c)
+            self.assertLess(w_c, c3_c)
+            self.assertLess(c3_c, pub_c)
+
+    def test_tick_precedes_window_snapshot_value_nonzero(self):
+        """Rebuttal lemma (audit zero-tick rewrite P1, refuted): inside
+        rtclock_intr, Y35A_RTC_TICK() runs BEFORE Y35A_EXP30_WINDOW(),
+        so the triggering tick has already incremented 0x86 and any
+        written 0x69/0x6A snapshot is >= 1. The sentinel 0 and the legal
+        snapshot value domain are disjoint; the write-once guard can
+        never re-fire. If this order is ever changed the lemma dies and
+        the design must be re-adjudicated."""
+        with tempfile.TemporaryDirectory(prefix="exp30b-compose-") as td:
+            tree = self._compose(Path(td))
+            src = (tree / "osfmk/arm/rtclock.c").read_text()
+            body = self._function_body(
+                src, "rtclock_intr(__unused unsigned int is_user_context)")
+            tick = body.index("Y35A_RTC_TICK()")
+            window = body.index("Y35A_EXP30_WINDOW()")
+            self.assertLess(tick, window,
+                            "TICK must precede WINDOW: snapshot values "
+                            "are >= 1, sentinel/value domains disjoint")
+            self.assertEqual(body.count("Y35A_EXP30_WINDOW()"), 1,
+                             "exactly one WINDOW call site")
+
+    def test_chain_unique_writer_of_snapshot_slots(self):
+        """Rebuttal lemma second premise: across the whole main chain,
+        the ONLY writer of 0x69/0x6A is the WINDOW macro (exp-30 patch);
+        exp30b adds companions inside the same branches, never a second
+        0x69/0x6A store. minicrypto/hfs hex tables are data, not slot
+        writes -- scan write-call shapes only."""
+        manifest = json.loads(MAIN_MANIFEST.read_text())
+        writers = []
+        for p in sorted((p for p in manifest["patches"]
+                         if p.get("target_tree") == "xnu-source"),
+                        key=lambda p: p["order"]):
+            # hfs-root embeds non-UTF-8 payload bytes; latin-1 is
+            # byte-preserving and slot write shapes are pure ASCII
+            text = "\n".join(added_lines(
+                (ROOT / p["path"]).read_text(encoding="latin-1")))
+            code = strip_comments(text)
+            for slot in ("0x69", "0x6A"):
+                for m in slot_call(code, slot).finditer(code):
+                    writers.append((p["path"], slot, m.start()))
+        by_slot = {}
+        for path, slot, _ in writers:
+            by_slot.setdefault(slot, []).append(path)
+        for slot in ("0x69", "0x6A"):
+            self.assertEqual(
+                len(by_slot.get(slot, [])), 1,
+                f"{slot} must have exactly one writer in the chain, "
+                f"got {by_slot.get(slot)}")
+            self.assertIn("exp30-instrumentation", by_slot[slot][0],
+                          f"{slot} writer must be the exp-30 WINDOW macro")
 
     def test_window_companion_slots_in_branches(self):
         with tempfile.TemporaryDirectory(prefix="exp30b-compose-") as td:
             tree = self._compose(Path(td))
-            src = (tree / "osfmk/arm/rtclock.c").read_text()
-            i69 = src.index("Y35A_RTC_SLOT(0x69,")
-            i6a = src.index("Y35A_RTC_SLOT(0x6A,")
-            e_hits = [h for h in call_positions(src, "0x4E") if h > i69]
-            f_hits = [h for h in call_positions(src, "0x4F") if h > i6a]
-            self.assertTrue(e_hits and e_hits[0] < i6a,
-                            "0x4E belongs to the 0x69 branch")
-            self.assertTrue(f_hits, "0x4F belongs to the 0x6A branch")
+            src = strip_comments(
+                (tree / "osfmk/arm/rtclock.c").read_text())
+            blocks = self._if_blocks(src)
+            b69 = [(c, s, e) for c, s, e in blocks
+                   if re.search(r"y35a_win\[0x69\]\s*==\s*0", c)]
+            b6a = [(c, s, e) for c, s, e in blocks
+                   if re.search(r"y35a_win\[0x6A\]\s*==\s*0", c)]
+            self.assertEqual(len(b69), 1, "one 0x69 write-once guard block")
+            self.assertEqual(len(b6a), 1, "one 0x6A write-once guard block")
+            for slot, block in (("0x4E", b69[0]), ("0x4F", b6a[0])):
+                hits = call_positions(src, slot)
+                self.assertEqual(len(hits), 1,
+                                 f"{slot}: exactly one write")
+                self.assertTrue(
+                    block[1] < hits[0] < block[2],
+                    f"{slot} must lie inside the guard's braces "
+                    "(audit P2: position-after is not domination)")
 
     def test_c4_in_69_write_once_branch_reads_c3(self):
         """rev6.4/6.5: 0xC4 sits inside the same write-once branch as the
@@ -666,13 +801,16 @@ class CompositionContract(unittest.TestCase):
             self.assertEqual(len(c4), 1, "0xC4 must be written exactly once")
             self.assertLess(i69, c4[0],
                             "0xC4 follows the 0x69 write in the same branch")
-            self.assertLess(c4[0], i6a,
-                            "0xC4 must stay inside the 0x69 branch, "
-                            "never the 0x6A branch")
-            guard_region = src[max(0, i69 - 600):i69]
-            self.assertRegex(guard_region, r"y35a_win\[0x69\]\s*==\s*0",
-                             "0x69 write-once guard must cover the branch "
-                             "that now also writes 0xC4")
+            blocks = self._if_blocks(strip_comments(src))
+            b69 = [(s, e) for c, s, e in blocks
+                   if re.search(r"y35a_win\[0x69\]\s*==\s*0", c)]
+            self.assertEqual(len(b69), 1, "one 0x69 write-once guard block")
+            code = strip_comments(src)
+            c4c = call_positions(code, "0xC4")[0]
+            self.assertTrue(
+                b69[0][0] < c4c < b69[0][1],
+                "0xC4 must lie inside the 0x69 guard's braces "
+                "(audit P2: brace domination, not text position)")
             seg = src[c4[0]:c4[0] + 240].split(");", 1)[0]
             self.assertIn("0xC3", seg,
                           "0xC4 value must read y35a_win[0xC3]")
@@ -704,15 +842,18 @@ class CompositionContract(unittest.TestCase):
                 src, "rtclock_intr(__unused unsigned int is_user_context)")
             call = body.index("timer_intr(user_mode, pc);")
             for slot in EXIT_SLOTS:
-                hits = call_positions(body, hex(slot))
-                self.assertTrue(hits, f"exit slot {hex(slot)} write missing")
+                # patch text uses upper-case hex literals (0xBE); hex()
+                # yields lower case and would never match -- format 0x%02X
+                label = f"0x{slot:02X}"
+                hits = call_positions(body, label)
+                self.assertTrue(hits, f"exit slot {label} write missing")
                 self.assertTrue(any(h > call for h in hits),
-                                f"{hex(slot)} must sample AFTER timer_intr")
+                                f"{label} must sample AFTER timer_intr")
             tick = body.index("Y35A_RTC_TICK()")
             w8e = body.index("Y35A_RTC_SLOT(0x8E,")
             self.assertLess(tick, call)
             self.assertLess(w8e, call, "entry anchors stay at entry")
-            ref = self._compose(Path(td), include_30b=False)
+            ref = self._compose(Path(td) / "without", include_30b=False)
             ref_body = self._function_body(
                 (ref / "osfmk/arm/rtclock.c").read_text(),
                 "rtclock_intr(__unused unsigned int is_user_context)")
@@ -731,16 +872,31 @@ class CompositionContract(unittest.TestCase):
             body = self._function_body(src, "timer_intr(")
             queue = body.index("timer_queue_expire(&mytimer->queue")
             quantum = body.index("quantum_timer_expire(abstime)")
-            bc = call_positions(body, "0xBC")
-            bd = call_positions(body, "0xBD")
-            self.assertTrue(any(h < queue for h in bc),
+            code = strip_comments(body)
+            blocks = self._if_blocks(code)
+            qcall = code.index("timer_queue_expire(&mytimer->queue")
+            ncall = code.index("quantum_timer_expire(abstime)")
+            qblocks = [(s, e) for c, s, e in blocks if s < qcall < e]
+            nblocks = [(s, e) for c, s, e in blocks if s < ncall < e]
+            self.assertTrue(qblocks and nblocks,
+                            "expire calls must sit inside if blocks")
+            qb = min(qblocks, key=lambda se: se[1] - se[0])
+            nb = min(nblocks, key=lambda se: se[1] - se[0])
+            bc = call_positions(code, "0xBC")
+            bd = call_positions(code, "0xBD")
+            self.assertEqual(len(bc), 2, "0xBC: arming + increment")
+            self.assertEqual(len(bd), 2, "0xBD: arming + increment")
+            qc = code.index("timer_queue_expire(&mytimer->queue")
+            self.assertTrue(any(h < qc for h in bc),
                             "0xBC arming must precede the expire branches")
-            self.assertTrue(any(queue < h < quantum for h in bc),
-                            "0xBC increment inside the queue-expire branch")
-            self.assertTrue(any(h < queue for h in bd),
+            self.assertTrue(any(qb[0] < h < qb[1] for h in bc),
+                            "0xBC increment inside the queue-expire "
+                            "branch braces (audit P2)")
+            self.assertTrue(any(h < qc for h in bd),
                             "0xBD arming must precede the expire branches")
-            self.assertTrue(any(h > quantum for h in bd),
-                            "0xBD increment inside the quantum-expire branch")
+            self.assertTrue(any(nb[0] < h < nb[1] for h in bd),
+                            "0xBD increment inside the quantum-expire "
+                            "branch braces (audit P2)")
 
     def test_26_after_setpop_call(self):
         with tempfile.TemporaryDirectory(prefix="exp30b-compose-") as td:
@@ -788,14 +944,18 @@ class CompositionContract(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="exp30b-red-") as td:
             tree = self._compose(Path(td), include_30b=False)
             for rel in TOUCHED_FILES:
-                src = (tree / rel).read_text()
+                f = tree / rel
+                # a host untouched by the no-30b chain is never staged;
+                # absent file == zero writes, which is exactly the claim
+                src = f.read_text() if f.is_file() else ""
                 for slot in EXP30B_SLOTS:
+                    label = f"0x{slot:02X}"
                     self.assertIsNone(
                         SLOT_WRITE.search(
                             "\n".join(l for l in src.split("\n")
-                                      if f"({hex(slot)}" in l
-                                      or f"({hex(slot).upper()}" in l)),
-                        f"{rel} must not write {hex(slot)} without the patch")
+                                      if f"({label}" in l
+                                      or f"({label.lower()}" in l)),
+                        f"{rel} must not write {label} without the patch")
 
 
 if __name__ == "__main__":
