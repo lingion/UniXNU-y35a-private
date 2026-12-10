@@ -1,21 +1,23 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-10T22:28:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-11T01:10:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
-均 `NOT_MET`。exp-30b 设计现行 rev6.11（条款 A 入判据+条款 B 三方裁决
-撤回降 §8 信息性登记+N 批六项解码器修复登记，补丁与发布协议零改动，
-sha `6f2757a7...`）。真 prefix `9d63edf8680cdc46` 已三层哈希判等回填。
-落库三笔 3cf84ea/47da787/b5e1d40 之后新增四笔：491e63f（run plan 整份
-同步 rev6.11 完成态）/7d263e4（disasm 忽略）/8b9036f（协调三件）/
-145a345（exp30b-binding.json 生成，bound=false 六 blocker，离线复演
-19 项全 MATCH）/1190426（binding 修正：授权字段中性化去引文+fb2/
-usb_watch 字节入仓 evidence/tools/，哈希判等原钉不动）。58622 对
-145a345 签核 22 项实算全 MATCH+外部四项实取；18778 复演脚本红转绿
-证据待其对新头复跑；17415 binding 13 组 MATCH。145a345 头 validation
-48564247759/package 48564247777 success。gates 34 组+69/77/79 页夹具
-已入库，validation pytest 清单 36 个 tests/ 文件（逐行实测，旧口径
-34/35 均误）。exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
-（LOG 22:27 裁决）。
+均 `NOT_MET`。exp-30b 设计现行 rev6.12（条款 A 入判据+条款 B 撤回降
+§8 信息性登记+N 批六项修复+30b LINKED-GATE 实测口径落字，补丁与发布
+协议零改动，sha `6f2757a7...`）。真 prefix `9d63edf8680cdc46` 已三层
+哈希判等回填。LINKED-GATE 30b 落库推送链 914b943（gate+测试）/
+699ebf6（接线，validation 清单 37）/83d834c（设计 rev6.12+LOG）/
+8ad4bd2（计数更正 593）/2ff860f（正例用例缺实物 skipif，修 CI runner
+环境依赖红）。2ff860f validation 48598863891 success（83d834c/
+8ad4bd2 两轮同因红已闭合）；最近 package 证据=83d834c 48596377403
+success（2ff860f 只动 tests/ 未触发 package paths）。gate sha
+1fb6efaf...，测试件 sha 7ff309c2...。18778 §10.7 新头复演三项 rc0+
+cmp 逐字节同+基线 sha 守卫红证在档，红侧二自比守卫缺 exp-30 候选
+macho 实物——已定位 /Volumes/Mobile/UniXNU-build/artifacts/
+48345783934/kernel-unpacked/kernel/mach.development.t7001.unstripped
+（eb1c6a3f... 判等，12,903,848 B）并发 18778。58622 终签核、17415
+仓外验收待回收。exp31-binding 同型引文属历史证据闭包锁定件，保留
+不改写（LOG 22:27 裁决）。
 
 ## 环境事实（已实测）
 
@@ -44,16 +46,17 @@ usb_watch 字节入仓 evidence/tools/，哈希判等原钉不动）。58622 对
 
 ## 下一动作
 
-1. gen_linked_gate_30b.py 已落库（本批 commit：normalize 两修正+槽方向
-   四组+DEC 实测口径+28 cold 逐符号位移锁+udf 剥尾+双自比守卫+三负例
-   sha 钉定；30b 47+母本 22=69 passed，实物 dry-run rc0，CI 等价全套
-   37 文件 593 passed/73 skipped；GATE_INPUTS 已指本仓，validation
-   清单 37；设计 rev6.12 与 LOG 00:40 批已登记）→三方回执（58622
-   干净抽取+母本 diff+红绿+rc0 终签核；18778 六项只读复演；17415
-   仓外纯函数红绿+证据闭包验收）→PROBE-GATE rc0（LINKED-GATE 正式
-   产物走 Actions）→派生 exp30b_boot.py/exp30b_capture.py+
-   boot-args.bin+30B 实验 package run→binding 补全置 bound=true→
-   协作全量 READY→run plan 升 BOUND→G0 后一次上机。
+1. gen_linked_gate_30b.py 已落库且 CI 绿（2ff860f validation
+   48598863891 success；30b 47+母本 22=69 passed，实物 dry-run rc0，
+   CI 等价全套 37 文件 593 passed/73 skipped；GATE_INPUTS 已指本仓；
+   设计 rev6.12 与 LOG 00:40/00:46/01:10 批已登记；18778 §10.7 新头
+   复演绿+基线守卫红证在档）→三方签核回收（58622 干净抽取+母本
+   diff+红绿+rc0 终签核；18778 红侧二自比守卫实跑——exp-30 候选
+   macho 路径已供；17415 仓外纯函数红绿+证据闭包验收）→PROBE-GATE
+   rc0（LINKED-GATE 正式产物走 Actions）→派生 exp30b_boot.py/
+   exp30b_capture.py+boot-args.bin+30B 实验 package run→binding
+   补全置 bound=true→协作全量 READY→run plan 升 BOUND→G0 后一次
+   上机。
 2. 17415 七页跨窗物理冲突（33/52/53/54/57/71/72）裁决批：生成器与仓内
    构造器补机械写序卫生断言→重生页/expected/SHA256SUMS 一批落库；
    0x88=0/W>=1 瞬态吞并 0x87=0 残留点同轮裁决。

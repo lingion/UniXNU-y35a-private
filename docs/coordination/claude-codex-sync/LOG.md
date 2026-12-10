@@ -7226,3 +7226,15 @@ State: `device_run_allowed=false`,双锁 absent,D1/D2/D3 均 NOT_MET,零新设�
 ## 2026-12-11T00:46:00+08:00 — 测试计数更正:全套终态 593 非 587
 
 Fact: full-suite-run4.txt(守卫+负例 sha 钉定后 fresh 复跑)实测 593 passed/73 skipped/355 subtests。00:40 批所写 587 系 run3 时点数(三守卫 3 用例+负例钉 3 用例之前),该批登记时 run4 尚未回收,「复跑同绿」措辞先行,计数差 6 用例。设计状态行与 STATE 已改 593;699ebf6 commit verify 行引用 run4 却写 587,已推送不改写历史,以本条更正为准。914b943 verify 行(69 passed/selftest rc0/dry-run rc0)与实物相符无需更正。
+
+## 2026-12-11T01:10:00+08:00 — skipif 修复批闭环:2ff860f validation success,18778 §10.7 复演绿,exp-30 候选 macho 实物定位
+
+Fact (CI 红根因与修法): 83d834c validation 48596377592 与 8ad4bd2 validation 48596988519 两轮 failure,唯一红=test_check_negative_sha_accepts_measured_files(1 failed/596 passed/69 skipped)——正例用例读 /private/tmp 三负例实物,Actions runner 无此文件。属环境依赖缺陷非语义缺陷,本地 593 全绿掩盖。修法 2ff860f:正例用例加缺实物 skipif(先例 tests/test_y35a_page_decoder.py:276 skipUnless 同型),断言零弱化——三 sha 常量判等与漂移/缺失拒绝用例任何环境都跑,gate 本体 check_negative_sha fail-closed 不变。skip 分支机制反证:同型 skipif 喂不存在路径的独立测试文件报 1 skipped,用例体不执行(留痕 tasks 输出)。run5 全套 37 文件 593 passed/73 skipped/355 subtests(106.29s,本地实物在场 skip 不触发)。
+
+Fact (CI 回收): 2ff860f validation 48598863891 completed success,修复闭合两轮红。2ff860f 只动 tests/,package workflow paths 未命中未触发 run;最近 package 证据=83d834c 48596377403 success。gate 生成器 sha 不变 1fb6efaf9ce9b5e649137457b409d47d2efe9f3411b95d158438db4a7dd0eabb;测试件新 sha 7ff309c2ddce298778bc0f577de5e8672f39880b8a8157d6a8b49b96e9de6593。
+
+Fact (18778 §10.7 新头复演): HEAD 2ff860f 下 --selftest 退出码 0、全跑退出码 0、输出与 1fb6efaf 轮 repo-final/linked-gate.txt cmp 逐字节相同(留档 /tmp/exp30b-helper/replay-30b/head-2ff860f/)。关键行未变:26863/26863 闭包(豁免 23)、等价 26844、槽方向四组+0xC0 双缺席、dec-hosts 三项、三负例各 19 槽镜像层缺席、order38 位移 locks 26/rtclock 54/arm_timer 43、cold 豁免 28。红侧一基线 sha 守卫实跑 rc1 中止(exp-29 disasm 喂基线锚,报文 sha drift,留档 red-baseline/)。红侧二自比自绿守卫本轮仅源码层确认,缺 exp-30 候选 macho 实物。
+
+Fact (exp-30 候选 macho 实物定位): /Volumes/Mobile/UniXNU-build/artifacts/48345783934/kernel-unpacked/kernel/mach.development.t7001.unstripped,12,903,848 B,shasum 实算 eb1c6a3fe29ec73c94ba63a676636f34d875dc36da6c7a2a278c714a8dabd08c 与 kernel-artifact.json kernel_sha256 判等(head_sha 925773a1…,native run 48345783934)。路径已发 18778 供红侧二实跑:仓内版守卫 main() assert cand_sha != EXP30_DISASM_SHA256 的触发形态=对该 macho 重新 disassemble 后将输出路径指向基线 disasm 同文件(路径判等守卫)或产物哈希恰等基线(哈希判等守卫),两守卫各自独立红证。
+
+State: `device_run_allowed=false`,双锁 absent,D1/D2/D3 均 NOT_MET,零新设备操作。本地 HEAD=远端头=2ff860f(本协调笔待提交推送,永久批准覆盖)。Next: 三方签核回收(58622 干净抽取+母本 diff+红绿+rc0 终签核;18778 红侧二实跑补齐;17415 仓外纯函数红绿+证据闭包验收)→七页裁决批→PROBE-GATE rc0(正式产物走 Actions)→派生 boot/capture+boot-args.bin+30B 实验 package run→binding 补全 bound=true→run plan 同步→协作全量 READY→BOUND→G0 后一次上机。
