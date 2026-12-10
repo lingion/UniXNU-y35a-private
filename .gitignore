@@ -68,3 +68,5 @@ __pycache__/
 /evidence/**/*.macho
 /evidence/**/*.bin
 !/evidence/**/*.bin
+# 93 MB 反汇编工作产物不入库;确需入库某份 disasm 时照 bin 做法加 ! 点名白名单。
+/evidence/**/*.disasm
