@@ -1,0 +1,41 @@
+{
+  "experiment_id": "Y35A-EXP-20261210-31",
+  "bound": true,
+  "native_run_id": 48378178888,
+  "native_head_sha": "0ab783b55443b05702ffe2a85c75cbd8fa3f8507",
+  "native_artifact_id": 16320439868,
+  "native_artifact_digest": "sha256:24455324e198ec04f80c7f06fa7e0a0d14cbaa82adcf71d4ffa675178b530ea4",
+  "kernel_artifact_sha256": "9a6c6788f12f5795b471d28c6281440c2b2d593729b5af71a3c0ca94460a6516",
+  "build_provenance_sha256": "e020e18ce0e95fcc447f3e0c4d5700c1167ad4290caff22de217da2d30485258",
+  "package_run_id": 48383605424,
+  "package_head_sha": "0ab783b55443b05702ffe2a85c75cbd8fa3f8507",
+  "package_artifact_id": 16323648720,
+  "package_artifact_digest": "sha256:b6b00ba1530e1f8e8e38f600e372a59f94480c973b07fba4b88b7aa14dbfb38e",
+  "package_manifest_sha256": "60c3fb5882b0cdd367ac4ac2b3c535f20af0e56dd156f08831122ab8466272e3",
+  "package_provenance_sha256": "a70e451708d70edda715cfb6c0cd84a119e44ad92784a3f3eebbda9df9ece9b8",
+  "manifest": "ci/native-build-manifest.r208-fallback-v3.json",
+  "manifest_sha256": "632a4cfbd7d95978a1a8596c39a4d304e2e4ec242de25bf3dfcf2c0e7af9ec0d",
+  "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
+  "source_provenance_sha256": "e3a9a7dc70d2a164d104b251258d380f8fe22596dd682a977eed6c8a713dc323",
+  "order36_patch": "patches/xnu/native-y35a-minicrypto-v1.patch",
+  "order36_sha256": "85804045fa59a73d42c3a93ffaa63c5dd77318a50b8ef5f4512bd770894eab01",
+  "order37_patch": "patches/xnu/native-y35a-hfs-root-v1.patch",
+  "order37_sha256": "bdff16f95f20924adf0877320e6742871d6220a7f9a6da27dccd113525aa5822",
+  "img": "/Volumes/Mobile/UniXNU-build/artifacts/48383605424/ramboot-unpacked/boot3.img",
+  "img_size": 56653824,
+  "img_sha": "0241c8fe26bf283f95cf11e448810f6bec886d35e2c6f629be59417a0d6e973b",
+  "kernel": "/Volumes/Mobile/UniXNU-build/artifacts/48383605424/ramboot-unpacked/kernel.macho",
+  "kernel_size": 13418608,
+  "kernel_sha": "787732273eaf8d99a3becd1163d489f30f3ffbfa966861c66f29cec1db97ad96",
+  "kernel_prefix": "787732273eaf8d99",
+  "baseline_allowed": [
+    "0fdeb572f2300b4848f3b8beb817814815673c30a0a11891a1dbf6070096bfab"
+  ],
+  "authorization": "user standing approval 2026-12-10 09:47 CST: 永远同意 不需要询问 (RAM-only fastboot boot only; flash/erase/persistent writes remain banned)",
+  "notes": {
+    "kernel_artifact_sha256": "SHA-256 of native-kernel-artifact.json in the ramboot package; equals kernel-artifact.json from unixnu-kernel-48378178888 (same convention as exp-27..30).",
+    "manifest_sha256": "Pinned to head 0ab783b git blobs (git show 0ab783b:<path> | shasum -a 256); branch head has since advanced with evidence/docs commits only, exp-31 inputs unchanged.",
+    "baseline_allowed": "Single entry: the exp-30 candidate page (69632 B) captured 2026-12-10T02:03:31Z at evidence/device-runs/Y35A-EXP-20261209-30/captures/candidate-page.bin; exp31_boot.py sha-checks the stored page and requires the pre-boot device read to match byte-for-byte (no foreign boot in between).",
+    "single_variable": "exp-31 vs exp-30 package inputs identical except kernel binding quadruple; 30-file byte-level attribution at evidence/gates/2026-12-09T2000Z-exp31/package-control-variable-attribution.json (vs exp-29 lineage)."
+  }
+}
