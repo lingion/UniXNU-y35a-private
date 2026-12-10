@@ -33,7 +33,10 @@ def make_page(prefix=PREFIX, slots=None, knuf=False):
     page = bytearray(dec.PAGE_SIZE)
     if knuf:
         page[0x0000:0x0004] = b"KNUF"
-        page[0x0074:0x0090] = b"panic(\"fixture\")"
+        # slice assignment must keep the length: a short bytes value would
+        # shrink the page below PAGE_SIZE (latent fixture bug, no test
+        # used knuf=True before the N1 boundary cases)
+        page[0x0074:0x0090] = b"panic(\"fixture\")".ljust(0x1C, b"\x00")
     else:
         page[0x0100:0x0108] = b"Y35ACIN2"
     page[0xF000:0xF008] = b"Y35ATL06"
@@ -165,6 +168,49 @@ class PrefixAndReserved(DecoderTestBase):
         rc, out = self.run_decoder(base, cand, extra=("--reserved-slots", "0x50"))
         self.assertEqual(rc, 2)
         self.assertIn("0x50", out)
+
+    # N1 (storage audit, rev6.11): KNUF paniclog acceptance is historical
+    # compatibility (4762bf168) and stays; these lock the boundary --
+    # KNUF alone must never substitute for the 0x100 magic, the panic
+    # text in the first 0x4000 bytes is a required co-condition.
+    def test_knuf_without_panic_text_is_rejected(self):
+        base = self.write_page("base.bin")
+        page = bytearray(make_page(knuf=True))
+        page[0x0074:0x0090] = b"\x00" * 0x1C
+        cand = self.root / "cand-knuf-nopanic.bin"
+        cand.write_bytes(bytes(page))
+        with self.assertRaises(AssertionError) as ctx:
+            self.run_decoder(base, cand)
+        self.assertIn("0x100 magic", str(ctx.exception))
+
+    def test_knuf_paniclog_page_is_accepted_and_flagged(self):
+        base = self.write_page("base.bin")
+        cand = self.write_page("cand.bin", knuf=True,
+                               slots={s: 1 for s in ASM_SLOTS})
+        rc, out = self.run_decoder(base, cand)
+        self.assertEqual(rc, 0)
+        self.assertIn("KNUF-paniclog", out)
+        self.assertIn("panic=True", out)
+
+    def test_string_pair_forges_clean_page_is_known_exemption(self):
+        # N1 follow-up (helper recheck): KNUF magic plus any "panic("
+        # string in the first 0x4000 bytes forges acceptance of a page
+        # with a broken 0x100 magic. This is the historical paniclog
+        # compatibility path (4762bf168), kept by design; the forged
+        # page is always visibly flagged KNUF-paniclog + panic=True,
+        # never silently clean. Pinned as an audited fact so any future
+        # header-structure tightening is a deliberate design change.
+        base = self.write_page("base.bin")
+        page = bytearray(make_page(knuf=True, slots={s: 1 for s in ASM_SLOTS}))
+        page[0x0100:0x0108] = b"\x00" * 8  # break the clean-page magic
+        cand = self.root / "cand-forged.bin"
+        cand.write_bytes(bytes(page))
+        rc, out = self.run_decoder(base, cand)
+        self.assertEqual(rc, 0)
+        self.assertIn("KNUF-paniclog", out)
+        self.assertIn("panic=True", out)
+        self.assertNotIn("Y35ACIN2-clean", out.split("== all non-zero")[0]
+                         .split(str(cand))[1])
 
 
 class SlotDumpAndLabels(DecoderTestBase):
