@@ -48,6 +48,14 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
     "tests/test_y35a_linked_gate_normalize.py": (
         "evidence/gates/2026-12-10T0015Z-exp30/gen_linked_gate.py",
     ),
+    # exp-30b LINKED-GATE (30b copy-and-reanchor): the 30b contract test
+    # imports the 30b gate under evidence/ and recomputes the order-38
+    # patch line deltas from the pinned patch bytes. The mother entry
+    # above stays: the mother contract test still reads the mother gate.
+    "tests/test_y35a_linked_gate_30b_normalize.py": (
+        "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
+        "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch",
+    ),
     # exp-30b PROBE-GATE (design rev6.11): the gates suite drives the real
     # decoder CLI over the 69-page matrix and the 77/79 clause-A pair, both
     # with their expected tables. Fixture directories live under tests/, so
