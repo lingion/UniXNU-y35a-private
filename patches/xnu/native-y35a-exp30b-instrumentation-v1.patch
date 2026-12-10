@@ -1,0 +1,200 @@
+diff --git a/osfmk/kern/locks.c b/osfmk/kern/locks.c
+--- a/osfmk/kern/locks.c
++++ b/osfmk/kern/locks.c
+@@ -1008,6 +1008,26 @@
+ 	}
+ 
+ 	Y35A_TIMER_SLOT(0x80, 0x80);
++	/*
++	 * HACK(Y35A-EXP30B): wait-entry publish protocol (rev6.7). Invalidate
++	 * the old window first, then update W and the baseline, then publish
++	 * the new window start below. A tick between any two of these stores
++	 * sees 0x88==0 (the WINDOW macro samples nothing) or the complete old
++	 * window; it never pairs a new baseline with an old start or an old
++	 * baseline with a new start. A plain store reorder leaves the
++	 * publish/baseline gap torn. All stores reuse the four-condition
++	 * guarded macro; read-back terms evaluate inside the guard. The
++	 * baseline carries +1 bias: a true zero baseline (wait entry before
++	 * the first rtclock tick) is legal, read-back 0 means missing
++	 * (rev6.5). The baseline is auxiliary only, never a criterion:
++	 * per-wait overwrite mismatches the boot-wide write-once snapshot
++	 * across windows (rev6.4).
++	 * Replacement plan: retired with the wait probes once a real IOBSD
++	 * provider replaces them.
++	 */
++	Y35A_TIMER_SLOT(0x88, 0);
++	Y35A_TIMER_SLOT(0x4D, *(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0x4D) + 1);
++	Y35A_TIMER_SLOT(0xC3, *(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0x86) + 1);
+ 	Y35A_TIMER_SLOT(0x88, mach_absolute_time());
+ 	Y35A_TIMER_SLOT(0x89, deadline);
+ #if Y35A_SYSREG_PROBE
+diff --git a/osfmk/arm/rtclock.c b/osfmk/arm/rtclock.c
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -75,6 +75,7 @@
+  */
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && defined(__arm64__) && defined(CONFIG_EMBEDDED) && CONFIG_EMBEDDED && !defined(__ARM_16K_PG__)
+ #include <pexpert/pexpert.h>
++#define Y35A_EXP30B_PROBE 1
+ #define Y35A_RTC_SLOT(v, value) do { \
+ 	if (gPanicBase != 0) { \
+ 		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (uint64_t)(value); \
+@@ -114,16 +115,39 @@
+ 			uint64_t y35a_delta = y35a_now - y35a_start; \
+ 			if (y35a_delta >= 19200000ULL && y35a_win[0x69] == 0) { \
+ 				Y35A_RTC_SLOT(0x69, y35a_win[0x86]); \
++				/* HACK(Y35A-EXP30B): snapshot window number and same-instant baseline copy; the copy inherits the +1 bias, decode subtracts once. The rev6.7 wait-entry protocol guarantees a sampling tick sees a complete window. Replacement plan: retired with the wait probes. */ \
++				Y35A_RTC_SLOT(0x4E, y35a_win[0x4D]); \
++				Y35A_RTC_SLOT(0xC4, y35a_win[0xC3]); \
+ 			} \
+ 			if (y35a_delta >= 38400000ULL && y35a_win[0x6A] == 0) { \
+ 				Y35A_RTC_SLOT(0x6A, y35a_win[0x86]); \
++				/* HACK(Y35A-EXP30B): second-snapshot window number, same write-once branch. Replacement plan: retired with the wait probes. */ \
++				Y35A_RTC_SLOT(0x4F, y35a_win[0x4D]); \
+ 			} \
+ 		} \
+ 	} \
+ } while (0)
++/*
++ * HACK(Y35A-EXP30B): DEC buckets, mutually exclusive and exhaustive over
++ * the non-negative return domain; read-modify-write inside the guarded
++ * macro, the statement expression still evaluates to its argument so
++ * control flow is unchanged. Replacement plan: removed with the exp-30
++ * instruments once the storm driver is adjudicated (kept if the
++ * redelivery branch is hit, until that adjudication closes).
++ */
+ #define Y35A_EXP30_DEC(v) \
+-	({ __typeof__(v) y35a_dec = (v); Y35A_RTC_SLOT(0x6B, y35a_dec); y35a_dec; })
++	({ __typeof__(v) y35a_dec = (v); Y35A_RTC_SLOT(0x6B, y35a_dec); \
++	   if (y35a_dec == 0xA) { \
++	       Y35A_RTC_SLOT(0x83, *(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0x83) + 1); \
++	   } else if (y35a_dec < 1920) { \
++	       Y35A_RTC_SLOT(0x84, *(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0x84) + 1); \
++	   } else if (y35a_dec >= 1920) { \
++	       Y35A_RTC_SLOT(0x85, *(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0x85) + 1); \
++	   } \
++	   y35a_dec; })
++
+ #else
++#define Y35A_EXP30B_PROBE 0
+ #define Y35A_RTC_SLOT(v, value) do { } while (0)
+ #define Y35A_RTC_TICK() do { } while (0)
+ #define Y35A_EXP30_WINDOW() do { } while (0)
+@@ -393,6 +417,36 @@
+ 
+ 	/* call the generic etimer */
+ 	timer_intr(user_mode, pc);
++#if Y35A_EXP30B_PROBE
++	/*
++	 * HACK(Y35A-EXP30B): exit sampling after timer_intr returns, before
++	 * rtclock_intr returns: the stop-point terminal state of THIS tick,
++	 * including the tick's own enqueue events. Entry anchors above stay
++	 * byte-identical. Interrupt-state contract (rev6.2): entry asserts
++	 * interrupts disabled; whether callbacks keep them disabled is a
++	 * callback contract, not verified per path. Even if a callback
++	 * re-enables interrupts these stores still run every tick (straight
++	 * line code, no early return); worst case a nested tick overwrites
++	 * the stop-point slots with a later terminal state, same reading
++	 * direction; counter interleave is bounded by the pre-registered
++	 * bandwidth. The two counter reads are paired with one standalone
++	 * isb between them and no store in between.
++	 * Replacement plan: removed once the stop mechanism is adjudicated
++	 * (kept if the non-long-sleep terminal branch is hit, until the
++	 * attribution closes).
++	 */
++	extern uint64_t past_deadline_timers;
++	Y35A_RTC_SLOT(0x87, past_deadline_timers + 1);
++	Y35A_RTC_SLOT(0xBE, cdp->rtcPop);
++	uint64_t y35a_cval_bf, y35a_cntpct_c1, y35a_ctl_25;
++	__asm__ volatile("mrs %0, cntp_cval_el0" : "=r"(y35a_cval_bf));
++	__asm__ volatile("isb");
++	__asm__ volatile("mrs %0, cntpct_el0" : "=r"(y35a_cntpct_c1));
++	Y35A_RTC_SLOT(0xBF, y35a_cval_bf);
++	Y35A_RTC_SLOT(0xC1, y35a_cntpct_c1);
++	__asm__ volatile("mrs %0, cntp_ctl_el0" : "=r"(y35a_ctl_25));
++	Y35A_RTC_SLOT(0x25, y35a_ctl_25 + 1);
++#endif
+ }
+ 
+ static int
+diff --git a/osfmk/arm/arm_timer.c b/osfmk/arm/arm_timer.c
+--- a/osfmk/arm/arm_timer.c
++++ b/osfmk/arm/arm_timer.c
+@@ -56,6 +56,28 @@
+ #include <arm/cpu_internal.h>
+ 
+ /*
++ * HACK(Y35A-EXP30B): rearm counters (arm-once at timer_intr entry,
++ * increment inside each expire branch) and the last real reprogram
++ * deadline witness. Stores and comparisons only, guarded by gPanicBase;
++ * +1 bias separates armed-never-expired from missing. Replacement plan:
++ * removed once the rearm-loop attribution closes; the deadline witness
++ * retires with the stop-mechanism adjudication.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && defined(__arm64__) && defined(CONFIG_EMBEDDED) && CONFIG_EMBEDDED && !defined(__ARM_16K_PG__)
++#include <pexpert/pexpert.h>
++#define Y35A_EXP30B_SLOT(v, value) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (uint64_t)(value); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#define Y35A_EXP30B_PROBE 1
++#else
++#define Y35A_EXP30B_SLOT(v, value) do { } while (0)
++#define Y35A_EXP30B_PROBE 0
++#endif
++
++/*
+  *      Event timer interrupt.
+  *
+  * XXX a drawback of this implementation is that events serviced earlier must not set deadlines
+@@ -73,6 +95,15 @@
+ 	cpu_data_ptr = getCpuDatap();
+ 	mytimer = &cpu_data_ptr->rtclock_timer; /* Point to the event timer */
+ 	abstime = mach_absolute_time(); /* Get the time now */
++#if Y35A_EXP30B_PROBE
++	/* HACK(Y35A-EXP30B): arm-once, read-check-zero-then-write-1; an unconditional store every tick would erase armed-never-expired vs missing. */
++	if (gPanicBase != 0 && *(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xBC) == 0) {
++		Y35A_EXP30B_SLOT(0xBC, 1);
++	}
++	if (gPanicBase != 0 && *(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xBD) == 0) {
++		Y35A_EXP30B_SLOT(0xBD, 1);
++	}
++#endif
+ 
+ 	/* is it time for an idle timer event? */
+ 	if ((cpu_data_ptr->idle_timer_deadline > 0) && (cpu_data_ptr->idle_timer_deadline <= abstime)) {
+@@ -100,6 +131,10 @@
+ 		                                         * in case we have no
+ 		                                         * more events */
+ 		mytimer->deadline = timer_queue_expire(&mytimer->queue, abstime);
++#if Y35A_EXP30B_PROBE
++		/* HACK(Y35A-EXP30B): queue-expire rearm increment, read-modify-write inside the branch. */
++		Y35A_EXP30B_SLOT(0xBC, *(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xBC) + 1);
++#endif
+ 		mytimer->has_expired = FALSE;
+ 		abstime = mach_absolute_time(); /* Get the time again since we ran a bit */
+ 	}
+@@ -109,6 +144,10 @@
+ 	if ((quantum_deadline <= abstime) && (quantum_deadline > 0)) {
+ 		cpu_data_ptr->quantum_timer_deadline = 0;
+ 		quantum_timer_expire(abstime);
++#if Y35A_EXP30B_PROBE
++		/* HACK(Y35A-EXP30B): quantum-expire rearm increment; true zero (read-back 1) is a legal structural observation on cpus=1 without timesharing. */
++		Y35A_EXP30B_SLOT(0xBD, *(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xBD) + 1);
++#endif
+ 	}
+ 
+ 	/* Force reload our next deadline */
+@@ -191,6 +230,10 @@
+ 		int             decr;
+ 
+ 		decr = setPop(deadline);
++#if Y35A_EXP30B_PROBE
++		/* HACK(Y35A-EXP30B): last real reprogram deadline; same-deadline reloads skip setPop in batches, this is not a per-tick refresh. */
++		Y35A_EXP30B_SLOT(0x26, deadline);
++#endif
+ 
+ 		KERNEL_DEBUG_CONSTANT_IST(KDEBUG_TRACE,
+ 		    MACHDBG_CODE(DBG_MACH_EXCP_DECI, 1) | DBG_FUNC_NONE,
