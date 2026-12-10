@@ -1,15 +1,18 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-10T20:20:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-10T22:05:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。exp-30b 设计现行 rev6.11（条款 A 入判据+条款 B 三方裁决
-撤回降 §8 信息性登记，补丁与发布协议零改动，sha `6f2757a7...`）。真
-prefix `9d63edf8680cdc46` 已从 CI native run 48529967159 三层哈希判等
-取得并三处同批回填（解码器常量/PAGE_CONTRACTS/run plan），占位显式红
-已转绿。条款 A（0x6A<=0x86）TDD 红绿闭环：77 负例 rc3、79 等号页恒
-rc0，夹具两处物理不可能载荷修复（断言零改动），全套 175 passed。本地
-HEAD=`6e31456`（dd5e072/b5a816c/6e31456 三笔+本协调笔待推送，永久批准
-覆盖）；93MB disasm 未跟踪不入库。
+撤回降 §8 信息性登记+N 批六项解码器修复登记，补丁与发布协议零改动，
+sha `6f2757a7...`）。真 prefix `9d63edf8680cdc46` 已三层哈希判等回填。
+本地 HEAD=远端头=`b5e1d40`（gh api 判等；rev6.11 四笔 87706fc→N 批五笔
+42cae05→N6/N5 次序 7142b71/66fc847→落库三笔 3cf84ea/47da787/b5e1d40
+全部已推送）。协作 58622 落库第二阶段 READY（干净抽取五文件 219
+passed+97 subtests，四关键 sha MATCH）；新头 validation 48559703891/
+package 48559704058 success（550 passed/69 skipped）。gates 34 组+69/77/79
+页夹具已入库（3cf84ea，.gitignore bin 白名单），validation pytest 清单
+36 个 tests/ 文件（逐行实测，旧口径 34/35 均误）；93MB disasm 已加
+/evidence/**/*.disasm 忽略规则，未跟踪不入库。
 
 ## 环境事实（已实测）
 
@@ -38,15 +41,19 @@ HEAD=`6e31456`（dd5e072/b5a816c/6e31456 三笔+本协调笔待推送，永久�
 
 ## 下一动作
 
-1. 本协调笔 commit+四笔 push+gh api sha 判等→发 sha 三方（58622 干净
-   抽取复跑记 rev6.11 增量 READY）→新头 validation/tf/package run 回收
-   （占位红应消失）。
-2. gates 测试落库（18778 repo-draft 32 组+夹具迁移）+validation 清单
-   34→35→gen_linked_gate_30b.py 落库+GATE_INPUTS 指向本仓→双门禁
-   rc0+binding 闭包（exp30b-binding.json）→协作全量 READY→run plan 升
-   BOUND→G0 后一次上机。遗留裁决：18778 两 rc 路径发现（main :513
-   契约表 is 身份比较、--reserved-slots 空串关保留检查）待实物核验；
-   0xBE/0xBF/0xC1 与 0x86 交叉核对另半边量化口径。
+1. run plan 已同步 rev6.11+N 批+落库完成态（本笔）；exp30b-binding.json
+   生成（boot-args.bin 工件与 30B 实验 package run 两 blocker 未消解前
+   bound=false）→gen_linked_gate_30b.py 落库（仓内母本复制改锚，
+   normalize 两修正+红绿）+GATE_INPUTS 指向本仓→PROBE-GATE+LINKED-GATE
+   双门禁 rc0→协作全量 READY→run plan 升 BOUND→G0 后一次上机。
+2. 17415 七页跨窗物理冲突（33/52/53/54/57/71/72）裁决批：生成器与仓内
+   构造器补机械写序卫生断言→重生页/expected/SHA256SUMS 一批落库；
+   0x88=0/W>=1 瞬态吞并 0x87=0 残留点同轮裁决。
+   已勾掉：N3 契约表 is 身份比较（8ac80a3 值比较+用例锁）、N4 空串
+   关保留检查（d73cfbb fail-closed+用例锁）、gates 落库（3cf84ea，
+   清单 36）。table.md 裁决：正式剔除（16:11 手工派生表陈旧，
+   expected.tsv+probe-matrix.json 为机器可核真源；人类可读表如需
+   由 gen_probe_pages.py 派生，禁手工维护）。
 
 本地提交自主；push 已获用户永久批准（LOG 有裁决），上机仍受
 BOUND run plan+G0 与 `device_run_allowed=false` 约束。

@@ -7188,3 +7188,17 @@ Fact (条款 A 落库): 0x6A<=0x86 入 §5.2+§6 两处前置+解码器判据(sn
 Fact (prefix 闭包): EXP30B_KERNEL_PREFIX=9d63edf8680cdc46 三处同批(解码器常量/PAGE_CONTRACTS 键/run plan 映射表),占位契约测试转绿。69 页矩阵由打下手按真 prefix 重生成(prefix_state=final,--check 0 失败,SHA256SUMS 69/69 OK,文件哈希 fd4ebf5b…);20 页载荷修复(S=5200,新 sha 8089f195…)、63 负例维持 rc3;77 新 sha a8f3724d…、79 新 sha 08a9326e…。协作独立下载 kernel 工件三层判等通过;storage audit 独立复跑 32 门禁全绿+69 页零回归。
 
 State: `device_run_allowed=false`,双锁 absent,D1/D2/D3 均 NOT_MET,零新设备操作。本地 HEAD=6e31456(待推送,永久批准覆盖)。Next: gates 测试落库(等打下手 repo-draft 32 组+validation 清单 34→35)→双门禁 rc0→binding 闭包→协作全量 READY→run plan 升 BOUND→G0 后一次上机。遗留裁决:rc 四层路径清点两发现(main :513 契约表 is 身份比较、--reserved-slots 空串关保留检查)待主线程实物核验后定是否入下一批。
+
+## 2026-12-10T22:05:00+08:00 — N 批六项修复+落库第二阶段推送 b5e1d40,run plan rev6.11 完成态同步
+
+Fact (N 批六项 TDD 修复,五笔推送 42cae05+两笔 7142b71/66fc847): N3 契约表 is 身份比较改 ==(等值重建元组曾静默关掉 exp30b 判据段,身份无关性用例锁,8ac80a3);N1 KNUF 边界三用例(无 panic( 必拒/合法 KNUF 恒标注/伪造形态不伪装干净页; 豁免属历史兼容保留,结构门待增量裁决;knuf 夹具潜伏缺陷 ljust 修复,ec7a94e);N4 --reserved-slots 空串/空白/畸形列表 fail-closed rc1 拒判(rev6.10 空串覆盖语义作废,缺省不传旗标唯一默认入口,判据实质变更双登记 commit body+设计 §5.1,d73cfbb);N5 C5 锚组前置+早窗归属先于锚闸(设计冻结文本「不可评估优先于复核失败」,重叠形态契约锁顺序本身,红绿闭环回退次序证红,50fa0d1+66fc847);N6 非法双零早退改累积 fails(不再吞独立 0x87=0 缺失,7142b71)。decoder 96→105 用例,每项先红后绿留痕。协作 58622 落库第一阶段 READY(42cae05 干净抽取 183 passed 四 sha MATCH);17415 独立复现全部六项+新发现七页跨窗物理冲突。
+
+Fact (落库三笔 3cf84ea/47da787/b5e1d40): gates 测试 34 组+69/77/79 页夹具入库(18778 manifest 88 条判等搬运,86 MATCH+2 有意差异:gates 仓库版三处改造 REPO_ROOT 相对/N4 洗白用例/附集表驱动,table.md 正式剔除——16:11 手工派生表陈旧,机器可核真源=expected.tsv+probe-matrix.json)。.gitignore 两夹具目录 *.bin 白名单(否则干净抽取缺 bin)+/evidence/**/*.disasm 忽略(93MB 件防线,18778 发现)。validation pytest 清单 36 个 tests/ 文件(逐行实测,旧口径 34/35 均误,b5e1d40 commit 文案 35 为误记,以逐行实测 36 为准,历史不改写);package workflow 两 paths 各补 gates 输入四行;GATE_INPUTS 登记 gates 三输入,先登记后补 paths 红绿留痕(7 failed→6 passed 159 subtests)。四审计报告入档 47da787。
+
+Fact (推送判等+CI+签核): 42cae05..b5e1d40 五笔推送,本地=远端=API 三方判等 b5e1d401e1aebcdb2f22759ea62e45c02c1c6d59;push 前关键词扫描零命中,作者全部 lingion@hrbeu.edu.cn 无禁用尾注。validation 48559703891/package 48559704058 success(550 passed/69 skipped/349 subtests,+44 账目闭合)。协作 58622 落库第二阶段 READY:干净抽取五文件 219 passed+97 subtests(105+39+19+22+34),五关键 sha MATCH(decoder e00216e1/decoder 测试 54053f60/gates 4698fe88/coverage 4b65679a/设计 fc6cecd5),N5 四形态直探+N6 双条并出独立核验,gates 真源 96 行 diff 恰三处申报。18778 入仓态只读复演 86/88 MATCH+34 组 OK+69/2 哈希 OK。
+
+Fact (run plan rev6.11 完成态同步,本笔): 状态行/设计真源 sha fc6cecd5/补丁 6f2757a7/manifest ce774b7a/provenance 169b7a47/kernel 三键/native run+artifact 完整 digest(API 实取 sha256:8902416440da73c231378f3beee0d114be11f41257cdc68f0a006b217ad8034a)/解码器引脚 e00216e1(提交态,禁钉工作树)/页树补 77/79 逐页+75/78 withdrawn+页数口径 69 主阵+2 附集分列/自洽失败清单补三条/C5 求值序冻结句/C6 CTL==0 行/boot_args 键引用/三 CI run 回填/PROBE-GATE 行 69 页口径/Device ops 第 4 步旗标纪律写死(不带 --reserved-slots,空串语义作废)。30B 实验 package run 与 boot-args.bin 工件两 blocker 未消解,bound 不置 true。
+
+Ruling (七页批顺序): 17415 七页跨窗物理冲突(33/52/53/54/57/71/72)处置排在 run plan/binding 同步后、双门禁前:生成器与仓内构造器补机械写序卫生断言→重生页/expected/SHA256SUMS 一批落库,避免哈希两度翻动;0x88=0/W>=1 瞬态吞并 0x87=0 残留点同轮裁决。17415 续领派生 boot/capture/binding 只读验收(fb2/usb_watch 两钉/boot-args/变更拒绝/exp-31 基线),gen_linked_gate_30b.py 落盘后接四项优先验收。
+
+State: `device_run_allowed=false`,双锁 absent,D1/D2/D3 均 NOT_MET,零新设备操作。本地 HEAD=远端头=b5e1d40(本协调笔待提交推送,永久批准覆盖)。93MB disasm 已被 gitignore 命中。Next: exp30b-binding.json 生成(两 blocker 标注)→gen_linked_gate_30b.py 落库+GATE_INPUTS 指向本仓→七页裁决批→双门禁 rc0→协作全量 READY→run plan 升 BOUND→G0 后一次上机。

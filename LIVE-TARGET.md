@@ -1,9 +1,30 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-10T20:20:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-10T22:05:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-30b rev6.11 收敛落库，真 prefix 闭包+条款 A 入判据
+## 当前阶段：exp-30b 落库第二阶段完成，N 批+gates+接线全部入库（2026-12-10 晚）
+
+本地 HEAD=远端头=`b5e1d40`（gh api 判等）。rev6.11 四笔推送 87706fc
+（协作增量 READY）→N 批六项解码器修复五笔 42cae05（N3 值比较/N1 KNUF
+边界/N4 --reserved-slots fail-closed/N5 锚组前置/N6 累积失败前置，协作
+落库第一阶段 READY）→N6/N5 次序两笔 7142b71/66fc847（N5 早窗归属先于
+锚闸，设计冻结文本对齐，重叠次序契约锁）→落库三笔 3cf84ea（gates 34 组
++69/77/79 页夹具+gitignore bin 白名单）/47da787（四审计报告）/b5e1d40
+（validation pytest 清单 36 个 tests/ 文件+package paths gates 四行×2+
+GATE_INPUTS 三输入登记，先登记后补 paths 红绿留痕）。协作 58622 落库
+第二阶段 READY：干净抽取五文件 219 passed+97 subtests、四关键 sha
+MATCH、N5/N6 独立直探核验、gates 真源差异恰三处申报。新头 validation
+48559703891/package 48559704058 success（550 passed/69 skipped，账目
++44 闭合）。run plan 已同步 rev6.11+N 批+落库完成态（补丁/manifest/
+provenance/kernel 四组真值、解码器引脚 e00216e1…、Device ops 第 4 步
+旗标纪律写死不带 --reserved-slots、页数口径 69 主阵+2 附集分列）。
+93MB disasm 已加 gitignore 忽略。下一步：binding 生成（boot-args.bin
+与 30B 实验 package run 两 blocker）→gen_linked_gate_30b.py 落库+
+双门禁→17415 七页跨窗物理冲突裁决批（33/52/53/54/57/71/72）→协作
+全量 READY→run plan 升 BOUND→G0 后一次上机。
+
+## 历史阶段：exp-30b rev6.11 收敛落库，真 prefix 闭包+条款 A 入判据
 
 2026-12-10 晚追加（全部离线，本地 HEAD=6e31456 三笔+协调笔待推送，永久
 批准覆盖）：29b5737 头四 run 回收——native dispatch 48529967159 success，
