@@ -307,7 +307,32 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         "_kalloc_sparse_prelink_index_version",
         "_native_prelink_security_init_version",
     }
-    source_provenance_path = REPO_ROOT / "ci/native-source-provenance.r208-fallback-v3.json"
+    # exp-30b fourth piece (design rev6.9 section 2 / run plan Rulings 2-4):
+    # when this build records a source_provenance input (run_native_build.py
+    # forwards the selected manifest's source_provenance to the builder), the
+    # expected in-repo provenance is resolved from that record, never a fixed
+    # fallback-v3 file. Containment, staged-copy sha closure and content
+    # contracts stay. Builds without the record keep the legacy fixed pin.
+    source_provenance_input = provenance.get("inputs", {}).get("source_provenance", {})
+    recorded_provenance_path = source_provenance_input.get("path")
+    if recorded_provenance_path is None:
+        source_provenance_path = REPO_ROOT / "ci/native-source-provenance.r208-fallback-v3.json"
+    else:
+        if not isinstance(recorded_provenance_path, str) or not recorded_provenance_path:
+            raise ValueError("native build provenance lacks its recorded source_provenance input path")
+        source_provenance_path = Path(recorded_provenance_path)
+        if not source_provenance_path.is_absolute():
+            source_provenance_path = REPO_ROOT / source_provenance_path
+        source_provenance_path = source_provenance_path.resolve()
+        try:
+            source_provenance_path.relative_to(REPO_ROOT.resolve())
+        except ValueError:
+            raise ValueError(
+                "native build source_provenance path escapes repository root: "
+                f"{recorded_provenance_path}") from None
+        if not source_provenance_path.is_file():
+            raise ValueError("native build source_provenance file is missing from the repository: "
+                             f"{recorded_provenance_path}")
     source_provenance = json.loads(source_provenance_path.read_text())
     phase_a_contract = None
     apfs_preroot_contract = None
