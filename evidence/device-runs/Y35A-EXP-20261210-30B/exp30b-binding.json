@@ -88,13 +88,14 @@
   "boot_args_expected_bytes": null,
   "boot_args_string": "-v serial=3 cpus=1 debug=0x8 rd=md0",
   "external_tools": {
-    "fb2.py": {"path": "/private/tmp/unixnu-offline-audits/tools/fb2.py", "sha256": "f7aa30e969cd32eefbc14e071a46643155134a8cb6928a422e597ff485a0c16d"},
-    "usb_watch.py": {"path": "/private/tmp/unixnu-offline-audits/tools/usb_watch.py", "sha256": "6200a81b9d74b3347530440e493edf5e469e50c1de823a6e585b8c0ffa27fa11"}
+    "fb2.py": {"path": "evidence/tools/fb2.py", "sha256": "f7aa30e969cd32eefbc14e071a46643155134a8cb6928a422e597ff485a0c16d"},
+    "usb_watch.py": {"path": "evidence/tools/usb_watch.py", "sha256": "6200a81b9d74b3347530440e493edf5e469e50c1de823a6e585b8c0ffa27fa11"}
   },
   "baseline_allowed": [
     "526471c47decd36e2a81750f10d0b5c8f64083411e800273580afdb33c98fcbf"
   ],
-  "authorization": "user standing approval 2026-12-10 09:47 CST: 永远同意 不需要询问 (RAM-only fastboot boot only; flash/erase/persistent writes remain banned)",
+  "authorization": "standing operator approval recorded 2026-12-10 09:47 CST, covering this project's git push and GOAL-scope device operations; RAM-only fastboot boot only, no flashing, no erasing, no persistent writes. The approval removes per-instance asking, not the gates: BOUND run plan, full candidate gate closure, G0 and exactly-once boot discipline all remain in force; run failure sets device_run_allowed=false with no retry without a new candidate and new plan",
+  "authorization_source": "operator standing approval, wording normalized; the operator's verbatim request is not reproduced in repository artifacts",
   "notes": {
     "bound": "false until every blocker in bound_blockers is resolved with real artifacts and API records; no guessed values are ever filled",
     "manifest_sha256": "main-chain manifest pinned to the 30b pin head 29b5737 git blob (git show 29b5737:<path> | shasum -a 256), chain 0..37 with order 38 observation patch appended; experiment variant manifest listed separately as experiment_manifest_sha256 ce774b7a (chain 0..36); working-tree blobs are never pinned",
@@ -104,7 +105,7 @@
     "single_variable": "only the order-38 observation patch differs from the exp-30 baseline; experiment chain excludes minicrypto (order 36) and HFS (order 37); boot args, QCDT, memory windows, ramdisk-hfs.raw and all pre-existing probe slots byte-identical",
     "clause_A": "0x6A<=0x86 mechanical invariant with snap6a!=0 guard; equality legal; violation rc3 before any rate or C5 evaluation; no patch footprint (0x69/0x6A are context lines), no HACK annotation, removed together with the 30b contract key",
     "clause_B": "0xBE>=0x8E retracted by three-party ruling (evaluation-order race counterexample); BE<8E is informational in design section 8 with ADJUDICATION cross-check, never a criterion",
-    "external_tools": "fb2.py and usb_watch.py hashes verified by shasum on 2026-12-10 22:06 CST against run plan Rulings 14 pins; derived boot/capture scripts must verify both hashes at startup and refuse on dependency change",
+    "external_tools": "fb2.py and usb_watch.py byte-copied into the repository at evidence/tools/ (2026-12-10, hashes re-verified equal to the /private/tmp/unixnu-offline-audits/tools/ originals pinned by run plan Rulings 14: f7aa30e9.../6200a81b...; the tmp originals may vanish on reboot, the in-repo copies are the replayable objects); derived boot/capture scripts must verify both hashes at startup and refuse on dependency change",
     "ci_rounds": "native 48529967159 success (head 29b5737); wiring-validation rounds validation 48559703891 / package 48559704058 success (head b5e1d40, 550 passed/69 skipped) and validation 48563277043 / package 48563277044 (head 8b9036f, docs sync round); the 30B experiment package run is separate and outstanding"
   }
 }
