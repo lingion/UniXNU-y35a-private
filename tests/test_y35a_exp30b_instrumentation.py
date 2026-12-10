@@ -18,8 +18,10 @@ rev6.5 §3 against the composed post-chain sources:
   0x25 CNTP_CTL_EL0 +1 at exit             (same, standalone mrs)
   0xC1 CNTPCT_EL0 at exit                  (same, standalone mrs)
   0x26 last real reprogram deadline        (arm_timer.c after setPop call)
-  0xC3 last wait-entry tick baseline +1    (locks.c, after 0x4D, before 0x88;
-                                            auxiliary only, never a criterion)
+  0xC3 last wait-entry tick baseline +1    (locks.c, rev6.7 four-store entry
+                                            protocol: 0x88=0 invalidate,
+                                            0x4D, 0xC3, 0x88=now publish;
+                                            auxiliary, never a criterion)
   0xC4 first-snapshot same-instant         (rtclock.c, inside the 0x69
        baseline +1                            write-once branch, copies the
                                             already-biased y35a_win[0xC3];
@@ -570,21 +572,37 @@ class CompositionContract(unittest.TestCase):
                     return source[i:j + 1]
         raise AssertionError(f"unbalanced braces after {signature}")
 
-    def test_4d_and_c3_before_88_in_wait_host(self):
+    def test_wait_entry_invalidate_update_publish_protocol(self):
+        """rev6.7 (collaboration MINOR + storage-audit escalation absorbed):
+        the wait entry runs FOUR stores in order:
+          Y35A_TIMER_SLOT(0x88, 0)            -- invalidate the old window
+          Y35A_TIMER_SLOT(0x4D, ... + 1)      -- W belongs to the new window
+          Y35A_TIMER_SLOT(0xC3, 0x86 + 1)     -- new baseline
+          Y35A_TIMER_SLOT(0x88, mach_absolute_time())  -- publish
+        A tick between any pair of stores sees 0x88==0 (WINDOW samples
+        nothing) or the complete old window; it never pairs a new
+        baseline with an old start or vice versa. A plain 0xC3/0x88 swap
+        does NOT close the race: a tick between the publish and 0xC3
+        still copies the old baseline into write-once 0x69/0xC4 with the
+        new window start, inflating rate_window undetectably."""
         with tempfile.TemporaryDirectory(prefix="exp30b-compose-") as td:
             tree = self._compose(Path(td))
             src = (tree / "osfmk/kern/locks.c").read_text()
             body = self._function_body(src, "lck_mtx_sleep_deadline(")
-            w88 = body.index("Y35A_TIMER_SLOT(0x88,")
+            inv = body.index("Y35A_TIMER_SLOT(0x88, 0)")
             hits = call_positions(body, "0x4D")
             self.assertTrue(hits, "0x4D must go through Y35A_TIMER_SLOT")
-            self.assertLess(hits[0], w88,
-                            "rev6.3: W increments BEFORE 0x88 so the WINDOW "
-                            "macro never sees a started window with a stale W")
+            self.assertLess(inv, hits[0],
+                            "rev6.7: invalidate BEFORE the W increment")
             c3 = call_positions(body, "0xC3")
             self.assertTrue(c3, "0xC3 baseline write missing")
-            self.assertLess(hits[0], c3[0], "0x4D before 0xC3")
-            self.assertLess(c3[0], w88, "0xC3 before 0x88 (same-instant baseline)")
+            self.assertLess(hits[0], c3[0],
+                            "rev6.3 invariant kept: W before the baseline")
+            pub = body.index("Y35A_TIMER_SLOT(0x88, mach_absolute_time())")
+            self.assertLess(c3[0], pub,
+                            "rev6.7: publish AFTER the baseline -- a tick "
+                            "between any stores sees 0x88==0 or the complete "
+                            "old window, never a torn pairing")
             tail = body[c3[0]:c3[0] + 260]
             self.assertIn("0x86", tail,
                           "0xC3 must read back the 0x86 tick count")
