@@ -7202,3 +7202,12 @@ Fact (run plan rev6.11 完成态同步,本笔): 状态行/设计真源 sha fc6ce
 Ruling (七页批顺序): 17415 七页跨窗物理冲突(33/52/53/54/57/71/72)处置排在 run plan/binding 同步后、双门禁前:生成器与仓内构造器补机械写序卫生断言→重生页/expected/SHA256SUMS 一批落库,避免哈希两度翻动;0x88=0/W>=1 瞬态吞并 0x87=0 残留点同轮裁决。17415 续领派生 boot/capture/binding 只读验收(fb2/usb_watch 两钉/boot-args/变更拒绝/exp-31 基线),gen_linked_gate_30b.py 落盘后接四项优先验收。
 
 State: `device_run_allowed=false`,双锁 absent,D1/D2/D3 均 NOT_MET,零新设备操作。本地 HEAD=远端头=b5e1d40(本协调笔待提交推送,永久批准覆盖)。93MB disasm 已被 gitignore 命中。Next: exp30b-binding.json 生成(两 blocker 标注)→gen_linked_gate_30b.py 落库+GATE_INPUTS 指向本仓→七页裁决批→双门禁 rc0→协作全量 READY→run plan 升 BOUND→G0 后一次上机。
+
+## 2026-12-10T22:27:00+08:00 — binding 生成+修正批(145a345/1190426):离线复演 19 项,授权引文红转绿,外部工具入仓
+
+Fact (binding 生成,145a345): exp30b-binding.json 照 exp31 结构扩展生成,bound=false+bound_blockers 六项显式登记(boot-args.bin 工件/30B 实验 package run/kernel_artifact_sha256/LINKED-GATE/七页裁决批/双门禁+全量 READY);主链 manifest/provenance 钉 29b5737 git blob,变体/补丁/解码器/设计/gates 对 HEAD blob,kernel 三键+prefix 五元组闭包,package/img/boot_args 系列 null 禁猜填。22:07 python3 -I 离线复演 19 项判等全 MATCH。run plan :106 binding 复演行同笔回填。
+Fact (三方独立复演): 58622 干净抽取 22 项实算全 MATCH+外部四项实取(native digest API 新鲜实取/kernel sha+size 对已下载 unstripped 实物),145a345 两 CI success(validation 48564247759/package 48564247777);18778 15 项本地复算同值+六 blocker 逐条实物成立;17415 13 组绑定哈希 MATCH,binding 自身 sha 53d78600…,并实测 boot args 完整结构体 0x180=384 B 口径(expected_bytes 须等新 30B 已验包实测)。
+Ruling (授权字段 MAJOR 修正,1190426): 58622 指认 binding authorization 含操作者对话逐字引文违反上传物禁原话规则,18778 复演脚本唯一红项互证。修法:中性英文描述语义一字不减(时间/覆盖 git push+GOAL 域设备操作/RAM-only 三禁/批准去掉逐次询问不去闸门/失败即 device_run_allowed=false),加 authorization_source 登记措辞规范化。历史 commit 不改写。
+Ruling (外部工具入仓,1190426): 18778 提出 /private/tmp 两工具路径重启悬空,58622 背书方案一,主线程采纳:fb2.py/usb_watch.py 字节复制入仓 evidence/tools/,shasum 判等原钉(f7aa30e9…/6200a81b…),binding path 改仓内相对路径,哈希不动;run plan Rulings 14 补登记。派生 boot/capture 一律从仓内路径依赖。
+Ruling (exp31-binding 历史引文保留): exp31-binding.json :34 同型引文属已裁决历史设备运行记录,受 exp-31 SHA256SUMS(b8121672…)证据闭包锁定,按不改写历史证据原则保留;上传物禁原话规则对后续新档一律生效,历史件登记于此不再扩散引用。
+State: `device_run_allowed=false`,双锁 absent,D1/D2/D3 均 NOT_MET,零新设备操作。Next: gen_linked_gate_30b.py 落库(仓内母本复制改锚+normalize 两修正红绿+NEW_SLOTS 两组+16 槽锚点)→GATE_INPUTS 改指本仓→设计 C 节六处→双门禁→七页裁决批→派生 boot/capture+boot-args.bin+实验 package run→协作全量 READY→BOUND→G0。

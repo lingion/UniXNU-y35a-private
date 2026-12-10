@@ -1,18 +1,21 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-10T22:05:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-10T22:28:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。exp-30b 设计现行 rev6.11（条款 A 入判据+条款 B 三方裁决
 撤回降 §8 信息性登记+N 批六项解码器修复登记，补丁与发布协议零改动，
 sha `6f2757a7...`）。真 prefix `9d63edf8680cdc46` 已三层哈希判等回填。
-本地 HEAD=远端头=`b5e1d40`（gh api 判等；rev6.11 四笔 87706fc→N 批五笔
-42cae05→N6/N5 次序 7142b71/66fc847→落库三笔 3cf84ea/47da787/b5e1d40
-全部已推送）。协作 58622 落库第二阶段 READY（干净抽取五文件 219
-passed+97 subtests，四关键 sha MATCH）；新头 validation 48559703891/
-package 48559704058 success（550 passed/69 skipped）。gates 34 组+69/77/79
-页夹具已入库（3cf84ea，.gitignore bin 白名单），validation pytest 清单
-36 个 tests/ 文件（逐行实测，旧口径 34/35 均误）；93MB disasm 已加
-/evidence/**/*.disasm 忽略规则，未跟踪不入库。
+落库三笔 3cf84ea/47da787/b5e1d40 之后新增四笔：491e63f（run plan 整份
+同步 rev6.11 完成态）/7d263e4（disasm 忽略）/8b9036f（协调三件）/
+145a345（exp30b-binding.json 生成，bound=false 六 blocker，离线复演
+19 项全 MATCH）/1190426（binding 修正：授权字段中性化去引文+fb2/
+usb_watch 字节入仓 evidence/tools/，哈希判等原钉不动）。58622 对
+145a345 签核 22 项实算全 MATCH+外部四项实取；18778 复演脚本红转绿
+证据待其对新头复跑；17415 binding 13 组 MATCH。145a345 头 validation
+48564247759/package 48564247777 success。gates 34 组+69/77/79 页夹具
+已入库，validation pytest 清单 36 个 tests/ 文件（逐行实测，旧口径
+34/35 均误）。exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
+（LOG 22:27 裁决）。
 
 ## 环境事实（已实测）
 
@@ -41,11 +44,13 @@ package 48559704058 success（550 passed/69 skipped）。gates 34 组+69/77/79
 
 ## 下一动作
 
-1. run plan 已同步 rev6.11+N 批+落库完成态（本笔）；exp30b-binding.json
-   生成（boot-args.bin 工件与 30B 实验 package run 两 blocker 未消解前
-   bound=false）→gen_linked_gate_30b.py 落库（仓内母本复制改锚，
-   normalize 两修正+红绿）+GATE_INPUTS 指向本仓→PROBE-GATE+LINKED-GATE
-   双门禁 rc0→协作全量 READY→run plan 升 BOUND→G0 后一次上机。
+1. run plan 同步与 binding 生成/修正已完成（491e63f/145a345/1190426，
+   bound=false 六 blocker 维持）→gen_linked_gate_30b.py 落库（仓内母本
+   复制改锚，normalize 两修正+红绿，NEW_SLOTS 两组+DEC_HOSTS 改口径+
+   cold 豁免逐符号锁）+GATE_INPUTS/normalize 测试改指本仓→设计 C 节
+   六处小改→PROBE-GATE+LINKED-GATE 双门禁 rc0→派生 exp30b_boot.py/
+   exp30b_capture.py+boot-args.bin+30B 实验 package run→binding 补全
+   置 bound=true→协作全量 READY→run plan 升 BOUND→G0 后一次上机。
 2. 17415 七页跨窗物理冲突（33/52/53/54/57/71/72）裁决批：生成器与仓内
    构造器补机械写序卫生断言→重生页/expected/SHA256SUMS 一批落库；
    0x88=0/W>=1 瞬态吞并 0x87=0 残留点同轮裁决。
