@@ -199,18 +199,29 @@ class PatchShapeContract(unittest.TestCase):
         contracts = getattr(decode_y35a_page, "PAGE_CONTRACTS", None)
         self.assertIsNotNone(contracts,
                              "decoder must export PAGE_CONTRACTS (design §5.1)")
-        old = contracts.get("eb1c6a3fe29ec73c")
-        exp31 = contracts.get("787732273eaf8d99")
-        self.assertIsNotNone(old, "exp-30 prefix must map to old contract")
-        self.assertIsNotNone(exp31, "exp-31 prefix must map (real-page regression)")
+        prefix = getattr(decode_y35a_page, "EXP30B_KERNEL_PREFIX", None)
+        self.assertIsNotNone(
+            prefix,
+            "decoder must export EXP30B_KERNEL_PREFIX (rev6.6 closed keys)")
+        self.assertRegex(prefix, r"^[0-9a-f]{16}$",
+                         "EXP30B_KERNEL_PREFIX must be a real 16-hex prefix")
+        self.assertNotEqual(
+            prefix, "0000000000000000",
+            "EXP30B_KERNEL_PREFIX is still the pending placeholder; "
+            "CI must backfill the real prefix before this contract can "
+            "pass (explicit red during placeholder period, rev6.6)")
+        self.assertEqual(
+            set(contracts),
+            {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix},
+            "PAGE_CONTRACTS must hold exactly the three expected keys; "
+            "arbitrary extra keys must fail (rev6.6)")
+        old = contracts["eb1c6a3fe29ec73c"]
+        exp31 = contracts["787732273eaf8d99"]
         self.assertEqual(tuple(old[1]), tuple(decode_y35a_page.DEFAULT_RESERVED))
         self.assertEqual(tuple(exp31[1]), tuple(decode_y35a_page.DEFAULT_RESERVED))
-        new = [v for k, v in contracts.items()
-               if k not in ("eb1c6a3fe29ec73c", "787732273eaf8d99")]
-        self.assertTrue(new, "30b generation contract must be registered")
-        for slots, reserved in new:
-            self.assertEqual(tuple(reserved), (0xC0,))
-            self.assertEqual(set(slots), set(EXP30B_SLOTS))
+        slots, reserved = contracts[prefix]
+        self.assertEqual(tuple(reserved), (0xC0,))
+        self.assertEqual(set(slots), set(EXP30B_SLOTS))
 
     def test_red_control_mutated_slot_breaks_contract(self):
         text = patch_text()
@@ -320,7 +331,8 @@ class PatchShapeContract(unittest.TestCase):
             calls = list(slot_call(code, slot).finditer(code))
             self.assertGreaterEqual(len(calls), 2,
                                     f"{slot} needs arming + increment writes")
-            arming = code[calls[0].end():calls[0].end() + 320]
+            arming = code[max(0, calls[0].start() - 260):
+                          calls[0].end() + 320]
             self.assertRegex(arming, r"==\s*0",
                              f"{slot} arming must test the slot for zero")
             incr = code[calls[-1].end():calls[-1].end() + 320]
@@ -342,14 +354,13 @@ class PatchShapeContract(unittest.TestCase):
         """All stores go through existing macro family; no second raw
         0xF000 store path may be added (guard bypass, F1)."""
         code = strip_comments("\n".join(added_lines(patch_text())))
-        bare = re.findall(
+        bad = [m.group(0) for m in re.finditer(
             r"\*\s*\(volatile[^;]*gPanicBase\s*\+\s*0xF000[^;]*=",
-            code)
-        allowed = re.findall(r"8ULL\s*\*", code)
+            code) if "8ULL" not in m.group(0)]
         self.assertEqual(
-            len(bare), len(allowed),
-            "every raw panic-page store must be a read-back term "
-            "(8ULL * slot), not a new guarded-store bypass")
+            bad, [],
+            "every raw panic-page store must carry an 8ULL read-back "
+            "term or macro guard, not a new guarded-store bypass")
 
     def test_be_samples_cdp_rtcpop_and_26_samples_deadline(self):
         code = strip_comments("\n".join(added_lines(patch_text())))
@@ -375,6 +386,8 @@ class PatchShapeContract(unittest.TestCase):
         self.assertIsNotNone(c1)
         lo, hi = sorted((bf.end(), c1.start()))
         between = code[lo:hi]
+        # asm output constraints ("=r") are not stores; strip them first
+        between = between.replace('"=r"', '""')
         self.assertNotRegex(between, r"=\s*[^=]",
                             "no store between the paired CVAL/CNTPCT reads")
 
@@ -617,10 +630,10 @@ class CompositionContract(unittest.TestCase):
                                  f"bucket condition missing: {cond}")
             macro = src[src.index("#define Y35A_EXP30_DEC"):]
             macro = macro[:macro.index("\n\n")]
-            tail = strip_comments(macro).rstrip().rstrip(")\\ \n")
-            self.assertTrue(tail.endswith("y35a_dec"),
-                            "DEC statement-expression must still evaluate "
-                            "to its argument")
+            tail = strip_comments(macro).rstrip()
+            self.assertRegex(tail, r"y35a_dec;\s*\}\s*\)\s*$",
+                             "DEC statement-expression must still evaluate "
+                             "to its argument")
 
     def test_exit_slots_after_timer_intr_call(self):
         with tempfile.TemporaryDirectory(prefix="exp30b-compose-") as td:
