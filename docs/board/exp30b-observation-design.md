@@ -1,7 +1,7 @@
 # exp-30b 纯观测候选设计(Y35A-EXP-20261210-30B)
 
-状态:DESIGN rev2(协作四边界评审 REVISE 两 MAJOR 一 MINOR 已逐条核验实物并修订:§5.7 页代判别钉死 KERNEL_PREFIX、§6 rate 定义条款+C5 双条件、§5.8 既有夹具迁移;§7 补变体链纪律与 Identity 引脚。待协作复核签字与 workflow 对抗验证回收后定稿冻结,再产 run plan DRAFT)。
-编制:主线程,2026-12-10 12:10 CST;rev2 修订 12:25 CST。真源:四路侦察报告(/tmp/exp30b-design-recon/)+ 主线程碰撞裁决(mainthread-collision-adjudication.md,覆盖 hosts.md 第 6 节错误分配)+ 源码实读抽查 + 协作评审实物复演(合成页 rc=0 静默通道、夹具行号、line 255 混叠口径均主线程实测确认)。
+状态:DESIGN rev3(rev2 三处修订协作复核通过;rev3 按协作边界四实算删 §6 量纲错误的「严格式」句、第 2 秒速率降为辅助观察量、自洽失败条款点名 0x69/0x6A 双零归 INCONCLUSIVE-SHORT-BOOT;另采纳 draft D7 baseline 双角色分离。待协作对 rev3 diff 签字与 workflow 对抗验证回收后定稿冻结,再产 run plan DRAFT)。
+编制:主线程,2026-12-10 12:10 CST;rev2 修订 12:25 CST;rev3 修订 12:32 CST。真源:四路侦察报告(/tmp/exp30b-design-recon/)+ 主线程碰撞裁决(mainthread-collision-adjudication.md,覆盖 hosts.md 第 6 节错误分配)+ 源码实读抽查 + 协作评审实物复演(合成页 rc=0 静默通道、夹具行号、line 255 混叠口径均主线程实测确认)。
 上游裁决:exp-30 INCONCLUSIVE(LOG 10:46),仪器可达性缺口定性;风暴逐 tick 复现 exp-29,方向指向 past-deadline 自重装家族;exp-31 补遗(efa7996 版 RESULT)证实早期强度几乎不变、持续期缩短、尾部低频持续 26.26 s。
 
 ## 1. 目标与假设
@@ -89,7 +89,8 @@ LINKED-GATE 扩展:新增写入点沿用指令连续性检查,并增加宿主可
 测量量:S=0x86(全程);P=0x87−1;N_MIN/N_LT/N_GE=0x83/0x84/0x85,N_DEC=三桶和;RQ=0xBC−1;RQn=0xBD−1;W=0x4D。比值统一全程累计对,分窗快照只用于归窗。
 
 rate 定义条款(协作评审 MAJOR-2 修订,判据中的 rate 一律指此定义):
-- 风暴判据速率 rate_storm = 0x69 / (1 s) = 0x69 Hz(同源快照速率:0x69 是首秒 write-once 计数,分子分母同窗;严格式 0x69/((0x6A−0x69)/19200000) 仅 0x4E==0x4F 时可用,否则以 0x69/1 s 为准,write-once 窗口定义即 1 秒)。C1/C3/C4 的 rate>5000 与 C5 的 rate<=5000 全部用 rate_storm。
+- 风暴判据速率 rate_storm = 0x69 / (1 s) = 0x69 Hz(同源快照速率:0x69 是首秒 write-once 计数,分子分母同窗,write-once 窗口定义即 1 秒)。C1/C3/C4 的 rate>5000 与 C5 的 rate<=5000 全部用 rate_storm。(rev3 删除原「严格式」句:实数代入 39195/((50006−39195)/19200000)=69609101.8 Hz 量纲错配,且两 write-once 锚点恰隔 19200000 ticks,任何严格式退化为平凡差值,无信息增量。)
+- 辅助观察量(不入 C1-C7 任何判据):同窗第 2 秒速率 = (0x6A−0x69) Hz,仅 0x4E==0x4F 时有定义(exp-30 真页实算 10811 Hz);用于衰减形态描述,与 rate_storm 并列输出。
 - 解码器现行 effective_rate = 0x86/((0x8E−0x88)/19200000)(line 255)是全程计数对末窗跨度的混叠口径:仅 W==1(0x4D==1)时可作判据;W>=2 时只作「全期平均」标注输出,禁入任何判据分支。误判路径实例:扰动使风暴持续期缩短(满强度约 1.5 s+低频尾巴 26 s)时混合 rate 约 2900 Hz,而 0x69 约 3.9 万证明首秒满强度——exp-31 实测正是此形态(0x69=38853,停点在 deadline 后 26.26 s)。
 - C5 双条件:风暴消失 = rate_mixed<=5000 且 rate_storm<=5000 同时成立(W>=2 时 rate_mixed 仅作辅助观察量)。仅 rate_mixed<=5000 而 rate_storm>5000 → 不是风暴消失,是「持续期缩短/衰减提前」,归 C5 之外的归因分支(按 exp-31 补遗口径处理,登记形态对比后进 ADJUDICATION,不得记风暴消失)。
 
@@ -100,7 +101,7 @@ rate 定义条款(协作评审 MAJOR-2 修订,判据中的 rate 一律指此定�
 - C5 风暴消失(仪器齐全+进度不倒退+双条件:rate_mixed<=5000 且 rate_storm<=5000,定义见本节 rate 条款):定级 INCONCLUSIVE-ATTRIBUTION;行为中性复核(LINKED-GATE 归一化重查),查出行为差异按失败分支;扰动敏感则登记「仪器开销即变量」教训,更轻观测再上机。仅 rate_mixed<=5000 而 rate_storm>5000 不命中 C5,按 rate 条款归「持续期缩短」归因分支。
 - C6 停止点终态(辅助):0x26−0x8E 与 0x6B 末值同量级、0xBF(CVAL)远期、0x25(CTL)enable=1 且 imask=0 → 远期编程长睡证实;0x25 imask=1 或 istatus=1 或 CVAL 贴脸 → 终态非长睡,D 节结论修订。0x26 与 0xBE 差分区分 tick 内编程 vs tick 后 idle 编程。
 - C7 窗归属(辅助):W>=2 且 0x4E/0x4F<W → 跨窗混叠重建证实,(0x6A−0x69) 判读式作废入 LEARN;W=1 → 单窗衰减真实,修订裁决 D 节并通告协作;窗号>W → 仪器缺陷入 INCONCLUSIVE。
-- INCONCLUSIVE 清单(预注册):缺必备槽 rc=3 / prefix 不匹配 / 无新鲜页 / fastboot 超时 / 0xC0 非零 rc=2;混合带 P/S∈(0.1,0.8) 或无桶占比>=0.8 且两路均不占优;S<5000 且 rate 边界附近;自洽失败(三桶和矛盾/窗号矛盾/快照全零而 0x8E 非零);C5 扰动不可排除;矩阵未覆盖组合=INCONCLUSIVE-UNLISTED,禁现场发明解释。全部不重试 boot,device_run_allowed=false,进 ADJUDICATION。
+- INCONCLUSIVE 清单(预注册):缺必备槽 rc=3 / prefix 不匹配 / 无新鲜页 / fastboot 超时 / 0xC0 非零 rc=2;混合带 P/S∈(0.1,0.8) 或无桶占比>=0.8 且两路均不占优;S<5000 且 rate 边界附近;自洽失败(三桶和矛盾/窗号>W);0x69/0x6A 双零而 0x8E 非零:短 boot(首个等待窗不足 1 s)时两 write-once 快照合法为零,归 INCONCLUSIVE-SHORT-BOOT(rate_storm 无定义,判据矩阵不可用),不是仪器故障——区别于「三桶全零而 0x6B 非零」的真仪器故障;C5 扰动不可排除;矩阵未覆盖组合=INCONCLUSIVE-UNLISTED,禁现场发明解释。全部不重试 boot,device_run_allowed=false,进 ADJUDICATION。
 - 带宽依据:exp-29/30 逐 tick 复现噪声约 0.004%,带宽 0.8/1.25/0.1/0.2 远大于噪声、远小于机制间数量级差(38 倍);DRAFT 评审可改,BOUND 冻结。
 
 ## 7. run plan 与门禁要点
