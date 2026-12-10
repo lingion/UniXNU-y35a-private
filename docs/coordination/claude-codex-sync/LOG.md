@@ -7222,3 +7222,7 @@ Ruling (负例 disasm sha 钉定,58622 补充缺口): 925619a6 版负例仅 is_f
 Fact (红绿账): RED round1 20/23、round2 36/40、三守卫 3 红、负例钉 3 红(留痕 /tmp/exp30b-gate-work/);终态 30b 47+母本 22=69 passed;实物 dry-run 两次全绿(15 位点双绿、三负例 15/15+槽拒、closure 26863/26863 含 23 exempt、SHARED 26844 identical、raw_equal 7 asm 函数、28 cold 全 fire、CHECKPOINT fire);CI 等价全套 37 文件 587 passed/73 skipped/355 subtests(守卫编辑后 fresh 复跑同绿)。接线:unixnu-validation.yml pytest 清单 36→37,GATE_INPUTS 登记 30b gate+order38 补丁对。设计 rev6.12 同批落字(状态行/编制行/cold 实测数/C 节六处)。
 Fact (exp31 引文拦截措辞,承 18778 承诺): exp31-binding.json authorization 字段含操作者对话引文,属已裁决历史遗留,闭包 b8121672 锁定,禁改写;新实验 binding 一律中性描述(1190426 修法先例),历史件登记于 22:27 条不再扩散引用。
 State: `device_run_allowed=false`,双锁 absent,D1/D2/D3 均 NOT_MET,零新设备操作。Next: 拆笔 commit(gate+测试/接线/设计+LOG)→push(永久批准)→新头 CI 回收→三方回执(58622 干净抽取+红绿+rc0 终签核;18778 六项只读复演;17415 仓外纯函数红绿+证据闭包验收)→七页裁决批→派生 boot/capture→BOUND→G0。
+
+## 2026-12-11T00:46:00+08:00 — 测试计数更正:全套终态 593 非 587
+
+Fact: full-suite-run4.txt(守卫+负例 sha 钉定后 fresh 复跑)实测 593 passed/73 skipped/355 subtests。00:40 批所写 587 系 run3 时点数(三守卫 3 用例+负例钉 3 用例之前),该批登记时 run4 尚未回收,「复跑同绿」措辞先行,计数差 6 用例。设计状态行与 STATE 已改 593;699ebf6 commit verify 行引用 run4 却写 587,已推送不改写历史,以本条更正为准。914b943 verify 行(69 passed/selftest rc0/dry-run rc0)与实物相符无需更正。

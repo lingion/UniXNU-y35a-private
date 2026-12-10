@@ -47,7 +47,7 @@ usb_watch 字节入仓 evidence/tools/，哈希判等原钉不动）。58622 对
 1. gen_linked_gate_30b.py 已落库（本批 commit：normalize 两修正+槽方向
    四组+DEC 实测口径+28 cold 逐符号位移锁+udf 剥尾+双自比守卫+三负例
    sha 钉定；30b 47+母本 22=69 passed，实物 dry-run rc0，CI 等价全套
-   37 文件 587 passed/73 skipped；GATE_INPUTS 已指本仓，validation
+   37 文件 593 passed/73 skipped；GATE_INPUTS 已指本仓，validation
    清单 37；设计 rev6.12 与 LOG 00:40 批已登记）→三方回执（58622
    干净抽取+母本 diff+红绿+rc0 终签核；18778 六项只读复演；17415
    仓外纯函数红绿+证据闭包验收）→PROBE-GATE rc0（LINKED-GATE 正式
