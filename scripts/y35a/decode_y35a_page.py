@@ -281,6 +281,12 @@ def adjudicate_exp30b(raw: bytes) -> tuple[str, list[str], list[str]]:
         fails.append("0x69>0x86:快照超全程计数,自洽失败(rev6.9)")
     if snap69 != 0 and snap6a != 0 and snap6a < snap69:
         fails.append("0x6A<0x69:累积快照反单调,自洽失败(rev6.10)")
+    # rev6.11 clause A: 0x6A is a same-instant read of the only-increments
+    # 0x86 (WINDOW macro), so snap6a<=S is mechanical on cpus=1; equality
+    # is legal (page 79), snap6a==0 stays with the missing/short-window
+    # clauses above.
+    if snap6a != 0 and snap6a > S:
+        fails.append("0x6A>0x86:第二快照超全程计数,自洽失败(rev6.11)")
     if fails:
         return "INCONCLUSIVE-ATTRIBUTION", fails, out
     # §5.10 (rev6.10): the legal double-zero short-boot form classifies

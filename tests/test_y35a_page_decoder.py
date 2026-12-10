@@ -606,6 +606,27 @@ class Exp30bPageContract(DecoderTestBase):
         self.assertIn("0x6A", out)
         self.assertNotIn("C5-DISAPPEARED", out)
 
+    def test_6a_above_86_is_self_consistency_failure_rev611(self):
+        # rev6.11 clause A: 0x6A's only writer is the WINDOW macro, value
+        # = same-instant read of the TICK-only-increments 0x86; after the
+        # snapshot the whole-boot count only grows, so 0x6A<=0x86 is a
+        # mechanical invariant (cpus=1). Mirrors negative page 77
+        # (0x69=4000, 0x6A=60000 > S=50016): must be rc3, never a silent
+        # UNLISTED pass.
+        rc, out = self.run30b({0x69: 4000, 0x6A: 60000, 0x86: 50016,
+                               0xC3: 17, 0xC4: 16})
+        self.assertEqual(rc, 3)
+        self.assertIn("0x6A>0x86", out)
+
+    def test_6a_equal_86_is_legal_boundary_rev611(self):
+        # Boundary guard page 79 (0x6A==0x86==50016): equality is legal
+        # (second window may add no new tick); the check must use > not
+        # >=, or this healthy page is killed.
+        rc, out = self.run30b({0x69: 4000, 0x6A: 50016, 0x86: 50016,
+                               0xC3: 17, 0xC4: 16})
+        self.assertEqual(rc, 0)
+        self.assertNotIn("0x6A>0x86", out)
+
     # ---- §5.10 SHORT-BOOT precedence and single-zero refinement ---------
     def test_double_zero_short_window_is_short_boot_not_missing(self):
         rc, out = self.run30b({0x69: 0, 0x6A: 0, 0xC4: 0,
@@ -713,8 +734,12 @@ class Exp30bPageContract(DecoderTestBase):
         # RQn=1 (read-back 2): nonzero but far below the C2 band, so the
         # C2-NA precondition (true zero) never fires ahead of C5 in the
         # frozen evaluation order.
-        rc, out = self.run30b({0x86: 5017, 0x87: 5001, 0xBC: 1, 0xBD: 2,
-                               0x62: 5017, 0x69: 5017, 0x6A: 5100,
+        # rev6.11 fixture repair (helper page-20 ruling, same shape): the
+        # old S=5017 with 0x6A=5100 was physically impossible (0x6A is a
+        # same-instant copy of the only-increments 0x86). Raise S to 5200;
+        # snapshot values and branch semantics unchanged.
+        rc, out = self.run30b({0x86: 5200, 0x87: 5001, 0xBC: 1, 0xBD: 2,
+                               0x62: 5200, 0x69: 5017, 0x6A: 5100,
                                0x83: 100, 0x84: 800, 0x85: 100,
                                0x8E: 321_125_219_981 + 28_800_000})
         self.assertEqual(rc, 0)
@@ -755,7 +780,13 @@ class Exp30bPageContract(DecoderTestBase):
     def test_c5_w2_stale_first_window_is_attribution_guard(self):
         # rev6.6 counterexample: first window dual-low but 0x4E=1<W=2 and
         # the last window runs full speed; never declare disappearance.
-        rc, out = self.run30b({0x4D: 2, 0x86: 5000, 0x87: 5001,
+        # rev6.11 fixture repair (same class as page 20): old S=5000 with
+        # 0x6A=54016 violated the mechanical 0x6A<=0x86 invariant, so the
+        # page never reached the attribution guard it locks. Raise S to
+        # 100000: RQn/S=0.5 stays outside the C2 band (S=55000 would put
+        # it at 0.909 and the C2 sample branch would preempt the guard);
+        # last window full speed preserved; guard assertions unchanged.
+        rc, out = self.run30b({0x4D: 2, 0x86: 100000, 0x87: 100001,
                                0xBC: 1, 0xBD: 50001,
                                0x69: 4016, 0x6A: 54016, 0xC3: 17, 0xC4: 17,
                                0x8E: 321_125_219_981 + 19_219_233})
