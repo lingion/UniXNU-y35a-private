@@ -829,6 +829,31 @@ class Exp30bPageContract(DecoderTestBase):
         self.assertEqual(rc, 0)
         self.assertIn("branch: C5-DURATION-SHORTENED", out)
 
+    def test_c5_duration_shortened_with_anchor_ba_zero_is_attribution(self):
+        # N5 (storage audit, rev6.11): design §6 line 129 -- any progress
+        # anchor deviation means the instrumentation changed the storage
+        # path and must take the behavior-neutrality failure branch; it
+        # must never be reported as an ordinary duration-shortened shape.
+        # The anchor group gates every C5 verdict, not only DISAPPEARED.
+        rc, out = self.run30b({0x86: 5200, 0x87: 5001, 0xBC: 1, 0xBD: 2,
+                               0x62: 5200, 0x69: 5017, 0x6A: 5100,
+                               0x83: 100, 0x84: 800, 0x85: 100, 0xBA: 0,
+                               0x8E: 321_125_219_981 + 28_800_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("INCONCLUSIVE-ATTRIBUTION", out)
+        self.assertIn("进度锚偏离", out)
+        self.assertNotIn("C5-DURATION-SHORTENED", out)
+
+    def test_c5_duration_shortened_with_anchor_68_zero_is_attribution(self):
+        rc, out = self.run30b({0x86: 5200, 0x87: 5001, 0xBC: 1, 0xBD: 2,
+                               0x62: 5200, 0x69: 5017, 0x6A: 5100,
+                               0x83: 100, 0x84: 800, 0x85: 100, 0x68: 0,
+                               0x8E: 321_125_219_981 + 28_800_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("INCONCLUSIVE-ATTRIBUTION", out)
+        self.assertIn("进度锚偏离", out)
+        self.assertNotIn("C5-DURATION-SHORTENED", out)
+
     def test_c5_s4999_low_rates_is_sample_not_disappeared(self):
         # rev6.10 (helper probe A): C5 joins the S>=5000 sample floor shared
         # by C1-M/C2/C3/C4; S=4000 with dual-low rates must never declare
