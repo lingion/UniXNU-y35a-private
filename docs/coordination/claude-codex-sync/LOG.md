@@ -7120,3 +7120,16 @@ Fact: 统一解码器 rc=3：`missing slots: 0x61, 0x63` / `status: INCONCLUSIVE
 Action (local-only, off-device): RESULT.md（事实层）与 SHA256SUMS（13 条目逐项实测判等）落盘 EV 目录；三个独立只读 subagent 并行派出（假设裁决 / 缺槽 0x61+0x63 根因分析 / 证据完整性核验），各自报告落 EV/adjudication/，裁决者均未参与候选产出。LOG 09:59 条目用户引文按上传物规范改为中性描述。
 
 State: `device_run_allowed=false`，exp-30 锁 absent，D1/D2/D3 均 NOT_MET，三十次上机全部 RAM-only 零持久写。协作会话已通告将以 exp-30 候选页为 baseline 推进 exp-31 上机（其锁协议互斥；本会话已回复同意，承诺运行期间零设备动作、不改 STATE 的 device_run_allowed 字段、不进 Y35A-EXP-20261210-31/ 目录）。Next: 三份独立报告回收复核 → ADJUDICATION + LEARN 入账 → 证据与状态拆笔提交推送 → 裁决后才设计下一候选（exp-30b 仪器覆盖修复或风暴根因实验；exp-31 上机域归协作会话）。
+
+
+## 2026-12-10T10:40:00+08:00 — exp-31 第三十一次上机 RUN 事实：boot+capture 成功，缺槽根因闭环，修订解码 rc=0，风暴未复现
+
+Fact: 依据 09:59 永久批准裁决执行 exp-31 设备运行（协作会话，exp-30 上机域持有者已回复同意并承诺离线）。binding bound=true 四元哈希齐备；官方 package zip `b6b00ba1...` 判等 API digest，解包 SHA256SUMS 29/29 OK。boot（exit 0）：G0 六项全 OK；pre-boot 设备页判等 exp-30 候选页 `0fdeb572...`（无外来启动）；download 1.8s；boot OKAY wall=2026-12-10T02:06:59Z；27s watchdog 无 re-enumeration，usb-watch 实测 1.9s removed、36.0s 同 VID:PID added（与 exp-30 35.8s 同型）。capture（独立进程，exit 0）：attempt 1 回读 69632 B，候选页 `526471c4...` prefix `787732273eaf8d99` 判等内核；锁 finally 删除（started=02:06:56Z ended=02:07:39Z）。恰好一次 boot、一次 capture，Forbidden 清单零触碰。
+
+Fact: 原版统一解码器 rc=3 缺 0x61/0x63，与 exp-30 完全同型。根因经合成五补丁链源码逐调用点核验闭环：0x61 唯一写入链 counter()→waitClear() 全部调用点在 GICv3 分支，本板 gGicV2=1（0xA2 槽实证）不可达；0x63 唯一写入点 signalCPU() 仅 boot-arg armcpu-self-ipi=1 触发，boot-args 实物 `-v serial=3 cpus=1 debug=0x8 rd=md0` 无此参数。两槽为零是条件路径未达，非仪器丢失。解码器契约修订 `49a6148`（0x61 仅 gGicV2=1 豁免、0x63 恒豁免；无条件槽缺失与 GICv3 页 0x61=0 仍 INCONCLUSIVE），红绿验证 3 新用例先红后绿，解码器 19 用例+仪器契约 19 用例 OK。修订版对 exp-31 页对 rc=0。
+
+Fact: 行为对照（页面对页面）：rate 49965.9→1521.5 Hz（storm 消退）；0x6B 72618586→191956（约 3.78 s→10 ms）；第 2→3 秒增量 10811→101；第 3 秒后 exp-30 停摆（+10）而 exp-31 持续（+2527，约 105 Hz）；vfs_mountroot exp-30 ENODEV 即返、exp-31 ok/err 双零（27 s 窗内未返回）；sha256_fb 1→0（minicrypto 生效）；load_init 两页均未达。本 run minicrypto（order 36）与 HFS root（order 37）同时入链，非单变量对照，风暴归因留待独立裁决与后续单变量实验。
+
+Action (local-only, off-device): exp-31 EV 目录 RESULT.md+SHA256SUMS（14 条目生成后逐项回读判等 0 mismatch，usb-watch 两日志按先例 -f 纳入使克隆侧闭包可复演）；四笔提交 `49a6148`（解码器修订）/`2a94d07`（证据）/`4926f04`（日志补入）/`538429d`（LESSONS）；STATE.md 统一同步至 exp-31 终态（协作双方约定本轮 STATE 由本会话统一提交，exp-30 侧未提交的 STATE 内容一并纳入）。push 前关帖关键词扫描 0 命中。
+
+State: `device_run_allowed=false`，双锁 absent，D1/D2/D3 均 NOT_MET，三十一次上机全部 RAM-only 零持久写。Next: 推送四笔提交（永久批准覆盖）→ exp-30 侧三独立报告回收后联合裁决风暴归因 → 设计下一候选（单变量拆分或 vfs_mountroot 观察点）。
