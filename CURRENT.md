@@ -2,12 +2,13 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-10T09:50:00+08:00。
+2026-12-10T10:15:00+08:00。
 
 ## 任务状态
 
-D1、D2、D3 均 `NOT_MET`。已上机二十九次，全部 RAM-only，零持久写，`.device.lock`
-未持有，`device_run_allowed=false`。`exp-29`（`27132c2`，内核 `b255bce6...`）已裁决
+D1、D2、D3 均 `NOT_MET`。已上机三十次，全部 RAM-only，零持久写，
+`device_run_allowed=false`（exp-30 锁已由 capture finally 删除；exp-31 上机域
+归协作会话，锁协议互斥）。`exp-29`（`27132c2`，内核 `b255bce6...`）已裁决
 为 `PASS-WITH-CAVEATS`：内置 `SHA256_Init` 回退 `0xBA=1` 生效，`IOFindBSDRoot` 找到
 `md0`（`0x6E`/`0x6F`），`setconf()` 返回（`0x66`/`0x38`），`vfs_mountroot()` 因
 `kernel.macho` `__PRELINK_*` 为空、`_vfstbllist` 仅有 `nfs`/`devfs`/`routefs` 而对
@@ -43,14 +44,25 @@ exp-31 提交（`09ce0a5`/`a5153b3`）一并落远端，GitHub API 分支头判�
 HEAD `a5153b3`；新头 validation run `48393509551` success，exp-30 全部输入
 文件自 `0d05a0e` 至新头 diff 为空。
 
+2026-12-10 上午完成 exp-30 第三十次上机（永久批准裁决登记后执行）：上机前
+哈希闭包 14/14 判等，G0 六项全 OK，pre-boot 页判等 exp-29 baseline，boot
+wall=02:02:33Z，capture attempt 1 回读候选页 `0fdeb572...`（prefix 判等内核
+`eb1c6a3f...`），锁 finally 删除。统一解码器 rc=3 INCONCLUSIVE：缺仪器槽
+0x61/0x63；0x62=50016、0x64=1、0x69=39195、0x6A=50006、0x6B=72618586（非
+0xA）；rate=49965.9 Hz irq_storm=True（39195→10811→停在 50016）；进度复现
+exp-29。按契约不得重试 boot，`device_run_allowed` 已写回 false。证据提交
+`d7f64ee`（RESULT/SHA256SUMS 13 条目判等 ALL OK）。
+
 ## 下一动作
 
-会话目标指令（GOAL 契约）已锁定沿当前分支推进 `exp-30`。CI 侧闭包已齐备，
-run plan 已 BOUND 且已在远端，Device operations 第 1 步的推送前提已满足。
-下一步：用户明确批准后执行一次 G0+download+boot → capture → 解码 →
-独立裁决；exp-30 裁决后按前置门禁进入 exp-31，风暴未解释则插 exp-30b。
-本地提交持续自主进行；`git push` 与任何上机仍分别受用户批准闸门与
-`device_run_allowed=false` 约束，BOUND 本身不构成上机许可。
+exp-30 处于 ADJUDICATION：三个独立只读执行体并行裁决中（假设裁决/缺槽
+0x61+0x63 根因/证据完整性），报告落
+`evidence/device-runs/Y35A-EXP-20261209-30/adjudication/`。裁决与 LEARN
+入账前不设计下一步上机；裁决后按前置门禁决定 exp-30b（仪器覆盖修复或
+风暴根因实验）方向。exp-31 上机由协作会话推进（以 exp-30 候选页为
+baseline）。本地提交自主；push 已获用户永久批准（LOG 09:59 裁决登记，
+门禁不放松）；每次设备动作仍须 BOUND run plan+G0，失败即
+`device_run_allowed=false`。
 
 ## 仍然有效的环境规则
 

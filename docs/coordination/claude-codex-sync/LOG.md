@@ -7100,3 +7100,23 @@ Fact: 新头 CI：validation run `48393509551`（head `a5153b3`）completed/succ
 Action (local-only, off-device): CURRENT/LIVE-TARGET/STATE/LOG 四处微修登记推送已实现与新头事实；run plan Device operations 第 1 步（BOUND 版已提交并推送）前提已满足，未改 run plan 与 binding 任何已绑定值。
 
 State: `device_run_allowed=false`，`.device.lock` 不存在，D1/D2/D3 均 NOT_MET，零设备动作，本地与远端同步（`a5153b3`）。Next: 用户明确批准上机后一次 G0+download+boot → capture → 解码 → 独立裁决 → exp-31 或 exp-30b。
+
+
+## 2026-12-10T09:59:00+08:00 — 用户永久批准裁决登记：push 与项目范围设备操作免逐次申请
+
+Fact: 用户于 2026-12-10 上午下达永久批准指令，覆盖本项目的 git push 与 GOAL 授权范围内的设备操作（RAM 启动、重启、fastboot、adb、串口、项目产物）。自此不再逐次向用户申请这两类批准。
+
+Ruling: 永久批准只免除「逐次询问」，不放松任何执行门禁——每次设备动作仍须通过当前 BOUND run plan 与 G0 预检；`device_run_allowed=true` 仍只在 G0 通过后短时有效，候选结束立即恢复 false；运行失败即 false，无新候选+完整门禁+新计划不得重试；单次实验 exactly once、禁第二次 boot 与自动重试；flash/erase/GPT 写/RPMB/eFuse/relock/adb 数据写/覆盖备份 LKG 账本等 GOAL 禁止项不因批准而解禁。据此立即执行 exp-30 Device operations。
+
+
+## 2026-12-10T10:12:00+08:00 — exp-30 第三十次上机 RUN 事实：一次 boot+capture 成功，解码 rc=3 INCONCLUSIVE，进入 ADJUDICATION
+
+Fact: 依据 09:59 永久批准裁决执行 exp-30 Device operations。上机前哈希闭包 14/14 逐项判等（binding `b6a0ca66...`、manifest/provenance pin-head blob `0d00c595.../804b7a4e...`、四补丁、boot/capture 脚本、boot3.img `5d6f7b7e...` 56,139,776 B、kernel prefix `eb1c6a3fe29ec73c`、baseline 页 `ba90a523...`、LINKED-GATE 三件）。首跑一次未遂：会话恢复后 cwd 漂移致相对路径 Errno 2，脚本零执行、双锁 absent、设备仍 fastboot，不构成实验失败（LESSONS 已登记）；绝对路径重跑成功。
+
+Fact: boot（exit 0）：G0 六项全 OK（lk2nd-msm8916/0.5/unlocked=yes/secure=no/efff9d92/max-download-size=0x10000000）；oem y35a layout ramdisk=0x85700000 tags=0x85800000；pre-boot 设备页回读判等 baseline `ba90a523...` 接受；download 1.8s；boot OKAY wall=2026-12-10T02:02:33Z；27s watchdog 窗口无 re-enumeration。usb-watch 实测 1.9s fastboot 设备 removed、35.8s 同 VID:PID added（设备回到 fastboot）。capture（独立进程，exit 0）：attempt 1 即回读 69632 B，候选页 sha256 `0fdeb572f2300b4848f3b8beb817814815673c30a0a11891a1dbf6070096bfab`，prefix 判等内核；.device.lock 由 capture finally 删除（device-lock.txt ended=02:03:31Z），实测 absent。恰好一次 boot、一次 capture，Forbidden 清单零触碰。
+
+Fact: 统一解码器 rc=3：`missing slots: 0x61, 0x63` / `status: INCONCLUSIVE (exp-30 instrumentation slots missing)`。有值五槽：0x62（EOI）=50016、0x64（enableCPUTimeBase）=1、0x69（第 2 秒快照）=39195、0x6A（第 3 秒快照）=50006、0x6B（DEC 最近返回值）=72618586（0x454125a，远大于 DECREMENTER_MIN=0xA）。0x86=50016、0x90/0xAB=50017、0x92=50016、rate=49965.9 Hz irq_storm=True；快照差分第 1 秒 39195、第 2 到第 3 秒 10811、其后停在 50016。进度复现 exp-29：0x66/0x6E/0x6F、0xBA=1、0x68=0xef000013（vfs_mountroot ENODEV 19）。保留槽全零、panic=False、header=Y35ACIN2-clean。按契约 INCONCLUSIVE 不得重试 boot，device_run_allowed 已立即写回 false（STATE.md 10:04），进入 ADJUDICATION。
+
+Action (local-only, off-device): RESULT.md（事实层）与 SHA256SUMS（13 条目逐项实测判等）落盘 EV 目录；三个独立只读 subagent 并行派出（假设裁决 / 缺槽 0x61+0x63 根因分析 / 证据完整性核验），各自报告落 EV/adjudication/，裁决者均未参与候选产出。LOG 09:59 条目用户引文按上传物规范改为中性描述。
+
+State: `device_run_allowed=false`，exp-30 锁 absent，D1/D2/D3 均 NOT_MET，三十次上机全部 RAM-only 零持久写。协作会话已通告将以 exp-30 候选页为 baseline 推进 exp-31 上机（其锁协议互斥；本会话已回复同意，承诺运行期间零设备动作、不改 STATE 的 device_run_allowed 字段、不进 Y35A-EXP-20261210-31/ 目录）。Next: 三份独立报告回收复核 → ADJUDICATION + LEARN 入账 → 证据与状态拆笔提交推送 → 裁决后才设计下一候选（exp-30b 仪器覆盖修复或风暴根因实验；exp-31 上机域归协作会话）。

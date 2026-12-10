@@ -1,9 +1,9 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-10T09:50:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-10T10:15:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-30 BOUND 已落远端，上机前提仅剩用户明确批准
+## 当前阶段：exp-30 已上机，解码 INCONCLUSIVE，独立裁决进行中
 
 `exp-29`（`27132c2`，内核 `b255bce64ed01fefba76933afc9e26fb5d706ccc8086219ae4ab83b87f538b40`）已完成一次 RAM-only 启动与捕获（`ba90a52316fa3131a98f9ff30e332b032d299668e7d9105e2f9e2b3c3a87c38c`，`.device.lock` 已移除，`device_run_allowed=false`），并由独立只读子代理 `ba9e1152` 裁决为 `PASS-WITH-CAVEATS`。
 
@@ -29,11 +29,15 @@ Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
 11. **三笔证据提交已落远端**：`8b284a9`/`b3a1abf`/`0d05a0e` 均为 origin 祖先，协作侧 exp-31 归因提交 `09ce0a5`/`a5153b3`（2026-12-10 04:04）叠于其上并已推送；GitHub API 分支头判等本地 HEAD `a5153b3fc19e6cd6d60c8781d16609dadb12c12d`。新头 validation run `48393509551` completed/success（host-validation success）；exp-30 全部输入文件（四补丁、device-runs exp-30、gates exp-30、run plan、解码器、r208 manifest/provenance）自 `0d05a0e` 至 `a5153b3` diff 实测为空。run plan Device operations 第 1 步推送前提已满足，上机仅剩用户明确批准与 `device_run_allowed` 翻转。
 
+2026-12-10 上午追加（第三十次上机与解码，RAM-only）：
+
+12. **exp-30 一次 boot+capture 完成，解码 rc=3 INCONCLUSIVE**：永久批准裁决登记后执行 Device operations。上机前哈希闭包 14/14 判等；G0 六项全 OK；pre-boot 页判等 exp-29 baseline `ba90a523...`；boot wall=2026-12-10T02:02:33Z；capture attempt 1 回读候选页 `0fdeb572f2300b4848f3b8beb817814815673c30a0a11891a1dbf6070096bfab`（prefix `eb1c6a3fe29ec73c` 判等内核），锁由 capture finally 删除。统一解码器 rc=3：缺仪器槽 0x61/0x63；0x62=50016、0x64=1、0x69=39195、0x6A=50006、0x6B=72618586（非 0xA）；rate=49965.9 Hz irq_storm=True（第 1 秒 39195 次、第 2 到第 3 秒 10811 次、其后停在 50016）；进度复现 exp-29（0x66/0x6E/0x6F、0xBA=1、0x68=0xef000013）；保留槽全零、panic=False。按契约不得重试 boot，`device_run_allowed=false` 已写回，三个独立只读执行体并行裁决中（假设裁决/缺槽根因/证据完整性），报告落 `evidence/device-runs/Y35A-EXP-20261209-30/adjudication/`。裁决与 LEARN 入账前不设计下一步上机。证据提交 `d7f64ee`。exp-31 上机域归协作会话（其以 exp-30 候选页为 baseline，锁协议互斥）。
+
 ## 禁止事项
 
 - 禁止在 `device_run_allowed=false` 期间执行任何真机启动或写入操作。
-- 禁止在未取得用户明确确认前修改主线架构路线、执行 `git push`/tag/发布或重跑已锁定引脚的包（本地 commit 按 commit-sop 自主进行）。
-- BOUND 本身不构成上机许可：推送 BOUND 版 run plan 后仍须用户明确批准方可执行一次 G0+download+boot。
+- 用户已永久批准（2026-12-10，LOG 有裁决登记）：本项目 git push 与 GOAL 授权范围内设备操作免逐次申请；但每次设备动作仍须通过当前 BOUND run plan 与 G0，运行失败即 `device_run_allowed=false`，无新候选+完整门禁+新计划不得重试；修改主线架构路线、tag/发布仍须用户明确确认。
+- GOAL 禁止项不因永久批准解禁：flash、erase、GPT 写、RPMB、eFuse、relock、adb 数据写、第二次 boot、boot 自动重试、覆盖备份/LKG/账本。
 
 ## 前序实验摘要（exp-24 .. exp-29）
 
