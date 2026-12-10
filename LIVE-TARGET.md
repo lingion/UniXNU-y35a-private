@@ -1,21 +1,40 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-10T17:12:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-10T20:20:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-30b rev6.10 整合落库中，四域实现链已回收复核
+## 当前阶段：exp-30b rev6.11 收敛落库，真 prefix 闭包+条款 A 入判据
 
-2026-12-10 傍晚追加（全部离线，本地 HEAD=695b11d 已推送判等，整合改动
-待拆笔推送）：四域 workflow（manifest 变体/解码器契约/package+CI 接线/
-native 验证器参数化）全部回收实物复核（主链 0..37 零改动、变体对 pin blob
-判等、无域越界）。static pin 四文件回填闭包重算，audit 独立复算判等，两链
+2026-12-10 晚追加（全部离线，本地 HEAD=6e31456 三笔+协调笔待推送，永久
+批准覆盖）：29b5737 头四 run 回收——native dispatch 48529967159 success，
+kernel_sha256=9d63edf8680cdc46...（三层哈希判等：run success→工件
+digest→kernel-artifact.json 对 unstripped 实物 shasum），tf/package
+success，validation 唯一红=占位 prefix 显式红（预期）。真 prefix 三处
+同批回填（解码器常量/PAGE_CONTRACTS/run plan），占位契约转绿。条款 B
+（0xBE>=0x8E）三方裁决撤回：Y35A_RTC_SLOT 宏 load/store 分离，嵌套 tick
+落求值窗口可造健康页 BE<8E，rc3 误杀；主线程独立实读 patched 宿主源
+复核同结论，58622 作废原 HOLDS 签核重签修订版 READY；75/78 页撤，BE<8E
+降设计 §8 信息性登记+ADJUDICATION 联查。条款 A（0x6A<=0x86）入 §5.2+§6
+两处前置+解码器判据，TDD 红绿闭环：77 负例 rc3、79 等号页恒 rc0（锁 >
+非 >=），夹具两处物理不可能载荷修复（断言零改动），全套 175 passed。
+69 页矩阵按真 prefix 重生成（--check 0 失败，SHA256SUMS 69/69 OK）。
+三笔 commit：dd5e072（prefix 回填）/b5a816c（条款 A+测试+夹具）/6e31456
+（设计 rev6.11+run plan 绿第六轮）。下一步：协调笔+推送判等→发 sha 三方
+→新头 validation 回收（占位红应消失）→gates 测试落库+validation 清单
+34→35→双门禁→binding→协作全量 READY→run plan 升 BOUND→G0 后一次上机。
+遗留裁决：18778 两 rc 路径发现（契约表 is 身份比较、--reserved-slots
+空串关保留检查）。以下为历史阶段记录。
+
+## 历史阶段：exp-30b rev6.10 整合落库，四域实现链回收复核（2026-12-10 傍晚）
+
+四域 workflow（manifest 变体/解码器契约/package+CI 接线/native 验证器
+参数化）全部回收实物复核（主链 0..37 零改动、变体对 pin blob 判等、无域
+越界）。static pin 四文件回填闭包重算，audit 独立复算判等，两链
 source-bound-verified。设计升 rev6.10（C5 S>=5000 下限、0x6A>=0x69 反单调
 rc3、SHORT-BOOT 后移、未映射 prefix 无条件 rc1、C6 CTL==0 枚举行，补丁与
 发布协议零改动）。解码器四 P1 TDD 红 6 绿、112 passed 零回归；slot-set
 断言口径裁决+协作 D6 修复+接线三缺口补全。绿第五轮 1F/38P（唯一红=占位
-prefix 显式红，预期，CI 回填转绿）。下一步：拆笔推送→三 run 回收→prefix
-CI 闭包回填→gates 测试落地→双门禁→binding→协作全量 READY→run plan 升
-BOUND→G0 后一次上机。以下为历史阶段记录。
+prefix 显式红，预期）。推送 695b11d 判等。
 
 ## 历史阶段：exp-30b 设计定稿 rev6.9，观测补丁与契约测试落库（2026-12-10 下午）
 

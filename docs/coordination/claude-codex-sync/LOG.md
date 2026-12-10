@@ -7176,3 +7176,15 @@ Fact (接线三缺口补全): unixnu-validation.yml pytest 清单 +test_verify_r
 Fact (绿第五轮): tests/test_y35a_exp30b_instrumentation.py 现 sha=64ec53fab4af97789cfc23e0b6ad926eb686492037a1a03a9a58c837801717dc,1 failed/38 passed(唯一红=test_reserved_sets_are_page_generation_scoped 占位 prefix 显式红,预期,CI 回填转绿);日志 evidence/exp30b-tdd/green-instrumentation-rev610.log.txt sha=b66283e020fedd35ebfcecfe0f4b2e5f7790507f27fcfd721fdf078c95d2e043(入库规范化,原始件 /tmp/exp30b-tdd/raw/)。run plan 状态行升 rev6.10,解码器引脚回填新 sha,绿第四轮混合态注记+绿第五轮条目落档,sha=2ad1dda41e6a4d13e2ba094c907680d839a4d5cac605e0d229b55c02a43b1ce8。
 
 State: `device_run_allowed=false`，双锁 absent，D1/D2/D3 均 NOT_MET，零设备操作。本地 HEAD=695b11d(已推送判等),本段整合改动待拆笔提交推送。93MB disasm 不入库。Next: 拆笔 commit+push+sha 判等→三 run 回收→prefix CI 闭包回填(常量/PAGE_CONTRACTS/run plan 三处同批+页矩阵重生成)→gates 测试落地(等 18778 草稿,注意 audit 预审两缺陷)→双门禁+binding→协作全量 READY→run plan 升 BOUND→G0 后一次上机。未裁决遗留:0xBE/0xBF/0xC1 与 0x86 交叉核对另半边量化口径(18778 报,现实现只有 S==0 半边);prelink-diagnostic :1321 硬编码参数化顺手项未做。
+
+## 2026-12-10T20:20:00+08:00 — rev6.11 收敛落库:条款 A 入判据+真 prefix 三处闭包回填,条款 B 三方裁决撤回
+
+Fact (CI 回收): 29b5737 新头四 run 判定——native dispatch 48529967159 success(driver_artifact 重绑后首跑,变体 exp30b manifest,kernel_sha256=9d63edf8680cdc46…对 unstripped 实物 shasum 判等,size 12903840)、tf 48529766729 success、package 48529766487 success、validation 48529766576 唯一红=占位 prefix 显式红(1 failed/503 passed/69 skipped/243 subtests,预期红)。
+
+Ruling (条款 B 撤回,三方一致): 候选不变量 0xBE>=0x8E 撤回不落判据。打下手求值序拆分攻击成立:Y35A_RTC_SLOT(0xBE, cdp->rtcPop) 宏展开=普通 load→守卫+地址算术→volatile store,dsb sy 在 store 后;出口块中断态属回调契约(rev6.2 登记未逐路验证),回调重开中断时嵌套 tick 落 load/store 窗口,外层旧值覆盖可造 BE<8E 健康页,rc3 误杀。主线程独立实读 patched 树(rtclock.c :375-377/:440、arm_timer.c :154-156、spl.h:37、六 rtcPop 写点)复核同结论;协作原 HOLDS 签核作废自纠并重签修订版 READY。75/78 页撤,BE<8E 降设计 §8 信息性登记+ADJUDICATION 联查 panic 栈与中断态。教训与 rev6.7 同型:非原子性必须拆到单语句内部。74/76(跨域)此前已撤,留档。
+
+Fact (条款 A 落库): 0x6A<=0x86 入 §5.2+§6 两处前置+解码器判据(snap6a!=0 守卫+snap6a>S+固定文案,等号合法)。77 负例红绿闭环:实现前 rc0/UNLISTED 漏判实证,实现后 rc3 文案命中;79 等号边界页恒 rc0 锁 > 非 >=。夹具修复两处物理不可能载荷(C5 缩短用例 S 5017→5200,打下手 20 页同型;stale-window 用例 S 5000→100000 保 RQn/S 出 C2 带),断言零改动。三笔 commit:dd5e072(prefix 回填,173 passed)/b5a816c(条款 A+测试+夹具,175 passed)/6e31456(设计 rev6.11+run plan 绿第六轮)。
+
+Fact (prefix 闭包): EXP30B_KERNEL_PREFIX=9d63edf8680cdc46 三处同批(解码器常量/PAGE_CONTRACTS 键/run plan 映射表),占位契约测试转绿。69 页矩阵由打下手按真 prefix 重生成(prefix_state=final,--check 0 失败,SHA256SUMS 69/69 OK,文件哈希 fd4ebf5b…);20 页载荷修复(S=5200,新 sha 8089f195…)、63 负例维持 rc3;77 新 sha a8f3724d…、79 新 sha 08a9326e…。协作独立下载 kernel 工件三层判等通过;storage audit 独立复跑 32 门禁全绿+69 页零回归。
+
+State: `device_run_allowed=false`,双锁 absent,D1/D2/D3 均 NOT_MET,零新设备操作。本地 HEAD=6e31456(待推送,永久批准覆盖)。Next: gates 测试落库(等打下手 repo-draft 32 组+validation 清单 34→35)→双门禁 rc0→binding 闭包→协作全量 READY→run plan 升 BOUND→G0 后一次上机。遗留裁决:rc 四层路径清点两发现(main :513 契约表 is 身份比较、--reserved-slots 空串关保留检查)待主线程实物核验后定是否入下一批。
