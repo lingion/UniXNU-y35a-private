@@ -39,7 +39,7 @@
 
 ## 仪器槽(order 38/实验链 36,14 槽,全部 gPanicBase 守卫,只写不读控制流)
 
-槽表、宿主行号、写入语义、时钟域标注、+1 偏置语义、可达性登记表:逐字以设计真源 §3/§4 为准(冻结时哈希锁定)。要点:
+槽表、宿主行号、写入语义、时钟域标注、+1 偏置语义、可达性登记表:逐字以设计真源 §3/§4 为准(冻结时哈希锁定)。行号口径:设计标 pin 树语义锚,制作以建链后真树实测锚为准(locks.c :1028→:1011、rtclock.c :358→:395 两处漂移已两树复核判等,arm_timer.c 零漂移;逐槽锚表见设计 §3 行号口径条款)。要点:
 - 0x4D=W 受保护等待进入次数(locks.c:1028 与 0x88 同点同守卫);0x4E/0x4F=0x69/0x6A 快照归属窗号(同拍 write-once);0x69/0x6A 保持全 boot write-once 原语义。
 - 0x83/0x84/0x85=DEC 三桶 N_MIN/N_LT/N_GE(互斥完备,sum>0 判活);0x87=past_deadline_timers 镜像+1 偏置(rtclock_intr 出口必达宿主,截至末 tick 出口,含末 tick 自身事件);0xBC/0xBD=RQ/RQn 两路重装计数+1 偏置(timer_intr 入口布防,expire 分支递增;RQn 真零=未布防合法观测,C2 判不适用非证伪;RQ+RQn 与 S 无恒等断言)。
 - 停止点(rev6 出口采样): 0xBE=rtcPop(abstime 域)、0xBF=CNTP_CVAL(CNTPCT 域)、0xC1=CNTPCT(CNTPCT 域)、0x25=CNTP_CTL+1 偏置——四槽宿主=rtclock_intr 出口 timer_intr 返回后(rtclock.c:358-359),拍末 tick 处理完终态;入口锚 0x86/0x8E 不动。0x26=最后一次真正重编程 deadline(abstime 域,arm_timer.c:193 setPop 后;同 deadline 重装成批跳过,非每 tick 刷新)。硬件余量判读只用同域对 0xBF−0xC1;跨域差分禁入判据。末 tick 后 idle 路再编程不可见,0x6B 间接推断显式标注。
