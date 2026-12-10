@@ -1965,3 +1965,16 @@
 - 修正动作:不改任何生成器——差异全部为既有跨 run 非确定性或内核单变量的机械派生,无控制漂移;以字节级证据落盘归因报告,控制变量判定为"满足(输入同一 + 输出差异全部归因)"。cpio 内容 110 文件逐字节一致、tar 112/114 成员内容一致、CLOSURE 58 处差异全为 origin 路径、qcdt/dtb/信任缓存十文件逐字节一致为判定支点。
 - 证据:30 文件 SHA 对照表与逐簇分类脚本输出(newc 遍历器证明 110 差异字节全部落在 devmaj/devmin 字段;HFS 日期字分类覆盖 1146/1163;JSON 叶级 diff);native run 48378178888 LINKED-GATE passed;package static_container_checks passed。
 - 下一次触发:任何两次打包 run 的控制变量比对,先按"派生字段/环境非确定性/真实载荷"三类做内容级归因再下结论;新增非确定性来源(如换 runner 镜像、换 stager)时重跑该归因并把新类别写进报告 schema。
+
+
+## 2026-12-10 exp-30 boot 首跑未遂:会话恢复后 cwd 漂移,相对路径设备脚本零执行
+
+- 触发条件:会话从压缩恢复后环境把主工作目录重置为 `/Users/lingion_k`(不再是 worktree),随后以 run plan 原文的相对路径 `python3 evidence/device-runs/.../exp30_boot.py` 后台启动,python 报 `can't open file '/Users/lingion_k/evidence/...'` Errno 2,exit 2。
+- 漏检环节:恢复轮只重读了状态文件,没有核对当前 shell cwd 是否仍是活动 worktree;run plan 里的相对路径命令被照抄执行。
+- 根因:会话级 cwd 不随压缩/恢复保持;`git -C` 只解决 git 命令,不改变后续进程的 cwd。
+- 影响:零——脚本一行未执行,双锁核验不存在,设备仍在 fastboot,不构成设备实验失败,不触发 device_run_allowed=false 裁决;绝对路径重跑即恢复(脚本内部 WORKTREE/EV/BASELINE_SRC 全为绝对锚定,不受 cwd 影响)。
+- 错误做法:恢复后直接照抄文档里的相对路径命令。
+- 正确做法:设备脚本与任何跨目录命令一律用绝对路径;恢复轮第一步实测 pwd 或全部命令带绝对锚。
+- 证据:后台任务 b3og85zlg 输出文件(Errno 2 全文);重跑前双锁 absent + fastboot devices 实测。
+- 对应 gate:G0 前置(锁与设备核验)已天然挡住零执行误判;无需新增自动化。
+- 下一次触发:任何会话恢复/压缩后的第一条 Bash;任何把 SOP/run plan 命令原文粘贴执行的场合。
