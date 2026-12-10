@@ -11,6 +11,7 @@ on:
       - 'scripts/**'
       - 'tests/**'
       - 'patches/**'
+      - 'evidence/**'
       - '.github/workflows/unixnu-validation.yml'
       - '.github/workflows/y35a-probe.yml'
   pull_request:
@@ -23,6 +24,7 @@ on:
       - 'scripts/**'
       - 'tests/**'
       - 'patches/**'
+      - 'evidence/**'
       - '.github/workflows/unixnu-validation.yml'
       - '.github/workflows/y35a-probe.yml'
   workflow_dispatch:
@@ -115,7 +117,10 @@ jobs:
             tests/test_y35a_hfs_vendor.py \
             tests/test_y35a_vendor_manifest_binding.py \
             tests/test_y35a_exp30_instrumentation.py \
+            tests/test_y35a_exp30b_instrumentation.py \
+            tests/test_y35a_linked_gate_normalize.py \
             tests/test_y35a_page_decoder.py \
+            tests/test_verify_r208_native_provenance.py \
             tests/test_y35a_combined_root_control.py \
             tests/test_arm_driver_4903.py \
             tests/test_y35a_prng_contract.py \

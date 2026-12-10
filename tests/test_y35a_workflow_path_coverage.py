@@ -41,6 +41,13 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
     "tests/test_y35a_data_resolver_source_contract.py": (
         "patches/xnu/native-y35a-data-mount-v2.patch",
     ),
+    # exp-30b LINKED-GATE wiring (design §4.4a/§7): the normalize contract
+    # test imports the mother gate under evidence/, which no directory glob
+    # in either workflow watched before this registration. GATE_INPUTS is
+    # declaration-driven — new gates must be listed here by hand.
+    "tests/test_y35a_linked_gate_normalize.py": (
+        "evidence/gates/2026-12-10T0015Z-exp30/gen_linked_gate.py",
+    ),
 }
 
 # workflow -> directory globs that must be watched by that workflow
@@ -53,12 +60,18 @@ REQUIRED_WORKFLOW_GLOBS: dict[str, tuple[str, ...]] = {
         "tests/test_y35a_data_resolver_source_contract.py",
         "tests/test_y35a_d2_d3_offline_driver_gate.py",
         "tests/test_y35a_workflow_path_coverage.py",
+        "ci/native-build-manifest.r208-exp30b-v1.json",
+        "ci/native-source-provenance.r208-exp30b-v1.json",
+        "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch",
+        "tests/test_y35a_exp30b_instrumentation.py",
+        "evidence/**",
     ),
     ".github/workflows/unixnu-validation.yml": (
         "ci/**",
         "docs/**",
         "scripts/**",
         "tests/**",
+        "evidence/**",
         ".github/workflows/y35a-probe.yml",
     ),
     ".github/workflows/r208-tf-validation.yml": (

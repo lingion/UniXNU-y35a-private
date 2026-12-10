@@ -987,6 +987,8 @@ class PackageSourceClosureTest(unittest.TestCase):
         self.assertIn("ci/native-source-provenance.r208-fallback-v2.json", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("ci/native-build-manifest.r208-fallback-v3.json", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("ci/native-source-provenance.r208-fallback-v3.json", package_ci.PACKAGE_SOURCE_FILES)
+        self.assertIn("ci/native-build-manifest.r208-exp30b-v1.json", package_ci.PACKAGE_SOURCE_FILES)
+        self.assertIn("ci/native-source-provenance.r208-exp30b-v1.json", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("patches/xnu/native-y35a-apfs-preroot-provider-v2.patch", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("scripts/ci/verify_apfs_preroot_source.py", package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("ci/manifests/r208-tf-emmc-root-fallback-v3-candidate.json", package_ci.PACKAGE_SOURCE_FILES)
