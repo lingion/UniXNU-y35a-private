@@ -1,0 +1,4 @@
+    0.62s attempt 1 panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+    0.63s attempt 1 upload -> OKAY [] size=69632
+    0.63s candidate sha256=0fdeb572f2300b4848f3b8beb817814815673c30a0a11891a1dbf6070096bfab prefix=eb1c6a3fe29ec73c
+    0.63s lock removed
