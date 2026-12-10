@@ -43,6 +43,9 @@ __pycache__/
 *.spv
 *.metallib
 *.bin
+# exp-30b PROBE-GATE 合成页夹具是判据证据,必须入库(哈希随 SHA256SUMS 锁)。
+!tests/fixtures/exp30b-probe-pages/*.bin
+!tests/fixtures/exp30b-rev611-pages/*.bin
 *.mbn
 *.fw
 *.pem
