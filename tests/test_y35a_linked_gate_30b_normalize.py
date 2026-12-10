@@ -36,6 +36,8 @@ import hashlib
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 GATE = ROOT / "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py"
 _spec = importlib.util.spec_from_file_location("gen_linked_gate_30b", GATE)
@@ -719,6 +721,16 @@ def test_check_negative_sha_rejects_drift_and_missing(tmp_path):
         raise AssertionError("missing negative disasm passed sha pin")
 
 
+@pytest.mark.skipif(
+    not all(Path(p).is_file() for p in (
+        "/private/tmp/exp29-27132c2-kernel.disasm",
+        "/private/tmp/exp28-ac3bd64-kernel.disasm",
+        "/private/tmp/exp27-c77051a-kernel.disasm")),
+    reason="negative disasm artifacts live outside the repo; acceptance "
+           "against the real files runs where they exist (same discipline "
+           "as test_y35a_page_decoder.py skipUnless). The sha-pin constant "
+           "test and the drift/missing rejection tests run everywhere, and "
+           "the gate itself aborts fail-closed on missing files.")
 def test_check_negative_sha_accepts_measured_files():
     for name, path in (("exp29", mod.EXP29_DISASM),
                        ("exp28", mod.EXP28_DISASM),
