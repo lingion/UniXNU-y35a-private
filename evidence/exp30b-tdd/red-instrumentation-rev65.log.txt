@@ -55,13 +55,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_adde
         hits = []
 >       for l in added_lines(patch_text()):
 
-tests/test_y35a_exp30b_instrumentation.py:239: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:239:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -86,13 +86,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_be_s
     def test_be_samples_cdp_rtcpop_and_26_samples_deadline(self):
 >       code = strip_comments("\n".join(added_lines(patch_text())))
 
-tests/test_y35a_exp30b_instrumentation.py:355: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:355:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -117,13 +117,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_bf_c
     def test_bf_c1_same_instant_adjacent_mrs(self):
 >       code = strip_comments("\n".join(added_lines(patch_text())))
 
-tests/test_y35a_exp30b_instrumentation.py:369: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:369:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -152,13 +152,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_bias
         zero baseline is legal and 0xC3 must be biased too)."""
 >       added = "\n".join(added_lines(patch_text()))
 
-tests/test_y35a_exp30b_instrumentation.py:286: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:286:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -185,13 +185,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_c4_c
         another +1 would double-bias and break rate_window by one tick."""
 >       code = strip_comments("\n".join(added_lines(patch_text())))
 
-tests/test_y35a_exp30b_instrumentation.py:303: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:303:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -217,13 +217,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_exit
         """0xBF/0x25/0xC1 each read via their own single-instruction asm."""
 >       text = "\n".join(added_lines(patch_text()))
 
-tests/test_y35a_exp30b_instrumentation.py:274: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:274:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -248,13 +248,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_hack
     def test_hack_marker_and_replacement_plan_present(self):
 >       text = patch_text()
 
-tests/test_y35a_exp30b_instrumentation.py:224: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:224:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -281,13 +281,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_no_n
         0xF000 store path may be added (guard bypass, F1)."""
 >       code = strip_comments("\n".join(added_lines(patch_text())))
 
-tests/test_y35a_exp30b_instrumentation.py:344: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:344:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -316,13 +316,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_no_n
         added, removed = [], []
 >       for l in patch_text().split("\n"):
 
-tests/test_y35a_exp30b_instrumentation.py:252: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:252:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -348,13 +348,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_no_s
 >       hits = [l.strip() for l in added_lines(patch_text())
                 if ASM_SEMICOLON.search(l)]
 
-tests/test_y35a_exp30b_instrumentation.py:229: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:229:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -381,13 +381,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_past
 >                     patch_text(),
                       "timer_call.c has no header extern; patch carries it")
 
-tests/test_y35a_exp30b_instrumentation.py:383: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:383:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -421,13 +421,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_patc
     def test_patch_never_writes_canary_c0(self):
 >       text = "\n".join(added_lines(patch_text()))
 
-tests/test_y35a_exp30b_instrumentation.py:185: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:185:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -454,13 +454,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_rear
         unconditional =1 every tick erases armed-never-expired vs missing."""
 >       code = strip_comments("\n".join(added_lines(patch_text())))
 
-tests/test_y35a_exp30b_instrumentation.py:318: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:318:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -485,13 +485,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_red_
     def test_red_control_mutated_slot_breaks_contract(self):
 >       text = patch_text()
 
-tests/test_y35a_exp30b_instrumentation.py:216: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:216:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -533,13 +533,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_slot
     def test_slot_set_equals_decoder_contract(self):
 >       text = "\n".join(added_lines(patch_text()))
 
-tests/test_y35a_exp30b_instrumentation.py:172: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:172:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -565,13 +565,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_touc
 >       self.assertEqual(set(file_sections(patch_text())), TOUCHED_FILES,
                          "exp30b must touch only locks.c/rtclock.c/arm_timer.c")
 
-tests/test_y35a_exp30b_instrumentation.py:168: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:168:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -596,13 +596,13 @@ self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_w_an
     def test_w_and_buckets_are_read_modify_write(self):
 >       code = strip_comments("\n".join(added_lines(patch_text())))
 
-tests/test_y35a_exp30b_instrumentation.py:332: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:332:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_y35a_exp30b_instrumentation.py:136: in patch_text
     return PATCH.read_text()
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -652,11 +652,11 @@ self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test
     def test_variant_chain_is_pin_plus_observation_only(self):
 >       variant = json.loads(VARIANT_MANIFEST.read_text())
 
-tests/test_y35a_exp30b_instrumentation.py:424: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:424:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -681,11 +681,11 @@ self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test
     def test_variant_flags_take_pin_three(self):
 >       variant = json.loads(VARIANT_MANIFEST.read_text())
 
-tests/test_y35a_exp30b_instrumentation.py:432: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:432:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -710,11 +710,11 @@ self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test
     def test_variant_manifest_binds_same_patch_sha(self):
 >       variant = json.loads(VARIANT_MANIFEST.read_text())
 
-tests/test_y35a_exp30b_instrumentation.py:412: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:412:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
@@ -739,11 +739,11 @@ self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test
     def test_variant_provenance_hash_closure(self):
 >       variant = json.loads(VARIANT_MANIFEST.read_text())
 
-tests/test_y35a_exp30b_instrumentation.py:439: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:439:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 /Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
     with self.open(mode='r', encoding=encoding, errors=errors) as f:
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json')
 mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
