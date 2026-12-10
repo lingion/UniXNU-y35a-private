@@ -129,10 +129,23 @@ SLOT_LABELS: dict[int, str] = {
 
 DEFAULT_RESERVED = (0x83, 0x84, 0x85, 0x87, 0xBC, 0xBD, 0xBE, 0xBF)
 
-# exp-30 instrumentation contract (docs/board/exp30-reference-and-design.md §3.1):
-# a candidate page missing any of these written slots cannot adjudicate
+# exp-30 instrumentation contract (docs/board/exp30-reference-and-design.md §3.1,
+# amendment 2026-12-10 exp-30/exp-31 adjudication):
+# a candidate page missing any unconditional written slot cannot adjudicate
 # H-EXP30-ASM and is INCONCLUSIVE, not a pass and not a fail.
 EXP30_INSTRUMENTATION_SLOTS = (0x61, 0x62, 0x63, 0x64, 0x69, 0x6A, 0x6B)
+
+# Path-conditional slots: zero means the instrumented path was never reached,
+# not lost instrumentation, when the page itself proves the alternate path.
+#   0x61 counter() is only called from waitClear; every waitClear callsite
+#        (initDistributor, wakeRedistributor, armcpu_spi_attach) is on the
+#        GICv3 branch, unreachable when slot 0xA2 gGicV2 == 1.
+#   0x63 signalCPU() only runs with boot-arg armcpu-self-ipi=1 (gSelfIpi);
+#        without it no SGI send happens on either GIC revision.
+# Composition evidence: patches/xnu/native-y35a-armcpu-gic-v1.patch (counter,
+# waitClear callsites), native-y35a-armcpu-init-probe-v1.patch (0x9A branch),
+# native-y35a-exp30-instrumentation-v1.patch (slot semantics).
+EXP30_CONDITIONAL_SLOTS = (0x61, 0x63)
 
 
 def slot_value(page: bytes, slot: int) -> int:
@@ -272,10 +285,22 @@ def main(argv: list[str] | None = None) -> int:
         f"sha256_fb={slot_value(raw, 0xBA)} sha1_fb={slot_value(raw, 0xBB)} "
         f"irq_storm={storm_detected} reserved_bad={reserved_bad} panic={cand_info['panic']}"
     )
-    missing_instr = [s for s in EXP30_INSTRUMENTATION_SLOTS if slot_value(raw, s) == 0]
-    if missing_instr:
+    zero_instr = [s for s in EXP30_INSTRUMENTATION_SLOTS if slot_value(raw, s) == 0]
+    gicv2 = slot_value(raw, 0xA2) == 1
+    # 0x61: unreachable on the GICv2 branch (all counter()/waitClear callers
+    # are GICv3-only). 0x63: requires armcpu-self-ipi=1; its absence is the
+    # normal single-CPU boot configuration on either GIC revision.
+    path_not_reached = [s for s in zero_instr if s in EXP30_CONDITIONAL_SLOTS
+                        and (s != 0x61 or gicv2)]
+    missing_instr = [s for s in zero_instr if s not in path_not_reached]
+    if zero_instr:
         print("== exp30 instrumentation check ==")
-        print("missing slots:", ", ".join(f"0x{s:02X}" for s in missing_instr))
+        if missing_instr:
+            print("missing slots:", ", ".join(f"0x{s:02X}" for s in missing_instr))
+        if path_not_reached:
+            print("path not reached (instrumentation live, alternate path proven):",
+                  ", ".join(f"0x{s:02X}" for s in path_not_reached),
+                  f"gGicV2={slot_value(raw, 0xA2)}")
     if reserved_bad:
         print("status: RESERVED_SLOT_VIOLATION")
         return 2

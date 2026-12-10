@@ -105,6 +105,36 @@ class Exp30InstrumentationLabels(DecoderTestBase):
         self.assertEqual(rc, 0)
         self.assertNotIn("INCONCLUSIVE", out)
 
+    def test_gicv2_zero_conditional_slots_are_path_not_reached(self):
+        # exp-30/exp-31 adjudication (2026-12-10): on GICv2 (gGicV2=1) every
+        # counter()/waitClear callsite is GICv3-only and signalCPU needs
+        # armcpu-self-ipi=1, so 0x61/0x63 stay zero with instrumentation live.
+        base = self.write_page("base.bin")
+        cand = self.write_page("cand.bin", slots={
+            **{s: 1 for s in ASM_SLOTS}, 0x61: 0, 0x63: 0, 0xA2: 1})
+        rc, out = self.run_decoder(base, cand)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("INCONCLUSIVE", out)
+        self.assertIn("0x61", out)
+        self.assertIn("path not reached", out)
+
+    def test_gicv3_zero_conditional_slots_stay_inconclusive(self):
+        base = self.write_page("base.bin")
+        cand = self.write_page("cand.bin", slots={
+            **{s: 1 for s in ASM_SLOTS}, 0x61: 0, 0x63: 0, 0xA2: 0})
+        rc, out = self.run_decoder(base, cand)
+        self.assertEqual(rc, 3)
+        self.assertIn("INCONCLUSIVE", out)
+
+    def test_missing_unconditional_slot_stays_inconclusive_even_on_gicv2(self):
+        base = self.write_page("base.bin")
+        cand = self.write_page("cand.bin", slots={
+            **{s: 1 for s in ASM_SLOTS}, 0x61: 0, 0x63: 0, 0x62: 0, 0xA2: 1})
+        rc, out = self.run_decoder(base, cand)
+        self.assertEqual(rc, 3)
+        self.assertIn("0x62", out)
+        self.assertIn("INCONCLUSIVE", out)
+
 
 class PrefixAndReserved(DecoderTestBase):
     def test_stale_candidate_prefix_is_rejected(self):
