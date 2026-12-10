@@ -1,0 +1,750 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.10.11, pytest-9.0.3, pluggy-1.6.0 -- /Library/Frameworks/Python.framework/Versions/3.10/bin/python3
+cachedir: .pytest_cache
+rootdir: /Users/lingion_k/unixnu-ci-package-worktree
+plugins: xonsh-0.19.9, anyio-4.10.0
+collecting ... collected 32 items
+
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_added_lines_are_observational_only FAILED [  3%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_be_samples_cdp_rtcpop_and_26_samples_deadline FAILED [  6%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_bf_c1_same_instant_adjacent_mrs FAILED [  9%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_bias_slots_add_one_in_value_expression FAILED [ 12%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_exit_slot_mrs_reads_are_standalone FAILED [ 15%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_hack_marker_and_replacement_plan_present FAILED [ 18%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_no_new_bare_panic_page_store FAILED [ 21%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_no_new_control_flow FAILED [ 25%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_no_semicolon_asm_in_added_lines FAILED [ 28%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_past_deadline_extern_self_contained FAILED [ 31%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_patch_exists FAILED [ 34%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_patch_never_writes_canary_c0 FAILED [ 37%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_rearm_arming_is_conditional_not_unconditional_one FAILED [ 40%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_red_control_mutated_slot_breaks_contract FAILED [ 43%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_reserved_sets_are_page_generation_scoped FAILED [ 46%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_slot_set_equals_decoder_contract FAILED [ 50%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_touched_files_exactly_three_hosts FAILED [ 53%]
+tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_w_and_buckets_are_read_modify_write FAILED [ 56%]
+tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_main_chain_prefix_bytes_unchanged PASSED [ 59%]
+tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_package_gates_admit_variant FAILED [ 62%]
+tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_patch_is_order_38_in_main_chain FAILED [ 65%]
+tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_variant_chain_is_pin_plus_observation_only FAILED [ 68%]
+tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_variant_flags_take_pin_three FAILED [ 71%]
+tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_variant_manifest_binds_same_patch_sha FAILED [ 75%]
+tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_variant_provenance_hash_closure FAILED [ 78%]
+tests/test_y35a_exp30b_instrumentation.py::CompositionContract::test_26_after_setpop_call SKIPPED [ 81%]
+tests/test_y35a_exp30b_instrumentation.py::CompositionContract::test_4d_and_c3_before_88_in_wait_host SKIPPED [ 84%]
+tests/test_y35a_exp30b_instrumentation.py::CompositionContract::test_dec_buckets_after_6b_in_macro SKIPPED [ 87%]
+tests/test_y35a_exp30b_instrumentation.py::CompositionContract::test_exit_slots_after_timer_intr_call SKIPPED [ 90%]
+tests/test_y35a_exp30b_instrumentation.py::CompositionContract::test_rearm_counts_arm_at_entry_increment_in_branches SKIPPED [ 93%]
+tests/test_y35a_exp30b_instrumentation.py::CompositionContract::test_red_control_chain_without_30b_lacks_slots SKIPPED [ 96%]
+tests/test_y35a_exp30b_instrumentation.py::CompositionContract::test_window_companion_slots_in_branches SKIPPED [100%]
+
+=================================== FAILURES ===================================
+__________ PatchShapeContract.test_added_lines_are_observational_only __________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_added_lines_are_observational_only>
+
+    def test_added_lines_are_observational_only(self):
+        forbidden = re.compile(
+            r"\b(panic|IOLog|printf|kalloc|kfree|IOMalloc|IOFree|OSSafeRelease|"
+            r"lck_mtx_lock|lck_mtx_unlock|thread_block|assert_wait|msleep|wakeup|"
+            r"IOSleep|delay|spin)\b")
+        hits = []
+>       for l in added_lines(patch_text()):
+
+tests/test_y35a_exp30b_instrumentation.py:235: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+____ PatchShapeContract.test_be_samples_cdp_rtcpop_and_26_samples_deadline _____
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_be_samples_cdp_rtcpop_and_26_samples_deadline>
+
+    def test_be_samples_cdp_rtcpop_and_26_samples_deadline(self):
+>       code = strip_comments("\n".join(added_lines(patch_text())))
+
+tests/test_y35a_exp30b_instrumentation.py:334: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+___________ PatchShapeContract.test_bf_c1_same_instant_adjacent_mrs ____________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_bf_c1_same_instant_adjacent_mrs>
+
+    def test_bf_c1_same_instant_adjacent_mrs(self):
+>       code = strip_comments("\n".join(added_lines(patch_text())))
+
+tests/test_y35a_exp30b_instrumentation.py:348: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+________ PatchShapeContract.test_bias_slots_add_one_in_value_expression ________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_bias_slots_add_one_in_value_expression>
+
+    def test_bias_slots_add_one_in_value_expression(self):
+        """0x25/0x87/0xBC/0xBD carry +1 bias; a bare store makes true-zero
+        indistinguishable from missing (design §3 ruling 2)."""
+>       added = "\n".join(added_lines(patch_text()))
+
+tests/test_y35a_exp30b_instrumentation.py:280: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+__________ PatchShapeContract.test_exit_slot_mrs_reads_are_standalone __________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_exit_slot_mrs_reads_are_standalone>
+
+    def test_exit_slot_mrs_reads_are_standalone(self):
+        """0xBF/0x25/0xC1 each read via their own single-instruction asm."""
+>       text = "\n".join(added_lines(patch_text()))
+
+tests/test_y35a_exp30b_instrumentation.py:270: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+_______ PatchShapeContract.test_hack_marker_and_replacement_plan_present _______
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_hack_marker_and_replacement_plan_present>
+
+    def test_hack_marker_and_replacement_plan_present(self):
+>       text = patch_text()
+
+tests/test_y35a_exp30b_instrumentation.py:220: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+_____________ PatchShapeContract.test_no_new_bare_panic_page_store _____________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_no_new_bare_panic_page_store>
+
+    def test_no_new_bare_panic_page_store(self):
+        """All stores go through existing macro family; no second raw
+        0xF000 store path may be added (guard bypass, F1)."""
+>       code = strip_comments("\n".join(added_lines(patch_text())))
+
+tests/test_y35a_exp30b_instrumentation.py:323: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+_________________ PatchShapeContract.test_no_new_control_flow __________________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_no_new_control_flow>
+
+    def test_no_new_control_flow(self):
+        """goto never added; return replaced one-for-one only (DEC bucket
+        if/else inside the statement expression is observational branching
+        and allowed; it must not change the expression's value)."""
+        added, removed = [], []
+>       for l in patch_text().split("\n"):
+
+tests/test_y35a_exp30b_instrumentation.py:248: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+___________ PatchShapeContract.test_no_semicolon_asm_in_added_lines ____________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_no_semicolon_asm_in_added_lines>
+
+    def test_no_semicolon_asm_in_added_lines(self):
+>       hits = [l.strip() for l in added_lines(patch_text())
+                if ASM_SEMICOLON.search(l)]
+
+tests/test_y35a_exp30b_instrumentation.py:225: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+_________ PatchShapeContract.test_past_deadline_extern_self_contained __________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_past_deadline_extern_self_contained>
+
+    def test_past_deadline_extern_self_contained(self):
+        self.assertIn("extern uint64_t past_deadline_timers",
+>                     patch_text(),
+                      "timer_call.c has no header extern; patch carries it")
+
+tests/test_y35a_exp30b_instrumentation.py:362: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+_____________________ PatchShapeContract.test_patch_exists _____________________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_patch_exists>
+
+    def test_patch_exists(self):
+>       self.assertTrue(PATCH.is_file(), f"missing {PATCH}")
+E       AssertionError: False is not true : missing /Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch
+
+tests/test_y35a_exp30b_instrumentation.py:161: AssertionError
+_____________ PatchShapeContract.test_patch_never_writes_canary_c0 _____________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_patch_never_writes_canary_c0>
+
+    def test_patch_never_writes_canary_c0(self):
+>       text = "\n".join(added_lines(patch_text()))
+
+tests/test_y35a_exp30b_instrumentation.py:181: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+__ PatchShapeContract.test_rearm_arming_is_conditional_not_unconditional_one ___
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_rearm_arming_is_conditional_not_unconditional_one>
+
+    def test_rearm_arming_is_conditional_not_unconditional_one(self):
+        """0xBC/0xBD arming must be read-check-zero-then-write-1; an
+        unconditional =1 every tick erases armed-never-expired vs missing."""
+>       code = strip_comments("\n".join(added_lines(patch_text())))
+
+tests/test_y35a_exp30b_instrumentation.py:297: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+_______ PatchShapeContract.test_red_control_mutated_slot_breaks_contract _______
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_red_control_mutated_slot_breaks_contract>
+
+    def test_red_control_mutated_slot_breaks_contract(self):
+>       text = patch_text()
+
+tests/test_y35a_exp30b_instrumentation.py:212: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+_______ PatchShapeContract.test_reserved_sets_are_page_generation_scoped _______
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_reserved_sets_are_page_generation_scoped>
+
+    def test_reserved_sets_are_page_generation_scoped(self):
+        """rev6.3: old generations keep the original eight reserved slots
+        (pollution detection intact); only the 30b generation reserves 0xC0.
+        A global migration would let old-page 0x83 pollution pass."""
+        self.assertEqual(tuple(decode_y35a_page.DEFAULT_RESERVED),
+                         (0x83, 0x84, 0x85, 0x87, 0xBC, 0xBD, 0xBE, 0xBF),
+                         "old-generation reserved set must stay unchanged")
+        contracts = getattr(decode_y35a_page, "PAGE_CONTRACTS", None)
+>       self.assertIsNotNone(contracts,
+                             "decoder must export PAGE_CONTRACTS (design §5.1)")
+E       AssertionError: unexpectedly None : decoder must export PAGE_CONTRACTS (design §5.1)
+
+tests/test_y35a_exp30b_instrumentation.py:196: AssertionError
+___________ PatchShapeContract.test_slot_set_equals_decoder_contract ___________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_slot_set_equals_decoder_contract>
+
+    def test_slot_set_equals_decoder_contract(self):
+>       text = "\n".join(added_lines(patch_text()))
+
+tests/test_y35a_exp30b_instrumentation.py:168: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+__________ PatchShapeContract.test_touched_files_exactly_three_hosts ___________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_touched_files_exactly_three_hosts>
+
+    def test_touched_files_exactly_three_hosts(self):
+>       self.assertEqual(set(file_sections(patch_text())), TOUCHED_FILES,
+                         "exp30b must touch only locks.c/rtclock.c/arm_timer.c")
+
+tests/test_y35a_exp30b_instrumentation.py:164: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+_________ PatchShapeContract.test_w_and_buckets_are_read_modify_write __________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_w_and_buckets_are_read_modify_write>
+
+    def test_w_and_buckets_are_read_modify_write(self):
+>       code = strip_comments("\n".join(added_lines(patch_text())))
+
+tests/test_y35a_exp30b_instrumentation.py:311: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_y35a_exp30b_instrumentation.py:132: in patch_text
+    return PATCH.read_text()
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+___________ ManifestBindingContract.test_package_gates_admit_variant ___________
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_package_gates_admit_variant>
+
+    def test_package_gates_admit_variant(self):
+        sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+        import build_y35a_ci_package as package_ci
+        rel = "ci/native-build-manifest.r208-exp30b-v1.json"
+>       self.assertIn(rel, package_ci.ALLOWED_NATIVE_MANIFESTS)
+E       AssertionError: 'ci/native-build-manifest.r208-exp30b-v1.json' not found in {'ci/native-build-manifest.r208.json', 'ci/native-build-manifest.r208-fallback-v2.json', 'ci/native-build-manifest.r208-fallback-v3.json'}
+
+tests/test_y35a_exp30b_instrumentation.py:433: AssertionError
+_________ ManifestBindingContract.test_patch_is_order_38_in_main_chain _________
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_patch_is_order_38_in_main_chain>
+
+    def test_patch_is_order_38_in_main_chain(self):
+        manifest = json.loads(MAIN_MANIFEST.read_text())
+        entry = [p for p in manifest["patches"]
+                 if p["path"] ==
+                 "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch"]
+>       self.assertEqual(len(entry), 1)
+E       AssertionError: 0 != 1
+
+tests/test_y35a_exp30b_instrumentation.py:372: AssertionError
+___ ManifestBindingContract.test_variant_chain_is_pin_plus_observation_only ____
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_variant_chain_is_pin_plus_observation_only>
+
+    def test_variant_chain_is_pin_plus_observation_only(self):
+>       variant = json.loads(VARIANT_MANIFEST.read_text())
+
+tests/test_y35a_exp30b_instrumentation.py:403: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+__________ ManifestBindingContract.test_variant_flags_take_pin_three ___________
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_variant_flags_take_pin_three>
+
+    def test_variant_flags_take_pin_three(self):
+>       variant = json.loads(VARIANT_MANIFEST.read_text())
+
+tests/test_y35a_exp30b_instrumentation.py:411: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+______ ManifestBindingContract.test_variant_manifest_binds_same_patch_sha ______
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_variant_manifest_binds_same_patch_sha>
+
+    def test_variant_manifest_binds_same_patch_sha(self):
+>       variant = json.loads(VARIANT_MANIFEST.read_text())
+
+tests/test_y35a_exp30b_instrumentation.py:391: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+_________ ManifestBindingContract.test_variant_provenance_hash_closure _________
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_variant_provenance_hash_closure>
+
+    def test_variant_provenance_hash_closure(self):
+>       variant = json.loads(VARIANT_MANIFEST.read_text())
+
+tests/test_y35a_exp30b_instrumentation.py:418: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+=========================== short test summary info ============================
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_added_lines_are_observational_only
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_be_samples_cdp_rtcpop_and_26_samples_deadline
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_bf_c1_same_instant_adjacent_mrs
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_bias_slots_add_one_in_value_expression
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_exit_slot_mrs_reads_are_standalone
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_hack_marker_and_replacement_plan_present
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_no_new_bare_panic_page_store
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_no_new_control_flow
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_no_semicolon_asm_in_added_lines
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_past_deadline_extern_self_contained
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_patch_exists
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_patch_never_writes_canary_c0
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_rearm_arming_is_conditional_not_unconditional_one
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_red_control_mutated_slot_breaks_contract
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_reserved_sets_are_page_generation_scoped
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_slot_set_equals_decoder_contract
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_touched_files_exactly_three_hosts
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_w_and_buckets_are_read_modify_write
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_package_gates_admit_variant
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_patch_is_order_38_in_main_chain
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_variant_chain_is_pin_plus_observation_only
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_variant_flags_take_pin_three
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_variant_manifest_binds_same_patch_sha
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_variant_provenance_hash_closure
+=================== 24 failed, 1 passed, 7 skipped in 8.04s ====================
