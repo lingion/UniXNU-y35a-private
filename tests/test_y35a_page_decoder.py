@@ -271,12 +271,13 @@ class Exp30bContractExports(DecoderTestBase):
         self.assertEqual(set(slots), set(self.EXP30B_SLOTS))
         self.assertEqual(tuple(reserved), (0xC0,))
 
-    def test_placeholder_prefix_is_the_pending_zero_value(self):
-        # rev6.6: during the placeholder period the constant is the pending
-        # zero value; only CI may backfill the real prefix. The key-closure
-        # test in tests/test_y35a_exp30b_instrumentation.py stays explicitly
-        # red until then; nothing here may invent a real prefix.
-        self.assertEqual(dec.EXP30B_KERNEL_PREFIX, "0000000000000000")
+    def test_backfilled_prefix_is_the_ci_verified_value(self):
+        # rev6.11: the placeholder period is over. The constant is pinned
+        # to the CI-verified kernel prefix (native run 48529967159, head
+        # 29b5737, kernel-artifact.json kernel_sha256 9d63edf8680cdc46...
+        # shasum-verified against the unstripped bytes). Nothing here may
+        # drift from that closure without a new CI run.
+        self.assertEqual(dec.EXP30B_KERNEL_PREFIX, "9d63edf8680cdc46")
 
     def test_all_sixteen_slots_have_labels(self):
         missing = [hex(s) for s in self.EXP30B_SLOTS if s not in dec.SLOT_LABELS]
@@ -297,7 +298,7 @@ class Exp30bContractExports(DecoderTestBase):
 # --- exp-30b generation fixture (values mirror the read-only reference
 # matrix /tmp/exp30b-helper/probe-pages/, rev6.6 payload discipline:
 # 0xC3/0xC4 store baseline+1, rate_window=(0x69-(0xC4-1))/1s) -------------
-EXP30B_PREFIX = "0000000000000000"  # pending placeholder; CI backfills
+EXP30B_PREFIX = "9d63edf8680cdc46"  # CI backfill: native run 48529967159
 
 
 def exp30b_slots(over=None):

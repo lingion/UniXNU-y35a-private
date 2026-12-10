@@ -156,10 +156,11 @@ EXP30B_INSTRUMENTATION_SLOTS = (
     0x87, 0xBC, 0xBD, 0xBE, 0xBF, 0xC1, 0xC3, 0xC4,
 )
 
-# rev6.6 closed-key clause: exactly one placeholder constant. The real
-# prefix may only be backfilled by CI (run plan Identity); during the
-# placeholder period the key-closure contract test stays explicitly red.
-EXP30B_KERNEL_PREFIX = "0000000000000000"  # pending CI backfill
+# rev6.6 closed-key clause: exactly one prefix constant. Backfilled from
+# CI native run 48529967159 (head 29b5737, manifest r208-exp30b-v1):
+# kernel-artifact.json kernel_sha256 9d63edf8680cdc464641cdd0e2b1cccbe7
+# 7a66781aa9e5dd15700db53b546b5f, unstripped bytes shasum-verified equal.
+EXP30B_KERNEL_PREFIX = "9d63edf8680cdc46"
 
 # prefix -> (instrumentation slot set, reserved set). Exactly three keys
 # (rev6.6); any other prefix is refused (rc 1), never heuristically judged.
