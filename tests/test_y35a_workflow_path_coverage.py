@@ -48,6 +48,16 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
     "tests/test_y35a_linked_gate_normalize.py": (
         "evidence/gates/2026-12-10T0015Z-exp30/gen_linked_gate.py",
     ),
+    # exp-30b PROBE-GATE (design rev6.11): the gates suite drives the real
+    # decoder CLI over the 69-page matrix and the 77/79 clause-A pair, both
+    # with their expected tables. Fixture directories live under tests/, so
+    # the validation globs already watch them; the package workflow needs
+    # explicit entries for every input declared here.
+    "tests/test_y35a_exp30b_gates.py": (
+        "scripts/y35a/decode_y35a_page.py",
+        "tests/fixtures/exp30b-probe-pages/expected.tsv",
+        "tests/fixtures/exp30b-rev611-pages/expected.tsv",
+    ),
 }
 
 # workflow -> directory globs that must be watched by that workflow
