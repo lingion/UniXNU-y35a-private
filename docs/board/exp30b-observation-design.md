@@ -58,7 +58,7 @@
 | 0xBF | 停止点 CNTP_CVAL_EL0(CNTPCT 域) | 每 tick 覆盖,独立单指令 mrs | 同上出口点 |
 | 0x25 | 停止点 CNTP_CTL_EL0,+1 偏置(rev4:合法 CTL=0 与缺失消歧) | 每 tick 覆盖存 CTL+1,独立单指令 mrs 后加常量 | 同上出口点 |
 | 0x26 | 最后一次真正重编程的 deadline 实参(abstime 域) | 覆盖(仅 setPop 实际执行时刷新,rev6 可达性审计 F4:同 deadline 重装与三 deadline 全清空成批跳过) | arm_timer.c:193 setPop 调用后(全链零触及文件,干净 hunk) |
-| 0xC1 | 停止点 CNTPCT_EL0(CNTPCT 域,rev4 新增第 14 槽) | 每 tick 覆盖,独立单指令 mrs | 同上出口点,与 0xBF 同拍;金丝雀保持 0xC0 不动(协作已签),0xC1/0xC2 均全链零写入者+页实读零,取 0xC1 |
+| 0xC1 | 停止点 CNTPCT_EL0(CNTPCT 域,rev4 新增第 14 槽) | 每 tick 覆盖,独立单指令 mrs;制作约束(rev6.6 audit 首轮确认项重申):CVAL mrs 与 CNTPCT mrs 两条独立语句之间夹一条独立 isb 语句(消 speculative 读乱序,两读之间禁任何 store),形状与组合测试同批锁 | 同上出口点,与 0xBF 同拍;金丝雀保持 0xC0 不动(协作已签),0xC1/0xC2 均全链零写入者+页实读零,取 0xC1 |
 
 出口采样纪律(rev6,semantics 镜头 blocker 修订):0xBE/0xBF/0x25/0xC1/0x87 五槽宿主=rtclock_intr 出口(rtclock.c:358 timer_intr(user_mode, pc) 调用之后、函数返回前)。理由:入口快照拍的是「引发本次中断的到期值」——CNTPCT>=CVAL 电平 assert 才会进中断,重编程全在 splclock 关中断上下文(timer_resync_deadlines 入口 splclock,arm_timer.c:163-164;ml_set_decrementer 断言关中断),入口时刻 0xBF−0xC1 恒为零附近或负值,「远期长睡」分支按入口语义不可达、「贴脸/负余量」对正常自然停止恒触发。出口采样拍到本 tick 处理完毕后的终态,自然停止的末 tick 编远期即直接见证。入口锚 0x86(Y35A_RTC_TICK)/0x8E(0x8E 槽)字节不动,单变量纪律不破坏。残余盲区显式登记:末 tick 之后 idle 路/线程侧再编程不可见(无下一次 tick 覆盖),该段由 0x26(最后真正重编程)与 0x6B 间接推断,判读降级为间接证据;「末 tick=风暴停止 tick」是经验先验非结构保证(exp-30 页 0x8E 停后静止 33 s 实证),见证方式=0x8E 对捕获时刻静止间隔+0x86 终值对 0x6A 残量,重合不成立时停止点读的是停后状态,判读降级(semantics 发现 7)。
 

@@ -390,6 +390,12 @@ class PatchShapeContract(unittest.TestCase):
         between = between.replace('"=r"', '""')
         self.assertNotRegex(between, r"=\s*[^=]",
                             "no store between the paired CVAL/CNTPCT reads")
+        # rev6.6: one standalone isb between the two reads kills
+        # speculative-reorder skew of the same-instant pair
+        isbs = re.findall(r'__asm__\s+volatile\s*\(\s*"isb"', between)
+        self.assertEqual(len(isbs), 1,
+                         "exactly one standalone isb statement between "
+                         "the CVAL and CNTPCT reads")
 
     def test_past_deadline_extern_self_contained(self):
         self.assertIn("extern uint64_t past_deadline_timers",
@@ -468,6 +474,22 @@ class ManifestBindingContract(unittest.TestCase):
         self.assertIn(rel, package_ci.PACKAGE_SOURCE_FILES)
         self.assertIn("ci/native-source-provenance.r208-exp30b-v1.json",
                       package_ci.PACKAGE_SOURCE_FILES)
+
+    def test_workflow_manifest_selection_admits_variant(self):
+        """Third admission gate (audit P2): y35a-ci-package.yml 'Resolve
+        native manifest selection' case list gates the validate job before
+        the Python allowlist ever runs; the experiment path must have its
+        own case arm, and unknown paths must still fall to exit 1."""
+        wf = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
+        start = wf.index("Resolve native manifest selection")
+        block = wf[start:wf.index("Resolve successful native run", start)]
+        rel = "ci/native-build-manifest.r208-exp30b-v1.json"
+        self.assertIn(f"{rel})\n", block,
+                      "workflow case arm for the experiment manifest missing "
+                      "(validate job would exit 1 before Python gates run)")
+        self.assertIn(f"NATIVE_MANIFEST={rel} ;;", block)
+        self.assertIn("exit 1 ;;", block,
+                      "unknown-selection rejection arm must stay in place")
 
 
 class CompositionContract(unittest.TestCase):
