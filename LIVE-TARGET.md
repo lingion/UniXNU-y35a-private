@@ -1,20 +1,29 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-10T15:40:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-10T17:12:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-30b 设计定稿 rev6.9，观测补丁与契约测试已落库，实现链进行中
+## 当前阶段：exp-30b rev6.10 整合落库中，四域实现链已回收复核
 
-2026-12-10 下午追加（全部离线，六笔 commit 已推送至 69eb589，gh api 判等）：
-exp-30b 设计经协作 58622 与 storage audit 17415 多轮独立评审收敛至 rev6.9：
-16 槽守卫宏族、四 store 发布协议（rev6.7）+时间戳前置采样（rev6.9，消抢占
-偏斜）、单零豁免澄清（rev6.8，72 号页维持 ATTRIBUTION）。观测补丁 v1 sha
-6f2757a7...（208 行，tree35/tree37 apply --check rc0），契约测试 37 用例
-9 红（待实现项）/18 绿/10 skip（待 manifest 变体解锁）。CI 文本门修复
-（五红日志规范化，585c717），修后四个 validation run 全 success。四域实现链
-workflow（manifest 变体/解码器契约/package+CI 接线/native 验证器参数化）
-后台进行中。下一步：四域回收复核→整合推送→三 run→prefix CI 回填→双门禁
-→binding→run plan 升 BOUND→G0 后一次上机。以下为历史阶段记录。
+2026-12-10 傍晚追加（全部离线，本地 HEAD=695b11d 已推送判等，整合改动
+待拆笔推送）：四域 workflow（manifest 变体/解码器契约/package+CI 接线/
+native 验证器参数化）全部回收实物复核（主链 0..37 零改动、变体对 pin blob
+判等、无域越界）。static pin 四文件回填闭包重算，audit 独立复算判等，两链
+source-bound-verified。设计升 rev6.10（C5 S>=5000 下限、0x6A>=0x69 反单调
+rc3、SHORT-BOOT 后移、未映射 prefix 无条件 rc1、C6 CTL==0 枚举行，补丁与
+发布协议零改动）。解码器四 P1 TDD 红 6 绿、112 passed 零回归；slot-set
+断言口径裁决+协作 D6 修复+接线三缺口补全。绿第五轮 1F/38P（唯一红=占位
+prefix 显式红，预期，CI 回填转绿）。下一步：拆笔推送→三 run 回收→prefix
+CI 闭包回填→gates 测试落地→双门禁→binding→协作全量 READY→run plan 升
+BOUND→G0 后一次上机。以下为历史阶段记录。
+
+## 历史阶段：exp-30b 设计定稿 rev6.9，观测补丁与契约测试落库（2026-12-10 下午）
+
+六笔 commit 推送至 69eb589（gh api 判等）：设计收敛至 rev6.9（16 槽守卫
+宏族、四 store 发布协议 rev6.7+时间戳前置采样 rev6.9、单零豁免澄清 rev6.8，
+72 号页维持 ATTRIBUTION）。观测补丁 v1 sha 6f2757a7...（208 行，tree35/
+tree37 apply --check rc0）。CI 文本门修复（五红日志规范化，585c717），
+修后四个 validation run 全 success。
 
 ## 历史阶段：exp-30 已裁决 INCONCLUSIVE，exp-30b 纯观测候选设计中
 
