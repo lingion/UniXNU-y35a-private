@@ -2,7 +2,7 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-10T03:20:00+08:00。
+2026-12-10T09:50:00+08:00。
 
 ## 任务状态
 
@@ -37,17 +37,20 @@ TF UUID 与 eMMC 回退未绑定）。全套本机 4 failed 643 passed 75 skippe
 26846 函数归一化判等）双门禁 rc=0；`exp30-binding.json`（sha256 `b6a0ca66...`）
 生成并离线复演 boot 脚本全部校验分支通过，run plan 升 BOUND（`8b284a9`、
 `b3a1abf`）。分支头被协作者 exp-31 vendor 工作推进至 `0ab783b`：exp-30 相关
-文件自 pin head 至新头 diff 为空，引脚锚定 pin head blob，隔离已登记。本地
-领先 origin 两笔证据提交，未推送。
+文件自 pin head 至新头 diff 为空，引脚锚定 pin head blob，隔离已登记。
+2026-12-10 晨核实：三笔证据提交（`8b284a9`/`b3a1abf`/`0d05a0e`）已随协作侧
+exp-31 提交（`09ce0a5`/`a5153b3`）一并落远端，GitHub API 分支头判等本地
+HEAD `a5153b3`；新头 validation run `48393509551` success，exp-30 全部输入
+文件自 `0d05a0e` 至新头 diff 为空。
 
 ## 下一动作
 
 会话目标指令（GOAL 契约）已锁定沿当前分支推进 `exp-30`。CI 侧闭包已齐备，
-run plan 已 BOUND。下一步：用户批准推送本地两笔证据提交（`8b284a9`、
-`b3a1abf`）与状态同步后，再经用户明确批准执行一次 G0+download+boot →
-capture → 解码 → 独立裁决；exp-30 裁决后按前置门禁进入 exp-31，风暴未解释
-则插 exp-30b。本地提交持续自主进行；`git push` 与任何上机仍分别受用户批准
-闸门与 `device_run_allowed=false` 约束，BOUND 本身不构成上机许可。
+run plan 已 BOUND 且已在远端，Device operations 第 1 步的推送前提已满足。
+下一步：用户明确批准后执行一次 G0+download+boot → capture → 解码 →
+独立裁决；exp-30 裁决后按前置门禁进入 exp-31，风暴未解释则插 exp-30b。
+本地提交持续自主进行；`git push` 与任何上机仍分别受用户批准闸门与
+`device_run_allowed=false` 约束，BOUND 本身不构成上机许可。
 
 ## 仍然有效的环境规则
 

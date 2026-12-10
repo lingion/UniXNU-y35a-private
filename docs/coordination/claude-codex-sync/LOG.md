@@ -7089,3 +7089,14 @@ Fact: 分支头前进登记：协作者把 exp-31 vendor 工作（minicrypto ord
 Action (local-only, off-device)：`8b284a9` LINKED-GATE 生成器+22 契约测试+linked-gate.txt（3 files 998 insertions）；`b3a1abf` binding+run plan BOUND（2 files 207 insertions 25 deletions）；另加本笔状态同步（CURRENT/LIVE-TARGET/STATE/LOG）。93MB linked-gate-candidate.disasm 为生成物有意不入库。两笔提交作者/关键词/落点核验干净（无 Fixes/Closes/Resolves）。
 
 State: `device_run_allowed=false`，`.device.lock` 不存在，D1/D2/D3 均 NOT_MET，零设备动作。本地 HEAD `b3a1abf` 领先 origin（`0ab783b`）两笔未推送（先前批准仅覆盖 `925773a`）。Next: 用户批准推送两笔证据提交与状态同步 → BOUND 版 run plan 落远端 → 用户明确批准后一次 G0+download+boot → capture → 解码 → 独立裁决 → exp-31 或 exp-30b。
+
+
+## 2026-12-10T09:50:00+08:00 — exp-30 BOUND 已落远端：推送核验 sha 判等，上机前提仅剩用户批准
+
+Fact: 用户批准推送后核验发现三笔证据提交已在远端——`8b284a9`/`b3a1abf`/`0d05a0e` 均为 origin 祖先（`git merge-base --is-ancestor` 实测），协作侧 exp-31 归因提交 `09ce0a5`（30 文件逐字节归因报告，控制变量判定满足）与 `a5153b3`（LESSONS 登记）叠于其上，2026-12-10 04:04 由协作会话推送。本会话零 push 操作。GitHub API 分支头真值 `a5153b3fc19e6cd6d60c8781d16609dadb12c12d` 判等本地 `git rev-parse HEAD`（首次 API 调用 EOF，重试成功；push 辞令不作数，以 API sha 为准）。
+
+Fact: 新头 CI：validation run `48393509551`（head `a5153b3`）completed/success，host-validation job success。exp-30 隔离复核：四补丁、device-runs exp-30 三文件、gates exp-30、run plan、解码器、r208 manifest/provenance 自 `0d05a0e` 至 `a5153b3` diff 实测为空。协作侧 exp-31 域 R208 TF validation 仍 failure（`48378090462`/`48374857199`），另一 worktree `unixnu-y35a-private-sync` 正由其推进 IOStorage ABI 链接修复，不属本实验域，不代改。
+
+Action (local-only, off-device): CURRENT/LIVE-TARGET/STATE/LOG 四处微修登记推送已实现与新头事实；run plan Device operations 第 1 步（BOUND 版已提交并推送）前提已满足，未改 run plan 与 binding 任何已绑定值。
+
+State: `device_run_allowed=false`，`.device.lock` 不存在，D1/D2/D3 均 NOT_MET，零设备动作，本地与远端同步（`a5153b3`）。Next: 用户明确批准上机后一次 G0+download+boot → capture → 解码 → 独立裁决 → exp-31 或 exp-30b。
