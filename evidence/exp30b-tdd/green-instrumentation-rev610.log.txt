@@ -1,0 +1,33 @@
+...............F.......................                                  [100%]
+=================================== FAILURES ===================================
+_______ PatchShapeContract.test_reserved_sets_are_page_generation_scoped _______
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_reserved_sets_are_page_generation_scoped>
+
+    def test_reserved_sets_are_page_generation_scoped(self):
+        """rev6.3: old generations keep the original eight reserved slots
+        (pollution detection intact); only the 30b generation reserves 0xC0.
+        A global migration would let old-page 0x83 pollution pass."""
+        self.assertEqual(tuple(decode_y35a_page.DEFAULT_RESERVED),
+                         (0x83, 0x84, 0x85, 0x87, 0xBC, 0xBD, 0xBE, 0xBF),
+                         "old-generation reserved set must stay unchanged")
+        contracts = getattr(decode_y35a_page, "PAGE_CONTRACTS", None)
+        self.assertIsNotNone(contracts,
+                             "decoder must export PAGE_CONTRACTS (design §5.1)")
+        prefix = getattr(decode_y35a_page, "EXP30B_KERNEL_PREFIX", None)
+        self.assertIsNotNone(
+            prefix,
+            "decoder must export EXP30B_KERNEL_PREFIX (rev6.6 closed keys)")
+        self.assertRegex(prefix, r"^[0-9a-f]{16}$",
+                         "EXP30B_KERNEL_PREFIX must be a real 16-hex prefix")
+>       self.assertNotEqual(
+            prefix, "0000000000000000",
+            "EXP30B_KERNEL_PREFIX is still the pending placeholder; "
+            "CI must backfill the real prefix before this contract can "
+            "pass (explicit red during placeholder period, rev6.6)")
+E       AssertionError: '0000000000000000' == '0000000000000000' : EXP30B_KERNEL_PREFIX is still the pending placeholder; CI must backfill the real prefix before this contract can pass (explicit red during placeholder period, rev6.6)
+
+tests/test_y35a_exp30b_instrumentation.py:226: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_reserved_sets_are_page_generation_scoped
+1 failed, 38 passed in 30.25s
