@@ -107,7 +107,7 @@ rate 定义条款(协作评审 MAJOR-2 修订,判据中的 rate 一律指此定�
 
 - Identity:parent=Y35A-EXP-20261209-30(内核 eb1c6a3f...,INCONCLUSIVE);唯一变量=观测补丁;baseline 白名单 0fdeb572...(主)+ba90a523...(第二对照);adjudicator 独立性声明。Identity 增列(协作评审附带要求):实验 manifest 变体文件名与其 sha256、观测补丁 sha256 显式引脚;prefix→判据代映射表(§5.7)在此冻结;新内核 KERNEL_PREFIX 由 CI 产物哈希闭包回填。
 - 变体链纪律(协作评审附带要求):实验 manifest 变体是独立新文件,主链 ci/native-build-manifest.r208-fallback-v3.json 与 provenance 的 order 36(minicrypto)/37(HFS)条目零改动;order 38 append 只加观测补丁条目。观测补丁在变体 manifest(实验链内 order 36)与主链 manifest(order 38)两处的 sha256 逐字节同值,作为跨文件锚,binding 离线复演核对两文件同值。
-- Device operations/Forbidden/G0/锁协议/usb_watch/capture 参数逐字沿用 exp-30 模板(一次 boot、27 s watchdog、180 s capture、最多 3 attempt、finally 删锁、失败即 false)。
+- Device operations/Forbidden/G0/锁协议/usb_watch/capture 参数逐字沿用 exp-30 模板(一次 boot、27 s watchdog、180 s capture、最多 3 attempt、finally 删锁、失败即 false),仅一处按事实更新:pre-boot 新鲜性基线(baseline_allowed 单条目)由 exp-29 页 ba90a523... 换为 exp-31 候选页 526471c47decd36e...(主线程实物 sha 判等,上一次上机是 exp-31,设备当前页应判等它防外来启动)。baseline 双角色显式分离(design-draft D7 采纳):新鲜性基线=exp-31 页;裁决对照基线=exp-30 页 0fdeb572...(唯一单变量对,风暴在场),exp-29 页作第三历史参照;exp-31 是双变量 run(minicrypto+HFS 同入链),不得充当单变量对照。
 - BOUND 条件:pin head 推送(永久批准覆盖)+三 CI run API success+哈希闭包+双门禁 rc=0+binding 离线复演+PROBE-GATE 负测试覆盖矩阵每分支合成页(含混合带/自洽失败/哨兵/C5 低 rate 页)。
 - HACK 登记:本观测补丁 13 槽全部登记,replacement plan=驱动源裁决后随 exp-30c 移除或逐槽登记去留。
 - 协调项(协作会话):判据矩阵过目(四条边界:快照同源/分母口径/单变量纪律/上界实算);实验 manifest 变体与 exp-31 链 36/37 的 order 空间隔离方案确认。
