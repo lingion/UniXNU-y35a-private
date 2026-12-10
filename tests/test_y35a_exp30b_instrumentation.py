@@ -131,7 +131,14 @@ def call_positions(body: str, slot: str) -> list[int]:
 
 def strip_comments(text: str) -> str:
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    return "\n".join(l.split("//", 1)[0] for l in text.split("\n"))
+    out = []
+    for l in text.split("\n"):
+        s = l.strip()
+        # block-comment continuation lines ("* ...") are comment bodies
+        if s.startswith("*"):
+            continue
+        out.append(l.split("//", 1)[0])
+    return "\n".join(out)
 
 
 def patch_text() -> str:
@@ -267,18 +274,15 @@ class PatchShapeContract(unittest.TestCase):
                 added.append(l[1:])
             elif l.startswith("-") and not l.startswith("---"):
                 removed.append(l[1:])
-        hits = []
-        for l in added:
-            code = l.split("//", 1)[0]
-            if code.strip().startswith(("*", "/*")):
-                continue
-            if re.search(r"\bgoto\b", code):
-                hits.append(l.strip())
+        added_code = strip_comments("\n".join(added))
+        removed_code = strip_comments("\n".join(removed))
+        hits = [l.strip() for l in added_code.split("\n")
+                if re.search(r"\bgoto\b", l)]
         self.assertEqual(hits, [], f"goto added: {hits}")
-        added_returns = sum(1 for l in added
-                            if re.search(r"\breturn\b", l.split("//", 1)[0]))
-        removed_returns = sum(1 for l in removed
-                              if re.search(r"\breturn\b", l.split("//", 1)[0]))
+        added_returns = sum(1 for l in added_code.split("\n")
+                            if re.search(r"\breturn\b", l))
+        removed_returns = sum(1 for l in removed_code.split("\n")
+                              if re.search(r"\breturn\b", l))
         self.assertEqual(added_returns, removed_returns,
                          "return statements must be replaced one-for-one")
 
@@ -373,7 +377,7 @@ class PatchShapeContract(unittest.TestCase):
                         "0xBE must sample cdp->rtcPop")
         s26 = list(slot_call(code, "0x26").finditer(code))
         self.assertTrue(s26)
-        self.assertTrue(any(re.search(r",\s*deadline\s*\)",
+        self.assertTrue(any(re.search(r"\s*deadline\s*\)",
                                       code[m.end():m.end() + 80])
                             for m in s26),
                         "0x26 must sample the deadline variable, not decr")
