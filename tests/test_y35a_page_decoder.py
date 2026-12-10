@@ -866,6 +866,22 @@ class Exp30bPageContract(DecoderTestBase):
         self.assertIn("进度锚偏离", out)
         self.assertNotIn("C5-DURATION-SHORTENED", out)
 
+    def test_c5_early_window_precedes_anchor_gate_overlap_lock(self):
+        # N5 order lock (review MINOR, rev6.11): design §6 frozen text says
+        # the sample floor and early-window attribution precede the anchor
+        # gate ("不可评估优先于复核失败"). Overlap shape W=2, e<W AND an
+        # anchor deviation must emit the early-window line, never the
+        # anchor line -- locks the order itself, not just existence.
+        # Payload shape of the stale-window guard test (reaches C5, no
+        # earlier criterion preempts), plus the anchor deviation 0x68=0.
+        rc, out = self.run30b({0x4D: 2, 0x86: 100000, 0x87: 100001,
+                               0xBC: 1, 0xBD: 50001, 0x68: 0,
+                               0x69: 4016, 0x6A: 54016, 0xC3: 17, 0xC4: 17,
+                               0x8E: 321_125_219_981 + 19_219_233})
+        self.assertEqual(rc, 0)
+        self.assertIn("首快照属早窗", out)
+        self.assertNotIn("进度锚偏离", out)
+
     def test_c5_s4999_low_rates_is_sample_not_disappeared(self):
         # rev6.10 (helper probe A): C5 joins the S>=5000 sample floor shared
         # by C1-M/C2/C3/C4; S=4000 with dual-low rates must never declare

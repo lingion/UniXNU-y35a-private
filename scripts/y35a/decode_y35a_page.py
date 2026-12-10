@@ -407,15 +407,19 @@ def _exp30b_c5(raw, W, e, f, rate_window, rate_mixed, second_rate,
     anchors_ok = (g(0x66) == 0x66 and g(0x6E) == 0x6E and g(0x6F) == 0x6F
                   and g(0x67) == 0 and g(0x68) == 0xEF000013
                   and g(0x5E) == 0 and g(0xBA) >= 1)
+    # Frozen order (design §6 rev6.11, review MINOR): sample floor and
+    # early-window attribution precede the anchor gate -- "不可评估优先
+    # 于复核失败". The overlap shape (W>=2, e<W, anchor deviation) must
+    # emit the early-window line, locked by the overlap contract test.
+    if W >= 2 and e < W:
+        out.append("首快照属早窗,末窗速率缺失:C5 任何分支不可评估")
+        return "INCONCLUSIVE-ATTRIBUTION"
     # N5 (storage audit, rev6.11): design §6 anchor clause gates every C5
     # verdict, not only DISAPPEARED -- a deviating anchor means the
     # instrumentation changed the storage path, so DURATION-SHORTENED
     # must never be reported on such a page either.
     if not anchors_ok:
         out.append("C5 进度锚偏离:仪器可能改变存储路径,按行为中性复核失败分支降级归因")
-        return "INCONCLUSIVE-ATTRIBUTION"
-    if W >= 2 and e < W:
-        out.append("首快照属早窗,末窗速率缺失:C5 任何分支不可评估")
         return "INCONCLUSIVE-ATTRIBUTION"
     low = rate_window <= IRQ_STORM_THRESHOLD_HZ
     if W == 1:
