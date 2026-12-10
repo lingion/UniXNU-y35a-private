@@ -467,11 +467,22 @@ def extract_ascii_snippets(data: bytes) -> list[str]:
 
 
 def parse_hex_slots(raw: str) -> tuple[int, ...]:
+    # N4 (storage audit MAJOR, rev6.11): an explicit empty/whitespace list
+    # used to silently disable the reserved-slot gate (0xC0 canary wash).
+    # Fail closed: omission (None) is the only way to get the generation
+    # default; an explicit value must be a non-empty well-formed list.
     if not raw.strip():
-        return ()
+        raise SystemExit("empty --reserved-slots list: omit the flag to use "
+                         "the page-generation default (N4 fail-closed)")
     slots = []
     for part in raw.split(","):
-        val = int(part.strip(), 0)
+        # N4 follow-up (helper recheck): fail closed on malformed lists
+        # (stray/empty segments) with the same clean refusal as an
+        # out-of-range slot, never an uncaught ValueError traceback.
+        try:
+            val = int(part.strip(), 0)
+        except ValueError:
+            raise SystemExit(f"malformed slot entry: {part!r}") from None
         if not (0 <= val <= 0xFF):
             raise SystemExit(f"slot out of range 0x00..0xFF: {part!r}")
         slots.append(val)
@@ -492,7 +503,9 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Comma-separated slot indices that must remain zero; when "
              "omitted the reserved set is chosen by page generation "
-             "(PAGE_CONTRACTS, design §5.1)",
+             "(PAGE_CONTRACTS, design §5.1). Explicit values must be "
+             "non-empty well-formed lists; empty or malformed lists are "
+             "refused (N4 fail-closed), never a silent gate disable",
     )
     args = parser.parse_args(argv)
 

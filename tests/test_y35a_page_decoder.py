@@ -212,6 +212,14 @@ class PrefixAndReserved(DecoderTestBase):
         self.assertNotIn("Y35ACIN2-clean", out.split("== all non-zero")[0]
                          .split(str(cand))[1])
 
+    def test_malformed_reserved_slots_fail_closed_not_traceback(self):
+        # N4 follow-up (helper recheck): stray commas used to raise an
+        # uncaught ValueError traceback instead of a clean refusal.
+        for raw in (",", "0xC0,", "0x50,,0x60"):
+            with self.assertRaises(SystemExit) as ctx:
+                dec.parse_hex_slots(raw)
+            self.assertIn("slot", str(ctx.exception))
+
 
 class SlotDumpAndLabels(DecoderTestBase):
     def test_every_nonzero_slot_is_dumped_even_unlabeled(self):
@@ -413,14 +421,21 @@ class Exp30bPageContract(DecoderTestBase):
         rc, out = self.run30b({0x50: 7}, extra=("--reserved-slots", "0x50"))
         self.assertEqual(rc, 2)
         self.assertIn("0x50", out)
-        # explicit empty list: the 30b canary is no longer checked, but the
-        # page still adjudicates under its own generation (rev6.10: a
-        # complete 30b page must never fall into the legacy contract and
-        # declare disappearance from a missing 0x4D)
-        rc, out = self.run30b({0xC0: 9}, extra=("--reserved-slots", ""))
-        self.assertEqual(rc, 0)
-        self.assertIn("branch: C1", out)
-        self.assertNotIn("INCONCLUSIVE", out)
+
+    def test_empty_reserved_slots_flag_is_refused_not_gate_disable(self):
+        # N4 (storage audit MAJOR, rev6.11): the rev6.10 semantics locked
+        # an explicit empty list as an intentional override; adjudication
+        # upgrade -- Device operations must never be able to wash the
+        # 0xC0 canary gate by passing "". Omission is the only default
+        # entry; explicit empty/whitespace lists fail closed.
+        for raw in ("", "   "):
+            with self.assertRaises(AssertionError) as ctx:
+                self.run30b({0xC0: 9}, extra=("--reserved-slots", raw))
+            self.assertIn("empty --reserved-slots", str(ctx.exception))
+        # omission keeps the generation default: canary still rc2
+        rc, out = self.run30b({0xC0: 9})
+        self.assertEqual(rc, 2)
+        self.assertIn("RESERVED_SLOT_VIOLATION", out)
 
     def test_unmapped_prefix_with_complete_old_slots_is_rejected(self):
         # rev6.3 frozen clause: prefixes outside the contract table are
