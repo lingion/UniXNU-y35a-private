@@ -719,6 +719,18 @@ class Exp30bPageContract(DecoderTestBase):
         self.assertIn("INCONCLUSIVE-SHORT-BOOT", out)
         self.assertNotIn("rate_window=", out)
 
+    def test_illegal_double_zero_accumulates_independent_missing_slots(self):
+        # N6 (storage audit, rev6.11): the illegal double-zero early return
+        # swallowed independent completeness failures (same class as the
+        # rev6.10 SHORT-BOOT early-return fix). An illegal double-zero page
+        # with 0x87=0 must report BOTH failures, not just the double-zero
+        # one; rc stays 3, reserved-slot rc2 precedence is untouched.
+        rc, out = self.run30b({0x69: 0, 0x6A: 0, 0xC4: 0, 0x87: 0,
+                               0x8E: 321_125_219_981 + 38_400_000})
+        self.assertEqual(rc, 3)
+        self.assertIn("双零", out)
+        self.assertIn("0x87=0", out)
+
     def test_single_zero_short_window_exempts_missing_not_short_boot_token(self):
         # rev6.8 page-72 adjudication: single-zero short window only
         # exempts the 0x6A missing check; 0x69>0 keeps rate_window defined

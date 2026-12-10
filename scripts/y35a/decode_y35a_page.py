@@ -242,8 +242,13 @@ def adjudicate_exp30b(raw: bytes) -> tuple[str, list[str], list[str]]:
         snap69 == 0 and snap6a == 0 and last != 0 and S > 0 and start != 0
         and elapsed is not None and elapsed < TIMER_FREQ_HZ)
     if snap69 == 0 and snap6a == 0 and not double_zero_short:
+        # N6 (storage audit, rev6.11): accumulate, never early-return --
+        # the old return swallowed independent completeness failures
+        # (e.g. 0x87=0) into the double-zero reason alone, same class as
+        # the rev6.10 SHORT-BOOT early-return fix. The appended failure
+        # guarantees the `if fails:` gate below still exits before any
+        # rate evaluation, so rc stays 3 and rc2 precedence is untouched.
         fails.append("0x69/0x6A 双零且不满足合法短 boot 形态:仪器缺失")
-        return "INCONCLUSIVE-ATTRIBUTION", fails, out
     single_zero_exempt = False
     if snap6a == 0 and snap69 > 0:
         if elapsed is not None and elapsed < 2 * TIMER_FREQ_HZ:
