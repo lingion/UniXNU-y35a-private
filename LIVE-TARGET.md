@@ -1,9 +1,22 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-10T10:50:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-10T15:40:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-30 已裁决 INCONCLUSIVE，exp-30b 纯观测候选设计中
+## 当前阶段：exp-30b 设计定稿 rev6.9，观测补丁与契约测试已落库，实现链进行中
+
+2026-12-10 下午追加（全部离线，六笔 commit 已推送至 69eb589，gh api 判等）：
+exp-30b 设计经协作 58622 与 storage audit 17415 多轮独立评审收敛至 rev6.9：
+16 槽守卫宏族、四 store 发布协议（rev6.7）+时间戳前置采样（rev6.9，消抢占
+偏斜）、单零豁免澄清（rev6.8，72 号页维持 ATTRIBUTION）。观测补丁 v1 sha
+6f2757a7...（208 行，tree35/tree37 apply --check rc0），契约测试 37 用例
+9 红（待实现项）/18 绿/10 skip（待 manifest 变体解锁）。CI 文本门修复
+（五红日志规范化，585c717），修后四个 validation run 全 success。四域实现链
+workflow（manifest 变体/解码器契约/package+CI 接线/native 验证器参数化）
+后台进行中。下一步：四域回收复核→整合推送→三 run→prefix CI 回填→双门禁
+→binding→run plan 升 BOUND→G0 后一次上机。以下为历史阶段记录。
+
+## 历史阶段：exp-30 已裁决 INCONCLUSIVE，exp-30b 纯观测候选设计中
 
 `exp-29`（`27132c2`，内核 `b255bce64ed01fefba76933afc9e26fb5d706ccc8086219ae4ab83b87f538b40`）已完成一次 RAM-only 启动与捕获（`ba90a52316fa3131a98f9ff30e332b032d299668e7d9105e2f9e2b3c3a87c38c`，`.device.lock` 已移除，`device_run_allowed=false`），并由独立只读子代理 `ba9e1152` 裁决为 `PASS-WITH-CAVEATS`。
 

@@ -7146,3 +7146,17 @@ Ruling (口径修正): 0x88/0x89/0x8E 为覆盖语义（setconf ENODEV 重试环
 Learn: 三条教训入 LESSONS（仪器槽可达性预检、覆盖语义槽判读、对照口径计数与速率区分）。下一候选裁决：exp-30b=纯观测单变量（唯一差异一枚观测补丁：仪器可达性处置+窗口序号+DEC 返回值分布三桶+past_deadline_timers 计数导出+停止点快照），判据预注册后走完整门禁；不做单纯仪器修复上机（缺槽根因已查明无未知故障），不跳过风暴解释直接进挂载（设计 Ruling 明文禁止），不直接改 DECREMENTER_MIN/ICFGR 做修复实验（证据不足以选中单一行为变量）。exp-31 双变量结果（rate 1521.5 Hz storm=False）由协作会话域裁决，风暴消失不归因单一补丁。
 
 State: `device_run_allowed=false`，双锁 absent，D1/D2/D3 均 NOT_MET，三十一次上机全部 RAM-only 零持久写（第三十一次归协作会话）。本地与远端同步至 399a0f9（amended 解码）。Next: exp-30b 观测补丁设计+契约测试 TDD+CI 闭包+新 run plan（DRAFT→BOUND）→ G0 后一次上机；adjudication 三报告与本条目提交推送。
+
+## 2026-12-10T15:36:00+08:00 — exp-30b 设计定稿 rev6.9 与观测补丁 v1 落库推送，CI 文本门修复，四域实现链启动
+
+Fact: 设计经九轮修订定稿 rev6.9（docs/board/exp30b-observation-design.md），16 槽全经守卫宏族，判据评估序 C1→C1-M→C2(含 C2-NA)→C3→C4→C5，rate_window=(0x69−(0xC4−1))/1s 唯一判据速率，0xC3/0xC4 +1 偏置区分真零与缺失。观测补丁 patches/xnu/native-y35a-exp30b-instrumentation-v1.patch（sha256 6f2757a7e8810e00ed31fa253629cb1565d08334cca0f70cc6b25124b3ee1d4b，208 行）三宿主 locks.c/rtclock.c/arm_timer.c，tree35/tree37 apply --check rc=0，真树应用后写序实证通过。契约测试 tests/test_y35a_exp30b_instrumentation.py 37 用例现行 9 failed/18 passed/10 skipped：9 红全部为待实现项（ManifestBindingContract 7 + PatchShapeContract 2，其中占位 prefix 显式红为预期），10 skip 待 manifest 变体落地解锁；形状层全绿。TDD 红绿留痕 evidence/exp30b-tdd/ 五红三绿，生成即逐行去行尾空白规范化，原始未改件另存仓外 /tmp/exp30b-tdd/raw/。
+
+Fact (发布协议两轮修订): rev6.7 四 store 发布协议（0x88=0 失效→0x4D 递增→0xC3 基值+1→0x88=起点发布）吸收协作 58622 写序竞态 MINOR 与 storage audit 17415 升级复核（单纯换序被反例证伪：发布与 C3 间 tick 复制旧基值配新起点，write-once 无法回补）。rev6.9 时间戳前置采样（mach_absolute_time 先存局部变量再四 store）消协作与 audit 互证的抢占粒度偏斜 MINOR：IRQ ENABLED 上下文抢占只会安全低估窗长。§5.2 新增 0x69<=0x86 快照子集机械不变量与 0x88==0 且 0x4D>=1 显式证据缺失 rc3；§8 登记抢占偏斜与捕获失效瞬态。rev6.8 单零豁免澄清裁决 72 号页冲突：豁免只免缺失判定不强制 SHORT-BOOT token，72 号页维持 INCONCLUSIVE-ATTRIBUTION，68 页矩阵字节零变。
+
+Fact (CI 文本门): rev6.6 两 run（48488658551/48489046167）因入库红日志 traceback 行尾随空白使 Check tracked text 失败、后续验证全跳过；585c717 五份红日志规范化修复（sha 重算入 run plan 台账，历史 sha 以 git 历史为据不改写）。修后四个 validation run 全步骤 success：75f6b43→48491975263、dcd650e→48492686750、06cbf7b→48493043274、69eb589→48495599725。
+
+Fact (提交与远端判等): 本段六笔 commit 585c717/f7369d1/75f6b43/dcd650e/06cbf7b/69eb589 全部推送 origin，末笔经 gh api git/ref 判等远端 sha=69eb5894404a95f482a26e5d3a0c7a924c501d91（ls-remote SSL 偶发失败，API 替代通道完成判等）。三处测试断言表达修正（dcd650e）：strip_comments 补块注释星号续行剥离、no_new_control_flow 改在剥注释后代码上计数、0x26 定位窗正则去冗余逗号。补丁改动一律 difflib 从 tree35 源重生成，手工编辑 hunk 两次产出 corrupt patch 已定为禁令。
+
+Ruling: 协作 58622 增量核条款继续有效（吸收落库回增量 diff 即记 READY，不阻塞实现链），rev6.9 增量 diff 回执已发；audit 17415 修复回执已发。四域实现链 workflow（manifest 变体+主链 order 38 append/解码器契约/package+CI 接线/native 验证器 provenance 参数化）已启动，域 agent 禁改断言、禁 skip、禁 commit/push、占位 prefix 保持显式红；完成后主线程复核全套 pytest 真实分布、主链 0..37 零改动、补丁 sha 判等、域越界检查，整合拆笔提交推送后回收 native/package/validation 三 run，prefix 从 CI 产物哈希闭包回填（常量/解码器/run plan 三处同批+68 页重生成），回填前 gate 不记绿。
+
+State: `device_run_allowed=false`，双锁 absent，D1/D2/D3 均 NOT_MET，零设备操作。本地与远端同步至 69eb589。93MB linked-gate-candidate.disasm 未跟踪不入库。Next: workflow 四域回收复核→整合提交推送→三 run 回收→prefix 回填→PROBE-GATE/LINKED-GATE 双门禁→binding 闭包→run plan 升 BOUND→G0 后一次上机。

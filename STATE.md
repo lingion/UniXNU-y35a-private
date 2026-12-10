@@ -1,11 +1,13 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-10T10:39:00+08:00。`device_run_allowed=false`（exp-31
-第三十一次上机已完成：一次 boot+capture，页 `526471c4...` prefix
-`787732273eaf8d99` 判等，`.device.lock` 已由 capture finally 删除；
-exp-30 页 `0fdeb572...` 为本次 baseline，pre-boot 判等通过；用户永久
-批准已登记 LOG）；三十一次全部 RAM-only，零持久写。D1、D2、D3 均
-`NOT_MET`。
+更新时间：2026-12-10T15:36:00+08:00。`device_run_allowed=false`，双锁
+absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
+均 `NOT_MET`。exp-30b 设计定稿 rev6.9 + 观测补丁 v1（sha `6f2757a7...`）
++ 契约测试 37 用例已落库推送，本地与远端同步至 `69eb589`（gh api sha
+判等）。CI 文本门已修（五红日志规范化），修后四个 validation run 全
+success（最新 48495599725）。四域实现链 workflow（manifest 变体/解码器
+契约/package+CI 接线/native 验证器）后台进行中；9 红为待实现项，10
+skip 待 manifest 落地解锁。
 
 ## 环境事实（已实测）
 
@@ -37,11 +39,16 @@ exp-30 页 `0fdeb572...` 为本次 baseline，pre-boot 判等通过；用户永�
 
 ## 下一动作
 
-1. exp-30 独立裁决三报告回收复核（协作侧持有）；exp-31 结果供其裁决输入。
-2. 风暴归因需单变量实验（exp-30b 或按裁决拆分 minicrypto/HFS 两变量）；
-  vfs_mountroot 27 s 未返回是新观察点，入下一候选设计。
+1. workflow 四域回收→主线程复核（pytest 真实分布/主链 0..37 零改动/
+  补丁 sha 判等/域越界）→整合拆笔提交推送→native/package/validation
+  三 run 回收。
+2. prefix 从 CI 产物哈希闭包回填（常量/解码器/run plan 三处同批+68 页
+  重生成），回填前 gate 不记绿；双门禁 rc0+binding 闭包+协作 READY→
+  run plan 升 BOUND→G0 后一次上机。vfs_mountroot 27 s 未返回观察点
+  已入 exp-30b 设计出口快照域（0xBE/0xBF/0xC1）。
 
-本地提交自主；push 与上机仍受用户批准与 `device_run_allowed=false` 约束。
+本地提交自主；push 已获用户永久批准（LOG 有裁决），上机仍受
+BOUND run plan+G0 与 `device_run_allowed=false` 约束。
 
 ## 禁止
 
