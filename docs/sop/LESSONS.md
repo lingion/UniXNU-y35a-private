@@ -1978,3 +1978,13 @@
 - 证据:后台任务 b3og85zlg 输出文件(Errno 2 全文);重跑前双锁 absent + fastboot devices 实测。
 - 对应 gate:G0 前置(锁与设备核验)已天然挡住零执行误判;无需新增自动化。
 - 下一次触发:任何会话恢复/压缩后的第一条 Bash;任何把 SOP/run plan 命令原文粘贴执行的场合。
+
+
+## 2026-12-10 exp-30/31 缺槽误判:条件路径槽为零不等于仪器丢失,契约必须区分路径可达性
+
+- 触发条件:exp-30 与 exp-31 两次上机候选页均缺 0x61/0x63,统一解码器按「缺任一仪器槽判 INCONCLUSIVE」两次 rc=3,表面指向仪器补丁失效或 vendored 补丁引入回归。
+- 漏检环节:仪器契约(test_y35a_exp30_instrumentation)只锁「写入点在目标函数内、无控制流」,没有锁「写入点在本板配置下可达」;设计文档 §3.1 把七槽一律当无条件槽,run plan 把 0x61=1 写进成功判据,均未核对调用链的分支条件。
+- 根因(合成五补丁链源码逐调用点核验):0x61 唯一写入点 counter(),唯一调用方 waitClear(),其全部三个调用点(initDistributor、wakeRedistributor、armcpu_spi_attach else 分支)都在 GICv3 路径;本板 gGicV2=1(0xA2 槽实证)走 gicV2().initialize()/configureSpi(),不含 counter。0x63 唯一写入点 signalCPU(),唯一触发条件 boot-arg armcpu-self-ipi=1;boot-args 实物无此参数且 cpus=1。两槽为零是路径未达,仪器本体活着(其余五槽有值即证)。
+- 修正动作:解码器增加 EXP30_CONDITIONAL_SLOTS 豁免——0x61 仅在页面自证 gGicV2=1 时豁免,0x63 恒豁免(self-ipi 非默认配置);无条件槽缺失与 GICv3 页 0x61=0 仍判 INCONCLUSIVE。补丁与生成器零改动。红绿验证:新增 3 契约用例先红(3 != 0)后绿,解码器 19 用例与仪器契约 19 用例全 OK。
+- 证据:合成树 /tmp/exp31-armcpu-compose.AmQB6a(counter 调用点仅 waitClear 内两处;waitClear 调用点 5 处全在 GICv3 分支);boot-args.bin 实物 `-v serial=3 cpus=1 debug=0x8 rd=md0`;exp-30/31 两页 0xA2=1;修订版解码器对 exp-31 页对 rc=0(exp31-decode-amended.txt)。提交 49a6148。
+- 下一次触发:任何新增仪器槽的设计评审,先画出写入点到启动配置的可达性链,把「条件槽+豁免见证槽」写进契约;任何解码 INCONCLUSIVE 先分类「仪器丢失/路径未达/传输损坏」再决定是否重跑上机。
