@@ -7133,3 +7133,16 @@ Fact: 行为对照（页面对页面）：rate 49965.9→1521.5 Hz（storm 消�
 Action (local-only, off-device): exp-31 EV 目录 RESULT.md+SHA256SUMS（14 条目生成后逐项回读判等 0 mismatch，usb-watch 两日志按先例 -f 纳入使克隆侧闭包可复演）；四笔提交 `49a6148`（解码器修订）/`2a94d07`（证据）/`4926f04`（日志补入）/`538429d`（LESSONS）；STATE.md 统一同步至 exp-31 终态（协作双方约定本轮 STATE 由本会话统一提交，exp-30 侧未提交的 STATE 内容一并纳入）。push 前关帖关键词扫描 0 命中。
 
 State: `device_run_allowed=false`，双锁 absent，D1/D2/D3 均 NOT_MET，三十一次上机全部 RAM-only 零持久写。Next: 推送四笔提交（永久批准覆盖）→ exp-30 侧三独立报告回收后联合裁决风暴归因 → 设计下一候选（单变量拆分或 vfs_mountroot 观察点）。
+
+
+## 2026-12-10T10:46:00+08:00 — exp-30 ADJUDICATION 入账：三独立裁决回收，INCONCLUSIVE 成立，仪器可达性缺口定性，exp-30b 方向确定
+
+Fact: 三个独立只读执行体（均未参与候选产出）报告全部回收并经主线程实物抽查复核，落盘 evidence/device-runs/Y35A-EXP-20261209-30/adjudication/：evidence-integrity.md（八项零 FAIL，SHA256SUMS/RESULT/binding/时间线全判等，解码可由实物逐字节复现）、missing-slots-analysis.md（0x61 宿主 counter()→waitClear() 五调用点全 GICv3、0x63 宿主 signalCPU 上游链 cpus=1 下 self 过滤全截断，写入指令完整编入，截断/优化/守卫/清零假设逐条排除）、verdict-hypotheses.md（正式定级与假设方向评估）。主线程抽查判等：两页 rate 复算 49965.9/49963.9 Hz、周期 383.9 ticks、0x6B=3.782218 s、停止点 +19251/+19247 ticks、量子 190210/190223 ticks、差分 10811/10 全部与报告一致；引脚源码树 HEAD 判等 source pin 494ffe1c；Y35A_RTC_SLOT 覆盖语义源码实读证实。
+
+Ruling (ADJUDICATION): exp-30 正式定级 INCONCLUSIVE（原版解码器 rc=3 契约成立）；H-EXP30-ASM/H-A1/H-A2 均不可正式裁定，证伪分支因仪器不齐全不可援引。成因定性=仪器可达性设计缺口（0x61/0x63 宿主在 gGicV2=1、cpus=1、无 self-ipi 配置下结构性不可达），非镜像绑定失败、非捕获失败、非内核回归。协作侧解码器契约修订 49a6148（0x61 页面自证 gGicV2=1 时豁免、0x63 恒豁免）经本会话核验（diff 实读+两套契约测试 19+19 OK），amended 重跑 rc=0 已落档推送（399a0f9），原版历史证据不变。证据方向（不构成契约裁定）：H-A1 字面机制（纯 MIN 环）被频率算术弱化（MIN 周期 0.52 微秒对实测约 20 微秒，差 38 倍）；H-A2 电平滞留被排水证据反对（0x91=1023、排水比 1:1、PPI19 无 pending、EOI 后优先级回落）；exp-29 对 exp-30 风暴逐 tick 复现（计数差 2、几何差 4 ticks），强烈指示分号截断非根因，根因指向定时器/调度层 past-deadline 自重装方向（384 ticks=192 调整+192 往返签名）。风暴已自然停止（末窗 deadline 后约 1 毫秒，此后约 33 秒静默）。
+
+Ruling (口径修正): 0x88/0x89/0x8E 为覆盖语义（setconf ENODEV 重试环每轮重 arm），0x69/0x6A 快照跨窗混叠：「39195→10811→停止」不构成单窗衰减证据，10811 是跨窗残量；run plan 判读式 (0x6A−0x69)/19200000 仅单窗 boot 有定义。此修正同步通告协作会话（exp-31 增量对比须核对同源性）。0x6B 为覆盖语义非 write-once，末值 3.78 秒仅证终态远期编程。
+
+Learn: 三条教训入 LESSONS（仪器槽可达性预检、覆盖语义槽判读、对照口径计数与速率区分）。下一候选裁决：exp-30b=纯观测单变量（唯一差异一枚观测补丁：仪器可达性处置+窗口序号+DEC 返回值分布三桶+past_deadline_timers 计数导出+停止点快照），判据预注册后走完整门禁；不做单纯仪器修复上机（缺槽根因已查明无未知故障），不跳过风暴解释直接进挂载（设计 Ruling 明文禁止），不直接改 DECREMENTER_MIN/ICFGR 做修复实验（证据不足以选中单一行为变量）。exp-31 双变量结果（rate 1521.5 Hz storm=False）由协作会话域裁决，风暴消失不归因单一补丁。
+
+State: `device_run_allowed=false`，双锁 absent，D1/D2/D3 均 NOT_MET，三十一次上机全部 RAM-only 零持久写（第三十一次归协作会话）。本地与远端同步至 399a0f9（amended 解码）。Next: exp-30b 观测补丁设计+契约测试 TDD+CI 闭包+新 run plan（DRAFT→BOUND）→ G0 后一次上机；adjudication 三报告与本条目提交推送。

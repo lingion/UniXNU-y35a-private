@@ -2,13 +2,12 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-10T10:15:00+08:00。
+2026-12-10T10:50:00+08:00。
 
 ## 任务状态
 
-D1、D2、D3 均 `NOT_MET`。已上机三十次，全部 RAM-only，零持久写，
-`device_run_allowed=false`（exp-30 锁已由 capture finally 删除；exp-31 上机域
-归协作会话，锁协议互斥）。`exp-29`（`27132c2`，内核 `b255bce6...`）已裁决
+D1、D2、D3 均 `NOT_MET`。已上机三十一次（第三十一次 exp-31 归协作会话），
+全部 RAM-only，零持久写，`device_run_allowed=false`（双锁 absent）。`exp-29`（`27132c2`，内核 `b255bce6...`）已裁决
 为 `PASS-WITH-CAVEATS`：内置 `SHA256_Init` 回退 `0xBA=1` 生效，`IOFindBSDRoot` 找到
 `md0`（`0x6E`/`0x6F`），`setconf()` 返回（`0x66`/`0x38`），`vfs_mountroot()` 因
 `kernel.macho` `__PRELINK_*` 为空、`_vfstbllist` 仅有 `nfs`/`devfs`/`routefs` 而对
@@ -53,16 +52,24 @@ wall=02:02:33Z，capture attempt 1 回读候选页 `0fdeb572...`（prefix 判等
 exp-29。按契约不得重试 boot，`device_run_allowed` 已写回 false。证据提交
 `d7f64ee`（RESULT/SHA256SUMS 13 条目判等 ALL OK）。
 
+2026-12-10 上午 ADJUDICATION 终态：三独立裁决报告回收复核（八项证据零
+FAIL），exp-30 正式定级 INCONCLUSIVE；0x61/0x63 缺槽定性为仪器可达性
+设计缺口（宿主在 gGicV2=1、cpus=1 下结构性不可达），非内核缺陷；
+H-EXP30-ASM/H-A1/H-A2 均不可正式裁定。amended 解码 rc=0（`399a0f9`）。
+口径修正：0x88 系列覆盖语义、0x69/0x6A 快照跨窗混叠；exp-29/30 统一口径
+风暴逐 tick 复现（49963.9 对 49965.9 Hz），方向指向 past-deadline 自重装，
+分号截断非根因。三条教训入 LESSONS（`b5a9205`）。exp-31（协作域）已
+上机并补快照同源性补遗（`737daf2`），双变量对照边界两侧一致。
+
 ## 下一动作
 
-exp-30 处于 ADJUDICATION：三个独立只读执行体并行裁决中（假设裁决/缺槽
-0x61+0x63 根因/证据完整性），报告落
-`evidence/device-runs/Y35A-EXP-20261209-30/adjudication/`。裁决与 LEARN
-入账前不设计下一步上机；裁决后按前置门禁决定 exp-30b（仪器覆盖修复或
-风暴根因实验）方向。exp-31 上机由协作会话推进（以 exp-30 候选页为
-baseline）。本地提交自主；push 已获用户永久批准（LOG 09:59 裁决登记，
-门禁不放松）；每次设备动作仍须 BOUND run plan+G0，失败即
-`device_run_allowed=false`。
+exp-30b 纯观测单变量候选设计：唯一差异一枚观测补丁（仪器可达性处置+
+0x88 窗口序号+DEC 返回值分布三桶+past_deadline_timers 计数导出+停止点
+快照），判据预注册；契约测试 TDD 红绿→manifest/provenance 接线→CI 闭包→
+新 run plan DRAFT→BOUND→G0 后一次上机。不做单纯仪器修复上机、不跳过
+风暴解释直接进挂载、不直接改 DECREMENTER_MIN/ICFGR。本地提交自主；
+push 已获用户永久批准（LOG 09:59 裁决登记，门禁不放松）；每次设备动作
+仍须 BOUND run plan+G0，失败即 `device_run_allowed=false`。
 
 ## 仍然有效的环境规则
 

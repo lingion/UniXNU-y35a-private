@@ -1,9 +1,9 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-10T10:15:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-10T10:50:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp-30 已上机，解码 INCONCLUSIVE，独立裁决进行中
+## 当前阶段：exp-30 已裁决 INCONCLUSIVE，exp-30b 纯观测候选设计中
 
 `exp-29`（`27132c2`，内核 `b255bce64ed01fefba76933afc9e26fb5d706ccc8086219ae4ab83b87f538b40`）已完成一次 RAM-only 启动与捕获（`ba90a52316fa3131a98f9ff30e332b032d299668e7d9105e2f9e2b3c3a87c38c`，`.device.lock` 已移除，`device_run_allowed=false`），并由独立只读子代理 `ba9e1152` 裁决为 `PASS-WITH-CAVEATS`。
 
@@ -32,6 +32,10 @@ Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 2026-12-10 上午追加（第三十次上机与解码，RAM-only）：
 
 12. **exp-30 一次 boot+capture 完成，解码 rc=3 INCONCLUSIVE**：永久批准裁决登记后执行 Device operations。上机前哈希闭包 14/14 判等；G0 六项全 OK；pre-boot 页判等 exp-29 baseline `ba90a523...`；boot wall=2026-12-10T02:02:33Z；capture attempt 1 回读候选页 `0fdeb572f2300b4848f3b8beb817814815673c30a0a11891a1dbf6070096bfab`（prefix `eb1c6a3fe29ec73c` 判等内核），锁由 capture finally 删除。统一解码器 rc=3：缺仪器槽 0x61/0x63；0x62=50016、0x64=1、0x69=39195、0x6A=50006、0x6B=72618586（非 0xA）；rate=49965.9 Hz irq_storm=True（第 1 秒 39195 次、第 2 到第 3 秒 10811 次、其后停在 50016）；进度复现 exp-29（0x66/0x6E/0x6F、0xBA=1、0x68=0xef000013）；保留槽全零、panic=False。按契约不得重试 boot，`device_run_allowed=false` 已写回，三个独立只读执行体并行裁决中（假设裁决/缺槽根因/证据完整性），报告落 `evidence/device-runs/Y35A-EXP-20261209-30/adjudication/`。裁决与 LEARN 入账前不设计下一步上机。证据提交 `d7f64ee`。exp-31 上机域归协作会话（其以 exp-30 候选页为 baseline，锁协议互斥）。
+
+2026-12-10 上午追加（ADJUDICATION 终态，全部离线）：
+
+13. **exp-30 正式定级 INCONCLUSIVE，仪器可达性缺口定性，exp-30b 方向确定**：三个独立只读执行体（均未参与候选产出）报告全部回收并经主线程实物抽查判等，落 `adjudication/` 三报告（evidence-integrity 八项零 FAIL、missing-slots-analysis 调用图行级核验、verdict-hypotheses 定级与方向评估）。0x61 宿主 counter()→waitClear() 五调用点全 GICv3 分支（本板 gGicV2=1，0xA2 槽实证不可达）；0x63 宿主 signalCPU 上游虚分发链在 cpus=1 下被 self 过滤全截断且无 armcpu-self-ipi；写入指令完整编入，截断/优化/守卫/清零假设逐条排除——定性为仪器可达性设计缺口，非内核缺陷。H-EXP30-ASM/H-A1/H-A2 均不可正式裁定，证伪分支不可援引。协作侧解码器契约修订 `49a6148`（0x61 页面自证 gGicV2=1 时豁免、0x63 恒豁免）经核验（diff 实读+两套契约测试 19+19 OK），amended 重跑 rc=0 落档（`399a0f9`），原版历史证据不变。口径修正：0x88/0x89/0x8E 为覆盖语义（ENODEV 重试环每轮重 arm），0x69/0x6A 快照跨窗混叠，「39195→10811→停止」不构成单窗衰减；0x6B 覆盖语义非 write-once。证据方向（非契约裁定）：H-A1 纯 MIN 环被频率算术弱化（理论上限 1.92 MHz 对实测约 50 kHz，周期差 38 倍）；H-A2 电平滞留被排水证据反对（0x91=1023、排水比 1:1、无 pending）；exp-29 对 exp-30 统一口径风暴逐 tick 复现（49963.9 对 49965.9 Hz，计数差 2、几何差 4 ticks），强烈指示分号截断非根因，方向指向 past-deadline 自重装家族（384 ticks=192 调整+192 往返签名）；风暴已自然停止（末窗 deadline 后约 1 ms，此后约 33 秒静默）。三条教训入 LESSONS（`b5a9205`）。下一候选 exp-30b=纯观测单变量（仪器可达性处置+窗口序号+DEC 返回值分布三桶+past_deadline_timers 计数导出+停止点快照），判据预注册，走完整门禁+新 BOUND run plan+G0 后一次上机；不做单纯仪器修复上机、不跳过风暴解释进挂载、不直接改 DECREMENTER_MIN/ICFGR。exp-31（协作域，minicrypto+HFS 双变量）已上机并追加快照同源性补遗（`737daf2`），两侧对双变量非单变量对照与快照不同源边界一致，风暴消失不归因单一补丁。
 
 ## 禁止事项
 
