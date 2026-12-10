@@ -243,5 +243,646 @@ class Exp29RealPageControls(DecoderTestBase):
         self.assertEqual(data[0x10008:0x10010].hex(), PREFIX_HEX)
 
 
+class Exp30bContractExports(DecoderTestBase):
+    """design §5.1 / Rulings 16: the decoder exports the 30b contract as
+    closed constants; the gate and the probe generator read the same table."""
+
+    EXP30B_SLOTS = (0x25, 0x26, 0x4D, 0x4E, 0x4F, 0x83, 0x84, 0x85,
+                    0x87, 0xBC, 0xBD, 0xBE, 0xBF, 0xC1, 0xC3, 0xC4)
+
+    def test_exports_sixteen_slot_contract(self):
+        slots = getattr(dec, "EXP30B_INSTRUMENTATION_SLOTS", None)
+        self.assertIsNotNone(slots, "decoder must export EXP30B_INSTRUMENTATION_SLOTS")
+        self.assertEqual(set(slots), set(self.EXP30B_SLOTS))
+        self.assertEqual(len(slots), 16)
+
+    def test_page_contracts_hold_exactly_three_keys(self):
+        contracts = getattr(dec, "PAGE_CONTRACTS", None)
+        self.assertIsNotNone(contracts, "decoder must export PAGE_CONTRACTS")
+        prefix = getattr(dec, "EXP30B_KERNEL_PREFIX", None)
+        self.assertIsNotNone(prefix, "decoder must export EXP30B_KERNEL_PREFIX")
+        self.assertRegex(prefix, r"^[0-9a-f]{16}$")
+        self.assertEqual(set(contracts),
+                         {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix})
+        for old in ("eb1c6a3fe29ec73c", "787732273eaf8d99"):
+            self.assertEqual(tuple(contracts[old][0]), dec.EXP30_INSTRUMENTATION_SLOTS)
+            self.assertEqual(tuple(contracts[old][1]), dec.DEFAULT_RESERVED)
+        slots, reserved = contracts[prefix]
+        self.assertEqual(set(slots), set(self.EXP30B_SLOTS))
+        self.assertEqual(tuple(reserved), (0xC0,))
+
+    def test_placeholder_prefix_is_the_pending_zero_value(self):
+        # rev6.6: during the placeholder period the constant is the pending
+        # zero value; only CI may backfill the real prefix. The key-closure
+        # test in tests/test_y35a_exp30b_instrumentation.py stays explicitly
+        # red until then; nothing here may invent a real prefix.
+        self.assertEqual(dec.EXP30B_KERNEL_PREFIX, "0000000000000000")
+
+    def test_all_sixteen_slots_have_labels(self):
+        missing = [hex(s) for s in self.EXP30B_SLOTS if s not in dec.SLOT_LABELS]
+        self.assertEqual(missing, [], f"exp-30b slots unlabeled: {missing}")
+
+    def test_branch_tokens_frozen_from_run_plan_rulings_16(self):
+        expected = {"C1", "C1-M", "C2", "C2-NA", "C3", "C4",
+                    "C5-DISAPPEARED", "C5-DURATION-SHORTENED",
+                    "C6-LONG-SLEEP", "C6-NOT-LONG-SLEEP", "C6-MIDBAND",
+                    "INCONCLUSIVE-SAMPLE", "INCONCLUSIVE-ATTRIBUTION",
+                    "INCONCLUSIVE-SHORT-BOOT", "INCONCLUSIVE-UNLISTED",
+                    "RESERVED_SLOT_VIOLATION"}
+        tokens = getattr(dec, "EXP30B_BRANCH_TOKENS", None)
+        self.assertIsNotNone(tokens, "decoder must export EXP30B_BRANCH_TOKENS")
+        self.assertEqual(set(tokens), expected)
+
+
+# --- exp-30b generation fixture (values mirror the read-only reference
+# matrix /tmp/exp30b-helper/probe-pages/, rev6.6 payload discipline:
+# 0xC3/0xC4 store baseline+1, rate_window=(0x69-(0xC4-1))/1s) -------------
+EXP30B_PREFIX = "0000000000000000"  # pending placeholder; CI backfills
+
+
+def exp30b_slots(over=None):
+    slots = {
+        0x25: 2,                      # CTL+1, true CTL=1 (enable=1)
+        0x26: 321_144_419_963,        # last real reprogram deadline
+        0x4D: 1, 0x4E: 1, 0x4F: 1,
+        0x62: 50016,
+        0x66: 0x66, 0x67: 0, 0x68: 0xEF000013, 0x5E: 0,
+        0x6E: 0x6E, 0x6F: 0x6F, 0xBA: 1,
+        0x69: 50000, 0x6A: 50006, 0x6B: 72_618_586,
+        0x83: 50, 0x84: 900, 0x85: 50,
+        0x86: 50016, 0x87: 50001,     # P=50000
+        0x88: 321_125_219_981, 0x8E: 321_144_439_214,
+        0xA2: 1,
+        0xBC: 50001, 0xBD: 1,         # RQ=50000, RQn=0 (armed, never expired)
+        0xBE: 321_217_015_214,        # abstime gap 72,576,000 (far)
+        0xBF: 321_217_015_000, 0xC1: 321_144_439_000,  # CNTPCT gap far
+        0xC3: 17, 0xC4: 17,           # baselines 16; rate_window=49984
+    }
+    slots.update(over or {})
+    return slots
+
+
+class Exp30bPageContract(DecoderTestBase):
+    """design §5 items 1-11 + §6 criteria, frozen evaluation order
+    C1 -> C1-M -> C2 (incl. C2-NA) -> C3 -> C4 -> C5 (rev6.6 Rulings 16).
+    Pages are decoded against the placeholder 30b prefix; real-page
+    regression stays on the old-generation contracts."""
+
+    def run30b(self, slots=None, baseline_slots=None, extra=()):
+        base = self.write_page("base30b.bin", slots=baseline_slots or {})
+        cand = self.write_page("cand30b.bin",
+                               prefix=bytes.fromhex(EXP30B_PREFIX),
+                               slots=exp30b_slots(slots))
+        return self.run_decoder(base, cand, prefix=EXP30B_PREFIX, extra=extra)
+
+    # ---- §5.1 page-generation scoped reserved sets ----------------------
+    def test_30b_page_0x83_pollution_is_legal_nmin(self):
+        rc, out = self.run30b({0x83: 0xDEAD})
+        self.assertEqual(rc, 0)
+        self.assertNotIn("RESERVED_SLOT_VIOLATION", out)
+
+    def test_30b_page_canary_c0_pollution_exits_2(self):
+        rc, out = self.run30b({0xC0: 0xDEAD})
+        self.assertEqual(rc, 2)
+        self.assertIn("RESERVED_SLOT_VIOLATION", out)
+
+    def test_old_page_0x83_pollution_still_exits_2_under_30b_decoder(self):
+        base = self.write_page("base.bin", slots={s: 1 for s in ASM_SLOTS})
+        cand = self.write_page("cand.bin", prefix=bytes.fromhex("eb1c6a3fe29ec73c"),
+                               slots={**{s: 1 for s in ASM_SLOTS}, 0x83: 0xDEAD})
+        rc, out = self.run_decoder(base, cand, prefix="eb1c6a3fe29ec73c")
+        self.assertEqual(rc, 2)
+        self.assertIn("RESERVED_SLOT_VIOLATION", out)
+
+    def test_exp31_prefix_maps_to_old_seven_slot_contract(self):
+        base = self.write_page("base.bin", slots={s: 1 for s in ASM_SLOTS})
+        cand = self.write_page("cand.bin", prefix=bytes.fromhex("787732273eaf8d99"),
+                               slots={s: 1 for s in ASM_SLOTS})
+        rc, out = self.run_decoder(base, cand, prefix="787732273eaf8d99")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("INCONCLUSIVE", out)
+
+    def test_explicit_reserved_slots_override_page_generation(self):
+        rc, out = self.run30b({0x50: 7}, extra=("--reserved-slots", "0x50"))
+        self.assertEqual(rc, 2)
+        self.assertIn("0x50", out)
+        # explicit empty list: the 30b canary is no longer checked, but the
+        # page still adjudicates under its own generation (rev6.10: a
+        # complete 30b page must never fall into the legacy contract and
+        # declare disappearance from a missing 0x4D)
+        rc, out = self.run30b({0xC0: 9}, extra=("--reserved-slots", ""))
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C1", out)
+        self.assertNotIn("INCONCLUSIVE", out)
+
+    def test_unmapped_prefix_with_complete_old_slots_is_rejected(self):
+        # rev6.3 frozen clause: prefixes outside the contract table are
+        # refused even when the page prefix matches --expect-kernel-prefix.
+        # (exp-29's own prefix stays on the legacy regression path; a
+        # truly unknown prefix must be refused.)
+        unknown = "ffffffffffffffff"
+        base = self.write_page("base.bin")
+        cand = self.write_page("cand.bin", prefix=bytes.fromhex(unknown),
+                               slots={s: 1 for s in ASM_SLOTS})
+        rc, out = self.run_decoder(base, cand, prefix=unknown)
+        self.assertEqual(rc, 1)
+        self.assertIn("INCONCLUSIVE", out)
+
+    def test_unmapped_prefix_with_missing_slots_is_refused_rc1(self):
+        # rev6.10 (audit P1): §5.8 "prefixes outside the table are refused"
+        # must not be conditioned on old-slot completeness -- an unknown
+        # prefix with missing slots (or the GICv2 exemption shape) used to
+        # slip into the legacy path and return rc3/rc0. Only the exp-29
+        # legacy regression whitelist keeps its rc3 semantics.
+        unknown = "ffffffffffffffff"
+        base = self.write_page("base.bin")
+        cand = self.write_page("cand.bin", prefix=bytes.fromhex(unknown),
+                               slots={s: 1 for s in ASM_SLOTS if s != 0x62})
+        rc, out = self.run_decoder(base, cand, prefix=unknown)
+        self.assertEqual(rc, 1)
+        self.assertIn("refusing to adjudicate", out)
+
+    def test_unmapped_prefix_gicv2_exempt_shape_is_refused_rc1(self):
+        unknown = "ffffffffffffffff"
+        base = self.write_page("base.bin")
+        cand = self.write_page("cand.bin", prefix=bytes.fromhex(unknown),
+                               slots={**{s: 1 for s in ASM_SLOTS
+                                         if s not in (0x61, 0x63)},
+                                      0xA2: 1})
+        rc, out = self.run_decoder(base, cand, prefix=unknown)
+        self.assertEqual(rc, 1)
+        self.assertNotIn("branch:", out)
+
+    # ---- §5.8 generation discrimination pinned to the prefix ------------
+    def test_30b_prefix_with_all_new_slots_zero_is_rc3(self):
+        zeroed = {s: 0 for s in Exp30bContractExports.EXP30B_SLOTS}
+        rc, out = self.run30b(zeroed)
+        self.assertEqual(rc, 3)
+        self.assertNotEqual(rc, 0)
+
+    # ---- §5.2 completeness / self-consistency ---------------------------
+    def test_0x87_zero_readback_is_missing(self):
+        rc, out = self.run30b({0x87: 0})
+        self.assertEqual(rc, 3)
+        self.assertIn("0x87", out)
+
+    def test_w_zero_with_nonzero_window_is_missing(self):
+        rc, out = self.run30b({0x4D: 0})
+        self.assertEqual(rc, 3)
+        self.assertIn("0x4D", out)
+
+    def test_buckets_all_zero_with_6b_nonzero_is_instrument_failure(self):
+        rc, out = self.run30b({0x83: 0, 0x84: 0, 0x85: 0})
+        self.assertEqual(rc, 3)
+
+    def test_bc_zero_missing_vs_bc_one_armed_never_expired_legal(self):
+        rc, _ = self.run30b({0xBC: 0})
+        self.assertEqual(rc, 3)
+        rc, _ = self.run30b({0xBC: 1})
+        self.assertEqual(rc, 0)
+
+    def test_25_zero_missing_vs_25_one_true_ctl_zero_legal(self):
+        rc, _ = self.run30b({0x25: 0})
+        self.assertEqual(rc, 3)
+        rc, out = self.run30b({0x25: 1})
+        self.assertEqual(rc, 0)
+        self.assertIn("C6-NOT-LONG-SLEEP", out)
+
+    def test_c3_zero_with_nonzero_window_is_missing(self):
+        rc, out = self.run30b({0xC3: 0})
+        self.assertEqual(rc, 3)
+        self.assertIn("0xC3", out)
+
+    def test_c4_zero_with_nonzero_69_is_missing(self):
+        rc, out = self.run30b({0xC4: 0})
+        self.assertEqual(rc, 3)
+        self.assertIn("0xC4", out)
+
+    def test_69_below_c4_minus_one_is_self_consistency_failure(self):
+        rc, out = self.run30b({0x69: 100, 0x6A: 150, 0xC3: 201, 0xC4: 201})
+        self.assertEqual(rc, 3)
+        self.assertIn("INCONCLUSIVE", out)
+
+    def test_69_above_86_is_self_consistency_failure_rev69(self):
+        rc, out = self.run30b({0x69: 6000, 0x6A: 6000, 0x86: 5000,
+                               0xC3: 17, 0xC4: 16})
+        self.assertEqual(rc, 3)
+        self.assertIn("INCONCLUSIVE", out)
+
+    def test_window_number_above_w_is_self_consistency_failure(self):
+        rc, out = self.run30b({0x4E: 2, 0x4F: 2})
+        self.assertEqual(rc, 3)
+        self.assertIn("INCONCLUSIVE", out)
+
+    def test_window_number_equal_w_is_current_window_legal(self):
+        rc, out = self.run30b({0x4D: 2, 0x4E: 2, 0x4F: 2})
+        self.assertEqual(rc, 0)
+        self.assertIn("C1", out)
+
+    def test_88_zero_with_w_nonzero_is_explicit_capture_transient_rc3(self):
+        # rev6.9 registration 2: capture landed inside the invalidate
+        # window (or the guard was cleared); never silently reuse a stale
+        # full-boot denominator.
+        rc, out = self.run30b({0x88: 0})
+        self.assertEqual(rc, 3)
+        self.assertIn("捕获落失效期或守卫中断,证据缺失", out)
+
+    def test_26_zero_is_missing(self):
+        rc, out = self.run30b({0x26: 0})
+        self.assertEqual(rc, 3)
+        self.assertIn("0x26", out)
+
+    # ---- §5.4/§5.5 bias and clock-domain outputs ------------------------
+    def test_bias_decode_outputs_true_values(self):
+        rc, out = self.run30b()
+        self.assertEqual(rc, 0)
+        self.assertIn("P=50000", out)
+        self.assertIn("RQ=50000", out)
+        self.assertIn("RQn=0", out)
+        self.assertIn("CTL=1", out)
+        self.assertIn("末窗基值=16", out)
+        self.assertIn("首快照基值=16", out)
+
+    def test_rate_window_uses_same_instant_baseline(self):
+        rc, out = self.run30b()
+        self.assertEqual(rc, 0)
+        self.assertIn("rate_window=49984", out)
+        self.assertIn("rate_storm=50000", out)
+
+    def test_zero_baseline_positive_page_rate_window_5001_hits_c4(self):
+        # rev6.5: first protected wait before the first rtclock tick;
+        # 0xC3/0xC4 read back 1 (true baseline 0), legal, not missing.
+        rc, out = self.run30b({0x69: 5001, 0x6A: 5006, 0xC3: 1, 0xC4: 1,
+                               0x87: 5001, 0xBC: 1, 0xBD: 1,
+                               0x83: 1000, 0x84: 3000, 0x85: 1000})
+        self.assertEqual(rc, 0)
+        self.assertIn("rate_window=5001", out)
+        self.assertIn("C4", out)
+
+    def test_cross_window_underflow_uses_c4_not_c3(self):
+        # rev6.4 underflow form: W=2, last-window 0xC3 (60000) > 0x69
+        # (51000); rate_window must still be 50000 via the same-instant
+        # 0xC4=1000 baseline, never a spurious self-consistency failure.
+        rc, out = self.run30b({0x4D: 2, 0x86: 61000, 0x87: 60001, 0xBC: 60001,
+                               0x69: 51000, 0x6A: 61000,
+                               0xC3: 60001, 0xC4: 1001,
+                               0x8E: 321_125_219_981 + 19_200_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("rate_window=50000", out)
+        self.assertIn("C1", out)
+
+    def test_cross_window_suppressed_uses_c4_not_c3(self):
+        # rev6.4 non-underflow suppression form: 0x69-0xC3 would read
+        # 41000, the true same-window rate is 60000.
+        rc, out = self.run30b({0x4D: 2, 0x86: 62000, 0x87: 61001, 0xBC: 61001,
+                               0x69: 61000, 0x6A: 62000,
+                               0xC3: 20001, 0xC4: 1001,
+                               0x8E: 321_125_219_981 + 19_200_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("rate_window=60000", out)
+        self.assertIn("C1", out)
+
+    def test_69_deduction_removes_pre_wait_history_false_positive(self):
+        # 6000 pre-wait ticks, first window 0 ticks: rate_window=0, the
+        # old 0x69/1s=6000 Hz false positive must not classify anything.
+        rc, out = self.run30b({0x86: 6000, 0x87: 601, 0xBC: 1, 0xBD: 601,
+                               0x69: 6000, 0x6A: 6000, 0xC3: 6001, 0xC4: 6001,
+                               0x83: 60, 0x84: 540, 0x85: 0,
+                               0x8E: 321_125_219_981 + 19_200_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("rate_window=0", out)
+        self.assertIn("INCONCLUSIVE-UNLISTED", out)
+
+    def test_second_second_rate_suppressed_when_window_numbers_differ(self):
+        rc, out = self.run30b({0x4D: 2, 0x4F: 2})  # 0x4E=1 != 0x4F=2
+        self.assertEqual(rc, 0)
+        self.assertNotIn("second_second_rate=", out)
+
+    def test_clock_domain_offset_sidecar_not_a_criterion(self):
+        # 0x8E-0xC1 = 214 ticks ~= cpu_base_timebase + tick handling;
+        # printed as side evidence, never fed into any criterion.
+        rc, out = self.run30b()
+        self.assertEqual(rc, 0)
+        self.assertIn("域偏移旁证", out)
+        self.assertIn("214", out)
+
+    def test_negative_denominator_mixed_rate_undefined_explicit(self):
+        rc, out = self.run30b({0x8E: 321_125_219_981 - 1000})
+        self.assertEqual(rc, 0)
+        self.assertIn("C1", out)  # storm judged by rate_window, not geometry
+        self.assertIn("混合口径不可用", out)
+
+    def test_short_boot_double_zero_with_w_zero_is_missing_rc3(self):
+        # rev6.10 (audit P1): §5.10 requires "其余槽自洽" BEFORE the
+        # SHORT-BOOT classification; the early return used to swallow
+        # completeness -- a double-zero short-window page with 0x4D=0
+        # (protected wait never entered) must be rc3, never rc0.
+        rc, out = self.run30b({0x69: 0, 0x6A: 0, 0xC4: 0, 0x4D: 0,
+                               0x8E: 321_125_219_981 + 19_000_000})
+        self.assertEqual(rc, 3)
+        self.assertIn("0x4D", out)
+        self.assertNotIn("INCONCLUSIVE-SHORT-BOOT", out)
+
+    def test_short_boot_double_zero_with_87_zero_is_missing_rc3(self):
+        rc, out = self.run30b({0x69: 0, 0x6A: 0, 0xC4: 0, 0x87: 0,
+                               0x8E: 321_125_219_981 + 19_000_000})
+        self.assertEqual(rc, 3)
+        self.assertIn("0x87", out)
+        self.assertNotIn("INCONCLUSIVE-SHORT-BOOT", out)
+
+    def test_6a_below_69_antimonotonic_is_self_consistency_failure(self):
+        # rev6.10 (helper probe B): 0x69/0x6A are whole-boot cumulative
+        # write-once snapshots, 0x6A>=0x69 is a mechanical invariant.
+        # The old code silently degraded to "second-second evidence
+        # unavailable" and a self-inconsistent page declared C5-DISAPPEARED.
+        rc, out = self.run30b({0x4D: 2, 0x4E: 2, 0x4F: 2,
+                               0x86: 50000, 0x87: 50001, 0xBC: 1, 0xBD: 1,
+                               0x62: 50000, 0x69: 5000, 0x6A: 4000,
+                               0xC3: 17, 0xC4: 17,
+                               0x83: 100, 0x84: 800, 0x85: 100,
+                               0x8E: 321_125_219_981 + 19_219_233})
+        self.assertEqual(rc, 3)
+        self.assertIn("0x6A", out)
+        self.assertNotIn("C5-DISAPPEARED", out)
+
+    # ---- §5.10 SHORT-BOOT precedence and single-zero refinement ---------
+    def test_double_zero_short_window_is_short_boot_not_missing(self):
+        rc, out = self.run30b({0x69: 0, 0x6A: 0, 0xC4: 0,
+                               0x8E: 321_125_219_981 + 19_000_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("INCONCLUSIVE-SHORT-BOOT", out)
+        self.assertNotIn("rate_window=", out)
+
+    def test_single_zero_short_window_exempts_missing_not_short_boot_token(self):
+        # rev6.8 page-72 adjudication: single-zero short window only
+        # exempts the 0x6A missing check; 0x69>0 keeps rate_window defined
+        # and criteria evaluation proceeds (here: C1).
+        rc, out = self.run30b({0x6A: 0, 0x4F: 0,
+                               0x8E: 321_125_219_981 + 19_200_000})
+        self.assertEqual(rc, 0)
+        self.assertNotIn("INCONCLUSIVE-SHORT-BOOT", out)
+        self.assertIn("C1", out)
+
+    def test_single_zero_long_window_is_instrument_failure(self):
+        rc, out = self.run30b({0x6A: 0, 0x4F: 0,
+                               0x8E: 321_125_219_981 + 38_400_000})
+        self.assertEqual(rc, 3)
+        self.assertIn("0x6A", out)
+
+    def test_page72_single_zero_stale_snapshot_is_attribution_not_short_boot(self):
+        # W=2, 0x4E=1<W, 0x6A=0, first-window rate_window=4000, window
+        # shorter than 2 s: completeness exemption then C5 attribution
+        # guard -> INCONCLUSIVE-ATTRIBUTION (rev6.8, page bytes frozen).
+        rc, out = self.run30b({0x4D: 2, 0x86: 5000, 0x87: 5001,
+                               0xBC: 1, 0xBD: 50001, 0x62: 5000,
+                               0x69: 4016, 0x6A: 0, 0x4F: 0,
+                               0xC3: 17, 0xC4: 17,
+                               0x8E: 321_125_219_981 + 19_200_000,
+                               0xBE: 321_216_995_981})
+        self.assertEqual(rc, 0)
+        self.assertIn("INCONCLUSIVE-ATTRIBUTION", out)
+        self.assertNotIn("INCONCLUSIVE-SHORT-BOOT", out)
+
+    # ---- §6 frozen criteria order C1 -> C1-M -> C2 -> C3 -> C4 -> C5 ----
+    def test_c1_full_hit_with_rqn_zero_beats_c2_na(self):
+        # rev6.6 audit counterexample: S=P=N_LT=RQ=50000, RQn=0,
+        # rate_window=40000 must judge C1, never C2-NA.
+        rc, out = self.run30b({0x86: 50000, 0x87: 50001, 0xBC: 50001, 0xBD: 1,
+                               0x83: 50, 0x84: 50000, 0x85: 50,
+                               0x69: 40016, 0x6A: 40021, 0x62: 50000})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C1", out)
+        self.assertNotIn("branch: C2-NA", out)
+
+    def test_c1m_multi_event_branch(self):
+        rc, out = self.run30b({0x87: 75001})  # P/S=1.5
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C1-M", out)
+
+    def test_c2_quantum_branch(self):
+        rc, out = self.run30b({0xBC: 1, 0xBD: 50001})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C2", out)
+
+    def test_c2_na_true_zero_rqn(self):
+        rc, out = self.run30b({0xBC: 1, 0xBD: 1})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C2-NA", out)
+
+    def test_c2_sample_low_s_is_inconclusive_sample(self):
+        rc, out = self.run30b({0x86: 1000, 0x87: 1001, 0xBC: 1, 0xBD: 1001,
+                               0x69: 900, 0x6A: 1000, 0x62: 1000,
+                               0x8E: 321_125_219_981 + 19_200_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: INCONCLUSIVE-SAMPLE", out)
+
+    def test_c3_min_ring_branch(self):
+        rc, out = self.run30b({0x87: 5002, 0x83: 40020, 0x84: 80, 0x85: 16,
+                               0x69: 5017, 0x6A: 5100})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C3", out)
+
+    def test_c4_redelivery_branch(self):
+        rc, out = self.run30b({0x87: 5002, 0x83: 1000, 0x84: 3000, 0x85: 1000,
+                               0x69: 5017, 0x6A: 5100})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C4", out)
+
+    def test_c4_s5000_boundary_reject_side_falls_to_c5(self):
+        # rev6.3 B2: hit side unobservable on self-consistent pages;
+        # S=5000 with dual low rates falls through to C5-DISAPPEARED.
+        rc, out = self.run30b({0x86: 5000, 0x87: 5002, 0xBC: 1, 0xBD: 1,
+                               0x62: 5000, 0x69: 5000, 0x6A: 5000,
+                               0x83: 100, 0x84: 800, 0x85: 100,
+                               0x8E: 321_125_219_981 + 19_200_000,
+                               0xBE: 321_216_995_981})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C5-DISAPPEARED", out)
+
+    def test_c5_w1_dual_low_disappeared(self):
+        rc, out = self.run30b({0x86: 5000, 0x87: 5001, 0xBC: 1, 0xBD: 1,
+                               0x62: 5000, 0x69: 4000, 0x6A: 5000,
+                               0x83: 100, 0x84: 800, 0x85: 100,
+                               0x8E: 321_125_219_981 + 19_200_000,
+                               0xBE: 321_216_995_981})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C5-DISAPPEARED", out)
+
+    def test_c5_w1_mixed_low_window_high_is_duration_shortened(self):
+        # RQn=1 (read-back 2): nonzero but far below the C2 band, so the
+        # C2-NA precondition (true zero) never fires ahead of C5 in the
+        # frozen evaluation order.
+        rc, out = self.run30b({0x86: 5017, 0x87: 5001, 0xBC: 1, 0xBD: 2,
+                               0x62: 5017, 0x69: 5017, 0x6A: 5100,
+                               0x83: 100, 0x84: 800, 0x85: 100,
+                               0x8E: 321_125_219_981 + 28_800_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C5-DURATION-SHORTENED", out)
+
+    def test_c5_s4999_low_rates_is_sample_not_disappeared(self):
+        # rev6.10 (helper probe A): C5 joins the S>=5000 sample floor shared
+        # by C1-M/C2/C3/C4; S=4000 with dual-low rates must never declare
+        # disappearance. S=5000 hit side is locked by the boundary test.
+        rc, out = self.run30b({0x86: 4000, 0x87: 4001, 0xBC: 1, 0xBD: 1,
+                               0x62: 4000, 0x69: 3900, 0x6A: 4000,
+                               0x83: 100, 0x84: 800, 0x85: 100,
+                               0x8E: 321_125_219_981 + 19_200_000,
+                               0xBE: 321_216_995_981})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: INCONCLUSIVE-SAMPLE", out)
+        self.assertNotIn("C5-DISAPPEARED", out)
+
+    def test_c5_anchor_68_deviation_downgrades_to_attribution(self):
+        rc, out = self.run30b({0x86: 5000, 0x87: 5001, 0xBC: 1, 0xBD: 1,
+                               0x62: 5000, 0x69: 4000, 0x6A: 5000,
+                               0x83: 100, 0x84: 800, 0x85: 100, 0x68: 0,
+                               0x8E: 321_125_219_981 + 19_200_000,
+                               0xBE: 321_216_995_981})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: INCONCLUSIVE-ATTRIBUTION", out)
+        self.assertNotIn("C5-DISAPPEARED", out)
+
+    def test_c5_anchor_ba_deviation_downgrades_to_attribution(self):
+        rc, out = self.run30b({0x86: 5000, 0x87: 5001, 0xBC: 1, 0xBD: 1,
+                               0x62: 5000, 0x69: 4000, 0x6A: 5000,
+                               0x83: 100, 0x84: 800, 0x85: 100, 0xBA: 0,
+                               0x8E: 321_125_219_981 + 19_200_000,
+                               0xBE: 321_216_995_981})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: INCONCLUSIVE-ATTRIBUTION", out)
+
+    def test_c5_w2_stale_first_window_is_attribution_guard(self):
+        # rev6.6 counterexample: first window dual-low but 0x4E=1<W=2 and
+        # the last window runs full speed; never declare disappearance.
+        rc, out = self.run30b({0x4D: 2, 0x86: 5000, 0x87: 5001,
+                               0xBC: 1, 0xBD: 50001,
+                               0x69: 4016, 0x6A: 54016, 0xC3: 17, 0xC4: 17,
+                               0x8E: 321_125_219_981 + 19_219_233})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: INCONCLUSIVE-ATTRIBUTION", out)
+        self.assertIn("首快照属早窗,末窗速率缺失", out)
+
+    def test_c5_w2_current_window_dual_low_disappeared(self):
+        rc, out = self.run30b({0x4D: 2, 0x4E: 2, 0x4F: 2,
+                               0x86: 5000, 0x87: 5001, 0xBC: 1, 0xBD: 1,
+                               0x62: 5000, 0x69: 4000, 0x6A: 4200,
+                               0x83: 100, 0x84: 800, 0x85: 100,
+                               0x8E: 321_125_219_981 + 19_200_000,
+                               0xBE: 321_216_995_981})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C5-DISAPPEARED", out)
+
+    def test_c5_w2_second_evidence_unavailable_degrades_single_condition(self):
+        rc, out = self.run30b({0x4D: 2, 0x4E: 2, 0x4F: 1,
+                               0x86: 5000, 0x87: 5001, 0xBC: 1, 0xBD: 1,
+                               0x62: 5000, 0x69: 4000, 0x6A: 4200,
+                               0x83: 100, 0x84: 800, 0x85: 100,
+                               0x8E: 321_125_219_981 + 19_200_000,
+                               0xBE: 321_216_995_981})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C5-DISAPPEARED", out)
+        self.assertIn("多窗第二秒证据不可用", out)
+
+    def test_negative_denominator_c5_degrades_to_rate_window(self):
+        rc, out = self.run30b({0x86: 5000, 0x87: 5001, 0xBC: 1, 0xBD: 1,
+                               0x62: 5000, 0x69: 4000, 0x6A: 5000,
+                               0x83: 100, 0x84: 800, 0x85: 100,
+                               0x8E: 321_125_219_981 - 1000})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: C5-DISAPPEARED", out)
+        self.assertIn("混合口径不可用", out)
+
+    def test_mixed_band_is_attribution(self):
+        rc, out = self.run30b({0x87: 40013})  # P/S=0.79998 in (0.1,0.8)
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: INCONCLUSIVE-ATTRIBUTION", out)
+
+    def test_unlisted_combination_is_unlisted_never_invented(self):
+        rc, out = self.run30b({0xBC: 10005, 0xBD: 50001})
+        self.assertEqual(rc, 0)
+        self.assertIn("branch: INCONCLUSIVE-UNLISTED", out)
+
+    # ---- §6 C6 stop-point terminal state (auxiliary) ---------------------
+    def test_c6_hug_boundary_192000_is_not_long_sleep(self):
+        rc, out = self.run30b({0xBF: 321_144_439_000 + 192_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("C6-NOT-LONG-SLEEP", out)
+
+    def test_c6_192001_is_midband(self):
+        rc, out = self.run30b({0xBF: 321_144_439_000 + 192_001})
+        self.assertEqual(rc, 0)
+        self.assertIn("C6-MIDBAND", out)
+
+    def test_c6_far_19199999_is_midband(self):
+        rc, out = self.run30b({0xBF: 321_144_439_000 + 19_199_999})
+        self.assertEqual(rc, 0)
+        self.assertIn("C6-MIDBAND", out)
+
+    def test_c6_dual_domain_far_is_long_sleep(self):
+        rc, out = self.run30b({0xBF: 321_144_439_000 + 19_200_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("C6-LONG-SLEEP", out)
+
+    def test_c6_negative_margin_is_hug(self):
+        rc, out = self.run30b({0xBF: 321_144_439_000 - 100})
+        self.assertEqual(rc, 0)
+        self.assertIn("C6-NOT-LONG-SLEEP", out)
+
+    def test_c6_abstime_leg_short_breaks_long_sleep_rev69(self):
+        # rev6.9 dual-domain clause: CNTPCT far but abstime leg < 1 s is
+        # literally NOT long sleep, never midband.
+        rc, out = self.run30b({0xBF: 321_144_439_000 + 19_200_000,
+                               0xBE: 321_144_439_214 + 1_000_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("C6-NOT-LONG-SLEEP", out)
+
+    def test_c6_abstime_leg_one_tick_short_is_not_long_sleep(self):
+        rc, out = self.run30b({0xBF: 321_144_439_000 + 19_200_000,
+                               0xBE: 321_144_439_214 + 19_199_999})
+        self.assertEqual(rc, 0)
+        self.assertIn("C6-NOT-LONG-SLEEP", out)
+
+    def test_c6_both_legs_exactly_one_second_is_long_sleep(self):
+        rc, out = self.run30b({0xBF: 321_144_439_000 + 19_200_000,
+                               0xBE: 321_144_439_214 + 19_200_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("C6-LONG-SLEEP", out)
+
+    def test_c6_ctl_imask_far_margin_is_not_long_sleep(self):
+        rc, out = self.run30b({0x25: 3,  # true CTL=2 (imask=1)
+                               0xBF: 321_144_439_000 + 19_200_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("C6-NOT-LONG-SLEEP", out)
+
+    def test_c6_ctl_zero_dual_far_is_not_long_sleep(self):
+        # rev6.10 enumeration completion (helper probe C): CTL==0 (read-back
+        # 1) with both domains far is NOT long sleep even though neither
+        # imask nor istatus is set -- the enable bit is off.
+        rc, out = self.run30b({0x25: 1,
+                               0xBF: 321_144_439_000 + 19_200_000})
+        self.assertEqual(rc, 0)
+        self.assertIn("C6-NOT-LONG-SLEEP", out)
+        self.assertNotIn("\nC6-LONG-SLEEP", out)
+
+    # ---- §5.8 / Rulings 3 real-page regression ---------------------------
+    def test_exp30_real_page_still_rc0_under_old_contract(self):
+        run30 = ROOT / "evidence/device-runs/Y35A-EXP-20261209-30/captures"
+        if not (run30 / "candidate-page.bin").exists():
+            self.skipTest("exp-30 committed capture pages unavailable")
+        rc, out = self.run_decoder(run30 / "baseline-page.bin",
+                                   run30 / "candidate-page.bin",
+                                   prefix="eb1c6a3fe29ec73c")
+        self.assertEqual(rc, 0)
+
+    def test_exp31_real_page_still_rc0_under_old_contract(self):
+        run31 = ROOT / "evidence/device-runs/Y35A-EXP-20261210-31/captures"
+        if not (run31 / "candidate-page.bin").exists():
+            self.skipTest("exp-31 committed capture pages unavailable")
+        rc, out = self.run_decoder(run31 / "baseline-page.bin",
+                                   run31 / "candidate-page.bin",
+                                   prefix="787732273eaf8d99")
+        self.assertEqual(rc, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
