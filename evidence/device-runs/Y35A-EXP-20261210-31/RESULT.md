@@ -123,3 +123,21 @@ gic-v1 → init-probe → exp27-irq-probe → gicv2-phys-timer → exp30-instrum
 - flash/erase/GPT/RPMB/eFuse/relock/adb/readq/writeq/reboot 零发出
   （oem help 回显清单中的词不计）。
 - 全程 RAM-only：一次 download + 一次 boot + 一次 get_staged 捕获。
+## 补遗（2026-12-10T10:47:00+08:00）：快照同源性保留意见（协作侧独立分析者提出，本侧复核采纳）
+
+- 0x88 写入点（native-y35a-timer-wait-probe-v1.patch，lck_mtx_sleep_deadline
+  内）非 write-once，每次等待窗覆写；0x69/0x6A 是 write-once 快照，锚定
+  「首个跨越 1 s/2 s 的等待窗」，与终窗（页面留存的最末 0x88/0x89）不必同源。
+- exp-31 实证：终窗 wait_span（0x89−0x88）= 0.999999 s（deadline 跨度 1 s），
+  而快照存在（0x69/0x6A 非零）要求来源窗至少跨 2 s——快照必来自更早的
+  更长等待窗。exp-30 同型（终窗 1.001 s）。
+- 因此本文件对照表中「第 2→3 秒增量」「第 3 秒后增量」两行不能读作
+  终窗内的时间序列；它们是来源窗内两快照时刻的累计计数差，与终窗
+  时长（0x8E−0x88）不同窗。可保留的同窗事实：终窗平均率
+  （exp-30 49965.9 Hz vs exp-31 1521.5 Hz）、0x6B 终值、vfs 里程碑、
+  sha256_fb。快照差分（10811 vs 101）仍支持「早期启动阶段风暴强度
+  大幅下降」的方向性观察，但精确归窗需 exp-30b 级仪器（逐窗编号）。
+- 协作侧独立报告 evidence/device-runs/Y35A-EXP-20261209-30/adjudication/
+  missing-slots-analysis.md 与本侧根因独立收敛，且补充 0x63 的虚分发
+  上游链（PE_cpu_signal→cpu_signal_internal）在 cpus=1 下被 self 过滤
+  截断的第二重不可达证据；其 0x9C/0x9D 入口哨兵缺失佐证与本侧一致。
