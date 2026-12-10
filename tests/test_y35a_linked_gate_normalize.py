@@ -13,11 +13,18 @@ immediates and instruction presence stay locked.
 import importlib.util
 from pathlib import Path
 
-GATE = (Path(__file__).resolve().parents[1]
-        / "evidence/gates/2026-12-10T0015Z-exp30/gen_linked_gate.py")
+ROOT = Path(__file__).resolve().parents[1]
+GATE = ROOT / "evidence/gates/2026-12-10T0015Z-exp30/gen_linked_gate.py"
 _spec = importlib.util.spec_from_file_location("gen_linked_gate", GATE)
 mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mod)
+# The gate script is a sha-pinned historical artifact (exp-30 BOUND run
+# plan pins 3419cde0...) and hardcodes the authoring machine's worktree
+# path. Tests must stay portable: rebind WORKTREE to this checkout before
+# any helper that reads repo files (rtclock_line_delta reads ORDER35).
+# This changes the environment only, never the pinned script bytes or
+# any assertion semantics.
+mod.WORKTREE = ROOT
 
 TEXT_BASE = 0xFFFFFFF007100000
 TEXT_CAND = 0xFFFFFFF007100410  # candidate text shifted by instrumentation
