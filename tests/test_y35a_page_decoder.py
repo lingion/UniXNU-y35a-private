@@ -627,6 +627,29 @@ class Exp30bPageContract(DecoderTestBase):
         self.assertEqual(rc, 0)
         self.assertNotIn("0x6A>0x86", out)
 
+    def test_contract_generation_discrimination_is_value_not_identity(self):
+        # N3 (storage audit, rev6.11): main() discriminated the 30b
+        # generation with `contract[0] is EXP30B_INSTRUMENTATION_SLOTS`.
+        # An equal-but-distinct tuple (e.g. rebuilt from JSON/list) made
+        # the whole exp30b adjudication block vanish silently: a complete
+        # page still exited 0 via the legacy path, and an inconsistent
+        # page was judged by the wrong generation's missing-slot rules.
+        # Generation selection is a value comparison; lock it.
+        original = dec.PAGE_CONTRACTS[EXP30B_PREFIX]
+        rebuilt = (tuple(list(original[0])), tuple(list(original[1])))
+        self.assertEqual(rebuilt[0], dec.EXP30B_INSTRUMENTATION_SLOTS)
+        self.assertIsNot(rebuilt[0], dec.EXP30B_INSTRUMENTATION_SLOTS)
+        dec.PAGE_CONTRACTS[EXP30B_PREFIX] = rebuilt
+        self.addCleanup(dec.PAGE_CONTRACTS.__setitem__, EXP30B_PREFIX, original)
+        rc, out = self.run30b()
+        self.assertEqual(rc, 0)
+        self.assertIn("== exp30b adjudication ==", out)
+        self.assertIn("branch: C1", out)
+        rc, out = self.run30b({0x69: 4000, 0x6A: 60000, 0x86: 50016,
+                               0xC3: 17, 0xC4: 16})
+        self.assertEqual(rc, 3)
+        self.assertIn("0x6A>0x86", out)
+
     # ---- §5.10 SHORT-BOOT precedence and single-zero refinement ---------
     def test_double_zero_short_window_is_short_boot_not_missing(self):
         rc, out = self.run30b({0x69: 0, 0x6A: 0, 0xC4: 0,

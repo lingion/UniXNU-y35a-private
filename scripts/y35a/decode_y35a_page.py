@@ -510,7 +510,11 @@ def main(argv: list[str] | None = None) -> int:
     # legacy exp-30 regression contract (exp-29 real pages stay rc 3);
     # a fully-instrumented page under an unmapped prefix is refused.
     contract = PAGE_CONTRACTS.get(cand_info["prefix"])
-    exp30b_mode = contract is not None and contract[0] is EXP30B_INSTRUMENTATION_SLOTS
+    # N3 (storage audit, rev6.11): value comparison, not object identity.
+    # `is` silently dropped the whole exp30b adjudication block for an
+    # equal-but-distinct slot tuple (e.g. rebuilt from a serialized
+    # contract), routing the page to the wrong generation's rules.
+    exp30b_mode = contract is not None and contract[0] == EXP30B_INSTRUMENTATION_SLOTS
     reserved = (explicit_reserved if explicit_reserved is not None
                 else (contract[1] if contract is not None else DEFAULT_RESERVED))
 
