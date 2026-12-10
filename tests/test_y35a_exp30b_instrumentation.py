@@ -594,6 +594,23 @@ class CompositionContract(unittest.TestCase):
             src = (tree / "osfmk/kern/locks.c").read_text()
             body = self._function_body(src, "lck_mtx_sleep_deadline(")
             inv = body.index("Y35A_TIMER_SLOT(0x88, 0)")
+            # rev6.9: timestamp sampled BEFORE the invalidate store, so the
+            # published start is never later than the baseline sampling
+            # instant -- preemption between stores can only shrink the
+            # measured window (safe under-count), never inflate it.
+            ts = re.search(r"uint64_t\s+y35a_wait_start\s*=\s*"
+                           r"mach_absolute_time\(\)", body)
+            self.assertIsNotNone(ts,
+                                 "rev6.9: timestamp must be captured into "
+                                 "y35a_wait_start before the protocol")
+            self.assertLess(ts.start(), inv,
+                            "rev6.9: timestamp sample BEFORE invalidate -- "
+                            "start no later than baseline, skew direction "
+                            "safe under preemption (IRQs enabled in the "
+                            "wait-entry mutex context)")
+            self.assertIn("Y35A_TIMER_SLOT(0x88, y35a_wait_start)", body,
+                          "rev6.9: publish must store the pre-sampled "
+                          "timestamp, not a fresh mach_absolute_time()")
             hits = call_positions(body, "0x4D")
             self.assertTrue(hits, "0x4D must go through Y35A_TIMER_SLOT")
             self.assertLess(inv, hits[0],
@@ -602,7 +619,7 @@ class CompositionContract(unittest.TestCase):
             self.assertTrue(c3, "0xC3 baseline write missing")
             self.assertLess(hits[0], c3[0],
                             "rev6.3 invariant kept: W before the baseline")
-            pub = body.index("Y35A_TIMER_SLOT(0x88, mach_absolute_time())")
+            pub = body.index("Y35A_TIMER_SLOT(0x88, y35a_wait_start)")
             self.assertLess(c3[0], pub,
                             "rev6.7: publish AFTER the baseline -- a tick "
                             "between any stores sees 0x88==0 or the complete "

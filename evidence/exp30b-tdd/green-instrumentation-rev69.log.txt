@@ -1,0 +1,205 @@
+...............FF...FFFFFFFssssssssss                                    [100%]
+=================================== FAILURES ===================================
+_______ PatchShapeContract.test_reserved_sets_are_page_generation_scoped _______
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_reserved_sets_are_page_generation_scoped>
+
+    def test_reserved_sets_are_page_generation_scoped(self):
+        """rev6.3: old generations keep the original eight reserved slots
+        (pollution detection intact); only the 30b generation reserves 0xC0.
+        A global migration would let old-page 0x83 pollution pass."""
+        self.assertEqual(tuple(decode_y35a_page.DEFAULT_RESERVED),
+                         (0x83, 0x84, 0x85, 0x87, 0xBC, 0xBD, 0xBE, 0xBF),
+                         "old-generation reserved set must stay unchanged")
+        contracts = getattr(decode_y35a_page, "PAGE_CONTRACTS", None)
+>       self.assertIsNotNone(contracts,
+                             "decoder must export PAGE_CONTRACTS (design §5.1)")
+E       AssertionError: unexpectedly None : decoder must export PAGE_CONTRACTS (design §5.1)
+
+tests/test_y35a_exp30b_instrumentation.py:209: AssertionError
+___________ PatchShapeContract.test_slot_set_equals_decoder_contract ___________
+
+self = <test_y35a_exp30b_instrumentation.PatchShapeContract testMethod=test_slot_set_equals_decoder_contract>
+
+    def test_slot_set_equals_decoder_contract(self):
+        text = "\n".join(added_lines(patch_text()))
+        found = {int(m.group(1), 16) for m in SLOT_WRITE.finditer(text)}
+>       self.assertEqual(found, set(EXP30B_SLOTS),
+                         f"patch slot writes {sorted(hex(s) for s in found)} "
+                         "!= sixteen-slot contract")
+E       AssertionError: Items in the first set but not the second:
+E       136
+E       107 : patch slot writes ['0x25', '0x26', '0x4d', '0x4e', '0x4f', '0x6b', '0x83', '0x84', '0x85', '0x87', '0x88', '0xbc', '0xbd', '0xbe', '0xbf', '0xc1', '0xc3', '0xc4'] != sixteen-slot contract
+
+tests/test_y35a_exp30b_instrumentation.py:183: AssertionError
+___________ ManifestBindingContract.test_package_gates_admit_variant ___________
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_package_gates_admit_variant>
+
+    def test_package_gates_admit_variant(self):
+        sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+        import build_y35a_ci_package as package_ci
+        rel = "ci/native-build-manifest.r208-exp30b-v1.json"
+>       self.assertIn(rel, package_ci.ALLOWED_NATIVE_MANIFESTS)
+E       AssertionError: 'ci/native-build-manifest.r208-exp30b-v1.json' not found in {'ci/native-build-manifest.r208-fallback-v2.json', 'ci/native-build-manifest.r208-fallback-v3.json', 'ci/native-build-manifest.r208.json'}
+
+tests/test_y35a_exp30b_instrumentation.py:479: AssertionError
+_________ ManifestBindingContract.test_patch_is_order_38_in_main_chain _________
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_patch_is_order_38_in_main_chain>
+
+    def test_patch_is_order_38_in_main_chain(self):
+        manifest = json.loads(MAIN_MANIFEST.read_text())
+        entry = [p for p in manifest["patches"]
+                 if p["path"] ==
+                 "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch"]
+>       self.assertEqual(len(entry), 1)
+E       AssertionError: 0 != 1
+
+tests/test_y35a_exp30b_instrumentation.py:418: AssertionError
+___ ManifestBindingContract.test_variant_chain_is_pin_plus_observation_only ____
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_variant_chain_is_pin_plus_observation_only>
+
+    def test_variant_chain_is_pin_plus_observation_only(self):
+>       variant = json.loads(VARIANT_MANIFEST.read_text())
+
+tests/test_y35a_exp30b_instrumentation.py:449:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+__________ ManifestBindingContract.test_variant_flags_take_pin_three ___________
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_variant_flags_take_pin_three>
+
+    def test_variant_flags_take_pin_three(self):
+>       variant = json.loads(VARIANT_MANIFEST.read_text())
+
+tests/test_y35a_exp30b_instrumentation.py:457:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+______ ManifestBindingContract.test_variant_manifest_binds_same_patch_sha ______
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_variant_manifest_binds_same_patch_sha>
+
+    def test_variant_manifest_binds_same_patch_sha(self):
+>       variant = json.loads(VARIANT_MANIFEST.read_text())
+
+tests/test_y35a_exp30b_instrumentation.py:437:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+_________ ManifestBindingContract.test_variant_provenance_hash_closure _________
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_variant_provenance_hash_closure>
+
+    def test_variant_provenance_hash_closure(self):
+>       variant = json.loads(VARIANT_MANIFEST.read_text())
+
+tests/test_y35a_exp30b_instrumentation.py:464:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1134: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = PosixPath('/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json')
+mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+    def open(self, mode='r', buffering=-1, encoding=None,
+             errors=None, newline=None):
+        """
+        Open the file pointed by this path and return a file object, as
+        the built-in open() function does.
+        """
+        if "b" not in mode:
+            encoding = io.text_encoding(encoding)
+>       return self._accessor.open(self, mode, buffering, encoding, errors,
+                                   newline)
+E       FileNotFoundError: [Errno 2] No such file or directory: '/Users/lingion_k/unixnu-ci-package-worktree/ci/native-build-manifest.r208-exp30b-v1.json'
+
+/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/pathlib.py:1119: FileNotFoundError
+___ ManifestBindingContract.test_workflow_manifest_selection_admits_variant ____
+
+self = <test_y35a_exp30b_instrumentation.ManifestBindingContract testMethod=test_workflow_manifest_selection_admits_variant>
+
+    def test_workflow_manifest_selection_admits_variant(self):
+        """Third admission gate (audit P2): y35a-ci-package.yml 'Resolve
+        native manifest selection' case list gates the validate job before
+        the Python allowlist ever runs; the experiment path must have its
+        own case arm, and unknown paths must still fall to exit 1."""
+        wf = (ROOT / ".github/workflows/y35a-ci-package.yml").read_text()
+        start = wf.index("Resolve native manifest selection")
+        block = wf[start:wf.index("Resolve successful native run", start)]
+        rel = "ci/native-build-manifest.r208-exp30b-v1.json"
+>       self.assertIn(f"{rel})\n", block,
+                      "workflow case arm for the experiment manifest missing "
+                      "(validate job would exit 1 before Python gates run)")
+E       AssertionError: 'ci/native-build-manifest.r208-exp30b-v1.json)\n' not found in 'Resolve native manifest selection\n        id: native_manifest\n        if: inputs.native_manifest_path != \'prelink-diagnostic\'\n        env:\n          REQUESTED_NATIVE_MANIFEST: ${{ inputs.native_manifest_path }}\n        run: |\n          set -euo pipefail\n          case "${REQUESTED_NATIVE_MANIFEST:-}" in\n            ""|ci/native-build-manifest.r208.json)\n              NATIVE_MANIFEST=ci/native-build-manifest.r208.json ;;\n            ci/native-build-manifest.r208-fallback-v2.json)\n              NATIVE_MANIFEST=ci/native-build-manifest.r208-fallback-v2.json ;;\n            ci/native-build-manifest.r208-fallback-v3.json)\n              NATIVE_MANIFEST=ci/native-build-manifest.r208-fallback-v3.json ;;\n            *)\n              echo "unsupported native manifest selection: $REQUESTED_NATIVE_MANIFEST" >&2\n              exit 1 ;;\n          esac\n          test -f "$NATIVE_MANIFEST"\n          echo "path=$NATIVE_MANIFEST" >> "$GITHUB_OUTPUT"\n      - name: ' : workflow case arm for the experiment manifest missing (validate job would exit 1 before Python gates run)
+
+tests/test_y35a_exp30b_instrumentation.py:493: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_reserved_sets_are_page_generation_scoped
+FAILED tests/test_y35a_exp30b_instrumentation.py::PatchShapeContract::test_slot_set_equals_decoder_contract
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_package_gates_admit_variant
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_patch_is_order_38_in_main_chain
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_variant_chain_is_pin_plus_observation_only
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_variant_flags_take_pin_three
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_variant_manifest_binds_same_patch_sha
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_variant_provenance_hash_closure
+FAILED tests/test_y35a_exp30b_instrumentation.py::ManifestBindingContract::test_workflow_manifest_selection_admits_variant
+9 failed, 18 passed, 10 skipped in 2.11s
