@@ -292,6 +292,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-hfs-root-v1.patch",
       "sha256": "bdff16f95f20924adf0877320e6742871d6220a7f9a6da27dccd113525aa5822"
+    },
+    {
+      "order": 38,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch",
+      "sha256": "6f2757a7e8810e00ed31fa253629cb1565d08334cca0f70cc6b25124b3ee1d4b"
     }
   ],
   "schema": 1,
@@ -303,7 +309,7 @@
   "source_diff": null,
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "b1d39933a03aca3ee812efa5e92257714662676f0c0376ed186c7f6cf1ca9cb4"
+    "sha256": "d1e655e5ebd87ed2ec1c73820e3f2ebb03c612bfda62fb868151de63e8278875"
   },
   "apfs_preroot_provider": {
     "version": 2,

@@ -479,6 +479,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-hfs-root-v1.patch",
       "sha256": "bdff16f95f20924adf0877320e6742871d6220a7f9a6da27dccd113525aa5822"
+    },
+    {
+      "order": 38,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch",
+      "sha256": "6f2757a7e8810e00ed31fa253629cb1565d08334cca0f70cc6b25124b3ee1d4b"
     }
   ],
   "prelink_abi": {
@@ -492,11 +498,11 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "e3a9a7dc70d2a164d104b251258d380f8fe22596dd682a977eed6c8a713dc323",
+  "source_provenance_sha256": "789939e892d6da34bdd23e078fa15fef9a824ef028350fec5668f339a034e572",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "b1d39933a03aca3ee812efa5e92257714662676f0c0376ed186c7f6cf1ca9cb4"
+    "sha256": "d1e655e5ebd87ed2ec1c73820e3f2ebb03c612bfda62fb868151de63e8278875"
   },
   "apfs_preroot_provider": {
     "version": 2,

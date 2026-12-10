@@ -1,0 +1,341 @@
+{
+  "build_policy": {
+    "device_run_allowed": false,
+    "executor": "GitHub Actions",
+    "local_build_allowed": false
+  },
+  "phase_a_amfi": {
+    "version": 1,
+    "status": "phase-a-hack-source-bound",
+    "patch": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
+    "patch_sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
+    "policy_name": "AMFI",
+    "allowed_request": 90,
+    "allowed_pid": 1,
+    "output_flags": 255,
+    "other_requests": "ENOPOLICY",
+    "vnode_signature_bypass": false,
+    "trustcache_or_ppl_implementation": false,
+    "original_amfi_kext_selected_for_prelink": false,
+    "device_run_allowed": false
+  },
+  "candidate": {
+    "device_run_allowed": false,
+    "kind": "fallback-v3-source-candidate",
+    "status": "unverified"
+  },
+  "external_driver_patches": [
+    {
+      "path": "patches/arm-driver-4903/0001-armdt-ownership.patch",
+      "scope": "ArmDTPlatform source tree",
+      "sha256": "9feb8f558124f4a76e9df92dbf78a7c94b48d6cf4895ce4717c4c16eae4914a2"
+    },
+    {
+      "path": "patches/arm-driver-4903/0002-armcpu-boot-only.patch",
+      "scope": "ArmCpu source tree",
+      "sha256": "6e6a94546b6e3958928783513ed05f3a3e3d02ba2bcf337e2e4db53dfa6d90ca"
+    },
+    {
+      "path": "patches/arm-driver-4903/0004-armcpu-sgi-probe-constraints.patch",
+      "scope": "ArmCpu source tree",
+      "sha256": "0896df12ba768d67fc45baed73eb2c0bbe7664bdca5ca8b70dcbe011dbe64de8"
+    }
+  ],
+  "kernel_dependency_versions": {
+    "libdispatch": "libdispatch-1477.100.9",
+    "libplatform": "libplatform-177.270.1"
+  },
+  "native_input_commits": {
+    "availability": "f17c3d161f882128fb55324d3fb92adb6a7a6f7b",
+    "libc": "899a3b2d52d95d75e05fb286a5e64975ec3de757",
+    "libdispatch": "30fe6a7d945340ce69cef121132f049e810089a5",
+    "libplatform": "26a76f6563c7bf6472159b772349ff1ca599f8fb",
+    "llvm": "58c46bae21181fb4240cf964461bea738d96d50e"
+  },
+  "prelink_abi": {
+    "version": 1,
+    "symbols": [
+      "_kalloc_sparse_prelink_index_version",
+      "_native_prelink_security_init_version"
+    ],
+    "patch": "patches/xnu/native-y35a-prelink-abi-v1.patch",
+    "patch_sha256": "558deb072e71a66501354e7d1bbfe1321e662ca081a12a0c0fe62cdc1eb69c41",
+    "status": "source-bound-native-gate"
+  },
+  "patches": [
+    {
+      "order": 0,
+      "path": "patches/arm-driver-4903/0003-kernel-personalities.patch",
+      "sha256": "5f89b26aa1c39c79306fa0fcb5e26109b963016487e76d494ffcfdca82ade033",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 1,
+      "path": "patches/arm-driver-4903/0005-qcom-sdcc-personality.patch",
+      "sha256": "9fac5ea8e9d090a73f974643201cb23d66ba646b2958db4726716a6409d1a8db",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 2,
+      "path": "patches/arm-driver-4903/0006-qcom-sdcard-personality.patch",
+      "sha256": "51a61655b607b10bb913da3b7d969a3e933fffeaad1ff0146cdfb0d2cc33e93d",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 3,
+      "path": "patches/xnu/local-availability.patch",
+      "sha256": "dd873642eaebf3df84bdff857a13c52764abbf01476bbba61cd6fb3b224a9ab0",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 4,
+      "path": "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch",
+      "sha256": "01c105678d3c959a868bafb774cbded77bde3e5b01b31fd4f34db845e7a5cf25",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 5,
+      "path": "patches/xnu/native-y35a-prelink-abi-v1.patch",
+      "sha256": "558deb072e71a66501354e7d1bbfe1321e662ca081a12a0c0fe62cdc1eb69c41",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 6,
+      "path": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
+      "sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 7,
+      "path": "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
+      "sha256": "10b945d63c650eb4051a9b128637c5307c8b8f146a0826ac9ce63bfc492b45d7",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 8,
+      "path": "patches/xnu/native-y35a-data-mount-v2.patch",
+      "sha256": "c77c0f66733a507c8f569f9a411919952aaa3a1292685344847ea30379bedfc8",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 9,
+      "path": "patches/xnu/native-y35a-nonapple-coldboot-v1.patch",
+      "sha256": "70c290657f41dc82a34fd9a7ee4f7f84b20fe801f67f4e2cb07c4013de8f5096",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 10,
+      "path": "patches/xnu/native-y35a-mmuon-witness-v1.patch",
+      "sha256": "1b0a9b11938f91870cb4764694c212edc534e4a7d7f3f6140957c2a875458f3b",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 11,
+      "path": "patches/xnu/native-y35a-arminit-ladder-v1.patch",
+      "sha256": "73fd7dfeeaeb3776067938e78aef96dcc65fdf7475b2b26215c1b9551c814b5b",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 12,
+      "path": "patches/xnu/native-y35a-console-tail-v1.patch",
+      "sha256": "86f9a744558e5105d8b921b4ff91851537a707a6a4354a5ab2938c0ceca331a7",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 13,
+      "path": "patches/xnu/native-y35a-el3-guard-v1.patch",
+      "sha256": "13b4bfdfc405260cdf233ab2633f25dc2186a0ba809f0a0d35d177769b0c683e",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 14,
+      "path": "patches/xnu/native-y35a-s2r-guard-v1.patch",
+      "sha256": "2139b5fdd17e1623686218b4e7a47d62578a8207f64e9b96ea7b283986bf973e",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 15,
+      "path": "patches/xnu/native-y35a-devsw-order-v1.patch",
+      "sha256": "c271efab9f72d933425fd9f5bee671fb40204685fa5ff07e387b89a30573eb5d",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 16,
+      "path": "patches/xnu/native-y35a-armdt-platform-builtin-v1.patch",
+      "sha256": "178f704211787ef0f57584d21bf4bf8e547cc34be5945aa2fd92fe3ac8b7b7d6",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 17,
+      "path": "patches/xnu/native-y35a-prng-fallback-v1.patch",
+      "sha256": "c98e5f5473b5cf10783dbd9bf627a40becb9c057ea1963f8d07b5a1742110cd9",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 18,
+      "path": "patches/xnu/native-y35a-post16-trace-v1.patch",
+      "sha256": "7cd2624e64a57d8b633f3553ee3e5234c74383885139c6759c8bc01bb34df197",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 19,
+      "path": "patches/xnu/native-y35a-commpage-trace-v1.patch",
+      "sha256": "5b4201ae769d9141a9931dd7e2e9d9991e6d853c5b34f0cc648e70e506fd4fd6",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 20,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-commpage-max-cpus-v2.patch",
+      "sha256": "68915f957c26da3368652c39d59ecdb99a0d4b2579e5fc1e7230a53cc24bb639"
+    },
+    {
+      "order": 21,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-pthread-kpi-probe-v1.patch",
+      "sha256": "5f56789f09dda7f8e7460abdaec5e43a3bef07a94fd9443e87a6e7d4e9a70936"
+    },
+    {
+      "order": 22,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-tfo-crypto-guard-v1.patch",
+      "sha256": "3af5d914932387caa12b46d6a9a68f1570ff737b9e83e248e6ae0629bf153647"
+    },
+    {
+      "order": 23,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-bsd-milestone-probe-v1.patch",
+      "sha256": "5ebbb37e9c958d795b846de11963e41efe902611872e95ac3af435bc1de02277"
+    },
+    {
+      "order": 24,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-root-mount-probe-v1.patch",
+      "sha256": "74e1f15ef65d575ef146f604adcb7dd25647ff02325020628ff4da3b44ba4469"
+    },
+    {
+      "order": 25,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-giobsd-wait-bound-v1.patch",
+      "sha256": "907f5c0c679358f443a9397db7a87c3a5aed8808f3eb534b9dfc2d377788536f"
+    },
+    {
+      "order": 26,
+      "path": "patches/xnu/native-y35a-giobsd-return-probe-v1.patch",
+      "target_tree": "xnu-source",
+      "sha256": "d1b9394d1f23a9de888ec9d44e5a7cc92a5182f3f92d8d475934fa3f7af3e09b"
+    },
+    {
+      "order": 27,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-giobsd-wait-inner-probe-v1.patch",
+      "sha256": "66d5105d50e47c4c49194add64e00e79a2f661309649e47a9e4cbcf9098e3398"
+    },
+    {
+      "order": 28,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-iolock-sleep-return-probe-v1.patch",
+      "sha256": "0fa886ca928474561d0a6e5154e86fd2c3ceaf701c16b238adead1cb822851f0"
+    },
+    {
+      "order": 29,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-timer-wait-probe-v1.patch",
+      "sha256": "2fab0d4aa4cfe248e6d20ad39ab1171681085236be63846c3dc49a0f0f2d7372"
+    },
+    {
+      "order": 30,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-armcpu-gic-v1.patch",
+      "sha256": "65be074ef72c650c0ff62755b7314249df64ea26ec8c3337f8bf7ce74db0a69b"
+    },
+    {
+      "order": 31,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-armcpu-init-probe-v1.patch",
+      "sha256": "18a4270ade9db53c755555834b288b044e93ca31992d72b7e0f701bed6c6f918"
+    },
+    {
+      "order": 32,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch",
+      "sha256": "01d94f6e4fb05bd710bb127de17510bd4e2e1f56ba0b7e95494671f716f33e7a"
+    },
+    {
+      "order": 33,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch",
+      "sha256": "823d39cbea6735a3901b78d48566e6c0a22b058325f9681da8be8c1e91f20a43"
+    },
+    {
+      "order": 34,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-corecrypto-digest-fallback-v1.patch",
+      "sha256": "4ee48876d3e24e968edcd318bb725585530e90f9ba3c2218b23cffc6f052a1d9"
+    },
+    {
+      "order": 35,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-exp30-instrumentation-v1.patch",
+      "sha256": "2ca1e726d9fd42abed79ec21ae7a396d79f3ab4dbc5dba5bc330549d734cad41"
+    },
+    {
+      "order": 36,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch",
+      "sha256": "6f2757a7e8810e00ed31fa253629cb1565d08334cca0f70cc6b25124b3ee1d4b"
+    }
+  ],
+  "schema": 1,
+  "source": {
+    "commit": "494ffe1c29d37ca720c37328feb83069c9641b67",
+    "repository": "apple-oss-distributions/xnu",
+    "tag": "xnu-4903.270.47"
+  },
+  "source_diff": null,
+  "static_verification": {
+    "script": "scripts/ci/verify_r208_native_kernel.py",
+    "sha256": "d1e655e5ebd87ed2ec1c73820e3f2ebb03c612bfda62fb868151de63e8278875"
+  },
+  "apfs_preroot_provider": {
+    "version": 2,
+    "status": "source-bound-fail-closed-native-candidate",
+    "patch": "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
+    "patch_sha256": "10b945d63c650eb4051a9b128637c5307c8b8f146a0826ac9ce63bfc492b45d7",
+    "bundle_id": "com.apple.filesystems.apfs",
+    "load_allow_defer": false,
+    "start_matching": "excluded",
+    "required_boot_argument": "y35a-apfs-root=1",
+    "failure_policy": "panic-before-root-selection",
+    "required_order": "vfsinit < explicit-y35a-apfs-root-provider-check < bsd_autoconf < vfs_mountroot",
+    "root_capability": "vfc_mountroot or VFC_VFSCANMOUNTROOT",
+    "required_symbols": [
+      "_native_apfs_preroot_load_status",
+      "_native_apfs_preroot_match_count",
+      "_native_apfs_preroot_root_capable",
+      "_native_apfs_preroot_required"
+    ],
+    "linked_status": "unverified",
+    "runtime_status": "unverified",
+    "device_run_allowed": false
+  },
+  "data_mount": {
+    "version": 2,
+    "status": "source-bound-native-candidate",
+    "patch": "patches/xnu/native-y35a-data-mount-v2.patch",
+    "patch_sha256": "c77c0f66733a507c8f569f9a411919952aaa3a1292685344847ea30379bedfc8",
+    "required_boot_arguments": [
+      "y35a-data-mount=1",
+      "y35a-data-uuid=<lowercase uuid_unparse GPT partition IOMedia UUID, not an APFS volume UUID>"
+    ],
+    "resolver_symbol": "_native_y35a_resolve_apfs_volume",
+    "mount_symbol": "_native_y35a_mount_data_before_launchd",
+    "mountpoint": "/private/var",
+    "filesystem": "apfs",
+    "failure_policy": "panic-before-launchd",
+    "device_parent_chain": "unverified",
+    "runtime_qualified": false,
+    "device_run_allowed": false
+  },
+  "source_provenance_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}

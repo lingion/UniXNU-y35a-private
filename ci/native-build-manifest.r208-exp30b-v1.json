@@ -1,0 +1,531 @@
+{
+  "build": {
+    "flags": [
+      "--y35a-a53",
+      "--phase-a-amfi",
+      "--y35a-storage-fallback"
+    ],
+    "jobs": 4
+  },
+  "phase_a_amfi": {
+    "version": 1,
+    "status": "phase-a-hack-source-bound",
+    "patch": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
+    "patch_sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
+    "policy_name": "AMFI",
+    "allowed_request": 90,
+    "allowed_pid": 1,
+    "output_flags": 255,
+    "other_requests": "ENOPOLICY",
+    "vnode_signature_bypass": false,
+    "trustcache_or_ppl_implementation": false,
+    "original_amfi_kext_selected_for_prelink": false,
+    "device_run_allowed": false
+  },
+  "driver_artifact": {
+    "archive": {
+      "name": "libQcomStorage.a",
+      "path": "StorageBundle/libQcomStorage.a",
+      "sha256": "f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec",
+      "size": 238552
+    },
+    "ci_provenance": {
+      "artifact_name": "r208-native-storage-drivers-47228600985",
+      "created_at": "2026-12-03T23:37:29Z",
+      "head_branch": "codex/unixnu-ci-package-v2",
+      "head_sha": "903cc46cd611d8c997aa9772a3cc550773b0e58b",
+      "run_id": 47228600985,
+      "workflow_name": "R208 TF validation"
+    },
+    "composition": {
+      "archive_argv": [
+        "xcrun",
+        "ar",
+        "-rcs",
+        "StorageBundle/libQcomStorage.a",
+        "StorageBundle/QcomStorage.o"
+      ],
+      "archive_members": [
+        "__.SYMDEF SORTED",
+        "QcomStorage.o"
+      ],
+      "archive_payload_member": {
+        "extraction": {
+          "declared_member_size": 213084,
+          "embedded_name_bytes": 20,
+          "name_format": "bsd-extended",
+          "normalized_payload_size": 213063,
+          "policy": "bsd-extended-odd-member-terminal-lf-v1",
+          "raw_member_payload_size": 213064,
+          "trimmed_padding_hex": "0a"
+        },
+        "name": "QcomStorage.o",
+        "sha256": "8da1f84831b26db8de7f5566c5e321c1539dfa6a7a084269fe6e9a81bf886522",
+        "size": 213063
+      },
+      "executed_archive_argv": [
+        "xcrun",
+        "ar",
+        "-rcs",
+        "/Users/runner/work/_temp/r208/StorageBundle/libQcomStorage.a",
+        "/Users/runner/work/_temp/r208/StorageBundle/QcomStorage.o"
+      ],
+      "executed_link_argv": [
+        "xcrun",
+        "ld",
+        "-r",
+        "-arch",
+        "arm64",
+        "-o",
+        "/Users/runner/work/_temp/r208/StorageBundle/QcomStorage.o",
+        "/Users/runner/work/_temp/r208/QcomSdcard/QcomSdcard-IOStorage.o",
+        "/Users/runner/work/_temp/r208/QcomSdcc/NativeSdcc.o"
+      ],
+      "input_objects": [
+        {
+          "path": "QcomSdcard/QcomSdcard-IOStorage.o",
+          "sha256": "b756ed200263ae999aa69eb9ee33b20548ea846cf3a6eafe74ae7a899cc0b175",
+          "size": 194120
+        },
+        {
+          "path": "QcomSdcc/NativeSdcc.o",
+          "sha256": "18ccf825097491fd9c0743d978e4214c2cc9ed0e4fa9c8d2e54b989eab3aabcf",
+          "size": 31392
+        }
+      ],
+      "link_argv": [
+        "xcrun",
+        "ld",
+        "-r",
+        "-arch",
+        "arm64",
+        "-o",
+        "StorageBundle/QcomStorage.o",
+        "QcomSdcard/QcomSdcard-IOStorage.o",
+        "QcomSdcc/NativeSdcc.o"
+      ],
+      "output_object": {
+        "path": "StorageBundle/QcomStorage.o",
+        "sha256": "8da1f84831b26db8de7f5566c5e321c1539dfa6a7a084269fe6e9a81bf886522",
+        "size": 213063
+      },
+      "schema_version": 1
+    },
+    "drivers": [
+      {
+        "ci_provenance": {
+          "artifact_name": "r208-native-storage-drivers-47228600985",
+          "created_at": "2026-12-03T23:37:29Z",
+          "head_branch": "codex/unixnu-ci-package-v2",
+          "head_sha": "903cc46cd611d8c997aa9772a3cc550773b0e58b",
+          "run_id": 47228600985,
+          "workflow_name": "R208 TF validation"
+        },
+        "compile_report": {
+          "path": "QcomSdcard/compile-report.json",
+          "sha256": "f5cd9888d75b47b1182b0eb8e4bcbdd95590eff4cc8e954120ebc10398011233",
+          "size": 8222
+        },
+        "component": "QcomSdcard",
+        "driver_manifest": "QcomSdcard/driver-manifest.json",
+        "driver_manifest_sha256": "7dcf45aa138aec829a071e75e707f15ccb281edd7f0b961add2c9c2248f97aa7",
+        "force_load": true,
+        "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
+        "object_path": "QcomSdcard/QcomSdcard-IOStorage.o",
+        "object_sha256": "b756ed200263ae999aa69eb9ee33b20548ea846cf3a6eafe74ae7a899cc0b175",
+        "object_size": 194120,
+        "order": 0,
+        "required_symbols": [
+          "_native_sdcard_probe_bound",
+          "_native_sdcard_ready",
+          "_native_sdcard_started"
+        ],
+        "role": "tf-storage",
+        "source_files": {
+          "drivers/QcomSdcard/NativeSdcard.cpp": "aefce2d8b1081c2972a87be2b4c425dac92074f5f902ce7b2e7bb8591b08458e",
+          "drivers/QcomSdcard/SdCardBus.h": "a174318f3ce17ebb400cfab24eb1fa5ec9ce6a0b637b18b226fabaee6a59f75c",
+          "drivers/QcomSdcard/SdCardCore.h": "7849ca2bb4111f6fde19684e8b442fd0f197ee164093cab917bfc0fe0cd1e7e8"
+        },
+        "source_path": "drivers/QcomSdcard/NativeSdcard.cpp",
+        "source_sha256": "aefce2d8b1081c2972a87be2b4c425dac92074f5f902ce7b2e7bb8591b08458e",
+        "xnu_commit": "494ffe1c29d37ca720c37328feb83069c9641b67"
+      },
+      {
+        "ci_provenance": {
+          "artifact_name": "r208-native-storage-drivers-47228600985",
+          "created_at": "2026-12-03T23:37:29Z",
+          "head_branch": "codex/unixnu-ci-package-v2",
+          "head_sha": "903cc46cd611d8c997aa9772a3cc550773b0e58b",
+          "run_id": 47228600985,
+          "workflow_name": "R208 TF validation"
+        },
+        "compile_report": {
+          "path": "QcomSdcc/compile-report.json",
+          "sha256": "392d7f458d16d21f79b88b3c245b49892a0d2f54d700ca7de8032e6705be3f73",
+          "size": 6436
+        },
+        "component": "QcomSdcc",
+        "driver_manifest": "QcomSdcc/driver-manifest.json",
+        "driver_manifest_sha256": "6b979f84f385d9c8d9be0b74fb7a4eee18991d7a96d0b576ff9426ffcf09341d",
+        "force_load": true,
+        "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
+        "object_path": "QcomSdcc/NativeSdcc.o",
+        "object_sha256": "18ccf825097491fd9c0743d978e4214c2cc9ed0e4fa9c8d2e54b989eab3aabcf",
+        "object_size": 31392,
+        "order": 1,
+        "required_symbols": [
+          "_native_sdcc_probe_bound",
+          "_native_sdcc_started",
+          "_native_sdcc_store_attached"
+        ],
+        "role": "userdata-window",
+        "source_files": {
+          "drivers/QcomSdcc/NativeSdcc.cpp": "2f6eb389cc1b0f04eb86b8fe1be016cf2e85447fd2dd5fea19285096b09cd277",
+          "drivers/QcomSdcc/PersistStore.h": "4927e5f72c5985445de9a408d45414742cbc37de4c7817b2eab69f6d096b9bd6",
+          "drivers/QcomSdcc/SdciCore.h": "e8d7061a24ddb35de6a3a8ffa0b4b6103b7c719763599599d95957fb7b57ef00"
+        },
+        "source_path": "drivers/QcomSdcc/NativeSdcc.cpp",
+        "source_sha256": "2f6eb389cc1b0f04eb86b8fe1be016cf2e85447fd2dd5fea19285096b09cd277",
+        "xnu_commit": "494ffe1c29d37ca720c37328feb83069c9641b67"
+      }
+    ],
+    "producer_implementation": {
+      ".github/workflows/r208-tf-validation.yml": "316e93287b04aa3fef59b0d93618a5a102220e3e1edc97b0ef7d0f5f3522460e",
+      "scripts/ci/compile_r208_sdcard.py": "35cf68b37528d3b664951026ef8544e6c47b6b61638f967023e3819fad021455"
+    },
+    "qualification": {
+      "device_run_allowed": false,
+      "kernel_linked": false
+    },
+    "schema_version": 1,
+    "status": "passed",
+    "artifact_id": 15785771054,
+    "artifact_size_bytes": 426938,
+    "artifact_zip_digest": "sha256:1b5c25dfc36d70d54bdd77d43337a733699acc94be8612215d3eff18a20e5540",
+    "bundle_manifest_sha256": "fe8449edd9966dbaf93a8e2c24afcb9260851ad4b42d50811ac56ffebc55a8a4",
+    "head_branch": "codex/unixnu-ci-package-v2",
+    "head_sha": "903cc46cd611d8c997aa9772a3cc550773b0e58b",
+    "name": "r208-native-storage-drivers-47228600985",
+    "run_id": 47228600985,
+    "sha256": "f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec",
+    "size": 238552,
+    "source_sha256": "aefce2d8b1081c2972a87be2b4c425dac92074f5f902ce7b2e7bb8591b08458e",
+    "xnu_commit": "494ffe1c29d37ca720c37328feb83069c9641b67",
+    "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780"
+  },
+  "external_driver_patches": [
+    {
+      "path": "patches/arm-driver-4903/0001-armdt-ownership.patch",
+      "scope": "ArmDTPlatform source tree",
+      "sha256": "9feb8f558124f4a76e9df92dbf78a7c94b48d6cf4895ce4717c4c16eae4914a2"
+    },
+    {
+      "path": "patches/arm-driver-4903/0002-armcpu-boot-only.patch",
+      "scope": "ArmCpu source tree",
+      "sha256": "6e6a94546b6e3958928783513ed05f3a3e3d02ba2bcf337e2e4db53dfa6d90ca"
+    },
+    {
+      "path": "patches/arm-driver-4903/0004-armcpu-sgi-probe-constraints.patch",
+      "scope": "ArmCpu source tree",
+      "sha256": "0896df12ba768d67fc45baed73eb2c0bbe7664bdca5ca8b70dcbe011dbe64de8"
+    }
+  ],
+  "fallback_candidate": {
+    "device_run_allowed": false,
+    "path": "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch",
+    "sha256": "01c105678d3c959a868bafb774cbded77bde3e5b01b31fd4f34db845e7a5cf25",
+    "status": "source-candidate"
+  },
+  "kind": "R208 TF SD native build plan with fallback-v3 candidate",
+  "native_inputs": {
+    "availability_commit": "f17c3d161f882128fb55324d3fb92adb6a7a6f7b",
+    "availability_tag": "AvailabilityVersions-33.200.7",
+    "libc_commit": "899a3b2d52d95d75e05fb286a5e64975ec3de757",
+    "libdispatch_commit": "30fe6a7d945340ce69cef121132f049e810089a5",
+    "libdispatch_tag": "libdispatch-1477.100.9",
+    "libplatform_commit": "26a76f6563c7bf6472159b772349ff1ca599f8fb",
+    "libplatform_tag": "libplatform-177.270.1",
+    "llvm_commit": "58c46bae21181fb4240cf964461bea738d96d50e"
+  },
+  "patches": [
+    {
+      "order": 0,
+      "path": "patches/arm-driver-4903/0003-kernel-personalities.patch",
+      "sha256": "5f89b26aa1c39c79306fa0fcb5e26109b963016487e76d494ffcfdca82ade033",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 1,
+      "path": "patches/arm-driver-4903/0005-qcom-sdcc-personality.patch",
+      "sha256": "9fac5ea8e9d090a73f974643201cb23d66ba646b2958db4726716a6409d1a8db",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 2,
+      "path": "patches/arm-driver-4903/0006-qcom-sdcard-personality.patch",
+      "sha256": "51a61655b607b10bb913da3b7d969a3e933fffeaad1ff0146cdfb0d2cc33e93d",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 3,
+      "path": "patches/xnu/local-availability.patch",
+      "sha256": "dd873642eaebf3df84bdff857a13c52764abbf01476bbba61cd6fb3b224a9ab0",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 4,
+      "path": "patches/xnu/native-y35a-tf-emmc-root-fallback-v3.patch",
+      "sha256": "01c105678d3c959a868bafb774cbded77bde3e5b01b31fd4f34db845e7a5cf25",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 5,
+      "path": "patches/xnu/native-y35a-prelink-abi-v1.patch",
+      "sha256": "558deb072e71a66501354e7d1bbfe1321e662ca081a12a0c0fe62cdc1eb69c41",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 6,
+      "path": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
+      "sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 7,
+      "path": "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
+      "sha256": "10b945d63c650eb4051a9b128637c5307c8b8f146a0826ac9ce63bfc492b45d7",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 8,
+      "path": "patches/xnu/native-y35a-data-mount-v2.patch",
+      "sha256": "c77c0f66733a507c8f569f9a411919952aaa3a1292685344847ea30379bedfc8",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 9,
+      "path": "patches/xnu/native-y35a-nonapple-coldboot-v1.patch",
+      "sha256": "70c290657f41dc82a34fd9a7ee4f7f84b20fe801f67f4e2cb07c4013de8f5096",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 10,
+      "path": "patches/xnu/native-y35a-mmuon-witness-v1.patch",
+      "sha256": "1b0a9b11938f91870cb4764694c212edc534e4a7d7f3f6140957c2a875458f3b",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 11,
+      "path": "patches/xnu/native-y35a-arminit-ladder-v1.patch",
+      "sha256": "73fd7dfeeaeb3776067938e78aef96dcc65fdf7475b2b26215c1b9551c814b5b",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 12,
+      "path": "patches/xnu/native-y35a-console-tail-v1.patch",
+      "sha256": "86f9a744558e5105d8b921b4ff91851537a707a6a4354a5ab2938c0ceca331a7",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 13,
+      "path": "patches/xnu/native-y35a-el3-guard-v1.patch",
+      "sha256": "13b4bfdfc405260cdf233ab2633f25dc2186a0ba809f0a0d35d177769b0c683e",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 14,
+      "path": "patches/xnu/native-y35a-s2r-guard-v1.patch",
+      "sha256": "2139b5fdd17e1623686218b4e7a47d62578a8207f64e9b96ea7b283986bf973e",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 15,
+      "path": "patches/xnu/native-y35a-devsw-order-v1.patch",
+      "sha256": "c271efab9f72d933425fd9f5bee671fb40204685fa5ff07e387b89a30573eb5d",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 16,
+      "path": "patches/xnu/native-y35a-armdt-platform-builtin-v1.patch",
+      "sha256": "178f704211787ef0f57584d21bf4bf8e547cc34be5945aa2fd92fe3ac8b7b7d6",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 17,
+      "path": "patches/xnu/native-y35a-prng-fallback-v1.patch",
+      "sha256": "c98e5f5473b5cf10783dbd9bf627a40becb9c057ea1963f8d07b5a1742110cd9",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 18,
+      "path": "patches/xnu/native-y35a-post16-trace-v1.patch",
+      "sha256": "7cd2624e64a57d8b633f3553ee3e5234c74383885139c6759c8bc01bb34df197",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 19,
+      "path": "patches/xnu/native-y35a-commpage-trace-v1.patch",
+      "sha256": "5b4201ae769d9141a9931dd7e2e9d9991e6d853c5b34f0cc648e70e506fd4fd6",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 20,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-commpage-max-cpus-v2.patch",
+      "sha256": "68915f957c26da3368652c39d59ecdb99a0d4b2579e5fc1e7230a53cc24bb639"
+    },
+    {
+      "order": 21,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-pthread-kpi-probe-v1.patch",
+      "sha256": "5f56789f09dda7f8e7460abdaec5e43a3bef07a94fd9443e87a6e7d4e9a70936"
+    },
+    {
+      "order": 22,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-tfo-crypto-guard-v1.patch",
+      "sha256": "3af5d914932387caa12b46d6a9a68f1570ff737b9e83e248e6ae0629bf153647"
+    },
+    {
+      "order": 23,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-bsd-milestone-probe-v1.patch",
+      "sha256": "5ebbb37e9c958d795b846de11963e41efe902611872e95ac3af435bc1de02277"
+    },
+    {
+      "order": 24,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-root-mount-probe-v1.patch",
+      "sha256": "74e1f15ef65d575ef146f604adcb7dd25647ff02325020628ff4da3b44ba4469"
+    },
+    {
+      "order": 25,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-giobsd-wait-bound-v1.patch",
+      "sha256": "907f5c0c679358f443a9397db7a87c3a5aed8808f3eb534b9dfc2d377788536f"
+    },
+    {
+      "order": 26,
+      "path": "patches/xnu/native-y35a-giobsd-return-probe-v1.patch",
+      "target_tree": "xnu-source",
+      "sha256": "d1b9394d1f23a9de888ec9d44e5a7cc92a5182f3f92d8d475934fa3f7af3e09b"
+    },
+    {
+      "order": 27,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-giobsd-wait-inner-probe-v1.patch",
+      "sha256": "66d5105d50e47c4c49194add64e00e79a2f661309649e47a9e4cbcf9098e3398"
+    },
+    {
+      "order": 28,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-iolock-sleep-return-probe-v1.patch",
+      "sha256": "0fa886ca928474561d0a6e5154e86fd2c3ceaf701c16b238adead1cb822851f0"
+    },
+    {
+      "order": 29,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-timer-wait-probe-v1.patch",
+      "sha256": "2fab0d4aa4cfe248e6d20ad39ab1171681085236be63846c3dc49a0f0f2d7372"
+    },
+    {
+      "order": 30,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-armcpu-gic-v1.patch",
+      "sha256": "65be074ef72c650c0ff62755b7314249df64ea26ec8c3337f8bf7ce74db0a69b"
+    },
+    {
+      "order": 31,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-armcpu-init-probe-v1.patch",
+      "sha256": "18a4270ade9db53c755555834b288b044e93ca31992d72b7e0f701bed6c6f918"
+    },
+    {
+      "order": 32,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-armcpu-exp27-irq-probe-v1.patch",
+      "sha256": "01d94f6e4fb05bd710bb127de17510bd4e2e1f56ba0b7e95494671f716f33e7a"
+    },
+    {
+      "order": 33,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch",
+      "sha256": "823d39cbea6735a3901b78d48566e6c0a22b058325f9681da8be8c1e91f20a43"
+    },
+    {
+      "order": 34,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-corecrypto-digest-fallback-v1.patch",
+      "sha256": "4ee48876d3e24e968edcd318bb725585530e90f9ba3c2218b23cffc6f052a1d9"
+    },
+    {
+      "order": 35,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-exp30-instrumentation-v1.patch",
+      "sha256": "2ca1e726d9fd42abed79ec21ae7a396d79f3ab4dbc5dba5bc330549d734cad41"
+    },
+    {
+      "order": 36,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch",
+      "sha256": "6f2757a7e8810e00ed31fa253629cb1565d08334cca0f70cc6b25124b3ee1d4b"
+    }
+  ],
+  "prelink_abi": {
+    "version": 1,
+    "symbols": [
+      "_kalloc_sparse_prelink_index_version",
+      "_native_prelink_security_init_version"
+    ],
+    "patch": "patches/xnu/native-y35a-prelink-abi-v1.patch",
+    "patch_sha256": "558deb072e71a66501354e7d1bbfe1321e662ca081a12a0c0fe62cdc1eb69c41",
+    "status": "source-bound-native-gate"
+  },
+  "source_provenance": "ci/native-source-provenance.r208-exp30b-v1.json",
+  "source_provenance_sha256": "169b7a4773e3225c953aa346114cbc398da3ade36786b68c1fc996306c4e708d",
+  "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
+  "static_verification": {
+    "script": "scripts/ci/verify_r208_native_kernel.py",
+    "sha256": "d1e655e5ebd87ed2ec1c73820e3f2ebb03c612bfda62fb868151de63e8278875"
+  },
+  "apfs_preroot_provider": {
+    "version": 2,
+    "status": "source-bound-fail-closed-native-candidate",
+    "patch": "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
+    "patch_sha256": "10b945d63c650eb4051a9b128637c5307c8b8f146a0826ac9ce63bfc492b45d7",
+    "bundle_id": "com.apple.filesystems.apfs",
+    "load_allow_defer": false,
+    "start_matching": "excluded",
+    "required_boot_argument": "y35a-apfs-root=1",
+    "failure_policy": "panic-before-root-selection",
+    "required_order": "vfsinit < explicit-y35a-apfs-root-provider-check < bsd_autoconf < vfs_mountroot",
+    "root_capability": "vfc_mountroot or VFC_VFSCANMOUNTROOT",
+    "required_symbols": [
+      "_native_apfs_preroot_load_status",
+      "_native_apfs_preroot_match_count",
+      "_native_apfs_preroot_root_capable",
+      "_native_apfs_preroot_required"
+    ],
+    "linked_status": "unverified",
+    "runtime_status": "unverified",
+    "device_run_allowed": false
+  },
+  "data_mount": {
+    "version": 2,
+    "status": "source-bound-native-candidate",
+    "patch": "patches/xnu/native-y35a-data-mount-v2.patch",
+    "patch_sha256": "c77c0f66733a507c8f569f9a411919952aaa3a1292685344847ea30379bedfc8",
+    "required_boot_arguments": [
+      "y35a-data-mount=1",
+      "y35a-data-uuid=<lowercase uuid_unparse GPT partition IOMedia UUID, not an APFS volume UUID>"
+    ],
+    "resolver_symbol": "_native_y35a_resolve_apfs_volume",
+    "mount_symbol": "_native_y35a_mount_data_before_launchd",
+    "mountpoint": "/private/var",
+    "filesystem": "apfs",
+    "failure_policy": "panic-before-launchd",
+    "device_parent_chain": "unverified",
+    "runtime_qualified": false,
+    "device_run_allowed": false
+  }
+}
