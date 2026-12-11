@@ -1,15 +1,17 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-11T18:15:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-11T18:45:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
-均 `NOT_MET`。终版已落库推送：7a47626（gate+tests）+8385ab3（docs）
-+b0c75b5（EOF 卫生修复），远端头=b0c75b5。gate 终版 sha 95734125…，
-tests 终版 sha 94c2541c…（239 用例；对 105fdb13 差异恰一个 EOF 换行，
-8385ab3 validation 红根因=文本卫生闸非语义，b0c75b5 修复后
-validation 48761266902 success 793 passed/70 skipped/372 subtests；
-最近 package 证据=8385ab3 48760801018 success）。run plan 已升
-rev6.14（钉值全更新）。三方终版声明+sha 更正已发（58622 全量重签/
-17415 仓外复验/18778 三套复核，对象统一 b0c75b5）。
+均 `NOT_MET`。pre-mark 锁批已落库推送：99b3cb3（gate docstring 9 行
+机制澄清+tests 三新锁，18:28 边界裁定落地，判据面零改动），远端头
+=99b3cb3。gate 现行 sha c6942729…，tests 现行 sha c236e874…
+（242 用例=239+3）。新头双 CI 回收：validation 48766137674 success
+（796 passed/70 skipped/372 subtests 19.56s）+package 48766137708
+success。58622 全量重签 READY 已收讫（锚 b0c75b5，八项全绿，证据
+1.3G 已备份外置盘），对新落库态重锚中；18778 台账 10.42 已按裁定
+更正。历史链：7a47626+8385ab3+b0c75b5+65d61ca（docs，双 CI success
+48761864483/48761864721）。run plan 待升 rev6.15（新双 sha 钉值）。
+三方 sha 更正已发（58622/18778 收讫，17415 随下批同步）。
 LINKED-GATE 修复批+终版收口批已全落（LOG 18:05 条全登记）：P0-A
 双方言解析（fix7 二支+零函数零指令双 assert）、P0-B post-call 新基址
 放回、统一合同双模型、零缩放三锁、45 处吞异常锚+哨兵、HOST_SCOPED
