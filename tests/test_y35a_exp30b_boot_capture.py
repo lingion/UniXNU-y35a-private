@@ -102,7 +102,11 @@ def test_boot_args_null_keys_refuse(tmp_path):
     mod = _load(BOOT, "exp30b_boot_null")
     b = _binding()
     assert b["boot_args_sha256"] is None and b["boot_args_expected_bytes"] is None
-    with pytest.raises(SystemExit):
+    # a real boot-args.bin must be present so the refusal is provably the
+    # null-key branch, not the missing-file branch (audit item 7)
+    blob = b"\x00" * 64 + ARGS_STRING + b"\x00"
+    (tmp_path / "boot-args.bin").write_bytes(blob)
+    with pytest.raises(SystemExit, match="keys unset"):
         mod.verify_boot_args(tmp_path, b)
 
 
@@ -143,6 +147,48 @@ def test_boot_args_missing_file_refuses(tmp_path):
     b = dict(_binding())
     b["boot_args_sha256"] = "0" * 64
     b["boot_args_expected_bytes"] = ARGS_STRING.decode()
+    with pytest.raises(SystemExit, match="missing"):
+        mod.verify_boot_args(tmp_path, b)
+
+
+# ---------------------------------------------------------------------------
+# gate 1 hardening (18778 four-way audit items 3): the expected boot-args
+# string must appear as a NUL-delimited C string, never as a loose substring.
+# A cpus=1 token followed by cpus=2, or a cpus=12 superstring, must refuse
+# even when the file hash matches the pinned value.
+# ---------------------------------------------------------------------------
+
+def test_boot_args_trailing_second_assignment_refuses(tmp_path):
+    mod = _load(BOOT, "exp30b_boot_trailing")
+    blob = (b"\x00" * 64 + ARGS_STRING
+            + b" cpus=2" + b"\x00")
+    (tmp_path / "boot-args.bin").write_bytes(blob)
+    b = dict(_binding())
+    b["boot_args_sha256"] = hashlib.sha256(blob).hexdigest()
+    b["boot_args_expected_bytes"] = ARGS_STRING.decode()
+    with pytest.raises(SystemExit):
+        mod.verify_boot_args(tmp_path, b)
+
+
+def test_boot_args_superstring_cpus12_refuses(tmp_path):
+    mod = _load(BOOT, "exp30b_boot_super")
+    bad = ARGS_STRING.replace(b"cpus=1", b"cpus=12")
+    blob = b"\x00" * 64 + bad + b"\x00"
+    (tmp_path / "boot-args.bin").write_bytes(blob)
+    b = dict(_binding())
+    b["boot_args_sha256"] = hashlib.sha256(blob).hexdigest()
+    b["boot_args_expected_bytes"] = ARGS_STRING.decode()
+    with pytest.raises(SystemExit):
+        mod.verify_boot_args(tmp_path, b)
+
+
+def test_boot_args_non_string_expected_refuses(tmp_path):
+    mod = _load(BOOT, "exp30b_boot_intkey")
+    blob = b"\x00" * 64 + ARGS_STRING + b"\x00"
+    (tmp_path / "boot-args.bin").write_bytes(blob)
+    b = dict(_binding())
+    b["boot_args_sha256"] = hashlib.sha256(blob).hexdigest()
+    b["boot_args_expected_bytes"] = 8  # bytes(8) zero-fill must never pass
     with pytest.raises(SystemExit):
         mod.verify_boot_args(tmp_path, b)
 
@@ -226,6 +272,223 @@ def test_bound_false_refuses_before_any_device_access():
     b2 = dict(b)
     b2["bound"] = True
     mod.verify_bound(b2)  # positive control
+
+
+# ---------------------------------------------------------------------------
+# incident 2026-12-12 01:08 CST (18778 audit items 1+2): capture had no BOUND
+# gate and no lock precondition, so a bare invocation touched the real device
+# (oem y35a panic + get_staged on the exp-31 page). capture must carry the
+# same verify_bound as boot, and must refuse when .device.lock is absent
+# (capture only ever runs after a boot that left the lock behind).
+# ---------------------------------------------------------------------------
+
+def test_capture_has_same_bound_gate_as_boot():
+    mod = _load(CAPTURE, "exp30b_capture_bound")
+    b = _binding()
+    with pytest.raises(SystemExit, match="not BOUND"):
+        mod.verify_bound(b)
+    b2 = dict(b)
+    b2["bound"] = True
+    mod.verify_bound(b2)  # positive control
+    b3 = dict(b)
+    b3["bound"] = True
+    b3["experiment_id"] = "Y35A-EXP-OTHER"
+    with pytest.raises(SystemExit, match="experiment_id"):
+        mod.verify_bound(b3)
+
+
+FAKE_FB2 = (
+    "import pathlib\n"
+    "REC = pathlib.Path(__file__).parent / 'device-access.log'\n"
+    "def open_dev(*a, **k):\n"
+    "    REC.write_text('open_dev called')\n"
+    "    raise SystemExit('sentinel: device access attempted')\n"
+)
+
+
+def _sandbox(tmp_path, mod, binding):
+    """Point a loaded script module at a tmp worktree with a sentinel fb2.
+
+    The sentinel records any open_dev call to device-access.log and aborts,
+    so a test can prove refusal happened BEFORE any device access. Real tool
+    copies are placed so verify_external_tools passes on genuine hashes;
+    the binding's fb2 pin is re-pointed at the sentinel (hash updated) so the
+    tool gate passes and the sentinel still fires on any device access.
+    """
+    import sys
+    tools = tmp_path / "evidence" / "tools"
+    tools.mkdir(parents=True)
+    shutil.copyfile(TOOLS / "usb_watch.py", tools / "usb_watch.py")
+    sentinel = tools / "fb2.py"
+    sentinel.write_text(FAKE_FB2, encoding="utf-8")
+    binding = json.loads(json.dumps(binding))
+    binding["external_tools"]["fb2.py"]["sha256"] = hashlib.sha256(
+        sentinel.read_bytes()).hexdigest()
+    ev = tmp_path / "ev"
+    ev.mkdir()
+    bpath = tmp_path / "binding.json"
+    bpath.write_text(json.dumps(binding), encoding="utf-8")
+    mod.BINDING = bpath
+    mod.WORKTREE = tmp_path
+    mod.TOOLS = tools
+    mod.EV = ev
+    mod.OUT = ev / "captures"
+    sys.modules.pop("fb2", None)
+    return sentinel.parent / "device-access.log"
+
+
+def test_boot_main_bound_false_refuses_before_device_access(tmp_path):
+    mod = _load(BOOT, "exp30b_boot_main_bound")
+    rec = _sandbox(tmp_path, mod, _binding())
+    with pytest.raises(SystemExit, match="not BOUND"):
+        mod.main()
+    assert not rec.exists(), "device accessed despite bound=false"
+
+
+def test_boot_main_null_image_refuses_before_device_access(tmp_path):
+    mod = _load(BOOT, "exp30b_boot_main_nullimg")
+    b = dict(_binding())
+    b["bound"] = True
+    assert b["img"] is None
+    rec = _sandbox(tmp_path, mod, b)
+    with pytest.raises(SystemExit, match="img/kernel"):
+        mod.main()
+    assert not rec.exists(), "device accessed despite null img"
+
+
+def test_boot_main_boot_args_gate_runs_before_device_access(tmp_path):
+    mod = _load(BOOT, "exp30b_boot_main_argsorder")
+    b = dict(_binding())
+    b["bound"] = True
+    img_blob = b"\x00" * 128
+    img = tmp_path / "boot3.img"
+    img.write_bytes(img_blob)
+    kernel = tmp_path / "kernel.macho"
+    kernel.write_bytes(b"k")
+    b["img"] = str(img)
+    b["img_size"] = len(img_blob)
+    b["img_sha"] = hashlib.sha256(img_blob).hexdigest()
+    b["kernel"] = str(kernel)
+    b["kernel_sha"] = hashlib.sha256(b"k").hexdigest()
+    # boot_args keys stay null: the refusal must come from verify_boot_args
+    rec = _sandbox(tmp_path, mod, b)
+    with pytest.raises(SystemExit, match="keys unset"):
+        mod.main()
+    assert not rec.exists(), "device accessed despite unset boot_args keys"
+
+
+def test_capture_main_bound_false_refuses_before_device_access(tmp_path):
+    mod = _load(CAPTURE, "exp30b_capture_main_bound")
+    rec = _sandbox(tmp_path, mod, _binding())
+    # single-shot open so a missing gate fails fast on the sentinel instead
+    # of burning the real 180s retry loop (protocol locked byte-equal elsewhere)
+    mod.open_with_retry = lambda fb2, timeout_s=180: fb2.open_dev()
+    with pytest.raises(SystemExit, match="not BOUND"):
+        mod.main()
+    assert not rec.exists(), "device accessed despite bound=false"
+
+
+def test_capture_main_missing_lock_refuses_before_device_access(tmp_path):
+    mod = _load(CAPTURE, "exp30b_capture_main_nolock")
+    b = dict(_binding())
+    b["bound"] = True
+    rec = _sandbox(tmp_path, mod, b)
+    mod.open_with_retry = lambda fb2, timeout_s=180: fb2.open_dev()
+    assert not (tmp_path / ".device.lock").exists()
+    with pytest.raises(SystemExit, match="lock"):
+        mod.main()
+    assert not rec.exists(), "device accessed without .device.lock"
+
+
+def test_capture_main_with_lock_reaches_device_step(tmp_path):
+    mod = _load(CAPTURE, "exp30b_capture_main_lockok")
+    b = dict(_binding())
+    b["bound"] = True
+    rec = _sandbox(tmp_path, mod, b)
+    (tmp_path / ".device.lock").write_text("run=test\n", encoding="utf-8")
+    # single-shot open: the sentinel's SystemExit would otherwise be caught
+    # by the real 180s retry loop (BaseException). The retry protocol itself
+    # is locked byte-equal to the template elsewhere; this control only
+    # proves the front gates let a locked, BOUND run reach the device step.
+    mod.open_with_retry = lambda fb2, timeout_s=180: fb2.open_dev()
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert rec.exists(), "positive control: front gates must let a locked run through"
+
+
+# ---------------------------------------------------------------------------
+# audit item 4: external_tools verification surface must equal usage surface
+# ---------------------------------------------------------------------------
+
+def test_external_tools_empty_or_missing_key_refuses(tmp_path):
+    for path, tag in ((BOOT, "exp30b_boot_tools_empty"),
+                      (CAPTURE, "exp30b_capture_tools_empty")):
+        mod = _load(path, tag)
+        b = dict(_binding())
+        b["external_tools"] = {}
+        with pytest.raises(SystemExit):
+            mod.verify_external_tools(tmp_path, b)
+        b2 = dict(_binding())
+        b2["external_tools"] = {"fb2.py": b2["external_tools"]["fb2.py"]}
+        with pytest.raises(SystemExit):
+            mod.verify_external_tools(tmp_path, b2)
+
+
+def test_external_tools_path_deviation_refuses(tmp_path):
+    for path, tag in ((BOOT, "exp30b_boot_tools_path"),
+                      (CAPTURE, "exp30b_capture_tools_path")):
+        mod = _load(path, tag)
+        b = dict(_binding())
+        b["external_tools"] = json.loads(json.dumps(b["external_tools"]))
+        b["external_tools"]["fb2.py"]["path"] = "/tmp/evil/fb2.py"
+        with pytest.raises(SystemExit):
+            mod.verify_external_tools(tmp_path, b)
+
+
+def test_fresh_fb2_import_and_sys_executable():
+    for path in (BOOT, CAPTURE):
+        text = path.read_text(encoding="utf-8")
+        assert 'sys.modules.pop("fb2"' in text, path
+    btext = BOOT.read_text(encoding="utf-8")
+    assert "sys.executable" in btext
+
+
+# ---------------------------------------------------------------------------
+# audit items 5+6: image keys absolute, comparison expressions locked
+# ---------------------------------------------------------------------------
+
+def test_boot_relative_image_path_refuses(tmp_path):
+    mod = _load(BOOT, "exp30b_boot_relimg")
+    b = dict(_binding())
+    b["bound"] = True
+    b["img"] = "relative/boot3.img"
+    b["kernel"] = "relative/kernel.macho"
+    rec = _sandbox(tmp_path, mod, b)
+    with pytest.raises(SystemExit, match="absolute"):
+        mod.main()
+    assert not rec.exists()
+
+
+def test_page_size_comparisons_are_locked():
+    btext = BOOT.read_text(encoding="utf-8")
+    ctext = CAPTURE.read_text(encoding="utf-8")
+    assert "size != 69632" in btext
+    assert "size == 69632" in ctext
+
+
+# ---------------------------------------------------------------------------
+# audit item 8: the capture retry protocol block is mechanically byte-equal
+# to the frozen exp-31 template (not just token presence)
+# ---------------------------------------------------------------------------
+
+def test_capture_retry_block_byte_equal_to_template():
+    ctext = CAPTURE.read_text(encoding="utf-8")
+    ttext = (EV31 / "exp31_capture.py").read_text(encoding="utf-8")
+    start = "for attempt in range(1, 4):"
+    end = 'raise SystemExit("no valid capture after 3 attempts")'
+    cblock = ctext[ctext.index(start):ctext.index(end) + len(end)]
+    tblock = ttext[ttext.index(start):ttext.index(end) + len(end)]
+    assert cblock == tblock
 
 
 # ---------------------------------------------------------------------------

@@ -46,7 +46,14 @@ def verify_bound(b):
 
 
 def verify_external_tools(root, b):
-    for name, entry in sorted(b["external_tools"].items()):
+    tools = b.get("external_tools") or {}
+    for required in ("fb2.py", "usb_watch.py"):
+        if required not in tools:
+            raise SystemExit("external_tools missing required entry: %s; refusing" % required)
+    for name, entry in sorted(tools.items()):
+        if entry["path"] != "evidence/tools/" + name:
+            raise SystemExit("external tool %s path %r deviates from the in-repo copy; refusing" % (
+                name, entry["path"]))
         path = pathlib.Path(root) / entry["path"]
         if not path.exists():
             raise SystemExit("external tool missing: %s" % path)
@@ -68,7 +75,11 @@ def verify_boot_args(unpacked_dir, b):
     actual = hashlib.sha256(raw).hexdigest()
     if actual != want_sha:
         raise SystemExit("boot-args.bin sha %s != %s; refusing to boot" % (actual, want_sha))
-    expected = want_bytes.encode("utf-8") if isinstance(want_bytes, str) else bytes(want_bytes)
+    if not isinstance(want_bytes, str):
+        raise SystemExit("boot_args_expected_bytes must be a string; refusing to boot")
+    # NUL-delimited C-string anchoring: a loose substring would accept a
+    # cpus=12 superstring or a trailing second cpus=2 assignment (audit 3)
+    expected = b"\x00" + want_bytes.encode("utf-8") + b"\x00"
     if expected not in raw:
         raise SystemExit("expected boot-args bytes absent from boot-args.bin (cpus=1/no self-ipi premise broken)")
 
@@ -78,11 +89,15 @@ def main():
     verify_bound(b)
     verify_external_tools(WORKTREE, b)
     sys.path.insert(0, str(TOOLS))
+    sys.modules.pop("fb2", None)
     import fb2
 
+    if not b.get("img") or not b.get("kernel"):
+        raise SystemExit("binding img/kernel keys unset (experiment package missing); refusing to run")
     img = pathlib.Path(b["img"])
     kernel = pathlib.Path(b["kernel"])
-    verify_boot_args(img.parent, b)
+    if not img.is_absolute() or not kernel.is_absolute():
+        raise SystemExit("binding img/kernel paths must be absolute; refusing to run")
     allowed = set(b["baseline_allowed"])
     caps = EV / "captures"
     caps.mkdir(parents=True, exist_ok=True)
@@ -102,6 +117,10 @@ def main():
     km_sha = hashlib.sha256(kernel.read_bytes()).hexdigest()
     if km_sha != b["kernel_sha"]:
         raise SystemExit("kernel.macho sha %s != %s" % (km_sha, b["kernel_sha"]))
+    # the package is now hash-verified; only then is boot-args.bin (a member
+    # of that verified package) admitted for its own pin check (audit 5:
+    # boot args must never be hashed against an unverified image directory)
+    verify_boot_args(img.parent, b)
     off = blob.find(b"Y35AXNU1")
     if off < 0:
         raise SystemExit("Y35AXNU1 magic missing in boot3.img")
@@ -172,7 +191,7 @@ def main():
 
         watch_err = (EV / "usb-watch-stderr.log").open("w")
         subprocess.Popen(
-            ["python3", str(TOOLS / "usb_watch.py"),
+            [sys.executable, str(TOOLS / "usb_watch.py"),
              str(EV / "usb-watch.log"), "240"],
             stdout=subprocess.DEVNULL,
             stderr=watch_err,

@@ -30,8 +30,22 @@ def log(msg):
     print("%8.2fs %s" % (time.time() - T0, msg), flush=True)
 
 
+def verify_bound(b):
+    if b["experiment_id"] != EXP:
+        raise SystemExit("binding experiment_id %r != %r" % (b["experiment_id"], EXP))
+    if b.get("bound") is not True:
+        raise SystemExit("binding not BOUND (CI evidence missing); refusing to run")
+
+
 def verify_external_tools(root, b):
-    for name, entry in sorted(b["external_tools"].items()):
+    tools = b.get("external_tools") or {}
+    for required in ("fb2.py", "usb_watch.py"):
+        if required not in tools:
+            raise SystemExit("external_tools missing required entry: %s; refusing" % required)
+    for name, entry in sorted(tools.items()):
+        if entry["path"] != "evidence/tools/" + name:
+            raise SystemExit("external tool %s path %r deviates from the in-repo copy; refusing" % (
+                name, entry["path"]))
         path = pathlib.Path(root) / entry["path"]
         if not path.exists():
             raise SystemExit("external tool missing: %s" % path)
@@ -56,8 +70,16 @@ def open_with_retry(fb2, timeout_s=180):
 
 def main():
     b = json.loads(BINDING.read_text())
+    verify_bound(b)
     verify_external_tools(WORKTREE, b)
+    # capture only ever runs after a boot that left .device.lock behind;
+    # without the lock this process would steal a concurrent runner's lock
+    # in its finally block (incident 2026-12-12 01:08 CST, audit item 1)
+    lock_path = WORKTREE / ".device.lock"
+    if not lock_path.exists():
+        raise SystemExit(".device.lock absent: capture must follow a boot in this worktree; refusing")
     sys.path.insert(0, str(TOOLS))
+    sys.modules.pop("fb2", None)
     import fb2
 
     OUT.mkdir(parents=True, exist_ok=True)
