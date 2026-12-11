@@ -1,8 +1,13 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T01:05:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-12T01:46:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
-均 `NOT_MET`。十五笔落库链已推送：d7a2ec1（gate+tests 原子批，section-26
+均 `NOT_MET`。落库链已推送（尾部四笔：43e3f25 docs 笔+
+c47fff6 capture 门禁修批（八项审计全吸收，RED 9F/25P→GREEN 34P，
+boot 3778aa93/capture 93cc3856/契约 38b763c8）+6908aef binding 实验包
+真值回填批（RED 3F/34P→GREEN 37P，binding 7dd2f9de/契约 1f6472b2，
+前三 blockers 退役 5→2，bound 仍 false）+本 docs 笔；远端头以推送
+判等为准）：d7a2ec1（gate+tests 原子批，section-26
 四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
 0a5452c（第五钉 xz+双腿契约）+8cff894（Actions 接线）+6a3e557
 （merge-multiple 修复）+26e053f（取样步）+36b941b/7a38c4c/3fd13ee
@@ -15,11 +20,20 @@ ae1935f（双 peer 收讫 docs 笔）+44d2f48（exp30b_boot/capture 派生批，
 8 files 625 insertions：boot 5a87125a/capture 464dc354/新契约 18 用例
 红绿闭包 RED 13F/2P→15P+接线 RED 2F→18P/validation 清单 append+
 GATE_INPUTS 七输入/binding 计数 36→42 实测更正+计数契约锁，新
-binding sha a28257a3），远端分支头=44d2f48（origin/main 仍 2b272f9a，
-合入 main 的 PR 未开）。Rulings 14 两拒绝闸已实现：verify_boot_args
-四拒一正（两键仍 null 禁预填待实验包）+verify_external_tools 双侧
+binding sha a28257a3），origin/main 仍 2b272f9a，
+合入 main 的 PR 未开。Rulings 14 两拒绝闸已实现：verify_boot_args
+四拒一正+verify_external_tools 双侧
 篡改拒，/private/tmp 运行时依赖清零，设备协议逐字保持，baseline
-新鲜性源改 exp-31 页。七文件 fresh 205 passed/331 subtests。gate 现行 sha 18622b90…（.hidden 剥除修法，
+新鲜性源改 exp-31 页。30B 实验 package run 48834203118 success
+（head 29b5737 判等 native pin，钉枝 ci-pin/exp30b-29b5737；前次
+48833132786 failure 系 same-SHA 闸按设计拒），artifact 16550936622
+digest f1adc406…（79552291 B）下载判等，包内实测：boot3.img
+c6c3a7a8…/56139776 B、boot-args.bin 8f1c6cb7…/384 B（NUL 锚定字符串
+在场）、native-kernel-artifact.json fbd9f8ac…、package-manifest
+128f7dae…、package-provenance c5100383…、native-build-provenance
+2298e864…，全部已回填 binding（package_*/img_*/boot_args/
+kernel_artifact/build_provenance 系列键，notes.package_closure 登记）。
+七文件 fresh 224 passed/331 subtests（58.33s，回填批后）。gate 现行 sha 18622b90…（.hidden 剥除修法，
 规范化器函数族+main 接线+plain 回扫 bl/blr 且 n<=18 停扫），tests 现行 sha
 07dad6d5…（287 用例，本批未动），test_y35a_dialect_normalizer.py
 32126761…（21 用例=17+锁七四件）与 test_y35a_movk_defect_k_contract.py
@@ -43,9 +57,12 @@ IDENTITY 13/raw_equal 69/added 25/removed 4/unapproved 0，linked-gate.txt
 51c37d5c 对旧 a8946a1d 仅 gate sha 一行，52 唯一流 semantic_red 空，
 manifest 0c7b4b10（25/25 OK）。58622 aedae32 全量重签 GREEN 收讫
 （00:40 时点，我独立核验）：manifest acceptance-manifest-aedae32.txt
-现值 sha e6608dca…（5181f75d 系更正前快照，仅头行行数口径修正
-161769→161768+补 479 构成，28 条目哈希不变），shasum -c 28/28 OK
-我实核；harness VERDICT GREEN checked 26844/IDENTITY 13/raw_equal 69/
+现值 sha 842575dc476bd720a56e253db38196ad966da9d55b85f2159c8da8c65dd73592
+（01:46 我 fresh shasum+shasum -c 30/30 OK 实核；演进链 5181f75d
+（行数口径更正前）→e6608dca（28 条目，行数口径已正）→842575dc
+（30 条目，storage 复核缺口闭合：补登 run.log 4a77c614 与
+selftest.log 99ef9295 两条目，原 28 条目哈希全部不变），前两值
+历史快照；harness VERDICT GREEN checked 26844/IDENTITY 13/raw_equal 69/
 added 25/removed 4/unapproved 0；新 linked-gate.txt a56414f0 对
 e6a4c4f 代 51c37d5c 我 diff 实证恰 1c1 gate sha 一行（8b9ce841→
 18622b90）；disasm 64744637 逐字节等；测试面 40 passed+15 subtests+
@@ -84,7 +101,11 @@ fresh stripped 独立复算=f9e032ab 逐字节等，run.log 10501 B 非空，
 双 success（只动 dialect 测试不在 linked-gate paths）；ae1935f validation
 48828035974 success（885 passed/71 skipped/416 subtests）+package
 48828030572 success；44d2f48 validation 48832050558+package 48832050601
-双 success（派生批 Actions 实证，新契约 18 用例与计数锁在 runner 实跑绿）。
+双 success（派生批 Actions 实证，新契约 18 用例与计数锁在 runner 实跑绿）；
+43e3f25 validation 48832827494 success；c47fff6 validation 48835981412+
+package 48835981252 双 success（修批 34 用例在 runner 实跑绿）；30B 实验
+package 48834203118 success（head 29b5737，与接线轮分列，真值已回填
+binding）；6908aef 双 CI 待回收。
 LINKED-GATE
 正式 Actions 链条首次全绿闭合。58622 入库版 6a3e557 全量重签 GREEN
 （manifest rev2 sha 2de8ee19，17 条产物，linked-gate.txt a8946a1d
