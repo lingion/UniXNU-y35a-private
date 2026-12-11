@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Y35A exp-30b: post-reset capture in a fresh process, then release the lock.
+
+Derived from evidence/device-runs/Y35A-EXP-20261210-31/exp31_capture.py
+(frozen template sha256 b521e8d5..., run plan Device operations 3).
+Contract addition over exp-31 (Rulings 14): fb2.py/usb_watch.py come from
+the in-repo evidence/tools/ copies with binding-pinned SHA-256 verified
+before any device access (verify_external_tools, shared contract with
+exp30b_boot.py). Retry protocol (180s open, up to 3 attempts, 10s spacing,
+69632-byte requirement) and the finally-block lock release are kept
+identical to the exp-31 template.
+"""
+import hashlib
+import json
+import os
+import pathlib
+import sys
+import time
+
+WORKTREE = pathlib.Path("/Users/lingion_k/unixnu-ci-package-worktree")
+TOOLS = WORKTREE / "evidence/tools"
+EXP = "Y35A-EXP-20261210-30B"
+EV = WORKTREE / "evidence/device-runs" / EXP
+BINDING = EV / "exp30b-binding.json"
+OUT = EV / "captures"
+T0 = time.time()
+
+
+def log(msg):
+    print("%8.2fs %s" % (time.time() - T0, msg), flush=True)
+
+
+def verify_external_tools(root, b):
+    for name, entry in sorted(b["external_tools"].items()):
+        path = pathlib.Path(root) / entry["path"]
+        if not path.exists():
+            raise SystemExit("external tool missing: %s" % path)
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual != entry["sha256"]:
+            raise SystemExit("external tool %s sha %s != pin %s; dependency changed, refusing" % (
+                name, actual, entry["sha256"]))
+
+
+def open_with_retry(fb2, timeout_s=180):
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            d = fb2.open_dev()
+            log("device opened")
+            return d
+        except BaseException as exc:
+            log("open failed: %r" % (exc,))
+            time.sleep(2)
+    raise SystemExit("no fastboot device within %ds" % timeout_s)
+
+
+def main():
+    b = json.loads(BINDING.read_text())
+    verify_external_tools(WORKTREE, b)
+    sys.path.insert(0, str(TOOLS))
+    import fb2
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    transcript = (EV / "exp30b-capture-transcript.txt").open("w")
+
+    def out(msg):
+        log(msg)
+        transcript.write("%8.2fs %s\n" % (time.time() - T0, msg))
+        transcript.flush()
+
+    try:
+        d = open_with_retry(fb2)
+        for attempt in range(1, 4):
+            tag, data, infos = fb2.cmd(d, b"oem y35a panic", 30000)
+            out("attempt %d panic -> %s %r %s" % (attempt, tag.decode(), data[:80], infos))
+            cand_path = OUT / "candidate-page.bin"
+            tag, data, infos, size = fb2.get_staged(d, str(cand_path), 180000)
+            out("attempt %d upload -> %s %r size=%d" % (attempt, tag.decode(), infos, size))
+            if size == 69632:
+                raw = cand_path.read_bytes()
+                digest = hashlib.sha256(raw).hexdigest()
+                prefix = raw[0x10008:0x10010].hex()
+                out("candidate sha256=%s prefix=%s" % (digest, prefix))
+                return
+            out("size %d != 69632, retrying" % size)
+            time.sleep(10)
+        raise SystemExit("no valid capture after 3 attempts")
+    finally:
+        lock = WORKTREE / ".device.lock"
+        if lock.exists():
+            text = lock.read_text()
+            os.remove(lock)
+            out("lock removed")
+            (EV / "device-lock.txt").write_text(
+                text + "ended=%s\n" % time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        transcript.close()
+
+
+if __name__ == "__main__":
+    main()

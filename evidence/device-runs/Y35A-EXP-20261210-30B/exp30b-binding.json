@@ -80,7 +80,7 @@
     "test": "tests/test_y35a_exp30b_gates.py",
     "test_sha256": "4698fe8875dd7e7cdea7ac6b1ac4f10c6f8af0b84686144abad431986af59053",
     "groups": 34,
-    "validation_pytest_manifest_files": 36,
+    "validation_pytest_manifest_files": 42,
     "wiring_commit": "b5e1d40"
   },
   "boot_args_sha256": null,

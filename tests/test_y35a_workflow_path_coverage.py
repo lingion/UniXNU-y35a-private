@@ -96,6 +96,19 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
         "tests/fixtures/exp30b-movk/movk_generational_matrix.py",
     ),
+    # exp-30b derived boot/capture contract (run plan Device operations 1/3
+    # + Rulings 14): reads the derived scripts, their binding, the frozen
+    # exp-31 templates and the in-repo external tool copies. All live under
+    # evidence/, watched by the evidence/** glob in both workflows.
+    "tests/test_y35a_exp30b_boot_capture.py": (
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b_boot.py",
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b_capture.py",
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json",
+        "evidence/device-runs/Y35A-EXP-20261210-31/exp31_boot.py",
+        "evidence/device-runs/Y35A-EXP-20261210-31/exp31_capture.py",
+        "evidence/tools/fb2.py",
+        "evidence/tools/usb_watch.py",
+    ),
 }
 
 # workflow -> directory globs that must be watched by that workflow
