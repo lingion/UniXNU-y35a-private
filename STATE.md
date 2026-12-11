@@ -1,23 +1,30 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-11T01:10:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-11T13:40:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
-均 `NOT_MET`。exp-30b 设计现行 rev6.12（条款 A 入判据+条款 B 撤回降
-§8 信息性登记+N 批六项修复+30b LINKED-GATE 实测口径落字，补丁与发布
-协议零改动，sha `6f2757a7...`）。真 prefix `9d63edf8680cdc46` 已三层
-哈希判等回填。LINKED-GATE 30b 落库推送链 914b943（gate+测试）/
-699ebf6（接线，validation 清单 37）/83d834c（设计 rev6.12+LOG）/
-8ad4bd2（计数更正 593）/2ff860f（正例用例缺实物 skipif，修 CI runner
-环境依赖红）。2ff860f validation 48598863891 success（83d834c/
-8ad4bd2 两轮同因红已闭合）；最近 package 证据=83d834c 48596377403
-success（2ff860f 只动 tests/ 未触发 package paths）。gate sha
-1fb6efaf...，测试件 sha 7ff309c2...。18778 §10.7 新头复演三项 rc0+
-cmp 逐字节同+基线 sha 守卫红证在档，红侧二自比守卫缺 exp-30 候选
-macho 实物——已定位 /Volumes/Mobile/UniXNU-build/artifacts/
-48345783934/kernel-unpacked/kernel/mach.development.t7001.unstripped
-（eb1c6a3f... 判等，12,903,848 B）并发 18778。58622 终签核、17415
-仓外验收待回收。exp31-binding 同型引文属历史证据闭包锁定件，保留
-不改写（LOG 22:27 裁决）。
+均 `NOT_MET`。run plan 现行 rev6.13（LINKED-GATE 修复批②+b3+b1
+extent+b4/island 落地，设计文档字节未动仍 rev6.12，补丁与发布协议
+零改动，sha `6f2757a7...`）。真 prefix `9d63edf8680cdc46` 已三层
+哈希判等回填。LINKED-GATE 30b 落库推送链 914b943/699ebf6/83d834c/
+8ad4bd2/2ff860f（正例 skipif 修 CI 环境红），2ff860f validation
+48598863891 success；最近 package 证据=83d834c 48596377403 success。
+rev6.13 批已落库 d9f4276（gate+测试耦合笔）：gate sha 19b93352...、
+测试件 sha 328fd0b9...（99 用例=81 存量+18 新增，加母本 22=121
+passed 1.98s fresh 实测；commit blob 对双 sha 判等）。
+b4=慢路径 2222 函数 2758 分支行随同符号 run 起点差重定位放行，
+run 锚取代块首锚；island=目标落 gap 的传递闭包证明，三行钉表
+closure 56/517/1 词，三方独立解析器对账 bad 全 0（58622 两条修订
+落地：闭包取代首终止即停、字同不是放行条件，四形态红绿）。
+基线 macho 第三参 sha 钉 eb1c6a3f...（12,903,848 B，实物
+/Volumes/Mobile/UniXNU-build/artifacts/48345783934/kernel-unpacked/
+kernel/mach.development.t7001.unstripped），readers 缺任一 island
+fail-closed。b3/b4 互斥（18778 完整路径重放实证，caller 集合交集空，
+无去重）。双路径实物 dry-run rc0（/tmp/exp30b-gate-work/b4-land/
+output.txt+run.log），对冻结参照 537589ad... diff 恰 15 行增删；
+checked 26844 不变，raw_equal 名单 7→69。CI 等价全套 37 文件 fresh
+复跑 645 passed/73 skipped/355 subtests（97.49s）。docs 笔与 push 进行中，新头 CI 待回收。58622 终签核、17415 仓外验收待回收。
+exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
+（LOG 22:27 裁决）。
 
 ## 环境事实（已实测）
 
@@ -46,17 +53,17 @@ macho 实物——已定位 /Volumes/Mobile/UniXNU-build/artifacts/
 
 ## 下一动作
 
-1. gen_linked_gate_30b.py 已落库且 CI 绿（2ff860f validation
-   48598863891 success；30b 47+母本 22=69 passed，实物 dry-run rc0，
-   CI 等价全套 37 文件 593 passed/73 skipped；GATE_INPUTS 已指本仓；
-   设计 rev6.12 与 LOG 00:40/00:46/01:10 批已登记；18778 §10.7 新头
-   复演绿+基线守卫红证在档）→三方签核回收（58622 干净抽取+母本
-   diff+红绿+rc0 终签核；18778 红侧二自比守卫实跑——exp-30 候选
-   macho 路径已供；17415 仓外纯函数红绿+证据闭包验收）→PROBE-GATE
-   rc0（LINKED-GATE 正式产物走 Actions）→派生 exp30b_boot.py/
-   exp30b_capture.py+boot-args.bin+30B 实验 package run→binding
-   补全置 bound=true→协作全量 READY→run plan 升 BOUND→G0 后一次
-   上机。
+1. rev6.13 b4/island 批收口：拆笔 commit（gate+测试耦合笔/docs 笔，
+   作者 lingion@hrbeu.edu.cn）→push 前自动关闭关键词扫描→push
+   （永久批准）→新头 CI 回收（validation，gate/tests 是否触发
+   package paths 以 workflow 实文为准）→三方终版材料交付（commit
+   sha+gate sha 19b93352...+测试 sha 328fd0b9...+双路径 rc0 输出+
+   直方图+island 3 行明细+七页重钉清单）→三方签核回收（58622
+   增量重签；18778 三线复核；17415 仓外纯函数红绿+证据闭包验收）
+   →PROBE-GATE rc0（LINKED-GATE 正式产物走 Actions）→派生
+   exp30b_boot.py/exp30b_capture.py+boot-args.bin+30B 实验
+   package run→binding 补全置 bound=true→协作全量 READY→run plan
+   升 BOUND→G0 后一次上机。
 2. 17415 七页跨窗物理冲突（33/52/53/54/57/71/72）裁决批：生成器与仓内
    构造器补机械写序卫生断言→重生页/expected/SHA256SUMS 一批落库；
    0x88=0/W>=1 瞬态吞并 0x87=0 残留点同轮裁决。
