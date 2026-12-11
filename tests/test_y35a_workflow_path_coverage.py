@@ -80,6 +80,22 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "tests/fixtures/exp30b-probe-pages/expected.tsv",
         "tests/fixtures/exp30b-rev611-pages/expected.tsv",
     ),
+    # exp-30b dialect normalizer (plan B, six locks): the contract reads the
+    # 30b gate, the frozen 14 stripped pin manifest, and the committed LLVM
+    # 17 sample / LLVM 14 symtab fixtures with their identity manifest.
+    "tests/test_y35a_dialect_normalizer.py": (
+        "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
+        "evidence/gates/disasm-pins/PINS.json",
+        "tests/fixtures/exp30b-dialect/DIALECT.json",
+        "tests/fixtures/exp30b-dialect/runner17-candidate.disasm.xz",
+        "tests/fixtures/exp30b-dialect/candidate-symtab-objdump-t.txt.xz",
+    ),
+    # defect-k eight-shape contract: CASES are AST-extracted from the
+    # committed three-generation audit fixture (sha-pinned in the test).
+    "tests/test_y35a_movk_defect_k_contract.py": (
+        "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
+        "tests/fixtures/exp30b-movk/movk_generational_matrix.py",
+    ),
 }
 
 # workflow -> directory globs that must be watched by that workflow

@@ -2170,6 +2170,15 @@ def slot_offsets(insns):
             for op2, args2 in reversed(insns[:idx]):
                 if op2 in ("b", "ret"):
                     break
+                # defect k (three-generation inherited, fixture 268665bd):
+                # AAPCS64 x0-x18 are caller-saved, so a mov BEFORE a
+                # bl/blr proves nothing about the register AFTER the
+                # call; the joined pair would be a fabricated base
+                # write. Stop the backscan at the call for caller-saved
+                # targets; callee-saved x19-x28 survive calls and keep
+                # scanning (C4/C7 stay green).
+                if op2 in ("bl", "blr") and n <= 18:
+                    break
                 d2 = args2.split(",")[0].strip() if args2 else ""
                 # a pair's SECOND destination is a write too (unknown
                 # loaded value): stop the scan instead of skipping past
@@ -2466,6 +2475,273 @@ def disassemble(macho, out_path):
             tmp.unlink()
 
 
+# --- LLVM 17 -> 14 dialect normalizer (exp-30b plan B, six locks) ---------
+# The runner (Xcode 16.4, Apple LLVM 17.0.0) re-disassembles the candidate
+# in a third objdump dialect; the frozen evidence was authored with Apple
+# LLVM 14.0.3. This normalizer maps the measured 17 dialect back to the
+# frozen 14 bytes AFTER disassemble() and BEFORE parse. It is anchored on
+# the frozen authoring identity: a fused big-endian byte word marks a 17
+# line; a file mixing fused-word lines with 14-style byte-column lines is
+# corruption and fails closed. The 19 LLVM-17-only decodes (6 smc + 13
+# ASCII-pool SVE misdecodes) are whitelist-mapped back to <unknown> by
+# addr+word double key; any mnemonic outside the measured 328-word 14
+# vocabulary that is not whitelisted fails closed. adrp annotations are
+# recomputed deterministically (the 14 symbolization bug: reference =
+# pc + (imm21 << 2), nearest preceding no-debug symbol, same-address ties
+# take the last in file order); the symbol table is a required input and
+# an empty parse fails closed. Full-file byte equality against the frozen
+# 14 is lock 1; passthrough of an already-14 file is lock 2.
+OPS14_VOCAB = frozenset((
+    '<unknown>', 'adc', 'adcs', 'add', 'add.16b', 'add.2d', 'add.2s',
+    'add.4s', 'add.8b', 'addp.2d', 'adds', 'addv.4s', 'addv.8h', 'adr',
+    'adrp', 'and', 'and.16b', 'and.8b', 'ands', 'asr', 'at', 'b', 'b.eq',
+    'b.ge', 'b.gt', 'b.hi', 'b.hs', 'b.le', 'b.lo', 'b.ls', 'b.lt', 'b.mi',
+    'b.ne', 'b.pl', 'b.vc', 'b.vs', 'bfi', 'bfxil', 'bic', 'bic.16b',
+    'bic.2s', 'bic.4s', 'bic.8b', 'bics', 'bif.16b', 'bif.8b', 'bit.16b',
+    'bit.8b', 'bl', 'blr', 'br', 'brk', 'bsl.16b', 'cbnz', 'cbz', 'ccmn',
+    'ccmp', 'cinc', 'cinv', 'clrex', 'clz', 'cmeq.16b', 'cmeq.2d',
+    'cmeq.2s', 'cmeq.4s', 'cmeq.8b', 'cmeq.8h', 'cmgt.2d', 'cmgt.2s',
+    'cmhi', 'cmhi.16b', 'cmhi.2d', 'cmhi.4s', 'cmhs.2d', 'cmlt.16b',
+    'cmlt.2d', 'cmlt.4s', 'cmn', 'cmp', 'cmtst.2s', 'cmtst.4s', 'cneg',
+    'cnt.8b', 'csel', 'cset', 'csetm', 'csinc', 'csinv', 'csneg', 'dc',
+    'dmb', 'dsb', 'dup.16b', 'dup.2d', 'dup.2s', 'dup.4s', 'dup.8h', 'eor',
+    'eor.16b', 'eor.8b', 'eret', 'ext.16b', 'ext.8b', 'extr', 'fadd',
+    'fccmp', 'fcmp', 'fcvt', 'fcvtzs', 'fcvtzu', 'fdiv', 'fmadd', 'fmov',
+    'fmul', 'fneg.2d', 'fsub', 'hint', 'ic', 'isb', 'ld1.2s', 'ld1.4s',
+    'ld1.d', 'ld1.s', 'ld1r.2d', 'ld1r.2s', 'ld2.2d', 'ld2.8h', 'ld3.2d',
+    'ld4.4s', 'ld4.8h', 'ldar', 'ldarb', 'ldaxr', 'ldaxrb', 'ldaxrh',
+    'ldnp', 'ldp', 'ldpsw', 'ldr', 'ldrb', 'ldrh', 'ldrsb', 'ldrsh',
+    'ldrsw', 'ldur', 'ldurb', 'ldurh', 'ldursb', 'ldursh', 'ldursw',
+    'ldxp', 'ldxr', 'ldxrb', 'ldxrh', 'lsl', 'lsr', 'madd', 'mla.2s',
+    'mneg', 'mov', 'mov.16b', 'mov.b', 'mov.d', 'mov.h', 'mov.s', 'movi',
+    'movi.16b', 'movi.2d', 'movi.2s', 'movi.4h', 'movi.4s', 'movi.8b',
+    'movk', 'movz', 'mrs', 'msr', 'msub', 'mul', 'mul.2s', 'mvn',
+    'mvn.16b', 'mvni.2s', 'mvni.4s', 'neg', 'neg.16b', 'neg.2d', 'negs',
+    'nop', 'orn', 'orn.16b', 'orr', 'orr.16b', 'orr.2s', 'orr.4s',
+    'orr.8b', 'orr.8h', 'prfm', 'rbit', 'ret', 'rev', 'rev16', 'rev16.16b',
+    'rev32.16b', 'rev32.8b', 'rev64.16b', 'rev64.2s', 'rev64.4s',
+    'rev64.8b', 'ror', 'sbc', 'sbfiz', 'sbfx', 'scvtf', 'sdiv', 'shl.16b',
+    'shl.2d', 'shl.4s', 'smaddl', 'smax.2s', 'smax.4s', 'smulh', 'smull',
+    'sqshl', 'sshll.2d', 'sshll.4s', 'sshll.8h', 'sshll2.4s', 'sshll2.8h',
+    'st1.2s', 'st1.4s', 'st1.h', 'st2.2d', 'st3.2d', 'stlr', 'stlrb',
+    'stlxr', 'stlxrb', 'stlxrh', 'stnp', 'stp', 'str', 'strb', 'strh',
+    'stur', 'sturb', 'sturh', 'stxp', 'stxr', 'stxrb', 'stxrh', 'sub',
+    'sub.2d', 'sub.2s', 'sub.4s', 'subs', 'sxtb', 'sxth', 'sxtw',
+    'tbl.16b', 'tbnz', 'tbz', 'tlbi', 'trn2.4s', 'trn2.8h', 'tst',
+    'uabdl2.4s', 'uadalp.2d', 'uaddl.2d', 'uaddl2.2d', 'uaddlv.4s',
+    'uaddlv.8b', 'uaddw.2d', 'uaddw.4s', 'uaddw2.2d', 'uaddw2.4s', 'ubfiz',
+    'ubfx', 'ucvtf', 'udf', 'udiv', 'umaddl', 'umax.2s', 'umaxv.16b',
+    'umaxv.4h', 'umaxv.8b', 'umin.8h', 'uminv.16b', 'umlal2.4s',
+    'umlsl2.4s', 'umov.b', 'umov.h', 'umsubl', 'umulh', 'umull',
+    'uqshl.2d', 'uqsub.8h', 'uqxtn.4h', 'uqxtn2.8h', 'ushl.2d', 'ushl.2s',
+    'ushl.4s', 'ushll.2d', 'ushll.4s', 'ushll.8h', 'ushll2.2d',
+    'ushll2.4s', 'ushll2.8h', 'ushr.2d', 'ushr.2s', 'usra.2s', 'usubl2.4s',
+    'uzp1.16b', 'uzp1.4h', 'uzp1.4s', 'uzp1.8b', 'uzp1.8h', 'uzp2.4s',
+    'wfe', 'wfi', 'xtn.2s', 'xtn.4h', 'xtn.8b', 'yield', 'zip1.2s',
+    'zip1.4s', 'zip1.8h', 'zip2.4s', 'zip2.8h',
+))
+
+DIALECT17_WHITELIST = {
+    'fffffff00723d470': ('04030201', 'subr'),
+    'fffffff00723d4a8': ('04030201', 'subr'),
+    'fffffff00723d4fc': ('04030201', 'subr'),
+    'fffffff00723d52c': ('04030201', 'subr'),
+    'fffffff00723d5b0': ('04030201', 'subr'),
+    'fffffff00723d9ac': ('80808081', 'fmopa'),
+    'fffffff00725173c': ('65637865', 'fnmls'),
+    'fffffff007251754': ('65732031', 'fmls'),
+    'fffffff007251770': ('65637865', 'fnmls'),
+    'fffffff007251788': ('65732031', 'fmls'),
+    'fffffff007251a10': ('65657250', 'fnmls'),
+    'fffffff00725b16c': ('444b2e52', 'cmla'),
+    'fffffff00725b174': ('65732073', 'fmls'),
+    'fffffff00725b750': ('d4000223', 'smc'),
+    'fffffff00765f328': ('d4000003', 'smc'),
+    'fffffff00765f428': ('d4000003', 'smc'),
+    'fffffff00765f654': ('d4000003', 'smc'),
+    'fffffff00765f70c': ('d4000003', 'smc'),
+    'fffffff00765f72c': ('d4000003', 'smc'),
+}
+
+# ops whose immediate stays hex in BOTH generations (logical-imm / brk /
+# movi forms); their shift amounts are decimal in both and stay untouched.
+HEX_KEEP_OPS = frozenset((
+    "and", "orr", "tst", "ands", "eor", "brk", "movi.2d", "movi",
+))
+# composite-value comment ops (1232 measured): hex -> decimal, one space
+# before ';'. mov materialization comments (123573) are dropped: the frozen
+# 14 mov lines carry no comment.
+COMMENT_HEX_OPS = frozenset(("cmp", "add", "sub", "cmn", "adds", "subs"))
+_INS17 = re.compile(r"^([0-9a-f]+): ([0-9a-f]{8})     \t(\S+)\t?(.*)$")
+_INS14_COL = re.compile(r"^([0-9a-f]+): (?:(?:[0-9a-f]{2} )+) \t")
+_SYMROW = re.compile(r"^([0-9a-f]{16}) (.{7}) (\S+) (.*)$")
+_IMM_HEX = re.compile(r"#(-?)0x([0-9a-f]+)")
+_ADR17 = re.compile(r"^([wx]\d+), (0x[0-9a-f]+)(?: <[^>]*>)?$")
+_ADRP17 = re.compile(r"^([wx]\d+), (0x[0-9a-f]+)(?: <[^>]*>)?$")
+
+
+def parse_symtab(text):
+    """objdump -t rows -> [(addr, name)] in file order, debug (d) entries
+    filtered. An empty parse fails closed: a vacuous symbol table would
+    make every adrp annotation bare and silently pass lock 1."""
+    out = []
+    for line in text.split("\n"):
+        m = _SYMROW.match(line)
+        if not m:
+            continue
+        addr, flags, _section, name = m.groups()
+        if "d" in flags:
+            continue
+        out.append((int(addr, 16), name))
+    if not out:
+        raise SystemExit("symbol table parse empty: adrp rule input missing")
+    return out
+
+
+def adrp_imm21(word):
+    immlo = (word >> 29) & 3
+    immhi = (word >> 5) & 0x7FFFF
+    imm21 = (immhi << 2) | immlo
+    if imm21 & (1 << 20):
+        imm21 -= 1 << 21
+    return imm21
+
+
+def adrp_reference(pc, word):
+    # LLVM 14 symbolizes the adrp immediate shifted by 2, not 12: the
+    # annotation lookup reference is pc + (imm21 << 2). The DISPLAYED
+    # address is the correct semantic page (pc & ~0xfff) + (imm21 << 12);
+    # these are different quantities (18778 rebuttal conflated them).
+    return pc + (adrp_imm21(word) << 2)
+
+
+def _annotation_sorted(ref, sorted_syms, addrs):
+    i = bisect.bisect_right(addrs, ref) - 1
+    if i < 0:
+        return None
+    addr, name = sorted_syms[i]
+    off = ref - addr
+    if off == 0:
+        return "<%s>" % name
+    return "<%s+0x%x>" % (name, off)
+
+
+def adrp_annotation(ref, symbols):
+    """Nearest preceding symbol at ref; same-address ties take the LAST
+    in file order. symbols is a file-order [(addr, name)] list."""
+    ordered = sorted(((a, n) for a, n in symbols),
+                     key=lambda t: t[0])
+    # stable sort keeps file order within equal addr; the last entry at
+    # the max addr <= ref is therefore the last file-order tie
+    addrs = [a for a, _ in ordered]
+    return _annotation_sorted(ref, ordered, addrs)
+
+
+def _convert_imms(rest, op):
+    if op in HEX_KEEP_OPS:
+        return rest
+    return _IMM_HEX.sub(lambda m: "#%s%d" % (m.group(1), int(m.group(2), 16)),
+                        rest)
+
+
+def _normalize_line17(addr, word_hex, op, rest, symbols_ctx):
+    pc = int(addr, 16)
+    word = int(word_hex, 16)
+    entry = DIALECT17_WHITELIST.get(addr)
+    if entry is not None and entry == (word_hex, op):
+        op14, args14 = "<unknown>", ""
+    elif op not in OPS14_VOCAB:
+        raise SystemExit("unwhitelisted LLVM-17 decode %s %s at %s"
+                         % (word_hex, op, addr))
+    else:
+        op14 = op
+        args14 = rest
+        # comment classification
+        if ";" in args14:
+            body, comment = args14.split(";", 1)
+            comment = comment.strip()
+            if op == "mov":
+                args14 = body.rstrip()
+            else:
+                val = comment[1:].strip() if comment.startswith("=") else comment
+                if val.startswith("0x") or val.startswith("-0x"):
+                    neg = val.startswith("-")
+                    num = int(val[3:] if neg else val[2:], 16)
+                    val = str(-num if neg else num)
+                args14 = body.rstrip() + " ; =" + val
+        args14 = _convert_imms(args14, op)
+        if op == "adr":
+            m = _ADR17.match(args14)
+            if not m:
+                raise SystemExit("adr form drift at %s: %r" % (addr, args14))
+            delta = int(m.group(2), 16) - pc
+            args14 = "%s, #%d" % (m.group(1), delta)
+        elif op == "adrp":
+            m = _ADRP17.match(args14)
+            if not m:
+                raise SystemExit("adrp form drift at %s: %r" % (addr, args14))
+            ref = adrp_reference(pc, word)
+            ann = _annotation_sorted(ref, symbols_ctx[0], symbols_ctx[1])
+            args14 = "%s, %s" % (m.group(1), m.group(2))
+            if ann:
+                args14 += " " + ann
+    w = word.to_bytes(4, "big")
+    col = " ".join("%02x" % b for b in reversed(w))
+    if args14:
+        return "%s: %s  \t%s\t%s\n" % (addr, col, op14, args14)
+    return "%s: %s  \t%s\n" % (addr, col, op14)
+
+
+def normalize_disasm(text, symtab_text):
+    """Map an LLVM-17 objdump -d text to the frozen LLVM-14 dialect.
+    An already-14 text passes through byte-identical. Mixed dialects fail
+    closed. symtab_text is the objdump -t of the same macho (adrp input)."""
+    # split("\n") yields a trailing "" element after the final newline;
+    # dropping it keeps the join byte-exact (the "" reappears as the
+    # final separator). A file with no final newline keeps its last line.
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    has17 = has14 = False
+    parsed = []
+    for line in lines:
+        m = _INS17.match(line)
+        if m:
+            has17 = True
+            parsed.append(("17", m.groups()))
+            continue
+        if _INS14_COL.match(line):
+            has14 = True
+            parsed.append(("14", None))
+            continue
+        parsed.append(("raw", line))
+    if has17 and has14:
+        raise SystemExit("mixed objdump dialects in one file: corruption")
+    if not has17:
+        return text
+    symbols = parse_symtab(symtab_text)
+    ordered = sorted(symbols, key=lambda t: t[0])
+    ctx = (ordered, [a for a, _ in ordered])
+    out = []
+    for kind, payload in parsed:
+        if kind == "17":
+            addr, word_hex, op, rest = payload
+            out.append(_normalize_line17(addr, word_hex, op, rest, ctx))
+        elif kind == "raw":
+            out.append(payload + "\n")
+        else:
+            out.append(None)  # 14 line in a 17 file: caught by mixed guard
+    return "".join(out)
+
+
+def candidate_symtab(macho):
+    p = subprocess.run(["xcrun", "objdump", "-t", str(macho)],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        raise SystemExit("objdump -t failed: %s" % p.stderr[-500:])
+    return p.stdout
+
+
 def identity_lines(gate_sha, macho_sha, cand_sha, base_sha, negative_shas,
                    order38_sha, base_macho_sha=None, patch_shas=None):
     """Identity header for the success report (storage-audit finding
@@ -2650,6 +2926,13 @@ def main():
     assert cand_disasm.resolve() != EXP30_DISASM.resolve(), \
         "output path would overwrite the pinned exp-30 baseline disasm"
     disassemble(cand_macho, cand_disasm)
+    # LLVM 17 runner dialect -> frozen 14 bytes (plan B normalizer);
+    # an already-14 disassembly passes through byte-identical.
+    _raw_disasm = cand_disasm.read_text(encoding="utf-8")
+    _norm_disasm = normalize_disasm(_raw_disasm,
+                                    candidate_symtab(cand_macho))
+    if _norm_disasm != _raw_disasm:
+        atomic_write_text(cand_disasm, _norm_disasm)
     # Self-comparison loophole closure: the candidate disassembly must
     # NOT be the pinned baseline artifact (same bytes = self vs self,
     # which would pass every shared check vacuously).

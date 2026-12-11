@@ -120,6 +120,8 @@ jobs:
             tests/test_y35a_exp30b_instrumentation.py \
             tests/test_y35a_linked_gate_normalize.py \
             tests/test_y35a_linked_gate_30b_normalize.py \
+            tests/test_y35a_dialect_normalizer.py \
+            tests/test_y35a_movk_defect_k_contract.py \
             tests/test_y35a_linked_gate_workflow.py \
             tests/test_y35a_page_decoder.py \
             tests/test_y35a_disasm_pins.py \
