@@ -51,17 +51,40 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-WORKTREE = Path("/Users/lingion_k/unixnu-ci-package-worktree")
+# Actions anchoring (three-way ruling, NEW-BLOCKER-branch-fields batch):
+# the authored constant stays the default so historical local runs are
+# unchanged; the formal Actions runner sets EXP30B_WORKTREE to the
+# checkout root. Both paths are locked by contract tests.
+WORKTREE = Path(os.environ.get(
+    "EXP30B_WORKTREE", "/Users/lingion_k/unixnu-ci-package-worktree"))
 EXP30_DISASM = (WORKTREE /
                 "evidence/gates/2026-12-10T0015Z-exp30/linked-gate-candidate.disasm")
 EXP29_DISASM = Path("/private/tmp/exp29-27132c2-kernel.disasm")
 EXP28_DISASM = Path("/private/tmp/exp28-ac3bd64-kernel.disasm")
 EXP27_DISASM = Path("/private/tmp/exp27-c77051a-kernel.disasm")
 
+# Two objdump dialects exist in the pinned evidence: the current
+# `addr <sym>:` header + `addr: bytes \t` rows, and the legacy exp28/27
+# format with bare `_sym:` headers + `addr:\tbytes\t` rows (no space
+# after the colon). Both parsers accept both; a file that yields zero
+# functions is a format failure, never a vacuous pass (17415 finding:
+# exp28/27 parsed to 0 functions and every negative check passed on
+# empty tables).
 HDR = re.compile(r"^([0-9a-f]+) <(.+)>:$")
-INS = re.compile(r"^[0-9a-f]+: (?:[0-9a-f]{2} )+\s*\t(\w+)\s*(.*)$")
+HDR_LEGACY = re.compile(r"^([_A-Za-z][_A-Za-z0-9.$]*):$")
+# P0-A fix (negative-mirror-and-v6v7-ruling §3, fix7): two EXPLICIT
+# dialect branches. Modern: "addr: bb bb bb bb  \top\targs" (byte column
+# padded with spaces, tab before the mnemonic). Legacy: "addr:\tbb bb
+# bb bb\top\targs" (tab right after the colon, tab/space byte
+# separators). A single greedy `(?:[0-9a-f]{2} ?)+\t` eats the modern
+# padding and matches ONLY legacy — every modern function parsed to
+# zero instructions (vacuous pass in a new form).
+INS = re.compile(
+    r"^[0-9a-f]+:(?: (?:(?:[0-9a-f]{2} )+)\s*\t"
+    r"|\t(?:(?:[0-9a-f]{2}[ \t])+))(\w+)\s*(.*)$")
 ADDR_HEX = re.compile(r"0x[0-9a-f]+")
 SYM_REF = re.compile(r"<([^>+]*)(?:\+0x[0-9a-f]+)?>")
 IMM = re.compile(r"#(0x[0-9a-f]+|\d+)")
@@ -202,6 +225,56 @@ NEGATIVE_DISASM_SHA256 = {
 }
 
 
+# Three-layer parse hard gate (58622 v6v7-ruling §4.1 counts + v9
+# empty-symbols adoption 2026-12-11 17:39). Layer 1: function count;
+# layer 2: instruction total; layer 3: the exact set of symbols that
+# parse to ZERO instructions (legal aliases / end markers — a function
+# silently emptied by format drift changes this set even when both
+# totals stay plausible). Numbers reconciled 2026-12-11: exp28/27 are
+# 26872 real symbols; storage-audit's 26873 counted the file-path
+# pseudo-header line. Empty lists independently recomputed from the
+# sha-pinned disasm files (empty-symbols.json sha 25d60f42...).
+PARSE_PINS = {
+    "candidate": (26863, 1584032, ("_ResetHandlerData", "_SleepToken")),
+    "exp29": (26862, 1583615, ("_ResetHandlerData", "_SleepToken")),
+    "exp28": (26872, 1587605,
+              ("_ExceptionVectorsEnd", "_InvalidatePoU_Icache",
+               "_LowResetVectorEnd", "___bzero",
+               "_alternate_debugger_just_return_end", "_bcopy",
+               "_invalidate_icache", "_memcpy", "_memset",
+               "return_to_user")),
+    "exp27": (26872, 1587541,
+              ("_ExceptionVectorsEnd", "_InvalidatePoU_Icache",
+               "_LowResetVectorEnd", "___bzero",
+               "_alternate_debugger_just_return_end", "_bcopy",
+               "_invalidate_icache", "_memcpy", "_memset",
+               "return_to_user")),
+}
+
+# fired==pinned registration (v6v7-ruling §4.2): both negative checks
+# pin their fired sets as EMPTY — explicit constants, not an implied
+# absence assertion. A negative image that fires anything fails; the
+# empty pin is registered here so retirement/drift can never be silent.
+NEGATIVE_SLOTS_FIRED_PINNED = frozenset()
+NEGATIVE_SITES_PASS_PINNED = frozenset()
+
+
+def check_parse_pins(name, funcs, lines):
+    """Three-layer equality against PARSE_PINS; any drift aborts."""
+    pf, pi, pe = PARSE_PINS[name]
+    nf = len(funcs)
+    ni = sum(map(len, funcs.values()))
+    empty = tuple(sorted(s for s, ins in funcs.items() if not ins))
+    assert nf == pf and ni == pi, \
+        "%s parse count drift: funcs %d != %d or insns %d != %d" \
+        % (name, nf, pf, ni, pi)
+    assert empty == pe, \
+        "%s empty symbol set drift: %r != %r" % (name, empty, pe)
+    lines.append("SELFTEST parse-pins %s: OK (%d funcs / %d insns / "
+                 "%d empty symbols, three-layer pinned)"
+                 % (name, nf, ni, len(empty)))
+
+
 def check_negative_sha(name, path):
     p = Path(path)
     assert p.is_file(), "negative disasm missing: %s" % path
@@ -212,7 +285,9 @@ def check_negative_sha(name, path):
 
 
 def parse_functions(path):
-    """Return {symbol: [(op, args), ...]} for one objdump -d file."""
+    """Return {symbol: [(op, args), ...]} for one objdump -d file.
+    Accepts both dialects (annotated and legacy bare-symbol headers).
+    Zero functions is a format failure, never a vacuous pass."""
     funcs = {}
     cur = None
     with open(path, errors="replace") as fh:
@@ -222,11 +297,20 @@ def parse_functions(path):
                 cur = m.group(2)
                 funcs.setdefault(cur, [])
                 continue
+            ml = HDR_LEGACY.match(line)
+            if ml:
+                cur = ml.group(1)
+                funcs.setdefault(cur, [])
+                continue
             if cur is None:
                 continue
             mi = INS.match(line)
             if mi:
                 funcs[cur].append((mi.group(1), mi.group(2).strip()))
+    assert funcs, "disasm parsed to zero functions (format drift?): %s" \
+        % path
+    assert sum(map(len, funcs.values())) > 0, \
+        "disasm parsed to zero instructions (format drift?): %s" % path
     return funcs
 
 
@@ -249,7 +333,9 @@ def find_contiguous(seq, expect):
     return None
 
 
-INS_ADDR = re.compile(r"^([0-9a-f]+): (?:[0-9a-f]{2} )+\s*\t(\w+)\s*(.*)$")
+INS_ADDR = re.compile(
+    r"^([0-9a-f]+):(?: (?:(?:[0-9a-f]{2} )+)\s*\t"
+    r"|\t(?:(?:[0-9a-f]{2}[ \t])+))(\w+)\s*(.*)$")
 BRANCH_OPS = {"b", "bl", "cbz", "cbnz", "tbz", "tbnz", "br", "blr"}
 MEM_OPS = ("ldr", "ldrb", "ldrh", "ldrsw", "ldrsb", "ldrsh",
            "str", "strb", "strh", "ldur", "stur")
@@ -258,7 +344,8 @@ ANNOT = re.compile(r"<[^>]*>")
 
 
 def parse_rich(path):
-    """Return {symbol: [(insn_addr, op, args), ...]} keeping addresses."""
+    """Return {symbol: [(insn_addr, op, args), ...]} keeping addresses.
+    Accepts both dialects; zero functions fails closed."""
     funcs = {}
     cur = None
     with open(path, errors="replace") as fh:
@@ -268,12 +355,21 @@ def parse_rich(path):
                 cur = m.group(2)
                 funcs.setdefault(cur, [])
                 continue
+            ml = HDR_LEGACY.match(line)
+            if ml:
+                cur = ml.group(1)
+                funcs.setdefault(cur, [])
+                continue
             if cur is None:
                 continue
             mi = INS_ADDR.match(line)
             if mi:
                 funcs[cur].append((int(mi.group(1), 16),
                                    mi.group(2), mi.group(3).strip()))
+    assert funcs, "disasm parsed to zero functions (format drift?): %s" \
+        % path
+    assert sum(map(len, funcs.values())) > 0, \
+        "disasm parsed to zero instructions (format drift?): %s" % path
     return funcs
 
 
@@ -396,6 +492,45 @@ def _branch_target_from_word(addr, word):
     return None
 
 
+# Fifth-form family (NEW-BLOCKER-branch-fields adjudication): ONE shared
+# encoding-mask table + comparison used by BOTH island_proof and
+# _relocated_run_proof. A branch word whose decoded absolute target is
+# legal may still have changed instruction semantics (b<->bl, cbz<->cbnz,
+# tbz<->tbnz, cond invert, Rt, sf, b5/b40). The masks keep every
+# non-displacement field (opcode, Rt/Rn/Rd, cond, sf/op, b5/b40) and drop
+# ONLY the immediates (imm26/imm19/imm14/imm21) that legitimately
+# re-encode under relocation. Target legality is checked separately and
+# stays; this comparison is an ADDITIONAL necessary condition.
+ENC_MASKS = (
+    (0xFC000000, 0x14000000, 0xFC000000),   # b   imm26
+    (0xFC000000, 0x94000000, 0xFC000000),   # bl  imm26
+    (0xFF000010, 0x54000000, 0xFF00001F),   # b.cond imm19 (keep cond)
+    (0x7F000000, 0x34000000, 0xFF00001F),   # cbz  imm19 (keep sf/op/Rt)
+    (0x7F000000, 0x35000000, 0xFF00001F),   # cbnz imm19 (keep sf/op/Rt)
+    (0x7F000000, 0x36000000, 0xFFF8001F),   # tbz  imm14 (keep b5/op/b40/Rt)
+    (0x7F000000, 0x37000000, 0xFFF8001F),   # tbnz imm14 (keep b5/op/b40/Rt)
+    (0x9F000000, 0x10000000, 0x9F00001F),   # adr  imm21 (keep op/Rd)
+    (0x9F000000, 0x90000000, 0x9F00001F),   # adrp imm21 (keep op/Rd)
+    (0xFFC00000, 0x91000000, 0xFFC003FF),   # add imm12 pair (keep sh/Rn/Rd)
+    (0x3B000000, 0x18000000, 0xFF00001F),   # ldr literal imm19 (opc/sf/Rt)
+    (0xFF000000, 0x98000000, 0xFF00001F),   # ldrsw literal imm19 (keep Rt)
+)
+
+
+def _branch_encoding_equal(wb, wc):
+    """True when two instruction words are the SAME encoding class with
+    identical non-immediate fields. A word pair that matches no table
+    entry falls back to full bit equality (fail-closed)."""
+    wbi = int.from_bytes(wb, "little")
+    wci = int.from_bytes(wc, "little")
+    if wbi == wci:
+        return True
+    for cls_mask, cls_val, keep in ENC_MASKS:
+        if wbi & cls_mask == cls_val and wci & cls_mask == cls_val:
+            return wbi & keep == wci & keep
+    return False
+
+
 def _adrp_page_from_word(addr, word):
     w = int.from_bytes(word, "little")
     imm = ((w >> 5) & 0x7FFFF) << 2 | ((w >> 29) & 3)
@@ -499,6 +634,12 @@ def _relocated_run_proof(img_b, img_c, bytes_b, bytes_c, tb, tc, delta):
             if wb != wc or op_b != op_c:
                 return None
             continue
+        # fifth-form family: target legality alone is fail-open — a
+        # target-preserving opcode/Rt/cond/sf/b40 mutation is a real code
+        # change; the shared encoding comparison is mandatory even when
+        # the decoded targets are bit-identical
+        if not _branch_encoding_equal(wb, wc):
+            return None
         # branch words are checked even when the WORDS are identical:
         # an identical imm26 inside a shifted run rides the run shift,
         # which is benign only when it equals the target function's own
@@ -536,8 +677,18 @@ def _func_extent(stream, img, sym=None):
     return (lo, hi)
 
 
+def _pool_interval_hi(img, target, extent_hi):
+    """Pool evidence interval upper bound: the FIRST parsed run start
+    after the pool target (any symbol — the function's own tail run
+    bounds an interior pool hole, the next symbol bounds a trailing
+    pool). Falls back to the layout-slot end when no run follows."""
+    i = bisect.bisect_right(img.addrs, target)
+    return img.addrs[i] if i < len(img.addrs) else extent_hi
+
+
 def raw_diff_benign(sym, rb, rc, nb, nc, mb, mc,
-                    img_b=None, img_c=None, bytes_b=None, bytes_c=None):
+                    img_b=None, img_c=None, bytes_b=None, bytes_c=None,
+                    read_b=None, read_c=None):
     """Classify every differing normalized row of a raw-identical
     function pair. Returns [(row_index, class, evidence)] or raises
     AssertionError on the first non-benign row.
@@ -622,6 +773,42 @@ def raw_diff_benign(sym, rb, rc, nb, nc, mb, mc,
                         and pool_c[0] <= target_c < pool_c[1]
                         and img_b.containing_run(target_b) is None
                         and img_c.containing_run(target_c) is None)
+            if pool:
+                # audit finding 45: layout-slot containment alone never
+                # proves the pool CONTENT — relocation moves bytes, it
+                # does not change them. Compare every word of the pool
+                # interval [target, next parsed run start) across both
+                # machos; a missing reader or unreadable word fails
+                # closed (same discipline as the island proof).
+                assert read_b is not None and read_c is not None, \
+                    "raw-diff %s row %d: b1 pool row requires both " \
+                    "macho word readers" % (sym, k)
+                hi_b = _pool_interval_hi(img_b, target_b, pool_b[1])
+                hi_c = _pool_interval_hi(img_c, target_c, pool_c[1])
+                assert hi_b - target_b == hi_c - target_c, \
+                    "raw-diff %s row %d: pool interval length differs" \
+                    % (sym, k)
+                span = hi_b - target_b
+                for off in range(0, span, 4):
+                    wb_pool = read_b(target_b + off)
+                    wc_pool = read_c(target_c + off)
+                    assert wb_pool is not None and wc_pool is not None, \
+                        "raw-diff %s row %d: pool word unreadable at " \
+                        "%s/%s" % (sym, k, hex(target_b + off),
+                                   hex(target_c + off))
+                    # readers return whole words; the interval may end
+                    # mid-word (e.g. 3-byte trailing pool). Only bytes
+                    # INSIDE [target, hi) participate — the tail bytes
+                    # beyond hi belong to the next object and must not
+                    # reject an otherwise identical pool (58622 b1).
+                    # Every in-interval byte is still compared
+                    # (fail-closed preserved).
+                    n = min(4, span - off)
+                    assert wb_pool[:n] == wc_pool[:n], \
+                        "raw-diff %s row %d: pool content differs at " \
+                        "%s: %s != %s" % (sym, k, hex(target_b + off),
+                                          wb_pool[:n].hex(),
+                                          wc_pool[:n].hex())
             if strict or pool:
                 classes.append((k, "b1", (hex(target_b), hex(target_c))))
                 continue
@@ -842,6 +1029,11 @@ def island_proof(img_b, img_c, bytes_b, bytes_c, tb, tc, d,
         t_b = _branch_target_from_word(ab, wb)
         t_c = _branch_target_from_word(ac, wc)
         if t_b is not None and t_c is not None:
+            # fifth-form family (NEW-BLOCKER): the SAME shared encoding
+            # comparison as _relocated_run_proof — target legality alone
+            # let opcode/Rt/cond/sf/b5/b40 mutations through
+            if not _branch_encoding_equal(wb, wc):
+                return None
             wbi = int.from_bytes(wb, "little")
             # only unconditional b terminates linear flow; bl RETURNS
             # (fallthrough stays reachable — 58622 C revision, form 3)
@@ -872,7 +1064,11 @@ def island_proof(img_b, img_c, bytes_b, bytes_c, tb, tc, d,
                     and wci & 0x9F000000 == 0x90000000:
                 # adrp: pair with its add consumer within 6 words and
                 # prove the combined absolute referent even when bytes
-                # are identical (58622 C revision, form 2)
+                # are identical (58622 C revision, form 2). Fifth-form
+                # family: the shared encoding comparison keeps op/Rd
+                # and drops only imm21.
+                if not _branch_encoding_equal(wb, wc):
+                    return None
                 rd_b, rd_c = wbi & 0x1F, wci & 0x1F
                 if rd_b != rd_c:
                     return None
@@ -896,6 +1092,11 @@ def island_proof(img_b, img_c, bytes_b, bytes_c, tb, tc, d,
                         # are covered by the closure walk anyway
                         if add_b[0] != add_c[0]:
                             return None
+                        # fifth-form family: the add consumer's sh/Rn/Rd
+                        # must match through the same shared table; only
+                        # the lo12 immediate may re-encode
+                        if not _branch_encoding_equal(cb, cc):
+                            return None
                         ref_b = page_b + add_b[2]
                         ref_c = page_c + add_c[2]
                         covered.add((ab + 4 * j, ac + 4 * j))
@@ -910,6 +1111,10 @@ def island_proof(img_b, img_c, bytes_b, bytes_c, tb, tc, d,
                     ref_b = _ldrlit_target_from_word(ab, wb)
                     ref_c = _ldrlit_target_from_word(ac, wc)
                 if ref_b is not None and ref_c is not None:
+                    # fifth-form family: adr / ldr-literal keep op/Rt,
+                    # only imm21/imm19 re-encodes
+                    if not _branch_encoding_equal(wb, wc):
+                        return None
                     join = prove_referent(ab, ac, ref_b, ref_c)
                     if join:
                         work.append(join)
@@ -1397,7 +1602,8 @@ def dec_host_check(cand_rich, base_rich):
     cand, base = plain(cand_rich), plain(base_rich)
     for sym in ("_setPop", "_SetIdlePop"):
         assert sym in cand and sym in base, "DEC host missing: %s" % sym
-        cs, bs = slot_offsets(cand[sym]), slot_offsets(base[sym])
+        cs = slot_offsets(cand_rich[sym])
+        bs = slot_offsets(base_rich[sym])
         assert 0x6B in cs, "DEC host %s lacks inherited 0x6B in cand" % sym
         assert 0x6B in bs, "DEC host %s lacks inherited 0x6B in base" % sym
         for bucket in (0x83, 0x84, 0x85):
@@ -1407,9 +1613,9 @@ def dec_host_check(cand_rich, base_rich):
                 "DEC host %s already has bucket 0x%02X in base" % (sym, bucket)
     sym = "_ClearIdlePop"
     assert sym in cand and sym in base, "DEC host missing: %s" % sym
-    assert 0x6B in slot_offsets(base[sym]), \
+    assert 0x6B in slot_offsets(base_rich[sym]), \
         "baseline _ClearIdlePop lacks inlined 0x6B"
-    cs = slot_offsets(cand[sym])
+    cs = slot_offsets(cand_rich[sym])
     if 0x6B not in cs:
         delegated = any(
             op in ("b", "br") and
@@ -1424,8 +1630,11 @@ def slot_evidence_check(cand_rich, base_rich):
     """Per-slot direction evidence (measured groups; see constants).
     Inputs are RICH streams {symbol: [(addr, op, args), ...]}."""
     cand, base = plain(cand_rich), plain(base_rich)
-    cand_slots = image_slots(cand)
-    base_slots = image_slots(base)
+    # rich CFG model on real streams: tail-block hosts (measured
+    # _rtclock_intr 0x4D/0xC3 after the main-flow ret) are reachable
+    # only through branch edges; the plain linear model kills them
+    cand_slots = image_slots(cand_rich)
+    base_slots = image_slots(base_rich)
     for slot in INHERITED_SLOTS:
         assert slot in cand_slots, \
             "inherited slot 0x%02X absent in candidate" % slot
@@ -1442,18 +1651,33 @@ def slot_evidence_check(cand_rich, base_rich):
             assert host in cand and host in base, \
                 "slot 0x%02X designated host missing: %s" % (slot, host)
             if host not in host_cache_c:
-                host_cache_c[host] = slot_offsets(cand[host])
-                host_cache_b[host] = slot_offsets(base[host])
+                host_cache_c[host] = slot_offsets(cand_rich[host])
+                host_cache_b[host] = slot_offsets(base_rich[host])
             assert slot in host_cache_c[host], \
                 "slot 0x%02X absent at candidate host %s" % (slot, host)
             assert slot not in host_cache_b[host], \
                 "slot 0x%02X already at baseline host %s" % (slot, host)
+    # HOST_SCOPED baseline-presence fingerprint RETIRED (ruling case 1,
+    # anchor-and-hostscoped-ruling.md section 2, 2026-12-11 16:30).
+    # The retired assertion demanded the four low slots appear in the
+    # baseline image as an indirect artifact fingerprint.  Measured on
+    # the pinned baseline disasm (EXP30_DISASM_SHA256 71c7849a...):
+    # that presence was entirely produced by the old linear model's
+    # split false positives -- _dkioctl materializes mov w9,#61440 at
+    # insn idx 362/921/1074 while every consumption base is an x8/x9
+    # LOADED pointer at struct offsets 1504/1512/296/304;
+    # _dtrace_decode_arm materializes w12/w9/w10/w8 eight times, all
+    # consumed through loaded pointers.  Folded census of the marker
+    # interval [61440,63480] over both hosts: zero real accesses.
+    # Under the rich CFG model both hosts yield no low slots, so the
+    # assertion measured a known defect.  Baseline identity is carried
+    # byte-exactly by the EXP30_DISASM_SHA256 load-time check (stronger
+    # than the indirect measurement); keeping the old linear verdict
+    # here would put two semantic models in one gate (ruling forbids).
     for slot in HOST_SCOPED_SLOTS:
-        # measured baseline false-positive presence is itself evidence
-        # that the baseline is the pinned exp-30 artifact
-        assert slot in base_slots, \
-            "host-scoped slot 0x%02X: measured baseline false-positive " \
-            "presence missing (wrong baseline artifact?)" % slot
+        assert slot not in base_slots, \
+            "host-scoped slot 0x%02X present in baseline under rich " \
+            "model (retired false-positive fingerprint regressed?)" % slot
     for slot in ABSENT_SLOTS:
         assert slot not in cand_slots, \
             "unused slot 0x%02X present in candidate" % slot
@@ -1463,6 +1687,256 @@ def slot_evidence_check(cand_rich, base_rich):
 
 def int_imm(tok):
     return int(tok, 16) if tok.startswith("0x") else int(tok)
+
+
+def _slot_offsets_rich(insns):
+    """CFG worklist over a RICH stream [(addr, op, args), ...].
+
+    Linear b/ret-as-death is wrong on real multi-block functions
+    (measured: _rtclock_intr keeps 0x4D/0xC3 consumers in tail blocks
+    after the main-flow ret, entered by forward cbz edges; the split
+    base x19 is callee-saved and rewritten only on OTHER paths).
+    Model: intra-function control-flow edges (b.cond/cbz/cbnz/tbz/tbnz
+    keep both edges — objdump prints b.cond as op "b" with args ".hs
+    0x..."; plain b/br/ret terminate the path; bl/blr fall through but
+    clobber caller-saved facts). Register facts flow along edges and
+    merge by union (evidence = exists a live path). Each contiguous
+    run (gap > 0x40, same rule as Image) is an independent entry:
+    scattered outline blocks are entered from elsewhere.
+    Facts: ("split", reg) — marker base live;
+           ("idx", reg, slot, base_or_None) — full offset live, base
+           binding created at the first register-index access on the
+           path (P3-e: consumer index identity is NOT checked, locked
+           by test_regidx_renamed_boundary_still_fires_without_rewrite).
+    Base-source constraint (unified contract, contract-and-zeroscale-
+    ruling §1): first-access binding is a MECHANISM, not a blanket
+    exemption — a caller-saved base register binds only when a visible
+    write (ldr/mov/add) re-established its value AFTER the last call;
+    binding a caller-saved base with no post-call write is a clobbered
+    residual and never evidence. Callee-saved bases (x19-x28) bind at
+    any time. A base rewritten to a constant before the first bind is
+    likewise dead (pre marks).
+    """
+    def regnum(tok):
+        m = re.match(r"^[wx](\d+)$", tok.strip())
+        return int(m.group(1)) if m else None
+
+    # zero-scale extended index (contract-and-zeroscale-ruling §2):
+    # sxtw/uxtw/sxtx/uxtx with no shift or #0, and lsl #0, address with
+    # the index UNCHANGED — same evidence as the bare register form.
+    # Shift #1-#4 changes the addressed offset: never evidence.
+    use = re.compile(r"\[(sp|[wx]\d+), ([wx]\d+)"
+                     r"(?:, (?:sxtw|uxtw|sxtx|uxtx|lsl)(?: #0)?)?\]$")
+    off_re = re.compile(r"\[(sp|[wx]\d+), #(0x[0-9a-f]+|\d+)\]$")
+    # load/store variant families (16:15 finding 4): strb/strh read
+    # their source register, ldrb/ldrsw/... are loads with the same
+    # consume-then-write semantics as ldr/ldur
+    def _is_load(op):
+        return op.startswith(("ldr", "ldur"))
+    def _is_store(op):
+        return op.startswith(("str", "stur"))
+    no_write = ("cmp", "cmn", "tst", "cbz", "cbnz",
+                "tbz", "tbnz", "b", "bl", "blr", "ret")
+    def _caller_saved(rn):
+        # x0-x18 caller-saved; x30 (lr) is written by bl; sp is not
+        # callee-saved either; None (sp token) clobbers like a call
+        return rn is None or rn <= 18 or rn == 30
+    def _fact_survives_call(f):
+        if f[0] == "pre":
+            # a pre-bind base-rewrite mark dies with its idx fact
+            return not _caller_saved(f[1])
+        if _caller_saved(f[1]):
+            return False
+        if f[0] == "idx" and f[3] is not None:
+            return not _caller_saved(f[3])
+        # unbound idx survives the call (landed BL_BEFORE_BINDING
+        # lock); a caller-saved base named at the FIRST post-call
+        # access is rejected at bind time instead (test :2233)
+        return True
+    n = len(insns)
+    addrs = [a for a, _, _ in insns]
+    pos = {a: i for i, a in enumerate(addrs)}
+    succ = []
+    for i, (a, op, args) in enumerate(insns):
+        fall = [i + 1] if i + 1 < n else []
+        if op == "ret" or op == "br":
+            nxt = []
+        elif op in ("b", "cbz", "cbnz", "tbz", "tbnz"):
+            conditional = op != "b" or args.startswith(".")
+            mh = HEX_TOKEN.search(args)
+            tgt = pos.get(int(mh.group(0), 16)) if mh else None
+            if conditional:
+                nxt = fall + ([tgt] if tgt is not None else [])
+            else:
+                nxt = [tgt] if tgt is not None else []
+        else:
+            nxt = fall
+        succ.append(nxt)
+    seeds = {0}
+    for i in range(1, n):
+        if addrs[i] - addrs[i - 1] > 0x40:
+            seeds.add(i)
+    found = set()
+    state_in = {i: frozenset() for i in seeds}
+    wl = list(seeds)
+    def _prior_val(st, rn):
+        vals = {f[2] for f in st if f[0] == "val" and f[1] == rn}
+        return vals.pop() if len(vals) == 1 else None
+
+    while wl:
+        i = wl.pop()
+        st = state_in[i]
+        _, op, args = insns[i]
+        # destination write kills facts on that register; a LOAD
+        # consumes the OLD base/index first and writes afterwards
+        # (ldr xN, [xN, xIdx] still fires), other writes kill before.
+        # Stores READ their source register — never a write (16:15
+        # finding 4: strb/strh variants were killing live bases).
+        is_load = _is_load(op)
+        is_store = _is_store(op)
+        dest = regnum(args.split(",")[0].strip()) \
+            if args and not is_store else None
+        writes = dest is not None and op not in no_write \
+            and not is_store
+        st_in = st    # movk needs the PRIOR value before the kill
+        if writes and not is_load:
+            st = frozenset(f for f in st
+                           if f[1] != dest
+                           and not (f[0] == "idx" and f[3] == dest)
+                           and not (f[0] == "pre" and f[3] == dest))
+        out = st
+        if is_load or is_store:
+            mo = off_re.search(args)
+            if mo:
+                v = int_imm(mo.group(2))
+                if MARKER_BASE <= v <= MARKER_BASE + 8 * 0xFF \
+                        and (v - MARKER_BASE) % 8 == 0:
+                    found.add((v - MARKER_BASE) // 8)
+                bn = regnum(mo.group(1))
+                for f in st:
+                    if f[0] == "split" and f[1] == bn \
+                            and v % 8 == 0 and v <= 8 * 0xFF:
+                        found.add(v // 8)
+            mu = use.search(args)
+            if mu:
+                bn = regnum(mu.group(1))
+                new = set()
+                for f in st:
+                    if f[0] == "pre":
+                        # a write to this base after materialization
+                        # and before the binding access kills only
+                        # the matching unbound idx facts
+                        if f[3] == bn:
+                            continue
+                        new.add(f)
+                        continue
+                    if f[0] != "idx":
+                        new.add(f)
+                        continue
+                    _, rn, slot, bound = f
+                    if bound is None:
+                        if any(p[0] == "pre" and p[1] == rn
+                               and p[2] == slot and p[3] == bn
+                               for p in st):
+                            continue    # base rewritten before bind
+                        if any(p[0] == "call" for p in st) \
+                                and _caller_saved(bn) \
+                                and not any(p[0] == "val" and p[1] == bn
+                                            for p in st):
+                            continue    # first-bind base caller-saved
+                            # AFTER a call with NO post-call write to
+                            # it: the pre-call binding never existed
+                            # (test :2233 rich side). A post-call WRITE
+                            # (e.g. ldr x8,[x20]) is a NEW base fact and
+                            # must bind (P0-B ruling §3: real
+                            # _rtclock_intr's 9 slots ride post-call
+                            # loads); val facts on caller-saved regs
+                            # cannot predate the call — the call filter
+                            # kills them — so any val fact here IS a
+                            # post-call write. Without a call the plain
+                            # P3-e semantics apply unchanged.
+                        found.add(slot)
+                        new.add(("idx", rn, slot, bn))
+                    elif bound == bn:
+                        found.add(slot)
+                        new.add(f)
+                    # different base: binding dead, fact dropped
+                out = frozenset(new)
+            if is_load and writes:
+                # consume-then-write: the load fired on the OLD value,
+                # the destination write still kills afterwards
+                out = frozenset(f for f in out
+                                if f[1] != dest
+                                and not (f[0] == "idx" and f[3] == dest)
+                                and not (f[0] == "pre" and f[3] == dest))
+                out = out | {("val", dest, None)}
+        elif op in ("mov", "movz", "movk", "add", "sub"):
+            rn = regnum(args.split(",")[0].strip())
+            m = re.match(r"^[wx]\d+, #(0x[0-9a-f]+|\d+)$", args)
+            mk = re.match(r"^[wx]\d+, #(0x[0-9a-f]+|\d+), lsl #(\d+)$",
+                          args)
+            lsl = re.search(r"#15, lsl #12|#0xf, lsl #12", args)
+            v = None
+            if op == "movk":
+                # movk keeps the bits it does not overwrite; the value
+                # is provable only when the prior value is known
+                prior = _prior_val(st_in, rn)
+                if prior is not None:
+                    if mk:
+                        imm, sh = int_imm(mk.group(1)), int(mk.group(2))
+                        mask = 0xFFFF << sh
+                        v = (prior & ~mask & 0xFFFFFFFF) \
+                            | ((imm << sh) & mask)
+                    elif m:
+                        v = (prior & ~0xFFFF & 0xFFFFFFFF) \
+                            | int_imm(m.group(1))
+            elif m and op in ("mov", "movz"):
+                v = int_imm(m.group(1))
+            elif mk and op in ("mov", "movz"):
+                v = (int_imm(mk.group(1)) << int(mk.group(2))) & 0xFFFFFFFF
+            elif lsl and op == "add":
+                # registered boundary (anchor-and-hostscoped ruling
+                # §3.2): add #15,lsl#12 allows an unprovable source —
+                # consumer base identity + real-host uniqueness carry
+                # the evidence; add WITHOUT lsl is an accumulation,
+                # never a materialization
+                v = MARKER_BASE
+            if rn is not None:
+                # the materializer rewrite already killed old facts
+                # on rn above; record the exact value (None = unknown)
+                out = out | {("val", rn, v)}
+                if v is not None:
+                    if v == MARKER_BASE:
+                        out = out | {("split", rn)}
+                    elif MARKER_BASE < v <= MARKER_BASE + 8 * 0xFF \
+                            and (v - MARKER_BASE) % 8 == 0:
+                        slot = (v - MARKER_BASE) // 8
+                        out = out | {("idx", rn, slot, None)}
+                # any write to a register marks it as a rewritten
+                # base for every live unbound idx fact (pre-binding
+                # rewrite tracking; a later load of that register
+                # clears the mark via the load-dest path above)
+                out = out | {("pre", f[1], f[2], rn)
+                             for f in st
+                             if f[0] == "idx" and f[3] is None}
+        elif writes:
+            # non-materializing write (cset/mrs/orr/...): value unknown
+            out = out | {("val", dest, None)}
+            out = out | {("pre", f[1], f[2], dest)
+                         for f in st
+                         if f[0] == "idx" and f[3] is None}
+        elif op in ("bl", "blr"):
+            out = frozenset(f for f in out if _fact_survives_call(f))
+            # path-level call marker: an unbound idx binding to a
+            # caller-saved base AFTER a call never had a pre-call
+            # binding (reg -1 never matches a real write kill)
+            out = out | {("call", -1)}
+        for s in succ[i]:
+            merged = state_in.get(s, frozenset()) | out
+            if merged != state_in.get(s):
+                state_in[s] = merged
+                wl.append(s)
+    return found
 
 
 def slot_offsets(insns):
@@ -1478,74 +1952,262 @@ def slot_offsets(insns):
     objdump prints immediates in decimal, branch targets in hex.
     False positives are backstopped by the negative controls: exp-29/28/27
     whole-image scans must find none of the seven new slots.
+
+    Two input modes (measured root cause, 2026-12-11 dry-run rc1):
+      plain (op, args) pairs — synthetic streams without addresses; the
+        linear reachability/liveness model below applies unchanged.
+      rich (addr, op, args) triples — real disassembly; a linear scan
+        cannot model multi-block functions: _rtclock_intr keeps its
+        0x4D/0xC3 consumers in tail blocks AFTER the main-flow ret
+        (entered by forward cbz edges, base register rewritten only on
+        OTHER paths). Rich streams get an intra-function CFG with
+        path-local register liveness instead.
     """
-    imms = []
-    has_base = False
-    for op, args in insns:
-        for tok in IMM.findall(args):
-            v = int_imm(tok)
-            imms.append((op, v))
-            # 0xF000 as a bitmask (`and w8, w8, #0xf000`, the S_IFMT
-            # mask in mknod/workq/dk code) is NOT address materialization;
-            # only mov/add-style immediates build the marker base.
-            if v == MARKER_BASE and op in ("mov", "movz", "movk", "add", "sub"):
-                has_base = True
-        if op in ("mov", "movz", "movk", "add") \
-                and re.search(r"#15, lsl #12|#0xf, lsl #12", args):
-            has_base = True
-    found = set()
-    for op, v in imms:
-        if op in ("ldr", "str", "ldur", "stur") \
-                and MARKER_BASE <= v <= MARKER_BASE + 8 * 0xFF \
-                and (v - MARKER_BASE) % 8 == 0:
-            found.add((v - MARKER_BASE) // 8)
-        elif has_base and op in ("ldr", "str", "ldur", "stur") \
-                and v % 8 == 0 and v <= 8 * 0xFF:
-            found.add(v // 8)
-    # regidx form: mov wN, #full-offset then ldr/str [xBase, wN].
-    # Rewrite modeling (storage-audit finding 40): a later write to the
-    # SAME architectural register (wN/xN alias) invalidates the earlier
-    # materialization, so a stale slot mov followed by `mov w10, #0`
-    # never fires (P3-b/P3-c false positives). The consumer must name
-    # the materializing register itself; a renamed index register is a
-    # measured detector boundary (P3-e) kept out of this batch — the
-    # old any-index match is preserved for consumers of OTHER registers
-    # only when no rewrite intervened, matching the pre-fix positive
-    # behavior on live bindings.
+    # comment-anchor hardening (58622 ledger section 14): objdump may
+    # append an inline comment (" ; =62392") after the operand list;
+    # the $-anchored use/off_re matchers would silently drop such
+    # accesses. Truncate at the first semicolon BEFORE either model
+    # runs — dual-model synchronized at this single dispatch point.
+    # Real corpus impact measured zero (the only comment line in all
+    # four images is a cmp immediate, not a mem op); behavior-
+    # preserving hardening locked by synthetic red-green twins.
+    if insns and len(insns[0]) == 3:
+        return _slot_offsets_rich(
+            [(a, op, args.split(";", 1)[0].rstrip())
+             for a, op, args in insns])
+    insns = [(op, args.split(";", 1)[0].rstrip()) for op, args in insns]
     def regnum(tok):
         m = re.match(r"^[wx](\d+)$", tok.strip())
         return int(m.group(1)) if m else None
 
+    # audit findings 40/46 + 58622 split ruling: ONE reachability and
+    # register-liveness model shared by all three codegen shapes —
+    #   * a consumer after an unconditional b/ret is unreachable and
+    #     never counts as evidence (folded included);
+    #   * bl/blr clobber caller-saved x0-x18 (index AND base alike);
+    #     x19-x28 are callee-saved and survive;
+    #   * a write to the materializing register (w/x alias) or to the
+    #     bound base register kills the binding.
+    # split: the access base must BE the materializing register and the
+    # materialization must still be live at the consumer (the old
+    # function-level has_base boolean bound nothing). regidx: the
+    # renamed-index consumer stays a documented boundary (P3-e) — it
+    # fires only while the materialization is live and no base rewrite
+    # intervened; the base binds at the materialization's own consumer.
+    def _is_load(op2):
+        return op2.startswith(("ldr", "ldur"))
+
+    def _is_store(op2):
+        return op2.startswith(("str", "stur"))
+
+    def _caller_saved(n2):
+        # x30 (lr) written by bl; sp (None) not callee-saved either
+        return n2 is None or n2 <= 18 or n2 == 30
+
+    def writes_reg(op2, args2, n2):
+        dest = args2.split(",")[0].strip()
+        return regnum(dest) == n2 and op2 not in (
+            "cmp", "cmn", "tst", "cbz", "cbnz",
+            "tbz", "tbnz", "b", "bl", "blr", "ret") \
+            and not _is_store(op2)
+
+    # zero-scale extended index: same contract as the rich model above
+    # (contract-and-zeroscale-ruling §2, dual-model synchronized)
+    use = re.compile(r"\[(sp|[wx]\d+), ([wx]\d+)"
+                     r"(?:, (?:sxtw|uxtw|sxtx|uxtx|lsl)(?: #0)?)?\]$")
+    off_re = re.compile(r"\[(sp|[wx]\d+), #(0x[0-9a-f]+|\d+)\]$")
+    found = set()
     for idx, (op, args) in enumerate(insns):
-        if op not in ("mov", "movz"):
+        # folded: full-offset immediate in the access itself; no
+        # materialization needed, but reachability still applies
+        if _is_load(op) or _is_store(op):
+            mo = off_re.search(args)
+            if mo:
+                v = int_imm(mo.group(2))
+                if MARKER_BASE <= v <= MARKER_BASE + 8 * 0xFF \
+                        and (v - MARKER_BASE) % 8 == 0:
+                    live = True
+                    for op2, _ in insns[:idx]:
+                        if op2 in ("b", "ret"):
+                            live = False   # unreachable: never evidence
+                            break
+                    if live:
+                        found.add((v - MARKER_BASE) // 8)
             continue
-        m = re.match(r"^(w\d+), #(0x[0-9a-f]+|\d+)$", args)
-        if not m:
+        # materialization events: split base (#61440 / #15, lsl #12)
+        # or regidx full offset (#61440 + 8*slot)
+        if op not in ("mov", "movz", "movk", "add", "sub"):
             continue
-        v = int_imm(m.group(2))
-        if not (MARKER_BASE <= v <= MARKER_BASE + 8 * 0xFF
-                and (v - MARKER_BASE) % 8 == 0):
+        n = regnum(args.split(",")[0].strip())
+        if n is None:
             continue
-        n = regnum(m.group(1))
-        use = re.compile(r"\[([wx]\d+), ([wx]\d+)\]$")
-        for op2, args2 in insns[idx + 1:]:
-            dest = args2.split(",")[0].strip()
-            if regnum(dest) == n and op2 not in (
-                    "cmp", "cmn", "tst", "str", "stur", "cbz", "cbnz",
-                    "tbz", "tbnz", "b", "bl", "ret"):
-                break                      # same-register rewrite: dead
-            if op2 in ("ldr", "str", "ldur", "stur"):
-                mu = use.search(args2)
-                if mu and regnum(mu.group(2)) == n:
-                    found.add((v - MARKER_BASE) // 8)
+        m = re.match(r"^[wx]\d+, #(0x[0-9a-f]+|\d+)$", args)
+        mk = re.match(r"^[wx]\d+, #(0x[0-9a-f]+|\d+), lsl #(\d+)$", args)
+        lsl = re.search(r"#15, lsl #12|#0xf, lsl #12", args)
+        if op == "movk":
+            # movk keeps unoverwritten bits; provable only with a
+            # known prior value (linear scan back to the last write)
+            prior = None
+            for op2, args2 in reversed(insns[:idx]):
+                if op2 in ("b", "ret"):
                     break
-                if mu and regnum(mu.group(2)) != n:
-                    # renamed consumer: known boundary, keep pre-fix
-                    # behavior (fires) ONLY while this materialization
-                    # is still live — the rewrite check above already
-                    # broke out if it was overwritten
-                    found.add((v - MARKER_BASE) // 8)
+                d2 = args2.split(",")[0].strip() if args2 else ""
+                if regnum(d2) != n or _is_store(op2):
+                    continue
+                m2 = re.match(r"^[wx]\d+, #(0x[0-9a-f]+|\d+)$", args2)
+                if op2 in ("mov", "movz") and m2:
+                    prior = int_imm(m2.group(1))
+                break    # any other write: value unknown
+            if prior is None:
+                continue
+            if mk:
+                imm, sh = int_imm(mk.group(1)), int(mk.group(2))
+                mask = 0xFFFF << sh
+                v = (prior & ~mask & 0xFFFFFFFF) | ((imm << sh) & mask)
+            elif m:
+                v = (prior & ~0xFFFF & 0xFFFFFFFF) | int_imm(m.group(1))
+            else:
+                continue
+        elif m and op in ("mov", "movz"):
+            v = int_imm(m.group(1))
+        elif mk and op in ("mov", "movz"):
+            v = (int_imm(mk.group(1)) << int(mk.group(2))) & 0xFFFFFFFF
+        elif lsl and op == "add":
+            # registered boundary: add #15,lsl#12 allows an unprovable
+            # source (ruling §3.2); add WITHOUT lsl is an accumulation
+            v = MARKER_BASE
+        else:
+            continue
+        is_split = (v == MARKER_BASE)
+        is_regidx = (MARKER_BASE < v <= MARKER_BASE + 8 * 0xFF
+                     and (v - MARKER_BASE) % 8 == 0)
+        if not (is_split or is_regidx):
+            continue
+        # materialization reachability (58622 corrected v3-v4 ruling):
+        # a materializer after an unconditional b/ret with no way back
+        # is dead code — same prefix rule the folded branch applies.
+        # Plain streams only; rich streams use CFG reachability above.
+        if any(op2 == "ret" or (op2 == "b" and not args2.startswith("."))
+               for op2, args2 in insns[:idx]):
+            continue
+        # regidx base binding: the base register is named by the FIRST
+        # regidx access after the materialization (bound BEFORE the
+        # consumer fires, so a rewrite between binding and consumer
+        # kills the evidence); for split the base IS the materializer.
+        base_n, base_bound = (n, True) if is_split else (None, False)
+        bind_pos = idx if is_split else None
+        if not is_split:
+            for j in range(idx + 1, len(insns)):
+                op2, args2 = insns[j]
+                if op2 in ("b", "ret"):
                     break
+                if op2 in ("bl", "blr"):
+                    # the base named after the call is a NEW value; the
+                    # pre-call binding never existed — keep scanning
+                    continue
+                mu0 = use.search(args2)
+                if mu0 and (_is_load(op2) or _is_store(op2)):
+                    base_n, base_bound = regnum(mu0.group(1)), True
+                    bind_pos = j
+                    # a binding-access LOAD also writes its destination:
+                    # ldr x8,[x20] both names AND rebuilds x8 — that
+                    # post-materialization load write clears any
+                    # rewrite mark (v9 minrepro B, rich val-fact twin)
+                    break
+            if base_bound:
+                # Unified-contract bind decision (58622 v9-ruling §5,
+                # plain twin of the rich pre/call/val facts): scan the
+                # FULL prefix up to the binding access.
+                #  - a non-load write to the base AFTER the
+                #    materialization marks it rewritten
+                #    (PRECONSUMER_BASE_REWRITE); a later LOAD into the
+                #    base clears the mark: its address (e.g. [x20])
+                #    consumes neither idx nor old base, so the load is
+                #    a visible-write REBUILD, not consume-then-write
+                #    (write-then-load twin, rich lock :3058).
+                #  - ANY call in the prefix (including BEFORE the
+                #    materializer — the old consumer loop only saw
+                #    post-materialization calls) requires a visible
+                #    write to a caller-saved base AFTER the last call;
+                #    without one the base is callee-clobbered residue
+                #    (rich :3164 lock; real impact: zero fired sites).
+                last_call = None
+                for k in range(bind_pos):
+                    if insns[k][0] in ("bl", "blr"):
+                        last_call = k
+                killed = False
+                post_write = False
+                for k in range(bind_pos):
+                    o2, a2 = insns[k]
+                    if not writes_reg(o2, a2, base_n):
+                        continue
+                    if _is_load(o2):
+                        if k > idx:
+                            killed = False   # load rebuild clears mark
+                    elif k > idx:
+                        killed = True        # rewrite before bind
+                    if last_call is not None and k > last_call:
+                        post_write = True
+                if killed or (last_call is not None
+                              and _caller_saved(base_n)
+                              and not post_write):
+                    continue
+        for j in range(idx + 1, len(insns)):
+            op2, args2 = insns[j]
+            if op2 in ("b", "ret"):
+                break                      # unreachable beyond transfer
+            if op2 in ("bl", "blr"):
+                if _caller_saved(n):
+                    break                  # caller-saved materializer dead
+                if base_bound and _caller_saved(base_n) \
+                        and j > bind_pos:
+                    break                  # caller-saved base clobbered
+                    # (pre-bind calls were judged by the bind decision)
+                continue
+            # a LOAD consumes the OLD base/index first and writes its
+            # destination afterwards (ldrb w10,[x8,w10] still fires);
+            # other writes kill before the access
+            load2 = _is_load(op2)
+            if not load2 and writes_reg(op2, args2, n):
+                break                      # materializer rewritten: dead
+            if not load2 and base_bound and writes_reg(op2, args2, base_n) \
+                    and j > bind_pos:
+                break                      # base rewritten: binding dead
+            if is_split:
+                mo = off_re.search(args2)
+                if (_is_load(op2) or _is_store(op2)) and mo \
+                        and regnum(mo.group(1)) == n:
+                    v2 = int_imm(mo.group(2))
+                    if v2 % 8 == 0 and v2 <= 8 * 0xFF:
+                        found.add(v2 // 8)
+                    # consume-then-write: a load into the base itself
+                    # kills the binding; otherwise keep scanning —
+                    # one live base feeds EVERY consumer (16:15 #3)
+                    if _is_load(op2) and writes_reg(op2, args2, n):
+                        break
+                continue
+            # regidx: P3-e renamed-index boundary fires only while the
+            # materialization and the bound base are both live
+            mu = use.search(args2)
+            if (_is_load(op2) or _is_store(op2)) and mu:
+                if base_bound and regnum(mu.group(1)) != base_n:
+                    break                  # different base: binding dead
+                found.add((v - MARKER_BASE) // 8)
+                break
+            if load2 and (writes_reg(op2, args2, n)
+                          or (base_bound
+                              and writes_reg(op2, args2, base_n))):
+                # consume-then-write kills ONLY when the load's ADDRESS
+                # reads the register it overwrites (ldr w10,[x8,w10],
+                # ldr x8,[x8,#8]). ldr x8,[x20] consumes neither idx
+                # nor base: it is a visible-write REBUILD under the
+                # unified contract — binding stays live (v9 minrepro B,
+                # rich val-fact twin; was an unconditional kill)
+                dest2 = regnum(args2.split(",")[0].strip())
+                addr2 = args2.split(",", 1)[1] if "," in args2 else ""
+                if any(regnum(t) == dest2
+                       for t in re.findall(r"\b[wx]\d+\b", addr2)):
+                    break                  # old value consumed: dead
     return found
 
 
@@ -1563,13 +2225,19 @@ def cntvct_hosts(funcs):
 
 
 def atomic_write_text(path, text):
-    """Write via same-directory tmp + os.replace (storage-audit finding
-    42): a failed or interrupted write never leaves a truncated file at
-    the final path."""
+    """Write via same-directory UNIQUE tmp + os.replace (storage-audit
+    finding 42: no truncated final file; audit finding 48: a fixed .tmp
+    name let two concurrent writers collide — one crashed on a missing
+    tmp the other had already renamed away, or silently published the
+    other's bytes. mkstemp gives each writer its own name; failure
+    cleanup removes only that writer's own tmp)."""
     path = Path(path)
-    tmp = path.with_name(path.name + ".tmp")
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
+                                    prefix=path.name + ".", suffix=".tmp")
+    tmp = Path(tmp_name)
     try:
-        tmp.write_text(text)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(text)
         os.replace(tmp, path)
     finally:
         if tmp.exists():
@@ -1578,9 +2246,13 @@ def atomic_write_text(path, text):
 
 def disassemble(macho, out_path):
     out_path = Path(out_path)
-    tmp = out_path.with_name(out_path.name + ".tmp")
+    # audit finding 48: unique same-directory tmp, own-file cleanup only
+    fd, tmp_name = tempfile.mkstemp(dir=str(out_path.parent),
+                                    prefix=out_path.name + ".",
+                                    suffix=".tmp")
+    tmp = Path(tmp_name)
     try:
-        with open(tmp, "w") as fh:
+        with os.fdopen(fd, "w") as fh:
             p = subprocess.run(["xcrun", "objdump", "-d", str(macho)],
                                stdout=fh, stderr=subprocess.PIPE, text=True)
         if p.returncode != 0:
@@ -1592,12 +2264,20 @@ def disassemble(macho, out_path):
 
 
 def identity_lines(gate_sha, macho_sha, cand_sha, base_sha, negative_shas,
-                   order38_sha, base_macho_sha=None):
+                   order38_sha, base_macho_sha=None, patch_shas=None):
     """Identity header for the success report (storage-audit finding
     41): every artifact the verdict depends on is named by its measured
     sha256, so a report can never be silently re-anchored to different
     bytes. base_macho_sha (58622 b4 adjudication C) names the baseline
-    macho whenever island rows were proven against it."""
+    macho whenever island rows were proven against it. patch_shas
+    (audit finding 47) binds the four remaining judgment-input patches
+    (gic-v1 / sgi / order33 / order35): without them a report could be
+    reproduced against drifted patch bytes. Required: 12 lines without
+    base macho, 13 with."""
+    assert patch_shas is not None, \
+        "identity header must bind gicv1/sgi/order33/order35 patch shas"
+    for name in ("gicv1", "sgi", "order33", "order35"):
+        assert name in patch_shas, "identity header missing patch %s" % name
     lines = [
         "IDENTITY gate gen_linked_gate_30b.py sha256=%s" % gate_sha,
         "IDENTITY candidate macho sha256=%s" % macho_sha,
@@ -1611,6 +2291,8 @@ def identity_lines(gate_sha, macho_sha, cand_sha, base_sha, negative_shas,
         lines.append("IDENTITY %s negative disasm sha256=%s"
                      % (name, negative_shas[name]))
     lines.append("IDENTITY order38 patch sha256=%s" % order38_sha)
+    for name in ("gicv1", "sgi", "order33", "order35"):
+        lines.append("IDENTITY %s patch sha256=%s" % (name, patch_shas[name]))
     return lines
 
 
@@ -1623,45 +2305,46 @@ def negative_sites(funcs, name, lines):
         # 0xfffffff00765a14c is followed by `b` to the poll loop head).
         if find_contiguous(funcs.get(sym, []), expect) is None:
             rejected.append(site)
-    assert len(rejected) == len(SITES), \
+    # fired==pinned, explicit (v6v7-ruling §4.2): the set of sites that
+    # PASSED (fired) must equal the registered empty pin — a bare
+    # count assertion would tolerate a swapped pin set silently
+    passed = frozenset(s for s, _, _ in SITES if s not in rejected)
+    assert passed == NEGATIVE_SITES_PASS_PINNED, \
         "NEGATIVE %s: only %d/%d sites rejected; passed: %s" % (
-            name, len(rejected), len(SITES),
-            [s for s, _, _ in SITES if s not in rejected])
+            name, len(rejected), len(SITES), sorted(passed))
     lines.append("NEGATIVE %s-kernel: REJECTED_AS_EXPECTED %d/%d fix-sites "
                  "absent (truncation reproduced)" % (name, len(rejected), len(SITES)))
 
 
-# Measured false-positive hosts for the four low slots (identical in
-# exp-29 and the exp-30 baseline; exp-28/27 carry none): folded
-# struct-offset code whose immediates collide with marker offsets.
-SLOT_FALSE_POSITIVE_HOSTS = {
-    0xBC: frozenset({"_dkioctl"}),
-    0xBD: frozenset({"_dkioctl"}),
-    0x26: frozenset({"_dkioctl", "_dtrace_decode_arm"}),
-    0x25: frozenset({"_dkioctl"}),
-}
-
-
+# SLOT_FALSE_POSITIVE_HOSTS exemption RETIRED (ruling case 1 condition 2,
+# anchor-and-hostscoped-ruling.md section 2, 2026-12-11 16:30).  The old
+# table exempted _dkioctl/_dtrace_decode_arm for the four low slots on
+# exp-29; that exemption only ever fired on the old linear model's split
+# false positives.  Re-measured 2026-12-11 17:02 with the dual-dialect
+# parser fixed (exp-28/27 previously parsed to ZERO functions, which made
+# every absence assertion vacuously pass): exp-29 26862 functions, exp-28
+# 26872, exp-27 26872, all three disasm sha matching their pins, rich
+# model yields ZERO low-slot hosts in all three images.  With nothing to
+# exempt, keeping the table would be silent dead weight (fired==pinned
+# discipline); the four low slots join the image-wide strict set.
 def negative_slots(funcs, lines):
     """exp-29/28/27 predate order 35 AND order 38: the seven inherited
-    slots and the twelve candidate-only 30b slots must be absent
-    IMAGE-WIDE; the four low slots may appear ONLY at the measured
-    false-positive hosts (host-scoped absence elsewhere)."""
+    slots, the twelve candidate-only 30b slots AND the four low slots
+    must all be absent IMAGE-WIDE under the rich model."""
+    assert funcs, "negative image parsed to zero functions"
     leaked = []
-    strict = INHERITED_SLOTS + CAND_ONLY_SLOTS
+    strict = INHERITED_SLOTS + CAND_ONLY_SLOTS + HOST_SCOPED_SLOTS
     for sym, insns in funcs.items():
         found = slot_offsets(insns)
         for slot in found:
             if slot in strict:
                 leaked.append((slot, sym))
-            elif slot in HOST_SCOPED_SLOTS \
-                    and sym not in SLOT_FALSE_POSITIVE_HOSTS[slot]:
-                leaked.append((slot, sym))
-    assert not leaked, \
+    # fired==pinned, explicit (v6v7-ruling §4.2): the leaked set IS the
+    # fired set; it must equal the registered empty pin
+    assert frozenset(leaked) == NEGATIVE_SLOTS_FIRED_PINNED, \
         "pre-exp30 image already contains instrument slots: %r" % leaked
-    lines.append("NEGATIVE pre-exp30-slots: REJECTED_AS_EXPECTED 19 slots "
-                 "image-wide absent; 4 low slots absent outside measured "
-                 "false-positive hosts")
+    lines.append("NEGATIVE pre-exp30-slots: REJECTED_AS_EXPECTED 23 slots "
+                 "image-wide absent (low-slot host exemption retired)")
 
 
 # gic-v1 lines 155/194/753 keep semicolons BY DESIGN: order 33
@@ -1671,6 +2354,14 @@ def negative_slots(funcs, lines):
 # the assertions below fail instead of silently whitelisting residue.
 ORDER33 = "patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch"
 ORDER33_SHA = "823d39cbea6735a3901b78d48566e6c0a22b058325f9681da8be8c1e91f20a43"
+# audit finding 47: the two residue-scanned patches are judgment inputs
+# and must be sha-pinned with the same discipline as order 33 — swapping
+# either patch's content must fail the entry assertion, not silently
+# re-run the scan against different bytes.
+GICV1_PATCH = "patches/xnu/native-y35a-armcpu-gic-v1.patch"
+GICV1_PATCH_SHA = "65be074ef72c650c0ff62755b7314249df64ea26ec8c3337f8bf7ce74db0a69b"
+SGI_PATCH = "patches/arm-driver-4903/0004-armcpu-sgi-probe-constraints.patch"
+SGI_PATCH_SHA = "0896df12ba768d67fc45baed73eb2c0bbe7664bdca5ca8b70dcbe011dbe64de8"
 GICV1_DELEGATED = {
     (155, "isb; mrs %0, cntvct_el0"),
     (194, "dsb sy; isb"),
@@ -1689,9 +2380,12 @@ def semicolon_residue(lines):
             "order-33 no longer removes delegated statement: %r" % tmpl
     lines.append("POSITIVE order33-delegation %s: OK (sha pinned, three "
                  "delegated statements removed in '-' hunks)" % ORDER33)
-    for patch in ("patches/xnu/native-y35a-armcpu-gic-v1.patch",
-                  "patches/arm-driver-4903/0004-armcpu-sgi-probe-constraints.patch"):
-        text = (WORKTREE / patch).read_text()
+    for patch, pinned in ((GICV1_PATCH, GICV1_PATCH_SHA),
+                          (SGI_PATCH, SGI_PATCH_SHA)):
+        raw = (WORKTREE / patch).read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == pinned, \
+            "patch sha drift: %s" % patch
+        text = raw.decode()
         bad = []
         for i, line in enumerate(text.splitlines(), 1):
             if not line.startswith("+"):
@@ -1711,8 +2405,10 @@ def selftest():
                        ("exp27", EXP27_DISASM)):
         check_negative_sha(name, path)
         funcs = parse_functions(path)
+        neg_rich = parse_rich(path)
+        check_parse_pins(name, neg_rich, lines)
         negative_sites(funcs, name, lines)
-        negative_slots(funcs, lines)
+        negative_slots(neg_rich, lines)
     semicolon_residue(lines)
     check_baseline_sha(EXP30_DISASM)
     lines.append("SELFTEST exp30-baseline-sha: OK (%s pinned)"
@@ -1760,6 +2456,11 @@ def main():
     check_baseline_sha(EXP30_DISASM)
     cand_rich = parse_rich(cand_disasm)
     base_rich = parse_rich(EXP30_DISASM)
+    # three-layer parse hard gate, candidate side (the baseline disasm
+    # is already byte-pinned by EXP30_DISASM_SHA256; its parse counts
+    # follow from those bytes and need no second pin)
+    parse_pin_lines = []
+    check_parse_pins("candidate", cand_rich, parse_pin_lines)
     cand = plain(cand_rich)
     base = plain(base_rich)
     cand_img = Image(cand_rich)
@@ -1781,13 +2482,19 @@ def main():
             lines.append("POSITIVE fix-site %s (%s): OK (contiguous at "
                          "insn %d)" % (site, label, start))
 
+    lines.extend(parse_pin_lines)
+
     # NEGATIVE: exp-29 / exp-28 / exp-27 reject every site and every slot
     for name, path in (("exp29", EXP29_DISASM), ("exp28", EXP28_DISASM),
                        ("exp27", EXP27_DISASM)):
         check_negative_sha(name, path)
         neg = parse_functions(path)
+        neg_rich = parse_rich(path)
+        check_parse_pins(name, neg_rich, lines)
         negative_sites(neg, name, lines)
-        negative_slots(neg, lines)
+        # rich CFG scan: absence claims must hold under the STRONGER
+        # reachability model too (tail blocks included)
+        negative_slots(neg_rich, lines)
 
     # Slot evidence: measured per-slot directions (seven inherited both
     # sides; twelve candidate-only image-wide; four host-scoped with
@@ -1810,9 +2517,9 @@ def main():
     a2_host = ENABLE_GIC
     assert a2_host in cand and a2_host in base, \
         "0xA2 host missing: %s" % a2_host
-    assert 0xA2 in slot_offsets(cand[a2_host]), \
+    assert 0xA2 in slot_offsets(cand_rich[a2_host]), \
         "0xA2 absent in candidate %s" % a2_host
-    assert 0xA2 in slot_offsets(base[a2_host]), \
+    assert 0xA2 in slot_offsets(base_rich[a2_host]), \
         "0xA2 absent in baseline %s" % a2_host
     lines.append("POSITIVE host-reachability 0xA2: present both sides "
                  "in %s (0x61/0x63 exemption precondition)" % a2_host)
@@ -1866,7 +2573,8 @@ def main():
                 for k, cls, ev in raw_diff_benign(
                         sym, base_bytes[sym], cand_bytes[sym],
                         nb, nc, mb, mc,
-                        base_img, cand_img, base_bytes, cand_bytes):
+                        base_img, cand_img, base_bytes, cand_bytes,
+                        read_b=read_b, read_c=read_c):
                     if cls == "b2":
                         misdecode_fired.add(ev)
                 raw_equal.append(sym)
@@ -1954,9 +2662,19 @@ def main():
     base_sha = hashlib.sha256(EXP30_DISASM.read_bytes()).hexdigest()
     order38_sha = hashlib.sha256(
         (WORKTREE / ORDER38).read_bytes()).hexdigest()
-    header = identity_lines(gate_sha, macho_sha, cand_sha, base_sha,
-                            dict(NEGATIVE_DISASM_SHA256), order38_sha,
-                            base_macho_sha=base_macho_sha)
+    header = identity_lines(
+        gate_sha, macho_sha, cand_sha, base_sha,
+        dict(NEGATIVE_DISASM_SHA256), order38_sha,
+        base_macho_sha=base_macho_sha,
+        patch_shas={
+            "gicv1": hashlib.sha256(
+                (WORKTREE / GICV1_PATCH).read_bytes()).hexdigest(),
+            "sgi": hashlib.sha256(
+                (WORKTREE / SGI_PATCH).read_bytes()).hexdigest(),
+            "order33": hashlib.sha256(
+                (WORKTREE / ORDER33).read_bytes()).hexdigest(),
+            "order35": hashlib.sha256(
+                (WORKTREE / ORDER35).read_bytes()).hexdigest()})
     report = "\n".join(header + lines) + "\n"
     atomic_write_text(out, report)
     print(report, end="")

@@ -262,8 +262,12 @@ def _evidence_funcs():
         "_ClearIdlePop": _folded(0x6B),
         "_timer_intr": [],
         "_timer_resync_deadlines": [],
-        "_dkioctl": _folded(0xBC, 0xBD, 0x26, 0x25),
-        "_dtrace_decode_arm": _folded(0x26),
+        # ruling case one (2026-12-11 16:30): under the rich model the
+        # pinned baseline's two folded hosts yield ZERO low slots (the
+        # old presence was linear-model split false positives); baseline
+        # identity is carried by EXP30_DISASM_SHA256, not by presence
+        "_dkioctl": [],
+        "_dtrace_decode_arm": [],
         "__ZN6ArmCpu15initDistributorEv": _folded(0x61),
         "__ZN6ArmCpu9interruptEv": _folded(0x62),
         "__ZN6ArmCpu9signalCPUEP5IOCPU": _folded(0x63),
@@ -313,7 +317,9 @@ def test_slot_evidence_cand_only_leaked_into_baseline_fails():
     base["_some_other_fn"] = _folded(0x4D)
     try:
         mod.slot_evidence_check(cand, base)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "leaked into baseline image" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("candidate-only slot present in baseline passed")
@@ -325,7 +331,9 @@ def test_slot_evidence_cand_only_missing_in_candidate_fails():
                                     0xBE, 0xBF, 0xC1, 0xC3, 0x25)
     try:
         mod.slot_evidence_check(cand, base)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "absent in candidate" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("candidate missing 0xC4 passed")
@@ -336,7 +344,9 @@ def test_slot_evidence_host_scoped_baseline_host_presence_fails():
     base["_timer_intr"] = _folded(0xBC)
     try:
         mod.slot_evidence_check(cand, base)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "already at baseline host" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("baseline designated host carrying 0xBC passed")
@@ -349,27 +359,34 @@ def test_slot_evidence_host_scoped_candidate_host_missing_fails():
     cand["_timer_intr"] = _folded(0xBD)
     try:
         mod.slot_evidence_check(cand, base)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "absent at candidate host" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("candidate host without 0xBC passed on "
                              "image-wide presence alone")
 
 
-def test_slot_evidence_host_scoped_baseline_image_presence_required():
-    # measured fact: the four low slots ARE in the baseline image via
-    # folded struct-offset false positives; a baseline without them is
-    # not the pinned exp-30 artifact and must fail the evidence check
+def test_slot_evidence_host_scoped_baseline_presence_now_rejected():
+    # ruling case one (anchor-and-hostscoped-ruling.md §2, 2026-12-11
+    # 16:30): the old "measured false-positive presence = artifact
+    # fingerprint" assertion is RETIRED.  Under the rich model the four
+    # low slots must be ABSENT from the baseline; real low-slot presence
+    # in the baseline is a regression and must fail the evidence check.
+    # Dual anchor: presence rejects (this test), absence passes
+    # (test_slot_evidence_baseline_low_slot_absence_now_passes).
     cand, base = _evidence_funcs()
     base["_dkioctl"] = _folded(0x25)
     base["_dtrace_decode_arm"] = []
     try:
         mod.slot_evidence_check(cand, base)
-    except AssertionError:
-        pass
+    except AssertionError as e:
+        assert "host-scoped slot" in str(e)
+        assert "retired false-positive fingerprint" in str(e)
     else:
-        raise AssertionError("baseline without measured 0xBC/0xBD/0x26 "
-                             "false-positive presence passed")
+        raise AssertionError("baseline with real low-slot presence passed "
+                             "after fingerprint retirement")
 
 
 def test_slot_evidence_absent_slot_present_either_side_fails():
@@ -377,16 +394,18 @@ def test_slot_evidence_absent_slot_present_either_side_fails():
     cand["_rtclock_intr"] = cand["_rtclock_intr"] + _folded(0xC0)
     try:
         mod.slot_evidence_check(cand, base)
-    except AssertionError:
-        pass
+    except AssertionError as _e:
+        assert "unused slot 0xC0 present in candidate" in str(_e), \
+            "unexpected rejection message: %s" % _e
     else:
         raise AssertionError("0xC0 in candidate passed")
     cand, base = _evidence_funcs()
     base["_dkioctl"] = base["_dkioctl"] + _folded(0xC0)
     try:
         mod.slot_evidence_check(cand, base)
-    except AssertionError:
-        pass
+    except AssertionError as _e:
+        assert "unused slot 0xC0 present in baseline" in str(_e), \
+            "unexpected rejection message: %s" % _e
     else:
         raise AssertionError("0xC0 in baseline passed")
 
@@ -396,7 +415,9 @@ def test_slot_evidence_inherited_slot_missing_either_side_fails():
     base["__ZN6ArmCpu9interruptEv"] = []
     try:
         mod.slot_evidence_check(cand, base)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "absent in exp-30 baseline" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("baseline missing inherited 0x62 passed")
@@ -404,43 +425,38 @@ def test_slot_evidence_inherited_slot_missing_either_side_fails():
     cand["__ZN6ArmCpu17enableCPUTimeBaseEb"] = []
     try:
         mod.slot_evidence_check(cand, base)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "absent in candidate" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("candidate missing inherited 0x64 passed")
 
 
-def test_negative_slots_allows_measured_false_positive_hosts_only():
-    # measured: exp-29 carries the SAME folded struct-offset false
-    # positives (0xBC/0xBD/0x25 in _dkioctl, 0x26 also in
-    # _dtrace_decode_arm); exp-28/27 carry none. The negative check
-    # must allow exactly those hosts for the four low slots and
-    # reject them anywhere else, while the other 19 slots stay
-    # image-wide-absent.
-    # negative_slots takes PLAIN streams (parse_functions contract)
-    as_plain = lambda tab: {s: [(op, args) for _, op, args in ins]
-                            for s, ins in tab.items()}
-    neg = {"_dkioctl": _folded(0xBC, 0xBD, 0x26, 0x25),
-           "_dtrace_decode_arm": _folded(0x26)}
+def test_negative_slots_strict_23_image_wide_with_clean_green_control():
+    # ruling case one condition 2: exemption retired, all 23 slots
+    # (19 strict + 4 low) are image-wide-absent in exp-29/28/27 under
+    # the rich model (re-measured 2026-12-11 17:02, fixed parser:
+    # 26862/26872/26872 functions, zero low-slot hosts).
+    # Green control: a clean negative image passes. Red anchors: low
+    # slot at a former exemption host, low slot elsewhere, inherited
+    # slot leak — all must reject with the leak message.
+    clean = {"_dkioctl": [], "_dtrace_decode_arm": []}
     lines = []
-    mod.negative_slots(as_plain(neg), lines)   # measured shape passes
-    neg2 = dict(neg)
-    neg2["_timer_intr"] = _folded(0xBC)   # real instrument leak
-    try:
-        mod.negative_slots(as_plain(neg2), lines)
-    except AssertionError:
-        pass
-    else:
-        raise AssertionError("negative image with 0xBC outside "
-                             "false-positive hosts passed")
-    neg3 = dict(neg)
-    neg3["_rtclock_intr"] = _folded(0x69)   # inherited slot leak
-    try:
-        mod.negative_slots(as_plain(neg3), lines)
-    except AssertionError:
-        pass
-    else:
-        raise AssertionError("negative image with inherited 0x69 passed")
+    mod.negative_slots(clean, lines)
+    assert any("23 slots" in ln for ln in lines)
+    for host, slot in (("_dkioctl", 0xBC),          # former exempt host
+                       ("_timer_intr", 0xBC),       # never exempt
+                       ("_rtclock_intr", 0x69)):    # inherited leak
+        neg = dict(clean)
+        neg[host] = _folded(slot)
+        try:
+            mod.negative_slots(neg, [])
+        except AssertionError as e:
+            assert "already contains instrument slots" in str(e)
+        else:
+            raise AssertionError("negative image with slot 0x%02X at %s "
+                                 "passed" % (slot, host))
 
 
 # ---------------------------------------------------------------------------
@@ -489,7 +505,9 @@ def test_dec_hosts_missing_bucket_in_candidate_fails():
     cand, base = _dec_funcs(with_buckets=False)
     try:
         mod.dec_host_check(cand, base)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "lacks bucket" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("candidate DEC host without buckets passed")
@@ -500,7 +518,9 @@ def test_dec_hosts_bucket_leaked_into_baseline_fails():
     base["_setPop"] = _slot_stream(0x6B, 0x83)
     try:
         mod.dec_host_check(cand, base)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "already has bucket" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("baseline DEC host with 0x83 passed")
@@ -511,7 +531,9 @@ def test_dec_hosts_inherited_6b_missing_fails():
     base["_setPop"] = _slot_stream()
     try:
         mod.dec_host_check(cand, base)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "lacks inherited 0x6B in base" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("baseline DEC host without inherited 0x6B passed")
@@ -519,7 +541,9 @@ def test_dec_hosts_inherited_6b_missing_fails():
     cand["_SetIdlePop"] = _slot_stream(0x83, 0x84, 0x85)
     try:
         mod.dec_host_check(cand, base)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "lacks inherited 0x6B in cand" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("candidate DEC host without inherited 0x6B passed")
@@ -532,7 +556,9 @@ def test_dec_clearidlepop_delegation_must_target_setpop():
     cand["_ClearIdlePop"] = [(0x4000, "ret", "")]
     try:
         mod.dec_host_check(cand, base)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "delegation evidence missing" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("ClearIdlePop stub without delegation passed")
@@ -690,7 +716,9 @@ def test_main_rejects_output_path_that_would_overwrite_baseline():
     try:
         try:
             mod.main()
-        except AssertionError:
+        except AssertionError as _e:
+            assert "output path would overwrite the pinned exp-30 baseline disasm" in str(_e), \
+                "unexpected rejection message: %s" % _e
             assert not calls, "disassemble ran before the path guard"
         else:
             raise AssertionError("baseline-overwriting output path passed")
@@ -714,7 +742,9 @@ def test_check_negative_sha_rejects_drift_and_missing(tmp_path):
     fake.write_bytes(b"drifted bytes")
     try:
         mod.check_negative_sha("exp29", fake)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "negative disasm sha drift" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("drifted negative disasm passed sha pin")
@@ -858,7 +888,9 @@ def test_raw_diff_rejects_shifted_external_adr():
     rc = _raw_stream(start_c, [("adr", "x8, #2048", word), ("ret", "", 0xD65F03C0)])
     try:
         _classify("_victim", rb, rc)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("shifted external adr referent passed raw path")
@@ -903,11 +935,26 @@ def test_raw_diff_accepts_self_pool_adr_shift():
         return front + tail
     rb = _with_pool_hole(rb, start_b)
     rc = _with_pool_hole(rc, start_c)
-    classes = _classify("_self_pool", rb, rc)
+    # audit-45: interior pool content compared over both machos; the
+    # hole spans [start+0x180, start+0x240), identical bytes both sides
+    def mkread(start):
+        tab = {start + 0x180 + 4 * i: (0x11111111).to_bytes(4, "little")
+               for i in range(0x30)}
+        return lambda a: tab.get(a)
+    ib = mod.Image({"_self_pool": _rich_from_raw(rb)})
+    ic = mod.Image({"_self_pool": _rich_from_raw(rc)})
+    nb, mb = _norm_meta(_rich_from_raw(rb), ib)
+    nc, mc = _norm_meta(_rich_from_raw(rc), ic)
+    classes = mod.raw_diff_benign("_self_pool", rb, rc, nb, nc, mb, mc,
+                                  ib, ic, read_b=mkread(start_b),
+                                  read_c=mkread(start_c))
     assert classes and all(c[1] == "b1" for c in classes)
 
 
-def _trailing_pool_case(pool_words=1, next_gap=0x10, next_sym="_ovbcopy"):
+def _trailing_pool_case(pool_words=1, next_gap=0x10, next_sym="_ovbcopy",
+                        pool_word_b=0x11111111, pool_word_c=0x11111111,
+                        readers=True, tail_word_b=0xAAAAAAAA,
+                        tail_word_c=0xAAAAAAAA):
     # measured _lz4_encode_2gb shape: the self literal pool sits AFTER
     # the function's last decoded instruction (objdump prints no pool
     # rows), target == last insn + 4 * pool_words. The next symbol's
@@ -933,9 +980,30 @@ def _trailing_pool_case(pool_words=1, next_gap=0x10, next_sym="_ovbcopy"):
     nb, mb = _norm_meta(_rich_from_raw(rb), ib)
     nc, mc = _norm_meta(_rich_from_raw(rc), ic)
     assert nb != nc, "construction must produce a normalized difference"
+    # audit-45: pool CONTENT readers over both machos (synthetic word
+    # tables); the pool bytes themselves are not part of either disasm
+    # stream (objdump prints no pool rows)
+    def mkread(start, word, tail_word):
+        # full hole coverage up to the next symbol: pool_words carry the
+        # pool content, the remaining padding is filler (identical on
+        # both sides by default; the 3-byte-pool tail test makes the
+        # OUT-OF-INTERVAL byte differ — it must never participate)
+        hi = start + 4 * n_body + 4 * pool_words + next_gap
+        tab = {}
+        a = start + disp
+        i = 0
+        while a < hi:
+            tab[a] = (word if i < pool_words else tail_word) \
+                .to_bytes(4, "little")
+            a += 4
+            i += 1
+        return lambda addr: tab.get(addr)
+    read_b = mkread(start_b, pool_word_b, tail_word_b) if readers else None
+    read_c = mkread(start_c, pool_word_c, tail_word_c) if readers else None
     return mod.raw_diff_benign("_trailing_pool", rb, rc, nb, nc, mb, mc,
                                ib, ic, {"_trailing_pool": rb},
-                               {"_trailing_pool": rc})
+                               {"_trailing_pool": rc},
+                               read_b=read_b, read_c=read_c)
 
 
 def test_raw_diff_accepts_trailing_self_pool():
@@ -981,7 +1049,9 @@ def test_raw_diff_rejects_target_in_next_symbol_slot():
     try:
         mod.raw_diff_benign("_victim", rb, rc, nb, nc, mb, mc,
                             ib, ic, {"_victim": rb}, {"_victim": rc})
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("target inside next symbol slot passed b1")
@@ -997,7 +1067,9 @@ def test_raw_diff_rejects_external_fixed_target_shift():
     rc = _raw_stream(start_c, [("adr", "x8, #8192", word), ("ret", "", 0xD65F03C0)])
     try:
         _classify("_external", rb, rc)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("external fixed-target shift passed raw path")
@@ -1034,7 +1106,9 @@ def test_raw_diff_rejects_pinned_key_with_wrong_target_delta():
     rc = _raw_stream(start_c, body_c)
     try:
         _classify("_lz4_decode_asm", rb, rc)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("pinned key with wrong target delta passed")
@@ -1053,7 +1127,9 @@ def test_raw_diff_rejects_unpinned_external_misdecode():
     rc = _raw_stream(start_c, body_c)
     try:
         _classify("_lz4_decode_asm", rb, rc)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("unpinned misdecode offset passed raw path")
@@ -1143,7 +1219,9 @@ def test_raw_diff_rejects_reachable_dead_word():
     rc = _fix(_raw_stream(start_c, body))
     try:
         _classify("_reachable_fill", rb, rc)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "fill word is a branch target (reachable)" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("reachable 0x90909090 word passed as dead fill")
@@ -1172,7 +1250,9 @@ def test_raw_diff_rejects_arbitrary_page_delta():
     rc = _fix(rc, 0x2000)   # printed page drifts from the raw-word page
     try:
         _classify("_page_lie", rb, rc)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "printed adrp page != raw-word page" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("adrp page delta not matching raw word passed")
@@ -1198,7 +1278,8 @@ def _bl_word(disp):
 
 
 def _outlined_case(c_run_shift=0x100, c_run_word=0xD503201F,
-                   c_lead_shift=0, inner=None):
+                   c_lead_shift=0, inner=None,
+                   b_inner_word=None, c_inner_word=None):
     # measured cold shape: caller shifts +0x100, its b targets a run of
     # a scattered _OUTLINED_FUNCTION_* block whose BASE stays put (a
     # leading run anchors the block start on both sides), so the
@@ -1233,9 +1314,11 @@ def _outlined_case(c_run_shift=0x100, c_run_word=0xD503201F,
         # kb_shift (measured shape: run +0x100, _kernel_debug +0xf4)
         idx, t_b, t_c, kb_shift = inner
         items_b[idx] = ("bl", "0x%x" % t_b,
-                        _bl_word(t_b - (run_a_b + 4 * idx)))
+                        _bl_word(t_b - (run_a_b + 4 * idx))
+                        if b_inner_word is None else b_inner_word)
         items_c[idx] = ("bl", "0x%x" % t_c,
-                        _bl_word(t_c - (run_a_c + 4 * idx)))
+                        _bl_word(t_c - (run_a_c + 4 * idx))
+                        if c_inner_word is None else c_inner_word)
         kb_b = 0xFFFFFFF007518000
         kb_c = kb_b + kb_shift
         kd_b = _raw_stream(kb_b, [("nop", "", 0xD503201F)] * 128)
@@ -1275,7 +1358,9 @@ def test_raw_diff_rejects_stationary_target_run():
     # still differ and a normalized diff row exists to classify.
     try:
         _outlined_case(c_run_shift=0, c_lead_shift=0x40)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("stationary target run passed b3")
@@ -1284,7 +1369,9 @@ def test_raw_diff_rejects_stationary_target_run():
 def test_raw_diff_rejects_differently_shifted_target_run():
     try:
         _outlined_case(c_run_shift=0x200)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("differently-shifted target run passed b3")
@@ -1295,7 +1382,9 @@ def test_raw_diff_rejects_byte_changed_target_run():
     # the branch lands on the same relative slot of DIFFERENT code
     try:
         _outlined_case(c_run_word=0xD503201F ^ 0x20)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("byte-changed target run passed b3")
@@ -1327,7 +1416,9 @@ def test_raw_diff_rejects_inner_branch_wrong_delta():
     t_b = 0xFFFFFFF007518000 + 0x78
     try:
         _outlined_case(inner=(3, t_b, t_b + 0x100, 0xF4))
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("inner branch with wrong delta passed b3")
@@ -1339,7 +1430,9 @@ def test_raw_diff_rejects_inner_branch_stationary_target():
     t_b = 0xFFFFFFF007518000 + 0x78
     try:
         _outlined_case(inner=(3, t_b, t_b + 0xF4, 0))
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("inner branch to stationary target passed b3")
@@ -1396,17 +1489,23 @@ def test_regidx_x_w_alias_binding():
 # ---------------------------------------------------------------------------
 
 def test_identity_lines_cover_all_artifacts():
-    shas = {k: ("%064x" % i) for i, k in enumerate(
-        ("gate", "macho", "cand", "base", "exp29", "exp28", "exp27", "order38"))}
+    keys = ("gate", "macho", "cand", "base", "exp29", "exp28", "exp27",
+            "order38", "gicv1", "sgi", "order33", "order35")
+    shas = {k: ("%064x" % i) for i, k in enumerate(keys)}
     lines = mod.identity_lines(shas["gate"], shas["macho"], shas["cand"],
                                shas["base"],
                                {"exp29": shas["exp29"], "exp28": shas["exp28"],
                                 "exp27": shas["exp27"]},
-                               shas["order38"])
+                               shas["order38"],
+                               patch_shas={"gicv1": shas["gicv1"],
+                                           "sgi": shas["sgi"],
+                                           "order33": shas["order33"],
+                                           "order35": shas["order35"]})
     joined = "\n".join(lines)
     for v in shas.values():
         assert v in joined
     assert all(l.startswith("IDENTITY ") for l in lines)
+    assert len(lines) == 12  # 4 + 3 negatives + order38 + four patches
 
 
 # ---------------------------------------------------------------------------
@@ -1543,7 +1642,9 @@ def test_b4_rejects_zero_delta_branch_row():
     # b4 (adjudication A, fail-closed)
     try:
         _b4_case(run_shift=0, lead_shift=0x40)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "zero-delta branch row (fail-closed)" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("d==0 branch row passed b4")
@@ -1554,7 +1655,9 @@ def test_b4_rejects_branch_not_matching_run_relocation():
     # referent change; no island readers either -> fail-closed
     try:
         _b4_case(bl_extra=0x40)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unproven branch change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("wrong-delta branch passed b4")
@@ -1572,7 +1675,9 @@ def test_b4_rejects_nonbranch_differing_row():
     # addresses; b4 covers branch rows only
     try:
         _b4_case(add_imm_c=20)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "not a decoded branch row" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("non-branch differing row passed b4")
@@ -1715,7 +1820,9 @@ def test_b3_rejects_inner_branch_to_stationary_kd():
     try:
         mod.raw_diff_benign("_victim", rb, rc, nb, nc, mb, mc,
                             ib, ic, bytes_b, bytes_c)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("inner branch to stationary _kd passed b3")
@@ -1786,7 +1893,9 @@ def test_island_fail_closed_without_baseline_reader():
     wc = _island_adrp_pair(ISLAND_TC, ISLAND_DATA) + [0xD65F03C0]
     try:
         _island_env(wb, wc, with_readers=False)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unproven branch change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("island row passed without macho readers")
@@ -1801,7 +1910,9 @@ def test_island_closure_catches_word_past_first_transfer():
     wc = [_b_word(0x10), 0xE7FFDEFE, 0, 0, 0xD503201F ^ 0x20, 0xD65F03C0]
     try:
         _island_env(wb, wc)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unproven branch change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("mutated reachable word past first transfer "
@@ -1828,7 +1939,9 @@ def test_island_rejects_identical_adrp_with_changed_referent(monkeypatch):
     wc = [w, 0x91004108, 0xD65F03C0]
     try:
         _island_env(wb, wc)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unproven referent" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("identical adrp with drifted referent "
@@ -1862,7 +1975,9 @@ def test_island_bl_does_not_terminate_walk():
     wc = [_bl_word(fixed - ISLAND_TC), 0xD503201F ^ 0x20, 0xD65F03C0]
     try:
         _island_env(wb, wc)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unproven branch change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("mutated word after island bl passed "
@@ -1879,7 +1994,9 @@ def test_island_plain_entry_word_flip_is_red():
     wc = [sub_sp ^ 0x20, 0xD65F03C0]
     try:
         _island_env(wb, wc)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unproven branch change" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("flipped plain island entry word passed")
@@ -1897,7 +2014,9 @@ def test_island_rejects_unproven_external_referent():
     wc = [ldr_lit(disp_c), 0xD65F03C0]
     try:
         _island_env(wb, wc)
-    except AssertionError:
+    except AssertionError as _e:
+        assert "unproven referent" in str(_e), \
+            "unexpected rejection message: %s" % _e
         pass
     else:
         raise AssertionError("unproven external island referent passed")
@@ -1913,5 +2032,1399 @@ def test_identity_lines_include_baseline_macho_when_given():
     lines = mod.identity_lines("a" * 64, "b" * 64, "c" * 64, "d" * 64,
                                {"exp29": "1" * 64, "exp28": "2" * 64,
                                 "exp27": "3" * 64}, "e" * 64,
-                               base_macho_sha=sha)
+                               base_macho_sha=sha,
+                               patch_shas={"gicv1": "9" * 64,
+                                           "sgi": "8" * 64,
+                                           "order33": "7" * 64,
+                                           "order35": "6" * 64})
     assert any(sha in l and "baseline macho" in l for l in lines)
+
+
+# ---------------------------------------------------------------------------
+# 12. fifth form family (NEW-BLOCKER-branch-fields adjudication): a branch
+#     word mutation that PRESERVES the decoded absolute target but changes
+#     the instruction semantics (opcode b<->bl, cbz<->cbnz, tbz<->tbnz,
+#     b.cond condition invert, Rt change, sf flip, tbz b40 flip) is a real
+#     code change. Target legality alone is fail-open: both proof sites
+#     (island_proof closure walk and _relocated_run_proof sub-stream) must
+#     compare the non-immediate encoding fields through ONE shared mask
+#     table, keeping opcode + Rt/Rn/cond/sf/b5/b40 and dropping only the
+#     displacement immediates (imm26/imm19/imm14). Independently reproduced
+#     on the real macho pair (repro series, 8/9 island forms + run b->bl).
+# ---------------------------------------------------------------------------
+
+ISLAND_FIELD_FIX = ISLAND_TB + 0x4000     # fixed target, dd==0 both sides
+
+
+def _cbz_family_word(addr, target, rt=0, sf=0, op=0):
+    imm19 = ((target - addr) // 4) & 0x7FFFF
+    return ((sf & 1) << 31) | 0x34000000 | ((op & 1) << 24) \
+        | (imm19 << 5) | (rt & 0x1F)
+
+
+def _bcond_family_word(addr, target, cond=1):
+    imm19 = ((target - addr) // 4) & 0x7FFFF
+    return 0x54000000 | (imm19 << 5) | (cond & 0xF)
+
+
+def _tbz_family_word(addr, target, rt=0, b40=0, b5=0, op=0):
+    imm14 = ((target - addr) // 4) & 0x3FFF
+    return ((b5 & 1) << 31) | 0x36000000 | ((op & 1) << 24) \
+        | ((b40 & 0x1F) << 19) | (imm14 << 5) | (rt & 0x1F)
+
+
+def _field_word(kind, addr, target):
+    if kind == "b":
+        return _b_word(target - addr)
+    if kind == "bl":
+        return _bl_word(target - addr)
+    if kind == "cbz":
+        return _cbz_family_word(addr, target)
+    if kind == "cbnz":
+        return _cbz_family_word(addr, target, op=1)
+    if kind == "tbz":
+        return _tbz_family_word(addr, target)
+    if kind == "bcond":
+        return _bcond_family_word(addr, target)
+    raise AssertionError("unknown kind %s" % kind)
+
+
+def _rt_plus_one(w):
+    return (w & ~0x1F) | (((w & 0x1F) + 1) % 32)
+
+
+# (base kind, mutation name, word -> word); every mutation keeps the
+# decoded absolute target bit-identical (immediate fields untouched).
+FIELD_MUTATIONS = [
+    ("b", "b_to_bl", lambda w: w | 0x80000000),
+    ("bl", "bl_to_b", lambda w: w & ~0x80000000),
+    ("cbz", "cbz_to_cbnz", lambda w: w ^ 0x01000000),
+    ("cbz", "cbz_rt_plus_one", _rt_plus_one),
+    ("cbz", "cbz_sf_flip", lambda w: w ^ 0x80000000),
+    ("cbnz", "cbnz_to_cbz", lambda w: w ^ 0x01000000),
+    ("tbz", "tbz_to_tbnz", lambda w: w ^ 0x01000000),
+    ("tbz", "tbz_b5_flip", lambda w: w ^ 0x80000000),
+    ("tbz", "tbz_b40_flip", lambda w: w ^ 0x00080000),
+    ("tbz", "tbz_rt_plus_one", _rt_plus_one),
+    ("bcond", "bcond_cond_invert", lambda w: w ^ 0x1),
+]
+
+
+@pytest.mark.parametrize("kind,name,mut", FIELD_MUTATIONS,
+                         ids=[m[1] for m in FIELD_MUTATIONS])
+def test_island_rejects_target_preserving_field_mutation(kind, name, mut):
+    wb = [_field_word(kind, ISLAND_TB, ISLAND_FIELD_FIX), 0xD65F03C0]
+    wc = [mut(_field_word(kind, ISLAND_TC, ISLAND_FIELD_FIX)), 0xD65F03C0]
+    # construction sanity: the mutation really preserves the target
+    assert mod._branch_target_from_word(
+        ISLAND_TC, wc[0].to_bytes(4, "little")) == ISLAND_FIELD_FIX
+    try:
+        _island_env(wb, wc)
+    except AssertionError as _e:
+        assert "unproven branch change" in str(_e), \
+            "unexpected rejection message: %s" % _e
+        return
+    raise AssertionError("island accepted field mutation %s" % name)
+
+
+@pytest.mark.parametrize("kind", ["b", "bl", "cbz", "cbnz", "tbz", "bcond"])
+def test_island_accepts_same_class_reencoding(kind):
+    # green control: same instruction class, displacement re-encoded for
+    # the shifted island address, absolute target identical -> benign
+    wb = [_field_word(kind, ISLAND_TB, ISLAND_FIELD_FIX), 0xD65F03C0]
+    wc = [_field_word(kind, ISLAND_TC, ISLAND_FIELD_FIX), 0xD65F03C0]
+    classes = _island_env(wb, wc)
+    assert classes and all(c[1] == "island" for c in classes)
+
+
+# --- run sub-stream field mutations (_relocated_run_proof, shared mask) ---
+
+RUN_FIELD_ADDR_B = 0xFFFFFFF007672100 + 4 * 3
+RUN_FIELD_ADDR_C = RUN_FIELD_ADDR_B + 0x100
+# tbz imm14 reach is +-32KB: use an in-gap target inside the island so
+# the same construction works for both proof sites (b/bl/cbz/b.cond keep
+# the far fixed target; tbz gets its own nearby one)
+RUN_TBZ_TARGET = 0xFFFFFFF007674000
+
+
+def _run_field_target(kind):
+    return RUN_TBZ_TARGET if kind == "tbz" else ISLAND_FIELD_FIX
+
+
+def _run_field_case(kind, mut):
+    # measured cold shape via the existing b3 harness: outlined run rides
+    # +0x100, word index 3 is the inner branch to a FIXED target function
+    # (dd==0, pure re-encoding path). The candidate inner word carries a
+    # target-preserving field mutation -> must fail through the SAME
+    # encoding comparison the island walk uses.
+    t = _run_field_target(kind)
+    inner = (3, t, t, 0xF4)
+    classes = _outlined_case(
+        inner=inner,
+        b_inner_word=_field_word(kind, RUN_FIELD_ADDR_B, t),
+        c_inner_word=mut(_field_word(kind, RUN_FIELD_ADDR_C, t)))
+    return classes
+
+
+@pytest.mark.parametrize("kind,name,mut", FIELD_MUTATIONS,
+                         ids=[m[1] for m in FIELD_MUTATIONS])
+def test_run_proof_rejects_target_preserving_field_mutation(kind, name, mut):
+    t = _run_field_target(kind)
+    wb = _field_word(kind, RUN_FIELD_ADDR_C, t)
+    assert mod._branch_target_from_word(
+        RUN_FIELD_ADDR_C, mut(wb).to_bytes(4, "little")) == t
+    try:
+        _run_field_case(kind, mut)
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
+        return
+    raise AssertionError("run proof accepted field mutation %s" % name)
+
+
+@pytest.mark.parametrize("kind", ["b", "bl", "cbz", "cbnz", "tbz", "bcond"])
+def test_run_proof_accepts_same_class_reencoding(kind):
+    classes = _run_field_case(kind, lambda w: w)
+    assert classes and all(c[1] == "b3" for c in classes)
+
+
+def test_run_proof_rejects_branch_to_nonbranch_class_flip():
+    # control the other direction: a plain mov word replaced by a b with
+    # any target is a branch/non-branch mismatch, already fail-closed
+    try:
+        _outlined_case(c_run_word=_b_word(0x40))
+    except AssertionError as _e:
+        assert "unclassified referent change" in str(_e), \
+            "unexpected rejection message: %s" % _e
+        return
+    raise AssertionError("plain word replaced by branch passed b3")
+
+
+# --- WORKTREE environment override (Actions anchoring, three-way ruling) ---
+
+def test_worktree_default_is_the_authored_constant():
+    # fresh import with the env unset: the anchor must equal the authored
+    # hardcoded constant (historical local reproducibility unchanged)
+    import os
+    env = dict(os.environ)
+    env.pop("EXP30B_WORKTREE", None)
+    code = (
+        "import importlib.util;"
+        "spec=importlib.util.spec_from_file_location('g30b_env',%r);"
+        "m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);"
+        "print(m.WORKTREE)" % str(GATE))
+    import subprocess
+    out = subprocess.run(["python3", "-I", "-c", code], env=env,
+                         capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "/Users/lingion_k/unixnu-ci-package-worktree"
+
+
+def test_worktree_env_override_reanchors_inputs(tmp_path):
+    import os
+    import subprocess
+    env = dict(os.environ)
+    env["EXP30B_WORKTREE"] = str(tmp_path)
+    code = (
+        "import importlib.util;"
+        "spec=importlib.util.spec_from_file_location('g30b_env',%r);"
+        "m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);"
+        "print(m.WORKTREE);print(m.EXP30_DISASM)" % str(GATE))
+    out = subprocess.run(["python3", "-I", "-c", code], env=env,
+                         capture_output=True, text=True, check=True)
+    lines = out.stdout.strip().splitlines()
+    assert lines[0] == str(tmp_path)
+    assert lines[1] == str(tmp_path / "evidence/gates/2026-12-10T0015Z-exp30"
+                         / "linked-gate-candidate.disasm")
+
+
+# ---------------------------------------------------------------------------
+# 14. storage-audit findings 45-48 (58622 independent confirmation,
+#     audit45-48-ruling.md): four more fail-open / evidence-binding gaps,
+#     fixed in the same batch as the fifth-form family.
+# ---------------------------------------------------------------------------
+
+# --- 45 (P1): b1 self-pool CONTENT must be compared over both machos ---
+
+def test_b1_pool_content_mutation_is_red():
+    # minimal ADR shape: pool word 0x11111111 vs 0x22222222; layout-slot
+    # containment alone accepted it (fail-open reproduced by 58622)
+    try:
+        _trailing_pool_case(pool_word_b=0x11111111, pool_word_c=0x22222222)
+    except AssertionError as _e:
+        assert "pool content differs" in str(_e), \
+            "unexpected rejection message: %s" % _e
+        return
+    raise AssertionError("mutated pool content passed b1")
+
+
+def test_b1_pool_identical_content_shifted_is_green():
+    classes = _trailing_pool_case(pool_word_b=0x11111111,
+                                  pool_word_c=0x11111111)
+    assert classes and all(c[1] == "b1" for c in classes)
+
+
+def test_b1_pool_without_readers_fails_closed():
+    try:
+        _trailing_pool_case(readers=False)
+    except AssertionError as _e:
+        assert "b1 pool row requires both macho word readers" in str(_e), \
+            "unexpected rejection message: %s" % _e
+        return
+    raise AssertionError("b1 pool row passed without macho readers")
+
+
+# --- 46 (P2): regidx reachability / call-clobber / base rewrite ---
+
+def test_regidx_consumer_after_unconditional_b_is_dead():
+    ins = [("mov", "w10, #62392"), ("b", "0xfffffff007500000"),
+           ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_regidx_consumer_after_ret_is_dead():
+    ins = [("mov", "w10, #62392"), ("ret", ""),
+           ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_regidx_consumer_after_bl_clobbers_caller_saved():
+    # w10 is caller-saved (w0-w18): a bl invalidates the materialization
+    ins = [("mov", "w10, #62392"), ("bl", "0xfffffff007500000"),
+           ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_regidx_consumer_after_blr_clobbers_caller_saved():
+    ins = [("mov", "w10, #62392"), ("blr", "x8"),
+           ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_regidx_x_index_form_clobbers_after_bl():
+    # x-form index of a caller-saved register clobbers too (same reg)
+    ins = [("mov", "x10, #62392"), ("bl", "0xfffffff007500000"),
+           ("str", "x9, [x8, x10]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_regidx_callee_saved_survives_bl():
+    # x19-x28 are callee-saved: materialization survives a call; the
+    # BASE must be callee-saved too (x8 would be clobbered by the call)
+    ins = [("mov", "x19, #62392"), ("bl", "0xfffffff007500000"),
+           ("str", "x9, [x20, x19]")]
+    assert mod.slot_offsets(ins) == {0x77}
+
+
+def test_regidx_caller_saved_base_clobbered_by_bl():
+    # index callee-saved but base x8 caller-saved: the call kills the
+    # base binding, no marker evidence
+    ins = [("mov", "x19, #62392"), ("bl", "0xfffffff007500000"),
+           ("str", "x9, [x8, x19]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_regidx_base_register_rewrite_kills_evidence():
+    # the base register x8 is rewritten before the consumer: the old
+    # binding must not be reused (base value itself need not be provable)
+    ins = [("mov", "w10, #62392"), ("mov", "x8, #0"),
+           ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_regidx_base_w_alias_rewrite_kills_evidence():
+    # writing w8 aliases x8 (zero-extends): same invalidation
+    ins = [("mov", "w10, #62392"), ("mov", "w8, #0"),
+           ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_regidx_base_rewrite_then_live_rematerialization_fires():
+    # base rewritten AFTER materialization but BEFORE a fresh index
+    # materialization: the new binding is live at the consumer
+    ins = [("mov", "w10, #62392"), ("mov", "x8, #0"),
+           ("mov", "w10, #62392"), ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == {0x77}
+
+
+def test_regidx_live_binding_after_branch_still_fires():
+    # positive control: plain instructions between materialization and
+    # consumer keep the binding live
+    ins = [("mov", "w10, #62392"), ("nop", ""),
+           ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == {0x77}
+
+
+def test_regidx_renamed_boundary_still_fires_without_rewrite():
+    # documented P3-e boundary (finding 40): renamed consumer with no
+    # rewrite / transfer / call between stays green — must not change
+    ins = [("mov", "w10, #62392"), ("str", "x9, [x8, w11]")]
+    assert mod.slot_offsets(ins) == {0x77}
+
+
+def test_regidx_dead_shape_rejected_at_image_level():
+    # image-level negative with dual anchors: dead shapes naming real
+    # CAND_ONLY / INHERITED slots must not leak into negative_slots;
+    # each shape's LIVE twin must leak (raise), proving the negative
+    # is not vacuous. 0xF000=61440: 0x4D->62056, 0x69->62280, 0x83->62488
+    dead = {"_dead_b": [("mov", "w10, #62056"),
+                        ("b", "0xfffffff007500000"),
+                        ("str", "x9, [x8, w10]")],
+            "_dead_bl": [("mov", "w11, #62280"),
+                         ("bl", "0xfffffff007500000"),
+                         ("str", "x9, [x8, w11]")],
+            "_dead_base": [("mov", "w10, #62488"),
+                           ("mov", "x8, #0"),
+                           ("str", "x9, [x8, w10]")]}
+    live = {"_live_b": [("mov", "w10, #62056"),
+                        ("str", "x9, [x8, w10]")],
+            "_live_bl": [("mov", "x19, #62280"),
+                         ("bl", "0xfffffff007500000"),
+                         ("str", "x9, [x20, x19]")],
+            "_live_base": [("mov", "w10, #62488"),
+                           ("str", "x9, [x8, w10]")]}
+    lines = []
+    mod.negative_slots(dead, lines)    # must pass: nothing detected
+    assert any("REJECTED_AS_EXPECTED" in l for l in lines)
+    for sym, ins in live.items():        # each live twin must leak
+        try:
+            mod.negative_slots({sym: ins}, [])
+        except AssertionError as _e:
+            assert "already contains instrument slots" in str(_e), \
+                "unexpected rejection message: %s" % _e
+            pass
+        else:
+            raise AssertionError("live twin %s did not leak: negative "
+                                 "would be vacuous" % sym)
+
+
+# --- 46 extension (58622 split-defect-ruling.md): the split form's
+#     function-level has_base boolean has the same root cause; split
+#     consumers must bind the materializing register (w/x alias) with
+#     liveness, and folded accesses are reachability-constrained too ---
+
+def test_split_materializer_must_be_the_access_base():
+    # mov w9 materializes 0xF000 but the access base is x8: was a false
+    # positive (58622 frozen-snapshot probe, form 1). 520 = 8*0x41
+    ins = [("mov", "w9, #61440"), ("str", "x10, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_split_same_base_positive_control():
+    ins = [("mov", "w8, #61440"), ("str", "x10, [x8, #520]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_split_w_x_alias_base_positive_control():
+    ins = [("mov", "x8, #61440"), ("ldr", "x10, [x8, #520]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_split_consumer_after_ret_is_dead():
+    ins = [("mov", "w8, #61440"), ("ret", ""),
+           ("str", "x10, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_split_consumer_after_b_is_dead():
+    ins = [("mov", "w8, #61440"), ("b", "0xfffffff007500000"),
+           ("str", "x10, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_split_base_rewrite_kills_materialization():
+    # 58622 added form 4: x8 rewritten after materialization
+    ins = [("mov", "w8, #61440"), ("mov", "x8, #0"),
+           ("str", "x10, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_split_caller_saved_base_clobbered_by_bl():
+    ins = [("mov", "w8, #61440"), ("bl", "0xfffffff007500000"),
+           ("str", "x10, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_split_callee_saved_base_survives_bl():
+    ins = [("mov", "x19, #61440"), ("bl", "0xfffffff007500000"),
+           ("str", "x10, [x19, #520]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_split_lsl_materialization_positive_control():
+    ins = [("mov", "w8, #15, lsl #12"), ("str", "x10, [x8, #520]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_split_movz_materialization_positive_control():
+    ins = [("movz", "w8, #61440"), ("str", "x10, [x8, #520]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_folded_full_offset_positive_control():
+    # true folded immediate needs no materialization (58622 control).
+    # folded slot 0x41: 0xF000 + 8*0x41 = 61960
+    ins = [("str", "x10, [x8, #61960]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_folded_consumer_after_ret_is_dead():
+    # folded form is reachability-constrained too (ruling section 1)
+    ins = [("ret", ""), ("str", "x10, [x8, #61960]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_folded_consumer_after_b_is_dead():
+    ins = [("b", "0xfffffff007500000"), ("str", "x10, [x8, #61960]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_and_bitmask_is_not_base_materialization():
+    # S_IFMT mask shape: and #0xf000 never builds the marker base
+    ins = [("and", "w8, w8, #0xf000"), ("str", "x10, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_split_dead_shape_rejected_at_image_level():
+    # image-level dual anchors for the split form: dead shapes must not
+    # leak into negative_slots; their live twins must leak.
+    # split offset 520 = 8*0x41; use CAND_ONLY slot 0x4D -> offset 616
+    dead = {"_sp_dead_b": [("mov", "w8, #61440"),
+                           ("b", "0xfffffff007500000"),
+                           ("str", "x10, [x8, #616]")],
+            "_sp_dead_base": [("mov", "w8, #61440"),
+                              ("mov", "x8, #0"),
+                              ("str", "x10, [x8, #616]")],
+            "_sp_wrong_base": [("mov", "w9, #61440"),
+                               ("str", "x10, [x8, #616]")]}
+    live = {"_sp_live": [("mov", "w8, #61440"),
+                         ("str", "x10, [x8, #616]")]}
+    lines = []
+    mod.negative_slots(dead, lines)
+    assert any("REJECTED_AS_EXPECTED" in l for l in lines)
+    for sym, ins in live.items():
+        try:
+            mod.negative_slots({sym: ins}, [])
+        except AssertionError as _e:
+            assert "already contains instrument slots" in str(_e), \
+                "unexpected rejection message: %s" % _e
+            pass
+        else:
+            raise AssertionError("live split twin did not leak")
+
+
+# --- 47 (P2): semicolon inputs sha-pinned + identity header 13 lines ---
+
+def test_semicolon_patches_sha_pinned_to_real_bytes():
+    import hashlib
+    for path, sha in ((mod.GICV1_PATCH, mod.GICV1_PATCH_SHA),
+                      (mod.SGI_PATCH, mod.SGI_PATCH_SHA)):
+        data = (ROOT / path).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == sha
+
+
+def test_semicolon_residue_rejects_patch_content_drift(tmp_path, monkeypatch):
+    # copy the real patches, flip one byte of gic-v1, point WORKTREE at
+    # the copy: the sha assertion must fire before any residue scan
+    import shutil
+    for rel in (mod.GICV1_PATCH, mod.SGI_PATCH, mod.ORDER33):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / rel, dst)
+    p = tmp_path / mod.GICV1_PATCH
+    data = bytearray(p.read_bytes())
+    data[len(data) // 2] ^= 0x01
+    p.write_bytes(bytes(data))
+    monkeypatch.setattr(mod, "WORKTREE", tmp_path)
+    try:
+        mod.semicolon_residue([])
+    except AssertionError as _e:
+        assert "patch sha drift" in str(_e), \
+            "unexpected rejection message: %s" % _e
+        return
+    raise AssertionError("drifted gic-v1 patch passed semicolon_residue")
+
+
+def test_semicolon_residue_green_on_real_patches():
+    lines = []
+    mod.semicolon_residue(lines)
+    assert len([l for l in lines if l.startswith("POSITIVE")]) == 3
+
+
+def test_identity_header_has_thirteen_lines_with_baseline_macho():
+    shas = {k: ("%064x" % i) for i, k in enumerate(
+        ("gate", "macho", "cand", "base", "exp29", "exp28", "exp27",
+         "order38", "gicv1", "sgi", "order33", "order35", "basemacho"))}
+    lines = mod.identity_lines(shas["gate"], shas["macho"], shas["cand"],
+                               shas["base"],
+                               {"exp29": shas["exp29"], "exp28": shas["exp28"],
+                                "exp27": shas["exp27"]},
+                               shas["order38"],
+                               base_macho_sha=shas["basemacho"],
+                               patch_shas={"gicv1": shas["gicv1"],
+                                           "sgi": shas["sgi"],
+                                           "order33": shas["order33"],
+                                           "order35": shas["order35"]})
+    assert len(lines) == 13
+    joined = "\n".join(lines)
+    for v in shas.values():
+        assert v in joined
+
+
+# --- 48 (P1): unique temp names, concurrent writers never swap identity ---
+
+def test_atomic_write_concurrent_writers_keep_identity(tmp_path):
+    # controlled interleave: A creates its tmp and pauses; B runs to
+    # completion; A resumes. With the fixed .tmp name A either crashed
+    # (FileNotFoundError) or silently published B's bytes. With unique
+    # tmp names each writer publishes exactly its own text.
+    import threading
+    out = tmp_path / "report.txt"
+    a_created = threading.Event()
+    let_a_go = threading.Event()
+    results = {}
+    main_thread = threading.current_thread()
+    orig_mkstemp = mod.tempfile.mkstemp
+
+    def mkstemp_pause(*args, **kw):
+        fd, name = orig_mkstemp(*args, **kw)
+        # pause ONLY writer A; B (main thread) must run to completion
+        # while A holds its tmp — pausing both would deadlock
+        if threading.current_thread() is not main_thread:
+            a_created.set()
+            assert let_a_go.wait(timeout=10)
+        return fd, name
+
+    def write_a():
+        try:
+            mod.atomic_write_text(out, "A content")
+            results["a"] = "ok"
+        except Exception as e:            # explicit failure is allowed
+            results["a"] = repr(e)
+
+    mod.tempfile.mkstemp = mkstemp_pause
+    ta = threading.Thread(target=write_a)
+    ta.start()
+    assert a_created.wait(timeout=10)
+    mod.atomic_write_text(out, "B content")
+    assert out.read_text() == "B content"
+    let_a_go.set()
+    ta.join(timeout=10)
+    mod.tempfile.mkstemp = orig_mkstemp
+    assert not ta.is_alive()
+    if results.get("a") == "ok":
+        assert out.read_text() == "A content", "identity swap: A succeeded " \
+            "but the final file is not A's content"
+    else:
+        assert out.read_text() == "B content"
+
+
+def test_atomic_write_failure_cleans_only_own_tmp(tmp_path, monkeypatch):
+    # a foreign file named like the OLD fixed tmp must survive our
+    # failure cleanup untouched
+    out = tmp_path / "report.txt"
+    foreign = tmp_path / "report.txt.tmp"
+    foreign.write_text("someone else's file")
+
+    def boom(src, dst):
+        raise OSError("rename refused")
+
+    monkeypatch.setattr(__import__("os"), "replace", boom)
+    try:
+        mod.atomic_write_text(out, "text")
+    except OSError:
+        pass
+    else:
+        raise AssertionError("rename failure did not propagate")
+    assert foreign.read_text() == "someone else's file"
+    assert not out.exists()
+    leftovers = [p.name for p in tmp_path.iterdir()
+                 if p.name not in ("report.txt.tmp",)]
+    assert leftovers == [], "own tmp not cleaned: %r" % leftovers
+
+
+# ---------------------------------------------------------------------------
+# Reachability family, plain streams (58622 corrected v3-v4 ruling): the
+# materialization point itself must not sit after an unconditional b/ret
+# with no way back — same prefix rule the folded branch already has.
+# RED first: census showed {0x77}/{0x41} fail-open on these three.
+# ---------------------------------------------------------------------------
+
+def test_regidx_materializer_after_b_is_dead():
+    ins = [("b", "0xfffffff007500000"), ("mov", "w10, #62392"),
+           ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_split_materializer_after_b_is_dead():
+    ins = [("b", "0xfffffff007500000"), ("mov", "w8, #61440"),
+           ("str", "x10, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_split_materializer_after_ret_is_dead():
+    ins = [("ret", ""), ("mov", "w8, #61440"),
+           ("str", "x10, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+# ---------------------------------------------------------------------------
+# Rich streams (addresses present): real multi-block functions keep
+# tail-block evidence. Measured root cause (2026-12-11 dry-run rc1):
+# _rtclock_intr materializes x19 at insn 25, the 0x4D/0xC3 consumers sit
+# in tail blocks AFTER the main-flow ret, entered by forward cbz edges;
+# the linear scan broke at the first b.hs and killed live evidence, and
+# a naive prefix b/ret rescan would kill the tail-block 0x69/0x6A
+# materializations the same way. Address-aware CFG reachability plus
+# path-local liveness is the fix; plain-stream contract locks above
+# stay byte-identical.
+# ---------------------------------------------------------------------------
+
+def _rich_seq(start, insns):
+    return [(start + 4 * i, op, args) for i, (op, args) in enumerate(insns)]
+
+
+def test_rich_split_tail_block_consumer_fires():
+    # cbz jumps over a main-path x19 rewrite into the tail consumer;
+    # along the cbz edge x19 is still the materialized marker base
+    start = TEXT_BASE
+    ins = _rich_seq(start, [
+        ("add", "x19, x8, #15, lsl #12"),      # 0: split materialize
+        ("cbz", "x9, 0x%x" % (start + 5 * 4)),  # 1: -> tail
+        ("mov", "x19, #0"),                     # 2: other-path rewrite
+        ("ldr", "x10, [x19, #616]"),            # 3: dead via rewrite
+        ("ret", ""),                            # 4
+        ("ldr", "x10, [x19, #616]"),            # 5: tail consumer 0x4D
+        ("ret", ""),                            # 6
+    ])
+    assert mod.slot_offsets(ins) == {0x4D}
+
+
+def test_rich_split_dead_tail_stays_empty():
+    # dual anchor: same tail consumer with NO incoming edge is dead
+    start = TEXT_BASE
+    ins = _rich_seq(start, [
+        ("add", "x19, x8, #15, lsl #12"),
+        ("mov", "x19, #0"),
+        ("ldr", "x10, [x19, #616]"),
+        ("ret", ""),
+        ("ldr", "x10, [x19, #616]"),
+        ("ret", ""),
+    ])
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_rich_regidx_tail_materialization_fires():
+    # measured 0x69 shape: materialization itself lives in a tail block
+    # after the main-flow ret, entered by a forward cbz
+    start = TEXT_BASE
+    ins = _rich_seq(start, [
+        ("cbz", "x9, 0x%x" % (start + 3 * 4)),
+        ("nop", ""),
+        ("ret", ""),
+        ("mov", "w11, #62280"),
+        ("str", "x10, [x9, x11]"),
+        ("ret", ""),
+    ])
+    assert mod.slot_offsets(ins) == {0x69}
+
+
+def test_rich_regidx_dead_tail_materialization_empty():
+    start = TEXT_BASE
+    ins = _rich_seq(start, [
+        ("nop", ""),
+        ("ret", ""),
+        ("mov", "w11, #62280"),
+        ("str", "x10, [x9, x11]"),
+        ("ret", ""),
+    ])
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_rich_folded_tail_block_fires():
+    start = TEXT_BASE
+    ins = _rich_seq(start, [
+        ("cbz", "x8, 0x%x" % (start + 3 * 4)),
+        ("nop", ""),
+        ("ret", ""),
+        ("str", "x0, [x8, #61960]"),
+        ("ret", ""),
+    ])
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_rich_conditional_b_is_not_a_barrier():
+    # objdump prints b.cond as op "b" with args ".hs 0x...": both edges
+    # exist; the fallthrough consumer stays reachable
+    start = TEXT_BASE
+    ins = _rich_seq(start, [
+        ("mov", "w8, #61440"),
+        ("b", ".hs\t0x%x" % (start + 4 * 4)),
+        ("str", "x10, [x8, #520]"),
+        ("ret", ""),
+        ("nop", ""),
+        ("ret", ""),
+    ])
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_rich_unconditional_b_kills_fallthrough():
+    start = TEXT_BASE
+    ins = _rich_seq(start, [
+        ("mov", "w8, #61440"),
+        ("b", "0x%x" % (start + 4 * 4)),
+        ("str", "x10, [x8, #520]"),
+        ("ret", ""),
+        ("nop", ""),
+        ("ret", ""),
+    ])
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_rich_rewrite_on_every_path_kills():
+    # dual-anchor twin of the tail test: the rewrite sits BEFORE the
+    # branch, so every path to either consumer sees the dead binding
+    start = TEXT_BASE
+    ins = _rich_seq(start, [
+        ("add", "x19, x8, #15, lsl #12"),
+        ("mov", "x19, #0"),
+        ("cbz", "x9, 0x%x" % (start + 4 * 4)),
+        ("ldr", "x10, [x19, #616]"),
+        ("ldr", "x10, [x19, #616]"),
+        ("ret", ""),
+    ])
+    assert mod.slot_offsets(ins) == set()
+
+
+# ---------------------------------------------------------------------------
+# 16:15 five-defect batch (58622 v5 ruling anchor-and-hostscoped-ruling.md,
+# RED first; every must-be-empty case carries a legal green twin)
+# ---------------------------------------------------------------------------
+
+def test_plain_split_x30_base_clobbered_by_bl():
+    # bl writes lr (x30): a split base materialized in x30 never
+    # survives the call (x19-x28 are the callee-saved range)
+    ins = [("mov", "w30, #61440"), ("bl", "0x2000"),
+           ("str", "x0, [x30, #520]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_rich_split_x30_base_clobbered_by_bl():
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "w30, #61440"), ("bl", "0x2000"),
+        ("str", "x0, [x30, #520]")])
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_rich_split_x28_base_survives_bl():
+    # green control: x28 IS callee-saved, same shape must fire
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "w28, #61440"), ("bl", "0x2000"),
+        ("str", "x0, [x28, #520]")])
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_rich_regidx_x30_index_clobbered_by_bl():
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "w30, #62392"), ("bl", "0x2000"),
+        ("str", "x9, [x20, w30]")])
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_plain_regidx_sp_base_clobbered_by_bl():
+    # sp is not callee-saved either; the old base_n=None path must
+    # not crash and must not excuse the clobber
+    ins = [("mov", "w19, #62392"), ("bl", "0x2000"),
+           ("str", "x9, [sp, w19]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_plain_movk_preserves_nonzero_high_bits_not_marker():
+    # mov #65536 then movk #61440 (no lsl) = 0x1F000, NOT 61440:
+    # movk keeps the bits it does not overwrite
+    ins = [("mov", "w8, #65536"), ("movk", "w8, #61440"),
+           ("str", "x0, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_rich_movk_preserves_nonzero_high_bits_not_marker():
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "w8, #65536"), ("movk", "w8, #61440"),
+        ("str", "x0, [x8, #520]")])
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_plain_movk_lsl16_high_half_not_marker():
+    # mov #1; movk #15,lsl#16 = 0xF0001, not a marker value (the
+    # imm16 of a real movk is 16-bit; 61440 with lsl#16 is not
+    # encodable and never appears in objdump output)
+    ins = [("mov", "w8, #1"), ("movk", "w8, #15, lsl #16"),
+           ("str", "x0, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_plain_movk_zero_high_keep_is_legal_marker():
+    # legal green twin (58622 false-red lock): mov #61440 then
+    # movk #0,lsl#16 keeps the value exactly 61440
+    ins = [("mov", "w8, #61440"), ("movk", "w8, #0, lsl #16"),
+           ("str", "x0, [x8, #520]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_rich_movk_zero_high_keep_is_legal_marker():
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "w8, #61440"), ("movk", "w8, #0, lsl #16"),
+        ("str", "x0, [x8, #520]")])
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_plain_movk_low_overwrite_into_marker_is_legal():
+    # green anchor: mov #1; movk #61440 (no lsl) overwrites the low
+    # half exactly -> value IS 61440 (58622 probe arithmetic corrected:
+    # 0xF0000001 needs lsl #16, the no-lsl form is legal)
+    ins = [("mov", "w8, #1"), ("movk", "w8, #61440"),
+           ("str", "x0, [x8, #520]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_plain_add_accumulate_without_lsl_not_materialization():
+    # add x8,x8,#61440 with unknown x8 is an accumulation, not a
+    # materialization (the lsl#12 boundary form below stays legal)
+    ins = [("add", "x8, x8, #61440"), ("str", "x0, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_rich_add_accumulate_without_lsl_not_materialization():
+    ins = _rich_seq(TEXT_BASE, [
+        ("add", "x8, x8, #61440"), ("str", "x0, [x8, #520]")])
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_plain_add_lsl12_unknown_source_stays_legal():
+    # registered boundary (ruling §3.2): add #15,lsl#12 allows an
+    # unprovable source — consumer base identity + real-host
+    # uniqueness carry the evidence (measured _rtclock_intr idx 25)
+    ins = [("add", "x8, x8, #15, lsl #12"), ("str", "x0, [x8, #520]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_plain_split_consumers_continue_after_first():
+    # one live base, three consumers: 520/528/616 must ALL fire
+    # (rich already does; plain broke after the first)
+    ins = [("mov", "w8, #61440"), ("str", "x0, [x8, #520]"),
+           ("str", "x0, [x8, #528]"), ("ldr", "x1, [x8, #616]")]
+    assert mod.slot_offsets(ins) == {0x41, 0x42, 0x4D}
+
+
+def test_plain_split_rewrite_after_first_consumer_kills_rest():
+    # dual anchor: the first consumer fires, then the base rewrite
+    # kills every later consumer on the same base
+    ins = [("mov", "w8, #61440"), ("str", "x0, [x8, #520]"),
+           ("mov", "x8, #0"), ("str", "x0, [x8, #528]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_plain_strb_source_is_not_a_write():
+    # strb reads its source register; it must not kill the live
+    # materialization (no_write table missed the str variants)
+    ins = [("mov", "w8, #61440"), ("strb", "w8, [x20]"),
+           ("str", "x0, [x8, #520]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_rich_strh_source_is_not_a_write():
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "w8, #61440"), ("strh", "w8, [x20]"),
+        ("str", "x0, [x8, #520]")])
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_rich_regidx_strb_between_mat_and_consumer_fires():
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "w10, #62392"), ("strb", "w10, [x20]"),
+        ("str", "x9, [x8, w10]")])
+    assert mod.slot_offsets(ins) == {0x77}
+
+
+def test_rich_ldrsw_variant_consumer_binds_and_fires():
+    # load variants are loads: ldrsw consumes the index and binds
+    # the base exactly like ldr (real hosts carry ldrb x9 sites)
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "w10, #62392"), ("ldrsw", "x9, [x8, w10]")])
+    assert mod.slot_offsets(ins) == {0x77}
+
+
+def test_plain_ldrb_variant_load_dest_consumes_first():
+    # ldrb w10,[x8,w10] consumes the OLD index before writing w10
+    ins = [("mov", "w10, #62392"), ("ldrb", "w10, [x8, w10]")]
+    assert mod.slot_offsets(ins) == {0x77}
+
+
+def _pool_tail_case(tail_byte_b=0xAA, tail_byte_c=0xAA,
+                    inside_byte_b=0x11, inside_byte_c=0x11):
+    # 3-byte pool interval [target, hi): hi = next parsed run start.
+    # target = start + 4*(n_body-1) + 4*pool_words = start + 32;
+    # nb_start = start + 4*n_body + 4*pool_words + next_gap
+    #          = start + 36 + next_gap.
+    # next_gap = -1 puts nb_start at target+3, so the word read at
+    # target covers 4 bytes but only bytes 0..2 lie INSIDE the
+    # interval; byte 3 (the tail byte) belongs to the next object.
+    word_b = (tail_byte_b << 24) | (inside_byte_b << 16) | 0x1111
+    word_c = (tail_byte_c << 24) | (inside_byte_c << 16) | 0x1111
+    return _trailing_pool_case(pool_words=1, next_gap=-1,
+                               pool_word_b=word_b, pool_word_c=word_c,
+                               tail_word_b=word_b, tail_word_c=word_c)
+
+
+def test_raw_diff_trailing_pool_3byte_tail_outside_byte_ignored():
+    # 58622 b1 finding: identical 3-byte pools rejected because the
+    # out-of-interval 4th byte participated in the whole-word compare
+    classes = _pool_tail_case(tail_byte_b=0xAA, tail_byte_c=0xBB)
+    assert classes and all(c[1] == "b1" for c in classes)
+
+
+def test_raw_diff_trailing_pool_3byte_tail_inside_byte_still_fails():
+    # dual anchor: a byte INSIDE the 3-byte interval differs -> the
+    # fail-closed content proof must still reject
+    try:
+        _pool_tail_case(inside_byte_b=0x11, inside_byte_c=0x22)
+    except AssertionError as e:
+        assert "pool content differs" in str(e)
+    else:
+        raise AssertionError("in-interval pool byte diff passed b1")
+
+
+def test_slot_evidence_baseline_low_slot_absence_now_passes():
+    # ruling case one (anchor-and-hostscoped-ruling.md §2): baseline
+    # identity is carried by EXP30_DISASM_SHA256 (byte-exact pin),
+    # NOT by the old model's false-positive presence; a baseline
+    # without the four low-slot false positives must pass
+    cand, base = _evidence_funcs()
+    base["_dkioctl"] = []
+    base["_dtrace_decode_arm"] = []
+    mod.slot_evidence_check(cand, base)
+
+
+def test_negative_slots_low_slot_exemption_retired():
+    # ruling §2 condition 2: under the CFG model exp29/28/27 fire
+    # ZERO low slots (measured); the SLOT_FALSE_POSITIVE_HOSTS
+    # exemption is retired explicitly — all 23 slots image-wide
+    neg = {"_dkioctl": _folded(0xBC)}
+    try:
+        mod.negative_slots(neg, [])
+    except AssertionError as e:
+        assert "already contains instrument slots" in str(e)
+    else:
+        raise AssertionError("low slot at former exemption host passed")
+
+
+def test_rich_load_dest_kills_after_consuming_old_base():
+    # 17415 v5 regression 1: ldr x19,[x19,#520] consumes the OLD base
+    # (fires 0x41) then writes x19 — the later consumer must be dead
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "x19, #61440"), ("ldr", "x19, [x19, #520]"),
+        ("str", "x0, [x19, #528]")])
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_rich_unbound_idx_across_bl_caller_base_must_not_bind():
+    # 17415 v5 regression 2 (test :2233 semantics, rich side): the
+    # base named AFTER the call is caller-saved x8 — the pre-call
+    # binding never existed, evidence must be empty
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "x19, #61960"), ("bl", "0x2000"),
+        ("str", "x0, [x8, x19]")])
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_rich_unbound_idx_across_bl_callee_base_still_fires():
+    # green control (landed BL_BEFORE_BINDING lock): callee-saved
+    # base x20 named after the call binds and fires
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "w19, #62392"), ("bl", "0x2000"),
+        ("str", "x9, [x20, w19]")])
+    assert mod.slot_offsets(ins) == {0x77}
+
+
+def test_rich_base_rewrite_before_first_bind_kills():
+    # 17415 v5 regression 3 (PRECONSUMER_BASE_REWRITE, rich side):
+    # a write to the eventual base register between materialization
+    # and the binding access kills the evidence, same as plain
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "x19, #61960"), ("mov", "x8, #0"),
+        ("str", "x0, [x8, x19]")])
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_rich_base_write_then_rematerialize_before_bind_fires():
+    # green twin: the base is rewritten but then holds a fresh value
+    # from a load before the binding access — the write-then-load
+    # sequence is the measured postcall new-base legal shape
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "x19, #61960"), ("mov", "x8, #0"),
+        ("ldr", "x8, [x20]"), ("str", "x0, [x8, x19]")])
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_parse_functions_accepts_legacy_bare_symbol_format(tmp_path):
+    # exp28/27 real format: bare `_symbol:` headers, `addr:\tbytes\t`
+    # with no space after the colon; both parsers returned 0 functions
+    # and every negative check passed vacuously (17415 finding)
+    p = tmp_path / "legacy.disasm"
+    p.write_text(
+        "/path/mach.development.t7001.unstripped:\n"
+        "Contents of (__TEXT_EXEC,__text) section\n"
+        "_mach_gss_init_sec_context:\n"
+        "fffffff0070f4000:\tff c3 01 d1\tsub\tsp, sp, #112\n"
+        "fffffff0070f4004:\tfc 6f 01 a9\tstp\tx28, x27, [sp, #16]\n"
+        "_next_fn:\n"
+        "fffffff0070f4100:\tc0 03 5f d6\tret\n")
+    plain = mod.parse_functions(p)
+    rich = mod.parse_rich(p)
+    assert plain.get("_mach_gss_init_sec_context") == [
+        ("sub", "sp, sp, #112"), ("stp", "x28, x27, [sp, #16]")]
+    assert plain.get("_next_fn") == [("ret", "")]
+    assert rich["_mach_gss_init_sec_context"][0] == (
+        0xfffffff0070f4000, "sub", "sp, sp, #112")
+    assert rich["_next_fn"] == [(0xfffffff0070f4100, "ret", "")]
+
+
+def test_parse_functions_still_accepts_new_annotated_format(tmp_path):
+    # green control: the current `addr <sym>:` + `addr: bytes \t` format
+    p = tmp_path / "new.disasm"
+    p.write_text(
+        "fffffff0070f4000 <_mach_gss_init_sec_context>:\n"
+        "fffffff0070f4000: ff c3 01 d1 \tsub\tsp, sp, #112\n"
+        "fffffff0070f4004: c0 03 5f d6 \tret\n")
+    plain = mod.parse_functions(p)
+    assert plain["_mach_gss_init_sec_context"] == [
+        ("sub", "sp, sp, #112"), ("ret", "")]
+    rich = mod.parse_rich(p)
+    assert rich["_mach_gss_init_sec_context"][1] == (
+        0xfffffff0070f4004, "ret", "")
+
+
+def test_parse_functions_real_modern_dialect_double_space(tmp_path):
+    # P0-A (58622 negative-mirror-and-v6v7-ruling §3): the REAL modern
+    # dialect pads the byte column with TWO spaces before the tab
+    # ("ff 03 01 d1  \tsub\t..."); the greedy `(?:[0-9a-f]{2} ?)+\t`
+    # regex matched only the legacy dialect and parsed every modern
+    # function to ZERO instructions (vacuous pass, new form)
+    p = tmp_path / "modern.disasm"
+    p.write_text(
+        "fffffff0072403ac <_timer_intr>:\n"
+        "fffffff0072403ac: ff 03 01 d1  \tsub\tsp, sp, #64\n"
+        "fffffff0072403b0: f6 57 01 a9  \tstp\tx22, x21, [sp, #16]\n")
+    plain = mod.parse_functions(p)
+    rich = mod.parse_rich(p)
+    assert plain["_timer_intr"] == [
+        ("sub", "sp, sp, #64"), ("stp", "x22, x21, [sp, #16]")]
+    assert rich["_timer_intr"][0] == (
+        0xfffffff0072403ac, "sub", "sp, sp, #64")
+
+
+def test_parse_functions_zero_instructions_fails_closed(tmp_path):
+    # P0-A companion: headers present but every instruction line
+    # unmatched must FAIL, not pass with empty function bodies
+    p = tmp_path / "headers-only.disasm"
+    p.write_text(
+        "fffffff0072403ac <_timer_intr>:\n"
+        "fffffff0072403ac: zz zz zz zz  \tsub\tsp, sp, #64\n")
+    for parser in (mod.parse_functions, mod.parse_rich):
+        try:
+            parser(p)
+        except AssertionError as e:
+            assert "zero instructions" in str(e)
+        else:
+            raise AssertionError("zero-instruction parse passed: %r"
+                                 % parser.__name__)
+
+
+def test_rich_post_call_load_establishes_new_base_regidx():
+    # P0-B minrepro A (ruling §3): bl; ldr x8,[x20]; mov w10,#62392;
+    # str [x8,w10] — the post-call LOAD write is a NEW base fact and
+    # must bind; regression-2 only forbids reusing a pre-call binding
+    # or first-binding a caller-saved base with no post-call write
+    ins = _rich_seq(TEXT_BASE, [
+        ("bl", "0x2000"), ("ldr", "x8, [x20]"),
+        ("mov", "w10, #62392"), ("str", "x9, [x8, w10]")])
+    assert mod.slot_offsets(ins) == {0x77}
+
+
+def test_rich_post_call_load_establishes_new_base_split():
+    # same shape, split family: the marker materializer is callee-saved
+    # x19 (survives bl), the consumer base x8 comes from a post-call
+    # load — real _rtclock_intr shape, 9 slots depend on it
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "x19, #61440"), ("bl", "0x2000"),
+        ("ldr", "x8, [x20]"), ("add", "x19, x8, #15, lsl #12"),
+        ("str", "x0, [x19, #520]")])
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_rich_post_call_no_write_caller_base_still_rejected():
+    # red control (regression-2 lock, rich side): without a post-call
+    # write to x8 the first bind must stay rejected
+    ins = _rich_seq(TEXT_BASE, [
+        ("mov", "w19, #62392"), ("bl", "0x2000"),
+        ("str", "x9, [x8, w19]")])
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_plain_regidx_zero_scale_extended_index_fires():
+    # zero-scale ruling §2: sxtw/uxtw/sxtx/uxtx with no shift or #0
+    # (and lsl #0) address with the index UNCHANGED — same evidence
+    # as the bare register form; both models must recognize it
+    for suffix in ("uxtw", "sxtw", "uxtx", "sxtx",
+                   "uxtw #0", "lsl #0"):
+        ins = [("mov", "w10, #62392"),
+               ("str", "x9, [x8, w10, %s]" % suffix)]
+        assert mod.slot_offsets(ins) == {0x77}, suffix
+
+
+def test_rich_regidx_zero_scale_extended_index_fires():
+    for suffix in ("uxtw", "sxtw", "uxtx", "sxtx",
+                   "uxtw #0", "lsl #0"):
+        ins = _rich_seq(TEXT_BASE, [
+            ("mov", "w10, #62392"),
+            ("str", "x9, [x8, w10, %s]" % suffix)])
+        assert mod.slot_offsets(ins) == {0x77}, suffix
+
+
+def test_regidx_shifted_extended_index_stays_empty_both_models():
+    # red control: shift #1-#4 changes the addressed byte offset —
+    # never evidence, both models
+    for suffix in ("lsl #3", "sxtx #3", "uxtw #2", "lsl #1"):
+        ins = [("mov", "w10, #62392"),
+               ("str", "x9, [x8, w10, %s]" % suffix)]
+        assert mod.slot_offsets(ins) == set(), suffix
+        rich = _rich_seq(TEXT_BASE, ins)
+        assert mod.slot_offsets(rich) == set(), suffix
+
+
+def test_zero_scale_utf8_decodestr_real_shape_stays_empty():
+    # real-corpus false-positive lock (zero-scale ruling §2): the ONLY
+    # real zero-scale + marker-materialization intersection is
+    # _utf8_decodestr — ldrb w8,[x19,w8,uxtw] @0x365ba0 consumes a
+    # char-table index (sub w8,w9,#32), while mov w8,#61480 (0x5) sits
+    # in a tail block @0x365e9c whose backedge passes mov w8,#47 and
+    # sub w8,w9,#32 BEFORE the consumer — the idx fact is dead on every
+    # path. Must stay empty after zero-scale support lands.
+    # Faithful excerpt of the pinned candidate disasm (real addresses).
+    ins = [
+        (0xfffffff007365b44, "orr", "w8, w9, #0xfffff000"),
+        (0xfffffff007365b48, "and", "w9, w8, #0xffff"),
+        (0xfffffff007365b4c, "cmp", "w9, w22"),
+        (0xfffffff007365b50, "mov", "w8, #47"),
+        (0xfffffff007365b54, "csel", "w8, w8, w9, eq"),
+        (0xfffffff007365b58, "and", "w0, w8, #0xffff"),
+        (0xfffffff007365b5c, "add", "x1, sp, #12"),
+        (0xfffffff007365b60, "add", "x2, sp, #16"),
+        (0xfffffff007365b64, "bl", "0xfffffff0073662ec <_push>"),
+        (0xfffffff007365b68, "mov", "x0, x28"),
+        (0xfffffff007365b9c, "sub", "w8, w9, #32"),
+        (0xfffffff007365ba0, "ldrb", "w8, [x19, w8, uxtw]"),
+        (0xfffffff007365ba4, "orr", "w10, w8, #0xfffff000"),
+        (0xfffffff007365ba8, "cmp", "w8, w9"),
+        (0xfffffff007365bac, "csel", "w8, w9, w10, eq"),
+        (0xfffffff007365bb0, "b",
+         "0xfffffff007365b48 <_utf8_decodestr+0x7c>"),
+        (0xfffffff007365e9c, "mov", "w8, #61480"),
+        (0xfffffff007365ea0, "b",
+         "0xfffffff007365b48 <_utf8_decodestr+0x7c>"),
+    ]
+    assert mod.slot_offsets(ins) == set()
+    # plain twin: same stream without addresses, linear semantics —
+    # the tail materializer is after an unconditional b, dead
+    assert mod.slot_offsets([(op, args) for _, op, args in ins]) == set()
+
+
+def test_negative_assertion_anchor_rejects_unrelated_sentinel(monkeypatch):
+    # sentinel red-green (ruling §3.6): an unrelated AssertionError
+    # raised inside the guarded call must PROPAGATE, never count as
+    # the expected rejection
+    def boom(*a, **k):
+        raise AssertionError("unrelated sentinel failure")
+    monkeypatch.setattr(mod, "slot_evidence_check", boom)
+    try:
+        test_slot_evidence_cand_only_leaked_into_baseline_fails()
+    except AssertionError as e:
+        assert "unrelated sentinel" in str(e)
+    else:
+        raise AssertionError("bare except swallowed an unrelated failure")
+
+
+# ---------------------------------------------------------------------------
+# 15. final-batch closure (58622 v9-ruling sections 2/5 + empty-symbols
+#     adjudication 2026-12-11 17:39): plain write-then-load twins, plain
+#     residual caller-base rejection (bl BEFORE materialization), the
+#     three-layer parse hard gate (funcs + insns + empty-symbol set) and
+#     explicit fired==pinned registration for both negative checks.
+# ---------------------------------------------------------------------------
+
+def test_plain_base_write_then_load_rebinds_regidx():
+    # v9-ruling minrepro A (plain twin of the rich lock at
+    # test_rich_base_write_then_rematerialize_before_bind_fires):
+    # mov x8,#0 marks the base rewritten, but ldr x8,[x20] references
+    # neither idx nor base in its ADDRESS — no old value is consumed,
+    # the load is a visible-write rebuild under the unified contract
+    # and the bind must fire (rich {0x41}, plain was [] — asymmetric)
+    ins = [("mov", "x19, #61960"), ("mov", "x8, #0"),
+           ("ldr", "x8, [x20]"), ("str", "x0, [x8, x19]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_plain_base_load_without_prior_write_rebinds():
+    # minrepro B: same shape without the constant pre-write; the
+    # post-materialization load alone establishes the base
+    ins = [("mov", "x19, #61960"), ("ldr", "x8, [x20]"),
+           ("str", "x0, [x8, x19]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_plain_base_reload_before_materialization_stays_green():
+    # minrepro C (green control, already symmetric): the load precedes
+    # the materializer — no pre mark exists at bind time
+    ins = [("ldr", "x8, [x20]"), ("mov", "x19, #61960"),
+           ("str", "x0, [x8, x19]")]
+    assert mod.slot_offsets(ins) == {0x41}
+
+
+def test_plain_post_call_load_new_base_regidx():
+    # minrepro D (green control, plain twin of the P0-B rich lock):
+    # bl; ldr x8,[x20]; mov w10,#62392; str [x8,w10] — the post-call
+    # load write is a NEW base fact, bind fires
+    ins = [("bl", "0xfffffff007500000"), ("ldr", "x8, [x20]"),
+           ("mov", "w10, #62392"), ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == {0x77}
+
+
+def test_plain_residual_caller_base_pre_materialization_bl_rejected():
+    # v9-ruling section 5 item 2 (reg2 family, plain side): the call
+    # sits BEFORE the materializer, x8 is caller-saved and never
+    # written after the call — the base is callee-clobbered residue,
+    # first bind must reject (rich [] via the :3164 lock, plain was
+    # {0x77} — the consumer loop only saw calls AFTER materialization)
+    ins = [("bl", "0xfffffff007500000"), ("mov", "w10, #62392"),
+           ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == set()
+
+
+def test_plain_residual_base_callee_twin_still_fires():
+    # green twin: same pre-materialization call but callee-saved base
+    # x20 survives — bind fires
+    ins = [("bl", "0xfffffff007500000"), ("mov", "w10, #62392"),
+           ("str", "x9, [x20, w10]")]
+    assert mod.slot_offsets(ins) == {0x77}
+
+
+def test_plain_residual_base_post_call_write_twin_fires():
+    # green twin: pre-materialization call, then a visible write to
+    # x8 (mov) AFTER the call — unified contract allows the bind
+    ins = [("bl", "0xfffffff007500000"), ("mov", "x8, #0"),
+           ("mov", "w10, #62392"), ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == {0x77}
+
+
+def test_parse_pins_match_adjudicated_counts():
+    # three-layer pins, adjudicated 2026-12-11 (58622 v9 + empty-symbols
+    # adoption): function counts use the reconciled 26872 for exp28/27
+    # (storage-audit's 26873 counted the file-path pseudo-symbol);
+    # empty-symbol lists measured on the sha-pinned real disasm files
+    # (empty-symbols.json sha 25d60f42..., independently recomputed)
+    assert mod.PARSE_PINS["candidate"] == (
+        26863, 1584032, ("_ResetHandlerData", "_SleepToken"))
+    assert mod.PARSE_PINS["exp29"] == (
+        26862, 1583615, ("_ResetHandlerData", "_SleepToken"))
+    legacy_empty = ("_ExceptionVectorsEnd", "_InvalidatePoU_Icache",
+                    "_LowResetVectorEnd", "___bzero",
+                    "_alternate_debugger_just_return_end", "_bcopy",
+                    "_invalidate_icache", "_memcpy", "_memset",
+                    "return_to_user")
+    assert mod.PARSE_PINS["exp28"] == (26872, 1587605, legacy_empty)
+    assert mod.PARSE_PINS["exp27"] == (26872, 1587541, legacy_empty)
+
+
+def test_check_parse_pins_three_layer_red_green(monkeypatch):
+    # mechanism lock: green control + one red per layer. Layer 3 (empty
+    # symbol set) catches the "individual function silently emptied"
+    # shape that keeps both totals plausible only if another function
+    # gains instructions — the set equality rejects it regardless.
+    pins = {"t": (3, 3, ("_alias_end",))}
+    monkeypatch.setattr(mod, "PARSE_PINS", pins)
+    clean = {"_f": [("nop", ""), ("ret", "")], "_g": [("ret", "")],
+             "_alias_end": []}
+    lines = []
+    mod.check_parse_pins("t", clean, lines)
+    assert any("parse-pins t" in ln for ln in lines)
+    # layer 1: function count drift
+    try:
+        mod.check_parse_pins("t", dict(clean, _extra=[("nop", "")]), [])
+    except AssertionError as e:
+        assert "parse count drift" in str(e) and "funcs" in str(e)
+    else:
+        raise AssertionError("function-count drift passed")
+    # layer 2: instruction total drift (same function count)
+    try:
+        mod.check_parse_pins(
+            "t", {"_f": [("nop", "")], "_g": [("ret", "")],
+                  "_alias_end": []}, [])
+    except AssertionError as e:
+        assert "parse count drift" in str(e) and "insns" in str(e)
+    else:
+        raise AssertionError("instruction-total drift passed")
+    # layer 3: a real function silently emptied (totals kept by moving
+    # its instruction into another function) — empty-set drift must fire
+    try:
+        mod.check_parse_pins(
+            "t", {"_f": [("nop", ""), ("ret", ""), ("nop", "")],
+                  "_g": [], "_alias_end": []}, [])
+    except AssertionError as e:
+        assert "empty symbol set drift" in str(e)
+    else:
+        raise AssertionError("silently-emptied function passed")
+
+
+def test_negative_fired_pinned_constants_registered():
+    # fired==pinned discipline made explicit (v6v7-ruling section 4.2):
+    # both negative checks pin their fired sets as EMPTY, registered in
+    # code rather than implied by a bare absence assertion
+    assert mod.NEGATIVE_SLOTS_FIRED_PINNED == frozenset()
+    assert mod.NEGATIVE_SITES_PASS_PINNED == frozenset()
+
+
+def test_comment_annotated_zero_scale_access_fires():
+    # comment-anchor boundary (58622 ledger section 14, adopted as
+    # hardening): objdump inline comments (" ; =62392") after the
+    # operand list must be truncated BEFORE the $-anchored use/off_re
+    # match, or annotated accesses silently vanish. Real corpus has
+    # zero annotated mem ops (the only comment line is a cmp), so this
+    # is behavior-preserving hardening, dual-model.
+    ins = [("mov", "w10, #62392"),
+           ("str", "x9, [x8, w10, uxtw] ; =62392")]
+    assert mod.slot_offsets(ins) == {0x77}
+    rich = [(0x1000 + 4 * i, op, args) for i, (op, args) in enumerate(ins)]
+    assert mod.slot_offsets(rich) == {0x77}
+
+
+def test_comment_annotated_shifted_access_stays_empty():
+    # red control: a real shift changes the address — the comment must
+    # not turn lsl #1 into a zero-scale hit
+    ins = [("mov", "w10, #62392"),
+           ("str", "x9, [x8, w10, lsl #1] ; =62392")]
+    assert mod.slot_offsets(ins) == set()
+    rich = [(0x1000 + 4 * i, op, args) for i, (op, args) in enumerate(ins)]
+    assert mod.slot_offsets(rich) == set()
+
+
+def test_comment_annotated_folded_and_split_access_fire():
+    # same truncation must apply to the folded immediate form and the
+    # split offset form (off_re is $-anchored too), dual-model
+    folded = [("ldr", "x10, [x8, #61960] ; marker slot 0x41")]
+    split = [("mov", "x8, #61440"),
+             ("str", "x10, [x8, #520] ; 8*0x41")]
+    for ins in (folded, split):
+        assert mod.slot_offsets(ins) == {0x41}
+        rich = [(0x1000 + 4 * i, op, args)
+                for i, (op, args) in enumerate(ins)]
+        assert mod.slot_offsets(rich) == {0x41}
+
