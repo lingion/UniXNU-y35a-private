@@ -1,8 +1,8 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T02:06:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-12T02:22:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
-均 `NOT_MET`。落库链已推送（尾部五笔+本批：43e3f25 docs 笔+
+均 `NOT_MET`。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
 c47fff6 capture 门禁修批（八项审计全吸收，RED 9F/25P→GREEN 34P，
 boot 3778aa93/capture 93cc3856/契约 38b763c8）+6908aef binding 实验包
 真值回填批（RED 3F/34P→GREEN 37P，binding 7dd2f9de/契约 1f6472b2，
@@ -13,12 +13,22 @@ success，head 均判等 d76777bcee…；58622 增量重签 GREEN d76777b 收讫
 留档 inrepo-d76777b/incremental-verify.out；18778 提交态对账收讫：
 四件哈希全对+37 用例实测绿+run plan :85/:86/:90 对 artifact API 逐
 字符等，另指出「四件定型基线」应写 6908aef/d76777b 非 c47fff6，已
-采纳）+本陈旧钉更正批（binding 842f523c/契约 d8fb65b7 38 用例，
+采纳）+c3f807e 陈旧钉更正批（binding 842f523c/契约 d8fb65b7 38 用例，
 decoder 钉 e00216e1→e0a70104、design 钉 fc6cecd5→e4eb17f3 按 HEAD
 blob 实测更正，RED 1F/37P→GREEN 38P，新增 HEAD blob 防陈旧契约锁；
 binding 离线复演 fresh 39/39 全 MATCH rc0，输出 d8986c0a… 外置副本
-同哈希；七文件普查 fresh 225 passed/331 subtests 51.98s）；远端头
-以推送判等为准）：d7a2ec1（gate+tests 原子批，section-26
+同哈希；七文件普查 fresh 225 passed/331 subtests 51.98s）+4091415
+docs 收口笔（远端头 PUSH_EQUAL 4091415 实证；58622 正式增量重签
+GREEN 收讫：四件提交态判等+冻结面 diff 空+新锁红绿沙箱复现；其
+实查 4091415 双 CI 48844051212/48844051295 双绿，我独立复核同值；
+18778 两任务收讫：提交态差异表 7317772e…+独立复演 39/39 rc0 输出
+35e349b9…，39 标签与我 fresh 输出逐行 diff 一致，STATE 快照差 272
+字节系时点差非改写）+本 storage 四项 P1 锁修批（boot_sent 置位
+前移保恰一次 boot/boot 锁 O_CREAT|O_EXCL 原子创建/capture finally
+代际判等删锁+boot abort 同族守卫/binding entry_scripts 两键+两入口
+设备访问前自校验，RED 8F/39P→GREEN 47P，boot 2bc9d12c/capture
+547a984d/binding 25355260/契约 a0408800 47 用例，七文件普查 fresh
+234 passed/331 subtests 49.52s）；远端头以推送判等为准）：d7a2ec1（gate+tests 原子批，section-26
 四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
 0a5452c（第五钉 xz+双腿契约）+8cff894（Actions 接线）+6a3e557
 （merge-multiple 修复）+26e053f（取样步）+36b941b/7a38c4c/3fd13ee
