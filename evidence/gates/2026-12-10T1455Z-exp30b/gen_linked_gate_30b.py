@@ -46,7 +46,9 @@ tests/test_y35a_linked_gate_30b_normalize.py):
 """
 import bisect
 import hashlib
+import os
 import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -287,13 +289,14 @@ INS_BYTES = re.compile(
 def parse_bytes(path):
     """Return {symbol: [(insn_addr, raw_bytes, op, args), ...]}.
 
-    Used only for the raw-identity pre-check: five assembly functions
-    (_lz4_decode_asm, fleh_irq_sp1, fleh_fiq_sp1, rwlock_count_notzero,
-    _set_tcr) are byte-identical between the two images, but their
-    adr/ldr-literal operands point at mid-text constant pools whose
+    Used for the raw-identity pre-check: seven functions
+    (_lz4_decode_asm, _lz4_encode_2gb, _WKdm_compress_4k, fleh_irq_sp1,
+    fleh_fiq_sp1, rwlock_count_notzero, _set_tcr) are byte-identical
+    between the two images, but their adr/ldr-literal operands point at
+    mid-text constant pools (or dead fill / misdecoded data words) whose
     nearest-symbol annotations drift with layout. Identical raw bytes
-    at identical addresses are the strongest possible equality proof,
-    stronger than any operand normalization.
+    are strong evidence, NOT a free pass: any normalized difference must
+    be classified benign by raw_diff_benign (finding 39).
     """
     funcs = {}
     cur = None
@@ -321,10 +324,669 @@ def raw_identical(rb, rc):
     relocation, e.g. _pty_init moved +0x190 by upstream instrumentation):
     PC-relative operands encode the same displacement in identical
     bytes, so identical words at uniformly shifted addresses are the
-    same code. Any byte change anywhere fails the check."""
+    same code. Any byte change anywhere fails the check.
+
+    Raw identity alone does NOT pass a function whose normalized streams
+    differ: identical words at shifted addresses can resolve to genuinely
+    different referents (storage-audit finding 39). Every differing
+    normalized row must be classified benign by raw_diff_benign()."""
     if not rb or not rc or len(rb) != len(rc):
         return False
     return all(wb == wc for (_, wb, _, _), (_, wc, _, _) in zip(rb, rc))
+
+
+# Evidence-bound misdecode exemption (storage-audit finding 39, class b2).
+# Measured on the pinned exp-30 baseline / 30b candidate pair: two data
+# words inside _lz4_decode_asm's own literal pool are linearly
+# misdisassembled as instructions whose resolved targets ride the
+# function's +0xc0 relocation. Keyed by (symbol, offset from function
+# start, raw word hex) — offsets are relocation-stable, words are
+# byte-identity-checked by raw_identical. The target delta must STILL
+# equal the measured function shift mechanically; a key hit with a
+# different delta is a real difference and fails. main() asserts every
+# pinned entry actually fired (stale entry = evidence drift, not a pass),
+# same discipline as cold_shift_exempt().
+MISDECODE_EXEMPT = {
+    ("_lz4_decode_asm", 0x404, "101e1e1c"),
+    ("_lz4_decode_asm", 0x408, "101b1e16"),
+}
+
+DEAD_FILL_WORD = 0x90909090
+
+# 58622 b4 adjudication C: gap-island rows are proven against BOTH real
+# machos; the baseline macho identity is pinned here and named in the
+# report header. Missing file or drifted sha with island rows present
+# is fail-closed (raise), never a silent downgrade to disasm-only.
+BASELINE_MACHO_SHA256 = (
+    "eb1c6a3fe29ec73c94ba63a676636f34d875dc36da6c7a2a278c714a8dabd08c")
+
+# Measured island rows (three-way census, b4-summary.txt): keyed by
+# (caller symbol, normalized row index, baseline target hex, candidate
+# target hex). main() asserts fired == pinned, same discipline as
+# cold_shift_exempt().
+ISLAND_ROWS_PINNED = {
+    ("_bsd_init", 637, "0xfffffff007701e4c", "0xfffffff007701f4c"),
+    ("_bsd_init", 638, "0xfffffff0077016b0", "0xfffffff0077017b0"),
+    ("_kdp_ml_enter_debugger_wrapper", 0,
+     "0xfffffff007261d30", "0xfffffff007261e24"),
+}
+
+
+def _branch_target_from_word(addr, word):
+    """Decode a branch target from the raw instruction word (never from
+    the printed annotation): b/bl imm26, b.cond/cbz/cbnz imm19,
+    tbz/tbnz imm14. Returns None for non-immediate branches."""
+    w = int.from_bytes(word, "little")
+    if w & 0x7C000000 == 0x14000000:            # b / bl imm26
+        imm = w & 0x03FFFFFF
+        if imm & 0x02000000:
+            imm -= 0x04000000
+        return addr + imm * 4
+    if (w & 0xFF000010 == 0x54000000            # b.cond imm19
+            or w & 0x7E000000 == 0x34000000):   # cbz / cbnz imm19
+        imm = (w >> 5) & 0x7FFFF
+        if imm & 0x40000:
+            imm -= 0x80000
+        return addr + imm * 4
+    if w & 0x7E000000 == 0x36000000:            # tbz / tbnz imm14
+        imm = (w >> 5) & 0x3FFF
+        if imm & 0x2000:
+            imm -= 0x4000
+        return addr + imm * 4
+    return None
+
+
+def _adrp_page_from_word(addr, word):
+    w = int.from_bytes(word, "little")
+    imm = ((w >> 5) & 0x7FFFF) << 2 | ((w >> 29) & 3)
+    if imm & 0x100000:
+        imm -= 0x200000
+    return (addr & ~0xFFF) + imm * 4096
+
+
+def _unconditional_transfer(word):
+    w = int.from_bytes(word, "little")
+    return (w & 0xFC000000 == 0x14000000        # b imm26
+            or w == 0xD65F03C0)                 # ret
+
+
+def _resolved_abs(stream, i):
+    """Recompute the absolute referent of a source instruction from its
+    PRINTED operands (raw 4-tuple stream). adr: addr + decimal disp;
+    adrp: printed page (+ lo12 when paired with add/mem); ldr-literal
+    and branches: the printed target hex (never a '#' immediate).
+    Returns None when the instruction carries no address operand."""
+    addr, _word, op, args = stream[i]
+    if op == "adr":
+        m = re.search(r"#(-?\d+)", args)
+        return addr + int(m.group(1)) if m else None
+    if op == "adrp":
+        page = int(HEX_TOKEN.search(args).group(), 16)
+        ins3 = [(a, o, g) for a, _, o, g in stream]
+        cons = _adrp_consumer(ins3, i, args.split(",")[0].strip())
+        if cons and cons[1] in ("add", "mem"):
+            return page + cons[2]
+        return page
+    if op in BRANCH_OPS:
+        m = re.search(r"(?<!#)0x[0-9a-f]+", args)
+        return int(m.group(), 16) if m else None
+    m = HEX_TOKEN.search(args)
+    return int(m.group(), 16) if m else None
+
+
+def _run_slice(stream, a, b):
+    """Raw 4-tuples of one stream whose addresses lie in [a, b)."""
+    return [t for t in stream if a <= t[0] < b]
+
+
+def _target_func_shift(img_b, img_c, bytes_b, bytes_c, tb, tc):
+    """Own relocation of the run a run-internal branch targets: both
+    decoded targets must fall in runs of the SAME symbol, and the shift
+    is the CONTAINING RUN's start difference (58622 b4 adjudication B:
+    multi-run scatter blocks — _re_queue_tail, _lck_grp_spin_update_spin,
+    _priority_queue_remove — have stationary block bases while later
+    runs relocate; the block-base anchor misjudged 2722+506 rows in the
+    v3 census, the run anchor resolves all of them). The target
+    function's CONTENT legality is not re-verified here — the main
+    SHARED loop covers every shared function (non-recursive adjudicated
+    form). None when either target has no containing run or the symbols
+    differ."""
+    rb_run = img_b.containing_run(tb)
+    rc_run = img_c.containing_run(tc)
+    if rb_run is None or rc_run is None:
+        return None
+    if rb_run[3] != rc_run[3]:
+        return None
+    return rc_run[1] - rb_run[1]
+
+
+def _relocated_run_proof(img_b, img_c, bytes_b, bytes_c, tb, tc, delta):
+    """b3 proof (58622-adjudicated revised criterion, measured over the
+    15 distinct target runs of the 62 cold functions): both branch
+    targets fall in runs of the SAME symbol, equal run span, run start
+    drift == delta, equal intra-run offset, uniform sub-stream address
+    drift == delta, and per-word equality where a differing word must
+    be a PC-relative branch whose decoded absolute targets are either
+    bit-identical (pure re-encoding) or differ by exactly the TARGET
+    FUNCTION's own first-address shift (measured: bl _kernel_debug
+    rides +0xf4 while the outlined run rides +0x100). Non-branch word
+    differences are real code changes and fail. Returns
+    (symbol, run_a, run_c_a) or None."""
+    rb_run = img_b.containing_run(tb)
+    rc_run = img_c.containing_run(tc)
+    if rb_run is None or rc_run is None:
+        return None
+    span_b, a_b, base_b, sym_b = rb_run
+    span_c, a_c, base_c, sym_c = rc_run
+    if sym_b != sym_c or span_b != span_c:
+        return None
+    if tb - a_b != tc - a_c:
+        return None
+    if a_c - a_b != delta:
+        return None
+    sub_b = _run_slice(bytes_b[sym_b], a_b, a_b + span_b)
+    sub_c = _run_slice(bytes_c[sym_c], a_c, a_c + span_c)
+    if len(sub_b) != len(sub_c):
+        return None
+    if {ac - ab for (ab, _, _, _), (ac, _, _, _) in zip(sub_b, sub_c)} \
+            != {delta}:
+        return None
+    for (ab, wb, op_b, _), (ac, wc, op_c, _) in zip(sub_b, sub_c):
+        t_b = _branch_target_from_word(ab, wb)
+        t_c = _branch_target_from_word(ac, wc)
+        if t_b is None or t_c is None:
+            # non-branch (or register branch): bytes must be identical
+            if wb != wc or op_b != op_c:
+                return None
+            continue
+        # branch words are checked even when the WORDS are identical:
+        # an identical imm26 inside a shifted run rides the run shift,
+        # which is benign only when it equals the target function's own
+        # relocation (a stationary or differently-shifted target is a
+        # real referent change invisible at the word level)
+        if t_b == t_c:
+            continue
+        own = _target_func_shift(img_b, img_c, bytes_b, bytes_c, t_b, t_c)
+        if own is None or t_c - t_b != own:
+            return None
+    return (sym_b, a_b, a_c)
+
+
+def _func_extent(stream, img, sym=None):
+    """The function's own layout slot: [first insn, next parsed run's
+    first insn). The trailing literal pool after the last decoded word
+    (objdump prints no pool rows) is part of the slot — measured
+    _lz4_encode_2gb: adr target == last insn + 4, next symbol _ovbcopy
+    bounds it. Same rule both images. Runs of the function's OWN block
+    (multi-run scatter) are skipped by symbol identity so the slot is
+    not truncated at the function's own next run. Without an Image the
+    extent falls back to [first, last + 4) (no pool evidence). Used for
+    adr/ldr-literal pool rows ONLY; branch rows keep the strict
+    [first, last + 4) interval (58622 b4 adjudication item 6)."""
+    lo = stream[0][0]
+    hi = stream[-1][0] + 4
+    if img is None:
+        return (lo, hi)
+    i = bisect.bisect_right(img.addrs, stream[-1][0])
+    while i < len(img.starts):
+        a, b, base, s = img.starts[i]
+        if a >= hi and s != sym:
+            return (lo, a)
+        i += 1
+    return (lo, hi)
+
+
+def raw_diff_benign(sym, rb, rc, nb, nc, mb, mc,
+                    img_b=None, img_c=None, bytes_b=None, bytes_c=None):
+    """Classify every differing normalized row of a raw-identical
+    function pair. Returns [(row_index, class, evidence)] or raises
+    AssertionError on the first non-benign row.
+
+    Precondition: raw_identical(rb, rc) is True, so the word streams and
+    the normalize merge structure are positionally identical and the
+    meta (source instruction indices) align row-for-row. Classes
+    (three-way adjudicated over the measured 7-function / 11-pair set):
+      a  — zero shift, absolute targets bit-identical, only the resolved
+           symbol name drifted;
+      b1 — uniform shift, target delta == shift, BOTH targets inside the
+           function's own extent (self literal pool included); external
+           referents riding the shift are real changes and fail;
+      b2 — pinned MISDECODE_EXEMPT key hit AND target delta == shift;
+      c  — dead 0x90909090 fill (backward walk over consecutive fill
+           words reaches an unconditional b/ret, no branch in the
+           function targets the word's address), adrp page recomputed
+           from the raw word equals the printed page, page delta equals
+           the page-aligned address delta."""
+    assert len(nb) == len(nc) and len(mb) == len(mc), \
+        "raw-identical pair %s: normalized structure diverged" % sym
+    deltas = {ac - ab for (ab, _, _, _), (ac, _, _, _) in zip(rb, rc)}
+    assert len(deltas) == 1, \
+        "raw-identical pair %s: non-uniform address drift %r" % (sym, deltas)
+    delta = deltas.pop()
+    # strict interval for branch rows; layout slot (trailing literal
+    # pool included) for adr/ldr-literal pool rows only — a target that
+    # falls inside ANY parsed run is never excused via the pool gap
+    ext_b = (rb[0][0], rb[-1][0] + 4)
+    ext_c = (rc[0][0], rc[-1][0] + 4)
+    pool_b = _func_extent(rb, img_b, sym)
+    pool_c = _func_extent(rc, img_c, sym)
+    branch_targets_b = {t for a, w, _, _ in rb
+                        if (t := _branch_target_from_word(a, w)) is not None}
+    branch_targets_c = {t for a, w, _, _ in rc
+                        if (t := _branch_target_from_word(a, w)) is not None}
+    classes = []
+    for k, (row_b, row_c) in enumerate(zip(nb, nc)):
+        if row_b == row_c:
+            continue
+        op_b, args_b = row_b
+        op_c, args_c = row_c
+        assert op_b == op_c, \
+            "raw-diff %s row %d: opcode differs %s/%s" % (sym, k, op_b, op_c)
+        i_b, i_c = mb[k], mc[k]
+        ab, wb, src_op_b, _ = rb[i_b]
+        ac, wc, _, _ = rc[i_c]
+        # absolute referents recomputed from the SOURCE instruction on
+        # each side (the normalized text may carry a drifted symbol
+        # name; the name never participates in equality)
+        target_b = _resolved_abs(rb, i_b)
+        target_c = _resolved_abs(rc, i_c)
+        assert isinstance(target_b, int) and isinstance(target_c, int), \
+            "raw-diff %s row %d: non-address difference %r/%r" % (
+                sym, k, row_b, row_c)
+        # everything except the target token must be verbatim-equal;
+        # '#' immediates (bit indices) are NOT address tokens
+        skel_b = re.sub(r"(?<!#)0x[0-9a-f]+", "",
+                        ANNOT.sub("", args_b)).strip()
+        skel_c = re.sub(r"(?<!#)0x[0-9a-f]+", "",
+                        ANNOT.sub("", args_c)).strip()
+        assert skel_b == skel_c, \
+            "raw-diff %s row %d: non-target operand differs" % (sym, k)
+        d = target_c - target_b
+        if delta == 0 and d == 0:
+            classes.append((k, "a", (hex(target_b),)))
+            continue
+        key = (sym, ab - rb[0][0], wb.hex())
+        if delta != 0 and d == delta and key in MISDECODE_EXEMPT:
+            classes.append((k, "b2", key))
+            continue
+        if delta != 0 and d == delta:
+            strict = (ext_b[0] <= target_b < ext_b[1]
+                      and ext_c[0] <= target_c < ext_c[1])
+            pool = False
+            if (not strict and src_op_b in ("adr", "adrp") + MEM_OPS
+                    and img_b is not None and img_c is not None):
+                # trailing/interior self literal pool: target beyond the
+                # last decoded word but inside the function's layout
+                # slot, and NOT inside any parsed run on either side
+                pool = (pool_b[0] <= target_b < pool_b[1]
+                        and pool_c[0] <= target_c < pool_c[1]
+                        and img_b.containing_run(target_b) is None
+                        and img_c.containing_run(target_c) is None)
+            if strict or pool:
+                classes.append((k, "b1", (hex(target_b), hex(target_c))))
+                continue
+        if (delta != 0 and d == delta
+                and _branch_target_from_word(ab, wb) == target_b
+                and _branch_target_from_word(ac, wc) == target_c
+                and img_b is not None and img_c is not None
+                and bytes_b is not None and bytes_c is not None):
+            proof = _relocated_run_proof(img_b, img_c, bytes_b, bytes_c,
+                                         target_b, target_c, delta)
+            if proof is not None:
+                classes.append((k, "b3", proof))
+                continue
+        if (op_b == "adrp" and wb == DEAD_FILL_WORD.to_bytes(4, "little")
+                and wc == wb):
+            page_b = _adrp_page_from_word(ab, wb)
+            page_c = _adrp_page_from_word(ac, wc)
+            # the raw-word page is the authority; the SOURCE print must
+            # agree with it (the normalized row may carry a symbol
+            # string when the page falls in a run interval)
+            pb_print = HEX_TOKEN.search(rb[i_b][3])
+            pc_print = HEX_TOKEN.search(rc[i_c][3])
+            assert pb_print and pc_print \
+                and int(pb_print.group(), 16) == page_b \
+                and int(pc_print.group(), 16) == page_c, \
+                "raw-diff %s row %d: printed adrp page != raw-word page" % (sym, k)
+            assert page_c - page_b == (ac & ~0xFFF) - (ab & ~0xFFF), \
+                "raw-diff %s row %d: page delta != aligned address delta" % (sym, k)
+            assert ab not in branch_targets_b and ac not in branch_targets_c, \
+                "raw-diff %s row %d: fill word is a branch target (reachable)" % (sym, k)
+            j = i_b - 1
+            while j >= 0 and rb[j][1] == DEAD_FILL_WORD.to_bytes(4, "little"):
+                assert rb[j][0] not in branch_targets_b, \
+                    "raw-diff %s: reachable fill in backward walk" % sym
+                j -= 1
+            assert j >= 0 and _unconditional_transfer(rb[j][1]), \
+                "raw-diff %s row %d: fill not preceded by unconditional b/ret" % (sym, k)
+            classes.append((k, "c", (hex(page_b), hex(page_c))))
+            continue
+        raise AssertionError(
+            "raw-diff %s row %d: unclassified referent change %r -> %r"
+            % (sym, k, row_b, row_c))
+    assert classes, "raw_diff_benign called on identical streams"
+    return classes
+
+
+def _macho_word_reader(path):
+    """Word reader over a macho's LC_SEGMENT_64 mappings (the census
+    recipe): returns raw 4-byte little-endian words by vmaddr, or None
+    outside any mapped file-backed segment. __TEXT_EXEC covers islands
+    objdump never prints (initcode after the last __text symbol)."""
+    data = Path(path).read_bytes()
+    ncmds, = struct.unpack_from("<I", data, 16)
+    off = 32
+    segs = []
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from("<II", data, off)
+        if cmd == 0x19:
+            vmaddr, vmsize, fileoff, filesize = struct.unpack_from(
+                "<QQQQ", data, off + 24)
+            segs.append((vmaddr, fileoff, filesize))
+        off += size
+
+    def word(addr):
+        for v, f, fs in segs:
+            if v <= addr < v + fs - 3:
+                fo = f + (addr - v)
+                return data[fo:fo + 4]
+        return None
+    return word
+
+
+def _adr_displacement_from_word(addr, word):
+    """adr: op bit 31 == 0, bit 24 == 0; returns the absolute target."""
+    w = int.from_bytes(word, "little")
+    if w & 0x9F000000 == 0x10000000:
+        imm = ((w >> 5) & 0x7FFFF) << 2 | ((w >> 29) & 3)
+        if imm & 0x100000:
+            imm -= 0x200000
+        return addr + imm
+    return None
+
+
+def _ldrlit_target_from_word(addr, word):
+    """ldr/ldrsw literal (imm19): opc 01/10/11 with V=0, or PRFM/V=1
+    variants are excluded to the two integer load forms."""
+    w = int.from_bytes(word, "little")
+    if w & 0x3B000000 == 0x18000000:            # ldr literal (32/64)
+        imm = (w >> 5) & 0x7FFFF
+        if imm & 0x40000:
+            imm -= 0x80000
+        return addr + imm * 4
+    if w & 0xFF000000 == 0x98000000:            # ldrsw literal
+        imm = (w >> 5) & 0x7FFFF
+        if imm & 0x40000:
+            imm -= 0x80000
+        return addr + imm * 4
+    return None
+
+
+def _add_imm_from_word(word):
+    """add xd, xn, #imm12 (64-bit, no shift): returns (rd, rn, imm) or
+    None. Used only to pair an adrp with its lo12 consumer."""
+    w = int.from_bytes(word, "little")
+    if w & 0xFFC00000 == 0x91000000:
+        return (w & 0x1F, (w >> 5) & 0x1F, (w >> 10) & 0xFFF)
+    return None
+
+
+def island_proof(img_b, img_c, bytes_b, bytes_c, tb, tc, d,
+                 read_b, read_c):
+    """Prove a branch target landing in an inter-run gap is a relocated
+    branch island (58622 b4 adjudication C, REVISED closure rules):
+
+      - anchor: the gap follows the SAME previous-run symbol on both
+        sides, that run's start delta == d, and the island start equals
+        the previous run's end on both sides (island rides the previous
+        run's relocation).
+      - reachability is a transitive-closure worklist seeded at the
+        branch target, NOT a first-termination walk: every decoded
+        branch target inside the gap is enqueued (including the
+        terminating b's own target); bound 8192 words.
+      - EVERY PC-relative word (adrp with its add/mem consumer, adr,
+        ldr-literal), identical bytes or not, has its absolute referent
+        recomputed on both sides and must satisfy one of: delta == 0;
+        delta == d with both referents inside the gap (joined into the
+        closure); delta == the referent's own containing-run start
+        shift (same symbol both sides).
+      - all other words must be bit-identical.
+      - readers over BOTH real machos are mandatory; a missing reader
+        or unreadable word is fail-closed.
+
+    Returns (prev_symbol, n_words, hex(tb), hex(tc)) or None."""
+    if read_b is None or read_c is None or d == 0:
+        return None
+    rb_run = img_b.containing_run(tb)
+    rc_run = img_c.containing_run(tc)
+    if rb_run is not None or rc_run is not None:
+        return None                             # not a gap target
+    ib = bisect.bisect_right(img_b.addrs, tb)
+    ic = bisect.bisect_right(img_c.addrs, tc)
+    if ib == 0 or ic == 0:
+        return None
+    prev_b = img_b.starts[ib - 1]
+    prev_c = img_c.starts[ic - 1]
+    if prev_b[3] != prev_c[3]:
+        return None
+    if prev_c[1] - prev_b[1] != d:
+        return None
+    # island start == previous run END on both sides (starts tuple
+    # stores the right-open boundary), same intra-gap offset. Measured
+    # _bsd_init row 637 targets the SECOND island in the gap (after
+    # _memorystatus_init's code), not the first byte — the anchor is
+    # the previous run's relocation plus an equal offset into the gap.
+    if tb < prev_b[1] or tc < prev_c[1]:
+        return None
+    if tb - prev_b[1] != tc - prev_c[1]:
+        return None
+    lim_b = img_b.starts[ib][0] if ib < len(img_b.starts) else tb + 0x4000
+    lim_c = img_c.starts[ic][0] if ic < len(img_c.starts) else tc + 0x4000
+
+    def in_gap_b(a):
+        return prev_b[1] <= a < lim_b
+
+    def in_gap_c(a):
+        return prev_c[1] <= a < lim_c
+
+    def prove_referent(ab, ac, ref_b, ref_c):
+        dd = ref_c - ref_b
+        if dd == 0:
+            return None                         # nothing to enqueue
+        if dd == d and in_gap_b(ref_b) and in_gap_c(ref_c):
+            return (ref_b, ref_c)               # in-island: join closure
+        rb_r = img_b.containing_run(ref_b)
+        rc_r = img_c.containing_run(ref_c)
+        if rb_r is not None and rc_r is not None \
+                and rb_r[3] == rc_r[3] \
+                and ref_b - rb_r[1] == ref_c - rc_r[1] \
+                and rc_r[1] - rb_r[1] == dd:
+            return None
+        raise AssertionError(
+            "island %s: unproven referent %s -> %s (delta %s)"
+            % (prev_b[3], hex(ref_b), hex(ref_c), hex(dd)))
+
+    def is_terminator(w):
+        v = int.from_bytes(w, "little")
+        return (v == 0xD65F03C0                 # ret
+                or v == 0xE7FFDEFE              # xnu udf trap
+                or v & 0xFFE0001F == 0xD4200000  # brk
+                or v == 0xD4400000)             # hlt
+
+    work = [(tb, tc)]
+    seen = set()
+    covered = set()
+    while work:
+        ab, ac = work.pop()
+        if (ab, ac) in seen:
+            continue
+        seen.add((ab, ac))
+        if len(seen) > 8192:
+            return None
+        if not (in_gap_b(ab) and in_gap_c(ac)):
+            raise AssertionError(
+                "island %s: closure escaped gap at %s/%s"
+                % (prev_b[3], hex(ab), hex(ac)))
+        if ac - ab != d:
+            return None
+        wb, wc = read_b(ab), read_c(ac)
+        if wb is None or wc is None:
+            return None                         # unreadable: fail-closed
+        if (ab, ac) in covered:
+            # add consumer of an already-proven adrp pair: its lo12
+            # may re-encode with the page split; the combined referent
+            # was proven at the adrp. Control flow still continues.
+            work.append((ab + 4, ac + 4))
+            continue
+        fallthrough = True
+        t_b = _branch_target_from_word(ab, wb)
+        t_c = _branch_target_from_word(ac, wc)
+        if t_b is not None and t_c is not None:
+            wbi = int.from_bytes(wb, "little")
+            # only unconditional b terminates linear flow; bl RETURNS
+            # (fallthrough stays reachable — 58622 C revision, form 3)
+            if wbi & 0xFC000000 == 0x14000000:
+                fallthrough = False
+            dd = t_c - t_b
+            if dd != 0:
+                if dd == d and in_gap_b(t_b) and in_gap_c(t_c):
+                    work.append((t_b, t_c))     # includes terminator b
+                else:
+                    rb_r = img_b.containing_run(t_b)
+                    rc_r = img_c.containing_run(t_c)
+                    if not (rb_r is not None and rc_r is not None
+                            and rb_r[3] == rc_r[3]
+                            and t_b - rb_r[1] == t_c - rc_r[1]
+                            and rc_r[1] - rb_r[1] == dd):
+                        return None
+        elif t_b is not None or t_c is not None:
+            return None                         # branch/non-branch mismatch
+        else:
+            wbi = int.from_bytes(wb, "little")
+            wci = int.from_bytes(wc, "little")
+            if is_terminator(wb):
+                if wb != wc:
+                    return None
+                fallthrough = False
+            elif wbi & 0x9F000000 == 0x90000000 \
+                    and wci & 0x9F000000 == 0x90000000:
+                # adrp: pair with its add consumer within 6 words and
+                # prove the combined absolute referent even when bytes
+                # are identical (58622 C revision, form 2)
+                rd_b, rd_c = wbi & 0x1F, wci & 0x1F
+                if rd_b != rd_c:
+                    return None
+                page_b = _adrp_page_from_word(ab, wb)
+                page_c = _adrp_page_from_word(ac, wc)
+                ref_b, ref_c = page_b, page_c
+                for j in range(1, 7):
+                    cb, cc = read_b(ab + 4 * j), read_c(ac + 4 * j)
+                    if cb is None or cc is None:
+                        break
+                    add_b = _add_imm_from_word(cb)
+                    add_c = _add_imm_from_word(cc)
+                    if add_b and add_c and add_b[1] == rd_b \
+                            and add_c[1] == rd_c:
+                        # linker-interchangeable lo12 split: the add
+                        # word may re-encode when the page crosses a
+                        # 4KB boundary (measured freeze_init pair
+                        # 0x503d91 -> 0x012001... imm 0xF44 -> 0x48 with
+                        # page +0x1000); the COMBINED absolute referent
+                        # is the authority, the add word's own bytes
+                        # are covered by the closure walk anyway
+                        if add_b[0] != add_c[0]:
+                            return None
+                        ref_b = page_b + add_b[2]
+                        ref_c = page_c + add_c[2]
+                        covered.add((ab + 4 * j, ac + 4 * j))
+                        break
+                join = prove_referent(ab, ac, ref_b, ref_c)
+                if join:
+                    work.append(join)
+            else:
+                ref_b = _adr_displacement_from_word(ab, wb)
+                ref_c = _adr_displacement_from_word(ac, wc)
+                if ref_b is None:
+                    ref_b = _ldrlit_target_from_word(ab, wb)
+                    ref_c = _ldrlit_target_from_word(ac, wc)
+                if ref_b is not None and ref_c is not None:
+                    join = prove_referent(ab, ac, ref_b, ref_c)
+                    if join:
+                        work.append(join)
+                elif ref_b is not None or ref_c is not None:
+                    return None
+                elif wb != wc:
+                    # EVERY visited non-PC-relative word is compared
+                    # (58622 C revision, form 4)
+                    return None
+        if fallthrough:
+            work.append((ab + 4, ac + 4))
+    return (prev_b[3], len(seen), hex(tb), hex(tc))
+
+
+def b4_diff_benign(sym, rb, rc, nb, nc, mb, mc,
+                   img_b, img_c, bytes_b, bytes_c,
+                   read_b=None, read_c=None):
+    """Classify every differing normalized row of a NON-raw-identical
+    function pair (58622 b4 adjudication A: the fix-1 exposure, 2222
+    functions / 2761 rows, all branch-class). Reuses the SAME
+    _relocated_run_proof as b3 — no second copy. Per row:
+
+      - opcode equal, non-target skeleton verbatim-equal;
+      - the source word decodes as a branch on BOTH sides and the
+        decoded target equals the printed/resolved absolute target;
+      - d = target delta != 0 (d==0 branch rows never ride b4);
+      - _relocated_run_proof accepts with delta = d (the TARGET run's
+        relocation; the caller's own address drift need not be
+        uniform); or, for gap targets, island_proof over both machos.
+
+    Any other differing row raises. Returns
+    [(row_index, "b4"|"island", evidence)]."""
+    assert len(nb) == len(nc) and len(mb) == len(mc), \
+        "b4 %s: normalized structure diverged" % sym
+    classes = []
+    for k, (row_b, row_c) in enumerate(zip(nb, nc)):
+        if row_b == row_c:
+            continue
+        op_b, args_b = row_b
+        op_c, args_c = row_c
+        assert op_b == op_c, \
+            "b4 %s row %d: opcode differs %s/%s" % (sym, k, op_b, op_c)
+        i_b, i_c = mb[k], mc[k]
+        ab, wb, _, _ = rb[i_b]
+        ac, wc, _, _ = rc[i_c]
+        skel_b = re.sub(r"(?<!#)0x[0-9a-f]+", "",
+                        ANNOT.sub("", args_b)).strip()
+        skel_c = re.sub(r"(?<!#)0x[0-9a-f]+", "",
+                        ANNOT.sub("", args_c)).strip()
+        assert skel_b == skel_c, \
+            "b4 %s row %d: non-target operand differs" % (sym, k)
+        target_b = _resolved_abs(rb, i_b)
+        target_c = _resolved_abs(rc, i_c)
+        assert isinstance(target_b, int) and isinstance(target_c, int), \
+            "b4 %s row %d: non-address difference %r/%r" % (
+                sym, k, row_b, row_c)
+        assert _branch_target_from_word(ab, wb) == target_b \
+            and _branch_target_from_word(ac, wc) == target_c, \
+            "b4 %s row %d: not a decoded branch row" % (sym, k)
+        d = target_c - target_b
+        assert d != 0, \
+            "b4 %s row %d: zero-delta branch row (fail-closed)" % (sym, k)
+        proof = _relocated_run_proof(img_b, img_c, bytes_b, bytes_c,
+                                     target_b, target_c, d)
+        if proof is not None:
+            classes.append((k, "b4", proof))
+            continue
+        island = island_proof(img_b, img_c, bytes_b, bytes_c,
+                              target_b, target_c, d, read_b, read_c)
+        if island is not None:
+            classes.append((k, "island", island))
+            continue
+        raise AssertionError(
+            "b4 %s row %d: unproven branch change %s -> %s (d=%s)"
+            % (sym, k, hex(target_b), hex(target_c), hex(d)))
+    assert classes, "b4_diff_benign called on identical streams"
+    return classes
 
 
 class Image:
@@ -368,6 +1030,18 @@ class Image:
         for a, b, base, sym in starts:
             for p in range(a >> 12, ((b - 1) >> 12) + 1):
                 self.buckets.setdefault(p, []).append((b - a, a, base, sym))
+
+    def containing_run(self, target):
+        """The run containing target under the same smallest-span rule
+        as resolve(), returned as (span, run_start, block_start, symbol)
+        or None. Used by the b3 relocated-run proof."""
+        best = None
+        for span, a, base, sym in self.buckets.get(target >> 12, ()):
+            if a <= target < a + span:
+                key = (span, a, base, sym)
+                if best is None or key < best:
+                    best = key
+        return best
 
     def resolve(self, target):
         """Targets inside a function's instruction interval become
@@ -420,7 +1094,7 @@ def _adrp_consumer(ins, i, rd):
     return None
 
 
-def normalize_rich(insns, img):
+def normalize_rich(insns, img, meta=None):
     """Target-resolving normalization (offline-adjudicated over all 643
     SHARED diffs between exp-29 and the exp-30 candidate):
 
@@ -432,14 +1106,29 @@ def normalize_rich(insns, img):
       - adrp+ldr/str [page,#off] and ldr-literal resolve to the same
         memory target and compare equal (guard-load idiom swap).
       - nops are semantically neutral padding and are dropped.
-      - branch/call targets keep their exact printed symbol+offset
-        (llvm-objdump annotates branches with the containing symbol, not
-        a nearest-symbol guess), so real control-flow changes still fail.
+      - branch/call targets resolve their printed absolute hex through
+        img.resolve (storage-audit finding 38: the old annotated path
+        erased ALL hex tokens, so same-annotation different-absolute
+        branches compared equal and hex bit indices vanished). The
+        annotation is a pure function of target+symtab and is discarded;
+        registers and bit indices stay verbatim, so real control-flow
+        changes still fail.
       - unpaired adrp keeps the absolute page value (annotation erased).
       - every other opcode, register and immediate stays verbatim.
+
+    meta: optional list; when given, receives one source-instruction
+    index per output row (the adrp index for merged adrp+add/mem rows),
+    letting the raw-diff classifier recover raw words and absolute
+    targets without positional guessing.
     """
     out = []
     consumed = set()
+
+    def emit(row, src):
+        out.append(row)
+        if meta is not None:
+            meta.append(src)
+
     for i, (addr, op, args) in enumerate(insns):
         if i in consumed:
             continue
@@ -452,39 +1141,40 @@ def normalize_rich(insns, img):
             if cons and cons[1] == "add":
                 j, _, imm = cons
                 dest = insns[j][2].split(",")[0].strip()
-                out.append(("lea", "%s, %s" % (dest, img.resolve(page + imm))))
+                emit(("lea", "%s, %s" % (dest, img.resolve(page + imm))), i)
                 consumed.add(j)
                 continue
             if cons and cons[1] == "mem":
                 j, _, imm = cons
                 m_op = insns[j][1]
                 dest = insns[j][2].split(",")[0].strip()
-                out.append((m_op + "g", "%s, %s"
-                            % (dest, img.resolve(page + imm))))
+                emit((m_op + "g", "%s, %s"
+                      % (dest, img.resolve(page + imm))), i)
                 consumed.add(j)
                 continue
-            out.append(("adrp", "%s, %s" % (rd, img.resolve(page))))
+            emit(("adrp", "%s, %s" % (rd, img.resolve(page))), i)
             continue
         if op == "adr":
             rd = args.split(",")[0].strip()
             disp = int(args.split("#")[1])
-            out.append(("lea", "%s, %s" % (rd, img.resolve(addr + disp))))
+            emit(("lea", "%s, %s" % (rd, img.resolve(addr + disp))), i)
             continue
         if op in ("ldr", "ldrsw") \
                 and re.match(r"^\w+, 0x[0-9a-f]+", args):
             rd = args.split(",")[0].strip()
             target = int(HEX_TOKEN.search(args).group(), 16)
-            out.append((op + "g", "%s, %s" % (rd, img.resolve(target))))
+            emit((op + "g", "%s, %s" % (rd, img.resolve(target))), i)
             continue
         if op in BRANCH_OPS or (op == "b" and args.startswith(".")):
-            annots = ANNOT.findall(args)
-            if annots:
-                rest = ANNOT.sub("", args)
-                rest = HEX_TOKEN.sub("", rest).strip().rstrip(",").strip()
-                out.append((op, (rest + " " + " ".join(annots)).strip()))
-            else:
-                out.append((op, ANNOT.sub("", HEX_TOKEN.sub(
-                    lambda m: img.resolve(int(m.group(), 16)), args))))
+            # finding 38 fix: one rule for annotated and unannotated
+            # branches — discard the original annotations FIRST, then
+            # resolve the printed absolute target hex (never a '#'
+            # immediate: bit indices are plain constants), and keep the
+            # resolved symbol+offset verbatim.
+            clean = ANNOT.sub("", args)
+            clean = re.sub(r"(?<!#)0x[0-9a-f]+",
+                           lambda m: img.resolve(int(m.group(), 16)), clean)
+            emit((op, clean.strip().rstrip(",").strip()), i)
             continue
         # FIX 1 (mother gen_linked_gate.py:388-390 defect): the mother
         # catch-all replaced EVERY hex token with "ADDR", so mov #0x1
@@ -494,7 +1184,7 @@ def normalize_rich(insns, img):
         # stays verbatim. Annotations (nearest-symbol comments) still
         # drift with layout and are discarded.
         args = ANNOT.sub("", args).strip().rstrip(",").strip()
-        out.append((op, args))
+        emit((op, args), i)
     return out
 
 
@@ -812,7 +1502,20 @@ def slot_offsets(insns):
         elif has_base and op in ("ldr", "str", "ldur", "stur") \
                 and v % 8 == 0 and v <= 8 * 0xFF:
             found.add(v // 8)
-    # regidx form: mov wN, #full-offset then ldr/str [xBase, wN]
+    # regidx form: mov wN, #full-offset then ldr/str [xBase, wN].
+    # Rewrite modeling (storage-audit finding 40): a later write to the
+    # SAME architectural register (wN/xN alias) invalidates the earlier
+    # materialization, so a stale slot mov followed by `mov w10, #0`
+    # never fires (P3-b/P3-c false positives). The consumer must name
+    # the materializing register itself; a renamed index register is a
+    # measured detector boundary (P3-e) kept out of this batch — the
+    # old any-index match is preserved for consumers of OTHER registers
+    # only when no rewrite intervened, matching the pre-fix positive
+    # behavior on live bindings.
+    def regnum(tok):
+        m = re.match(r"^[wx](\d+)$", tok.strip())
+        return int(m.group(1)) if m else None
+
     for idx, (op, args) in enumerate(insns):
         if op not in ("mov", "movz"):
             continue
@@ -823,11 +1526,26 @@ def slot_offsets(insns):
         if not (MARKER_BASE <= v <= MARKER_BASE + 8 * 0xFF
                 and (v - MARKER_BASE) % 8 == 0):
             continue
-        use = re.compile(r"\[[wx]\d+, [wx]\d+\]$")
+        n = regnum(m.group(1))
+        use = re.compile(r"\[([wx]\d+), ([wx]\d+)\]$")
         for op2, args2 in insns[idx + 1:]:
-            if op2 in ("ldr", "str", "ldur", "stur") and use.search(args2):
-                found.add((v - MARKER_BASE) // 8)
-                break
+            dest = args2.split(",")[0].strip()
+            if regnum(dest) == n and op2 not in (
+                    "cmp", "cmn", "tst", "str", "stur", "cbz", "cbnz",
+                    "tbz", "tbnz", "b", "bl", "ret"):
+                break                      # same-register rewrite: dead
+            if op2 in ("ldr", "str", "ldur", "stur"):
+                mu = use.search(args2)
+                if mu and regnum(mu.group(2)) == n:
+                    found.add((v - MARKER_BASE) // 8)
+                    break
+                if mu and regnum(mu.group(2)) != n:
+                    # renamed consumer: known boundary, keep pre-fix
+                    # behavior (fires) ONLY while this materialization
+                    # is still live — the rewrite check above already
+                    # broke out if it was overwritten
+                    found.add((v - MARKER_BASE) // 8)
+                    break
     return found
 
 
@@ -844,12 +1562,56 @@ def cntvct_hosts(funcs):
             if any(op == "mrs" and "CNTVCT_EL0" in args for op, args in insns)}
 
 
+def atomic_write_text(path, text):
+    """Write via same-directory tmp + os.replace (storage-audit finding
+    42): a failed or interrupted write never leaves a truncated file at
+    the final path."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(text)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
 def disassemble(macho, out_path):
-    with open(out_path, "w") as fh:
-        p = subprocess.run(["xcrun", "objdump", "-d", str(macho)],
-                           stdout=fh, stderr=subprocess.PIPE, text=True)
-    if p.returncode != 0:
-        raise SystemExit("objdump failed: %s" % p.stderr[-500:])
+    out_path = Path(out_path)
+    tmp = out_path.with_name(out_path.name + ".tmp")
+    try:
+        with open(tmp, "w") as fh:
+            p = subprocess.run(["xcrun", "objdump", "-d", str(macho)],
+                               stdout=fh, stderr=subprocess.PIPE, text=True)
+        if p.returncode != 0:
+            raise SystemExit("objdump failed: %s" % p.stderr[-500:])
+        os.replace(tmp, out_path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def identity_lines(gate_sha, macho_sha, cand_sha, base_sha, negative_shas,
+                   order38_sha, base_macho_sha=None):
+    """Identity header for the success report (storage-audit finding
+    41): every artifact the verdict depends on is named by its measured
+    sha256, so a report can never be silently re-anchored to different
+    bytes. base_macho_sha (58622 b4 adjudication C) names the baseline
+    macho whenever island rows were proven against it."""
+    lines = [
+        "IDENTITY gate gen_linked_gate_30b.py sha256=%s" % gate_sha,
+        "IDENTITY candidate macho sha256=%s" % macho_sha,
+        "IDENTITY candidate disasm sha256=%s" % cand_sha,
+        "IDENTITY exp30-baseline disasm sha256=%s" % base_sha,
+    ]
+    if base_macho_sha is not None:
+        lines.append("IDENTITY exp30-baseline macho sha256=%s"
+                     % base_macho_sha)
+    for name in ("exp29", "exp28", "exp27"):
+        lines.append("IDENTITY %s negative disasm sha256=%s"
+                     % (name, negative_shas[name]))
+    lines.append("IDENTITY order38 patch sha256=%s" % order38_sha)
+    return lines
 
 
 def negative_sites(funcs, name, lines):
@@ -971,6 +1733,18 @@ def main():
         return
     cand_macho = Path(sys.argv[1])
     out = Path(sys.argv[2])
+    # optional third argument: the exp-30 baseline macho, required
+    # whenever island rows exist (58622 b4 adjudication C, fail-closed)
+    base_macho = Path(sys.argv[3]) if len(sys.argv) > 3 else None
+    base_macho_sha = None
+    read_b = read_c = None
+    if base_macho is not None:
+        base_macho_sha = hashlib.sha256(base_macho.read_bytes()).hexdigest()
+        assert base_macho_sha == BASELINE_MACHO_SHA256, \
+            "baseline macho sha %s != pinned %s" % (
+                base_macho_sha, BASELINE_MACHO_SHA256)
+        read_b = _macho_word_reader(base_macho)
+        read_c = _macho_word_reader(cand_macho)
     cand_disasm = out.parent / (out.stem + "-candidate.disasm")
     # Dual guard, path side: refuse BEFORE disassembling if the derived
     # candidate path would overwrite the pinned baseline artifact.
@@ -1063,6 +1837,12 @@ def main():
     cold_shifted = []
     udf_padded = []
     raw_equal = []
+    misdecode_fired = set()
+    b4_equal = []
+    b4_rows = 0
+    b4_delta_hist = {}
+    island_fired = set()
+    island_detail = []
     checked = 0
     for sym in sorted(set(base_rich) | set(cand_rich)):
         if sym in exempt:
@@ -1073,13 +1853,22 @@ def main():
             # empty on both sides: data/alias markers (measured:
             # _ResetHandlerData, _SleepToken); closure already passed
             continue
-        # Raw-identity pre-check: identical instruction words are equal
-        # by construction; adr/ldr-literal pool annotations drift with
-        # layout and are not semantic operands.
+        # Raw-identity pre-check: identical instruction words with equal
+        # normalized streams are equal by construction; when the
+        # normalized streams differ, every differing row must be
+        # mechanically classified benign (finding 39) — raw identity
+        # alone never passes a referent change.
         if raw_identical(base_bytes.get(sym), cand_bytes.get(sym)):
-            nb = normalize_rich(insns_b, base_img)
-            nc = normalize_rich(insns_c, cand_img)
+            mb, mc = [], []
+            nb = normalize_rich(insns_b, base_img, mb)
+            nc = normalize_rich(insns_c, cand_img, mc)
             if nb != nc:
+                for k, cls, ev in raw_diff_benign(
+                        sym, base_bytes[sym], cand_bytes[sym],
+                        nb, nc, mb, mc,
+                        base_img, cand_img, base_bytes, cand_bytes):
+                    if cls == "b2":
+                        misdecode_fired.add(ev)
                 raw_equal.append(sym)
             checked += 1
             continue
@@ -1096,7 +1885,37 @@ def main():
             udf_padded.append(sym)
             checked += 1
             continue
-        raise AssertionError("SHARED %s: instruction stream differs" % sym)
+        # b4 (58622 adjudication A): non-raw-identical pair whose only
+        # differing rows are branch rows riding their TARGET run's
+        # relocation; shares _relocated_run_proof with b3. Island rows
+        # additionally require both macho readers (fail-closed above).
+        mb4, mc4 = [], []
+        nb4 = normalize_rich(insns_b, base_img, mb4)
+        nc4 = normalize_rich(insns_c, cand_img, mc4)
+        if len(nb4) != len(nc4) or len(mb4) != len(mc4) \
+                or len(base_bytes.get(sym, [])) != len(cand_bytes.get(sym, [])):
+            raise AssertionError(
+                "SHARED %s: instruction stream differs (structure)" % sym)
+        for k, cls, ev in b4_diff_benign(
+                sym, base_bytes[sym], cand_bytes[sym],
+                nb4, nc4, mb4, mc4, base_img, cand_img,
+                base_bytes, cand_bytes, read_b, read_c):
+            tb_, tc_ = (_resolved_abs(base_bytes[sym], mb4[k]),
+                        _resolved_abs(cand_bytes[sym], mc4[k]))
+            if cls == "b4":
+                b4_rows += 1
+                dh = hex(tc_ - tb_)
+                b4_delta_hist[dh] = b4_delta_hist.get(dh, 0) + 1
+            else:
+                key = (sym, k, hex(tb_), hex(tc_))
+                island_fired.add(key)
+                island_detail.append(
+                    "SHARED island row %s row %d: %s -> %s "
+                    "(prev-run %s, closure %d words)"
+                    % (sym, k, key[2], key[3], ev[0], ev[1]))
+        b4_equal.append(sym)
+        checked += 1
+        continue
     assert checked > 0
     # every measured cold exemption must actually fire (a stale table
     # entry that no longer matches is evidence drift, not a free pass)
@@ -1105,6 +1924,12 @@ def main():
             sorted(cold_shifted), sorted(shift_tab))
     assert udf_padded == ["CHECKPOINT"], \
         "CHECKPOINT udf-padding exemption did not fire: %r" % udf_padded
+    assert misdecode_fired == MISDECODE_EXEMPT, \
+        "misdecode exemptions fired %r != pinned table %r" % (
+            sorted(misdecode_fired), sorted(MISDECODE_EXEMPT))
+    assert island_fired == ISLAND_ROWS_PINNED, \
+        "island rows fired %r != pinned table %r" % (
+            sorted(island_fired), sorted(ISLAND_ROWS_PINNED))
     lines.append("SHARED untouched-functions: %d functions identical to "
                  "exp-30 after target-resolving normalization" % checked)
     lines.append("SHARED raw-byte-identical asm functions (adr/ldr-literal "
@@ -1115,11 +1940,26 @@ def main():
                  % (len(cold_shifted), ", ".join(cold_shifted)))
     lines.append("SHARED CHECKPOINT udf alignment padding (pinned rule, "
                  "sole measured difference one udf #0 trap word)")
+    lines.append("SHARED b4 relocated-run branch functions: %d functions, "
+                 "%d branch rows (target-delta histogram %s)"
+                 % (len(b4_equal), b4_rows,
+                    ", ".join("%s:%d" % (k, b4_delta_hist[k])
+                              for k in sorted(b4_delta_hist))))
+    lines.extend(sorted(island_detail))
 
     semicolon_residue(lines)
 
-    out.write_text("\n".join(lines) + "\n")
-    print("\n".join(lines))
+    gate_sha = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    macho_sha = hashlib.sha256(cand_macho.read_bytes()).hexdigest()
+    base_sha = hashlib.sha256(EXP30_DISASM.read_bytes()).hexdigest()
+    order38_sha = hashlib.sha256(
+        (WORKTREE / ORDER38).read_bytes()).hexdigest()
+    header = identity_lines(gate_sha, macho_sha, cand_sha, base_sha,
+                            dict(NEGATIVE_DISASM_SHA256), order38_sha,
+                            base_macho_sha=base_macho_sha)
+    report = "\n".join(header + lines) + "\n"
+    atomic_write_text(out, report)
+    print(report, end="")
 
 
 if __name__ == "__main__":
