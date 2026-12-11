@@ -3325,6 +3325,45 @@ def test_plain_residual_base_post_call_write_twin_fires():
     assert mod.slot_offsets(ins) == {0x77}
 
 
+def test_plain_base_write_after_materialization_kills_both_models():
+    # 18778 boundary observation adjudication 2026-12-11 18:28 (plain
+    # twin of test_rich_base_rewrite_before_first_bind_kills, explicit
+    # both-model lock): bl; mov index; mov base; access — the base
+    # write sits AFTER the last call (post_write True, the residual
+    # clause never participates) but BETWEEN materialization and the
+    # first bind: PRECONSUMER_BASE_REWRITE kills the evidence. The
+    # order sensitivity belongs to the pre-mark rule, not to the
+    # unified post-call contract; measured [] on both models.
+    ins = [("bl", "0xfffffff007500000"), ("mov", "w10, #62392"),
+           ("mov", "x8, #0"), ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+
+def test_plain_base_write_before_materialization_twin_fires():
+    # green twin (same facts, base write BEFORE the materializer): no
+    # pre mark exists at bind time and the write is post-call — both
+    # models fire; contrast with the kill lock above pins the rule as
+    # position-of-write relative to MATERIALIZATION, not a new
+    # "write must precede materialization" semantic clause
+    ins = [("bl", "0xfffffff007500000"), ("mov", "x8, #0"),
+           ("mov", "w10, #62392"), ("str", "x9, [x8, w10]")]
+    assert mod.slot_offsets(ins) == {0x77}
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == {0x77}
+
+
+def test_plain_pre_mark_callee_saved_base_twin_fires():
+    # control: index materialized after the call, NO write to the base
+    # between materialization and bind — callee-saved x20 binds at any
+    # time under the unified contract, both models fire; the kill lock
+    # above is about a base WRITE in the window, not about the order
+    # of call and materialization
+    ins = [("bl", "0xfffffff007500000"), ("mov", "w19, #62392"),
+           ("str", "x9, [x20, w19]")]
+    assert mod.slot_offsets(ins) == {0x77}
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == {0x77}
+
+
 def test_parse_pins_match_adjudicated_counts():
     # three-layer pins, adjudicated 2026-12-11 (58622 v9 + empty-symbols
     # adoption): function counts use the reconciled 26872 for exp28/27

@@ -1716,6 +1716,15 @@ def _slot_offsets_rich(insns):
     residual and never evidence. Callee-saved bases (x19-x28) bind at
     any time. A base rewritten to a constant before the first bind is
     likewise dead (pre marks).
+    Order-sensitivity clarification (18778 boundary observation,
+    adjudicated 2026-12-11 18:28): a non-load write to the base BETWEEN
+    materialization and the first bind kills the evidence via the
+    PRECONSUMER_BASE_REWRITE pre-mark rule (17415 v5 regression 3) in
+    BOTH models, even when that write is after the last call — the
+    post-call residual clause above never participates there. The
+    kill is about a base write inside that window, not a "base write
+    must precede materialization" semantic clause; explicit both-model
+    red/green locks live in the contract test (pre_mark family).
     """
     def regnum(tok):
         m = re.match(r"^[wx](\d+)$", tok.strip())
