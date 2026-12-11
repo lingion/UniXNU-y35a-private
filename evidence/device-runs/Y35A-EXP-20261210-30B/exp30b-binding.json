@@ -5,9 +5,8 @@
     "boot-args.bin artifact not yet generated: boot_args_sha256/boot_args_expected_bytes have no physical object to pin (run plan Rulings 14)",
     "30B experiment package run not yet produced: package_* keys and img_* keys require Actions artifact API records; current package runs are wiring-validation rounds, not the experiment package",
     "kernel_artifact_sha256 (native-kernel-artifact.json file hash inside the 30B ramboot package) awaits the experiment package",
-    "gen_linked_gate_30b.py not yet landed: LINKED-GATE rc0 outstanding",
     "seven cross-window physically-conflicting fixture pages (33/52/53/54/57/71/72) await the adjudication batch; expected.tsv/SHA256SUMS will be re-pinned then",
-    "PROBE-GATE+LINKED-GATE double gate rc0, binding offline replay, and collaborator full READY all outstanding"
+    "PROBE-GATE formal Actions rc0, binding offline replay with real package values, and collaborator full READY all outstanding (LINKED-GATE half closed, see notes.linked_gate_closure)"
   ],
   "criteria_version": "rev6.11",
   "design_doc": "docs/board/exp30b-observation-design.md",
@@ -106,6 +105,7 @@
     "clause_A": "0x6A<=0x86 mechanical invariant with snap6a!=0 guard; equality legal; violation rc3 before any rate or C5 evaluation; no patch footprint (0x69/0x6A are context lines), no HACK annotation, removed together with the 30b contract key",
     "clause_B": "0xBE>=0x8E retracted by three-party ruling (evaluation-order race counterexample); BE<8E is informational in design section 8 with ADJUDICATION cross-check, never a criterion",
     "external_tools": "fb2.py and usb_watch.py byte-copied into the repository at evidence/tools/ (2026-12-10, hashes re-verified equal to the /private/tmp/unixnu-offline-audits/tools/ originals pinned by run plan Rulings 14: f7aa30e9.../6200a81b...; the tmp originals may vanish on reboot, the in-repo copies are the replayable objects); derived boot/capture scripts must verify both hashes at startup and refuse on dependency change",
-    "ci_rounds": "native 48529967159 success (head 29b5737); wiring-validation rounds validation 48559703891 / package 48559704058 success (head b5e1d40, 550 passed/69 skipped) and validation 48563277043 / package 48563277044 (head 8b9036f, docs sync round); the 30B experiment package run is separate and outstanding"
+    "ci_rounds": "native 48529967159 success (head 29b5737); wiring-validation rounds validation 48559703891 / package 48559704058 success (head b5e1d40, 550 passed/69 skipped) and validation 48563277043 / package 48563277044 (head 8b9036f, docs sync round); the 30B experiment package run is separate and outstanding",
+    "linked_gate_closure": "LINKED-GATE blocker closed 2026-12-12 00:40 CST by Actions run 48821128145 (head ad6b2be, gate sha 18622b90da4ca897295ad57d6e3942c434f0249059cf89142c6bf25c2e5341af): all steps success including the stripped-pin comparison; success artifact 16542617551 digest sha256:7b4df57d02a92bd064ff1bdc409252ad5bfbb1367a1961995508f02ceaedee77 download-verified, SHA256SUMS 4/4 OK; linked-gate-output.txt sha256 4a77c614ff5770610997b28290447a4ff8dfa8d70618d9867a70da63b5b6667a (10501 B, equals run.log via tee 2>&1); fresh disasm 722de107 stripped equals fifth pin f9e032ab byte-for-byte; real runner 17 -t in-bundle a0ee02c5 (7888331 B, wc -l 161768, 479 prefixed rows / 479 symbols), parse_symtab real-17 equals frozen-14 table 40167 rows with zero residue; 58622 full re-sign GREEN on head aedae32 (acceptance manifest e6608dca, 28/28 OK) and 18778 real-sample end-to-end review both independently verified by the main thread; the previous blocker wording (LINKED-GATE rc0 outstanding) was stale against this evidence and is retired here, bound stays false until the remaining blockers close with real artifacts"
   }
 }
