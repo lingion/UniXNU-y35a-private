@@ -1,43 +1,68 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-11T22:30:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-11T23:45:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
-均 `NOT_MET`。八笔落库链已推送：d7a2ec1（gate+tests 原子批，section-26
+均 `NOT_MET`。十一笔落库链已推送：d7a2ec1（gate+tests 原子批，section-26
 四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
 0a5452c（第五钉 xz+双腿契约）+8cff894（Actions 接线）+6a3e557
-（merge-multiple 修复）+26e053f（取样步）+36b941b/7a38c4c（台账），
-远端分支头=7a38c4c（origin/main 仍 2b272f9a，合入 main 的 PR 未开）。gate 现行 sha bc2cb702…，tests 现行 sha
-07dad6d5…（287 用例），decoder sha e0a70104…（107 用例）。
+（merge-multiple 修复）+26e053f（取样步）+36b941b/7a38c4c/3fd13ee
+（台账）+d8d6fd4（方言与缺陷 k 夹具入库）+e6a4c4f（LLVM17→14 规范化器
++movk 停扫修法+两新测试+三处接线，6 files 720 insertions），
+远端分支头=e6a4c4f（origin/main 仍 2b272f9a，合入 main 的 PR 未开）。gate 现行 sha 8b9ce841…（152189 B，
+规范化器函数族+main 接线+plain 回扫 bl/blr 且 n<=18 停扫），tests 现行 sha
+07dad6d5…（287 用例，本批未动），新增 test_y35a_dialect_normalizer.py
+f25c7a75…（17 用例）与 test_y35a_movk_defect_k_contract.py 8e307a3d…
+（9 用例），decoder sha e0a70104…（107 用例）未动。夹具 DIALECT.json
+46c24b0b…+17 样本 xz e152ccd4…（未压缩 8d01612f…/96012633 B）+symtab xz
+b286379e…（未压缩 abf54bcd…/7884494 B）+movk 夹具 268665bd… 判等入库。
 CI 回收：2c97cfb 双 CI success（48767112014/48767112000）；8cff894
 validation/package success（48781352193/48781352219）+linked-gate
 48781352388 failure（嵌套布局，6a3e557 已修）；6a3e557 validation
 48782584901 success+package 48782584924 success+linked-gate
 48782584904 failure（selftest 全绿后 parse_rich :371 零指令断言，
 runner Xcode 16.4 objdump=Apple LLVM 17.0.0 第三方言，本机冻结证据
-LLVM 14.0.3；fail-closed 生效，ADJUDICATION 中：if-failure 取样
-artifact 步已落工作树待推送，取实测样本后加第三显式方言支+RED 锁，
-属新冻结批，禁盲改正则禁豁免）。58622 入库版 6a3e557 全量重签 GREEN
+LLVM 14.0.3；fail-closed 生效，处置已闭：取样步 26e053f 取实测样本
+8d01612f 后按 58622 方案 B 落显式规范化器，e6a4c4f 已落库，新头三
+CI run 48813926448 validation/48813926829 package/48813926632
+linked-gate 已触发待回收，linked-gate 预期转绿待实证）。58622 入库版 6a3e557 全量重签 GREEN
 （manifest rev2 sha 2de8ee19，17 条产物，linked-gate.txt a8946a1d
 与冻结代逐字节相等，44 形 semantic_red 空，缺陷 k 按已知缺陷登记）。
-缺陷 k 扩为三红五绿八形合同（C1/C2/C8 修后双空，C3-C7 五绿双 0x41，
-夹具 movk_generational_matrix.py sha 268665bd，三代同判证历史继承
-非 bc2cb702 回归），排下一冻结批。A 形双轨并行（58622 二十七节裁定
+缺陷 k 三红五绿八形合同已实现并锁进
+test_y35a_movk_defect_k_contract.py（C1/C2/C8 修后双空，C3-C7 五绿双
+0x41，夹具 movk_generational_matrix.py sha 268665bd 逐字入库按 AST
+提取 CASES，三代同判证历史继承非 bc2cb702 回归）。RED 先行 17 failed/
+8 passed 实证后实现：规范化器 17/17 绿（锁 1 全文件判等=规范化器输出
+替换 line 1 路径头后 sha 64744637 逐字节等，非抽样）+movk 合同 9/9 绿
++母体回归 331 passed/226 subtests+selftest 绿。95 形全普查（23+6+6+
+13+9+14+16+8）冻结门对修后门逐形 diff 仅五形翻双空=movk_bl_barrier/
+movk_blr_barrier（与 C1/C2 同流双登记）+C1/C2/C8，零错误零意外回归
+（census_flips.json）。18778 独立端到端回放收讫：其调 8b9ce841 规范化
+器输出 93555245 B 与冻结 64744637 逐行比仅第 2 行头路径差 5 字节，
+换行后哈希回到 64744637；adrp 84323 注解+15 裸行全中失配 0，换打印
+目标参照全失配（两量分离三方闭合）；其台账 10.64/10.65 自我更正收讫。
+58622 重签请求已发（新 sha 表+52 唯一流验收含 C1/C2/C8 翻双空），
+18778 已请完整新鲜验收。A 形双轨并行（58622 二十七节裁定
 依然成立）：新夹具 ldr x8,[x20,x8]（窗口自消费，与 B 同流别名）期望
 双 0x77；旧夹具 ldr x8,[x8]（裸绝对地址非窗口访问）期望双空，联合
 台账 old_A_bare_absolute_boundary 单列，入库 gate 双轨实测确认；gap
 块 rich-only 按 outline 独立入口契约登记非缺陷（58622 gap 驳回+
 storage 最终残余矩阵红清单恰 movk 两项，三方一致）。18778 十七件
 双侧印证全命中收讫（zs-expanded 复跑必带 expect-in-class 1）。
-run plan 已升 rev6.16。取样步 26e053f+台账笔 36b941b 已推送，
+run plan 已升 rev6.17（规范化器+缺陷 k 修法批）。取样步 26e053f+台账笔 36b941b 已推送，
 linked-gate 48789260949 预期红产出方言样本（disasm sha 8d01612f，
 96012633 B，wc -l 1639150 行）已实读：LLVM 17 对 14 六类排印差异
 （融合大端字节列/立即数十六进制但 lsl、lsr 移位量两代均十进制/
-注释 124805 行全为等号注解其中十六进制 1232 十进制 123573/
+注释 124805 行全为等号注解其中十六进制 1232（cmp 899/add 190/sub 102/
+cmn 30/adds 8/subs 3）非十六进制 123573（正十进制 118016+负数 5557，
+全 mov 物化，14 侧无注释故规范化删除）/
 adr 绝对地址对 14 相对位移 3201 行/adrp 注解选符号不同/
 19 个新解码词=6 smc+13 SVE 伪解码），规范化对照 26855/26863 符号
 完全相等、余 8 符号只差 19 词，语义完全同源。处置升级为 17→14
-显式规范化器方案（58622 方案 B 裁定+五锁），adrp 注解生成规则已
-实测闭合：参照地址=pc+(imm21<<2)（LLVM 14 符号化位移 bug），过滤
+显式规范化器方案（58622 方案 B 裁定+五锁，锁六后补为六锁，已全部
+实现落库），adrp 注解生成规则已
+实测闭合（两量分离，18778 台账 10.65 更正后三方一致）：打印地址=
+page(pc)+(imm21<<12) 两代 84338/84338 全中；注解符号查找参照=
+pc+(imm21<<2)（LLVM 14 符号化位移 bug，与打印地址是两个量），过滤
 d 调试项符号表最近前行符号同址取文件序最后，全量 84338/84338 行
 命中含 15 裸行，规范化器确定性重算无需查表（同 target 83957 处
 注解冲突证明注解依赖 pc）。58622 自写代码独立复核 GREEN；注解
@@ -47,8 +72,9 @@ d 调试项符号表最近前行符号同址取文件序最后，全量 84338/84
 实测输出与冻结 64744637 逐字节等。验收集裁定三方一致取 52 全并集
 （42 台账∪44 矩阵=44 唯一流+缺陷 k 8；共有同流 41，storage 消息中
 40 系其报告自注的局部口径；「运行登记 52=44+8」仅历史运行口径）。
-storage 报告盘上实测 sha e72786d0（其声明 1f7c75eb 待其复核）。
-规范化器+五锁+缺陷 k 八形同批新冻结，RED 先行。历史链：7a47626+8385ab3+b0c75b5+65d61ca+
+storage 报告盘上实测 sha 现值 109b9957（23:25 mtime，197754 B；
+e72786d0 系 22:27 历史快照，其声明 1f7c75eb 仍待其复核）。
+规范化器+六锁+缺陷 k 八形同批新冻结已落 e6a4c4f，RED 先行已实证。历史链：7a47626+8385ab3+b0c75b5+65d61ca+
 99b3cb3（pre-mark 锁批，双 CI 48766137674/48766137708 success）。
 LINKED-GATE 修复批+终版收口批已全落（LOG 18:05 条全登记）：P0-A
 双方言解析（fix7 二支+零函数零指令双 assert）、P0-B post-call 新基址
@@ -129,10 +155,11 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
 
 ## 下一动作
 
-1. rev6.13 b4/island 批已收口（d9f4276/8d3cc3f/7a257f4 三笔推送
-   CI 四 run 全 success，三方签核 2/3 回收）。下一步：LINKED-GATE
-   Actions 接线（blocker 4，validation 只跑契约测试，gate 脚本本体
-   需新增 workflow 步骤）→七页裁决批落库（17415 输入已备）→
+1. 方言规范化器+缺陷 k 批已落 e6a4c4f。下一步：e6a4c4f 三 CI run
+   回收（linked-gate 预期转绿待实证，红则取 failure-sample 走
+   systematic-debugging）→58622 全量重签回收+18778 完整新鲜验收→
+   workflow symtab 取样步小批（objdump -t 落盘抓进 failure-sample，
+   顺手核 run.log stderr 并入）→17415 新 sha+七页裁决批落库→
    17415 仓外验收回收→PROBE-GATE rc0（正式产物走 Actions）→派生
    exp30b_boot.py/exp30b_capture.py+boot-args.bin+30B 实验
    package run→binding 补全置 bound=true→协作全量 READY→run plan
