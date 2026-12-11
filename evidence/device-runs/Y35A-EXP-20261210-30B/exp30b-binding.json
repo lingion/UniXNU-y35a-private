@@ -2,7 +2,6 @@
   "experiment_id": "Y35A-EXP-20261210-30B",
   "bound": false,
   "bound_blockers": [
-    "seven cross-window physically-conflicting fixture pages (33/52/53/54/57/71/72) await the adjudication batch; expected.tsv/SHA256SUMS will be re-pinned then",
     "PROBE-GATE formal Actions rc0, binding offline replay with real package values, and collaborator full READY all outstanding (LINKED-GATE closed, see notes.linked_gate_closure; experiment package closed, see notes.package_closure)"
   ],
   "criteria_version": "rev6.11",
@@ -62,7 +61,7 @@
   "probe_pages": {
     "main_matrix_dir": "tests/fixtures/exp30b-probe-pages",
     "main_matrix_pages": 69,
-    "main_matrix_sha256sums_file_sha256": "fd4ebf5bec336a986a88ad3c35768bd5a502b3d1642eba4874aee7320b2ef2fc",
+    "main_matrix_sha256sums_file_sha256": "87507113af3ed058780ef43d36bd06ff83b6f764dfe714ca27a78f22ebfe18cf",
     "rev611_dir": "tests/fixtures/exp30b-rev611-pages",
     "rev611_sha256sums_file_sha256": "966ede1152f2d3adde5c640267e790d1506173fec5dd2e7819e44a452b028924",
     "page_77": {
@@ -79,13 +78,13 @@
     "page_count_convention": "69 main matrix + 2 rev611 appendix, listed separately, never merged into one table; 45 is the historical draft count, 71/79 are page numbers not counts",
     "prefix_state": "final",
     "regeneration_check": "gen_probe_pages.py --check 0 failures; SHA256SUMS 69/69 OK + 2/2 OK",
-    "pending_adjudication": "seven cross-window physically-conflicting pages 33/52/53/54/57/71/72 (storage audit torque table); generator and in-repo constructors gain mechanical write-order hygiene assertions, then pages/expected/SHA256SUMS regenerate in one landed batch and these hashes re-pin"
+    "adjudicated": "seven cross-window pages 33/52/53/54/57/71/72 plus collateral page 59 adjudicated in the write-order batch: generator write_order_violations W1-W10 checker (physical premises derived from the exp-30/exp-30b instrumentation patch sources) gates generation; page 53 positive-suppression form ruled physically unconstructible and regenerated as an underflow variant (C3=62001), page 59 C4 corrected to 17 (same-tick copy); eight bins plus SHA256SUMS/probe-matrix.tsv/probe-matrix.json regenerated in one landed batch, expected.tsv rc/token rows unchanged; W=1 default-geometry residual (second-snapshot presence vs window length on ~40 pages) registered, inert for the W=1 verdict path, awaiting a later ruling"
   },
   "probe_gate": {
     "test": "tests/test_y35a_exp30b_gates.py",
     "test_sha256": "4698fe8875dd7e7cdea7ac6b1ac4f10c6f8af0b84686144abad431986af59053",
     "groups": 34,
-    "validation_pytest_manifest_files": 42,
+    "validation_pytest_manifest_files": 43,
     "wiring_commit": "b5e1d40"
   },
   "boot_args_sha256": "8f1c6cb706f7a78fcb426106e90bf9e342ef3634bb929783adc8fbdae1ba2d08",

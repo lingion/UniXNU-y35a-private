@@ -80,6 +80,15 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "tests/fixtures/exp30b-probe-pages/expected.tsv",
         "tests/fixtures/exp30b-rev611-pages/expected.tsv",
     ),
+    # exp-30b write-order hygiene gate (seven-page adjudication batch): the
+    # test imports the fixture generator (checker + PAGES payloads) and
+    # reads the landed page bins slot-by-slot. Both inputs live under the
+    # probe-pages fixture directory; the comment anchor in the gate source
+    # pins the full literal paths.
+    "tests/test_y35a_exp30b_write_order.py": (
+        "tests/fixtures/exp30b-probe-pages/gen_probe_pages.py",
+        "tests/fixtures/exp30b-probe-pages/33-c7-cross-window.bin",
+    ),
     # exp-30b dialect normalizer (plan B, six locks): the contract reads the
     # 30b gate, the frozen 14 stripped pin manifest, and the committed LLVM
     # 17 sample / LLVM 14 symtab fixtures with their identity manifest.

@@ -267,9 +267,10 @@ page("32-c6-ctl-zero", p, 0, "C6-NOT-LONG-SLEEP",
      "CTL 读回 1 表示 0,终态非长睡")
 
 # ---- C7 window attribution ----------------------------------------------
-p = baseline({0x4D: 2, 0x4E: 1, 0x4F: 1})
+p = baseline({0x4D: 2, 0x4E: 1, 0x4F: 1, 0xC3: 50007})
 page("33-c7-cross-window", p, 0, "C7-CROSS-WINDOW",
-     "W=2 而两快照窗号均小于 W,跨窗混叠重建证实,0x6A-0x69 判读式作废")
+     "W=2 而两快照窗号均小于 W,跨窗混叠重建证实,0x6A-0x69 判读式作废;"
+     "写序批:第二窗入口晚于第二快照,0xC3>=0x6A+1=50007(torque W4)")
 
 p = baseline({0x4D: 1, 0x4E: 1, 0x4F: 1})
 page("34-c7-single-window", p, 0, "C7-SINGLE-WINDOW",
@@ -293,24 +294,30 @@ page("51-neg-69-lt-c4", p, 3, "RC3-SELF-CONSISTENCY",
      "0x69<0xC4 违反同窗计数单调,自洽失败 rc3")
 
 p = baseline({0x4D: 2, 0x4E: 1, 0x4F: 1, 0x86: 61000, 0x62: 61000,
-              0x69: 51000, 0x6A: 61000, 0xC3: 60001, 0xC4: 1001,
+              0x69: 51000, 0x6A: 61000, 0xC3: 61001, 0xC4: 1001,
               0x87: 60001, 0xBC: 60001,
               0x8E: 321125219981 + 19_200_000,
               0xBE: 321125219981 + 19_200_000 + FAR_TICKS})
 page("52-c7-mismatch-underflow", p, 0, "C1",
-     "W=2 末窗 0xC3>0x69 下溢形态:rate_window 用 0xC4 得 50000,不得判自洽失败")
+     "W=2 末窗 0xC3>0x69 下溢形态:rate_window 用 0xC4 得 50000,不得判自洽失败;"
+     "写序批:0xC3>=0x6A+1=61001(torque W4),下溢语义保持")
 
 p = baseline({0x4D: 2, 0x4E: 1, 0x4F: 1, 0x86: 62000, 0x62: 62000,
-              0x69: 61000, 0x6A: 62000, 0xC3: 20001, 0xC4: 1001,
+              0x69: 61000, 0x6A: 62000, 0xC3: 62001, 0xC4: 1001,
               0x87: 61001, 0xBC: 61001,
               0x8E: 321125219981 + 19_200_000,
               0xBE: 321125219981 + 19_200_000 + FAR_TICKS})
 page("53-c7-mismatch-suppressed", p, 0, "C1",
-     "W=2 非下溢压低形态:0x69-0xC3=41000 压低真实值,rate_window 仍得 60000")
+     "写序批裁决:原「非下溢正压低」(C3=20001)物理不可构造——E<W 时第二窗入口"
+     "晚于双快照,C3-1>=0x6A>=0x69 恒成立,0x69-(C3-1) 必<=0;重生为下溢变体"
+     "(0xC3=62001>=0x6A+1,torque W4),rc0/C1 与 rate_window=60000 判据锁不变")
 
-p = baseline({0x4D: 2, 0x4E: 2, 0x4F: 2})
+p = baseline({0x4D: 2, 0x4E: 2, 0x4F: 2,
+              0x8E: 321125219981 + 38_419_233,
+              0xBE: 321125219981 + 38_419_233 + FAR_TICKS})
 page("54-c7-window-eq-w", p, 0, "C1",
-     "窗号==W 归当前窗合法,不判跨窗混叠、不判仪器失败")
+     "窗号==W 归当前窗合法,不判跨窗混叠、不判仪器失败;"
+     "写序批:第二快照当前窗内触发需窗长>=2 s,0x8E-0x88=38419233(torque W6)")
 
 p = baseline({0x69: 5000, 0x6A: 0, 0xC3: 17, 0xC4: 17, 0xBD: 2, 0x4F: 0,
               0x8E: 321125219981 + 19_200_000,
@@ -328,10 +335,11 @@ page("56-neg-single-zero-long-window", p, 3, "RC3-MISSING-SLOTS",
 p = baseline({0x4D: 2, 0x4E: 2, 0x4F: 2, 0x86: 5000, 0x62: 5000,
               0x87: 5001, 0xBC: 1, 0x83: 100, 0x84: 800, 0x85: 100,
               0x69: 4000, 0x6A: 4200,
-              0x8E: 321125219981 + 19_200_000,
-              0xBE: 321125219981 + 19_200_000 + FAR_TICKS})
+              0x8E: 321125219981 + 38_400_000,
+              0xBE: 321125219981 + 38_400_000 + FAR_TICKS})
 page("57-c5-w2-disappeared", p, 0, "C5-DISAPPEARED",
-     "W>=2 分支:rate_window 与第二秒增量双低,第二秒证据可用,判风暴消失")
+     "W>=2 分支:rate_window 与第二秒增量双低,第二秒证据可用,判风暴消失;"
+     "写序批:第二快照当前窗内触发需窗长>=2 s,0x8E-0x88=38400000(torque W6)")
 
 p = baseline({0x86: 1000, 0x62: 1000, 0x87: 1001, 0xBC: 1, 0xBD: 1001,
               0x69: 900, 0x6A: 1000, 0xC4: 17,
@@ -340,9 +348,11 @@ p = baseline({0x86: 1000, 0x62: 1000, 0x87: 1001, 0xBC: 1, 0xBD: 1001,
 page("58-c2-sample-low-s", p, 0, "INCONCLUSIVE-SAMPLE",
      "C2 比值形态成立但 S=1000<5000,只作观察量,归低样本不判驱动源")
 
-p = baseline({0x87: 50001, 0xBC: 1, 0xBD: 50016, 0x69: 64, 0x6A: 100, 0xC4: 16})
+p = baseline({0x87: 50001, 0xBC: 1, 0xBD: 50016, 0x69: 64, 0x6A: 100, 0xC4: 17})
 page("59-c2-sample-no-storm", p, 0, "INCONCLUSIVE-SAMPLE",
-     "C2 比值形态成立但 rate_window=48<=5000,风暴不在场,归低样本")
+     "C2 比值形态成立但 rate_window=48<=5000,风暴不在场,归低样本;"
+     "写序批连带:E==W 时 0xC4 同拍复制 0xC3=17(原 16 物理不可能,torque W8),"
+     "rate_window=64-16=48 恰合本注记")
 
 p = baseline({0xBE: 321144439214 + 1_000_000})
 page("60-c6-abstime-short", p, 0, "C6-NOT-LONG-SLEEP",
@@ -386,17 +396,22 @@ page("70-c1-rqn-zero", p, 0, "C1",
      "的 rqs<=0.2 不成立(C1 与 C2-NA 在 RQ 条件上互斥),C1 单独命中")
 
 p = baseline({0x4D: 2, 0x4E: 1, 0x4F: 1, 0x86: 54100, 0x62: 54100,
-              0x87: 54101, 0xBC: 1, 0xBD: 2, 0x69: 4016, 0xC4: 17, 0x6A: 54016})
+              0x87: 54101, 0xBC: 1, 0xBD: 2, 0x69: 4016, 0xC3: 54017,
+              0xC4: 17, 0x6A: 54016})
 page("71-c5-w2-stale-first-window", p, 0, "INCONCLUSIVE-ATTRIBUTION",
-     "W=2 首窗双低(4000)但快照窗号 1<W 且末窗 50000 满速,快照陈旧,禁判风暴消失")
+     "W=2 首窗双低(4000)但快照窗号 1<W 且末窗 50000 满速,快照陈旧,禁判风暴消失;"
+     "写序批:第二窗入口晚于第二快照,0xC3>=0x6A+1=54017(torque W4),"
+     "S=54100>=54016 条款 A 保持")
 
 p = baseline({0x4D: 2, 0x4E: 1, 0x4F: 0, 0x86: 5000, 0x62: 5000,
-              0x87: 5001, 0xBC: 1, 0xBD: 50001, 0x69: 4016, 0xC4: 17, 0x6A: 0,
+              0x87: 5001, 0xBC: 1, 0xBD: 50001, 0x69: 4016, 0xC3: 4017,
+              0xC4: 17, 0x6A: 0,
               0x8E: 321125219981 + 19_200_000,
               0xBE: 321125219981 + 19_200_000 + FAR_TICKS})
 page("72-c5-w2-second-evidence-missing", p, 0, "INCONCLUSIVE-ATTRIBUTION",
      "0x4E<W 且 0x6A=0:单零短窗只豁免 0x6A 缺失判定(rev6.8 §5.10 澄清),"
-     "0x69>0 时判据照常,W>=2 且 0x4E<W 落 C5 归属 guard,降级归因")
+     "0x69>0 时判据照常,W>=2 且 0x4E<W 落 C5 归属 guard,降级归因;"
+     "写序批:第二窗入口晚于首快照,0xC3>=0x69+1=4017(torque W5)")
 
 # rev6.9 补页:55 页期望改 UNLISTED 后,单零豁免的「判据照常」正例由本页锁。
 p = baseline({0x86: 5000, 0x62: 5000, 0x87: 5001, 0xBC: 1,
@@ -463,6 +478,72 @@ page("49-neg-wrong-prefix", baseline({}), 1, "REJECT-PREFIX",
 
 def slot(p, s):
     return p.get(s, 0)
+
+
+# --------------------------------------------------------------------------
+# Mechanical write-order hygiene (seven-page adjudication batch, storage
+# audit torque table). Physical premises are read from the instrumentation
+# patches, not restated from design prose:
+#   exp30b wait entry: 0x88=0 -> 0x4D+=1 -> 0xC3=(0x86 readback)+1 -> publish;
+#   exp30 WINDOW macro: delta = now - 0x88 (current window start); 0x69/0x6A
+#   are write-once snapshots at delta>=19200000/38400000, 0x4E/0x4F record
+#   the current 0x4D in the same branch, 0xC4 copies 0xC3 at the first
+#   snapshot; 0x8E is written every tick; 0x86 only increments (cpus=1).
+# A rc0 page that violates any invariant below is physically unconstructible
+# and must be refused at generation time. Deliberate impossible pages
+# (negative-denominator robustness locks) are exempted by name in the test
+# sweep, never here: the checker itself has no exemption list.
+# --------------------------------------------------------------------------
+TWO_SNAPSHOT_TICKS = 38_400_000
+ONE_SNAPSHOT_TICKS = 19_200_000
+
+
+def write_order_violations(p):
+    """Return a list of violated write-order invariants (empty = legal)."""
+    v = []
+    W, e, f = slot(p, 0x4D), slot(p, 0x4E), slot(p, 0x4F)
+    s69, s6A = slot(p, 0x69), slot(p, 0x6A)
+    c3, c4 = slot(p, 0xC3), slot(p, 0xC4)
+    S = slot(p, 0x86)
+    gap = slot(p, 0x8E) - slot(p, 0x88)
+    # W1: a snapshot's window number never exceeds the final W
+    if s69 != 0 and e > W:
+        v.append("W1: 0x4E>W with first snapshot present")
+    if s6A != 0 and f > W:
+        v.append("W1: 0x4F>W with second snapshot present")
+    # W2: snapshot presence and window-number readback agree
+    if (s69 != 0) != (e != 0):
+        v.append("W2: 0x69 presence != 0x4E presence")
+    if (s6A != 0) != (f != 0):
+        v.append("W2: 0x6A presence != 0x4F presence")
+    # W3: write-once trigger order -- first snapshot no later window than second
+    if s69 != 0 and s6A != 0 and e > f:
+        v.append("W3: 0x4E>0x4F with both snapshots present")
+    # W4: second window entered after the second snapshot -> its entry
+    # baseline covers at least the second snapshot count
+    if s6A != 0 and f < W and c3 < s6A + 1:
+        v.append("W4: 0xC3<0x6A+1 while 0x4F<W (second window entered later)")
+    # W5: same for the first snapshot
+    if s69 != 0 and e < W and c3 < s69 + 1:
+        v.append("W5: 0xC3<0x69+1 while 0x4E<W (later window entered later)")
+    # W6: second snapshot fired inside the current window (torque domain
+    # W>=2; the W=1 default-geometry residue is registered separately)
+    if W >= 2 and s6A != 0 and f == W and gap < TWO_SNAPSHOT_TICKS:
+        v.append("W6: 0x8E-0x88<38400000 while second snapshot is current-window")
+    # W7: first snapshot fired inside the current window
+    if s69 != 0 and e == W and gap < ONE_SNAPSHOT_TICKS:
+        v.append("W7: 0x8E-0x88<19200000 while first snapshot is current-window")
+    # W8: same-window baseline copy -- 0xC4 duplicates 0xC3 verbatim
+    if s69 != 0 and e == W and c4 != c3:
+        v.append("W8: 0xC4!=0xC3 while first snapshot is current-window")
+    # W9: entry baseline is a same-instant read of the monotone whole-boot
+    # count, so it can never exceed the final count (+1 bias)
+    if c3 > S + 1:
+        v.append("W9: 0xC3>0x86+1 (baseline exceeds whole-boot count)")
+    # W10: the copied baseline cannot exceed its own snapshot
+    if s69 != 0 and c4 != 0 and c4 - 1 > s69:
+        v.append("W10: 0xC4-1>0x69 (copied baseline exceeds snapshot)")
+    return v
 
 
 def ratios(p):
@@ -595,6 +676,13 @@ def pred(branch, r):
 
 PAGE = None
 
+# Deliberate physically-impossible rc0 pages: negative-denominator
+# degeneration robustness locks (0x8E<0x88 with a current-window first
+# snapshot). They exercise decoder degradation, never claim realizability;
+# the exemption lives here at the generation gate, the checker itself
+# stays exemption-free.
+IMPOSSIBLE_REGISTERED = {"23-neg-denominator-c5", "24-neg-denominator-storm"}
+
 
 def render(entry, prefix, raw_base):
     payload = entry["payload"]
@@ -649,6 +737,20 @@ def main() -> int:
         if not ok:
             failures += 1
             print(f"PREDICATE FAIL {entry['name']} branch={entry['branch']} ratios={r}")
+        # mechanical write-order hygiene (seven-page adjudication batch):
+        # a rc0 30b page that no store sequence can produce fails loudly
+        # here, before any bytes are written
+        if entry["rc"] == 0 and not entry["name"].startswith(
+                ("41-", "46-", "47-", "48-", "49-")):
+            wo = write_order_violations(entry["payload"])
+            if entry["name"] in IMPOSSIBLE_REGISTERED:
+                if not wo:
+                    failures += 1
+                    print(f"WRITE-ORDER FAIL {entry['name']}: registered "
+                          "impossible page no longer violates")
+            elif wo:
+                failures += 1
+                print(f"WRITE-ORDER FAIL {entry['name']}: {wo}")
         sha = hashlib.sha256(data).hexdigest()
         if not args.check:
             (OUT / f"{entry['name']}.bin").write_bytes(data)
