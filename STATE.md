@@ -28,7 +28,14 @@ GREEN 收讫：四件提交态判等+冻结面 diff 空+新锁红绿沙箱复现
 代际判等删锁+boot abort 同族守卫/binding entry_scripts 两键+两入口
 设备访问前自校验，RED 8F/39P→GREEN 47P，boot 2bc9d12c/capture
 547a984d/binding 25355260/契约 a0408800 47 用例，七文件普查 fresh
-234 passed/331 subtests 49.52s）；远端头以推送判等为准）：d7a2ec1（gate+tests 原子批，section-26
+234 passed/331 subtests 49.52s）+7835847 CI 可移植性修笔（4069d2c
+validation 48847756199 红 2F/929P，根因=boot 烘焙本机 WORKTREE 路径
+BASELINE_SRC 导入期派生、沙盒不重派生，runner 无此路径；修法=夹具
+monkeypatch BASELINE_SRC 为 repo 相对 EV31 路径，真页保留，契约新
+sha 1fcce4d4/37103 B；runner 模拟导出 RED 2F 精确复现→修后 GREEN，
+真工作树 47P/七文件 234+331 53.82s；58622 CONDITIONAL 重签+18778
+ledger-1080 对账双收讫，待新头 CI 绿升 ALL_GREEN）；远端头以推送
+判等为准）：d7a2ec1（gate+tests 原子批，section-26
 四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
 0a5452c（第五钉 xz+双腿契约）+8cff894（Actions 接线）+6a3e557
 （merge-multiple 修复）+26e053f（取样步）+36b941b/7a38c4c/3fd13ee
