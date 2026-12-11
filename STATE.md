@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T03:02:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-12T03:50:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
 c47fff6 capture 门禁修批（八项审计全吸收，RED 9F/25P→GREEN 34P，
@@ -52,7 +52,7 @@ boot 6ff02460/13008 B、capture 8dc2b8d3/8500 B、binding cd3e9854/
 七文件普查 fresh 244 passed/331 subtests 51.78s；WORKTREE 源头
 __file__ 派生补丁（18778 出文本+58622 复演全绿）属 boot/capture
 本体架构变更，归用户裁决，本批未纳入，补丁存 /tmp 与机械盘）；
-远端头以推送判等为准）：d7a2ec1（gate+tests 原子批，section-26
++本七页裁决批（LOG 03:50 节：write_order_violations W1-W10 机械写序断言落生成器（物理前提从两份插桩补丁源码实证），53 页正压低裁决物理不可构造重生为下溢变体、连带 59 页 C4 修 17，八页 33/52/53/54/57/59/71/72 重生四件套落位，其余 61 页零变，expected.tsv 不变；新测试 write_order 7 passed/69 subtests 红绿闭环；validation 清单 42→43、GATE_INPUTS/package paths 接线、binding SHA256SUMS 重钉 87507113...+blockers 2→1+manifest 计数 43；W=1 约四十页同型残余登记待下轮裁决）；远端头以推送判等为准）：d7a2ec1（gate+tests 原子批，section-26
 四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
 0a5452c（第五钉 xz+双腿契约）+8cff894（Actions 接线）+6a3e557
 （merge-multiple 修复）+26e053f（取样步）+36b941b/7a38c4c/3fd13ee
@@ -289,7 +289,7 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
   run 验证）。
 - 条款 B 撤回三方一致（18778 反例+主线程独立实读 patched 宿主源+
   58622 作废原 HOLDS 签核重签 READY）；69 页矩阵已按真 prefix 重生成
-  （--check 0 失败，SHA256SUMS 69/69 OK，文件哈希 fd4ebf5b...），20 页
+  （--check 0 失败，SHA256SUMS 69/69 OK，文件哈希 87507113...），20 页
   载荷修复同型，63 负例维持 rc3。
 - 主链 order 38 append 观测补丁，0..37 零改动；变体链 0..36 落地，
   0..35 对 pin blob 判等；两链 static pin=d1e655e5...，provenance
