@@ -205,6 +205,22 @@ def test_binding_package_values_pinned():
     assert "awaits the experiment package" not in joined
 
 
+def test_binding_doc_pins_equal_head_blobs():
+    # anti-staleness lock: the decoder/design pins must track the landed
+    # HEAD blobs (pin convention: committed blob only, never working tree).
+    # 2026-12-12 offline replay found both pins frozen at pre-N-batch /
+    # pre-rev6.12 values while HEAD had moved; this lock turns that class
+    # of drift into a test failure instead of a silent stale pin.
+    import subprocess
+    b = _binding()
+    for key, rel in (("decoder_sha256", b["decoder"]),
+                     ("design_doc_sha256", b["design_doc"])):
+        blob = subprocess.run(
+            ["git", "-C", str(ROOT), "show", "HEAD:" + rel],
+            check=True, capture_output=True).stdout
+        assert b[key] == hashlib.sha256(blob).hexdigest(), key
+
+
 def test_boot_args_real_pin_rejects_synthetic_blob(tmp_path):
     mod = _load(BOOT, "exp30b_boot_realpin")
     b = _binding()

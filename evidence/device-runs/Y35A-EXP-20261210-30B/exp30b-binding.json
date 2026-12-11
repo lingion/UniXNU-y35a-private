@@ -7,7 +7,7 @@
   ],
   "criteria_version": "rev6.11",
   "design_doc": "docs/board/exp30b-observation-design.md",
-  "design_doc_sha256": "fc6cecd5e1e1c4bba9a21ae4340e66831142cc297408cd34299991f38df1d559",
+  "design_doc_sha256": "e4eb17f3d65c4c925ba78f328b0e5b694ede516caf2b507518836788ee6b33f7",
   "run_plan": "evidence/run-plans/Y35A-EXP-20261210-30B-run-plan.md",
   "native_run_id": 48529967159,
   "native_head_sha": "29b5737073866b1f39e900a9b95046b3dff30ab5",
@@ -57,7 +57,7 @@
     "three_sites_same_batch": "decoder EXP30B_KERNEL_PREFIX constant / PAGE_CONTRACTS key via same constant / run plan mapping table"
   },
   "decoder": "scripts/y35a/decode_y35a_page.py",
-  "decoder_sha256": "e00216e13d1e24f755f3cb59be386d2c560a42f80f52866299e27e3cd9741706",
+  "decoder_sha256": "e0a701045c21ee29684893a5635870c3b7e111c4409c9fc8ec4daf9101353ec2",
   "decoder_flag_discipline": "device decode command carries --expect-kernel-prefix 9d63edf8680cdc46 and never --reserved-slots; omitting the flag is the only default entry (30b page-generation reserved set (0xC0,) applies via prefix mapping); empty/whitespace/malformed lists are refused rc1 at argument layer (N4 fail-closed, rev6.10 empty-string override semantics voided)",
   "probe_pages": {
     "main_matrix_dir": "tests/fixtures/exp30b-probe-pages",
@@ -94,6 +94,7 @@
   "authorization_source": "operator standing approval, wording normalized; the operator's verbatim request is not reproduced in repository artifacts",
   "notes": {
     "bound": "false until every blocker in bound_blockers is resolved with real artifacts and API records; no guessed values are ever filled",
+    "doc_pins_refresh": "decoder_sha256 and design_doc_sha256 refreshed 2026-12-12 02:02 CST to the landed HEAD blobs after the fresh offline replay found both stale: decoder e00216e1 (b5e1d40-era) superseded by e0a70104 (rev6.16 W>=1/start==0 accumulated-diagnosis batch, 27d6c7a and follow-ups), design fc6cecd5 (rev6.11-era) superseded by e4eb17f3 (rev6.12, run plan line 9 already carried the current value); old pins remain in git history, never rewritten; criteria_version stays rev6.11 because rev6.12 changed no criteria semantics (LINKED-GATE landing batch); contract test test_binding_doc_pins_equal_head_blobs now locks both pins against HEAD blobs so future drift fails red",
     "manifest_sha256": "main-chain manifest pinned to the 30b pin head 29b5737 git blob (git show 29b5737:<path> | shasum -a 256), chain 0..37 with order 38 observation patch appended; experiment variant manifest listed separately as experiment_manifest_sha256 ce774b7a (chain 0..36); working-tree blobs are never pinned",
     "kernel_artifact_sha256": "SHA-256 of native-kernel-artifact.json (3456 B) inside the 30B ramboot package (same convention as exp-27..31); measured from package run 48834203118 artifact 16550936622, backfilled 2026-12-12 01:33 CST",
     "baseline_allowed": "single entry: the exp-31 candidate page (69632 B) at evidence/device-runs/Y35A-EXP-20261210-31/captures/candidate-page.bin; last device run was exp-31, the stored page must equal it before boot (foreign-boot guard)",
