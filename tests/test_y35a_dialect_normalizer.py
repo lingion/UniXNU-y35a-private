@@ -352,6 +352,15 @@ def test_lock7_hidden_prefixed_annotation_matches_frozen_line():
     assert mod.normalize_disasm(line17, symtab) == expect
 
 
+def test_lock7_frozen14_symtab_parse_idempotent_under_fix():
+    # control (58622 review): the committed 14 -t carries zero ".hidden"
+    # occurrences, so the visibility strip must never fire on it; the
+    # parsed table stays exactly the 40167 no-debug rows, names untouched.
+    rows = mod.parse_symtab(_symtab())
+    assert len(rows) == 40167
+    assert not any(".hidden" in name for _, name in rows)
+
+
 def test_lock7_hidden_prefix_only_stripped_not_substring():
     # a symbol whose name merely CONTAINS ".hidden" (not a leading
     # visibility token) must survive untouched
