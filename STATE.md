@@ -1,17 +1,33 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-11T18:45:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-11T21:05:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
-均 `NOT_MET`。pre-mark 锁批已落库推送：99b3cb3（gate docstring 9 行
-机制澄清+tests 三新锁，18:28 边界裁定落地，判据面零改动），远端头
-=99b3cb3。gate 现行 sha c6942729…，tests 现行 sha c236e874…
-（242 用例=239+3）。新头双 CI 回收：validation 48766137674 success
-（796 passed/70 skipped/372 subtests 19.56s）+package 48766137708
-success。58622 全量重签 READY 已收讫（锚 b0c75b5，八项全绿，证据
-1.3G 已备份外置盘），对新落库态重锚中；18778 台账 10.42 已按裁定
-更正。历史链：7a47626+8385ab3+b0c75b5+65d61ca（docs，双 CI success
-48761864483/48761864721）。run plan 待升 rev6.15（新双 sha 钉值）。
-三方 sha 更正已发（58622/18778 收讫，17415 随下批同步）。
+均 `NOT_MET`。五笔落库链已推送：d7a2ec1（gate+tests 原子批，section-26
+四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
+0a5452c（第五钉 xz+双腿契约）+8cff894（Actions 接线）+6a3e557
+（merge-multiple 修复），远端分支头=6a3e557（origin/main 仍 2b272f9a，
+合入 main 的 PR 未开）。gate 现行 sha bc2cb702…，tests 现行 sha
+07dad6d5…（287 用例），decoder sha e0a70104…（107 用例）。
+CI 回收：2c97cfb 双 CI success（48767112014/48767112000）；8cff894
+validation/package success（48781352193/48781352219）+linked-gate
+48781352388 failure（嵌套布局，6a3e557 已修）；6a3e557 validation
+48782584901 success+package 48782584924 success+linked-gate
+48782584904 failure（selftest 全绿后 parse_rich :371 零指令断言，
+runner Xcode 16.4 objdump=Apple LLVM 17.0.0 第三方言，本机冻结证据
+LLVM 14.0.3；fail-closed 生效，ADJUDICATION 中：if-failure 取样
+artifact 步已落工作树待推送，取实测样本后加第三显式方言支+RED 锁，
+属新冻结批，禁盲改正则禁豁免）。58622 入库版 6a3e557 全量重签 GREEN
+（manifest rev2 sha 2de8ee19，17 条产物，linked-gate.txt a8946a1d
+与冻结代逐字节相等，44 形 semantic_red 空，缺陷 k 按已知缺陷登记）。
+缺陷 k 扩为三红五绿八形合同（C1/C2/C8 修后双空，C3-C7 五绿双 0x41，
+夹具 movk_generational_matrix.py sha 268665bd，三代同判证历史继承
+非 bc2cb702 回归），排下一冻结批。A_index_as_base_self_consume_bind
+期望终裁双 0x77（绑定 ldr 自身地址消费即见证，与 B 同流别名）；gap
+块 rich-only 按 outline 独立入口契约登记非缺陷（58622 gap 驳回+
+storage 最终残余矩阵红清单恰 movk 两项，三方一致）。18778 十七件
+双侧印证全命中收讫（zs-expanded 复跑必带 expect-in-class 1）。
+run plan 已升 rev6.16。历史链：7a47626+8385ab3+b0c75b5+65d61ca+
+99b3cb3（pre-mark 锁批，双 CI 48766137674/48766137708 success）。
 LINKED-GATE 修复批+终版收口批已全落（LOG 18:05 条全登记）：P0-A
 双方言解析（fix7 二支+零函数零指令双 assert）、P0-B post-call 新基址
 放回、统一合同双模型、零缩放三锁、45 处吞异常锚+哨兵、HOST_SCOPED
