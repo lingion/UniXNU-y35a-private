@@ -10,6 +10,7 @@ exp30b_boot.py). Retry protocol (180s open, up to 3 attempts, 10s spacing,
 69632-byte requirement) and the finally-block lock release are kept
 identical to the exp-31 template.
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -77,6 +78,38 @@ def verify_entry_scripts(root, b):
         if actual != entry["sha256"]:
             raise SystemExit("entry script %s sha %s != pin %s; refusing" % (
                 name, actual, entry["sha256"]))
+
+
+def _claim_quarantine(lock):
+    # residual-window fix batch (847e5f claim 2): the pid-only quarantine
+    # name let os.replace silently overwrite a pre-planted file (evidence
+    # destruction on a NORMAL release). Claim the destination with
+    # O_CREAT|O_EXCL under a pid+random name first: an occupied candidate
+    # is refused, never overwritten; exhaustion leaves the lock in place.
+    for _ in range(16):
+        candidate = lock.with_name(".device.lock.release-%d-%s" % (
+            os.getpid(), os.urandom(4).hex()))
+        try:
+            fd = os.open(str(candidate),
+                         os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            continue
+        os.close(fd)
+        return candidate
+    raise SystemExit("no free quarantine name after 16 attempts; lock left in place")
+
+
+def _locked_ledger(ledger_path):
+    # residual-window fix batch (847e5f claim 1, S4 reversal): the ledger
+    # read-check-to-write window is hittable. Hold an exclusive advisory
+    # flock on a STABLE sidecar (the ledger itself is replaced by
+    # write_text, so a lock on its inode excludes nobody) across the whole
+    # section. Honest residual: a writer that ignores the advisory lock
+    # can still race; protocol participants take the same sidecar lock.
+    fd = os.open(str(ledger_path) + ".lock",
+                 os.O_CREAT | os.O_RDWR, 0o644)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
 
 
 def open_with_retry(fb2, timeout_s=180):
@@ -155,19 +188,22 @@ def main():
     finally:
         lock = WORKTREE / ".device.lock"
         if lock.exists():
-            # release hardening v2 (58622 eight-item spec, quarantine route):
-            # rename the canonical entry to a per-pid quarantine name FIRST,
-            # then decide identity on the quarantined inode. Only our own
+            # release hardening v2 (58622 eight-item spec, quarantine route)
+            # + residual-window fix batch (847e5f two claims, independently
+            # reproduced 2026-12-12 05:11 CST): rename the canonical entry
+            # to an O_EXCL-claimed pid+random quarantine name FIRST, then
+            # decide identity on the quarantined inode. Only our own
             # generation is removed; a swapped-in foreign inode is restored
             # with os.link. Every disappearance is guarded so the original
             # exception chain survives. The ended ledger is written only
             # when the on-disk ledger still records this generation as
-            # ended=PENDING. Honest residuals (registered, not hidden):
-            # ledger read-check-to-write TOCTOU; the canonical path is
-            # briefly empty during quarantine (a concurrent O_EXCL create
-            # can succeed there); a foreign restore losing to such a create
-            # leaves the quarantine file behind; quarantine names are
-            # pid-predictable.
+            # ended=PENDING, with the whole read-check-to-write section
+            # under the sidecar flock (_locked_ledger). Honest residuals
+            # (registered, not hidden): a ledger writer ignoring the
+            # advisory lock can still race the section; the canonical path
+            # is briefly empty during quarantine (a concurrent O_EXCL
+            # create can succeed there); a foreign restore losing to such
+            # a create leaves the quarantine file behind.
             fd = None
             try:
                 fd = os.open(str(lock), os.O_RDONLY)
@@ -180,8 +216,7 @@ def main():
                     if text != lock_generation:
                         out("lock generation changed; foreign lock left in place")
                     else:
-                        quarantine = lock.with_name(
-                            ".device.lock.release-%d" % os.getpid())
+                        quarantine = _claim_quarantine(lock)
                         try:
                             os.replace(str(lock), str(quarantine))
                         except FileNotFoundError:
@@ -197,15 +232,19 @@ def main():
                                 else:
                                     out("lock removed")
                                     ledger = EV / "device-lock.txt"
-                                    current = (ledger.read_text(encoding="utf-8")
-                                               if ledger.exists() else "")
-                                    if current == text + "ended=PENDING\n":
-                                        ledger.write_text(
-                                            text + "ended=%s\n" % time.strftime(
-                                                "%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-                                    else:
-                                        out("ledger no longer records this generation "
-                                            "as PENDING; left in place")
+                                    lfd = _locked_ledger(ledger)
+                                    try:
+                                        current = (ledger.read_text(encoding="utf-8")
+                                                   if ledger.exists() else "")
+                                        if current == text + "ended=PENDING\n":
+                                            ledger.write_text(
+                                                text + "ended=%s\n" % time.strftime(
+                                                    "%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+                                        else:
+                                            out("ledger no longer records this generation "
+                                                "as PENDING; left in place")
+                                    finally:
+                                        os.close(lfd)
                             else:
                                 # a replace-type writer swapped a foreign
                                 # inode in before the quarantine: put it back

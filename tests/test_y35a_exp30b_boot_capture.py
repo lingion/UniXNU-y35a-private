@@ -1081,16 +1081,18 @@ def test_binding_probe_gate_test_sha256_nonzero_format():
 #       overwrites the newer completed ledger;
 #   (6) the lock disappears between finally's exists() and os.open ->
 #       unguarded FileNotFoundError crash (58622 sixth window, 3x CRASH).
-# Hardened shape (quarantine route): rename the canonical path to a
-# per-pid quarantine name FIRST, check inode identity on the quarantined
-# file, remove only our own inode, restore a foreign inode with os.link,
-# guard every FileNotFoundError, and write the ended ledger only when the
-# on-disk ledger still records this generation as ended=PENDING.
-# Residual windows honestly registered (adjudication, not hidden): the
-# ledger read-check-to-write TOCTOU; the canonical path is briefly empty
-# during quarantine so a concurrent O_EXCL create can succeed; a foreign
-# restore loses to a create in that gap and leaves the quarantine file;
-# quarantine names are pid-predictable. boot's except cleanup carries the
+# Hardened shape (quarantine route + residual-window fix batch): rename
+# the canonical path to an O_EXCL-claimed pid+random quarantine name
+# FIRST, check inode identity on the quarantined file, remove only our own
+# inode, restore a foreign inode with os.link, guard every
+# FileNotFoundError, and write the ended ledger only when the on-disk
+# ledger still records this generation as ended=PENDING, with the whole
+# read-check-to-write section under the sidecar flock. Residual windows
+# honestly registered (adjudication, not hidden): a ledger writer that
+# ignores the advisory sidecar lock can still race the section; the
+# canonical path is briefly empty during quarantine so a concurrent
+# O_EXCL create can succeed; a foreign restore loses to a create in that
+# gap and leaves the quarantine file. boot's except cleanup carries the
 # same shape with the original exception chain preserved.
 # ---------------------------------------------------------------------------
 
@@ -1106,8 +1108,9 @@ def _os_facade(mod, monkeypatch, **overrides):
         open=_os.open, read=_os.read, fstat=_os.fstat, stat=_os.stat,
         close=_os.close, fdopen=_os.fdopen, remove=_os.remove,
         replace=_os.replace, link=_os.link, getpid=_os.getpid,
-        uname=_os.uname, O_RDONLY=_os.O_RDONLY, O_CREAT=_os.O_CREAT,
-        O_EXCL=_os.O_EXCL, O_WRONLY=_os.O_WRONLY)
+        uname=_os.uname, urandom=_os.urandom, O_RDONLY=_os.O_RDONLY,
+        O_CREAT=_os.O_CREAT, O_EXCL=_os.O_EXCL, O_WRONLY=_os.O_WRONLY,
+        O_RDWR=_os.O_RDWR)
     base.update(overrides)
     monkeypatch.setattr(mod, "os", types.SimpleNamespace(**base))
 
@@ -1155,15 +1158,42 @@ def _destructive_race(lock, action, after=False):
 def _new_generation_cycle(lock, ledger_path, new_gen):
     """A newer runner's complete fair cycle: O_EXCL create, PENDING ledger,
     release, completed ledger. Only possible after our generation's
-    canonical entry is gone (O_EXCL protocol invariant)."""
+    canonical entry is gone (O_EXCL protocol invariant). Both ledger writes
+    take the sidecar advisory lock, same discipline as the entry scripts'
+    ledger sections (residual-window fix batch)."""
     import os as _os
     fd = _os.open(str(lock), _os.O_CREAT | _os.O_EXCL | _os.O_WRONLY, 0o644)
     with _os.fdopen(fd, "w") as f:
         f.write(new_gen)
-    ledger_path.write_text(new_gen + "ended=PENDING\n", encoding="utf-8")
+    with _locked_ledger(ledger_path):
+        ledger_path.write_text(new_gen + "ended=PENDING\n", encoding="utf-8")
     _os.remove(str(lock))
-    ledger_path.write_text(
-        new_gen + "ended=2026-12-12T03:20:00Z\n", encoding="utf-8")
+    with _locked_ledger(ledger_path):
+        ledger_path.write_text(
+            new_gen + "ended=2026-12-12T03:20:00Z\n", encoding="utf-8")
+
+
+def _locked_ledger(ledger_path):
+    """Sidecar advisory-lock context for a model runner's ledger writes.
+
+    Mirrors the entry scripts' _ledger_section discipline on a stable
+    sidecar path (the ledger file itself is replaced by write_text, so a
+    lock on its inode would not exclude anyone)."""
+    import contextlib
+    import fcntl
+    import os as _os
+
+    @contextlib.contextmanager
+    def _ctx():
+        fd = _os.open(str(ledger_path) + ".lock",
+                      _os.O_CREAT | _os.O_RDWR, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            _os.close(fd)
+
+    return _ctx()
 
 
 def test_capture_release_replace_race_restores_foreign(tmp_path, monkeypatch):
@@ -1394,3 +1424,159 @@ def test_boot_o_excl_refusal_survives_disappearing_foreign_lock(tmp_path, monkey
     _os_facade(mod, monkeypatch, open=racing_open)
     with pytest.raises(SystemExit, match="refusing to run"):
         mod.main()
+
+
+# ---------------------------------------------------------------------------
+# residual-window fix batch (847e5f probe, independently reproduced by the
+# main thread 2026-12-12 05:11 CST, round-s4-quarantine-20261212-0511):
+#   S4 reversal: the ledger read-check-to-write window IS hittable. A newer
+#   generation's complete fair cycle injected after the PENDING read-check
+#   returns and before the ended write lands gets its completed ledger
+#   silently overwritten by the older generation (three of three iterations
+#   on the landed bytes). The earlier "unhittable micro-window" wording is
+#   superseded by this batch.
+#   quarantine-name evidence destruction: a pre-planted
+#   .device.lock.release-<pid> file is silently overwritten by os.replace
+#   (POSIX overwrite semantics) and then removed as "our" quarantine file
+#   (three of three iterations). Prior evidence at the predictable name is
+#   destroyed by a NORMAL release, no race needed.
+# RED anchors below fail on the landed bytes and must pass after the fix;
+# boot's abort cleanup carries the same shape and gets symmetric anchors.
+# GREEN mechanism (design, mirrored in both entry scripts):
+#   quarantine name: pid + os.urandom(4).hex() suffix, destination claimed
+#   with O_CREAT|O_EXCL before the rename, so a pre-planted file at any
+#   candidate name is refused (FileExistsError -> next candidate), never
+#   overwritten; a failed release leaves the canonical lock in place.
+#   ledger section: read-check-to-write runs inside an exclusive flock on
+#   a stable sidecar (device-lock.txt.lock); the newer-runner model in
+#   _new_generation_cycle takes the same lock, so the S4 interleaving is
+#   excluded for protocol participants. Honest residual: a writer that
+#   ignores the advisory lock can still race (registered, not hidden).
+# ---------------------------------------------------------------------------
+
+def test_capture_release_planted_quarantine_name_survives(tmp_path):
+    mod = _load(CAPTURE, "exp30b_capture_planted")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    import os as _os
+    planted = tmp_path / (".device.lock.release-%d" % _os.getpid())
+    planted.write_text("PRIOR-EVIDENCE\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert planted.exists(), \
+        "normal release destroyed a pre-planted file at the predictable quarantine name"
+    assert planted.read_text(encoding="utf-8") == "PRIOR-EVIDENCE\n", \
+        "pre-planted evidence content must survive the release intact"
+    # positive control in the same run: the release itself must still work
+    assert not (tmp_path / ".device.lock").exists()
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert ledger.startswith(lock_text) and "ended=2" in ledger
+
+
+def test_boot_abort_planted_quarantine_name_survives(tmp_path, monkeypatch):
+    mod = _load(BOOT, "exp30b_boot_planted")
+    _boot_preboot_env(tmp_path, mod, monkeypatch)
+    import os as _os
+    planted = tmp_path / (".device.lock.release-%d" % _os.getpid())
+    planted.write_text("PRIOR-EVIDENCE\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert planted.exists(), \
+        "abort cleanup destroyed a pre-planted file at the predictable quarantine name"
+    assert planted.read_text(encoding="utf-8") == "PRIOR-EVIDENCE\n"
+    assert not (tmp_path / ".device.lock").exists()
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert "aborted=pre-boot" in ledger
+
+
+def test_capture_release_ledger_write_window_new_generation_survives(tmp_path, monkeypatch):
+    # S4 window: inject a newer generation's complete fair cycle between
+    # the PENDING read-check's return and the ended write. The newer
+    # runner is a protocol participant (same flock discipline on the
+    # ledger), modeled on a worker thread: on the landed bytes it runs
+    # free inside the window and its completed ledger is then overwritten
+    # (RED); with the flock-held read-check-to-write section it waits for
+    # our write to finish and its completed ledger is the final state
+    # (GREEN). The join timeout inside the hook keeps RED deterministic
+    # (cycle completes before our write) without deadlocking GREEN.
+    mod = _load(CAPTURE, "exp30b_capture_s4window")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    new_gen = lock_text.replace("pid=4242", "pid=9999")
+    ledger_path = mod.EV / "device-lock.txt"
+    import threading
+    real_write = pathlib.Path.write_text
+    fired = {"done": False}
+    worker = {}
+    errors = []
+
+    def cycle():
+        try:
+            _new_generation_cycle(lock, ledger_path, new_gen)
+        except BaseException as exc:
+            errors.append(exc)
+
+    def raced_write(self, data, *a, **k):
+        if (not fired["done"] and self == ledger_path
+                and data.startswith(lock_text) and "ended=2" in data):
+            fired["done"] = True
+            t = threading.Thread(target=cycle, daemon=True)
+            worker["t"] = t
+            t.start()
+            t.join(0.5)
+        return real_write(self, data, *a, **k)
+
+    monkeypatch.setattr(pathlib.Path, "write_text", raced_write)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert fired["done"], "injection never fired; test proves nothing"
+    worker["t"].join(5)
+    assert not worker["t"].is_alive(), "worker cycle never completed"
+    assert not errors, "worker cycle faulted: %r" % (errors,)
+    ledger = ledger_path.read_text(encoding="utf-8")
+    assert ledger == new_gen + "ended=2026-12-12T03:20:00Z\n", \
+        "older generation overwrote the newer completed ledger in the read-to-write window"
+
+
+def test_boot_abort_ledger_write_window_new_generation_survives(tmp_path, monkeypatch):
+    # boot-side symmetric S4 anchor: same injection between the abort
+    # cleanup's PENDING read-check and its aborted=pre-boot write.
+    mod = _load(BOOT, "exp30b_boot_s4window")
+    _, captured = _boot_preboot_env(tmp_path, mod, monkeypatch)
+    lock = tmp_path / ".device.lock"
+    ledger_path = mod.EV / "device-lock.txt"
+    import os as _os
+    import threading
+    real_write = pathlib.Path.write_text
+    fired = {"done": False}
+    worker = {}
+    errors = []
+
+    def cycle(ng):
+        try:
+            _new_generation_cycle(lock, ledger_path, ng)
+        except BaseException as exc:
+            errors.append(exc)
+
+    def raced_write(self, data, *a, **k):
+        if (not fired["done"] and self == ledger_path
+                and "aborted=pre-boot" in data):
+            fired["done"] = True
+            lt = captured.read_text(encoding="utf-8")
+            ng = lt.replace("pid=%d" % _os.getpid(), "pid=9999")
+            t = threading.Thread(target=cycle, args=(ng,), daemon=True)
+            worker["t"] = t
+            t.start()
+            t.join(0.5)
+        return real_write(self, data, *a, **k)
+
+    monkeypatch.setattr(pathlib.Path, "write_text", raced_write)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert fired["done"], "injection never fired; test proves nothing"
+    worker["t"].join(5)
+    assert not worker["t"].is_alive(), "worker cycle never completed"
+    assert not errors, "worker cycle faulted: %r" % (errors,)
+    ledger = ledger_path.read_text(encoding="utf-8")
+    assert "pid=9999" in ledger and "ended=2026-12-12T03:20:00Z" in ledger, \
+        "abort cleanup overwrote the newer completed ledger in the read-to-write window"
+    assert "aborted=pre-boot" not in ledger

@@ -15,6 +15,7 @@ Contract additions over exp-31 (run plan Rulings 14 + rev6.3 closure):
 Everything else (G0, single download+boot, 27s watchdog, lock protocol)
 is kept identical to the exp-31 template.
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -107,6 +108,38 @@ def verify_boot_args(unpacked_dir, b):
     expected = b"\x00" + want_bytes.encode("utf-8") + b"\x00"
     if expected not in raw:
         raise SystemExit("expected boot-args bytes absent from boot-args.bin (cpus=1/no self-ipi premise broken)")
+
+
+def _claim_quarantine(lock):
+    # residual-window fix batch (847e5f claim 2, same shape as capture):
+    # the pid-only quarantine name let os.replace silently overwrite a
+    # pre-planted file. Claim the destination with O_CREAT|O_EXCL under a
+    # pid+random name first: an occupied candidate is refused, never
+    # overwritten; exhaustion leaves the lock in place.
+    for _ in range(16):
+        candidate = lock.with_name(".device.lock.release-%d-%s" % (
+            os.getpid(), os.urandom(4).hex()))
+        try:
+            fd = os.open(str(candidate),
+                         os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            continue
+        os.close(fd)
+        return candidate
+    raise SystemExit("no free quarantine name after 16 attempts; lock left in place")
+
+
+def _locked_ledger(ledger_path):
+    # residual-window fix batch (847e5f claim 1, S4 reversal, same shape
+    # as capture): hold an exclusive advisory flock on a STABLE sidecar
+    # (the ledger itself is replaced by write_text, so a lock on its inode
+    # excludes nobody) across the whole read-check-to-write section.
+    # Honest residual: a writer that ignores the advisory lock can still
+    # race; protocol participants take the same sidecar lock.
+    fd = os.open(str(ledger_path) + ".lock",
+                 os.O_CREAT | os.O_RDWR, 0o644)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
 
 
 def main():
@@ -277,15 +310,18 @@ def main():
         out("boot step finished; capture must run as a separate process")
     except BaseException:
         # generation guard (storage audit P1-2 companion) + release
-        # hardening v2 (quarantine route, same shape as capture finally):
-        # only remove the lock this run created; quarantine rename first,
-        # inode identity on the quarantined file, foreign inode restored
-        # with os.link, every FileNotFoundError guarded so the ORIGINAL
-        # exception chain survives (cleanup failures never mask it), and
-        # the aborted ledger is written only when the on-disk ledger still
-        # records this generation as ended=PENDING. Same honest residuals
-        # as capture (ledger read-to-write TOCTOU, brief empty canonical
-        # path, restore-vs-create gap, pid-predictable quarantine name).
+        # hardening v2 (quarantine route, same shape as capture finally)
+        # + residual-window fix batch (847e5f two claims): only remove the
+        # lock this run created; rename to an O_EXCL-claimed pid+random
+        # quarantine name first, inode identity on the quarantined file,
+        # foreign inode restored with os.link, every FileNotFoundError
+        # guarded so the ORIGINAL exception chain survives (cleanup
+        # failures never mask it), and the aborted ledger is written only
+        # when the on-disk ledger still records this generation as
+        # ended=PENDING, with the whole read-check-to-write section under
+        # the sidecar flock (_locked_ledger). Same honest residuals as
+        # capture (advisory-lock-ignoring ledger writer, brief empty
+        # canonical path, restore-vs-create gap).
         if not boot_sent and lock.exists():
             fd = None
             try:
@@ -299,8 +335,7 @@ def main():
                     if text != lock_text:
                         out("lock generation changed; foreign lock left in place")
                     else:
-                        quarantine = lock.with_name(
-                            ".device.lock.release-%d" % os.getpid())
+                        quarantine = _claim_quarantine(lock)
                         try:
                             os.replace(str(lock), str(quarantine))
                         except FileNotFoundError:
@@ -315,16 +350,20 @@ def main():
                                     out("quarantined lock already gone; nothing removed")
                                 else:
                                     ledger = EV / "device-lock.txt"
-                                    current = (ledger.read_text(encoding="utf-8")
-                                               if ledger.exists() else "")
-                                    if current == lock_text + "ended=PENDING\n":
-                                        ledger.write_text(
-                                            lock_text + "ended=%s\naborted=pre-boot\n" % time.strftime(
-                                                "%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-                                        out("aborted before boot; lock removed")
-                                    else:
-                                        out("ledger no longer records this generation "
-                                            "as PENDING; left in place")
+                                    lfd = _locked_ledger(ledger)
+                                    try:
+                                        current = (ledger.read_text(encoding="utf-8")
+                                                   if ledger.exists() else "")
+                                        if current == lock_text + "ended=PENDING\n":
+                                            ledger.write_text(
+                                                lock_text + "ended=%s\naborted=pre-boot\n" % time.strftime(
+                                                    "%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+                                            out("aborted before boot; lock removed")
+                                        else:
+                                            out("ledger no longer records this generation "
+                                                "as PENDING; left in place")
+                                    finally:
+                                        os.close(lfd)
                             else:
                                 try:
                                     os.link(str(quarantine), str(lock))
