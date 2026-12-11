@@ -1689,6 +1689,43 @@ def int_imm(tok):
     return int(tok, 16) if tok.startswith("0x") else int(tok)
 
 
+# pair and writeback register-write semantics (17415 coverage-critic,
+# adjudicated 2026-12-11 19:05): ldp/ldnp/ldpsw write BOTH destinations
+# (the second one was invisible to first-token dest extraction);
+# stp/stnp write none (their first two operands are READ sources);
+# pre-index "]!" and post-index "], #imm" addressing rewrite the BASE
+# register on loads AND stores. Shared module-level helpers keep the
+# two models synchronized at one definition point. Writeback value is
+# base+imm (never the materialized constant for a nonzero imm); the
+# models record it as an unknown rewrite — fail-closed, including the
+# zero-imm form (registered boundary: no value proof attempted).
+PAIR_LOAD_OPS = ("ldp", "ldnp", "ldpsw")
+PAIR_STORE_OPS = ("stp", "stnp")
+_WB_POST = re.compile(r"\[(sp|[wx]\d+)[^\]]*\], #(0x[0-9a-f]+|\d+)$")
+_WB_PRE = re.compile(r"\[(sp|[wx]\d+)[^\]]*\]!$")
+
+
+def _mem_family(op):
+    return op.startswith(("ldr", "ldur", "str", "stur")) \
+        or op in PAIR_LOAD_OPS or op in PAIR_STORE_OPS
+
+
+def writeback_base(op, args):
+    """Base register token rewritten by pre/post-index addressing."""
+    if not _mem_family(op):
+        return None
+    m = _WB_POST.search(args) or _WB_PRE.search(args)
+    return m.group(1) if m else None
+
+
+def pair_second_dest(op, args):
+    """Second destination token of a load pair (store pairs: None)."""
+    if op not in PAIR_LOAD_OPS:
+        return None
+    toks = args.split(",")
+    return toks[1].strip() if len(toks) >= 2 else None
+
+
 def _slot_offsets_rich(insns):
     """CFG worklist over a RICH stream [(addr, op, args), ...].
 
@@ -1734,16 +1771,25 @@ def _slot_offsets_rich(insns):
     # sxtw/uxtw/sxtx/uxtx with no shift or #0, and lsl #0, address with
     # the index UNCHANGED — same evidence as the bare register form.
     # Shift #1-#4 changes the addressed offset: never evidence.
+    # writeback forms (17415 coverage-critic + 18778 D-form): the
+    # closing bracket no longer ends the operand list — pre-index
+    # "]!" and post-index "], #imm" must match too. A writeback is an
+    # ACCUMULATING write (base+imm), never a REBUILD of a materialized
+    # constant; pre-index additionally addresses with the NEW base,
+    # so its own split/folded evidence is suppressed (post-index
+    # addresses with the OLD base and still fires).
     use = re.compile(r"\[(sp|[wx]\d+), ([wx]\d+)"
-                     r"(?:, (?:sxtw|uxtw|sxtx|uxtx|lsl)(?: #0)?)?\]$")
-    off_re = re.compile(r"\[(sp|[wx]\d+), #(0x[0-9a-f]+|\d+)\]$")
+                     r"(?:, (?:sxtw|uxtw|sxtx|uxtx|lsl)(?: #0)?)?\]"
+                     r"(?:!|, #(0x[0-9a-f]+|\d+))?$")
+    off_re = re.compile(r"\[(sp|[wx]\d+), #(0x[0-9a-f]+|\d+)\]"
+                        r"(?:!|, #(0x[0-9a-f]+|\d+))?$")
     # load/store variant families (16:15 finding 4): strb/strh read
     # their source register, ldrb/ldrsw/... are loads with the same
     # consume-then-write semantics as ldr/ldur
     def _is_load(op):
-        return op.startswith(("ldr", "ldur"))
+        return op.startswith(("ldr", "ldur")) or op in PAIR_LOAD_OPS
     def _is_store(op):
-        return op.startswith(("str", "stur"))
+        return op.startswith(("str", "stur")) or op in PAIR_STORE_OPS
     no_write = ("cmp", "cmn", "tst", "cbz", "cbnz",
                 "tbz", "tbnz", "b", "bl", "blr", "ret")
     def _caller_saved(rn):
@@ -1807,12 +1853,24 @@ def _slot_offsets_rich(insns):
             if args and not is_store else None
         writes = dest is not None and op not in no_write \
             and not is_store
+        # pair second destination + pre/post-index base writeback
+        # (17415 coverage-critic): both are writes the first-token
+        # dest extraction never saw; loads apply them consume-then-
+        # write below, non-load writes kill before the access
+        dest2 = regnum(pair_second_dest(op, args) or "")
+        wb = regnum(writeback_base(op, args) or "")
         st_in = st    # movk needs the PRIOR value before the kill
+        def _kill_regs(state, rns):
+            return frozenset(f for f in state
+                             if f[1] not in rns
+                             and not (f[0] == "idx" and f[3] in rns)
+                             and not (f[0] == "pre" and f[3] in rns))
         if writes and not is_load:
-            st = frozenset(f for f in st
-                           if f[1] != dest
-                           and not (f[0] == "idx" and f[3] == dest)
-                           and not (f[0] == "pre" and f[3] == dest))
+            st = _kill_regs(st, {dest})
+        if wb is not None and not is_load:
+            st = _kill_regs(st, {wb})
+        if dest2 is not None and not is_load:
+            st = _kill_regs(st, {dest2})
         out = st
         if is_load or is_store:
             mo = off_re.search(args)
@@ -1822,10 +1880,15 @@ def _slot_offsets_rich(insns):
                         and (v - MARKER_BASE) % 8 == 0:
                     found.add((v - MARKER_BASE) // 8)
                 bn = regnum(mo.group(1))
-                for f in st:
-                    if f[0] == "split" and f[1] == bn \
-                            and v % 8 == 0 and v <= 8 * 0xFF:
-                        found.add(v // 8)
+                # pre-index addresses with the NEW base (base+imm):
+                # a live split fact on the OLD value is not this
+                # access's base — suppress; post-index uses the OLD
+                # base and keeps the evidence (18778 D-form ruling)
+                if _WB_PRE.search(args) is None:
+                    for f in st:
+                        if f[0] == "split" and f[1] == bn \
+                                and v % 8 == 0 and v <= 8 * 0xFF:
+                            found.add(v // 8)
             mu = use.search(args)
             if mu:
                 bn = regnum(mu.group(1))
@@ -1847,6 +1910,21 @@ def _slot_offsets_rich(insns):
                         if any(p[0] == "pre" and p[1] == rn
                                and p[2] == slot and p[3] == bn
                                for p in st):
+                            continue    # base rewritten before bind
+                        # section-26 wave: a val fact on the FIRST-BIND
+                        # base from a pair SECOND destination or a
+                        # writeback means the base was rewritten to an
+                        # unknown value through a NON-window address —
+                        # binding dead (kill_regidx_base_second_dest).
+                        # A FIRST-destination val fact is a visible
+                        # REBUILD under the v9 contract and must bind
+                        # (post-call base loads, j5 twin); same-index
+                        # loads (E1 family) consume the old base at the
+                        # binding access itself, consume-then-write
+                        # fires before the rewrite
+                        if any(p[0] in ("val2", "wbval") and p[1] == bn
+                               for p in st) \
+                                and not (is_load and dest == bn):
                             continue    # base rewritten before bind
                         if any(p[0] == "call" for p in st) \
                                 and _caller_saved(bn) \
@@ -1879,6 +1957,30 @@ def _slot_offsets_rich(insns):
                                 and not (f[0] == "idx" and f[3] == dest)
                                 and not (f[0] == "pre" and f[3] == dest))
                 out = out | {("val", dest, None)}
+            if is_load:
+                # pair second destination / base writeback on loads:
+                # the access consumed the OLD registers, then both are
+                # rewritten to unknown values (loaded data / base+imm).
+                # Distinct fact kinds: a first-dest "val" is a v9
+                # REBUILD that may bind; "val2"/"wbval" are non-window
+                # rewrites that kill a first bind (section-26 wave)
+                if dest2 is not None:
+                    out = _kill_regs(out, {dest2})
+                    out = out | {("val2", dest2, None)}
+                if wb is not None:
+                    out = _kill_regs(out, {wb})
+                    out = out | {("wbval", wb, None)}
+            if is_store and wb is not None:
+                # store writeback: no destination write, base rewritten
+                out = _kill_regs(out, {wb}) | {("wbval", wb, None)}
+            if wb is not None:
+                # writeback is an ACCUMULATING rewrite (base+imm), not
+                # a rebuild: mark every live unbound idx fact so a
+                # later first bind on this base is rejected until a
+                # real rebuild load clears the mark (18778 B/C forms)
+                out = out | {("pre", f[1], f[2], wb)
+                             for f in st
+                             if f[0] == "idx" and f[3] is None}
         elif op in ("mov", "movz", "movk", "add", "sub"):
             rn = regnum(args.split(",")[0].strip())
             m = re.match(r"^[wx]\d+, #(0x[0-9a-f]+|\d+)$", args)
@@ -2004,27 +2106,35 @@ def slot_offsets(insns):
     # fires only while the materialization is live and no base rewrite
     # intervened; the base binds at the materialization's own consumer.
     def _is_load(op2):
-        return op2.startswith(("ldr", "ldur"))
+        return op2.startswith(("ldr", "ldur")) or op2 in PAIR_LOAD_OPS
 
     def _is_store(op2):
-        return op2.startswith(("str", "stur"))
+        return op2.startswith(("str", "stur")) or op2 in PAIR_STORE_OPS
 
     def _caller_saved(n2):
         # x30 (lr) written by bl; sp (None) not callee-saved either
         return n2 is None or n2 <= 18 or n2 == 30
 
     def writes_reg(op2, args2, n2):
+        if op2 in ("cmp", "cmn", "tst", "cbz", "cbnz",
+                   "tbz", "tbnz", "b", "bl", "blr", "ret"):
+            return False
+        # pair second destination and pre/post-index base writeback are
+        # writes too (17415 coverage-critic, module-level shared helpers)
+        if regnum(pair_second_dest(op2, args2) or "") == n2:
+            return True
+        if regnum(writeback_base(op2, args2) or "") == n2:
+            return True
         dest = args2.split(",")[0].strip()
-        return regnum(dest) == n2 and op2 not in (
-            "cmp", "cmn", "tst", "cbz", "cbnz",
-            "tbz", "tbnz", "b", "bl", "blr", "ret") \
-            and not _is_store(op2)
+        return regnum(dest) == n2 and not _is_store(op2)
 
     # zero-scale extended index: same contract as the rich model above
     # (contract-and-zeroscale-ruling §2, dual-model synchronized)
     use = re.compile(r"\[(sp|[wx]\d+), ([wx]\d+)"
-                     r"(?:, (?:sxtw|uxtw|sxtx|uxtx|lsl)(?: #0)?)?\]$")
-    off_re = re.compile(r"\[(sp|[wx]\d+), #(0x[0-9a-f]+|\d+)\]$")
+                     r"(?:, (?:sxtw|uxtw|sxtx|uxtx|lsl)(?: #0)?)?\]"
+                     r"(?:!|, #(0x[0-9a-f]+|\d+))?$")
+    off_re = re.compile(r"\[(sp|[wx]\d+), #(0x[0-9a-f]+|\d+)\]"
+                        r"(?:!|, #(0x[0-9a-f]+|\d+))?$")
     found = set()
     for idx, (op, args) in enumerate(insns):
         # folded: full-offset immediate in the access itself; no
@@ -2061,11 +2171,32 @@ def slot_offsets(insns):
                 if op2 in ("b", "ret"):
                     break
                 d2 = args2.split(",")[0].strip() if args2 else ""
+                # a pair's SECOND destination is a write too (unknown
+                # loaded value): stop the scan instead of skipping past
+                # it to a stale materialization (17415 coverage-critic)
+                if regnum(pair_second_dest(op2, args2) or "") == n:
+                    break
+                # a pre/post-index WRITEBACK rewrites its base to an
+                # unknown base+imm — never a provable prior; the scan
+                # skipped past it to a stale mov (17415 backscan wave:
+                # plain false fire, rich val-fact twin correctly empty)
+                if regnum(writeback_base(op2, args2) or "") == n:
+                    break
                 if regnum(d2) != n or _is_store(op2):
                     continue
                 m2 = re.match(r"^[wx]\d+, #(0x[0-9a-f]+|\d+)$", args2)
+                mk2 = re.match(
+                    r"^[wx]\d+, #(0x[0-9a-f]+|\d+), lsl #(\d+)$", args2)
                 if op2 in ("mov", "movz") and m2:
                     prior = int_imm(m2.group(1))
+                elif op2 in ("mov", "movz") and mk2:
+                    # shifted-prefix prior (17415 boundary observation,
+                    # adjudicated 2026-12-11 18:51): mov/movz with lsl
+                    # materializes imm<<shift exactly like the rich
+                    # model's mk branch; the bare-immediate-only scan
+                    # left these priors unprovable and dropped the slot
+                    prior = (int_imm(mk2.group(1))
+                             << int(mk2.group(2))) & 0xFFFFFFFF
                 break    # any other write: value unknown
             if prior is None:
                 continue
@@ -2122,6 +2253,14 @@ def slot_offsets(insns):
                     # ldr x8,[x20] both names AND rebuilds x8 — that
                     # post-materialization load write clears any
                     # rewrite mark (v9 minrepro B, rich val-fact twin)
+                    # writeback FIRST access (17415 coverage-critic):
+                    # the binding instruction itself rewrites the base
+                    # to base+imm, the binding never survives it —
+                    # scan on for a later rebuild instead of binding
+                    if writeback_base(op2, args2) is not None:
+                        base_n, base_bound = None, False
+                        bind_pos = None
+                        continue
                     break
             if base_bound:
                 # Unified-contract bind decision (58622 v9-ruling §5,
@@ -2150,7 +2289,14 @@ def slot_offsets(insns):
                     o2, a2 = insns[k]
                     if not writes_reg(o2, a2, base_n):
                         continue
-                    if _is_load(o2):
+                    if writeback_base(o2, a2) is not None:
+                        # writeback is an ACCUMULATING rewrite of the
+                        # base (base+imm), never a REBUILD — it sets
+                        # the rewrite mark, it never clears it
+                        # (18778 B/C forms, rich pre-mark twin)
+                        if k > idx:
+                            killed = True
+                    elif _is_load(o2):
                         if k > idx:
                             killed = False   # load rebuild clears mark
                     elif k > idx:
@@ -2187,13 +2333,35 @@ def slot_offsets(insns):
                 if (_is_load(op2) or _is_store(op2)) and mo \
                         and regnum(mo.group(1)) == n:
                     v2 = int_imm(mo.group(2))
-                    if v2 % 8 == 0 and v2 <= 8 * 0xFF:
+                    # pre-index addresses with the NEW base (base+imm),
+                    # the live materialization is not this access's
+                    # base — suppress; post-index uses the OLD base
+                    # (18778 D-form ruling, rich twin)
+                    if v2 % 8 == 0 and v2 <= 8 * 0xFF \
+                            and _WB_PRE.search(args2) is None:
                         found.add(v2 // 8)
                     # consume-then-write: a load into the base itself
                     # kills the binding; otherwise keep scanning —
                     # one live base feeds EVERY consumer (16:15 #3)
                     if _is_load(op2) and writes_reg(op2, args2, n):
                         break
+                # pair second destination / pre-post-index writeback
+                # on an access through ANOTHER base (17415 coverage-
+                # critic): the split materializer itself is rewritten
+                # to an unknown value — dead AFTER this instruction
+                if (load2 or _is_store(op2)) and n in (
+                        regnum(writeback_base(op2, args2) or ""),
+                        regnum(pair_second_dest(op2, args2) or "")):
+                    break
+                # section-26 wave (58622 kill-lock design): a pair FIRST
+                # destination overwriting the split materializer through
+                # a NON-window address is an unknown-value rewrite —
+                # dead. The window-address case already fired above
+                # under consume-then-write; this kill only reaches
+                # accesses whose address did not read the old value
+                # (rich val-fact twin was already correct-empty).
+                if load2 and writes_reg(op2, args2, n):
+                    break
                 continue
             # regidx: P3-e renamed-index boundary fires only while the
             # materialization and the bound base are both live
@@ -2203,9 +2371,35 @@ def slot_offsets(insns):
                     break                  # different base: binding dead
                 found.add((v - MARKER_BASE) // 8)
                 break
-            if load2 and (writes_reg(op2, args2, n)
-                          or (base_bound
-                              and writes_reg(op2, args2, base_n))):
+            # pair second destination / writeback through another base:
+            # the access consumed OLD registers, then the materializer
+            # or the bound base is rewritten to an unknown value
+            if load2 or _is_store(op2):
+                wb2 = regnum(writeback_base(op2, args2) or "")
+                d22 = regnum(pair_second_dest(op2, args2) or "")
+                # section-26 wave: the j>=bind_pos gate is dropped —
+                # pair_second_dest/writeback_base never name the base
+                # REGISTER of the access itself (second dest and wb
+                # target are other operands), so a hit here is always
+                # a rewrite through a NON-window address; gating on
+                # j>=bind_pos skipped the rewrite when the binding
+                # access was the NEXT instruction (kill_regidx_base_
+                # second_dest: ldp x8,x20,[x21] rewrites x20 before the
+                # final [x20,x12] binds — rich twin correct-empty)
+                if n in (wb2, d22) \
+                        or (base_bound and base_n in (wb2, d22)):
+                    break
+            if load2 and writes_reg(op2, args2, n):
+                # defect j (adjudicated 2026-12-11, atomicity second
+                # wave): a load overwriting the INDEX materializer is
+                # ALWAYS dead — the loaded value is unknown, and the
+                # consume-then-write case (address reads the old index)
+                # is dead too. The REBUILD rule below belongs to bound
+                # BASES only; applying it to the index turned ldr/ldp
+                # overwrites into false fires (rich val-fact twin was
+                # already correct-empty on all three overwrite forms).
+                break
+            if load2 and base_bound and writes_reg(op2, args2, base_n):
                 # consume-then-write kills ONLY when the load's ADDRESS
                 # reads the register it overwrites (ldr w10,[x8,w10],
                 # ldr x8,[x8,#8]). ldr x8,[x20] consumes neither idx

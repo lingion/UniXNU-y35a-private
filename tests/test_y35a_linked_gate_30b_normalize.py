@@ -3364,6 +3364,393 @@ def test_plain_pre_mark_callee_saved_base_twin_fires():
     assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == {0x77}
 
 
+# --- shifted-prefix prior feeding movk (17415 boundary observation,
+#     adjudicated 2026-12-11 18:51): plain's movk prior back-scan only
+#     parsed the bare-immediate form, so a shifted mov/movz prior left
+#     the value unprovable and the slot silently vanished in plain
+#     while rich fired. Both-model locks below. ---
+
+def test_plain_shifted_mov_prior_plus_movk_high_zero_twin_fires():
+    # mov #15,lsl#12 -> 0xF000; movk #0,lsl#16 zeroes the HIGH half and
+    # keeps 0xF000: final 61440, base bind at #520 -> slot 0x41 both
+    ins = [("mov", "w8, #15, lsl #12"), ("movk", "w8, #0, lsl #16"),
+           ("str", "x0, [x8, #520]")]
+    assert mod.slot_offsets(ins) == {0x41}
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == {0x41}
+
+
+def test_plain_shifted_movz_zero_prior_plus_movk_twin_fires():
+    # movz #0,lsl#16 -> prior 0; movk #61440 sets the low half:
+    # final 61440 -> slot 0x41 both
+    ins = [("movz", "w8, #0, lsl #16"), ("movk", "w8, #61440"),
+           ("str", "x0, [x8, #520]")]
+    assert mod.slot_offsets(ins) == {0x41}
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == {0x41}
+
+
+def test_movk_low_write_destroys_shifted_low_half_both_models():
+    # 17415 verbatim construction A: mov #15,lsl#12 then movk #0
+    # WITHOUT lsl overwrites the low 16 bits — 0xF000 lives entirely
+    # there, true final value 0, address 520 is NOT a marker slot.
+    # Empty is the correct verdict in both models (control red).
+    ins = [("mov", "w8, #15, lsl #12"), ("movk", "w8, #0"),
+           ("str", "x0, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+
+def test_movk_after_high_bit_prior_stays_out_of_window_both_models():
+    # 17415 verbatim construction C: movz #1,lsl#16 | movk #61440 ->
+    # 0x1F000 = 126976, outside the marker window; empty both models.
+    ins = [("movz", "w8, #1, lsl #16"), ("movk", "w8, #61440"),
+           ("str", "x0, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+
+# --- pair second-destination and base writeback kills (17415
+#     coverage-critic observation, adjudicated 2026-12-11 19:05):
+#     ldp's SECOND destination overwrote the live base but was never
+#     killed; post-index ", #imm" and pre-index "]!" writeback rewrote
+#     the base on BOTH load and store forms with no kill in either
+#     model. Red anchors below, legal green twins last. ---
+
+def test_ldp_second_destination_kills_split_base_both_models():
+    ins = [("mov", "x19, #61440"), ("ldp", "x20, x19, [x20]"),
+           ("str", "x0, [x19, #616]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_ldr_post_index_writeback_kills_split_base_both_models():
+    ins = [("mov", "x19, #61440"), ("ldr", "x0, [x19], #16"),
+           ("str", "x0, [x19, #616]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_stp_post_index_writeback_kills_split_base_both_models():
+    ins = [("mov", "x19, #61440"), ("stp", "x0, x1, [x19], #16"),
+           ("str", "x0, [x19, #616]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_ldr_pre_index_writeback_kills_split_base_both_models():
+    ins = [("mov", "x19, #61440"), ("ldr", "x0, [x19, #16]!"),
+           ("str", "x0, [x19, #616]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_str_pre_index_writeback_kills_split_base_both_models():
+    ins = [("mov", "x19, #61440"), ("str", "x0, [x19, #16]!"),
+           ("str", "x0, [x19, #616]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_ldr_post_index_writeback_kills_regidx_binding_both_models():
+    ins = [("mov", "w11, #62056"), ("ldr", "x0, [x9], #16"),
+           ("str", "x10, [x9, x11]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_stp_post_index_writeback_kills_regidx_binding_both_models():
+    ins = [("mov", "w11, #62056"), ("stp", "x0, x1, [x9], #16"),
+           ("str", "x10, [x9, x11]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_ldr_pre_index_writeback_kills_regidx_binding_both_models():
+    ins = [("mov", "w11, #62056"), ("ldr", "x0, [x9, #16]!"),
+           ("str", "x10, [x9, x11]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_str_pre_index_writeback_kills_regidx_binding_both_models():
+    ins = [("mov", "w11, #62056"), ("str", "x0, [x9, #16]!"),
+           ("str", "x10, [x9, x11]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_ldp_second_dest_prior_leaves_movk_unprovable_both_models():
+    # loaded second destination has unknown value: movk prior must not
+    # reach back past it to the stale materialization
+    ins = [("mov", "w8, #61440"), ("ldp", "x20, x8, [x20]"),
+           ("movk", "w8, #0, lsl #16"), ("str", "x0, [x8, #520]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_pair_without_base_dest_keeps_split_base_both_models():
+    # legal green twin: neither pair destination is the base register
+    ins = [("mov", "x19, #61440"), ("ldp", "x20, x21, [x19]"),
+           ("str", "x0, [x19, #616]")]
+    assert mod.slot_offsets(ins) == {0x4D}
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == {0x4D}
+
+def test_regidx_offset_form_load_keeps_binding_both_models():
+    # legal green twin: plain offset-form load never writes the base
+    ins = [("mov", "w11, #62056"), ("ldr", "x0, [x9, #16]"),
+           ("str", "x10, [x9, x11]")]
+    assert mod.slot_offsets(ins) == {0x4D}
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == {0x4D}
+
+
+# --- consume-then-write ordering contract (17415 adjudication 2026-12-11:
+#     the memory access READS its addressing registers while the old
+#     facts are still live, THEN the pair destinations and any writeback
+#     base write land atomically, THEN later consumers see the cleared
+#     facts; fixing only the later access is not the contract). Streams
+#     below mirror the independent sixteen-row acceptance table
+#     (fix-acceptance.json sha256 13c7a34bb16a0db25f432182afa8269aecfe
+#     453169f9d8995b5457c50744fbb0); rich addresses 0x1000 + 4*i as in
+#     that table, so the cbz/b targets resolve identically. E5 locks the
+#     documented model boundary (acceptance table schema 2, per-model
+#     expectations): rich reaches the ldp on the cbz forward edge; the
+#     plain linear model has no addresses and kills consumers after an
+#     unconditional b, exactly as the landed b-death locks above pin. ---
+
+_ACC_BASE = 0x1000
+
+def test_e1_first_dest_base_consumed_before_write_fires_both_models():
+    # address formed from x12 while it still holds the full offset;
+    # ldp overwrites x12 only AFTER the read -> evidence stands
+    ins = [("mov", "w12, #62056"), ("ldp", "x12, x9, [x12, x8]"),
+           ("str", "w0, [x20]")]
+    assert mod.slot_offsets(ins) == {0x4D}
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == {0x4D}
+
+def test_e2_first_dest_base_consumed_movz_fires_both_models():
+    ins = [("movz", "w12, #62056"), ("ldp", "x12, x9, [x12, x8]"),
+           ("str", "w0, [x20]")]
+    assert mod.slot_offsets(ins) == {0x4D}
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == {0x4D}
+
+def test_e3_first_dest_base_consumed_movk_fires_both_models():
+    ins = [("mov", "w12, #0"), ("movk", "w12, #62056"),
+           ("ldp", "x12, x9, [x12, x8]"), ("str", "w0, [x20]")]
+    assert mod.slot_offsets(ins) == {0x4D}
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == {0x4D}
+
+def test_e4_first_dest_split_base_consumed_before_write_fires_both_models():
+    # split base x12 (61440) folded with 616; the ldp read consumes the
+    # old base, the destination write clears the fact for later access
+    ins = [("add", "x12, x20, #15, lsl #12"),
+           ("ldp", "x12, x9, [x12, #616]"), ("str", "w0, [x20, #8]")]
+    assert mod.slot_offsets(ins) == {0x4D}
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == {0x4D}
+
+def test_e6_consumer_unreachable_after_b_stays_empty_both_models():
+    # ldp at 0x1008 has no inbound edge (b jumps to 0x100c = ret)
+    ins = [("mov", "w12, #62056"), ("b", "0x100c"),
+           ("ldp", "x12, x9, [x12, x8]"), ("ret", "")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == set()
+
+def test_e7_call_clobbered_base_stays_empty_both_models():
+    # bl clobbers caller-saved x12; never rebuilt before the access
+    ins = [("mov", "w12, #62056"), ("bl", "0x1234"),
+           ("ldp", "x12, x9, [x12, x8]"), ("str", "w0, [x20]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == set()
+
+def test_e8_write_then_rebuild_then_use_fires_both_models():
+    # ldp clears x12, a fresh mov rebuilds the full offset before the
+    # register-index access -> new fact, new evidence
+    ins = [("mov", "w12, #62056"), ("ldp", "x12, x9, [x20]"),
+           ("mov", "w12, #62056"), ("str", "w0, [x20, w12]")]
+    assert mod.slot_offsets(ins) == {0x4D}
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == {0x4D}
+
+def test_f1_second_dest_index_read_before_write_fires_both_models():
+    # x12 read as the index while the old fact is live; the second
+    # destination write lands only after the read
+    ins = [("mov", "w12, #62056"), ("ldp", "x8, x12, [x20, x12]"),
+           ("str", "w0, [x20]")]
+    assert mod.slot_offsets(ins) == {0x4D}
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == {0x4D}
+
+def test_f2_second_dest_written_then_indexed_stays_empty_both_models():
+    ins = [("mov", "w12, #62056"), ("ldp", "x8, x12, [x20]"),
+           ("str", "w0, [x20, x12]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == set()
+
+def test_f3_second_dest_write_plus_writeback_then_index_empty_both_models():
+    # atomic landing: second destination AND post-index base writeback
+    # both clear before the later register-index access
+    ins = [("mov", "w12, #62056"), ("ldp", "x8, x12, [x20], #16"),
+           ("str", "w0, [x20, x12]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == set()
+
+def test_f4_second_dest_index_read_movk_fires_both_models():
+    ins = [("mov", "w12, #0"), ("movk", "w12, #62056"),
+           ("ldp", "x8, x12, [x20, x12]"), ("str", "w0, [x20]")]
+    assert mod.slot_offsets(ins) == {0x4D}
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == {0x4D}
+
+def test_w1_pair_postindex_base_then_index_stays_empty_both_models():
+    ins = [("mov", "w10, #62056"), ("ldp", "x8, x9, [x10], #16"),
+           ("str", "w0, [x20, w10]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == set()
+
+def test_w2_store_pair_preindex_base_then_index_stays_empty_both_models():
+    ins = [("mov", "w10, #62056"), ("stp", "x1, x2, [x10, #16]!"),
+           ("str", "w0, [x20, w10]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == set()
+
+def test_w3_pair_no_writeback_keeps_index_both_models():
+    # legal green twin of W1: no writeback anywhere on the base
+    ins = [("mov", "w10, #62056"), ("ldp", "x8, x9, [x10]"),
+           ("str", "w0, [x20, w10]")]
+    assert mod.slot_offsets(ins) == {0x4D}
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == {0x4D}
+
+def test_w4_pair_postindex_no_consumer_stays_empty_both_models():
+    ins = [("mov", "w10, #62056"), ("ldp", "x8, x9, [x10], #16"),
+           ("ret", "")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == set()
+
+
+# --- E5 model-boundary lock (adjudicated rich-only green) and the
+#     index-overwrite family (defect j + atomicity second wave, same
+#     batch as the pair/writeback kills above: ldp joining the load
+#     family, second-destination writes and the narrowed rebuild rule
+#     must land together or either half alone flips a recorded miss
+#     into a new false fire). ---
+
+def test_e5_cbz_edge_consumer_rich_green_plain_b_death_both_pinned():
+    # rich reaches the ldp on the cbz forward edge with the fact alive;
+    # the plain linear model has no addresses and kills consumers after
+    # an unconditional b — the documented boundary pinned by
+    # test_regidx_consumer_after_unconditional_b_is_dead and
+    # test_split_consumer_after_b_is_dead. Both sides asserted: a lock
+    # that only asserts the rich green does not lock the boundary.
+    ins = [("mov", "w12, #62056"), ("cbz", "x0, 0x100c"),
+           ("b", "0x1014"), ("ldp", "x12, x9, [x12, x8]"),
+           ("str", "w0, [x20]"), ("ret", "")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == {0x4D}
+
+def test_e5_without_unconditional_b_fires_both_models():
+    # control twin: remove the b and the plain consumer is reachable;
+    # the ldp consumes x12 as its base before overwriting it
+    ins = [("mov", "w12, #62056"), ("cbz", "x0, 0x100c"),
+           ("ldp", "x12, x9, [x12, x8]"), ("str", "w0, [x20]")]
+    assert mod.slot_offsets(ins) == {0x4D}
+    assert mod.slot_offsets(_rich_seq(_ACC_BASE, ins)) == {0x4D}
+
+def test_index_ldr_overwrite_kills_index_both_models():
+    # defect j: ldr x8,[x20] overwrites the INDEX materializer with an
+    # unknown loaded value; the rebuild rule belongs to bound BASES
+    # only — an overwritten index is dead, never rebuilt
+    ins = [("mov", "w8, #62392"), ("ldr", "x8, [x20]"),
+           ("str", "x0, [x20, x8]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_index_ldp_first_overwrite_kills_index_both_models():
+    # atomicity twin of defect j: ldp FIRST destination overwrites the
+    # index materializer; must stay empty with ldp in the load family
+    ins = [("mov", "w8, #62392"), ("ldp", "x8, x9, [x20]"),
+           ("str", "x0, [x20, x8]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_index_ldp_second_overwrite_kills_index_both_models():
+    # defect c index face: ldp SECOND destination overwrites the index
+    ins = [("mov", "w9, #62392"), ("ldp", "x8, x9, [x20]"),
+           ("str", "x0, [x20, x9]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_index_mov_overwrite_control_stays_empty_both_models():
+    # legal control: a non-load write of a different constant kills the
+    # index fact in both models (no rebuild semantics involved)
+    ins = [("mov", "w8, #62392"), ("mov", "w8, #0"),
+           ("str", "x0, [x20, x8]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_base_load_rebuild_twin_survives_both_models():
+    # green twin that MUST survive the narrowed rebuild rule (regidx
+    # form; the split form never rebuilds): x19 is the bound BASE of
+    # the final access, ldr x8,[x20] writes the OTHER register — the
+    # base binding stays live and 61960-61440=520 -> slot 0x41 fires
+    ins = [("mov", "x19, #61960"), ("ldr", "x8, [x20]"),
+           ("str", "x0, [x8, x19]")]
+    assert mod.slot_offsets(ins) == {0x41}
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == {0x41}
+
+
+# --- section-26 wave (58622 kill-lock design + 17415 movk backscan):
+#     non-window-address kills the split/pair-destination rewrites missed
+#     on the split face and on a bound base written by a pair SECOND
+#     destination; window-address ldp forms fire legitimately under
+#     consume-then-write (expectations re-derived, frozen-generation
+#     double-empty was two defects cancelling). ---
+
+def test_kill_split_first_dest_nonwindow_addr_both_empty():
+    # ldp first destination overwrites the split materializer through a
+    # NON-window base [x21]: the split access never consumed the old
+    # value, the rewrite kills the fact — no firing
+    ins = [("mov", "x19, #61440"), ("ldp", "x19, x20, [x21]"),
+           ("str", "x0, [x19, #616]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_kill_regidx_base_pair_second_dest_both_empty():
+    # ldp SECOND destination overwrites the bound BASE x20 through a
+    # non-window base [x21]: binding dead, index fact must not fire
+    ins = [("mov", "w12, #62392"), ("ldp", "x8, x20, [x21]"),
+           ("str", "x0, [x20, x12]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_window_addr_ldp_second_dest_index_fires_both_models():
+    # re-derived expectation (58622 section 26 item 2): the ldp ADDRESS
+    # itself reads the window index x8 — consume-then-write, firing
+    # {0x77} is the correct behavior, not a stale-index false fire
+    ins = [("mov", "w8, #62392"), ("ldp", "x12, x9, [x12, x8]"),
+           ("str", "w0, [x20]")]
+    assert mod.slot_offsets(ins) == {0x77}
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == {0x77}
+
+def test_window_addr_ldp_first_dest_split_base_fires_both_models():
+    # re-derived expectation: ldp address is a window split access on
+    # the materialized base itself — consume-then-write fires {0x4d}
+    ins = [("mov", "x19, #61440"), ("ldp", "x19, x20, [x19, #616]"),
+           ("str", "w0, [x20]")]
+    assert mod.slot_offsets(ins) == {0x4D}
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == {0x4D}
+
+def test_window_addr_ldp_second_dest_same_index_fires_both_models():
+    # re-derived expectation: ldp address reads the window index x12
+    # that its own second destination then overwrites — fires {0x77}
+    ins = [("mov", "w12, #62392"), ("ldp", "x8, x12, [x20, x12]"),
+           ("str", "w0, [x20]")]
+    assert mod.slot_offsets(ins) == {0x77}
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == {0x77}
+
+def test_movk_backscan_stops_at_pair_writeback_both_empty():
+    # 17415: the movk history scan skipped past the ldp whose post-index
+    # writeback rewrote w10 to an UNKNOWN base+imm, reaching the stale
+    # mov #0 prior and synthesizing a provable 62056 — plain false fire
+    # while the rich val-fact model was correctly empty
+    ins = [("mov", "w10, #0"), ("ldp", "x8, x9, [x10], #16"),
+           ("movk", "w10, #62056"), ("str", "w0, [x20, w10]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+def test_movk_backscan_stops_at_stp_preindex_both_empty():
+    # pre-index twin: stp writeback rewrites w10 before its own access;
+    # the movk prior is equally unprovable
+    ins = [("mov", "w10, #0"), ("stp", "x0, x1, [x10, #16]!"),
+           ("movk", "w10, #62056"), ("str", "w0, [x20, w10]")]
+    assert mod.slot_offsets(ins) == set()
+    assert mod.slot_offsets(_rich_seq(TEXT_BASE, ins)) == set()
+
+
 def test_parse_pins_match_adjudicated_counts():
     # three-layer pins, adjudicated 2026-12-11 (58622 v9 + empty-symbols
     # adoption): function counts use the reconciled 26872 for exp28/27
