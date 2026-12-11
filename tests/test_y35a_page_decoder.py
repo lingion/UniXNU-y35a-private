@@ -549,6 +549,27 @@ class Exp30bPageContract(DecoderTestBase):
         self.assertEqual(rc, 3)
         self.assertIn("捕获落失效期或守卫中断,证据缺失", out)
 
+    # --- rev6.16 accumulate-not-return (storage-audit 17415 three-state
+    #     observation, adjudicated 2026-12-11 18:51): the W>=1/start==0
+    #     branch returned immediately, swallowing every independent §5.2
+    #     completeness failure (e.g. 0x87=0) into the capture-transient
+    #     reason alone -- same class as the rev6.10 SHORT-BOOT and rev6.11
+    #     N6 early-return fixes. Both anchors below. ---
+    def test_88_zero_plus_87_zero_reports_both_diagnostics_rc3(self):
+        # stacked zeros: the capture-transient reason AND the independent
+        # P-mirror miss must both surface; rc stays 3 via the fails gate
+        rc, out = self.run30b({0x87: 0, 0x88: 0})
+        self.assertEqual(rc, 3)
+        self.assertIn("捕获落失效期或守卫中断,证据缺失", out)
+        self.assertIn("0x87=0:P 镜像缺失", out)
+
+    def test_87_zero_alone_keeps_p_mirror_miss_without_transient(self):
+        # green twin: single-zero state unchanged by the accumulate fix
+        rc, out = self.run30b({0x87: 0})
+        self.assertEqual(rc, 3)
+        self.assertIn("0x87=0:P 镜像缺失", out)
+        self.assertNotIn("捕获落失效期", out)
+
     def test_26_zero_is_missing(self):
         rc, out = self.run30b({0x26: 0})
         self.assertEqual(rc, 3)

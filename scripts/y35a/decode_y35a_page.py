@@ -234,8 +234,13 @@ def adjudicate_exp30b(raw: bytes) -> tuple[str, list[str], list[str]]:
     # sampling guard was cleared -- explicit evidence loss, never a
     # silent full-boot denominator.
     if W >= 1 and start == 0:
+        # rev6.16 (storage-audit 17415 three-state observation): accumulate,
+        # never early-return -- the old return swallowed independent §5.2
+        # completeness failures (e.g. 0x87=0) into the capture-transient
+        # reason alone, same class as the rev6.10 SHORT-BOOT and rev6.11
+        # N6 fixes. The appended failure guarantees the `if fails:` gate
+        # below still exits before any rate evaluation, so rc stays 3.
         fails.append("0x88==0 而 0x4D>=1:捕获落失效期或守卫中断,证据缺失")
-        return "INCONCLUSIVE-ATTRIBUTION", fails, out
 
     elapsed = last - start if (start != 0 and last >= start) else None
     double_zero_short = (
