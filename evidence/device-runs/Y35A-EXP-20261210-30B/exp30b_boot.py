@@ -63,6 +63,27 @@ def verify_external_tools(root, b):
                 name, actual, entry["sha256"]))
 
 
+def verify_entry_scripts(root, b):
+    # storage audit item 4: the entry scripts' own bytes are part of the
+    # closure (run plan :90); both scripts verify both pins before any
+    # device access, refusing on drift
+    entries = b.get("entry_scripts") or {}
+    for required in ("exp30b_boot.py", "exp30b_capture.py"):
+        if required not in entries:
+            raise SystemExit("entry_scripts missing required entry: %s; refusing" % required)
+    for name, entry in sorted(entries.items()):
+        if entry["path"] != "evidence/device-runs/" + EXP + "/" + name:
+            raise SystemExit("entry script %s path %r deviates from the in-repo copy; refusing" % (
+                name, entry["path"]))
+        path = pathlib.Path(root) / entry["path"]
+        if not path.exists():
+            raise SystemExit("entry script missing: %s" % path)
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual != entry["sha256"]:
+            raise SystemExit("entry script %s sha %s != pin %s; refusing" % (
+                name, actual, entry["sha256"]))
+
+
 def verify_boot_args(unpacked_dir, b):
     want_sha = b.get("boot_args_sha256")
     want_bytes = b.get("boot_args_expected_bytes")
@@ -88,6 +109,7 @@ def main():
     b = json.loads(BINDING.read_text())
     verify_bound(b)
     verify_external_tools(WORKTREE, b)
+    verify_entry_scripts(WORKTREE, b)
     sys.path.insert(0, str(TOOLS))
     sys.modules.pop("fb2", None)
     import fb2
@@ -140,14 +162,19 @@ def main():
     if ALT_LOCK.exists():
         raise SystemExit("external lock exists: %s" % ALT_LOCK)
     lock = WORKTREE / ".device.lock"
-    if lock.exists():
-        raise SystemExit(".device.lock exists, refusing to run: %s" % lock.read_text())
-
     lock_text = "run=%s\nstarted=%s\nhost=%s\npid=%d\n" % (
         EXP, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         os.uname().nodename, os.getpid(),
     )
-    lock.write_text(lock_text)
+    # atomic creation (storage audit P1-2): exists()+write_text left a race
+    # window where two runners could both pass the check; O_CREAT|O_EXCL
+    # makes the check-and-create one syscall
+    try:
+        fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        raise SystemExit(".device.lock exists, refusing to run: %s" % lock.read_text())
+    with os.fdopen(fd, "w") as f:
+        f.write(lock_text)
     (EV / "device-lock.txt").write_text(lock_text + "ended=PENDING\n")
     out("lock created %s" % lock)
 
@@ -205,6 +232,11 @@ def main():
         if tag != b"OKAY":
             raise SystemExit("download failed")
 
+        # storage audit P1-3 (exactly-once): the flag must be set BEFORE the
+        # request goes out; an exception after the send must count as
+        # post-boot (lock stays) so aborted=pre-boot can never reopen a
+        # second-boot entry for a boot that may already have happened
+        boot_sent = True
         t1 = time.time()
         bt, bdata, bi = fb2.cmd(d, b"boot", 30000)
         out("boot -> %s %r elapsed_s=%.1f wall=%s" % (
@@ -212,7 +244,6 @@ def main():
             time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
         if bt != b"OKAY":
             raise SystemExit("boot command failed")
-        boot_sent = True
 
         try:
             d.dispose_resources()
@@ -234,7 +265,9 @@ def main():
 
         out("boot step finished; capture must run as a separate process")
     except BaseException:
-        if not boot_sent and lock.exists():
+        # generation guard (storage audit P1-2 companion): only remove the
+        # lock this run created; a foreign generation must survive
+        if not boot_sent and lock.exists() and lock.read_text() == lock_text:
             os.remove(lock)
             (EV / "device-lock.txt").write_text(
                 lock_text + "ended=%s\naborted=pre-boot\n" % time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))

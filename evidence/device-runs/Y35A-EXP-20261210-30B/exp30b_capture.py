@@ -55,6 +55,26 @@ def verify_external_tools(root, b):
                 name, actual, entry["sha256"]))
 
 
+def verify_entry_scripts(root, b):
+    # storage audit item 4: shared contract with exp30b_boot.py, both entry
+    # scripts' own bytes pinned in the binding, verified before device use
+    entries = b.get("entry_scripts") or {}
+    for required in ("exp30b_boot.py", "exp30b_capture.py"):
+        if required not in entries:
+            raise SystemExit("entry_scripts missing required entry: %s; refusing" % required)
+    for name, entry in sorted(entries.items()):
+        if entry["path"] != "evidence/device-runs/" + EXP + "/" + name:
+            raise SystemExit("entry script %s path %r deviates from the in-repo copy; refusing" % (
+                name, entry["path"]))
+        path = pathlib.Path(root) / entry["path"]
+        if not path.exists():
+            raise SystemExit("entry script missing: %s" % path)
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual != entry["sha256"]:
+            raise SystemExit("entry script %s sha %s != pin %s; refusing" % (
+                name, actual, entry["sha256"]))
+
+
 def open_with_retry(fb2, timeout_s=180):
     deadline = time.time() + timeout_s
     while time.time() < deadline:
@@ -72,12 +92,17 @@ def main():
     b = json.loads(BINDING.read_text())
     verify_bound(b)
     verify_external_tools(WORKTREE, b)
+    verify_entry_scripts(WORKTREE, b)
     # capture only ever runs after a boot that left .device.lock behind;
     # without the lock this process would steal a concurrent runner's lock
     # in its finally block (incident 2026-12-12 01:08 CST, audit item 1)
     lock_path = WORKTREE / ".device.lock"
     if not lock_path.exists():
         raise SystemExit(".device.lock absent: capture must follow a boot in this worktree; refusing")
+    # generation token (storage audit P1-2): remember the lock text observed
+    # at entry; the finally block may only remove this same generation, so a
+    # lock replaced by another runner mid-capture survives
+    lock_generation = lock_path.read_text()
     sys.path.insert(0, str(TOOLS))
     sys.modules.pop("fb2", None)
     import fb2
@@ -111,10 +136,13 @@ def main():
         lock = WORKTREE / ".device.lock"
         if lock.exists():
             text = lock.read_text()
-            os.remove(lock)
-            out("lock removed")
-            (EV / "device-lock.txt").write_text(
-                text + "ended=%s\n" % time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+            if text == lock_generation:
+                os.remove(lock)
+                out("lock removed")
+                (EV / "device-lock.txt").write_text(
+                    text + "ended=%s\n" % time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+            else:
+                out("lock generation changed; foreign lock left in place")
         transcript.close()
 
 

@@ -417,6 +417,20 @@ def _sandbox(tmp_path, mod, binding):
     binding = json.loads(json.dumps(binding))
     binding["external_tools"]["fb2.py"]["sha256"] = hashlib.sha256(
         sentinel.read_bytes()).hexdigest()
+    # entry-script closure (storage audit item 4): real copies placed at
+    # the in-repo relative paths inside the tmp worktree, pins re-pointed
+    # at the copies so the entry gate passes unless a test tampers them
+    entry_dir = tmp_path / "evidence/device-runs/Y35A-EXP-20261210-30B"
+    entry_dir.mkdir(parents=True)
+    entries = {}
+    for name, src in (("exp30b_boot.py", BOOT), ("exp30b_capture.py", CAPTURE)):
+        dst = entry_dir / name
+        shutil.copyfile(src, dst)
+        entries[name] = {
+            "path": "evidence/device-runs/Y35A-EXP-20261210-30B/" + name,
+            "sha256": hashlib.sha256(dst.read_bytes()).hexdigest(),
+        }
+    binding["entry_scripts"] = entries
     ev = tmp_path / "ev"
     ev.mkdir()
     bpath = tmp_path / "binding.json"
@@ -634,3 +648,207 @@ def test_binding_manifest_count_matches_workflow_list():
     b = _binding()
     assert b["probe_gate"]["validation_pytest_manifest_files"] == len(files), (
         len(files), b["probe_gate"]["validation_pytest_manifest_files"])
+
+# ---------------------------------------------------------------------------
+# storage audit P1 batch (2026-12-12 02:10 CST, four items):
+#   1. boot_sent must be set BEFORE the boot command is sent: an exception
+#      after the request went out must count as post-boot (lock stays, no
+#      second-boot entry via aborted=pre-boot);
+#   2. lock creation must be atomic (O_CREAT|O_EXCL), not exists()+write;
+#   3. capture finally must only remove its own lock generation; boot's
+#      pre-boot abort cleanup likewise must not remove a foreign lock;
+#   4. both entry scripts' own hashes must be pinned in the binding and
+#      verified before any device access (run plan :90 closure).
+# ---------------------------------------------------------------------------
+
+def test_boot_sent_flag_precedes_boot_command():
+    text = BOOT.read_text(encoding="utf-8")
+    flag = text.index("boot_sent = True")
+    send = text.index('fb2.cmd(d, b"boot"')
+    assert flag < send, "boot_sent must be set before the boot request is sent"
+
+
+def test_boot_lock_created_with_o_excl():
+    text = BOOT.read_text(encoding="utf-8")
+    assert "os.O_CREAT | os.O_EXCL" in text, "lock creation must be atomic"
+
+
+def _boot_device_env(tmp_path, mod, monkeypatch, boot_raises=True):
+    """Full valid front-gate environment so main() reaches the device step.
+
+    Real exp-31 baseline page passes the freshness gate; image/kernel/
+    boot-args are synthetic tmp objects with re-pinned hashes (this fixture
+    tests lock/ordering behavior, not the package pins, which are locked
+    against the real package elsewhere). fb2 is a full fake: G0 answers,
+    staged baseline upload, download OKAY, then boot either raises after
+    the request (post-send failure) or returns OKAY.
+    """
+    b = dict(_binding())
+    b["bound"] = True
+    rec = _sandbox(tmp_path, mod, b)
+    b = json.loads((tmp_path / "binding.json").read_text())
+    prefix = b["kernel_prefix"]
+    img_blob = b"\x00" * 0xA68 + b"Y35AXNU1" + bytes.fromhex(prefix) + b"\x00" * 64
+    img = tmp_path / "boot3.img"
+    img.write_bytes(img_blob)
+    kernel = tmp_path / "kernel.macho"
+    kernel.write_bytes(b"k")
+    args_blob = b"\x00" * 64 + ARGS_STRING + b"\x00"
+    (tmp_path / "boot-args.bin").write_bytes(args_blob)
+    b["img"] = str(img)
+    b["img_size"] = len(img_blob)
+    b["img_sha"] = hashlib.sha256(img_blob).hexdigest()
+    b["kernel"] = str(kernel)
+    b["kernel_sha"] = hashlib.sha256(b"k").hexdigest()
+    b["boot_args_sha256"] = hashlib.sha256(args_blob).hexdigest()
+    b["boot_args_expected_bytes"] = ARGS_STRING.decode()
+    baseline = (EV31 / "captures/candidate-page.bin").read_bytes()
+    fake = (
+        "import pathlib\n"
+        "REC = pathlib.Path(__file__).parent / 'device-access.log'\n"
+        "BASELINE = pathlib.Path(%r)\n"
+        "class Dev:\n"
+        "    def dispose_resources(self): pass\n"
+        "def open_dev(*a, **k):\n"
+        "    REC.write_text('open_dev called')\n"
+        "    return Dev()\n"
+        "def cmd(d, payload, timeout=5000):\n"
+        "    if payload == b'boot':\n"
+        "        %s\n"
+        "    table = {b'getvar:product': b'lk2nd-msm8916',\n"
+        "             b'getvar:version': b'0.5', b'getvar:unlocked': b'yes',\n"
+        "             b'getvar:secure': b'no', b'getvar:serialno': b'efff9d92',\n"
+        "             b'getvar:max-download-size': b'0x4000000'}\n"
+        "    return b'OKAY', table.get(payload, b''), ''\n"
+        "def get_staged(d, path, timeout=0):\n"
+        "    data = BASELINE.read_bytes()\n"
+        "    pathlib.Path(path).write_bytes(data)\n"
+        "    return b'OKAY', b'', '', len(data)\n"
+        "def download(d, blob, timeout=0):\n"
+        "    return b'OKAY', b'', ''\n"
+    ) % (str(EV31 / "captures/candidate-page.bin"),
+         "raise RuntimeError('simulated post-send failure')" if boot_raises
+         else "return b'OKAY', b'', ''")
+    sentinel = tmp_path / "evidence" / "tools" / "fb2.py"
+    sentinel.write_text(fake, encoding="utf-8")
+    b["external_tools"]["fb2.py"]["sha256"] = hashlib.sha256(
+        sentinel.read_bytes()).hexdigest()
+    (tmp_path / "binding.json").write_text(json.dumps(b), encoding="utf-8")
+    mod.ALT_LOCK = tmp_path / "alt-device.lock"
+    import sys
+    import types
+    monkeypatch.setattr(mod, "subprocess", types.SimpleNamespace(
+        Popen=lambda *a, **k: None, DEVNULL=-3))
+    sys.modules.pop("fb2", None)
+    assert len(baseline) == 69632
+    return rec
+
+
+def test_boot_post_send_failure_keeps_lock(tmp_path, monkeypatch):
+    mod = _load(BOOT, "exp30b_boot_postsend")
+    _boot_device_env(tmp_path, mod, monkeypatch, boot_raises=True)
+    with pytest.raises(RuntimeError, match="post-send"):
+        mod.main()
+    lock = tmp_path / ".device.lock"
+    assert lock.exists(), "post-send failure must keep the lock (no second-boot entry)"
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert "aborted=pre-boot" not in ledger
+    assert "ended=PENDING" in ledger
+
+
+def test_boot_pre_boot_abort_keeps_foreign_lock(tmp_path, monkeypatch):
+    mod = _load(BOOT, "exp30b_boot_foreignlock")
+    _boot_device_env(tmp_path, mod, monkeypatch, boot_raises=True)
+    real_open = None
+    import sys
+    # after the lock is created, a foreign generation replaces it before
+    # the device open fails: cleanup must not remove a lock it no longer owns
+    foreign = "run=OTHER-GENERATION\npid=999999\n"
+    orig_main_open = None
+    fake_tools = tmp_path / "evidence" / "tools"
+    fb2_path = fake_tools / "fb2.py"
+    text = fb2_path.read_text(encoding="utf-8")
+    text = text.replace(
+        "    REC.write_text('open_dev called')\n    return Dev()",
+        "    REC.write_text('open_dev called')\n"
+        "    pathlib.Path(%r).write_text(%r)\n"
+        "    raise SystemExit('sentinel: open failed after foreign lock')"
+        % (str(tmp_path / ".device.lock"), foreign))
+    fb2_path.write_text(text, encoding="utf-8")
+    b = json.loads((tmp_path / "binding.json").read_text())
+    b["external_tools"]["fb2.py"]["sha256"] = hashlib.sha256(
+        fb2_path.read_bytes()).hexdigest()
+    (tmp_path / "binding.json").write_text(json.dumps(b), encoding="utf-8")
+    sys.modules.pop("fb2", None)
+    with pytest.raises(SystemExit, match="foreign lock"):
+        mod.main()
+    lock = tmp_path / ".device.lock"
+    assert lock.exists(), "foreign-generation lock must survive pre-boot abort cleanup"
+    assert lock.read_text(encoding="utf-8") == foreign
+
+
+def test_capture_foreign_generation_lock_survives(tmp_path):
+    mod = _load(CAPTURE, "exp30b_capture_foreigngen")
+    b = dict(_binding())
+    b["bound"] = True
+    _sandbox(tmp_path, mod, b)
+    lock = tmp_path / ".device.lock"
+    lock.write_text("run=test\n", encoding="utf-8")
+
+    def steal_then_open(fb2, timeout_s=180):
+        lock.write_text("run=OTHER-GENERATION\n", encoding="utf-8")
+        return fb2.open_dev()
+
+    mod.open_with_retry = steal_then_open
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert lock.exists(), "capture must not remove a foreign lock generation"
+    assert lock.read_text(encoding="utf-8") == "run=OTHER-GENERATION\n"
+
+
+def test_capture_own_generation_lock_removed(tmp_path):
+    mod = _load(CAPTURE, "exp30b_capture_owngen")
+    b = dict(_binding())
+    b["bound"] = True
+    _sandbox(tmp_path, mod, b)
+    lock = tmp_path / ".device.lock"
+    lock.write_text("run=test\n", encoding="utf-8")
+    mod.open_with_retry = lambda fb2, timeout_s=180: fb2.open_dev()
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert not lock.exists(), "own-generation lock must still be released in finally"
+
+
+def test_binding_entry_script_pins_match_files():
+    b = _binding()
+    entries = b["entry_scripts"]
+    for name in ("exp30b_boot.py", "exp30b_capture.py"):
+        entry = entries[name]
+        assert entry["path"] == (
+            "evidence/device-runs/Y35A-EXP-20261210-30B/" + name)
+        actual = hashlib.sha256((ROOT / entry["path"]).read_bytes()).hexdigest()
+        assert entry["sha256"] == actual, name
+
+
+def test_entry_scripts_missing_key_refuses(tmp_path):
+    for path, tag in ((BOOT, "exp30b_boot_entry_missing"),
+                      (CAPTURE, "exp30b_capture_entry_missing")):
+        mod = _load(path, tag)
+        b = dict(_binding())
+        b["entry_scripts"] = {}
+        with pytest.raises(SystemExit, match="entry_scripts"):
+            mod.verify_entry_scripts(tmp_path, b)
+
+
+def test_entry_scripts_tamper_refuses_before_device_access(tmp_path):
+    mod = _load(BOOT, "exp30b_boot_entry_tamper")
+    b = dict(_binding())
+    b["bound"] = True
+    rec = _sandbox(tmp_path, mod, b)
+    # _sandbox copies the real entry scripts with re-pinned hashes; flip
+    # one byte of the boot copy and the gate must refuse before device use
+    copy = tmp_path / "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b_boot.py"
+    copy.write_bytes(copy.read_bytes() + b"\n# tampered\n")
+    with pytest.raises(SystemExit, match="entry script"):
+        mod.main()
+    assert not rec.exists(), "device accessed despite entry-script drift"
