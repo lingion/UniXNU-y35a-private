@@ -56,6 +56,13 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
         "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch",
     ),
+    # exp-30b LINKED-GATE formal Actions inputs: the committed xz disasm
+    # pins must stay byte-equal to the gate's own pinned sha constants,
+    # so the pins contract reads both the manifest and the gate source.
+    "tests/test_y35a_disasm_pins.py": (
+        "evidence/gates/disasm-pins/PINS.json",
+        "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
+    ),
     # exp-30b PROBE-GATE (design rev6.11): the gates suite drives the real
     # decoder CLI over the 69-page matrix and the 77/79 clause-A pair, both
     # with their expected tables. Fixture directories live under tests/, so

@@ -1,0 +1,34 @@
+{
+  "exp27-c77051a-kernel.disasm.xz": {
+    "role": "exp27 negative disasm",
+    "source": "/private/tmp/exp27-c77051a-kernel.disasm",
+    "uncompressed_sha256": "899aef6fb0ccecaa13b6876e364a5d1f98fc3ac4b863b4d646b269022aa89e61",
+    "uncompressed_size": 77104988,
+    "xz_sha256": "c966155e0c56375d300dbdb50e5e19578d213a720b6eef9f0ce7857a7faa0b1b",
+    "xz_size": 8274420
+  },
+  "exp28-ac3bd64-kernel.disasm.xz": {
+    "role": "exp28 negative disasm",
+    "source": "/private/tmp/exp28-ac3bd64-kernel.disasm",
+    "uncompressed_sha256": "6b2c1d0f9679a629c86d559eba0d3fa3026438a238fb673588ef45e1ec9d8693",
+    "uncompressed_size": 77108050,
+    "xz_sha256": "80067e82df68e182e8f4ce88b12af14151e9f01be2a10947879df88628ea12e6",
+    "xz_size": 8266884
+  },
+  "exp29-27132c2-kernel.disasm.xz": {
+    "role": "exp29 negative disasm",
+    "source": "/private/tmp/exp29-27132c2-kernel.disasm",
+    "uncompressed_sha256": "cd313a41dcc7ae46fa8ddf340b16b3493eaa583701357adc6c8567bce2680797",
+    "uncompressed_size": 93533148,
+    "xz_sha256": "47cd5bdd9854275a978711a47818e89f5e120076a8d9596e327de6310fdac054",
+    "xz_size": 9361264
+  },
+  "linked-gate-candidate.disasm.xz": {
+    "role": "exp30-baseline disasm",
+    "source": "evidence/gates/2026-12-10T0015Z-exp30/linked-gate-candidate.disasm",
+    "uncompressed_sha256": "71c7849af13f860aebc6a64324d18d2796f9faed08d67916b181aeb3c699e7f2",
+    "uncompressed_size": 93547334,
+    "xz_sha256": "a11965dff8eae6894c356dc28d3e081525475014cdf64aaa8046c2694f569523",
+    "xz_size": 9393796
+  }
+}
