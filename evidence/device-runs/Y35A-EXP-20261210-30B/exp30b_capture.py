@@ -62,6 +62,10 @@ def verify_entry_scripts(root, b):
     for required in ("exp30b_boot.py", "exp30b_capture.py"):
         if required not in entries:
             raise SystemExit("entry_scripts missing required entry: %s; refusing" % required)
+    # closed set (lock hardening batch): exactly the two entry scripts, an
+    # extra key even with a real file and a matching hash is refused
+    if set(entries) != {"exp30b_boot.py", "exp30b_capture.py"}:
+        raise SystemExit("entry_scripts must contain exactly the two entry scripts; refusing")
     for name, entry in sorted(entries.items()):
         if entry["path"] != "evidence/device-runs/" + EXP + "/" + name:
             raise SystemExit("entry script %s path %r deviates from the in-repo copy; refusing" % (
@@ -103,6 +107,22 @@ def main():
     # at entry; the finally block may only remove this same generation, so a
     # lock replaced by another runner mid-capture survives
     lock_generation = lock_path.read_text()
+    # lock hardening P1 (storage audit residual): existence alone is not
+    # admission. Parse run= and require this experiment, then require the
+    # boot ledger to record exactly this generation as ended=PENDING; a
+    # foreign-experiment, stale or replaced lock refuses before device use
+    fields = dict(line.split("=", 1)
+                  for line in lock_generation.splitlines() if "=" in line)
+    if fields.get("run") != EXP:
+        raise SystemExit(".device.lock run=%r != %r; foreign lock, refusing" % (
+            fields.get("run"), EXP))
+    ledger_path = EV / "device-lock.txt"
+    if not ledger_path.exists():
+        raise SystemExit("boot ledger device-lock.txt absent; refusing")
+    if ledger_path.read_text() != lock_generation + "ended=PENDING\n":
+        raise SystemExit(
+            "boot ledger does not record this lock generation as ended=PENDING "
+            "(stale or replaced lock); refusing")
     sys.path.insert(0, str(TOOLS))
     sys.modules.pop("fb2", None)
     import fb2
@@ -135,14 +155,34 @@ def main():
     finally:
         lock = WORKTREE / ".device.lock"
         if lock.exists():
-            text = lock.read_text()
-            if text == lock_generation:
-                os.remove(lock)
-                out("lock removed")
-                (EV / "device-lock.txt").write_text(
-                    text + "ended=%s\n" % time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-            else:
-                out("lock generation changed; foreign lock left in place")
+            # release race hardening (storage audit residual P2): compare and
+            # unlink must act on the same inode (fd read + stat identity),
+            # and a replacement landing right after the unlink is detected
+            # and left in place; the ended ledger is only written when this
+            # generation was the one actually removed
+            fd = os.open(str(lock), os.O_RDONLY)
+            try:
+                st_fd = os.fstat(fd)
+                text = os.read(fd, 65536).decode("utf-8")
+                same = text == lock_generation
+                try:
+                    st_path = os.stat(str(lock))
+                    same = same and (st_path.st_ino == st_fd.st_ino
+                                     and st_path.st_dev == st_fd.st_dev)
+                except FileNotFoundError:
+                    same = False
+                if same:
+                    os.remove(lock)
+                    if lock.exists() and lock.read_text() != lock_generation:
+                        out("lock replaced during release; newer generation left in place")
+                    else:
+                        out("lock removed")
+                        (EV / "device-lock.txt").write_text(
+                            text + "ended=%s\n" % time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+                else:
+                    out("lock generation changed; foreign lock left in place")
+            finally:
+                os.close(fd)
         transcript.close()
 
 

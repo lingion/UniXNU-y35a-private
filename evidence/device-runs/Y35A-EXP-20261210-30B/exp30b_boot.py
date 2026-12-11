@@ -71,6 +71,10 @@ def verify_entry_scripts(root, b):
     for required in ("exp30b_boot.py", "exp30b_capture.py"):
         if required not in entries:
             raise SystemExit("entry_scripts missing required entry: %s; refusing" % required)
+    # closed set (lock hardening batch): exactly the two entry scripts, an
+    # extra key even with a real file and a matching hash is refused
+    if set(entries) != {"exp30b_boot.py", "exp30b_capture.py"}:
+        raise SystemExit("entry_scripts must contain exactly the two entry scripts; refusing")
     for name, entry in sorted(entries.items()):
         if entry["path"] != "evidence/device-runs/" + EXP + "/" + name:
             raise SystemExit("entry script %s path %r deviates from the in-repo copy; refusing" % (

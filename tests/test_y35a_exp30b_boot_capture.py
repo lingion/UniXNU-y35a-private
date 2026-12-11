@@ -520,7 +520,13 @@ def test_capture_main_with_lock_reaches_device_step(tmp_path):
     b = dict(_binding())
     b["bound"] = True
     rec = _sandbox(tmp_path, mod, b)
-    (tmp_path / ".device.lock").write_text("run=test\n", encoding="utf-8")
+    # real boot lock format + PENDING ledger: the admission gate checks
+    # run==EXP and the boot trace, a bare run=test line is not a valid lock
+    lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
+                 % mod.EXP)
+    (tmp_path / ".device.lock").write_text(lock_text, encoding="utf-8")
+    (mod.EV / "device-lock.txt").write_text(
+        lock_text + "ended=PENDING\n", encoding="utf-8")
     # single-shot open: the sentinel's SystemExit would otherwise be caught
     # by the real 180s retry loop (BaseException). The retry protocol itself
     # is locked byte-equal to the template elsewhere; this control only
@@ -799,17 +805,23 @@ def test_capture_foreign_generation_lock_survives(tmp_path):
     b["bound"] = True
     _sandbox(tmp_path, mod, b)
     lock = tmp_path / ".device.lock"
-    lock.write_text("run=test\n", encoding="utf-8")
+    lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
+                 % mod.EXP)
+    lock.write_text(lock_text, encoding="utf-8")
+    (mod.EV / "device-lock.txt").write_text(
+        lock_text + "ended=PENDING\n", encoding="utf-8")
+    foreign = ("run=%s\nstarted=2026-12-12T02:05:00Z\nhost=test\npid=9999\n"
+               % mod.EXP)
 
     def steal_then_open(fb2, timeout_s=180):
-        lock.write_text("run=OTHER-GENERATION\n", encoding="utf-8")
+        lock.write_text(foreign, encoding="utf-8")
         return fb2.open_dev()
 
     mod.open_with_retry = steal_then_open
     with pytest.raises(SystemExit, match="sentinel"):
         mod.main()
     assert lock.exists(), "capture must not remove a foreign lock generation"
-    assert lock.read_text(encoding="utf-8") == "run=OTHER-GENERATION\n"
+    assert lock.read_text(encoding="utf-8") == foreign
 
 
 def test_capture_own_generation_lock_removed(tmp_path):
@@ -818,7 +830,11 @@ def test_capture_own_generation_lock_removed(tmp_path):
     b["bound"] = True
     _sandbox(tmp_path, mod, b)
     lock = tmp_path / ".device.lock"
-    lock.write_text("run=test\n", encoding="utf-8")
+    lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
+                 % mod.EXP)
+    lock.write_text(lock_text, encoding="utf-8")
+    (mod.EV / "device-lock.txt").write_text(
+        lock_text + "ended=PENDING\n", encoding="utf-8")
     mod.open_with_retry = lambda fb2, timeout_s=180: fb2.open_dev()
     with pytest.raises(SystemExit, match="sentinel"):
         mod.main()
@@ -858,3 +874,193 @@ def test_entry_scripts_tamper_refuses_before_device_access(tmp_path):
     with pytest.raises(SystemExit, match="entry script"):
         mod.main()
     assert not rec.exists(), "device accessed despite entry-script drift"
+
+
+# ---------------------------------------------------------------------------
+# lock hardening batch (storage audit residual P1/P2 + 18778 six-gap audit,
+# three decidable items): capture lock admission must parse run= and match
+# the boot PENDING ledger; lock release must survive a replace race; pin
+# verifiers must refuse path aliases, all-zero pins and extra entries.
+# ---------------------------------------------------------------------------
+
+def _capture_lock_env(tmp_path, mod, lock_text=None):
+    """BOUND sandbox with a real-format lock and matching PENDING ledger.
+
+    The boot lock format is run=EXP + started + host + pid, and boot writes
+    EV/device-lock.txt = lock_text + ended=PENDING. This fixture recreates
+    that pair so capture's admission gate has a legitimate positive control.
+    """
+    b = dict(_binding())
+    b["bound"] = True
+    rec = _sandbox(tmp_path, mod, b)
+    if lock_text is None:
+        lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
+                     % mod.EXP)
+    (tmp_path / ".device.lock").write_text(lock_text, encoding="utf-8")
+    (mod.EV / "device-lock.txt").write_text(
+        lock_text + "ended=PENDING\n", encoding="utf-8")
+    mod.open_with_retry = lambda fb2, timeout_s=180: fb2.open_dev()
+    return rec, lock_text
+
+
+def test_capture_foreign_experiment_lock_refuses_before_device_access(tmp_path):
+    mod = _load(CAPTURE, "exp30b_capture_foreignexp")
+    foreign = "run=exp-99-foreign\nstarted=2026-12-12T01:00:00Z\nhost=test\npid=1\n"
+    rec, _ = _capture_lock_env(tmp_path, mod, lock_text=foreign)
+    with pytest.raises(SystemExit, match="run="):
+        mod.main()
+    assert not rec.exists(), "device accessed despite a foreign-experiment lock"
+    assert (tmp_path / ".device.lock").read_text(encoding="utf-8") == foreign
+
+
+def test_capture_stale_ledger_lock_refuses_before_device_access(tmp_path):
+    mod = _load(CAPTURE, "exp30b_capture_staleledger")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    # right experiment, but the boot ledger already closed this generation:
+    # a leftover/replayed lock must not admit a capture run
+    (mod.EV / "device-lock.txt").write_text(
+        lock_text + "ended=2026-12-12T02:10:00Z\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="PENDING"):
+        mod.main()
+    assert not rec.exists(), "device accessed despite a stale boot ledger"
+    assert (tmp_path / ".device.lock").exists(), "stale foreign lock must survive"
+
+
+def test_capture_ledger_mismatch_lock_refuses_before_device_access(tmp_path):
+    mod = _load(CAPTURE, "exp30b_capture_ledgermismatch")
+    rec, _ = _capture_lock_env(tmp_path, mod)
+    # the ledger records a different generation than the lock on disk: the
+    # lock was replaced after boot, capture must refuse instead of adopting it
+    other = ("run=%s\nstarted=2026-12-12T01:59:59Z\nhost=test\npid=4243\n"
+             % mod.EXP)
+    (mod.EV / "device-lock.txt").write_text(
+        other + "ended=PENDING\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="ledger"):
+        mod.main()
+    assert not rec.exists(), "device accessed despite lock/ledger mismatch"
+    assert (tmp_path / ".device.lock").exists()
+
+
+def test_capture_release_race_keeps_new_generation_lock(tmp_path, monkeypatch):
+    mod = _load(CAPTURE, "exp30b_capture_releaserace")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    new_gen = lock_text.replace("pid=4242", "pid=7777")
+    import os as _os
+    import types
+    real_remove = _os.remove
+    swapped = {"done": False}
+
+    def racing_remove(path, *a, **k):
+        # fair race model: boot creates its lock with O_CREAT|O_EXCL, so a
+        # concurrent runner's new generation can only land AFTER this
+        # generation's unlink succeeds. Inject exactly that interleaving:
+        # the unlink removes our own generation, then the new runner's
+        # create lands before the finally block finishes. The buggy
+        # read-compare-remove then deletes the NEW generation; a hardened
+        # release detects the post-unlink replacement and leaves it.
+        result = real_remove(path, *a, **k)
+        if not swapped["done"] and str(path) == str(lock):
+            swapped["done"] = True
+            fd = _os.open(str(lock), _os.O_CREAT | _os.O_EXCL | _os.O_WRONLY, 0o644)
+            with _os.fdopen(fd, "w") as f:
+                f.write(new_gen)
+        return result
+
+    # module-local os facade: only the capture module's os.remove is raced,
+    # pathlib/pytest keep the real os module (patching mod.os directly
+    # would patch the shared global module)
+    monkeypatch.setattr(mod, "os", types.SimpleNamespace(
+        open=_os.open, read=_os.read, fstat=_os.fstat, stat=_os.stat,
+        close=_os.close, fdopen=_os.fdopen, remove=racing_remove,
+        O_RDONLY=_os.O_RDONLY, O_CREAT=_os.O_CREAT, O_EXCL=_os.O_EXCL,
+        O_WRONLY=_os.O_WRONLY))
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert lock.exists(), "release race must not unlink a newer lock generation"
+    assert lock.read_text(encoding="utf-8") == new_gen
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert "ended=PENDING" in ledger, "the newer generation was never ended; ledger must not close it"
+
+
+def test_entry_scripts_third_key_refuses(tmp_path):
+    for i, (path, tag) in enumerate(((BOOT, "exp30b_boot_entry_third"),
+                                     (CAPTURE, "exp30b_capture_entry_third"))):
+        root = tmp_path / ("case%d" % i)
+        mod = _load(path, tag)
+        b = dict(_binding())
+        _sandbox(root, mod, b)
+        b = json.loads((root / "binding.json").read_text())
+        # a THIRD entry backed by a real file with its real hash: the
+        # missing-file and sha-mismatch branches must not be what rejects
+        # it (18778 audit: those made an earlier draft pass for the wrong
+        # reason); the closed two-key set itself must refuse the extra key
+        extra = root / "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b_extra.py"
+        extra.write_text("# extra entry\n", encoding="utf-8")
+        b["entry_scripts"]["exp30b_extra.py"] = {
+            "path": "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b_extra.py",
+            "sha256": hashlib.sha256(extra.read_bytes()).hexdigest(),
+        }
+        with pytest.raises(SystemExit, match="entry_scripts"):
+            mod.verify_entry_scripts(root, b)
+
+
+def test_entry_scripts_all_zero_pin_refuses(tmp_path):
+    for i, (path, tag) in enumerate(((BOOT, "exp30b_boot_entry_zero"),
+                                     (CAPTURE, "exp30b_capture_entry_zero"))):
+        root = tmp_path / ("case%d" % i)
+        mod = _load(path, tag)
+        b = dict(_binding())
+        _sandbox(root, mod, b)
+        b = json.loads((root / "binding.json").read_text())
+        # real file present, placeholder pin: refusal must come from the
+        # hash-comparison branch (message says sha), not file-missing
+        b["entry_scripts"]["exp30b_boot.py"]["sha256"] = "0" * 64
+        with pytest.raises(SystemExit, match="sha"):
+            mod.verify_entry_scripts(root, b)
+
+
+def test_entry_scripts_path_alias_refuses(tmp_path):
+    for path, tag in ((BOOT, "exp30b_boot_entry_alias"),
+                      (CAPTURE, "exp30b_capture_entry_alias")):
+        mod = _load(path, tag)
+        for alias in ("./evidence/device-runs/Y35A-EXP-20261210-30B/exp30b_boot.py",
+                      "evidence/device-runs/Y35A-EXP-20261210-30B//exp30b_boot.py",
+                      "evidence/device-runs/Y35A-EXP-20261210-30B/../Y35A-EXP-20261210-30B/exp30b_boot.py"):
+            b = dict(_binding())
+            b["entry_scripts"] = json.loads(json.dumps(b["entry_scripts"]))
+            b["entry_scripts"]["exp30b_boot.py"]["path"] = alias
+            with pytest.raises(SystemExit, match="path"):
+                mod.verify_entry_scripts(tmp_path, b)
+
+
+def test_external_tools_path_alias_refuses(tmp_path):
+    for path, tag in ((BOOT, "exp30b_boot_tools_alias"),
+                      (CAPTURE, "exp30b_capture_tools_alias")):
+        mod = _load(path, tag)
+        for alias in ("./evidence/tools/fb2.py",
+                      "evidence/tools//fb2.py",
+                      "evidence/tools/../tools/fb2.py"):
+            b = dict(_binding())
+            b["external_tools"] = json.loads(json.dumps(b["external_tools"]))
+            b["external_tools"]["fb2.py"]["path"] = alias
+            with pytest.raises(SystemExit, match="path"):
+                mod.verify_external_tools(tmp_path, b)
+
+
+def test_binding_probe_gate_test_sha256_matches_head_blob():
+    b = _binding()
+    gate = b["probe_gate"]
+    import subprocess
+    blob = subprocess.run(
+        ["git", "-C", str(ROOT), "show", "HEAD:" + gate["test"]],
+        capture_output=True, check=True).stdout
+    actual = hashlib.sha256(blob).hexdigest()
+    assert gate["test_sha256"] == actual, "probe_gate test pin drifted from HEAD blob"
+
+
+def test_binding_probe_gate_test_sha256_nonzero_format():
+    b = _binding()
+    pin = b["probe_gate"]["test_sha256"]
+    assert len(pin) == 64 and set(pin) <= set("0123456789abcdef")
+    assert pin != "0" * 64, "all-zero probe_gate pin is a placeholder, not a measurement"
