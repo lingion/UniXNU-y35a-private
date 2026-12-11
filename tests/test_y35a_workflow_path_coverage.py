@@ -63,6 +63,13 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "evidence/gates/disasm-pins/PINS.json",
         "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
     ),
+    # exp-30b LINKED-GATE formal Actions workflow wiring lock: the test
+    # reads the workflow itself and the fifth (candidate-stripped) pin
+    # manifest entry; both must stay watched.
+    "tests/test_y35a_linked_gate_workflow.py": (
+        ".github/workflows/y35a-linked-gate.yml",
+        "evidence/gates/disasm-pins/PINS.json",
+    ),
     # exp-30b PROBE-GATE (design rev6.11): the gates suite drives the real
     # decoder CLI over the 69-page matrix and the 77/79 clause-A pair, both
     # with their expected tables. Fixture directories live under tests/, so
