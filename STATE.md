@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T00:25:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-12T00:40:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。十五笔落库链已推送：d7a2ec1（gate+tests 原子批，section-26
 四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
@@ -10,8 +10,8 @@ absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D
 +movk 停扫修法+两新测试+三处接线，6 files 720 insertions）+48cedaf
 （台账 rev6.17）+b0716cc（parse_symtab 剥 .hidden 前缀+锁七三用例）+
 ad6b2be（workflow runner -t 取样步+tee 2>&1+两新锁）+aedae32（锁七
-14 直通幂等控制），远端分支头=aedae32（origin/main 仍 2b272f9a，
-合入 main 的 PR 未开）。gate 现行 sha 18622b90…（.hidden 剥除修法，
+14 直通幂等控制），远端分支头=e81912a（代码批头 aedae32+68105bb/
+e81912a 两 docs 笔；origin/main 仍 2b272f9a，合入 main 的 PR 未开）。gate 现行 sha 18622b90…（.hidden 剥除修法，
 规范化器函数族+main 接线+plain 回扫 bl/blr 且 n<=18 停扫），tests 现行 sha
 07dad6d5…（287 用例，本批未动），test_y35a_dialect_normalizer.py
 32126761…（21 用例=17+锁七四件）与 test_y35a_movk_defect_k_contract.py
@@ -33,7 +33,27 @@ fffffff0070f6690→_stackshot_init+0x6c。真实 17 -t 已回收判等
 58622 重签 GREEN（e6a4c4f）收讫：resign-harness rc0/checked 26844/
 IDENTITY 13/raw_equal 69/added 25/removed 4/unapproved 0，linked-gate.txt
 51c37d5c 对旧 a8946a1d 仅 gate sha 一行，52 唯一流 semantic_red 空，
-manifest 0c7b4b10（25/25 OK），其 CI 状态行待按修法批更新。夹具 DIALECT.json
+manifest 0c7b4b10（25/25 OK）。58622 aedae32 全量重签 GREEN 收讫
+（00:40 时点，我独立核验）：manifest acceptance-manifest-aedae32.txt
+现值 sha e6608dca…（5181f75d 系更正前快照，仅头行行数口径修正
+161769→161768+补 479 构成，28 条目哈希不变），shasum -c 28/28 OK
+我实核；harness VERDICT GREEN checked 26844/IDENTITY 13/raw_equal 69/
+added 25/removed 4/unapproved 0；新 linked-gate.txt a56414f0 对
+e6a4c4f 代 51c37d5c 我 diff 实证恰 1c1 gate sha 一行（8b9ce841→
+18622b90）；disasm 64744637 逐字节等；测试面 40 passed+15 subtests+
+母体 287；52 流 semantic_red 空；六锚 GREEN。18778 真实样本端到端
+复核收讫：normalize(17 样本,真实 17 -t)=722de107…/93555245 B 与
+成功包 disasm 逐字节等（我 shasum 判等，三方一致）；还原头行后
+64744637 判等；parse 真实表=冻结 14 表 40167 条相等零残留；行数
+口径三方定稿 wc -l=161768（161769 系 split 尾空串口径）；479 构成
+我独立实测 l 476（F 413+O 63）+w 3（F 2+O 1）=F 415/O 64；487
+口径根源=58622 名字后缀模拟含 8 条 d *UND* 行，runner 只给 l/w 行
+加前缀（479+8=487 恰闭合）；18778 撤销前已落锁七三行锚经 58622
+逐项核验成立作冗余互证保留，主线无需采用。LINKED-GATE 域双通道
+全绿收口。成功包七件实算：output.txt=run.log=4a77c614…（10501 B）、
+binding d4007c44、selftest 99ef9295、SHA256SUMS d1b3f06a。
+PROBE-GATE 域 fresh 复跑 141 passed/97 subtests（44.13s，gates 34 组
++decoder 107 用例）。夹具 DIALECT.json
 46c24b0b…+17 样本 xz e152ccd4…（未压缩 8d01612f…/96012633 B）+symtab xz
 b286379e…（未压缩 abf54bcd…/7884494 B）+movk 夹具 268665bd… 判等入库。
 CI 回收：2c97cfb 双 CI success（48767112014/48767112000）；8cff894
@@ -186,13 +206,14 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
 
 ## 下一动作
 
-1. .hidden 修法批已落 aedae32 且 linked-gate 48821128145 全绿收讫
-   （真实 17 -t 判等，锁七重构行逐字节命中，无新冻结批）。下一步：
-   58622 CI 结果同步+按 aedae32 头增量重签（manifest CI 状态行更新，
-   真实 symtab 样本供其复核）+18778 真实 CI 方言样本验收→17415
-   新 sha+七页裁决批落库→17415 仓外验收回收→PROBE-GATE rc0（正式
-   产物走 Actions）→派生 exp30b_boot.py/exp30b_capture.py+
-   boot-args.bin+30B 实验 package run→binding 补全置 bound=true→
+1. LINKED-GATE 域已双通道全绿收口（48821128145 全绿+58622 aedae32
+   重签 GREEN manifest e6608dca+18778 真实样本复核，三方判等）。
+   下一步：17415 新 sha+七页裁决批落库（催办已发）→17415 仓外验收
+   回收→PROBE-GATE 正式产物走 Actions→30B 实验 package dispatch
+   （native_manifest_path=ci/native-build-manifest.r208-exp30b-v1.json
+   +native 锚五参）→boot-args.bin 生成后两键值实测回填（禁预填）→
+   派生 exp30b_boot.py/exp30b_capture.py（模板 sha 48ac73d9/b521e8d5，
+   仓内 evidence/tools/ fb2/usb_watch）→binding 补全置 bound=true→
    协作全量 READY→run plan 升 BOUND→G0 后一次上机。合入 main 的
    PR 时机已可提用户裁决（方言批+缺陷 k 批+.hidden 批全落定全绿）。
 2. 17415 七页跨窗物理冲突（33/52/53/54/57/71/72）裁决批：生成器与仓内
