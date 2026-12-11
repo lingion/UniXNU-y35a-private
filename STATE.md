@@ -1,8 +1,26 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-11T14:05:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-11T18:05:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
-均 `NOT_MET`。run plan 现行 rev6.13（LINKED-GATE 修复批②+b3+b1
+均 `NOT_MET`。
+LINKED-GATE 修复批+终版收口批已全落（LOG 18:05 条全登记）：P0-A
+双方言解析（fix7 二支+零函数零指令双 assert）、P0-B post-call 新基址
+放回、统一合同双模型、零缩放三锁、45 处吞异常锚+哨兵、HOST_SCOPED
+案一+豁免退役、plain write-then-load 孪生、plain 残值基址拒绝、
+PARSE_PINS 三层硬闸（函数数+指令数+空符号集合，候选 26863/1584032/2，
+exp29 26862/1583615/2，exp28/27 26872/1587605 与 1587541/10）、
+fired==pinned 显式空集常量、注释截断加固。工作树终版候选 gate sha
+`9573412544acee4f...`、tests sha `105fdb1389e36bd7...`（239 用例=
+226+13 新锁）。58622 v10 冻结首验确认「已批事项全落」零回归。
+38 文件 CI 等价全套 fresh 790 passed/73 skipped/372 subtests
+（86.56s）。实物 dry-run 已回收 rc0（候选 macho 9d63edf8/基线
+eb1c6a3f sha 判等过，输出 /Volumes/Mobile/unixnu-work/
+exp30b-final-dryrun/），现场生成候选 disasm sha 64744637 对钉值
+判等且对冻结参照 cmp 逐字节同；对 b4-land/output.txt 冻结参照
+diff 全落四类预期变更（gate sha 行/四补丁身份行新增/parse-pins
+四行新增/negative 23 槽文案行），无未知变更。58622 v11 冻结对
+首验全绿（239+18 夹具全 MATCH+118vs113 宿主口径差闭环，rowsets
+无需重导获同意）。下一步：落 commit 推送发 58622 终版 sha 声明。run plan 现行 rev6.13（LINKED-GATE 修复批②+b3+b1
 extent+b4/island 落地，设计文档字节未动仍 rev6.12，补丁与发布协议
 零改动，sha `6f2757a7...`）。真 prefix `9d63edf8680cdc46` 已三层
 哈希判等回填。LINKED-GATE 30b 落库推送链 914b943/699ebf6/83d834c/
