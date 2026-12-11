@@ -108,6 +108,14 @@ class LinkedGateWorkflowTest(unittest.TestCase):
         self.assertIn("file format mach-o arm64", self.text)
         self.assertIn("lines[:1] + lines[2:]", self.text)
 
+    def test_downloads_merge_multiple_matches_flat_layout(self):
+        # first dispatch 2026-12-11 (run 48781352388) failed at the macho
+        # sha step: download-artifact@v4 defaults merge-multiple false,
+        # which nests files under an artifact-name subdirectory, while
+        # every consumer path here is the flat <path>/kernel/... layout.
+        # Both downloads must declare merge-multiple: true.
+        self.assertEqual(self.text.count("merge-multiple: true"), 2)
+
     def test_worktree_anchor_and_gate_invocation(self):
         self.assertIn("EXP30B_WORKTREE", self.text)
         self.assertIn("gen_linked_gate_30b.py", self.text)

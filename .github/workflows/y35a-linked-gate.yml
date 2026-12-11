@@ -82,6 +82,9 @@ jobs:
           run-id: '48529967159'
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/cand-kernel
+          # flat layout: without this the artifact nests under its name
+          # subdirectory and every <path>/kernel/... consumer below misses
+          merge-multiple: true
 
       - name: Download baseline macho
         uses: actions/download-artifact@v4
@@ -90,6 +93,7 @@ jobs:
           run-id: '48345783934'
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/base-kernel
+          merge-multiple: true
 
       - name: Verify macho shas and lay out the five disasm pins
         run: |
