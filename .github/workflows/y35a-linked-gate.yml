@@ -214,6 +214,24 @@ jobs:
           shasum -a 256 -c SHA256SUMS
           cat linked-gate-binding.json
 
+      - name: Upload failure sample for dialect adjudication
+        # dispatch 48782584904 died inside the gate step, before the
+        # success-path upload: the runner-generated disasm was lost.
+        # On any failure keep the sample so the dialect branch can be
+        # authored from measured bytes. warn, not error: an earlier
+        # failure legitimately leaves no sample on disk.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: y35a-linked-gate-failure-sample-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/linked-gate-output-candidate.disasm
+            ${{ runner.temp }}/linked-gate-output.txt
+            ${{ runner.temp }}/linked-gate-selftest.log
+            ${{ runner.temp }}/linked-gate-run.log
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload linked gate evidence artifact
         uses: actions/upload-artifact@v4
         with:

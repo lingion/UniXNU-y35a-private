@@ -126,6 +126,18 @@ class LinkedGateWorkflowTest(unittest.TestCase):
         self.assertIn("offline-only", self.text)
         self.assertIn("upload-artifact@v4", self.text)
 
+    def test_failure_sample_artifact_for_dialect_evidence(self):
+        # dispatch 48782584904 failed INSIDE the gate step (parse_rich
+        # zero instructions on the Xcode 16.4 re-disassembly) and the
+        # success-path upload never ran, so the runner-generated disasm
+        # sample was lost. An if: failure() upload keeps the sample for
+        # ADJUDICATION: the dialect fix must be authored from measured
+        # bytes, never guessed. if-no-files-found stays warn because an
+        # earlier failure legitimately leaves no sample on disk.
+        self.assertIn("if: failure()", self.text)
+        self.assertIn("y35a-linked-gate-failure-sample", self.text)
+        self.assertIn("if-no-files-found: warn", self.text)
+
 
 if __name__ == "__main__":
     unittest.main()
