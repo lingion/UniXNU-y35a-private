@@ -351,9 +351,15 @@ def test_capture_protocol_constants_unchanged():
     assert "range(1, 4)" in text
     assert "time.sleep(10)" in text
     assert "69632" in text
-    # lock release stays in the finally block
+    # lock release stays in the finally block, and only ever removes this
+    # generation: quarantine rename + inode identity + guarded removal +
+    # generation-checked ledger close (lock hardening batch, semantic
+    # contract instead of the old os.remove(lock) literal)
     fin = text[text.index("finally:"):]
-    assert "os.remove(lock)" in fin
+    assert "os.replace(" in fin
+    assert "os.remove(" in fin
+    assert "lock_generation" in fin
+    assert "FileNotFoundError" in fin
 
 
 def test_bound_false_refuses_before_any_device_access():
@@ -947,40 +953,34 @@ def test_capture_release_race_keeps_new_generation_lock(tmp_path, monkeypatch):
     lock = tmp_path / ".device.lock"
     new_gen = lock_text.replace("pid=4242", "pid=7777")
     import os as _os
-    import types
-    real_remove = _os.remove
-    swapped = {"done": False}
 
-    def racing_remove(path, *a, **k):
+    def create_new_generation():
         # fair race model: boot creates its lock with O_CREAT|O_EXCL, so a
         # concurrent runner's new generation can only land AFTER this
         # generation's unlink succeeds. Inject exactly that interleaving:
-        # the unlink removes our own generation, then the new runner's
-        # create lands before the finally block finishes. The buggy
-        # read-compare-remove then deletes the NEW generation; a hardened
-        # release detects the post-unlink replacement and leaves it.
-        result = real_remove(path, *a, **k)
-        if not swapped["done"] and str(path) == str(lock):
-            swapped["done"] = True
-            fd = _os.open(str(lock), _os.O_CREAT | _os.O_EXCL | _os.O_WRONLY, 0o644)
-            with _os.fdopen(fd, "w") as f:
-                f.write(new_gen)
-        return result
+        # the destructive op removes our own generation, then the new
+        # runner's create lands before the finally block finishes.
+        fd = _os.open(str(lock), _os.O_CREAT | _os.O_EXCL | _os.O_WRONLY, 0o644)
+        with _os.fdopen(fd, "w") as f:
+            f.write(new_gen)
 
-    # module-local os facade: only the capture module's os.remove is raced,
-    # pathlib/pytest keep the real os module (patching mod.os directly
-    # would patch the shared global module)
-    monkeypatch.setattr(mod, "os", types.SimpleNamespace(
-        open=_os.open, read=_os.read, fstat=_os.fstat, stat=_os.stat,
-        close=_os.close, fdopen=_os.fdopen, remove=racing_remove,
-        O_RDONLY=_os.O_RDONLY, O_CREAT=_os.O_CREAT, O_EXCL=_os.O_EXCL,
-        O_WRONLY=_os.O_WRONLY))
+    # shared destructive-op race (fires on os.remove(lock) in the old
+    # implementation and on os.replace(lock, quarantine) in the hardened
+    # one -- same semantic interleaving for both); module-local os facade
+    # keeps pathlib/pytest on the real os module
+    wr, wp, fired = _destructive_race(lock, create_new_generation, after=True)
+    _os_facade(mod, monkeypatch, remove=wr, replace=wp)
     with pytest.raises(SystemExit, match="sentinel"):
         mod.main()
+    assert fired["done"]
     assert lock.exists(), "release race must not unlink a newer lock generation"
     assert lock.read_text(encoding="utf-8") == new_gen
     ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
-    assert "ended=PENDING" in ledger, "the newer generation was never ended; ledger must not close it"
+    # our own generation DID complete its removal, so closing OUR ledger
+    # record is correct; the lock-side contract is that the newer
+    # generation's lock survives (asserted above) and the newer
+    # generation's ledger is never touched (window-3 test locks that)
+    assert ledger.startswith(lock_text) and "ended=2" in ledger
 
 
 def test_entry_scripts_third_key_refuses(tmp_path):
@@ -1064,3 +1064,333 @@ def test_binding_probe_gate_test_sha256_nonzero_format():
     pin = b["probe_gate"]["test_sha256"]
     assert len(pin) == 64 and set(pin) <= set("0123456789abcdef")
     assert pin != "0" * 64, "all-zero probe_gate pin is a placeholder, not a measurement"
+
+
+# ---------------------------------------------------------------------------
+# lock release hardening batch v2 (58622 ledger sections 65/67, eight-item
+# spec; three-party probes reproduced on db9938a): the committed
+# stat-then-remove release leaves decidable windows:
+#   (1) a replace-type writer swaps a new inode at the lock path AFTER the
+#       identity stat and BEFORE os.remove -> the foreign generation is
+#       deleted (out-of-protocol writer, fair in this window);
+#   (2) a protocol-internal same-generation deletion lands before the
+#       removal -> os.remove raises an unguarded FileNotFoundError that
+#       masks the original exception and skips transcript.close;
+#   (3) a newer generation completes its FULL cycle (create, close ledger,
+#       release) after our unlink -> the unconditional ended write
+#       overwrites the newer completed ledger;
+#   (6) the lock disappears between finally's exists() and os.open ->
+#       unguarded FileNotFoundError crash (58622 sixth window, 3x CRASH).
+# Hardened shape (quarantine route): rename the canonical path to a
+# per-pid quarantine name FIRST, check inode identity on the quarantined
+# file, remove only our own inode, restore a foreign inode with os.link,
+# guard every FileNotFoundError, and write the ended ledger only when the
+# on-disk ledger still records this generation as ended=PENDING.
+# Residual windows honestly registered (adjudication, not hidden): the
+# ledger read-check-to-write TOCTOU; the canonical path is briefly empty
+# during quarantine so a concurrent O_EXCL create can succeed; a foreign
+# restore loses to a create in that gap and leaves the quarantine file;
+# quarantine names are pid-predictable. boot's except cleanup carries the
+# same shape with the original exception chain preserved.
+# ---------------------------------------------------------------------------
+
+def _os_facade(mod, monkeypatch, **overrides):
+    """Module-local os facade: only this script module sees the overrides.
+
+    Patching mod.os directly would patch the shared global os module and
+    poison pathlib/pytest; the facade keeps the race inside the script.
+    """
+    import os as _os
+    import types
+    base = dict(
+        open=_os.open, read=_os.read, fstat=_os.fstat, stat=_os.stat,
+        close=_os.close, fdopen=_os.fdopen, remove=_os.remove,
+        replace=_os.replace, link=_os.link, getpid=_os.getpid,
+        uname=_os.uname, O_RDONLY=_os.O_RDONLY, O_CREAT=_os.O_CREAT,
+        O_EXCL=_os.O_EXCL, O_WRONLY=_os.O_WRONLY)
+    base.update(overrides)
+    monkeypatch.setattr(mod, "os", types.SimpleNamespace(**base))
+
+
+def _destructive_race(lock, action, after=False):
+    """Wrap remove+replace so `action` fires once at the canonical-path op.
+
+    The committed code destructs via os.remove(lock); the hardened code
+    via os.replace(lock, quarantine) followed by os.remove(quarantine).
+    Same semantic point: after the identity decision, acting on this
+    generation's lock. The race fires on whichever canonical-path call
+    comes first; quarantine-path removals never fire it.
+    """
+    import os as _os
+    fired = {"done": False}
+
+    def wrap_remove(path, *a, **k):
+        # after-mode: a failed removal means our generation was NOT
+        # removed, so the newer runner's O_EXCL cycle could not happen;
+        # fire only when the removal actually succeeded
+        is_canon = not fired["done"] and str(path) == str(lock)
+        if is_canon and not after:
+            fired["done"] = True
+            action()
+        result = _os.remove(path, *a, **k)
+        if is_canon and after:
+            fired["done"] = True
+            action()
+        return result
+
+    def wrap_replace(src, dst, *a, **k):
+        is_canon = not fired["done"] and str(src) == str(lock)
+        if is_canon and not after:
+            fired["done"] = True
+            action()
+        result = _os.replace(src, dst, *a, **k)
+        if is_canon and after:
+            fired["done"] = True
+            action()
+        return result
+
+    return wrap_remove, wrap_replace, fired
+
+
+def _new_generation_cycle(lock, ledger_path, new_gen):
+    """A newer runner's complete fair cycle: O_EXCL create, PENDING ledger,
+    release, completed ledger. Only possible after our generation's
+    canonical entry is gone (O_EXCL protocol invariant)."""
+    import os as _os
+    fd = _os.open(str(lock), _os.O_CREAT | _os.O_EXCL | _os.O_WRONLY, 0o644)
+    with _os.fdopen(fd, "w") as f:
+        f.write(new_gen)
+    ledger_path.write_text(new_gen + "ended=PENDING\n", encoding="utf-8")
+    _os.remove(str(lock))
+    ledger_path.write_text(
+        new_gen + "ended=2026-12-12T03:20:00Z\n", encoding="utf-8")
+
+
+def test_capture_release_replace_race_restores_foreign(tmp_path, monkeypatch):
+    mod = _load(CAPTURE, "exp30b_capture_window1")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    foreign = lock_text.replace("pid=4242", "pid=8888")
+    foreign_tmp = tmp_path / "foreign-lock.tmp"
+    foreign_tmp.write_text(foreign, encoding="utf-8")
+    import os as _os
+
+    def swap_in_foreign():
+        # window (1): replace-type writer lands after the identity check
+        _os.replace(str(foreign_tmp), str(lock))
+
+    wr, wp, fired = _destructive_race(lock, swap_in_foreign)
+    _os_facade(mod, monkeypatch, remove=wr, replace=wp)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert fired["done"], "race never fired; test proves nothing"
+    assert lock.exists(), "release must not delete a swapped-in foreign generation"
+    assert lock.read_text(encoding="utf-8") == foreign
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert ledger == lock_text + "ended=PENDING\n", \
+        "foreign generation observed; our ended must not be written"
+
+
+def test_capture_release_same_generation_deleted_no_crash(tmp_path, monkeypatch):
+    mod = _load(CAPTURE, "exp30b_capture_window2")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    import os as _os
+
+    def delete_same_generation():
+        # window (2): protocol-internal deletion before our removal
+        _os.remove(str(lock))
+
+    wr, wp, fired = _destructive_race(lock, delete_same_generation)
+    _os_facade(mod, monkeypatch, remove=wr, replace=wp)
+    # the original sentinel exception must survive; an unguarded
+    # FileNotFoundError from the release would mask it (committed bug)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert fired["done"]
+    assert not lock.exists()
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert ledger == lock_text + "ended=PENDING\n", \
+        "our removal never happened; ledger must stay PENDING"
+
+
+def test_capture_release_completed_new_generation_ledger_survives(tmp_path, monkeypatch):
+    mod = _load(CAPTURE, "exp30b_capture_window3")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    new_gen = lock_text.replace("pid=4242", "pid=9999")
+    ledger_path = mod.EV / "device-lock.txt"
+
+    def full_cycle():
+        _new_generation_cycle(lock, ledger_path, new_gen)
+
+    wr, wp, fired = _destructive_race(lock, full_cycle, after=True)
+    _os_facade(mod, monkeypatch, remove=wr, replace=wp)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert fired["done"]
+    ledger = ledger_path.read_text(encoding="utf-8")
+    assert ledger == new_gen + "ended=2026-12-12T03:20:00Z\n", \
+        "older generation overwrote the newer completed ledger"
+
+
+def test_capture_foreign_replacement_during_capture_left_alone(tmp_path):
+    # control for the admission-read-then-replace injection point: the
+    # lock AND ledger are replaced by a completed newer generation while
+    # capture runs; finally sees foreign text and must touch neither.
+    # This control is green on both implementations (behavioral lock).
+    mod = _load(CAPTURE, "exp30b_capture_window4ctl")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    new_gen = lock_text.replace("pid=4242", "pid=7777")
+    closed = new_gen + "ended=2026-12-12T03:20:00Z\n"
+
+    def replace_then_open(fb2, timeout_s=180):
+        lock.write_text(new_gen, encoding="utf-8")
+        (mod.EV / "device-lock.txt").write_text(closed, encoding="utf-8")
+        return fb2.open_dev()
+
+    mod.open_with_retry = replace_then_open
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert lock.read_text(encoding="utf-8") == new_gen
+    assert (mod.EV / "device-lock.txt").read_text(encoding="utf-8") == closed
+
+
+def test_capture_exists_open_window_no_crash(tmp_path, monkeypatch):
+    mod = _load(CAPTURE, "exp30b_capture_window6")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    import os as _os
+    real_open = _os.open
+    fired = {"done": False}
+
+    def racing_open(path, *a, **k):
+        # sixth window (58622 section 67.7): the same generation is
+        # deleted between finally's exists() and os.open
+        if not fired["done"] and str(path) == str(lock):
+            fired["done"] = True
+            _os.remove(str(lock))
+        return real_open(path, *a, **k)
+
+    _os_facade(mod, monkeypatch, open=racing_open)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert fired["done"]
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert ledger == lock_text + "ended=PENDING\n"
+    assert (mod.EV / "exp30b-capture-transcript.txt").exists()
+
+
+def _boot_preboot_env(tmp_path, mod, monkeypatch):
+    """Valid front gates, then open_dev refuses pre-send: the except-path
+    cleanup runs with boot_sent=False and the sentinel must survive.
+
+    Returns (rec, lock_text): lock_text is captured from the fake fb2 at
+    open time (the lock exists then; after main() the cleanup removed it).
+    """
+    rec = _boot_device_env(tmp_path, mod, monkeypatch)
+    fake_tools = tmp_path / "evidence" / "tools"
+    fb2_path = fake_tools / "fb2.py"
+    captured = tmp_path / "captured-lock.txt"
+    text = fb2_path.read_text(encoding="utf-8")
+    text = text.replace(
+        "    REC.write_text('open_dev called')\n    return Dev()",
+        "    REC.write_text('open_dev called')\n"
+        "    pathlib.Path(%r).write_text(\n"
+        "        pathlib.Path(%r).read_text())\n"
+        "    raise SystemExit('sentinel: pre-boot open failure')"
+        % (str(captured), str(tmp_path / ".device.lock")))
+    fb2_path.write_text(text, encoding="utf-8")
+    b = json.loads((tmp_path / "binding.json").read_text())
+    b["external_tools"]["fb2.py"]["sha256"] = hashlib.sha256(
+        fb2_path.read_bytes()).hexdigest()
+    (tmp_path / "binding.json").write_text(json.dumps(b), encoding="utf-8")
+    import sys
+    sys.modules.pop("fb2", None)
+    return rec, captured
+
+
+def test_boot_abort_same_generation_deleted_keeps_original_exception(tmp_path, monkeypatch):
+    mod = _load(BOOT, "exp30b_boot_abort_window2")
+    _boot_preboot_env(tmp_path, mod, monkeypatch)
+    lock = tmp_path / ".device.lock"
+    import os as _os
+
+    wr, wp, fired = _destructive_race(lock, lambda: _os.remove(str(lock)))
+    _os_facade(mod, monkeypatch, remove=wr, replace=wp)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert fired["done"]
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert "aborted=pre-boot" not in ledger, \
+        "removal never happened; aborted ledger must not be written"
+    assert "ended=PENDING" in ledger
+
+
+def test_boot_abort_replace_race_restores_foreign(tmp_path, monkeypatch):
+    mod = _load(BOOT, "exp30b_boot_abort_window1")
+    _, captured = _boot_preboot_env(tmp_path, mod, monkeypatch)
+    lock = tmp_path / ".device.lock"
+    foreign = "run=OTHER-GENERATION\npid=999999\n"
+    foreign_tmp = tmp_path / "foreign-lock.tmp"
+    foreign_tmp.write_text(foreign, encoding="utf-8")
+    import os as _os
+
+    wr, wp, fired = _destructive_race(
+        lock, lambda: _os.replace(str(foreign_tmp), str(lock)))
+    _os_facade(mod, monkeypatch, remove=wr, replace=wp)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert fired["done"]
+    assert lock.exists(), "abort cleanup must not delete a foreign generation"
+    assert lock.read_text(encoding="utf-8") == foreign
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert "aborted=pre-boot" not in ledger
+
+
+def test_boot_abort_completed_new_generation_ledger_survives(tmp_path, monkeypatch):
+    mod = _load(BOOT, "exp30b_boot_abort_window3")
+    _, captured = _boot_preboot_env(tmp_path, mod, monkeypatch)
+    lock = tmp_path / ".device.lock"
+    ledger_path = mod.EV / "device-lock.txt"
+
+    def full_cycle():
+        lock_text = captured.read_text(encoding="utf-8")
+        import os as _os
+        new_gen = lock_text.replace("pid=%d" % _os.getpid(), "pid=9999")
+        _new_generation_cycle(lock, ledger_path, new_gen)
+
+    wr, wp, fired = _destructive_race(lock, full_cycle, after=True)
+    _os_facade(mod, monkeypatch, remove=wr, replace=wp)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert fired["done"]
+    ledger = ledger_path.read_text(encoding="utf-8")
+    assert "pid=9999" in ledger and "ended=2026-12-12T03:20:00Z" in ledger, \
+        "abort cleanup overwrote the newer completed ledger"
+    assert "aborted=pre-boot" not in ledger
+
+
+def test_boot_o_excl_refusal_survives_disappearing_foreign_lock(tmp_path, monkeypatch):
+    mod = _load(BOOT, "exp30b_boot_excl_read_race")
+    _boot_device_env(tmp_path, mod, monkeypatch)
+    lock = tmp_path / ".device.lock"
+    lock.write_text("run=OTHER\npid=1\n", encoding="utf-8")
+    import os as _os
+    real_open = _os.open
+
+    def racing_open(path, flags, *a, **k):
+        # the foreign lock vanishes between the O_EXCL refusal and the
+        # refusal message's read_text: the refusal must still be a
+        # SystemExit, not a FileNotFoundError crash
+        try:
+            return real_open(path, flags, *a, **k)
+        except FileExistsError:
+            if str(path) == str(lock):
+                _os.remove(str(lock))
+            raise
+
+    _os_facade(mod, monkeypatch, open=racing_open)
+    with pytest.raises(SystemExit, match="refusing to run"):
+        mod.main()

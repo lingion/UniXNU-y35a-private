@@ -155,34 +155,77 @@ def main():
     finally:
         lock = WORKTREE / ".device.lock"
         if lock.exists():
-            # release race hardening (storage audit residual P2): compare and
-            # unlink must act on the same inode (fd read + stat identity),
-            # and a replacement landing right after the unlink is detected
-            # and left in place; the ended ledger is only written when this
-            # generation was the one actually removed
-            fd = os.open(str(lock), os.O_RDONLY)
+            # release hardening v2 (58622 eight-item spec, quarantine route):
+            # rename the canonical entry to a per-pid quarantine name FIRST,
+            # then decide identity on the quarantined inode. Only our own
+            # generation is removed; a swapped-in foreign inode is restored
+            # with os.link. Every disappearance is guarded so the original
+            # exception chain survives. The ended ledger is written only
+            # when the on-disk ledger still records this generation as
+            # ended=PENDING. Honest residuals (registered, not hidden):
+            # ledger read-check-to-write TOCTOU; the canonical path is
+            # briefly empty during quarantine (a concurrent O_EXCL create
+            # can succeed there); a foreign restore losing to such a create
+            # leaves the quarantine file behind; quarantine names are
+            # pid-predictable.
+            fd = None
             try:
-                st_fd = os.fstat(fd)
-                text = os.read(fd, 65536).decode("utf-8")
-                same = text == lock_generation
+                fd = os.open(str(lock), os.O_RDONLY)
+            except FileNotFoundError:
+                out("lock vanished before release open; left to its owner")
+            if fd is not None:
                 try:
-                    st_path = os.stat(str(lock))
-                    same = same and (st_path.st_ino == st_fd.st_ino
-                                     and st_path.st_dev == st_fd.st_dev)
-                except FileNotFoundError:
-                    same = False
-                if same:
-                    os.remove(lock)
-                    if lock.exists() and lock.read_text() != lock_generation:
-                        out("lock replaced during release; newer generation left in place")
+                    st_fd = os.fstat(fd)
+                    text = os.read(fd, 65536).decode("utf-8")
+                    if text != lock_generation:
+                        out("lock generation changed; foreign lock left in place")
                     else:
-                        out("lock removed")
-                        (EV / "device-lock.txt").write_text(
-                            text + "ended=%s\n" % time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-                else:
-                    out("lock generation changed; foreign lock left in place")
-            finally:
-                os.close(fd)
+                        quarantine = lock.with_name(
+                            ".device.lock.release-%d" % os.getpid())
+                        try:
+                            os.replace(str(lock), str(quarantine))
+                        except FileNotFoundError:
+                            out("lock vanished before quarantine; nothing removed")
+                        else:
+                            st_q = os.stat(str(quarantine))
+                            if (st_q.st_ino == st_fd.st_ino
+                                    and st_q.st_dev == st_fd.st_dev):
+                                try:
+                                    os.remove(str(quarantine))
+                                except FileNotFoundError:
+                                    out("quarantined lock already gone; nothing removed")
+                                else:
+                                    out("lock removed")
+                                    ledger = EV / "device-lock.txt"
+                                    current = (ledger.read_text(encoding="utf-8")
+                                               if ledger.exists() else "")
+                                    if current == text + "ended=PENDING\n":
+                                        ledger.write_text(
+                                            text + "ended=%s\n" % time.strftime(
+                                                "%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+                                    else:
+                                        out("ledger no longer records this generation "
+                                            "as PENDING; left in place")
+                            else:
+                                # a replace-type writer swapped a foreign
+                                # inode in before the quarantine: put it back
+                                try:
+                                    os.link(str(quarantine), str(lock))
+                                except FileExistsError:
+                                    out("lock replaced during release; newer generation "
+                                        "left in place (foreign copy kept at %s)" % quarantine)
+                                else:
+                                    try:
+                                        os.remove(str(quarantine))
+                                    except FileNotFoundError:
+                                        pass
+                                    out("lock replaced during release; newer generation left in place")
+                except Exception as cleanup_exc:
+                    # the original exception chain must survive any cleanup
+                    # fault (same guard shape as boot's abort cleanup)
+                    out("release cleanup failed: %r" % (cleanup_exc,))
+                finally:
+                    os.close(fd)
         transcript.close()
 
 

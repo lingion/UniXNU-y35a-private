@@ -176,7 +176,14 @@ def main():
     try:
         fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
     except FileExistsError:
-        raise SystemExit(".device.lock exists, refusing to run: %s" % lock.read_text())
+        # the foreign lock can vanish between the refusal and the message
+        # read (exists-then-read window, spec item 8 boot side); the
+        # refusal itself must survive as a SystemExit either way
+        try:
+            shown = lock.read_text()
+        except FileNotFoundError:
+            shown = "<lock vanished after refusal>"
+        raise SystemExit(".device.lock exists, refusing to run: %s" % shown)
     with os.fdopen(fd, "w") as f:
         f.write(lock_text)
     (EV / "device-lock.txt").write_text(lock_text + "ended=PENDING\n")
@@ -269,13 +276,69 @@ def main():
 
         out("boot step finished; capture must run as a separate process")
     except BaseException:
-        # generation guard (storage audit P1-2 companion): only remove the
-        # lock this run created; a foreign generation must survive
-        if not boot_sent and lock.exists() and lock.read_text() == lock_text:
-            os.remove(lock)
-            (EV / "device-lock.txt").write_text(
-                lock_text + "ended=%s\naborted=pre-boot\n" % time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-            out("aborted before boot; lock removed")
+        # generation guard (storage audit P1-2 companion) + release
+        # hardening v2 (quarantine route, same shape as capture finally):
+        # only remove the lock this run created; quarantine rename first,
+        # inode identity on the quarantined file, foreign inode restored
+        # with os.link, every FileNotFoundError guarded so the ORIGINAL
+        # exception chain survives (cleanup failures never mask it), and
+        # the aborted ledger is written only when the on-disk ledger still
+        # records this generation as ended=PENDING. Same honest residuals
+        # as capture (ledger read-to-write TOCTOU, brief empty canonical
+        # path, restore-vs-create gap, pid-predictable quarantine name).
+        if not boot_sent and lock.exists():
+            fd = None
+            try:
+                fd = os.open(str(lock), os.O_RDONLY)
+            except FileNotFoundError:
+                out("lock vanished before abort cleanup; left to its owner")
+            if fd is not None:
+                try:
+                    st_fd = os.fstat(fd)
+                    text = os.read(fd, 65536).decode("utf-8")
+                    if text != lock_text:
+                        out("lock generation changed; foreign lock left in place")
+                    else:
+                        quarantine = lock.with_name(
+                            ".device.lock.release-%d" % os.getpid())
+                        try:
+                            os.replace(str(lock), str(quarantine))
+                        except FileNotFoundError:
+                            out("lock vanished before quarantine; nothing removed")
+                        else:
+                            st_q = os.stat(str(quarantine))
+                            if (st_q.st_ino == st_fd.st_ino
+                                    and st_q.st_dev == st_fd.st_dev):
+                                try:
+                                    os.remove(str(quarantine))
+                                except FileNotFoundError:
+                                    out("quarantined lock already gone; nothing removed")
+                                else:
+                                    ledger = EV / "device-lock.txt"
+                                    current = (ledger.read_text(encoding="utf-8")
+                                               if ledger.exists() else "")
+                                    if current == lock_text + "ended=PENDING\n":
+                                        ledger.write_text(
+                                            lock_text + "ended=%s\naborted=pre-boot\n" % time.strftime(
+                                                "%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+                                        out("aborted before boot; lock removed")
+                                    else:
+                                        out("ledger no longer records this generation "
+                                            "as PENDING; left in place")
+                            else:
+                                try:
+                                    os.link(str(quarantine), str(lock))
+                                except FileExistsError:
+                                    out("lock replaced during abort cleanup; newer generation "
+                                        "left in place (foreign copy kept at %s)" % quarantine)
+                                else:
+                                    os.remove(str(quarantine))
+                                    out("lock replaced during abort cleanup; newer generation left in place")
+                except Exception as cleanup_exc:
+                    # original exception chain must survive any cleanup fault
+                    out("abort cleanup failed: %r" % (cleanup_exc,))
+                finally:
+                    os.close(fd)
         raise
     finally:
         transcript.close()
