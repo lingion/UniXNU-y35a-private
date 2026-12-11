@@ -22,7 +22,11 @@ fail-closed。b3/b4 互斥（18778 完整路径重放实证，caller 集合交�
 无去重）。双路径实物 dry-run rc0（/tmp/exp30b-gate-work/b4-land/
 output.txt+run.log），对冻结参照 537589ad... diff 恰 15 行增删；
 checked 26844 不变，raw_equal 名单 7→69。CI 等价全套 37 文件 fresh
-复跑 645 passed/73 skipped/355 subtests（97.49s）。docs 笔与 push 进行中，新头 CI 待回收。58622 终签核、17415 仓外验收待回收。
+复跑 645 passed/73 skipped/355 subtests（97.49s）。docs 笔 8d3cc3f 已 push（远端 sha 判等），新头 CI 双绿回收：
+validation 48722707876 success（648 passed/70 skipped/355 subtests
+22.96s，CI 有实物多绿 3 例）+package 48722707910 success（evidence/**
+在 paths 内本轮触发）。三方终版材料已发（18778 四件+确切输出文本/
+58622 增量重签请求/17415 新 sha+七页裁决批催办），签核待回收。58622 终签核、17415 仓外验收待回收。
 exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
 （LOG 22:27 裁决）。
 
