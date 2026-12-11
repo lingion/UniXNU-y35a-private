@@ -6,11 +6,12 @@ base. The 30b derivation must add two refusal gates the exp-31 generation
 never had, while keeping the device protocol byte-identical in behavior:
 
   1. boot_args closure: binding boot_args_sha256/boot_args_expected_bytes
-     are null until the 30B experiment package exists; the boot script must
-     refuse on null keys (never guess), refuse when the boot-args.bin next
-     to the verified image hashes differently, and refuse when the expected
-     boot-args string bytes are absent from the file (cpus=1 / no self-ipi
-     exemption premise mechanized);
+     carry the measured values from experiment package run 48834203118
+     (artifact 16550936622); the boot script must still refuse on null keys
+     (never guess), refuse when the boot-args.bin next to the verified image
+     hashes differently, and refuse when the expected boot-args string bytes
+     are absent from the file (cpus=1 / no self-ipi exemption premise
+     mechanized);
   2. external dependency closure: fb2.py and usb_watch.py must be imported
      and launched from the in-repo evidence/tools/ copies, and their
      SHA-256 must equal the binding pins BEFORE any device access; a
@@ -100,8 +101,11 @@ def test_no_private_tmp_runtime_dependency():
 
 def test_boot_args_null_keys_refuse(tmp_path):
     mod = _load(BOOT, "exp30b_boot_null")
-    b = _binding()
-    assert b["boot_args_sha256"] is None and b["boot_args_expected_bytes"] is None
+    # null-state control stays explicit after the real-value backfill: the
+    # gate must still refuse on null keys, never guess
+    b = dict(_binding())
+    b["boot_args_sha256"] = None
+    b["boot_args_expected_bytes"] = None
     # a real boot-args.bin must be present so the refusal is provably the
     # null-key branch, not the missing-file branch (audit item 7)
     blob = b"\x00" * 64 + ARGS_STRING + b"\x00"
@@ -149,6 +153,79 @@ def test_boot_args_missing_file_refuses(tmp_path):
     b["boot_args_expected_bytes"] = ARGS_STRING.decode()
     with pytest.raises(SystemExit, match="missing"):
         mod.verify_boot_args(tmp_path, b)
+
+
+# ---------------------------------------------------------------------------
+# experiment-package backfill locks: every package_* / img_* / boot_args /
+# kernel_artifact / build_provenance key must carry the value measured from
+# package run 48834203118 (artifact 16550936622, digest download-verified).
+# Constants are the measured evidence, not guesses; the physical package
+# lives outside the repository, so CI locks the pins and a local-only test
+# re-verifies the real files when the volume is present.
+# ---------------------------------------------------------------------------
+
+PACKAGE_PINS = {
+    "package_run_id": 48834203118,
+    "package_head_sha": "29b5737073866b1f39e900a9b95046b3dff30ab5",
+    "package_artifact_id": 16550936622,
+    "package_artifact_digest":
+        "sha256:f1adc40627f62316ffff2107cff75fe939556150a5821c36ce87474b0ce003e9",
+    "package_manifest_sha256":
+        "128f7daeffc070940931ff0429d393980132e6a39ec74406c3debda6f92daa0e",
+    "package_provenance_sha256":
+        "c51003838db181deeb2e0fb0a6b5bda04428b647d603b14510610b464476560b",
+    "kernel_artifact_sha256":
+        "fbd9f8ac808a636eb078be7650662555638ff8d88ef937981ba7d49508877326",
+    "build_provenance_sha256":
+        "2298e864f2ba1907cc9af0acde3d36625164f253c1d510679f052b5e04e32209",
+    "img_size": 56139776,
+    "img_sha":
+        "c6c3a7a8f3358c2ec1211ca62561ebb09a7f8082848f72977266f6a0693d2ffa",
+    "boot_args_sha256":
+        "8f1c6cb706f7a78fcb426106e90bf9e342ef3634bb929783adc8fbdae1ba2d08",
+}
+UNPACKED = pathlib.Path(
+    "/Volumes/Mobile/UniXNU-build/artifacts/48834203118/ramboot-unpacked")
+
+
+def test_binding_package_values_pinned():
+    b = _binding()
+    for key, want in PACKAGE_PINS.items():
+        assert b[key] == want, key
+    assert b["boot_args_expected_bytes"] == ARGS_STRING.decode()
+    assert b["img"] == str(UNPACKED / "boot3.img")
+    assert b["kernel"] == str(UNPACKED / "kernel.macho")
+    # package source must pair with the native pin head (same-SHA gate)
+    assert b["package_head_sha"] == b["native_head_sha"]
+    # bound stays false until the remaining blockers close
+    assert b["bound"] is False
+    joined = " ".join(b["bound_blockers"])
+    assert "not yet generated" not in joined
+    assert "not yet produced" not in joined
+    assert "awaits the experiment package" not in joined
+
+
+def test_boot_args_real_pin_rejects_synthetic_blob(tmp_path):
+    mod = _load(BOOT, "exp30b_boot_realpin")
+    b = _binding()
+    # a synthetic file with the right string but not the real 384-byte
+    # object must refuse on the real pin (sha mismatch), proving the pin
+    # is the measured file hash and not a hash of the expected string
+    blob = b"\x00" * 64 + ARGS_STRING + b"\x00"
+    (tmp_path / "boot-args.bin").write_bytes(blob)
+    with pytest.raises(SystemExit, match="refusing to boot"):
+        mod.verify_boot_args(tmp_path, b)
+
+
+@pytest.mark.skipif(not (UNPACKED / "boot-args.bin").exists(),
+                    reason="physical experiment package volume not mounted")
+def test_boot_args_real_package_object_passes():
+    mod = _load(BOOT, "exp30b_boot_realobj")
+    b = _binding()
+    raw = (UNPACKED / "boot-args.bin").read_bytes()
+    assert len(raw) == 384
+    assert hashlib.sha256(raw).hexdigest() == b["boot_args_sha256"]
+    mod.verify_boot_args(UNPACKED, b)  # must not raise
 
 
 # ---------------------------------------------------------------------------
@@ -349,7 +426,12 @@ def test_boot_main_null_image_refuses_before_device_access(tmp_path):
     mod = _load(BOOT, "exp30b_boot_main_nullimg")
     b = dict(_binding())
     b["bound"] = True
-    assert b["img"] is None
+    # explicit null control after the real-value backfill (real pins locked
+    # by test_binding_package_values_pinned): the gate must refuse null img
+    b["img"] = None
+    b["img_size"] = None
+    b["img_sha"] = None
+    b["kernel"] = None
     rec = _sandbox(tmp_path, mod, b)
     with pytest.raises(SystemExit, match="img/kernel"):
         mod.main()
@@ -370,7 +452,10 @@ def test_boot_main_boot_args_gate_runs_before_device_access(tmp_path):
     b["img_sha"] = hashlib.sha256(img_blob).hexdigest()
     b["kernel"] = str(kernel)
     b["kernel_sha"] = hashlib.sha256(b"k").hexdigest()
-    # boot_args keys stay null: the refusal must come from verify_boot_args
+    # explicit null control after backfill: the refusal must come from
+    # verify_boot_args, never from a guessed default
+    b["boot_args_sha256"] = None
+    b["boot_args_expected_bytes"] = None
     rec = _sandbox(tmp_path, mod, b)
     with pytest.raises(SystemExit, match="keys unset"):
         mod.main()
