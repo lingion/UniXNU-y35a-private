@@ -58,11 +58,18 @@ IDENTITY 13/raw_equal 69/added 25/removed 4/unapproved 0，linked-gate.txt
 manifest 0c7b4b10（25/25 OK）。58622 aedae32 全量重签 GREEN 收讫
 （00:40 时点，我独立核验）：manifest acceptance-manifest-aedae32.txt
 现值 sha 842575dc476bd720a56e253db38196ad966da9d55b85f2159c8da8c65dd73592
-（01:46 我 fresh shasum+shasum -c 30/30 OK 实核；演进链 5181f75d
-（行数口径更正前）→e6608dca（28 条目，行数口径已正）→842575dc
+（5862 B/30 条，01:46 我 fresh shasum+shasum -c 30/30 OK 实核；演进链
+5181f75d（行数口径更正前）→e6608dca（28 条目，行数口径已正）→842575dc
 （30 条目，storage 复核缺口闭合：补登 run.log 4a77c614 与
-selftest.log 99ef9295 两条目，原 28 条目哈希全部不变），前两值
-历史快照；harness VERDICT GREEN checked 26844/IDENTITY 13/raw_equal 69/
+selftest.log 99ef9295 两条目，原 28 条目哈希全部不变）。前两代原件曾
+灭失（58622 两次原地改写未留副本，00:35/01:38:44，18778 审计发现），
+现已按编辑链逆向精确重建归档：acceptance-manifest-aedae32-e6608dca
+.archived.txt（5403 B）与 -5181f75d.archived.txt（5219 B）重建字节
+sha256 对注册历史值逐字符判等（我 01:52 独立 shasum 复核+各 28/28 OK
+实跑+外置备份同哈希三件判等），ARCHIVE-PROVENANCE-aedae32.txt 写明
+重建出处非幸存原件。整改生效：覆盖前先归档，每代独立文件名。清单
+不入库（git ls-files 零行），实体 /tmp+机械盘双落，CI 无法复算；与
+b0c 十四项清单 4902c3e8（1833 B，我实核判等）是两个对象不互证；harness VERDICT GREEN checked 26844/IDENTITY 13/raw_equal 69/
 added 25/removed 4/unapproved 0；新 linked-gate.txt a56414f0 对
 e6a4c4f 代 51c37d5c 我 diff 实证恰 1c1 gate sha 一行（8b9ce841→
 18622b90）；disasm 64744637 逐字节等；测试面 40 passed+15 subtests+
