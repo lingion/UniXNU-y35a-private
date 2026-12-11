@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-11T13:40:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-11T14:05:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。run plan 现行 rev6.13（LINKED-GATE 修复批②+b3+b1
 extent+b4/island 落地，设计文档字节未动仍 rev6.12，补丁与发布协议
@@ -26,7 +26,14 @@ checked 26844 不变，raw_equal 名单 7→69。CI 等价全套 37 文件 fresh
 validation 48722707876 success（648 passed/70 skipped/355 subtests
 22.96s，CI 有实物多绿 3 例）+package 48722707910 success（evidence/**
 在 paths 内本轮触发）。三方终版材料已发（18778 四件+确切输出文本/
-58622 增量重签请求/17415 新 sha+七页裁决批催办），签核待回收。58622 终签核、17415 仓外验收待回收。
+58622 增量重签请求/17415 新 sha+七页裁决批催办），签核 2/3 回收：58622 增量重签 READY（锚 7a257f4，RESIGN-READY.md，
+身份头计数更正按 9 采纳）+18778 三线复核全过+八行口径钉死（分组键=
+目标 run 符号名，样本元组第三字段=块基差 v1 废锚对照值，第四字段=
+run 起点差；八行 branch/run delta 全 0x164，落库候选新鲜复算
+multirun-verify.txt 判等，13:40 条计数分歧闭案）。17415 仓外验收+
+七页裁决批待回收（其复核输入已备 /tmp/exp30b-helper/page-batch-7/）。
+blocker 4 解法确认：validation 只跑契约测试，LINKED-GATE 正式产物
+需新增 Actions 接线。
 exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
 （LOG 22:27 裁决）。
 
@@ -57,14 +64,11 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
 
 ## 下一动作
 
-1. rev6.13 b4/island 批收口：拆笔 commit（gate+测试耦合笔/docs 笔，
-   作者 lingion@hrbeu.edu.cn）→push 前自动关闭关键词扫描→push
-   （永久批准）→新头 CI 回收（validation，gate/tests 是否触发
-   package paths 以 workflow 实文为准）→三方终版材料交付（commit
-   sha+gate sha 19b93352...+测试 sha 328fd0b9...+双路径 rc0 输出+
-   直方图+island 3 行明细+七页重钉清单）→三方签核回收（58622
-   增量重签；18778 三线复核；17415 仓外纯函数红绿+证据闭包验收）
-   →PROBE-GATE rc0（LINKED-GATE 正式产物走 Actions）→派生
+1. rev6.13 b4/island 批已收口（d9f4276/8d3cc3f/7a257f4 三笔推送
+   CI 四 run 全 success，三方签核 2/3 回收）。下一步：LINKED-GATE
+   Actions 接线（blocker 4，validation 只跑契约测试，gate 脚本本体
+   需新增 workflow 步骤）→七页裁决批落库（17415 输入已备）→
+   17415 仓外验收回收→PROBE-GATE rc0（正式产物走 Actions）→派生
    exp30b_boot.py/exp30b_capture.py+boot-args.bin+30B 实验
    package run→binding 补全置 bound=true→协作全量 READY→run plan
    升 BOUND→G0 后一次上机。
