@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-11T21:05:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-11T21:40:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。五笔落库链已推送：d7a2ec1（gate+tests 原子批，section-26
 四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
@@ -21,12 +21,21 @@ artifact 步已落工作树待推送，取实测样本后加第三显式方言�
 与冻结代逐字节相等，44 形 semantic_red 空，缺陷 k 按已知缺陷登记）。
 缺陷 k 扩为三红五绿八形合同（C1/C2/C8 修后双空，C3-C7 五绿双 0x41，
 夹具 movk_generational_matrix.py sha 268665bd，三代同判证历史继承
-非 bc2cb702 回归），排下一冻结批。A_index_as_base_self_consume_bind
-期望终裁双 0x77（绑定 ldr 自身地址消费即见证，与 B 同流别名）；gap
+非 bc2cb702 回归），排下一冻结批。A 形双轨并行（58622 二十七节裁定
+依然成立）：新夹具 ldr x8,[x20,x8]（窗口自消费，与 B 同流别名）期望
+双 0x77；旧夹具 ldr x8,[x8]（裸绝对地址非窗口访问）期望双空，联合
+台账 old_A_bare_absolute_boundary 单列，入库 gate 双轨实测确认；gap
 块 rich-only 按 outline 独立入口契约登记非缺陷（58622 gap 驳回+
 storage 最终残余矩阵红清单恰 movk 两项，三方一致）。18778 十七件
 双侧印证全命中收讫（zs-expanded 复跑必带 expect-in-class 1）。
-run plan 已升 rev6.16。历史链：7a47626+8385ab3+b0c75b5+65d61ca+
+run plan 已升 rev6.16。取样步 26e053f+台账笔 36b941b 已推送，
+linked-gate 48789260949 预期红产出方言样本（disasm sha 8d01612f，
+96012633 B）已实读：LLVM 17 对 14 六类排印差异（融合大端字节列/
+十六进制立即数/十六进制注释/adr 绝对地址/最近符号注解选符号不同/
+19 个新解码词=6 smc+13 SVE 伪解码），规范化对照 26855/26863 符号
+完全相等、余 8 符号只差 19 词，语义完全同源。处置升级为 17→14
+显式规范化器方案（第三支正则救不了下游十进制假设与 stripped 判等），
+已送 58622 裁定，规范化器+样本行 RED 锁与缺陷 k 八形同批新冻结。历史链：7a47626+8385ab3+b0c75b5+65d61ca+
 99b3cb3（pre-mark 锁批，双 CI 48766137674/48766137708 success）。
 LINKED-GATE 修复批+终版收口批已全落（LOG 18:05 条全登记）：P0-A
 双方言解析（fix7 二支+零函数零指令双 assert）、P0-B post-call 新基址
