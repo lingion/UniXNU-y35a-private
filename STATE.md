@@ -1,13 +1,24 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T01:46:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-12T02:06:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
-均 `NOT_MET`。落库链已推送（尾部四笔：43e3f25 docs 笔+
+均 `NOT_MET`。落库链已推送（尾部五笔+本批：43e3f25 docs 笔+
 c47fff6 capture 门禁修批（八项审计全吸收，RED 9F/25P→GREEN 34P，
 boot 3778aa93/capture 93cc3856/契约 38b763c8）+6908aef binding 实验包
 真值回填批（RED 3F/34P→GREEN 37P，binding 7dd2f9de/契约 1f6472b2，
-前三 blockers 退役 5→2，bound 仍 false）+本 docs 笔；远端头以推送
-判等为准）：d7a2ec1（gate+tests 原子批，section-26
+前三 blockers 退役 5→2，bound 仍 false）+a570c61 docs 回填笔+
+d76777b 灭失事故登记笔（远端头 PUSH_EQUAL d76777b 实证；双 CI 我
+02:00 实查收口：validation 48841202365 success+package 48841202404
+success，head 均判等 d76777bcee…；58622 增量重签 GREEN d76777b 收讫，
+留档 inrepo-d76777b/incremental-verify.out；18778 提交态对账收讫：
+四件哈希全对+37 用例实测绿+run plan :85/:86/:90 对 artifact API 逐
+字符等，另指出「四件定型基线」应写 6908aef/d76777b 非 c47fff6，已
+采纳）+本陈旧钉更正批（binding 842f523c/契约 d8fb65b7 38 用例，
+decoder 钉 e00216e1→e0a70104、design 钉 fc6cecd5→e4eb17f3 按 HEAD
+blob 实测更正，RED 1F/37P→GREEN 38P，新增 HEAD blob 防陈旧契约锁；
+binding 离线复演 fresh 39/39 全 MATCH rc0，输出 d8986c0a… 外置副本
+同哈希；七文件普查 fresh 225 passed/331 subtests 51.98s）；远端头
+以推送判等为准）：d7a2ec1（gate+tests 原子批，section-26
 四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
 0a5452c（第五钉 xz+双腿契约）+8cff894（Actions 接线）+6a3e557
 （merge-multiple 修复）+26e053f（取样步）+36b941b/7a38c4c/3fd13ee
@@ -57,11 +68,17 @@ IDENTITY 13/raw_equal 69/added 25/removed 4/unapproved 0，linked-gate.txt
 51c37d5c 对旧 a8946a1d 仅 gate sha 一行，52 唯一流 semantic_red 空，
 manifest 0c7b4b10（25/25 OK）。58622 aedae32 全量重签 GREEN 收讫
 （00:40 时点，我独立核验）：manifest acceptance-manifest-aedae32.txt
-现值 sha 842575dc476bd720a56e253db38196ad966da9d55b85f2159c8da8c65dd73592
-（5862 B/30 条，01:46 我 fresh shasum+shasum -c 30/30 OK 实核；演进链
-5181f75d（行数口径更正前）→e6608dca（28 条目，行数口径已正）→842575dc
-（30 条目，storage 复核缺口闭合：补登 run.log 4a77c614 与
-selftest.log 99ef9295 两条目，原 28 条目哈希全部不变）。前两代原件曾
+现值 sha 20867642b6236ccdbfa84679f7dd74afaabfd6922df4ddd7b82ae9d1adc114ad
+（6811 B/35 条，02:00 我 fresh shasum+逐条判等 35 OK/0 BAD/0 MISS+
+去重实测 31 实核；演进链 5181f75d（行数口径更正前）→e6608dca（28
+条目，行数口径已正）→842575dc（30 条目，storage 复核缺口闭合：补登
+run.log 4a77c614 与 selftest.log 99ef9295 两条目，原 28 条目哈希全部
+不变）→89d448b3（35 条=本代 30+跨代参考 5，6634 B）→20867642（去重
+口径更正代：35 条去重 31 非 34，四对重复哈希=4a77c614/96afa0f1/
+a3f57201/5653438f，上一代 30 条去重 29 成立；18778 审计发现口径错，
+58622 按归档纪律先归档 89d448b3 再修正，ARCHIVE-PROVENANCE 升
+rev4）。89d448b3 归档件 6634 B 与 842575dc 归档件 5862 B 我 shasum
+判等在盘。前两代原件曾
 灭失（58622 两次原地改写未留副本，00:35/01:38:44，18778 审计发现），
 现已按编辑链逆向精确重建归档：acceptance-manifest-aedae32-e6608dca
 .archived.txt（5403 B）与 -5181f75d.archived.txt（5219 B）重建字节
@@ -112,7 +129,10 @@ fresh stripped 独立复算=f9e032ab 逐字节等，run.log 10501 B 非空，
 43e3f25 validation 48832827494 success；c47fff6 validation 48835981412+
 package 48835981252 双 success（修批 34 用例在 runner 实跑绿）；30B 实验
 package 48834203118 success（head 29b5737，与接线轮分列，真值已回填
-binding）；6908aef 双 CI 待回收。
+binding）；d76777b validation 48841202365+package 48841202404 双
+success（02:00 我 gh run view 实查，head 逐字符判等 d76777bcee…；
+6908aef/a570c61 为同链中间头，push 后 Actions 按最新头触发，d76777b
+双绿即链尾收口）；本陈旧钉更正批落库后新头双 CI 待回收。
 LINKED-GATE
 正式 Actions 链条首次全绿闭合。58622 入库版 6a3e557 全量重签 GREEN
 （manifest rev2 sha 2de8ee19，17 条产物，linked-gate.txt a8946a1d
