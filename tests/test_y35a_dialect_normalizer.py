@@ -309,3 +309,52 @@ def test_lock6_bare_line_predicts_none():
 def test_empty_symtab_fails_closed():
     with pytest.raises(SystemExit):
         mod.parse_symtab("")
+
+
+# ---------------------------------------------------------------------------
+# lock 7: LLVM-17 objdump -t visibility prefix (dispatch 48813926632)
+# ---------------------------------------------------------------------------
+# Measured on the runner: the normalized candidate diverged from the frozen
+# stripped pin on exactly 1926 lines, ALL of one class: the recomputed adrp
+# annotation carried a ".hidden " prefix inside the symbol name
+# (<.hidden _stackshot_init+0x6c> vs frozen <_stackshot_init+0x6c>).
+# The 17 objdump -t prints ELF visibility as a name prefix; the 14 -t
+# (committed symtab fixture: zero ".hidden" occurrences) does not, and the
+# frozen 14 -d annotations never carry it. parse_symtab must strip the
+# leading visibility token so the annotation name equals the 14 name.
+# The prefixed -t row below is reconstructed from the measured annotation
+# (the runner -t file itself was not yet in the failure sample; the
+# workflow now captures it for future adjudication).
+
+def test_lock7_parse_symtab_strips_hidden_visibility_prefix():
+    mini = ("fffffff0070f7f98 l     F __TEXT_EXEC,__text "
+            ".hidden _stackshot_init\n"
+            "fffffff0070f7110 l     F __TEXT_EXEC,__text _kdp_version\n")
+    assert mod.parse_symtab(mini) == [
+        (0xFFFFFFF0070F7F98, "_stackshot_init"),
+        (0xFFFFFFF0070F7110, "_kdp_version"),
+    ]
+
+
+def test_lock7_hidden_prefixed_annotation_matches_frozen_line():
+    # measured pair: 17 sample line at fffffff0070f6690 (word b00032e8,
+    # ref = pc + (imm21 << 2) = fffffff0070f8004, nearest preceding symbol
+    # _stackshot_init at fffffff0070f7f98, offset 0x6c). With the runner's
+    # visibility-prefixed -t name the annotation must still equal the
+    # frozen 14 line byte-for-byte.
+    line17 = ("fffffff0070f6690: b00032e8     \tadrp\t"
+              "x8, 0xfffffff007753000 <_reattach_wait>\n")
+    assert line17 in _sample17(), "lock7 anchor drifted from 17 sample"
+    symtab = ("fffffff0070f7f98 l     F __TEXT_EXEC,__text "
+              ".hidden _stackshot_init\n")
+    expect = ("fffffff0070f6690: e8 32 00 b0  \tadrp\t"
+              "x8, 0xfffffff007753000 <_stackshot_init+0x6c>\n")
+    assert mod.normalize_disasm(line17, symtab) == expect
+
+
+def test_lock7_hidden_prefix_only_stripped_not_substring():
+    # a symbol whose name merely CONTAINS ".hidden" (not a leading
+    # visibility token) must survive untouched
+    mini = ("fffffff0070f7f98 l     F __TEXT_EXEC,__text "
+            "x.hidden_y\n")
+    assert mod.parse_symtab(mini) == [(0xFFFFFFF0070F7F98, "x.hidden_y")]

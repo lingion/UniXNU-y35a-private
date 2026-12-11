@@ -2592,6 +2592,15 @@ def parse_symtab(text):
         addr, flags, _section, name = m.groups()
         if "d" in flags:
             continue
+        # LLVM 17 objdump -t prints ELF visibility as a leading name
+        # token (measured dispatch 48813926632: 1926 adrp annotations
+        # carried "<.hidden sym+off>" where the frozen 14 has "<sym+off>").
+        # The 14 -t never prints it (committed fixture: zero occurrences),
+        # so strip the leading token to recover the 14 name. Only the
+        # measured ".hidden " prefix is stripped; any other prefix stays
+        # and diverges downstream (fail closed at the stripped comparison).
+        if name.startswith(".hidden "):
+            name = name[len(".hidden "):]
         out.append((int(addr, 16), name))
     if not out:
         raise SystemExit("symbol table parse empty: adrp rule input missing")
