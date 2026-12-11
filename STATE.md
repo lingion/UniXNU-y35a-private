@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T00:15:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-12T00:25:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。十五笔落库链已推送：d7a2ec1（gate+tests 原子批，section-26
 四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
@@ -19,13 +19,17 @@ ad6b2be（workflow runner -t 取样步+tee 2>&1+两新锁）+aedae32（锁七
 （10 用例=8+取样/stderr 两新锁），decoder sha e0a70104…（107 用例）未动。
 .hidden 根因（dispatch 48813926632 实测闭合）：17 的 objdump -t 把 ELF
 visibility 打成符号名前导「.hidden 」token，14 的 -t 与两代 -d 注解均无；
-failure-sample 逐行 diff 1926 行全部单一类别，受影响 253 符号/487 symtab
-行（含 25 零偏移形态，58622 计数）。修法=parse_symtab 仅剥已测前缀，其余
-前缀走下游 fail-closed。三重闭合：主线程端到端前缀模拟 sha 回 64744637+
+failure-sample 逐行 diff 1926 行全部单一类别（注解侧 253 个不同符号，
+含 25 零偏移形态）。修法=parse_symtab 仅剥已测前缀，其余前缀走下游
+fail-closed。三重闭合：主线程端到端前缀模拟 sha 回 64744637+
 58622 fresh 全文剥前缀 stripped=f9e032ab 我独立复算判等+锁七测量锚
-fffffff0070f6690→_stackshot_init+0x6c。锁七 -t 样本行系注解反推重构非
-runner 真实行（docstring 明写），ad6b2be 取样步下次 dispatch 以真实 17 -t
-原文补锚。aedae32 头全量六文件 fresh 341 passed/226 subtests（106.00s）。
+fffffff0070f6690→_stackshot_init+0x6c。真实 17 -t 已回收判等
+（48821128145 成功包 linked-gate-candidate-symtab.txt，sha a0ee02c5…/
+7888331 B）：前缀行实测 479 行/479 个不同符号名、零 d 行带前缀（此前
+「487 symtab 行」系推算口径，以实测 479 为准；253 是注解侧去重计数，
+253 符号全部在 479 名单内，两数不同维度均真）；parse_symtab(真实 17 -t)
+与 parse_symtab(冻结 14 夹具) 解析表 40167 条逐条相等、剥后零残留；
+锁七重构行与 runner 真实行逐字节相等，无需新冻结批补锚。aedae32 头全量六文件 fresh 341 passed/226 subtests（106.00s）。
 58622 重签 GREEN（e6a4c4f）收讫：resign-harness rc0/checked 26844/
 IDENTITY 13/raw_equal 69/added 25/removed 4/unapproved 0，linked-gate.txt
 51c37d5c 对旧 a8946a1d 仅 gate sha 一行，52 唯一流 semantic_red 空，
@@ -44,9 +48,13 @@ LLVM 14.0.3；fail-closed 生效，处置已闭：取样步 26e053f 取实测样
 linked-gate 48813926632 failure（.hidden 前缀，已修 b0716cc）；48cedaf
 validation 48817163065/package 48817163002 双 success；ad6b2be
 validation 48821128155/package 48821128100 双 success+linked-gate
-48821128145 in_progress（修法后首跑，决定性 run，结果待实证禁预写）；
-aedae32 validation 48821661328/package 48821661460 双 success（只动
-dialect 测试不在 linked-gate paths）。58622 入库版 6a3e557 全量重签 GREEN
+48821128145 success（修法后首跑转绿实证：全步 success，stripped 判等
+步过，binding gate sha 18622b90/producer ad6b2be/offline-only，成功包
+artifact 16542617551 digest 7b4df57d… 下载判等，SHA256SUMS 4/4 OK，
+fresh stripped 独立复算=f9e032ab 逐字节等，run.log 10501 B 非空，
+真实 17 -t 进包）；aedae32 validation 48821661328/package 48821661460
+双 success（只动 dialect 测试不在 linked-gate paths）。LINKED-GATE
+正式 Actions 链条首次全绿闭合。58622 入库版 6a3e557 全量重签 GREEN
 （manifest rev2 sha 2de8ee19，17 条产物，linked-gate.txt a8946a1d
 与冻结代逐字节相等，44 形 semantic_red 空，缺陷 k 按已知缺陷登记）。
 缺陷 k 三红五绿八形合同已实现并锁进
@@ -178,17 +186,15 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
 
 ## 下一动作
 
-1. .hidden 修法批已落 aedae32（规范化器+缺陷 k+visibility 前缀+
-   workflow 取样面全落）。下一步：linked-gate 48821128145 回收
-   （修法后首跑，决定性 run；绿则取成功 artifact 的
-   linked-gate-candidate-symtab.txt 真实 17 -t 原文核锁七重构行，
-   排印不符属新冻结批补样本锚；红则取 failure-sample 走
-   systematic-debugging）→58622 CI 结果同步+按 aedae32 头增量重签
-   （manifest CI 状态行更新）+18778 完整新鲜验收→17415 新 sha+
-   七页裁决批落库→17415 仓外验收回收→PROBE-GATE rc0（正式产物走
-   Actions）→派生 exp30b_boot.py/exp30b_capture.py+boot-args.bin+
-   30B 实验 package run→binding 补全置 bound=true→协作全量 READY→
-   run plan 升 BOUND→G0 后一次上机。
+1. .hidden 修法批已落 aedae32 且 linked-gate 48821128145 全绿收讫
+   （真实 17 -t 判等，锁七重构行逐字节命中，无新冻结批）。下一步：
+   58622 CI 结果同步+按 aedae32 头增量重签（manifest CI 状态行更新，
+   真实 symtab 样本供其复核）+18778 真实 CI 方言样本验收→17415
+   新 sha+七页裁决批落库→17415 仓外验收回收→PROBE-GATE rc0（正式
+   产物走 Actions）→派生 exp30b_boot.py/exp30b_capture.py+
+   boot-args.bin+30B 实验 package run→binding 补全置 bound=true→
+   协作全量 READY→run plan 升 BOUND→G0 后一次上机。合入 main 的
+   PR 时机已可提用户裁决（方言批+缺陷 k 批+.hidden 批全落定全绿）。
 2. 17415 七页跨窗物理冲突（33/52/53/54/57/71/72）裁决批：生成器与仓内
    构造器补机械写序卫生断言→重生页/expected/SHA256SUMS 一批落库；
    0x88=0/W>=1 瞬态吞并 0x87=0 残留点同轮裁决。
