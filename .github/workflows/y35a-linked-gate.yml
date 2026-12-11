@@ -139,6 +139,19 @@ jobs:
               print("placed", name, "->", dst)
           PYEOF
 
+      - name: Sample runner objdump -t symbol table dialect
+        # dispatch 48813926632: the 17 -t prints ELF visibility as a name
+        # prefix (".hidden _sym"); the frozen 14 -t never does. Keep the
+        # runner -t bytes for adjudication BEFORE the gate runs, so the
+        # sample survives any gate failure.
+        run: |
+          set -euo pipefail
+          xcrun objdump -t \
+            "$RUNNER_TEMP/cand-kernel/kernel/mach.development.t7001.unstripped" \
+            > "$RUNNER_TEMP/linked-gate-candidate-symtab.txt"
+          test -s "$RUNNER_TEMP/linked-gate-candidate-symtab.txt"
+          shasum -a 256 "$RUNNER_TEMP/linked-gate-candidate-symtab.txt"
+
       - name: Run linked gate selftest and formal gate
         env:
           EXP30B_WORKTREE: ${{ github.workspace }}
@@ -146,12 +159,14 @@ jobs:
           set -euo pipefail
           GATE="$GITHUB_WORKSPACE/evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py"
           OUT="$RUNNER_TEMP/linked-gate-output.txt"
-          python3 -I "$GATE" --selftest | tee "$RUNNER_TEMP/linked-gate-selftest.log"
+          python3 -I "$GATE" --selftest 2>&1 | tee "$RUNNER_TEMP/linked-gate-selftest.log"
+          # 2>&1: dispatch 48789260949 left run.log at 0 B because the
+          # gate died on an assertion whose traceback goes to stderr.
           python3 -I "$GATE" \
             "$RUNNER_TEMP/cand-kernel/kernel/mach.development.t7001.unstripped" \
             "$OUT" \
             "$RUNNER_TEMP/base-kernel/kernel/mach.development.t7001.unstripped" \
-            | tee "$RUNNER_TEMP/linked-gate-run.log"
+            2>&1 | tee "$RUNNER_TEMP/linked-gate-run.log"
           test -f "$OUT"
 
       - name: Compare re-disassembled candidate against the frozen stripped pin
@@ -209,6 +224,7 @@ jobs:
           {
             echo "$OUT_SHA  linked-gate-output.txt"
             echo "$(shasum -a 256 linked-gate-output-candidate.disasm | awk '{print $1}')  linked-gate-output-candidate.disasm"
+            echo "$(shasum -a 256 linked-gate-candidate-symtab.txt | awk '{print $1}')  linked-gate-candidate-symtab.txt"
             echo "$(shasum -a 256 linked-gate-binding.json | awk '{print $1}')  linked-gate-binding.json"
           } > SHA256SUMS
           shasum -a 256 -c SHA256SUMS
@@ -229,6 +245,7 @@ jobs:
             ${{ runner.temp }}/linked-gate-output.txt
             ${{ runner.temp }}/linked-gate-selftest.log
             ${{ runner.temp }}/linked-gate-run.log
+            ${{ runner.temp }}/linked-gate-candidate-symtab.txt
           if-no-files-found: warn
           retention-days: 14
 
@@ -241,6 +258,7 @@ jobs:
             ${{ runner.temp }}/linked-gate-output-candidate.disasm
             ${{ runner.temp }}/linked-gate-selftest.log
             ${{ runner.temp }}/linked-gate-run.log
+            ${{ runner.temp }}/linked-gate-candidate-symtab.txt
             ${{ runner.temp }}/linked-gate-binding.json
             ${{ runner.temp }}/SHA256SUMS
           if-no-files-found: error

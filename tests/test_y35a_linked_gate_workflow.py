@@ -138,6 +138,34 @@ class LinkedGateWorkflowTest(unittest.TestCase):
         self.assertIn("y35a-linked-gate-failure-sample", self.text)
         self.assertIn("if-no-files-found: warn", self.text)
 
+    def test_runner_symtab_sampled_and_kept_on_failure(self):
+        # dispatch 48813926632: the stripped comparison failed on 1926
+        # adrp annotations carrying ".hidden " — the 17 objdump -t prints
+        # ELF visibility as a name prefix. The runner -t itself was NOT
+        # in the failure sample, so the fix's sample row had to be
+        # reconstructed from the annotation. The workflow must run
+        # objdump -t on the candidate BEFORE the gate (independent of
+        # gate success) and keep the file in BOTH artifact uploads.
+        self.assertIn("linked-gate-candidate-symtab.txt", self.text)
+        self.assertIn("xcrun objdump -t", self.text)
+        # the -t capture must precede the gate invocation
+        self.assertLess(self.text.index("linked-gate-candidate-symtab.txt"),
+                        self.text.index("Run linked gate selftest"))
+        # failure sample AND success bundle both carry it
+        fs = self.text.index("Upload failure sample")
+        ok = self.text.index("Upload linked gate evidence artifact")
+        self.assertIn("linked-gate-candidate-symtab.txt",
+                      self.text[fs:ok])
+        self.assertIn("linked-gate-candidate-symtab.txt", self.text[ok:])
+
+    def test_gate_run_log_captures_stderr(self):
+        # dispatch 48789260949: run.log was 0 B because the gate died on
+        # an assertion whose traceback goes to stderr, which tee never
+        # saw. The gate invocation must merge stderr into the tee.
+        gate_step = self.text[self.text.index("Run linked gate selftest"):
+                              self.text.index("Compare re-disassembled")]
+        self.assertIn("2>&1", gate_step)
+
 
 if __name__ == "__main__":
     unittest.main()
