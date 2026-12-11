@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T02:22:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-12T03:02:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
 c47fff6 capture 门禁修批（八项审计全吸收，RED 9F/25P→GREEN 34P，
@@ -34,8 +34,25 @@ BASELINE_SRC 导入期派生、沙盒不重派生，runner 无此路径；修法
 monkeypatch BASELINE_SRC 为 repo 相对 EV31 路径，真页保留，契约新
 sha 1fcce4d4/37103 B；runner 模拟导出 RED 2F 精确复现→修后 GREEN，
 真工作树 47P/七文件 234+331 53.82s；58622 CONDITIONAL 重签+18778
-ledger-1080 对账双收讫，待新头 CI 绿升 ALL_GREEN）；远端头以推送
-判等为准）：d7a2ec1（gate+tests 原子批，section-26
+ledger-1080 对账双收讫；35d8935 docs 登记笔推送后 validation
+48849766479 success 我独立复核 headSha 判等，931P/72S/437 subtests
+较红跑 929+2F 恰好闭合两例，package 路径未命中属预期、包线最新绿
+仍 4069d2c 48847756023，58622 已升 INCREMENTAL_RESIGN_35D8935_
+ALL_GREEN，18778 ledger-1081/1082 对账收讫）+本锁加固批（storage
+残余两缺口+18778 六缺口三可判定项：capture 锁准入解析 run==EXP 并
+对 device-lock.txt ended=PENDING 代际留痕全等判等，错实验/陈旧/
+替换锁设备面前拒；capture finally 释放竞态加固（fd 读+stat inode
+判等+unlink 后复查替换，新代幸存、ended 账只记真删的本代）；
+entry_scripts 键集闭集白名单（boot/capture 双侧，真文件真 sha 的
+第三键也拒）；新增十锁 RED 5F/52P→GREEN 57P，三修法逐项回退红
+3F/1F/1F 复现；路径别名与全零引脚产品语义经实测已在场，补防御性
+回归锁+probe_gate.test_sha256 对 HEAD blob 判等与非零格式两锁；
+boot 6ff02460/13008 B、capture 8dc2b8d3/8500 B、binding cd3e9854/
+14208 B（entry 两枚引脚同批重钉）、契约新 sha 见 LOG 本批节；
+七文件普查 fresh 244 passed/331 subtests 51.78s；WORKTREE 源头
+__file__ 派生补丁（18778 出文本+58622 复演全绿）属 boot/capture
+本体架构变更，归用户裁决，本批未纳入，补丁存 /tmp 与机械盘）；
+远端头以推送判等为准）：d7a2ec1（gate+tests 原子批，section-26
 四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
 0a5452c（第五钉 xz+双腿契约）+8cff894（Actions 接线）+6a3e557
 （merge-multiple 修复）+26e053f（取样步）+36b941b/7a38c4c/3fd13ee
