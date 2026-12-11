@@ -702,6 +702,12 @@ def _boot_device_env(tmp_path, mod, monkeypatch, boot_raises=True):
     b["kernel_sha"] = hashlib.sha256(b"k").hexdigest()
     b["boot_args_sha256"] = hashlib.sha256(args_blob).hexdigest()
     b["boot_args_expected_bytes"] = ARGS_STRING.decode()
+    # CI portability (validation 48847756199 red): boot bakes WORKTREE as a
+    # machine-local absolute path at import and derives BASELINE_SRC from
+    # it; _sandbox repoints mod.WORKTREE at tmp but BASELINE_SRC kept the
+    # local path, which does not exist on a runner. Re-derive it from the
+    # repo-relative EV31 (the page is git-tracked, present in any checkout).
+    monkeypatch.setattr(mod, "BASELINE_SRC", EV31 / "captures/candidate-page.bin")
     baseline = (EV31 / "captures/candidate-page.bin").read_bytes()
     fake = (
         "import pathlib\n"
