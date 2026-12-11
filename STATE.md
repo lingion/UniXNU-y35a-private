@@ -1,12 +1,12 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-11T21:40:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-11T22:30:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
-均 `NOT_MET`。五笔落库链已推送：d7a2ec1（gate+tests 原子批，section-26
+均 `NOT_MET`。八笔落库链已推送：d7a2ec1（gate+tests 原子批，section-26
 四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
 0a5452c（第五钉 xz+双腿契约）+8cff894（Actions 接线）+6a3e557
-（merge-multiple 修复），远端分支头=6a3e557（origin/main 仍 2b272f9a，
-合入 main 的 PR 未开）。gate 现行 sha bc2cb702…，tests 现行 sha
+（merge-multiple 修复）+26e053f（取样步）+36b941b/7a38c4c（台账），
+远端分支头=7a38c4c（origin/main 仍 2b272f9a，合入 main 的 PR 未开）。gate 现行 sha bc2cb702…，tests 现行 sha
 07dad6d5…（287 用例），decoder sha e0a70104…（107 用例）。
 CI 回收：2c97cfb 双 CI success（48767112014/48767112000）；8cff894
 validation/package success（48781352193/48781352219）+linked-gate
@@ -30,12 +30,25 @@ storage 最终残余矩阵红清单恰 movk 两项，三方一致）。18778 十
 双侧印证全命中收讫（zs-expanded 复跑必带 expect-in-class 1）。
 run plan 已升 rev6.16。取样步 26e053f+台账笔 36b941b 已推送，
 linked-gate 48789260949 预期红产出方言样本（disasm sha 8d01612f，
-96012633 B）已实读：LLVM 17 对 14 六类排印差异（融合大端字节列/
-十六进制立即数/十六进制注释/adr 绝对地址/最近符号注解选符号不同/
+96012633 B，wc -l 1639150 行）已实读：LLVM 17 对 14 六类排印差异
+（融合大端字节列/立即数十六进制但 lsl、lsr 移位量两代均十进制/
+注释 124805 行全为等号注解其中十六进制 1232 十进制 123573/
+adr 绝对地址对 14 相对位移 3201 行/adrp 注解选符号不同/
 19 个新解码词=6 smc+13 SVE 伪解码），规范化对照 26855/26863 符号
 完全相等、余 8 符号只差 19 词，语义完全同源。处置升级为 17→14
-显式规范化器方案（第三支正则救不了下游十进制假设与 stripped 判等），
-已送 58622 裁定，规范化器+样本行 RED 锁与缺陷 k 八形同批新冻结。历史链：7a47626+8385ab3+b0c75b5+65d61ca+
+显式规范化器方案（58622 方案 B 裁定+五锁），adrp 注解生成规则已
+实测闭合：参照地址=pc+(imm21<<2)（LLVM 14 符号化位移 bug），过滤
+d 调试项符号表最近前行符号同址取文件序最后，全量 84338/84338 行
+命中含 15 裸行，规范化器确定性重算无需查表（同 target 83957 处
+注解冲突证明注解依赖 pc）。58622 自写代码独立复核 GREEN；注解
+三形态实测 sym+offset 81862/零偏移 sym 2461/裸 15；锁六（规则
+单测六件）裁定收讫；runner 侧 17 的 -t 方言待下次 dispatch 取样，
+符号表空表 fail-closed。本机 objdump --no-print-imm-hex 旗标
+实测输出与冻结 64744637 逐字节等。验收集裁定三方一致取 52 全并集
+（42 台账∪44 矩阵=44 唯一流+缺陷 k 8；共有同流 41，storage 消息中
+40 系其报告自注的局部口径；「运行登记 52=44+8」仅历史运行口径）。
+storage 报告盘上实测 sha e72786d0（其声明 1f7c75eb 待其复核）。
+规范化器+五锁+缺陷 k 八形同批新冻结，RED 先行。历史链：7a47626+8385ab3+b0c75b5+65d61ca+
 99b3cb3（pre-mark 锁批，双 CI 48766137674/48766137708 success）。
 LINKED-GATE 修复批+终版收口批已全落（LOG 18:05 条全登记）：P0-A
 双方言解析（fix7 二支+零函数零指令双 assert）、P0-B post-call 新基址
