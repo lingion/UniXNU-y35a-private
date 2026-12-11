@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T00:40:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-12T01:05:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。十五笔落库链已推送：d7a2ec1（gate+tests 原子批，section-26
 四处修+缺陷 j+ldp 双目的消费顺序合同）+27d6c7a（decoder 累积诊断修）+
@@ -10,8 +10,16 @@ absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D
 +movk 停扫修法+两新测试+三处接线，6 files 720 insertions）+48cedaf
 （台账 rev6.17）+b0716cc（parse_symtab 剥 .hidden 前缀+锁七三用例）+
 ad6b2be（workflow runner -t 取样步+tee 2>&1+两新锁）+aedae32（锁七
-14 直通幂等控制），远端分支头=e81912a（代码批头 aedae32+68105bb/
-e81912a 两 docs 笔；origin/main 仍 2b272f9a，合入 main 的 PR 未开）。gate 现行 sha 18622b90…（.hidden 剥除修法，
+14 直通幂等控制）+af7641f（binding LINKED-GATE blocker 退役 6→5）+
+ae1935f（双 peer 收讫 docs 笔）+44d2f48（exp30b_boot/capture 派生批，
+8 files 625 insertions：boot 5a87125a/capture 464dc354/新契约 18 用例
+红绿闭包 RED 13F/2P→15P+接线 RED 2F→18P/validation 清单 append+
+GATE_INPUTS 七输入/binding 计数 36→42 实测更正+计数契约锁，新
+binding sha a28257a3），远端分支头=44d2f48（origin/main 仍 2b272f9a，
+合入 main 的 PR 未开）。Rulings 14 两拒绝闸已实现：verify_boot_args
+四拒一正（两键仍 null 禁预填待实验包）+verify_external_tools 双侧
+篡改拒，/private/tmp 运行时依赖清零，设备协议逐字保持，baseline
+新鲜性源改 exp-31 页。七文件 fresh 205 passed/331 subtests。gate 现行 sha 18622b90…（.hidden 剥除修法，
 规范化器函数族+main 接线+plain 回扫 bl/blr 且 n<=18 停扫），tests 现行 sha
 07dad6d5…（287 用例，本批未动），test_y35a_dialect_normalizer.py
 32126761…（21 用例=17+锁七四件）与 test_y35a_movk_defect_k_contract.py
@@ -73,7 +81,11 @@ validation 48821128155/package 48821128100 双 success+linked-gate
 artifact 16542617551 digest 7b4df57d… 下载判等，SHA256SUMS 4/4 OK，
 fresh stripped 独立复算=f9e032ab 逐字节等，run.log 10501 B 非空，
 真实 17 -t 进包）；aedae32 validation 48821661328/package 48821661460
-双 success（只动 dialect 测试不在 linked-gate paths）。LINKED-GATE
+双 success（只动 dialect 测试不在 linked-gate paths）；ae1935f validation
+48828035974 success（885 passed/71 skipped/416 subtests）+package
+48828030572 success；44d2f48 validation 48832050558+package 48832050601
+双 success（派生批 Actions 实证，新契约 18 用例与计数锁在 runner 实跑绿）。
+LINKED-GATE
 正式 Actions 链条首次全绿闭合。58622 入库版 6a3e557 全量重签 GREEN
 （manifest rev2 sha 2de8ee19，17 条产物，linked-gate.txt a8946a1d
 与冻结代逐字节相等，44 形 semantic_red 空，缺陷 k 按已知缺陷登记）。
@@ -211,9 +223,13 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
    下一步：17415 新 sha+七页裁决批落库（催办已发）→17415 仓外验收
    回收→PROBE-GATE 正式产物走 Actions→30B 实验 package dispatch
    （native_manifest_path=ci/native-build-manifest.r208-exp30b-v1.json
-   +native 锚五参）→boot-args.bin 生成后两键值实测回填（禁预填）→
-   派生 exp30b_boot.py/exp30b_capture.py（模板 sha 48ac73d9/b521e8d5，
-   仓内 evidence/tools/ fb2/usb_watch）→binding 补全置 bound=true→
+   +native 锚五参已 API 实取判等）→实验包 artifact 下载解压后
+   boot-args.bin shasum+期望字节串实测回填两键（禁预填），binding
+   package_*/img_* 系列键以 artifact API 真值回填。派生
+   exp30b_boot.py/exp30b_capture.py 已完成（44d2f48，boot 5a87125a/
+   capture 464dc354，模板 sha 48ac73d9/b521e8d5 判等，仓内
+   evidence/tools/ fb2/usb_watch 哈希先验后用）→五 blockers 全闭后
+   binding 置 bound=true→
    协作全量 READY→run plan 升 BOUND→G0 后一次上机。合入 main 的
    PR 时机已可提用户裁决（方言批+缺陷 k 批+.hidden 批全落定全绿）。
 2. 17415 七页跨窗物理冲突（33/52/53/54/57/71/72）裁决批：生成器与仓内

@@ -7383,3 +7383,11 @@ Fact (TDD 红绿):tests/test_y35a_exp30b_boot_capture.py 18 用例。RED 先行 
 Ruling (清单计数口径更正):binding validation_pytest_manifest_files 原 36 系 b5e1d40 时点陈旧值,其后 normalize/dialect/movk/workflow 各批 append 未同步,接线前实测已 41,本批 append 后实测 42。binding 按实测改 42(新 binding sha a28257a3870e5ec82d81a01c5d86c8b557f801a1599609ea8cbce18f0a9c9814),并新增计数==清单实测契约锁,清单再漂移即红;历史 36 依 git 历史不改写。教训:登记型计数字段必须带实测对照锁,否则静默陈旧。
 Fact (CI 回收):ae1935f 头 validation 48828035974 success(885 passed/71 skipped/416 subtests,gates+decoder 在 runner 实跑全绿,PROBE-GATE 契约面 Actions 实证)+package 48828030572 success。58622 收讫回证送达:两笔判等+binding 内容实算 adcfe8cd 判等;其提醒 push 前关键词扫描应带冒号锚定(Fixes:/Closes:/Resolves:),裸词会虚报(resolves to/prefixes 普通词形),采纳。
 State: `device_run_allowed=false`,双锁 absent,D1/D2/D3 均 NOT_MET,零新设备操作。Next: 本批提交推送→17415 七页裁决批回收→30B 实验 package dispatch(native 锚五参已 API 实取判等:run 48529967159/head 29b5737/branch codex/unixnu-ci-package-v2/artifact 16399411699/digest sha256:8902416440da…,manifest 白名单 exp30b case 已实读在位)→boot-args 两键实测回填→binding bound=true→协作 READY→BOUND→G0 一次上机。
+
+## 2026-12-12T01:10:00+08:00 — 派生批落库推送判等+44d2f48 双 CI success 回收+STATE 更新
+
+Fact (派生批推送与收讫):44d2f48(8 files 625 insertions/2 deletions)推送判等,远端分支头=本地 HEAD=44d2f48b54faf64abad16420b1d48821a44f5c31,push 前带冒号关键词扫描零命中。58622/18778 派生批新 sha 同步已 delivered(msg e7f5743b/64ce30a7),58622 增量核请求+18778 自愿独立复跑邀请在途。
+Fact (44d2f48 双 CI success 实查回收):validation 48832050558 completed success+package 48832050601 completed success(gh run view API 实查,headSha 判等 44d2f48)。新契约 18 用例+计数契约锁在 Actions runner 实跑绿,派生批 Actions 实证闭合。
+Fact (STATE 更新):时间戳升 01:05 时点,落库链补 af7641f/ae1935f/44d2f48 三笔与派生批要点,CI 回收段补 ae1935f 885 passed/71 skipped/416 subtests 与 44d2f48 双绿,下一动作段派生项改已完成、剩 boot-args 两键与 package_*/img_* 系列键待实验包真值回填。
+Fact (七页批现场实查):/tmp/exp30b-helper/page-batch-7/ 仍系 12-11 13:58 复核输入原物(checklist/red-bad-expected/red-bad-sha/run-live-decode/run-probe-pages/run-repo-draft/seven-manifest.tsv/verify-seven-pages.py),无新产出;17415 裁决批仍未回,维持最高优先催办位。
+State: `device_run_allowed=false`,双锁 absent,D1/D2/D3 均 NOT_MET,零新设备操作。本地 HEAD=远端头=44d2f48(本波 docs 笔待提交推送,永久批准覆盖)。Next: 17415 七页裁决批进度询问→30B 实验 package dispatch 时机裁决(包不依赖页夹具可先行,native 锚五参已备)→artifact 真值回填 binding→PROBE-GATE 正式产物(与上机新页解码绑定)→bound=true→协作 READY→BOUND→G0 一次上机。
