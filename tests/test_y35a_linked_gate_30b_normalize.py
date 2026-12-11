@@ -3427,4 +3427,3 @@ def test_comment_annotated_folded_and_split_access_fire():
         rich = [(0x1000 + 4 * i, op, args)
                 for i, (op, args) in enumerate(ins)]
         assert mod.slot_offsets(rich) == {0x41}
-
