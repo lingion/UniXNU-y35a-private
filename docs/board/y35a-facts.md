@@ -23,8 +23,11 @@ Do not substitute other MSM8916 boards' values without citing this file.
 ## eMMC (sdhc1) — root storage
 - `sdhci@07824000`, compatible `qcom,sdhci-msm`. hc_mem 0x7824900 len 0x11c,
   core_mem 0x7824000 len 0x800. hc_irq = SPI 123 (INTID 155), pwr_irq = SPI 138 (INTID 170).
-- 8-bit bus; bus-speed-mode "HS200_1p8v", "DDR_1p8v"; vdd 2.96 V always-on,
-  vdd-io 1.8 V always-on; `qcom,nonremovable`. Card "Q313MB" 15,634,268,160 bytes.
+- 8-bit bus; bus-speed-mode "HS200_1p8v", "DDR_1p8v"; vdd 8916_l8 init 2.85 V
+  (min/init 0x2b7cd0, max 0x2c4020 = 2.90 V; stock dtb L5952-5954, erratum
+  2026-12-13: former "2.96 V" was a division error, cross-checked with the
+  orchestrator L8 erratum), always-on; vdd-io 1.8 V always-on;
+  `qcom,nonremovable`. Card "Q313MB" 15,634,268,160 bytes.
 - GPT verified read-only on device 2026-11-04 (emmc-gpt-verified-20261104.json):
   30,535,680 sectors, header + entries CRC32 OK. Key partitions (bytes):
   boot 64 MiB @240736, recovery 64 MiB @371808, survival 64 MiB, system 3 GiB,
