@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T17:07:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
+更新时间：2026-12-12T17:55:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
 absent（capture finally 代际判等删锁），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。三方 READY 齐（58622 台账 67.51+17415 首跑全量 READY
 判词 :2412+编排双路定性收讫），binding 已翻 bound=true（新 sha
@@ -18,13 +18,38 @@ exp-30 基线仪器版，ENODEV 复现是预期非回归；H1 本页不被检验
 场归 order-40（exp-31 形态）。order-39 miniamfi 换体已核验落库
 （2528b1f 本体+a66926c workflow/binding 44 成对笔，binding 新 sha
 8d410911，焦点 fresh 175P/提交态配对 94P，全量 1362P），push 判等
-PUSH_EQUAL a66926c。今天派 CI 兑现：validation 48955342458+native
-48955496806（fallback-v3 清单 execute=true，driver 48521988016），
-两 run headSha 判等 a66926c。order-40 裁决：基链无需 rebase（备产
-pin 8c9411fa=f8d4d27 blob 判等），派发走独立 exp40 实验清单不混
-order-39，baseline=exp-31 页；A1 裁决=S7/0xCC 改锚 hfs_mountfs 成功
-尾带阶梯值语义（1=达尾只读跳过前/2=flush 调用前/3=flush 返回后，
-ronly 守卫歧义消除），备产方重生成 hunk 后交回。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
+PUSH_EQUAL a66926c。今天派 CI 兑现并回收：validation 48955342458
+success（focused 1011P/72S/512sub，981→1011 恰+30 与 order-39 新增
+测试互证）；native 48955496806 completed failure——唯一失败步
+"Run native build"，真错 build.log :52827 miniamfi_entitlements.cpp:61
+OSUnserializeXML 二参 NULL 调用歧义（OSUnserialize.h :67/:93 两候选，
+编译期类型歧义非链接期），R6 记「编译可达性证实、链接面未检验」；
+修复批已核验落库 f17d0e9（六件一笔：patch a39c9470/vendor/tests/
+manifest 035a1fd7/provenance 6508b27b/REFERENCES；主线 fresh focused
+带 XNU_PINNED_SOURCE 180P/1S/2sub 64.82s，首跑 177P/4S 分歧归因=环境
+变量缺失非代码缺陷；全套子代理 1364P 零 FAILED），push 判等
+PUSH_EQUAL f17d0e9；native 已重派 48960239602（五参照旧，driver
+48521988016 不变，headSha 判等 f17d0e9，queued），编译过 :52827 歧义
+点后 R6 链接面首次行使，回收后按实补记；证据双落
+round-native-r6-20261212-1714（13/13 OK）+
+round-miniamfi-fix-20261212-1725（12 件）。a7e711d0 S7 v2 已交回
+（e3c142d3/29 hunk/自检 33 PASS/apply-reverse 全 rc0），主线核验与
+exp40 清单/binding/门禁链待办，v2 未接线未上机。
+32e5add docs 头双 CI 48955867342/48955867382 双 success。order-40
+四裁决全部实物核验入账（编排 17:2x 独立复核无异议）：A1=S7/0xCC
+改锚 hfs_mountfs 成功尾阶梯值（1=达尾/2=flush 调用前/3=flush 返回
+后），已重派 a7e711d0 按新轮 round-mountroot-order40-s7-20261212-1725
+重生成（v1 包不动）；A2 追认 bit0 修正（vm_param.h:179 bit63 恒 1/
+zalloc.c:2150-57 指针对齐/vfs_bio.c:2199 buf_hdr_zone 三实证，S3/S4
+一字不动）；A3 采纳 memdev 两早退各补 0xCA 高 32 位 RMW+1（M3-b 改
+全覆盖口径）；A4 维持 S6 journal 决定点读法；C7 复扫多记一次修正
+（221 行实文恰两笔）。基链 pin 8c9411fa 无需 rebase，独立 exp40
+实验清单不混 order-39，baseline=exp-31 页；编排 exp40-compare-plan.md
+已备产（S7 阶梯判读分支表+prefix 以 exp40 binding 为准）。sleepy
+备份旧链 bu4u1bf01 exit 144=协作方 17:19 收敛单写者所致（非我方脚本
+缺陷），完整性判等责任移交 e3d6cc，DST/SRC 差异=复制未完+块开销。
+残窗批 a7898a67 已交齐并抑验（78/78 OK，A1-A4 待主线裁决，落库排
+order-39 后串行）。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
 c47fff6 capture 门禁修批（八项审计全吸收，RED 9F/25P→GREEN 34P，
 boot 3778aa93/capture 93cc3856/契约 38b763c8）+6908aef binding 实验包
 真值回填批（RED 3F/34P→GREEN 37P，binding 7dd2f9de/契约 1f6472b2，

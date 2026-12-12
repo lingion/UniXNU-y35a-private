@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-12T17:07:00+08:00。
+2026-12-12T17:55:00+08:00。
 
 ## 实验序列
 
@@ -55,21 +55,37 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-30B 首跑已收口并裁决入账（2026-12-12 17:05，EV30B ADJUDICATION.md）：
-INCONCLUSIVE-ATTRIBUTION 维持；链差定性经实物复核采纳——30B 是
-exp-30 基线仪器版（exp30b-v1 清单 minicrypto/hfs 零命中），ENODEV
-复现是预期非回归；H1 检验场归 order-40（exp-31 形态）。重试环量化
-W=6/快照窗 35844Hz/DEC 桶 99892:50002 在案。order-39 miniamfi 换体
-已核验落库（2528b1f+a66926c，binding 44 代写新 sha 8d410911，全量
-1362P/焦点 fresh 175P/配对 94P），PUSH_EQUAL a66926c。今天派 CI
-兑现：validation 48955342458+native 48955496806（fallback-v3 清单
-execute=true，driver 48521988016），R6 编译可达性归 CI 首编译裁决。
-order-40 裁决：基链 pin 8c9411fa（39 枚 0..38）无需 rebase，派发走
-独立 exp40 实验清单不混 order-39，baseline=exp-31 页 526471c4；
-A1=S7/0xCC 改锚 hfs_mountfs 成功尾阶梯值语义（1=达尾/2=flush 调用
-前/3=flush 返回后，ronly 守卫歧义消除），备产方重生成 hunk 交回。
-下一步：两 CI 回收→exp40 实验清单/binding/门禁链→order-41/42
-串行接力；残窗批 a7898a67/sleepy 备份 bu4u1bf01 等通知。双锁
-absent，device_run_allowed=false，失败即 false 无重试。/tmp 三大件
-呈批与 __file__ 落库两问仍悬置等用户。历史根挂载卡点由 order-40
-仪器发与后续预链接批处置，详见 LOG。
+30B 首跑裁决已入账（17:05，EV30B ADJUDICATION.md）：
+INCONCLUSIVE-ATTRIBUTION 维持；30B=exp-30 基线仪器版，ENODEV 复现
+是预期非回归；H1 检验场归 order-40（exp-31 形态）。order-39 已落库
+（2528b1f+a66926c，binding 44 新 sha 8d410911）。CI 回收（17:1x）：
+validation 48955342458 success（focused 1011P）；native 48955496806
+failure——build.log :52827 miniamfi_entitlements.cpp:61
+OSUnserializeXML 二参 NULL 调用歧义（OSUnserialize.h :67/:93 两
+候选），编译期缺陷；R6=编译可达性证实、链接面未检验。修复批已
+核验落库 f17d0e9（六件一笔，patch a39c9470/manifest 035a1fd7/
+provenance 6508b27b；主线 fresh focused 带 XNU_PINNED_SOURCE
+180P/1S 64.82s，分歧归因=环境变量缺失；全套子代理 1364P），push
+判等 PUSH_EQUAL f17d0e9；native 已重派 48960239602（五参照旧，
+driver 48521988016 不变，headSha 判等 f17d0e9，queued），编译过
+歧义点后 R6 链接面首次行使；证据 round-native-r6-20261212-1714
+（13/13 OK）+round-miniamfi-fix-20261212-1725（12 件）。32e5add 双 CI
+48955867342/48955867382 双 success。order-40 四裁决入账（编排独立
+复核无异议）：A1 阶梯锚（1=达尾/2=flush 调用前/3=flush 返回后）已
+重派 a7e711d0（round-mountroot-order40-s7-20261212-1725，v1 不动）；
+A2 追认 bit0 修正（bit63 恒 1/zalloc 指针对齐/buf_hdr_zone 三实证，
+S3/S4 不动）；A3 采纳 memdev 两早退补 0xCA 高 32 位计数（M3-b 全
+覆盖）；A4 维持 S6；C7 复扫修正恰两笔。基链 pin 8c9411fa 无需
+rebase，独立 exp40 清单不混 order-39，baseline=exp-31 页 526471c4；
+编排 exp40-compare-plan.md 已备产。a7e711d0 S7 v2 已交回
+（e3c142d3/29 hunk/自检 33 PASS/apply-reverse 全 rc0，偏差两项
+如实登记），主线核验与 exp40 清单/binding/门禁链待办，未接线未
+上机。sleepy 备份旧链 bu4u1bf01 exit 144=协作方 17:19 收敛单写者
+所致，判等与删源均归 e3d6cc 待其收口通报；残窗批 a7898a67 已交齐
+抑验（78/78 OK），A1-A4 待主线裁决。/tmp 清理：linkedgate 闭、
+claude-501 划界 17 目录删（62M→44M）。下一步：native 48960239602
+回收→S7 v2 核验→exp40 清单/binding/门禁链→残窗批裁决落库→
+order-41/42 串行接力。
+双锁 absent，device_run_allowed=false，失败即 false 无重试。/tmp
+三大件呈批与 __file__ 落库两问仍悬置等用户。历史根挂载卡点由
+order-40 仪器发与后续预链接批处置，详见 LOG。

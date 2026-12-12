@@ -1,9 +1,55 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-12T17:07:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-12T17:55:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：30B 裁决入账+order-39 落库派 CI+order-40 A1 裁决（2026-12-12 17:0x）
+## 当前阶段：修复批落库 f17d0e9+native 重派 48960239602+S7 v2 交回待核验（2026-12-12 17:5x）
+
+order-39 修复批核验落库：六件一笔 f17d0e9（patch a39c9470/vendor/
+tests/manifest 035a1fd7/provenance 6508b27b/REFERENCES），主线 fresh
+focused 带 XNU_PINNED_SOURCE 180P/1S/2sub 64.82s（首跑 177P/4S 分歧
+归因=环境变量缺失致 3 skip，非代码缺陷），全套子代理 1364P 零
+FAILED；push 判等 PUSH_EQUAL f17d0e9。native 重派 48960239602
+（五参照旧：fallback-v3 manifest/source_ref 494ffe1c/execute=true/
+driver 48521988016/storage-drivers 资产名），headSha 判等 f17d0e9，
+queued；编译过 :52827 歧义点后 R6 链接面首次真正行使。
+a7e711d0 S7 v2 交回：round-mountroot-order40-s7-20261212-1725，
+e3c142d3/450 行/29 hunk（v1 27+memdev 2 如实），A1 三写点落码/
+A2 追认零改动/A3 两早退补笔/A4 维持，apply-reverse 全 rc0，自检
+33/33 PASS，C7 勘误恰两笔，偏差两项如实登记（D-v2-1 注释 4 行+
+环境漂移）。主线核验→exp40 实验清单/binding/门禁链待办，v2 未接线
+未上机。残窗批已交齐抑验（78/78 OK），A1-A4 主线裁决+17415 复核
+回执后落库批串行。/tmp 清理三项：linkedgate 闭、claude-501 划界
+17 目录删（62M→44M）、sleepy 判等与删源归 e3d6cc 待其收口通报。
+下一步：native 48960239602 回收→S7 v2 核验→exp40 门禁链→残窗批
+裁决落库→order-41/42 串行接力。双锁 absent，device_run_allowed=false。
+
+## 历史阶段：native failure 归因派修+order-40 四裁决入账+S7 重派（2026-12-12 17:2x）
+
+CI 回收：a66926c validation 48955342458 success（focused 1011P/72S/
+512sub）；native 48955496806 completed failure，真错 build.log :52827
+miniamfi_entitlements.cpp:61 `OSUnserializeXML(text, NULL)` 二参调用
+歧义（OSUnserialize.h :67 二参默认 errorString=0 与 :93 三参
+bufferSize 两候选，nullptr_t 双向可转换打平），编译期缺陷非链接期。
+R6 口径=编译可达性证实（编译器找到两候选）、链接面未检验，不写全称
+结论。显式 cast 单行 TDD 修复单已派 order-39 agent（17:26 在跑，红锚
+症状断言+链 apply+三切片字节闸+焦点 fresh 含 94 契约零回归），交回
+核验落库 push 后重派 native（manifest/driver 48521988016 参数不变）。
+证据双落 round-native-r6-20261212-1714（13/13 OK）。32e5add docs 头
+validation 48955867342+package 48955867382 双 success。
+order-40 四裁决实物核验入账（编排独立复核无异议）：A1 阶梯锚已重派
+a7e711d0（新轮 round-mountroot-order40-s7-20261212-1725，v1 包不动，
+hunk 数如实登记禁硬凑）；A2 追认 bit0 修正（bit63 恒 1/zalloc 指针
+对齐/buf_hdr_zone zinit 三实证，S3/S4 一字不动）；A3 采纳 memdev
+两早退补 0xCA 高 32 位 RMW+1（M3-b 全覆盖口径）；A4 维持 S6；C7
+复扫修正恰两笔。编排 exp40-compare-plan.md 已备产（S7 阶梯判读分支
+表：0xCC=2+0xC8 bit0 未醒+0xCA 停滞=H1 直接证据；prefix 以 exp40
+binding 为准禁沿用 30B 值）。sleepy 备份旧链 exit 144=协作方收敛单
+写者所致，判等责任移交 e3d6cc；残窗批 a7898a67 活跃在跑。下一步：
+修复回执→重派 native→S7 v2 交回→exp40 实验清单/binding/门禁链→
+order-41/42 串行接力。双锁 absent，device_run_allowed=false。
+
+## 历史阶段：30B 裁决入账+order-39 落库派 CI+order-40 A1 裁决（2026-12-12 17:0x）
 
 ADJUDICATION+LEARN 已入账（EV30B ADJUDICATION.md，对比报告更正版
 efd88107 入库副本）：INCONCLUSIVE-ATTRIBUTION 维持；链差定性经实物
