@@ -173,6 +173,34 @@ def _restore_foreign_quarantine(lock, quarantine, ledger, where, emit):
             emit("lock replaced during %s; newer generation "
                  "left in place (foreign copy kept at %s)" % (where, quarantine))
         else:
+            # residual-gaps fix batch (17415 report 322f59e8, probe
+            # d45f8ec3, symmetric with boot): a non-cooperating writer can
+            # complete the generation AFTER the last completed_now returned
+            # PENDING, inside the link instruction itself (the sidecar
+            # flock excludes protocol participants only). Re-check
+            # completion inside the STILL-HELD flock after the link; a
+            # completed generation is undone (identity-guarded: only the
+            # inode we just linked is removed) and the copy stays in
+            # quarantine.
+            if completed_now():
+                try:
+                    st_c = os.stat(str(lock))
+                    st_q = os.stat(str(quarantine))
+                    if (st_c.st_ino == st_q.st_ino
+                            and st_c.st_dev == st_q.st_dev):
+                        os.remove(str(lock))
+                        emit("foreign generation completed inside the %s "
+                             "restore link window; link undone, copy kept "
+                             "in quarantine at %s" % (where, quarantine))
+                    else:
+                        emit("foreign generation completed inside the %s "
+                             "restore link window but canonical holds a "
+                             "different inode; failed closed, both kept "
+                             "(copy at %s)" % (where, quarantine))
+                except Exception as undo_exc:
+                    emit("restore link undo failed (%r); failed closed, "
+                         "copy kept at %s" % (undo_exc, quarantine))
+                return
             try:
                 os.remove(str(quarantine))
             except FileNotFoundError:

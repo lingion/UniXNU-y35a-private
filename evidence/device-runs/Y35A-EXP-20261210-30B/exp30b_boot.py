@@ -205,6 +205,33 @@ def _restore_foreign_quarantine(lock, quarantine, ledger, where, emit,
             emit("lock replaced during %s; newer generation "
                  "left in place (foreign copy kept at %s)" % (where, quarantine))
         else:
+            # residual-gaps fix batch (17415 report 322f59e8, probe
+            # d45f8ec3): a non-cooperating writer can complete the
+            # generation AFTER the last completed_now returned PENDING,
+            # inside the link instruction itself (the sidecar flock
+            # excludes protocol participants only). Re-check completion
+            # inside the STILL-HELD flock after the link; a completed
+            # generation is undone (identity-guarded: only the inode we
+            # just linked is removed) and the copy stays in quarantine.
+            if completed_now():
+                try:
+                    st_c = os.stat(str(lock))
+                    st_q = os.stat(str(quarantine))
+                    if (st_c.st_ino == st_q.st_ino
+                            and st_c.st_dev == st_q.st_dev):
+                        os.remove(str(lock))
+                        emit("foreign generation completed inside the %s "
+                             "restore link window; link undone, copy kept "
+                             "in quarantine at %s" % (where, quarantine))
+                    else:
+                        emit("foreign generation completed inside the %s "
+                             "restore link window but canonical holds a "
+                             "different inode; failed closed, both kept "
+                             "(copy at %s)" % (where, quarantine))
+                except Exception as undo_exc:
+                    emit("restore link undo failed (%r); failed closed, "
+                         "copy kept at %s" % (undo_exc, quarantine))
+                return
             try:
                 os.remove(str(quarantine))
             except FileNotFoundError:
@@ -313,7 +340,9 @@ def main():
         # below, never here: an early close lets cleanup's own opens reuse
         # the fd number, and an observer fstat-ing the recorded number
         # would then see a live (foreign) fd. own_stat stays None; the
-        # cleanup identifies our empty creation from O_EXCL + empty text.
+        # cleanup RE-FSTATS the still-open creator fd to recover the
+        # identity (residual-gaps batch: text heuristics deleted swapped-in
+        # zero-byte foreign inodes; an unrecoverable identity fails closed).
         own_stat = os.fstat(fd)
         with os.fdopen(fd, "w") as f:
             f.write(lock_text)
@@ -335,6 +364,11 @@ def main():
         # read faults fail closed, flock held through the link). The
         # ORIGINAL fault propagates either way.
         if created:
+            # residual-gaps batch: set BEFORE the cleanup try so every exit
+            # route (vanish/quarantine fault included) reaches the fd-close
+            # decision with a defined flag; a successful re-fstat below
+            # recovers own_stat but the fd still belongs to this path.
+            creator_fault_path = own_stat is None
             try:
                 if lock.exists():
                     quarantine = _claim_quarantine(lock)
@@ -349,32 +383,27 @@ def main():
                             st_q = os.fstat(qfd)
                         finally:
                             _safe_close(qfd)
-                        if own_stat is None:
-                            # creator-fstat fault path: O_EXCL succeeded and
-                            # the identity fstat faulted before any text was
-                            # written, so this inode can only be OUR empty
-                            # creation (a replace-type writer would have had
-                            # to win inside the fstat-to-rename window; that
-                            # residual is registered in the batch notes).
-                            # A non-empty quarantined copy is refused.
-                            rfd = os.open(str(quarantine), os.O_RDONLY)
+                        if creator_fault_path:
+                            # residual-gaps fix batch (17415 report 322f59e8,
+                            # probe d45f8ec3): fd ownership proves the fd,
+                            # not the path -- a replace-type writer can swap
+                            # a ZERO-BYTE foreign inode in between the
+                            # creator fstat fault and this rename, and the
+                            # old empty-text heuristic deleted it. Re-fstat
+                            # the STILL-OPEN creator fd to recover our
+                            # identity before any removal decision; if that
+                            # also faults, the identity is unrecoverable and
+                            # the quarantined copy fails closed (kept).
                             try:
-                                head = os.read(rfd, 1)
-                            finally:
-                                _safe_close(rfd)
-                            if not head:
-                                try:
-                                    os.remove(str(quarantine))
-                                except FileNotFoundError:
-                                    log("quarantined own lock already gone; "
-                                        "nothing removed")
-                                else:
-                                    log("initial creator-fstat fault; own empty "
-                                        "lock removed")
-                            else:
-                                log("initial-stage cleanup: quarantined copy "
-                                    "non-empty with identity unrecorded; failed "
-                                    "closed, copy kept at %s" % quarantine)
+                                own_stat = os.fstat(fd)
+                            except Exception as refstat_exc:
+                                log("initial-stage cleanup: creator identity "
+                                    "re-fstat failed (%r); failed closed, copy "
+                                    "kept at %s" % (refstat_exc, quarantine))
+                        if own_stat is None:
+                            # identity unrecoverable: fail-closed log already
+                            # emitted above; the copy stays in quarantine.
+                            pass
                         elif (st_q.st_ino == own_stat.st_ino
                                 and st_q.st_dev == own_stat.st_dev):
                             try:
@@ -383,7 +412,11 @@ def main():
                                 log("quarantined own lock already gone; "
                                     "nothing removed")
                             else:
-                                log("initial ledger stage failed; own lock removed")
+                                if creator_fault_path:
+                                    log("initial creator-fstat fault; own empty "
+                                        "lock removed")
+                                else:
+                                    log("initial ledger stage failed; own lock removed")
                         else:
                             # a foreign inode was captured by the rename:
                             # restore it to canonical while its ledger
@@ -398,10 +431,13 @@ def main():
                                 "initial-stage cleanup", log, held_lfd=lfd)
             except Exception as cleanup_exc:
                 log("initial-stage cleanup failed: %r" % (cleanup_exc,))
-            if own_stat is None:
+            if creator_fault_path:
                 # creator-fstat fault path: close the creator fd only now,
-                # after every cleanup open, so its number is not reused
-                # while an observer may still fstat it (no-leak guarantee).
+                # after every cleanup open AND the identity re-fstat, so its
+                # number is not reused while an observer may still fstat it
+                # (no-leak guarantee). residual-gaps fix batch: keyed on the
+                # fault path, not on own_stat -- a SUCCESSFUL re-fstat
+                # recovers own_stat and must not leak the still-open fd.
                 _safe_close(fd)
         raise
     finally:

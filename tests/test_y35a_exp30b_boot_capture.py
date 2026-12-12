@@ -2523,3 +2523,247 @@ def test_boot_initial_failure_cleanup_swap_foreign_survives_hardened(tmp_path, m
     assert "cleanup failed" not in logged, (
         "cleanup faulted: the foreign survival is accidental, not a guard decision")
     assert not rec.exists(), "device accessed during a failed initial stage"
+
+
+def test_boot_initial_creator_fstat_empty_foreign_swap_survives(tmp_path, monkeypatch):
+    # residual-gaps anchor 1 (17415 report 322f59e8, probe d45f8ec3): the
+    # creator identity fstat faults (transient), then a replace-type writer
+    # swaps a ZERO-BYTE foreign inode in before the cleanup rename. The
+    # empty-text heuristic on the own_stat=None path deletes the foreign
+    # inode and logs "own empty lock removed". fd ownership proves the fd,
+    # not the path: cleanup must re-fstat the still-open creator fd to
+    # recover the identity, and a foreign inode must survive with its
+    # original inode/dev and bytes (canonical or quarantine).
+    mod = _load(BOOT, "exp30b_boot_creator_empty_foreign")
+    rec = _boot_device_env(tmp_path, mod, monkeypatch)
+    import os as _os
+    foreign = tmp_path / "foreign-empty.lock"
+    foreign.write_bytes(b"")
+    pre = foreign.stat()
+    state = {"fd": None, "fired": False}
+    real_open = _os.open
+    real_fstat = _os.fstat
+    real_exists = pathlib.Path.exists
+
+    def observing_open(path, flags, *a, **kw):
+        fd = real_open(path, flags, *a, **kw)
+        if path == str(mod.WORKTREE / ".device.lock") and flags & _os.O_EXCL:
+            state["fd"] = fd
+        return fd
+
+    def failing_fstat(fd):
+        if fd == state["fd"] and not state["fired"]:
+            state["fired"] = True
+            raise OSError("injected creator fstat fault")
+        return real_fstat(fd)
+
+    def swapping_exists(self):
+        got = real_exists(self)
+        if (self == mod.WORKTREE / ".device.lock" and state["fired"]
+                and got and real_exists(foreign)):
+            _os.replace(str(foreign), str(self))
+        return got
+
+    _os_facade(mod, monkeypatch, open=observing_open, fstat=failing_fstat)
+    monkeypatch.setattr(pathlib.Path, "exists", swapping_exists)
+    try:
+        with pytest.raises(OSError, match="creator fstat fault"):
+            mod.main()
+        assert state["fired"], "injection never fired; test proves nothing"
+        lock = tmp_path / ".device.lock"
+        kept = [p for p in tmp_path.iterdir()
+                if p.name.startswith(".device.lock.release-")]
+        candidates = ([lock] if lock.exists() else []) + kept
+        intact = [p for p in candidates
+                  if p.read_bytes() == b""
+                  and (p.stat().st_ino, p.stat().st_dev)
+                  == (pre.st_ino, pre.st_dev)]
+        assert intact, (
+            "cleanup deleted a zero-byte FOREIGN inode swapped in after the "
+            "creator fstat fault (empty-text heuristic without identity "
+            "recovery); neither canonical nor quarantine holds its inode/dev")
+        assert not rec.exists(), "device accessed during a failed initial stage"
+        try:
+            real_fstat(state["fd"])
+            creator_fd_still_open = True
+        except OSError:
+            creator_fd_still_open = False
+        assert not creator_fd_still_open, \
+            "creator fd leaked open after the initial fstat fault"
+    finally:
+        if state["fd"] is not None:
+            try:
+                _os.close(state["fd"])
+            except OSError:
+                pass
+
+
+def test_boot_initial_creator_refstat_fault_fails_closed(tmp_path, monkeypatch, capsys):
+    # residual-gaps anchor 1 control (recovery-failure leg): the creator
+    # identity fstat faults PERMANENTLY (initial and cleanup re-fstat both
+    # fail). The identity of the quarantined inode is then unknowable;
+    # cleanup must fail closed -- copy kept in quarantine, canonical
+    # absent -- never delete a possibly-foreign inode by text heuristic.
+    mod = _load(BOOT, "exp30b_boot_creator_refstat_fault")
+    rec = _boot_device_env(tmp_path, mod, monkeypatch)
+    import os as _os
+    state = {"fd": None, "fstat_calls": 0}
+    real_open = _os.open
+    real_fstat = _os.fstat
+
+    def observing_open(path, flags, *a, **kw):
+        fd = real_open(path, flags, *a, **kw)
+        if path == str(mod.WORKTREE / ".device.lock") and flags & _os.O_EXCL:
+            state["fd"] = fd
+        return fd
+
+    def failing_fstat(fd):
+        if fd == state["fd"]:
+            state["fstat_calls"] += 1
+            raise OSError("injected permanent creator fstat fault")
+        return real_fstat(fd)
+
+    _os_facade(mod, monkeypatch, open=observing_open, fstat=failing_fstat)
+    try:
+        with pytest.raises(OSError, match="creator fstat fault"):
+            mod.main()
+        assert state["fstat_calls"] >= 2, (
+            "cleanup never attempted the identity re-fstat; the recovery "
+            "leg is untested (calls=%d)" % state["fstat_calls"])
+        lock = tmp_path / ".device.lock"
+        assert not lock.exists(), \
+            "canonical lock must be absent after the failed initial stage"
+        kept = [p for p in tmp_path.iterdir()
+                if p.name.startswith(".device.lock.release-")]
+        assert kept, (
+            "identity unrecoverable but the quarantined copy was deleted; "
+            "an unidentifiable inode must fail closed, copy kept")
+        assert any(p.read_bytes() == b"" for p in kept), (
+            "the kept quarantine copy must be our empty creation byte-for-byte")
+        logged = capsys.readouterr().out
+        assert "failed closed" in logged, (
+            "no fail-closed decision log for the unrecoverable identity")
+        assert not rec.exists(), "device accessed during a failed initial stage"
+        try:
+            real_fstat(state["fd"])
+            creator_fd_still_open = True
+        except OSError:
+            creator_fd_still_open = False
+        assert not creator_fd_still_open, \
+            "creator fd leaked open after the permanent fstat fault"
+    finally:
+        if state["fd"] is not None:
+            try:
+                _os.close(state["fd"])
+            except OSError:
+                pass
+
+
+def test_capture_release_completion_during_link_not_resurrected(tmp_path, monkeypatch):
+    # residual-gaps anchor 2 (17415 report 322f59e8, probe d45f8ec3): a
+    # non-cooperating writer completes the foreign generation AFTER the
+    # last completed_now read returned PENDING, inside the restore os.link
+    # itself. The sidecar flock excludes protocol participants only; the
+    # link lands, the quarantine copy is removed and a COMPLETED generation
+    # is resurrected as a live canonical lock. The fix re-checks completion
+    # inside the still-held flock after the link and undoes the link
+    # (identity-guarded) instead of removing the quarantine copy.
+    mod = _load(CAPTURE, "exp30b_capture_link_completion")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    foreign = lock_text.replace("pid=4242", "pid=8888")
+    foreign_tmp = tmp_path / "after-final-read-foreign.tmp"
+    foreign_tmp.write_text(foreign, encoding="utf-8")
+    ledger = mod.EV / "device-lock.txt"
+    completed = foreign + "ended=2026-12-12T04:45:00Z\n"
+    import os as _os
+    real_replace = _os.replace
+    real_link = _os.link
+    real_path_write = pathlib.Path.write_text
+    state = {"replace_fired": False, "completion_fired": False}
+
+    def racing_replace(src, dst, *a, **kw):
+        if str(src) == str(lock) and not state["replace_fired"]:
+            real_replace(str(foreign_tmp), str(lock))
+            real_path_write(ledger, foreign + "ended=PENDING\n",
+                            encoding="utf-8")
+            state["replace_fired"] = True
+        return real_replace(src, dst, *a, **kw)
+
+    def completing_link(src, dst, *a, **kw):
+        if ".device.lock.release-" in str(src) and not state["completion_fired"]:
+            real_path_write(ledger, completed, encoding="utf-8")
+            state["completion_fired"] = True
+        return real_link(src, dst, *a, **kw)
+
+    _os_facade(mod, monkeypatch, replace=racing_replace, link=completing_link)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert state["replace_fired"] and state["completion_fired"], \
+        "injection never fired; test proves nothing"
+    assert ledger.read_text(encoding="utf-8") == completed, \
+        "the completing writer's ledger must survive"
+    assert not lock.exists(), (
+        "generation completed between the last liveness read and the link "
+        "was still restored: a completed lock was resurrected at canonical")
+    kept = [p for p in tmp_path.iterdir()
+            if p.name.startswith(".device.lock.release-")]
+    assert kept, "the completed foreign copy must be preserved in quarantine"
+    assert any(p.read_bytes() == foreign.encode("utf-8") for p in kept), (
+        "quarantine must hold a copy byte-equal to the foreign generation")
+    assert rec.exists(), "the capture device step must have been reached once"
+
+
+def test_boot_abort_completion_during_link_not_resurrected(tmp_path, monkeypatch):
+    # boot-side symmetric anchor for residual-gaps item 2: the shared
+    # _restore_foreign_quarantine helper has the same last-read-to-link
+    # window on the abort path; a completion landing inside the link must
+    # be re-checked and the link undone, quarantine kept.
+    mod = _load(BOOT, "exp30b_boot_link_completion")
+    rec, captured = _boot_preboot_env(tmp_path, mod, monkeypatch)
+    lock = tmp_path / ".device.lock"
+    import os as _os
+    real_replace = _os.replace
+    real_link = _os.link
+    real_path_write = pathlib.Path.write_text
+    state = {"replace_fired": False, "completion_fired": False,
+             "completed_text": None}
+
+    def racing_replace(src, dst, *a, **kw):
+        if str(src) == str(lock) and not state["replace_fired"]:
+            lt = captured.read_text(encoding="utf-8")
+            foreign = lt.replace("pid=%d" % _os.getpid(), "pid=8888")
+            foreign_tmp = tmp_path / "link-completion-foreign.tmp"
+            foreign_tmp.write_text(foreign, encoding="utf-8")
+            real_replace(str(foreign_tmp), str(lock))
+            (mod.EV / "device-lock.txt").write_text(
+                foreign + "ended=PENDING\n", encoding="utf-8")
+            state["completed_text"] = foreign + "ended=2026-12-12T04:45:00Z\n"
+            state["replace_fired"] = True
+        return real_replace(src, dst, *a, **kw)
+
+    def completing_link(src, dst, *a, **kw):
+        if (".device.lock.release-" in str(src)
+                and state["replace_fired"] and not state["completion_fired"]):
+            real_path_write(mod.EV / "device-lock.txt",
+                            state["completed_text"], encoding="utf-8")
+            state["completion_fired"] = True
+        return real_link(src, dst, *a, **kw)
+
+    _os_facade(mod, monkeypatch, replace=racing_replace, link=completing_link)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert state["replace_fired"] and state["completion_fired"], \
+        "injection never fired; test proves nothing"
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert ledger == state["completed_text"], \
+        "the completing writer's ledger must survive"
+    assert not lock.exists(), (
+        "abort cleanup resurrected a generation completed inside the "
+        "restore link window")
+    kept = [p for p in tmp_path.iterdir()
+            if p.name.startswith(".device.lock.release-")]
+    assert kept, "the completed foreign copy must be preserved in quarantine"
+    assert any("pid=8888" in p.read_text(encoding="utf-8") for p in kept), (
+        "quarantine must hold the foreign generation's text")
+    assert rec.exists(), "the boot device step must have been reached once"
