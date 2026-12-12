@@ -4,8 +4,8 @@ Derived section-by-section from the frozen 30b mother contract
 (tests/test_y35a_linked_gate_30b_normalize.py, 3855 lines). The mother
 gate (evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py) and
 its contract stay byte-frozen; every exp40 semantic change is locked
-HERE, red-first. Gate identity pin (verified draft, fresh shasum
-2026-12-13): a3436e3905a4bc6126e9b27017e074da23f0e65eb500924cd493be8bc45d249d.
+HERE, red-first. Gate identity pin (dialect-rebase landed, fresh shasum
+2026-12-13): c0d8d6acc8e8601631ebb6b699e3f70e1c53c0fdf8bfe1806bc71e4cc77bee73.
 
 exp40 deltas over the mother (draft README + selftest, all measured):
 
@@ -62,8 +62,8 @@ GATE = ROOT / "evidence/gates/2026-12-13T0125Z-exp40/gen_linked_gate_exp40.py"
 #   evidence/gates/2026-12-13T0125Z-exp40/gen_linked_gate_exp40.py
 #   patches/xnu/native-y35a-exp30b-instrumentation-v1.patch
 #   patches/xnu/native-y35a-mountroot-path-probe-v2.patch
-GATE_SHA256 = ("a3436e3905a4bc6126e9b27017e074da23f0e65eb500924cd493be8bc45d"
-               "249d")
+GATE_SHA256 = ("c0d8d6acc8e8601631ebb6b699e3f70e1c53c0fdf8bfe1806bc71e4cc77b"
+               "ee73")
 # RED-first symptom: a missing gate must fail with THIS sentence in
 # every test, never an ImportError from module loading.
 assert GATE.is_file(), "exp40 linked gate not yet landed: %s" % GATE

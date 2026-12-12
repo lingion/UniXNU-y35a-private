@@ -3134,28 +3134,47 @@ OPS14_VOCAB = frozenset((
     'uzp1.16b', 'uzp1.4h', 'uzp1.4s', 'uzp1.8b', 'uzp1.8h', 'uzp2.4s',
     'wfe', 'wfi', 'xtn.2s', 'xtn.4h', 'xtn.8b', 'yield', 'zip1.2s',
     'zip1.4s', 'zip1.8h', 'zip2.4s', 'zip2.8h',
+    # exp40 dialect-rebase additions (2026-12-13): 11 ops measured
+    # missing from the 328-word 30b vocabulary on the exp40 runner
+    # 17 output (66 legit SIMD/FP rows whose authoring 14 decodes
+    # the same mnemonic normally). Source: run 49015550723 failure
+    # sample (measure17.json); each op verified present in the
+    # frozen authoring 14 disasm. The original 328 words above are
+    # unchanged (zero deletions, zero edits).
+    'add.4h', 'add.8h', 'cmlt.4h', 'fcsel', 'ld1.b', 'ld2.4s', 'ld4.16b',
+    'shl.4h', 'umin.4s', 'uminv.4s', 'umnegl',
 ))
 
+# exp40 re-measured misdecode whitelist (dialect rebase draft
+# 2026-12-13): the 30b mother's 19 entries were inherited verbatim
+# but carry exp30b image-layout addresses; the exp40 image shifts
+# the same content (e.g. 00723d470 -> 007249470, +0xC000 not
+# constant; the smc group shifts further). Replaced wholesale with
+# the 19 exp40-measured misdecodes: runner LLVM-17 fused-word rows
+# whose authoring LLVM-14 rendering is <unknown>. Measurement
+# source: Actions run 49015550723 failure sample (measure17.json,
+# round-exp40-linkedgate-fail1-20261213-0327); every addr+word+op
+# re-verified fresh against the runner and authoring disassemblies.
 DIALECT17_WHITELIST = {
-    'fffffff00723d470': ('04030201', 'subr'),
-    'fffffff00723d4a8': ('04030201', 'subr'),
-    'fffffff00723d4fc': ('04030201', 'subr'),
-    'fffffff00723d52c': ('04030201', 'subr'),
-    'fffffff00723d5b0': ('04030201', 'subr'),
-    'fffffff00723d9ac': ('80808081', 'fmopa'),
-    'fffffff00725173c': ('65637865', 'fnmls'),
-    'fffffff007251754': ('65732031', 'fmls'),
-    'fffffff007251770': ('65637865', 'fnmls'),
-    'fffffff007251788': ('65732031', 'fmls'),
-    'fffffff007251a10': ('65657250', 'fnmls'),
-    'fffffff00725b16c': ('444b2e52', 'cmla'),
-    'fffffff00725b174': ('65732073', 'fmls'),
-    'fffffff00725b750': ('d4000223', 'smc'),
-    'fffffff00765f328': ('d4000003', 'smc'),
-    'fffffff00765f428': ('d4000003', 'smc'),
-    'fffffff00765f654': ('d4000003', 'smc'),
-    'fffffff00765f70c': ('d4000003', 'smc'),
-    'fffffff00765f72c': ('d4000003', 'smc'),
+    'fffffff007249470': ('04030201', 'subr'),
+    'fffffff0072494a8': ('04030201', 'subr'),
+    'fffffff0072494fc': ('04030201', 'subr'),
+    'fffffff00724952c': ('04030201', 'subr'),
+    'fffffff0072495b0': ('04030201', 'subr'),
+    'fffffff0072499ac': ('80808081', 'fmopa'),
+    'fffffff00725d73c': ('65637865', 'fnmls'),
+    'fffffff00725d754': ('65732031', 'fmls'),
+    'fffffff00725d770': ('65637865', 'fnmls'),
+    'fffffff00725d788': ('65732031', 'fmls'),
+    'fffffff00725da10': ('65657250', 'fnmls'),
+    'fffffff00726716c': ('444b2e52', 'cmla'),
+    'fffffff007267174': ('65732073', 'fmls'),
+    'fffffff007267750': ('d4000223', 'smc'),
+    'fffffff0076bc4b4': ('d4000003', 'smc'),
+    'fffffff0076bc5b4': ('d4000003', 'smc'),
+    'fffffff0076bc7e0': ('d4000003', 'smc'),
+    'fffffff0076bc898': ('d4000003', 'smc'),
+    'fffffff0076bc8b8': ('d4000003', 'smc'),
 }
 
 # ops whose immediate stays hex in BOTH generations (logical-imm / brk /
