@@ -427,7 +427,9 @@ def validate_native_artifact(
     phase_a_contract = native_manifest.get("phase_a_amfi")
     phase_a_static = verification.get("phase_a_amfi")
     if phase_a_contract is not None:
-        if (phase_a_contract.get("status") != "phase-a-hack-source-bound"
+        miniamfi_swap = phase_a_contract.get("status") == "miniamfi-swap-source-bound"
+        if (phase_a_contract.get("status") not in
+                ("phase-a-hack-source-bound", "miniamfi-swap-source-bound")
                 or phase_a_static is None
                 or phase_a_static.get("kind") != phase_a_contract.get("status")
                 or phase_a_static.get("patch_sha256") != phase_a_contract.get("patch_sha256")
@@ -442,6 +444,10 @@ def validate_native_artifact(
                 or phase_a_contract.get("device_run_allowed") is not False
                 or phase_a_contract.get("original_amfi_kext_selected_for_prelink") is not False):
             raise ValueError("native Phase-A AMFI contract is missing or exceeds its bounded HACK")
+        if miniamfi_swap and (
+                phase_a_contract.get("adhoc_platform_binary_grant") is not True
+                or phase_a_static.get("adhoc_platform_binary_grant") is not True):
+            raise ValueError("miniamfi swap contract lacks the adhoc platform-binary grant")
     elif provenance.get("build_profile", {}).get("phase_a_amfi") is True:
         raise ValueError("native provenance claims Phase-A AMFI without a manifest contract")
     provenance_kernel = provenance.get("kernel_artifact", {})

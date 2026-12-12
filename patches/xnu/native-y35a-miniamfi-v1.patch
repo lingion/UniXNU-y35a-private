@@ -1,0 +1,369 @@
+--- /dev/null
++++ b/libkern/amfi/miniamfi_entitlements.cpp
+@@ -0,0 +1,146 @@
++/*
++ * Entitlement queries for the AMFI stand-in (see miniamfi.c).
++ *
++ * The kernel asks AMFI whether a process holds an entitlement: a key in the
++ * property list that is part of the program's code signature. The real kext
++ * answers from its own validated copy. Here the list embedded in the
++ * signature of the running program is read directly; nothing vouches for it,
++ * in keeping with a kernel that checks no signatures at all. A program
++ * without a signature has no entitlements.
++ */
++
++#include <libkern/c++/OSArray.h>
++#include <libkern/c++/OSBoolean.h>
++#include <libkern/c++/OSDictionary.h>
++#include <libkern/c++/OSString.h>
++#include <libkern/c++/OSUnserialize.h>
++#include <kern/cs_blobs.h>
++#include <mach/kern_return.h>
++#include <kern/kalloc.h>
++#include <string.h>
++/* Y35A miniamfi adaptation: 4903 lacks KERN_NOT_FOUND and the
++ * kalloc_data/kfree_data/Z_WAITOK zalloc API; bridge them onto the
++ * 4903 kalloc/kfree KPI (vendored body below stays byte-exact). */
++#include "y35a_amfi_compat_4903.h"
++
++extern "C" {
++struct proc;
++int cs_entitlements_blob_get(struct proc *p, void **out_start, size_t *out_length);
++
++kern_return_t miniamfi_entitlement_boolean(struct proc *proc, const char *name);
++kern_return_t miniamfi_entitlement_string(struct proc *proc, const char *name, const char *value);
++kern_return_t miniamfi_entitlement_object(struct proc *proc, const char *name, void **object);
++kern_return_t miniamfi_entitlement_present(struct proc *proc, const char *name);
++}
++
++/* The entitlements of a process as a dictionary, or NULL; the caller releases it. */
++static OSDictionary *
++copy_entitlements(struct proc *proc)
++{
++	void *start = NULL;
++	size_t length = 0, text_length;
++	OSObject *parsed;
++	OSDictionary *dict;
++	char *text;
++
++	if (proc == NULL || cs_entitlements_blob_get(proc, &start, &length) != 0 || start == NULL ||
++	    length <= sizeof(CS_GenericBlob)) {
++		return NULL;
++	}
++	/*
++	 * The blob is a header followed by the text of an XML property list.
++	 * The parser wants that text terminated, which in the blob it is not.
++	 */
++	text_length = length - sizeof(CS_GenericBlob);
++	text = (char *)kalloc_data(text_length + 1, Z_WAITOK);
++	if (text == NULL) {
++		return NULL;
++	}
++	memcpy(text, ((const CS_GenericBlob *)start)->data, text_length);
++	text[text_length] = '\0';
++	parsed = OSUnserializeXML(text, NULL);
++	kfree_data(text, text_length + 1);
++
++	dict = OSDynamicCast(OSDictionary, parsed);
++	if (dict == NULL && parsed != NULL) {
++		parsed->release();
++	}
++	return dict;
++}
++
++kern_return_t
++miniamfi_entitlement_boolean(struct proc *proc, const char *name)
++{
++	OSDictionary *entitlements = copy_entitlements(proc);
++	kern_return_t result = KERN_NOT_FOUND;
++
++	if (entitlements != NULL) {
++		if (entitlements->getObject(name) == kOSBooleanTrue) {
++			result = KERN_SUCCESS;
++		}
++		entitlements->release();
++	}
++	return result;
++}
++
++/* True if the entitlement is that string, or an array that contains it. */
++kern_return_t
++miniamfi_entitlement_string(struct proc *proc, const char *name, const char *value)
++{
++	OSDictionary *entitlements = copy_entitlements(proc);
++	kern_return_t result = KERN_NOT_FOUND;
++
++	if (entitlements != NULL) {
++		OSObject *object = entitlements->getObject(name);
++		OSString *string = OSDynamicCast(OSString, object);
++		OSArray *array = OSDynamicCast(OSArray, object);
++
++		if (string != NULL && string->isEqualTo(value)) {
++			result = KERN_SUCCESS;
++		}
++		for (unsigned int i = 0; array != NULL && i < array->getCount(); i++) {
++			string = OSDynamicCast(OSString, array->getObject(i));
++			if (string != NULL && string->isEqualTo(value)) {
++				result = KERN_SUCCESS;
++			}
++		}
++		entitlements->release();
++	}
++	return result;
++}
++
++/* The value itself, retained, as IOKit wants it. */
++kern_return_t
++miniamfi_entitlement_object(struct proc *proc, const char *name, void **object)
++{
++	OSDictionary *entitlements = copy_entitlements(proc);
++	OSObject *value = NULL;
++
++	if (entitlements != NULL) {
++		value = entitlements->getObject(name);
++		if (value != NULL) {
++			value->retain();
++		}
++		entitlements->release();
++	}
++	*object = value;
++	return value != NULL ? KERN_SUCCESS : KERN_NOT_FOUND;
++}
++
++/* True if the entitlement is there at all, with any value but false. */
++kern_return_t
++miniamfi_entitlement_present(struct proc *proc, const char *name)
++{
++	OSDictionary *entitlements = copy_entitlements(proc);
++	kern_return_t result = KERN_NOT_FOUND;
++
++	if (entitlements != NULL) {
++		OSObject *value = entitlements->getObject(name);
++
++		if (value != NULL && value != kOSBooleanFalse) {
++			result = KERN_SUCCESS;
++		}
++		entitlements->release();
++	}
++	return result;
++}
+--- /dev/null
++++ b/libkern/amfi/y35a_amfi_compat_4903.h
+@@ -0,0 +1,24 @@
++/* Y35A miniamfi compat bridge (repo-original, not vendored).
++ *
++ * Maps the four xnu-12377 APIs used by the vendored
++ * miniamfi_entitlements.cpp onto their 4903 equivalents:
++ *   KERN_NOT_FOUND  -> KERN_FAILURE (12377-only return code; the body
++ *                      only compares against KERN_SUCCESS)
++ *   kalloc_data     -> kalloc (4903 kalloc blocks, matching Z_WAITOK)
++ *   kfree_data      -> kfree
++ *   Z_WAITOK        -> 0 (4903 kalloc has no flags system; swallowed)
++ */
++#ifndef _Y35A_AMFI_COMPAT_4903_H_
++#define _Y35A_AMFI_COMPAT_4903_H_
++#if defined(XNU_NATIVE_MINIAMFI) && XNU_NATIVE_MINIAMFI
++
++#include <mach/kern_return.h>
++#include <kern/kalloc.h>
++
++#define KERN_NOT_FOUND KERN_FAILURE
++#define kalloc_data(size, flags) kalloc(size)
++#define kfree_data(addr, size) kfree(addr, size)
++#define Z_WAITOK 0
++
++#endif /* XNU_NATIVE_MINIAMFI */
++#endif /* _Y35A_AMFI_COMPAT_4903_H_ */
+--- a/bsd/kern/kern_phase_a_amfi.c
++++ b/bsd/kern/kern_phase_a_amfi.c
+@@ -1,48 +1,130 @@
+-/* Phase A HACK: only PID 1 request 0x5a receives the dyld diagnostic response. */
+-#include <sys/param.h>
+-#include <sys/systm.h>
+-#include <sys/proc.h>
+-#include <sys/errno.h>
+-#include <security/mac_framework.h>
+-#include <security/mac_policy.h>
+-
+-#define Y35A_PHASE_A_AMFI_DYLD_POLICY 0x5a
+-
+-int
+-y35a_phase_a_amfi_syscall(struct proc *p, int call, user_addr_t arg)
+-{
+-	struct { uint64_t input_flags; user_addr_t output_flags; } args;
+-	uint64_t output = 0xff;
+-	int error;
+-	if (p == NULL || proc_pid(p) != 1 || call != Y35A_PHASE_A_AMFI_DYLD_POLICY) {
+-		return ENOPOLICY;
+-	}
+-	error = copyin(arg, &args, sizeof(args));
+-	if (error != 0) return error;
+-	return copyout(&output, args.output_flags, sizeof(output));
+-}
+-
+-static const struct mac_policy_ops y35a_phase_a_amfi_ops = {
+-	.mpo_policy_syscall = y35a_phase_a_amfi_syscall,
+-};
+-
+-static struct mac_policy_conf y35a_phase_a_amfi_conf = {
+-	.mpc_name = "AMFI",
+-	.mpc_fullname = "Y35A Phase A PID1 dyld diagnostic policy",
+-	.mpc_labelnames = NULL,
+-	.mpc_labelname_count = 0,
+-	.mpc_ops = &y35a_phase_a_amfi_ops,
+-	.mpc_loadtime_flags = 0,
+-	.mpc_field_off = NULL,
+-};
+-
+-static mac_policy_handle_t y35a_phase_a_amfi_handle;
+-
+-void
+-y35a_phase_a_amfi_init(void)
+-{
+-	int error = mac_policy_register(&y35a_phase_a_amfi_conf,
+-	    &y35a_phase_a_amfi_handle, NULL);
+-	if (error != 0)
+-		panic("Y35A Phase-A AMFI policy registration failed: %d", error);
+-}
++/* Y35A miniamfi swap: 4903 adaptation of the hakios AMFI stand-in.
++ *
++ * Derived from hakios-xnu-kernel commit
++ * e72c3edd61e1fde30a1588fabdfb6c00b97b861e (APSL-2.0, NOTICE.md security/
++ * and kernel/overlay/ entries): the functional body follows the AMFI half
++ * of kernel/overlay/bsd/kern/kern_minimac.c, the query-delegation surface
++ * follows security/amfi/miniamfi.c. This file is a rewrite for the 4903
++ * (Darwin 18) MAC policy API, NOT a copy: the amfi_t function-pointer table
++ * has no consumer in 4903, mpo_vnode_check_signature_t takes 9 arguments
++ * (no platform parameter), and the STARTUP rank macros do not exist; the
++ * order-6 explicit init callsite in osfmk/kern/startup.c is kept verbatim.
++ *
++ * Replaces the order-6 PID1 diagnostic stub in place (order 39). Every pid
++ * receives the dyld allow-all answer 0x1ff, adhoc signatures are granted
++ * CS_PLATFORM_BINARY so launchd accepts system daemons, bootarg-state
++ * (0x60) answers 0x86 and constraint-match (0x66) answers matched=0.
++ * Unknown requests still return ENOPOLICY; registration failure still
++ * panics. Entitlement queries delegate to the byte-exact vendored
++ * libkern/amfi/miniamfi_entitlements.cpp.
++ */
++#if defined(XNU_Y35A_PHASE_A_AMFI) && XNU_Y35A_PHASE_A_AMFI
++#include <sys/param.h>
++#include <sys/systm.h>
++#include <sys/proc.h>
++#include <sys/errno.h>
++#include <sys/ubc_internal.h>
++#include <mach/kern_return.h>
++#include <libkern/section_keywords.h>
++#include <kern/cs_blobs.h>
++#include <security/mac_framework.h>
++#include <security/mac_policy.h>
++
++/* Delegation surface of the vendored entitlements body (miniamfi.c
++ * semantics): the queries answer from the XML entitlements plist embedded
++ * in the program's code signature. */
++extern kern_return_t miniamfi_entitlement_boolean(struct proc *proc, const char *name);
++extern kern_return_t miniamfi_entitlement_string(struct proc *proc, const char *name, const char *value);
++extern kern_return_t miniamfi_entitlement_present(struct proc *proc, const char *name);
++
++#define Y35A_MINIAMFI_CHECK_DYLD_POLICY      0x5a
++#define Y35A_MINIAMFI_DYLD_OUTPUT_ALLOW_ALL  0x1ffULL
++#define Y35A_MINIAMFI_QUERY_BOOTARG_STATE    0x60
++#define Y35A_MINIAMFI_BOOTARG_STATE_NOT_ENFORCING 0x86ULL
++#define Y35A_MINIAMFI_CONSTRAINT_MATCH       0x66
++
++static int
++y35a_phase_a_amfi_vnode_check_signature(__unused struct vnode *vp,
++    __unused struct label *label, __unused cpu_type_t cpu_type,
++    struct cs_blob *cs_blob, unsigned int *cs_flags,
++    __unused unsigned int *signer_type, __unused int flags,
++    __unused char **fatal_failure_desc, __unused size_t *fatal_failure_desc_len)
++{
++	if (cs_blob == NULL) {
++		return 0;
++	}
++	/* Accepting a signature marks the process signed (kern_cs.c queries
++	 * CS_SIGNED before handing out the blob); an adhoc signature is taken
++	 * for a platform binary so launchd runs the system daemons
++	 * (ubc_subr.c sets csb_platform_binary from CS_PLATFORM_BINARY). */
++	*cs_flags |= CS_SIGNED;
++	if (*cs_flags & CS_ADHOC) {
++		*cs_flags |= CS_PLATFORM_BINARY;
++	}
++	return 0;
++}
++
++int
++y35a_phase_a_amfi_syscall(__unused struct proc *p, int call, user_addr_t arg)
++{
++	struct { uint64_t input_flags; user_addr_t output_flags; } args;
++	uint64_t output = Y35A_MINIAMFI_DYLD_OUTPUT_ALLOW_ALL;
++	uint64_t state = Y35A_MINIAMFI_BOOTARG_STATE_NOT_ENFORCING;
++	int error;
++
++	if (call == Y35A_MINIAMFI_QUERY_BOOTARG_STATE) {
++		return copyout(&state, arg, sizeof(state));
++	}
++	if (call == Y35A_MINIAMFI_CONSTRAINT_MATCH) {
++		struct {
++			uint8_t     token[32];
++			user_addr_t constraint;
++			uint32_t    constraint_size;
++			uint32_t    pad;
++			user_addr_t result;
++			uint32_t    result_size;
++		} match;
++		uint32_t matched = 0;
++
++		error = copyin(arg, &match, sizeof(match));
++		if (error == 0 && match.result != 0 && match.result_size >= sizeof(matched)) {
++			error = copyout(&matched, match.result, sizeof(matched));
++		}
++		return error;
++	}
++	if (call != Y35A_MINIAMFI_CHECK_DYLD_POLICY) {
++		return ENOPOLICY;
++	}
++	error = copyin(arg, &args, sizeof(args));
++	if (error != 0) {
++		return error;
++	}
++	return copyout(&output, args.output_flags, sizeof(output));
++}
++
++static const struct mac_policy_ops y35a_phase_a_amfi_ops = {
++	.mpo_vnode_check_signature = y35a_phase_a_amfi_vnode_check_signature,
++	.mpo_policy_syscall = y35a_phase_a_amfi_syscall,
++};
++
++SECURITY_READ_ONLY_LATE(static struct mac_policy_conf) y35a_phase_a_amfi_conf = {
++	.mpc_name = "AMFI",
++	.mpc_fullname = "Y35A miniamfi AMFI stand-in (4903 adaptation)",
++	.mpc_labelnames = NULL,
++	.mpc_labelname_count = 0,
++	.mpc_ops = &y35a_phase_a_amfi_ops,
++	.mpc_loadtime_flags = 0,
++	.mpc_field_off = NULL,
++};
++
++SECURITY_READ_ONLY_LATE(static mac_policy_handle_t) y35a_phase_a_amfi_handle;
++
++void
++y35a_phase_a_amfi_init(void)
++{
++	int error = mac_policy_register(&y35a_phase_a_amfi_conf,
++	    &y35a_phase_a_amfi_handle, NULL);
++	if (error != 0)
++		panic("Y35A Phase-A AMFI policy registration failed: %d", error);
++}
++#endif /* XNU_Y35A_PHASE_A_AMFI */
+--- a/libkern/conf/files
++++ b/libkern/conf/files
+@@ -83,7 +83,9 @@
+ 
+ libkern/minicrypto/mc_digests.c			standard
+ libkern/minicrypto/mc_aes.c			standard
+ libkern/minicrypto/y35a_minicrypto_4903.c	standard
++
++libkern/amfi/miniamfi_entitlements.cpp	standard
+ 
+ libkern/img4/interface.c 		standard
+ 

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Reproducibility gate for the exp-31 vendored slices (design step 3).
+"""Reproducibility gate for the vendored slices (exp-31 design step 3,
+extended by the order-39 miniamfi swap).
 
-Regenerates both vendor patches from their pinned upstream sources and
-requires byte-identity with the checked-in patches, then re-checks the
-manifest binding (order/sha256/provenance hash closure). This is the
+Regenerates all three vendor patches from their pinned upstream sources
+and requires byte-identity with the checked-in patches, then re-checks
+the manifest binding (order/sha256/provenance hash closure). This is the
 CI-facing entry point; the per-patch logic lives in the vendor scripts
 and their contract tests.
 
@@ -11,12 +12,14 @@ Inputs:
   --repo-root        repository checkout (default: script's repo)
   --minicrypto-source  pinned hakios-xnu-kernel repo (env MINICRYPTO_SOURCE)
   --hfs-source         pinned apple-oss-distributions/hfs repo (env HFS_SOURCE)
+  --miniamfi-source    pinned hakios-xnu-kernel repo (env MINIAMFI_SOURCE,
+                       falls back to MINICRYPTO_SOURCE: same repo, same pin)
   --xnu-source         pinned xnu-4903 repo (env XNU_PINNED_SOURCE); a
                        pristine checkout at the pin is materialized and
-                       the manifest chain (orders 0-35) is applied to a
-                       scratch copy, never to the given repo.
+                       the manifest chain (orders 0-35, 38) is applied to
+                       a scratch copy, never to the given repo.
 
-Exit 0 = both patches reproduce byte-exact and the binding holds.
+Exit 0 = all three patches reproduce byte-exact and the binding holds.
 Exit 1 = any mismatch (diff printed by the vendor script).
 """
 import argparse
@@ -33,16 +36,19 @@ XNU_COMMIT = "494ffe1c29d37ca720c37328feb83069c9641b67"
 
 
 def post_chain_tree(xnu_source: Path, manifest: dict, tmp: Path) -> Path:
-    """Materialize pristine pinned pre-images and apply chain orders 0-35.
+    """Materialize pristine pinned pre-images and apply the non-vendor chain
+    orders (0-35 plus the exp-30b instrumentation at 38).
 
     Same recipe as tests/test_y35a_hfs_vendor.py ReDerivationContract:
     parse each chain patch for touched files, `git show` the pristine
-    pre-images, then `git apply` in order. The HFS/minicrypto entries
-    (36/37) are the subjects of verification and are NOT applied here.
+    pre-images, then `git apply` in order. The minicrypto/HFS/miniamfi
+    entries (36/37/39) are the subjects of verification and are NOT
+    applied here.
     """
     chain = [p for p in manifest["patches"]
              if p["path"] not in ("patches/xnu/native-y35a-minicrypto-v1.patch",
-                                  "patches/xnu/native-y35a-hfs-root-v1.patch")]
+                                  "patches/xnu/native-y35a-hfs-root-v1.patch",
+                                  "patches/xnu/native-y35a-miniamfi-v1.patch")]
     tree = tmp / "xnu"
     tree.mkdir()
     subprocess.run(["git", "init", "-q", str(tree)], check=True)
@@ -92,7 +98,8 @@ def check_binding(manifest: dict) -> None:
         raise SystemExit("provenance hash closure broken")
     provenance = json.loads(raw)
     for rel in ("patches/xnu/native-y35a-minicrypto-v1.patch",
-                "patches/xnu/native-y35a-hfs-root-v1.patch"):
+                "patches/xnu/native-y35a-hfs-root-v1.patch",
+                "patches/xnu/native-y35a-miniamfi-v1.patch"):
         patch_sha = hashlib.sha256((ROOT / rel).read_bytes()).hexdigest()
         for label, patches in (("manifest", manifest["patches"]),
                                ("provenance", provenance["patches"])):
@@ -108,11 +115,16 @@ def main() -> int:
                     default=Path(os.environ.get("MINICRYPTO_SOURCE", "")))
     ap.add_argument("--hfs-source", type=Path,
                     default=Path(os.environ.get("HFS_SOURCE", "")))
+    ap.add_argument("--miniamfi-source", type=Path,
+                    default=Path(os.environ.get(
+                        "MINIAMFI_SOURCE", os.environ.get("MINICRYPTO_SOURCE", ""))))
     ap.add_argument("--xnu-source", type=Path,
                     default=Path(os.environ.get("XNU_PINNED_SOURCE", "")))
     args = ap.parse_args()
     for label, path in (("minicrypto", args.minicrypto_source),
-                        ("hfs", args.hfs_source), ("xnu", args.xnu_source)):
+                        ("hfs", args.hfs_source),
+                        ("miniamfi", args.miniamfi_source),
+                        ("xnu", args.xnu_source)):
         if not (path / ".git").exists():
             raise SystemExit(f"pinned {label} source repo required: {path}")
 
@@ -129,6 +141,7 @@ def main() -> int:
              "--check"],
             capture_output=True, text=True)
         print(result.stdout[-4000:], end="")
+        minicrypto_ok = result.returncode == 0
         if result.returncode:
             print(result.stderr, end="")
             failures += 1
@@ -141,11 +154,34 @@ def main() -> int:
         if result.returncode:
             print(result.stderr, end="")
             failures += 1
+        # The miniamfi conf/files hunk anchors on the minicrypto registration
+        # line added at order 36, so its pre-image tree must include the
+        # minicrypto slice. Only apply it after the byte-identity check above
+        # passed (the applied bytes are then the verified checked-in bytes).
+        if minicrypto_ok:
+            result = subprocess.run(
+                ["git", "-C", str(tree), "apply",
+                 str(ROOT / "patches/xnu/native-y35a-minicrypto-v1.patch")],
+                capture_output=True, text=True)
+            if result.returncode:
+                print(result.stderr, end="")
+                failures += 1
+        # The swap pre-image is the order-6 stub inside the same post-chain
+        # tree; hfs at 37 does not touch kern_phase_a_amfi.c.
+        result = subprocess.run(
+            [sys.executable, "-I", str(ROOT / "scripts/ci/vendor_miniamfi.py"),
+             "--source", str(args.miniamfi_source), "--source-tree", str(tree),
+             "--check"],
+            capture_output=True, text=True)
+        print(result.stdout[-4000:], end="")
+        if result.returncode:
+            print(result.stderr, end="")
+            failures += 1
 
     if failures:
         print(f"vendor provenance gate: {failures} patch(es) failed re-derivation")
         return 1
-    print("vendor provenance gate: both patches reproduce byte-exact; binding holds")
+    print("vendor provenance gate: all three patches reproduce byte-exact; binding holds")
     return 0
 
 

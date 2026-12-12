@@ -302,13 +302,15 @@ class NativeXnuBuildContractTest(unittest.TestCase):
                 "y35a_storage_fallback": args.y35a_storage_fallback,
                 "native_minicrypto": args.native_minicrypto,
                 "native_hfs": args.native_hfs,
+                "native_miniamfi": args.native_miniamfi,
                 "other_cflags": ["-DXNU_NATIVE_EARLY_FAULT=1", "-DOS_FIREHOSE_SPI=1"]
                 + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
                 + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
                 + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
                 + (["-DXNU_Y35A_STORAGE_FALLBACK=1"] if args.y35a_storage_fallback else [])
                 + (["-DXNU_NATIVE_MINICRYPTO=1"] if args.native_minicrypto else [])
-                + (["-DXNU_NATIVE_HFS=1"] if args.native_hfs else []),
+                + (["-DXNU_NATIVE_HFS=1"] if args.native_hfs else [])
+                + (["-DXNU_NATIVE_MINIAMFI=1"] if args.native_miniamfi else []),
             },
         }
         args.expected_sha256 = expected
@@ -448,6 +450,7 @@ class NativeXnuBuildContractTest(unittest.TestCase):
                 "y35a_storage_fallback": False,
                 "native_minicrypto": False,
                 "native_hfs": False,
+                "native_miniamfi": False,
                 "other_cflags": ["-DXNU_NATIVE_EARLY_FAULT=1", "-DOS_FIREHOSE_SPI=1",
                                  "-DXNU_Y35A_A53=1", "-DXNU_Y35A_LOW_VECTOR=1"],
             })

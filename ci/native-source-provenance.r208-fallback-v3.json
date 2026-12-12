@@ -5,14 +5,19 @@
     "local_build_allowed": false
   },
   "phase_a_amfi": {
-    "version": 1,
-    "status": "phase-a-hack-source-bound",
-    "patch": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-    "patch_sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
+    "version": 2,
+    "status": "miniamfi-swap-source-bound",
+    "patch": "patches/xnu/native-y35a-miniamfi-v1.patch",
+    "patch_sha256": "8d47e52c7f4d87d13014754cdb006a443963ec8a9dbe82b6df9cf5ffb7809777",
     "policy_name": "AMFI",
-    "allowed_request": 90,
-    "allowed_pid": 1,
-    "output_flags": 255,
+    "allowed_request": [
+      90,
+      96,
+      102
+    ],
+    "allowed_pid": "any",
+    "output_flags": 511,
+    "adhoc_platform_binary_grant": true,
     "other_requests": "ENOPOLICY",
     "vnode_signature_bypass": false,
     "trustcache_or_ppl_implementation": false,
@@ -52,7 +57,8 @@
     "libplatform": "26a76f6563c7bf6472159b772349ff1ca599f8fb",
     "llvm": "58c46bae21181fb4240cf964461bea738d96d50e",
     "minicrypto": "e72c3edd61e1fde30a1588fabdfb6c00b97b861e",
-    "hfs": "8739f992afd296878117b2ba93490e72c26d4b47"
+    "hfs": "8739f992afd296878117b2ba93490e72c26d4b47",
+    "miniamfi": "e72c3edd61e1fde30a1588fabdfb6c00b97b861e"
   },
   "prelink_abi": {
     "version": 1,
@@ -298,6 +304,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch",
       "sha256": "6f2757a7e8810e00ed31fa253629cb1565d08334cca0f70cc6b25124b3ee1d4b"
+    },
+    {
+      "order": 39,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-miniamfi-v1.patch",
+      "sha256": "8d47e52c7f4d87d13014754cdb006a443963ec8a9dbe82b6df9cf5ffb7809777"
     }
   ],
   "schema": 1,
@@ -309,7 +321,7 @@
   "source_diff": null,
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "d1e655e5ebd87ed2ec1c73820e3f2ebb03c612bfda62fb868151de63e8278875"
+    "sha256": "05aad6ca09c2c95582e4114957c07dfd5080f045d81a33e944d2559298707980"
   },
   "apfs_preroot_provider": {
     "version": 2,

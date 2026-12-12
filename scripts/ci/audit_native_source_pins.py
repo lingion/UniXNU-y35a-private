@@ -51,7 +51,10 @@ def audit(manifest_path: Path, repo_root: Path) -> dict:
     if phase_a != provenance_phase_a:
         raise ValueError("candidate manifest and provenance Phase-A contracts differ before pin audit")
     phase_status = phase_a.get("status")
-    if phase_status not in ("pin-audit-pending", "phase-a-hack-source-bound"):
+    # The order-39 miniamfi swap binds a second source-bound form; the
+    # pending transition still lands on the legacy PID1 form.
+    if phase_status not in ("pin-audit-pending", "phase-a-hack-source-bound",
+                            "miniamfi-swap-source-bound"):
         raise ValueError("Phase-A pin status must be pending or source-bound")
     phase_pending = phase_status == "pin-audit-pending"
 
@@ -107,7 +110,8 @@ def audit(manifest_path: Path, repo_root: Path) -> dict:
             contract["status"] = "phase-a-hack-source-bound"
             matching[0]["sha256"] = patch_sha
         elif (contract.get("patch_sha256") != patch_sha
-              or contract.get("status") != "phase-a-hack-source-bound"
+              or contract.get("status") not in ("phase-a-hack-source-bound",
+                                                "miniamfi-swap-source-bound")
               or matching[0].get("sha256") != patch_sha):
             raise ValueError(f"{label} Phase-A source-bound patch pin does not match the current source")
         provider_contract = value["apfs_preroot_provider"]
@@ -167,7 +171,8 @@ def audit(manifest_path: Path, repo_root: Path) -> dict:
         "manifest_path": manifest_path.relative_to(repo_root).as_posix(),
         "source_provenance_path": manifest["source_provenance"],
         "expected_pins": {
-            "phase_a_status": "phase-a-hack-source-bound",
+            "phase_a_status": ("phase-a-hack-source-bound" if phase_pending
+                               else phase_status),
             "phase_a_patch_sha256": patch_sha,
             "apfs_preroot_provider_status": "source-bound-fail-closed-native-candidate",
             "apfs_preroot_provider_patch_sha256": provider_patch_sha,

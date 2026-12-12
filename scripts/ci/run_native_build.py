@@ -114,7 +114,8 @@ def validate_native_provenance(manifest: dict, repo_root: Path) -> dict:
     # exp-31 vendored slices: pins are optional so older candidates keep
     # validating, but when present they must match the provenance map.
     for key, field in (("minicrypto", "minicrypto_source_commit"),
-                       ("hfs", "hfs_source_commit")):
+                       ("hfs", "hfs_source_commit"),
+                       ("miniamfi", "miniamfi_source_commit")):
         if native_inputs.get(field) is not None:
             commit_map[key] = native_inputs[field]
     if source_provenance.get("native_input_commits") != commit_map:
@@ -157,7 +158,8 @@ def validate_native_provenance(manifest: dict, repo_root: Path) -> dict:
                 or phase_a_contract.get("device_run_allowed") is not False
                 or phase_a_contract.get("original_amfi_kext_selected_for_prelink") is not False):
             raise SystemExit("Phase-A AMFI contract is incomplete or exceeds offline scope")
-        if (phase_a_contract.get("status") != "phase-a-hack-source-bound"
+        if (phase_a_contract.get("status") not in
+                ("phase-a-hack-source-bound", "miniamfi-swap-source-bound")
                 or set(phase_a_contract.get("patch_sha256", "")) == {"0"}):
             raise SystemExit("Phase-A AMFI source pins are pending; native build is prohibited")
         phase_patch = {item.get("path"): item.get("sha256")

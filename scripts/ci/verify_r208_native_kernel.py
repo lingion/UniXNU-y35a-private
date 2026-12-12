@@ -273,6 +273,9 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         ("HFS root", "patches/xnu/native-y35a-hfs-root-v1.patch",
          "-DXNU_NATIVE_HFS=1", "native_hfs",
          {"_hfs_vfsops", "_y35a_hfs_register"}),
+        ("miniamfi", "patches/xnu/native-y35a-miniamfi-v1.patch",
+         "-DXNU_NATIVE_MINIAMFI=1", "native_miniamfi",
+         {"_miniamfi_entitlement_boolean", "_miniamfi_entitlement_present"}),
     ):
         suffix = "/" + relative
         declared = [item for item in provenance.get("inputs", {}).get("source_diff", [])
@@ -423,7 +426,28 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
             raise ValueError("APFS provider v2 patch is not uniquely bound to the staged native source")
         if "-DXNU_Y35A_PHASE_A_AMFI=1" not in linked_driver_flags:
             raise ValueError("Phase-A AMFI profile macro is absent from recorded build flags")
-        if (phase_a_contract.get("status") != "phase-a-hack-source-bound"
+        # Dual-form contract (order-39 miniamfi swap): the legacy PID1 stub
+        # form stays verbatim for exp-30b-era builds; the swap form binds
+        # the daemon-launch semantics (allow-all 0x1ff, adhoc platform-bit
+        # grant through the nine-argument signature hook) and must carry
+        # the vendored entitlements slice macro in the same build.
+        miniamfi_swap = phase_a_contract.get("status") == "miniamfi-swap-source-bound"
+        if miniamfi_swap:
+            if (phase_a_contract.get("version") != 2
+                    or phase_a_contract.get("policy_name") != "AMFI"
+                    or phase_a_contract.get("allowed_pid") != "any"
+                    or phase_a_contract.get("allowed_request") != [90, 96, 102]
+                    or phase_a_contract.get("output_flags") != 511
+                    or phase_a_contract.get("adhoc_platform_binary_grant") is not True
+                    or phase_a_contract.get("other_requests") != "ENOPOLICY"
+                    or phase_a_contract.get("vnode_signature_bypass") is not False
+                    or phase_a_contract.get("trustcache_or_ppl_implementation") is not False
+                    or phase_a_contract.get("original_amfi_kext_selected_for_prelink") is not False
+                    or phase_a_contract.get("device_run_allowed") is not False):
+                raise ValueError("miniamfi swap contract exceeds its bounded source-bound scope")
+            if "-DXNU_NATIVE_MINIAMFI=1" not in linked_driver_flags:
+                raise ValueError("miniamfi swap contract is recorded without the vendored entitlements macro")
+        elif (phase_a_contract.get("status") != "phase-a-hack-source-bound"
                 or phase_a_contract.get("policy_name") != "AMFI"
                 or phase_a_contract.get("allowed_pid") != 1
                 or phase_a_contract.get("allowed_request") != 90
@@ -471,17 +495,34 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
                 or startup_text.count("y35a_phase_a_amfi_init();") != 1
                 or phase_init_offset <= initmach_offset):
             raise ValueError("Phase-A AMFI registration is not called exactly once after mac_policy_initmach")
-        for required in (
-                "proc_pid(p) != 1",
-                "call != Y35A_PHASE_A_AMFI_DYLD_POLICY",
-                "return ENOPOLICY;",
-                "uint64_t output = 0xff;",
-                '.mpc_name = "AMFI"',
-                "mac_policy_register(&y35a_phase_a_amfi_conf"):
-            if required not in policy_text:
-                raise ValueError(f"Phase-A AMFI source lacks bounded behavior: {required}")
-        if "mpo_vnode_check_signature" in policy_text or "CS_PLATFORM_BINARY" in policy_text:
-            raise ValueError("Phase-A AMFI source contains an out-of-scope vnode/platform bypass")
+        if miniamfi_swap:
+            for required in (
+                    "call != Y35A_MINIAMFI_CHECK_DYLD_POLICY",
+                    "return ENOPOLICY;",
+                    "uint64_t output = Y35A_MINIAMFI_DYLD_OUTPUT_ALLOW_ALL;",
+                    "#define Y35A_MINIAMFI_DYLD_OUTPUT_ALLOW_ALL  0x1ffULL",
+                    ".mpo_vnode_check_signature = y35a_phase_a_amfi_vnode_check_signature",
+                    "*cs_flags |= CS_PLATFORM_BINARY;",
+                    '.mpc_name = "AMFI"',
+                    "mac_policy_register(&y35a_phase_a_amfi_conf"):
+                if required not in policy_text:
+                    raise ValueError(f"miniamfi swap source lacks bounded behavior: {required}")
+            if "proc_pid(p) != 1" in policy_text:
+                raise ValueError("miniamfi swap source still gates the dyld answer to PID 1")
+            if policy_text.count('.mpc_name = "AMFI"') != 1:
+                raise ValueError("miniamfi swap source registers AMFI more than once")
+        else:
+            for required in (
+                    "proc_pid(p) != 1",
+                    "call != Y35A_PHASE_A_AMFI_DYLD_POLICY",
+                    "return ENOPOLICY;",
+                    "uint64_t output = 0xff;",
+                    '.mpc_name = "AMFI"',
+                    "mac_policy_register(&y35a_phase_a_amfi_conf"):
+                if required not in policy_text:
+                    raise ValueError(f"Phase-A AMFI source lacks bounded behavior: {required}")
+            if "mpo_vnode_check_signature" in policy_text or "CS_PLATFORM_BINARY" in policy_text:
+                raise ValueError("Phase-A AMFI source contains an out-of-scope vnode/platform bypass")
     if not provenance.get("staged_inputs", {}).get("source_tree_after_compatibility_sha256"):
         raise ValueError("final staged source tree hash is missing")
     if staged_source_path != Path(provenance.get("run_root", ""), "src").resolve(strict=True):
@@ -605,6 +646,9 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
             "_y35a_phase_a_amfi_syscall",
             "_mac_policy_register",
         }
+        # The vnode signature hook is static in the shell (no nm symbol);
+        # its linkage is covered by the vendored entitlement symbols in the
+        # miniamfi vendor slice check below.
         missing_phase_a_symbols = sorted(required_phase_a_symbols - nm_symbols)
         if missing_phase_a_symbols:
             raise ValueError("final kernel is missing Phase-A AMFI symbols: "
@@ -665,7 +709,7 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
         "driver_archive_sha256": archive_expected,
         "driver_symbols": symbol_results,
         "missing_driver_symbols": [],
-        "phase_a_amfi": ({
+        "phase_a_amfi": (dict({
             "kind": phase_a_contract["status"],
             "patch_sha256": phase_a_contract["patch_sha256"],
             "policy_name": phase_a_contract["policy_name"],
@@ -676,7 +720,8 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
             "vnode_signature_bypass": False,
             "trustcache_or_ppl_implementation": False,
             "runtime_qualified": False,
-        } if phase_a_contract is not None else None),
+        }, **({"adhoc_platform_binary_grant": True} if miniamfi_swap else {}))
+            if phase_a_contract is not None else None),
         "apfs_preroot_provider": ({
             "version": apfs_preroot_contract["version"],
             "status": "linked-symbols-present-source-failure-gate-passed",

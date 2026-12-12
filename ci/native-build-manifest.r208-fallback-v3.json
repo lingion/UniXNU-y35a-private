@@ -5,19 +5,25 @@
       "--phase-a-amfi",
       "--y35a-storage-fallback",
       "--native-minicrypto",
-      "--native-hfs"
+      "--native-hfs",
+      "--native-miniamfi"
     ],
     "jobs": 4
   },
   "phase_a_amfi": {
-    "version": 1,
-    "status": "phase-a-hack-source-bound",
-    "patch": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
-    "patch_sha256": "ca9856c120096d64fb100865961239d06f088e29231a93561b7faf264681c49b",
+    "version": 2,
+    "status": "miniamfi-swap-source-bound",
+    "patch": "patches/xnu/native-y35a-miniamfi-v1.patch",
+    "patch_sha256": "8d47e52c7f4d87d13014754cdb006a443963ec8a9dbe82b6df9cf5ffb7809777",
     "policy_name": "AMFI",
-    "allowed_request": 90,
-    "allowed_pid": 1,
-    "output_flags": 255,
+    "allowed_request": [
+      90,
+      96,
+      102
+    ],
+    "allowed_pid": "any",
+    "output_flags": 511,
+    "adhoc_platform_binary_grant": true,
     "other_requests": "ENOPOLICY",
     "vnode_signature_bypass": false,
     "trustcache_or_ppl_implementation": false,
@@ -249,7 +255,8 @@
     "libplatform_tag": "libplatform-177.270.1",
     "llvm_commit": "58c46bae21181fb4240cf964461bea738d96d50e",
     "minicrypto_source_commit": "e72c3edd61e1fde30a1588fabdfb6c00b97b861e",
-    "hfs_source_commit": "8739f992afd296878117b2ba93490e72c26d4b47"
+    "hfs_source_commit": "8739f992afd296878117b2ba93490e72c26d4b47",
+    "miniamfi_source_commit": "e72c3edd61e1fde30a1588fabdfb6c00b97b861e"
   },
   "patches": [
     {
@@ -485,6 +492,12 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch",
       "sha256": "6f2757a7e8810e00ed31fa253629cb1565d08334cca0f70cc6b25124b3ee1d4b"
+    },
+    {
+      "order": 39,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-miniamfi-v1.patch",
+      "sha256": "8d47e52c7f4d87d13014754cdb006a443963ec8a9dbe82b6df9cf5ffb7809777"
     }
   ],
   "prelink_abi": {
@@ -498,11 +511,11 @@
     "status": "source-bound-native-gate"
   },
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "789939e892d6da34bdd23e078fa15fef9a824ef028350fec5668f339a034e572",
+  "source_provenance_sha256": "a98d1600842caddc6cf2e3aca3855e019df54eb7a69c928e4628794d8de9074c",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
-    "sha256": "d1e655e5ebd87ed2ec1c73820e3f2ebb03c612bfda62fb868151de63e8278875"
+    "sha256": "05aad6ca09c2c95582e4114957c07dfd5080f045d81a33e944d2559298707980"
   },
   "apfs_preroot_provider": {
     "version": 2,

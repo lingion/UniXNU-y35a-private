@@ -208,15 +208,20 @@ def main() -> int:
 
     if not isinstance(phase_a, dict):
         raise SystemExit("fallback-v3 manifest lacks the Phase-A AMFI contract")
+    # Order-39 miniamfi swap: the chain-final AMFI policy is the miniamfi
+    # stand-in (version 2). Every pid gets the allow-all dyld answer and
+    # adhoc signatures are granted the platform bit through the nine-
+    # argument vnode signature hook; the policy stays offline-only.
     expected_phase_a = {
-        "version": 1,
-        "status": "phase-a-hack-source-bound",
-        "patch": "patches/xnu/native-y35a-phase-a-amfi-pid1.patch",
+        "version": 2,
+        "status": "miniamfi-swap-source-bound",
+        "patch": "patches/xnu/native-y35a-miniamfi-v1.patch",
         "patch_sha256": phase_a.get("patch_sha256"),
         "policy_name": "AMFI",
-        "allowed_request": 90,
-        "allowed_pid": 1,
-        "output_flags": 255,
+        "allowed_request": [90, 96, 102],
+        "allowed_pid": "any",
+        "output_flags": 511,
+        "adhoc_platform_binary_grant": True,
         "other_requests": "ENOPOLICY",
         "vnode_signature_bypass": False,
         "trustcache_or_ppl_implementation": False,
@@ -224,9 +229,10 @@ def main() -> int:
         "device_run_allowed": False,
     }
     if phase_a != expected_phase_a:
-        raise SystemExit("Phase-A AMFI contract is not the bounded, offline-only form")
-    if not {"--phase-a-amfi", "--y35a-a53"}.issubset(set(manifest.get("build", {}).get("flags", []))):
-        raise SystemExit("native build must explicitly enable both the Y35A and Phase-A AMFI profiles")
+        raise SystemExit("Phase-A AMFI contract is not the bounded miniamfi swap form")
+    if not {"--phase-a-amfi", "--y35a-a53", "--native-miniamfi"}.issubset(
+            set(manifest.get("build", {}).get("flags", []))):
+        raise SystemExit("native build must explicitly enable the Y35A, Phase-A AMFI and miniamfi profiles")
     phase_patch = next(
         (item for item in patches if item["path"] == phase_a["patch"]), None)
     if phase_patch is None or phase_patch["sha256"] != phase_a["patch_sha256"]:
@@ -307,18 +313,41 @@ def main() -> int:
         if phase_init <= initmach or startup.count("y35a_phase_a_amfi_init();") != 1:
             raise SystemExit("Phase-A AMFI registration must occur exactly once after mac_policy_initmach")
         for required in (
-                "proc_pid(p) != 1",
-                "call != Y35A_PHASE_A_AMFI_DYLD_POLICY",
+                "call != Y35A_MINIAMFI_CHECK_DYLD_POLICY",
                 "return ENOPOLICY;",
-                "uint64_t output = 0xff;",
+                "uint64_t output = Y35A_MINIAMFI_DYLD_OUTPUT_ALLOW_ALL;",
+                "#define Y35A_MINIAMFI_DYLD_OUTPUT_ALLOW_ALL  0x1ffULL",
+                ".mpo_vnode_check_signature = y35a_phase_a_amfi_vnode_check_signature",
+                "*cs_flags |= CS_PLATFORM_BINARY;",
                 '.mpc_name = "AMFI"',
                 "mac_policy_register(&y35a_phase_a_amfi_conf",
                 "if (error != 0)",
                 "Y35A Phase-A AMFI policy registration failed"):
             if required not in amfi:
-                raise SystemExit(f"Phase-A AMFI source lacks required bounded behavior: {required}")
-        if "mpo_vnode_check_signature" in amfi or "CS_PLATFORM_BINARY" in amfi:
-            raise SystemExit("Phase-A AMFI source must not add a vnode or platform-signature bypass")
+                raise SystemExit(f"miniamfi swap source lacks required bounded behavior: {required}")
+        if "proc_pid(p) != 1" in amfi:
+            raise SystemExit("miniamfi swap source must not keep the PID1-only dyld gate")
+        if amfi.count('.mpc_name = "AMFI"') != 1:
+            raise SystemExit("miniamfi swap source must register the AMFI policy exactly once")
+        entitlements = (checkout / "libkern/amfi/miniamfi_entitlements.cpp").read_text()
+        compat = (checkout / "libkern/amfi/y35a_amfi_compat_4903.h").read_text()
+        for required in (
+                "miniamfi_entitlement_boolean",
+                "miniamfi_entitlement_string",
+                "miniamfi_entitlement_present"):
+            if required not in entitlements or required not in amfi:
+                raise SystemExit(f"miniamfi entitlements delegation is not bound: {required}")
+        for required in (
+                "#if defined(XNU_NATIVE_MINIAMFI) && XNU_NATIVE_MINIAMFI",
+                "#define KERN_NOT_FOUND KERN_FAILURE",
+                "#define kalloc_data(size, flags) kalloc(size)",
+                "#define kfree_data(addr, size) kfree(addr, size)",
+                "#define Z_WAITOK 0"):
+            if required not in compat:
+                raise SystemExit(f"miniamfi compat bridge lacks its pinned form: {required}")
+        conf = (checkout / "libkern/conf/files").read_text()
+        if "libkern/amfi/miniamfi_entitlements.cpp\tstandard" not in conf:
+            raise SystemExit("libkern conf/files does not register the vendored miniamfi entitlements body")
 
     print(json.dumps({
         "ok": True,
@@ -335,6 +364,8 @@ def main() -> int:
             "policy_name": phase_a["policy_name"],
             "allowed_pid": phase_a["allowed_pid"],
             "allowed_request": phase_a["allowed_request"],
+            "output_flags": phase_a["output_flags"],
+            "adhoc_platform_binary_grant": phase_a["adhoc_platform_binary_grant"],
             "other_requests": phase_a["other_requests"],
             "vnode_signature_bypass": phase_a["vnode_signature_bypass"],
             "original_amfi_kext_selected_for_prelink": phase_a["original_amfi_kext_selected_for_prelink"],
