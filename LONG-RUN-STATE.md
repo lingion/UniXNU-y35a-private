@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-12T17:55:00+08:00。
+2026-12-12T18:11:00+08:00。
 
 ## 实验序列
 
@@ -66,10 +66,13 @@ OSUnserializeXML 二参 NULL 调用歧义（OSUnserialize.h :67/:93 两
 核验落库 f17d0e9（六件一笔，patch a39c9470/manifest 035a1fd7/
 provenance 6508b27b；主线 fresh focused 带 XNU_PINNED_SOURCE
 180P/1S 64.82s，分歧归因=环境变量缺失；全套子代理 1364P），push
-判等 PUSH_EQUAL f17d0e9；native 已重派 48960239602（五参照旧，
-driver 48521988016 不变，headSha 判等 f17d0e9，queued），编译过
-歧义点后 R6 链接面首次行使；证据 round-native-r6-20261212-1714
-（13/13 OK）+round-miniamfi-fix-20261212-1725（12 件）。32e5add 双 CI
+判等 PUSH_EQUAL f17d0e9；native 48960239602 已回收 success（24 步
+全 success，零真编译错误，nm 实证两重载+miniamfi 四查询符号在位，
+R6 编译+链接双面闭案；kernel 8398ed8d/13436248 B 契约三方 sha 判
+等，phase_a_amfi.patch_sha256==a39c9470；产物落
+round-native-success-20261212-1805，33/33 OK）；证据
+round-native-r6-20261212-1714（13/13 OK）+
+round-miniamfi-fix-20261212-1725（12 件）。32e5add 双 CI
 48955867342/48955867382 双 success。order-40 四裁决入账（编排独立
 复核无异议）：A1 阶梯锚（1=达尾/2=flush 调用前/3=flush 返回后）已
 重派 a7e711d0（round-mountroot-order40-s7-20261212-1725，v1 不动）；
@@ -82,9 +85,12 @@ rebase，独立 exp40 清单不混 order-39，baseline=exp-31 页 526471c4；
 如实登记），主线核验与 exp40 清单/binding/门禁链待办，未接线未
 上机。sleepy 备份旧链 bu4u1bf01 exit 144=协作方 17:19 收敛单写者
 所致，判等与删源均归 e3d6cc 待其收口通报；残窗批 a7898a67 已交齐
-抑验（78/78 OK），A1-A4 待主线裁决。/tmp 清理：linkedgate 闭、
-claude-501 划界 17 目录删（62M→44M）。下一步：native 48960239602
-回收→S7 v2 核验→exp40 清单/binding/门禁链→残窗批裁决落库→
+抑验（78/78 OK），A1-A4 待主线裁决（等 17415 复核回执一并裁）。
+/tmp 清理：linkedgate 闭、claude-501 划界 17 目录删（62M→44M）。
+58622 两函签核收讫（67.60/67.61）。S7 v2 主线核验完成
+（MAINLINE-VERIFY.md ffb4ff4a），exp40 清单/binding/门禁链草案
+离线备产在途（compare-plan 真源 7bc2fce0 已转达）。下一步：exp40
+草案交回核验→落库→CI→完整门禁+G0 后才上机→残窗批裁决落库→
 order-41/42 串行接力。
 双锁 absent，device_run_allowed=false，失败即 false 无重试。/tmp
 三大件呈批与 __file__ 落库两问仍悬置等用户。历史根挂载卡点由

@@ -1,9 +1,28 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-12T17:55:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-12T18:11:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：修复批落库 f17d0e9+native 重派 48960239602+S7 v2 交回待核验（2026-12-12 17:5x）
+## 当前阶段：native success 回收+R6 双面闭案+exp40 草案备产在途（2026-12-12 18:1x）
+
+native 48960239602 completed success（headSha 判等 f17d0e9，24 步全
+success）。build.log 196175 行 27 处 error: 逐行核对全为字面量噪声，
+零真编译错误；miniamfi :58803 编译段无歧义报错；LD/STRIP/LIBTOOL/
+CTFMERGE 全链走完。R6 闭案：nm 实证二参/三参 OSUnserializeXML 两
+重载符号与 miniamfi 四查询符号均在 unstripped 内核符号表——链接面
+首次真正行使且通过，口径由「编译可达性证实、链接面未检验」升级为
+编译+链接双面通过。kernel 契约哈希闭包：8398ed8d/13436248 B 三方
+判等，phase_a_amfi.patch_sha256==落库 a39c9470 判等；apfs_preroot/
+data_mount 静态门 passed。产物四件落
+round-native-success-20261212-1805（33/33 OK）。58622 两函签核
+收讫（67.60 三笔+67.61 修复批，native 补签事实已通报）。S7 v2
+主线核验完成与编排互证一致；exp40 清单/binding/门禁链草案离线
+备产在途（compare-plan 真源 7bc2fce0 已转达）。下一步：草案交回
+核验→落库→CI→完整门禁+G0 后才上机；残窗批 A1-A4 等 17415 回执
+一并裁→落库批串行；order-41/42 接力。双锁 absent，
+device_run_allowed=false。
+
+## 历史阶段：修复批落库 f17d0e9+native 重派 48960239602+S7 v2 交回待核验（2026-12-12 17:5x）
 
 order-39 修复批核验落库：六件一笔 f17d0e9（patch a39c9470/vendor/
 tests/manifest 035a1fd7/provenance 6508b27b/REFERENCES），主线 fresh

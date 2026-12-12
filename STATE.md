@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T17:55:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
+更新时间：2026-12-12T18:11:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
 absent（capture finally 代际判等删锁），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。三方 READY 齐（58622 台账 67.51+17415 首跑全量 READY
 判词 :2412+编排双路定性收讫），binding 已翻 bound=true（新 sha
@@ -28,9 +28,12 @@ OSUnserializeXML 二参 NULL 调用歧义（OSUnserialize.h :67/:93 两候选，
 manifest 035a1fd7/provenance 6508b27b/REFERENCES；主线 fresh focused
 带 XNU_PINNED_SOURCE 180P/1S/2sub 64.82s，首跑 177P/4S 分歧归因=环境
 变量缺失非代码缺陷；全套子代理 1364P 零 FAILED），push 判等
-PUSH_EQUAL f17d0e9；native 已重派 48960239602（五参照旧，driver
-48521988016 不变，headSha 判等 f17d0e9，queued），编译过 :52827 歧义
-点后 R6 链接面首次行使，回收后按实补记；证据双落
+PUSH_EQUAL f17d0e9；native 48960239602 已回收 success（24 步全
+success，build.log 27 处 error: 全字面量噪声零真错，LD/STRIP/
+LIBTOOL/CTFMERGE 全链走完；nm 实证两重载符号+miniamfi 四查询符号
+在位，R6 编译+链接双面闭案；kernel 8398ed8d/13436248 B 契约三方
+sha 判等，phase_a_amfi.patch_sha256==a39c9470 判等；产物四件落
+round-native-success-20261212-1805，33/33 OK）；证据双落
 round-native-r6-20261212-1714（13/13 OK）+
 round-miniamfi-fix-20261212-1725（12 件）。a7e711d0 S7 v2 已交回
 （e3c142d3/29 hunk/自检 33 PASS/apply-reverse 全 rc0），主线核验与
