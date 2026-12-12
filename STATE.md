@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T19:51:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
+更新时间：2026-12-12T23:41:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
 absent（capture finally 代际判等删锁），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。exp40 已双重核验并 G1 落库 aa660a6（探针 e3c142d3 入仓+
 manifest/provenance 变体+24 用例契约+接线五面，RED 6 接线红→GREEN
@@ -371,6 +371,20 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
 - 设备 `efff9d92` 处于 `fastboot`（`lk2nd-msm8916`）。
 
 ## 当前进度（详见 LOG 2026-12-10 20:20 条目）
+
+- 2026-12-12 23:40 增补（详见 LOG 23:40 节）：exp40 G4 落库四笔已推
+  （ed87aad 落库本体+8027cba wiring_commit 回填+ceb8cbf gitignore
+  白名单/57 页/跟踪回归锁+ c010476 30B decoder pin repin c55327a7），
+  远端头 PUSH_EQUAL c010476。两 CI 红均根因修复：48991452054=
+  gitignore *.bin 吞 57 页假绿（#155 同型，LESSONS 已记）；
+  48992124449=30B doc-pin 锁按设计咬红（共享解码器第四键纯增量）。
+  c010476 head CI 双线在跑（validation/package），全 focused 47 件
+  本机 fresh 在跑，回收后补记。exp40 bound_blockers 6→4（余入口
+  脚本/run-plan/LINKED-GATE/READY），bound=false 保持。17415 新报
+  7c3f49ed 耐久副本判等+claim16 恢复包 109 件独立复算 102 OK/7
+  语义件 DIFF/0 MISSING 与自述一致；B4 slice2 终裁收讫（observer
+  步长编排已修 a62d186，余 Address 越界/读写互斥两项转编排处置）。
+  G5 草案重派离线子代理在跑（输出 round-exp40-g5-draft-20261212-2330）。
 
 - 29b5737 头 CI 已回收：native 48529967159 success（kernel_sha256=
   9d63edf8680cdc46...，size 12903840，三层判等）、tf/package success、

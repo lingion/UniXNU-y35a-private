@@ -1,9 +1,29 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-12T19:51:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-12T23:41:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp40 G3 success 回收+21 键回填批准备+G4 备产在途（2026-12-12 19:5x）
+## 当前阶段：exp40 G4 已落库四笔+两 CI 红根因修复+c010476 CI 在跑（2026-12-12 23:4x）
+
+G4 落库四笔已推（ed87aad 本体：真前缀 6e4dc340cd2e8f48 解码器+
+双锁恰四键版+57 页夹具+门闸 10 组+接线成对 47 件+binding 回填；
+8027cba wiring_commit=ed87aad；ceb8cbf gitignore 白名单+57 页补入+
+git 跟踪回归锁（validation 48991452054 根因=*.bin 吞页假绿）；
+c010476 30B decoder_sha256 repin c55327a7（validation 48992124449
+根因=共享解码器第四键后 doc-pin 锁按设计咬红，修 pin 不修锁））。
+远端头 PUSH_EQUAL c010476。c010476 head CI 双线在跑+全 focused
+47 件本机 fresh 在跑，回收后补记。bound_blockers 6→4（余入口脚本/
+run-plan/LINKED-GATE/READY），bound=false/device_run_allowed=false。
+17415 新报 7c3f49ed 复核+claim16 恢复包 109 件独立复算 102/7/0 通过；
+B4 slice2 终裁收讫（observer 步长编排已修，余 Address 越界/读写
+互斥转编排）。G5 草案重派子代理在跑（round-exp40-g5-draft-20261212-2330）。
+下一步：CI 双线+全 focused 回收→58622 增量签核函→G5 交回核验→
+正式 Actions LINKED-GATE→G7 run-plan 落库批（三写点第三点+P10
+RULED-ACCEPTED+criteria 重钉）→入口脚本落库批→G6 三方 READY→
+bound=true→G8 G0→G9 恰一次 boot→G10 解码判读（含 C9 IGROUPR
+RAZ/WI 判别）。双锁 absent，device_run_allowed=false。
+
+## 历史阶段：exp40 G3 success 回收+21 键回填批准备+G4 备产在途（2026-12-12 19:5x）
 
 G3 package 48968635211 completed success（headSha 判等钉枝
 ci-pin/exp40-d3ebcc5，validate+package 两 job 绿）。zip sha

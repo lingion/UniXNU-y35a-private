@@ -1,3 +1,13 @@
+## Current handoff — 2026-12-12T15:41:00Z
+
+唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。`device_run_allowed=false`，双锁 absent，零设备动作维持。
+
+exp40 G4 落库四笔已推（远端头 PUSH_EQUAL `c010476`）：`ed87aad` 本体（真前缀 6e4dc340cd2e8f48 解码器+双封闭键锁恰四键版+57 页夹具+门闸 10 组 39 用例+接线成对 focused 47 件+binding 回填，bound_blockers 6→4）；`8027cba` wiring_commit 回填；`ceb8cbf` gitignore 白名单+57 页补入+git 跟踪回归锁（validation 48991452054 根因=*.bin 吞页假绿，LESSONS 已记）；`c010476` 30B decoder_sha256 repin c55327a7（validation 48992124449 根因=共享解码器第四键后 doc-pin 锁按设计咬红，修 pin 不修锁）。c010476 head CI 双线在跑，全 focused 47 件本机 fresh 在跑。
+
+17415 新报 7c3f49ed 耐久副本判等；claim16 恢复包 109 件独立复算 102 OK/7 语义件 DIFF/0 MISSING 与自述一致；B4 slice2 终裁收讫（observer 步长编排已修 a62d186，余 Address 越界/读写互斥转编排）。G5 草案重派子代理在跑。
+
+下一步：CI 双线+全 focused 回收→58622 增量签核→G5 交回核验→正式 Actions LINKED-GATE→G7 run-plan 落库批→入口脚本落库批→G6 三方 READY→bound=true→G8 G0→G9 恰一次 boot→G10 解码判读。详见 LOG 23:40 节。
+
 ## Current handoff — 2026-12-05T03:10:00Z
 
 唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。`device_run_allowed=false`，三次 RAM-only 上机，零持久写。

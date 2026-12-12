@@ -2012,3 +2012,14 @@
 - 修正动作:作废错误句;irq_storm=False 标志登记为分母依赖、不能单独作证;可辩护表述改为「全观察期 27.264 s 平均 1521.5 Hz,无持续风暴迹象」加计数总量级对照。同轮采纳协作侧 0x69 同源快照对比(差 0.87%),「风暴消退」改述「持续期缩短/衰减提前」。提交 efa7996。
 - 证据:python3 -I 页面复算 41481/0.9999988=41481.0 Hz;0x69 差 342(0.87%);RESULT 修正段与 SHA256SUMS 刷新 14 项 0 mismatch。
 - 下一次触发:任何「上界/下界/不受影响」类辩护句,先把分子分母的最不利组合代入实算再落笔;混叠口径登记与辩护在同一段落时,强制把两个分母都写出来对比。
+
+## 2026-12-12 exp40 G4 夹具假绿:gitignore *.bin 吞掉 57 页,工作区绿不等于 commit 树绿
+
+- 触发条件:G4 落库笔 ed87aad 后 validation 48991452054 failure,门闸子进程 FileNotFoundError(65-neg-unmapped-prefix.bin 等);本机同套件 fresh 全绿。
+- 漏检环节:commit 前只跑了工作区测试与 git diff --cached --stat,没有把「夹具目录应有的文件集」与 git ls-files 实际跟踪集对照;.gitignore:45 *.bin 全局规则把 exp40-probe-pages 57 页全部吞掉,git add 目录时静默跳过被 ignore 的文件,commit 只含 5 件文本。exp30b 先例(:47-48 白名单)就在旁边,新夹具目录没有照抄白名单。
+- 根因:工作区绿证明的是「本机文件在」,不是「commit 树完整」;CI fresh checkout 只含被跟踪文件,缺页必炸。pr-sop #155 假绿同型(commit 漏 13 文件但 2645 tests 绿)。
+- 错误做法:新夹具目录入库不加 gitignore 白名单;commit 前不做 ls-files 对照;缺页用例 continue 静默跳页(test_landed_bins_match_generator_payloads 旧形态在缺页时全 continue 假绿)。
+- 正确做法:新夹具目录入库三步——gitignore 白名单照先例点名、git add 后 git ls-files 计数对照预期文件数、门闸加 git 跟踪回归锁(红=任一页未跟踪,禁空集假绿);缺页断言 fail-closed。修复批 ceb8cbf(白名单+57 页+test_all_57_bins_are_git_tracked+fail-closed)。
+- 证据:/tmp/exp25-validation-48991452054.log :521 FileNotFoundError 症状句;RED 新锁 1 failed(57 页 missing 列表);GREEN 39 passed+107 subtests;git ls-files .bin 计数 0→57 实测。
+- 对应 gate:test_y35a_exp40_gates.py::HygieneAndFixtureIntegrity::test_all_57_bins_are_git_tracked(已自动化)。
+- 下一次触发:任何新夹具/证据目录首次入库;任何 git add 目录后 commit 前。

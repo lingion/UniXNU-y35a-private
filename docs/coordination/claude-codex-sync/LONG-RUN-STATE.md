@@ -1,5 +1,12 @@
 # UniXNU Y35A long-run state
 
+## 2026-12-12T15:41:00Z — exp40 G4 landed (four commits); two CI reds root-caused and fixed
+
+- D1/D2/D3 NOT_MET. `device_run_allowed=false`, both device locks absent, zero device actions.
+- G4 landing: `ed87aad` (decoder real prefix 6e4dc340cd2e8f48, four-key closed-set locks, 57-page fixture, 10-group gate suite, wiring 47 focused files, binding backfill, blockers 6->4) + `8027cba` (wiring_commit) + `ceb8cbf` (gitignore whitelist + 57 bins + git-tracked regression lock; validation 48991452054 root cause = *.bin swallowed the fixture pages, local green was a false green) + `c010476` (30B decoder pin repin c55327a7; validation 48992124449 = doc-pin lock working as designed after the shared decoder gained the fourth key). Remote head PUSH_EQUAL c010476; its CI pair in progress.
+- 17415 new report 7c3f49ed durable copy verified; claim16 recovery package independently recomputed 102 OK / 7 semantic-reconstruction DIFF / 0 MISSING, matching its own account; B4 slice2 final ruling received (observer stride fixed by orchestrator a62d186; Address>=0x100000 OOB and read/write mutex items handed to orchestrator).
+- Next: CI + full-focused receipts -> 58622 incremental sign-off -> G5 draft review -> formal Actions LINKED-GATE -> G7 run-plan landing -> entry scripts -> three-party READY -> bound=true -> G0 -> exactly one boot -> decode adjudication.
+
 ## 2026-12-05T03:10:00Z — exp-03 read XNU stage 0x0104; the entry word, not the stage, is the discriminator
 
 - D1/D2/D3 NOT_MET. Three RAM-only device runs, zero persistent writes, `device_run_allowed=false`.
