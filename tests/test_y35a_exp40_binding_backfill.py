@@ -742,6 +742,11 @@ def _g6_flip_binding():
     b["bound_blockers"] = []
     b["notes"] = dict(b["notes"])
     b["notes"]["bound"] = "G6 翻转:协作方全量 READY 收讫"
+    # 前提合成显式:dra/authorization 不继承真实 binding 现态——G8 窗口后
+    # 回写 dra=false 但 authorization 留非 null 时,继承值会使伪授权负控
+    # 变合法 G8 窗口态而 DID NOT RAISE。
+    b["device_run_allowed"] = False
+    b["authorization"] = None
     return b
 
 
@@ -802,6 +807,9 @@ def test_backfill_dra_stage_predicate_matrix():
     _assert_backfill_dra_stage_consistent(_g8_window_binding())
     # RED 腿:UNBOUND+dra=true 违反单向蕴含。
     leg = dict(_binding())
+    # bound 显式 False:负控前提合成,不继承真实 binding 现态——否则 G6
+    # 翻转后(bound=true)本腿变伪授权态,症状句错配成预置红窗。
+    leg["bound"] = False
     leg["device_run_allowed"] = True
     with pytest.raises(AssertionError, match="UNBOUND"):
         _assert_backfill_dra_stage_consistent(leg)
@@ -860,6 +868,8 @@ def test_backfill_conditional_locks_accept_g8_window(monkeypatch):
 def test_backfill_conditional_locks_reject_unbound_dra_true(monkeypatch):
     # UNBOUND+dra=true:条件化 dra 纪律锁与谓词都必须给语义症状句 RED。
     leg = dict(_binding())
+    # bound 显式 False:负控前提合成,不继承真实 binding 现态(同矩阵腿)。
+    leg["bound"] = False
     leg["device_run_allowed"] = True
     _patch_binding(monkeypatch, leg)
     with pytest.raises(AssertionError, match="UNBOUND"):
