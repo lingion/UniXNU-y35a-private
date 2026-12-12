@@ -8545,3 +8545,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 五状态件同步(照 5caac74 先例):STATE/LIVE-TARGET/CURRENT/LONG-RUN-STATE 活动真源=根 STATE.md+根 LIVE-TARGET.md+docs/coordination/claude-codex-sync/ 下 CURRENT.md 与 LONG-RUN-STATE.md(git log 实证根目录 CURRENT/LONG-RUN-STATE 双份分别停 13:41/19:53 已退役,零触碰);LOG 本节入账。
 - 当前面:bound=false/device_run_allowed=false/bound_blockers 恰 1 条(协作方全量 READY 未收,照 30B 先例三方签核);run_plan_status=LANDED-DRAFT(a27ba370…;DRAFT/UNBOUND,升 BOUND 归 G6 恰三键 diff);focused 52;新冻结身份五件照 05:24 节。下一步:三方函(新冻结身份+17415 对象 N 收口+58622 红绿双向签核)→G6 三方 READY+binding 复演全 MATCH+负控制恰 1 FAIL→G7 升 BOUND(P7 gate sha c0d8d6ac 三引脚)→G8 G0(吸收 oracle 语义删除逃逸)→G9 恰一次 boot→G10 解码判读。
 - docs 笔单独 commit+push(常设批准);仓内代码零改动;30B 0B 残锁保持未跟踪不入(KEEP,归 G0 前锁协议批)。
+
+## 2026-12-13 05:34 CST claude 主线:docs 同步笔 03eebe4 CI success 回收+三方函已发
+
+- gh 实查:03eebe4 UniXNU validation 49028867009 completed success(watch bno2bz155 rc0;package paths 不含本批 docs 件未触发属预期)。五状态件同步笔全链闭环。
+- 三方函已发(均 queued,等对方回合处理):编排(新冻结身份五件+四批 CI 全绿+G6 READY 流程)、17415(对象 N 4a6974cb 两 P1+P2 按 3b6b7a5 收口对照+新身份复核)、58622(红绿双向签核材料:RED 8F11P 症状句清单+GREEN 124P+负控四路+45 例口径更正照录请求,另 67.108 回执与 P3 勘误照录前函一并处理)。
+- 现态不变:HEAD=origin PUSH_EQUAL 03eebe4;bound=false/dra=false/blockers 恰 1 条 READY;设备门零动作。下一动作等三方回执→G6 READY+binding 复演+负控制→升 BOUND 恰三键 diff。
