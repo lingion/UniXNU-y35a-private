@@ -567,11 +567,31 @@ def test_run_plan_status_exact_anchored():
 
 
 def test_binding_authorization_null_and_note_pinned():
+    # 批A2域三条件化:UNBOUND 现态下原钉原样保留;BOUND 态切换为阶段化
+    # 不变量。authorization 是 G8 设备执行授权记录,非 BOUND 注册要件;
+    # 非空强制时点=dra 翻 true 前。BOUND+dra=false(G6 过渡)不设限。
     b = _binding()
-    assert b["authorization"] is None, (
-        "authorization 必须保持 null:exp40 尚无独立授权登记,伪造字符串在此 RED")
-    assert b["authorization_note"] == AUTHORIZATION_NOTE_PIN, (
-        "authorization_note 偏离全字符串钉定值:授权措辞被改写")
+    bound = b.get("bound")
+    assert type(bound) is bool, (
+        "bound 缺键或非严格 bool:阶段化授权锁无法判定阶段;"
+        " bound=%r (type=%s)" % (bound, type(bound).__name__))
+    if bound is False:
+        assert b["authorization"] is None, (
+            "authorization 必须保持 null:exp40 尚无独立授权登记,伪造字符串在此 RED")
+        assert b["authorization_note"] == AUTHORIZATION_NOTE_PIN, (
+            "authorization_note 偏离全字符串钉定值:授权措辞被改写")
+        return
+    assert "device_run_allowed" in b, (
+        "device_run_allowed 缺键:阶段化 dra 纪律要求该键永远显式存在")
+    dra = b["device_run_allowed"]
+    assert type(dra) is bool, (
+        "device_run_allowed 非严格 bool:0/1/null/字符串在此 RED;"
+        " device_run_allowed=%r (type=%s)" % (dra, type(dra).__name__))
+    if dra is True:
+        assert b.get("authorization") is not None, (
+            "伪授权态:dra=true 蕴含 authorization 非 null(G8 设备执行授权"
+            "记录,强制时点=dra 翻 true 前); authorization=%r"
+            % (b.get("authorization"),))
 
 
 def test_duplicate_json_keys_rejected_recursively():
@@ -623,10 +643,34 @@ def test_run_plan_dra_discipline_verbatim():
     assert rp.count(G6_FLIP_WHITELIST_PIN) == 1, (
         "恰三键翻转白名单条款被改写:白名单只许 bound/bound_blockers/notes.bound,"
         "device_run_allowed 永不在内")
-    # device_run_allowed is False 独立于 bound 态:本断言不自带 bound 前提,
-    # bound 翻 true 的注册批也不得使 device_run_allowed 离开 false
-    assert _binding()["device_run_allowed"] is False, (
-        "device_run_allowed 必须恒 False(独立于 bound 态,永不在 G6 翻转白名单)")
+    # 批A2域三条件化:原尾部恒 False 断言无 bound 前提,G8 合法窗口
+    # (bound=true+dra=true+authorization 非 null)被误拒。改为阶段化:
+    # UNBOUND 蕴含 dra=false;dra=true 蕴含 bound=true 且 authorization
+    # 非 null;BOUND+dra=false 是合法 G6 过渡态,不设限。
+    # device_run_allowed 仍永不在 G6 恰三键翻转白名单内。
+    b = _binding()
+    bound = b.get("bound")
+    assert type(bound) is bool, (
+        "bound 缺键或非严格 bool:阶段化 dra 纪律无法判定阶段;"
+        " bound=%r (type=%s)" % (bound, type(bound).__name__))
+    assert "device_run_allowed" in b, (
+        "device_run_allowed 缺键:阶段化 dra 纪律要求该键永远显式存在")
+    dra = b["device_run_allowed"]
+    assert type(dra) is bool, (
+        "device_run_allowed 非严格 bool:0/1/null/字符串在此 RED;"
+        " device_run_allowed=%r (type=%s)" % (dra, type(dra).__name__))
+    if bound is False:
+        assert dra is False, (
+            "UNBOUND 态 device_run_allowed 必须为 false(单向蕴含,阶段化"
+            " dra 纪律); device_run_allowed=%r" % (dra,))
+    if dra is True:
+        assert bound is True, (
+            "device_run_allowed=true 仅在 BOUND 态合法(单向蕴含):"
+            "dra=true 而 bound=%r 违反阶段化 dra 纪律" % (bound,))
+        assert b.get("authorization") is not None, (
+            "伪授权态:dra=true 蕴含 authorization 非 null;"
+            " authorization=%r 而 device_run_allowed=true 是伪授权"
+            % (b.get("authorization"),))
 
 
 # --- 批 B 注册批(2026-12-13 run-plan 回填注册批)新增锁:
@@ -679,3 +723,324 @@ def test_run_plan_control_segments_frozen():
         assert actual == want, (
             "run-plan 控制段冻结锁 RED:段「" + label + "」(:" + str(a)
             + "-" + str(z) + ") 字节漂移,实算 " + actual + " != 钉值 " + want)
+# --- 批A2域三(2026-12-13 离线草案):backfill 契约三组补锁。
+# 缺口1:两处无 bound 前提的恒钉(本文件授权 null+note 锁与 dra 纪律尾部
+# 断言)已同笔条件化——UNBOUND 现态断言原样,BOUND 态切换为阶段化不变量。
+# 缺口2:四个 JSON 加载路径(manifest/provenance/nka/head-blob)各补一个
+# 专属重复键负例,喂该路径真实加载函数。
+# 缺口3:bound/device_run_allowed 双键严格 bool 类型锁(type(x) is bool,
+# 拒 0/1/null/字符串/缺键),咬合证明照 boot_capture 域先例
+# test_binding_bound_and_dra_strict_bool_lock_bites_non_bools。
+# 现态钉(blockers 全字面/run_plan_status 整串/整文件 sha/控制段/闭包
+# oracle 等)一律零触碰;BOUND 模拟撞现态钉属注册批显式重钉性质。
+
+def _g6_flip_binding():
+    """恰三键 BOUND 翻转态(G6):bound/bound_blockers/notes.bound 改,
+    dra 仍 false,authorization 仍 null。合法过渡态,阶段化锁必须 GREEN。"""
+    b = dict(_binding())
+    b["bound"] = True
+    b["bound_blockers"] = []
+    b["notes"] = dict(b["notes"])
+    b["notes"]["bound"] = "G6 翻转:协作方全量 READY 收讫"
+    return b
+
+
+def _g8_window_binding():
+    """G8 合法窗口:bound=true+dra=true+authorization 非 null。
+    阶段化锁必须 GREEN;现态钉拒判属注册批显式重钉性质。"""
+    b = _g6_flip_binding()
+    b["device_run_allowed"] = True
+    b["authorization"] = "G8-ref"
+    return b
+
+
+def _assert_backfill_dra_stage_consistent(b):
+    """阶段化 dra 纪律谓词(与 boot_capture 域同语义,backfill 域独立锁):
+
+    UNBOUND(bound=false)蕴含 dra=false;dra=true 蕴含 bound=true 且
+    authorization 非 null;BOUND+dra=false 是合法 G6 过渡态,不设限。
+    authorization 是 G8 设备执行授权记录,非 BOUND 注册要件;非空强制
+    时点=dra 翻 true 前。缺键/非 bool 一律给语义症状句,拒 KeyError。
+    """
+    bound = b.get("bound")
+    if type(bound) is not bool:
+        raise AssertionError(
+            "bound 缺键或非严格 bool:0/1/null/字符串/缺键在此 RED;"
+            " bound=%r (type=%s)" % (bound, type(bound).__name__))
+    if "device_run_allowed" not in b:
+        raise AssertionError(
+            "device_run_allowed 缺键:阶段化 dra 纪律要求该键永远显式存在"
+            "且为严格 bool 类型")
+    dra = b["device_run_allowed"]
+    if type(dra) is not bool:
+        raise AssertionError(
+            "device_run_allowed 非严格 bool:0/1/null/字符串在此 RED;"
+            " device_run_allowed=%r (type=%s)"
+            % (dra, type(dra).__name__))
+    if bound is False and dra is not False:
+        raise AssertionError(
+            "UNBOUND 态 device_run_allowed 必须为 false(单向蕴含,阶段化"
+            " dra 纪律); device_run_allowed=%r" % (dra,))
+    if dra is True:
+        if bound is not True:
+            raise AssertionError(
+                "device_run_allowed=true 仅在 BOUND 态合法(单向蕴含):"
+                "dra=true 而 bound=%r 违反阶段化 dra 纪律" % (bound,))
+        if b.get("authorization") is None:
+            raise AssertionError(
+                "伪授权态:dra=true 蕴含 authorization 非 null;"
+                " authorization=%r 而 device_run_allowed=true 是伪授权"
+                % (b.get("authorization"),))
+    # BOUND + dra=false 合法(G6 翻转过渡态),不设额外约束。
+
+
+def test_backfill_dra_stage_predicate_matrix():
+    # 正控:真实 binding(false/false)、恰三键 G6 翻转态、G8 合法窗口
+    # 三态必须全部通过谓词。
+    _assert_backfill_dra_stage_consistent(_binding())
+    _assert_backfill_dra_stage_consistent(_g6_flip_binding())
+    _assert_backfill_dra_stage_consistent(_g8_window_binding())
+    # RED 腿:UNBOUND+dra=true 违反单向蕴含。
+    leg = dict(_binding())
+    leg["device_run_allowed"] = True
+    with pytest.raises(AssertionError, match="UNBOUND"):
+        _assert_backfill_dra_stage_consistent(leg)
+    # RED 腿:BOUND+dra=true+authorization=null 是伪授权态。
+    leg = _g6_flip_binding()
+    leg["device_run_allowed"] = True
+    with pytest.raises(AssertionError, match="伪授权"):
+        _assert_backfill_dra_stage_consistent(leg)
+    # RED 腿:bound=true+blockers=[] 下 dra 五变异(1/0/null/"true"/缺键)。
+    for mutation in (1, 0, None, "true"):
+        leg = _g6_flip_binding()
+        leg["device_run_allowed"] = mutation
+        with pytest.raises(AssertionError, match="严格 bool"):
+            _assert_backfill_dra_stage_consistent(leg)
+    leg = _g6_flip_binding()
+    del leg["device_run_allowed"]
+    with pytest.raises(AssertionError, match="缺键"):
+        _assert_backfill_dra_stage_consistent(leg)
+    # RED 腿:bound=1/0 与缺键,== 判等会放行 1==True/0==False,必须咬。
+    for mutation in (1, 0):
+        leg = dict(_binding())
+        leg["bound"] = mutation
+        leg["bound_blockers"] = []
+        leg["device_run_allowed"] = False
+        with pytest.raises(AssertionError, match="严格 bool"):
+            _assert_backfill_dra_stage_consistent(leg)
+    leg = dict(_binding())
+    del leg["bound"]
+    with pytest.raises(AssertionError, match="严格 bool"):
+        _assert_backfill_dra_stage_consistent(leg)
+
+
+def _patch_binding(monkeypatch, b):
+    import sys
+    monkeypatch.setattr(sys.modules[__name__], "_binding", lambda: b)
+
+
+def test_backfill_conditional_locks_accept_g6_flip(monkeypatch):
+    # 恰三键 BOUND 翻转态下,两处条件化锁与谓词必须 GREEN(现态钉在此态
+    # 的拒判属注册批显式重钉性质,不在本锁范围)。
+    _patch_binding(monkeypatch, _g6_flip_binding())
+    test_binding_authorization_null_and_note_pinned()
+    test_run_plan_dra_discipline_verbatim()
+    _assert_backfill_dra_stage_consistent(_binding())
+
+
+def test_backfill_conditional_locks_accept_g8_window(monkeypatch):
+    # G8 合法窗口(bound=true+dra=true+authorization 非 null)必须被两处
+    # 条件化锁与谓词接受;修前的无前提恒钉会在此误拒(RED 取证见红绿路1)。
+    _patch_binding(monkeypatch, _g8_window_binding())
+    test_binding_authorization_null_and_note_pinned()
+    test_run_plan_dra_discipline_verbatim()
+    _assert_backfill_dra_stage_consistent(_binding())
+
+
+def test_backfill_conditional_locks_reject_unbound_dra_true(monkeypatch):
+    # UNBOUND+dra=true:条件化 dra 纪律锁与谓词都必须给语义症状句 RED。
+    leg = dict(_binding())
+    leg["device_run_allowed"] = True
+    _patch_binding(monkeypatch, leg)
+    with pytest.raises(AssertionError, match="UNBOUND"):
+        test_run_plan_dra_discipline_verbatim()
+    with pytest.raises(AssertionError, match="UNBOUND"):
+        _assert_backfill_dra_stage_consistent(leg)
+
+
+def test_backfill_conditional_locks_reject_pseudo_authorization(monkeypatch):
+    # BOUND+dra=true+authorization=null:伪授权症状句,三处一致 RED。
+    leg = _g6_flip_binding()
+    leg["device_run_allowed"] = True
+    _patch_binding(monkeypatch, leg)
+    with pytest.raises(AssertionError, match="伪授权"):
+        test_binding_authorization_null_and_note_pinned()
+    with pytest.raises(AssertionError, match="伪授权"):
+        test_run_plan_dra_discipline_verbatim()
+    with pytest.raises(AssertionError, match="伪授权"):
+        _assert_backfill_dra_stage_consistent(leg)
+
+
+def test_backfill_binding_bound_and_dra_are_strict_bools():
+    # 严格 bool 类型锁(type(x) is bool,非 isinstance,==/is 判等放行
+    # 1==True/0==False 的既存弱点在此封死);真实 binding false/false GREEN。
+    b = _binding()
+    for key in ("bound", "device_run_allowed"):
+        assert type(b.get(key)) is bool, (
+            "bound/device_run_allowed 必须严格 bool:0/1/null/字符串/缺键"
+            "在此 RED; %s=%r (type=%s)"
+            % (key, b.get(key), type(b.get(key)).__name__))
+
+
+def test_backfill_strict_bool_lock_bites_non_bools(monkeypatch):
+    # 咬合证明照 boot_capture 域先例:锁本体对真实 binding 写(正控 GREEN),
+    # 咬合用 monkeypatch 喂非 bool 变异。bound=1/0 与 dra 五变异
+    # (1/0/null/"true"/缺键)全部必须落在语义症状句上,拒 KeyError。
+    real = _binding()
+    for key in ("bound", "device_run_allowed"):
+        for mutation in (1, 0, None, "true"):
+            bad = dict(real)
+            bad[key] = mutation
+            _patch_binding(monkeypatch, bad)
+            with pytest.raises(AssertionError, match="严格 bool"):
+                test_backfill_binding_bound_and_dra_are_strict_bools()
+        bad = dict(real)
+        del bad[key]
+        _patch_binding(monkeypatch, bad)
+        with pytest.raises(AssertionError, match="严格 bool"):
+            test_backfill_binding_bound_and_dra_are_strict_bools()
+    # BOUND 态(blockers=[])下 dra 五变异对谓词同样必须咬(缺口3主证)。
+    # 先复原真实 binding:上面的缺键变异仍在 monkeypatch 内,_g6_flip_binding
+    # 基于 _binding() 构造,不复原会缺键。
+    _patch_binding(monkeypatch, dict(real))
+    for mutation in (1, 0, None, "true"):
+        leg = _g6_flip_binding()
+        leg["device_run_allowed"] = mutation
+        with pytest.raises(AssertionError, match="严格 bool"):
+            _assert_backfill_dra_stage_consistent(leg)
+    leg = _g6_flip_binding()
+    del leg["device_run_allowed"]
+    with pytest.raises(AssertionError, match="缺键"):
+        _assert_backfill_dra_stage_consistent(leg)
+    # bound=1/0 既存弱点:== 空判放行,严格类型守卫必须咬。
+    for mutation in (1, 0):
+        leg = dict(real)
+        leg["bound"] = mutation
+        leg["bound_blockers"] = []
+        leg["device_run_allowed"] = False
+        with pytest.raises(AssertionError, match="严格 bool"):
+            _assert_backfill_dra_stage_consistent(leg)
+    # 正控:真实 binding 复原后锁与谓词 GREEN。
+    _patch_binding(monkeypatch, dict(real))
+    test_backfill_binding_bound_and_dra_are_strict_bools()
+    _assert_backfill_dra_stage_consistent(_binding())
+
+
+# 四 JSON 加载路径专属重复键负例(照 test_binding_loader_rejects_duplicate_keys
+# 型):每路径构造含重复键的 JSON 喂该路径真实加载函数,重复键名取路径文件名
+# 本身,使 _no_duplicate_keys 症状句自带路径标识。monkeypatch 内存态/临时目录,
+# evidence 实物零字节改动。
+
+def test_package_manifest_loader_rejects_duplicate_keys(monkeypatch, tmp_path):
+    # 路径:test_real_package_objects_match_pins 尾部 package-manifest.json
+    # 加载(原 :279)。前置 sha/尺寸/嵌入判等全部用临时伪造件程序化满足,
+    # 使执行真实抵达 manifest json.loads 行并被重复键 hook 拒判。
+    import sys
+    mod = sys.modules[__name__]
+    prefix = PACKAGE_PINS["kernel_prefix"]
+    img = (b"\x00" * 0xa68 + b"Y35AXNU1" + bytes.fromhex(prefix)
+           + b"\x00" * 8)
+    kernel = b"fake-kernel-bytes"
+    args = (b"\x00" * 0x6c + ARGS_STRING
+            + b"\x00" * (384 - 0x6c - len(ARGS_STRING)))
+    dup_manifest = ('{"package-manifest.json": 1, '
+                    '"package-manifest.json": 2}')
+    files = {
+        "boot3.img": img,
+        "kernel.macho": kernel,
+        "boot-args.bin": args,
+        "package-manifest.json": dup_manifest.encode("utf-8"),
+        "package-provenance.json": b"{}",
+        "native-kernel-artifact.json": b"{}",
+        "native-build-provenance.json": b"{}",
+    }
+    for name, raw in files.items():
+        (tmp_path / name).write_bytes(raw)
+    fake_pins = {
+        "img_sha": hashlib.sha256(img).hexdigest(),
+        "kernel_sha": hashlib.sha256(kernel).hexdigest(),
+        "boot_args_sha256": hashlib.sha256(args).hexdigest(),
+        "package_manifest_sha256":
+            hashlib.sha256(files["package-manifest.json"]).hexdigest(),
+        "package_provenance_sha256": hashlib.sha256(b"{}").hexdigest(),
+        "kernel_artifact_sha256": hashlib.sha256(b"{}").hexdigest(),
+        "build_provenance_sha256": hashlib.sha256(b"{}").hexdigest(),
+        "img_size": len(img),
+        "kernel_size": len(kernel),
+        "kernel_prefix": prefix,
+    }
+    monkeypatch.setattr(mod, "UNPACKED", tmp_path)
+    monkeypatch.setattr(mod, "PACKAGE_PINS", fake_pins)
+    with pytest.raises(ValueError, match="重复键.*package-manifest.json"):
+        mod.test_real_package_objects_match_pins()
+
+
+def test_package_provenance_loader_rejects_duplicate_keys(monkeypatch, tmp_path):
+    # 路径:test_real_package_cross_identity 首个加载(原 :291)。
+    # provenance 是该测试读的第一个包文件,重复键即刻被 hook 拒判。
+    import sys
+    mod = sys.modules[__name__]
+    (tmp_path / "package-provenance.json").write_text(
+        '{"package-provenance.json": 1, "package-provenance.json": 2}',
+        encoding="utf-8")
+    monkeypatch.setattr(mod, "UNPACKED", tmp_path)
+    with pytest.raises(ValueError, match="重复键.*package-provenance.json"):
+        mod.test_real_package_cross_identity()
+
+
+def test_native_kernel_artifact_loader_rejects_duplicate_keys(
+        monkeypatch, tmp_path):
+    # 路径:test_real_package_cross_identity 第二加载(原 :299)。
+    # 先以真实 binding 钉值程序化构造合法 provenance 使 api 五项判等通过,
+    # 执行真实抵达 nka json.loads 行并被重复键 hook 拒判。
+    import sys
+    mod = sys.modules[__name__]
+    b = _binding()
+    prov = {"native_kernel_artifact_api": {
+        "id": b["native_artifact_id"],
+        "digest": b["native_artifact_digest"],
+        "run_id": b["native_run_id"],
+        "head_sha": b["native_head_sha"],
+        "manifest_sha256": b["experiment_manifest_sha256"],
+    }}
+    (tmp_path / "package-provenance.json").write_text(
+        json.dumps(prov), encoding="utf-8")
+    (tmp_path / "native-kernel-artifact.json").write_text(
+        '{"native-kernel-artifact.json": 1, '
+        '"native-kernel-artifact.json": 2}', encoding="utf-8")
+    monkeypatch.setattr(mod, "UNPACKED", tmp_path)
+    with pytest.raises(ValueError,
+                       match="重复键.*native-kernel-artifact.json"):
+        mod.test_real_package_cross_identity()
+
+
+def test_head_blob_binding_loader_rejects_duplicate_keys(monkeypatch):
+    # 路径:test_binding_manifest_count_pair_stays_green 的 head-blob
+    # 加载(原 :320,git show HEAD:exp30b-binding)。workflow blob 供真字节
+    # 使清单判等先行通过,exp30b-binding blob 换重复键字节,真实抵达
+    # json.loads(_head_blob(...)) 行并被 hook 拒判。
+    import sys
+    mod = sys.modules[__name__]
+    real_head_blob = mod._head_blob
+    wf = real_head_blob(".github/workflows/unixnu-validation.yml")
+    assert wf is not None
+    dup = b'{"exp30b-binding.json": 1, "exp30b-binding.json": 2}'
+
+    def fake_head_blob(rel):
+        if rel.endswith("exp30b-binding.json"):
+            return dup
+        return wf
+
+    monkeypatch.setattr(mod, "_head_blob", fake_head_blob)
+    with pytest.raises(ValueError, match="重复键.*exp30b-binding.json"):
+        mod.test_binding_manifest_count_pair_stays_green()
