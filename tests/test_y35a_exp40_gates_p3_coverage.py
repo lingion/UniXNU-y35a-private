@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """三 P3 覆盖强度批草案锁(58622 台账 67.91 第五节①②③,离线草案)。
 
-真源: tests/test_y35a_exp40_gates.py(内容 sha fbf3693a…,落库 tree e5808320
-之 blob 9f37bb0d 为 boot_capture 契约,本批对象是 gates 契约)。本文件只加
-契约锁,不改任何 boot/capture/decoder 实现;母本 gates 文件零触碰。
+真源: tests/test_y35a_exp40_gates.py(内容 sha fbf3693a…)。本批对象是
+gates 契约;落库 tree e5808320 内 tests/test_y35a_exp40_boot_capture.py
+之 blob 为 880dfb450555886d08eda1f522849ca415e8020f(boot_capture 契约,
+git ls-tree 实证;旧注 9f37bb0d 不可解析,已按真实 blob 重钉)。本文件
+只加契约锁,不改任何 boot/capture/decoder 实现;母本 gates 文件零触碰。
 
 三项缺口与对应锁(台账原文行号指 gates 文件):
   ① :174-181 prefix 负控只查 16hex 格式+非 30B,未钉实测值
      6e4dc340cd2e8f48 —— 另一合法格式错误常量可过。
      锁: P3Gap1PrefixPin.test_exp40_prefix_constant_pins_measured_value
   ② :330-333 控制组3 只 assertNotEqual H1-PINNED 不锁精确终态;
-     :385-416 五非法值负例只查 rc3+assertIn M0-4、修复后只查 rc0;
-     C8 无 C7 修复只查 rc0 —— 错误替代终态可过。
+     :385-400 test_cursor_value_sets_each_slot 五非法值负例只查
+     rc3+assertIn M0-4、修复后只查 rc0;
+     :402-408 test_pairing_both_directions C8 无 C7 修复只查 rc0;
+     :410-416 test_antimonotone_band_boundary 只查 rc3+assertIn M0-6
+     —— 三段均为错误替代终态可过(三独立用例,行号已实读核对)。
      锁: P3Gap2ExactTerminalStates 三用例
   ③ :289-300 rc3 行只查 INCONCLUSIVE 前缀不绑详细 reason;
      :539-548 payload 只比声明槽未锁未声明槽;
@@ -34,13 +39,17 @@ test_y35a_exp40_gates 导入的 dec/PAGES/EXPECTED/MATRIX 与本文件 BASELINE)
 #   tests/fixtures/exp40-probe-pages/expected.tsv
 #   tests/fixtures/exp40-probe-pages/probe-matrix.json
 #   tests/fixtures/exp40-probe-pages/gen_probe_pages.py
+#   tests/fixtures/exp40-probe-pages/SHA256SUMS
 #   evidence/device-runs/Y35A-EXP-20261210-31/captures/candidate-page.bin
+#   evidence/device-runs/Y35A-EXP-20261212-40/exp40-binding.json
 """
 from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import pathlib
+import re
 import struct
 import sys
 import unittest
@@ -63,6 +72,16 @@ MARKER_BASE = 0xF000
 FAIL_LINE_PREFIX = "exp40 completeness/contradiction failure: "
 RC3_STATUS = ("INCONCLUSIVE (exp-40 instrument defect or contradiction; "
               "M0 failure = no second boot shot)")
+# SHA256SUMS 硬锁真源(域 2 静默跳过漏洞修复):57 常量与文件 sha 均从
+# 冻结 exp40 binding 实读核对后钉死(2026-12-13 沙盒实物核对:
+# probe_pages.main_matrix_pages==57,main_matrix_sha256sums_file_sha256
+# ==2841b41c…,SHA256SUMS 实算 sha 同值),禁凭台账抄写。
+BINDING40 = (REPO / "evidence/device-runs/Y35A-EXP-20261212-40"
+             / "exp40-binding.json")
+MAIN_MATRIX_PAGES = 57
+SUMS_FILE_SHA256 = (
+    "2841b41cfa6bef2c59abd74f5cec19b34a01fe1643ff97374b096736742f2f32")
+SUMS_LINE_RE = re.compile(r"[0-9a-f]{64}  \S+\.bin")
 
 
 def _slot(raw: bytes, s: int) -> int:
@@ -76,6 +95,61 @@ def _fail_reasons(log: str) -> list[str]:
 
 def _reason_id(reason: str) -> str:
     return reason.split(":", 1)[0].strip()
+
+
+def _locked_sums(case: unittest.TestCase) -> dict[str, str]:
+    """SHA256SUMS 四道硬锁(在场/非空/恰 57 行且逐行格式/文件 sha 判等)。
+
+    漏洞修复:原 test_matrix_expected_landed_fields_all_equal 用
+    ``if sums_path.exists()`` 包裹解析且无 else 断言——SHA256SUMS
+    缺失或空文件时 57 页三源交叉校验被静默跳过,测试照样绿。
+    本函数把静默跳过改成硬断言:缺失/空/行数漂移/内容漂移任一发生
+    即以症状句红,禁 skip 禁静默;返回 sums 供三源交叉必然执行。
+    """
+    sums_path = PAGES / "SHA256SUMS"
+    case.assertTrue(
+        sums_path.exists(),
+        f"SHA256SUMS missing: {sums_path} 必须在场——缺失不得静默跳过"
+        f"57 页三源交叉校验(域 2 静默跳过漏洞)")
+    data = sums_path.read_bytes()
+    case.assertGreater(
+        len(data), 0,
+        f"SHA256SUMS empty: {sums_path} 字节数必须>0——空文件不得"
+        f"静默跳过三源交叉校验")
+    lines = data.decode("utf-8").splitlines()
+    case.assertGreater(len(lines), 0,
+                       "SHA256SUMS 行数必须为正,空内容不得放行")
+    binding = json.loads(BINDING40.read_text(encoding="utf-8"))
+    pages_pin = binding["probe_pages"]["main_matrix_pages"]
+    case.assertEqual(
+        pages_pin, MAIN_MATRIX_PAGES,
+        f"binding probe_pages.main_matrix_pages={pages_pin} 与钉死常量 "
+        f"{MAIN_MATRIX_PAGES} 不符:57 真源漂移必须先对账再改锁")
+    case.assertEqual(
+        len(lines), MAIN_MATRIX_PAGES,
+        f"SHA256SUMS line count {len(lines)} != {MAIN_MATRIX_PAGES}: "
+        f"行数必须恰 {MAIN_MATRIX_PAGES}(binding main_matrix_pages 真源),"
+        f"缺行/多行都不得放行")
+    for i, line in enumerate(lines, 1):
+        case.assertIsNotNone(
+            SUMS_LINE_RE.fullmatch(line),
+            f"SHA256SUMS 第 {i} 行格式非法: {line!r},"
+            f"必须形如「64hex  文件名.bin」")
+    file_sha = hashlib.sha256(data).hexdigest()
+    binding_sha = binding["probe_pages"]["main_matrix_sha256sums_file_sha256"]
+    case.assertEqual(
+        file_sha, binding_sha,
+        f"SHA256SUMS sha256 mismatch: 实算 {file_sha} != binding "
+        f"main_matrix_sha256sums_file_sha256 {binding_sha}:内容漂移不得放行")
+    case.assertEqual(
+        file_sha, SUMS_FILE_SHA256,
+        f"SHA256SUMS sha256 {file_sha} 与钉死常量 {SUMS_FILE_SHA256} "
+        f"不符:文件内容漂移不得放行")
+    sums: dict[str, str] = {}
+    for line in lines:
+        sha, fname = line.split()
+        sums[fname.removesuffix(".bin")] = sha
+    return sums
 
 
 class P3Gap1PrefixPin(unittest.TestCase):
@@ -242,12 +316,9 @@ class P3Gap3CrossFileFieldLocks(unittest.TestCase):
     def test_matrix_expected_landed_fields_all_equal(self):
         self.assertEqual(set(EXPECTED), set(MATRIX))
         self.assertEqual(len(EXPECTED), 57)
-        sums = {}
-        sums_path = PAGES / "SHA256SUMS"
-        if sums_path.exists():
-            for line in sums_path.read_text().splitlines():
-                sha, fname = line.split()
-                sums[fname.removesuffix(".bin")] = sha
+        # 域 2 修复:四道硬锁先行,三源交叉在锁后必然执行,
+        # 原 if exists 静默跳过路径已移除。
+        sums = _locked_sums(self)
         for name, row in EXPECTED.items():
             with self.subTest(page=name):
                 m = MATRIX[name]
@@ -275,9 +346,71 @@ class P3Gap3CrossFileFieldLocks(unittest.TestCase):
                 self.assertEqual(
                     m["page_prefix"], raw[0x10008:0x10010].hex(),
                     f"{name} matrix.page_prefix 与页内前缀不符")
-                if sums:
-                    self.assertEqual(sums.get(name), sha,
-                                     f"{name} SHA256SUMS 与落盘字节不符")
+                self.assertEqual(sums.get(name), sha,
+                                 f"{name} SHA256SUMS 与落盘字节不符")
+
+
+class P3Gap4SumsHardLocks(unittest.TestCase):
+    """④SHA256SUMS 硬锁(域 2 静默跳过漏洞修复):在场/非空/恰 57 行
+    且逐行格式/文件 sha 判等四道锁,每锁独立用例,RED 症状句直出。
+    三源交叉逻辑由 P3Gap3 用例在 _locked_sums 之后必然执行。"""
+
+    def test_sums_present_hard_lock(self):
+        sums_path = PAGES / "SHA256SUMS"
+        self.assertTrue(
+            sums_path.exists(),
+            f"SHA256SUMS missing: {sums_path} 必须在场——缺失不得静默跳过"
+            f"57 页三源交叉校验(域 2 静默跳过漏洞)")
+
+    def test_sums_nonempty_hard_lock(self):
+        sums_path = PAGES / "SHA256SUMS"
+        self.assertTrue(sums_path.exists(),
+                        f"SHA256SUMS missing: {sums_path}")
+        data = sums_path.read_bytes()
+        self.assertGreater(
+            len(data), 0,
+            f"SHA256SUMS empty: {sums_path} 字节数必须>0——空文件不得"
+            f"静默跳过三源交叉校验")
+        self.assertGreater(len(data.decode("utf-8").splitlines()), 0,
+                           "SHA256SUMS 行数必须为正,空内容不得放行")
+
+    def test_sums_exactly_57_lines_well_formed(self):
+        sums_path = PAGES / "SHA256SUMS"
+        self.assertTrue(sums_path.exists(),
+                        f"SHA256SUMS missing: {sums_path}")
+        lines = sums_path.read_bytes().decode("utf-8").splitlines()
+        binding = json.loads(BINDING40.read_text(encoding="utf-8"))
+        pages_pin = binding["probe_pages"]["main_matrix_pages"]
+        self.assertEqual(
+            pages_pin, MAIN_MATRIX_PAGES,
+            f"binding probe_pages.main_matrix_pages={pages_pin} 与钉死常量 "
+            f"{MAIN_MATRIX_PAGES} 不符:57 真源漂移必须先对账再改锁")
+        self.assertEqual(
+            len(lines), MAIN_MATRIX_PAGES,
+            f"SHA256SUMS line count {len(lines)} != {MAIN_MATRIX_PAGES}: "
+            f"行数必须恰 {MAIN_MATRIX_PAGES}(binding main_matrix_pages 真源),"
+            f"缺行/多行都不得放行")
+        for i, line in enumerate(lines, 1):
+            self.assertIsNotNone(
+                SUMS_LINE_RE.fullmatch(line),
+                f"SHA256SUMS 第 {i} 行格式非法: {line!r},"
+                f"必须形如「64hex  文件名.bin」")
+
+    def test_sums_file_sha256_equals_binding_pin(self):
+        sums_path = PAGES / "SHA256SUMS"
+        self.assertTrue(sums_path.exists(),
+                        f"SHA256SUMS missing: {sums_path}")
+        file_sha = hashlib.sha256(sums_path.read_bytes()).hexdigest()
+        binding = json.loads(BINDING40.read_text(encoding="utf-8"))
+        binding_sha = binding["probe_pages"]["main_matrix_sha256sums_file_sha256"]
+        self.assertEqual(
+            file_sha, binding_sha,
+            f"SHA256SUMS sha256 mismatch: 实算 {file_sha} != binding "
+            f"main_matrix_sha256sums_file_sha256 {binding_sha}:内容漂移不得放行")
+        self.assertEqual(
+            file_sha, SUMS_FILE_SHA256,
+            f"SHA256SUMS sha256 {file_sha} 与钉死常量 {SUMS_FILE_SHA256} "
+            f"不符:文件内容漂移不得放行")
 
 
 if __name__ == "__main__":
