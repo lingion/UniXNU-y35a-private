@@ -43,7 +43,7 @@ Do not substitute other MSM8916 boards' values without citing this file.
   Factory node `tcard_sim_slot` (L8518-8525): detect-gpio-tcard = TLMM 38,
   factory-test,tcard = 1 — the board ships an external TF slot on SDCC2.
 - WCN3620 is an on-SoC Pronto subsystem, not an SDIO card on this host:
-  `qcom,wcnss-wlan@0a000000` (L6700-6724) is an internal-MMIO node (13 reg
+  `qcom,wcnss-wlan@0a000000` (L6700-6724) is an internal-MMIO node (14 reg
   windows: wcnss_mmio/pronto_phy/riva_phy/pronto_mcu...), `qcom,has-pronto-hw`
   + `qcom,is-pronto-vt`, own pronto/iris regulator supplies — it occupies no
   SDCC slot. WCNSS control runs over SMD/SMP2P (`qcom,smd-wcnss` L5614,
