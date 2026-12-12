@@ -464,6 +464,11 @@ RUN_PLAN_SHA256_PIN = (
     "a27ba370cc120273e5dee6e9c083b6bb03dda95d748a4c81ee384dac2580f9dc")
 BINDING_SHA256_PIN = (
     "dacd53b7619c1ffaa24a2bb9583a7b46816f2c2d5ce04427b853e43d125ed7f5")
+# 候选 24 第二层(2026-12-13):disasm_pins 契约文件外层整文件 sha 钉(S5 同款)。
+# 键集入口锁的预期表读自该文件自身,外层钉使任何未来协调改动必须显式重钉、
+# 留 diff 痕;只随注册批更新。G6 复演脚本第 60 项契约引脚与本常量同值演进。
+DISASM_PINS_SHA256_PIN = (
+    "110f96baea82500746baba9ae4cdf70584decf61d29914677507d3f7acad444a")
 
 # notes.linked_gate_closure 全字符串 oracle(自 binding 实读钉定,整删/改一字均 RED)
 LINKED_GATE_CLOSURE = (
@@ -596,6 +601,13 @@ def test_whole_file_sha256_contract_pins():
     actual_b = _sha256_file(BINDING)
     assert actual_b == BINDING_SHA256_PIN, (
         "binding 整文件 sha 偏离契约常量(只随注册批更新):实算 " + actual_b)
+
+
+def test_disasm_pins_contract_file_sha256_pinned():
+    actual = _sha256_file(ROOT / "tests/test_y35a_disasm_pins_exp40.py")
+    assert actual == DISASM_PINS_SHA256_PIN, (
+        "disasm_pins 契约整文件 sha 偏离外层钉(候选24第二层,只随注册批"
+        "显式重钉):实算 " + actual)
 
 
 def test_run_plan_dra_discipline_verbatim():
