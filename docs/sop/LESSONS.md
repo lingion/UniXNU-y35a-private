@@ -2023,3 +2023,12 @@
 - 证据:/tmp/exp25-validation-48991452054.log :521 FileNotFoundError 症状句;RED 新锁 1 failed(57 页 missing 列表);GREEN 39 passed+107 subtests;git ls-files .bin 计数 0→57 实测。
 - 对应 gate:test_y35a_exp40_gates.py::HygieneAndFixtureIntegrity::test_all_57_bins_are_git_tracked(已自动化)。
 - 下一次触发:任何新夹具/证据目录首次入库;任何 git add 目录后 commit 前。
+
+## 2026-12-13 macOS /tmp symlink 别名:路径判等前必须 resolve,否则同一路径判不等
+
+- 触发条件:exp40 契约草案沙盒复跑,我方核验脚本 OUT 断言 False——runner 由 __file__ 得到的输出目录是 /private/tmp/…,我方字面量是 /tmp/…,同一目录判等 False,复跑脚本 exit 1。
+- 根因:macOS /tmp 是指向 /private/tmp 的 symlink;importlib 加载的模块 __file__ 会 resolve 到真实路径,与未 resolve 的字面量字符串/Path 判等必然 False。这是核验脚本自身的路径别名缺陷,不是被验草案的缺陷。
+- 错误做法:拿未 resolve 的 Path 与模块 __file__ 派生路径直接 ==;把别名判等失败当成被验对象缺陷上报。
+- 正确做法:凡参与判等的路径两侧一律 .resolve() 后再比;失败先分辨「环境别名」与「实物缺陷」两类根因,修我方脚本后复跑取证,报告写明根因归属。
+- 证据:首跑 exit 1(OUT 断言 False);我方脚本 OUTV.resolve() 后复跑 exit 0,green 100P/4F、red 10P/94F 与草案自报一致;核验回执 round-exp40-contract-verify-20261213-0045 第 4 项如实登记。
+- 下一次触发:任何沙盒重定向/输出目录判等/跨 /tmp 与 /private/tmp 的路径比较。

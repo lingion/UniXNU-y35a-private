@@ -1,5 +1,13 @@
 # UniXNU Y35A long-run state
 
+## 2026-12-12T17:25:00Z — exp40 entry batch 6e442b0 landed, CI pair green; G5 draft verified by full independent rerun
+
+- D1/D2/D3 NOT_MET. `device_run_allowed=false`, both device locks absent, zero device actions.
+- Entry landing `6e442b05` (13 files): exp40_boot/exp40_capture derived from the frozen 30b mother (only behavioral delta = 10-line kernel-prefix gate hunk in the capture retry block), five criteria files, 104-case contract test, paired wiring focused 47->48, both binding counts 48, blockers 4->3 (run-plan/LINKED-GATE/READY remain). Verified: contract 104P 6.99s; full focused 48 files 1184P/77S/700sub 296.36s OK; post-commit count-pair rerun 213P/306sub OK. PUSH_EQUAL; CI pair green (validation 49001305342 / package 49001305421). Frozen identity (four blob shas + five criteria shas) sent to 17415 and orchestrator; orchestrator independently re-verified and its compare-ladder preflight is green.
+- G5 draft verified: HASH 42/42 twice, gen sha c9829a80 equal, full-directory copy rerun of selftest / positive gate / red-green anchors all rc=0 and byte-identical to the claimed outputs (SHARED 27655 closure, 27630 checked, cold 41, b4 12043 funcs/2740 rows, data-shift 44926 rows digest 34f4df11d66c); four registered deviations read in full. Receipt round-exp40-g5-verify-20261213-0106. G5 landing-draft subagent running.
+- Object N adjudication: capture OKAY gap confirmed (accepts on size only, terminal tag dropped) -> next independent hardening batch with three-way sha repin; kernel_prefix gate already fail-closed in exp40; G0 oracle semantic-deletion escape absorbed into the pre-G8 checklist. Orchestrator uefi new freeze 2eb7868 (C9 doc items closed) relayed to 17415.
+- Next: G5 landing draft review -> G5 landing + formal Actions LINKED-GATE -> G7 run-plan landing -> OKAY hardening batch -> 58622 incremental sign-off -> three-party READY -> bound=true -> G0 -> exactly one boot -> decode adjudication (incl. C9 IGROUPR RAZ/WI discrimination).
+
 ## 2026-12-12T15:41:00Z — exp40 G4 landed (four commits); two CI reds root-caused and fixed
 
 - D1/D2/D3 NOT_MET. `device_run_allowed=false`, both device locks absent, zero device actions.

@@ -1,6 +1,18 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T23:41:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
+更新时间：2026-12-13T01:25:00+08:00。exp40 入口落库批 6e442b05 已推
+（PUSH_EQUAL，13 文件：双入口+criteria 五件+契约 104 用例+接线成对
+focused 47→48+双 binding count 48，blockers 4→3 余 run-plan/
+LINKED-GATE/READY；契约 104P 6.99s+全 focused 48 件 1184P/77S/700sub
+296.36s OK+commit 后 count-pair 复跑 213P/306sub OK；CI 双线绿
+49001305342/49001305421）。G5 草案核验通过（HASH 42/42+gen sha
+c9829a80+副本三线独立复跑逐字节判等+红绿双锚绿 1 红 5 全症状句，
+回执 round-exp40-g5-verify-20261213-0106）；G5 落库草案子代理在跑。
+对象 N 裁决：capture OKAY 缺口成立归下一独立加固批（三处 sha 重钉），
+kernel_prefix 门已在；G0 oracle 语义删除逃逸归 G8 前吸收。编排 uefi
+新冻结 2eb7868 已转 17415。下一步：G5 落库+正式 Actions LINKED-GATE
+→G7 run-plan 落库→OKAY 加固→58622 签核→G6 三方 READY→bound=true
+→G8 G0→G9 恰一次 boot→G10 解码判读。`device_run_allowed=false`（首跑收口立即回写），双锁
 absent（capture finally 代际判等删锁），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。exp40 已双重核验并 G1 落库 aa660a6（探针 e3c142d3 入仓+
 manifest/provenance 变体+24 用例契约+接线五面，RED 6 接线红→GREEN

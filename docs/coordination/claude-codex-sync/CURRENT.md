@@ -1,3 +1,13 @@
+## Current handoff — 2026-12-12T17:25:00Z
+
+唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。`device_run_allowed=false`，双锁 absent，零设备动作维持。
+
+入口落库批 `6e442b05` 已推（远端头 PUSH_EQUAL，13 文件 +4500/-10）：exp40_boot/exp40_capture 双入口（派生自冻结 30b 母本，唯一行为差=10 行 kernel-prefix 门 hunk）+criteria 五件+契约测试 104 用例+接线成对 focused 47→48+双 binding count 48+bound_blockers 4→3（余 run-plan/LINKED-GATE/READY）。真实验证：契约 104P 6.99s；全 focused 48 件 1184P/77S/700sub 296.36s OK；commit 后 count-pair 复跑 213P/306sub OK。CI 双线绿（validation 49001305342/package 49001305421 success）。冻结身份四件 blob（4b7b864e/418e4338/880dfb45/5cc5cd73）+criteria 五件已发 17415/编排；编排独立核验+比对梯预检全绿收讫。
+
+G5 草案核验通过：HASH 42/42 两遍+gen sha c9829a80 判等+副本三线独立复跑（selftest/正例门/红绿双锚）全部 rc=0 逐字节判等；SHARED 27655 闭包/checked 27630/cold 41/b4 12043 函数 2740 行/data-shift 44926（行表 sha 34f4df11d66c）；偏差登记 4 条亲读。回执 round-exp40-g5-verify-20261213-0106。G5 落库草案子代理在跑。C9 处置闭环：capture OKAY 缺口成立（仅 size 判接受，tag 丢弃）归下一独立加固批（binding/契约/run-plan 三处 sha 重钉）；kernel_prefix 门 fail-closed 已在；G0 oracle 语义删除逃逸归 G8 前吸收。编排 uefi 新冻结 2eb7868（C9 两文档项落定）已转 17415。
+
+下一步：G5 落库草案核验→G5 落库+正式 Actions LINKED-GATE→G7 run-plan 落库批→OKAY 加固独立批→58622 增量签核→G6 三方 READY→bound=true→G8 G0→G9 恰一次 boot→G10 解码判读。详见 LOG 2026-12-13 01:25 节。
+
 ## Current handoff — 2026-12-12T15:41:00Z
 
 唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。`device_run_allowed=false`，双锁 absent，零设备动作维持。

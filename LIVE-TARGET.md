@@ -1,9 +1,31 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-12T23:41:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-13T01:25:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp40 G4 已落库四笔+两 CI 红根因修复+c010476 CI 在跑（2026-12-12 23:4x）
+## 当前阶段：入口落库批 6e442b0 已推 CI 双线绿+G5 草案核验通过（2026-12-13 01:2x）
+
+入口落库批 6e442b05 一笔 13 文件（双入口 exp40_boot 546548f3/
+exp40_capture 39403948+criteria 五件+契约测试 9f37bb0d 104 用例+
+接线成对 focused 47→48+双 binding count 48+入口 blocker 退役）。
+真实验证：契约 104P 6.99s；全 focused 48 件 1184P/77S/700sub
+296.36s OK；commit 后 count-pair 复跑 213P/306sub OK。push 判等
+PUSH_EQUAL；CI 双线绿（validation 49001305342/package 49001305421
+success）。bound_blockers 4→3（余 run-plan/LINKED-GATE/READY），
+bound=false/device_run_allowed=false。冻结身份四件 blob+criteria
+五件已发 17415/编排，编排独立核验+比对梯预检全绿收讫。G5 草案
+核验通过（HASH 42/42+gen sha c9829a80+三线独立复跑逐字节判等+
+红绿双锚绿 1 红 5 全症状句，回执 round-exp40-g5-verify-20261213-0106）；
+G5 落库草案子代理在跑（round-exp40-g5-landing-draft-20261213-0125）。
+C9 处置闭环：OKAY 缺口成立归下一独立加固批（三处 sha 重钉），
+kernel_prefix 门已在；编排 uefi 新冻结 2eb7868 已转 17415。
+下一步：G5 落库草案核验→G5 落库+正式 Actions LINKED-GATE→G7
+run-plan 落库批→OKAY 加固独立批→58622 增量签核→G6 三方 READY→
+bound=true→G8 G0（吸收 oracle 语义删除逃逸）→G9 恰一次 boot→
+G10 解码判读（含 C9 IGROUPR RAZ/WI 判别）。双锁 absent，
+device_run_allowed=false。
+
+## 历史阶段：exp40 G4 已落库四笔+两 CI 红根因修复+c010476 CI 在跑（2026-12-12 23:4x）
 
 G4 落库四笔已推（ed87aad 本体：真前缀 6e4dc340cd2e8f48 解码器+
 双锁恰四键版+57 页夹具+门闸 10 组+接线成对 47 件+binding 回填；
