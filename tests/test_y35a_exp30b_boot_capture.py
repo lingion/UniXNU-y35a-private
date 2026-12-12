@@ -1107,6 +1107,7 @@ def _os_facade(mod, monkeypatch, **overrides):
     base = dict(
         open=_os.open, read=_os.read, fstat=_os.fstat, stat=_os.stat,
         close=_os.close, fdopen=_os.fdopen, remove=_os.remove,
+        unlink=_os.unlink,
         replace=_os.replace, link=_os.link, getpid=_os.getpid,
         uname=_os.uname, urandom=_os.urandom, O_RDONLY=_os.O_RDONLY,
         O_CREAT=_os.O_CREAT, O_EXCL=_os.O_EXCL, O_WRONLY=_os.O_WRONLY,
@@ -2115,3 +2116,390 @@ def test_boot_initial_ledger_failure_same_text_foreign_inode_survives(tmp_path, 
         "injection never fired; test proves nothing"
     assert lock.exists(), \
         "rollback removed a same-text foreign inode we never created"
+
+
+# ---------------------------------------------------------------------------
+# selective-residual fix batch (58622 section 67.27 red anchors sha256
+# 5523cb6d, independently reproduced twice on the clean 25e33c0 export
+# 2026-12-12 10:45 CST, round-selective-residuals-20261212-1035: 3 failed
+# 1 passed both runs, symptom-sentence reds; 17415 report f18bd379 section
+# 10:32 confirms the same three windows plus the fstat-to-remove swap,
+# twelve RED total on 986aeb8). Four new P1 windows plus two hardened
+# controls:
+#   N14_partial_lock_write: the initial lock write faults after 7 bytes;
+#     the landed cleanup demands full-text equality so a partial own
+#     inode is never removed (persistent self-lock). Fix: inode-anchored
+#     decision on our created fd's own_stat, text equality dropped.
+#   N14_fstat_remove_swap: a replace-type writer swaps the canonical path
+#     between the cleanup's fd re-check and os.remove; the landed
+#     check-then-remove deletes the foreign inode. Fix: quarantine rename
+#     route (same shape as abort/release cleanup) -- the decision object
+#     is the renamed inode, never the path at remove time.
+#   N12_completed_read_fault: the foreign-copy read open faults; the
+#     landed code swallows it, keeps completed=False and links a COMPLETED
+#     generation back as a live lock. Fix: a read fault fails closed --
+#     quarantine kept, canonical empty, never a default restore.
+#   N12_completion_after_check: the ledger read-check returns PENDING,
+#     then a writer completes the generation before os.link; the landed
+#     flock is released before the link so the decision is stale. Fix:
+#     hold the ledger sidecar flock through the link decision.
+# Control hardening (58622 gen6 adoption, ledger section "gen6 对抗核验
+# 意见采纳"): the check-remove-swap control additionally asserts the
+# refusal log line and that no device access happened, so a cleanup that
+# merely faults (leaving the lock by accident) cannot pass as a guard.
+# ---------------------------------------------------------------------------
+
+def test_boot_initial_partial_lock_write_failure_removes_own_lock(tmp_path, monkeypatch):
+    # N14_partial_lock_write (58622 anchor 1): f.write(lock_text) lands
+    # only the first 7 bytes then raises. The partial file IS our inode;
+    # the cleanup must remove it by inode identity, not full-text equality.
+    mod = _load(BOOT, "exp30b_boot_partial_lock")
+    _boot_device_env(tmp_path, mod, monkeypatch)
+    import os as _os
+    state = {"fired": False}
+    real_fdopen = _os.fdopen
+
+    class PartialWriter:
+        def __init__(self, fd):
+            self.f = real_fdopen(fd, "w")
+
+        def __enter__(self):
+            return self
+
+        def write(self, text):
+            self.f.write(text[:7])
+            self.f.flush()
+            state["fired"] = True
+            raise OSError("injected partial lock write fault")
+
+        def __exit__(self, *args):
+            return self.f.close()
+
+    _os_facade(mod, monkeypatch, fdopen=lambda fd, mode: PartialWriter(fd))
+    with pytest.raises(OSError, match="partial lock write fault"):
+        mod.main()
+    assert state["fired"], "injection never fired; test proves nothing"
+    lock = tmp_path / ".device.lock"
+    assert not lock.exists(), (
+        "partial initial lock write left our own lock behind "
+        "(persistent self-lock, partial_bytes=%r)"
+        % (lock.read_text() if lock.exists() else ""))
+
+
+def test_boot_initial_creator_fstat_fault_closes_fd_and_removes_own_lock(tmp_path, monkeypatch):
+    # N14_initial_creator_fstat_fault (58622 anchor v2 6ef81908, storage
+    # probe 916b537b): os.fstat on the freshly O_EXCL-created fd raises
+    # before fdopen is entered. The creator fd must be closed (no leak)
+    # and the empty own lock removed while the original fault propagates.
+    # The still-open creator fd IS the identity anchor: cleanup re-fstats
+    # it to recover own_stat (the injected fault is transient), then
+    # closes it and removes our inode through the quarantine route.
+    mod = _load(BOOT, "exp30b_boot_creator_fstat")
+    _boot_device_env(tmp_path, mod, monkeypatch)
+    import os as _os
+    state = {"fired": False, "creator_fd": None, "fdopen_called": False}
+    real_fstat = _os.fstat
+    real_fdopen = _os.fdopen
+    real_open = _os.open
+
+    def observing_open(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        if path == str(tmp_path / ".device.lock") and flags & _os.O_EXCL:
+            state["creator_fd"] = fd
+        return fd
+
+    def failing_fstat(fd):
+        if fd == state["creator_fd"] and not state["fired"]:
+            state["fired"] = True
+            raise OSError("injected creator fstat fault")
+        return real_fstat(fd)
+
+    def observing_fdopen(fd, mode):
+        if fd == state["creator_fd"]:
+            state["fdopen_called"] = True
+        return real_fdopen(fd, mode)
+
+    _os_facade(mod, monkeypatch, open=observing_open, fstat=failing_fstat,
+               fdopen=observing_fdopen)
+    try:
+        with pytest.raises(OSError, match="creator fstat fault"):
+            mod.main()
+        assert state["fired"], "injection never fired; test proves nothing"
+        assert not state["fdopen_called"], \
+            "injection fired too late: fdopen was entered"
+        lock = tmp_path / ".device.lock"
+        try:
+            real_fstat(state["creator_fd"])
+            creator_fd_still_open = True
+        except OSError:
+            creator_fd_still_open = False
+        assert not creator_fd_still_open, \
+            "creator fd leaked open after the initial fstat fault"
+        assert not lock.exists(), (
+            "initial creator-fd fstat fault left an empty own lock behind "
+            "(lock_bytes=%r)" % (lock.read_bytes() if lock.exists() else b""))
+    finally:
+        if state["creator_fd"] is not None:
+            try:
+                _os.close(state["creator_fd"])
+            except OSError:
+                pass
+
+
+def test_boot_initial_failure_fstat_remove_swap_foreign_survives(tmp_path, monkeypatch):
+    # N14_fstat_remove_swap (17415 probe f1895074): a replace-type writer
+    # swaps a foreign inode in right after the cleanup's identity fstat
+    # returns. The landed path re-check-then-remove deletes the foreign
+    # bytes; the quarantine rename route must leave them untouched.
+    mod = _load(BOOT, "exp30b_boot_fstat_swap")
+    _boot_device_env(tmp_path, mod, monkeypatch)
+    import os as _os
+    lock = tmp_path / ".device.lock"
+    foreign = tmp_path / "foreign.lock"
+    foreign_bytes = b"exp=foreign pid=999999 boot_utc=frozen\n"
+    foreign.write_bytes(foreign_bytes)
+    real_write = pathlib.Path.write_text
+    real_fstat = _os.fstat
+    state = {"write_failed": False, "swap_fired": False}
+
+    def failing_write(self, text, *a, **kw):
+        if (self == mod.EV / "device-lock.txt"
+                and text.endswith("ended=PENDING\n")):
+            state["write_failed"] = True
+            raise OSError("injected initial ledger fault")
+        return real_write(self, text, *a, **kw)
+
+    def swapping_fstat(fd):
+        got = real_fstat(fd)
+        if state["write_failed"] and not state["swap_fired"]:
+            _os.replace(str(foreign), str(lock))
+            state["swap_fired"] = True
+        return got
+
+    monkeypatch.setattr(pathlib.Path, "write_text", failing_write)
+    _os_facade(mod, monkeypatch, fstat=swapping_fstat)
+    with pytest.raises(OSError, match="injected initial ledger fault"):
+        mod.main()
+    assert state["write_failed"] and state["swap_fired"], \
+        "injection never fired; test proves nothing"
+    assert lock.exists() and lock.read_bytes() == foreign_bytes, (
+        "cleanup deleted a foreign inode swapped in between the identity "
+        "fstat and the removal (check-then-remove race)")
+
+
+def test_capture_release_completed_foreign_read_fault_not_resurrected(tmp_path, monkeypatch):
+    # N12_completed_read_fault (58622 anchor 2): the second O_RDONLY open
+    # of the quarantine copy faults; the ledger already records the foreign
+    # generation completed. A read fault must fail closed (quarantine kept,
+    # canonical empty), never default to restoring a completed generation.
+    mod = _load(CAPTURE, "exp30b_capture_read_fault")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    foreign = lock_text.replace("pid=4242", "pid=8888")
+    foreign_tmp = tmp_path / "completed-foreign.tmp"
+    foreign_tmp.write_text(foreign, encoding="utf-8")
+    closed = foreign + "ended=2026-12-12T03:20:00Z\n"
+    import os as _os
+    real_replace = _os.replace
+    real_open = _os.open
+    state = {"replace_fired": False, "read_fault_fired": False,
+             "identity_opened": False}
+
+    def racing_replace(src, dst, *a, **kw):
+        if str(src) == str(lock) and not state["replace_fired"]:
+            real_replace(str(foreign_tmp), str(lock))
+            (mod.EV / "device-lock.txt").write_text(closed, encoding="utf-8")
+            state["replace_fired"] = True
+        return real_replace(src, dst, *a, **kw)
+
+    def failing_open(path, flags, *a, **kw):
+        if ".device.lock.release-" in str(path) and flags == _os.O_RDONLY:
+            fd = real_open(path, flags, *a, **kw)
+            _os.close(fd)
+            if state["identity_opened"]:
+                state["read_fault_fired"] = True
+                raise OSError("injected foreign copy read fault")
+            state["identity_opened"] = True
+        return real_open(path, flags, *a, **kw)
+
+    _os_facade(mod, monkeypatch, open=failing_open, replace=racing_replace)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert state["replace_fired"] and state["read_fault_fired"], \
+        "injection never fired; test proves nothing"
+    assert (mod.EV / "device-lock.txt").read_text(encoding="utf-8") == closed, \
+        "the completed foreign ledger must stay untouched"
+    assert not lock.exists(), (
+        "foreign-copy read fault defaulted to restore: a COMPLETED foreign "
+        "generation was resurrected as a live canonical lock")
+    kept = [p for p in tmp_path.iterdir()
+            if p.name.startswith(".device.lock.release-")
+            and p.read_text(encoding="utf-8") == foreign]
+    assert kept, "the unreadable foreign copy must be preserved in quarantine"
+
+
+def test_capture_release_completion_after_check_not_resurrected(tmp_path, monkeypatch):
+    # N12_completion_after_check (58622 anchor 3, injection modeled
+    # verbatim): the ledger read-check returns PENDING, then a writer
+    # completes the same generation before os.link runs. The fix is two
+    # layers: the sidecar flock is held through the link (protocol
+    # participants cannot advance mid-section, separate mechanism lock
+    # below), and the ledger is re-read immediately before the link so an
+    # advisory-ignoring writer completing inside the window is still
+    # observed and the completed generation is never restored.
+    mod = _load(CAPTURE, "exp30b_capture_check_link")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    foreign = lock_text.replace("pid=4242", "pid=8888")
+    foreign_tmp = tmp_path / "pending-foreign.tmp"
+    foreign_tmp.write_text(foreign, encoding="utf-8")
+    ledger = mod.EV / "device-lock.txt"
+    import os as _os
+    real_replace = _os.replace
+    real_read = pathlib.Path.read_text
+    real_path_write = pathlib.Path.write_text
+    state = {"replace_fired": False, "completion_fired": False}
+
+    def racing_replace(src, dst, *a, **kw):
+        if str(src) == str(lock) and not state["replace_fired"]:
+            real_replace(str(foreign_tmp), str(lock))
+            ledger.write_text(foreign + "ended=PENDING\n", encoding="utf-8")
+            state["replace_fired"] = True
+        return real_replace(src, dst, *a, **kw)
+
+    def completing_read(self, *a, **kw):
+        got = real_read(self, *a, **kw)
+        if (self == ledger and state["replace_fired"]
+                and got == foreign + "ended=PENDING\n"):
+            real_path_write(self, foreign + "ended=2026-12-12T04:00:00Z\n",
+                            encoding="utf-8")
+            state["completion_fired"] = True
+        return got
+
+    _os_facade(mod, monkeypatch, replace=racing_replace)
+    monkeypatch.setattr(pathlib.Path, "read_text", completing_read)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert state["replace_fired"] and state["completion_fired"], \
+        "injection never fired; test proves nothing"
+    assert ledger.read_text(encoding="utf-8") == foreign + "ended=2026-12-12T04:00:00Z\n", \
+        "the completing writer's ledger must survive"
+    assert not lock.exists(), (
+        "generation completed between read-check and link was still "
+        "restored: stale liveness decision resurrected a completed lock")
+    kept = [p for p in tmp_path.iterdir()
+            if p.name.startswith(".device.lock.release-")
+            and p.read_text(encoding="utf-8") == foreign]
+    assert kept, "the completed foreign copy must be preserved in quarantine"
+
+
+def test_capture_release_restore_link_holds_sidecar_flock(tmp_path, monkeypatch):
+    # mechanism lock for the flock half of N12_completion_after_check:
+    # while the restore os.link runs, the ledger sidecar flock must already
+    # be held exclusively, so a protocol-participant completing writer
+    # cannot advance between the liveness decision and the link. On the
+    # landed bytes the flock is released before the link and a non-blocking
+    # attempt from another fd succeeds (RED).
+    mod = _load(CAPTURE, "exp30b_capture_link_flock")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    foreign = lock_text.replace("pid=4242", "pid=8888")
+    foreign_tmp = tmp_path / "live-foreign.tmp"
+    foreign_tmp.write_text(foreign, encoding="utf-8")
+    ledger = mod.EV / "device-lock.txt"
+    import fcntl
+    import os as _os
+    real_replace = _os.replace
+    real_link = _os.link
+    state = {"replace_fired": False, "link_fired": False, "held": False}
+
+    def racing_replace(src, dst, *a, **kw):
+        if str(src) == str(lock) and not state["replace_fired"]:
+            real_replace(str(foreign_tmp), str(lock))
+            ledger.write_text(foreign + "ended=PENDING\n", encoding="utf-8")
+            state["replace_fired"] = True
+        return real_replace(src, dst, *a, **kw)
+
+    def probing_link(src, dst, *a, **kw):
+        if state["replace_fired"] and ".device.lock.release-" in str(src):
+            state["link_fired"] = True
+            fd = _os.open(str(ledger) + ".lock",
+                          _os.O_CREAT | _os.O_RDWR, 0o644)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                state["held"] = True
+            else:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                _os.close(fd)
+        return real_link(src, dst, *a, **kw)
+
+    _os_facade(mod, monkeypatch, replace=racing_replace, link=probing_link)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert state["replace_fired"] and state["link_fired"], \
+        "injection never fired; test proves nothing"
+    assert state["held"], \
+        "restore link ran outside the ledger sidecar flock: a completing " \
+        "protocol writer can advance between decision and link"
+
+
+def test_boot_initial_failure_cleanup_swap_foreign_survives_hardened(tmp_path, monkeypatch, capsys):
+    # gen6-hardened control (58622 anchor 4 plus ledger adoption): a
+    # replace-type writer swaps a foreign inode in right after the
+    # cleanup's quarantine identity fstat returns (the injection point
+    # moved with the fix: the landed text-check read_text no longer
+    # exists, the fstat IS the decision point now, same as the 17415
+    # fstat-remove probe). The control must prove a GUARD DECISION, not
+    # an accidental cleanup fault: the refusal log line is asserted and
+    # no device access may have happened. A cleanup that merely raises
+    # would leave the lock too, but fails these two assertions.
+    mod = _load(BOOT, "exp30b_boot_check_swap_hardened")
+    rec = _boot_device_env(tmp_path, mod, monkeypatch)
+    import os as _os
+    foreign = tmp_path / "foreign.lock"
+    foreign_bytes = b"exp=foreign pid=999999 boot_utc=frozen\n"
+    foreign.write_bytes(foreign_bytes)
+    state = {"write_failed": False, "swap_fired": False}
+    real_write = pathlib.Path.write_text
+    real_fstat = _os.fstat
+
+    def failing_write(self, text, *a, **kw):
+        if (self == mod.EV / "device-lock.txt"
+                and text.endswith("ended=PENDING\n")):
+            state["write_failed"] = True
+            raise OSError("injected initial ledger fault")
+        return real_write(self, text, *a, **kw)
+
+    def swapping_fstat(fd):
+        got = real_fstat(fd)
+        if state["write_failed"] and not state["swap_fired"]:
+            _os.replace(str(foreign), str(tmp_path / ".device.lock"))
+            state["swap_fired"] = True
+        return got
+
+    monkeypatch.setattr(pathlib.Path, "write_text", failing_write)
+    _os_facade(mod, monkeypatch, fstat=swapping_fstat)
+    with pytest.raises(OSError, match="injected initial ledger fault"):
+        mod.main()
+    assert state["write_failed"] and state["swap_fired"], \
+        "injection never fired; test proves nothing"
+    lock = tmp_path / ".device.lock"
+    assert lock.exists() and lock.read_bytes() == foreign_bytes, (
+        "rollback removed a foreign inode swapped in after the identity "
+        "fstat (inode guard missing or bypassed)")
+    logged = capsys.readouterr().out
+    # gen6 discriminator: the survival must come from a DECISION, not an
+    # accidental cleanup fault. Two legitimate decision branches exist on
+    # the quarantine route: the rename captured a foreign inode (refusal,
+    # "left in place"), or the swap landed after the rename and our own
+    # quarantined inode was removed ("own lock removed") while the foreign
+    # canonical entry stays untouched. Either logs a decision line; an
+    # accidental fault logs "cleanup failed" instead.
+    assert ("left in place" in logged or "own lock removed" in logged), (
+        "no guard-decision log line: the foreign survival may be an "
+        "accidental cleanup fault, not a decision")
+    assert "cleanup failed" not in logged, (
+        "cleanup faulted: the foreign survival is accidental, not a guard decision")
+    assert not rec.exists(), "device accessed during a failed initial stage"

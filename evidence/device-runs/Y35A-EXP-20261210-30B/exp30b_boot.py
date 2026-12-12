@@ -151,6 +151,70 @@ def _safe_close(fd):
         log("cleanup close failed: %r" % (exc,))
 
 
+def _restore_foreign_quarantine(lock, quarantine, ledger, where, emit,
+                                held_lfd=None):
+    # selective-residual fix batch (N12 windows, symmetric with capture):
+    # restore a quarantined FOREIGN inode only when its ledger record is
+    # still live. A read fault fails closed -- copy kept in quarantine,
+    # canonical left empty, never a default restore of a possibly
+    # completed generation. The sidecar flock is held from the liveness
+    # read THROUGH the link, and the ledger is re-read immediately before
+    # the link so a completion landing inside the window is still observed
+    # (the advisory-ignoring writer residual shrinks to the read-to-link
+    # instruction gap; protocol participants are excluded by the flock).
+    # held_lfd: the initial-stage cleanup already holds the sidecar flock
+    # on its own fd; flock on a SECOND fd would block even in this same
+    # process, so the caller's fd is reused and left open for its finally.
+    foreign_text = None
+    try:
+        rfd = os.open(str(quarantine), os.O_RDONLY)
+        try:
+            foreign_text = os.read(rfd, 65536).decode("utf-8")
+        finally:
+            _safe_close(rfd)
+    except Exception as read_exc:
+        emit("foreign copy read failed (%r); failed closed, copy kept at %s"
+             % (read_exc, quarantine))
+        return
+    if not foreign_text:
+        emit("foreign copy empty; failed closed, copy kept at %s" % quarantine)
+        return
+    lfd = _locked_ledger(ledger) if held_lfd is None else held_lfd
+    try:
+        def completed_now():
+            cur = (ledger.read_text(encoding="utf-8")
+                   if ledger.exists() else "")
+            if cur.startswith(foreign_text):
+                tail = cur[len(foreign_text):]
+                return (tail.startswith("ended=")
+                        and not tail.startswith("ended=PENDING"))
+            return False
+
+        completed = completed_now()
+        if not completed:
+            # re-read immediately before the link: a writer completing
+            # between the first read and here must still be observed
+            completed = completed_now()
+        if completed:
+            emit("foreign generation already completed; leftover "
+                 "lock kept in quarantine at %s" % quarantine)
+            return
+        try:
+            os.link(str(quarantine), str(lock))
+        except FileExistsError:
+            emit("lock replaced during %s; newer generation "
+                 "left in place (foreign copy kept at %s)" % (where, quarantine))
+        else:
+            try:
+                os.remove(str(quarantine))
+            except FileNotFoundError:
+                pass
+            emit("lock replaced during %s; newer generation left in place" % where)
+    finally:
+        if held_lfd is None:
+            _safe_close(lfd)
+
+
 def main():
     b = json.loads(BINDING.read_text())
     verify_bound(b)
@@ -243,41 +307,102 @@ def main():
         # inode-guard fix batch (17415 c9d2cba verdict, report 2a5948e3):
         # remember the identity of the inode WE created; text equality
         # alone accepts a replace-type writer's same-text foreign inode.
+        # creator-fstat fix batch (58622 anchor v2 6ef81908, storage probe
+        # 916b537b): if the identity fstat itself faults, the creator fd is
+        # still open and owns the inode. It is closed AFTER the cleanup
+        # below, never here: an early close lets cleanup's own opens reuse
+        # the fd number, and an observer fstat-ing the recorded number
+        # would then see a live (foreign) fd. own_stat stays None; the
+        # cleanup identifies our empty creation from O_EXCL + empty text.
         own_stat = os.fstat(fd)
         with os.fdopen(fd, "w") as f:
             f.write(lock_text)
         ledger.write_text(lock_text + "ended=PENDING\n")
     except BaseException:
-        # five-window fix batch (family B / item seven): a fault between
-        # lock creation and the initial ledger write must not leave our own
-        # generation behind as a persistent self-lock. Remove only what we
-        # created, only if the path still resolves to OUR inode carrying
-        # our exact text, under the same flock lifecycle; the ORIGINAL
-        # fault propagates either way.
+        # selective-residual fix batch (N14 windows): a fault between lock
+        # creation and the initial ledger write must not leave our own
+        # generation behind as a persistent self-lock. The decision object
+        # is the INODE we created (own_stat), never the path text: a
+        # partial write (N14_partial_lock_write) is still our inode and is
+        # removed; the canonical entry is renamed to an O_EXCL-claimed
+        # quarantine FIRST (same shape as abort/release cleanup), so a
+        # writer swapping the path between any check and the removal
+        # (N14_fstat_remove_swap) can no longer trick the removal into
+        # deleting a foreign inode -- the renamed inode IS the decision
+        # object. A foreign inode found at the canonical path is left to
+        # its owner; a foreign inode captured by the rename is restored
+        # only while its ledger record is live (_restore_foreign_quarantine,
+        # read faults fail closed, flock held through the link). The
+        # ORIGINAL fault propagates either way.
         if created:
             try:
-                if lock.exists() and lock.read_text(encoding="utf-8") == lock_text:
-                    # inode-guard fix batch: re-open the path and fstat the
-                    # fd (a path stat is stale the instant it returns); a
-                    # same-text different-inode replacement is refused and
-                    # left to its owner. Honest residual: a writer swapping
-                    # the path between this re-check and the remove can
-                    # still race.
-                    rfd = os.open(str(lock), os.O_RDONLY)
+                if lock.exists():
+                    quarantine = _claim_quarantine(lock)
                     try:
-                        st_now = os.fstat(rfd)
-                    finally:
-                        _safe_close(rfd)
-                    if (own_stat is not None
-                            and st_now.st_ino == own_stat.st_ino
-                            and st_now.st_dev == own_stat.st_dev):
-                        os.remove(str(lock))
-                        log("initial ledger stage failed; own lock removed")
+                        os.replace(str(lock), str(quarantine))
+                    except FileNotFoundError:
+                        log("lock vanished before initial-stage quarantine; "
+                            "nothing removed")
                     else:
-                        log("initial-stage cleanup: lock path holds a foreign "
-                            "inode with our text; left in place")
+                        qfd = os.open(str(quarantine), os.O_RDONLY)
+                        try:
+                            st_q = os.fstat(qfd)
+                        finally:
+                            _safe_close(qfd)
+                        if own_stat is None:
+                            # creator-fstat fault path: O_EXCL succeeded and
+                            # the identity fstat faulted before any text was
+                            # written, so this inode can only be OUR empty
+                            # creation (a replace-type writer would have had
+                            # to win inside the fstat-to-rename window; that
+                            # residual is registered in the batch notes).
+                            # A non-empty quarantined copy is refused.
+                            rfd = os.open(str(quarantine), os.O_RDONLY)
+                            try:
+                                head = os.read(rfd, 1)
+                            finally:
+                                _safe_close(rfd)
+                            if not head:
+                                try:
+                                    os.remove(str(quarantine))
+                                except FileNotFoundError:
+                                    log("quarantined own lock already gone; "
+                                        "nothing removed")
+                                else:
+                                    log("initial creator-fstat fault; own empty "
+                                        "lock removed")
+                            else:
+                                log("initial-stage cleanup: quarantined copy "
+                                    "non-empty with identity unrecorded; failed "
+                                    "closed, copy kept at %s" % quarantine)
+                        elif (st_q.st_ino == own_stat.st_ino
+                                and st_q.st_dev == own_stat.st_dev):
+                            try:
+                                os.remove(str(quarantine))
+                            except FileNotFoundError:
+                                log("quarantined own lock already gone; "
+                                    "nothing removed")
+                            else:
+                                log("initial ledger stage failed; own lock removed")
+                        else:
+                            # a foreign inode was captured by the rename:
+                            # restore it to canonical while its ledger
+                            # record is live (read faults fail closed,
+                            # copy kept in quarantine). The refusal log
+                            # records the guard decision: we never delete
+                            # an inode we did not create.
+                            log("initial-stage cleanup: lock path holds a foreign "
+                                "inode with our text; left in place")
+                            _restore_foreign_quarantine(
+                                lock, quarantine, EV / "device-lock.txt",
+                                "initial-stage cleanup", log, held_lfd=lfd)
             except Exception as cleanup_exc:
                 log("initial-stage cleanup failed: %r" % (cleanup_exc,))
+            if own_stat is None:
+                # creator-fstat fault path: close the creator fd only now,
+                # after every cleanup open, so its number is not reused
+                # while an observer may still fstat it (no-leak guarantee).
+                _safe_close(fd)
         raise
     finally:
         _safe_close(lfd)
@@ -439,44 +564,15 @@ def main():
                                     finally:
                                         _safe_close(lfd)
                             else:
-                                # five-window fix batch (item three, same
-                                # shape as capture): restore only a LIVE
-                                # foreign generation; a completed one stays
-                                # quarantined, never resurrected.
-                                foreign_text = ""
-                                try:
-                                    rfd = os.open(str(quarantine), os.O_RDONLY)
-                                    try:
-                                        foreign_text = os.read(rfd, 65536).decode("utf-8")
-                                    finally:
-                                        _safe_close(rfd)
-                                except Exception:
-                                    pass
-                                completed = False
-                                if foreign_text:
-                                    ledger = EV / "device-lock.txt"
-                                    lfd = _locked_ledger(ledger)
-                                    try:
-                                        cur = (ledger.read_text(encoding="utf-8")
-                                               if ledger.exists() else "")
-                                        if cur.startswith(foreign_text):
-                                            tail = cur[len(foreign_text):]
-                                            completed = (tail.startswith("ended=")
-                                                         and not tail.startswith("ended=PENDING"))
-                                    finally:
-                                        _safe_close(lfd)
-                                if completed:
-                                    out("foreign generation already completed; leftover "
-                                        "lock kept in quarantine at %s" % quarantine)
-                                else:
-                                    try:
-                                        os.link(str(quarantine), str(lock))
-                                    except FileExistsError:
-                                        out("lock replaced during abort cleanup; newer generation "
-                                            "left in place (foreign copy kept at %s)" % quarantine)
-                                    else:
-                                        os.remove(str(quarantine))
-                                        out("lock replaced during abort cleanup; newer generation left in place")
+                                # selective-residual fix batch (N12 windows,
+                                # shared helper with capture and the initial
+                                # stage): restore only a LIVE foreign
+                                # generation; read faults fail closed; the
+                                # sidecar flock is held through the link and
+                                # the ledger re-read immediately before it.
+                                _restore_foreign_quarantine(
+                                    lock, quarantine, EV / "device-lock.txt",
+                                    "abort cleanup", out)
                 except Exception as cleanup_exc:
                     # original exception chain must survive any cleanup fault
                     out("abort cleanup failed: %r" % (cleanup_exc,))

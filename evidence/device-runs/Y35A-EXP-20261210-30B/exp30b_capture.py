@@ -123,6 +123,65 @@ def _safe_close(fd):
         log("cleanup close failed: %r" % (exc,))
 
 
+def _restore_foreign_quarantine(lock, quarantine, ledger, where, emit):
+    # selective-residual fix batch (N12 windows, symmetric with boot):
+    # restore a quarantined FOREIGN inode only when its ledger record is
+    # still live. A read fault fails closed -- copy kept in quarantine,
+    # canonical left empty, never a default restore of a possibly
+    # completed generation. The sidecar flock is held from the liveness
+    # read THROUGH the link, and the ledger is re-read immediately before
+    # the link so a completion landing inside the window is still observed
+    # (the advisory-ignoring writer residual shrinks to the read-to-link
+    # instruction gap; protocol participants are excluded by the flock).
+    foreign_text = None
+    try:
+        rfd = os.open(str(quarantine), os.O_RDONLY)
+        try:
+            foreign_text = os.read(rfd, 65536).decode("utf-8")
+        finally:
+            _safe_close(rfd)
+    except Exception as read_exc:
+        emit("foreign copy read failed (%r); failed closed, copy kept at %s"
+             % (read_exc, quarantine))
+        return
+    if not foreign_text:
+        emit("foreign copy empty; failed closed, copy kept at %s" % quarantine)
+        return
+    lfd = _locked_ledger(ledger)
+    try:
+        def completed_now():
+            cur = (ledger.read_text(encoding="utf-8")
+                   if ledger.exists() else "")
+            if cur.startswith(foreign_text):
+                tail = cur[len(foreign_text):]
+                return (tail.startswith("ended=")
+                        and not tail.startswith("ended=PENDING"))
+            return False
+
+        completed = completed_now()
+        if not completed:
+            # re-read immediately before the link: a writer completing
+            # between the first read and here must still be observed
+            completed = completed_now()
+        if completed:
+            emit("foreign generation already completed; leftover "
+                 "lock kept in quarantine at %s" % quarantine)
+            return
+        try:
+            os.link(str(quarantine), str(lock))
+        except FileExistsError:
+            emit("lock replaced during %s; newer generation "
+                 "left in place (foreign copy kept at %s)" % (where, quarantine))
+        else:
+            try:
+                os.remove(str(quarantine))
+            except FileNotFoundError:
+                pass
+            emit("lock replaced during %s; newer generation left in place" % where)
+    finally:
+        _safe_close(lfd)
+
+
 def open_with_retry(fb2, timeout_s=180):
     deadline = time.time() + timeout_s
     while time.time() < deadline:
@@ -284,49 +343,18 @@ def main():
                                         _safe_close(lfd)
                             else:
                                 # a replace-type writer swapped a foreign
-                                # inode in before the quarantine. Five-window
-                                # fix batch (item three): restore only a LIVE
-                                # generation -- a foreign generation whose
-                                # ledger record is already completed must not
-                                # be resurrected as a live self-lock; its
-                                # copy stays quarantined, canonical empty.
-                                foreign_text = ""
-                                try:
-                                    rfd = os.open(str(quarantine), os.O_RDONLY)
-                                    try:
-                                        foreign_text = os.read(rfd, 65536).decode("utf-8")
-                                    finally:
-                                        _safe_close(rfd)
-                                except Exception:
-                                    pass
-                                completed = False
-                                if foreign_text:
-                                    ledger = EV / "device-lock.txt"
-                                    lfd = _locked_ledger(ledger)
-                                    try:
-                                        cur = (ledger.read_text(encoding="utf-8")
-                                               if ledger.exists() else "")
-                                        if cur.startswith(foreign_text):
-                                            tail = cur[len(foreign_text):]
-                                            completed = (tail.startswith("ended=")
-                                                         and not tail.startswith("ended=PENDING"))
-                                    finally:
-                                        _safe_close(lfd)
-                                if completed:
-                                    out("foreign generation already completed; leftover "
-                                        "lock kept in quarantine at %s" % quarantine)
-                                else:
-                                    try:
-                                        os.link(str(quarantine), str(lock))
-                                    except FileExistsError:
-                                        out("lock replaced during release; newer generation "
-                                            "left in place (foreign copy kept at %s)" % quarantine)
-                                    else:
-                                        try:
-                                            os.remove(str(quarantine))
-                                        except FileNotFoundError:
-                                            pass
-                                        out("lock replaced during release; newer generation left in place")
+                                # inode in before the quarantine. Selective-
+                                # residual fix batch (N12 windows, shared
+                                # helper with boot): restore only a LIVE
+                                # generation; a foreign-copy read fault fails
+                                # closed instead of defaulting to restore;
+                                # the sidecar flock is held through the link
+                                # and the ledger re-read immediately before
+                                # it, so a completion landing inside the
+                                # window is still observed.
+                                _restore_foreign_quarantine(
+                                    lock, quarantine, EV / "device-lock.txt",
+                                    "release", out)
                 except Exception as cleanup_exc:
                     # the original exception chain must survive any cleanup
                     # fault (same guard shape as boot's abort cleanup)
