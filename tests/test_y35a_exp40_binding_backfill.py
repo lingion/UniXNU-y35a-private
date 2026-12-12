@@ -354,7 +354,7 @@ CRITERIA_PINS = {
 }
 
 # Verbatim region boundary markers, read from the run-plan draft itself
-# (line 91 / line 211 of the 303-line, 53614 B landed copy); each
+# (line 91 / line 211 of the 303-line, 55098 B landed copy); each
 # marker occurs exactly once. Never guess these strings.
 VERBATIM_BEGIN = "<criteria-verbatim-begin>"
 VERBATIM_END = "<criteria-verbatim-end>"
@@ -461,9 +461,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "a27ba370cc120273e5dee6e9c083b6bb03dda95d748a4c81ee384dac2580f9dc")
+    "e195156b2153b97c7948eab3504b4207be36f931debf20fc4978adf6315e18ea")
 BINDING_SHA256_PIN = (
-    "dacd53b7619c1ffaa24a2bb9583a7b46816f2c2d5ce04427b853e43d125ed7f5")
+    "acfd6cb30cc89137b7fca83922a9951063a37b4f31bfafdb62cce9cb1cfbd326")
 # 候选 24 第二层(2026-12-13):disasm_pins 契约文件外层整文件 sha 钉(S5 同款)。
 # 键集入口锁的预期表读自该文件自身,外层钉使任何未来协调改动必须显式重钉、
 # 留 diff 痕;只随注册批更新。G6 复演脚本第 60 项契约引脚与本常量同值演进。
@@ -503,7 +503,7 @@ BLOCKERS_PIN = ['协作方全量 READY 未收(照 30B 先例三方签核)']
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=a27ba370cc120273e5dee6e9c083b6bb03dda95d748a4c81ee384dac2580f9dc;DRAFT/UNBOUND,升 BOUND 归 G6 恰三键 diff)')
+    'LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=e195156b2153b97c7948eab3504b4207be36f931debf20fc4978adf6315e18ea;DRAFT/UNBOUND,升 BOUND 归 G6 恰三键 diff)')
 
 # 授权口径钉定:authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (
@@ -627,3 +627,55 @@ def test_run_plan_dra_discipline_verbatim():
     # bound 翻 true 的注册批也不得使 device_run_allowed 离开 false
     assert _binding()["device_run_allowed"] is False, (
         "device_run_allowed 必须恒 False(独立于 bound 态,永不在 G6 翻转白名单)")
+
+
+# --- 批 B 注册批(2026-12-13 run-plan 回填注册批)新增锁:
+# probe_gate_count_52 note 全字符串 oracle + 第 15 项控制段独立冻结锁。
+# 三常量(RUN_PLAN_SHA256_PIN/BINDING_SHA256_PIN/RUN_PLAN_STATUS_PIN)已随本
+# 注册批重钉为改后实测值;批 A 其余锁与 DISASM_PINS_SHA256_PIN 零触碰。
+
+# notes.probe_gate_count_52 全字符串 oracle(自改后 binding 实读钉定,
+# 整删/改一字均 RED;文风照 probe_gate_count_51 成对笔登记)
+PROBE_GATE_COUNT_52_NOTE = (
+    '2026-12-13 04:53 CST 成对笔登记(P3 覆盖强度批 28cc5e7 同笔落库, 2026-12-13 04:53:57 +08:00): probe_gate.validation_pytest_manifest_files 51->52, 配对对象是同笔 workflow focused 清单新增一行 tests/test_y35a_exp40_gates_p3_coverage.py(exp40 gates P3 覆盖强度伴生契约, 7 用例, import 复用真实 CLI 基建, 母本 gates 零触碰)+test_y35a_workflow_path_coverage.py GATE_INPUTS 伴生输入接线同笔; 照 28cc5e7 成对笔实测, focused 清单行数/exp30b-binding 与 exp40-binding 双侧 count 同值 52, 其余键零改动;本键为批 B 注册批补登记, 成对笔当时未落 notes。')
+
+
+def test_probe_gate_count_52_note_oracle():
+    b = _binding()
+    note = b["notes"].get("probe_gate_count_52")
+    assert note == PROBE_GATE_COUNT_52_NOTE, (
+        "notes.probe_gate_count_52 与钉定全文不判等:成对笔登记被整删或改写")
+    assert "51->52" in note and "28cc5e7" in note, (
+        "probe_gate_count_52 成对笔关键事实缺失:51->52/28cc5e7")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 52, (
+        "probe_gate.validation_pytest_manifest_files 偏离 52:与 note 登记值失配")
+
+
+# 第 15 项控制段独立冻结锁:run-plan 三段各一段 sha256 常量(程序化提取自
+# 改后 303 行落库件,行区间含首尾行,段文本=区间行以 \n 连接、无尾换行)。
+# 与整文件 sha 契约锁互补:任何一段漂移在此给出可读定位(哪一段 RED),
+# 整文件锁同时兜底段外漂移。段边界以改后文件实读为准,行号不变前提:
+#   段1 :34-58  控制变量冻结+偏差处置(V1..V4)
+#   段2 :242    Rulings 5 恰一次合同行(恰一行)
+#   段3 :266-286 Device operations+Forbidden
+RUN_PLAN_CONTROL_SEGMENTS = (
+    ("控制变量冻结+偏差处置", 34, 58,
+     '2e60e7dd2b4ce640029936f1b2526f9526b46db1c1b44a4abc5af88cef370e0c'),
+    ("Rulings 5 恰一次合同行", 242, 242,
+     'dd5946eeddb5e14b4473966dc8cb5c9f67a5b89a505105a191832e3d0d6e984c'),
+    ("Device operations+Forbidden", 266, 286,
+     'a32d35c236bcf7e102c0f2cd7b3a84d28f3f232bb6668dbf1bf1f587f148d525'),
+)
+
+
+def test_run_plan_control_segments_frozen():
+    rp_lines = (ROOT / RUN_PLAN_REL).read_text(encoding="utf-8").split("\n")
+    assert len(rp_lines) == 303, (
+        "run-plan 行数偏离 303:控制段行号锚失效,先核对行面漂移: 实读 "
+        + str(len(rp_lines)))
+    for label, a, z, want in RUN_PLAN_CONTROL_SEGMENTS:
+        segment = "\n".join(rp_lines[a-1:z]).encode("utf-8")
+        actual = hashlib.sha256(segment).hexdigest()
+        assert actual == want, (
+            "run-plan 控制段冻结锁 RED:段「" + label + "」(:" + str(a)
+            + "-" + str(z) + ") 字节漂移,实算 " + actual + " != 钉值 " + want)
