@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T12:44:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-12T13:40:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
 c47fff6 capture 门禁修批（八项审计全吸收，RED 9F/25P→GREEN 34P，
@@ -320,6 +320,27 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
   validation 48931772147 success（981/72/512 不变）。契约新 sha
   f537f85a/90 用例，boot/capture/binding 未动。green-audit 静置
   补迁收讫（diff 零行），八静置大件迁移全部收口。
+- 残窗修批（2026-12-12 13:40，详见 LOG 同日 13:40 节）：17415 对
+  e7dde91 守护复核两条补充残窗闭合（报告 322f59e8/探针 d45f8ec3
+  判等收讫）——①boot 初始清理 creator-fstat 故障后零字节 foreign
+  换入误删：re-fstat 仍开 creator fd 恢复身份走 inode 守卫，恢复
+  失败则失败关闭，空文本启发式删除，fd close 按 creator_fault_path
+  键控防恢复成功后泄漏；②boot/capture 同形 helper 最后 completed_now
+  返回 PENDING 后 os.link 窗内非协作完成代复活：link 后仍持 flock
+  内复查+inode 守卫撤销 link，copy 留隔离，故障失败关闭。四新锚
+  修前 4 failed 全症状句修后 4 passed；全契约 94 passed、八文件
+  普查 288 passed/406 subtests（284+4）、17415 两探针修后各 red=0、
+  五窗强化 15 red=0、58622 v4 六锚 6 passed、gen8 post-fix
+  30 GREEN/5 RED/0 FAIL（五红恰既有零新增，N27 两支绿）、binding
+  41 项复演 41/41+篡改负控制恰 1 FAIL。三方判决收讫：58622 对
+  e7dde91 增量签核通过+gen8 判等（READY 累计完整，账本 67.38）；
+  18778 e7dde91 冻结 25 景零移动（台账 10.136），空闲待派活；
+  17415 全量 READY 唯一义务即本两窗，待其新头独立复验。7281d82
+  docs 头 validation 48932583811 success（981/72/512）补记合入。
+  fix 笔 b91fc4d 落库。boot 36579e88/capture fcd53c07/契约
+  81fc38ff（94 用例）/binding 9aa58e1d（entry 两 pin 重钉+
+  notes.residual_gaps_fix）。post-link 复查到 removal 指令窗与
+  项四 N10/N11 维持残窗登记。
 
 ## 下一动作
 

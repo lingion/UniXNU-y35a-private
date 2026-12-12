@@ -2,7 +2,7 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-12T12:42:00+08:00。
+2026-12-12T13:40:00+08:00。
 
 ## 任务状态
 
@@ -63,13 +63,16 @@ H-EXP30-ASM/H-A1/H-A2 均不可正式裁定。amended 解码 rc=0（`399a0f9`）
 
 ## 下一动作
 
-exp-30b 断言增强批已落库（2026-12-12 午，test 笔 56e9969 推送判等+
-validation 48931772147 success 981/72/512，完整四项合同闭合，tests 新
-sha f537f85a/90 用例不变，详见 LIVE-TARGET 当前阶段与 LOG 12:40 节）：
-docs 笔推送判等→新头冻结导出双落→三方回执（17415 新冻结头五场景+
-gen7 复跑；58622 v4 已对其字节全绿+仓内增强已落，请增量签核；18778
-合同 v1/gen7 两表复跑）→回执齐后 binding bound=true→run plan 升
-BOUND→G0 后一次上机。项四 N10/N11 所有权记录缺失已明写接受为残窗。
+exp-30b 残窗修批已落库（2026-12-12 午后，fix 笔 b91fc4d，17415 两条
+补充残窗闭合：creator 身份 re-fstat 恢复+restore link 窗完成复查撤销；
+四新锚红绿闭环，全契约 94 passed、普查 288 passed/406 subtests、
+17415 两探针修后 red=0、gen8 30G/5R/0F 零回退、binding 复演 41/41+
+负控制恰 1 FAIL，详见 LIVE-TARGET 当前阶段与 LOG 13:40 节）：
+docs 笔推送判等→新头双 CI 回收→冻结导出双落→三方回执（17415 新头
+两窗独立复验签全量 READY；58622 本修批增量签核；18778 新头 25 景
+复跑+派 gen9 两新景表对齐）→回执齐后 binding bound=true→run plan
+升 BOUND→G0 后一次上机。项四 N10/N11 所有权记录缺失与 post-link
+指令窗维持残窗登记。
 本地提交自主；push 已获用户永久批准（LOG 09:59 裁决登记，门禁不放松）；
 每次设备动作仍须 BOUND run plan+G0，失败即 `device_run_allowed=false`。
 

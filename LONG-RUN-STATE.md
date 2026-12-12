@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-12T12:43:00+08:00。
+2026-12-12T13:40:00+08:00。
 
 ## 实验序列
 
@@ -52,12 +52,16 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-exp-30b 候选（test 笔 56e9969 断言增强已落库推送判等，validation
-48931772147 success 981/72/512；此前 e7dde91 双 CI success+冻结导出
-九件三方判等）已就绪，完整四项合同闭合（tests f537f85a/90 用例），
-bound=false 余一 blocker=协作全量 READY：58622 修批增量签核（其 v4
-六锚对 e7dde91 字节已全绿）、17415 新冻结头复跑验收（其 initial-fstat
-探针对新字节已零违例）、18778 合同 v1/gen7 两表复跑，三方回执待发。
+exp-30b 候选（fix 笔 b91fc4d 残窗修批已落库：17415 两条补充残窗闭合，
+creator 身份 re-fstat 恢复+restore link 窗完成复查撤销，四新锚红绿
+闭环，全契约 94 passed、普查 288/406、gen8 30G/5R/0F 零回退、binding
+复演 41/41+负控制恰 1 FAIL；此前 56e9969 断言增强+7281d82 docs 头
+validation 48932583811 success 981/72/512）验证链收口，四件核心
+boot 36579e88/capture fcd53c07/tests 81fc38ff（94 用例）/binding
+9aa58e1d，bound=false 余一 blocker=协作全量 READY：17415 新冻结头
+两窗独立复验（其全量 READY 唯一义务即本两窗）、58622 本修批增量
+签核（其对 e7dde91 的 READY 已累计完整）、18778 新头 25 景复跑+
+gen9 两新景表对齐（其空闲已派活），docs 笔与三方回执待发。
 回执齐后 binding bound=true→run plan 升 BOUND→G0 后一次上机。历史
 根挂载卡点（`__PRELINK_*` 空、`vfs_mountroot` ENODEV）由 exp-30b
 单变量观测与后续预链接批处置，详见 LOG。

@@ -1,9 +1,35 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-12T12:42:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-12T13:40:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：断言增强批落库，完整四项合同闭合，协作全量 READY 回收中（2026-12-12 午）
+## 当前阶段：残窗修批两窗闭合，三方判决收讫，协作全量 READY 回收中（2026-12-12 午后）
+
+fix 笔 b91fc4d 已落库（17415 两条补充残窗：boot 初始清理 creator-fstat
+故障后零字节 foreign 换入误删——re-fstat 仍开 creator fd 恢复身份走
+inode 守卫，恢复失败则失败关闭；boot/capture 同形 helper 最后
+completed_now 返回 PENDING 后 os.link 窗内非协作完成代复活——link 后
+仍持 flock 内复查+inode 守卫撤销 link，copy 留隔离）。四新锚对修前字节
+4 failed 全症状句，修后焦点 4 passed、全契约 94 passed、八文件普查
+288 passed/406 subtests（284+4）；17415 两探针修前各 3 red 修后各
+red=0；五窗强化探针 15 red=0；58622 v4 六锚 6 passed；gen8 post-fix
+30 GREEN/5 RED/0 FAIL（五红恰既有 N4/N5/N10/N11/N18 零新增，N27 两支
+绿）；binding 41 项复演 41/41+篡改负控制恰 1 FAIL。四件核心：boot
+36579e88/capture fcd53c07/tests 81fc38ff（94 用例）/binding 9aa58e1d。
+三方判决收讫：17415 报告 322f59e8+探针 d45f8ec3 判等落盘（其全量 READY
+唯一义务即本两窗，已修待其独立复验）；58622 e7dde91 增量签核通过+gen8
+修台批独立判等定为现行测量台，其 READY 累计完整（账本 67.38）；18778
+e7dde91 冻结 25 景三迭代与 986 判决 25/25 零移动（台账 10.136），其
+空闲待派活。此前 7281d82 docs 头 validation 48932583811 success
+（981/72/512）。双锁 absent，device_run_allowed=false，零设备操作。
+下一步：docs 笔推送判等→新头双 CI 回收→冻结导出双落→三方回执
+（17415 新头两窗独立复验签全量 READY；58622 本修批增量签核；18778
+新头 25 景复跑+派 gen9 两新景表对齐）→回执齐后 binding bound=true→
+run plan 升 BOUND→G0 后一次上机。项四 N10/N11 所有权记录缺失与
+post-link 复查到 removal 指令窗维持残窗登记。WORKTREE __file__ 派生
+补丁仍归用户裁决未纳入；合入 main 的 PR 时机待提用户。
+
+## 历史阶段：断言增强批落库，完整四项合同闭合（2026-12-12 午）
 
 test 笔 56e99691402585e1d3cd9547b8cbe2638a6d8e23 已推送判等（四用例断言
 由存在性升级为 inode/dev+字节双锚，实现字节零改动，tests 新 sha f537f85a/
