@@ -18,14 +18,20 @@ directory. These tests lock:
   5. the manifest values agree with the exp40 gate's own pinned constants
      (EXP31_DISASM_SHA256 / NEGATIVE_DISASM_SHA256);
   6. the stripped pin reconstructs the measured full exp40 candidate
-     disasm identity (path line re-inserted), and is NOT the full file.
+     disasm identity (path line re-inserted), and is NOT the full file;
+  7. each of the 11 dialect-rebase added ops exists in the frozen
+     authoring-14 exp31 baseline disasm with its measured row count
+     (P2 persistent existence lock, 2026-12-13).
 """
 from __future__ import annotations
 
+import collections
 import hashlib
 import importlib.util
 import json
 import lzma
+import os
+import re
 import unittest
 from pathlib import Path
 
@@ -181,6 +187,60 @@ class Exp40PinsBlobTest(unittest.TestCase):
                 self.assertEqual(
                     hashlib.sha256(raw).hexdigest(),
                     meta["uncompressed_sha256"])
+
+
+# ---------------------------------------------------------------------------
+# P2 dialect-addition existence lock (orchestrator fefb9ee independent
+# review, 2026-12-13). The exp40 dialect rebase added 11 ops to OPS14_VOCAB
+# (328 -> 339, zero deletions); the acceptance wording registered "each
+# added op verified present in the frozen authoring-14 disasm", but that
+# existence claim lived only in verification archives, not as a
+# re-runnable assertion. This lock makes it persistent: each of the 11
+# registered added ops must appear in the frozen authoring LLVM-14 exp31
+# baseline disasm (04d2dd5c) with its measured row count. Vocab CONTENT
+# is already frozen by the normalize contract's GATE_SHA256 (c0d8d6ac);
+# this adds the orthogonal authoring-existence claim. Counts measured
+# fresh 2026-12-13 against the committed exp31-baseline.disasm.xz,
+# cross-equal to the orchestrator's run-49015550723 failure-sample
+# measurement.
+DIALECT_ADDED_OPS = (
+    "add.4h", "add.8h", "cmlt.4h", "fcsel", "ld1.b", "ld2.4s",
+    "ld4.16b", "shl.4h", "umin.4s", "uminv.4s", "umnegl",
+)
+DIALECT_ADDED_COUNTS = {
+    "add.4h": 12, "add.8h": 10, "cmlt.4h": 12, "fcsel": 1,
+    "ld1.b": 9, "ld2.4s": 4, "ld4.16b": 1, "shl.4h": 12,
+    "umin.4s": 3, "uminv.4s": 1, "umnegl": 1,
+}
+EXP31_BASELINE_PIN = "exp31-baseline.disasm.xz"
+# 14-style instruction row: "addr: bb bb bb bb  \top\targs" (args optional)
+_INS14_ROW = re.compile(
+    rb"^[0-9a-f]+: (?:[0-9a-f]{2} )+ \t([^\t\n]+)(?:\t|$)", re.M)
+
+
+def _authoring_exp31_disasm():
+    # Sandbox red-green seam (P3 EXP40_PAGES precedent): an env override
+    # points at a raw mutant disasm; the GREEN/CI path (no env) reads the
+    # real committed xz blob, so CI always exercises the frozen artifact.
+    override = os.environ.get("EXP40_AUTHORING_DISASM")
+    if override:
+        return Path(override).read_bytes()
+    meta = load_manifest()[EXP31_BASELINE_PIN]
+    return lzma.decompress(blob_path(EXP31_BASELINE_PIN, meta).read_bytes())
+
+
+class Exp40DialectAdditionExistenceTest(unittest.TestCase):
+    def test_added_ops_present_in_authoring_exp31_disasm(self):
+        raw = _authoring_exp31_disasm()
+        counts = collections.Counter(
+            m.group(1).decode() for m in _INS14_ROW.finditer(raw))
+        for op in DIALECT_ADDED_OPS:
+            with self.subTest(op=op):
+                self.assertEqual(
+                    counts.get(op, 0), DIALECT_ADDED_COUNTS[op],
+                    "%s: authoring-14 exp31 disasm row count drift "
+                    "(expected %d, measured %d)"
+                    % (op, DIALECT_ADDED_COUNTS[op], counts.get(op, 0)))
 
 
 if __name__ == "__main__":
