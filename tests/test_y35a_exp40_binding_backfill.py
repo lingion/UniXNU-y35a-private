@@ -12,9 +12,11 @@ RED-first: before the binding lands under evidence/device-runs/ these
 locks fail on the missing file; a draft-shaped binding with null CI keys
 fails the pin lock key-by-key.
 
-Boot-entry refusal gates are NOT here yet: exp40_boot.py has not been
-derived (separate batch). When it lands, its batch adds the synthetic-blob
-refusal lock against the real boot_args_sha256 pin below.
+Boot-entry refusal gates landed in the entry batch (2026-12-13):
+exp40_boot.py/exp40_capture.py are derived from the 30b template pins
+(36579e88/fcd53c07) and pinned in binding entry_scripts; the synthetic-blob
+refusal lock against the real boot_args_sha256 pin below lives in
+tests/test_y35a_exp40_boot_capture.py, not in this file.
 """
 import hashlib
 import json
@@ -84,8 +86,21 @@ BACKFILL_KEYS = (
 )
 
 
+def _no_duplicate_keys(pairs):
+    """object_pairs_hook: any duplicate key at any nesting level raises,
+    so a last-wins duplicate (e.g. a second authorization key) can never
+    silently override the pinned null."""
+    d = {}
+    for key, value in pairs:
+        if key in d:
+            raise ValueError("JSON 重复键拒判(object_pairs_hook): " + key)
+        d[key] = value
+    return d
+
+
 def _binding():
-    return json.loads(BINDING.read_text(encoding="utf-8"))
+    return json.loads(BINDING.read_text(encoding="utf-8"),
+                      object_pairs_hook=_no_duplicate_keys)
 
 
 def _head_blob(rel):
@@ -115,8 +130,9 @@ def test_binding_package_values_pinned():
         stripped = stripped.replace(frag, "")
     assert FORBIDDEN_30B_PREFIX not in stripped
     # BOUND flip contract (30B precedent, both directions): bound must
-    # equal the emptiness of bound_blockers. This batch retires only the
-    # three CI blockers; decoder/entry/run-plan/LINKED/READY blockers stay.
+    # equal the emptiness of bound_blockers. The G3 batch retired the
+    # three CI blockers; decoder/entry/run-plan/LINKED blockers have since
+    # retired with their landing batches, only the READY blocker remains.
     assert b["bound"] == (len(b["bound_blockers"]) == 0)
     assert b["bound"] is False
     assert b["device_run_allowed"] is False
@@ -260,7 +276,8 @@ def test_real_package_objects_match_pins():
     # C string NUL-terminated at 0x6c, equal to the manifest boot_arguments
     end = args.index(b"\x00", 0x6c)
     assert args[0x6c:end] == ARGS_STRING
-    man = json.loads((UNPACKED / "package-manifest.json").read_text())
+    man = json.loads((UNPACKED / "package-manifest.json").read_text(),
+                     object_pairs_hook=_no_duplicate_keys)
     assert man["boot_arguments"] == ARGS_STRING.decode()
 
 
@@ -271,14 +288,16 @@ def test_real_package_cross_identity():
     the binding pins, and the kernel artifact json must carry the measured
     kernel identity (five-way closure from the G2/G3 receipts)."""
     b = _binding()
-    prov = json.loads((UNPACKED / "package-provenance.json").read_text())
+    prov = json.loads((UNPACKED / "package-provenance.json").read_text(),
+                      object_pairs_hook=_no_duplicate_keys)
     api = prov["native_kernel_artifact_api"]
     assert api["id"] == b["native_artifact_id"]
     assert api["digest"] == b["native_artifact_digest"]
     assert str(api["run_id"]) == str(b["native_run_id"])
     assert api["head_sha"] == b["native_head_sha"]
     assert api["manifest_sha256"] == b["experiment_manifest_sha256"]
-    nka = json.loads((UNPACKED / "native-kernel-artifact.json").read_text())
+    nka = json.loads((UNPACKED / "native-kernel-artifact.json").read_text(),
+                     object_pairs_hook=_no_duplicate_keys)
     assert nka["kernel_sha256"] == b["kernel_sha"]
     assert nka["kernel_size"] == b["kernel_size"]
     assert nka["head_sha"] == b["native_head_sha"]
@@ -299,7 +318,8 @@ def test_binding_manifest_count_pair_stays_green():
     files = re.findall(r"tests/test_[A-Za-z0-9_]+\.py", step)
     assert "tests/test_y35a_exp40_binding_backfill.py" in files
     b = json.loads(_head_blob(
-        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json"))
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json"),
+        object_pairs_hook=_no_duplicate_keys)
     assert b["probe_gate"]["validation_pytest_manifest_files"] == len(files), (
         len(files), b["probe_gate"]["validation_pytest_manifest_files"])
 
@@ -334,7 +354,7 @@ CRITERIA_PINS = {
 }
 
 # Verbatim region boundary markers, read from the run-plan draft itself
-# (line 91 / line 211 of the 302-line, 53491 B landing-prep copy); each
+# (line 91 / line 211 of the 303-line, 53614 B landed copy); each
 # marker occurs exactly once. Never guess these strings.
 VERBATIM_BEGIN = "<criteria-verbatim-begin>"
 VERBATIM_END = "<criteria-verbatim-end>"
@@ -433,3 +453,165 @@ def test_run_plan_draft_unbound_discipline_stays():
         "run_plan_status 缺 DRAFT/UNBOUND 限定:落库即草案态,升 BOUND 归 G6")
     assert b["bound"] is False
     assert b["device_run_allowed"] is False
+
+# --- 持久契约锁批 A 域 1(2026-12-13 离线草案):闭包 oracle/主 binding 拒键/
+# blocker 全字面/status 整串锚定/授权 null+note 钉定/整文件 sha 契约/
+# run-plan dra 纪律逐字锚。全部真值常量由落库实物程序化提取,禁凭转述抄写。
+
+# 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
+# 任何非注册批的字节改动都必须在此 RED。
+RUN_PLAN_SHA256_PIN = (
+    "a27ba370cc120273e5dee6e9c083b6bb03dda95d748a4c81ee384dac2580f9dc")
+BINDING_SHA256_PIN = (
+    "dacd53b7619c1ffaa24a2bb9583a7b46816f2c2d5ce04427b853e43d125ed7f5")
+
+# notes.linked_gate_closure 全字符串 oracle(自 binding 实读钉定,整删/改一字均 RED)
+LINKED_GATE_CLOSURE = (
+    'LINKED-GATE blocker closed 2026-12-13 04:30 CST by Actions run 49020933297 (head fefb9eeef64139133779f4077247c68cb388a9e7, gate sha c0d8d6acc8e8601631ebb6b699e3f70e1c53c0fdf8bfe1806bc71e4cc77bee73, 187234 B): all steps success including the stripped-pin comparison (failure-sample upload skipped as designed on success); success artifact 16637680455 digest sha256:542c7ef96cd8009808c1d8dea6b7d3226922c9ecbc3ea68d35d5910eba6adbf1 download-verified (zip shasum equals API digest, 16848912 B), SHA256SUMS 4/4 OK; linked-gate-output.txt sha256 8ee3b849657bf525be55c2bb30e5fe0f324357040e2ed15c55999a433515be11 (14437 B, equals run.log via tee 2>&1); fresh stripped reconstruction from the artifact candidate disasm equals the frozen stripped pin and the run-log verdict three-way byte-equal sha256 2f0f3e37d696736b0d8a814871e71684623024dc69df224ae6432f1c8dc4c727 (98351853 B uncompressed); candidate disasm sha256 01b699080736b9b9f1a36ee013f3e391c99291513327aa5f4d613bede00cf0cb (98351957 B) equals the mainline dialect-verify normalized archive; symtab 166261 rows sha256 dc61abce880b9e88097ac46edd39bec51715fe4e86282e6ee72cff90bd9cf97c; selftest log 2341 B byte-equal to the landed mainline selftest archive; dialect rebase acceptance per the agreed dual criterion (byte-equal except the line-2 file-format header path, plus parse_rich instruction-stream equality, 27655 funcs / 1668114 insns), 58622 re-signed the landed gate in ledger 67.105 (P7 pin 1 repinned to c0d8d6ac, a3436e39 retired) and the orchestrator registered the acceptance criteria; evidence bundle round-exp40-g5-linked-gate-rc0-20261213-0430 HASH_MANIFEST 9/9 OK; the previous blocker wording is retired here, bound stays false until the remaining blockers close with real artifacts')
+
+# 闭包关键事实逐项判等面:让 RED 症状可读(每项必须逐字在场)
+LINKED_GATE_CLOSURE_FACTS = (
+    ('actions-run',
+     'Actions run 49020933297'),
+    ('head',
+     'head fefb9eeef64139133779f4077247c68cb388a9e7'),
+    ('artifact',
+     'success artifact 16637680455'),
+    ('digest',
+     'digest sha256:542c7ef96cd8009808c1d8dea6b7d3226922c9ecbc3ea68d35d5910eba6adbf1'),
+    ('zip-size',
+     '16848912 B'),
+    ('output',
+     'linked-gate-output.txt sha256 8ee3b849657bf525be55c2bb30e5fe0f324357040e2ed15c55999a433515be11 (14437 B'),
+    ('stripped',
+     '2f0f3e37d696736b0d8a814871e71684623024dc69df224ae6432f1c8dc4c727 (98351853 B uncompressed)'),
+    ('candidate',
+     '01b699080736b9b9f1a36ee013f3e391c99291513327aa5f4d613bede00cf0cb (98351957 B)'),
+    ('symtab',
+     'symtab 166261 rows sha256 dc61abce880b9e88097ac46edd39bec51715fe4e86282e6ee72cff90bd9cf97c'),
+    ('selftest',
+     'selftest log 2341 B'),
+)
+
+# blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED
+BLOCKERS_PIN = ['协作方全量 READY 未收(照 30B 先例三方签核)']
+
+# run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
+RUN_PLAN_STATUS_PIN = (
+    'LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=a27ba370cc120273e5dee6e9c083b6bb03dda95d748a4c81ee384dac2580f9dc;DRAFT/UNBOUND,升 BOUND 归 G6 恰三键 diff)')
+
+# 授权口径钉定:authorization 恒 null,note 全字符串判等
+AUTHORIZATION_NOTE_PIN = (
+    'exp40 尚无独立授权登记;30B 的 standing approval 覆盖该实验自身,exp40 上机须编排方按 BOUND run-plan+全门禁链另行确认;本草案 device_run_allowed=false 期间禁止任何真机操作')
+
+# dra 纪律逐字锚(自 run-plan 落库件实读钉定,行号为 303 行落库件实测行)。
+# G6 翻转白名单=bound/bound_blockers/notes.bound 恰三键;
+# device_run_allowed 永不在白名单内,恒 False 独立于 bound 态。
+RUN_PLAN_STATUS_LINE_PIN = (  # 行 3
+    '状态:DRAFT/UNBOUND(2026-12-12 23:45 CST 离线备产,2026-12-13 01:35 CST 落库备产副本按陈旧项更新表手术,原草案冻结零写入;device_run_allowed=false,bound=false。升 BOUND 归主线 G6 三方 READY+binding 复演全 MATCH+负控制恰 1 FAIL 后按恰三键 diff 执行,本件不自行升格;RULING-V2 明文「本裁决不单独构成设备授权」)。')
+RUN_PLAN_AUTH_LINE_PIN = (  # 行 31
+    '- 授权: exp40 尚无独立授权登记(binding authorization=null+authorization_note);30B standing approval 只覆盖该实验自身;exp40 上机须编排方按 BOUND run-plan+全门禁链另行确认;device_run_allowed=false 期间禁止任何真机操作')
+RUN_PLAN_DRA_PREMISE_PIN = (  # 行 268
+    '授权前提:exp40 无独立 standing approval(binding authorization_note),上机须编排方按 BOUND run-plan+全门禁链另行确认;device_run_allowed=false 期间(G1..G7 全程)禁止任何真机操作。本草案态(DRAFT/UNBOUND)下本节全部条目为预注册文本,零执行。')
+RUN_PLAN_DRA_WRITEBACK_PIN = (  # 行 281
+    '4. 立即 device_run_allowed=false 写回 STATE.md(恰一次 boot 后无论成败;失败无重试,新候选+新计划才可重开)。运行契约解码器: `python3 -I scripts/y35a/decode_y35a_page.py <exp31页> <exp40页> --expect-kernel-prefix 6e4dc340cd2e8f48`(baseline=exp-31 页 526471c4,candidate=新页,输出 exp40-decode.txt 记录退出码;命令模板 binding decode_command_template 同文)。旗标纪律(N4 继承写死):本命令不带 `--reserved-slots`,缺省不传旗标是唯一默认入口(exp40 页代保留集 (0xC0,) 由页代映射自动生效);空串/空白/畸形列表一律参数层 rc1 拒判,任何以空串关闭保留槽检查的写法禁止进入脚本与文档。身份四验(sha 对 binding/prefix 判等/header Y35ACIN2/69632 B)→统一解码器+独立 struct 重算关键槽判等(不等即停查仪器)→按判读分支表(compare-plan §2 逐字收录于上)定位→M0 任一失败=INCONCLUSIVE 仪器缺陷,不上第二枪。写 RESULT.md 与 SHA256SUMS,交独立只读裁决,ADJUDICATION+LEARN 后才设计下一枚。历史 exp29/30/30b/31 页与解码输出不可变。')
+RUN_PLAN_DRA_RETRY_PIN = (  # 行 283
+    '最长等待/次数/重试(汇总,全部继承 binding entry_scripts.template_pins.note 设备协议常量):boot watchdog 27 s;capture fastboot 等待 180 s;upload 最多 3 次、间隔 10 s、每次 69632 B;usb_watch 240 s;boot 次数=1(恰一次合同);重试规则=禁(boot 自动重试禁止,失败无重试,失败后唯一动作=立即 device_run_allowed=false+离线 ADJUDICATION)。')
+G6_FLIP_WHITELIST_PIN = '恰三键 diff(bound/bound_blockers/notes.bound,照 30B 先例)'
+
+
+def test_linked_gate_closure_oracle():
+    b = _binding()
+    closure = b["notes"].get("linked_gate_closure")
+    assert closure == LINKED_GATE_CLOSURE, (
+        "notes.linked_gate_closure 与钉定全文不判等:闭包 oracle 被整删或改写")
+    for label, fact in LINKED_GATE_CLOSURE_FACTS:
+        assert fact in closure, (
+            "闭包关键事实缺失或改写: " + label + " -> " + fact)
+
+
+def test_main_binding_carries_no_runtime_qualified_key():
+    def walk(node, path):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                assert k != "runtime_qualified", (
+                    "主 binding 任何层级禁出现 runtime_qualified 键"
+                    "(qualification 真源在包 provenance): " + path + "." + k)
+                walk(v, path + "." + k)
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                walk(v, path + "[" + str(i) + "]")
+    walk(_binding(), "$")
+
+
+def test_bound_blockers_full_literal():
+    b = _binding()
+    assert b["bound_blockers"] == BLOCKERS_PIN, (
+        "bound_blockers 偏离全字面钉定数组:换文本/增删条目均 RED,实际="
+        + repr(b["bound_blockers"]))
+
+
+def test_run_plan_status_exact_anchored():
+    status = _binding()["run_plan_status"]
+    assert status == RUN_PLAN_STATUS_PIN, (
+        "run_plan_status 与整字符串钉定值不判等:加前缀/改一字均 RED,实际="
+        + status)
+    _, embedded = _run_plan_status_fields()
+    assert embedded == RUN_PLAN_SHA256_PIN, (
+        "run_plan_status 内嵌 sha 偏离整文件契约常量: " + embedded)
+
+
+def test_binding_authorization_null_and_note_pinned():
+    b = _binding()
+    assert b["authorization"] is None, (
+        "authorization 必须保持 null:exp40 尚无独立授权登记,伪造字符串在此 RED")
+    assert b["authorization_note"] == AUTHORIZATION_NOTE_PIN, (
+        "authorization_note 偏离全字符串钉定值:授权措辞被改写")
+
+
+def test_duplicate_json_keys_rejected_recursively():
+    with pytest.raises(ValueError, match="重复键"):
+        json.loads('{"authorization": null, "authorization": "forged"}',
+                   object_pairs_hook=_no_duplicate_keys)
+    with pytest.raises(ValueError, match="重复键"):
+        json.loads('{"notes": {"bound": "a", "bound": "b"}}',
+                   object_pairs_hook=_no_duplicate_keys)
+
+
+def test_binding_loader_rejects_duplicate_keys(monkeypatch, tmp_path):
+    import sys
+    mod = sys.modules[__name__]
+    bad = tmp_path / "dup-binding.json"
+    bad.write_text('{"authorization": null, "authorization": "forged"}',
+                   encoding="utf-8")
+    monkeypatch.setattr(mod, "BINDING", bad)
+    with pytest.raises(ValueError, match="重复键"):
+        mod._binding()
+
+
+def test_whole_file_sha256_contract_pins():
+    actual_rp = _sha256_file(ROOT / RUN_PLAN_REL)
+    assert actual_rp == RUN_PLAN_SHA256_PIN, (
+        "run-plan 整文件 sha 偏离契约常量(只随注册批更新):实算 " + actual_rp)
+    actual_b = _sha256_file(BINDING)
+    assert actual_b == BINDING_SHA256_PIN, (
+        "binding 整文件 sha 偏离契约常量(只随注册批更新):实算 " + actual_b)
+
+
+def test_run_plan_dra_discipline_verbatim():
+    rp = (ROOT / RUN_PLAN_REL).read_text(encoding="utf-8")
+    for label, pin in (
+            ("状态行恰三键条款", RUN_PLAN_STATUS_LINE_PIN),
+            ("Identity 授权行", RUN_PLAN_AUTH_LINE_PIN),
+            ("Device operations 授权前提", RUN_PLAN_DRA_PREMISE_PIN),
+            ("恰一次 boot 后立即回写 false", RUN_PLAN_DRA_WRITEBACK_PIN),
+            ("失败重试纪律", RUN_PLAN_DRA_RETRY_PIN)):
+        assert rp.count(pin) == 1, (
+            "run-plan dra 纪律句被删改或不唯一: " + label)
+    assert rp.count(G6_FLIP_WHITELIST_PIN) == 1, (
+        "恰三键翻转白名单条款被改写:白名单只许 bound/bound_blockers/notes.bound,"
+        "device_run_allowed 永不在内")
+    # device_run_allowed is False 独立于 bound 态:本断言不自带 bound 前提,
+    # bound 翻 true 的注册批也不得使 device_run_allowed 离开 false
+    assert _binding()["device_run_allowed"] is False, (
+        "device_run_allowed 必须恒 False(独立于 bound 态,永不在 G6 翻转白名单)")
