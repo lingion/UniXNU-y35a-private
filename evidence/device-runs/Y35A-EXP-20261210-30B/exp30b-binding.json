@@ -82,7 +82,7 @@
     "test": "tests/test_y35a_exp30b_gates.py",
     "test_sha256": "4698fe8875dd7e7cdea7ac6b1ac4f10c6f8af0b84686144abad431986af59053",
     "groups": 34,
-    "validation_pytest_manifest_files": 47,
+    "validation_pytest_manifest_files": 48,
     "wiring_commit": "b5e1d40"
   },
   "boot_args_sha256": "8f1c6cb706f7a78fcb426106e90bf9e342ef3634bb929783adc8fbdae1ba2d08",
@@ -138,6 +138,7 @@
     "probe_gate_count_44": "2026-12-12 16:59 CST 主线代写(order-39 批成对落库): probe_gate.validation_pytest_manifest_files 43->44, 配对同笔 workflow focused 清单新增 tests/test_y35a_miniamfi_vendor.py 一行; binding 写权首跑已收口, 本次为 order-39 请求的键值代写, 其余键零改动。",
     "probe_gate_count_45": "2026-12-12 18:59 CST 主线代写(exp40 G1 接线批成对补笔): probe_gate.validation_pytest_manifest_files 44->45, 配对对象是已落库 aa660a6 workflow focused 清单新增 tests/test_y35a_exp40_variant_contract.py 一行; aa660a6 单侧落库致 HEAD 配对契约红(validation run 48965190962 AssertionError (45, 44)), 本笔补齐另一侧, 照 a66926c 成对笔先例由主线键值代写, 其余键零改动。",
     "probe_gate_count_46": "2026-12-12 20:2x CST 主线代写(exp40 G3 21 键回填批成对同笔): probe_gate.validation_pytest_manifest_files 45->46, 配对对象是同笔 workflow focused 清单新增 tests/test_y35a_exp40_binding_backfill.py 一行; 照 57b4014 成对笔先例键值代写与 workflow 同 commit 落库, 其余键零改动。",
-    "probe_gate_count_47": "2026-12-12 23:12 CST 主线代写(exp40 G4 落库批成对同笔): probe_gate.validation_pytest_manifest_files 46->47, 配对对象是同笔 workflow focused 清单新增 tests/test_y35a_exp40_gates.py 一行; 照 57b4014/probe_gate_count_46 成对笔先例键值代写与 workflow 同 commit 落库, 其余键零改动。"
+    "probe_gate_count_47": "2026-12-12 23:12 CST 主线代写(exp40 G4 落库批成对同笔): probe_gate.validation_pytest_manifest_files 46->47, 配对对象是同笔 workflow focused 清单新增 tests/test_y35a_exp40_gates.py 一行; 照 57b4014/probe_gate_count_46 成对笔先例键值代写与 workflow 同 commit 落库, 其余键零改动。",
+    "probe_gate_count_48": "2026-12-13 00:4x CST 主线代写(exp40 入口落库批后半成对同笔): probe_gate.validation_pytest_manifest_files 47->48, 配对对象是同笔 workflow focused 清单新增 tests/test_y35a_exp40_boot_capture.py 一行(exp40 双入口契约测试, 派生自 30b 母本); 照 57b4014/probe_gate_count_47 成对笔先例键值代写与 workflow 同 commit 落库, 其余键零改动。"
   }
 }

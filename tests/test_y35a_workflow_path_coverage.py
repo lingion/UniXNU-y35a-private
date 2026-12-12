@@ -156,6 +156,26 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "tests/fixtures/exp40-probe-pages/probe-matrix.json",
         "tests/fixtures/exp40-probe-pages/gen_probe_pages.py",
     ),
+    # exp40 derived boot/capture contract (entry landing batch, derived from
+    # the 30b mother): reads the derived scripts, their binding, the frozen
+    # 30b/31 templates, the exp-31 baseline page, the in-repo external tool
+    # copies and the validation focused list (HEAD-blob count pair). All
+    # evidence/ inputs are watched by the evidence/** glob in both
+    # workflows; the validation workflow file is covered by the explicit
+    # entry the backfill contract already declared.
+    "tests/test_y35a_exp40_boot_capture.py": (
+        "evidence/device-runs/Y35A-EXP-20261212-40/exp40_boot.py",
+        "evidence/device-runs/Y35A-EXP-20261212-40/exp40_capture.py",
+        "evidence/device-runs/Y35A-EXP-20261212-40/exp40-binding.json",
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b_boot.py",
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b_capture.py",
+        "evidence/device-runs/Y35A-EXP-20261210-31/exp31_boot.py",
+        "evidence/device-runs/Y35A-EXP-20261210-31/exp31_capture.py",
+        "evidence/device-runs/Y35A-EXP-20261210-31/captures/candidate-page.bin",
+        "evidence/tools/fb2.py",
+        "evidence/tools/usb_watch.py",
+        ".github/workflows/unixnu-validation.yml",
+    ),
 }
 
 # workflow -> directory globs that must be watched by that workflow

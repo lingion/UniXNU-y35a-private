@@ -206,12 +206,15 @@ def test_ci_blockers_retired_others_stay():
     # the retired wording must not reappear
     assert "页代契约未实现" not in joined
     assert "PROBE-GATE 未生成" not in joined
+    # entry landing batch (2026-12-13) retired the entry-script blocker:
+    # exp40_boot/capture derived from the 30b template pins, hashes
+    # backfilled into entry_scripts; the retired wording must not reappear
+    assert "入口脚本未派生" not in joined
     # gates that have NOT run must keep their blockers registered
-    assert "入口脚本" in joined
     assert "run-plan" in joined
     assert "LINKED-GATE" in joined
     assert "READY" in joined
-    assert len(b["bound_blockers"]) == 4
+    assert len(b["bound_blockers"]) == 3
 
 
 def test_decode_command_template_prefix_backfilled():

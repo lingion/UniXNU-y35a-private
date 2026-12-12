@@ -1,0 +1,22 @@
+{
+  "cpio_byte_diffs": 110,
+  "cpio_decompressed_size": 29630976,
+  "cpio_entries": 110,
+  "cpio_field_diffs": {
+    "devminor": {
+      "count": 110,
+      "example": [
+        ".",
+        7,
+        4
+      ]
+    }
+  },
+  "root_tree_diff_files": [
+    "CLOSURE.json",
+    "rootfs.cpio.gz",
+    "rootfs.gz"
+  ],
+  "root_tree_files": 78,
+  "six_tuple_diffs": []
+}

@@ -1,0 +1,45 @@
+{
+  "diff_4k_blocks": 15,
+  "diff_block_offsets": [
+    "0x0",
+    "0x3db000",
+    "0x3dc000",
+    "0x3de000",
+    "0x3df000",
+    "0x3e0000",
+    "0x3e1000",
+    "0x3e2000",
+    "0x3e3000",
+    "0x3e4000",
+    "0x3e5000",
+    "0x760000",
+    "0x23c5000",
+    "0x23c6000",
+    "0x28ff000"
+  ],
+  "diff_bytes": 4050,
+  "exp31/ramdisk-hfs.raw": {
+    "sha256": "736bb2a191892db81319b0a96d33ee40eacd1c1726d494eae6f5491e2c238dd5",
+    "size": 42991616
+  },
+  "exp31/ramdisk-second.bin": {
+    "sha256": "736bb2a191892db81319b0a96d33ee40eacd1c1726d494eae6f5491e2c238dd5",
+    "size": 42991616
+  },
+  "exp40/ramdisk-hfs.raw": {
+    "sha256": "9e82cdcc1cbcb3560ec6c79d619426b558febfc2a852f607e05cf5e2294d30e2",
+    "size": 42991616
+  },
+  "exp40/ramdisk-second.bin": {
+    "sha256": "9e82cdcc1cbcb3560ec6c79d619426b558febfc2a852f607e05cf5e2294d30e2",
+    "size": 42991616
+  },
+  "hfs_create_date": {
+    "exp31": 3879688889,
+    "exp40": 3879920010
+  },
+  "volume_uuid_at_0x760000": {
+    "exp31": "38303433384645372d463135452d3446",
+    "exp40": "36334444373537462d313844352d3431"
+  }
+}
