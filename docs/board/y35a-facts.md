@@ -31,20 +31,38 @@ Do not substitute other MSM8916 boards' values without citing this file.
   cache 150 MiB, persist 32 MiB, oem 64 MiB, backup 10 MiB, reserved 10 MiB,
   userdata ~11.0 GiB @7516160.
 
-## SDIO (sdhc2) — WiFi/BT combo bus
-- `sdhci@07864000`. hc_mem 0x7864900 len 0x11c, core_mem 0x7864000 len 0x800.
+## SDCC2 (sdhc2) — removable microSD slot (erratum 2026-12-13)
+- `sdhci@07864000` (dtb10-stock.dts L5467-5501). hc_mem 0x7864900 len 0x11c,
+  core_mem 0x7864000 len 0x800.
   interrupt-names hc_irq / pwr_irq / status_irq, GIC-mapped via interrupt-map:
-  hc_irq = SPI 107 (INTID 139), pwr_irq = SPI 238 (INTID 270, shared BAM line),
-  status_irq = TLMM GPIO 1 (card-detect routed through 0x48 gpio controller).
-  4-bit bus, cd-gpios TLMM 38 (active-low), vdd/vdd-io from PMIC s2/s1 supplies
-  (phandles 0x0b/0x0c).
-- WCN3620 combo chip (integrated Pronto, SDIO Function 0 = WiFi+BT, BT over UART via
-  BLSP2 hsuart@78af000: core_mem 0x78af000 len 0x200 + BAM 0x7884000, core_irq
-  SPI 107 mapped, BAM IRQ SPI 238, wakeup GPIO 1; bam tx pipe 0 / rx pipe 1;
-  alias "blsp1_uart1" — note DT label calls it uart1 on BLSP1 QUP5).
-  wcnss_5wire / wcnss_pmux_gpio pin-ctrl nodes exist — read them for exact TLMM
-  pins when bringing the chip up. smdtty-apps-riva-bt-acl alias shows stock routed
-  BT over SMD, but direct H4-UART is the portable path.
+  hc_irq = SPI 125 (INTID 157), pwr_irq = SPI 221 (INTID 253),
+  status_irq = TLMM GPIO 38 (card-detect routed through 0x48 gpio controller).
+  4-bit bus, cd-gpios TLMM 38 (active-low), vdd/vdd-io from PMIC 8916_l11/8916_l12
+  RPM-SMD supplies (phandles 0x0b/0x0c, L6010/L6031); vdd 2.8-2.95V, vdd-io
+  1.8-2.95V switchable — removable-card rail profile. No `qcom,nonremovable`.
+  Factory node `tcard_sim_slot` (L8518-8525): detect-gpio-tcard = TLMM 38,
+  factory-test,tcard = 1 — the board ships an external TF slot on SDCC2.
+- WCN3620 is an on-SoC Pronto subsystem, not an SDIO card on this host:
+  `qcom,wcnss-wlan@0a000000` (L6700-6724) is an internal-MMIO node (13 reg
+  windows: wcnss_mmio/pronto_phy/riva_phy/pronto_mcu...), `qcom,has-pronto-hw`
+  + `qcom,is-pronto-vt`, own pronto/iris regulator supplies — it occupies no
+  SDCC slot. WCNSS control runs over SMD/SMP2P (`qcom,smd-wcnss` L5614,
+  `qcom,smp2p-wcnss` L587); wcnss_5wire / wcnss_pmux_gpio pin-ctrl nodes
+  (L1547/L1568) — read them for exact TLMM pins when bringing the chip up.
+- BT transport: BLSP1 hsuart `uart@78af000` (L5264-5290): core_mem 0x78af000
+  len 0x200 + BAM 0x7884000 len 0x23000, core_irq SPI 107 (INTID 139), BAM IRQ
+  SPI 238 (INTID 270), wakeup TLMM GPIO 1; bam tx pipe 0 / rx pipe 1,
+  master-id 0x56; qcom,msm-bus,name "blsp1_uart1" (measured bus-name property;
+  the earlier "BLSP2 hsuart / QUP5" wording was wrong). smdtty-apps-riva-bt-acl
+  (L6496) shows stock routed BT over SMD; direct H4-UART is the portable path.
+- Erratum: this section previously read "SDIO (sdhc2) — WiFi/BT combo bus /
+  WCN3620 SDIO Function 0" and carried the hsuart IRQ values (107/238/GPIO 1)
+  as sdhc2's. Corrected per C7-RULING (sha256
+  54176dcc53558a773a91abf159b62ce70695b9be6dba8f79676ce766563a4b82,
+  backup round-exp40-c7-ruling-20261213-0152):
+  stock DT shows TF slot on SDCC2, WCNSS internal. All values above re-decoded
+  cell-exact from dtb10-stock.dts interrupt-map 2026-12-13. Scope policy
+  unchanged: P2 implements no TF path; root = SDCC1 eMMC read-only.
 
 ## Touch — Synaptics S3202 (RMI4) on BLSP I2C
 - Bus `i2c@78b9000`, compatible `qcom,i2c-msm-v2`; SE reg 0x78b9000 len 0x600,
