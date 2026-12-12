@@ -155,22 +155,40 @@ def test_landed_ci_variant_repin():
     assert "experiment_source_provenance_draft_path" not in b
 
 
+# Frozen identity of the base-chain manifest pin, measured from the full
+# local history (git show 29b5737:... blob sha256). CI checkouts are shallow
+# (fetch-depth: 2), so the pinned historical commit is unreachable there —
+# same constraint the exp40 variant contract documents for FROZEN_BASE_CHAIN.
+MANIFEST_PIN_COMMIT = "29b5737073866b1f39e900a9b95046b3dff30ab5"
+MANIFEST_PIN_SHA256 = (
+    "8c9411face6119e7e78bc25e1c062e33a9d5929f640e679c65d77a3c6c7449a5")
+
+
 def test_binding_doc_pins_equal_head_blobs():
     """Anti-staleness lock (30B precedent): decoder pin and the frozen
     base-chain manifest pin must track committed blobs, never stale or
-    working-tree values."""
+    working-tree values.
+
+    Shallow-checkout degradation (variant-contract precedent): when the
+    pinned historical commit is unreachable (CI fetch-depth: 2, git show
+    rc!=0), the manifest pin is checked against the frozen literal pair
+    instead; on a full-history clone the git blob comparison still runs
+    and is the stronger lock. The literal pin below is asserted in BOTH
+    paths, so drift fails on CI too."""
     b = _binding()
     blob = _head_blob(b["decoder"])
     assert blob is not None
     assert b["decoder_sha256"] == hashlib.sha256(blob).hexdigest()
+    assert b["manifest_pin_commit"] == MANIFEST_PIN_COMMIT
+    assert b["manifest_sha256"] == MANIFEST_PIN_SHA256
     r = subprocess.run(
         ["git", "-C", str(ROOT), "show",
          b["manifest_pin_commit"] + ":" + b["manifest"]],
         capture_output=True)
-    assert r.returncode == 0
-    assert b["manifest_sha256"] == hashlib.sha256(r.stdout).hexdigest()
-    assert b["manifest_sha256"] == (
-        "8c9411face6119e7e78bc25e1c062e33a9d5929f640e679c65d77a3c6c7449a5")
+    if r.returncode == 0:
+        # full history available: re-derive the frozen literal from the
+        # actual pinned blob, never trust the literal alone
+        assert hashlib.sha256(r.stdout).hexdigest() == MANIFEST_PIN_SHA256
     # main-chain source provenance pin must equal the current HEAD blob
     blob = _head_blob(b["source_provenance"])
     assert blob is not None
