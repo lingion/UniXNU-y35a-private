@@ -1,0 +1,22 @@
+    5.98s image /Volumes/Mobile/UniXNU-build/artifacts/48834203118/ramboot-unpacked/boot3.img size=56139776 sha256=c6c3a7a8f3358c2ec1211ca62561ebb09a7f8082848f72977266f6a0693d2ffa
+    6.39s kernel_prefix=9d63edf8680cdc46 verified in boot3.img@0xa68
+    6.40s baseline reused from exp-31 candidate page sha256=526471c47decd36e2a81750f10d0b5c8f64083411e800273580afdb33c98fcbf
+    6.40s lock created /Users/lingion_k/unixnu-ci-package-worktree/.device.lock
+    7.03s device opened (pre-boot)
+    7.03s getvar:product -> OKAY b'lk2nd-msm8916' []
+    7.04s getvar:version -> OKAY b'0.5' []
+    7.04s getvar:unlocked -> OKAY b'yes' []
+    7.04s getvar:secure -> OKAY b'no' []
+    7.05s getvar:max-download-size -> OKAY b'\t0x10000000' []
+    7.05s getvar:serialno -> OKAY b'efff9d92' []
+    7.05s oem y35a layout -> OKAY b'' ['Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000']
+    7.09s oem help -> OKAY b'' ['Available commands:', '- upload', '- download:', '- getvar:', '- oem help', '- reboot-bootloader', '- reboot', '- continue', '- boot', '- erase:', '- flash:', '- oem ramoops raw', '- oem ramoops regions', '- oem ramoops console', '- oem ramoops dump', '- oem debug spmi-regulators', '- oem debug readb', '- oem debug writeb', '- oem debug readhw', '- oem debug writehw', '- oem debug readl', '- oem debug writel', '- oem debug readq', '- oem debug writeq', '- oem debug readpmic', '- oem debug writepmic', '- oem y35a panic', '- oem y35a layout', '- oem debug cpuid', '- oem dtb', '- oem screenshot', '- oem log', '- oem reboot-edl', '- oem hash', '- fetch:', '- oem read-partition', '- oem parsed-tags', '- oem parsed-cmdline']
+    7.10s baseline oem y35a panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+    7.11s baseline get_staged -> OKAY [] size=69632
+    7.11s pre-boot device page sha256=526471c47decd36e2a81750f10d0b5c8f64083411e800273580afdb33c98fcbf
+    7.11s baseline accepted (device matches exp-31 candidate page)
+    7.11s usb_watch started (240s)
+    8.92s download -> OKAY b'' elapsed_s=1.8
+    8.96s boot -> OKAY b'' elapsed_s=0.0 wall=2026-12-12T08:44:59Z
+   36.10s watchdog 27s reached without re-enumeration (capture will wait separately)
+   36.10s boot step finished; capture must run as a separate process
