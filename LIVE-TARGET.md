@@ -1,9 +1,31 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-12T16:37:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-12T16:57:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：三方 READY 齐，binding 已翻 BOUND，恰一次 30B 首跑执行中（2026-12-12 16:3x）
+## 当前阶段：30B 恰一次首跑已收口，解码 INCONCLUSIVE-ATTRIBUTION，raw 交编排独立对比（2026-12-12 16:5x）
+
+第三十二次上机 RAM-only 零持久写：boot rc=0（G0 六项全过，boot OKAY
+wall=2026-12-12T08:44:59Z，27s watchdog 无重枚举，usb-watch 1.8s
+removed/35.8s added 同型）；capture 独立进程 rc=0（attempt 1 收
+69632 B 新页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，代际删锁，
+ended=08:45:41Z）；device_run_allowed=false 立即回写。解码 rc=0
+（exp30b-decode.txt sha cfbfd773…，不带 --reserved-slots），自带
+adjudication=INCONCLUSIVE-ATTRIBUTION：W=6 风暴形，0x4E=1/0x4F=2
+早窗快照跨窗混叠，rate_window=35844，DEC 桶 N_LT=50002/N_GE=99892/
+P=0，RQ=50013/RQn=1，C6-LONG-SLEEP，C7 第 2 秒判读式作废入 LEARN，
+C5 不可评估；ENODEV 0xef000013 复现与 exp-30 同型。按纪律不读成
+H1 证实。RESULT.md+SHA256SUMS 13/13 OK，双落
+round-firstboot-30b-20261212-1653（19/19 OK 判等零不符），run-plan
+解码 sha 回填（db5331d2/92951 B），证据笔 2f06348 落库。raw 页+解码
+输出已交编排（16:53）按 exp30b-firstboot-compare-plan.md 分支表
+独立重算定位；58622/17415 收口通报同发。下一步：编排对比回执→
+ADJUDICATION+LEARN→exp-30c 设计与 order-40 八槽第二发派发决定
+（归我方）；order-39 最终回执→workflow+binding 44 成对落库→今天
+派 CI→order-40/41/42 串行接力。双锁 absent，
+device_run_allowed=false，D1/D2/D3 均 NOT_MET。
+
+## 历史阶段：三方 READY 齐，binding 已翻 BOUND，恰一次 30B 首跑执行（2026-12-12 16:3x）
 
 三方 READY 闭合实证：58622 台账 67.51（b4-adjudication.md dd4d8c75/
 378160 B，前缀锚逐节实算命中）记三方 READY 齐；17415 首跑对象全量

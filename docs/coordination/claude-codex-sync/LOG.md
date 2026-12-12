@@ -7628,3 +7628,591 @@ binding 翻转: bound=true/bound_blockers=[]/notes.bound 更新(登记三方实�
 Changes: exp30b-binding.json(2d65dbed,恰三键);run-plan(edaf042e,BOUND 状态行+Rulings 18+G0-a/b/c);tests 契约(df68a20f,五编辑+配对契约定稿);STATE.md/LIVE-TARGET.md/LONG-RUN-STATE.md(16:3x 版,四件核心新 sha+首跑执行序);LOG 本节。boot 36579e88/capture fcd53c07 未动。
 Verify: 全契约 94 passed 6.27s rc0(16:41 定稿 fresh,含五编辑+HEAD 双 blob 配对契约;16:35 中间态 4.92s 94 passed 留痕);binding 键级 diff 恰三键实测;JSON 规范化往返判等 True;SHA256SUMS fresh 29/29 OK 非 OK 行 0(16:29);tar .trustcache/static-trustcache.im4p/StaticTrustCache 三方哈希判等;两代 workflow blob git show 实算 547c36ac/3d76711e 判等报告值;HEAD workflow focused 43==HEAD binding 43 判等。
 State: device_run_allowed=false(首跑窗口按 BOUND run plan 恰一次合同执行,boot 后立即回写 false),双锁 absent,fastboot efff9d92 在位,D1/D2/D3 均 NOT_MET。Next: 本批 commit+push 判等→G0→恰一次 boot(27s watchdog)→capture(180s/3 次/69632 B)→立即 false→解码(prefix 9d63edf8680cdc46 不带 --reserved-slots)→RESULT.md+SHA256SUMS→raw 交编排对比 exp-31 526471c4→ADJUDICATION+LEARN。失败即 false 无重试。/tmp 三大件呈批与 __file__ 落库两问仍悬置等用户。
+
+## 2026-12-12 16:56 CST — 补记合入:编排裁决与 peer 判决收讫暂存批(14:00-16:24)
+
+来源:机械盘暂存件 round-anchor-hardening-20261212-1214/pending-log-addendum-orchestration-1400.md(sha256 85007e5d843756e960911aca1529db58818d2aa09ef9961123802c5fd137ea8f,568 行),按「合入下一 docs 笔,禁为单条明细另起 commit-CI 循环」口径于本笔全文合入;仅标题层级降一级适配 LOG 结构,内容逐字保留。原文如下。
+
+## 编排裁决与 peer 判决收讫片段(2026-12-12 14:00-14:30 CST;合入下一 docs 笔,禁为单条明细另起 commit-CI 循环)
+
+### 用户五条提速硬口径(经编排会话 00808d74 转达,14:01 收讫)
+
+最快优先;该换直接换,禁止为自制轮子护短;自研件若真有用以在上游之上打补丁形式保留。
+①下一修批换装三件:hakios miniamfi(406 行 MIT/APSL)替 AMFI 窄桩、kenzo ShengPlatformPower
+ApplePMGRNub 零 MMIO 发布解除 cpus=1、kenzo NativeSdhciBlock(BSD-2 SPDX,SDCC 基址同值)
+替 QcomSdcc/QcomSdcard 2247 行,Y35A 差异叠补丁;M6 拄官方 GopFramebuffer/RamBlock/
+AppleKeyStoreState+kenzo 板级模板。②KEXT 嫁接链 R159-R161 冻结归档只留 Phase B。
+③exp-30b 只留阻塞上机最小集,非安全关键回执事后补签,残窗修批与 v6 拆分排上机之后
+(时序更正:残窗修批已落库 b91fc4d+5acdbb6,事实超越此口径,编排会话已采纳无冲突)。
+④mountroot 挂起诊断优先于门禁精修(exp-31 实证 27s 不返回),下一上机候选带 mountroot
+路径仪器;编排会话校准:exp-31 raw 页(526471c4)已在账,30B 首跑同型无返回时两份 raw
+对照即可定位挂起段,不必等新槽。⑤今天能派的 CI 今天派。
+时间判据:12 线两天内无新上机证据,Format 2 第二线升主线。第二线用户已批,工作根
+/Users/lingion_k/unixnu-format2-line,差距报告 docs/msm8916-vs-msm8956-gap.md(21760 B,
+14:15 实测在盘:11 项改常量/7 项新代码/面板钉死 nt35521 720p/UEFI FD 避开 pstore)。
+设备纪律不变:device_run_allowed 门禁与 RAM-only 照旧。
+
+### 三侦察派单(14:05,产出落 round-swap-recon-20261212-1405/)
+
+miniamfi 换装映射 / PMGR+SDHCI 换装映射 / mountroot 挂起诊断+新仪器槽设计。
+REFERENCES.md 实物核验:kenzo cefdb82b(第 33 行)与 hakios e72c3edd(第 34 行)在册,
+minicrypto vendored 先例(第 39 行,4903 适配桥)可复用。
+
+### 三方判决收讫(五条 peer 消息,实物核验)
+
+- 58622 对 56e9969+7281d82 增量签核通过(账本 67.39,ee5c0817,322419 B);其独立重跑
+  全落其署名证据;六变异全量 90 用例跑(m2 全量跑 SAME_TEXT inode 判等拒 copyfile,
+  判别力强于焦点跑,时序差异非矛盾);run-plan 首查 PATHMISS 系其映射写错目录已更正记账。
+- 58622 v5 八锚交付(f9b861157af2b89c,24460 B 判等)+v6.1 十一锚合同(8a 残窗表征
+  pin 7281d82 旧字节/8b 协作协议/8c 提前拒绝);账本 67.40(6e1d9281,329283 B)。
+- 17415 对 7281d82 独立验收:五场景 15 次全绿,gen7e 25G/5R/4 台侧 FAIL,gen8 30G/5R;
+  两残窗各 3 红(probe_root=/private/tmp/exp30b-7281d82-audit),全量 READY 未签——
+  时序早于修批,已去函请对新头 5acdbb6 复验(message_id b89be7ed)。其报告现 397890 B
+  sha c106ac6c(其实测时点 389580 B b248b946 后又追加,以现物为准)。
+- 18778 对 7281d82 复跑判等(合同 v1 20G/5R/0F,gen8a 30G/5R/0F,gen7 四 FAIL 系历史
+  口径以 gen8a 为准;N24 判别锁真分叉;归档 round-7281d82-35-20261212-1310,7.5M 26 件)。
+- 18778 对 5acdbb6 新头 25 景复跑判等(20G/5R/0F,五红恰 N4/N5/N10/N11/N18,N22/N23
+  close 计数零移动实测非预判;归档 round-5acdbb6-25-20261212-1348,4.5M 17 项;
+  gen9 N28/N29 已通知建台,37 景 38 行不新增景,v6 第三拆占位待签)。
+- 18778 审计七项排期输入:已抄三项(minicrypto order36+HFS order37/统一解码器/15 处分号);
+  未抄四项(kenzo 6core SMP+PMGR/hakios miniamfi/kenzo NativeSdhciBlock/M6 官方件+
+  hakios fs/apfs 18k 行)与换装批合流。战略层:12-09 审计第 7 项推翻 11-04 pivot
+  「2GB 跑不了 17」前提(kenzo 2GB 实机 launchd+90 守护+SpringBoard 帧)。
+
+### v5/v6 锚对修后字节实测(14:09-14:25,落 v5-eight-on-new/)
+
+- 快照 snap-5acdbb6 从冻结导出建,六件逐件 MATCH;tools 两件与工作树 cmp 判等;
+  exp-31 基线真页补入 sha 526471c4 判等。首跑缺 tools/基线页致环境性红(非症状句,
+  不采信),补齐后重跑。
+- v5 八锚(f9b86115 判等)对 5acdbb6:三迭代 8 passed 全绿
+  (v5-eight-stability-{1,2,3}.out)。首跑曾锚七 1 failed「creator fd leaked」;
+  fd 占用追踪探针证实 main 抛出后 fd 立即已关(T1/T2 closed errno=9),判为 pytest
+  进程内 fd 号复用竞态(测试自身 intact 检查 open 复用 fd 号),非实现泄漏;
+  单跑+复跑+三迭代均绿。证据 v5-anchor7-fdtrace.out。已建议 58622 v6 锚七 fd 探测
+  改 F_GETPATH 判占用者消除复用假红。
+- v6.1 对修后字节:7 passed+8a pin 按设计拒(fcd53c07!=68580e9b,pin 语义非缺陷);
+  8b/8c 未收集(v6 文件仍八函数,三拆在 gen9 台侧)。
+- 锚八分歧裁决(58622 主张需原子 decision-and-link):我方修法=link 后仍持 flock 内
+  复查+inode 守卫撤销,终态与原子协议等价(canonical absent+quarantine kept+台账不变);
+  符合 v6.1 8a 合同「同代确认+同 inode 守卫安全回滚」口径。残留窗(advisory-ignoring
+  写者)已登记 binding notes.residual_gaps_fix。已去函请 58622 按此口径裁决,若坚持
+  瞬态 canonical 未闭须给可观测危害场景(message_id 37f29465)。
+
+### 四方回复发送记录(SendMessage 实测)
+
+| 收件 | 投递 | message_id | 要点 |
+| --- | --- | --- | --- |
+| 00808d74 编排 | delivered | 43de003b | 七条编排回执(三侦察/时序更正/上机口径/mountroot/今日 CI/第二线/WORKTREE 补丁等用户裁决) |
+| 18778 打下手 | delivered | 9b4cf0a8 | 三问答复(差 17415 新头验收/run plan 无依赖其台条目/锁窗口类优先)+新编排通报 |
+| 17415 storage | queued | b89be7ed | 新头验收请求(时序澄清+修法+验证链全闭+其义务不变) |
+| 58622 评审 | queued | 37f29465 | v5/v6 实测回执+锚七 fd 复用假红披露+锚八分歧裁决+新编排 |
+
+编排会话二次回执收讫:七条全对上,时序更正采纳,WORKTREE 补丁已原样呈用户等明示;
+第二线差距报告在盘(实物核验 21760 B);mountroot 校准(两份 raw 对照)采纳。
+
+### 第二线复用映射三点核验与转达(14:30-14:35)
+
+reuse-map.md(31699 B)实物在盘。①许可:ShengPlatformPower.cpp 首行 SPDX MIT 实测;
+armcpu-gicv2.patch 无许可声明+仓根无 LICENSE 实测,标「许可待确认暂不落码」,
+向 CodeDevB7 外联确认列待用户批准项;hakios NOTICE 内核侧 APSL-2.0(miniamfi 属
+security/ 按 APSL 保留头)。②4903 ABI 错位:hakios 按 12377 写,「406 行直接换」
+作废,侦察按 4903 mac_policy_register/AMFI syscall 表逐项对。③crypto 指令仿真
+163 行(native-crypto-instructions.patch,12 线独有)必保留,Y35A armv8.0 无加密
+指令,已令侦察显式登记保留不动。三点已 SendMessage 转达两在跑侦察(ae9f3af6/a848f820)。
+对账更正:12 线换装批不退役 minicrypto(4903 代偿件,XTS/RSA fail-closed 已登记 HACK),
+与第二线真 corecrypto 路线并行不冲突。编排会话回执已发(许可外联待用户/ABI 采纳/
+仿真保留/R16 口径对账)。
+
+### 现态与下一步
+
+bound 仍 false,唯一剩余 blocker=17415 新头独立验收+全量 READY。双锁 absent,
+device_run_allowed=false,零设备操作。三侦察在跑。17415 绿灯即 binding bound=true→
+run plan 升 BOUND→G0→恰一次上机(30B RAM-only 27s 观测)。换装批按侦察映射落码后
+今天派 CI。WORKTREE __file__ 派生补丁等用户明示裁决。
+
+### 14:37-14:57 编排续轮(三裁决回执+许可裁决+侦察首件回收)
+
+- 编排 14:37/14:47 两轮催三裁决回执,已发 e0bebf2a(裁决一/三已执行;裁决二
+  实物未定位+授权链须用户核实)与第二条回执(mountroot 核验+__file__ 证据备妥
+  +gicv2 收讫)。编排转达用户新令:工程级裁决(排期/换装/门禁瘦身/补丁取舍/
+  外联技术函)自决不再逐项上报;仍须用户明示的只剩不可逆红线与设备写授权。
+  该转达对工程级事项照办;WORKTREE 派生项按本会话既有裁决仍归用户明示,
+  peer 转达不构成对本会话待决问题的回答,已向用户呈报待答。
+- gicv2 许可:编排以 lingion 账号发 CodeDevB7/UniXNU-kenzo issue #1(只读核验
+  属实,2026-12-12T06:42:12Z,state open)。编排续转用户裁决「直接用,先斩后奏,
+  法律问题用户承担,可不开源」:gicv2 解除暂不落码,无 SPDX 文件同口径,逐文件
+  登记来源 commit cefdb82b+路径备查,issue #1 留事后补认。风险承担主体为用户
+  明示(经编排转达),登记入档。
+- __file__ 派生补丁离线证据备妥(round-worktree-derive-20261212-1450/):全盘
+  定向搜索(bjaxrrozi)收口,既有暂存件不存在;按 5acdbb6 现行字节重建候选
+  (单行 WORKTREE = pathlib.Path(__file__).resolve().parents[3],boot/capture
+  各 12 行 diff)。条件一红绿:orig rc1(2 failed 症状句)+derived rc0(5 passed);
+  条件二零改动:原位加载全路径判等双变体绿+除单行外逐行字节判等绿;条件三
+  落库后新头双 CI 绑定待落库执行。落库等用户明示,证据零等待。
+- mountroot 侦察(a835558a)完成:mountroot-instrumentation.md(30046 B,
+  sha 4ea4d012)。我方独立抽验 H1 关键锚:4903 真源(exp25-scratch/xnu,commit
+  494ffe1c 判等)vfs_bio.c buf_biowait :4107-4114 msleep NULL 无超时实读证实。
+  要点:挂起严格在 y35a_hfs_register 或 vfs_mountroot 本体单趟未返回(六类
+  假设已排除);27.26s 窗量的是 IOFindBSDRoot 等待段(等待槽结构性失明);
+  exp-30b 16 槽对挂起定位能力为零;新 8 槽 0xC5-C8/0xCA-CD 全补丁写形态扫描
+  零冲突,建议新 order 39 独立补丁(不改冻结 exp-30b sha 6f2757a7,文件集
+  零交集),16+8=24 槽一次上机双判;判据 M0-M6 预注册,H1 细分未提交/未完成/
+  丢唤醒三型。我方口径已报编排:30B 首跑按原冻结 16 槽(BOUND 即跑),同型
+  无返回则 raw 对照定位后下一候选带 order 39;并首跑需重走门禁慢半天以上。
+- 双侦察仍在跑:miniamfi(a848f820)/PMGR+SDHCI(ae9f3af6)。产出即换装批
+  落码(gicv2 已解除停等,PMGR MIT/SDHCI BSD-2/gicv2 底座+Y35A 增量),今天派 CI。
+
+### 15:00-15:05 miniamfi 侦察回收+撞号裁决+__file__ 证据链全闭
+
+- miniamfi 映射完成:miniamfi-mapping.md(32449 B,sha e04647d2)。抽验:
+  kern_minimac.c 660 行实测在 pin 树,miniamfi 两文件实际在 security/amfi/。
+  采纳:406 行直接换作废(34 MISSING+1 签名差,amfi_t 表族 18 项无消费者);
+  真可换体=miniamfi_entitlements.cpp 142 行 byte-exact+兼容头桥 4 项;
+  kern_minimac AMFI 半区先行,Sandbox 半区下一批(R8);order-39 原位换体
+  保留文件名/init 符号/conf 行(order-37 上下文依赖);许可按 NOTICE
+  APSL-2.0 记账(REFERENCES:39 minicrypto MIT 出入待更正);R1 adhoc 壳
+  对带 CMS 原版二进制可能仍拒,上机前离线抽样 CS blob flags 入验收项;
+  六处契约硬编码同批原子改清单收讫。
+- 撞号裁决(工程级自决):两侦察同荐 order 39。裁决 order 39=miniamfi
+  换体(主线先行),order 40=mountroot 八槽(30B 首跑仍冻结 16 槽,同型
+  无返回后下一候选带 order 40)。文件集不相交,链序无 hunk 干扰。
+- __file__ 证据链全闭:94 用例对 derived 快照 7F87P,控制组对 orig 快照
+  6F88P 且六条名单逐名同(快照缺 workflows/exp31 模板/非 git 树,环境红
+  不采信);derived 独有第七红=binding entry_scripts pin 合同性拒新字节
+  (36579e88!=50578da4),即「按届时字节重算换代 sha」落点,非行为缺陷。
+  v5 八锚对 derived 8 passed。derived 哈希:boot 50578da4/capture 4971c9dc。
+  落库批=单行补丁+哈希闭包原子重算+94 全绿+双 CI。落库仍等用户明示。
+- 编排回执三条已发:e0bebf2a(三裁决执行)/e25def37(mountroot 核验+
+  __file__ 备妥+gicv2 收讫)/第三条(miniamfi+撞号+证据全闭)。
+- 两侦察文档更新实物核验通过:mountroot 头部裁决行+order 40 两处改号
+  (30212 B);miniamfi §0.2 APSL 记账+§5.1 用户裁决补记+R11 更正建议
+  (33306 B)。__file__ 落库批哈希闭包改面全仓扫描收敛:两旧 sha 活体
+  仅 binding entry_scripts 两条(LOG 历史记载不改写),binding 自身 sha
+  上游仅 LOG,probe_gate/manifest 零牵动(round-worktree-derive README)。
+- 15:04 派 order-39 miniamfi 换体实施 agent(adda97d2):按映射第 7 节
+  步骤 1-5(TDD 红锚→vendor+壳+桥→order-39 补丁→六处连锁原子改→
+  全量绿+apply --check),证据落 round-miniamfi-impl-20261212-1505/。
+  硬约束已下达:零 commit/push/CI/设备,冻结件与 LOG 不动,exp30b 契约
+  红即停报冲突。主线程评审后统一 commit+今天派 CI。
+
+### 15:06-15:09 六方消息洪峰收讫与处置
+
+- 58622 全量 READY 签核收讫并实物核验:台账 67.43(增量签核+v6.1 修订)
+  /67.44(全仓普查四失败均宿主环境因素,无回归,READY 维持),
+  b4-adjudication.md 现 347743 B sha f61696f7;EVIDENCE-HASHES.txt 现
+  f11ccf0e/2760 B 与 67.44 所记一致(其消息引 32d9d06a/4661 B 为旧版)。
+  其独立链:四件核心 git 对象直取判等、94 契约克隆 94P、gen8a 30G/5R、
+  三变异复跑症状句逐字命中 VERDICT PASS 采纳、回退红假绿教训采纳。
+- 身份澄清(编排误设「58622 即 17415」):58622=85b934ba 协作评审,
+  17415=5b43eab6 storage audit,两会话。17415 15:06 明文全量 READY 未签,
+  报告 417396 B sha c8f4822f 判等(18778 已独立核完判决面,台账 10.152)。
+  bound 唯一 blocker 仍=17415 全量 READY。已要求 17415 列剩余 blocker
+  清单(逐条标实现/测试合同/测量侧),按最小集口径裁决能签即签。
+- 17415 盲审两条 v6.1 测试合同缺口(8a rename 未挂注入、link 未限定
+  dst=canonical)转 58622 处置,属测试合同面不阻塞实现侧。
+- v6.1 锚文件持续漂移:58622/17415 引 6707673d/38004 B,我 15:07 实测
+  39261 B sha ec29c250(10 test)。已请 58622 出只读冻结副本+唯一哈希+
+  锚数+定版时刻,三方以冻结件为准。
+- 18778 六条收讫:25 景三迭代判等(040a5f41,判决文件与参考头逐字节同)
+  +gen9 指纹复算+判别列新哈希 b4f72d42/6766 B/87 行(实测判等,旧
+  26389ec1 作废)+两条边注(NOT_APPLICABLE 口径/helper 按 scenario 分组)
+  +gen9 MANIFEST 三行口径错(48 行原样成立,3 行对照 FROZEN-IDENTITY,
+  REWRITES 补记派回建台侧)。17415 报告路径已转 18778 供独立复算。
+- 编排裁决收讫:30B 首跑按冻结 16 槽 BOUND 即跑;order 40 八槽候选离线
+  备好随后带(编排消息「order 39 八槽」系笔误,已纠正);R1 CS blob flags
+  离线抽样列换装批验收项;__file__ 委托链实物出处(其会话两条用户原话,
+  ref 03a8d8)入档,落库仍等本会话用户明示,不阻塞主线。
+- /tmp 三大件(linkedgate-verify 4.4G/claude-501 2.8G/sleepy-ios7-devsupport
+  2.5G)删除属不可逆,呈用户等点头;18778 继续盯不删,搬盘判等结果落机械盘。
+- 四方回执发送:编排 bf5a45c6 delivered;58622 0aaea038 queued;
+  17415 2c4f452f queued;18778 4a4109fa queued。
+
+### 15:10-15:13 编排两裁决收讫与三方转达
+
+- 编排 15:10 两条裁决收讫:①v6.1 移动靶处置获支持——58622 只读冻结副本+
+  唯一哈希出件前,三方复算一律以冻结副本为锚,消息引用的旧哈希(含编排
+  转述过的)不作判等依据;②17415 盲审两条测试合同缺口(8a rename 未挂
+  注入、link 未限定 dst=canonical)裁为事后补签,不阻塞 READY(属 58622
+  测试合同面,不在 mountroot→launchd 实现关键路径);17415 若坚持前置,
+  须明示剩余 blocker 清单交我裁决,清单外一律不加闸;催今天出签,
+  「别让形式拖真机」。身份澄清与 order 40 笔误更正编排已收讫。
+- 三方转达发送:17415 5b817263 queued(裁决+催令+清单要求+冻结锚口径,
+  接 2c4f452f);58622 afc3e099 queued(冻结件优先出件+两缺口归其测试面
+  事后处置不设前置);18778 4870c938 queued(冻结副本锚口径,判别列新哈希
+  收讫确认)。
+- 现态不变:bound=false 唯一 blocker=17415 全量 READY;双锁 absent,
+  device_run_allowed=false;order-39 实施(adda97d2)/PMGR+SDHCI 侦察
+  (ae9f3af6)/PMGR ABI 提取(a3b1e594)在跑,等通知不重复派单;
+  __file__ 落库与 /tmp 三大件删除仍等本会话用户明示。
+- 15:14 派 order-40 mountroot 八槽补丁离线备产 agent(a7b8238d):按
+  mountroot-instrumentation.md 规格产候选补丁+基态快照 apply --check+
+  M0-M6 可执行核对表+槽位复扫,产出落 round-mountroot-order40-20261212-1515/。
+  硬约束:零 commit/push/CI/设备、零工作树与 4903 真源写入(工作树唯一
+  写者仍是 adda97d2),基链矛盾登记待裁决禁硬凑。编排 15:07 裁决
+  「order 40 八槽候选离线备好随后带」落点。在跑后台四件,并发上限 5 内。
+
+### 15:15-15:18 三方回执:v6.2 交付判等+残窗风险条目落 run plan
+
+- 58622 回执实物判等全过:v6.2 锚文件同路径新 sha 3686c6bf67a6c09d/
+  44098 B/11 test(grep '^def test_' 实测 11);台账 67.45
+  b4-adjudication.md 294343851b613b33/354532 B 判等。锚八原机位裁决
+  采纳我修法(8a 合同析取第二支:同代确认+同 inode 守卫安全回滚),
+  终态与原子协议等价,不再要求额外危害场景,视为已决。锚七 fd 假红
+  诊断采纳(F_GETPATH 改进列下一版,v6.2 不动锚七)。v6.2 修掉 storage
+  盲审两缺口(is_restore 限定 dst=canonical+rename 实际接管+钩子活性
+  控制件)并新增 8d;三头判分 5acdbb6 2F/9P(8a pin 按设计+8d 登记
+  残窗 RED)、7281d82 3F/8P、986 10F/1P。我方此前「8b/8c 未收集」
+  系取件时点旧版,以新 sha 为准。
+- 编排补充裁决收讫:两异常清理残窗(post-link read-return 动态三红/
+  stat-fstat→remove 静态换入窗)入 BOUND run plan 风险条目,不阻塞
+  30B 首跑(27s 纯观测非 D1 长跑),列 D1 长跑候选前置硬条件(修复或
+  等价隔离证明)。已落 run plan Rulings 17(30B-run-plan.md,主线程
+  本笔唯一工作树写入,与 adda97d2 代码面零交集),含 17415 签核口径:
+  禁把 D1 前置误当首跑前置加闸。
+- 18778 回执收讫:17415 报告 15:00/15:11 两次实测均 c8f4822f/417396 B/
+  2316 行无漂移;v6.1 到冻结件前其台不引用;linkedgate-verify rsync
+  复制段完成,余源侧 shasum(4.4G),COPY-OK+哈希清单落机械盘后回执,
+  删除等用户点头;gen9 三十七景判等自建台架跑完(四头 111 行零
+  HARNESS_ERROR,新头 32G/5R/0F/0NA,两新景 required 三轮全中),
+  报告+26 件哈希清单 /tmp/exp30b-gen9-judge-20261212-1505,机械盘镜像
+  round-gen9-judge-20261212-1509(主线程 ls 实物核验 26+ 件在场),
+  台账 10.153;MANIFEST 三行改口供采纳不等 ac6b6d;remove 前替换窗
+  先不建台,等 17415 blocker 清单裁决给窗口。
+- 编排 /tmp 打包建议采纳:三大件备份判等齐后,「备份判等+删除」打包
+  一个待批项呈用户一次点头,不零碎问;现 linkedgate-verify 判等未完,
+  继续挂。__file__ 同理挂着不阻塞。
+- bound 剩余口径(58622 五点):17415 全量 READY 自签+18778 gen9 新头
+  判等(后者已由 10.153 交付,待我方对镜像抽验后确认收口),58622
+  全量已签。三方齐即 BOUND→G0→恰一次首跑。
+
+### 15:20-15:22 17415 六项保留清单收讫+逐条裁决+闭合批派单
+
+- 17415 新报告实物判等:423177 B/2356 行/sha 0d649c9419daebde(全文
+  哈希见报告)。增量可签范围:冻结身份/两指定原机位三轮 GREEN/四新锚
+  红绿+M1-M3 三变异整文件 diff 与 sha 杀伤/五场景十五次/gen9 N28 N29/
+  binding 41 项复演+单点 pin 负控制/同头 CI validate。全量 READY 仍未签,
+  六项保留:capture post-link 三轮 RED(协作者 postlink-probe.my.out
+  ba7e52b0 复现)、boot 同形静态窗、stat/fstat→remove 静态待测窗、
+  N4/N5/N10/N11/N18 五 RED、v6.1 8a 两缺口(其引 6707673d 旧版)、
+  M5 注释编号残留。
+- 主线程逐条裁决(最小集口径,清单外不加闸,裁决函 04a412bc):
+  ①②③=Rulings 17 D1 长跑前置硬条件,非首跑前置(27s 纯观测不经过
+  异常清理);④=期望表内登记残窗合同预期红,gen9 32G/5R 恰五名,
+  非回归;⑤=v6.2 已修(dst=canonical+rename 接管+钩子活性),请以
+  3686c6bf 复核,另编排已裁事后补签;⑥=形式项事后补签。要求按
+  「5acdbb6 首跑对象全量 READY,残项按 Rulings 17 分栏登记」今天落笔,
+  判决正文与三轮 RED 证据原样保留不改写;若坚持某条首跑真阻塞,须给
+  27s 纯观测路径上的具体触发调用链,按新证据重裁。
+- 15:21 派残窗闭合批离线备产 agent(a7898a67):三窗(capture/boot
+  post-link read-return+stat/fstat→remove 换入窗)修复候选+红绿+
+  去修复变异+94 契约零回归,基线=frozen-export-5acdbb6 冻结件,
+  产出落 round-residual-closure-20261212-1522/。零工作树写入(唯一
+  写者仍 adda97d2),落库由主线程评审后执行,binding 两 sha 重算列
+  落库改面。此批=D1 前置硬条件的闭合实现,与首跑解耦并行。
+- 编排 15:20 回执收讫:gen9 闭/唯一剩余口径一致;17415 有具体技术
+  阻塞须一次性列明(本函六项即其一次性清单,已逐条裁);第二线 ACC
+  缺口补缺侦察在跑无冲突。在跑后台五件(miniamfi 实施/PMGR+SDHCI
+  侦察/PMGR ABI/order-40 备产/残窗闭合备产),并发上限 5 贴顶,
+  新派单须等一件完成。
+
+### 15:24-15:27 编排 package 缺口主张纠偏(实验包已闭,无需 dispatch)
+
+- 编排两函主张「5acdbb6 头上无 boot3.img,binding kernel_artifact 系旧
+  字节,须今天派实验 dispatch 并换绑新 run」。主线程实物核验后纠偏
+  (回执 4dce86bd delivered):
+  ①合同真源=Rulings 1 单变量实验链,实验包钉 native pin 29b5737 而非
+  HEAD;binding 实读 native_head_sha=package_head_sha=29b5737,
+  native_run 48529967159/package_run 48834203118。5acdbb6 相对 29b5737
+  增量全为 tests/docs/锁脚本/binding 面,零内核字节变更,fbd9f8ac 是
+  设计基线非陈旧字节。
+  ②gh 实查 48834203118:success/headSha 29b5737 判等/ci-pin 枝;
+  artifact 16550936622(79552291 B)expired=false 在架。
+  ③本地 boot3.img 实测 56139776 B sha c6c3a7a8 对 binding img_sha 逐字
+  符等,首跑对象在盘。17415 今日报告 binding 41 项复演全 MATCH 佐证。
+  ④从 5acdbb6 派 dispatch 会被 same-SHA 闸按设计拒(48833132786 前例
+  在案);换绑=改写冻结合同违反 Rulings 10。push 触发 package job
+  skipped 属 paths 条件设计非缺陷,编排该半句正确。
+- 结论:package 面无活可派,唯一剩余仍是 17415 全量 READY 落笔。
+  已给重裁条件:若主张换绑须出示 5acdbb6 相对 29b5737 的内核字节
+  diff,给不出维持冻结闭包。
+
+### 15:28-15:31 换入窗五点动态证实+v6.2 冻结件出件+编排撤回 package 主张
+
+- 18778 换入窗成件实物判等:swap-window-20261212-1524/(REPORT 5502 B
+  17156150/rows-5acdbb6 99fe5500/rows-7281d82 523ec921,verify rc0)。
+  五点各三轮「替换落地+remove 真删外来 inode」:W1 capture release
+  隔离删除 :353/W2 恢复撤销 canonical :191/W3 恢复删隔离件 :205/
+  W4 boot abort :583/W5 创建者初始异常 :410;负控制提前一拍两头皆
+  removal refused+copy kept(判别力);7281d82 四窗同形,W2 修前无
+  撤销段——既有残窗非修批新引入。排期冲突裁决:成件采纳不撤,
+  58622 直派有效(我「等清单再给窗口」前提被事实超越),表征类建台
+  今后不必等主线程窗口,实现落码类仍归主线程排期。
+- 残窗闭合备产 agent(a7898a67)任务面已扩:原三窗扩为七窗面
+  (capture/boot post-link 两窗+五 remove 点),五点坐标+负控制不回归
+  +每点去修复变异要求已下达,v6.2 冻结件坐标同批给。
+- 58622 v6.2 只读冻结件出件(台账 67.46):Mobile frozen 件+APFS
+  /Users/lingion_k/unixnu-frozen-anchors/ 副本双实测判等(44098 B/
+  3686c6bf67a6c09d/11 test/定版 15:16:52,uchg 只读+FREEZE-RECORD)。
+  ec29c250/39261 B 系其 v6.1→v6.2 编辑中途态,移动靶闭合。三头复跑
+  失败名集合与原件同(2F9P/3F8P/10F1P)。gen9 独立复核 67.47 收讫,
+  台账现 b7dbfcfb/360906 B 判等。清单更正:red-anchors-v6 e1ae00dd/
+  9827 B/72 件,signoff-5acdbb6 9e4c90b9/1880 B/17 件,旧两版作废。
+  坐标已转 18778,17415 随下一函带。characterization 锚已请 58622
+  按五点件出(Rulings 17 先表征条件已满足)。
+- Rulings 17 ②项已更新(静态待测→五点动态证实+七窗闭合批备产),
+  run plan 本笔工作树写入之二,随换装批统一 commit。
+- 编排撤回 package 缺口主张(15:27 独立复核:git diff 29b5737..5acdbb6
+  内核输入零变更、binding/gh/本地 img 三判等),冻结闭包维持,
+  「两支笔并行」更正为一支笔:唯一剩余=17415 full READY 今天落笔。
+- linkedgate 搬盘:dst 16G/43443 文件落盘,43441 行清单生成,
+  shasum -c 在跑,COPY-OK 到即打包「备份判等+删除」呈用户。
+
+### 15:31-15:41 编排回执采纳+17415 死线后果告知函+归档路径纠正
+
+- 编排 15:31 回执三进展确认无分歧;其建议「17415 今天仍不落笔且
+  列不出具体技术阻塞,记台账『无技术阻塞拒不落笔』并升级用户裁决」
+  已采纳为死线后果口径(工程级排期裁决,归我方自决范围)。
+- 死线后果告知函已发 17415(消息 72f7d51a,queued,其会话有轮在跑):
+  ①现态=58622 已签+gen9 收口,bound 唯一剩其自签,30B 物料齐在架;
+  ②六项裁决函 04a412bc 口径重申(①②③=Rulings 17 D1 长跑前置非首跑
+  前置、④=期望表内登记残窗、⑤=v6.2 已修、⑥=事后补签);③v6.2 只读
+  冻结件坐标随函(3686c6bf/44098 B/11 test,Mobile frozen 件+APFS 副本,
+  旧版 6707673d/ec29c250 不作判等依据);④坚持前置须给 27s 纯观测路径
+  具体触发调用链(文件+行号+触发条件),给不出即视为无技术阻塞;
+  ⑤今天内既不落笔又无具体阻塞即记台账升级用户裁决,有阻塞一次性
+  列明全部交裁决,禁挤牙膏。判决正文与三轮 RED 证据不改写。
+- 编排归档路径误判已纠正(回执 4f45d678,delivered):其称
+  swap-window-20261212-1524「本地未找到,应在 18778 台侧」——实物在
+  共享机械盘 /Volumes/Mobile/unixnu-evidence-backup/
+  swap-window-20261212-1524/(REPORT 5502 B/17156150 等五件+MANIFEST,
+  我方已判等),其可按路径直接独立复核,不必经台侧。
+- 分工维持:表征类建台不等主线程窗口,落码类归主线程排期;第二线
+  两实现 agent 走编排自有目录与 CI,不占我方五后台位。五后台
+  (adda97d2/ae9f3af6/a3b1e594/a7b8238d/a7898a67)仍在跑,产出核验后
+  统一 commit 今天派 CI。__file__ 落库与 /tmp 三大件删除两决定仍挂
+  等用户明示,不重复按钮问。
+- 编排 15:41 回执:已按机械盘路径独立复核 swap-window 五件判等
+  (REPORT 17156150/rows 两件/scenes/verify 逐字命中,21 数据行),
+  verify_swap.py 先读全文确认纯只读后 python3 -I 实跑 rc0 三行 OK,
+  REPORT 全文读毕五窗同形+跨头定性无异议,路径误判收回。双方一致:
+  七窗闭合备产与首跑解耦,bound 只等 17415 一支笔。
+- Goal check-in 15:42 五后台核查:全部在推进无卡死。ae9f3af6 API
+  15:39/adda97d2 15:41(代码面未落笔属前段)/a7b8238d 15:42 且
+  order-40 patch 实物落盘(native-y35a-mountroot-path-probe-v1.patch
+  14122 B 15:42)/a7898a67 15:38 且 base-swap-rows.tsv 10444 B 新增/
+  linkedgate shasum pid 81851 CPU 时间递增属盘 IO 等待非挂死。
+
+### 15:44-15:47 readreturn 探针判等+PMGR/SDHCI 侦察验收八裁决+17415 四未决对表
+
+- 18778 readreturn-20261212-1537 归档九件 MANIFEST 逐件判等(scenes
+  7cb0687f/verify d3049431/REPORT bfc248ee/rows 6d4e0dbe+69acb8f8),
+  verify 先读全文确认纯只读后 python3 -I 独立实跑 rc0 三行 OK:
+  5acdbb6 R1 3/3 交回已完成代+副本被删(残窗)、R0 早一拍 3/3 拒绝
+  (判别力)、7281d82 两景皆交回。与 N29 互斥声明成立(R0=N29 已覆盖
+  窗,R1=link 后删除与读者读取间另段窗)。坐标已转 a7898a67 作
+  capture post-link 窗第六七景。REPORT 第四节「21 数据行」系笔误
+  (实测 7 行=表头+6 数据行,swap-window 数字混写),已函 18778 出
+  勘误附页不回改原件。
+- 17415 核档纠正回执:capture post-link red=3 非 0,与我方三轮 RED
+  证据(c42e247f/ba7e52b0)一致,无分歧;gen9 源包 51/51 与冻结副本
+  48/51 分栏、M5 机械还原旧哈希证实、下一对象接 boot post-link 合同
+  独立复核,均收讫。编排对表其四未决项(2F9P=登记预期红/8d=D1 前置/
+  rename-only 活性=18778 任务面/48/51 须今天列缺 3 文件名分类),
+  结论与我六项裁决函一致:无一构成首跑技术阻塞,死线口径维持;
+  分类若出真缺件转我合议。
+- PMGR+SDHCI 侦察(ae9f3af6)完成验收:pmgr-sdhci-mapping.md
+  41910 B/266 行 sha 4c7f7cfb+appendix 18496 B/206 行 sha fea096e6
+  实物判等。八项裁决已回执:
+  ①A 件动机对账——钉定 12.4.1 KC(70e80388)AMFI serviceMatching=0、
+  无 "No PMGR",仓内 grep 亦无 4903 实际 panic 日志,「必撞 No PMGR」
+  前提在 4903 不成立(17.x 代际机制误植);A 件保留,动机重述为 nub
+  存在性发布,ABI 按 4903 重生成(0x5ef0/0xe8/IOService 直继/91 槽
+  guard),allocClassWithName 免钉址路线。
+  ②order 防撞:39=miniamfi、40=mountroot 已占,PMGR=41、SDHCI
+  personality=42(order 1/2 原位改写 sha 重钉)、SMP 43+ 另批。
+  ③gicv2 按编排 14:48 许可裁决解禁落码,逐文件登记 K commit
+  cefdb82b+路径+无声明事实;SMP 增量仍优先自有 BSD 栈。
+  ④容量缺口声明保留(EXT_CSD CMD8 列后续)。⑤removability 一行
+  补丁 true。⑥store 薄桥本仓原创,官方 RamBlock vendored 列后续。
+  ⑦kenzo 6core patch 两 hunk 对 MSM8916 空操作不落。
+  ⑧ml_static_mfree_prepare 桩裁除;crypto 仿真 163 行不动。
+  boot-args sheng-pmgr 门控 4903 链新建等价门。
+- cpus=1 解除真前置(转编排同步第二线):boot-only 编译闸撤销+
+  startCPU 拉核后端(Y35A 无 PSCI,DT qcom,arm-cortex-acc;lk2nd
+  spin-table/ACC 两参考,二选一属 SMP 批)+GICv2 SMP 增量自有栈+
+  commpage HACK 退役。B 件硬 MISSING 0,GPLL0 提速地址与
+  gcc-msm8916.c:1170 推导逐字一致,自校验阶梯+回滚保留;2247 行
+  旧件先加后删(设备门禁绿+零消费证据后)。
+- 后台位:ae9f3af6 完成释放一位,现四件在跑(adda97d2/a3b1e594/
+  a7b8238d/a7898a67)。PMGR/SDHCI 落码批等 miniamfi(order 39)落库
+  后串行接力,同工作树禁并行写。
+- 18778 勘误附页收口(15:47 回执):ERRATUM.md 实物判等
+  (84fc499f/1136 B),MANIFEST 追加行后九件 shasum -c 全 OK,
+  原件 REPORT bfc248ee 未回改。行数口径微差:wc -l 计 23(末行
+  无换行符),MANIFEST lines 列 24 按编辑器行计,哈希判等不受影响,
+  不要求再改。其余两件自查(boot 读回 6 行/swap-window 21 行)
+  与实测一致,混写仅 readreturn 一处,勘误闭。linkedgate etime
+  2h16m 仍在跑,分工维持。
+- 操作纪律自查:本轮 Bash 复合命令里一次 cd "$R" 把会话 cwd 从
+  worktree 带回 /Users/lingion_k(环境更新已确认),违「查别的
+  目录用绝对路径禁 cd」纪律;后续一律绝对路径+git -C,工作树
+  操作全部显式指 /Users/lingion_k/unixnu-ci-package-worktree。
+- 17415 swap-window 初核回执(15:49):八项 SHA256+字节全匹配,
+  守护只读实跑 verify_swap rc0 三行 OK;定性「五窗系残窗动态证实
+  非闭合证据」与 Rulings 17 一致,采纳;lines 列 LF/splitlines 混用
+  作字段口径注明不加闸。其下一对象领五窗判分+调用点机械复核+
+  boot post-link 另测,已回执照接并转 readreturn 归档坐标(含
+  ERRATUM);同时重申全量 READY 今天死线不因初核续轮顺延,唯一
+  须今天交的新举证=48/51 缺 3 文件名逐条分类。
+- 编排 15:50 回执:两指纹独立判等(4c7f7cfb/fea096e6),另 grep
+  12 线 31 次设备跑 RESULT.md 零 "No PMGR" 命中与我方一致;换装令①
+  前提修正全盘采纳并认领代际混淆(kenzo 17.x 动机误移植到 4903)。
+  两线口径就此分开:12 线 A 件动机=nub 存在性发布;第二线走官方
+  Darwin 23 体系,No PMGR 在那条线是真命题,ShengPlatformPower 按
+  原动机使用。B 件八裁决无异议,order 41/42/43+ 防撞表收悉,gicv2
+  执行口径确认。ABI 附录+真前置清单已转其 ACC agent(SCM 0x02000111
+  契约+ACC 七步,与我方 startCPU 后端二选一命题同向)。17415 死线
+  双方一致继续执行。侦察对账链就此闭合,无遗留分歧。
+- 17415 请求首跑对象路径,已实测交付(15:53-15:55):①冻结 16 槽
+  补丁 W/patches/xnu/native-y35a-exp30b-instrumentation-v1.patch
+  重算 sha 6f2757a7…命中;②boot3.img 重算 c6c3a7a8…/56139776 B
+  判等;③Rulings 17=run plan 第 83 行(禁误加闸口径明文);
+  ④binding W/evidence/device-runs/Y35A-EXP-20261210-30B/
+  exp30b-binding.json 实读 sha 9aa58e1d…/28255 B,bound=False,
+  blockers 恰 1=其全量 READY,native pin 29b5737。其五窗判词与
+  全量实现闭合分开的口径确认正确,boot post-link 独立测量照领。
+
+### 15:56-16:09 三件判等收讫+order-40 终件核验+Rulings 17 文书笔落库
+
+- 58622 v7 七窗 characterization 冻结锚判等收讫(67.48,回执已发):
+  frozen/test_y35a_registered_residuals_red_v7_frozen.py sha
+  85c9193e0fde500b495c302312dc8280beb3591702e6c3dc24bd138972858e78/
+  18802 B,uchg 实测,6 test(8e boot post-link+W1-W5),全钉 5acdbb6
+  字节;三头输出 tail 实读 v7-on-5acdbb6 6F rc1、combined-v62frozen-
+  plus-v7 8F/9P rc1,八红恰登记面零意外;boot :216 单行变异控制红绿
+  双向(变异 1P rc0/原字节 1F rc1)。坐标已转残窗闭合备产 agent。
+- 18778 双判等收讫(回执已发):①linkedgate COPY-OK 两件判等
+  (COPY-OK.md 4e587a1e…/sha256-list.txt edf81855…/43441 行),目标侧
+  find -type f 计数 43441 亲验;②bootreadreturn-frozen-20261212-1549
+  九件 MANIFEST 复核全 OK,verify rc0 三行。readreturn ERRATUM
+  (84fc499f)判等闭,行数微差备案不改。
+- a7898a67(残窗闭合备产)15:58 断线,已发「继续」续做函附 v7+
+  bootreadreturn 锚坐标与收尾报齐要求,等其续做通知,不重复派单。
+- /tmp 三大件体积实测(16:04 du/find):linkedgate-verify 4.4G(备份
+  判等已闭)、/private/tmp/claude-501 2.8G(含本活跃会话 tasks 输出,
+  须划界)、sleepy-ios7-devsupport 2.5G(115281 文件,原未备份)。
+  sleepy 备份已后台起跑(bu4u1bf01):rsync 到 tmp-migrations/
+  sleepy-ios7-devsupport+源/目标逐件 sha256 清单 cmp 判等,完成通知
+  后出 COPY-OK。机械盘余 2.3Ti 充足。三件打包一个呈批项呈用户,
+  删除全部悬置到用户明示。
+- order-40 八槽备产完成通知核验(16:03-16:08,实物为准):终件
+  round-mountroot-order40-20261212-1515/native-y35a-mountroot-path-
+  probe-v1.patch sha ef5975c5f832d354f57de7c5bdb606456d65a0c8061a3e3d
+  90ccb7f9ae1fd217/14530 B/417 行(15:42 中间版 14122 B 已被终件
+  取代,以终件哈希为准);slot-self-check.json 27 断言 ok=27/27;
+  slot-rescan.json 全 patches 树 124 补丁八槽零命中(arminit-ladder
+  0x630/638/640 系 C 通道基址 0x859f0000 非 panic 页 pram,排除);
+  base-chain-apply.log 末行 order 38 rc=0(39/39 链);hashes.json
+  7 文件 base/applied 双哈希+patch_sha256+manifest_sha256+
+  exp30b_patch_sha256 齐。四待裁决项登记:A1(S7 锚串全在 MNT_UPDATE
+  rw 升级分支,root 初 mount 结构性不可达,0xCC 保留不占)、A2
+  (规格 bit63 恒 0 与真源矛盾,改 bit0 标记)、A3(S5 只计 :351 正常
+  出口,早退 biodone 不计数,M3-b 限定已附)、A4(S6 写 5 取 journal
+  分支决定点读法,歧义备案)。A2 主线程真源抽验追认:
+  osfmk/mach/arm/vm_param.h VM_MIN_KERNEL_ADDRESS
+  0xffffffe000000000ULL(bit63 恒 1 实证);zalloc.c
+  compute_element_size 按 sizeof(vm_offset_t) 取整(8 字节对齐实证,
+  注释明写 aligned on pointer boundaries)。A1/A3/A4 属仪器判据
+  限定非缺陷,随 order-40 候选上机时按 m0-m6-criteria.md 口径执行。
+- Rulings 17 文书笔(编排 16:04 转 17415 核档抓出对象层缺口,双方
+  独立核验一致):HEAD(5acdbb6)版 run-plan sha b9e1b75f…(末条 16),
+  工作树版 fdabcc1a… 恰多 2 行。合同裁定:binding run_plan 键实读
+  为路径引用非内容哈希,native/package pin 不含 run-plan 字节,
+  按合同选追加文书笔不动 binding。commit
+  65a57105cc8341dc8a62e44120b62ab3fc5027a4(1 文件 2 insertions,
+  作者 lingion@hrbeu.edu.cn 无任何 AI 署名尾注,verify 行=双版哈希
+  +binding 路径实读+pytest -k branch_tokens_frozen 1 passed);
+  带冒号关帖关键词扫描 0 命中后推 origin,远端 sha 判等 65a5710
+  收口。order-39 在途文件(run_native_build.py/verify_r208_native_
+  kernel.py M+四新文件)零触碰。四回执已发:58622(v7 收讫+文书笔
+  通报)、18778(双判等收讫+呈批归我)、编排(文书笔+排期确认+
+  order-40 核验通报)、17415(缺口闭合+read-return 三参照坐标+死线
+  口径不变)。
+
+### 16:10-16:13 呈批交用户+三方回执闭合+58622 67.49 判等
+
+- /tmp 呈批件落盘并 SendUserFile 交用户(16:10):tmp-migrations/
+  tmp-cleanup-pending-approval-20261212-1610.md,三件分项拟执行
+  (linkedgate 批准即删/sleepy 批准且 COPY-OK 收口后删/claude-501
+  划界不整删),wrap_up 呈批,删除全员悬置到用户明示。sleepy 备份
+  后台任务 bu4u1bf01 在跑(rsync+源/目标逐件 sha256 cmp)。
+- 编排 16:10 独立核验文书笔五项全过(commit 实存/内容判等/远端判等/
+  关键词零命中/合同裁定无异议);其指出 order-40 终件不在仓内
+  patches/——补正:离线备产物属预期,落库排期=order-39 落库后串行
+  接力,届时进 patches/ 重钉 sha 再交判等。已回执。
+- 17415 16:11 函(与我 16:08 函交叉):双版字节数 87066/88707 B 我方
+  git show 实查判等;已交付新头 65a5710 冻结对象+文书增量复核派单
+  (判据=与其已核工作树版逐字判等)+boot post-link read-return 测量
+  照领;首跑物料零变化、bound=false 与八项残窗证据保持口径一致。
+- 18778 16:11 备案:v7 独立复算通过(数字与我 16:03 实测一致),其台
+  账 10.164;已回执呈批件坐标+删除侧零动作口径+文书笔通报。D1 前置
+  修复批按点验收口径采纳=v7 冻结件+其台两负控制。
+- 58622 67.49 判等收讫(回执已发):①readreturn-recheck/
+  EVIDENCE-HASHES.txt sha 87ed0b6fec5a5fa119a5b5b11a742981e8bcee744
+  edf17fe4af9e1ed09c4cf45/1369 B/14 件,逐件 shasum -c 全 OK rc0,
+  两 verify 输出三行 OK+rc=0 实读;②台账 findings-probes/
+  b4-adjudication.md 实算 sha db1d07b444e143c31db0d13a493004930e7b8
+  dc91a3d982ab55ecc78d63e2448/370605 B,前 365900 B 前缀实算
+  306a638850edfed89f11d78b76c117eab1abb242b9734a0af8b7c50d6992b940
+  命中,纯追加判等成立;67.45-67.49 节链实读一致。R1 收作 8d 家族
+  旁证不另立锚、8d 注入函数名歧义以 67.49 五②口径为准(实际机位=
+  real_read 返回后包装函数 return 前),冻结件字节不动,均采纳。
+- 现态:三方两签齐(58622 全量 READY+18778 gen9 收口),唯一剩
+  17415 全量 READY 今天落笔;order-39/残窗闭合批两后台在跑;
+  设备闸门未动,bound=false。
+
+### 16:14-16:17 67.50 判等+order-40 编排判等+8e 基线口径转达
+
+- 18778 两条确认函收讫登记(不再回执避免乒乓):①三目录零动作+
+  删除单闸(我一次呈批,其线不另呈)+bootreadreturn 台坐标复算
+  (MANIFEST 八件 OK+verify rc0,与我 16:03 实测一致);②呈批件
+  实物核过:2082 B/sha dfdb1d3ccd10f196c4d43439bf93daaf4f4251b8a25
+  bf75153ccce8874b114d3,我方重算判等命中;文书笔落其台账 10.167。
+  内置盘余 156Gi/机械盘余 2.3Ti。
+- 编排 16:14 回执:order-40 离线备产物按坐标判等通过(ef5975c5/
+  14530 B/417 行+七件附属齐+base log rc0 实读),排期口径确认;
+  其第二线 ACC agent 续做不占我方排期;/tmp 三大件其同样悬置。
+- 58622 67.50 判等收讫(回执已发):台账实算 sha 331ce71caf1268f2
+  28eee5186135d4352b8212c8ca1857484d7cddaea045dfad/374602 B,前
+  370605 B 前缀实算 db1d07b4… 命中,纯追加成立;bootreadreturn-
+  recheck/EVIDENCE-HASHES.txt fff1c61d… 判等,14 件逐件全 OK rc0;
+  B1 收作 8e 旁证不另立锚采纳;65a5710 其独立实证(作者/时间/+2 行/
+  branch -r --contains/关键词零命中)与我方一致;双版本哈希定稿。
+- 8e 回归基线仪器口径(67.50 二,编排 16:16 再催转达):必须完整
+  快照含 EV31/captures/candidate-page.bin,旧 /tmp 截取缺件致
+  setup FileNotFoundError 红非症状红,判据无效;指定基线=58622
+  signoff-5acdbb6/snap-newhead(candidate-page.bin 69632 B 我方
+  find 实测在盘)。已 SendMessage 转残窗闭合备产 agent
+  a7898a67(附收尾报齐要求)。负控制面定稿三组:swap W0a/W0b+
+  readreturn R0+bootreadreturn B0;D1 验收仪器=双冻结件+三组负
+  控制,三方一致。
+- 微澄清一项已发 58622(不阻塞):其「三快照夹具存在性 True×3」
+  我方在 snap-newhead 单树只见 EXP-31 一处 candidate-page.bin,
+  另两处在 snap-revert-7281d82 与 export/clone 树;若指三快照树
+  则口径一致,若指单树三处请给坐标复核后补记。
+- 编排已直发 17415 签核引文更新(Rulings 17 引 65a5710 后 HEAD 版
+  fdabcc1a,「工作树登记」表述过时),我方无需重发。
+
+## 2026-12-12 16:56 CST — exp-30b 恰一次首跑执行收口:boot/capture 双 rc0,新页 7a2184ea 解码 INCONCLUSIVE-ATTRIBUTION,raw 交编排
+
+执行链(第三十二次上机,RAM-only 零持久写,恰一次合同):
+前置——entry 两引脚 fresh MATCH(boot 36579e88d73ac73bc7d3ceb3454c564377ba33ca6d2ea3f5c4109a3a28df4e87/capture fcd53c075cd0a7277cd756912198250c2f67862e49bffec8184ceaff98ab1f11),img /Volumes/Mobile/UniXNU-build/artifacts/48834203118/ramboot-unpacked/boot3.img 56139776 B sha c6c3a7a8f3358c2ec1211ca62561ebb09a7f8082848f72977266f6a0693d2ffa 实存判等,kernel_prefix 9d63edf8680cdc46 在 boot3.img@0xa68 verified,双锁 absent,无并发 runner,fastboot efff9d92 在位,三方就位已通报(58622/17415/编排)。首跑执行时 HEAD=14ab5e4(BOUND 批三笔已推 PUSH_EQUAL)。
+boot(exp30b_boot.py rc=0,16:44)——G0 六项全 OK(product=lk2nd-msm8916/version=0.5/unlocked=yes/secure=no/max-download-size=0x10000000/serialno=efff9d92);oem y35a layout ramdisk=0x85700000 tags=0x85800000;baseline 复用 exp-31 页 526471c4…,pre-boot 设备页回读 69632 B 判等 accepted(设备自 exp-31 后无外来启动);.device.lock O_EXCL 创建;download OKAY 1.8s;boot OKAY wall=2026-12-12T08:44:59Z;27s watchdog 无重枚举;usb-watch 实测 1.8s removed(0x18d1:0xd00d)/35.8s added 同 VID:PID(exp-30 35.8s/exp-31 36.0s 同型);保锁退出交独立 capture。
+capture(exp30b_capture.py 独立进程 rc=0,16:45)——attempt 1 panic OKAY staged+upload OKAY size=69632;候选页 sha256=7a2184ea3a11556d8c6b953a43b0cef31bac3df38d8de5f276fd60929e49ca8f,prefix 9d63edf8680cdc46 判等;finally 代际判等删锁,双锁 absent 实测;device-lock.txt ended 账落(started=08:44:56Z/ended=08:45:41Z/pid=68725)。
+收口——STATE.md device_run_allowed=false 立即回写(16:46);解码(python3 -I scripts/y35a/decode_y35a_page.py --expect-kernel-prefix 9d63edf8680cdc46,baseline=exp-30 对照页 0fdeb572…,candidate=新页,不带 --reserved-slots,30b 页代保留集 (0xC0,) 自动生效)rc=0,输出 exp30b-decode.txt sha cfbfd7730bb99ce43889388a43fbbe25583b3f4a8d37443b084f4fd5c224732f。
+解码判读(事实层,裁决另入)——两页 header=Y35ACIN2-clean panic=False,保留检查 0xC0=0 reserved_bad=False;0x86=50014,等待窗 0x8E-0x88=19200000 ticks=1.000000s(19.2MHz),rate 49963.9Hz storm=True;0x67=0/0x68=0xef000013 ENODEV 复现与 exp-30 同型(exp-31 两里程碑均未达,链差待编排定位禁双变量归因);W=6(0x4D),0x4E=1/0x4F=2 不等,快照属早窗跨窗混叠;0x69=35847/0x6A=50005,rate_window=35844(0xC4=4 扣除);DEC 三桶 N_LT=50002/N_GE=99892/P=0;RQ=50013/RQn=1/CTL=1;0x6B=70217662;停止点余量 0xBF-0xC1=115565593;自带 adjudication=INCONCLUSIVE-ATTRIBUTION,C6-LONG-SLEEP,C7 第 2 秒判读式作废入 LEARN,C5 不可评估。按 run plan 纪律 INCONCLUSIVE 不读成 H1 证实。
+登记与交接——RESULT.md(事实层,不预写裁决)+SHA256SUMS 13 项 shasum -c 13/13 OK rc0;证据双落 /Volumes/Mobile/unixnu-evidence-backup/round-firstboot-30b-20261212-1653/(ev30b 全件+exp30-control-page.bin+exp31-page.bin,BACKUP-SHA256.txt 19/19 OK 非 OK 行 0,源备份逐件 sha256 判等 mismatches=0);run-plan :109 待回填占位以真实输出 sha 回填(新 run-plan sha db5331d204dbae614e92a517b0cb3569c9f8e09a1a8c544f5254c37407680ba8/92951 B);raw 页+解码输出+关键槽已 SendMessage 交编排按其 exp30b-firstboot-compare-plan.md 分支表独立重算定位(16:53 delivered),58622/17415 收口通报同发(17415 queued);17415 boot creator 新包限定判词(post-check-to-remove 残窗旁证+pre-link 控制,与 B1/B0 同栏,不写成精确 read-return 指令窗;raw run 日志 rc 空值保持执行者自署;scenes 包外依赖 harness.py/scenes_c12.py 登记为复算前置)采纳登记于本节。
+并发披露——order-39 中间态通知(16:50):其自身后台全量套件在跑(lzss 按 CI 哈希钉死配方带 CFLAGS=-DPY_SSIZE_T_CLEAN 重装,冒烟解压通过;HEAD 配对锁 43==43 绿确认),最终回执待其套件完成通知,不重复派单;残窗闭合备产 a7898a67 与 sleepy 备份 bu4u1bf01 两后台仍在跑。
+Changes: EV30B RESULT.md/SHA256SUMS/captures 三页/两转录/decode 输出/ended 账入 Git+run-plan 解码 sha 回填(证据笔 2f06348);LOG 补记合入节+本节;STATE/LIVE-TARGET/LONG-RUN-STATE 首跑完成态同步(docs 笔)。boot/capture/tests/binding 四件核心零改动。
+Verify: boot rc=0+capture rc=0(transcript 全文落库);decode rc=0 末行记录;shasum -a 256 -c SHA256SUMS 13/13 OK rc0;BACKUP-SHA256.txt 19/19 OK;源备份判等 mismatches=0;run-plan 占位唯一命中替换,新 sha db5331d2/92951 B 实算。
+State: device_run_allowed=false,双锁 absent,D1/D2/D3 均 NOT_MET,三十二次上机全 RAM-only 零持久写。Next: 编排独立对比回执→ADJUDICATION+LEARN→exp-30c 设计/order-40 派发决定(归我方);order-39 最终回执→核验+评审+workflow/binding 44 成对落库→今天派 CI→order-40/41/42 串行接力;残窗批/sleepy 备份等通知;58622 True×3 澄清回执待收;/tmp 三大件呈批与 __file__ 落库两问仍悬置等用户。

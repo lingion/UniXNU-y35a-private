@@ -1,13 +1,20 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T16:38:00+08:00。`device_run_allowed=false`，双锁
-absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
+更新时间：2026-12-12T16:57:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
+absent（capture finally 代际判等删锁），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。三方 READY 齐（58622 台账 67.51+17415 首跑全量 READY
 判词 :2412+编排双路定性收讫），binding 已翻 bound=true（新 sha
 2d65dbed，对 HEAD 恰三键），run plan 升 BOUND+Rulings 18+G0 检查单
 G0-a/b/c（新 sha edaf042e），契约五编辑 94 passed（新 sha df68a20f），
-恰一次 30B 首跑按 BOUND run plan Device operations 执行中，boot 后
-立即回写 `device_run_allowed=false`。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
+恰一次 30B 首跑已执行完毕并收口：解码 rc=0（exp30b-decode.txt sha
+cfbfd773…，自带 adjudication=INCONCLUSIVE-ATTRIBUTION，W=6 风暴形，
+快照早窗跨窗混叠，C6-LONG-SLEEP，ENODEV 0xef000013 复现与 exp-30
+同型），RESULT.md+SHA256SUMS 13/13 OK，证据双落机械盘
+round-firstboot-30b-20261212-1653（19/19 OK 源备份判等零不符），
+run-plan 解码 sha 回填（新 sha db5331d2/92951 B），raw 页+解码输出
+已交编排按分支表独立重算定位（16:53），ADJUDICATION+LEARN 待编排
+对比回执后入账，exp-30c 设计与 order-40 派发决定在其后。证据笔
+2f06348 已落库。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
 c47fff6 capture 门禁修批（八项审计全吸收，RED 9F/25P→GREEN 34P，
 boot 3778aa93/capture 93cc3856/契约 38b763c8）+6908aef binding 实验包
 真值回填批（RED 3F/34P→GREEN 37P，binding 7dd2f9de/契约 1f6472b2，
@@ -368,6 +375,23 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
   还原 43 配对 HEAD workflow；44+miniamfi 清单行归 order-39 批成对
   落库，binding 写权到首跑收口归主线（已通告）。四件核心：boot
   36579e88/capture fcd53c07（未动）/tests df68a20f/binding 2d65dbed。
+- exp-30b 恰一次首跑收口（2026-12-12 16:44-16:56，详见 LOG 同日
+  16:56 节）：第三十二次上机 RAM-only 零持久写。boot rc=0（G0 六项
+  全过+baseline accepted 判等 exp-31 526471c4+boot OKAY
+  wall=08:44:59Z+27s watchdog 无重枚举，usb-watch 1.8s removed/
+  35.8s added 同型）；capture 独立进程 rc=0（attempt 1 收 69632 B
+  新页 7a2184ea…/prefix 判等，代际删锁，ended=08:45:41Z）；
+  device_run_allowed=false 立即回写（16:46）。解码 rc=0（不带
+  --reserved-slots），自带 adjudication=INCONCLUSIVE-ATTRIBUTION
+  （W=6，0x4E=1/0x4F=2 早窗快照跨窗混叠，rate_window=35844，
+  DEC 桶 50002/99892/P=0，RQ=50013/RQn=1，C6-LONG-SLEEP，C7 第 2 秒
+  判读式作废入 LEARN，C5 不可评估），不读成 H1 证实。RESULT.md+
+  SHA256SUMS 13/13 OK+双落 19/19 OK 判等零不符；run-plan 解码 sha
+  回填（db5331d2）；raw 交编排独立对比（16:53 delivered），58622/
+  17415 通报同发；17415 creator 包限定判词采纳登记。证据笔 2f06348
+  落库（RESULT/SHA256SUMS/captures 三页/两转录/decode/ended 账+
+  run-plan 回填恰十文件）。四件核心零改动。order-39 中间态通知
+  收讫（其自身套件在跑，HEAD 配对 43==43 绿确认），最终回执待通知。
 
 ## 下一动作
 

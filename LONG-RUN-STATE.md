@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-12T16:38:00+08:00。
+2026-12-12T16:57:00+08:00。
 
 ## 实验序列
 
@@ -37,6 +37,9 @@
 | 27 | `ac070b22` | CONFIRMED_PPI19_MASKED：`GICD_ISPENDR0=0x80000` 证实 PPI 19 已挂起但被屏蔽（`PASS-WITH-CAVEATS`） |
 | 28 | `4a36da46` | H5 LATER_PANIC：PPI 19 触发 `rtclock_intr=43`，推进至 `NativeSdcc::start` 的 `SHA256_Init` 空 `_g_crypto_funcs` 中止（`PASS-WITH-CAVEATS`） |
 | 29 | `b255bce6` | `ROOT_OR_SETCONF_PROGRESS`（`PASS-WITH-CAVEATS`，`ba9e1152`）：`0xBA=1` 消除崩溃，`rtclock_intr=50014`，`setconf()` 返回（`0x66`/`0x38`），`vfs_mountroot()` 返回 `ENODEV (19)`（`0x68=0xef000013`） |
+| 30 | exp-30 页 `0fdeb572` | `0x86=50016`，等待窗 1.001002 s，rate 49965.9 Hz storm，`vfs_mountroot` ENODEV（详见 EV30 RESULT） |
+| 31 | `78773227` | 等待窗 27.263789 s 不返回，rate 1521.5 Hz 无 storm，`0x67/0x68` 双 0（两里程碑均未达），时钟持续运行（详见 EV31 RESULT） |
+| 30B | `9d63edf8` | 首跑（第三十二次上机）：boot/capture 双 rc0，新页 `7a2184ea`，解码 rc0 自带 `INCONCLUSIVE-ATTRIBUTION`（W=6 风暴形，早窗快照跨窗混叠，C6-LONG-SLEEP，C7 作废入 LEARN），ENODEV 复现与 exp-30 同型；raw 交编排独立对比，裁决待入 |
 
 ## 长期约束
 
@@ -52,23 +55,26 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-exp-30b 候选验证链全收口，三方 READY 齐（2026-12-12 16:3x）：58622
-台账 67.51（dd4d8c75/378160 B）记三方 READY 闭合；17415 首跑对象
-全量 READY 判词 report.md :2412（七件引脚交叉判等+SHA256SUMS 29/29+
-两 artifact API digest 实查，报告现值 898c973e/2472 行）；编排双路
-定性收讫+raw 对比预案备产。binding 已翻 bound=true/blockers=[]
-（对 HEAD 键级 diff 恰三键，新 sha 2d65dbed/28223 B），run plan 升
-BOUND+Rulings 18 三项分栏定性+G0 检查单 G0-a/b/c（新 sha edaf042e/
-92670 B），契约五编辑 94 passed（tests 新 sha df68a20f）。四件核心
-boot 36579e88/capture fcd53c07（未动）/tests df68a20f/binding
-2d65dbed。此前残窗修批 b91fc4d+断言增强 56e9969+7281d82 docs 头
-validation 48932583811 success（981/72/512）依 LOG 不改写。
-下一步：翻转批 commit+push 判等→G0→恰一次 boot（27s watchdog）→
-capture（180s/3 次/69632 B）→立即 device_run_allowed=false→解码
-（prefix 9d63edf8680cdc46，不带 --reserved-slots）→RESULT.md+
-SHA256SUMS→raw 交编排对比 exp-31 526471c4→ADJUDICATION+LEARN。
-失败即 false 无重试。并发披露：order-39 在途批曾写 probe_gate 44
-进活 binding，本笔还原 43 配对 HEAD workflow，44+miniamfi 行归其批
-成对落库，binding 写权到首跑收口归主线。历史根挂载卡点
-（`__PRELINK_*` 空、`vfs_mountroot` ENODEV）由 exp-30b 单变量观测
-与后续预链接批处置，详见 LOG。
+exp-30b 恰一次首跑已收口（2026-12-12 16:44-16:56）：第三十二次上机
+RAM-only 零持久写，boot OKAY wall=08:44:59Z+27s watchdog 无重枚举，
+capture attempt 1 收 69632 B 新页 sha 7a2184ea…/prefix 判等，代际
+删锁 ended=08:45:41Z，device_run_allowed=false 立即回写。解码 rc=0
+（不带 --reserved-slots），自带 adjudication=
+INCONCLUSIVE-ATTRIBUTION：W=6 风暴形，0x4E=1/0x4F=2 早窗快照跨窗
+混叠，rate_window=35844，DEC 桶 50002/99892/P=0，RQ=50013/RQn=1，
+C6-LONG-SLEEP，C7 第 2 秒判读式作废入 LEARN，C5 不可评估；ENODEV
+0xef000013 复现与 exp-30 同型，按纪律不读成 H1 证实。RESULT.md+
+SHA256SUMS 13/13 OK，双落 round-firstboot-30b-20261212-1653
+（19/19 OK 判等零不符），run-plan 解码 sha 回填（db5331d2/92951 B），
+证据笔 2f06348 落库。四件核心 boot 36579e88/capture fcd53c07/tests
+df68a20f/binding 2d65dbed 零改动。
+下一步：编排独立对比回执（raw 已交 16:53，按其
+exp30b-firstboot-compare-plan.md 分支表重算定位）→ADJUDICATION+
+LEARN→exp-30c 设计与 order-40 派发决定（归我方）；order-39 最终
+回执（其自身套件在跑，中间态已确认 HEAD 配对 43==43 绿）→workflow+
+binding 44 成对落库→今天派 CI→order-40/41/42 串行接力；残窗批
+a7898a67 与 sleepy 备份 bu4u1bf01 等通知。双锁 absent，
+device_run_allowed=false，失败即 false 无重试。/tmp 三大件呈批与
+__file__ 落库两问仍悬置等用户。历史根挂载卡点（`__PRELINK_*` 空、
+`vfs_mountroot` ENODEV）由 exp-30b 单变量观测与后续预链接批处置，
+详见 LOG。
