@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-12T16:57:00+08:00。
+2026-12-12T17:07:00+08:00。
 
 ## 实验序列
 
@@ -55,26 +55,21 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-exp-30b 恰一次首跑已收口（2026-12-12 16:44-16:56）：第三十二次上机
-RAM-only 零持久写，boot OKAY wall=08:44:59Z+27s watchdog 无重枚举，
-capture attempt 1 收 69632 B 新页 sha 7a2184ea…/prefix 判等，代际
-删锁 ended=08:45:41Z，device_run_allowed=false 立即回写。解码 rc=0
-（不带 --reserved-slots），自带 adjudication=
-INCONCLUSIVE-ATTRIBUTION：W=6 风暴形，0x4E=1/0x4F=2 早窗快照跨窗
-混叠，rate_window=35844，DEC 桶 50002/99892/P=0，RQ=50013/RQn=1，
-C6-LONG-SLEEP，C7 第 2 秒判读式作废入 LEARN，C5 不可评估；ENODEV
-0xef000013 复现与 exp-30 同型，按纪律不读成 H1 证实。RESULT.md+
-SHA256SUMS 13/13 OK，双落 round-firstboot-30b-20261212-1653
-（19/19 OK 判等零不符），run-plan 解码 sha 回填（db5331d2/92951 B），
-证据笔 2f06348 落库。四件核心 boot 36579e88/capture fcd53c07/tests
-df68a20f/binding 2d65dbed 零改动。
-下一步：编排独立对比回执（raw 已交 16:53，按其
-exp30b-firstboot-compare-plan.md 分支表重算定位）→ADJUDICATION+
-LEARN→exp-30c 设计与 order-40 派发决定（归我方）；order-39 最终
-回执（其自身套件在跑，中间态已确认 HEAD 配对 43==43 绿）→workflow+
-binding 44 成对落库→今天派 CI→order-40/41/42 串行接力；残窗批
-a7898a67 与 sleepy 备份 bu4u1bf01 等通知。双锁 absent，
-device_run_allowed=false，失败即 false 无重试。/tmp 三大件呈批与
-__file__ 落库两问仍悬置等用户。历史根挂载卡点（`__PRELINK_*` 空、
-`vfs_mountroot` ENODEV）由 exp-30b 单变量观测与后续预链接批处置，
-详见 LOG。
+30B 首跑已收口并裁决入账（2026-12-12 17:05，EV30B ADJUDICATION.md）：
+INCONCLUSIVE-ATTRIBUTION 维持；链差定性经实物复核采纳——30B 是
+exp-30 基线仪器版（exp30b-v1 清单 minicrypto/hfs 零命中），ENODEV
+复现是预期非回归；H1 检验场归 order-40（exp-31 形态）。重试环量化
+W=6/快照窗 35844Hz/DEC 桶 99892:50002 在案。order-39 miniamfi 换体
+已核验落库（2528b1f+a66926c，binding 44 代写新 sha 8d410911，全量
+1362P/焦点 fresh 175P/配对 94P），PUSH_EQUAL a66926c。今天派 CI
+兑现：validation 48955342458+native 48955496806（fallback-v3 清单
+execute=true，driver 48521988016），R6 编译可达性归 CI 首编译裁决。
+order-40 裁决：基链 pin 8c9411fa（39 枚 0..38）无需 rebase，派发走
+独立 exp40 实验清单不混 order-39，baseline=exp-31 页 526471c4；
+A1=S7/0xCC 改锚 hfs_mountfs 成功尾阶梯值语义（1=达尾/2=flush 调用
+前/3=flush 返回后，ronly 守卫歧义消除），备产方重生成 hunk 交回。
+下一步：两 CI 回收→exp40 实验清单/binding/门禁链→order-41/42
+串行接力；残窗批 a7898a67/sleepy 备份 bu4u1bf01 等通知。双锁
+absent，device_run_allowed=false，失败即 false 无重试。/tmp 三大件
+呈批与 __file__ 落库两问仍悬置等用户。历史根挂载卡点由 order-40
+仪器发与后续预链接批处置，详见 LOG。

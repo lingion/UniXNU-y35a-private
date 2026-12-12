@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T16:57:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
+更新时间：2026-12-12T17:07:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
 absent（capture finally 代际判等删锁），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。三方 READY 齐（58622 台账 67.51+17415 首跑全量 READY
 判词 :2412+编排双路定性收讫），binding 已翻 bound=true（新 sha
@@ -12,9 +12,19 @@ cfbfd773…，自带 adjudication=INCONCLUSIVE-ATTRIBUTION，W=6 风暴形，
 同型），RESULT.md+SHA256SUMS 13/13 OK，证据双落机械盘
 round-firstboot-30b-20261212-1653（19/19 OK 源备份判等零不符），
 run-plan 解码 sha 回填（新 sha db5331d2/92951 B），raw 页+解码输出
-已交编排按分支表独立重算定位（16:53），ADJUDICATION+LEARN 待编排
-对比回执后入账，exp-30c 设计与 order-40 派发决定在其后。证据笔
-2f06348 已落库。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
+已交编排独立重算（16:53）。ADJUDICATION+LEARN 已入账（EV30B
+ADJUDICATION.md+LOG 17:05 节）：链差定性采纳并经实物复核——30B 是
+exp-30 基线仪器版，ENODEV 复现是预期非回归；H1 本页不被检验，检验
+场归 order-40（exp-31 形态）。order-39 miniamfi 换体已核验落库
+（2528b1f 本体+a66926c workflow/binding 44 成对笔，binding 新 sha
+8d410911，焦点 fresh 175P/提交态配对 94P，全量 1362P），push 判等
+PUSH_EQUAL a66926c。今天派 CI 兑现：validation 48955342458+native
+48955496806（fallback-v3 清单 execute=true，driver 48521988016），
+两 run headSha 判等 a66926c。order-40 裁决：基链无需 rebase（备产
+pin 8c9411fa=f8d4d27 blob 判等），派发走独立 exp40 实验清单不混
+order-39，baseline=exp-31 页；A1 裁决=S7/0xCC 改锚 hfs_mountfs 成功
+尾带阶梯值语义（1=达尾只读跳过前/2=flush 调用前/3=flush 返回后，
+ronly 守卫歧义消除），备产方重生成 hunk 后交回。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
 c47fff6 capture 门禁修批（八项审计全吸收，RED 9F/25P→GREEN 34P，
 boot 3778aa93/capture 93cc3856/契约 38b763c8）+6908aef binding 实验包
 真值回填批（RED 3F/34P→GREEN 37P，binding 7dd2f9de/契约 1f6472b2，

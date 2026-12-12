@@ -1,9 +1,30 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-12T16:57:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-12T17:07:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：30B 恰一次首跑已收口，解码 INCONCLUSIVE-ATTRIBUTION，raw 交编排独立对比（2026-12-12 16:5x）
+## 当前阶段：30B 裁决入账+order-39 落库派 CI+order-40 A1 裁决（2026-12-12 17:0x）
+
+ADJUDICATION+LEARN 已入账（EV30B ADJUDICATION.md，对比报告更正版
+efd88107 入库副本）：INCONCLUSIVE-ATTRIBUTION 维持；链差定性经实物
+复核采纳——exp30b-v1 清单 minicrypto/hfs 零命中、fallback-v3 两旗标
+实读命中、行为三重印证，30B=exp-30 基线仪器版，ENODEV 复现是预期
+非回归；H1 本页不成立也不被检验，检验场归 order-40。重试环量化
+W=6/35844Hz/DEC 桶 99892:50002 在案。order-39 miniamfi 换体收口：
+最终回执逐项核验（全量 1362P/红锚 18F 症状句/链 0..39 ALL OK/三切片
+字节闸/六项分歧披露），binding 44 主线代写（flat diff 恰两键，新
+sha 8d410911），2528b1f+a66926c 两笔推送判等。CI 已派：validation
+48955342458+native 48955496806（execute=true，R6 libkerncpp 编译
+可达性归本次 CI 首编译裁决）。order-40 裁决：基链 pin 8c9411fa 无需
+rebase（minicrypto+HFS 已在链），派发走独立 exp40 实验清单（不混
+order-39 单变量），baseline=exp-31 页 526471c4；A1=改锚优于撤销，
+S7/0xCC 落 hfs_mountfs 成功尾阶梯值（1/2/3 阶段判别，ronly==0 守卫
+歧义消除，2=flush 已调用未返回即 H1 第一现场直接证据），备产方
+重生成 hunk+自检+槽位复扫后交回。下一步：两 CI 回收→exp40 实验
+清单/binding/门禁链→order-41/42 串行接力。双锁 absent，
+device_run_allowed=false，D1/D2/D3 均 NOT_MET。
+
+## 历史阶段：30B 恰一次首跑已收口，解码 INCONCLUSIVE-ATTRIBUTION，raw 交编排独立对比（2026-12-12 16:5x）
 
 第三十二次上机 RAM-only 零持久写：boot rc=0（G0 六项全过，boot OKAY
 wall=2026-12-12T08:44:59Z，27s watchdog 无重枚举，usb-watch 1.8s
