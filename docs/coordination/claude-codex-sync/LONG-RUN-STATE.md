@@ -1,5 +1,12 @@
 # UniXNU Y35A long-run state
 
+## 2026-12-12T21:29:00Z — G5/G7/P3/four-gap batches all landed, all CI pairs green; single READY blocker remains
+
+- D1/D2/D3 NOT_MET. `device_run_allowed=false`, both device locks absent, zero device actions.
+- Four batches landed and CI-verified (gh): G5 backfill 752dca7 (49022942178/49022942163), G7 run-plan landing 1d4d2d9 (49023620015/49023620007; LANDED-DRAFT, run-plan blocker retired 2->1), P3 coverage batch 28cc5e7 (49025055649/49025055675; companion contract 7 cases, focused/count 51->52 paired), object-N four-gap hardening 3b6b7a5 (49027989137/49027989194; dra gate on both entries + boot NUL gate + capture OKAY gate, three registered pure insertions byte-equal to the rehearsal archive; contract surgery + four-way repin in one commit; sandbox RED 8F11P all symptom assertions -> GREEN 124P, four negative controls all red then restored; worktree fresh 139P + 503P/1S/620sub + post-commit count-pair 233P). Formal LINKED-GATE fefb9ee run 49020933297 success. HEAD PUSH_EQUAL.
+- bound_blockers 3->1, exactly one remains (three-party full READY outstanding, 30B precedent); run_plan_status LANDED-DRAFT (a27ba370, DRAFT/UNBOUND, BOUND flip is the G6 exact-three-key diff). New frozen identities: boot 9f7fff03/33537 B, capture 962867ad/22328 B, binding dacd53b7/17095 B, contract f4108a29/156190 B, run-plan a27ba370/53614 B (full shas in LOG 05:24). The 30b mother carries the same-shape dra/NUL/OKAY gaps, registered as-is and left frozen; fb2.py untouched.
+- Next: three-party letters (orchestrator + 17415 object-N closure + 58622 red-green bidirectional sign-off) -> G6 three-party READY + binding replay all MATCH + negative control exactly 1 FAIL -> BOUND flip exact-three-key diff (P7 repin gate sha c0d8d6ac three pins) -> G8 G0 (absorb oracle semantic-deletion escape) -> G9 exactly one boot -> G10 decode adjudication (incl. C9 IGROUPR RAZ/WI discrimination).
+
 ## 2026-12-12T17:25:00Z — exp40 entry batch 6e442b0 landed, CI pair green; G5 draft verified by full independent rerun
 
 - D1/D2/D3 NOT_MET. `device_run_allowed=false`, both device locks absent, zero device actions.

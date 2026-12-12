@@ -1,18 +1,24 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-13T01:25:00+08:00。exp40 入口落库批 6e442b05 已推
-（PUSH_EQUAL，13 文件：双入口+criteria 五件+契约 104 用例+接线成对
-focused 47→48+双 binding count 48，blockers 4→3 余 run-plan/
-LINKED-GATE/READY；契约 104P 6.99s+全 focused 48 件 1184P/77S/700sub
-296.36s OK+commit 后 count-pair 复跑 213P/306sub OK；CI 双线绿
-49001305342/49001305421）。G5 草案核验通过（HASH 42/42+gen sha
-c9829a80+副本三线独立复跑逐字节判等+红绿双锚绿 1 红 5 全症状句，
-回执 round-exp40-g5-verify-20261213-0106）；G5 落库草案子代理在跑。
-对象 N 裁决：capture OKAY 缺口成立归下一独立加固批（三处 sha 重钉），
-kernel_prefix 门已在；G0 oracle 语义删除逃逸归 G8 前吸收。编排 uefi
-新冻结 2eb7868 已转 17415。下一步：G5 落库+正式 Actions LINKED-GATE
-→G7 run-plan 落库→OKAY 加固→58622 签核→G6 三方 READY→bound=true
-→G8 G0→G9 恰一次 boot→G10 解码判读。`device_run_allowed=false`（首跑收口立即回写），双锁
+更新时间：2026-12-13T05:29:00+08:00。exp40 四批全落库全 CI 绿（gh 实查）：
+G5 回填批 752dca7（49022942178/49022942163）→G7 run-plan 落库批
+1d4d2d9（49023620015/49023620007，LANDED-DRAFT，run-plan blocker
+退役 2→1）→P3 覆盖强度批 28cc5e7（49025055649/49025055675，伴生
+契约 7 用例+focused/count 52 成对）→对象 N 四缺口批 3b6b7a5
+（49027989137/49027989194，dra 双入口门+boot NUL 门+capture OKAY 门
+三注册纯插入+契约手术+四处引脚同笔重钉；沙盒 RED 8F11P 全症状句→
+GREEN 124P+负控四路全红后还原；真工作树 fresh 139P+503P/1S/620sub+
+commit 后 count-pair 233P 全 rc0）。正式 LINKED-GATE fefb9ee run
+49020933297 success。HEAD=origin PUSH_EQUAL。新冻结身份五件：boot
+9f7fff03…/33537 B、capture 962867ad…/22328 B、binding dacd53b7…/
+17095 B、契约 f4108a29…/156190 B、run-plan a27ba370…/53614 B（全
+sha 见 LOG 05:24 节）。bound=false/bound_blockers 恰 1 条（协作方
+全量 READY 未收，照 30B 先例三方签核）；run_plan_status=LANDED-DRAFT
+（DRAFT/UNBOUND，升 BOUND 归 G6 恰三键 diff）。下一步：三方函（新冻
+结身份+17415 对象 N 收口+58622 红绿双向签核）→G6 三方 READY+binding
+复演全 MATCH+负控制恰 1 FAIL→升 BOUND 恰三键 diff（P7 回填 gate sha
+c0d8d6ac 三引脚）→G8 G0（吸收 oracle 语义删除逃逸）→G9 恰一次
+boot→G10 解码判读。`device_run_allowed=false`（首跑收口立即回写），双锁
 absent（capture finally 代际判等删锁），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。exp40 已双重核验并 G1 落库 aa660a6（探针 e3c142d3 入仓+
 manifest/provenance 变体+24 用例契约+接线五面，RED 6 接线红→GREEN

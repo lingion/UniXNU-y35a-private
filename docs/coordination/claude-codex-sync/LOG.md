@@ -8338,3 +8338,210 @@ C9/对象 N 处置闭环：17415 C9 冻结裁决函核证（报告 3af128f2…/5
 Changes: LOG 本节+STATE/LIVE-TARGET/CURRENT/LONG-RUN-STATE 同步+LESSONS 追加（本 docs 笔）；代码面 6e442b0 已推。
 Verify: 契约 104P 6.99s；全 focused 48 件 1184P/77S/700sub 296.36s ExitCode.OK；count-pair 复跑 213P/306sub 7.03s OK；关键词/PAT 扫描零命中；push PUSH_EQUAL 6e442b0；gh CI 双线 success 实查；G5 HASH 42/42 两遍+三线复跑 diff 判等+回执 5/5 OK。
 State: device_run_allowed=false，双锁 absent，D1/D2/D3 均 NOT_MET。Next: G5 落库草案交回核验→G5 落库批+正式 Actions LINKED-GATE→G7 run-plan 落库批（criteria path 改仓内+陈旧项更新+P7 随 G5 解）→OKAY 判等加固独立批→58622 增量签核→G6 三方 READY→bound=true→G8 G0（吸收 oracle 逃逸）→G9 恰一次 boot→G10 解码判读（含 C9 IGROUPR RAZ/WI 判别）；A1-A4+N14 P1 等 17415 裁决；__file__ 落库仍等用户。
+
+## 2026-12-13 03:39 CST — G7 契约锁草案交回+主线独立核验全绿; 编排三项裁决登记
+
+- 子代理 a3cf414cd3f7addb4 交回 G7 run-plan 契约锁草案(沙盒 /tmp/unixnu-g7-lock-draft-20261213-0322, 归档 round-exp40-g7-lock-draft-20261213-0322 HASH 45/45 OK)。三件: 独立形态 6 锁 c85ad65c、并入形态整文件 c744575f、backfill diff 草案 33408c9f。仓内 grep 实证无既有 run_plan_status 契约锁, 30B 先例实为 PACKAGE_PINS 同文件钉值形态; 落库采并入 backfill 文件形态(focused 51 不动)。
+- 主线核验(新鲜 /tmp 整拷复跑, 归档零写入, 实录 round-exp40-g7-lock-verify-mainline-20261213-0338 HASH 6/6 OK): green 选集 8P rc0; 红锚一(内嵌 sha 首位 3→4)rc1 症状句「run-plan sha 判等失败…39fd5687…!=…49fd5687…」; 红锚二(criteria_source.path 回外置)rc1; RED-first(HEAD 原值+run-plan 未落)rc1 5F1P; 三把 HEAD-blob 锁沙盒必红(无 .git)属环境形态非缺陷, 真工作树 fresh 复跑 3P rc0。merged-draft 与沙盒 backfill 逐字节判等; criteria 五件+run-plan 39fd5687/53491B 对原件全等; verbatim 区双标记各恰一次(91/211 行), 6770 vs 6768 字符, 包含+strip 换行逐字判等 True。
+- 批序登记: G7 只退役 run-plan 条; LINKED-GATE 条退役归正式 Actions rc0 后 G5 回填批。diff 两变体(主 len==2→1 / 合批 len==3→1)已备, 执行批以届时 HEAD fresh 按原文匹配删, 禁按索引。LANDING-PLAN §二.4「G5 已删 LINKED-GATE」前提与 HEAD fc7e9e3 实物不符已由草案登记, 执行时以实况为准。
+- 编排裁决收讫: ConIn 零退出 P0 闭项零改动(入口 sys.exit(1) 亲读一致); D11+S7/S8 复现成立已修, device 冻结基线前移 1737aa5→0f5deab(5 文件 +185/-11, NativeSdhciBlock.cpp 622fa5d5 不变, 68/68+39/39+5/5 cycles); S7/S8 机制更正为换体诱饵逃逸(S7 咬 return nullptr、S8 咬 return false 互不顶替), 此前「start 分支顶替」转述作废; PON 150/168/340/365 口径确认, 56/154/344/369 撤销值两仓零命中。uefi 0a6bb29 不变。
+- G7 备产 fresh 锚已归档(round-exp40-g7-fresh-anchors-20261213-0333 HASH 1/1 OK)。核验结论已发编排与 58622。方言重测子代理 a93831da200c1c991 仍在产, 完成通知未到。设备门零动作(device_run_allowed=false, blockers 3, 双锁 absent)。
+
+## 2026-12-13 03:47 CST — 17415 守护报告 0342 快照核验回执
+
+- 实物核验: /Users/lingion_k/unixnu-guardian-evidence/report-snapshot-20261213-0342.md 实算 sha256 3e6cd56ec44764d5e9b6c88d0d3348cea401de8836f53b6bbb5e2c8a880e39fe, wc 648518 B / 3288 行, 与 17415 函告三值逐项判等。
+- 登记(按对方口径, 我方未独立复核内容面): 0623f97 保留 ICFGR 正确订正与寄存器非观测限定, 短路径及跨镜像源码可跑推断未完全消除; da4e61c 的 C7 旧身份归因/C7 引用路径/2.96V/CI-only 证据等级四项有独立实物反证; wf_4b0d3b35-02e 四结果零错误; 审计对象前移 0f5deab, D11 存在性锁与 S7/S8 函数体绑定为独立对象, 不回改 da4e61c(冻结对象不回改纪律一致)。
+- 0f5deab 身份与编排 03:38 函(device 1737aa5→0f5deab, 5 文件 +185/-11, NativeSdhciBlock.cpp 622fa5d5 不变)两方口径一致; device 仓不在本会话可达路径(本机各 unixnu 目录与 Mobile/Portable 卷均未检得该对象), 登记为两方报告身份, 非我方 git 实证。
+- 活体守护报告文件本机未定位到(guardian-evidence 目录只有快照序列), 快照本身已实物判等, 足以支撑本轮登记。
+
+## 2026-12-13 03:55 CST — 58622 67.101 备锚签核回执消费(实物核对全判等)+方言重测中间通知登记
+
+- 58622 67.101 备锚签核通过。我方实物核对: 三件 wc 7353/20039/3764 B 与 sha 前缀 c85ad65c/c744575f/33408c9f 逐项判等; verify-transcript.json 9800 B 判等; 67.101-part1.md 实物定位 /Volumes/Portable/unixnu-evidence-58622-reboot-safe-20261212/, 实算 15c27e80d9ec7352230073d0855ae0af784ff2884cc2116a9f1fd695403f7723/4590 B 判等; b4-adjudication.md 前缀锚 67819128…(581854 B)程序切片实算判等, edfcc698…/586445 B 在我 03:49 测量时点判等。
+- 活体追加观察: 03:54 复测 b4-adjudication 已长到 592715 B(b62f2689…), 新节尾注前缀锚正是 edfcc698/586445——纯追加纪律完好, 58622 在继续落账(storage 0f5deab 裁决节等), 非数值错报。
+- 选集口径说明: 58622 green 6P=独立形态 6 锁单文件; 我方 green 8P=6 新锁+blocker 终态锁+bound 翻转锁。两口径无冲突, 红腿/prelanding/HEAD-blob 三锁全腿同判。
+- 方言重测子代理 a93831da200c1c991 中间通知(其归档 rsync 约 600MB 转后台 bcskbo2aj, 最终报告待其收尾): 手术 gate 草案 c0d8d6ac/187234 B+契约草案 e8b5282e/4887 行, 可逆性证明过; RED 症状句与 run 49015550723 逐字一致(7.47s); GREEN 1724851 行恰 1 行不等=第 2 行 objdump 文件头路径(runner 临时路径 vs authoring 本地路径), 纯环境元数据, 已登记待主线裁决未扩修法; 契约 338P rc0 零跳过; selftest rc0 且 19 行日志与正式 run diff 空; 白名单 19 条(subr5/fmopa1/fnmls3/fmls3/cmla1/smc6), 词表 328→339(+11 op 每 op authoring 存在性断言)。
+- 主线预裁决意见(待终稿实物核验后定): 头行路径差异属 strip 规则已知域(workflow 只删 line1 路径头, gate 正式判等走 parse_rich 指令流不含头行), 非 normalize 缺陷, 不扩修法; 终稿核验时主线亲验该断言。
+- 67.101-part1 定位用 find 组合命令超 120s 转后台后已 TaskStop(实物已从 Portable 首段命中取得, 后台冗余检索无必要)。设备门零动作维持。
+
+## 2026-12-13 04:15 CST — 方言重测批 fefb9ee 落库推送+CI 三线在跑+头行差异主线裁决
+
+- 子代理 a93831da200c1c991 终稿交回(归档 round-exp40-dialect-rebase-20261213-0330 HASH 31/31 OK, 含三大文件外置卷重读判等)。主线独立核验(fresh 整拷 /tmp/exp40-dialect-verify-mainline-20261213-0358, 归档零写入, 实录 round-exp40-dialect-verify-mainline-20261213-0408 HASH 3/3 OK): RED 症状句逐字复现 7.52s; GREEN 1724851 行恰 1 差=第 2 行 objdump 文件头输入路径, equal_excluding_header=True; 白名单 19 条对 measure17 misdecode 集 addr+word+op 程序判等+新旧零交集; 词表 328→339 恰 +11 op 零删+11 op authoring 存在性全过; gate diff 恰 3 hunks(两注释+白名单替换); 契约沙盒 338P rc0 零跳过; selftest rc0 19 行日志 diff 空; passthrough/未知 op 拒绝附加腿全过。
+- 头行差异主线裁决(照裁决三不扩修法): 环境元数据非方言; 主线亲读冻结 gate parse_rich(:409-436)证实 cur is None 即 continue, 头行不进正式指令流判等; 差异永久留证(失败 run 49015550723 样本+核验实录)。
+- 落库: commit fefb9eeef64139133779f4077247c68cb388a9e7(父 fc7e9e3), gate+契约 2 文件 +42/-23, 作者 lingion@hrbeu.edu.cn, 关键词/AI 尾注扫描零命中, commit 树完整性判等(gate c0d8d6ac/契约 05eb48f8)。契约落库锚两处: GATE 路径还原仓内+docstring draft→landed; GATE_SHA256 钉 c0d8d6ac 同草案。新 gate sha c0d8d6ac/187234 B, 旧 a3436e39 退役, 仓内残留 grep 零命中。push 常设批准, PUSH_EQUAL 判等。
+- 落库后 fresh: 五契约 470 passed 1 skipped 28 subtests rc0(work/ 四 disasm gitignored 布点后 stripped 正例激活; 首跑 468P/3S 系布点前形态); landed selftest rc0 与核验实录 diff 空(首跑 rc1 系 work/ 未布点, 布局原因非回归, 与子代理原 gate 对照同型)。
+- CI 三线触发在跑: linked-gate 49020933297 / validation 49020933276 / package 49020933342(headSha fefb9ee), 后台 watch be0593hpe 收口。rc0 后串行: G5 回填批(LINKED-GATE 退役+closure+backfill 锁同笔)→G7 落库批→四缺口批 e8419936→G6 READY。
+- 换钉函已发 58622(P7 引脚 1 新 sha 全清单)与编排(台账+批序)。goal check-in 轮首实物重读完成: HEAD/binding(bound=False/dra=False/blockers 3/run_plan_status PENDING-DRAFT)/双锁(30B 残锁保留归 G0 前批, exp40 无锁)/STATE/LIVE-TARGET/账本尾。设备门零动作维持。
+
+## 2026-12-13 04:18 CST — 17415 0350 快照核验登记 + 编排 d36fbe8 更正收讫 + 58622 67.104 双判据裁决
+
+一、17415 0350 快照三值实物判等(本机 shasum/wc 实测):
+report-snapshot-20261213-0350.md sha256=3763e2308d6cf09565342d197feed19c1a1cd7ef7b610ed9d467d549836c44fb,652796 B,3306 行,三值与对方报告全等。0f5deab 冻结裁决照录:D11 花括号配平取块与 S7/S8 唯一签名绑体修复成立;残留边界为 #if 0 排除区、同体不可达诱饵、重复或子串 SDCC2 标签,按对方口径照录不升格;68/39 是静态展开计数,五循环只保留实现侧记录;wf_2a9702c9-456 四代理反证零错误。device 仓不在本会话可达路径,0f5deab 身份系编排与 17415 两方报告身份,非本机 git 实证,透明标注沿用。
+
+二、编排两函收讫:uefi 冻结 HEAD 更正为 d36fbe8(27bb604 之上一笔纯 docs 补网,c7 recon :65 现在时漏网改 11-03/04 时点限定),以更正函为准。十一轮新逃逸编排裁决为真缺口,其中循环块第二语句丢守卫系九轮 else 修复引入的回归,根治落地 325708d,自测 127 增至 130、27/27,驱动 blob 9b651b23 零改动。C9 recon 卷身份误认订正:unixnu-y35a-native-20261103 是 XNU 原生 volume 非 lk2nd 构建容器;C9-PROVENANCE.md 冻结件内容零触碰,sha 9bed7ca9 判等维持,勘误以编排仓 recon 第 5 节为准,本仓冻结件本体零改动。编排登记 linked-gate 方言重做验收口径并等落地信号;本线 fefb9ee 已推,回执另函发编排。
+
+三、58622 67.104 实物核验与裁决:67.104-part1.md sha256=296daa18f904713a3fb06890d10ee6f0612b1dbc30ed2c4ec3bfa9a947b7d703/4099 B 判等;b4-adjudication.md 追加后 sha256=70de75ced1e3edfa6f12e0643342492ca922054be94ee44d553bd5e88c08d9ff/602066 B 判等,活体纯追加形态与对方两时点说明一致。对方 parse_rich 头行不进指令流独立亲验(fc7e9e3 冻结 gate :409-436 实读,行为级 normalized 与 authoring 双 dict 判等,27655 funcs/1668114 insns 双侧一致),与本线亲读裁决一致。验收措辞裁决:采纳 58622 双判据建议,即除第 2 行 file-format 头路径外全文逐字节判等,加 parse_rich 指令流全等;豁免只覆盖该一处,其余差异仍停报。这是对编排登记验收口径的措辞精化,跨机头行携带输入 macho 绝对路径导致全文逐字节判等跨机不可满足;不改落库实现(fefb9ee,gate sha c0d8d6acc8e8601631ebb6b699e3f70e1c53c0fdf8bfe1806bc71e4cc77bee73/187234 B,契约 sha 05eb48f82aee0b7e8630b66eb64ad6cc7f0be771ac19a1e5c4c3a64ec3f2d0e4/4887 行),头行差异永久留证。
+
+四、工作树现态:HEAD fefb9eeef64139133779f4077247c68cb388a9e7 与 origin 判等;dirty 仅本 LOG 笔与 30B device-lock.txt.lock 残锁 0 字节(保留,归 G0 前锁协议批)。CI 三线 49020933297/49020933276/49020933342 后台 watch be0593hpe 在跑,结果以完成通知后 gh 实查为准,本节不预写结论。
+
+## 2026-12-13 04:20 CST — G5 回填批执行预案归档(零工作树写入)
+
+round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fresh-anchors.json(HEAD fefb9ee 态 binding sha dc7e078d…/14534 B,backfill 锁 sha 4334d9bb…/14193 B,待退役 LINKED-GATE 条原文照录,count 51 键实在 probe_gate 内)+EXECUTION-PLAN.md(rc0 硬闸→artifact digest/SHA256SUMS/stripped 判等→binding 按原文删条+closure note 照 30b 48821128145 先例→backfill 锁 len 3→2 同笔→红绿双锚→commit-sop 单 commit→push 常设批准)。预案只是预案,执行以届时 fresh 重读为准;linked-gate 49020933297 结果等后台 watch be0593hpe 完成通知,不预写。P3 覆盖强度批离线草案子代理已派(沙盒 /tmp,归档落 round-exp40-p3-coverage-draft-20261213-0420,主线工作树零写入)。
+
+## 2026-12-13 04:22 CST — 设备冻结基线再前移 e801a2f 登记 + 编排批序计数对调指正
+
+一、编排函收讫:设备仓冻结基线 0f5deab 前移 e801a2f(审计 0350 三组新边界补锁批,5 文件 +114/-9,驱动 blob 622fa5d5 不变)。三组边界照录:D11 标签唯一+左边界非词字符(重复/子串标签诱饵);D11b+S28 dts/dtsi/驱动预处理条件块零容忍(#if 0 死区标签/守卫诱饵);S7a/S8a probe/start 体禁常量条件死臂+goto+语句标签(同体不可达诱饵)。计数 69+42,沙盒红绿 11/11,全套新鲜实跑 ALL PASS(编排报告口径)。运行期恒假条件残余边界如实登记归真机首启,文本锁侧此族到能力边界——照录不升格。device 仓不在本会话可达路径,e801a2f 身份系编排单方报告身份非本机 git 实证,透明标注沿用。uefi HEAD d36fbe8 不变。
+
+二、批序计数对调指正(以本仓 fresh 实物为准):编排函写「G7 落库只退役 run-plan 条(blockers 3→2),LINKED-GATE 条留 G5 回填批(2→1)」,计数与批名对调了。本仓 fefb9ee 态 exp40-binding.json 实读(04:19 fresh,sha dc7e078d…/14534 B):bound_blockers 现值 3 条;执行序 G5 在前退役 LINKED-GATE 条(3→2),G7 在后退役 run-plan 条(2→1)。G7 锁草案 diff.md 主变体以 G5 后 len==2 为上下文,与此一致。编排执行序原文(G5 回填→G7 落库)本身无误,仅括号计数对调,已回执指正;按内容锚不按索引删的纪律双方一致。
+
+三、方言换钉信号已在 04:18 函发出(fefb9ee 已推,新 gate sha c0d8d6ac…/187234 B),编排本函「等方言重测新 gate sha 换钉」应系消息交错,回执再附一次。CI 三线后台 watch be0593hpe 在跑,结果不预写。
+
+## 2026-12-13 04:25 CST — 58622 67.105 换钉签核收讫,三值判等+两点提请实物澄清
+
+一、台账实物判等:67.105-part1.md sha 1e473f5d4342917342a443762608cf5e652db50652843f7325b60ee74cd6963e/4241 B 判等;b4-adjudication.md 追加后 sha 7c3a38cc0a524a537b49f7cb340462c66b66dfe84c17c8277303f1d9f16f7f32/606308 B 判等;追加前锚 70de75ce…/602066 B 与本线 04:17 实测一致,纯追加链连续。P7 引脚 1 正式换钉 c0d8d6ac(a3436e39 退役)签核收讫,判等面(父 fc7e9e3/作者/2 文件 +42/-23/关键词零命中/PUSH_EQUAL/落库草案逐字节/契约恰两处落库锚/gate 3 hunks/30b 零触碰/白名单 19 条零失配)与本线 04:08 核验实录一致,闭合。
+
+二、提请一(五契约选集明细)实物澄清:五件=tests/test_y35a_linked_gate_exp40_normalize.py(212221 B)+test_y35a_linked_gate_exp40_workflow.py(6534 B)+test_y35a_disasm_pins_exp40.py+test_y35a_exp40_boot_capture.py(144193 B)+test_y35a_exp40_binding_backfill.py(14193 B)。本节 fresh 真工作树复跑:470 passed 1 skipped 28 subtests passed 22.91s rc0(pipestatus 取真码)。此前函未列明细系我方疏漏,后续函固定附五件文件名;pins 件真名是 test_y35a_disasm_pins_exp40.py,非 test_y35a_linked_gate_exp40_pins.py(该名零命中)。
+
+三、提请二(purpose 字段 a93831da200c1c991)实物澄清:verify-transcript.json purpose 原文实读=「mainline independent verification of dialect-rebase final draft (a93831da200c1c991), fresh full copy at /tmp verify dir, archive untouched」。该标识是方言重测草案后台子代理的会话内部运行 id(goal check-in 系统消息原文「a93831da200c1c991 · subagent · exp40 方言白名单重测草案」可证),非仓内实物标识,故两归档+仓内 grep 零命中属预期。实物身份锚以 sha 为准(gate c0d8d6ac/契约 05eb48f8),不受影响。冻结 transcript 零回改,本澄清以 LOG 勘误附注形式落账,已回执 58622。
+
+四、run-plan 旧 gate sha 残留检查(58622 提请的 G7 前置):备产副本 Y35A-EXP-20261212-40-run-plan.md(39fd5687…/53491 B)程序实数 a3436e39 计 0、c0d8d6ac 计 0——run-plan 本体从设计上就不钉 gate 中间态哈希(:261「本批不钉其中间态哈希」,:296 P7 三引脚 PENDING-G5),LANDING-PLAN :8 明定 PENDING 占位系 DRAFT/UNBOUND 预注册设计、落库 byte-equal 即此形态、升 BOUND 时才回填。故 G7 落库无需重钉 run-plan 文件,新 gate sha 的落点是 G5 closure note+58622 P7 引脚(已换钉)+G6 升 BOUND 时 P7 回填;G7 落库函将附四处重钉全清单照此口径。
+
+五、CI:58622 04:15 实查 linked-gate in_progress、validation/package 双 success(headSha fefb9ee),与本线后台 watch 现态一致;rc0 信号仍以 be0593hpe 完成通知后 gh 实查为准,不预写。
+
+## 2026-12-13 04:26 CST — 58622 67.106 批序确认收讫,仓内重钉面实物盘点
+
+一、台账三值判等:67.106-part1.md sha 1d4fde8f9b63f521454b09f4c474ecd29e5bc97905492898cb7628c3c6e07624/2184 B 判等;b4-adjudication.md 追加后 sha 31ac3fcc9607ea88f8c4c915dc4e78f42d83267a2e9263418328ade78086b24b/608493 B 判等,追加前锚 7c3a38cc…/606308 B 与本线 04:23 实测一致,纯追加链连续。P7 换钉时序交错口径收讫:58622 已在 67.105 按落库实物签核,G5 批中该引脚系仓内钉值同步落笔,其届时只核仓内重钉面与实物一致,不重复签核 gate 本体——同意,登记。
+
+二、仓内重钉面实物盘点(fefb9ee 态 git grep+shasum 实测):
+1. gate 本体:evidence/gates/2026-12-13T0125Z-exp40/gen_linked_gate_exp40.py shasum 实算=c0d8d6ac…判等,已是新值,零改动。
+2. 契约钉:tests/test_y35a_linked_gate_exp40_normalize.py :65 GATE_SHA256+:8 docstring 均已钉 c0d8d6ac(fefb9ee 已落),零改动。backfill 的 doc-pins 锁(test_binding_doc_pins_equal_head_blobs)作用域是 decoder+manifest 引脚,不含 gate sha,零触碰。
+3. binding:现值全键扫描零 gate sha 引用(无 linked_gate_closure 键),G5 批 closure note 新增时写入 c0d8d6ac——是新增非重钉。
+4. run-plan 备产副本:a3436e39 与 c0d8d6ac 双零命中(04:25 节已核),P7 PENDING-G5 设计,升 BOUND 才回填。
+5. 旧 sha 残留:git grep a3436e39 全仓仅 LOG.md 3 处命中,全部是历史账目叙述(:8370 落库节对照旧值/:8400 判等面转述/:8406 残留检查记录本身),冻结历史零回改;代码/契约/binding/证据钉值面零命中。
+结论:58622 所说「仓内四处重钉面」实际写面只有 binding closure note 一处新增,gate/契约两处已是新值零改动,run-plan 零触碰;G5 批实际改动面=binding(删条+closure note)+backfill 锁,与已归档 EXECUTION-PLAN 一致。已回执 58622 按此口径核对。
+
+三、CI:58622 04:22 实查 linked-gate 仍 in_progress(updatedAt 20:13:50Z 未变),validation/package 双 success,与本线 watch 现态一致;rc0 结论函到即红绿双向,等 be0593hpe 完成通知。
+
+## 2026-12-13 04:33 CST — CI 三线 rc0 + G5 回填批落库 752dca7 已推
+
+一、CI 实查(gh run view):linked-gate 49020933297 success(head fefb9ee,updatedAt 20:26:26Z),validation 49020933276 success,package 49020933342 success,三线 headSha 全判等 fefb9ee。job 全步 success,failure-sample 上传 skipped 系成功态设计行为。
+
+二、成功包验证(全实物,归档 round-exp40-g5-linked-gate-rc0-20261213-0430,HASH_MANIFEST 9/9 OK):artifact 16637680455 zip shasum 542c7ef9…==API digest 判等(16848912 B);SHA256SUMS 4/4 OK rc0;linked-gate-output.txt 8ee3b849…/14437 B 与 run.log cmp 逐字节相等;stripped 三方判等 2f0f3e37…/98351853 B(run-log verdict=冻结 xz 解压=成功包 disasm 去 line1 重构);candidate disasm 01b69908…/98351957 B 与主线方言核验 normalized 归档判等;symtab 166261 行 dc61abce…;selftest 2341 B 与主线归档 cmp 逐字节相等;artifact 内 binding gate sha=c0d8d6ac 判等,candidate/baseline digest b18074db/24455324 与 workflow 钉值一致,device_run_allowed=false/verdict_ceiling=offline-only。
+
+三、G5 回填批落库:沙盒红绿双锚先行(旧锁对新 binding RED rc1 症状句 assert LINKED-GATE in joined;新锁 GREEN rc0;退役措辞回添负控 RED rc1 症状句 not in 断言;还原复绿 rc0)。落库手术 fresh 锚核验后执行:binding 按原文匹配删 LINKED-GATE 条(3→2)+notes.linked_gate_closure 照 30b 先例全实物长文,其余键零改动;backfill 锁 len 3→2+LINKED-GATE 退役断言,run-plan/READY 存活断言保留;落库件与沙盒验证件逐字节判等。落库后五契约 fresh 真工作树 470 passed 1 skipped 28 subtests rc0。commit-sop 全文重读后单 commit 752dca7dd888ef6933407d300afcd6c432f4feb5(2 文件 +8/-4,作者 lingion@hrbeu.edu.cn,关键词/AI 尾注零命中);push 范围关键词扫描空,push 后 PUSH_EQUAL。binding sha 4726ca09…/16207 B,锁 sha 02a50c5f…/14485 B。
+
+四、67.107 台账三值判等收讫(part f62161ce…/2590 B;b4 追加后 bd58ec05…/611084 B,追加前锚 31ac3fcc…/608493 B 与本线 04:26 实测一致)。58622 小勘误照录:其六组合试跑用的正是真名 test_y35a_disasm_pins_exp40.py,未试过错误形态;我 04:25 节「你试的 linked_gate_exp40_pins 形态零命中」表述系我方推测非对方实录,以对方澄清为准,本节勘误落账。run-plan 零残留对方亲证成立,G7 重钉面收窄为三处(G5 closure note 本批已落+58622 P7 已换钉+G6 升 BOUND 回填),67.105 第七节条件项对方已撤销。
+
+五、blockers 现值 2 条:run-plan 未建(归 G7 落库批)+协作方全量 READY 未收(归 G6)。bound=false/dra=false 维持。下一批:G7 落库(run-plan byte-equal 入仓+binding 三键改+run-plan blocker 退役 2→1+并入形态契约段+backfill 锁同笔),752dca7 触发的 CI 三线结果另查。
+
+
+## 2026-12-13 04:40 CST — G7 落库批完成:run-plan LANDED-DRAFT 入仓,commit 1d4d2d9 已 push
+
+- 沙盒证据(/tmp/g7-landing-redgreen-20261213-0435/):RED-first rc1 5F2P(失败恰为
+  status_landed_draft/file_sha_embedded/criteria_paths/draft_unbound/ci_blockers 五锁)→
+  GREEN rc0 7P;负控三例全 rc1 症状句(NEG1 内嵌 sha 首位 3→4「run-plan sha 判等失败」、
+  NEG2 criteria path 回外置、NEG3 退役措辞回添),还原复绿。FULL-FILE 沙盒 3F 恰为三把
+  HEAD-blob 锁(test_landed_ci_variant_repin/test_binding_doc_pins_equal_head_blobs/
+  test_binding_manifest_count_pair_stays_green),沙盒无 .git 环境形态,非草案缺陷。
+- 落库手术(fresh 锚 HEAD 752dca7):run-plan 从备产副本 byte-equal 拷入
+  evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(39fd56879a8df178578ec46574e8f02f2df8364b09de3d4c4e85599e1aded740/53491 B);
+  binding 三键改(criteria 两 path 仓内化+note 尾注、run_plan_status LANDED-DRAFT 内嵌 sha)+
+  run-plan blocker 原文整条删(2→1,余 READY 条),语义与沙盒验证件判等;backfill 文件与
+  沙盒验证件逐字节判等落库(0bfec337e4965b817e761765ec705da98c90aea210de5d769daa4338d6c6b508/20404 B)。
+  binding 落库后 sha=6b22df91c38c0d4009963062811e9dd0245e004b8e00717158ffd35d3f0de441/16267 B。
+  bound=false/device_run_allowed=false 零触碰;count 51 不动(并入形态)。
+- 真工作树五契约 fresh:476 passed 1 skipped 28 subtests rc0(25.49s),三把 HEAD-blob
+  锁真仓绿,坐实沙盒 3F 判定。
+- commit 1d4d2d9301e81030de810e417f98661572d44655 三文件一笔(+446/-9),两段分写,
+  作者 lingion <lingion@hrbeu.edu.cn>,关键词/尾注零命中;push 常设批准,PUSH_EQUAL 实证。
+- CI 两线已触发:validation 49023620015/package 49023620007(linked-gate paths 不含本批
+  文件,未触发属预期),后台 watch bxav4uowf 回收中。
+- P3 覆盖强度批子代理完成(a688ee1c0d48439ab):7 用例新锁草案,红绿全链(绿 46P/244sub,
+  红 8 变异全症状句),归档 round-exp40-p3-coverage-draft-20261213-0420 HASH 64/64 OK,
+  主线零写入;5 项裁决点待主线核验后落库,批序在对象 N 四缺口批之前/之后按 G7 后串行推进。
+
+
+## 2026-12-13 04:47 CST — G7 两线 CI success 回收+P3 草案主线核验完成(含一处报告勘误)
+
+- G7 commit 1d4d2d9 CI gh 实查:validation 49023620015 success/package 49023620007
+  success(watch bxav4uowf rc0 消费)。G7 落库批全链闭环。
+- P3 覆盖强度批主线核验(归档 round-exp40-p3-coverage-draft-20261213-0420):
+  HASH_MANIFEST 以归档根为基准逐条实算 64/64 OK(注意 manifest 相对路径,
+  在别处 shasum -c 会全 FAILED open,非归档缺陷);母本 gates sha fbf3693a 判等;
+  草案文件 byte-equal 暂存 tests/(untracked);冻结基线页 526471c4 判等。
+- 真工作树合并 fresh:46 passed 244 subtests rc0(母本 39+草案 7)。
+- 红锚独立复验(/tmp/p3-mainline-verify-20261213-0443/,9 红锚全 rc1 症状句):
+  gap1 前缀钉(r1+EXPECT_PREFIX 错值)/gap2 控制组3(r2b)/gap2 五非法+C7 修复(r2a)/
+  gap2 明细数值漂移(pages-c5-illegal-value-drift)/gap3 明细行前缀漂移(r3a,18 页全红)/
+  gap3 reason 替代(pages-reason-substituted)/gap3 未声明槽(pages-undeclared-slot-drift)/
+  gap3 note 漂移(pages-matrix-note-drift)。夹具变异按报告口径整目录拷真夹具+差异件覆盖重建。
+- 缺口实证复核:gap1 原弱锁(ContractExports::test_placeholder_is_explicit_not_guessed)
+  同变异 rc0;gap2 点名弱锁(ComparePlanBranches::test_row1_h1_pinned_needs_three_conditions)
+  r2b 下 rc0;gap3 linedrift/undeclared/notedrift 三变异原母本整套 39P rc0。全部坐实。
+- 报告勘误(一处):REPORT.md :79 与 rc-ledger :35 写「r2b 原母本全文件整套全绿」,
+  主线 fresh 实测 r2b 下原母本 5 failed 39 passed——5 红全部是
+  MatrixPages::test_rc_and_primary_token 对 14-18 五张 M2-BUF-WAIT 页的 SUBFAIL
+  (该锁钉精确 branch 值,兜住此变异),log 名 original 实际内容 1 passed(单锁跑)。
+  与子代理自报裁决点 5(r3d 同型现象)同性质:缺口②的纯净实证以点名弱锁
+  test_row1_h1_pinned_needs_three_conditions 单锁 rc0 为准,不以整套为准。
+  缺口定性不受影响(点名弱锁确实放行),但转述时禁再写「整套全绿」。
+- 五项裁决点主线裁决:
+  1. 落库形态=伴生新文件(test_y35a_exp40_gates_p3_coverage.py),照 G5 focused 先例
+     workflow +1 行、30B binding count 51→52 成对同笔、GATE_INPUTS 登记(如需),
+     count-pair 三锁同笔;不并回母本(母本零触碰约束+回滚粒度)。
+  2. reason 全集真源=维持草案口径(主 reason 绑 note,全集绑生成器判据转录),
+     不改 expected.tsv(夹具真源冻结,超出只加锁边界)。
+  3. 未声明槽真源=维持冻结 exp-31 基线字节(526471c4 sha 钉死),与 render() 判等
+     结果相同,冻结件表达更符合证据纪律。
+  4. 红基线口径=确认 sha 钉死逐点行为变异体(e0a70104 整件回退对新锁是 AttributeError
+     环境错,违反症状句纪律;e0a70104 归档备查即可)。
+  5. r3d 现象照录;另按上文勘误,r2b 的「整套全绿」表述一并修正为「点名弱锁单锁绿」。
+- 下一动作:P3 落库批(伴生文件+focused 行+count 51→52 成对+登记),对象 N 四缺口批随后。
+
+
+## 2026-12-13 04:55 CST — P3 覆盖强度批落库完成:commit 28cc5e7 已 push,CI 回收中
+
+- 落库形态照裁决 1(伴生新文件):tests/test_y35a_exp40_gates_p3_coverage.py
+  (草案 4925e625 基础上仅加 GATE_INPUTS 注释锚,母本 gates fbf3693a 零触碰);
+  unixnu-validation.yml focused +1 行;exp30b/exp40 双 binding
+  probe_gate.validation_pytest_manifest_files 同笔 51→52;y35a-ci-package.yml
+  push/pull_request 两事件 paths 各 +1;path_coverage GATE_INPUTS 登记伴生
+  六输入(母本+解码器+三夹具文本件+冻结基线页 526471c4),母本条目保留。
+- count-pair 沙盒红绿(/tmp/p3-landing-redgreen-20261213-0450,git init 沙盒
+  committed-pair 语义):基线 51/51 绿→单侧 focused +1 红(52!=51 症状对)→
+  双侧 52 绿→单侧回退红。三锁真仓 committed-pair fresh:3 passed rc0。
+- 落库后 fresh:gates+伴生+path_coverage+backfill+双 boot_capture 六文件
+  265 passed 592 subtests rc0;另四 exp40 契约 381 passed 1 skipped 28 subtests rc0。
+- commit 28cc5e79393011177918daaea6b41c200d7aad7c 六文件一笔(+301/-2),
+  两段分写(测试锁段/接线段),作者/关键词/尾注纪律零违例;push 常设批准,
+  PUSH_EQUAL 实证。CI 两线触发:validation 49025055649/package 49025055675,
+  后台 watch b73r0enl8 回收中(linked-gate paths 不含本批文件,未触发属预期)。
+- 勘误照录:r2b「原母本整套全绿」表述已在 04:47 节修正(5 SUBFAIL 系
+  MatrixPages 精确 branch 锁兜住;纯净实证以点名弱锁单锁 rc0 为准),
+  58622 函已发请其台账下节照录。
+- 下一批:对象 N 四缺口修复批(e8419936 预演),BOUND 翻转前必落。
+
+
+## 2026-12-13 04:57 CST — P3 两线 CI success 回收
+
+- gh 实查:validation 49025055649 success/package 49025055675 success(watch b73r0enl8 rc0)。P3 覆盖强度批全链闭环。
+- 对象 N 四缺口批开工:rehearsal 归档 8/8 manifest 判等,boot_current/cap_current 与真工作树逐字节判等(546548f3/39403948),四缺口方案全文已读(dra 双入口+NUL+OKAY 三插入,G0 两变异点矩阵);先沙盒 RED 再落 GREEN。
+
+## 2026-12-13 05:24 CST claude 主线:对象 N 四缺口修复批落库(3b6b7a5,push PUSH_EQUAL,CI watch 中)
+
+- 沙盒红绿全链(/tmp/objectn-landing-redgreen-20261213-0502 + /tmp/objectn-landing-negctrl-20261213-0519,日志 logs/ 留档):
+  RED 新锁 20 用例打现行 HEAD 字节 8F11P rc1,红因全症状句(dra 注册计数 0!=1 ×2、R1/R2 四路 DID NOT RAISE、NUL DID NOT RAISE、FAIL/DATA tag DID NOT RAISE 且转录实录 candidate sha256 宣布泄漏);G0 三错值+正控+六格变异矩阵对现码 11P(实现已在,纯补锁,与 rehearsal 结论一致)。
+  GREEN patched 字节(与 rehearsal 归档 boot_patched 9f7fff03/33537 B、cap_patched 962867ad/22328 B 逐字节判等)+契约手术后全文件 124P rc0(git init committed-pair 后三 HEAD-blob 锁同绿;未 init 前 3F 属环境形态)。
+  负控四路全红后还原 124P:current boot 回退(引脚同步回旧值)4F;current capture 回退 5F;UNBOUND+dra=True 违合取 1F(binding_package_values_pinned);retry block 未注册漂移 1F(双 hunk 剥除判等锁)。
+- 契约手术面(tests/test_y35a_exp40_boot_capture.py,f4108a29…/156190 B):15 处 bound=True 正控全部补 dra=True(dra 红控用例内的 bound=True 保持无 dra,程序分区处理防误伤);:290 析取改合取两分支(BOUND 须显式 dra=True,UNBOUND 须 dra=False);DRAFT_BOOT_SHA/DRAFT_CAPTURE_SHA 重钉修后实测;OKAY_GATE_HUNK 常量注册+retry 锁扩双 hunk 剥除判等(test_capture_retry_block_equals_mother_plus_registered_hunks);_capture_page_env 参数化 tag/size(默认=原 OKAY 满页,旧调用零语义变化);新增 DRA_GATE_HUNK/NUL_GATE_HUNK 注册计数锁+G0_GUARD_A/B_HUNK 变异锚;文件头双 hunk 措辞同步。新增用例 20 个全在既有文件内,focused 文件数 52 不变,count-pair 三锁与 workflow 零触碰。
+- 四处同步重钉同笔:binding entry_scripts 两键 sha(9f7fff03/962867ad)+status 注记(四缺口批说明+45 例自测口径更正:45 例系入口派生自测,从未含三缺口拒绝断言,现由契约补齐);run-plan P3/P4 行重钉(a27ba370…/53614 B)+run_plan_status 内嵌 sha 连锁;criteria verbatim 区零触碰;binding 新 sha dacd53b7…/17095 B。bound=False/dra=False/blockers 恰 1 条 READY 原文不变,设备门零动作。
+- 真工作树 fresh:boot_capture+backfill 139P rc0;五契约+gates+p3_coverage+path_coverage+exp30b_boot_capture 七件 503P/1S/620sub rc0;commit 后 HEAD-blob 三件(含 count-pair)233P rc0。
+- commit 3b6b7a5f4a2eda06272dfe64e33a17499dada8a7(parent 28cc5e7,五文件 +483/-28),作者 lingion@hrbeu.edu.cn,关键词/尾注零命中;push 判等 PUSH_EQUAL(28cc5e7..3b6b7a5);CI 双线已触发(validation 49027989137/package 49027989194,后台 watch bm7suf2eo)。
+- 30b 母本缺口如实登记不修(冻结):dra/NUL/OKAY 三缺口母本同形,继承非派生引入;修母本须重钉模板 sha 联动 template_pins,不值,照 HARDENING-PLAN 裁决。fb2.py 冻结零触碰。零设备操作。
+- 新冻结身份四件:boot 9f7fff0328128426622880883005dc2b55ba3de6370054162933fa952a103e0a/33537 B;capture 962867ada6f84da3bf9d27fb49ef9ae7f35e1487681a81243b2226ee48c77b8a/22328 B;binding dacd53b7619c1ffaa24a2bb9583a7b46816f2c2d5ce04427b853e43d125ed7f5/17095 B;契约 f4108a299984bdf35adcde4ed7baf0513fb40b81b233f8dbe71e1f6d8a6cf110/156190 B;run-plan a27ba370cc120273e5dee6e9c083b6bb03dda95d748a4c81ee384dac2580f9dc/53614 B。CI 绿后发三方函。
+## 2026-12-13 05:29 CST claude 主线:四缺口批两线 CI success 回收+五状态件同步
+
+- gh 实查:validation 49027989137 success/package 49027989194 success(后台 watch bm7suf2eo rc0 消费)。对象 N 四缺口批全链闭环(3b6b7a5)。
+- 全链 gh 实查补记:G5 回填批 752dca7 双线 success(49022942178/49022942163);G7 run-plan 落库批 1d4d2d9 双线 success(49023620015/49023620007);P3 覆盖强度批 28cc5e7 双线 success(49025055649/49025055675);正式 LINKED-GATE fefb9ee run 49020933297 success。四批+门全绿。
+- 五状态件同步(照 5caac74 先例):STATE/LIVE-TARGET/CURRENT/LONG-RUN-STATE 活动真源=根 STATE.md+根 LIVE-TARGET.md+docs/coordination/claude-codex-sync/ 下 CURRENT.md 与 LONG-RUN-STATE.md(git log 实证根目录 CURRENT/LONG-RUN-STATE 双份分别停 13:41/19:53 已退役,零触碰);LOG 本节入账。
+- 当前面:bound=false/device_run_allowed=false/bound_blockers 恰 1 条(协作方全量 READY 未收,照 30B 先例三方签核);run_plan_status=LANDED-DRAFT(a27ba370…;DRAFT/UNBOUND,升 BOUND 归 G6 恰三键 diff);focused 52;新冻结身份五件照 05:24 节。下一步:三方函(新冻结身份+17415 对象 N 收口+58622 红绿双向签核)→G6 三方 READY+binding 复演全 MATCH+负控制恰 1 FAIL→G7 升 BOUND(P7 gate sha c0d8d6ac 三引脚)→G8 G0(吸收 oracle 语义删除逃逸)→G9 恰一次 boot→G10 解码判读。
+- docs 笔单独 commit+push(常设批准);仓内代码零改动;30B 0B 残锁保持未跟踪不入(KEEP,归 G0 前锁协议批)。

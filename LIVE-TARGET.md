@@ -1,9 +1,35 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-13T01:25:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-13T05:29:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：入口落库批 6e442b0 已推 CI 双线绿+G5 草案核验通过（2026-12-13 01:2x）
+## 当前阶段：G5/G7/P3/四缺口四批全落库全 CI 绿，余 READY 单 blocker（2026-12-13 05:2x）
+
+四批全落库全 CI 绿（gh 实查）：G5 回填批 752dca7（49022942178/
+49022942163）；G7 run-plan 落库批 1d4d2d9（49023620015/49023620007，
+run-plan 落为 LANDED-DRAFT，blocker 退役 2→1）；P3 覆盖强度批
+28cc5e7（49025055649/49025055675，伴生契约 7 用例，focused/count
+51→52 成对同笔）；对象 N 四缺口批 3b6b7a5（49027989137/49027989194，
+dra 双入口门+boot NUL 门+capture OKAY 门三注册纯插入，与 rehearsal
+归档逐字节判等；契约手术+binding/run-plan/内嵌 sha 四处引脚同笔重
+钉；沙盒 RED 8F11P 全症状句→GREEN 124P+负控四路全红后还原；真工
+作树 fresh 139P+503P/1S/620sub+commit 后 count-pair 233P 全 rc0）。
+正式 LINKED-GATE fefb9ee run 49020933297 success。HEAD=origin
+PUSH_EQUAL。bound=false/device_run_allowed=false，bound_blockers
+3→1 恰余「协作方全量 READY 未收（照 30B 先例三方签核）」；
+run_plan_status=LANDED-DRAFT（a27ba370…，DRAFT/UNBOUND，升 BOUND
+归 G6 恰三键 diff）。新冻结身份五件：boot 9f7fff03…/33537 B、
+capture 962867ad…/22328 B、binding dacd53b7…/17095 B、契约
+f4108a29…/156190 B、run-plan a27ba370…/53614 B（全 sha 见 LOG
+05:24 节）。30b 母本 dra/NUL/OKAY 同形缺口如实登记不修（冻结）；
+fb2.py 零触碰；零设备操作。下一步：三方函（新冻结身份+17415 对象
+N 收口+58622 红绿双向签核）→G6 三方 READY+binding 复演全 MATCH+
+负控制恰 1 FAIL→升 BOUND 恰三键 diff（P7 回填 gate sha c0d8d6ac
+三引脚）→G8 G0（吸收 oracle 语义删除逃逸）→G9 恰一次 boot→G10
+解码判读（含 C9 IGROUPR RAZ/WI 判别）。双锁 absent，
+device_run_allowed=false。
+
+## 历史阶段：入口落库批 6e442b0 已推 CI 双线绿+G5 草案核验通过（2026-12-13 01:2x）
 
 入口落库批 6e442b05 一笔 13 文件（双入口 exp40_boot 546548f3/
 exp40_capture 39403948+criteria 五件+契约测试 9f37bb0d 104 用例+

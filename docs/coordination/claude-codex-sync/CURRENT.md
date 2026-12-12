@@ -1,3 +1,13 @@
+## Current handoff — 2026-12-12T21:29:00Z
+
+唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。`device_run_allowed=false`，双锁 absent，零设备动作维持。
+
+四批全落库全 CI 绿（gh 实查）：G5 回填 `752dca7`（49022942178/49022942163）、G7 run-plan 落库 `1d4d2d9`（49023620015/49023620007，LANDED-DRAFT，run-plan blocker 退役 2→1）、P3 覆盖强度 `28cc5e7`（49025055649/49025055675，伴生契约 7 用例，focused/count 51→52 成对）、对象 N 四缺口 `3b6b7a5`（49027989137/49027989194，dra 双入口+NUL+OKAY 三注册纯插入与 rehearsal 归档逐字节判等，契约手术+四处引脚同笔重钉；RED 8F11P 全症状句→GREEN 124P+负控四路全红后还原；fresh 139P+503P/1S/620sub+count-pair 233P 全 rc0）。正式 LINKED-GATE fefb9ee run 49020933297 success。HEAD PUSH_EQUAL。
+
+bound_blockers 3→1 恰余「协作方全量 READY 未收（照 30B 先例三方签核）」；run_plan_status=LANDED-DRAFT（a27ba370，DRAFT/UNBOUND，升 BOUND 归 G6 恰三键 diff）。新冻结身份五件：boot 9f7fff03/33537 B、capture 962867ad/22328 B、binding dacd53b7/17095 B、契约 f4108a29/156190 B、run-plan a27ba370/53614 B（全 sha 见 LOG 05:24 节）。30b 母本 dra/NUL/OKAY 同形缺口如实登记不修（冻结）；fb2.py 零触碰。
+
+下一步：三方函（编排+17415 对象 N 收口+58622 红绿双向签核）→G6 三方 READY+binding 复演全 MATCH+负控制恰 1 FAIL→升 BOUND 恰三键 diff（P7 回填 gate sha c0d8d6ac 三引脚）→G8 G0（吸收 oracle 语义删除逃逸）→G9 恰一次 boot→G10 解码判读。详见 LOG 2026-12-13 05:29 节。
+
 ## Current handoff — 2026-12-12T17:25:00Z
 
 唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。`device_run_allowed=false`，双锁 absent，零设备动作维持。
