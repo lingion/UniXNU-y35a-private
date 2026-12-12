@@ -461,9 +461,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "e195156b2153b97c7948eab3504b4207be36f931debf20fc4978adf6315e18ea")
+    "1d37f6c9417cb3c1403e6e66ff45f7a6555aed110b459136e31ea0759d36af37")
 BINDING_SHA256_PIN = (
-    "acfd6cb30cc89137b7fca83922a9951063a37b4f31bfafdb62cce9cb1cfbd326")
+    "0afa969261a10efa2ede259e50c7d9514febcfb2f6d3374c34fddaa272ad9435")
 # 候选 24 第二层(2026-12-13):disasm_pins 契约文件外层整文件 sha 钉(S5 同款)。
 # 键集入口锁的预期表读自该文件自身,外层钉使任何未来协调改动必须显式重钉、
 # 留 diff 痕;只随注册批更新。G6 复演脚本第 60 项契约引脚与本常量同值演进。
@@ -503,13 +503,13 @@ BLOCKERS_PIN = ['协作方全量 READY 未收(照 30B 先例三方签核)']
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=e195156b2153b97c7948eab3504b4207be36f931debf20fc4978adf6315e18ea;DRAFT/UNBOUND,升 BOUND 归 G6 恰三键 diff)')
+    'LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=1d37f6c9417cb3c1403e6e66ff45f7a6555aed110b459136e31ea0759d36af37;DRAFT/UNBOUND,升 BOUND 归 G6 恰三键 diff)')
 
 # 授权口径钉定:authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (
     'exp40 尚无独立授权登记;30B 的 standing approval 覆盖该实验自身,exp40 上机须编排方按 BOUND run-plan+全门禁链另行确认;本草案 device_run_allowed=false 期间禁止任何真机操作')
 
-# dra 纪律逐字锚(自 run-plan 落库件实读钉定,行号为 303 行落库件实测行)。
+# dra 纪律逐字锚(自 run-plan 落库件实读钉定,行号为 305 行落库件实测行,G8 措辞注册批后)。
 # G6 翻转白名单=bound/bound_blockers/notes.bound 恰三键;
 # device_run_allowed 永不在白名单内,恒 False 独立于 bound 态。
 RUN_PLAN_STATUS_LINE_PIN = (  # 行 3
@@ -518,9 +518,9 @@ RUN_PLAN_AUTH_LINE_PIN = (  # 行 31
     '- 授权: exp40 尚无独立授权登记(binding authorization=null+authorization_note);30B standing approval 只覆盖该实验自身;exp40 上机须编排方按 BOUND run-plan+全门禁链另行确认;device_run_allowed=false 期间禁止任何真机操作')
 RUN_PLAN_DRA_PREMISE_PIN = (  # 行 268
     '授权前提:exp40 无独立 standing approval(binding authorization_note),上机须编排方按 BOUND run-plan+全门禁链另行确认;device_run_allowed=false 期间(G1..G7 全程)禁止任何真机操作。本草案态(DRAFT/UNBOUND)下本节全部条目为预注册文本,零执行。')
-RUN_PLAN_DRA_WRITEBACK_PIN = (  # 行 281
+RUN_PLAN_DRA_WRITEBACK_PIN = (  # 行 283
     '4. 立即 device_run_allowed=false 写回 STATE.md(恰一次 boot 后无论成败;失败无重试,新候选+新计划才可重开)。运行契约解码器: `python3 -I scripts/y35a/decode_y35a_page.py <exp31页> <exp40页> --expect-kernel-prefix 6e4dc340cd2e8f48`(baseline=exp-31 页 526471c4,candidate=新页,输出 exp40-decode.txt 记录退出码;命令模板 binding decode_command_template 同文)。旗标纪律(N4 继承写死):本命令不带 `--reserved-slots`,缺省不传旗标是唯一默认入口(exp40 页代保留集 (0xC0,) 由页代映射自动生效);空串/空白/畸形列表一律参数层 rc1 拒判,任何以空串关闭保留槽检查的写法禁止进入脚本与文档。身份四验(sha 对 binding/prefix 判等/header Y35ACIN2/69632 B)→统一解码器+独立 struct 重算关键槽判等(不等即停查仪器)→按判读分支表(compare-plan §2 逐字收录于上)定位→M0 任一失败=INCONCLUSIVE 仪器缺陷,不上第二枪。写 RESULT.md 与 SHA256SUMS,交独立只读裁决,ADJUDICATION+LEARN 后才设计下一枚。历史 exp29/30/30b/31 页与解码输出不可变。')
-RUN_PLAN_DRA_RETRY_PIN = (  # 行 283
+RUN_PLAN_DRA_RETRY_PIN = (  # 行 285
     '最长等待/次数/重试(汇总,全部继承 binding entry_scripts.template_pins.note 设备协议常量):boot watchdog 27 s;capture fastboot 等待 180 s;upload 最多 3 次、间隔 10 s、每次 69632 B;usb_watch 240 s;boot 次数=1(恰一次合同);重试规则=禁(boot 自动重试禁止,失败无重试,失败后唯一动作=立即 device_run_allowed=false+离线 ADJUDICATION)。')
 G6_FLIP_WHITELIST_PIN = '恰三键 diff(bound/bound_blockers/notes.bound,照 30B 先例)'
 
@@ -696,26 +696,26 @@ def test_probe_gate_count_52_note_oracle():
 
 
 # 第 15 项控制段独立冻结锁:run-plan 三段各一段 sha256 常量(程序化提取自
-# 改后 303 行落库件,行区间含首尾行,段文本=区间行以 \n 连接、无尾换行)。
+# 改后 305 行落库件,行区间含首尾行,段文本=区间行以 \n 连接、无尾换行)。
 # 与整文件 sha 契约锁互补:任何一段漂移在此给出可读定位(哪一段 RED),
 # 整文件锁同时兜底段外漂移。段边界以改后文件实读为准,行号不变前提:
 #   段1 :34-58  控制变量冻结+偏差处置(V1..V4)
 #   段2 :242    Rulings 5 恰一次合同行(恰一行)
-#   段3 :266-286 Device operations+Forbidden
+#   段3 :266-288 Device operations+Forbidden(G8 注册步两行插入后)
 RUN_PLAN_CONTROL_SEGMENTS = (
     ("控制变量冻结+偏差处置", 34, 58,
      '2e60e7dd2b4ce640029936f1b2526f9526b46db1c1b44a4abc5af88cef370e0c'),
     ("Rulings 5 恰一次合同行", 242, 242,
      'dd5946eeddb5e14b4473966dc8cb5c9f67a5b89a505105a191832e3d0d6e984c'),
-    ("Device operations+Forbidden", 266, 286,
-     'a32d35c236bcf7e102c0f2cd7b3a84d28f3f232bb6668dbf1bf1f587f148d525'),
+    ("Device operations+Forbidden", 266, 288,
+     '141b0315046cac1f761dc4ce336190b296f734182894ffb9e38b587f16284a5f'),
 )
 
 
 def test_run_plan_control_segments_frozen():
     rp_lines = (ROOT / RUN_PLAN_REL).read_text(encoding="utf-8").split("\n")
-    assert len(rp_lines) == 303, (
-        "run-plan 行数偏离 303:控制段行号锚失效,先核对行面漂移: 实读 "
+    assert len(rp_lines) == 305, (
+        "run-plan 行数偏离 305:控制段行号锚失效,先核对行面漂移: 实读 "
         + str(len(rp_lines)))
     for label, a, z, want in RUN_PLAN_CONTROL_SEGMENTS:
         segment = "\n".join(rp_lines[a-1:z]).encode("utf-8")
