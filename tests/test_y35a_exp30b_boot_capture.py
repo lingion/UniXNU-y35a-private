@@ -197,8 +197,12 @@ def test_binding_package_values_pinned():
     assert b["kernel"] == str(UNPACKED / "kernel.macho")
     # package source must pair with the native pin head (same-SHA gate)
     assert b["package_head_sha"] == b["native_head_sha"]
-    # bound stays false until the remaining blockers close
-    assert b["bound"] is False
+    # BOUND flip contract (2026-12-12 16:2x CST, three-party READY closed):
+    # bound must equal the emptiness of bound_blockers in BOTH directions.
+    # The old one-way "bound is False" pin retired with the last blocker;
+    # the invariant keeps a future blocker re-registration honest (a
+    # non-empty blockers list with bound=True must fail here).
+    assert b["bound"] == (len(b["bound_blockers"]) == 0)
     joined = " ".join(b["bound_blockers"])
     assert "not yet generated" not in joined
     assert "not yet produced" not in joined
@@ -365,9 +369,13 @@ def test_capture_protocol_constants_unchanged():
 def test_bound_false_refuses_before_any_device_access():
     mod = _load(BOOT, "exp30b_boot_bound")
     b = _binding()
-    assert b["bound"] is False
+    # refusal control no longer depends on the live binding being unbound:
+    # after the BOUND flip the real binding is True, so the negative leg
+    # constructs bound=False explicitly (gate semantics, not live state).
+    b0 = dict(b)
+    b0["bound"] = False
     with pytest.raises(SystemExit):
-        mod.verify_bound(b)
+        mod.verify_bound(b0)
     b2 = dict(b)
     b2["bound"] = True
     mod.verify_bound(b2)  # positive control
@@ -384,8 +392,10 @@ def test_bound_false_refuses_before_any_device_access():
 def test_capture_has_same_bound_gate_as_boot():
     mod = _load(CAPTURE, "exp30b_capture_bound")
     b = _binding()
+    b0 = dict(b)
+    b0["bound"] = False  # explicit refusal control, independent of live state
     with pytest.raises(SystemExit, match="not BOUND"):
-        mod.verify_bound(b)
+        mod.verify_bound(b0)
     b2 = dict(b)
     b2["bound"] = True
     mod.verify_bound(b2)  # positive control
@@ -452,7 +462,12 @@ def _sandbox(tmp_path, mod, binding):
 
 def test_boot_main_bound_false_refuses_before_device_access(tmp_path):
     mod = _load(BOOT, "exp30b_boot_main_bound")
-    rec = _sandbox(tmp_path, mod, _binding())
+    # explicit unbound control: the live binding flipped to bound=true on
+    # 2026-12-12 (three-party READY closed), so the refusal contract must
+    # inject bound=False instead of relying on the live file's state.
+    b0 = dict(_binding())
+    b0["bound"] = False
+    rec = _sandbox(tmp_path, mod, b0)
     with pytest.raises(SystemExit, match="not BOUND"):
         mod.main()
     assert not rec.exists(), "device accessed despite bound=false"
@@ -500,7 +515,11 @@ def test_boot_main_boot_args_gate_runs_before_device_access(tmp_path):
 
 def test_capture_main_bound_false_refuses_before_device_access(tmp_path):
     mod = _load(CAPTURE, "exp30b_capture_main_bound")
-    rec = _sandbox(tmp_path, mod, _binding())
+    # explicit unbound control, same reason as the boot-side twin above:
+    # the live binding is bound=true after the READY closure.
+    b0 = dict(_binding())
+    b0["bound"] = False
+    rec = _sandbox(tmp_path, mod, b0)
     # single-shot open so a missing gate fails fast on the sentinel instead
     # of burning the real 180s retry loop (protocol locked byte-equal elsewhere)
     mod.open_with_retry = lambda fb2, timeout_s=180: fb2.open_dev()
@@ -652,12 +671,28 @@ def test_validation_pytest_manifest_lists_new_contract():
 
 
 def test_binding_manifest_count_matches_workflow_list():
+    # pair-consistency contract (2026-12-12 16:41 CST revision): the
+    # binding count must equal the workflow focused list in the COMMITTED
+    # generation — HEAD workflow blob against HEAD binding blob. Both
+    # live sides are shared by concurrent batches (an in-flight batch may
+    # add a focused-test entry to the working-tree workflow and bump the
+    # live binding count at different moments), so comparing either live
+    # side made this contract flap with the other batch's half-landed
+    # edits (miniamfi 43→44). The committed pair is what CI enforces; a
+    # batch landing only one side of the pair turns THIS test red at its
+    # own commit, which is the intended gate. HEAD-blob staleness of the
+    # binding's other pins is covered by the doc-pin/package-pin locks.
     import re
-    wf = (ROOT / ".github/workflows/unixnu-validation.yml").read_text(
-        encoding="utf-8")
+    import subprocess
+    def _head(rel):
+        return subprocess.run(
+            ["git", "-C", str(ROOT), "show", "HEAD:" + rel],
+            check=True, capture_output=True).stdout
+    wf = _head(".github/workflows/unixnu-validation.yml").decode("utf-8")
     step = wf[wf.index("Run focused verifier tests"):]
     files = re.findall(r"tests/test_[A-Za-z0-9_]+\.py", step)
-    b = _binding()
+    b = json.loads(_head(
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json"))
     assert b["probe_gate"]["validation_pytest_manifest_files"] == len(files), (
         len(files), b["probe_gate"]["validation_pytest_manifest_files"])
 
