@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T10:29:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-12T11:51:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
 c47fff6 capture 门禁修批（八项审计全吸收，RED 9F/25P→GREEN 34P，
@@ -297,6 +297,17 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
 - 历史闭包：pin head `925773a` 三 run success；exp-31 上机完成
   rate=1521.5 Hz 非风暴，vfs_mountroot 双零；风暴归因待 exp-30b
   单变量对照裁决。
+- 选择性残窗修批（2026-12-12 11:51，详见 LOG 同日 11:55 节）：
+  五窗闭合（N14 partial 自锁/N14 fstat-remove 换代/N12 已完成代
+  读故障失败关闭/N12 check-link 窗 flock 持到 link+复查/N14
+  creator-fstat fd 泄漏与空锁遗留），共享 helper
+  _restore_foreign_quarantine 对称落 boot 与 capture。落库契约
+  90 用例全绿，八文件普查 284 passed/406 subtests，回退红七锚
+  在 HEAD 旧字节全红，17415 四场景探针对新字节 6 行零违例，
+  binding 41 项复演 41/41 rc0+篡改负控制恰 1 FAIL rc1。项四
+  （N10/N11 stat/link 故障所有权记录缺失）按 58622 异议明写
+  接受为残窗，binding notes.selective_residual_fix 已登记。
+  boot 01691e95/capture 68580e9b/契约 b1943003/binding 328dc9a8。
 
 ## 下一动作
 
