@@ -205,21 +205,34 @@ def main():
     )
     # atomic creation (storage audit P1-2): exists()+write_text left a race
     # window where two runners could both pass the check; O_CREAT|O_EXCL
-    # makes the check-and-create one syscall
+    # makes the check-and-create one syscall.
+    # initial-ledger race fix batch (17415 probe, independently reproduced
+    # 2026-12-12 09:13 CST): lock creation THROUGH the initial PENDING
+    # ledger write runs inside ONE sidecar flock lifecycle. The initial
+    # write is a real production participant: left naked, it lands inside
+    # a concurrent release's flock-held read-check-to-write section and
+    # the release's ended write then destroys the new generation's ledger
+    # while its lock survives. Holding the same flock here serializes the
+    # two sections either way round.
+    ledger = EV / "device-lock.txt"
+    lfd = _locked_ledger(ledger)
     try:
-        fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-    except FileExistsError:
-        # the foreign lock can vanish between the refusal and the message
-        # read (exists-then-read window, spec item 8 boot side); the
-        # refusal itself must survive as a SystemExit either way
         try:
-            shown = lock.read_text()
-        except FileNotFoundError:
-            shown = "<lock vanished after refusal>"
-        raise SystemExit(".device.lock exists, refusing to run: %s" % shown)
-    with os.fdopen(fd, "w") as f:
-        f.write(lock_text)
-    (EV / "device-lock.txt").write_text(lock_text + "ended=PENDING\n")
+            fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            # the foreign lock can vanish between the refusal and the message
+            # read (exists-then-read window, spec item 8 boot side); the
+            # refusal itself must survive as a SystemExit either way
+            try:
+                shown = lock.read_text()
+            except FileNotFoundError:
+                shown = "<lock vanished after refusal>"
+            raise SystemExit(".device.lock exists, refusing to run: %s" % shown)
+        with os.fdopen(fd, "w") as f:
+            f.write(lock_text)
+        ledger.write_text(lock_text + "ended=PENDING\n")
+    finally:
+        os.close(lfd)
     out("lock created %s" % lock)
 
     boot_sent = False

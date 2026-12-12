@@ -1580,3 +1580,151 @@ def test_boot_abort_ledger_write_window_new_generation_survives(tmp_path, monkey
     assert "pid=9999" in ledger and "ended=2026-12-12T03:20:00Z" in ledger, \
         "abort cleanup overwrote the newer completed ledger in the read-to-write window"
     assert "aborted=pre-boot" not in ledger
+
+
+# ---------------------------------------------------------------------------
+# initial-ledger race fix batch (17415 probe-c9d2cba-initial-ledger-race.py,
+# sha256 619a7a8e..., independently re-run by the main thread 2026-12-12
+# 09:13 CST, 3/3 iterations, round-initial-ledger-20261212-0913):
+#   boot's INITIAL PENDING ledger write (real production participant) ran
+#   outside the sidecar flock discipline. Interleaving: the old capture
+#   removes its own lock and enters its flock-held read-check-to-write
+#   section; the new boot creates its lock with O_EXCL (legal: the canonical
+#   entry is gone) and writes its PENDING ledger NAKED (no flock); the old
+#   capture's ended write then lands and silently destroys the new
+#   generation's ledger while the new lock survives. This is a race between
+#   two REAL protocol participants, not the registered advisory-ignoring
+#   residual.
+# GREEN mechanism: boot's lock creation through its initial PENDING ledger
+#   write runs inside ONE _locked_ledger flock lifecycle, so the initial
+#   write serializes against any release section: either the release closes
+#   the old record first and boot then owns the ledger, or boot's PENDING
+#   lands first and the release's read-check leaves it alone.
+# RED anchors below fail on the landed bytes (c9d2cba) and must pass after
+# the fix: a real-boot worker injected into the capture release window, and
+# a mechanism lock asserting the initial write holds the sidecar flock.
+# ---------------------------------------------------------------------------
+
+def test_capture_release_initial_pending_window_real_boot_survives(tmp_path, monkeypatch):
+    # The newer generation is the REAL boot script (not a model): a worker
+    # thread runs boot.main() against the same sandbox, fired inside the
+    # capture release's read-check-to-write window. On the landed bytes the
+    # boot's naked initial PENDING write completes inside the window and
+    # the capture's ended write destroys it (RED). With the flock-held
+    # creation-to-initial-write section the boot waits for the release to
+    # finish, then owns the ledger (GREEN). join(0.5) keeps RED
+    # deterministic without deadlocking GREEN.
+    cap = _load(CAPTURE, "exp30b_capture_initial_window")
+    rec, lock_text = _capture_lock_env(tmp_path, cap)
+    ledger_path = cap.EV / "device-lock.txt"
+    boot = _load(BOOT, "exp30b_boot_initial_window")
+    # point the real boot script at the SAME sandbox the capture runs in
+    boot.BINDING = tmp_path / "binding.json"
+    boot.WORKTREE = tmp_path
+    boot.TOOLS = tmp_path / "evidence" / "tools"
+    boot.EV = cap.EV
+    boot.OUT = cap.EV / "captures"
+    boot.ALT_LOCK = tmp_path / "alt-device.lock"
+    monkeypatch.setattr(boot, "BASELINE_SRC", EV31 / "captures/candidate-page.bin")
+    import types
+    monkeypatch.setattr(boot, "subprocess", types.SimpleNamespace(
+        Popen=lambda *a, **k: None, DEVNULL=-3))
+    # boot front-gate objects (same synthetic shapes as _boot_device_env;
+    # the sandbox, sentinel fb2 and entry pins are shared with the capture)
+    b = json.loads((tmp_path / "binding.json").read_text())
+    prefix = b["kernel_prefix"]
+    img_blob = b"\x00" * 0xA68 + b"Y35AXNU1" + bytes.fromhex(prefix) + b"\x00" * 64
+    img = tmp_path / "boot3.img"
+    img.write_bytes(img_blob)
+    kernel = tmp_path / "kernel.macho"
+    kernel.write_bytes(b"k")
+    args_blob = b"\x00" * 64 + ARGS_STRING + b"\x00"
+    (tmp_path / "boot-args.bin").write_bytes(args_blob)
+    b["img"] = str(img)
+    b["img_size"] = len(img_blob)
+    b["img_sha"] = hashlib.sha256(img_blob).hexdigest()
+    b["kernel"] = str(kernel)
+    b["kernel_sha"] = hashlib.sha256(b"k").hexdigest()
+    b["boot_args_sha256"] = hashlib.sha256(args_blob).hexdigest()
+    b["boot_args_expected_bytes"] = ARGS_STRING.decode()
+    (tmp_path / "binding.json").write_text(json.dumps(b), encoding="utf-8")
+
+    import os as _os
+    import threading
+    real_write = pathlib.Path.write_text
+    fired = {"done": False}
+    worker = {}
+    errors = []
+    outcomes = []
+
+    def boot_worker():
+        try:
+            boot.main()
+        except SystemExit as exc:
+            # expected: the shared sentinel fb2 refuses device access, so
+            # the real boot aborts pre-send AFTER creating lock + ledger
+            outcomes.append(str(exc))
+        except BaseException as exc:
+            errors.append(exc)
+
+    def raced_write(self, data, *a, **k):
+        if (not fired["done"] and self == ledger_path
+                and data.startswith(lock_text) and "ended=2" in data):
+            fired["done"] = True
+            t = threading.Thread(target=boot_worker, daemon=True)
+            worker["t"] = t
+            t.start()
+            t.join(0.5)
+        return real_write(self, data, *a, **k)
+
+    monkeypatch.setattr(pathlib.Path, "write_text", raced_write)
+    with pytest.raises(SystemExit, match="sentinel"):
+        cap.main()
+    assert fired["done"], "injection never fired; test proves nothing"
+    worker["t"].join(5)
+    assert not worker["t"].is_alive(), "real boot worker never completed"
+    assert not errors, "real boot worker faulted: %r" % (errors,)
+    assert outcomes and "sentinel" in outcomes[0], \
+        "real boot must reach the sentinel device step, got %r" % (outcomes,)
+    ledger = ledger_path.read_text(encoding="utf-8")
+    assert "pid=4242" not in ledger and "pid=%d" % _os.getpid() in ledger, \
+        "old capture's ended write destroyed the real new boot's ledger: %r" % ledger
+    assert "aborted=pre-boot" in ledger, \
+        "the real boot's own abort cleanup must own the final ledger record"
+
+
+def test_boot_initial_ledger_write_holds_sidecar_flock(tmp_path, monkeypatch):
+    # mechanism anchor: while boot writes its INITIAL PENDING ledger record
+    # it must already hold the exclusive sidecar flock (the same discipline
+    # every release section uses). On the landed bytes the write is naked
+    # and a non-blocking flock attempt from another fd succeeds (RED).
+    mod = _load(BOOT, "exp30b_boot_initial_flock")
+    _boot_device_env(tmp_path, mod, monkeypatch)
+    ledger_path = mod.EV / "device-lock.txt"
+    import fcntl
+    import os as _os
+    real_write = pathlib.Path.write_text
+    probe = {"fired": False, "held": False}
+
+    def checked_write(self, data, *a, **k):
+        if (not probe["fired"] and self == ledger_path
+                and data.endswith("ended=PENDING\n")):
+            probe["fired"] = True
+            fd = _os.open(str(ledger_path) + ".lock",
+                          _os.O_CREAT | _os.O_RDWR, 0o644)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                probe["held"] = True
+            else:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                _os.close(fd)
+        return real_write(self, data, *a, **k)
+
+    monkeypatch.setattr(pathlib.Path, "write_text", checked_write)
+    with pytest.raises(RuntimeError, match="post-send"):
+        mod.main()
+    assert probe["fired"], "initial PENDING write never observed; test proves nothing"
+    assert probe["held"], \
+        "boot's initial PENDING ledger write ran outside the sidecar flock discipline"
