@@ -67,6 +67,8 @@ def verify_bound(b):
         raise SystemExit("binding experiment_id %r != %r" % (b["experiment_id"], EXP))
     if b.get("bound") is not True:
         raise SystemExit("binding not BOUND (CI evidence missing); refusing to run")
+    if b.get("device_run_allowed") is not True:
+        raise SystemExit("device_run_allowed not lifted; refusing to run")
 
 
 def verify_external_tools(root, b):
@@ -132,6 +134,8 @@ def verify_boot_args(unpacked_dir, b):
         raise SystemExit("boot-args.bin sha %s != %s; refusing to boot" % (actual, want_sha))
     if not isinstance(want_bytes, str):
         raise SystemExit("boot_args_expected_bytes must be a string; refusing to boot")
+    if "\x00" in want_bytes:
+        raise SystemExit("boot_args_expected_bytes contains embedded NUL; refusing to boot")
     # NUL-delimited C-string anchoring: a loose substring would accept a
     # cpus=12 superstring or a trailing second cpus=2 assignment (audit 3)
     expected = b"\x00" + want_bytes.encode("utf-8") + b"\x00"

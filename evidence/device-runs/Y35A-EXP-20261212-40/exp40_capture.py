@@ -52,6 +52,8 @@ def verify_bound(b):
         raise SystemExit("binding experiment_id %r != %r" % (b["experiment_id"], EXP))
     if b.get("bound") is not True:
         raise SystemExit("binding not BOUND (CI evidence missing); refusing to run")
+    if b.get("device_run_allowed") is not True:
+        raise SystemExit("device_run_allowed not lifted; refusing to run")
 
 
 def verify_external_tools(root, b):
@@ -306,6 +308,13 @@ def main():
             cand_path = OUT / "candidate-page.bin"
             tag, data, infos, size = fb2.get_staged(d, str(cand_path), 180000)
             out("attempt %d upload -> %s %r size=%d" % (attempt, tag.decode(), infos, size))
+            # exp40 contract addition over the mother (OKAY gate): a
+            # non-OKAY terminal tag on a full-size residual page must
+            # take the retry path, never the success announcement
+            if tag != b"OKAY":
+                out("capture rejected: tag=%r size=%d, retrying" % (tag, size))
+                time.sleep(10)
+                continue
             if size == 69632:
                 raw = cand_path.read_bytes()
                 digest = hashlib.sha256(raw).hexdigest()

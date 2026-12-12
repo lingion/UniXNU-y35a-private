@@ -29,10 +29,11 @@ each has its own dedicated lock below:
 
 The capture retry block is NOT byte-equal to the mother: exp40 inserts
 the prefix gate between the prefix extraction and the success
-announcement. The invariant locked here is exact: removing that one
-inserted hunk from the exp40 block must reproduce the 30b mother block
-byte-for-byte (and the mother block is itself locked byte-equal to the
-exp-31 template). See README for the registered diff.
+announcement, and (four-gap hardening batch) the OKAY gate before the
+size judgment. The invariant locked here is exact: removing those two
+registered hunks from the exp40 block must reproduce the 30b mother
+block byte-for-byte (and the mother block is itself locked byte-equal
+to the exp-31 template). See README for the registered diff.
 
 RED-first: before the derived scripts exist in the repository these
 locks fail on the missing files. Device protocol constants (G0
@@ -75,11 +76,13 @@ MOTHER_BOOT_SHA = ("36579e88d73ac73bc7d3ceb3454c564377ba33ca"
                    "6d2ea3f5c4109a3a28df4e87")
 MOTHER_CAPTURE_SHA = ("fcd53c075cd0a7277cd756912198250c2f67862"
                       "e49bffec8184ceaff98ab1f11")
-# exp40 verified entry-draft identities (judgment anchors, fresh measured)
-DRAFT_BOOT_SHA = ("546548f3e821cc7b6480796eb053c7e049a503c"
-                  "6d7a75db2cd94cfc4bd893f6b")
-DRAFT_CAPTURE_SHA = ("3940394841067373d7b2ba50f4770ddd975b227"
-                     "a4830e9c4e972175f75baa0c0")
+# exp40 verified entry identities (judgment anchors, fresh measured;
+# four-gap hardening batch 2026-12-13 re-pinned from the entry drafts
+# 546548f3/39403948 to the dra+NUL+OKAY patched bytes)
+DRAFT_BOOT_SHA = ("9f7fff0328128426622880883005dc2b55ba3de6"
+                  "370054162933fa952a103e0a")
+DRAFT_CAPTURE_SHA = ("962867ada6f84da3bf9d27fb49ef9ae7f35e148"
+                     "7681a81243b2226ee48c77b8a")
 PREFIX40 = "6e4dc340cd2e8f48"
 FORBIDDEN_PREFIX = "9d63edf8680cdc46"  # 30B value, forbidden-registration use only
 FB2_SHA = "f7aa30e969cd32eefbc14e071a46643155134a8cb6928a422e597ff485a0c16d"
@@ -285,9 +288,14 @@ def test_binding_package_values_pinned():
     # bound=false with registered blockers; after the READY closure the
     # same invariant keeps a future blocker re-registration honest.
     assert b["bound"] == (len(b["bound_blockers"]) == 0)
-    # offline draft discipline: no device run may be authorized from this
-    # binding state (exp40 key; the mother had no such key)
-    assert b["device_run_allowed"] is False or b["bound"] is True
+    # offline draft discipline (four-gap batch, conjunction semantics):
+    # BOUND requires an explicit device_run_allowed=True before any run is
+    # authorized; UNBOUND requires device_run_allowed=False. The former
+    # disjunction let bound=True with dra=False (or the key absent) pass.
+    if b["bound"] is True:
+        assert b.get("device_run_allowed") is True
+    else:
+        assert b.get("device_run_allowed") is False
 
 
 def test_binding_doc_pins_equal_head_blobs():
@@ -372,6 +380,7 @@ def test_boot_main_wrong_img_sha_refuses_before_device_access(tmp_path):
     mod = _load(BOOT, "exp40_boot_main_wrongimg")
     b = dict(_binding())
     b["bound"] = True
+    b["device_run_allowed"] = True
     img_blob = b"\x00" * 128
     img = tmp_path / "boot3.img"
     img.write_bytes(img_blob)
@@ -517,6 +526,7 @@ def test_bound_false_refuses_before_any_device_access():
         mod.verify_bound(b0)
     b2 = dict(b)
     b2["bound"] = True
+    b2["device_run_allowed"] = True
     mod.verify_bound(b2)  # positive control
 
 
@@ -537,9 +547,11 @@ def test_capture_has_same_bound_gate_as_boot():
         mod.verify_bound(b0)
     b2 = dict(b)
     b2["bound"] = True
+    b2["device_run_allowed"] = True
     mod.verify_bound(b2)  # positive control
     b3 = dict(b)
     b3["bound"] = True
+    b3["device_run_allowed"] = True
     b3["experiment_id"] = "Y35A-EXP-OTHER"
     with pytest.raises(SystemExit, match="experiment_id"):
         mod.verify_bound(b3)
@@ -621,6 +633,7 @@ def test_boot_main_null_image_refuses_before_device_access(tmp_path):
     mod = _load(BOOT, "exp40_boot_main_nullimg")
     b = dict(_binding())
     b["bound"] = True
+    b["device_run_allowed"] = True
     # explicit null control after the real-value backfill (real pins locked
     # by test_binding_package_values_pinned): the gate must refuse null img
     b["img"] = None
@@ -637,6 +650,7 @@ def test_boot_main_boot_args_gate_runs_before_device_access(tmp_path):
     mod = _load(BOOT, "exp40_boot_main_argsorder")
     b = dict(_binding())
     b["bound"] = True
+    b["device_run_allowed"] = True
     img_blob = b"\x00" * 128
     img = tmp_path / "boot3.img"
     img.write_bytes(img_blob)
@@ -676,6 +690,7 @@ def test_capture_main_missing_lock_refuses_before_device_access(tmp_path):
     mod = _load(CAPTURE, "exp40_capture_main_nolock")
     b = dict(_binding())
     b["bound"] = True
+    b["device_run_allowed"] = True
     rec = _sandbox(tmp_path, mod, b)
     mod.open_with_retry = lambda fb2, timeout_s=180: fb2.open_dev()
     assert not (tmp_path / ".device.lock").exists()
@@ -688,6 +703,7 @@ def test_capture_main_with_lock_reaches_device_step(tmp_path):
     mod = _load(CAPTURE, "exp40_capture_main_lockok")
     b = dict(_binding())
     b["bound"] = True
+    b["device_run_allowed"] = True
     rec = _sandbox(tmp_path, mod, b)
     # real boot lock format + PENDING ledger: the admission gate checks
     # run==EXP and the boot trace, a bare run=test line is not a valid lock
@@ -751,6 +767,7 @@ def test_boot_relative_image_path_refuses(tmp_path):
     mod = _load(BOOT, "exp40_boot_relimg")
     b = dict(_binding())
     b["bound"] = True
+    b["device_run_allowed"] = True
     b["img"] = "relative/boot3.img"
     b["kernel"] = "relative/kernel.macho"
     rec = _sandbox(tmp_path, mod, b)
@@ -803,14 +820,32 @@ def test_mother_capture_retry_block_byte_equal_to_exp31_template():
     assert _retry_block(mtext) == _retry_block(ttext)
 
 
-def test_capture_retry_block_equals_mother_plus_prefix_gate():
+# four-gap hardening batch: the OKAY gate is the second registered pure
+# insertion inside the retry block (a non-OKAY terminal tag on a full-size
+# residual page takes the retry path, never the success announcement).
+OKAY_GATE_HUNK = (
+    '            # exp40 contract addition over the mother (OKAY gate): a\n'
+    '            # non-OKAY terminal tag on a full-size residual page must\n'
+    '            # take the retry path, never the success announcement\n'
+    '            if tag != b"OKAY":\n'
+    '                out("capture rejected: tag=%r size=%d, retrying" % (tag, size))\n'
+    '                time.sleep(10)\n'
+    '                continue\n'
+)
+
+
+def test_capture_retry_block_equals_mother_plus_registered_hunks():
     cblock = _retry_block(CAPTURE.read_text(encoding="utf-8"))
     mblock = _retry_block((EV30B / "exp30b_capture.py").read_text(
         encoding="utf-8"))
     assert cblock.count(PREFIX_GATE_HUNK) == 1, \
         "the registered prefix-gate hunk must appear exactly once"
-    assert cblock.replace(PREFIX_GATE_HUNK, "", 1) == mblock, \
-        "retry block drifted beyond the single registered prefix-gate hunk"
+    assert cblock.count(OKAY_GATE_HUNK) == 1, \
+        "the registered OKAY-gate hunk must appear exactly once"
+    stripped = cblock.replace(OKAY_GATE_HUNK, "", 1).replace(
+        PREFIX_GATE_HUNK, "", 1)
+    assert stripped == mblock, \
+        "retry block drifted beyond the two registered gate hunks"
 
 
 # ---------------------------------------------------------------------------
@@ -821,7 +856,7 @@ def test_capture_retry_block_equals_mother_plus_prefix_gate():
 # refusal. Three assertions, one contract.
 # ---------------------------------------------------------------------------
 
-def _capture_page_env(tmp_path, mod, page_prefix):
+def _capture_page_env(tmp_path, mod, page_prefix, tag="OKAY", size=69632):
     """BOUND, lock-admitted sandbox whose fb2 file body stages a full
     69632-byte candidate page carrying the given 8-byte prefix at
     0x10008. The fake lives as the evidence/tools/fb2.py FILE ITSELF with
@@ -831,18 +866,23 @@ def _capture_page_env(tmp_path, mod, page_prefix):
     """
     b = dict(_binding())
     b["bound"] = True
+    b["device_run_allowed"] = True
     rec, lock_text = _capture_lock_env(tmp_path, mod)
+    # four-gap batch: tag/size parameterized (defaults = the original
+    # OKAY full-size page); a short page carries no prefix slot at all
+    prefix_line = ("    raw[0x10008:0x10010] = bytes.fromhex(%r)\n" % page_prefix
+                   if size >= 0x10010 else "")
     fake = (
         "import pathlib\n"
         "def open_dev(*a, **k): return object()\n"
         "def cmd(d, payload, timeout=5000): return b'OKAY', b'staged', ''\n"
         "def get_staged(d, path, timeout=0):\n"
-        "    raw = bytearray(69632)\n"
-        "    raw[0:8] = b'Y35ACIN2'\n"
-        "    raw[0x10008:0x10010] = bytes.fromhex(%r)\n"
+        "    raw = bytearray(%d)\n"
+        "    raw[0:8] = b'Y35ACIN2'\n" % size
+        + prefix_line +
         "    pathlib.Path(path).write_bytes(bytes(raw))\n"
-        "    return b'OKAY', b'', '', 69632\n"
-    ) % page_prefix
+        "    return b'%s', b'', '', %d\n" % (tag, size)
+    )
     fake_path = tmp_path / "evidence" / "tools" / "fb2.py"
     fake_path.write_text(fake, encoding="utf-8")
     bpath = tmp_path / "binding.json"
@@ -988,6 +1028,7 @@ def _boot_device_env(tmp_path, mod, monkeypatch, boot_raises=True):
     """
     b = dict(_binding())
     b["bound"] = True
+    b["device_run_allowed"] = True
     rec = _sandbox(tmp_path, mod, b)
     b = json.loads((tmp_path / "binding.json").read_text())
     prefix = b["kernel_prefix"]
@@ -1100,6 +1141,7 @@ def test_capture_foreign_generation_lock_survives(tmp_path):
     mod = _load(CAPTURE, "exp40_capture_foreigngen")
     b = dict(_binding())
     b["bound"] = True
+    b["device_run_allowed"] = True
     _sandbox(tmp_path, mod, b)
     lock = tmp_path / ".device.lock"
     lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
@@ -1125,6 +1167,7 @@ def test_capture_own_generation_lock_removed(tmp_path):
     mod = _load(CAPTURE, "exp40_capture_owngen")
     b = dict(_binding())
     b["bound"] = True
+    b["device_run_allowed"] = True
     _sandbox(tmp_path, mod, b)
     lock = tmp_path / ".device.lock"
     lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
@@ -1179,6 +1222,7 @@ def test_entry_scripts_tamper_refuses_before_device_access(tmp_path):
     mod = _load(BOOT, "exp40_boot_entry_tamper")
     b = dict(_binding())
     b["bound"] = True
+    b["device_run_allowed"] = True
     rec = _sandbox(tmp_path, mod, b)
     # _sandbox copies the real entry scripts with re-pinned hashes; flip
     # one byte of the boot copy and the gate must refuse before device use
@@ -1205,6 +1249,7 @@ def _capture_lock_env(tmp_path, mod, lock_text=None):
     """
     b = dict(_binding())
     b["bound"] = True
+    b["device_run_allowed"] = True
     rec = _sandbox(tmp_path, mod, b)
     if lock_text is None:
         lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
@@ -3086,3 +3131,213 @@ def test_boot_abort_completion_during_link_not_resurrected(tmp_path, monkeypatch
     assert any("pid=8888" in p.read_text(encoding="utf-8") for p in kept), (
         "quarantine must hold the foreign generation's text")
     assert rec.exists(), "the boot device step must have been reached once"
+
+
+# ---------------------------------------------------------------------------
+# four-gap hardening batch (2026-12-13, object N adjudication): three pure
+# insertions over the landed entries, registered as hunks:
+#   DRA_GATE_HUNK  both entries, verify_bound after the bound judgment
+#   NUL_GATE_HUNK  boot verify_boot_args after the isinstance judgment
+#   OKAY_GATE_HUNK capture retry block before the size judgment
+# The 30b mother carries the same gaps and stays frozen (registered, not
+# modified); the exp40 derivation fixes its own copies only. RED-first:
+# before the hunks land, the dra refusal legs raise nothing, the NUL leg
+# accepts the polluted declaration, and the FAIL/DATA tag legs accept the
+# full-size residual page and announce the candidate digest.
+# ---------------------------------------------------------------------------
+
+DRA_GATE_HUNK = (
+    '    if b.get("device_run_allowed") is not True:\n'
+    '        raise SystemExit("device_run_allowed not lifted; refusing to run")\n'
+)
+NUL_GATE_HUNK = (
+    '    if "\\x00" in want_bytes:\n'
+    '        raise SystemExit("boot_args_expected_bytes contains embedded NUL; refusing to boot")\n'
+)
+
+
+def test_dra_gate_registered_once_per_entry():
+    for path in (BOOT, CAPTURE):
+        text = path.read_text(encoding="utf-8")
+        assert text.count(DRA_GATE_HUNK) == 1, path
+        assert text.index(DRA_GATE_HUNK) > text.index("binding not BOUND"), \
+            "the bound gate must precede the device_run_allowed gate"
+
+
+def test_nul_gate_registered_once_in_boot():
+    text = BOOT.read_text(encoding="utf-8")
+    assert text.count(NUL_GATE_HUNK) == 1
+    assert text.index(NUL_GATE_HUNK) > text.index(
+        "boot_args_expected_bytes must be a string")
+
+
+@pytest.mark.parametrize("path", [BOOT, CAPTURE], ids=["boot", "capture"])
+@pytest.mark.parametrize("leg", ["r1_false", "r2_absent"])
+def test_dra_gate_refuses_bound_true(path, leg):
+    # R1: BOUND but the run authorization was never lifted; R2: the key is
+    # absent entirely (get returns None). Both must refuse before any
+    # device access; before the fix verify_bound accepted both (RED legs).
+    mod = _load(path, "exp40_dra_" + leg)
+    b = dict(_binding())
+    b["bound"] = True
+    if leg == "r1_false":
+        b["device_run_allowed"] = False
+    else:
+        b.pop("device_run_allowed", None)
+    with pytest.raises(SystemExit, match="device_run_allowed"):
+        mod.verify_bound(b)
+
+
+def test_boot_args_embedded_nul_refuses(tmp_path):
+    # a polluted declared string carrying an embedded NUL must refuse even
+    # when the file hash pin is honestly recomputed over the matching blob
+    # (the sha gate cannot see C-string semantics; before the fix this
+    # exact construction was ACCEPTED, the RED leg of this lock)
+    mod = _load(BOOT, "exp40_boot_nul")
+    want = ARGS_STRING.decode() + "\x00cpus=2"
+    blob = b"\x00" * 64 + want.encode("utf-8") + b"\x00"
+    (tmp_path / "boot-args.bin").write_bytes(blob)
+    b = dict(_binding())
+    b["boot_args_sha256"] = hashlib.sha256(blob).hexdigest()
+    b["boot_args_expected_bytes"] = want
+    with pytest.raises(SystemExit, match="embedded NUL"):
+        mod.verify_boot_args(tmp_path, b)
+
+
+@pytest.mark.parametrize("tag", ["FAIL", "DATA"])
+def test_capture_non_okay_tag_full_page_refuses(tmp_path, monkeypatch, tag):
+    # a full-size 69632-byte page with the CORRECT prefix but a non-OKAY
+    # terminal tag is a residual/corrupt upload: it must take the retry
+    # path (3 attempts, 10 s spacing) and refuse, never announce the
+    # candidate digest. Before the fix the size-only judgment accepted it
+    # and announced (the RED leg of this lock).
+    mod = _load(CAPTURE, "exp40_capture_tag_" + tag)
+    rec, lock_text = _capture_page_env(tmp_path, mod, PREFIX40, tag=tag)
+    monkeypatch.setattr(mod.time, "sleep", lambda s: None)
+    with pytest.raises(SystemExit, match="no valid capture after 3 attempts"):
+        mod.main()
+    tr = (mod.EV / "exp40-capture-transcript.txt").read_text(encoding="utf-8")
+    assert tr.count("capture rejected: tag=b'%s'" % tag) == 3
+    assert "candidate sha256=" not in tr
+    assert not (tmp_path / ".device.lock").exists(), \
+        "finally must release this generation even on tag refusal"
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert ledger.startswith(lock_text) and "ended=2" in ledger
+
+
+def test_capture_okay_short_page_keeps_existing_retry(tmp_path, monkeypatch):
+    # boundary regression: OKAY tag but size != 69632 keeps the mother's
+    # existing retry path unchanged (the OKAY gate must not swallow it)
+    mod = _load(CAPTURE, "exp40_capture_short")
+    rec, lock_text = _capture_page_env(tmp_path, mod, PREFIX40, size=100)
+    monkeypatch.setattr(mod.time, "sleep", lambda s: None)
+    with pytest.raises(SystemExit, match="no valid capture after 3 attempts"):
+        mod.main()
+    tr = (mod.EV / "exp40-capture-transcript.txt").read_text(encoding="utf-8")
+    assert tr.count("size 100 != 69632, retrying") == 3
+    assert "capture rejected: tag=" not in tr
+    assert "candidate sha256=" not in tr
+
+
+def _boot_g0_env(tmp_path, mod, monkeypatch, overrides):
+    """_boot_device_env plus a parameterized getvar table and a command
+    trace: each cmd payload is appended to device-access.log so a refusal
+    test can prove the boot request was never sent."""
+    rec = _boot_device_env(tmp_path, mod, monkeypatch)
+    fake_path = tmp_path / "evidence" / "tools" / "fb2.py"
+    text = fake_path.read_text(encoding="utf-8")
+    for key, value in overrides.items():
+        old = ("b'%s': b'%s'" % (key, G0_GOOD_TABLE[key])).encode().decode()
+        assert text.count(old) == 1, key
+        text = text.replace(old, "b'%s': b'%s'" % (key, value), 1)
+    marker = "def cmd(d, payload, timeout=5000):\n"
+    assert text.count(marker) == 1
+    text = text.replace(
+        marker,
+        marker + "    with REC.open('a') as f: f.write('cmd %r\\n' % (payload,))\n",
+        1)
+    fake_path.write_text(text, encoding="utf-8")
+    b = json.loads((tmp_path / "binding.json").read_text())
+    b["external_tools"]["fb2.py"]["sha256"] = hashlib.sha256(
+        fake_path.read_bytes()).hexdigest()
+    (tmp_path / "binding.json").write_text(json.dumps(b), encoding="utf-8")
+    import sys
+    sys.modules.pop("fb2", None)
+    return rec
+
+
+G0_GOOD_TABLE = {
+    "getvar:product": "lk2nd-msm8916", "getvar:version": "0.5",
+    "getvar:unlocked": "yes", "getvar:secure": "no",
+    "getvar:serialno": "efff9d92", "getvar:max-download-size": "0x4000000",
+}
+# wrong-value refusal matrix: symptom substring + the guard mutation that
+# kills it (A = expected-table judgment lines, B = max-download-size branch)
+G0_WRONG_CASES = {
+    "unlocked_no": ({"getvar:unlocked": "no"}, "getvar:unlocked", "A"),
+    "secure_yes": ({"getvar:secure": "yes"}, "getvar:secure", "A"),
+    # the synthetic env image is 2744 B, so the insufficient budget is
+    # 0x100 (256); the plan's 0x1000 was sized against the real 56 MB img
+    "maxdl_small": ({"getvar:max-download-size": "0x100"},
+                    "max-download-size", "B"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(G0_WRONG_CASES))
+def test_boot_g0_wrong_getvar_refuses_before_boot(tmp_path, monkeypatch, case):
+    overrides, symptom, _ = G0_WRONG_CASES[case]
+    mod = _load(BOOT, "exp40_boot_g0_" + case)
+    rec = _boot_g0_env(tmp_path, mod, monkeypatch, overrides)
+    with pytest.raises(SystemExit, match=symptom):
+        mod.main()
+    assert "cmd b'boot'" not in rec.read_text(), \
+        "boot request sent despite a wrong G0 value"
+
+
+def test_boot_g0_correct_values_reach_boot(tmp_path, monkeypatch):
+    # env positive control: the refusal legs above must be symptom-based,
+    # never environment errors; the good table reaches the boot request
+    mod = _load(BOOT, "exp40_boot_g0_positive")
+    rec = _boot_g0_env(tmp_path, mod, monkeypatch, {})
+    with pytest.raises(RuntimeError, match="post-send"):
+        mod.main()
+    assert "cmd b'boot'" in rec.read_text()
+
+
+# registered G0 guard hunks (red-leg mutation anchors, measured from the
+# landed bytes): removing guard A must let unlocked=no / secure=yes reach
+# the boot request while guard B still refuses the small budget; removing
+# guard B is the mirror image. Two independent mutation points, three
+# cases, each guard killed only by its own mutation.
+G0_GUARD_A_HUNK = (
+    '            if name in expected and data != expected[name]:\n'
+    '                raise SystemExit("getvar:%s=%r != %r" % (name, data, expected[name]))\n'
+)
+G0_GUARD_B_HUNK = (
+    '            if name == "max-download-size" and int(data.decode(), 0) < len(blob):\n'
+    '                raise SystemExit("max-download-size %r < %d" % (data, len(blob)))\n'
+)
+
+
+@pytest.mark.parametrize("guard", ["A", "B"])
+@pytest.mark.parametrize("case", sorted(G0_WRONG_CASES))
+def test_boot_g0_guard_mutation_matrix(tmp_path, monkeypatch, guard, case):
+    overrides, symptom, killer = G0_WRONG_CASES[case]
+    text = BOOT.read_text(encoding="utf-8")
+    hunk = G0_GUARD_A_HUNK if guard == "A" else G0_GUARD_B_HUNK
+    assert text.count(hunk) == 1, "guard hunk must be registered exactly once"
+    mutant = tmp_path / ("boot_mut" + guard + ".py")
+    mutant.write_text(text.replace(hunk, "", 1), encoding="utf-8")
+    mod = _load(mutant, "exp40_boot_g0_mut" + guard + "_" + case)
+    rec = _boot_g0_env(tmp_path, mod, monkeypatch, overrides)
+    if guard == killer:
+        # this mutation removed the guard for this case: the wrong value
+        # is accepted and the run reaches the post-send failure
+        with pytest.raises(RuntimeError, match="post-send"):
+            mod.main()
+        assert "cmd b'boot'" in rec.read_text()
+    else:
+        # the other guard is intact: refusal survives the unrelated mutation
+        with pytest.raises(SystemExit, match=symptom):
+            mod.main()
+        assert "cmd b'boot'" not in rec.read_text()
