@@ -210,11 +210,15 @@ def test_ci_blockers_retired_others_stay():
     # exp40_boot/capture derived from the 30b template pins, hashes
     # backfilled into entry_scripts; the retired wording must not reappear
     assert "入口脚本未派生" not in joined
+    # G5 landing batch (2026-12-13) retired the LINKED-GATE blocker:
+    # formal Actions run 49020933297 rc0 on head fefb9ee, success artifact
+    # digest/SHA256SUMS/stripped three-way verified, closure evidence in
+    # notes.linked_gate_closure; the retired wording must not reappear
+    assert "LINKED-GATE" not in joined
     # gates that have NOT run must keep their blockers registered
     assert "run-plan" in joined
-    assert "LINKED-GATE" in joined
     assert "READY" in joined
-    assert len(b["bound_blockers"]) == 3
+    assert len(b["bound_blockers"]) == 2
 
 
 def test_decode_command_template_prefix_backfilled():
