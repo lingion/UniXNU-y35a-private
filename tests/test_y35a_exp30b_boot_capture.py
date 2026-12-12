@@ -2094,7 +2094,8 @@ def test_boot_initial_ledger_failure_same_text_foreign_inode_survives(tmp_path, 
     lock = tmp_path / ".device.lock"
     ledger_path = mod.EV / "device-lock.txt"
     real_write = pathlib.Path.write_text
-    state = {"fired": False, "replaced": False}
+    state = {"fired": False, "replaced": False,
+             "foreign_stat": None, "foreign_bytes": None}
 
     def failing_write(self, data, *a, **k):
         if (self == ledger_path and data.endswith("ended=PENDING\n")
@@ -2104,6 +2105,8 @@ def test_boot_initial_ledger_failure_same_text_foreign_inode_survives(tmp_path, 
             # a brand-new file object under the canonical name
             foreign = tmp_path / "foreign-same-text.lock"
             foreign.write_text(data[:-len("ended=PENDING\n")], encoding="utf-8")
+            state["foreign_stat"] = foreign.stat()
+            state["foreign_bytes"] = foreign.read_bytes()
             os.replace(str(foreign), str(lock))
             state["replaced"] = True
             raise OSError("injected initial ledger write failure")
@@ -2116,6 +2119,14 @@ def test_boot_initial_ledger_failure_same_text_foreign_inode_survives(tmp_path, 
         "injection never fired; test proves nothing"
     assert lock.exists(), \
         "rollback removed a same-text foreign inode we never created"
+    st = lock.stat()
+    assert (st.st_ino, st.st_dev) == (state["foreign_stat"].st_ino,
+                                      state["foreign_stat"].st_dev), (
+        "canonical path no longer holds the exact foreign inode/dev "
+        "(existence alone would also pass for a re-created copy)")
+    assert lock.read_bytes() == state["foreign_bytes"], (
+        "same-text foreign lock bytes were altered by the cleanup "
+        "(inode survival alone would also pass for truncated content)")
 
 
 # ---------------------------------------------------------------------------
@@ -2258,6 +2269,7 @@ def test_boot_initial_failure_fstat_remove_swap_foreign_survives(tmp_path, monke
     foreign = tmp_path / "foreign.lock"
     foreign_bytes = b"exp=foreign pid=999999 boot_utc=frozen\n"
     foreign.write_bytes(foreign_bytes)
+    foreign_stat = foreign.stat()
     real_write = pathlib.Path.write_text
     real_fstat = _os.fstat
     state = {"write_failed": False, "swap_fired": False}
@@ -2285,6 +2297,10 @@ def test_boot_initial_failure_fstat_remove_swap_foreign_survives(tmp_path, monke
     assert lock.exists() and lock.read_bytes() == foreign_bytes, (
         "cleanup deleted a foreign inode swapped in between the identity "
         "fstat and the removal (check-then-remove race)")
+    st = lock.stat()
+    assert (st.st_ino, st.st_dev) == (foreign_stat.st_ino, foreign_stat.st_dev), (
+        "canonical path no longer holds the exact foreign inode/dev "
+        "(existence alone would also pass for a re-created copy)")
 
 
 def test_capture_release_completed_foreign_read_fault_not_resurrected(tmp_path, monkeypatch):
@@ -2333,9 +2349,11 @@ def test_capture_release_completed_foreign_read_fault_not_resurrected(tmp_path, 
         "foreign-copy read fault defaulted to restore: a COMPLETED foreign "
         "generation was resurrected as a live canonical lock")
     kept = [p for p in tmp_path.iterdir()
-            if p.name.startswith(".device.lock.release-")
-            and p.read_text(encoding="utf-8") == foreign]
+            if p.name.startswith(".device.lock.release-")]
     assert kept, "the unreadable foreign copy must be preserved in quarantine"
+    assert any(p.read_bytes() == foreign.encode("utf-8") for p in kept), (
+        "quarantine must hold a copy byte-equal to the foreign generation "
+        "(existence alone would also pass for an empty or truncated copy)")
 
 
 def test_capture_release_completion_after_check_not_resurrected(tmp_path, monkeypatch):
@@ -2388,9 +2406,11 @@ def test_capture_release_completion_after_check_not_resurrected(tmp_path, monkey
         "generation completed between read-check and link was still "
         "restored: stale liveness decision resurrected a completed lock")
     kept = [p for p in tmp_path.iterdir()
-            if p.name.startswith(".device.lock.release-")
-            and p.read_text(encoding="utf-8") == foreign]
+            if p.name.startswith(".device.lock.release-")]
     assert kept, "the completed foreign copy must be preserved in quarantine"
+    assert any(p.read_bytes() == foreign.encode("utf-8") for p in kept), (
+        "quarantine must hold a copy byte-equal to the foreign generation "
+        "(existence alone would also pass for an empty or truncated copy)")
 
 
 def test_capture_release_restore_link_holds_sidecar_flock(tmp_path, monkeypatch):
