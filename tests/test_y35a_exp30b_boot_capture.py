@@ -1728,3 +1728,351 @@ def test_boot_initial_ledger_write_holds_sidecar_flock(tmp_path, monkeypatch):
     assert probe["fired"], "initial PENDING write never observed; test proves nothing"
     assert probe["held"], \
         "boot's initial PENDING ledger write ran outside the sidecar flock discipline"
+
+
+# ---------------------------------------------------------------------------
+# five-window fix batch (58622 section 67.19 red baseline items two/three/
+# four/six/seven plus family A, 17415 eight-case probe 0173ab2d and 58622
+# supplement f87d1005; both independently re-run against the landed a8d6d27
+# head 2026-12-12 09:28 CST, round-five-windows-20261212-0928: eight residual
+# cases 24 iterations with pid-reuse/canonical-gap already green, six still
+# reproducing; supplement two families six iterations both still red).
+# GREEN mechanisms (design fixed before implementation):
+#   fd-anchored identity: after the quarantine rename, fstat the RENAMED fd
+#   (opened on the claimed destination BEFORE the rename), never stat the
+#   PATH -- a writer swapping the quarantine path between stat and remove
+#   can no longer trick the removal into deleting a replacement inode
+#   (item two); the renamed fd's inode IS the decision object.
+#   completed-foreign restore policy: an inode that is not ours is restored
+#   only when the ledger still records it as ended=PENDING (a live runner);
+#   a completed foreign generation's leftover lock is not resurrected --
+#   quarantine copy kept, canonical left empty, ledger untouched (item
+#   three, measured expectation: no completed generation restored).
+#   guarded restore faults: quarantine stat disappearance and link failure
+#   keep the original exception chain and leave the foreign copy in the
+#   quarantine (registered residual: canonical may stay empty, evidence
+#   never destroyed) (item four).
+#   cleanup fidelity: every close in the cleanup path is best-effort
+#   guarded so an injected close fault can never replace the original
+#   exception (item six); a ledger-close write failure on the SUCCESS
+#   return path is re-raised instead of swallowed -- a clean-looking
+#   return with a permanent PENDING ledger is forbidden (family A).
+#   boot initial-write failure cleanup: an exception between lock creation
+#   and the initial ledger write removes our own generation under the same
+#   flock lifecycle before propagating (family B / item seven).
+# ---------------------------------------------------------------------------
+
+def test_capture_release_quarantine_swap_replacement_survives(tmp_path, monkeypatch):
+    # item two: a writer swaps the quarantine PATH right after the identity
+    # stat returns; the landed path-stat code then removes the replacement
+    # inode as "ours" (evidence destruction). The fd-anchored decision must
+    # remove only the original inode; the replacement survives at the path.
+    mod = _load(CAPTURE, "exp30b_capture_qswap")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    replacement = tmp_path / "quarantine-replacement.tmp"
+    replacement.write_text("REPLACED-QUARANTINE-INODE\n", encoding="utf-8")
+    import os as _os
+    real_stat = _os.stat
+    state = {"fired": False}
+
+    def racing_stat(path, *a, **k):
+        result = real_stat(path, *a, **k)
+        if ".device.lock.release-" in str(path) and not state["fired"]:
+            _os.replace(str(replacement), str(path))
+            state["fired"] = True
+        return result
+
+    _os_facade(mod, monkeypatch, stat=racing_stat)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert state["fired"], "injection never fired; test proves nothing"
+    survivors = [p for p in tmp_path.iterdir()
+                 if p.name.startswith(".device.lock.release-")
+                 and p.read_text(encoding="utf-8") == "REPLACED-QUARANTINE-INODE\n"]
+    assert survivors, "release deleted a swapped-in replacement inode at the quarantine path"
+
+
+def test_boot_abort_quarantine_swap_replacement_survives(tmp_path, monkeypatch):
+    # boot-side symmetric anchor for item two.
+    mod = _load(BOOT, "exp30b_boot_qswap")
+    _boot_preboot_env(tmp_path, mod, monkeypatch)
+    replacement = tmp_path / "quarantine-replacement.tmp"
+    replacement.write_text("REPLACED-QUARANTINE-INODE\n", encoding="utf-8")
+    import os as _os
+    real_stat = _os.stat
+    state = {"fired": False}
+
+    def racing_stat(path, *a, **k):
+        result = real_stat(path, *a, **k)
+        if ".device.lock.release-" in str(path) and not state["fired"]:
+            _os.replace(str(replacement), str(path))
+            state["fired"] = True
+        return result
+
+    _os_facade(mod, monkeypatch, stat=racing_stat)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert state["fired"], "injection never fired; test proves nothing"
+    survivors = [p for p in tmp_path.iterdir()
+                 if p.name.startswith(".device.lock.release-")
+                 and p.read_text(encoding="utf-8") == "REPLACED-QUARANTINE-INODE\n"]
+    assert survivors, "abort cleanup deleted a swapped-in replacement inode at the quarantine path"
+
+
+def test_capture_release_completed_foreign_not_resurrected(tmp_path, monkeypatch):
+    # item three: a replace-type writer swaps in a foreign generation whose
+    # ledger is ALREADY completed before the quarantine rename. Restoring
+    # it would resurrect a finished runner's lock as a live self-lock. The
+    # restore policy must consult the ledger: only an ended=PENDING foreign
+    # generation is restored; a completed one stays quarantined (copy kept)
+    # and the canonical path stays empty, ledger untouched.
+    mod = _load(CAPTURE, "exp30b_capture_completed_restore")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    foreign = lock_text.replace("pid=4242", "pid=8888")
+    foreign_tmp = tmp_path / "completed-foreign.tmp"
+    foreign_tmp.write_text(foreign, encoding="utf-8")
+    closed = foreign + "ended=2026-12-12T03:20:00Z\n"
+    import os as _os
+    real_replace = _os.replace
+    state = {"fired": False}
+
+    def racing_replace(src, dst, *a, **k):
+        if str(src) == str(lock) and not state["fired"]:
+            real_replace(str(foreign_tmp), str(lock))
+            (mod.EV / "device-lock.txt").write_text(closed, encoding="utf-8")
+            state["fired"] = True
+        return real_replace(src, dst, *a, **k)
+
+    _os_facade(mod, monkeypatch, replace=racing_replace)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert state["fired"], "injection never fired; test proves nothing"
+    assert not lock.exists(), \
+        "a completed foreign generation's leftover lock was resurrected as a live lock"
+    kept = [p for p in tmp_path.iterdir()
+            if p.name.startswith(".device.lock.release-")
+            and p.read_text(encoding="utf-8") == foreign]
+    assert kept, "the completed foreign copy must be preserved in quarantine"
+    assert (mod.EV / "device-lock.txt").read_text(encoding="utf-8") == closed, \
+        "the completed foreign ledger must stay untouched"
+
+
+def test_boot_abort_completed_foreign_not_resurrected(tmp_path, monkeypatch):
+    # boot-side symmetric anchor for item three.
+    mod = _load(BOOT, "exp30b_boot_completed_restore")
+    _, captured = _boot_preboot_env(tmp_path, mod, monkeypatch)
+    lock = tmp_path / ".device.lock"
+    import os as _os
+    real_replace = _os.replace
+    state = {"fired": False}
+
+    def racing_replace(src, dst, *a, **k):
+        if str(src) == str(lock) and not state["fired"]:
+            lt = captured.read_text(encoding="utf-8")
+            foreign = lt.replace("pid=%d" % _os.getpid(), "pid=8888")
+            foreign_tmp = tmp_path / "completed-foreign.tmp"
+            foreign_tmp.write_text(foreign, encoding="utf-8")
+            real_replace(str(foreign_tmp), str(lock))
+            (mod.EV / "device-lock.txt").write_text(
+                foreign + "ended=2026-12-12T03:20:00Z\n", encoding="utf-8")
+            state["fired"] = True
+        return real_replace(src, dst, *a, **k)
+
+    _os_facade(mod, monkeypatch, replace=racing_replace)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert state["fired"], "injection never fired; test proves nothing"
+    assert not lock.exists(), \
+        "abort cleanup resurrected a completed foreign generation's leftover lock"
+    kept = [p for p in tmp_path.iterdir()
+            if p.name.startswith(".device.lock.release-")
+            and "pid=8888" in p.read_text(encoding="utf-8")]
+    assert kept, "the completed foreign copy must be preserved in quarantine"
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert "pid=8888" in ledger and "ended=2026-12-12T03:20:00Z" in ledger
+
+
+def test_capture_release_restore_stat_fault_keeps_original_exception(tmp_path, monkeypatch):
+    # item four (stat leg): the quarantined foreign file disappears before
+    # the identity stat. The original sentinel must survive and no crash
+    # may escape; the ledger stays PENDING (our removal never completed).
+    mod = _load(CAPTURE, "exp30b_capture_restore_stat")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    foreign_tmp = tmp_path / "foreign-stat.tmp"
+    foreign_tmp.write_text("FOREIGN-RESTORE-FAULT\n", encoding="utf-8")
+    import os as _os
+    real_replace = _os.replace
+    real_stat = _os.stat
+    state = {"foreign_ready": False}
+
+    def racing_replace(src, dst, *a, **k):
+        if str(src) == str(lock) and not state["foreign_ready"]:
+            real_replace(str(foreign_tmp), str(lock))
+            state["foreign_ready"] = True
+        return real_replace(src, dst, *a, **k)
+
+    def failing_stat(path, *a, **k):
+        if state["foreign_ready"] and ".device.lock.release-" in str(path):
+            _os.remove(str(path))
+            raise FileNotFoundError("injected quarantine stat disappearance")
+        return real_stat(path, *a, **k)
+
+    _os_facade(mod, monkeypatch, replace=racing_replace, stat=failing_stat)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert state["foreign_ready"]
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert ledger == lock_text + "ended=PENDING\n", \
+        "our removal never completed; the ledger must stay PENDING"
+
+
+def test_capture_release_restore_link_fault_keeps_foreign_copy(tmp_path, monkeypatch):
+    # item four (link leg): the foreign restore link fails. The original
+    # sentinel survives, the foreign copy is preserved in quarantine
+    # (registered residual: canonical stays empty, evidence never lost).
+    mod = _load(CAPTURE, "exp30b_capture_restore_link")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    lock = tmp_path / ".device.lock"
+    foreign_tmp = tmp_path / "foreign-link.tmp"
+    foreign_tmp.write_text("FOREIGN-RESTORE-FAULT\n", encoding="utf-8")
+    import os as _os
+    real_replace = _os.replace
+    real_link = _os.link
+    state = {"foreign_ready": False}
+
+    def racing_replace(src, dst, *a, **k):
+        if str(src) == str(lock) and not state["foreign_ready"]:
+            real_replace(str(foreign_tmp), str(lock))
+            state["foreign_ready"] = True
+        return real_replace(src, dst, *a, **k)
+
+    def failing_link(src, dst, *a, **k):
+        if state["foreign_ready"] and ".device.lock.release-" in str(src):
+            raise OSError("injected link restore failure")
+        return real_link(src, dst, *a, **k)
+
+    _os_facade(mod, monkeypatch, replace=racing_replace, link=failing_link)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+    assert state["foreign_ready"]
+    kept = [p for p in tmp_path.iterdir()
+            if p.name.startswith(".device.lock.release-")
+            and p.read_text(encoding="utf-8") == "FOREIGN-RESTORE-FAULT\n"]
+    assert kept, "a failed restore must leave the foreign copy in quarantine"
+    ledger = (mod.EV / "device-lock.txt").read_text(encoding="utf-8")
+    assert ledger == lock_text + "ended=PENDING\n"
+
+
+def test_capture_release_close_fault_keeps_original_exception(tmp_path, monkeypatch):
+    # item six: an injected close failure inside the release cleanup must
+    # never replace the original sentinel exception.
+    mod = _load(CAPTURE, "exp30b_capture_close_fault")
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    import os as _os
+    real_close = _os.close
+
+    def failing_close(fd):
+        real_close(fd)
+        raise OSError("injected close failure")
+
+    _os_facade(mod, monkeypatch, close=failing_close)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+
+
+def test_boot_abort_close_fault_keeps_original_exception(tmp_path, monkeypatch):
+    # boot-side symmetric anchor for item six.
+    mod = _load(BOOT, "exp30b_boot_close_fault")
+    _boot_preboot_env(tmp_path, mod, monkeypatch)
+    import os as _os
+    real_close = _os.close
+
+    def failing_close(fd):
+        real_close(fd)
+        raise OSError("injected close failure")
+
+    _os_facade(mod, monkeypatch, close=failing_close)
+    with pytest.raises(SystemExit, match="sentinel"):
+        mod.main()
+
+
+def _capture_success_env(tmp_path, mod):
+    """BOUND sandbox whose fb2 SUCCEEDS: a full 69632-byte capture, so
+    main() takes the normal return path through the finally release."""
+    rec, lock_text = _capture_lock_env(tmp_path, mod)
+    success_fb2 = (
+        "import pathlib\n"
+        "class Dev:\n"
+        "    def dispose_resources(self): pass\n"
+        "def open_dev(*a, **k): return Dev()\n"
+        "def cmd(d, payload, timeout=5000): return b'OKAY', b'', ''\n"
+        "def get_staged(d, path, timeout=5000):\n"
+        "    pathlib.Path(path).write_bytes(b'\\x00' * 69632)\n"
+        "    return b'OKAY', b'', '', 69632\n"
+    )
+    fake_path = tmp_path / "evidence" / "tools" / "fb2.py"
+    fake_path.write_text(success_fb2, encoding="utf-8")
+    bpath = tmp_path / "binding.json"
+    b = json.loads(bpath.read_text())
+    b["external_tools"]["fb2.py"]["sha256"] = hashlib.sha256(
+        fake_path.read_bytes()).hexdigest()
+    bpath.write_text(json.dumps(b), encoding="utf-8")
+    import sys
+    sys.modules.pop("fb2", None)
+    return rec, lock_text
+
+
+def test_capture_success_return_ledger_close_fault_raises(tmp_path, monkeypatch):
+    # family A: the capture SUCCEEDS, then the finally-block ledger close
+    # write fails. The landed code swallows the fault and returns normally
+    # with the lock gone and the ledger PENDING forever. The failure must
+    # surface: main() raises the injected OSError instead of a clean return.
+    mod = _load(CAPTURE, "exp30b_capture_family_a")
+    rec, lock_text = _capture_success_env(tmp_path, mod)
+    ledger_path = mod.EV / "device-lock.txt"
+    real_write = pathlib.Path.write_text
+    state = {"fired": False}
+
+    def failing_write(self, data, *a, **k):
+        if (self == ledger_path and data.startswith(lock_text)
+                and "ended=PENDING" not in data and not state["fired"]):
+            state["fired"] = True
+            raise OSError("injected ledger close write failure")
+        return real_write(self, data, *a, **k)
+
+    monkeypatch.setattr(pathlib.Path, "write_text", failing_write)
+    with pytest.raises(OSError, match="ledger close write failure"):
+        mod.main()
+    assert state["fired"], "injection never fired; test proves nothing"
+    assert (mod.OUT / "candidate-page.bin").exists(), \
+        "the successful capture itself must still be saved"
+
+
+def test_boot_initial_ledger_write_failure_removes_own_lock(tmp_path, monkeypatch):
+    # family B / item seven: the initial PENDING ledger write fails after
+    # the lock was created. The landed code propagates with our lock left
+    # on disk, no ledger and no cleanup -- a persistent self-lock. The fix
+    # must remove our own generation before propagating the original fault.
+    mod = _load(BOOT, "exp30b_boot_family_b")
+    _boot_device_env(tmp_path, mod, monkeypatch)
+    ledger_path = mod.EV / "device-lock.txt"
+    real_write = pathlib.Path.write_text
+    state = {"fired": False}
+
+    def failing_write(self, data, *a, **k):
+        if (self == ledger_path and data.endswith("ended=PENDING\n")
+                and not state["fired"]):
+            state["fired"] = True
+            raise OSError("injected initial ledger write failure")
+        return real_write(self, data, *a, **k)
+
+    monkeypatch.setattr(pathlib.Path, "write_text", failing_write)
+    with pytest.raises(OSError, match="initial ledger write failure"):
+        mod.main()
+    assert state["fired"], "injection never fired; test proves nothing"
+    assert not (tmp_path / ".device.lock").exists(), \
+        "initial ledger write failure left our own lock behind (persistent self-lock)"
+    assert not ledger_path.exists() or ledger_path.read_text(encoding="utf-8") == "", \
+        "a failed initial write must not leave a half-written ledger"

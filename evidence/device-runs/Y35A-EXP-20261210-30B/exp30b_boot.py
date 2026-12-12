@@ -142,6 +142,15 @@ def _locked_ledger(ledger_path):
     return fd
 
 
+def _safe_close(fd):
+    # five-window fix batch (item six, same shape as capture): a close
+    # fault inside cleanup must never replace the original exception chain.
+    try:
+        os.close(fd)
+    except Exception as exc:
+        log("cleanup close failed: %r" % (exc,))
+
+
 def main():
     b = json.loads(BINDING.read_text())
     verify_bound(b)
@@ -216,6 +225,7 @@ def main():
     # two sections either way round.
     ledger = EV / "device-lock.txt"
     lfd = _locked_ledger(ledger)
+    created = False
     try:
         try:
             fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
@@ -228,11 +238,26 @@ def main():
             except FileNotFoundError:
                 shown = "<lock vanished after refusal>"
             raise SystemExit(".device.lock exists, refusing to run: %s" % shown)
+        created = True
         with os.fdopen(fd, "w") as f:
             f.write(lock_text)
         ledger.write_text(lock_text + "ended=PENDING\n")
+    except BaseException:
+        # five-window fix batch (family B / item seven): a fault between
+        # lock creation and the initial ledger write must not leave our own
+        # generation behind as a persistent self-lock. Remove only what we
+        # created, only if it still holds our exact text, under the same
+        # flock lifecycle; the ORIGINAL fault propagates either way.
+        if created:
+            try:
+                if lock.exists() and lock.read_text(encoding="utf-8") == lock_text:
+                    os.remove(str(lock))
+                    log("initial ledger stage failed; own lock removed")
+            except Exception as cleanup_exc:
+                log("initial-stage cleanup failed: %r" % (cleanup_exc,))
+        raise
     finally:
-        os.close(lfd)
+        _safe_close(lfd)
     out("lock created %s" % lock)
 
     boot_sent = False
@@ -355,7 +380,20 @@ def main():
                             out("lock vanished before quarantine; nothing removed")
                         else:
                             st_q = os.stat(str(quarantine))
-                            if (st_q.st_ino == st_fd.st_ino
+                            # five-window fix batch (item two, same shape as
+                            # capture): re-open the quarantine path and fstat
+                            # the fd; refuse the removal on any mismatch so a
+                            # swapped-in replacement inode is never deleted.
+                            qfd = os.open(str(quarantine), os.O_RDONLY)
+                            try:
+                                st_open = os.fstat(qfd)
+                            finally:
+                                _safe_close(qfd)
+                            if (st_open.st_ino != st_q.st_ino
+                                    or st_open.st_dev != st_q.st_dev):
+                                out("quarantine path swapped after identity stat; "
+                                    "removal refused, copy kept at %s" % quarantine)
+                            elif (st_q.st_ino == st_fd.st_ino
                                     and st_q.st_dev == st_fd.st_dev):
                                 try:
                                     os.remove(str(quarantine))
@@ -376,21 +414,51 @@ def main():
                                             out("ledger no longer records this generation "
                                                 "as PENDING; left in place")
                                     finally:
-                                        os.close(lfd)
+                                        _safe_close(lfd)
                             else:
+                                # five-window fix batch (item three, same
+                                # shape as capture): restore only a LIVE
+                                # foreign generation; a completed one stays
+                                # quarantined, never resurrected.
+                                foreign_text = ""
                                 try:
-                                    os.link(str(quarantine), str(lock))
-                                except FileExistsError:
-                                    out("lock replaced during abort cleanup; newer generation "
-                                        "left in place (foreign copy kept at %s)" % quarantine)
+                                    rfd = os.open(str(quarantine), os.O_RDONLY)
+                                    try:
+                                        foreign_text = os.read(rfd, 65536).decode("utf-8")
+                                    finally:
+                                        _safe_close(rfd)
+                                except Exception:
+                                    pass
+                                completed = False
+                                if foreign_text:
+                                    ledger = EV / "device-lock.txt"
+                                    lfd = _locked_ledger(ledger)
+                                    try:
+                                        cur = (ledger.read_text(encoding="utf-8")
+                                               if ledger.exists() else "")
+                                        if cur.startswith(foreign_text):
+                                            tail = cur[len(foreign_text):]
+                                            completed = (tail.startswith("ended=")
+                                                         and not tail.startswith("ended=PENDING"))
+                                    finally:
+                                        _safe_close(lfd)
+                                if completed:
+                                    out("foreign generation already completed; leftover "
+                                        "lock kept in quarantine at %s" % quarantine)
                                 else:
-                                    os.remove(str(quarantine))
-                                    out("lock replaced during abort cleanup; newer generation left in place")
+                                    try:
+                                        os.link(str(quarantine), str(lock))
+                                    except FileExistsError:
+                                        out("lock replaced during abort cleanup; newer generation "
+                                            "left in place (foreign copy kept at %s)" % quarantine)
+                                    else:
+                                        os.remove(str(quarantine))
+                                        out("lock replaced during abort cleanup; newer generation left in place")
                 except Exception as cleanup_exc:
                     # original exception chain must survive any cleanup fault
                     out("abort cleanup failed: %r" % (cleanup_exc,))
                 finally:
-                    os.close(fd)
+                    _safe_close(fd)
         raise
     finally:
         transcript.close()
