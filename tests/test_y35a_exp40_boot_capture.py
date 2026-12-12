@@ -3472,7 +3472,10 @@ def test_dra_true_requires_bound_and_authorization():
         return b
 
     # RED leg: dra=true while bound=false (one-way implication breach).
+    # bound 显式 False:负控前提合成,不继承真实 binding 现态——否则 G6
+    # 翻转后(bound=true)本腿变伪授权态,症状句错配成预置红窗。
     leg = dict(_binding())
+    leg["bound"] = False
     leg["device_run_allowed"] = True
     with pytest.raises(AssertionError, match="单向"):
         _assert_dra_authorization_consistent(leg)
