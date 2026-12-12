@@ -2076,3 +2076,42 @@ def test_boot_initial_ledger_write_failure_removes_own_lock(tmp_path, monkeypatc
         "initial ledger write failure left our own lock behind (persistent self-lock)"
     assert not ledger_path.exists() or ledger_path.read_text(encoding="utf-8") == "", \
         "a failed initial write must not leave a half-written ledger"
+
+
+def test_boot_initial_ledger_failure_same_text_foreign_inode_survives(tmp_path, monkeypatch):
+    # inode-guard fix batch (17415 c9d2cba verdict, report 2a5948e3: the
+    # initial-write rollback must be guarded by our generation's INODE,
+    # not text alone): a replace-type writer swaps in a foreign inode
+    # carrying our exact lock text before the failing initial ledger
+    # write returns. The landed text-only guard (read_text == lock_text)
+    # accepts that inode and removes it -- deleting a file we never
+    # created. The fix must fstat the fd we created and refuse removal
+    # unless the path re-open resolves to that same inode/dev.
+    mod = _load(BOOT, "exp30b_boot_inode_guard")
+    _boot_device_env(tmp_path, mod, monkeypatch)
+    import os
+    lock = tmp_path / ".device.lock"
+    ledger_path = mod.EV / "device-lock.txt"
+    real_write = pathlib.Path.write_text
+    state = {"fired": False, "replaced": False}
+
+    def failing_write(self, data, *a, **k):
+        if (self == ledger_path and data.endswith("ended=PENDING\n")
+                and not state["fired"]):
+            state["fired"] = True
+            # same generation text, DIFFERENT inode: os.replace installs
+            # a brand-new file object under the canonical name
+            foreign = tmp_path / "foreign-same-text.lock"
+            foreign.write_text(data[:-len("ended=PENDING\n")], encoding="utf-8")
+            os.replace(str(foreign), str(lock))
+            state["replaced"] = True
+            raise OSError("injected initial ledger write failure")
+        return real_write(self, data, *a, **k)
+
+    monkeypatch.setattr(pathlib.Path, "write_text", failing_write)
+    with pytest.raises(OSError, match="initial ledger write failure"):
+        mod.main()
+    assert state["fired"] and state["replaced"], \
+        "injection never fired; test proves nothing"
+    assert lock.exists(), \
+        "rollback removed a same-text foreign inode we never created"

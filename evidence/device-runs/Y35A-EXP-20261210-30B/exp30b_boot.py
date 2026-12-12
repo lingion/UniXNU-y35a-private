@@ -226,6 +226,7 @@ def main():
     ledger = EV / "device-lock.txt"
     lfd = _locked_ledger(ledger)
     created = False
+    own_stat = None
     try:
         try:
             fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
@@ -239,6 +240,10 @@ def main():
                 shown = "<lock vanished after refusal>"
             raise SystemExit(".device.lock exists, refusing to run: %s" % shown)
         created = True
+        # inode-guard fix batch (17415 c9d2cba verdict, report 2a5948e3):
+        # remember the identity of the inode WE created; text equality
+        # alone accepts a replace-type writer's same-text foreign inode.
+        own_stat = os.fstat(fd)
         with os.fdopen(fd, "w") as f:
             f.write(lock_text)
         ledger.write_text(lock_text + "ended=PENDING\n")
@@ -246,13 +251,31 @@ def main():
         # five-window fix batch (family B / item seven): a fault between
         # lock creation and the initial ledger write must not leave our own
         # generation behind as a persistent self-lock. Remove only what we
-        # created, only if it still holds our exact text, under the same
-        # flock lifecycle; the ORIGINAL fault propagates either way.
+        # created, only if the path still resolves to OUR inode carrying
+        # our exact text, under the same flock lifecycle; the ORIGINAL
+        # fault propagates either way.
         if created:
             try:
                 if lock.exists() and lock.read_text(encoding="utf-8") == lock_text:
-                    os.remove(str(lock))
-                    log("initial ledger stage failed; own lock removed")
+                    # inode-guard fix batch: re-open the path and fstat the
+                    # fd (a path stat is stale the instant it returns); a
+                    # same-text different-inode replacement is refused and
+                    # left to its owner. Honest residual: a writer swapping
+                    # the path between this re-check and the remove can
+                    # still race.
+                    rfd = os.open(str(lock), os.O_RDONLY)
+                    try:
+                        st_now = os.fstat(rfd)
+                    finally:
+                        _safe_close(rfd)
+                    if (own_stat is not None
+                            and st_now.st_ino == own_stat.st_ino
+                            and st_now.st_dev == own_stat.st_dev):
+                        os.remove(str(lock))
+                        log("initial ledger stage failed; own lock removed")
+                    else:
+                        log("initial-stage cleanup: lock path holds a foreign "
+                            "inode with our text; left in place")
             except Exception as cleanup_exc:
                 log("initial-stage cleanup failed: %r" % (cleanup_exc,))
         raise

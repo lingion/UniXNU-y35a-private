@@ -103,7 +103,7 @@
   "entry_scripts": {
     "exp30b_boot.py": {
       "path": "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b_boot.py",
-      "sha256": "157d18bc814b5fa7c774df439e99b5e2f4ef2a6ff04bd63332f7154310f91561"
+      "sha256": "a5f7ecf736cf6a6bdcccd8a41df8f77dde2132760f6e0c73a3f6cfe11d846341"
     },
     "exp30b_capture.py": {
       "path": "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b_capture.py",
