@@ -1,0 +1,48 @@
+{
+ "exp29-27132c2-kernel.disasm.xz": {
+  "role": "exp29 negative disasm",
+  "source": "/private/tmp/exp29-27132c2-kernel.disasm",
+  "uncompressed_sha256": "cd313a41dcc7ae46fa8ddf340b16b3493eaa583701357adc6c8567bce2680797",
+  "uncompressed_size": 93533148,
+  "xz_sha256": "47cd5bdd9854275a978711a47818e89f5e120076a8d9596e327de6310fdac054",
+  "xz_size": 9361264,
+  "blob_dir": "disasm-pins"
+ },
+ "exp28-ac3bd64-kernel.disasm.xz": {
+  "role": "exp28 negative disasm",
+  "source": "/private/tmp/exp28-ac3bd64-kernel.disasm",
+  "uncompressed_sha256": "6b2c1d0f9679a629c86d559eba0d3fa3026438a238fb673588ef45e1ec9d8693",
+  "uncompressed_size": 77108050,
+  "xz_sha256": "80067e82df68e182e8f4ce88b12af14151e9f01be2a10947879df88628ea12e6",
+  "xz_size": 8266884,
+  "blob_dir": "disasm-pins"
+ },
+ "exp27-c77051a-kernel.disasm.xz": {
+  "role": "exp27 negative disasm",
+  "source": "/private/tmp/exp27-c77051a-kernel.disasm",
+  "uncompressed_sha256": "899aef6fb0ccecaa13b6876e364a5d1f98fc3ac4b863b4d646b269022aa89e61",
+  "uncompressed_size": 77104988,
+  "xz_sha256": "c966155e0c56375d300dbdb50e5e19578d213a720b6eef9f0ce7857a7faa0b1b",
+  "xz_size": 8274420,
+  "blob_dir": "disasm-pins"
+ },
+ "exp31-baseline.disasm.xz": {
+  "uncompressed_sha256": "04d2dd5c554360981dbf5f5a8ac68cf3c9cc39f3e8e40360b1ad9a5db112246e",
+  "uncompressed_size": 98323385,
+  "xz_sha256": "7d5dca5965af477586b242a075afc9076c43738dc55d4ba1aeeb9a4cdefd46b7",
+  "xz_size": 9737396,
+  "role": "exp31 baseline disasm (exp-31 candidate kernel, package 48383605424)",
+  "blob_dir": "gate-dir",
+  "source": "exp-31 package kernel.macho (run 48378178888), xcrun objdump -d Apple LLVM 14.0.3, frozen evidence"
+ },
+ "exp40-candidate-stripped.disasm.xz": {
+  "uncompressed_sha256": "2f0f3e37d696736b0d8a814871e71684623024dc69df224ae6432f1c8dc4c727",
+  "uncompressed_size": 98351853,
+  "xz_sha256": "d9a7e9f20fbae616da597eab00db63269b68be1c3c5c9ff10f9a9d1c2362bee2",
+  "xz_size": 9744488,
+  "role": "exp40 candidate disasm, path line stripped",
+  "blob_dir": "gate-dir",
+  "source": "exp-40 package kernel.macho (run 48967280079), xcrun objdump -d Apple LLVM 14.0.3",
+  "strip_rule": "line 0 empty, line 1 is '<macho path>:\\tfile format mach-o arm64'; remove line 1 only"
+ }
+}

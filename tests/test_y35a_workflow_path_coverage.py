@@ -56,6 +56,29 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
         "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch",
     ),
+    # exp40 LINKED-GATE (G5, derived from the 30b normalize mother): the
+    # exp40 contract imports the exp40 gate under evidence/ and
+    # recomputes BOTH observation patches' line deltas from the pinned
+    # bytes (order-38 + order-40; the exp31 chain lacks order 38).
+    "tests/test_y35a_linked_gate_exp40_normalize.py": (
+        "evidence/gates/2026-12-13T0125Z-exp40/gen_linked_gate_exp40.py",
+        "patches/xnu/native-y35a-exp30b-instrumentation-v1.patch",
+        "patches/xnu/native-y35a-mountroot-path-probe-v2.patch",
+    ),
+    # exp40 LINKED-GATE formal Actions workflow wiring lock (30b precedent):
+    # the test reads the exp40 workflow and the exp40-owned pin manifest.
+    "tests/test_y35a_linked_gate_exp40_workflow.py": (
+        ".github/workflows/y35a-linked-gate-exp40.yml",
+        "evidence/gates/2026-12-13T0125Z-exp40/PINS-exp40.json",
+    ),
+    # exp40 pins contract (ruling C2): reads the exp40 manifest, the exp40
+    # gate's pinned constants, and the shared 30b manifest for the three
+    # negative blobs' value equality.
+    "tests/test_y35a_disasm_pins_exp40.py": (
+        "evidence/gates/2026-12-13T0125Z-exp40/PINS-exp40.json",
+        "evidence/gates/2026-12-13T0125Z-exp40/gen_linked_gate_exp40.py",
+        "evidence/gates/disasm-pins/PINS.json",
+    ),
     # exp-30b LINKED-GATE formal Actions inputs: the committed xz disasm
     # pins must stay byte-equal to the gate's own pinned sha constants,
     # so the pins contract reads both the manifest and the gate source.
