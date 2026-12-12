@@ -12,8 +12,6 @@
   "boot_args_string": "-v serial=3 cpus=1 debug=0x8 rd=md0",
   "bound": false,
   "bound_blockers": [
-    "解码器 exp40 页代契约未实现:PAGE_CONTRACTS 无 exp40 键(25 槽=exp30b 16+新 8+保留集 (0xC0,)),现 HEAD e0a70104 仅有 exp30/30b 三键",
-    "exp40 探针页矩阵夹具与 PROBE-GATE 未生成(照 exp30b gen_probe_pages/gates 同型,含 M0-M6 全分支正负页)",
     "exp40_boot.py/exp40_capture.py 入口脚本未派生(模板=exp30b 现钉 36579e88/fcd53c07,派生版哈希入闭包后才可执行)",
     "run-plan 未建:须含判据预注册(m0-m6-criteria v2 逐字)+G0 检查单+恰一次合同,升 BOUND 前置逐项",
     "LINKED-GATE exp40 版未建(母本 gen_linked_gate_30b.py 冻结,exp40 仪器位点断言须重做)",
@@ -35,8 +33,8 @@
   "decode_command_template": "python3 -I scripts/y35a/decode_y35a_page.py <exp31页> <exp40页> --expect-kernel-prefix 6e4dc340cd2e8f48",
   "decoder": "scripts/y35a/decode_y35a_page.py",
   "decoder_flag_discipline": "解码命令带 --expect-kernel-prefix <exp40 binding 回填值>,禁带 --reserved-slots;缺省不传旗标是唯一默认入口(exp40 页代保留集 (0xC0,) 经页代映射自动生效);空串/空白/畸形列表参数层 rc1 拒(N4 fail-closed 继承)",
-  "decoder_note": "钉现 HEAD 实算值;exp40 页代契约(新 prefix 键+25 槽集+M0-M6 判读)落库批实现后须重钉;现版本对 exp40 prefix 会按未映射 rc1 拒判(fail-closed 符合预期)",
-  "decoder_sha256": "e0a701045c21ee29684893a5635870c3b7e111c4409c9fc8ec4daf9101353ec2",
+  "decoder_note": "G4 落库重钉(2026-12-12):EXP40_KERNEL_PREFIX=6e4dc340cd2e8f48 单点常量,PAGE_CONTRACTS 恰四键(exp40 键经同一常量),哨兵解析臂已退役,24 仪器槽+保留集 (0xC0,),adjudicate_exp40 M0→M6 冻结序;18 分支 token 已评审定稿(expected.tsv+probe-matrix.json 为机读真源)",
+  "decoder_sha256": "c55327a7352cd242e6731f1a61df314e1ee73371b67b6b260c5fb6df19f6b790",
   "design_doc": null,
   "design_doc_sha256": null,
   "device_run_allowed": false,
@@ -151,15 +149,26 @@
     "status": "measured-ci-backfill"
   },
   "probe_gate": {
-    "groups": null,
+    "groups": 10,
     "test": "tests/test_y35a_exp40_gates.py",
-    "test_sha256": null,
-    "test_status": "PENDING-DRAFT 未创建;本目录 test_y35a_exp40_draft_contract.py 为草案期契约测试(不入 W/tests)",
-    "validation_pytest_manifest_files": null,
+    "test_sha256": "3cfd111b680abf21281ead3ae3afa04fa5974248ddfe6a82b0047ef618a0c75c",
+    "test_status": "landed G4 2026-12-12: 38 passed + 107 subtests, PrefixGate 随真前缀转绿",
+    "validation_pytest_manifest_files": 47,
     "wiring_commit": null
   },
-  "probe_pages": null,
-  "probe_pages_status": "PENDING-DRAFT 夹具矩阵未生成;照 exp30b 69 页主阵+边界附集同型,覆盖 M0-M6 全分支正负页+compare-plan §2 七分支各至少一页,gen --check 0 failures+SHA256SUMS 全 OK 才入闭包",
+  "probe_pages": {
+    "expected_tsv_sha256": "7edafabaf0987608360737599a3fc1898c052619796b03175655d04d95e0005b",
+    "generator_sha256": "23927f47dda7300b979d575c9b4942219d16577cb9dec709886eb73fd10fb7c5",
+    "impossible_registered": [
+      "27-m5-tail-pass"
+    ],
+    "main_matrix_dir": "tests/fixtures/exp40-probe-pages",
+    "main_matrix_pages": 57,
+    "main_matrix_sha256sums_file_sha256": "2841b41cfa6bef2c59abd74f5cec19b34a01fe1643ff97374b096736742f2f32",
+    "page_count_convention": "57 页单阵(32 正例/边界+12 M0 负例+6 M6 负例+7 结构/金丝雀/旧代),无附集;prefix_state 全 final",
+    "prefix": "6e4dc340cd2e8f48"
+  },
+  "probe_pages_status": "landed G4 2026-12-12: gen --prefix 6e4dc340cd2e8f48 重出 57 页,--check predicate failures 0,SHA256SUMS 57/57 OK,expected.tsv 全 final 零 pending",
   "run_plan": "evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md",
   "run_plan_status": "PENDING-DRAFT 未创建",
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",

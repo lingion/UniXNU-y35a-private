@@ -19,10 +19,37 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# G4 draft RED/GREEN anchor support: EXP40_DECODER_DIR injects the decoder
+# copy directory ahead of the repo path; landing default is the repo path.
+import os as _os
 sys.path.insert(0, str(ROOT / "scripts/y35a"))
+if _os.environ.get("EXP40_DECODER_DIR"):
+    sys.path.insert(0, _os.environ["EXP40_DECODER_DIR"])
 import decode_y35a_page as dec
 
 EXP29 = ROOT / "evidence/device-runs/Y35A-EXP-20261208-29/captures"
+
+# exp40 G4 append (same landing batch as the decoder change): the closed
+# key set grows to exactly four keys -- the three frozen keys plus the
+# exp40 key resolved through EXP40_KERNEL_PREFIX (draft period: documented
+# sentinel 0000000000000040; G3 backfill replaces the constant and this
+# resolution retires). Old three keys' slot/reserved semantics unchanged.
+EXP40_DRAFT_SENTINEL = "0000000000000040"
+
+
+def _exp40_key():
+    # Resolve without asserting first: on the pre-G4 decoder the key-set
+    # assertion below must fire with the exp40-key-missing symptom (the
+    # export requirement is asserted right after the set comparison).
+    prefix = getattr(dec, "EXP40_KERNEL_PREFIX", None)
+    if prefix is None or prefix == "PENDING-CI":
+        return EXP40_DRAFT_SENTINEL
+    return prefix
+
+
+EXP40_SLOTS = (0x25, 0x26, 0x4D, 0x4E, 0x4F, 0x83, 0x84, 0x85,
+               0x87, 0xBC, 0xBD, 0xBE, 0xBF, 0xC1, 0xC3, 0xC4,
+               0xC5, 0xC6, 0xC7, 0xC8, 0xCA, 0xCB, 0xCC, 0xCD)
 PREFIX_HEX = "b255bce64ed01fef"
 PREFIX = bytes.fromhex(PREFIX_HEX)
 ASM_SLOTS = (0x61, 0x62, 0x63, 0x64, 0x69, 0x6A, 0x6B)
@@ -310,20 +337,31 @@ class Exp30bContractExports(DecoderTestBase):
         self.assertEqual(set(slots), set(self.EXP30B_SLOTS))
         self.assertEqual(len(slots), 16)
 
-    def test_page_contracts_hold_exactly_three_keys(self):
+    def test_page_contracts_hold_exactly_four_keys(self):
+        # G4 closed-key upgrade: exactly four keys (three frozen + exp40).
+        # Never a subset assertion; arbitrary extra keys must still fail.
         contracts = getattr(dec, "PAGE_CONTRACTS", None)
         self.assertIsNotNone(contracts, "decoder must export PAGE_CONTRACTS")
         prefix = getattr(dec, "EXP30B_KERNEL_PREFIX", None)
         self.assertIsNotNone(prefix, "decoder must export EXP30B_KERNEL_PREFIX")
         self.assertRegex(prefix, r"^[0-9a-f]{16}$")
+        exp40_key = _exp40_key()
         self.assertEqual(set(contracts),
-                         {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix})
+                         {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix,
+                          exp40_key})
+        self.assertIsNotNone(getattr(dec, "EXP40_KERNEL_PREFIX", None),
+                             "decoder must export EXP40_KERNEL_PREFIX (G4)")
         for old in ("eb1c6a3fe29ec73c", "787732273eaf8d99"):
             self.assertEqual(tuple(contracts[old][0]), dec.EXP30_INSTRUMENTATION_SLOTS)
             self.assertEqual(tuple(contracts[old][1]), dec.DEFAULT_RESERVED)
         slots, reserved = contracts[prefix]
         self.assertEqual(set(slots), set(self.EXP30B_SLOTS))
         self.assertEqual(tuple(reserved), (0xC0,))
+        slots40, reserved40 = contracts[exp40_key]
+        self.assertEqual(set(slots40), set(EXP40_SLOTS))
+        self.assertEqual(tuple(reserved40), (0xC0,))
+        self.assertNotEqual(exp40_key, prefix,
+                            "exp40 prefix must never reuse the 30B value")
 
     def test_backfilled_prefix_is_the_ci_verified_value(self):
         # rev6.11: the placeholder period is over. The constant is pinned

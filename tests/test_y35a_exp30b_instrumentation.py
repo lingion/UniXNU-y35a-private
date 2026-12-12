@@ -63,6 +63,28 @@ PIN_FLAGS = ["--y35a-a53", "--phase-a-amfi", "--y35a-storage-fallback"]
 XNU_COMMIT = "494ffe1c29d37ca720c37328feb83069c9641b67"
 EXP30B_SLOTS = (0x25, 0x26, 0x4D, 0x4E, 0x4F, 0x83, 0x84, 0x85,
                 0x87, 0xBC, 0xBD, 0xBE, 0xBF, 0xC1, 0xC3, 0xC4)
+
+# exp40 G4 append (same landing batch as the decoder change): the closed
+# key set grows to exactly four keys -- the three frozen keys plus the
+# exp40 key resolved through EXP40_KERNEL_PREFIX (draft period: documented
+# sentinel 0000000000000040; G3 backfill replaces the constant and this
+# resolution retires). Old three keys' slot/reserved semantics unchanged.
+EXP40_DRAFT_SENTINEL = "0000000000000040"
+
+
+def _exp40_key():
+    # Resolve without asserting first: on the pre-G4 decoder the key-set
+    # assertion below must fire with the exp40-key-missing symptom (the
+    # export requirement is asserted right after the set comparison).
+    prefix = getattr(decode_y35a_page, "EXP40_KERNEL_PREFIX", None)
+    if prefix is None or prefix == "PENDING-CI":
+        return EXP40_DRAFT_SENTINEL
+    return prefix
+
+
+EXP40_SLOTS = (0x25, 0x26, 0x4D, 0x4E, 0x4F, 0x83, 0x84, 0x85,
+               0x87, 0xBC, 0xBD, 0xBE, 0xBF, 0xC1, 0xC3, 0xC4,
+               0xC5, 0xC6, 0xC7, 0xC8, 0xCA, 0xCB, 0xCC, 0xCD)
 EXIT_SLOTS = (0x87, 0xBE, 0xBF, 0x25, 0xC1)
 TOUCHED_FILES = {"osfmk/kern/locks.c", "osfmk/arm/rtclock.c",
                  "osfmk/arm/arm_timer.c"}
@@ -109,7 +131,11 @@ FROZEN_MAIN_CHAIN_PREFIX = (
     (37, "patches/xnu/native-y35a-hfs-root-v1.patch", "bdff16f95f20924adf0877320e6742871d6220a7f9a6da27dccd113525aa5822"),
 )
 
+# G4 draft RED/GREEN anchor support: EXP40_DECODER_DIR injects the decoder
+# copy directory ahead of the repo path; landing default is the repo path.
 sys.path.insert(0, str(ROOT / "scripts" / "y35a"))
+if os.environ.get("EXP40_DECODER_DIR"):
+    sys.path.insert(0, os.environ["EXP40_DECODER_DIR"])
 import decode_y35a_page  # noqa: E402
 
 ASM_SEMICOLON = re.compile(r'__asm__\s+volatile\s*\(\s*"[^"]*;[^"]*"')
@@ -228,11 +254,16 @@ class PatchShapeContract(unittest.TestCase):
             "EXP30B_KERNEL_PREFIX is still the pending placeholder; "
             "CI must backfill the real prefix before this contract can "
             "pass (explicit red during placeholder period, rev6.6)")
+        exp40_key = _exp40_key()
         self.assertEqual(
             set(contracts),
-            {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix},
-            "PAGE_CONTRACTS must hold exactly the three expected keys; "
-            "arbitrary extra keys must fail (rev6.6)")
+            {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix, exp40_key},
+            "PAGE_CONTRACTS must hold exactly the four expected keys "
+            "(three frozen + exp40, G4); arbitrary extra keys must fail "
+            "(rev6.6 closed-key discipline)")
+        self.assertIsNotNone(
+            getattr(decode_y35a_page, "EXP40_KERNEL_PREFIX", None),
+            "decoder must export EXP40_KERNEL_PREFIX (G4)")
         old = contracts["eb1c6a3fe29ec73c"]
         exp31 = contracts["787732273eaf8d99"]
         self.assertEqual(tuple(old[1]), tuple(decode_y35a_page.DEFAULT_RESERVED))
@@ -240,6 +271,11 @@ class PatchShapeContract(unittest.TestCase):
         slots, reserved = contracts[prefix]
         self.assertEqual(tuple(reserved), (0xC0,))
         self.assertEqual(set(slots), set(EXP30B_SLOTS))
+        slots40, reserved40 = contracts[exp40_key]
+        self.assertEqual(tuple(reserved40), (0xC0,))
+        self.assertEqual(set(slots40), set(EXP40_SLOTS))
+        self.assertNotEqual(exp40_key, prefix,
+                            "exp40 prefix must never reuse the 30B value")
 
     def test_red_control_mutated_slot_breaks_contract(self):
         text = patch_text()

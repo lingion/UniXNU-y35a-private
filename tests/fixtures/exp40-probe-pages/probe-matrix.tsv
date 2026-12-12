@@ -1,0 +1,58 @@
+page	rc	branch	prefix_state	sha256	size	page_prefix	note
+01-h1-pinned	0	H1-PINNED	final	db038d03e9f3fccf3ea764b63a6e26207994694f93d66f13cf792b5b050c0235	69632	6e4dc340cd2e8f48	§2 行1:CC=2 终值 + 0xC8 bit0=0 未醒 + 0xCA 停滞(单页口径 sub-done=3>=2)三条件联合,H1 直接证据钉死
+02-m3b-lost-wakeup	0	M3-B-LOST-WAKEUP	final	ea275b5bcbd39723f5a1126e3568118307d84916482a5b185e74c0950372dade	69632	6e4dc340cd2e8f48	§2 行2:CC=2 而 |sub-done|=0<=1,I/O 在完成但唤醒丢失,非 H1 原形;CC=2 单独必要非充分
+03-m3b-done-plus-one-boundary	0	M3-B-LOST-WAKEUP	final	106ba87b751dda50c678fd6d3b713840eb8f03c779716ca73dadb58a78788b8c	69632	6e4dc340cd2e8f48	M0-6 闭区间边界:done=sub+1 在 ±1 带宽内合法,仍归 M3-b,不得误判反单调
+04-post-flush-hang	0	POST-FLUSH-HANG	final	b80c9ea7681f99c710879dbdadff1ebd21ffe886039f6721ee1f414ef8afcd2f	69632	6e4dc340cd2e8f48	§2 行3:CC=3 + 0x67/0x68 双 0,flush 已完成仍不返回,挂点在成功尾之后
+05-ronly-skip-flush	0	M2-RONLY-SKIP-FLUSH	final	a6efd5e77bd7efbad05bb1c74e8df51579d9e76267f46b14f3e6abd0a87dc713	69632	6e4dc340cd2e8f48	§2 行4:CC=1 root 只读挂载 flush 未执行;查挂载 flags 来源,单变量核对 ramdisk 读写属性
+06-early-ladder-cb3	0	M2-EARLY-LADDER	final	a6514261e9b0ac4da86fe1b9ceccf8595104104dfae682391226000336b2534f	69632	6e4dc340cd2e8f48	§2 行5:CC=0 未达成功尾,末次等待已醒,按 S1-S6 阶梯定位最后到达槽 CB=3
+07-enodev-recur	0	ENODEV-RECUR	final	e43c589b4de4894a8770ee873616caef57a5e29fb9e51a568f0a4803936b3bcc	69632	6e4dc340cd2e8f48	§2 行6:0x68=ENODEV(0xEF000006)复现,与 exp-31 不同型,查清单链差,禁双变量归因
+08-m1-register-hang-1	0	M1-REGISTER-HANG	final	38e004c92cefae6be1a85be406006fc29fa00eb0c60548458d8537bbb76ce62e	69632	6e4dc340cd2e8f48	M1:0xC5=1 且 0xC6=0,挂在 y35a_hfs_register 的 vfs_fsadd 调用内
+09-m1-register-hang-2	0	M1-REGISTER-HANG	final	32d92af9d073961ae6000bd6b3e9b6101df3261ae6eec78842e72c2f727b1885	69632	6e4dc340cd2e8f48	M1:0xC5=2 且 0xC6=0,挂在 y35a_hfs_register 的 hfs_init_zones 调用内
+10-m1-register-hang-3	0	M1-REGISTER-HANG	final	6dff50121e73dbcaee3c5c9b7f0cb6d15ff65218bf1113d15ebb71f30c073fac	69632	6e4dc340cd2e8f48	M1:0xC5=3 且 0xC6=0,挂在 y35a_hfs_register 的 hfs_sysctl_register 调用内
+11-m1-fsadd-failed	0	M1-FSADD-FAILED	final	4c7e65e0ae85582994983090a92ed2d0757ef0a4718a1400cfef30a7150718ac	69632	6e4dc340cd2e8f48	M1:0xC5=0xE0|ret vfs_fsadd 失败但循环继续,0x68 已写 ENODEV
+12-m1-gap-segment-a	0	M1-GAP-SEGMENT-A	final	a790e11c11eacd201f5bb525c814f7505ea440f560f4f5dee765bb16532c651f	69632	6e4dc340cd2e8f48	M1:注册全过 C6=0,挂在 bsd_init 段 A 出口到 vfs_mountroot 入口之间(含 order37 插入点)
+13-m1-not-entered-unlisted	0	INCONCLUSIVE-UNLISTED	final	9b2db556713720905d2a5ea7c71add424885314d1f3e65de1d571144ac607798	69632	6e4dc340cd2e8f48	§2 行7/M1:C5=0 而 0x66 已写,未进入 y35a_hfs_register,挂点更早;禁现场发明解释
+14-m2-bufwait-cb2-m3a	0	M2-BUF-WAIT	final	ad49f6a30f1fa3c1eeeb6f61918a3ef4cf7588498a3fdc152184a9371a4727ca	69632	6e4dc340cd2e8f48	M2:C7>=2 未醒;交叉 CB=2 首个 VH/MDB 读之后;M3-a sub-done=3>=2 提交后 strategy 未完成
+15-m2-bufwait-cb3-m3a	0	M2-BUF-WAIT	final	f0d94af508e30df16671f4fd51f508d1adb231454d30ee8824331c3d9cd4d3e6	69632	6e4dc340cd2e8f48	M2 交叉 CB=3:首读之后第二读/journal/MountHFSPlusVolume 之前的 buf 读;M3-a
+16-m2-bufwait-cb4-m3a	0	M2-BUF-WAIT	final	a1e9478d91eebf4317d7a25b9191b9437269564ddd81b6c8b225533d1f330560	69632	6e4dc340cd2e8f48	M2 交叉 CB=4:第二 MDB 读之后(HFS-wrapper 路径);M3-a
+17-m2-bufwait-cb5-m3b	0	M2-BUF-WAIT	final	478ef2b32388e5a09015275221f236eaaf20ac2eb6819ef7f55dce690125e1da	69632	6e4dc340cd2e8f48	M2 交叉 CB=5 CC=0:journal 决定点之后(A4 两路都过 5);M3-b |sub-done|=0 丢唤醒
+18-m2-bufwait-cb6-m3b	0	M2-BUF-WAIT	final	1518f2e2cf84191641418f58dccceef729b91a36867c2b28da71aa442f0a40e7	69632	6e4dc340cd2e8f48	M2 交叉 CB=6 CC=0:MountHFSPlusVolume 内 B-tree/catalog buf 读;M3-b
+19-m2-tail-wait-m3a	0	M2-TAIL-WAIT	final	2c1171057e6fda7cbd1dc3647b58474807cda1e0a199cba5b4656e9f371f32a9	69632	6e4dc340cd2e8f48	M2 交叉 CB=7 CC=3 C6=5:mountfs 已成功 flush 已完成,等待在段 E 尾段;M3-a
+20-m3c-sub-zero	0	INCONCLUSIVE-UNLISTED	final	b362dba8f44c1ae02d6be06ff73f3cd51b972d2f43d2dbc6051fc363d0a5b2b9	69632	6e4dc340cd2e8f48	§2 行7/M3-c:sub=0 而 C7>=2,等待的 buf 不经 spec_strategy,路径假设错;禁现场发明解释
+21-m3c-sub-zero-cc2	0	INCONCLUSIVE-UNLISTED	final	bdd47dc09aee587248fc53836c24abf3da2c22770eb16031e1975c33729ba385	69632	6e4dc340cd2e8f48	M3-c 在 S7 第一现场内:CC=2 未醒而 sub=0,路径假设错,不得读成 H1
+22-m4-busy-loop-cb3	0	M4-BUSY-LOOP	final	7e50816b254ec261c2f6639e1e395b66457c76265334f2412e260557addf3a36	69632	6e4dc340cd2e8f48	M4:C7 读回 1(零次等待)C6=0x1X CB=3<5 CC=0,无睡眠停在 hfs 计算段;0x86 速率约 50kHz>100Hz 忙转佐证
+23-m4-busy-loop-cb4	0	M4-BUSY-LOOP	final	243e32b859211b9ee4b15765ea3d81adf0b20ce1b5f4b44c4c2eefa0bc1559a5	69632	6e4dc340cd2e8f48	M4:CB=4 变体,同样零等待停在计算段
+24-m5-io-attributes	0	M5-IO-ATTRIBUTES	final	48ea304707d3846aad0d5f61f8e49a2df2cd3555841b8816cad30ffd993f55a3	69632	6e4dc340cd2e8f48	M5:C6=5 停在 vfs_init_io_attributes 内(DK ioctl 族);蕴含 CC=3
+25-m5-probe-tail	0	M5-PROBE-TAIL	final	55747a85ff0ca76811ce168264590a8a67f5c2aa0ce2e4aa06c196c1e0ec65a1	69632	6e4dc340cd2e8f48	M5:C6=6 停在 VFS_START 返回后的 getattr/能力探测段
+26-m5-vnode-label	0	M5-VNODE-LABEL	final	900062ad0ac12dfe3a0754b71e70fe36997cd35d1f6432b9b8fd9515165ecc51	69632	6e4dc340cd2e8f48	M5:CD=1 且无 2,vnode_label 内挂起(H5 证实);只读审 phase-a-amfi 钩子
+27-m5-tail-pass	0	M5-TAIL-PASS	final	9ba630bdea49b03d79939af44a9b35c287aba9b229c0e69d68de6bce947f6e4b	69632	6e4dc340cd2e8f48	M5:C6=7 CD=2|e 尾段全过,0x67 同真;R6 挂起消失只判时序敏感。登记物理不可能页:0x67 写于 vfs_mountroot 返回后,彼时 C6 必已写 8(E8),判据文本冻结优先,单页窄窗不可实构
+28-complete-success-unlisted	0	INCONCLUSIVE-UNLISTED	final	f2e5f0edb60df45c5cdcd061b01961ea2ec9cc024b1b0e0b72d20666a49cd5f5	69632	6e4dc340cd2e8f48	§2 行7:mountroot 全成功(C6=8 67 同真),挂起消失;R6 纪律只可判时序敏感进 ADJUDICATION,禁宣布修复
+29-cc2-woke-unlisted	0	INCONCLUSIVE-UNLISTED	final	6b93e145baf1995bd2650223a943f1881a739bc9169de5d120869f903a4e2d2b	69632	6e4dc340cd2e8f48	CC=2 单独必要非充分:末次等待已醒,§2 行1 三条件不联合,未列形态禁读成 H1
+30-narrow-window-cc3-cb6	0	POST-FLUSH-HANG	final	56b958814add2a6dd676ab093c8abb76326d1b29b12b4b4c4265258b69a0de9f	69632	6e4dc340cd2e8f48	M0-7 窄窗容许:CC=3 CB=6 恰停在 flush 完成与 CB=7 两 store 之间,登记不判死
+31-c8-va-sanity-out	0	POST-FLUSH-HANG	final	e912e590276ae4632288a929bd798670d2d0b6ca89b36deb5e5c81204b0705a6	69632	6e4dc340cd2e8f48	M0-8 sanity 非硬判据:剥位指针 0x1234 不在内核堆 VA 区间,仅警告标注,rc 不变
+32-early-ladder-cb0	0	M2-EARLY-LADDER	final	8bdce936c620d0e5d7878d7b6b6d2e28305b52f8d7fadfcc73c71d217c50cc2e	69632	6e4dc340cd2e8f48	§2 行5:CC=0 CB=0,挂在 vfs_mountroot 候选调用之前,阶梯定位 C6=2
+40-neg-c5-illegal	3	-	final	bcbeef15c2e62d3a6d915f71db90f3a9830277bc6bb702ce5b1e730dc1605882	69632	6e4dc340cd2e8f48	M0-4:0xC5=5 越出 {0..4}∪{0xE0|e}
+41-neg-c6-illegal	3	-	final	bb0aa2631b1f7071598c6b41136eb360373ab659176f46ad29bf4625e0c928e9	69632	6e4dc340cd2e8f48	M0-4:0xC6=9 越出 D2 完整合法值集
+42-neg-cb-illegal	3	-	final	6c56cadf125c6ec7317104ca3d54efdc58f8ade63e9e3e32bafc7d0bbdf595fc	69632	6e4dc340cd2e8f48	M0-4:0xCB=8 越出 {0..7}
+43-neg-cc-illegal	3	-	final	13e1d94f0d0bd3ecaf0caea0c5c7d4d607240660a68dc111243c30a3ca491358	69632	6e4dc340cd2e8f48	M0-4:0xCC=4 越出阶梯 {0,1,2,3}
+44-neg-cd-illegal	3	-	final	17924564c9d14a6cc4e1cd75fadf01999a3125667ac442912380e8b2f1caa79a	69632	6e4dc340cd2e8f48	M0-4:0xCD=3 越出 {0,1}∪{2|(e<<8)}
+45-neg-pair-c7-no-c8	3	-	final	860573213b321c92dcc9a6848e7ab949f5e58289ac2f0efdcca44dd14f6a9e46	69632	6e4dc340cd2e8f48	M0-5:C7>=1 而 C8=0,等待场景指针缺失
+46-neg-pair-c8-no-c7	3	-	final	e55d68814a2df1e11f0aaaf95390fe8fb7c70503b10aee6f03b436a6af8f6af0	69632	6e4dc340cd2e8f48	M0-5:C7=0 而 C8 非零,配对自洽失败
+47-neg-done-gt-sub-plus-one	3	-	final	5cf0b349753fde40c51378858a58dbb7e87d845e096893f88b7b2b1c39ee7438	69632	6e4dc340cd2e8f48	M0-6:done=8>sub+1=7,±1 带宽外反单调锁
+48-neg-cc2-cb5	3	-	final	8bc956bf4c4cbc8c642113b72d0a8fe2e040c637d3f1d4f7bef03cc182355c9f	69632	6e4dc340cd2e8f48	M0-7:CC=2 而 CB=5<6,阶梯一致性矛盾
+49-neg-cc3-cb5	3	-	final	2724359e3dc71c62728dca1e37837ca02dfafb1b2574b32cb5091c6172eb9676	69632	6e4dc340cd2e8f48	M0-7:CC=3 而 CB=5∉{6,7},阶梯矛盾(窄窗仅容 CB=6)
+50-neg-cc1-cb7	3	-	final	ff3cfc55852dcde5fa6ae1a034fa98307c81ca8e4c80b6edb8f45273ae026d2b	69632	6e4dc340cd2e8f48	M0-7/M6:CC=1 而 CB=7,成功尾在 CB=7 之前,回退矛盾
+51-neg-panic	3	-	final	b5fde0b4e3cf136c25cbcbd3e8056290bffb8ac261cb65a823efcf1e84f87798	69632	6e4dc340cd2e8f48	M0-2:panic 页,仪器现场不可判读(render 注入 panic 文本)
+52-neg-c6-8-no67	3	-	final	b0fc653333b2263c4aa312d2fb28f0a9b2a62c86f1fed84e83fbaebe54b26935	69632	6e4dc340cd2e8f48	M6:C6=8 而 0x67=0,成功返回与里程碑矛盾
+53-neg-68-no-cursors	3	-	final	999abd308a3890dabb4d1a0fa3e87768499eff5abd6f4b4e389bfca41aa09007	69632	6e4dc340cd2e8f48	M6:0x68 非零而 C5/C6 全零,错误码无来源
+54-neg-cdpost-c6-5	3	-	final	d2943ce55f3fe4b065750321a5b8fada95eeef7414e6233a51889de8883945e6	69632	6e4dc340cd2e8f48	M6:CD=2 族而 C6=5 不为 7/8
+55-neg-cc0-c6-5	3	-	final	3fed911102efa67613f9166cf66a23d157da35946c74eeb53dd4c3c8ece3db1f	69632	6e4dc340cd2e8f48	M6:CC=0<3 而 C6=5,M5 蕴含矛盾(尾段须 flush 已完成)
+56-neg-fsadd-fail-no68	3	-	final	23fe3f27e17f53314d9e9bbe4a4a238f8c5490a23afc56f167ec01252bdc1d0d	69632	6e4dc340cd2e8f48	M6:C5=0xE0|ret 而 0x68 仍 0,应写 ENODEV
+57-neg-success-return-unawake	3	-	final	187858b27b0c133a88a5f470686b27d268f5b113b8f0e7126572d04b53c7778d	69632	6e4dc340cd2e8f48	M6:C6=0x20|(i<<8)|0 成功返回而 C8 未醒,mountroot 外新等待矛盾;fails 闸先于 CC=2 第一现场分支
+60-neg-canary-c0	2	RESERVED_SLOT_VIOLATION	final	d0e4ac55047d85c7fac75c1ca599f661519976d61c16bbcc933fa3d70fb0b8d5	69632	6e4dc340cd2e8f48	金丝雀 0xC0 被写,rc2 先于一切判读
+61-neg-bad-size	1	-	final	9d040b4023455841a95dba234b85248edf5e6ef1c4dd5436ce6155093fd10d7a	69631	6e4dc340cd2e8f48	69631 字节,长度校验拒绝
+62-neg-tail-magic	1	-	final	e05ecb4b2eed41d85b36c1425c7eb8c5d29cf0f749928be62779c07a2fd2eb73	69632	6e4dc340cd2e8f48	尾标 Y35ATL06 破坏
+63-neg-xnu-magic	1	-	final	b18f7e7ea189012d00c53d456125a4f306346ecd1824398224477a87520cdaad	69632	6e4dc340cd2e8f48	xnu 标 Y35AXNU2 破坏
+64-neg-wrong-prefix	1	-	final	861ecf441d1dc12e606ad6bfa7397082f79f684f2eeea1c85f4d4511740e5da8	69632	787732273eaf8d99	页前缀 exp-31 78773227...,与 --expect-kernel-prefix 给出的 exp40 前缀不等
+65-neg-unmapped-prefix	1	-	final	d0d0b018e52affd71a2b19e2ae6003da838529303f59bf8c4098115531a06d43	69632	1122334455667788	页前缀 11223344... 在契约表外,即使与期望前缀一致也无条件 rc1 fail-closed
+66-neg-old-contract-0x83	2	RESERVED_SLOT_VIOLATION	final	63b9655be2d69540d9f4a0d03fcbc9f7ad7328723748dcc77bd3faf3385a6737	69632	eb1c6a3fe29ec73c	旧页代 exp-30 前缀下 0x83 仍是保留槽,非零即 rc2(保留集按页代作用域)

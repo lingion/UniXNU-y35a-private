@@ -162,12 +162,298 @@ EXP30B_INSTRUMENTATION_SLOTS = (
 # 7a66781aa9e5dd15700db53b546b5f, unstripped bytes shasum-verified equal.
 EXP30B_KERNEL_PREFIX = "9d63edf8680cdc46"
 
-# prefix -> (instrumentation slot set, reserved set). Exactly three keys
-# (rev6.6); any other prefix is refused (rc 1), never heuristically judged.
+# --- exp-40 contract (GATES-PLAN G4; exp40-compare-plan.md §0/§1/§2 sha
+# 7bc2fce0...; m0-m6-criteria.md v2 with A1/A2/A3/A4 adjudications and
+# D1/D2/D3 registered deviations; slot semantics true source =
+# patches/xnu/native-y35a-mountroot-path-probe-v2.patch sha e3c142d3...).
+# Generation discrimination stays pinned to the expected KERNEL_PREFIX;
+# new-slot presence never decides the generation (exp30b §5.8 inherited).
+#
+# G4 "25 slots" = exp30b 16 instrumentation slots + 8 new mountroot slots
+# + the (0xC0,) reserved canary (m0-m6 M0 item 1 counts the canary).
+EXP40_NEW_SLOTS = (0xC5, 0xC6, 0xC7, 0xC8, 0xCA, 0xCB, 0xCC, 0xCD)
+EXP40_INSTRUMENTATION_SLOTS = EXP30B_INSTRUMENTATION_SLOTS + EXP40_NEW_SLOTS
+
+# Measured CI backfill (G3 receipt): first 16 hex of the exp40 package
+# kernel.macho sha256 6e4dc340cd2e8f48386b2aa9402de063f7fc46b5f4433acc
+# 191df271fc5a0639 (package run 48968635211, pinned in exp40-binding.json
+# kernel_sha / kernel_prefix). Reusing the 30B value 9d63edf8680cdc46 is
+# forbidden (compare-plan §0). Single-point constant: the PAGE_CONTRACTS
+# key below goes through this same constant; the run-plan mapping table
+# is backfilled in the G7 batch (three write points).
+EXP40_KERNEL_PREFIX = "6e4dc340cd2e8f48"
+
+# Branch tokens frozen at G4 landing (2026-12-12 review): the criteria
+# name the branches but never freeze the emitted label strings; the 18
+# labels below follow the criteria branch names one-to-one, and the
+# machine-checkable truth is expected.tsv + probe-matrix.json in
+# tests/fixtures/exp40-probe-pages (same discipline as the exp30b
+# 45-page draft tokens frozen at their landing).
+EXP40_BRANCH_TOKENS = (
+    "M1-REGISTER-HANG", "M1-FSADD-FAILED", "M1-GAP-SEGMENT-A",
+    "H1-PINNED", "M3-B-LOST-WAKEUP", "M2-BUF-WAIT", "M2-TAIL-WAIT",
+    "M2-RONLY-SKIP-FLUSH", "M2-EARLY-LADDER", "POST-FLUSH-HANG",
+    "M4-BUSY-LOOP", "M5-IO-ATTRIBUTES", "M5-PROBE-TAIL", "M5-VNODE-LABEL",
+    "M5-TAIL-PASS", "ENODEV-RECUR",
+    "INCONCLUSIVE-UNLISTED", "RESERVED_SLOT_VIOLATION",
+)
+
+SLOT_LABELS.update({
+    0xC5: "exp40 S1 hfs_register stage cursor (1..4, 0xE0|ret=fail)",
+    0xC6: "exp40 S2 vfs_mountroot cursor (1/2/0x1X/0x2X/5/6/7/8/0xE0|e)",
+    0xC7: "exp40 S3 buf_biowait entry count (+1 bias, readback n = n-1)",
+    0xC8: "exp40 S4 last-wait bp pointer, bit0 = woke mark (A2)",
+    0xCA: "exp40 S5 sub=low32 submit / done=high32 complete (A3 3-exit)",
+    0xCB: "exp40 S6 hfs_mountfs stage cursor (write-once 1..7)",
+    0xCC: "exp40 S7 success-tail ladder (0/1/2/3, A1)",
+    0xCD: "exp40 S8 vnode_label pre=1 / post=2|(err<<8)",
+})
+
+# Kernel heap VA sanity window for the stripped 0xC8 pointer (A2/D1:
+# vm_param.h:179 VM_MIN_KERNEL_ADDRESS; sanity annotation only, M0 item 8
+# explicitly non-hard, never a criterion).
+EXP40_VA_MIN = 0xFFFFFFE000000000
+EXP40_VA_MAX = 0xFFFFFFF3FFFFFFFF
+ENODEV_ENCODED = 0xEF000006  # root-mount-probe: 0xEF000000 | ENODEV(6)
+
+
+def _exp40_c6_legal(v: int) -> bool:
+    """M0 item 4 (D2 full anchor-line definition): plain cursor set,
+    0x10|(i<<8)|t pre-call and 0x20|(i<<8)|e post-call forms with i>=1
+    (low byte carries the 0x10/0x20 tag bit), and 0xE0|e bdevvp failure."""
+    if v in (0, 1, 2, 5, 6, 7, 8):
+        return True
+    if 0xE0 <= v <= 0xFF:
+        return True
+    # pre form 0x10|(i<<8)|t carries bit4, post form 0x20|(i<<8)|e
+    # carries bit5; either tag bit plus idx = v>>8 >= 1.
+    return v >= 0x100 and (v & 0x30) != 0 and (v >> 8) >= 1
+
+
+def _exp40_c5_legal(v: int) -> bool:
+    return v in (0, 1, 2, 3, 4) or 0xE1 <= v <= 0xFF
+
+
+def _exp40_cd_legal(v: int) -> bool:
+    return v in (0, 1) or ((v & 0xFF) == 2 and (v >> 16) == 0)
+
+
+def adjudicate_exp40(raw: bytes) -> tuple[str, list[str], list[str]]:
+    """exp-40 criteria (m0-m6-criteria.md v2, frozen evaluation order
+    M0 -> M1 -> M2 -> M3 -> M4 -> M5 -> M6). Returns (branch token,
+    completeness/contradiction failures, output lines).
+
+    rc decisions stay with the caller: reserved violation -> 2 (checked
+    first, exp30b precedence inherited); fails non-empty -> 3
+    (INCONCLUSIVE instrument defect, M0 any failure = no second boot
+    shot); otherwise the branch token -> 0.
+
+    Draft single-page operationalizations (registered in the G4 draft
+    README, adjudication pending at G10 with real pages):
+    - "0xCA stopped incrementing" (compare-plan §2 row 1) on a single
+      page = sub-done >= 2 (M3-a form: completions stalled behind
+      submissions); "still incrementing" (row 2) = |sub-done| <= 1.
+      True stall confirmation needs two-window/rate_window evidence.
+    - Intra-M3 order: M3-c (sub==0, path assumption broken) is checked
+      before M3-a/M3-b because zero submissions excludes both.
+    - compare-plan §2 row 3 (CC==3 + 0x67/0x68 both 0) is the family
+      token POST-FLUSH-HANG; M5 tail sub-stage tokens refine it when
+      0xC6/0xCD locate the hang (m0-m6 M2 cross / M5 rows).
+    - compare-plan §2 row 4 (CC==1) is a listed rc0 branch; the m0-m6
+      M2 cross "归 M6" is read as path-assumption review routing (the
+      M6 rc3 bullet list does not include CC==1/CB==6).
+    """
+    g = lambda s: slot_value(raw, s)
+    out: list[str] = []
+    fails: list[str] = []
+    c5, c6, c7, c8 = g(0xC5), g(0xC6), g(0xC7), g(0xC8)
+    ca, cb, cc, cd = g(0xCA), g(0xCB), g(0xCC), g(0xCD)
+    sub = ca & 0xFFFFFFFF
+    done = ca >> 32
+    vfs_ok = g(0x67)
+    vfs_err = g(0x68)
+    setconf = g(0x66)
+    woke = (c8 & 1) == 1
+    unawake = c7 >= 2 and c8 != 0 and not woke
+    bp = c8 & ~1
+
+    # ---- M0 instrument completeness (any failure = INCONCLUSIVE,
+    # no second boot shot; prefix equality is the caller's rc1 layer,
+    # canary is the caller's rc2 layer) ----
+    is_knuf = raw[0x0000:0x0004] == b"KNUF" and b"panic(" in raw[:0x4000]
+    panic = is_knuf or (b"panic(" in raw) or (b"Kernel data abort" in raw)
+    if panic:
+        fails.append("M0-2: panic 页,仪器现场不可判读")
+    if not _exp40_c5_legal(c5):
+        fails.append(f"M0-4: 0xC5={c5:#x} 越出合法值集 {{0..4}}∪{{0xE0|e,e∈[1,255]}}")
+    if not _exp40_c6_legal(c6):
+        fails.append(f"M0-4: 0xC6={c6:#x} 越出合法值集(D2 完整锚行定义)")
+    if not (0 <= cb <= 7):
+        fails.append(f"M0-4: 0xCB={cb:#x} 越出合法值集 {{0..7}}")
+    if not (0 <= cc <= 3):
+        fails.append(f"M0-4: 0xCC={cc:#x} 越出阶梯合法值集 {{0,1,2,3}}")
+    if not _exp40_cd_legal(cd):
+        fails.append(f"M0-4: 0xCD={cd:#x} 越出合法值集 {{0,1}}∪{{2|(e<<8)}}")
+    if c7 >= 1 and c8 == 0:
+        fails.append("M0-5: 0xC7>=1 而 0xC8==0:等待场景指针缺失,仪器缺失")
+    if c7 == 0 and c8 != 0:
+        fails.append("M0-5: 0xC7==0 而 0xC8 非零:配对自洽失败")
+    if done > sub + 1:
+        fails.append(f"M0-6: done={done} > sub+1={sub + 1}:S5 反单调锁(±1 带宽外)")
+    if cc in (1, 2) and cb != 6:
+        fails.append(f"M0-7: 0xCC={cc} 而 0xCB={cb}!=6:阶梯一致性矛盾")
+    if cc == 3 and cb not in (6, 7):
+        fails.append(f"M0-7: 0xCC==3 而 0xCB={cb}∉{{6,7}}:阶梯矛盾(窄窗 CB==6 容许)")
+
+    # ---- M6 contradiction locks (single-page provable subset; the
+    # write-once cursor regression bullet needs two windows and is not
+    # decidable here, registered as such) ----
+    cd_post = (cd & 0xFF) == 2 and cd >= 2
+    c6_post_success = c6 >= 0x100 and (c6 & 0x20) != 0 and (c6 & 0xFF) == 0x20
+    if c6 == 8 and vfs_ok == 0:
+        fails.append("M6: 0xC6==8 而 0x67==0:成功返回与里程碑矛盾")
+    if vfs_err != 0 and c5 == 0 and c6 == 0:
+        fails.append("M6: 0x68 非零而 0xC5/0xC6 全零:错误码无来源")
+    if cd_post and c6 not in (7, 8):
+        fails.append(f"M6: 0xCD==2 族而 0xC6={c6:#x} 不为 7/8")
+    if cc < 3 and c6 in (5, 6, 7):
+        fails.append(f"M6: 0xCC={cc}<3 而 0xC6∈{{5,6,7}}:M5 蕴含矛盾(尾段须 flush 已完成)")
+    if c6 == 7 and cd_post and vfs_ok == 0:
+        fails.append("M6: 0xC6==7 且 0xCD==2 族而 0x67==0:尾段全过与里程碑矛盾")
+    if 0xE0 <= c5 <= 0xFF and vfs_err == 0:
+        fails.append("M6: 0xC5==0xE0|ret(vfs_fsadd 失败)而 0x68 仍 0:应写 ENODEV")
+    if c6_post_success and unawake:
+        fails.append("M6: 0xC6==0x20|(i<<8)|0 成功返回而 0xC8 未醒:mountroot 外新等待,矛盾")
+
+    if fails:
+        return "INCONCLUSIVE-INSTRUMENT", fails, out
+
+    # ---- decode outputs (bias / bit0 strip / A3 coverage caliber) ----
+    waits = c7 - 1 if c7 >= 1 else 0
+    out.append(f"S3 等待次数={waits} (0xC7 读回 {c7},+1 偏置)")
+    out.append(f"S4 bp={bp:#x} 已醒={woke} (bit0 剥除,A2/D1;规格 bit63 恒空操作禁判读)")
+    out.append(f"S5 sub={sub} done={done} sub-done={sub - done} (±1 带宽;done 三出口全覆盖 A3,无早退盲区)")
+    out.append(f"游标: C5={c5:#x} C6={c6:#x} CB={cb} CC={cc} CD={cd:#x}")
+    if woke:
+        if EXP40_VA_MIN <= bp <= EXP40_VA_MAX:
+            out.append("M0-8 sanity: 剥位指针落内核堆 VA 区间(非硬判据)")
+        else:
+            out.append(f"M0-8 sanity 警告: 剥位指针 {bp:#x} 不在内核堆 VA 区间(仅标注,非硬判据)")
+
+    # ---- M1 registration-segment hang (H4) ----
+    if c5 in (1, 2, 3) and c6 == 0:
+        out.append(f"M1: 挂在 y35a_hfs_register 游标 {c5} 对应调用内(1=vfs_fsadd 2=hfs_init_zones 3=hfs_sysctl_register)")
+        return "M1-REGISTER-HANG", fails, out
+    if 0xE0 <= c5 <= 0xFF:
+        out.append("M1: vfs_fsadd 失败但循环继续,hfs 未注册;0x68 已写错误码")
+        return "M1-FSADD-FAILED", fails, out
+    if c5 == 4 and c6 == 0:
+        out.append("M1: 注册全过,挂在 bsd_init 段 A 出口到 vfs_mountroot 入口之间(含 order37 插入点),该缝隙无既有仪器")
+        return "M1-GAP-SEGMENT-A", fails, out
+    if c5 == 0 and setconf == 0x66 and c6 == 0:
+        out.append("M1: 未进入 y35a_hfs_register,挂点更早;禁现场发明解释")
+        return "INCONCLUSIVE-UNLISTED", fails, out
+
+    # ---- compare-plan §2 row 6: ENODEV recurrence ----
+    if vfs_err == ENODEV_ENCODED:
+        out.append("§2 行6: 0x68=ENODEV 复现,与 exp-31 不同型;查 exp40 清单与 fallback-v3 链差,禁双变量归因(30B 教训)")
+        return "ENODEV-RECUR", fails, out
+
+    # ---- M2/M3: buf wait confirmed, S7 first scene has priority ----
+    if cc == 2:
+        out.append("S7 第一现场: 0xCC==2,flush(HFS_FVH_WAIT) 已调用未返回(A1)")
+        if unawake:
+            if sub == 0:
+                out.append("M3-c: sub==0 而等待在场,等待的 buf 不经 spec_strategy,路径假设错;禁现场发明解释")
+                return "INCONCLUSIVE-UNLISTED", fails, out
+            if sub - done >= 2:
+                out.append("§2 行1: CC=2 终值 + 0xC8 未醒 + 0xCA 停滞(单页口径 sub-done>=2)三条件联合,H1 直接证据钉死")
+                out.append("H1 钉死须三条件联合;CC=2 单独必要非充分。真停滞确认待两窗/rate_window 佐证(G10)")
+                return "H1-PINNED", fails, out
+            out.append("§2 行2: CC=2 而 |sub-done|<=1,I/O 在完成但唤醒丢失(M3-b 丢唤醒),非 H1 原形")
+            return "M3-B-LOST-WAKEUP", fails, out
+        out.append("CC==2 而末次等待已醒或无等待:§2 未列形态")
+        return "INCONCLUSIVE-UNLISTED", fails, out
+
+    if unawake:
+        out.append("M2: 0xC7>=2 且 0xC8 bit0==0,末次 buf_biowait 未返回,挂起=无期限 buf 等待(H1 证实)")
+        if cc == 3 and cb == 7 and c6 in (5, 6):
+            out.append("M2 交叉: CB=7 CC=3 C6∈{5,6},mountfs 已成功,等待在段 E 尾段")
+            branch = "M2-TAIL-WAIT"
+        elif cc == 0:
+            if c6 >= 0x100 and (c6 & 0x10) != 0 and cb in (2, 3, 4):
+                out.append(f"M2 交叉: 等待发生在 hfs_mountfs 第 {cb - 1} 阶段读之后(CB=2 首 VH/MDB 读;CB=3 首读后;CB=4 第二 MDB 读后)")
+            elif cb in (5, 6):
+                out.append("M2 交叉: CB∈{5,6} 且 CC=0,等待在 journal 决定点之后或 MountHFSPlusVolume 内(B-tree/catalog buf 读)")
+            branch = "M2-BUF-WAIT"
+        else:
+            out.append("未列的未醒组合(CC 非 0/3 或 CB 非 7)")
+            return "INCONCLUSIVE-UNLISTED", fails, out
+        if sub == 0:
+            out.append("M3-c: sub==0 而等待在场,路径假设错")
+            return "INCONCLUSIVE-UNLISTED", fails, out
+        if sub - done >= 2:
+            out.append("M3-a: sub-done>=2,提交后 strategy 未完成/未被调;查 spec_strategy→mdevstrategy 路由")
+        else:
+            out.append("M3-b: |sub-done|<=1 且未醒,丢唤醒竞态;离线审 buf_mtxp 窗口与同 bp 复用")
+        return branch, fails, out
+
+    # ---- compare-plan §2 row 3 family (CC==3, 0x67/0x68 both 0),
+    # refined by M5 tail sub-stage location ----
+    if cc == 3 and vfs_ok == 0 and vfs_err == 0:
+        if c6 == 5:
+            out.append("M5: 停在 vfs_init_io_attributes 内(DK ioctl 族);§2 行3 族:flush 已完成仍不返回")
+            return "M5-IO-ATTRIBUTES", fails, out
+        if cd == 1:
+            out.append("M5: vnode_label 内挂起(H5 证实);只读审 phase-a-amfi mac_vnode_label 钩子")
+            return "M5-VNODE-LABEL", fails, out
+        if c6 == 6:
+            out.append("M5: 停在 VFS_START 返回后的 getattr/能力探测段;§2 行3 族")
+            return "M5-PROBE-TAIL", fails, out
+        out.append("§2 行3: CC=3 + 0x67/0x68 双 0,flush 已完成仍不返回,挂点在成功尾之后;焦点转 hfs_mountroot 后续/launchd 前链")
+        return "POST-FLUSH-HANG", fails, out
+
+    # ---- compare-plan §2 row 4 ----
+    if cc == 1:
+        out.append("§2 行4: root 只读挂载,flush 未执行;查挂载 flags 来源,单变量核对 ramdisk 读写属性")
+        out.append("M2 交叉注记: root 初次 mount 预期 ronly==0,CC==1 说明 ronly 非 0,路径假设须复核(M6 复核路由,非 rc3)")
+        return "M2-RONLY-SKIP-FLUSH", fails, out
+
+    # ---- M4 busy loop (H2) ----
+    if c7 == 1 and c6 >= 0x100 and (c6 & 0x10) != 0 and cb <= 4 and cc == 0:
+        s86 = g(0x86)
+        start = g(0x88)
+        last = g(0x8E)
+        rate_note = "0x86 增量不可算"
+        if start != 0 and last > start:
+            hz = s86 / ((last - start) / TIMER_FREQ_HZ)
+            rate_note = f"0x86 全程速率={hz:.1f} Hz" + (">100 Hz,CPU 忙转佐证" if hz > 100 else "(<=100 Hz,忙转佐证不足)")
+        out.append(f"M4: 零次 buf 等待停在 hfs 计算段(CB={cb});{rate_note};对 MountHFSPlusVolume/B-tree 加带上界迭代计数槽")
+        return "M4-BUSY-LOOP", fails, out
+
+    # ---- M5 tail-all-pass (0x67 same-truth required, else M6 above) ----
+    if c6 == 7 and cd_post and vfs_ok != 0:
+        out.append("M5: 尾段全过,0x67 同真;R6 纪律:挂起消失只可判时序敏感进 ADJUDICATION,禁宣布修复")
+        return "M5-TAIL-PASS", fails, out
+
+    # ---- compare-plan §2 row 5: CC==0 early ladder ----
+    if cc == 0:
+        ladder = (("CB", cb), ("C6", c6), ("C5", c5))
+        out.append(f"§2 行5: 未达成功尾,按 S1-S6 阶梯定位最后到达槽:CB={cb} C6={c6:#x} C5={c5:#x} C7={c7} CA={ca:#x}")
+        return "M2-EARLY-LADDER", fails, out
+
+    out.append("判据矩阵未覆盖组合;R6 纪律:挂起消失只可判时序敏感进 ADJUDICATION;禁读成 H1 证实")
+    return "INCONCLUSIVE-UNLISTED", fails, out
+# prefix -> (instrumentation slot set, reserved set). Exactly four keys
+# (rev6.6 closed-key discipline + G4 exp40 append); any other prefix is
+# refused (rc 1), never heuristically judged. The exp40 key goes through
+# the single-point EXP40_KERNEL_PREFIX constant (measured CI backfill;
+# the draft sentinel resolution arm retired at G4 landing).
 PAGE_CONTRACTS = {
     "eb1c6a3fe29ec73c": (EXP30_INSTRUMENTATION_SLOTS, DEFAULT_RESERVED),
     "787732273eaf8d99": (EXP30_INSTRUMENTATION_SLOTS, DEFAULT_RESERVED),
     EXP30B_KERNEL_PREFIX: (EXP30B_INSTRUMENTATION_SLOTS, (0xC0,)),
+    EXP40_KERNEL_PREFIX: (EXP40_INSTRUMENTATION_SLOTS, (0xC0,)),
 }
 
 # Historical regression prefixes kept on the legacy exp-30 decode path
@@ -549,6 +835,7 @@ def main(argv: list[str] | None = None) -> int:
     # equal-but-distinct slot tuple (e.g. rebuilt from a serialized
     # contract), routing the page to the wrong generation's rules.
     exp30b_mode = contract is not None and contract[0] == EXP30B_INSTRUMENTATION_SLOTS
+    exp40_mode = contract is not None and contract[0] == EXP40_INSTRUMENTATION_SLOTS
     reserved = (explicit_reserved if explicit_reserved is not None
                 else (contract[1] if contract is not None else DEFAULT_RESERVED))
 
@@ -628,6 +915,23 @@ def main(argv: list[str] | None = None) -> int:
             for reason in fails:
                 print("exp30b completeness/self-consistency failure:", reason)
             print("status: INCONCLUSIVE (exp-30b instrumentation missing or inconsistent)")
+            return 3
+        print(f"branch: {branch}")
+        print(f"status: {branch}")
+        return 0
+
+    if exp40_mode:
+        print("== exp40 adjudication ==")
+        branch, fails, lines = adjudicate_exp40(raw)
+        for line in lines:
+            print(line)
+        if reserved_bad:
+            print("status: RESERVED_SLOT_VIOLATION")
+            return 2
+        if fails:
+            for reason in fails:
+                print("exp40 completeness/contradiction failure:", reason)
+            print("status: INCONCLUSIVE (exp-40 instrument defect or contradiction; M0 failure = no second boot shot)")
             return 3
         print(f"branch: {branch}")
         print(f"status: {branch}")

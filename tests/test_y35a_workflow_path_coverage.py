@@ -144,6 +144,18 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json",
         ".github/workflows/unixnu-validation.yml",
     ),
+    # exp40 PROBE-GATE (G4 landing): the gates suite drives the real
+    # decoder CLI over the 57-page matrix with its expected table, the
+    # machine-readable probe matrix and the fixture generator (hygiene
+    # checker + PAGES payloads). The comment anchor in the gate source
+    # pins the full literal paths; the package workflow needs the gates
+    # file and the exp40 fixture glob explicitly.
+    "tests/test_y35a_exp40_gates.py": (
+        "scripts/y35a/decode_y35a_page.py",
+        "tests/fixtures/exp40-probe-pages/expected.tsv",
+        "tests/fixtures/exp40-probe-pages/probe-matrix.json",
+        "tests/fixtures/exp40-probe-pages/gen_probe_pages.py",
+    ),
 }
 
 # workflow -> directory globs that must be watched by that workflow

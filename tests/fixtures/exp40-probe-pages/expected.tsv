@@ -1,0 +1,58 @@
+page	exp_rc	primary_token	aux_or_note	prefix_state
+01-h1-pinned	0	H1-PINNED	§2 行1:CC=2 终值 + 0xC8 bit0=0 未醒 + 0xCA 停滞(单页口径 sub-done=3>=2)三条件联合,H1 直接证据钉死	final
+02-m3b-lost-wakeup	0	M3-B-LOST-WAKEUP	§2 行2:CC=2 而 |sub-done|=0<=1,I/O 在完成但唤醒丢失,非 H1 原形;CC=2 单独必要非充分	final
+03-m3b-done-plus-one-boundary	0	M3-B-LOST-WAKEUP	M0-6 闭区间边界:done=sub+1 在 ±1 带宽内合法,仍归 M3-b,不得误判反单调	final
+04-post-flush-hang	0	POST-FLUSH-HANG	§2 行3:CC=3 + 0x67/0x68 双 0,flush 已完成仍不返回,挂点在成功尾之后	final
+05-ronly-skip-flush	0	M2-RONLY-SKIP-FLUSH	§2 行4:CC=1 root 只读挂载 flush 未执行;查挂载 flags 来源,单变量核对 ramdisk 读写属性	final
+06-early-ladder-cb3	0	M2-EARLY-LADDER	§2 行5:CC=0 未达成功尾,末次等待已醒,按 S1-S6 阶梯定位最后到达槽 CB=3	final
+07-enodev-recur	0	ENODEV-RECUR	§2 行6:0x68=ENODEV(0xEF000006)复现,与 exp-31 不同型,查清单链差,禁双变量归因	final
+08-m1-register-hang-1	0	M1-REGISTER-HANG	M1:0xC5=1 且 0xC6=0,挂在 y35a_hfs_register 的 vfs_fsadd 调用内	final
+09-m1-register-hang-2	0	M1-REGISTER-HANG	M1:0xC5=2 且 0xC6=0,挂在 y35a_hfs_register 的 hfs_init_zones 调用内	final
+10-m1-register-hang-3	0	M1-REGISTER-HANG	M1:0xC5=3 且 0xC6=0,挂在 y35a_hfs_register 的 hfs_sysctl_register 调用内	final
+11-m1-fsadd-failed	0	M1-FSADD-FAILED	M1:0xC5=0xE0|ret vfs_fsadd 失败但循环继续,0x68 已写 ENODEV	final
+12-m1-gap-segment-a	0	M1-GAP-SEGMENT-A	M1:注册全过 C6=0,挂在 bsd_init 段 A 出口到 vfs_mountroot 入口之间(含 order37 插入点)	final
+13-m1-not-entered-unlisted	0	INCONCLUSIVE-UNLISTED	§2 行7/M1:C5=0 而 0x66 已写,未进入 y35a_hfs_register,挂点更早;禁现场发明解释	final
+14-m2-bufwait-cb2-m3a	0	M2-BUF-WAIT	M2:C7>=2 未醒;交叉 CB=2 首个 VH/MDB 读之后;M3-a sub-done=3>=2 提交后 strategy 未完成	final
+15-m2-bufwait-cb3-m3a	0	M2-BUF-WAIT	M2 交叉 CB=3:首读之后第二读/journal/MountHFSPlusVolume 之前的 buf 读;M3-a	final
+16-m2-bufwait-cb4-m3a	0	M2-BUF-WAIT	M2 交叉 CB=4:第二 MDB 读之后(HFS-wrapper 路径);M3-a	final
+17-m2-bufwait-cb5-m3b	0	M2-BUF-WAIT	M2 交叉 CB=5 CC=0:journal 决定点之后(A4 两路都过 5);M3-b |sub-done|=0 丢唤醒	final
+18-m2-bufwait-cb6-m3b	0	M2-BUF-WAIT	M2 交叉 CB=6 CC=0:MountHFSPlusVolume 内 B-tree/catalog buf 读;M3-b	final
+19-m2-tail-wait-m3a	0	M2-TAIL-WAIT	M2 交叉 CB=7 CC=3 C6=5:mountfs 已成功 flush 已完成,等待在段 E 尾段;M3-a	final
+20-m3c-sub-zero	0	INCONCLUSIVE-UNLISTED	§2 行7/M3-c:sub=0 而 C7>=2,等待的 buf 不经 spec_strategy,路径假设错;禁现场发明解释	final
+21-m3c-sub-zero-cc2	0	INCONCLUSIVE-UNLISTED	M3-c 在 S7 第一现场内:CC=2 未醒而 sub=0,路径假设错,不得读成 H1	final
+22-m4-busy-loop-cb3	0	M4-BUSY-LOOP	M4:C7 读回 1(零次等待)C6=0x1X CB=3<5 CC=0,无睡眠停在 hfs 计算段;0x86 速率约 50kHz>100Hz 忙转佐证	final
+23-m4-busy-loop-cb4	0	M4-BUSY-LOOP	M4:CB=4 变体,同样零等待停在计算段	final
+24-m5-io-attributes	0	M5-IO-ATTRIBUTES	M5:C6=5 停在 vfs_init_io_attributes 内(DK ioctl 族);蕴含 CC=3	final
+25-m5-probe-tail	0	M5-PROBE-TAIL	M5:C6=6 停在 VFS_START 返回后的 getattr/能力探测段	final
+26-m5-vnode-label	0	M5-VNODE-LABEL	M5:CD=1 且无 2,vnode_label 内挂起(H5 证实);只读审 phase-a-amfi 钩子	final
+27-m5-tail-pass	0	M5-TAIL-PASS	M5:C6=7 CD=2|e 尾段全过,0x67 同真;R6 挂起消失只判时序敏感。登记物理不可能页:0x67 写于 vfs_mountroot 返回后,彼时 C6 必已写 8(E8),判据文本冻结优先,单页窄窗不可实构	final
+28-complete-success-unlisted	0	INCONCLUSIVE-UNLISTED	§2 行7:mountroot 全成功(C6=8 67 同真),挂起消失;R6 纪律只可判时序敏感进 ADJUDICATION,禁宣布修复	final
+29-cc2-woke-unlisted	0	INCONCLUSIVE-UNLISTED	CC=2 单独必要非充分:末次等待已醒,§2 行1 三条件不联合,未列形态禁读成 H1	final
+30-narrow-window-cc3-cb6	0	POST-FLUSH-HANG	M0-7 窄窗容许:CC=3 CB=6 恰停在 flush 完成与 CB=7 两 store 之间,登记不判死	final
+31-c8-va-sanity-out	0	POST-FLUSH-HANG	M0-8 sanity 非硬判据:剥位指针 0x1234 不在内核堆 VA 区间,仅警告标注,rc 不变	final
+32-early-ladder-cb0	0	M2-EARLY-LADDER	§2 行5:CC=0 CB=0,挂在 vfs_mountroot 候选调用之前,阶梯定位 C6=2	final
+40-neg-c5-illegal	3	-	M0-4:0xC5=5 越出 {0..4}∪{0xE0|e}	final
+41-neg-c6-illegal	3	-	M0-4:0xC6=9 越出 D2 完整合法值集	final
+42-neg-cb-illegal	3	-	M0-4:0xCB=8 越出 {0..7}	final
+43-neg-cc-illegal	3	-	M0-4:0xCC=4 越出阶梯 {0,1,2,3}	final
+44-neg-cd-illegal	3	-	M0-4:0xCD=3 越出 {0,1}∪{2|(e<<8)}	final
+45-neg-pair-c7-no-c8	3	-	M0-5:C7>=1 而 C8=0,等待场景指针缺失	final
+46-neg-pair-c8-no-c7	3	-	M0-5:C7=0 而 C8 非零,配对自洽失败	final
+47-neg-done-gt-sub-plus-one	3	-	M0-6:done=8>sub+1=7,±1 带宽外反单调锁	final
+48-neg-cc2-cb5	3	-	M0-7:CC=2 而 CB=5<6,阶梯一致性矛盾	final
+49-neg-cc3-cb5	3	-	M0-7:CC=3 而 CB=5∉{6,7},阶梯矛盾(窄窗仅容 CB=6)	final
+50-neg-cc1-cb7	3	-	M0-7/M6:CC=1 而 CB=7,成功尾在 CB=7 之前,回退矛盾	final
+51-neg-panic	3	-	M0-2:panic 页,仪器现场不可判读(render 注入 panic 文本)	final
+52-neg-c6-8-no67	3	-	M6:C6=8 而 0x67=0,成功返回与里程碑矛盾	final
+53-neg-68-no-cursors	3	-	M6:0x68 非零而 C5/C6 全零,错误码无来源	final
+54-neg-cdpost-c6-5	3	-	M6:CD=2 族而 C6=5 不为 7/8	final
+55-neg-cc0-c6-5	3	-	M6:CC=0<3 而 C6=5,M5 蕴含矛盾(尾段须 flush 已完成)	final
+56-neg-fsadd-fail-no68	3	-	M6:C5=0xE0|ret 而 0x68 仍 0,应写 ENODEV	final
+57-neg-success-return-unawake	3	-	M6:C6=0x20|(i<<8)|0 成功返回而 C8 未醒,mountroot 外新等待矛盾;fails 闸先于 CC=2 第一现场分支	final
+60-neg-canary-c0	2	RESERVED_SLOT_VIOLATION	金丝雀 0xC0 被写,rc2 先于一切判读	final
+61-neg-bad-size	1	-	69631 字节,长度校验拒绝	final
+62-neg-tail-magic	1	-	尾标 Y35ATL06 破坏	final
+63-neg-xnu-magic	1	-	xnu 标 Y35AXNU2 破坏	final
+64-neg-wrong-prefix	1	-	页前缀 exp-31 78773227...,与 --expect-kernel-prefix 给出的 exp40 前缀不等	final
+65-neg-unmapped-prefix	1	-	页前缀 11223344... 在契约表外,即使与期望前缀一致也无条件 rc1 fail-closed	final
+66-neg-old-contract-0x83	2	RESERVED_SLOT_VIOLATION	旧页代 exp-30 前缀下 0x83 仍是保留槽,非零即 rc2(保留集按页代作用域)	final

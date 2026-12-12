@@ -198,18 +198,20 @@ def test_binding_doc_pins_equal_head_blobs():
 def test_ci_blockers_retired_others_stay():
     b = _binding()
     joined = " ".join(b["bound_blockers"])
-    # the three blockers this batch legitimately retires
+    # the three G3 blockers stay retired
     assert "草案落库" not in joined
     assert "native CI 构建未跑" not in joined
     assert "kernel_prefix PENDING-CI" not in joined
+    # G4 landing retired two more (decoder page contract + probe matrix);
+    # the retired wording must not reappear
+    assert "页代契约未实现" not in joined
+    assert "PROBE-GATE 未生成" not in joined
     # gates that have NOT run must keep their blockers registered
-    assert "解码器" in joined
-    assert "PROBE-GATE" in joined
     assert "入口脚本" in joined
     assert "run-plan" in joined
     assert "LINKED-GATE" in joined
     assert "READY" in joined
-    assert len(b["bound_blockers"]) == 6
+    assert len(b["bound_blockers"]) == 4
 
 
 def test_decode_command_template_prefix_backfilled():
