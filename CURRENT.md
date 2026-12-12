@@ -2,7 +2,7 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-10T10:50:00+08:00。
+2026-12-12T12:02:00+08:00。
 
 ## 任务状态
 
@@ -63,13 +63,13 @@ H-EXP30-ASM/H-A1/H-A2 均不可正式裁定。amended 解码 rc=0（`399a0f9`）
 
 ## 下一动作
 
-exp-30b 纯观测单变量候选设计：唯一差异一枚观测补丁（仪器可达性处置+
-0x88 窗口序号+DEC 返回值分布三桶+past_deadline_timers 计数导出+停止点
-快照），判据预注册；契约测试 TDD 红绿→manifest/provenance 接线→CI 闭包→
-新 run plan DRAFT→BOUND→G0 后一次上机。不做单纯仪器修复上机、不跳过
-风暴解释直接进挂载、不直接改 DECREMENTER_MIN/ICFGR。本地提交自主；
-push 已获用户永久批准（LOG 09:59 裁决登记，门禁不放松）；每次设备动作
-仍须 BOUND run plan+G0，失败即 `device_run_allowed=false`。
+exp-30b 协作全量 READY 回收中（2026-12-12 午，头 e7dde91 双 CI success
++冻结导出九件三方判等，详见 LIVE-TARGET 当前阶段与 LOG 11:55/12:00
+节）：三方回执齐（58622 修批增量签核+旧绿控注入点更新；17415 新冻结
+头复跑验收；18778 二十五场景重跑）→binding bound=true→run plan 升
+BOUND→G0 后一次上机。项四 N10/N11 所有权记录缺失已明写接受为残窗。
+本地提交自主；push 已获用户永久批准（LOG 09:59 裁决登记，门禁不放松）；
+每次设备动作仍须 BOUND run plan+G0，失败即 `device_run_allowed=false`。
 
 ## 仍然有效的环境规则
 

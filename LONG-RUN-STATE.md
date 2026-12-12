@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-08T20:30:00+08:00。
+2026-12-12T12:03:00+08:00。
 
 ## 实验序列
 
@@ -52,7 +52,9 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-`exp-29` 已消除 `SHA256_Init` 空表崩溃并让 `setconf()` 首次返回（命中 `md0`），
-但当前 `boot3.img` 打包 `__PRELINK_*` 为空的 `kernel.macho`，`_vfstbllist` 仅含
-`nfs`/`devfs`/`routefs`，导致 `vfs_mountroot()` 对 HFSX `ramdisk-hfs.raw` 返回
-`ENODEV (19)`。正在完成 `exp-29` 闭环并推进 `exp-30` 根挂载能力接入设计。
+exp-30b 候选（头 e7dde91，双 CI success+冻结导出九件三方判等）已就绪，
+bound=false 余一 blocker=协作全量 READY：58622 修批增量签核（含其旧
+read_check_swap 绿控注入点更新）、17415 新冻结头复跑验收、18778 二十五
+场景重跑，三方通报已发等回执。回执齐后 binding bound=true→run plan 升
+BOUND→G0 后一次上机。历史根挂载卡点（`__PRELINK_*` 空、`vfs_mountroot`
+ENODEV）由 exp-30b 单变量观测与后续预链接批处置，详见 LOG。

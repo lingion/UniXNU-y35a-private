@@ -1,9 +1,26 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-10T22:28:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-12T12:01:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：binding 生成+修正批落库，LINKED-GATE 落库进行中（2026-12-10 晚）
+## 当前阶段：协作全量 READY 回收中，bound=false 余一 blocker（2026-12-12 午）
+
+头 e7dde916700bede41d50972fb46f1487c2eda538（fix 笔 1eaef07 选择性残窗
+修批五窗闭合+docs 笔 e7dde91 登记，PUSH_EQUAL 实证）。双 CI 回收：
+validation 48927584526 success（host-validation 981 passed/72 skipped/
+512 subtests，974→981 恰+7 七新锚）+package 48927584519 success
+（validate 绿+八 job 条件 skipped）。冻结导出 frozen-export-e7dde91
+九件三方判等 9 MATCH（round-selective-residuals-20261212-1035）。
+四件核心：boot 01691e95/capture 68580e9b/tests b1943003（90 用例）/
+binding 328dc9a8。binding 41 项复演 41/41 rc0+篡改负控制恰 1 FAIL。
+项四（N10/N11 stat/link 故障所有权记录缺失）明写接受为残窗。
+三方通报两轮已发（58622 增量签核+其旧绿控注入点更新请求；17415
+新冻结头复跑验收+fstat 推进场景；18778 二十五场景重跑）。双锁
+absent，device_run_allowed=false，零设备操作。下一步：三方回执齐
+→binding bound=true→run plan 升 BOUND→G0 后一次上机。WORKTREE
+__file__ 派生补丁仍归用户裁决未纳入；合入 main 的 PR 时机待提用户。
+
+## 历史阶段：binding 生成+修正批落库，LINKED-GATE 落库进行中（2026-12-10 晚）
 
 落库三笔 3cf84ea/47da787/b5e1d40（58622 落库第二阶段 READY：干净抽取
 219 passed+97 subtests）之后：491e63f run plan 整份同步 rev6.11 完成态
