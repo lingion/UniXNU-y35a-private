@@ -134,6 +134,16 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "scripts/ci/build_y35a_ci_package.py",
         "scripts/ci/verify_r208_native_kernel.py",
     ),
+    # exp40 binding backfill (G3 21-key batch): reads the landed exp40
+    # binding, the 30B binding count pair and the validation focused list
+    # (HEAD blobs). Both bindings live under evidence/, watched by the
+    # evidence/** glob in both workflows; the workflow file is listed
+    # explicitly in the package workflow paths.
+    "tests/test_y35a_exp40_binding_backfill.py": (
+        "evidence/device-runs/Y35A-EXP-20261212-40/exp40-binding.json",
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json",
+        ".github/workflows/unixnu-validation.yml",
+    ),
 }
 
 # workflow -> directory globs that must be watched by that workflow
