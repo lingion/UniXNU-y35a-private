@@ -288,14 +288,21 @@ def test_binding_package_values_pinned():
     # bound=false with registered blockers; after the READY closure the
     # same invariant keeps a future blocker re-registration honest.
     assert b["bound"] == (len(b["bound_blockers"]) == 0)
-    # offline draft discipline (four-gap batch, conjunction semantics):
-    # BOUND requires an explicit device_run_allowed=True before any run is
-    # authorized; UNBOUND requires device_run_allowed=False. The former
-    # disjunction let bound=True with dra=False (or the key absent) pass.
-    if b["bound"] is True:
-        assert b.get("device_run_allowed") is True
-    else:
-        assert b.get("device_run_allowed") is False
+    # one-way dra semantics (domain-1 hardening batch, supersedes the
+    # four-gap conjunction): device_run_allowed=True implies bound=True;
+    # bound=False implies device_run_allowed=False; bound=True places no
+    # requirement on dra. Design invariant source: run-plan :268 (dra=false
+    # throughout G1..G7) / :281 (immediately write dra=false back after the
+    # exactly-once boot) / :283 (retry rule: none). The G6 BOUND flip is a
+    # three-key diff (bound/bound_blockers/notes.bound) and never touches
+    # dra; dra=true exists only in the G8 window and implies bound=true.
+    if b.get("device_run_allowed") is True:
+        assert b["bound"] is True, (
+            "device_run_allowed=true 仅在 BOUND 态合法(单向蕴含):"
+            "dra=true 而 bound=false 违反 run-plan dra 纪律")
+    if b["bound"] is False:
+        assert b.get("device_run_allowed") is False, (
+            "UNBOUND 态 device_run_allowed 必须为 false(run-plan :268 授权前提)")
 
 
 def test_binding_doc_pins_equal_head_blobs():
