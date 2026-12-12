@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T11:51:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-12T12:44:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
 c47fff6 capture 门禁修批（八项审计全吸收，RED 9F/25P→GREEN 34P，
@@ -308,6 +308,18 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
   （N10/N11 stat/link 故障所有权记录缺失）按 58622 异议明写
   接受为残窗，binding notes.selective_residual_fix 已登记。
   boot 01691e95/capture 68580e9b/契约 b1943003/binding 328dc9a8。
+- 断言增强批（2026-12-12 12:40，详见 LOG 同日 12:40 节）：四用例
+  断言由存在性升级为 inode/dev+字节双锚（SAME_TEXT 补外来 inode/dev
+  判等+字节保真；fstat-remove 补最终 inode/dev 判等；两 N12 补隔离
+  保留非空+kept 字节等于外来代），17415 完整四项合同与 58622 仓内
+  增强项闭合，实现字节零改动。焦点 4 passed、全契约 90 passed、
+  八文件普查 284 passed/406 subtests、回退红对 986aeb8 旧字节
+  3 failed 1 passed、四变异控制组+m2b 变体各拒对应断言且 m2b 对
+  真实字节绿。58622 v4 六锚对 e7dde91 字节 6 passed 全绿，17415
+  initial-fstat 探针新字节三迭代零违例。test 笔 56e9969 推送判等，
+  validation 48931772147 success（981/72/512 不变）。契约新 sha
+  f537f85a/90 用例，boot/capture/binding 未动。green-audit 静置
+  补迁收讫（diff 零行），八静置大件迁移全部收口。
 
 ## 下一动作
 

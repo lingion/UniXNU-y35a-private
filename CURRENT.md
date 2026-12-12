@@ -2,7 +2,7 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-12T12:02:00+08:00。
+2026-12-12T12:42:00+08:00。
 
 ## 任务状态
 
@@ -63,10 +63,12 @@ H-EXP30-ASM/H-A1/H-A2 均不可正式裁定。amended 解码 rc=0（`399a0f9`）
 
 ## 下一动作
 
-exp-30b 协作全量 READY 回收中（2026-12-12 午，头 e7dde91 双 CI success
-+冻结导出九件三方判等，详见 LIVE-TARGET 当前阶段与 LOG 11:55/12:00
-节）：三方回执齐（58622 修批增量签核+旧绿控注入点更新；17415 新冻结
-头复跑验收；18778 二十五场景重跑）→binding bound=true→run plan 升
+exp-30b 断言增强批已落库（2026-12-12 午，test 笔 56e9969 推送判等+
+validation 48931772147 success 981/72/512，完整四项合同闭合，tests 新
+sha f537f85a/90 用例不变，详见 LIVE-TARGET 当前阶段与 LOG 12:40 节）：
+docs 笔推送判等→新头冻结导出双落→三方回执（17415 新冻结头五场景+
+gen7 复跑；58622 v4 已对其字节全绿+仓内增强已落，请增量签核；18778
+合同 v1/gen7 两表复跑）→回执齐后 binding bound=true→run plan 升
 BOUND→G0 后一次上机。项四 N10/N11 所有权记录缺失已明写接受为残窗。
 本地提交自主；push 已获用户永久批准（LOG 09:59 裁决登记，门禁不放松）；
 每次设备动作仍须 BOUND run plan+G0，失败即 `device_run_allowed=false`。

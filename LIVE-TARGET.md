@@ -1,24 +1,31 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-12T12:01:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-12T12:42:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：协作全量 READY 回收中，bound=false 余一 blocker（2026-12-12 午）
+## 当前阶段：断言增强批落库，完整四项合同闭合，协作全量 READY 回收中（2026-12-12 午）
 
-头 e7dde916700bede41d50972fb46f1487c2eda538（fix 笔 1eaef07 选择性残窗
-修批五窗闭合+docs 笔 e7dde91 登记，PUSH_EQUAL 实证）。双 CI 回收：
-validation 48927584526 success（host-validation 981 passed/72 skipped/
-512 subtests，974→981 恰+7 七新锚）+package 48927584519 success
-（validate 绿+八 job 条件 skipped）。冻结导出 frozen-export-e7dde91
-九件三方判等 9 MATCH（round-selective-residuals-20261212-1035）。
-四件核心：boot 01691e95/capture 68580e9b/tests b1943003（90 用例）/
-binding 328dc9a8。binding 41 项复演 41/41 rc0+篡改负控制恰 1 FAIL。
-项四（N10/N11 stat/link 故障所有权记录缺失）明写接受为残窗。
-三方通报两轮已发（58622 增量签核+其旧绿控注入点更新请求；17415
-新冻结头复跑验收+fstat 推进场景；18778 二十五场景重跑）。双锁
-absent，device_run_allowed=false，零设备操作。下一步：三方回执齐
-→binding bound=true→run plan 升 BOUND→G0 后一次上机。WORKTREE
-__file__ 派生补丁仍归用户裁决未纳入；合入 main 的 PR 时机待提用户。
+test 笔 56e99691402585e1d3cd9547b8cbe2638a6d8e23 已推送判等（四用例断言
+由存在性升级为 inode/dev+字节双锚，实现字节零改动，tests 新 sha f537f85a/
+90 用例不变），validation 48931772147 success（981 passed/72 skipped/
+512 subtests，981 不变与断言增强不加用例互证）。此前 fix 笔 1eaef07 五窗
+修批+docs 笔 e7dde91/2305320 均已推送判等，e7dde91 双 CI success+冻结导出
+九件三方判等，2305320 validation 48928629948 success 同计数。三方新材料
+收讫（17415 报告实物 d4442517+探针 916b537b；58622 红锚实物 v4 1fc25c6b，
+通报 v3 已漂移按实物收讫；18778 合同 v1 bf4ae252+gen7 表 a1bd114b）；
+58622 v4 六锚对 e7dde91 字节 6 passed 全绿（其新绿控已自行适配 quarantine
+路线），17415 initial-fstat 探针新字节三迭代 violations=0。17415 完整四项
+合同（canonical_absent/quarantine_kept/quarantine_content_matches/
+completed_ledger_unchanged）与 58622 仓内增强项全部落库；增强判别力以
+四变异控制组+m2b 变体收口（控制组拒+正例绿双锚）。四件核心：boot
+01691e95/capture 68580e9b/tests f537f85a/binding 328dc9a8（未动）。
+八静置大件迁移全部收讫（green-audit 补迁 diff 零行）。双锁 absent，
+device_run_allowed=false，零设备操作。下一步：docs 笔推送判等→新头
+冻结导出双落→三方回执（17415 新冻结头五场景+gen7 复跑；58622 增量
+签核；18778 合同 v1/gen7 两表复跑）→回执齐后 binding bound=true→
+run plan 升 BOUND→G0 后一次上机。项四（N10/N11 stat/link 故障所有权
+记录缺失）明写接受为残窗。WORKTREE __file__ 派生补丁仍归用户裁决
+未纳入；合入 main 的 PR 时机待提用户。
 
 ## 历史阶段：binding 生成+修正批落库，LINKED-GATE 落库进行中（2026-12-10 晚）
 
