@@ -115,6 +115,7 @@ jobs:
             tests/test_asm_semicolon_contract.py \
             tests/test_y35a_minicrypto_vendor.py \
             tests/test_y35a_hfs_vendor.py \
+            tests/test_y35a_miniamfi_vendor.py \
             tests/test_y35a_vendor_manifest_binding.py \
             tests/test_y35a_exp30_instrumentation.py \
             tests/test_y35a_exp30b_instrumentation.py \
