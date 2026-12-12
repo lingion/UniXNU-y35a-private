@@ -6,8 +6,9 @@ The patch is derived, not hand-maintained (minicrypto precedent). Sources:
     miniamfi_entitlements.cpp, APSL-2.0 (NOTICE.md security/ entry), pinned
     commit MINIAMFI_SOURCE_COMMIT below; extracted byte-exact via
     `git -C <source> show <commit>:security/amfi/miniamfi_entitlements.cpp`
-    with exactly one recorded adaptation (the compat-bridge include after
-    string.h).
+    with exactly two recorded adaptations (the compat-bridge include after
+    string.h; the explicit (OSString **)NULL cast on the OSUnserializeXML
+    call, disambiguating the 4903 overload pair at OSUnserialize.h:67/:93).
   - 4903 registration shell: scripts/ci/templates/y35a_miniamfi_4903.c,
     reviewed in-tree (rewrite of the kern_minimac.c AMFI half onto the
     4903 nine-argument mpo_vnode_check_signature_t; the amfi_t table has
@@ -47,7 +48,7 @@ CPP_TARGET = "libkern/amfi/miniamfi_entitlements.cpp"
 COMPAT_TARGET = "libkern/amfi/y35a_amfi_compat_4903.h"
 SHELL_TARGET = "bsd/kern/kern_phase_a_amfi.c"
 
-# Recorded adaptation (the only one): 4903 lacks KERN_NOT_FOUND and the
+# Recorded adaptation 1 of 2: 4903 lacks KERN_NOT_FOUND and the
 # kalloc_data/kfree_data/Z_WAITOK zalloc API. The compat header is included
 # right after string.h (minicrypto AES_STDBOOL_BLOCK insertion precedent).
 COMPAT_INCLUDE_ANCHOR = "#include <string.h>\n"
@@ -56,6 +57,16 @@ COMPAT_INCLUDE_BLOCK = (
     " * kalloc_data/kfree_data/Z_WAITOK zalloc API; bridge them onto the\n"
     " * 4903 kalloc/kfree KPI (vendored body below stays byte-exact). */\n"
     '#include "y35a_amfi_compat_4903.h"\n')
+
+# Recorded adaptation 2 of 2: 4903 OSUnserialize.h declares two
+# OSUnserializeXML overloads (:67 (const char*, OSString**) and :93
+# (const char*, size_t, OSString**)); a bare NULL second argument
+# converts to both and the call is ambiguous (native run 48955496806
+# compile failure at miniamfi_entitlements.cpp:61). The explicit
+# (OSString **)NULL cast selects the two-argument overload; the call
+# semantics (errorString = NULL) stay identical to upstream.
+UNSERIALIZE_CALL_ANCHOR = "OSUnserializeXML(text, NULL)"
+UNSERIALIZE_CALL_FIXED = "OSUnserializeXML(text, (OSString **)NULL)"
 
 # Repo-original bridge. 4903 kern_return.h has no KERN_NOT_FOUND (12377
 # addition); the vendored body only compares against KERN_SUCCESS, so
@@ -119,6 +130,12 @@ def extract_sources(source: Path) -> dict:
             f"{text.count(COMPAT_INCLUDE_ANCHOR)} (need exactly 1)")
     text = text.replace(
         COMPAT_INCLUDE_ANCHOR, COMPAT_INCLUDE_ANCHOR + COMPAT_INCLUDE_BLOCK)
+    if text.count(UNSERIALIZE_CALL_ANCHOR) != 1:
+        raise SystemExit(
+            "miniamfi_entitlements.cpp: bare-NULL OSUnserializeXML call "
+            f"anchor hits {text.count(UNSERIALIZE_CALL_ANCHOR)} "
+            "(need exactly 1)")
+    text = text.replace(UNSERIALIZE_CALL_ANCHOR, UNSERIALIZE_CALL_FIXED)
     return {
         CPP_TARGET: text.encode("utf-8"),
         COMPAT_TARGET: COMPAT_HEADER.encode("utf-8"),

@@ -7,7 +7,8 @@ Two tiers, mirroring tests/test_y35a_minicrypto_vendor.py:
     (no PID1 gate, request 0x5a answers 0x1ff, the vnode signature hook
     grants CS_PLATFORM_BINARY to adhoc signatures), the vendored cpp
     segment byte-identity against the pinned hakios commit modulo the
-    single recorded include adaptation, the four-define compat bridge,
+    two recorded adaptations (include insertion, OSUnserializeXML cast),
+    the four-define compat bridge,
     the 4903 nine-argument signature prototype, registration ordering,
     and the manifest/provenance binding of order 39.
   - re-derivation test (skipped locally when the pinned repos are absent,
@@ -36,7 +37,7 @@ XNU_COMMIT = "494ffe1c29d37ca720c37328feb83069c9641b67"
 CPP_TARGET = "libkern/amfi/miniamfi_entitlements.cpp"
 COMPAT_TARGET = "libkern/amfi/y35a_amfi_compat_4903.h"
 
-# The single recorded adaptation: the compat bridge include is inserted
+# Recorded adaptation 1 of 2: the compat bridge include is inserted
 # directly after the string.h include (minicrypto stdbool precedent).
 COMPAT_INCLUDE_ANCHOR = "#include <string.h>\n"
 COMPAT_INCLUDE_BLOCK = (
@@ -44,6 +45,19 @@ COMPAT_INCLUDE_BLOCK = (
     " * kalloc_data/kfree_data/Z_WAITOK zalloc API; bridge them onto the\n"
     " * 4903 kalloc/kfree KPI (vendored body below stays byte-exact). */\n"
     '#include "y35a_amfi_compat_4903.h"\n')
+
+# Recorded adaptation 2 of 2: explicit (OSString **)NULL cast on the
+# OSUnserializeXML call (4903 declares two overloads; bare NULL is
+# ambiguous, native run 48955496806). Call semantics stay upstream.
+UNSERIALIZE_CALL_ANCHOR = "OSUnserializeXML(text, NULL)"
+UNSERIALIZE_CALL_FIXED = "OSUnserializeXML(text, (OSString **)NULL)"
+
+
+def expected_vendored_cpp(upstream: str) -> str:
+    """Upstream pin bytes plus the two recorded adaptations, in order."""
+    text = upstream.replace(
+        COMPAT_INCLUDE_ANCHOR, COMPAT_INCLUDE_ANCHOR + COMPAT_INCLUDE_BLOCK)
+    return text.replace(UNSERIALIZE_CALL_ANCHOR, UNSERIALIZE_CALL_FIXED)
 
 EXPECTED_PHASE_CONTRACT = {
     "version": 2,
@@ -188,7 +202,8 @@ class DaemonLaunchContract(unittest.TestCase):
 
 class VendoredEntitlementsContract(unittest.TestCase):
     """The vendored cpp segment must equal the pinned upstream bytes with
-    exactly one recorded adaptation (the compat include insertion)."""
+    exactly two recorded adaptations (compat include insertion, explicit
+    OSUnserializeXML NULL cast)."""
 
     @classmethod
     def setUpClass(cls):
@@ -212,16 +227,16 @@ class VendoredEntitlementsContract(unittest.TestCase):
             "patches/xnu/native-y35a-miniamfi-v1.patch is missing; the "
             "miniamfi swap has not landed")
 
-    def test_cpp_segment_is_byte_exact_modulo_the_recorded_include(self):
+    def test_cpp_segment_is_byte_exact_modulo_the_recorded_adaptations(self):
         payload = patch_added_lines(CPP_TARGET) + "\n"
         anchor_count = self.upstream.count(COMPAT_INCLUDE_ANCHOR)
         self.assertEqual(anchor_count, 1, "upstream string.h anchor drifted")
-        expected = self.upstream.replace(
-            COMPAT_INCLUDE_ANCHOR,
-            COMPAT_INCLUDE_ANCHOR + COMPAT_INCLUDE_BLOCK)
+        call_count = self.upstream.count(UNSERIALIZE_CALL_ANCHOR)
+        self.assertEqual(call_count, 1, "upstream OSUnserializeXML anchor drifted")
+        expected = expected_vendored_cpp(self.upstream)
         self.assertEqual(payload, expected,
                          "vendored cpp differs from pin bytes beyond the "
-                         "single recorded include adaptation")
+                         "two recorded adaptations")
 
     def test_original_description_header_preserved_verbatim(self):
         payload = patch_added_lines(CPP_TARGET)
@@ -231,13 +246,35 @@ class VendoredEntitlementsContract(unittest.TestCase):
 
     def test_red_control_one_byte_flip_breaks_identity(self):
         payload = patch_added_lines(CPP_TARGET) + "\n"
-        expected = self.upstream.replace(
-            COMPAT_INCLUDE_ANCHOR,
-            COMPAT_INCLUDE_ANCHOR + COMPAT_INCLUDE_BLOCK)
+        expected = expected_vendored_cpp(self.upstream)
         index = expected.index("kern_return_t")
         mutated = expected[:index] + "K" + expected[index + 1:]
         self.assertNotEqual(mutated, payload,
                             "a one-byte mutation must break the byte comparison")
+
+
+class OverloadDisambiguationContract(unittest.TestCase):
+    """Symptom lock for native run 48955496806: 4903 OSUnserialize.h
+    declares two OSUnserializeXML overloads (:67 (const char*, OSString**)
+    and :93 (const char*, size_t, OSString**)); the upstream bare-NULL
+    second argument converts to both and the call at cpp:61 fails to
+    compile as ambiguous. The vendored payload must carry the explicit
+    (OSString **)NULL cast (recorded adaptation 2)."""
+
+    def test_no_bare_null_two_arg_unserialize_call(self):
+        payload = patch_added_lines(CPP_TARGET)
+        self.assertNotIn(
+            "OSUnserializeXML(text, NULL)", payload,
+            "bare-NULL two-arg OSUnserializeXML call is ambiguous against "
+            "the 4903 overload pair (OSString** vs size_t); native run "
+            "48955496806 failed compiling miniamfi_entitlements.cpp:61")
+
+    def test_unserialize_call_casts_null_to_osstring_ptr_ptr(self):
+        payload = patch_added_lines(CPP_TARGET)
+        self.assertIn(
+            "parsed = OSUnserializeXML(text, (OSString **)NULL);", payload,
+            "the call must select the (const char*, OSString**) overload "
+            "explicitly, preserving the upstream errorString=NULL semantics")
 
 
 class CompatBridgeContract(unittest.TestCase):

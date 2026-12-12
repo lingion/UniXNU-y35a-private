@@ -8,7 +8,7 @@
     "version": 2,
     "status": "miniamfi-swap-source-bound",
     "patch": "patches/xnu/native-y35a-miniamfi-v1.patch",
-    "patch_sha256": "8d47e52c7f4d87d13014754cdb006a443963ec8a9dbe82b6df9cf5ffb7809777",
+    "patch_sha256": "a39c9470585fed8f12eab4d90f902a63e9cc29811c8e938879965181bcb2c683",
     "policy_name": "AMFI",
     "allowed_request": [
       90,
@@ -309,7 +309,7 @@
       "order": 39,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-miniamfi-v1.patch",
-      "sha256": "8d47e52c7f4d87d13014754cdb006a443963ec8a9dbe82b6df9cf5ffb7809777"
+      "sha256": "a39c9470585fed8f12eab4d90f902a63e9cc29811c8e938879965181bcb2c683"
     }
   ],
   "schema": 1,

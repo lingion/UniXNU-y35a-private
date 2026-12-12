@@ -61,7 +61,7 @@
 +	}
 +	memcpy(text, ((const CS_GenericBlob *)start)->data, text_length);
 +	text[text_length] = '\0';
-+	parsed = OSUnserializeXML(text, NULL);
++	parsed = OSUnserializeXML(text, (OSString **)NULL);
 +	kfree_data(text, text_length + 1);
 +
 +	dict = OSDynamicCast(OSDictionary, parsed);
