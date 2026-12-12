@@ -154,7 +154,7 @@
     "test_sha256": "3cfd111b680abf21281ead3ae3afa04fa5974248ddfe6a82b0047ef618a0c75c",
     "test_status": "landed G4 2026-12-12: 38 passed + 107 subtests, PrefixGate 随真前缀转绿",
     "validation_pytest_manifest_files": 47,
-    "wiring_commit": null
+    "wiring_commit": "ed87aad"
   },
   "probe_pages": {
     "expected_tsv_sha256": "7edafabaf0987608360737599a3fc1898c052619796b03175655d04d95e0005b",
