@@ -1,9 +1,51 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-12T19:14:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-12T19:51:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：exp40 G1 落库+三红修复链闭环+G2 重派在跑（2026-12-12 19:1x）
+## 当前阶段：exp40 G3 success 回收+21 键回填批准备+G4 备产在途（2026-12-12 19:5x）
+
+G3 package 48968635211 completed success（headSha 判等钉枝
+ci-pin/exp40-d3ebcc5，validate+package 两 job 绿）。zip sha
+1e73d373… 判等 API digest；七件实测 sha 齐；kernel_prefix=
+6e4dc340cd2e8f48 由 kernel.macho 实算钉定（非 30B 值）；boot3.img
+Y35AXNU1@0xa68+内嵌二进制 8 字节 prefix@0xa70 判等（packer
+package_native.py :122-125 实证形态，初判 hex ASCII 系判据形态
+错误已更正）；boot-args C 串@0x6c `-v serial=3 cpus=1 debug=0x8
+rd=md0` NUL 锚定判等 manifest；kernel-artifact run/head/sha 交叉
+判等 G2；qualification.device_run_allowed=false 不变。实物双落
+artifacts/48968635211/ramboot-unpacked+
+round-exp40-package-success-20261212-1948（10/10 OK，G3-RECEIPT
+落盘）。binding 落库改造面备妥（21 键+manifest 钉 64ed6ade/
+provenance 钉 ecbbbf80+blockers 九项）。G4 阶段件子代理在跑。
+下一步：G3 21 键回填+kernel_prefix 三写点同批（三回填锁先红后绿）
+→G4 交回核验串行落库→G5 LINKED-GATE/G7 run-plan 预注册可并行
+离线备产→G6 bound=true→G8 G0→G9 恰一次 boot→G10 解码判读；
+残窗 A1-A4+claim16 等 17415 回执一并裁；ACC abafdcd 三笔实物
+核验待做。双锁 absent，device_run_allowed=false。
+
+## 历史阶段：exp40 G2 success 回收+G3 package 在跑+G4 备产在途（2026-12-12 19:3x）
+
+G2 native 48967280079 completed success（headSha 判等 d3ebcc5，24 步
+全 success，exp40 首构建即过）。kernel 契约哈希闭包五向判等：
+kernel_sha256=6e4dc340…/13434992 B，candidate 逐字节同，provenance
+b5c949d2/plan f7f40063 判等；kernel_prefix=6e4dc340cd2e8f48（非 30B
+值 9d63edf8680cdc46，正式钉定以 G3 package kernel.macho 实算为准）。
+build.log 27 处 error: 全字面量噪声；nm 实证 _hfs_mountfs/
+_buf_flushdirtyblks/_vfs_mountroot（含 .cold）/_iskmemdev 在位。
+四工件落 round-exp40-native-success-20261212-1924（28/28 OK，
+G2-RECEIPT 52886db6），编排独立实核全过。d3ebcc5 三 CI 全 success；
+baaea48 validation 48967531997 success（1037P/72S/539sub）。
+G3 package 48968635211 已派（钉枝 ci-pin/exp40-d3ebcc5，六参 API
+实测锚）in_progress 守望在跑。G4 阶段件离线备产子代理在跑（25 槽
+契约+M0-M6 判读+矛盾锁+探针矩阵，两处三键硬锁升恰四键约束已送
+达）。下一步：G3 回收→21 键回填+kernel_prefix 三写点同批（三回填
+锁先红后绿）→G4 交回核验与 G3 批串行落库→G5 LINKED-GATE→G6
+bound=true→G7 run-plan BOUND→G8 G0→G9 恰一次 boot→G10 解码判读；
+残窗批 A1-A4+claim16+N14 P1 等 17415 复核回执一并裁；order-41/42
+接力。双锁 absent，device_run_allowed=false。
+
+## 历史阶段：exp40 G1 落库+三红修复链闭环+G2 重派在跑（2026-12-12 19:1x）
 
 exp40 草案双重核验全绿后 G1 落库 aa660a6（探针 e3c142d3+manifest
 591f72d5/provenance 3197c7be 落库态+24 用例契约+接线五面）。G2 首派

@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-12T19:14:00+08:00。
+2026-12-12T19:51:00+08:00。
 
 ## 实验序列
 
@@ -96,10 +96,31 @@ binding 计数 45 成对补笔（validation 48966304517 success focused
 1037P=1013+24）、d3ebcc5 两链 driver_artifact 重绑 TF run
 48965785414+exp40 两件 canonical 化（两链 audit
 source-bound-verified；exp30b-v1 冻结链不动；新 sha provenance
-ecbbbf80/manifest 64ed6ade/fallback-v3 c30211d6）。G2 重派 native
-48967280079 in_progress（headSha d3ebcc5）。下一步：回收→G3
-package 实验 run+21 键 CI 回填→G4-G7 阶段件→完整门禁+G0 后才恰
-一次上机→残窗批裁决落库→order-41/42 串行接力。
+ecbbbf80/manifest 64ed6ade/fallback-v3 c30211d6）。G2 已回收：native
+48967280079 completed success（headSha 判等 d3ebcc5，24 步全
+success；kernel 契约哈希闭包五向判等 6e4dc340…/13434992 B，
+candidate 逐字节同；build.log 27 处 error: 全字面量噪声；nm 实证
+_hfs_mountfs/_buf_flushdirtyblks/_vfs_mountroot（含 .cold）/
+_iskmemdev 在位；四工件落 round-exp40-native-success-20261212-1924，
+28/28 OK，G2-RECEIPT 52886db6，编排独立实核全过）。d3ebcc5 三 CI
+48967255171/175/179 全 success；baaea48 validation 48967531997
+success（1037P/72S/539sub）。G3 package 48968635211 已派已回收
+success（钉枝 ci-pin/exp40-d3ebcc5，六参 API 实测锚；zip sha
+1e73d373… 判等 API digest；七件实测 sha 齐；kernel_prefix=
+6e4dc340cd2e8f48 由 kernel.macho 实算钉定，非 30B 值；boot3.img
+Y35AXNU1@0xa68+内嵌二进制 8 字节 prefix@0xa70 判等（packer
+package_native.py :122-125 实证形态）；boot-args C 串@0x6c NUL
+锚定判等；kernel-artifact run/head/sha 交叉判等；qualification
+device_run_allowed=false 不变；实物双落 artifacts/48968635211/
+ramboot-unpacked+round-exp40-package-success-20261212-1948，
+10/10 OK，G3-RECEIPT 落盘）。G4 阶段件离线备产子代理在跑（25 槽
+契约+M0-M6+矛盾锁+探针矩阵+两处三键硬锁升恰四键约束已送达）。
+下一步：G3 21 键回填+kernel_prefix 三写点同批（三回填锁先红后绿，
+binding 落库改造 experiment_manifest_sha256→64ed6ade/
+experiment_source_provenance_sha256→ecbbbf80）→G4 交回核验与 G3
+批串行落库→G5 LINKED-GATE→G6 bound=true→G7 run-plan BOUND→G8
+G0→G9 恰一次 boot→G10 解码判读→残窗批裁决落库→order-41/42
+串行接力。
 双锁 absent，device_run_allowed=false，失败即 false 无重试。/tmp
 三大件呈批与 __file__ 落库两问仍悬置等用户。历史根挂载卡点由
 order-40 仪器发与后续预链接批处置，详见 LOG。

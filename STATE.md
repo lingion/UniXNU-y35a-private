@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T19:14:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
+更新时间：2026-12-12T19:51:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
 absent（capture finally 代际判等删锁），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。exp40 已双重核验并 G1 落库 aa660a6（探针 e3c142d3 入仓+
 manifest/provenance 变体+24 用例契约+接线五面，RED 6 接线红→GREEN
@@ -16,10 +16,32 @@ d3ebcc5 两链 driver_artifact 重绑 TF run 48965785414（照 29b5737，
 等；exp30b-v1 被已 bound binding 冻结钉不动）+exp40 两件转
 canonical ensure_ascii 序列化（audit canonical 判据；新 sha
 provenance ecbbbf80/manifest 64ed6ade/fallback-v3 c30211d6，两链
-audit source-bound-verified，六件契约 166P/1S）。G2 重派 native
-48967280079（driver 锚 48965785414，headSha 判等 d3ebcc5）
-in_progress；d3ebcc5 三 CI 48967255171/175/179 in_progress，在跑
-不预写结论。三方 READY 齐（58622 台账 67.51+17415 首跑全量 READY
+audit source-bound-verified，六件契约 166P/1S）。G2 已回收：native
+48967280079 completed success（headSha 判等 d3ebcc5，24 步全
+success；kernel 契约哈希闭包五向判等 kernel_sha256=6e4dc340…/
+13434992 B，candidate 逐字节同，provenance b5c949d2/plan f7f40063
+判等；kernel_prefix=6e4dc340cd2e8f48 非 30B 值，正式钉定以 G3
+package kernel.macho 实算为准；build.log 27 处 error: 全字面量
+噪声零真错；nm 实证 _hfs_mountfs/_buf_flushdirtyblks/_vfs_mountroot
+（含 .cold）/_iskmemdev 探针宿主符号在位；四工件落
+round-exp40-native-success-20261212-1924，28/28 OK，G2-RECEIPT
+52886db6，编排独立实核全过）。d3ebcc5 三 CI 48967255171/175/179
+全 success；baaea48 validation 48967531997 success（focused
+1037P/72S/539sub）。G3 package 48968635211 已派已回收 success（钉枝
+ci-pin/exp40-d3ebcc5+native 六参 API 实测锚；zip sha 1e73d373…
+判等 API digest；七件实测 sha 齐；kernel_prefix=6e4dc340cd2e8f48
+由 kernel.macho 实算钉定非 30B 值；boot3.img Y35AXNU1@0xa68+
+内嵌二进制 8 字节 prefix@0xa70 判等（packer :122-125 实证形态）；
+boot-args C 串@0x6c NUL 锚定判等 manifest；kernel-artifact
+run/head/sha 交叉判等；实物双落 artifacts/48968635211/
+ramboot-unpacked+round-exp40-package-success-20261212-1948，
+10/10 OK，G3-RECEIPT 落盘）。binding 落库改造面备妥（21 键+
+manifest 钉改 64ed6ade/provenance 钉改 ecbbbf80+blockers 九项，
+exp30b 已 bound 先例形态实读）。G4 阶段件离线备产子代理在跑
+（25 槽契约+M0-M6+矛盾锁+探针矩阵+两处三键硬锁升恰四键约束
+已送达），交回核验后与 G3 回填批串行落库；G5 LINKED-GATE/G7
+run-plan 预注册可并行离线备产。ACC 两 P1 三笔修复闭环收讫
+（9e6a895/a52186b/abafdcd，实物核验待做）。三方 READY 齐（58622 台账 67.51+17415 首跑全量 READY
 判词 :2412+编排双路定性收讫），binding 已翻 bound=true（新 sha
 2d65dbed，对 HEAD 恰三键），run plan 升 BOUND+Rulings 18+G0 检查单
 G0-a/b/c（新 sha edaf042e），契约五编辑 94 passed（新 sha df68a20f），
