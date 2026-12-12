@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-12T18:11:00+08:00。
+2026-12-12T19:14:00+08:00。
 
 ## 实验序列
 
@@ -87,11 +87,19 @@ rebase，独立 exp40 清单不混 order-39，baseline=exp-31 页 526471c4；
 所致，判等与删源均归 e3d6cc 待其收口通报；残窗批 a7898a67 已交齐
 抑验（78/78 OK），A1-A4 待主线裁决（等 17415 复核回执一并裁）。
 /tmp 清理：linkedgate 闭、claude-501 划界 17 目录删（62M→44M）。
-58622 两函签核收讫（67.60/67.61）。S7 v2 主线核验完成
-（MAINLINE-VERIFY.md ffb4ff4a），exp40 清单/binding/门禁链草案
-离线备产在途（compare-plan 真源 7bc2fce0 已转达）。下一步：exp40
-草案交回核验→落库→CI→完整门禁+G0 后才上机→残窗批裁决落库→
-order-41/42 串行接力。
+58622 两函签核收讫（67.60/67.61）。exp40 草案已交回并双重核验
+全绿（12/12 OK+基链 8c9411fa 99 版恰一命中+主线独立重放 rc0 ALL
+GREEN，MAINLINE-VERIFY 53fdec79），G1 落库 aa660a6（24 用例契约+
+接线五面）。G2 首派 native 48965231985 与同 head 两 CI 三红已修复
+三笔：8b2ada6 TF 清单钉重绑（TF 48965785414 success）、57b4014
+binding 计数 45 成对补笔（validation 48966304517 success focused
+1037P=1013+24）、d3ebcc5 两链 driver_artifact 重绑 TF run
+48965785414+exp40 两件 canonical 化（两链 audit
+source-bound-verified；exp30b-v1 冻结链不动；新 sha provenance
+ecbbbf80/manifest 64ed6ade/fallback-v3 c30211d6）。G2 重派 native
+48967280079 in_progress（headSha d3ebcc5）。下一步：回收→G3
+package 实验 run+21 键 CI 回填→G4-G7 阶段件→完整门禁+G0 后才恰
+一次上机→残窗批裁决落库→order-41/42 串行接力。
 双锁 absent，device_run_allowed=false，失败即 false 无重试。/tmp
 三大件呈批与 __file__ 落库两问仍悬置等用户。历史根挂载卡点由
 order-40 仪器发与后续预链接批处置，详见 LOG。

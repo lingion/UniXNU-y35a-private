@@ -1,8 +1,25 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T18:11:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
+更新时间：2026-12-12T19:14:00+08:00。`device_run_allowed=false`（首跑收口立即回写），双锁
 absent（capture finally 代际判等删锁），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
-均 `NOT_MET`。三方 READY 齐（58622 台账 67.51+17415 首跑全量 READY
+均 `NOT_MET`。exp40 已双重核验并 G1 落库 aa660a6（探针 e3c142d3 入仓+
+manifest/provenance 变体+24 用例契约+接线五面，RED 6 接线红→GREEN
+24P，focused 九件 298P/1S；草案 12/12 OK+基链 8c9411fa 99 版恰一
+命中+主线独立重放 rc0 ALL GREEN，MAINLINE-VERIFY 53fdec79）。G2
+首派 native 48965231985 failure 与同 head 两 CI 红已全部根因定位并
+修复三笔：8b2ada6 TF 清单 source_files 单 sha 重绑（照 4c6cb80，
+TF 48965785414 全 job success 实证）；57b4014 exp30b binding 计数
+44→45 成对补笔（照 a66926c，恰两键，新 sha b7aa64ae；validation
+48966304517 success focused 1037P=1013+24 恰为 exp40 用例数）；
+d3ebcc5 两链 driver_artifact 重绑 TF run 48965785414（照 29b5737，
+驱动二进制不变只换 producer 身份，archive f4a0027d/composition 全
+等；exp30b-v1 被已 bound binding 冻结钉不动）+exp40 两件转
+canonical ensure_ascii 序列化（audit canonical 判据；新 sha
+provenance ecbbbf80/manifest 64ed6ade/fallback-v3 c30211d6，两链
+audit source-bound-verified，六件契约 166P/1S）。G2 重派 native
+48967280079（driver 锚 48965785414，headSha 判等 d3ebcc5）
+in_progress；d3ebcc5 三 CI 48967255171/175/179 in_progress，在跑
+不预写结论。三方 READY 齐（58622 台账 67.51+17415 首跑全量 READY
 判词 :2412+编排双路定性收讫），binding 已翻 bound=true（新 sha
 2d65dbed，对 HEAD 恰三键），run plan 升 BOUND+Rulings 18+G0 检查单
 G0-a/b/c（新 sha edaf042e），契约五编辑 94 passed（新 sha df68a20f），

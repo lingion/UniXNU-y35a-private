@@ -1,9 +1,24 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-12T18:11:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-12T19:14:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：native success 回收+R6 双面闭案+exp40 草案备产在途（2026-12-12 18:1x）
+## 当前阶段：exp40 G1 落库+三红修复链闭环+G2 重派在跑（2026-12-12 19:1x）
+
+exp40 草案双重核验全绿后 G1 落库 aa660a6（探针 e3c142d3+manifest
+591f72d5/provenance 3197c7be 落库态+24 用例契约+接线五面）。G2 首派
+native 48965231985 与同 head TF/validation 两 CI 三红,根因各定位后
+三笔修复：8b2ada6 TF 清单钉重绑（TF 48965785414 success 实证）、
+57b4014 binding 计数 45 成对补笔（validation 48966304517 success,
+focused 1037P=1013+24）、d3ebcc5 两链 driver 重绑新 TF run+exp40
+两件 canonical 化（两链 audit source-bound-verified,六件契约
+166P/1S）。G2 重派 native 48967280079 in_progress（headSha 判等
+d3ebcc5,driver 锚 48965785414）,d3ebcc5 三 CI 在跑。下一步：回收
+→G3 package 实验 run（钉枝照 30B 先例）+21 键 CI 回填→G4-G7 阶段
+件→完整门禁+G0 后才恰一次上机；残窗批 A1-A4 等 17415 回执一并裁;
+order-41/42 接力。双锁 absent，device_run_allowed=false。
+
+## 历史阶段：native success 回收+R6 双面闭案+exp40 草案备产在途（2026-12-12 18:1x）
 
 native 48960239602 completed success（headSha 判等 f17d0e9，24 步全
 success）。build.log 196175 行 27 处 error: 逐行核对全为字面量噪声，
