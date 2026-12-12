@@ -118,6 +118,22 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "evidence/tools/fb2.py",
         "evidence/tools/usb_watch.py",
     ),
+    # exp40 variant contract (order-40 mountroot path probe): reads the
+    # landed manifest/provenance pair, the frozen probe patch, the exp-31
+    # baseline page and the three workflows plus the package allowlist it
+    # asserts wiring against. ci/ and patches/xnu/ entries are listed
+    # explicitly in the package workflow paths (no directory glob).
+    "tests/test_y35a_exp40_variant_contract.py": (
+        "ci/native-build-manifest.r208-exp40-v1.json",
+        "ci/native-source-provenance.r208-exp40-v1.json",
+        "patches/xnu/native-y35a-mountroot-path-probe-v2.patch",
+        "evidence/device-runs/Y35A-EXP-20261210-31/captures/candidate-page.bin",
+        ".github/workflows/unixnu-validation.yml",
+        ".github/workflows/r208-tf-validation.yml",
+        ".github/workflows/y35a-ci-package.yml",
+        "scripts/ci/build_y35a_ci_package.py",
+        "scripts/ci/verify_r208_native_kernel.py",
+    ),
 }
 
 # workflow -> directory globs that must be watched by that workflow

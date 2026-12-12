@@ -6,6 +6,8 @@ on:
       - '.github/workflows/y35a-ci-package.yml'
       - '.github/workflows/unixnu-native-build.yml'
       - '.github/workflows/y35a-linked-gate.yml'
+      - '.github/workflows/unixnu-validation.yml'
+      - '.github/workflows/r208-tf-validation.yml'
       - 'ci/manifests/r208-tf-sd-driver.json'
       - 'ci/manifests/r208-tf-apfs-package-contract.json'
       - 'ci/native-build-manifest.r208.json'
@@ -16,6 +18,8 @@ on:
       - 'ci/native-source-provenance.r208-fallback-v3.json'
       - 'ci/native-build-manifest.r208-exp30b-v1.json'
       - 'ci/native-source-provenance.r208-exp30b-v1.json'
+      - 'ci/native-build-manifest.r208-exp40-v1.json'
+      - 'ci/native-source-provenance.r208-exp40-v1.json'
       - 'ci/manifests/r208-tf-emmc-root-fallback-v3-candidate.json'
       - 'ci/y35a-ci-package-manifest.json'
       - 'evidence/y35a-20261102/boot3-20261106/touch-t02-20261109/dtb10-cache/dtb10.dts'
@@ -65,6 +69,7 @@ on:
       - 'patches/xnu/native-y35a-prng-fallback-v1.patch'
       - 'patches/xnu/native-y35a-post16-trace-v1.patch'
       - 'patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+      - 'patches/xnu/native-y35a-mountroot-path-probe-v2.patch'
       - 'scripts/ci/verify_apfs_preroot_source.py'
       - 'scripts/ci/audit_native_source_pins.py'
       - 'scripts/y35a/package_native.py'
@@ -92,6 +97,7 @@ on:
       - 'tests/test_y35a_d2_d3_offline_driver_gate.py'
       - 'tests/test_y35a_workflow_path_coverage.py'
       - 'tests/test_y35a_exp30b_instrumentation.py'
+      - 'tests/test_y35a_exp40_variant_contract.py'
       - 'tests/test_y35a_exp30b_gates.py'
       - 'tests/test_y35a_exp30b_write_order.py'
       - 'scripts/y35a/decode_y35a_page.py'
@@ -110,6 +116,8 @@ on:
       - '.github/workflows/y35a-ci-package.yml'
       - '.github/workflows/unixnu-native-build.yml'
       - '.github/workflows/y35a-linked-gate.yml'
+      - '.github/workflows/unixnu-validation.yml'
+      - '.github/workflows/r208-tf-validation.yml'
       - 'ci/manifests/r208-tf-sd-driver.json'
       - 'ci/manifests/r208-tf-apfs-package-contract.json'
       - 'ci/native-build-manifest.r208.json'
@@ -120,6 +128,8 @@ on:
       - 'ci/native-source-provenance.r208-fallback-v3.json'
       - 'ci/native-build-manifest.r208-exp30b-v1.json'
       - 'ci/native-source-provenance.r208-exp30b-v1.json'
+      - 'ci/native-build-manifest.r208-exp40-v1.json'
+      - 'ci/native-source-provenance.r208-exp40-v1.json'
       - 'ci/manifests/r208-tf-emmc-root-fallback-v3-candidate.json'
       - 'ci/y35a-ci-package-manifest.json'
       - 'evidence/y35a-20261102/boot3-20261106/touch-t02-20261109/dtb10-cache/dtb10.dts'
@@ -169,6 +179,7 @@ on:
       - 'patches/xnu/native-y35a-prng-fallback-v1.patch'
       - 'patches/xnu/native-y35a-post16-trace-v1.patch'
       - 'patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+      - 'patches/xnu/native-y35a-mountroot-path-probe-v2.patch'
       - 'scripts/ci/verify_apfs_preroot_source.py'
       - 'scripts/ci/audit_native_source_pins.py'
       - 'scripts/y35a/package_native.py'
@@ -196,6 +207,7 @@ on:
       - 'tests/test_y35a_d2_d3_offline_driver_gate.py'
       - 'tests/test_y35a_workflow_path_coverage.py'
       - 'tests/test_y35a_exp30b_instrumentation.py'
+      - 'tests/test_y35a_exp40_variant_contract.py'
       - 'tests/test_y35a_exp30b_gates.py'
       - 'tests/test_y35a_exp30b_write_order.py'
       - 'scripts/y35a/decode_y35a_page.py'
@@ -597,6 +609,8 @@ jobs:
               NATIVE_MANIFEST=ci/native-build-manifest.r208-fallback-v3.json ;;
             ci/native-build-manifest.r208-exp30b-v1.json)
               NATIVE_MANIFEST=ci/native-build-manifest.r208-exp30b-v1.json ;;
+            ci/native-build-manifest.r208-exp40-v1.json)
+              NATIVE_MANIFEST=ci/native-build-manifest.r208-exp40-v1.json ;;
             *)
               echo "unsupported native manifest selection: $REQUESTED_NATIVE_MANIFEST" >&2
               exit 1 ;;

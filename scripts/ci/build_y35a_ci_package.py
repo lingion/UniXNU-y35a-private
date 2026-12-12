@@ -53,6 +53,7 @@ ALLOWED_NATIVE_MANIFESTS = {
     "ci/native-build-manifest.r208-fallback-v2.json",
     "ci/native-build-manifest.r208-fallback-v3.json",
     "ci/native-build-manifest.r208-exp30b-v1.json",
+    "ci/native-build-manifest.r208-exp40-v1.json",
 }
 PACKAGE_SOURCE_FILES = (
     ".github/workflows/y35a-ci-package.yml",
@@ -68,6 +69,9 @@ PACKAGE_SOURCE_FILES = (
     "ci/native-source-provenance.r208-fallback-v3.json",
     "ci/native-build-manifest.r208-exp30b-v1.json",
     "ci/native-source-provenance.r208-exp30b-v1.json",
+    "ci/native-build-manifest.r208-exp40-v1.json",
+    "ci/native-source-provenance.r208-exp40-v1.json",
+    "patches/xnu/native-y35a-mountroot-path-probe-v2.patch",
     "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",
     "scripts/ci/verify_apfs_preroot_source.py",
     "ci/manifests/r208-tf-emmc-root-fallback-v3-candidate.json",

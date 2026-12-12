@@ -1,0 +1,450 @@
+diff --git a/bsd/hfs/y35a_hfs_glue.c b/bsd/hfs/y35a_hfs_glue.c
+--- a/bsd/hfs/y35a_hfs_glue.c
++++ b/bsd/hfs/y35a_hfs_glue.c
+@@ -35,6 +35,26 @@
+ #include <mach/kern_return.h>
+ #include <pexpert/pexpert.h>
+ #include <stdbool.h>
++
++/*
++ * HACK(Y35A-MR): mountroot-path observation, stores only (order 40).
++ * Same store form as the order-23 Y35A_BMARK macro; independent macro so
++ * no existing macro byte changes. Read-modify-write terms evaluate inside
++ * the guarded branch; gPanicBase==0 means zero memory access.
++ * Replacement plan: retired with the mountroot probes once the mountroot
++ * hang is adjudicated.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_MR_SLOT(v, value) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (uint64_t)(value); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_MR_SLOT(v, value) do { } while (0)
++#endif
++
+ 
+ #include "hfs.h"
+ #include "hfs_dbg.h"
+@@ -82,16 +102,23 @@
+ 					  | VFS_TBLNATIVEXATTR)
+ 	};
+ 
++	/* HACK(Y35A-MR) S1: hfs_register stage cursor, write-once 1..4. */
++	Y35A_MR_SLOT(0xC5, 1);
+ 	int ret = vfs_fsadd(&vfe, &y35a_hfs_vfs_handle);
++	Y35A_MR_SLOT(0xC5, 2);
+ 	if (ret) {
+ 		printf("hfs: vfs_fsadd failed: %d!\n", ret);
+ 		y35a_hfs_vfs_handle = NULL;
++		/* HACK(Y35A-MR) S1: failure code before the existing return. */
++		Y35A_MR_SLOT(0xC5, 0xE0ULL | (uint64_t)(ret & 0xFF));
+ 		return;
+ 	}
+ 
+ 	hfs_init_zones();
++	Y35A_MR_SLOT(0xC5, 3);
+ 
+ 	hfs_sysctl_register();
++	Y35A_MR_SLOT(0xC5, 4);
+ 
+ 	printf("hfs: registered statically (HFSX root, CONFIG_PROTECT=0, CONFIG_HFS_STD=0)\n");
+ }
+diff --git a/bsd/vfs/vfs_subr.c b/bsd/vfs/vfs_subr.c
+--- a/bsd/vfs/vfs_subr.c
++++ b/bsd/vfs/vfs_subr.c
+@@ -123,6 +123,26 @@
+ #include <mach/memory_object_types.h>
+ #include <mach/memory_object_control.h>
+ 
++#include <pexpert/pexpert.h>
++/*
++ * HACK(Y35A-MR): mountroot-path observation, stores only (order 40).
++ * Same store form as the order-23 Y35A_BMARK macro; independent macro so
++ * no existing macro byte changes. Read-modify-write terms evaluate inside
++ * the guarded branch; gPanicBase==0 means zero memory access.
++ * Replacement plan: retired with the mountroot probes once the mountroot
++ * hang is adjudicated.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_MR_SLOT(v, value) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (uint64_t)(value); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_MR_SLOT(v, value) do { } while (0)
++#endif
++
+ #include <kern/kalloc.h>        /* kalloc()/kfree() */
+ #include <kern/clock.h>         /* delay_for_interval() */
+ #include <libkern/OSAtomic.h>   /* OSAddAtomic() */
+@@ -1086,7 +1106,11 @@
+ 	int     error;
+ 	mount_t mp;
+ 	vnode_t bdevvp_rootvp;
+-
++	/* HACK(Y35A-MR) S2: candidate index, existing locals only. */
++	int y35a_mr_idx = 0;
++
++	/* HACK(Y35A-MR) S2: vfs_mountroot stage cursor, overwrite semantics. */
++	Y35A_MR_SLOT(0xC6, 1);
+ 	KDBG_RELEASE(DBG_MOUNTROOT | DBG_FUNC_START);
+ 	if (mountroot != NULL) {
+ 		/*
+@@ -1100,9 +1124,12 @@
+ 	if ((error = bdevvp(rootdev, &rootvp))) {
+ 		printf("vfs_mountroot: can't setup bdevvp\n");
+ 
++		/* HACK(Y35A-MR) S2: bdevvp failure code before the existing return. */
++		Y35A_MR_SLOT(0xC6, 0xE0ULL | (uint64_t)(error & 0xFF));
+ 		KDBG_RELEASE(DBG_MOUNTROOT | DBG_FUNC_END, error, 1);
+ 		return error;
+ 	}
++	Y35A_MR_SLOT(0xC6, 2);
+ 	/*
+ 	 * 4951998 - code we call in vfc_mountroot may replace rootvp
+ 	 * so keep a local copy for some house keeping.
+@@ -1115,14 +1142,19 @@
+ 			continue;
+ 		}
+ 
++		y35a_mr_idx++;
+ 		mp = vfs_rootmountalloc_internal(vfsp, "root_device");
+ 		mp->mnt_devvp = rootvp;
+ 
++		/* HACK(Y35A-MR) S2: pre-call mark, index and FS typenum. */
++		Y35A_MR_SLOT(0xC6, 0x10ULL | ((uint64_t)y35a_mr_idx << 8) | (uint64_t)(vfsp->vfc_typenum & 0xFF));
+ 		if (vfsp->vfc_mountroot) {
+ 			error = (*vfsp->vfc_mountroot)(mp, rootvp, ctx);
+ 		} else {
+ 			error = VFS_MOUNT(mp, rootvp, 0, ctx);
+ 		}
++		/* HACK(Y35A-MR) S2: post-call mark, error==0 also stored. */
++		Y35A_MR_SLOT(0xC6, 0x20ULL | ((uint64_t)y35a_mr_idx << 8) | (uint64_t)(error & 0xFF));
+ 
+ 		if (!error) {
+ 			if (bdevvp_rootvp != rootvp) {
+@@ -1151,6 +1183,7 @@
+ 			 *   support all the queries necessary... however, reasonable
+ 			 *   defaults will have been set, so no reason to bail or care
+ 			 */
++			Y35A_MR_SLOT(0xC6, 5);
+ 			vfs_init_io_attributes(rootvp, mp);
+ 
+ 			if (mp->mnt_ioflags & MNT_IOFLAGS_FUSION_DRIVE) {
+@@ -1183,6 +1216,7 @@
+ 			 * Probe root file system for additional features.
+ 			 */
+ 			(void)VFS_START(mp, 0, ctx);
++			Y35A_MR_SLOT(0xC6, 6);
+ 
+ 			VFSATTR_INIT(&vfsattr);
+ 			VFSATTR_WANTED(&vfsattr, f_capabilities);
+@@ -1219,6 +1253,8 @@
+ 
+ #if CONFIG_MACF
+ 			if ((vfs_flags(mp) & MNT_MULTILABEL) == 0) {
++				/* HACK(Y35A-MR) S2/S8: success return before the MACF block. */
++				Y35A_MR_SLOT(0xC6, 8);
+ 				KDBG_RELEASE(DBG_MOUNTROOT | DBG_FUNC_END, 0, 2);
+ 				return 0;
+ 			}
+@@ -1230,7 +1266,12 @@
+ 				dounmount(mp, MNT_FORCE, 0, ctx);
+ 				goto fail;
+ 			}
++			/* HACK(Y35A-MR) S8: pre-call AMFI/MACF mark. */
++			Y35A_MR_SLOT(0xCD, 1);
+ 			error = vnode_label(mp, NULL, vp, NULL, 0, ctx);
++			/* HACK(Y35A-MR) S8: post-call mark with error low byte. */
++			Y35A_MR_SLOT(0xCD, 2ULL | ((uint64_t)(error & 0xFF) << 8));
++			Y35A_MR_SLOT(0xC6, 7);
+ 			/*
+ 			 * get rid of reference provided by VFS_ROOT
+ 			 */
+@@ -1243,6 +1284,7 @@
+ 				goto fail;
+ 			}
+ #endif
++			Y35A_MR_SLOT(0xC6, 8);
+ 			KDBG_RELEASE(DBG_MOUNTROOT | DBG_FUNC_END, 0, 3);
+ 			return 0;
+ 		}
+diff --git a/bsd/vfs/vfs_bio.c b/bsd/vfs/vfs_bio.c
+--- a/bsd/vfs/vfs_bio.c
++++ b/bsd/vfs/vfs_bio.c
+@@ -112,6 +112,26 @@
+ 
+ #include <sys/sdt.h>
+ 
++#include <pexpert/pexpert.h>
++/*
++ * HACK(Y35A-MR): mountroot-path observation, stores only (order 40).
++ * Same store form as the order-23 Y35A_BMARK macro; independent macro so
++ * no existing macro byte changes. Read-modify-write terms evaluate inside
++ * the guarded branch; gPanicBase==0 means zero memory access.
++ * Replacement plan: retired with the mountroot probes once the mountroot
++ * hang is adjudicated.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_MR_SLOT(v, value) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (uint64_t)(value); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_MR_SLOT(v, value) do { } while (0)
++#endif
++
+ int     bcleanbuf(buf_t bp, boolean_t discard);
+ static int      brecover_data(buf_t bp);
+ static boolean_t incore(vnode_t vp, daddr64_t blkno);
+@@ -4106,6 +4126,18 @@
+ errno_t
+ buf_biowait(buf_t bp)
+ {
++	/*
++	 * HACK(Y35A-MR) S3/S4: entry count (+1 bias, read-back n means n-1
++	 * waits) and last-wait scene pointer. The wake mark uses bit0, not
++	 * the recon draft's bit63: arm64 kernel heap VAs start at
++	 * 0xffffffe000000000 (osfmk/mach/arm/vm_param.h:179), so bp bit63 is
++	 * constantly 1; buf headers come from a zone with 8-byte-aligned
++	 * elements (zalloc compute_element_size rounds to pointer size), so
++	 * bp bit0 is constantly 0. Decoder strips bit0 to recover bp.
++	 * Pending adjudication item in the order-40 round README.
++	 */
++	Y35A_MR_SLOT(0xC7, *(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xC7) + 1);
++	Y35A_MR_SLOT(0xC8, (uint64_t)(uintptr_t)bp);
+ 	while (!ISSET(bp->b_flags, B_DONE)) {
+ 		lck_mtx_lock_spin(buf_mtxp);
+ 
+@@ -4117,6 +4149,8 @@
+ 			lck_mtx_unlock(buf_mtxp);
+ 		}
+ 	}
++	/* HACK(Y35A-MR) S4: woke mark, set after the wait loop exits. */
++	Y35A_MR_SLOT(0xC8, *(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xC8) | 1ULL);
+ 	/* check for interruption of I/O (e.g. via NFS), then errors. */
+ 	if (ISSET(bp->b_flags, B_EINTR)) {
+ 		CLR(bp->b_flags, B_EINTR);
+diff --git a/bsd/miscfs/specfs/spec_vnops.c b/bsd/miscfs/specfs/spec_vnops.c
+--- a/bsd/miscfs/specfs/spec_vnops.c
++++ b/bsd/miscfs/specfs/spec_vnops.c
+@@ -95,6 +95,25 @@
+ #include <kern/waitq.h>
+ 
+ #include <pexpert/pexpert.h>
++
++/*
++ * HACK(Y35A-MR): mountroot-path observation, stores only (order 40).
++ * Same store form as the order-23 Y35A_BMARK macro; independent macro so
++ * no existing macro byte changes. Read-modify-write terms evaluate inside
++ * the guarded branch; gPanicBase==0 means zero memory access.
++ * Replacement plan: retired with the mountroot probes once the mountroot
++ * hang is adjudicated.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_MR_SLOT(v, value) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (uint64_t)(value); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_MR_SLOT(v, value) do { } while (0)
++#endif
+ 
+ #include <sys/kdebug.h>
+ #include <libkern/section_keywords.h>
+@@ -2304,6 +2323,12 @@
+ int
+ spec_strategy(struct vnop_strategy_args *ap)
+ {
++	/*
++	 * HACK(Y35A-MR) S5: submit counter, low 32 bits of 0xCA. RMW inside
++	 * the guarded branch, only the low half is rewritten; cpus=1 boot
++	 * contract, worst-case interleave loss of 1 is pre-registered.
++	 */
++	Y35A_MR_SLOT(0xCA, (*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xCA) & 0xFFFFFFFF00000000ULL) | ((*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xCA) + 1) & 0xFFFFFFFFULL));
+ 	buf_t   bp;
+ 	int     bflags;
+ 	int     io_tier;
+diff --git a/bsd/dev/memdev.c b/bsd/dev/memdev.c
+--- a/bsd/dev/memdev.c
++++ b/bsd/dev/memdev.c
+@@ -97,6 +97,26 @@
+ #include <kern/debug.h>
+ 
+ #include <miscfs/devfs/devfs.h>
++#include <pexpert/pexpert.h>
++
++/*
++ * HACK(Y35A-MR): mountroot-path observation, stores only (order 40).
++ * Same store form as the order-23 Y35A_BMARK macro; independent macro so
++ * no existing macro byte changes. Read-modify-write terms evaluate inside
++ * the guarded branch; gPanicBase==0 means zero memory access.
++ * Replacement plan: retired with the mountroot probes once the mountroot
++ * hang is adjudicated.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_MR_SLOT(v, value) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (uint64_t)(value); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_MR_SLOT(v, value) do { } while (0)
++#endif
+ 
+ 
+ void            mdevinit(int the_cnt);
+@@ -258,6 +278,10 @@
+ 
+ 	if ((mdev[devid].mdFlags & mdInited) == 0) {            /* Have we actually been defined yet? */
+ 		buf_seterror(bp, ENXIO);
++		/* HACK(Y35A-MR) S5: ENXIO early-exit completion count, same
++		 * high-32-bit RMW form as the normal exit (A3 adjudicated
++		 * 2026-12-12: all buf_biodone exits counted). */
++		Y35A_MR_SLOT(0xCA, (*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xCA) & 0xFFFFFFFFULL) | ((*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xCA) + 0x100000000ULL) & 0xFFFFFFFF00000000ULL));
+ 		buf_biodone(bp);
+ 		return;
+ 	}
+@@ -275,6 +299,10 @@
+ 		if (blkoff != (mdev[devid].mdSize << 12)) {              /* Are we trying to read after EOF? */
+ 			buf_seterror(bp, EINVAL);                                               /* Yeah, this is an error */
+ 		}
++		/* HACK(Y35A-MR) S5: EOF/overrun early-exit completion count, same
++		 * high-32-bit RMW form as the normal exit (A3 adjudicated
++		 * 2026-12-12: all buf_biodone exits counted). */
++		Y35A_MR_SLOT(0xCA, (*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xCA) & 0xFFFFFFFFULL) | ((*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xCA) + 0x100000000ULL) & 0xFFFFFFFF00000000ULL));
+ 		buf_biodone(bp);                                                                /* Return */
+ 		return;
+ 	}
+@@ -348,6 +376,13 @@
+ 	buf_unmap(bp);
+ 
+ 	buf_setresid(bp, 0);                                                                    /* Nothing more to do */
++	/*
++	 * HACK(Y35A-MR) S5: completion counter, high 32 bits of 0xCA, only
++	 * on the normal exit before buf_biodone. The ENXIO and EOF early
++	 * exits are deliberately uncounted (pending adjudication item in
++	 * the order-40 round README).
++	 */
++	Y35A_MR_SLOT(0xCA, (*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xCA) & 0xFFFFFFFFULL) | ((*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xCA) + 0x100000000ULL) & 0xFFFFFFFF00000000ULL));
+ 	buf_biodone(bp);                                                                        /* Say we've finished */
+ }
+ 
+diff --git a/bsd/hfs/hfs_vfsops.c b/bsd/hfs/hfs_vfsops.c
+--- a/bsd/hfs/hfs_vfsops.c
++++ b/bsd/hfs/hfs_vfsops.c
+@@ -89,6 +89,25 @@
+ /* for parsing boot-args */
+ #include <pexpert/pexpert.h>
+ 
++/*
++ * HACK(Y35A-MR): mountroot-path observation, stores only (order 40).
++ * Same store form as the order-23 Y35A_BMARK macro; independent macro so
++ * no existing macro byte changes. Read-modify-write terms evaluate inside
++ * the guarded branch; gPanicBase==0 means zero memory access.
++ * Replacement plan: retired with the mountroot probes once the mountroot
++ * hang is adjudicated.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_MR_SLOT(v, value) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (uint64_t)(value); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_MR_SLOT(v, value) do { } while (0)
++#endif
++
+ 
+ #include <kern/locks.h>
+ 
+@@ -1164,6 +1183,8 @@
+ 	u_int32_t device_features = 0;
+ 	int isssd;
+ 
++	/* HACK(Y35A-MR) S6: hfs_mountfs stage cursor, write-once 1..7. */
++	Y35A_MR_SLOT(0xCB, 1);
+ 	ronly = mp && vfs_isrdonly(mp);
+ 	dev = vnode_specrdev(devvp);
+ 	cred = p ? vfs_context_ucred(context) : NOCRED;
+@@ -1186,6 +1207,7 @@
+ 		retval = ENXIO;
+ 		goto error_exit;
+ 	}
++	Y35A_MR_SLOT(0xCB, 2);
+ 	if (log_blksize == 0 || log_blksize > 1024*1024*1024) {
+ 		printf("hfs: logical block size 0x%x looks bad.  Not mounting.\n", log_blksize);
+ 		retval = ENXIO;
+@@ -1299,6 +1321,7 @@
+ 		}
+ 		goto error_exit;
+ 	}
++	Y35A_MR_SLOT(0xCB, 3);
+ 	mdbp = hfs_malloc(kMDBSize);
+ 	bcopy((char *)buf_dataptr(bp) + HFS_PRI_OFFSET(phys_blksize), mdbp, kMDBSize);
+ 	buf_brelse(bp);
+@@ -1582,6 +1605,7 @@
+ 				}
+ 				goto error_exit;
+ 			}
++			Y35A_MR_SLOT(0xCB, 4);
+ 			bcopy((char *)buf_dataptr(bp) + HFS_PRI_OFFSET(phys_blksize), mdbp, 512);
+ 			buf_brelse(bp);
+ 			bp = NULL;
+@@ -1670,6 +1694,10 @@
+ 		// (so we need to go find the .journal file, make sure it's
+ 		// the right size, re-sync up if it was moved, etc).
+ 		//
++		/* HACK(Y35A-MR) S6: journal decision point reached; store before
++		 * the branch so both the journaled and journal-free paths pass 5
++		 * (CI ramdisk is journal-free; the decision predicate is false). */
++		Y35A_MR_SLOT(0xCB, 5);
+ 		if (   (SWAP_BE32(vhp->lastMountedVersion) == kHFSJMountVersion)
+ 			&& (SWAP_BE32(vhp->attributes) & kHFSVolumeJournaledMask)
+ 			&& !jnl_disable) {
+@@ -1758,6 +1786,7 @@
+ #endif
+ 
+ 		retval = hfs_MountHFSPlusVolume(hfsmp, vhp, embeddedOffset, disksize, p, args, cred);
++		Y35A_MR_SLOT(0xCB, 6);
+ 		/*
+ 		 * If the backend didn't like our physical blocksize
+ 		 * then retry with physical blocksize of 512.
+@@ -1847,6 +1876,7 @@
+ 
+ 			/* Try again with a smaller block size... */
+ 			retval = hfs_MountHFSPlusVolume(hfsmp, vhp, embeddedOffset, disksize, p, args, cred);
++			Y35A_MR_SLOT(0xCB, 6);
+ 			if (retval && HFS_MOUNT_DEBUG) {
+ 				printf("hfs_MountHFSPlusVolume (late) returned %d\n",retval); 
+ 			}
+@@ -1963,10 +1993,18 @@
+ 	hfsmp->hfs_notification_conditions = 0;
+ 	hfs_generate_volume_notifications(hfsmp);
+ 
++	/* HACK(Y35A-MR) S7: success-tail ladder, 0xCC overwrite 1..3.
++	 * 0=tail not reached; 1=tail reached, ronly skips flush;
++	 * 2=flush called, not returned (H1 first-scene evidence);
++	 * 3=flush completed. A1 adjudicated 2026-12-12. */
++	Y35A_MR_SLOT(0xCC, 1);
+ 	if (ronly == 0) {
++		Y35A_MR_SLOT(0xCC, 2);
+ 		(void) hfs_flushvolumeheader(hfsmp, HFS_FVH_WAIT);
++		Y35A_MR_SLOT(0xCC, 3);
+ 	}
+ 	hfs_free(mdbp, kMDBSize);
++	Y35A_MR_SLOT(0xCB, 7);
+ 	return (0);
+ 
+ error_exit:
