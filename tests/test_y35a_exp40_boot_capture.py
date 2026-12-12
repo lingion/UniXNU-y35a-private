@@ -3348,3 +3348,170 @@ def test_boot_g0_guard_mutation_matrix(tmp_path, monkeypatch, guard, case):
         with pytest.raises(SystemExit, match=symptom):
             mod.main()
         assert "cmd b'boot'" not in rec.read_text()
+
+
+# ---------------------------------------------------------------------------
+# hardening batch A2 draft (2026-12-13): two proven mutation gaps in the
+# binding gate family above.
+#   gap 1 (type face): under bound=true + bound_blockers=[], the five
+#     dra mutations 1/0/null/"true"/missing-key all survive the one-way
+#     implications (is True / is False never bite non-bool values), and
+#     bound=1/0 survives the == emptiness invariant (1==True / 0==False).
+#   gap 2 (pseudo-authorization): dra=true + bound=true + authorization=null
+#     survives because no assertion anywhere touches authorization.
+# Locks below close both gaps without touching any existing test: the
+# :290 mother invariant and the :299-305 one-way implications stay as-is.
+# ---------------------------------------------------------------------------
+
+
+def test_binding_bound_and_dra_are_strict_bools():
+    # strict-bool type lock on the real binding: type(x) is bool, NOT
+    # isinstance (isinstance(1, bool) is False but == lets 1/0 through);
+    # the real false/false values must stay GREEN here.
+    b = _binding()
+    for key in ("bound", "device_run_allowed"):
+        value = b.get(key)
+        assert type(value) is bool, (
+            "bound/device_run_allowed 必须是严格 bool 类型:"
+            "0/1/null/字符串在此 RED; %s=%r (type=%s)"
+            % (key, value, type(value).__name__))
+
+
+def test_binding_bound_and_dra_strict_bool_lock_bites_non_bools(monkeypatch):
+    # RED proof for the type lock above: the lock is written against the
+    # real binding (false/false must stay GREEN), so its bite is proven by
+    # feeding the same lock body non-bool bindings through monkeypatched
+    # _binding. Every mutation that survived the == / is True / is False
+    # gates (1/0/null/"true"/missing key) must fail here on the semantic
+    # 严格 bool symptom, never on a KeyError environment error.
+    real = _binding()
+    for key in ("bound", "device_run_allowed"):
+        for mutation in (1, 0, None, "true"):
+            bad = dict(real)
+            bad[key] = mutation
+            monkeypatch.setattr(
+                "test_y35a_exp40_boot_capture._binding", lambda b=bad: b)
+            with pytest.raises(AssertionError, match="严格 bool"):
+                test_binding_bound_and_dra_are_strict_bools()
+        bad = dict(real)
+        del bad[key]
+        monkeypatch.setattr(
+            "test_y35a_exp40_boot_capture._binding", lambda b=bad: b)
+        with pytest.raises(AssertionError, match="严格 bool"):
+            test_binding_bound_and_dra_are_strict_bools()
+    # positive control: with the real binding restored the lock is GREEN.
+    monkeypatch.setattr(
+        "test_y35a_exp40_boot_capture._binding", lambda: dict(real))
+    test_binding_bound_and_dra_are_strict_bools()
+
+
+def _assert_dra_authorization_consistent(b):
+    """阶段化 dra 纪律 (与 backfill 域将来同笔的阶段化锁语义一致):
+
+    UNBOUND 蕴含 dra=false;dra=true 蕴含 bound=true 且 authorization
+    非 null;BOUND+dra=false 合法(G6 翻转态,三键 diff 不触 dra);
+    dra=true 只存在于 G8 合法窗口。缺键一律给语义症状句,拒 KeyError。
+    """
+    bound = b.get("bound")
+    dra = b.get("device_run_allowed")
+    if type(bound) is not bool:
+        raise AssertionError(
+            "bound 必须是严格 bool 类型:0/1/null/字符串/缺键在此 RED;"
+            " bound=%r (type=%s)" % (bound, type(bound).__name__))
+    if "device_run_allowed" not in b:
+        raise AssertionError(
+            "device_run_allowed 缺键:阶段化 dra 纪律要求该键永远显式存在"
+            "且为严格 bool 类型")
+    if type(dra) is not bool:
+        raise AssertionError(
+            "device_run_allowed 必须是严格 bool 类型:0/1/null/字符串在此"
+            " RED; device_run_allowed=%r (type=%s)"
+            % (dra, type(dra).__name__))
+    if bound is False and dra is not False:
+        raise AssertionError(
+            "UNBOUND 态 device_run_allowed 必须为 false(单向蕴含,阶段化"
+            " dra 纪律); device_run_allowed=%r" % (dra,))
+    if dra is True:
+        if bound is not True:
+            raise AssertionError(
+                "device_run_allowed=true 仅在 BOUND 态合法(单向蕴含):"
+                "dra=true 而 bound=%r 违反阶段化 dra 纪律" % (bound,))
+        if b.get("authorization") is None:
+            raise AssertionError(
+                "伪授权态:dra=true 蕴含 authorization 非 null;"
+                " authorization=%r 而 device_run_allowed=true 是伪授权"
+                % (b.get("authorization"),))
+    # BOUND + dra=false 合法(G6 翻转态),不设额外约束。
+
+def test_dra_true_requires_bound_and_authorization():
+    # positive control 1: the real binding (bound=false, one registered
+    # blocker, dra=false, authorization=null) must pass the predicate.
+    _assert_dra_authorization_consistent(_binding())
+    # positive control 2: the exact-three-key BOUND flip (G6) — bound/
+    # bound_blockers/notes.bound change, dra stays false, authorization
+    # stays null; this legal flip state must pass.
+    flip = dict(_binding())
+    flip["bound"] = True
+    flip["bound_blockers"] = []
+    flip["notes"] = dict(flip["notes"])
+    flip["notes"]["bound"] = "G6 翻转:协作方全量 READY 收讫"
+    _assert_dra_authorization_consistent(flip)
+    # positive control 3: the G8 legal window — dra=true with bound=true
+    # and a non-null authorization reference must pass.
+    g8 = dict(_binding())
+    g8["bound"] = True
+    g8["bound_blockers"] = []
+    g8["device_run_allowed"] = True
+    g8["authorization"] = "G8-ref"
+    _assert_dra_authorization_consistent(g8)
+
+    def _bound_base():
+        b = dict(_binding())
+        b["bound"] = True
+        b["bound_blockers"] = []
+        return b
+
+    # RED leg: dra=true while bound=false (one-way implication breach).
+    leg = dict(_binding())
+    leg["device_run_allowed"] = True
+    with pytest.raises(AssertionError, match="单向"):
+        _assert_dra_authorization_consistent(leg)
+    # RED leg (core): the pseudo-authorization state — dra=true,
+    # bound=true, authorization=null must refuse on the 伪授权 symptom.
+    leg = _bound_base()
+    leg["device_run_allowed"] = True
+    leg["authorization"] = None
+    with pytest.raises(AssertionError, match="伪授权"):
+        _assert_dra_authorization_consistent(leg)
+    # RED leg: UNBOUND + dra=true spelled from the unbound side.
+    leg = dict(_binding())
+    leg["bound"] = False
+    leg["device_run_allowed"] = True
+    with pytest.raises(AssertionError, match="UNBOUND"):
+        _assert_dra_authorization_consistent(leg)
+    # RED legs: the five surviving dra type mutations under
+    # bound=true + blockers=[] (gap 1), each with its semantic symptom.
+    for mutation in (1, 0, None, "true"):
+        leg = _bound_base()
+        leg["device_run_allowed"] = mutation
+        with pytest.raises(AssertionError, match="严格 bool"):
+            _assert_dra_authorization_consistent(leg)
+    leg = _bound_base()
+    del leg["device_run_allowed"]
+    with pytest.raises(AssertionError, match="缺键"):
+        _assert_dra_authorization_consistent(leg)
+    # RED legs: bound=1/0 — the == emptiness invariant lets these through
+    # (1==True / 0==False); the strict-bool type guard must bite.
+    for mutation in (1, 0):
+        leg = dict(_binding())
+        leg["bound"] = mutation
+        leg["bound_blockers"] = []
+        leg["device_run_allowed"] = False
+        with pytest.raises(AssertionError, match="严格 bool"):
+            _assert_dra_authorization_consistent(leg)
+    # RED leg: bound key missing entirely must give the semantic symptom,
+    # never a KeyError environment error.
+    leg = dict(_binding())
+    del leg["bound"]
+    with pytest.raises(AssertionError, match="严格 bool"):
+        _assert_dra_authorization_consistent(leg)
