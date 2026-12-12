@@ -5018,3 +5018,114 @@ def test_d17_unlisted_addr_nonvocab_op_fails_closed():
     msg = str(ei.value)
     assert "unwhitelisted LLVM-17 decode" in msg and addr in msg, \
         "unlisted-addr rejection lost its anchors: %s" % msg
+
+
+# ---------------------------------------------------------------------------
+# 21. Hardening batch A2 draft: normalize core byte-equality lock against the
+#     frozen 30b mother + real-entry positive controls. Audit gap: all 59
+#     dialect-17 whitelist cases above call the PRIVATE mod._normalize_line17;
+#     this contract had ZERO calls to the real entry mod.normalize_disasm,
+#     and the entry-level coverage in tests/test_y35a_dialect_normalizer.py
+#     loads the 30b MOTHER gate, so a future drift inside exp40's copies of
+#     normalize_disasm/_normalize_line17/parse_symtab would pass both suites.
+#     Two lock groups close that gap. Pure append; no existing test touched.
+# ---------------------------------------------------------------------------
+
+import re as _a2_re
+
+MOTHER30B_GATE = ROOT / "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py"
+
+# Function-body sha256 pins, freshly computed from the pinned gate bytes
+# (exp40 sha c0d8d6ac..., extraction regex below). Re-pin ONLY with an
+# explicitly registered dialect-evolution batch — never to make a red
+# suite green.
+_A2_CORE_FUNC_SHA256_PINNED = {
+    "normalize_disasm":
+        "98f4403338f00636c3bfc4108b7e9c661019d76a3f4d3535f3658d05ebabc371",
+    "_normalize_line17":
+        "765432f8b4b354617f9b7a70a3ee54eb224537638f0de67c47570f30b828d50b",
+    "parse_symtab":
+        "595eecf23d74128b870070484a5a15cc61aa51b07e34b2bdd4f54b03458b55d4",
+}
+
+
+def _a2_extract_func_body(src, name):
+    # top-level def block up to the next top-level def (or EOF); measured
+    # to extract the three core functions byte-exact on both gates.
+    m = _a2_re.search(r"^def %s\(.*?(?=^def |\Z)" % name, src,
+                      _a2_re.S | _a2_re.M)
+    assert m is not None, "core function %s not found in gate source" % name
+    return m.group(0)
+
+
+def test_normalize_core_functions_byte_equal_to_mother():
+    # equality lock + sha pin, double insurance: each core function body in
+    # the exp40 gate must be byte-identical to the frozen 30b mother AND
+    # match its pinned sha256. Entry-level behavior is locked by the mother
+    # contract (test_y35a_dialect_normalizer.py); any copy drift must first
+    # pass THIS lock or land an explicitly registered divergence batch.
+    exp40_src = GATE.read_text(encoding="utf-8")
+    mother_src = MOTHER30B_GATE.read_text(encoding="utf-8")
+    for name, pinned in _A2_CORE_FUNC_SHA256_PINNED.items():
+        e_body = _a2_extract_func_body(exp40_src, name).encode("utf-8")
+        m_body = _a2_extract_func_body(mother_src, name).encode("utf-8")
+        e_sha = hashlib.sha256(e_body).hexdigest()
+        m_sha = hashlib.sha256(m_body).hexdigest()
+        assert e_body == m_body, (
+            "exp40 %s 函数体偏离 30b 母本:入口级行为由母本测试锁覆盖,"
+            "副本漂移必须先过判等锁或显式注册差异批 "
+            "(exp40 sha256=%s, mother sha256=%s)" % (name, e_sha, m_sha))
+        assert e_sha == pinned, (
+            "exp40 %s 函数体 sha256 偏离钉值:只随显式注册的 dialect 演进批重钉 "
+            "(measured=%s, pinned=%s)" % (name, e_sha, pinned))
+        assert m_sha == pinned, (
+            "30b 母本 %s 函数体 sha256 偏离钉值:母本应字节冻结 "
+            "(measured=%s, pinned=%s)" % (name, m_sha, pinned))
+
+
+def test_normalize_disasm_real_entry_positive_controls():
+    # real-entry positive controls: exercise mod.normalize_disasm itself
+    # (the production entry), four legs, full output bytes asserted against
+    # independently recomputed expectations (same discipline as
+    # _d17_expect_line: never generate expectations via private functions).
+    symtab_text = ("fffffff007000000 l     F __TEXT,__text "
+                   "_d17_anchor\n")
+
+    def _expect14(addr, word_hex, op, args=""):
+        w = bytes.fromhex(word_hex)
+        col = " ".join("%02x" % b for b in reversed(w))
+        if args:
+            return "%s: %s  \t%s\t%s\n" % (addr, col, op, args)
+        return "%s: %s  \t%s\n" % (addr, col, op)
+
+    # leg a: pure 14 text passes through byte-identical (trailing newline
+    # included). Two real 14-style rows built from reversed byte columns.
+    text14 = (_expect14("fffffff007100000", "1f2003d5", "nop")
+              + _expect14("fffffff007100004", "c0035fd6", "ret"))
+    assert mod.normalize_disasm(text14, symtab_text) == text14, \
+        "real entry: pure 14 text did not pass through byte-identical"
+
+    # leg b: single 17 whitelist hit maps to bare <unknown>. Entry taken
+    # from the pinned table above; 17 row format matches the gate's _INS17
+    # (colon-space, 8-hex word, FIVE spaces, tab, op, tab, rest).
+    addr = "fffffff007249470"
+    word, op = EXP40_DIALECT17_WHITELIST_PINNED[addr]
+    line17 = "%s: %s     \t%s\tfake-args\n" % (addr, word, op)
+    expect = _expect14(addr, word, "<unknown>")
+    out = mod.normalize_disasm(line17, symtab_text)
+    assert out == expect, \
+        "real entry: whitelist hit at %s diverged: %r != %r" \
+        % (addr, out, expect)
+
+    # leg c: mixed 17+14 text fails closed with the mixed-dialect sentence.
+    with pytest.raises(SystemExit, match="mixed"):
+        mod.normalize_disasm(line17 + text14, symtab_text)
+
+    # leg d: raw text with no 17 rows (file header / comment lines) passes
+    # through unchanged, including a missing final newline.
+    raw = ("/path/to/kernel.macho:\n"
+           "\n"
+           "(__TEXT,__text) section\n"
+           "# comment line without any instruction rows")
+    assert mod.normalize_disasm(raw, symtab_text) == raw, \
+        "real entry: raw header/comment text did not pass through"
