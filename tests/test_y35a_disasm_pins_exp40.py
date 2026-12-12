@@ -243,5 +243,61 @@ class Exp40DialectAdditionExistenceTest(unittest.TestCase):
                     % (op, DIALECT_ADDED_COUNTS[op], counts.get(op, 0)))
 
 
+# ---------------------------------------------------------------------------
+# P2 keyset entry locks (candidate 24, 2026-12-13, orchestrator 0626 + audit
+# five-variant reproduction): the existence lock above reads its expected
+# table from THIS file, so a coordinated edit of both tables (delete a word
+# from both, rename in both, duplicate an OPS entry, add a COUNTS-only key)
+# stayed green while the frozen acceptance claim drifted. These entry locks
+# pin the table SHAPE and derive the expected word set from the gate source
+# whose content is frozen by the normalize contract's GATE_SHA256
+# (c0d8d6ac), closing the coordinated-drift channel.
+GATE_ADDITIONS_MARKER = "# exp40 dialect-rebase additions (2026-12-13)"
+_GATE_QUOTED_WORD = re.compile(r"'([^']+)'")
+
+
+def _gate_added_ops_from_source():
+    text = GATE_PATH.read_text(encoding="utf-8")
+    idx = text.find(GATE_ADDITIONS_MARKER)
+    if idx < 0:
+        raise AssertionError("gate 增词段标记缺失: " + GATE_ADDITIONS_MARKER)
+    tail = text[idx:]
+    end = tail.find("))")
+    if end < 0:
+        raise AssertionError("gate 增词段闭合 )) 缺失")
+    segment = tail[:end]
+    # skip the comment block: words start at the first line whose stripped
+    # form begins with a quoted token
+    words = []
+    for line in segment.splitlines():
+        s = line.strip()
+        if s.startswith("'"):
+            words.extend(_GATE_QUOTED_WORD.findall(s))
+    return words
+
+
+class Exp40DialectAdditionKeysetTest(unittest.TestCase):
+    def test_ops_tuple_is_exactly_11_unique_entries(self):
+        self.assertEqual(len(DIALECT_ADDED_OPS), 11,
+                         "DIALECT_ADDED_OPS 必须恰 11 项(协调删词在此 RED)")
+        self.assertEqual(len(set(DIALECT_ADDED_OPS)), 11,
+                         "DIALECT_ADDED_OPS 出现重复项(重复尾项在此 RED)")
+
+    def test_counts_keys_equal_ops_set_exactly(self):
+        self.assertEqual(set(DIALECT_ADDED_COUNTS), set(DIALECT_ADDED_OPS),
+                         "COUNTS 键集必须与 OPS 集合恰相等"
+                         "(协调改名/COUNTS 额外键在此 RED)")
+        self.assertEqual(len(DIALECT_ADDED_COUNTS), 11,
+                         "DIALECT_ADDED_COUNTS 必须恰 11 键")
+
+    def test_expected_set_derives_from_frozen_gate_additions(self):
+        gate_words = _gate_added_ops_from_source()
+        self.assertEqual(len(gate_words), 11,
+                         "gate 增词段解析必须恰 11 词,实得 %d" % len(gate_words))
+        self.assertEqual(set(gate_words), set(DIALECT_ADDED_OPS),
+                         "预期词集必须与 GATE_SHA256 已冻结 gate 增词段派生集合"
+                         "判等(双表协调删词/改名在此 RED)")
+
+
 if __name__ == "__main__":
     unittest.main()
