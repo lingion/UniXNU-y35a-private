@@ -29,7 +29,7 @@ facts: `docs/board/y35a-facts.md` (95 lines). Cache offsets: `out/y35a/ios12-kc/
 | Block | Node (dts line) | Registers | IRQs (SPI) | Clocks | Supplies | Pinmux |
 |---|---|---|---|---|---|---|
 | eMMC host | `sdhci@07824000` L5434 | hc 0x7824900+0x11c, core 0x7824000+0x800 | hc 123, pwr 138 | GCC phandle 0x42 (L5163) iface+core | vdd 8916_l8 (0xc0,L5949, 2.85V), vdd-io 8916_l5 (0xc1,L5866, 1.8V) | sdc bank 0x40 L979 |
-| WCN SDIO host | `sdhci@07864000` L5467 | hc 0x7864900+0x11c, core 0x7864000+0x800 | hc 9, pwr 221, card-detect TLMM GPIO 38 | GCC iface+core | vdd 8916_l11 (0x0b,L6012), vdd-io 8916_l12 (0x0c,L6033) | pmx_sdc2_* L1043ff; bus-width 4; 100k/400k/25M/50M |
+| SDCC2 microSD host | `sdhci@07864000` L5467 | hc 0x7864900+0x11c, core 0x7864000+0x800 | hc 125, pwr 221, card-detect TLMM GPIO 38 (measured 2026-12-13) | GCC iface+core | vdd 8916_l11 (0x0b,L6012), vdd-io 8916_l12 (0x0c,L6033) | pmx_sdc2_* L1043ff; bus-width 4; 100k/400k/25M/50M; removable TF slot (tcard_sim_slot L8518), not a WiFi host |
 | BT UART | `uart@78af000` L5264 | core 0x78af000+0x200, BAM 0x7884000+0x23000 | core 107, bam 238, wake TLMM GPIO 1 level | GCC core+iface; blsp1_uart1 | (none) | pinctrl 0xb9/0xba L5287-88; BAM TX0/RX1, master-id 0x56 |
 | Touch I2C | `i2c@78b9000` L6834 | QUP 0x78b9000+0x600, BAM 0x7884000+0x23000 | qup 99, bam 238 | GCC iface+core; 400kHz out (0x61a80), 19.2MHz in | — | pmx_i2c_5 L1236: GPIO 19 SDA + 18 SCL func 2 |
 | Touch device | `rmi_i2c@20` L6857 (addr 0x20) | props L6858-6881 | attn GPIO 13 in TLMM's `msm_gpio` child IRQ domain (parent phandle 0x48); TLMM's GIC SPI 208 is its aggregate parent IRQ, not a direct GPIO13 mapping | — | vdd_ana 8916_l16 (0xe3,L6113), vcc_i2c 8916_l6 (0x49,L5887) | ts_int GPIO13 drive16mA pull-up (0xe4 L2151), ts_reset GPIO12 (0xe5 L2177) |
@@ -42,12 +42,15 @@ facts: `docs/board/y35a-facts.md` (95 lines). Cache offsets: `out/y35a/ios12-kc/
 | PMIC | `qcom,spmi@200f000` L7021 (spmi-pmic-arb), `qcom,pm8916@0` L7036 | arb reg not read — unknown | unknown | — | all rails = **RPM-SMD** regulators (e.g. L6012) → over SMD to RPM (APSS), not the local SPMI arb; PM8916 MPP L7082, GPIO 0-3 L7122, RTC L7158, TZ L7349 | — |
 | GCC | `qcom,gcc@1800000` L5163 | 0x1800000+0x80000, apcs 0xb016000+0x40; phandle 0x42 | — | hashed cells (GCC_DUAL) | vdd_dig s1_corner (0x5a,L5670), s1_corner_ao (0xb2,L5681), l7_ao (0xb3,L5925) | no separate gfxcc node |
 | Reboot | `restart@4ab000` L5079 qcom,pshold | 0x4ab000+4 (TCSR), 0x193d100+4 (wdog status) | — | — | — | — |
-| WCN glue | `smp2p-wcnss` L587, `smd-wcnss` L5614 | `qcom,wcnss-wlan@0a000000` pronto bank (reg-names pronto_phy_base/a2xb/ccpu/mcu L6700-6723) | — | — | — | wcnss_5wire L1547 GPIO 40-44 func 01 (FIND/WAKE/SLEEP/CLKREQ/STATE); alt L1568 |
+| WCN glue | `smp2p-wcnss` L587, `smd-wcnss` L5614 | `qcom,wcnss-wlan@0a000000` internal-MMIO pronto bank (14 reg windows incl. pronto_phy_base/a2xb/ccpu/mcu, L6700-6724) | wcnss tx/rx SPI 145/146 (L6704) | — | own pronto/iris RPM-SMD supplies | wcnss_5wire L1547 GPIO 40-44 func 01 (FIND/WAKE/SLEEP/CLKREQ/STATE); alt L1568 |
 | GMU | **absent** — `grep -ic gmu` = 0 over 8699 lines (R3) | — | — | — | — | CP-based bring-up only, no GMU/HFI |
 
-Conflict (resolve before coding, do not pick silently): R3 decodes SDHC2 children as hc SPI 9 /
-pwr SPI 221 / card-detect GPIO 38; R4's WiFi paragraph states SPI 107/238/GPIO 1 — those are the
-**hsuart** values (R3 L5264). Re-read `dtb10-stock.dts:5467-5500`; adopt one. (verify)
+Conflict RESOLVED 2026-12-13 (cell-exact decode of `dtb10-stock.dts:5497` interrupt-map
+`<0x00 0x01 0x00 0x7d 0x00  0x01 0x01 0x00 0xdd 0x00  0x02 0x48 0x26 0x00>`): SDHC2 hc = SPI 125
+(INTID 157), pwr = SPI 221 (INTID 253), status = TLMM GPIO 38. R3's "hc SPI 9" and R4's
+"SPI 107/238/GPIO 1" are both wrong for this node — 107/238/GPIO 1 are the **hsuart** values
+(L5274). Board-facts erratum: `docs/board/y35a-facts.md` SDCC2 section (C7-RULING sha256
+54176dcc53558a773a91abf159b62ce70695b9be6dba8f79676ce766563a4b82).
 
 ## 2. TOUCH — Synaptics S3202 RMI4 over BLSP1 QUPv2 I2C-5
 
@@ -107,7 +110,7 @@ Host test: mirror `drivers/Adreno740/tests/` (23 `test_*.cpp` + `hostsim/host_io
 driven by `scripts/check-adreno-raster.py`; new `NativeAdrenoA3xx/tests/test_rscc.cpp` + RB-register
 host model; PM4 stream tests via `scripts/check-adreno-pm4.py` (R4 3.3).
 
-## 4. WiFi — WCN3620 (Pronto) on SDIO host 2
+## 4. WiFi — WCN3620 (Pronto) over SMD transport (erratum: not on SDIO host 2)
 
 Write from scratch / port wcn36xx. Cache has `AppleBCMWLANCore` idx 17 +
 `AppleBCMWLANBusInterfacePCIe` idx 16 + IO80211Family 1200.12.2 idx 146; the SDIO bus personality
@@ -121,7 +124,10 @@ no smem_state) — simpler association-only baseline (R4 §1, 3.4).
 Consequence: wcn36xx binds **over SMD/QMI, not raw SDIO func 0** (R4 3.4) → WCNSS power-up + SMD
 edge protocol must exist first (`qcom,smd`+`smp2p`+wcnss-pil, none local outside lk2nd-none) as an
 "SMD transport" mini-driver. Glue: smp2p-wcnss L587, smd-wcnss L5614, pronto bank L6700-6723,
-5-wire GPIO 40-44 L1547. SDIO host = §1 sdhc2.
+5-wire GPIO 40-44 L1547. Erratum 2026-12-13 (C7-RULING 54176dcc): WCN3620 is an on-SoC Pronto
+subsystem — `qcom,wcnss-wlan@0a000000` L6700-6724 is internal MMIO (14 reg windows,
+has-pronto-hw/is-pronto-vt, own pronto/iris supplies); it occupies no SDCC slot. §1 sdhc2 is
+the removable microSD slot, not the WiFi host; there is no SDIO attach point to write.
 IOKit: **IO80211Controller** subclass inside IO80211Family (`IO80211Controller` ×45 in binary;
 family headers not in 4570/`refer/`), deliver `en0`. wifd side proven: `Apple80211*` +
 `IO80211Controller`/`IO80211API`, names en0..en4/awdl0/sktap. AWDL/Skywalk out of v1 scope; whether
@@ -217,7 +223,9 @@ Host test: Phase 0 extends `test_emmc_pio.cpp` model into `drivers/QcomSdcc/Test
 5. **No AES/SHA hardware** (ID_AA64ISAR0=0x10000 per pivot) — `native-crypto-instructions`
    (`osfmk/arm64/native_crypto.h`+`sleh.c`, `XNU_NATIVE_CRYPTO_INSTRUCTIONS=1`) + `SoftwareAES` carry
    as intent but re-apply to 4570 where `sleh.c`/corecrypto differ (R1).
-6. **BAM/DMA sharing** — BAM 0x7884000+0x23000 shared three ways (hsuart, i2c5, mapped in sdhc2),
+6. **BAM/DMA sharing** — BAM 0x7884000+0x23000 shared across QUP SEs (hsuart L5266, i2c5 L6839,
+   and the other blsp QUP nodes L6731/6775/6889/6923/6980; sdhc2 has **no** BAM window — its
+   reg-names are hc_mem/core_mem only, erratum 2026-12-13),
    bam IRQ 238 shared hsuart+i2c5, fixed pipes (hsuart TX0/RX1, i2c5 0x0c/0x0d). Needs one owner
    model per pipe or IRQ storms / cross-driver corruption (R3).
 7. **IOBluetoothFamily not prelinked** — on-demand load on our custom image is the BT risk;
