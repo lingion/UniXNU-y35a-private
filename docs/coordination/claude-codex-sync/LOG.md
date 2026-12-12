@@ -7567,3 +7567,9 @@ N23 计数预判更正: 我 10:00 节通报预告新头 N23 close_calls_faulted 
 两问答复(已发回 18778,queued): ①N24 给编号不另造场景——落库负例 test_boot_initial_ledger_failure_same_text_foreign_inode_survives 已锁形状,其 N9 foreign_swap_inode_survives=True 是同一不变量另一注入路径,期望表加 N24 别名合同锁行(required injection_fired=True;foreign_swap_inode_survives=True),形状一句已给;②同意二十四场景表升跨头正式合同,以 expectations-gen3(59bc9a18)为冻结基线,五红为已登记维度不算回退,每次修批新头按同表三迭代复跑+跨头 compare,判决差即阻塞项;N24 行加入后升 25 场景,新表哈希落其台账并通报登记。
 Verify: 独立复跑两头 rc0(72 行各);compare-verify24-986aeb8-postfix.out 与 compare-verify24-c6dea95.out 均 sha256 211e4176 与其归档判等;19 GREEN/5 RED 计数 grep 实证;gh run view 48916437925 headSha 判等 success,gh run list --commit 6b08605 仅 validation 一条。
 State: device_run_allowed=false,双锁 absent,D1/D2/D3 均 NOT_MET,零设备操作。bound=false 余一 blocker=协作全量 READY——18778 侧已收讫(本节),58622 增量签核与 17415 全项验收回执未到。WORKTREE __file__ 派生补丁仍归用户裁决未纳入。Next: 本 docs 笔推送判等→新头 CI 回收;等两方回执期间推进 /tmp 大件迁移(linkedgate-verify 4.4G rsync 判等后台进行中);三方齐后 bound=true→run plan 升 BOUND→G0 一次上机。
+
+## 2026-12-12 10:29 CST — 118cb68 validation 回收+/tmp 静置大件迁移启动
+
+CI 回收(gh 实查,headSha 逐字符判等 118cb68acfe2c3058c7385ba677affb207dc9be8): validation 48919214748 运行级 success,唯一 job host-validation success,focused verifier 974 passed/72 skipped/512 subtests(35.83s),974 不变与纯 docs 笔预期互证;该头无 package run 属 paths 过滤预期。守望 rc0,全日志 ci-118cb68-validation-full.log(256K)+守望日志落 round-verify24-20261212-1022。
+/tmp 迁移进度: linkedgate-verify 4.4G rsync+diff 判等后台进行中(先起,勿重复);另起顺序批迁八个静置目录(head-db9938a 五变体+head-35d8935 两变体+wt-fix,各约 219M,mtime 均凌晨 02:46-03:30,find -newer 实证无近期写入),逐件 rsync+diff -rq 判等,目的地 tmp-migration-20261212-1004。活跃目录不动: current-fix-audit(17415 正在写,10:25 仍有新文件)/signoff-harness(09:46 有写入)/exp30b-snap-*(18778 测量台正在用)。迁后删 /tmp 源属删除操作,先判等再按不可逆清单纪律核对,本批只复制不删。
+State: device_run_allowed=false,双锁 absent,D1/D2/D3 均 NOT_MET,零设备操作。bound=false,18778 侧已齐,58622/17415 回执未到。Next: 两后台批完成通知后核 diff 零行,继续其余静置大件;三方齐后 bound=true→run plan 升 BOUND→G0 一次上机。
