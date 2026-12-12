@@ -12,19 +12,18 @@
   "boot_args_string": "-v serial=3 cpus=1 debug=0x8 rd=md0",
   "bound": false,
   "bound_blockers": [
-    "run-plan 未建:须含判据预注册(m0-m6-criteria v2 逐字)+G0 检查单+恰一次合同,升 BOUND 前置逐项",
     "协作方全量 READY 未收(照 30B 先例三方签核)"
   ],
   "build_provenance_sha256": "b5c949d2da34066ae1487f4272071f0f1b3b0b05c84ea16ba107b6ebc37dd8a0",
   "compare_plan": {
-    "note": "对照预案实物已到位并判等(编排 2026-12-12 18:01 交付);槽语义/判读/时基/prefix 条款以该文件为准",
-    "path": "/Volumes/Mobile/unixnu-evidence-backup/exp40-compare-plan-03a8d8-20261212-1801/exp40-compare-plan.md",
+    "note": "对照预案实物已到位并判等(编排 2026-12-12 18:01 交付);槽语义/判读/时基/prefix 条款以该文件为准;已仓内重钉 2026-12-13 G7 落库批",
+    "path": "evidence/device-runs/Y35A-EXP-20261212-40/criteria/exp40-compare-plan.md",
     "sha256": "7bc2fce0f85c0bd44ee1e4c57190530d4aa367e318792a5007c56a8fb7ff26bc",
     "size": 3805
   },
   "criteria_source": {
-    "note": "判据真源;BOUND 后禁现场改判据;落库时须以仓内路径重钉",
-    "path": "/Volumes/Mobile/unixnu-evidence-backup/round-mountroot-order40-s7-20261212-1725/m0-m6-criteria.md",
+    "note": "判据真源;BOUND 后禁现场改判据;落库时须以仓内路径重钉;已仓内重钉 2026-12-13 G7 落库批",
+    "path": "evidence/device-runs/Y35A-EXP-20261212-40/criteria/m0-m6-criteria.md",
     "sha256": "ef1db696ee6015ae3039e344e2aeefb0e83864eb02ffa3017c73f2deca3af423"
   },
   "criteria_version": "exp40-m0m6-v2 (A1/A2/A3/A4 四裁决入账后)",
@@ -170,7 +169,7 @@
   },
   "probe_pages_status": "landed G4 2026-12-12: gen --prefix 6e4dc340cd2e8f48 重出 57 页,--check predicate failures 0,SHA256SUMS 57/57 OK,expected.tsv 全 final 零 pending",
   "run_plan": "evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md",
-  "run_plan_status": "PENDING-DRAFT 未创建",
+  "run_plan_status": "LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=39fd56879a8df178578ec46574e8f02f2df8364b09de3d4c4e85599e1aded740;DRAFT/UNBOUND,升 BOUND 归 G6 恰三键 diff)",
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
   "source_provenance_sha256": "6508b27b882fa6a220420cb6b3fd69a0afb290fb53aa35638a71abde24d55a34"
 }

@@ -215,10 +215,14 @@ def test_ci_blockers_retired_others_stay():
     # digest/SHA256SUMS/stripped three-way verified, closure evidence in
     # notes.linked_gate_closure; the retired wording must not reappear
     assert "LINKED-GATE" not in joined
+    # G7 landing batch (2026-12-13) retires the run-plan blocker: the
+    # run-plan landed as LANDED-DRAFT under evidence/run-plans/ with the
+    # criteria verbatim region byte-equal; the retired wording must not
+    # reappear (G5 retirement assertion above already landed)
+    assert "run-plan 未建" not in joined
     # gates that have NOT run must keep their blockers registered
-    assert "run-plan" in joined
     assert "READY" in joined
-    assert len(b["bound_blockers"]) == 2
+    assert len(b["bound_blockers"]) == 1
 
 
 def test_decode_command_template_prefix_backfilled():
@@ -298,3 +302,134 @@ def test_binding_manifest_count_pair_stays_green():
         "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json"))
     assert b["probe_gate"]["validation_pytest_manifest_files"] == len(files), (
         len(files), b["probe_gate"]["validation_pytest_manifest_files"])
+
+
+# --- G7 run-plan landing segment (append anchor: end of
+# tests/test_y35a_exp40_binding_backfill.py, after
+# test_binding_manifest_count_pair_stays_green; in the append form ROOT,
+# BINDING, _binding and the four imports above already exist in the host
+# file and are not duplicated) -------------------------------------------
+
+RUN_PLAN_REL = "evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md"
+CRITERIA_REL = ("evidence/device-runs/Y35A-EXP-20261212-40/criteria/"
+                "m0-m6-criteria.md")
+COMPARE_REL = ("evidence/device-runs/Y35A-EXP-20261212-40/criteria/"
+               "exp40-compare-plan.md")
+CRITERIA_DIR_REL = "evidence/device-runs/Y35A-EXP-20261212-40/criteria"
+
+# Five-file sha pin table, transcribed from CRITERIA-REPIN-LIST.md
+# (round-exp40-g7-landing-prep-20261213-0130), fresh shasum-verified against
+# the in-repo physical files at draft time.
+CRITERIA_PINS = {
+    "m0-m6-criteria.md":
+        "ef1db696ee6015ae3039e344e2aeefb0e83864eb02ffa3017c73f2deca3af423",
+    "exp40-compare-plan.md":
+        "7bc2fce0f85c0bd44ee1e4c57190530d4aa367e318792a5007c56a8fb7ff26bc",
+    "RULING-V2.md":
+        "2bfdb0835071ca14431ef05e2fcaadee35838063f692b675972c621b33dbc78b",
+    "measured-facts.json":
+        "7bcb0d66834f72054c7ccb347cdfa41741ebeba631b5a7be0ec44cf0142d3e12",
+    "cpio-facts.json":
+        "1a518fae51217770756648af87406f7c7270dcff833d374b4cf9c92c9f56363c",
+}
+
+# Verbatim region boundary markers, read from the run-plan draft itself
+# (line 91 / line 211 of the 302-line, 53491 B landing-prep copy); each
+# marker occurs exactly once. Never guess these strings.
+VERBATIM_BEGIN = "<criteria-verbatim-begin>"
+VERBATIM_END = "<criteria-verbatim-end>"
+
+_STATUS_RE = re.compile(
+    r"LANDED-DRAFT (\S+?)\(sha256=([0-9a-f]{64})")
+
+
+def _run_plan_status_fields():
+    status = _binding()["run_plan_status"]
+    m = _STATUS_RE.search(status)
+    assert m is not None, (
+        "run_plan_status 缺 LANDED-DRAFT 路径或内嵌 sha256 字段,无法提取: "
+        + status)
+    return m.group(1), m.group(2)
+
+
+def _sha256_file(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_run_plan_status_landed_draft_path_exists():
+    b = _binding()
+    status = b["run_plan_status"]
+    assert "LANDED-DRAFT" in status, (
+        "run_plan_status 未含 LANDED-DRAFT:run-plan 尚未落库或状态行未改")
+    assert "PENDING-DRAFT" not in status, (
+        "run_plan_status 仍含 PENDING-DRAFT:落库批必须退役草案措辞")
+    rel, _ = _run_plan_status_fields()
+    assert not rel.startswith("/"), (
+        "run_plan_status 内嵌路径不是仓内相对路径: " + rel)
+    assert rel == RUN_PLAN_REL, (
+        "run_plan_status 内嵌路径偏离落库件钉定路径: " + rel)
+    assert b["run_plan"] == rel, (
+        "binding run_plan 键与 run_plan_status 内嵌路径不一致")
+    assert (ROOT / rel).is_file(), (
+        "run-plan 落库件不存在: " + rel)
+
+
+def test_run_plan_file_sha_equals_status_embedded_sha():
+    _, embedded = _run_plan_status_fields()
+    actual = _sha256_file(ROOT / RUN_PLAN_REL)
+    assert actual == embedded, (
+        "run-plan sha 判等失败:文件实算 " + actual
+        + " != run_plan_status 内嵌 " + embedded)
+
+
+def test_criteria_paths_repo_relative_sha_fresh():
+    b = _binding()
+    for key, rel in (("criteria_source", CRITERIA_REL),
+                     ("compare_plan", COMPARE_REL)):
+        p = b[key]["path"]
+        assert not p.startswith("/"), (
+            key + ".path 仍为外置绝对路径,落库批须重钉仓内相对路径: " + p)
+        assert p == rel, (key + ".path 偏离钉定仓内路径: " + p)
+        f = ROOT / p
+        assert f.is_file(), (key + ".path 指向的仓内文件不存在: " + p)
+        actual = _sha256_file(f)
+        assert actual == b[key]["sha256"], (
+            key + " sha 判等失败:仓内实物实算 " + actual
+            + " != binding 钉值 " + b[key]["sha256"])
+    assert b["compare_plan"]["size"] == (ROOT / COMPARE_REL).stat().st_size
+
+
+def test_criteria_five_file_sha_pins():
+    d = ROOT / CRITERIA_DIR_REL
+    for name, want in CRITERIA_PINS.items():
+        f = d / name
+        assert f.is_file(), ("criteria 钉表件缺失: " + name)
+        actual = _sha256_file(f)
+        assert actual == want, (
+            "criteria 钉表判等失败: " + name + " 实算 " + actual
+            + " != 钉表 " + want)
+
+
+def test_run_plan_verbatim_contains_criteria_full_text():
+    rp = (ROOT / RUN_PLAN_REL).read_text(encoding="utf-8")
+    assert rp.count(VERBATIM_BEGIN) == 1 and rp.count(VERBATIM_END) == 1, (
+        "判据 verbatim 边界标记缺失或不唯一:程序化切片无法定位")
+    i = rp.index(VERBATIM_BEGIN)
+    j = rp.index(VERBATIM_END)
+    assert i < j, "判据 verbatim 边界标记顺序颠倒"
+    region = rp[i + len(VERBATIM_BEGIN):j]
+    criteria = (ROOT / CRITERIA_REL).read_text(encoding="utf-8")
+    assert criteria in region, (
+        "判据 verbatim 区未全文包含 m0-m6-criteria.md:预注册逐字收录被破坏")
+    # stronger face: the region is exactly the criteria text plus the
+    # framing newlines, so no silent edits hide around the inclusion
+    assert region.strip("\n") == criteria.strip("\n"), (
+        "判据 verbatim 区与 m0-m6-criteria.md 全文不逐字判等:区内容被增删改")
+
+
+def test_run_plan_draft_unbound_discipline_stays():
+    b = _binding()
+    assert "DRAFT/UNBOUND" in b["run_plan_status"], (
+        "run_plan_status 缺 DRAFT/UNBOUND 限定:落库即草案态,升 BOUND 归 G6")
+    assert b["bound"] is False
+    assert b["device_run_allowed"] is False
