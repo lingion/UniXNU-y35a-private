@@ -1,8 +1,13 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-12T13:40:00+08:00。`device_run_allowed=false`，双锁
+更新时间：2026-12-12T16:38:00+08:00。`device_run_allowed=false`，双锁
 absent，零新设备操作；三十一次上机全部 RAM-only 零持久写。D1、D2、D3
-均 `NOT_MET`。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
+均 `NOT_MET`。三方 READY 齐（58622 台账 67.51+17415 首跑全量 READY
+判词 :2412+编排双路定性收讫），binding 已翻 bound=true（新 sha
+2d65dbed，对 HEAD 恰三键），run plan 升 BOUND+Rulings 18+G0 检查单
+G0-a/b/c（新 sha edaf042e），契约五编辑 94 passed（新 sha df68a20f），
+恰一次 30B 首跑按 BOUND run plan Device operations 执行中，boot 后
+立即回写 `device_run_allowed=false`。落库链已推送（尾部五笔+两批：43e3f25 docs 笔+
 c47fff6 capture 门禁修批（八项审计全吸收，RED 9F/25P→GREEN 34P，
 boot 3778aa93/capture 93cc3856/契约 38b763c8）+6908aef binding 实验包
 真值回填批（RED 3F/34P→GREEN 37P，binding 7dd2f9de/契约 1f6472b2，
@@ -341,6 +346,28 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
   81fc38ff（94 用例）/binding 9aa58e1d（entry 两 pin 重钉+
   notes.residual_gaps_fix）。post-link 复查到 removal 指令窗与
   项四 N10/N11 维持残窗登记。
+- BOUND 翻转批（2026-12-12 16:38，详见 LOG 同日 16:38 节）：三方
+  READY 齐实证——58622 台账 67.51（b4-adjudication.md dd4d8c75/
+  378160 B 前缀锚实算命中）、17415 首跑对象全量 READY（report.md
+  :2412 判词+七件引脚交叉判等+SHA256SUMS 29/29 fresh+两 artifact
+  API digest 实查，报告现值 898c973e/2472 行含 16:24 追加节）、
+  编排 16:26/16:33 双路定性收讫（G0-b tar 直核 .trustcache 38261 B
+  06836b6f 三方判等+G0-c firmware-inputs 哈希链完整）+raw 对比预案
+  备产。17415 三项分栏定性入 Rulings 18+G0 检查单显式行 G0-a/b/c
+  （①workflow 包时源代际差异=20 行纯 on.paths 触发过滤新增零构建
+  配方改动，package_source pin 3d76711e 对 29b5737 blob 实算判等；
+  ②解包呈现缺 .trustcache=tar 内实在，物料零缺件；③固件原始输入
+  外源不内嵌=预期设计，可复现性登记）。binding 翻转 bound=true/
+  bound_blockers=[]/notes.bound 更新（对 HEAD 键级 diff 恰三键，
+  python json 规范化往返判等，新 sha 2d65dbed/28223 B）；run plan
+  升 BOUND（新 sha edaf042e/92670 B）。契约五编辑：bound 断言改
+  双向不变量（bound == blockers 空）+boot/capture 两 main 负控制
+  显式注入 bound=False+manifest 计数配对契约同代比较，94 passed
+  （tests 新 sha df68a20f/129605 B）。并发披露：order-39 在途批把
+  probe_gate 44 写进活 binding（读改写竞态实测，我三键幸存），本笔
+  还原 43 配对 HEAD workflow；44+miniamfi 清单行归 order-39 批成对
+  落库，binding 写权到首跑收口归主线（已通告）。四件核心：boot
+  36579e88/capture fcd53c07（未动）/tests df68a20f/binding 2d65dbed。
 
 ## 下一动作
 

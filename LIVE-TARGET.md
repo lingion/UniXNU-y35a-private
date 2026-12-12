@@ -1,9 +1,40 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-12T13:40:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-12T16:37:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：残窗修批两窗闭合，三方判决收讫，协作全量 READY 回收中（2026-12-12 午后）
+## 当前阶段：三方 READY 齐，binding 已翻 BOUND，恰一次 30B 首跑执行中（2026-12-12 16:3x）
+
+三方 READY 闭合实证：58622 台账 67.51（b4-adjudication.md dd4d8c75/
+378160 B，前缀锚逐节实算命中）记三方 READY 齐；17415 首跑对象全量
+READY 判词（report.md :2412，七件引脚交叉判等+包内 SHA256SUMS 29/29+
+两 artifact API digest 实查；报告现值 898c973e/2472 行含 16:24 追加
+节）；编排 16:26/16:33 双路定性收讫+首跑 raw 对比预案已备产
+（exp30b-firstboot-compare-plan.md，H1 判别分支表）。binding 翻转批：
+bound=true/bound_blockers=[]/notes.bound 更新，对 HEAD 键级 diff 恰
+三键，新 binding sha 2d65dbed（28223 B）；run plan 升 BOUND+Rulings 18
+三项分栏定性+G0 检查单显式行 G0-a/b/c（代际差异=20 行纯触发路径过滤
+零构建配方改动/.trustcache=tar 内实在 38261 B 06836b6f 解包呈现缺件/
+固件外源输入=firmware-inputs.json 哈希链完整可复现性登记），run plan
+新 sha edaf042e（92670 B）。契约五编辑（bound 双向不变量+两 main 负控
+制显式注入 bound=False+manifest 计数配对契约同代比较），94 passed，
+tests 新 sha df68a20f（94 用例）。四件核心：boot 36579e88/capture
+fcd53c07（未动）/tests df68a20f/binding 2d65dbed。并发披露：order-39
+在途批曾把 probe_gate 44 计数写进活 binding（读改写竞态实测），本笔
+已还原为 43 与 HEAD workflow 配对，44+miniamfi 清单行归 order-39 批
+成对落库，binding 写权到首跑收口归主线。下一步：本批 commit+push
+判等→G0（lk2nd-msm8916/0.5/unlocked=yes/secure=no/efff9d92/
+max-download-size≥56139776）→恰一次 boot（27s watchdog）→capture
+（180s/3 次/69632 B）→立即 device_run_allowed=false→解码
+（--expect-kernel-prefix 9d63edf8680cdc46 不带 --reserved-slots）→
+RESULT.md+SHA256SUMS→raw 页交编排对比 exp-31 526471c4→独立裁决
+ADJUDICATION+LEARN。失败即 false 无重试。双锁 absent，
+device_run_allowed=false（首跑窗口按 BOUND run plan 恰一次合同执行）。
+项四 N10/N11 与 post-link 残窗维持登记（Rulings 17：D1 前置，不阻塞
+本 27s 纯观测首跑）。WORKTREE __file__ 派生补丁仍归用户裁决未纳入；
+合入 main 的 PR 时机待提用户。
+
+## 历史阶段：残窗修批两窗闭合，三方判决收讫，协作全量 READY 回收中（2026-12-12 午后）
 
 fix 笔 b91fc4d 已落库（17415 两条补充残窗：boot 初始清理 creator-fstat
 故障后零字节 foreign 换入误删——re-fstat 仍开 creator fd 恢复身份走

@@ -2,7 +2,7 @@
 
 面向恢复的派生摘要。权威细节在
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-12T13:40:00+08:00。
+2026-12-12T16:38:00+08:00。
 
 ## 实验序列
 
@@ -52,16 +52,23 @@ Xcode 固定在 `/Applications/Xcode.app`（13 GiB，内置盘），禁止迁移
 
 ## 当前卡点
 
-exp-30b 候选（fix 笔 b91fc4d 残窗修批已落库：17415 两条补充残窗闭合，
-creator 身份 re-fstat 恢复+restore link 窗完成复查撤销，四新锚红绿
-闭环，全契约 94 passed、普查 288/406、gen8 30G/5R/0F 零回退、binding
-复演 41/41+负控制恰 1 FAIL；此前 56e9969 断言增强+7281d82 docs 头
-validation 48932583811 success 981/72/512）验证链收口，四件核心
-boot 36579e88/capture fcd53c07/tests 81fc38ff（94 用例）/binding
-9aa58e1d，bound=false 余一 blocker=协作全量 READY：17415 新冻结头
-两窗独立复验（其全量 READY 唯一义务即本两窗）、58622 本修批增量
-签核（其对 e7dde91 的 READY 已累计完整）、18778 新头 25 景复跑+
-gen9 两新景表对齐（其空闲已派活），docs 笔与三方回执待发。
-回执齐后 binding bound=true→run plan 升 BOUND→G0 后一次上机。历史
-根挂载卡点（`__PRELINK_*` 空、`vfs_mountroot` ENODEV）由 exp-30b
-单变量观测与后续预链接批处置，详见 LOG。
+exp-30b 候选验证链全收口，三方 READY 齐（2026-12-12 16:3x）：58622
+台账 67.51（dd4d8c75/378160 B）记三方 READY 闭合；17415 首跑对象
+全量 READY 判词 report.md :2412（七件引脚交叉判等+SHA256SUMS 29/29+
+两 artifact API digest 实查，报告现值 898c973e/2472 行）；编排双路
+定性收讫+raw 对比预案备产。binding 已翻 bound=true/blockers=[]
+（对 HEAD 键级 diff 恰三键，新 sha 2d65dbed/28223 B），run plan 升
+BOUND+Rulings 18 三项分栏定性+G0 检查单 G0-a/b/c（新 sha edaf042e/
+92670 B），契约五编辑 94 passed（tests 新 sha df68a20f）。四件核心
+boot 36579e88/capture fcd53c07（未动）/tests df68a20f/binding
+2d65dbed。此前残窗修批 b91fc4d+断言增强 56e9969+7281d82 docs 头
+validation 48932583811 success（981/72/512）依 LOG 不改写。
+下一步：翻转批 commit+push 判等→G0→恰一次 boot（27s watchdog）→
+capture（180s/3 次/69632 B）→立即 device_run_allowed=false→解码
+（prefix 9d63edf8680cdc46，不带 --reserved-slots）→RESULT.md+
+SHA256SUMS→raw 交编排对比 exp-31 526471c4→ADJUDICATION+LEARN。
+失败即 false 无重试。并发披露：order-39 在途批曾写 probe_gate 44
+进活 binding，本笔还原 43 配对 HEAD workflow，44+miniamfi 行归其批
+成对落库，binding 写权到首跑收口归主线。历史根挂载卡点
+（`__PRELINK_*` 空、`vfs_mountroot` ENODEV）由 exp-30b 单变量观测
+与后续预链接批处置，详见 LOG。
