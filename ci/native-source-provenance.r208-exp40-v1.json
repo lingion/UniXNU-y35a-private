@@ -50,7 +50,7 @@
     "version": 2
   },
   "exp40_experiment": {
-    "base_chain_orders": "0..38 (含 minicrypto order36 / hfs order37 旧编号链;order38=exp30b 观测)",
+    "base_chain_orders": "0..38 (\u542b minicrypto order36 / hfs order37 \u65e7\u7f16\u53f7\u94fe;order38=exp30b \u89c2\u6d4b)",
     "base_manifest_blob_sha256": "8c9411face6119e7e78bc25e1c062e33a9d5929f640e679c65d77a3c6c7449a5",
     "base_manifest_path": "ci/native-build-manifest.r208-fallback-v3.json",
     "base_manifest_pin_commit": "29b5737073866b1f39e900a9b95046b3dff30ab5",
@@ -60,8 +60,8 @@
       "size": 3805
     },
     "device_run_allowed": false,
-    "landing_note": "本变体由离线草案落库(去 .draft、键名 exp40_experiment、全 sha 重算重钉);基链钉仍为 29b5737 blob 8c9411fa,工作树 fallback-v3 现值禁钉",
-    "miniamfi_fork_note": "exp40 不混 order-39 miniamfi 换体:分叉点=29b5737(8c9411fa 基链态)。现行工作树 fallback-v3 已前进(2528b1f 换体/a66926c 接线/f17d0e9 修复,工作区 sha 035a1fd7…),exp40 独立实验清单不承接该三笔;上机接线时由主线核对与最新主链的相容性。",
+    "landing_note": "\u672c\u53d8\u4f53\u7531\u79bb\u7ebf\u8349\u6848\u843d\u5e93(\u53bb .draft\u3001\u952e\u540d exp40_experiment\u3001\u5168 sha \u91cd\u7b97\u91cd\u9489);\u57fa\u94fe\u9489\u4ecd\u4e3a 29b5737 blob 8c9411fa,\u5de5\u4f5c\u6811 fallback-v3 \u73b0\u503c\u7981\u9489",
+    "miniamfi_fork_note": "exp40 \u4e0d\u6df7 order-39 miniamfi \u6362\u4f53:\u5206\u53c9\u70b9=29b5737(8c9411fa \u57fa\u94fe\u6001)\u3002\u73b0\u884c\u5de5\u4f5c\u6811 fallback-v3 \u5df2\u524d\u8fdb(2528b1f \u6362\u4f53/a66926c \u63a5\u7ebf/f17d0e9 \u4fee\u590d,\u5de5\u4f5c\u533a sha 035a1fd7\u2026),exp40 \u72ec\u7acb\u5b9e\u9a8c\u6e05\u5355\u4e0d\u627f\u63a5\u8be5\u4e09\u7b14;\u4e0a\u673a\u63a5\u7ebf\u65f6\u7531\u4e3b\u7ebf\u6838\u5bf9\u4e0e\u6700\u65b0\u4e3b\u94fe\u7684\u76f8\u5bb9\u6027\u3002",
     "order39_entry": {
       "order": 39,
       "path": "patches/xnu/native-y35a-mountroot-path-probe-v2.patch",
