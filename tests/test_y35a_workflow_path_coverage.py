@@ -179,6 +179,18 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "tests/fixtures/exp40-probe-pages/probe-matrix.json",
         "tests/fixtures/exp40-probe-pages/gen_probe_pages.py",
     ),
+    # exp40 P3 coverage-strength companion (2026-12-13 landing): imports
+    # the mother gates contract for dec/PAGES/EXPECTED/MATRIX and pins the
+    # frozen exp-31 baseline page for undeclared-slot truth. Same decoder/
+    # fixture inputs as the mother entry above; the mother entry stays.
+    "tests/test_y35a_exp40_gates_p3_coverage.py": (
+        "tests/test_y35a_exp40_gates.py",
+        "scripts/y35a/decode_y35a_page.py",
+        "tests/fixtures/exp40-probe-pages/expected.tsv",
+        "tests/fixtures/exp40-probe-pages/probe-matrix.json",
+        "tests/fixtures/exp40-probe-pages/gen_probe_pages.py",
+        "evidence/device-runs/Y35A-EXP-20261210-31/captures/candidate-page.bin",
+    ),
     # exp40 derived boot/capture contract (entry landing batch, derived from
     # the 30b mother): reads the derived scripts, their binding, the frozen
     # 30b/31 templates, the exp-31 baseline page, the in-repo external tool

@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""三 P3 覆盖强度批草案锁(58622 台账 67.91 第五节①②③,离线草案)。
+
+真源: tests/test_y35a_exp40_gates.py(内容 sha fbf3693a…,落库 tree e5808320
+之 blob 9f37bb0d 为 boot_capture 契约,本批对象是 gates 契约)。本文件只加
+契约锁,不改任何 boot/capture/decoder 实现;母本 gates 文件零触碰。
+
+三项缺口与对应锁(台账原文行号指 gates 文件):
+  ① :174-181 prefix 负控只查 16hex 格式+非 30B,未钉实测值
+     6e4dc340cd2e8f48 —— 另一合法格式错误常量可过。
+     锁: P3Gap1PrefixPin.test_exp40_prefix_constant_pins_measured_value
+  ② :330-333 控制组3 只 assertNotEqual H1-PINNED 不锁精确终态;
+     :385-416 五非法值负例只查 rc3+assertIn M0-4、修复后只查 rc0;
+     C8 无 C7 修复只查 rc0 —— 错误替代终态可过。
+     锁: P3Gap2ExactTerminalStates 三用例
+  ③ :289-300 rc3 行只查 INCONCLUSIVE 前缀不绑详细 reason;
+     :539-548 payload 只比声明槽未锁未声明槽;
+     :550-552 matrix/expected 只比键集合+57 数。
+     锁: P3Gap3CrossFileFieldLocks 三用例
+
+红绿口径: 每用例控制组拒+正例绿双锚。RED 红因必须是症状句(断言消息),
+禁环境错;红控用 sha 钉死的对抗性变异体(解码器行为变异/夹具字段变异),
+禁 HEAD 相对基线。修前解码器 e0a70104(ed87aad^)整体缺 exp40 导出,
+对本批锁只能产生收集期 AttributeError 环境错,故本批红控不用它,
+改用逐点行为变异体(sha 见 REPORT.md 与 HASH_MANIFEST)。
+
+运行:
+  GREEN: python3 -m pytest -q -p no:cacheprovider tests/test_y35a_exp40_gates_p3_coverage.py
+  RED:   EXP40_DECODER=<变异解码器副本> 或 EXP40_PAGES=<变异夹具目录> 同上
+
+仓内输入锚(GATE_INPUTS 声明驱动,照母本 G4 注释锚先例;实际读取经母本
+test_y35a_exp40_gates 导入的 dec/PAGES/EXPECTED/MATRIX 与本文件 BASELINE):
+#   scripts/y35a/decode_y35a_page.py
+#   tests/fixtures/exp40-probe-pages/expected.tsv
+#   tests/fixtures/exp40-probe-pages/probe-matrix.json
+#   tests/fixtures/exp40-probe-pages/gen_probe_pages.py
+#   evidence/device-runs/Y35A-EXP-20261210-31/captures/candidate-page.bin
+"""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import pathlib
+import struct
+import sys
+import unittest
+
+from test_y35a_exp40_gates import (
+    EXPECTED, MATRIX, PAGES, REPO, dec, evaluate_cli, evaluate_bytes_cli,
+    last_status, patch, raw_of,
+)
+
+# 台账 67.91 ①: 实测前缀唯一真值(package run 48968635211 kernel.macho
+# sha256 6e4dc340cd2e8f48386b2aa9402de063f7fc46b5f4433acc191df271fc5a0639
+# 前 16 hex,exp40-binding.json kernel_prefix 同值)。
+PINNED_PREFIX40 = "6e4dc340cd2e8f48"
+FORBIDDEN_30B = "9d63edf8680cdc46"
+# 冻结 exp-31 基线页(未声明槽的唯一字节真源,sha 钉死禁漂移)。
+BASELINE = (REPO / "evidence/device-runs/Y35A-EXP-20261210-31"
+            / "captures/candidate-page.bin")
+BASELINE_SHA = ("526471c47decd36e2a81750f10d0b5c8f64083411e800273580afdb33c98fcbf")
+MARKER_BASE = 0xF000
+FAIL_LINE_PREFIX = "exp40 completeness/contradiction failure: "
+RC3_STATUS = ("INCONCLUSIVE (exp-40 instrument defect or contradiction; "
+              "M0 failure = no second boot shot)")
+
+
+def _slot(raw: bytes, s: int) -> int:
+    return struct.unpack_from("<Q", raw, MARKER_BASE + 8 * s)[0]
+
+
+def _fail_reasons(log: str) -> list[str]:
+    return [line[len(FAIL_LINE_PREFIX):]
+            for line in log.splitlines() if line.startswith(FAIL_LINE_PREFIX)]
+
+
+def _reason_id(reason: str) -> str:
+    return reason.split(":", 1)[0].strip()
+
+
+class P3Gap1PrefixPin(unittest.TestCase):
+    """①prefix 负控钉实测值:合法格式错误常量必须拒,实测常量必须绿。"""
+
+    def test_exp40_prefix_constant_pins_measured_value(self):
+        prefix = dec.EXP40_KERNEL_PREFIX
+        self.assertEqual(
+            prefix, PINNED_PREFIX40,
+            f"EXP40_KERNEL_PREFIX 必须钉实测值 {PINNED_PREFIX40},"
+            f"实际 {prefix!r}:另一合法格式常量不得替代 G3 实测回填")
+        self.assertNotEqual(prefix, FORBIDDEN_30B)
+        self.assertIn(PINNED_PREFIX40, dec.PAGE_CONTRACTS,
+                      "契约表键必须经实测常量单点定义")
+        # 行为双锚:实测前缀正例绿;合法格式但错误的期望前缀控制组拒。
+        rc, log = evaluate_cli(PAGES / "01-h1-pinned.bin", PINNED_PREFIX40)
+        self.assertEqual((rc, last_status(log)), (0, "H1-PINNED"),
+                         f"实测前缀正例必须绿: {log[-400:]}")
+        wrong = "6e4dc340cd2e8f49"  # 合法 16hex、非 30B、非实测值
+        rc, log = evaluate_cli(PAGES / "01-h1-pinned.bin", wrong)
+        self.assertEqual(rc, 1, "合法格式错误期望前缀必须 rc1 拒")
+        self.assertIn("prefix", log)
+
+
+class P3Gap2ExactTerminalStates(unittest.TestCase):
+    """②部分修复锁精确终态:错误替代终态(仍 rc0/仍非 H1)必须拒。"""
+
+    def test_row1_control3_exact_terminal_m2_buf_wait(self):
+        # 正例锚:原页 H1 三条件联合仍绿。
+        rc, log = evaluate_cli(PAGES / "01-h1-pinned.bin")
+        self.assertEqual((rc, last_status(log)), (0, "H1-PINNED"))
+        # 控制组3:CA 停滞但 CC=0 → 精确终态 M2-BUF-WAIT(cc=0 未醒分支,
+        # CB=3 交叉注记),sub-done=3>=2 走 M3-a;只查「非 H1」会放行
+        # INCONCLUSIVE-UNLISTED 等错误替代终态。
+        raw = patch(raw_of("01-h1-pinned"), {0xCC: 0, 0xCB: 3})
+        rc, log = evaluate_bytes_cli(raw)
+        self.assertEqual(
+            (rc, last_status(log)), (0, "M2-BUF-WAIT"),
+            f"控制组3 精确终态必须是 (0, M2-BUF-WAIT),"
+            f"实际 ({rc}, {last_status(log)!r}):错误替代终态不得放行")
+        self.assertIn("M3-a", log, "sub-done=3>=2 必须走 M3-a 注记")
+
+    # 五非法值:负例锁槽位专属 M0-4 明细行+精确 rc3 状态行,
+    # 修复后锁精确终态 (0, H1-PINNED)(五页修复后均还原 H1 载荷)。
+    ILLEGAL_CASES = {
+        "40-neg-c5-illegal": ({0xC5: 4}, "M0-4: 0xC5=0x5"),
+        "41-neg-c6-illegal": ({0xC6: 0x11F}, "M0-4: 0xC6=0x9"),
+        "42-neg-cb-illegal": ({0xCB: 6}, "M0-4: 0xCB=0x8"),
+        "43-neg-cc-illegal": ({0xCC: 2}, "M0-4: 0xCC=0x4"),
+        "44-neg-cd-illegal": ({0xCD: 0}, "M0-4: 0xCD=0x3"),
+    }
+
+    def test_five_illegal_repairs_exact_terminal_h1(self):
+        for name, (fix, needle) in self.ILLEGAL_CASES.items():
+            with self.subTest(page=name):
+                rc, log = evaluate_cli(PAGES / f"{name}.bin")
+                self.assertEqual(rc, 3, f"{name}: {log[-400:]}")
+                self.assertEqual(
+                    last_status(log), RC3_STATUS,
+                    f"{name} rc3 状态行必须是精确仪器缺陷句,"
+                    f"实际 {last_status(log)!r}")
+                self.assertIn(
+                    needle, log,
+                    f"{name} 失败明细必须绑定本槽位({needle}),"
+                    f"泛 M0-4 token 不得放行错槽明细")
+                raw = patch(raw_of(name), fix)
+                rc, log = evaluate_bytes_cli(raw)
+                self.assertEqual(
+                    (rc, last_status(log)), (0, "H1-PINNED"),
+                    f"{name} 修复后精确终态必须是 (0, H1-PINNED),"
+                    f"实际 ({rc}, {last_status(log)!r}):只查 rc0 会放行"
+                    f"错误替代终态")
+
+    def test_c8_no_c7_repair_exact_terminal_h1(self):
+        # 负例锚:46 页 C7=0 而 C8 非零,精确明细+精确状态行。
+        rc, log = evaluate_cli(PAGES / "46-neg-pair-c8-no-c7.bin")
+        self.assertEqual(rc, 3)
+        self.assertEqual(last_status(log), RC3_STATUS)
+        self.assertIn("M0-5: 0xC7==0 而 0xC8 非零", log)
+        # 修复:补回 C7=3 还原 H1 载荷,精确终态 (0, H1-PINNED)。
+        raw = patch(raw_of("46-neg-pair-c8-no-c7"), {0xC7: 3})
+        rc, log = evaluate_bytes_cli(raw)
+        self.assertEqual(
+            (rc, last_status(log)), (0, "H1-PINNED"),
+            f"C8 无 C7 修复后精确终态必须是 (0, H1-PINNED),"
+            f"实际 ({rc}, {last_status(log)!r})")
+
+
+class P3Gap3CrossFileFieldLocks(unittest.TestCase):
+    """③跨文件字段全锁:reason 绑 note、未声明槽绑冻结基线、
+    matrix/expected/落盘字节逐字段判等。"""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "gpp40_p3", PAGES / "gen_probe_pages.py")
+        cls.gpp = importlib.util.module_from_spec(spec)
+        sys.modules["gpp40_p3"] = cls.gpp
+        spec.loader.exec_module(cls.gpp)
+        cls.base_raw = BASELINE.read_bytes()
+        assert hashlib.sha256(cls.base_raw).hexdigest() == BASELINE_SHA, \
+            "冻结 exp-31 基线页 sha 漂移"
+
+    def test_rc3_reason_lines_bound_to_expected_notes(self):
+        # 正例锚:rc0 页不得有任何失败明细行。
+        rc, log = evaluate_cli(PAGES / "01-h1-pinned.bin")
+        self.assertEqual((rc, last_status(log)), (0, "H1-PINNED"))
+        self.assertEqual(_fail_reasons(log), [],
+                         "rc0 页不得携带失败明细行")
+        checked = 0
+        for name, row in EXPECTED.items():
+            if row["rc"] != 3:
+                continue
+            with self.subTest(page=name):
+                rc, log = evaluate_cli(PAGES / f"{name}.bin")
+                self.assertEqual(rc, 3, f"{name}: {log[-400:]}")
+                self.assertEqual(
+                    last_status(log), RC3_STATUS,
+                    f"{name} rc3 状态行必须精确判等,前缀匹配不够")
+                reasons = _fail_reasons(log)
+                self.assertTrue(reasons, f"{name} 必须有明细失败行")
+                note_ids = row["note"].split(":", 1)[0].split("/")
+                fired = {_reason_id(r) for r in reasons}
+                self.assertIn(
+                    note_ids[0], fired,
+                    f"{name} expected.tsv 登记的主 reason {note_ids[0]} "
+                    f"未出现在实际明细 {sorted(fired)}:reason 与契约表脱钩")
+                # 全集判等真源=生成器独立判据转录(与解码器互为交叉验证);
+                # expected.tsv note 只登记主 reason(42 页 M0-4 连带 M0-7
+                # 属登记口径,note 非全集),故全集锁向生成器,不向 note。
+                entry = next(e for e in self.gpp.PAGES if e["name"] == name)
+                want_ids = {_reason_id(f.replace(" ", ": ", 1))
+                            for f in self.gpp.m0_m6_failures(entry["payload"])}
+                if name.startswith("51-"):
+                    # panic 由渲染器注入文本触发(生成器 classify 口径:
+                    # panic handled by the renderer flag),不在 payload 判据里。
+                    want_ids.add("M0-2")
+                self.assertEqual(
+                    fired, want_ids,
+                    f"{name} 实际失败 reason 集 {sorted(fired)} 与判据转录 "
+                    f"{sorted(want_ids)} 不符:漏报或多报失败原因都不得放行")
+            checked += 1
+        self.assertEqual(checked, 18, "rc3 页数必须恰 18(67.91 rc 分布)")
+
+    def test_landed_bins_lock_undeclared_slots_against_frozen_baseline(self):
+        # 全槽锁:声明槽=payload 值,未声明槽=冻结基线值。
+        # 只比声明槽会放行未声明槽漂移(仪器几何被悄悄改写)。
+        for entry in self.gpp.PAGES:
+            name = entry["name"]
+            path = PAGES / f"{name}.bin"
+            self.assertTrue(path.exists(), f"夹具页缺失: {path}")
+            raw = path.read_bytes()
+            payload = entry["payload"]
+            with self.subTest(page=name):
+                for s in range(0x01, 0x100):
+                    want = payload.get(s, _slot(self.base_raw, s))
+                    got = _slot(raw, s)
+                    kind = "声明槽" if s in payload else "未声明槽"
+                    self.assertEqual(
+                        got, want,
+                        f"{name} {kind} {hex(s)} 漂移:期望 {want:#x} "
+                        f"实际 {got:#x}(未声明槽真源=冻结基线 526471c4)")
+
+    def test_matrix_expected_landed_fields_all_equal(self):
+        self.assertEqual(set(EXPECTED), set(MATRIX))
+        self.assertEqual(len(EXPECTED), 57)
+        sums = {}
+        sums_path = PAGES / "SHA256SUMS"
+        if sums_path.exists():
+            for line in sums_path.read_text().splitlines():
+                sha, fname = line.split()
+                sums[fname.removesuffix(".bin")] = sha
+        for name, row in EXPECTED.items():
+            with self.subTest(page=name):
+                m = MATRIX[name]
+                self.assertEqual(
+                    m["rc"], row["rc"],
+                    f"{name} matrix.rc={m['rc']} 与 expected.rc={row['rc']} 不符")
+                want_branch = row["primary"] if row["primary"] else "-"
+                self.assertEqual(
+                    m["branch"], want_branch,
+                    f"{name} matrix.branch={m['branch']!r} 与 expected "
+                    f"primary={want_branch!r} 不符")
+                self.assertEqual(m["note"], row["note"],
+                                 f"{name} matrix.note 与 expected 注记不符")
+                self.assertEqual(m["prefix_state"], row["state"],
+                                 f"{name} prefix_state 跨文件不符")
+                self.assertEqual(m["prefix_state"], "final")
+                raw = (PAGES / f"{name}.bin").read_bytes()
+                sha = hashlib.sha256(raw).hexdigest()
+                self.assertEqual(
+                    m["sha256"], sha,
+                    f"{name} matrix.sha256 与落盘字节不符:键集合相等"
+                    f"掩盖不了字段漂移")
+                self.assertEqual(m["size"], len(raw),
+                                 f"{name} matrix.size 与落盘长度不符")
+                self.assertEqual(
+                    m["page_prefix"], raw[0x10008:0x10010].hex(),
+                    f"{name} matrix.page_prefix 与页内前缀不符")
+                if sums:
+                    self.assertEqual(sums.get(name), sha,
+                                     f"{name} SHA256SUMS 与落盘字节不符")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
