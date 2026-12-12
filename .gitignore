@@ -46,6 +46,9 @@ __pycache__/
 # exp-30b PROBE-GATE 合成页夹具是判据证据,必须入库(哈希随 SHA256SUMS 锁)。
 !tests/fixtures/exp30b-probe-pages/*.bin
 !tests/fixtures/exp30b-rev611-pages/*.bin
+# exp40 PROBE-GATE 合成页夹具同理入库(G4 落库批;validation 48991452054
+# 红因=57 页被 *.bin 吞掉未进 commit,本白名单为根因修复)。
+!tests/fixtures/exp40-probe-pages/*.bin
 *.mbn
 *.fw
 *.pem

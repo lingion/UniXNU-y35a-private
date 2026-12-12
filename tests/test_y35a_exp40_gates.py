@@ -518,11 +518,30 @@ class HygieneAndFixtureIntegrity(unittest.TestCase):
                 violators.add(entry["name"])
         self.assertEqual(violators, self.gpp.IMPOSSIBLE_REGISTERED)
 
+    def test_all_57_bins_are_git_tracked(self):
+        """回归锁(validation 48991452054 根因):.gitignore *.bin 曾把
+        57 页全部吞掉,commit 只含 5 件文本,CI fresh checkout 无页可读
+        (FileNotFoundError 症状)。本锁用 git ls-files 钉每页都必须
+        被跟踪;白名单 !tests/fixtures/exp40-probe-pages/*.bin 是配套
+        根因修复(30b :47-48 先例)。红=任一页未跟踪,禁空集假绿。"""
+        rel = "tests/fixtures/exp40-probe-pages"
+        r = subprocess.run(
+            ["git", "-C", str(REPO), "ls-files", "--", rel],
+            capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        tracked = {line for line in r.stdout.splitlines()
+                   if line.endswith(".bin")}
+        want = {f"{rel}/{entry['name']}.bin" for entry in self.gpp.PAGES}
+        self.assertEqual(len(want), 57)
+        missing = sorted(want - tracked)
+        self.assertEqual(missing, [], f"未跟踪的夹具页: {missing}")
+
     def test_landed_bins_match_generator_payloads(self):
         for entry in self.gpp.PAGES:
             path = PAGES / f"{entry['name']}.bin"
-            if not path.exists():
-                continue
+            # fail-closed:缺页即红,禁 continue 静默跳页(48991452054
+            # 教训——缺页曾让本用例空转假绿)。
+            self.assertTrue(path.exists(), f"夹具页缺失: {path}")
             raw = path.read_bytes()
             for s, want in entry["payload"].items():
                 got = struct.unpack_from("<Q", raw, dec.MARKER_BASE + 8 * s)[0]
