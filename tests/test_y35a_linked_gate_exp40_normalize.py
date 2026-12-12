@@ -4885,3 +4885,136 @@ def test_island_data_referent_red_on_content_drift():
             "unexpected rejection message: %s" % _e
     else:
         raise AssertionError("drifted island data content passed data_ok")
+
+
+# ---------------------------------------------------------------------------
+# 20. DIALECT17_WHITELIST per-entry behavior contracts (hardening batch A,
+#     domain 3): the audit found the 19-entry table had no per-entry lock
+#     in THIS contract (entry deletion / value swap / match loosening all
+#     survived). Four lock groups below: exact table pin, per-entry
+#     <unknown> mapping, per-entry (word, op) double-key strictness, and
+#     the fail-closed arm for unlisted addresses. The table literal is
+#     transcribed from a fresh programmatic read of the pinned gate bytes
+#     (sha c0d8d6ac...), never from memory. The gate is only READ here;
+#     no new repository input beyond the already-declared GATE anchor.
+# ---------------------------------------------------------------------------
+
+EXP40_DIALECT17_WHITELIST_PINNED = {
+    'fffffff007249470': ('04030201', 'subr'),
+    'fffffff0072494a8': ('04030201', 'subr'),
+    'fffffff0072494fc': ('04030201', 'subr'),
+    'fffffff00724952c': ('04030201', 'subr'),
+    'fffffff0072495b0': ('04030201', 'subr'),
+    'fffffff0072499ac': ('80808081', 'fmopa'),
+    'fffffff00725d73c': ('65637865', 'fnmls'),
+    'fffffff00725d754': ('65732031', 'fmls'),
+    'fffffff00725d770': ('65637865', 'fnmls'),
+    'fffffff00725d788': ('65732031', 'fmls'),
+    'fffffff00725da10': ('65657250', 'fnmls'),
+    'fffffff00726716c': ('444b2e52', 'cmla'),
+    'fffffff007267174': ('65732073', 'fmls'),
+    'fffffff007267750': ('d4000223', 'smc'),
+    'fffffff0076bc4b4': ('d4000003', 'smc'),
+    'fffffff0076bc5b4': ('d4000003', 'smc'),
+    'fffffff0076bc7e0': ('d4000003', 'smc'),
+    'fffffff0076bc898': ('d4000003', 'smc'),
+    'fffffff0076bc8b8': ('d4000003', 'smc'),
+}
+
+_D17_ENTRIES = sorted(EXP40_DIALECT17_WHITELIST_PINNED.items())
+_D17_IDS = [a for a, _ in _D17_ENTRIES]
+
+
+def _d17_symbols_ctx():
+    # same construction as normalize_disasm: parse_symtab over objdump -t
+    # rows, stable sort by addr, parallel addr list. A synthetic
+    # one-symbol table suffices: the <unknown> arm never consults the
+    # context, and the normal-arm control below uses nop (no adrp path).
+    symbols = mod.parse_symtab(
+        "fffffff007000000 l     F __TEXT,__text _d17_anchor\n")
+    ordered = sorted(symbols, key=lambda t: t[0])
+    return (ordered, [a for a, _ in ordered])
+
+
+def _d17_expect_line(addr, word_hex, op, args=""):
+    # independent recomputation of the 14-style byte column (reversed
+    # word bytes), mirroring the mother contract's lock-3 expectation.
+    w = bytes.fromhex(word_hex)
+    col = " ".join("%02x" % b for b in reversed(w))
+    if args:
+        return "%s: %s  \t%s\t%s\n" % (addr, col, op, args)
+    return "%s: %s  \t%s\n" % (addr, col, op)
+
+
+def test_d17_whitelist_table_pinned_exact():
+    # whole-table pin: every key and every (word, op) value frozen, and
+    # the item count locked on BOTH sides (a same-size swap still fails
+    # the dict equality; a deletion fails both).
+    assert len(EXP40_DIALECT17_WHITELIST_PINNED) == 19
+    assert len(mod.DIALECT17_WHITELIST) == 19, \
+        "DIALECT17_WHITELIST item count drifted: %d != 19" \
+        % len(mod.DIALECT17_WHITELIST)
+    assert mod.DIALECT17_WHITELIST == EXP40_DIALECT17_WHITELIST_PINNED, \
+        "DIALECT17_WHITELIST table drifted from the measured 19 entries"
+
+
+@pytest.mark.parametrize("addr,entry", _D17_ENTRIES, ids=_D17_IDS)
+def test_d17_whitelist_entry_maps_to_unknown(addr, entry):
+    # per-entry positive behavior: an exact (addr, word, op) hit maps to
+    # a bare <unknown> line — args erased, byte column reversed. The
+    # parametrization id is the addr so a RED names the failing entry.
+    word, op = entry
+    out = mod._normalize_line17(addr, word, op, "fake-args",
+                                _d17_symbols_ctx())
+    assert out == _d17_expect_line(addr, word, "<unknown>"), \
+        "whitelist hit at %s did not map to bare <unknown>: %r" % (addr, out)
+
+
+@pytest.mark.parametrize("addr,entry", _D17_ENTRIES, ids=_D17_IDS)
+def test_d17_whitelist_entry_wrong_word_nonvocab_op_fails_closed(addr, entry):
+    # per-entry double-key strictness, rejection side: same addr, WRONG
+    # word (all-zero), op outside the 14 vocabulary (every whitelist op
+    # is non-vocab, asserted here per entry) must fail closed with the
+    # addr/word/op anchors in the symptom sentence — never <unknown>.
+    _word, op = entry
+    assert op not in mod.OPS14_VOCAB
+    with pytest.raises(SystemExit) as ei:
+        mod._normalize_line17(addr, "00000000", op, "fake-args",
+                              _d17_symbols_ctx())
+    msg = str(ei.value)
+    assert "unwhitelisted LLVM-17 decode" in msg, \
+        "wrong-word rejection at %s lost the fail-closed sentence: %s" \
+        % (addr, msg)
+    assert "00000000" in msg and op in msg and addr in msg, \
+        "fail-closed message at %s lost the addr/word/op anchors: %s" \
+        % (addr, msg)
+
+
+@pytest.mark.parametrize("addr,entry", _D17_ENTRIES, ids=_D17_IDS)
+def test_d17_whitelist_entry_wrong_word_vocab_op_normal_arm(addr, entry):
+    # per-entry double-key strictness, normal-arm side: same addr, WRONG
+    # word, op INSIDE the vocabulary must take the normal normalization
+    # arm (nop passthrough here), never the whitelist <unknown> mapping.
+    out = mod._normalize_line17(addr, "00000000", "nop", "",
+                                _d17_symbols_ctx())
+    assert "<unknown>" not in out, \
+        "addr-only match at %s: wrong word still mapped to <unknown>" % addr
+    assert out == _d17_expect_line(addr, "00000000", "nop"), \
+        "wrong-word vocab-op row at %s diverged from normal arm: %r" \
+        % (addr, out)
+
+
+def test_d17_unlisted_addr_nonvocab_op_fails_closed():
+    # fail-closed arm: an address OUTSIDE the table with a non-vocab op
+    # must raise SystemExit naming the addr — never silently pass
+    # through as a parsed instruction (mother lock-3 control shape,
+    # re-anchored to the exp40 table).
+    addr = "fffffff007999000"
+    assert addr not in mod.DIALECT17_WHITELIST
+    assert addr not in EXP40_DIALECT17_WHITELIST_PINNED
+    with pytest.raises(SystemExit) as ei:
+        mod._normalize_line17(addr, "d4000223", "smc", "#0x11",
+                              _d17_symbols_ctx())
+    msg = str(ei.value)
+    assert "unwhitelisted LLVM-17 decode" in msg and addr in msg, \
+        "unlisted-addr rejection lost its anchors: %s" % msg
