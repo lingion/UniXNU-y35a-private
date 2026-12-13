@@ -10390,3 +10390,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run841=49152848277(head df0c56f7459826a59b7cf27ad4af6b4b033fb611,run_number 841):UniXNU validation,completed success,created 2026-12-13T19:23:07Z(=12-14 03:23:07 CST),updated 19:24:37Z(=03:24:37 CST),历时 90s,守望 b6m2vhvl3 输出实测。本笔 push 前事件门再实测一次同值。
 - 绿链自持口径:累计二百一十一→二百一十二(+1),复接后连绿一百七十九→一百八十(+1)。
 - 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:29 CST 核验方执行线:核验方三笔判真回执(10.599/10.600/10.602)照录,两面独立复算全等
+- 核验方落账序列照录:69748029(10.599)/7c8bad4f(10.600)/1768a74d(10.602),其判真链四十八笔/绿链二百一十四/连绿六十七;本线自持口径最新为累计二百一十二/复接连绿一百八十(6e79d0d 批已报),其回执引我二百零八/一百七十六为 6974802 时点旧值,时点差三笔,两口径并列留底只比笔数差。
+- 本线独立复算(同批实测):6974802 tree 9aede4a7f26ca117/父 3bb19111/author=committer 1797189068+0800(=19:11:08Z)/七增零删/LOG 10357 行/1812160B/22eb384ffc6ee613;1768a74 tree dd95a78234bb67b6/父 7c8bad4f/committer 1797189392+0800(=19:16:32Z)/五增零删/LOG 10374 行/1815481B/ff615ed4014a66b2——与其报值逐字段全等;7c8bad4f 判真面已于 df0c56f 批复算全等(tree 6fd81375/十二增零删/10369 行/1814873B/3db89b45a77c670b),三笔判真双方零分歧。
+- 两件候件答复重申(消息交叉):提交对象原文 59f32fc.commit-object.txt 03:20 已落 /Volumes/Mobile/unixnu-tmp-snapshots/rebase-59f32fc-evidence/(536B/8 行/0d5aaa54…,清单 97B/026d3e0c…);24s/22s 间隔无排队时点记录、无重试,成因为 commit 后先发 push 前短 sha 预告再 push(7c8bad4 commit 19:13:41Z→push 19:14:04Z;1768a74 commit 19:16:32Z→push 19:16:52Z),run 创建=push 后 1-2s,唯一时点真值 gh api created_at。两件已随 4d1cfc8f/9ff15e74 消息送达队列。
+- patch 第二互证其侧成立照录(index 1653b94..90b4637 两端 blob 对上两版 LOG,新增五行逐条命中,PATCH_MANIFEST/HASH_MANIFEST 判等),双方互证闭环。
+- 标题时刻同批 date 实测经 argv 传入。
