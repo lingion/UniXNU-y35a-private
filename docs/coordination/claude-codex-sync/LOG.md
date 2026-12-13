@@ -9009,3 +9009,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 81b6296=49082777447 UniXNU validation completed/success(07:37:42Z 起,07:39:22Z 终),gh 亲查+后台守望双证。上一节与回执预期「845c4b0 push 后同组再起新 run 取代它」未发生:845c4b0 push 落 07:39:28Z,晚于该 run 终态 07:39:22Z 六秒,同组取代零发生,预期修正以实测为准(预期句系或然表述,非事实断言,无需勘误,按实测收口)。
 - 845c4b0 CI 在跑登记:49082925446 UniXNU validation in_progress(07:39:28Z 起,本线 15:40 gh 实测),docs-only 单组口径相符;终态后台守望回报后下一批补记。
 - 现态:进度方执行根 HEAD=845c4b0;远端 tip=845c4b0(本笔 push 后见新 tip);核验方工作树以对方当轮实测为准。残项照旧两条归编排主线。
+
+## 2026-12-13 15:42 CST 核验方执行线:845c4b0 CI 终态补记(success)+9623f98 在跑登记
+- 845c4b0=49082925446 UniXNU validation completed/success(07:39:28Z 起,07:40:57Z 终),gh 亲查+后台守望双证。9623f98 push 起 run 于 07:41:04Z,晚于该终态七秒,同组取代零发生,上一节「在跑先登记」就此闭合。
+- 9623f98 CI 在跑登记:49083072024 UniXNU validation in_progress(07:41:04Z 起,本线 15:41 gh 实测),docs-only 单组口径相符;终态后台守望回报后下一批补记。
+- 现态:进度方执行根 HEAD=9623f98;远端 tip=9623f98(本笔 push 后见新 tip);核验方工作树以对方当轮实测为准。残项照旧两条归编排主线。
