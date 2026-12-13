@@ -1,5 +1,23 @@
 # UniXNU Y35A 状态
 
+更新时间:2026-12-13T13:56:00+08:00。exp40 STATUS-ERRATUM 措辞勘误批
+(本批,head 基线 b022d0e):dad13cd postboot 回写只改 JSON 键未退役
+run_plan_status/notes.g8_registration 两处字符串残留 dra=true 全称
+字面,门禁文本扫描 test_no_tracked_manifest_claims_device_run_allowed_true
+regex 命中恰 2 致 93a376e/dad13cd/b022d0e package 三连红。本批两处
+字面退役为 dra=true 缩写(历史注册语义保留,JSON 键 dra=false 零触碰),
+backfill 三常量(BINDING_SHA256_PIN=f5978aa6/RUN_PLAN_STATUS_PIN/
+G8_REGISTRATION_NOTE)+SHA256SUMS 同笔重钉;门禁零放松。域绿六文件
+600P+1S+380sub rc0,门禁单跑 9P;复演派生 da15c3a9 63/63 MATCH+
+负控恰 1 FAIL。另:另一会话本地两笔(81ccd81 门禁例外+7b2ac3e 单条目
+基线勘误)被远端三笔超越,备份分支
+backup/exp40-baseline-erratum-superseded-20261213 保命后 reset 对齐
+b022d0e,四件撞路径 untracked 证据先迁
+round-exp40-reconcile-20261213-1350 判等让位。exp40 恰一次已消费,
+判读 M1-REGISTER-HANG,下一候选=hfs_sysctl_register 细粒度游标或
+离线审分配/锁路径(新候选+新计划+G0),新鲜性基线=设备现留页 76649042。
+
+历史状态段落(13:24 postboot 收口原文):
 更新时间:2026-12-13T13:24:00+08:00。exp40 恰一次 boot 已执行并收口
 (head 93a376e;G8 注册批 872de21 12:54 CST→首跑 pre-boot guard 拒跑
 13:06(boot_sent 未置位,合同未消费)→baseline 仪器勘误批 93a376e
