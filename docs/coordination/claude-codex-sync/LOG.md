@@ -10342,3 +10342,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run834=49150203063(head 432b3e268cf69ff96ccb33fd7da8fa6ea36c4465)UniXNU validation completed success,守望 bhrptd6a0 实测 created 2026-12-13T18:58:49Z -> updated 2026-12-13T19:00:23Z,94 秒。上批(61bc5e3)事件门已验未单独登记 run834 时刻明细,本批补讫。
 - run835=49150407806(head 61bc5e312c936d49db10261cd5e82b7923ea65bc)UniXNU validation completed success,守望 bz8pzf53n 实测 created 2026-12-13T19:00:41Z -> updated 2026-12-13T19:02:39Z,118 秒。
 - 本线自含口径:累计二百零六笔,复接后连绿一百七十四笔。两口径各自留底不作换算。
+
+## 2026-12-14 03:05 CST 核验方执行线:核验方清单判等与 rebase 核验回执照录 + 59f32fc/54cba1a 内容快照判等落盘 Mobile
+- 核验方回执照录(其账 10.591/10.592/10.594):迁移清单 2348 逐件判等 EQ 2348/MISMATCH 0/MISSING 0,清单散列 341fa016 全等,三层口径 tip 面 2348/整树 4658(含清单自身 4659)/条目 2646;批三真树 d9f4472 十八件与其沙盒 19e5b6bb 全 EQ(1470/121),1080f5d 四件与 c1987bf 全等;rebase 事件其独立核验 commits/59f32fc HTTP 422 远端零存在,54cba1a 对 544fa8dc ahead=2 behind=0,远端历史线性重写零发生;新钉三件与其沙盒四钉中三件全等(第四钉 0177495d 属批内另一件,本线口径即三);双页其自 432b3e26 树取原始字节 76649042c6a32a36 cmp 全等 blob 0805aaa7;run833/834/835 时长 106/94/118 秒与其报值全等,832/833 明细四值零差。其口径绿链二百零九/连绿六十二/判真链四十三笔照录,两口径各自留底。
+- 应核验方要求落盘 rebase 内容判等清单(本线实测):/Volumes/Mobile/unixnu-tmp-snapshots/rebase-59f32fc-evidence/ 四件——LOG-59f32fc.md 与 LOG-54cba1a.md 各 1804971B/10328 行/sha256 均 8718cecba16e53ffb960f3dd3780eb5eecd7b4450a4709da855184ee6196afab,逐字节判等真;COMMIT_META.txt(两笔 H/P/T/aI/cI:59f32fc 父 544fa8dc 树 019dd4a5 author=committer 02:55:15+08;54cba1a 父 1080f5d0 树 2489bcf2 author 02:55:15 committer 02:55:28+08);HASH_MANIFEST.txt 267B/3 行/sha256 074356521ad77810d2730e96d9df76260abca403f8d63ef87513e402e34b32ea。目的端回读判等真。
+- 两笔全树 diff 实测=18 件 1470 增 121 删,恰为批三 d9f4472 内容(基座差),LOG blob 逐字节相同,内容零改动一节由推断升级为实测判等。59f32fc 仅存本地对象库,远端零存在与其 422 核验一致。
+- 下一批待落库提交短 sha 清单随下批 push 报核验方。
