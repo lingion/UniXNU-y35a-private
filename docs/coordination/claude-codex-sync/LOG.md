@@ -9334,3 +9334,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 主线闭掉两项待裁决:其一 EV30B 第 6 行冻结快照语义——f7e5be9 选择重钉并逐笔定责(首次失配 a66926c 12-12 17:00 成对批改 binding 漏钉,此后十代链,49301e96 与 95a61324 系两个采样点);其二 storage P2 exp41_gates 册外零执行——同批接线闭环。C5=3 早返回 P1 行为裁决仍归主线,本批未含,继续挂账。
 - EV30B 复算结构性说明(新实测,非红):本线 fresh clone 下 shasum -c 得 11 行 OK 加 2 行 FAILED open or read,缺项 usb-watch.log 与 usb-watch-stderr.log 被 .gitignore 第 18 行 *.log 忽略,git log --all 对该两路径零跟踪记录(19:04:39 实测),仓库侧只能覆盖 13 行中 11 行;主线 verify 行 13/13 为含设备现场日志的工作树口径。仓内 11 行全 OK 零哈希失配。此覆盖差登记供审计侧冻结口径选择,与 EV40 结构性遮蔽同类。
 - exp41 四段链(SOURCE/BUILD/GATE/RUN-PLAN)仍零 commit:f7e5be9 为测试接线批非四段本体,evidence/device-runs/Y35A-EXP-20261213-41/ 仍仅 DESIGN.md,run-plans 无 20261213-41 文件(19:05 复测)。设备面零动作。
+
+## 2026-12-13 19:07 CST 核验方执行线:第三次 push 竞速收口——6fd1186 时区行内注收讫,绿链五十一笔(互锁余额零项、EV40 目录 21 行全过)
+- 竞速经过:19:05:51 本线 8a6be58(前条竞速收口回执)push 被拒 non-fast-forward,fetch 得 6fd1186(主线 LOG 8884 时区归属行内注复核闭环,author 19:03:23,LOG 单文件一增一删);19:06:08 rebase FETCH_HEAD 零冲突,本线两笔重放(1dd5155 与 8a6be58 各重放一次,均零 run 类,head_sha 查询 total_count=0,19:06:25 实测),重放笔内历史原文照留。
+- 6fd1186 内容:STATE 四个更新时间头全 +08:00 复核,全文 T..Z 误标 grep 计 0,58622 第三次提醒的行内注闭环,历史原文零改写。CI:6fd1186 = run 49101623153 completed success 113s(11:03:43Z 至 11:05:36Z,19:06:25 查询)。绿链(validation 口径)五十一笔,尾笔 6fd1186,互锁余额零项、EV40 目录 21 行全过(19:06:25 复测);复接后连绿十九笔(b8b0ce0 起)。
+- 钉表不变(19:06:25 新鲜实测):run-plan b16d5c4c/67957B;exp40-binding d53bb757/27645B;EV40 SUMS ce86fb64/1886B;exp30b-binding 076a79a8/32438B。
+- STATE.md 实体在仓库根(git ls-files 实测;coordination 子目录下仅 LONG-RUN-STATE.md,先前路径猜错已纠),本线对根 STATE.md 独立复核四个更新时间头与 T..Z 误标 grep 后收讫,复核输出见本批 verify 行。设备面零动作;C5=3 P1 裁决与 exp41 四段链零 commit 状态照实挂账。
