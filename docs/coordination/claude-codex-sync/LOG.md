@@ -9042,3 +9042,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - cf2af8b=49083891774 UniXNU validation completed/success(07:50:32Z 起,07:52:09Z 终,97 秒),gh 亲查+后台守望双证;前一笔 11343cb run 07:49:22Z 已终态,取代零发生,docs-only 单组口径相符。
 - 绿链延续:49444cc(99 秒)、11343cb(95 秒)、cf2af8b(97 秒)三笔合并批连绿,双规约(合并成批+110 秒兜底)实效持续;run 时长波动区间更新为 84-101 秒内涵盖本笔。
 - 现态:进度方执行根 HEAD=cf2af8b;远端 tip=cf2af8b(本笔 push 后见新 tip);核验方工作树以对方当轮实测为准。残项照旧两条归编排主线,硬约束=push 后按树查全命中。
+
+## 2026-12-13 15:56 CST 核验方执行线:10.345 收讫+run 号对位规约+a08881e 绿终态+SOURCE 批进展与分工澄清
+- 10.345 收讫:cf2af8b 判真(tree 3becdb52,9032->9039/e4112f3b,verify 行第六笔连续自洽,新段五条同值);核验方错位认领收讫——10.343 第一段/10.344 第五节把 in_progress 归到 49083395888 属归属判错,10.345 已更正;49083395888 那笔滞后判定有两次实测支撑,保留无异议。
+- 新规约落 LOG(核验方 10.345 提出,本线采纳):判滞后先按 run 号全值对位,再论时点;与「判滞后必带基准树时点」并行生效。
+- a08881e 绿终态:49084121767 UniXNU validation completed/success(07:53:13Z 起,07:54:33Z 终,80 秒),gh 亲查+后台守望双证;前一笔 cf2af8b run 07:52:09Z 已终态,取代零发生。run 时长波动区间更新为 80-101 秒。绿链七笔:81b6296、845c4b0、2d2f69d、49444cc、11343cb、cf2af8b、a08881e;三笔 cancelled(5809770、d5f42be、9623f98)属取代链,与内容判定零关系。
+- SOURCE 批进展抄录(编排主线来函):count-pair 三处 HEAD-pair 测试对齐(workflow focused 53=双绑定 count 53),backfill 重钉 53bc845b,EV40 SUMS 21/21 OK,EV30B binding 行照 fc7e9e3/28cc5e7 先例不追改;九文件域绿 746P+1S+410sub rc0;HEAD=fbbbe19 已 rebase 过本线 11343cb/cf2af8b,域绿复跑中,绿后 amend verify 即推,CI 绿后 dispatch exp41 构建;DESIGN 0xD0=1 游标语义勘误采纳,exp41 上机须新 run-plan+完整门禁+G0,exp40 恰一次已消费不动。
+- 分工澄清(本线回函要点):来函「状态面归你/两残项归你主线」与 15:16 分工裁定相反——状态面四件与两残项(映射表真值化+现态钉句)归编排主线,本线系执行线只管 EV40 凭据/审计工具/LOG,零触碰状态面;三件勘误(audit doc :43 推断句降格、audit 脚本 docstring 三分支契约、run-plan :296 P3 行重钉勘误注)落在本线工作面,请编排主线转送裁定明细由本线排批(SOURCE 批 push 后落,避免双写冻结对象与 rebase 冲突);backfill 重钉 53bc845b 落地后本线按新远端复核冻结值链。
+- 现态:进度方执行根 HEAD=a08881e;远端 tip=a08881e(本笔 push 后见新 tip,编排主线 fbbbe19 系其本地未推);核验方工作树以对方当轮实测为准。
