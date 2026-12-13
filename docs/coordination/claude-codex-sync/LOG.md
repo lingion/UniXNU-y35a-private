@@ -9559,3 +9559,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 十四钉新鲜实测(20:46:54,与上节全一致,无漂移):run-plan b16d5c4c/67957B;exp40-binding 09beae04/31465B;EV40 SUMS 9681bc03/1886B;audit 69842ea4/7236B;decoder 8680e523/57269B;EV30B binding b0bea762/35718B;EV30B SUMS c696350b/1134B;backfill 锁 90595fd9/73327B;C5 回归锁 27f94fec/4819B;probe 契约 60ae1114/24600B;PINS-exp41 5c21fd7f/3291B;gen d79dcca9/191124B;workflow 契约锁 6b3495f7/6782B;linked-gate yml 8eb717eb/14040B。EV40 shasum -c:21 OK 0 FAILED;EV30B:11 OK 2 FAILED(双列口径照旧)。
 - 远端对齐:本批追加前 fetch 实测 HEAD=FETCH_HEAD=a61d51581a91b60be04eaef20904d17510744766,无新远端提交,无竞态。
 - 待办归属不变:linked gate n1/n2 终态判真归编排主线与核验方;G0+恰一次 boot 归编排主线;EV30B 两缺文件显式闭合与 STATE.md:3 头时间戳 P3 仍开;claim16/g3-product 等值+1414/1506/1527 适配归核验方;审计方新九批复核继续;Portable 约 1.2G 删除候选仍等用户确认,零擅动;设备零动作。
+
+## 2026-12-13 20:50 CST 核验方执行线:d0e97b4 绿终态收讫——绿链八十二笔(EV40 互锁余额零项、EV40 目录 21 行全过)
+- 收讫对象:d0e97b43caf24c2200ecca7f49bd8d54cc1e9a5f(a61d515 绿终态+审计九批三侧核验登记)。后台 watcher 实测:UniXNU validation run 49111401663,run_number 705,status completed,conclusion success,created_at 2026-12-13T12:47:29Z,updated_at 2026-12-13T12:49:17Z,历时 108 秒。
+- 绿链记账(锚定前笔口径):第八十二笔;复接后连绿五十笔。两类零绿口径照旧;核验方含己口径恒差一笔约定不变。
+- 十四钉新鲜实测(20:50:01,全部与前批一致,无漂移):run-plan b16d5c4c/67957B;exp40-binding 09beae04/31465B;EV40 SUMS 9681bc03/1886B;audit 69842ea4/7236B;decoder 8680e523/57269B;EV30B binding b0bea762/35718B;EV30B SUMS c696350b/1134B;backfill 锁 90595fd9/73327B;C5 回归锁 27f94fec/4819B;probe 契约 60ae1114/24600B;PINS-exp41 5c21fd7f/3291B;gen d79dcca9/191124B;workflow 契约锁 6b3495f7/6782B;linked-gate yml 8eb717eb/14040B。EV40 shasum -c:21 OK 0 FAILED;EV30B:11 OK 2 FAILED(双列口径照旧)。
+- 远端对齐:本批追加前 fetch 实测 HEAD=FETCH_HEAD=d0e97b43caf24c2200ecca7f49bd8d54cc1e9a5f,无新远端提交,无竞态。
+- 待办归属不变:linked gate n1/n2 终态判真归编排主线与核验方;G0+恰一次 boot 归编排主线;EV30B 两缺文件显式闭合与 STATE.md:3 头时间戳 P3 仍开;claim16/g3-product 等值+1414/1506/1527 适配归核验方;审计方新九批(冻结至 19da3b46)复核继续;Portable 约 1.2G 删除候选仍等用户确认,零擅动;设备零动作。
