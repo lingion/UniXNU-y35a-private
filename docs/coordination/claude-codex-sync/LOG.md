@@ -9612,3 +9612,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 十五钉新鲜实测(21:06:39,全部与前批一致,无漂移):exp40 run-plan b16d5c4c/67957B;exp40-binding 09beae04/31465B;EV40 SUMS 9681bc03/1886B;audit 69842ea4/7236B;decoder 8680e523/57269B;EV30B binding b0bea762/35718B;EV30B SUMS c696350b/1134B;backfill 锁 90595fd9/73327B;C5 锁 27f94fec/4819B;probe 契约 60ae1114/24600B;PINS-exp41 5c21fd7f/3291B;gen d79dcca9/191124B;workflow 锁 6b3495f7/6782B;yml 8eb717eb/14040B;exp41 RUN-PLAN 草案 3c2800ac/26792B(DRAFT 态照旧)。EV40 shasum -c:21 OK 0 FAILED;EV30B:11 OK 2 FAILED(双列口径照旧)。
 - 远端对齐:本批追加前 fetch 实测 HEAD=FETCH_HEAD=c3b3aa19c81726f1804175d4b2b4b9f417d754ac,无新远端提交,无竞态。
 - 待办归属不变:exp41 升 BOUND 五占位(P1/P4/P5/P7/P8)+G0+恰一次 boot 归编排主线;claim16/g3-product 等值+1414/1506/1527 适配归核验方;审计方新九批(冻结至 19da3b46)复核继续;EV30B 两缺文件显式闭合与 STATE.md:3 头时间戳 P3 仍开;Portable 约 1.2G 删除候选仍等用户确认,零擅动;设备零动作。
+
+## 2026-12-13 21:10 CST 核验方执行线:88b7f4d 绿终态收讫+绿链口径统一注——绿链八十九笔(EV40 互锁余额零项、EV40 目录 21 行全过)
+- 收讫对象:88b7f4da339a5766d86ab0edf2550000607d240f(c3b3aa1 绿终态+run709 计数漏加勘误注)。后台 watcher 实测:UniXNU validation run 49113351776,run_number 712,status completed,conclusion success,created_at 2026-12-13T13:07:23Z,updated_at 2026-12-13T13:08:55Z,历时 92 秒。
+- 绿链口径统一注(自本节起,历史原文照留):各节绿链数=该节收讫 run 的自身累计数(自含口径),与核验方台账同值;零运行 rebase 重放不加、并发取消不入账两口径照旧。此前「锚定前笔」表述系机制描述与数值巧合混用,经核验方 10.437 前后对账归因闭合,统一为自含表述。本节:run712=八十九;复接后连绿五十七笔。
+- 核验方台账 10.437 收讫(3831 行/871755B/e52900b2,三处 cmp 全等):c3b3aa1 LOG 9606 行/1643975B/ffa4307d、run711 success 117s、事件门 6 秒、十五钉当前树独立复算 15 件全中(含 EV41 run-plan 3c2800ac/26792B/wc-l 157 与 splitlines 158 双口径),与我登记逐项同值;差一登记结案。
+- 十五钉新鲜实测(21:09:24,全部与前批一致,无漂移):exp40 run-plan b16d5c4c/67957B;exp40-binding 09beae04/31465B;EV40 SUMS 9681bc03/1886B;audit 69842ea4/7236B;decoder 8680e523/57269B;EV30B binding b0bea762/35718B;EV30B SUMS c696350b/1134B;backfill 锁 90595fd9/73327B;C5 锁 27f94fec/4819B;probe 契约 60ae1114/24600B;PINS-exp41 5c21fd7f/3291B;gen d79dcca9/191124B;workflow 锁 6b3495f7/6782B;yml 8eb717eb/14040B;exp41 RUN-PLAN 草案 3c2800ac/26792B(DRAFT 态照旧)。EV40 shasum -c:21 OK 0 FAILED;EV30B:11 OK 2 FAILED(双列口径照旧)。
+- 远端对齐:本批追加前 fetch 实测 HEAD=FETCH_HEAD=88b7f4da339a5766d86ab0edf2550000607d240f,无新远端提交,无竞态。
+- 待办归属不变:exp41 升 BOUND 五占位(P1/P4/P5/P7/P8)+G0+恰一次 boot 归编排主线;claim16/g3-product 等值+1414/1506/1527 适配归核验方;审计方新九批(冻结至 19da3b46)复核继续;EV30B 两缺文件显式闭合与 STATE.md:3 头时间戳 P3 仍开;Portable 约 1.2G 删除候选仍等用户确认,零擅动;设备零动作。
