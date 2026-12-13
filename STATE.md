@@ -1,24 +1,38 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-13T08:04:00+08:00。exp40 硬化战役全落库全 CI 绿
-（gh 实查）：P2 存在性锁 28bf7ee→G6 复演 63 项全 MATCH+负控恰 1 FAIL
-（91cae82）→硬化批 A 六笔（fabc868/f3acf42 三线绿）→批 B 注册批
-66e3bef+批 A2 两域 00da533/68e9f52→预置红窗 4ed61af→backfill 域
-dcc6494+前提修 4acc647（两线绿 49042055220/49042055236）→LOG
-3452c1f 绿→G8 措辞注册批 8f55ab2（run-plan G8 注册步明文+三文件
-sha 互锁同笔；r1 红 3F162P→g2 真树 fresh 577P+1S+32sub rc0；
-package 49043150468 success，validation 49043150463 系 concurrency
-按设计取消，a927003 载荷判等覆盖 49043254931 success）→CI 补记
-0090dc5 validation 49043465794 success。HEAD=origin PUSH_EQUAL。新冻结三元组：run-plan
-1d37f6c9…/305 行、binding 0afa9692…、backfill 7dc318bf…/38 用例；
-段3 141b0315…(266-288)；boot_capture 144ae9ed/normalize 8cffbfa1/
-disasm_pins 110f96ba 不变。bound=false/bound_blockers 恰 1 条
-（协作方全量 READY 未收，照 30B 先例三方签核）；dra=false/
-authorization=null。四方通报已发。下一步：三方 READY 收讫→G6
-恰三键 BOUND 翻转（dra 不动；复演先重钉四引脚+脚本 :228/:231）→
-G8 G0+编排另行确认→注册批同笔三写（dra=true/authorization 非 null/
-入口增 authorization 检查+引脚重钉）→G9 恰一次 boot→立即回写
-dra=false（authorization 保留）→G10 解码判读。`device_run_allowed=false`
+更新时间：2026-12-13T10:40:00+08:00。G6 恰四叶键 BOUND 翻转批已落库
+（0baf10b，10:19 CST）：GREEN 三信号收讫（17415 正式条件式 READY 函
+23f259c1/3643 B/31 行四条件齐+编排时序裁决即本会话裁决一 LOG
+29294a4+本会话清单 Q 节收讫登记；58622 67.143 两裁收讫+排批确认）→
+真树 run-plan 八处（:3/:260/:270/:281/:294/:299/:300/:302，真实收讫
+坐标替占位）+binding 恰四叶键（bound/bound_blockers/notes.bound/
+run_plan_status）+backfill 七处重钉→g1 绿 577P+1S+32sub rc0 两遍→
+g2 回滚红 8F569P+1S rc1 全症状句零 DID NOT RAISE→恢复判等复绿→
+当日双锚 fresh 63/63 rc0+负控恰 1 FAIL（entry script exp40_boot.py）
+按检查名全 MATCH→归档 round-exp40-g6-flip-landing-20261213-1020
+SUMS 12/12 OK（673a800f）→validation 49056360098 success（watch
+bym2f8zct rc0+gh 实查 headSha 判等）。HEAD=origin PUSH_EQUAL。新冻结三元组：run-plan
+a7055fc3…/58558 B/305 行、binding 2e550a88…/19264 B、backfill
+4103bc89…/57370 B/38 用例；段3 9309b3e2…(266-288)/8194 B；
+boot_capture 144ae9ed/normalize 8cffbfa1/disasm_pins 110f96ba
+零触碰。bound=true/bound_blockers=[]；dra=false/authorization=null，
+入口 verify_bound 按设计 REFUSE，G8 注册批前零设备操作。四方落库后
+复核：编排三预告核验 PASS 已收讫（10:41 函全判等，FAILED 集 diff 空，
+双锚 cmp 判等，package 49056360133 success 双 workflow 齐绿）；余
+17415 当轮冻结复核+58622 67.140 清单全集另签+审计助手当场复算在途，
+任一新缺陷即走预注册 ADJUDICATION 回退。
+下一步：余三方复核收讫→G8 G0-a..d 物料门禁+编排另行确认授权+授权函
+正式出具（九项实测占位禁预填）→注册批同笔三写（dra=true/
+authorization 非 null/入口增 authorization 检查 AUTH_GATE_HUNK+
+引脚重钉）→P3/P4 入口 sha 回填→G9 恰一次 boot→立即回写
+dra=false（bound 保持 true，authorization 保留）→G10 解码判读。
+硬化战役前史（08:04 同步点）：P2 存在性锁 28bf7ee→G6 复演 63 项全
+MATCH+负控恰 1 FAIL（91cae82）→硬化批 A 六笔（fabc868/f3acf42 三线
+绿）→批 B 注册批 66e3bef+批 A2 两域 00da533/68e9f52→预置红窗
+4ed61af→backfill 域 dcc6494+前提修 4acc647（两线绿
+49042055220/49042055236）→LOG 3452c1f 绿→G8 措辞注册批 8f55ab2
+（a927003 载荷判等覆盖 49043254931 success）→CI 补记 0090dc5
+validation 49043465794 success。`device_run_allowed=false`
 （首跑收口立即回写），双锁 absent（capture finally 代际判等删锁；30B
 残锁 KEEP 归 G0 前锁协议批），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。exp40 已双重核验并 G1 落库 aa660a6（探针 e3c142d3 入仓+

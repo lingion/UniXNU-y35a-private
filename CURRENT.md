@@ -2,12 +2,19 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-12T13:40:00+08:00。
+2026-12-13T10:40:00+08:00。
 
 ## 任务状态
 
-D1、D2、D3 均 `NOT_MET`。已上机三十一次（第三十一次 exp-31 归协作会话），
-全部 RAM-only，零持久写，`device_run_allowed=false`（双锁 absent）。`exp-29`（`27132c2`，内核 `b255bce6...`）已裁决
+D1、D2、D3 均 `NOT_MET`。已上机三十二次（第三十二次 30B 首跑
+2026-12-12 16:44:59Z 恰一次 boot 收口，第三十一次 exp-31 归协作会话），
+全部 RAM-only，零持久写，`device_run_allowed=false`（双锁 absent，
+30B 残锁 KEEP 归 G0 前锁协议批）。exp40 现态：G6 恰四叶键 BOUND
+翻转批已落库（0baf10b，validation 49056360098 success），bound=true/
+bound_blockers=[]，dra=false/authorization=null，入口 verify_bound
+按设计 REFUSE；四方落库后复核编排 PASS 已收讫（10:41 函全判等，
+package 49056360133 success 双 workflow 齐绿），余 17415/58622/
+审计助手在途，G8 注册批前零设备操作。`exp-29`（`27132c2`，内核 `b255bce6...`）已裁决
 为 `PASS-WITH-CAVEATS`：内置 `SHA256_Init` 回退 `0xBA=1` 生效，`IOFindBSDRoot` 找到
 `md0`（`0x6E`/`0x6F`），`setconf()` 返回（`0x66`/`0x38`），`vfs_mountroot()` 因
 `kernel.macho` `__PRELINK_*` 为空、`_vfstbllist` 仅有 `nfs`/`devfs`/`routefs` 而对
@@ -63,16 +70,21 @@ H-EXP30-ASM/H-A1/H-A2 均不可正式裁定。amended 解码 rc=0（`399a0f9`）
 
 ## 下一动作
 
-exp-30b 残窗修批已落库（2026-12-12 午后，fix 笔 b91fc4d，17415 两条
-补充残窗闭合：creator 身份 re-fstat 恢复+restore link 窗完成复查撤销；
-四新锚红绿闭环，全契约 94 passed、普查 288 passed/406 subtests、
-17415 两探针修后 red=0、gen8 30G/5R/0F 零回退、binding 复演 41/41+
-负控制恰 1 FAIL，详见 LIVE-TARGET 当前阶段与 LOG 13:40 节）：
-docs 笔推送判等→新头双 CI 回收→冻结导出双落→三方回执（17415 新头
-两窗独立复验签全量 READY；58622 本修批增量签核；18778 新头 25 景
-复跑+派 gen9 两新景表对齐）→回执齐后 binding bound=true→run plan
-升 BOUND→G0 后一次上机。项四 N10/N11 所有权记录缺失与 post-link
-指令窗维持残窗登记。
+exp40 G6 BOUND 翻转批已落库（0baf10b，2026-12-13 10:19 CST，
+详见 LIVE-TARGET 当前阶段与 LOG 10:26/10:40 节）：余三方落库后复核
+收讫（17415 当轮冻结复核+58622 67.140 清单全集另签+审计助手当场
+复算；编排三预告核验 PASS 已收讫；任一新缺陷即走预注册
+ADJUDICATION 回退）→G8
+G0-a..d 物料门禁收口+编排另行确认授权+授权函正式出具（九项实测
+占位禁预填+两层凭据+同笔三写授权+30B 残锁 KEEP 裁决附录）→G8
+注册批同笔三写（dra=true/authorization 非 null/入口 verify_bound
+增 authorization 检查+受影响契约引脚同笔重钉）→P3/P4 入口 sha
+回填→58622 条款③其核→G9 恰一次 boot（RAM-only 全门禁+G0）→
+立即回写 dra=false（bound 保持 true，authorization 记录保留）→
+G10 解码判读（--expect-kernel-prefix 6e4dc340cd2e8f48，基线 exp-31
+526471c4/69632 B）。G10 后第二加固批（68e9f52 归属已裁入内）与
+P11 实跑回填、P12 改写待办。exp-30b 残窗修批史项（b91fc4d 等）
+已闭环归档，30B 首跑已收口，此处不再列为待办。
 本地提交自主；push 已获用户永久批准（LOG 09:59 裁决登记，门禁不放松）；
 每次设备动作仍须 BOUND run plan+G0，失败即 `device_run_allowed=false`。
 
