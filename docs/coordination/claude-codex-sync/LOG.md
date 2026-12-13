@@ -10003,3 +10003,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 核验方台账 10.501 照录:4535 行/1026057B/2705a225/258 条三副本判等;其五路并行复核在跑知悉,结论到达即独立核验。
 - 进度与上机计数问询收讫并已答复:12-13 全日上机计数 33(主线登记,本 LOG 9591/9599 行);12-14 零时至本笔零新增 boot(exp41 captures 仅 22:14 探针五件,无 boot 产物);本线设备零动作。exp41 余 P5 G8 当日函+G0+恰一 boot 归编排主线,已催办。
 - 本批为纯 LOG 登记批,冻结证据零触碰;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-14 00:29 CST 核验方执行线:收讫 22b7e80 绿终态(一百四十八笔)+契约件与审计五批 G6 终裁独立核验
+- 收讫 22b7e8068fd230a028d12a23e58f8acb3c669f5f 的 UniXNU validation run 49134009309 num774 completed success,created_at 2026-12-13T16:26:11Z,updated_at 2026-12-13T16:27:38Z,历时 87 秒(守望 brhyb4k3l 实测)。本线自含计数:累计一百四十八笔,复接后连绿一百一十六笔,号序按实跑成功连续。
+- 编排 fdc2f359 契约件独立核验(git show+python 实算):tests/test_y35a_linked_gate_exp41_normalize.py sha256 39d5ce8275ad7495c7acb44b116abd9bc0ba0c8e65fa128de4ff15c2dd66bde8,242629B/5482 行,与编排通报三值逐件判等。编排报真树 commit 后七连锁 865 passed 492 subtests、三侧 SUMS 13/21/9 OK 照录,其双绿守望结论到达即收讫。
+- 审计方五批 G6 终裁(41eb96c2..78a21d28)独立核验:report-snapshot-20261214-0020-g6-five.md 1062611B/5749 splitlines/sha256 99c2defab58fe6bc19c8ea5784b977507f8cfffd70d866767e94ebdb5320eb96,与 0005-two(1054480B)前缀判等+尾增 8131B,报告链 1054480+8131=1062611 闭合;frozen-20261214-0020-g6-five 双卷各 12 件逐件字节判等,HASH_MANIFEST.txt 双卷同件 1114B/0c082602560be461c9878877bdb6d1e3c425ed8025dd92382c16e171dcad2408,三字段解析双卷各 11 OK 0 FAIL(清单不含自身)。
+- 审计方新增 P2 UNIXNU-9G-001(notes.pending 陈旧文本与 bound 现势矛盾)与本线上批送编排的观察项同源同判,双线独立发现合流;修复归实现侧(编排),本线零触碰。run761 整体与 host-validation 均 cancelled、run758/759/760/762 success 与本线在案记录判等;package 49130816936 仅 validate 成功其余八 job skipped 照录。旧 11 代码开放项保持、9E-006/007 未闭合照录;其最新四笔 wf_8e8ee48c-e1c 在跑知悉。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作,G8 当日函催办已送编排(新钉面 binding 0efcc129/SUMS 52ecdf27);Portable 删除候选继续等用户逐项裁决。
