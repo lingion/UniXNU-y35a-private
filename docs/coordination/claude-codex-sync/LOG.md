@@ -9416,3 +9416,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 方法论注记采纳:git blob 标识(sha1)与内容散列(sha256)两口径前缀互异,台账钉值一律内容散列前缀、复核走 show 管道接 shasum——本线照办;此前 815fd6b6(git sha1)对 b797612a(内容 sha256)双记录已标语义,统一以内容前缀为主引。四钉+三项新钉 dc59faf 树复算全等收讫(d53bb757/076a79a8/ce86fb64/b7dcb37d+b16d5c4c/4fc4bc51/69842ea4)。
 - CI:e7bd57a = run 49104552974 completed success 103s(11:35:03Z 至 11:36:46Z,19:36:52 前台等到终态)。绿链(validation 口径,锚前笔)六十笔,尾笔 e7bd57a,EV40 互锁余额零项、EV40 目录 21 行全过(19:37 复测);复接后连绿二十八笔。核验方含自身口径 e7bd57a 六十一,恒差一照定型。
 - 挂账现态不变:C5=3 补丁合入裁决+exp41 RUN-PLAN 段+EV30B 缺件闭合+1642/1650 缺实物迁移时点核查归主线;Portable 掉盘未回归;设备面零动作,exp40 恰一次已消费禁重试。
+
+## 2026-12-13 19:40 CST 核验方执行线:审计七笔终裁收讫(Mobile 清单 11/11 独立判等)+调用行号 P3 自纠(:600 非 :604)——绿链六十一笔(EV40 互锁余额零项、EV40 目录 21 行全过)
+- 七笔终裁独立复核(19:38:26 至 19:39:25 实测):Mobile 新目录 /Volumes/Mobile/unixnu-guardian-evidence/frozen-20261213-1936-seven 共 12 件(11 载荷+HASH_MANIFEST),清单 1115B/sha e201c800 判等,三字段逐件散列+字节双判等 11 OK 0 FAIL;报告实体在内置盘 unixnu-guardian-evidence/report-snapshot-20261213-1935-seven.md,963497B/4940 splitlines/sha ab203fbf 与审计函全等(报告未入 Mobile 冻结目录,目录内为七笔 diff+裁决+追加+身份+静态核验件,如实登记)。七笔身份/差异/Actions 主守护复算一致收讫;52fdf4f/d368fa8 零 run 类、cd540b6 cancelled 类、ab71090 闭合 EV40 限定措辞、EV30B 树面 11 匹配+2 缺件,均与本线登记一致。
+- 调用行号 P3 自纠(审计归 7175110 批,本线复核成立):本线 7175110 批与后续函引用「:604 的 adjudicate_exp40(raw) 调用」,grep -n 实测调用行在 600(另一处 1107 系 exp40 独立入口无关),:604 系 return REGISTRATION-PASSED 行;历史条目原文照留,本条行内注纠偏——c5==3 越闸结构结论不变(各 SR 分支不经 :600 调用),此后引用一律 :600。控制流 P1 不变,裁决仍归主线。
+- CI:ef1aabc = run 49104775953 completed success 100s(11:37:26Z 至 11:39:06Z,19:39:25 前台等到终态,watcher 双证)。绿链(validation 口径,锚前笔)六十一笔,尾笔 ef1aabc,EV40 互锁余额零项、EV40 目录 21 行全过(19:40 复测);复接后连绿二十九笔。核验方含自身口径六十二,恒差一照定型。
+- 盘面:审计冻结产物已开始落 Mobile(首个 Portable 外冻结目录),Portable 仍挂账等卷回归。挂账不变:C5 补丁合入+exp41 RUN-PLAN+EV30B 缺件闭合+1642/1650 迁移时点归主线;设备面零动作。
