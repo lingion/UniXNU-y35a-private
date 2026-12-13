@@ -254,6 +254,10 @@ def _g8_window_binding():
     b["bound_blockers"] = []
     b["device_run_allowed"] = True
     b["authorization"] = "G8-window-ref"
+    # 前提合成显式(照 backfill 域 _g6_flip_binding 先例):G8 窗口态=恰一次
+    # 合同未消费。RUN 收口后真实 binding 携带 boot_consumed 记录,继承会使
+    # 「窗口态无消费记录」前提失真(收口批显式重钉,非实现缺陷)。
+    b.pop("boot_consumed", None)
     return b
 
 

@@ -78,3 +78,6 @@ __pycache__/
 # 豁免全局 *.log,否则 fresh checkout 上 shasum -c 必缺二(本机曾 13 OK 假象)。
 !/evidence/device-runs/Y35A-EXP-20261210-30B/usb-watch.log
 !/evidence/device-runs/Y35A-EXP-20261210-30B/usb-watch-stderr.log
+# EV41 usb-watch 双 log 同为 SHA256SUMS 在册证据,照 EV30B/EV40 先例点名白名单。
+!/evidence/device-runs/Y35A-EXP-20261213-41/usb-watch.log
+!/evidence/device-runs/Y35A-EXP-20261213-41/usb-watch-stderr.log

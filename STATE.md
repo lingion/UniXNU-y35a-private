@@ -1,5 +1,27 @@
 # UniXNU Y35A 状态
 
+更新时间:2026-12-14T04:45:00+08:00。exp41 恰一次 RUN 收口批(本批,head 基线
+09ae016):2026-12-14 03:58 CST 恰一次 boot 已执行并收口(boot OKAY
+wall=2026-12-13T19:58:14Z,download 1.8s,27s watchdog 无 re-enumeration,
+usb-watch 2.1s removed/35.8s added 回 fastboot;capture attempt 1 取页
+69632 B sha256 55c11b52,prefix 468a4f48 判等;decode rc=3 判读
+INCONCLUSIVE-INSTRUMENT(M0-exp41:0xCE=0x9 越预注册值集 {0..8})。
+ADJUDICATION 定案(fresh 二进制实证,见 EV41/ADJUDICATION.md):真实链=9 oid
+(8 ctor+allocated 静态基座,2 PROC 被 HFS_MALLOC_DEBUG 裁掉;04:03 通报
+「11 oid」初判修正为 9);0xCF==0xD1==allocated oid 0xfffffff0077980c8
+精确判等,0xD0=3=插入定位 scan 段,修正值集下形态=SR-INSERT-SPIN(H-SR);
+仪器缺陷根因=audit 脚本 walk 枚举遗漏静态基座;allocated 源级初始化语句
+未定位,未解子项如实登记;历史判读不改写。dra=false 已回写(RUN 时点
+30.07s 原子回写+本批互锁重钉:binding run_plan_status/postboot note+
+rp :3 POSTBOOT 前插+:155/:158 余量闭+bf41 四钉+EV41 SUMS 9→20 行+
+.gitignore EV41 usb 双 log 白名单;两处 dra=true 全称字面同笔退役为缩写,
+吸取 exp40 STATUS-ERRATUM 教训)。恰一次合同已消费,禁同候选重试;
+当日队列已用 1/100。下一候选=exp42:M0 值集勘正({0..8}→含 9)+audit
+枚举补 allocated+hfs_sysctl_register 幂等化(跳过已编号 oid),解码器/
+gates 契约/DESIGN 勘误注同笔连锁重钉,新 BOUND run-plan+全门禁+G0
+才准再 boot;exp42 规划交 58622 裁决。
+
+历史状态段落(12-13 14:55 第三勘误批+现态同步原文):
 更新时间:2026-12-13T14:55:00+08:00。第三勘误批+现态同步(本批,head 基线
 e491a20):四缺陷十坐标行内注/append-only 注记收口(链数三处+LRS 03:52Z 节、
 g1 149 B 双落点、LT:129→134 两处、CURRENT:78 改面句两处,历史原句保留);
