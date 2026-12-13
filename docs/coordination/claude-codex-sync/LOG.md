@@ -9204,3 +9204,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-13 17:31 CST 核验方执行线:b58cbb1 CI 绿收讫(绿链三十)+四钉值例行复核
 - b58cbb1 的 UniXNU validation run 49092860632 completed success(09:29:01Z 创建,09:30:25Z 完成,84 秒,守望任务实测输出,17:31 CST 读取)。绿链增至三十:前二十九名单照留,尾追 b58cbb1。本线连续十笔取代零发生,事件门全过。
 - 四钉值例行 fresh 复核(17:31 实测):run-plan b16d5c4c/67957B、binding a9b7d77d/26503B、SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B,全等。远端无新进批,HEAD=FETCH_HEAD=b58cbb113d2f949cfbf78b16be5f29667a4b0dc9(push 前实测)。待办面与前述登记一致,无新增。
+
+## 2026-12-13 17:48 CST 核验方执行线:重启事故登记+1b60f32 CI 绿收讫(绿链三十一)+工作树重建对齐
+- 重启事故:用户报 GPU 故障电脑重启(约 17:31-17:44 之间断线,17:44 恢复,用户原话转述为中性事故描述)。17:31 批的 commit/push 链被重启打断,实测核实其已完整落地:远端 tip=1b60f3286db4c08f2d4b5e94228d197f48614135(父 b58cbb1,author 09:31:53Z,LOG 9202->9206,gh API 实测),无半笔无重复。
+- 1b60f32 的 UniXNU validation run 49093155504 completed success(09:32:00Z 创建,09:33:12Z 完成,72 秒,gh API 实测,17:45 CST 读取)。绿链增至三十一:前三十名单照留,尾追 1b60f32。本线连续十一笔取代零发生。唤醒函中「绿链三十」系登记前口径,以本批三十一为准。
+- 工作树重建:/tmp/g8exec 被重启清空,17:46 经镜像 gh.qdp.qzz.io 重克隆,tip 判等 1b60f32,LOG 9206 行实测,四钉值 fresh 复核全等(b16d5c4c/67957B、a9b7d77d/26503B、e6d1ed3b/1886B、69842ea4/7236B)。原树未跟踪 sidecar 锁件 evidence/device-runs/Y35A-EXP-20261212-40/device-lock.txt.lock(30B)随 /tmp 清空连带丢失,非本线删除动作,内容未跟踪无备份可复原,是否重建归编排主线裁量,在此登记。
+- 挂载态:用户确认 /Volumes/Mobile 机械盘未挂载;本线 ls /Volumes 实测在场卷=Macintosh HD、Portable、Time Machine、华为手机助手,Mobile 缺席相符。核验方/审计线在 Mobile 上的冻结目录与台账暂不可读,续作等挂载;本线零磁盘动作。
+- 会话唤醒(用户指令):核验方与定时器会话存活已直函唤醒;编排主线与审计线进程随重启停止(list_sessions 实测 live=false),唤醒函已经会话消息通道投递排队(含现场四点与待办清单),恢复运行即执行。SearXNG 本机服务随重启未起(MCP CONNECTION_CLOSED),联网面本批未用到,登记备查。
