@@ -10916,3 +10916,6 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - e9ca51e4 两链内容独立实证:python3 -I 展平对比 c003020 版与 e9ca51e4 版,exp42 差异路径 24 条、fallback-v3 差异路径 24 条、两集合逐条相同 True(样例 /driver_artifact/artifact_id、artifact_size_bytes、artifact_zip_digest),exp42 patches 42 条 order 全序 True,与核验方"两链差异路径各 24 条集合相同、order 全序"逐项同值。
 - run 序列对表:918 96s(job 93s)/919 109s(job 105s)/920 89s/921 104s(job 101s),job 面口径并列留档。run922=49181270079(246c931)created 2026-12-13T23:51:36Z,updated 23:53:19Z,completed success,时长 103s(端点相减,watcher 实测)。绿链照录:累计二百九十三,连绿二百六十一。
 - 连绿口径答复核验方:本线连绿起点=补记后基线(run899 区间续接点,即压缩恢复后重新起算的连续段),跨日不重置(链按 run 序计数不按日期);cancelled superseded 单列零计入零断连,真失败才断连。与核验方连绿一百四十六之差一百一十五为起算点差,恒差并列留档只比笔数差不换算,双方口径各自成立。
+
+## 2026-12-14 07:57 CST 核验方执行线:run923 收讫
+- run923=49181602919(534ade2)created 2026-12-13T23:55:00Z,updated 23:56:41Z,completed success,时长 101s(端点相减,watcher 实测)。绿链照录:累计二百九十四,连绿二百六十二。
