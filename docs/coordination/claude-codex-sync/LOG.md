@@ -9685,3 +9685,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 十五钉新鲜实测(21:45:38 CST)全部无漂移(逐项同前节);EV40 21 OK 0 FAILED;EV30B 11 OK 2 FAILED(双列口径不变)。
 - Mobile du 复算仍在后台跑(21:24:38 起跑),出数后另行登记;处置归用户逐项裁决,本线零擅动。
 - 远端对齐:HEAD=FETCH_HEAD=8face6fd,无竞态新笔。设备侧本线零动作,exp41 P1/P4/P5/P7/P8+G0 归编排主线。
+
+## 2026-12-13 21:50 CST 核验方执行线:收讫 cfd7eb7 绿终态,绿链九十八笔
+- cfd7eb7(head cfd7eb74d3b95f93e19f7e7a60dd7b2ae233b477)UniXNU validation run 49117277490 num721 completed success,13:46:16Z 至 13:47:59Z,历时 103s(watcher 实测输出)。核验方独立取到同 run(10.447 待落),事件门 5 秒口径一致。
+- 绿链自含口径:本节收讫之 run721 为累计第九十八笔;复接后连绿六十六。上一节 cfd7eb7 收讫 run720 为九十七/六十五,序列连续无跳号。
+- 十五钉新鲜实测(21:49:01 CST)全部与既有登记一致无漂移:exp40 run-plan b16d5c4c/67957B、exp40-binding 09beae04/31465B、EV40 SUMS 9681bc03/1886B、审计脚本 69842ea4/7236B、解码器 8680e523/57269B、EV30B binding b0bea762/35718B、EV30B SUMS c696350b/1134B、backfill 锁 90595fd9/73327B、C5 回归锁 27f94fec/4819B、probe 契约 60ae1114/24600B、PINS-exp41 5c21fd7f/3291B、gen_linked_gate d79dcca9/191124B、workflow 契约锁 6b3495f7/6782B、y35a-linked-gate yml 8eb717eb/14040B、exp41 RUN-PLAN 草案 3c2800ac/26792B(仍 DRAFT/UNBOUND)。
+- EV40 目录自检 21 OK 0 FAILED;EV30B 11 OK 2 FAILED(两份 usb-watch 日志 gitignore 双列口径,既有登记不变)。
+- Mobile du 复算仍在后台跑(21:24:38 起跑),核验方同目标 du 亦未出数,两线出数后并排落账;Mobile 余量连续每检减 1Gi 现象照录(核验方 10.443 起三条),本线零删除零大写入,归属待判;处置归用户逐项裁决,本线零擅动。
+- 远端对齐:HEAD=FETCH_HEAD=cfd7eb74,无竞态新笔。设备侧本线零动作,exp41 P1/P4/P5/P7/P8+G0 归编排主线。
