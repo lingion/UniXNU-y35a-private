@@ -444,16 +444,179 @@ def adjudicate_exp40(raw: bytes) -> tuple[str, list[str], list[str]]:
 
     out.append("判据矩阵未覆盖组合;R6 纪律:挂起消失只可判时序敏感进 ADJUDICATION;禁读成 H1 证实")
     return "INCONCLUSIVE-UNLISTED", fails, out
-# prefix -> (instrumentation slot set, reserved set). Exactly four keys
-# (rev6.6 closed-key discipline + G4 exp40 append); any other prefix is
-# refused (rc 1), never heuristically judged. The exp40 key goes through
-# the single-point EXP40_KERNEL_PREFIX constant (measured CI backfill;
-# the draft sentinel resolution arm retired at G4 landing).
+# --- exp-41 contract (order-40 sysctl-register probe; truth sources =
+# evidence/device-runs/Y35A-EXP-20261213-41/DESIGN.md with the three
+# cursor errata notes, and the frozen probe patch
+# patches/xnu/native-y35a-sysctl-register-probe-v1.patch sha 6b49ec7b...).
+# Generation discrimination stays pinned to the expected KERNEL_PREFIX;
+# new-slot presence never decides the generation (exp30b §5.8 inherited).
+EXP41_NEW_SLOTS = (0xCE, 0xCF, 0xD0, 0xD1)
+EXP41_INSTRUMENTATION_SLOTS = EXP40_INSTRUMENTATION_SLOTS + EXP41_NEW_SLOTS
+
+# Measured CI backfill: first 16 hex of the exp41 native kernel sha256
+# 468a4f48f01ea4e22e2c87dbf33fea20661640fd6b167b6c7c3d2b151b954d36
+# (native run 49086810539, head 02b9340, receipt
+# round-exp41-native-build-20261213-1640: candidate zip mach == kernel
+# zip mach byte-equal). The package-side kernel.macho + boot3.img
+# embedded-prefix equality is the G3 confirmation step, never a second
+# truth source. Reusing the 30B 9d63edf8680cdc46 or exp40
+# 6e4dc340cd2e8f48 values is forbidden.
+EXP41_KERNEL_PREFIX = "468a4f48f01ea4e2"
+
+# Branch tokens frozen at the exp41 decoder landing: SR-* rows follow
+# the DESIGN pre-registered table one-to-one; the exp40 family tokens
+# stay reachable under the exp41 key for every non-refined形态.
+EXP41_BRANCH_TOKENS = (
+    "SR-INSERT-SPIN", "SR-MAXSCAN-SPIN", "SR-LOCK-WAIT", "SR-PRE-STAGE1",
+    "SR-UNLOCK-HANG", "SR-WALK-GAP", "SR-WALK-TAIL", "SR-CHAIN-EMPTY",
+    "SR-NOT-EFFECTIVE", "REGISTRATION-PASSED",
+    "M1-REGISTER-HANG", "M1-FSADD-FAILED", "M1-GAP-SEGMENT-A",
+    "H1-PINNED", "M3-B-LOST-WAKEUP", "M2-BUF-WAIT", "M2-TAIL-WAIT",
+    "M2-RONLY-SKIP-FLUSH", "M2-EARLY-LADDER", "POST-FLUSH-HANG",
+    "M4-BUSY-LOOP", "M5-IO-ATTRIBUTES", "M5-PROBE-TAIL", "M5-VNODE-LABEL",
+    "M5-TAIL-PASS", "ENODEV-RECUR",
+    "INCONCLUSIVE-UNLISTED", "RESERVED_SLOT_VIOLATION",
+)
+
+SLOT_LABELS.update({
+    0xCE: "exp41 S9 walk oid index 1..8 / return mark 0x8000...|k",
+    0xCF: "exp41 S9 current walk oid pointer (e->oid, kernel VA)",
+    0xD0: "exp41 S10 register_oid stage cursor (1..5 overwrite)",
+    0xD1: "exp41 S10 new_oidp at stage1 / resolved oidp after unlock",
+})
+
+# Kernel-image VA sanity window for 0xCF/0xD1 pointers: the exp41
+# kernel __TEXT..__BOOTDATA span 0xfffffff007004000..0xfffffff007860000
+# (kernel-artifact.json segments); sysctl oid structs live in the
+# kernel image (__sysctl_set linker set / static tables), not the heap.
+EXP41_OID_VA_MIN = 0xFFFFFFF000000000
+EXP41_OID_VA_MAX = 0xFFFFFFF0FFFFFFFF
+
+
+def _exp41_ce_legal(v: int) -> bool:
+    """0xCE: 0 (walk not entered) / plain index 1..8 / return mark
+    0x8000000000000000|k with k in 1..8 (patch :4392/:4396)."""
+    if 0 <= v <= 8:
+        return True
+    return (v & 0x8000000000000000) != 0 and 1 <= (v & 0x7FFFFFFFFFFFFFFF) <= 8 \
+        and (v >> 32) == 0x80000000
+
+
+def _exp41_ptr_legal(v: int) -> bool:
+    return v == 0 or EXP41_OID_VA_MIN <= v <= EXP41_OID_VA_MAX
+
+
+def adjudicate_exp41(raw: bytes) -> tuple[str, list[str], list[str]]:
+    """exp-41 criteria (DESIGN pre-registered table, fixed evaluation
+    order): instrument-not-effective -> M0 four-slot legality -> SR-*
+    rows -> 0xC5=4 family -> structural-unreachable defense ->
+    INCONCLUSIVE-UNLISTED. Returns (branch token, failures, lines).
+
+    rc decisions stay with the caller: reserved violation -> 2 first;
+    fails non-empty -> 3 (instrument defect, no second boot shot);
+    otherwise branch token -> 0. For 0xC5 != 3 the exp40 adjudication
+    is reused verbatim (single variable: only the 0xC5=3 family is
+    refined by the four new cursors).
+    """
+    g = lambda s: slot_value(raw, s)
+    out: list[str] = []
+    fails: list[str] = []
+    c5 = g(0xC5)
+    ce, cf, d0, d1 = g(0xCE), g(0xCF), g(0xD0), g(0xD1)
+
+    # ---- instrument-not-effective (DESIGN 不可判定节, scope pinned to
+    # 0xC5=3): all four new slots zero while the walk was entered means
+    # the probe never fired; audit patch-in-chain / macro compile first,
+    # never adjudicate the scene. 0xC5=4 with four zeros is DESIGN 行8
+    # (symptom gone, report as-is per the exp40 instrument), NOT this
+    # defect branch -- the DESIGN 不可判定 clause lists only 0xC5=3. ----
+    if ce == 0 and cf == 0 and d0 == 0 and d1 == 0 and c5 == 3:
+        fails.append("M0-exp41: 四新槽全零而 0xC5=3:仪器未生效,先审 patch 是否进链/宏是否编译")
+        return "SR-NOT-EFFECTIVE", fails, out
+
+    # ---- M0 four-slot legality (value sets from the frozen patch) ----
+    if not _exp41_ce_legal(ce):
+        fails.append(f"M0-exp41: 0xCE={ce:#x} 越出合法值集 {{0..8}}∪{{0x8000...|k,k∈1..8}}")
+    if d0 not in (0, 1, 2, 3, 4, 5):
+        fails.append(f"M0-exp41: 0xD0={d0:#x} 越出阶段游标合法值集 {{0..5}}")
+    if not _exp41_ptr_legal(cf):
+        fails.append(f"M0-exp41: 0xCF={cf:#x} 不在内核映像 VA 窗口(oid 指针)")
+    if not _exp41_ptr_legal(d1):
+        fails.append(f"M0-exp41: 0xD1={d1:#x} 不在内核映像 VA 窗口(oidp 指针)")
+    ret_marked = (ce & 0x8000000000000000) != 0
+    if ret_marked and d0 != 5:
+        fails.append(f"M0-exp41: 0xCE 已打返回标记而 0xD0={d0}!=5:register 已返回必过解锁写 5")
+    if ce != 0 and cf == 0:
+        fails.append("M0-exp41: 0xCE 非零而 0xCF==0:walk 索引在场而 oid 指针缺失")
+    if d0 != 0 and d1 == 0:
+        fails.append("M0-exp41: 0xD0 非零而 0xD1==0:阶段 1 已写而 new_oidp 缺失")
+    if fails:
+        return "INCONCLUSIVE-INSTRUMENT", fails, out
+
+    # ---- 0xC5=3: the exp41 experiment question (DESIGN table order) ----
+    if c5 == 3:
+        k = ce & 0x7FFFFFFFFFFFFFFF
+        out.append(f"S9/S10: CE={ce:#x} CF={cf:#x} D0={d0} D1={d1:#x}")
+        if not ret_marked and 1 <= k <= 8:
+            if d0 == 3:
+                out.append(f"SR 行1: 第 {k} 个 oid 停在插入定位 scan(阶段 3 后),自旋实证(H-SR 核心形态)")
+                return "SR-INSERT-SPIN", fails, out
+            if d0 == 2:
+                out.append(f"SR 行2: 第 {k} 个 oid 停在 OID_AUTO max-scan(阶段 2 后);与 early 全注册预期矛盾,先离线审 early 段")
+                return "SR-MAXSCAN-SPIN", fails, out
+            if d0 == 1:
+                out.append(f"SR 行3: 第 {k} 个 oid 已过版本检查/MALLOC 段,写锁等待实证(H-LOCK),锁持有者另查")
+                return "SR-LOCK-WAIT", fails, out
+            if d0 == 5:
+                src = "early 注册终值" if k == 1 else f"第 {k - 1} 个 oid 终值"
+                out.append(f"SR 行4: 第 {k} 个 oid 已进入 register_oid 但未达阶段 1 store,残值 5 来源={src}(勘误注 2/3);挂在 parent 解析/版本检查/OID2 MALLOC 段")
+                return "SR-PRE-STAGE1", fails, out
+            if d0 == 0:
+                out.append("SR 行9 防御条目: 0xD0=0 且 0xC5=3 结构性不可达(early 注册已写 5,勘误注 3);先怀疑页代混读或仪器缺陷")
+                return "INCONCLUSIVE-UNLISTED", fails, out
+        if d0 == 4:
+            out.append("SR 行5: 插入已完成(阶段 4 后),挂在解锁段;离线审 lck_rw_unlock 路径")
+            return "SR-UNLOCK-HANG", fails, out
+        if ret_marked and d0 == 5:
+            if 1 <= k <= 7:
+                out.append(f"SR 行6: walk 第 {k} 个已返回,挂在第 {k + 1} 个进入前(仪器缝隙)或 e->next 损坏;审构造器链 next 指针完整性")
+                return "SR-WALK-GAP", fails, out
+            if k == 8:
+                out.append("SR 行7: walk 8 个全返回但 0xC5 未写 4,挂在 walk 返回到 S1 写 4 之间(printf 或返回路径);审 y35a_hfs_register 尾段")
+                return "SR-WALK-TAIL", fails, out
+        if ce == 0 and d0 == 5:
+            out.append("SR 行9 等价证据: 0xD0=5(early 终值)且 0xCE=0,从未进首个 oid:构造器链空/首指针损坏;审构造器执行与链头")
+            return "SR-CHAIN-EMPTY", fails, out
+        out.append("判据矩阵未覆盖组合;禁现场发明解释,补样或修仪器")
+        return "INCONCLUSIVE-UNLISTED", fails, out
+
+    if c5 == 4:
+        out.append("SR 行8: 注册全过,exp40 症状未复现;按 exp40 M1 表 0xC5=4 行处理,禁归因观测本身(R6)")
+
+    # ---- every other 0xC5 (含 c5==4): exp40 adjudication verbatim.
+    # exp40 M0/M6 完整性锁先行,失败原样透传(rc3);仅当 exp40 落
+    # M1-GAP-SEGMENT-A(c5==4 且 c6==0,DESIGN 行8 所指行)时状态映射
+    # REGISTRATION-PASSED——exp41 问题得答:挂点已移出注册段。 ----
+    branch, fails40, out40 = adjudicate_exp40(raw)
+    if c5 == 4 and not fails40 and branch == "M1-GAP-SEGMENT-A":
+        out40 = out40 + [
+            "exp40 等价行=M1-GAP-SEGMENT-A;后续按 exp40 该行下一步(段 A 缝隙补仪器),禁同候选重试",
+        ]
+        return "REGISTRATION-PASSED", fails40, out + out40
+    return branch, fails40, out + out40
+
+
+# prefix -> (instrumentation slot set, reserved set). Exactly five keys
+# (rev6.6 closed-key discipline + G4 exp40 append + exp41 append); any
+# other prefix is refused (rc 1), never heuristically judged. The exp41
+# key goes through the single-point EXP41_KERNEL_PREFIX constant
+# (measured CI native backfill; package receipt confirms, never replaces).
 PAGE_CONTRACTS = {
     "eb1c6a3fe29ec73c": (EXP30_INSTRUMENTATION_SLOTS, DEFAULT_RESERVED),
     "787732273eaf8d99": (EXP30_INSTRUMENTATION_SLOTS, DEFAULT_RESERVED),
     EXP30B_KERNEL_PREFIX: (EXP30B_INSTRUMENTATION_SLOTS, (0xC0,)),
     EXP40_KERNEL_PREFIX: (EXP40_INSTRUMENTATION_SLOTS, (0xC0,)),
+    EXP41_KERNEL_PREFIX: (EXP41_INSTRUMENTATION_SLOTS, (0xC0,)),
 }
 
 # Historical regression prefixes kept on the legacy exp-30 decode path
@@ -836,6 +999,7 @@ def main(argv: list[str] | None = None) -> int:
     # contract), routing the page to the wrong generation's rules.
     exp30b_mode = contract is not None and contract[0] == EXP30B_INSTRUMENTATION_SLOTS
     exp40_mode = contract is not None and contract[0] == EXP40_INSTRUMENTATION_SLOTS
+    exp41_mode = contract is not None and contract[0] == EXP41_INSTRUMENTATION_SLOTS
     reserved = (explicit_reserved if explicit_reserved is not None
                 else (contract[1] if contract is not None else DEFAULT_RESERVED))
 
@@ -915,6 +1079,24 @@ def main(argv: list[str] | None = None) -> int:
             for reason in fails:
                 print("exp30b completeness/self-consistency failure:", reason)
             print("status: INCONCLUSIVE (exp-30b instrumentation missing or inconsistent)")
+            return 3
+        print(f"branch: {branch}")
+        print(f"status: {branch}")
+        return 0
+
+    if exp41_mode:
+        print("== exp41 adjudication ==")
+        branch, fails, lines = adjudicate_exp41(raw)
+        for line in lines:
+            print(line)
+        if reserved_bad:
+            print("status: RESERVED_SLOT_VIOLATION")
+            return 2
+        if fails:
+            for reason in fails:
+                print("exp41 completeness/contradiction failure:", reason)
+            print(f"defect-branch: {branch}")
+            print("status: INCONCLUSIVE (exp-41 instrument defect or contradiction; M0 failure = no second boot shot)")
             return 3
         print(f"branch: {branch}")
         print(f"status: {branch}")

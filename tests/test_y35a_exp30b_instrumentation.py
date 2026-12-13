@@ -255,12 +255,16 @@ class PatchShapeContract(unittest.TestCase):
             "CI must backfill the real prefix before this contract can "
             "pass (explicit red during placeholder period, rev6.6)")
         exp40_key = _exp40_key()
+        exp41_key = getattr(decode_y35a_page, "EXP41_KERNEL_PREFIX", None)
+        self.assertIsNotNone(exp41_key,
+                             "decoder must export EXP41_KERNEL_PREFIX (exp41)")
         self.assertEqual(
             set(contracts),
-            {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix, exp40_key},
-            "PAGE_CONTRACTS must hold exactly the four expected keys "
-            "(three frozen + exp40, G4); arbitrary extra keys must fail "
-            "(rev6.6 closed-key discipline)")
+            {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix, exp40_key,
+             exp41_key},
+            "PAGE_CONTRACTS must hold exactly the five expected keys "
+            "(three frozen + exp40 G4 + exp41 append); arbitrary extra "
+            "keys must fail (rev6.6 closed-key discipline)")
         self.assertIsNotNone(
             getattr(decode_y35a_page, "EXP40_KERNEL_PREFIX", None),
             "decoder must export EXP40_KERNEL_PREFIX (G4)")
@@ -274,8 +278,16 @@ class PatchShapeContract(unittest.TestCase):
         slots40, reserved40 = contracts[exp40_key]
         self.assertEqual(tuple(reserved40), (0xC0,))
         self.assertEqual(set(slots40), set(EXP40_SLOTS))
+        slots41, reserved41 = contracts[exp41_key]
+        self.assertEqual(tuple(reserved41), (0xC0,))
+        self.assertEqual(set(slots41),
+                         set(decode_y35a_page.EXP41_INSTRUMENTATION_SLOTS))
         self.assertNotEqual(exp40_key, prefix,
                             "exp40 prefix must never reuse the 30B value")
+        self.assertNotEqual(exp41_key, prefix,
+                            "exp41 prefix must never reuse the 30B value")
+        self.assertNotEqual(exp41_key, exp40_key,
+                            "exp41 prefix must never reuse the exp40 value")
 
     def test_red_control_mutated_slot_breaks_contract(self):
         text = patch_text()
