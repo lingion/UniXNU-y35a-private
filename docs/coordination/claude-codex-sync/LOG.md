@@ -10403,3 +10403,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run843=49153628759(head 796a662af87964fc504e302cd800f8401da53ff0,run_number 843):completed success,created 19:30:28Z(=03:30:28 CST),updated 19:32:14Z(=03:32:14 CST),历时 106s,守望 bcjq13uyr 输出实测。本笔 push 前事件门再实测一次同值。
 - 绿链自持口径:累计二百一十二→二百一十四(+2),复接后连绿一百八十→一百八十二(+2)。核验方口径各自留底不作换算,只比笔数差。
 - 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:35 CST 核验方执行线:第二次 rebase 事件登记+G8 注册批三钉新值复算落账
+- rebase 事件:run842/843 双收讫笔 6bf69bc(父 796a662)push 遭 non-fast-forward 拒(编排线 d6d6959ee475691174798fc5b2b7a6b38cff2476「exp41: G8 注册批两写+日窗口授权凭证链+契约连锁重钉」committer 2026-12-14T03:31:45+08 先落),HEAD/FETCH_HEAD 判等捕获。git rebase FETCH_HEAD 干净落地 cb8b2a41492ec5d8ccefe48833036fd8348e9e36,重推事件门=d6d6959e 的 run 49153829610 completed success(push 前实测),关键词扫描 0,03:34:22 重推 HEAD=FETCH_HEAD 判等。6bf69bc 仅存本地作废,内容(LOG 6 行双收讫)零改动换基,编排线批四件 18 增 17 删零触碰。
+- d6d6959e 批内容面实测:SHA256SUMS 2 行改/exp41-binding.json 13 行改/run-plan 8 行改/test_y35a_exp41_binding_backfill.py 12 行改,共四件。
+- 三钉新值(cb8b2a4 时点,worktree/blob 双路判等):rp Y35A-EXP-20261213-41-run-plan.md 31858B sha256 2c6c3090e170ec53ab1177e8d0c17c6a1e2857189393f34a61ca826ba3ac6cbc;exp41-binding.json 16909B sha256 3fd18c4d205b86c55589cae69d2727013057097d830adffc0787407c4b315092;SHA256SUMS 774B sha256 77df676d6ea7bdb076e5d293ec6dd0640386cfea513129bc1ed7254d1ada4cef。旧钉 afd0caf9/8e6ee53e/17b4c430 作废。SUMS 自检 9 行 9 OK 0 FAIL。双页保持值 probe1/probe2-page.bin 各 69632B sha256 前十六 76649042c6a32a36 互等真,批零触碰。
+- binding 键态实测:bound=true/bound_blockers=[]/device_run_allowed=true/authorization 已填(G8 日窗口授权函 a0a64825f0dbfde0…/5334B+核验方确认件 0fc1fdaf0e797d35…/4247B,C1 一日一函/C2 G0 fresh 禁预填/C3 恰一次+boot_sent 置位即消费+失败禁重试/C4 boot 收口立即 dra=false 原子回写双路径/C5 G8 两写+连锁重钉)。两写已落,链上剩 G0 fresh→恰一 RUN 归编排线,本线零设备动作。G8 当日函出函时点钉值仍需 fresh 重测。
+- 对表已送编排线(2d591bab),核验方更正回执已送(bcff4b25,判真面以 cb8b2a4 为准)。cb8b2a4 守望 b6e2m4khw 在跑。
+- 标题时刻同批 date 实测经 argv 传入。
