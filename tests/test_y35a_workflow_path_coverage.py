@@ -212,6 +212,24 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "evidence/tools/usb_watch.py",
         ".github/workflows/unixnu-validation.yml",
     ),
+    # exp41 condition-3 atomic fail-safe dra writeback contract: reads the
+    # hardened entries, the repinned binding and EV41 SHA256SUMS, the
+    # exp40 frozen baseline page, both sibling bindings (committed count
+    # pair over three generations), the in-repo tool copies and the
+    # validation focused list (HEAD-blob count pair). Full path literals
+    # are anchored in the contract docstring.
+    "tests/test_y35a_exp41_dra_writeback.py": (
+        "evidence/device-runs/Y35A-EXP-20261213-41/exp41_boot.py",
+        "evidence/device-runs/Y35A-EXP-20261213-41/exp41_capture.py",
+        "evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json",
+        "evidence/device-runs/Y35A-EXP-20261213-41/SHA256SUMS",
+        "evidence/device-runs/Y35A-EXP-20261212-40/exp40-binding.json",
+        "evidence/device-runs/Y35A-EXP-20261212-40/captures/candidate-page.bin",
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json",
+        "evidence/tools/fb2.py",
+        "evidence/tools/usb_watch.py",
+        ".github/workflows/unixnu-validation.yml",
+    ),
     "tests/test_y35a_exp41_binding_backfill.py": (
         "evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json",
         "evidence/device-runs/Y35A-EXP-20261213-41/DESIGN.md",

@@ -52,8 +52,24 @@ def verify_bound(b):
         raise SystemExit("binding experiment_id %r != %r" % (b["experiment_id"], EXP))
     if b.get("bound") is not True:
         raise SystemExit("binding not BOUND (CI evidence missing); refusing to run")
-    if b.get("device_run_allowed") is not True:
-        raise SystemExit("device_run_allowed not lifted; refusing to run")
+    # condition-3 batch (58622 READY condition three): boot's
+    # exactly-once close writes device_run_allowed=false back
+    # atomically; capture must assert the POST-writeback state, never
+    # the pre-boot lifted state. Accept: bound true + dra false +
+    # this run's boot_consumed record (ruling order 2 key shape:
+    # run_id/wall/boot_sent/result; result is recorded honestly, NOT
+    # an admission precondition). Reject: dra still true (writeback
+    # missing, double-boot window) or no boot_consumed record
+    # (capture before boot).
+    if b.get("device_run_allowed") is not False:
+        raise SystemExit(
+            "device_run_allowed not written back to false (writeback missing "
+            "or double-boot window); refusing to run")
+    consumed = b.get("boot_consumed")
+    if not isinstance(consumed, dict) or consumed.get("run_id") != EXP:
+        raise SystemExit(
+            "boot_consumed record absent or foreign (boot must precede "
+            "capture in this run); refusing to run")
     if b.get("authorization") is None:
         raise SystemExit("authorization not registered; refusing to run")
 
@@ -280,6 +296,16 @@ def main():
         raise SystemExit(
             "boot ledger does not record this lock generation as ended=PENDING "
             "(stale or replaced lock); refusing")
+    # ruling order 4 (five-correction 67.180): the boot_consumed record
+    # must belong to THIS lock generation, not merely this experiment.
+    # lock_started is the same-source started= token boot parsed from
+    # its own lock_text; a stale same-EXP record from an earlier boot
+    # generation refuses here before any device access.
+    consumed = b.get("boot_consumed") or {}
+    if consumed.get("lock_started") != fields.get("started"):
+        raise SystemExit(
+            "boot_consumed generation does not match this lock generation "
+            "(stale or foreign boot record); refusing to run")
     sys.path.insert(0, str(TOOLS))
     sys.modules.pop("fb2", None)
     import fb2

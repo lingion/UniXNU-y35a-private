@@ -166,4 +166,6 @@ jobs:
             tests/test_y35a_root_selection_contract.py \
             tests/test_y35a_sd_root_fallback_contract.py \
             tests/test_y35a_tf_emmc_root_fallback_patch.py \
-            tests/test_y35a_linked_gate_exp41_normalize.py
+            tests/test_y35a_linked_gate_exp41_normalize.py \
+            tests/test_y35a_exp41_dra_writeback.py \
+            tests/test_y35a_exp41_probe_evidence.py

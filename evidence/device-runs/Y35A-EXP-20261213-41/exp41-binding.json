@@ -71,13 +71,13 @@
   "entry_scripts": {
     "exp41_boot.py": {
       "path": "evidence/device-runs/Y35A-EXP-20261213-41/exp41_boot.py",
-      "sha256": "7e9cc2e1f8281f2786effe40e031f4163d75409f751373f643f07a0f38401cfc",
-      "status": "draft-derived 2026-12-13 21:09 CST: copy-and-reanchor from exp40 template pins 10e7799c/620c88c9(全部锁加固批+dra/NUL/OKAY/AUTH_GATE 四闸继承);单变量重锚=Identity 三 sha+prefix+EXP/binding/transcript 路径+baseline 白名单草案单条目(exp40 页);retry/锁协议/恰一次/G0 常量零改动;py_compile 过;离线草案,bound=false 拒跑"
+      "sha256": "93b8b114e4ee39a88f5dbcdc303a7d36d9357bc16b88754f6f420e1c2a33dea4",
+      "status": "draft-derived 2026-12-13 21:09 CST: copy-and-reanchor from exp40 template pins 10e7799c/620c88c9(全部锁加固批+dra/NUL/OKAY/AUTH_GATE 四闸继承);单变量重锚=Identity 三 sha+prefix+EXP/binding/transcript 路径+baseline 白名单草案单条目(exp40 页);retry/锁协议/恰一次/G0 常量零改动;py_compile 过;离线草案,bound=false 拒跑;condition-3 加固批(2026-12-14 00:45 CST 离线沙盒): 双 post-boot 路径原子回写 dra=false+boot_consumed(temp+fsync+os.replace), 回写自失败 fail-closed 非零退出+writeback-failure.txt+旧 binding 原子完整, pre-boot abort 不回写;五修正令 67.180 同笔(2026-12-14 01:10 CST): 令2 boot_consumed 键形 run_id/wall/boot_sent 恒 true/result 三态 OKAY|FAIL|UNKNOWN, 令4 增 lock_started 代际键, 令1 post-boot 异常路径回写失败记日志+证据件后 bare re-raise 原异常(SystemExit from exc 仅存成功收口路径)"
     },
     "exp41_capture.py": {
       "path": "evidence/device-runs/Y35A-EXP-20261213-41/exp41_capture.py",
-      "sha256": "209d5ec4257299522b2ff537806296531c0baacb4931163f0432142ade49d65b",
-      "status": "draft-derived 2026-12-13 21:11 CST: copy-and-reanchor from exp40 template pins;retry block 与 exp40 母本逐字节判等(含 PREFIX_GATE/OKAY_GATE 两注册 hunk 原样继承);prefix 判据经 binding kernel_prefix 运行时读,脚本体零硬编码;py_compile 过;离线草案,bound=false 拒跑"
+      "sha256": "9a21c265ea8e0e3bc2df1e8ec63415d7edd1da6c32b9d38952ff260791a6892a",
+      "status": "draft-derived 2026-12-13 21:11 CST: copy-and-reanchor from exp40 template pins;retry block 与 exp40 母本逐字节判等(含 PREFIX_GATE/OKAY_GATE 两注册 hunk 原样继承);prefix 判据经 binding kernel_prefix 运行时读,脚本体零硬编码;py_compile 过;离线草案,bound=false 拒跑;condition-3 加固批(2026-12-14 00:45 CST 离线沙盒): verify_bound 准入翻为回写后状态断言(bound true+dra false+本 run boot_consumed 记录), authorization 门保留在后;五修正令同笔: 令2 键形判 run_id 且 result 非准入前置, 令4 main 增 boot_consumed.lock_started==当前锁 started 代际闸(陈旧同 EXP 记录拒)"
     },
     "template_pins": {
       "exp40_boot.py": "10e7799c46c651a25919e22afa0a088794715028b9702676c80e205f9dcbad72",
@@ -131,7 +131,7 @@
     "test": "tests/test_y35a_exp41_gates.py",
     "test_sha256": "976c79df621d4bc4ef02b144df85877c5f5a6b333b88cee1a8a6b0d3f582580b",
     "test_status": "landed 2026-12-13: exp41 判读门契约(DESIGN 预注册判读表逐行锁),validation focused 清单在册",
-    "validation_pytest_manifest_files": 60
+    "validation_pytest_manifest_files": 62
   },
   "probe_pages": {
     "expected_tsv_sha256": "a6d1eeda6c430914c2f1076c558996d11396a0e5a743ff7498a44a90e3af4c56",
@@ -145,12 +145,12 @@
   },
   "probe_pages_status": "landed 2026-12-13: gen --prefix 468a4f48f01ea4e2 出 31 页,SHA256SUMS 31/31 OK,expected.tsv 全 final 零 pending",
   "run_plan": "evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md",
-  "run_plan_status": "LANDED-BOUND evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=6bc28d62e2fca5f35e2198eaa52d518e738457c24e09122409a621ea988702fe;BOUND,device_run_allowed=false/authorization=null(G8 当日函未出,P5);G6 三方 READY 收讫(2026-12-13 23:53 CST),恰三键 diff+互锁重钉已执行;P1/P2/P3/P4/P6/P8 已闭,P5 待上机前当日函;恰一次 boot 合同不变,boot 收口立即回写 dra=false)",
+  "run_plan_status": "LANDED-BOUND evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=f9a543b41fb13ccd19b606422eadd53d01caee955cf3c7c265c98438299b3dee;BOUND,device_run_allowed=false/authorization=null(G8 当日函未出,P5);G6 三方 READY 收讫(2026-12-13 23:53 CST),恰三键 diff+互锁重钉已执行;P1/P2/P3/P4/P6/P8 已闭,P5 待上机前当日函;恰一次 boot 合同不变,boot 收口立即回写 dra=false)",
   "pin_rebackfill_history": [],
   "notes": {
     "derivation": "2026-12-13 21:1x CST P1 程序派生批:照 exp40 binding 键结构,真值全部来自 HEAD git blob 实算+包实物 fresh shasum+gh api artifact 记录(native 49086810539/package 49089541462 双 success 同 head 02b9340);P2 链比对闭(order 0..39 零失配+build 全等+drivers 十二关键键 EQ);P6 实物审计闭(QCDT/firmware/toolchain byte-equal+adt random-seed 64B+ramdisk 15 块三源归位+rootfs payload byte-equal);driver pin 口径差(DESIGN 文字 48965785414 对 manifest 实际引用重建 run 49085193084,二进制判等前提下单变量不破)已落 DESIGN 勘误注 4(2026-12-13 21:55 CST 回填批,文末追加,判读表区零触碰)",
-    "count_pair": "本批 focused 清单 59->60(+tests/test_y35a_linked_gate_exp41_normalize.py),exp30b/exp40/exp41 三侧 binding count 同值 60,成对笔同 commit",
-    "pending": "P5 G8 当日函/P7 三方 READY;P4 已闭(2026-12-13 22:08 CST 双次只读 staging 探针,判等 exp40 页 76649042,白名单终值单条目,证据 captures/ 五件落库);升 BOUND 前本件保持 DRAFT/UNBOUND",
+    "count_pair": "本批 focused 清单 60->62(+tests/test_y35a_exp41_dra_writeback.py +tests/test_y35a_exp41_probe_evidence.py),exp30b/exp40/exp41 三侧 binding count 同值 62,成对笔同 commit",
+    "pending": "P5 G8 当日函(上机前须当日函+候选队列登记,一日一函,上限 100);P7 三方 READY 已闭(2026-12-13 23:53 CST G6 翻转批 78a21d2 落库);P4 已闭(2026-12-13 22:08 CST 双次只读 staging 探针,判等 exp40 页 76649042,白名单终值单条目,证据 captures/ 五件落库);本件已 BOUND(G6),dra 翻 true 与 authorization 登记归 G8 注册批",
     "bound": "G6 翻转登记(2026-12-13 23:53 CST 落库):三方 READY 齐——编排 /Volumes/Mobile/unixnu-evidence-ledger/signoffs/FINAL-signoff-exp41-g6-20261213-2230.md sha256 f3a5c839775c5f3639db13df6ae7080ccc43f695c3f442042801eea6eb2fbda9/3771 B;核验 /Volumes/Mobile/unixnu-evidence-ledger/signoffs/READY-58622-exp41-g6-20261213-2252.md sha256 0a9ffe5f2dee8755eaac922ff6880a5ddd94c695f6987ca628bb9dd7c40d3694/6651 B;审计 /Volumes/Mobile/unixnu-evidence-ledger/signoffs/audit-ready-exp41-g6-20261213.md sha256 f1f11ac195c22d7c9b773f79f00b75d291df19d70be0be405bf568f1334f02c6/3537 B;恰三键 diff(bound/bound_blockers/notes.bound,照 exp40/30B 先例)+run_plan_status 互锁重钉键共四叶键;bound stays true after the exactly-once boot(step 4 writes back device_run_allowed=false only);device_run_allowed 保持 false,authorization 保持 null(dra 翻 true 与授权登记归 G8 注册批,门禁不放松);P4 已闭(2026-12-13 22:08 CST 双次只读探针,白名单终值单条目 76649042)"
   }
 }

@@ -504,9 +504,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "6bc28d62e2fca5f35e2198eaa52d518e738457c24e09122409a621ea988702fe")
+    "f9a543b41fb13ccd19b606422eadd53d01caee955cf3c7c265c98438299b3dee")
 BINDING_SHA256_PIN = (
-    "0efcc129634a0f812d8bacd227187f630b8317f5d7cb4e81f8ed9fc53d29fa8f")
+    "9cb854c40249abd701a957b33ff544b6b4ef508405d0ae2952f209a6f774ce2c")
 # 候选第二层(exp41 reanchor):probe_gate 判读门契约文件外层整文件 sha 钉
 # (exp40 disasm_pins S5 同款)。binding probe_gate.test_sha256 同值;
 # 任何未来协调改动必须显式重钉、留 diff 痕;只随注册批更新。
@@ -515,7 +515,7 @@ PROBE_GATE_FILE_SHA256_PIN = (
 
 # notes.count_pair 全字符串 oracle(自 binding 实读钉定,整删/改一字均 RED)
 COUNT_PAIR_NOTE = (
-    '本批 focused 清单 59->60(+tests/test_y35a_linked_gate_exp41_normalize.py),exp30b/exp40/exp41 三侧 binding count 同值 60,成对笔同 commit')
+    '本批 focused 清单 60->62(+tests/test_y35a_exp41_dra_writeback.py +tests/test_y35a_exp41_probe_evidence.py),exp30b/exp40/exp41 三侧 binding count 同值 62,成对笔同 commit')
 
 # blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED。
 # P4 收尾批(2026-12-13 22:08 CST)收 P4 条目:双次只读探针判等 exp40 页。
@@ -523,7 +523,7 @@ BLOCKERS_PIN = []
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=6bc28d62e2fca5f35e2198eaa52d518e738457c24e09122409a621ea988702fe;BOUND,device_run_allowed=false/authorization=null(G8 当日函未出,P5);G6 三方 READY 收讫(2026-12-13 23:53 CST),恰三键 diff+互锁重钉已执行;P1/P2/P3/P4/P6/P8 已闭,P5 待上机前当日函;恰一次 boot 合同不变,boot 收口立即回写 dra=false)')
+    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=f9a543b41fb13ccd19b606422eadd53d01caee955cf3c7c265c98438299b3dee;BOUND,device_run_allowed=false/authorization=null(G8 当日函未出,P5);G6 三方 READY 收讫(2026-12-13 23:53 CST),恰三键 diff+互锁重钉已执行;P1/P2/P3/P4/P6/P8 已闭,P5 待上机前当日函;恰一次 boot 合同不变,boot 收口立即回写 dra=false)')
 
 # 授权口径钉定:UNBOUND 现态 authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (
@@ -541,7 +541,7 @@ RUN_PLAN_FAIL_LINE_PIN = (  # 行 60
 RUN_PLAN_TWO_GATE_LINE_PIN = (  # 行 105
     '4. 本草案不单独构成设备授权;升 BOUND 与上机授权分离(G6/G8 两闸)。')
 RUN_PLAN_DRA_WRITEBACK_PIN = (  # 行 137
-    '4. boot 收口立即回写 device_run_allowed=false(authorization 记录保留);decode rc=0 后按判读表评估;失败/INCONCLUSIVE 进 ADJUDICATION/LEARN。')
+    '4. boot 收口立即回写 device_run_allowed=false(authorization 记录保留;原子落盘=临时文件+fsync+os.replace,成功收口与 post-boot 异常两路径均回写,boot_consumed 记录 run_id/wall/boot_sent 恒 true/result 三态 OKAY|FAIL|UNKNOWN+lock_started 锁代际键,post-boot 异常路回写失败落 writeback-failure.txt 后原异常裸传播,成功收口路回写失败 fail-closed 非零退出,capture 准入=回写后状态+锁代际一致,result 非准入前置,条件三加固批五修正令 67.180 契约锁);decode rc=0 后按判读表评估;失败/INCONCLUSIVE 进 ADJUDICATION/LEARN。')
 G6_FLIP_WHITELIST_PIN = '恰三键 diff(bound/bound_blockers/notes.bound,照 exp40/30B 先例)'
 
 
@@ -550,10 +550,10 @@ def test_count_pair_note_oracle():
     note = b["notes"].get("count_pair")
     assert note == COUNT_PAIR_NOTE, (
         "notes.count_pair 与钉定全文不判等:成对笔登记被整删或改写")
-    for fact in ("59->60", "exp41_normalize"):
+    for fact in ("60->62", "exp41_dra_writeback", "exp41_probe_evidence"):
         assert fact in note, ("count_pair 成对笔关键事实缺失: " + fact)
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 60, (
-        "probe_gate.validation_pytest_manifest_files 偏离 60:与成对笔登记值失配")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 62, (
+        "probe_gate.validation_pytest_manifest_files 偏离 62:与成对笔登记值失配")
 
 
 def test_main_binding_carries_no_runtime_qualified_key():
@@ -705,9 +705,9 @@ def test_run_plan_dra_discipline_verbatim():
 #   段3 :105     G6/G8 两闸分离行(恰一行)
 RUN_PLAN_CONTROL_SEGMENTS = (
     ("控制变量冻结+偏差处置", 37, 51,
-     '8af85f4e9acd61f54decc22163b9ef7416bc9825e50cf1ff8a0e90d1dbbce78b'),
+     'dffe0f76a721e9ab59198b37ac12ffa04fb520483cc8d7d1d02d22adc130d5b2'),
     ("Device operations+Forbidden", 131, 147,
-     '46830cfb37764c76e2fde9bc98e2cd6763a77efe7caabe83464dac9389df097c'),
+     '467c45f0ca8fc1e242524370f57b69e5dff4222b7546a63ef5469ca038bc5112'),
     ("G6/G8 两闸分离行", 105, 105,
      '5a4fa96c6da7b215a4895a1a54b2d816cc26ee06364bc3f37c4802f0917a44bb'),
 )

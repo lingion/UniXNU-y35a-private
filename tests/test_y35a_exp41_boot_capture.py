@@ -79,10 +79,10 @@ MOTHER_CAPTURE_SHA = ("620c88c9aa9fca5974590e255e7266d463901511"
 # exp41 verified entry identities (judgment anchors, fresh measured
 # 2026-12-13 21:09/21:11 CST from the reanchored drafts; zero new hunks
 # over the exp40 mother, all four gate hunks inherited)
-DRAFT_BOOT_SHA = ("7e9cc2e1f8281f2786effe40e031f4163d75409f"
-                  "751373f643f07a0f38401cfc")
-DRAFT_CAPTURE_SHA = ("209d5ec4257299522b2ff537806296531c0baacb"
-                     "4931163f0432142ade49d65b")
+DRAFT_BOOT_SHA = ("93b8b114e4ee39a88f5dbcdc303a7d36d9357bc1"
+                  "6b88754f6f420e1c2a33dea4")
+DRAFT_CAPTURE_SHA = ("9a21c265ea8e0e3bc2df1e8ec63415d7edd1da6c"
+                     "32b9d38952ff260791a6892a")
 PREFIX41 = "468a4f48f01ea4e2"
 FORBIDDEN_PREFIX = "6e4dc340cd2e8f48"  # exp40 value, forbidden-registration use only
 FB2_SHA = "f7aa30e969cd32eefbc14e071a46643155134a8cb6928a422e597ff485a0c16d"
@@ -100,6 +100,29 @@ def _load(path, name):
 
 def _binding():
     return json.loads((EV41 / "exp41-binding.json").read_text(encoding="utf-8"))
+
+
+def _post_writeback(b):
+    """condition-3 batch (58622 READY condition three): capture's admission
+    gate asserts the POST-writeback state, not the pre-boot lifted state.
+    boot's exactly-once close writes dra=false + boot_consumed atomically,
+    so every capture-side positive control must construct that state.
+    boot-side controls keep the lifted state (dra=true) unchanged.
+    """
+    b = dict(b)
+    b["bound"] = True
+    b["device_run_allowed"] = False
+    b["authorization"] = "G8-window-ref"
+    b["boot_consumed"] = {
+        "run_id": "Y35A-EXP-20261213-41",
+        "wall": "2026-12-13T15:00:00Z",
+        "boot_sent": True,
+        "result": "OKAY",
+        # ruling order 4: generation token matches the fixtures' lock
+        # started= value (2026-12-12T02:00:00Z in _capture_lock_env)
+        "lock_started": "2026-12-12T02:00:00Z",
+    }
+    return b
 
 
 # ---------------------------------------------------------------------------
@@ -570,15 +593,10 @@ def test_capture_has_same_bound_gate_as_boot():
     b0["bound"] = False  # explicit refusal control, independent of live state
     with pytest.raises(SystemExit, match="not BOUND"):
         mod.verify_bound(b0)
-    b2 = dict(b)
-    b2["bound"] = True
-    b2["device_run_allowed"] = True
-    b2["authorization"] = "G8-window-ref"
-    mod.verify_bound(b2)  # positive control
-    b3 = dict(b)
-    b3["bound"] = True
-    b3["device_run_allowed"] = True
-    b3["authorization"] = "G8-window-ref"
+    # condition-3 batch: capture's positive control is the POST-writeback
+    # state (dra=false + this run's boot_consumed), not the lifted state
+    mod.verify_bound(_post_writeback(b))  # positive control
+    b3 = _post_writeback(b)
     b3["experiment_id"] = "Y35A-EXP-OTHER"
     with pytest.raises(SystemExit, match="experiment_id"):
         mod.verify_bound(b3)
@@ -725,10 +743,7 @@ def test_capture_main_bound_false_refuses_before_device_access(tmp_path):
 
 def test_capture_main_missing_lock_refuses_before_device_access(tmp_path):
     mod = _load(CAPTURE, "exp41_capture_main_nolock")
-    b = dict(_binding())
-    b["bound"] = True
-    b["device_run_allowed"] = True
-    b["authorization"] = "G8-window-ref"
+    b = _post_writeback(_binding())
     rec = _sandbox(tmp_path, mod, b)
     mod.open_with_retry = lambda fb2, timeout_s=180: fb2.open_dev()
     assert not (tmp_path / ".device.lock").exists()
@@ -739,10 +754,7 @@ def test_capture_main_missing_lock_refuses_before_device_access(tmp_path):
 
 def test_capture_main_with_lock_reaches_device_step(tmp_path):
     mod = _load(CAPTURE, "exp41_capture_main_lockok")
-    b = dict(_binding())
-    b["bound"] = True
-    b["device_run_allowed"] = True
-    b["authorization"] = "G8-window-ref"
+    b = _post_writeback(_binding())
     rec = _sandbox(tmp_path, mod, b)
     # real boot lock format + PENDING ledger: the admission gate checks
     # run==EXP and the boot trace, a bare run=test line is not a valid lock
@@ -916,10 +928,6 @@ def _capture_page_env(tmp_path, mod, page_prefix, tag="OKAY", size=69632):
     sys.modules["fb2"] and import from TOOLS, so a sys.modules-injected
     fake would be discarded and the real fb2 imported instead.
     """
-    b = dict(_binding())
-    b["bound"] = True
-    b["device_run_allowed"] = True
-    b["authorization"] = "G8-window-ref"
     rec, lock_text = _capture_lock_env(tmp_path, mod)
     # four-gap batch: tag/size parameterized (defaults = the original
     # OKAY full-size page); a short page carries no prefix slot at all
@@ -1195,10 +1203,7 @@ def test_boot_pre_boot_abort_keeps_foreign_lock(tmp_path, monkeypatch):
 
 def test_capture_foreign_generation_lock_survives(tmp_path):
     mod = _load(CAPTURE, "exp41_capture_foreigngen")
-    b = dict(_binding())
-    b["bound"] = True
-    b["device_run_allowed"] = True
-    b["authorization"] = "G8-window-ref"
+    b = _post_writeback(_binding())
     _sandbox(tmp_path, mod, b)
     lock = tmp_path / ".device.lock"
     lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
@@ -1222,10 +1227,7 @@ def test_capture_foreign_generation_lock_survives(tmp_path):
 
 def test_capture_own_generation_lock_removed(tmp_path):
     mod = _load(CAPTURE, "exp41_capture_owngen")
-    b = dict(_binding())
-    b["bound"] = True
-    b["device_run_allowed"] = True
-    b["authorization"] = "G8-window-ref"
+    b = _post_writeback(_binding())
     _sandbox(tmp_path, mod, b)
     lock = tmp_path / ".device.lock"
     lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
@@ -1305,11 +1307,10 @@ def _capture_lock_env(tmp_path, mod, lock_text=None):
     The boot lock format is run=EXP + started + host + pid, and boot writes
     EV/device-lock.txt = lock_text + ended=PENDING. This fixture recreates
     that pair so capture's admission gate has a legitimate positive control.
+    condition-3 batch: the binding is in the POST-writeback state (boot's
+    exactly-once close already ran), which is what capture now requires.
     """
-    b = dict(_binding())
-    b["bound"] = True
-    b["device_run_allowed"] = True
-    b["authorization"] = "G8-window-ref"
+    b = _post_writeback(_binding())
     rec = _sandbox(tmp_path, mod, b)
     if lock_text is None:
         lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
@@ -2088,6 +2089,14 @@ def test_capture_release_initial_pending_window_real_boot_survives(tmp_path, mon
         if (not fired["done"] and self == ledger_path
                 and data.startswith(lock_text) and "ended=2" in data):
             fired["done"] = True
+            # condition-3 batch: the shared binding is in the capture
+            # POST-writeback state (admission already passed); the new
+            # boot generation lifts dra inside this window, before the
+            # worker starts, so the real boot passes its own pre-boot gate
+            lifted = json.loads((tmp_path / "binding.json").read_text())
+            lifted["device_run_allowed"] = True
+            lifted.pop("boot_consumed", None)
+            real_write(tmp_path / "binding.json", json.dumps(lifted))
             t = threading.Thread(target=boot_worker, daemon=True)
             worker["t"] = t
             t.start()
@@ -3218,11 +3227,18 @@ NUL_GATE_HUNK = (
 
 
 def test_dra_gate_registered_once_per_entry():
-    for path in (BOOT, CAPTURE):
-        text = path.read_text(encoding="utf-8")
-        assert text.count(DRA_GATE_HUNK) == 1, path
-        assert text.index(DRA_GATE_HUNK) > text.index("binding not BOUND"), \
-            "the bound gate must precede the device_run_allowed gate"
+    # condition-3 batch: the lifted-state gate survives in boot only;
+    # capture retired it for the POST-writeback state assertion (its hunk
+    # registration is locked in test_y35a_exp41_dra_writeback.py).
+    text = BOOT.read_text(encoding="utf-8")
+    assert text.count(DRA_GATE_HUNK) == 1, BOOT
+    assert text.index(DRA_GATE_HUNK) > text.index("binding not BOUND"), \
+        "the bound gate must precede the device_run_allowed gate"
+    ctext = CAPTURE.read_text(encoding="utf-8")
+    assert ctext.count(DRA_GATE_HUNK) == 0, \
+        "capture must not carry the pre-boot lifted-state gate anymore"
+    assert 'if b.get("device_run_allowed") is not False:' in ctext, \
+        "capture must assert the post-writeback state"
 
 
 def test_nul_gate_registered_once_in_boot():
@@ -3232,13 +3248,13 @@ def test_nul_gate_registered_once_in_boot():
         "boot_args_expected_bytes must be a string")
 
 
-@pytest.mark.parametrize("path", [BOOT, CAPTURE], ids=["boot", "capture"])
 @pytest.mark.parametrize("leg", ["r1_false", "r2_absent"])
-def test_dra_gate_refuses_bound_true(path, leg):
-    # R1: BOUND but the run authorization was never lifted; R2: the key is
-    # absent entirely (get returns None). Both must refuse before any
-    # device access; before the fix verify_bound accepted both (RED legs).
-    mod = _load(path, "exp41_dra_" + leg)
+def test_dra_gate_refuses_bound_true(leg):
+    # boot-side only (condition-3 batch: capture's post-state refusal legs
+    # live in test_y35a_exp41_dra_writeback.py). R1: BOUND but the run
+    # authorization was never lifted; R2: the key is absent entirely (get
+    # returns None). Both must refuse before any device access.
+    mod = _load(BOOT, "exp41_dra_" + leg)
     b = dict(_binding())
     b["bound"] = True
     if leg == "r1_false":
@@ -3587,10 +3603,13 @@ AUTH_GATE_HUNK = (
 
 
 def test_auth_gate_registered_once_per_entry():
-    for path in (BOOT, CAPTURE):
+    # condition-3 batch: boot's ordering anchor stays the lifted-state
+    # gate; capture's anchor is its post-writeback state assertion.
+    for path, anchor in ((BOOT, "device_run_allowed not lifted"),
+                         (CAPTURE, "device_run_allowed not written back to false")):
         text = path.read_text(encoding="utf-8")
         assert text.count(AUTH_GATE_HUNK) == 1, path
-        assert text.index(AUTH_GATE_HUNK) > text.index("device_run_allowed not lifted"), \
+        assert text.index(AUTH_GATE_HUNK) > text.index(anchor), \
             "the dra gate must precede the authorization gate"
 
 
@@ -3598,9 +3617,14 @@ def test_auth_gate_registered_once_per_entry():
 @pytest.mark.parametrize("leg", ["r1_null", "r2_absent"])
 def test_auth_gate_refuses_pseudo_authorization(path, leg):
     mod = _load(path, "exp41_auth_" + leg)
-    b = dict(_binding())
-    b["bound"] = True
-    b["device_run_allowed"] = True
+    if path == CAPTURE:
+        # condition-3 batch: capture reaches the authorization gate only
+        # in the post-writeback state
+        b = _post_writeback(_binding())
+    else:
+        b = dict(_binding())
+        b["bound"] = True
+        b["device_run_allowed"] = True
     if leg == "r1_null":
         b["authorization"] = None
     else:
@@ -3612,8 +3636,13 @@ def test_auth_gate_refuses_pseudo_authorization(path, leg):
 @pytest.mark.parametrize("path", [BOOT, CAPTURE], ids=["boot", "capture"])
 def test_auth_gate_accepts_registered_window(path):
     mod = _load(path, "exp41_auth_window")
-    b = dict(_binding())
-    b["bound"] = True
-    b["device_run_allowed"] = True
-    b["authorization"] = "G8-window-ref"
+    if path == CAPTURE:
+        # condition-3 batch: capture's legal window is the POST-writeback
+        # state with the authorization record preserved
+        b = _post_writeback(_binding())
+    else:
+        b = dict(_binding())
+        b["bound"] = True
+        b["device_run_allowed"] = True
+        b["authorization"] = "G8-window-ref"
     mod.verify_bound(b)  # positive control: legal G8 window passes

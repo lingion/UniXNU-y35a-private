@@ -281,6 +281,76 @@ def _restore_foreign_quarantine(lock, quarantine, ledger, where, emit,
             _safe_close(lfd)
 
 
+def _writeback_dra_false(binding_path, run_id, emit, result,
+                         lock_started, fail_closed=True):
+    # condition-3 batch (58622 READY condition three, run-plan :137;
+    # five-correction ruling 67.180 orders 1/2/4): atomic fail-safe dra
+    # writeback. Read the full binding json, change exactly two keys
+    # (device_run_allowed=false + boot_consumed record; authorization
+    # and every other key stay untouched), land the new bytes through a
+    # same-directory temp file + fsync + os.replace so the old binding
+    # is never half-written. boot_consumed key shape per ruling order 2:
+    # run_id/wall/boot_sent(always true, the record only lands after the
+    # send)/result tri-state OKAY|FAIL|UNKNOWN, plus lock_started (order
+    # 4 generation token, same-source started= value from lock_text).
+    # A fault anywhere in read/write/replace: writeback-failure.txt
+    # evidence (exception repr + wall + run) and a fail-closed log line
+    # on BOTH paths; on the success-close path (fail_closed=True) a
+    # nonzero SystemExit chained from the fault; on the post-boot
+    # exception path (fail_closed=False, order 1) return False so the
+    # caller bare re-raises the ORIGINAL exception (type preserved).
+    # The old binding stays byte-intact by replace atomicity. Temp
+    # cleanup failure only logs, never changes the outcome.
+    path = pathlib.Path(binding_path)
+    tmp = None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["device_run_allowed"] = False
+        data["boot_consumed"] = {
+            "run_id": run_id,
+            "wall": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "boot_sent": True,
+            "result": result,
+            "lock_started": lock_started,
+        }
+        tmp = path.with_name(path.name + ".writeback-%d-%s.tmp" % (
+            os.getpid(), os.urandom(4).hex()))
+        try:
+            with open(str(tmp), "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+                f.write("\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(str(tmp), str(path))
+        finally:
+            try:
+                os.remove(str(tmp))
+            except FileNotFoundError:
+                pass
+            except Exception as cleanup_exc:
+                log("writeback temp cleanup failed: %r" % (cleanup_exc,))
+        emit("dra writeback landed: device_run_allowed=false, "
+             "boot_consumed run_id=%s result=%s" % (run_id, result))
+        return True
+    except Exception as exc:
+        wall = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        evidence = EV / "writeback-failure.txt"
+        try:
+            evidence.write_text(
+                "run=%s\nwall=%s\nresult=%r\nerror=%r\n"
+                % (run_id, wall, result, exc), encoding="utf-8")
+        except Exception as ev_exc:
+            log("writeback-failure.txt evidence write failed: %r" % (ev_exc,))
+        emit("dra writeback FAILED (%r); fail-closed: "
+             "old binding left intact, evidence at %s" % (exc, evidence))
+        if not fail_closed:
+            # ruling order 1: post-boot exception path -- evidence and
+            # log landed; the caller bare re-raises the original fault
+            return False
+        raise SystemExit(
+            "dra writeback failed; fail-closed, see writeback-failure.txt") from exc
+
+
 def main():
     b = json.loads(BINDING.read_text())
     verify_bound(b)
@@ -355,6 +425,11 @@ def main():
         EXP, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         os.uname().nodename, os.getpid(),
     )
+    # ruling order 4: generation token for boot_consumed, parsed from
+    # the same lock_text the lock file carries (same-source identity)
+    lock_started = dict(line.split("=", 1)
+                        for line in lock_text.splitlines()
+                        if "=" in line)["started"]
     # atomic creation (storage audit P1-2): exists()+write_text left a race
     # window where two runners could both pass the check; O_CREAT|O_EXCL
     # makes the check-and-create one syscall.
@@ -497,6 +572,8 @@ def main():
     out("lock created %s" % lock)
 
     boot_sent = False
+    writeback_attempted = False
+    boot_result = "UNKNOWN"
     try:
         d = fb2.open_dev()
         out("device opened (pre-boot)")
@@ -557,10 +634,16 @@ def main():
         # second-boot entry for a boot that may already have happened
         boot_sent = True
         t1 = time.time()
-        bt, bdata, bi = fb2.cmd(d, b"boot", 30000)
+        try:
+            bt, bdata, bi = fb2.cmd(d, b"boot", 30000)
+        except BaseException:
+            # ruling order 2: send went out, command result unknown
+            boot_result = "UNKNOWN"
+            raise
         out("boot -> %s %r elapsed_s=%.1f wall=%s" % (
             bt.decode(), bdata[:80], time.time() - t1,
             time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+        boot_result = "OKAY" if bt == b"OKAY" else "FAIL"
         if bt != b"OKAY":
             raise SystemExit("boot command failed")
 
@@ -582,8 +665,29 @@ def main():
         else:
             out("watchdog %ds reached without re-enumeration (capture will wait separately)" % BOOT_WATCHDOG_S)
 
+        # condition-3 batch (58622 READY condition three, run-plan
+        # :137): the exactly-once boot contract is consumed at send
+        # time; close the window immediately -- write
+        # device_run_allowed=false back atomically (authorization
+        # record preserved) BEFORE the finished announcement. A
+        # writeback fault fails closed (nonzero exit +
+        # writeback-failure.txt), never a silent dra=true leftover.
+        writeback_attempted = True
+        _writeback_dra_false(BINDING, EXP, out, "OKAY", lock_started)
         out("boot step finished; capture must run as a separate process")
     except BaseException:
+        if boot_sent and not writeback_attempted:
+            # condition-3 batch (ruling order 1): post-boot exception
+            # path -- the boot request already went out (boot_sent set
+            # before send), so the exactly-once contract is consumed
+            # either way. Write dra=false back BEFORE re-raising; the
+            # lock stays (post-boot never releases). A writeback fault
+            # logs + lands writeback-failure.txt, then the ORIGINAL
+            # exception is bare re-raised below (type preserved, the
+            # writeback must never mask or replace it).
+            writeback_attempted = True
+            _writeback_dra_false(BINDING, EXP, out, boot_result,
+                                 lock_started, fail_closed=False)
         # generation guard (storage audit P1-2 companion) + release
         # hardening v2 (quarantine route, same shape as capture finally)
         # + residual-window fix batch (847e5f two claims): only remove the

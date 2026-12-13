@@ -26,6 +26,9 @@ EXPECTED = {
 def probe(d, idx):
     tag, data, infos = fb2.cmd(d, b"oem y35a panic", 30000)
     out("probe%d oem y35a panic -> %s %r %s" % (idx, tag.decode(), data[:80], infos))
+    if tag != b"OKAY":
+        raise SystemExit("probe%d panic cmd FAIL: %r" % (idx, data[:80]))
+    panic_tag = tag.decode()
     p = OUT / ("probe%d-page.bin" % idx)
     tag, data, infos, size = fb2.get_staged(d, str(p), 180000)
     out("probe%d get_staged -> %s %r size=%d" % (idx, tag.decode(), infos, size))
@@ -34,7 +37,7 @@ def probe(d, idx):
     b = p.read_bytes()
     sha = hashlib.sha256(b).hexdigest()
     out("probe%d page sha256=%s header=%r" % (idx, sha, b[:8]))
-    return sha, b
+    return sha, b, panic_tag
 
 d = fb2.open_dev()
 out("device opened (read-only probe)")
@@ -44,14 +47,16 @@ try:
         out("getvar:%s -> %s %r" % (name, tag.decode(), data[:80]))
         if tag != b"OKAY" or data != EXPECTED[name]:
             raise SystemExit("getvar:%s=%r != %r" % (name, data, EXPECTED[name]))
-    s1, b1 = probe(d, 1)
+    s1, b1, t1 = probe(d, 1)
     time.sleep(2)
-    s2, b2 = probe(d, 2)
+    s2, b2, t2 = probe(d, 2)
     verdict = {
         "probe1_sha256": s1,
         "probe2_sha256": s2,
         "byte_equal": b1 == b2,
         "equals_exp40_page_76649042": s1 == "76649042c6a32a36540f1ec28e24bef4c8a483ee6ffa89a8e8670550ed56453c",
+        "probe1_panic_tag": t1,
+        "probe2_panic_tag": t2,
     }
     out("verdict " + json.dumps(verdict))
     (OUT / "verdict.json").write_text(json.dumps(verdict, indent=2) + "\n")
