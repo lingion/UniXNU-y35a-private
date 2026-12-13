@@ -8718,3 +8718,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 正式批义务登记(归 G8 注册批当笔,翻转批后):同笔三写 dra=true+authorization 两层凭据登记+AUTH_GATE_HUNK;run-plan P3/P4(:296/:297)入口 sha 回填;58622 保留条款③其核;本演练全部输出为预备证据非正式证据。
 - 现态:HEAD=origin PUSH_EQUAL 4759e6a;bound=false/dra=false/authorization=null/blockers 恰 1 条;设备门零动作;30B 残锁 KEEP。等待项不变:58622 死锁措辞增量签核+17415 闭项。
 - 勘误(09:20,append-only):11b8e84 commit verify 行「git diff --numstat 9+/0-」系笔误,实际输出 8+/0-(该笔 LOG 追加 8 行);测试数与 SHA256SUMS 计数均实跑无误。历史 commit 不改写,以本条为准。
+
+## 2026-12-13 09:21 CST 主线:G8 授权确认函草案+30B 残锁裁决草案(离线预备,真树零写入)
+- 授权确认函草案落 g8-authgate-sandbox-20261213/g8-authorization-letter-DRAFT.md(sha 03663961…):两层凭据口径(standing approval 30B :114-115 先例同文+主线确认函)、收口清单九项全部[实测占位]禁预填、同笔三写授权句、G0-e 执行时点引死锁勘误、Forbidden 原文全列、边界句(不解禁 GOAL 禁止项/不授权 tag/Release/架构变更/peer 转述不构成凭证)。正式函随 G8 注册批当笔出具落库。
+- 30B 残锁裁决草案(函附录,实物核验):device-lock.txt 115 B 账已 ended(08:45:41Z)+device-lock.txt.lock 0 B sidecar 残件;锁路径面实证 exp40_boot.py :50-56/:332-334/:365 只检查 WORKTREE/.device.lock 与 ALT_LOCK 两处,现态双 absent(09:20 ls 实测,含 /Volumes/Mobile/unixnu-research/UniXNU-y35a/.device.lock);exp30b 残件不在任何准入锁判定路径。裁决方向=KEEP 不动(删除属账本目录写入,归 Forbidden 保守解释),G0 检查单备注已知无害残件,无需处置动作;正式裁决随 G8 注册批落 LOG。
+- 现态不变:HEAD=origin PUSH_EQUAL cf4af21(watch bpvqpqv0p 在跑);bound=false/dra=false/authorization=null/blockers 恰 1 条;设备门零动作。等待:58622 死锁措辞增量签核+17415 闭项。
