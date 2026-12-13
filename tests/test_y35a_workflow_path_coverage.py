@@ -71,6 +71,13 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         ".github/workflows/y35a-linked-gate-exp40.yml",
         "evidence/gates/2026-12-13T0125Z-exp40/PINS-exp40.json",
     ),
+    # exp41 LINKED-GATE formal Actions workflow wiring lock (exp40
+    # precedent): the test reads the exp41 workflow and the exp41-owned
+    # pin manifest.
+    "tests/test_y35a_linked_gate_exp41_workflow.py": (
+        ".github/workflows/y35a-linked-gate-exp41.yml",
+        "evidence/gates/2026-12-13T0902Z-exp41/PINS-exp41.json",
+    ),
     # exp40 pins contract (ruling C2): reads the exp40 manifest, the exp40
     # gate's pinned constants, and the shared 30b manifest for the three
     # negative blobs' value equality.

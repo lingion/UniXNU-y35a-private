@@ -1,0 +1,48 @@
+{
+ "exp29-27132c2-kernel.disasm.xz": {
+  "role": "exp29 negative disasm",
+  "source": "inherited byte-equal from PINS-exp40.json (shared evidence/gates/disasm-pins blob; original /private/tmp/exp29-27132c2-kernel.disasm)",
+  "uncompressed_sha256": "cd313a41dcc7ae46fa8ddf340b16b3493eaa583701357adc6c8567bce2680797",
+  "uncompressed_size": 93533148,
+  "xz_sha256": "47cd5bdd9854275a978711a47818e89f5e120076a8d9596e327de6310fdac054",
+  "xz_size": 9361264,
+  "blob_dir": "disasm-pins"
+ },
+ "exp28-ac3bd64-kernel.disasm.xz": {
+  "role": "exp28 negative disasm",
+  "source": "inherited byte-equal from PINS-exp40.json (shared evidence/gates/disasm-pins blob; original /private/tmp/exp28-ac3bd64-kernel.disasm)",
+  "uncompressed_sha256": "6b2c1d0f9679a629c86d559eba0d3fa3026438a238fb673588ef45e1ec9d8693",
+  "uncompressed_size": 77108050,
+  "xz_sha256": "80067e82df68e182e8f4ce88b12af14151e9f01be2a10947879df88628ea12e6",
+  "xz_size": 8266884,
+  "blob_dir": "disasm-pins"
+ },
+ "exp27-c77051a-kernel.disasm.xz": {
+  "role": "exp27 negative disasm",
+  "source": "inherited byte-equal from PINS-exp40.json (shared evidence/gates/disasm-pins blob; original /private/tmp/exp27-c77051a-kernel.disasm)",
+  "uncompressed_sha256": "899aef6fb0ccecaa13b6876e364a5d1f98fc3ac4b863b4d646b269022aa89e61",
+  "uncompressed_size": 77104988,
+  "xz_sha256": "c966155e0c56375d300dbdb50e5e19578d213a720b6eef9f0ce7857a7faa0b1b",
+  "xz_size": 8274420,
+  "blob_dir": "disasm-pins"
+ },
+ "exp31-baseline.disasm.xz": {
+  "role": "exp31 baseline disasm archive anchor (exp-31 candidate kernel, package 48383605424); byte-equal historical archive, NOT the exp41 comparison baseline",
+  "source": "exp-31 package kernel.macho (run 48378178888), xcrun objdump -d Apple LLVM 14.0.3, frozen evidence; exp41 copy verified byte-equal to the exp40 mother blob",
+  "uncompressed_sha256": "04d2dd5c554360981dbf5f5a8ac68cf3c9cc39f3e8e40360b1ad9a5db112246e",
+  "uncompressed_size": 98323385,
+  "xz_sha256": "7d5dca5965af477586b242a075afc9076c43738dc55d4ba1aeeb9a4cdefd46b7",
+  "xz_size": 9737396,
+  "blob_dir": "gate-dir"
+ },
+ "exp41-candidate-stripped.disasm.xz": {
+  "role": "exp41 candidate disasm, path line stripped",
+  "source": "exp-41 native candidate macho (run 49086810539, head 02b9340, artifact unixnu-kernel-49086810539 digest sha256:fce5aeeaab89e71dc5e7bf24e9eb87e46721b3e9c86a7911b90252583374b03d; kernel macho sha256 468a4f48f01ea4e22e2c87dbf33fea20661640fd6b167b6c7c3d2b151b954d36, 13434992 bytes; package crossref run 49089541462 ramboot artifact 16666053101 digest sha256:17265b95b6caa61973fa22b68accf8f3a44995ce5b52a642df76fc66a97073d8, kernel.macho byte-equal receipt round-exp41-native-build-20261213-1640), xcrun objdump -d Apple LLVM 14.0.3 local authoring dialect; uncompressed sha computed fresh from the local disassembly, xz generated locally with lzma FORMAT_XZ preset 6 (dialect probe: preset 6 reproduces the mother exp31 xz byte-exactly)",
+  "uncompressed_sha256": "35dde762a84d354a71d069a4938d61c3c98c618ffa249c0a42d1a6181d8a3324",
+  "uncompressed_size": 98355430,
+  "xz_sha256": "246939ffed1197c555769a9aa4a03d696483797f589765b7981e0409375db53f",
+  "xz_size": 9769164,
+  "blob_dir": "gate-dir",
+  "strip_rule": "line 0 empty, line 1 is '<macho path>:\\tfile format mach-o arm64'; remove line 1 only"
+ }
+}

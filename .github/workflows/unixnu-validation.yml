@@ -136,6 +136,7 @@ jobs:
             tests/test_y35a_exp40_boot_capture.py \
             tests/test_y35a_linked_gate_exp40_normalize.py \
             tests/test_y35a_linked_gate_exp40_workflow.py \
+            tests/test_y35a_linked_gate_exp41_workflow.py \
             tests/test_y35a_disasm_pins_exp40.py \
             tests/test_y35a_exp41_variant_contract.py \
             tests/test_y35a_exp41_gates.py \
