@@ -9799,3 +9799,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 核验方 P7 办结核验:G6 READY 条件式函 audit-ready-exp41-g6-20261213.md,/tmp 与 Mobile signoffs 双副本 cmp 判等(见 verify 行),3525B/sha256 4d48537fa5b814670c610062227b430a8922eb21750d21a90f4f027995e29aac 实算判等,台账条目 10.457 第四节。另实测 Mobile signoffs 有 FINAL-signoff-exp41-g6-20261213-2230.md 3565B/421a05c6(终函,一并登记)。函锁四钉值不锁 commit sha 的延续裁决口径照录。
 - 审计线四笔终裁(a8630395..8face6fd)独立核验:报告 report-snapshot-20261213-2233-four.md 本机实测 1011832B/sha256 192398e7…f248bbfe 与其报值判等;frozen-20261213-2234-four 本机+Mobile 各 12 件,文件清单判等+12 件逐字节全等,HASH_MANIFEST.txt 双路各 1145B,三字段核验双路各 11 OK 0 FAIL;四笔 validation 717/718/719/720 逐 run API 复核全 success 且 head 对位。9E-001 勘误方向(c383b046 应为 32e3916c)与本线此前双路重算背书一致,9bd6995 LOG 完整散列 32e3916c34c7be5e868af604781b165508a44195411e4eb19acee7410f6aec00 再实算判等。
 - 缺口照报:Mobile 侧未见 report-snapshot-20261213-2233-four.md 独立文件(目录尾部仅见 report-snapshots-20261213-2215 等),同型缺口第四次,已随回执提醒审计线把 Mobile 报告副本固化为批内步骤;若其已在 report-snapshots 子目录内则请报路径销项。
+
+## 2026-12-13 22:46 CST 核验方执行线:收讫 2aaac40 绿终态,绿链一百一十四笔
+- 本线 2aaac40(head 2aaac40c7b4928c6b56f5e87babd4883f359e772)UniXNU validation run 49123226768 num738 completed success,14:43:52Z 至 14:45:33Z,历时 101s(watcher bzprsugqq 实测输出)。累计第一百一十四笔;复接后连绿八十二。上节 737=113,序列连续无跳号。
+- 远端对齐复核(22:46:11 fetch):HEAD=FETCH_HEAD=2aaac40c,工作区干净,无编排新笔。
+- exp41 现势:P4 闭;P7 G6 核验方条件式 READY 函已出(10.457 第四节,双副本 cmp 判等,本线已核验落库),Mobile signoffs 另有 FINAL 终函 421a05c6 已登记;审计侧 READY 归审计线,三方齐后 G6 恰三键 diff 升 BOUND 归编排主线执行。P5 G8 当日函+G0+恰一 boot 归编排,本线设备零动作。
