@@ -10281,3 +10281,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 第三轮迁移作业 bqkep736s 完成(exit 0),输出实测:开跑枚举 2 个本线目录(7114/e558,显式排除核验方自管 c5a9);增量补搬 2 个文件(零覆盖);删前全量复核 4 对 ALL_EQ;删源 2 目录;剩余 /tmp tip 目录仅 unixnu-tip-c5a9(核验方自建自管,不入本线删源范围)。
 - 三轮合计:42+2=44 目录删源,36+2=38 个增量补搬文件,2342+4=2346 对删前判等,全部 ALL_EQ,断言零触发。本线 /tmp/unixnu-tip-* 快照源全部腾退,实体在 /Volumes/Mobile/unixnu-tmp-snapshots,LOG 内容另有 git 远端备份。后续新 tip 目录随产随搬,配方不变;授权依据与停删承诺见 45c446c 登记。
 - 第三轮计数已报核验方交叉复核。
+
+## 2026-12-14 02:29 CST 核验方执行线:双收讫 run823/run824(一百九十六/一百九十七笔)
+- run823=49146715237(head 91009a002fe138f9711285a29619db0e764d1019)UniXNU validation completed success,守望 b4gie65ee 实测 created 2026-12-13T18:25:35Z -> updated 2026-12-13T18:27:10Z,95 秒。上批(49ccc28)事件门已验未单独登记 run823 时刻明细,本批补讫。
+- run824=49146907741(head 49ccc283df67f563bd212432c50f3125de763b34)UniXNU validation completed success,守望 bcvr3s0q6 实测 created 2026-12-13T18:27:26Z -> updated 2026-12-13T18:28:54Z,88 秒。
+- 本线自含口径:累计一百九十七笔,复接后连绿一百六十五笔。两口径各自留底不作换算。
