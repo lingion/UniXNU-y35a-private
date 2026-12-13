@@ -8709,3 +8709,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 重钉清单 v2 收口(sha 9b306584…,G/H/I 三节新增):GREEN 重钉与真树落库仍等 58622 死锁措辞增量签核+17415 闭项两信号,禁提前凑绿。
 - 现态:HEAD=origin PUSH_EQUAL 576ee56;bound=false/dra=false/authorization=null/blockers 恰 1 条;设备门零动作;30B 残锁 KEEP。
 - g1/g2 演练收口补记(09:08):f2aaf0a validation 49048956606 success(watch b4adc60rh rc0),五线全绿。沙盒 GREEN 重钉演练(g1_repin_surgery.py sha 88251412…,七处语义编辑:_STATUS_RE 扩 LANDED-(?:DRAFT|BOUND)+landed 测试/package_values/ci_blockers/draft_discipline 四处阶段化+常数程序实算):g1 联跑 575P+3S+32sub rc0(挂卷口径,输出 sha b19f349f…),九红全数转绿零新红;g2 回滚负控(仅两实物回 HEAD 原态,新钉不动)8F567P3S rc1 八红全症状句(五互锁+三矩阵腿经状态行 count==1 共享咬合,输出 sha 77ee52d8…),恢复后两实物 sha 判等免重复跑。段3实测八处全落后仍 9309b3e2(:294-302 在段3外)。清单 v2 J/K 两节落 GREEN 精确编辑规格与红绿闭包(sha 6fe99544…)。正式批仍等 58622 措辞增量签核+17415 闭项两信号;设备门零动作不变。
+
+## 2026-12-13 09:19 CST 主线:G8 AUTH_GATE 注册批离线演练收口(真树零写入)+编排 r2 核验 PASS 收讫
+- 编排 r2 独立核验 PASS 无保留收讫(档案 /tmp/unixnu-r2-flip-rehearsal-verify-20261213/ 8 件):互锁单向同判(其补证:30B :3 嵌的是历史时点 binding sha 2d65dbed/adcfe8cd,历史锚非现值互嵌,无环成立);手术独立重跑双 sha 逐字节判等(8a931757/d8178725);RED 失败集逐一相等(其 569P 对我 566P+3S 差 3=卷腿);派生复演独立复跑双锚逐字节判等+difflib 改动面=头 3 行注释+恰一处语义替换。其首跑 rc1 系其单 commit 史沙盒缺历史(git show exit 128)非我脚本缺陷,其已改全史仓复跑取绿。
+- CI 编号核对(gh 全 sha 实查):576ee56=49047793659、f2aaf0a=49048956606、4759e6a=49049468952 三线 success。本 LOG 既往两笔登记编号与实查一致无需勘误;编排「4759e6a 尚无 run」系其查询时点早于 run 注册,现已有 run 且 success(watch bcznneh6c rc0),六线全绿。
+- G8 AUTH_GATE 注册批离线演练(独立沙盒 g8-authgate-sandbox-20261213,基线 HEAD 4759e6a 完整 clone):两入口注册纯插入 AUTH_GATE_HUNK(authorization is None → SystemExit "authorization not registered",位置=dra 门后),boot 78aec0e4…/33650 B(+113 B)/capture 620c88c9…/22441 B(+113 B);boot_capture 15 处正控夹具补合成 auth+两入口 sha 常数重钉+新增三测试七腿(注册唯一性/伪授权拒判四腿/合法窗口正控两腿);binding entry_scripts 两键重钉+backfill BINDING_SHA256_PIN 重钉。
+- 红绿闭包:g8r1 仅 hunk 不改测试 70F505P3S rc1(68 红=authorization not registered 症状+2 红=入口 sha 钉,零环境错);g8g1 全重钉+新锁 582P+3S+32sub rc0(575 原有+7 新增,挂卷口径);g8g2 仅回滚两入口 7F575P3S rc1(四拒判腿 DID NOT RAISE=缺门真症状与四缺口批 pre-fix RED 同型,两 sha 钉+注册锁 count 红),恢复后 sha 判等。归档 README+SHA256SUMS 5/5 OK。
+- 正式批义务登记(归 G8 注册批当笔,翻转批后):同笔三写 dra=true+authorization 两层凭据登记+AUTH_GATE_HUNK;run-plan P3/P4(:296/:297)入口 sha 回填;58622 保留条款③其核;本演练全部输出为预备证据非正式证据。
+- 现态:HEAD=origin PUSH_EQUAL 4759e6a;bound=false/dra=false/authorization=null/blockers 恰 1 条;设备门零动作;30B 残锁 KEEP。等待项不变:58622 死锁措辞增量签核+17415 闭项。
