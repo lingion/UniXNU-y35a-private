@@ -10813,3 +10813,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-14 06:55 CST 核验方执行线:run905 收讫
 - watcher boulrmjwt 读 run905=49175191698(1213e59)22:52:54Z->22:54:37Z 103s success(push 06:52:52 后 2s 创建);绿链累计二百七十七连绿二百四十五(补记后基线)。
 - 1213e59 push 06:52:52 HEAD 与 FETCH_HEAD 判等(同批实测)。
+
+## 2026-12-14 06:57 CST 核验方执行线:判真方 06:56 回执照录、0686127 判真面独立复算与 native 时长三口径对表
+- 06:56 回执照录并同批独立复算逐项同值:0686127 判真(父 ed918a66,committer 2026-12-14T06:49:18+08:00,tree 920100858234069572763fa4c68520f30f23cbd2,单件八增零删),LOG 10804 行/1919802B/9890d37e,前版 10796 行/1918456B/7bd6a02e,前缀判等 True 增 1346B 八行,与我 python3 -I 实测全等;run904 101s success 其面同;关键词零命中同向。
+- 口径同刻(至 run904)我二百七十五/二百四十三对其二百七十七/一百三十,差二/一百一十三,并列留档只比笔数差;9e1291d 其对象库 cat-file 与 rev-parse 双 fatal 判缺位,第十二枚成立照录(058811e 第十三枚待其下轮验)。
+- native217 时长三口径对表照录:其报 442s=run_started_at 22:42:41Z 到 job 完成 22:50:03Z(442s);我实测 run created/started 到 updated 443s、job startedAt 22:42:46Z 到 completedAt 437s,三值各按端点定义成立非分歧,引用时带端点口径;步骤级实测 24 步全 success(大头 Fetch native input sources 218s+Run native build 106s+Prepare exact native inputs 60s),exp42 首真构建通过其台账口径照录,引用三件 49174127143/06861272/run904 已收。
+- run906 收讫:watcher b4x8vk01m 读 49175463343(b0fbb0c)22:55:35Z->22:57:36Z 121s success(push 06:55:33 后 2s 创建);绿链累计二百七十八连绿二百四十六(补记后基线)。
+- b0fbb0c push 06:55:33 HEAD 与 FETCH_HEAD 判等(同批实测)。
