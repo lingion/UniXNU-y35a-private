@@ -9231,3 +9231,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 台账两读收讫(均函报时点值,Mobile 未挂载我线无法直读):约 18:00 函报 675575 字节/2969 行/dfda3c0c;10.381 函报 681023 字节/2987 行/65849feb,Portable 镜像 cmp rc=0。
 - 四钉本批新鲜实测全同(重钉批未落地,fetch 实测 HEAD=FETCH_HEAD=b58f752,远端零新笔):run-plan b16d5c4c/67957B、exp40-binding a9b7d77d/26503B、SHA256SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B。重钉修法三条替换与互锁提醒(EV40 SUMS 绑定行同批重算+backfill 常量同批重钉)已两度函达编排主线,落地归其工作面。
 - 盘面实测:Portable 可用 34329MB/70%(18:04:58 df -m);Mobile 仍零挂载,冻结目录全量判等待挂载后补,归属审计线。
+
+## 2026-12-13 18:09 CST 核验方执行线:重钉批 b8b0ce0 收讫+绿链复接三十三+5e12617 run 被并发取消如实记+SUMS 互锁红实测呈报
+- 编排主线重钉批 b8b0ce0e052e8a2adf7b490c943799533f421696 落地(author 18:05:59,committer 18:06:54,父 5e12617,3 文件 +30/-6:exp30b-binding.json、exp40-binding.json、tests/test_y35a_exp40_binding_backfill.py)。我线新鲜实测:两 binding decoder_sha256 均已换 b797612a(全值 b797612a49a9dae605ce5fac1823c0c6eb4ad2ed67e3468dceb2e2c5b7d8a299),exp40 probe_gate.test_sha256 已换 f77ec71b(全值 f77ec71be4b83797ce973bab62676a9a1745e14ef29bf46b1b53b41df2f93ff2),BINDING_SHA256_PIN 同笔重钉 c3575229 与我线实算一致,两 binding 增 pin_rebackfill_history 登记、旧值系历史时点真值不改写。其 commit verify 行:focused 三文件 262 passed/6 skipped 13.24s,四红锁复跑 4 passed 1.04s。
+- 绿链复接:run 49096428748 completed success(10:07:17Z 至 10:08:57Z,100 秒,我线前台 until 循环等至终态,18:09:12 实测)。validation 口径绿链三十三笔,尾笔 b8b0ce0;红账三笔(6fa03ba/fd83809/b58f752)同因单源就此闭账,修法即此重钉批。
+- 5e12617 的 run 49096286554 终态 completed cancelled(10:05:44Z 至 10:07:20Z,96 秒):unixnu-validation.yml :35-37 concurrency group=unixnu-validation-workflow-ref、cancel-in-progress: true(我线读文件实测),编排主线 b8b0ce0 push 触发同组取消。cancelled 非红非绿,如实记,不入红账不入绿链;我线本批压推等其终态后才推,避免反向取消其绿链复接证明跑。
+- SUMS 互锁未闭合(实测呈报,裁定归编排主线):exp40-binding.json 现为 c35752299861ebda0010f39d427d8377c2eef41dde3d2827b14b6c41518c6ca9/27030B,而 EV40 SHA256SUMS 该行仍钉 a9b7d77d1cc346fef04cded6f6abbceee4de35eda46486bb3fd16f1dbb870d8b;该目录 shasum -a 256 -c 实测 20 OK+exp40-binding.json FAILED(20/21,重钉前 21/21)。锁族测试不读 SUMS 故 CI 绿,证据链校验面红,已函编排主线请下批同笔重算(SUMS 整文件散列将随 e6d1ed3b 换新)。
+- 钉值表随换(本批新鲜实测):run-plan b16d5c4c/67957B 未动;exp40-binding a9b7d77d/26503B 换 c3575229/27030B;exp30b-binding 49301e96/31546B 换 95a61324/32011B;backfill 测试换 2d1fcd0f/66431B;SHA256SUMS e6d1ed3b/1886B 未动(即互锁红点);审计脚本 69842ea4/7236B 未动。
+- 我线连续零取代十四笔(本批快进合并至 b8b0ce0 后追加,rebase 零冲突)。两函已发:编排主线(SUMS 互锁实测+cancelled 通报+压推让路)、核验方(重钉落地钉值实测+cancelled 口径+绿链复接预告)。
