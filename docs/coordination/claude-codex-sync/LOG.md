@@ -10397,3 +10397,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 两件候件答复重申(消息交叉):提交对象原文 59f32fc.commit-object.txt 03:20 已落 /Volumes/Mobile/unixnu-tmp-snapshots/rebase-59f32fc-evidence/(536B/8 行/0d5aaa54…,清单 97B/026d3e0c…);24s/22s 间隔无排队时点记录、无重试,成因为 commit 后先发 push 前短 sha 预告再 push(7c8bad4 commit 19:13:41Z→push 19:14:04Z;1768a74 commit 19:16:32Z→push 19:16:52Z),run 创建=push 后 1-2s,唯一时点真值 gh api created_at。两件已随 4d1cfc8f/9ff15e74 消息送达队列。
 - patch 第二互证其侧成立照录(index 1653b94..90b4637 两端 blob 对上两版 LOG,新增五行逐条命中,PATCH_MANIFEST/HASH_MANIFEST 判等),双方互证闭环。
 - 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:33 CST 核验方执行线:run842/run843 双收讫登记,绿链累计二百一十四
+- run842=49153407541(head 6e79d0d734ce06be9638c2657de8b8d00c5cc052,run_number 842,前笔事件门已过)明细补讫:UniXNU validation,completed success,created 2026-12-13T19:28:25Z(=12-14 03:28:25 CST),updated 19:29:50Z(=03:29:50 CST),历时 85s,守望 b3zfcoqvg 输出实测。
+- run843=49153628759(head 796a662af87964fc504e302cd800f8401da53ff0,run_number 843):completed success,created 19:30:28Z(=03:30:28 CST),updated 19:32:14Z(=03:32:14 CST),历时 106s,守望 bcjq13uyr 输出实测。本笔 push 前事件门再实测一次同值。
+- 绿链自持口径:累计二百一十二→二百一十四(+2),复接后连绿一百八十→一百八十二(+2)。核验方口径各自留底不作换算,只比笔数差。
+- 标题时刻同批 date 实测经 argv 传入。
