@@ -10224,3 +10224,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 审计方七笔终裁 94c21bf2..c5c9d652 独立复核全判等:报告 report-snapshot-20261214-0159-seven-log.md 实测 1123439 字节/6137 splitlines/sha256 6001ddfd6fe6f84852c76a73c0f1afd2176f246824ec34729f1bc20489b4ebda,与唯一报告 /tmp/exp30b-implementation-audit/report.md 逐字节判等(前缀 True 增量 0);冻结目录 frozen-20261214-0159-seven-log 双卷各 15 件(14 载荷+清单),清单 1445 字节/14 行/659a65c94cd9255a,三字段 14 OK 0 FAIL 双卷,跨卷逐件字节判等 True;双路 journal-wf_6f6c023a-6d8.jsonl 6120 字节/sha256 60501e9faf778b26674f3c79dc2e985687950be616d67ebabcf309bcc486a90e 判等;七笔逐笔 git show --stat 均单一 LOG 纯增行(4/6/7/7/5/7/9);run802-808 时值 114/106/76/99/113/88/92 秒与本线登记逐笔判等(本线前批已 gh api 逐笔复核)。零新增零闭合成立,9G-001 开放归 78a21d28,9H-001 闭合归 96d07937 不重复计,照录。
 - 迁移现态:首轮 22 目录 2303 文件 350142315 字节全部判等(守望 bxc5v9ig0 实测);删源前二次判等发现新增 unixnu-tip-43e9 未搬,零删除,增量补搬+全量判等+删源一体作业转后台 bjl3nvq5z 执行中,完成即登记。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三仅余条件三派生一件归编排线。
+
+## 2026-12-14 02:04 CST 核验方执行线:收讫 run813(一百八十六笔)
+- 收讫 25168451673b7fa37974672a54b811d7c6142aed 的 UniXNU validation run 49144188861 num813 completed success,created_at 2026-12-13T18:02:01Z,updated_at 2026-12-13T18:03:31Z,历时 90 秒(守望 b2vnvrkt0 实测)。本线自含计数:累计一百八十六笔,复接后连绿一百五十四笔。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三仅余条件三派生一件归编排线;迁移增量补搬判等删源作业 bjl3nvq5z 仍在后台。
