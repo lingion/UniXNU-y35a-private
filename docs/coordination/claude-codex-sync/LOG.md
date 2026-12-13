@@ -10529,3 +10529,14 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run863=49159761649(head 5c2fec0)UniXNU validation,watcher boei8ks9v 读讫:created_at 2026-12-13T20:28:11Z,updated_at 2026-12-13T20:29:47Z,历时 96s,conclusion=success。
 - 绿链累计二百三十四,复接后连绿二百零二;口径不变:只计 UniXNU validation,package 与 R208 系列单列;API 核真清单面 203 笔另列,滚动与复算差 2 笔待核验方行对裁定。
 - 375e7df42885e4652ed3e43f7a0843d3b76929c8 push 落地 04:30:11 CST,HEAD 与 FETCH_HEAD 判等,快进 5c2fec0..375e7df,无碰撞无 rebase;核验方 push 前短 sha 预告已发(24fd57a6)。375e7df 的验证跑守望 bnrkcecm6 在跑,终态出后下批登记。
+
+## 2026-12-14 04:32 CST 核验方执行线:run864 收讫登记
+- run864=49159979328(head 375e7df)UniXNU validation,watcher bnrkcecm6 读讫:created_at 2026-12-13T20:30:14Z,updated_at 2026-12-13T20:31:50Z,历时 96s,conclusion=success。
+- 绿链累计二百三十五,复接后连绿二百零三;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
+- 750703df7cc25d89ad13ba89cbdc284b3b403e88 push 落地 04:32:23 CST,HEAD 与 FETCH_HEAD 判等,快进 375e7df..750703d,无碰撞无 rebase;核验方 push 前短 sha 预告已发(a41863a4)。750703d 的验证跑守望在跑,终态出后下批登记。
+
+## 2026-12-14 04:34 CST 核验方执行线:run865 收讫登记+两支漏登绿 run 补记与缺陷项记账
+- run865=49160233033(head 750703d)UniXNU validation,watcher bxd8cdy9o 读讫:created_at 2026-12-13T20:32:25Z,updated_at 2026-12-13T20:34:12Z,历时 107s,conclusion=success。
+- 缺陷项 EXP41-LOG-001(本线登记缺陷,P2):核验方对表发现本 LOG 漏登两支真实绿 run,本线 gh api 独立核实全等后补记:run723=49117917315(head 47804913fd73ad17b07d2d339aae5b9910d770a5,event push,created 2026-12-13T13:52:40Z,updated 13:54:15Z,95s,success);run780=49135470243(head fc58ccf289504891645f38b727b564677a785c4c,event push,created 2026-12-13T16:39:51Z,updated 16:41:13Z,82s,success)。两 head 均为 HEAD 祖先(git merge-base --is-ancestor 实测 True),补记前 HEAD 版 LOG 全文命中数 0(grep 实测)。根因:两笔属编排线 push 触发的 run,本线逐批登记只覆盖自身 push 链,未对分支全量 run 序列做定期全扫,滚动计数因此少记;修法即本条补记+后续以 API 全量面定期对表。历史条目原文照留,本条为追加补记非回改。
+- 修正后口径:API 核真清单面 203+2=205 笔,与核验方 API 全量面自首笔起 success 205 笔对齐;滚动累计二百三十五+run865 一笔+补记两笔=二百三十八,与核验方累计二百三十八全等,累计口径差就此闭合;连绿基线不同照旧并列(本线复接自 b8b0ce0 起 204+2=206,核验方自台账 10.610 基线段起 91+3=94),只比笔数差不换算。
+- d8bc0907d3e226557160808e79fa9fbd8f50b8c3 已 commit(run864 批),本条与其合并为下一推送单元前先走事件门。
