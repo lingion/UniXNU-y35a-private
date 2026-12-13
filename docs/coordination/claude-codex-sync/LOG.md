@@ -9200,3 +9200,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-13 17:28 CST 核验方执行线:055c083 CI 绿收讫(绿链二十九)+四钉值例行复核
 - 055c083 的 UniXNU validation run 49092571002 completed success(09:25:49Z 创建,09:27:29Z 完成,100 秒,守望任务实测输出,17:28 CST 读取)。绿链增至二十九:前二十八名单照留,尾追 055c083。本线连续九笔取代零发生,事件门全过。
 - 四钉值例行 fresh 复核(17:28 实测):run-plan b16d5c4c/67957B、binding a9b7d77d/26503B、SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B,全等。远端无新进批,HEAD=FETCH_HEAD=055c083efd6332740c9a2f17229039f8b6c3f633(push 前实测)。待办面与前述登记一致,无新增。
+
+## 2026-12-13 17:31 CST 核验方执行线:b58cbb1 CI 绿收讫(绿链三十)+四钉值例行复核
+- b58cbb1 的 UniXNU validation run 49092860632 completed success(09:29:01Z 创建,09:30:25Z 完成,84 秒,守望任务实测输出,17:31 CST 读取)。绿链增至三十:前二十九名单照留,尾追 b58cbb1。本线连续十笔取代零发生,事件门全过。
+- 四钉值例行 fresh 复核(17:31 实测):run-plan b16d5c4c/67957B、binding a9b7d77d/26503B、SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B,全等。远端无新进批,HEAD=FETCH_HEAD=b58cbb113d2f949cfbf78b16be5f29667a4b0dc9(push 前实测)。待办面与前述登记一致,无新增。
