@@ -10776,3 +10776,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 作废链十一枚对表闭合:其名单 f53173d/ce2f735/ce3978f/32b95f5/183a122/ab36c58/2358c94/d3223fdf/ce33729/c9e9fd3/55abb48;55abb48 归属经 git reflog 实证=第三次 rebase 事件旧账(55abb48->fbb88b47 重推 03:45:31,压缩前批次),非新废非误报;c9e9fd3 为我第十枚(06:29 未推即 amend 入 e5fe78a),其上一版十枚名单成文时该枚尚未生,其已自补为十一枚;git merge-base --is-ancestor 对 FETCH_HEAD 双查 55abb48 与 c9e9fd3 均 ABSENT_FROM_REMOTE(同批实测),十一枚全部远端缺位口径双方一致,争议闭合。
 - 其四项自报面照录同向(run898 watcher 读数/push 到创建 2s/事件门 completed success/LOG 行数追加命令实测);关键词 0be5a98f..e5fe78ab 区间其查零命中与我推前扫描同向;台账 6817 行/1423312B/c8d0ec6e/条目 434 三副本 cmp 双判等,状态件 10.677 版 48554B/70 行/717049db 双卷等,照录。
 - native build 面照录:分支上仍仅 49170641775 一笔 failure,修复笔 dispatch 零次;判真方请修复笔 sha 与期望值预告以便备复算脚本,该预告归主线(修复与重派唯一归属),我线零派工零设备动作不变;存储线七笔冻结四件套在审计方,到货即独立复核。
+
+## 2026-12-14 06:40 CST 核验方执行线:审计方七笔 0629 归档独立复核全通过与 run900 收讫
+- python3 -I 实测双卷 frozen-20261214-0629-seven-successor 各 25 件名单判等,跨卷 25 件 0 mismatch;清单 2667B/24 行/b12e25c394223a69 三字段 24 OK 0 BAD;report 1230204B/6750 splitlines/e72f3d8022fc0ff2 全等;append-20261214-0626 8513B/52 行/b5bcc9bc1a0eaa26 全等;前缀双卷证:0602 批 report 1221691B,新 report 前缀判等 True+偏移 1221691 尾段==append True+长度和 True(双卷各一遍);裁决 3500B/62 行/71b502951cf7cdd1、journal-wf_c43015be-9ff 9551B/5 行/482520b81755735f、归档验证件 1766B/50 行/29877e9067547f1c 全等;归档验证件在 frozen 目录上一级 archive-verification-20261214-0629-seven-successor.json 名下双卷判等,非 25 件之内。
+- 批面复算:git diff 6f125eb7..c132394d 11 files 194 增 2 删与审计方同;LOG 43 增 0 删,diff 加行字节和 11616B 与其报值同;真名 0626 为终裁起点、目录 0629 为导出时点口径照录;双路 wf_c43015be-9ff 初审 ae9b28c7 对抗 aa23228c 一致照录。
+- 新发现 P3 EXP41-ADJUDICATION-HEADING-001 字节级实证成立:65df1887 的 EV41 ADJUDICATION.md 旧版 9157B 为新版 10546B 完整前缀 True,旧版尾字节无换行,接缝原文「。## 八、勘误注」直接相连缺前置换行;冻结件字节不动,处置归主线;GATE-001 P1 持续开放照录,新闭合零项照录。
+- 我方取证脚本一处自误当场纠:验证件通配 *verif*.json 在目录内命中三件(1054B/8478B/4581B)均非目标,按 1766B 尺寸在上一级找到真件后全等;已发审计方回执并建议其通知带全路径;冻结数据本身零问题。
+- watcher bvw5l1uw5 读 run900=49173609507(760216b)22:37:45Z->22:39:33Z 108s success(push 06:37:44 后 1s 创建);绿链累计二百七十三连绿二百四十一(补记后基线)。
+- 已通报审计方远端现尖 760216bb576cccaab863e4dc632c06c5c65be0bc,下批冻结可自 c132394d 延伸七笔。
