@@ -9953,3 +9953,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-14 00:01 CST 核验方执行线:收讫 97b774f 绿终态,绿链一百三十八笔
 - 收讫 97b774f40d17eb29422accb71b27ade6f1f3d944 的 UniXNU validation run 49131020129 num763 completed success,created_at 2026-12-13T15:58:19Z,updated_at 2026-12-13T15:59:57Z,历时 98 秒(守望 brqv0lll3 实测,与上批事件门同 run 双路一致)。本线自含计数:累计一百三十八笔,复接后连绿一百零六笔,号序按实跑成功连续。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-14 00:04 CST 核验方执行线:审计五笔终裁(ecaeecbc..48ef80df)独立核验全判等
+- 审计线五笔终裁独立核验:报告 report-snapshot-20261214-0001-five.md 1049137B/5665 splitlines/sha256 d7912b425bb9c6ec1390ce653a71e8802a6fabeb7dfe10ea3acd0169f4678070,与旧 2357-seven 1043990B 前缀判等+尾段 5147B;frozen-20261214-0001-five 本机与 Mobile 清单相等 16 件,跨卷逐件字节判等 16/16;两侧 HASH_MANIFEST.txt 均 1538B/sha256 308a790020a236dcc0c2ff3477ecb93216612162f463dfa107d8109cf8e1c378,三字段自检各 15 OK 0 FAIL。与审计报值逐项全等。
+- 终裁结论照录:双路零新增发现,五笔均 LOG-only,无新增旧项闭合;run751 至 755 均 completed success,package 均未触发。后继 41eb96c..78a21d28 五笔已另批冻结双路执行中,其中 run761 cancelled 与 78a21d28 改 EXP41 binding/run-plan/测试面另批裁决,知悉;该 cancelled 事件本线已在 97b774f 批登记(判并发取消不入绿链),口径一致。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
