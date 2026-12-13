@@ -1,0 +1,312 @@
+[
+ {
+  "page": "01-sr-insert-spin-k3",
+  "rc": 0,
+  "branch": "SR-INSERT-SPIN",
+  "sha256": "eac13e3f352fba3531f93d2bc49ae372867bfddc1589a1b62bc7af4357f41e46",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u884c1:C5=3 D0=3 CE=3(\u65e0\u8fd4\u56de\u6807\u8bb0),\u7b2c 3 \u4e2a oid \u505c\u5728\u63d2\u5165\u5b9a\u4f4d scan,H-SR \u6838\u5fc3\u5f62\u6001;CF/D1 \u9489\u6b7b\u5bf9\u8c61",
+  "prefix_state": "final"
+ },
+ {
+  "page": "02-sr-maxscan-spin-k2",
+  "rc": 0,
+  "branch": "SR-MAXSCAN-SPIN",
+  "sha256": "f8f20bee1cffda0bb11f043f838358026938848f44652bb3a1c6d78c7a3e8ff0",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u884c2:C5=3 D0=2 CE=2,OID_AUTO max-scan \u81ea\u65cb,\u4e0e early \u5168\u6ce8\u518c\u9884\u671f\u77db\u76fe,\u5148\u79bb\u7ebf\u5ba1 early \u6bb5",
+  "prefix_state": "final"
+ },
+ {
+  "page": "03-sr-lock-wait-k1",
+  "rc": 0,
+  "branch": "SR-LOCK-WAIT",
+  "sha256": "a78b7b4d2b1a2b88ed8ab950ccce74a3b68c76d42af327ae67397f011fd8dd2d",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u884c3:C5=3 D0=1 CE=1,\u5df2\u8fc7\u7248\u672c\u68c0\u67e5/MALLOC \u6bb5,\u5199\u9501\u7b49\u5f85\u5b9e\u8bc1(H-LOCK),\u9501\u6301\u6709\u8005\u53e6\u67e5",
+  "prefix_state": "final"
+ },
+ {
+  "page": "04-sr-pre-stage1-k4",
+  "rc": 0,
+  "branch": "SR-PRE-STAGE1",
+  "sha256": "0796b3053e1a53a27b2bd6ee115be79f9790bd9e05b679ccdab16fda64ba4e2a",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u884c4/\u52d8\u8bef\u6ce82:C5=3 D0=5 CE=4,k=4 \u5df2\u8fdb\u5165\u672a\u8fbe\u9636\u6bb51 store,\u6b8b\u503c 5 \u7cfb\u7b2c 3 \u4e2a oid \u7ec8\u503c,\u7981\u5355\u69fd\u5f52\u56e0",
+  "prefix_state": "final"
+ },
+ {
+  "page": "05-sr-pre-stage1-k1-early",
+  "rc": 0,
+  "branch": "SR-PRE-STAGE1",
+  "sha256": "85c962c823b8ffedcebffff5dd2fd819cba0e8a928f5d89c9b0ca490599f1a7d",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u884c4/\u52d8\u8bef\u6ce83:C5=3 D0=5 CE=1,k=1 \u6b8b\u503c 5 \u7cfb early __sysctl_set \u6ce8\u518c\u7ec8\u503c,\u4e24\u6001\u540c\u5224 SR-PRE-STAGE1",
+  "prefix_state": "final"
+ },
+ {
+  "page": "06-sr-unlock-hang-k6",
+  "rc": 0,
+  "branch": "SR-UNLOCK-HANG",
+  "sha256": "68d357fcc7abab008bd25bd8dee0c103e364e5331172dfb96732914bff9f90d8",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u884c5:C5=3 D0=4 CE=6(\u65e0\u8fd4\u56de\u6807\u8bb0),\u63d2\u5165\u5df2\u5b8c\u6210,\u6302\u5728\u89e3\u9501\u6bb5;\u79bb\u7ebf\u5ba1 lck_rw_unlock \u8def\u5f84",
+  "prefix_state": "final"
+ },
+ {
+  "page": "07-sr-walk-gap-k3",
+  "rc": 0,
+  "branch": "SR-WALK-GAP",
+  "sha256": "649a25903ea6be3ed6d662748c35d5e50bce7f9d304f122896324753efded872",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u884c6:C5=3 D0=5 CE=0x8000...|3,\u7b2c 3 \u4e2a\u5df2\u8fd4\u56de,\u6302\u5728\u7b2c 4 \u4e2a\u8fdb\u5165\u524d(\u4eea\u5668\u7f1d\u9699)\u6216 e->next \u635f\u574f",
+  "prefix_state": "final"
+ },
+ {
+  "page": "08-sr-walk-tail-all-returned",
+  "rc": 0,
+  "branch": "SR-WALK-TAIL",
+  "sha256": "76da9061fa6731c863459f483c5fe7e68ada9d81c5d642044c3df423050330cf",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u884c7:C5=3 D0=5 CE=0x8000...|8,walk 8 \u4e2a\u5168\u8fd4\u56de\u4f46 C5 \u672a\u5199 4,\u6302\u5728 walk \u8fd4\u56de\u5230 S1 \u5199 4 \u4e4b\u95f4",
+  "prefix_state": "final"
+ },
+ {
+  "page": "09-registration-passed",
+  "rc": 0,
+  "branch": "REGISTRATION-PASSED",
+  "sha256": "91019f3efe2a415d4b08b2245eaaa38fe4c32b41959e001c9fe29f723e49ba6f",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u884c8:C5=4 \u6ce8\u518c\u5168\u8fc7,exp40 M1 \u8868 C5=4 \u884c=M1-GAP-SEGMENT-A \u6620\u5c04 REGISTRATION-PASSED;\u7981\u5f52\u56e0\u89c2\u6d4b\u672c\u8eab(R6)",
+  "prefix_state": "final"
+ },
+ {
+  "page": "10-sr-row9-d0-zero-defensive",
+  "rc": 0,
+  "branch": "INCONCLUSIVE-UNLISTED",
+  "sha256": "e030aeb2acad910e2aa62840e7fa721c4d7b8f28b7592627d1ddab3d98386651",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u884c9/\u52d8\u8bef\u6ce83:D0=0 \u4e14 C5=3 \u7ed3\u6784\u6027\u4e0d\u53ef\u8fbe(early \u5df2\u5199 5),\u9632\u5fa1\u6761\u76ee\u5224 INCONCLUSIVE-UNLISTED;\u5148\u6000\u7591\u9875\u4ee3\u6df7\u8bfb\u6216\u4eea\u5668\u7f3a\u9677",
+  "prefix_state": "final"
+ },
+ {
+  "page": "11-sr-chain-empty",
+  "rc": 0,
+  "branch": "SR-CHAIN-EMPTY",
+  "sha256": "1618718388c97a5eb3b95a46faa9e6770cb177118c38af839a0a9b679355ba1c",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u884c9 \u7b49\u4ef7\u8bc1\u636e:D0=5(early \u7ec8\u503c)\u4e14 CE=0,\u4ece\u672a\u8fdb\u9996\u4e2a oid,\u6784\u9020\u5668\u94fe\u7a7a/\u9996\u6307\u9488\u635f\u574f;\u4e0e SR-PRE-STAGE1 \u4ee5 CE \u533a\u5206",
+  "prefix_state": "final"
+ },
+ {
+  "page": "12-sr-unlisted-ce0-d03",
+  "rc": 0,
+  "branch": "INCONCLUSIVE-UNLISTED",
+  "sha256": "908a7a383e9f6bb2286061d8e2a9c8e26e2348d6ee5b2bbc12189db0fea5eda8",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u884c10:M0 \u5408\u6cd5\u4f46\u672a\u5217\u7ec4\u5408(CE=0 walk \u672a\u8fdb\u5165\u800c D0=3 \u9636\u6bb5\u6e38\u6807\u5728 register \u4e2d\u6bb5),\u7981\u73b0\u573a\u53d1\u660e\u89e3\u91ca",
+  "prefix_state": "final"
+ },
+ {
+  "page": "20-m1-register-hang-1",
+  "rc": 0,
+  "branch": "M1-REGISTER-HANG",
+  "sha256": "9654227e7618cb0f5a34e1deb0001cb2daea4a5adddddef99dfc6da7d8d641a3",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "exp40 M1 \u4fdd\u7559:C5=1 \u4e14 C6=0,\u6302\u5728 vfs_fsadd \u8c03\u7528\u5185;walk \u672a\u8fdb\u5165,D0=5 \u7cfb early \u7ec8\u503c",
+  "prefix_state": "final"
+ },
+ {
+  "page": "21-m1-register-hang-2",
+  "rc": 0,
+  "branch": "M1-REGISTER-HANG",
+  "sha256": "6a99c323955455f7791ae93bae33cd3d808027662d60bf7afdb1345f316bb14a",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "exp40 M1 \u4fdd\u7559:C5=2 \u4e14 C6=0,\u6302\u5728 hfs_init_zones \u8c03\u7528\u5185;D0=5 \u7cfb early \u7ec8\u503c",
+  "prefix_state": "final"
+ },
+ {
+  "page": "22-m1-fsadd-failed",
+  "rc": 0,
+  "branch": "M1-FSADD-FAILED",
+  "sha256": "f6df4cd22ca4b36f1c8fcfa95c94a6116fadb1d054faed16faf5e6474b0c3fbf",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "exp40 M1 \u4fdd\u7559:C5=0xE0|ret vfs_fsadd \u5931\u8d25\u4f46\u5faa\u73af\u7ee7\u7eed,0x68 \u5df2\u5199 ENODEV",
+  "prefix_state": "final"
+ },
+ {
+  "page": "23-h1-pinned",
+  "rc": 0,
+  "branch": "H1-PINNED",
+  "sha256": "7f0d3a47f3203bdd3e69b5ff949f2dd4debb19aa10030d45edb7eaba5504e2d8",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "exp40 \u00a72 \u884c1 \u4fdd\u7559:CC=2 + C8 \u672a\u9192 + CA \u505c\u6ede(sub-done=3>=2)\u4e09\u6761\u4ef6\u8054\u5408;\u6ce8\u518c\u5168\u8fc7\u51e0\u4f55 REGDONE",
+  "prefix_state": "final"
+ },
+ {
+  "page": "24-post-flush-hang",
+  "rc": 0,
+  "branch": "POST-FLUSH-HANG",
+  "sha256": "a162b3b82360bfca657d0d990cf2fe1915ed16c314a82e28dfbae245cd7e5a47",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "exp40 \u00a72 \u884c3 \u4fdd\u7559:CC=3 + 0x67/0x68 \u53cc 0,flush \u5df2\u5b8c\u6210\u4ecd\u4e0d\u8fd4\u56de;\u6ce8\u518c\u5168\u8fc7\u51e0\u4f55 REGDONE",
+  "prefix_state": "final"
+ },
+ {
+  "page": "30-neg-sr-not-effective",
+  "rc": 3,
+  "branch": "-",
+  "sha256": "8154ae12e55f26262d44faebcdb6d2fba0f4787962f77cb101d6f5db3c10e8df",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "DESIGN \u4e0d\u53ef\u5224\u5b9a\u8282:\u56db\u65b0\u69fd\u5168\u96f6\u800c C5=3,\u4eea\u5668\u672a\u751f\u6548(SR-NOT-EFFECTIVE),\u5148\u5ba1 patch \u662f\u5426\u8fdb\u94fe/\u5b8f\u662f\u5426\u7f16\u8bd1;rc3 \u65e0\u7b2c\u4e8c\u67aa",
+  "prefix_state": "final"
+ },
+ {
+  "page": "40-neg-ce-illegal",
+  "rc": 3,
+  "branch": "-",
+  "sha256": "23023fd3f799b7e8749b3aed07084bde4160dd06ad7d3344f0af7548f9cca61d",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "M0-exp41 \u95011:CE=9 \u8d8a\u51fa {0..8}\u222a{0x8000...|k,k\u22081..8}",
+  "prefix_state": "final"
+ },
+ {
+  "page": "41-neg-d0-illegal",
+  "rc": 3,
+  "branch": "-",
+  "sha256": "ac754cc7869b96b353227bd7530f0d8b6b208fe798c26f2df7639247e3dbce1d",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "M0-exp41 \u95012:D0=6 \u8d8a\u51fa\u9636\u6bb5\u6e38\u6807 {0..5}",
+  "prefix_state": "final"
+ },
+ {
+  "page": "42-neg-cf-va-out",
+  "rc": 3,
+  "branch": "-",
+  "sha256": "832b285a8eddc3620ca65f851b7583f51003c648585777b249fcc63e0da4524f",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "M0-exp41 \u95013:CF=0x1234 \u4e0d\u5728\u5185\u6838\u6620\u50cf VA \u7a97\u53e3(oid \u6307\u9488\u786c\u5408\u6cd5\u96c6,\u975e exp40 sanity \u8f6f\u6807\u6ce8)",
+  "prefix_state": "final"
+ },
+ {
+  "page": "43-neg-ret-mark-no-d0-5",
+  "rc": 3,
+  "branch": "-",
+  "sha256": "7c72f38e6e1945e2bd4681534bb5bff66c3622c98f3f47e26dc954b2683536b8",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "M0-exp41 \u95014:CE \u5df2\u6253\u8fd4\u56de\u6807\u8bb0\u800c D0=2!=5,register \u5df2\u8fd4\u56de\u5fc5\u8fc7\u89e3\u9501\u5199 5",
+  "prefix_state": "final"
+ },
+ {
+  "page": "44-neg-ce-no-cf",
+  "rc": 3,
+  "branch": "-",
+  "sha256": "0d5e1503674fb78ff81895c3c6476512071bbf37ee6060a29ccc02208b8a273f",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "M0-exp41 \u95015:CE=2 \u975e\u96f6\u800c CF=0,walk \u7d22\u5f15\u5728\u573a\u800c oid \u6307\u9488\u7f3a\u5931",
+  "prefix_state": "final"
+ },
+ {
+  "page": "45-neg-d0-no-d1",
+  "rc": 3,
+  "branch": "-",
+  "sha256": "ed9777f84d2955afc68f121cfb20a052ea8689650ca7afcf7dfd15841a0c10cd",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "M0-exp41 \u95016:D0=3 \u975e\u96f6\u800c D1=0,\u9636\u6bb5 1 \u5df2\u5199\u800c new_oidp \u7f3a\u5931",
+  "prefix_state": "final"
+ },
+ {
+  "page": "60-neg-canary-c0",
+  "rc": 2,
+  "branch": "RESERVED_SLOT_VIOLATION",
+  "sha256": "985693870c18061f0c85b996b0308092869dca0f07584333f168d5e609f7f674",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "\u91d1\u4e1d\u96c0 0xC0 \u88ab\u5199,rc2 \u5148\u4e8e\u4e00\u5207\u5224\u8bfb",
+  "prefix_state": "final"
+ },
+ {
+  "page": "61-neg-bad-size",
+  "rc": 1,
+  "branch": "-",
+  "sha256": "2074d2b40b67ed6ca33dedf70a7da0fb2a3115576627129e6f800bc81dd75702",
+  "size": 69631,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "69631 \u5b57\u8282,\u957f\u5ea6\u6821\u9a8c\u62d2\u7edd",
+  "prefix_state": "final"
+ },
+ {
+  "page": "62-neg-tail-magic",
+  "rc": 1,
+  "branch": "-",
+  "sha256": "3db4eabc9967c439ac4fe936349c440d96da810a7f9e991172f6e559238fc8e5",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "\u5c3e\u6807 Y35ATL06 \u7834\u574f",
+  "prefix_state": "final"
+ },
+ {
+  "page": "63-neg-xnu-magic",
+  "rc": 1,
+  "branch": "-",
+  "sha256": "6459481ffd768b471e469489dac870be08cf3940c331451d08585ffd16b738d8",
+  "size": 69632,
+  "page_prefix": "468a4f48f01ea4e2",
+  "note": "xnu \u6807 Y35AXNU2 \u7834\u574f",
+  "prefix_state": "final"
+ },
+ {
+  "page": "64-neg-wrong-prefix-exp40",
+  "rc": 1,
+  "branch": "-",
+  "sha256": "6f74f2cdcf107a432df124cee1e4c98727f58cb90ace06881340421a375a0ee4",
+  "size": 69632,
+  "page_prefix": "6e4dc340cd2e8f48",
+  "note": "\u9875\u524d\u7f00 exp40 6e4dc340cd2e8f48,\u4e0e --expect-kernel-prefix \u7ed9\u51fa\u7684 exp41 \u524d\u7f00\u4e0d\u7b49",
+  "prefix_state": "final"
+ },
+ {
+  "page": "65-neg-unmapped-prefix",
+  "rc": 1,
+  "branch": "-",
+  "sha256": "00972649dae5b241b5219898be65457290e151a5ae58bca9762058ee1874f3c5",
+  "size": 69632,
+  "page_prefix": "1122334455667788",
+  "note": "\u9875\u524d\u7f00 1122334455667788 \u5728\u5951\u7ea6\u8868\u5916,\u5373\u4f7f\u4e0e\u671f\u671b\u524d\u7f00\u4e00\u81f4\u4e5f\u65e0\u6761\u4ef6 rc1 fail-closed",
+  "prefix_state": "final"
+ },
+ {
+  "page": "66-neg-old-contract-0x83",
+  "rc": 2,
+  "branch": "RESERVED_SLOT_VIOLATION",
+  "sha256": "48787a040caf5095202b42694eca953450a000b990035c11b4b4d7f0aeb69d29",
+  "size": 69632,
+  "page_prefix": "eb1c6a3fe29ec73c",
+  "note": "\u65e7\u9875\u4ee3 exp-30 \u524d\u7f00\u4e0b 0x83 \u4ecd\u662f\u4fdd\u7559\u69fd,\u975e\u96f6\u5373 rc2(\u4fdd\u7559\u96c6\u6309\u9875\u4ee3\u4f5c\u7528\u57df)",
+  "prefix_state": "final"
+ }
+]

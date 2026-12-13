@@ -49,6 +49,7 @@ __pycache__/
 # exp40 PROBE-GATE 合成页夹具同理入库(G4 落库批;validation 48991452054
 # 红因=57 页被 *.bin 吞掉未进 commit,本白名单为根因修复)。
 !tests/fixtures/exp40-probe-pages/*.bin
+!tests/fixtures/exp41-probe-pages/*.bin
 *.mbn
 *.fw
 *.pem

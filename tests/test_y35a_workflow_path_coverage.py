@@ -211,6 +211,17 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "scripts/y35a/decode_y35a_page.py",
         "evidence/device-runs/Y35A-EXP-20261213-41/DESIGN.md",
     ),
+    # exp41 PROBE-GATE page-matrix contract (probe integration batch,
+    # landed from staging): 31-page fixture matrix + landed generator,
+    # exp40 gates precedent shape. DESIGN pre-registered table is the
+    # truth source for every expected row.
+    "tests/test_y35a_exp41_probe_contract.py": (
+        "scripts/y35a/decode_y35a_page.py",
+        "evidence/device-runs/Y35A-EXP-20261213-41/DESIGN.md",
+        "tests/fixtures/exp41-probe-pages/expected.tsv",
+        "tests/fixtures/exp41-probe-pages/probe-matrix.json",
+        "tests/fixtures/exp41-probe-pages/gen_probe_pages_exp41.py",
+    ),
     # exp40 P3 coverage-strength companion (2026-12-13 landing): imports
     # the mother gates contract for dec/PAGES/EXPECTED/MATRIX and pins the
     # frozen exp-31 baseline page for undeclared-slot truth. Same decoder/

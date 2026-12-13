@@ -1,0 +1,32 @@
+page	rc	branch	prefix_state	sha256	size	page_prefix	note
+01-sr-insert-spin-k3	0	SR-INSERT-SPIN	final	eac13e3f352fba3531f93d2bc49ae372867bfddc1589a1b62bc7af4357f41e46	69632	468a4f48f01ea4e2	DESIGN 行1:C5=3 D0=3 CE=3(无返回标记),第 3 个 oid 停在插入定位 scan,H-SR 核心形态;CF/D1 钉死对象
+02-sr-maxscan-spin-k2	0	SR-MAXSCAN-SPIN	final	f8f20bee1cffda0bb11f043f838358026938848f44652bb3a1c6d78c7a3e8ff0	69632	468a4f48f01ea4e2	DESIGN 行2:C5=3 D0=2 CE=2,OID_AUTO max-scan 自旋,与 early 全注册预期矛盾,先离线审 early 段
+03-sr-lock-wait-k1	0	SR-LOCK-WAIT	final	a78b7b4d2b1a2b88ed8ab950ccce74a3b68c76d42af327ae67397f011fd8dd2d	69632	468a4f48f01ea4e2	DESIGN 行3:C5=3 D0=1 CE=1,已过版本检查/MALLOC 段,写锁等待实证(H-LOCK),锁持有者另查
+04-sr-pre-stage1-k4	0	SR-PRE-STAGE1	final	0796b3053e1a53a27b2bd6ee115be79f9790bd9e05b679ccdab16fda64ba4e2a	69632	468a4f48f01ea4e2	DESIGN 行4/勘误注2:C5=3 D0=5 CE=4,k=4 已进入未达阶段1 store,残值 5 系第 3 个 oid 终值,禁单槽归因
+05-sr-pre-stage1-k1-early	0	SR-PRE-STAGE1	final	85c962c823b8ffedcebffff5dd2fd819cba0e8a928f5d89c9b0ca490599f1a7d	69632	468a4f48f01ea4e2	DESIGN 行4/勘误注3:C5=3 D0=5 CE=1,k=1 残值 5 系 early __sysctl_set 注册终值,两态同判 SR-PRE-STAGE1
+06-sr-unlock-hang-k6	0	SR-UNLOCK-HANG	final	68d357fcc7abab008bd25bd8dee0c103e364e5331172dfb96732914bff9f90d8	69632	468a4f48f01ea4e2	DESIGN 行5:C5=3 D0=4 CE=6(无返回标记),插入已完成,挂在解锁段;离线审 lck_rw_unlock 路径
+07-sr-walk-gap-k3	0	SR-WALK-GAP	final	649a25903ea6be3ed6d662748c35d5e50bce7f9d304f122896324753efded872	69632	468a4f48f01ea4e2	DESIGN 行6:C5=3 D0=5 CE=0x8000...|3,第 3 个已返回,挂在第 4 个进入前(仪器缝隙)或 e->next 损坏
+08-sr-walk-tail-all-returned	0	SR-WALK-TAIL	final	76da9061fa6731c863459f483c5fe7e68ada9d81c5d642044c3df423050330cf	69632	468a4f48f01ea4e2	DESIGN 行7:C5=3 D0=5 CE=0x8000...|8,walk 8 个全返回但 C5 未写 4,挂在 walk 返回到 S1 写 4 之间
+09-registration-passed	0	REGISTRATION-PASSED	final	91019f3efe2a415d4b08b2245eaaa38fe4c32b41959e001c9fe29f723e49ba6f	69632	468a4f48f01ea4e2	DESIGN 行8:C5=4 注册全过,exp40 M1 表 C5=4 行=M1-GAP-SEGMENT-A 映射 REGISTRATION-PASSED;禁归因观测本身(R6)
+10-sr-row9-d0-zero-defensive	0	INCONCLUSIVE-UNLISTED	final	e030aeb2acad910e2aa62840e7fa721c4d7b8f28b7592627d1ddab3d98386651	69632	468a4f48f01ea4e2	DESIGN 行9/勘误注3:D0=0 且 C5=3 结构性不可达(early 已写 5),防御条目判 INCONCLUSIVE-UNLISTED;先怀疑页代混读或仪器缺陷
+11-sr-chain-empty	0	SR-CHAIN-EMPTY	final	1618718388c97a5eb3b95a46faa9e6770cb177118c38af839a0a9b679355ba1c	69632	468a4f48f01ea4e2	DESIGN 行9 等价证据:D0=5(early 终值)且 CE=0,从未进首个 oid,构造器链空/首指针损坏;与 SR-PRE-STAGE1 以 CE 区分
+12-sr-unlisted-ce0-d03	0	INCONCLUSIVE-UNLISTED	final	908a7a383e9f6bb2286061d8e2a9c8e26e2348d6ee5b2bbc12189db0fea5eda8	69632	468a4f48f01ea4e2	DESIGN 行10:M0 合法但未列组合(CE=0 walk 未进入而 D0=3 阶段游标在 register 中段),禁现场发明解释
+20-m1-register-hang-1	0	M1-REGISTER-HANG	final	9654227e7618cb0f5a34e1deb0001cb2daea4a5adddddef99dfc6da7d8d641a3	69632	468a4f48f01ea4e2	exp40 M1 保留:C5=1 且 C6=0,挂在 vfs_fsadd 调用内;walk 未进入,D0=5 系 early 终值
+21-m1-register-hang-2	0	M1-REGISTER-HANG	final	6a99c323955455f7791ae93bae33cd3d808027662d60bf7afdb1345f316bb14a	69632	468a4f48f01ea4e2	exp40 M1 保留:C5=2 且 C6=0,挂在 hfs_init_zones 调用内;D0=5 系 early 终值
+22-m1-fsadd-failed	0	M1-FSADD-FAILED	final	f6df4cd22ca4b36f1c8fcfa95c94a6116fadb1d054faed16faf5e6474b0c3fbf	69632	468a4f48f01ea4e2	exp40 M1 保留:C5=0xE0|ret vfs_fsadd 失败但循环继续,0x68 已写 ENODEV
+23-h1-pinned	0	H1-PINNED	final	7f0d3a47f3203bdd3e69b5ff949f2dd4debb19aa10030d45edb7eaba5504e2d8	69632	468a4f48f01ea4e2	exp40 §2 行1 保留:CC=2 + C8 未醒 + CA 停滞(sub-done=3>=2)三条件联合;注册全过几何 REGDONE
+24-post-flush-hang	0	POST-FLUSH-HANG	final	a162b3b82360bfca657d0d990cf2fe1915ed16c314a82e28dfbae245cd7e5a47	69632	468a4f48f01ea4e2	exp40 §2 行3 保留:CC=3 + 0x67/0x68 双 0,flush 已完成仍不返回;注册全过几何 REGDONE
+30-neg-sr-not-effective	3	-	final	8154ae12e55f26262d44faebcdb6d2fba0f4787962f77cb101d6f5db3c10e8df	69632	468a4f48f01ea4e2	DESIGN 不可判定节:四新槽全零而 C5=3,仪器未生效(SR-NOT-EFFECTIVE),先审 patch 是否进链/宏是否编译;rc3 无第二枪
+40-neg-ce-illegal	3	-	final	23023fd3f799b7e8749b3aed07084bde4160dd06ad7d3344f0af7548f9cca61d	69632	468a4f48f01ea4e2	M0-exp41 锁1:CE=9 越出 {0..8}∪{0x8000...|k,k∈1..8}
+41-neg-d0-illegal	3	-	final	ac754cc7869b96b353227bd7530f0d8b6b208fe798c26f2df7639247e3dbce1d	69632	468a4f48f01ea4e2	M0-exp41 锁2:D0=6 越出阶段游标 {0..5}
+42-neg-cf-va-out	3	-	final	832b285a8eddc3620ca65f851b7583f51003c648585777b249fcc63e0da4524f	69632	468a4f48f01ea4e2	M0-exp41 锁3:CF=0x1234 不在内核映像 VA 窗口(oid 指针硬合法集,非 exp40 sanity 软标注)
+43-neg-ret-mark-no-d0-5	3	-	final	7c72f38e6e1945e2bd4681534bb5bff66c3622c98f3f47e26dc954b2683536b8	69632	468a4f48f01ea4e2	M0-exp41 锁4:CE 已打返回标记而 D0=2!=5,register 已返回必过解锁写 5
+44-neg-ce-no-cf	3	-	final	0d5e1503674fb78ff81895c3c6476512071bbf37ee6060a29ccc02208b8a273f	69632	468a4f48f01ea4e2	M0-exp41 锁5:CE=2 非零而 CF=0,walk 索引在场而 oid 指针缺失
+45-neg-d0-no-d1	3	-	final	ed9777f84d2955afc68f121cfb20a052ea8689650ca7afcf7dfd15841a0c10cd	69632	468a4f48f01ea4e2	M0-exp41 锁6:D0=3 非零而 D1=0,阶段 1 已写而 new_oidp 缺失
+60-neg-canary-c0	2	RESERVED_SLOT_VIOLATION	final	985693870c18061f0c85b996b0308092869dca0f07584333f168d5e609f7f674	69632	468a4f48f01ea4e2	金丝雀 0xC0 被写,rc2 先于一切判读
+61-neg-bad-size	1	-	final	2074d2b40b67ed6ca33dedf70a7da0fb2a3115576627129e6f800bc81dd75702	69631	468a4f48f01ea4e2	69631 字节,长度校验拒绝
+62-neg-tail-magic	1	-	final	3db4eabc9967c439ac4fe936349c440d96da810a7f9e991172f6e559238fc8e5	69632	468a4f48f01ea4e2	尾标 Y35ATL06 破坏
+63-neg-xnu-magic	1	-	final	6459481ffd768b471e469489dac870be08cf3940c331451d08585ffd16b738d8	69632	468a4f48f01ea4e2	xnu 标 Y35AXNU2 破坏
+64-neg-wrong-prefix-exp40	1	-	final	6f74f2cdcf107a432df124cee1e4c98727f58cb90ace06881340421a375a0ee4	69632	6e4dc340cd2e8f48	页前缀 exp40 6e4dc340cd2e8f48,与 --expect-kernel-prefix 给出的 exp41 前缀不等
+65-neg-unmapped-prefix	1	-	final	00972649dae5b241b5219898be65457290e151a5ae58bca9762058ee1874f3c5	69632	1122334455667788	页前缀 1122334455667788 在契约表外,即使与期望前缀一致也无条件 rc1 fail-closed
+66-neg-old-contract-0x83	2	RESERVED_SLOT_VIOLATION	final	48787a040caf5095202b42694eca953450a000b990035c11b4b4d7f0aeb69d29	69632	eb1c6a3fe29ec73c	旧页代 exp-30 前缀下 0x83 仍是保留槽,非零即 rc2(保留集按页代作用域)
