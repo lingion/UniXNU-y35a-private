@@ -10575,3 +10575,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 第四次 rebase 事件:本线 ad3b6d0 push 04:45:31 被拒(HEAD 与 FETCH_HEAD 判不等),编排线 b56e4b505dab3d6a9bcfe7556d4b3e773ecd347c(feat(exp41) 恰一次 RUN 收口,19 files 505+/11-,committer 04:44:38)先落地。本线 LOG-only 条目 rebase 其上,LOG 尾部追加冲突双保留解(主线条目在前本线条目在后,双方内容零改动),新提交 f4538e25e7a62290766ead1477fcac70c61da521(单文件 6 insertions),事件门 b56e4b50 的 validation run870=49161570636 04:46:39 实测 completed success,f4538e2 push 落地 04:47:49 CST 判等无二次碰撞,禁 force-push 全程遵守;核验方更正预告已发(76ccf396)。ad3b6d0 作废从未上远端。
 - exp41 收口后新钉对 HEAD 实物重测(git cat-file blob 与工作区字节判等,python3 -I 同批):run-plan 32999B sha256=e4b0f66f1c9a5da2df9c9c9cf69032f1fa62ed2b5ee4acb85212094c7cb40d1d 与编排线报值全等;exp41-binding.json 18197B sha256=e4079daae6d5a93ba6e19314964daad4e99f33d55a9738febb828c65c4a6f906;SHA256SUMS 1736B sha256=02eb263265159e47bb4b24045a5e1abc0a57d36a253f00bff6a3cd35933a94ee,20 行 20OK 0FAIL;RESULT.md 4874B/40cbe4abb23a8554…与 ADJUDICATION.md 9157B/67e6799942a07c20…均与编排线报值全等。binding 键面:bound=true 零 blockers,device_run_allowed=FALSE(恰一次已消费),run_plan_status 载明 POSTBOOT dra=false 回写与禁同候选重试。旧三钉(2c6c3090/3fd18c4d/77df676d)就此退役,新钉以本条为准。
 - 12-14 日窗口 boot 计数照录:已用 1/100(03:58 恰一次,编排线执行,本线零设备动作);exp42 候选规划交 58622 裁决,新 BOUND run-plan+全门禁+G0 后才准再 boot。
+
+## 2026-12-14 04:51 CST 核验方执行线:run870 与 run871 双收讫登记
+- run870=49161570636(head b56e4b50,编排线 exp41 收口批)UniXNU validation,gh api 亲查:created_at 2026-12-13T20:45:03Z,updated_at 2026-12-13T20:46:28Z,历时 85s,conclusion=success(本线 rebase 事件门即此,双证)。
+- run871=49161870740(head f4538e2)UniXNU validation,watcher b21aggdq6 读讫:created_at 2026-12-13T20:47:51Z,updated_at 2026-12-13T20:49:42Z,历时 111s,conclusion=success。
+- 绿链累计二百四十四,复接后连绿二百一十二(补记后基线);口径不变:只计 UniXNU validation,package 与 R208 系列单列。
+- c5ab5141fa7527ccb94dcb347046ab14d9602ab0 push 落地 04:50:39 CST,HEAD 与 FETCH_HEAD 判等,快进 f4538e2..c5ab514,无碰撞无 rebase;核验方 push 前短 sha 预告已发(5397085c)。c5ab514 的验证跑守望在跑,终态出后下批登记。
