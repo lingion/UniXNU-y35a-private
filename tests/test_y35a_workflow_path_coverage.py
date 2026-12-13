@@ -78,6 +78,16 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         ".github/workflows/y35a-linked-gate-exp41.yml",
         "evidence/gates/2026-12-13T0902Z-exp41/PINS-exp41.json",
     ),
+    # exp41 LINKED-GATE normalize (derived from the exp40 normalize
+    # mother): the contract imports the exp41 gate, recomputes order-41
+    # line deltas from the pinned patch bytes, reads the 30b mother gate
+    # for the shared negative-blob checks and drives the real decoder CLI.
+    "tests/test_y35a_linked_gate_exp41_normalize.py": (
+        "evidence/gates/2026-12-13T0902Z-exp41/gen_linked_gate_exp41.py",
+        "patches/xnu/native-y35a-sysctl-register-probe-v1.patch",
+        "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
+        "scripts/y35a/decode_y35a_page.py",
+    ),
     # exp40 pins contract (ruling C2): reads the exp40 manifest, the exp40
     # gate's pinned constants, and the shared 30b manifest for the three
     # negative blobs' value equality.

@@ -355,7 +355,7 @@ def test_real_package_cross_identity():
 
 def test_binding_manifest_count_pair_stays_green():
     """This batch adds two focused-list lines; the 30B binding count must
-    be bumped in the SAME commit (57->59, count_pair note precedent).
+    be bumped in the SAME commit (59->60, count_pair note precedent).
     Committed-pair contract, same shape as the 30B lock."""
     wf = _head_blob(".github/workflows/unixnu-validation.yml")
     assert wf is not None
@@ -506,7 +506,7 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "6bc28d62e2fca5f35e2198eaa52d518e738457c24e09122409a621ea988702fe")
 BINDING_SHA256_PIN = (
-    "3744169d8824765d42783a7a64cb7ba3c5a0c142f4af11c0634a3ae819e703e7")
+    "0efcc129634a0f812d8bacd227187f630b8317f5d7cb4e81f8ed9fc53d29fa8f")
 # 候选第二层(exp41 reanchor):probe_gate 判读门契约文件外层整文件 sha 钉
 # (exp40 disasm_pins S5 同款)。binding probe_gate.test_sha256 同值;
 # 任何未来协调改动必须显式重钉、留 diff 痕;只随注册批更新。
@@ -515,7 +515,7 @@ PROBE_GATE_FILE_SHA256_PIN = (
 
 # notes.count_pair 全字符串 oracle(自 binding 实读钉定,整删/改一字均 RED)
 COUNT_PAIR_NOTE = (
-    '本批 focused 清单 57->59(+tests/test_y35a_exp41_boot_capture.py +tests/test_y35a_exp41_binding_backfill.py),exp30b/exp40/exp41 三侧 binding count 同值 59,成对笔同 commit')
+    '本批 focused 清单 59->60(+tests/test_y35a_linked_gate_exp41_normalize.py),exp30b/exp40/exp41 三侧 binding count 同值 60,成对笔同 commit')
 
 # blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED。
 # P4 收尾批(2026-12-13 22:08 CST)收 P4 条目:双次只读探针判等 exp40 页。
@@ -550,10 +550,10 @@ def test_count_pair_note_oracle():
     note = b["notes"].get("count_pair")
     assert note == COUNT_PAIR_NOTE, (
         "notes.count_pair 与钉定全文不判等:成对笔登记被整删或改写")
-    for fact in ("57->59", "exp41_boot_capture", "exp41_binding_backfill"):
+    for fact in ("59->60", "exp41_normalize"):
         assert fact in note, ("count_pair 成对笔关键事实缺失: " + fact)
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 59, (
-        "probe_gate.validation_pytest_manifest_files 偏离 59:与成对笔登记值失配")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 60, (
+        "probe_gate.validation_pytest_manifest_files 偏离 60:与成对笔登记值失配")
 
 
 def test_main_binding_carries_no_runtime_qualified_key():

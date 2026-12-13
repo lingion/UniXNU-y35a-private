@@ -131,7 +131,7 @@
     "test": "tests/test_y35a_exp41_gates.py",
     "test_sha256": "976c79df621d4bc4ef02b144df85877c5f5a6b333b88cee1a8a6b0d3f582580b",
     "test_status": "landed 2026-12-13: exp41 判读门契约(DESIGN 预注册判读表逐行锁),validation focused 清单在册",
-    "validation_pytest_manifest_files": 59
+    "validation_pytest_manifest_files": 60
   },
   "probe_pages": {
     "expected_tsv_sha256": "a6d1eeda6c430914c2f1076c558996d11396a0e5a743ff7498a44a90e3af4c56",
@@ -149,7 +149,7 @@
   "pin_rebackfill_history": [],
   "notes": {
     "derivation": "2026-12-13 21:1x CST P1 程序派生批:照 exp40 binding 键结构,真值全部来自 HEAD git blob 实算+包实物 fresh shasum+gh api artifact 记录(native 49086810539/package 49089541462 双 success 同 head 02b9340);P2 链比对闭(order 0..39 零失配+build 全等+drivers 十二关键键 EQ);P6 实物审计闭(QCDT/firmware/toolchain byte-equal+adt random-seed 64B+ramdisk 15 块三源归位+rootfs payload byte-equal);driver pin 口径差(DESIGN 文字 48965785414 对 manifest 实际引用重建 run 49085193084,二进制判等前提下单变量不破)已落 DESIGN 勘误注 4(2026-12-13 21:55 CST 回填批,文末追加,判读表区零触碰)",
-    "count_pair": "本批 focused 清单 57->59(+tests/test_y35a_exp41_boot_capture.py +tests/test_y35a_exp41_binding_backfill.py),exp30b/exp40/exp41 三侧 binding count 同值 59,成对笔同 commit",
+    "count_pair": "本批 focused 清单 59->60(+tests/test_y35a_linked_gate_exp41_normalize.py),exp30b/exp40/exp41 三侧 binding count 同值 60,成对笔同 commit",
     "pending": "P5 G8 当日函/P7 三方 READY;P4 已闭(2026-12-13 22:08 CST 双次只读 staging 探针,判等 exp40 页 76649042,白名单终值单条目,证据 captures/ 五件落库);升 BOUND 前本件保持 DRAFT/UNBOUND",
     "bound": "G6 翻转登记(2026-12-13 23:53 CST 落库):三方 READY 齐——编排 /Volumes/Mobile/unixnu-evidence-ledger/signoffs/FINAL-signoff-exp41-g6-20261213-2230.md sha256 f3a5c839775c5f3639db13df6ae7080ccc43f695c3f442042801eea6eb2fbda9/3771 B;核验 /Volumes/Mobile/unixnu-evidence-ledger/signoffs/READY-58622-exp41-g6-20261213-2252.md sha256 0a9ffe5f2dee8755eaac922ff6880a5ddd94c695f6987ca628bb9dd7c40d3694/6651 B;审计 /Volumes/Mobile/unixnu-evidence-ledger/signoffs/audit-ready-exp41-g6-20261213.md sha256 f1f11ac195c22d7c9b773f79f00b75d291df19d70be0be405bf568f1334f02c6/3537 B;恰三键 diff(bound/bound_blockers/notes.bound,照 exp40/30B 先例)+run_plan_status 互锁重钉键共四叶键;bound stays true after the exactly-once boot(step 4 writes back device_run_allowed=false only);device_run_allowed 保持 false,authorization 保持 null(dra 翻 true 与授权登记归 G8 注册批,门禁不放松);P4 已闭(2026-12-13 22:08 CST 双次只读探针,白名单终值单条目 76649042)"
   }
