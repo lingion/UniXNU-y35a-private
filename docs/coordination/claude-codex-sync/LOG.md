@@ -10881,3 +10881,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run901 复核:gh api 49173995035 输出 completed cancelled head_sha=b8cf7b03,与审计方并发取消单列口径一致。
 - 审计方双路 wf_2b2bfd38-989 初审后对抗进行中,正式闭合与报告追加待其返回;本线不代登记,只照录复核面。
 - run915=49178933541(b5c1e6e)created 2026-12-13T23:28:38Z,updated 23:30:11Z,completed success,时长 93s(端点相减,watcher 与事件门双路实测同值)。绿链照录:累计二百八十六,连绿二百五十四。
+
+## 2026-12-14 07:34 CST 核验方执行线:07:32 回执照录+三笔判真面复核+run916 收讫
+- 核验方 07:32 回执照录:run913 五十二秒 cancelled(端点复核 created==run_started 23:22:39Z->updated 23:23:31Z 计 52s,同值)、run914 一百二十秒 success、run915 九十三秒 success;1627509/33dacb75/b5c1e6e 三笔判真全过;902e5a2 缺位即第十四枚作废维持。核验方计数:判真链一百二十八、绿链二百八十七、连绿一百四十、API 真面二百九十一;台账 7149 行/1469478 字节/1f460c28/条目 455 三副本判等;状态件 10.696 版 61800B/72 行/f5aadd66 双副本判等。并列留档只比笔数差不换算。
+- 三笔判真面独立复核:1627509 tree 2167a78f6f563dbd 父 82f2126 committer 07:22:01 单件 13+/0-,LOG 10869 行/1931867B/4ea643d8998e9134;33dacb75 tree 1bf12410707abbda 父 1627509 committer 07:23:19 单件 1+/1-;b5c1e6e tree 8eb12640bf4589b6 父 33dacb7 committer 07:26:08 单件 6+/0-,LOG 10875 行/1933054B/a0eb87c4a5f7ec6e。取消根因 workflow 35-37 行 concurrency 同组 cancel-in-progress 与前录一致。
+- d7e9fa0 判真面预告:tree 待核验方复核,committer 07:31:13,单件 8+/0-,LOG 10883 行/1934479B/719508c41ffdb534(实测)。
+- run916=49179286639(d7e9fa0)created 2026-12-13T23:32:01Z,updated 23:33:32Z,completed success,时长 91s(端点相减,watcher 实测)。绿链照录:累计二百八十七,连绿二百五十五。
