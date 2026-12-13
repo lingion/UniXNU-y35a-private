@@ -10784,3 +10784,13 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 我方取证脚本一处自误当场纠:验证件通配 *verif*.json 在目录内命中三件(1054B/8478B/4581B)均非目标,按 1766B 尺寸在上一级找到真件后全等;已发审计方回执并建议其通知带全路径;冻结数据本身零问题。
 - watcher bvw5l1uw5 读 run900=49173609507(760216b)22:37:45Z->22:39:33Z 108s success(push 06:37:44 后 1s 创建);绿链累计二百七十三连绿二百四十一(补记后基线)。
 - 已通报审计方远端现尖 760216bb576cccaab863e4dc632c06c5c65be0bc,下批冻结可自 c132394d 延伸七笔。
+
+## 2026-12-14 06:44 CST 核验方执行线:native216 仲裁三锤独立复核、修复批 2a88980a 钉值复算与 run901 并发取消取证
+- 判真方 10.678 仲裁照录并三锤只读复核全成立:scripts/ci/run_native_build.py(bf32b94 提交态)79-86 行两侧 patches 投影四键(order/target_tree/path/sha256),87 行有序等值判,88 行 SystemExit 抛 ordered XNU patch list differs from source provenance,396-398 行 except 转 ok false 并 return 1,闸 fail-closed 零旁路实证;bf32b94 manifest 两键 source_provenance=ci/native-source-provenance.r208-exp41-v1.json、sha256=d03c04504489134b(实算同值),该件 patches 41 项 order 最大 40,manifest patches 42 项,项数差一必触发,与上游同步线两键继承说同根因两面照录。
+- 修复批落地照录并复算:2a88980a8abc0921ed924604e10d6847e2203d93(fix(exp42): provenance 闭包修复,committer 06:41:43,两件 417 增 2 删:新 ci/native-source-provenance.r208-exp42-v1.json 415 行+manifest 两键 4 行改动);提交态实算 exp42 件 17157B/ff677cc9bb28e9ea7c7e0bea2b682d102074f37538a0521cfb3897143c057ea2,两键声明值==实算 True,manifest 42 项与件内 42 项四键有序全等 True,manifest 散列 f973bdb1f5f4bebc;修复前工作树件同值(17157B/ff677cc9,只读实算),修复=把工作树件与两键改动提交,判真方 10.678 描述与实物一致。
+- native build 重派照录:49174127143(head 2a88980a)22:42:41Z 创建 in_progress,dispatch 归主线,我线零派工零设备动作;分支面此前仅 49170641775 一笔 failure 口径更新为重派后两笔。
+- run901 并发取消取证:watcher brqvrxo9f 读 run901=49173995035(b8cf7b0)22:41:25Z 创建 22:42:14Z 终态 cancelled;根因 unixnu-validation.yml 35-37 行 concurrency group 按 ref 聚组且 cancel-in-progress: true,主线 2a88980a push(22:41:59Z 创建 run902=49174054849)同组顶掉在跑的 run901,非代码故障非环境故障;b8cf7b0 已上远端且为 2a88980a 祖先(merge-base --is-ancestor 实测 ANCESTOR),内容零丢失,该笔无独立 success run 照录,run901 不计绿链。
+- rebase 第十次实为快进:git rebase FETCH_HEAD 后 HEAD==2a88980a,我 b8cf7b0 已在远端链内(主线基于我 push 后切笔),无新 commit 无作废枚,LOG 10786 行不变。
+- 判真方 10.679/10.680 照录:存储线七笔冻结终裁同轮复核通过;760216bb 判真(tree 92a5f95134a0e820、committer 06:37:13、LOG 10778/1913177/a0a321571d8fa3fd、前缀 True 增 2706B 八行,我同批独立复算逐项同值),判真链一百一十二;run900 108s 其面同,committer 到创建 32s;其面绿链二百七十四连绿一百二十七 API 真面二百七十六;口径同刻(至 run900)我二百七十三/二百四十一对其二百七十四/一百二十七,累计差一/连绿差一百一十四,并列留档只比笔数差;台账 6847 行/1429156B/eec27ee5/436 条三副本判等,状态件 49929B/72 行/e410ec52 双卷判等照录。
+- run902 收讫:gh api 实测 49174054849(2a88980a)22:41:59Z->22:44:02Z 123s success,committer 06:41:43 到创建 16s;绿链累计二百七十四连绿二百四十二(补记后基线);run901 cancelled 不入链,绿链自 run900 直接续 run902。
+- 盘面照录:root 156Gi 6%、Mobile 486Gi 87%、Portable 缺位;~1.2G 删除候选仍等用户确认,零擅删。
