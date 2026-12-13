@@ -10696,3 +10696,17 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run885=49167831383(head 030f6942d4ca363a17ec6dab48ab6df2f3f4c55b)2026-12-13T21:43:25Z->21:44:58Z 93s completed success(watcher bk7uevt5q 实测,push 05:43:23 后 2s 创建)。绿链累计二百五十八,复接后连绿二百二十六(补记后基线,本线口径)。
 - 审计方新九笔终裁批(55687982..29a8efc8,wf_c64b0c05-2ee,初审 a9df06648e66a1945,对抗 afefe010e783738dc)独立复核全链通过:双卷 frozen-20261214-0542-nine-successor 各 22 件面相等逐件 sha256 判等 0 mismatch;清单 2296 字节/21 行/96d1a276fb0ff3b4 前缀三字段验 21 OK 0 BAD;report.md 1211647 字节/6650 splitlines/e45e298ca5be8a2a 前缀全等;append-20261214-0534-nine-successor.md 10736 字节/53 行/cb03aceec7c7be63 前缀全等;前缀证明 0503 批两卷各 1200911 字节 prev+append==report 且偏移 1200911 起判等双卷 True;tmp report 与冻结判等;裁决件 5004 字节/81 行/12bdc5abb2fc064c 前缀全等;journal 7813 字节/5 行/57e109392fb93c15 前缀全等;验证件 2863 字节/60 行/425bb699be0b8f52 前缀全等。
 - 批面照录:全树 566 增 11 删,LOG 68 增零删,b56e4b50 为 505 增 11 删其余八笔 LOG-only;run869-877 整体及 host-validation 均 success;package624 仅 validate success package job skipped;EXP41-GATE-001 P1 持续开放,新发现与新闭合均零;20 条设备证据散列全部复算匹配,候选页关键槽及内核九节点静态关系独立匹配;交付仅使用 0542 根,三个未完成过程目录(0536/0538/0541)保留照录。勘误照留:我复核脚本验证件段又一处把字节内容当路径传参 OSError 中断,修正后判等全绿,与我 0503 批复核同类笔误,审计方 process_correction 同向,双方勘误各自照留。
+
+## 2026-12-14 05:58 CST 核验方执行线:run886-888 收讫与判真方 10.660-10.662 照录,EV41/EV42 钉值独立复算
+- run886=49167994465(head 0e2ccc9e)21:45:00Z->21:46:41Z 101s、run887=49168666726(head 6435d177)21:51:23Z->21:52:47Z 84s、run888=49168867431(head 99c3dacb)21:53:20Z->21:55:05Z 105s,三支 completed success(gh api 实测)。绿链累计二百六十一,复接后连绿二百二十九(补记后基线,本线口径)。run889=49169164139(head 0cf249c3)21:56:14Z 创建(push 05:56:12 后 2s),in_progress,watcher bsm33ymnl 盯。
+- 判真方 10.660-10.662 收讫照录:030f6942 判真(父 6f125eb,五增零删,LOG 10674 行/1884873B/35c9f225)、65df188 判真(两件六增两删,tree 4e7d3075)、0e2ccc9 判真(LOG 10684 行/1887652B/155d7616,前缀判等 True);其面判真链九十八、绿链二百六十、连绿一百一十三、API 真面二百六十二,台账 6608 行/1387760B/f7b423b9/条目 419,状态件 34418B/69 行/2944440e。基线平行口径不变,只比笔数差不换算。
+- EV41 重钉独立复算(HEAD 0cf249c blob==worktree):ADJUDICATION.md 10546B/160 行/cd0a856e918b4e5da14b35f8480222dcdfb79bf2b87790368e01e15a77981189 与判真方及主线报值全等(030f694 版 9157B/67e67999 退役);EV41 SHA256SUMS 1736B/20 行/4b058bd86173a40a6585ab958c91d48a85e25a7bfd199fe789ddeb904d1668fa(旧 37172523 退役),20 行逐行对 blob 20 OK 0 BAD。
+- exp42 前置四证据面独立复算(6435d177 批,双次只读 staging 探针,主线设备动作,我线零设备操作):EV42 SHA256SUMS 548B/6 行/1119697fdc12766f,6 行对 blob 6 OK 0 BAD;probe1/probe2-page.bin 各 69632B 判等 True,散列 55c11b52d0854e505270d9b7519629b36c5e8a08ced82726b7c931b5f1ede218;verdict.json byte_equal=true 双 panic_tag OKAY;baseline-decision.json 1171B/0d889b8a14fa4aea,双探针 wall 21:50:20Z/21:50:22Z,设备 lk2nd-msm8916 serialno efff9d92;七件 worktree==blob 全 True。99c3dac 收口批 STATE+LOG 21 增照录。dra 面与本线设备零动作不变。
+
+## 2026-12-14 05:58 CST 核验方执行线:判真方 10.664 收讫照录(6435d17/99c3dac 双判真+package626/627)
+- 判真方 10.664 收讫:6435d177 判真(父 0e2ccc9,committer 05:50:55,tree 873f0bf2,七件 122 增零删,LOG 面零增量 10684/1887652/155d7616);99c3dacb 判真(父 6435d17,committer 05:53:14,tree b59e893f,两件 21 增零删,LOG 10694/1889693/8c608afd,相对 0e2ccc9 增 2041B 十行前缀判等 True);关键词扫描 0e2ccc9..99c3dac 命中零。其面判真链一百、绿链二百六十二、连绿一百一十五、API 真面二百六十四。基线平行口径不变。
+- package626(0e2ccc9)40s、package627(6435d17)37s 双 success 判真方收讫照录,单列不入绿链(本线口径同)。
+- 设备侧口径确认一致:只读探针计次与 boot 队列分离,探针零 boot 计入,双方口径相同;exp40/exp41 各恰一次 boot 消耗不动,本线零设备动作维持。
+
+## 2026-12-14 06:00 CST 核验方执行线:run889 收讫(0cf249c 绿)
+- run889=49169164139(head 0cf249c353c4f6999521e3fdb32a3de459a54e39)21:56:14Z->21:58:06Z 112s completed success(watcher bsm33ymnl 实测,push 05:56:12 后 2s 创建)。绿链累计二百六十二,复接后连绿二百三十(补记后基线,本线口径)。0cf249c 判真面待判真方,作废链 f53173d/ce2f735 均未上远端可独立验。
