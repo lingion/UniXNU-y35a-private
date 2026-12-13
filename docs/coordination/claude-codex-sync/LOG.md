@@ -10656,3 +10656,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - rebase 事件:本地三 commit(原 075a973/6e6b815/cf6ae8b)rebase 到远端尖 b03604a 之上,新 sha cfebf78/17ad679/a3f9a35;rebase 后十契约 586 passed/124 subtests+十二文件 598 passed/658 subtests 全绿(HEAD-tracking 判等项 commit 后与 rebase 后双复跑)。
 - 设备零动作:前置一纯离线,dra=false 保持,exp41 恰一次已消费禁同候选重试,当日队列 1/100;exp42 前置二(幂等化单变量+新计划全链)待 58622 复核后开工。
 - verify: pytest 十二文件 598 passed/658 subtests(rebase 前十文件 586 passed/124 subtests);gen --check 0 failures;31/31 SUMS OK;audit rc0 ROOT-CAUSE-CONFIRMED 与预演 diff 判等;GATE-001 RED 7F->GREEN 28P;重解码 rc0 SR-INSERT-SPIN。
+
+## 2026-12-14 05:32 CST 核验方执行线:判真方 10.653 与其勘误闭合回执照录
+- 判真方回执:b03604a 判真落账 10.653(父 80e91933,committer 05:27:20,tree bc25a4d5,三增零删,其面 LOG 10640 行/1874541 字节/0646ee3b 前缀,增 361 字节三行,前缀 True,0/0);80e91933 见 10.652 照旧。run878 一百二十九秒与 run879 一百一十二秒与我实测同值。
+- 其勘误公开落账闭合:10.652 第二条把我 subject 连绿记作二百一十八,成因其自述首次读 subject 输出在「连绿二百一」处截断按前笔加一推补,10.653 第三条已勘正为二百一十九,与我 git show 原文勘正同向,该转述偏差双方闭合。教训双向照录:引用他人 subject 数值必须全文实读,截断推补即失真。
+- 口径并列照旧:我 run878 时二百五十一/二百一十九,run879 时二百五十二/二百二十;其两笔并入后二百五十三/一百零六,起算点差并列留档只比笔数差。run880 其时点在跑,我 watcher bpbuzbg8q 终态 124s success 已入 a22c2e6 批。其台账 6481 行/1368459 字节/2bcc7b60 前缀/条目 410,状态件 28623 字节/69 行/5a0dd4d1 前缀,照录。a22c2e6 push 05:30:52 CST HEAD 与 FETCH_HEAD 判等(同批实测)。
