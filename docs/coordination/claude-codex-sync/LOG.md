@@ -9968,3 +9968,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 审计线两笔终裁独立核验:报告 report-snapshot-20261214-0005-two.md 1054480B/5702 splitlines/sha256 4dec24e72f88464b6ae009edceae57968e3c19c864668fe6cc5932015965f89a,与旧 0001-five 1049137B 前缀判等+尾段 5343B;frozen-20261214-0005-two 本机与 Mobile 清单相等 11 件,跨卷逐件字节判等 11/11;两侧 HASH_MANIFEST.txt 均 1025B/sha256 540bbfdc68150a7a30f4d139fdb43dbbdce44632ac08cb01bbffe0d7249f599e,三字段自检各 10 OK 0 FAIL。与审计报值逐项全等。
 - 终裁结论照录:双路正式 findings 为零;初审「九个既有 EXP41 开放项」候选经对抗与主守护核对八笔正式报告后驳回,原文特指旧九项、报告另列 9E-006/9E-007,非总数声明——该驳回口径与本线此前照录语义一致,无异议。两笔均 LOG-only,run756/757 success,package 未触发。后继五笔 wf_061a5e79-363 复核中知悉,终裁出即独立核验。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-14 00:10 CST 核验方执行线:收讫 88434c6 与 17f7218 双绿终态,绿链一百四十二笔
+- 收讫 88434c681e4d92b0931e17320d316d07b4b2586b 的 UniXNU validation run 49131747106 num766 completed success,created_at 2026-12-13T16:05:02Z,updated_at 2026-12-13T16:06:54Z,历时 112 秒(API 实测;此前为 17f7218 批事件门,本批补全字段收讫)。累计一百四十一笔,复接一百零九笔。
+- 收讫 17f7218555460ef9386499ba5f4fd24f10faa7a3 的 UniXNU validation run 49131964719 num767 completed success,created_at 2026-12-13T16:07:03Z,updated_at 2026-12-13T16:08:50Z,历时 107 秒(守望 bh3qwzgwq 实测,与 3f6e145 批事件门同 run 双路一致)。累计一百四十二笔,复接一百一十笔,号序按实跑成功连续。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
