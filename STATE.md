@@ -1,25 +1,26 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-13T05:29:00+08:00。exp40 四批全落库全 CI 绿（gh 实查）：
-G5 回填批 752dca7（49022942178/49022942163）→G7 run-plan 落库批
-1d4d2d9（49023620015/49023620007，LANDED-DRAFT，run-plan blocker
-退役 2→1）→P3 覆盖强度批 28cc5e7（49025055649/49025055675，伴生
-契约 7 用例+focused/count 52 成对）→对象 N 四缺口批 3b6b7a5
-（49027989137/49027989194，dra 双入口门+boot NUL 门+capture OKAY 门
-三注册纯插入+契约手术+四处引脚同笔重钉；沙盒 RED 8F11P 全症状句→
-GREEN 124P+负控四路全红后还原；真工作树 fresh 139P+503P/1S/620sub+
-commit 后 count-pair 233P 全 rc0）。正式 LINKED-GATE fefb9ee run
-49020933297 success。HEAD=origin PUSH_EQUAL。新冻结身份五件：boot
-9f7fff03…/33537 B、capture 962867ad…/22328 B、binding dacd53b7…/
-17095 B、契约 f4108a29…/156190 B、run-plan a27ba370…/53614 B（全
-sha 见 LOG 05:24 节）。bound=false/bound_blockers 恰 1 条（协作方
-全量 READY 未收，照 30B 先例三方签核）；run_plan_status=LANDED-DRAFT
-（DRAFT/UNBOUND，升 BOUND 归 G6 恰三键 diff）。下一步：三方函（新冻
-结身份+17415 对象 N 收口+58622 红绿双向签核）→G6 三方 READY+binding
-复演全 MATCH+负控制恰 1 FAIL→升 BOUND 恰三键 diff（P7 回填 gate sha
-c0d8d6ac 三引脚）→G8 G0（吸收 oracle 语义删除逃逸）→G9 恰一次
-boot→G10 解码判读。`device_run_allowed=false`（首跑收口立即回写），双锁
-absent（capture finally 代际判等删锁），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
+更新时间：2026-12-13T08:04:00+08:00。exp40 硬化战役全落库全 CI 绿
+（gh 实查）：P2 存在性锁 28bf7ee→G6 复演 63 项全 MATCH+负控恰 1 FAIL
+（91cae82）→硬化批 A 六笔（fabc868/f3acf42 三线绿）→批 B 注册批
+66e3bef+批 A2 两域 00da533/68e9f52→预置红窗 4ed61af→backfill 域
+dcc6494+前提修 4acc647（两线绿 49042055220/49042055236）→LOG
+3452c1f 绿→G8 措辞注册批 8f55ab2（run-plan G8 注册步明文+三文件
+sha 互锁同笔；r1 红 3F162P→g2 真树 fresh 577P+1S+32sub rc0；
+package 49043150468 success，validation 49043150463 系 concurrency
+按设计取消，a927003 载荷判等覆盖 49043254931 success）→CI 补记
+0090dc5 validation 49043465794 success。HEAD=origin PUSH_EQUAL。新冻结三元组：run-plan
+1d37f6c9…/305 行、binding 0afa9692…、backfill 7dc318bf…/38 用例；
+段3 141b0315…(266-288)；boot_capture 144ae9ed/normalize 8cffbfa1/
+disasm_pins 110f96ba 不变。bound=false/bound_blockers 恰 1 条
+（协作方全量 READY 未收，照 30B 先例三方签核）；dra=false/
+authorization=null。四方通报已发。下一步：三方 READY 收讫→G6
+恰三键 BOUND 翻转（dra 不动；复演先重钉四引脚+脚本 :228/:231）→
+G8 G0+编排另行确认→注册批同笔三写（dra=true/authorization 非 null/
+入口增 authorization 检查+引脚重钉）→G9 恰一次 boot→立即回写
+dra=false（authorization 保留）→G10 解码判读。`device_run_allowed=false`
+（首跑收口立即回写），双锁 absent（capture finally 代际判等删锁；30B
+残锁 KEEP 归 G0 前锁协议批），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。exp40 已双重核验并 G1 落库 aa660a6（探针 e3c142d3 入仓+
 manifest/provenance 变体+24 用例契约+接线五面，RED 6 接线红→GREEN
 24P，focused 九件 298P/1S；草案 12/12 OK+基链 8c9411fa 99 版恰一

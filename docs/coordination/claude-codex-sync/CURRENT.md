@@ -1,3 +1,13 @@
+## Current handoff — 2026-12-13T00:04:00Z
+
+唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。`device_run_allowed=false`，双锁 absent，零设备动作维持。
+
+硬化战役全落库全 CI 绿（LOG 05:55-08:00 节为真源）：P2 存在性锁 28bf7ee→G6 复演 63 项全 MATCH+负控恰 1 FAIL（91cae82，9/9 OK）→硬化批 A 六笔 fabc868/f3acf42→批 B 注册批 66e3bef+批 A2 两域 00da533/68e9f52→预置红窗 4ed61af→backfill 域 dcc6494+前提修 4acc647（同缺陷类第二处，负控前提合成显式；49042055220/49042055236 两线绿）→LOG 3452c1f 绿→G8 措辞注册批 8f55ab2（run-plan :270-271 注册步明文+binding/backfill sha 互锁同笔重钉；r1 红 3F162P→g1 575P+3S→g2 真树 fresh 577P+1S+32sub rc0；归档 round-exp40-g8-wording-20261213-0757 SUMS 10/10 OK）→a927003 LOG（validation 49043254931 success）→0090dc5 CI 补记（validation 49043465794 success）。8f55ab2 package 49043150468 success，validation 49043150463 系同分支新推 concurrency 按设计取消，载荷判等覆盖。
+
+新冻结三元组：run-plan 1d37f6c9/305 行、binding 0afa9692、backfill 7dc318bf/38 用例；段3 (266-288) sha 141b0315。boot_capture 144ae9ed/normalize 8cffbfa1/disasm_pins 110f96ba 不变。bound_blockers 恰 1 条（三方全量 READY 未收）；dra=false/authorization=null。审计助手 P2 三条件全满足待其复算销项；编排 backfill 域独立复验 PASS（578P vs 577P+1S 差恰 1=disasm_pins Mobile 卷腿环境差异，同判）。
+
+下一步：四方 READY 收讫→G6 恰三键 BOUND 翻转（dra 不动；复演先重钉 boot_capture 144ae9ed/disasm_pins 110f96ba/run-plan 1d37f6c9/binding 0afa9692+脚本 :228/:231）→G8 G0+编排另行确认→注册批同笔三写（dra=true/authorization 非 null/入口增 authorization 检查）→G9 恰一次 boot→立即回写 dra=false→G10 解码判读（含 C9 IGROUPR RAZ/WI）。详见 LOG 2026-12-13 08:00 节。
+
 ## Current handoff — 2026-12-12T21:29:00Z
 
 唯一目标仍是 iOS 12.4.1 在 Y35A 真机达到 launchd、交互式 SpringBoard 和驱动验收；D1/D2/D3 均 NOT_MET。`device_run_allowed=false`，双锁 absent，零设备动作维持。

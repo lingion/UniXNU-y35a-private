@@ -1,9 +1,48 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-13T05:29:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-13T08:04:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：G5/G7/P3/四缺口四批全落库全 CI 绿，余 READY 单 blocker（2026-12-13 05:2x）
+## 当前阶段：批 B+A2 三域+两前提修+G8 措辞批全落库全 CI 绿，余三方 READY 单 blocker（2026-12-13 08:04）
+
+硬化战役自 05:34 同步点以来全部落库（LOG 05:55-08:00 各节为真源）：
+P2 存在性持久锁 28bf7ee+P13 勘误 3c0d0ae→G6 binding 离线复演 63 项
+全 MATCH+负控制恰 1 FAIL（91cae82，归档 9/9 OK）→17 项加固裁决
+（6151f74，硬化批提前至 BOUND 前）→硬化批 A 六笔 fabc868/f3acf42
+三线 CI 绿→六项发现终裁+批 B 注册批 66e3bef+批 A2 两域
+00da533/68e9f52→预置红窗先行小笔 4ed61af→批 A2 backfill 域
+dcc6494+前提修 4acc647（同缺陷类第二处，负控前提合成显式）两线 CI 绿
+（49042055220/49042055236）→LOG 收口 3452c1f CI 绿→G8 措辞注册批
+8f55ab2（run-plan :270-271 注册步明文+三文件 sha 互锁同笔重钉，
+r1 红 3F162P→g1/g2 全绿）→LOG a927003 validation 49043254931
+success+CI 补记 0090dc5 validation 49043465794 success。8f55ab2 package
+49043150468 success；其 validation 49043150463 系同分支新推
+concurrency 按设计取消，载荷由 a927003 判等覆盖。
+
+新冻结身份三元组（G8 批后）：run-plan
+1d37f6c9417cb3c1403e6e66ff45f7a6555aed110b459136e31ea0759d36af37/
+305 行；binding 0afa9692…；backfill 7dc318bf…/38 用例；段3
+(266-288) sha 141b0315…。boot_capture 144ae9ed/127 用例、normalize
+8cffbfa1、disasm_pins 110f96ba 本批零改动。bound=false/
+device_run_allowed=false/authorization=null，bound_blockers 恰 1 条
+「协作方全量 READY 未收（照 30B 先例三方签核）」。
+
+四方通报已发（编排终轮全量可开跑+审计助手 P2 三条件全满足供复算
+销项+58622 增量签核并入全量+17415 闭项复核）。下一步：三方 READY
+收讫→G6 恰三键 BOUND 翻转（bound/bound_blockers/notes.bound，dra
+不动；复演先重钉四引脚 boot_capture 144ae9ed/disasm_pins 110f96ba/
+run-plan 1d37f6c9/binding 翻转前 0afa9692，复演脚本 :228/:231 两引脚
+须重钉）→G8 G0 全门禁+编排另行确认→G8 注册批同笔三写
+（dra=true/authorization 非 null/入口 verify_bound 增 authorization
+检查+受影响契约引脚同笔重钉）→G9 恰一次 boot→立即回写 dra=false
+（authorization 记录保留）→G10 解码判读（--expect-kernel-prefix
+6e4dc340cd2e8f48，基线 exp-31 526471c4/69632 B，含 C9 IGROUPR
+RAZ/WI 判别）。G10 后第二加固批（gate 四修+第 9 :3082 注释 328→339+
+p3 头 :7 措辞精化）与 P12 改写（以 G8 明文为据）待办。双锁 absent
+（30B 残锁 device-lock.txt.lock 未跟踪 30B KEEP 不入，归 G0 前锁协议
+批）。零设备动作维持。
+
+## 历史阶段：G5/G7/P3/四缺口四批全落库全 CI 绿，余 READY 单 blocker（2026-12-13 05:2x）
 
 四批全落库全 CI 绿（gh 实查）：G5 回填批 752dca7（49022942178/
 49022942163）；G7 run-plan 落库批 1d4d2d9（49023620015/49023620007，
