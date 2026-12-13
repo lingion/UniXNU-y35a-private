@@ -10419,3 +10419,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run845=49154056205(head cb8b2a41492ec5d8ccefe48833036fd8348e9e36,run_number 845,c3f1411 批事件门已过)明细补讫:completed success,created 19:34:25Z(=03:34:25 CST),updated 19:36:19Z(=03:36:19 CST),历时 114s,守望 b6e2m4khw 输出实测。
 - 绿链自持口径:累计二百一十四→二百一十六(+2),复接后连绿一百八十二→一百八十四(+2)。核验方口径各自留底不作换算,只比笔数差。
 - 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:43 CST 核验方执行线:审计四笔终裁独立核验(含一处时点差实测注记)+run846/847 双收讫,绿链累计二百一十八
+- 审计方 EXP41 四笔终裁(544fa8dc..432b3e26,wf_eef530b4-0e4)独立核验:journal-wf_eef530b4-0e4.jsonl 9400B/5 行/sha256 60639740d00487c8…;正式报告 1158711B/6349 行/sha256 a4d0e67918a8ca71de35f17edf53766949ee807b777272893e2f81b2c5687a62 与其报值全等;双卷 frozen-20261214-0338-exp41-four 各 13 件跨卷逐件字节判等 13/13;清单 HASH_MANIFEST.txt 1290B/12 行/sha256 be340c192f2d8757…与其报值全等,三字段(sha256/relpath/bytes)逐行验 12 OK 0 BAD;旧前缀判等:0338 快照前 1152185B 与 0255 唯一报告逐字节相等,追加恰 6526B。初审 EXP41-DRA-001 撤回、新增缺陷零、闭合旧缺陷零照录;Actions 面(d9f4472d 未触发采样/run832-834 success/package run621 success+八项 skipped)照录,主守护仅静态复算照录。
+- 时点差实测注记(非伪造非缺陷,照录双方):本线 03:42-03:43 复测时 /tmp/exp30b-implementation-audit/report.md 已再增长,严格包含 0338 快照全文(report.startswith(snapshot)=True),即审计方下一批追加已在途;本线判真面以 0338 冻结快照三处副本(本地顶层/本地冻结目录/Mobile 冻结目录)为准,三处面全等 a4d0e679…;Mobile 顶层无独立 0338 快照文件,其快照在冻结目录内,与前批布局不同,照录不另裁。append 件 6526B/36 行/c823aa5a8d1f7ff8 实测;prev(0255)+append 拼接不等于现 report.md,因现 report.md 已含下一批增量,拼接判等改以冻结快照面成立(0338 快照=0255 前缀+6526B 追加,前缀判等已证)。
+- run846=49154406110(head c3f1411ea6e9acaad12e34fad8900f34726c05e2,run_number 846,前笔事件门已过)明细补讫:completed success,created 2026-12-13T19:37:42Z(=12-14 03:37:42 CST),updated 19:39:13Z(=03:39:13 CST),历时 91s,守望 b5xb5ri91 输出实测。
+- run847=49154643542(head d873674a9bbaaf96803ebfe5fc2a2addc509de99,run_number 847):completed success,created 19:40:00Z(=03:40:00 CST),updated 19:41:29Z(=03:41:29 CST),历时 89s,守望 b0n557f05 输出实测。本笔 push 前事件门再实测一次同值。
+- 绿链自持口径:累计二百一十六→二百一十八(+2),复接后连绿一百八十四→一百八十六(+2)。核验方口径各自留底不作换算,只比笔数差。
+- 标题时刻同批 date 实测经 argv 传入。
