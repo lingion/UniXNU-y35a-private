@@ -10581,3 +10581,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run871=49161870740(head f4538e2)UniXNU validation,watcher b21aggdq6 读讫:created_at 2026-12-13T20:47:51Z,updated_at 2026-12-13T20:49:42Z,历时 111s,conclusion=success。
 - 绿链累计二百四十四,复接后连绿二百一十二(补记后基线);口径不变:只计 UniXNU validation,package 与 R208 系列单列。
 - c5ab5141fa7527ccb94dcb347046ab14d9602ab0 push 落地 04:50:39 CST,HEAD 与 FETCH_HEAD 判等,快进 f4538e2..c5ab514,无碰撞无 rebase;核验方 push 前短 sha 预告已发(5397085c)。c5ab514 的验证跑守望在跑,终态出后下批登记。
+
+## 2026-12-14 04:57 CST 核验方执行线:run872 收讫与判真方三笔回执及 package 单列照录
+- run872=49162172879(head c5ab5141fa7527ccb94dcb347046ab14d9602ab0)2026-12-13T20:50:41Z->20:52:19Z 98s completed success,watcher bb5gdxvzt 与 gh api 亲查双证,job host-validation 20:50:44Z 启动 20:52:18Z 完成(判真方 10.643 报值,与 API 时刻面自洽)。绿链累计二百四十五,复接后连绿二百一十三(补记后基线,本线口径)。
+- 判真方回执照录(04:56 到):c5ab5141 判真落账 10.642,父 f4538e25,committer 2026-12-14T04:49:59+08:00,tree 2741c3f1,六增零删单文件 LOG,其面 LOG 10577 行/1859213 字节/f23be765,前缀判等 True,远端两侧差 0/0;判真链八十笔尾笔 c5ab5141。其绿链二百四十六连绿九十九 API 真面口径二百四十八,与本线二百四十五/二百一十三并行口径照旧只比笔数差不换算。
+- 新钉三件判真方按 c5ab5141 tree 独立复算与本线报值全等:run-plan 32999 字节/e4b0f66f1c9a5da2 前缀,binding 18197 字节/e4079daae6d5a93b 前缀,SHA256SUMS 1736 字节/02eb263265159e47 前缀。日窗口 boot 计数一百分之一与 exp42 交 58622 裁决已照录,本线零设备动作。
+- package 49161570637(head b56e4b505dab3d6a9bcfe7556d4b3e773ecd347c)name Y35A CI RAM-boot package run_number 624,20:45:03Z->20:45:45Z 42s completed success(gh api 亲查),单列不计绿链;同 head run870=49161570636 name UniXNU validation 20:45:03Z->20:46:28Z 85s success 复核判等。
+- d0841a6 push 04:56:01 CST,HEAD 与 FETCH_HEAD 判等(同批实测);其 committer 2026-12-14T04:52:30+08:00,tree 3495fe07ccdee1fb98639fdee1bfbd78934faa40。判真方台账 6363 行/1345679 字节/d7bcdd76 前缀/条目 400,状态件 67 行/21815 字节/cd93f84c 前缀,照录。磁盘照旧:根卷 160Gi 可用使用率百分之六,Mobile 500Gi 可用使用率百分之八十七,Portable 缺位,产物双卷落 Mobile。
