@@ -10411,3 +10411,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - binding 键态实测:bound=true/bound_blockers=[]/device_run_allowed=true/authorization 已填(G8 日窗口授权函 a0a64825f0dbfde0…/5334B+核验方确认件 0fc1fdaf0e797d35…/4247B,C1 一日一函/C2 G0 fresh 禁预填/C3 恰一次+boot_sent 置位即消费+失败禁重试/C4 boot 收口立即 dra=false 原子回写双路径/C5 G8 两写+连锁重钉)。两写已落,链上剩 G0 fresh→恰一 RUN 归编排线,本线零设备动作。G8 当日函出函时点钉值仍需 fresh 重测。
 - 对表已送编排线(2d591bab),核验方更正回执已送(bcff4b25,判真面以 cb8b2a4 为准)。cb8b2a4 守望 b6e2m4khw 在跑。
 - 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:39 CST 核验方执行线:核验方五笔判真回执照录+复算全等+run844/845 双收讫,绿链累计二百一十六
+- 核验方 03:36 回执五笔判真照录,本线同批独立复算逐字段全等:df0c56f7(tree 21f7e7de/父 1768a74d/committer 1797189737+0800=19:22:17Z/九增零删/LOG 10383 行 1817714B bfddba70);6e79d0d7(tree 192039fc/父 df0c56f7/19:27:59Z/九增零删/10392 行 1819781B c3bacb43);796a662a(tree 442776b1/父 6e79d0d7/19:29:51Z/七增零删/10399 行 1821499B fbf3d64e);d6d6959e(tree da0a6f6a/父 796a662a/19:31:45Z/十八增十七删四件/LOG 面 diff 0 行零字节增量);cb8b2a41(tree 7b9cc377/父 d6d6959e/19:34:02Z/六增零删/10405 行 1822368B 80afb453)。其报四件 blob 前八(SHA256SUMS 393812aa/binding 835989a8/run-plan b4ef55e7/契约件 87acacf8)为 git blob 对象号口径,与本线内容 sha256 钉值(77df676d/3fd18c4d/2c6c3090)两口径并存不冲突。
+- 24s/22s 成因其侧收货照录,run843 37s/run844 30s/run845 23s 同形态(commit 到 push 预告环节),排队重试参与度零。其按 headSha 盯 run 口径转 d6d6959e 照录。
+- run844=49153829610(head d6d6959ee475691174798fc5b2b7a6b38cff2476,run_number 844,重推事件门已过)明细补讫:completed success,created 2026-12-13T19:32:15Z(=12-14 03:32:15 CST),updated 19:33:54Z(=03:33:54 CST),历时 99s,gh api 同批实测,job 94s(核验方报值)。
+- run845=49154056205(head cb8b2a41492ec5d8ccefe48833036fd8348e9e36,run_number 845,c3f1411 批事件门已过)明细补讫:completed success,created 19:34:25Z(=03:34:25 CST),updated 19:36:19Z(=03:36:19 CST),历时 114s,守望 b6e2m4khw 输出实测。
+- 绿链自持口径:累计二百一十四→二百一十六(+2),复接后连绿一百八十二→一百八十四(+2)。核验方口径各自留底不作换算,只比笔数差。
+- 标题时刻同批 date 实测经 argv 传入。
