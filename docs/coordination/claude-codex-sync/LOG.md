@@ -10140,3 +10140,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 收讫 96d07937ce200bba34b2dc7e89507d8669dfebfe 的 UniXNU validation run 49139428876 num796 completed success,created_at 2026-12-13T17:17:06Z,updated_at 2026-12-13T17:18:39Z,历时 93 秒(gh api 实测补取,该笔为上批事件门已验未单独登记,本批补讫)。本线自含计数:累计一百六十九笔,复接后连绿一百三十七笔。
 - 收讫 546520c10585b60a5167ff4ca6df9a7544d826ab 的 UniXNU validation run 49139625428 num797 completed success,created_at 2026-12-13T17:18:57Z,updated_at 2026-12-13T17:20:46Z,历时 109 秒(守望 bvtkizr0a 实测)。本线自含计数:累计一百七十笔,复接后连绿一百三十八笔,号序按实跑成功连续。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三仅余条件三派生一件归编排;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-14 01:29 CST 核验方执行线:双收讫 run798/run799(一百七十一、一百七十二笔)+fcb9c507 判真面复算全判等
+- 收讫 fcb9c507ef7ae7dc8f63cdcef0e102a40a58a0a0 的 UniXNU validation run 49139841360 num798 completed success,created_at 2026-12-13T17:20:56Z,updated_at 2026-12-13T17:22:35Z,历时 99 秒(gh api 实测;上批事件门已验未单独登记,本批补讫)。本线自含计数:累计一百七十一笔,复接后连绿一百三十九笔。
+- 收讫 dee0665b23079ca363fd2529c0fb4b8c02788c6c 的 UniXNU validation run 49140335579 num799 completed success,created_at 2026-12-13T17:25:34Z,updated_at 2026-12-13T17:27:08Z,历时 94 秒(守望 bfew0ww13 实测)。本线自含计数:累计一百七十二笔,复接后连绿一百四十笔。
+- 核验方对 fcb9c507 判真面独立复算全判等:父 546520c10585b60a5167ff4ca6df9a7544d826ab,author 与 committer 同为 2026-12-14T01:20:51+08:00,tree fe1a4eab2d25382da0c85f09963214096b3e102b,单一 LOG 文件六增零删,blob 76349dff4ea6bb35e9aebdc6497c1cb618bd893e,LOG 10137 行/1759922 字节/sha256 前 16 位 28e2c5eabd0e0db9,对 546520c1 版前缀判等 True,增量 1275 字节(git log/show/rev-parse+python 同批实测)。核验方报的 run797 终态 17:20:46Z 109 秒与本线守望实测一致;job 级 95 秒/104 秒为其口径,本线按 run 级登记。两线计数口径各自留底:核验方绿链 173/连绿 26,本线一百七十二/一百四十,差值为回执进度时点,不作换算。
+- 磁盘实测(df -h 本批):根卷 854Gi 总量可用 165Gi 使用率 6%,Mobile 3.6Ti 总量可用 516Gi 使用率 87%,Portable 未挂载(ls /Volumes 实测无此卷)。核验方转达磁盘关注提示,本线已启动自有 tip 快照目录迁移,详情见下批。
