@@ -6,8 +6,9 @@ exp40_capture.py sha256 620c88c9..., both carrying every lock-hardening
 batch plus the dra/NUL/OKAY/AUTH four registered gate hunks), NOT the
 exp-30b generation. The exp-30b frozen templates remain locked as the
 grandparent objects. The exp40 candidate page 76649042... is the
-baseline_allowed freshness whitelist (draft single entry; the P4 final
-value is pinned at BOUND time from the double read-only staging probe,
+baseline_allowed freshness whitelist (FINAL single entry; P4 closed
+2026-12-13 22:08 CST by the double read-only staging probe: both probe
+pages byte-equal to this frozen exp40 page, evidence in EV41 captures/;
 never from memory).
 
 The exp41 derivation is a pure reanchor over the mother: Identity three
@@ -283,8 +284,8 @@ def test_binding_package_values_pinned():
         "468a4f48f01ea4e22e2c87dbf33fea20661640fd6b167b6c7c3d2b151b954d36")
     assert b["kernel_size"] == 13434992
     assert b["kernel_prefix"] == PREFIX41
-    # draft single-entry whitelist (P4 final value pinned at BOUND time
-    # from the double read-only staging probe, never from memory)
+    # FINAL single-entry whitelist (P4 closed 2026-12-13 22:08 CST by
+    # the double read-only staging probe, byte-equal to the frozen page)
     assert b["baseline_allowed"] == [
         "76649042c6a32a36540f1ec28e24bef4c8a483ee6ffa89a8e8670550ed56453c"]
     # BOUND flip contract (mother invariant, both directions): bound must
@@ -376,11 +377,12 @@ def test_real_package_img_kernel_embedded_prefix():
 
 
 def test_real_baseline_pages_match_binding():
-    # exp41 draft whitelist: the single frozen git-tracked exp-40 page
-    # (last real boot on this device line); it must hash into the binding
-    # whitelist, and the whitelist must contain nothing else. The P4
-    # final value may grow at BOUND time only from the double read-only
-    # staging probe measurement, never from memory.
+    # exp41 FINAL whitelist (P4 closed 2026-12-13 22:08 CST): the single
+    # frozen git-tracked exp-40 page (last real boot on this device line);
+    # it must hash into the binding whitelist, and the whitelist must
+    # contain nothing else. The double read-only staging probe measured
+    # both pages byte-equal to it; any future member change needs a fresh
+    # probe measurement, never from memory.
     b = _binding()
     seen = set()
     for ev in (EV40,):

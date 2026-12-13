@@ -1,0 +1,13 @@
+2026-12-13T14:08:01Z device opened (read-only probe)
+2026-12-13T14:08:01Z getvar:product -> OKAY b'lk2nd-msm8916'
+2026-12-13T14:08:01Z getvar:version -> OKAY b'0.5'
+2026-12-13T14:08:01Z getvar:unlocked -> OKAY b'yes'
+2026-12-13T14:08:01Z getvar:secure -> OKAY b'no'
+2026-12-13T14:08:01Z getvar:serialno -> OKAY b'efff9d92'
+2026-12-13T14:08:01Z probe1 oem y35a panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+2026-12-13T14:08:01Z probe1 get_staged -> OKAY [] size=69632
+2026-12-13T14:08:01Z probe1 page sha256=76649042c6a32a36540f1ec28e24bef4c8a483ee6ffa89a8e8670550ed56453c header=b'\x00\x00\x00\x00\x00\x00\x00\x00'
+2026-12-13T14:08:03Z probe2 oem y35a panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+2026-12-13T14:08:03Z probe2 get_staged -> OKAY [] size=69632
+2026-12-13T14:08:03Z probe2 page sha256=76649042c6a32a36540f1ec28e24bef4c8a483ee6ffa89a8e8670550ed56453c header=b'\x00\x00\x00\x00\x00\x00\x00\x00'
+2026-12-13T14:08:03Z verdict {"probe1_sha256": "76649042c6a32a36540f1ec28e24bef4c8a483ee6ffa89a8e8670550ed56453c", "probe2_sha256": "76649042c6a32a36540f1ec28e24bef4c8a483ee6ffa89a8e8670550ed56453c", "byte_equal": true, "equals_exp40_page_76649042": true}

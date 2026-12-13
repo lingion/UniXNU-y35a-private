@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""exp41 P4 read-only staging probe: oem y35a panic + upload x2.
+No download, no boot, no flash, no oem debug readq. Evidence to scratch dir.
+Protocol sequence copied from exp40_boot.py pre-boot section (lines 501-536).
+"""
+import sys, time, hashlib, json
+from pathlib import Path
+sys.path.insert(0, "/Users/lingion_k/unixnu-ci-package-worktree/evidence/tools")
+import fb2
+
+OUT = Path("/Users/lingion_k/unixnu-offline-scratch/exp41-p4-probe")
+log = []
+def out(m):
+    line = "%s %s" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), m)
+    log.append(line)
+    print(line, flush=True)
+
+EXPECTED = {
+    "product": b"lk2nd-msm8916",
+    "version": b"0.5",
+    "unlocked": b"yes",
+    "secure": b"no",
+    "serialno": b"efff9d92",
+}
+
+def probe(d, idx):
+    tag, data, infos = fb2.cmd(d, b"oem y35a panic", 30000)
+    out("probe%d oem y35a panic -> %s %r %s" % (idx, tag.decode(), data[:80], infos))
+    p = OUT / ("probe%d-page.bin" % idx)
+    tag, data, infos, size = fb2.get_staged(d, str(p), 180000)
+    out("probe%d get_staged -> %s %r size=%d" % (idx, tag.decode(), infos, size))
+    if tag != b"OKAY" or size != 69632:
+        raise SystemExit("probe%d invalid: tag=%r size=%d" % (idx, tag, size))
+    b = p.read_bytes()
+    sha = hashlib.sha256(b).hexdigest()
+    out("probe%d page sha256=%s header=%r" % (idx, sha, b[:8]))
+    return sha, b
+
+d = fb2.open_dev()
+out("device opened (read-only probe)")
+try:
+    for name in ("product", "version", "unlocked", "secure", "serialno"):
+        tag, data, infos = fb2.cmd(d, ("getvar:%s" % name).encode())
+        out("getvar:%s -> %s %r" % (name, tag.decode(), data[:80]))
+        if tag != b"OKAY" or data != EXPECTED[name]:
+            raise SystemExit("getvar:%s=%r != %r" % (name, data, EXPECTED[name]))
+    s1, b1 = probe(d, 1)
+    time.sleep(2)
+    s2, b2 = probe(d, 2)
+    verdict = {
+        "probe1_sha256": s1,
+        "probe2_sha256": s2,
+        "byte_equal": b1 == b2,
+        "equals_exp40_page_76649042": s1 == "76649042c6a32a36540f1ec28e24bef4c8a483ee6ffa89a8e8670550ed56453c",
+    }
+    out("verdict " + json.dumps(verdict))
+    (OUT / "verdict.json").write_text(json.dumps(verdict, indent=2) + "\n")
+finally:
+    try:
+        d.reset()
+    except Exception:
+        pass
+    (OUT / "probe-transcript.txt").write_text("\n".join(log) + "\n")

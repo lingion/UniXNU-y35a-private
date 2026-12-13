@@ -14,7 +14,9 @@ exp41 reanchor differences from the exp40 mother:
     49086810539 / package run 49089541462, same head 02b9340), so the
     landed-variant repin locks the exp41 manifest/provenance pair
     2396245d/d03c0450 and the order40 patch landing.
-  * blockers are the three DRAFT blockers P4/P5/P7 (full literal pin);
+  * blockers are the two remaining DRAFT blockers P5/P7 (full literal
+    pin; P4 closed 2026-12-13 22:08 CST by the double read-only staging
+    probe, evidence in EV41 captures/);
     the bound==empty-blockers biconditional stays, the unbound leg
     expects exactly three entries containing READY.
   * criteria truth source is the pre-registered DESIGN.md table (no
@@ -160,7 +162,7 @@ def test_binding_package_values_pinned():
     assert FORBIDDEN_EXP40_PREFIX not in stripped
     # BOUND flip contract (30B precedent, both directions): bound must
     # equal the emptiness of bound_blockers. The exp41 binding landed with
-    # all CI values measured; the three DRAFT blockers P4/P5/P7 stay
+    # all CI values measured; the two remaining DRAFT blockers P5/P7 stay
     # registered until the device-day gates close with real artifacts.
     assert b["bound"] == (len(b["bound_blockers"]) == 0)
     if b["bound"]:
@@ -282,7 +284,7 @@ def test_ci_blockers_retired_others_stay():
         assert b["bound_blockers"] == []
     else:
         assert "READY" in joined
-        assert len(b["bound_blockers"]) == 3
+        assert len(b["bound_blockers"]) == 2
 
 
 def test_decode_command_template_prefix_backfilled():
@@ -502,9 +504,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "a4ff31599b7727cb749b2db8d61fd276b071b6863b94fb6396dd1e6ec7411790")
+    "b1458c1d044b9634bb9074329cfc55294c8c6c8c5a31dad061c8e8b5f095367d")
 BINDING_SHA256_PIN = (
-    "635254abd773a7621365c3a84f230e6fa8312719cdaff49b9637b2d11b088139")
+    "18f3068bb79fa77ecc6c1386c5f4cf23ddbf02afa007a8bbd5e8b927e39048d2")
 # 候选第二层(exp41 reanchor):probe_gate 判读门契约文件外层整文件 sha 钉
 # (exp40 disasm_pins S5 同款)。binding probe_gate.test_sha256 同值;
 # 任何未来协调改动必须显式重钉、留 diff 痕;只随注册批更新。
@@ -515,16 +517,16 @@ PROBE_GATE_FILE_SHA256_PIN = (
 COUNT_PAIR_NOTE = (
     '本批 focused 清单 57->59(+tests/test_y35a_exp41_boot_capture.py +tests/test_y35a_exp41_binding_backfill.py),exp30b/exp40/exp41 三侧 binding count 同值 59,成对笔同 commit')
 
-# blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED
+# blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED。
+# P4 收尾批(2026-12-13 22:08 CST)收 P4 条目:双次只读探针判等 exp40 页。
 BLOCKERS_PIN = [
-    'P4 baseline_allowed 白名单终值未钉:设备双次只读 staging 探针实测现留页后裁定(判等 exp40 页 76649042 即单条目;历史页则按 exp40 仪器勘误先例裁成员,禁凭记忆钉)',
     'P5 G8 当日授权函未出:一日一函候选队列登记(用户 standing approval 2026-12-10 09:47 CST 永久批准 RAM-only fastboot boot 范围+设备线提速指令为凭据底层,函面另出)',
     'P7 G6 三方 READY 未齐:编排/核验/审计三方签核函(照 exp40 FINAL-signoff 先例)',
 ]
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=a4ff31599b7727cb749b2db8d61fd276b071b6863b94fb6396dd1e6ec7411790;DRAFT/UNBOUND,device_run_allowed=false,bound=false;升 BOUND 归主线 G6 三方 READY+binding 复演全 MATCH+负控恰 1 FAIL+G8 日窗口登记后按恰三键 diff 执行,本件不自行升格;P2/P3/P6 已闭,P1/P8 本批落库,P4/P5/P7 待上机日)')
+    'LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=b1458c1d044b9634bb9074329cfc55294c8c6c8c5a31dad061c8e8b5f095367d;DRAFT/UNBOUND,device_run_allowed=false,bound=false;升 BOUND 归主线 G6 三方 READY+binding 复演全 MATCH+负控恰 1 FAIL+G8 日窗口登记后按恰三键 diff 执行,本件不自行升格;P2/P3/P6 已闭,P1/P8 已落库,P4 已闭(2026-12-13 22:08 CST 双次只读探针实测判等 exp40 页,白名单终值单条目),P5/P7 待上机日)')
 
 # 授权口径钉定:UNBOUND 现态 authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (
