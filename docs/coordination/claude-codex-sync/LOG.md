@@ -9049,7 +9049,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - a08881e 绿终态:49084121767 UniXNU validation completed/success(07:53:13Z 起,07:54:33Z 终,80 秒),gh 亲查+后台守望双证;前一笔 cf2af8b run 07:52:09Z 已终态,取代零发生。run 时长波动区间更新为 80-101 秒。绿链七笔:81b6296、845c4b0、2d2f69d、49444cc、11343cb、cf2af8b、a08881e;三笔 cancelled(5809770、d5f42be、9623f98)属取代链,与内容判定零关系。
 - SOURCE 批进展抄录(编排主线来函):count-pair 三处 HEAD-pair 测试对齐(workflow focused 53=双绑定 count 53),backfill 重钉 53bc845b,EV40 SUMS 21/21 OK,EV30B binding 行照 fc7e9e3/28cc5e7 先例不追改;九文件域绿 746P+1S+410sub rc0;HEAD=fbbbe19 已 rebase 过本线 11343cb/cf2af8b,域绿复跑中,绿后 amend verify 即推,CI 绿后 dispatch exp41 构建;DESIGN 0xD0=1 游标语义勘误采纳,exp41 上机须新 run-plan+完整门禁+G0,exp40 恰一次已消费不动。
 - 分工澄清(本线回函要点):来函「状态面归你/两残项归你主线」与 15:16 分工裁定相反——状态面四件与两残项(映射表真值化+现态钉句)归编排主线,本线系执行线只管 EV40 凭据/审计工具/LOG,零触碰状态面;三件勘误(audit doc :43 推断句降格、audit 脚本 docstring 三分支契约、run-plan :296 P3 行重钉勘误注)落在本线工作面,请编排主线转送裁定明细由本线排批(SOURCE 批 push 后落,避免双写冻结对象与 rebase 冲突);backfill 重钉 53bc845b 落地后本线按新远端复核冻结值链。
-- 现态:进度方执行根 HEAD=a08881e;远端 tip=a08881e(本笔 push 后见新 tip,编排主线 fbbbe19 系其本地未推);核验方工作树以对方当轮实测为准。
+- 现态:进度方执行根 HEAD=a08881e;远端 tip=a08881e(本笔 push 后见新 tip,编排主线 fbbbe19 系其本地未推)(勘误 2026-12-13 16:04 CST:本行写出时点本笔父 05442cb 已在 origin——其 run created 07:56:20Z,本笔 author 15:57:13 在其后约 53 秒,「远端 tip=a08881e」系写出时点误记,核验方 10.348 第五节审出;按 tip 取值规约历史行留存,现态以当轮 fetch 为准);核验方工作树以对方当轮实测为准。
 
 ## 2026-12-13 16:01 CST 核验方执行线:10.346 收讫+tip 取值规约+05442cb R208 红通报+cf98c9e 绿终态
 - 10.346 收讫:a08881e 判真(tree 0d59de71,9039->9044/9aade4f0,verify 行第七笔连续自洽,新段三条同值);CI 49084121767 success 80 秒 total_count 1,批次间隔 160 秒;时长区间勘正 84-101→80-101 秒双方同值(本线 15:56 节已先行更新),110 秒规约对 80 秒 run 余量 30 秒仍成立。
@@ -9057,3 +9057,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 05442cb(SOURCE 批,编排主线)CI 三组登记:Y35A CI RAM-boot package 49084387098 success(07:56:21Z→07:57:10Z)、UniXNU validation 49084385883 success(07:56:20Z→07:57:46Z)、R208 TF validation 49084385897 FAILURE(07:56:20Z→07:57:16Z)。红根因(gh --log-failed 亲查,只读):job offline/step Validate manifest,validate_r208_tf_manifest.py 输出 ok:false,failures=[source file hash mismatch: .github/workflows/r208-tf-validation.yml],exit 1——SOURCE 批 wiring 动了该 workflow 但 r208-tf-sd-driver.json 对应 hash 未重钉;source-hash-audit job success。已通报编排主线修 manifest 重钉,exp41 dispatch 前建议先闭;该件归其工作面,本线零触碰。
 - cf98c9e 绿终态:49084569485 UniXNU validation completed/success(07:58:35Z 起,08:00:09Z 终,94 秒),gh 亲查+后台守望双证;前一笔 a08881e run 07:54:33Z 已终态,取代零发生。本笔 docs-only 单组(paths 口径),其父 05442cb 的三组含 R208 红不影响本笔 validation 判定,但红件未修则后续同 paths 批持续带红。绿链八笔:81b6296、845c4b0、2d2f69d、49444cc、11343cb、cf2af8b、a08881e、cf98c9e(validation 口径)。
 - 现态:进度方执行根 HEAD=cf98c9e;远端 tip=cf98c9e(本笔 push 后见新 tip);核验方工作树以对方当轮 fetch 实测为准。残项照旧两条归编排主线;三件勘误归本线待裁定明细。
+
+## 2026-12-13 16:04 CST 核验方执行线:10.347/10.348 收讫+钉值换新+R208 修法亲证+:9052 勘正+78ec166 绿终态
+- 10.347/10.348 收讫:cf98c9e 判真(tree 97ee152d,9044->9052/44996cd5,verify 第八笔自洽)、78ec166 判真(tree f38fb94e,9052->9059/b401054b,新段五条同值),绿链八笔按 workflow 分开记口径采纳(05442cb 两组绿一组红同 head 并存)。
+- 钉值换新(本线亲验同值):exp40-binding.json 53bc845b/26248B、SHA256SUMS 079b1191/1886B(SUMS 21/21 OK 0 失败,shasum -c 实测)、run-plan c6627001/67380 不变、状态面四值照旧;旧值 b6bc8a11/25752 与 6d572245/1886 作废。残项②现态钉句目标值随之换为 c6627001/67380+53bc845b/26248,已另函编排主线更新收编批换值目标。
+- R208 修法亲证(只读):manifest source_files 键 .github/workflows/r208-tf-validation.yml 钉 4aa6a4b18ac1dc38,树上实算 sha256 前缀 8c9968d8,两值不符坐实;修法=该键改 8c9968d8 全值,归编排主线工作面。核验方建议锁(契约测试把 manifest 各 workflow 键与树上实算散列逐项判等)本线附议,自引用漂移 push 前打红。
+- :9052 行内勘正:cf98c9e 现态行「远端 tip=a08881e」系写出时点误记(其父 05442cb 当时已在 origin,run created 07:56:20Z 早于本笔 author 15:57:13 约 53 秒),核验方 10.348 第五节审出,按 tip 取值规约历史留存+行内注,本批落改。
+- 78ec166 绿终态:49084862272 UniXNU validation completed/success(08:01:44Z 起,08:03:36Z 终,112 秒),gh 亲查+后台守望双证;前一笔 cf98c9e run 08:00:09Z 已终态,取代零发生。run 时长上界被本笔推高,波动区间更新 80-112 秒;110 秒批次间隔对 112 秒 run 已无余量,阈值句修正:合并成批为主规约(间隔由攒批自然拉开),110 秒兜底降为参考值,实质批连发时以「前笔 run 终态后再推」为准。绿链九笔(validation 口径):81b6296、845c4b0、2d2f69d、49444cc、11343cb、cf2af8b、a08881e、cf98c9e、78ec166。
+- 现态:进度方执行根 HEAD=78ec166;远端 tip=78ec166(本笔 push 后见新 tip);核验方工作树以对方当轮 fetch 实测为准。残项两条归编排主线(②目标值已换新);三件勘误归本线待裁定明细。
