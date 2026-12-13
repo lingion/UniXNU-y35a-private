@@ -21,6 +21,8 @@ on:
       - 'ci/native-source-provenance.r208-exp30b-v1.json'
       - 'ci/native-build-manifest.r208-exp40-v1.json'
       - 'ci/native-source-provenance.r208-exp40-v1.json'
+      - 'ci/native-build-manifest.r208-exp41-v1.json'
+      - 'ci/native-source-provenance.r208-exp41-v1.json'
       - 'ci/manifests/r208-tf-emmc-root-fallback-v3-candidate.json'
       - 'ci/y35a-ci-package-manifest.json'
       - 'evidence/y35a-20261102/boot3-20261106/touch-t02-20261109/dtb10-cache/dtb10.dts'
@@ -71,6 +73,7 @@ on:
       - 'patches/xnu/native-y35a-post16-trace-v1.patch'
       - 'patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
       - 'patches/xnu/native-y35a-mountroot-path-probe-v2.patch'
+      - 'patches/xnu/native-y35a-sysctl-register-probe-v1.patch'
       - 'scripts/ci/verify_apfs_preroot_source.py'
       - 'scripts/ci/audit_native_source_pins.py'
       - 'scripts/y35a/package_native.py'
@@ -99,6 +102,7 @@ on:
       - 'tests/test_y35a_workflow_path_coverage.py'
       - 'tests/test_y35a_exp30b_instrumentation.py'
       - 'tests/test_y35a_exp40_variant_contract.py'
+      - 'tests/test_y35a_exp41_variant_contract.py'
       - 'tests/test_y35a_exp40_binding_backfill.py'
       - 'tests/test_y35a_linked_gate_exp40_normalize.py'
       - 'tests/test_y35a_linked_gate_exp40_workflow.py'
@@ -139,6 +143,8 @@ on:
       - 'ci/native-source-provenance.r208-exp30b-v1.json'
       - 'ci/native-build-manifest.r208-exp40-v1.json'
       - 'ci/native-source-provenance.r208-exp40-v1.json'
+      - 'ci/native-build-manifest.r208-exp41-v1.json'
+      - 'ci/native-source-provenance.r208-exp41-v1.json'
       - 'ci/manifests/r208-tf-emmc-root-fallback-v3-candidate.json'
       - 'ci/y35a-ci-package-manifest.json'
       - 'evidence/y35a-20261102/boot3-20261106/touch-t02-20261109/dtb10-cache/dtb10.dts'
@@ -189,6 +195,7 @@ on:
       - 'patches/xnu/native-y35a-post16-trace-v1.patch'
       - 'patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
       - 'patches/xnu/native-y35a-mountroot-path-probe-v2.patch'
+      - 'patches/xnu/native-y35a-sysctl-register-probe-v1.patch'
       - 'scripts/ci/verify_apfs_preroot_source.py'
       - 'scripts/ci/audit_native_source_pins.py'
       - 'scripts/y35a/package_native.py'
@@ -217,6 +224,7 @@ on:
       - 'tests/test_y35a_workflow_path_coverage.py'
       - 'tests/test_y35a_exp30b_instrumentation.py'
       - 'tests/test_y35a_exp40_variant_contract.py'
+      - 'tests/test_y35a_exp41_variant_contract.py'
       - 'tests/test_y35a_exp40_binding_backfill.py'
       - 'tests/test_y35a_linked_gate_exp40_normalize.py'
       - 'tests/test_y35a_linked_gate_exp40_workflow.py'
@@ -627,6 +635,8 @@ jobs:
               NATIVE_MANIFEST=ci/native-build-manifest.r208-exp30b-v1.json ;;
             ci/native-build-manifest.r208-exp40-v1.json)
               NATIVE_MANIFEST=ci/native-build-manifest.r208-exp40-v1.json ;;
+            ci/native-build-manifest.r208-exp41-v1.json)
+              NATIVE_MANIFEST=ci/native-build-manifest.r208-exp41-v1.json ;;
             *)
               echo "unsupported native manifest selection: $REQUESTED_NATIVE_MANIFEST" >&2
               exit 1 ;;

@@ -82,7 +82,7 @@
     "test": "tests/test_y35a_exp30b_gates.py",
     "test_sha256": "4698fe8875dd7e7cdea7ac6b1ac4f10c6f8af0b84686144abad431986af59053",
     "groups": 34,
-    "validation_pytest_manifest_files": 52,
+    "validation_pytest_manifest_files": 53,
     "wiring_commit": "b5e1d40"
   },
   "boot_args_sha256": "8f1c6cb706f7a78fcb426106e90bf9e342ef3634bb929783adc8fbdae1ba2d08",
@@ -140,6 +140,7 @@
     "probe_gate_count_46": "2026-12-12 20:2x CST 主线代写(exp40 G3 21 键回填批成对同笔): probe_gate.validation_pytest_manifest_files 45->46, 配对对象是同笔 workflow focused 清单新增 tests/test_y35a_exp40_binding_backfill.py 一行; 照 57b4014 成对笔先例键值代写与 workflow 同 commit 落库, 其余键零改动。",
     "probe_gate_count_47": "2026-12-12 23:12 CST 主线代写(exp40 G4 落库批成对同笔): probe_gate.validation_pytest_manifest_files 46->47, 配对对象是同笔 workflow focused 清单新增 tests/test_y35a_exp40_gates.py 一行; 照 57b4014/probe_gate_count_46 成对笔先例键值代写与 workflow 同 commit 落库, 其余键零改动。",
     "probe_gate_count_48": "2026-12-13 00:4x CST 主线代写(exp40 入口落库批后半成对同笔): probe_gate.validation_pytest_manifest_files 47->48, 配对对象是同笔 workflow focused 清单新增 tests/test_y35a_exp40_boot_capture.py 一行(exp40 双入口契约测试, 派生自 30b 母本); 照 57b4014/probe_gate_count_47 成对笔先例键值代写与 workflow 同 commit 落库, 其余键零改动。",
-    "probe_gate_count_51": "2026-12-13 03:15 CST 主线代写(exp40 LINKED-GATE G5 落库批成对同笔): probe_gate.validation_pytest_manifest_files 48->51, 配对对象是同笔 workflow focused 清单新增三行 tests/test_y35a_linked_gate_exp40_normalize.py(exp40 内核链接门契约, 派生自 30b normalize 母本, 裁决 B 后 338 用例) + tests/test_y35a_linked_gate_exp40_workflow.py(exp40 workflow 接线锁, 派生自 30b 10 锁) + tests/test_y35a_disasm_pins_exp40.py(裁决 C2 exp40 专属 pins 契约, 30b 三件零触碰); 照 57b4014/probe_gate_count_48 成对笔先例键值代写与 workflow 同 commit 落库, 其余键零改动。"
+    "probe_gate_count_51": "2026-12-13 03:15 CST 主线代写(exp40 LINKED-GATE G5 落库批成对同笔): probe_gate.validation_pytest_manifest_files 48->51, 配对对象是同笔 workflow focused 清单新增三行 tests/test_y35a_linked_gate_exp40_normalize.py(exp40 内核链接门契约, 派生自 30b normalize 母本, 裁决 B 后 338 用例) + tests/test_y35a_linked_gate_exp40_workflow.py(exp40 workflow 接线锁, 派生自 30b 10 锁) + tests/test_y35a_disasm_pins_exp40.py(裁决 C2 exp40 专属 pins 契约, 30b 三件零触碰); 照 57b4014/probe_gate_count_48 成对笔先例键值代写与 workflow 同 commit 落库, 其余键零改动。",
+    "probe_gate_count_53": "2026-12-13 15:40 CST 主线代写(exp41 SOURCE 批成对同笔): probe_gate.validation_pytest_manifest_files 52->53, 配对对象是同笔 workflow focused 清单新增 tests/test_y35a_exp41_variant_contract.py 一行; 照 57b4014/probe_gate_count_51 成对笔先例键值代写与 workflow 同 commit 落库, 其余键零改动。"
   }
 }

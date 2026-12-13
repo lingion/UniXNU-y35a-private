@@ -157,6 +157,21 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "scripts/ci/build_y35a_ci_package.py",
         "scripts/ci/verify_r208_native_kernel.py",
     ),
+    # exp41 variant contract (order-40 sysctl-register probe): same input
+    # shape as the exp40 variant contract above, pointed at the exp41 pair,
+    # the sysctl-register probe and the landed pre-registered DESIGN.
+    "tests/test_y35a_exp41_variant_contract.py": (
+        "ci/native-build-manifest.r208-exp41-v1.json",
+        "ci/native-source-provenance.r208-exp41-v1.json",
+        "patches/xnu/native-y35a-sysctl-register-probe-v1.patch",
+        "evidence/device-runs/Y35A-EXP-20261213-41/DESIGN.md",
+        "evidence/device-runs/Y35A-EXP-20261210-31/captures/candidate-page.bin",
+        ".github/workflows/unixnu-validation.yml",
+        ".github/workflows/r208-tf-validation.yml",
+        ".github/workflows/y35a-ci-package.yml",
+        "scripts/ci/build_y35a_ci_package.py",
+        "scripts/ci/verify_r208_native_kernel.py",
+    ),
     # exp40 binding backfill (G3 21-key batch): reads the landed exp40
     # binding, the 30B binding count pair and the validation focused list
     # (HEAD blobs). Both bindings live under evidence/, watched by the

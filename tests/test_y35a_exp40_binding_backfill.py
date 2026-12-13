@@ -496,7 +496,7 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "c6627001714334b7689bf9b68002017e3c64572406e1eef89f7760e300bf0c29")
 BINDING_SHA256_PIN = (
-    "b6bc8a116107ac6f38e6fc51e820e0fe703b1b16fd193f95160e9fecac1f57de")
+    "53bc845bd6e4f67b2cf4fb080e62c8b40d375abe740d6d762bd57befe4626f8a")
 # 候选 24 第二层(2026-12-13):disasm_pins 契约文件外层整文件 sha 钉(S5 同款)。
 # 键集入口锁的预期表读自该文件自身,外层钉使任何未来协调改动必须显式重钉、
 # 留 diff 痕;只随注册批更新。G6 复演脚本第 60 项契约引脚与本常量同值演进。
@@ -724,8 +724,27 @@ def test_probe_gate_count_52_note_oracle():
         "notes.probe_gate_count_52 与钉定全文不判等:成对笔登记被整删或改写")
     assert "51->52" in note and "28cc5e7" in note, (
         "probe_gate_count_52 成对笔关键事实缺失:51->52/28cc5e7")
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 52, (
-        "probe_gate.validation_pytest_manifest_files 偏离 52:与 note 登记值失配")
+    # 现值断言随成对批显式重钉(批 B 先例):count_52 note 是历史登记,
+    # 全文锁不变;现值由最新成对笔(count_53)承载,52->53 归 exp41 SOURCE 批。
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 53, (
+        "probe_gate.validation_pytest_manifest_files 偏离 53:与最新成对笔登记值失配")
+
+
+# notes.probe_gate_count_53 全字符串 oracle(exp41 SOURCE 批成对同笔落库,
+# 自改后 binding 实读钉定,整删/改一字均 RED;文风照 probe_gate_count_52)
+PROBE_GATE_COUNT_53_NOTE = (
+    '2026-12-13 15:40 CST 成对笔登记(exp41 SOURCE 批同笔落库): probe_gate.validation_pytest_manifest_files 52->53, 配对对象是同笔 workflow focused 清单新增一行 tests/test_y35a_exp41_variant_contract.py(exp41 sysctl register probe 变体契约, 四类 27 用例, 派生自 exp40 变体契约蓝本); 照 28cc5e7/probe_gate_count_52 成对笔先例, focused 清单行数/exp30b-binding 与 exp40-binding 双侧 count 同值 53, 其余键零改动。')
+
+
+def test_probe_gate_count_53_note_oracle():
+    b = _binding()
+    note = b["notes"].get("probe_gate_count_53")
+    assert note == PROBE_GATE_COUNT_53_NOTE, (
+        "notes.probe_gate_count_53 与钉定全文不判等:成对笔登记被整删或改写")
+    assert "52->53" in note and "exp41" in note, (
+        "probe_gate_count_53 成对笔关键事实缺失:52->53/exp41")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 53, (
+        "probe_gate.validation_pytest_manifest_files 偏离 53:与 note 登记值失配")
 
 
 # 第 15 项控制段独立冻结锁:run-plan 三段各一段 sha256 常量(程序化提取自
