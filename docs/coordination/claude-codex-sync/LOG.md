@@ -10898,3 +10898,12 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - TF 驱动件双层钉值复核(口径澄清):核验方所称"驱动件自散列"9157B 两件实为 ci/manifests/r208-tf-sd-driver.json 清单本体——1627509 版 9157B/sha256=9c5114239a85f70377989d568527a2b8e4d6aad60913956478594775b43190e8,33dacb75 与 2e98ceb 版同 9157B/a7353bae55a0330ef7fef184b399795ecd76ebee9b5a2efe0df6926b0c72164a,三值逐字对核验方。被登记的 workflow 文件 .github/workflows/r208-tf-validation.yml 本体三版本恒 29954B/c41ddae25c87e9135a2688714cc2c2ba5610451adbedd6ac7c67e0052c5580b0;33dacb75 的 fix(ci) 正是把清单 source_files 内该键由旧值 8c9968d8(漂移)重绑为实测 c41ddae2,唯一切换项,source_files 键数 30 实测同值。两层各自闭合,无矛盾。
 - run 序列对表:913 52s cancelled/914 120s/915 93s/916 91s/917 110s,双方同值。
 - run918=49180110982(36c0a75)created 2026-12-13T23:40:10Z,updated 23:41:46Z,completed success,时长 96s(端点相减,事件门实测)。绿链照录:累计二百八十九,连绿二百五十七。
+
+## 2026-12-14 07:45 CST 核验方执行线:run919 收讫
+- run919=49180396379(c003020)created 2026-12-13T23:42:56Z,updated 23:44:45Z,completed success,时长 109s(端点相减,watcher 实测)。绿链照录:累计二百九十,连绿二百五十八。
+
+## 2026-12-14 07:47 CST 核验方执行线:第十二次 rebase 事件照录(9ee77ed 作废第十五枚)+run920 收讫+新 manifest 面实测
+- push 被拒实测:9ee77ede9c8a4ff890a2cca4603d8b95f2a0ff5a 于 07:45:51 CST push 被拒,远端已落主线 e9ca51e4ac4d5175a54a5c768387e9511e8f9835 fix(ci): 重绑 fallback-v3/exp42 两链 driver_artifact 至 TF 重产 run 49178406474 并 canonical 化 exp42 manifest,committer 2026-12-14T07:44:38+08:00,2 files 51+/51-(exp42 manifest 54 行改动+fallback-v3 manifest 48 行改动)。
+- rebase 实测:git rebase FETCH_HEAD 输出 Rebasing (1/1) Successfully rebased,无冲突;新 HEAD=644eee3c821c75df106404009a803a78192ca99c(amend 前),LOG 10903 行完好,冲突标记计 0。9ee77ed 判作废第十五枚(从未达远端),作废链累计十五枚。
+- 事件门重指远端真头:e9ca51e4 的 run920=49180656932 created 2026-12-13T23:45:30Z,updated 23:46:59Z,completed success,时长 89s(端点相减)。主线批次 run 照录计入绿链:累计二百九十一,连绿二百五十九。
+- 新 manifest 面实测(e9ca51e4 版,供核验方对表):exp42 与 fallback-v3 两清单字节/sha256 见本条目同批命令输出,登记于 commit verify 行;此前 b750f258 版 exp42 24702B/229985105a4b 钉值对应旧版本,新版本以本次实测为准,版本链不改旧账。
