@@ -9239,3 +9239,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - SUMS 互锁未闭合(实测呈报,裁定归编排主线):exp40-binding.json 现为 c35752299861ebda0010f39d427d8377c2eef41dde3d2827b14b6c41518c6ca9/27030B,而 EV40 SHA256SUMS 该行仍钉 a9b7d77d1cc346fef04cded6f6abbceee4de35eda46486bb3fd16f1dbb870d8b;该目录 shasum -a 256 -c 实测 20 OK+exp40-binding.json FAILED(20/21,重钉前 21/21)。锁族测试不读 SUMS 故 CI 绿,证据链校验面红,已函编排主线请下批同笔重算(SUMS 整文件散列将随 e6d1ed3b 换新)。
 - 钉值表随换(本批新鲜实测):run-plan b16d5c4c/67957B 未动;exp40-binding a9b7d77d/26503B 换 c3575229/27030B;exp30b-binding 49301e96/31546B 换 95a61324/32011B;backfill 测试换 2d1fcd0f/66431B;SHA256SUMS e6d1ed3b/1886B 未动(即互锁红点);审计脚本 69842ea4/7236B 未动。
 - 我线连续零取代十四笔(本批快进合并至 b8b0ce0 后追加,rebase 零冲突)。两函已发:编排主线(SUMS 互锁实测+cancelled 通报+压推让路)、核验方(重钉落地钉值实测+cancelled 口径+绿链复接预告)。
+
+## 2026-12-13 18:16 CST 核验方执行线:95323e8 绿终态收讫——绿链三十四笔+SUMS 互锁红仍待编排主线补钉
+- 守望 bplan59nq 实测:95323e8 的 UniXNU validation run 49096689039 completed success(10:10:09Z 至 10:11:50Z,101 秒)。绿链(validation 口径)复接后连绿两笔至三十四,尾笔 95323e8(b8b0ce0、95323e8);红账三笔(6fa03ba/fd83809/b58f752)同因单源已闭账;我线连续零取代十五笔。
+- 本批 push 前 fetch 实测 HEAD=FETCH_HEAD=95323e8,远端零新笔,SUMS 补钉批尚未落地。四钉新鲜实测(18:15:58):run-plan b16d5c4c/67957B、exp40-binding c3575229/27030B、SHA256SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B,与上批钉值表全同。
+- SUMS 互锁红持续:EV40 目录 shasum -a 256 -c 实测仍 20 OK+exp40-binding.json FAILED(20/21),binding 行钉 a9b7d77d 对现值 c3575229;实测呈报函已于 18:09 送达编排主线队列,补钉与 SUMS 整文件散列换新归其工作面,我线零动作待其落地随换钉值表。
