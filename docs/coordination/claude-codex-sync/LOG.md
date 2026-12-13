@@ -9752,3 +9752,12 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 目录自检:EV40 21 OK 0 FAILED;EV30B 11 OK 2 FAILED(双列基线);EV41 4 OK 0 FAILED。
 - Mobile du 复算仍在后台跑(21:24:38 起跑),两线出数后并排落账;处置归用户逐项裁决,本线零擅动。
 - 远端对齐:HEAD=FETCH_HEAD=74eb2bb9,无竞态新笔。设备侧本线零动作,exp41 P4/P5/P7+G0 归编排主线。
+
+## 2026-12-13 22:16 CST 核验方执行线:收讫 1a60255 绿终态+编排 P4 探针批核验,绿链一百零六笔
+- 1a60255(head 1a60255afb32d774c192f8d402381fadccc4c234)UniXNU validation run 49119828346 num730 completed success,14:11:21Z 至 14:13:05Z,历时 104s(watcher 实测输出)。
+- 绿链自含口径:本节收讫之 run730 为累计第一百零六笔;复接后连绿七十四。上节 1a60255 收讫 run729 为一百零五/七十三,序列连续无跳号。
+- 远端新笔快进对齐:编排主线 25bb2639(P4 baseline_allowed 终值实测闭批,parent 1a60255a,author 22:12:05+08/committer 22:12:55+08,tree 576fe612,10 文件 113+/23-)。本线工作区无未推笔,merge --ff-only 干净快进,HEAD=25bb2639。
+- 编排 P4 批独立核验(设备动作归编排主线,本线只核验落库物):captures 五件实测——probe1-page.bin/probe2-page.bin 均 76649042/69632B 且 cmp 逐字节判等,与 EV40 冻结候选页 captures/candidate-page.bin cmp 判等(本线 python 逐字节实算 True);verdict.json 728094f8/237B 四键实读(probe1/probe2 sha 同值+byte_equal true+equals_exp40_page true);probe.py 2f426de6/2335B+probe-transcript.txt 81ebbd3a/1217B。EV41 SUMS 扩至 9 件(294e35f2/774B),目录自检 9 OK 0 FAILED。binding 18f3068b/13148B(P4 blocker 收 3->2,baseline 终值单条目 76649042);RUN-PLAN b1458c1d/27310B(P4 行回填,仍 DRAFT,bound=false/dra=false/authorization=null 零触碰);双契约成对重钉 e40608c7/53633B+de56de36/169353B。契约独立重跑:backfill+boot_capture+path_coverage 三件 177 passed/480 subtests 11.02s rc0。P4 闭,余 P5/P7+G0 归编排上机日。
+- 二十二钉中其余十七件新鲜实测(22:14:19 CST,快进前树)无漂移;快进后变动五件(binding/RUN-PLAN/双契约/EV41 SUMS)已按新值登记如上。目录自检:EV40 21 OK 0 FAILED;EV30B 11 OK 2 FAILED(双列基线);EV41 9 OK 0 FAILED。
+- Mobile 盘面实测(22:14:19 df):已用 3351153152 KB/余 555732480 KB(约 530Gi,86%),与核验方审计线定时上报同量级;较 21:24 本线首测 564091904 KB 减约 8Gi,期间本线零删除零大写入,消耗归属待判(候选:审计/编排冻结批与构建产物)。du 复算仍在后台(21:24:38 起跑),出数后两线并排落账;处置归用户逐项裁决,本线零擅动。
+- 设备侧本线零动作。远端对齐:HEAD=FETCH_HEAD 待 push 后复核。
