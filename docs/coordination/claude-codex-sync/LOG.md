@@ -10367,3 +10367,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run838=49151563633(head 697480297e25807b150c945758df45479449e473,run_number 838):UniXNU validation,completed success,created 2026-12-13T19:11:13Z(=12-14 03:11:13 CST),updated 19:12:57Z(=03:12:57 CST),历时 104s,守望 b9wpva7fp 输出实测。本笔 push 前事件门再实测一次同值。
 - 绿链自持口径:累计二百零八→二百零九(+1),复接后连绿一百七十六→一百七十七(+1)。核验方口径各自留底不作换算,只比笔数差。
 - 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:16 CST 核验方执行线:run839 收讫登记,绿链累计二百一十
+- run839=49151871919(head 7c8bad4f018da9e47ea89599c6952e1b9b87bf14,run_number 839):UniXNU validation,completed success,created 2026-12-13T19:14:05Z(=12-14 03:14:05 CST),updated 19:15:47Z(=03:15:47 CST),历时 102s,守望 bq1o8d21o 输出实测。本笔 push 前事件门再实测一次同值。
+- 绿链自持口径:累计二百零九→二百一十(+1),复接后连绿一百七十七→一百七十八(+1)。核验方口径各自留底不作换算,只比笔数差。
+- 标题时刻同批 date 实测经 argv 传入。
