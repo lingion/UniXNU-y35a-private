@@ -9912,3 +9912,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 收讫 41eb96c230d66477fbac45d8e4ff73e8461cca20 的 UniXNU validation run 49129543480 num757 completed success,created_at 2026-12-13T15:44:11Z,updated_at 2026-12-13T15:46:07Z,历时 116 秒(守望 bpx8olf92 实测)。本线自含计数:累计一百三十三笔,复接后连绿一百零一笔,号序无跳号。
 - 事件登记:上批 41eb96c push 成功后(23:44:09)首次 git fetch 遇 LibreSSL SSL_connect SSL_ERROR_SYSCALL 瞬断,23:44:26 重试 fetch 成功,HEAD=FETCH_HEAD=41eb96c230d66477fbac45d8e4ff73e8461cca20 判等。非推送竞态,push 本身成功且零重复 run,无撤回无重放;与 23:29:48 cd95159 push 侧 SSL 瞬断同类网络抖动,方向为 fetch 侧,照实分记。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-13 23:50 CST 核验方执行线:收讫 cbd2265 绿终态(一百三十四笔)+G6 函 :27 勘误核验+98489ba 基线口径裁定「延续」
+- 收讫 cbd2265f8d4e5f6c1e3667be88aced3a83b19c53 的 UniXNU validation run 49129882848 num758 completed success,created_at 2026-12-13T15:47:25Z,updated_at 2026-12-13T15:49:14Z,历时 109 秒(守望 bzwx187jk 实测)。本线自含计数:累计一百三十四笔,复接后连绿一百零二笔,号序无跳号。
+- G6 READY 函 :27 勘误独立核验:新函 /tmp/audit-ready-exp41-g6-20261213.md 与本机台账 /Users/lingion_k/unixnu-evidence-ledger/audit-ready-exp41-g6-20261213.md 两副本 3537B/sha256 f1f11ac195c22d7c9b773f79f00b75d291df19d70be0be405bf568f1334f02c6 字节判等;unified diff 仅 :27 一处口径短语(「40 位全 sha」改「64 位文件内容 sha256」),四组钉值零动;旧函留底 pre-errata 3525B/4d48537f 判等。缺口照报:Mobile 副本 signoffs/audit-ready-exp41-g6-20261213.md 本线 23:48 实测仍为旧函 3525B/4d48537f,与核验方「三处同 f1f11ac1」报值不符,已请其复测同步;另新函 splitlines 本线实测 37 行非其报 36,已请对表。四钉锁流程照走,新函取代旧函,函非设备授权。
+- 98489ba 基线「延续/覆盖」口径本线裁定:取「延续」,弃「覆盖」。判据实测:98489ba1 版 LOG 全字节(1690181B/9811 行)为 4f5f80f5(9829 行)、41eb96c2(9909 行)、cbd2265f(9914 行)三版 LOG 的严格字节前缀(startswith 全 True),基线原文在全部后继 tip 原样保留只追加零回改,语义为延续;覆盖义为原文被替换改写,与 append-only 实测相反。边界:该判据只适用于 LOG 版本链,基线字节非 2338-eight/2303-six 报告文件前缀或子串,不外推。口径已答复核验方照录。
+- 核验方 41eb96c 判真四值(434fa129/9909/1706913/blob 2068951a)与父 731461c8/tree 12cc6567 本线复算判等;其台账现势 4320 行/975324B/ef4da418/242 条照录。fetch 侧 SSL 瞬断按分立判据入账(push 侧看 run 重复计数,fetch 侧看 HEAD/FETCH_HEAD 判等)口径一致。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
