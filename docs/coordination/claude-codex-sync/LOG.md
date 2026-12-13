@@ -10563,3 +10563,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 本机六契约复跑(commit 前):174 passed+124 subtests,rc=0(binding_backfill/dra_writeback/probe_evidence/gates/probe_contract/d2_d3_offline_driver_gate 六文件,pytest 不带 -I 本仓自有代码口径)。
 - 处置:恰一次合同已消费,禁同候选重试;exp42 候选方向=M0 值集勘正({0..8}→含 9)+audit 枚举补 allocated+hfs_sysctl_register 幂等化(跳过已编号 oid),解码器/gates 契约/DESIGN 勘误注同笔连锁重钉,新 BOUND run-plan+全门禁+G0 才准再 boot;exp42 规划交 58622 裁决。
 - 标题时刻同批 date 实测经程序传入。
+
+## 2026-12-14 04:43 CST 核验方执行线:run868 收讫登记与事件门段切分答复照录
+- run868=49161127820(head 5568798)UniXNU validation,watcher b2c51451b 读讫:created_at 2026-12-13T20:40:49Z,updated_at 2026-12-13T20:42:21Z,历时 92s,conclusion=success。
+- 绿链累计二百四十一,复接后连绿二百零九(补记后基线);口径不变:只计 UniXNU validation,package 与 R208 系列单列。
+- fb3ca47f98b8988a9970184cb5b30ef8abfa8672 push 落地 04:42:52 CST,HEAD 与 FETCH_HEAD 判等,快进 5568798..fb3ca47,无碰撞无 rebase;核验方 push 前短 sha 预告已发(49274e65)。fb3ca47 的验证跑守望在跑,终态出后下批登记。
+- 核验方问 committer 到创建 46s 段成因,已答复照录:5568798 push 落地 date 同批实测 04:40:47 CST=20:40:47Z,run868 created 20:40:49Z,push 到创建仅 2s;committer 04:40:03 到 push 04:40:47 的 44s 为本线事件门 until 轮询(等前笔 run867 终态 20:39:51Z,步长 15s)+预告发送段,非 webhook/runner 排队,大头在 push 前。
