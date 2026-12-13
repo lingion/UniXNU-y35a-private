@@ -9325,3 +9325,12 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-13 18:59 CST 核验方执行线:bc7959a 绿终态收讫——绿链四十九笔(互锁余额零项 EV40 21/21)
 - 守望 bv5knuafl 实测:bc7959a 的 UniXNU validation run 49101024737 completed success(10:57:16Z 至 10:58:54Z,98 秒)。绿链(validation 口径)四十九笔,尾笔 bc7959a——互锁余额零项、EV40 目录 21 行全过(18:59:28 shasum -c 新鲜实测 21 OK)。复接后连绿十七笔;红账三笔闭账不变;我线连续零取代二十八笔。
 - 四钉本批新鲜实测(18:59:28)全同现行表:run-plan b16d5c4c/67957B、exp40-binding c3575229/27030B、SHA256SUMS 4d2cfb92/1886B、审计脚本 69842ea4/7236B;push 前 fetch 实测远端零新笔,exp41 四段链实质批与 C5=3 新 P1 裁定仍待编排主线。
+
+## 2026-12-13 19:05 CST 核验方执行线:第二次 push 竞速收口+f7e5be9 成对批收讫——绿链五十笔(互锁余额零项、EV40 目录 21 行全过)
+- 竞速经过:18:59:59 本线 da46155(bc7959a 绿四十九回执)push 被拒 non-fast-forward,fetch 得新远端笔 f7e5be9(主线 storage P2 接线成对批,author 18:59:21);19:00:15 rebase FETCH_HEAD 零冲突,da46155 重放为 1dd5155,零 run 类(同 push 仅 tip 触发,head_sha 查询 total_count=0,19:04:10 实测),重放笔内历史原文照留,本条为其后新时点。
+- f7e5be9 七件内容核验:workflow 141 行插 tests/test_y35a_exp41_gates.py(focused 清单程序计数 54 件去重 54,19:04:39 实测);exp30b/exp40 双 binding count 53 到 54+note54;backfill 新 oracle+现值断言重钉+BINDING_SHA256_PIN 重钉 d53bb757;path_coverage GATE_INPUTS 注册 exp41_gates;EV30B SUMS 第 6 行重钉 076a79a8、EV40 SUMS 第 14 行重钉 d53bb757,两行等长替换。
+- CI:f7e5be9 = run 49101250230 completed success 92s(10:59:56Z 至 11:01:28Z,19:04:10 查询)。绿链(validation 口径)五十笔,尾笔 f7e5be9,互锁余额零项、EV40 目录 21 行全过(19:04:09 复测);复接后连绿十八笔(b8b0ce0 起至 f7e5be9)。
+- 钉表换值(19:04:09 新鲜实测):exp40-binding c3575229/27030B 换 d53bb757/27645B;EV40 SUMS 4d2cfb92 换 ce86fb64/1886B;exp30b-binding 95a61324/32011B 换 076a79a8/32438B;EV30B SUMS b7dcb37d/1134B 第 6 行 076a79a8 与实测 binding 判等;backfill 测试 2d1fcd0f/66431B 换 4fc4bc51/67788B;run-plan b16d5c4c/67957B 与审计脚本 69842ea4/7236B 不变。
+- 主线闭掉两项待裁决:其一 EV30B 第 6 行冻结快照语义——f7e5be9 选择重钉并逐笔定责(首次失配 a66926c 12-12 17:00 成对批改 binding 漏钉,此后十代链,49301e96 与 95a61324 系两个采样点);其二 storage P2 exp41_gates 册外零执行——同批接线闭环。C5=3 早返回 P1 行为裁决仍归主线,本批未含,继续挂账。
+- EV30B 复算结构性说明(新实测,非红):本线 fresh clone 下 shasum -c 得 11 行 OK 加 2 行 FAILED open or read,缺项 usb-watch.log 与 usb-watch-stderr.log 被 .gitignore 第 18 行 *.log 忽略,git log --all 对该两路径零跟踪记录(19:04:39 实测),仓库侧只能覆盖 13 行中 11 行;主线 verify 行 13/13 为含设备现场日志的工作树口径。仓内 11 行全 OK 零哈希失配。此覆盖差登记供审计侧冻结口径选择,与 EV40 结构性遮蔽同类。
+- exp41 四段链(SOURCE/BUILD/GATE/RUN-PLAN)仍零 commit:f7e5be9 为测试接线批非四段本体,evidence/device-runs/Y35A-EXP-20261213-41/ 仍仅 DESIGN.md,run-plans 无 20261213-41 文件(19:05 复测)。设备面零动作。
