@@ -1,5 +1,17 @@
 # UniXNU Y35A 状态
 
+更新时间:2026-12-14T05:42:00+08:00。exp41 收口 PASS+两 MINOR 勘误批(本批):
+58622 收口 PASS 函 a3453699/7087 B 实物判等收讫;两 MINOR 独立核验判真
+(:117 路径 scripts/ci->scripts/y35a;§2.4 hfs 9 成员全部在 early 集内,
+468a4f48 二进制实证 set#656-664 NOAUTO 全 False);勘误注第八节文末追加
+(ADJUDICATION 67e67999->cd0a856e/10546 B,历史原句零改写),EV41 SUMS :1
+同笔重钉,勘误 commit 160ae17;243ea56 三 run 全部 success(882/625/227,
+gh api 独立复核 headSha 判等);exp42 裁决函收讫含新增第四前置(白名单重裁,
+双次只读 staging 探针实测判等,预期 55c11b52 以实测为准)。设备零动作,
+dra=false 保持,当日队列 1/100。下一步:exp42 前置四(只读探针)+前置二
+(幂等化单变量候选+新 run-plan/binding/G6/G8/G0 全链);GATE-001 重签等待。
+
+## 历史状态段落(exp42 前置一勘正批原文):
 更新时间:2026-12-14T05:32:00+08:00。exp42 前置一勘正批(本批,三 commit 已
 rebase 到远端尖 b03604a 之上:勘正 cfebf78/audit 补项 17ad679/GATE-001 a3f9a35;
 58622 裁决函最终版 sha256 2d92f10f/7070 B 实物判等收讫,勘正上界 9 版为准):
