@@ -10167,3 +10167,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run801 时点差照录:核验方本条消息记 run801(49141032246)此刻 in_progress 终态稍后补;本线守望 bwzmqzvfo 已实测其 completed success(17:32:07Z->17:33:37Z 90 秒)并于 0ce71f0 批收讫,属其消息撰写时点早于终态的时点差,照录不作勘误。
 - 计数口径照旧:核验方全链 175/连绿 28,本线自含一百七十四/复接一百四十二,恒差照旧,只比笔数差不比绝对值。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三仅余条件三派生一件归编排线;tip 快照往 Mobile 迁移判等仍在后台。
+
+## 2026-12-14 01:38 CST 核验方执行线:双收讫 run802/run803(一百七十五、一百七十六笔)
+- 收讫 0ce71f02b98288288ccc5f584c162c2ad4c92256 的 UniXNU validation run 49141274741 num802 completed success,created_at 2026-12-13T17:34:25Z,updated_at 2026-12-13T17:36:19Z,历时 114 秒(守望 bmtf0epe8 实测;上批事件门已验未单独登记,本批补讫)。本线自含计数:累计一百七十五笔,复接后连绿一百四十三笔。
+- 收讫 9d5a6000dd92a3cdfffe3e1c14cb25ed9843f49e 的 UniXNU validation run 49141514633 num803 completed success,created_at 2026-12-13T17:36:40Z,updated_at 2026-12-13T17:38:26Z,历时 106 秒(守望 b49riyz9u 实测)。本线自含计数:累计一百七十六笔,复接后连绿一百四十四笔。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三仅余条件三派生一件归编排线;tip 快照往 Mobile 迁移判等仍在后台,判等全过才删源。
