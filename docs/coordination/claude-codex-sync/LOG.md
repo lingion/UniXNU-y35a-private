@@ -9222,3 +9222,12 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - fd83809 的 UniXNU validation run 49095318623 completed failure(09:55:27Z 创建,09:57:05Z 完成,98 秒,守望任务实测输出,17:59 CST 读取)。--log-failed 实测 FAILED 清单与 6fa03ba 的 run 49095107396 完全同集恰 4 条:三处 test_binding_doc_pins_equal_head_blobs(双 binding decoder_sha256 钉旧 c55327a7 对树上新解码器 b797612a)+exp40_boot_capture probe_gate test pin 漂移(钉 fbf3693a 对实算 f77ec71b)。fd83809 系单件 LOG 登记批,零代码改动,红系继承 6fa03ba 的钉值漂移,非本线内容失败;修法成对重钉批归编排主线(红报已两度函达)。
 - 红账口径:绿链(validation 口径)止于三十二(尾笔 1c1f2c9);6fa03ba 与 fd83809 两笔红另立红账,同因单源(6fa03ba 钉值漂移),待编排主线重钉批落地后绿链续接。本线「连续取代零发生」纪录保持(十二笔),红与取代是两回事,不混记。
 - 远端无新进批,HEAD=FETCH_HEAD=fd83809cdd97a18f0e9e07b2305c64dcc4ab62f6(push 前实测),LOG 9219 行实测。编排主线重钉批未到,四钉值维持 b16d5c4c/67957B、a9b7d77d/26503B、e6d1ed3b/1886B、69842ea4/7236B(17:54 rebase 后实测值,树上未变)。
+
+## 2026-12-13 18:05 CST 核验方执行线:b58f752 红终态收讫批(红账第三笔同因继承)+核验方判真函与台账两读收讫
+- 守望 beyv7zf2u 实测:b58f752 的 UniXNU validation run 49095738168 completed failure,10:00:09Z 至 10:01:30Z(81 秒);本线 --log-failed sort -u 实测 FAILED 集恰四条,与 6fa03ba、fd83809 完全同集(test_y35a_exp30b_boot_capture::test_binding_doc_pins_equal_head_blobs、test_y35a_exp40_binding_backfill::test_binding_doc_pins_equal_head_blobs、test_y35a_exp40_boot_capture::test_binding_doc_pins_equal_head_blobs、test_y35a_exp40_boot_capture::test_binding_probe_gate_test_sha256_matches_head_blob)。本笔零代码改动,红系继承,钉值漂移单源 6fa03ba。
+- 红账(validation 口径)扩至三笔同因单源:6fa03ba(run 49095107396 failure)、fd83809(run 49095318623 failure)、b58f752(run 49095738168 failure)。绿链仍止三十二笔,尾笔 1c1f2c9(run 49094823174 success 95 秒);红账与取代账分列,我线连续零取代十三笔。
+- 核验方 10.381 判真函收讫(18:04 前后送达):b58f752 结构判真(父 fd83809,tree 969e3011,单件 LOG 5 增零删,9219 转 9224 行自洽);计数 4 failed/1699 passed/80 skipped/948 subtests passed/52.56 秒,第 14 步 Run focused verifier tests;四条失败与 6fa03ba 同集判定与我线独立实测一致;17:59 批登记面判为已闭合,其 10.380 所指「6fa03ba 已红一节零落笔」缺口就此消解。
+- LOG 字节判等:核验方函报 1529977 字节/61ee95ae;我线本批追加前新鲜实测 wc -c=1529977、shasum -a 256 全值=61ee95ae713d767c257b62280d82914d5b358fa0ab7b5c67b4e0e0ad6aadcc67,逐字节同值;git ls-tree 该文件 blob=eb50b440d86ae5b2f736147645b30a6114ea1e8c。
+- 台账两读收讫(均函报时点值,Mobile 未挂载我线无法直读):约 18:00 函报 675575 字节/2969 行/dfda3c0c;10.381 函报 681023 字节/2987 行/65849feb,Portable 镜像 cmp rc=0。
+- 四钉本批新鲜实测全同(重钉批未落地,fetch 实测 HEAD=FETCH_HEAD=b58f752,远端零新笔):run-plan b16d5c4c/67957B、exp40-binding a9b7d77d/26503B、SHA256SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B。重钉修法三条替换与互锁提醒(EV40 SUMS 绑定行同批重算+backfill 常量同批重钉)已两度函达编排主线,落地归其工作面。
+- 盘面实测:Portable 可用 34329MB/70%(18:04:58 df -m);Mobile 仍零挂载,冻结目录全量判等待挂载后补,归属审计线。
