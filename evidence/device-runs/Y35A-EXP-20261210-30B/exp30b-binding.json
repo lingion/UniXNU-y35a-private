@@ -54,7 +54,7 @@
     "three_sites_same_batch": "decoder EXP30B_KERNEL_PREFIX constant / PAGE_CONTRACTS key via same constant / run plan mapping table"
   },
   "decoder": "scripts/y35a/decode_y35a_page.py",
-  "decoder_sha256": "8680e523669dd079556ed663b14dffa0ac1f03efe229c23d05c826ab0bc7b4c9",
+  "decoder_sha256": "b1e7a866e73b3481c4c64843b5b877218b616f0aee61ba3bd24118fa5bdee554",
   "decoder_flag_discipline": "device decode command carries --expect-kernel-prefix 9d63edf8680cdc46 and never --reserved-slots; omitting the flag is the only default entry (30b page-generation reserved set (0xC0,) applies via prefix mapping); empty/whitespace/malformed lists are refused rc1 at argument layer (N4 fail-closed, rev6.10 empty-string override semantics voided)",
   "probe_pages": {
     "main_matrix_dir": "tests/fixtures/exp30b-probe-pages",
@@ -166,6 +166,14 @@
       "decoder_sha256_new": "8680e523669dd079556ed663b14dffa0ac1f03efe229c23d05c826ab0bc7b4c9",
       "probe_gate_test_sha256_new": null,
       "reason": "C5=3 gate-prefix fix batch changed decoder HEAD blob (7-line exp40 M0/M6 prefix at :557 ladder entry, sandbox red-green 4F1P->5P verified); paired-pen rebackfill, count 54->55 same commit"
+    },
+    {
+      "at": "2026-12-14T05:20+08:00",
+      "head": "b56e4b505dab3d6a9bcfe7556d4b3e773ecd347c",
+      "decoder_sha256_old": "8680e523669dd079556ed663b14dffa0ac1f03efe229c23d05c826ab0bc7b4c9",
+      "decoder_sha256_new": "b1e7a866e73b3481c4c64843b5b877218b616f0aee61ba3bd24118fa5bdee554",
+      "probe_gate_test_sha256_new": null,
+      "reason": "exp42 pre-condition-1 correction batch (58622 signoff 2d92f10f): decoder S9 value-set upper bound 8->9 at five spots (compile-face chain = 8 ctors + static allocated tail; source-face 11 includes 2 PROC calls inside HFS_MALLOC_DEBUG guard); DESIGN erratum note 5 appended, judgment table region untouched; probe fixture generator/gates negatives moved to 10, row7 walk-tail RET|9; paired-pen rebackfill, HEAD anchor = batch-base b56e4b5 (rebase may rewrite, sha pins are authoritative)"
     }
   ]
 }

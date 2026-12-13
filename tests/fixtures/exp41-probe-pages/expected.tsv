@@ -6,7 +6,7 @@ page	exp_rc	primary_token	aux_or_note	prefix_state
 05-sr-pre-stage1-k1-early	0	SR-PRE-STAGE1	DESIGN 行4/勘误注3:C5=3 D0=5 CE=1,k=1 残值 5 系 early __sysctl_set 注册终值,两态同判 SR-PRE-STAGE1	final
 06-sr-unlock-hang-k6	0	SR-UNLOCK-HANG	DESIGN 行5:C5=3 D0=4 CE=6(无返回标记),插入已完成,挂在解锁段;离线审 lck_rw_unlock 路径	final
 07-sr-walk-gap-k3	0	SR-WALK-GAP	DESIGN 行6:C5=3 D0=5 CE=0x8000...|3,第 3 个已返回,挂在第 4 个进入前(仪器缝隙)或 e->next 损坏	final
-08-sr-walk-tail-all-returned	0	SR-WALK-TAIL	DESIGN 行7:C5=3 D0=5 CE=0x8000...|8,walk 8 个全返回但 C5 未写 4,挂在 walk 返回到 S1 写 4 之间	final
+08-sr-walk-tail-all-returned	0	SR-WALK-TAIL	DESIGN 行7/勘误注5:C5=3 D0=5 CE=0x8000...|9,walk 9 个全返回但 C5 未写 4,挂在 walk 返回到 S1 写 4 之间	final
 09-registration-passed	0	REGISTRATION-PASSED	DESIGN 行8:C5=4 注册全过,exp40 M1 表 C5=4 行=M1-GAP-SEGMENT-A 映射 REGISTRATION-PASSED;禁归因观测本身(R6)	final
 10-sr-row9-d0-zero-defensive	0	INCONCLUSIVE-UNLISTED	DESIGN 行9/勘误注3:D0=0 且 C5=3 结构性不可达(early 已写 5),防御条目判 INCONCLUSIVE-UNLISTED;先怀疑页代混读或仪器缺陷	final
 11-sr-chain-empty	0	SR-CHAIN-EMPTY	DESIGN 行9 等价证据:D0=5(early 终值)且 CE=0,从未进首个 oid,构造器链空/首指针损坏;与 SR-PRE-STAGE1 以 CE 区分	final
@@ -17,7 +17,7 @@ page	exp_rc	primary_token	aux_or_note	prefix_state
 23-h1-pinned	0	H1-PINNED	exp40 §2 行1 保留:CC=2 + C8 未醒 + CA 停滞(sub-done=3>=2)三条件联合;注册全过几何 REGDONE	final
 24-post-flush-hang	0	POST-FLUSH-HANG	exp40 §2 行3 保留:CC=3 + 0x67/0x68 双 0,flush 已完成仍不返回;注册全过几何 REGDONE	final
 30-neg-sr-not-effective	3	-	DESIGN 不可判定节:四新槽全零而 C5=3,仪器未生效(SR-NOT-EFFECTIVE),先审 patch 是否进链/宏是否编译;rc3 无第二枪	final
-40-neg-ce-illegal	3	-	M0-exp41 锁1:CE=9 越出 {0..8}∪{0x8000...|k,k∈1..8}	final
+40-neg-ce-illegal	3	-	M0-exp41 锁1:CE=10 越出 {0..9}∪{0x8000...|k,k∈1..9}(勘误注5:9 已合法,负例边界移 10)	final
 41-neg-d0-illegal	3	-	M0-exp41 锁2:D0=6 越出阶段游标 {0..5}	final
 42-neg-cf-va-out	3	-	M0-exp41 锁3:CF=0x1234 不在内核映像 VA 窗口(oid 指针硬合法集,非 exp40 sanity 软标注)	final
 43-neg-ret-mark-no-d0-5	3	-	M0-exp41 锁4:CE 已打返回标记而 D0=2!=5,register 已返回必过解锁写 5	final

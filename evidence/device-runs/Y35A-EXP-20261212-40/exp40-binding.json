@@ -30,7 +30,7 @@
   "decoder": "scripts/y35a/decode_y35a_page.py",
   "decoder_flag_discipline": "解码命令带 --expect-kernel-prefix <exp40 binding 回填值>,禁带 --reserved-slots;缺省不传旗标是唯一默认入口(exp40 页代保留集 (0xC0,) 经页代映射自动生效);空串/空白/畸形列表参数层 rc1 拒(N4 fail-closed 继承)",
   "decoder_note": "G4 落库重钉(2026-12-12):EXP40_KERNEL_PREFIX=6e4dc340cd2e8f48 单点常量,PAGE_CONTRACTS 恰四键(exp40 键经同一常量),哨兵解析臂已退役,24 仪器槽+保留集 (0xC0,),adjudicate_exp40 M0→M6 冻结序;18 分支 token 已评审定稿(expected.tsv+probe-matrix.json 为机读真源)",
-  "decoder_sha256": "8680e523669dd079556ed663b14dffa0ac1f03efe229c23d05c826ab0bc7b4c9",
+  "decoder_sha256": "b1e7a866e73b3481c4c64843b5b877218b616f0aee61ba3bd24118fa5bdee554",
   "design_doc": null,
   "design_doc_sha256": null,
   "device_run_allowed": false,
@@ -202,6 +202,14 @@
       "decoder_sha256_new": "8680e523669dd079556ed663b14dffa0ac1f03efe229c23d05c826ab0bc7b4c9",
       "probe_gate_test_sha256_new": null,
       "reason": "C5=3 gate-prefix fix batch changed decoder HEAD blob (7-line exp40 M0/M6 prefix at :557 ladder entry, sandbox red-green 4F1P->5P verified); paired-pen rebackfill, count 54->55 same commit"
+    },
+    {
+      "at": "2026-12-14T05:20+08:00",
+      "head": "b56e4b505dab3d6a9bcfe7556d4b3e773ecd347c",
+      "decoder_sha256_old": "8680e523669dd079556ed663b14dffa0ac1f03efe229c23d05c826ab0bc7b4c9",
+      "decoder_sha256_new": "b1e7a866e73b3481c4c64843b5b877218b616f0aee61ba3bd24118fa5bdee554",
+      "probe_gate_test_sha256_new": null,
+      "reason": "exp42 pre-condition-1 correction batch (58622 signoff 2d92f10f): decoder S9 value-set upper bound 8->9 at five spots (compile-face chain = 8 ctors + static allocated tail; source-face 11 includes 2 PROC calls inside HFS_MALLOC_DEBUG guard); DESIGN erratum note 5 appended, judgment table region untouched; probe fixture generator/gates negatives moved to 10, row7 walk-tail RET|9; paired-pen rebackfill, HEAD anchor = batch-base b56e4b5 (rebase may rewrite, sha pins are authoritative)"
     }
   ]
 }

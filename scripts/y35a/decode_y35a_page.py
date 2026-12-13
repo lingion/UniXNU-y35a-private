@@ -479,7 +479,7 @@ EXP41_BRANCH_TOKENS = (
 )
 
 SLOT_LABELS.update({
-    0xCE: "exp41 S9 walk oid index 1..8 / return mark 0x8000...|k",
+    0xCE: "exp41 S9 walk oid index 1..9 / return mark 0x8000...|k",
     0xCF: "exp41 S9 current walk oid pointer (e->oid, kernel VA)",
     0xD0: "exp41 S10 register_oid stage cursor (1..5 overwrite)",
     0xD1: "exp41 S10 new_oidp at stage1 / resolved oidp after unlock",
@@ -494,11 +494,14 @@ EXP41_OID_VA_MAX = 0xFFFFFFF0FFFFFFFF
 
 
 def _exp41_ce_legal(v: int) -> bool:
-    """0xCE: 0 (walk not entered) / plain index 1..8 / return mark
-    0x8000000000000000|k with k in 1..8 (patch :4392/:4396)."""
-    if 0 <= v <= 8:
+    """0xCE: 0 (walk not entered) / plain index 1..9 / return mark
+    0x8000000000000000|k with k in 1..9 (patch :4392/:4396; erratum
+    2026-12-14: compile-face chain = 8 ctors + static allocated tail
+    = 9, see EV41 ADJUDICATION.md; pre-registered 1..8 was an
+    instrument enumeration defect, historical decode unchanged)."""
+    if 0 <= v <= 9:
         return True
-    return (v & 0x8000000000000000) != 0 and 1 <= (v & 0x7FFFFFFFFFFFFFFF) <= 8 \
+    return (v & 0x8000000000000000) != 0 and 1 <= (v & 0x7FFFFFFFFFFFFFFF) <= 9 \
         and (v >> 32) == 0x80000000
 
 
@@ -536,7 +539,7 @@ def adjudicate_exp41(raw: bytes) -> tuple[str, list[str], list[str]]:
 
     # ---- M0 four-slot legality (value sets from the frozen patch) ----
     if not _exp41_ce_legal(ce):
-        fails.append(f"M0-exp41: 0xCE={ce:#x} 越出合法值集 {{0..8}}∪{{0x8000...|k,k∈1..8}}")
+        fails.append(f"M0-exp41: 0xCE={ce:#x} 越出合法值集 {{0..9}}∪{{0x8000...|k,k∈1..9}}")
     if d0 not in (0, 1, 2, 3, 4, 5):
         fails.append(f"M0-exp41: 0xD0={d0:#x} 越出阶段游标合法值集 {{0..5}}")
     if not _exp41_ptr_legal(cf):
@@ -564,7 +567,7 @@ def adjudicate_exp41(raw: bytes) -> tuple[str, list[str], list[str]]:
             return "INCONCLUSIVE-INSTRUMENT", fails, out
         k = ce & 0x7FFFFFFFFFFFFFFF
         out.append(f"S9/S10: CE={ce:#x} CF={cf:#x} D0={d0} D1={d1:#x}")
-        if not ret_marked and 1 <= k <= 8:
+        if not ret_marked and 1 <= k <= 9:
             if d0 == 3:
                 out.append(f"SR 行1: 第 {k} 个 oid 停在插入定位 scan(阶段 3 后),自旋实证(H-SR 核心形态)")
                 return "SR-INSERT-SPIN", fails, out
@@ -585,11 +588,11 @@ def adjudicate_exp41(raw: bytes) -> tuple[str, list[str], list[str]]:
             out.append("SR 行5: 插入已完成(阶段 4 后),挂在解锁段;离线审 lck_rw_unlock 路径")
             return "SR-UNLOCK-HANG", fails, out
         if ret_marked and d0 == 5:
-            if 1 <= k <= 7:
+            if 1 <= k <= 8:
                 out.append(f"SR 行6: walk 第 {k} 个已返回,挂在第 {k + 1} 个进入前(仪器缝隙)或 e->next 损坏;审构造器链 next 指针完整性")
                 return "SR-WALK-GAP", fails, out
-            if k == 8:
-                out.append("SR 行7: walk 8 个全返回但 0xC5 未写 4,挂在 walk 返回到 S1 写 4 之间(printf 或返回路径);审 y35a_hfs_register 尾段")
+            if k == 9:
+                out.append("SR 行7: walk 9 个全返回但 0xC5 未写 4,挂在 walk 返回到 S1 写 4 之间(printf 或返回路径);审 y35a_hfs_register 尾段")
                 return "SR-WALK-TAIL", fails, out
         if ce == 0 and d0 == 5:
             out.append("SR 行9 等价证据: 0xD0=5(early 终值)且 0xCE=0,从未进首个 oid:构造器链空/首指针损坏;审构造器执行与链头")

@@ -6,18 +6,18 @@ page	rc	branch	prefix_state	sha256	size	page_prefix	note
 05-sr-pre-stage1-k1-early	0	SR-PRE-STAGE1	final	85c962c823b8ffedcebffff5dd2fd819cba0e8a928f5d89c9b0ca490599f1a7d	69632	468a4f48f01ea4e2	DESIGN 行4/勘误注3:C5=3 D0=5 CE=1,k=1 残值 5 系 early __sysctl_set 注册终值,两态同判 SR-PRE-STAGE1
 06-sr-unlock-hang-k6	0	SR-UNLOCK-HANG	final	68d357fcc7abab008bd25bd8dee0c103e364e5331172dfb96732914bff9f90d8	69632	468a4f48f01ea4e2	DESIGN 行5:C5=3 D0=4 CE=6(无返回标记),插入已完成,挂在解锁段;离线审 lck_rw_unlock 路径
 07-sr-walk-gap-k3	0	SR-WALK-GAP	final	649a25903ea6be3ed6d662748c35d5e50bce7f9d304f122896324753efded872	69632	468a4f48f01ea4e2	DESIGN 行6:C5=3 D0=5 CE=0x8000...|3,第 3 个已返回,挂在第 4 个进入前(仪器缝隙)或 e->next 损坏
-08-sr-walk-tail-all-returned	0	SR-WALK-TAIL	final	76da9061fa6731c863459f483c5fe7e68ada9d81c5d642044c3df423050330cf	69632	468a4f48f01ea4e2	DESIGN 行7:C5=3 D0=5 CE=0x8000...|8,walk 8 个全返回但 C5 未写 4,挂在 walk 返回到 S1 写 4 之间
-09-registration-passed	0	REGISTRATION-PASSED	final	91019f3efe2a415d4b08b2245eaaa38fe4c32b41959e001c9fe29f723e49ba6f	69632	468a4f48f01ea4e2	DESIGN 行8:C5=4 注册全过,exp40 M1 表 C5=4 行=M1-GAP-SEGMENT-A 映射 REGISTRATION-PASSED;禁归因观测本身(R6)
+08-sr-walk-tail-all-returned	0	SR-WALK-TAIL	final	c0162e4931a5c3200edbba98302586319a630f2385b9a40b696838fa85bd95ce	69632	468a4f48f01ea4e2	DESIGN 行7/勘误注5:C5=3 D0=5 CE=0x8000...|9,walk 9 个全返回但 C5 未写 4,挂在 walk 返回到 S1 写 4 之间
+09-registration-passed	0	REGISTRATION-PASSED	final	e4c3bc4c453517891093dc05b603988ab34c49862a06fa731637d2db6d70d0a8	69632	468a4f48f01ea4e2	DESIGN 行8:C5=4 注册全过,exp40 M1 表 C5=4 行=M1-GAP-SEGMENT-A 映射 REGISTRATION-PASSED;禁归因观测本身(R6)
 10-sr-row9-d0-zero-defensive	0	INCONCLUSIVE-UNLISTED	final	e030aeb2acad910e2aa62840e7fa721c4d7b8f28b7592627d1ddab3d98386651	69632	468a4f48f01ea4e2	DESIGN 行9/勘误注3:D0=0 且 C5=3 结构性不可达(early 已写 5),防御条目判 INCONCLUSIVE-UNLISTED;先怀疑页代混读或仪器缺陷
 11-sr-chain-empty	0	SR-CHAIN-EMPTY	final	1618718388c97a5eb3b95a46faa9e6770cb177118c38af839a0a9b679355ba1c	69632	468a4f48f01ea4e2	DESIGN 行9 等价证据:D0=5(early 终值)且 CE=0,从未进首个 oid,构造器链空/首指针损坏;与 SR-PRE-STAGE1 以 CE 区分
 12-sr-unlisted-ce0-d03	0	INCONCLUSIVE-UNLISTED	final	908a7a383e9f6bb2286061d8e2a9c8e26e2348d6ee5b2bbc12189db0fea5eda8	69632	468a4f48f01ea4e2	DESIGN 行10:M0 合法但未列组合(CE=0 walk 未进入而 D0=3 阶段游标在 register 中段),禁现场发明解释
 20-m1-register-hang-1	0	M1-REGISTER-HANG	final	9654227e7618cb0f5a34e1deb0001cb2daea4a5adddddef99dfc6da7d8d641a3	69632	468a4f48f01ea4e2	exp40 M1 保留:C5=1 且 C6=0,挂在 vfs_fsadd 调用内;walk 未进入,D0=5 系 early 终值
 21-m1-register-hang-2	0	M1-REGISTER-HANG	final	6a99c323955455f7791ae93bae33cd3d808027662d60bf7afdb1345f316bb14a	69632	468a4f48f01ea4e2	exp40 M1 保留:C5=2 且 C6=0,挂在 hfs_init_zones 调用内;D0=5 系 early 终值
 22-m1-fsadd-failed	0	M1-FSADD-FAILED	final	f6df4cd22ca4b36f1c8fcfa95c94a6116fadb1d054faed16faf5e6474b0c3fbf	69632	468a4f48f01ea4e2	exp40 M1 保留:C5=0xE0|ret vfs_fsadd 失败但循环继续,0x68 已写 ENODEV
-23-h1-pinned	0	H1-PINNED	final	7f0d3a47f3203bdd3e69b5ff949f2dd4debb19aa10030d45edb7eaba5504e2d8	69632	468a4f48f01ea4e2	exp40 §2 行1 保留:CC=2 + C8 未醒 + CA 停滞(sub-done=3>=2)三条件联合;注册全过几何 REGDONE
-24-post-flush-hang	0	POST-FLUSH-HANG	final	a162b3b82360bfca657d0d990cf2fe1915ed16c314a82e28dfbae245cd7e5a47	69632	468a4f48f01ea4e2	exp40 §2 行3 保留:CC=3 + 0x67/0x68 双 0,flush 已完成仍不返回;注册全过几何 REGDONE
+23-h1-pinned	0	H1-PINNED	final	7a000cc42315e110955b43c2c73ffc7c0c563e081d60508b1d2f50065db16981	69632	468a4f48f01ea4e2	exp40 §2 行1 保留:CC=2 + C8 未醒 + CA 停滞(sub-done=3>=2)三条件联合;注册全过几何 REGDONE
+24-post-flush-hang	0	POST-FLUSH-HANG	final	756cbdfdcd22c87feb847ee52065f44a45a74b28e84a7c89d43d95ea05e27d40	69632	468a4f48f01ea4e2	exp40 §2 行3 保留:CC=3 + 0x67/0x68 双 0,flush 已完成仍不返回;注册全过几何 REGDONE
 30-neg-sr-not-effective	3	-	final	8154ae12e55f26262d44faebcdb6d2fba0f4787962f77cb101d6f5db3c10e8df	69632	468a4f48f01ea4e2	DESIGN 不可判定节:四新槽全零而 C5=3,仪器未生效(SR-NOT-EFFECTIVE),先审 patch 是否进链/宏是否编译;rc3 无第二枪
-40-neg-ce-illegal	3	-	final	23023fd3f799b7e8749b3aed07084bde4160dd06ad7d3344f0af7548f9cca61d	69632	468a4f48f01ea4e2	M0-exp41 锁1:CE=9 越出 {0..8}∪{0x8000...|k,k∈1..8}
+40-neg-ce-illegal	3	-	final	7c1e768764c9362b095e2a85e6ab840232737cf0c21a7312d0ee29a8d63e115f	69632	468a4f48f01ea4e2	M0-exp41 锁1:CE=10 越出 {0..9}∪{0x8000...|k,k∈1..9}(勘误注5:9 已合法,负例边界移 10)
 41-neg-d0-illegal	3	-	final	ac754cc7869b96b353227bd7530f0d8b6b208fe798c26f2df7639247e3dbce1d	69632	468a4f48f01ea4e2	M0-exp41 锁2:D0=6 越出阶段游标 {0..5}
 42-neg-cf-va-out	3	-	final	832b285a8eddc3620ca65f851b7583f51003c648585777b249fcc63e0da4524f	69632	468a4f48f01ea4e2	M0-exp41 锁3:CF=0x1234 不在内核映像 VA 窗口(oid 指针硬合法集,非 exp40 sanity 软标注)
 43-neg-ret-mark-no-d0-5	3	-	final	7c72f38e6e1945e2bd4681534bb5bff66c3622c98f3f47e26dc954b2683536b8	69632	468a4f48f01ea4e2	M0-exp41 锁4:CE 已打返回标记而 D0=2!=5,register 已返回必过解锁写 5

@@ -496,7 +496,7 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa")
 BINDING_SHA256_PIN = (
-    "1718d8f9c155b9fca4febb3e88c6ca517ca9059f830a73757616c89155fe52a3")
+    "aec17b2f5d55d968e26ccf9bce4060a813224f9a1174d235dcc6d2f086de60a0")
 # 2026-12-13 18:02 CST 成对笔补钉(exp41 解码器批 6fa03ba 连锁):
 # decoder_sha256/probe_gate test_sha256 重钉改变 binding 字节,本常量同笔
 # 重钉为实测值;旧值 a9b7d77d… 系 P3-ERRATUM 批时点真值,事件登记于

@@ -241,12 +241,12 @@ class SrBranchRows(unittest.TestCase):
     def test_row5_unlock_hang(self):
         self._rc0(sr(6, 4), "SR-UNLOCK-HANG")
 
-    def test_row6_walk_gap_k_lt_8(self):
+    def test_row6_walk_gap_k_lt_9(self):
         log = self._rc0(sr(RET | 3, 5), "SR-WALK-GAP")
         self.assertIn("第 4", log)
 
     def test_row7_walk_tail_all_returned(self):
-        self._rc0(sr(RET | 8, 5), "SR-WALK-TAIL")
+        self._rc0(sr(RET | 9, 5), "SR-WALK-TAIL")
 
     def test_row8_c5_4_registration_passed(self):
         # Symptom gone: report as-is, never attribute to the probe
@@ -310,8 +310,8 @@ class M0FourSlotLegality(unittest.TestCase):
         return log
 
     def test_ce_out_of_set(self):
-        self._rc3(sr(9, 3))
-        self._rc3(sr(RET | 9, 5))
+        self._rc3(sr(10, 3))
+        self._rc3(sr(RET | 10, 5))
         self._rc3(sr(RET, 5))  # return mark with index 0
 
     def test_d0_out_of_set(self):

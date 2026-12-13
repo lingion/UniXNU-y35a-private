@@ -468,8 +468,8 @@ def test_run_plan_contains_design_table_region():
     # verbatim (erratum batch precedent).
     rp = (ROOT / RUN_PLAN_REL).read_text(encoding="utf-8")
     dl = (ROOT / CRITERIA_REL).read_text(encoding="utf-8").split("\n")
-    assert len(dl) == 119, (
-        "DESIGN.md 行数偏离 119:判读表行号锚失效,先核对行面漂移: 实读 "
+    assert len(dl) == 121, (
+        "DESIGN.md 行数偏离 121:判读表行号锚失效,先核对行面漂移: 实读 "
         + str(len(dl)))
     region = "\n".join(dl[70:82])
     assert hashlib.sha256(region.encode("utf-8")).hexdigest() == (
@@ -506,12 +506,12 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "e4b0f66f1c9a5da2df9c9c9cf69032f1fa62ed2b5ee4acb85212094c7cb40d1d")
 BINDING_SHA256_PIN = (
-    "e4079daae6d5a93ba6e19314964daad4e99f33d55a9738febb828c65c4a6f906")
+    "f33016c6b61ad6146de7b8c8714bbfae00ab964be54ae8b771caf7e0d66b54bf")
 # 候选第二层(exp41 reanchor):probe_gate 判读门契约文件外层整文件 sha 钉
 # (exp40 disasm_pins S5 同款)。binding probe_gate.test_sha256 同值;
 # 任何未来协调改动必须显式重钉、留 diff 痕;只随注册批更新。
 PROBE_GATE_FILE_SHA256_PIN = (
-    "976c79df621d4bc4ef02b144df85877c5f5a6b333b88cee1a8a6b0d3f582580b")
+    "b9c2ed37d2c1c922107b49898c3856814f5f7d0f2faa8b1ed6aed51208a147e3")
 
 # notes.count_pair 全字符串 oracle(自 binding 实读钉定,整删/改一字均 RED)
 COUNT_PAIR_NOTE = (

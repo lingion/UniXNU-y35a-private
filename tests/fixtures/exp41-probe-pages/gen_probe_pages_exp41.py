@@ -127,7 +127,7 @@ POST = {0xC5: 4, 0xC6: 0x120, 0xC7: 3, 0xC8: BP | 1,
 # Registration complete under the exp41 instrument: walk all 8 returned
 # (0xCE return-mark 8), last register_oid stage cursor 5, resolved oidp
 # written. Same geometry as the exp41 gates Exp40FamilyPreserved base.
-REGDONE = {0xCE: RET | 8, 0xCF: OIDP, 0xD0: 5, 0xD1: OIDP}
+REGDONE = {0xCE: RET | 9, 0xCF: OIDP, 0xD0: 5, 0xD1: OIDP}
 # Early registration terminal state before the walk entered any oid:
 # __sysctl_set left 0xD0=5 (erratum note 3), walk index still 0.
 EARLY = {0xCE: 0, 0xCF: 0, 0xD0: 5, 0xD1: OIDP}
@@ -164,8 +164,8 @@ page("06-sr-unlock-hang-k6", sr(6, 4), 0, "SR-UNLOCK-HANG",
      "DESIGN 行5:C5=3 D0=4 CE=6(无返回标记),插入已完成,挂在解锁段;离线审 lck_rw_unlock 路径")
 page("07-sr-walk-gap-k3", sr(RET | 3, 5), 0, "SR-WALK-GAP",
      "DESIGN 行6:C5=3 D0=5 CE=0x8000...|3,第 3 个已返回,挂在第 4 个进入前(仪器缝隙)或 e->next 损坏")
-page("08-sr-walk-tail-all-returned", sr(RET | 8, 5), 0, "SR-WALK-TAIL",
-     "DESIGN 行7:C5=3 D0=5 CE=0x8000...|8,walk 8 个全返回但 C5 未写 4,挂在 walk 返回到 S1 写 4 之间")
+page("08-sr-walk-tail-all-returned", sr(RET | 9, 5), 0, "SR-WALK-TAIL",
+     "DESIGN 行7/勘误注5:C5=3 D0=5 CE=0x8000...|9,walk 9 个全返回但 C5 未写 4,挂在 walk 返回到 S1 写 4 之间")
 
 # ---- DESIGN table row 8 + row 9 + row 10 ---------------------------------
 page("09-registration-passed", base41(ov({0xC5: 4}, REGDONE)), 0,
@@ -200,8 +200,8 @@ page("30-neg-sr-not-effective", base41({0xC5: 3}), 3, "-",
      "DESIGN 不可判定节:四新槽全零而 C5=3,仪器未生效(SR-NOT-EFFECTIVE),先审 patch 是否进链/宏是否编译;rc3 无第二枪")
 
 # ---- M0-exp41 six locks (rc3, value sets + pairing from frozen patch) ----
-page("40-neg-ce-illegal", sr(9, 3), 3, "-",
-     "M0-exp41 锁1:CE=9 越出 {0..8}∪{0x8000...|k,k∈1..8}")
+page("40-neg-ce-illegal", sr(10, 3), 3, "-",
+     "M0-exp41 锁1:CE=10 越出 {0..9}∪{0x8000...|k,k∈1..9}(勘误注5:9 已合法,负例边界移 10)")
 page("41-neg-d0-illegal", sr(2, 6), 3, "-",
      "M0-exp41 锁2:D0=6 越出阶段游标 {0..5}")
 page("42-neg-cf-va-out", sr(2, 3, cf=0x1234), 3, "-",
@@ -253,9 +253,9 @@ def load_mother():
 
 
 def ce_legal(v):
-    if 0 <= v <= 8:
+    if 0 <= v <= 9:
         return True
-    return (v & RET) != 0 and 1 <= (v & 0x7FFFFFFFFFFFFFFF) <= 8 \
+    return (v & RET) != 0 and 1 <= (v & 0x7FFFFFFFFFFFFFFF) <= 9 \
         and (v >> 32) == 0x80000000
 
 
@@ -300,7 +300,7 @@ def classify41(p, mother):
     if c5 == 3:
         k = ce & 0x7FFFFFFFFFFFFFFF
         ret_marked = (ce & RET) != 0
-        if not ret_marked and 1 <= k <= 8:
+        if not ret_marked and 1 <= k <= 9:
             if d0 == 3:
                 return 0, "SR-INSERT-SPIN"      # DESIGN 行1
             if d0 == 2:
@@ -314,9 +314,9 @@ def classify41(p, mother):
         if d0 == 4:
             return 0, "SR-UNLOCK-HANG"          # DESIGN 行5
         if ret_marked and d0 == 5:
-            if 1 <= k <= 7:
+            if 1 <= k <= 8:
                 return 0, "SR-WALK-GAP"         # DESIGN 行6
-            if k == 8:
+            if k == 9:
                 return 0, "SR-WALK-TAIL"        # DESIGN 行7
         if ce == 0 and d0 == 5:
             return 0, "SR-CHAIN-EMPTY"          # DESIGN 行9 等价证据
