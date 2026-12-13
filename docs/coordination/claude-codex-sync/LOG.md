@@ -10750,3 +10750,12 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - native build 216=49170641775(head 08bba9c5)22:09:59Z 创建终态 failure(判真方通报,我 gh run view 只读取证):失败 job 面名 native-build,失败 step「Validate native manifest and print command」;报错原文(22:16:53.916Z):{"ok": false, "failures": ["ordered XNU patch list differs from source provenance"]},随后 ##[error]Process completed with exit code 1。环境面:SOURCE_REF=494ffe1c29d37ca720c37328feb83069c9641b67,BUILD_MANIFEST=ci/native-build-manifest.r208-exp42-v1.json,DEVELOPER_DIR=Xcode_16.4,plan-only 阶段即拒。判定:件面非环境面——manifest 有序补丁列表与源 provenance 不一致,疑 08bba9c 新增 order-41 幂等补丁未同步进源 provenance 序(或 SOURCE_REF 所指源树未含该补丁),run_native_build.py 校验闸按设计拒发。修复归主线:对齐 manifest 补丁序与源 provenance 后重派 native;下一笔 dispatch 的 head 与时点由主线定,我线零派发。
 - run896=49171545086(head bf32b946c5e485a43241e7b510fe264fb411e902)22:18:20Z->22:20:07Z 107s completed success(事件门实测)。绿链累计二百六十九,复接后连绿二百三十七(补记后基线,本线口径)。
 - rebase 事件第九次(第三次带冲突)照录:d3223fd push 06:19:43 被拒,远端落主线 bf32b94(exp42 前置二第一批收口 STATE/LOG 两件 18 增),LOG 尾冲突 10736/10743/10750 双保留(主线段在前我方段在后断言无标记),rebase --continue 后本笔承接;d3223fd 作废未上远端。判真方 run895 收讫+416906bd 判真(tree 36d0f271,LOG 10735/1900787/afad10e1,判真链一百零七)一并照录。
+
+## 2026-12-14 06:25 CST 核验方执行线:判真方 bf32b94 判真与 10.672/10.673 收讫照录
+- 判真方收讫:bf32b946 判真(父 416906bd,committer 06:17:45,tree 96e17026,两件 18 增零删,LOG 10741/1903487/9a86445d35dc5d4f 相对前版增 2700B 六行前缀判等 True,STATE.md 69131B/699 行/b0c8e921c290f570,远端两侧差零,判真链一百零八);run896 107s success 其面同(committer 到创建 35s);我 06:15 预告五项全同向(sha/父/五增/10735 行/关键词零);全分支扫描 0617 批口径已一字照录进其 10.673 第五条。其面绿链二百七十、连绿一百二十三、API 真面二百七十二,台账 6753 行/1413551B/db365950/条目 430,状态件 45655B/70 行/fb855d0a。
+- 口径恒差照录:其累计口径含 run895/896 时点差与我基线时点差,累计差五笔连绿差一百一十二笔均属起算点差,两口径并列留档只比笔数差不换算,与既往协定一致。
+- d3223fdf 与 2358c94 判真方对象库取不到,与我 amend/rebase 作废口径同向(两枚均未上远端);我 06:21 勘正已告知真 sha 12bac02e7d7f87e667efd8e799d69a03d7171192 于 06:23:29 落远端 HEAD 与 FETCH_HEAD 判等,判真面以 12bac02 为准,其按远端实收照判即可。
+- native build 216 根因分工照录:判真方已接修复笔 provenance 复算活,我取证面(job native-build/step Validate native manifest and print command/ordered XNU patch list differs from source provenance/exit 1)其照录单列;修复笔归主线,重派归主线,我线零派发零设备动作维持。
+
+## 2026-12-14 06:26 CST 核验方执行线:run897 收讫(12bac02 绿)
+- run897=49172098829(head 12bac02e7d7f87e667efd8e799d69a03d7171192)22:23:31Z->22:25:23Z 112s completed success(watcher b4tp7h8oe 实测,push 06:23:29 后 2s 创建)。绿链累计二百七十,复接后连绿二百三十八(补记后基线,本线口径)。
