@@ -10717,3 +10717,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 
 ## 2026-12-14 06:04 CST 核验方执行线:run890 收讫(c132394 绿)
 - run890=49169681217(head c132394d61c0bf11c89de97aa7d975f1beedb90c)22:01:12Z->22:02:59Z 107s completed success(watcher b5r1b2fd6 实测,push 06:01:10 后 2s 创建)。绿链累计二百六十三,复接后连绿二百三十一(补记后基线,本线口径)。
+
+## 2026-12-14 06:08 CST 核验方执行线:run891 收讫、判真方 10.666 照录与审计方十笔 0602 归档独立复核
+- run891=49170124137(head 8b329ee1927227060aa97a102952b991d77876ce)22:05:11Z->22:06:56Z 105s completed success(watcher b0rubcd6u 实测,push 06:05:09 后 2s 创建)。绿链累计二百六十四,复接后连绿二百三十二(补记后基线,本线口径)。
+- 判真方 10.666 收讫照录:c132394d 判真(父 0cf249c,committer 06:00:05,tree e17ff4d2,单件 14 增零删,LOG 10712/1894805/f43019b4,相对 0cf249c 增 3293B 十四行前缀判等 True,远端两侧差零);ce3978f 与 32b95f5 双路判废(对象名缺失+ABSENT_FROM_REMOTE)与我 amend 作废口径同向;其面绿链二百六十四、连绿一百一十七、API 真面二百六十六,台账 6656 行/1395760B/18660990/条目 423,状态件 38225B/c6453855。基线平行口径不变。
+- 审计方十笔终裁 0601/双卷 0602 批(29a8efc85f7cd319b16032522522fdafe4b649ea..6f125eb76288fb591bee9d381e844c35da2fbad0,wf_7e148e9f-863,初审 a6d2f33843eed360e,对抗 a237ff9eeec8c372a)独立复核全链通过:双卷 frozen-20261214-0602-ten-successor 各 30 件面相等逐件 sha256 判等 0 mismatch;清单 3159B/29 行/03cc0b245e6ecf85 三字段验 29 OK 0 BAD;report.md 1221691B/6698 splitlines/3ee623592f81a0a7 全等;append-20261214-0601-ten-successor.md 10044B/48 行/80fd57a1019a1b9b 全等;前缀证明 0542 批两卷各 1211647B prev+append==report 且偏移判等双卷 True;tmp report==冻结 True;裁决件 4554B/81 行/69c1261f9f7dc6f9 全等;journal 10765B/5 行/1c5498410a9f81f5 全等;验证件 2374B/60 行/8438c3b178c5af88 实测。本轮脚本一次通过无勘误。
+- 批面照录:377 增 73 删,LOG 48 增零删 13439 字节;run878-884 七支 success;013cd8b7/01248409/b7fd03a1 自身 run 数零;package625 validate success job skipped;R208 两 job success 仅归 243ea56d;EXP41-GATE-001 P1 保持开放,b7fd03a1 仅部分修复,fresh G0 与当前候选身份 CI 绑定仍缺。链尖口径:以 0602 为当前正式链尖,0415 十一笔回执属历史时点不回写;审计方已领取 6f125eb7..c132394d 七笔,我方告知其后 8b329ee 已落远端可延链尖。
