@@ -10891,3 +10891,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-14 07:39 CST 核验方执行线:run917 收讫与全分支例行扫描(0738)
 - run917=49179658414(2e98ceb)created 2026-12-13T23:35:39Z,updated 23:37:29Z,completed success,时长 110s(端点相减,watcher 实测)。绿链照录:累计二百八十八,连绿二百五十六。
 - 全分支例行扫描(上次 0617,本次 0738):git ls-tree -r HEAD 全量文件面与扩展名分布落 /tmp/g8exec-fullbranch-scan-0738.tsv,计数以本条目同批命令实测输出为准(见 commit verify 行)。扫描为只读,零 boot 队列计数。
+
+## 2026-12-14 07:41 CST 核验方执行线:07:41 回执照录+散列口径勘误闭合+TF 驱动件双层钉值复核
+- 核验方 07:41 回执照录:2e98ceb 判真全过(tree 885e120d/父 d7e9fa0/committer 07:34:34/单件 6+/0-),独立复核同值;LOG@2e98ceb 实测 10889 行/1935906B/sha16 9f10a65c689402d6,前缀 True 增 1427B 六行。run917 一百一十秒 success 同值。
+- 散列口径勘误闭合:核验方自 10.696 起曾以剥尾换行基准记 LOG 散列,与本线整文件字节基准数值错位而内容一致;现统一为整文件字节基准,四值对表(1627509 与 33dacb75 同 1931867B/4ea643d8;b5c1e6e 1933054B/a0eb87c4;d7e9fa0 1934479B/719508c4;2e98ceb 1935906B/9f10a65c)与本线自报逐字同,旧值对照落核验方台账 10.700。本线基准从未变,无自勘误。
+- TF 驱动件双层钉值复核(口径澄清):核验方所称"驱动件自散列"9157B 两件实为 ci/manifests/r208-tf-sd-driver.json 清单本体——1627509 版 9157B/sha256=9c5114239a85f70377989d568527a2b8e4d6aad60913956478594775b43190e8,33dacb75 与 2e98ceb 版同 9157B/a7353bae55a0330ef7fef184b399795ecd76ebee9b5a2efe0df6926b0c72164a,三值逐字对核验方。被登记的 workflow 文件 .github/workflows/r208-tf-validation.yml 本体三版本恒 29954B/c41ddae25c87e9135a2688714cc2c2ba5610451adbedd6ac7c67e0052c5580b0;33dacb75 的 fix(ci) 正是把清单 source_files 内该键由旧值 8c9968d8(漂移)重绑为实测 c41ddae2,唯一切换项,source_files 键数 30 实测同值。两层各自闭合,无矛盾。
+- run 序列对表:913 52s cancelled/914 120s/915 93s/916 91s/917 110s,双方同值。
+- run918=49180110982(36c0a75)created 2026-12-13T23:40:10Z,updated 23:41:46Z,completed success,时长 96s(端点相减,事件门实测)。绿链照录:累计二百八十九,连绿二百五十七。
