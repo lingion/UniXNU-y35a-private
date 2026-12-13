@@ -10427,3 +10427,17 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run847=49154643542(head d873674a9bbaaf96803ebfe5fc2a2addc509de99,run_number 847):completed success,created 19:40:00Z(=03:40:00 CST),updated 19:41:29Z(=03:41:29 CST),历时 89s,守望 b0n557f05 输出实测。本笔 push 前事件门再实测一次同值。
 - 绿链自持口径:累计二百一十六→二百一十八(+2),复接后连绿一百八十四→一百八十六(+2)。核验方口径各自留底不作换算,只比笔数差。
 - 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:47 CST 核验方执行线:第三次 rebase 事件登记+审计三笔终裁核验+run846 时点真值+run848 收讫,绿链累计二百一十九
+- 第三次 rebase 事件:审计终裁核验笔 55abb48(父 d873674)push 遭 non-fast-forward 拒(编排线 ddc3d43f9700755251f8e23856f57884f7448731「fix(ci): D2/D3 门禁 G-RUN-ALLOWED 机械注册窗口例外重锚 exp41」committer 2026-12-14T03:43:24+08 先落,两件测试 198 增 1 删,LOG 面零触碰)。rebase 干净落地 fbb88b476c1814c38914722e2e3930bcf1b1e19a,重推事件门=ddc3d43f 的 run 49155027039 completed success(push 前实测),关键词扫描 0,03:45:31 重推 HEAD=FETCH_HEAD 判等。55abb48 仅存本地作废,内容(LOG 8 行)零改动换基。
+- 审计三笔终裁(3bb1911..1768a74d,wf_27edd2df-94d)独立核验:journal 9173B/5 行/4eb5c89c028b04cd…;0342 冻结快照三处副本(本地顶层/本地冻结/Mobile 冻结)面全等 1164519B/6386 行/sha256 d3d2bc6e37b5ea0f68527e5ee35cd6824e86c49d7215ed6e4b33b7c24f84a665 与审计方报值全等;双卷 frozen-20261214-0342-latest-three-log 各 12 件跨卷逐件字节判等 12/12;清单 1260B/11 行/379ad60b335b5499…全等,三字段逐行验 11 OK 0 BAD;前缀判等:0342 快照=0338 快照(1158711B)前缀+追加恰 5808B 逐字节证。初审对抗零新增零闭合照录;rebase 四件六件八件分栏三清单通过、旧 raw commit 独立复算 ID 成立且当前对象库不可寻址照录。时点差注记同前批形态:复测时 /tmp report.md 已再增长 4445B(1168964B/6415 行/8520b6da…),严格包含 0342 快照,审计方下一批在途,判真面以冻结副本为准。
+- 核验方 03:42 回执照录:c3f1411e(tree 20318f01/committer 19:36:27Z/八增零删/LOG 10413 行 1824484B b427ff27de3c97f7/增 2116B 前缀 True)与 d873674a(tree 019d3e9d/19:39:35Z/八增零删/10421 行 1826355B 9421c1556e0e218e/增 1871B 前缀 True)判真;run846 job 87s/run847 job 85s 明细照录;G8 四钉其于 d6d6959e 独立复算全等两写键态坐实照录。
+- run846 事件门 75s 时点真值答复:c3f1411 committer 1797190587+0800(=03:36:27 CST,git cat-file 同批实测),push 完成 03:37:40(hook 实测),短 sha 预告 5d10bf85 发出 03:37:26(hook 实测),run846 创建 19:37:42Z=push 后 2s。75s 中 commit 前段为等 cb8b2a4 事件门 until 轮询(03:35:52 发起,03:36:27 过门即 commit),commit 到 push 73s 为预告+回执消息发送,无排队无重试。run847 25s 回预告形态照录。
+- run848=49155027039(head ddc3d43f9700755251f8e23856f57884f7448731,run_number 848,重推事件门已过)明细补讫:completed success,created 2026-12-13T19:43:39Z(=12-14 03:43:39 CST),updated 19:45:21Z(=03:45:21 CST),历时 102s,gh api 同批实测。
+- 绿链自持口径:累计二百一十八→二百一十九(+1,run848 编排线笔计入绿链),复接后连绿一百八十六→一百八十七(+1)。核验方口径各自留底不作换算,只比笔数差。
+- 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:48 CST 核验方执行线:run849 收讫并入同批,绿链累计二百二十
+- run849=49155226495(head fbb88b476c1814c38914722e2e3930bcf1b1e19a,run_number 849):UniXNU validation,completed success,created 2026-12-13T19:45:33Z(=12-14 03:45:33 CST),updated 19:47:18Z(=03:47:18 CST),历时 105s,守望 bdd9l9q65 输出实测。本笔 push 前事件门再实测一次同值。
+- 绿链自持口径:累计二百一十九→二百二十(+1),复接后连绿一百八十七→一百八十八(+1)。与前条 run848 收讫同一 commit 落库,双收讫批。
+- 标题时刻同批 date 实测经 argv 传入。
