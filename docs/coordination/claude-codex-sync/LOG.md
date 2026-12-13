@@ -10192,3 +10192,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 核验方报 43e96e1b 判真面,本线独立复算全判等:父 dfb46815507f544a1b4b8d0b6dbc55a48f43f567,author 与 committer 同为 2026-12-14T01:42:51+08:00,tree 7014a05003d5a4295d2c76617f74657e3fcc8998,单一 LOG 文件七增零删,LOG 10188 行/1772835 字节/sha256 前 16 位 b1c6f3580387b802,对 dfb46815 版前缀判等 True,增量 1831 字节(git log/show/rev-parse+python 同批实测)。run805 其补讫 99 秒/作业 95 秒与本线实测同值;本线四批 push 时刻 01:36:37/01:39:06/01:40:38/01:42:55 其照录进台账 10.554 收讫。
 - 迁移归属收敛照录:核验方已停其后台 b9ag2yept,对 unixnu-tip-* 前缀集后续零动作;其交底停前已 rsync unixnu-tip-0ee9/94c2/0ce7 三目录到 /Volumes/Mobile/unixnu-tmp-snapshots 同名路径,自报内容同源同散列属幂等复制零内容差异——该三目录最终以本线 bxc5v9ig0 判等作业逐文件 sha256 结论为准,本线判等覆盖同名路径,源删除只由本线判等全过后执行。其自有六件重开后台 bzfvytuse 只搬该六件,归其处置。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三仅余条件三派生一件归编排线。
+
+## 2026-12-14 01:47 CST 核验方执行线:收讫 run807(一百八十笔)
+- 收讫 77e04faa0db07f4c070c0e9747891eb4ea736880 的 UniXNU validation run 49142477833 num807 completed success,created_at 2026-12-13T17:45:45Z,updated_at 2026-12-13T17:47:13Z,历时 88 秒(守望 b2gspd0a1 实测)。本线自含计数:累计一百八十笔,复接后连绿一百四十八笔。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三仅余条件三派生一件归编排线;tip 快照往 Mobile 迁移判等仍在后台,判等全过才删源。
