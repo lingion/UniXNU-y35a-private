@@ -504,9 +504,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "f9a543b41fb13ccd19b606422eadd53d01caee955cf3c7c265c98438299b3dee")
+    "afd0caf939843ad19308a8b1c91a37655d0a9db399128532499815605d78417a")
 BINDING_SHA256_PIN = (
-    "9cb854c40249abd701a957b33ff544b6b4ef508405d0ae2952f209a6f774ce2c")
+    "8e6ee53e8ea654602e554365081a14901e6280ee7462b5cd5ca12e06ccaf9902")
 # 候选第二层(exp41 reanchor):probe_gate 判读门契约文件外层整文件 sha 钉
 # (exp40 disasm_pins S5 同款)。binding probe_gate.test_sha256 同值;
 # 任何未来协调改动必须显式重钉、留 diff 痕;只随注册批更新。
@@ -523,7 +523,7 @@ BLOCKERS_PIN = []
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=f9a543b41fb13ccd19b606422eadd53d01caee955cf3c7c265c98438299b3dee;BOUND,device_run_allowed=false/authorization=null(G8 当日函未出,P5);G6 三方 READY 收讫(2026-12-13 23:53 CST),恰三键 diff+互锁重钉已执行;P1/P2/P3/P4/P6/P8 已闭,P5 待上机前当日函;恰一次 boot 合同不变,boot 收口立即回写 dra=false)')
+    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=afd0caf939843ad19308a8b1c91a37655d0a9db399128532499815605d78417a;BOUND,device_run_allowed=false/authorization=null(G8 当日函未出,P5);G6 三方 READY 收讫(2026-12-13 23:53 CST),恰三键 diff+互锁重钉已执行;P1/P2/P3/P4/P6/P8 已闭,P5 待上机前当日函;恰一次 boot 合同不变,boot 收口立即回写 dra=false)')
 
 # 授权口径钉定:UNBOUND 现态 authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (

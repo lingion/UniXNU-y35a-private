@@ -145,7 +145,7 @@
   },
   "probe_pages_status": "landed 2026-12-13: gen --prefix 468a4f48f01ea4e2 出 31 页,SHA256SUMS 31/31 OK,expected.tsv 全 final 零 pending",
   "run_plan": "evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md",
-  "run_plan_status": "LANDED-BOUND evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=f9a543b41fb13ccd19b606422eadd53d01caee955cf3c7c265c98438299b3dee;BOUND,device_run_allowed=false/authorization=null(G8 当日函未出,P5);G6 三方 READY 收讫(2026-12-13 23:53 CST),恰三键 diff+互锁重钉已执行;P1/P2/P3/P4/P6/P8 已闭,P5 待上机前当日函;恰一次 boot 合同不变,boot 收口立即回写 dra=false)",
+  "run_plan_status": "LANDED-BOUND evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=afd0caf939843ad19308a8b1c91a37655d0a9db399128532499815605d78417a;BOUND,device_run_allowed=false/authorization=null(G8 当日函未出,P5);G6 三方 READY 收讫(2026-12-13 23:53 CST),恰三键 diff+互锁重钉已执行;P1/P2/P3/P4/P6/P8 已闭,P5 待上机前当日函;恰一次 boot 合同不变,boot 收口立即回写 dra=false)",
   "pin_rebackfill_history": [],
   "notes": {
     "derivation": "2026-12-13 21:1x CST P1 程序派生批:照 exp40 binding 键结构,真值全部来自 HEAD git blob 实算+包实物 fresh shasum+gh api artifact 记录(native 49086810539/package 49089541462 双 success 同 head 02b9340);P2 链比对闭(order 0..39 零失配+build 全等+drivers 十二关键键 EQ);P6 实物审计闭(QCDT/firmware/toolchain byte-equal+adt random-seed 64B+ramdisk 15 块三源归位+rootfs payload byte-equal);driver pin 口径差(DESIGN 文字 48965785414 对 manifest 实际引用重建 run 49085193084,二进制判等前提下单变量不破)已落 DESIGN 勘误注 4(2026-12-13 21:55 CST 回填批,文末追加,判读表区零触碰)",
