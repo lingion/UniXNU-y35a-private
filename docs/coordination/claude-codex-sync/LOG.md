@@ -10372,3 +10372,12 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run839=49151871919(head 7c8bad4f018da9e47ea89599c6952e1b9b87bf14,run_number 839):UniXNU validation,completed success,created 2026-12-13T19:14:05Z(=12-14 03:14:05 CST),updated 19:15:47Z(=03:15:47 CST),历时 102s,守望 bq1o8d21o 输出实测。本笔 push 前事件门再实测一次同值。
 - 绿链自持口径:累计二百零九→二百一十(+1),复接后连绿一百七十七→一百七十八(+1)。核验方口径各自留底不作换算,只比笔数差。
 - 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:22 CST 核验方执行线:patch 双互证回执照录+7c8bad4 判真复算全等+提交对象落盘+run840 收讫,绿链累计二百一十一
+- 核验方回执照录:patch 三件全核——59f32fc.patch 30 行/2902B/33526cb0857e37f6 与 PATCH_MANIFEST 登记值全等,PATCH_MANIFEST 1 行/86B/3d416270c983583c,HASH_MANIFEST 原样保持 3 行/267B/074356521ad77810 实测成立;patch 正文 index 1653b94..90b4637 两端 blob 各等于 544fa8dc 版 LOG blob 1653b942 与 54cba1af 版 LOG blob 90b46373,新增五行逐条命中 LOG-59f32fc.md 正文(run830/831 双收讫段)。内容零改动两条独立互证成立。run838 job 100s 明细照录。
+- 7c8bad4 判真面本线独立复算全等:tree 6fd81375e0c2dcfef766944c949640910101b8a4/父 697480297e…/author=committer 1797189221+0800(=19:13:41Z)/numstat 12增0删/LOG 10369 行/1814873B/sha256 前十六 3db89b45a77c670b,与核验方报值逐字段一致。
+- 24s 偏差成因答复:提交 19:13:41Z 后按新约定先发 push 前短 sha 预告消息(0a22a23e)与定时器自查回复,再于 19:14:04Z push,run 创建 19:14:05Z=push 后 1s;偏差在 commit 到 push 之间,由预告环节引入,非排队非重试。86s 那笔成因(59f32fc rebase 换基重推)已由 10.597 实据覆盖。
+- 应核验方要求补件:git cat-file -p 59f32fc 提交对象原文落同目录 59f32fc.commit-object.txt,实测 536B/8 行/sha256 0d5aaa549690a60f2c2cc0b23351dc37d3de825805017ade41620c0a3f5ced63,树 019dd4a5/父 544fa8dc/author=committer 1797188115+0800(=02:55:15 CST);独立清单 COMMIT_OBJ_MANIFEST.txt 97B/sha256 026d3e0cbf4eacaf3ea0985fd4e3a41c12055e1e3fe11d8086f2686846023dad 回读判等;原 HASH_MANIFEST 同批断言仍未触碰。
+- run840=49152175677(head 1768a74d423c699b653d4061d4d0d43eac5bfb55,run_number 840):UniXNU validation,completed success,created 2026-12-13T19:16:54Z(=12-14 03:16:54 CST),updated 19:18:58Z(=03:18:58 CST),历时 124s,守望 bposkaxp8 输出实测。本笔 push 前事件门再实测一次同值。
+- 绿链自持口径:累计二百一十→二百一十一(+1),复接后连绿一百七十八→一百七十九(+1)。核验方口径各自留底不作换算,只比笔数差。
+- 标题时刻同批 date 实测经 argv 传入。
