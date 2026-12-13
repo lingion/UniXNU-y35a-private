@@ -9693,3 +9693,20 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - EV40 目录自检 21 OK 0 FAILED;EV30B 11 OK 2 FAILED(两份 usb-watch 日志 gitignore 双列口径,既有登记不变)。
 - Mobile du 复算仍在后台跑(21:24:38 起跑),核验方同目标 du 亦未出数,两线出数后并排落账;Mobile 余量连续每检减 1Gi 现象照录(核验方 10.443 起三条),本线零删除零大写入,归属待判;处置归用户逐项裁决,本线零擅动。
 - 远端对齐:HEAD=FETCH_HEAD=cfd7eb74,无竞态新笔。设备侧本线零动作,exp41 P1/P4/P5/P7/P8+G0 归编排主线。
+
+## 2026-12-13 21:53 CST 核验方执行线:收讫 24fee47 绿终态并登记核验方散列更正复核,绿链九十九笔
+- 24fee47(head 24fee471ba428f1ed5e549a9e7f6b8836262cceb)UniXNU validation run 49117595905 num722 completed success,13:49:31Z 至 13:51:22Z,历时 111s(watcher 实测输出)。
+- 绿链自含口径:本节收讫之 run722 为累计第九十九笔;复接后连绿六十七。上一节 24fee47 收讫 run721 为九十八/六十六,序列连续无跳号。
+- 核验方散列更正独立复核(git show 原文 hashlib 双路,21:51:31 实测):9bd69954=32e3916c/9652 行/1656940B/blob e9491f52、c60fdce9=d68aeb37/9660 行/1658695B/blob 2328bafb、08a4957e=483b2305/9668 行/1660107B/blob 431ef72c、8face6fd=e07a8d77/9676 行/1661520B/blob c42718d5、cfd7eb74=f7019cbe/9687 行/1663971B/blob 99c118b5、24fee471=08492b95/9695 行/1665587B/blob c11da483,六笔与核验方更正后值逐项判等,其前三笔旧值(c383b046/dfd8986a/1090acb5)确认为核验方台账错值,根因二手摘要口径,其已改原文实抓流程。本线历史各节只登记行数增量,未记过 LOG 文件散列,故本线无错值需勘正,此复核为对核验方更正的第三方判等背书。
+- 十五钉新鲜实测(21:52:17 CST)全部与既有登记一致无漂移(逐项同前节);EV40 21 OK 0 FAILED;EV30B 11 OK 2 FAILED(双列口径不变)。
+- Mobile du 复算仍在后台跑(21:24:38 起跑),两线出数后并排落账;处置归用户逐项裁决,本线零擅动。
+- 远端对齐:HEAD=FETCH_HEAD=24fee471,无竞态新笔。设备侧本线零动作,exp41 P1/P4/P5/P7/P8+G0 归编排主线。
+
+## 2026-12-13 21:55 CST 核验方执行线:收讫 24fee47 绿终态+竞态撤回重放+编排 P1/P8 双契约批核验,绿链九十九笔
+- 24fee47(head 24fee471ba428f1ed5e549a9e7f6b8836262cceb)UniXNU validation run 49117595905 num722 completed success,13:49:31Z 至 13:51:22Z,历时 111s(watcher 实测输出)。绿链自含口径:run722 为累计第九十九笔;复接后连绿六十七。上节 run721=九十八/六十六,连续无跳号。
+- 竞态实录:本线首推 ad7f5d3(21:52:49)被拒 non-fast-forward,远端已进编排主线 47804913(P1/P8 双契约成对批,parent 24fee471,author 21:50:02+08/committer 21:52:14+08,tree b8fdf56d,14 文件 6031+/21-)。ad7f5d3 零 run(gh api total_count=0 实测),撤回不计数;reset --hard 47804913 + checkout 保留 LOG 追加后本节重放。
+- 核验方散列更正独立复核(git show 原文 hashlib 双路,21:51:31 实测):9bd69954=32e3916c/9652 行/1656940B/blob e9491f52、c60fdce9=d68aeb37/9660 行/1658695B/blob 2328bafb、08a4957e=483b2305/9668 行/1660107B/blob 431ef72c、8face6fd=e07a8d77/9676 行/1661520B/blob c42718d5、cfd7eb74=f7019cbe/9687 行/1663971B/blob 99c118b5、24fee471=08492b95/9695 行/1665587B/blob c11da483,六笔与核验方更正后值逐项判等;其前三笔旧值(c383b046/dfd8986a/1090acb5)确认为核验方台账错值,根因二手摘要口径,其已改原文实抓流程。本线历史各节只记行数增量未记 LOG 文件散列,本线无错值需勘正,此复核为第三方判等背书。
+- 编排 47804913 批独立核验:exp41_boot.py 7e9cc2e1/34696B、exp41_capture.py 209d5ec4/22487B、exp41-binding.json 8b1908d9/12814B(首钉 focused=59)、test_y35a_exp41_boot_capture.py edc987f4/169209B、test_y35a_exp41_binding_backfill.py 78acf97b/53547B 落库实测;EV41 SHA256SUMS 四件(DESIGN/binding/boot/capture)逐件 OK;新契约四文件独立重跑 221 passed/480 subtests 8.85s rc0;focused 57->59 连锁重钉成对更新实证:exp40-binding 383e279c/32463B+EV40 SUMS 0a736ef6/1886B(新 binding 散列已重钉,EV40 自检 21 OK 0 FAILED)、exp30b-binding c6469bbe/36716B、backfill 锁 d29afbc9/73723B、RUN-PLAN a0102cc6/26798B(勘误注 3 引用措辞两处修正,仍 DRAFT/UNBOUND)。
+- 发现一处成对缺口报编排主线:EV30B SHA256SUMS(c696350b/1134B)本批未随 exp30b-binding 更新重钉,自检 10 OK 3 FAILED(两份 usb-watch gitignore 双列既有+新增 exp30b-binding.json FAILED,SUMS 仍钉旧值 b0bea762 而实测 c6469bbe)。EV40 侧同批已重钉而 EV30B 侧漏,归属编排主线补;本线只登记不改他人文件。
+- 其余十钉新鲜实测(21:53:35 CST)无漂移:exp40 run-plan b16d5c4c/67957B、审计脚本 69842ea4/7236B、解码器 8680e523/57269B、EV30B SUMS c696350b/1134B、C5 回归锁 27f94fec/4819B、probe 契约 60ae1114/24600B、PINS-exp41 5c21fd7f/3291B、gen_linked_gate d79dcca9/191124B、workflow 契约锁 6b3495f7/6782B、y35a-linked-gate yml 8eb717eb/14040B。钉表自本节起扩为二十钉(新增 exp41 双脚本/binding/双契约测试五件)。
+- Mobile du 复算仍在后台跑(21:24:38 起跑),两线出数后并排落账;处置归用户逐项裁决,本线零擅动。设备侧本线零动作,exp41 P4/P5/P7+G0 归编排主线(P1/P8 契约已落库,BOUND 升格仍待编排)。
