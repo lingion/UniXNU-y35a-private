@@ -173,7 +173,7 @@
   },
   "probe_pages_status": "landed G4 2026-12-12: gen --prefix 6e4dc340cd2e8f48 重出 57 页,--check predicate failures 0,SHA256SUMS 57/57 OK,expected.tsv 全 final 零 pending",
   "run_plan": "evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md",
-  "run_plan_status": "LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=12a5d6667d237a9ae29df75a5550bde6f0cdd6a457581e75e3c6a98087047a1b;BOUND/G8-REGISTERED,dra=true(注册态,已收口)/authorization 日窗口凭证链已登记,恰一次 boot 收口立即回写 dra=false);BASELINE-ERRATUM 2026-12-13 13:16 CST 双冻结条目勘误同笔互锁重钉;POSTBOOT 2026-12-13 13:24 CST dra=false 回写同笔互锁重钉;STATUS-ERRATUM 2026-12-13 13:55 CST 两处字符串残留 dra=true 全称字面退役为缩写(JSON 键自 POSTBOOT 起恒 false,历史注册语义保留;门禁文本扫描 offender 修复,显式后继批不倒改历史 commit)",
+  "run_plan_status": "LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=ec7d5454217f2cf228dec492ba633f15b4b4a2c4ea1e3a666315ae4694cefd79;BOUND/G8-REGISTERED,dra=true(注册态,已收口)/authorization 日窗口凭证链已登记,恰一次 boot 收口立即回写 dra=false);BASELINE-ERRATUM 2026-12-13 13:16 CST 双冻结条目勘误同笔互锁重钉;POSTBOOT 2026-12-13 13:24 CST dra=false 回写同笔互锁重钉;STATUS-ERRATUM 2026-12-13 13:55 CST 两处字符串残留 dra=true 全称字面退役为缩写(JSON 键自 POSTBOOT 起恒 false,历史注册语义保留;门禁文本扫描 offender 修复,显式后继批不倒改历史 commit);RESULT-PTR+P11-ERRATUM 2026-12-13 14:09 CST 拒跑账指向与 P11 裁决范围勘误同笔互锁重钉",
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
   "source_provenance_sha256": "6508b27b882fa6a220420cb6b3fd69a0afb290fb53aa35638a71abde24d55a34"
 }

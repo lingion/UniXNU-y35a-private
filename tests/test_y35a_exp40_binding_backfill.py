@@ -494,9 +494,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "12a5d6667d237a9ae29df75a5550bde6f0cdd6a457581e75e3c6a98087047a1b")
+    "ec7d5454217f2cf228dec492ba633f15b4b4a2c4ea1e3a666315ae4694cefd79")
 BINDING_SHA256_PIN = (
-    "f5978aa614aae1c0f8dcc25304e4076afc9c571a9fb182b21f5ace1f6251a501")
+    "93fb912271a3b508a60ee207471f8d533faf907cd4ed1bfebe116ce5b07c4a14")
 # 候选 24 第二层(2026-12-13):disasm_pins 契约文件外层整文件 sha 钉(S5 同款)。
 # 键集入口锁的预期表读自该文件自身,外层钉使任何未来协调改动必须显式重钉、
 # 留 diff 痕;只随注册批更新。G6 复演脚本第 60 项契约引脚与本常量同值演进。
@@ -536,7 +536,7 @@ BLOCKERS_PIN = []
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=12a5d6667d237a9ae29df75a5550bde6f0cdd6a457581e75e3c6a98087047a1b;BOUND/G8-REGISTERED,dra=true(注册态,已收口)/authorization 日窗口凭证链已登记,恰一次 boot 收口立即回写 dra=false);BASELINE-ERRATUM 2026-12-13 13:16 CST 双冻结条目勘误同笔互锁重钉;POSTBOOT 2026-12-13 13:24 CST dra=false 回写同笔互锁重钉;STATUS-ERRATUM 2026-12-13 13:55 CST 两处字符串残留 dra=true 全称字面退役为缩写(JSON 键自 POSTBOOT 起恒 false,历史注册语义保留;门禁文本扫描 offender 修复,显式后继批不倒改历史 commit)')
+    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=ec7d5454217f2cf228dec492ba633f15b4b4a2c4ea1e3a666315ae4694cefd79;BOUND/G8-REGISTERED,dra=true(注册态,已收口)/authorization 日窗口凭证链已登记,恰一次 boot 收口立即回写 dra=false);BASELINE-ERRATUM 2026-12-13 13:16 CST 双冻结条目勘误同笔互锁重钉;POSTBOOT 2026-12-13 13:24 CST dra=false 回写同笔互锁重钉;STATUS-ERRATUM 2026-12-13 13:55 CST 两处字符串残留 dra=true 全称字面退役为缩写(JSON 键自 POSTBOOT 起恒 false,历史注册语义保留;门禁文本扫描 offender 修复,显式后继批不倒改历史 commit);RESULT-PTR+P11-ERRATUM 2026-12-13 14:09 CST 拒跑账指向与 P11 裁决范围勘误同笔互锁重钉')
 
 # 授权口径钉定:authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (

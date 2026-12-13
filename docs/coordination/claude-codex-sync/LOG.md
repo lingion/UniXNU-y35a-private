@@ -8867,3 +8867,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 结构性根因:hfs 内核内编译继承全局 -DXNU_KERNEL_PRIVATE(MakeInc.def:100),sysctl.h:295 使每个 oid 同时进 __sysctl_set(sysctl_early_init 注册)与 HFS_SYSCTL 构造器链(hfs_sysctl_register 二次注册);上游 hfs 是 kext 无此宏,双路径系移植引入。
 - 冻结内核铁证:kernel.macho __sysctl_set 1470 项含 hfs 9 项,__DATA_CONST __mod_init_func 89 项含 hfs 构造器 8 项,双路径同镜像实证。真实顺序模拟:early 1470 全过,walk 8 个 oid 全部二次插入制造自环(8 处);模拟编号组合下 walk 未触环但父列表永久损坏,设备实测挂死 walk 内(0xC5=3/0xC6=0),精确自旋槽位残差交 exp41 细粒度游标钉死。
 - 落库:scripts/y35a/audit_hfs_sysctl_double_register.py(只读可复跑,rc=0)+evidence/device-runs/Y35A-EXP-20261212-40/audit-hfs-sysctl-double-register.md(证据链+exp41/exp42 设计)。exp41=单变量细粒度游标(0xCE/0xCF walk 索引与 oid 指针,0xD0/0xD1 register_oid 阶段与指针);exp42(条件 exp41 实证)=幂等化修复单变量。锁未初始化假说排除(exp31 到达 IOFindBSDRoot 证明 IOKit 期 sysctl 可用)。
+
+## 2026-12-13 14:10 CST 核验方执行线:RESULT 拒跑账指向+P11 裁决范围勘误批(审计线两项 P2 闭合)
+- 审计终裁两项 P2 修复:①RESULT.md :22 拒跑账本错指 device-lock.txt 首段→行内勘误历史原文保留,实指 exp40-run-transcript.txt(归档件 g8exec-boot-run.out)与 g8exec-boot-run2.out,device-lock.txt 仅五行无 aborted 段;②run-plan :301 P11 把待裁的 ADJUDICATION+LEARN 一并标 MEASURED→行内勘误:MEASURED 只涵盖已实测项,裁决现已收讫(主线独立复核 151 编号槽零失配+criteria fresh ef1db696 判等+M1 独立确证,归档 round-exp40-status-erratum-20261213-1355),登记以该归档与 LOG 为准。
+- 互锁同笔:binding.run_plan_status 重钉 run-plan sha ec7d5454+RESULT-PTR+P11-ERRATUM 尾注;SUMS 两个受影响行重算(RESULT c4ee2192/binding 93fb9122),19 件保持;backfill RUN_PLAN/BINDING/STATUS 三钉重钉(:3 未触,STATUS_LINE_PIN 不动);控制段三段程序断言零触碰;域绿 223P+244sub rc0。
+- 归档双盘化:round-exp40-firstboot-m1-20261213-1327 补 SHA256SUMS-ARCHIVE(归档内相对名口径 19 件,shasum -c 19/19 OK,原仓库口径 SUMS 保留不动);整目录同步 /Volumes/Portable/unixnu-evidence-backup/,双侧 diff -r 判等+Portable 侧 19/19 OK。后续新归档按核验方磁盘建议落 Mobile(Portable 已 70%)。
+- 引证复核:核验方指 startup.c:604 零 sysctl 字样,本线 fresh 复核钉住源树该行=bsd_early_init() 调用(MACH_BSD 块内),sysctl_early_init 经 bsd_init.c:421 间接到达,原文引证成立;其 tmp-xnu-verify 副本与本线钉住树非同一份,行号偏差属树差异,审计文档不改。
