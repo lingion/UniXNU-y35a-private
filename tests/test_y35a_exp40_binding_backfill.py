@@ -494,9 +494,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "c6627001714334b7689bf9b68002017e3c64572406e1eef89f7760e300bf0c29")
+    "b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa")
 BINDING_SHA256_PIN = (
-    "53bc845bd6e4f67b2cf4fb080e62c8b40d375abe740d6d762bd57befe4626f8a")
+    "a9b7d77d1cc346fef04cded6f6abbceee4de35eda46486bb3fd16f1dbb870d8b")
 # 候选 24 第二层(2026-12-13):disasm_pins 契约文件外层整文件 sha 钉(S5 同款)。
 # 键集入口锁的预期表读自该文件自身,外层钉使任何未来协调改动必须显式重钉、
 # 留 diff 痕;只随注册批更新。G6 复演脚本第 60 项契约引脚与本常量同值演进。
@@ -536,7 +536,7 @@ BLOCKERS_PIN = []
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=c6627001714334b7689bf9b68002017e3c64572406e1eef89f7760e300bf0c29;BOUND/G8-REGISTERED,dra=true(注册态,已收口)/authorization 日窗口凭证链已登记,恰一次 boot 收口立即回写 dra=false);BASELINE-ERRATUM 2026-12-13 13:16 CST 双冻结条目勘误同笔互锁重钉;POSTBOOT 2026-12-13 13:24 CST dra=false 回写同笔互锁重钉;STATUS-ERRATUM 2026-12-13 13:55 CST 两处字符串残留 dra=true 全称字面退役为缩写(JSON 键自 POSTBOOT 起恒 false,历史注册语义保留;门禁文本扫描 offender 修复,显式后继批不倒改历史 commit);RESULT-PTR+P11-ERRATUM 2026-12-13 14:09 CST 拒跑账指向与 P11 裁决范围勘误同笔互锁重钉;RESULT-QUALIFIER 2026-12-13 14:15 CST 仓库内限定语+1306 归档件同指;LINE29-ERRATUM 2026-12-13 14:22 CST 历史参照行与双白名单矛盾勘误同笔互锁重钉;NOAUTO-MASK+SUMS-ERRATUM 2026-12-13 14:52 CST 审计脚本掩码勘误+EV40 清单补齐同笔互锁重钉;COUNTER+BRANCH-ERRATUM 2026-12-13 15:07 CST 脚本实计计数器+判读四分支补齐同笔互锁重钉')
+    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa;BOUND/G8-REGISTERED,dra=true(注册态,已收口)/authorization 日窗口凭证链已登记,恰一次 boot 收口立即回写 dra=false);BASELINE-ERRATUM 2026-12-13 13:16 CST 双冻结条目勘误同笔互锁重钉;POSTBOOT 2026-12-13 13:24 CST dra=false 回写同笔互锁重钉;STATUS-ERRATUM 2026-12-13 13:55 CST 两处字符串残留 dra=true 全称字面退役为缩写(JSON 键自 POSTBOOT 起恒 false,历史注册语义保留;门禁文本扫描 offender 修复,显式后继批不倒改历史 commit);RESULT-PTR+P11-ERRATUM 2026-12-13 14:09 CST 拒跑账指向与 P11 裁决范围勘误同笔互锁重钉;RESULT-QUALIFIER 2026-12-13 14:15 CST 仓库内限定语+1306 归档件同指;LINE29-ERRATUM 2026-12-13 14:22 CST 历史参照行与双白名单矛盾勘误同笔互锁重钉;NOAUTO-MASK+SUMS-ERRATUM 2026-12-13 14:52 CST 审计脚本掩码勘误+EV40 清单补齐同笔互锁重钉;COUNTER+BRANCH-ERRATUM 2026-12-13 15:07 CST 脚本实计计数器+判读四分支补齐同笔互锁重钉;P3-ERRATUM 2026-12-13 16:35 CST run-plan P3 行 boot 脚本 sha/size 按 BASELINE-ERRATUM 后实物重钉勘误(78aec0e4/33650 B 系 G8 时点值,93a376e 后实物 10e7799c/34681 B,binding entry_scripts 当时已钉对,仅 P3 行漏勘)同笔互锁重钉')
 
 # 授权口径钉定:authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (

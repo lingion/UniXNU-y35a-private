@@ -11,9 +11,12 @@ OID_AUTO renumber, SLIST_INSERT_AFTER on an already-linked oid).
 Usage:
   python3 scripts/y35a/audit_hfs_sysctl_double_register.py --kernel PATH
 
-Exit 0 = audit ran; prints ROOT-CAUSE-CONFIRMED when the walk creates a
-self-loop and a later scan spins on it, NO-ISSUE otherwise. The kernel
-image is only read; nm(1) is used for symbol names.
+Exit 0 = audit ran; three-way verdict: ROOT-CAUSE-CONFIRMED when the
+walk creates a self-loop and a later scan spins on it; NO-ISSUE when
+no double-linked hfs oid exists in the image; SELF-LOOPS-PRESENT when
+self-loops exist but no scan hit them before walk end (the current
+4903 image lands here). The kernel image is only read; nm(1) is used
+for symbol names.
 """
 import argparse
 import bisect
