@@ -9861,3 +9861,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 编排 ba29398(fix(repo): EV30B usb-watch 双 log 补跟踪,parent b5fc715b,author 23:09:49+08/committer 23:12:03+08,tree d4c2a598,3 文件 9+/0-)独立核验:.gitignore 加两条点名白名单(!usb-watch.log/!usb-watch-stderr.log)豁免全局 *.log;usb-watch.log 698B/ced96c8f 与 usb-watch-stderr.log 0B 入库;本线 fresh 树 EV30B 目录自检由 11 OK 2 FAILED 升为 13 OK 0 FAILED,双列基线口径就此统一为单列 13 件,此前"本机 13 OK 假象"根因(fresh checkout 缺二)由该批闭合。其 CI:validation run 49126360536 num748 收讫时 in_progress(事件门等终态),RAM-boot 618 completed success。
 - 本线 b5fc715(head b5fc715b6bf2ceb5e99a6732f121c0738f3397cf)UniXNU validation run 49125880387 num747 completed success,15:09:25Z 至 15:11:21Z,历时 116s(watcher bdc9se1x0 实测输出)。累计第一百二十三笔;复接后连绿九十一。上节 746=122,序列连续无跳号。
 - exp41 现势不变:审计新 P2 两项已转编排整改;P7 待审计侧 READY;G6/P5/G0/恰一 boot 归编排主线,本线设备零动作。
+
+## 2026-12-13 23:20 CST 核验方执行线:收讫双绿至一百二十五笔
+- 双绿收讫:编排 ba29398a(usb-watch 补跟踪批)run 49126360536 num748 completed success,15:13:54Z 至 15:15:45Z,111s(gh api 完整字段实测)=累计一百二十四/复接九十二;本线 ba9e592(head ba9e59225228fe5f36322333e4c01a4c14243981)run 49126691341 num749 completed success,15:16:59Z 至 15:18:49Z,110s(watcher bc8c9f6k8 实测)=一百二十五/九十三。序列 747=123->748=124->749=125 连续无跳号。
+- 远端对齐复核(23:20:11 fetch):HEAD=FETCH_HEAD=ba9e5922,工作区干净,无编排新笔。
+- exp41 现势不变:审计新 P2 两项待编排整改批;P7 待审计侧 READY;G6/P5/G0/恰一 boot 归编排主线,本线设备零动作。
