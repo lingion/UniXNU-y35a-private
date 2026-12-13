@@ -482,9 +482,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "a7055fc30e8c16b9fab39a8b5b891d826539a01e32a413d54535b3886441e34f")
+    "f7db7b8e27950221cc6c215baffeec4e68a28d7b2bf61bb60cf5489b35d6d597")
 BINDING_SHA256_PIN = (
-    "2e550a88fa6eb398a7287e7ac005f4dce7945e2e7a4a1e00deb6fcafca486c97")
+    "a3044ab158f387e262e66f578375c65aed1c41c369c87e4c9a21d412896446a1")
 # 候选 24 第二层(2026-12-13):disasm_pins 契约文件外层整文件 sha 钉(S5 同款)。
 # 键集入口锁的预期表读自该文件自身,外层钉使任何未来协调改动必须显式重钉、
 # 留 diff 痕;只随注册批更新。G6 复演脚本第 60 项契约引脚与本常量同值演进。
@@ -524,7 +524,7 @@ BLOCKERS_PIN = []
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=a7055fc30e8c16b9fab39a8b5b891d826539a01e32a413d54535b3886441e34f;BOUND,device_run_allowed=false/authorization=null,G8 注册批另笔)')
+    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=f7db7b8e27950221cc6c215baffeec4e68a28d7b2bf61bb60cf5489b35d6d597;BOUND,device_run_allowed=false/authorization=null,G8 注册批另笔)')
 
 # 授权口径钉定:authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (

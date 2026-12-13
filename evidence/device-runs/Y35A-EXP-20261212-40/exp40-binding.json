@@ -169,7 +169,7 @@
   },
   "probe_pages_status": "landed G4 2026-12-12: gen --prefix 6e4dc340cd2e8f48 重出 57 页,--check predicate failures 0,SHA256SUMS 57/57 OK,expected.tsv 全 final 零 pending",
   "run_plan": "evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md",
-  "run_plan_status": "LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=a7055fc30e8c16b9fab39a8b5b891d826539a01e32a413d54535b3886441e34f;BOUND,device_run_allowed=false/authorization=null,G8 注册批另笔)",
+  "run_plan_status": "LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=f7db7b8e27950221cc6c215baffeec4e68a28d7b2bf61bb60cf5489b35d6d597;BOUND,device_run_allowed=false/authorization=null,G8 注册批另笔)",
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
   "source_provenance_sha256": "6508b27b882fa6a220420cb6b3fd69a0afb290fb53aa35638a71abde24d55a34"
 }
