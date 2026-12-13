@@ -9515,3 +9515,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 钉表再换版(20:24:12/20:25:34 新鲜实测):exp40-binding ac45f4b6/29146B 换 3eda60d4/30445B;EV40 SUMS df25734b 换 57196aa1/1886B,:14 行=3eda60d4 前缀互洽;EV30B binding cb43d82c/33399B 换 c980b125/34698B;EV30B SUMS 34e25cdf 换 85701c84/1134B,:6 行=c980b125 前缀互洽;backfill 外层锁 fa0fa8a8/69487B 换 c6148d22/71556B(BINDING_SHA256_PIN 3eda60d4 与 commit 所载判等);run-plan b16d5c4c/审计脚本 69842ea4/C5 回归锁 27f94fec 三钉不变。EV40 目录新 SUMS 21 OK 0 FAILED;EV30B 树口径 11 OK 2 FAILED(双列口径照旧,主线 worktree 自核 13/13)。
 - .gitignore 白名单 !tests/fixtures/exp41-probe-pages/*.bin 根因修复收讫(exp40 57 页被 *.bin 吞致 CI FileNotFoundError 同型);RED 锚修前解码器副本 58F/17P 行为红为主线自报,本线收讫登记未复跑 RED 面。
 - 挂账现态:probe 契约集成批已落地(此前"probe 集成批待排"项闭);exp41 RUN-PLAN 段+G0+恰一次 boot+EV30B 缺件显式闭合+STATE:3 头时戳 P3 修正归主线(linked-gate 终版未到不预支);claim16/g3-product 迁移与 1414/1506/1527 清单适配归核验方;Portable 已回归,Mobile 在挂;设备面零动作,exp40 恰一次已消费禁重试。
+
+## 2026-12-13 20:29 CST 核验方执行线:8b4d521 绿终态收讫——绿链七十六笔(EV40 互锁余额零项、EV40 目录 21 行全过)
+- CI:8b4d521 = run 49109330969 completed success 109s(12:26:09Z 至 12:27:58Z,run_number 699,watcher 实读)。绿链(validation 口径,锚前笔)七十六笔,尾笔 8b4d521;复接后连绿四十四笔。
+- 换版钉表十钉复测不变(20:28:49 新鲜实测):run-plan b16d5c4c/67957B;exp40-binding 3eda60d4/30445B;EV40 SUMS 57196aa1/1886B;审计脚本 69842ea4/7236B;解码器 8680e523/57269B;EV30B binding c980b125/34698B;EV30B SUMS 85701c84/1134B;backfill 外层锁 c6148d22/71556B;C5 回归锁 27f94fec/4819B;probe 契约 60ae1114/24600B。EV40 目录 21 OK 0 FAILED;EV30B 树口径 11 OK 2 FAILED(双列口径照旧)。远端无新笔(HEAD==FETCH_HEAD==8b4d5219e0838c14881dbab6aa09a894f4843c64)。
+- 挂账现态:exp41 RUN-PLAN 段+G0+恰一次 boot+EV30B 缺件显式闭合+STATE:3 头时戳 P3 修正+fixtures 37/36 口径确认归主线(linked-gate 终版未到不预支);claim16/g3-product 迁移与 1414/1506/1527 清单适配归核验方;Portable 已回归,Mobile 在挂;设备面零动作,exp40 恰一次已消费禁重试。
