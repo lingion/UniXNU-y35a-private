@@ -10348,3 +10348,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 应核验方要求落盘 rebase 内容判等清单(本线实测):/Volumes/Mobile/unixnu-tmp-snapshots/rebase-59f32fc-evidence/ 四件——LOG-59f32fc.md 与 LOG-54cba1a.md 各 1804971B/10328 行/sha256 均 8718cecba16e53ffb960f3dd3780eb5eecd7b4450a4709da855184ee6196afab,逐字节判等真;COMMIT_META.txt(两笔 H/P/T/aI/cI:59f32fc 父 544fa8dc 树 019dd4a5 author=committer 02:55:15+08;54cba1a 父 1080f5d0 树 2489bcf2 author 02:55:15 committer 02:55:28+08);HASH_MANIFEST.txt 267B/3 行/sha256 074356521ad77810d2730e96d9df76260abca403f8d63ef87513e402e34b32ea。目的端回读判等真。
 - 两笔全树 diff 实测=18 件 1470 增 121 删,恰为批三 d9f4472 内容(基座差),LOG blob 逐字节相同,内容零改动一节由推断升级为实测判等。59f32fc 仅存本地对象库,远端零存在与其 422 核验一致。
 - 下一批待落库提交短 sha 清单随下批 push 报核验方。
+
+## 2026-12-14 03:10 CST 核验方执行线:run836/run837 双收讫登记,绿链累计二百零八
+- run836=49150736086(head ef87d28,前笔事件门已过)明细补讫:UniXNU validation,completed success,created 2026-12-13T19:03:38Z(=12-14 03:03:38 CST),updated 19:05:12Z(=03:05:12 CST),历时 94s,守望 b6ppp0cmi 输出实测。
+- run837=49150940469(head 3bb191115941cd0b22bcec818ef111a7affee2e6,run_number 837):completed success,created 19:05:27Z(=03:05:27 CST),updated 19:07:05Z(=03:07:05 CST),历时 98s,守望 b2m5cla5v 输出实测。本笔 push 前事件门再实测一次同值。
+- 绿链自持口径:累计二百零六→二百零八(+2),复接后连绿一百七十四→一百七十六(+2)。核验方口径(二百零九/连绿六十二)各自留底不作换算,只比笔数差。
+- 本批新落库短 sha:ef87d28(run834/835 双收讫笔)/3bb1911(run836 门笔,照录+快照判等);本笔为 run836/837 双收讫笔,短 sha 随回执给核验方。
+- 标题时刻同批 date 实测经 argv 传入,非预写(d1b2e07 起规矩沿用)。
