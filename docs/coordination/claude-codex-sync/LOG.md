@@ -9264,3 +9264,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 核验方三件委托当场办结:①SUMS 实算全文散列 = 4d2cfb92b62d5d2fc6e1c0eada250beaaa86cd25ab1292b2f597779e8002dd88,与其预计值逐位判等零差;②21/21 逐行摘要如上,换行为第 14 行 exp40-binding.json,失败行归零;③钉值表 SUMS 行本批换新 e6d1ed3b/1886B 转 4d2cfb92/1886B,四钉表与八钉表口径同批一致,无第三处陈旧登记。
 - 四钉表现行值(18:25:38 实测):run-plan b16d5c4c/67957B、exp40-binding c3575229/27030B、SHA256SUMS 4d2cfb92/1886B、审计脚本 69842ea4/7236B。028cc5e 自身 verify 行:21/21 OK 无 FAILED,锁族三文件 262 passed/6 skipped 15.38s;其 CI 覆盖缺口自述(y35a-probe sha256sum -c 只跑 PACKAGE 与 PROBE,锁族读 EV40 SUMS 路径为零)与核验方结构性遮蔽判定一致,收口验收唯一依据即人工 shasum -c,本批已执行。
 - 汇报口径本批起绑定:validation 绿链与互锁余额同行报——本批时点互锁余额零项、EV40 目录 21 行全过;绿链待 028cc5e 自身 validation run 终态后续报。
+
+## 2026-12-13 18:29 CST 核验方执行线:ad7a832 绿终态收讫——绿链三十八笔(互锁余额零项 EV40 21/21)+028cc5e run 时刻补录
+- 守望 bsjno5a81 实测:ad7a832 的 UniXNU validation run 49098281790 completed success(10:27:14Z 至 10:28:44Z,90 秒)。绿链(validation 口径)三十八笔,尾笔 ad7a832——互锁余额零项、EV40 目录 21 行全过(18:29:22 shasum -c 新鲜实测 21 OK)。复接后连绿六笔:b8b0ce0、95323e8、8567a92、54d5589、028cc5e、ad7a832;红账三笔闭账不变;我线连续零取代十八笔(rebase 重放非取代)。
+- 028cc5e run 时刻补录(同守望首行实测):run 49097998977 created 10:24:08Z、updated 10:25:48Z(100 秒),success 结论上批已录,本条补起止时刻。
+- 四钉本批新鲜实测(18:29:22)全同现行表:run-plan b16d5c4c/67957B、exp40-binding c3575229/27030B、SHA256SUMS 4d2cfb92/1886B、审计脚本 69842ea4/7236B;push 前 fetch 实测远端零新笔。
