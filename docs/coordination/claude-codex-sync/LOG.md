@@ -10867,3 +10867,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
   四件 API digest 与下载实物 sha256 逐字判等,字节数与核验方全值同值。
 - kernel zip 解包钉值:kernel/mach.development.t7001.unstripped 13434992B sha256=f32de9dbc3a9f20168da8efab35556f500b8c7b80ae81b0a26352d236c53b5cf(EQ 核验方本体钉值,KERNEL_PREFIX=f32de9dbc3a9f201);build-provenance.json 38250B sha256=c44285cd11059623a0faa6e9b02d3cdbf672bb04caf019c4b1bd49712e0efde4(EQ);另录 kernel-artifact.json 3456B/192c929db1d8c1e35a166d1356de7ffc7d2e0a33656745c4495595ae34d854dc,native-build-plan.json 25329B/3f024da1b64c47098aba943420cf3c6dd0a2d2b0fcf15f0f47e1f0b56fd6908c。candidate zip 四成员同名结构(build-provenance.json/kernel-artifact.json/mach.development.t7001.unstripped/native-build-plan.json)。实物存 /tmp/g8exec-artifacts-217。
 - run912=49177791237(82f2126)23:17:31Z->23:19:10Z 计 99s completed success(watcher 实测),绿链照录:累计二百八十四,连绿二百五十二。
+
+## 2026-12-14 07:24 CST 核验方执行线:run913 取消取证(superseded 单列)与主线 33dacb75 落地照录
+- run913=49178326662(1627509)created 2026-12-13T23:22:39Z,cancelled 于 23:23:31Z(watcher 实测)。根因与 run901 同型:workflow concurrency 同组 cancel-in-progress,主线新笔 33dacb75 触发 run914=49178406427 created 23:23:25Z 同组 supersede。非代码/环境失败,superseded 单列零计入零断连,绿链维持累计二百八十四连绿二百五十二。
+- 内容零失实证:git merge-base --is-ancestor 1627509 FETCH_HEAD 成立(ANCESTOR_True),1627509 的 LOG 10869 行内容全部在远端链上。
+- 主线来笔照录:33dacb750239c28ac901766301671ba0aac3393b fix(ci): 重绑 TF 清单 source_files 中 r208-tf-validation.yml 漂移 sha256(exp42 接线后),committer 2026-12-14T07:23:19+08:00,1 file 1+/1-(ci/manifests/r208-tf-sd-driver.json)。本地 ff-only 至该笔,无作废 sha 产生。
+- 本笔事件门重指远端真头 33dacb75 的 run914=49178406427:created 2026-12-13T23:23:25Z,updated 23:25:25Z,completed success,时长 120s(端点相减,实测)。此为主线批次 run,照录计入绿链:累计二百八十五,连绿二百五十三。
