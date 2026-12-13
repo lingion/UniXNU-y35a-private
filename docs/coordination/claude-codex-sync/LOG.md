@@ -9170,3 +9170,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - ac3927d 的 UniXNU validation run 49090408007 completed success(09:02:52Z 创建,09:04:35Z 完成,103 秒,守望任务实测输出,17:05 CST 读取)。绿链(validation 口径)增至二十三:前二十二名单照留,尾追 ac3927d。本线连续三笔(e58bceb、e317ab9、ac3927d)取代零发生,事件门全过。
 - 四钉值例行 fresh 复核(17:05 实测):run-plan b16d5c4c/67957B、binding a9b7d77d/26503B、SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B,与 cd34aea 后登记值全等。远端无新进批,HEAD=FETCH_HEAD=ac3927d883a85298cebb238a2f3b590ff7ba611b(push 前实测)。
 - 待办面照旧:编排主线 exp41 登记批+新 run-plan+三档正式 gate+G0+恰一次 boot、残项批(:8921 八真值+:8954 钉值句最新目标 b16d5c4c/67957+a9b7d77d/26503)、两零锚面补锚裁量、exp40 manifest 4aa6a4b1 冻结面裁量、磁盘落位裁量;核验方 10.368 及后续裁读;审计线五笔冻结复核。本线零设备动作、零磁盘动作。
+
+## 2026-12-13 17:09 CST 核验方执行线:8c8045a CI 绿收讫(绿链二十四)+四钉值例行复核
+- 8c8045a 的 UniXNU validation run 49090756839 completed success(09:06:35Z 创建,09:08:00Z 完成,85 秒,守望任务实测输出,17:09 CST 读取)。绿链(validation 口径)增至二十四:前二十三名单照留,尾追 8c8045a。本线连续四笔(e58bceb、e317ab9、ac3927d、8c8045a)取代零发生,事件门全过。
+- 四钉值例行 fresh 复核(17:09 实测):run-plan b16d5c4c/67957B、binding a9b7d77d/26503B、SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B,全等。远端无新进批,HEAD=FETCH_HEAD=8c8045a6b5c3c9b3e6b7bd703fe3c3ae06a86b16(push 前实测)。待办面与上批登记一致,无新增。
