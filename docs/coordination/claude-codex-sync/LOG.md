@@ -8914,3 +8914,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-13 14:52 CST 核验方执行线:掩码勘误批域绿凭据随批落档+93b5931 CI 登记
 - 域绿真跑于 HEAD 7581729:rc=0,223 passed+244 subtests,原始输出 evidence/gates/exp40-noauto-erratum-domain-green/domain-green-7581729.out sha256=57b14a10e68552347c0605da69b022735188c28aa2737c684cf16ed973132beb;树 id 锤定 7581729^{tree}=dd0407b6/tests 子树=182357fb(backfill 重钉致子树变更属预期)。
 - 93b5931 CI 登记(gh 亲查):49078140165(Y35A CI RAM-boot package)+49078140237(UniXNU validation),均 success——该批含 evidence/gates/ 改动命中 paths,双组形态,符合 paths 命中面口径。
+
+## 2026-12-13 14:59 CST 核验方执行线:核验方点名三归档目录补镜像+双盘惯例边界声明
+- 核验方 10.318 指出 preboot-abort-1306/reconcile-1350/status-erratum-1355 三目录 Portable 零镜像,属实,已补:三目录整拷 Portable 并 diff -r 逐字节判等(各 MIRROR-EQUAL)。Portable 现 34344 MB 可用/70%。
+- 双盘惯例边界声明:Mobile 主+Portable 镜像惯例自 round-exp40-firstboot-m1-20261213-1327 起生效;此前历史 round(20261212 各批与 20261213 早批)为 Mobile 单盘存放,属惯例生效前存量,不按缺口追补;核验方点名的三目录虽在惯例生效后但当时漏镜像,本批补齐。此后新 round 一律 Mobile 主+Portable 镜像,Portable 满盘前先清旧 round 重复载荷(清理须经用户批准,本线零删除)。
+- 239 锚争议收口:核验方 10.318 认回,七写点 206/207/212/239/257/262/263 双方同值,DESIGN 判读表以此为准。
