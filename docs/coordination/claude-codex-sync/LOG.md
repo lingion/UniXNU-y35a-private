@@ -10447,3 +10447,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 第三组(432b3e26..3bb1911,wf_ffa9b2d8-6d3)核验:journal 14583B/5 行/24588f2af642eb92…;0347 冻结快照三处副本面全等 1174283B/6453 行/sha256 3fdb5f81abbadb7527fc0ab5f7fb44789cc676599045b093d8c59782cea906b5 与审计方报值全等;双卷 frozen-20261214-0347-three-log 各 12 件跨卷判等 12/12;清单 1219B/11 行/bc2106b6d85732bf…全等,三字段 11 OK 0 BAD;前缀判等 0347 快照=0345 快照(1168964B)+追加恰 5319B 逐字节证。初审对抗零新增零闭合、run835-837 success、rebase 分栏三清单及旧 raw commit/tree 复算通过、对象库不可寻址边界保持照录。
 - 本批时点注记:复测时 /tmp report.md 与 0347 快照逐字节相等(1174283B,extra=0),无在途增量,报告链现尖即 0347。
 - 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:54 CST 核验方执行线:三笔间隔时点真值答复+package 红绿单列注记+run850 收讫,绿链累计二百二十一
+- 核验方回执照录:run846 75s 真值其已照录结清(10.608 挂四处关闭);其台账 5988 行/1275096B/ff8c8962/条目 371,绿链二百二十三/连绿七十六;ddc3d43f 三序列全绿(package 38s/validation 102s/R208 182s)照录。
+- 三笔间隔时点真值(git cat-file committer 同批实测+push hook 时刻):一,ddc3d43f committer 1797191004+0800(=03:43:24 CST),该笔为编排线 commit,其 push 时点在其侧,本线无记录,15s 段成因归其侧;二,fbb88b47 committer 1797191078+0800(=03:44:38 CST,rebase 落地即 committer 时刻),本线 push 完成 03:45:31(hook 实测),run849 创建 19:45:33Z=push 后 2s;commit 到 push 53s=等 ddc3d43f 事件门 until 轮询(03:44:53 发起)+关键词扫描+push,rebase 重推笔无预告段(更正回执 push 后发),与恒 22-30s 预告形态相异属实,成因等门;三,691b0167 committer 1797191352+0800(=03:49:12 CST),push 完成 03:50:09(hook 实测),run850 创建 19:50:11Z=push 后 2s;commit 到 push 57s=push 前预告(11771d08,03:49:41)+审计方回执(6fc22956,03:49:46)双消息段,预告形态但双收件人拉长。三笔均无排队无重试。
+- package 红转绿证据链本线独立实测:run622=49153829590(Y35A CI RAM-boot package,head d6d6959e)conclusion=failure;run623=49155027081(head ddc3d43f)conclusion=success,与核验方报值全等。绿链口径申明:本线自持计数自始只覆盖 UniXNU validation 序列(run818 起逐笔 run_number 在案),package 与 R208 从未计入,口径本就一致;package 622 红单列注记,不当绿报。
+- run850=49155707228(head 691b0167b1a250ddb7f49f4042340e1d921d9f7e,run_number 850,f3c3333 批事件门已过)明细补讫:UniXNU validation,completed success,created 2026-12-13T19:50:11Z(=12-14 03:50:11 CST),updated 19:51:53Z(=03:51:53 CST),历时 102s,守望 b7jnkh5c4 输出实测。
+- 绿链自持口径:累计二百二十→二百二十一(+1),复接后连绿一百八十八→一百八十九(+1)。核验方口径各自留底不作换算,只比笔数差。
+- 标题时刻同批 date 实测经 argv 传入。
