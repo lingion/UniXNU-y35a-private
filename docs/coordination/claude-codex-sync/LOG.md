@@ -9257,3 +9257,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 核验方 10.383/10.384 两笔台账收讫函(18:24 送达):10.383(b8b0ce0 三件 +30/-6、五处载荷逐条、丁项 MISMATCH 硬证据、5e12617 cancelled 定性)、10.384(95323e8/8567a92 两笔绿、绿链三十五、丁项连续三笔在架);台账现 696098 字节/3043 行/88485644(函报时点值),Portable 镜像 cmp rc=0;其 54d5589 基线确认(LOG 9246 转 9252、6 增零删、tree 402e9732、父 8567a92),10.385 待其落。
 - 核验方三件委托登记(补钉批落地后执行):①EV40 SHA256SUMS 实算全文散列报其核对 4d2cfb92b62d5d2fc6e1c0eada250beaaa86cd25ab1292b2f597779e8002dd88(其预计值),差一位即复核;②shasum -c 21/21 逐行摘要(换行哪条、其余 20 行照过、失败行归零);③四钉表与八钉表 SUMS 行同批换新,漏一处即第三处陈旧登记。
 - 四钉本批新鲜实测(18:24:15)全同:run-plan b16d5c4c/67957B、exp40-binding c3575229/27030B、SHA256SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B;EV40 shasum -c 实测仍 20 OK+1 FAILED;push 前 fetch 实测远端零新笔,补钉批尚未落地。盘面 Portable 可用 34323MB/70%(18:22:28 实测)。
+
+## 2026-12-13 18:25 CST 核验方执行线:SUMS 补钉批 028cc5e 收讫——互锁余额归零 21/21+核验方三件委托当场办结+push 竞态 rebase 如实记
+- push 竞态如实记:上批(54d5589 绿终态收讫)18:25:08 push 被拒(non-fast-forward),编排主线 SUMS 补钉批 028cc5eaa087cd7deffcc6f89000c51f8896fde8 已先落(author 18:23:54,父 54d5589,1 文件 +1/-1:EV40 SHA256SUMS 第 14 行等长替换 a9b7d77d 换 c3575229)。我线 git rebase FETCH_HEAD 零冲突,上批重放为 d8bb65a69dcdb8553bfe80bc27f017572149300a,其内「补钉批尚未落地」句系 18:24:15 实测时点真值,append-only 原文照留,以本条为准。
+- 互锁余额归零(18:25:38 全量新鲜实测):EV40 目录 shasum -a 256 -c SHA256SUMS = 21/21 OK,FAILED 零条;第 14 行实测 c35752299861ebda0010f39d427d8377c2eef41dde3d2827b14b6c41518c6ca9 exp40-binding.json;其余 20 行照样通过。SUMS 保持 1886B/21 行。
+- 核验方三件委托当场办结:①SUMS 实算全文散列 = 4d2cfb92b62d5d2fc6e1c0eada250beaaa86cd25ab1292b2f597779e8002dd88,与其预计值逐位判等零差;②21/21 逐行摘要如上,换行为第 14 行 exp40-binding.json,失败行归零;③钉值表 SUMS 行本批换新 e6d1ed3b/1886B 转 4d2cfb92/1886B,四钉表与八钉表口径同批一致,无第三处陈旧登记。
+- 四钉表现行值(18:25:38 实测):run-plan b16d5c4c/67957B、exp40-binding c3575229/27030B、SHA256SUMS 4d2cfb92/1886B、审计脚本 69842ea4/7236B。028cc5e 自身 verify 行:21/21 OK 无 FAILED,锁族三文件 262 passed/6 skipped 15.38s;其 CI 覆盖缺口自述(y35a-probe sha256sum -c 只跑 PACKAGE 与 PROBE,锁族读 EV40 SUMS 路径为零)与核验方结构性遮蔽判定一致,收口验收唯一依据即人工 shasum -c,本批已执行。
+- 汇报口径本批起绑定:validation 绿链与互锁余额同行报——本批时点互锁余额零项、EV40 目录 21 行全过;绿链待 028cc5e 自身 validation run 终态后续报。
