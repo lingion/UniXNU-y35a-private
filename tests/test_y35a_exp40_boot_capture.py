@@ -79,10 +79,10 @@ MOTHER_CAPTURE_SHA = ("fcd53c075cd0a7277cd756912198250c2f67862"
 # exp40 verified entry identities (judgment anchors, fresh measured;
 # four-gap hardening batch 2026-12-13 re-pinned from the entry drafts
 # 546548f3/39403948 to the dra+NUL+OKAY patched bytes)
-DRAFT_BOOT_SHA = ("9f7fff0328128426622880883005dc2b55ba3de6"
-                  "370054162933fa952a103e0a")
-DRAFT_CAPTURE_SHA = ("962867ada6f84da3bf9d27fb49ef9ae7f35e148"
-                     "7681a81243b2226ee48c77b8a")
+DRAFT_BOOT_SHA = ("78aec0e4285faf307c447c002425ca89501e5c"
+                  "6dc886a05e6c5801da45aca486")
+DRAFT_CAPTURE_SHA = ("620c88c9aa9fca5974590e255e7266d46390151"
+                     "194b6c71a24b6d7221bd5663e")
 PREFIX40 = "6e4dc340cd2e8f48"
 FORBIDDEN_PREFIX = "9d63edf8680cdc46"  # 30B value, forbidden-registration use only
 FB2_SHA = "f7aa30e969cd32eefbc14e071a46643155134a8cb6928a422e597ff485a0c16d"
@@ -388,6 +388,7 @@ def test_boot_main_wrong_img_sha_refuses_before_device_access(tmp_path):
     b = dict(_binding())
     b["bound"] = True
     b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
     img_blob = b"\x00" * 128
     img = tmp_path / "boot3.img"
     img.write_bytes(img_blob)
@@ -534,6 +535,7 @@ def test_bound_false_refuses_before_any_device_access():
     b2 = dict(b)
     b2["bound"] = True
     b2["device_run_allowed"] = True
+    b2["authorization"] = "G8-window-ref"
     mod.verify_bound(b2)  # positive control
 
 
@@ -555,10 +557,12 @@ def test_capture_has_same_bound_gate_as_boot():
     b2 = dict(b)
     b2["bound"] = True
     b2["device_run_allowed"] = True
+    b2["authorization"] = "G8-window-ref"
     mod.verify_bound(b2)  # positive control
     b3 = dict(b)
     b3["bound"] = True
     b3["device_run_allowed"] = True
+    b3["authorization"] = "G8-window-ref"
     b3["experiment_id"] = "Y35A-EXP-OTHER"
     with pytest.raises(SystemExit, match="experiment_id"):
         mod.verify_bound(b3)
@@ -641,6 +645,7 @@ def test_boot_main_null_image_refuses_before_device_access(tmp_path):
     b = dict(_binding())
     b["bound"] = True
     b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
     # explicit null control after the real-value backfill (real pins locked
     # by test_binding_package_values_pinned): the gate must refuse null img
     b["img"] = None
@@ -658,6 +663,7 @@ def test_boot_main_boot_args_gate_runs_before_device_access(tmp_path):
     b = dict(_binding())
     b["bound"] = True
     b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
     img_blob = b"\x00" * 128
     img = tmp_path / "boot3.img"
     img.write_bytes(img_blob)
@@ -698,6 +704,7 @@ def test_capture_main_missing_lock_refuses_before_device_access(tmp_path):
     b = dict(_binding())
     b["bound"] = True
     b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
     rec = _sandbox(tmp_path, mod, b)
     mod.open_with_retry = lambda fb2, timeout_s=180: fb2.open_dev()
     assert not (tmp_path / ".device.lock").exists()
@@ -711,6 +718,7 @@ def test_capture_main_with_lock_reaches_device_step(tmp_path):
     b = dict(_binding())
     b["bound"] = True
     b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
     rec = _sandbox(tmp_path, mod, b)
     # real boot lock format + PENDING ledger: the admission gate checks
     # run==EXP and the boot trace, a bare run=test line is not a valid lock
@@ -775,6 +783,7 @@ def test_boot_relative_image_path_refuses(tmp_path):
     b = dict(_binding())
     b["bound"] = True
     b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
     b["img"] = "relative/boot3.img"
     b["kernel"] = "relative/kernel.macho"
     rec = _sandbox(tmp_path, mod, b)
@@ -874,6 +883,7 @@ def _capture_page_env(tmp_path, mod, page_prefix, tag="OKAY", size=69632):
     b = dict(_binding())
     b["bound"] = True
     b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
     rec, lock_text = _capture_lock_env(tmp_path, mod)
     # four-gap batch: tag/size parameterized (defaults = the original
     # OKAY full-size page); a short page carries no prefix slot at all
@@ -1036,6 +1046,7 @@ def _boot_device_env(tmp_path, mod, monkeypatch, boot_raises=True):
     b = dict(_binding())
     b["bound"] = True
     b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
     rec = _sandbox(tmp_path, mod, b)
     b = json.loads((tmp_path / "binding.json").read_text())
     prefix = b["kernel_prefix"]
@@ -1149,6 +1160,7 @@ def test_capture_foreign_generation_lock_survives(tmp_path):
     b = dict(_binding())
     b["bound"] = True
     b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
     _sandbox(tmp_path, mod, b)
     lock = tmp_path / ".device.lock"
     lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
@@ -1175,6 +1187,7 @@ def test_capture_own_generation_lock_removed(tmp_path):
     b = dict(_binding())
     b["bound"] = True
     b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
     _sandbox(tmp_path, mod, b)
     lock = tmp_path / ".device.lock"
     lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
@@ -1230,6 +1243,7 @@ def test_entry_scripts_tamper_refuses_before_device_access(tmp_path):
     b = dict(_binding())
     b["bound"] = True
     b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
     rec = _sandbox(tmp_path, mod, b)
     # _sandbox copies the real entry scripts with re-pinned hashes; flip
     # one byte of the boot copy and the gate must refuse before device use
@@ -1257,6 +1271,7 @@ def _capture_lock_env(tmp_path, mod, lock_text=None):
     b = dict(_binding())
     b["bound"] = True
     b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
     rec = _sandbox(tmp_path, mod, b)
     if lock_text is None:
         lock_text = ("run=%s\nstarted=2026-12-12T02:00:00Z\nhost=test\npid=4242\n"
@@ -3518,3 +3533,48 @@ def test_dra_true_requires_bound_and_authorization():
     del leg["bound"]
     with pytest.raises(AssertionError, match="严格 bool"):
         _assert_dra_authorization_consistent(leg)
+
+
+# ---------------------------------------------------------------------------
+# G8 registration batch (2026-12-13 landing): AUTH_GATE_HUNK, both entries,
+# verify_bound after the dra judgment. authorization=null with dra=true is
+# the pseudo-authorization state and must refuse before any device access.
+# ---------------------------------------------------------------------------
+
+AUTH_GATE_HUNK = (
+    '    if b.get("authorization") is None:\n'
+    '        raise SystemExit("authorization not registered; refusing to run")\n'
+)
+
+
+def test_auth_gate_registered_once_per_entry():
+    for path in (BOOT, CAPTURE):
+        text = path.read_text(encoding="utf-8")
+        assert text.count(AUTH_GATE_HUNK) == 1, path
+        assert text.index(AUTH_GATE_HUNK) > text.index("device_run_allowed not lifted"), \
+            "the dra gate must precede the authorization gate"
+
+
+@pytest.mark.parametrize("path", [BOOT, CAPTURE], ids=["boot", "capture"])
+@pytest.mark.parametrize("leg", ["r1_null", "r2_absent"])
+def test_auth_gate_refuses_pseudo_authorization(path, leg):
+    mod = _load(path, "exp40_auth_" + leg)
+    b = dict(_binding())
+    b["bound"] = True
+    b["device_run_allowed"] = True
+    if leg == "r1_null":
+        b["authorization"] = None
+    else:
+        b.pop("authorization", None)
+    with pytest.raises(SystemExit, match="authorization not registered"):
+        mod.verify_bound(b)
+
+
+@pytest.mark.parametrize("path", [BOOT, CAPTURE], ids=["boot", "capture"])
+def test_auth_gate_accepts_registered_window(path):
+    mod = _load(path, "exp40_auth_window")
+    b = dict(_binding())
+    b["bound"] = True
+    b["device_run_allowed"] = True
+    b["authorization"] = "G8-window-ref"
+    mod.verify_bound(b)  # positive control: legal G8 window passes

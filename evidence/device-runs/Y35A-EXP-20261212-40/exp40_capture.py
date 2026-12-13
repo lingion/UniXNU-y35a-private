@@ -54,6 +54,8 @@ def verify_bound(b):
         raise SystemExit("binding not BOUND (CI evidence missing); refusing to run")
     if b.get("device_run_allowed") is not True:
         raise SystemExit("device_run_allowed not lifted; refusing to run")
+    if b.get("authorization") is None:
+        raise SystemExit("authorization not registered; refusing to run")
 
 
 def verify_external_tools(root, b):

@@ -139,7 +139,14 @@ def test_binding_package_values_pinned():
         assert b["bound_blockers"] == []
     else:
         assert b["bound"] is False
-    assert b["device_run_allowed"] is False
+    # G8 注册批阶段化(2026-12-13):原无条件恒 False 钉改单向蕴含——
+    # dra=true 仅在 BOUND 态合法且 authorization 非 null(G8 窗口);
+    # BOUND+dra=false 是合法收口态,不设限。
+    if b["device_run_allowed"] is True:
+        assert b["bound"] is True, (
+            "device_run_allowed=true 仅在 BOUND 态合法(单向蕴含,G8 窗口)")
+        assert b.get("authorization") is not None, (
+            "伪授权态:dra=true 蕴含 authorization 非 null(G8 注册批)")
 
 
 def test_pending_ci_backfill_block_retired():
@@ -473,7 +480,12 @@ def test_run_plan_draft_unbound_discipline_stays():
         assert "DRAFT/UNBOUND" in b["run_plan_status"], (
             "run_plan_status 缺 DRAFT/UNBOUND 限定:落库即草案态,升 BOUND 归 G6")
         assert b["bound"] is False
-    assert b["device_run_allowed"] is False
+    # G8 注册批阶段化(2026-12-13):同上单向蕴含,G8 窗口 dra=true 合法。
+    if b["device_run_allowed"] is True:
+        assert b["bound"] is True, (
+            "device_run_allowed=true 仅在 BOUND 态合法(单向蕴含,G8 窗口)")
+        assert b.get("authorization") is not None, (
+            "伪授权态:dra=true 蕴含 authorization 非 null(G8 注册批)")
 
 # --- 持久契约锁批 A 域 1(2026-12-13 离线草案):闭包 oracle/主 binding 拒键/
 # blocker 全字面/status 整串锚定/授权 null+note 钉定/整文件 sha 契约/
@@ -482,9 +494,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "f7db7b8e27950221cc6c215baffeec4e68a28d7b2bf61bb60cf5489b35d6d597")
+    "bb5c3ae08658ba86e2f3ca0cb501b545a58588f6206dc6668691d81d5d41c34b")
 BINDING_SHA256_PIN = (
-    "a3044ab158f387e262e66f578375c65aed1c41c369c87e4c9a21d412896446a1")
+    "13f0ad3100d84e3e44be94a91589dfae84ff572ab3c7945a917899c924e8198b")
 # 候选 24 第二层(2026-12-13):disasm_pins 契约文件外层整文件 sha 钉(S5 同款)。
 # 键集入口锁的预期表读自该文件自身,外层钉使任何未来协调改动必须显式重钉、
 # 留 diff 痕;只随注册批更新。G6 复演脚本第 60 项契约引脚与本常量同值演进。
@@ -524,21 +536,21 @@ BLOCKERS_PIN = []
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=f7db7b8e27950221cc6c215baffeec4e68a28d7b2bf61bb60cf5489b35d6d597;BOUND,device_run_allowed=false/authorization=null,G8 注册批另笔)')
+    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=bb5c3ae08658ba86e2f3ca0cb501b545a58588f6206dc6668691d81d5d41c34b;BOUND/G8-REGISTERED,device_run_allowed=true/authorization 日窗口凭证链已登记,恰一次 boot 收口立即回写 dra=false)')
 
 # 授权口径钉定:authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (
-    'exp40 尚无独立授权登记;30B 的 standing approval 覆盖该实验自身,exp40 上机须编排方按 BOUND run-plan+全门禁链另行确认;本草案 device_run_allowed=false 期间禁止任何真机操作')
+    'G8 日窗口登记(2026-12-13):授权凭据两层=用户 standing approval(2026-12-10 09:47 永久批准+2026-12-13 08:37/11:47/12:11 设备线指令)+主线日窗口授权函+核验方确认件 fffbb91f/附录 A 2c5db095;当日候选队列上限 100,一日一函;每候选恰一次 boot,boot 收口立即 device_run_allowed=false 回写(authorization 记录保留);失败即下一候选,禁同候选自动重试;机械门禁与 Forbidden 全保留')
 
 # dra 纪律逐字锚(自 run-plan 落库件实读钉定,行号为 305 行落库件实测行,G8 措辞注册批后)。
 # G6 翻转白名单=bound/bound_blockers/notes.bound 恰三键;
 # device_run_allowed 永不在白名单内,恒 False 独立于 bound 态。
 RUN_PLAN_STATUS_LINE_PIN = (  # 行 3
-    '状态:BOUND(2026-12-13 10:19 CST G6 翻转批落库:三方 READY 齐——编排终轮签核函 FINAL-signoff-device-line-20261213-0822.md sha256=7cd3c6ddb2a9d6b4bdfdfba606b41eb7188438bf05fe6c420876a9ea65a13a55/2450 B(归档 round-exp40-orchestrator-final-signoff-20261213-0833 SHA256SUMS 22/22 OK;条件式 READY 合同语义裁决+时序独立实证支持,LOG 29294a4)+58622 全量 READY 含 G8 措辞批(67.133-part1.md sha256=bef292cab989ad2d6f5aacf1be9236b45f5ff0ea6042aeba62f6a1f0aaadd3ef/3524 B 本地归档,全量台账 67.133 终值 3d92194e 前缀锚/725659 B 对方通报;两裁收讫登记+排批确认 67.143,台账前缀锚 abad1b8e/764030 B 判等)+17415 条件式 READY 函 conditional-ready-20261213-0947.md sha256=23f259c1e5c8ac1df004cd0ae5181477d355104a8b59cd21bf30c235ef89790e/3643 B/31 行(四条件齐:冻结对象 a3a7344 面现在签+落库后当轮冻结复核承诺绑定 commit/parent/tree/blob 七项判据+ADJUDICATION 回退预注册+函面明示不构成设备授权;编排独立核验 11/11 PASS);G0-e 死锁两行勘误(:270/:281)同批落地;binding 四叶键 diff(三核心键+run_plan_status 互锁重钉),device_run_allowed=false/authorization=null 零触碰;本行不内嵌 binding sha(binding.run_plan_status 内嵌本文件 sha,单向互锁,双向互嵌=循环依赖);恰一次 boot 合同不变,boot 收口立即回写 device_run_allowed=false;历史 DRAFT/UNBOUND 记录依下文原样保留)历史原文:状态:DRAFT/UNBOUND(2026-12-12 23:45 CST 离线备产,2026-12-13 01:35 CST 落库备产副本按陈旧项更新表手术,原草案冻结零写入;device_run_allowed=false,bound=false。升 BOUND 归主线 G6 三方 READY+binding 复演全 MATCH+负控制恰 1 FAIL 后按恰三键 diff 执行,本件不自行升格;RULING-V2 明文「本裁决不单独构成设备授权」)。')
+    '状态:BOUND/G8-REGISTERED(2026-12-13 12:54 CST G8 注册批落库:日窗口授权凭证链登记(用户 standing approval 2026-12-10/08:37/11:47/12:11+主线日窗口函 951ed0b65b173249ed8015082d8dadbbd377eaac9b806ee57db805e64a1f2c42/5138 B+核验方 fffbb91f/3866 B+附录 A 2c5db095/1509 B,当日候选队列上限 100,一日一函);同笔三写 device_run_allowed=true+authorization 非 null+两入口 AUTH_GATE_HUNK 纯插入(post-hunk boot 78aec0e4/33650 B+capture 620c88c9/22441 B),受影响契约引脚同笔重钉;恰一次 boot 合同不变,boot 收口立即步骤 4 回写 device_run_allowed=false,authorization 记录保留;失败即下一候选禁同候选重试;G0-e 仍由唯一入口在三写后 boot 前 fresh 执行;本行不内嵌 binding sha,单向互锁不变;历史 G6/DRAFT/UNBOUND 记录依下文原样保留)历史原文:状态:BOUND(2026-12-13 10:19 CST G6 翻转批落库:三方 READY 齐——编排终轮签核函 FINAL-signoff-device-line-20261213-0822.md sha256=7cd3c6ddb2a9d6b4bdfdfba606b41eb7188438bf05fe6c420876a9ea65a13a55/2450 B(归档 round-exp40-orchestrator-final-signoff-20261213-0833 SHA256SUMS 22/22 OK;条件式 READY 合同语义裁决+时序独立实证支持,LOG 29294a4)+58622 全量 READY 含 G8 措辞批(67.133-part1.md sha256=bef292cab989ad2d6f5aacf1be9236b45f5ff0ea6042aeba62f6a1f0aaadd3ef/3524 B 本地归档,全量台账 67.133 终值 3d92194e 前缀锚/725659 B 对方通报;两裁收讫登记+排批确认 67.143,台账前缀锚 abad1b8e/764030 B 判等)+17415 条件式 READY 函 conditional-ready-20261213-0947.md sha256=23f259c1e5c8ac1df004cd0ae5181477d355104a8b59cd21bf30c235ef89790e/3643 B/31 行(四条件齐:冻结对象 a3a7344 面现在签+落库后当轮冻结复核承诺绑定 commit/parent/tree/blob 七项判据+ADJUDICATION 回退预注册+函面明示不构成设备授权;编排独立核验 11/11 PASS);G0-e 死锁两行勘误(:270/:281)同批落地;binding 四叶键 diff(三核心键+run_plan_status 互锁重钉),device_run_allowed=false/authorization=null 零触碰;本行不内嵌 binding sha(binding.run_plan_status 内嵌本文件 sha,单向互锁,双向互嵌=循环依赖);恰一次 boot 合同不变,boot 收口立即回写 device_run_allowed=false;历史 DRAFT/UNBOUND 记录依下文原样保留)历史原文:状态:DRAFT/UNBOUND(2026-12-12 23:45 CST 离线备产,2026-12-13 01:35 CST 落库备产副本按陈旧项更新表手术,原草案冻结零写入;device_run_allowed=false,bound=false。升 BOUND 归主线 G6 三方 READY+binding 复演全 MATCH+负控制恰 1 FAIL 后按恰三键 diff 执行,本件不自行升格;RULING-V2 明文「本裁决不单独构成设备授权」)。')
 RUN_PLAN_AUTH_LINE_PIN = (  # 行 31
-    '- 授权: exp40 尚无独立授权登记(binding authorization=null+authorization_note);30B standing approval 只覆盖该实验自身;exp40 上机须编排方按 BOUND run-plan+全门禁链另行确认;device_run_allowed=false 期间禁止任何真机操作')
+    '- 授权: G8 日窗口授权已登记(binding authorization 非 null+authorization_note;2026-12-13 12:54 CST 注册批)。凭据两层:用户 standing approval(2026-12-10 09:47 永久批准+2026-12-13 08:37/11:47/12:11 设备线指令)+主线日窗口授权函 951ed0b65b173249ed8015082d8dadbbd377eaac9b806ee57db805e64a1f2c42/5138 B+核验方确认件 fffbb91f/3866 B+附录 A 2c5db095/1509 B;当日候选队列上限 100,一日一函,每候选独立 run-plan 短表+sha 钉+G0;device_run_allowed=false 期间禁止任何真机操作;历史授权行原文:exp40 尚无独立授权登记(binding authorization=null+authorization_note);30B standing approval 只覆盖该实验自身;exp40 上机须编排方按 BOUND run-plan+全门禁链另行确认;device_run_allowed=false 期间禁止任何真机操作')
 RUN_PLAN_DRA_PREMISE_PIN = (  # 行 268
-    '授权前提:exp40 无独立 standing approval(binding authorization_note),上机须编排方按 BOUND run-plan+全门禁链另行确认;device_run_allowed=false 期间(G1..G7 全程)禁止任何真机操作。本草案态(DRAFT/UNBOUND)下本节全部条目为预注册文本,零执行。')
+    '授权前提:G8 日窗口授权已登记(2026-12-13 12:54 CST 注册批,binding authorization 非 null;凭据链=用户 standing approval+主线日窗口函+核验方确认件,见 :31);device_run_allowed=false 期间禁止任何真机操作,窗口态 dra=true 仅在注册批三写后至恰一次 boot 收口回写前存在;历史原文:授权前提:exp40 无独立 standing approval(binding authorization_note),上机须编排方按 BOUND run-plan+全门禁链另行确认;device_run_allowed=false 期间(G1..G7 全程)禁止任何真机操作。本草案态(DRAFT/UNBOUND)下本节全部条目为预注册文本,零执行。')
 RUN_PLAN_DRA_WRITEBACK_PIN = (  # 行 283
     '4. 立即 device_run_allowed=false 写回 STATE.md(恰一次 boot 后无论成败;失败无重试,新候选+新计划才可重开)。运行契约解码器: `python3 -I scripts/y35a/decode_y35a_page.py <exp31页> <exp40页> --expect-kernel-prefix 6e4dc340cd2e8f48`(baseline=exp-31 页 526471c4,candidate=新页,输出 exp40-decode.txt 记录退出码;命令模板 binding decode_command_template 同文)。旗标纪律(N4 继承写死):本命令不带 `--reserved-slots`,缺省不传旗标是唯一默认入口(exp40 页代保留集 (0xC0,) 由页代映射自动生效);空串/空白/畸形列表一律参数层 rc1 拒判,任何以空串关闭保留槽检查的写法禁止进入脚本与文档。身份四验(sha 对 binding/prefix 判等/header Y35ACIN2/69632 B)→统一解码器+独立 struct 重算关键槽判等(不等即停查仪器)→按判读分支表(compare-plan §2 逐字收录于上)定位→M0 任一失败=INCONCLUSIVE 仪器缺陷,不上第二枪。写 RESULT.md 与 SHA256SUMS,交独立只读裁决,ADJUDICATION+LEARN 后才设计下一枚。历史 exp29/30/30b/31 页与解码输出不可变。')
 RUN_PLAN_DRA_RETRY_PIN = (  # 行 285
@@ -729,7 +741,7 @@ RUN_PLAN_CONTROL_SEGMENTS = (
     ("Rulings 5 恰一次合同行", 242, 242,
      'dd5946eeddb5e14b4473966dc8cb5c9f67a5b89a505105a191832e3d0d6e984c'),
     ("Device operations+Forbidden", 266, 288,
-     '9309b3e2d62b52352eb885b63e46c10b60ddd34159ccc0876b2d9805d9ffd6a3'),
+     '720bd79cbfdc89cd9ac325c3e6cd7b5520819971a87570f207bdd577a7a2e910'),
 )
 
 
@@ -1075,3 +1087,25 @@ def test_head_blob_binding_loader_rejects_duplicate_keys(monkeypatch):
     monkeypatch.setattr(mod, "_head_blob", fake_head_blob)
     with pytest.raises(ValueError, match="重复键.*exp30b-binding.json"):
         mod.test_binding_manifest_count_pair_stays_green()
+
+
+# --- G8 注册批(2026-12-13 落库)新增锁:notes.g8_registration 全字符串 oracle。
+# 本批 binding diff=dra/authorization/authorization_note/entry_scripts 两键/
+# run_plan_status/notes.g8_registration;G6 恰三键白名单不适用 G8 注册批
+# (G8 三写合同 run-plan :270 为据)。整删/改一字均 RED。
+G8_REGISTRATION_NOTE = (
+    'G8 注册批登记(2026-12-13 12:54 CST 落库):G0-a..d 物料门禁 16/16 fresh MATCH+主线日窗口授权函 951ed0b6+核验方确认件 fffbb91f/附录 A 2c5db095 收讫后,同笔三写:device_run_allowed=true+authorization 登记日窗口凭证链(见 authorization 键)+两入口 verify_bound 增 AUTH_GATE_HUNK(authorization 非 null 检查,dra 门后纯插入,post-hunk boot 78aec0e4/33650 B+capture 620c88c9/22441 B 三方判等);同笔重钉全部受影响契约引脚(TF DRAFT 两常数+15 夹具显式 auth+三新 AUTH_GATE 锁;backfill 整文件双 PIN+status 整串+授权 note+四行面 PIN+控制段3 sha;run-plan :3/:31/:268/:270/P3/P4/P8/P12b 行内改写保持 305 行);复演 G8 派生版 16c6839c 第 63 项阶段化(母本 dfa26cab 与 cb02a71f 冻结零触碰);30B 残锁 sidecar KEEP 正式裁决随函附录落 LOG;17415 七项判据回执降异步追认(附录 A C1);恰一次 boot 合同不变,boot 收口立即步骤 4 回写 device_run_allowed=false(bound 保持 true,authorization 记录保留)')
+
+
+def test_g8_registration_note_oracle():
+    b = _binding()
+    note = b["notes"].get("g8_registration")
+    assert note == G8_REGISTRATION_NOTE, (
+        "notes.g8_registration 与钉定全文不判等:G8 注册批登记被整删或改写")
+    for fact in ("同笔三写", "AUTH_GATE_HUNK", "78aec0e4", "620c88c9",
+                 "fffbb91f", "2c5db095", "16c6839c", "KEEP"):
+        assert fact in note, ("G8 注册批登记关键事实缺失: " + fact)
+    # G8 窗口/收口两态的阶段化一致性(与谓词矩阵同语义,本锁独立)
+    assert b["bound"] is True
+    if b["device_run_allowed"] is True:
+        assert b.get("authorization") is not None
