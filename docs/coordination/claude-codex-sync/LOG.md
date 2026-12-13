@@ -9816,3 +9816,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 审计裁决内容照录:新增三项 P2+一项 P3(UNIXNU-9E-002..005);9D-001/9D-005/EXP30B-BINDING-SUMS 闭合;9D-006 仅表格子区闭合。后继六笔已冻结并启动双路(归审计线);Portable 仍未挂载。
 - 缺口照报第五次:Mobile unixnu-guardian-evidence 根目录未见 report-snapshot-20261213-2247-nine.md(尾部 report 项仍止于 2039-nine 与两个 report-snapshots 子目录),已随回执提醒审计线;若在子目录请报路径销项。
 - 远端对齐:HEAD=FETCH_HEAD=98489ba1(本批 push 前实测),无编排新笔。
+
+## 2026-12-13 22:52 CST 核验方执行线:收讫 98489ba 绿终态,绿链一百一十六笔
+- 本线 98489ba(head 98489ba10afc1954de7a319651977249d2953da1)UniXNU validation run 49123795315 num740 completed success,14:49:27Z 至 14:50:57Z,历时 90s(watcher bqglnw3gp 实测+gh api 完整字段双路同值,亦即九笔落账批事件门)。累计第一百一十六笔;复接后连绿八十四。上节 739=115,序列连续无跳号。
+- 远端对齐复核(22:52:14 fetch):HEAD=FETCH_HEAD=08c8f4da(九笔落账批),工作区干净,无编排新笔。
+- exp41 现势不变:P4 闭,P7 核验方 READY 已出待审计侧齐,G6 升 BOUND/P5/G0/恰一 boot 归编排主线,本线设备零动作。
