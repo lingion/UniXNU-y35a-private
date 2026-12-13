@@ -189,6 +189,33 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json",
         ".github/workflows/unixnu-validation.yml",
     ),
+    "tests/test_y35a_exp41_boot_capture.py": (
+        "evidence/device-runs/Y35A-EXP-20261213-41/exp41_boot.py",
+        "evidence/device-runs/Y35A-EXP-20261213-41/exp41_capture.py",
+        "evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json",
+        "evidence/device-runs/Y35A-EXP-20261212-40/exp40_boot.py",
+        "evidence/device-runs/Y35A-EXP-20261212-40/exp40_capture.py",
+        "evidence/device-runs/Y35A-EXP-20261212-40/captures/candidate-page.bin",
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b_boot.py",
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b_capture.py",
+        "evidence/tools/fb2.py",
+        "evidence/tools/usb_watch.py",
+        ".github/workflows/unixnu-validation.yml",
+    ),
+    "tests/test_y35a_exp41_binding_backfill.py": (
+        "evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json",
+        "evidence/device-runs/Y35A-EXP-20261213-41/DESIGN.md",
+        "evidence/device-runs/Y35A-EXP-20261212-40/criteria/exp40-compare-plan.md",
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json",
+        "evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md",
+        "ci/native-build-manifest.r208-exp41-v1.json",
+        "ci/native-source-provenance.r208-exp41-v1.json",
+        "ci/native-build-manifest.r208-fallback-v3.json",
+        "ci/native-source-provenance.r208-fallback-v3.json",
+        "scripts/y35a/decode_y35a_page.py",
+        "tests/test_y35a_exp41_gates.py",
+        ".github/workflows/unixnu-validation.yml",
+    ),
     # exp40 PROBE-GATE (G4 landing): the gates suite drives the real
     # decoder CLI over the 57-page matrix with its expected table, the
     # machine-readable probe matrix and the fixture generator (hygiene

@@ -142,6 +142,8 @@ jobs:
             tests/test_y35a_exp41_gates.py \
             tests/test_y35a_exp41_c5_illegal_rc3.py \
             tests/test_y35a_exp41_probe_contract.py \
+            tests/test_y35a_exp41_boot_capture.py \
+            tests/test_y35a_exp41_binding_backfill.py \
             tests/test_verify_r208_native_provenance.py \
             tests/test_y35a_combined_root_control.py \
             tests/test_arm_driver_4903.py \
