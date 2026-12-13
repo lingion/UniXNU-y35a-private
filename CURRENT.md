@@ -2,17 +2,20 @@
 
 派生摘要。权威来源是 `LIVE-TARGET.md`、`STATE.md` 和
 `docs/coordination/claude-codex-sync/LOG.md`。更新时间：
-2026-12-13T13:57:00+08:00。
+2026-12-13T14:55:00+08:00。
 
 ## 任务状态
 
 D1、D2、D3 均 `NOT_MET`。已上机三十三次（第三十三次 exp40 首跑
 2026-12-13 05:20:26Z boot OKAY 收口，判读 M1-REGISTER-HANG，挂在
 hfs_sysctl_register 调用内；第三十二次 30B 首跑 2026-12-12
-16:44:59Z，第三十一次 exp-31 归协作会话），全部 RAM-only，零持久写，
-`device_run_allowed=false`（双锁 absent，30B 残锁 KEEP）。exp40 恰一次
-合同已消费，禁同候选重试；下一候选=hfs_sysctl_register 细粒度游标或
-离线审分配/锁路径（新候选+新计划+G0），新鲜性基线=设备现留页
+08:44:59Z（14:55 勘误：原「16:44:59Z」系东八区墙钟误缀 Z，
+原件 RESULT.md:44/transcript:20 均 08:44:59Z），第三十一次 exp-31 归协作会话），全部 RAM-only，零持久写，
+`device_run_allowed=false`（双锁 absent，30B 残锁 KEEP；authorization=
+G8 日窗口凭证链保留非 null，bound=true/blockers=[]）。exp40 恰一次
+合同已消费，禁同候选重试；下一候选=exp41 hfs_sysctl_register 细粒度
+游标探针（DESIGN 批 697a31c 已落库 CI 双绿 49077455158/49077455222，
+新候选+新计划+G0），新鲜性基线=设备现留页
 76649042。远端三笔（93a376e 白名单勘误/dad13cd boot 收口/b022d0e
 usb-watch 入库）已收讫实核；package 三连红根因=postboot 回写残留
 两处字符串全称字面致门禁文本扫描命中，STATUS-ERRATUM 措辞勘误批

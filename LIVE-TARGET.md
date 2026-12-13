@@ -1,9 +1,33 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-13T11:52:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-13T14:55:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：P8 行号锚勘误批已落库（e2272e6）CI 双绿，四方复核三方回执收讫、17415 在途（2026-12-13 11:52）
+## 当前阶段：exp40 恰一次已消费判读 M1-REGISTER-HANG，exp41 DESIGN 批落库 CI 双绿，SOURCE 批推进中（2026-12-13 14:55）
+
+exp40 首跑 13:20 CST boot OKAY wall=2026-12-13T05:20:26Z，capture 第 1 次
+取页 76649042（prefix 6e4dc340cd2e8f48 判等），decode rc=0 判读
+M1-REGISTER-HANG（0xC5=3/0xC6=0，挂在 hfs_sysctl_register 调用内），
+device_run_allowed=false 立即回写；恰一次合同已消费禁同候选重试。
+M1 根因三方确证（审计脚本 973430c+主线独立复跑 1470 set/89 ctor/8 自环
+判等）：hfs 内核内编译继承 XNU_KERNEL_PRIVATE 双路径注册，4903
+sysctl_register_oid 无重复保护，二次 SLIST_INSERT_AFTER 生成自环；
+精确自旋位置由 exp41 游标钉死。exp41 DESIGN 批 697a31c（order-40 观测
+patch 6b49ec7b+单假设合同+六分支预注册判读表）CI 双绿
+（validation 49077455158+package 49077455222，gh fresh headSha 判等）；
+SOURCE 批双清单已派生，契约测试+wiring 收编后落库→dispatch 构建→
+LINKED/PACKAGE/PROBE-GATE→新 run-plan→G0→恰一次 boot（归主线唯一执行）。
+
+设备门现态：bound=true/bound_blockers=[]/device_run_allowed=false/
+authorization=G8 日窗口凭证链保留（非 null，872de21 登记）；入口
+verify_bound 因 dra=false 按设计 REFUSE，exp41 上机须新候选完整门禁
++新 BOUND run-plan+G0。双锁 absent（30B 残锁 KEEP 裁决在账）。
+第三勘误批（本批）：四缺陷十坐标行内注+LRS append-only 注记、时区缀
+双落点奉改（16:44:59Z→08:44:59Z，原件判等）、三现态文档同步；
+详见 LOG 14:55 节。17415 第三/四批+补充终裁与审计助手回写清单已收讫
+并主线程序复核后收编。
+
+## 历史阶段：P8 行号锚勘误批已落库（e2272e6）CI 双绿，四方复核三方回执收讫、17415 在途（2026-12-13 11:52）
 
 G6 翻转批 0baf10b（10:19 CST，validation 49056360098+package
 49056360133 双绿）已由编排三预告核验 PASS 收讫（10:41 函，身份/
@@ -34,7 +58,8 @@ binding a3044ab1…/19264 B；backfill 0c714d85…/57370 B/38 用例；段3
 (266-288) sha 9309b3e2…/8194 B。boot_capture 144ae9ed/normalize
 8cffbfa1/disasm_pins 110f96ba 零触碰。bound=true/
 bound_blockers=[]；device_run_allowed=false/authorization=null，
-入口 verify_bound 按设计 REFUSE，G8 注册批前零设备操作。notes.bound
+入口 verify_bound 按设计 REFUSE，G8 注册批前零设备操作（14:55 注：本段系
+P8 时点历史原文；现态 authorization=G8 日窗口凭证链非 null，见当前节）。notes.bound
 落库版 1171 字符零触碰（长度口径备案见 LOG 10:40 节：1171 真实坐标/
 826 演练占位/747 修正前，三版均含 bound stays true 修正句与 30B
 :117 不继承登记）。

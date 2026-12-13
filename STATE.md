@@ -1,5 +1,15 @@
 # UniXNU Y35A 状态
 
+更新时间:2026-12-13T14:55:00+08:00。第三勘误批+现态同步(本批,head 基线
+e491a20):四缺陷十坐标行内注/append-only 注记收口(链数三处+LRS 03:52Z 节、
+g1 149 B 双落点、LT:129→134 两处、CURRENT:78 改面句两处,历史原句保留);
+时区缀双落点奉改 16:44:59Z→08:44:59Z(原件 RESULT.md:44/transcript:20);
+三现态文档推进到 exp40 boot 收口后现态。exp41 DESIGN 批 697a31c CI 双绿
+(validation 49077455158+package 49077455222,gh fresh 判等);SOURCE 批
+manifest/provenance 双件已程序派生(order-40 追加,互锁断言全过),契约
+测试+wiring 收编后随批落库;下一候选=exp41 细粒度游标(新计划+G0+恰一次)。
+
+历史状态段落(13:56 STATUS-ERRATUM 原文):
 更新时间:2026-12-13T13:56:00+08:00。exp40 STATUS-ERRATUM 措辞勘误批
 (本批,head 基线 b022d0e):dad13cd postboot 回写只改 JSON 键未退役
 run_plan_status/notes.g8_registration 两处字符串残留 dra=true 全称
@@ -77,7 +87,7 @@ MATCH+负控恰 1 FAIL（91cae82）→硬化批 A 六笔（fabc868/f3acf42 三�
 （a927003 载荷判等覆盖 49043254931 success）→CI 补记 0090dc5
 validation 49043465794 success。`device_run_allowed=false`
 （首跑收口立即回写），双锁 absent（capture finally 代际判等删锁；30B
-残锁 KEEP 归 G0 前锁协议批），第三十二次上机 RAM-only 零持久写：2026-12-12 16:44:59Z 恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
+残锁 KEEP 归 G0 前锁协议批），第三十二次上机 RAM-only 零持久写：2026-12-12 08:44:59Z（14:55 勘误：原「16:44:59Z」系东八区墙钟误缀 Z，原件 08:44:59Z）恰一次 boot OKAY+27s watchdog 无重枚举，capture 第 1 次即收 69632 B 候选页 sha 7a2184ea…/prefix 9d63edf8680cdc46 判等，锁按代际删除，ended 账落；此前三十一次上机全部 RAM-only 零持久写。D1、D2、D3
 均 `NOT_MET`。exp40 已双重核验并 G1 落库 aa660a6（探针 e3c142d3 入仓+
 manifest/provenance 变体+24 用例契约+接线五面，RED 6 接线红→GREEN
 24P，focused 九件 298P/1S；草案 12/12 OK+基链 8c9411fa 99 版恰一
