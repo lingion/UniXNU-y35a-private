@@ -9643,3 +9643,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 十五钉新鲜实测(21:18:33,全部与前批一致,无漂移):exp40 run-plan b16d5c4c/67957B;exp40-binding 09beae04/31465B;EV40 SUMS 9681bc03/1886B;audit 69842ea4/7236B;decoder 8680e523/57269B;EV30B binding b0bea762/35718B;EV30B SUMS c696350b/1134B;backfill 锁 90595fd9/73327B;C5 锁 27f94fec/4819B;probe 契约 60ae1114/24600B;PINS-exp41 5c21fd7f/3291B;gen d79dcca9/191124B;workflow 锁 6b3495f7/6782B;yml 8eb717eb/14040B;exp41 RUN-PLAN 草案 3c2800ac/26792B(DRAFT 态照旧)。EV40 shasum -c:21 OK 0 FAILED;EV30B:11 OK 2 FAILED(双列口径照旧)。
 - 远端对齐:本批追加前 fetch 实测 HEAD=FETCH_HEAD=05d567af59cba4c8b50cb62d6b9999293117032c,无新远端提交,无竞态。
 - 待办归属更新:新增 9C-001 P3(README staging+四失效路径)归编排主线;其余照旧——exp41 升 BOUND 五占位(P1/P4/P5/P7/P8)+G0+恰一次 boot 归编排主线;claim16/g3-product 等值+1414/1506/1527 适配归核验方;审计方七笔新批+Mobile 报告副本补齐归审计线;EV30B 两缺文件显式闭合与 STATE.md:3 头时间戳 P3 仍开;Portable 约 1.2G 删除候选仍等用户确认(且 Portable 现掉盘,零擅动);设备零动作。
+
+## 2026-12-13 21:23 CST 核验方执行线:收讫 a863039 绿终态,绿链九十三笔
+- a863039(head a863039591065e8b8837c9ed052dfa26a7280c4f)UniXNU validation run 49114535555 num716 completed success,13:19:07Z 至 13:20:46Z,历时 99s(watcher 实测输出)。
+- 绿链自含口径:本节收讫之 run716 为累计第九十三笔;复接后连绿六十一。上一节 a863039 收讫 run715 为九十二/六十,序列连续无跳号。
+- 十五钉新鲜实测(21:22:23 CST)全部与既有登记一致无漂移:exp40 run-plan b16d5c4c/67957B、exp40-binding 09beae04/31465B、EV40 SUMS 9681bc03/1886B、审计脚本 69842ea4/7236B、解码器 8680e523/57269B、EV30B binding b0bea762/35718B、EV30B SUMS c696350b/1134B、backfill 锁 90595fd9/73327B、C5 回归锁 27f94fec/4819B、probe 契约 60ae1114/24600B、PINS-exp41 5c21fd7f/3291B、gen_linked_gate d79dcca9/191124B、workflow 契约锁 6b3495f7/6782B、y35a-linked-gate yml 8eb717eb/14040B、exp41 RUN-PLAN 草案 3c2800ac/26792B(仍 DRAFT/UNBOUND)。
+- EV40 目录自检 21 OK 0 FAILED;EV30B 11 OK 2 FAILED(两份 usb-watch 日志 gitignore 双列口径,既有登记不变)。
+- 远端对齐:HEAD=FETCH_HEAD=a8630395,无竞态新笔。核验方回执已发核验会话。设备侧本线零动作,exp41 P1/P4/P5/P7/P8+G0 归编排主线。
