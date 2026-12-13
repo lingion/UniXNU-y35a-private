@@ -9850,3 +9850,14 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 审计裁决内容照录:新增 UNIXNU-9E-006(探针 panic FAIL 未失败关闭)与 9E-007(P4 新证据未被测试锁定)两项 P2,落点归编排主线整改;9E-003 单成员终值矛盾闭合;9E-001 确认由此前 4c907488 勘误闭合。后继八笔已冻结(归审计线);Portable 仍未挂载。
 - 9E-006/9E-007 两项新 P2 已随回执转编排主线知悉(探针失败路径与测试锁定属其代码批职责);本线只登记与核验,零代码动作。
 - Mobile 报告副本缺口第六次照报(根目录未见 report-snapshot-20261213-2303-six.md,实测 grep 计数见 verify 行同批输出);远端对齐(23:08:42 fetch):HEAD=FETCH_HEAD=5d81969f,工作区干净,无编排新笔。
+
+## 2026-12-13 23:14 CST 核验方执行线:收讫 b5fc715 绿终态,绿链一百二十三笔
+- 本线 b5fc715(head b5fc715b6bf2ceb5e99a6732f121c0738f3397cf)UniXNU validation run 49125880387 num747 completed success,15:09:25Z 至 15:11:21Z,历时 116s(watcher bdc9se1x0 实测输出)。累计第一百二十三笔;复接后连绿九十一。上节 746=122,序列连续无跳号。
+- 远端对齐复核(23:13:50 fetch):HEAD=FETCH_HEAD=b5fc715b,工作区干净,无编排新笔。
+- exp41 现势:P4 闭;审计新 P2 两项(9E-006 探针失败语义/9E-007 P4 证据测试锁)已转编排主线整改,待其批;P7 核验方 READY 已出待审计侧齐;G6 升 BOUND/P5/G0/恰一 boot 归编排主线,本线设备零动作。
+
+## 2026-12-13 23:16 CST 核验方执行线:push 竞态重放+收讫 b5fc715 绿终态+编排 usb-watch 补跟踪批核验,绿链一百二十三笔
+- push 竞态照实登记:本线 f0662c6(run747 收讫节)push 于 23:14:58 被拒(non-fast-forward),gh api 实测 total_count=0 零 run,撤回不计数;远端已进编排新笔 ba29398a,reset --hard FETCH_HEAD 后取回 LOG 重放本节。
+- 编排 ba29398(fix(repo): EV30B usb-watch 双 log 补跟踪,parent b5fc715b,author 23:09:49+08/committer 23:12:03+08,tree d4c2a598,3 文件 9+/0-)独立核验:.gitignore 加两条点名白名单(!usb-watch.log/!usb-watch-stderr.log)豁免全局 *.log;usb-watch.log 698B/ced96c8f 与 usb-watch-stderr.log 0B 入库;本线 fresh 树 EV30B 目录自检由 11 OK 2 FAILED 升为 13 OK 0 FAILED,双列基线口径就此统一为单列 13 件,此前"本机 13 OK 假象"根因(fresh checkout 缺二)由该批闭合。其 CI:validation run 49126360536 num748 收讫时 in_progress(事件门等终态),RAM-boot 618 completed success。
+- 本线 b5fc715(head b5fc715b6bf2ceb5e99a6732f121c0738f3397cf)UniXNU validation run 49125880387 num747 completed success,15:09:25Z 至 15:11:21Z,历时 116s(watcher bdc9se1x0 实测输出)。累计第一百二十三笔;复接后连绿九十一。上节 746=122,序列连续无跳号。
+- exp41 现势不变:审计新 P2 两项已转编排整改;P7 待审计侧 READY;G6/P5/G0/恰一 boot 归编排主线,本线设备零动作。
