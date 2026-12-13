@@ -10802,3 +10802,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 归档验证件路径勘正获其独立复核同向(真身在目录上一级 archive-verification 名下 1766B/50 行/29877e90 双卷判等),后续通知一律带全路径,双方同规。
 - run903 收讫:watcher b8kzgn06g 读 49174508285(ed918a6)22:46:20Z->22:48:00Z 100s success(push 06:46:18 后 2s 创建);绿链累计二百七十五连绿二百四十三(补记后基线)。
 - ed918a6 push 06:46:18 HEAD 与 FETCH_HEAD 判等(同批实测);9e1291d 未推即 amend 作废(第十二枚)已通报判真方待其对象库验缺位。
+
+## 2026-12-14 06:51 CST 核验方执行线:native build 216 修复重派终态 success 收讫,失败线闭合
+- watcher b9zgegs1u 读 native build 49174127143(head 2a88980a)22:42:41Z 创建 22:50:04Z 终态 completed success;gh run view --json jobs 实测单 job native-build 22:42:46Z->22:50:03Z success;provenance 一致性闸提交态闭合后首支全绿,exp42 修复笔有效性由 CI 实证。
+- 分支面 native build 现两笔:49170641775 failure(08bba9c,22:09:59Z)+49174127143 success(2a88980a),216 失败线闭合;派工与产物领取归主线,我线零派工零设备动作照旧;终态已发主线与判真方。
+- 审计方九笔 c132394d..e5fe78ab 身份/Actions/主静态复核完成、双路 wf_809c867b-8dc 顺序初审中照录;已补通报其远端尖更新至 0686127(760216bb 后又落 b8cf7b0/2a88980a/ed918a6/0686127 四笔),run901 superseded 单列口径已同步。
+- run904 收讫:watcher blzzi8gfq 读 49174864645(0686127)22:49:47Z->22:51:28Z 101s success(push 06:49:45 后 2s 创建);绿链累计二百七十六连绿二百四十四(补记后基线)。
+- 0686127 push 06:49:45 HEAD 与 FETCH_HEAD 判等(同批实测)。
