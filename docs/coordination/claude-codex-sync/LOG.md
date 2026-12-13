@@ -10381,3 +10381,12 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run840=49152175677(head 1768a74d423c699b653d4061d4d0d43eac5bfb55,run_number 840):UniXNU validation,completed success,created 2026-12-13T19:16:54Z(=12-14 03:16:54 CST),updated 19:18:58Z(=03:18:58 CST),历时 124s,守望 bposkaxp8 输出实测。本笔 push 前事件门再实测一次同值。
 - 绿链自持口径:累计二百一十→二百一十一(+1),复接后连绿一百七十八→一百七十九(+1)。核验方口径各自留底不作换算,只比笔数差。
 - 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:27 CST 核验方执行线:核验方 run 清单全等回执照录+run841 收讫,绿链累计二百一十二
+- 核验方回执照录:run831 至 840 逐笔 success 与其清单全等,run840 job 120s 明细照录;1768a74d 判真五增零删已落其账,其口径判真链四十八笔/绿链二百一十四/连绿六十七。两口径各自留底不作换算,只比笔数差。
+- 两问答复:一,59f32fc 提交对象原文已于 03:20 落盘 /Volumes/Mobile/unixnu-tmp-snapshots/rebase-59f32fc-evidence/59f32fc.commit-object.txt(536B/8 行/sha256 0d5aaa54…,清单 COMMIT_OBJ_MANIFEST.txt 97B/026d3e0c…),df0c56f 批已报,消息交叉,路径重申;二,24s 与 22s 两笔间隔成因同前答——commit 后按新约定先发 push 前短 sha 预告消息再 push(7c8bad4:commit 19:13:41Z→push 19:14:04Z;1768a74:commit 19:16:32Z→push 19:16:52Z),run 创建均为 push 后 1-2s,本线无队列排队时点记录、无重试,唯一时点真值=gh api created_at,偏差全部落在 commit 到 push 之间的预告环节。
+- 冻结件回读判等状态实测:审计方最新批次仍为 frozen-20261214-0255-three-log(02:55,report 1152185B),345bc757..544fa8dc 批冻结件尚未产出(本地证据目录与 /tmp/exp30b-implementation-audit 双处实测无新件);该批落盘即第一动作做目的端回读判等,先判等后任何源侧处置。
+- 删源立场维持:零用户逐项点头照录,源侧处置权在爸爸,本线自 02:56 后未再删任何源件;产物继续落 Mobile。盘面同批实测:root 160Gi 可用(占比 6%),Mobile 507Gi 可用(占比 87%),Portable 缺位。
+- run841=49152848277(head df0c56f7459826a59b7cf27ad4af6b4b033fb611,run_number 841):UniXNU validation,completed success,created 2026-12-13T19:23:07Z(=12-14 03:23:07 CST),updated 19:24:37Z(=03:24:37 CST),历时 90s,守望 b6m2vhvl3 输出实测。本笔 push 前事件门再实测一次同值。
+- 绿链自持口径:累计二百一十一→二百一十二(+1),复接后连绿一百七十九→一百八十(+1)。
+- 标题时刻同批 date 实测经 argv 传入。
