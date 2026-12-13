@@ -115,3 +115,5 @@ max-scan 自旋对应 0xD0=2。其「调用外读取遍历」分支在内核源�
 SOURCE(精确源树 apply --check,CI)→ BUILD(dispatch unixnu-native-build,exp41 manifest)
 → LINKED-GATE → PACKAGE-GATE → PROBE-GATE → RUN-PLAN(新计划绑定全部 gate SHA)
 → G0 → RUN(恰一次)→ ADJUDICATION(独立执行体)→ LEARN。
+
+勘误注 4(2026-12-13 21:55 CST 回填批,driver pin 口径):本文 :29「同 driver pin 48965785414」系起草时点的重建 run 引用;exp41 manifest 实际引用重建 run 49085193084,两者驱动二进制逐字节判等(P2/P6 已闭),单变量不破。判读表与仪器规格零改动,本注只勘口径,不改冻结判据面。

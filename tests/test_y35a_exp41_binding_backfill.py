@@ -466,8 +466,8 @@ def test_run_plan_contains_design_table_region():
     # verbatim (erratum batch precedent).
     rp = (ROOT / RUN_PLAN_REL).read_text(encoding="utf-8")
     dl = (ROOT / CRITERIA_REL).read_text(encoding="utf-8").split("\n")
-    assert len(dl) == 117, (
-        "DESIGN.md 行数偏离 117:判读表行号锚失效,先核对行面漂移: 实读 "
+    assert len(dl) == 119, (
+        "DESIGN.md 行数偏离 119:判读表行号锚失效,先核对行面漂移: 实读 "
         + str(len(dl)))
     region = "\n".join(dl[70:82])
     assert hashlib.sha256(region.encode("utf-8")).hexdigest() == (
@@ -502,9 +502,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "a0102cc634d23fa853324eaabecbddfc8857a4c8b1788dec8e17d4bb1518b082")
+    "a4ff31599b7727cb749b2db8d61fd276b071b6863b94fb6396dd1e6ec7411790")
 BINDING_SHA256_PIN = (
-    "8b1908d9d2e4d599cac20c59bea7e104d1539dcca5ba2e15fd2addf3dd0ea5a8")
+    "635254abd773a7621365c3a84f230e6fa8312719cdaff49b9637b2d11b088139")
 # 候选第二层(exp41 reanchor):probe_gate 判读门契约文件外层整文件 sha 钉
 # (exp40 disasm_pins S5 同款)。binding probe_gate.test_sha256 同值;
 # 任何未来协调改动必须显式重钉、留 diff 痕;只随注册批更新。
@@ -524,7 +524,7 @@ BLOCKERS_PIN = [
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=a0102cc634d23fa853324eaabecbddfc8857a4c8b1788dec8e17d4bb1518b082;DRAFT/UNBOUND,device_run_allowed=false,bound=false;升 BOUND 归主线 G6 三方 READY+binding 复演全 MATCH+负控恰 1 FAIL+G8 日窗口登记后按恰三键 diff 执行,本件不自行升格;P2/P3/P6 已闭,P1/P8 本批落库,P4/P5/P7 待上机日)')
+    'LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=a4ff31599b7727cb749b2db8d61fd276b071b6863b94fb6396dd1e6ec7411790;DRAFT/UNBOUND,device_run_allowed=false,bound=false;升 BOUND 归主线 G6 三方 READY+binding 复演全 MATCH+负控恰 1 FAIL+G8 日窗口登记后按恰三键 diff 执行,本件不自行升格;P2/P3/P6 已闭,P1/P8 本批落库,P4/P5/P7 待上机日)')
 
 # 授权口径钉定:UNBOUND 现态 authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (

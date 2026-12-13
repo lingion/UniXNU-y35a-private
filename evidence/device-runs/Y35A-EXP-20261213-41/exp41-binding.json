@@ -59,13 +59,13 @@
   "decoder_flag_discipline": "解码命令带 --expect-kernel-prefix <exp41 binding 回填值>,禁带 --reserved-slots;缺省不传旗标是唯一默认入口(exp41 页代保留集 (0xC0,) 经页代映射自动生效);空串/空白/畸形列表参数层 rc1 拒(N4 fail-closed 继承)",
   "decode_command_template": "python3 -I scripts/y35a/decode_y35a_page.py <exp40页> <exp41页> --expect-kernel-prefix 468a4f48f01ea4e2",
   "design_doc": "evidence/device-runs/Y35A-EXP-20261213-41/DESIGN.md",
-  "design_doc_sha256": "9bdb5b9533c4672a72ff155e83f4105005f0dee8d9e0af90f4e10ba383af0665",
+  "design_doc_sha256": "94f1d09785bb450b6d11b0162aedb3b5ccccd42e7068ad032fec004acb54e12b",
   "criteria_source": {
     "path": "evidence/device-runs/Y35A-EXP-20261213-41/DESIGN.md",
-    "sha256": "9bdb5b9533c4672a72ff155e83f4105005f0dee8d9e0af90f4e10ba383af0665",
-    "note": "判据真源=DESIGN 预注册判读表(三勘误注已落地);BOUND 后禁现场改判据;exp40 24 槽语义经 compare-plan 继承"
+    "sha256": "94f1d09785bb450b6d11b0162aedb3b5ccccd42e7068ad032fec004acb54e12b",
+    "note": "判据真源=DESIGN 预注册判读表(四勘误注已落地(注 4=driver pin 口径,回填批));BOUND 后禁现场改判据;exp40 24 槽语义经 compare-plan 继承"
   },
-  "criteria_version": "exp41-design-v1 (三勘误注落地后,四新槽 0xCE/0xCF/0xD0/0xD1)",
+  "criteria_version": "exp41-design-v1 (四勘误注落地后,四新槽 0xCE/0xCF/0xD0/0xD1)",
   "compare_plan": {
     "path": "evidence/device-runs/Y35A-EXP-20261212-40/criteria/exp40-compare-plan.md",
     "sha256": "7bc2fce0f85c0bd44ee1e4c57190530d4aa367e318792a5007c56a8fb7ff26bc",
@@ -149,10 +149,10 @@
   },
   "probe_pages_status": "landed 2026-12-13: gen --prefix 468a4f48f01ea4e2 出 31 页,SHA256SUMS 31/31 OK,expected.tsv 全 final 零 pending",
   "run_plan": "evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md",
-  "run_plan_status": "LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=a0102cc634d23fa853324eaabecbddfc8857a4c8b1788dec8e17d4bb1518b082;DRAFT/UNBOUND,device_run_allowed=false,bound=false;升 BOUND 归主线 G6 三方 READY+binding 复演全 MATCH+负控恰 1 FAIL+G8 日窗口登记后按恰三键 diff 执行,本件不自行升格;P2/P3/P6 已闭,P1/P8 本批落库,P4/P5/P7 待上机日)",
+  "run_plan_status": "LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=a4ff31599b7727cb749b2db8d61fd276b071b6863b94fb6396dd1e6ec7411790;DRAFT/UNBOUND,device_run_allowed=false,bound=false;升 BOUND 归主线 G6 三方 READY+binding 复演全 MATCH+负控恰 1 FAIL+G8 日窗口登记后按恰三键 diff 执行,本件不自行升格;P2/P3/P6 已闭,P1/P8 本批落库,P4/P5/P7 待上机日)",
   "pin_rebackfill_history": [],
   "notes": {
-    "derivation": "2026-12-13 21:1x CST P1 程序派生批:照 exp40 binding 键结构,真值全部来自 HEAD git blob 实算+包实物 fresh shasum+gh api artifact 记录(native 49086810539/package 49089541462 双 success 同 head 02b9340);P2 链比对闭(order 0..39 零失配+build 全等+drivers 十二关键键 EQ);P6 实物审计闭(QCDT/firmware/toolchain byte-equal+adt random-seed 64B+ramdisk 15 块三源归位+rootfs payload byte-equal);driver pin 口径差(DESIGN 文字 48965785414 对 manifest 实际引用重建 run 49085193084,二进制判等前提下单变量不破)登记待 DESIGN 勘误注批",
+    "derivation": "2026-12-13 21:1x CST P1 程序派生批:照 exp40 binding 键结构,真值全部来自 HEAD git blob 实算+包实物 fresh shasum+gh api artifact 记录(native 49086810539/package 49089541462 双 success 同 head 02b9340);P2 链比对闭(order 0..39 零失配+build 全等+drivers 十二关键键 EQ);P6 实物审计闭(QCDT/firmware/toolchain byte-equal+adt random-seed 64B+ramdisk 15 块三源归位+rootfs payload byte-equal);driver pin 口径差(DESIGN 文字 48965785414 对 manifest 实际引用重建 run 49085193084,二进制判等前提下单变量不破)已落 DESIGN 勘误注 4(2026-12-13 21:55 CST 回填批,文末追加,判读表区零触碰)",
     "count_pair": "本批 focused 清单 57->59(+tests/test_y35a_exp41_boot_capture.py +tests/test_y35a_exp41_binding_backfill.py),exp30b/exp40/exp41 三侧 binding count 同值 59,成对笔同 commit",
     "pending": "P4 白名单终值(设备双次只读探针)/P5 G8 当日函/P7 三方 READY;升 BOUND 前本件保持 DRAFT/UNBOUND"
   }
