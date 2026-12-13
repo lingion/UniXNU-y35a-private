@@ -14,9 +14,11 @@ Usage:
 Exit 0 = audit ran; three-way verdict: ROOT-CAUSE-CONFIRMED when the
 walk creates a self-loop and a later scan spins on it; NO-ISSUE when
 no double-linked hfs oid exists in the image; SELF-LOOPS-PRESENT when
-self-loops exist but no scan hit them before walk end (the current
-4903 image lands here). The kernel image is only read; nm(1) is used
-for symbol names.
+self-loops exist but no scan hit them before walk end. The exp41 4903
+image lands on ROOT-CAUSE-CONFIRMED once the static sysctl_list tail
+is included in the walk (erratum 2026-12-14: the ctor-only enumeration
+missed walk#9 allocated and mis-landed on SELF-LOOPS-PRESENT). The
+kernel image is only read; nm(1) is used for symbol names.
 """
 import argparse
 import bisect
@@ -104,6 +106,30 @@ def main():
                      struct.unpack_from("<%dQ" % (size // 8), data, offset)]
     walk = [c.replace("_hfs_sysctl_register", "_sysctl")
             for c in reversed(ctors) if "hfs_sysctl_register" in c]
+    # Erratum 2026-12-14 (58622 signoff 2d92f10f, exp42 pre-condition-1):
+    # the walk enumeration missed the static base of sysctl_list. The
+    # file-image initializer of _sysctl_list points at a chain node that
+    # is linked at build time (allocated: no ctor emitted), and ctor
+    # head-inserts prepend to it, so the runtime walk visits the static
+    # tail AFTER the reversed ctor order. Follow the static initializer
+    # here: node oid pointer @0, next @8 (matches the disassembled
+    # ldr x19,[x19,#8] walk step), cycle-guarded, replay semantics of
+    # reg() untouched. Compile-face chain on the exp41 image = 8 ctors
+    # + 1 static tail = 9 (EV41 ADJUDICATION.md section 2).
+    sl_va = symaddr["_sysctl_list"]
+    p = struct.unpack_from("<Q", data, va2off(sl_va))[0]
+    revaddr = dict((a, n) for n, a in symaddr.items())
+    static_tail = []
+    seen_chains = set()
+    while p and p not in seen_chains:
+        seen_chains.add(p)
+        oidp, nxtp = struct.unpack_from("<2Q", data, va2off(p))
+        nm = revaddr.get(oidp, hex(oidp))
+        static_tail.append(nm)
+        p = nxtp
+    if static_tail:
+        print("static sysctl_list tail (file-image initializer): %s" % static_tail)
+    walk = walk + static_tail
     hfs_early = [e for e in early if e in walk or "generic_hfs" in e]
     print("__sysctl_set entries: %d (hfs-related: %d)" % (len(early), len(hfs_early)))
     print("hfs_sysctl_register walk order (reverse ctor order):")
