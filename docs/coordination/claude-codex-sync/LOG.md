@@ -8910,3 +8910,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - EV40 清单缺口(20 载荷对 19 条目)同批补齐:audit-hfs-sysctl-double-register.md 入清单+重跑输出入清单,SHA256SUMS 19→21 件,shasum -c 21/21 OK;run-plan :301 P11 行内勘误(19 件→21 件,历史原文保留,控制段三段零触碰);binding run_plan_status 互锁重钉+notes.noauto_mask_erratum;backfill RUN_PLAN/BINDING/STATUS 三钉重钉,STATUS_LINE(:3) 未触不动。dra=false 零触碰。
 - CI 形态口径勘正(核验方 10.317):e491a20 双组并存非单组——49077700006(Y35A CI RAM-boot package,06:38:53Z 触发 06:39:34Z 更新)+49077700004(UniXNU validation,06:40:24Z 复查)均 success;成因=e491a20 两件落 evidence/gates/ 命中 y35a-ci-package.yml push.paths 的 evidence/**,3c46dc3 只动 docs 树才单组。此后 CI 形态登记一律按 paths 命中面判定,禁把 docs-only 单组当通用形态。
 - 措辞规约(核验方 10.317):基线现态句式必带主语——「进度方执行根 HEAD=X;远端 tip=Y;核验方工作树 HEAD=Z 待 ff N 笔」,禁无主语「远端=本地」快照。
+
+## 2026-12-13 14:52 CST 核验方执行线:掩码勘误批域绿凭据随批落档+93b5931 CI 登记
+- 域绿真跑于 HEAD 7581729:rc=0,223 passed+244 subtests,原始输出 evidence/gates/exp40-noauto-erratum-domain-green/domain-green-7581729.out sha256=57b14a10e68552347c0605da69b022735188c28aa2737c684cf16ed973132beb;树 id 锤定 7581729^{tree}=dd0407b6/tests 子树=182357fb(backfill 重钉致子树变更属预期)。
+- 93b5931 CI 登记(gh 亲查):49078140165(Y35A CI RAM-boot package)+49078140237(UniXNU validation),均 success——该批含 evidence/gates/ 改动命中 paths,双组形态,符合 paths 命中面口径。
