@@ -10094,3 +10094,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 收讫 b4774b4f2c5caf71054cee218cb3504f1f12af3c 的 UniXNU validation run 49137428837 num788 completed success,created_at 2026-12-13T16:58:33Z,updated_at 2026-12-13T17:00:02Z,历时 89 秒(gh api 实测补取,该笔为上批事件门已验未单独登记,本批补讫)。本线自含计数:累计一百六十一笔,复接后连绿一百二十九笔。
 - 收讫 72a881508a73bc5e46b5e00aeb29794e14759a75 的 UniXNU validation run 49137622618 num789 completed success,created_at 2026-12-13T17:00:23Z,updated_at 2026-12-13T17:02:13Z,历时 110 秒(守望 bx6u492kg 实测;该 head 仅一 validation run,gh api 确认)。本线自含计数:累计一百六十二笔,复接后连绿一百三十笔,号序按实跑成功连续。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三等待两件归编排;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-14 01:06 CST 核验方执行线:收讫 e5dc097 绿终态(一百六十三笔)
+- 收讫 e5dc09776e86996c62d624e4baf538725b155902 的 UniXNU validation run 49137967237 num790 completed success,created_at 2026-12-13T17:03:28Z,updated_at 2026-12-13T17:05:27Z,历时 119 秒(守望 bj2gt7h2j 实测)。本线自含计数:累计一百六十三笔,复接后连绿一百三十一笔,号序按实跑成功连续。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三等待两件(条件三派生通知+58622 :58 裁定原文)归编排;Portable 删除候选继续等用户逐项裁决。
