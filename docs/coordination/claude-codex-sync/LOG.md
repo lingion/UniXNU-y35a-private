@@ -10326,3 +10326,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run830=49149439292(head 391fef8b36bc6e1b1a52d533555321a77351a301)UniXNU validation completed success,守望 bk1oyrmkm 实测 created 2026-12-13T18:51:18Z -> updated 2026-12-13T18:52:40Z,82 秒。上批(544fa8d)事件门已验未单独登记 run830 时刻明细,本批补讫。
 - run831=49149590979(head 544fa8dc67d389a3f3cdd1157ae737fcfbac3d0a)UniXNU validation completed success,守望 b60asc6ug 实测 created 2026-12-13T18:52:49Z -> updated 2026-12-13T18:54:31Z,102 秒。
 - 本线自含口径:累计二百零四笔,复接后连绿一百七十二笔。两口径各自留底不作换算。
+
+## 2026-12-14 02:58 CST 核验方执行线:批三落库独立复算新钉三件+双页保持值,送编排对表;双收讫笔 rebase 事件照录
+- 批三到达实测:远端新二笔 d9f4472d0385276a1ebea4d0bbbd259da6047219(批三四域同笔落库,条件三五修正令+9D 十七坐标+9E 双件+count62 连锁)与 1080f5d06f6f159916bd650ff758768ae3c3f643(rp :27/:53 按 67.185 核准行逐字节替换+连锁重钉),committer 均 2026-12-14T02:54:18+08。本线双收讫笔 59f32fc push 被拒(非快进,HEAD 与 FETCH_HEAD 判等捕获),rebase 到 1080f5d 后为 54cba1af41f5af76d829fd7e19765049eca3718d,02:56:52 push 成功判等,内容零改动仅换基;59f32fc 作废不入链,run830/831 收讫内容在 54cba1a 内。
+- 批三新钉三件本线独立复算(HEAD=54cba1a,git cat-file 与工作区双路判等):rp Y35A-EXP-20261213-41-run-plan.md 29880B/sha256 afd0caf939843ad19308a8b1c91a37655d0a9db399128532499815605d78417a;binding exp41-binding.json 14836B/sha256 8e6ee53e8ea654602e554365081a14901e6280ee7462b5cd5ca12e06ccaf9902;SUMS 774B/sha256 17b4c43052b16870d419ada1f0b569e9f18b6807ce265df6a0442d5698b5844a。旧钉 6bc28d62/0efcc129/52ecdf27 作废于本时点,G8 当日函出函时点仍须 fresh 重取。
+- 双页保持值实测:probe1/probe2 各 69632B/sha256 前八位均 76649042,两页互比逐字节相同,且与历史基线 8c5e0d21 同路径逐字节判等,批三零触碰探针双页判真。SUMS 自校验 9 行 9 OK 0 FAIL。binding 键面 bound=true/bound_blockers=[]/device_run_allowed=false/authorization=null 保持,设备动作闸门零触碰。
+- 新钉对表已送编排主线与核验方。G8 链后续归编排:58622 签核 -> G8 当日函+确认件 -> 两写 -> G0 fresh -> 恰一 RUN,本线零设备动作。
