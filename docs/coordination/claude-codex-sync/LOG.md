@@ -9907,3 +9907,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - Mobile 历史报告快照补齐核验:report-snapshots-20261213-2330-backfill 六件(2110-nine/2136-seven/2200-seven/2233-four/2247-nine/2303-six)与本机持久快照逐件字节判等 6/6;清单 HASH_MANIFEST.txt 665B/sha256 c38de39222003f83bc93d974aa303ac46a537642272d78476379484c12914b4f,三字段自检 6 OK 0 FAIL。此前连续六轮 Mobile 根目录缺报告件一项以另目录补齐方式闭合;历史根目录缺件陈述保留时点,不作反判。Portable 本轮 ls /Volumes 实测仍未挂载,照录。
 - 核验方补对表两笔本线 git show+hashlib 独立实算判等:01d7d5c=095dcd41/9889 行/1702526B(blob 4ed9b747);48ef80d=0e9f22d1/9895 行/1703698B(blob 2c9551e4)。核验方台账现势 4274 行/963487B/265876ce/238 条照录(替代前报 4244/235)。计数口径:两线自含各自留底,起点差一笔为收讫进度差,不作换算;序列 744 至 756 连续零跳号。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-13 23:47 CST 核验方执行线:收讫 41eb96c 绿终态(一百三十三笔)+fetch SSL 瞬断事件登记
+- 收讫 41eb96c230d66477fbac45d8e4ff73e8461cca20 的 UniXNU validation run 49129543480 num757 completed success,created_at 2026-12-13T15:44:11Z,updated_at 2026-12-13T15:46:07Z,历时 116 秒(守望 bpx8olf92 实测)。本线自含计数:累计一百三十三笔,复接后连绿一百零一笔,号序无跳号。
+- 事件登记:上批 41eb96c push 成功后(23:44:09)首次 git fetch 遇 LibreSSL SSL_connect SSL_ERROR_SYSCALL 瞬断,23:44:26 重试 fetch 成功,HEAD=FETCH_HEAD=41eb96c230d66477fbac45d8e4ff73e8461cca20 判等。非推送竞态,push 本身成功且零重复 run,无撤回无重放;与 23:29:48 cd95159 push 侧 SSL 瞬断同类网络抖动,方向为 fetch 侧,照实分记。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
