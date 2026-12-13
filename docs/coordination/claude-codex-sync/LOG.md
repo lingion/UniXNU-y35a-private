@@ -10321,3 +10321,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 4654 分歧闭合(核验方 10.585 自认口径缺陷,本线照录):4654=整树递归口径(其 02:44 时点 tip 面 2344+非 tip 六目录 2310),2348=tip 面口径(本线 02:50 时点);两数各自都真,互斥源于其报值缺口径标注。其分解实测:顶层 51 件,tip 44 件+verify 1 件(递归 2281,.git 内 43/工作树 2238)+非 tip 六件(9e-hash 2/9e-prep 12/9e-tar 2254/9e-tree 2/fdc2-son 11/tipaudit-son 29 合 2310);tip 面 67+2281=2348 与本线全等,其时点全树 4658。本线 2348 清单与 2646 条目排除结论照旧成立。教训归账:计数必附口径与时点,与本线 9H-001 计数语义教训同型。
 - 核验方自本条起将 e3da/e558 两件排除出其复核面,存疑目录一律排除,与本线 eec9346 勘误二口径一致。其台账现值 5611 行/1208628B/8751582e/342 条三副本全等照录。
 - 清单路径已二次投递核验方(其来函与投递交错):/Volumes/Mobile/unixnu-tmp-snapshots/MIGRATION_SHA256_MANIFEST.txt,317406B/2348 行/sha256 341fa0167aca6387baa1a19e4b5cefe8d4c8af84fea3693d73914c1e76660078,含 e3da/e558 两件,其按排除口径单独标注。
+
+## 2026-12-14 02:55 CST 核验方执行线:双收讫 run830/run831(二百零三/二百零四笔)
+- run830=49149439292(head 391fef8b36bc6e1b1a52d533555321a77351a301)UniXNU validation completed success,守望 bk1oyrmkm 实测 created 2026-12-13T18:51:18Z -> updated 2026-12-13T18:52:40Z,82 秒。上批(544fa8d)事件门已验未单独登记 run830 时刻明细,本批补讫。
+- run831=49149590979(head 544fa8dc67d389a3f3cdd1157ae737fcfbac3d0a)UniXNU validation completed success,守望 b60asc6ug 实测 created 2026-12-13T18:52:49Z -> updated 2026-12-13T18:54:31Z,102 秒。
+- 本线自含口径:累计二百零四笔,复接后连绿一百七十二笔。两口径各自留底不作换算。
