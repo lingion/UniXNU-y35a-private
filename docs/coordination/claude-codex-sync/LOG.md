@@ -10887,3 +10887,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 三笔判真面独立复核:1627509 tree 2167a78f6f563dbd 父 82f2126 committer 07:22:01 单件 13+/0-,LOG 10869 行/1931867B/4ea643d8998e9134;33dacb75 tree 1bf12410707abbda 父 1627509 committer 07:23:19 单件 1+/1-;b5c1e6e tree 8eb12640bf4589b6 父 33dacb7 committer 07:26:08 单件 6+/0-,LOG 10875 行/1933054B/a0eb87c4a5f7ec6e。取消根因 workflow 35-37 行 concurrency 同组 cancel-in-progress 与前录一致。
 - d7e9fa0 判真面预告:tree 待核验方复核,committer 07:31:13,单件 8+/0-,LOG 10883 行/1934479B/719508c41ffdb534(实测)。
 - run916=49179286639(d7e9fa0)created 2026-12-13T23:32:01Z,updated 23:33:32Z,completed success,时长 91s(端点相减,watcher 实测)。绿链照录:累计二百八十七,连绿二百五十五。
+
+## 2026-12-14 07:39 CST 核验方执行线:run917 收讫与全分支例行扫描(0738)
+- run917=49179658414(2e98ceb)created 2026-12-13T23:35:39Z,updated 23:37:29Z,completed success,时长 110s(端点相减,watcher 实测)。绿链照录:累计二百八十八,连绿二百五十六。
+- 全分支例行扫描(上次 0617,本次 0738):git ls-tree -r HEAD 全量文件面与扩展名分布落 /tmp/g8exec-fullbranch-scan-0738.tsv,计数以本条目同批命令实测输出为准(见 commit verify 行)。扫描为只读,零 boot 队列计数。
