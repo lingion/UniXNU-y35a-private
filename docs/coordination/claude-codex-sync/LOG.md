@@ -9674,3 +9674,14 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - EV40 目录自检 21 OK 0 FAILED;EV30B 11 OK 2 FAILED(两份 usb-watch 日志 gitignore 双列口径,既有登记不变)。
 - Mobile du 复算仍在后台跑(21:24:38 起跑),出数后另行登记并与核验方并排落账;处置归用户逐项裁决,本线零擅动。
 - 远端对齐:HEAD=FETCH_HEAD=08a4957e,无竞态新笔。设备侧本线零动作,exp41 P1/P4/P5/P7/P8+G0 归编排主线。
+
+## 2026-12-13 21:46 CST 核验方执行线:收讫 8face6f 绿终态并登记审计 2136-seven 核验,绿链九十七笔
+- 8face6f(head 8face6fd1927404acb283c0029d4f2374fe4d9ac)UniXNU validation run 49116934223 num720 completed success,13:42:51Z 至 13:44:26Z,历时 95s(watcher 实测输出)。
+- 绿链自含口径:本节收讫之 run720 为累计第九十七笔;复接后连绿六十五。上一节 8face6f 收讫 run719 为九十六/六十四,序列连续无跳号。
+- 审计方 2136-seven 终裁(19da3b46..62da9481 七笔)独立核验:本机报告 report-snapshot-20261213-2136-seven.md 实测 999505B/5280 行(splitlines)/sha256 a24de71e424679a97da958d7cbf6a7a5f3c560197ff6b5a1963eddd43ca22565,与审计报数判等;adjudication-20261213-2136-seven.json 两侧均 11019B/c462857d89f9eeada8b052451e4704166c0b2f9c4f81ad9b645592fd40e3b8aa 判等;frozen-20261213-2140-seven 本机与 Mobile 各 12 件(11 载荷+清单),HASH_MANIFEST.txt 1094B/350d1c700fe02480172a1542fad3886b0103cc5ad19d1b90687804be0b246b1b 判等,三字段(sha+名+尺寸)验证两侧均 11 OK 0 FAIL。
+- Mobile 侧报告文件 report-snapshot-20261213-2136-seven.md 缺失(与 2110-nine 同型缺口复发),已报审计线归其补;Portable 未挂载(ls /Volumes 实测无该卷),第三侧待补,与审计口径一致。
+- Actions 独立复核(gh api 全 sha 逐笔):19da3b46 四 run(validation 703/RAM-boot 612/linked-gate n1 n2)、a61d515 704、d0e97b4 705、4a518e3 706、4419b7b 707、4d72519 708、62da9481 两 run(validation 709/RAM-boot 613)全部 completed success;4fad287 total_count=0(零 run rebase 重放,既有登记)。审计口径七个 Actions run 对应七笔 validation(703..709),连同 RAM-boot 两笔与 linked-gate 两笔共 11 run 全绿,无分歧。
+- 审计新增判项照录待编排主线处置:4fad2872 三项 P2(P8 入口目录/授权回写机制/G0-c 设备资格)+三项 P3(已闭 P3 状态残留/driver run 旧坐标/逐字声明偏差);62da9481 行数 157 按换行计数成立,计数缺陷申诉被驳回,与本线双计量登记(wc-l 157/splitlines 158)相容。
+- 十五钉新鲜实测(21:45:38 CST)全部无漂移(逐项同前节);EV40 21 OK 0 FAILED;EV30B 11 OK 2 FAILED(双列口径不变)。
+- Mobile du 复算仍在后台跑(21:24:38 起跑),出数后另行登记;处置归用户逐项裁决,本线零擅动。
+- 远端对齐:HEAD=FETCH_HEAD=8face6fd,无竞态新笔。设备侧本线零动作,exp41 P1/P4/P5/P7/P8+G0 归编排主线。
