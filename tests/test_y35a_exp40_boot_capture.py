@@ -5,7 +5,8 @@ entry_scripts.template_pins: exp30b_boot.py sha256 36579e88... and
 exp30b_capture.py sha256 fcd53c07..., both carrying every lock-hardening
 batch), NOT the exp-31 generation. The exp-31 frozen templates remain
 locked as the grandparent objects, and the exp-31 candidate page stays
-the single baseline_allowed freshness source (526471c4...).
+the baseline_allowed freshness whitelist (exp-31 526471c4... + exp-30B
+7a2184ea..., erratum 2026-12-13).
 
 The exp40 derivation adds two structural adaptations over the mother;
 each has its own dedicated lock below:
@@ -79,8 +80,8 @@ MOTHER_CAPTURE_SHA = ("fcd53c075cd0a7277cd756912198250c2f67862"
 # exp40 verified entry identities (judgment anchors, fresh measured;
 # four-gap hardening batch 2026-12-13 re-pinned from the entry drafts
 # 546548f3/39403948 to the dra+NUL+OKAY patched bytes)
-DRAFT_BOOT_SHA = ("78aec0e4285faf307c447c002425ca89501e5c"
-                  "6dc886a05e6c5801da45aca486")
+DRAFT_BOOT_SHA = ("10e7799c46c651a25919e22afa0a0887947150"
+                  "28b9702676c80e205f9dcbad72")
 DRAFT_CAPTURE_SHA = ("620c88c9aa9fca5974590e255e7266d46390151"
                      "194b6c71a24b6d7221bd5663e")
 PREFIX40 = "6e4dc340cd2e8f48"
@@ -282,7 +283,8 @@ def test_binding_package_values_pinned():
     assert b["kernel_size"] == 13434992
     assert b["kernel_prefix"] == PREFIX40
     assert b["baseline_allowed"] == [
-        "526471c47decd36e2a81750f10d0b5c8f64083411e800273580afdb33c98fcbf"]
+        "526471c47decd36e2a81750f10d0b5c8f64083411e800273580afdb33c98fcbf",
+        "7a2184ea3a11556d8c6b953a43b0cef31bac3df38d8de5f276fd60929e49ca8f"]
     # BOUND flip contract (mother invariant, both directions): bound must
     # equal the emptiness of bound_blockers. The exp40 draft binding is
     # bound=false with registered blockers; after the READY closure the
@@ -369,13 +371,19 @@ def test_real_package_img_kernel_embedded_prefix():
     assert blob[off + 8:off + 16].hex() == b["kernel_prefix"] == PREFIX40
 
 
-def test_real_exp31_baseline_page_matches_binding():
-    # selftest green_real_exp31_baseline_page, mechanized: the baseline
-    # is git-tracked, so this lock runs on any checkout, no skipif
+def test_real_baseline_pages_match_binding():
+    # baseline erratum batch (2026-12-13): both whitelist entries are frozen
+    # git-tracked pages (exp-31 + exp-30B); each must hash into the binding
+    # whitelist, and the whitelist must contain nothing else.
     b = _binding()
-    raw = (EV31 / "captures/candidate-page.bin").read_bytes()
-    assert len(raw) == 69632
-    assert hashlib.sha256(raw).hexdigest() in set(b["baseline_allowed"])
+    seen = set()
+    for ev in (EV31, EV30B):
+        raw = (ev / "captures/candidate-page.bin").read_bytes()
+        assert len(raw) == 69632
+        digest = hashlib.sha256(raw).hexdigest()
+        assert digest in set(b["baseline_allowed"]), ev
+        seen.add(digest)
+    assert seen == set(b["baseline_allowed"])
 
 
 @pytest.mark.skipif(not (UNPACKED / "boot3.img").exists(),
@@ -608,6 +616,14 @@ def _sandbox(tmp_path, mod, binding):
             "path": "evidence/device-runs/Y35A-EXP-20261212-40/" + name,
             "sha256": hashlib.sha256(dst.read_bytes()).hexdigest(),
         }
+    # baseline erratum batch (2026-12-13): boot loads BOTH whitelist pages
+    # from WORKTREE-relative frozen paths; place the real git-tracked pages
+    # inside the tmp worktree so the member-judgment gate sees genuine bytes.
+    for ev in (EV31, EV30B):
+        rel = ev.relative_to(ROOT) / "captures/candidate-page.bin"
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ev / "captures/candidate-page.bin", dst)
     # exp40 reanchor: the binding's template_pins metadata key travels
     # inside entry_scripts and is admitted by the closed-set gate
     entries["template_pins"] = json.loads(json.dumps(

@@ -21,8 +21,11 @@ all values shasum-measured against the physical package before use):
   - boot-args.bin sha256 c27f36b9c30f52d5b60539bf0e025d6c0d4b2ce2ef6a4fe9623ab621e09751c8
     (384 B page, NUL-delimited C string "-v serial=3 cpus=1 debug=0x8 rd=md0"
     anchored at 0x6c);
-  - baseline freshness source stays the exp-31 candidate page
-    (baseline_allowed single entry 526471c4..., the last device run).
+  - baseline freshness source: baseline_allowed whitelist of frozen
+    in-repo pages (exp-31 526471c4... + exp-30B 7a2184ea...; erratum
+    2026-12-13: the last real boot on this device line was exp-30B,
+    whose frozen page is the resident one; any page outside the
+    whitelist still refuses, foreign-boot protection unchanged).
 All value-bearing pins are read from the binding at run time; the values
 above are the measured backfill record, never hardcoded fallbacks. The
 30B kernel prefix is a forbidden value here (binding
@@ -323,13 +326,27 @@ def main():
         raise SystemExit("embedded kernel prefix %s != %s" % (prefix, b["kernel_prefix"]))
     out("kernel_prefix=%s verified in boot3.img@0x%x" % (prefix, off))
 
-    baseline_bytes = BASELINE_SRC.read_bytes()
-    baseline_sha = hashlib.sha256(baseline_bytes).hexdigest()
-    if len(baseline_bytes) != 69632 or baseline_sha not in allowed:
-        raise SystemExit("stored exp-31 baseline invalid: size=%d sha=%s" % (
-            len(baseline_bytes), baseline_sha))
-    (caps / "baseline-page.bin").write_bytes(baseline_bytes)
-    out("baseline reused from exp-31 candidate page sha256=%s" % baseline_sha)
+    # baseline erratum batch (2026-12-13): both whitelist entries are frozen
+    # in-repo pages, loaded and verified up front; the device page must equal
+    # one of them (member judgment, never a single-entry equality).
+    baselines = {}
+    for rel, want in (
+        ("evidence/device-runs/Y35A-EXP-20261210-31/captures/candidate-page.bin",
+         "526471c47decd36e2a81750f10d0b5c8f64083411e800273580afdb33c98fcbf"),
+        ("evidence/device-runs/Y35A-EXP-20261210-30B/captures/candidate-page.bin",
+         "7a2184ea3a11556d8c6b953a43b0cef31bac3df38d8de5f276fd60929e49ca8f"),
+    ):
+        raw = (WORKTREE / rel).read_bytes()
+        got = hashlib.sha256(raw).hexdigest()
+        if len(raw) != 69632 or got != want or got not in allowed:
+            raise SystemExit("stored baseline invalid: %s size=%d sha=%s" % (
+                rel, len(raw), got))
+        baselines[got] = raw
+    (caps / "baseline-page.bin").write_bytes(
+        baselines["526471c47decd36e2a81750f10d0b5c8f64083411e800273580afdb33c98fcbf"])
+    (caps / "baseline-30b-page.bin").write_bytes(
+        baselines["7a2184ea3a11556d8c6b953a43b0cef31bac3df38d8de5f276fd60929e49ca8f"])
+    out("baselines loaded: %s" % ", ".join(sorted(baselines)))
 
     if ALT_LOCK.exists():
         raise SystemExit("external lock exists: %s" % ALT_LOCK)
@@ -513,9 +530,10 @@ def main():
             raise SystemExit("baseline invalid: tag=%r size=%d" % (tag, size))
         bd = hashlib.sha256(check_path.read_bytes()).hexdigest()
         out("pre-boot device page sha256=%s" % bd)
-        if bd != baseline_sha:
-            raise SystemExit("device page %s != stored exp-31 baseline %s" % (bd, baseline_sha))
-        out("baseline accepted (device matches exp-31 candidate page)")
+        if bd not in baselines:
+            raise SystemExit("device page %s not in baseline_allowed whitelist %s" % (
+                bd, sorted(baselines)))
+        out("baseline accepted (device page matches frozen whitelist entry %s)" % bd)
 
         watch_err = (EV / "usb-watch-stderr.log").open("w")
         subprocess.Popen(
