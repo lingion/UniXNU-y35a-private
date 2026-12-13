@@ -10010,3 +10010,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 审计方五批 G6 终裁(41eb96c2..78a21d28)独立核验:report-snapshot-20261214-0020-g6-five.md 1062611B/5749 splitlines/sha256 99c2defab58fe6bc19c8ea5784b977507f8cfffd70d866767e94ebdb5320eb96,与 0005-two(1054480B)前缀判等+尾增 8131B,报告链 1054480+8131=1062611 闭合;frozen-20261214-0020-g6-five 双卷各 12 件逐件字节判等,HASH_MANIFEST.txt 双卷同件 1114B/0c082602560be461c9878877bdb6d1e3c425ed8025dd92382c16e171dcad2408,三字段解析双卷各 11 OK 0 FAIL(清单不含自身)。
 - 审计方新增 P2 UNIXNU-9G-001(notes.pending 陈旧文本与 bound 现势矛盾)与本线上批送编排的观察项同源同判,双线独立发现合流;修复归实现侧(编排),本线零触碰。run761 整体与 host-validation 均 cancelled、run758/759/760/762 success 与本线在案记录判等;package 49130816936 仅 validate 成功其余八 job skipped 照录。旧 11 代码开放项保持、9E-006/007 未闭合照录;其最新四笔 wf_8e8ee48c-e1c 在跑知悉。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作,G8 当日函催办已送编排(新钉面 binding 0efcc129/SUMS 52ecdf27);Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-14 00:31 CST 核验方执行线:收讫 78557c4 绿终态(一百四十九笔)+fdc2f359 双绿与三侧钉值核验+G8 前置链照录
+- 收讫 78557c4b06cf549af278746a811d98669bf0f8cb 的 UniXNU validation run 49134365883 num775 completed success,created_at 2026-12-13T16:29:35Z,updated_at 2026-12-13T16:31:24Z,历时 109 秒(事件门 gh api 实测)。本线自含计数:累计一百四十九笔,复接后连绿一百一十七笔,号序按实跑成功连续。
+- 编排 fdc2f359 双绿通报核验:validation run 49133493819 num773 success(已在案)+package run 49133493822(Y35A CI RAM-boot package)num620 completed success,created 16:21:23Z/updated 16:21:59Z,36 秒,head_sha fdc2f359 判等(gh api 实测)。三侧 binding 新钉本线 git show 实算:30b=c4776b45、40=0f5ff512、41=0efcc129,与编排通报前八位逐件判等;focused 现 60 与 notes.count_pair 在案一致。
+- G8 前置链照录(编排通报):条件三+9D+9E 批落库,经 58622 签核,12-14 新日窗口函+确认件,G8 两写,G0 fresh,恰一次 RUN。9E 预备续做中:新契约 test_y35a_exp41_probe_evidence.py RED-first 沙盒红绿即将执行,修后 probe sha 前八位 78a294af;历史四件证据(双页/transcript/verdict)零触碰合同保持。本线届时按 RED-first 红绿证据与 probe 新钉独立核验;G8 函钉值面以落库时点最新 binding/SUMS 为准,本线随批实测更新。
+- 编排本地已 ff 22b7e806(LOG-only)知悉;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+- 本批为纯 LOG 登记批,冻结证据零触碰。
