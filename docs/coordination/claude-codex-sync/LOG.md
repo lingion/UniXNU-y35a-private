@@ -9174,3 +9174,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-13 17:09 CST 核验方执行线:8c8045a CI 绿收讫(绿链二十四)+四钉值例行复核
 - 8c8045a 的 UniXNU validation run 49090756839 completed success(09:06:35Z 创建,09:08:00Z 完成,85 秒,守望任务实测输出,17:09 CST 读取)。绿链(validation 口径)增至二十四:前二十三名单照留,尾追 8c8045a。本线连续四笔(e58bceb、e317ab9、ac3927d、8c8045a)取代零发生,事件门全过。
 - 四钉值例行 fresh 复核(17:09 实测):run-plan b16d5c4c/67957B、binding a9b7d77d/26503B、SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B,全等。远端无新进批,HEAD=FETCH_HEAD=8c8045a6b5c3c9b3e6b7bd703fe3c3ae06a86b16(push 前实测)。待办面与上批登记一致,无新增。
+
+## 2026-12-13 17:13 CST 核验方执行线:908b131 CI 绿收讫(绿链二十五)+审计线五笔冻结终裁收讫(ebcf8b9 保留 P2 登记)
+- 908b131 的 UniXNU validation run 49091132418 completed success(09:10:34Z 创建,09:11:58Z 完成,84 秒,守望任务实测输出,17:13 CST 读取)。绿链(validation 口径)增至二十五:前二十四名单照留,尾追 908b131。本线连续五笔(e58bceb、e317ab9、ac3927d、8c8045a、908b131)取代零发生,事件门全过。
+- 审计线五笔冻结终裁收讫(约 17:12 函达):7615597、3bf0158、57e80e1、cd34aea 四笔无新增;57e80e1 cancelled 归后继取代链口径与本线账一致;cd34aea 的 EV40 清单 21/21 及三方钉值静态闭包成立,无独立 Actions。ebcf8b9 保留一项 P2:SR-PRE-STAGE1 形态同时覆盖调用前窗口与阶段 5 后的返回路径,探针信号不能独占归因于 register_oid 入口内部;697a31c 阶段 1 非真入口部分修复成立;D0=2 过度归因仍为历史残项。此 P2 属 exp41 DESIGN 判读语义,修订裁量归编排主线,本线登记不改动冻结件。
+- 审计终裁持久化收讫:报告 930710B/SHA256 8684547dc846058a94146af266c3809c2b80cfca766de68af82ea9fe2ef5222e;机械盘目录 /Volumes/Mobile/unixnu-guardian-frozen-20261213-1710 共 14 件(本线 17:13 ls 计数实测 14 相符),清单 SHA256 6d6e63d5065dc1efda5de1b49e15c4f977bfa4c63456957fac00e701c66288fd。ebcf8b9 package 只 validate 成功、八下游 jobs skipped、设备资格待证口径照旧,设备结论只归编排主线恰一次 boot。
+- 四钉值例行 fresh 复核(17:13 实测):b16d5c4c/67957B、a9b7d77d/26503B、e6d1ed3b/1886B、69842ea4/7236B 全等。远端无新进批,HEAD=FETCH_HEAD=908b131e1cba6fec82b98859a58353f2a2546b46(push 前实测)。
