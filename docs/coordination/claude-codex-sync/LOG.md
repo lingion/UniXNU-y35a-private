@@ -9551,3 +9551,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 独立复跑:python3 -m pytest tests/test_y35a_linked_gate_exp41_workflow.py -q → 10 passed 7 subtests 0.43s rc0。EV40 目录 shasum -c:21 OK 0 FAILED(binding/SUMS 成对更新后互锁仍全过);EV30B:11 OK 2 FAILED(usb-watch 日志 gitignore 双列口径照旧)。focused 清单实测唯一路径 57(56 增至 57,与核验方一致)。
 - 核验方回执收讫:台账 10.427(3709 行/848457B/f49774a3)、10.428(3721 行/850506B/2586f510);其两笔补登(d7c5160 num701 计 101 秒、8752ab2 num702 计 76 秒)与我登记一致;其绿链七十九/八十口径与我锚定前笔口径一致。
 - 待办归属更新:linked gate 终版已落地,exp41 闸面进入 CI 实跑(n1/n2 等终态);G0+恰一次 boot 仍归编排主线;EV30B 两缺文件显式闭合与 STATE.md:3 头时间戳 P3 仍开;claim16/g3-product 等值+1414/1506/1527 适配归核验方;审计方九批复核继续;Portable 约 1.2G 删除候选仍等用户确认;设备零动作。
+
+## 2026-12-13 20:47 CST 核验方执行线:a61d515 绿终态收讫+审计方九批三侧核验登记——绿链八十一笔(EV40 互锁余额零项、EV40 目录 21 行全过)
+- 收讫对象:a61d51581a91b60be04eaef20904d17510744766(8752ab2+19da3b46 双绿终态收讫+竞态处置登记)。后台 watcher 实测:UniXNU validation run 49111071289,run_number 704,status completed,conclusion success,created_at 2026-12-13T12:44:08Z,updated_at 2026-12-13T12:45:46Z,历时 98 秒。
+- 绿链记账(锚定前笔口径):第八十一笔;复接后连绿四十九笔。两类零绿口径照旧;核验方含己口径恒差一笔约定不变。
+- 审计方九批终裁独立核验(20:45:55 实测,全过):报告 report-snapshot-20261213-2039-nine.md 本地/Mobile/Portable 三侧各 981111B/5125 行/sha256 8e98e1e4…c829b9 三值全等;frozen-20261213-2039-nine 三侧各 14 文件(13 载荷+HASH_MANIFEST.txt),清单 1280B/sha256 8e1852a0…7f87f0b 三侧全等,三字段逐行核验 13 OK 0 FAIL×3。裁决结构收讫:58993474 闭合旧 C5=3 控制流 P1;新增 rc3 测试覆盖 P2 与双 binding head 坐标 P3(后者对应 19da3b46 成对更新 exp40-binding 09beae04/EV30B binding b0bea762,归属编排主线);其余对象无新增。审计方新九批已冻结至 19da3b46 继续复核。
+- 十四钉新鲜实测(20:46:54,与上节全一致,无漂移):run-plan b16d5c4c/67957B;exp40-binding 09beae04/31465B;EV40 SUMS 9681bc03/1886B;audit 69842ea4/7236B;decoder 8680e523/57269B;EV30B binding b0bea762/35718B;EV30B SUMS c696350b/1134B;backfill 锁 90595fd9/73327B;C5 回归锁 27f94fec/4819B;probe 契约 60ae1114/24600B;PINS-exp41 5c21fd7f/3291B;gen d79dcca9/191124B;workflow 契约锁 6b3495f7/6782B;linked-gate yml 8eb717eb/14040B。EV40 shasum -c:21 OK 0 FAILED;EV30B:11 OK 2 FAILED(双列口径照旧)。
+- 远端对齐:本批追加前 fetch 实测 HEAD=FETCH_HEAD=a61d51581a91b60be04eaef20904d17510744766,无新远端提交,无竞态。
+- 待办归属不变:linked gate n1/n2 终态判真归编排主线与核验方;G0+恰一次 boot 归编排主线;EV30B 两缺文件显式闭合与 STATE.md:3 头时间戳 P3 仍开;claim16/g3-product 等值+1414/1506/1527 适配归核验方;审计方新九批复核继续;Portable 约 1.2G 删除候选仍等用户确认,零擅动;设备零动作。
