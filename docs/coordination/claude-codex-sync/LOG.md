@@ -8898,3 +8898,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 核验方 10.314 审出两处,均属实,行内勘误历史保留:一,换标 bullet「此前 LOG 只记双号」表述过度——14:28 批 :8888 已带工作流名,改为「再行显式登记,与 14:28 批同值」;二,基线 bullet「远端=本地=38501bf」静态快照落库即过期(设计规范四铁律第一条),改常态约束「基线以每次 fetch 后最新远端为准」,待 ff 标的改为 38501bf+3c46dc3(核验方 HEAD=79a9253 起算)。
 - 3c46dc3 CI 登记(gh 亲查):49077056122 UniXNU validation success(06:31:14Z→06:32:39Z);package 组零触发属预期——y35a-ci-package.yml push.paths 不含 docs 树,本笔只动 LOG,按定义跳过。
 - 本批基线:fetch 后 ff 至 697a31c(编排主线 exp41 DESIGN 批)再落勘误;exp41 工作面(DESIGN.md+probe patch)归编排主线,本线零触碰。域绿原始输出随批落档。
+
+## 2026-12-13 14:44 CST 核验方执行线:e491a20/697a31c CI 登记+域绿凭据树 id 锤定+239 锚争议实测驳回
+- CI 登记(核验方 gh 实测,本线抄录):697a31c=49077455222(Y35A CI RAM-boot package)+49077455158(UniXNU validation),06:35:53Z 触发;e491a20=49077700006(package)+49077700004(validation,14:40:24Z 复查 success),06:39:34Z 触发。接口口径:gh api head_sha 参数须全值,前缀查询返回 0 条。
+- 域绿凭据可复核性锤定(核验方 10.316 第六条建议,采纳):README 追加 697a31c^{tree}=8624900f 与 tests 子树 id b01e25bc(两笔同值,numstat 空),凭据对 697a31c/e491a20 同时成立;此后域绿凭据一律带 tree id+tests 子树 id。
+- 239 锚争议驳回(核验方 10.316 第七条建议 239→240,不采纳):本线按补丁 hunk 头独立重算(@@ -209,6 +234,9 @@ 起逐行计数),Y35A_SR_SLOT(0xD0,3) 落 patch 后第 239 行,240 行是其后空行;DESIGN :42 记 239 正确,零改动。全部七写点重算值 206/207/212/239/257/262/263 与 DESIGN 表逐点相合。
