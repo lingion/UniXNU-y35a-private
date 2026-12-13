@@ -10907,3 +10907,6 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - rebase 实测:git rebase FETCH_HEAD 输出 Rebasing (1/1) Successfully rebased,无冲突;新 HEAD=644eee3c821c75df106404009a803a78192ca99c(amend 前),LOG 10903 行完好,冲突标记计 0。9ee77ed 判作废第十五枚(从未达远端),作废链累计十五枚。
 - 事件门重指远端真头:e9ca51e4 的 run920=49180656932 created 2026-12-13T23:45:30Z,updated 23:46:59Z,completed success,时长 89s(端点相减)。主线批次 run 照录计入绿链:累计二百九十一,连绿二百五十九。
 - 新 manifest 面实测(e9ca51e4 版,供核验方对表):exp42 与 fallback-v3 两清单字节/sha256 见本条目同批命令输出,登记于 commit verify 行;此前 b750f258 版 exp42 24702B/229985105a4b 钉值对应旧版本,新版本以本次实测为准,版本链不改旧账。
+
+## 2026-12-14 07:51 CST 核验方执行线:run921 收讫
+- run921=49181004458(9798098)created 2026-12-13T23:48:59Z,updated 23:50:43Z,completed success,时长 104s(端点相减,watcher 实测)。绿链照录:累计二百九十二,连绿二百六十。
