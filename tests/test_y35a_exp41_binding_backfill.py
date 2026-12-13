@@ -504,9 +504,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "b1458c1d044b9634bb9074329cfc55294c8c6c8c5a31dad061c8e8b5f095367d")
+    "6bc28d62e2fca5f35e2198eaa52d518e738457c24e09122409a621ea988702fe")
 BINDING_SHA256_PIN = (
-    "18f3068bb79fa77ecc6c1386c5f4cf23ddbf02afa007a8bbd5e8b927e39048d2")
+    "3744169d8824765d42783a7a64cb7ba3c5a0c142f4af11c0634a3ae819e703e7")
 # 候选第二层(exp41 reanchor):probe_gate 判读门契约文件外层整文件 sha 钉
 # (exp40 disasm_pins S5 同款)。binding probe_gate.test_sha256 同值;
 # 任何未来协调改动必须显式重钉、留 diff 痕;只随注册批更新。
@@ -519,14 +519,11 @@ COUNT_PAIR_NOTE = (
 
 # blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED。
 # P4 收尾批(2026-12-13 22:08 CST)收 P4 条目:双次只读探针判等 exp40 页。
-BLOCKERS_PIN = [
-    'P5 G8 当日授权函未出:一日一函候选队列登记(用户 standing approval 2026-12-10 09:47 CST 永久批准 RAM-only fastboot boot 范围+设备线提速指令为凭据底层,函面另出)',
-    'P7 G6 三方 READY 未齐:编排/核验/审计三方签核函(照 exp40 FINAL-signoff 先例)',
-]
+BLOCKERS_PIN = []
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=b1458c1d044b9634bb9074329cfc55294c8c6c8c5a31dad061c8e8b5f095367d;DRAFT/UNBOUND,device_run_allowed=false,bound=false;升 BOUND 归主线 G6 三方 READY+binding 复演全 MATCH+负控恰 1 FAIL+G8 日窗口登记后按恰三键 diff 执行,本件不自行升格;P2/P3/P6 已闭,P1/P8 已落库,P4 已闭(2026-12-13 22:08 CST 双次只读探针实测判等 exp40 页,白名单终值单条目),P5/P7 待上机日)')
+    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md(sha256=6bc28d62e2fca5f35e2198eaa52d518e738457c24e09122409a621ea988702fe;BOUND,device_run_allowed=false/authorization=null(G8 当日函未出,P5);G6 三方 READY 收讫(2026-12-13 23:53 CST),恰三键 diff+互锁重钉已执行;P1/P2/P3/P4/P6/P8 已闭,P5 待上机前当日函;恰一次 boot 合同不变,boot 收口立即回写 dra=false)')
 
 # 授权口径钉定:UNBOUND 现态 authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (
@@ -536,7 +533,7 @@ AUTHORIZATION_NOTE_PIN = (
 # exp41 草案只携带裸串「恰三键 diff」(白名单枚举归 G6 翻转批注册);
 # device_run_allowed 永不在白名单内,UNBOUND 态恒 False。
 RUN_PLAN_STATUS_LINE_PIN = (  # 行 3
-    '状态:DRAFT/UNBOUND(2026-12-13 20:45 CST 离线备产;device_run_allowed=false,bound=false。升 BOUND 归主线:LINKED-GATE 正式 Actions 绿+binding 派生复演全 MATCH+负控制恰 1 FAIL+G6 三方 READY+G8 日窗口授权登记后按恰三键 diff 执行,本件不自行升格)。')
+    '状态:BOUND(2026-12-13 23:53 CST G6 翻转批落库:三方 READY 齐——编排 /Volumes/Mobile/unixnu-evidence-ledger/signoffs/FINAL-signoff-exp41-g6-20261213-2230.md sha256=f3a5c839775c5f3639db13df6ae7080ccc43f695c3f442042801eea6eb2fbda9/3771 B;核验 /Volumes/Mobile/unixnu-evidence-ledger/signoffs/READY-58622-exp41-g6-20261213-2252.md sha256=0a9ffe5f2dee8755eaac922ff6880a5ddd94c695f6987ca628bb9dd7c40d3694/6651 B;审计 /Volumes/Mobile/unixnu-evidence-ledger/signoffs/audit-ready-exp41-g6-20261213.md sha256=f1f11ac195c22d7c9b773f79f00b75d291df19d70be0be405bf568f1334f02c6/3537 B;恰三键 diff(bound/bound_blockers/notes.bound,照 exp40/30B 先例)+run_plan_status 互锁重钉键共四叶键,device_run_allowed=false/authorization=null 零触碰;本行不内嵌 binding sha(单向互锁);恰一次 boot 合同不变,boot 收口立即回写 device_run_allowed=false;升 BOUND 不构成设备授权,G8 当日函另出;历史 DRAFT/UNBOUND 记录依下文原样保留)历史原文:状态:DRAFT/UNBOUND(2026-12-13 20:45 CST 离线备产;device_run_allowed=false,bound=false。升 BOUND 归主线:LINKED-GATE 正式 Actions 绿+binding 派生复演全 MATCH+负控制恰 1 FAIL+G6 三方 READY+G8 日窗口授权登记后按恰三键 diff 执行,本件不自行升格)。')
 RUN_PLAN_AUTH_LINE_PIN = (  # 行 32
     '- 授权: exp41 尚无独立授权登记(binding 未派生;G8 日窗口授权函一日一函,exp40 函 951ed0b6 只覆盖其登记天当日语义,本候选上机前须当日函+候选队列登记,P5);用户 standing approval(2026-12-10 09:47 永久批准+2026-12-13 08:37/11:47/12:11 设备线指令)为四层引用底座;device_run_allowed=false 期间禁止任何真机操作。')
 RUN_PLAN_FAIL_LINE_PIN = (  # 行 60
@@ -545,7 +542,7 @@ RUN_PLAN_TWO_GATE_LINE_PIN = (  # 行 105
     '4. 本草案不单独构成设备授权;升 BOUND 与上机授权分离(G6/G8 两闸)。')
 RUN_PLAN_DRA_WRITEBACK_PIN = (  # 行 137
     '4. boot 收口立即回写 device_run_allowed=false(authorization 记录保留);decode rc=0 后按判读表评估;失败/INCONCLUSIVE 进 ADJUDICATION/LEARN。')
-G6_FLIP_WHITELIST_PIN = '恰三键 diff'
+G6_FLIP_WHITELIST_PIN = '恰三键 diff(bound/bound_blockers/notes.bound,照 exp40/30B 先例)'
 
 
 def test_count_pair_note_oracle():
