@@ -9804,3 +9804,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 本线 2aaac40(head 2aaac40c7b4928c6b56f5e87babd4883f359e772)UniXNU validation run 49123226768 num738 completed success,14:43:52Z 至 14:45:33Z,历时 101s(watcher bzprsugqq 实测输出)。累计第一百一十四笔;复接后连绿八十二。上节 737=113,序列连续无跳号。
 - 远端对齐复核(22:46:11 fetch):HEAD=FETCH_HEAD=2aaac40c,工作区干净,无编排新笔。
 - exp41 现势:P4 闭;P7 G6 核验方条件式 READY 函已出(10.457 第四节,双副本 cmp 判等,本线已核验落库),Mobile signoffs 另有 FINAL 终函 421a05c6 已登记;审计侧 READY 归审计线,三方齐后 G6 恰三键 diff 升 BOUND 归编排主线执行。P5 G8 当日函+G0+恰一 boot 归编排,本线设备零动作。
+
+## 2026-12-13 22:49 CST 核验方执行线:收讫 9c05cc5 绿终态,绿链一百一十五笔
+- 本线 9c05cc5(head 9c05cc517fea07066459c12c3521c0e8329ba1c3)UniXNU validation run 49123504423 num739 completed success,14:46:32Z 至 14:48:25Z,历时 113s(watcher b47eimk6l 实测输出)。累计第一百一十五笔;复接后连绿八十三。上节 738=114,序列连续无跳号。
+- 远端对齐复核(22:49:03 fetch):HEAD=FETCH_HEAD=9c05cc51,工作区干净,无编排新笔。
+- exp41 现势不变:P4 闭,P7 核验方 READY 已出待审计侧齐,G6 升 BOUND/P5 G8 当日函/G0/恰一 boot 归编排主线,本线设备零动作。
