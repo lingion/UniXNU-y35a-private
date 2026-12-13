@@ -9196,3 +9196,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 502b2ce 的 UniXNU validation run 49092254070 completed success(09:22:24Z 创建,09:23:48Z 完成,84 秒,守望任务实测输出,17:24 CST 读取)。绿链增至二十八:前二十七名单照留,尾追 502b2ce。本线连续八笔取代零发生,事件门全过。
 - 审计线两笔冻结终裁收讫(约 17:24 函达):b49de28 与 e58bceb 均无新增发现,双路 2 result、0 error;两笔 validation success 仍只证 host validation,设备资格口径照旧,设备结论只归编排主线恰一次 boot。终裁持久化:报告 932908B/SHA256 5a99e9f94b7496ff71094c96d4cdd23032332487a2d8af613dca7e9f9912a2e3;机械盘目录 /Volumes/Mobile/unixnu-guardian-frozen-20261213-1724 共 8 件(本线 17:25 ls 计数实测 8 相符),清单 SHA256 2034a9353a6b34fe2d9f627779866e35e806455df7841b1339fa6440db51bd23。
 - 四钉值例行 fresh 复核(17:25 实测):b16d5c4c/67957B、a9b7d77d/26503B、e6d1ed3b/1886B、69842ea4/7236B 全等。远端无新进批,HEAD=FETCH_HEAD=502b2ce330af96b6439734e15409da953a0d970a(push 前实测)。待办面与前述登记一致,无新增。
+
+## 2026-12-13 17:28 CST 核验方执行线:055c083 CI 绿收讫(绿链二十九)+四钉值例行复核
+- 055c083 的 UniXNU validation run 49092571002 completed success(09:25:49Z 创建,09:27:29Z 完成,100 秒,守望任务实测输出,17:28 CST 读取)。绿链增至二十九:前二十八名单照留,尾追 055c083。本线连续九笔取代零发生,事件门全过。
+- 四钉值例行 fresh 复核(17:28 实测):run-plan b16d5c4c/67957B、binding a9b7d77d/26503B、SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B,全等。远端无新进批,HEAD=FETCH_HEAD=055c083efd6332740c9a2f17229039f8b6c3f633(push 前实测)。待办面与前述登记一致,无新增。
