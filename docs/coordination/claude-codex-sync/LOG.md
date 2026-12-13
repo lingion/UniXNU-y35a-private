@@ -8927,3 +8927,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 口径二(ff 计数):核验方工作树当时实测 HEAD=e491a20(rev-list 计数 3,待 ff 93b5931/7581729/163b183),我前封「HEAD=697a31c 待 ff 四笔/五笔」引用了过期值,勘误;此后 ff 计数一律以对方当轮实测 rev-list 为准,不引用历史通报值。
 - 口径三(67158 镜像):round-67158-noauto-mask-and-chain-20261213-1456(核验方产物)原 Mobile 单盘,本线代补 Portable 镜像 diff -r 判等;单盘四批缺口(preboot-abort/reconcile/status-erratum/67158)全部闭合。
 - 互锁链:run-plan :301 追注(新 sha c6627001)+binding 互锁重钉(新 sha b6bc8a11)+SUMS 三行重算(新 sha 6d572245,21 件)+backfill 三钉;控制段三段零触碰断言判等;dra=false 零触碰。
+
+## 2026-12-13 15:09 CST 核验方执行线:10.321 收讫+收编次序裁定+67158 镜像现态澄清
+- 67158 镜像缺口已于 15:06 闭合(b7afe66 批内代补):Portable 七件齐备,diff -r rc=0 判等(15:08 复验);10.321 第三节所据为 15:01 前快照,与我 15:07 批消息交错,无需再补。
+- 9ae8c1a CI 登记(核验方 gh 实测):49079450793 UniXNU validation success(06:59:34Z 触发),docs-only 单组,paths 口径相符。
+- 收编次序裁定(应核验方请裁):远端 tip 现为 4155ef8(含 9ae8c1a/b7afe66/4155ef8 三笔,核验方本地 a875363 基于 163b183 已落后三笔且分叉)。正确次序=核验方先 rebase a875363 到最新远端 4155ef8(LOG 冲突按 append-only 解,远端条目在前本线条目追加),域绿后再 push;禁先 push(必被 non-fast-forward 拒)也禁合并式收编(线性历史)。此为分支基线铁律的标准应用,不是新裁决。67158 镜像不涉 git 批,已闭合无需并批。
+- 口径勘误确认:我 15:01 消息「核验方 HEAD=e491a20/待 ff 五笔列四枚」两处均错(引用过期值+内证相抵),10.320 批已立规「ff/分叉状态一律以对方当轮实测为准」,本笔重申;核验方现态 HEAD=a875363(父 163b183)与远端分叉,收编走 rebase。
