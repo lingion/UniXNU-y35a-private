@@ -555,6 +555,13 @@ def adjudicate_exp41(raw: bytes) -> tuple[str, list[str], list[str]]:
 
     # ---- 0xC5=3: the exp41 experiment question (DESIGN table order) ----
     if c5 == 3:
+        # C5=3 前置闸: exp40 M0 完备性与 M6 矛盾锁先跑。SR-* 阶梯只
+        # 允许在仪器完备的页上发言;任何 M0/M6 失败原样透传,调用方给
+        # rc3,与 exp40 路径同语义(M0 失败即无第二次开机窗口)。
+        _gate_branch, gate_fails, _gate_out = adjudicate_exp40(raw)
+        if gate_fails:
+            fails.extend(gate_fails)
+            return "INCONCLUSIVE-INSTRUMENT", fails, out
         k = ce & 0x7FFFFFFFFFFFFFFF
         out.append(f"S9/S10: CE={ce:#x} CF={cf:#x} D0={d0} D1={d1:#x}")
         if not ret_marked and 1 <= k <= 8:

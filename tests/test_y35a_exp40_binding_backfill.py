@@ -496,7 +496,7 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa")
 BINDING_SHA256_PIN = (
-    "d53bb7570b73ac577dfc256aaf4d61863d6de2a974c098f62a909d6fe03bb4dc")
+    "ac45f4b687051d1bdd3b3b0a98f44087870adc9765a97b973f9485a828c78e2d")
 # 2026-12-13 18:02 CST 成对笔补钉(exp41 解码器批 6fa03ba 连锁):
 # decoder_sha256/probe_gate test_sha256 重钉改变 binding 字节,本常量同笔
 # 重钉为实测值;旧值 a9b7d77d… 系 P3-ERRATUM 批时点真值,事件登记于
@@ -730,8 +730,8 @@ def test_probe_gate_count_52_note_oracle():
         "probe_gate_count_52 成对笔关键事实缺失:51->52/28cc5e7")
     # 现值断言随成对批显式重钉(批 B 先例):count_52 note 是历史登记,
     # 全文锁不变;现值由最新成对笔(count_54)承载,53->54 归 storage P2 接线批。
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 54, (
-        "probe_gate.validation_pytest_manifest_files 偏离 54:与最新成对笔登记值失配")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 55, (
+        "probe_gate.validation_pytest_manifest_files 偏离 55:与最新成对笔登记值失配")
 
 
 # notes.probe_gate_count_53 全字符串 oracle(exp41 SOURCE 批成对同笔落库,
@@ -747,8 +747,8 @@ def test_probe_gate_count_53_note_oracle():
         "notes.probe_gate_count_53 与钉定全文不判等:成对笔登记被整删或改写")
     assert "52->53" in note and "exp41" in note, (
         "probe_gate_count_53 成对笔关键事实缺失:52->53/exp41")
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 54, (
-        "probe_gate.validation_pytest_manifest_files 偏离 54:与 note 登记值失配")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 55, (
+        "probe_gate.validation_pytest_manifest_files 偏离 55:与 note 登记值失配")
 
 
 # notes.probe_gate_count_54 全字符串 oracle(storage P2 接线批成对同笔落库,
@@ -764,8 +764,25 @@ def test_probe_gate_count_54_note_oracle():
         "notes.probe_gate_count_54 与钉定全文不判等:成对笔登记被整删或改写")
     assert "53->54" in note and "exp41_gates" in note, (
         "probe_gate_count_54 成对笔关键事实缺失:53->54/exp41_gates")
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 54, (
-        "probe_gate.validation_pytest_manifest_files 偏离 54:与 note 登记值失配")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 55, (
+        "probe_gate.validation_pytest_manifest_files 偏离 55:与 note 登记值失配")
+
+
+# notes.probe_gate_count_55 全字符串 oracle(C5=3 前置闸修复批成对同笔落库,
+# 自改后 binding 实读钉定,整删/改一字均 RED;文风照 probe_gate_count_54)
+PROBE_GATE_COUNT_55_NOTE = (
+    '2026-12-13 19:55 CST 成对笔登记(C5=3 前置闸修复批同笔落库): probe_gate.validation_pytest_manifest_files 54->55, 配对对象是同笔 workflow focused 清单新增一行 tests/test_y35a_exp41_c5_illegal_rc3.py(c5==3 非法现场 rc3 回归锁, 六用例=交付五用例+范围锁一例, exp40 M0/M6 完备性先于 SR-* 阶梯, DESIGN :69 前置条款)+test_y35a_workflow_path_coverage.py GATE_INPUTS 伴生输入接线同笔+解码器七行前置闸(decode_y35a_page.py :557 阶梯入口, 核验方交付 patch sha256=f7b4e0d48255b81c92e4884ae210468245ae6137a65b38ff235f1b926385cb3e/797 B 主线沙盒红绿复演原件 4F1P/补丁 5P 后采纳); 照 28cc5e7/probe_gate_count_52 成对笔先例, focused 清单行数/exp30b-binding 与 exp40-binding 双侧 count 同值 55, 其余键零改动(decoder_sha256 双侧重钉与 pin_rebackfill_history 登记属同批解码器连锁, 非 count 配对对象)。')
+
+
+def test_probe_gate_count_55_note_oracle():
+    b = _binding()
+    note = b["notes"].get("probe_gate_count_55")
+    assert note == PROBE_GATE_COUNT_55_NOTE, (
+        "notes.probe_gate_count_55 与钉定全文不判等:成对笔登记被整删或改写")
+    assert "54->55" in note and "c5_illegal_rc3" in note, (
+        "probe_gate_count_55 成对笔关键事实缺失:54->55/c5_illegal_rc3")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 55, (
+        "probe_gate.validation_pytest_manifest_files 偏离 55:与 note 登记值失配")
 
 
 # 第 15 项控制段独立冻结锁:run-plan 三段各一段 sha256 常量(程序化提取自

@@ -203,6 +203,14 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "scripts/y35a/decode_y35a_page.py",
         "evidence/device-runs/Y35A-EXP-20261213-41/DESIGN.md",
     ),
+    # exp41 C5=3 非法现场 rc3 回归锁(C5 越闸修复成对批): imports the real
+    # decoder module via EXP41_DECODER (repo-relative default) and locks the
+    # exp40 M0/M6 completeness prefix ahead of the SR-* ladder, per the
+    # DESIGN pre-registered preamble (身份四验+M0 沿用 exp40 口径).
+    "tests/test_y35a_exp41_c5_illegal_rc3.py": (
+        "scripts/y35a/decode_y35a_page.py",
+        "evidence/device-runs/Y35A-EXP-20261213-41/DESIGN.md",
+    ),
     # exp40 P3 coverage-strength companion (2026-12-13 landing): imports
     # the mother gates contract for dec/PAGES/EXPECTED/MATRIX and pins the
     # frozen exp-31 baseline page for undeclared-slot truth. Same decoder/
