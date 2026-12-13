@@ -56,16 +56,16 @@
       "sha256": "f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec",
       "size": 238552
     },
-    "artifact_id": 16613188893,
-    "artifact_size_bytes": 426935,
-    "artifact_zip_digest": "sha256:289862ba14e5beadc3cd94d518b5d45f93f76938e794a36ffee0779714277df1",
-    "bundle_manifest_sha256": "24091a38f8c22b83898dc3537a863504a0837df2bf2f8186fb239fcb73d02323",
+    "artifact_id": 16663474942,
+    "artifact_size_bytes": 426930,
+    "artifact_zip_digest": "sha256:bd3077eecfd7ae981296f600cb111969d3b6a1730b3e770f27ac24344f37ef82",
+    "bundle_manifest_sha256": "e11e392312e8978e5df6aa64b9a064d88cbd1253806181624d466c52d9ef2d00",
     "ci_provenance": {
-      "artifact_name": "r208-native-storage-drivers-48965785414",
-      "created_at": "2026-12-12T10:58:43Z",
+      "artifact_name": "r208-native-storage-drivers-49085193084",
+      "created_at": "2026-12-13T08:08:14Z",
       "head_branch": "codex/unixnu-ci-package-v2",
-      "head_sha": "8b2ada62b08aefcb3399988ce1f63cfa9f741288",
-      "run_id": 48965785414,
+      "head_sha": "931d105527cd01ce950aa13036d18feff69cf1e4",
+      "run_id": 49085193084,
       "workflow_name": "R208 TF validation"
     },
     "composition": {
@@ -145,21 +145,21 @@
     "drivers": [
       {
         "ci_provenance": {
-          "artifact_name": "r208-native-storage-drivers-48965785414",
-          "created_at": "2026-12-12T10:58:43Z",
+          "artifact_name": "r208-native-storage-drivers-49085193084",
+          "created_at": "2026-12-13T08:08:14Z",
           "head_branch": "codex/unixnu-ci-package-v2",
-          "head_sha": "8b2ada62b08aefcb3399988ce1f63cfa9f741288",
-          "run_id": 48965785414,
+          "head_sha": "931d105527cd01ce950aa13036d18feff69cf1e4",
+          "run_id": 49085193084,
           "workflow_name": "R208 TF validation"
         },
         "compile_report": {
           "path": "QcomSdcard/compile-report.json",
-          "sha256": "cae470c8a8f2903f42794ff659a54b935a9ad3f18c419cbeff1339060f91dc0b",
+          "sha256": "66027ec2f25a5e3bb49dae3cc30493b2411216cc042846ab6169a22090fa4fba",
           "size": 8222
         },
         "component": "QcomSdcard",
         "driver_manifest": "QcomSdcard/driver-manifest.json",
-        "driver_manifest_sha256": "18befd0ce30c4063c29aa1a9ab62837eb90244d0b6e76d386f7e60b42bbe3441",
+        "driver_manifest_sha256": "829fda26150aca623c7ff275ff2f1f09aaf4c5cdc978cef110869db8971ac079",
         "force_load": true,
         "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
         "object_path": "QcomSdcard/QcomSdcard-IOStorage.o",
@@ -183,21 +183,21 @@
       },
       {
         "ci_provenance": {
-          "artifact_name": "r208-native-storage-drivers-48965785414",
-          "created_at": "2026-12-12T10:58:43Z",
+          "artifact_name": "r208-native-storage-drivers-49085193084",
+          "created_at": "2026-12-13T08:08:14Z",
           "head_branch": "codex/unixnu-ci-package-v2",
-          "head_sha": "8b2ada62b08aefcb3399988ce1f63cfa9f741288",
-          "run_id": 48965785414,
+          "head_sha": "931d105527cd01ce950aa13036d18feff69cf1e4",
+          "run_id": 49085193084,
           "workflow_name": "R208 TF validation"
         },
         "compile_report": {
           "path": "QcomSdcc/compile-report.json",
-          "sha256": "420f5dde9d9ff75ef931d6d0e3d2b84ffbcacc9cacd3578c1a091ee47e556f32",
+          "sha256": "a95f3c286aad2b396a2d048135ae0db1e82a341a206112c3d7109c65d59fc656",
           "size": 6436
         },
         "component": "QcomSdcc",
         "driver_manifest": "QcomSdcc/driver-manifest.json",
-        "driver_manifest_sha256": "5bb66108f68949492a785c4a764d0c921cf841877d1d2eefe3d7edd51d8e4e89",
+        "driver_manifest_sha256": "99b93d489a50331de7dee2b4c4f11d30f17fcc1aae4e3dcb22a252b57b5afcf6",
         "force_load": true,
         "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
         "object_path": "QcomSdcc/NativeSdcc.o",
@@ -221,18 +221,18 @@
       }
     ],
     "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "8b2ada62b08aefcb3399988ce1f63cfa9f741288",
+    "head_sha": "931d105527cd01ce950aa13036d18feff69cf1e4",
     "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
-    "name": "r208-native-storage-drivers-48965785414",
+    "name": "r208-native-storage-drivers-49085193084",
     "producer_implementation": {
-      ".github/workflows/r208-tf-validation.yml": "4aa6a4b18ac1dc3817afe016b9f6eb764efb1dd5235820c81039929076cdca15",
+      ".github/workflows/r208-tf-validation.yml": "8c9968d8d7fc1fcd641c33b0d9ea271182fd41125ef27fabeb02c5bb0a7151ac",
       "scripts/ci/compile_r208_sdcard.py": "35cf68b37528d3b664951026ef8544e6c47b6b61638f967023e3819fad021455"
     },
     "qualification": {
       "device_run_allowed": false,
       "kernel_linked": false
     },
-    "run_id": 48965785414,
+    "run_id": 49085193084,
     "schema_version": 1,
     "sha256": "f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec",
     "size": 238552,
@@ -550,14 +550,14 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-exp41-v1.json",
-  "source_provenance_sha256": "7cdcdb54997edae4a81620e631970e2e811510fee6ab557d9515ec7d18138e7f",
+  "source_provenance_sha256": "d03c04504489134b33ee94d36b636e9613bb5a98f1b846b890d42bac2f8e37db",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
     "sha256": "05aad6ca09c2c95582e4114957c07dfd5080f045d81a33e944d2559298707980"
   },
   "exp41_experiment": {
-    "base_chain_orders": "0..38 (含 minicrypto order36 / hfs order37 旧编号链;order38=exp30b 观测)",
+    "base_chain_orders": "0..38 (\u542b minicrypto order36 / hfs order37 \u65e7\u7f16\u53f7\u94fe;order38=exp30b \u89c2\u6d4b)",
     "base_manifest_blob_sha256": "8c9411face6119e7e78bc25e1c062e33a9d5929f640e679c65d77a3c6c7449a5",
     "base_manifest_path": "ci/native-build-manifest.r208-fallback-v3.json",
     "base_manifest_pin_commit": "29b5737073866b1f39e900a9b95046b3dff30ab5",
@@ -567,8 +567,8 @@
       "size": 3805
     },
     "device_run_allowed": false,
-    "landing_note": "exp41 由 exp40 清单派生:基链 0..39 全等,仅追加 order-40 观测 patch(单变量只加观测);exp40_experiment 键更名 exp41_experiment,order39_entry/probe_package 等基链钉不动;compare_plan 沿用 exp40 判读真源另加 DESIGN.md 预注册判读表",
-    "miniamfi_fork_note": "exp40 不混 order-39 miniamfi 换体:分叉点=29b5737(8c9411fa 基链态)。现行工作树 fallback-v3 已前进(2528b1f 换体/a66926c 接线/f17d0e9 修复,工作区 sha 035a1fd7…),exp40 独立实验清单不承接该三笔;上机接线时由主线核对与最新主链的相容性。",
+    "landing_note": "exp41 \u7531 exp40 \u6e05\u5355\u6d3e\u751f:\u57fa\u94fe 0..39 \u5168\u7b49,\u4ec5\u8ffd\u52a0 order-40 \u89c2\u6d4b patch(\u5355\u53d8\u91cf\u53ea\u52a0\u89c2\u6d4b);exp40_experiment \u952e\u66f4\u540d exp41_experiment,order39_entry/probe_package \u7b49\u57fa\u94fe\u9489\u4e0d\u52a8;compare_plan \u6cbf\u7528 exp40 \u5224\u8bfb\u771f\u6e90\u53e6\u52a0 DESIGN.md \u9884\u6ce8\u518c\u5224\u8bfb\u8868",
+    "miniamfi_fork_note": "exp40 \u4e0d\u6df7 order-39 miniamfi \u6362\u4f53:\u5206\u53c9\u70b9=29b5737(8c9411fa \u57fa\u94fe\u6001)\u3002\u73b0\u884c\u5de5\u4f5c\u6811 fallback-v3 \u5df2\u524d\u8fdb(2528b1f \u6362\u4f53/a66926c \u63a5\u7ebf/f17d0e9 \u4fee\u590d,\u5de5\u4f5c\u533a sha 035a1fd7\u2026),exp40 \u72ec\u7acb\u5b9e\u9a8c\u6e05\u5355\u4e0d\u627f\u63a5\u8be5\u4e09\u7b14;\u4e0a\u673a\u63a5\u7ebf\u65f6\u7531\u4e3b\u7ebf\u6838\u5bf9\u4e0e\u6700\u65b0\u4e3b\u94fe\u7684\u76f8\u5bb9\u6027\u3002",
     "order39_entry": {
       "order": 39,
       "path": "patches/xnu/native-y35a-mountroot-path-probe-v2.patch",
