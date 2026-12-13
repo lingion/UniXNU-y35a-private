@@ -8890,6 +8890,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 
 ## 2026-12-13 14:31 CST 核验方执行线:79a9253/38501bf CI 跑号查证登记+域绿凭据双盘归档收口
 - gh run list 实测登记(本线自查,非转述):79a9253=49076403166(Y35A CI RAM-boot package)+49076403160(UniXNU validation),均 success(06:23:42Z 触发);38501bf=49076796670(package)+49076796685(validation),均 success(06:28:19Z 触发)。
-- 8d0c1ee 换标对应关系补全:49075784618=Y35A CI RAM-boot package,49075784633=UniXNU validation(此前 LOG 只记双号,本笔补工作流归属)。
+- 8d0c1ee 换标对应关系补全:49075784618=Y35A CI RAM-boot package,49075784633=UniXNU validation(8d0c1ee 双号归属本笔再行显式登记,与 14:28 批同值;勘误 2026-12-13 14:37 CST:「只记双号」仅对 8d0c1ee 原始登记成立,14:28 批 :8888 已带工作流名落字。历史原文:(此前 LOG 只记双号,本笔补工作流归属))。
 - 域绿凭据双盘归档:round-exp40-domain-green-20261213-1428 落 /Volumes/Mobile/unixnu-evidence-backup(SHA256SUMS-ARCHIVE 2/2 OK),整目录镜像 /Volumes/Portable/unixnu-evidence-backup,diff -r 逐字节判等。
-- 基线现态:远端=本地=38501bf,HEAD..FETCH_HEAD 空;exp41 注册批基线=38501bf+,归编排主线;核验方本地 worktree 需 ff 两笔(79a9253+38501bf),已消息告知。
+- 基线约束(勘误 2026-12-13 14:37 CST,静态快照改常态约束):本笔登记时点执行根与远端同为 38501bf;落库后远端 tip 随提交推进,基线以每次 fetch 后最新远端为准,exp41 注册批归编排主线;核验方 worktree 以 79a9253 为起点待 ff 两笔=38501bf+3c46dc3。历史原文:基线现态:远端=本地=38501bf,HEAD..FETCH_HEAD 空;exp41 注册批基线=38501bf+,归编排主线;核验方本地 worktree 需 ff 两笔(79a9253+38501bf),已消息告知。
+
+## 2026-12-13 14:37 CST 核验方执行线:3c46dc3 LOG 两处表述勘误+本笔 CI 登记
+- 核验方 10.314 审出两处,均属实,行内勘误历史保留:一,换标 bullet「此前 LOG 只记双号」表述过度——14:28 批 :8888 已带工作流名,改为「再行显式登记,与 14:28 批同值」;二,基线 bullet「远端=本地=38501bf」静态快照落库即过期(设计规范四铁律第一条),改常态约束「基线以每次 fetch 后最新远端为准」,待 ff 标的改为 38501bf+3c46dc3(核验方 HEAD=79a9253 起算)。
+- 3c46dc3 CI 登记(gh 亲查):49077056122 UniXNU validation success(06:31:14Z→06:32:39Z);package 组零触发属预期——y35a-ci-package.yml push.paths 不含 docs 树,本笔只动 LOG,按定义跳过。
+- 本批基线:fetch 后 ff 至 697a31c(编排主线 exp41 DESIGN 批)再落勘误;exp41 工作面(DESIGN.md+probe patch)归编排主线,本线零触碰。域绿原始输出随批落档。
