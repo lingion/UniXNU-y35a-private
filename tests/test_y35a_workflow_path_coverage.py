@@ -37,6 +37,13 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "devices.toml",
         "components.toml",
         "profiles/arch/arm64/patches/xnu/series",
+        # G-RUN-ALLOWED registered-window exemption (exp41 G8 batch,
+        # adapted from the verified exp40-line fix 81ccd81): the gate
+        # now reads both registered bindings and their landed plans.
+        "evidence/device-runs/Y35A-EXP-20261212-40/exp40-binding.json",
+        "evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md",
+        "evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json",
+        "evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md",
     ),
     "tests/test_y35a_data_resolver_source_contract.py": (
         "patches/xnu/native-y35a-data-mount-v2.patch",

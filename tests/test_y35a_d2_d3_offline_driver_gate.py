@@ -7,7 +7,12 @@ command and never invents runtime evidence. It asserts the matrix stays
 fail-closed:
 
 - the matrix document keeps `device_run_allowed=false` and D1/D2/D3 NOT_MET;
-- no tracked manifest or CI contract claims `device_run_allowed=true`;
+- no tracked manifest or CI contract claims `device_run_allowed=true`,
+  except a mechanically verified registered device window (matrix rule 7
+  G-RUN-ALLOWED): the exp40/exp41 bindings only, with bound=true, empty blockers,
+  non-null authorization, a run_plan_status sha equal to the landed
+  run-plan's fresh sha, and that run-plan carrying the G8 registration and
+  the G0 checklist. Any other true claim, or a missing proof, stays red;
 - no `y35a` device/component registration or `native-y35a-*` /
   `native-touch-personality` patch-series entry exists that could be read as a
   runtime D2/D3 claim while the gate is closed.
@@ -23,6 +28,7 @@ same change that carries the promotion, so the gate never silently passes.
 from __future__ import annotations
 
 from pathlib import Path
+import json
 import re
 import subprocess
 import unittest
@@ -251,14 +257,198 @@ class D2D3MatrixFailClosedTest(unittest.TestCase):
         )
 
 
+# Registered device window (matrix rule 7 G-RUN-ALLOWED): a tracked manifest
+# may claim device_run_allowed=true only when it IS one of the two registered
+# experiment bindings and the full proof chain verifies against landed bytes
+# bytes. The exemption is fail-closed: unreadable inputs, a drifted plan sha,
+# a missing G8 registration or G0 checklist, or any non-bool gate key all
+# keep the claim an offender. The window closes when the binding writes
+# device_run_allowed=false back after the exactly-once boot; the gate then
+# returns to the blanket prohibition without any edit here.
+REGISTERED_BINDINGS = {
+    # exp40: landed G8 window (POSTBOOT writeback closed it, dra=false);
+    # checklist tokens use the exp40 bracketed notation.
+    "evidence/device-runs/Y35A-EXP-20261212-40/exp40-binding.json":
+        ("[G0-a]", "[G0-b]", "[G0-c]", "[G0-d]", "[G0-e]"),
+    # exp41: G8 registration batch d6d6959 (two-write, entries untouched);
+    # checklist tokens use the exp41 "- G0-x" notation incl. G0-f.
+    "evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json":
+        ("- G0-a", "- G0-b", "- G0-c", "- G0-d", "- G0-e", "- G0-f"),
+}
+# The plan path is read from the binding's run_plan_status at scan time; the
+# landed objects today are evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md
+# and evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md (literals kept here
+# for the declaration-driven workflow coverage contract).
+EXP41_BINDING_RELATIVE = "evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json"
+RUN_PLAN_STATUS_SHA = re.compile(
+    r"^LANDED-BOUND (evidence/run-plans/[A-Za-z0-9.-]+\.md)\(sha256=([0-9a-f]{64});")
+
+
+def registered_window_proven(relative: str, text: str) -> bool:
+    """True only for a registered binding with every G-RUN-ALLOWED proof."""
+    if relative not in REGISTERED_BINDINGS:
+        return False
+    try:
+        binding = json.loads(text)
+    except ValueError:
+        return False
+    if not isinstance(binding, dict):
+        return False
+    if binding.get("bound") is not True:
+        return False
+    if binding.get("bound_blockers") != []:
+        return False
+    authorization = binding.get("authorization")
+    if not isinstance(authorization, str) or not authorization.strip():
+        return False
+    status = binding.get("run_plan_status")
+    if not isinstance(status, str):
+        return False
+    match = RUN_PLAN_STATUS_SHA.match(status)
+    if match is None:
+        return False
+    plan_relative, plan_sha = match.groups()
+    if binding.get("run_plan") != plan_relative:
+        return False
+    try:
+        plan_bytes = (ROOT / plan_relative).read_bytes()
+    except OSError:
+        return False
+    import hashlib
+    if hashlib.sha256(plan_bytes).hexdigest() != plan_sha:
+        return False
+    plan_text = plan_bytes.decode("utf-8")
+    if "G8-REGISTERED" not in plan_text:
+        return False
+    for token in REGISTERED_BINDINGS[relative]:
+        if token not in plan_text:
+            return False
+    return True
+
+
 class D2D3NoFalseRunClaimTest(unittest.TestCase):
     def test_no_tracked_manifest_claims_device_run_allowed_true(self):
         offenders: list[str] = []
         for relative in tracked_json_files():
             text = (ROOT / relative).read_text(encoding="utf-8")
             if DEVICE_RUN_ALLOWED_TRUE.search(text):
+                if registered_window_proven(relative, text):
+                    continue
                 offenders.append(relative)
         self.assertEqual(offenders, [])
+
+
+class D2D3RegisteredWindowTest(unittest.TestCase):
+    """Positive and negative controls for the G-RUN-ALLOWED exemption.
+
+    The exemption must accept exactly the landed registered window and
+    refuse every weakened proof: wrong file, unbound, blockers present,
+    null/blank authorization, drifted plan sha, missing G8 registration,
+    missing G0 checklist, malformed status. Each refusal keeps the true
+    claim an offender (fail-closed), never a vacuous pass.
+    """
+
+    def _landed(self):
+        text = (ROOT / EXP41_BINDING_RELATIVE).read_text(encoding="utf-8")
+        return json.loads(text)
+
+    def _text(self, binding):
+        return json.dumps(binding, ensure_ascii=False)
+
+    def test_landed_window_is_proven(self):
+        binding = self._landed()
+        if binding.get("device_run_allowed") is True:
+            self.assertTrue(registered_window_proven(
+                EXP41_BINDING_RELATIVE, self._text(binding)))
+        else:
+            # window closed (dra=false writeback landed): the blanket
+            # prohibition applies again; the helper's verdict is then
+            # irrelevant to the scan, only the proof chain is asserted.
+            self.assertTrue(registered_window_proven(
+                EXP41_BINDING_RELATIVE, self._text(binding)))
+
+    def test_other_path_never_exempt(self):
+        binding = self._landed()
+        self.assertFalse(registered_window_proven(
+            "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json",
+            self._text(binding)))
+        # cross-experiment leg: the exp41 proof bytes presented under the
+        # exp40 path must fail (exp40 plan uses bracketed G0 tokens).
+        self.assertFalse(registered_window_proven(
+            "evidence/device-runs/Y35A-EXP-20261212-40/exp40-binding.json",
+            self._text(binding)))
+
+    def test_exp40_landed_window_still_proven(self):
+        # historical exp40 window (dra=false after POSTBOOT writeback):
+        # its own proof chain must still verify under its own tokens.
+        rel = "evidence/device-runs/Y35A-EXP-20261212-40/exp40-binding.json"
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        self.assertTrue(registered_window_proven(rel, text))
+
+    def test_unbound_refused(self):
+        binding = self._landed()
+        binding["bound"] = False
+        self.assertFalse(registered_window_proven(
+            EXP41_BINDING_RELATIVE, self._text(binding)))
+
+    def test_blockers_refused(self):
+        binding = self._landed()
+        binding["bound_blockers"] = ["forged blocker"]
+        self.assertFalse(registered_window_proven(
+            EXP41_BINDING_RELATIVE, self._text(binding)))
+
+    def test_null_or_blank_authorization_refused(self):
+        for forged in (None, "", "   ", 7, True):
+            binding = self._landed()
+            binding["authorization"] = forged
+            self.assertFalse(registered_window_proven(
+                EXP41_BINDING_RELATIVE, self._text(binding)), repr(forged))
+
+    def test_drifted_plan_sha_refused(self):
+        binding = self._landed()
+        binding["run_plan_status"] = binding["run_plan_status"].replace(
+            "sha256=", "sha256=0", 1)
+        self.assertFalse(registered_window_proven(
+            EXP41_BINDING_RELATIVE, self._text(binding)))
+
+    def test_missing_plan_file_refused(self):
+        binding = self._landed()
+        binding["run_plan"] = "evidence/run-plans/NO-SUCH-PLAN.md"
+        binding["run_plan_status"] = (
+            "LANDED-BOUND evidence/run-plans/NO-SUCH-PLAN.md(sha256="
+            + "0" * 64 + ";rest)")
+        self.assertFalse(registered_window_proven(
+            EXP41_BINDING_RELATIVE, self._text(binding)))
+
+    def test_malformed_status_refused(self):
+        for forged in (None, "", "LANDED-DRAFT x(sha256=" + "0" * 64 + ";)",
+                       "LANDED-BOUND /abs/path.md(sha256=" + "0" * 64 + ";)"):
+            binding = self._landed()
+            binding["run_plan_status"] = forged
+            self.assertFalse(registered_window_proven(
+                EXP41_BINDING_RELATIVE, self._text(binding)), repr(forged))
+
+    def test_non_dict_or_broken_json_refused(self):
+        self.assertFalse(registered_window_proven(
+            EXP41_BINDING_RELATIVE, "[1,2,3]"))
+        self.assertFalse(registered_window_proven(
+            EXP41_BINDING_RELATIVE, "{broken"))
+
+    def test_scan_exempts_only_the_registered_binding(self):
+        # whole-scan control: with the landed tree, the offender list is
+        # empty; injecting a true claim into ANY other tracked json shape
+        # must still be caught by the regex+exemption composition.
+        offenders = []
+        for relative in tracked_json_files():
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            if DEVICE_RUN_ALLOWED_TRUE.search(text):
+                if registered_window_proven(relative, text):
+                    continue
+                offenders.append(relative)
+        self.assertEqual(offenders, [])
+        forged = '{"device_run_allowed": true}'
+        self.assertTrue(DEVICE_RUN_ALLOWED_TRUE.search(forged))
+        self.assertFalse(registered_window_proven("ci/forged.json", forged))
 
 
 class D2D3RegistrationGateTest(unittest.TestCase):
