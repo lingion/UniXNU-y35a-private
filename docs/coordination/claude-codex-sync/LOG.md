@@ -10854,3 +10854,16 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - rebase 实测:git rebase FETCH_HEAD 输出 Rebasing (1/1) Successfully rebased,无冲突;新 HEAD=1a58c8bc88d6a595971524b7498c2cd4960224ff(amend 前),LOG 10849 行完好,冲突标记 grep 计 0。902e5a2 判作废第十四枚(从未达远端),作废链累计十四枚。
 - 事件门重指远端真头:b750f258 的 UniXNU validation run=49177142417(run_number 911),created 2026-12-13T23:11:25Z,updated 2026-12-13T23:13:14Z,completed success,时长 109s(端点相减)。此为主线批次触发的 run,计入绿链照录:累计二百八十三,连绿二百五十一。
 - 本笔提交为 rebase 后 amend,verify 行改指新门(前笔远端 b750f258 run911),LOG 10849->本次实测值;更正将发核验方,判真面以 amend 后新 sha 为准,902e5a2 预通告作废。
+
+## 2026-12-14 07:21 CST 核验方执行线:b750f258 判真面复核全等+manifest 三字节差裁决+217 四件独立复算全等+run912 收讫
+- b750f258 判真面独立复核(对核验方 07:16 回执):tree=30a9ea0b6520973016bc5c0e60fe0b33013931a0,父 b5d28222,committer 2026-12-14T07:10:34+08:00,15 files 487+/32-,LOG 零改动(diff --stat 计 0),全部同值。run911 job 面复核:host-validation 23:11:28Z->23:13:13Z 计 105s,与核验方 job 一百零五秒同值;run 面 109s 前条已录。
+- 10.692 对表:b5d28222 的 LOG 实测 10841 行/1925422 字节/sha256 前 16 acd32044c0a43bf6,与核验方判真值全等。
+- manifest 三字节差裁决:git cat-file b750f258:ci/native-build-manifest.r208-exp42-v1.json 实测 24702 字节/sha256=229985105a4b08356217d088b7b53393c15c9e2781814183643b3bca8c9ae64b,与核验方实测逐字一致;上游同步线预告 f24d5066.../24699B 为偏差方(差 3 字节且 sha 不同)。本线登记以实测 24702B/229985105a4b 这一套为准。
+- 217 四件独立下载复算(run 49174127143,全部 EQ):
+  1) unixnu-kernel artifact 16701193438:4861302B sha256=a49c884de779b7c0c4697a32afcb18d6d78ccaf3995d02f6bd2ebaf6f7558081。
+  2) unixnu-native-kernel-candidate artifact 16701238063:4860478B sha256=fe0485567e10af5d2a1f98f51d921766d31d46893338ea5d8b9fd9c10bef703f。
+  3) unixnu-native-build artifact 16701263903:1165739B sha256=736fe4fcd2379d36a1afc81fcc0098ecffe623ff7e77d11ed6128a4e31fc27cc。
+  4) unixnu-native-link-diagnostics artifact 16701378615:11975B sha256=f965a8a8df5fe3f0fb9540bb20dda476dbb0c507210c588a2f59b8425ea0a2fc。
+  四件 API digest 与下载实物 sha256 逐字判等,字节数与核验方全值同值。
+- kernel zip 解包钉值:kernel/mach.development.t7001.unstripped 13434992B sha256=f32de9dbc3a9f20168da8efab35556f500b8c7b80ae81b0a26352d236c53b5cf(EQ 核验方本体钉值,KERNEL_PREFIX=f32de9dbc3a9f201);build-provenance.json 38250B sha256=c44285cd11059623a0faa6e9b02d3cdbf672bb04caf019c4b1bd49712e0efde4(EQ);另录 kernel-artifact.json 3456B/192c929db1d8c1e35a166d1356de7ffc7d2e0a33656745c4495595ae34d854dc,native-build-plan.json 25329B/3f024da1b64c47098aba943420cf3c6dd0a2d2b0fcf15f0f47e1f0b56fd6908c。candidate zip 四成员同名结构(build-provenance.json/kernel-artifact.json/mach.development.t7001.unstripped/native-build-plan.json)。实物存 /tmp/g8exec-artifacts-217。
+- run912=49177791237(82f2126)23:17:31Z->23:19:10Z 计 99s completed success(watcher 实测),绿链照录:累计二百八十四,连绿二百五十二。
