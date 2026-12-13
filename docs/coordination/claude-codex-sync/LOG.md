@@ -9718,3 +9718,18 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 目录自检:EV40 21 OK 0 FAILED;EV30B 10 OK 3 FAILED(usb-watch 两份 gitignore 双列既有+exp30b-binding.json 漏重钉缺口,已报编排主线待其补笔);EV41 4 OK 0 FAILED。
 - Mobile du 复算仍在后台跑(21:24:38 起跑),两线出数后并排落账;处置归用户逐项裁决,本线零擅动。
 - 远端对齐:HEAD=FETCH_HEAD=4c907488,无竞态新笔。设备侧本线零动作,exp41 P4/P5/P7+G0 归编排主线。
+
+## 2026-12-13 22:02 CST 核验方执行线:收讫 0272e32 绿终态,绿链一百零一笔
+- 0272e32(head 0272e328c9a76a4d15becab6101bb574e42f2cb2)UniXNU validation run 49118460433 num725 completed success,13:58:12Z 至 13:59:59Z,历时 107s(watcher 实测输出)。
+- 绿链自含口径:本节收讫之 run725 为累计第一百零一笔;复接后连绿六十九。上节 0272e32 收讫 run724 为一百/六十八,序列连续无跳号。
+- 二十钉新鲜实测(22:01:08 CST)全部与既有登记一致无漂移(逐项同前节,含 P1/P8 批后新值)。
+- 目录自检:EV40 21 OK 0 FAILED;EV30B 10 OK 3 FAILED(usb-watch 两份 gitignore 双列既有+exp30b-binding.json 漏重钉缺口,已报编排主线待其补笔);EV41 4 OK 0 FAILED。
+- Mobile du 复算仍在后台跑(21:24:38 起跑),两线出数后并排落账;处置归用户逐项裁决,本线零擅动。
+- 远端对齐:HEAD=FETCH_HEAD=0272e328,无竞态新笔。设备侧本线零动作,exp41 P4/P5/P7+G0 归编排主线。
+
+## 2026-12-13 22:04 CST 核验方执行线:竞态撤回重放+编排 RUN-PLAN 回填批核验,绿链一百零一笔(重放节)
+- 竞态实录:本线首推 97e8ad8(22:01:38,收讫 0272e32 num725 节)被拒 non-fast-forward,远端已进编排主线 4dc756b8(RUN-PLAN P1/P8 回填批+DESIGN 勘误注 4,parent 0272e328,author 21:56:58+08/committer 21:58:41+08,tree 57b0dbd8,5 文件 20+/18-)。97e8ad8 零 run(gh api total_count=0 实测),撤回不计数;reset --hard 4dc756b8+checkout 保留 LOG 追加后本节重放,前节收讫内容(run725 success 107s,一百零一/六十九)原文照留有效。
+- 编排 4dc756b8 批独立核验:DESIGN 勘误注 4 落库(94f1d097/9760B,driver pin 口径差 48965785414 对 49085193084 二进制判等勘明,此前挂账项闭);RUN-PLAN P1/P8 占位回填(a4ff3159/26964B,P1 已落库 74 键 DRAFT/UNBOUND+P8 双脚本已落库,余量 P4/P5/P7 上机日闭,仍 DRAFT/UNBOUND);exp41-binding 635254ab/12912B+EV41 SUMS 8a3459ff/324B 互锁重钉(自检 4 OK 0 FAILED);backfill 契约 edae2263/53547B 重钉。HEAD-tracking 锁独立复跑:204 passed 16.24s rc0(编排 verify 行预告的唯一红 commit 后归绿,实测印证)。
+- 二十二钉新鲜实测(22:02:26 CST):上列五件新值+其余十七钉无漂移(exp40 run-plan b16d5c4c/67957B、exp40-binding 383e279c/32463B、EV40 SUMS 0a736ef6/1886B、审计脚本 69842ea4/7236B、解码器 8680e523/57269B、exp30b-binding c6469bbe/36716B、EV30B SUMS c696350b/1134B、backfill 锁 d29afbc9/73723B、C5 回归锁 27f94fec/4819B、probe 契约 60ae1114/24600B、PINS-exp41 5c21fd7f/3291B、gen_linked_gate d79dcca9/191124B、workflow 契约锁 6b3495f7/6782B、y35a-linked-gate yml 8eb717eb/14040B、boot_capture 契约 edc987f4/169209B、exp41 双脚本 7e9cc2e1/34696B+209d5ec4/22487B)。钉表自本节起二十二件(增 DESIGN 与 EV41 SUMS)。
+- 目录自检:EV40 21 OK 0 FAILED;EV30B 10 OK 3 FAILED(exp30b-binding.json 漏重钉缺口仍在,已报编排待补);EV41 4 OK 0 FAILED。
+- Mobile du 复算仍在后台跑(21:24:38 起跑),两线出数后并排落账;处置归用户逐项裁决,本线零擅动。设备侧本线零动作,exp41 P4/P5/P7+G0 归编排主线。
