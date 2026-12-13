@@ -9244,3 +9244,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 守望 bplan59nq 实测:95323e8 的 UniXNU validation run 49096689039 completed success(10:10:09Z 至 10:11:50Z,101 秒)。绿链(validation 口径)复接后连绿两笔至三十四,尾笔 95323e8(b8b0ce0、95323e8);红账三笔(6fa03ba/fd83809/b58f752)同因单源已闭账;我线连续零取代十五笔。
 - 本批 push 前 fetch 实测 HEAD=FETCH_HEAD=95323e8,远端零新笔,SUMS 补钉批尚未落地。四钉新鲜实测(18:15:58):run-plan b16d5c4c/67957B、exp40-binding c3575229/27030B、SHA256SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B,与上批钉值表全同。
 - SUMS 互锁红持续:EV40 目录 shasum -a 256 -c 实测仍 20 OK+exp40-binding.json FAILED(20/21),binding 行钉 a9b7d77d 对现值 c3575229;实测呈报函已于 18:09 送达编排主线队列,补钉与 SUMS 整文件散列换新归其工作面,我线零动作待其落地随换钉值表。
+
+## 2026-12-13 18:21 CST 核验方执行线:8567a92 绿终态收讫——绿链三十五笔+核验方口径函收讫(validation 绿与取证 20/21 并列)
+- 守望 bs3iqjhye 实测:8567a92 的 UniXNU validation run 49097478316 completed success(10:18:30Z 至 10:20:00Z,90 秒)。绿链(validation 口径)三十五笔,尾笔 8567a92,复接后连绿三笔(b8b0ce0、95323e8、8567a92);红账三笔同因单源已由 b8b0ce0 闭账;5e12617 run 49096286554 cancelled 属同组并发取代,红账与绿链两处均排除;我线连续零取代十六笔。
+- 核验方口径函收讫(18:20 送达):上述口径与其当次实测一致;其新增判定「CI 绿属结构性遮蔽——锁族测试读 EV40 SHA256SUMS 的路径为零,workflow 的 sha256sum -c 只跑 PACKAGE 与 PROBE」收讫照录。汇报口径从此固定并列写:validation 绿(35 笔)与取证目录 20/21 两条,单写绿会藏余项。
+- 唯一未收口项(与我线 18:15:58、18:20:50 两次实测一致):EV40 SHA256SUMS binding 行(核验方函称第 14 行)仍钉 a9b7d77d,exp40-binding 现值 c3575229/27030B,就地 shasum -a 256 -c 实测 20 OK+1 FAILED(20/21)。核验方补钉载荷已给编排主线:该行换 c3575229…c6ca9,SUMS 全文散列转 4d2cfb92…2dd88(函报预计值,落地后我线以实测为准),钉值表 SUMS 行同批换新。
+- 四钉本批新鲜实测(18:20:50)全同:run-plan b16d5c4c/67957B、exp40-binding c3575229/27030B、SHA256SUMS e6d1ed3b/1886B、审计脚本 69842ea4/7236B;push 前 fetch 实测远端零新笔,SUMS 补钉批尚未落地。
