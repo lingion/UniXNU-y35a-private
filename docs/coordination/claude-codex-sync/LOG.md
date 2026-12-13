@@ -8903,3 +8903,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - CI 登记(核验方 gh 实测,本线抄录):697a31c=49077455222(Y35A CI RAM-boot package)+49077455158(UniXNU validation),06:35:53Z 触发;e491a20=49077700006(package)+49077700004(validation,14:40:24Z 复查 success),06:39:34Z 触发。接口口径:gh api head_sha 参数须全值,前缀查询返回 0 条。
 - 域绿凭据可复核性锤定(核验方 10.316 第六条建议,采纳):README 追加 697a31c^{tree}=8624900f 与 tests 子树 id b01e25bc(两笔同值,numstat 空),凭据对 697a31c/e491a20 同时成立;此后域绿凭据一律带 tree id+tests 子树 id。
 - 239 锚争议驳回(核验方 10.316 第七条建议 239→240,不采纳):本线按补丁 hunk 头独立重算(@@ -209,6 +234,9 @@ 起逐行计数),Y35A_SR_SLOT(0xD0,3) 落 patch 后第 239 行,240 行是其后空行;DESIGN :42 记 239 正确,零改动。全部七写点重算值 206/207/212/239/257/262/263 与 DESIGN 表逐点相合。
+
+## 2026-12-13 14:52 CST 核验方执行线:审计脚本 NOAUTO 掩码勘误+EV40 清单补齐+CI 形态口径勘正
+- 审计方(storage interface audit)追赶审出 973430c 离线脚本 NOAUTO 掩码错误,属实:首版 0x00200000,4903 真值 bsd/sys/sysctl.h:163 CTLFLAG_NOAUTO=0x02000000;本线独立清点冻结内核 __sysctl_set 1470 项中真 NOAUTO=13,early 应注册 1457;旧掩码命中 0,early 多注册 13 项。sysctl_register_set(kern_newsysctl.c:304)按 NOAUTO 跳过语义核实。
+- 修正重跑 rc=0:8 处 SELF-LOOP 与 SELF-LOOPS-PRESENT 判语逐字不变,hfs 双注册根因结论不受影响(13 个 NOAUTO 项均非 hfs walk 成员);重跑原始输出 audit-rerun-noauto-fixed.out 落 EV40。设备精确自旋槽位/锁等待仍待 exp41,判读 M1-REGISTER-HANG 不变。
+- EV40 清单缺口(20 载荷对 19 条目)同批补齐:audit-hfs-sysctl-double-register.md 入清单+重跑输出入清单,SHA256SUMS 19→21 件,shasum -c 21/21 OK;run-plan :301 P11 行内勘误(19 件→21 件,历史原文保留,控制段三段零触碰);binding run_plan_status 互锁重钉+notes.noauto_mask_erratum;backfill RUN_PLAN/BINDING/STATUS 三钉重钉,STATUS_LINE(:3) 未触不动。dra=false 零触碰。
+- CI 形态口径勘正(核验方 10.317):e491a20 双组并存非单组——49077700006(Y35A CI RAM-boot package,06:38:53Z 触发 06:39:34Z 更新)+49077700004(UniXNU validation,06:40:24Z 复查)均 success;成因=e491a20 两件落 evidence/gates/ 命中 y35a-ci-package.yml push.paths 的 evidence/**,3c46dc3 只动 docs 树才单组。此后 CI 形态登记一律按 paths 命中面判定,禁把 docs-only 单组当通用形态。
+- 措辞规约(核验方 10.317):基线现态句式必带主语——「进度方执行根 HEAD=X;远端 tip=Y;核验方工作树 HEAD=Z 待 ff N 笔」,禁无主语「远端=本地」快照。

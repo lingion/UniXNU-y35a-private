@@ -30,8 +30,13 @@
    直接改指针。对已链入的 oid 再插入 = 指针手术制造自环/环:
    - q==oid 时 SLIST_INSERT_AFTER(oid,oid) → oid->next=oid 自环;
    - q!=oid 且 oid 已在链上 → 双前驱 rho 形,遍历可成环。
-5. 真实顺序模拟(审计脚本,按二进制实测 set 序与构造器序):early 阶段 1470
-   项全注册成功;walk 阶段(构造器逆序)8 个 hfs oid 全部被二次插入,每个都
+5. 真实顺序模拟(审计脚本,按二进制实测 set 序与构造器序):early 阶段 1457
+   项注册成功(勘误 2026-12-13 14:52 CST:首版脚本 NOAUTO 掩码误用 0x00200000,
+   4903 真值 bsd/sys/sysctl.h:163 CTLFLAG_NOAUTO=0x02000000;1470 项中 13 项
+   NOAUTO 应跳过,旧掩码命中 0 致 early 多注册 13 项;修正后重跑 rc=0,
+   8 处 SELF-LOOP 与 SELF-LOOPS-PRESENT 判语逐字不变,根因结论不受影响;
+   重跑原始输出 audit-rerun-noauto-fixed.out 随批落档。历史原文:early 阶段 1470
+   项全注册成功);walk 阶段(构造器逆序)8 个 hfs oid 全部被二次插入,每个都
    制造自环(脚本输出 SELF-LOOP created x8)。本次模拟的编号组合下 walk 自身
    未触环(扫描在触环前 break),但父列表已永久损坏:此后任何同父列表的
    OID_AUTO max-scan/插入扫描/遍历都会死循环。设备实测挂死在 walk 内
@@ -65,4 +70,5 @@ python3 scripts/y35a/audit_hfs_sysctl_double_register.py \
   --kernel /Volumes/Mobile/UniXNU-build/artifacts/48968635211/ramboot-unpacked/kernel.macho
 
 输出含 walk 顺序、early 计数、SELF-LOOP 清单;本次运行 rc=0,
-SELF-LOOPS-PRESENT(8 处),与设备 M1 判读一致。
+SELF-LOOPS-PRESENT(8 处),与设备 M1 判读一致(掩码勘误后 14:50 CST 重跑同判语,
+见 audit-rerun-noauto-fixed.out)。

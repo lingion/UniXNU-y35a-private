@@ -107,7 +107,10 @@ def main():
     for i, nm in enumerate(walk):
         print("  walk#%d %s" % (i + 1, nm))
 
-    NOAUTO = 0x00200000
+    # CTLFLAG_NOAUTO per pinned xnu-4903 bsd/sys/sysctl.h:163 = 0x02000000.
+    # Erratum 2026-12-13: first version used 0x00200000 (hit 0 of 1470),
+    # so early phase over-registered the 13 NOAUTO oids; fixed below.
+    NOAUTO = 0x02000000
     head, nxt = {}, {}
     selfloops = []
     hang = None

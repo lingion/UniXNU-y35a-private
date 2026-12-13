@@ -1,0 +1,28 @@
+__sysctl_set entries: 1470 (hfs-related: 9)
+hfs_sysctl_register walk order (reverse ctor order):
+  walk#1 _sysctl__vfs_generic_always_do_fullfsync
+  walk#2 _sysctl__vfs_generic_hfs_jnl_trim_flush
+  walk#3 _sysctl__vfs_generic_hfs_jnl_kdebug_trim
+  walk#4 _sysctl__vfs_generic_hfs_jnl_kdebug
+  walk#5 _sysctl__vfs_generic_hfs_jnl
+  walk#6 _sysctl__vfs_generic_hfs_kdebug_allocation
+  walk#7 _sysctl__vfs_generic_hfs_kdebug
+  walk#8 _sysctl__vfs_generic_hfs
+early phase: 1470 oids registered
+SELF-LOOP created: walk _sysctl__vfs_generic_always_do_fullfsync #1 (SLIST_INSERT_AFTER q==oid)
+walk#1 _sysctl__vfs_generic_always_do_fullfsync num=109 ok
+SELF-LOOP created: walk _sysctl__vfs_generic_hfs_jnl_trim_flush #2 (SLIST_INSERT_AFTER q==oid)
+walk#2 _sysctl__vfs_generic_hfs_jnl_trim_flush num=102 ok
+SELF-LOOP created: walk _sysctl__vfs_generic_hfs_jnl_kdebug_trim #3 (SLIST_INSERT_AFTER q==oid)
+walk#3 _sysctl__vfs_generic_hfs_jnl_kdebug_trim num=101 ok
+SELF-LOOP created: walk _sysctl__vfs_generic_hfs_jnl_kdebug #4 (SLIST_INSERT_AFTER q==oid)
+walk#4 _sysctl__vfs_generic_hfs_jnl_kdebug num=101 ok
+SELF-LOOP created: walk _sysctl__vfs_generic_hfs_jnl #5 (SLIST_INSERT_AFTER q==oid)
+walk#5 _sysctl__vfs_generic_hfs_jnl num=102 ok
+SELF-LOOP created: walk _sysctl__vfs_generic_hfs_kdebug_allocation #6 (SLIST_INSERT_AFTER q==oid)
+walk#6 _sysctl__vfs_generic_hfs_kdebug_allocation num=101 ok
+SELF-LOOP created: walk _sysctl__vfs_generic_hfs_kdebug #7 (SLIST_INSERT_AFTER q==oid)
+walk#7 _sysctl__vfs_generic_hfs_kdebug num=101 ok
+SELF-LOOP created: walk _sysctl__vfs_generic_hfs #8 (SLIST_INSERT_AFTER q==oid)
+walk#8 _sysctl__vfs_generic_hfs num=108 ok
+SELF-LOOPS-PRESENT but no scan hit them before walk end
