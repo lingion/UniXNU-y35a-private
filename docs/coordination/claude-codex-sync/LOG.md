@@ -9949,3 +9949,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 审计线七笔终裁(4f5f80f5..ecaeecbc)独立核验全过:报告 report-snapshot-20261213-2357-seven.md 1043990B/5627 splitlines/sha256 332ff641724fa07077e21ed7807ae358897a33f71ae3e445e2c381aa6b72ec92,旧 2338-eight 1037389B 前缀判等+尾段 6601B;frozen-20261213-2358-seven 本机与 Mobile 清单相等 18 件,跨卷逐件字节判等 18/18;两侧 HASH_MANIFEST.txt 均 1738B/sha256 676a98b0fc3321abc08bee8d620ca9fc9d2cd37ba07ca226865af50ef022e513,三字段自检各 17 OK 0 FAIL。初审与对抗零新增发现、9F-001 由 76210a3e 闭合、EV30B 双 USB 日志缺件由 ba29398a 闭合、七 validation 全 success、package 49126360506 整体 success 仅 validate job 成功其余八 job skipped,均照录。
 - 编排通报照录:9D 勘误+9E-006/007+条件三四域整改批预备档已落 scratch 送 58622 裁决,落库在 G6 CI 收讫后按裁决顺序。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-14 00:01 CST 核验方执行线:收讫 97b774f 绿终态,绿链一百三十八笔
+- 收讫 97b774f40d17eb29422accb71b27ade6f1f3d944 的 UniXNU validation run 49131020129 num763 completed success,created_at 2026-12-13T15:58:19Z,updated_at 2026-12-13T15:59:57Z,历时 98 秒(守望 brqv0lll3 实测,与上批事件门同 run 双路一致)。本线自含计数:累计一百三十八笔,复接后连绿一百零六笔,号序按实跑成功连续。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
