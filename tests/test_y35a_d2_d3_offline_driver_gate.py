@@ -31,7 +31,9 @@ from pathlib import Path
 import json
 import re
 import subprocess
+import tempfile
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -318,10 +320,58 @@ def registered_window_proven(relative: str, text: str) -> bool:
     if hashlib.sha256(plan_bytes).hexdigest() != plan_sha:
         return False
     plan_text = plan_bytes.decode("utf-8")
-    if "G8-REGISTERED" not in plan_text:
+    # EXP41-GATE-001 (58622 signoff 2d92f10f): prove the ACTIVE state, not
+    # full-text token presence. The active segment is the first 「状态:」
+    # line cut at the first 「历史原文:」 marker; historical prose after
+    # that marker never proves anything.
+    active = None
+    for line in plan_text.split("\n"):
+        if line.startswith("状态:"):
+            active = line.split("历史原文:", 1)[0]
+            break
+    if active is None:
         return False
+    if "BOUND/G8-REGISTERED" not in active:
+        return False
+    if any(word in active for word in ("REVOKED", "PENDING", "DRAFT")):
+        return False
+    # The G0 checklist tokens stay a structural requirement on the plan
+    # (pre-registered checklist section, not a PASS record).
     for token in REGISTERED_BINDINGS[relative]:
         if token not in plan_text:
+            return False
+    consumed = binding.get("boot_consumed")
+    notes = binding.get("notes")
+    postboot_note = notes.get("postboot_writeback") if isinstance(notes, dict) else None
+    if binding.get("device_run_allowed") is True:
+        # dra=true is exempt ONLY in the registered-two-write/pre-boot
+        # window: no POSTBOOT in the active segment, boot unconsumed,
+        # no postboot writeback note. G0 activity itself is proven at
+        # the device entry (fresh checklist + atomic lock), not here.
+        if "POSTBOOT" in active:
+            return False
+        if consumed:
+            return False
+        if isinstance(postboot_note, str) and postboot_note.strip():
+            return False
+        return True
+    # Window closed (dra=false writeback landed). CI offline cannot
+    # physically inspect .device.lock; the contract declaration is the
+    # landed lock ledger: it must exist, and when boot_consumed carries
+    # lock_started the generation must equal the ledger's started value.
+    lock_path = ROOT / Path(relative).parent / "device-lock.txt"
+    try:
+        lock_text = lock_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    if isinstance(consumed, dict):
+        started = re.search(r"^started=(\S+)$", lock_text, re.M)
+        if started is None or consumed.get("lock_started") != started.group(1):
+            return False
+    else:
+        # exp40 historical key shape: no boot_consumed key; the postboot
+        # writeback note plus the landed lock ledger is the declaration.
+        if not isinstance(postboot_note, str) or not postboot_note.strip():
             return False
     return True
 
@@ -449,6 +499,127 @@ class D2D3RegisteredWindowTest(unittest.TestCase):
         forged = '{"device_run_allowed": true}'
         self.assertTrue(DEVICE_RUN_ALLOWED_TRUE.search(forged))
         self.assertFalse(registered_window_proven("ci/forged.json", forged))
+
+
+class D2D3RegisteredWindowActiveStateTest(unittest.TestCase):
+    """EXP41-GATE-001 (58622 signoff 2d92f10f, P1): the exemption must
+    prove the ACTIVE registration state, not full-text token presence.
+
+    The landed run-plans keep historical status prose after the first
+    「历史原文:」 marker; a token-only scan accepts a REVOKED/PENDING or
+    pre-upgrade active line as long as the historical tail still carries
+    G8-REGISTERED and the G0 checklist tokens. These controls forge the
+    run-plan in a temporary tree (landed bytes untouched) and require:
+
+    - active status segment (first 「状态:」 line, cut at the first
+      「历史原文:」) carries BOUND/G8-REGISTERED and no REVOKED/PENDING/DRAFT;
+    - dra=true is exempt only in the registered-two-write/pre-boot window
+      (active segment without POSTBOOT, boot_consumed unconsumed, no
+      postboot writeback note);
+    - a consumed boot proves the lock contract by declaration: CI offline
+      cannot physically inspect .device.lock, so boot_consumed.lock_started
+      must equal the landed device-lock.txt started value (generation
+      equality); a missing lock ledger or a mismatched generation refuses.
+    """
+
+    REL = EXP41_BINDING_RELATIVE
+    PLAN_REL = "evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md"
+
+    def _binding(self):
+        return json.loads((ROOT / self.REL).read_text(encoding="utf-8"))
+
+    def _plan(self, active, historical=""):
+        checklist = "G0 检查单:\n" + "\n".join(
+            "- G0-%s item" % c for c in "abcdef")
+        return "# control plan\n\n%s\n\n%s\n\n%s\n" % (
+            active, historical, checklist)
+
+    def _prove(self, tmp, plan_text, binding, copy_lock=True,
+               lock_started=None):
+        plan = Path(tmp) / self.PLAN_REL
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        plan.write_text(plan_text, encoding="utf-8")
+        if copy_lock:
+            lock_dir = Path(tmp) / Path(self.REL).parent
+            lock_dir.mkdir(parents=True, exist_ok=True)
+            src = (ROOT / Path(self.REL).parent / "device-lock.txt")
+            text = src.read_text(encoding="utf-8")
+            if lock_started is not None:
+                text = re.sub(r"^started=.*$", "started=" + lock_started,
+                              text, count=1, flags=re.M)
+            (lock_dir / "device-lock.txt").write_text(text, encoding="utf-8")
+        import hashlib
+        sha = hashlib.sha256(plan.read_bytes()).hexdigest()
+        binding["run_plan"] = self.PLAN_REL
+        binding["run_plan_status"] = (
+            "LANDED-BOUND %s(sha256=%s;forged-control)" % (self.PLAN_REL, sha))
+        with mock.patch(__name__ + ".ROOT", Path(tmp)):
+            return registered_window_proven(
+                self.REL, json.dumps(binding, ensure_ascii=False))
+
+    def test_revoked_active_status_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = self._plan(
+                "状态:BOUND/G8-REGISTERED+REVOKED(授权已撤销)",
+                "历史原文:状态:BOUND/G8-REGISTERED(G8 注册批)")
+            self.assertFalse(self._prove(tmp, plan, self._binding()))
+
+    def test_pending_active_status_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = self._plan(
+                "状态:BOUND/G8-REGISTERED+PENDING(占位区未填)",
+                "历史原文:状态:BOUND/G8-REGISTERED(G8 注册批)")
+            self.assertFalse(self._prove(tmp, plan, self._binding()))
+
+    def test_historical_token_only_refused(self):
+        # the exact landed defect shape: active line is a pre-upgrade
+        # state, every token lives only in the historical tail.
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = self._plan(
+                "状态:BOUND(升级前旧态)",
+                "历史原文:状态:BOUND/G8-REGISTERED(G8 注册批)"
+                "历史原文:状态:DRAFT/UNBOUND(离线备产)")
+            self.assertFalse(self._prove(tmp, plan, self._binding()))
+
+    def test_lock_ledger_missing_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = (ROOT / self.PLAN_REL).read_text(encoding="utf-8")
+            self.assertFalse(self._prove(tmp, plan, self._binding(),
+                                         copy_lock=False))
+
+    def test_lock_generation_mismatch_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = (ROOT / self.PLAN_REL).read_text(encoding="utf-8")
+            self.assertFalse(self._prove(
+                tmp, plan, self._binding(),
+                lock_started="1999-01-01T00:00:00Z"))
+
+    def test_window_open_two_write_preboot_proven(self):
+        # positive control: registered two-write window, boot not yet
+        # consumed — dra=true is legitimate here.
+        binding = self._binding()
+        binding["device_run_allowed"] = True
+        binding["boot_consumed"] = None
+        binding["notes"].pop("postboot_writeback", None)
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = self._plan(
+                "状态:BOUND/G8-REGISTERED(注册两写后 boot 前,G0 fresh 待执行)")
+            self.assertTrue(self._prove(tmp, plan, binding))
+
+    def test_dra_true_after_postboot_refused(self):
+        binding = self._binding()
+        binding["device_run_allowed"] = True
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = (ROOT / self.PLAN_REL).read_text(encoding="utf-8")
+            self.assertFalse(self._prove(tmp, plan, binding))
+
+    def test_dra_true_with_consumed_boot_refused(self):
+        binding = self._binding()
+        binding["device_run_allowed"] = True
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = self._plan(
+                "状态:BOUND/G8-REGISTERED(注册两写后 boot 前)")
+            self.assertFalse(self._prove(tmp, plan, binding))
 
 
 class D2D3RegistrationGateTest(unittest.TestCase):
