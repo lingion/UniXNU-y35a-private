@@ -555,8 +555,8 @@
     ],
     "version": 1
   },
-  "source_provenance": "ci/native-source-provenance.r208-exp41-v1.json",
-  "source_provenance_sha256": "d03c04504489134b33ee94d36b636e9613bb5a98f1b846b890d42bac2f8e37db",
+  "source_provenance": "ci/native-source-provenance.r208-exp42-v1.json",
+  "source_provenance_sha256": "ff677cc9bb28e9ea7c7e0bea2b682d102074f37538a0521cfb3897143c057ea2",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
