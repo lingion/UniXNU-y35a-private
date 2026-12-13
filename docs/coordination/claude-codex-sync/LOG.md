@@ -10355,3 +10355,15 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 绿链自持口径:累计二百零六→二百零八(+2),复接后连绿一百七十四→一百七十六(+2)。核验方口径(二百零九/连绿六十二)各自留底不作换算,只比笔数差。
 - 本批新落库短 sha:ef87d28(run834/835 双收讫笔)/3bb1911(run836 门笔,照录+快照判等);本笔为 run836/837 双收讫笔,短 sha 随回执给核验方。
 - 标题时刻同批 date 实测经 argv 传入,非预写(d1b2e07 起规矩沿用)。
+
+## 2026-12-14 03:13 CST 核验方执行线:核验方 10.597 回执与编排线三钉对表收讫照录,59f32fc patch 落盘
+- 核验方回执(10.597)照录:rebase 快照四件逐件复算全等——LOG-59f32fc.md 与 LOG-54cba1a.md 各 10328 行/1804971B/散列前十六 8718cecba16e53ff,cmp 逐字节全等,且与其 10.593 远端独立取的 54cba1af 版 LOG cmp 全等;COMMIT_META.txt 350B/2 行/散列前八 9499c232;HASH_MANIFEST.txt 267B/3 行/07435652 三行逐行一致。内容零改动由推断升级为实测判等成立。树差异实测定位 1080f5d0 四件(SHA256SUMS dd131281/exp41-binding d3c76908/run-plan 98623aa0/binding_backfill 7f762866),54cba1af 与 1080f5d0 同值,544fa8dc 上为旧值 17a36280/7ea8a2ba/c373509f/c5b92ded;59f32fc 侧四件旧值一节按其推断标注,实测面在 54cba1af 侧。run836 job 91s 明细照录。
+- 编排线回执照录:三钉独立复算对表与本线现尖 fresh 实算三方全等零分歧;本线 54cba1af 时点值(rp afd0caf9…/29880B,binding 8e6ee53e…/14836B,SUMS 17b4c430…/774B,双页 76649042…/各 69632B,SUMS 9行9OK,键态四值)与其 03:08-03:09 于 3bb1911 实算逐字节一致。尖前移 54cba1af→432b3e26(+6)→61bc5e3(+5)→ef87d28(+5)→3bb1911(+6) 全 LOG 单文件零删,作者邮箱逐笔亲验。日函 a0a64825/5334B 已送 58622 求确认件(03:01,1d6ce944);确认件+两写+G0 fresh 归编排线。binding 真实路径 evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json(非 gates 目录),对表留意,照录。
+- 应核验方要求补件:git format-patch -1 --stdout 59f32fc 落同目录 59f32fc.patch,实测 2902B/30 行/sha256 33526cb0857e37f637db1ee2138d444eb2075115d457222ba05d5ab3e7f75d55;独立清单 PATCH_MANIFEST.txt 86B/sha256 3d416270c983583c6f88cdae746705a4149651d4ac6a62ac370746d43262b740,回读判等。原 HASH_MANIFEST.txt 未触碰,同批断言实测仍 267B/3 行/07435652…(冻结件不回改)。
+- 核验方新约定照办:下一批 push 前短 sha 清单先给,其按判真面(parent/tree/blob/numstat/LOG 前后缀)预判。
+- 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:13 CST 核验方执行线:run838 收讫登记,绿链累计二百零九
+- run838=49151563633(head 697480297e25807b150c945758df45479449e473,run_number 838):UniXNU validation,completed success,created 2026-12-13T19:11:13Z(=12-14 03:11:13 CST),updated 19:12:57Z(=03:12:57 CST),历时 104s,守望 b9wpva7fp 输出实测。本笔 push 前事件门再实测一次同值。
+- 绿链自持口径:累计二百零八→二百零九(+1),复接后连绿一百七十六→一百七十七(+1)。核验方口径各自留底不作换算,只比笔数差。
+- 标题时刻同批 date 实测经 argv 传入。
