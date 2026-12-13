@@ -1,9 +1,68 @@
 # UniXNU 实时目标
 
-更新时间：2026-12-13T10:40:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
+更新时间：2026-12-13T11:08:00+08:00。唯一目标仍是让 iOS 12.4.1 在 vivo
 Y35A 真机启动并可交互。D1、D2、D3 均 NOT_MET。
 
-## 当前阶段：G6 恰四叶键 BOUND 翻转批已落库（0baf10b）CI 绿，四方落库后复核在途（2026-12-13 10:40）
+## 当前阶段：P8 行号锚勘误批已落库（e2272e6）CI 双绿，四方复核对新终值在途（2026-12-13 11:08）
+
+G6 翻转批 0baf10b（10:19 CST，validation 49056360098+package
+49056360133 双绿）已由编排三预告核验 PASS 收讫（10:41 函，身份/
+四叶键/八处行面/互锁红绿/双锚全判等）。其后 P8 行号锚勘误确证
+（审计 10:43 发现+编排实物确证+主线独立复核 CONFIRMED，三方一致，
+双方独立发现等级并列照 notes.bound 先例）：run-plan :299 行内四组
+行号 :242/:243/:231-233/:234-236 系母本 dfa26cab 坐标误冠派生
+cb02a71f 名下，派生头恰 3 行注释致 +3 偏移，派生真值 :245/:246/
+:234-236/:237-239；缺陷限 :299 行内字面量，双锚/脚本本体/语义面零
+影响。处置=显式后继勘误对象 e2272e6（parent 574c84f 五状态件同步
+批，validation 49057907328 success），不倒改 0baf10b 历史字节：
+run-plan 恰 [299] 一行（程序断言）+binding 恰一叶 /run_plan_status
+（leafdiff 程序断言，bound/blockers/dra/auth 零触碰）+backfill 三处
+常数重钉；g1 绿 577P+1S+32sub rc0（126.71s），g2 回滚红 2F575P+1S
+rc1 两红全症状句（status 整串钉+整文件 sha 钉）零 DID NOT RAISE，
+恢复三 sha 判等后 g1 fresh 复绿（142.79s）；当日双锚 fresh 63/63
+rc0+负控恰 1 FAIL（entry script exp40_boot.py，新态合成夹具
+23719f21），双输出 sha 1ca28458/b8f96f01 与翻转批归档逐字节判等
+（确定性输出）；归档 round-exp40-p8-erratum-20261213-1052 SUMS
+11/11 OK（172acf01），restore 三件判等 a7055fc3/2e550a88/4103bc89；
+编排在途预核收讫（10:56 函，其沙盒同型手术 1075 行判等差恰三行 sha
+字面量，其档 SUMS 9/9）。e2272e6 validation 49059436436+package
+49059436443 双 success（watch btiuuj2ss rc0+gh 实查 headSha 判等），
+LOG 收口 d6d9709。HEAD=origin PUSH_EQUAL。
+
+当前冻结三元组（勘误批后）：run-plan f7db7b8e…/58952 B/305 行；
+binding a3044ab1…/19264 B；backfill 0c714d85…/57370 B/38 用例；段3
+(266-288) sha 9309b3e2…/8194 B。boot_capture 144ae9ed/normalize
+8cffbfa1/disasm_pins 110f96ba 零触碰。bound=true/
+bound_blockers=[]；device_run_allowed=false/authorization=null，
+入口 verify_bound 按设计 REFUSE，G8 注册批前零设备操作。notes.bound
+落库版 1171 字符零触碰（长度口径备案见 LOG 10:40 节：1171 真实坐标/
+826 演练占位/747 修正前，三版均含 bound stays true 修正句与 30B
+:117 不继承登记）。
+
+四方复核（勘误落库函 11:02-11:03 齐发，均对新终值）：编排终验
+（gh blob 三元组+[299] 行面+一叶+红绿+双锚，随到随跑）+17415 当轮
+冻结复核（七项判据）+58622 67.140 清单全集另签（两对象分栏：
+0baf10b 四叶键八处行面+e2272e6 一叶[299] 行面，请回登记号）+审计
+助手当场复算（四锚点；其 7cd5ad9 基线标识真树不可解析，内容身份以
+1d37f6c9/141b0315 锚定，确认函仍待回）。任一新缺陷/越界/互锁失配
+即走预注册 ADJUDICATION 回退路径，历史只追加。G0-a..d 物料门禁
+主线 fresh 复核 13/13 MATCH 已在账（落库前按检查单逐项重核）。
+下一步：四方复核收讫→G8 编排另行确认授权+授权函正式出具（草案
+已备，九项实测占位禁预填+两层凭据+同笔三写授权+30B 残锁 KEEP
+裁决附录；手术常数以勘误后新态重算，演练 OLD_B=0afa9692 已过时）
+→G8 注册批同笔三写（dra=true/authorization 非 null/入口
+verify_bound 增 authorization 检查 AUTH_GATE_HUNK+受影响契约引脚
+同笔重钉）→P3/P4 入口 sha 回填→58622 条款③其核→G9 恰一次 boot
+（RAM-only 全门禁+G0）→立即回写 dra=false（bound 保持 true，
+authorization 记录保留）→G10 解码判读（--expect-kernel-prefix
+6e4dc340cd2e8f48，基线 exp-31 526471c4/69632 B，含 C9 IGROUPR
+RAZ/WI 判别）。G10 后第二加固批（68e9f52 归属已裁入内+gate 四修+
+第 9 :3082 注释 328→339+p3 头 :7 措辞精化）与 P11 实跑回填、P12
+改写待办。双锁 absent（30B 残锁 device-lock.txt.lock 未跟踪 30B
+KEEP 不入，归 G0 前锁协议批，正式裁决随 G8 落 LOG）。零设备动作
+维持。
+
+## 历史阶段：G6 恰四叶键 BOUND 翻转批已落库（0baf10b）CI 绿，四方落库后复核在途（2026-12-13 10:40）
 
 GREEN 三信号收讫（清单 Q 节）：17415 正式条件式 READY 函 23f259c1/
 3643 B/31 行（四条件在函面，编排独立核验 11/11 PASS）+编排时序裁决
@@ -20,38 +79,9 @@ DID NOT RAISE（五钉+三条件锁腿合法扩散），恢复判等后 fresh �
 按检查名全 MATCH；归档 round-exp40-g6-flip-landing-20261213-1020
 SUMS 12/12 OK（673a800f），restore 三件对翻转前身份逐字节判等。
 validation 49056360098 success（watch bym2f8zct rc0+gh 实查 headSha
-判等）。HEAD=origin PUSH_EQUAL。
-
-新冻结三元组（翻转批后）：run-plan a7055fc3…/58558 B/305 行；
-binding 2e550a88…/19264 B；backfill 4103bc89…/57370 B/38 用例；段3
-(266-288) sha 9309b3e2…/8194 B。boot_capture 144ae9ed/normalize
-8cffbfa1/disasm_pins 110f96ba 本批零触碰。bound=true/
-bound_blockers=[]；device_run_allowed=false/authorization=null，
-入口 verify_bound 按设计 REFUSE，G8 注册批前零设备操作。notes.bound
-长度口径备案（LOG 10:40 节）：落库 1171 字符（真实坐标）、演练修正版
-826（占位）、修正前 747；三版均含 bound stays true 修正句与 30B :117
-不继承登记，长度差系坐标替换非语义键变化。
-
-四方落库后复核：编排三预告核验 PASS 已收讫（10:41 函，身份/四叶键/
-八处行面/互锁红绿/双锚全判等，FAILED 集 diff 为空，双锚输出 cmp 逐
-字节判等，package 49056360133 success 双 workflow 齐绿，LOG 10:40
-节）；余三方在途：17415 当轮冻结复核（其函七项判据，主线预核全过）
-+58622 67.140 清单全集另签+审计助手当场复算（四锚点已发包；其
-7cd5ad9 基线标识真树不可解析，内容身份以 1d37f6c9/141b0315 锚定，
-确认函已请）。任一新缺陷/越界/互锁失配即走预注册 ADJUDICATION
-回退路径，历史只追加。下一步：余三方复核收讫→G8 G0-a..d 物料门禁收口+
-编排另行确认授权+授权函正式出具（草案已备，九项实测占位禁预填+两层
-凭据+同笔三写授权+30B 残锁 KEEP 裁决附录）→G8 注册批同笔三写
-（dra=true/authorization 非 null/入口 verify_bound 增 authorization
-检查 AUTH_GATE_HUNK+受影响契约引脚同笔重钉）→P3/P4 入口 sha 回填→
-58622 条款③其核→G9 恰一次 boot（RAM-only 全门禁+G0）→立即回写
-dra=false（bound 保持 true，authorization 记录保留）→G10 解码判读
-（--expect-kernel-prefix 6e4dc340cd2e8f48，基线 exp-31 526471c4/
-69632 B，含 C9 IGROUPR RAZ/WI 判别）。G10 后第二加固批（68e9f52 归属
-已裁入内+gate 四修+第 9 :3082 注释 328→339+p3 头 :7 措辞精化）与
-P11 实跑回填、P12 改写待办。双锁 absent（30B 残锁 device-lock.txt.lock
-未跟踪 30B KEEP 不入，归 G0 前锁协议批，正式裁决随 G8 落 LOG）。
-零设备动作维持。
+判等）。彼时三元组 run-plan a7055fc3…/58558 B、binding 2e550a88…、
+backfill 4103bc89…（已由 P8 勘误批 e2272e6 显式后继更新，见当前
+阶段）。四方复核当时余 17415/58622/审计助手在途，编排 PASS 收讫。
 
 ## 历史阶段：批 B+A2 三域+两前提修+G8 措辞批全落库全 CI 绿，余三方 READY 单 blocker（2026-12-13 08:04）
 
