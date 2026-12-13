@@ -9313,3 +9313,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-13 18:50 CST 核验方执行线:5e5ad86 绿终态收讫——绿链四十六笔(互锁余额零项 EV40 21/21)
 - 守望 buefhr1o9 实测:5e5ad86 的 UniXNU validation run 49100232308 completed success(10:48:26Z 至 10:49:59Z,93 秒)。绿链(validation 口径)四十六笔,尾笔 5e5ad86——互锁余额零项、EV40 目录 21 行全过(18:50:37 shasum -c 新鲜实测 21 OK)。复接后连绿十四笔;红账三笔闭账不变;我线连续零取代二十五笔。
 - 四钉本批新鲜实测(18:50:37)全同现行表:run-plan b16d5c4c/67957B、exp40-binding c3575229/27030B、SHA256SUMS 4d2cfb92/1886B、审计脚本 69842ea4/7236B;push 前 fetch 实测远端零新笔,exp41 四段链实质批与 C5=3 新 P1 裁定仍待编排主线。
+
+## 2026-12-13 18:54 CST 核验方执行线:d07877f 绿终态收讫——绿链四十七笔(互锁余额零项 EV40 21/21)
+- 守望 b515t2ps6 实测:d07877f 的 UniXNU validation run 49100505514 completed success(10:51:25Z 至 10:52:45Z,80 秒)。绿链(validation 口径)四十七笔,尾笔 d07877f——互锁余额零项、EV40 目录 21 行全过(18:53:39 shasum -c 新鲜实测 21 OK)。复接后连绿十五笔;红账三笔闭账不变;我线连续零取代二十六笔。
+- 四钉本批新鲜实测(18:53:39)全同现行表:run-plan b16d5c4c/67957B、exp40-binding c3575229/27030B、SHA256SUMS 4d2cfb92/1886B、审计脚本 69842ea4/7236B;push 前 fetch 实测远端零新笔,exp41 四段链实质批与 C5=3 新 P1 裁定仍待编排主线。
