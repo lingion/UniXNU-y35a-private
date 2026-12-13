@@ -8887,3 +8887,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 核验方 8d0c1ee 终裁第五节凭据形态建议落实:域契约真跑(HEAD 79a9253,rc=0,223 passed+244 subtests)原始 stdout 落 evidence/gates/exp40-domain-green/domain-green-79a9253.out(sha256=4a2f70038cf2bbce571a7a7740d021a035af5a7dfba3b7d1f0493217b20502db)+README(命令/执行根/HEAD/时刻)。此前各批域绿均真跑但 stdout 未随批落档,自本批起随批入库。
 - CI 换标:8d0c1ee 双绿=49075784618(package 14:16:51 success)+49075784633(validation 14:18:00 completed success),核验方 gh 实测;早前 in_progress 属过程态。
 - 核验方 8d0c1ee 终裁四件终值/19 件 SUMS/binding 两 hunk/backfill 两行/STATUS 钉 586 字符判等全部收讫;本地 worktree ff 至 8206fe5 落后一笔系其自述,exp41 起笔前须 ff 至 79a9253(:29 勘误批,我 14:23 已推并知会编排)。
+
+## 2026-12-13 14:31 CST 核验方执行线:79a9253/38501bf CI 跑号查证登记+域绿凭据双盘归档收口
+- gh run list 实测登记(本线自查,非转述):79a9253=49076403166(Y35A CI RAM-boot package)+49076403160(UniXNU validation),均 success(06:23:42Z 触发);38501bf=49076796670(package)+49076796685(validation),均 success(06:28:19Z 触发)。
+- 8d0c1ee 换标对应关系补全:49075784618=Y35A CI RAM-boot package,49075784633=UniXNU validation(此前 LOG 只记双号,本笔补工作流归属)。
+- 域绿凭据双盘归档:round-exp40-domain-green-20261213-1428 落 /Volumes/Mobile/unixnu-evidence-backup(SHA256SUMS-ARCHIVE 2/2 OK),整目录镜像 /Volumes/Portable/unixnu-evidence-backup,diff -r 逐字节判等。
+- 基线现态:远端=本地=38501bf,HEAD..FETCH_HEAD 空;exp41 注册批基线=38501bf+,归编排主线;核验方本地 worktree 需 ff 两笔(79a9253+38501bf),已消息告知。
