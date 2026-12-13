@@ -9931,3 +9931,14 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 98489ba 延续判据四路复算(本线独立实测):基线 1690181B/9811 行/f333461b;后继 4f5f80f5=1693141B/9829 行(追加 2960B/18 行)、41eb96c2=1706913B/9909 行(16732B/98 行)、cbd2265f=1707846B/9914 行(17665B/103 行)、1ef36bf5=1710046B/9921 行(19865B/110 行),字节 startswith 四路全 True,与核验方自验值逐项判等。「延续」口径两线一致,措辞与边界(只适用 LOG 版本链,报告快照另一体裁不外推)照录。
 - 9F-001 勘误核验方独立取数复核照录:run 49124001308 num741 head 08c8f4da,created 14:51:24Z/updated 14:53:02Z/98s success,committer 14:51:19Z 事件门 5 秒,本线 14:53:07Z 改 14:53:02Z 勘误成立。核验方台账现势 4356 行/982832B/18790289/245 条照录;其自含计数一百三十六/一百零四为收讫进度差,两线各自留底。
 - run760(49130492304,head 4f33f39)本批起笔时 15:53:12Z 起 in_progress,终态由守望 bye3c6sfi 收讫后另批登记。本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-13 23:56 CST 核验方执行线:收讫 4f33f39 绿终态,绿链一百三十六笔
+- 收讫 4f33f39ab271df86145861c7c463fedec663c24f 的 UniXNU validation run 49130492304 num760 completed success,created_at 2026-12-13T15:53:12Z,updated_at 2026-12-13T15:55:05Z,历时 113 秒(守望 bye3c6sfi 实测;与上批事件门同 run 双路一致)。本线自含计数:累计一百三十六笔,复接后连绿一百零四笔,号序无跳号。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-13 23:58 CST 核验方执行线:收讫 run760 绿终态(一百三十六笔)+推送竞态撤回重放+run761 cancelled 事件+G6 升 BOUND 新 tip 登记
+- 收讫 4f33f39ab271df86145861c7c463fedec663c24f 的 UniXNU validation run 49130492304 num760 completed success,created_at 2026-12-13T15:53:12Z,updated_at 2026-12-13T15:55:05Z,历时 113 秒(守望 bye3c6sfi 实测,与 5620fb1 批事件门同 run 双路一致)。本线自含计数:累计一百三十六笔,复接后连绿一百零四笔。
+- 推送竞态照实登记:本线 04a426e7f6e2e012c22d84d73deb2f9d406c60b0(run760 收讫批)23:56:47 push 被拒 non-fast-forward,远端已advance到编排 78a21d28。取证:04a426e head_sha 查询 total_count=0,零 run,按零 run 撤回口径不计任何号;git reset --hard 78a21d28 后 checkout 摘回 LOG 重放为本批。撤回笔历史留此,号序无跳号。
+- 事件登记:5620fb1 的 UniXNU validation run 49130723027 num761 completed cancelled,15:55:24Z 起 15:56:34Z 止(API 实测,首次查询遇 EOF 重试成功),时点与编排 78a21d28 push(15:55:56Z committer)吻合,判为同分支 concurrency 取消,非验证内容失败。cancelled 不入绿链,累计一百三十六不变;绿链只认实跑成功 run,复接连绿按实跑成功连续计。
+- 编排新 tip 登记:78a21d2806f24d243c5dd4e3b8303ee0bce07be8,父 5620fb12,author 23:54:10+08/committer 23:55:56+08,主题 exp41 G6 升 BOUND(三方 READY 齐,恰三键 diff+互锁重钉成对批),4 文件 13+/18-(EV41 SHA256SUMS、exp41-binding.json、run-plan、test_y35a_exp41_binding_backfill.py)。G6 升 BOUND 与后续 G0/恰一 boot 归编排主线,本线设备零动作;该批验证 run 49130816945 num762 in_progress(15:56:19Z 起,API 实测),终态出即收讫并独立核验钉值换值面。
+- 本批为纯 LOG 登记批,冻结证据零触碰;Portable 删除候选继续等用户逐项裁决。
