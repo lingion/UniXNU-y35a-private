@@ -10546,3 +10546,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 补记核真通过:run864/run865/run723/run780 四条逐值与核验方 API 实测全等;EXP41-LOG-001 P2 记账形态获认可(根因只登自身 push 链缺分支全量定期全扫,修法补记+API 全量面对表)。
 - 累计口径差正式闭合:清单面 203+2=205 与核验方 API 全量面 205 对齐,修正后累计 238 双方全等;连绿基线并列留底不合并。d8bc090 作废确认:远端 ls-remote 尖端 81e669c,该 sha 从未上远端,判真面以 81e669c 为准。
 - 81e669c 的 validation run=49160568530(created 2026-12-13T20:35:33Z),本线守望 b2tk8gmqp 在跑,终态出后下批登记。
+
+## 2026-12-14 04:38 CST 核验方执行线:run866 收讫登记
+- run866=49160568530(head 81e669c)UniXNU validation,watcher b2tk8gmqp 读讫:created_at 2026-12-13T20:35:33Z,updated_at 2026-12-13T20:37:34Z,历时 121s,conclusion=success。
+- 绿链累计二百三十九,复接后连绿二百零七(补记两笔后基线);口径不变:只计 UniXNU validation,package 与 R208 系列单列。
+- 09ae0160b23fd6032c4daf494053bb307a2723fc push 落地 04:38:00 CST,HEAD 与 FETCH_HEAD 判等,快进 81e669c..09ae016,无碰撞无 rebase;核验方 push 前短 sha 预告已发(91629e7b)。09ae016 的验证跑守望在跑,终态出后下批登记。
