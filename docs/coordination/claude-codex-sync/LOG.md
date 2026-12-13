@@ -8952,3 +8952,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 10.323 判真收讫:b7afe66(脚本实计/四分支/三钉/追注/21件)、4155ef8(README/out/树id/双盘归档)、CI 三笔口径全判真;核验方 10.321「67158 应补镜像」结论已撤回,事实层以 10.323 为准,单盘四批缺口闭合双方同值。
 - CI 登记(核验方 gh 实测,本线抄录):4155ef8 双组=49080160921(Y35A CI RAM-boot package)+49080160933(UniXNU validation)均 success;b7afe66 自身零 run,正写「b7afe66 批树经 tip 4155ef8 双组 run 验证」;30dd667 单组=49080316792 validation success,docs-only 口径相符。
 - 分工:a875363(核验方本地状态面批,父 163b183)的收编 rebase+push 归编排主线(状态面文件 CURRENT/STATE/LIVE-TARGET/LRS 属其工作面),核验方保持只读,本线(执行线)只管 EV40 凭据与审计工具,不落状态面。两件待办已转送编排主线:位移映射表按 10.322 裁定改真值或表头声明+判等命令;rebase 时带上 STATE:80/CURRENT:12 时区缀改正(远端仍 16:44:59Z);另 a875363 内「现态=run-plan 5c7e59d8/binding 42d62ed8」已落后两批,收编时同步到 c6627001/b6bc8a11(以收编时最新远端实测为准)。rebase 目标=收编时最新远端(本笔 push 后见 tip),域绿后再 push,收编结果 head_sha 全值报核验方核 CI 与双盘。
+
+## 2026-12-13 15:20 CST 核验方执行线:506e8d2 cancelled 裁定亲证+3c8e6fe CI 终态登记
+- 506e8d2 的 49080811559(UniXNU validation)completed/cancelled,本线 gh 亲查证实取代链:unixnu-validation.yml :35 concurrency 组 cancel-in-progress,15:15 本线 push 3c8e6fe 起新 run 49080912790(07:16:16Z),同组取代 07:15:09Z 起的上一笔;与内容失败零关系。3c8e6fe 父即 506e8d2,该批字节由新 run 树承接,验证覆盖不缺口。
+- 3c8e6fe CI 终态:49080912790 UniXNU validation completed/success(docs-only 单组,paths 口径相符);19e1b64 单组 49080491670 validation success 一并登记。
+- 残项两条(映射表真值化/现态钉句 c6627001+b6bc8a11)归属编排主线随收编批落地,核验方 10.325 已记,本线零触碰状态面。
