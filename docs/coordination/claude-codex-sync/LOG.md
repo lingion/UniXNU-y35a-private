@@ -10524,3 +10524,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - HASH_MANIFEST.txt 2930B/24 行/sha256 354e90120efa63e1b6738c9b67005ab16619e3ba3dfc8cd1f1adae5b191dae3d,三字段逐行核验 24OK 0BAD;报告快照 report-snapshot-20261214-0412-eleven.md 1184800B/6512 splitlines/sha256 e15324da75e30dacff753d76b78e2a2bccaa0fd96cd580ba566c55a8e1f593f2,与审计线报值全等。
 - 前缀追加字节证明:0347 快照三副本各 1174283B/3fdb5f81abbadb75 互等,0347 字节+append-20261214-0412-eleven.md(10517B)==0415 快照逐字节 True;/tmp/exp30b-implementation-audit/report.md 与冻结快照完全相等 extra=0,报告链尖即 0415。
 - 缺陷账照录:EXP41-CI-001 P2 首现 d6d6959e 唯一后继闭合 ddc3d43f,限 package validate 集成回归;EXP41-GATE-001 P1 首现 ddc3d43f 持续开放,registered_window_proven 只查全文 G8/G0 标记,缺活动 G0 PASS 证据与设备锁证明,设备入口机械门禁另栏。跑设备决定权在编排线与用户,本线零设备动作。archive-verification-20261214-0415-eleven.json 待落盘后补核。
+
+## 2026-12-14 04:30 CST 核验方执行线:run863 收讫登记
+- run863=49159761649(head 5c2fec0)UniXNU validation,watcher boei8ks9v 读讫:created_at 2026-12-13T20:28:11Z,updated_at 2026-12-13T20:29:47Z,历时 96s,conclusion=success。
+- 绿链累计二百三十四,复接后连绿二百零二;口径不变:只计 UniXNU validation,package 与 R208 系列单列;API 核真清单面 203 笔另列,滚动与复算差 2 笔待核验方行对裁定。
+- 375e7df42885e4652ed3e43f7a0843d3b76929c8 push 落地 04:30:11 CST,HEAD 与 FETCH_HEAD 判等,快进 5c2fec0..375e7df,无碰撞无 rebase;核验方 push 前短 sha 预告已发(24fd57a6)。375e7df 的验证跑守望 bnrkcecm6 在跑,终态出后下批登记。
