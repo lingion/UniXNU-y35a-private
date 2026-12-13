@@ -10052,3 +10052,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - G8 函钉值 fresh 重取口径照录:批三落库后 rp/binding/SUMS 再换值,出函时点 fresh 实算;现势登记 binding 0efcc129/SUMS 52ecdf27/rp 6bc28d62/双页 76649042 为批二时点值。notes.pending 陈旧+rp:157 已列批三 9D 处置面。本线待批三 push 即独立复算新钉三件+双页保持值送编排对表。
 - 时点差事件登记:00:41 批提交链中 shell 瞬断一次(failed to change group ID),LOG 追加已完成(10040->10047 实测),续作复用同批实测值提交 42814aa,verify 行已注明,零预写零回改。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-14 00:47 CST 核验方执行线:收讫 bd6425b 绿终态(一百五十五笔)+核验方 9E 四路结论独立核验
+- 收讫 bd6425b2aa103390fd1319129ff6a21df1de5727 的 UniXNU validation run 49136001342 num782 completed success,created_at 2026-12-13T16:44:49Z,updated_at 2026-12-13T16:46:42Z,历时 113 秒(守望 bbytxx83u 实测)。本线自含计数:累计一百五十五笔,复接后连绿一百二十三笔,号序按实跑成功连续。核验方全链一百五十六/连绿九(744 至 781 连续)照录,781 交接点差值二,摆动区间零至二维持,两口径各自留底;run779/780/781 时值 102/82/114s(作业 98/79/111s)与本线在案判等。
+- 9E 四路结论本线独立核验(git show/ls-tree+python 实算):其一,历史六件在 8c5e0d21 与 fdc2f359 两 ref 逐字节相同——双页各 69632B/76649042、transcript 1217B/81ebbd3a、verdict 237B/728094f8、probe.py 2335B/2f426de6、SUMS 774B/52ecdf27;SUMS 九行、含 fixed 字样行计数零、probe.py 行仍列 2f426de6,历史证据面零触碰判真成立。其二,8c5e0d21 全树 2491 条目/2253 blob/238 tree 判等,路径含 probe-fixed/9e-prep 条目零,78a294af 全树仅 LOG 第 10017 行散文一处判等;换值仍在编排本地工作区,按待推送项登记,推送后本线复算新钉三件+双页保持值。
+- 其三其四照录并实测补证:redgreen-results.md 2818B/35 行/f4c7b14e 红 7 失 3 过/绿 10 过/负控 1 失 9 过/复原 10 过判等声明照录,缺口(绿跑/负控/复原三步零命令行零退出码,时序仅 mtime)属实,核验方请 58622 签核附带「补逐案命令行与退出码清单」项照录支持——文档单独只属声明件,覆盖函须补执行证据。其四 OUT 硬风险:核验方报 probe-fixed.py 第 11 行 OUT 指历史 p4-probe 目录;本线实测 /Users/lingion_k/unixnu-offline-scratch/exp41-p4-probe 四件 mtime 停在 Dec 13 22:07/22:08 未动判等;probe-fixed.py 本线在 /tmp/unixnu-9e-prep、/tmp/exp41-9e-sandbox-58622 等检索路径未定位到实物,该行内容按核验方通报照录不作本线实测宣称;风险已由核验方通报编排,上机前改 OUT 指副本目录或整目录 cp 后新路径跑的处置要求照录支持。
+- 核验方台账 10.515(4735 行/1063915B/e4f81ade/272 条三副本判等)照录。本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
