@@ -74,3 +74,7 @@ __pycache__/
 !/evidence/**/*.bin
 # 93 MB 反汇编工作产物不入库;确需入库某份 disasm 时照 bin 做法加 ! 点名白名单。
 /evidence/**/*.disasm
+# EV30B usb-watch 双 log 是 SHA256SUMS 在册证据(13 件之二),照 bin 点名白名单先例
+# 豁免全局 *.log,否则 fresh checkout 上 shasum -c 必缺二(本机曾 13 OK 假象)。
+!/evidence/device-runs/Y35A-EXP-20261210-30B/usb-watch.log
+!/evidence/device-runs/Y35A-EXP-20261210-30B/usb-watch-stderr.log
