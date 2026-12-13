@@ -87,7 +87,9 @@ P3/P4 入口 sha 回填→58622 条款③其核→G9 恰一次 boot（RAM-only
 全门禁+G0）→立即回写 dra=false（bound 保持 true，authorization
 记录保留）→G10 解码判读（--expect-kernel-prefix 6e4dc340cd2e8f48，
 基线 exp-31 526471c4/69632 B）。G10 后第二加固批（68e9f52 归属已裁
-入内）与 P11 实跑回填、P12 改写待办。exp-30b 残窗修批史项
+入内）与 P11 实跑回填（P12 状态行改写已随翻转批同笔执行，
+run-plan :302 MEASURED，不再列待办；本句系 11:32 措辞勘误，
+原「P12 改写待办」为现态回退残留）。exp-30b 残窗修批史项
 （b91fc4d 等）已闭环归档，30B 首跑已收口，此处不再列为待办。
 本地提交自主；push 已获用户永久批准（LOG 09:59 裁决登记，门禁不放松）；
 每次设备动作仍须 BOUND run plan+G0，失败即 `device_run_allowed=false`。

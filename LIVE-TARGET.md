@@ -57,8 +57,9 @@ verify_bound 增 authorization 检查 AUTH_GATE_HUNK+受影响契约引脚
 authorization 记录保留）→G10 解码判读（--expect-kernel-prefix
 6e4dc340cd2e8f48，基线 exp-31 526471c4/69632 B，含 C9 IGROUPR
 RAZ/WI 判别）。G10 后第二加固批（68e9f52 归属已裁入内+gate 四修+
-第 9 :3082 注释 328→339+p3 头 :7 措辞精化）与 P11 实跑回填、P12
-改写待办。双锁 absent（30B 残锁 device-lock.txt.lock 未跟踪 30B
+第 9 :3082 注释 328→339+p3 头 :7 措辞精化）与 P11 实跑回填
+（P12 状态行改写已随翻转批同笔执行，run-plan :302 MEASURED，
+不再列待办；11:32 措辞勘误）。双锁 absent（30B 残锁 device-lock.txt.lock 未跟踪 30B
 KEEP 不入，归 G0 前锁协议批，正式裁决随 G8 落 LOG）。零设备动作
 维持。
 
@@ -72,9 +73,16 @@ abad1b8e/764030 B 判等）。翻转批 0baf10b 落库 10:19 CST：真树
 run-plan 八处（:3/:260/:270/:281/:294/:299/:300/:302，真实收讫坐标
 替占位），binding 恰四叶键（bound/bound_blockers/notes.bound/
 run_plan_status，notes.linked_gate_closure 行尾逗号系 JSON 分隔符
-解析值零变化），backfill 七处重钉常数程序实算；g1 绿 577P+1S+32sub
-rc0 两遍（60.35s/61.62s），g2 回滚红 8F569P+1S rc1 全症状句零
-DID NOT RAISE（五钉+三条件锁腿合法扩散），恢复判等后 fresh 复绿；
+解析值零变化），backfill 七处重钉（六处改值常数程序实算：两枚
+整文件 sha 钉+BLOCKERS_PIN+status 整串锚+行 3 状态行钉+段3钉；
+第七处为 _STATUS_RE 正则扩 LANDED-(?:DRAFT|BOUND)，系正则非常数；
+11:32 措辞勘误，严格口径）；g1 绿 577P+1S+32sub
+rc0 两遍（60.35s/61.62s），g2 回滚红 8F569P+1S rc1 零
+DID NOT RAISE（五钉+三条件锁腿合法扩散；其中七红为症状断言，
+第八红 reject_pseudo_authorization 腿为 pytest.raises Regex 失配：
+期望「伪授权」实得 dra 纪律句症状——回滚态下先咬共享纪律钉，
+仍系真症状非环境错；11:32 措辞勘误，原「全症状句」口径过宽），
+恢复判等后 fresh 复绿；
 当日双锚 fresh 63/63 rc0+负控恰 1 FAIL（entry script exp40_boot.py）
 按检查名全 MATCH；归档 round-exp40-g6-flip-landing-20261213-1020
 SUMS 12/12 OK（673a800f），restore 三件对翻转前身份逐字节判等。
