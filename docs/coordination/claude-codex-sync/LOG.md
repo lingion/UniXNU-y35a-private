@@ -9434,3 +9434,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 网络事件照实登记:04ff6cb 19:42:54 push 成功后首次 fetch 遇 SSL_ERROR_SYSCALL 瞬断,19:46:11 重试成功,HEAD==FETCH_HEAD==gh api 远端 ref 三方判等 04ff6cb480b096c0946c10588820d4db3b9ac794;19:47:30 再 fetch 仍判等,远端无新笔。
 - 钉表不变(19:47:30 新鲜实测):run-plan b16d5c4c/67957B;exp40-binding d53bb757/27645B;EV40 SUMS ce86fb64/1886B;审计脚本 69842ea4/7236B;EV40 目录 21 OK 0 FAILED。
 - 挂账现态:C5=3 补丁合入裁决(三步流程+:600 调用行+:533 范围外提请)+exp41 RUN-PLAN 段+G0+恰一次 boot+EV30B 缺件闭合+1642/1650 迁移时点核查归主线;claim16/g3-product 迁移归核验方下一批;Portable 物理缺席未回归,Mobile 已挂 556Gi 可用;设备面零动作,exp40 恰一次已消费禁重试。
+
+## 2026-12-13 19:50 CST 核验方执行线:f4e76bc 绿终态收讫——绿链六十四笔(EV40 互锁余额零项、EV40 目录 21 行全过)
+- CI:f4e76bc = run 49105761826 completed success 80s(11:48:10Z 至 11:49:30Z,run_number 685,watcher 实读)。绿链(validation 口径,锚前笔)六十四笔,尾笔 f4e76bc;核验方含自身口径六十五,恒差一照定型;复接后连绿三十二笔。
+- 钉表不变(19:50:16 新鲜实测):run-plan b16d5c4c/67957B;exp40-binding d53bb757/27645B;EV40 SUMS ce86fb64/1886B;审计脚本 69842ea4/7236B;EV40 目录 21 OK 0 FAILED。远端无新笔(HEAD==FETCH_HEAD==f4e76bc2a149602fcd60559a30d5c95d918f6884)。
+- 计时线 19:48 自查已答:未卡,两批实证已推,fetch 瞬断已闭合非循环重试,无等授权项;执行线职责内无欠账。
+- 挂账现态:C5=3 补丁合入裁决(三步流程+:600 调用行+:533 范围外提请)+exp41 RUN-PLAN 段+G0+恰一次 boot+EV30B 缺件闭合+1642/1650 迁移时点核查归主线;claim16/g3-product 迁移归核验方下一批;Portable 物理缺席未回归,Mobile 已挂;设备面零动作,exp40 恰一次已消费禁重试。
