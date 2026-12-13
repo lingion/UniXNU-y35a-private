@@ -39,13 +39,30 @@ dsb sy;gPanicBase==0 零访存;XNU_Y35A_A53 且非 16K 页才编译)。独立宏
 | --- | --- | --- |
 | 0xCE (S9) | hfs_vfsutils.c hfs_sysctl_register walk(patch 后 :4392/:4396) | 每进入一个 oid 覆盖写索引 1..8;该 oid 的 register 调用返回后覆盖写 0x8000000000000000\|索引(返回标记) |
 | 0xCF (S9) | 同上(:4393) | 当前 walk oid 指针(e->oid,内核 VA) |
-| 0xD0 (S10) | kern_newsysctl.c sysctl_register_oid | 阶段游标覆盖写:1=入口(:206) 2=取锁后(:212) 3=编号后/max-scan 完成(:239) 4=插入后(:257) 5=解锁后(:262) |
-| 0xD1 (S10) | 同上(:207/:263) | 入口写 new_oidp;解锁后写解析后 oidp(OID2 路径两者同值) |
+| 0xD0 (S10) | kern_newsysctl.c sysctl_register_oid | 阶段游标覆盖写:1=版本检查与 OID2 MALLOC 完成后/取锁前(:206,非函数真入口,见勘误注) 2=取锁后(:212) 3=编号后/max-scan 完成(:239) 4=插入后(:257) 5=解锁后(:262) |
+| 0xD1 (S10) | 同上(:207/:263) | 阶段 1 写 new_oidp;解锁后写解析后 oidp(OID2 路径两者同值) |
 
 阶段边界与源码锚(pristine 行号,审计助手三函核对一致):取锁 :187;OID_AUTO max-scan
 :194-201(仅 oid_number==OID_AUTO 时执行);插入定位 scan :216-222;SLIST_INSERT :223-227;
 解锁 :230。walk 内 8 个 oid 在 early 注册后均已编号(非 OID_AUTO),故 walk 期 max-scan
 结构性跳过,阶段 2→3 之间无扫描;阶段 3→4 之间恰是插入定位 scan。
+
+勘误注(2026-12-13,注册批前落笔;patch 实物 :206 store 语境复核):
+1. 阶段 1 store 位于版本检查(switch oid_version,default return)与 OID2 MALLOC/
+   memcpy 段之后、lck_rw_lock_exclusive 之前,不是函数真入口。函数入口到阶段 1 之间
+   尚有 parent 解析、版本检查与 OID2 复制段,该缝隙由 0xC5=3 且 0xD0 保持前值的
+   形态覆盖(见判读表 0xD0=1 行的语义收窄)。
+2. 0xD0 为覆盖写游标,walk 第 k(k>1)个 oid 进入时若挂在阶段 1 store 之前,0xD0
+   残留第 k-1 个 oid 的终值 5,须以 0xCE 索引(未打返回标记)联合判读,禁单槽归因。
+3. 「0xD0=0 且 0xC5=3」形态在本链条件下结构性不可达,非独立判读分支:
+   gPanicBase 在 PE_init_platform(arm_init.c :261,早于 BSD)内
+   check_for_panic_log(pe_init.c :423)赋值,bsd_early_init ->
+   sysctl_early_init -> sysctl_register_set("__sysctl_set")(1457 个非
+   NOAUTO oid,均过版本检查)先于 walk 把 0xD0 覆盖写到 5;walk 首个
+   register_oid 若挂在阶段 1 store 之前,0xD0 残值 5(落 SR-PRE-STAGE1
+   行 k=1),不会是 0。0xD0=0 仅在 gPanicBase 恒 0(全 store 编译为
+   no-op,四新槽全零)时出现,该态由「不可判定」节仪器未生效分支覆盖。
+   判读表保留该行作防御性条目,其结论列已注明不可达判 INCONCLUSIVE。
 
 ## 预注册判读表(评估顺序固定;0xC5/0xC6 沿用 exp40 语义)
 
@@ -55,12 +72,13 @@ dsb sy;gPanicBase==0 零访存;XNU_Y35A_A53 且非 16K 页才编译)。独立宏
 | --- | --- | --- |
 | 0xC5=3 且 0xD0=3 且 0xCE∈1..8(无返回标记) | SR-INSERT-SPIN:插入定位 scan 自旋实证(H-SR 核心形态),0xCE 钉死第几个 oid,0xCF/0xD1 钉死对象 | exp42 幂等化修复(跳过已编号 oid),单变量 |
 | 0xC5=3 且 0xD0=2 且 0xCE∈1..8 | SR-MAXSCAN-SPIN:OID_AUTO max-scan 自旋(意味着某 walk oid 仍 OID_AUTO,与 early 全注册预期矛盾,须先审 early 段) | 先离线审 early 注册序,再定 exp42 形态 |
-| 0xC5=3 且 0xD0=1 | SR-LOCK-WAIT:写锁等待实证(H-LOCK),锁持有者另查 | 离线审锁持有路径(lck_rw 调试或下一枚持锁者探针) |
+| 0xC5=3 且 0xD0=1 且 0xCE∈1..8(无返回标记) | SR-LOCK-WAIT:该 oid 已过版本检查/MALLOC 段,写锁等待实证(H-LOCK),锁持有者另查 | 离线审锁持有路径(lck_rw 调试或下一枚持锁者探针) |
+| 0xC5=3 且 0xD0=5 且 0xCE∈1..8(无返回标记) | SR-PRE-STAGE1:第 k 个 oid 已进入 register_oid 但未达阶段 1 store,挂在 parent 解析/版本检查/OID2 MALLOC 段;残值 5 来源 k>1 时系第 k-1 个终值,k=1 时系 early 注册终值(见勘误注 3),两态同判 | 离线审入口到阶段 1 缝隙(MALLOC 等待/parent 链) |
 | 0xC5=3 且 0xD0=4 | SR-UNLOCK-HANG:插入已完成,挂在解锁段 | 离线审 lck_rw_unlock 路径 |
 | 0xC5=3 且 0xD0=5 且 0xCE=0x8000...\|k(k<8) | walk 第 k 个已返回,挂在第 k+1 个进入前(仪器缝隙)或 e->next 损坏 | 审构造器链 next 指针完整性,下一枚补缝 |
 | 0xC5=3 且 0xD0=5 且 0xCE=0x8000...\|8 | walk 8 个全返回但 0xC5 未写 4:挂在 walk 返回到 S1 写 4 之间(printf 或返回路径) | 审 y35a_hfs_register 尾段 |
 | 0xC5=4 | 注册全过(exp40 症状未复现,exp41 观测改变了时序或症状本有波动) | 按 exp40 M1 表 0xC5=4 行处理,禁归因观测本身 |
-| 0xD0=0 且 0xC5=3 | 进入 hfs_sysctl_register 但从未进 register_oid:sysctl_list 空或首指针损坏 | 审构造器执行与链头 |
+| 0xD0=0 且 0xC5=3 | 结构性不可达(early 注册已把 0xD0 写到 5,见勘误注 3);若真出现,先怀疑页代混读或仪器缺陷,判 INCONCLUSIVE-UNLISTED 处理;「从未进首个 oid」的等价证据=0xD0=5 且 0xCE=0(构造器链空/首指针损坏,须与 SR-PRE-STAGE1 以 0xCE 区分) | 审页身份与仪器,再审构造器执行与链头 |
 | 其余 | INCONCLUSIVE-UNLISTED | 禁现场发明解释,补样或修仪器 |
 
 注:审计助手三函建议的四分支表以 0xD0=2 兼指两段扫描;本设计阶段粒度更细
