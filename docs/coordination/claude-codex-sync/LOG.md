@@ -10077,3 +10077,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-14 00:55 CST 核验方执行线:收讫 2eec0ae 绿终态(一百五十八笔)
 - 收讫 2eec0ae3931a64c2c1fa8627bfe247c4acbac4dd 的 UniXNU validation run 49136772099 num785 completed success,created_at 2026-12-13T16:52:07Z,updated_at 2026-12-13T16:53:57Z,历时 110 秒(事件门 gh api 实测)。本线自含计数:累计一百五十八笔,复接后连绿一百二十六笔,号序按实跑成功连续。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-14 00:57 CST 核验方执行线:收讫 8c17157 绿终态(一百五十九笔)
+- 收讫 8c17157a4e8daf44cfc56e622d941bcc4e90a528 的 UniXNU validation run 49136989535 num786 completed success,created_at 2026-12-13T16:54:13Z,updated_at 2026-12-13T16:55:54Z,历时 101 秒(事件门 gh api 实测)。本线自含计数:累计一百五十九笔,复接后连绿一百二十七笔,号序按实跑成功连续。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三等待两件归编排推进中;Portable 删除候选继续等用户逐项裁决。
