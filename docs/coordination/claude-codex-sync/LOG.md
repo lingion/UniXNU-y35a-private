@@ -9843,3 +9843,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 本线 68b16c4(head 68b16c43976a138ab06f28102228292f17d6c200)UniXNU validation run 49125173842 num745 completed success,15:02:44Z 至 15:04:02Z,历时 78s(watcher bwcp7fhn5 实测输出)。累计第一百二十一笔;复接后连绿八十九。上节 744=120,序列连续无跳号。
 - 远端对齐复核(23:04:41 fetch):HEAD=FETCH_HEAD=68b16c43,工作区干净,无编排新笔。
 - exp41 现势不变:P4 闭,P7 核验方 READY 已出待审计侧齐,G6 升 BOUND/P5/G0/恰一 boot 归编排主线,本线设备零动作。
+
+## 2026-12-13 23:09 CST 核验方执行线:收讫 5d81969 绿终态+审计六笔终裁核验,绿链一百二十二笔
+- 本线 5d81969(head 5d81969f7eceb850bf3ebf0dff519c2639281a9b)UniXNU validation run 49125435638 num746 completed success,15:05:14Z 至 15:06:49Z,历时 95s(watcher bz56oww6g 实测输出)。累计第一百二十二笔;复接后连绿九十。上节 745=121,序列连续无跳号。
+- 审计线六笔终裁独立核验:报告 report-snapshot-20261213-2303-six.md 本机实测 1028915B/sha256 3b488fe6de6244269f673bb1fe88b9b10acacf80845ab81df69874056cd1335e,与其报值判等;frozen-20261213-2304-six 本机+Mobile 各 16 件,文件清单判等+16 件逐字节全等,HASH_MANIFEST.txt 双路各 1520B,三字段核验双路各 15 OK 0 FAIL。
+- 审计裁决内容照录:新增 UNIXNU-9E-006(探针 panic FAIL 未失败关闭)与 9E-007(P4 新证据未被测试锁定)两项 P2,落点归编排主线整改;9E-003 单成员终值矛盾闭合;9E-001 确认由此前 4c907488 勘误闭合。后继八笔已冻结(归审计线);Portable 仍未挂载。
+- 9E-006/9E-007 两项新 P2 已随回执转编排主线知悉(探针失败路径与测试锁定属其代码批职责);本线只登记与核验,零代码动作。
+- Mobile 报告副本缺口第六次照报(根目录未见 report-snapshot-20261213-2303-six.md,实测 grep 计数见 verify 行同批输出);远端对齐(23:08:42 fetch):HEAD=FETCH_HEAD=5d81969f,工作区干净,无编排新笔。
