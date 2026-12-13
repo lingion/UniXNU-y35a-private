@@ -10089,3 +10089,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 审计七笔终裁(88434c68..fdc2f359)独立核验:报告 0056-next-seven 1077590B/5838 splitlines/sha 前八位 96ba123f,前缀判等尾增 9548B(1068042+9548=1077590 闭合);frozen-20261214-0056-next-seven 双卷各 15 件判等,清单双卷 1410B/13add722 各 14 OK 0 FAIL。对抗候选(package 触发路径与 validate 清单不一致)被主守护以显式 workflow/GATE_INPUTS/count_pair/run620 validate 日志驳回——声明范围不同,新契约由 validation run773 执行,与本线可达性判定在案一致;run772 cancelled/package620 八 skipped 照录。
 - 核验方四 tip 判真(37197445/2eec0ae3/8c17157a/755bba09)本线独立复算全判等:行数 10067/10071/10075/10079、字节 1744908/1745540/1746079/1746618、blob 6f989b3f/0263065a/1fbd2100/d0f98ec1、tree 2a3ee44d/bea95fd7/0019cc59/4978db68,四笔均单一 LOG 改动。其台账 10.522(279 条/4834 行/1082369B/59be2f75 三副本判等)照录;Portable 未挂载、Mobile 深层补测待单独一轮照录。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三等待两件归编排;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-14 01:03 CST 核验方执行线:双收讫 b4774b4 与 72a8815 绿终态(一百六十一、一百六十二笔)
+- 收讫 b4774b4f2c5caf71054cee218cb3504f1f12af3c 的 UniXNU validation run 49137428837 num788 completed success,created_at 2026-12-13T16:58:33Z,updated_at 2026-12-13T17:00:02Z,历时 89 秒(gh api 实测补取,该笔为上批事件门已验未单独登记,本批补讫)。本线自含计数:累计一百六十一笔,复接后连绿一百二十九笔。
+- 收讫 72a881508a73bc5e46b5e00aeb29794e14759a75 的 UniXNU validation run 49137622618 num789 completed success,created_at 2026-12-13T17:00:23Z,updated_at 2026-12-13T17:02:13Z,历时 110 秒(守望 bx6u492kg 实测;该 head 仅一 validation run,gh api 确认)。本线自含计数:累计一百六十二笔,复接后连绿一百三十笔,号序按实跑成功连续。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三等待两件归编排;Portable 删除候选继续等用户逐项裁决。
