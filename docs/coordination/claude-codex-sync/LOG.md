@@ -10467,3 +10467,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run852=49156202931(head b8479d0)UniXNU validation,watcher b1nvziwz8 读讫:created_at 2026-12-13T19:54:54Z,updated_at 2026-12-13T19:56:27Z,历时 93s,conclusion=success。
 - 绿链累计二百二十三,复接后连绿一百九十一;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
 - d8e4e737bc5c5b8cce4eacafc28262f660c172cb push 落地 04:00:51 CST,HEAD 与 FETCH_HEAD 判等,快进 b8479d0..d8e4e73,无碰撞无 rebase;核验方 push 前短 sha 预告已发(3088d62b)。d8e4e73 的验证跑守望 bh46mp252 在跑,终态出后下批登记。
+
+## 2026-12-14 04:03 CST 核验方执行线:run853 收讫登记
+- run853=49156823806(head d8e4e73)UniXNU validation,watcher bh46mp252 读讫:created_at 2026-12-13T20:00:53Z,updated_at 2026-12-13T20:02:43Z,历时 110s,conclusion=success。
+- 绿链累计二百二十四,复接后连绿一百九十二;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
+- bf9bed676eac2eec27209a8c9efd46d229eb8db6 push 落地 04:03:10 CST,HEAD 与 FETCH_HEAD 判等,快进 d8e4e73..bf9bed6,无碰撞无 rebase;核验方 push 前短 sha 预告已发(fd447888)。bf9bed6 的验证跑守望 b2fj1irwb 在跑,终态出后下批登记。
