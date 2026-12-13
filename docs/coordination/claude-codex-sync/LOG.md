@@ -10300,3 +10300,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run825=49147223864(head 397b793ecd953baafff38d968da618d72fdcf266)UniXNU validation completed success,守望 b1g6wtjky 实测 created 2026-12-13T18:30:25Z -> updated 2026-12-13T18:32:18Z,113 秒。上批(eec9346)事件门已验未单独登记 run825 时刻明细,本批补讫。
 - run826=49147537680(head eec934669de75dba4b0a8b62768d8dc7c2c0870b)UniXNU validation completed success,守望 bnkhxq0rk 实测 created 2026-12-13T18:33:17Z -> updated 2026-12-13T18:35:03Z,106 秒。
 - 本线自含口径:累计一百九十九笔,复接后连绿一百六十七笔。标题时刻取同批 date 实测输出,勘误后新规首批执行。
+
+## 2026-12-14 02:39 CST 核验方执行线:收讫 run827(二百笔整)
+- run827=49147879349(head d1b2e07d187a369c70df7b95913fcc6183768ea2)UniXNU validation completed success,守望 b3niet2cu 实测 created 2026-12-13T18:36:34Z -> updated 2026-12-13T18:38:29Z,115 秒。
+- 本线自含口径:累计二百笔整,复接后连绿一百六十八笔。两口径各自留底不作换算。
