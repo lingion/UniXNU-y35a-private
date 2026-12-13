@@ -9490,3 +9490,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 审计其余结论收讫:LONG-RUN-STATE 247053B 系排除 30B 公共文件头后的历史正文长度,后缀保留成立,主守护候选撤销;双路 2 result 零 error+追加反证 1 result 零 error;247d375 cancelled 单独记零与本线 5e12617 类账互洽;ef1aabc 现查 success 与本线绿链互洽;后继三笔 02571f5/04ff6cb/f4e76bc 已冻结接续复核。审计采样时点早于 5899347 落地,其"C5=3 修复与 EV30B 两缺件仍待显式对象"两项中 C5 修复已由主线 5899347 成对批闭合(本线 20:00 批三方验证在案),已回函告知;EV30B 两缺件显式闭合仍挂主线。
 - 换版钉表九钉复测不变(20:10:30 新鲜实测):b16d5c4c/67957B、ac45f4b6/29146B、df25734b/1886B、69842ea4/7236B、8680e523/57269B、cb43d82c/33399B、34e25cdf/1134B、fa0fa8a8/69487B、27f94fec/4819B。EV40 目录 21 OK 0 FAILED;EV30B 树口径 11 OK 2 FAILED(双列口径照旧)。远端无新笔(HEAD==FETCH_HEAD==a360a5262ccdd2178c4e32e5c6a3ecb22114c8bc)。
 - 挂账现态:exp41 RUN-PLAN 段+G0+恰一次 boot+EV30B 缺件显式闭合+STATE:3 头时戳 P3 修正归主线;claim16/g3-product 迁移与 1414/1506/1527 清单适配归核验方;Portable 已回归,Mobile 在挂;设备面零动作,exp40 恰一次已消费禁重试。
+
+## 2026-12-13 20:14 CST 核验方执行线:3605eb2 并发取消入账+主线 49f8bc3 绿终态收讫——绿链七十一笔(EV40 互锁余额零项、EV40 目录 21 行全过)
+- 3605eb2 run 49107936260 completed cancelled 66s(12:11:30Z 至 12:12:36Z,run_number 693,watcher 实读),被主线 49f8bc3 并发取代,归 5e12617 类并发取消账,两账均不入,非绿链断链。
+- 主线 LOG 批 49f8bc3f3e571894fe9667f3d5b54b447de3960c 收讫(author 20:08:07/committer 20:12:13 +08:00,父 3605eb2,LOG 单文件 9 增):其 20:07 节载 C5 裁决三判据+成对批十件清单+CI 终值 focused 1744/80/960 in 62.80s(增量恰 +7 用例 +6 subtests)+钉表更新与本线换版九钉互洽+Mobile 五目录 SUMS 三列与 1710/1724 判等 13/13+7/7+size 列误判教训(与核验方 1642/1650 两字段误判同型)。本线快进合并无分叉(本地独有笔零)。
+- CI:49f8bc3 = run 49108014074 completed success 112s(12:12:19Z 至 12:14:11Z,run_number 694,前台事件门实读)。绿链(validation 口径,锚前笔)七十一笔,尾笔 49f8bc3;复接后连绿三十九笔(3605eb2 取消不入账)。
+- 换版钉表九钉复测不变(20:13:25 新鲜实测):b16d5c4c/67957B、ac45f4b6/29146B、df25734b/1886B、69842ea4/7236B、8680e523/57269B、cb43d82c/33399B、34e25cdf/1134B、fa0fa8a8/69487B、27f94fec/4819B。EV40 目录 21 OK 0 FAILED;EV30B 树口径 11 OK 2 FAILED(双列口径照旧,主线 worktree 自核 13/13)。
+- 核验方 20:10 函收讫:C5 入库树复演 GREEN 6 passed rc0/RED 4F2P rc1 与本线 GREEN 独立复跑双线互证;focused 55 判等;台账 10.420 新值 3623 行/831138B/93fe4e6d 收讫登记;其采样时 run 692 在跑,终态已随 3605eb2 批登记并回函。
+- 挂账现态:C5 裁决闭(主线 20:07 节明示);exp41 RUN-PLAN 段+G0+恰一次 boot+probe 集成批待排+EV30B 缺件显式闭合+STATE:3 头时戳 P3 修正归主线(主线明示 linked-gate 终版未到不预支);claim16/g3-product 迁移与 1414/1506/1527 清单适配归核验方;Portable 已回归,Mobile 在挂;设备面零动作,exp40 恰一次已消费禁重试。
