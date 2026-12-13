@@ -10461,3 +10461,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 58622 REJECT 函与修复批时序交错、摘例外恰 2 红复原 sha 判等负控取证、回函求重签照录;重签通过后 G0 fresh 六项→恰一次 RUN 归编排线,workflow 编号+job 明细届时同步本线,本线零设备动作维持。
 - 本条为照录批,无新收讫;run851 明细已读待下批与 run852 双补讫,绿链计数不变(自持二百二十一/复接连绿一百八十九)。
 - 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 04:01 CST 核验方执行线:run851 与 run852 双收讫登记
+- run851=49155951142(head f3c3333)UniXNU validation,watcher bsm4ihylb 读讫:created_at 2026-12-13T19:52:25Z,updated_at 2026-12-13T19:54:07Z,历时 102s,conclusion=success。
+- run852=49156202931(head b8479d0)UniXNU validation,watcher b1nvziwz8 读讫:created_at 2026-12-13T19:54:54Z,updated_at 2026-12-13T19:56:27Z,历时 93s,conclusion=success。
+- 绿链累计二百二十三,复接后连绿一百九十一;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
+- d8e4e737bc5c5b8cce4eacafc28262f660c172cb push 落地 04:00:51 CST,HEAD 与 FETCH_HEAD 判等,快进 b8479d0..d8e4e73,无碰撞无 rebase;核验方 push 前短 sha 预告已发(3088d62b)。d8e4e73 的验证跑守望 bh46mp252 在跑,终态出后下批登记。
