@@ -9733,3 +9733,12 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 二十二钉新鲜实测(22:02:26 CST):上列五件新值+其余十七钉无漂移(exp40 run-plan b16d5c4c/67957B、exp40-binding 383e279c/32463B、EV40 SUMS 0a736ef6/1886B、审计脚本 69842ea4/7236B、解码器 8680e523/57269B、exp30b-binding c6469bbe/36716B、EV30B SUMS c696350b/1134B、backfill 锁 d29afbc9/73723B、C5 回归锁 27f94fec/4819B、probe 契约 60ae1114/24600B、PINS-exp41 5c21fd7f/3291B、gen_linked_gate d79dcca9/191124B、workflow 契约锁 6b3495f7/6782B、y35a-linked-gate yml 8eb717eb/14040B、boot_capture 契约 edc987f4/169209B、exp41 双脚本 7e9cc2e1/34696B+209d5ec4/22487B)。钉表自本节起二十二件(增 DESIGN 与 EV41 SUMS)。
 - 目录自检:EV40 21 OK 0 FAILED;EV30B 10 OK 3 FAILED(exp30b-binding.json 漏重钉缺口仍在,已报编排待补);EV41 4 OK 0 FAILED。
 - Mobile du 复算仍在后台跑(21:24:38 起跑),两线出数后并排落账;处置归用户逐项裁决,本线零擅动。设备侧本线零动作,exp41 P4/P5/P7+G0 归编排主线。
+
+## 2026-12-13 22:08 CST 核验方执行线:收讫 3eb4f43 绿终态+EV30B 补钉闭包核验,绿链一百零三笔
+- 3eb4f43(head 3eb4f4335ad5e73ee103e39ddf3cf2a289def445)UniXNU validation run 49119024851 num727 completed success,14:03:37Z 至 14:05:13Z,历时 96s(watcher 实测输出)。
+- 绿链自含口径:编排 4dc756b8 之 run726(49118792537)上节事件门实测 success 入链为第一百零二笔;本节收讫之 run727 为累计第一百零三笔;复接后连绿七十一。序列 725=101,726=102,727=103,连续无跳号。
+- 远端新笔快进对齐:编排主线 1ba5252a(EV30B SHA256SUMS binding 行补钉,count59 成对批漏钉闭包修复,parent 3eb4f433,author 22:04:51+08/committer 22:05:25+08,tree 720827f8,单文件 1+/1-)。本线工作区无未推笔,merge --ff-only 干净快进,HEAD=1ba5252a。
+- EV30B 缺口闭包独立核验:补钉 diff 实读(binding 行 b0bea762->c6469bbe,单行,其余零改动);EV30B SUMS 新鲜实测 c854f104/1134B(22:06:47);目录自检 11 OK 2 FAILED,回到 usb-watch 两份 gitignore 双列既有基线,exp30b-binding.json FAILED 消除,本线 21:54 报编排的缺口闭。口径注:编排 verify 行写 13/13 OK,系其工作区含两份未跟踪 usb-watch 日志;本线工作区该两文件不存在,11 OK 2 FAILED 为双列口径既有登记,非分歧。
+- 二十二钉新鲜实测(22:06:17 CST,3eb4f43 树;快进后仅 EV30B SUMS 变 c854f104,其余二十一件单文件批不变):DESIGN 94f1d097/9760B、EV41 SUMS 8a3459ff/324B、exp41-binding 635254ab/12912B、RUN-PLAN a4ff3159/26964B(仍 DRAFT)、backfill 契约 edae2263/53547B、exp40 run-plan b16d5c4c/67957B、exp40-binding 383e279c/32463B、EV40 SUMS 0a736ef6/1886B、审计脚本 69842ea4/7236B、解码器 8680e523/57269B、exp30b-binding c6469bbe/36716B、backfill 锁 d29afbc9/73723B、C5 回归锁 27f94fec/4819B、probe 契约 60ae1114/24600B、PINS-exp41 5c21fd7f/3291B、gen_linked_gate d79dcca9/191124B、workflow 契约锁 6b3495f7/6782B、y35a-linked-gate yml 8eb717eb/14040B、boot_capture 契约 edc987f4/169209B、exp41 双脚本 7e9cc2e1/34696B+209d5ec4/22487B。
+- 目录自检:EV40 21 OK 0 FAILED;EV30B 11 OK 2 FAILED(双列基线恢复);EV41 4 OK 0 FAILED。
+- Mobile du 复算仍在后台跑(21:24:38 起跑),两线出数后并排落账;处置归用户逐项裁决,本线零擅动。设备侧本线零动作,exp41 P4/P5/P7+G0 归编排主线。
