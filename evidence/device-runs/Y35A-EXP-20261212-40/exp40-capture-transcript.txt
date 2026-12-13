@@ -1,0 +1,6 @@
+capture root redirected to /tmp/g8exec
+    0.61s device opened
+    0.61s attempt 1 panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+    0.62s attempt 1 upload -> OKAY [] size=69632
+    0.62s candidate sha256=76649042c6a32a36540f1ec28e24bef4c8a483ee6ffa89a8e8670550ed56453c prefix=6e4dc340cd2e8f48
+    0.62s lock removed

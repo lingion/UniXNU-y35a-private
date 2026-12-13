@@ -1,5 +1,24 @@
 # UniXNU Y35A 状态
 
+更新时间:2026-12-13T13:24:00+08:00。exp40 恰一次 boot 已执行并收口
+(head 93a376e;G8 注册批 872de21 12:54 CST→首跑 pre-boot guard 拒跑
+13:06(boot_sent 未置位,合同未消费)→baseline 仪器勘误批 93a376e
+(设备驻留页=冻结 exp30B 页 7a2184ea,本线最后真实 boot=exp30B,
+exp31 页从未在本设备落驻;baseline_allowed 双冻结条目白名单成员判定,
+域绿 223P+244sub)→重开首跑 13:20 boot OKAY wall=05:20:26Z→capture
+attempt 1 取页 76649042(prefix 6e4dc340cd2e8f48 判等)→decode rc=0
+判读 M1-REGISTER-HANG(0xC5=3/0xC6=0,挂在 hfs_sysctl_register 调用内;
+独立 struct 重算 19 关键槽全判等)→device_run_allowed=false 立即回写
+(本批,binding+STATE 同笔;authorization 日窗口记录保留)。
+RESULT.md c86b20ce/SHA256SUMS 6bbd42ec(19 件)/exp40-decode.txt 54a555d7。
+本候选恰一次合同已消费,禁同候选重试;预注册下一步=只对
+hfs_sysctl_register 加细粒度游标或离线审其分配/锁路径,ADJUDICATION+
+LEARN 后才设计下一枚(新候选+新计划才可重开)。日窗口队列继续。
+bound=true/bound_blockers=[];dra=false/authorization 非 null(记录保留),
+入口 verify_bound 按设计 REFUSE。Forbidden 全保留。
+
+历史状态段落:
+
 更新时间：2026-12-13T11:52:00+08:00。G6 恰四叶键 BOUND 翻转批已落库
 （0baf10b，10:19 CST，validation 49056360098+package 49056360133
 双绿，编排三预告核验 PASS 收讫）；P8 行号锚勘误显式后继对象已落库
