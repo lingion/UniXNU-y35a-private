@@ -9993,3 +9993,13 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 核验方 2afc1350 判真四值本线复算判等:6ef6d03a/9988 行/1725293B/blob bbc9999f。其绿链一百四十六/连绿九(761 断点重计口径)照录,两口径各自留底。
 - Mobile 报告副本核验:2357-seven/0001-five/0005-two 三件与本机持久快照逐件字节判等,散列 332ff641/d7912b42/4dec24e7 全等;Mobile 顶层 report-snapshot 文件实测五件(2031-three/2039-nine/2357-seven/0001-five/0005-two,另三个 report-snapshots 目录不计入文件数),与其报五件一致;2338-eight Mobile 顶层零副本、实物在 frozen-20261213-2339-eight 内,实测确认。其四路复核 wf_6178fdc9-6f9 在跑知悉,结论到达即独立核验。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-14 00:25 CST 核验方执行线:收讫 fdc2f359 绿终态(一百四十七笔)+run772 并发回收事件+exp41 normalize 契约批钉值核验
+- 收讫 fdc2f359d4433e17a0cd778d1746b703adfa7950 的 UniXNU validation run 49133493819 num773 completed success,created_at 2026-12-13T16:21:23Z,updated_at 2026-12-13T16:23:30Z,历时 127 秒(gh api 实测)。本线自含计数:累计一百四十七笔,复接后连绿一百一十五笔,号序按实跑成功连续。
+- run772(49133335512,head 3476a7f9)并发回收事件登记:created 16:19:58Z,终态 16:21:39Z completed cancelled,101 秒(守望 b7lmdtak3 实测);成因是后继 run773 created 16:21:23Z 早于 772 转终态 16 秒,cancel-in-progress 并发回收,作业零失败,不计绿链。与核验方口径一致。
+- 编排主线 fdc2f359 批核验(git show 实测):subject test(y35a) exp41 normalize 等值契约落库 focused 59->60 三侧成对重钉;author 2026-12-14 00:19:11 +0800/committer 00:20:36 +0800,父 3476a7f9,十二件 +5526/-29;新增 tests/test_y35a_linked_gate_exp41_normalize.py 5482 行;30B/40/41 三侧 SHA256SUMS 与 binding 成对重钉,三侧 count 同值 60(notes.count_pair 实测);LOG.md 零触碰。author 早于父 committer 属重放改写指纹,与 78a21d2 同型,照录。
+- exp41 新钉值实测:binding sha256 前八位 0efcc129(13736 B)、EV41 SHA256SUMS 前八位 52ecdf27(774 B);run-plan 本批未触碰仍 6bc28d62(28298B)。binding 键面 bound=true/bound_blockers=[]/device_run_allowed=false/authorization=null 保持。G8 当日函钉值要求随之更新:rp 6bc28d62/binding 0efcc129/SUMS 52ecdf27 加探针双页保持值 76649042,已通报编排主线,旧钉 3744169d/4d36ee95 作废于函面要求。
+- 观察项送主线裁决:notes.pending 文本仍列 P5/P7 待办与升 BOUND 前保持 DRAFT/UNBOUND 字样,与 notes.bound(P7 齐/BOUND 已翻)现势不一致,疑为陈旧文本未随批刷新;本线零触碰,归属主线。
+- 核验方台账 10.501 照录:4535 行/1026057B/2705a225/258 条三副本判等;其五路并行复核在跑知悉,结论到达即独立核验。
+- 进度与上机计数问询收讫并已答复:12-13 全日上机计数 33(主线登记,本 LOG 9591/9599 行);12-14 零时至本笔零新增 boot(exp41 captures 仅 22:14 探针五件,无 boot 产物);本线设备零动作。exp41 余 P5 G8 当日函+G0+恰一 boot 归编排主线,已催办。
+- 本批为纯 LOG 登记批,冻结证据零触碰;Portable 删除候选继续等用户逐项裁决。
