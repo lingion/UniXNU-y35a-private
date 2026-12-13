@@ -1,0 +1,114 @@
+diff --git a/bsd/hfs/hfs_vfsutils.c b/bsd/hfs/hfs_vfsutils.c
+--- a/bsd/hfs/hfs_vfsutils.c
++++ b/bsd/hfs/hfs_vfsutils.c
+@@ -56,6 +56,25 @@
+ 
+ /* for parsing boot-args */
+ #include <pexpert/pexpert.h>
++
++/*
++ * HACK(Y35A-SR): exp41 sysctl-register observation, stores only (order 40).
++ * Same store form as the order-39 Y35A_MR_SLOT macro; independent macro so
++ * no existing macro byte changes. gPanicBase==0 means zero memory access.
++ * Replacement plan: retired with the exp41 probes once the register hang
++ * is adjudicated (exp42 idempotence fix carries no new stores).
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_SR_SLOT(v, value) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (uint64_t)(value); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_SR_SLOT(v, value) do { } while (0)
++#endif
++
+ #include <kern/kalloc.h>
+ #include <kern/zalloc.h>
+ 
+@@ -4366,8 +4385,15 @@
+ void hfs_sysctl_register(void)
+ {
+ 	struct hfs_sysctl_chain *e = sysctl_list;
++	/* HACK(Y35A-SR) exp41 S9: walk cursor, overwrite per oid (1..8). */
++	uint64_t y35a_sr_i = 0;
+ 	while (e) {
++		y35a_sr_i++;
++		Y35A_SR_SLOT(0xCE, y35a_sr_i);
++		Y35A_SR_SLOT(0xCF, (uint64_t)(uintptr_t)e->oid);
+ 		sysctl_register_oid(e->oid);
++		/* HACK(Y35A-SR) exp41 S9: return mark, high bit | index. */
++		Y35A_SR_SLOT(0xCE, 0x8000000000000000ULL | y35a_sr_i);
+ 		e = e->next;
+ 	}
+ }
+diff --git a/bsd/kern/kern_newsysctl.c b/bsd/kern/kern_newsysctl.c
+--- a/bsd/kern/kern_newsysctl.c
++++ b/bsd/kern/kern_newsysctl.c
+@@ -79,6 +79,25 @@
+ 
+ #include <security/audit/audit.h>
+ #include <pexpert/pexpert.h>
++
++/*
++ * HACK(Y35A-SR): exp41 sysctl-register observation, stores only (order 40).
++ * Same store form as the order-39 Y35A_MR_SLOT macro; independent macro so
++ * no existing macro byte changes. gPanicBase==0 means zero memory access.
++ * Replacement plan: retired with the exp41 probes once the register hang
++ * is adjudicated (exp42 idempotence fix carries no new stores).
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#define Y35A_SR_SLOT(v, value) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (uint64_t)(value); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_SR_SLOT(v, value) do { } while (0)
++#endif
++
+ 
+ #if CONFIG_MACF
+ #include <security/mac_framework.h>
+@@ -183,8 +202,14 @@
+ 		}
+ 	}
+ 
++	/* HACK(Y35A-SR) exp41 S10: stage cursor 1=entry, oid pointer. */
++	Y35A_SR_SLOT(0xD0, 1);
++	Y35A_SR_SLOT(0xD1, (uint64_t)(uintptr_t)new_oidp);
++
+ 	/* Get the write lock to modify the geometry */
+ 	lck_rw_lock_exclusive(sysctl_geometry_lock);
++	/* HACK(Y35A-SR) exp41 S10: stage cursor 2=lock acquired. */
++	Y35A_SR_SLOT(0xD0, 2);
+ 
+ 	/*
+ 	 * If this oid has a number OID_AUTO, give it a number which
+@@ -209,6 +234,9 @@
+ 		}
+ 	}
+ 
++	/* HACK(Y35A-SR) exp41 S10: stage cursor 3=numbering done (max-scan
++	 * finished); a stop here means the insertion-position scan spins. */
++	Y35A_SR_SLOT(0xD0, 3);
+ 
+ 	/*
+ 	 * Insert the oid into the parent's list in order.
+@@ -225,9 +253,14 @@
+ 	} else {
+ 		SLIST_INSERT_HEAD(parent, oidp, oid_link);
+ 	}
++	/* HACK(Y35A-SR) exp41 S10: stage cursor 4=inserted. */
++	Y35A_SR_SLOT(0xD0, 4);
+ 
+ 	/* Release the write lock */
+ 	lck_rw_unlock_exclusive(sysctl_geometry_lock);
++	/* HACK(Y35A-SR) exp41 S10: stage cursor 5=unlocked, resolved oid. */
++	Y35A_SR_SLOT(0xD0, 5);
++	Y35A_SR_SLOT(0xD1, (uint64_t)(uintptr_t)oidp);
+ }
+ 
+ void
