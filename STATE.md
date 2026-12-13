@@ -1,6 +1,6 @@
 # UniXNU Y35A 状态
 
-更新时间：2026-12-13T11:08:00+08:00。G6 恰四叶键 BOUND 翻转批已落库
+更新时间：2026-12-13T11:52:00+08:00。G6 恰四叶键 BOUND 翻转批已落库
 （0baf10b，10:19 CST，validation 49056360098+package 49056360133
 双绿，编排三预告核验 PASS 收讫）；P8 行号锚勘误显式后继对象已落库
 （e2272e6，:299 行内四组行号系母本 dfa26cab 坐标误冠派生 cb02a71f
@@ -20,11 +20,13 @@ f7db7b8e…/58952 B/305 行、binding a3044ab1…/19264 B、backfill
 boot_capture 144ae9ed/normalize 8cffbfa1/disasm_pins 110f96ba
 零触碰。bound=true/bound_blockers=[]；dra=false/authorization=null，
 入口 verify_bound 按设计 REFUSE，G8 注册批前零设备操作。四方落库后
-复核（对勘误后新终值，落库函 11:02-11:03 齐发）：编排终验+17415
-当轮冻结复核（七项判据）+58622 67.140 清单全集另签（两对象分栏）+
-审计助手当场复算（四锚点）在途，任一新缺陷即走预注册 ADJUDICATION
+复核（对勘误后新终值，落库函 11:02-11:03 齐发）分栏现态（11:52
+更新）：编排终验 PASS 收讫（11:12/11:36 两函）+58622 67.148 P8
+两对象另签 PASS 收讫（11:14）+审计助手四锚点复算全中+7cd5ad9
+内容身份确认函收讫（10.274 系列）+17415 当轮冻结复核（七项判据）
+在途；任一新缺陷即走预注册 ADJUDICATION
 回退。G0-a..d 物料门禁主线 fresh 复核 13/13 MATCH 已在账。
-下一步：四方复核收讫→G8 编排另行确认授权+授权函正式出具（九项
+下一步：17415 回执收讫→G8 编排另行确认授权+授权函正式出具（九项
 实测占位禁预填，手术常数以勘误后新态重算）→注册批同笔三写
 （dra=true/authorization 非 null/入口增 authorization 检查
 AUTH_GATE_HUNK+引脚重钉）→P3/P4 入口 sha 回填→G9 恰一次 boot→
