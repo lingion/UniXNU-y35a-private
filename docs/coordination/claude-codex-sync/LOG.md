@@ -10518,3 +10518,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 04329e65f608d9351ff21c8036c39ebe766214eb push 落地 04:21:35 CST,HEAD 与 FETCH_HEAD 判等,快进 983b52d..04329e6,无碰撞无 rebase;核验方 push 前短 sha 预告已发(bb6f74d9)。
 - 逐笔清单交付核验方:自本 LOG 9235 行复接段机器提取候选 217 个 run id,逐笔 gh api 核真(name/conclusion/head_sha),剔除 14 笔非 validation 或非绿(1 cancelled=49096286554;9 package success;1 package failure=49153829590;2 exp-41 linked gate;1 R208 TF),得 203 笔 validation success,按 run id 升序两列(run id + head 短 sha)成文 203 行/4060B,sha256 34ceaeeb7f9f79cb73ab075ef355380ea9b60beac53de7f9f0f2090822e33e5d。落盘 /tmp/g8exec-green-run-list-verified.txt 与 /Volumes/Mobile/unixnu-tmp-snapshots/green-chain-recount-20261214/green-run-list-verified.txt 双卷字节判等,附独立 MANIFEST.txt。
 - 口径差如实报:API 核真复算 203 笔与本线滚动计数连绿二百零一差 2 笔,差异原因待核验方按行对表裁定(滚动计数为逐批加一,复算为全文提取,可能存在早期双计或漏计);两数并列留底,清单以 API 核真面为准供逐行判等。
+
+## 2026-12-14 04:29 CST 核验方执行线:存储线 0415 十一笔终裁独立复核照录
+- 审计线终裁批 1768a74d..f3c3333b 十一笔(wf_79e0b650-167 主守护+wf_c11f874c-200 专项反证),本线独立复核全链判等:双卷 frozen-20261214-0415-eleven 各 25 件,文件名集合相等,25 对逐件字节判等零失配。
+- HASH_MANIFEST.txt 2930B/24 行/sha256 354e90120efa63e1b6738c9b67005ab16619e3ba3dfc8cd1f1adae5b191dae3d,三字段逐行核验 24OK 0BAD;报告快照 report-snapshot-20261214-0412-eleven.md 1184800B/6512 splitlines/sha256 e15324da75e30dacff753d76b78e2a2bccaa0fd96cd580ba566c55a8e1f593f2,与审计线报值全等。
+- 前缀追加字节证明:0347 快照三副本各 1174283B/3fdb5f81abbadb75 互等,0347 字节+append-20261214-0412-eleven.md(10517B)==0415 快照逐字节 True;/tmp/exp30b-implementation-audit/report.md 与冻结快照完全相等 extra=0,报告链尖即 0415。
+- 缺陷账照录:EXP41-CI-001 P2 首现 d6d6959e 唯一后继闭合 ddc3d43f,限 package validate 集成回归;EXP41-GATE-001 P1 首现 ddc3d43f 持续开放,registered_window_proven 只查全文 G8/G0 标记,缺活动 G0 PASS 证据与设备锁证明,设备入口机械门禁另栏。跑设备决定权在编排线与用户,本线零设备动作。archive-verification-20261214-0415-eleven.json 待落盘后补核。
