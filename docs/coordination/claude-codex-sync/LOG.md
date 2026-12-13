@@ -8717,3 +8717,4 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 红绿闭包:g8r1 仅 hunk 不改测试 70F505P3S rc1(68 红=authorization not registered 症状+2 红=入口 sha 钉,零环境错);g8g1 全重钉+新锁 582P+3S+32sub rc0(575 原有+7 新增,挂卷口径);g8g2 仅回滚两入口 7F575P3S rc1(四拒判腿 DID NOT RAISE=缺门真症状与四缺口批 pre-fix RED 同型,两 sha 钉+注册锁 count 红),恢复后 sha 判等。归档 README+SHA256SUMS 5/5 OK。
 - 正式批义务登记(归 G8 注册批当笔,翻转批后):同笔三写 dra=true+authorization 两层凭据登记+AUTH_GATE_HUNK;run-plan P3/P4(:296/:297)入口 sha 回填;58622 保留条款③其核;本演练全部输出为预备证据非正式证据。
 - 现态:HEAD=origin PUSH_EQUAL 4759e6a;bound=false/dra=false/authorization=null/blockers 恰 1 条;设备门零动作;30B 残锁 KEEP。等待项不变:58622 死锁措辞增量签核+17415 闭项。
+- 勘误(09:20,append-only):11b8e84 commit verify 行「git diff --numstat 9+/0-」系笔误,实际输出 8+/0-(该笔 LOG 追加 8 行);测试数与 SHA256SUMS 计数均实跑无误。历史 commit 不改写,以本条为准。
