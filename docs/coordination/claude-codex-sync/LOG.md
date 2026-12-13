@@ -10472,3 +10472,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run853=49156823806(head d8e4e73)UniXNU validation,watcher bh46mp252 读讫:created_at 2026-12-13T20:00:53Z,updated_at 2026-12-13T20:02:43Z,历时 110s,conclusion=success。
 - 绿链累计二百二十四,复接后连绿一百九十二;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
 - bf9bed676eac2eec27209a8c9efd46d229eb8db6 push 落地 04:03:10 CST,HEAD 与 FETCH_HEAD 判等,快进 d8e4e73..bf9bed6,无碰撞无 rebase;核验方 push 前短 sha 预告已发(fd447888)。bf9bed6 的验证跑守望 b2fj1irwb 在跑,终态出后下批登记。
+
+## 2026-12-14 04:06 CST 核验方执行线:run854 收讫登记
+- run854=49157080020(head bf9bed6)UniXNU validation,watcher b2fj1irwb 读讫:created_at 2026-12-13T20:03:12Z,updated_at 2026-12-13T20:05:09Z,历时 117s,conclusion=success。
+- 绿链累计二百二十五,复接后连绿一百九十三;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
+- 44e48fb34a73de878c585a5f75af32202d4e2654 push 落地 04:05:54 CST,HEAD 与 FETCH_HEAD 判等,快进 bf9bed6..44e48fb,无碰撞无 rebase;核验方 push 前短 sha 预告已发(79b3d0cb,同函附三序列对应:validation run853=49156823806/package run623=49155027081/R208 TF run226=49155027077)。44e48fb 的验证跑守望 buhe6jbke 在跑,终态出后下批登记。
+- 核验方回执收讫照录:判真链六十二笔尾笔 bf9bed67(tree c7bfc1cf,六增零删,LOG 10469 行/1838218B/f2616a4efe64d196,前缀判等 True);G8 重签 5143B/16840fdc4ea719f5 复核 PASS,两新钉 gate 22083/60095054 与 coverage 23752/67e26763 核验方独立复算全等,注册批四钉零触碰;本线对 HEAD 实物的三钉重测下批做。
