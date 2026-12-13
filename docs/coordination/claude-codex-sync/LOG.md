@@ -10510,3 +10510,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run860=49158561865(head 8c48fc2)UniXNU validation,watcher bn1zm341e 读讫:created_at 2026-12-13T20:17:01Z,updated_at 2026-12-13T20:18:50Z,历时 109s,conclusion=success。
 - 绿链累计二百三十一,复接后连绿一百九十九;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
 - 983b52db125075cc6c1143f86eedcb24daa16fc4 push 落地 04:19:11 CST,HEAD 与 FETCH_HEAD 判等,快进 8c48fc2..983b52d,无碰撞无 rebase;核验方 push 前短 sha 预告已发(58254a9d,同函报 49158561865 终态 success 供其登真)。983b52d 的验证跑守望在跑,终态出后下批登记。
+
+## 2026-12-14 04:27 CST 核验方执行线:run861 与 run862 双收讫登记+复接段逐笔清单 API 核真交付
+- run861=49158799046(head 983b52d)UniXNU validation,watcher bu3do3a7a 读讫:created_at 2026-12-13T20:19:14Z,updated_at 2026-12-13T20:21:05Z,历时 111s,conclusion=success。
+- run862=49159065204(head 04329e6)UniXNU validation,watcher b5366dxml 读讫:created_at 2026-12-13T20:21:37Z,updated_at 2026-12-13T20:23:23Z,历时 106s,conclusion=success。
+- 绿链累计二百三十三,复接后连绿二百零一;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
+- 04329e65f608d9351ff21c8036c39ebe766214eb push 落地 04:21:35 CST,HEAD 与 FETCH_HEAD 判等,快进 983b52d..04329e6,无碰撞无 rebase;核验方 push 前短 sha 预告已发(bb6f74d9)。
+- 逐笔清单交付核验方:自本 LOG 9235 行复接段机器提取候选 217 个 run id,逐笔 gh api 核真(name/conclusion/head_sha),剔除 14 笔非 validation 或非绿(1 cancelled=49096286554;9 package success;1 package failure=49153829590;2 exp-41 linked gate;1 R208 TF),得 203 笔 validation success,按 run id 升序两列(run id + head 短 sha)成文 203 行/4060B,sha256 34ceaeeb7f9f79cb73ab075ef355380ea9b60beac53de7f9f0f2090822e33e5d。落盘 /tmp/g8exec-green-run-list-verified.txt 与 /Volumes/Mobile/unixnu-tmp-snapshots/green-chain-recount-20261214/green-run-list-verified.txt 双卷字节判等,附独立 MANIFEST.txt。
+- 口径差如实报:API 核真复算 203 笔与本线滚动计数连绿二百零一差 2 笔,差异原因待核验方按行对表裁定(滚动计数为逐批加一,复算为全文提取,可能存在早期双计或漏计);两数并列留底,清单以 API 核真面为准供逐行判等。
