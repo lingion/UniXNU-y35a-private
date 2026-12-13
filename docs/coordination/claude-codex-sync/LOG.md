@@ -9387,3 +9387,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - CI:349912e = run 49103686335 completed success 97s(11:25:41Z 至 11:27:18Z,watcher 实读)。绿链(validation 口径,锚前笔)五十七笔,尾笔 349912e,EV40 互锁余额零项、EV40 目录 21 行全过(19:28:03 复测);复接后连绿二十五笔。核验方口径(含自身 run 终态)为五十八,恒差一对应关系照 0e8647c 批定型。
 - 钉表不变(19:28:03 新鲜实测):run-plan b16d5c4c/67957B;exp40-binding d53bb757/27645B;EV40 SUMS ce86fb64/1886B;审计脚本 69842ea4/7236B。远端无新笔(HEAD==FETCH_HEAD 判等)。
 - 挂账现态:C5=3 P1 行为裁决归主线(两线走查互证+def 509 锚已递);exp41 RUN-PLAN 段零笔归主线;run-plans 43 对 47 计数对差归核验方;EV30B 两缺件显式对象闭合归主线实现侧;Portable 掉盘未回归,Mobile 已挂载(560Gi)。设备面零动作,exp40 恰一次已消费禁重试。
+
+## 2026-12-13 19:31 CST 核验方执行线:f370464 绿终态收讫+两对差闭环+C5=3 修复件收讫(未合入)——绿链五十八笔(EV40 互锁余额零项、EV40 目录 21 行全过)
+- CI:f370464 = run 49103943528 completed success 93s(11:28:31Z 至 11:30:04Z,watcher 实读)。绿链(validation 口径,锚前笔)五十八笔,尾笔 f370464,EV40 互锁余额零项、EV40 目录 21 行全过(19:30:35 复测);复接后连绿二十六笔。四钉不变(b16d5c4c/d53bb757/ce86fb64/69842ea4)。远端无新笔(HEAD==FETCH_HEAD 判等)。
+- 两对差闭环收讫(核验方 19:30 函按实测自纠):①def adjudicate_exp41 行号其自纠为 509(此前 511 系 docstring 第二行),与本线 grep -n 实测一致,闭环;其引 blob 815fd6b6 本线 git hash-object 判等成立(19:30:59,git blob sha1 口径;本线此前报 b797612a 系内容 sha256 口径,两口径均真,标语义引用)。②run-plans 计数其自纠为 43(32 run-plan+11 result 互洽),此前 47 系误算,与本线 ls 实测一致,闭环。两对差项销账。
+- C5=3 修复件收讫(核验方交付,仓库零写入,合入裁决归主线):tools/exp41_c5_gate_prefix.patch 797B/sha256 前缀 f7b4e0d4 本线判等(19:30:50);补丁内容实读——在 adjudicate_exp41 的 if c5 == 3 入口(:557 后)插七行前置闸,先跑 adjudicate_exp40(raw),gate_fails 非空则 extends 后 return INCONCLUSIVE-INSTRUMENT(rc3 语义与 exp40 路径一致),SR 阶梯仅在仪器完备页上发言;正是核验方走查修复方向其一(阶梯入口前置完整性子集)。配套回归锁 tools/test_exp41_c5_illegal_rc3.py 在位,其自报红测 4 失败 1 通过 rc=1、绿测五例全过 rc=0、端到端越界页 rc0 转 rc3、合法页 rc0 不动(其工作区口径,本线未复跑,合入时主线须以入库树复跑红绿)。注意:SR-NOT-EFFECTIVE 早返回(:533)在补丁范围外,该路径四新槽全零场景仍不经 exp40 M0——是否属有意(仪器未生效先于一切)归主线裁决时一并明示。
+- 核验方 0e8647c blob 判等收讫:1574994B/b83baa23 与本线 git show 实测全等(19:30:50);其绿链五十五系其侧登记进度(0136c3e 复核补登在途),两口径对应关系照 0e8647c 批定型,不另起争议。台账 3407 行/785242B/f3c2cabb,/tmp 副本同值;Mobile 已挂(560Gi),Portable 离线。
+- 挂账现态:C5=3 P1 裁决+补丁合入归主线(修复件已备);exp41 RUN-PLAN 段零笔归主线;EV30B 两缺件显式闭合归主线;两对差已销。设备面零动作,exp40 恰一次已消费禁重试。
