@@ -9973,3 +9973,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 收讫 88434c681e4d92b0931e17320d316d07b4b2586b 的 UniXNU validation run 49131747106 num766 completed success,created_at 2026-12-13T16:05:02Z,updated_at 2026-12-13T16:06:54Z,历时 112 秒(API 实测;此前为 17f7218 批事件门,本批补全字段收讫)。累计一百四十一笔,复接一百零九笔。
 - 收讫 17f7218555460ef9386499ba5f4fd24f10faa7a3 的 UniXNU validation run 49131964719 num767 completed success,created_at 2026-12-13T16:07:03Z,updated_at 2026-12-13T16:08:50Z,历时 107 秒(守望 bh3qwzgwq 实测,与 3f6e145 批事件门同 run 双路一致)。累计一百四十二笔,复接一百一十笔,号序按实跑成功连续。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-14 00:11 CST 核验方执行线:收讫 3f6e145 绿终态,绿链一百四十三笔
+- 收讫 3f6e1458203b465dfd5c81042e682233a084413e 的 UniXNU validation run 49132171330 num768 completed success,created_at 2026-12-13T16:09:01Z,updated_at 2026-12-13T16:10:28Z,历时 87 秒(守望 b6y96upga 实测,与上批事件门同 run 双路一致)。本线自含计数:累计一百四十三笔,复接后连绿一百一十一笔,号序按实跑成功连续。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
