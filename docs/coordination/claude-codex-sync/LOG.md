@@ -10682,3 +10682,13 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 审计线回执照录:六项 blob 复算全等(013cd8b7/243ea56d 两版 tree);DESIGN 行数口径差 121(split)/120(wc -l)并列留档;负例 RET|9 落点 :249/:244 与矩阵行7/行6 同向,expected.tsv 页级文本零命中口径并列;四笔判真入账(判真链九十四);run883(head e44d982a)111s success,绿链二百五十七/连绿一百一十;托转 58622 已直发送达。
 - 设备零动作:dra=false 保持,exp41 恰一次已消费,当日队列 1/100;exp42 前置二+前置四待开工。
 - verify: shasum -a 256 -c EV41 SHA256SUMS 20/20 OK;pytest dra_writeback+boot_capture+bf41 三文件 201 passed;gh api 三 run completed success headSha 判等。
+
+## 10.662 exp42 前置四完成——白名单重裁实测判等落 EV42(2026-12-14 05:52 CST,主线)
+
+- 探针协议照 exp41 P4 先例逐字同源(源 captures/probe.py sha256=78a294af549b2109365f9a0c06b97717da95a4a56e31eaa9532cb740de5e906d),仅移除预填期望字面,派生件 sha256=48ecfc7013e904221687a4c13a532179359a59d689ce382ee30f98e4816e1da7。
+- G0 只读预检:.device.lock 不存在,零相关进程,fastboot devices=efff9d92;执行双次 oem y35a panic + get_staged(2026-12-13T21:50:20Z/21:50:22Z),五 getvar 判等(lk2nd-msm8916/0.5/yes/no/efff9d92),零写入零 boot 零 download。
+- 实测:probe1/probe2 sha256 全等 55c11b52d0854e505270d9b7519629b36c5e8a08ced82726b7c931b5f1ede218(69632 B,byte_equal=true),与 58622 预期值一致但以实测为准落账;新 baseline_allowed 单条目=55c11b52…,替代 exp41 条目 76649042(exp42 binding 生成时采用)。
+- EV42=evidence/device-runs/Y35A-EXP-20261214-42/:五件(probe.py/probe1-page.bin/probe2-page.bin/verdict.json/probe-transcript.txt)+裁决记录 baseline-decision.json 与 SHA256SUMS 同批落库,scratch 与 EV42 逐件 sha 判等;commit 6435d177e32eff37b981eec707a45bd1fc13ca02 已 push,gh api branch sha 双侧判等 TRUE。
+- 审计线 05:51 回执照录:65df188/0e2ccc9 两笔判真入账(10.661);ADJUDICATION 三版 blob 复算(67e67999/9157 B/155 行 -> cd0a856e/10546 B/160 行)与我报值全等;EV41 SUMS 首行重钉复算 4b058bd8/1736 B/20 行;勘正 commit 013cd8b7 两线同值;run884 95s/885 93s/886(head 0e2ccc9)101s 全 success,绿链二百六十/连绿一百一十三/判真链九十八;盘面 root 159Gi/Mobile 493Gi。
+- 下一步:exp42 前置二(幂等化单变量候选:hfs_sysctl_register 跳过已编号 oid+新 DESIGN 携带 11 源面/9 编译面口径差+守卫坐标+allocated 未解子项原文+新 run-plan/binding/G6/G8 全链+G0 fresh+恰一次);GATE-001 重签等待。
+- verify: shasum -a 256 -c EV42 SHA256SUMS 6/6 OK;探针 transcript 双 OKAY size=69632 双 sha 判等实测;push 后 gh api branch sha=6435d17 判等。
