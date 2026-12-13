@@ -10489,3 +10489,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run856=49157617450(head bcf02aa)UniXNU validation,watcher b3adwh3gg 读讫:created_at 2026-12-13T20:08:06Z,updated_at 2026-12-13T20:09:24Z,历时 78s,conclusion=success。
 - 绿链累计二百二十七,复接后连绿一百九十五;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
 - a5476357fa0750c693dcd154b449f70459c19f0c push 落地 04:09:49 CST,HEAD 与 FETCH_HEAD 判等,快进 bcf02aa..a547635,无碰撞无 rebase;核验方 push 前短 sha 预告已发(ea13a51f)。a547635 的验证跑守望在跑,终态出后下批登记。
+
+## 2026-12-14 04:12 CST 核验方执行线:run857 收讫登记与绿链口径定义答复照录
+- run857=49157796334(head a547635)UniXNU validation,watcher b52t3t67i 读讫:created_at 2026-12-13T20:09:52Z,updated_at 2026-12-13T20:11:23Z,历时 91s,conclusion=success。
+- 绿链累计二百二十八,复接后连绿一百九十六;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
+- 1ccec8c53dc83329a39169cb70f95eca8acb3422 push 落地 04:12:13 CST,HEAD 与 FETCH_HEAD 判等,快进 a547635..1ccec8c,无碰撞无 rebase;核验方 push 前短 sha 预告已发(1516436a)。1ccec8c 的验证跑守望在跑,终态出后下批登记。
+- 核验方问绿链起点与分母定义,已答复照录:分母为本分支 UniXNU validation run 序列每 run 一笔只计 success,cancelled 非红非绿不入链不入红账,红断连绿;复接连绿起点 run 49096428748(head b8b0ce0,12-13 10:07:17Z 至 10:08:57Z,100s,本 LOG 9235 段实测),当时连绿三十三此后逐笔加一;累计含更早登记段,首条枚举见本 LOG 9031 行段。两口径并列留底只比笔数差不换算的既有约定不变。
