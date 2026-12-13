@@ -8881,7 +8881,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 
 ## 2026-12-13 14:23 CST 核验方执行线:run-plan :29 历史参照行与双白名单矛盾勘误(93a376e 遗留)
 - 审计追加确认成立:93a376e 勘误只改 :27/:84/:273/:281,:29「历史参照(不进 baseline_allowed):exp-30/30B 页只作旁证」漏改,与 :27 双冻结白名单(含 30B 页)矛盾。本批 :29 行内勘误历史原文保留:不进白名单的仅 exp-30 页;裁决对照基线仍唯一 exp-31 页,30B 进白名单不改变 compare-plan §0 对照语义。run-plan d3ae85eb/67091 B/305 行保持无尾换行;控制段三段程序断言零触碰;binding.run_plan_status 互锁重钉 8da42bd5+LINE29-ERRATUM 尾注;SUMS binding 行重算 a5ff0d1e(19 件);backfill RUN_PLAN/BINDING/STATUS 三钉(:3 未触 STATUS_LINE 不动);域绿 223P+244sub rc0。
-- CURRENT/STATE 时区误标双落点归属登记:CURRENT.md :1「2026-12-13T00:04:00Z」系 08:04 CST 误缀 Z(9ecd6d9 08:07 CST 落笔,编排五状态件同步批),该件归编排状态面,已转编排修;STATE.md 三个更新时间头均 +08:00 正确缀,本线 fresh 全文扫描未见 Z 误标行,请审计给出 STATE 具体行号再对差。
+- CURRENT/STATE 时区误标双落点归属登记:CURRENT.md :1「2026-12-13T00:04:00Z」系 08:04 CST 误缀 Z(9ecd6d9 08:07 CST 落笔,编排五状态件同步批),该件归编排状态面,已转编排修;STATE.md 三个更新时间头均 +08:00 正确缀,本线 fresh 全文扫描未见 Z 误标行,请审计给出 STATE 具体行号再对差。[2026-12-13 19:03 CST 主线行内注复核闭环(58622 第三次提醒响应):STATE.md fresh 复扫四个更新时间头 :3/:13/:31/:50 全 +08:00(14:23 登记时三头,现四头系 14:55 第三勘误批新增),全文 T..Z 误标模式 grep 计 0;本句否定结论当前仍真,悬置对差就此闭环——审计侧如仍持 STATE Z 误标主张,须给出具体行号与代际 commit 再启对差,否则本项按无失配收口。历史原文零改写。]
 
 ## 2026-12-13 14:28 CST 核验方执行线:域绿原始输出凭据落档+8d0c1ee CI 换标登记
 - 核验方 8d0c1ee 终裁第五节凭据形态建议落实:域契约真跑(HEAD 79a9253,rc=0,223 passed+244 subtests)原始 stdout 落 evidence/gates/exp40-domain-green/domain-green-79a9253.out(sha256=4a2f70038cf2bbce571a7a7740d021a035af5a7dfba3b7d1f0493217b20502db)+README(命令/执行根/HEAD/时刻)。此前各批域绿均真跑但 stdout 未随批落档,自本批起随批入库。
