@@ -1,0 +1,25 @@
+{
+  "purpose": "exp42 pre-condition-4 baseline_allowed whitelist re-adjudication",
+  "authority": "58622 exp42 planning signoff condition 4 (read-only double staging probe, measured equality, single entry)",
+  "measured_page_sha256": "55c11b52d0854e505270d9b7519629b36c5e8a08ced82726b7c931b5f1ede218",
+  "byte_equal": true,
+  "page_size": 69632,
+  "probe_wall_utc": [
+    "2026-12-13T21:50:20Z",
+    "2026-12-13T21:50:22Z"
+  ],
+  "device_identity": {
+    "product": "lk2nd-msm8916",
+    "version": "0.5",
+    "unlocked": "yes",
+    "secure": "no",
+    "serialno": "efff9d92"
+  },
+  "operations": "oem y35a panic + get_staged x2 only; zero writes, zero boot, zero download",
+  "baseline_allowed_new": [
+    "55c11b52d0854e505270d9b7519629b36c5e8a08ced82726b7c931b5f1ede218"
+  ],
+  "supersedes_exp41_entry": "76649042c6a32a36540f1ec28e24bef4c8a483ee6ffa89a8e8670550ed56453c",
+  "probe_source_sha256": "48ecfc7013e904221687a4c13a532179359a59d689ce382ee30f98e4816e1da7",
+  "derived_from": "evidence/device-runs/Y35A-EXP-20261213-41/captures/probe.py sha256=78a294af549b2109365f9a0c06b97717da95a4a56e31eaa9532cb740de5e906d (protocol identical, expectation literal removed)"
+}
