@@ -8,6 +8,9 @@ g1 149 B 双落点、LT:129→134 两处、CURRENT:78 改面句两处,历史原�
 (validation 49077455158+package 49077455222,gh fresh 判等);SOURCE 批
 manifest/provenance 双件已程序派生(order-40 追加,互锁断言全过),契约
 测试+wiring 收编后随批落库;下一候选=exp41 细粒度游标(新计划+G0+恰一次)。
+19:29 第四勘误批(wb1e6k25o 四透镜扫描收口,LOG 19:29 节):下一动作旧待办段历史化
+(30B 链已执行,原件 binding bound=true/RESULT.md:44/:60)+LT 10:40 节坐标勘误,
+两 P2 闭;扫描 22 候选 20 裁决腿全清单与六腿驳回登记见 LOG。
 
 历史状态段落(13:56 STATUS-ERRATUM 原文):
 更新时间:2026-12-13T13:56:00+08:00。exp40 STATUS-ERRATUM 措辞勘误批
@@ -570,7 +573,14 @@ exp31-binding 同型引文属历史证据闭包锁定件，保留不改写
   run-plan 回填恰十文件）。四件核心零改动。order-39 中间态通知
   收讫（其自身套件在跑，HEAD 配对 43==43 绿确认），最终回执待通知。
 
-## 下一动作
+## 下一动作(历史清单:30B 链已执行完毕,19:29 注)
+
+（19:29 注:本清单系 30B 时期旧待办,下列第 1 条链已全链执行——30B binding
+bound=true/bound_blockers=[]、run-plan :3 BOUND(2026-12-12 16:36 CST)、
+恰一次 boot OKAY wall=2026-12-12T08:44:59Z(RESULT.md:44)、首跑收口立即回写
+device_run_allowed=false(RESULT.md:60,16:46 CST);第 2 条裁决批已落库(本段
+已勾掉项自证)。原清单字节保留作历史,wb1e6k25o state:538 P2 由本注闭合;
+当前活链见头部现态段与 LIVE-TARGET 当前节:下一候选=exp41,新计划+G0+恰一次。）
 
 1. LINKED-GATE 域已双通道全绿收口（48821128145 全绿+58622 aedae32
    重签 GREEN manifest e6608dca+18778 真实样本复核，三方判等）。
