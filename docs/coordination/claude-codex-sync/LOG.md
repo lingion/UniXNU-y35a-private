@@ -8646,3 +8646,14 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 归档 round-exp40-a2-backfill-landing-20261213-0742 SHA256SUMS 50/50 OK(域代理 REPORT/identities/repo.diff+沙盒 19 日志+两笔 landed diff+t1-t9 日志+五变异 binding 件+bootcap-rc 五份+COVERAGE-NOTE 补行惯例照 batchA)。
 - 58622 回函已发(67.129 红窗与 4ed61af 交叉时序同判+backfill 域两笔身份+第二处修法取证+R6 重开条件之一满足);正式全量 READY 签核请求随 CI 绿发出。
 - 现态:HEAD=origin PUSH_EQUAL 4acc647;focused 52 不变;bound=false/dra=false/authorization=null/blockers 恰 1 条不变;设备门零动作;30B 残锁 KEEP 不入。下一动作:G8 措辞注册批(run-plan Device operations 补 G8 注册步明文+binding run_plan_status 重钉+backfill 三常量 sha 重钉,三文件互锁同笔;backfill 新 pin=bed32eee)→三方全量 READY 签核→恰三键 BOUND 翻转(复演重钉 boot_capture 144ae9ed/disasm_pins 110f96ba/run-plan 届时新值/binding 翻转前值)。
+
+## 2026-12-13 08:00 CST claude 主线:G8 措辞注册批 8f55ab2 落库 push——run-plan 注册步明文+三文件 sha 互锁同笔,审计助手 P2 三条件全落
+
+- 批内容(3 文件 15+/13-,注册批性质):run-plan :270-271 插入 G8 注册步明文+空行(2+/0-,303→305 行,判据区 :91-211 与 Rulings :242 逐字节零触碰);binding run_plan_status 单键重钉(1+/1-,bound/dra/authorization/blockers 零触碰);backfill 12+/12-(两常量+STATUS_PIN 整串锚+行数 305+段3 区间 266-288 与 sha 重算+行号注释 283/285,DISASM_PINS_SHA256_PIN 110f96ba 不变)。
+- G8 明文要点:G6 恰三键 diff 后 dra 仍 false,入口 verify_bound 按设计 REFUSE,只读 run-plan 不得据 BOUND 判可上机;G8 G0 全门禁+编排方另行确认后注册批同笔三写(dra=true/authorization 非 null 授权记录/入口增 authorization 检查——后者归 G8 当批计划项);此后才允许恰一次 boot,收口立即回写 false(authorization 记录保留)。
+- 新冻结身份三元组:run-plan 1d37f6c9417cb3c1403e6e66ff45f7a6555aed110b459136e31ea0759d36af37(305 行);binding 0afa969261a10efa2ede259e50c7d9514febcfb2f6d3374c34fddaa272ad9435;backfill 7dc318bf200cd5ce42136d3cac734c928302c431a69d43143c7d115dd89994a0;段3 sha 141b0315(266-288)。
+- 红绿:r1 仅改 run-plan 未重钉 3F162P rc1(file_sha_equals_status_embedded/whole_file_sha/control_segments 三锁咬合留证);g1 重钉后核验场四文件 575P+3S+32sub rc0;g2 真树四文件 fresh 577P+1S+32sub rc0。三原件保存字节+landed diff 归档 round-exp40-g8-wording-20261213-0757 SHA256SUMS 10/10 OK。
+- 编排 backfill 域独立复验 PASS 收讫(dcc6494+4acc647 身份全判等/修前 7F31P 与 t2 逐项同/修后五态与 t3-t8 全同/四刀突变 m4 内层分支判定等价突变属冗余防御无害非覆盖缺口/谓词直探四合法态全收八非法态全 RED);其终轮全量范围确认=批 B+A2 三域+4ed61af+4acc647+G8 措辞批,等本批落库通报即开跑。
+- 3452c1f validation 49042567314 success(watch bsbzop5sd rc0)。8f55ab2 两线已触发 validation 49043150463+package 49043150468,watch b5ydpnen0 盯守,收口后补记。
+- G6 复演重钉清单更新(翻转批重跑必全部重钉):boot_capture 144ae9ed/disasm_pins 110f96ba/run-plan→1d37f6c9/binding 翻转前值→0afa9692。
+- 现态:HEAD=origin PUSH_EQUAL 8f55ab2;focused 52 不变;bound=false/dra=false/authorization=null/blockers 恰 1 条不变;设备门零动作;30B 残锁 KEEP 不入。下一动作:8f55ab2 CI 收口→三方通报新三元组(编排终轮全量开跑+58622 全量 READY+审计助手 P2 复算销项+17415 闭项)→三方 READY 收讫→P9 登记+恰三键 BOUND 翻转。
