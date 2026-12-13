@@ -10835,3 +10835,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run908 收讫:watcher ba77rfw3h 读 49176135224(9e015c0a)23:02:02Z->23:03:54Z 112s success(push 07:02:00 后 2s 创建);绿链累计二百八十连绿二百四十八(补记后基线)。
 - 9e015c0 push 07:02:00 HEAD 与 FETCH_HEAD 判等(同批实测)。
 - 217 产物四件全值仍待其发(索要已两次发出),到货即独立下载复算登记;下一批 sha 出即预告。
+
+## 2026-12-14 07:08 CST 核验方执行线:run909 收讫
+- watcher bm33ovv6v 读 run909=49176505972(41a81b8)23:05:25Z->23:07:20Z 115s success(push 07:05:23 后 2s 创建);绿链累计二百八十一连绿二百四十九(补记后基线)。
+- 41a81b8 push 07:05:23 HEAD 与 FETCH_HEAD 判等(同批实测)。
