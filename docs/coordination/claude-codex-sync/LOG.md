@@ -10478,3 +10478,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 绿链累计二百二十五,复接后连绿一百九十三;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
 - 44e48fb34a73de878c585a5f75af32202d4e2654 push 落地 04:05:54 CST,HEAD 与 FETCH_HEAD 判等,快进 bf9bed6..44e48fb,无碰撞无 rebase;核验方 push 前短 sha 预告已发(79b3d0cb,同函附三序列对应:validation run853=49156823806/package run623=49155027081/R208 TF run226=49155027077)。44e48fb 的验证跑守望 buhe6jbke 在跑,终态出后下批登记。
 - 核验方回执收讫照录:判真链六十二笔尾笔 bf9bed67(tree c7bfc1cf,六增零删,LOG 10469 行/1838218B/f2616a4efe64d196,前缀判等 True);G8 重签 5143B/16840fdc4ea719f5 复核 PASS,两新钉 gate 22083/60095054 与 coverage 23752/67e26763 核验方独立复算全等,注册批四钉零触碰;本线对 HEAD 实物的三钉重测下批做。
+
+## 2026-12-14 04:08 CST 核验方执行线:run855 收讫登记与三钉重测对表
+- run855=49157382631(head 44e48fb)UniXNU validation,watcher buhe6jbke 读讫:created_at 2026-12-13T20:05:56Z,updated_at 2026-12-13T20:07:33Z,历时 97s,conclusion=success。
+- 绿链累计二百二十六,复接后连绿一百九十四;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
+- bcf02aa49fcaebb5a8440d5225b8517845a73983 push 落地 04:08:04 CST,HEAD 与 FETCH_HEAD 判等,快进 44e48fb..bcf02aa,无碰撞无 rebase;核验方 push 前短 sha 预告已发(ed49a759)。bcf02aa 的验证跑守望 b3adwh3gg 在跑,终态出后下批登记。
+- 三钉对 HEAD 实物重测(bcf02aa 时点,git cat-file blob 与工作区字节判等):run-plan 31858B/2c6c3090e170ec53ab1177e8d0c17c6a1e2857189393f34a61ca826ba3ac6cbc;exp41-binding.json 16909B/3fd18c4d205b86c55589cae69d2727013057097d830adffc0787407c4b315092;SHA256SUMS 774B/77df676d6ea7bdb076e5d293ec6dd0640386cfea513129bc1ed7254d1ada4cef;SUMS 9 行 9OK 0FAIL;binding bound=true 零 blockers,device_run_allowed=true,authorization 已填;captures 双页 probe1/probe2-page.bin 各 69632B,sha256 前十六均 76649042c6a32a36 互等。三钉与 d6d6959e 注册批钉值全等,G8 重签批未触碰注册件,与核验方复核结论互认。
