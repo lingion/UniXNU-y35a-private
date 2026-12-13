@@ -1,0 +1,25 @@
+diff --git a/bsd/hfs/hfs_vfsutils.c b/bsd/hfs/hfs_vfsutils.c
+--- a/bsd/hfs/hfs_vfsutils.c
++++ b/bsd/hfs/hfs_vfsutils.c
+@@ -4391,7 +4391,20 @@
+ 		y35a_sr_i++;
+ 		Y35A_SR_SLOT(0xCE, y35a_sr_i);
+ 		Y35A_SR_SLOT(0xCF, (uint64_t)(uintptr_t)e->oid);
+-		sysctl_register_oid(e->oid);
++		/*
++		 * Y35A-SR-IDEM (exp42, order 41): idempotent registration.
++		 * xnu-4903 sysctl_register_oid has no duplicate check; the
++		 * linker-set early pass already registered every oid on this
++		 * chain (all 9, incl. the static allocated base). Registering
++		 * an already-linked oid self-loops the parent SLIST and the
++		 * next scan spins (exp41 SR-INSERT-SPIN, audit
++		 * ROOT-CAUSE-CONFIRMED). Skip oids already numbered; OID_AUTO
++		 * (-1) means never registered. No new stores; exp41 cursors
++		 * unchanged so the walk still reports every visited oid.
++		 */
++		if (e->oid->oid_number == OID_AUTO) {
++			sysctl_register_oid(e->oid);
++		}
+ 		/* HACK(Y35A-SR) exp41 S9: return mark, high bit | index. */
+ 		Y35A_SR_SLOT(0xCE, 0x8000000000000000ULL | y35a_sr_i);
+ 		e = e->next;
