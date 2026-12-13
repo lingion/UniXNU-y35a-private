@@ -10484,3 +10484,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 绿链累计二百二十六,复接后连绿一百九十四;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
 - bcf02aa49fcaebb5a8440d5225b8517845a73983 push 落地 04:08:04 CST,HEAD 与 FETCH_HEAD 判等,快进 44e48fb..bcf02aa,无碰撞无 rebase;核验方 push 前短 sha 预告已发(ed49a759)。bcf02aa 的验证跑守望 b3adwh3gg 在跑,终态出后下批登记。
 - 三钉对 HEAD 实物重测(bcf02aa 时点,git cat-file blob 与工作区字节判等):run-plan 31858B/2c6c3090e170ec53ab1177e8d0c17c6a1e2857189393f34a61ca826ba3ac6cbc;exp41-binding.json 16909B/3fd18c4d205b86c55589cae69d2727013057097d830adffc0787407c4b315092;SHA256SUMS 774B/77df676d6ea7bdb076e5d293ec6dd0640386cfea513129bc1ed7254d1ada4cef;SUMS 9 行 9OK 0FAIL;binding bound=true 零 blockers,device_run_allowed=true,authorization 已填;captures 双页 probe1/probe2-page.bin 各 69632B,sha256 前十六均 76649042c6a32a36 互等。三钉与 d6d6959e 注册批钉值全等,G8 重签批未触碰注册件,与核验方复核结论互认。
+
+## 2026-12-14 04:10 CST 核验方执行线:run856 收讫登记
+- run856=49157617450(head bcf02aa)UniXNU validation,watcher b3adwh3gg 读讫:created_at 2026-12-13T20:08:06Z,updated_at 2026-12-13T20:09:24Z,历时 78s,conclusion=success。
+- 绿链累计二百二十七,复接后连绿一百九十五;口径不变:只计 UniXNU validation,package 与 R208 系列单列。
+- a5476357fa0750c693dcd154b449f70459c19f0c push 落地 04:09:49 CST,HEAD 与 FETCH_HEAD 判等,快进 bcf02aa..a547635,无碰撞无 rebase;核验方 push 前短 sha 预告已发(ea13a51f)。a547635 的验证跑守望在跑,终态出后下批登记。
