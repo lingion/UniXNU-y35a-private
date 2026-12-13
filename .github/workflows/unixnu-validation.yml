@@ -168,4 +168,5 @@ jobs:
             tests/test_y35a_tf_emmc_root_fallback_patch.py \
             tests/test_y35a_linked_gate_exp41_normalize.py \
             tests/test_y35a_exp41_dra_writeback.py \
-            tests/test_y35a_exp41_probe_evidence.py
+            tests/test_y35a_exp41_probe_evidence.py \
+            tests/test_y35a_exp42_variant_contract.py

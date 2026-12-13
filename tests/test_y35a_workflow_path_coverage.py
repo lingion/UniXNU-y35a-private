@@ -196,6 +196,24 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "scripts/ci/build_y35a_ci_package.py",
         "scripts/ci/verify_r208_native_kernel.py",
     ),
+    # exp42 variant contract (order-41 sysctl idempotence guard): same
+    # input shape as the exp41 variant contract above, pointed at the
+    # exp42 pair, the frozen guard patch, the landed pre-registered
+    # DESIGN, the pre-4 measured baseline page and the exp41 base-chain
+    # manifest it freezes orders 0..40 against.
+    "tests/test_y35a_exp42_variant_contract.py": (
+        "ci/native-build-manifest.r208-exp42-v1.json",
+        "ci/native-source-provenance.r208-exp42-v1.json",
+        "patches/xnu/native-y35a-sysctl-idempotent-v1.patch",
+        "evidence/device-runs/Y35A-EXP-20261214-42/DESIGN.md",
+        "evidence/device-runs/Y35A-EXP-20261214-42/captures/probe1-page.bin",
+        "ci/native-build-manifest.r208-exp41-v1.json",
+        ".github/workflows/unixnu-validation.yml",
+        ".github/workflows/r208-tf-validation.yml",
+        ".github/workflows/y35a-ci-package.yml",
+        "scripts/ci/build_y35a_ci_package.py",
+        "scripts/ci/verify_r208_native_kernel.py",
+    ),
     # exp40 binding backfill (G3 21-key batch): reads the landed exp40
     # binding, the 30B binding count pair and the validation focused list
     # (HEAD blobs). Both bindings live under evidence/, watched by the

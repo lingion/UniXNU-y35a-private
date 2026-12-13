@@ -263,7 +263,7 @@
     "sha256": "01c105678d3c959a868bafb774cbded77bde3e5b01b31fd4f34db845e7a5cf25",
     "status": "source-candidate"
   },
-  "kind": "R208 TF SD native build plan, exp41 sysctl register probe variant",
+  "kind": "R208 TF SD native build plan, exp42 sysctl idempotence guard variant",
   "native_inputs": {
     "availability_commit": "f17c3d161f882128fb55324d3fb92adb6a7a6f7b",
     "availability_tag": "AvailabilityVersions-33.200.7",
@@ -563,14 +563,45 @@
     "sha256": "05aad6ca09c2c95582e4114957c07dfd5080f045d81a33e944d2559298707980"
   },
   "exp42_experiment": {
-    "base_manifest_path": "ci/native-build-manifest.r208-exp41-v1.json",
     "base_chain_orders": "0..40 (exp41 全链原样,含 order40 S9/S10 观测)",
+    "base_manifest_path": "ci/native-build-manifest.r208-exp41-v1.json",
+    "compare_plan": {
+      "path": "/Volumes/Mobile/unixnu-evidence-backup/exp40-compare-plan-03a8d8-20261212-1801/exp40-compare-plan.md",
+      "sha256": "7bc2fce0f85c0bd44ee1e4c57190530d4aa367e318792a5007c56a8fb7ff26bc",
+      "size": 3805
+    },
+    "device_run_allowed": false,
+    "landing_note": "exp42 由 exp41 清单派生:基链 0..40 全等,仅追加 order-41 幂等 guard(单变量行为变更,walk 内 register 调用加 oid_number==OID_AUTO 判据);exp41_experiment 键更名 exp42_experiment,order39_entry/order40_entry/probe_package 等基链钉不动;compare_plan 沿用 exp40 判读真源,判读表逐字继承 exp41 勘正后 9 版(DESIGN.md 预注册)。本件为 build 49170641775 failure(plan-only ordered patch list differs from source provenance,manifest 两键曾误继承 exp41 指向)的闭包修复批新件。",
+    "miniamfi_fork_note": "exp40 不混 order-39 miniamfi 换体:分叉点=29b5737(8c9411fa 基链态)。现行工作树 fallback-v3 已前进(2528b1f 换体/a66926c 接线/f17d0e9 修复,工作区 sha 035a1fd7…),exp40 独立实验清单不承接该三笔;上机接线时由主线核对与最新主链的相容性。",
+    "order39_entry": {
+      "order": 39,
+      "path": "patches/xnu/native-y35a-mountroot-path-probe-v2.patch",
+      "sha256": "e3c142d3eb0c83f6fa55273171b1962a9c7c1300d53c898c7116b14a5dc03413",
+      "target_tree": "xnu-source"
+    },
+    "probe_package": "/Volumes/Mobile/unixnu-evidence-backup/round-mountroot-order40-s7-20261212-1725",
+    "probe_patch_frozen_sha256": "e3c142d3eb0c83f6fa55273171b1962a9c7c1300d53c898c7116b14a5dc03413",
+    "status": "landed-experiment-variant",
+    "order40_entry": {
+      "order": 40,
+      "path": "patches/xnu/native-y35a-sysctl-register-probe-v1.patch",
+      "sha256": "6b49ec7b1fd9eb3b3cc0abb9b30d85c4866f9b5c269c4bf556a5ecdb47e30939",
+      "target_tree": "xnu-source"
+    },
+    "parent_candidate": "Y35A-EXP-20261213-41 (SR-INSERT-SPIN adjudicated, one-shot consumed)",
+    "base_manifest_blob_sha256": "2396245d8c38971e3ebf972ffeecc1c5c4458a91812bac0d2f7c2e32744f1162",
+    "order41_entry": {
+      "order": 41,
+      "path": "patches/xnu/native-y35a-sysctl-idempotent-v1.patch",
+      "sha256": "8bbba3e647421acb33e39a938c63f1f656e467f2f517246d9b7963352b612d1c",
+      "target_tree": "xnu-source"
+    },
     "single_variable": "order41 hfs_sysctl_register idempotence guard (skip oid_number != OID_AUTO); zero new stores, exp41 cursors byte-identical",
-    "design_doc": "evidence/device-runs/Y35A-EXP-20261214-42/DESIGN.md",
     "hack_registry": [
       "HACK(Y35A-SR-IDEM): idempotence guard, retire with source-level de-duplication after D1",
       "HACK(Y35A-SR): exp41 probes inherited, retire after register-hang adjudication"
     ],
-    "baseline_allowed_measured": "55c11b52d0854e505270d9b7519629b36c5e8a08ced82726b7c931b5f1ede218"
+    "baseline_allowed_measured": "55c11b52d0854e505270d9b7519629b36c5e8a08ced82726b7c931b5f1ede218",
+    "design_doc": "evidence/device-runs/Y35A-EXP-20261214-42/DESIGN.md"
   }
 }
