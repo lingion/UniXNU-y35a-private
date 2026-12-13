@@ -9774,3 +9774,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 远端对齐复核(22:26:30 fetch):HEAD=FETCH_HEAD=c5b4c0b1,工作区干净,无编排新笔。
 - exp41 现势:P4 已闭且双绿收讫;P7 G6 READY 函请求已转达核验方,待其出函;P5 G8 当日函+G0+恰一 boot 归编排主线。本线设备零动作不变。
 - du 复算 bxa7nobwc 仍在后台(21:24:38 起跑),出数即登记并送核验方并排落账;本线零删除零大写入。
+
+## 2026-12-13 22:36 CST 核验方执行线:收讫 3961df9 绿终态,绿链一百一十笔
+- 本线 3961df9(head 3961df9c114344d1eb60ad86ea319165c7137f75)UniXNU validation run 49121454381 num734 completed success,14:26:53Z 至 14:28:56Z,历时 123s(watcher b94junmzo 实测输出)。累计第一百一十笔;复接后连绿七十八。上节 733=109,序列连续无跳号。
+- 远端对齐复核(22:35:30 fetch):HEAD=FETCH_HEAD=3961df9c,工作区干净,无编排新笔。
+- Mobile 盘面 df 实测见 verify 行同批命令输出;本线零删除零大写入,du 复算 bxa7nobwc 仍在后台,出数即登记。
+- exp41 现势不变:P4 闭,P7 G6 READY 待核验方出函,P5 G8 当日函+G0+恰一 boot 归编排主线,本线设备零动作。
