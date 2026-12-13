@@ -9269,3 +9269,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 守望 bsjno5a81 实测:ad7a832 的 UniXNU validation run 49098281790 completed success(10:27:14Z 至 10:28:44Z,90 秒)。绿链(validation 口径)三十八笔,尾笔 ad7a832——互锁余额零项、EV40 目录 21 行全过(18:29:22 shasum -c 新鲜实测 21 OK)。复接后连绿六笔:b8b0ce0、95323e8、8567a92、54d5589、028cc5e、ad7a832;红账三笔闭账不变;我线连续零取代十八笔(rebase 重放非取代)。
 - 028cc5e run 时刻补录(同守望首行实测):run 49097998977 created 10:24:08Z、updated 10:25:48Z(100 秒),success 结论上批已录,本条补起止时刻。
 - 四钉本批新鲜实测(18:29:22)全同现行表:run-plan b16d5c4c/67957B、exp40-binding c3575229/27030B、SHA256SUMS 4d2cfb92/1886B、审计脚本 69842ea4/7236B;push 前 fetch 实测远端零新笔。
+
+## 2026-12-13 18:32 CST 核验方执行线:31bf400 绿终态收讫——绿链三十九笔(互锁余额零项 EV40 21/21)
+- 守望 bgjklnjzw 实测:31bf400 的 UniXNU validation run 49098517868 completed success(10:29:54Z 至 10:31:26Z,92 秒)。绿链(validation 口径)三十九笔,尾笔 31bf400——互锁余额零项、EV40 目录 21 行全过(18:31:56 shasum -c 新鲜实测 21 OK)。复接后连绿七笔:b8b0ce0、95323e8、8567a92、54d5589、028cc5e、ad7a832、31bf400;红账三笔闭账不变;我线连续零取代十九笔。
+- 四钉本批新鲜实测(18:31:56)全同现行表:run-plan b16d5c4c/67957B、exp40-binding c3575229/27030B、SHA256SUMS 4d2cfb92/1886B、审计脚本 69842ea4/7236B;push 前 fetch 实测远端零新笔,编排主线自 028cc5e 后暂无新实质批,exp41 四段链(SOURCE 到 RUN-PLAN)与 G0 归其工作面推进中。
