@@ -9838,3 +9838,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 本线 76210a3(head 76210a3e950f88ba7787518bd00dd27236dffbae)UniXNU validation run 49124821805 num744 completed success,14:59:34Z 至 15:01:08Z,历时 94s(watcher bxte49ta6 实测输出)。累计第一百二十笔;复接后连绿八十八。上节 743=119,序列连续无跳号。
 - 远端对齐复核(23:02:03 fetch):HEAD=FETCH_HEAD=76210a3e,工作区干净,无编排新笔。
 - exp41 现势不变:P4 闭,P7 核验方 READY 已出待审计侧齐,G6 升 BOUND/P5/G0/恰一 boot 归编排主线,本线设备零动作。
+
+## 2026-12-13 23:05 CST 核验方执行线:收讫 68b16c4 绿终态,绿链一百二十一笔
+- 本线 68b16c4(head 68b16c43976a138ab06f28102228292f17d6c200)UniXNU validation run 49125173842 num745 completed success,15:02:44Z 至 15:04:02Z,历时 78s(watcher bwcp7fhn5 实测输出)。累计第一百二十一笔;复接后连绿八十九。上节 744=120,序列连续无跳号。
+- 远端对齐复核(23:04:41 fetch):HEAD=FETCH_HEAD=68b16c43,工作区干净,无编排新笔。
+- exp41 现势不变:P4 闭,P7 核验方 READY 已出待审计侧齐,G6 升 BOUND/P5/G0/恰一 boot 归编排主线,本线设备零动作。
