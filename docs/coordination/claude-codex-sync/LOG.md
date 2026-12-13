@@ -10645,3 +10645,14 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 
 ## 2026-12-14 05:30 CST 核验方执行线:run880 收讫登记(同批并账)
 - run880=49166165704(head b03604a01c86dd2d7f2e3fb562682c70320a2f1a)2026-12-13T21:27:48Z->21:29:52Z 124s completed success(watcher bpbuzbg8q 实测,push 05:27:46 后 2s 创建)。绿链累计二百五十三,复接后连绿二百二十一(补记后基线,本线口径),与判真方 10.652 报的二百五十三累计判等。本笔与前节 10.652 照录及勘正同批推送。
+## 10.651 exp42 前置一勘正批三 commit 落库(2026-12-14 05:32 CST,主线)
+
+- 58622 裁决函链收讫判等:SIGNOFF-58622-exp41-run-adjudication-20261214-0414.md 最终版 sha256 2d92f10fbfbd518c816b9ab205fc7f383635266204133eebf0b238297e1489f1/7070 B;勘正上界 9 版覆盖前函 11 版;裁决一 RUN 执行链 PASS/裁决二勘误增补 9 链/裁决三 exp42 条件放行两前置/GATE-001 P1 新增。
+- 勘正 commit(rebase 后 cfebf78):解码器五处值集 9 版+四伴生文案 b1e7a866/57472 B;DESIGN 注 5 文末追加 843ca513(121 行,表区 dl[70:82] region sha 0ff93643 零触碰);gen 独立转写五处+REGDONE/08 页 RET|9+40 负例移 10,--check 0 failures 重生成 31 页 31/31 SUMS OK;gates b9c2ed37;三侧 binding decoder 重钉+history 各一条;bf41 121 断言+双 PIN;bf40 PIN;三目录 SUMS 行;count 62 不变。
+- 前置一取证:exp41 页 55c11b52 勘正后重解码 DECODE_RC=0 branch=SR-INSERT-SPIN(「第 9 个 oid 停在插入定位 scan」),58622 放行条件实证满足;红绿:摘第 1 处 rc3 INCONCLUSIVE 红(gates 33 绿如实登记,负例已移 10 plain-9 无契约腿),摘第 5 处契约红 3 failed(gates 行7+probe 两锁),复原 72 passed+124 subtests;取证落 unixnu-offline-scratch/exp42-correction/(重解码/红绿四件/decoder 备份)。
+- audit 补项 commit(17ad679):补 _sysctl_list 静态链尾遍历(qword 初值->链节 oid@0/next@8->nm 反查->环保护,reg() 回放语义零改动);对 49089541462 kernel.macho(sha 468a4f48 判等)实跑 rc0:static tail=[allocated],walk#9 allocated,early 1457,walk#1-8 SELF-LOOP 与原版逐字一致,HANG walk#9 insertion scan on kdebug,ROOT-CAUSE-CONFIRMED;与 /tmp/audit-double-58622-preview.py 复跑 diff 判等(modulo static-tail print)。
+- GATE-001 commit(a3f9a35):registered_window_proven 活动态证明替代全文 token 检查;活动段=首个状态行第一个历史原文前,判 BOUND/G8-REGISTERED 拒 REVOKED/PENDING/DRAFT;dra=true 只认注册两写后 boot 前窗口(无 POSTBOOT+未消费+无回写 note);关闭态锁合同声明(CI 离线不可实物检查,device-lock.txt 在场+lock_started 代际判等;exp40 历史键形以回写 note+锁账);八腿负控 RED 7 failed/1 passed->修后 28 passed;锻 rp 走临时目录 mock ROOT 落库件零触碰;须报 58622 另签。
+- 审计线 05:06/05:12 两函照录:219 行刷新件独立实测全等;209 对 203 口径差闭合(6 cancelled 逐笔);九笔 0503 双卷 21 件复核全等(清单 2450 B/20 行 60cacfb4,报告 1200911 B/6597 行 4f03f646,追加 9610 B/49 行 46b083e8);EXP41-LOG-002 撤回依据成立/EXP41-LOG-001 保留优先级二 81e669cc 闭合;判真链 85 笔(e9b11c53/29a8efc8);run875 93s/run876 110s success;磁盘 root 160Gi/Mobile 500Gi/Portable 缺位。
+- rebase 事件:本地三 commit(原 075a973/6e6b815/cf6ae8b)rebase 到远端尖 b03604a 之上,新 sha cfebf78/17ad679/a3f9a35;rebase 后十契约 586 passed/124 subtests+十二文件 598 passed/658 subtests 全绿(HEAD-tracking 判等项 commit 后与 rebase 后双复跑)。
+- 设备零动作:前置一纯离线,dra=false 保持,exp41 恰一次已消费禁同候选重试,当日队列 1/100;exp42 前置二(幂等化单变量+新计划全链)待 58622 复核后开工。
+- verify: pytest 十二文件 598 passed/658 subtests(rebase 前十文件 586 passed/124 subtests);gen --check 0 failures;31/31 SUMS OK;audit rc0 ROOT-CAUSE-CONFIRMED 与预演 diff 判等;GATE-001 RED 7F->GREEN 28P;重解码 rc0 SR-INSERT-SPIN。

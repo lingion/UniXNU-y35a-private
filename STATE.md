@@ -1,5 +1,34 @@
 # UniXNU Y35A 状态
 
+更新时间:2026-12-14T05:32:00+08:00。exp42 前置一勘正批(本批,三 commit 已
+rebase 到远端尖 b03604a 之上:勘正 cfebf78/audit 补项 17ad679/GATE-001 a3f9a35;
+58622 裁决函最终版 sha256 2d92f10f/7070 B 实物判等收讫,勘正上界 9 版为准):
+①解码器 S9 walk 值集上界 8->9 五处+四伴生文案(8680e523->b1e7a866/57472 B);
+DESIGN 勘误注 5 文末追加(119->121 行,判读表区 dl[70:82] 字节零触碰,region
+sha 0ff93643 不变;94f1d097->843ca513);夹具生成器独立转写五处同步+REGDONE/
+08 页 RET|9+40 负例边界移 10,--check 判据零失败重生成 31 页(08/09/23/24/40
+五 bin 联动);gates 负例 9->10/行7 RET|9(976c79df->b9c2ed37);三侧 binding
+decoder_sha256 重钉+pin_rebackfill_history 各追加一条;bf41 行数断言 121+双
+整文件 PIN+bf40 PIN+三目录 SUMS 行同笔;focused 清单数不变 62。
+②前置一实证:勘正后对 exp41 现有页 55c11b52 离线重解码 rc0 落 SR-INSERT-SPIN
+(58622 放行条件满足,取证 unixnu-offline-scratch/exp42-correction/);红绿
+双向:摘第 1 处->行为红 rc3 INCONCLUSIVE(gates 33 绿如实登记,负例已移 10),
+摘第 5 处->契约红 3 failed,复原全绿。
+③audit 脚本补 sysctl_list 静态链尾(oid@0/next@8,环保护,只补链尾不改回放
+语义),对 468a4f48 冻结内核实跑:walk#9 allocated,early 1457,walk#1-8
+SELF-LOOP 逐字一致,HANG walk#9 insertion scan on kdebug,判语升
+ROOT-CAUSE-CONFIRMED;与 58622 预演复跑 diff 判等。
+④EXP41-GATE-001(P1,58622 新增修复项)谓词收紧:活动段(首个状态行第一个
+历史原文前)判 BOUND/G8-REGISTERED 拒 REVOKED/PENDING/DRAFT;dra=true 只认
+注册两写后 boot 前窗口;锁以合同声明+代际判等替代实物检查(CI 离线口径明写);
+八腿负控 RED 7 failed->修后全文件 28 passed;修后须报 58622 另签。
+rebase 后全套契约 586 passed/124 subtests+workflow 面 598 passed/658 subtests
+全绿。设备零动作(前置一纯离线),dra=false 保持,当日队列 1/100 不变。
+下一步:报 58622 复核勘正批+GATE-001 重签;exp42 前置二(幂等化修复单变量
+候选+新 run-plan/binding/G6/G8/G0 全链)在复核过后开工;allocated 源级未解
+子项原文随 exp42 DESIGN 携带。历史判读不改写,rp/exp41-decode/RESULT 零触碰。
+
+历史状态段落(exp41 RUN 收口批原文):
 更新时间:2026-12-14T04:45:00+08:00。exp41 恰一次 RUN 收口批(本批,head 基线
 09ae016):2026-12-14 03:58 CST 恰一次 boot 已执行并收口(boot OKAY
 wall=2026-12-13T19:58:14Z,download 1.8s,27s watchdog 无 re-enumeration,
