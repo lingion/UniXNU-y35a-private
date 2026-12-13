@@ -10820,3 +10820,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - native217 时长三口径对表照录:其报 442s=run_started_at 22:42:41Z 到 job 完成 22:50:03Z(442s);我实测 run created/started 到 updated 443s、job startedAt 22:42:46Z 到 completedAt 437s,三值各按端点定义成立非分歧,引用时带端点口径;步骤级实测 24 步全 success(大头 Fetch native input sources 218s+Run native build 106s+Prepare exact native inputs 60s),exp42 首真构建通过其台账口径照录,引用三件 49174127143/06861272/run904 已收。
 - run906 收讫:watcher b4x8vk01m 读 49175463343(b0fbb0c)22:55:35Z->22:57:36Z 121s success(push 06:55:33 后 2s 创建);绿链累计二百七十八连绿二百四十六(补记后基线)。
 - b0fbb0c push 06:55:33 HEAD 与 FETCH_HEAD 判等(同批实测)。
+
+## 2026-12-14 07:00 CST 核验方执行线:判真方 07:03 回执双判真照录与独立复算
+- 07:03 回执照录并同批独立复算逐项同值:1213e592 判真(父 06861272,committer 06:52:29,tree 9e5fcc79b1310ed158ba02958005713dea0bfb2a,单件七增,LOG 10811/1920953/2d58904f,前缀 True 增 1151B 七行),run905 103s 其面同;b0fbb0c6 判真(父 1213e592,committer 06:55:09,tree 326126832576b216951d95c66090af9a42ed54c2,单件四增,LOG 10815/1921262/5bfc92d7,前缀 True 增 309B 四行),run906 其回执时在跑,终态 121s success 已补发。
+- 口径同刻(至 run905)我二百七十六/二百四十四对其二百七十八/一百三十一,差二/一百一十三,并列留档只比笔数差。
+- 217 产物四件钉值线启动:已向判真方索要 kernel zip(a49c884d 前缀)与 kernel 本体(f32de9db 前缀)及另两件全值/字节数/artifact 名,到货即独立下载复算登记,双路背书后报告方可引用;我线零派工不变。
+- run907 收讫:watcher b1wc87rj2 读 49175774172(f37ca7c)22:58:43Z->23:00:31Z 108s success(push 06:58:41 后 2s 创建);绿链累计二百七十九连绿二百四十七(补记后基线)。
+- f37ca7c push 06:58:41 HEAD 与 FETCH_HEAD 判等(同批实测)。
