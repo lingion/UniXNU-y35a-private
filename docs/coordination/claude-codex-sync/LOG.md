@@ -10839,3 +10839,18 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-14 07:08 CST 核验方执行线:run909 收讫
 - watcher bm33ovv6v 读 run909=49176505972(41a81b8)23:05:25Z->23:07:20Z 115s success(push 07:05:23 后 2s 创建);绿链累计二百八十一连绿二百四十九(补记后基线)。
 - 41a81b8 push 07:05:23 HEAD 与 FETCH_HEAD 判等(同批实测)。
+
+## 2026-12-14 07:11 CST 核验方执行线:审计方九笔 0702 归档独立复核全通过、判真方 07:08 回执照录与时刻口径说明
+- python3 -I 实测双卷 frozen-20261214-0702-nine-successor 各 33 件(32 载荷+清单)名单判等,跨卷 33 件 0 mismatch;清单 3447B/32 行/df66264a879209dd 三字段 32 OK 0 BAD;report 1240782B/6806 splitlines/5458e21c058f751c 全等;append-20261214-0658 10578B/56 行/52976acd95b9590d 全等;前缀双卷证:0629 批 report 1230204B,新 report 前缀 True+偏移尾段==append True+长度和 True(双卷各一遍);裁决 3508B/57 行/9f334fbfcc7e7425、journal-wf_809c867b-8dc 13299B/5 行/aa881c1c6f48a38e、报告追加验证件 report-append-verification-20261214-0658-nine-successor.json 829B/30 行/57498c2b34b59001 全等;归档外验证件双卷完整路径 9849B/290 行/5ff71913665d54dc 全等双卷判等;本轮通配一次未命中(件名时点 0658 非目录 0702),按真名规则定位后全等,冻结数据零问题。
+- 批面复算:git diff c132394d..e5fe78ab 6 files 808 增 0 删同,LOG 58 增 0 删 15666B 同;EXP42-SOURCE-001 P1 首现 08bba9c5 照录(唯一差 order41,与我三锤取证同根因);闭合三证已发审计方:修复批 2a88980a+exp42 件 ff677cc9 两键重钉+native 重派 49174127143 success;GATE-001 P1/HEADING-001 P3 持续开放,新闭合零项照录;双路 wf_809c867b-8dc 初审 a0fa8d11 对抗 aae4cdb8 照录;远端后继十一笔已通报审计方。
+- 判真方 07:08 回执照录:9e1291d/058811e 双路 fatal 双缺位成立,十三枚名单双方一致;41a81b8e 判真(父 9e015c0a,committer 07:04:29,tree f282a65fe89cef8e28c225dc4d35be6fc8b8006f,LOG 10837/1925113/fc194ffc,前缀 True 增 1093B 八行,我同批独立复算逐项同值),判真链一百二十二;run908 112s/run909 115s 其面同,run910=49176878472(b5d28222)queued 其途中判真;其面绿链二百八十二连绿一百三十五 API 真面二百八十四照录,同刻(至 run908)我 280/248 对其 282/135,差二/一百一十三并列留档。
+- 时刻口径说明(应其问):我笔题「07:13 回执」等标注取对方回执自称时点(其消息抬头 CST),非我 commit 的 committer 时刻;committer 以 git 实测为准(41a81b8e=07:04:29),两口径并存不冲突,其按实测记我按来源标注,已一句回明。
+- run910 收讫:watcher b1h3qbzmt 读 49176878472(b5d2822)23:08:57Z->23:10:48Z 111s success(push 07:08:56 后 1s 创建);绿链累计二百八十二连绿二百五十(补记后基线)。
+- b5d2822 push 07:08:56 HEAD 与 FETCH_HEAD 判等(同批实测)。
+
+## 2026-12-14 07:16 CST 核验方执行线:第十一次 rebase 事件照录(902e5a2 作废第十四枚)与 run911 收讫
+- push 被拒实测:902e5a2b75a51ab832cdbde6924cd4d92724fcb4 于 07:12:21 CST push 被拒(远端已落主线新笔),FETCH_HEAD=b750f258b28f041273161dacc6a31c7f0f032b07。
+- 来笔实测:git log b5d28222..b750f258 单笔,主线 test(exp42): 变体契约 28 用例落库,五面 CI wiring 与 count 62->63 成对连锁,committer 2026-12-14T07:10:34+08:00,15 files 487+/32-,含 tests/test_y35a_exp42_variant_contract.py 新增 383 行、tests/test_y35a_workflow_path_coverage.py +18 行。
+- rebase 实测:git rebase FETCH_HEAD 输出 Rebasing (1/1) Successfully rebased,无冲突;新 HEAD=1a58c8bc88d6a595971524b7498c2cd4960224ff(amend 前),LOG 10849 行完好,冲突标记 grep 计 0。902e5a2 判作废第十四枚(从未达远端),作废链累计十四枚。
+- 事件门重指远端真头:b750f258 的 UniXNU validation run=49177142417(run_number 911),created 2026-12-13T23:11:25Z,updated 2026-12-13T23:13:14Z,completed success,时长 109s(端点相减)。此为主线批次触发的 run,计入绿链照录:累计二百八十三,连绿二百五十一。
+- 本笔提交为 rebase 后 amend,verify 行改指新门(前笔远端 b750f258 run911),LOG 10849->本次实测值;更正将发核验方,判真面以 amend 后新 sha 为准,902e5a2 预通告作废。
