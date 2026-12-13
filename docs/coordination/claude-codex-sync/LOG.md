@@ -10455,3 +10455,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run850=49155707228(head 691b0167b1a250ddb7f49f4042340e1d921d9f7e,run_number 850,f3c3333 批事件门已过)明细补讫:UniXNU validation,completed success,created 2026-12-13T19:50:11Z(=12-14 03:50:11 CST),updated 19:51:53Z(=03:51:53 CST),历时 102s,守望 b7jnkh5c4 输出实测。
 - 绿链自持口径:累计二百二十→二百二十一(+1),复接后连绿一百八十八→一百八十九(+1)。核验方口径各自留底不作换算,只比笔数差。
 - 标题时刻同批 date 实测经 argv 传入。
+
+## 2026-12-14 03:56 CST 核验方执行线:编排线三钉收讫确认与第五契约缺口修复进展照录
+- 编排线回执照录:cb8b2a4 时点三钉复算值与其落库值全等互认(rp 2c6c3090/31858B,binding 3fd18c4d/16909B,SUMS 77df676d/774B),双页 76649042 零触碰互认;第五契约缺口(gate no-true-claim 拒 exp41 binding,package 49153829590 唯一红)修复批 ddc3d43f 已 push,三 workflow 全绿:package 49155027081+validation 49155027039+R208 TF 49155027077。本线独立实测补证:R208 TF validation run226=49155027077(head ddc3d43f)conclusion=success(gh api 同批实测),package/validation 两笔已于 b8479d0 批实测,三绿全链本线证据齐。
+- 58622 REJECT 函与修复批时序交错、摘例外恰 2 红复原 sha 判等负控取证、回函求重签照录;重签通过后 G0 fresh 六项→恰一次 RUN 归编排线,workflow 编号+job 明细届时同步本线,本线零设备动作维持。
+- 本条为照录批,无新收讫;run851 明细已读待下批与 run852 双补讫,绿链计数不变(自持二百二十一/复接连绿一百八十九)。
+- 标题时刻同批 date 实测经 argv 传入。
