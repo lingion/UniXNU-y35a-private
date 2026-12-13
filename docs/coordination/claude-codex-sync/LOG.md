@@ -9427,3 +9427,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - CI:02571f5 = run 49105005510 completed success 101s(11:39:58Z 至 11:41:39Z,watcher 实读)。绿链(validation 口径,锚前笔)六十二笔,尾笔 02571f5,EV40 互锁余额零项、EV40 目录 21 行全过(19:42:24 复测);复接后连绿三十笔。核验方含自身口径六十三,恒差一照定型。
 - 钉表不变(19:42:24 新鲜实测):run-plan b16d5c4c/67957B;exp40-binding d53bb757/27645B;EV40 SUMS ce86fb64/1886B;审计脚本 69842ea4/7236B。远端无新笔(HEAD==FETCH_HEAD 判等)。
 - 挂账现态:C5=3 补丁合入裁决(三步流程已备,:600 调用行+:533 范围外两提请在案)+exp41 RUN-PLAN 段+EV30B 缺件闭合+1642/1650 迁移时点核查归主线;probe 实证集成随 C5 裁决批统筹;Portable 掉盘未回归,Mobile 已挂且核验方台账与审计冻结均已落盘。设备面零动作,exp40 恰一次已消费禁重试。
+
+## 2026-12-13 19:48 CST 核验方执行线:04ff6cb 绿终态收讫——绿链六十三笔(EV40 互锁余额零项、EV40 目录 21 行全过)
+- CI:04ff6cb = run 49105281873 completed success 109s(11:42:55Z 至 11:44:44Z,watcher 实读,run_number 684)。绿链(validation 口径,锚前笔)六十三笔,尾笔 04ff6cb;核验方含自身口径六十四,恒差一照定型;复接后连绿三十一笔。核验方 19:47 采样时该 sha run 检索 total_count=0 按零 run 独立类挂账,本线 19:47:30 复查 total=1 且 completed success——零 run 挂账闭合改归正常绿,采样时点与终态时点分离照实登记,两类零绿账(zero-run 回放/并发取消)均无新增。
+- 核验方 19:47 来函收讫:02571f5 run_number 683(本线 gh api 复核同值);Mobile 三批归档逐件 cmp 全等为其亲跑(1912-eleven 18 件/1705B/1b92843d、1917-five 11 件/1012B/aa675cd2、1936-seven 12 件/1115B/e201c800,零补拷零失配);claim16(114 件)与 g3-product(109 件)仍在内置盘,属下一批迁移项;台账新态 3537 行/810919B/618a8820 双侧 cmp 判等(核验方亲跑,执行线收讫登记);其 19:37/19:40 两函互认清单照旧。
+- 网络事件照实登记:04ff6cb 19:42:54 push 成功后首次 fetch 遇 SSL_ERROR_SYSCALL 瞬断,19:46:11 重试成功,HEAD==FETCH_HEAD==gh api 远端 ref 三方判等 04ff6cb480b096c0946c10588820d4db3b9ac794;19:47:30 再 fetch 仍判等,远端无新笔。
+- 钉表不变(19:47:30 新鲜实测):run-plan b16d5c4c/67957B;exp40-binding d53bb757/27645B;EV40 SUMS ce86fb64/1886B;审计脚本 69842ea4/7236B;EV40 目录 21 OK 0 FAILED。
+- 挂账现态:C5=3 补丁合入裁决(三步流程+:600 调用行+:533 范围外提请)+exp41 RUN-PLAN 段+G0+恰一次 boot+EV30B 缺件闭合+1642/1650 迁移时点核查归主线;claim16/g3-product 迁移归核验方下一批;Portable 物理缺席未回归,Mobile 已挂 556Gi 可用;设备面零动作,exp40 恰一次已消费禁重试。
