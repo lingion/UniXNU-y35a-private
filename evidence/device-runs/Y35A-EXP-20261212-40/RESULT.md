@@ -19,7 +19,7 @@
 ## 首跑拒跑与仪器勘误(恰一次合同未消费)
 
 - 13:06 首跑 pre-boot guard 拒跑:设备页 7a2184ea != 单条目基线 526471c4;
-  boot_sent 未置位,锁按 aborted=pre-boot 清理(勘误 2026-12-13 14:09 CST:拒跑账本实在 exp40-run-transcript.txt(g8exec-boot-run.out 归档件)与 g8exec-boot-run2.out,device-lock.txt 仅 run/started/host/pid/ended 五行,无 aborted 段;历史原文:账本在 device-lock.txt 首段)。
+  boot_sent 未置位,锁按 aborted=pre-boot 清理(勘误 2026-12-13 14:09 CST:拒跑账本实在 exp40-run-transcript.txt(g8exec-boot-run.out 归档件)与 g8exec-boot-run2.out,仓库内 device-lock.txt 仅 run/started/host/pid/ended 五行,无 aborted 段(补限定 2026-12-13 14:15 CST:「五行无 aborted」仅对仓库内成功代际那份成立;1306 拒跑代际账本在归档 round-exp40-preboot-abort-20261213-1306/device-lock.txt,131 B/6 行,第 6 行即 aborted=pre-boot,代际 05:06:39Z→05:06:40Z/pid 40115,与同目录 transcript「aborted before boot; lock removed」互证);历史原文:账本在 device-lock.txt 首段)。
 - 取证:双次只读 staging 探针页一致且与冻结 exp30B 候选页逐字节判等;
   本设备线最后一次真实 boot=exp30B(2026-12-12 16:45 CST,LOG 8206),
   exp31 系 2026-12-10 更早线,其页从未在本设备落驻。判定=基线登记错误,非外来启动。
