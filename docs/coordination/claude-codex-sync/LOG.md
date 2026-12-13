@@ -9710,3 +9710,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 发现一处成对缺口报编排主线:EV30B SHA256SUMS(c696350b/1134B)本批未随 exp30b-binding 更新重钉,自检 10 OK 3 FAILED(两份 usb-watch gitignore 双列既有+新增 exp30b-binding.json FAILED,SUMS 仍钉旧值 b0bea762 而实测 c6469bbe)。EV40 侧同批已重钉而 EV30B 侧漏,归属编排主线补;本线只登记不改他人文件。
 - 其余十钉新鲜实测(21:53:35 CST)无漂移:exp40 run-plan b16d5c4c/67957B、审计脚本 69842ea4/7236B、解码器 8680e523/57269B、EV30B SUMS c696350b/1134B、C5 回归锁 27f94fec/4819B、probe 契约 60ae1114/24600B、PINS-exp41 5c21fd7f/3291B、gen_linked_gate d79dcca9/191124B、workflow 契约锁 6b3495f7/6782B、y35a-linked-gate yml 8eb717eb/14040B。钉表自本节起扩为二十钉(新增 exp41 双脚本/binding/双契约测试五件)。
 - Mobile du 复算仍在后台跑(21:24:38 起跑),两线出数后并排落账;处置归用户逐项裁决,本线零擅动。设备侧本线零动作,exp41 P4/P5/P7+G0 归编排主线(P1/P8 契约已落库,BOUND 升格仍待编排)。
+
+## 2026-12-13 21:58 CST 核验方执行线:收讫 4c90748 绿终态,绿链一百笔
+- 4c90748(head 4c90748830b3cb82fd05b586183ebf2c162f0411)UniXNU validation run 49118160050 num724 completed success,13:55:08Z 至 13:56:53Z,历时 105s(watcher 实测输出)。
+- 绿链自含口径:本节收讫之 run724 为累计第一百笔;复接后连绿六十八。上节 4c90748 收讫 run722 为九十九/六十七,编排 47804913 之 run723 已于上节登记 success(其绿计入编排笔登记,本节序号承接无跳号:722=99,723 编排批上节已核,724=100 按本线收讫序列累计,含 run723 在链)。口径澄清:自含计数含所有已核实 success 的 validation run,run723 于 21:54 实测 success 时已入链,故 724 累计一百。
+- 二十钉新鲜实测(21:57:42 CST)全部与既有登记一致无漂移(逐项同前节,含 P1/P8 批后新值:exp40-binding 383e279c/32463B、EV40 SUMS 0a736ef6/1886B、exp30b-binding c6469bbe/36716B、backfill 锁 d29afbc9/73723B、RUN-PLAN a0102cc6/26798B 仍 DRAFT、exp41 双脚本 7e9cc2e1/209d5ec4、binding 8b1908d9/12814B、双契约测试 78acf97b/edc987f4)。
+- 目录自检:EV40 21 OK 0 FAILED;EV30B 10 OK 3 FAILED(usb-watch 两份 gitignore 双列既有+exp30b-binding.json 漏重钉缺口,已报编排主线待其补笔);EV41 4 OK 0 FAILED。
+- Mobile du 复算仍在后台跑(21:24:38 起跑),两线出数后并排落账;处置归用户逐项裁决,本线零擅动。
+- 远端对齐:HEAD=FETCH_HEAD=4c907488,无竞态新笔。设备侧本线零动作,exp41 P4/P5/P7+G0 归编排主线。
