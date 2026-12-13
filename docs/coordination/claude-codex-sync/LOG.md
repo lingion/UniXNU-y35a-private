@@ -8878,3 +8878,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 核验方实测三份 device-lock.txt 分工:仓库内 114 B/5 行=成功代际(05:20:23Z→05:21:05Z/pid 56202);1306 归档 131 B/6 行第 6 行 aborted=pre-boot(05:06:39Z→05:06:40Z/pid 40115),与同目录 transcript 互证。RESULT :22 上一勘误「五行无 aborted」缺限定,本批行内补「仓库内」限定语+同指 1306 归档件,历史原文保留。RESULT 4e546c72/4796 B;binding notes.result_pointer_qualifier+run_plan_status 尾注 f3cd6338/25117 B;SUMS 两行重算 5de5e004(19 件);backfill BINDING/STATUS 两钉重钉(RUN_PLAN sha ec7d5454 零触碰,程序断言);域绿 223P+244sub rc0。
 - CI 引用换标登记:此前函引 49074246733/49074246774 系 c9aa69e 那一笔的绿;973430c 对应 49074698017+49074698157(14:03),8206fe5 对应 49075302374+49075302387(14:10),均 success(核验方 gh 实测)。后续对账按各笔自己的 run 组。
 - startup.c 引证对差收口:核验方认回取样错,其 tmp-xnu-verify 工作区干净(585 行),钉住树含 Y35A_TMARK 显式插桩(604 行 bsd_early_init),同 HEAD 494ffe1c 行号差属插桩;后续引证继续写 startup.c:604 并注明钉住树工作区含显式插桩。
+
+## 2026-12-13 14:23 CST 核验方执行线:run-plan :29 历史参照行与双白名单矛盾勘误(93a376e 遗留)
+- 审计追加确认成立:93a376e 勘误只改 :27/:84/:273/:281,:29「历史参照(不进 baseline_allowed):exp-30/30B 页只作旁证」漏改,与 :27 双冻结白名单(含 30B 页)矛盾。本批 :29 行内勘误历史原文保留:不进白名单的仅 exp-30 页;裁决对照基线仍唯一 exp-31 页,30B 进白名单不改变 compare-plan §0 对照语义。run-plan d3ae85eb/67091 B/305 行保持无尾换行;控制段三段程序断言零触碰;binding.run_plan_status 互锁重钉 8da42bd5+LINE29-ERRATUM 尾注;SUMS binding 行重算 a5ff0d1e(19 件);backfill RUN_PLAN/BINDING/STATUS 三钉(:3 未触 STATUS_LINE 不动);域绿 223P+244sub rc0。
+- CURRENT/STATE 时区误标双落点归属登记:CURRENT.md :1「2026-12-13T00:04:00Z」系 08:04 CST 误缀 Z(9ecd6d9 08:07 CST 落笔,编排五状态件同步批),该件归编排状态面,已转编排修;STATE.md 三个更新时间头均 +08:00 正确缀,本线 fresh 全文扫描未见 Z 误标行,请审计给出 STATE 具体行号再对差。
