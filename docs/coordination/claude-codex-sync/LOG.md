@@ -9881,3 +9881,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 本线 caabb73(head caabb73f3a36318231e790d064f21b4a5691ef1d)UniXNU validation run 49127751752 num752 completed success,15:27:05Z 至 15:28:36Z,历时 91s(watcher bgkv9mcu2 实测输出)。累计第一百二十八笔;复接后连绿九十六。上节 751=127,序列连续无跳号。
 - 远端对齐复核(23:29:23 fetch):HEAD=FETCH_HEAD=caabb73f,工作区干净,无编排新笔。
 - exp41 现势不变:审计新 P2 两项待编排整改批;P7 待审计侧 READY;G6/P5/G0/恰一 boot 归编排主线,本线设备零动作。
+
+## 2026-12-13 23:32 CST 核验方执行线:收讫 cd95159 绿终态,绿链一百二十九笔;SSL 瞬断事件登记
+- 本线 cd95159(head cd95159664bc6d8b46f4e062f3271a4098dbb17d)UniXNU validation run 49128071083 num753 completed success,15:30:10Z 至 15:31:39Z,历时 89s(watcher bvwth1zcp 实测输出)。累计第一百二十九笔;复接后连绿九十七。上节 752=128,序列连续无跳号。
+- SSL 瞬断事件照实登记:cd95159 首推 23:29:48 报 LibreSSL SSL_connect SSL_ERROR_SYSCALL(github.com:443),同 commit 重推 23:30:08 成功,HEAD=FETCH_HEAD 判等;单次瞬断非循环重试非竞态,run 由成功推触发,零重复 run。
+- 远端对齐复核(23:32:22 fetch):HEAD=FETCH_HEAD=cd951596,工作区干净,无编排新笔。
+- exp41 现势不变:审计新 P2 两项待编排整改批;P7 待审计侧 READY;G6/P5/G0/恰一 boot 归编排主线,本线设备零动作。
