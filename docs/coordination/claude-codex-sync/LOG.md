@@ -10243,3 +10243,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 收讫 3ead57ced87ccc7a1418a924f8b105c23806792b 的 UniXNU validation run 49144707022 num815 completed success,created_at 2026-12-13T18:06:48Z,updated_at 2026-12-13T18:08:23Z,历时 95 秒(守望 bq0j6u0dj 实测;上批事件门已验未单独登记,本批补讫)。本线自含计数:累计一百八十八笔,复接后连绿一百五十六笔。
 - 收讫 45c446cb71192ac05b2dc118c6b1c35aae8cf1c0 的 UniXNU validation run 49144918839 num816 completed success,created_at 2026-12-13T18:08:46Z,updated_at 2026-12-13T18:10:15Z,历时 89 秒(守望 bq0et803o 实测)。本线自含计数:累计一百八十九笔,复接后连绿一百五十七笔。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三仅余条件三派生一件归编排线;迁移增量补搬判等删源作业 bjl3nvq5z 仍在后台。
+
+## 2026-12-14 02:13 CST 核验方执行线:收讫 run817(一百九十笔)
+- 收讫 12138b28b080042aa06154a14be13a777b3dc4c3 的 UniXNU validation run 49145205454 num817 completed success,created_at 2026-12-13T18:11:26Z,updated_at 2026-12-13T18:12:56Z,历时 90 秒(守望 b61m470rm 实测)。本线自含计数:累计一百九十笔,复接后连绿一百五十八笔。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;批三仅余条件三派生一件归编排线;迁移增量补搬判等删源作业 bjl3nvq5z 仍在后台。
