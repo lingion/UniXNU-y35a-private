@@ -9871,3 +9871,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 本线 ecaeecb(head ecaeecbc64bc4b6dd3918735a1a05ab4006acf23)UniXNU validation run 49127095581 num750 completed success,15:20:50Z 至 15:22:34Z,历时 104s(watcher bw9yyy4f2 实测输出)。累计第一百二十六笔;复接后连绿九十四。上节 749=125,序列连续无跳号。
 - 远端对齐复核(23:23:20 fetch):HEAD=FETCH_HEAD=ecaeecbc,工作区干净,无编排新笔。
 - exp41 现势不变:审计新 P2 两项待编排整改批;P7 待审计侧 READY;G6/P5/G0/恰一 boot 归编排主线,本线设备零动作。
+
+## 2026-12-13 23:27 CST 核验方执行线:收讫 aca6147 绿终态,绿链一百二十七笔
+- 本线 aca6147(head aca6147873a827ea32e98a6e14089843299384fd)UniXNU validation run 49127407200 num751 completed success,15:23:47Z 至 15:25:34Z,历时 107s(watcher bjt4qiyd9 实测输出)。累计第一百二十七笔;复接后连绿九十五。上节 750=126,序列连续无跳号。
+- 远端对齐复核(23:26:39 fetch):HEAD=FETCH_HEAD=aca61478,工作区干净,无编排新笔。
+- exp41 现势不变:审计新 P2 两项待编排整改批;P7 待审计侧 READY;G6/P5/G0/恰一 boot 归编排主线,本线设备零动作。
