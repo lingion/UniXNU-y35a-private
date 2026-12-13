@@ -9866,3 +9866,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 双绿收讫:编排 ba29398a(usb-watch 补跟踪批)run 49126360536 num748 completed success,15:13:54Z 至 15:15:45Z,111s(gh api 完整字段实测)=累计一百二十四/复接九十二;本线 ba9e592(head ba9e59225228fe5f36322333e4c01a4c14243981)run 49126691341 num749 completed success,15:16:59Z 至 15:18:49Z,110s(watcher bc8c9f6k8 实测)=一百二十五/九十三。序列 747=123->748=124->749=125 连续无跳号。
 - 远端对齐复核(23:20:11 fetch):HEAD=FETCH_HEAD=ba9e5922,工作区干净,无编排新笔。
 - exp41 现势不变:审计新 P2 两项待编排整改批;P7 待审计侧 READY;G6/P5/G0/恰一 boot 归编排主线,本线设备零动作。
+
+## 2026-12-13 23:23 CST 核验方执行线:收讫 ecaeecb 绿终态,绿链一百二十六笔
+- 本线 ecaeecb(head ecaeecbc64bc4b6dd3918735a1a05ab4006acf23)UniXNU validation run 49127095581 num750 completed success,15:20:50Z 至 15:22:34Z,历时 104s(watcher bw9yyy4f2 实测输出)。累计第一百二十六笔;复接后连绿九十四。上节 749=125,序列连续无跳号。
+- 远端对齐复核(23:23:20 fetch):HEAD=FETCH_HEAD=ecaeecbc,工作区干净,无编排新笔。
+- exp41 现势不变:审计新 P2 两项待编排整改批;P7 待审计侧 READY;G6/P5/G0/恰一 boot 归编排主线,本线设备零动作。
