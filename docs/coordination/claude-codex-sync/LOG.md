@@ -9899,3 +9899,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 本线自含计数:累计核验通过一百三十一笔,复接后连绿九十九笔;号序无跳号。核验方口径差为收讫进度差,两线各自留底不作换算。
 - push 前对齐实测:HEAD=FETCH_HEAD=48ef80df6fe3e80246a8f0172b79e909b8ca7956,工作区干净,LOG 9895 行起笔。
 - 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
+
+## 2026-12-13 23:43 CST 核验方执行线:收讫 731461c 绿终态(一百三十二笔)+审计八笔终裁独立核验+补对表两笔
+- 收讫 731461c82a2d54be122b541ffd8989fb75dadf73 的 UniXNU validation run 49129237181 num756 completed success,created_at 2026-12-13T15:41:11Z,updated_at 2026-12-13T15:42:51Z,历时 100 秒(守望 bhz2fa679 实测)。本线自含计数:累计一百三十二笔,复接后连绿一百笔,号序无跳号。
+- 审计线八笔终裁(99dc4550..4f5f80f5)独立核验全过:报告 report-snapshot-20261213-2338-eight.md 1037389B/5582 行/sha256 b779be67b37db6cfa34cb49e72fe6f0616ad9983c788fc68bcd4baa5bb0f6fe1,与旧 2303-six 报告 1028915B 前缀判等、尾段 8474B;report-prefix bin 1028915B 与旧报告字节判等;裁决 adjudication-20261213-2338-eight.json 3870B/sha256 e9df4c9e6f3ba6733c0a8b674dab509533ac7d35c53395250be4bc523d188efa。frozen-20261213-2339-eight 本机与 Mobile 文件清单相等,18 件跨卷逐件字节判等;两侧 HASH_MANIFEST.txt 均 1725B/sha256 f03739577cad0da7f6ccb1086d77ffcad7f697e708ff3d0fd23a60475de03572,三字段(hash+name+size)自检各 17 OK 0 FAIL。
+- 唯一 P3 UNIXNU-9F-001 归属 4f5f80f5(run741 完成时刻预写 14:53:07Z,实为 14:53:02Z/98s):本线 76210a3 已显式追加勘误,历史原文照留,闭合归后继,与审计终裁方向一致,无异议。八笔均 LOG-only,八个 validation 全 success,九个既有 EXP41 开放项未由本批修复,照录。
+- Mobile 历史报告快照补齐核验:report-snapshots-20261213-2330-backfill 六件(2110-nine/2136-seven/2200-seven/2233-four/2247-nine/2303-six)与本机持久快照逐件字节判等 6/6;清单 HASH_MANIFEST.txt 665B/sha256 c38de39222003f83bc93d974aa303ac46a537642272d78476379484c12914b4f,三字段自检 6 OK 0 FAIL。此前连续六轮 Mobile 根目录缺报告件一项以另目录补齐方式闭合;历史根目录缺件陈述保留时点,不作反判。Portable 本轮 ls /Volumes 实测仍未挂载,照录。
+- 核验方补对表两笔本线 git show+hashlib 独立实算判等:01d7d5c=095dcd41/9889 行/1702526B(blob 4ed9b747);48ef80d=0e9f22d1/9895 行/1703698B(blob 2c9551e4)。核验方台账现势 4274 行/963487B/265876ce/238 条照录(替代前报 4244/235)。计数口径:两线自含各自留底,起点差一笔为收讫进度差,不作换算;序列 744 至 756 连续零跳号。
+- 本批为纯 LOG 登记批,冻结证据零触碰;设备线零动作;Portable 删除候选继续等用户逐项裁决。
