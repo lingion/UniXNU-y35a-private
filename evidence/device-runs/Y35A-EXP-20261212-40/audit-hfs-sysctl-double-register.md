@@ -35,7 +35,7 @@
    4903 真值 bsd/sys/sysctl.h:163 CTLFLAG_NOAUTO=0x02000000;1470 项中 13 项
    NOAUTO 应跳过,旧掩码命中 0 致 early 多注册 13 项;修正后重跑 rc=0,
    8 处 SELF-LOOP 与 SELF-LOOPS-PRESENT 判语逐字不变,根因结论不受影响;
-   重跑原始输出 audit-rerun-noauto-fixed.out 随批落档。历史原文:early 阶段 1470
+   重跑原始输出 audit-rerun-noauto-fixed.out 随批落档(15:07 CST 二次勘误替换:脚本打印改实计计数器,该件第 11 行现印 early phase: 1457 oids registered,与本文档一致;此前件印 len(early)=1470 与 :33 互斥,核验方 10.320 审出)。历史原文:early 阶段 1470
    项全注册成功);walk 阶段(构造器逆序)8 个 hfs oid 全部被二次插入,每个都
    制造自环(脚本输出 SELF-LOOP created x8)。本次模拟的编号组合下 walk 自身
    未触环(扫描在触环前 break),但父列表已永久损坏:此后任何同父列表的
@@ -59,7 +59,7 @@ exp41 = 细粒度游标探针(单变量,只加观测不改行为):
 - sysctl_register_oid 内:0xD0 阶段游标(1=入口 2=取锁后 3=编号后
   4=插入后 5=解锁后),0xD1=当前 oid 指针。
 - 判读:0xCE/0xCF 钉死挂在第几个 oid;0xD0 钉死挂在取锁/扫描/插入哪段。
-  若 0xD0=2 且 0xCE 停在某索引 = 扫描自旋实证;若 0xD0=1 = 锁等待,另查。
+  判读细化(勘误 2026-12-13 15:07 CST,对齐 exp41 DESIGN 四分支表):0xD0=1=锁等待另查;0xD0=2 且 0xCE 停在某索引=OID_AUTO max-scan 自旋(walk 期 oid 均已编号,该支与 early 全注册预期矛盾须先审 early 段);0xD0=3 且 0xCE 停在某索引=插入定位 scan 自旋实证(H-SR 核心形态,239 写点后);0xD0=4=插入完成挂解锁段,审 lck_rw_unlock;0xD0=5 且 0xCE 带返回标记=walk 仪器缝隙或 e->next 损坏,按 DESIGN :60/:61 两行分读。历史原文:若 0xD0=2 且 0xCE 停在某索引 = 扫描自旋实证;若 0xD0=1 = 锁等待,另查。
 exp42(条件:exp41 实证双注册自旋)= 修复候选,单变量:
 hfs_sysctl_register 跳过已编号 oid(oid_number != OID_AUTO 即 early 已注册),
 幂等化;或等价的 glue 侧去重。修复后预期 0xC5=4、0xC6 推进到 vfs_mountroot。

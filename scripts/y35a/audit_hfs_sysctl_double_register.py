@@ -151,13 +151,17 @@ def main():
                   % (phase, nm, seq))
         return True
 
+    early_registered = 0
     for i, nm in enumerate(early):
         if info(nm)["kind"] & NOAUTO:
             continue
         if not reg(nm, "early", i):
             break
+        early_registered += 1
     if hang is None:
-        print("early phase: %d oids registered" % len(early))
+        # Erratum 2026-12-13: print the real registered count, not
+        # len(early) (set size includes the NOAUTO-skipped entries).
+        print("early phase: %d oids registered" % early_registered)
         for i, nm in enumerate(walk):
             if not reg(nm, "walk", i + 1):
                 break

@@ -8919,3 +8919,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 核验方 10.318 指出 preboot-abort-1306/reconcile-1350/status-erratum-1355 三目录 Portable 零镜像,属实,已补:三目录整拷 Portable 并 diff -r 逐字节判等(各 MIRROR-EQUAL)。Portable 现 34344 MB 可用/70%。
 - 双盘惯例边界声明:Mobile 主+Portable 镜像惯例自 round-exp40-firstboot-m1-20261213-1327 起生效;此前历史 round(20261212 各批与 20261213 早批)为 Mobile 单盘存放,属惯例生效前存量,不按缺口追补;核验方点名的三目录虽在惯例生效后但当时漏镜像,本批补齐。此后新 round 一律 Mobile 主+Portable 镜像,Portable 满盘前先清旧 round 重复载荷(清理须经用户批准,本线零删除)。
 - 239 锚争议收口:核验方 10.318 认回,七写点 206/207/212/239/257/262/263 双方同值,DESIGN 判读表以此为准。
+
+## 2026-12-13 15:07 CST 核验方执行线:10.320 两残留三口径全收+67158 补镜像
+- 残留一(脚本打印):early 打印改实计计数器 early_registered,重跑 rc=0 第 11 行印 1457,重跑件 audit-rerun-noauto-fixed.out 原位替换,SUMS 对应行重算 21/21 OK;历史件由 git 历史与归档保留。
+- 残留二(判读句):审计文档判读句行内勘误补齐 exp41 DESIGN 四分支——0xD0=2=max-scan 自旋(与 early 全注册预期矛盾须先审 early),0xD0=3=插入定位 scan 自旋(H-SR 核心形态,239 写点后),0xD0=4=解锁挂起,0xD0=5=仪器缝隙/e->next 损坏按 DESIGN :60/:61 分读;历史原文保留。
+- 口径一(CI 归属):7581729 自身零 run(与 163b183 同次 push,事件只落 tip),正写=7581729 批树经 tip 163b183 的两组 run 验证:49078803398+49078803369 均 success(06:51:50Z 触发,核验方 gh 实测)。此前如有「7581729 双绿」表述一律按本口径读。
+- 口径二(ff 计数):核验方工作树当时实测 HEAD=e491a20(rev-list 计数 3,待 ff 93b5931/7581729/163b183),我前封「HEAD=697a31c 待 ff 四笔/五笔」引用了过期值,勘误;此后 ff 计数一律以对方当轮实测 rev-list 为准,不引用历史通报值。
+- 口径三(67158 镜像):round-67158-noauto-mask-and-chain-20261213-1456(核验方产物)原 Mobile 单盘,本线代补 Portable 镜像 diff -r 判等;单盘四批缺口(preboot-abort/reconcile/status-erratum/67158)全部闭合。
+- 互锁链:run-plan :301 追注(新 sha c6627001)+binding 互锁重钉(新 sha b6bc8a11)+SUMS 三行重算(新 sha 6d572245,21 件)+backfill 三钉;控制段三段零触碰断言判等;dra=false 零触碰。

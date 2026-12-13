@@ -8,7 +8,7 @@ hfs_sysctl_register walk order (reverse ctor order):
   walk#6 _sysctl__vfs_generic_hfs_kdebug_allocation
   walk#7 _sysctl__vfs_generic_hfs_kdebug
   walk#8 _sysctl__vfs_generic_hfs
-early phase: 1470 oids registered
+early phase: 1457 oids registered
 SELF-LOOP created: walk _sysctl__vfs_generic_always_do_fullfsync #1 (SLIST_INSERT_AFTER q==oid)
 walk#1 _sysctl__vfs_generic_always_do_fullfsync num=109 ok
 SELF-LOOP created: walk _sysctl__vfs_generic_hfs_jnl_trim_flush #2 (SLIST_INSERT_AFTER q==oid)
