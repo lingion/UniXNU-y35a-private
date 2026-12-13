@@ -1,5 +1,17 @@
 # UniXNU Y35A 状态
 
+更新时间:2026-12-14T06:15:00+08:00。exp42 前置二第一批(本批):四件
+commit 08bba9c552e2661e54f6a472ca96c069fbb1bfc2 已 push 判等 TRUE
+(order-41 幂等补丁 8bbba3e6/1069 B+exp42 manifest 3a29f528/42 链+EV42
+DESIGN 27c97087/136 行+SUMS 7/7 OK,06:14 新鲜复算全等);native build
+run 49170641775(head 08bba9c)已 dispatch,守望 b7n2lw2kt 盯;本机
+apply 复演三段 CHECK_OK/APPLY_OK/FILE-EQUAL(仅预演)。核验线 06:12
+回执:08bba9c 判真四件 blob 全等,run892 99s success,package628 success,
+3d1acde 判真落账 10.669。设备零动作,dra=false,日窗口 1/100。
+下一步:build 收讫->kernel sha256/前缀实测->解码器第六键+gates/binding
+派生->新 run-plan/G0 fresh/恰一次;GATE-001 重签等待。
+
+## 历史状态段落(exp42 前置四完成原文):
 更新时间:2026-12-14T05:52:00+08:00。exp42 前置四完成(本批):双次只读
 staging 探针(协议照 exp41 P4 同源)实测判等,probe1/probe2 sha256 全等
 55c11b52d0854e505270d9b7519629b36c5e8a08ced82726b7c931b5f1ede218(69632 B),
