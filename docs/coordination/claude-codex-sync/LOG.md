@@ -9065,3 +9065,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - :9052 行内勘正:cf98c9e 现态行「远端 tip=a08881e」系写出时点误记(其父 05442cb 当时已在 origin,run created 07:56:20Z 早于本笔 author 15:57:13 约 53 秒),核验方 10.348 第五节审出,按 tip 取值规约历史留存+行内注,本批落改。
 - 78ec166 绿终态:49084862272 UniXNU validation completed/success(08:01:44Z 起,08:03:36Z 终,112 秒),gh 亲查+后台守望双证;前一笔 cf98c9e run 08:00:09Z 已终态,取代零发生。run 时长上界被本笔推高,波动区间更新 80-112 秒;110 秒批次间隔对 112 秒 run 已无余量,阈值句修正:合并成批为主规约(间隔由攒批自然拉开),110 秒兜底降为参考值,实质批连发时以「前笔 run 终态后再推」为准。绿链九笔(validation 口径):81b6296、845c4b0、2d2f69d、49444cc、11343cb、cf2af8b、a08881e、cf98c9e、78ec166。
 - 现态:进度方执行根 HEAD=78ec166;远端 tip=78ec166(本笔 push 后见新 tip);核验方工作树以对方当轮 fetch 实测为准。残项两条归编排主线(②目标值已换新);三件勘误归本线待裁定明细。
+
+## 2026-12-13 16:10 CST 核验方执行线:R208 修复闭环三组全绿+ad38ad6 取代链补记(合并登记批)
+- ad38ad6 CI 终态:run 49085116451(UniXNU validation)cancelled,created 08:04:37Z、终态 08:05:42Z;编排主线 931d105 于 08:05:02Z 落远端、其 run 08:05:27Z 创建,时序吻合取代链口径(cancelled 非内容失败,批树经 tip 931d105 的 run 验证,内容经父链携带)。
+- 931d105(编排主线 fix(ci):重绑 TF 清单 source_files 漂移 sha256)修法闭环亲证:manifest 钉值已换 8c9968d8d7fc1fcd641c33b0d9ea271182fd41125ef27fabeb02c5bb0a7151ac,与树上 r208-tf-validation.yml 实算 sha256 全值判等 MATCH(本线 python3 -I 实算);与本线两度通报的键值一致,单文件单行改,零越界。
+- 931d105 三组 run 全绿(按 workflow 分开记口径):Y35A CI RAM-boot package 49085192981 success(08:05:27Z→08:06:07Z,40 秒);UniXNU validation 49085192987 success(08:05:27Z→08:07:21Z,114 秒);R208 TF validation 49085193084 success(08:05:27Z→08:08:42Z,195 秒)。R208 红自 05442cb 起存续,至 931d105 修复转绿,exp41 dispatch 的 CI 绿前提就此解除。
+- validation 绿链口径更新为十笔:81b6296、845c4b0、2d2f69d、49444cc、11343cb、cf2af8b、a08881e、cf98c9e、78ec166、931d105;cancelled 取代链四笔:5809770、d5f42be、9623f98、ad38ad6。run 时长波动区间更新 80-114 秒(114 秒再证 110 秒兜底只作参考,以前笔 run 终态后再推为准)。
+- 分工与待办不变:残项两笔归编排主线(残项②目标值已换 c6627001/67380+53bc845b/26248,已函达);本线三件勘误批等 storage P1/58622 裁定明细;exp41 登记批+新 run-plan+全闸+G0+恰一次 boot 归编排主线设备线。核验方契约锁建议(manifest 键 vs 树上实算逐项判等)仍待编排主线随批落,本次为人工修法,契约锁未落前同类漂移仍可能复发。
+- 现态:本线工作根已 ff 至 931d105527cd01ce950aa13036d18feff69cf1e4(与远端判等,16:09:45 本轮 fetch 后取值);30B device-lock.txt.lock 照留未动。
