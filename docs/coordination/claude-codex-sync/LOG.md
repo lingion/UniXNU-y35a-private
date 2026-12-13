@@ -8673,3 +8673,15 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 归档:identities.json+HASH_MANIFEST 6/6 OK rc0(含 manifest-verify.log)。翻转批当日以此脚本重跑双锚后落恰三键 diff;bound 态两检查(:237-238)届时按 BOUND 新态更新属翻转批当笔,不在本预备内预改。
 - 现态:bound=false/dra=false/authorization=null/blockers 恰 1 条;设备门零动作。等待项不变=三方 READY 回执(编排终轮全量/58622 全量签核/17415 闭项)。
 - 补记(08:19):400c9b5 validation 49044318259 completed success(gh -R lingion/UniXNU-y35a-private run view 实查,headSha 判等,updatedAt 2026-12-13T00:13:59Z),翻转预备节 CI 收口。watch bxq4kirvg rc1 系环境性失败非 CI 红:watch 脚本 gh 未带 -R,会话 cwd 被重置到非 git 目录 /Users/lingion_k 后每次查询报 failed to determine base repo(30 次),终报 no validation run found for 400c9b5;run 实际存在且 success。教训落账:后台 gh 盯守一律显式 -R lingion/UniXNU-y35a-private,禁依赖 cwd 推断 base repo。另 b51d31f validation 49044184220 cancelled(watch bvs3zxfy7)=400c9b5 新推触发 concurrency 按设计,载荷判等由 400c9b5 success 覆盖。
+
+## 2026-12-13 08:35 CST claude 主线:三方 READY 收讫二+编排预审通过+盘位清理+复演脚本行号勘误登记
+
+- 7b7b091 validation 49045111133 success(watch brs5hmyee rc0+gh -R 亲查 headSha 判等),LOG 补记笔 CI 收口。
+- 编排终轮全量复验 PASS 无保留正式签核收讫并亲核:FINAL-signoff-device-line-20261213-0822.md sha 7cd3c6ddb2a9d6b4bdfdfba606b41eb7188438bf05fe6c420876a9ea65a13a55/2450 B 判等函值;22 件归档已复制 /Volumes/Mobile/unixnu-evidence-backup/round-exp40-orchestrator-final-signoff-20261213-0833/,SHA256SUMS -c 22/22 OK rc0(manifest-verify.log)。六线 CI success 口径与我一致(含 cancelled 两笔 concurrency 按设计)。
+- 三方 READY 进度:编排 PASS 无保留+58622 全量 READY PASS(含 G8 措辞批,三保留条款)收讫二,余 17415 闭项(已发闭项复核请求函,queued)。
+- 两勘误排批裁决双收讫:①run-plan :260 PENDING 矛盾+:299 P8 过时值(脚本 72dca285→dfa26cab/双输出 sha→翻转批当日重跑值/boot_capture ec362ded→144ae9ed/归档坐标)并入恰三键 BOUND 翻转批当笔,编排回执明示同意无改序;②normalize 真实入口覆盖(68e9f52 四项)归 G10 后第一加固批,编排同判,与 58622 入口 19 条不追加裁决正交。
+- 编排翻转批核验预告三条收讫:a)binding 逐叶键 diff 白名单=恰三键+run_plan_status 重钉键共四叶键,P8/P9 回填若涉 binding notes 其他键须提前通报(我方计划:P9 签核记录落 run-plan 回填区,binding notes 仅 bound 键,无其他键触碰);b)run-plan 改动行清单对预告面逐行核对+判据区 :91-211/:242/段3 逐字节判等;c)三文件互锁重钉后四文件联跑绿+回滚红绿抽验+复演双锚按 BOUND 新态预期。
+- 复演脚本行号勘误登记(append-only,不改 0810 冻结归档):LOG 08:11 节与既往函写「bound 态两检查 :237-238」,dfa26cab 脚本实测=:242(bound false, blockers 1)/:243(device_run_allowed false);:237-239 实为 linked gate exp40 sha 检查项。翻转批当笔更新目标以 :242-243 为准,脚本 sha dfa26cab 不变(归档冻结)。
+- 盘位清理(审计 R28/R29 两问已回函):新归档全部直写机械盘无本机双份;六件 /tmp 大件(合计约 3004 MB)整体 mv 至 /Volumes/Mobile/unixnu-evidence-backup/tmp-salvage-20261213/,前五件 MOVED 确认,第六件 hardening-adjudicate-20261213-0704(588 MB 三 git 沙盒)跨卷拷贝后台 b9kd127m8 进行中。挪前独有产物核验:a2-verify 三 M 件与真树 HEAD blob sha256 全判等;domain3 沙盒 normalize M 件 diff 仅少 HEAD A2 追加 111 行(旧基线 6151f74,无独有内容)。colima 24592 MB/.claude/projects 9663 MB 非我产物,报用户裁决不擅动。
+- f5_filename_erratum 定位未果(仓内协作档 grep 零命中/LOG erratum 仅 :87 历史无关行/机械盘与 tmp 限深 find 零命中),已向 17415 索取文件坐标+sha256;其反驳采纳(六发现归档 C/D 行 dra纪律锁 RED=永久语义锁实物)。
+- 现态:HEAD=origin PUSH_EQUAL 7b7b091;bound=false/dra=false/authorization=null/blockers 恰 1 条;设备门零动作;30B 残锁 KEEP。下一动作:17415 闭项收讫→恰三键 BOUND 翻转批(当笔改动面已编排预审通过)。
