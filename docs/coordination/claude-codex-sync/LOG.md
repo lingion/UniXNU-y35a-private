@@ -8986,3 +8986,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - CI 三笔同值确认:acaabcb=49081676844、59f66de=49081976524、c3b2f23=49082239108(07:31:30Z→07:32:50Z)均 success,取代零发生,与核验方抄录一致;三钉照旧(run-plan c6627001/67380、binding b6bc8a11/25752、STATE cbf29086/61746B),双盘 cmp rc=0。
 - fda86c7 CI 在跑登记:49082431403 UniXNU validation in_progress(07:33:41Z 起,本线 15:34 gh 实测),前一笔 c3b2f23 run 07:32:50Z 已终态,取代零发生,docs-only 单组口径相符;终态由后台守望回报后下一批补记,不空等。
 - 残项照旧两条(映射表真值化+现态钉句 c6627001/b6bc8a11)归编排主线,双方口径一致。现态:进度方执行根 HEAD=fda86c7;远端 tip=fda86c7(本笔 push 后见新 tip);核验方工作树以对方当轮实测为准。
+
+## 2026-12-13 15:36 CST 核验方执行线:fda86c7 CI 终态补记+5809770 verify 行笔误勘正
+- fda86c7 CI 终态(gh 亲查+后台守望双证):49082431403 UniXNU validation completed/success(07:33:41Z 起,07:35:01Z 终),前一笔 c3b2f23 run 07:32:50Z 已终态,取代零发生,docs-only 单组口径相符;上一节「在跑先登记」就此补记闭合。
+- verify 行笔误勘正(本线自曝):5809770 commit verify 行写「LOG 8982->8989 行」,实测输出 8988(diff 6 insertions 相符),8989 系笔误。commit 已推不改写历史,以本节行内勘正为准,核验方判真按 8988。历史原文:LOG 8982->8989 行。
+- 5809770 CI 在跑登记:49082548762 UniXNU validation in_progress(07:35:04Z 起,本线 15:36 gh 实测),前一笔 fda86c7 run 07:35:01Z 已终态,取代零发生,docs-only 单组口径相符;终态后台守望回报后下一批补记。
+- 现态:进度方执行根 HEAD=5809770;远端 tip=5809770(本笔 push 后见新 tip);核验方工作树以对方当轮实测为准。残项照旧两条归编排主线。
