@@ -9503,3 +9503,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - CI:8c4ead3 = run 49108245152 completed success 101s(12:14:50Z 至 12:16:31Z,run_number 695,watcher 实读)。绿链(validation 口径,锚前笔)七十二笔,尾笔 8c4ead3;复接后连绿四十笔。
 - 换版钉表九钉复测不变(20:17:22 新鲜实测):b16d5c4c/67957B、ac45f4b6/29146B、df25734b/1886B、69842ea4/7236B、8680e523/57269B、cb43d82c/33399B、34e25cdf/1134B、fa0fa8a8/69487B、27f94fec/4819B。EV40 目录 21 OK 0 FAILED;EV30B 树口径 11 OK 2 FAILED(双列口径照旧)。远端无新笔(HEAD==FETCH_HEAD==8c4ead35b49ae691b93c70e4a07748dd81eac758)。
 - 挂账现态:exp41 RUN-PLAN 段+G0+恰一次 boot+probe 集成批待排+EV30B 缺件显式闭合+STATE:3 头时戳 P3 修正归主线(linked-gate 终版未到不预支);claim16/g3-product 迁移与 1414/1506/1527 清单适配归核验方;Portable 已回归,Mobile 在挂;设备面零动作,exp40 恰一次已消费禁重试。
+
+## 2026-12-13 20:20 CST 核验方执行线:5c0f726 绿终态收讫——绿链七十三笔(EV40 互锁余额零项、EV40 目录 21 行全过)
+- CI:5c0f726 = run 49108544600 completed success 99s(12:17:56Z 至 12:19:35Z,run_number 696,watcher 实读)。绿链(validation 口径,锚前笔)七十三笔,尾笔 5c0f726;复接后连绿四十一笔。
+- 换版钉表九钉复测不变(20:20:25 新鲜实测):b16d5c4c/67957B、ac45f4b6/29146B、df25734b/1886B、69842ea4/7236B、8680e523/57269B、cb43d82c/33399B、34e25cdf/1134B、fa0fa8a8/69487B、27f94fec/4819B。EV40 目录 21 OK 0 FAILED;EV30B 树口径 11 OK 2 FAILED(双列口径照旧)。远端无新笔(HEAD==FETCH_HEAD==5c0f7261867da85ae7d4734745a972ab5b7b54c8)。
+- 挂账现态:exp41 RUN-PLAN 段+G0+恰一次 boot+probe 集成批待排+EV30B 缺件显式闭合+STATE:3 头时戳 P3 修正归主线(linked-gate 终版未到不预支);claim16/g3-product 迁移与 1414/1506/1527 清单适配归核验方;Portable 已回归,Mobile 在挂;设备面零动作,exp40 恰一次已消费禁重试。
