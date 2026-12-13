@@ -194,6 +194,15 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "tests/fixtures/exp40-probe-pages/probe-matrix.json",
         "tests/fixtures/exp40-probe-pages/gen_probe_pages.py",
     ),
+    # exp41 PROBE-GATE adjudication contract (storage P2 wiring batch):
+    # drives the real decoder module over the DESIGN pre-registered
+    # adjudication table (inline cases, no fixture directory yet). The
+    # DESIGN path literal lives in the gate source header; the decoder is
+    # imported via EXP41_DECODER with this repo-relative default.
+    "tests/test_y35a_exp41_gates.py": (
+        "scripts/y35a/decode_y35a_page.py",
+        "evidence/device-runs/Y35A-EXP-20261213-41/DESIGN.md",
+    ),
     # exp40 P3 coverage-strength companion (2026-12-13 landing): imports
     # the mother gates contract for dec/PAGES/EXPECTED/MATRIX and pins the
     # frozen exp-31 baseline page for undeclared-slot truth. Same decoder/
