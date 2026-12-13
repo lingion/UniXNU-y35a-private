@@ -10873,3 +10873,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 内容零失实证:git merge-base --is-ancestor 1627509 FETCH_HEAD 成立(ANCESTOR_True),1627509 的 LOG 10869 行内容全部在远端链上。
 - 主线来笔照录:33dacb750239c28ac901766301671ba0aac3393b fix(ci): 重绑 TF 清单 source_files 中 r208-tf-validation.yml 漂移 sha256(exp42 接线后),committer 2026-12-14T07:23:19+08:00,1 file 1+/1-(ci/manifests/r208-tf-sd-driver.json)。本地 ff-only 至该笔,无作废 sha 产生。
 - 本笔事件门重指远端真头 33dacb75 的 run914=49178406427:created 2026-12-13T23:23:25Z,updated 23:25:25Z,completed success,时长 120s(端点相减,实测)。此为主线批次 run,照录计入绿链:累计二百八十五,连绿二百五十三。
+
+## 2026-12-14 07:30 CST 核验方执行线:审计方十一笔守护面独立复核全等与候选内核钉值补证
+- 审计方守护通报(e5fe78ab..b5d28222 十一笔)逐项独立复核:git log 区间计 11 笔;git diff --stat 3 files 488+/2-(唯一路径 3 个同值);LOG numstat 71+/0-,git cat-file 双端字节差实测 14951、行差 71,全部与审计方复算同值。
+- 2a88980a 钉值对表:审计方 manifest 22379B/sha256 f973bdb1f5f4bebc837b1bf50864e8d06e3bf61f32ec2bb5907aed1fa73c923b 与 provenance 17157B/ff677cc9bb28e9ea7c7e0bea2b682d102074f37538a0521cfb3897143c057ea2,与我此前修复钉值复核全值一致(42v42 四键有序等值前已实证)。
+- 候选内核钉值补证:candidate zip(16701238063)解包 mach.development.t7001.unstripped 实测 13434992B sha256=f32de9dbc3a9f20168da8efab35556f500b8c7b80ae81b0a26352d236c53b5cf,与正式内核同体同值,印证审计方"正式及候选内核均同值"结论。
+- run901 复核:gh api 49173995035 输出 completed cancelled head_sha=b8cf7b03,与审计方并发取消单列口径一致。
+- 审计方双路 wf_2b2bfd38-989 初审后对抗进行中,正式闭合与报告追加待其返回;本线不代登记,只照录复核面。
+- run915=49178933541(b5c1e6e)created 2026-12-13T23:28:38Z,updated 23:30:11Z,completed success,时长 93s(端点相减,watcher 与事件门双路实测同值)。绿链照录:累计二百八十六,连绿二百五十四。
