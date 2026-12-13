@@ -134,7 +134,11 @@ def test_binding_package_values_pinned():
     # three CI blockers; decoder/entry/run-plan/LINKED blockers have since
     # retired with their landing batches, only the READY blocker remains.
     assert b["bound"] == (len(b["bound_blockers"]) == 0)
-    assert b["bound"] is False
+    if b["bound"]:
+        # G6 翻转态:BOUND+blockers 空;dra 翻 true 归 G8 注册批另钉
+        assert b["bound_blockers"] == []
+    else:
+        assert b["bound"] is False
     assert b["device_run_allowed"] is False
 
 
@@ -237,8 +241,12 @@ def test_ci_blockers_retired_others_stay():
     # reappear (G5 retirement assertion above already landed)
     assert "run-plan 未建" not in joined
     # gates that have NOT run must keep their blockers registered
-    assert "READY" in joined
-    assert len(b["bound_blockers"]) == 1
+    if b["bound"]:
+        # G6 翻转态:三方 READY 收讫,blockers 清空
+        assert b["bound_blockers"] == []
+    else:
+        assert "READY" in joined
+        assert len(b["bound_blockers"]) == 1
 
 
 def test_decode_command_template_prefix_backfilled():
@@ -360,14 +368,14 @@ VERBATIM_BEGIN = "<criteria-verbatim-begin>"
 VERBATIM_END = "<criteria-verbatim-end>"
 
 _STATUS_RE = re.compile(
-    r"LANDED-DRAFT (\S+?)\(sha256=([0-9a-f]{64})")
+    r"LANDED-(?:DRAFT|BOUND) (\S+?)\(sha256=([0-9a-f]{64})")
 
 
 def _run_plan_status_fields():
     status = _binding()["run_plan_status"]
     m = _STATUS_RE.search(status)
     assert m is not None, (
-        "run_plan_status 缺 LANDED-DRAFT 路径或内嵌 sha256 字段,无法提取: "
+        "run_plan_status 缺 LANDED-DRAFT/BOUND 路径或内嵌 sha256 字段,无法提取: "
         + status)
     return m.group(1), m.group(2)
 
@@ -379,8 +387,14 @@ def _sha256_file(path):
 def test_run_plan_status_landed_draft_path_exists():
     b = _binding()
     status = b["run_plan_status"]
-    assert "LANDED-DRAFT" in status, (
-        "run_plan_status 未含 LANDED-DRAFT:run-plan 尚未落库或状态行未改")
+    if b["bound"]:
+        assert "LANDED-BOUND" in status, (
+            "BOUND 态 run_plan_status 未含 LANDED-BOUND:G6 翻转批状态键未改写")
+        assert "LANDED-DRAFT" not in status, (
+            "BOUND 态 run_plan_status 仍含 LANDED-DRAFT:G6 翻转批必须退役草案措辞")
+    else:
+        assert "LANDED-DRAFT" in status, (
+            "run_plan_status 未含 LANDED-DRAFT:run-plan 尚未落库或状态行未改")
     assert "PENDING-DRAFT" not in status, (
         "run_plan_status 仍含 PENDING-DRAFT:落库批必须退役草案措辞")
     rel, _ = _run_plan_status_fields()
@@ -449,9 +463,16 @@ def test_run_plan_verbatim_contains_criteria_full_text():
 
 def test_run_plan_draft_unbound_discipline_stays():
     b = _binding()
-    assert "DRAFT/UNBOUND" in b["run_plan_status"], (
-        "run_plan_status 缺 DRAFT/UNBOUND 限定:落库即草案态,升 BOUND 归 G6")
-    assert b["bound"] is False
+    if b["bound"]:
+        assert "BOUND" in b["run_plan_status"], (
+            "BOUND 态 run_plan_status 缺 BOUND 限定:G6 翻转批状态键未改写")
+        assert "DRAFT/UNBOUND" not in b["run_plan_status"], (
+            "BOUND 态 run_plan_status 仍含 DRAFT/UNBOUND:草案措辞须随 G6 退役"
+            "(run-plan :3 历史原文保留不影响本键)")
+    else:
+        assert "DRAFT/UNBOUND" in b["run_plan_status"], (
+            "run_plan_status 缺 DRAFT/UNBOUND 限定:落库即草案态,升 BOUND 归 G6")
+        assert b["bound"] is False
     assert b["device_run_allowed"] is False
 
 # --- 持久契约锁批 A 域 1(2026-12-13 离线草案):闭包 oracle/主 binding 拒键/
@@ -461,9 +482,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "1d37f6c9417cb3c1403e6e66ff45f7a6555aed110b459136e31ea0759d36af37")
+    "a7055fc30e8c16b9fab39a8b5b891d826539a01e32a413d54535b3886441e34f")
 BINDING_SHA256_PIN = (
-    "0afa969261a10efa2ede259e50c7d9514febcfb2f6d3374c34fddaa272ad9435")
+    "2e550a88fa6eb398a7287e7ac005f4dce7945e2e7a4a1e00deb6fcafca486c97")
 # 候选 24 第二层(2026-12-13):disasm_pins 契约文件外层整文件 sha 钉(S5 同款)。
 # 键集入口锁的预期表读自该文件自身,外层钉使任何未来协调改动必须显式重钉、
 # 留 diff 痕;只随注册批更新。G6 复演脚本第 60 项契约引脚与本常量同值演进。
@@ -499,11 +520,11 @@ LINKED_GATE_CLOSURE_FACTS = (
 )
 
 # blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED
-BLOCKERS_PIN = ['协作方全量 READY 未收(照 30B 先例三方签核)']
+BLOCKERS_PIN = []
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-DRAFT evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=1d37f6c9417cb3c1403e6e66ff45f7a6555aed110b459136e31ea0759d36af37;DRAFT/UNBOUND,升 BOUND 归 G6 恰三键 diff)')
+    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=a7055fc30e8c16b9fab39a8b5b891d826539a01e32a413d54535b3886441e34f;BOUND,device_run_allowed=false/authorization=null,G8 注册批另笔)')
 
 # 授权口径钉定:authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (
@@ -513,7 +534,7 @@ AUTHORIZATION_NOTE_PIN = (
 # G6 翻转白名单=bound/bound_blockers/notes.bound 恰三键;
 # device_run_allowed 永不在白名单内,恒 False 独立于 bound 态。
 RUN_PLAN_STATUS_LINE_PIN = (  # 行 3
-    '状态:DRAFT/UNBOUND(2026-12-12 23:45 CST 离线备产,2026-12-13 01:35 CST 落库备产副本按陈旧项更新表手术,原草案冻结零写入;device_run_allowed=false,bound=false。升 BOUND 归主线 G6 三方 READY+binding 复演全 MATCH+负控制恰 1 FAIL 后按恰三键 diff 执行,本件不自行升格;RULING-V2 明文「本裁决不单独构成设备授权」)。')
+    '状态:BOUND(2026-12-13 10:19 CST G6 翻转批落库:三方 READY 齐——编排终轮签核函 FINAL-signoff-device-line-20261213-0822.md sha256=7cd3c6ddb2a9d6b4bdfdfba606b41eb7188438bf05fe6c420876a9ea65a13a55/2450 B(归档 round-exp40-orchestrator-final-signoff-20261213-0833 SHA256SUMS 22/22 OK;条件式 READY 合同语义裁决+时序独立实证支持,LOG 29294a4)+58622 全量 READY 含 G8 措辞批(67.133-part1.md sha256=bef292cab989ad2d6f5aacf1be9236b45f5ff0ea6042aeba62f6a1f0aaadd3ef/3524 B 本地归档,全量台账 67.133 终值 3d92194e 前缀锚/725659 B 对方通报;两裁收讫登记+排批确认 67.143,台账前缀锚 abad1b8e/764030 B 判等)+17415 条件式 READY 函 conditional-ready-20261213-0947.md sha256=23f259c1e5c8ac1df004cd0ae5181477d355104a8b59cd21bf30c235ef89790e/3643 B/31 行(四条件齐:冻结对象 a3a7344 面现在签+落库后当轮冻结复核承诺绑定 commit/parent/tree/blob 七项判据+ADJUDICATION 回退预注册+函面明示不构成设备授权;编排独立核验 11/11 PASS);G0-e 死锁两行勘误(:270/:281)同批落地;binding 四叶键 diff(三核心键+run_plan_status 互锁重钉),device_run_allowed=false/authorization=null 零触碰;本行不内嵌 binding sha(binding.run_plan_status 内嵌本文件 sha,单向互锁,双向互嵌=循环依赖);恰一次 boot 合同不变,boot 收口立即回写 device_run_allowed=false;历史 DRAFT/UNBOUND 记录依下文原样保留)历史原文:状态:DRAFT/UNBOUND(2026-12-12 23:45 CST 离线备产,2026-12-13 01:35 CST 落库备产副本按陈旧项更新表手术,原草案冻结零写入;device_run_allowed=false,bound=false。升 BOUND 归主线 G6 三方 READY+binding 复演全 MATCH+负控制恰 1 FAIL 后按恰三键 diff 执行,本件不自行升格;RULING-V2 明文「本裁决不单独构成设备授权」)。')
 RUN_PLAN_AUTH_LINE_PIN = (  # 行 31
     '- 授权: exp40 尚无独立授权登记(binding authorization=null+authorization_note);30B standing approval 只覆盖该实验自身;exp40 上机须编排方按 BOUND run-plan+全门禁链另行确认;device_run_allowed=false 期间禁止任何真机操作')
 RUN_PLAN_DRA_PREMISE_PIN = (  # 行 268
@@ -708,7 +729,7 @@ RUN_PLAN_CONTROL_SEGMENTS = (
     ("Rulings 5 恰一次合同行", 242, 242,
      'dd5946eeddb5e14b4473966dc8cb5c9f67a5b89a505105a191832e3d0d6e984c'),
     ("Device operations+Forbidden", 266, 288,
-     '141b0315046cac1f761dc4ce336190b296f734182894ffb9e38b587f16284a5f'),
+     '9309b3e2d62b52352eb885b63e46c10b60ddd34159ccc0876b2d9805d9ffd6a3'),
 )
 
 
