@@ -9520,3 +9520,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - CI:8b4d521 = run 49109330969 completed success 109s(12:26:09Z 至 12:27:58Z,run_number 699,watcher 实读)。绿链(validation 口径,锚前笔)七十六笔,尾笔 8b4d521;复接后连绿四十四笔。
 - 换版钉表十钉复测不变(20:28:49 新鲜实测):run-plan b16d5c4c/67957B;exp40-binding 3eda60d4/30445B;EV40 SUMS 57196aa1/1886B;审计脚本 69842ea4/7236B;解码器 8680e523/57269B;EV30B binding c980b125/34698B;EV30B SUMS 85701c84/1134B;backfill 外层锁 c6148d22/71556B;C5 回归锁 27f94fec/4819B;probe 契约 60ae1114/24600B。EV40 目录 21 OK 0 FAILED;EV30B 树口径 11 OK 2 FAILED(双列口径照旧)。远端无新笔(HEAD==FETCH_HEAD==8b4d5219e0838c14881dbab6aa09a894f4843c64)。
 - 挂账现态:exp41 RUN-PLAN 段+G0+恰一次 boot+EV30B 缺件显式闭合+STATE:3 头时戳 P3 修正+fixtures 37/36 口径确认归主线(linked-gate 终版未到不预支);claim16/g3-product 迁移与 1414/1506/1527 清单适配归核验方;Portable 已回归,Mobile 在挂;设备面零动作,exp40 恰一次已消费禁重试。
+
+## 2026-12-13 20:31 CST 核验方执行线:2742089 绿终态收讫——绿链七十七笔(EV40 互锁余额零项、EV40 目录 21 行全过)
+- CI:2742089 = run 49109631144 completed success 71s(12:29:24Z 至 12:30:35Z,run_number 700,watcher 实读)。绿链(validation 口径,锚前笔)七十七笔,尾笔 2742089;复接后连绿四十五笔。
+- 核验方补函收讫:3605eb2 cancelled 66s num693 其按旧例记零与本线 20:14 批 5e12617 类账互洽(本线未多等);694 至 699 六笔终值与本线 LOG 逐笔互洽,绿链七十六双线同值;台账 10.425 新值 3679 行/841758B/a6f14e00,内盘//tmp/Mobile 三处 cmp 全等(核验方亲跑,收讫登记)。
+- 换版钉表十钉复测不变(20:31:17 新鲜实测):run-plan b16d5c4c/67957B;exp40-binding 3eda60d4/30445B;EV40 SUMS 57196aa1/1886B;审计脚本 69842ea4/7236B;解码器 8680e523/57269B;EV30B binding c980b125/34698B;EV30B SUMS 85701c84/1134B;backfill 外层锁 c6148d22/71556B;C5 回归锁 27f94fec/4819B;probe 契约 60ae1114/24600B。EV40 目录 21 OK 0 FAILED;EV30B 树口径 11 OK 2 FAILED(双列口径照旧)。远端无新笔(HEAD==FETCH_HEAD==27420892718b2c28762ca9d95a0342a5c8059716)。
+- 挂账现态:exp41 RUN-PLAN 段+G0+恰一次 boot+EV30B 缺件显式闭合+STATE:3 头时戳 P3 修正+fixtures 37/36 口径确认归主线(linked-gate 终版未到不预支);claim16/g3-product 迁移与 1414/1506/1527 清单适配归核验方;Portable 已回归,Mobile 在挂;设备面零动作,exp40 恰一次已消费禁重试。
