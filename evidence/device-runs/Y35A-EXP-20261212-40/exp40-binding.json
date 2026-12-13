@@ -30,7 +30,7 @@
   "decoder": "scripts/y35a/decode_y35a_page.py",
   "decoder_flag_discipline": "解码命令带 --expect-kernel-prefix <exp40 binding 回填值>,禁带 --reserved-slots;缺省不传旗标是唯一默认入口(exp40 页代保留集 (0xC0,) 经页代映射自动生效);空串/空白/畸形列表参数层 rc1 拒(N4 fail-closed 继承)",
   "decoder_note": "G4 落库重钉(2026-12-12):EXP40_KERNEL_PREFIX=6e4dc340cd2e8f48 单点常量,PAGE_CONTRACTS 恰四键(exp40 键经同一常量),哨兵解析臂已退役,24 仪器槽+保留集 (0xC0,),adjudicate_exp40 M0→M6 冻结序;18 分支 token 已评审定稿(expected.tsv+probe-matrix.json 为机读真源)",
-  "decoder_sha256": "c55327a7352cd242e6731f1a61df314e1ee73371b67b6b260c5fb6df19f6b790",
+  "decoder_sha256": "b797612a49a9dae605ce5fac1823c0c6eb4ad2ed67e3468dceb2e2c5b7d8a299",
   "design_doc": null,
   "design_doc_sha256": null,
   "device_run_allowed": false,
@@ -157,7 +157,7 @@
   "probe_gate": {
     "groups": 10,
     "test": "tests/test_y35a_exp40_gates.py",
-    "test_sha256": "fbf3693aaf226ad19fa8a72d7b67493a11b3836331ff930648e0a6d23c139e9b",
+    "test_sha256": "f77ec71be4b83797ce973bab62676a9a1745e14ef29bf46b1b53b41df2f93ff2",
     "test_status": "landed G4 2026-12-12: 39 passed + 107 subtests(含 57 页 git 跟踪回归锁,validation 48991452054 根因修复批追加),PrefixGate 随真前缀转绿",
     "validation_pytest_manifest_files": 53,
     "wiring_commit": "ed87aad"
@@ -178,5 +178,15 @@
   "run_plan": "evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md",
   "run_plan_status": "LANDED-BOUND evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md(sha256=b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa;BOUND/G8-REGISTERED,dra=true(注册态,已收口)/authorization 日窗口凭证链已登记,恰一次 boot 收口立即回写 dra=false);BASELINE-ERRATUM 2026-12-13 13:16 CST 双冻结条目勘误同笔互锁重钉;POSTBOOT 2026-12-13 13:24 CST dra=false 回写同笔互锁重钉;STATUS-ERRATUM 2026-12-13 13:55 CST 两处字符串残留 dra=true 全称字面退役为缩写(JSON 键自 POSTBOOT 起恒 false,历史注册语义保留;门禁文本扫描 offender 修复,显式后继批不倒改历史 commit);RESULT-PTR+P11-ERRATUM 2026-12-13 14:09 CST 拒跑账指向与 P11 裁决范围勘误同笔互锁重钉;RESULT-QUALIFIER 2026-12-13 14:15 CST 仓库内限定语+1306 归档件同指;LINE29-ERRATUM 2026-12-13 14:22 CST 历史参照行与双白名单矛盾勘误同笔互锁重钉;NOAUTO-MASK+SUMS-ERRATUM 2026-12-13 14:52 CST 审计脚本掩码勘误+EV40 清单补齐同笔互锁重钉;COUNTER+BRANCH-ERRATUM 2026-12-13 15:07 CST 脚本实计计数器+判读四分支补齐同笔互锁重钉;P3-ERRATUM 2026-12-13 16:35 CST run-plan P3 行 boot 脚本 sha/size 按 BASELINE-ERRATUM 后实物重钉勘误(78aec0e4/33650 B 系 G8 时点值,93a376e 后实物 10e7799c/34681 B,binding entry_scripts 当时已钉对,仅 P3 行漏勘)同笔互锁重钉",
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
-  "source_provenance_sha256": "6508b27b882fa6a220420cb6b3fd69a0afb290fb53aa35638a71abde24d55a34"
+  "source_provenance_sha256": "6508b27b882fa6a220420cb6b3fd69a0afb290fb53aa35638a71abde24d55a34",
+  "pin_rebackfill_history": [
+    {
+      "at": "2026-12-13T17:58+08:00",
+      "head": "6fa03ba2b9d7d8c4306d2038dde200a73a952cb7",
+      "decoder_sha256_old": "c55327a7352cd242e6731f1a61df314e1ee73371b67b6b260c5fb6df19f6b790",
+      "decoder_sha256_new": "b797612a49a9dae605ce5fac1823c0c6eb4ad2ed67e3468dceb2e2c5b7d8a299",
+      "probe_gate_test_sha256_new": "f77ec71be4b83797ce973bab62676a9a1745e14ef29bf46b1b53b41df2f93ff2",
+      "reason": "decoder exp41 contract batch changed HEAD blob; paired-pen rebackfill"
+    }
+  ]
 }

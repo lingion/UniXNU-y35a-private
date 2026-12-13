@@ -496,7 +496,11 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa")
 BINDING_SHA256_PIN = (
-    "a9b7d77d1cc346fef04cded6f6abbceee4de35eda46486bb3fd16f1dbb870d8b")
+    "c35752299861ebda0010f39d427d8377c2eef41dde3d2827b14b6c41518c6ca9")
+# 2026-12-13 18:02 CST 成对笔补钉(exp41 解码器批 6fa03ba 连锁):
+# decoder_sha256/probe_gate test_sha256 重钉改变 binding 字节,本常量同笔
+# 重钉为实测值;旧值 a9b7d77d… 系 P3-ERRATUM 批时点真值,事件登记于
+# binding.pin_rebackfill_history;红 run 49095107396 即此锁族。
 # 候选 24 第二层(2026-12-13):disasm_pins 契约文件外层整文件 sha 钉(S5 同款)。
 # 键集入口锁的预期表读自该文件自身,外层钉使任何未来协调改动必须显式重钉、
 # 留 diff 痕;只随注册批更新。G6 复演脚本第 60 项契约引脚与本常量同值演进。
