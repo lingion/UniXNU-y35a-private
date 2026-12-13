@@ -8665,3 +8665,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 四方通报已发(08:03):编排终轮全量可开跑/审计助手 P2 三条件全满足供复算销项/58622 增量签核并入全量/17415 闭项复核(queued)。现等三方 READY 回执。
 - 现态:bound=false/dra=false/authorization=null/blockers 恰 1 条;设备门零动作;30B 残锁 KEEP 归 G0 前锁协议批。下一动作:三方 READY 收讫→恰三键 BOUND 翻转批(复演先重钉四引脚+脚本 :228/:231)。
 - 补记:9ecd6d9 validation 49043901132 success(watch bden64xxf rc0),五状态件同步批 CI 收口。下一动作等待项=三方 READY 回执;等待期间离线预备翻转批复演脚本重钉(机械盘沙盒,零仓写入)。
+
+## 2026-12-13 08:11 CST claude 主线:BOUND 翻转预备——复演脚本两引脚重钉重建,fresh 63/63 MATCH+负控恰 1 FAIL 双锚绿,机械盘归档 6/6 OK
+
+- 沙盒:/Volumes/Mobile/unixnu-evidence-backup/round-exp40-flip-prep-20261213-0810/(零仓写入)。脚本 binding-replay-exp40-20261213-0810.py sha dfa26cab473d938a24fb376b049869bfa2bf200fb400e5e490670c527a4c63b1,由 0600 版(72dca285)派生,唯一改动=两契约引脚重钉至 HEAD 实测:boot_capture f4108a29→144ae9eddedf19e2d813d4dcbc8c3c5a10b15deb1a28c401e7d08672b260c913(:228)、disasm_pins c747496e→110f96baea82500746baba9ae4cdf70584decf61d29914677507d3f7acad444a(:231);项集与语义零改动。run-plan 状态行钉(:121)从 binding 现值读取,自动跟随 1d37f6c9,无需改脚本。
+- 双锚:fresh total=63 match=63 fail=0 rc0(logs/replay-fresh.out);负控 EXP40_BINDING 指篡改副本(exp40_boot.py 引脚全零,1fe7ea5c/17758 B)恰「FAIL entry script exp40_boot.py」1 项,total=63 match=62 fail=1 rc1(logs/replay-negctl.out)。HEAD=b51d31f(测试载荷与 8f55ab2 判等)。
+- 归档:identities.json+HASH_MANIFEST 6/6 OK rc0(含 manifest-verify.log)。翻转批当日以此脚本重跑双锚后落恰三键 diff;bound 态两检查(:237-238)届时按 BOUND 新态更新属翻转批当笔,不在本预备内预改。
+- 现态:bound=false/dra=false/authorization=null/blockers 恰 1 条;设备门零动作。等待项不变=三方 READY 回执(编排终轮全量/58622 全量签核/17415 闭项)。
