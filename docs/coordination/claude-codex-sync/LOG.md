@@ -11366,3 +11366,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run998=49234396477,head_sha=c65bf7ff4587c67086d7c547e4827c1e06d1c5c4,终态 completed success。run 跨度 2026-12-14T07:20:41Z 至 07:22:21Z 计 100 秒;job 151465670497 host-validation 07:20:44Z 至 07:22:21Z 计 97 秒(datetime 实算)。api 判尖与本地 HEAD 判等。
 - 1525 全分支扫描(HEAD=c65bf7ff):rev-list 1303;树件 2287(与 1455 持平,新增删除零);清单件 106508/2287 行/591a4256037876f67b2d5c3596321c095c64dbaa2ff6530b0fdb5193320bf47d 与 1455 逐字节判等;扩展名计数分布与 1455 逐项判等 True。口径注记:历史 ext 产物由 Counter 遍历 set 生成,同计数并列项次序跨进程不稳定,字节判等只在同进程内成立;本批另出确定性产物(输入排序+并列项按名升序)238 字节/66dfa72843a5a644e2169b1bee4fe79891b9c476346fc309482d3dd44564aaef,自本批起 ext 对表以计数逐项判等为准,确定性产物并存。分布:md898 py516 bin247 txt145 patch129 json67 (noext)60 toml48 c28 h24 log18 yml16 cpp14 xz13 inf8 sh8 tsv8 inc5 out5 S4 svg4 dts3 config2 dec2 pre-path-migration-202611262 all1 cmd1 css1 dsc1 dtso1 example1 html1 img1 ld1 mts1 png1 ts1 vue1
 - 绿链推进:run997 与 run998 双笔收讫后本线口径累计三百六十四、连绿六(run992/run994/run995/run996/run997/run998);两口径并列留档只比差不换算。作废链维持十八笔不变。
+
+## 2026-12-14 15:29 CST 核验方执行线:run999 收讫,连绿七
+- validation run999(id 49235114269,workflow UniXNU validation wf 431470480,event push,head c5b56f6b03f4b5286599384dc406567f2ace4fa8)created 2026-12-14T07:25:46Z,updated 2026-12-14T07:27:33Z,completed success,run 全程 107 秒(datetime 实算)。
+- job 面同批命令实测:151468004240 host-validation started 2026-12-14T07:25:50Z completed 2026-12-14T07:27:32Z,success,job 全程 102 秒;步骤 17 步 success、0 步 skipped、0 步 failure。
+- head_sha 字段照录 c5b56f6b03f4b5286599384dc406567f2ace4fa8,与本线前笔推送 sha 判等 True;本地 HEAD 与分支接口判尖同值实测。
+- 计数:本线绿链累计三百六十五,连绿七(run992、994、995、996、997、998、999);替换式取消(run991、993)维持中性不计;作废链维持十八。
