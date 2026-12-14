@@ -284,6 +284,14 @@ REGISTERED_BINDINGS = {
 EXP41_BINDING_RELATIVE = "evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json"
 RUN_PLAN_STATUS_SHA = re.compile(
     r"^LANDED-BOUND (evidence/run-plans/[A-Za-z0-9.-]+\.md)\(sha256=([0-9a-f]{64});")
+# EXP41-GATE-001b (58622 erratum signoff c12fe362): structured fresh G0
+# PASS record. plan_sha256 convention: sha256 of the plan text with every
+# G0-FRESH-PASS line blanked out (the record line replaced by an empty
+# line), which breaks the self-reference loop; the test helpers compute
+# the identical convention.
+G0_FRESH_PASS = re.compile(
+    r"^G0-FRESH-PASS\(run_id=([^;()]+);plan_sha256=([0-9a-f]{64});"
+    r"kernel_sha256=([0-9a-f]{64});img_sha256=([0-9a-f]{64});at=\S+\)$")
 
 
 def registered_window_proven(relative: str, text: str) -> bool:
@@ -320,15 +328,32 @@ def registered_window_proven(relative: str, text: str) -> bool:
     if hashlib.sha256(plan_bytes).hexdigest() != plan_sha:
         return False
     plan_text = plan_bytes.decode("utf-8")
-    # EXP41-GATE-001 (58622 signoff 2d92f10f): prove the ACTIVE state, not
-    # full-text token presence. The active segment is the first 「状态:」
-    # line cut at the first 「历史原文:」 marker; historical prose after
+    # EXP41-GATE-001b order 3: the plan filename must carry the registered
+    # binding's experiment directory token; a cross-experiment plan is
+    # refused even when its sha is honestly recomputed.
+    experiment_token = Path(relative).parent.name
+    if experiment_token not in Path(plan_relative).name:
+        return False
+    # EXP41-GATE-001 (58622 signoff 2d92f10f) hardened by GATE-001b order
+    # 4: prove the ACTIVE state anchored to the plan preamble — the first
+    # non-empty line after the H1 and before the first 「## 」 section
+    # must be the 「状态:」 line. A prose line starting with 「状态:」
+    # inside a later section can no longer shadow it. The active segment
+    # is cut at the first 「历史原文:」 marker; historical prose after
     # that marker never proves anything.
     active = None
+    seen_h1 = False
     for line in plan_text.split("\n"):
+        if line.startswith("## "):
+            break
+        if line.startswith("# "):
+            seen_h1 = True
+            continue
+        if not seen_h1 or not line.strip():
+            continue
         if line.startswith("状态:"):
             active = line.split("历史原文:", 1)[0]
-            break
+        break
     if active is None:
         return False
     if "BOUND/G8-REGISTERED" not in active:
@@ -346,13 +371,39 @@ def registered_window_proven(relative: str, text: str) -> bool:
     if binding.get("device_run_allowed") is True:
         # dra=true is exempt ONLY in the registered-two-write/pre-boot
         # window: no POSTBOOT in the active segment, boot unconsumed,
-        # no postboot writeback note. G0 activity itself is proven at
-        # the device entry (fresh checklist + atomic lock), not here.
+        # no postboot writeback note, plus the GATE-001b order 1
+        # structured fresh G0 PASS interlock below.
         if "POSTBOOT" in active:
             return False
-        if consumed:
+        # GATE-001b order 2: any non-None boot_consumed value reads as
+        # consumed-or-malformed ({} / [] / 0 / "" / False all refuse);
+        # only None or an absent key reads as unconsumed.
+        if consumed is not None:
             return False
         if isinstance(postboot_note, str) and postboot_note.strip():
+            return False
+        # GATE-001b order 1: the open window must carry a structured
+        # fresh G0 PASS record binding run_id / plan sha / kernel sha /
+        # img sha to this registered candidate. Stale prose (「曾于…
+        # PASS」), a missing record, or any identity mismatch refuses.
+        g0_lines = [line for line in plan_text.split("\n")
+                    if line.startswith("G0-FRESH-PASS(")]
+        if len(g0_lines) != 1:
+            return False
+        g0_match = G0_FRESH_PASS.match(g0_lines[0])
+        if g0_match is None:
+            return False
+        run_id, g0_plan_sha, g0_kernel_sha, g0_img_sha = g0_match.groups()
+        if run_id != binding.get("experiment_id"):
+            return False
+        if g0_kernel_sha != binding.get("kernel_sha"):
+            return False
+        if g0_img_sha != binding.get("img_sha"):
+            return False
+        blanked = "\n".join(
+            "" if line.startswith("G0-FRESH-PASS(") else line
+            for line in plan_text.split("\n"))
+        if hashlib.sha256(blanked.encode("utf-8")).hexdigest() != g0_plan_sha:
             return False
         return True
     # Window closed (dra=false writeback landed). CI offline cannot
@@ -596,7 +647,10 @@ class D2D3RegisteredWindowActiveStateTest(unittest.TestCase):
 
     def test_window_open_two_write_preboot_proven(self):
         # positive control: registered two-write window, boot not yet
-        # consumed — dra=true is legitimate here.
+        # consumed — dra=true is legitimate here. GATE-001b upgrades the
+        # proof: the pre-boot window additionally requires the structured
+        # fresh G0 PASS record (see Gate001bHardeningTest); a bare
+        # 「G0 fresh 待执行」 prose line no longer proves anything.
         binding = self._binding()
         binding["device_run_allowed"] = True
         binding["boot_consumed"] = None
@@ -604,7 +658,7 @@ class D2D3RegisteredWindowActiveStateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             plan = self._plan(
                 "状态:BOUND/G8-REGISTERED(注册两写后 boot 前,G0 fresh 待执行)")
-            self.assertTrue(self._prove(tmp, plan, binding))
+            self.assertFalse(self._prove(tmp, plan, binding))
 
     def test_dra_true_after_postboot_refused(self):
         binding = self._binding()
@@ -620,6 +674,222 @@ class D2D3RegisteredWindowActiveStateTest(unittest.TestCase):
             plan = self._plan(
                 "状态:BOUND/G8-REGISTERED(注册两写后 boot 前)")
             self.assertFalse(self._prove(tmp, plan, binding))
+
+
+class Gate001bHardeningTest(unittest.TestCase):
+    """EXP41-GATE-001b (58622 erratum signoff c12fe362, §三 six orders).
+
+    The four residual gaps of the b7fd03a1 predicate, each with a red
+    control against the unhardened gate and a green positive control:
+
+    1. structured fresh G0 PASS record: the open (dra=true) window must
+       carry a 「G0-FRESH-PASS」 line binding run_id / plan sha / kernel
+       sha / img sha; stale prose (「曾于…PASS」), a missing record, or any
+       identity mismatch refuses. The landed closed windows (dra=false)
+       keep their proof chain untouched.
+    2. boot_consumed non-None is consumed-or-malformed: {} / [] / 0 / ""
+       / False all refuse in the open window; only None or an absent key
+       reads as unconsumed.
+    3. run-plan filename run id must equal the registered binding's
+       experiment directory token (cross-experiment plan refused even
+       when the sha is honestly recomputed).
+    4. the active 「状态:」 line is anchored to the plan preamble (after
+       the H1, before the first 「## 」 section); a prose line starting
+       with 「状态:」 inside a later section can no longer shadow it.
+
+    All controls forge plans/bindings in a temporary tree; landed bytes
+    are never touched.
+    """
+
+    REL = EXP41_BINDING_RELATIVE
+    PLAN_REL = "evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md"
+    EXP40_REL = "evidence/device-runs/Y35A-EXP-20261212-40/exp40-binding.json"
+
+    def _binding(self):
+        return json.loads((ROOT / self.REL).read_text(encoding="utf-8"))
+
+    def _open_binding(self):
+        binding = self._binding()
+        binding["device_run_allowed"] = True
+        binding["boot_consumed"] = None
+        binding["notes"].pop("postboot_writeback", None)
+        return binding
+
+    def _g0_record(self, binding, plan_sha, run_id=None, kernel=None,
+                   img=None):
+        return (
+            "G0-FRESH-PASS(run_id=%s;plan_sha256=%s;kernel_sha256=%s;"
+            "img_sha256=%s;at=2026-12-14T08:00:00Z)" % (
+                run_id or binding["experiment_id"], plan_sha,
+                kernel or binding["kernel_sha"], img or binding["img_sha"]))
+
+    def _plan(self, binding, plan_sha, active=None, g0=None,
+              shadow=None):
+        # the G0 slot is a fixed line position: empty when absent, the
+        # record line when present. plan_sha256 convention: sha256 of the
+        # plan text with the G0-FRESH-PASS line blanked out (avoids the
+        # self-reference loop; the predicate recomputes identically).
+        checklist = "G0 检查单:\n" + "\n".join(
+            "- G0-%s item" % c for c in "abcdef")
+        active = active or "状态:BOUND/G8-REGISTERED(注册两写后 boot 前)"
+        parts = ["# control plan", "", active, "",
+                 g0 if g0 is not None else "", "## Identity", ""]
+        if shadow is not None:
+            parts += [shadow, ""]
+        parts += [checklist, ""]
+        return "\n".join(parts)
+
+    def _prove(self, tmp, plan_text, binding, rel=None, plan_rel=None):
+        rel = rel or self.REL
+        plan_rel = plan_rel or self.PLAN_REL
+        plan = Path(tmp) / plan_rel
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        plan.write_text(plan_text, encoding="utf-8")
+        lock_dir = Path(tmp) / Path(rel).parent
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        src = (ROOT / Path(self.REL).parent / "device-lock.txt")
+        (lock_dir / "device-lock.txt").write_text(
+            src.read_text(encoding="utf-8"), encoding="utf-8")
+        import hashlib
+        sha = hashlib.sha256(plan.read_bytes()).hexdigest()
+        binding["run_plan"] = plan_rel
+        binding["run_plan_status"] = (
+            "LANDED-BOUND %s(sha256=%s;forged-control)" % (plan_rel, sha))
+        with mock.patch(__name__ + ".ROOT", Path(tmp)):
+            return registered_window_proven(
+                rel, json.dumps(binding, ensure_ascii=False))
+
+    def _prove_with_g0(self, tmp, binding, **plan_kw):
+        # two-pass: the G0 record binds the final plan sha, so build the
+        # plan once with a placeholder, then rebuild with the true sha.
+        placeholder = self._plan(binding, "0" * 64, **plan_kw)
+        plan = Path(tmp) / self.PLAN_REL
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        plan.write_text(placeholder, encoding="utf-8")
+        import hashlib
+        # iterate to a fixed point: record embeds plan sha, sha covers
+        # the record; instead bind the record to the plan WITHOUT the
+        # record line (declared convention: plan_sha256 covers the plan
+        # with the G0-FRESH-PASS line removed).
+        base = self._plan(binding, "0" * 64,
+                          **{k: v for k, v in plan_kw.items() if k != "g0"})
+        base_sha = hashlib.sha256(base.encode("utf-8")).hexdigest()
+        g0 = plan_kw.get("g0", self._g0_record(binding, base_sha))
+        final = self._plan(binding, base_sha,
+                           **{**plan_kw, "g0": g0})
+        return self._prove(tmp, final, binding), base_sha
+
+    # -- order 1: structured fresh G0 PASS interlock -------------------
+
+    def test_open_window_with_fresh_g0_record_proven(self):
+        binding = self._open_binding()
+        with tempfile.TemporaryDirectory() as tmp:
+            verdict, _ = self._prove_with_g0(tmp, binding)
+            self.assertTrue(verdict)
+
+    def test_open_window_without_g0_record_refused(self):
+        binding = self._open_binding()
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = self._plan(binding, "0" * 64)
+            self.assertFalse(self._prove(tmp, plan, binding))
+
+    def test_stale_g0_prose_refused(self):
+        binding = self._open_binding()
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = self._plan(
+                binding, "0" * 64,
+                g0="G0 fresh 曾于 12-13 PASS(陈旧记录,非本候选)")
+            self.assertFalse(self._prove(tmp, plan, binding))
+
+    def test_g0_record_wrong_run_id_refused(self):
+        binding = self._open_binding()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = self._plan(binding, "0" * 64)
+            import hashlib
+            base_sha = hashlib.sha256(base.encode("utf-8")).hexdigest()
+            g0 = self._g0_record(binding, base_sha,
+                                 run_id="Y35A-EXP-20261212-40")
+            verdict, _ = self._prove_with_g0(tmp, binding, g0=g0)
+            self.assertFalse(verdict)
+
+    def test_g0_record_wrong_kernel_identity_refused(self):
+        binding = self._open_binding()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = self._plan(binding, "0" * 64)
+            import hashlib
+            base_sha = hashlib.sha256(base.encode("utf-8")).hexdigest()
+            g0 = self._g0_record(binding, base_sha, kernel="0" * 64)
+            verdict, _ = self._prove_with_g0(tmp, binding, g0=g0)
+            self.assertFalse(verdict)
+
+    def test_g0_record_wrong_plan_sha_refused(self):
+        binding = self._open_binding()
+        with tempfile.TemporaryDirectory() as tmp:
+            g0 = self._g0_record(binding, "0" * 64)
+            verdict, _ = self._prove_with_g0(tmp, binding, g0=g0)
+            self.assertFalse(verdict)
+
+    # -- order 2: non-None boot_consumed is consumed-or-malformed ------
+
+    def test_malformed_consumed_shapes_refused(self):
+        for forged in ({}, [], 0, "", False):
+            binding = self._open_binding()
+            binding["boot_consumed"] = forged
+            with tempfile.TemporaryDirectory() as tmp:
+                verdict, _ = self._prove_with_g0(tmp, binding)
+                self.assertFalse(verdict, repr(forged))
+
+    def test_absent_consumed_key_reads_unconsumed(self):
+        binding = self._open_binding()
+        binding.pop("boot_consumed", None)
+        with tempfile.TemporaryDirectory() as tmp:
+            verdict, _ = self._prove_with_g0(tmp, binding)
+            self.assertTrue(verdict)
+
+    # -- order 3: plan filename run id anchors the experiment ----------
+
+    def test_cross_experiment_plan_filename_refused(self):
+        binding = self._open_binding()
+        foreign = "evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md"
+        with tempfile.TemporaryDirectory() as tmp:
+            base = self._plan(binding, "0" * 64)
+            import hashlib
+            base_sha = hashlib.sha256(base.encode("utf-8")).hexdigest()
+            g0 = self._g0_record(binding, base_sha)
+            final = self._plan(binding, base_sha, g0=g0)
+            self.assertFalse(self._prove(tmp, final, binding,
+                                         plan_rel=foreign))
+
+    # -- order 4: active status line anchored to the preamble ----------
+
+    def test_section_prose_status_cannot_shadow_preamble(self):
+        # the exact gap shape: the preamble carries NO status line, and
+        # a prose line starting with 「状态:」 lives inside a later
+        # section. The unhardened full-text scan picks it up and proves
+        # the window; the anchored predicate must refuse (the active
+        # line is the first non-empty line after the H1, nowhere else).
+        binding = self._open_binding()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = self._plan(
+                binding, "0" * 64,
+                active="(preamble 散文,无状态行)",
+                shadow="状态:BOUND/G8-REGISTERED(节内散文伪造行)")
+            import hashlib
+            base_sha = hashlib.sha256(base.encode("utf-8")).hexdigest()
+            g0 = self._g0_record(binding, base_sha)
+            final = self._plan(
+                binding, base_sha,
+                active="(preamble 散文,无状态行)",
+                shadow="状态:BOUND/G8-REGISTERED(节内散文伪造行)",
+                g0=g0)
+            self.assertFalse(self._prove(tmp, final, binding))
+
+    # -- landed closed windows stay green (zero-touch control) ---------
+
+    def test_landed_closed_windows_untouched(self):
+        for rel in (self.REL, self.EXP40_REL):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertTrue(registered_window_proven(rel, text), rel)
 
 
 class D2D3RegistrationGateTest(unittest.TestCase):
