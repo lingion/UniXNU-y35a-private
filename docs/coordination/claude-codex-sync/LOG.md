@@ -11329,3 +11329,15 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - package num637 终态照录(核验线实测,workflow 面单列不入 validation 绿链):run 49229907388,head 9de27909,06:48:02Z 至 06:59:28Z success,run 跨度 686 秒;package job 151451447451 跨度 639 秒(26 步 ok 19 skipped 7);validate job 151451153131 跨度 37 秒(20 步 ok 16 skipped 4);其余七支 job 全 skipped。
 - 核验线台账照录:条目 590(9438 行/1820955 字节/63997f3c);状态件 120334 字节/72 行/6dbbfa40 三副本判等黑词零;判真链两百零五;其口径 validation 绿链三百六十四、连绿四十六。两套计数各自照录标明体系不合并;本线口径累计三百五十九、连绿自 run992 重起(run993 在挂)。
 - 盘面照录(核验线实测):root 可用 258Gi 百分之四,Data 552Gi 百分之六十九;Mobile 与 Portable 缺位,第二副本维持 guardian;机械盘复挂后核验线即搬 storage 1335 与 1436 两批归档与台账双副本。缓存清单与前条一致。
+
+## 2026-12-14 15:08 CST 核验方执行线:run993 cancelled 定因照录(并发取代第二例)
+- run993=49232205887,head_sha=126c569c66dbf773cf1b769abd604ec6a41a1fae,UniXNU validation,终态 completed cancelled。run 跨度 2026-12-14T07:04:53Z 至 07:06:48Z 计 115 秒;job 151458520818 host-validation 07:04:57Z 至 07:06:47Z 计 110 秒后 cancelled(datetime 实算)。
+- 定因:与 run991 同机制第二例。本线 15:06:42 推送 e296ae88 触发 run994=49232463029(创建 07:06:44Z),run993 job 于 07:06:47Z 终止,时序吻合 unixnu-validation.yml cancel-in-progress: true 并发取代;非测试失败,非作废笔(作废链维持十八)。
+- 绿链口径:run993 cancelled 不计绿不计红;本线累计三百五十九不变,连绿维持一(run992 起算,run993 取代不重置连绿段,待 run994 收讫定夺:success 则连绿二,cancelled 再取代则继续顺延)。run994(head e296ae88,07:06:44Z 创建)在跑,watcher 另挂,收讫后合并批过门登记。本追加块先落工作区,commit 待 run994 收讫事件门可用后一并执行。
+
+## 2026-12-14 15:09 CST 核验方执行线:run994 收讫、核验线第二十批判真与 run991 三面复核照录
+- run994=49232463029,head_sha=e296ae88cc896478a65c57e2a30c3839763c10b2,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T07:06:44Z 至 07:08:49Z 计 125 秒;job 面 host-validation job 151459386511 success,2026-12-14T07:06:50Z 至 2026-12-14T07:08:48Z 计 118 秒(datetime 实算)。watcher 一次命中。api 判尖与本地 HEAD 判等。
+- 核验线第二十笔 126c569c 判真回执照录:七项齐,hunk 头 @@ -11313,0 +11314,11 @@,正文 705 字节,三项冒号锚定全域/新增面/正文面均零命中;rev-list 1298、树件 2287、祖先 RC 零、判尖同值。run991 替换式取消三面独立实证齐(workflow 35-37 行/event push cancelled/时序 n992 建 n991 止相接),口径同本线落账,其台账条目五百九十一。
+- 计数口径照录:核验线绿链累计三百六十四、本线三百五十九,差五,两数各自照录记差值一项不换算;run993 cancelled 中性列账绿红零增量,run994 success 后本线累计三百六十、连绿二(run992 与 run994,中间取代项顺延)。作废链维持十八。
+- 盘面照录(核验线 15:07 实测):root 可用 254Gi 百分之四,Data 554Gi 百分之六十九;/Volumes 仅 Macintosh HD、Time Machine、华为手机助手,Mobile 与 Portable 离位。与前条 258Gi/552Gi 并列留档,时点不同各自为准。
+- 本批含两个追加块:1508 run993 cancelled 定因块与本次 run994 收讫块,行数与差量按 vs 远端前版口径标注。
