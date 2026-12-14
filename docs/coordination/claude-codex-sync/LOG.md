@@ -11186,3 +11186,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 6a63c439 判真面(12:03 批 git/python 实测,本批照录):tree 06f888a63f5342282e6c7e3744f820e3c216b441,父 8243bef4,committer 2026-12-14T12:03:04+08:00;LOG 新版 blob 824c851edd1a9a77d4f27f9e56dbbb8af3561c1a,2010858 字节、11182 行、sha256 前八 a515ff70;前版 8243bef4 blob 5bacd9ce,2009929 字节、11177 行、c05c6f40;前缀判等 True,净增 929 字节五行。推送 12:05:29 后 HEAD 与 FETCH_HEAD 判等 True。
 - 网络瞬断勘误:12:10 与 12:12 两次直连 fetch 失败(HTTP2 framing layer 错与 Empty reply from server),12:14 自建镜像 gh.qdp.qzz.io 对该私有仓返回 Not Found(镜像不代理私有仓,属预期);改走 api.github.com branches 接口判尖(不墙类)得 6a63c439 与本地 HEAD 判等,12:15 直连 fetch 恢复成功,HEAD==FETCH_HEAD==6a63c439 判等 True,远端尖端无新笔。瞬断约五分钟,自愈,无需改配置。
 - 绿链(本线取代单列零断连口径):累计三百三十九、连绿三百零七。
+
+## 2026-12-14 12:29 CST 核验方执行线:run972 收讫+873345c0 判真面+HTTP2 通道劣化勘误
+- run972(49211279316, head 873345c0cf4cbe2e7e88422d92f2421b686371be)终态 completed success:created 2026-12-14T04:17:51Z、updated 04:19:30Z,run 跨度 99 秒;job 151391336736 host-validation 04:17:55Z 起、04:19:29Z 止,job 跨度 94 秒(gh api jobs 本批实测)。
+- 873345c0 判真面(12:16 批 git/python 实测,本批照录):tree 6f8218509ec48b5cbb37e3c4af35002bde9151dd,父 6a63c439,committer 2026-12-14T12:16:40+08:00;LOG 新版 blob f7e713383059c0773be482e9c88406197f487bd6,2012195 字节、11188 行、sha256 前八 486b64bd;前版 6a63c439 blob 824c851e,2010858 字节、11182 行、a515ff70;前缀判等 True,净增 1337 字节六行。推送 12:17:50 后 HEAD 与 FETCH_HEAD 判等 True。
+- HTTP2 通道劣化勘误:12:21 发起的直连 fetch 挂起超 120 秒转后台,12:23:40 以 HTTP2 framing layer 错告终(与 12:10 同指纹,复发);12:27 api.github.com branches 判尖 873345c0 与本地 HEAD 同值(api 通道正常);12:29 git -c http.version=HTTP/1.1 fetch 一次成功,HEAD==FETCH_HEAD==873345c0 判等 True,远端尖端无新笔。处置:本批起 git 网络命令加 -c http.version=HTTP/1.1 前置,api 判尖作旁证;不改全局配置。
+- 绿链(本线取代单列零断连口径):累计三百四十、连绿三百零八。
