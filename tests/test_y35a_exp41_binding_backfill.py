@@ -506,7 +506,12 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "e4b0f66f1c9a5da2df9c9c9cf69032f1fa62ed2b5ee4acb85212094c7cb40d1d")
 BINDING_SHA256_PIN = (
-    "3f57068efb00c956ad7ee550235ddae8a0dfde448dcec0b3912d8da7ca56ddfa")
+    "cbed5fea45277eebf2c0575cebfff689bdec4e70a842f36065d5156e85e4721f")
+# 2026-12-15 05:50 CST 成对笔再补钉(exp43 patch 落地批 13f0e85f 连锁):
+# probe_gate count 67->68+notes.count_pair 登记改写改变 binding 字节,
+# BINDING_SHA256_PIN 同笔重钉为实测值 cbed5fea…;旧值 3f57068e… 系
+# M6 盲区勘正批时点真值;RUN_PLAN_SHA256_PIN/控制段钉/
+# PROBE_GATE_FILE_SHA256_PIN 全部不动(相关文件本批零改动)。
 # 2026-12-15 04:19 CST 成对笔再补钉(M6 盲区勘正批连锁,RULING-M6-RONLY-ERRATUM):
 # decoder_sha256 f0155f3a->9db12296+decoder_note 追加勘正段+hist 第五条
 # 改变 binding 字节,BINDING_SHA256_PIN 同笔重钉为实测值 3f57068e…;
@@ -537,8 +542,8 @@ PROBE_GATE_FILE_SHA256_PIN = (
 
 # notes.count_pair 全字符串 oracle(自 binding 实读钉定,整删/改一字均 RED)
 COUNT_PAIR_NOTE = (
-    '本批 focused 清单 66->67(+tests/test_y35a_exp42_binding_backfill.py),'
-    'exp30b/exp40/exp41/exp42 四侧 binding count 同值 67,成对笔同 commit')
+    '本批 focused 清单 67->68(+tests/test_y35a_exp43_variant_contract.py),'
+    'exp30b/exp40/exp41/exp42 四侧 binding count 同值 68,成对笔同 commit')
 
 # blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED。
 # P4 收尾批(2026-12-13 22:08 CST)收 P4 条目:双次只读探针判等 exp40 页。
@@ -573,10 +578,10 @@ def test_count_pair_note_oracle():
     note = b["notes"].get("count_pair")
     assert note == COUNT_PAIR_NOTE, (
         "notes.count_pair 与钉定全文不判等:成对笔登记被整删或改写")
-    for fact in ("66->67", "exp42_binding_backfill"):
+    for fact in ("67->68", "exp43_variant_contract"):
         assert fact in note, ("count_pair 成对笔关键事实缺失: " + fact)
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 67, (
-        "probe_gate.validation_pytest_manifest_files 偏离 67:与成对笔登记值失配")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 68, (
+        "probe_gate.validation_pytest_manifest_files 偏离 68:与成对笔登记值失配")
 
 
 def test_main_binding_carries_no_runtime_qualified_key():

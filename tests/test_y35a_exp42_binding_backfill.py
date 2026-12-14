@@ -367,7 +367,7 @@ def test_real_package_cross_identity():
 
 def test_binding_manifest_count_pair_stays_green():
     """This batch adds one focused-list line; the binding count must
-    be bumped in the SAME commit (66->67, count_pair note precedent).
+    be bumped in the SAME commit (67->68, count_pair note precedent).
     Committed-pair contract, same shape as the 30B lock."""
     wf = _head_blob(".github/workflows/unixnu-validation.yml")
     assert wf is not None
@@ -527,7 +527,12 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "0d0b41a6717d5abc6f6136993dd6f79d10d4311e378df2ad74df34bd715b49f8")
 BINDING_SHA256_PIN = (
-    "d8ab2b9ab03588cc7c906922ac43578908f4091922856efb1f67500feba6e871")
+    "5f5a07830d5ddbcc2129de55c8029ed8e106cc07b4104dcb912f9677fbce2b88")
+# 2026-12-15 05:50 CST 成对笔再补钉(exp43 patch 落地批 13f0e85f 连锁):
+# probe_gate count 67->68+notes.count_pair 登记改写改变 binding 字节,
+# BINDING_SHA256_PIN 同笔重钉为实测值 5f5a0783…;旧值 d8ab2b9a… 系
+# M6 盲区勘正批时点真值;RUN_PLAN_SHA256_PIN/控制段钉/
+# PROBE_GATE_FILE_SHA256_PIN 全部不动(相关文件本批零改动)。
 # 2026-12-15 04:19 CST M6 盲区勘正批连锁(RULING-M6-RONLY-ERRATUM,58622 裁决):
 # decoder_sha256 f0155f3a->9db12296+decoder_note 追加勘正段(M6 m5-implies
 # 锁豁免 cc==1 且 cb==7,exp42 历史页与 decode 输出零触碰)改变 binding
@@ -629,8 +634,8 @@ PROBE_GATE_FILE_SHA256_PIN = (
 
 # notes.count_pair 全字符串 oracle(自 binding 实读钉定,整删/改一字均 RED)
 COUNT_PAIR_NOTE = (
-    '本批 focused 清单 66->67(+tests/test_y35a_exp42_binding_backfill.py),'
-    'exp30b/exp40/exp41/exp42 四侧 binding count 同值 67,成对笔同 commit')
+    '本批 focused 清单 67->68(+tests/test_y35a_exp43_variant_contract.py),'
+    'exp30b/exp40/exp41/exp42 四侧 binding count 同值 68,成对笔同 commit')
 
 # blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED。
 # G3 回填成对批(2026-12-14 15:31 CST)收 P3 条目(PACKAGE 回收判等);
@@ -671,10 +676,10 @@ def test_count_pair_note_oracle():
     note = b["notes"].get("count_pair")
     assert note == COUNT_PAIR_NOTE, (
         "notes.count_pair 与钉定全文不判等:成对笔登记被整删或改写")
-    for fact in ("66->67", "exp42_binding_backfill"):
+    for fact in ("67->68", "exp43_variant_contract"):
         assert fact in note, ("count_pair 成对笔关键事实缺失: " + fact)
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 67, (
-        "probe_gate.validation_pytest_manifest_files 偏离 67:与成对笔登记值失配")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 68, (
+        "probe_gate.validation_pytest_manifest_files 偏离 68:与成对笔登记值失配")
 
 
 def test_main_binding_carries_no_runtime_qualified_key():
