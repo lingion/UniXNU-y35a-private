@@ -11387,3 +11387,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - validation run1002(id 49237018662,wf 431470480,event push,head 109da3a5ca77e3411dc18b810b82345a87f2c054 字段判等 True)created 2026-12-14T07:39:09Z,updated 2026-12-14T07:41:13Z,completed success,run 全程 124 秒(datetime 实算);job 151474231992 host-validation 2026-12-14T07:39:12Z 至 2026-12-14T07:41:13Z,121 秒,17 步 success、0 步 skipped、0 步 failure。
 - 本地 HEAD 与分支接口判尖同值实测。计数:本线绿链累计三百六十八,连绿十(run992、994、995、996、997、998、999、1000、1001、1002);替换式取消中性口径不变;作废链十八。
 - 审计线四笔冻结范围 a6119b41..c5b56f6b 已确认收讫我方八笔复核回执,f44c12d2 等另起范围;84bfa5f 未入远端显式链,EXP42-CI-001 维持开放待推送后独立复验,照录。
+
+## 2026-12-14 15:53 CST 核验方执行线:run1003 收讫,连绿十一
+- validation run1003(id 49238426221,wf 431470480,event push,head 1c00832dc45be3b6e14434c49f6980cab37fbe45 字段判等 True)created 2026-12-14T07:48:52Z,updated 2026-12-14T07:50:40Z,completed success,run 全程 108 秒(datetime 实算);job 151478812089 host-validation 2026-12-14T07:48:56Z 至 2026-12-14T07:50:40Z,104 秒,17 步 success、0 步 skipped、0 步 failure。
+- 本地 HEAD 与分支接口判尖同值实测。计数:本线绿链累计三百六十九,连绿十一(run992、994、995、996、997、998、999、1000、1001、1002、1003);作废链十八。
+- 核验线转来 package run 49229907388 疑点照录:同义根树双份落库(37693928 字节散列前八 144fc858 与 37276672 字节散列前八 d5fa541d,差 417256 字节),正典归属裁决权在审计线与主线,本线只照录不裁,裁决到即续登。
