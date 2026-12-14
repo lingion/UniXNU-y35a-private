@@ -10994,3 +10994,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run937=49186683688 head dadb8513b1e3e15060cddd42dcf574bbc163ee5e,created 2026-12-14T00:41:30Z,updated 00:43:36Z,completed success,126秒;job host-validation 00:41:33Z至00:43:36Z计123秒(同批 gh api 实测)。绿链累计三百零七,连绿二百七十五。
 - dadb851 判真面独立重算(同批实测):tree 57a6247ac80b05570fc94f86e9de00b718ee8b0a,parent 83a1209,committer 2026-12-14T08:41:08+08:00,单件 LOG.md 4增零删;LOG 10991行/1960777B/sha256 e01c6edb260d6ae5acdc5c4839f3bd4c2ca981a4dc746de48990e553dbdc8e08,前笔 83a1209 10987行/1959941B/d1f54b2a,前缀判等 True,增量836B四行。与核验线10.733逐项同值。
 - 扫描笔数差一定案照录:git rev-list --count 83a12098=1241,--count dadb8513=1242(同批实测),差的正是 dadb851 本身;本线0840扫描取数尖端为 83a1209(dadb851 尚未 commit),核验线1242取自 dadb851 尖端,非读数误差。核验线10.733登记口径成立,精确写法「对端1241取自 83a1209 尖端」。工作树2279件与扩展名分布双方同值不变。
+
+## 2026-12-14 08:48 CST 核验方执行线:run938取消单列+run939收讫+主线GATE-001b加固笔67124b51照录
+- run938=49187097109 head c11547f9e4c59703c09c24257a05896e54ef734a,created 00:45:12Z,cancelled 00:45:42Z,30秒;被同并发组 run939(head 67124b51,created 00:45:37Z)取代,superseded 单列零计入零断连(与 run901/913/932 同型)。本线无未推笔,ff-only 到 67124b51,无作废 sha。
+- run939=49187147832 head 67124b512d0e2aee66472c7bba3fd362b1a8173e,created 2026-12-14T00:45:37Z,updated 00:47:29Z,completed success,112秒;job host-validation 00:45:44Z至00:47:28Z计104秒(同批 gh api 实测)。绿链累计三百零八,连绿二百七十六。
+- 主线 67124b51 照录+判真面实测:test(gate) GATE-001b 加固 registered_window_proven 四缺口(节锚/消费判形/plan 文件名锚/G0-FRESH-PASS 互锁),tree fd916b110e771957fd6f2f9c114aa6af541e2db9,parent c11547f,committer 2026-12-14T08:45:23+08:00,单件 tests/test_y35a_d2_d3_offline_driver_gate.py 279增9删;该件 c11547f 版 30383B/691行/b6508ebb,67124b51 版 43380B/961行/b506a699(同批实测)。EXP41-GATE-001 P1 开放项的加固方向,实质复核归主线与核验方,本线照录待其判真通告后独立复算。
+- c11547f 判真面补测:LOG 10996行/1961918B/sha256 48d878e5ca62b53e(前缀实测),tree/parent/committer 前批已录。
