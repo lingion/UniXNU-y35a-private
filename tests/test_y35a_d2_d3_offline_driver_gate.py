@@ -260,7 +260,7 @@ class D2D3MatrixFailClosedTest(unittest.TestCase):
 
 
 # Registered device window (matrix rule 7 G-RUN-ALLOWED): a tracked manifest
-# may claim device_run_allowed=true only when it IS one of the two registered
+# may claim device_run_allowed=true only when it IS one of the three registered
 # experiment bindings and the full proof chain verifies against landed bytes
 # bytes. The exemption is fail-closed: unreadable inputs, a drifted plan sha,
 # a missing G8 registration or G0 checklist, or any non-bool gate key all
@@ -276,10 +276,15 @@ REGISTERED_BINDINGS = {
     # checklist tokens use the exp41 "- G0-x" notation incl. G0-f.
     "evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json":
         ("- G0-a", "- G0-b", "- G0-c", "- G0-d", "- G0-e", "- G0-f"),
+    # exp42: G8 registration batch (two-write, authorization gate
+    # built into exp42_boot.py :79-80); "- G0-x" notation incl. G0-f.
+    "evidence/device-runs/Y35A-EXP-20261214-42/exp42-binding.json":
+        ("- G0-a", "- G0-b", "- G0-c", "- G0-d", "- G0-e", "- G0-f"),
 }
 # The plan path is read from the binding's run_plan_status at scan time; the
-# landed objects today are evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md
-# and evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md (literals kept here
+# landed objects today are evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md,
+# evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md and
+# evidence/run-plans/Y35A-EXP-20261214-42-run-plan.md (literals kept here
 # for the declaration-driven workflow coverage contract).
 EXP41_BINDING_RELATIVE = "evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json"
 RUN_PLAN_STATUS_SHA = re.compile(

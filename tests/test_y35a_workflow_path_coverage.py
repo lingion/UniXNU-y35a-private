@@ -44,6 +44,8 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "evidence/run-plans/Y35A-EXP-20261212-40-run-plan.md",
         "evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json",
         "evidence/run-plans/Y35A-EXP-20261213-41-run-plan.md",
+        "evidence/device-runs/Y35A-EXP-20261214-42/exp42-binding.json",
+        "evidence/run-plans/Y35A-EXP-20261214-42-run-plan.md",
     ),
     "tests/test_y35a_data_resolver_source_contract.py": (
         "patches/xnu/native-y35a-data-mount-v2.patch",
