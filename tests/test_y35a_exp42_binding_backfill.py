@@ -525,9 +525,15 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "a52a556c22e6029caacd49edb15b8a5d59d4993ee173f1e3284d11be86fac7f4")
+    "a78251d18a3d79a4e61cc4eb326092d04ca4270973386ba3f55eb78d8beaa0f0")
 BINDING_SHA256_PIN = (
-    "f6c6d46184a6635ab50a95485732d6d940bc932809d9ba3105ac877f9a521a76")
+    "10d503f0cec4bc8cc36288c979c5bbc3da72ef89f0ea0f26decdd07c94c18546")
+# 2026-12-15 01:18 CST G6 翻转批(三件齐:编排+58622+用户裁定替代第三签,审计线不签署立场照录):恰三键 diff
+# (bound/bound_blockers/notes.bound)+run_plan_status 互锁重钉共四叶键;
+# rp 只动 :3 单行(148 行保持,三控制段零漂移),三签署件入 EV42(SUMS 18->21);
+# 六 PIN 同笔重钉(RUN_PLAN_SHA256/BINDING_SHA256/BLOCKERS=[]/STATUS/
+# STATUS_LINE/WHITELIST 枚举);dra=false/authorization=null 零触碰,
+# G8 注册批另落。基线尖 6efb0cb37a31361527e57575da53b530e7bbac0f。
 # 2026-12-14 17:3x CST 回执勘正批: notes.pending/derivation「三次回执」勘正
 # 为四次(17:12 第四次正式签署件),签署件入库 EV42+SUMS 增行(17->18),
 # binding 字节变,BINDING_SHA256_PIN 同笔重钉为改后实测值;
@@ -559,14 +565,11 @@ COUNT_PAIR_NOTE = (
 # P6 闭案成对批(2026-12-14 17:1x CST,58622 四次回执判闭,17:3x 勘正)收
 # P6 条目,证据六件+第四次正式签署件入 EV42(p6-closure-record.md 等);
 # 余 P7/P5 两条原样在册。
-BLOCKERS_PIN = [
-    "P7 G6 三方 READY 未收",
-    "P5 G8 日窗口授权未登记(12-14 函当日队列已用 1/100,上机日核对/新函)",
-]
+BLOCKERS_PIN = []
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-DRAFT/UNBOUND evidence/run-plans/Y35A-EXP-20261214-42-run-plan.md(sha256=a52a556c22e6029caacd49edb15b8a5d59d4993ee173f1e3284d11be86fac7f4;DRAFT/UNBOUND,dra=false/authorization=null;升 BOUND 归主线 G6+G8 闸,本件不自行升格;本键不内嵌 binding sha,单向互锁)')
+    'LANDED-BOUND evidence/run-plans/Y35A-EXP-20261214-42-run-plan.md(sha256=a78251d18a3d79a4e61cc4eb326092d04ca4270973386ba3f55eb78d8beaa0f0;BOUND,device_run_allowed=false/authorization=null(G8 注册批未落,P5);G6 三件收讫(编排+58622+用户裁定替代第三签,2026-12-15 01:18 CST),恰三键 diff+互锁重钉已执行;P1/P2/P3/P4/P6 已闭,P5 已获用户 12-15 日窗授权(正式日函与队列登记归 G8 批),P8 余 G0 fresh+恰一次 RUN;恰一次 boot 合同不变,boot 收口立即回写 dra=false)')
 
 # 授权口径钉定:UNBOUND 现态 authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (
@@ -577,7 +580,7 @@ AUTHORIZATION_NOTE_PIN = (
 # (白名单枚举归 G6 翻转批注册,照 exp41 draft 先例);
 # device_run_allowed 永不在白名单内,UNBOUND 态恒 False。
 RUN_PLAN_STATUS_LINE_PIN = (  # 行 3
-    '状态:DRAFT/UNBOUND(2026-12-14 14:56 CST 离线备产;device_run_allowed=false,bound=false。升 BOUND 归主线:LINKED-GATE 正式 Actions 绿(已收讫,见 Identity)+PACKAGE G3 回收判等+binding 派生复演全 MATCH+负控制恰 1 FAIL+G6 三方 READY+G8 日窗口授权登记后按恰三键 diff 执行,本件不自行升格)。')
+    '状态:BOUND(2026-12-15 01:18 CST G6 翻转批落库:三签齐(编排+58622+用户裁定替代第三签,审计线只存证不签署立场照录)——编排 SIGNOFF-orchestrator-exp42-G6-READY-20261214-1741.md sha256=0d0e1694875664246ba866def81c376b2d6d71c82c725374b9c8d37af38cb9a4/1703 B;核验 58622 SIGNOFF-58622-exp42-G6-READY-20261214-1742.md sha256=f1dc153923e52aa5687110ceca23837d4196fe05071e83c3b06a6a9d093331d7/3604 B;用户裁定(第三签替代,审计线不签署立场照录) ADJUDICATION-user-exp42-G6-direct-approval-20261215-0116.md sha256=c5b51b311b94307ec27583158fd71b3901e06ac2ffbf74d1fec71edaae2c5ade/2125 B(三件随批入库 evidence/device-runs/Y35A-EXP-20261214-42/;58622 签签署对象尖 8f5745e1a633cf40807510814cf4563cd260e5b7,翻转批基线尖 6efb0cb37a31361527e57575da53b530e7bbac0f,双 sha 如实登记);恰三键 diff(bound/bound_blockers/notes.bound,照 exp41/40 先例)+run_plan_status 互锁重钉键共四叶键,device_run_allowed=false/authorization=null 零触碰;本行不内嵌 binding sha(单向互锁);恰一次 boot 合同不变,boot 收口立即回写 device_run_allowed=false;升 BOUND 不构成设备授权,G8 注册批+G0 fresh 另闸;历史 DRAFT/UNBOUND 记录依下文原样保留)历史原文:状态:DRAFT/UNBOUND(2026-12-14 14:56 CST 离线备产;device_run_allowed=false,bound=false。升 BOUND 归主线:LINKED-GATE 正式 Actions 绿(已收讫,见 Identity)+PACKAGE G3 回收判等+binding 派生复演全 MATCH+负控制恰 1 FAIL+G6 三方 READY+G8 日窗口授权登记后按恰三键 diff 执行,本件不自行升格)。')
 RUN_PLAN_AUTH_LINE_PIN = (  # 行 30
     '- 授权: exp42 尚无独立授权登记(G8 日窗口授权函一日一函;12-14 日函 a0a64825/5334 B+确认件 0fc1fdaf/4247 B 已出且当日队列已用 1/100(exp41),exp42 若当日上机须核对该函候选队列覆盖,跨日须新日函;用户 standing approval 2026-12-10 09:47 永久批准为引用底座);device_run_allowed=false 期间禁止任何真机操作。')
 RUN_PLAN_FAIL_LINE_PIN = (  # 行 55
@@ -588,7 +591,7 @@ RUN_PLAN_DRA_WRITEBACK_PIN = (  # 行 127
     '4. boot 收口立即回写 device_run_allowed=false(authorization 记录保留;原子落盘=临时文件+fsync+os.replace,成功收口与 post-boot 异常两路径均回写,boot_consumed 记录 run_id/wall/boot_sent 恒 true/result 三态 OKAY|FAIL|UNKNOWN+lock_started 锁代际键,post-boot 异常路回写失败落 writeback-failure.txt 后原异常裸传播,成功收口路回写失败 fail-closed 非零退出);decode rc=0 后按判读表评估;失败/INCONCLUSIVE 进 ADJUDICATION/LEARN。')
 RUN_PLAN_FORBIDDEN_LINE_PIN = (  # 行 137
     'Forbidden(全保留,不因 standing approval 解禁):flash/erase/GPT 写/RPMB/eFuse/relock/adb 数据写/第二次 boot/boot 自动重试/`oem debug read readq >= 0xa0000000`/修改或删除备份 LKG 账本。可读窗口 0x859e0000..0x9fffffff 之外一律禁读。')
-G6_FLIP_WHITELIST_PIN = '恰三键 diff'
+G6_FLIP_WHITELIST_PIN = '恰三键 diff(bound/bound_blockers/notes.bound,照 exp41/40 先例)+run_plan_status 互锁重钉键共四叶键'
 
 
 def test_count_pair_note_oracle():
