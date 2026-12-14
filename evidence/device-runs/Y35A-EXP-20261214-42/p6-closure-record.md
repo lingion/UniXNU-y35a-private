@@ -80,3 +80,12 @@ y35a-ramboot-49229907388,80521033 B)与根树容器(存储审计线生产者
 工件)。同 run 另含 root-tree.tar(artifact 16725715421,37276672 B)与
 y35a-ios12-system-root-49229907388(artifact 16725561688,2826122994 B),
 四产物同 run 归属,以上元数据均 gh api fresh 实查(2026-12-14 17:28 CST)。
+
+分行写死(审计线终裁件同段落账口径):
+- exp42 对照 run = 49229907388(head_sha=9de279096d33eea9890d6a1efebcece3161da3ab)。
+- exp41 对照 run = 49089541462(head_sha=02b9340026b6c6559f9f55aac6349f94d3def39b,
+  workflow_dispatch,2026-12-13T08:53:26Z,success)。
+- exp41 对照包 artifact = 16666053101(y35a-ramboot-49089541462,80517678 B,
+  sha256=17265b95b6caa61973fa22b68accf8f3a44995ce5b52a642df76fc66a97073d8,未过期)。
+- exp41 存储审计线生产者工件 = y35a-root-tree-49089541462(artifact 16665699427,
+  37692161 B);与 exp42 侧 37693928 B 差 1767 B,属跨代 tar 元数据面,与 P6 定性一致。
