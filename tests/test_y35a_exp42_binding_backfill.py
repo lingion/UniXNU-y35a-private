@@ -61,9 +61,9 @@ EV30B_BINDING = ROOT / "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-bindin
 #   ci/native-source-provenance.r208-fallback-v3.json (source_provenance)
 #   scripts/y35a/decode_y35a_page.py                 (decoder)
 
-# Measured evidence (2026-12-13 G2/G3 receipts), not guesses:
-#   native run 49086810539 (head 02b9340, artifact 16664987815 API record)
-#   package run 49089541462 (same head, artifact 16666053101,
+# Measured evidence (2026-12-14 G3 receipts), not guesses:
+#   native run 49185493956 (head 9de27909, artifact 16706740961 API record)
+#   package run 49229907388 (same head, artifact 16724174363,
 #   zip digest download-verified sha256 equal)
 PACKAGE_PINS = {
     "native_run_id": 49185493956,
@@ -166,9 +166,9 @@ def test_binding_package_values_pinned():
     for frag in FORBIDDEN_PREFIXES:
         assert frag not in stripped
     # BOUND flip contract (30B precedent, both directions): bound must
-    # equal the emptiness of bound_blockers. The exp41 binding landed with
-    # all CI values measured; the two remaining DRAFT blockers P5/P7 stay
-    # registered until the device-day gates close with real artifacts.
+    # equal the emptiness of bound_blockers. The exp42 binding landed with
+    # all CI values measured; the three remaining DRAFT blockers P6/P7/P5
+    # stay registered until the device-day gates close with real artifacts.
     assert b["bound"] == (len(b["bound_blockers"]) == 0)
     if b["bound"]:
         # G6 翻转态:BOUND+blockers 空;dra 翻 true 归 G8 注册批另钉
@@ -362,8 +362,8 @@ def test_real_package_cross_identity():
 
 
 def test_binding_manifest_count_pair_stays_green():
-    """This batch adds two focused-list lines; the 30B binding count must
-    be bumped in the SAME commit (59->60, count_pair note precedent).
+    """This batch adds one focused-list line; the binding count must
+    be bumped in the SAME commit (66->67, count_pair note precedent).
     Committed-pair contract, same shape as the 30B lock."""
     wf = _head_blob(".github/workflows/unixnu-validation.yml")
     assert wf is not None

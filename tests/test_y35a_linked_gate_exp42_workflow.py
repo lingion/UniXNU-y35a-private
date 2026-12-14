@@ -156,12 +156,18 @@ class LinkedGateExp42WorkflowTest(unittest.TestCase):
         self.assertIn("2>&1", gate_step)
 
     # EXP42-CI-001 closure lock (guardian adjudication 2026-12-14 1433):
-    # the exp42 gate reads two repository inputs beyond its own directory
-    # at run time — the exp41 mother gate directory (MOTHER_DIR ->
-    # exp41-candidate-stripped.disasm.xz baseline fallback, gate :117/:307)
-    # and the decoder (AST literal extraction, gate :2263). A push touching
-    # either input must re-trigger this workflow, so push.paths must cover
-    # both. Locks the coverage itself, not the spelling of one entry.
+    # the exp42 gate has two repository inputs beyond its own directory
+    # that it really reads at run time — the exp41 baseline
+    # exp41-candidate-stripped.disasm.xz (MOTHER_DIR gate :117 ->
+    # EXP41_BASELINE_XZ gate :307, sha-pinned fallback) and the decoder
+    # (AST literal extraction, gate :2263). The third locked input, the
+    # exp41 mother gate script gen_linked_gate_exp41.py, is a sha-pinned
+    # copy-source reference in the exp42 gate docstring (:6-8, mother
+    # bytes stay frozen), not a run-time read; it stays locked so a
+    # mother-script change cannot silently invalidate the lineage claim.
+    # A push touching any locked input must re-trigger this workflow, so
+    # push.paths must cover all three. Locks the coverage itself, not the
+    # spelling of one entry.
     GATE_RUNTIME_INPUTS = (
         "scripts/y35a/decode_y35a_page.py",
         "evidence/gates/2026-12-13T0902Z-exp41/gen_linked_gate_exp41.py",
