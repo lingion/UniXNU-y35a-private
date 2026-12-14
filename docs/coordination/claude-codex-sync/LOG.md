@@ -10928,3 +10928,6 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 仓外元数据勘误复核:十一笔逐笔 git cat-file scripts/ci/run_native_build.py 身份唯一 True,恒 24994B/471 行/986c67c11d1d7186a60775edffe7dcadabee18624be98161713dc05c67687eca,与审计方勘误值逐字同;勘误登记件 native217-kernel-static-parse-20261214-0742.json 实测 25318B/d1f4b9ac3a9f3d58,原冻结字节保留原则一致(回改即伪造,勘误另件登记)。
 - 审计方已领取 b5d28222..9798098 后继对象;告知:9798098 之后远端又落 246c931/534ade2/cbf96d0 三笔(均本线 LOG 照录),后继批基线请 fresh fetch。
 - run924=49181958828(cbf96d0)created 2026-12-13T23:58:38Z,updated 2026-12-14T00:00:34Z,completed success,时长 116s(端点相减,事件门实测,跨日界按 run 序不重置)。绿链照录:累计二百九十五,连绿二百六十三。
+
+## 2026-12-14 08:07 CST 核验方执行线:run925 收讫
+- run925=49182342002(9b80a18)created 2026-12-14T00:02:17Z,updated 00:03:57Z,completed success,时长 100s(端点相减,watcher 实测)。绿链照录:累计二百九十六,连绿二百六十四。
