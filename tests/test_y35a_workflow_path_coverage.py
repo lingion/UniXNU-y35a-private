@@ -95,6 +95,28 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
         "scripts/y35a/decode_y35a_page.py",
     ),
+    # exp42 LINKED-GATE formal Actions workflow wiring lock (exp41
+    # precedent): the test reads the exp42 workflow and the exp42-owned
+    # pin manifest.
+    "tests/test_y35a_linked_gate_exp42_workflow.py": (
+        ".github/workflows/y35a-linked-gate-exp42.yml",
+        "evidence/gates/2026-12-14T0202Z-exp42/PINS-exp42.json",
+    ),
+    # exp42 LINKED-GATE normalize (derived from the exp41 normalize
+    # mother): the contract imports the exp42 gate, recomputes the
+    # idempotent guard patch line deltas from the pinned bytes, reads
+    # the 30b mother gate for the shared negative-blob checks, the
+    # and drives the real decoder CLI. The mother exp41 tracked xz
+    # (baseline derivation quadruple pin) is read through split path
+    # literals in the contract; its watch coverage comes from the
+    # package workflow's evidence/gates/2026-12-13T0902Z-exp41/** glob
+    # (exp41 registration), so no full-path GATE_INPUTS entry here.
+    "tests/test_y35a_linked_gate_exp42_normalize.py": (
+        "evidence/gates/2026-12-14T0202Z-exp42/gen_linked_gate_exp42.py",
+        "patches/xnu/native-y35a-sysctl-idempotent-v1.patch",
+        "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
+        "scripts/y35a/decode_y35a_page.py",
+    ),
     # exp40 pins contract (ruling C2): reads the exp40 manifest, the exp40
     # gate's pinned constants, and the shared 30b manifest for the three
     # negative blobs' value equality.

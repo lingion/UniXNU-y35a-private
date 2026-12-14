@@ -1,0 +1,280 @@
+name: Y35A exp-42 linked gate
+
+on:
+  push:
+    paths:
+      - '.github/workflows/y35a-linked-gate-exp42.yml'
+      - 'evidence/gates/2026-12-14T0202Z-exp42/**'
+      - 'evidence/gates/disasm-pins/**'
+      - 'patches/xnu/native-y35a-sysctl-idempotent-v1.patch'
+      - 'patches/xnu/native-y35a-mountroot-path-probe-v2.patch'
+      - 'patches/xnu/native-y35a-exp30b-instrumentation-v1.patch'
+      - 'patches/xnu/native-y35a-exp30-instrumentation-v1.patch'
+      - 'patches/xnu/native-y35a-armcpu-gicv2-phys-timer-v1.patch'
+      - 'patches/xnu/native-y35a-armcpu-gic-v1.patch'
+      - 'patches/arm-driver-4903/0004-armcpu-sgi-probe-constraints.patch'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: y35a-linked-gate-exp42-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linked-gate:
+    # same runner family and Xcode as the package workflow: the objdump
+    # dialect of the re-disassembled candidate must match the frozen
+    # evidence (a dialect drift fails the stripped comparison below).
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Select pinned Xcode
+        run: |
+          set -euo pipefail
+          export DEVELOPER_DIR="/Applications/Xcode_16.4.app/Contents/Developer"
+          test -d "$DEVELOPER_DIR"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcrun objdump --version | head -2
+
+      - name: Resolve candidate macho artifact by exact run and name
+        id: cand
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/49185493956/artifacts?per_page=100" \
+            > "$RUNNER_TEMP/cand-artifacts.json"
+          MATCH=$(jq -c '[.artifacts[] | select(.name == "unixnu-kernel-49185493956" and .expired == false)]' \
+            "$RUNNER_TEMP/cand-artifacts.json")
+          test "$(jq 'length' <<< "$MATCH")" = 1
+          DIGEST=$(jq -r '.[0].digest' <<< "$MATCH")
+          test "$DIGEST" = "sha256:0dbe6efd70548421c534531867f0f2040f5a0025e42d54f4f59294f6b3e7b689"
+          echo "artifact_id=$(jq -r '.[0].id' <<< "$MATCH")" >> "$GITHUB_OUTPUT"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve baseline macho artifact by exact run and name
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/49086810539/artifacts?per_page=100" \
+            > "$RUNNER_TEMP/base-artifacts.json"
+          MATCH=$(jq -c '[.artifacts[] | select(.name == "unixnu-kernel-49086810539" and .expired == false)]' \
+            "$RUNNER_TEMP/base-artifacts.json")
+          test "$(jq 'length' <<< "$MATCH")" = 1
+          DIGEST=$(jq -r '.[0].digest' <<< "$MATCH")
+          test "$DIGEST" = "sha256:fce5aeeaab89e71dc5e7bf24e9eb87e46721b3e9c86a7911b90252583374b03d"
+          echo "artifact_id=$(jq -r '.[0].id' <<< "$MATCH")" >> "$GITHUB_OUTPUT"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Download candidate macho
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.cand.outputs.artifact_id }}
+          run-id: '49185493956'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/cand-kernel
+          # flat layout: without this the artifact nests under its name
+          # subdirectory and every <path>/kernel/... consumer below misses
+          merge-multiple: true
+
+      - name: Download baseline macho
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.base.outputs.artifact_id }}
+          run-id: '49086810539'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/base-kernel
+          merge-multiple: true
+
+      - name: Verify macho shas and lay out the five exp42 disasm pins
+        run: |
+          set -euo pipefail
+          CAND_MACHO="$RUNNER_TEMP/cand-kernel/kernel/mach.development.t7001.unstripped"
+          BASE_MACHO="$RUNNER_TEMP/base-kernel/kernel/mach.development.t7001.unstripped"
+          test "$(shasum -a 256 "$CAND_MACHO" | awk '{print $1}')" = \
+            7566d8da7f2f9c0321cc9f48bc2ab801a9871d2f709b3e45c8a67b0edd427cf7
+          test "$(shasum -a 256 "$BASE_MACHO" | awk '{print $1}')" = \
+            468a4f48f01ea4e22e2c87dbf33fea20661640fd6b167b6c7c3d2b151b954d36
+          python3 -I - "$GITHUB_WORKSPACE" "$RUNNER_TEMP" <<'PYEOF'
+          import hashlib, json, lzma, sys
+          from pathlib import Path
+          ws, tmp = Path(sys.argv[1]), Path(sys.argv[2])
+          gate_dir = ws / "evidence/gates/2026-12-14T0202Z-exp42"
+          shared_pins = ws / "evidence/gates/disasm-pins"
+          manifest = json.loads((gate_dir / "PINS-exp42.json").read_text())
+          # ruling A layout inherited: the exp42 gate anchors its disasm
+          # inputs at EVIDENCE_DIR/work (its own directory). The three
+          # negative xz blobs are shared with the 30b pins dir; the two
+          # exp42-specific xz blobs (exp31 archive anchor, byte-equal to
+          # the exp41 mother copy, + exp42 candidate stripped) live in
+          # the gate directory. The exp41 comparison baseline disasm is
+          # NOT a sixth pin: the gate derives it from the frozen exp41
+          # mother blob exp41-candidate-stripped.disasm.xz (sha-pinned
+          # 246939ff..., uncompressed 35dde762...) when work/exp41-
+          # baseline.disasm is absent, fail-closed on any drift.
+          work = gate_dir / "work"
+          targets = {
+              "exp29-27132c2-kernel.disasm.xz":
+                  work / "exp29-27132c2-kernel.disasm",
+              "exp28-ac3bd64-kernel.disasm.xz":
+                  work / "exp28-ac3bd64-kernel.disasm",
+              "exp27-c77051a-kernel.disasm.xz":
+                  work / "exp27-c77051a-kernel.disasm",
+              "exp31-baseline.disasm.xz":
+                  work / "exp31-baseline.disasm",
+              "exp42-candidate-stripped.disasm.xz":
+                  tmp / "exp42-candidate-stripped.disasm",
+          }
+          assert set(manifest) == set(targets), "PINS-exp42.json drift"
+          for name, meta in manifest.items():
+              src_dir = shared_pins if meta["blob_dir"] == "disasm-pins" \
+                  else gate_dir
+              blob = (src_dir / name).read_bytes()
+              assert len(blob) == meta["xz_size"], name
+              assert hashlib.sha256(blob).hexdigest() == meta["xz_sha256"], name
+              raw = lzma.decompress(blob)
+              assert len(raw) == meta["uncompressed_size"], name
+              assert hashlib.sha256(raw).hexdigest() == meta["uncompressed_sha256"], name
+              dst = targets[name]
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              dst.write_bytes(raw)
+              print("placed", name, "->", dst)
+          PYEOF
+
+      - name: Sample runner objdump -t symbol table dialect
+        # 30b dispatch 48813926632 precedent: the 17 -t prints ELF
+        # visibility as a name prefix (".hidden _sym"); the frozen 14 -t
+        # never does. Keep the runner -t bytes for adjudication BEFORE
+        # the gate runs, so the sample survives any gate failure.
+        run: |
+          set -euo pipefail
+          xcrun objdump -t \
+            "$RUNNER_TEMP/cand-kernel/kernel/mach.development.t7001.unstripped" \
+            > "$RUNNER_TEMP/linked-gate-candidate-symtab.txt"
+          test -s "$RUNNER_TEMP/linked-gate-candidate-symtab.txt"
+          shasum -a 256 "$RUNNER_TEMP/linked-gate-candidate-symtab.txt"
+
+      - name: Run linked gate selftest and formal gate
+        env:
+          EXP42_WORKTREE: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          GATE="$GITHUB_WORKSPACE/evidence/gates/2026-12-14T0202Z-exp42/gen_linked_gate_exp42.py"
+          OUT="$RUNNER_TEMP/linked-gate-output.txt"
+          python3 -I "$GATE" --selftest 2>&1 | tee "$RUNNER_TEMP/linked-gate-selftest.log"
+          # 2>&1: 30b dispatch 48789260949 left run.log at 0 B because the
+          # gate died on an assertion whose traceback goes to stderr.
+          # ruling B inherited: the baseline macho third argument is
+          # MANDATORY (the gate has no default path and fails closed).
+          python3 -I "$GATE" \
+            "$RUNNER_TEMP/cand-kernel/kernel/mach.development.t7001.unstripped" \
+            "$OUT" \
+            "$RUNNER_TEMP/base-kernel/kernel/mach.development.t7001.unstripped" \
+            2>&1 | tee "$RUNNER_TEMP/linked-gate-run.log"
+          test -f "$OUT"
+
+      - name: Compare re-disassembled candidate against the frozen stripped pin
+        run: |
+          set -euo pipefail
+          python3 -I - "$RUNNER_TEMP" <<'PYEOF'
+          import hashlib, sys
+          from pathlib import Path
+          tmp = Path(sys.argv[1])
+          fresh = (tmp / "linked-gate-output-candidate.disasm").read_bytes()
+          lines = fresh.split(b"\n")
+          # measured objdump format: line 0 is EMPTY, line 1 is the
+          # machine-specific macho path header. Strip line 1 only.
+          assert lines[0] == b"", "line 0 not empty: objdump dialect drift"
+          assert lines[1].endswith(b":\tfile format mach-o arm64"), \
+              "line 1 not the macho path header: objdump dialect drift"
+          stripped = b"\n".join(lines[:1] + lines[2:])
+          frozen = (tmp / "exp42-candidate-stripped.disasm").read_bytes()
+          if stripped != frozen:
+              print("fresh stripped sha", hashlib.sha256(stripped).hexdigest())
+              print("frozen stripped sha", hashlib.sha256(frozen).hexdigest())
+              raise SystemExit("candidate disasm diverges from the frozen "
+                               "stripped pin (objdump version drift?)")
+          print("stripped comparison OK", hashlib.sha256(stripped).hexdigest())
+          PYEOF
+
+      - name: Hash-bind linked gate evidence bundle
+        env:
+          CAND_DIGEST: ${{ steps.cand.outputs.digest }}
+          BASE_DIGEST: ${{ steps.base.outputs.digest }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          GATE_SHA="$(shasum -a 256 "$GITHUB_WORKSPACE/evidence/gates/2026-12-14T0202Z-exp42/gen_linked_gate_exp42.py" | awk '{print $1}')"
+          OUT_SHA="$(shasum -a 256 linked-gate-output.txt | awk '{print $1}')"
+          jq -n \
+            --arg gate_sha "$GATE_SHA" \
+            --arg out_sha "$OUT_SHA" \
+            --arg cand_digest "$CAND_DIGEST" \
+            --arg base_digest "$BASE_DIGEST" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg sha "$GITHUB_SHA" \
+            --arg branch "$GITHUB_REF_NAME" \
+            '{
+              purpose: "exp-42 linked gate formal Actions execution; offline gate evidence only, not device evidence",
+              device_run_allowed: false,
+              runtime_qualified: false,
+              producer: {run_id: $run_id, head_sha: $sha, head_branch: $branch, workflow: "Y35A exp-42 linked gate", job: "linked-gate"},
+              gate: {path: "evidence/gates/2026-12-14T0202Z-exp42/gen_linked_gate_exp42.py", sha256: $gate_sha},
+              report: {path: "linked-gate-output.txt", sha256: $out_sha},
+              candidate_artifact: {name: "unixnu-kernel-49185493956", run_id: "49185493956", digest: $cand_digest},
+              baseline_artifact: {name: "unixnu-kernel-49086810539", run_id: "49086810539", digest: $base_digest},
+              package_crossref: {status: "PENDING", note: "exp42 PACKAGE run not yet dispatched at gate authoring time; package run 49190472498 is plan-only with zero artifacts and must not be cited; backfill run_id/ramboot_artifact_id/ramboot_digest after the exp42 PACKAGE G3 receipt"},
+              verdict_ceiling: "offline-only"
+            }' > linked-gate-binding.json
+          {
+            echo "$OUT_SHA  linked-gate-output.txt"
+            echo "$(shasum -a 256 linked-gate-output-candidate.disasm | awk '{print $1}')  linked-gate-output-candidate.disasm"
+            echo "$(shasum -a 256 linked-gate-candidate-symtab.txt | awk '{print $1}')  linked-gate-candidate-symtab.txt"
+            echo "$(shasum -a 256 linked-gate-binding.json | awk '{print $1}')  linked-gate-binding.json"
+          } > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+          cat linked-gate-binding.json
+
+      - name: Upload failure sample for dialect adjudication
+        # 30b dispatch 48782584904 precedent: a gate-step failure before
+        # the success-path upload lost the runner-generated disasm. On
+        # any failure keep the sample so the dialect branch can be
+        # authored from measured bytes. warn, not error: an earlier
+        # failure legitimately leaves no sample on disk.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: y35a-linked-gate-exp42-failure-sample-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/linked-gate-output-candidate.disasm
+            ${{ runner.temp }}/linked-gate-output.txt
+            ${{ runner.temp }}/linked-gate-selftest.log
+            ${{ runner.temp }}/linked-gate-run.log
+            ${{ runner.temp }}/linked-gate-candidate-symtab.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload linked gate evidence artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: y35a-linked-gate-exp42-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/linked-gate-output.txt
+            ${{ runner.temp }}/linked-gate-output-candidate.disasm
+            ${{ runner.temp }}/linked-gate-selftest.log
+            ${{ runner.temp }}/linked-gate-run.log
+            ${{ runner.temp }}/linked-gate-candidate-symtab.txt
+            ${{ runner.temp }}/linked-gate-binding.json
+            ${{ runner.temp }}/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
