@@ -1,0 +1,152 @@
+{
+  "experiment_id": "Y35A-EXP-20261214-42",
+  "experiment_id_status": "landed-binding;最终实验号以编排方派发为准",
+  "experiment_chain_order": 41,
+  "base_chain_last_order": 40,
+  "bound": false,
+  "bound_blockers": [
+    "P3 PACKAGE G3 回收判等未收(run 49229907388 in_progress)",
+    "P1 派生复演全 MATCH+负控制恰 1 FAIL 未跑",
+    "P6 ramdisk/QCDT/firmware/工具链/adt 块级审计未跑(待 G3 解包)",
+    "P7 G6 三方 READY 未收",
+    "P5 G8 日窗口授权未登记(12-14 函当日队列已用 1/100,上机日核对/新函)"
+  ],
+  "device_run_allowed": false,
+  "authorization": null,
+  "authorization_note": "exp42 尚无独立授权登记;G8 日窗口授权函一日一函,12-14 函 a0a64825/5334 B+确认件 0fc1fdaf/4247 B 已出且当日队列已用 1/100(exp41);exp42 上机日按一日一函核对候选队列覆盖或新函;用户 standing approval(2026-12-10 09:47 永久批准,RAM-only fastboot boot 范围)为引用底座;device_run_allowed=false 期间禁止任何真机操作",
+  "baseline_allowed": [
+    "55c11b52d0854e505270d9b7519629b36c5e8a08ced82726b7c931b5f1ede218"
+  ],
+  "baseline_note": "终值单条目(前置四已闭):exp42 captures/ 双次只读 staging 探针 probe1/probe2 双页 sha256=55c11b52... 逐字节判等,且与 EV41 captures/candidate-page.bin cmp 判等(2026-12-14 14:53 CST 本批 fresh 三点判等;baseline-decision.json byte_equal=true;本线最后一次真实 boot=exp41 2026-12-14 03:58 CST,boot OKAY wall=2026-12-13T19:58:14Z);白名单外拒跑,防外来启动语义不变;目录 SHA256SUMS 7/7 OK 本批复算",
+  "boot_args_sha256": "PENDING-G3",
+  "boot_args_expected_bytes": "-v serial=3 cpus=1 debug=0x8 rd=md0",
+  "boot_args_string": "-v serial=3 cpus=1 debug=0x8 rd=md0",
+  "boot_args_note": "C 串冻结继承 exp40/exp41;包内 boot-args.bin 页 sha PENDING(G3 回收后实测回填,384 B 页口径+NUL 锚定@0x6c 判等 package-manifest.boot_arguments)",
+  "img": "PENDING-G3",
+  "img_sha": "PENDING-G3",
+  "img_size": null,
+  "kernel": "PENDING-G3",
+  "kernel_sha": "7566d8da7f2f9c0321cc9f48bc2ab801a9871d2f709b3e45c8a67b0edd427cf7",
+  "kernel_size": 13434992,
+  "kernel_prefix": "7566d8da7f2f9c03",
+  "kernel_prefix_status": "measured-native-m42;包内 kernel.macho/boot3.img 内嵌 prefix 判等 PENDING-G3",
+  "kernel_artifact_sha256": "PENDING-G3",
+  "build_provenance_sha256": "PENDING-G3",
+  "native_run_id": 49185493956,
+  "native_head_sha": "9de279096d33eea9890d6a1efebcece3161da3ab",
+  "native_artifact_id": 16706740961,
+  "native_artifact_digest": "sha256:0dbe6efd70548421c534531867f0f2040f5a0025e42d54f4f59294f6b3e7b689",
+  "native_artifact_zip_size": 4861518,
+  "package_run_id": 49229907388,
+  "package_head_sha": "9de279096d33eea9890d6a1efebcece3161da3ab",
+  "package_artifact_id": null,
+  "package_artifact_digest": "PENDING-G3",
+  "package_manifest_sha256": "PENDING-G3",
+  "package_provenance_sha256": "PENDING-G3",
+  "package_note": "dispatch 2026-12-14 14:48 CST,--ref ci-pin/exp42-9de27909(钉枝 gh api branch sha 判等 9de27909;照 30B/exp40/exp41 三代 ci-pin 先例满足 package 源 commit==native head 硬检查);六参 native_run_id/head_branch/head_sha/artifact_id/digest/manifest_path;gh run list 实测 head_sha==9de27909+event=workflow_dispatch;两次 rebuild(49224462083/49227006468)不可逐字节复现(仅构建元数据差:LC_UUID+版本时间戳+N_OSO mtime,代码数据零差),作复现性证据非候选",
+  "experiment_manifest": "ci/native-build-manifest.r208-exp42-v1.json",
+  "experiment_manifest_sha256": "892f22cf1cde3be23acbc37c058b1e83853d140ee336ce724d9342e4926077d0",
+  "experiment_manifest_sha256_note": "钉落库 HEAD blob(本批 git show 实算;与 native-build-plan manifest_sha256 钉互洽)",
+  "experiment_manifest_status": "landed",
+  "experiment_source_provenance": "ci/native-source-provenance.r208-exp42-v1.json",
+  "experiment_source_provenance_sha256": "ff677cc9bb28e9ea7c7e0bea2b682d102074f37538a0521cfb3897143c057ea2",
+  "manifest": "ci/native-build-manifest.r208-fallback-v3.json",
+  "manifest_pin_commit": "29b5737073866b1f39e900a9b95046b3dff30ab5",
+  "manifest_sha256": "8c9411face6119e7e78bc25e1c062e33a9d5929f640e679c65d77a3c6c7449a5",
+  "manifest_pin_note": "主链钉 29b5737 git blob(本批 git show 实算判等);exp42_experiment.base_manifest_blob_sha256=2396245d(exp41 manifest blob)为实验基链钉,两级不混;工作树现值禁钉",
+  "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
+  "source_provenance_sha256": "6508b27b882fa6a220420cb6b3fd69a0afb290fb53aa35638a71abde24d55a34",
+  "decoder": "scripts/y35a/decode_y35a_page.py",
+  "decoder_sha256": "b5d6dfaa4e7b41a431f35fa7882182a33de8768ec229fba8f2df7720fe4d20f6",
+  "decoder_note": "HEAD 现钉(m42 勘正批后态):EXP42_KERNEL_PREFIX=7566d8da7f2f9c03 单点常量 :484,PAGE_CONTRACTS 恰六键 :653-654,exp42 槽集逐字继承 EXP41_INSTRUMENTATION_SLOTS(28 槽合同,order41 只加 guard 零新 store),判读按槽集判等走 exp41 勘正 9 版表零新行;保留集 (0xC0,);重钉历史见 EV41 binding pin_rebackfill_history 三条(8680e523->b1e7a866->ef6ac809->b5d6dfaa)",
+  "decoder_flag_discipline": "解码命令带 --expect-kernel-prefix 7566d8da7f2f9c03,禁带 --reserved-slots;缺省不传旗标是唯一默认入口(exp42 页代保留集 (0xC0,) 经页代映射自动生效);空串/空白/畸形列表参数层 rc1 拒(N4 fail-closed 继承)",
+  "decode_command_template": "python3 -I scripts/y35a/decode_y35a_page.py <exp41页> <exp42页> --expect-kernel-prefix 7566d8da7f2f9c03",
+  "design_doc": "evidence/device-runs/Y35A-EXP-20261214-42/DESIGN.md",
+  "design_doc_sha256": "27c97087ea6f6be2abd244cf843960110c8789a6101776e3b3fa614a5081054f",
+  "criteria_source": {
+    "path": "evidence/device-runs/Y35A-EXP-20261214-42/DESIGN.md",
+    "sha256": "27c97087ea6f6be2abd244cf843960110c8789a6101776e3b3fa614a5081054f",
+    "note": "判据真源=exp42 DESIGN 预注册判读条款(继承 exp41 勘正 9 版表零新行+0xC5=4 时 0xCE 预期 RET|9/0xD0=5/0xD1 early 终值=预期形态非仪器缺陷);BOUND 后禁现场改判据;exp40 24 槽语义经 compare-plan 继承"
+  },
+  "criteria_version": "exp42-design-v1 (判读表零新行继承 exp41 勘正 9 版;11 源面/9 编译面口径差+allocated 未解子项原文携带)",
+  "compare_plan": {
+    "path": "evidence/device-runs/Y35A-EXP-20261212-40/criteria/exp40-compare-plan.md",
+    "sha256": "7bc2fce0f85c0bd44ee1e4c57190530d4aa367e318792a5007c56a8fb7ff26bc",
+    "note": "沿用 exp40 判读真源仓内件(页口径/时基/prefix 条款);另加 exp42 DESIGN 预注册判读条款",
+    "size": 3805
+  },
+  "entry_scripts": {
+    "exp42_boot.py": {
+      "path": "evidence/device-runs/Y35A-EXP-20261214-42/exp42_boot.py",
+      "sha256": "f7efe20ce30d06a441515c5f38de7d5c50bab9d8c5ca157e9b0a47cce9d492cd",
+      "status": "draft-derived 2026-12-14 14:55 CST: copy-and-reanchor from exp41 template pins 93b8b114/9a21c265(母本 sha 本批 fresh 判等;全部锁加固批+condition-3 双路径原子回写+五修正令 67.180 继承);单变量重锚=EXP/binding/transcript 路径+白名单终值单条目 55c11b52(前置四已闭)+docstring 测量记录;retry/锁协议/恰一次/G0 常量零改动;py_compile 过;离线草案,bound=false 拒跑;PACKAGE 产物面钉 PENDING-G3,binding 未回填值时拒启"
+    },
+    "exp42_capture.py": {
+      "path": "evidence/device-runs/Y35A-EXP-20261214-42/exp42_capture.py",
+      "sha256": "dfb9c3d6207727505de83f4c15e11211a6b69c98062ca761b0e1d6eae7cf693c",
+      "status": "draft-derived 2026-12-14 14:55 CST: copy-and-reanchor from exp41 template pins;retry block 与母本逐字节判等(含 PREFIX_GATE/OKAY_GATE 两注册 hunk 原样继承);prefix 判据经 binding kernel_prefix 运行时读,脚本体零硬编码;condition-3 POST-writeback 准入+lock_started 代际闸继承;py_compile 过;离线草案,bound=false 拒跑"
+    },
+    "template_pins": {
+      "exp41_boot.py": "93b8b114e4ee39a88f5dbcdc303a7d36d9357bc16b88754f6f420e1c2a33dea4",
+      "exp41_capture.py": "9a21c265ea8e0e3bc2df1e8ec63415d7edd1da6c32b9d38952ff260791a6892a",
+      "note": "派生模板=exp41 现钉入口(含全部锁加固批+四闸+condition-3);派生版哈希入闭包后才可执行;设备协议常量(27s watchdog/180s open/最多 3 次 upload/10s 间隔/69632 B/恰一次 boot/finally 代际判等释放锁)全继承"
+    }
+  },
+  "external_tools": {
+    "fb2.py": {
+      "path": "evidence/tools/fb2.py",
+      "sha256": "f7aa30e969cd32eefbc14e071a46643155134a8cb6928a422e597ff485a0c16d"
+    },
+    "usb_watch.py": {
+      "path": "evidence/tools/usb_watch.py",
+      "sha256": "6200a81b9d74b3347530440e493edf5e469e50c1de823a6e585b8c0ffa27fa11"
+    }
+  },
+  "order41_patch": "patches/xnu/native-y35a-sysctl-idempotent-v1.patch",
+  "order41_sha256": "8bbba3e647421acb33e39a938c63f1f656e467f2f517246d9b7963352b612d1c",
+  "order41_patch_landing_status": "landed",
+  "order41_patch_metrics": {
+    "patch_bytes": 1069,
+    "patch_lines": 25,
+    "patch_hunks": 1
+  },
+  "order41_slot_semantics": {
+    "note": "零新槽;exp41 S9/S10(0xCE/0xCF/0xD0/0xD1)+exp40 面 24 槽原样,28 槽合同;guard 只包住 register 调用,walk 仍逐 oid 写 0xCE/0xCF 与返回标记;0xC5=4 时 0xCE 预期 RET|9,0xD0=5/0xD1 停留 early 终值=预期形态非仪器缺陷(DESIGN :82-84)"
+  },
+  "page_format": {
+    "header_magic": "Y35ACIN2",
+    "marker_base": "0xF000",
+    "page_size_bytes": 69632,
+    "slot_encoding": "u64 LE per slot",
+    "source": "compare-plan §0 全继承 exp30b 页口径",
+    "timebase_hz": 19200000,
+    "timebase_note": "24MHz 是错误时基(compare-plan §0)"
+  },
+  "prefix_derivation": {
+    "measured_value": "7566d8da7f2f9c03",
+    "measurement": "native run 49185493956(head 9de27909)candidate macho 实物 shasum -a 256 前 16 hex(exp42-linked-prep/exp42-candidate.macho,本批 fresh 判等);LINKED-GATE CANDIDATE_MACHO_SHA256 钉同值;包内 kernel.macho+boot3.img@0xa70 二进制 8 字节 little 判等 PENDING-G3",
+    "forbidden_values": [
+      "f32de9dbc3a9f201",
+      "468a4f48f01ea4e2",
+      "6e4dc340cd2e8f48"
+    ],
+    "forbidden_note": "f32de9dbc3a9f201=pre-rebind run 49174127143 已退役(m42 勘正批);468a4f48f01ea4e2=exp41 前缀;6e4dc340cd2e8f48=exp40 前缀;仪器布局不同内核字节必不同,禁抄",
+    "status": "measured-native-m42-package-pending"
+  },
+  "probe_gate": {
+    "test": "tests/test_y35a_exp41_gates.py",
+    "test_sha256": "a87a9100b8e6dbc02a86bd74ef5c9b2e873a80fcd38b678fc9dcf1f55cd3e06e",
+    "test_status": "landed(exp41 勘正 9 版后态,exp42 判读走同表零新行);exp42 四件契约已落(decoder_key/variant_contract/linked_gate normalize/workflow)",
+    "validation_pytest_manifest_files": 66
+  },
+  "run_plan": "evidence/run-plans/Y35A-EXP-20261214-42-run-plan.md",
+  "run_plan_status": "LANDED-DRAFT/UNBOUND evidence/run-plans/Y35A-EXP-20261214-42-run-plan.md(sha256=ad92e3b9f22f6794e6885783bac2b6967568f92f7e75dedb53b2fdeb62c28ef5;DRAFT/UNBOUND,dra=false/authorization=null;升 BOUND 归主线 G6+G8 闸,本件不自行升格;本键不内嵌 binding sha,单向互锁)",
+  "notes": {
+    "derivation": "2026-12-14 14:57 CST P1 程序派生批:照 exp41 binding 键结构,真值全部来自 HEAD git blob 实算+m42 candidate 实物 fresh shasum+gh api run/artifact 记录(native 49185493956 success/package 49229907388 dispatch in_progress 同 head 9de27909);P2 链比对核心闭(order 0..40 零失配+build 全等+drivers 八关键键 EQ,14:52-14:53 程序化);P4 前置四已闭(三点 fresh 判等+SUMS 7/7);PACKAGE 产物面全 PENDING-G3,禁预填",
+    "count_pair": "focused 清单 66(exp42 两件已在册),exp30b/exp40/exp41/exp42 四侧 binding count 同值 66",
+    "pending": "P3 G3 回收(守望在跑)->三 sha+21 键+prefix 判等回填成对笔+crossref(yml :236 三元+契约 :120-126+MINOR A 去重+MINOR B 显式 paths 行);P1 派生复演+负控制;P6 块级审计;P7 G6 三方;P5 G8 上机日函;driver pin 口径差 DESIGN 勘误注(照 exp41 注 4 先例)",
+    "rebuild_ruling": "native rebuild 不可逐字节复现(49224462083 kernel 55ed876a 对 m42 7566d8da:段级 13 EQ/3 DIFF,字节 821 run/1654 B 全为 LC_UUID+版本时间戳+N_OSO mtime,代码数据零差);候选恒为 m42 原 run,PACKAGE 走 ci-pin 钉枝(三代先例);两 rebuild 作复现性证据",
+    "hack_registry": "HACK(Y35A-SR-IDEM):guard 是幂等化非消源,替换计划=D1 证实后源头消双路径+guard 与探针一并退役(DESIGN :50-53);HACK(Y35A-SR) 继承 exp41 原文"
+  },
+  "boot_consumed": null
+}
