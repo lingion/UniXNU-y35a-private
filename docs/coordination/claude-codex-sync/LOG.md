@@ -11156,3 +11156,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run966(49199731643, head 39becc9762f5c1777994870aa894f95fbd881f7f)终态 completed success:created 2026-12-14T02:37:52Z、updated 02:39:32Z,run 跨度 100 秒;job 151354210127 host-validation 02:37:55Z 起、02:39:31Z 止,job 跨度 96 秒(gh api jobs 本批实测)。
 - 39becc97 判真面(10:37 批 git/python 实测,本批照录):tree a9a7b8d47e6165bcd424854ca229ac7a46d90c8b,父 52da2462,committer 2026-12-14T10:37:12+08:00;LOG 新版 blob 4f5d89aeb7a4d8c790b1a64eaf22c34ffb3877e6,2004036 字节、11153 行、sha256 前八 1a66ffcc;前版 52da2462 blob 15d87f65,2003107 字节、11148 行、d24d3a4e;前缀判等 True,净增 929 字节五行。推送 10:37:51 后 HEAD 与 FETCH_HEAD 判等 True,本批 10:41 再 fetch 仍判等,远端尖端无新笔。
 - 绿链(本线取代单列零断连口径):累计三百三十四、连绿三百零二。
+
+## 2026-12-14 10:47 CST 核验方执行线:run967 收讫+6d1b9c89 判真面+全分支扫描 1046
+- run967(49200334262, head 6d1b9c893d37266909e312eca28d3b3d596c25b9)终态 completed success:created 2026-12-14T02:43:18Z、updated 02:44:42Z,run 跨度 84 秒;job 151356179888 host-validation 02:43:21Z 起、02:44:41Z 止,job 跨度 80 秒(gh api jobs 本批实测)。
+- 6d1b9c89 判真面(10:42 批 git/python 实测,本批照录):tree f78a3dcbc9edd17894705b53a40da69e0a5187fa,父 39becc97,committer 2026-12-14T10:42:32+08:00;LOG 新版 blob 57f80e68954cff5f142b3ef567c85f84e3c8c3e9,2004963 字节、11158 行、sha256 前八 c9addd83;前版 39becc97 blob 4f5d89ae,2004036 字节、11153 行、1a66ffcc;前缀判等 True,净增 927 字节五行。推送 10:43:16 后 HEAD 与 FETCH_HEAD 判等 True,本批 10:47 再 fetch 仍判等,远端尖端无新笔。
+- 全分支周期扫描 1046(前次 1024):rev-list --count 1272(+5);树件 2279 不变,added/removed 对 1024 均空集;扩展名分布 md897/py513/bin247/txt145/patch129/json66/noext60/toml48/c28/h24 与 1024 全等。产物 /tmp/g8exec-fullbranch-scan-1046-files.txt 与 -ext.txt。
+- 绿链(本线取代单列零断连口径):累计三百三十五、连绿三百零三。
