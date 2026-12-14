@@ -11244,3 +11244,11 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 处置:git fetch 取回 FETCH_HEAD=cbef3ce6,git rebase FETCH_HEAD 一次成功零冲突(本笔仅 LOG 追加,对方未触碰 LOG),rebase 后本笔暂名 7d96b3da,父 cbef3ce6;随后追加本条事件记录并 amend 重出提交,新 sha 以推送预告为准。禁 force-push 口径不变,本次全程无 force。
 - run980 收讫照录:run980=49221502489,head_sha=cbef3ce6,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T05:43:00Z 至 05:44:42Z 计 102 秒;主 job 151423949160 validate success,05:43:02Z 至 05:43:36Z 计 34 秒,其余八 job 均 skipped(条件门未触发,照录)。同 head 另有 Y35A CI RAM-boot package run636=49221502576 completed success(05:43:00Z 至 05:43:36Z 计 36 秒)与 Y35A exp-42 linked gate run1=49221502572 in_progress、run2=49221859400 pending,后两者终态待 watcher 另报。cbef3ce6 tree 7368c00b96d83ba410dd254aac696d07665fd767。
 - 绿链推进:run980 收讫后本线口径累计三百四十八、连绿三百一十六。本笔事件门改用远端新尖 cbef3ce6 的 run980(push 前实测 completed success)。
+
+## 2026-12-14 13:59 CST 核验方执行线:run981 收讫与 run980 双 run ID 互换勘误
+- run981=49223035919,head_sha=317024473efdbf3563b0648701501a17e1f59c62,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T05:55:18Z 至 05:57:05Z 计 107 秒;job 151428833721 host-validation success,05:55:21Z 至 05:57:04Z 计 103 秒。watcher 一次命中。13:58:49 CST api 判尖与本地 HEAD 判等,工作区零残留。
+- run980 双 run ID 互换勘误(追加勘误,旧条目与已推 commit 消息一律回改即伪造):前条把 run980 写作 49221502489、package run636 写作 49221502576,系两 ID 转写互换。api 单 run 接口复取正典:49221502576 = UniXNU validation run980(head cbef3ce6,created 05:43:00Z,updated 05:44:42Z,run 跨度 102 秒,job 151423949299 host-validation 05:43:03Z 至 05:44:42Z 计 99 秒);49221502489 = Y35A CI RAM-boot package run636(同 head,05:43:00Z 至 05:43:36Z 计 36 秒,job 151423949160 validate 34 秒余八 job skipped)。核验方 10.815 后第七笔回执所报 run980=49221502576、job 99 秒为正典,与本次复取同值。前笔事件门实际查询的 49221502489 为 package run,其 completed success 属实但流水名归属错,事件门自本批起恢复对 UniXNU validation run 取值;绿链计数不受影响(run980 success 成立)。
+- run977 job 跨度 123 秒勘误已随 31702447 落库(前批),核验方挂账项就此闭合同值。
+- exp42 linked gate 两支续盯:49221502572(push,run1)与 49221859400(workflow_dispatch,run2),head 均 cbef3ce6,终态 watcher 在挂,出终态另行照录。核验方所提 bac57e49 缺失一事已被事实取代:重复实现线实际落库的是再 rebase 后的 cbef3ce6(父 36dc4089),远端已含,无缺失对象。
+- 盘面实测:root 可用 261Gi 使用率百分之四;Data 卷已用 552Gi 使用率百分之六十八;/Volumes 仅 Macintosh HD、Time Machine、华为手机助手,Mobile 与 Portable 两卷挂载点缺位,第二副本维持 guardian 目录。
+- 绿链推进:run981 收讫后本线口径累计三百四十九、连绿三百一十七;两口径并列留档只比差不换算。作废链维持十八笔不变。
