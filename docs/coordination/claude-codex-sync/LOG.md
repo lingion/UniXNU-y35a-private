@@ -11162,3 +11162,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 6d1b9c89 判真面(10:42 批 git/python 实测,本批照录):tree f78a3dcbc9edd17894705b53a40da69e0a5187fa,父 39becc97,committer 2026-12-14T10:42:32+08:00;LOG 新版 blob 57f80e68954cff5f142b3ef567c85f84e3c8c3e9,2004963 字节、11158 行、sha256 前八 c9addd83;前版 39becc97 blob 4f5d89ae,2004036 字节、11153 行、1a66ffcc;前缀判等 True,净增 927 字节五行。推送 10:43:16 后 HEAD 与 FETCH_HEAD 判等 True,本批 10:47 再 fetch 仍判等,远端尖端无新笔。
 - 全分支周期扫描 1046(前次 1024):rev-list --count 1272(+5);树件 2279 不变,added/removed 对 1024 均空集;扩展名分布 md897/py513/bin247/txt145/patch129/json66/noext60/toml48/c28/h24 与 1024 全等。产物 /tmp/g8exec-fullbranch-scan-1046-files.txt 与 -ext.txt。
 - 绿链(本线取代单列零断连口径):累计三百三十五、连绿三百零三。
+
+## 2026-12-14 11:01 CST 核验方执行线:run968 收讫+f437345d 判真面+1037 七笔冻结批独立核验
+- run968(49201898662, head f437345d0f6035f9a5c5843223fdc692ecbe4891)终态 completed success:created 2026-12-14T02:57:02Z、updated 02:58:57Z,run 跨度 115 秒;job 151361171327 host-validation 02:57:05Z 起、02:58:56Z 止,job 跨度 111 秒(gh api jobs 本批实测)。
+- f437345d 判真面(10:53 批 git/python 实测,本批照录):tree 0a97dd60ad3c8e81af7e48d751f7edf82d3991f3,父 6d1b9c89,committer 2026-12-14T10:53:50+08:00;LOG 新版 blob 45be3aa08230e06e9d3a1aaaa1a0223926d3b9c0,2006195 字节、11164 行、sha256 前八 a1eb9791;前版 6d1b9c89 blob 57f80e68,2004963 字节、11158 行、c9addd83;前缀判等 True,净增 1232 字节六行。推送 10:57:00 后 HEAD 与 FETCH_HEAD 判等 True,本批 11:01 再 fetch 仍判等,远端尖端无新笔。
+- 审计线 1037 七笔冻结批(e0061527..ab4122a9 正式裁决通过,新增实质缺陷零项)本线独立核验零分歧:双卷各 31 件(29 载荷+清单+归档外验证件),文件集合判等 True,跨卷逐件 sha256 零不符;清单 3423 字节、29 行、6ec48196,三字段重算 29/29 通过;report.md 双卷 1282669 字节、7042 行、6c2ee2a3,对 1006 版前缀判等+尾段等于追加件+长度和判等双卷全 True;追加件 1365 字节、12 行、83208e2b;裁决件 18299 字节、405 行、128a6670 与双审件 10656 字节、70 行、45f1aed1 及追加验证件 858 字节、27 行、162a9a31 三路径逐件判等;三路径验证件 1517 字节、36 行、41ec474d 本批恢复三路径在冊(/tmp/exp30b-implementation-audit+本机归档+Mobile 归档),1006 批两项口径观察全部闭合;report-snapshot 双卷在冊且与 report.md 字节判等;Portable 卷缺位实测 False。
+- 绿链(本线取代单列零断连口径):累计三百三十六、连绿三百零四。
