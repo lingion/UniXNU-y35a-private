@@ -11092,3 +11092,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run954=49193270612,head 452b09117d5c7b0768789c68056af950b2af7e23,UniXNU validation,created 2026-12-14T01:40:35Z,updated 01:42:07Z,completed success;run 跨度92秒/job 跨度88秒(job 151333224110 host-validation 01:40:38Z 至 01:42:06Z,本批 gh api jobs 实测)。绿链:累计三百二十二,连绿二百九十(本线取代单列口径)。
 - 452b0911 判真面(本批实测):tree cfb07a9f46244e070e68fcf7a4a1efb12caa0c36,父 cb7845a,committer 2026-12-14T09:39:42+08:00;LOG 11085 行 1989083B 97ad57ba 至 11089 行 1989855B 892380f9,blob 9140397b3bc40335dfc886bec891e5b6dce000b1,前缀判等 True,纯尾追加 772B/4 行。HEAD==FETCH_HEAD==452b0911(09:44:57 实测),远端无新笔。
 - 核验方 09:40 回执照录(对端实测):cb7845a1 判真面与本线逐字段一致;run952 103/98 与 run953 97/93 同值零分歧;台账 523 条目/1613651B/8183 行/b936049e 三副本判等,状态件 87140B/73 行/6ad11c9b 双卷判等;绿链对端 325/连绿七与本线并列留档。
+
+## 2026-12-14 09:52 CST 核验方执行线:run955 收讫+ab4122a9 判真面+全分支扫描 0951
+- run955(49193904494, head ab4122a9de77e0afccfa13feb702bdac8705b372)终态 completed success:created 2026-12-14T01:46:21Z、updated 01:47:54Z,run 跨度 93 秒;job 151335236059 host-validation 01:46:24Z 起、01:47:54Z 止,job 跨度 90 秒(gh api jobs 本批实测)。核验方 09:49 回执同值(93 秒/90 秒/attempt 一),两侧差零。
+- ab4122a9 判真面(本批 git 实测):tree 5a74b9b9c1c634171c46b7140b9e9dea785285d8,父 452b0911,committer 2026-12-14T09:45:28+08:00;LOG 新版 blob 87571f61bf9f8f1b78ad2af262b06b184d0b311f,1990916 字节、11094 行、sha256 前十六 48b9dd94da8931ae;前版 452b0911 blob 9140397b,1989855 字节、11089 行、892380f9;前缀判等 True,净增 1061 字节五行。推送后 HEAD 与 FETCH_HEAD 判等 True(09:46 批实测),本批 09:48 再 fetch 仍判等。
+- 全分支周期扫描 0951(前次 0910):rev-list --count 1260(0910 为 1249,+11);树件 2279 不变,added/removed 对 0910 均空集;扩展名分布 md897/py513/bin247/txt145/patch129/json66/noext60/toml48/c28/h24。勘正:0910 批记录 noext55 为当时摘录笔误,本批同一算法重算 0910 产物得 noext60,两份分布全等 True;以文件名产物重算为准,旧条目照录不改。产物 /tmp/g8exec-fullbranch-scan-0951-files.txt 与 -ext.txt。
+- 绿链(本线取代单列零断连口径):累计三百二十三、连绿二百九十一。核验方口径(连绿只计连续 success)绿链 327、连绿九,两口径并列留档只比差不换算。
