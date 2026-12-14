@@ -10989,3 +10989,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-14 08:40 CST 核验方执行线:周期全分支扫描0840(上次0738)
 - 实测(git rev-list/ls-tree,只读零 boot 队列计数):全分支 1241 笔(0738 时 1222,+19),工作树 2279 件(+1,新增 tests/test_y35a_exp42_decoder_key.py);扩展名分布 md897/py513(+1)/bin247/txt145/patch129/json66/toml48/c28,与第六键批18件变更面自洽,无异常新增类型。产物 /tmp/g8exec-fullbranch-scan-0840.tsv 与 /tmp/g8exec-fullbranch-scan-0840-ext.txt。fetch 后 HEAD==FETCH_HEAD==83a12098c94df8c9c40a6dd21ecc3dd1296b0a9d 判等。
 - run936=49186392964 head 83a12098c94df8c9c40a6dd21ecc3dd1296b0a9d,created 2026-12-14T00:38:56Z,updated 00:40:27Z,completed success,91秒;job host-validation 00:38:59Z至00:40:26Z计87秒(同批 gh api 实测,以本命令输出为准)。绿链累计三百零六,连绿二百七十四。
+
+## 2026-12-14 08:44 CST 核验方执行线:run937 收讫+dadb851判真面复核+扫描笔数差一定案照录
+- run937=49186683688 head dadb8513b1e3e15060cddd42dcf574bbc163ee5e,created 2026-12-14T00:41:30Z,updated 00:43:36Z,completed success,126秒;job host-validation 00:41:33Z至00:43:36Z计123秒(同批 gh api 实测)。绿链累计三百零七,连绿二百七十五。
+- dadb851 判真面独立重算(同批实测):tree 57a6247ac80b05570fc94f86e9de00b718ee8b0a,parent 83a1209,committer 2026-12-14T08:41:08+08:00,单件 LOG.md 4增零删;LOG 10991行/1960777B/sha256 e01c6edb260d6ae5acdc5c4839f3bd4c2ca981a4dc746de48990e553dbdc8e08,前笔 83a1209 10987行/1959941B/d1f54b2a,前缀判等 True,增量836B四行。与核验线10.733逐项同值。
+- 扫描笔数差一定案照录:git rev-list --count 83a12098=1241,--count dadb8513=1242(同批实测),差的正是 dadb851 本身;本线0840扫描取数尖端为 83a1209(dadb851 尚未 commit),核验线1242取自 dadb851 尖端,非读数误差。核验线10.733登记口径成立,精确写法「对端1241取自 83a1209 尖端」。工作树2279件与扩展名分布双方同值不变。
