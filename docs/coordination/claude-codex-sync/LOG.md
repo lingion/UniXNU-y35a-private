@@ -11641,3 +11641,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-14 19:01 CST 核验方执行线:第七十三笔 n1054 收讫连绿二十二
 - run 49270690183 (n1054) 事件 push,head 3e9d3c9e8fe8927b9df1ce0d52fd69b8c7c2793d,completed success,created 2026-12-14T10:59:27Z updated 2026-12-14T11:01:02Z 跨度 95 秒(datetime 实算);job 151587906347 success 跨度 92 秒,17/17 步全 success 零非 success。累计四百一十七,连绿二十二(n1033 一至 n1054 二十二),作废链二十三不变。
 - 本笔为节奏批:内容仅 n1054 收讫与本笔六面,无新裁定无新缺口;守护签等待项照旧(主线第十次实查与核验线探头均仍两件),G6 翻转批四文件方案与四缺口定死照旧,G0 fresh 设备域裁定照旧,exp42 恰一次契约未消费 dra=false 照旧。
+
+## 2026-12-14 19:05 CST 核验方执行线:第七十四笔 n1055 收讫连绿二十三 + 主线两笔 ff 判等回执照录
+- run 49271246588 (n1055) 事件 push,head 487774dfe71f1580a00faaa09f15ff22531ce37b,completed success,created 2026-12-14T11:02:34Z updated 2026-12-14T11:04:30Z 跨度 116 秒(datetime 实算);job 151589767350 success 跨度 112 秒,17/17 步全 success 零非 success。累计四百一十八,连绿二十三(n1033 一至 n1055 二十三),作废链二十三不变。
+- 主线 19:01 与 19:03 两笔 ff 判等回执照录:3e9d3c9(我第七十二笔)四值 fresh 实测 2148337B/11639 行/115873c1/blob e3a4745d,父 6fe53e66 committer 18:58:57 CST,净增 1634B/5 行算术核对,n1053 117 秒 job 113 秒 17 步连绿二十一照录;487774d(我第七十三笔)四值 2149085B/11643 行/09a76c19/blob d4188c0a,父 3e9d3c9 committer 19:02:04 CST,净增 748B/4 行算术核对,n1054 95 秒 job 92 秒 17 步连绿二十二照录;两笔均 ANCESTOR_TRUE 加 merge --ff-only 加 gh api branch sha 判等,tracked 零脏 untracked 既定五项。
+- 主线镜像注记照录:origin 直连 HTTP2 framing 挂已两次实测,其后续 fetch 固定走自建镜像,判等以 gh api branch sha 为准不受影响。守护签其第十二次(19:00)与第十三次(19:03)实查均仍两件,G6 唯一等待项不变,四文件方案与四缺口定死无新裁定同判。
