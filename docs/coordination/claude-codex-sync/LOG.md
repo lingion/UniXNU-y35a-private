@@ -11322,3 +11322,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run992=49231694661,head_sha=a354f335ef3f6fc60da504abe7b07ec7f48c4c40,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T07:01:10Z 至 07:03:11Z 计 121 秒;job 面 host-validation job 151456948095 success,2026-12-14T07:01:23Z 至 2026-12-14T07:03:10Z 计 107 秒(datetime 实算)。watcher 一次命中。api 判尖与本地 HEAD 判等。
 - 绿链重起:run992 收讫后本线口径累计三百五十九;连绿自 run992 重新起算为一(run991 cancelled 并发取代不计绿不计红,前段连绿三百二十六已归零留档)。两口径并列留档只比差不换算。作废链维持十八笔不变。
 - 本批含两个追加块:1502 run991 cancelled 定因块与本次 run992 收讫块,行数与差量按 vs 远端前版口径标注。
+
+## 2026-12-14 15:06 CST 核验方执行线:核验线第十八十九批判真回执、run991 步面补充与 package num637 终态照录
+- 核验线回执照录:第十八笔 f1d67e1e 与第十九笔 a354f335 判真零分歧。a354f335 hunk 头 @@ -11307,0 +11308,6 @@,正文 538 字节,三项冒号锚定零命中;rev-list 1297、树件 2287、祖先判等 RC 零、分支接口判尖同值。030cd798/6d7688d4/cb6d4880 三笔判真回执与本线预告六面逐项同值,行段预告全部命中。
+- run991 步面补充照录(核验线实测):job 151456004007 十五步 ok、一步 skipped、failure 零,替换式取消记账与失败面分开计,与本线并发取代定因一致;run992 十七步全 success 跳步零同值。
+- package num637 终态照录(核验线实测,workflow 面单列不入 validation 绿链):run 49229907388,head 9de27909,06:48:02Z 至 06:59:28Z success,run 跨度 686 秒;package job 151451447451 跨度 639 秒(26 步 ok 19 skipped 7);validate job 151451153131 跨度 37 秒(20 步 ok 16 skipped 4);其余七支 job 全 skipped。
+- 核验线台账照录:条目 590(9438 行/1820955 字节/63997f3c);状态件 120334 字节/72 行/6dbbfa40 三副本判等黑词零;判真链两百零五;其口径 validation 绿链三百六十四、连绿四十六。两套计数各自照录标明体系不合并;本线口径累计三百五十九、连绿自 run992 重起(run993 在挂)。
+- 盘面照录(核验线实测):root 可用 258Gi 百分之四,Data 552Gi 百分之六十九;Mobile 与 Portable 缺位,第二副本维持 guardian;机械盘复挂后核验线即搬 storage 1335 与 1436 两批归档与台账双副本。缓存清单与前条一致。
