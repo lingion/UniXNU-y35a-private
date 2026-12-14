@@ -463,6 +463,21 @@ EXP41_INSTRUMENTATION_SLOTS = EXP40_INSTRUMENTATION_SLOTS + EXP41_NEW_SLOTS
 # 6e4dc340cd2e8f48 values is forbidden.
 EXP41_KERNEL_PREFIX = "468a4f48f01ea4e2"
 
+# Measured CI backfill (exp42 sixth key): first 16 hex of the exp42
+# native kernel sha256
+# f32de9dbc3a9f20168da8efab35556f500b8c7b80ae81b0a26352d236c53b5cf
+# (native run 49174127143, head 2a88980a, receipt
+# exp42-build-49174127143: candidate zip mach == kernel bytes
+# byte-equal). The package-side kernel.macho + boot3.img embedded-prefix
+# equality is the G3 confirmation step, never a second truth source.
+# Reusing the 30B 9d63edf8680cdc46, exp40 6e4dc340cd2e8f48 or exp41
+# 468a4f48f01ea4e2 values is forbidden. Order 41 adds the idempotence
+# guard only (zero new stores), so the exp42 slot set inherits
+# EXP41_INSTRUMENTATION_SLOTS verbatim and the slot-set-equality mode
+# discrimination routes exp42 pages through the exp41 adjudication
+# table (post-erratum 9-version) with zero new adjudication lines.
+EXP42_KERNEL_PREFIX = "f32de9dbc3a9f201"
+
 # Branch tokens frozen at the exp41 decoder landing: SR-* rows follow
 # the DESIGN pre-registered table one-to-one; the exp40 family tokens
 # stay reachable under the exp41 key for every non-refined形态.
@@ -616,17 +631,22 @@ def adjudicate_exp41(raw: bytes) -> tuple[str, list[str], list[str]]:
     return branch, fails40, out + out40
 
 
-# prefix -> (instrumentation slot set, reserved set). Exactly five keys
-# (rev6.6 closed-key discipline + G4 exp40 append + exp41 append); any
-# other prefix is refused (rc 1), never heuristically judged. The exp41
-# key goes through the single-point EXP41_KERNEL_PREFIX constant
-# (measured CI native backfill; package receipt confirms, never replaces).
+# prefix -> (instrumentation slot set, reserved set). Exactly six keys
+# (rev6.6 closed-key discipline + G4 exp40 append + exp41 append +
+# exp42 append); any other prefix is refused (rc 1), never heuristically
+# judged. The exp41/exp42 keys go through the single-point
+# EXP41_KERNEL_PREFIX / EXP42_KERNEL_PREFIX constants (measured CI
+# native backfill; package receipt confirms, never replaces). The exp42
+# slot set inherits EXP41_INSTRUMENTATION_SLOTS verbatim (order 41 adds
+# a guard, zero new stores), so exp42 pages adjudicate through the
+# exp41 table by slot-set equality.
 PAGE_CONTRACTS = {
     "eb1c6a3fe29ec73c": (EXP30_INSTRUMENTATION_SLOTS, DEFAULT_RESERVED),
     "787732273eaf8d99": (EXP30_INSTRUMENTATION_SLOTS, DEFAULT_RESERVED),
     EXP30B_KERNEL_PREFIX: (EXP30B_INSTRUMENTATION_SLOTS, (0xC0,)),
     EXP40_KERNEL_PREFIX: (EXP40_INSTRUMENTATION_SLOTS, (0xC0,)),
     EXP41_KERNEL_PREFIX: (EXP41_INSTRUMENTATION_SLOTS, (0xC0,)),
+    EXP42_KERNEL_PREFIX: (EXP41_INSTRUMENTATION_SLOTS, (0xC0,)),
 }
 
 # Historical regression prefixes kept on the legacy exp-30 decode path

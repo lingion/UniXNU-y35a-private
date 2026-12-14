@@ -153,16 +153,17 @@ class ContractExports(unittest.TestCase):
                          set(dec.EXP30B_INSTRUMENTATION_SLOTS)
                          | set(dec.EXP40_NEW_SLOTS))
 
-    def test_page_contracts_hold_exactly_five_keys(self):
-        # G4 exp40 append + exp41 append: exactly five keys; the four
-        # prior keys keep their slot/reserved semantics byte-for-byte.
+    def test_page_contracts_hold_exactly_six_keys(self):
+        # G4 exp40 append + exp41 append + exp42 append: exactly six
+        # keys; the five prior keys keep their slot/reserved semantics
+        # byte-for-byte (exp42 slot set inherits exp41 verbatim).
         contracts = dec.PAGE_CONTRACTS
         prefix = dec.EXP40_KERNEL_PREFIX
         key = prefix if prefix != "PENDING-CI" else SENTINEL
         self.assertEqual(set(contracts),
                          {"eb1c6a3fe29ec73c", "787732273eaf8d99",
                           dec.EXP30B_KERNEL_PREFIX, key,
-                          dec.EXP41_KERNEL_PREFIX})
+                          dec.EXP41_KERNEL_PREFIX, dec.EXP42_KERNEL_PREFIX})
         for old in ("eb1c6a3fe29ec73c", "787732273eaf8d99"):
             self.assertEqual(tuple(contracts[old][0]),
                              dec.EXP30_INSTRUMENTATION_SLOTS)
@@ -176,8 +177,13 @@ class ContractExports(unittest.TestCase):
         slots41, res41 = contracts[dec.EXP41_KERNEL_PREFIX]
         self.assertEqual(set(slots41), set(dec.EXP41_INSTRUMENTATION_SLOTS))
         self.assertEqual(tuple(res41), (0xC0,))
+        slots42, res42 = contracts[dec.EXP42_KERNEL_PREFIX]
+        self.assertEqual(tuple(slots42), tuple(dec.EXP41_INSTRUMENTATION_SLOTS))
+        self.assertEqual(tuple(res42), (0xC0,))
         self.assertNotEqual(dec.EXP41_KERNEL_PREFIX, key)
         self.assertNotEqual(dec.EXP41_KERNEL_PREFIX, dec.EXP30B_KERNEL_PREFIX)
+        self.assertNotEqual(dec.EXP42_KERNEL_PREFIX, dec.EXP41_KERNEL_PREFIX)
+        self.assertNotEqual(dec.EXP42_KERNEL_PREFIX, key)
 
     def test_placeholder_is_explicit_not_guessed(self):
         # G3 回填前常量必须是显式占位符;回填后必须是真 16hex 且非 30B 值。

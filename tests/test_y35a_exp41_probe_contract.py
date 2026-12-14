@@ -150,7 +150,8 @@ def exp41_expect_prefix(name: str) -> str:
 
 
 class ContractExports(unittest.TestCase):
-    """封闭键纪律:恰五键,exp41 键经 EXP41_KERNEL_PREFIX 常量单点定义。"""
+    """封闭键纪律:恰六键(exp42 追加,槽集逐字继承 exp41),exp41 键经
+    EXP41_KERNEL_PREFIX 常量单点定义。"""
 
     def test_exp41_exports(self):
         for name in ("EXP41_KERNEL_PREFIX", "EXP41_NEW_SLOTS",
@@ -170,15 +171,19 @@ class ContractExports(unittest.TestCase):
         self.assertNotEqual(prefix, "9d63edf8680cdc46")
         self.assertNotEqual(prefix, "6e4dc340cd2e8f48")
 
-    def test_page_contracts_hold_exactly_five_keys(self):
+    def test_page_contracts_hold_exactly_six_keys(self):
         contracts = dec.PAGE_CONTRACTS
         self.assertEqual(set(contracts),
                          {"eb1c6a3fe29ec73c", "787732273eaf8d99",
                           dec.EXP30B_KERNEL_PREFIX, dec.EXP40_KERNEL_PREFIX,
-                          MEASURED_PREFIX})
+                          MEASURED_PREFIX, dec.EXP42_KERNEL_PREFIX})
         slots41, res41 = contracts[MEASURED_PREFIX]
         self.assertEqual(set(slots41), set(dec.EXP41_INSTRUMENTATION_SLOTS))
         self.assertEqual(tuple(res41), (0xC0,))
+        slots42, res42 = contracts[dec.EXP42_KERNEL_PREFIX]
+        self.assertEqual(tuple(slots42), tuple(dec.EXP41_INSTRUMENTATION_SLOTS))
+        self.assertEqual(tuple(res42), (0xC0,))
+        self.assertNotEqual(dec.EXP42_KERNEL_PREFIX, MEASURED_PREFIX)
 
     def test_all_new_slots_have_labels(self):
         missing = [hex(s) for s in dec.EXP41_NEW_SLOTS

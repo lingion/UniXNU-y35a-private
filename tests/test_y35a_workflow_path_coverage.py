@@ -214,6 +214,14 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "scripts/ci/build_y35a_ci_package.py",
         "scripts/ci/verify_r208_native_kernel.py",
     ),
+    # exp42 decoder sixth-key contract: loads the real decoder module
+    # via EXP42_DECODER (repo-relative default) and locks the sixth
+    # closed key against the exp42 DESIGN pre-registered clause (slot
+    # set inherits exp41 verbatim, adjudication table inherited).
+    "tests/test_y35a_exp42_decoder_key.py": (
+        "scripts/y35a/decode_y35a_page.py",
+        "evidence/device-runs/Y35A-EXP-20261214-42/DESIGN.md",
+    ),
     # exp40 binding backfill (G3 21-key batch): reads the landed exp40
     # binding, the 30B binding count pair and the validation focused list
     # (HEAD blobs). Both bindings live under evidence/, watched by the

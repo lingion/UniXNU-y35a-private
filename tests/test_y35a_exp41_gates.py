@@ -7,7 +7,9 @@ Truth sources (slot semantics + pre-registered adjudication table):
   patches/xnu/native-y35a-sysctl-register-probe-v1.patch sha 6b49ec7b...
 
 Closed-key discipline grows the frozen PAGE_CONTRACTS table to exactly
-five keys: the four prior keys keep their slot/reserved semantics
+six keys (exp42 sixth-key append: the exp42 slot set inherits exp41
+verbatim, order 41 adds a guard with zero new stores): the five prior
+keys keep their slot/reserved semantics
 byte-for-byte, the exp41 key resolves through the single-point
 EXP41_KERNEL_PREFIX constant. Prefix measured from the CI native run
 49086810539 (head 02b9340) kernel bytes: sha256 468a4f48f01ea4e2...
@@ -154,7 +156,8 @@ RET = 0x8000000000000000
 
 
 class ContractExports(unittest.TestCase):
-    """封闭键纪律:恰五键,exp41 键经 EXP41_KERNEL_PREFIX 常量单点定义。"""
+    """封闭键纪律:恰六键(exp42 追加,槽集逐字继承 exp41),exp41 键经
+    EXP41_KERNEL_PREFIX 常量单点定义。"""
 
     def test_exp41_exports(self):
         for name in ("EXP41_KERNEL_PREFIX", "EXP41_NEW_SLOTS",
@@ -173,12 +176,12 @@ class ContractExports(unittest.TestCase):
         self.assertNotEqual(dec.EXP41_KERNEL_PREFIX, FORBIDDEN_30B)
         self.assertNotEqual(dec.EXP41_KERNEL_PREFIX, FORBIDDEN_EXP40)
 
-    def test_page_contracts_hold_exactly_five_keys(self):
+    def test_page_contracts_hold_exactly_six_keys(self):
         contracts = dec.PAGE_CONTRACTS
         self.assertEqual(set(contracts),
                          {"eb1c6a3fe29ec73c", "787732273eaf8d99",
                           dec.EXP30B_KERNEL_PREFIX, dec.EXP40_KERNEL_PREFIX,
-                          dec.EXP41_KERNEL_PREFIX})
+                          dec.EXP41_KERNEL_PREFIX, dec.EXP42_KERNEL_PREFIX})
         for old in ("eb1c6a3fe29ec73c", "787732273eaf8d99"):
             self.assertEqual(tuple(contracts[old][0]),
                              dec.EXP30_INSTRUMENTATION_SLOTS)
@@ -192,6 +195,10 @@ class ContractExports(unittest.TestCase):
         slots41, res41 = contracts[dec.EXP41_KERNEL_PREFIX]
         self.assertEqual(set(slots41), set(dec.EXP41_INSTRUMENTATION_SLOTS))
         self.assertEqual(tuple(res41), (0xC0,))
+        slots42, res42 = contracts[dec.EXP42_KERNEL_PREFIX]
+        self.assertEqual(tuple(slots42), tuple(dec.EXP41_INSTRUMENTATION_SLOTS))
+        self.assertEqual(tuple(res42), (0xC0,))
+        self.assertNotEqual(dec.EXP42_KERNEL_PREFIX, dec.EXP41_KERNEL_PREFIX)
 
     def test_all_new_slots_have_labels(self):
         missing = [hex(s) for s in dec.EXP41_NEW_SLOTS

@@ -506,16 +506,16 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "e4b0f66f1c9a5da2df9c9c9cf69032f1fa62ed2b5ee4acb85212094c7cb40d1d")
 BINDING_SHA256_PIN = (
-    "ce272bc64b3288ef22c4c52a2dc02cfcf7135b81cee753c415aebe35b45dc0a3")
+    "09f454ba17875385b12edba2feef75e3dcfaf6ac3f650fc4307894898ab5dc83")
 # 候选第二层(exp41 reanchor):probe_gate 判读门契约文件外层整文件 sha 钉
 # (exp40 disasm_pins S5 同款)。binding probe_gate.test_sha256 同值;
 # 任何未来协调改动必须显式重钉、留 diff 痕;只随注册批更新。
 PROBE_GATE_FILE_SHA256_PIN = (
-    "b9c2ed37d2c1c922107b49898c3856814f5f7d0f2faa8b1ed6aed51208a147e3")
+    "a87a9100b8e6dbc02a86bd74ef5c9b2e873a80fcd38b678fc9dcf1f55cd3e06e")
 
 # notes.count_pair 全字符串 oracle(自 binding 实读钉定,整删/改一字均 RED)
 COUNT_PAIR_NOTE = (
-    '本批 focused 清单 62->63(+tests/test_y35a_exp42_variant_contract.py),exp30b/exp40/exp41 三侧 binding count 同值 63,成对笔同 commit')
+    '本批 focused 清单 63->64(+tests/test_y35a_exp42_decoder_key.py),exp30b/exp40/exp41 三侧 binding count 同值 64,成对笔同 commit')
 
 # blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED。
 # P4 收尾批(2026-12-13 22:08 CST)收 P4 条目:双次只读探针判等 exp40 页。
@@ -550,10 +550,10 @@ def test_count_pair_note_oracle():
     note = b["notes"].get("count_pair")
     assert note == COUNT_PAIR_NOTE, (
         "notes.count_pair 与钉定全文不判等:成对笔登记被整删或改写")
-    for fact in ("62->63", "exp42_variant_contract"):
+    for fact in ("63->64", "exp42_decoder_key"):
         assert fact in note, ("count_pair 成对笔关键事实缺失: " + fact)
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 63, (
-        "probe_gate.validation_pytest_manifest_files 偏离 63:与成对笔登记值失配")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 64, (
+        "probe_gate.validation_pytest_manifest_files 偏离 64:与成对笔登记值失配")
 
 
 def test_main_binding_carries_no_runtime_qualified_key():

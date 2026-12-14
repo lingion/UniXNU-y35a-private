@@ -258,13 +258,16 @@ class PatchShapeContract(unittest.TestCase):
         exp41_key = getattr(decode_y35a_page, "EXP41_KERNEL_PREFIX", None)
         self.assertIsNotNone(exp41_key,
                              "decoder must export EXP41_KERNEL_PREFIX (exp41)")
+        exp42_key = getattr(decode_y35a_page, "EXP42_KERNEL_PREFIX", None)
+        self.assertIsNotNone(exp42_key,
+                             "decoder must export EXP42_KERNEL_PREFIX (exp42)")
         self.assertEqual(
             set(contracts),
             {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix, exp40_key,
-             exp41_key},
-            "PAGE_CONTRACTS must hold exactly the five expected keys "
-            "(three frozen + exp40 G4 + exp41 append); arbitrary extra "
-            "keys must fail (rev6.6 closed-key discipline)")
+             exp41_key, exp42_key},
+            "PAGE_CONTRACTS must hold exactly the six expected keys "
+            "(three frozen + exp40 G4 + exp41 append + exp42 append); "
+            "arbitrary extra keys must fail (rev6.6 closed-key discipline)")
         self.assertIsNotNone(
             getattr(decode_y35a_page, "EXP40_KERNEL_PREFIX", None),
             "decoder must export EXP40_KERNEL_PREFIX (G4)")
@@ -282,12 +285,18 @@ class PatchShapeContract(unittest.TestCase):
         self.assertEqual(tuple(reserved41), (0xC0,))
         self.assertEqual(set(slots41),
                          set(decode_y35a_page.EXP41_INSTRUMENTATION_SLOTS))
+        slots42, reserved42 = contracts[exp42_key]
+        self.assertEqual(tuple(reserved42), (0xC0,))
+        self.assertEqual(tuple(slots42),
+                         tuple(decode_y35a_page.EXP41_INSTRUMENTATION_SLOTS))
         self.assertNotEqual(exp40_key, prefix,
                             "exp40 prefix must never reuse the 30B value")
         self.assertNotEqual(exp41_key, prefix,
                             "exp41 prefix must never reuse the 30B value")
         self.assertNotEqual(exp41_key, exp40_key,
                             "exp41 prefix must never reuse the exp40 value")
+        self.assertNotEqual(exp42_key, exp41_key,
+                            "exp42 prefix must never reuse the exp41 value")
 
     def test_red_control_mutated_slot_breaks_contract(self):
         text = patch_text()
