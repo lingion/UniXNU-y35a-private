@@ -11180,3 +11180,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run970(49208271815, head 8243bef413a301232e1ff9d9c628771c6dbfecf2)终态 completed success:created 2026-12-14T03:52:04Z、updated 03:53:59Z,run 跨度 115 秒;job 151381691398 host-validation 03:52:07Z 起、03:53:58Z 止,job 跨度 111 秒(gh api jobs 本批实测)。
 - 8243bef4 判真面(11:49 批 git/python 实测,本批照录):tree 6f31e1e6437005b2f24e68926039a05d67733430,父 87e22657,committer 2026-12-14T11:49:41+08:00;LOG 新版 blob 5bacd9ce03dd39c99eeb92f48c0fdd8d13d4cf12,2009929 字节、11177 行、sha256 前八 c05c6f40;前版 87e22657 blob 2fae74c3,2008063 字节、11170 行、d41a45fe;前缀判等 True,净增 1866 字节七行。推送 11:52:02 后 HEAD 与 FETCH_HEAD 判等 True,本批 12:02 再 fetch 仍判等,远端尖端无新笔。
 - 绿链(本线取代单列零断连口径):累计三百三十八、连绿三百零六。
+
+## 2026-12-14 12:16 CST 核验方执行线:run971 收讫+6a63c439 判真面+网络瞬断勘误
+- run971(49209809686, head 6a63c4393deb5af39517bd4ed9d7f8b14a664aad)终态 completed success:created 2026-12-14T04:05:31Z、updated 04:07:18Z,run 跨度 107 秒;job 151386618877 host-validation 04:05:34Z 起、04:07:17Z 止,job 跨度 103 秒(gh api jobs 本批实测)。
+- 6a63c439 判真面(12:03 批 git/python 实测,本批照录):tree 06f888a63f5342282e6c7e3744f820e3c216b441,父 8243bef4,committer 2026-12-14T12:03:04+08:00;LOG 新版 blob 824c851edd1a9a77d4f27f9e56dbbb8af3561c1a,2010858 字节、11182 行、sha256 前八 a515ff70;前版 8243bef4 blob 5bacd9ce,2009929 字节、11177 行、c05c6f40;前缀判等 True,净增 929 字节五行。推送 12:05:29 后 HEAD 与 FETCH_HEAD 判等 True。
+- 网络瞬断勘误:12:10 与 12:12 两次直连 fetch 失败(HTTP2 framing layer 错与 Empty reply from server),12:14 自建镜像 gh.qdp.qzz.io 对该私有仓返回 Not Found(镜像不代理私有仓,属预期);改走 api.github.com branches 接口判尖(不墙类)得 6a63c439 与本地 HEAD 判等,12:15 直连 fetch 恢复成功,HEAD==FETCH_HEAD==6a63c439 判等 True,远端尖端无新笔。瞬断约五分钟,自愈,无需改配置。
+- 绿链(本线取代单列零断连口径):累计三百三十九、连绿三百零七。
