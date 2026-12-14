@@ -521,9 +521,9 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 整文件 sha 契约常量:只随注册批更新(与 binding/run-plan 注册批同笔重钉),
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
-    "9b939a9fc891d84b924957a82b1dd7c1ce4b5ce1472423f5af84ab9a2a9349da")
+    "a52a556c22e6029caacd49edb15b8a5d59d4993ee173f1e3284d11be86fac7f4")
 BINDING_SHA256_PIN = (
-    "ee816aa3410c438c34cef8728ccefd1aa890d9118523bb03fbd935d779e39532")
+    "4cf867a2e2dd3431aa69a9c96f786d5d3fa3be5d995f625f33f37fd7a5f2229c")
 # 2026-12-14 15:5x CST 成对笔(exp42 backfill 契约新件连锁,focused 66->67):
 # probe_gate count 66->67+notes.count_pair 登记改写+notes.pending 更新
 # 改变 binding 字节,BINDING_SHA256_PIN 同笔重钉为改后实测值;
@@ -552,7 +552,7 @@ BLOCKERS_PIN = [
 
 # run_plan_status 整字符串锚(替代非锚定 search 弱锁):加前缀/改一字均 RED
 RUN_PLAN_STATUS_PIN = (
-    'LANDED-DRAFT/UNBOUND evidence/run-plans/Y35A-EXP-20261214-42-run-plan.md(sha256=9b939a9fc891d84b924957a82b1dd7c1ce4b5ce1472423f5af84ab9a2a9349da;DRAFT/UNBOUND,dra=false/authorization=null;升 BOUND 归主线 G6+G8 闸,本件不自行升格;本键不内嵌 binding sha,单向互锁)')
+    'LANDED-DRAFT/UNBOUND evidence/run-plans/Y35A-EXP-20261214-42-run-plan.md(sha256=a52a556c22e6029caacd49edb15b8a5d59d4993ee173f1e3284d11be86fac7f4;DRAFT/UNBOUND,dra=false/authorization=null;升 BOUND 归主线 G6+G8 闸,本件不自行升格;本键不内嵌 binding sha,单向互锁)')
 
 # 授权口径钉定:UNBOUND 现态 authorization 恒 null,note 全字符串判等
 AUTHORIZATION_NOTE_PIN = (
@@ -740,7 +740,7 @@ RUN_PLAN_CONTROL_SEGMENTS = (
     ("控制变量冻结+偏差处置", 33, 47,
      'c972d4fe446c1f8366c05b7f5a50c93e30cd19941957ff0ecfc47ede411cc43f'),
     ("Device operations+G0+Forbidden", 121, 137,
-     'eb724580a93b9f20f03ceba194911450af57e969d796e8e124b7c1a9833ee17d'),
+     '7eb7b742b15b6e4c242235590c3947b3fa7286cbc57cfce14368b07c5bf5fa0a'),
     ("G6/G8 两闸分离行", 94, 94,
      'dbf947f35ae32d1dc8bfb7431cfdfe511de5077876c1182c5f46c33a27a23d68'),
 )

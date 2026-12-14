@@ -138,7 +138,7 @@
     "validation_pytest_manifest_files": 67
   },
   "run_plan": "evidence/run-plans/Y35A-EXP-20261214-42-run-plan.md",
-  "run_plan_status": "LANDED-DRAFT/UNBOUND evidence/run-plans/Y35A-EXP-20261214-42-run-plan.md(sha256=9b939a9fc891d84b924957a82b1dd7c1ce4b5ce1472423f5af84ab9a2a9349da;DRAFT/UNBOUND,dra=false/authorization=null;升 BOUND 归主线 G6+G8 闸,本件不自行升格;本键不内嵌 binding sha,单向互锁)",
+  "run_plan_status": "LANDED-DRAFT/UNBOUND evidence/run-plans/Y35A-EXP-20261214-42-run-plan.md(sha256=a52a556c22e6029caacd49edb15b8a5d59d4993ee173f1e3284d11be86fac7f4;DRAFT/UNBOUND,dra=false/authorization=null;升 BOUND 归主线 G6+G8 闸,本件不自行升格;本键不内嵌 binding sha,单向互锁)",
   "notes": {
     "derivation": "2026-12-14 14:57 CST P1 程序派生批:照 exp41 binding 键结构,真值全部来自 HEAD git blob 实算+m42 candidate 实物 fresh shasum+gh api run/artifact 记录(native 49185493956 success/package 49229907388 dispatch in_progress 同 head 9de27909);P2 链比对核心闭(order 0..40 零失配+build 全等+drivers 八关键键 EQ,14:52-14:53 程序化);P4 前置四已闭(三点 fresh 判等+SUMS 7/7);PACKAGE 产物面全 PENDING-G3,禁预填;P1 复演闭 15:13 CST:63/63 MATCH+负控单写点键恰 1 FAIL(首版 kernel_prefix 负控 3 FAIL=三镜像键同断,换键重跑);复演捕获派生缺陷三处已修(双 docstring 自引+boot baseline 路径),boot/capture/binding/SUMS/run-plan 连锁重钉;G3 收讫 2026-12-14 15:31 CST:zip 判等+解包 108 件+包内 SUMS 29/29 OK+kernel 7566d8da/13434992 B+boot3.img a61f2df0/56670208 B(magic@0xa68+prefix@0xa70 判等)+boot-args c27f36b9(384 B,NUL@0x6c)+四 json sha 实测;21 键回填+prefix 双 status 翻 measured+P3 blocker 去除;DESIGN 勘误注(58622 裁决措辞)同批落,design_doc_sha256/criteria_source 连锁重钉",
     "count_pair": "本批 focused 清单 66->67(+tests/test_y35a_exp42_binding_backfill.py),exp30b/exp40/exp41/exp42 四侧 binding count 同值 67,成对笔同 commit",
