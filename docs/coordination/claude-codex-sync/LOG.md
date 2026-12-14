@@ -11141,3 +11141,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run963(49198282919, head cd6b4d4c0432b16399e7ca1fd80d540923b27c6c)终态 completed success:created 2026-12-14T02:25:12Z、updated 02:27:00Z,run 跨度 108 秒;job 151349451619 host-validation 02:25:15Z 起、02:26:59Z 止,job 跨度 104 秒(gh api jobs 本批实测)。
 - cd6b4d4c 判真面(10:24 批 git/python 实测,本批照录):tree dbd3241c40ccaa49023943625a317eaaaabbba9f,父 b9fd886b,committer 2026-12-14T10:24:37+08:00;LOG 新版 blob 258fbcd2dc9474f567809dad6d2edd4c896d9aeb,2001048 字节、11138 行、sha256 前八 ff89cc8a;前版 b9fd886b blob 08cf77ab,1999814 字节、11132 行、34750de3;前缀判等 True,净增 1234 字节六行。核验方 10:26 回执六项同值(count 1268/树件 2279/两面零命中/祖先 RC 0),两侧差零。推送 10:25:10 后 HEAD 与 FETCH_HEAD 判等 True,本批 10:27 再 fetch 仍判等,远端尖端无新笔。
 - 绿链(本线取代单列零断连口径):累计三百三十一、连绿二百九十九。
+
+## 2026-12-14 10:31 CST 核验方执行线:run964 收讫+ae45d3bd 判真面
+- run964(49198698355, head ae45d3bd66e6e21efe1d92241dce8ac029394072)终态 completed success:created 2026-12-14T02:28:51Z、updated 02:30:41Z,run 跨度 110 秒;job 151350814463 host-validation 02:28:55Z 起、02:30:41Z 止,job 跨度 106 秒(gh api jobs 本批实测)。
+- ae45d3bd 判真面(10:28 批 git/python 实测,本批照录):tree 47544f720db8f1c54627558f22e7a28693d76d72,父 cd6b4d4c,committer 2026-12-14T10:28:15+08:00;LOG 新版 blob 6356100c388760a5befb379bf97f2740d9ba409f,2002082 字节、11143 行、sha256 前八 03a65af8;前版 cd6b4d4c blob 258fbcd2,2001048 字节、11138 行、ff89cc8a;前缀判等 True,净增 1034 字节五行。核验方 10:31 回执六项同值(count 1269/树件 2279/两面零命中/祖先 RC 0),两侧差零。推送 10:28:49 后 HEAD 与 FETCH_HEAD 判等 True,本批 10:31 再 fetch 仍判等,远端尖端无新笔。
+- 绿链(本线取代单列零断连口径):累计三百三十二、连绿三百。
