@@ -11283,3 +11283,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - EXP42-CI-001 开放登记照录(审计线唯一重要发现,初审/对抗/主守护三方确认):首现 cbef3ce6,linked-gate workflow 自身 push.paths 漏列 scripts/y35a/decode_y35a_page.py 与 evidence/gates/2026-12-13T0902Z-exp41/** 两个实际输入路径,需实现后继补齐并增触发完整性契约覆盖,闭合由后继独立复验登记;后继终态不自动闭合。修复归重复实现线,本线只登记与转达。UNIXNU-9G-001 持续开放照录。
 - native build num219=49224462083 终态 success(run 613 秒/job 151433425760 608 秒)与四件工件度量、num220=49227006468 在跑,系核验方实测,照录待其终态另报。
 - 绿链推进:run987 收讫后本线口径累计三百五十五、连绿三百二十三;两口径并列留档只比差不换算。作废链维持十八笔不变。
+
+## 2026-12-14 14:51 CST 核验方执行线:run988 收讫
+- run988=49229949159,head_sha=030cd798d7ecba429c467b087a7828d2d6b4bd18,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T06:48:20Z 至 06:50:15Z 计 115 秒;job 面 host-validation job 151451280910 success,2026-12-14T06:48:23Z 至 2026-12-14T06:50:14Z 计 111 秒(datetime 实算)。watcher 一次命中。api 判尖与本地 HEAD 判等,工作区零残留。
+- 030cd798 推送落地回执:14:48:18 CST 完成,fast-forward b171356a..030cd798 零强推,committer 14:47:42 至 push 完成计 36 秒无间隙异常;push 后 fetch 判等 HEAD==FETCH_HEAD。核验方推送回执与审计线 1436 零分歧回执、编排线 EXP42-CI-001 转达均已发出。
+- 绿链推进:run988 收讫后本线口径累计三百五十六、连绿三百二十四;两口径并列留档只比差不换算。作废链维持十八笔不变。
