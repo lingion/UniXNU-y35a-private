@@ -2,7 +2,7 @@
 """Y35A exp-42: one G0-checked RAM-only boot. Leaves .device.lock for capture.
 
 Derived (copy-and-reanchor) from
-evidence/device-runs/Y35A-EXP-20261214-42/exp42_boot.py
+evidence/device-runs/Y35A-EXP-20261213-41/exp41_boot.py
 (frozen mother template sha256
 93b8b114e4ee39a88f5dbcdc303a7d36d9357bc16b88754f6f420e1c2a33dea4,
 shasum measured 2026-12-14 14:54 CST). Mother-line references in comments
@@ -60,7 +60,7 @@ ALT_LOCK = pathlib.Path("/Volumes/Mobile/unixnu-research/UniXNU-y35a/.device.loc
 EXP = "Y35A-EXP-20261214-42"
 EV = WORKTREE / "evidence/device-runs" / EXP
 BINDING = EV / "exp42-binding.json"
-BASELINE_SRC = WORKTREE / "evidence/device-runs/Y35A-EXP-20261214-42/captures/candidate-page.bin"
+BASELINE_SRC = WORKTREE / "evidence/device-runs/Y35A-EXP-20261213-41/captures/candidate-page.bin"
 BOOT_WATCHDOG_S = 27
 T0 = time.time()
 
@@ -408,7 +408,7 @@ def main():
     # byte_equal=true, last real boot exp41 2026-12-14 03:58 CST).
     baselines = {}
     for rel, want in (
-        ("evidence/device-runs/Y35A-EXP-20261214-42/captures/candidate-page.bin",
+        ("evidence/device-runs/Y35A-EXP-20261213-41/captures/candidate-page.bin",
          "55c11b52d0854e505270d9b7519629b36c5e8a08ced82726b7c931b5f1ede218"),
     ):
         raw = (WORKTREE / rel).read_bytes()

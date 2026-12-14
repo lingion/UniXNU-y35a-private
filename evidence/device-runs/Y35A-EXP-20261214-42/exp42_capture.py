@@ -2,7 +2,7 @@
 """Y35A exp-42: post-reset capture in a fresh process, then release the lock.
 
 Derived (copy-and-reanchor) from
-evidence/device-runs/Y35A-EXP-20261214-42/exp42_capture.py
+evidence/device-runs/Y35A-EXP-20261213-41/exp41_capture.py
 (frozen mother template sha256
 9a21c265ea8e0e3bc2df1e8ec63415d7edd1da6c32b9d38952ff260791a6892a,
 shasum measured 2026-12-14 14:54 CST). Mother-line references in comments
