@@ -12124,3 +12124,20 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - boot 状态照录:02:26:54 fetch 实测 tip 仍 baef442a9fcb86015deb4d0a00bff33e0383439c,主线 exp42 boot 收口批未落,恰一次合同未消费;收口批(dra=false 原子回写+boot 计数+日窗用量)一到即独立核验并折入下一笔。
 - 核验线双判真收讫(02:27 函):a2941d6 判 PASS(tree 69756681,blob c683085b 2354762 字节 12110 行 sha256 6364c7ad,净增 4058 字节七行,n1127 一百零五秒)与 baef442 判 PASS(tree 6395fa17,blob 442f5c94 2357409 字节 12119 行 sha256 15a73ebb,净增 2647 字节九行,raw 894 字节消息体 686 字节),六面逐项对上零分歧;其 n1128 面为 in_progress 系时点快照,我 02:26:40 后台盯实测终态 completed success(98 秒/93 秒),两录时点差照录不裁;其磁盘告急函收讫:02:24:30 面 283238988KiB 与 02:27 面 282415340KiB,150 秒降 823648KiB 折每分钟约 0.31GiB(其称 0.30),与我 02:24:44 至 02:26:47 降 1048964KiB 同向印证,两卷离位与 tmp 搬迁已推用户问框,零删除口径两线一致;其台账 812 条 12212 行 2345538 字节 e2b699c5 状态件 203696 字节 00a53f66 照录。
 - 等待项照录(逐条对同笔收讫段刷新):守护二十九批(n1116/n1117 main-static 断言)与二十五批三 P2 收口裁决及批归属冻结函;核验线 baef442 六面判真与二十一批六证复算(58dba493);桌面线两工作目录收敛时刻(ecec7779);机械盘挂载、TM 快照、.colima 三项用户裁决。
+## 2026-12-15: exp42 exactly-once RUN closure (main thread)
+
+G8 two-batch sequence completed per verifier ruling C5: registration batch
+8fc542c0 (CI n1122+n647 green), device-time batch 483c4543 (CI n1124+n648
+green). Exactly-once RAM boot executed 2026-12-15 02:08 CST (day-window
+slot 1/100): boot OKAY wall=2026-12-14T18:08:26Z, capture page sha256 9a7ce7a3c68a360fa1f125718801094d7bf10bcd2a408e0aa480fed32b91fd93
+(prefix 7566d8da7f2f9c03, KNUF-paniclog header), dra=false atomic writeback
+landed at 30.09s, lock recycled (started 18:08:24Z / ended 18:09:29Z).
+Decode rc=3, machine verdict INCONCLUSIVE-INSTRUMENT (M0-2 panic page +
+M0-7 ladder contradiction CC=1/CB=7). Main-thread factual reading:
+registration segment fully passed (C5=4, CE=RET|9; exp41 SR-INSERT-SPIN
+not reproduced), mountroot succeeded (C6=8, milestone 0x67 true, CB=7),
+then a real Kernel data abort (pc=0xfffffff00751d188 far=0x40, before
+launchd). Value-set gap (ronly form) and panic attribution referred to
+the verifier; RESULT.md / ADJUDICATION.md and eleven RUN evidence files
+landed in EV42 (SHA256SUMS 23->34), interlocked pins repinned in the same
+commit. Contract consumed; no same-candidate retry.

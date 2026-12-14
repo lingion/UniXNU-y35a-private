@@ -1,5 +1,23 @@
 # UniXNU Y35A 状态
 
+更新时间:2026-12-15 02:25+08:00。exp42 恰一次 RUN 收口批(本批):G8 两笔(批一 8fc542c0
+n1122+n647 双绿/批二 483c4543 n1124+n648 双绿)后 02:08 CST 恰一次 boot
+(12-15 日窗口第 1 次,已用 1/100),boot OKAY wall=2026-12-14T18:08:26Z,download 1.8s,
+27s watchdog 无 re-enumeration,usb-watch 2.1s removed/35.8s added 回 fastboot;
+capture attempt 1 取页 69632 B sha 9a7ce7a3(prefix 7566d8da 判等,KNUF-paniclog);
+30.09s dra=false 原子回写 landed,锁 started 18:08:24Z/ended 18:09:29Z 已回收。
+decode rc=3 机器判读 INCONCLUSIVE-INSTRUMENT(M0-2 panic 页+M0-7 阶梯矛盾);
+主线事实判读=注册面全过(0xC5=4/0xCE=RET|9,exp41 SR-INSERT-SPIN 未复现)+
+mountroot 成功(0xC6=8/0x67 真/CB=7)+其后真实 Kernel data abort
+(pc=0xfffffff00751d188 far=0x40,launchd 前);值集缺口(0xCC=1 ronly 形态)与
+panic 归因交 58622 裁决(02:12/02:13 两函已发)。RESULT.md/ADJUDICATION.md+
+十一件 RUN 证据入 EV42(SUMS 23->34),互锁重钉同笔。恰一次合同已消费,
+禁同候选重试;dra=false,日窗口 1/100。
+下一步:58622 裁决回收->exp43 方向(panic 符号化 CI 侧 UUID 配对+ronly 挂载
+flags 溯源)->新候选+新计划+全门禁+G0。
+
+## 历史状态段落(RUN 收口批前原文):
+
 更新时间:2026-12-14T09:17:00+08:00。第六键 m42 勘正成对批(本批):
 ec50b84c6be18bbae423e0b8d3cde0c11d5db08b 已 push 双侧判等(10 件 83+/33-,
 rebase 自 120a932,中间值作废);EXP42_KERNEL_PREFIX=7566d8da7f2f9c03

@@ -1,0 +1,23 @@
+    0.25s image /Users/lingion_k/unixnu-offline-scratch/exp42-package-49229907388/unpacked/boot3.img size=56670208 sha256=a61f2df06dd10d2f957e531abc8963ba45a504254810ba82a295ba6aacea1698
+    0.34s kernel_prefix=7566d8da7f2f9c03 verified in boot3.img@0xa68
+    0.35s baselines loaded: 55c11b52d0854e505270d9b7519629b36c5e8a08ced82726b7c931b5f1ede218
+    0.35s lock created /Users/lingion_k/unixnu-ci-package-worktree/.device.lock
+    0.97s device opened (pre-boot)
+    0.97s getvar:product -> OKAY b'lk2nd-msm8916' []
+    0.98s getvar:version -> OKAY b'0.5' []
+    0.98s getvar:unlocked -> OKAY b'yes' []
+    0.98s getvar:secure -> OKAY b'no' []
+    0.99s getvar:max-download-size -> OKAY b'\t0x10000000' []
+    0.99s getvar:serialno -> OKAY b'efff9d92' []
+    0.99s oem y35a layout -> OKAY b'' ['Y35A XNU layout v1: ramdisk=0x85700000 tags=0x85800000']
+    1.04s oem help -> OKAY b'' ['Available commands:', '- upload', '- download:', '- getvar:', '- oem help', '- reboot-bootloader', '- reboot', '- continue', '- boot', '- erase:', '- flash:', '- oem ramoops raw', '- oem ramoops regions', '- oem ramoops console', '- oem ramoops dump', '- oem debug spmi-regulators', '- oem debug readb', '- oem debug writeb', '- oem debug readhw', '- oem debug writehw', '- oem debug readl', '- oem debug writel', '- oem debug readq', '- oem debug writeq', '- oem debug readpmic', '- oem debug writepmic', '- oem y35a panic', '- oem y35a layout', '- oem debug cpuid', '- oem dtb', '- oem screenshot', '- oem log', '- oem reboot-edl', '- oem hash', '- fetch:', '- oem read-partition', '- oem parsed-tags', '- oem parsed-cmdline']
+    1.04s baseline oem y35a panic -> OKAY b'' ["Staged. Use 'fastboot get_staged <file>' to fetch."]
+    1.05s baseline get_staged -> OKAY [] size=69632
+    1.05s pre-boot device page sha256=55c11b52d0854e505270d9b7519629b36c5e8a08ced82726b7c931b5f1ede218
+    1.05s baseline accepted (device page matches frozen whitelist entry 55c11b52d0854e505270d9b7519629b36c5e8a08ced82726b7c931b5f1ede218)
+    1.05s usb_watch started (240s)
+    2.84s download -> OKAY b'' elapsed_s=1.8
+    2.89s boot -> OKAY b'' elapsed_s=0.1 wall=2026-12-14T18:08:26Z
+   30.09s watchdog 27s reached without re-enumeration (capture will wait separately)
+   30.09s dra writeback landed: device_run_allowed=false, boot_consumed run_id=Y35A-EXP-20261214-42 result=OKAY
+   30.09s boot step finished; capture must run as a separate process
