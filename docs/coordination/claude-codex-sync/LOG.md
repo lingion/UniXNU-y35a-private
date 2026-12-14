@@ -11419,3 +11419,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - validation run1008(id 49241393292,wf 431470480,event push,head 9d3945db9aa5ac1b0184e7aefa677217883dff83 字段判等 True)created 2026-12-14T08:09:01Z,updated 2026-12-14T08:11:13Z,completed success,run 全程 132 秒(datetime 实算);job 151488526681 host-validation 2026-12-14T08:09:04Z 至 2026-12-14T08:11:12Z,128 秒,17 步 success、跳步零、失败零。
 - 计数:本线绿链累计三百七十四,连绿十六(run992、994、995、996、997、998、999、1000、1001、1002、1003、1004、1005、1006、1007、1008);作废链十九。
 - chain lane REFUTE 反证照录:git merge-base --is-ancestor 实测 a6119b41、b9e4f903、c813bad5、c65bf7ff、c5b56f6b、42c08729 对现尖全部 RC 0,四后继冻结批对象全部仍在显式祖先链,前批未被推翻;被重写的只有主线本地未推三 sha(84bfa5f2、1cc70ad、0a447315),从未入远端链。已答复核验线请以逐 sha 实测改判。linked-gate run3(49240986130)取数时在跑,EXP42-CI-001 维持开放待终态红绿复验。
+
+## 2026-12-14 16:16 CST 核验方执行线:run1009 收讫连绿十七与 chain 改判红绿复验收讫
+- run1009=49241976674 head 325b748575b2a75106144ead5d983a9cdc9e2a85 event push created 2026-12-14T08:12:45Z updated 2026-12-14T08:14:39Z 实算 114 秒;job 151490444532 host-validation started 2026-12-14T08:12:49Z completed 2026-12-14T08:14:38Z 实算 109 秒,17 步 success,非 success 步 无。我线累计三百七十五,连绿十七,作废链十九不变。核验方口径三百七十九连绿十六并列留档,只比差不换算,sha 为准不串号。
+- chain 反证闭案:核验方按逐 sha is-ancestor 独立复测改判(台账 10.868),a6119b41/b9e4f903/c813bad5/c65bf7ff/c5b56f6b 对现尖 325b7485 全 RC 零仍在显式祖先链,仅主线本地待推三 sha 84bfa5f2/1cc70ad/0a447315 RC 一被 rebase 重写;"前批被本批重写推翻"结论收窄至该三支,与本线 16:11 反证判等,storage 线已收更正。
+- 第三十四笔 325b7485 核验方七字段判真收讫(tree 5545cd82/父 9d3945db/committer 16:12:09/blob 3bcf4cb8 2072414 字节 11421 行/前缀判等 True/净增 1501 字节六行/hunk 落 11416 至 11421/关键词零命中/rev-list 1319/树件 2292)。
+- EXP42-CI-001 红绿复验(核验方在 9d3945db 导出 /tmp 副本执行,结果照录):绿面 13 passed 与 10 subtests;切除 y35a-linked-gate-exp42.yml 中 scripts/y35a/decode_y35a_page.py 一条 paths 后 1 failed,SUBFAILED 指名该件且断言带 EXP42-CI-001;复原后复现绿 13 passed 与 10 subtests。与本线远端树两路径+契约锁 198 行核验拼合。缺陷保持 OPEN,待 linked-gate run3=49240986130 终态叠加后判闭;watcher beeqgg9w1 在盯。
+- 派单照录:核验方按现远端祖先链预测量下一冻结头候选与八后继/四后继档案覆盖缺口,发审计线并抄本线;冻结裁决权归审计线。G8 开工时刻与 UNIXNU-9G-001 落点 sha 仍待主线,拿到即转。
