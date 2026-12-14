@@ -68,3 +68,15 @@ rootfs 载荷逐字节闭包)通过。与 exp41-vs-exp40 先例同型,另新增�
 
 产物: p6_audit.py(v1 保留不改写)/p6_audit_v2.py/p6-audit-output.txt/
 p6-audit-v2-output.txt/p6-exp41-sums-check.txt/本记录。
+
+## 归属声明(审计线要求补笔)
+
+本记录的 exp42 对照 run 49229907388(Y35A CI RAM-boot package,
+workflow_dispatch,head_sha=9de279096d33eea9890d6a1efebcece3161da3ab,
+2026-12-14T06:48:02Z,success)与存储审计线生产者工件
+y35a-root-tree-49229907388(artifact 16725860057,37693928 B)属同一
+run 的两类产物:对照包(本记录 exp42 侧输入 zip,artifact 16724174363
+y35a-ramboot-49229907388,80521033 B)与根树容器(存储审计线生产者
+工件)。同 run 另含 root-tree.tar(artifact 16725715421,37276672 B)与
+y35a-ios12-system-root-49229907388(artifact 16725561688,2826122994 B),
+四产物同 run 归属,以上元数据均 gh api fresh 实查(2026-12-14 17:28 CST)。
