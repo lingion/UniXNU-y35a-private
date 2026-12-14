@@ -134,3 +134,5 @@ SOURCE(精确源树 apply --check,CI)→ BUILD(dispatch unixnu-native-build,
 exp42 manifest=exp41 41 链+order-41)→ LINKED-GATE → PACKAGE-GATE →
 PROBE-GATE → RUN-PLAN(新计划绑定全部 gate SHA)→ G0 fresh → RUN(恰一次)
 → ADJUDICATION(独立执行体)→ LEARN。
+
+勘误注(2026-12-14 15:35 CST G3 回填批,driver pin 口径;58622 裁决措辞照录):DESIGN :43 原文写 driver pin 与 exp41 manifest 实际引用 run 49085193084 同。实测 exp42 manifest 引用重建 run 49178406474(head 33dacb75,2026-12-13T23:26:28Z)。两 run 的 QcomSdcard/QcomSdcc 八关键键(object_sha256/object_size/source_sha256/source_files/xnu_commit/iostorage_commit/force_load/required_symbols)逐项判等(58622 与主线双端程序化),payload byte-equal,差异仅 ci_provenance/compile_report/driver_manifest_sha256 报告面。单变量声明不受影响;本注不改冻结判据面。原文保留,以本注为准。

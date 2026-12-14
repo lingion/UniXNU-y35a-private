@@ -12,10 +12,10 @@ Derived from the exp41 workflow lock (tests/test_y35a_linked_gate_exp41_workflow
   - EXP42_WORKTREE anchors the gate; the baseline macho third argument
     is mandatory (ruling B);
   - the stripped comparison targets the exp42 stripped pin;
-  - package crossref is PENDING at gate authoring time: the exp42 PACKAGE
-    run has not been dispatched, and plan-only run 49190472498 (zero
-    artifacts) must NOT be cited; the workflow must carry the explicit
-    PENDING status and backfill after the PACKAGE G3 receipt.
+  - package crossref backfilled after the PACKAGE G3 receipt (2026-12-14
+    15:31 CST): run 49229907388 / ramboot artifact 16724174363 / digest
+    sha256:910e77cd...; plan-only run 49190472498 (zero artifacts) must
+    NOT be cited as a receipt.
 """
 from __future__ import annotations
 
@@ -117,11 +117,20 @@ class LinkedGateExp42WorkflowTest(unittest.TestCase):
         self.assertIn("upload-artifact@v4", self.text)
         self.assertIn("exp-42 linked gate formal Actions execution", self.text)
 
-    def test_package_crossref_pending_not_plan_only_run(self):
-        # exp42 PACKAGE has not run at gate authoring time: the binding
-        # must say PENDING explicitly and must NOT cite the plan-only
-        # run 49190472498 (zero artifacts) as a package receipt.
-        self.assertIn('package_crossref: {status: "PENDING"', self.text)
+    def test_package_crossref_backfilled_not_plan_only_run(self):
+        # G3 receipt landed 2026-12-14 15:31 CST (run 49229907388 success,
+        # ramboot artifact 16724174363, zip sha == API digest, in-package
+        # SUMS 29/29, kernel byte-equal to the native candidate macho):
+        # the crossref must carry the measured triple, must NOT stay
+        # PENDING, and must NOT cite the plan-only run 49190472498 (zero
+        # artifacts) or the exp41 package identities as a receipt.
+        self.assertIn('package_crossref: {run_id: "49229907388"', self.text)
+        self.assertIn('ramboot_artifact_id: "16724174363"', self.text)
+        self.assertIn(
+            "ramboot_digest: \"sha256:910e77cd56a7990b30f14e9468650594ff4108"
+            "6a71c56d015d20926dcc2c3a7a\"", self.text)
+        self.assertNotIn('package_crossref: {status: "PENDING"', self.text)
+        self.assertNotIn('"49190472498"', self.text)
         self.assertNotIn('"49089541462"', self.text)
         self.assertNotIn('"16666053101"', self.text)
 

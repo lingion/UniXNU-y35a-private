@@ -238,7 +238,7 @@ jobs:
               report: {path: "linked-gate-output.txt", sha256: $out_sha},
               candidate_artifact: {name: "unixnu-kernel-49185493956", run_id: "49185493956", digest: $cand_digest},
               baseline_artifact: {name: "unixnu-kernel-49086810539", run_id: "49086810539", digest: $base_digest},
-              package_crossref: {status: "PENDING", note: "exp42 PACKAGE run not yet dispatched at gate authoring time; package run 49190472498 is plan-only with zero artifacts and must not be cited; backfill run_id/ramboot_artifact_id/ramboot_digest after the exp42 PACKAGE G3 receipt"},
+              package_crossref: {run_id: "49229907388", ramboot_artifact_id: "16724174363", ramboot_digest: "sha256:910e77cd56a7990b30f14e9468650594ff41086a71c56d015d20926dcc2c3a7a", note: "package kernel.macho byte-equal to the native candidate macho (sha 7566d8da..., G3 receipt 2026-12-14 15:31 CST, in-package SUMS 29/29); plan-only run 49190472498 has zero artifacts and must not be cited"},
               verdict_ceiling: "offline-only"
             }' > linked-gate-binding.json
           {
