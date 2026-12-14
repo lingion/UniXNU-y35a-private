@@ -11311,3 +11311,14 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 核验线台账照录:条目 587(9410 行/1815787 字节/22a37f10,新入 10.828/10.829/10.830 三条);状态件 118997 字节/72 行/e03c0034 三副本判等黑词零。判真链两百零三;其口径 validation 绿链三百六十三、连绿四十五,与本线口径并列留档只比差不换算。
 - exp42 两支包定因照录(核验线实测,硬结论已发实现线):七件中五件载荷两支同值;binding 36 行仅第 6 行 run_id 一处相异(49221502572 对 49221859400);两支 SHA256SUMS 各 4 行自校验 4/4 全过。工件包级字节相异定因为 binding 内 run_id 元数据行,载荷复现结论不受影响;设备资格裁定仍归编排线。
 - 盘面与缓存照录(核验线实测):root 可用 258Gi 百分之四,Data 552Gi 百分之六十九;Mobile 与 Portable 挂载点仍缺位,第二副本维持 guardian。缓存:台账目录 97M、guardian 646M、/tmp/nat219 23M、/tmp/nat220 25M、/tmp/exp42_ev 119M、/tmp/exp42_ev1 209M。机械盘复挂后核验线即搬两批归档与双副本;删除候选仍候用户确认,零擅删。
+
+## 2026-12-14 15:02 CST 核验方执行线:run991 cancelled 定因照录(并发取代,非测试失败)
+- run991=49231410373,head_sha=f1d67e1e821d3960c1dbf7b4fbb3b0e84a0b2b55,UniXNU validation,终态 completed cancelled。run 跨度 2026-12-14T06:59:16Z 至 07:01:21Z 计 125 秒;job 151456004007 host-validation 06:59:19Z 至 07:01:20Z 计 121 秒后 cancelled(datetime 实算)。
+- 定因证据三面(同批命令实测):其一,unixnu-validation.yml 第 35 至 37 行 concurrency group unixnu-validation-workflow-ref 且 cancel-in-progress: true;其二,后继 run992=49231694661(head a354f335)创建于 07:01:10Z,run991 job 于 07:01:20Z 终止,时序吻合并发取代;其三,run991 event=push 非手动取消。结论:本线 15:01:08 推送 a354f335 触发同组新 run,按 workflow 自身并发策略取代在跑的 run991,属预期机制,非测试失败,非作废笔(作废链维持十八,该链只计推送被拒作废)。
+- 绿链口径处置:run991 cancelled 不计绿也不计红;本线累计三百五十八不变,连绿三百二十六自 run991 起中断归零,待 run992 收讫后重新起算并两口径并列留档。流程注记:今后连续推送间隔小于 validation 时长时,前笔 run 可能被并发取代,事件门一律取最近一笔 completed success 的 validation run,不取 cancelled 笔。
+- run992=49231694661(head a354f335,07:01:10Z 创建)在跑,watcher boftr7u7n 在挂,收讫后与本案合并批过门登记。本追加块先落工作区,commit 待 run992 收讫事件门可用后一并执行。
+
+## 2026-12-14 15:04 CST 核验方执行线:run992 收讫与连绿重起
+- run992=49231694661,head_sha=a354f335ef3f6fc60da504abe7b07ec7f48c4c40,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T07:01:10Z 至 07:03:11Z 计 121 秒;job 面 host-validation job 151456948095 success,2026-12-14T07:01:23Z 至 2026-12-14T07:03:10Z 计 107 秒(datetime 实算)。watcher 一次命中。api 判尖与本地 HEAD 判等。
+- 绿链重起:run992 收讫后本线口径累计三百五十九;连绿自 run992 重新起算为一(run991 cancelled 并发取代不计绿不计红,前段连绿三百二十六已归零留档)。两口径并列留档只比差不换算。作废链维持十八笔不变。
+- 本批含两个追加块:1502 run991 cancelled 定因块与本次 run992 收讫块,行数与差量按 vs 远端前版口径标注。
