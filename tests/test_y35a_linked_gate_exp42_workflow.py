@@ -146,6 +146,44 @@ class LinkedGateExp42WorkflowTest(unittest.TestCase):
                               self.text.index("Compare re-disassembled")]
         self.assertIn("2>&1", gate_step)
 
+    # EXP42-CI-001 closure lock (guardian adjudication 2026-12-14 1433):
+    # the exp42 gate reads two repository inputs beyond its own directory
+    # at run time — the exp41 mother gate directory (MOTHER_DIR ->
+    # exp41-candidate-stripped.disasm.xz baseline fallback, gate :117/:307)
+    # and the decoder (AST literal extraction, gate :2263). A push touching
+    # either input must re-trigger this workflow, so push.paths must cover
+    # both. Locks the coverage itself, not the spelling of one entry.
+    GATE_RUNTIME_INPUTS = (
+        "scripts/y35a/decode_y35a_page.py",
+        "evidence/gates/2026-12-13T0902Z-exp41/gen_linked_gate_exp41.py",
+        "evidence/gates/2026-12-13T0902Z-exp41/exp41-candidate-stripped.disasm.xz",
+    )
+
+    def test_push_paths_cover_gate_runtime_inputs(self):
+        import re
+        m = re.search(
+            r"^  push:\n(?:(?!^  \w+:).*\n)*?^    paths:\n"
+            r"((?:      (?:- .*|#.*)\n)+)",
+            self.text, re.MULTILINE)
+        self.assertIsNotNone(m, "no push.paths block found")
+        entries = re.findall(r"^      -\s+'?([^'\n]+)'?\s*$",
+                             m.group(1), re.MULTILINE)
+        for item in self.GATE_RUNTIME_INPUTS:
+            with self.subTest(input=item):
+                ok = any(e == item or
+                         (e.endswith("/**") and item.startswith(e[:-2]))
+                         for e in entries)
+                self.assertTrue(
+                    ok,
+                    f"push.paths does not cover {item} read by the exp42 "
+                    "gate at run time (EXP42-CI-001)")
+
+    def test_gate_really_reads_the_locked_runtime_inputs(self):
+        gate = (ROOT / GATE_REL).read_text(encoding="utf-8")
+        self.assertIn("scripts/y35a/decode_y35a_page.py", gate)
+        self.assertIn("2026-12-13T0902Z-exp41", gate)
+        self.assertIn("exp41-candidate-stripped.disasm.xz", gate)
+
 
 if __name__ == "__main__":
     unittest.main()

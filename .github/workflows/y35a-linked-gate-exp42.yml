@@ -5,6 +5,11 @@ on:
     paths:
       - '.github/workflows/y35a-linked-gate-exp42.yml'
       - 'evidence/gates/2026-12-14T0202Z-exp42/**'
+      # EXP42-CI-001 closure: the gate reads the exp41 mother directory
+      # (baseline xz fallback) and the decoder at run time; both are
+      # workflow inputs and must re-trigger this gate on change.
+      - 'evidence/gates/2026-12-13T0902Z-exp41/**'
+      - 'scripts/y35a/decode_y35a_page.py'
       - 'evidence/gates/disasm-pins/**'
       - 'patches/xnu/native-y35a-sysctl-idempotent-v1.patch'
       - 'patches/xnu/native-y35a-mountroot-path-probe-v2.patch'
