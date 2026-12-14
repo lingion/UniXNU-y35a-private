@@ -286,13 +286,17 @@ def test_ci_blockers_retired_others_stay():
     # criteria verbatim region byte-equal; the retired wording must not
     # reappear (G5 retirement assertion above already landed)
     assert "run-plan 未建" not in joined
+    # P6 closure batch (2026-12-14 17:1x CST, 58622 three-receipt signoff,
+    # independent re-run 28/28 MATCH rc=0): the P6 blocker is retired; the
+    # retired wording must not reappear (evidence: EV42 p6-closure-record.md)
+    assert "块级审计未跑" not in joined
     # gates that have NOT run must keep their blockers registered
     if b["bound"]:
         # G6 翻转态:三方 READY 收讫,blockers 清空
         assert b["bound_blockers"] == []
     else:
         assert "READY" in joined
-        assert len(b["bound_blockers"]) == 3
+        assert len(b["bound_blockers"]) == 2
 
 
 def test_decode_command_template_prefix_backfilled():
@@ -523,7 +527,12 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "a52a556c22e6029caacd49edb15b8a5d59d4993ee173f1e3284d11be86fac7f4")
 BINDING_SHA256_PIN = (
-    "4cf867a2e2dd3431aa69a9c96f786d5d3fa3be5d995f625f33f37fd7a5f2229c")
+    "4cce83ab7a7b26857fa876dd96433279c6a45c8da4c5a781bdca1711950a31ea")
+# 2026-12-14 17:1x CST P6 闭案成对批(58622 三次回执判闭,独立复核全 PASS):
+# bound_blockers 收 P6 条+notes.pending 更新+notes.derivation 追加闭案句
+# 改变 binding 字节,BINDING_SHA256_PIN 同笔重钉为改后实测值;
+# P6 证据六件同批入 EV42 目录+SUMS 增行;run-plan 本批零字节改动,
+# RUN_PLAN_SHA256_PIN/控制段三钉/PROBE_GATE_FILE_SHA256_PIN 全部不动。
 # 2026-12-14 15:5x CST 成对笔(exp42 backfill 契约新件连锁,focused 66->67):
 # probe_gate count 66->67+notes.count_pair 登记改写+notes.pending 更新
 # 改变 binding 字节,BINDING_SHA256_PIN 同笔重钉为改后实测值;
@@ -543,9 +552,9 @@ COUNT_PAIR_NOTE = (
 
 # blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED。
 # G3 回填成对批(2026-12-14 15:31 CST)收 P3 条目(PACKAGE 回收判等);
-# 余 P6/P7/P5 三条 DRAFT blockers 原样在册。
+# P6 闭案成对批(2026-12-14 17:1x CST,58622 三次回执判闭)收 P6 条目,
+# 证据六件入 EV42(p6-closure-record.md 等);余 P7/P5 两条原样在册。
 BLOCKERS_PIN = [
-    "P6 ramdisk/QCDT/firmware/工具链/adt 块级审计未跑(待 G3 解包)",
     "P7 G6 三方 READY 未收",
     "P5 G8 日窗口授权未登记(12-14 函当日队列已用 1/100,上机日核对/新函)",
 ]

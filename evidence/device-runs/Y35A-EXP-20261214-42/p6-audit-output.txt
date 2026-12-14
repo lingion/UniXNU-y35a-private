@@ -1,0 +1,34 @@
+ramdisk diff blocks: 15 / 4025 B
+  block 0x0: 17 diff bytes
+  block 0x3db000: 218 diff bytes
+  block 0x3dc000: 165 diff bytes
+  block 0x3de000: 180 diff bytes
+  block 0x3df000: 135 diff bytes
+  block 0x3e0000: 120 diff bytes
+  block 0x3e1000: 99 diff bytes
+  block 0x3e2000: 165 diff bytes
+  block 0x3e3000: 255 diff bytes
+  block 0x3e4000: 180 diff bytes
+  block 0x3e5000: 219 diff bytes
+  block 0x760000: 27 diff bytes
+  block 0x23c5000: 2181 diff bytes
+  block 0x23c6000: 47 diff bytes
+  block 0x28ff000: 17 diff bytes
+MATCH byte_equal:y35a.qcdt sha41=25c4a5fb32ae7b6f sha42=25c4a5fb32ae7b6f
+MATCH byte_equal:firmware-inputs.json sha41=fab243bb1d585724 sha42=fab243bb1d585724
+MATCH byte_equal:package-toolchain-manifest.json sha41=acaf5c2b5b0a9e87 sha42=acaf5c2b5b0a9e87
+MATCH byte_equal:boot-args.bin sha41=c27f36b9c30f52d5 sha42=c27f36b9c30f52d5
+MISMATCH byte_equal:root-tree.tar sha41=2f848f185a4cbd19 sha42=d5fa541db1958444
+MATCH qcdt_json_only_dtc_sha256_differs diff_keys=['dtc_sha256'] dtc41=7d0100f5388ba8c0 dtc42=f4105dec36d4ad49
+MATCH adt_same_size 13192 vs 13192
+MATCH adt_diff_single_64B_window diff bytes=63 span=[0x150,0x18f] =64B
+MATCH adt_diff_near_random_seed_prop context has random-seed prop: True
+MATCH ramdisk_same_size 42991616 vs 42991616
+MISMATCH ramdisk_diff_offset_set_matches_precedent extra=['0x3e4000', '0x3e5000'] missing=['0x3dd000']
+MISMATCH ramdisk_header_ts_only:0x0 diff bytes=17 max_off=1135 createDate 0->0
+MISMATCH ramdisk_header_ts_only:0x28ff000 diff bytes=17 max_off=3183 createDate 0->0
+MISMATCH ramdisk_catalog_blocks_ts_and_tempnames 0x3db000: ts=0 ascii=8 other=210; 0x3dc000: ts=0 ascii=0 other=165; 0x3de000: ts=0 ascii=0 other=180; 0x3df000: ts=0 ascii=0 other=135; 0x3e0000: ts=0 ascii=0 other=120; 0x3e1000: ts=0 ascii=8 other=91; 0x3e2000: ts=0 ascii=0 other=165; 0x3e3000: ts=0 ascii=0 other=255; 0x3e4000: ts=0 ascii=0 other=180; 0x3e5000: ts=0 ascii=0 other=219
+MATCH ramdisk_uuid_block_small_diff diff bytes=27
+MATCH ramdisk_fseventsd_gzip_rebuild:0x23c5000 side41: raw=8666B SLD=True tmp=True; side42: raw=8666B SLD=True tmp=True; 
+MISMATCH ramdisk_fseventsd_gzip_rebuild:0x23c6000 side41: raw=58B SLD=True tmp=False; side42: raw=58B SLD=True tmp=False; 
+TOTAL=17 MATCH=11 FAIL=6

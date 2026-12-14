@@ -1,0 +1,55 @@
+ramdisk diff blocks: 15 / 4025 B
+  block 0x0
+  block 0x3db000
+  block 0x3dc000
+  block 0x3de000
+  block 0x3df000
+  block 0x3e0000
+  block 0x3e1000
+  block 0x3e2000
+  block 0x3e3000
+  block 0x3e4000
+  block 0x3e5000
+  block 0x760000
+  block 0x23c5000
+  block 0x23c6000
+  block 0x28ff000
+catalog 0x3db000: ts=210 name=0 counter=8 other=0
+catalog 0x3dc000: ts=165 name=0 counter=0 other=0
+catalog 0x3de000: ts=180 name=0 counter=0 other=0
+catalog 0x3df000: ts=135 name=0 counter=0 other=0
+catalog 0x3e0000: ts=120 name=0 counter=0 other=0
+catalog 0x3e1000: ts=90 name=0 counter=9 other=0
+catalog 0x3e2000: ts=165 name=0 counter=0 other=0
+catalog 0x3e3000: ts=255 name=0 counter=0 other=0
+catalog 0x3e4000: ts=180 name=0 counter=0 other=0
+catalog 0x3e5000: ts=219 name=0 counter=0 other=0
+MATCH byte_equal:y35a.qcdt sha41=25c4a5fb32ae7b6f sha42=25c4a5fb32ae7b6f
+MATCH byte_equal:firmware-inputs.json sha41=fab243bb1d585724 sha42=fab243bb1d585724
+MATCH byte_equal:package-toolchain-manifest.json sha41=acaf5c2b5b0a9e87 sha42=acaf5c2b5b0a9e87
+MATCH byte_equal:boot-args.bin sha41=c27f36b9c30f52d5 sha42=c27f36b9c30f52d5
+MATCH qcdt_json_only_dtc_sha256_differs diff_keys=['dtc_sha256']
+MATCH adt_same_size 13192 vs 13192
+MATCH adt_diff_single_64B_window diff bytes=63 span=[0x150,0x18f]
+MATCH adt_diff_near_random_seed_prop
+MATCH tar_member_set_equal 114 vs 114 members
+MATCH tar_content_diff_only_closure_and_cpio content_diff=['ios12-root/CLOSURE.json', 'ios12-root/rootfs.cpio.gz']
+MATCH tar_meta_diff_mtime_only meta_bad=[]
+MATCH closure_json_equal_modulo_runner_tempdir
+MATCH cpio_member_set_equal 111 vs 111 members
+MATCH cpio_fields_equal_except_devminor field_bad=[]
+MATCH cpio_payloads_all_byte_equal payload_bad=[]
+MATCH cpio_raw_diffs_all_in_devminor diffs=110 outside=0
+MATCH ramdisk_same_size 42991616 vs 42991616
+MATCH ramdisk_diff_family unexpected=[] catalog_blocks=10
+MATCH vh_signature:0x0
+MATCH vh_ts_and_volumeid_only:0x0 diff=17 createDate 3879997278->3880076114 finderInfo1 efd292ddf00eda0a->70696b3ab9ec7c24
+MATCH vh_createdate_hfs_window:0x0
+MATCH vh_signature:0x28ff000
+MATCH vh_ts_and_volumeid_only:0x28ff000 diff=17 createDate 3879997278->3880076114 finderInfo1 efd292ddf00eda0a->70696b3ab9ec7c24
+MATCH vh_createdate_hfs_window:0x28ff000
+MATCH ramdisk_catalog_fully_attributed
+MATCH ramdisk_uuid_block_uuid_text_diff EA2343A8-BBDF-4A37-8249-CAE0D6697F09 -> FC2D40B7-6BE4-444E-AF44-848401B5D5EF, diff=27
+MATCH ramdisk_fseventsd_chunk:0x23c5000 side41: raw=8666B SLD=True tmp=True compat=False; side42: raw=8666B SLD=True tmp=True compat=False; 
+MATCH ramdisk_fseventsd_chunk:0x23c6000 side41: raw=58B SLD=True tmp=False compat=True; side42: raw=58B SLD=True tmp=False compat=True; 
+TOTAL=28 MATCH=28 FAIL=0
