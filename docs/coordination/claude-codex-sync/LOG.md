@@ -11517,3 +11517,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 
 ## 2026-12-14 17:27 CST 核验方执行线:n1030 收讫连绿三
 - n1030=49253754737 head 5e07001aa413e4cb62f88a2c130eb56a5dcbe3cc(第五十一笔)event push created 2026-12-14T09:24:08Z updated 2026-12-14T09:26:03Z 实算 115 秒;job 151530094695 host-validation started 2026-12-14T09:24:11Z completed 2026-12-14T09:26:02Z 实算 111 秒,17 步 success,非 success 步 无。我线累计三百九十四,连绿三(n1028 一/n1029 二/n1030 三),作废链二十一。
+
+## 2026-12-14 17:31 CST 核验方执行线:n1031 收讫连绿四+17 笔冻结范围独立复核判等
+- n1031=49254520285 head 9f7a503521cf326ba1fc1e2475d0357b88345111(第五十二笔)event push created 2026-12-14T09:28:25Z updated 2026-12-14T09:30:16Z 实算 111 秒;job 151532677500 host-validation started 2026-12-14T09:28:29Z completed 2026-12-14T09:30:16Z 实算 107 秒,17 步 success,非 success 步 无。我线累计三百九十五,连绿四(n1028 一至 n1031 四),作废链二十一。
+- 审计线 17 笔冻结范围独立复核 PASS:git rev-list --count 325b7485..abbc41fe=17,--reverse 顺序逐笔与审计线序列全等;身份件 batch-20261214-1717-seventeen-identities.json 29354B/743 行/sha256 5d6affc23d8477a05fdf2506334cbd124de7638679575aad65753e73e3233c09 三面全中。候选一分口径确认:948s=run 起止/942s=job 起止(49240986130/151487170932),非矛盾。候选二口径确认:EXP42 exactly-one 未消耗,DRAFT/UNBOUND/dra=false/authorization=null 与设备线纪律一致,候选不冒称设备已执行;boot.py 不读 run_plan/G0 与 driver 注册表仅 EXP40/EXP41 属审计发现,终裁归审计线。范围时效:abbc41fe 后又五笔(d55743e2/925703f6/e2707597/5e07001a/9f7a5035),下一批候选须重算。
