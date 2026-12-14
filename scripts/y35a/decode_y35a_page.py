@@ -300,8 +300,11 @@ def adjudicate_exp40(raw: bytes) -> tuple[str, list[str], list[str]]:
         fails.append("M0-5: 0xC7==0 而 0xC8 非零:配对自洽失败")
     if done > sub + 1:
         fails.append(f"M0-6: done={done} > sub+1={sub + 1}:S5 反单调锁(±1 带宽外)")
-    if cc in (1, 2) and cb != 6:
-        fails.append(f"M0-7: 0xCC={cc} 而 0xCB={cb}!=6:阶梯一致性矛盾")
+    # M0-7 勘正(2026-12-15,RULING-M0-7-ERRATUM):冻结文 :49 原文是
+    # 「0xCC∈{1,2} 而 0xCB<6」;cb!=6 系转录偏离,把 probe-v2 ronly
+    # 合法终态(CC=1 存于 ronly 判断前,hfs_free 后 CB=7)误判死。
+    if cc in (1, 2) and cb < 6:
+        fails.append(f"M0-7: 0xCC={cc} 而 0xCB={cb}<6:阶梯一致性矛盾")
     if cc == 3 and cb not in (6, 7):
         fails.append(f"M0-7: 0xCC==3 而 0xCB={cb}∉{{6,7}}:阶梯矛盾(窄窗 CB==6 容许)")
 
@@ -415,8 +418,8 @@ def adjudicate_exp40(raw: bytes) -> tuple[str, list[str], list[str]]:
 
     # ---- compare-plan §2 row 4 ----
     if cc == 1:
-        out.append("§2 行4: root 只读挂载,flush 未执行;查挂载 flags 来源,单变量核对 ramdisk 读写属性")
-        out.append("M2 交叉注记: root 初次 mount 预期 ronly==0,CC==1 说明 ronly 非 0,路径假设须复核(M6 复核路由,非 rc3)")
+        out.append("§2 行4: root 只读挂载,flush 未执行;ramdisk 读写属性单变量方向已撤销(RULING-M0-7-ERRATUM)")
+        out.append("M2 交叉注记(勘正 2026-12-15): 4903 vfs_rootmountalloc_internal 初挂 root 即置 MNT_RDONLY(vfs_subr.c :1022),CC==1 是预期行为;冻结表 :70「预期 ronly==0」条款错,勘误以 RULING-M0-7-ERRATUM.md 为据,冻结原文不回改;CB==7 且 CC==1 为 ronly 合法终态")
         return "M2-RONLY-SKIP-FLUSH", fails, out
 
     # ---- M4 busy loop (H2) ----

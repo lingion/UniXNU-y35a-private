@@ -292,7 +292,10 @@ class P3Gap3CrossFileFieldLocks(unittest.TestCase):
                     f"{name} 实际失败 reason 集 {sorted(fired)} 与判据转录 "
                     f"{sorted(want_ids)} 不符:漏报或多报失败原因都不得放行")
             checked += 1
-        self.assertEqual(checked, 18, "rc3 页数必须恰 18(67.91 rc 分布)")
+        self.assertEqual(checked, 17,
+                         "rc3 页数必须恰 17(M0-7 勘正 2026-12-15:page50 "
+                         "CB=7/CC=1 系 ronly 合法终态改判 rc0,67.91 分布 "
+                         "18->17,RULING-M0-7-ERRATUM)")
 
     def test_landed_bins_lock_undeclared_slots_against_frozen_baseline(self):
         # 全槽锁:声明槽=payload 值,未声明槽=冻结基线值。

@@ -54,7 +54,7 @@
     "three_sites_same_batch": "decoder EXP30B_KERNEL_PREFIX constant / PAGE_CONTRACTS key via same constant / run plan mapping table"
   },
   "decoder": "scripts/y35a/decode_y35a_page.py",
-  "decoder_sha256": "b5d6dfaa4e7b41a431f35fa7882182a33de8768ec229fba8f2df7720fe4d20f6",
+  "decoder_sha256": "f0155f3ab165b5f9eee639b62115105f4fb3946eb709992cdc3539688611fc96",
   "decoder_flag_discipline": "device decode command carries --expect-kernel-prefix 9d63edf8680cdc46 and never --reserved-slots; omitting the flag is the only default entry (30b page-generation reserved set (0xC0,) applies via prefix mapping); empty/whitespace/malformed lists are refused rc1 at argument layer (N4 fail-closed, rev6.10 empty-string override semantics voided)",
   "probe_pages": {
     "main_matrix_dir": "tests/fixtures/exp30b-probe-pages",
@@ -194,6 +194,14 @@
       "decoder_sha256_new": "b5d6dfaa4e7b41a431f35fa7882182a33de8768ec229fba8f2df7720fe4d20f6",
       "probe_gate_test_sha256_new": "4698fe8875dd7e7cdea7ac6b1ac4f10c6f8af0b84686144abad431986af59053",
       "reason": "exp42 sixth-key m42 re-dispatch erratum: EXP42_KERNEL_PREFIX f32de9dbc3a9f201 -> 7566d8da7f2f9c03 single-point constant (measured native run 49185493956, head 9de27909, manifest sha256 892f22cf1cde3be23acbc37c058b1e83853d140ee336ce724d9342e4926077d0 pinned by native-build-plan, kernel sha 7566d8da7f2f9c0321cc9f48bc2ab801a9871d2f709b3e45c8a67b0edd427cf7, candidate zip mach == kernel bytes byte-equal); the pre-rebind 49174127143 prefix is retired and forbidden (two kernels differ only in build metadata: LC_UUID + version timestamp in __TEXT, debug-map offsets in __LINKEDIT; __TEXT_EXEC and all data segments byte-equal, slot-set inheritance unchanged); paired-pen rebackfill, HEAD anchor = batch-base 67124b51 (rebase may rewrite, sha pins are authoritative)"
+    },
+    {
+      "at": "2026-12-15T03:20+08:00",
+      "head": "e7e86b91970a0ebbb215dea2893343d69cb562d9",
+      "decoder_sha256_old": "b5d6dfaa4e7b41a431f35fa7882182a33de8768ec229fba8f2df7720fe4d20f6",
+      "decoder_sha256_new": "f0155f3ab165b5f9eee639b62115105f4fb3946eb709992cdc3539688611fc96",
+      "probe_gate_test_sha256_new": "4698fe8875dd7e7cdea7ac6b1ac4f10c6f8af0b84686144abad431986af59053",
+      "reason": "M0-7 ladder-lock transcription erratum (verifier three-question ruling 2026-12-15T02:22 CST, RULING-M0-7-ERRATUM.md in EV40 criteria/): frozen m0-m6-criteria.md :49 reads \"CC in {1,2} and CB<6\"; decoder line 303 had transcribed cb != 6, misjudging the probe-v2 ronly legal terminal state (CC=1 stored before the ronly branch, CB=7 after hfs_free). Decoder condition aligned to cb < 6 with RED/GREEN boundary contract (CB=5 red / CB=6 green / CB=7 green, in-memory patch, no new bins); generator m0_m6_failures and hygiene E1-E3 corrected in the same pen; page50 expectation rc3->rc0 branch M2-RONLY-SKIP-FLUSH, payload zero-change, matrix stays 57 pages, rc3 distribution 18->17, convention 32/12->33/11. Frozen criteria text untouched; criteria :70 root-first-mount ronly==0 expectation clause ruled wrong by 4903.270.47 source review (vfs_subr.c :1022 MNT_RDONLY|MNT_ROOTFS in vfs_rootmountalloc_internal), ramdisk single-variable direction withdrawn. Paired-pen rebackfill, HEAD anchor = batch-base e7e86b91 (rebase may rewrite, sha pins are authoritative)"
     }
   ]
 }

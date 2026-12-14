@@ -251,9 +251,13 @@ page("48-neg-cc2-cb5", base40(ov(H1, {0xCB: 5})), 3, "-",
      "M0-7:CC=2 而 CB=5<6,阶梯一致性矛盾")
 page("49-neg-cc3-cb5", base40(ov(POST, {0xCB: 5})), 3, "-",
      "M0-7:CC=3 而 CB=5∉{6,7},阶梯矛盾(窄窗仅容 CB=6)")
+# M0-7 勘正(2026-12-15,RULING-M0-7-ERRATUM):payload 零改动(bin sha
+# 不变),期望由误判 rc3 勘正为 rc0——CC=1 存于 ronly 判断前,hfs_free
+# 后 CB=7,CB=7 且 CC=1 是 probe-v2 ronly 合法终态;历史页名保留。
 page("50-neg-cc1-cb7", base40({0xC5: 4, 0xC6: 0x120, 0xC7: 0, 0xC8: 0,
-                               0xCA: 0, 0xCB: 7, 0xCC: 1, 0xCD: 0}), 3, "-",
-     "M0-7/M6:CC=1 而 CB=7,成功尾在 CB=7 之前,回退矛盾")
+                               0xCA: 0, 0xCB: 7, 0xCC: 1, 0xCD: 0}), 0,
+     "M2-RONLY-SKIP-FLUSH",
+     "勘正 2026-12-15:CB=7 且 CC=1 为 ronly 合法终态(冻结文 :49 是 CB<6 非 CB!=6),rc0 §2 行4")
 page("51-neg-panic", base40(H1), 3, "-",
      "M0-2:panic 页,仪器现场不可判读(render 注入 panic 文本)")
 
@@ -328,7 +332,8 @@ def m0_m6_failures(p):
         f.append("M0-5 pair0")
     if done > sub + 1:
         f.append("M0-6 antimonotone")
-    if cc in (1, 2) and cb != 6:
+    # M0-7 勘正(2026-12-15):冻结文 :49 是 CB<6,与解码器同笔对齐。
+    if cc in (1, 2) and cb < 6:
         f.append("M0-7 ladder12")
     if cc == 3 and cb not in (6, 7):
         f.append("M0-7 ladder3")
@@ -421,14 +426,22 @@ def hygiene_violations(p):
     c5, c6, c7, c8 = slot(p, 0xC5), slot(p, 0xC6), slot(p, 0xC7), slot(p, 0xC8)
     cb, cc, cd = slot(p, 0xCB), slot(p, 0xCC), slot(p, 0xCD)
     sub, done = slot(p, 0xCA) & 0xFFFFFFFF, slot(p, 0xCA) >> 32
-    if cc in (1, 2) and cb != 6:
-        v.append("E1: CC in {1,2} requires CB==6")
+    # E1/E2/E3 勘正(2026-12-15,RULING-M0-7-ERRATUM):probe-v2 实物
+    # CC=1 存于 ronly 判断前(:440),hfs_free 后 CB=7(:447),ronly 路径
+    # 合法终态 CB=7 且 CC=1;CC=2 仍要求 CB==6(flush 中 CB 未到 7)。
+    # C6∈{5,6,7,8} 皆在 mountfs 返回后写入,ronly 时 CC 停 1,故容
+    # CC∈{1,3}。冻结 M6 :319(c criteria :101)对 CC=1 尾段仍判矛盾,
+    # 系冻结文 ronly 盲区,登记 errata 开放项交 58622,本批不改。
+    if cc == 1 and cb not in (6, 7):
+        v.append("E1: CC==1 requires CB in {6,7} (ronly terminal)")
+    if cc == 2 and cb != 6:
+        v.append("E1: CC==2 requires CB==6")
     if cc == 3 and cb not in (6, 7):
         v.append("E1: CC==3 requires CB in {6,7}")
-    if c6 == 8 and not (cb == 7 and cc == 3):
-        v.append("E2: C6==8 requires CB==7 and CC==3")
-    if c6 in (5, 6, 7) and not (cc == 3 and cb == 7):
-        v.append("E3: C6 in {5,6,7} requires CC==3 and CB==7")
+    if c6 == 8 and not (cb == 7 and cc in (1, 3)):
+        v.append("E2: C6==8 requires CB==7 and CC in {1,3}")
+    if c6 in (5, 6, 7) and not (cc in (1, 3) and cb == 7):
+        v.append("E3: C6 in {5,6,7} requires CC in {1,3} and CB==7")
     if cd == 1 and c6 != 6:
         v.append("E4: CD==1 requires C6==6 (pre-call store)")
     if cd >= 2 and (cd & 0xFF) == 2 and c6 not in (7, 8):

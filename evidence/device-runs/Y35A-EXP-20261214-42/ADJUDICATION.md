@@ -67,3 +67,30 @@ exp41 adjudication 段同时输出「SR 行8: 注册全过,exp40 症状未复现
 - 未解子项如实携带:allocated 静态基座源级初始化语句未定位(EV41
   ADJUDICATION 第五节原文,58622 已同意不阻塞);exp42 panic pc/lr
   符号化未做(须 CI);ronly 路径成因未定位。
+
+## 勘正注记(2026-12-15T03:20:00+08:00 追加,历史正文零改写)
+
+58622 三问裁决(2026-12-15 02:22 CST 收讫,主线三层证据独立 fresh 实读
+全 CONFIRMED)回收上文待裁三问,勘误依据=EV40 criteria/
+RULING-M0-7-ERRATUM.md(sha256 89d9e44ad0716704471df540d9288c3a4ad872892b8e459b6e8512047615dd78):
+
+1. M0-7 一条系解码器转录缺陷误判,非仪器矛盾:冻结文 m0-m6-criteria.md
+   :49 原文是「0xCC∈{1,2} 而 0xCB<6」(小于 6),修前解码器 :303 转录为
+   cb != 6;probe-v2 补丁 CC=1(:440)存于 ronly 判断前,hfs_free 后
+   CB=7(:447),CB==7 且 CC==1 正是 ronly 路径合法终态。修码批同笔落库
+   (cb<6 对齐+红绿边界契约 CB=5 红/6 绿/7 绿)。第一节机器判读系修前
+   解码器输出,照录不改写;exp42-decode.txt 历史输出不可变。
+2. 上文第二节第 5 条 ramdisk 读写属性单变量核对方向撤销:4903.270.47
+   源级复核(vfs_subr.c :1022 vfs_rootmountalloc_internal 初挂 root 即置
+   MNT_RDONLY|MNT_ROOTFS)实锤 CC==1 是预期行为,冻结表 :70「root 初次
+   mount 预期 ronly==0」条款本身错。
+3. M0-2 panic 拦仍真:exp42 主题=注册修复实证生效+mountroot 成功后真实
+   Kernel data abort(pc=0xfffffff00751d188 far=0x40),RESULT.md 事实层
+   不改写;exp42 整体不以 INCONCLUSIVE-INSTRUMENT 定性。
+4. irq:19.2MHz 口径自洽,35817.6Hz 实测真,裁非阻断行为面观察项,
+   exp43 带上界计数槽复核,禁据此单变量归因 panic。
+5. exp43 方向:主轴=panic 归因(CI 侧 kernel UUID
+   1995981C-056A-3B6E-A366-34D4AA848BD6 离线符号化 pc/lr,far=0x40 解引用
+   函数与字段定位;挂点窗=mountroot 成功后 launchd 前含 root remount 链,
+   按 M1-GAP 法加两点游标);副轴=ronly 语义复核。恰一次禁重试维持,
+   exp43 走全 G 门。

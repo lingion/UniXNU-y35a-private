@@ -41,7 +41,7 @@ page	exp_rc	primary_token	aux_or_note	prefix_state
 47-neg-done-gt-sub-plus-one	3	-	M0-6:done=8>sub+1=7,±1 带宽外反单调锁	final
 48-neg-cc2-cb5	3	-	M0-7:CC=2 而 CB=5<6,阶梯一致性矛盾	final
 49-neg-cc3-cb5	3	-	M0-7:CC=3 而 CB=5∉{6,7},阶梯矛盾(窄窗仅容 CB=6)	final
-50-neg-cc1-cb7	3	-	M0-7/M6:CC=1 而 CB=7,成功尾在 CB=7 之前,回退矛盾	final
+50-neg-cc1-cb7	0	M2-RONLY-SKIP-FLUSH	勘正 2026-12-15:CB=7 且 CC=1 为 ronly 合法终态(冻结文 :49 是 CB<6 非 CB!=6),rc0 §2 行4	final
 51-neg-panic	3	-	M0-2:panic 页,仪器现场不可判读(render 注入 panic 文本)	final
 52-neg-c6-8-no67	3	-	M6:C6=8 而 0x67=0,成功返回与里程碑矛盾	final
 53-neg-68-no-cursors	3	-	M6:0x68 非零而 C5/C6 全零,错误码无来源	final

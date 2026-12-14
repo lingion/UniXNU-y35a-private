@@ -41,7 +41,7 @@ page	rc	branch	prefix_state	sha256	size	page_prefix	note
 47-neg-done-gt-sub-plus-one	3	-	final	5cf0b349753fde40c51378858a58dbb7e87d845e096893f88b7b2b1c39ee7438	69632	6e4dc340cd2e8f48	M0-6:done=8>sub+1=7,±1 带宽外反单调锁
 48-neg-cc2-cb5	3	-	final	8bc956bf4c4cbc8c642113b72d0a8fe2e040c637d3f1d4f7bef03cc182355c9f	69632	6e4dc340cd2e8f48	M0-7:CC=2 而 CB=5<6,阶梯一致性矛盾
 49-neg-cc3-cb5	3	-	final	2724359e3dc71c62728dca1e37837ca02dfafb1b2574b32cb5091c6172eb9676	69632	6e4dc340cd2e8f48	M0-7:CC=3 而 CB=5∉{6,7},阶梯矛盾(窄窗仅容 CB=6)
-50-neg-cc1-cb7	3	-	final	ff3cfc55852dcde5fa6ae1a034fa98307c81ca8e4c80b6edb8f45273ae026d2b	69632	6e4dc340cd2e8f48	M0-7/M6:CC=1 而 CB=7,成功尾在 CB=7 之前,回退矛盾
+50-neg-cc1-cb7	0	M2-RONLY-SKIP-FLUSH	final	ff3cfc55852dcde5fa6ae1a034fa98307c81ca8e4c80b6edb8f45273ae026d2b	69632	6e4dc340cd2e8f48	勘正 2026-12-15:CB=7 且 CC=1 为 ronly 合法终态(冻结文 :49 是 CB<6 非 CB!=6),rc0 §2 行4
 51-neg-panic	3	-	final	b5fde0b4e3cf136c25cbcbd3e8056290bffb8ac261cb65a823efcf1e84f87798	69632	6e4dc340cd2e8f48	M0-2:panic 页,仪器现场不可判读(render 注入 panic 文本)
 52-neg-c6-8-no67	3	-	final	b0fc653333b2263c4aa312d2fb28f0a9b2a62c86f1fed84e83fbaebe54b26935	69632	6e4dc340cd2e8f48	M6:C6=8 而 0x67=0,成功返回与里程碑矛盾
 53-neg-68-no-cursors	3	-	final	999abd308a3890dabb4d1a0fa3e87768499eff5abd6f4b4e389bfca41aa09007	69632	6e4dc340cd2e8f48	M6:0x68 非零而 C5/C6 全零,错误码无来源

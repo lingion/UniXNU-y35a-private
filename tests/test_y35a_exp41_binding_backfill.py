@@ -506,7 +506,13 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "e4b0f66f1c9a5da2df9c9c9cf69032f1fa62ed2b5ee4acb85212094c7cb40d1d")
 BINDING_SHA256_PIN = (
-    "560c4ea322378bfee031cb56c6d825f1820d09b464a71bc92dc0d697315d80b7")
+    "aa32b3da068989b07e69417631c74374c099ab397e04b677ebbb9f34e0245652")
+# 2026-12-15 03:20 CST 成对笔再补钉(M0-7 勘正批连锁,RULING-M0-7-ERRATUM):
+# decoder_sha256 b5d6dfaa->f0155f3a+decoder_note 追加勘正段+hist 第四条
+# 改变 binding 字节,BINDING_SHA256_PIN 同笔重钉为实测值 aa32b3da…;
+# 旧值 560c4ea3… 系 linked-gate 批时点真值;RUN_PLAN_SHA256_PIN 与
+# PROBE_GATE_FILE_SHA256_PIN 不动(exp41_gates 本批零改动,exp41 判读经
+# adjudicate_exp41 复用 exp40 自动传导)。
 # 2026-12-14 12:55 CST 成对笔再补钉(exp42 linked-gate 落库批连锁):
 # probe_gate count 64->66+notes.count_pair 登记改写改变 binding 字节,
 # BINDING_SHA256_PIN 同笔重钉为实测值 232e60c5…;旧值 05227795… 系

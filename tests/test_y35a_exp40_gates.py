@@ -435,16 +435,37 @@ class M0InstrumentLocks(unittest.TestCase):
         self.assertIn("M0-2", log)
 
     def test_ladder_consistency_locks(self):
+        # M0-7 勘正(2026-12-15,58622 裁决+criteria/RULING-M0-7-ERRATUM.md):
+        # 冻结文 :49 是「0xCC∈{1,2} 而 0xCB<6」,cb!=6 系解码器转录偏离;
+        # CB=7 且 CC=1 是 probe-v2 ronly 合法终态(CC=1 存于 ronly 判断前,
+        # hfs_free 后 CB=7),page50 由误判负页勘正为 rc0 正例。
         for name, needle in (("48-neg-cc2-cb5", "M0-7"),
-                             ("49-neg-cc3-cb5", "M0-7"),
-                             ("50-neg-cc1-cb7", "M0-7")):
+                             ("49-neg-cc3-cb5", "M0-7")):
             with self.subTest(page=name):
                 rc, log = evaluate_cli(PAGES / f"{name}.bin")
                 self.assertEqual(rc, 3)
                 self.assertIn(needle, log)
+        # ronly 合法终态正例:CC=1 CB=7(page50 勘正后语义)
+        rc, log = evaluate_cli(PAGES / "50-neg-cc1-cb7.bin")
+        self.assertEqual((rc, last_status(log)), (0, "M2-RONLY-SKIP-FLUSH"))
         # 窄窗正例:CC=3 CB=6 容许
         rc, log = evaluate_cli(PAGES / "30-narrow-window-cc3-cb6.bin")
         self.assertEqual((rc, last_status(log)), (0, "POST-FLUSH-HANG"))
+
+    def test_m07_ladder12_boundary_cb6_cb7_cb5(self):
+        """cb<6 边界三点红绿(内存补丁,不加新 bin):CC=1 时 CB=5 仍红
+        (真仪器矛盾),CB=6 绿(原正例形态),CB=7 绿(ronly 终态)。
+        修前解码器对 CB=7 误判红——本用例即 58622 裁决要求的契约红绿。"""
+        base = raw_of("50-neg-cc1-cb7")
+        for cb, want_rc in ((5, 3), (6, 0), (7, 0)):
+            with self.subTest(cb=cb):
+                rc, log = evaluate_bytes_cli(patch(base, {0xCB: cb}))
+                self.assertEqual(rc, want_rc, log[-400:])
+                if want_rc == 0:
+                    self.assertEqual(last_status(log),
+                                     "M2-RONLY-SKIP-FLUSH")
+                else:
+                    self.assertIn("M0-7", log)
 
     def test_c8_va_sanity_is_annotation_only(self):
         rc, log = evaluate_cli(PAGES / "31-c8-va-sanity-out.bin")

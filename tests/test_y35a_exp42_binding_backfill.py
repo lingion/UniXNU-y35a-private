@@ -527,7 +527,15 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "0d0b41a6717d5abc6f6136993dd6f79d10d4311e378df2ad74df34bd715b49f8")
 BINDING_SHA256_PIN = (
-    "8f87a7c254369de30de752702ff6ea159092933fd1060c2141d2b93b2f9d60c8")
+    "f78be1dcc1fb44a16ec0dc42a13e8c3514c89df673b7268dd86c25baa38d3b4d")
+# 2026-12-15 03:20 CST M0-7 勘正批(58622 三问裁决回收,RULING-M0-7-ERRATUM):
+# decoder_sha256 b5d6dfaa->f0155f3a+decoder_note 追加勘正段+notes.pending
+# 追加裁决回收句改变 binding 字节,BINDING_SHA256_PIN 同笔重钉为实测值
+# f78be1dc…;旧值 8f87a7c2… 系 RUN 收口批时点真值;M0-7 系解码器转录缺陷
+# 误判(cb!=6 偏离冻结文 :49 cb<6,CB=7/CC=1 为 ronly 合法终态),M0-2 panic
+# 拦仍真;ADJUDICATION.md 追加勘正注记节(历史正文零改写)+EV42 SUMS 两行
+# 重钉(34 行保持);RUN_PLAN_SHA256_PIN/控制段三钉/PROBE_GATE_FILE_SHA256_PIN
+# 全部不动(rp 与 exp41_gates 本批零改动)。基线尖 e7e86b91970a0ebbb215dea2893343d69cb562d9。
 # 2026-12-15 02:25 CST RUN 收口批(照 exp41 b56e4b5 先例):恰一次 boot OKAY wall=2026-12-14T18:08:26Z,
 # capture 取页 9a7ce7a3c68a360f,decode rc=3 机器判读 INCONCLUSIVE-INSTRUMENT(M0-2+M0-7),
 # 主线事实判读=注册面全过+mountroot 成功+其后真实 data abort,裁决归核验方

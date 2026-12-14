@@ -29,8 +29,8 @@
   "decode_command_template": "python3 -I scripts/y35a/decode_y35a_page.py <exp31页> <exp40页> --expect-kernel-prefix 6e4dc340cd2e8f48",
   "decoder": "scripts/y35a/decode_y35a_page.py",
   "decoder_flag_discipline": "解码命令带 --expect-kernel-prefix <exp40 binding 回填值>,禁带 --reserved-slots;缺省不传旗标是唯一默认入口(exp40 页代保留集 (0xC0,) 经页代映射自动生效);空串/空白/畸形列表参数层 rc1 拒(N4 fail-closed 继承)",
-  "decoder_note": "G4 落库重钉(2026-12-12):EXP40_KERNEL_PREFIX=6e4dc340cd2e8f48 单点常量,PAGE_CONTRACTS 恰四键(exp40 键经同一常量),哨兵解析臂已退役,24 仪器槽+保留集 (0xC0,),adjudicate_exp40 M0→M6 冻结序;18 分支 token 已评审定稿(expected.tsv+probe-matrix.json 为机读真源)",
-  "decoder_sha256": "b5d6dfaa4e7b41a431f35fa7882182a33de8768ec229fba8f2df7720fe4d20f6",
+  "decoder_note": "G4 落库重钉(2026-12-12):EXP40_KERNEL_PREFIX=6e4dc340cd2e8f48 单点常量,PAGE_CONTRACTS 恰四键(exp40 键经同一常量),哨兵解析臂已退役,24 仪器槽+保留集 (0xC0,),adjudicate_exp40 M0→M6 冻结序;18 分支 token 已评审定稿(expected.tsv+probe-matrix.json 为机读真源);M0-7 勘正 2026-12-15(RULING-M0-7-ERRATUM):cb!=6 系转录偏离,已对齐冻结文 :49 cb<6;page50 CB=7/CC=1 系 probe-v2 ronly 合法终态改判 rc0(57 页不变,rc3 分布 18->17,33 正/11 负);冻结表 :70 root 初挂预期 ronly==0 条款经 4903.270.47 源级复核判错(vfs_subr.c :1022),ramdisk 单变量方向撤销",
+  "decoder_sha256": "f0155f3ab165b5f9eee639b62115105f4fb3946eb709992cdc3539688611fc96",
   "design_doc": null,
   "design_doc_sha256": null,
   "device_run_allowed": false,
@@ -168,21 +168,21 @@
   "probe_gate": {
     "groups": 10,
     "test": "tests/test_y35a_exp40_gates.py",
-    "test_sha256": "34940dcffac072b6b492b223f7f59a2c5736ef1537ac54b111bffb60af8b32ab",
+    "test_sha256": "a5e411e25c70f10f95c9c448252c57ba41578f2cf8cab750a4341c69f14b2ef8",
     "test_status": "landed G4 2026-12-12: 39 passed + 107 subtests(含 57 页 git 跟踪回归锁,validation 48991452054 根因修复批追加),PrefixGate 随真前缀转绿",
     "validation_pytest_manifest_files": 67,
     "wiring_commit": "ed87aad"
   },
   "probe_pages": {
-    "expected_tsv_sha256": "7edafabaf0987608360737599a3fc1898c052619796b03175655d04d95e0005b",
-    "generator_sha256": "23927f47dda7300b979d575c9b4942219d16577cb9dec709886eb73fd10fb7c5",
+    "expected_tsv_sha256": "6e0a31f2eb0c5ea89f564cb361cf52b956b945de9b58fba2b79e6de9de185a4b",
+    "generator_sha256": "d2c11b767cc66abb27531f41a9cf9b9514e73d9b73a16dfd8b143afcd0f30928",
     "impossible_registered": [
       "27-m5-tail-pass"
     ],
     "main_matrix_dir": "tests/fixtures/exp40-probe-pages",
     "main_matrix_pages": 57,
     "main_matrix_sha256sums_file_sha256": "2841b41cfa6bef2c59abd74f5cec19b34a01fe1643ff97374b096736742f2f32",
-    "page_count_convention": "57 页单阵(32 正例/边界+12 M0 负例+6 M6 负例+7 结构/金丝雀/旧代),无附集;prefix_state 全 final",
+    "page_count_convention": "57 页单阵(33 正例/边界+11 M0 负例+6 M6 负例+7 结构/金丝雀/旧代),无附集;prefix_state 全 final",
     "prefix": "6e4dc340cd2e8f48"
   },
   "probe_pages_status": "landed G4 2026-12-12: gen --prefix 6e4dc340cd2e8f48 重出 57 页,--check predicate failures 0,SHA256SUMS 57/57 OK,expected.tsv 全 final 零 pending",
@@ -230,6 +230,14 @@
       "decoder_sha256_new": "b5d6dfaa4e7b41a431f35fa7882182a33de8768ec229fba8f2df7720fe4d20f6",
       "probe_gate_test_sha256_new": "34940dcffac072b6b492b223f7f59a2c5736ef1537ac54b111bffb60af8b32ab",
       "reason": "exp42 sixth-key m42 re-dispatch erratum: EXP42_KERNEL_PREFIX f32de9dbc3a9f201 -> 7566d8da7f2f9c03 single-point constant (measured native run 49185493956, head 9de27909, manifest sha256 892f22cf1cde3be23acbc37c058b1e83853d140ee336ce724d9342e4926077d0 pinned by native-build-plan, kernel sha 7566d8da7f2f9c0321cc9f48bc2ab801a9871d2f709b3e45c8a67b0edd427cf7, candidate zip mach == kernel bytes byte-equal); the pre-rebind 49174127143 prefix is retired and forbidden (two kernels differ only in build metadata: LC_UUID + version timestamp in __TEXT, debug-map offsets in __LINKEDIT; __TEXT_EXEC and all data segments byte-equal, slot-set inheritance unchanged); paired-pen rebackfill, HEAD anchor = batch-base 67124b51 (rebase may rewrite, sha pins are authoritative)"
+    },
+    {
+      "at": "2026-12-15T03:20+08:00",
+      "head": "e7e86b91970a0ebbb215dea2893343d69cb562d9",
+      "decoder_sha256_old": "b5d6dfaa4e7b41a431f35fa7882182a33de8768ec229fba8f2df7720fe4d20f6",
+      "decoder_sha256_new": "f0155f3ab165b5f9eee639b62115105f4fb3946eb709992cdc3539688611fc96",
+      "probe_gate_test_sha256_new": "a5e411e25c70f10f95c9c448252c57ba41578f2cf8cab750a4341c69f14b2ef8",
+      "reason": "M0-7 ladder-lock transcription erratum (verifier three-question ruling 2026-12-15T02:22 CST, RULING-M0-7-ERRATUM.md in EV40 criteria/): frozen m0-m6-criteria.md :49 reads \"CC in {1,2} and CB<6\"; decoder line 303 had transcribed cb != 6, misjudging the probe-v2 ronly legal terminal state (CC=1 stored before the ronly branch, CB=7 after hfs_free). Decoder condition aligned to cb < 6 with RED/GREEN boundary contract (CB=5 red / CB=6 green / CB=7 green, in-memory patch, no new bins); generator m0_m6_failures and hygiene E1-E3 corrected in the same pen; page50 expectation rc3->rc0 branch M2-RONLY-SKIP-FLUSH, payload zero-change, matrix stays 57 pages, rc3 distribution 18->17, convention 32/12->33/11. Frozen criteria text untouched; criteria :70 root-first-mount ronly==0 expectation clause ruled wrong by 4903.270.47 source review (vfs_subr.c :1022 MNT_RDONLY|MNT_ROOTFS in vfs_rootmountalloc_internal), ramdisk single-variable direction withdrawn. Paired-pen rebackfill, HEAD anchor = batch-base e7e86b91 (rebase may rewrite, sha pins are authoritative)"
     }
   ]
 }
