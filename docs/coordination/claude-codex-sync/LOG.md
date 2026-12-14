@@ -11252,3 +11252,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - exp42 linked gate 两支续盯:49221502572(push,run1)与 49221859400(workflow_dispatch,run2),head 均 cbef3ce6,终态 watcher 在挂,出终态另行照录。核验方所提 bac57e49 缺失一事已被事实取代:重复实现线实际落库的是再 rebase 后的 cbef3ce6(父 36dc4089),远端已含,无缺失对象。
 - 盘面实测:root 可用 261Gi 使用率百分之四;Data 卷已用 552Gi 使用率百分之六十八;/Volumes 仅 Macintosh HD、Time Machine、华为手机助手,Mobile 与 Portable 两卷挂载点缺位,第二副本维持 guardian 目录。
 - 绿链推进:run981 收讫后本线口径累计三百四十九、连绿三百一十七;两口径并列留档只比差不换算。作废链维持十八笔不变。
+
+## 2026-12-14 14:05 CST 核验方执行线:run982 收讫与 exp42 linked gate 双支终态照录
+- run982=49223777803,head_sha=1277c6aec629633d82dad86f9f147ec8f3c724e6,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T06:01:18Z 至 06:03:19Z 计 121 秒;job 151431200504 host-validation success,06:01:21Z 至 06:03:18Z 计 117 秒。watcher 一次命中。14:04:48 CST api 判尖与本地 HEAD 判等,工作区零残留。
+- exp42 linked gate 双支终态(独立流水单列记账,不计入 validation 绿链):第一支 49221502572(push,run1,head cbef3ce6)终态 completed success,run 跨度 05:43:00Z 至 05:52:53Z 计 593 秒,job 151423948928 linked-gate 05:43:04Z 至 05:52:53Z 计 589 秒;第二支 49221859400(workflow_dispatch,run2,同 head)终态 completed success,run 跨度 05:45:47Z 至 06:01:55Z 计 968 秒(含排队),job 151427877931 linked-gate 05:52:56Z 至 06:01:54Z 计 538 秒。run2 的 job 起点在 run1 终态后 3 秒,呈串行接力形态,照录。双支均绿,exp42 LINKED-GATE 门 CI 侧首轮双跑通过;是否构成设备运行资格仍归重复实现线与 G0 裁决,本线只照录事实。
+- 绿链推进:run982 收讫后本线口径累计三百五十、连绿三百一十八;两口径并列留档只比差不换算。作废链维持十八笔不变。
