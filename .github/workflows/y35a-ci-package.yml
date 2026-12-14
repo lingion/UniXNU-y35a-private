@@ -29,6 +29,8 @@ on:
       - 'ci/native-source-provenance.r208-exp41-v1.json'
       - 'ci/native-build-manifest.r208-exp42-v1.json'
       - 'ci/native-source-provenance.r208-exp42-v1.json'
+      - 'ci/native-build-manifest.r208-exp43-v1.json'
+      - 'ci/native-source-provenance.r208-exp43-v1.json'
       - 'ci/manifests/r208-tf-emmc-root-fallback-v3-candidate.json'
       - 'ci/y35a-ci-package-manifest.json'
       - 'evidence/y35a-20261102/boot3-20261106/touch-t02-20261109/dtb10-cache/dtb10.dts'
@@ -81,6 +83,8 @@ on:
       - 'patches/xnu/native-y35a-mountroot-path-probe-v2.patch'
       - 'patches/xnu/native-y35a-sysctl-register-probe-v1.patch'
       - 'patches/xnu/native-y35a-sysctl-idempotent-v1.patch'
+      - 'patches/xnu/native-y35a-pthread-shim-null-guard-v1.patch'
+      - 'patches/xnu/native-y35a-launchd-window-probe-v1.patch'
       - 'scripts/ci/verify_apfs_preroot_source.py'
       - 'scripts/y35a/verify_r208_tf_apfs_package_contract.py'
       - 'tests/test_ci_y35a_package.py'
@@ -109,6 +113,7 @@ on:
       - 'tests/test_y35a_exp40_variant_contract.py'
       - 'tests/test_y35a_exp41_variant_contract.py'
       - 'tests/test_y35a_exp42_variant_contract.py'
+      - 'tests/test_y35a_exp43_variant_contract.py'
       - 'tests/test_y35a_exp42_decoder_key.py'
       - 'tests/test_y35a_exp41_c5_illegal_rc3.py'
       - 'tests/test_y35a_exp41_probe_contract.py'
@@ -171,6 +176,8 @@ on:
       - 'ci/native-source-provenance.r208-exp41-v1.json'
       - 'ci/native-build-manifest.r208-exp42-v1.json'
       - 'ci/native-source-provenance.r208-exp42-v1.json'
+      - 'ci/native-build-manifest.r208-exp43-v1.json'
+      - 'ci/native-source-provenance.r208-exp43-v1.json'
       - 'ci/manifests/r208-tf-emmc-root-fallback-v3-candidate.json'
       - 'ci/y35a-ci-package-manifest.json'
       - 'evidence/y35a-20261102/boot3-20261106/touch-t02-20261109/dtb10-cache/dtb10.dts'
@@ -223,6 +230,8 @@ on:
       - 'patches/xnu/native-y35a-mountroot-path-probe-v2.patch'
       - 'patches/xnu/native-y35a-sysctl-register-probe-v1.patch'
       - 'patches/xnu/native-y35a-sysctl-idempotent-v1.patch'
+      - 'patches/xnu/native-y35a-pthread-shim-null-guard-v1.patch'
+      - 'patches/xnu/native-y35a-launchd-window-probe-v1.patch'
       - 'scripts/ci/verify_apfs_preroot_source.py'
       - 'scripts/y35a/verify_r208_tf_apfs_package_contract.py'
       - 'tests/test_ci_y35a_package.py'
@@ -251,6 +260,7 @@ on:
       - 'tests/test_y35a_exp40_variant_contract.py'
       - 'tests/test_y35a_exp41_variant_contract.py'
       - 'tests/test_y35a_exp42_variant_contract.py'
+      - 'tests/test_y35a_exp43_variant_contract.py'
       - 'tests/test_y35a_exp42_decoder_key.py'
       - 'tests/test_y35a_exp41_c5_illegal_rc3.py'
       - 'tests/test_y35a_exp41_probe_contract.py'
@@ -679,6 +689,8 @@ jobs:
               NATIVE_MANIFEST=ci/native-build-manifest.r208-exp41-v1.json ;;
             ci/native-build-manifest.r208-exp42-v1.json)
               NATIVE_MANIFEST=ci/native-build-manifest.r208-exp42-v1.json ;;
+            ci/native-build-manifest.r208-exp43-v1.json)
+              NATIVE_MANIFEST=ci/native-build-manifest.r208-exp43-v1.json ;;
             *)
               echo "unsupported native manifest selection: $REQUESTED_NATIVE_MANIFEST" >&2
               exit 1 ;;

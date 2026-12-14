@@ -238,6 +238,26 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "scripts/ci/build_y35a_ci_package.py",
         "scripts/ci/verify_r208_native_kernel.py",
     ),
+    # exp43 variant contract (order-42 pthread shim NULL guard + order-43
+    # launchd-window probe): reads the landed manifest/provenance pair, the
+    # two frozen patches, the EV43 design, the exp42 baseline page and the
+    # exp42 base manifest plus the same three workflows and package
+    # allowlist. ci/, patches/xnu/ and tests/ entries are explicit in the
+    # package workflow paths; evidence/ is covered by its directory glob.
+    "tests/test_y35a_exp43_variant_contract.py": (
+        "ci/native-build-manifest.r208-exp43-v1.json",
+        "ci/native-source-provenance.r208-exp43-v1.json",
+        "patches/xnu/native-y35a-pthread-shim-null-guard-v1.patch",
+        "patches/xnu/native-y35a-launchd-window-probe-v1.patch",
+        "evidence/device-runs/Y35A-EXP-20261215-43/DESIGN.md",
+        "evidence/device-runs/Y35A-EXP-20261214-42/captures/probe1-page.bin",
+        "ci/native-build-manifest.r208-exp42-v1.json",
+        ".github/workflows/unixnu-validation.yml",
+        ".github/workflows/r208-tf-validation.yml",
+        ".github/workflows/y35a-ci-package.yml",
+        "scripts/ci/build_y35a_ci_package.py",
+        "scripts/ci/verify_r208_native_kernel.py",
+    ),
     # exp42 decoder sixth-key contract: loads the real decoder module
     # via EXP42_DECODER (repo-relative default) and locks the sixth
     # closed key against the exp42 DESIGN pre-registered clause (slot

@@ -1,0 +1,60 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 27c46b5..460f5aa 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1158,6 +1158,28 @@ bsd_init(void)
+ 	bsd_init_kprintf("calling siginit\n");
+ 	siginit(kernproc);
+ 
++	/*
++	 * Y35A exp43 launchd-window probe, cursor A: immediately before the
++	 * bsd_utaskbootstrap call (mountroot already returned; no remount
++	 * call exists in this window -- mountroot_post_hook is never assigned
++	 * on this port and its call site sits after cursor B; remount-rw is
++	 * expected in userspace after launchd). Pure stores, zero behavior
++	 * change.
++	 * 0xD2 = cursor A reached; 0xD4/0xD5 = same-instant snapshots of the
++	 * rtclock witness slots 0x86 (interrupt entry count) and 0x8E (last
++	 * entry mach_absolute_time), for the irq differential-rate check.
++	 * HACK(Y35A-PHASE-A): instrumentation only, retired with the window
++	 * probes once launchd is reached and adjudicated.
++	 */
++	Y35A_BMARK(0xD2);
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++	if (gPanicBase != 0) {
++		volatile uint64_t *y35a_win_a =
++		    (volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL);
++		Y35A_BSTORE(0xD4, y35a_win_a[0x86]);
++		Y35A_BSTORE(0xD5, y35a_win_a[0x8E]);
++	}
++#endif
+ 	bsd_init_kprintf("calling bsd_utaskbootstrap\n");
+ 	bsd_utaskbootstrap();
+ 
+@@ -1286,6 +1308,26 @@ bsd_utaskbootstrap(void)
+ 	 */
+ 	thread = cloneproc(TASK_NULL, COALITION_NULL, kernproc, FALSE, TRUE);
+ 
++	/*
++	 * Y35A exp43 launchd-window probe, cursor B: immediately after
++	 * cloneproc returns, before initproc is looked up. Pure stores, zero
++	 * behavior change. 0xD3 = cursor B reached; 0xD6/0xD7 = same-instant
++	 * snapshots of rtclock slots 0x86/0x8E (differential against the
++	 * cursor-A pair). Invariant: 0xD2 always precedes 0xD3; snapshot
++	 * values at B are always >= their A counterparts (monotonic).
++	 * HACK(Y35A-PHASE-A): instrumentation only, retired with the window
++	 * probes.
++	 */
++	Y35A_BMARK(0xD3);
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++	if (gPanicBase != 0) {
++		volatile uint64_t *y35a_win_b =
++		    (volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL);
++		Y35A_BSTORE(0xD6, y35a_win_b[0x86]);
++		Y35A_BSTORE(0xD7, y35a_win_b[0x8E]);
++	}
++#endif
++
+ 	/* Hold the reference as it will be dropped during shutdown */
+ 	initproc = proc_find(1);
+ #if __PROC_INTERNAL_DEBUG

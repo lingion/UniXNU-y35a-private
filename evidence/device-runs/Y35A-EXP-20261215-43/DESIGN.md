@@ -86,7 +86,13 @@ pth_proc_hashinit 与 pth_proc_hashdelete 各加
 `if (!pthread_functions) { Y35A_TMARK(0xC2/0xC9); return; }`。
 TMARK 宏由 order-21 已在同文件定义,零新 include。
 零锁语义变更、零新全局符号;既有仪器槽字节零触碰。
-patch sha256/字节数在 patch 落地批实测回填,本稿不预填。
+patch sha256/字节数已按落地批落库文件实测回填(2026-12-15 05:25):
+order-42 = 5523bd57f8d5a92b1c597e8dd370f99e4e7d3ef1749d16ae4daa6d93ad7fc4ad
+(1369 B,单 diff hunk 区);order-43 =
+e4c64bfb573327111d300af1d51f97a1dad33d2299fa0f6f0e7859de77fb5334
+(2402 B,2 hunk);两值与离线复演草稿逐字节判等,组合件
+f30163191bcd1de49601d45141261cbdef2226300c45ab8f6de6dc8cc8a112a9
+(3771 B,43 先 42 后串接序)。
 
 观测 patch(新增 order-43,纯 store,零行为变更):
 patches/xnu/native-y35a-launchd-window-probe-v1.patch,
@@ -200,10 +206,28 @@ order-42/43 补丁 sha 为真源;exp40/41 冻结表零触碰,exp43 合同独立�
    A 点时间戳)换算 Hz;同上界条款,超界只登记 SATURATED-IRQ
    观察项。换算分母冻结(58622 裁决第四点(a),BOUND 前预登记):
    0x8E 槽存 mach_absolute_time 刻度非秒,Hz=delta_count*
-   19200000/delta_ticks;分母常数 19200000(19.2 MHz)源级依据=
-   osfmk/arm/rtclock.c「fixed 19.2 MHz architected counter」注释+
-   machine_routines.c :1612-1615 ml_get_timebase()=ml_get_hwclock()+
-   cpu_base_timebase;解码器既有 TIMER_FREQ_HZ=19_200_000
+   19200000/delta_ticks;分母常数 19200000(19.2 MHz)依据链
+   (58622 复验裁决第四点勘正,2026-12-15 05:23-05:24 主线逐点独立
+   实测后照单落地;原稿引「osfmk/arm/rtclock.c『fixed 19.2 MHz
+   architected counter』注释」系溯源错标——该句为
+   native-y35a-exp30-instrumentation-v1.patch :67 补丁新增注释,
+   pristine 494ffe1c 无此文,原引用作废留痕):
+   (a) 器件实测真源:docs/board/y35a-facts.md :16 CNTFRQ_EL0=
+   0x124f800(=19200000,换算判等)+patches/xnu4570/
+   0001-y35a-board.patch :122-123「CNTFRQ_EL0 = 19.2MHz
+   (measured)」(:35 板卡注释同源);
+   (b) 运行时生效链(冻结硬依据):scripts/y35a/make_adt.py :42
+   向 ADT cpu0 节点打包 ('timebase-frequency',
+   struct.pack('<I',19200000))→pristine
+   pexpert/arm/pe_identify_machine.c :127-137 DT
+   timebase-frequency 属性覆盖(:110 默认 24000000 被覆盖)→
+   :139 dec_clock_rate_hz 同值——19200000 是本移植面 ADT 实际
+   注入的内核 timebase,非注释宣称;
+   (c) ml_get_timebase 实现:osfmk/arm64/machine_routines.c
+   :1612-1615 =ml_get_hwclock()+cpu_base_timebase(arm64 目录
+   前缀精确化;osfmk/arm 同名文件仅 1202 行,原稿不带目录系
+   歧义,勘正);
+   (d) 解码器既有 TIMER_FREQ_HZ=19_200_000
    (scripts/y35a/decode_y35a_page.py :25,:436 hz 换算同型先例)。
    本常数随本稿 BOUND 冻结,现场禁改。
    ronly 副轴:0xCC==1+0xCB==7 按勘正后判读表为合法终态。

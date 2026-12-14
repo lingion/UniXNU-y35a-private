@@ -56,6 +56,7 @@ ALLOWED_NATIVE_MANIFESTS = {
     "ci/native-build-manifest.r208-exp40-v1.json",
     "ci/native-build-manifest.r208-exp41-v1.json",
     "ci/native-build-manifest.r208-exp42-v1.json",
+    "ci/native-build-manifest.r208-exp43-v1.json",
 }
 PACKAGE_SOURCE_FILES = (
     ".github/workflows/y35a-ci-package.yml",
@@ -78,6 +79,10 @@ PACKAGE_SOURCE_FILES = (
     "ci/native-source-provenance.r208-exp41-v1.json",
     "ci/native-build-manifest.r208-exp42-v1.json",
     "ci/native-source-provenance.r208-exp42-v1.json",
+    "ci/native-build-manifest.r208-exp43-v1.json",
+    "ci/native-source-provenance.r208-exp43-v1.json",
+    "patches/xnu/native-y35a-pthread-shim-null-guard-v1.patch",
+    "patches/xnu/native-y35a-launchd-window-probe-v1.patch",
     "patches/xnu/native-y35a-sysctl-register-probe-v1.patch",
     "patches/xnu/native-y35a-sysctl-idempotent-v1.patch",
     "patches/xnu/native-y35a-apfs-preroot-provider-v2.patch",

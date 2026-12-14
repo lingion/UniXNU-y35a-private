@@ -1,0 +1,41 @@
+diff --git a/bsd/pthread/pthread_shims.c b/bsd/pthread/pthread_shims.c
+index b8c1af2..55ffa92 100644
+--- a/bsd/pthread/pthread_shims.c
++++ b/bsd/pthread/pthread_shims.c
+@@ -349,12 +349,36 @@ pthread_init(void)
+ void
+ pth_proc_hashinit(proc_t p)
+ {
++	/*
++	 * Y35A Phase A guard, exp43: same NULL-dispatch situation as the
++	 * pthread_init guard above (order-21). forkproc calls this before any
++	 * pthread kext can register, so pthread_functions is NULL and the
++	 * indirect call reads through NULL (exp42 data abort, far=0x40 is the
++	 * pth_proc_hashinit field offset). Skip the call and record the NULL
++	 * branch; boot continues to the next real blocker.
++	 * HACK(Y35A-PTH-GUARD): replace with the real pthread kext registration
++	 * (Phase B); this guard and the order-21 probe retire together.
++	 */
++	if (!pthread_functions) {
++		Y35A_TMARK(0xC2);
++		return;
++	}
+ 	pthread_functions->pth_proc_hashinit(p);
+ }
+ 
+ void
+ pth_proc_hashdelete(proc_t p)
+ {
++	/*
++	 * Y35A Phase A guard, exp43: hashdelete has three call sites (fork
++	 * error rollback and two exit paths); guarding only hashinit would
++	 * move the same NULL crash to the exit path. Same disposition.
++	 * HACK(Y35A-PTH-GUARD): replace with the real pthread kext registration.
++	 */
++	if (!pthread_functions) {
++		Y35A_TMARK(0xC9);
++		return;
++	}
+ 	pthread_functions->pth_proc_hashdelete(p);
+ }
+ 
