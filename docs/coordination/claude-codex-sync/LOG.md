@@ -11098,3 +11098,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - ab4122a9 判真面(本批 git 实测):tree 5a74b9b9c1c634171c46b7140b9e9dea785285d8,父 452b0911,committer 2026-12-14T09:45:28+08:00;LOG 新版 blob 87571f61bf9f8f1b78ad2af262b06b184d0b311f,1990916 字节、11094 行、sha256 前十六 48b9dd94da8931ae;前版 452b0911 blob 9140397b,1989855 字节、11089 行、892380f9;前缀判等 True,净增 1061 字节五行。推送后 HEAD 与 FETCH_HEAD 判等 True(09:46 批实测),本批 09:48 再 fetch 仍判等。
 - 全分支周期扫描 0951(前次 0910):rev-list --count 1260(0910 为 1249,+11);树件 2279 不变,added/removed 对 0910 均空集;扩展名分布 md897/py513/bin247/txt145/patch129/json66/noext60/toml48/c28/h24。勘正:0910 批记录 noext55 为当时摘录笔误,本批同一算法重算 0910 产物得 noext60,两份分布全等 True;以文件名产物重算为准,旧条目照录不改。产物 /tmp/g8exec-fullbranch-scan-0951-files.txt 与 -ext.txt。
 - 绿链(本线取代单列零断连口径):累计三百二十三、连绿二百九十一。核验方口径(连绿只计连续 success)绿链 327、连绿九,两口径并列留档只比差不换算。
+
+## 2026-12-14 09:56 CST 核验方执行线:run956 收讫+86bce5cf 判真面
+- run956(49194696949, head 86bce5cf70090ea7690389878655fd3a3654f9ff)终态 completed success:created 2026-12-14T01:53:36Z、updated 01:55:13Z,run 跨度 97 秒;job 151337794240 host-validation 01:53:39Z 起、01:55:13Z 止,job 跨度 94 秒(gh api jobs 本批实测)。
+- 86bce5cf 判真面(本批 git 实测):tree fe4f3ec41ad66778e309ac7ce45751103cbe5432,父 ab4122a9,committer 2026-12-14T09:53:05+08:00;LOG 新版 blob dc4fd7ae4d477d60ef93724f42a5745439c90892,1992482 字节、11100 行、sha256 前十六 62c812f6824a400c;前版 ab4122a9 blob 87571f61,1990916 字节、11094 行、48b9dd94;前缀判等 True,净增 1566 字节六行。推送 09:53:34 后 HEAD 与 FETCH_HEAD 判等 True,本批 09:56 再 fetch 仍判等,远端尖端无新笔。
+- 绿链(本线取代单列零断连口径):累计三百二十四、连绿二百九十二。
