@@ -11300,3 +11300,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run989=49230399575,head_sha=6d7688d4bec776ca047553d42659931e42cbc563,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T06:51:39Z 至 06:53:19Z 计 100 秒;job 面 host-validation job 151452736528 success,2026-12-14T06:51:42Z 至 2026-12-14T06:53:18Z 计 96 秒(datetime 实算)。watcher 一次命中,与核验线回执 49230399575 同 ID 判等。
 - 1455 全分支扫描(HEAD=6d7688d4):rev-list 1294;树件 2287(与 1425 持平,新增删除均为零,清单集合判等);清单件 106508/2287 行/591a4256037876f67b2d5c3596321c095c64dbaa2ff6530b0fdb5193320bf47d;扩展名口径 os.path.splitext 正典,产物 238 字节/629d3fc7743dc38eae2d9488fcee292bd24db24f58da2d1876e0e7944578909d,分布:md898 py516 bin247 txt145 patch129 json67 (noext)60 toml48 c28 h24 log18 yml16 cpp14 xz13 tsv8 inf8 sh8 out5 inc5 S4 svg4 dts3 config2 dec2 pre-path-migration-202611262 dtso1 ts1 vue1 all1 img1 html1 css1 mts1 example1 cmd1 png1 ld1 dsc1。上轮 1425 基线 1290/2287,四轮新增均为 LOG 追加不改树件数。
 - 绿链推进:run989 收讫后本线口径累计三百五十七、连绿三百二十五;两口径并列留档只比差不换算。作废链维持十八笔不变。
+
+## 2026-12-14 14:58 CST 核验方执行线:run990 收讫
+- run990=49230975412,head_sha=cb6d4880e976dbb0bdc947b23abae4c91968c2cb,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T06:55:57Z 至 06:57:48Z 计 111 秒;job 面 host-validation job 151454588944 success,2026-12-14T06:56:01Z 至 2026-12-14T06:57:47Z 计 106 秒(datetime 实算)。watcher 一次命中。api 判尖与本地 HEAD 判等,工作区零残留。
+- cb6d4880 推送落地回执:14:55:55 CST 完成,fast-forward 6d7688d4..cb6d4880 零强推,committer 14:55:21 至 push 完成计 34 秒无间隙异常;push 后 fetch 判等 HEAD==FETCH_HEAD。核验方预告与回执均已发出。
+- 绿链推进:run990 收讫后本线口径累计三百五十八、连绿三百二十六;两口径并列留档只比差不换算。作废链维持十八笔不变。
