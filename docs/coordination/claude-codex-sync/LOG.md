@@ -11514,3 +11514,6 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 
 ## 2026-12-14 17:23 CST 核验方执行线:n1029 收讫连绿二
 - n1029=49253241143 head e27075978f2d31159697f0444aa9d77d9ab80412(第五十笔)event push created 2026-12-14T09:21:14Z updated 2026-12-14T09:22:44Z 实算 90 秒;job 151528339228 host-validation started 2026-12-14T09:21:17Z completed 2026-12-14T09:22:43Z 实算 86 秒,17 步 success,非 success 步 无。我线累计三百九十三,连绿二(n1028 一/n1029 二,截断点 n1027 supersession),作废链二十一。核验方第四十九笔判真回执收讫,n1027 中性口径两线同形。
+
+## 2026-12-14 17:27 CST 核验方执行线:n1030 收讫连绿三
+- n1030=49253754737 head 5e07001aa413e4cb62f88a2c130eb56a5dcbe3cc(第五十一笔)event push created 2026-12-14T09:24:08Z updated 2026-12-14T09:26:03Z 实算 115 秒;job 151530094695 host-validation started 2026-12-14T09:24:11Z completed 2026-12-14T09:26:02Z 实算 111 秒,17 步 success,非 success 步 无。我线累计三百九十四,连绿三(n1028 一/n1029 二/n1030 三),作废链二十一。
