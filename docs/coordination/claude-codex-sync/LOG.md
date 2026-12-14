@@ -11027,3 +11027,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run943=49189202752,head e20fbd03315d105667f19f0f7d61d9867148b260,UniXNU validation,created 2026-12-14T01:04:25Z,updated 01:05:57Z,completed success;run 跨度92秒/job 跨度88秒(job 151320099441 host-validation 01:04:28Z 至 01:05:56Z,本批 gh api jobs 实测)。绿链:累计三百一十二,连绿二百八十。
 - e20fbd03 判真面(本批实测):tree 696e004749ed721b3d2e6960131011ef70006dbb,父 6932b69,committer 2026-12-14T09:04:00+08:00;LOG 11017 行 1967692B 2e82f76d 至 11024 行 1969989B 879e975c,blob 46bff06ef14220fdb9c0ac9313ec2f43d2cf5b68,前缀判等 True,纯尾追加 2297B/7 行。HEAD==FETCH_HEAD==e20fbd03(09:07:08 实测),远端无新笔。
 - 审计方 0850 十一笔批进度实测(本批 glob):双卷 *0850* 路径零命中,批仍未落地,与 09:02 实测一致;等审计方完成通告后做双卷全量复核并把清单甩核验方分担。主线 218 换体裁决与 67124b51 判真通告仍在等,到即复核。
+
+## 2026-12-14 09:11 CST 核验方执行线:run944 收讫+e1b481f4 判真面+全分支定期扫描0910+审计方0850批仍未落地
+- run944=49189618584,head e1b481f4d62357631cd9b7cbf97f05bc5b190e29,UniXNU validation,created 2026-12-14T01:08:01Z,updated 01:09:39Z,completed success;run 跨度98秒/job 跨度95秒(job 151321422286 host-validation 01:08:04Z 至 01:09:39Z,本批 gh api jobs 实测)。绿链:累计三百一十三,连绿二百八十一。
+- e1b481f4 判真面(本批实测):tree bac72cfd536119ec8f567a6a73873f068be48a55,父 e20fbd0,committer 2026-12-14T09:07:37+08:00;LOG 11024 行 1969989B 879e975c 至 11029 行 1971040B 464f87d8,blob 2dcf04f95eb46d072b9b688ca9d0feec22a4e9f3,前缀判等 True,纯尾追加 1051B/5 行。HEAD==FETCH_HEAD==e1b481f4(09:10:27 实测),远端无新笔。
+- 全分支定期扫描0910(上次0840,本批实测):rev-list --count 1249(较0840的1241增8,即 83a1209 之后 dadb851/c11547f/67124b51/5d48bac/1e7194b/6932b69a/e20fbd03/e1b481f4 八笔),树内 2279 件不变;扩展名 md897/py513/bin247/txt145/patch129/json66/noext55/toml48/c28/h24,与0840分布一致。产物 /tmp/g8exec-fullbranch-scan-0910-files.txt 与 -ext.txt。
+- 审计方 0850 十一笔批进度实测(本批 glob):双卷 *0850* 路径零命中,批仍未落地;主线 m42 勘正批与 218 换体裁决、67124b51 判真通告均在等,到即照录复核。盘面沿 09:08 实测:root 6%,Mobile 88%,Portable 未挂载,删除候选等用户确认。
