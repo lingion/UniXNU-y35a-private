@@ -496,7 +496,16 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa")
 BINDING_SHA256_PIN = (
-    "41fc7083fd7adca83affdf7d5fef40767c076b4fd7cab3525edec3089d625e3a")
+    "b41e7e587e0448c4c0840d8c2f689f809f36c2aa85c6a82cc750fc6d8728a636")
+# 2026-12-15 04:19 CST 成对笔再补钉(M6 盲区勘正批连锁,RULING-M6-RONLY-ERRATUM):
+# decoder_sha256 f0155f3a->9db12296+probe_gate test_sha256 a5e411e2->c99208ca
+# (exp40_gates 新契约 test_m6_ronly_exemption_cc1cb7_c6_5_6_7)+
+# probe_pages generator_sha256 d2c11b76->71f7db82+decoder_note 追加勘正段
+# +hist 第 7 条改变 binding 字节,BINDING_SHA256_PIN 同笔重钉为实测值
+# b41e7e58…;旧值 41fc7083… 系 M0-7 勘正批时点真值;expected_tsv_sha256
+# 6e0a31f2 不动(expected.tsv 零字节变化);main_matrix_sha256sums_file_sha256
+# 2841b41c 不动(57 bin 与主阵 SUMS 零字节变化);RUN_PLAN_SHA256_PIN/
+# DISASM_PINS_SHA256_PIN 不动(两文件零改动)。
 # 2026-12-15 03:20 CST 成对笔再补钉(M0-7 勘正批连锁,RULING-M0-7-ERRATUM):
 # decoder_sha256 b5d6dfaa->f0155f3a+probe_gate test_sha256 34940dcf->a5e411e2+
 # probe_pages expected_tsv/generator 重钉+convention 32/12->33/11+decoder_note

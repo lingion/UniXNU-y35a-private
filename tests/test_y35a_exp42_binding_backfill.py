@@ -527,7 +527,14 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "0d0b41a6717d5abc6f6136993dd6f79d10d4311e378df2ad74df34bd715b49f8")
 BINDING_SHA256_PIN = (
-    "4dfab1abf8838a4af7e25a8550d222a90abd86ba0f14f06ef6908670e6989f73")
+    "d8ab2b9ab03588cc7c906922ac43578908f4091922856efb1f67500feba6e871")
+# 2026-12-15 04:19 CST M6 盲区勘正批连锁(RULING-M6-RONLY-ERRATUM,58622 裁决):
+# decoder_sha256 f0155f3a->9db12296+decoder_note 追加勘正段(M6 m5-implies
+# 锁豁免 cc==1 且 cb==7,exp42 历史页与 decode 输出零触碰)改变 binding
+# 字节,BINDING_SHA256_PIN 同笔重钉为实测值 d8ab2b9a…;旧值 4dfab1ab…
+# 系 P2 修正批时点真值;重钉历史续 EV41 hist 第五条;RUN_PLAN_SHA256_PIN/
+# 控制段三钉/PROBE_GATE_FILE_SHA256_PIN 全部不动(rp 与 exp41_gates
+# 本批零改动)。
 # 2026-12-15 04:05 CST P2 修正批(核验线代际勘正函+守护三十五批
 # EXP30B-35-BINDING-PREMATURE-P5-CLOSURE-001):binding notes.pending
 # append-only 追加 P5 语义勘正句(闭合限定 G8 registration 面,483c4543

@@ -346,7 +346,9 @@ def m0_m6_failures(p):
         f.append("M6 err-nocursor")
     if cd_post and c6 not in (7, 8):
         f.append("M6 cdpost")
-    if cc < 3 and c6 in (5, 6, 7):
+    # M6 盲区勘正(2026-12-15,RULING-M6-RONLY-ERRATUM):cc==1 且 cb==7
+    # ronly 终态豁免,与解码器同笔对齐。
+    if cc < 3 and c6 in (5, 6, 7) and not (cc == 1 and cb == 7):
         f.append("M6 m5-implies")
     if c6 == 7 and cd_post and slot(p, 0x67) == 0:
         f.append("M6 tailpass")

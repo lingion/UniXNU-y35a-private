@@ -493,6 +493,32 @@ class M6ContradictionLocks(unittest.TestCase):
                 rc, log = evaluate_bytes_cli(raw)
                 self.assertEqual(rc, 0, f"{name} twin: {log[-400:]}")
 
+    def test_m6_ronly_exemption_cc1cb7_c6_5_6_7(self):
+        """M6 盲区勘正(2026-12-15,58622 裁决+criteria/RULING-M6-RONLY-ERRATUM.md):
+        冻结文 :101「M5 各形态均蕴含 0xCC==3」对 ronly 路径错(与 :70 同根):
+        probe-v2 C6 写序 5/6/7/8 全在 vfs_mountroot 成功路径,与 hfs flush
+        无关,CC==1 且 CB==7 配 C6∈{5,6,7} 是合法真实页,豁免后须达
+        M2-RONLY-SKIP-FLUSH。CC==0/CC==2 配 C6∈{5,6,7} 仍真矛盾保持拦截;
+        CC==3 不受影响。修前解码器(M6 锁无豁免)对三绿组合误判 rc3——
+        本用例即 58622 裁决要求的契约红绿(内存补丁,不加新 bin,57 页
+        主阵与 expected.tsv 零字节变化)。"""
+        base = raw_of("50-neg-cc1-cb7")
+        for c6 in (5, 6, 7):
+            with self.subTest(case="cc1cb7-green", c6=c6):
+                rc, log = evaluate_bytes_cli(patch(base, {0xC6: c6}))
+                self.assertEqual(rc, 0, log[-400:])
+                self.assertEqual(last_status(log), "M2-RONLY-SKIP-FLUSH")
+        for cc, c6 in ((0, 5), (2, 6)):
+            with self.subTest(case="still-red", cc=cc, c6=c6):
+                rc, log = evaluate_bytes_cli(
+                    patch(base, {0xCC: cc, 0xC6: c6}))
+                self.assertEqual(rc, 3, log[-400:])
+                self.assertIn("M6", log)
+        with self.subTest(case="cc3-unaffected"):
+            rc, log = evaluate_bytes_cli(patch(base, {0xCC: 3, 0xC6: 5}))
+            self.assertEqual(rc, 0, log[-400:])
+            self.assertEqual(last_status(log), "M5-IO-ATTRIBUTES")
+
 
 class Bit0AndBiasDecode(unittest.TestCase):
     def test_c8_bit0_strip_and_wake_mark(self):

@@ -319,8 +319,12 @@ def adjudicate_exp40(raw: bytes) -> tuple[str, list[str], list[str]]:
         fails.append("M6: 0x68 非零而 0xC5/0xC6 全零:错误码无来源")
     if cd_post and c6 not in (7, 8):
         fails.append(f"M6: 0xCD==2 族而 0xC6={c6:#x} 不为 7/8")
-    if cc < 3 and c6 in (5, 6, 7):
-        fails.append(f"M6: 0xCC={cc}<3 而 0xC6∈{{5,6,7}}:M5 蕴含矛盾(尾段须 flush 已完成)")
+    # M6 盲区勘正(2026-12-15,RULING-M6-RONLY-ERRATUM):冻结文 :101 蕴含
+    # 前提对 ronly 路径错(与 :70 同根);probe-v2 C6 写序 5/6/7/8 全在
+    # vfs_mountroot 成功路径与 hfs flush 无关,CC==1 且 CB==7 配
+    # C6∈{5,6,7} 是合法真实页,豁免;CC==0/2 仍真矛盾保持拦截。
+    if cc < 3 and c6 in (5, 6, 7) and not (cc == 1 and cb == 7):
+        fails.append(f"M6: 0xCC={cc}<3 而 0xC6∈{{5,6,7}}:M5 蕴含矛盾(尾段须 flush 已完成;CC==1 且 CB==7 ronly 终态豁免)")
     if c6 == 7 and cd_post and vfs_ok == 0:
         fails.append("M6: 0xC6==7 且 0xCD==2 族而 0x67==0:尾段全过与里程碑矛盾")
     if 0xE0 <= c5 <= 0xFF and vfs_err == 0:

@@ -54,7 +54,7 @@
     "three_sites_same_batch": "decoder EXP30B_KERNEL_PREFIX constant / PAGE_CONTRACTS key via same constant / run plan mapping table"
   },
   "decoder": "scripts/y35a/decode_y35a_page.py",
-  "decoder_sha256": "f0155f3ab165b5f9eee639b62115105f4fb3946eb709992cdc3539688611fc96",
+  "decoder_sha256": "9db122966d0766eb8c63478b29e8f72b094b16e52d95a306b7019b77d331463d",
   "decoder_flag_discipline": "device decode command carries --expect-kernel-prefix 9d63edf8680cdc46 and never --reserved-slots; omitting the flag is the only default entry (30b page-generation reserved set (0xC0,) applies via prefix mapping); empty/whitespace/malformed lists are refused rc1 at argument layer (N4 fail-closed, rev6.10 empty-string override semantics voided)",
   "probe_pages": {
     "main_matrix_dir": "tests/fixtures/exp30b-probe-pages",
@@ -202,6 +202,13 @@
       "decoder_sha256_new": "f0155f3ab165b5f9eee639b62115105f4fb3946eb709992cdc3539688611fc96",
       "probe_gate_test_sha256_new": "4698fe8875dd7e7cdea7ac6b1ac4f10c6f8af0b84686144abad431986af59053",
       "reason": "M0-7 ladder-lock transcription erratum (verifier three-question ruling 2026-12-15T02:22 CST, RULING-M0-7-ERRATUM.md in EV40 criteria/): frozen m0-m6-criteria.md :49 reads \"CC in {1,2} and CB<6\"; decoder line 303 had transcribed cb != 6, misjudging the probe-v2 ronly legal terminal state (CC=1 stored before the ronly branch, CB=7 after hfs_free). Decoder condition aligned to cb < 6 with RED/GREEN boundary contract (CB=5 red / CB=6 green / CB=7 green, in-memory patch, no new bins); generator m0_m6_failures and hygiene E1-E3 corrected in the same pen; page50 expectation rc3->rc0 branch M2-RONLY-SKIP-FLUSH, payload zero-change, matrix stays 57 pages, rc3 distribution 18->17, convention 32/12->33/11. Frozen criteria text untouched; criteria :70 root-first-mount ronly==0 expectation clause ruled wrong by 4903.270.47 source review (vfs_subr.c :1022 MNT_RDONLY|MNT_ROOTFS in vfs_rootmountalloc_internal), ramdisk single-variable direction withdrawn. Paired-pen rebackfill, HEAD anchor = batch-base e7e86b91 (rebase may rewrite, sha pins are authoritative)"
+    },
+    {
+      "at": "2026-12-15T04:19+08:00",
+      "head": "d30e62e2123a30155f469aed40d95261dc458667",
+      "decoder_sha256_old": "f0155f3ab165b5f9eee639b62115105f4fb3946eb709992cdc3539688611fc96",
+      "decoder_sha256_new": "9db122966d0766eb8c63478b29e8f72b094b16e52d95a306b7019b77d331463d",
+      "reason": "M6 m5-implies ronly blind-spot erratum (verifier ruling 2026-12-15 03:25-03:39 window, RULING-M6-RONLY-ERRATUM.md in EV40 criteria/, consuming RULING-M0-7-ERRATUM open item 1): frozen m0-m6-criteria.md :101 implication premise wrong for the ronly path (same root as :70); probe-v2 C6 write order 5/6/7/8 all on the vfs_mountroot success path, unrelated to hfs flush, so CC==1 with CB==7 and C6 in {5,6,7} is a legal real page. Decoder :322 and generator m0_m6_failures exempt cc==1 and cb==7 in the same pen; RED/GREEN contract test_m6_ronly_exemption_cc1cb7_c6_5_6_7 (in-memory patch, no new bins): three green combos reach M2-RONLY-SKIP-FLUSH, cc0c6=5/cc2c6=6 stay red, cc3 unaffected. RED on pre-fix decoder sha f0155f3a: exactly 3 subtests failed; GREEN after fix. 57-page matrix audit: only page55 (cc=0) hits the old lock, zero expectation flips, expected.tsv/matrix/bins/main SUMS byte-unchanged, rc distribution 33/17/5/2 unchanged. Frozen criteria text untouched."
     }
   ]
 }
