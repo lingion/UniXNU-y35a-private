@@ -138,7 +138,7 @@ page("04-post-flush-hang", base40(POST), 0, "POST-FLUSH-HANG",
 page("05-ronly-skip-flush", base40({0xC5: 4, 0xC6: 0x120, 0xC7: 0, 0xC8: 0,
                                     0xCA: 0, 0xCB: 6, 0xCC: 1, 0xCD: 0}), 0,
      "M2-RONLY-SKIP-FLUSH",
-     "§2 行4:CC=1 root 只读挂载 flush 未执行;查挂载 flags 来源,单变量核对 ramdisk 读写属性")
+     "§2 行4:CC=1 root 只读挂载 flush 未执行;4903 root 初挂即 MNT_RDONLY(vfs_subr.c :1022),CC==1 是预期行为,ramdisk 单变量方向已撤销(RULING-M0-7-ERRATUM),CB==7 且 CC==1 为 ronly 合法终态")
 page("06-early-ladder-cb3", base40(ov(WAIT, {0xC8: BP | 1})), 0,
      "M2-EARLY-LADDER",
      "§2 行5:CC=0 未达成功尾,末次等待已醒,按 S1-S6 阶梯定位最后到达槽 CB=3")

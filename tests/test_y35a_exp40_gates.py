@@ -613,6 +613,62 @@ class HygieneAndFixtureIntegrity(unittest.TestCase):
         self.assertEqual(len(EXPECTED), 57)
 
 
+class RonlyDirectionErratumLock(unittest.TestCase):
+    """P2 UNIXNU-52-RONLY-STALE-RAMDISK-DIRECTION-001 回归锁(2026-12-15)。
+
+    RULING-M0-7-ERRATUM 已撤销「查挂载 flags 来源,单变量核对 ramdisk
+    读写属性」方向(vfs_subr.c :1022 root 初挂即 MNT_RDONLY,CC==1 是
+    4903 预期行为);decoder §2 行4 注记已改现行 ronly 合法路径说明,
+    但 page05 生成器注记与三件再生文本当时漏改(守护五十二批终裁)。
+    本组锁两件事:①四份机读文本(gen/expected.tsv/probe-matrix.tsv/
+    probe-matrix.json)永不得恢复已撤销方向措辞;②三件再生文本的
+    page05 note 与生成器转录逐字判等(改注记必须同笔再生,单侧改
+    =红)。run-plan :224 同句属 BOUND 冻结件,照「冻结原文不回改,
+    勘误以 RULING 为据」先例不在本锁范围。
+    """
+
+    RETRACTED = ("查挂载 flags 来源", "单变量核对 ramdisk 读写属性")
+
+    def test_four_machine_texts_carry_no_retracted_direction(self):
+        texts = {
+            "gen_probe_pages.py":
+                (PAGES / "gen_probe_pages.py").read_text(encoding="utf-8"),
+            "expected.tsv":
+                (PAGES / "expected.tsv").read_text(encoding="utf-8"),
+            "probe-matrix.tsv":
+                (PAGES / "probe-matrix.tsv").read_text(encoding="utf-8"),
+            "probe-matrix.json":
+                (PAGES / "probe-matrix.json").read_text(encoding="utf-8"),
+        }
+        for name, text in texts.items():
+            for phrase in self.RETRACTED:
+                with self.subTest(file=name, phrase=phrase):
+                    self.assertNotIn(
+                        phrase, text,
+                        f"{name} 携带已撤销方向「{phrase}」"
+                        "(RULING-M0-7-ERRATUM,守护 52 批 P2)")
+
+    def test_page05_note_matches_generator_transcription(self):
+        gen_path = PAGES / "gen_probe_pages.py"
+        spec = importlib.util.spec_from_file_location("gpp40_ronly", gen_path)
+        gpp = importlib.util.module_from_spec(spec)
+        sys.modules["gpp40_ronly"] = gpp
+        spec.loader.exec_module(gpp)
+        entry = next(e for e in gpp.PAGES if e["name"] == "05-ronly-skip-flush")
+        want = entry["note"]
+        self.assertIn("RULING-M0-7-ERRATUM", want,
+                      "page05 注记必须引用勘误裁决件(现行 ronly 合法路径口径)")
+        self.assertEqual(EXPECTED["05-ronly-skip-flush"]["note"], want,
+                         "expected.tsv page05 note 与生成器转录脱钩:改注记须同笔再生")
+        self.assertEqual(MATRIX["05-ronly-skip-flush"]["note"], want,
+                         "probe-matrix.json page05 note 与生成器转录脱钩")
+        tsv_lines = (PAGES / "probe-matrix.tsv").read_text(
+            encoding="utf-8").splitlines()
+        row = next(l for l in tsv_lines if l.startswith("05-ronly-skip-flush\t"))
+        self.assertEqual(row.split("\t")[-1], want,
+                         "probe-matrix.tsv page05 note 与生成器转录脱钩")
+
+
 class PrefixGate(unittest.TestCase):
     """回填闸:期望表全为 final 前门禁必须显式红(封闭键纪律)。
 

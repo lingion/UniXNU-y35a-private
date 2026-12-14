@@ -3,7 +3,7 @@ page	rc	branch	prefix_state	sha256	size	page_prefix	note
 02-m3b-lost-wakeup	0	M3-B-LOST-WAKEUP	final	ea275b5bcbd39723f5a1126e3568118307d84916482a5b185e74c0950372dade	69632	6e4dc340cd2e8f48	§2 行2:CC=2 而 |sub-done|=0<=1,I/O 在完成但唤醒丢失,非 H1 原形;CC=2 单独必要非充分
 03-m3b-done-plus-one-boundary	0	M3-B-LOST-WAKEUP	final	106ba87b751dda50c678fd6d3b713840eb8f03c779716ca73dadb58a78788b8c	69632	6e4dc340cd2e8f48	M0-6 闭区间边界:done=sub+1 在 ±1 带宽内合法,仍归 M3-b,不得误判反单调
 04-post-flush-hang	0	POST-FLUSH-HANG	final	b80c9ea7681f99c710879dbdadff1ebd21ffe886039f6721ee1f414ef8afcd2f	69632	6e4dc340cd2e8f48	§2 行3:CC=3 + 0x67/0x68 双 0,flush 已完成仍不返回,挂点在成功尾之后
-05-ronly-skip-flush	0	M2-RONLY-SKIP-FLUSH	final	a6efd5e77bd7efbad05bb1c74e8df51579d9e76267f46b14f3e6abd0a87dc713	69632	6e4dc340cd2e8f48	§2 行4:CC=1 root 只读挂载 flush 未执行;查挂载 flags 来源,单变量核对 ramdisk 读写属性
+05-ronly-skip-flush	0	M2-RONLY-SKIP-FLUSH	final	a6efd5e77bd7efbad05bb1c74e8df51579d9e76267f46b14f3e6abd0a87dc713	69632	6e4dc340cd2e8f48	§2 行4:CC=1 root 只读挂载 flush 未执行;4903 root 初挂即 MNT_RDONLY(vfs_subr.c :1022),CC==1 是预期行为,ramdisk 单变量方向已撤销(RULING-M0-7-ERRATUM),CB==7 且 CC==1 为 ronly 合法终态
 06-early-ladder-cb3	0	M2-EARLY-LADDER	final	a6514261e9b0ac4da86fe1b9ceccf8595104104dfae682391226000336b2534f	69632	6e4dc340cd2e8f48	§2 行5:CC=0 未达成功尾,末次等待已醒,按 S1-S6 阶梯定位最后到达槽 CB=3
 07-enodev-recur	0	ENODEV-RECUR	final	e43c589b4de4894a8770ee873616caef57a5e29fb9e51a568f0a4803936b3bcc	69632	6e4dc340cd2e8f48	§2 行6:0x68=ENODEV(0xEF000006)复现,与 exp-31 不同型,查清单链差,禁双变量归因
 08-m1-register-hang-1	0	M1-REGISTER-HANG	final	38e004c92cefae6be1a85be406006fc29fa00eb0c60548458d8537bbb76ce62e	69632	6e4dc340cd2e8f48	M1:0xC5=1 且 0xC6=0,挂在 y35a_hfs_register 的 vfs_fsadd 调用内

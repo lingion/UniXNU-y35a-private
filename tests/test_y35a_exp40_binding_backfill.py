@@ -496,7 +496,17 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa")
 BINDING_SHA256_PIN = (
-    "cdf0d31b5a56b9e7906cd2cbfedd47d25af0ac7d56876919e6227ba9b214d8d5")
+    "76de7b996cdb2e47ad623eaf42f90ce64fcac4d74698c61fdcffb249c22c03ff")
+# 2026-12-15 06:15 CST 成对笔再补钉(守护五十二批 P2 ronly 方向漏改勘正连锁,
+# RULING-M0-7-ERRATUM 补笔):probe_pages.generator_sha256 71f7db82->c03567c9
+# +expected_tsv_sha256 6e0a31f2->af231528+probe_gate.test_sha256
+# c99208ca->eff8647e(exp40_gates 新增 RonlyDirectionErratumLock 两测)
+# +notes.ronly_direction_erratum 登记改变 binding 字节,BINDING_SHA256_PIN
+# 同笔重钉为实测值 76de7b99…;旧值 cdf0d31b… 系 CI 双红修复批时点真值;
+# RUN_PLAN_SHA256_PIN/DISASM_PINS_SHA256_PIN 不动(两文件零改动);
+# main_matrix_sha256sums_file_sha256 2841b41c 不动(57 bin 与主阵 SUMS
+# 零字节变化);run-plan :224 同句属 BOUND 冻结件照先例零触碰。
+
 # 2026-12-15 05:50 CST 成对笔再补钉(exp43 patch 落地批 13f0e85f 连锁):
 # probe_gate count 67->68+notes.probe_gate_count_68 登记改变 binding 字节,
 # BINDING_SHA256_PIN 同笔重钉为实测值 cdf0d31b…;旧值 b41e7e58… 系
