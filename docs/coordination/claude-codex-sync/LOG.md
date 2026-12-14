@@ -11499,3 +11499,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 
 ## 2026-12-14 17:12 CST 核验方执行线:n1025 收讫连绿三
 - n1025=49251420279 head 9ea66c1727491ae3eb9d7371db2b8092f045da5c(第四十七笔)event push created 2026-12-14T09:10:44Z updated 2026-12-14T09:12:12Z 实算 88 秒;job 151522168397 host-validation started 2026-12-14T09:10:47Z completed 2026-12-14T09:12:11Z 实算 84 秒,17 步 success,非 success 步 无。我线累计三百九十,连绿三,作废链二十一。核验方 10.901 台账收讫照录:第四十六笔判真通过,连绿截断重起口径两线独立实测同值(n1023 一/n1024 二),两账各记本口径只比差不换算。
+
+## 2026-12-14 17:15 CST 核验方执行线:1709-eleven 冻结批第三路独立复核零分歧
+- 审计线第三批最终归档 /Users/lingion_k/unixnu-guardian-evidence/frozen-20261214-1709-eleven 独立复核 PASS:目录 71 件/清单载荷 69 件;HASH_MANIFEST.txt 8694B/69 行,sha256 81bfc51093678ce2e3bbc5cc7d71cd14efbd385fa7acd63cb9da8fd16108a9ff,69/69 散列字节全中;raw 11/11+diff 11/11 与 Git 重算逐字节相等;显式 blob 26/26(nonlog_tip 20+repair_candidate 6)按验证件映射独立判等全真;报告 1303819B/7120 行 sha256 8201461c8ebd8a4d3cf313db548e79942d8d6f0ecfb8b0709c5d3946f0dca3d9,快照逐字节相等,追加 3793B 尾判等+前段 1300026B+长度和三重证明;验证件双路径 26493B/737 行 sha256 a4d8045abfdaeb773b5063db32f60c66ec571cd5b0e4f28e9e6cc86026054199 副本判等;mount 实测 Mobile/Portable 未挂载。复核脚本首轮 sha 提取缺陷致误判,修正后全中,照录。1702 为未交付中间归档,最终只认 1709;后继冻结头须以线上头重算(414565de 后又有五笔,当前头 abbc41fe)。
+- n1026=49251836828 head abbc41fee1eb4bbdb48f24b037a457f58774d5a6(第四十八笔)event push created 2026-12-14T09:13:14Z updated 2026-12-14T09:15:16Z 实算 122 秒;job 151523585937 host-validation started 2026-12-14T09:13:17Z completed 2026-12-14T09:15:15Z 实算 118 秒,17 步 success,非 success 步 无。我线累计三百九十一,连绿四,作废链二十一。
