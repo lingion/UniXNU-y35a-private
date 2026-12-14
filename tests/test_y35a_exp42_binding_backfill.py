@@ -527,8 +527,12 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "a52a556c22e6029caacd49edb15b8a5d59d4993ee173f1e3284d11be86fac7f4")
 BINDING_SHA256_PIN = (
-    "4cce83ab7a7b26857fa876dd96433279c6a45c8da4c5a781bdca1711950a31ea")
-# 2026-12-14 17:1x CST P6 闭案成对批(58622 三次回执判闭,独立复核全 PASS):
+    "f6c6d46184a6635ab50a95485732d6d940bc932809d9ba3105ac877f9a521a76")
+# 2026-12-14 17:3x CST 回执勘正批: notes.pending/derivation「三次回执」勘正
+# 为四次(17:12 第四次正式签署件),签署件入库 EV42+SUMS 增行(17->18),
+# binding 字节变,BINDING_SHA256_PIN 同笔重钉为改后实测值;
+# run-plan 本批零字节改动,RUN_PLAN_SHA256_PIN/控制段三钉全部不动。
+# 2026-12-14 17:1x CST P6 闭案成对批(58622 四次回执判闭,独立复核全 PASS):
 # bound_blockers 收 P6 条+notes.pending 更新+notes.derivation 追加闭案句
 # 改变 binding 字节,BINDING_SHA256_PIN 同笔重钉为改后实测值;
 # P6 证据六件同批入 EV42 目录+SUMS 增行;run-plan 本批零字节改动,
@@ -552,8 +556,9 @@ COUNT_PAIR_NOTE = (
 
 # blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED。
 # G3 回填成对批(2026-12-14 15:31 CST)收 P3 条目(PACKAGE 回收判等);
-# P6 闭案成对批(2026-12-14 17:1x CST,58622 三次回执判闭)收 P6 条目,
-# 证据六件入 EV42(p6-closure-record.md 等);余 P7/P5 两条原样在册。
+# P6 闭案成对批(2026-12-14 17:1x CST,58622 四次回执判闭,17:3x 勘正)收
+# P6 条目,证据六件+第四次正式签署件入 EV42(p6-closure-record.md 等);
+# 余 P7/P5 两条原样在册。
 BLOCKERS_PIN = [
     "P7 G6 三方 READY 未收",
     "P5 G8 日窗口授权未登记(12-14 函当日队列已用 1/100,上机日核对/新函)",
