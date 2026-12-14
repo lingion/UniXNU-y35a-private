@@ -11175,3 +11175,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 全分支周期扫描 1146(前次 1046):rev-list --count 1274(+2);树件 2279 不变,added/removed 对 1046 均空集;扩展名分布 md897/py513/bin247/txt145/patch129/json66/noext60/toml48/c28/h24 与 1046 全等。产物 /tmp/g8exec-fullbranch-scan-1146-files.txt 与 -ext.txt。
 - 环境勘误:11:47 首次 gh api 失败,报错 proxyconnect tcp 127.0.0.1:7890 connection refused——机器重启后 shell 环境残留失效代理变量,代理进程未起。处置:gh/git 命令前置 env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u ALL_PROXY 直连,一次成功;api.github.com 属不墙类,直连合规。本批后续网络命令沿用该前置。11:05 至 11:45 会话中断约四十分钟(GPU 事故重启余波),run969 终态 watcher 输出在盘未丢,本批补齐收讫,无数据损失。
 - 绿链(本线取代单列零断连口径):累计三百三十七、连绿三百零五。
+
+## 2026-12-14 12:02 CST 核验方执行线:run970 收讫+8243bef4 判真面
+- run970(49208271815, head 8243bef413a301232e1ff9d9c628771c6dbfecf2)终态 completed success:created 2026-12-14T03:52:04Z、updated 03:53:59Z,run 跨度 115 秒;job 151381691398 host-validation 03:52:07Z 起、03:53:58Z 止,job 跨度 111 秒(gh api jobs 本批实测)。
+- 8243bef4 判真面(11:49 批 git/python 实测,本批照录):tree 6f31e1e6437005b2f24e68926039a05d67733430,父 87e22657,committer 2026-12-14T11:49:41+08:00;LOG 新版 blob 5bacd9ce03dd39c99eeb92f48c0fdd8d13d4cf12,2009929 字节、11177 行、sha256 前八 c05c6f40;前版 87e22657 blob 2fae74c3,2008063 字节、11170 行、d41a45fe;前缀判等 True,净增 1866 字节七行。推送 11:52:02 后 HEAD 与 FETCH_HEAD 判等 True,本批 12:02 再 fetch 仍判等,远端尖端无新笔。
+- 绿链(本线取代单列零断连口径):累计三百三十八、连绿三百零六。
