@@ -299,6 +299,24 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "tests/test_y35a_exp41_gates.py",
         ".github/workflows/unixnu-validation.yml",
     ),
+    # exp42 binding backfill (G3 21-key batch, focused 66->67): same shape
+    # as the exp41 entry, reanchored to the exp42 identity pair; the
+    # exp42 manifest/provenance replace the exp41 pair, the shared
+    # exp40 compare-plan and fallback v3 pair stay.
+    "tests/test_y35a_exp42_binding_backfill.py": (
+        "evidence/device-runs/Y35A-EXP-20261214-42/exp42-binding.json",
+        "evidence/device-runs/Y35A-EXP-20261214-42/DESIGN.md",
+        "evidence/device-runs/Y35A-EXP-20261212-40/criteria/exp40-compare-plan.md",
+        "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json",
+        "evidence/run-plans/Y35A-EXP-20261214-42-run-plan.md",
+        "ci/native-build-manifest.r208-exp42-v1.json",
+        "ci/native-source-provenance.r208-exp42-v1.json",
+        "ci/native-build-manifest.r208-fallback-v3.json",
+        "ci/native-source-provenance.r208-fallback-v3.json",
+        "scripts/y35a/decode_y35a_page.py",
+        "tests/test_y35a_exp41_gates.py",
+        ".github/workflows/unixnu-validation.yml",
+    ),
     # exp40 PROBE-GATE (G4 landing): the gates suite drives the real
     # decoder CLI over the 57-page matrix with its expected table, the
     # machine-readable probe matrix and the fixture generator (hygiene

@@ -172,4 +172,5 @@ jobs:
             tests/test_y35a_exp42_variant_contract.py \
             tests/test_y35a_exp42_decoder_key.py \
             tests/test_y35a_linked_gate_exp42_workflow.py \
-            tests/test_y35a_linked_gate_exp42_normalize.py
+            tests/test_y35a_linked_gate_exp42_normalize.py \
+            tests/test_y35a_exp42_binding_backfill.py
