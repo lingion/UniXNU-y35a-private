@@ -527,7 +527,16 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "0d0b41a6717d5abc6f6136993dd6f79d10d4311e378df2ad74df34bd715b49f8")
 BINDING_SHA256_PIN = (
-    "f78be1dcc1fb44a16ec0dc42a13e8c3514c89df673b7268dd86c25baa38d3b4d")
+    "931ce407d198cc5afc9f6a9ebe3bd3a03e5b98d57ffffe25b293dbdbe159780d")
+# 2026-12-15 03:30 CST 验收勘正批(58622 验收函+守护三十三批两项 P2 扩展自查):
+# notes.g8_registration 八处行面勘正为七处 [3,30,116,118,134,145,147](:136
+# 两版均空串,G0 记录系批二才落)改变 binding 字节,BINDING_SHA256_PIN 同笔
+# 重钉为实测值 931ce407…;旧值 f78be1dc… 系 M0-7 勘正批时点真值;本文件
+# 注释块四处基线尖同笔勘正为 git 实测直接父(G6 批 0598ae11/批一 23f4ee17/
+# 批二 23f4ee17/收口 0b03276a,原误标均系祖父);ADJUDICATION 追加勘正注记二
+# (一.2 括注非冻结文原文撤销+两项 P2 采纳,历史正文零改写)+EV42 SUMS 两行
+# 重钉(34 行保持);RUN_PLAN_SHA256_PIN/控制段三钉/PROBE_GATE_FILE_SHA256_PIN
+# 全部不动(rp 与 exp41_gates 本批零改动)。
 # 2026-12-15 03:20 CST M0-7 勘正批(58622 三问裁决回收,RULING-M0-7-ERRATUM):
 # decoder_sha256 b5d6dfaa->f0155f3a+decoder_note 追加勘正段+notes.pending
 # 追加裁决回收句改变 binding 字节,BINDING_SHA256_PIN 同笔重钉为实测值
@@ -544,26 +553,37 @@ BINDING_SHA256_PIN = (
 # notes.pending+notes.postboot_writeback+注册串 dra=true 全称字面退役;
 # bf42 四钉重钉(STATUS 整串/RUN_PLAN_SHA256/BINDING_SHA256/STATUS_LINE);
 # EV42 SUMS 23->34(十一件 RUN 证据入库);.gitignore EV42 usb 双 log 白名单。
-# 基线尖 483c4543607e91af372a73aa837347e1e918b67c。
+# 基线尖 0b03276afe062e7c9d026bf3467df4969d140df8(勘正 2026-12-15 03:30:
+# git 实测 e7e86b91 直接父=0b03276a 核验线 144th;原误标 483c4543 系祖父,
+# EXP30B-33-TEST-STALE-BASELINE-COMMENT-001 扩展自查,见 ADJUDICATION 勘正注记二)。
 # 2026-12-15 02:03 CST G8 批二(上机时点批,58622 C5):恰三叶键(dra=true/run_plan_status/
 # notes.pending);rp :3 dra 子句改写+:136 空槽落 G0-FRESH-PASS 唯一记录行
 # (plan_sha256 两遍构造,148 行保持,段1/段3 零触碰,段2 重钉);
 # G0-a..d/f fresh PASS 实测 at=2026-12-14T18:02:25Z,G0-e 入口内 boot 前 fresh;
 # SUMS binding 行重钉(23 保持);落库推送 CI 绿后才 boot。
-# 基线尖 8fc542c0d0a249d6f86045a1614143b96405d2b6。
+# 基线尖 23f4ee171dcf0329491f1c46d95d0ce7b99df79d(勘正 2026-12-15 03:30:
+# git 实测 483c4543 直接父=23f4ee17 核验线 138th;原误标 8fc542c0 系祖父,
+# 同 P2 扩展自查;本批 rp 变化恰 [3,136] 两行实测,:136 G0 记录系本批才落)。
 # 2026-12-15 01:50 CST G8 注册批(双凭证:12-15 日函 aaf3ca42+确认件 c2edbd2f,附录 A):六叶键
 # (dra/authorization/authorization_note/run_plan_status/notes.pending/
-# notes.g8_registration);rp 八处行面(148 行保持,段1/段3 零触碰,
-# 段2 重钉=:134 两写勘正+:136 G0 记录);日函+确认件入 EV42(SUMS 21->23);
+# notes.g8_registration);rp 七处行面 [3,30,116,118,134,145,147](148 行保持,
+# 段1/段3 零触碰,段2 重钉=:134 两写勘正;:136 本批留空待批二——勘正
+# 2026-12-15 03:30:逐行判等恰七行,:136 两版均空串,G0 记录系批二才落,
+# EXP30B-33-TEST-EMPTY-G0-SLOT-CHANGE-CLAIM-001,原误记八处含 :136);
+# 日函+确认件入 EV42(SUMS 21->23);
 # d2_d3 REGISTERED_BINDINGS 三注册+path_coverage GATE_INPUTS 登记;
 # AUTHORIZATION_NOTE_PIN 留历史 UNBOUND 记载零触碰(bound true 不消费)。
-# 基线尖 af8dcda1bd7bda81412a70bf9f356fb8ae49c299。
+# 基线尖 23f4ee171dcf0329491f1c46d95d0ce7b99df79d(勘正 2026-12-15 03:30:
+# git 实测 8fc542c0 直接父=23f4ee17 核验线 138th;原误标 af8dcda1 系祖父,
+# EXP30B-33-TEST-STALE-BASELINE-COMMENT-001)。
 # 2026-12-15 01:18 CST G6 翻转批(三件齐:编排+58622+用户裁定替代第三签,审计线不签署立场照录):恰三键 diff
 # (bound/bound_blockers/notes.bound)+run_plan_status 互锁重钉共四叶键;
 # rp 只动 :3 单行(148 行保持,三控制段零漂移),三签署件入 EV42(SUMS 18->21);
 # 六 PIN 同笔重钉(RUN_PLAN_SHA256/BINDING_SHA256/BLOCKERS=[]/STATUS/
 # STATUS_LINE/WHITELIST 枚举);dra=false/authorization=null 零触碰,
-# G8 注册批另落。基线尖 6efb0cb37a31361527e57575da53b530e7bbac0f。
+# G8 注册批另落。基线尖 0598ae1126bf44cb4b1857e50d638f6ee7adcd20(勘正
+# 2026-12-15 03:30:git 实测 4ffd6f22 直接父=0598ae11 核验线 133th;
+# 原误标 6efb0cb3 系祖父,同 P2 扩展自查;本批 rp 变化恰 [3] 一行实测无误)。
 # 2026-12-14 17:3x CST 回执勘正批: notes.pending/derivation「三次回执」勘正
 # 为四次(17:12 第四次正式签署件),签署件入库 EV42+SUMS 增行(17->18),
 # binding 字节变,BINDING_SHA256_PIN 同笔重钉为改后实测值;
