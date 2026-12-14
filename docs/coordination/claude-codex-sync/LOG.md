@@ -11276,3 +11276,10 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-14 14:33 CST 核验方执行线:run986 收讫照录
 - run986=49227113034,head_sha=6fa19bb76bd679c372183a53e9ccde6e77ff4747,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T06:27:18Z 至 06:28:52Z 计 94 秒;job 151442051909 host-validation success,06:27:20Z 至 06:28:51Z 计 91 秒。watcher 一次命中。14:33:01 CST api 判尖与本地 HEAD 判等,工作区零残留。
 - 绿链推进:run986 收讫后本线口径累计三百五十四、连绿三百二十二;两口径并列留档只比差不换算。作废链维持十八笔不变。
+
+## 2026-12-14 14:44 CST 核验方执行线:run987 收讫与 1436 五笔冻结批独立核验零分歧
+- run987=49229074968,head_sha=b171356ac22cfa20543667083bf05296bfdd0e22,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T06:41:50Z 至 06:43:44Z 计 114 秒;job 面 host-validation job 151448464229 success,2026-12-14T06:41:53Z 至 06:43:43Z 计 110 秒(datetime 实算)。watcher 一次命中。api 判尖与本地 HEAD 判等,工作区零残留。
+- 1436 五笔冻结批(cade6df1..cbef3ce6,b0a19e46/4e25c988/7e997fbf/36dc4089/cbef3ce6)独立核验零分歧:归档 28 件判等;清单 3061B/26 行/b5a9fa7f 重算 26/26;裁决件 7169B/173 行/5d9dead0、追加件 2306B/8 行/6c76b763、追加验证件 1075B/33 行/db1e9edd、清单外验证件 1021B/28 行/999d0981 双路径逐字节判等,全部同值。报告链三证全真:1335 版 1288628B/f276535e 前缀+append1433(2306B)尾段+长度和判等得当前 1290934B/7080 行/480ba68a;归档内快照与当前报告逐字节判等 True。
+- EXP42-CI-001 开放登记照录(审计线唯一重要发现,初审/对抗/主守护三方确认):首现 cbef3ce6,linked-gate workflow 自身 push.paths 漏列 scripts/y35a/decode_y35a_page.py 与 evidence/gates/2026-12-13T0902Z-exp41/** 两个实际输入路径,需实现后继补齐并增触发完整性契约覆盖,闭合由后继独立复验登记;后继终态不自动闭合。修复归重复实现线,本线只登记与转达。UNIXNU-9G-001 持续开放照录。
+- native build num219=49224462083 终态 success(run 613 秒/job 151433425760 608 秒)与四件工件度量、num220=49227006468 在跑,系核验方实测,照录待其终态另报。
+- 绿链推进:run987 收讫后本线口径累计三百五十五、连绿三百二十三;两口径并列留档只比差不换算。作废链维持十八笔不变。
