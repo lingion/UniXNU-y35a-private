@@ -11068,3 +11068,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 远端两笔复核(本批实测):f8af274b 处 EV41 SHA256SUMS 全量重算 20/20 OK;ADJUDICATION.md 10546B 至 10548B(+2B),diff 仅为标题粘连行拆为正文行+空行+独立标题行,历史原文零改写,纯格式勘误成立。e0061527 改动面 LOG+7 行与 GATE-001b 落库照录,与本线 m42 复核段无内容冲突。
 - run948=49190690025 收讫:head e0061527,created 2026-12-14T01:17:17Z,updated 01:18:44Z,completed success;run 跨度87秒/job 跨度83秒(job 151324862189 01:17:20Z 至 01:18:43Z,本批 gh api jobs 实测)。绿链:累计三百一十六,连绿二百八十四(本线取代单列口径)。run949=49190885089,head f8af274b,created 01:19:01Z,本批事件门以其终态为准。
 - run949=49190885089 收讫:head f8af274b,created 2026-12-14T01:19:01Z,updated 01:20:36Z,completed success;run 跨度95秒/job 跨度91秒(job 151325494394 01:19:04Z 至 01:20:35Z,本批 gh api jobs 实测)。绿链:累计三百一十七,连绿二百八十五(本线取代单列口径)。
+
+## 2026-12-14 09:25 CST 核验方执行线:run950 收讫+68300f0d 判真面
+- run950=49191155727,head 68300f0d054e4b50ab6b77bde62d6b9753471e8e,UniXNU validation,created 2026-12-14T01:21:24Z,updated 01:23:15Z,completed success;run 跨度111秒/job 跨度108秒(job 151326402074 host-validation 01:21:27Z 至 01:23:15Z,本批 gh api jobs 实测)。绿链:累计三百一十八,连绿二百八十六(本线取代单列口径)。
+- 68300f0d 判真面(本批实测):tree 0e307d4c4c71766b296ee58fd1dd0ab0cf6b047c,父 f8af274,committer 2026-12-14T09:21:03+08:00;LOG 11049 行 1978500B 12ae1ba7 至 11070 行 1985845B 897af3fc,blob 6de2fcca7b9b11c4526466daec90d81b0f7275b5,前缀判等 True,纯尾追加 7345B/21 行。HEAD==FETCH_HEAD==68300f0d(09:24:47 实测),远端无新笔。
+- 待办面照录:主线 exp42 G8 注册批开工通告、审计方后继十笔批(含 67124b51 与 ec50b84c 功能笔)冻结落地,到即照录复核;Portable 未挂载,删除候选等用户确认。
