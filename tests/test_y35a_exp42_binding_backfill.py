@@ -527,13 +527,25 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "0d0b41a6717d5abc6f6136993dd6f79d10d4311e378df2ad74df34bd715b49f8")
 BINDING_SHA256_PIN = (
-    "931ce407d198cc5afc9f6a9ebe3bd3a03e5b98d57ffffe25b293dbdbe159780d")
+    "4dfab1abf8838a4af7e25a8550d222a90abd86ba0f14f06ef6908670e6989f73")
+# 2026-12-15 04:05 CST P2 修正批(核验线代际勘正函+守护三十五批
+# EXP30B-35-BINDING-PREMATURE-P5-CLOSURE-001):binding notes.pending
+# append-only 追加 P5 语义勘正句(闭合限定 G8 registration 面,483c4543
+# 时点设备执行开放,现已正式闭案 boot 已消费),BINDING_SHA256_PIN 同笔
+# 重钉为实测值 4dfab1ab…;旧值 931ce407… 系验收勘正批时点真值。
+# 本文件批二段基线注释与注释块批二项再勘正:483c4543 直接父=a89a40eb
+# (核验线 139th,03:30 勘正曾误写 23f4ee17 系曾祖父),其余三处父指
+# 实测无误零触碰;ADJUDICATION 追加勘正注记三(历史正文零改写)+
+# EV42 SUMS binding/ADJ 两行重钉(34 行保持);RUN_PLAN_SHA256_PIN/
+# 控制段三钉/PROBE_GATE_FILE_SHA256_PIN 全部不动(rp 与 exp41_gates
+# 本批零改动)。
 # 2026-12-15 03:30 CST 验收勘正批(58622 验收函+守护三十三批两项 P2 扩展自查):
 # notes.g8_registration 八处行面勘正为七处 [3,30,116,118,134,145,147](:136
 # 两版均空串,G0 记录系批二才落)改变 binding 字节,BINDING_SHA256_PIN 同笔
 # 重钉为实测值 931ce407…;旧值 f78be1dc… 系 M0-7 勘正批时点真值;本文件
 # 注释块四处基线尖同笔勘正为 git 实测直接父(G6 批 0598ae11/批一 23f4ee17/
-# 批二 23f4ee17/收口 0b03276a,原误标均系祖父);ADJUDICATION 追加勘正注记二
+# 批二 a89a40eb——04:05 再勘正,03:30 曾误写 23f4ee17 系曾祖/收口 0b03276a,
+# 原误标均系祖父或曾祖);ADJUDICATION 追加勘正注记二
 # (一.2 括注非冻结文原文撤销+两项 P2 采纳,历史正文零改写)+EV42 SUMS 两行
 # 重钉(34 行保持);RUN_PLAN_SHA256_PIN/控制段三钉/PROBE_GATE_FILE_SHA256_PIN
 # 全部不动(rp 与 exp41_gates 本批零改动)。
@@ -561,9 +573,12 @@ BINDING_SHA256_PIN = (
 # (plan_sha256 两遍构造,148 行保持,段1/段3 零触碰,段2 重钉);
 # G0-a..d/f fresh PASS 实测 at=2026-12-14T18:02:25Z,G0-e 入口内 boot 前 fresh;
 # SUMS binding 行重钉(23 保持);落库推送 CI 绿后才 boot。
-# 基线尖 23f4ee171dcf0329491f1c46d95d0ce7b99df79d(勘正 2026-12-15 03:30:
-# git 实测 483c4543 直接父=23f4ee17 核验线 138th;原误标 8fc542c0 系祖父,
-# 同 P2 扩展自查;本批 rp 变化恰 [3,136] 两行实测,:136 G0 记录系本批才落)。
+# 基线尖 a89a40eba6816289db7f5ffe83f12e20e8415bbd(勘正 2026-12-15 04:05:
+# git log -1 --format=%P 483c4543 实测直接父=a89a40eb 核验线 139th LOG 笔,
+# 02:00:26 落链,夹在批一 8fc542c0 与批二 483c4543 之间;03:30 勘正曾误写
+# 23f4ee17 系曾祖父(8fc542c0 直接父),原初误标 8fc542c0 系祖父,
+# EXP30B-35-BINDING-PREMATURE-P5-CLOSURE-001 同批父指再勘正,
+# 见 ADJUDICATION 勘正注记三;本批 rp 变化恰 [3,136] 两行实测,:136 G0 记录系本批才落)。
 # 2026-12-15 01:50 CST G8 注册批(双凭证:12-15 日函 aaf3ca42+确认件 c2edbd2f,附录 A):六叶键
 # (dra/authorization/authorization_note/run_plan_status/notes.pending/
 # notes.g8_registration);rp 七处行面 [3,30,116,118,134,145,147](148 行保持,

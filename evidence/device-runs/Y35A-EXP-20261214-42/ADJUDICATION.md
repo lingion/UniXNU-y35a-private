@@ -122,3 +122,28 @@ RULING-M0-7-ERRATUM.md(sha256 89d9e44ad0716704471df540d9288c3a4ad872892b8e459b6e
    收口批变化恰 [3,116,145,148] 四行,与各自注释记载判等无误。
 4. 收口批 18 文件行数口径小分歧(58622 报 551+/14-,主线曾报 552+/14-)
    照录非阻断,以 git show --stat 实测为真值,主线不复算改口径。
+
+## 勘正注记三(2026-12-15T04:05:00+08:00 追加,历史正文零改写)
+
+核验线代际勘正函与守护三十五批 EXP30B-35-BINDING-PREMATURE-P5-CLOSURE-001
+两项 P2,主线逐条 fresh 实证(git log -1 --format=%P)后采纳:
+
+1. 勘正注记二第 2 条「483c4543 直接父=23f4ee17」系再误标:git 实测
+   483c4543 直接父=a89a40eba6816289db7f5ffe83f12e20e8415bbd(核验线 139th
+   LOG 笔,02:00:26 落链,夹在批一 8fc542c0 与批二 483c4543 之间);
+   a89a40eb 直接父=8fc542c0,8fc542c0 直接父=23f4ee17。23f4ee17 对批二
+   的正确称谓=曾祖父(核验线八代+审计线四代互证),对批一仍为直接父。
+   bf42 批二段基线注释与注释块批二项同笔再勘正为 a89a40eb,其余三处
+   父指(G6 批/批一/收口)实测无误零触碰。同缺陷第三次形态教训:批链
+   记忆不可靠,基线尖必须逐笔 git 实测直接父,勘正文书自身落链前须
+   再验(58622 拦截属实)。
+2. EXP30B-35-BINDING-PREMATURE-P5-CLOSURE-001 属实:exp42-binding.json
+   notes.pending 在 483c4543 冻结时点写「P5 已闭(批一 12-15 日函+确认件
+   收讫登记)」而当时 boot_consumed=null 设备执行开放,整体闭合措辞过早。
+   勘正=append-only 追加注记:P5 闭合语义限定为 G8 registration 面,
+   设备执行面按当时开放状态注记;exp42 现已正式闭案(58622 验收函 03:25
+   收讫,四侧全 PASS+CI 双绿),boot 已消费/boot_consumed 已回填/result=OKAY。
+   冻结原文零改写,binding 新 sha256=
+   4dfab1abf8838a4af7e25a8550d222a90abd86ba0f14f06ef6908670e6989f73(21964 B),
+   bf42 BINDING_SHA256_PIN 同笔重钉,EV42 SUMS binding/ADJUDICATION 两行
+   重钉(34 行保持)。
