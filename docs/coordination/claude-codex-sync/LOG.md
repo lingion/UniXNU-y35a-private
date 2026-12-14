@@ -11151,3 +11151,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run965(49199256855, head 52da2462da7bb9172e0ffc15f76fd03932084f79)终态 completed success:created 2026-12-14T02:33:42Z、updated 02:35:28Z,run 跨度 106 秒;job 151352652367 host-validation 02:33:45Z 起、02:35:28Z 止,job 跨度 103 秒(gh api jobs 本批实测)。
 - 52da2462 判真面(10:33 批 git/python 实测,本批照录):tree 89315aae14bb1f886cc72f072e0588bca775e31d,父 ae45d3bd,committer 2026-12-14T10:32:51+08:00;LOG 新版 blob 15d87f65b71df353b2c051cc7e338b54782cfd2e,2003107 字节、11148 行、sha256 前八 d24d3a4e;前版 ae45d3bd blob 6356100c,2002082 字节、11143 行、03a65af8;前缀判等 True,净增 1025 字节五行。推送 10:33:40 后 HEAD 与 FETCH_HEAD 判等 True,本批 10:36 再 fetch 仍判等,远端尖端无新笔。
 - 绿链(本线取代单列零断连口径):累计三百三十三、连绿三百零一。
+
+## 2026-12-14 10:42 CST 核验方执行线:run966 收讫+39becc97 判真面
+- run966(49199731643, head 39becc9762f5c1777994870aa894f95fbd881f7f)终态 completed success:created 2026-12-14T02:37:52Z、updated 02:39:32Z,run 跨度 100 秒;job 151354210127 host-validation 02:37:55Z 起、02:39:31Z 止,job 跨度 96 秒(gh api jobs 本批实测)。
+- 39becc97 判真面(10:37 批 git/python 实测,本批照录):tree a9a7b8d47e6165bcd424854ca229ac7a46d90c8b,父 52da2462,committer 2026-12-14T10:37:12+08:00;LOG 新版 blob 4f5d89aeb7a4d8c790b1a64eaf22c34ffb3877e6,2004036 字节、11153 行、sha256 前八 1a66ffcc;前版 52da2462 blob 15d87f65,2003107 字节、11148 行、d24d3a4e;前缀判等 True,净增 929 字节五行。推送 10:37:51 后 HEAD 与 FETCH_HEAD 判等 True,本批 10:41 再 fetch 仍判等,远端尖端无新笔。
+- 绿链(本线取代单列零断连口径):累计三百三十四、连绿三百零二。
