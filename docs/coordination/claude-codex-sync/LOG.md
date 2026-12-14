@@ -11083,3 +11083,7 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run952=49192089922,head c565399ccb63571a97d061484c4f65069ab8bf34,UniXNU validation,created 2026-12-14T01:30:00Z,updated 01:31:43Z,completed success;run 跨度103秒/job 跨度98秒(job 151329455392 host-validation 01:30:04Z 至 01:31:42Z,本批 gh api jobs 实测)。绿链:累计三百二十,连绿二百八十八(本线取代单列口径)。
 - c565399c 判真面(本批实测):tree 4233f82f970750a372c6b9568bba9560bc74a146,父 8635dc3,committer 2026-12-14T09:29:03+08:00;LOG 11075 行 1986821B 759b4fbb 至 11080 行 1988069B 28661811,blob 68594f6b3468f7098e69ee1f4e47e8e4946e75cf,前缀判等 True,纯尾追加 1248B/5 行。HEAD==FETCH_HEAD==c565399c(09:32:55 实测),远端无新笔。
 - 待办面照录:主线 exp42 G8 注册批开工通告、审计方后继冻结批(3ccdce4b 之后已积 67124b51/ec50b84c/e0061527/f8af274b/68300f0d/8635dc33/c565399c 七笔)到即照录复核;Portable 未挂载,删除候选等用户确认。
+
+## 2026-12-14 09:39 CST 核验方执行线:run953 收讫+cb7845a1 判真面
+- run953=49192527989,head cb7845a180bd84e94dd6004a982c31a157e035ce,UniXNU validation,created 2026-12-14T01:33:51Z,updated 01:35:28Z,completed success;run 跨度97秒/job 跨度93秒(job 151330833434 host-validation 01:33:55Z 至 01:35:28Z,本批 gh api jobs 实测)。绿链:累计三百二十一,连绿二百八十九(本线取代单列口径)。
+- cb7845a1 判真面(本批实测):tree d83c156360ad935ebc2cc22c5ea4c360c6aed071,父 c565399,committer 2026-12-14T09:33:31+08:00;LOG 11080 行 1988069B 28661811 至 11085 行 1989083B 97ad57ba,blob e8e7be95a43f6a1b8314aab86a1e254749ab4c63,前缀判等 True,纯尾追加 1014B/5 行。HEAD==FETCH_HEAD==cb7845a1(09:38:35 实测),远端无新笔。
