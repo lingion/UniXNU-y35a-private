@@ -153,7 +153,9 @@ allocated 静态基座的源级来源未定位:
   hfs_sysctl_register 幂等化(跳过已编号 oid),消除二次插入自环。
   解码器/gates 契约/DESIGN 勘误注同笔连锁重钉;新 BOUND run-plan+全门禁+G0
   才准再 boot。2026-12-14 日窗口已用 1/100。
-- 历史 exp40 audit 文档、exp41-decode.txt、RESULT.md 判读原文均不改写。## 八、勘误注(2026-12-14 05:36 CST 纯文档勘误批,58622 收口 PASS 函 a3453699/7087 B 第六节;追加注,历史原文不改写)
+- 历史 exp40 audit 文档、exp41-decode.txt、RESULT.md 判读原文均不改写。
+
+## 八、勘误注(2026-12-14 05:36 CST 纯文档勘误批,58622 收口 PASS 函 a3453699/7087 B 第六节;追加注,历史原文不改写)
 
 1. :117 路径勘误:本文第四节「scripts/ci/audit_hfs_sysctl_double_register.py」系误写,仓内实际路径 scripts/y35a/audit_hfs_sysctl_double_register.py(git ls-tree 判真,scripts/ci 无此件;本主线勘正批亦曾按误写路径 shasum 报 No such file 后 find 实读纠正,同一教训)。
 2. §2.4 末句勘误:「hfs 9 成员不在 early 集内,由 hfs_sysctl_register 运行时注册」与二进制实证相反,且与本文 §三「前 8 个 oid 已被 early/ctor 路径编号」自相矛盾。勘正句(照 58622 函第六节):「early 注册 1457 项(13 项 NOAUTO 跳过),hfs 9 成员全部在 early 集内且全部注册;set 内静态 number=-1 为链接期值,运行时已由 early 编号;walk 二次插入才触环」。主线独立复核(2026-12-14 05:35 CST,冻结内核 468a4f48 fresh 解析):__sysctl_set set#656-664 九成员 kind 逐项解析 NOAUTO(0x02000000)位全 False,全部进 early 注册;与 58622 源级+二进制双证一致。该事实再证幂等化(跳过已编号 oid)判据对 9 成员(含 allocated)全真,exp42 DESIGN 采勘正句,禁采原误句。
