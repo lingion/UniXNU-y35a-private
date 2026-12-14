@@ -506,7 +506,14 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "e4b0f66f1c9a5da2df9c9c9cf69032f1fa62ed2b5ee4acb85212094c7cb40d1d")
 BINDING_SHA256_PIN = (
-    "cbed5fea45277eebf2c0575cebfff689bdec4e70a842f36065d5156e85e4721f")
+    "fb4e5a19245908d5f7535705e17a3d86294c39d69a2de1c656fa64df841ac64f")
+# 2026-12-15 06:58 CST 成对笔再补钉(exp43 第七键批连锁):
+# decoder_sha256 9db12296->87018b86+decoder_note 追加第七键段+hist 第六条
+# +probe_gate count 68->69+notes.count_pair 换新+probe_gate test_sha256
+# a87a9100->2fc8e914(exp41_gates 六键断言升七键)改变 binding 字节,
+# BINDING_SHA256_PIN 同笔重钉为实测值 fb4e5a19…;旧值 cbed5fea… 系
+# exp43 patch 落地批时点真值;PROBE_GATE_FILE_SHA256_PIN 同笔重钉
+# (exp41_gates 本批改字节);RUN_PLAN_SHA256_PIN/控制段钉不动。
 # 2026-12-15 05:50 CST 成对笔再补钉(exp43 patch 落地批 13f0e85f 连锁):
 # probe_gate count 67->68+notes.count_pair 登记改写改变 binding 字节,
 # BINDING_SHA256_PIN 同笔重钉为实测值 cbed5fea…;旧值 3f57068e… 系
@@ -538,12 +545,12 @@ BINDING_SHA256_PIN = (
 # (exp40 disasm_pins S5 同款)。binding probe_gate.test_sha256 同值;
 # 任何未来协调改动必须显式重钉、留 diff 痕;只随注册批更新。
 PROBE_GATE_FILE_SHA256_PIN = (
-    "a87a9100b8e6dbc02a86bd74ef5c9b2e873a80fcd38b678fc9dcf1f55cd3e06e")
+    "2fc8e914af5dd40709c31b1cb59ef938f85376181289333398741d8cc74721fd")
 
 # notes.count_pair 全字符串 oracle(自 binding 实读钉定,整删/改一字均 RED)
 COUNT_PAIR_NOTE = (
-    '本批 focused 清单 67->68(+tests/test_y35a_exp43_variant_contract.py),'
-    'exp30b/exp40/exp41/exp42 四侧 binding count 同值 68,成对笔同 commit')
+    '本批 focused 清单 68->69(+tests/test_y35a_exp43_decoder_key.py),'
+    'exp30b/exp40/exp41/exp42 四侧 binding count 同值 69,成对笔同 commit')
 
 # blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED。
 # P4 收尾批(2026-12-13 22:08 CST)收 P4 条目:双次只读探针判等 exp40 页。
@@ -578,10 +585,10 @@ def test_count_pair_note_oracle():
     note = b["notes"].get("count_pair")
     assert note == COUNT_PAIR_NOTE, (
         "notes.count_pair 与钉定全文不判等:成对笔登记被整删或改写")
-    for fact in ("67->68", "exp43_variant_contract"):
+    for fact in ("68->69", "exp43_decoder_key"):
         assert fact in note, ("count_pair 成对笔关键事实缺失: " + fact)
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 68, (
-        "probe_gate.validation_pytest_manifest_files 偏离 68:与成对笔登记值失配")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 69, (
+        "probe_gate.validation_pytest_manifest_files 偏离 69:与成对笔登记值失配")
 
 
 def test_main_binding_carries_no_runtime_qualified_key():

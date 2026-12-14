@@ -54,7 +54,7 @@
     "three_sites_same_batch": "decoder EXP30B_KERNEL_PREFIX constant / PAGE_CONTRACTS key via same constant / run plan mapping table"
   },
   "decoder": "scripts/y35a/decode_y35a_page.py",
-  "decoder_sha256": "9db122966d0766eb8c63478b29e8f72b094b16e52d95a306b7019b77d331463d",
+  "decoder_sha256": "87018b867ed59778587ce563d3b97ee3ab62a820bc26138f8e44bbdaeb70e76f",
   "decoder_flag_discipline": "device decode command carries --expect-kernel-prefix 9d63edf8680cdc46 and never --reserved-slots; omitting the flag is the only default entry (30b page-generation reserved set (0xC0,) applies via prefix mapping); empty/whitespace/malformed lists are refused rc1 at argument layer (N4 fail-closed, rev6.10 empty-string override semantics voided)",
   "probe_pages": {
     "main_matrix_dir": "tests/fixtures/exp30b-probe-pages",
@@ -82,7 +82,7 @@
     "test": "tests/test_y35a_exp30b_gates.py",
     "test_sha256": "4698fe8875dd7e7cdea7ac6b1ac4f10c6f8af0b84686144abad431986af59053",
     "groups": 34,
-    "validation_pytest_manifest_files": 68,
+    "validation_pytest_manifest_files": 69,
     "wiring_commit": "b5e1d40"
   },
   "boot_args_sha256": "8f1c6cb706f7a78fcb426106e90bf9e342ef3634bb929783adc8fbdae1ba2d08",
@@ -153,7 +153,8 @@
     "probe_gate_count_64": "2026-12-14 08:20 CST 成对笔登记(exp42 解码器第六键批同笔): probe_gate.validation_pytest_manifest_files 63->64, 配对对象是同笔 workflow focused 清单新增一行 tests/test_y35a_exp42_decoder_key.py(exp42 解码器第六键契约 9 用例=封闭键导出 2+判读继承 5+负控 2, EXP42_KERNEL_PREFIX=f32de9dbc3a9f201 单点常量 measured native run 49174127143 head 2a88980a, 槽集逐字继承 EXP41_INSTRUMENTATION_SLOTS, 判读走 exp41 表零新行, RED 锚=五键现状 7 failed 行为红(前缀拒判 rc1)+2 passed 负控, GREEN 9 passed)+test_y35a_workflow_path_coverage.py GATE_INPUTS 伴生两输入接线同笔+y35a-ci-package.yml 两事件 paths 各增契约行; 照 b750f258/probe_gate_count_63 成对笔先例, focused 清单行数/exp30b-binding 与 exp40-binding 与 exp41-binding 三侧 count 同值 64; 本批解码器第六键落地, decoder_sha256 三侧重钉 b1e7a866->ef6ac809(pin_rebackfill_history 登记), exp41_gates/exp40_gates 六键断言连锁改字节(41/40 binding probe_gate.test_sha256 同笔重钉 b9c2ed37->a87a9100/f77ec71b->34940dcf), exp41 bound/dra/authorization 三键零触碰, 其余键零改动。",
     "probe_gate_count_66": "2026-12-14 12:55 CST 成对笔登记(exp42 linked-gate 落库批同笔): probe_gate.validation_pytest_manifest_files 64->66, 配对对象是同笔 workflow focused 清单新增两行 tests/test_y35a_linked_gate_exp42_workflow.py(exp42 LINKED-GATE 正式 Actions workflow 契约锁, 11 passed/7 subtests 实测, crossref PENDING 行锁, G3 收讫后独立笔回填) + tests/test_y35a_linked_gate_exp42_normalize.py(exp42 内核链接门等值契约 417 passed, 派生自 exp41 normalize 母本, 门终稿 sha 44dc88d8 钉定, scatter 5 行/island 2 行 +0x20 重钉, cold 实测空表, PARSE_PINS 双侧 27655/1668188 与 27655/1668182, whitelist 五 smc +0x20 重锚)+test_y35a_workflow_path_coverage.py GATE_INPUTS 伴生两条目接线同笔+y35a-ci-package.yml 两事件 paths 各增 exp42 workflow 行/两契约行/idempotent patch 行; 照 probe_gate_count_64 成对笔先例, focused 清单行数/exp30b-binding 与 exp40-binding 与 exp41-binding 三侧 count 同值 66, 本批解码器零改动, decoder_sha256 三侧不动, exp41 bound/dra/authorization 三键零触碰, 其余键零改动。",
     "probe_gate_count_67": "2026-12-14 15:57 CST 主线代写(exp42 backfill 契约落库批成对同笔): probe_gate.validation_pytest_manifest_files 66->67, 配对对象是同笔 workflow focused 清单新增 tests/test_y35a_exp42_binding_backfill.py 一行(exp42 binding backfill 契约, 派生自 exp41 1076 行母本 copy-and-reanchor, G3 21 键实测钉+DRAFT 三 blockers 全字面+DESIGN 表区规范化收录锁+forbidden 三值注册表); 照 probe_gate_count_66 成对笔先例键值代写与 workflow 同 commit 落库, 其余键零改动。",
-    "probe_gate_count_68": "2026-12-15 05:50 CST 主线代写(exp43 patch 落地批成对补笔): probe_gate.validation_pytest_manifest_files 67->68, 配对对象是已落库 13f0e85f5a685fa2807d5b4a807a98c0692971d9 workflow focused 清单新增 tests/test_y35a_exp43_variant_contract.py 一行; 13f0e85f 单侧落库致 HEAD 配对契约红(validation run 49398070636 AssertionError (68, 67) 七处), 本笔补齐另一侧, 照 probe_gate_count_67 成对笔先例由主线键值代写, 其余键零改动。"
+    "probe_gate_count_68": "2026-12-15 05:50 CST 主线代写(exp43 patch 落地批成对补笔): probe_gate.validation_pytest_manifest_files 67->68, 配对对象是已落库 13f0e85f5a685fa2807d5b4a807a98c0692971d9 workflow focused 清单新增 tests/test_y35a_exp43_variant_contract.py 一行; 13f0e85f 单侧落库致 HEAD 配对契约红(validation run 49398070636 AssertionError (68, 67) 七处), 本笔补齐另一侧, 照 probe_gate_count_67 成对笔先例由主线键值代写, 其余键零改动。",
+    "probe_gate_count_69": "2026-12-15 06:58 CST 成对笔登记(exp43 第七键批同笔): probe_gate.validation_pytest_manifest_files 68->69, 配对对象是同笔 workflow focused 清单新增一行 tests/test_y35a_exp43_decoder_key.py(exp43 解码器第七键契约, 21 用例=封闭键三+判读行为十五+负控三, RED 18F3P 行为红→GREEN 21P, EXP43_DECODER 环境变量供 RED 锚指修前副本)+test_y35a_workflow_path_coverage.py GATE_INPUTS 伴生两输入接线同笔+y35a-ci-package.yml 两事件 paths 各增契约行; 照 b8ea6cd7 第六键成对笔先例, focused 清单行数/exp30b/exp40/exp41/exp42 四侧 binding count 同值 69; 本批解码器连锁(decoder_sha256 重钉与 pin_rebackfill_history 登记)属同批第七键成对笔, 其余键零改动。"
   },
   "pin_rebackfill_history": [
     {
@@ -210,6 +211,13 @@
       "decoder_sha256_old": "f0155f3ab165b5f9eee639b62115105f4fb3946eb709992cdc3539688611fc96",
       "decoder_sha256_new": "9db122966d0766eb8c63478b29e8f72b094b16e52d95a306b7019b77d331463d",
       "reason": "M6 m5-implies ronly blind-spot erratum (verifier ruling 2026-12-15 03:25-03:39 window, RULING-M6-RONLY-ERRATUM.md in EV40 criteria/, consuming RULING-M0-7-ERRATUM open item 1): frozen m0-m6-criteria.md :101 implication premise wrong for the ronly path (same root as :70); probe-v2 C6 write order 5/6/7/8 all on the vfs_mountroot success path, unrelated to hfs flush, so CC==1 with CB==7 and C6 in {5,6,7} is a legal real page. Decoder :322 and generator m0_m6_failures exempt cc==1 and cb==7 in the same pen; RED/GREEN contract test_m6_ronly_exemption_cc1cb7_c6_5_6_7 (in-memory patch, no new bins): three green combos reach M2-RONLY-SKIP-FLUSH, cc0c6=5/cc2c6=6 stay red, cc3 unaffected. RED on pre-fix decoder sha f0155f3a: exactly 3 subtests failed; GREEN after fix. 57-page matrix audit: only page55 (cc=0) hits the old lock, zero expectation flips, expected.tsv/matrix/bins/main SUMS byte-unchanged, rc distribution 33/17/5/2 unchanged. Frozen criteria text untouched."
+    },
+    {
+      "at": "2026-12-15T06:58+08:00",
+      "head": "939f0dcc8839724b606af12599c188d61dd4dce4",
+      "decoder_sha256_old": "9db122966d0766eb8c63478b29e8f72b094b16e52d95a306b7019b77d331463d",
+      "decoder_sha256_new": "87018b867ed59778587ce563d3b97ee3ab62a820bc26138f8e44bbdaeb70e76f",
+      "reason": "exp43 decoder seventh-key batch: EXP43_KERNEL_PREFIX=db3d6604aae35aea single-point constant (measured native run 49407581796, head d21c2ef31301ae7dedbbf6dd88867ff837139501, mach.development.t7001.unstripped sha256 db3d6604aae35aeaa7897b4b62355113a588e5b8127677f570172065faeaa5db 13435000 B, candidate artifact id 16816323368 zip digest sha256:f18e1551..., kernel-artifact.json sha256 field equals the macho bytes shasum); PAGE_CONTRACTS seventh key = independent 36-slot row (EXP41_INSTRUMENTATION_SLOTS 28 verbatim + 8 new 0xC2/0xC9/0xD2/0xD3 markers + 0xD4/0xD5/0xD6/0xD7 snapshots), adjudicate_exp43 per EV43 DESIGN pre-registered table rows 1/2/3/4/6/7 (0x52 aux slot outside the contract, snapshot monotonicity B>=A rc3, row-4 PTH-GUARD-PASS success triple, row-7 SATURATED-IRQ observation only); new contract tests/test_y35a_exp43_decoder_key.py RED 18F3P (behavioral red, negative controls green) -> GREEN 21P; six-key assertions upgraded to seven at six test files (page_decoder/30b_instrumentation/exp40_gates/exp41_gates/exp41_probe_contract/exp42_decoder_key); focused list 68->69 paired same pen; exp40/41 gates byte changes rebackfilled into probe_gate.test_sha256; paired-pen rebackfill, HEAD anchor = batch-base 939f0dcc (rebase may rewrite, sha pins are authoritative)"
     }
   ]
 }

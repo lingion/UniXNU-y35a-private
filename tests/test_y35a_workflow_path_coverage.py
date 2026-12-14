@@ -266,6 +266,14 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "scripts/y35a/decode_y35a_page.py",
         "evidence/device-runs/Y35A-EXP-20261214-42/DESIGN.md",
     ),
+    # exp43 decoder seventh-key contract: loads the real decoder module
+    # via EXP43_DECODER (repo-relative default) and locks the seventh
+    # closed key against the exp43 DESIGN pre-registered clause (36-slot
+    # independent row, order-42/43 marker + snapshot semantics).
+    "tests/test_y35a_exp43_decoder_key.py": (
+        "scripts/y35a/decode_y35a_page.py",
+        "evidence/device-runs/Y35A-EXP-20261215-43/DESIGN.md",
+    ),
     # exp40 binding backfill (G3 21-key batch): reads the landed exp40
     # binding, the 30B binding count pair and the validation focused list
     # (HEAD blobs). Both bindings live under evidence/, watched by the

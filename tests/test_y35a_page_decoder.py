@@ -337,11 +337,12 @@ class Exp30bContractExports(DecoderTestBase):
         self.assertEqual(set(slots), set(self.EXP30B_SLOTS))
         self.assertEqual(len(slots), 16)
 
-    def test_page_contracts_hold_exactly_six_keys(self):
-        # G4 closed-key upgrade (exp40) + exp41 append + exp42 append:
-        # exactly six keys (three frozen + exp40 + exp41 + exp42). Never
-        # a subset assertion; arbitrary extra keys must still fail.
-        # Prior keys keep their slot/reserved semantics byte-for-byte.
+    def test_page_contracts_hold_exactly_seven_keys(self):
+        # G4 closed-key upgrade (exp40) + exp41 append + exp42 append
+        # + exp43 append: exactly seven keys (three frozen + exp40 +
+        # exp41 + exp42 + exp43). Never a subset assertion; arbitrary
+        # extra keys must still fail. Prior keys keep their
+        # slot/reserved semantics byte-for-byte.
         contracts = getattr(dec, "PAGE_CONTRACTS", None)
         self.assertIsNotNone(contracts, "decoder must export PAGE_CONTRACTS")
         prefix = getattr(dec, "EXP30B_KERNEL_PREFIX", None)
@@ -354,9 +355,12 @@ class Exp30bContractExports(DecoderTestBase):
         exp42_key = getattr(dec, "EXP42_KERNEL_PREFIX", None)
         self.assertIsNotNone(exp42_key, "decoder must export EXP42_KERNEL_PREFIX")
         self.assertRegex(exp42_key, r"^[0-9a-f]{16}$")
+        exp43_key = getattr(dec, "EXP43_KERNEL_PREFIX", None)
+        self.assertIsNotNone(exp43_key, "decoder must export EXP43_KERNEL_PREFIX")
+        self.assertRegex(exp43_key, r"^[0-9a-f]{16}$")
         self.assertEqual(set(contracts),
                          {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix,
-                          exp40_key, exp41_key, exp42_key})
+                          exp40_key, exp41_key, exp42_key, exp43_key})
         self.assertIsNotNone(getattr(dec, "EXP40_KERNEL_PREFIX", None),
                              "decoder must export EXP40_KERNEL_PREFIX (G4)")
         for old in ("eb1c6a3fe29ec73c", "787732273eaf8d99"):
@@ -374,6 +378,13 @@ class Exp30bContractExports(DecoderTestBase):
         slots42, reserved42 = contracts[exp42_key]
         self.assertEqual(tuple(slots42), tuple(dec.EXP41_INSTRUMENTATION_SLOTS))
         self.assertEqual(tuple(reserved42), (0xC0,))
+        slots43, reserved43 = contracts[exp43_key]
+        self.assertEqual(tuple(slots43), tuple(dec.EXP43_INSTRUMENTATION_SLOTS))
+        self.assertEqual(tuple(reserved43), (0xC0,))
+        self.assertNotEqual(exp43_key, exp42_key,
+                            "exp43 prefix must never reuse the exp42 value")
+        self.assertNotEqual(exp43_key, exp41_key,
+                            "exp43 prefix must never reuse the exp41 value")
         self.assertNotEqual(exp40_key, prefix,
                             "exp40 prefix must never reuse the 30B value")
         self.assertNotEqual(exp41_key, prefix,

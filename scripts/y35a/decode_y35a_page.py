@@ -490,6 +490,136 @@ EXP41_KERNEL_PREFIX = "468a4f48f01ea4e2"
 # table (post-erratum 9-version) with zero new adjudication lines.
 EXP42_KERNEL_PREFIX = "7566d8da7f2f9c03"
 
+# --- exp-43 contract (order-42 pthread NULL guard + order-43 launchd
+# window cursors; truth sources =
+# evidence/device-runs/Y35A-EXP-20261215-43/DESIGN.md pre-registered
+# seventh-key clause and the frozen patch pair
+# native-y35a-pthread-shim-null-guard-v1.patch sha 5523bd57... /
+# native-y35a-launchd-window-probe-v1.patch sha e4c64bfb...). The
+# exp40/41 frozen tables stay untouched; the exp43 contract is an
+# independent row. Generation discrimination stays pinned to the
+# expected KERNEL_PREFIX (exp30b §5.8 inherited).
+#
+# Measured CI backfill (native run 49407581796, head
+# d21c2ef31301ae7dedbbf6dd88867ff837139501): first 16 hex of the exp43
+# native kernel sha256
+# db3d6604aae35aeaa7897b4b62355113a588e5b8127677f570172065faeaa5db
+# (mach.development.t7001.unstripped 13435000 B; candidate artifact id
+# 16816323368, zip digest sha256:f18e1551..., kernel-artifact.json
+# sha256 field equals the macho bytes shasum). The package-side
+# kernel.macho + boot3.img embedded-prefix equality is the G3
+# confirmation step, never a second truth source. Reusing any prior
+# generation's value (30B 9d63edf8680cdc46, exp40 6e4dc340cd2e8f48,
+# exp41 468a4f48f01ea4e2, exp42 7566d8da7f2f9c03, retired pre-rebind
+# f32de9dbc3a9f201) is forbidden.
+EXP43_KERNEL_PREFIX = "db3d6604aae35aea"
+
+# 28-slot exp42 contract inherited verbatim (order 41 guard adds no
+# stores) + 8 new slots = 36. Markers (TMARK/BMARK store value = slot
+# number itself, unhit = 0): 0xC2 pth_proc_hashinit NULL-guard hit,
+# 0xC9 pth_proc_hashdelete NULL-guard hit, 0xD2 cursor A
+# (bsd_utaskbootstrap 前), 0xD3 cursor B (cloneproc 返回后).
+# Snapshots: 0xD4/0xD5 = A-point 0x86/0x8E, 0xD6/0xD7 = B-point
+# 0x86/0x8E; legality = monotonicity B >= A when both cursors are set.
+EXP43_NEW_SLOTS = (0xC2, 0xC9, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7)
+EXP43_INSTRUMENTATION_SLOTS = EXP41_INSTRUMENTATION_SLOTS + EXP43_NEW_SLOTS
+EXP43_MARKER_SLOTS = (0xC2, 0xC9, 0xD2, 0xD3)
+
+SLOT_LABELS.update({
+    0xC2: "exp43 pth_proc_hashinit NULL-guard hit (marker=0xC2)",
+    0xC9: "exp43 pth_proc_hashdelete NULL-guard hit (marker=0xC9)",
+    0xD2: "exp43 cursor A before bsd_utaskbootstrap (marker=0xD2)",
+    0xD3: "exp43 cursor B after cloneproc return (marker=0xD3)",
+    0xD4: "exp43 A-point snapshot of 0x86 rtclock_intr count",
+    0xD5: "exp43 A-point snapshot of 0x8E mach_absolute_time ticks",
+    0xD6: "exp43 B-point snapshot of 0x86 rtclock_intr count",
+    0xD7: "exp43 B-point snapshot of 0x8E mach_absolute_time ticks",
+})
+
+def adjudicate_exp43(raw: bytes) -> tuple[str, list[str], list[str]]:
+    """exp-43 criteria (DESIGN pre-registered table, fixed evaluation
+    order): row 1 instrument-not-effective -> row 2 new-slot legality
+    (marker value sets + snapshot monotonicity) -> inherited exp41/exp40
+    M0/M6 completeness (incl. M0-2 panic and the M0-7 cb<6 erratum) ->
+    row 7 irq observation -> row 4 success triple -> row 6 window
+    family -> inherited exp41 branch. Returns (branch token, failures,
+    lines); rc decisions stay with the caller (reserved -> 2 first,
+    fails -> 3, otherwise token -> 0).
+    """
+    g = lambda s: slot_value(raw, s)
+    out: list[str] = []
+    fails: list[str] = []
+    c5 = g(0xC5)
+    ce, cf, d0, d1 = g(0xCE), g(0xCF), g(0xD0), g(0xD1)
+    c2, d2, d3 = g(0xC2), g(0xD2), g(0xD3)
+    d4, d5, d6, d7 = g(0xD4), g(0xD5), g(0xD6), g(0xD7)
+
+    # ---- row 1: instrument-not-effective. 0x52 is the order-21
+    # pthread_init aux slot OUTSIDE the 36-slot contract; referencing
+    # it here never extends the contract (DESIGN 行1 注). ----
+    if c5 == 3 and ce == 0 and cf == 0 and d0 == 0 and d1 == 0:
+        fails.append("M0-exp43: SR 四槽全零而 0xC5=3:仪器未生效,先审 patch 是否进链/宏是否编译")
+    if g(0x52) == 0:
+        fails.append("M0-exp43: 0x52 辅助槽(order-21 pthread_init,合同外)不命中:仪器链未运行,先审 patch 进链")
+    if fails:
+        return "INCONCLUSIVE-INSTRUMENT", fails, out
+
+    # ---- row 2: new-slot value sets (marker semantics: hit value =
+    # the slot number itself, unhit = 0) ----
+    for s in EXP43_MARKER_SLOTS:
+        v = g(s)
+        if v not in (0, s):
+            fails.append(f"M0-exp43: 0x{s:02X}={v:#x} 越出 marker 合法值集 {{0, 0x{s:02X}}}")
+    # snapshot monotonicity only when both cursors are set: B unset
+    # with zero B snapshots is DESIGN row 6 (window hang), not a
+    # contradiction.
+    if d2 != 0 and d3 != 0:
+        if d6 < d4:
+            fails.append(f"M0-exp43: 0xD6={d6} < 0xD4={d4}:B 点 count 快照单调违例,仪器矛盾")
+        if d7 < d5:
+            fails.append(f"M0-exp43: 0xD7={d7} < 0xD5={d5}:B 点时间戳快照单调违例,仪器矛盾")
+    if fails:
+        return "INCONCLUSIVE-INSTRUMENT", fails, out
+
+    # ---- rows 2/3 inherited face: exp41 post-erratum value sets +
+    # exp40 M0/M6 completeness (M0-2 panic intercept, M0-7 cb<6
+    # erratum caliber) pass through verbatim; any failure -> rc3. ----
+    branch41, fails41, out41 = adjudicate_exp41(raw)
+    if fails41:
+        return "INCONCLUSIVE-INSTRUMENT", fails41, out + out41
+
+    # ---- row 7: irq differential rate observation (frozen denominator
+    # 19200000, DESIGN 行7 依据链四层; observation only, never changes
+    # the verdict). ----
+    if d2 != 0 and d3 != 0 and d7 > d5:
+        hz = (d6 - d4) * TIMER_FREQ_HZ / (d7 - d5)
+        if hz > IRQ_STORM_THRESHOLD_HZ:
+            out.append(f"SATURATED-IRQ 观察项: 窗口 irq 差分速率={hz:.1f} Hz 超上界 {IRQ_STORM_THRESHOLD_HZ:.0f} Hz,只登记不改判读")
+    if g(0xCC) == 1 and g(0xCB) == 7:
+        out.append("ronly 副轴: 0xCC==1 且 0xCB==7 按勘正后判读表为合法终态(RULING-M0-7-ERRATUM)")
+
+    # ---- row 4: success condition (no panic + guard hit + both
+    # cursors). Registration/mountroot facts reported as-is. ----
+    if c2 == 0xC2 and d2 == 0xD2 and d3 == 0xD3:
+        reg = "REGISTER-PASS" if c5 == 4 else f"注册面如实登记: 0xC5={c5:#x}"
+        mount = ("MOUNTROOT-PASS" if g(0xC6) in (7, 8) and g(0x67) != 0
+                 else f"mountroot 面如实登记: 0xC6={g(0xC6):#x} 0x67={g(0x67):#x}")
+        out.append(f"DESIGN 行4: {reg}+{mount}+PTH-GUARD-PASS(NULL 守卫命中且双游标置位,无 panic)")
+        out.append("boot 终态按下一阻塞点如实判读(launchd 起否/新挂点/看门狗),禁双变量归因")
+        return "PTH-GUARD-PASS", fails, out + out41
+
+    # ---- row 6: guard hit but cursor B unset, no panic: the hang sits
+    # between A and B (bsd_utaskbootstrap front/back segments and
+    # cloneproc internals, 58622 裁决第四点放宽口径). ----
+    if c2 == 0xC2 and d3 == 0:
+        seg = "窗内后段(游标 A 已置位)" if d2 != 0 else "窗前段(游标 A 未置位)"
+        out.append(f"DESIGN 行6: 0xC2 命中而 0xD3 不置位且无 panic,{seg};挂点在 A 与 B 之间,含 bsd_utaskbootstrap 前后段与 cloneproc 内部,按 exp40 M1 表族延伸")
+        return "M1-GAP-WINDOW", fails, out + out41
+
+    # ---- every other shape: inherited exp41 verdict verbatim. ----
+    return branch41, fails41, out + out41
+
+
 # Branch tokens frozen at the exp41 decoder landing: SR-* rows follow
 # the DESIGN pre-registered table one-to-one; the exp40 family tokens
 # stay reachable under the exp41 key for every non-refined形态.
@@ -503,6 +633,15 @@ EXP41_BRANCH_TOKENS = (
     "M4-BUSY-LOOP", "M5-IO-ATTRIBUTES", "M5-PROBE-TAIL", "M5-VNODE-LABEL",
     "M5-TAIL-PASS", "ENODEV-RECUR",
     "INCONCLUSIVE-UNLISTED", "RESERVED_SLOT_VIOLATION",
+)
+
+# exp43 rows extend the inherited exp41 token set; PTH-KEXT-REQUIRED
+# (DESIGN row 5) is a page-level ADJUDICATION verdict shape (launchd
+# restart loops need multi-window evidence), kept registered here so
+# the frozen token table names it; SATURATED-IRQ is an observation
+# line, never a branch verdict (DESIGN row 7).
+EXP43_BRANCH_TOKENS = EXP41_BRANCH_TOKENS + (
+    "PTH-GUARD-PASS", "M1-GAP-WINDOW", "PTH-KEXT-REQUIRED",
 )
 
 SLOT_LABELS.update({
@@ -643,15 +782,17 @@ def adjudicate_exp41(raw: bytes) -> tuple[str, list[str], list[str]]:
     return branch, fails40, out + out40
 
 
-# prefix -> (instrumentation slot set, reserved set). Exactly six keys
+# prefix -> (instrumentation slot set, reserved set). Exactly seven keys
 # (rev6.6 closed-key discipline + G4 exp40 append + exp41 append +
-# exp42 append); any other prefix is refused (rc 1), never heuristically
-# judged. The exp41/exp42 keys go through the single-point
-# EXP41_KERNEL_PREFIX / EXP42_KERNEL_PREFIX constants (measured CI
-# native backfill; package receipt confirms, never replaces). The exp42
-# slot set inherits EXP41_INSTRUMENTATION_SLOTS verbatim (order 41 adds
-# a guard, zero new stores), so exp42 pages adjudicate through the
-# exp41 table by slot-set equality.
+# exp42 append + exp43 append); any other prefix is refused (rc 1),
+# never heuristically judged. The exp41/exp42/exp43 keys go through the
+# single-point EXP41_KERNEL_PREFIX / EXP42_KERNEL_PREFIX /
+# EXP43_KERNEL_PREFIX constants (measured CI native backfill; package
+# receipt confirms, never replaces). The exp42 slot set inherits
+# EXP41_INSTRUMENTATION_SLOTS verbatim (order 41 adds a guard, zero new
+# stores), so exp42 pages adjudicate through the exp41 table by
+# slot-set equality; the exp43 slot set is the independent 36-slot row
+# (28 inherited + 8 new) with its own adjudication branch.
 PAGE_CONTRACTS = {
     "eb1c6a3fe29ec73c": (EXP30_INSTRUMENTATION_SLOTS, DEFAULT_RESERVED),
     "787732273eaf8d99": (EXP30_INSTRUMENTATION_SLOTS, DEFAULT_RESERVED),
@@ -659,6 +800,7 @@ PAGE_CONTRACTS = {
     EXP40_KERNEL_PREFIX: (EXP40_INSTRUMENTATION_SLOTS, (0xC0,)),
     EXP41_KERNEL_PREFIX: (EXP41_INSTRUMENTATION_SLOTS, (0xC0,)),
     EXP42_KERNEL_PREFIX: (EXP41_INSTRUMENTATION_SLOTS, (0xC0,)),
+    EXP43_KERNEL_PREFIX: (EXP43_INSTRUMENTATION_SLOTS, (0xC0,)),
 }
 
 # Historical regression prefixes kept on the legacy exp-30 decode path
@@ -1042,6 +1184,7 @@ def main(argv: list[str] | None = None) -> int:
     exp30b_mode = contract is not None and contract[0] == EXP30B_INSTRUMENTATION_SLOTS
     exp40_mode = contract is not None and contract[0] == EXP40_INSTRUMENTATION_SLOTS
     exp41_mode = contract is not None and contract[0] == EXP41_INSTRUMENTATION_SLOTS
+    exp43_mode = contract is not None and contract[0] == EXP43_INSTRUMENTATION_SLOTS
     reserved = (explicit_reserved if explicit_reserved is not None
                 else (contract[1] if contract is not None else DEFAULT_RESERVED))
 
@@ -1121,6 +1264,24 @@ def main(argv: list[str] | None = None) -> int:
             for reason in fails:
                 print("exp30b completeness/self-consistency failure:", reason)
             print("status: INCONCLUSIVE (exp-30b instrumentation missing or inconsistent)")
+            return 3
+        print(f"branch: {branch}")
+        print(f"status: {branch}")
+        return 0
+
+    if exp43_mode:
+        print("== exp43 adjudication ==")
+        branch, fails, lines = adjudicate_exp43(raw)
+        for line in lines:
+            print(line)
+        if reserved_bad:
+            print("status: RESERVED_SLOT_VIOLATION")
+            return 2
+        if fails:
+            for reason in fails:
+                print("exp43 completeness/contradiction failure:", reason)
+            print(f"defect-branch: {branch}")
+            print("status: INCONCLUSIVE (exp-43 instrument defect or contradiction; M0 failure = no second boot shot)")
             return 3
         print(f"branch: {branch}")
         print(f"status: {branch}")

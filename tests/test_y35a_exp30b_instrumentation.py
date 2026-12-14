@@ -261,12 +261,16 @@ class PatchShapeContract(unittest.TestCase):
         exp42_key = getattr(decode_y35a_page, "EXP42_KERNEL_PREFIX", None)
         self.assertIsNotNone(exp42_key,
                              "decoder must export EXP42_KERNEL_PREFIX (exp42)")
+        exp43_key = getattr(decode_y35a_page, "EXP43_KERNEL_PREFIX", None)
+        self.assertIsNotNone(exp43_key,
+                             "decoder must export EXP43_KERNEL_PREFIX (exp43)")
         self.assertEqual(
             set(contracts),
             {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix, exp40_key,
-             exp41_key, exp42_key},
-            "PAGE_CONTRACTS must hold exactly the six expected keys "
-            "(three frozen + exp40 G4 + exp41 append + exp42 append); "
+             exp41_key, exp42_key, exp43_key},
+            "PAGE_CONTRACTS must hold exactly the seven expected keys "
+            "(three frozen + exp40 G4 + exp41 append + exp42 append "
+            "+ exp43 append); "
             "arbitrary extra keys must fail (rev6.6 closed-key discipline)")
         self.assertIsNotNone(
             getattr(decode_y35a_page, "EXP40_KERNEL_PREFIX", None),
@@ -289,6 +293,12 @@ class PatchShapeContract(unittest.TestCase):
         self.assertEqual(tuple(reserved42), (0xC0,))
         self.assertEqual(tuple(slots42),
                          tuple(decode_y35a_page.EXP41_INSTRUMENTATION_SLOTS))
+        slots43, reserved43 = contracts[exp43_key]
+        self.assertEqual(tuple(reserved43), (0xC0,))
+        self.assertEqual(tuple(slots43),
+                         tuple(decode_y35a_page.EXP43_INSTRUMENTATION_SLOTS))
+        self.assertNotEqual(exp43_key, exp42_key,
+                            "exp43 prefix must never reuse the exp42 value")
         self.assertNotEqual(exp40_key, prefix,
                             "exp40 prefix must never reuse the 30B value")
         self.assertNotEqual(exp41_key, prefix,

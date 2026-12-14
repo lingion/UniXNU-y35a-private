@@ -142,7 +142,8 @@ def sr(ce, d0, cf=OIDP, d1=OIDP, c5=3):
 
 
 class SixthKeyExports(unittest.TestCase):
-    """封闭键纪律:恰六键,exp42 键经 EXP42_KERNEL_PREFIX 常量单点定义。"""
+    """封闭键纪律:exp42 键经 EXP42_KERNEL_PREFIX 常量单点定义(第六键;
+    exp43 第七键追加后表恰七键)。"""
 
     def test_exp42_prefix_export_is_measured_not_copied(self):
         prefix = getattr(dec, "EXP42_KERNEL_PREFIX", None)
@@ -154,13 +155,14 @@ class SixthKeyExports(unittest.TestCase):
             self.assertNotEqual(prefix, forbidden,
                                 "exp42 prefix must never reuse " + forbidden)
 
-    def test_page_contracts_hold_exactly_six_keys(self):
+    def test_page_contracts_hold_exactly_seven_keys(self):
         contracts = dec.PAGE_CONTRACTS
         exp42_key = getattr(dec, "EXP42_KERNEL_PREFIX", MEASURED_PREFIX)
         self.assertEqual(set(contracts),
                          {"eb1c6a3fe29ec73c", "787732273eaf8d99",
                           dec.EXP30B_KERNEL_PREFIX, dec.EXP40_KERNEL_PREFIX,
-                          dec.EXP41_KERNEL_PREFIX, exp42_key})
+                          dec.EXP41_KERNEL_PREFIX, exp42_key,
+                          dec.EXP43_KERNEL_PREFIX})
         for old in ("eb1c6a3fe29ec73c", "787732273eaf8d99"):
             self.assertEqual(tuple(contracts[old][0]),
                              dec.EXP30_INSTRUMENTATION_SLOTS)
@@ -179,6 +181,13 @@ class SixthKeyExports(unittest.TestCase):
                          "exp42 slot set must inherit exp41 verbatim (order 41 "
                          "adds a guard, zero new stores)")
         self.assertEqual(tuple(res42), (0xC0,))
+        slots43, res43 = contracts[dec.EXP43_KERNEL_PREFIX]
+        self.assertEqual(tuple(slots43), tuple(dec.EXP43_INSTRUMENTATION_SLOTS),
+                         "exp43 slot set is the independent 36-slot row "
+                         "(28 inherited + 8 new)")
+        self.assertEqual(tuple(res43), (0xC0,))
+        self.assertNotEqual(dec.EXP43_KERNEL_PREFIX, exp42_key,
+                            "exp43 prefix must never reuse the exp42 value")
 
 
 class InheritedAdjudication(unittest.TestCase):
