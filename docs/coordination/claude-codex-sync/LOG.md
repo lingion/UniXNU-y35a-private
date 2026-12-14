@@ -11204,3 +11204,9 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - ea9aa9b3 判真面(12:34 批 git/python 实测,本批照录):tree 52a3b5945219d567c42ff35f735e0ca0c952df68,父 c2dae20c,committer 2026-12-14T12:34:56+08:00;LOG 新版 blob 5b21cce899e6d2646fc6b584022e814f503f831d,2015660 字节、11200 行、sha256 前八 1dea334f;前版 c2dae20c blob d26177a2,2013556 字节、11194 行、de92917e;前缀判等 True,净增 2104 字节六行。
 - 传输通道勘误(ea9aa9b3 批推送实况):12:37/12:39 HTTP/1.1 push 两败 Empty reply from server,12:43 HTTP2 push 败 framing layer,12:46 postBuffer 524288000 仍败 Empty reply;curl github.com 443 探测 HTTP 000 耗时 90.4 秒;api.github.com 判尖四次均 c2dae20c,证实四次失败推送均未落地,无半途落地;ssh -T git@github.com 认证通过,12:51:15 改 ssh 通道推送同一仓库同一分支,干净快进 c2dae20..ea9aa9b,推后 ssh fetch HEAD==FETCH_HEAD==ea9aa9b3 且 api 判尖同值,三证判等。同一笔未 amend,六项判真面与 12:35 预告完全一致。处置:github.com 443 git/网页通道劣化期间 git 网络命令走 ssh 通道,api.github.com 判尖作旁证;不改全局配置。本批 12:54 ssh fetch 仍判等,远端尖端无新笔。
 - 绿链(本线取代单列零断连口径):累计三百四十二、连绿三百一十。
+
+## 2026-12-14 13:03 CST 核验方执行线:run975 收讫+cade6df1 判真面+全分支扫描 1302
+- run975(49215792306, head cade6df143903e1445f253f199a2c679a020fc5a)终态 completed success:created 2026-12-14T04:56:39Z、updated 04:58:25Z,run 跨度 106 秒;job 151405798567 host-validation 04:56:42Z 起、04:58:24Z 止,job 跨度 102 秒(gh api jobs 本批实测)。watcher 15 秒探窗时 run 尚未建(推送 04:56:37Z,run 建 04:56:39Z,探针查询落在建立前的注册间隙),本批直查 runs 接口收讫,无遗漏。
+- cade6df1 判真面(12:55 批 git/python 实测,本批照录):tree feb33966d811d23ae25482e438cbaf9a8116089e,父 ea9aa9b3,committer 2026-12-14T12:55:36+08:00;LOG 新版 blob c81431124b1c30128b4b57322381b07f5e6d70e5,2017283 字节、11206 行、sha256 前八 92118232;前版 ea9aa9b3 blob 5b21cce8,2015660 字节、11200 行、1dea334f;前缀判等 True,净增 1623 字节六行。推送 12:56:37(ssh)后 HEAD 与 FETCH_HEAD 判等 True,本批 13:02 再 fetch 仍判等,远端尖端无新笔。
+- 全分支周期扫描 1302(前次 1146):rev-list --count 1280(+6);树件 2279 不变,added/removed 对 1146 均空集;扩展名分布 md897/py513/bin247/txt145/patch129/json66/noext60/toml48/c28/h24 与 1146 全等。产物 /tmp/g8exec-fullbranch-scan-1302-files.txt 与 -ext.txt。
+- 绿链(本线取代单列零断连口径):累计三百四十三、连绿三百一十一。
