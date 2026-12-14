@@ -8,12 +8,21 @@ Truth sources:
   semantics and the adjudication table inherited verbatim from exp41
   (post-erratum 9-version); copying an old prefix is forbidden.
 
-Measured CI backfill anchor: native run 49174127143 (head 2a88980a),
-mach.development.t7001.unstripped sha256
-f32de9dbc3a9f20168da8efab35556f500b8c7b80ae81b0a26352d236c53b5cf
-(candidate zip mach == kernel bytes, receipt exp42-build-49174127143).
-The package-side kernel.macho + boot3.img embedded-prefix equality is
-the separate G3 confirmation step, never a second truth source.
+Measured CI backfill anchor (m42 re-dispatch erratum): native run
+49185493956 (head 9de279096d33eea9890d6a1efebcece3161da3ab, manifest
+sha256 892f22cf1cde3be23acbc37c058b1e83853d140ee336ce724d9342e4926077d0
+pinned by native-build-plan), mach.development.t7001.unstripped sha256
+7566d8da7f2f9c0321cc9f48bc2ab801a9871d2f709b3e45c8a67b0edd427cf7
+(candidate zip mach == kernel bytes, receipts
+m42-49185493956-kernel / m42-49185493956-candidate). The earlier
+49174127143 build (f32de9dbc3a9f201) predates the R208 producer rebind;
+its prefix is retired and forbidden as the exp42 key. Byte diff between
+the two kernels is build metadata only (LC_UUID + version timestamp in
+__TEXT, debug-map file-index offsets in __LINKEDIT); __TEXT_EXEC and
+all data segments are byte-equal, so the slot-set inheritance below is
+unchanged. The package-side kernel.macho + boot3.img embedded-prefix
+equality is the separate G3 confirmation step, never a second truth
+source.
 
 The exp42 slot set equals EXP41_INSTRUMENTATION_SLOTS verbatim (order
 41 adds a guard, zero new stores), so the decoder's slot-set-equality
@@ -50,14 +59,16 @@ dec = importlib.util.module_from_spec(spec)
 sys.modules["decode_y35a_page"] = dec
 spec.loader.exec_module(dec)
 
-# Measured CI backfill anchor (native run 49174127143, head 2a88980a);
-# the decoder constant must equal this literal and must never reuse any
-# prior generation's value.
-MEASURED_PREFIX = "f32de9dbc3a9f201"
+# Measured CI backfill anchor (m42 re-dispatch native run 49185493956,
+# head 9de27909); the decoder constant must equal this literal and must
+# never reuse any prior generation's value — including the retired
+# pre-rebind exp42 build 49174127143 prefix f32de9dbc3a9f201.
+MEASURED_PREFIX = "7566d8da7f2f9c03"
 FORBIDDEN_LEGACY = ("eb1c6a3fe29ec73c", "787732273eaf8d99")
 FORBIDDEN_30B = "9d63edf8680cdc46"
 FORBIDDEN_EXP40 = "6e4dc340cd2e8f48"
 FORBIDDEN_EXP41 = "468a4f48f01ea4e2"
+FORBIDDEN_EXP42_PRE_REBIND = "f32de9dbc3a9f201"
 OIDP = 0xFFFFFFF0079AB120
 RET = 0x8000000000000000
 
@@ -139,7 +150,7 @@ class SixthKeyExports(unittest.TestCase):
                              "decoder must export EXP42_KERNEL_PREFIX (sixth key)")
         self.assertEqual(prefix, MEASURED_PREFIX)
         for forbidden in (FORBIDDEN_30B, FORBIDDEN_EXP40, FORBIDDEN_EXP41,
-                          *FORBIDDEN_LEGACY):
+                          FORBIDDEN_EXP42_PRE_REBIND, *FORBIDDEN_LEGACY):
             self.assertNotEqual(prefix, forbidden,
                                 "exp42 prefix must never reuse " + forbidden)
 

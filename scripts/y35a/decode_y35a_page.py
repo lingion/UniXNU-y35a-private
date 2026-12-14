@@ -463,20 +463,25 @@ EXP41_INSTRUMENTATION_SLOTS = EXP40_INSTRUMENTATION_SLOTS + EXP41_NEW_SLOTS
 # 6e4dc340cd2e8f48 values is forbidden.
 EXP41_KERNEL_PREFIX = "468a4f48f01ea4e2"
 
-# Measured CI backfill (exp42 sixth key): first 16 hex of the exp42
-# native kernel sha256
-# f32de9dbc3a9f20168da8efab35556f500b8c7b80ae81b0a26352d236c53b5cf
-# (native run 49174127143, head 2a88980a, receipt
-# exp42-build-49174127143: candidate zip mach == kernel bytes
-# byte-equal). The package-side kernel.macho + boot3.img embedded-prefix
-# equality is the G3 confirmation step, never a second truth source.
-# Reusing the 30B 9d63edf8680cdc46, exp40 6e4dc340cd2e8f48 or exp41
-# 468a4f48f01ea4e2 values is forbidden. Order 41 adds the idempotence
-# guard only (zero new stores), so the exp42 slot set inherits
-# EXP41_INSTRUMENTATION_SLOTS verbatim and the slot-set-equality mode
-# discrimination routes exp42 pages through the exp41 adjudication
+# Measured CI backfill (exp42 sixth key, m42 re-dispatch erratum): first
+# 16 hex of the exp42 native kernel sha256
+# 7566d8da7f2f9c0321cc9f48bc2ab801a9871d2f709b3e45c8a67b0edd427cf7
+# (native run 49185493956, head 9de27909, manifest sha256 892f22cf...
+# pinned by native-build-plan; receipts m42-49185493956-kernel /
+# m42-49185493956-candidate: candidate zip mach == kernel bytes
+# byte-equal). The pre-rebind build 49174127143 prefix f32de9dbc3a9f201
+# is retired and forbidden: the two kernels differ only in build
+# metadata (LC_UUID + version timestamp, __LINKEDIT debug-map offsets);
+# __TEXT_EXEC and all data segments are byte-equal. The package-side
+# kernel.macho + boot3.img embedded-prefix equality is the G3
+# confirmation step, never a second truth source. Reusing the 30B
+# 9d63edf8680cdc46, exp40 6e4dc340cd2e8f48, exp41 468a4f48f01ea4e2 or
+# retired pre-rebind f32de9dbc3a9f201 values is forbidden. Order 41 adds
+# the idempotence guard only (zero new stores), so the exp42 slot set
+# inherits EXP41_INSTRUMENTATION_SLOTS verbatim and the slot-set-equality
+# mode discrimination routes exp42 pages through the exp41 adjudication
 # table (post-erratum 9-version) with zero new adjudication lines.
-EXP42_KERNEL_PREFIX = "f32de9dbc3a9f201"
+EXP42_KERNEL_PREFIX = "7566d8da7f2f9c03"
 
 # Branch tokens frozen at the exp41 decoder landing: SR-* rows follow
 # the DESIGN pre-registered table one-to-one; the exp40 family tokens

@@ -54,7 +54,7 @@
     "three_sites_same_batch": "decoder EXP30B_KERNEL_PREFIX constant / PAGE_CONTRACTS key via same constant / run plan mapping table"
   },
   "decoder": "scripts/y35a/decode_y35a_page.py",
-  "decoder_sha256": "ef6ac809e523b7119a30dc49c7e19ef08fdfa1cca73a7942ac588da00ed0d1d8",
+  "decoder_sha256": "b5d6dfaa4e7b41a431f35fa7882182a33de8768ec229fba8f2df7720fe4d20f6",
   "decoder_flag_discipline": "device decode command carries --expect-kernel-prefix 9d63edf8680cdc46 and never --reserved-slots; omitting the flag is the only default entry (30b page-generation reserved set (0xC0,) applies via prefix mapping); empty/whitespace/malformed lists are refused rc1 at argument layer (N4 fail-closed, rev6.10 empty-string override semantics voided)",
   "probe_pages": {
     "main_matrix_dir": "tests/fixtures/exp30b-probe-pages",
@@ -184,6 +184,14 @@
       "decoder_sha256_new": "ef6ac809e523b7119a30dc49c7e19ef08fdfa1cca73a7942ac588da00ed0d1d8",
       "probe_gate_test_sha256_new": null,
       "reason": "exp42 decoder sixth-key batch: EXP42_KERNEL_PREFIX=f32de9dbc3a9f201 single-point constant (measured native run 49174127143, head 2a88980a, kernel sha f32de9dbc3a9f20168da8efab35556f500b8c7b80ae81b0a26352d236c53b5cf, candidate zip mach == kernel bytes byte-equal); PAGE_CONTRACTS sixth key with slot set inheriting EXP41_INSTRUMENTATION_SLOTS verbatim (order 41 adds the idempotence guard, zero new stores; exp42 pages adjudicate through the exp41 table by slot-set equality, zero new adjudication lines); five-key assertions upgraded to six at five test files; paired-pen rebackfill, HEAD anchor = batch-base a8317306 (rebase may rewrite, sha pins are authoritative)"
+    },
+    {
+      "at": "2026-12-14T09:00+08:00",
+      "head": "67124b512d0e2aee66472c7bba3fd362b1a8173e",
+      "decoder_sha256_old": "ef6ac809e523b7119a30dc49c7e19ef08fdfa1cca73a7942ac588da00ed0d1d8",
+      "decoder_sha256_new": "b5d6dfaa4e7b41a431f35fa7882182a33de8768ec229fba8f2df7720fe4d20f6",
+      "probe_gate_test_sha256_new": "4698fe8875dd7e7cdea7ac6b1ac4f10c6f8af0b84686144abad431986af59053",
+      "reason": "exp42 sixth-key m42 re-dispatch erratum: EXP42_KERNEL_PREFIX f32de9dbc3a9f201 -> 7566d8da7f2f9c03 single-point constant (measured native run 49185493956, head 9de27909, manifest sha256 892f22cf1cde3be23acbc37c058b1e83853d140ee336ce724d9342e4926077d0 pinned by native-build-plan, kernel sha 7566d8da7f2f9c0321cc9f48bc2ab801a9871d2f709b3e45c8a67b0edd427cf7, candidate zip mach == kernel bytes byte-equal); the pre-rebind 49174127143 prefix is retired and forbidden (two kernels differ only in build metadata: LC_UUID + version timestamp in __TEXT, debug-map offsets in __LINKEDIT; __TEXT_EXEC and all data segments byte-equal, slot-set inheritance unchanged); paired-pen rebackfill, HEAD anchor = batch-base 67124b51 (rebase may rewrite, sha pins are authoritative)"
     }
   ]
 }

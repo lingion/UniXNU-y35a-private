@@ -50,8 +50,8 @@
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
   "source_provenance_sha256": "6508b27b882fa6a220420cb6b3fd69a0afb290fb53aa35638a71abde24d55a34",
   "decoder": "scripts/y35a/decode_y35a_page.py",
-  "decoder_sha256": "ef6ac809e523b7119a30dc49c7e19ef08fdfa1cca73a7942ac588da00ed0d1d8",
-  "decoder_note": "exp41 落库重钉(2026-12-13):EXP41_KERNEL_PREFIX=468a4f48f01ea4e2 单点常量,PAGE_CONTRACTS 恰五键(exp41 键经同一常量),exp30b 16 槽+exp40 8 槽语义保留+新 4 槽 0xCE/0xCF/0xD0/0xD1,保留集 (0xC0,);判读序=instrument-not-effective→M0 四槽合法性→SR-*按表序→0xC5=4 族→结构不可达防御→INCONCLUSIVE-UNLISTED(DESIGN 预注册);2026-12-14 勘正批(58622):S9 值集上界 8->9 五处勘正+四伴生文案,新 sha b1e7a866,详见 pin_rebackfill_history;2026-12-14 第六键批:EXP42_KERNEL_PREFIX=f32de9dbc3a9f201 单点常量(native run 49174127143 head 2a88980a 实测,禁复制旧前缀),PAGE_CONTRACTS 恰六键(exp42 槽集逐字继承 EXP41_INSTRUMENTATION_SLOTS,order41 只加 guard 零新 store,判读按槽集判等走 exp41 表零新行),新 sha ef6ac809,详见 pin_rebackfill_history",
+  "decoder_sha256": "b5d6dfaa4e7b41a431f35fa7882182a33de8768ec229fba8f2df7720fe4d20f6",
+  "decoder_note": "exp41 落库重钉(2026-12-13):EXP41_KERNEL_PREFIX=468a4f48f01ea4e2 单点常量,PAGE_CONTRACTS 恰五键(exp41 键经同一常量),exp30b 16 槽+exp40 8 槽语义保留+新 4 槽 0xCE/0xCF/0xD0/0xD1,保留集 (0xC0,);判读序=instrument-not-effective→M0 四槽合法性→SR-*按表序→0xC5=4 族→结构不可达防御→INCONCLUSIVE-UNLISTED(DESIGN 预注册);2026-12-14 勘正批(58622):S9 值集上界 8->9 五处勘正+四伴生文案,新 sha b1e7a866,详见 pin_rebackfill_history;2026-12-14 第六键批:EXP42_KERNEL_PREFIX=f32de9dbc3a9f201 单点常量(native run 49174127143 head 2a88980a 实测,禁复制旧前缀),PAGE_CONTRACTS 恰六键(exp42 槽集逐字继承 EXP41_INSTRUMENTATION_SLOTS,order41 只加 guard 零新 store,判读按槽集判等走 exp41 表零新行),新 sha ef6ac809,详见 pin_rebackfill_history;2026-12-14 m42 勘正批:EXP42_KERNEL_PREFIX 重绑 7566d8da7f2f9c03(native run 49185493956 head 9de27909 实测,pre-rebind f32de9dbc3a9f201 退役禁用,两内核仅构建元数据差(__TEXT LC_UUID+版本时间戳/__LINKEDIT debug-map 偏移),__TEXT_EXEC 与全部数据段字节判等,槽集继承不变),新 sha b5d6dfaa,详见 pin_rebackfill_history",
   "decoder_flag_discipline": "解码命令带 --expect-kernel-prefix <exp41 binding 回填值>,禁带 --reserved-slots;缺省不传旗标是唯一默认入口(exp41 页代保留集 (0xC0,) 经页代映射自动生效);空串/空白/畸形列表参数层 rc1 拒(N4 fail-closed 继承)",
   "decode_command_template": "python3 -I scripts/y35a/decode_y35a_page.py <exp40页> <exp41页> --expect-kernel-prefix 468a4f48f01ea4e2",
   "design_doc": "evidence/device-runs/Y35A-EXP-20261213-41/DESIGN.md",
@@ -162,6 +162,14 @@
       "decoder_sha256_new": "ef6ac809e523b7119a30dc49c7e19ef08fdfa1cca73a7942ac588da00ed0d1d8",
       "probe_gate_test_sha256_new": "a87a9100b8e6dbc02a86bd74ef5c9b2e873a80fcd38b678fc9dcf1f55cd3e06e",
       "reason": "exp42 decoder sixth-key batch: EXP42_KERNEL_PREFIX=f32de9dbc3a9f201 single-point constant (measured native run 49174127143, head 2a88980a, kernel sha f32de9dbc3a9f20168da8efab35556f500b8c7b80ae81b0a26352d236c53b5cf, candidate zip mach == kernel bytes byte-equal); PAGE_CONTRACTS sixth key with slot set inheriting EXP41_INSTRUMENTATION_SLOTS verbatim (order 41 adds the idempotence guard, zero new stores; exp42 pages adjudicate through the exp41 table by slot-set equality, zero new adjudication lines); five-key assertions upgraded to six at five test files; paired-pen rebackfill, HEAD anchor = batch-base a8317306 (rebase may rewrite, sha pins are authoritative)"
+    },
+    {
+      "at": "2026-12-14T09:00+08:00",
+      "head": "67124b512d0e2aee66472c7bba3fd362b1a8173e",
+      "decoder_sha256_old": "ef6ac809e523b7119a30dc49c7e19ef08fdfa1cca73a7942ac588da00ed0d1d8",
+      "decoder_sha256_new": "b5d6dfaa4e7b41a431f35fa7882182a33de8768ec229fba8f2df7720fe4d20f6",
+      "probe_gate_test_sha256_new": "a87a9100b8e6dbc02a86bd74ef5c9b2e873a80fcd38b678fc9dcf1f55cd3e06e",
+      "reason": "exp42 sixth-key m42 re-dispatch erratum: EXP42_KERNEL_PREFIX f32de9dbc3a9f201 -> 7566d8da7f2f9c03 single-point constant (measured native run 49185493956, head 9de27909, manifest sha256 892f22cf1cde3be23acbc37c058b1e83853d140ee336ce724d9342e4926077d0 pinned by native-build-plan, kernel sha 7566d8da7f2f9c0321cc9f48bc2ab801a9871d2f709b3e45c8a67b0edd427cf7, candidate zip mach == kernel bytes byte-equal); the pre-rebind 49174127143 prefix is retired and forbidden (two kernels differ only in build metadata: LC_UUID + version timestamp in __TEXT, debug-map offsets in __LINKEDIT; __TEXT_EXEC and all data segments byte-equal, slot-set inheritance unchanged); paired-pen rebackfill, HEAD anchor = batch-base 67124b51 (rebase may rewrite, sha pins are authoritative)"
     }
   ],
   "notes": {

@@ -506,7 +506,12 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "e4b0f66f1c9a5da2df9c9c9cf69032f1fa62ed2b5ee4acb85212094c7cb40d1d")
 BINDING_SHA256_PIN = (
-    "09f454ba17875385b12edba2feef75e3dcfaf6ac3f650fc4307894898ab5dc83")
+    "05227795cb691d4fbf6e60f1c2798fc1acd2890a194ef8c475e6c334e97e0bd5")
+# 2026-12-14 09:00 CST 成对笔再补钉(exp42 第六键 m42 勘正批连锁):
+# decoder_sha256 重钉 ef6ac809->b5d6dfaa+decoder_note 追加勘正段改变
+# binding 字节,BINDING_SHA256_PIN 同笔重钉为实测值 05227795…;旧值
+# 09f454ba… 系第六键批时点真值;RUN_PLAN_SHA256_PIN 与
+# PROBE_GATE_FILE_SHA256_PIN 不动(exp41_gates 本批零改动)。
 # 候选第二层(exp41 reanchor):probe_gate 判读门契约文件外层整文件 sha 钉
 # (exp40 disasm_pins S5 同款)。binding probe_gate.test_sha256 同值;
 # 任何未来协调改动必须显式重钉、留 diff 痕;只随注册批更新。

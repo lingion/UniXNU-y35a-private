@@ -496,11 +496,16 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa")
 BINDING_SHA256_PIN = (
-    "e10063a20e1885e9fa1ff48377548f4cd34c2cdd82e95dd47814b56d572e14ed")
+    "b52038395b7e886ac787bb2e617ecb1b6ea0ba5ee6d6933dd7407a5439768729")
 # 2026-12-13 18:02 CST 成对笔补钉(exp41 解码器批 6fa03ba 连锁):
 # decoder_sha256/probe_gate test_sha256 重钉改变 binding 字节,本常量同笔
 # 重钉为实测值;旧值 a9b7d77d… 系 P3-ERRATUM 批时点真值,事件登记于
 # binding.pin_rebackfill_history;红 run 49095107396 即此锁族。
+# 2026-12-14 09:00 CST 成对笔再补钉(exp42 第六键 m42 勘正批连锁):
+# decoder_sha256 重钉 ef6ac809->b5d6dfaa 改变 binding 字节,
+# BINDING_SHA256_PIN 同笔重钉为实测值 b5203839…;旧值 e10063a2… 系
+# 第六键批时点真值,事件登记于 binding.pin_rebackfill_history;
+# RUN_PLAN_SHA256_PIN/DISASM_PINS_SHA256_PIN 不动(两文件零改动)。
 # 2026-12-13 21:45 CST 成对笔再补钉(exp41 P1/P8 双契约落库批连锁):
 # probe_gate count 57->59+notes.probe_gate_count_59 登记改变 binding 字节,
 # BINDING_SHA256_PIN 同笔重钉为实测值 383e279c…;旧值 09beae04… 系
