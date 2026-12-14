@@ -70,3 +70,15 @@ probe-v2 补丁、exp40/41/42 历史页与 decode 输出)全部零触碰;
 勘误以本记录为据。exp43 DESIGN 判读表行 7「0xCC==1+0xCB==7 按勘正后
 判读表为合法终态」自本批起对 C6∈{5,6,7} 全域成立(设计稿原文零回改,
 以本记录补全口径)。
+
+## 六 开放项闭合登记(append-only,2026-12-15 04:35 CST)
+
+RULING-M0-7-ERRATUM.md 第四节开放项第 1 条(M6 :319 ronly 盲区,登记交
+58622)以 M6 修码批 commit 763dc1045c2bd1f4edffb84ecb8ab8798bbbc954
+(单父 e82c545ac71ed4efb02f60cc99ec66222bcb4094)为闭合凭证:58622 裁决
+照单落地,decoder/gen 同笔豁免 cc==1 且 cb==7,红绿契约与 57 页依赖面
+审计见本记录第三节。CI 收讫:validation 编 1153 run 49384541858 success
+实算 117 秒(审计线第一百六十五笔判真回执),package 编 654 run
+49384541562 success 实算 40 秒,linked gate exp42 编 5 run 49384541584
+head 同为 763dc104 在跑(终态候补录,本注记不预断)。冻结 M0-7 勘正书
+原文(sha 89d9e44a)零回改,闭合以本节为据。
