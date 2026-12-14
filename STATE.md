@@ -1,5 +1,20 @@
 # UniXNU Y35A 状态
 
+更新时间:2026-12-14T08:30:00+08:00。第六键成对笔(本批):b8ea6cd76f9a981e013a504b7c99c9a00601bc12
+已 push 双侧判等(18 件 381+/61-,中间值 d7156202/cf94a4e0 未推即作废);
+EXP42_KERNEL_PREFIX=f32de9dbc3a9f201 单点常量+PAGE_CONTRACTS 恰六键,
+槽集逐字继承 exp41,零新判读行;decoder 新终值 ef6ac809/58625 B,三 binding
+00503912/e10063a2/09f454ba count 63->64,三 SUMS 13/21/20 OK;RED 7F2P->
+GREEN 9P,连锁 824P+941 subtests,rebase 后动态腿 479P+573 subtests。
+e9ca51e4 三 run(49180656927/932/49180657011)全绿收讫,producer 重绑收口。
+新 run validation 49185164988+package 49185164912 in_progress,守望 bts6bt6go;
+审计线预告+更正函已发,核验方领判真+冻结复算+RED 复演。设备零动作,
+dra=false,exp42 恰一次合同未消费,日窗口 1/100。
+下一步:新 run 收讫->以最新落库态 dispatch exp42 native build(m42 重派,
+driver run 49178406474)->LINKED-GATE->PACKAGE->PROBE->新 BOUND run-plan
+(baseline_allowed=55c11b52)->G6/G8->G0 fresh->恰一次 RUN;GATE-001 重签等待。
+
+## 历史状态段落(exp42 前置二第一批原文):
 更新时间:2026-12-14T06:15:00+08:00。exp42 前置二第一批(本批):四件
 commit 08bba9c552e2661e54f6a472ca96c069fbb1bfc2 已 push 判等 TRUE
 (order-41 幂等补丁 8bbba3e6/1069 B+exp42 manifest 3a29f528/42 链+EV42
