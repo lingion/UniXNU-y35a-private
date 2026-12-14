@@ -5,9 +5,20 @@
 MOUNTROOT-PASS+POST-MOUNT-DATA-ABORT)。方向依据=58622 三问裁决第 5 条
 (EV42 ADJUDICATION 勘正注记一第 5 条照录):主轴=panic 归因(CI 侧 kernel
 UUID 1995981C-056A-3B6E-A366-34D4AA848BD6 配对符号化 pc/lr,far=0x40 函数与
-字段定位;挂点窗=mountroot 成功后 launchd 前含 root remount 链,按 M1-GAP
-法加两点游标);副轴=ronly 语义复核+irq 上界计数槽。状态机位置:DESIGN。
+字段定位;挂点窗=mountroot 成功后 launchd 前,按 M1-GAP
+法加两点游标;窗内 remount 事实按 58622 五点裁决第五点勘正,见判读表
+行 7 与 ASCII 节:窗内无 remount 调用,remount-rw 预期在 launchd 后
+用户态);副轴=ronly 语义复核+irq 上界计数槽。状态机位置:DESIGN。
 BOUND 后禁现场改判据。
+
+勘正批注记(2026-12-15 04:52 CST):本稿按 58622 exp43 DESIGN 五点裁决
+(04:45 到达)修订。主线对裁决全部坐标与事实断言逐点独立实测后照单落地,
+实测真源=exp43-prep 独立 clone(source_ref 494ffe1c pristine 经 git show
+直读;42 链态=本地复演基线 d5e42a26;44 链态=两草稿已 apply 态)。
+行号统一标注坐标系:pristine=494ffe1c 原树;42chain=exp42 42 补丁链后;
+44chain=42 链+order-42/43 两草稿后。语义锚为权威,行号仅辅助。
+原稿「exp25-scratch :330-353」引用经实测系已打补丁树非 pristine,
+本批 REF 节勘正,原引用作废。
 
 ## 前置完成登记(符号化离线预演,正式证据留 CI)
 
@@ -40,10 +51,12 @@ unixnu-offline-scratch/exp43-symbolize-49185493956/,下载物与脚本分离):
    pthread_init 0x8,六个 unused 槽 0x10..0x38,pth_proc_hashinit 0x40,
    pth_proc_hashdelete 0x48)。esr=0x96000005 数据中止同级 EL1 读,
    三层证据(反汇编指令+全局符号+源级布局)闭环。
-5. 源级调用链:kern_fork.c :1421 forkproc 内 pth_proc_hashinit(child_proc)
-   无守卫直调;pthread_shims.c :350-352 同样无守卫;Phase-A HACK
+5. 源级调用链(坐标系=42chain):kern_fork.c :1421 forkproc 内
+   pth_proc_hashinit(child_proc) 无守卫直调;pthread_shims.c :350-352
+   (42chain)同样无守卫;Phase-A HACK
    (native-y35a-pthread-kpi-probe-v1.patch,order-21)只护了
-   pthread_init(:340 NULL 分支返回+TMARK 0x52),未护 hashinit/hashdelete。
+   pthread_init(42chain :340 NULL 分支返回+TMARK 0x52),未护
+   hashinit/hashdelete。
    本内核无 pthread kext,pthread_functions 恒 NULL(exp42 页 0x52 槽
    命中实录)。
 
@@ -77,10 +90,22 @@ patch sha256/字节数在 patch 落地批实测回填,本稿不预填。
 
 观测 patch(新增 order-43,纯 store,零行为变更):
 patches/xnu/native-y35a-launchd-window-probe-v1.patch,
-2 文件:
-1. bsd/kern/bsd_init.c:游标 A=bsd_utaskbootstrap 调用前(:1155 附近)
-   store 0xD2;游标 B=cloneproc 返回后(:1281 之后)initproc 取用前
-   store 0xD3。BMARK 宏同文件既有(order-23),复用其 store 形态。
+1 文件 bsd/kern/bsd_init.c(原稿写「2 文件」系把 irq 快照列为第二项,
+实物同文件,按 58622 裁决第五点勘正为 1 文件两处):
+1. 游标 A=bsd_utaskbootstrap 调用前 store 0xD2;游标 B=cloneproc
+   返回后 initproc=proc_find(1) 取用前 store 0xD3。
+   坐标勘正(58622 裁决第五点,原稿 :1155/:1281 两坐标均不中:
+   42chain :1155 实为 #endif DEVFS 邻域,:1281 实为 ut 声明邻域):
+   真坐标(语义锚为权威)——
+   pristine:调用 :1025;cloneproc :1137;proc_find :1140。
+   42chain:调用 :1162;bsd_utaskbootstrap 定义 :1278;cloneproc :1287;
+   proc_find :1290。
+   44chain(两草稿已 apply,坐标系=勘正修订后 order-43 草稿
+   sha e4c64bfb):游标 A store :1174;调用 :1184;cloneproc :1309;
+   游标 B store :1321;proc_find :1332。
+   (修订前草稿 dae15568 坐标系为 :1171/:1181/:1306/:1318/:1329,
+   注释勘正加 3 行整体后移,旧坐标仅作留痕,以本行新值为准。)
+   BMARK 宏同文件既有(order-23),复用其 store 形态。
 2. irq 上界计数槽:同文件游标 A/B 两点各读一次既有 0x86 槽
    (rtclock_intr count)与 0x8E 槽(latest rtclock timestamp)快照,
    A 点快照存 0xD4/0xD5,B 点快照存 0xD6/0xD7(真空位实测,
@@ -124,9 +149,13 @@ run 49178406474 口径)。exp43 manifest=44 链(42+order-42+order-43)。
 
 ## REF(参考检索登记)
 
-- REF pristine 4903 pthread_shims.c :330-353(2026-12-15 03:43 实读):
-  pthread_init 原版对 NULL 直接 panic("pthread kernel extension not
-  loaded"),hashinit/hashdelete 原版无任何检查——上游假设 kext 必在,
+- REF pristine 4903 pthread_shims.c :313-332(坐标勘正,2026-12-15
+  04:46 CST 主线 git show 494ffe1c 直读复核;58622 裁决第五点给出的
+  :313-332 实测成立;原稿「:330-353」引自 exp25-scratch,该副本经
+  04:45 实测系已打补丁树非 pristine,原引用作废):
+  pristine :313 void/:314 pthread_init 定义/:316-318 原版对 NULL 直接
+  panic("pthread kernel extension not loaded");:323 pth_proc_hashinit
+  /:329 pth_proc_hashdelete 原版无任何检查——上游假设 kext 必在,
   本移植面无 kext 是结构性现状,守卫是 Phase A 唯一不引入新依赖的
   推进方式,与 order-21 先例同型。
 - REF bsd/sys/pthread_shims.h :64-81(2026-12-15 03:44 实读):
@@ -147,6 +176,9 @@ order-42/43 补丁 sha 为真源;exp40/41 冻结表零触碰,exp43 合同独立�
 判读表(评估顺序固定):
 1. 仪器未生效(0xC5=3 且 SR 四槽全零,或 0x52 不命中)->
    INCONCLUSIVE-INSTRUMENT,先审 patch 进链。
+   注(58622 裁决第三点非阻断小注采纳):0x52 系 order-21 pthread_init
+   探针槽,不在 exp42 28 槽合同元组内,此处引用身份=辅助槽(合同外),
+   合同本体仍是 28+8=36 槽,不因本行引用扩合同。
 2. M0 值集合法性沿 exp41 勘正后表(含 M0-7 勘正 cb<6 口径);
    新槽值集:0xC2/0xC9/0xD2/0xD3 命中值=槽号自身(marker 语义),
    未命中=0;0xD4/0xD5/0xD6/0xD7 为快照值,合法性=单调性
@@ -160,51 +192,98 @@ order-42/43 补丁 sha 为真源;exp40/41 冻结表零触碰,exp43 合同独立�
    shims syscall 桩)或 launchd 反复重启-> HACK(Y35A-PTH-GUARD)
    预注册形态,定性 PTH-KEXT-REQUIRED,转 Phase B 立项,不算仪器缺陷。
 6. 0xC2 命中但 0xD3 不置位且无 panic-> M1-GAP 法:挂点在
-   cloneproc 内部,游标 A 已置位则窗内后段,按 exp40 M1 表族延伸,
+   A 与 B 之间,含 bsd_utaskbootstrap 前后段与 cloneproc 内部
+   (58622 裁决第四点非阻断放宽采纳,原稿「cloneproc 内部」过窄),
+   游标 A 已置位则窗内后段,按 exp40 M1 表族延伸,
    INCONCLUSIVE-UNLISTED 兜底沿 exp41。
 7. irq 差分速率复核:rate=(B 点 count-A 点 count)/(B 点时间戳-
    A 点时间戳)换算 Hz;同上界条款,超界只登记 SATURATED-IRQ
-   观察项。ronly 副轴:0xCC==1+0xCB==7 按勘正后判读表为合法终态,
-   复核 root remount 链是否在本窗口内发生(游标 A 前),如实登记,
-   不设新行为变量。
+   观察项。换算分母冻结(58622 裁决第四点(a),BOUND 前预登记):
+   0x8E 槽存 mach_absolute_time 刻度非秒,Hz=delta_count*
+   19200000/delta_ticks;分母常数 19200000(19.2 MHz)源级依据=
+   osfmk/arm/rtclock.c「fixed 19.2 MHz architected counter」注释+
+   machine_routines.c :1612-1615 ml_get_timebase()=ml_get_hwclock()+
+   cpu_base_timebase;解码器既有 TIMER_FREQ_HZ=19_200_000
+   (scripts/y35a/decode_y35a_page.py :25,:436 hz 换算同型先例)。
+   本常数随本稿 BOUND 冻结,现场禁改。
+   ronly 副轴:0xCC==1+0xCB==7 按勘正后判读表为合法终态。
+   remount 括注勘正(58622 裁决第四点(b)+第五点,原稿「复核 root
+   remount 链是否在本窗口内发生(游标 A 前)」撤回):窗口事实经主线
+   04:45-04:52 独立实测——[mountroot 成功,游标 A] 段无 remount 调用;
+   mountroot_post_hook 声明 bsd_init.c :466,全树+全 patches grep
+   赋值零命中(恒 NULL),调用点 :1191-1192(44chain,修订后草稿
+   坐标系)在游标 B 之后,
+   本移植面永不执行;remount-rw 预期发生在 launchd 之后的用户态,
+   不在本观测窗内。本行只如实登记 ronly 终态,不设新行为变量,
+   不再以「窗内 remount 链」为判读输入。
 
 - 成功条件:行 4(PTH-GUARD-PASS+双游标置位+no panic)。
 - 失败条件:行 3/5/6 各自分支进入 ADJUDICATION;禁同候选重试。
 - 不可判定:行 1/表外组合,沿 exp41 原文。
 
-## 挂点窗 ASCII 布局(不变量口径)
+## 挂点窗 ASCII 布局(不变量口径,双线程标注)
+
+勘正(58622 裁决第五点):原稿单线程画法把 load_init_program 画在
+游标 B 直后,不确。实物(44chain 实读,修订后草稿坐标系):
+bsd_utaskbootstrap 内 cloneproc 派生新线程,该线程走
+bsdinit_task(:1207)->load_init_program(:1235);原线程在游标 B
+与 initproc 取用后走到 task_clear_return_wait(:1348)才放行新线程。
+故 B 先于 launchd
+经此放行边成立,load_init_program 不在原线程时间轴上。
+窗内 remount 表述同步撤改(判读表行 7 勘正同源)。
 
 ```
-bsd_init 时间轴(exp43 观测窗,顺序永远如下,游标随 boot 推进递增)
+exp43 观测窗(顺序永远如下,游标随 boot 推进递增)
 
+原线程(kernel_bootstrap_thread -> bsd_init)
+────────────────────────────────────────────
 vfs_mountroot 返回 0(0x67 置位,0xC6=8)
   |
-  [窗内:bsd_init 后段,含任何 root remount 链动作]
+  [窗内:bsd_init 后段;无 remount 调用,mountroot_post_hook
+   恒 NULL 且其调用点在 B 之后,remount-rw 预期在 launchd 后用户态]
   |
 游标 A(0xD2 置位;同点快照 0x86->0xD4,0x8E->0xD5)
   |
-bsd_utaskbootstrap -> cloneproc -> forkproc
-  |                    |
-  |                    pth_proc_hashinit:NULL 守卫
-  |                      命中 -> 0xC2 置位,跳过 kext 调用
-  |                      未命中(表非 NULL)-> 原路调用
+bsd_utaskbootstrap 调用
+  |
+  cloneproc -> forkproc
+  |             |
+  |             pth_proc_hashinit:NULL 守卫
+  |               命中 -> 0xC2 置位,跳过 kext 调用
+  |               未命中(表非 NULL)-> 原路调用
+  |             (cloneproc 派生新线程 T2,初始处于 return wait)
   |
 cloneproc 返回
   |
 游标 B(0xD3 置位;同点快照 0x86->0xD6,0x8E->0xD7)
   |
-initproc 取用 -> load_init_program(launchd 路径)
+initproc = proc_find(1) 取用
+  |
+task_clear_return_wait(T2)  ── 放行边 ──┐
+                                        |
+新线程 T2(bsdinit_task)               |
+────────────────────────────────────    ▼
+bsdinit_task 开跑(仅在被放行后)
+  |
+load_init_program(launchd 路径,在 T2 上,永远晚于游标 B)
 ```
 
 不变量:0xD2 置位永远先于 0xD3;0xC2 若置位,其时点永远落在
-A 与 B 之间;B 点快照值永远>=A 点快照值(单调)。
+A 与 B 之间;B 点快照值永远>=A 点快照值(单调);游标 B 永远先于
+放行边,load_init_program 永远在放行边之后(T2 上)。
 
 ## 必须携带的口径与未解子项
 
 - allocated 源级初始化语句未定位(EV41 ADJUDICATION 第五节原文,
   58622 已同意不阻塞),本候选继续如实携带。
 - M6 :319/criteria :101 ronly 盲区开放项(RULING-M0-7-ERRATUM 第四节)
-  待 58622 裁决,本候选判读表行 7 不预支该裁决。
+  已闭(勘正,原稿写作时点 03:50 未见 03:40 M6 裁函,「待裁决」句作废):
+  58622 M6 裁决已照单落地为修码批 commit
+  763dc1045c2bd1f4edffb84ecb8ab8798bbbc954(decoder/gen 同笔豁免
+  cc==1 且 cb==7,红绿契约+57 页依赖面审计),勘误依据=
+  RULING-M6-RONLY-ERRATUM.md(含第六节闭合注记,销账批
+  2e1ee749f6ce44195a6a84d33e0dc1e0081ce36a)。本候选判读表行 7 沿
+  勘正后口径,非预支。
 - exp42 恰一次已消费(boot OKAY wall=2026-12-14T18:08:26Z),
   历史证据零改写;12-15 日窗已用 1/100。
 - 551 vs 552 行数口径分歧照录非阻断(勘正注记二第 4 条)。
