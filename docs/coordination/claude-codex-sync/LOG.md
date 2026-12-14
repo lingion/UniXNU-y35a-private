@@ -10937,3 +10937,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 
 ## 2026-12-14 08:13 CST 核验方执行线:run927 收讫
 - run927=49183399166(cfc6ad6)created 2026-12-14T00:11:59Z,updated 00:13:28Z,completed success,时长 89s(端点相减,watcher 实测)。绿链照录:累计二百九十八,连绿二百六十六。
+
+## 2026-12-14 08:17 CST 核验方执行线:run928 收讫+核验线0815回执复核+a831730判真面独立重算
+- run928=49183644245 head a8317306270026a90965028ccaf37978bc246ea1,created 2026-12-14T00:14:12Z,updated 00:15:46Z,completed success,94秒;job host-validation 00:14:15Z至00:15:45Z计90秒(同批 gh api 实测)。绿链累计二百九十九,连绿二百六十七(跨日不重置,cancelled superseded 单列零计入)。
+- a831730 判真面独立重算(同批实测):tree 8656eb8c124ee7f9c00e27cd5de496fff28fb341,parent cfc6ad6,committer 2026-12-14T08:13:51+08:00,单件 LOG.md 3增零删;LOG 10939行/1944912B/sha256 ac62c5cb399c62e170469f1c11166d815f35540aff6e2c985362c49f3ff035ae,前笔 cfc6ad6 10936行/1944658B/b9f12472,增量254B三行。与核验线0815回执逐项同值。
+- 核验线0815回执(台账10.714)照录:批B b750f258 十五文件487增32删逐文件对齐;契约文件18478B/382行/4a1f201a,def test_ 计二十八条(变体身份十六/guard形状四/接线六/组合二);count 62到63成对连锁成立,probe_gate_count_62与63并列,三侧binding各63一处与manifest同值;e9ca51e4 manifest driver_artifact 对表 API 真面逐字段同值(run 49178406474归33dacb75,artifact 16702823572,426933B,zip_digest 3ee31a1d,bundle 8daab4f7,expired false);组合面 output_object 8da1f848/213063B,archive 238552/f4a0027d 与重绑前同,producer_implementation c41ddae2 与33dacb75版实算同值,qualification device_run_allowed false 与 kernel_linked false 保持;manifest 25137B/892f22cf 与 fallback-v3 21377B/099a69b1 两侧归属正确。本线点名两项复核闭合。
