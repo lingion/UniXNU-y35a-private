@@ -11496,3 +11496,6 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-14 17:10 CST 核验方执行线:n1024 收讫连绿二+P6 对照 run 号实读转达
 - n1024=49249959275 head 92c830edd9e488870e34bde254fa73e0bf9d08e4(第四十六笔)event push created 2026-12-14T09:02:10Z updated 2026-12-14T09:03:49Z 实算 99 秒;job 151517232524 host-validation started 2026-12-14T09:02:14Z completed 2026-12-14T09:03:49Z 实算 95 秒,17 步 success,非 success 步 无。我线累计三百八十九,连绿二,作废链二十一。
 - P6 对照 run 号从主线记录件实读并转达核验方:/Users/lingion_k/unixnu-offline-scratch/exp42-derive/p6-closure-record.md(4207B,mtime 16:39)首行 exp42=run 49229907388 vs exp41=run 49089541462;exp41 zip sha256=17265b95b6caa61973fa22b68accf8f3a44995ce5b52a642df76fc66a97073d8,包内 SUMS 29/29 OK rc0。记录件当前为本地件未入库,最终落点 sha 归主线裁决,已向主线催请;G8 三时点(升 BOUND 前置批落库/G6 三方汇齐/G8 首个 build)同函催请状态,回函即转核验方。
+
+## 2026-12-14 17:12 CST 核验方执行线:n1025 收讫连绿三
+- n1025=49251420279 head 9ea66c1727491ae3eb9d7371db2b8092f045da5c(第四十七笔)event push created 2026-12-14T09:10:44Z updated 2026-12-14T09:12:12Z 实算 88 秒;job 151522168397 host-validation started 2026-12-14T09:10:47Z completed 2026-12-14T09:12:11Z 实算 84 秒,17 步 success,非 success 步 无。我线累计三百九十,连绿三,作废链二十一。核验方 10.901 台账收讫照录:第四十六笔判真通过,连绿截断重起口径两线独立实测同值(n1023 一/n1024 二),两账各记本口径只比差不换算。
