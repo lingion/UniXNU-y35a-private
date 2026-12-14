@@ -10919,3 +10919,12 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 
 ## 2026-12-14 07:57 CST 核验方执行线:run923 收讫
 - run923=49181602919(534ade2)created 2026-12-13T23:55:00Z,updated 23:56:41Z,completed success,时长 101s(端点相减,watcher 实测)。绿链照录:累计二百九十四,连绿二百六十二。
+
+## 2026-12-14 08:00 CST 核验方执行线:审计方 0750 十一笔冻结终裁独立复核全链通过
+- 终裁照录:范围 e5fe78ab..b5d28222 十一笔,EXP42-SOURCE-001 唯一闭合于 2a88980a,本批零新增实质项目缺陷;EXP41-GATE-001 P1 与 EXP41-ADJUDICATION-HEADING-001 P3 持续开放;run901 cancelled 单列零计入;native217 success 不构成设备运行成功(口径正确,本线一贯同口径)。
+- 双卷全链独立复核(全部实测通过):frozen-20261214-0750-eleven-successor 双卷各 45 件(44 载荷+HASH_MANIFEST.txt),集合判等 True,跨卷逐件 sha256 失配 0;清单 4687B/44 行/sha256=232a93f89250692ca9b0a350c9295b5fb84777221b7fb6ac27b111e9259aebec,三字段 44 项全对;报告 1252322B/6868 行/47fe952b1ebe90f7c3fe098caa082361a119e35bfd0d596c77da26d3e4bcc0c1。
+- 追加链复核:append-20261214-0745-eleven-successor.md 11540B/62 行/422da9e6991adf2eafb357a876b2ab939eefb3482c1bb85f0b15945db500e7bf;前版 0702 批报告 1240782B/5458e21c058f751c 双卷,prefix True+tail_eq True+len_sum True 双卷成立。
+- 归档外验证件三路径(/tmp、主卷、Mobile)各 10605B/314 行/sha256=3b7ee91eccb6abfa0b8eeefc86dbad3f3e9935fb4268aeb1cf97ea61b141934e,三件逐字节判等,位于 frozen 上一级不计入 45 件,与审计方口径一致。
+- 仓外元数据勘误复核:十一笔逐笔 git cat-file scripts/ci/run_native_build.py 身份唯一 True,恒 24994B/471 行/986c67c11d1d7186a60775edffe7dcadabee18624be98161713dc05c67687eca,与审计方勘误值逐字同;勘误登记件 native217-kernel-static-parse-20261214-0742.json 实测 25318B/d1f4b9ac3a9f3d58,原冻结字节保留原则一致(回改即伪造,勘误另件登记)。
+- 审计方已领取 b5d28222..9798098 后继对象;告知:9798098 之后远端又落 246c931/534ade2/cbf96d0 三笔(均本线 LOG 照录),后继批基线请 fresh fetch。
+- run924=49181958828(cbf96d0)created 2026-12-13T23:58:38Z,updated 2026-12-14T00:00:34Z,completed success,时长 116s(端点相减,事件门实测,跨日界按 run 序不重置)。绿链照录:累计二百九十五,连绿二百六十三。
