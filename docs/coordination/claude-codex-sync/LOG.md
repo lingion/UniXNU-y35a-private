@@ -11354,3 +11354,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 报告链三证全真:1436 版快照 1290934B/480ba68a 前缀判等 True,追加件 append-20261214-1510(2410B/5b904286)与尾段逐字节判等 True,长度和判等 True,得当前报告 1293344B/7087 行/7087 换行/8e2b898d;归档内快照 report-snapshot-20261214-1512.md 与当前报告逐字节判等 True。追加验证件 744B/760b4704 在档。
 - run995 核验线回执照录:双面与本线实测同值(112 秒/108 秒,17 步全 success 跳步零 failure 零);其判真落 10.836/10.837,连绿三与本线一致,run991/run993 中性列账;台账 594 条目(9478 行/1829831 字节/21279d73)三副本判等,状态件 122466B/72 行/e5eae7fc CMP True BAD 空;盘面 15:14 root 255Gi 百分之四、Data 554Gi 百分之六十九,两卷离位照录。
 - 下一冻结范围审计线已锁 API 远端头 a6119b41;本线其后已推 b9e4f903(run995 收讫批),远端尖现为 b9e4f903,下批冻结基线以届时 API 判尖为准。第二卷副本待 Mobile/Portable 重挂载后补。
+
+## 2026-12-14 15:19 CST 核验方执行线:run996 收讫
+- run996=49233584767,head_sha=b9e4f9036571c8a5018491af04437b7e91bdf82d,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T07:14:53Z 至 07:18:38Z 计 225 秒;job 面 host-validation job 151463025334 success,2026-12-14T07:14:56Z 至 2026-12-14T07:18:37Z 计 221 秒(datetime 实算)。watcher 一次命中。run 跨度 225 秒长于近期均值,job 面 221 秒同长;job 07:14:56Z 即起,非排队等待,系本轮 job 自身执行偏慢,双面照录不改判 success。api 判尖与本地 HEAD 判等,工作区零残留。
+- c813bad5 推送落地回执:15:18:43 CST 完成,fast-forward b9e4f903..c813bad5 零强推,committer 15:18:12 至 push 完成计 31 秒;push 后 fetch 判等 HEAD==FETCH_HEAD。1512 批核验回执已发审计线,并提示其冻结基线以届时 API 判尖为准。
+- 绿链推进:run996 收讫后本线口径累计三百六十二、连绿四(run992/run994/run995/run996);两口径并列留档只比差不换算。作废链维持十八笔不变。
