@@ -1,5 +1,23 @@
 # UniXNU Y35A 状态
 
+更新时间:2026-12-14T09:17:00+08:00。第六键 m42 勘正成对批(本批):
+ec50b84c6be18bbae423e0b8d3cde0c11d5db08b 已 push 双侧判等(10 件 83+/33-,
+rebase 自 120a932,中间值作废);EXP42_KERNEL_PREFIX=7566d8da7f2f9c03
+重绑 m42 native run 49185493956(head 9de27909,manifest pin 892f22cf),
+旧前缀 f32de9dbc3a9f201 退役入禁复用集;新旧 kernel 字节差 1659 B 全为
+构建元数据,__TEXT_EXEC 与数据段逐字节判等,槽集继承不变。decoder 新终值
+b5d6dfaa/59022 B,三 binding 3e9626e1/b5203839/05227795,三 SUMS 13/21/20 OK;
+RED 6F3P->GREEN 9P,commit 后连锁 784P+804 subtests,rebase 后六文件 450P。
+GATE-001b 加固已落库 67124b51(四修法+G0-FRESH-PASS 互锁,39P,run939 绿),
+58622 重签函已发等回音。validation run 49190472570(head ec50b84c)
+in_progress,守望 b118c4b7t。设备零动作,dra=false,exp42 恰一次合同未消费,
+日窗口 1/100。
+下一步:run 收讫->MINOR-DOC-GLUE 独立笔->exp42 LINKED-GATE->PACKAGE(G3
+确认 kernel.macho+boot3.img 嵌入前缀==7566d8da7f2f9c03)->PROBE->新 BOUND
+run-plan(baseline_allowed=55c11b52)->G6 三方 READY->G8 两写(58622 重签后)
+->G0 fresh->恰一次 RUN。
+
+## 历史状态段落(第六键成对批原文):
 更新时间:2026-12-14T08:30:00+08:00。第六键成对笔(本批):b8ea6cd76f9a981e013a504b7c99c9a00601bc12
 已 push 双侧判等(18 件 381+/61-,中间值 d7156202/cf94a4e0 未推即作废);
 EXP42_KERNEL_PREFIX=f32de9dbc3a9f201 单点常量+PAGE_CONTRACTS 恰六键,
@@ -13,6 +31,7 @@ dra=false,exp42 恰一次合同未消费,日窗口 1/100。
 下一步:新 run 收讫->以最新落库态 dispatch exp42 native build(m42 重派,
 driver run 49178406474)->LINKED-GATE->PACKAGE->PROBE->新 BOUND run-plan
 (baseline_allowed=55c11b52)->G6/G8->G0 fresh->恰一次 RUN;GATE-001 重签等待。
+
 
 ## 历史状态段落(exp42 前置二第一批原文):
 更新时间:2026-12-14T06:15:00+08:00。exp42 前置二第一批(本批):四件
