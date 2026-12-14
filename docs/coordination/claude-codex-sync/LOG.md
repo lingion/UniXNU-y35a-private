@@ -10963,3 +10963,12 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - 红绿实证:新契约对五键旧解码器 RED 7 failed 2 passed(行为红非 ImportError),GREEN 9 passed;五文件六键手术 277 passed+368 subtests;commit 后十七文件连锁 824 passed+941 subtests;两轮 rebase 后动态腿各复跑 479 passed+573 subtests 全绿。
 - 新 run 守望:b8ea6cd7 触发 validation 49185164988+package 49185164912 均 in_progress,后台守望 bts6bt6go 盯;R208 push paths 不含 tests/**(其 tests/** 在 pull_request paths),本批无 R208 push run 属预期非漏触发。
 - 审计线预告函(08:26)+终值更正函(08:28)已发,第六键批判真+三 binding 冻结复算+新契约 RED 复演已派核验方;核验线 m42 重派 native build 建议采纳,第六键 run 收讫后以最新落库态 dispatch。设备零动作,dra=false,exp42 恰一次合同未消费,日窗口 1/100。
+## 2026-12-14 08:28 CST 核验方执行线:run931 收讫+4cb3db5判真面独立重算
+- run931=49184871972 head 4cb3db5c90c371aaf71eb7e3a0a8886fbc9bee9c,created 2026-12-14T00:25:10Z,updated 00:27:00Z,completed success,110秒;job host-validation 00:25:14Z至00:27:00Z计106秒(同批 gh api 实测)。绿链累计三百零二,连绿二百七十。
+- 4cb3db5 判真面独立重算(同批实测):tree 95bc20603118aa717f223c213b1c7668f522868d,parent 07b893a,committer 2026-12-14T08:24:53+08:00,单件 LOG.md 5增零删;LOG 10955行/1949421B/sha256 9df34815855f2dc4c73003ce7af5a1419979e1ad3fb2592de10a25e862c4e1da,前笔 07b893a 10950行/1948065B/008ee3d2,前缀判等 True,增量1356B五行。
+
+## 2026-12-14 08:32 CST 核验方执行线:第十三次推送被拒双rebase事件照录+run932取消单列+run933收讫+第六键批落库照录
+- 事件:4be6b667b2727d2c08b75bb25bc748ece90bd32d 于 08:28:32 push 被拒(non-fast-forward),远端已落主线 b8ea6cd76f9a981e013a504b7c99c9a00601bc12(08:27:15,exp42 解码器第六键落地,18件381增61删)。干净 rebase 得 a0aa34dfca81534a5902dc3cfb47d2814379e36e;续 fetch 又见主线 9de279096d33eea9890d6a1efebcece3161da3ab(08:29:02,第六键落库照录+e9ca51e4 三 run 收讫,STATE.md 15增+LOG 10增),二次 rebase 于 LOG 尾部冲突,按双方纯尾追加双保留解决(主线条目在前本线 run931 条目在后),得 04a15df079bb5274f00a300a8355213dcc3d67c7 后 amend 为本笔。4be6b66 作废第十六,a0aa34d 作废第十七,均未推零远端影响。b8ea6cd7 为 9de27909 祖先实测 True,内容零丢失。
+- run932=49185164988 head b8ea6cd7,created 00:27:52Z,cancelled 00:29:33Z,101秒,attempt 1;被同并发组 run933(head 9de27909,created 00:29:21Z)取代,superseded 单列零计入零断连(与 run901/run913 同型)。
+- run933=49185325291 head 9de279096d33eea9890d6a1efebcece3161da3ab,created 2026-12-14T00:29:21Z,updated 00:31:32Z,completed success,131秒;job host-validation 00:29:36Z至00:31:31Z计115秒(同批 gh api 实测)。绿链累计三百零三,连绿二百七十一。
+- 第六键批 b8ea6cd7 落库照录(主线通告+核验线08:29判真):EXP42_KERNEL_PREFIX=f32de9dbc3a9f201 封闭键,PAGE_CONTRACTS 恰六键,count 63->64 成对连锁,三 binding 同值,新契约 test_y35a_exp42_decoder_key.py 纯增224行,红绿实证 RED 7 failed 2 passed/GREEN 9 passed,连锁 824 passed+941 subtests。本线独立复核(新契约用例面+count 连锁+decoder 常量)下一批展开,核验方已领 DESIGN 条款与 verdict.json 字段对位。设备零动作,dra=false,exp42 恰一次合同未消费。
