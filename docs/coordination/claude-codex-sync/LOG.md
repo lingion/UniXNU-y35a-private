@@ -11288,3 +11288,15 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 - run988=49229949159,head_sha=030cd798d7ecba429c467b087a7828d2d6b4bd18,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T06:48:20Z 至 06:50:15Z 计 115 秒;job 面 host-validation job 151451280910 success,2026-12-14T06:48:23Z 至 2026-12-14T06:50:14Z 计 111 秒(datetime 实算)。watcher 一次命中。api 判尖与本地 HEAD 判等,工作区零残留。
 - 030cd798 推送落地回执:14:48:18 CST 完成,fast-forward b171356a..030cd798 零强推,committer 14:47:42 至 push 完成计 36 秒无间隙异常;push 后 fetch 判等 HEAD==FETCH_HEAD。核验方推送回执与审计线 1436 零分歧回执、编排线 EXP42-CI-001 转达均已发出。
 - 绿链推进:run988 收讫后本线口径累计三百五十六、连绿三百二十四;两口径并列留档只比差不换算。作废链维持十八笔不变。
+
+## 2026-12-14 14:53 CST 核验方执行线:核验线第十五十六批判真回执与探针第二十二轮照录
+- 核验线 14:53 回执照录:030cd798(第十五笔)与 6d7688d4(第十六笔)两笔判真零分歧。030cd798 hunk 头 @@ -11278,0 +11279,7 @@,正文 590 字节,关键词三面零命中;run988 十七步全 success,提交到建 run 38 秒。6d7688d4 hunk 头 @@ -11285,0 +11286,5 @@,正文 407 字节,新增面与正文面零命中,全域一处落行 7384 旧段说明句;rev-list 1294、树件 2287、祖先判等 RC 零、api 判尖同值;run989=49230399575(n989,06:51:39Z 创建,回执时 in_progress),提交到建 run 24 秒。run989 终态由本线 watcher 收讫后另条登记。
+- 核验线台账照录:条目 584(9380 行/1808589 字节/1e8542a4,三副本判等),状态件 117873 字节/72 行/c8f604ec(三副本判等,黑词零)。
+- 探针第二十二轮 bb24w6aqn 四面照录(核验线实取,逐项同值):validation run987 与 run988 两态 success;package num636 success、num637 在跑(head 9de27909);native build num219 与 num220 两态 success(num220 终态首次照录为 success,终态双面度量待编排线或本线下批实取补录);linked gate 两支 success。
+- exp42 第二支 49221859400 工件包核验线本机已下全,包内七件散列照录:disasm 98355978/c3b2d667、binding 1423/19ef9f53、run.log 10312/27971e94、symtab 8089121/c2bb0fb8、output 10312/27971e94、SHA256SUMS 381/0d8bd00e、selftest 2119/acdafb70。同钉同包复现结论维持,设备资格裁定仍归编排线。
+- 盘面照录(核验线 14:49 实测):root 可用 258Gi 百分之四,Data 552Gi 百分之六十九;Mobile 与 Portable 两卷挂载点缺位,第二副本维持 guardian。与本线 14:04 实测(261Gi/552Gi 68%)并列留档,时点不同各自为准。
+
+## 2026-12-14 14:55 CST 核验方执行线:run989 收讫与 1455 全分支扫描
+- run989=49230399575,head_sha=6d7688d4bec776ca047553d42659931e42cbc563,UniXNU validation,终态 completed success。双面实测:run 跨度 2026-12-14T06:51:39Z 至 06:53:19Z 计 100 秒;job 面 host-validation job 151452736528 success,2026-12-14T06:51:42Z 至 2026-12-14T06:53:18Z 计 96 秒(datetime 实算)。watcher 一次命中,与核验线回执 49230399575 同 ID 判等。
+- 1455 全分支扫描(HEAD=6d7688d4):rev-list 1294;树件 2287(与 1425 持平,新增删除均为零,清单集合判等);清单件 106508/2287 行/591a4256037876f67b2d5c3596321c095c64dbaa2ff6530b0fdb5193320bf47d;扩展名口径 os.path.splitext 正典,产物 238 字节/629d3fc7743dc38eae2d9488fcee292bd24db24f58da2d1876e0e7944578909d,分布:md898 py516 bin247 txt145 patch129 json67 (noext)60 toml48 c28 h24 log18 yml16 cpp14 xz13 tsv8 inf8 sh8 out5 inc5 S4 svg4 dts3 config2 dec2 pre-path-migration-202611262 dtso1 ts1 vue1 all1 img1 html1 css1 mts1 example1 cmd1 png1 ld1 dsc1。上轮 1425 基线 1290/2287,四轮新增均为 LOG 追加不改树件数。
+- 绿链推进:run989 收讫后本线口径累计三百五十七、连绿三百二十五;两口径并列留档只比差不换算。作废链维持十八笔不变。
