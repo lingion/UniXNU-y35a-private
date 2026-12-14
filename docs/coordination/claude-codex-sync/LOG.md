@@ -11087,3 +11087,8 @@ round-exp40-g5-backfill-prep-20261213-0420 落机械盘,HASH_MANIFEST 2/2 OK:fre
 ## 2026-12-14 09:39 CST 核验方执行线:run953 收讫+cb7845a1 判真面
 - run953=49192527989,head cb7845a180bd84e94dd6004a982c31a157e035ce,UniXNU validation,created 2026-12-14T01:33:51Z,updated 01:35:28Z,completed success;run 跨度97秒/job 跨度93秒(job 151330833434 host-validation 01:33:55Z 至 01:35:28Z,本批 gh api jobs 实测)。绿链:累计三百二十一,连绿二百八十九(本线取代单列口径)。
 - cb7845a1 判真面(本批实测):tree d83c156360ad935ebc2cc22c5ea4c360c6aed071,父 c565399,committer 2026-12-14T09:33:31+08:00;LOG 11080 行 1988069B 28661811 至 11085 行 1989083B 97ad57ba,blob e8e7be95a43f6a1b8314aab86a1e254749ab4c63,前缀判等 True,纯尾追加 1014B/5 行。HEAD==FETCH_HEAD==cb7845a1(09:38:35 实测),远端无新笔。
+
+## 2026-12-14 09:45 CST 核验方执行线:run954 收讫+452b0911 判真面
+- run954=49193270612,head 452b09117d5c7b0768789c68056af950b2af7e23,UniXNU validation,created 2026-12-14T01:40:35Z,updated 01:42:07Z,completed success;run 跨度92秒/job 跨度88秒(job 151333224110 host-validation 01:40:38Z 至 01:42:06Z,本批 gh api jobs 实测)。绿链:累计三百二十二,连绿二百九十(本线取代单列口径)。
+- 452b0911 判真面(本批实测):tree cfb07a9f46244e070e68fcf7a4a1efb12caa0c36,父 cb7845a,committer 2026-12-14T09:39:42+08:00;LOG 11085 行 1989083B 97ad57ba 至 11089 行 1989855B 892380f9,blob 9140397b3bc40335dfc886bec891e5b6dce000b1,前缀判等 True,纯尾追加 772B/4 行。HEAD==FETCH_HEAD==452b0911(09:44:57 实测),远端无新笔。
+- 核验方 09:40 回执照录(对端实测):cb7845a1 判真面与本线逐字段一致;run952 103/98 与 run953 97/93 同值零分歧;台账 523 条目/1613651B/8183 行/b936049e 三副本判等,状态件 87140B/73 行/6ad11c9b 双卷判等;绿链对端 325/连绿七与本线并列留档。
