@@ -163,8 +163,11 @@ class LinkedGateExp43WorkflowTest(unittest.TestCase):
             "ramboot_digest: \"sha256:0a4225a98f5cea3e08014d9091d95e265007"
             "3a406b7c9c5c5bc066782a479888\"", self.text)
         self.assertNotIn('package_crossref: {status: "PENDING"', self.text)
-        self.assertNotIn('"49464291983"', self.text)
-        self.assertNotIn('"49467849542"', self.text)
+        # bare-id form: the ban covers prose mentions too, so a note that
+        # names a zero-artifact run in plain text also fails this lock
+        # (audit-line lock-strength finding on cdd687ea, plan A).
+        self.assertNotIn("49464291983", self.text)
+        self.assertNotIn("49467849542", self.text)
         self.assertNotIn('ramboot_artifact_id: "16724174363"', self.text)
         self.assertNotIn(
             "ramboot_digest: \"sha256:910e77cd56a7990b30f14e9468650594ff4108"

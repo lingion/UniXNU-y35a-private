@@ -248,7 +248,7 @@ jobs:
               report: {path: "linked-gate-output.txt", sha256: $out_sha},
               candidate_artifact: {name: "unixnu-native-kernel-candidate-49407581796", run_id: "49407581796", digest: $cand_digest},
               baseline_artifact: {name: "unixnu-kernel-49185493956", run_id: "49185493956", digest: $base_digest},
-              package_crossref: {run_id: "49466460236", ramboot_artifact_id: "16845427006", ramboot_digest: "sha256:0a4225a98f5cea3e08014d9091d95e2650073a406b7c9c5c5bc066782a479888", note: "package kernel.macho byte-equal to the native candidate macho (sha db3d6604aae35aeaa7897b4b62355113a588e5b8127677f570172065faeaa5db; G3 receipt 2026-12-15 13:42 CST: zip sha equals API digest, in-package SUMS 29/29, boot3.img embeds the macho full-length at offset 57952 byte-equal); plan-only run 49464291983 and validate-only run 49467849542 have zero artifacts and must not be cited"},
+              package_crossref: {run_id: "49466460236", ramboot_artifact_id: "16845427006", ramboot_digest: "sha256:0a4225a98f5cea3e08014d9091d95e2650073a406b7c9c5c5bc066782a479888", note: "package kernel.macho byte-equal to the native candidate macho (sha db3d6604aae35aeaa7897b4b62355113a588e5b8127677f570172065faeaa5db; G3 receipt 2026-12-15 13:42 CST: zip sha equals API digest, in-package SUMS 29/29, boot3.img embeds the macho full-length at offset 57952 byte-equal); the plan-only and validate-only PACKAGE runs of this branch have zero artifacts and must not be cited as receipts"},
               verdict_ceiling: "offline-only"
             }' > linked-gate-binding.json
           {
