@@ -416,5 +416,72 @@ class P3Gap4SumsHardLocks(unittest.TestCase):
             f"不符:文件内容漂移不得放行")
 
 
+class P3Gap5RonlyExemptionLock(unittest.TestCase):
+    """b92 P3(RULING-M6-RONLY-ERRATUM,763dc104):生成器 :351
+    cc==1 且 cb==7 ronly 终态豁免的直接分类契约。豁免只对 CC=1 且
+    CB=7 成立;同形 CC=0/2 或 CB=6 仍须报 M6 m5-implies。
+    红控=删豁免变异生成器(EXP40_PAGES 注入,scaffold 留
+    offline-scratch,sha 见批 C1 commit verify 行);删豁免或扩义
+    本类必红。"""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "gpp40_ronly", PAGES / "gen_probe_pages.py")
+        cls.gpp = importlib.util.module_from_spec(spec)
+        sys.modules["gpp40_ronly"] = cls.gpp
+        spec.loader.exec_module(cls.gpp)
+
+    def _payload(self, cb, cc, c6=5):
+        return self.gpp.base40({0xC5: 4, 0xC6: c6, 0xC7: 0, 0xC8: 0,
+                                0xCA: 0, 0xCB: cb, 0xCC: cc, 0xCD: 0})
+
+    def test_page50_ronly_terminal_exempted_rc0_real_cli(self):
+        # 实页锚:50-neg-cc1-cb7(C6=0x120 复合成功尾)豁免成立,
+        # 生成器判据与真实 CLI 两端一致。
+        entry = next(e for e in self.gpp.PAGES
+                     if e["name"] == "50-neg-cc1-cb7")
+        self.assertNotIn("M6 m5-implies",
+                         self.gpp.m0_m6_failures(entry["payload"]),
+                         "CC=1 且 CB=7 ronly 终态被误报 M6 m5-implies")
+        self.assertEqual(self.gpp.classify(entry["payload"]),
+                         (0, "M2-RONLY-SKIP-FLUSH"))
+        rc, log = evaluate_cli(PAGES / "50-neg-cc1-cb7.bin")
+        self.assertEqual((rc, last_status(log)),
+                         (0, "M2-RONLY-SKIP-FLUSH"), log[-400:])
+
+    def test_synthetic_cc1_cb7_plain_c6_exempted(self):
+        # 合成正例:平槽 C6=5(非复合尾)同获豁免,证豁免不依赖
+        # 0x120 复合值,只依赖 CC/CB 终态组合。
+        p = self._payload(cb=7, cc=1)
+        self.assertEqual(self.gpp.m0_m6_failures(p), [],
+                         "CC=1 CB=7 C6=5 合法 ronly 终态不得报任何失败")
+        self.assertEqual(self.gpp.classify(p), (0, "M2-RONLY-SKIP-FLUSH"))
+
+    def test_cc1_cb6_same_shape_not_exempted(self):
+        # 反例:CB=6(flush 中,未到 ronly 终态)不豁免。
+        p = self._payload(cb=6, cc=1)
+        self.assertIn("M6 m5-implies", self.gpp.m0_m6_failures(p),
+                      "CB=6 不得享 ronly 终态豁免")
+        self.assertEqual(self.gpp.classify(p),
+                         (3, "INCONCLUSIVE-INSTRUMENT"))
+
+    def test_cc0_cb7_same_shape_not_exempted(self):
+        # 反例:CC=0 未进 flush 判定,豁免不得扩到 CC=0。
+        p = self._payload(cb=7, cc=0)
+        self.assertIn("M6 m5-implies", self.gpp.m0_m6_failures(p),
+                      "CC=0 不得享 ronly 终态豁免")
+        self.assertEqual(self.gpp.classify(p),
+                         (3, "INCONCLUSIVE-INSTRUMENT"))
+
+    def test_cc2_cb7_same_shape_not_exempted(self):
+        # 反例:CC=2 flush 已调未返回,豁免不得扩到 CC=2。
+        p = self._payload(cb=7, cc=2)
+        self.assertIn("M6 m5-implies", self.gpp.m0_m6_failures(p),
+                      "CC=2 不得享 ronly 终态豁免")
+        self.assertEqual(self.gpp.classify(p),
+                         (3, "INCONCLUSIVE-INSTRUMENT"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
