@@ -496,7 +496,15 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa")
 BINDING_SHA256_PIN = (
-    "17f5a8477be3c99c58ca7918d4f04be8a8a569100e27e32752e06cdcb6b88242")
+    "b0f1929490198a626182ca25d3d507cc1504e4b62091db6328b317bdb6deec0e")
+# 2026-12-15 11:40 CST 成对笔再补钉(exp40 gates C2 批连锁,
+# 审计线第三件活 P2+P3): probe_gate.test_sha256 c774709e->ee13d155
+# (exp40_gates 新增 StructuralReasonAnchors 四负页 stderr 理由锚
+# +MatrixPages 文档串 50/57 口径勘正)+pin_rebackfill_history 第十条
+# 改变 binding 字节,BINDING_SHA256_PIN 同笔重钉为实测值 b0f19294…;
+# 旧值 17f5a847… 系 exp43 B2 勘正批时点真值;RUN_PLAN_SHA256_PIN/
+# DISASM_PINS_SHA256_PIN 不动(两文件零改动);六处 count==71 断言不动
+# (focused 71 成员零变化);本批解码器/生成器/夹具零字节改动。
 # 2026-12-15 10:51 CST 成对笔再补钉(exp43 B2 勘正批连锁,
 # RULING-EXP43-ROW5-REACHABILITY): decoder_sha256 87018b86->5775ba00
 # (adjudicate_exp43 fails41 分支 PTH-KEXT-REQUIRED 页级特判+caller

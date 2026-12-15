@@ -305,7 +305,11 @@ class ReservedSlots(unittest.TestCase):
 
 
 class MatrixPages(unittest.TestCase):
-    """57 页逐页锁 rc 与 primary token(真实 CLI)。"""
+    """矩阵页锁(真实 CLI):rc 与 primary token 双锚实覆盖 50 页;
+    60/61-66 七页由 :312 跳过,rc1 五页归 StructureRejections
+    (61-64 另由 StructuralReasonAnchors 锁 stderr 理由),60/66
+    由 ReservedSlots 命名测试锁 rc+token,rc3 十七页另由
+    test_rc3_pages_lock_real_cli_exit 锁 exit。"""
 
     def test_rc_and_primary_token(self):
         for name, row in EXPECTED.items():
@@ -687,6 +691,42 @@ class PrefixGate(unittest.TestCase):
         states = sorted({row["state"] for row in EXPECTED.values()})
         self.assertEqual(states, ["final"],
                          f"expected.tsv 仍含占位前缀状态 {states}")
+
+
+class StructuralReasonAnchors(unittest.TestCase):
+    """P2(审计线第三件活,2026-12-15):61-64 四负页此前仅 rc1
+    等价类单锚(test_matrix_structural_rejections),页内载荷腐坏
+    回落到另一条 rc1 理由时矩阵断言仍绿。本组给四页各补 stderr
+    理由子串锚,锚文案自真实解码器输出实测提取(2026-12-15),
+    62/63 共享同一 magic mismatch 文案系解码器现行口径,如实登记;
+    两页的区分由各自 bin 的破坏位(0xF000/0x10000)与 SHA256SUMS
+    钉保证,本锁不重复建位锚。"""
+
+    def test_bad_size_reason_anchor(self):
+        rc, log = evaluate_cli(PAGES / "61-neg-bad-size.bin")
+        self.assertEqual(rc, 1, log[-400:])
+        self.assertIn("size 69631 != 69632", log,
+                      "61 页拒绝理由必须是长度校验,回落他因不得放行")
+
+    def test_tail_magic_reason_anchor(self):
+        rc, log = evaluate_cli(PAGES / "62-neg-tail-magic.bin")
+        self.assertEqual(rc, 1, log[-400:])
+        self.assertIn("tail/xnu magic mismatch", log,
+                      "62 页拒绝理由必须是 magic 校验,回落他因不得放行")
+
+    def test_xnu_magic_reason_anchor(self):
+        rc, log = evaluate_cli(PAGES / "63-neg-xnu-magic.bin")
+        self.assertEqual(rc, 1, log[-400:])
+        self.assertIn("tail/xnu magic mismatch", log,
+                      "63 页拒绝理由必须是 magic 校验,回落他因不得放行")
+
+    def test_wrong_prefix_reason_anchor(self):
+        rc, log = evaluate_cli(PAGES / "64-neg-wrong-prefix.bin",
+                               exp40_expect_prefix("64-neg-wrong-prefix"))
+        self.assertEqual(rc, 1, log[-400:])
+        self.assertIn("candidate prefix 787732273eaf8d99 != 6e4dc340cd2e8f48",
+                      log,
+                      "64 页拒绝理由必须是前缀失配双值,回落他因不得放行")
 
 
 if __name__ == "__main__":
