@@ -247,8 +247,12 @@ class SeventhKeyExports(unittest.TestCase):
 class Exp43Adjudication(unittest.TestCase):
     """exp43 前缀页走独立 exp43 合同行:DESIGN 判读表行 1/2/3/4/6/7。"""
 
-    def _exp43(self, rc, log, token):
-        self.assertEqual(rc, rc, log)
+    def _exp43(self, expected_rc, rc, log, token):
+        # UNIXNU-77-EXP43-RC-ASSERTION-001: the real subprocess return
+        # code must be compared against the caller-declared expectation;
+        # a self-comparison silently discards it (mutation rc0->3 stayed
+        # green under the old helper).
+        self.assertEqual(rc, expected_rc, log)
         self.assertEqual(last_status(log), token, log)
         self.assertIn("== exp43 adjudication ==", log,
                       "exp43 pages must route through the independent exp43 "
@@ -257,7 +261,7 @@ class Exp43Adjudication(unittest.TestCase):
 
     def test_row4_success_guard_and_both_cursors(self):
         rc, log = evaluate_bytes_cli(make_page(success43()))
-        log = self._exp43(0, log, "PTH-GUARD-PASS")
+        log = self._exp43(0, rc, log, "PTH-GUARD-PASS")
         for fact in ("REGISTER-PASS", "MOUNTROOT-PASS"):
             self.assertIn(fact, log, "row-4 success triple must be present")
 
@@ -266,7 +270,7 @@ class Exp43Adjudication(unittest.TestCase):
         # registration passed + mountroot ronly success still row 4.
         rc, log = evaluate_bytes_cli(make_page(success43({
             0xCC: 1, 0xCD: 0, 0xC6: 7})))
-        self._exp43(0, log, "PTH-GUARD-PASS")
+        self._exp43(0, rc, log, "PTH-GUARD-PASS")
 
     def test_row6_c2_hit_d3_unset_window_family(self):
         # 0xC2 hit, cursor A set, cursor B unset, no panic: the hang
@@ -274,14 +278,14 @@ class Exp43Adjudication(unittest.TestCase):
         # and cloneproc internals), exp40 M1 family extension.
         rc, log = evaluate_bytes_cli(make_page(success43({
             0xD3: 0, 0xD6: 0, 0xD7: 0})))
-        log = self._exp43(0, log, "M1-GAP-WINDOW")
+        log = self._exp43(0, rc, log, "M1-GAP-WINDOW")
         self.assertIn("bsd_utaskbootstrap", log)
         self.assertIn("cloneproc", log)
 
     def test_row6_cursor_a_unset_front_segment(self):
         rc, log = evaluate_bytes_cli(make_page(success43({
             0xD2: 0, 0xD3: 0, 0xD4: 0, 0xD5: 0, 0xD6: 0, 0xD7: 0})))
-        log = self._exp43(0, log, "M1-GAP-WINDOW")
+        log = self._exp43(0, rc, log, "M1-GAP-WINDOW")
         self.assertIn("前段", log)
 
     def test_row1_sr_all_zero_c5_3_not_effective(self):
@@ -335,16 +339,16 @@ class Exp43Adjudication(unittest.TestCase):
         rc, log = evaluate_bytes_cli(make_page(success43({
             0xD4: 100, 0xD6: 384100,
             0xD5: 321144430000, 0xD7: 321144431920})))
-        log = self._exp43(0, log, "PTH-GUARD-PASS")
+        log = self._exp43(0, rc, log, "PTH-GUARD-PASS")
         self.assertIn("SATURATED-IRQ", log)
 
     def test_sr_insert_spin_inherited_under_exp43(self):
         rc, log = evaluate_bytes_cli(make_page(sr(3, 3)))
-        self._exp43(0, log, "SR-INSERT-SPIN")
+        self._exp43(0, rc, log, "SR-INSERT-SPIN")
 
     def test_registration_passed_inherited_under_exp43(self):
         rc, log = evaluate_bytes_cli(make_page(base43({0xC5: 4})))
-        self._exp43(0, log, "REGISTRATION-PASSED")
+        self._exp43(0, rc, log, "REGISTRATION-PASSED")
 
     def test_reserved_violation_rc2(self):
         rc, log = evaluate_bytes_cli(make_page(success43({0xC0: 1})))
