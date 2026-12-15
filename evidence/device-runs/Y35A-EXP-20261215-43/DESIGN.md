@@ -355,3 +355,7 @@ order-42/43 sha 与本机 apply 复演记录,BOUND 前冻结判读表。
 行 3 交叉引用:pc 落桩区间时 M0-2 归因细化为 PTH-KEXT-REQUIRED 子分类,符号化流程不变。
 桩区间钉值 [0xfffffff00751d1f0, 0xfffffff00751d5c4)(nm -n 预演口径:_bsdthread_create 起至 _kdp_pthread_find_owner 前;正式 CI 复核 PENDING,照符号化预演先例登记)。fchdir/chdir 另址不纳入(原文只收 bsdthread/psynch 族,不扩义)。
 显式契约用例:tests/test_y35a_exp43_decoder_key.py test_row5a_data_abort_pc_in_stub_range_pth_kext_required(正例,删识别臂变异红)+test_row5a_data_abort_pc_outside_stub_range_stays_m0_2(区间外反例防扩义)+test_row5_explicit_panic_without_abort_stays_inconclusive(exp15 形态)。
+
+## 勘正(2026-12-15,RULING-EXP43-ORDER42-HUNK-COUNT)
+
+「变量」节 order-42 段原文「1 文件 bsd/pthread/pthread_shims.c,2 hunk」措辞有误:order-42 patch 实物(sha 5523bd57f8d5a92b1c597e8dd370f99e4e7d3ef1749d16ae4daa6d93ad7fc4ad,1369 B)只有一个 diff hunk(@@ -349,12 +349,36 @@ pthread_init(void)),hunk 内含 pth_proc_hashinit 与 pth_proc_hashdelete 两处守卫插入(TMARK 0xC2/0xC9)。勘正:「2 hunk」应读作「单 hunk 内两处守卫插入」,与同节后文「(1369 B,单 diff hunk 区)」一致;守卫语义、TMARK 槽位、patch 字节零变化。对照 order-43(2402 B)确为 2 hunk,原文该值无误。发现归属:守护线 10.1148 批 DESIGN hunk 数指控,主线实物复核成立(2026-12-15 06:00 UTC / 14:00 CST)。
