@@ -403,6 +403,35 @@ class Exp43Adjudication(unittest.TestCase):
         log = self._exp43(0, rc, log, "PTH-GUARD-PASS")
         self.assertIn("SATURATED-IRQ", log)
 
+    def test_row7_bounds_are_design_dual_not_legacy_storm(self):
+        # EXP30B-126-EXP43-IRQ-BOUND-001 (guardian batch 126): DESIGN
+        # :119/:205-209 row-7 upper bounds are rate > 100000 Hz OR
+        # count delta > 1000000, each independent; the legacy 5000 Hz
+        # storm threshold belongs to the old-generation branches only.
+        # Strict >: equality on either bound does not register. All
+        # cases keep the row-4 verdict unchanged (observation only).
+        a = 321144430000
+        cases = (
+            # (name, delta_count, delta_ticks, expect SATURATED-IRQ)
+            ("6000 Hz legacy-threshold zone, DESIGN silent",
+             6, 1920, False),
+            ("100000 Hz exactly at rate bound", 100, 19200, False),
+            ("110000 Hz above rate bound", 110, 19200, True),
+            ("count delta 1000000 exactly at count bound",
+             1_000_000, 19_200_000_000_000, False),
+            ("count delta 1000001 with ~1 Hz rate (count-only)",
+             1_000_001, 19_200_001_000_000, True),
+        )
+        for name, dc, dt, expect in cases:
+            with self.subTest(case=name):
+                rc, log = evaluate_bytes_cli(make_page(success43({
+                    0xD4: 0, 0xD6: dc, 0xD5: a, 0xD7: a + dt})))
+                log = self._exp43(0, rc, log, "PTH-GUARD-PASS")
+                if expect:
+                    self.assertIn("SATURATED-IRQ", log)
+                else:
+                    self.assertNotIn("SATURATED-IRQ", log)
+
     def test_sr_insert_spin_inherited_under_exp43(self):
         rc, log = evaluate_bytes_cli(make_page(sr(3, 3)))
         self._exp43(0, rc, log, "SR-INSERT-SPIN")

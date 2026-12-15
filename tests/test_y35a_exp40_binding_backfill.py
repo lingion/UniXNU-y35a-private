@@ -496,7 +496,15 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa")
 BINDING_SHA256_PIN = (
-    "b0f1929490198a626182ca25d3d507cc1504e4b62091db6328b317bdb6deec0e")
+    "4621f792014abdb54d3e5490573b904ad8978073732ea2c2ee85f1199797336d")
+# 2026-12-15 14:25 CST 成对笔再补钉(EXP30B-126-EXP43-IRQ-BOUND-001
+# 修复批连锁,守护 126 批 P1): decoder_sha256 5775ba00->af8cc446
+# (exp43 行7 改 DESIGN 双上界 100000 Hz/1000000 count,旧代 5000 Hz
+# 分支零触碰)+decoder_note 追加修复段+hist 追加(exp42 无 hist 键,
+# note 追加即登记)改变 binding 字节,BINDING_SHA256_PIN 同笔重钉为
+# 实测值 4621f792…;旧值 b0f19294… 系exp40 gates C2 批时点真值;
+# RUN_PLAN_SHA256_PIN/其余控制段钉全部不动(相关文件本批零改动);
+# focused 71 成员零变化,exp43 用例数 +1(五子例边界锁)。
 # 2026-12-15 11:40 CST 成对笔再补钉(exp40 gates C2 批连锁,
 # 审计线第三件活 P2+P3): probe_gate.test_sha256 c774709e->ee13d155
 # (exp40_gates 新增 StructuralReasonAnchors 四负页 stderr 理由锚

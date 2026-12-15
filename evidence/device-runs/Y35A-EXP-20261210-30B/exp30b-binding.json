@@ -54,7 +54,7 @@
     "three_sites_same_batch": "decoder EXP30B_KERNEL_PREFIX constant / PAGE_CONTRACTS key via same constant / run plan mapping table"
   },
   "decoder": "scripts/y35a/decode_y35a_page.py",
-  "decoder_sha256": "5775ba00614207c09e73d05ec82f8ee7d49b24b19eb0a356bf3916df2111c3e5",
+  "decoder_sha256": "af8cc4468154c584f1e4fda91e9d9e08a98bf63cd38e5542459132a45032ca81",
   "decoder_flag_discipline": "device decode command carries --expect-kernel-prefix 9d63edf8680cdc46 and never --reserved-slots; omitting the flag is the only default entry (30b page-generation reserved set (0xC0,) applies via prefix mapping); empty/whitespace/malformed lists are refused rc1 at argument layer (N4 fail-closed, rev6.10 empty-string override semantics voided)",
   "probe_pages": {
     "main_matrix_dir": "tests/fixtures/exp30b-probe-pages",
@@ -226,6 +226,13 @@
       "decoder_sha256_old": "87018b867ed59778587ce563d3b97ee3ab62a820bc26138f8e44bbdaeb70e76f",
       "decoder_sha256_new": "5775ba00614207c09e73d05ec82f8ee7d49b24b19eb0a356bf3916df2111c3e5",
       "reason": "exp43 B2 批(RULING-EXP43-ROW5-REACHABILITY,b88 P1-2): adjudicate_exp43 fails41 分支 PTH-KEXT-REQUIRED 页级特判(Kernel data abort pc 落 EXP43_SHIM_STUB_RANGE [0xfffffff00751d1f0,0xfffffff00751d5c4),nm -n 预演口径 CI 复核 PENDING)+caller status 特判(rc3 保持禁第二次 boot)+EXP43_BRANCH_TOKENS 注释更新为可达口径; 新契约 test_y35a_exp43_decoder_key.py 三用例 RED 1F2P->GREEN 25P, 删识别臂变异红控正例红两反例绿; focused 71->71 成员零变化用例数 +3"
+    },
+    {
+      "at": "2026-12-15T14:25+08:00",
+      "head": "a3a089d52151ee055c1ff5fbbd39a08cf5d59262",
+      "decoder_sha256_old": "5775ba00614207c09e73d05ec82f8ee7d49b24b19eb0a356bf3916df2111c3e5",
+      "decoder_sha256_new": "af8cc4468154c584f1e4fda91e9d9e08a98bf63cd38e5542459132a45032ca81",
+      "reason": "EXP30B-126-EXP43-IRQ-BOUND-001 修复批(守护 126 批 P1): decode_y35a_page.py exp43 行7 改按 DESIGN :119/:205-209 双上界(速率>100000 Hz 或 count 差分>1000000,各自独立,严格大于,等界不登记),新增 EXP43_IRQ_RATE_BOUND_HZ/EXP43_IRQ_COUNT_BOUND 两常量,旧代 5000 Hz IRQ_STORM_THRESHOLD_HZ 及其六处旧代分支零触碰; exp43_decoder_key 新增 test_row7_bounds_are_design_dual_not_legacy_storm 五子例(6000 Hz 旧阈区 DESIGN 静默/100000 Hz 恰等界/110000 Hz 超速率界/count 恰 1000000 等界/count 1000001 约 1 Hz count-only 超界), TDD RED 3 子例恰红(误报双向+count-only 漏报)后 GREEN; focused 71 成员零变化,exp43 用例数 +1; SATURATED-IRQ 只登记观察不改判读语义保持"
     }
   ]
 }

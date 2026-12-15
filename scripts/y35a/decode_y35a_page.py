@@ -24,6 +24,11 @@ MARKER_BASE = 0xF000
 PREFIX_OFFSET = 0x10008
 TIMER_FREQ_HZ = 19_200_000
 IRQ_STORM_THRESHOLD_HZ = 5_000.0
+# DESIGN row-7 dual upper bounds (EXP30B-126-EXP43-IRQ-BOUND-001):
+# rate > 100000 Hz OR count delta > 1000000 registers SATURATED-IRQ;
+# the legacy 5000 Hz storm threshold stays old-generation-only.
+EXP43_IRQ_RATE_BOUND_HZ = 100_000.0
+EXP43_IRQ_COUNT_BOUND = 1_000_000
 
 SLOT_LABELS: dict[int, str] = {
     0x38: "bsd_init setconf returned (T)",
@@ -617,11 +622,20 @@ def adjudicate_exp43(raw: bytes) -> tuple[str, list[str], list[str]]:
 
     # ---- row 7: irq differential rate observation (frozen denominator
     # 19200000, DESIGN 行7 依据链四层; observation only, never changes
-    # the verdict). ----
+    # the verdict). Upper bounds are DESIGN's own pair (rate > 100000 Hz
+    # OR count delta > 1000000, EXP30B-126-EXP43-IRQ-BOUND-001), each
+    # independent, strict >; the legacy 5000 Hz storm threshold belongs
+    # to the old-generation branches and must not gate this row. ----
     if d2 != 0 and d3 != 0 and d7 > d5:
-        hz = (d6 - d4) * TIMER_FREQ_HZ / (d7 - d5)
-        if hz > IRQ_STORM_THRESHOLD_HZ:
-            out.append(f"SATURATED-IRQ 观察项: 窗口 irq 差分速率={hz:.1f} Hz 超上界 {IRQ_STORM_THRESHOLD_HZ:.0f} Hz,只登记不改判读")
+        dc = d6 - d4
+        hz = dc * TIMER_FREQ_HZ / (d7 - d5)
+        reasons = []
+        if hz > EXP43_IRQ_RATE_BOUND_HZ:
+            reasons.append(f"差分速率={hz:.1f} Hz 超速率上界 {EXP43_IRQ_RATE_BOUND_HZ:.0f} Hz")
+        if dc > EXP43_IRQ_COUNT_BOUND:
+            reasons.append(f"count 差分={dc} 超 count 上界 {EXP43_IRQ_COUNT_BOUND}")
+        if reasons:
+            out.append("SATURATED-IRQ 观察项: " + ";".join(reasons) + ",只登记不改判读")
     if g(0xCC) == 1 and g(0xCB) == 7:
         out.append("ronly 副轴: 0xCC==1 且 0xCB==7 按勘正后判读表为合法终态(RULING-M0-7-ERRATUM)")
 

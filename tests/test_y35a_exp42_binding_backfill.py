@@ -527,7 +527,15 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "0d0b41a6717d5abc6f6136993dd6f79d10d4311e378df2ad74df34bd715b49f8")
 BINDING_SHA256_PIN = (
-    "2575bfaa696cb057ef48c39cf370587c4c503219089b239375ea657c90e028da")
+    "ec21943ebe743a09b540b588b83547339fd19618a657ec1112b8b73243d6a0b7")
+# 2026-12-15 14:25 CST 成对笔再补钉(EXP30B-126-EXP43-IRQ-BOUND-001
+# 修复批连锁,守护 126 批 P1): decoder_sha256 5775ba00->af8cc446
+# (exp43 行7 改 DESIGN 双上界 100000 Hz/1000000 count,旧代 5000 Hz
+# 分支零触碰)+decoder_note 追加修复段+hist 追加(exp42 无 hist 键,
+# note 追加即登记)改变 binding 字节,BINDING_SHA256_PIN 同笔重钉为
+# 实测值 ec21943e…;旧值 2575bfaa… 系exp43 B2 勘正批时点真值;
+# RUN_PLAN_SHA256_PIN/其余控制段钉全部不动(相关文件本批零改动);
+# focused 71 成员零变化,exp43 用例数 +1(五子例边界锁)。
 # 2026-12-15 10:51 CST 成对笔再补钉(exp43 B2 勘正批连锁,
 # RULING-EXP43-ROW5-REACHABILITY): decoder_sha256 87018b86->5775ba00
 # (adjudicate_exp43 fails41 分支 PTH-KEXT-REQUIRED 页级特判+caller
