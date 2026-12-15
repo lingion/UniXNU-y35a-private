@@ -527,7 +527,12 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "0d0b41a6717d5abc6f6136993dd6f79d10d4311e378df2ad74df34bd715b49f8")
 BINDING_SHA256_PIN = (
-    "c2adc0c6a8b3b0b951b770bd42756e28ac7c4eff286b0750aab48e92e32e3f07")
+    "5e6c49da660dc42d6e43dc061f718f74553439c780a97a0fd7db999326a18497")
+# 2026-12-15 08:31 CST 成对笔再补钉(exp43 LINKED-GATE 建件批连锁):
+# probe_gate count 69->71+notes.count_pair 换新改变 binding 字节,
+# BINDING_SHA256_PIN 同笔重钉为实测值 5e6c49da…;旧值 c2adc0c6… 系
+# exp43 第七键批时点真值;PROBE_GATE_FILE_SHA256_PIN/
+# RUN_PLAN_SHA256_PIN/控制段三钉全部不动(相关文件本批零改动)。
 # 2026-12-15 06:58 CST 成对笔再补钉(exp43 第七键批连锁):
 # decoder_sha256 9db12296->87018b86+decoder_note 追加第七键段+
 # probe_gate count 68->69+notes.count_pair 换新+probe_gate test_sha256
@@ -641,8 +646,9 @@ PROBE_GATE_FILE_SHA256_PIN = (
 
 # notes.count_pair 全字符串 oracle(自 binding 实读钉定,整删/改一字均 RED)
 COUNT_PAIR_NOTE = (
-    '本批 focused 清单 68->69(+tests/test_y35a_exp43_decoder_key.py),'
-    'exp30b/exp40/exp41/exp42 四侧 binding count 同值 69,成对笔同 commit')
+    '本批 focused 清单 69->71(+tests/test_y35a_linked_gate_exp43_workflow.py'
+    '+tests/test_y35a_linked_gate_exp43_normalize.py),'
+    'exp30b/exp40/exp41/exp42 四侧 binding count 同值 71,成对笔同 commit')
 
 # blocker 全字面数组(自 binding 实读钉定):换任意文本均 RED。
 # G3 回填成对批(2026-12-14 15:31 CST)收 P3 条目(PACKAGE 回收判等);
@@ -683,10 +689,10 @@ def test_count_pair_note_oracle():
     note = b["notes"].get("count_pair")
     assert note == COUNT_PAIR_NOTE, (
         "notes.count_pair 与钉定全文不判等:成对笔登记被整删或改写")
-    for fact in ("68->69", "exp43_decoder_key"):
+    for fact in ("69->71", "linked_gate_exp43"):
         assert fact in note, ("count_pair 成对笔关键事实缺失: " + fact)
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 69, (
-        "probe_gate.validation_pytest_manifest_files 偏离 69:与成对笔登记值失配")
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 71, (
+        "probe_gate.validation_pytest_manifest_files 偏离 71:与成对笔登记值失配")
 
 
 def test_main_binding_carries_no_runtime_qualified_key():

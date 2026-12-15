@@ -119,6 +119,30 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
         "scripts/y35a/decode_y35a_page.py",
     ),
+    # exp43 LINKED-GATE formal Actions workflow wiring lock (exp42
+    # precedent): the test reads the exp43 workflow and the exp43-owned
+    # pin manifest.
+    "tests/test_y35a_linked_gate_exp43_workflow.py": (
+        ".github/workflows/y35a-linked-gate-exp43.yml",
+        "evidence/gates/2026-12-14T2341Z-exp43/PINS-exp43.json",
+    ),
+    # exp43 LINKED-GATE normalize (derived from the exp42 normalize
+    # mother): the contract imports the exp43 gate, recomputes the TWO
+    # experiment patch line deltas (order-42 pthread-shim-null-guard,
+    # order-43 launchd-window-probe) from the pinned bytes, reads the
+    # 30b mother gate for the shared negative-blob checks, and drives
+    # the real decoder CLI. The mother exp42 tracked xz (baseline
+    # derivation quadruple pin) is read through split path literals in
+    # the contract; its watch coverage comes from the package
+    # workflow's evidence/gates/2026-12-14T0202Z-exp42/** glob (exp42
+    # registration), so no full-path GATE_INPUTS entry here.
+    "tests/test_y35a_linked_gate_exp43_normalize.py": (
+        "evidence/gates/2026-12-14T2341Z-exp43/gen_linked_gate_exp43.py",
+        "patches/xnu/native-y35a-pthread-shim-null-guard-v1.patch",
+        "patches/xnu/native-y35a-launchd-window-probe-v1.patch",
+        "evidence/gates/2026-12-10T1455Z-exp30b/gen_linked_gate_30b.py",
+        "scripts/y35a/decode_y35a_page.py",
+    ),
     # exp40 pins contract (ruling C2): reads the exp40 manifest, the exp40
     # gate's pinned constants, and the shared 30b manifest for the three
     # negative blobs' value equality.
@@ -536,6 +560,36 @@ class WorkflowPathCoverageTest(unittest.TestCase):
                 for glob in globs:
                     with self.subTest(workflow=workflow, event=event, glob=glob):
                         self.assertIn(glob, paths)
+
+    def test_focused_list_count_pairs_with_binding_counts(self) -> None:
+        # paired-pen lock (verifier-line suggestion adopted at the exp43
+        # LINKED-GATE authoring batch): the validation focused list entry
+        # count must equal probe_gate.validation_pytest_manifest_files in
+        # ALL FOUR tracked bindings, in the same pen. A focused-list edit
+        # without the binding count bump (or vice versa) fails here
+        # instead of drifting silently.
+        text = VALIDATION_WORKFLOW.read_text(encoding="utf-8")
+        i = text.index("Run focused verifier tests")
+        m = re.search(r"\n      - name:", text[i:])
+        block = text[i:i + m.start()] if m else text[i:]
+        entries = re.findall(r"tests/\S+\.py", block)
+        self.assertTrue(entries, "focused list block empty")
+        count = len(entries)
+        for rel in (
+            "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json",
+            "evidence/device-runs/Y35A-EXP-20261212-40/exp40-binding.json",
+            "evidence/device-runs/Y35A-EXP-20261213-41/exp41-binding.json",
+            "evidence/device-runs/Y35A-EXP-20261214-42/exp42-binding.json",
+        ):
+            binding = json.loads((ROOT / rel).read_text(encoding="utf-8"))
+            with self.subTest(binding=rel):
+                self.assertEqual(
+                    binding["probe_gate"]["validation_pytest_manifest_files"],
+                    count,
+                    f"{rel} probe_gate count != focused list {count}; "
+                    "focused-list edits pair with the four binding counts "
+                    "in the same pen",
+                )
 
     def test_r208_workflow_paths_cover_manifest_source_files(self) -> None:
         manifest = json.loads(
