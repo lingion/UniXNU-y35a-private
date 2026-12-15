@@ -506,7 +506,15 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "e4b0f66f1c9a5da2df9c9c9cf69032f1fa62ed2b5ee4acb85212094c7cb40d1d")
 BINDING_SHA256_PIN = (
-    "4d4f3677d318f50d6e68610262e8390576d1ffb7530d1c7eeaefb6de9278872e")
+    "ceadb58df90491481ab8ab90f07912743369b61828e1b9ebeabae97cabce65b8")
+# 2026-12-15 10:51 CST 成对笔再补钉(exp43 B2 勘正批连锁,
+# RULING-EXP43-ROW5-REACHABILITY): decoder_sha256 87018b86->5775ba00
+# (adjudicate_exp43 fails41 分支 PTH-KEXT-REQUIRED 页级特判+caller
+# status 特判+EXP43_BRANCH_TOKENS 注释可达口径)+decoder_note 追加勘正段
+# +hist 追加(exp42 无 hist 键,note 追加)改变 binding 字节,
+# BINDING_SHA256_PIN 同笔重钉为实测值 ceadb58d…;旧值 4d4f3677… 系
+# exp43 LINKED-GATE 建件批时点真值;RUN_PLAN_SHA256_PIN/其余控制段钉全部不动
+# (相关文件本批零改动);focused 71 成员零变化,用例数 +3。
 # 2026-12-15 08:31 CST 成对笔再补钉(exp43 LINKED-GATE 建件批连锁):
 # probe_gate count 69->71+notes.count_pair 换新改变 binding 字节,
 # BINDING_SHA256_PIN 同笔重钉为实测值 4d4f3677…;旧值 fb4e5a19… 系

@@ -344,6 +344,55 @@ class Exp43Adjudication(unittest.TestCase):
         self.assertEqual(rc, 3, log)
         self.assertIn("M0-2", log)
 
+    def _abort_page(self, pc_hex):
+        # Synthetic Kernel data abort panic page after the exp10
+        # capture layout: KNUF header + panic line + register dump with
+        # the pc/cpsr/esr/far line (measured text format).
+        raw = bytearray(make_page(success43()))
+        raw[0:4] = b"KNUF"
+        text = (
+            b"panic(cpu 0 caller 0xfffffff007250130): Kernel data abort. "
+            b"(saved state: 0xfffffff006f8b4d0)\n"
+            b"\t  x0: 0x0000000000000000  x1:  0x0000000000000010\n"
+            b"pc:  0x" + pc_hex + b" cpsr: 0x20000204         "
+            b"esr: 0x96000005          far: 0x000000000000000b\n"
+            b"\nDebugger message: panic\n"
+        )
+        assert 0x200 + len(text) < 0xF000  # MARKER_BASE measured 0xf000
+        raw[0x200:0x200 + len(text)] = text
+        return bytes(raw)
+
+    def test_row5a_data_abort_pc_in_stub_range_pth_kext_required(self):
+        # DESIGN row 5a: pc inside the shims stub range refines M0-2
+        # to PTH-KEXT-REQUIRED; rc stays 3 (no second boot shot).
+        rc, log = evaluate_bytes_cli(self._abort_page(b"fffffff00751d340"))
+        self.assertEqual(rc, 3, log)
+        self.assertEqual(last_status(log),
+                         "PTH-KEXT-REQUIRED (M0-2 panic subtype; pthread kext required, Phase B; no second boot shot)", log)
+        self.assertIn("M0-2", log)
+        self.assertIn("行5a", log)
+        self.assertIn("0xfffffff00751d1f0", log)
+
+    def test_row5a_data_abort_pc_outside_stub_range_stays_m0_2(self):
+        # exp10 measured pc, outside the stub range: generic M0-2
+        # INCONCLUSIVE stays; no PTH-KEXT-REQUIRED promotion (guard
+        # against widening the family beyond bsdthread/psynch).
+        rc, log = evaluate_bytes_cli(self._abort_page(b"fffffff00724623c"))
+        self.assertEqual(rc, 3, log)
+        self.assertIn("INCONCLUSIVE", last_status(log), log)
+        self.assertIn("M0-2", log)
+        self.assertNotIn("PTH-KEXT-REQUIRED", log)
+
+    def test_row5_explicit_panic_without_abort_stays_inconclusive(self):
+        # exp15 shape: explicit panic("...") without a data abort
+        # register dump keeps the generic M0-2 status.
+        raw = bytearray(make_page(success43()))
+        raw[0x74:0x74 + len(b"panic(")] = b"panic("
+        rc, log = evaluate_bytes_cli(bytes(raw))
+        self.assertEqual(rc, 3, log)
+        self.assertIn("INCONCLUSIVE", last_status(log), log)
+        self.assertNotIn("PTH-KEXT-REQUIRED", log)
+
     def test_row7_saturated_irq_observation_only(self):
         # delta_count=384000 over delta_ticks=1920 (0.0001 s) -> 3.84 GHz,
         # far above the frozen 5000 Hz bound: observation registered,

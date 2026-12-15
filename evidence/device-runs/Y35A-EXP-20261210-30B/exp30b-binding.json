@@ -54,7 +54,7 @@
     "three_sites_same_batch": "decoder EXP30B_KERNEL_PREFIX constant / PAGE_CONTRACTS key via same constant / run plan mapping table"
   },
   "decoder": "scripts/y35a/decode_y35a_page.py",
-  "decoder_sha256": "87018b867ed59778587ce563d3b97ee3ab62a820bc26138f8e44bbdaeb70e76f",
+  "decoder_sha256": "5775ba00614207c09e73d05ec82f8ee7d49b24b19eb0a356bf3916df2111c3e5",
   "decoder_flag_discipline": "device decode command carries --expect-kernel-prefix 9d63edf8680cdc46 and never --reserved-slots; omitting the flag is the only default entry (30b page-generation reserved set (0xC0,) applies via prefix mapping); empty/whitespace/malformed lists are refused rc1 at argument layer (N4 fail-closed, rev6.10 empty-string override semantics voided)",
   "probe_pages": {
     "main_matrix_dir": "tests/fixtures/exp30b-probe-pages",
@@ -219,6 +219,13 @@
       "decoder_sha256_old": "9db122966d0766eb8c63478b29e8f72b094b16e52d95a306b7019b77d331463d",
       "decoder_sha256_new": "87018b867ed59778587ce563d3b97ee3ab62a820bc26138f8e44bbdaeb70e76f",
       "reason": "exp43 decoder seventh-key batch: EXP43_KERNEL_PREFIX=db3d6604aae35aea single-point constant (measured native run 49407581796, head d21c2ef31301ae7dedbbf6dd88867ff837139501, mach.development.t7001.unstripped sha256 db3d6604aae35aeaa7897b4b62355113a588e5b8127677f570172065faeaa5db 13435000 B, candidate artifact id 16816323368 zip digest sha256:f18e1551..., kernel-artifact.json sha256 field equals the macho bytes shasum); PAGE_CONTRACTS seventh key = independent 36-slot row (EXP41_INSTRUMENTATION_SLOTS 28 verbatim + 8 new 0xC2/0xC9/0xD2/0xD3 markers + 0xD4/0xD5/0xD6/0xD7 snapshots), adjudicate_exp43 per EV43 DESIGN pre-registered table rows 1/2/3/4/6/7 (0x52 aux slot outside the contract, snapshot monotonicity B>=A rc3, row-4 PTH-GUARD-PASS success triple, row-7 SATURATED-IRQ observation only); new contract tests/test_y35a_exp43_decoder_key.py RED 18F3P (behavioral red, negative controls green) -> GREEN 21P; six-key assertions upgraded to seven at six test files (page_decoder/30b_instrumentation/exp40_gates/exp41_gates/exp41_probe_contract/exp42_decoder_key); focused list 68->69 paired same pen; exp40/41 gates byte changes rebackfilled into probe_gate.test_sha256; paired-pen rebackfill, HEAD anchor = batch-base 939f0dcc (rebase may rewrite, sha pins are authoritative)"
+    },
+    {
+      "at": "2026-12-15T10:50+08:00",
+      "head": "9d01c99c2c501388a0dd2aeff5d7170610c32f26",
+      "decoder_sha256_old": "87018b867ed59778587ce563d3b97ee3ab62a820bc26138f8e44bbdaeb70e76f",
+      "decoder_sha256_new": "5775ba00614207c09e73d05ec82f8ee7d49b24b19eb0a356bf3916df2111c3e5",
+      "reason": "exp43 B2 批(RULING-EXP43-ROW5-REACHABILITY,b88 P1-2): adjudicate_exp43 fails41 分支 PTH-KEXT-REQUIRED 页级特判(Kernel data abort pc 落 EXP43_SHIM_STUB_RANGE [0xfffffff00751d1f0,0xfffffff00751d5c4),nm -n 预演口径 CI 复核 PENDING)+caller status 特判(rc3 保持禁第二次 boot)+EXP43_BRANCH_TOKENS 注释更新为可达口径; 新契约 test_y35a_exp43_decoder_key.py 三用例 RED 1F2P->GREEN 25P, 删识别臂变异红控正例红两反例绿; focused 71->71 成员零变化用例数 +3"
     }
   ]
 }

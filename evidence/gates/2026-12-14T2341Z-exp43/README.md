@@ -37,7 +37,7 @@
 
 ## 36 槽合同(exp42->exp43 重测)
 
-真源: `scripts/y35a/decode_y35a_page.py` 的 `EXP43_INSTRUMENTATION_SLOTS`(第七键合同,当前文件 sha `87018b86…`,sha 不钉、集合钉;门禁以 AST 字面量提取做集合相等交叉核验,不 import 不执行)+ `evidence/device-runs/Y35A-EXP-20261215-43/DESIGN.md`。
+真源: `scripts/y35a/decode_y35a_page.py` 的 `EXP43_INSTRUMENTATION_SLOTS`(第七键合同,当前文件 sha `5775ba00…`(2026-12-15 B2 勘正批 RULING-EXP43-ROW5-REACHABILITY 后实测,旧值 87018b86… 系第七键批时点),sha 不钉、集合钉;门禁以 AST 字面量提取做集合相等交叉核验,不 import 不执行)+ `evidence/device-runs/Y35A-EXP-20261215-43/DESIGN.md`。
 
 - 合同槽集 = 16 个 30b 槽 NEW_SLOTS + 8 个 exp40 槽 EXP40_INHERITED_SLOTS + 4 个 order-41 槽 EXP42_NEW_SLOTS(组名保留)+ 8 个 orders-42/43 槽 EXP43_NEW_SLOTS,共 **36**。7 个继承槽 INHERITED_SLOTS(0x61/62/63/64/69/6A/6B)另行双侧判定,负控 strict = 7 + 36 = **43**。
 - EXP43_NEW 八槽宿主表: `0xC2 -> _pth_proc_hashinit`,`0xC9 -> _pth_proc_hashdelete`,`0xD2/0xD4/0xD5 -> _bsd_init`,`0xD3/0xD6/0xD7 -> _bsd_utaskbootstrap`。
@@ -86,4 +86,4 @@
 
 ## 解码器 sha 漂移备注
 
-母本时代记录的 decoder sha(`b5d6dfaa…`)与当前 tracked 文件实测 sha(`87018b86…`)不同 — decoder 独立演进(exp43 变体第七键批已合并,ca9e8ab4/51708f29 成对批)。门禁按设计不钉 decoder sha,只钉槽集合合同;集合相等交叉核验在 selftest 与正式路径各跑一次。
+母本时代记录的 decoder sha(`b5d6dfaa…`)与当前 tracked 文件实测 sha(`5775ba00…`)不同 — decoder 独立演进(exp43 变体第七键批已合并,ca9e8ab4/51708f29 成对批;B2 勘正批 RULING-EXP43-ROW5-REACHABILITY 再演进,行5a PTH-KEXT-REQUIRED 页级可达)。门禁按设计不钉 decoder sha,只钉槽集合合同;集合相等交叉核验在 selftest 与正式路径各跑一次。

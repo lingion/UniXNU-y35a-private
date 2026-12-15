@@ -346,3 +346,12 @@ order-42/43 sha 与本机 apply 复演记录,BOUND 前冻结判读表。
 ## 勘正(2026-12-15,RULING-EXP43-ROW2-DEFAULT-B)
 
 判读表行 2 单调性条款原文未限定游标状态,与行 6 窗口形态存在读法歧义。勘正:快照单调性 B>=A(0xD6>=0xD4,0xD7>=0xD5)仅在双侧游标均已写入(0xD2/0xD3 均置位)时约束;游标 B 未写入时 B 快照缺省 0 属行 6 窗口形态(挂点在 A 与 B 之间),不构成仪器矛盾。解码器实现自 exp43 建批即以双游标守卫落地(decode_y35a_page.py adjudicate_exp43),本勘正使预注册文本与实现一致,判读语义零变化。显式契约用例:tests/test_y35a_exp43_decoder_key.py test_row2_default_b_snapshots_not_monotonic_violation(删守卫变异体红,真解码器绿)。
+
+## 勘正(2026-12-15,RULING-EXP43-ROW5-REACHABILITY)
+
+判读表行 5「无 panic」冠词使 panic 子形态永不可达:pc 落 shims syscall 桩的 NULL 崩溃必产 Kernel data abort panic 页,行 3 M0-2 先拦。勘正将行 5 拆两子形态:
+- 5a:panic 页+Kernel data abort+pc 落 shims syscall 桩区间 -> PTH-KEXT-REQUIRED,系行 3 M0-2 拦的显式子分类(fails 原样保留,rc3 保持禁第二次 boot,status token 特判印 PTH-KEXT-REQUIRED);页级可达,HACK(Y35A-PTH-GUARD)预注册形态,定性 pthread kext 缺失,转 Phase B 立项。
+- 5b:无 panic 的 launchd 反复重启 -> 多窗 ADJUDICATION 层判读,页内不发明判据。
+行 3 交叉引用:pc 落桩区间时 M0-2 归因细化为 PTH-KEXT-REQUIRED 子分类,符号化流程不变。
+桩区间钉值 [0xfffffff00751d1f0, 0xfffffff00751d5c4)(nm -n 预演口径:_bsdthread_create 起至 _kdp_pthread_find_owner 前;正式 CI 复核 PENDING,照符号化预演先例登记)。fchdir/chdir 另址不纳入(原文只收 bsdthread/psynch 族,不扩义)。
+显式契约用例:tests/test_y35a_exp43_decoder_key.py test_row5a_data_abort_pc_in_stub_range_pth_kext_required(正例,删识别臂变异红)+test_row5a_data_abort_pc_outside_stub_range_stays_m0_2(区间外反例防扩义)+test_row5_explicit_panic_without_abort_stays_inconclusive(exp15 形态)。

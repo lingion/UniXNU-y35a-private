@@ -522,6 +522,14 @@ EXP43_KERNEL_PREFIX = "db3d6604aae35aea"
 # Snapshots: 0xD4/0xD5 = A-point 0x86/0x8E, 0xD6/0xD7 = B-point
 # 0x86/0x8E; legality = monotonicity B >= A when both cursors are set.
 EXP43_NEW_SLOTS = (0xC2, 0xC9, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7)
+
+# DESIGN row-5a erratum (RULING-EXP43-ROW5-REACHABILITY): the shim
+# syscall stub range measured by nm -n on the exp43 candidate macho
+# (local rehearsal caliber; formal CI re-verification PENDING, logged
+# in DESIGN). _bsdthread_create .. _psynch_rw_downgrade, next symbol
+# _kdp_pthread_find_owner marks the exclusive end. fchdir/chdir live
+# elsewhere and stay out (DESIGN wording: bsdthread/psynch family only).
+EXP43_SHIM_STUB_RANGE = (0xFFFFFFF00751D1F0, 0xFFFFFFF00751D5C4)
 EXP43_INSTRUMENTATION_SLOTS = EXP41_INSTRUMENTATION_SLOTS + EXP43_NEW_SLOTS
 EXP43_MARKER_SLOTS = (0xC2, 0xC9, 0xD2, 0xD3)
 
@@ -586,6 +594,25 @@ def adjudicate_exp43(raw: bytes) -> tuple[str, list[str], list[str]]:
     # erratum caliber) pass through verbatim; any failure -> rc3. ----
     branch41, fails41, out41 = adjudicate_exp41(raw)
     if fails41:
+        # DESIGN row 5a (erratum): a Kernel data abort whose pc lands
+        # inside the shims syscall stub range is the pre-registered
+        # PTH-KEXT-REQUIRED shape. Row 3 M0-2 still intercepts (fails
+        # kept verbatim, rc3, no second boot shot); the branch token
+        # refines the attribution instead of masking the panic.
+        is_knuf = raw[0:4] == b"KNUF" and b"panic(" in raw[:0x4000]
+        panic = is_knuf or (b"panic(" in raw) or (b"Kernel data abort" in raw)
+        m = re.search(rb"pc:\s*0x([0-9a-f]+)", raw)
+        if panic and b"Kernel data abort" in raw and m:
+            pc = int(m.group(1), 16)
+            lo, hi = EXP43_SHIM_STUB_RANGE
+            if lo <= pc < hi:
+                fm = re.search(rb"far:\s*0x([0-9a-f]+)", raw)
+                far = f"0x{int(fm.group(1), 16):x}" if fm else "未提取"
+                out41 = out41 + [
+                    f"DESIGN 行5a: Kernel data abort pc={pc:#x} 落 shims syscall 桩区间 [{lo:#x}, {hi:#x}),far={far}",
+                    "PTH-KEXT-REQUIRED: HACK(Y35A-PTH-GUARD) 预注册形态,M0-2 子分类,定性 pthread kext 缺失,转 Phase B 立项;rc3 保持,禁第二次 boot",
+                ]
+                return "PTH-KEXT-REQUIRED", fails41, out + out41
         return "INCONCLUSIVE-INSTRUMENT", fails41, out + out41
 
     # ---- row 7: irq differential rate observation (frozen denominator
@@ -636,9 +663,11 @@ EXP41_BRANCH_TOKENS = (
 )
 
 # exp43 rows extend the inherited exp41 token set; PTH-KEXT-REQUIRED
-# (DESIGN row 5) is a page-level ADJUDICATION verdict shape (launchd
-# restart loops need multi-window evidence), kept registered here so
-# the frozen token table names it; SATURATED-IRQ is an observation
+# (DESIGN row 5a erratum, RULING-EXP43-ROW5-REACHABILITY) is page-level
+# reachable: a Kernel data abort panic whose pc lands inside
+# EXP43_SHIM_STUB_RANGE refines the row-3 M0-2 intercept (fails kept,
+# rc3, no second boot shot). Row 5b launchd restart loops stay at the
+# multi-window ADJUDICATION layer; SATURATED-IRQ is an observation
 # line, never a branch verdict (DESIGN row 7).
 EXP43_BRANCH_TOKENS = EXP41_BRANCH_TOKENS + (
     "PTH-GUARD-PASS", "M1-GAP-WINDOW", "PTH-KEXT-REQUIRED",
@@ -1281,7 +1310,10 @@ def main(argv: list[str] | None = None) -> int:
             for reason in fails:
                 print("exp43 completeness/contradiction failure:", reason)
             print(f"defect-branch: {branch}")
-            print("status: INCONCLUSIVE (exp-43 instrument defect or contradiction; M0 failure = no second boot shot)")
+            if branch == "PTH-KEXT-REQUIRED":
+                print("status: PTH-KEXT-REQUIRED (M0-2 panic subtype; pthread kext required, Phase B; no second boot shot)")
+            else:
+                print("status: INCONCLUSIVE (exp-43 instrument defect or contradiction; M0 failure = no second boot shot)")
             return 3
         print(f"branch: {branch}")
         print(f"status: {branch}")
