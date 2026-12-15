@@ -12656,3 +12656,12 @@ commit. Contract consumed; no same-candidate retry.
 - 批 B1 三文件九值:测试 blob 9164433b3ab0d291f65bf5d06d4d5e3ac3082758/sha256 0a2c3799cc5af48d22c33fdce36ed9a818436d0b3f9434d2fd9a147b7d3bac66/17989 B/splitlines 394/换行 393/split 元素 394/尾换行 False;DESIGN blob b534939b971b7edddc09bebbcc3495d3d41576d7/sha256 55e50391eb50323e81c205bbf292e3bf8fd2029e5fd53b3ebf7e4d1abeaa8ff2/20372 B/348/347/348/False;SUMS blob 955cf8cc92d6c858077a5ae064dcf40d82291556/sha256 4dbfb1baa9319def0a64ba768618a729e87acc63424ccbb0c6ca1590a4d3db4e/76 B/1/1/2/True。九值已函告审计线(10:40)。
 - 批间瞬时态对号:审计线此前读工作树见三件已改,系其读取落在 B1 在途窗口,非批 A 函口径矛盾;已回执对号。
 - 下一步:批 B2(b88 P1-2,RULING-EXP43-ROW5-REACHABILITY)已开工,三契约用例先行红,decoder fails41 分支 PTH-KEXT-REQUIRED 特判+DESIGN 行 3/5 勘正+四 binding 全链连锁重钉成对同笔;批 C(b92 P3)候审计线豁免位全数扫描列表;守护线 LOG 历史计数勘正批候其一次性终值清单(B2 后窗口)。磁盘 fresh df 10:40 面 511021680 KiB(较 10:35 面 255598504 KiB 大幅回升,非本线动作,疑外部清理波,读数各记时刻不换算);RAM 盘 exp43ram 挂着五 raw 在场,focused 复跑期间禁 detach。设备零动作,dra=false,日窗 1/100。
+
+## 2026-12-15 批 B2 登记(RULING-EXP43-ROW5-REACHABILITY,b88 P1-2)
+- commit e264569e41dde9b67fa0e7602964999a8314ab9d(父 9d01c99c2c501388a0dd2aeff5d7170610c32f26),16 文件 +159/-22。
+- 根因: exp43 DESIGN 判读表行 5「无 panic」冠词使 panic 子形态永不可达;勘正拆 5a(panic+Kernel data abort+pc 落 shims syscall 桩区间,判 PTH-KEXT-REQUIRED,M0-2 显式子分类,rc3 保持禁第二次 boot)与 5b(无 panic launchd 反复重启,归多窗 ADJUDICATION)。
+- decoder 四处: EXP43_SHIM_STUB_RANGE 常量(nm 预演口径,正式 CI 复核 PENDING)+adjudicate_exp43 fails41 分支特判+caller status 特判+EXP43_BRANCH_TOKENS 注释可达口径;新 sha256 5775ba00614207c09e73d05ec82f8ee7d49b24b19eb0a356bf3916df2111c3e5(旧 87018b86 起头)。
+- 契约三用例: 区间内提升/区间外不提升/显式 panic 无 abort 不提升;RED 1 failed 2 passed,GREEN 全文件 25 passed;变异红控删识别臂正例 1 failed 反例 2 passed。
+- 成对连锁: DESIGN 勘正 append(新 sha 904b964e 起头)+exp43 SUMS+四 binding decoder_sha256 重钉(hist 追加)+四目录 SUMS binding 行+三 backfill PIN 重钉+gate README 叙述刷新。
+- focused 71: commit 前 6 failed 3381 passed(六文件 HEAD-tracking 锁中间态,已归因);commit 后 3387 passed 124 skipped 1439 subtests(166.36s),较 B1 基线 3384 恰增 3 全绿。
+- push 镜像 9d01c99..e264569,gh api branch sha==e264569e 判等 True(11:14:36 CST);关键词扫零命中;审计线 B2 落链函已发(16 文件九值 fresh 实测,工作树与 HEAD blob 判等全 True)。
