@@ -482,6 +482,40 @@ class P3Gap5RonlyExemptionLock(unittest.TestCase):
         self.assertEqual(self.gpp.classify(p),
                          (3, "INCONCLUSIVE-INSTRUMENT"))
 
+    def test_cc1_cb8_upper_bound_not_exempted(self):
+        # 反 E(审计线对抗复核 2f1849df 逃逸一):cb 上界扩义
+        # (cb >= 7)会让 CB=8 骗过豁免少报 M6 m5-implies,
+        # rc 由 M0-4 CB 兜住仍 3,记录面漂移。本锚锁失败项文本。
+        p = self._payload(cb=8, cc=1)
+        self.assertIn("M6 m5-implies", self.gpp.m0_m6_failures(p),
+                      "CB=8 不得享 ronly 终态豁免,失败项不得少报")
+        self.assertEqual(self.gpp.classify(p),
+                         (3, "INCONCLUSIVE-INSTRUMENT"))
+
+    def test_c6_zero_cc0_gap_segment_stays_rc0(self):
+        # 反 F(逃逸二,真 rc 漂移):删 c6 in (5,6,7) 门限会把
+        # M1 段零失败页(c6=0, cc=0)整段抬成 rc3 并多报 M6。
+        # 本锚锁 M1-GAP-SEGMENT-A 零失败口径。
+        p = self._payload(cb=0, cc=0, c6=0)
+        self.assertEqual(self.gpp.m0_m6_failures(p), [],
+                         "M1 段零失败页不得被 M6 门限扩义误报")
+        self.assertEqual(self.gpp.classify(p), (0, "M1-GAP-SEGMENT-A"))
+
+    def test_cc1_cb7_c6_6_exempted(self):
+        # 反 G(逃逸三,真 rc 漂移):豁免再钉 c6==5 会把 c6=6
+        # 的合法 ronly 终态翻成 rc3。本锚锁 c6=6 豁免成立。
+        p = self._payload(cb=7, cc=1, c6=6)
+        self.assertEqual(self.gpp.m0_m6_failures(p), [],
+                         "CC=1 CB=7 C6=6 合法 ronly 终态不得报任何失败")
+        self.assertEqual(self.gpp.classify(p), (0, "M2-RONLY-SKIP-FLUSH"))
+
+    def test_cc1_cb7_c6_7_exempted(self):
+        # 反 G 第二例:c6=7 同锁,豁免覆盖 (5,6,7) 全区间上端。
+        p = self._payload(cb=7, cc=1, c6=7)
+        self.assertEqual(self.gpp.m0_m6_failures(p), [],
+                         "CC=1 CB=7 C6=7 合法 ronly 终态不得报任何失败")
+        self.assertEqual(self.gpp.classify(p), (0, "M2-RONLY-SKIP-FLUSH"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
