@@ -526,9 +526,11 @@ class P3Gap5RonlyExemptionLock(unittest.TestCase):
         self.assertEqual(self.gpp.classify(p), (0, "M5-IO-ATTRIBUTES"))
 
     def test_cc1_cb7_c6_8_only_c6_8_failure(self):
-        # 反 X2(逃逸 d2104981,57 页真空洞):c6 门限纳入 8 会在
-        # CC=1 CB=7 C6=8 页上多报 M6 m5-implies,rc 由 M6 c6-8
-        # 兜住仍 3,失败项文本层漂移。本锚锁失败项精确单元素集。
+        # 契约侧 c6-8 臂边界锁(C5 勘正:原注释称反 X2 不确——纯 X2
+        # (d2104981)保留同行豁免 not(cc==1 and cb==7),本页恰落豁免
+        # 内,REF==X2 均 ['M6 c6-8'],本用例对纯 X2 零区分力;红控须用
+        # 补偿变异 42e19229(X2+删 c6-8 臂)。反纯 X2 的真判别点见下方
+        # P1/P4 两用例)。本锚锁失败项精确单元素集。
         p = self._payload(cb=7, cc=1, c6=8)
         self.assertEqual(self.gpp.m0_m6_failures(p), ["M6 c6-8"],
                          "C6=8 只报 c6-8,m5-implies 门限不得纳入 8")
@@ -542,6 +544,31 @@ class P3Gap5RonlyExemptionLock(unittest.TestCase):
         p = self._payload(cb=0, cc=0, c6=13)
         self.assertEqual(self.gpp.m0_m6_failures(p), ["M0-4 C6"],
                          "C6=13 只报 M0-4 C6,位掩码形态门限不得放行低三位")
+        self.assertEqual(self.gpp.classify(p),
+                         (3, "INCONCLUSIVE-INSTRUMENT"))
+
+    def test_c6_8_cc0_cb0_s67_nonzero_not_flagged(self):
+        # P1 反纯 X2 真判别点(审计线 X2/T2 判真,C5 批):CC=0 CB=0
+        # 不在豁免内,c6 门限纳入 8 会把 0x67 非零的 M2 早梯页多报
+        # M6 m5-implies 并抬 rc0→3。T2(cc1/cb7)恰落豁免内零区分力,
+        # 本例才是纯 X2(d2104981)的直接红控锚。_payload 不设 0x67,
+        # 须 base40 直接构造。
+        p = self.gpp.base40({0xC5: 4, 0xC6: 8, 0xC7: 0, 0xC8: 0,
+                             0xCA: 0, 0xCB: 0, 0xCC: 0, 0xCD: 0,
+                             0x67: 1})
+        self.assertEqual(self.gpp.m0_m6_failures(p), [],
+                         "C6=8 且 0x67 非零的 M2 早梯页不得被门限扩义误报")
+        self.assertEqual(self.gpp.classify(p), (0, "M2-EARLY-LADDER"))
+
+    def test_c6_8_cc0_cb0_s67_zero_exact_c6_8_only(self):
+        # P4 孪生(0x67=0):同槽位早梯不成立,M6 c6-8 兜底 rc3。
+        # 纯 X2 下本页失败项扩成双元素,精确列表锁直接分辨;与 P1
+        # 成对锁住 0x67 两侧。
+        p = self.gpp.base40({0xC5: 4, 0xC6: 8, 0xC7: 0, 0xC8: 0,
+                             0xCA: 0, 0xCB: 0, 0xCC: 0, 0xCD: 0,
+                             0x67: 0})
+        self.assertEqual(self.gpp.m0_m6_failures(p), ["M6 c6-8"],
+                         "0x67=0 时 C6=8 只报 c6-8,门限扩义不得多报")
         self.assertEqual(self.gpp.classify(p),
                          (3, "INCONCLUSIVE-INSTRUMENT"))
 
