@@ -12678,3 +12678,10 @@ commit. Contract consumed; no same-candidate retry.
 - C3 focused 71 postcommit(bpkzs3my3)收讫: 3400 passed 124 skipped 1439 subtests(166.86s),3396+4 恰增判等;输出 offline-scratch/exp43-fixA/focused71-c3-postcommit.txt。
 - 批 C 剩余评估出件: offline-scratch/exp43-fixA/batch-c-remainder-eval.md(sha256 f88716a320754495f5c87f1254dedc8b1caab5613435971d19d11a4a1480baf2,5914 B)。缺口收敛五处零触发臂(M6 tailpass 双侧+E2/E9/E1CC1/E4pre 生成器侧),每臂合成正反例已实证;先前「十五标签文本层大缺口」口径勘正(p3 全集判等锁已覆盖 16 有页触发标签);第 58 页建议不采(连锁代价清单在出件第五节)。已派单审计线三问对抗复核。
 - 审计线 114-117 批通报收讫(台账 1001 条);其领活「LOG 累计计数全量对表清单」我线已答要且范围扩全文,候其交件后复核判真再落勘正批。
+
+## 2026-12-15 12:12 CST 批 C4 登记(我线,LOG-only)
+- 审计线 C3 第四形态对抗复核出件(X1 cc<=3 扩义/X2 c6 门限纳 8/X3 位掩码形态,变异体 sha 前缀 96a866dc/d2104981/5df6473b)我线内存加载独立复算逐值全同判真:九用例三形态全绿骗过,X1 实页失败项差异 6 页分类差异 5 页,X2 双零真空洞,X3 失败项差异 29 页分类差异 22 页。
+- C4 落链: commit 86f87566b0a39d1349f4efdaa852da8481d4e079(父 cb5143b,单文件 +29/-0),P3Gap5 类尾三用例(反 X1/X2/X3,失败项精确集合断言),GREEN 23 passed 136 subtests(20+3 恰增);红控 X1/X3 各 1F11P 恰对应用例红,X2 单变异 23P 属真空洞预期,补偿变异(X2+删 c6-8 臂,sha 42e19229)1F11P 恰 antiX2 红;push 判等 True(12:07:36)。
+- C4 focused 71 postcommit(b0aan4wua)收讫: 3403 passed 124 skipped 1439 subtests(177.97s),3400+3 恰增判等;输出 offline-scratch/exp43-fixA/focused71-c4-postcommit.txt。
+- tip 86f8756 两 workflow(UniXNU validation 49460510514+RAM-boot package 49460510437)均 success(只读观测,收讫归核验线 watcher);exp43 linked gate 最新 run 49453374644 停在 e264569e,C1-C4 均 tests-only 不在其 paths 触发面,PACKAGE 前需 workflow_dispatch 补跑对齐 tip(归 G 门链批执行)。
+- 磁盘 12:09:01 面回升 379291112 KiB(硬线上方约 111.7 GiB),非我线动作,已函审计线核对归属。
