@@ -342,3 +342,7 @@ G6 → G8 → G0 fresh → RUN(恰一次)→ ADJUDICATION(独立执行体)→ LE
 
 本稿为 DESIGN 草案,送 58622 验后按裁决修订;patch 落地批回填
 order-42/43 sha 与本机 apply 复演记录,BOUND 前冻结判读表。
+
+## 勘正(2026-12-15,RULING-EXP43-ROW2-DEFAULT-B)
+
+判读表行 2 单调性条款原文未限定游标状态,与行 6 窗口形态存在读法歧义。勘正:快照单调性 B>=A(0xD6>=0xD4,0xD7>=0xD5)仅在双侧游标均已写入(0xD2/0xD3 均置位)时约束;游标 B 未写入时 B 快照缺省 0 属行 6 窗口形态(挂点在 A 与 B 之间),不构成仪器矛盾。解码器实现自 exp43 建批即以双游标守卫落地(decode_y35a_page.py adjudicate_exp43),本勘正使预注册文本与实现一致,判读语义零变化。显式契约用例:tests/test_y35a_exp43_decoder_key.py test_row2_default_b_snapshots_not_monotonic_violation(删守卫变异体红,真解码器绿)。

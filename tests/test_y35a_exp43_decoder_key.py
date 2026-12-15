@@ -288,6 +288,18 @@ class Exp43Adjudication(unittest.TestCase):
         log = self._exp43(0, rc, log, "M1-GAP-WINDOW")
         self.assertIn("前段", log)
 
+    def test_row2_default_b_snapshots_not_monotonic_violation(self):
+        # DESIGN row-2 erratum (RULING-EXP43-ROW2-DEFAULT-B): the
+        # monotonicity clause B >= A binds only when BOTH cursors are
+        # set; cursor B unset with default-zero B snapshots is the
+        # row-6 window shape, never an instrument contradiction.
+        # Guard: adjudicate_exp43 "if d2 != 0 and d3 != 0:" — dropping
+        # it makes this page fail rc3 on 0xD6=0 < 0xD4=50000.
+        rc, log = evaluate_bytes_cli(make_page(success43({
+            0xD3: 0, 0xD6: 0, 0xD7: 0})))
+        log = self._exp43(0, rc, log, "M1-GAP-WINDOW")
+        self.assertNotIn("单调违例", log)
+
     def test_row1_sr_all_zero_c5_3_not_effective(self):
         rc, log = evaluate_bytes_cli(make_page(base43({0xC5: 3})))
         self.assertEqual(rc, 3, log)
