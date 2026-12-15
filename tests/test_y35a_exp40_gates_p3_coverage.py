@@ -573,5 +573,168 @@ class P3Gap5RonlyExemptionLock(unittest.TestCase):
                          (3, "INCONCLUSIVE-INSTRUMENT"))
 
 
+class P3Gap6ZeroTriggerArms(unittest.TestCase):
+    """hygiene 五臂与 M6 tailpass 臂的零触发补锁(P3Gap6,审计线复核
+    判真+我线 E2/E8 反证勘正后定钉,2026-12-15)。
+
+    缺口: 母本 hygiene 消费面(test_every_rc0_page_passes_hygiene_or_
+    registered / test_impossible_set_is_exactly_registered)只扫 rc0
+    实页,m0 短路使 rc3 负页与合成违例形态零消费——E1/E2/E4pre/E8/E9
+    五臂与 m0 tailpass 臂删臂后母本全绿。本类以合成形态整表判等
+    (hygiene_violations 与 m0_m6_failures 各自返回列表整体判等,禁
+    assertIn;classify 只作第三锚)锁每臂触发文本与不触发边界。
+
+    定钉勘正两处(预演实跑发现,禁凭记忆):
+    - E2 负例取 0x67=1 形态,E8 判据 c6!=8 使 c6==8 恰豁免,hyg 恰
+      单元素 E2(审计线原钉 {'E2','E8'} 系推演过度,已回函反证)。
+    - E9 负/正例前提须 C5=4:C5=0 会连带触发 E10 遮蔽 E9 纯度。
+
+    红控(全部预演实证,副本落 offline-scratch/exp43-fixA/p3gap6/):
+    - gen 六臂逐臂 if False 整行替换(EXP40_PAGES 注入),分歧形态恰
+      为对应负例:m0-tailpass→tailpass-neg;hyg-e1-cc1→e1-neg 与
+      e1-neg-c6five;hyg-e2→e2-neg;hyg-e4pre→e4-neg;hyg-e8→
+      tailpass-pos;hyg-e9→e9-neg。
+    - tailpass 真 CLI 用例红控=解码器删臂副本(EXP40_DECODER 注入,
+      sha256 6faac326312335225a59024eeaea95a832bece2e6f2c79785f4bf5781fd5be7b):
+      rc 3→0,status 翻 POST-FLUSH-HANG,fail lines 清空。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "gpp40_gap6", PAGES / "gen_probe_pages.py")
+        cls.gpp = importlib.util.module_from_spec(spec)
+        sys.modules["gpp40_gap6"] = cls.gpp
+        spec.loader.exec_module(cls.gpp)
+
+    def _payload(self, **over):
+        slots = {0xC5: 4, 0xC6: 0, 0xC7: 0, 0xC8: 0, 0xCA: 0,
+                 0xCB: 0, 0xCC: 0, 0xCD: 0, 0x67: 0}
+        mapping = {"c5": 0xC5, "c6": 0xC6, "c7": 0xC7, "c8": 0xC8,
+                   "ca": 0xCA, "cb": 0xCB, "cc": 0xCC, "cd": 0xCD,
+                   "s67": 0x67}
+        for k, v in over.items():
+            slots[mapping[k]] = v
+        return self.gpp.base40(slots)
+
+    def test_tailpass_neg_exact_m6_tailpass(self):
+        # 尾段全过(C6=7 CD=2 族)而 0x67=0:恰报 M6 tailpass 单元素,
+        # rc3;hygiene 干净(CD post 要求 C6∈{7,8} 已满足)。
+        p = self._payload(c6=7, cb=7, cc=3, cd=2, s67=0)
+        self.assertEqual(self.gpp.m0_m6_failures(p), ["M6 tailpass"],
+                         "尾段全过而 0x67=0 须恰报 M6 tailpass")
+        self.assertEqual(self.gpp.hygiene_violations(p), [])
+        self.assertEqual(self.gpp.classify(p),
+                         (3, "INCONCLUSIVE-INSTRUMENT"))
+
+    def test_tailpass_pos_m5_tail_pass_with_e8_only(self):
+        # 同形 0x67 非零:M6 解除,classify 落 M5-TAIL-PASS rc0;
+        # E8(0x67 蕴含 C6==8)单元素违例须纳入期望——这是契约现状,
+        # 不是本批要修的缺陷,锁住防 E8 臂静默漂移。
+        p = self._payload(c6=7, cb=7, cc=3, cd=2, s67=0x67)
+        self.assertEqual(self.gpp.m0_m6_failures(p), [])
+        self.assertEqual(
+            self.gpp.hygiene_violations(p),
+            ["E8: 0x67 written after vfs_mountroot return implies C6==8"],
+            "M5-TAIL-PASS 页 E8 单元素违例是契约现状,删 E8 臂本例必红")
+        self.assertEqual(self.gpp.classify(p), (0, "M5-TAIL-PASS"))
+
+    def test_tailpass_neg_real_cli_decoder_mirror(self):
+        # 真 CLI 半边:page27 patch(C7=0,C8=0,0x67=0)走真解码器,
+        # M6 通道文本与生成器镜像一致;红控=解码器删臂(rc3→0 翻
+        # POST-FLUSH-HANG),锁解码器侧而非仅生成器侧。
+        raw = patch(raw_of("27-m5-tail-pass"), {0xC7: 0, 0xC8: 0, 0x67: 0})
+        rc, log = evaluate_bytes_cli(raw)
+        self.assertEqual(rc, 3, log[-400:])
+        self.assertEqual(last_status(log),
+                         "INCONCLUSIVE (exp-40 instrument defect or "
+                         "contradiction; M0 failure = no second boot shot)")
+        self.assertEqual(
+            _fail_reasons(log),
+            ["M6: 0xC6==7 且 0xCD==2 族而 0x67==0:尾段全过与里程碑矛盾"],
+            "解码器 M6 tailpass 通道文本漂移或删臂本例必红")
+
+    def test_e2_neg_exact_single_e2(self):
+        # E2 负例定钉取 0x67=1:E8 判据 c6!=8,c6==8 恰豁免,hyg 恰
+        # 单元素 E2(审计线 {'E2','E8'} 反证勘正);m0 干净(M2 早梯)。
+        p = self._payload(c6=8, cb=0, cc=0, s67=1)
+        self.assertEqual(self.gpp.m0_m6_failures(p), [])
+        self.assertEqual(
+            self.gpp.hygiene_violations(p),
+            ["E2: C6==8 requires CB==7 and CC in {1,3}"],
+            "C6=8 CB=0 CC=0 须恰报 E2 单元素,E8 不得连坐")
+        self.assertEqual(self.gpp.classify(p), (0, "M2-EARLY-LADDER"))
+
+    def test_e2_pos_clean_ronly_terminal(self):
+        # E2 正例:C6=8 CB=7 CC=1 且 0x67 非零,全空,ronly 终态 rc0。
+        p = self._payload(c6=8, cb=7, cc=1, s67=1)
+        self.assertEqual(self.gpp.m0_m6_failures(p), [])
+        self.assertEqual(self.gpp.hygiene_violations(p), [])
+        self.assertEqual(self.gpp.classify(p), (0, "M2-RONLY-SKIP-FLUSH"))
+
+    def test_e9_neg_exact_single_e9(self):
+        # E9 负例:C5=4(注册完成)而 C6=0 CB=7 CC=1——mountfs 已进入
+        # 却零里程碑。C5=0 形态会连带 E10 遮蔽纯度(定钉勘正)。
+        p = self._payload(c5=4, c6=0, cb=7, cc=1)
+        self.assertEqual(self.gpp.m0_m6_failures(p), [])
+        self.assertEqual(
+            self.gpp.hygiene_violations(p),
+            ["E9: C6==0 implies mountfs never entered (CB==CC==0)"],
+            "C6=0 而 CB/CC 非零须恰报 E9 单元素")
+        self.assertEqual(self.gpp.classify(p), (0, "M1-GAP-SEGMENT-A"))
+
+    def test_e9_pos_clean_gap_segment(self):
+        # E9 正例:C5=4 C6=0 CB=0 CC=0,全空,M1-GAP-SEGMENT-A rc0。
+        p = self._payload(c5=4, c6=0, cb=0, cc=0)
+        self.assertEqual(self.gpp.m0_m6_failures(p), [])
+        self.assertEqual(self.gpp.hygiene_violations(p), [])
+        self.assertEqual(self.gpp.classify(p), (0, "M1-GAP-SEGMENT-A"))
+
+    def test_e4_pre_neg_exact_single_e4(self):
+        # E4 pre-call 臂负例:CD=1 而 C6=5(非 6),hyg 恰单元素;
+        # m0 干净,classify 落 M5-IO-ATTRIBUTES(C5=4 CC=3 CB=7)。
+        p = self._payload(c6=5, cb=7, cc=3, cd=1)
+        self.assertEqual(self.gpp.m0_m6_failures(p), [])
+        self.assertEqual(
+            self.gpp.hygiene_violations(p),
+            ["E4: CD==1 requires C6==6 (pre-call store)"],
+            "CD=1 而 C6!=6 须恰报 E4 pre-call 单元素")
+        self.assertEqual(self.gpp.classify(p), (0, "M5-IO-ATTRIBUTES"))
+
+    def test_e1_neg_cb0_full_ladder_and_e1(self):
+        # E1 负例(C6=1):hyg 恰 E1 单元素,但 m0 非空(M0-7 ladder12)
+        # 须写全——m0 短路使 classify 落 rc3,禁只锁 hyg 漏 m0。
+        p = self._payload(c6=1, cb=0, cc=1)
+        self.assertEqual(self.gpp.m0_m6_failures(p), ["M0-7 ladder12"],
+                         "E1 负例 m0 通道 M0-7 ladder12 须一并锁住")
+        self.assertEqual(
+            self.gpp.hygiene_violations(p),
+            ["E1: CC==1 requires CB in {6,7} (ronly terminal)"])
+        self.assertEqual(self.gpp.classify(p),
+                         (3, "INCONCLUSIVE-INSTRUMENT"))
+
+    def test_e1_neg_c6five_double_masking(self):
+        # 互为遮蔽实证(C6=5 变体):m0 双元素 ladder12+m5-implies,
+        # hyg 双元素 E1+E3。整表判等锁住两通道全部元素,任何一臂
+        # 删臂或文本漂移都红。
+        p = self._payload(c6=5, cb=0, cc=1)
+        self.assertEqual(self.gpp.m0_m6_failures(p),
+                         ["M0-7 ladder12", "M6 m5-implies"])
+        self.assertEqual(
+            self.gpp.hygiene_violations(p),
+            ["E1: CC==1 requires CB in {6,7} (ronly terminal)",
+             "E3: C6 in {5,6,7} requires CC in {1,3} and CB==7"])
+        self.assertEqual(self.gpp.classify(p),
+                         (3, "INCONCLUSIVE-INSTRUMENT"))
+
+    def test_e1_pos_clean_ronly_terminal(self):
+        # E1 正例:C6=5 CB=7 CC=1,全空,ronly 终态 rc0(与 P3Gap5
+        # 豁免锁同形,此处以整表口径复证 E1 不触发边界)。
+        p = self._payload(c6=5, cb=7, cc=1)
+        self.assertEqual(self.gpp.m0_m6_failures(p), [])
+        self.assertEqual(self.gpp.hygiene_violations(p), [])
+        self.assertEqual(self.gpp.classify(p), (0, "M2-RONLY-SKIP-FLUSH"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
