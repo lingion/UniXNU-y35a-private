@@ -16,10 +16,13 @@ Derived from the exp42 workflow lock (tests/test_y35a_linked_gate_exp42_workflow
   - EXP43_WORKTREE anchors the gate; the baseline macho third argument
     is mandatory (ruling B);
   - the stripped comparison targets the exp43 stripped pin;
-  - package crossref is PENDING at authoring time (exp43 PACKAGE not yet
-    dispatched); the exp42 package receipt (run 49229907388, artifact
-    16724174363) is exp42 evidence and must NOT be cited as an exp43
-    receipt, nor the exp41 package identities.
+  - package crossref carries the exp43 PACKAGE G3 receipt triple
+    (run 49466460236, artifact 16845427006, digest 0a4225a9...; receipt
+    2026-12-15 13:42 CST); the exp42 package receipt (run 49229907388,
+    artifact 16724174363) is exp42 evidence and must NOT be cited as an
+    exp43 receipt, nor the exp41 package identities; the exp43 plan-only
+    run 49464291983 and validate-only run 49467849542 have zero artifacts
+    and must NOT be cited as receipts.
 """
 from __future__ import annotations
 
@@ -145,15 +148,23 @@ class LinkedGateExp43WorkflowTest(unittest.TestCase):
         self.assertIn("upload-artifact@v4", self.text)
         self.assertIn("exp-43 linked gate formal Actions execution", self.text)
 
-    def test_package_crossref_pending_no_foreign_receipt(self):
-        # authoring-time state (exp42 cbef3ce6 precedent before its G3
-        # backfill): crossref must be the PENDING form; the exp42 package
-        # receipt identities (49229907388 / 16724174363 / 910e77cd...)
-        # belong to exp42 evidence and must not be cited as an exp43
-        # receipt, nor the exp41 package identities. After the exp43
-        # PACKAGE G3 receipt this test flips to the backfilled-triple
-        # lock in the same paired commit as the workflow edit.
-        self.assertIn('package_crossref: {status: "PENDING"', self.text)
+    def test_package_crossref_backfilled_not_plan_or_validate_only(self):
+        # post-G3 state (exp42 cbef3ce6 precedent after its G3 backfill):
+        # crossref must carry the exp43 PACKAGE receipt triple
+        # (run 49466460236 / artifact 16845427006 / digest 0a4225a9...).
+        # The exp42 receipt identities (49229907388 / 16724174363 /
+        # 910e77cd...) belong to exp42 evidence and must not be cited as
+        # an exp43 receipt, nor the exp41 package identities. The exp43
+        # plan-only run 49464291983 and validate-only run 49467849542
+        # have zero artifacts and must not be cited as receipts.
+        self.assertIn('package_crossref: {run_id: "49466460236"', self.text)
+        self.assertIn('ramboot_artifact_id: "16845427006"', self.text)
+        self.assertIn(
+            "ramboot_digest: \"sha256:0a4225a98f5cea3e08014d9091d95e265007"
+            "3a406b7c9c5c5bc066782a479888\"", self.text)
+        self.assertNotIn('package_crossref: {status: "PENDING"', self.text)
+        self.assertNotIn('"49464291983"', self.text)
+        self.assertNotIn('"49467849542"', self.text)
         self.assertNotIn('ramboot_artifact_id: "16724174363"', self.text)
         self.assertNotIn(
             "ramboot_digest: \"sha256:910e77cd56a7990b30f14e9468650594ff4108"
