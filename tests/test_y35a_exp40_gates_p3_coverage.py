@@ -516,6 +516,35 @@ class P3Gap5RonlyExemptionLock(unittest.TestCase):
                          "CC=1 CB=7 C6=7 合法 ronly 终态不得报任何失败")
         self.assertEqual(self.gpp.classify(p), (0, "M2-RONLY-SKIP-FLUSH"))
 
+    def test_cc3_cb7_c6_5_not_flagged(self):
+        # 反 X1(审计线第四形态复核 96a866dc 逃逸):cc 上界扩义
+        # (cc <= 3)会把 CC=3 CB=7 C6=5 的合法 M5 页多报 M6
+        # m5-implies 并翻成 rc3。本锚锁失败项空集与精确终态。
+        p = self._payload(cb=7, cc=3, c6=5)
+        self.assertEqual(self.gpp.m0_m6_failures(p), [],
+                         "CC=3 CB=7 C6=5 合法 M5 页不得被 cc 上界扩义误报")
+        self.assertEqual(self.gpp.classify(p), (0, "M5-IO-ATTRIBUTES"))
+
+    def test_cc1_cb7_c6_8_only_c6_8_failure(self):
+        # 反 X2(逃逸 d2104981,57 页真空洞):c6 门限纳入 8 会在
+        # CC=1 CB=7 C6=8 页上多报 M6 m5-implies,rc 由 M6 c6-8
+        # 兜住仍 3,失败项文本层漂移。本锚锁失败项精确单元素集。
+        p = self._payload(cb=7, cc=1, c6=8)
+        self.assertEqual(self.gpp.m0_m6_failures(p), ["M6 c6-8"],
+                         "C6=8 只报 c6-8,m5-implies 门限不得纳入 8")
+        self.assertEqual(self.gpp.classify(p),
+                         (3, "INCONCLUSIVE-INSTRUMENT"))
+
+    def test_cc0_cb0_c6_13_only_m0_4_c6(self):
+        # 反 X3(逃逸 5df6473b,最重):门限写作 (c6 & 7) in (5,6,7)
+        # 会让 C6=13(0xD)这类非法值页在 M0-4 C6 之外多报 M6
+        # m5-implies,并波及全部复合成功尾页。本锚锁失败项精确集。
+        p = self._payload(cb=0, cc=0, c6=13)
+        self.assertEqual(self.gpp.m0_m6_failures(p), ["M0-4 C6"],
+                         "C6=13 只报 M0-4 C6,位掩码形态门限不得放行低三位")
+        self.assertEqual(self.gpp.classify(p),
+                         (3, "INCONCLUSIVE-INSTRUMENT"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
