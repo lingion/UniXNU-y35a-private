@@ -600,7 +600,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-exp47-libpthread-v1.json",
-  "source_provenance_sha256": "62a3a21eabae4019deb43f2152938c91c521af0105425967ea03d40ffa6c692c",
+  "source_provenance_sha256": "a9e5c2144ac882b2a3522e0ee20ed531c878ff48828a69eb53012e6b6d5eeee4",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v2.py",
@@ -617,7 +617,7 @@
     ],
     "producer": {
       "path": "scripts/build-libpthread-kernel-330.py",
-      "sha256": "7e3a5b5ab79ad40d5415b93521f954ef25dbbd8755d5db93e2d8483b71c57931"
+      "sha256": "2af72b5d75a0a04d4f98ae4e24cc511b2e638960e2e02e1e304c6e2a7e0e3fb7"
     },
     "archive_sha256": null,
     "archive_sha256_note": "produced in-run after installhdrs; recorded in build-provenance libpthread.archive_sha256"

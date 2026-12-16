@@ -36,20 +36,21 @@ def sha256_file(path: Path) -> str:
 
 def include_dirs(source: Path, export_hdrs: Path, xnu_source: Path | None,
                  fakeroot: Path | None, sdk_overlay: Path | None = None) -> list[Path]:
-    dirs = [source / "private", source / "include", source]
-    for sub in ("bsd", "osfmk", "libkern", "pexpert", "iokit", "libsa", "mach",
-                "bsd/sys", "bsd/machine", "bsd/arm"):
-        dirs.append(export_hdrs / sub)
-    if xnu_source is not None:
-        dirs.extend((xnu_source / "osfmk", xnu_source / "bsd", xnu_source,
-                     xnu_source / "EXTERNAL_HEADERS"))
+    dirs = []
     if fakeroot is not None:
         framework = fakeroot / "System/Library/Frameworks/Kernel.framework/Versions/A"
         dirs.extend((framework / "PrivateHeaders", framework / "Headers",
                      fakeroot / "usr/local/include/kernel",
                      fakeroot / "usr/include", fakeroot / "usr/local/include"))
+    for sub in ("osfmk", "bsd", "libkern", "pexpert", "iokit", "libsa", "mach",
+                "bsd/sys", "bsd/machine", "bsd/arm"):
+        dirs.append(export_hdrs / sub)
+    if xnu_source is not None:
+        dirs.extend((xnu_source / "osfmk", xnu_source / "bsd",
+                     xnu_source / "EXTERNAL_HEADERS", xnu_source))
     if sdk_overlay is not None:
         dirs.append(sdk_overlay / "usr/include")
+    dirs.extend((source, source / "pthread", source / "private", source / "include"))
     return dirs
 
 
@@ -63,7 +64,7 @@ def compile_command(clang: str, src: Path, obj: Path, *, sysroot: Path | None,
         "-std=gnu11", "-fblocks", "-O2", "-mno-implicit-float",
         "-Darm64=1", "-DARM64=1", "-D__arm64__=1", "-D__ARM64__=1", "-DLP64=1",
         "-DAPPLE=1", "-DXNU_TARGET_OS_IOS=1",
-        "-DKERNEL=1", "-DKERNEL_PRIVATE=1", "-DXNU_KERNEL_PRIVATE=1", "-DPRIVATE=1",
+        "-DKERNEL=1", "-DKERNEL_PRIVATE=1", "-DPRIVATE=1",
         "-D__PTHREAD_EXPOSE_INTERNALS__=1",
         "-DABSOLUTETIME_SCALAR_TYPE=1", "-DNEEDS_SCHED_CALL_T=1",
     ]
@@ -184,7 +185,11 @@ def main(argv=None) -> int:
             r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             o.with_suffix(".log").write_text(r.stdout)
             if r.returncode:
-                raise SystemExit(f"{s.name} failed:\n{r.stdout[-4500:]}")
+                out_text = (
+                    r.stdout[:4000] + "\n...[truncated]...\n" + r.stdout[-4000:]
+                    if len(r.stdout) > 8000 else r.stdout
+                )
+                raise SystemExit(f"{s.name} failed:\n{out_text}")
             dep = deployment(o.read_bytes())
             if dep != (2, EXPECTED_MINOS):
                 raise SystemExit(f"{s.name}: unexpected deployment {dep}")

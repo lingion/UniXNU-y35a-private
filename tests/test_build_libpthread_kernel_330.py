@@ -28,9 +28,10 @@ class Build330Tests(unittest.TestCase):
         cmd = blk.compile_command("clang", Path("a.c"), Path("a.o"), sysroot=None,
                                   includes=[Path("/x/EXPORT_HDRS/bsd")])
         for flag in ("-mkernel", "-ffreestanding", "arm64-apple-ios12.0", "-DKERNEL=1",
-                     "-DKERNEL_PRIVATE=1", "-DXNU_KERNEL_PRIVATE=1", "-DPRIVATE=1",
+                     "-DKERNEL_PRIVATE=1", "-DPRIVATE=1",
                      "-D__PTHREAD_EXPOSE_INTERNALS__=1", "/x/EXPORT_HDRS/bsd"):
             self.assertIn(flag, cmd)
+        self.assertNotIn("-DXNU_KERNEL_PRIVATE=1", cmd)
         self.assertNotIn("-nostdinc", cmd)
 
     def test_include_dirs_include_overlay_and_external_headers(self):
@@ -39,6 +40,9 @@ class Build330Tests(unittest.TestCase):
         self.assertIn(Path("/f/usr/include"), dirs)
         self.assertIn(Path("/o/usr/include"), dirs)
         self.assertIn(Path("/e/bsd/sys"), dirs)
+        self.assertIn(Path("/p/pthread"), dirs)
+        self.assertIn(Path("/p/private"), dirs)
+        self.assertLess(dirs.index(Path("/e/bsd")), dirs.index(Path("/p/private")))
 
     def test_namespace_keeps_pthread_start(self):
         text = blk.namespace_header({"_pthread_start", "_pthread_kern", "_workq_x"})
