@@ -343,6 +343,12 @@
       "path": "patches/xnu/native-y35a-launchd-window-probe-v1.patch",
       "sha256": "e4c64bfb573327111d300af1d51f97a1dad33d2299fa0f6f0e7859de77fb5334",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 44,
+      "path": "patches/xnu/native-y35a-pthread-syscall-enotsup-v1.patch",
+      "sha256": "3a2c67212f9fb178a0cb08f3d13cd9c34a706d4f3280d8e808d9984ac0cc8955",
+      "target_tree": "xnu-source"
     }
   ],
   "phase_a_amfi": {
