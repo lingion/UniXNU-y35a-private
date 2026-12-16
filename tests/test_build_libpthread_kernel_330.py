@@ -43,6 +43,7 @@ class Build330Tests(unittest.TestCase):
         self.assertIn(Path("/p/pthread"), dirs)
         self.assertIn(Path("/p/private"), dirs)
         self.assertLess(dirs.index(Path("/e/bsd")), dirs.index(Path("/p/private")))
+        self.assertLess(dirs.index(Path("/x/bsd")), dirs.index(Path("/f/usr/local/include")))
 
     def test_namespace_keeps_pthread_start(self):
         text = blk.namespace_header({"_pthread_start", "_pthread_kern", "_workq_x"})

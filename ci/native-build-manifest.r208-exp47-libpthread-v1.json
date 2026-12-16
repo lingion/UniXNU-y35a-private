@@ -600,7 +600,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-exp47-libpthread-v1.json",
-  "source_provenance_sha256": "a9e5c2144ac882b2a3522e0ee20ed531c878ff48828a69eb53012e6b6d5eeee4",
+  "source_provenance_sha256": "553f2485e0bd5e5b1db2fbe3ef63913bcd71c628279be800b7dc655798952e08",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v2.py",
@@ -613,11 +613,15 @@
       {
         "path": "patches/libpthread/explicit-kernel-address-330.patch",
         "sha256": "1bcafed82e96ee5f26f165e60693defd1b25a53ac5b72c3b2dedd6d567216e29"
+      },
+      {
+        "path": "patches/libpthread/arm64-thread-state-330.patch",
+        "sha256": "1dacc63cbd6f46de8bec74686282f2d7c76e30d1a2da12d841772dc5243bfb24"
       }
     ],
     "producer": {
       "path": "scripts/build-libpthread-kernel-330.py",
-      "sha256": "2af72b5d75a0a04d4f98ae4e24cc511b2e638960e2e02e1e304c6e2a7e0e3fb7"
+      "sha256": "679fd0752cdcfb10abe3fa2ef461a435a5d6232fbcbefa14dc3faa04bd1514e4"
     },
     "archive_sha256": null,
     "archive_sha256_note": "produced in-run after installhdrs; recorded in build-provenance libpthread.archive_sha256"

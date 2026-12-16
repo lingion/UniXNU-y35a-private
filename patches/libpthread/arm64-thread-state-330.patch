@@ -1,0 +1,92 @@
+diff --git a/kern/kern_support.c b/kern/kern_support.c
+index e424cce..671d079 100644
+--- a/kern/kern_support.c
++++ b/kern/kern_support.c
+@@ -325,6 +325,40 @@ _bsdthread_create(struct proc *p,
+ 			.esp = (int)((vm_offset_t)(user_stack - C_32_STK_ALIGN))
+ 		};
+ 
++		(void)pthread_kern->thread_set_wq_state32(th, (thread_state_t)&state);
++	}
++#elif defined(__arm__) || defined(__arm64__)
++	if (proc_is64bit_data(p)) {
++#ifdef __arm64__
++		arm_thread_state64_t state = {
++			.pc   = (uint64_t)pthread_kern->proc_get_threadstart(p),
++			.x[0] = (uint64_t)user_pthread,
++			.x[1] = (uint64_t)th_thport,
++			.x[2] = (uint64_t)user_func,    /* golang wants this */
++			.x[3] = (uint64_t)user_funcarg, /* golang wants this */
++			.x[4] = (uint64_t)user_stack,   /* golang wants this */
++			.x[5] = (uint64_t)flags,
++
++			.sp   = (uint64_t)user_stack,
++		};
++
++		(void)pthread_kern->thread_set_wq_state64(th, (thread_state_t)&state);
++#else
++		panic("Shouldn't have a 64-bit thread on a 32-bit kernel...");
++#endif // defined(__arm64__)
++	} else {
++		arm_thread_state_t state = {
++			.pc   = (uint32_t)pthread_kern->proc_get_threadstart(p),
++			.r[0] = (uint32_t)user_pthread,
++			.r[1] = (uint32_t)th_thport,
++			.r[2] = (uint32_t)user_func,    /* golang wants this */
++			.r[3] = (uint32_t)user_funcarg, /* golang wants this */
++			.r[4] = (uint32_t)user_stack,   /* golang wants this */
++			.r[5] = (uint32_t)flags,
++
++			.sp   = (uint32_t)user_stack,
++		};
++
+ 		(void)pthread_kern->thread_set_wq_state32(th, (thread_state_t)&state);
+ 	}
+ #else
+@@ -755,6 +789,46 @@ workq_set_register_state(proc_t p, thread_t th,
+ 			panic(__func__ ": thread_set_wq_state failed: %d", error);
+ 		}
+ 	}
++#elif defined(__arm__) || defined(__arm64__)
++	if (proc_is64bit_data(p) == 0) {
++		arm_thread_state_t state = {
++			.pc   = (uint32_t)wqstart_fnptr,
++			.r[0] = (uint32_t)addrs->self,
++			.r[1] = (uint32_t)kport,
++			.r[2] = (uint32_t)addrs->stack_bottom,
++			.r[3] = (uint32_t)kevent_list,
++			.r[4] = (uint32_t)upcall_flags,
++			.r[5] = (uint32_t)kevent_count,
++
++			.sp   = (uint32_t)((vm_offset_t)addrs->stack_top),
++		};
++
++		int error = pthread_kern->thread_set_wq_state32(th, (thread_state_t)&state);
++		if (error != KERN_SUCCESS) {
++			panic(__func__ ": thread_set_wq_state failed: %d", error);
++		}
++	} else {
++#if defined(__arm64__)
++		arm_thread_state64_t state = {
++			.pc   = (uint64_t)wqstart_fnptr,
++			.x[0] = (uint64_t)addrs->self,
++			.x[1] = (uint64_t)kport,
++			.x[2] = (uint64_t)addrs->stack_bottom,
++			.x[3] = (uint64_t)kevent_list,
++			.x[4] = (uint64_t)upcall_flags,
++			.x[5] = (uint64_t)kevent_count,
++
++			.sp   = (uint64_t)((vm_offset_t)addrs->stack_top),
++		};
++
++		int error = pthread_kern->thread_set_wq_state64(th, (thread_state_t)&state);
++		if (error != KERN_SUCCESS) {
++			panic(__func__ ": thread_set_wq_state failed: %d", error);
++		}
++#else /* defined(__arm64__) */
++		panic("Shouldn't have a 64-bit thread on a 32-bit kernel...");
++#endif /* defined(__arm64__) */
++	}
+ #else
+ #error setup_wqthread  not defined for this architecture
+ #endif

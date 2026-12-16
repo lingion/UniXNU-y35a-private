@@ -37,17 +37,17 @@ def sha256_file(path: Path) -> str:
 def include_dirs(source: Path, export_hdrs: Path, xnu_source: Path | None,
                  fakeroot: Path | None, sdk_overlay: Path | None = None) -> list[Path]:
     dirs = []
-    if fakeroot is not None:
-        framework = fakeroot / "System/Library/Frameworks/Kernel.framework/Versions/A"
-        dirs.extend((framework / "PrivateHeaders", framework / "Headers",
-                     fakeroot / "usr/local/include/kernel",
-                     fakeroot / "usr/include", fakeroot / "usr/local/include"))
     for sub in ("osfmk", "bsd", "libkern", "pexpert", "iokit", "libsa", "mach",
                 "bsd/sys", "bsd/machine", "bsd/arm"):
         dirs.append(export_hdrs / sub)
     if xnu_source is not None:
         dirs.extend((xnu_source / "osfmk", xnu_source / "bsd",
                      xnu_source / "EXTERNAL_HEADERS", xnu_source))
+    if fakeroot is not None:
+        framework = fakeroot / "System/Library/Frameworks/Kernel.framework/Versions/A"
+        dirs.extend((framework / "PrivateHeaders", framework / "Headers",
+                     fakeroot / "usr/local/include/kernel",
+                     fakeroot / "usr/include", fakeroot / "usr/local/include"))
     if sdk_overlay is not None:
         dirs.append(sdk_overlay / "usr/include")
     dirs.extend((source, source / "pthread", source / "private", source / "include"))

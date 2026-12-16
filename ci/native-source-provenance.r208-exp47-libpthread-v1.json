@@ -433,11 +433,15 @@
       {
         "path": "patches/libpthread/explicit-kernel-address-330.patch",
         "sha256": "1bcafed82e96ee5f26f165e60693defd1b25a53ac5b72c3b2dedd6d567216e29"
+      },
+      {
+        "path": "patches/libpthread/arm64-thread-state-330.patch",
+        "sha256": "1dacc63cbd6f46de8bec74686282f2d7c76e30d1a2da12d841772dc5243bfb24"
       }
     ],
     "producer": {
       "path": "scripts/build-libpthread-kernel-330.py",
-      "sha256": "2af72b5d75a0a04d4f98ae4e24cc511b2e638960e2e02e1e304c6e2a7e0e3fb7"
+      "sha256": "679fd0752cdcfb10abe3fa2ef461a435a5d6232fbcbefa14dc3faa04bd1514e4"
     },
     "archive_sha256": null,
     "archive_sha256_note": "produced in-run after installhdrs; recorded in build-provenance libpthread.archive_sha256"
