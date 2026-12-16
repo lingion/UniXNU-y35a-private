@@ -1,0 +1,536 @@
+diff --git a/osfmk/arm/commpage/commpage.c b/osfmk/arm/commpage/commpage.c
+index a82a3ac..35b86f8 100644
+--- a/osfmk/arm/commpage/commpage.c
++++ b/osfmk/arm/commpage/commpage.c
+@@ -337,6 +337,30 @@ commpage_init_cpu_capabilities( void )
+ 		gARMv8Crc32 = 1;
+ 	}
+ #endif
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && defined(__arm64__)
++	/*
++	 * Y35A A53: advertise Crypto / CRC32 / ARMv8.1 atomics only when
++	 * ID_AA64ISAR0_EL1 actually reports them (MSM8916 A53 has none). The
++	 * EL0 instructions themselves are still emulated in sleh.c (TMARK 0xF4)
++	 * for code that does not consult the commpage.
++	 */
++	{
++		uint64_t y35a_isar0 = __builtin_arm_rsr64("ID_AA64ISAR0_EL1");
++		if ((y35a_isar0 & ID_AA64ISAR0_EL1_AES_MASK) < ID_AA64ISAR0_EL1_AES_PMULL_EN ||
++		    (y35a_isar0 & ID_AA64ISAR0_EL1_SHA1_MASK) != ID_AA64ISAR0_EL1_SHA1_EN ||
++		    (y35a_isar0 & ID_AA64ISAR0_EL1_SHA2_MASK) == 0) {
++			bits &= ~kHasARMv8Crypto;
++		}
++		if ((y35a_isar0 & ID_AA64ISAR0_EL1_CRC32_MASK) != ID_AA64ISAR0_EL1_CRC32_EN) {
++			bits &= ~kHasARMv8Crc32;
++			gARMv8Crc32 = 0;
++		}
++		if ((y35a_isar0 & ID_AA64ISAR0_EL1_ATOMIC_MASK) != ID_AA64ISAR0_EL1_ATOMIC_8_1) {
++			bits &= ~kHasARMv81Atomics;
++			gARMv81Atomics = 0;
++		}
++	}
++#endif /* XNU_Y35A_A53 */
+ 	_cpu_capabilities = bits;
+ 	Y35A_TMARK(0x4C);
+ 
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index c7aa385..9bb1eb2 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -160,6 +160,60 @@ y35a_stx_wzr_emulate(arm_saved_state_t *state, uint32_t instr)
+ 	}
+ 	return TRUE;
+ }
++
++/*
++ * Y35A A53: trap-and-emulate the 24 ARMv8.0 Crypto + CRC32 instructions
++ * (AES*, PMULL{2}.1Q, SHA1*, SHA256*, CRC32{C}{B,H,W,X}) executed at EL0.
++ * libcorecrypto issues AES/PMULL/SHA without consulting the commpage, so
++ * masking _cpu_capabilities alone is not enough.
++ *
++ * NEON protocol: the EL0 exception vector spills Q0..Q31/FPSR/FPCR into the
++ * thread PCB (arm_context_t.ns, == thread->machine.uNeon) before sleh runs,
++ * and exception return reloads them from the PCB. The kernel is built
++ * -msoft-float and never touches the live V registers, so editing the PCB
++ * copy is preemption-safe and the update becomes live at ERET. All math is
++ * integer-only (y35a_crypto_emul.h). TMARK 0xF4 counts emulations.
++ */
++#include <arm64/y35a_crypto_emul.h>
++
++static boolean_t
++y35a_crypto_emulate(arm_saved_state_t *state, uint32_t instr)
++{
++	int op = y35a_ce_decode(instr);
++	unsigned rd = instr & 0x1Fu, rn = (instr >> 5) & 0x1Fu, rm = (instr >> 16) & 0x1Fu;
++
++	if (op == Y35A_CE_NONE) {
++		return FALSE;
++	}
++	if (y35a_ce_is_crc(op)) {
++		uint32_t acc = (rn == 31) ? 0u : (uint32_t)get_saved_state_reg(state, rn);
++		uint64_t val = (rm == 31) ? 0u : (uint64_t)get_saved_state_reg(state, rm);
++		if (rd != 31) {
++			set_saved_state_reg(state, rd, (register_t)y35a_ce_crc(op, acc, val));
++		}
++	} else {
++		thread_t th = current_thread();
++		arm_neon_saved_state_t *ns = th->machine.uNeon;
++		arm_neon_saved_state64_t *ns64;
++		uint64_t d[2], n[2], m[2];
++
++		if (state != th->machine.upcb || ns == NULL ||
++		    ns->nsh.flavor != ARM_NEON_SAVED_STATE64) {
++			return FALSE;
++		}
++		ns64 = neon_state64(ns);
++		memcpy(d, &ns64->v.q[rd], sizeof(d));
++		memcpy(n, &ns64->v.q[rn], sizeof(n));
++		memcpy(m, &ns64->v.q[rm], sizeof(m));
++		y35a_ce_exec_vec(op, d, n, m);
++		memcpy(&ns64->v.q[rd], d, sizeof(d));
++	}
++	set_saved_state_pc(state, get_saved_state_pc(state) + 4);
++	if (gPanicBase != 0) {
++		__atomic_fetch_add(&Y35A_STX_TMARK(0xF4), 1ULL, __ATOMIC_RELAXED);
++	}
++	return TRUE;
++}
+ #endif /* XNU_Y35A_A53 */
+ 
+ #define COPYIN(src, dst, size)                                  \
+@@ -730,6 +784,10 @@ handle_uncategorized(arm_saved_state_t *state, boolean_t instrLen2)
+ 		    y35a_stx_wzr_emulate(state, instr)) {
+ 			return;
+ 		}
++		if (PSR64_IS_USER64(get_saved_state_cpsr(state)) &&
++		    y35a_crypto_emulate(state, instr)) {
++			return;
++		}
+ #endif /* XNU_Y35A_A53 */
+ 	}
+ 
+diff --git a/osfmk/arm64/y35a_crypto_emul.h b/osfmk/arm64/y35a_crypto_emul.h
+new file mode 100644
+index 0000000..338a792
+--- /dev/null
++++ b/osfmk/arm64/y35a_crypto_emul.h
+@@ -0,0 +1,419 @@
++/*
++ * Y35A A53: integer-only emulation of the ARMv8.0 Crypto extension
++ * (AES, PMULL/PMULL2 1Q, SHA-1, SHA-256) and the CRC32/CRC32C instructions.
++ *
++ * Self-contained: depends only on uint8_t/uint32_t/uint64_t so the very same
++ * file is compiled by the host differential harness. NEVER uses FP/SIMD; the
++ * kernel is built -msoft-float and EL0 vector state lives in the PCB.
++ *
++ * A 128-bit vector register is uint64_t[2] = {bits 63:0, bits 127:64}.
++ * Encodings were verified against clang -arch arm64 -march=armv8-a+crypto+crc.
++ */
++#ifndef _ARM64_Y35A_CRYPTO_EMUL_H_
++#define _ARM64_Y35A_CRYPTO_EMUL_H_
++
++enum {
++	Y35A_CE_NONE = 0,
++	Y35A_CE_AESE, Y35A_CE_AESD, Y35A_CE_AESMC, Y35A_CE_AESIMC,
++	Y35A_CE_PMULL, Y35A_CE_PMULL2,
++	Y35A_CE_SHA1C, Y35A_CE_SHA1P, Y35A_CE_SHA1M, Y35A_CE_SHA1H,
++	Y35A_CE_SHA1SU0, Y35A_CE_SHA1SU1,
++	Y35A_CE_SHA256H, Y35A_CE_SHA256H2, Y35A_CE_SHA256SU0, Y35A_CE_SHA256SU1,
++	Y35A_CE_CRC32B, Y35A_CE_CRC32H, Y35A_CE_CRC32W, Y35A_CE_CRC32X,
++	Y35A_CE_CRC32CB, Y35A_CE_CRC32CH, Y35A_CE_CRC32CW, Y35A_CE_CRC32CX,
++	Y35A_CE_COUNT
++};
++
++static inline int
++y35a_ce_is_crc(int op)
++{
++	return op >= Y35A_CE_CRC32B && op <= Y35A_CE_CRC32CX;
++}
++
++/* Returns Y35A_CE_* (0 when the word is not one of the 24 instructions). */
++static inline int
++y35a_ce_decode(uint32_t w)
++{
++	uint32_t opc;
++
++	if ((w & 0xFFFFFC00u) == 0x4E284800u) {         /* AES: 4E28 opc 10 */
++		return Y35A_CE_AESE;
++	}
++	if ((w & 0xFFFFFC00u) == 0x4E285800u) {
++		return Y35A_CE_AESD;
++	}
++	if ((w & 0xFFFFFC00u) == 0x4E286800u) {
++		return Y35A_CE_AESMC;
++	}
++	if ((w & 0xFFFFFC00u) == 0x4E287800u) {
++		return Y35A_CE_AESIMC;
++	}
++	if ((w & 0xBFE0FC00u) == 0x0EE0E000u) {         /* PMULL{2} Vd.1Q (size=11) */
++		return (w & 0x40000000u) ? Y35A_CE_PMULL2 : Y35A_CE_PMULL;
++	}
++	if ((w & 0xFFE08C00u) == 0x5E000000u) {         /* SHA three-register */
++		opc = (w >> 12) & 7u;
++		switch (opc) {
++		case 0: return Y35A_CE_SHA1C;
++		case 1: return Y35A_CE_SHA1P;
++		case 2: return Y35A_CE_SHA1M;
++		case 3: return Y35A_CE_SHA1SU0;
++		case 4: return Y35A_CE_SHA256H;
++		case 5: return Y35A_CE_SHA256H2;
++		case 6: return Y35A_CE_SHA256SU1;
++		default: return Y35A_CE_NONE;
++		}
++	}
++	if ((w & 0xFFFFFC00u) == 0x5E280800u) {
++		return Y35A_CE_SHA1H;
++	}
++	if ((w & 0xFFFFFC00u) == 0x5E281800u) {
++		return Y35A_CE_SHA1SU1;
++	}
++	if ((w & 0xFFFFFC00u) == 0x5E282800u) {
++		return Y35A_CE_SHA256SU0;
++	}
++	if ((w & 0x7FE0E000u) == 0x1AC04000u) {         /* CRC32{C}{B,H,W,X} */
++		uint32_t sf = w >> 31, sz = (w >> 10) & 3u, c = (w >> 12) & 1u;
++		if ((sf == 1u) != (sz == 3u)) {
++			return Y35A_CE_NONE;            /* unallocated */
++		}
++		return (int)((c ? Y35A_CE_CRC32CB : Y35A_CE_CRC32B) + sz);
++	}
++	return Y35A_CE_NONE;
++}
++
++/* ---------------------------------------------------------------- AES */
++
++static inline uint8_t
++y35a_ce_xt(uint8_t b)
++{
++	return (uint8_t)(((uint32_t)b << 1) ^ ((b & 0x80u) ? 0x1Bu : 0u));
++}
++
++static inline uint8_t
++y35a_ce_gmul(uint8_t a, uint8_t b)
++{
++	uint8_t p = 0;
++	while (b) {
++		if (b & 1u) {
++			p ^= a;
++		}
++		a = y35a_ce_xt(a);
++		b >>= 1;
++	}
++	return p;
++}
++
++static const uint8_t y35a_ce_sbox[256] = {
++	0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
++	0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
++	0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
++	0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
++	0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
++	0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
++	0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
++	0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
++	0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
++	0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
++	0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
++	0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
++	0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
++	0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
++	0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
++	0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
++};
++
++static const uint8_t y35a_ce_isbox[256] = {
++	0x52, 0x09, 0x6a, 0xd5, 0x30, 0x36, 0xa5, 0x38, 0xbf, 0x40, 0xa3, 0x9e, 0x81, 0xf3, 0xd7, 0xfb,
++	0x7c, 0xe3, 0x39, 0x82, 0x9b, 0x2f, 0xff, 0x87, 0x34, 0x8e, 0x43, 0x44, 0xc4, 0xde, 0xe9, 0xcb,
++	0x54, 0x7b, 0x94, 0x32, 0xa6, 0xc2, 0x23, 0x3d, 0xee, 0x4c, 0x95, 0x0b, 0x42, 0xfa, 0xc3, 0x4e,
++	0x08, 0x2e, 0xa1, 0x66, 0x28, 0xd9, 0x24, 0xb2, 0x76, 0x5b, 0xa2, 0x49, 0x6d, 0x8b, 0xd1, 0x25,
++	0x72, 0xf8, 0xf6, 0x64, 0x86, 0x68, 0x98, 0x16, 0xd4, 0xa4, 0x5c, 0xcc, 0x5d, 0x65, 0xb6, 0x92,
++	0x6c, 0x70, 0x48, 0x50, 0xfd, 0xed, 0xb9, 0xda, 0x5e, 0x15, 0x46, 0x57, 0xa7, 0x8d, 0x9d, 0x84,
++	0x90, 0xd8, 0xab, 0x00, 0x8c, 0xbc, 0xd3, 0x0a, 0xf7, 0xe4, 0x58, 0x05, 0xb8, 0xb3, 0x45, 0x06,
++	0xd0, 0x2c, 0x1e, 0x8f, 0xca, 0x3f, 0x0f, 0x02, 0xc1, 0xaf, 0xbd, 0x03, 0x01, 0x13, 0x8a, 0x6b,
++	0x3a, 0x91, 0x11, 0x41, 0x4f, 0x67, 0xdc, 0xea, 0x97, 0xf2, 0xcf, 0xce, 0xf0, 0xb4, 0xe6, 0x73,
++	0x96, 0xac, 0x74, 0x22, 0xe7, 0xad, 0x35, 0x85, 0xe2, 0xf9, 0x37, 0xe8, 0x1c, 0x75, 0xdf, 0x6e,
++	0x47, 0xf1, 0x1a, 0x71, 0x1d, 0x29, 0xc5, 0x89, 0x6f, 0xb7, 0x62, 0x0e, 0xaa, 0x18, 0xbe, 0x1b,
++	0xfc, 0x56, 0x3e, 0x4b, 0xc6, 0xd2, 0x79, 0x20, 0x9a, 0xdb, 0xc0, 0xfe, 0x78, 0xcd, 0x5a, 0xf4,
++	0x1f, 0xdd, 0xa8, 0x33, 0x88, 0x07, 0xc7, 0x31, 0xb1, 0x12, 0x10, 0x59, 0x27, 0x80, 0xec, 0x5f,
++	0x60, 0x51, 0x7f, 0xa9, 0x19, 0xb5, 0x4a, 0x0d, 0x2d, 0xe5, 0x7a, 0x9f, 0x93, 0xc9, 0x9c, 0xef,
++	0xa0, 0xe0, 0x3b, 0x4d, 0xae, 0x2a, 0xf5, 0xb0, 0xc8, 0xeb, 0xbb, 0x3c, 0x83, 0x53, 0x99, 0x61,
++	0x17, 0x2b, 0x04, 0x7e, 0xba, 0x77, 0xd6, 0x26, 0xe1, 0x69, 0x14, 0x63, 0x55, 0x21, 0x0c, 0x7d,
++};
++
++static inline void
++y35a_ce_unpack(const uint64_t v[2], uint8_t b[16])
++{
++	int i;
++	for (i = 0; i < 8; i++) {
++		b[i] = (uint8_t)(v[0] >> (8 * i));
++		b[i + 8] = (uint8_t)(v[1] >> (8 * i));
++	}
++}
++
++static inline void
++y35a_ce_pack(const uint8_t b[16], uint64_t v[2])
++{
++	int i;
++	v[0] = 0;
++	v[1] = 0;
++	for (i = 0; i < 8; i++) {
++		v[0] |= (uint64_t)b[i] << (8 * i);
++		v[1] |= (uint64_t)b[i + 8] << (8 * i);
++	}
++}
++
++/* AES state byte index i = row (i & 3), column (i >> 2), as in FIPS-197. */
++static inline void
++y35a_ce_aes_round(uint64_t d[2], const uint64_t n[2], int decrypt)
++{
++	uint8_t in[16], out[16];
++	uint64_t x[2];
++	int r, c;
++
++	x[0] = d[0] ^ n[0];
++	x[1] = d[1] ^ n[1];
++	y35a_ce_unpack(x, in);
++	for (c = 0; c < 4; c++) {
++		for (r = 0; r < 4; r++) {
++			if (decrypt) {
++				out[r + 4 * ((c + r) & 3)] = y35a_ce_isbox[in[r + 4 * c]];
++			} else {
++				out[r + 4 * c] = y35a_ce_sbox[in[r + 4 * ((c + r) & 3)]];
++			}
++		}
++	}
++	y35a_ce_pack(out, d);
++}
++
++static inline void
++y35a_ce_aes_mix(uint64_t d[2], const uint64_t n[2], int inverse)
++{
++	uint8_t in[16], out[16];
++	int c;
++
++	y35a_ce_unpack(n, in);
++	for (c = 0; c < 4; c++) {
++		uint8_t a0 = in[4 * c], a1 = in[4 * c + 1], a2 = in[4 * c + 2], a3 = in[4 * c + 3];
++		if (inverse) {
++			out[4 * c + 0] = (uint8_t)(y35a_ce_gmul(a0, 14) ^ y35a_ce_gmul(a1, 11) ^ y35a_ce_gmul(a2, 13) ^ y35a_ce_gmul(a3, 9));
++			out[4 * c + 1] = (uint8_t)(y35a_ce_gmul(a0, 9) ^ y35a_ce_gmul(a1, 14) ^ y35a_ce_gmul(a2, 11) ^ y35a_ce_gmul(a3, 13));
++			out[4 * c + 2] = (uint8_t)(y35a_ce_gmul(a0, 13) ^ y35a_ce_gmul(a1, 9) ^ y35a_ce_gmul(a2, 14) ^ y35a_ce_gmul(a3, 11));
++			out[4 * c + 3] = (uint8_t)(y35a_ce_gmul(a0, 11) ^ y35a_ce_gmul(a1, 13) ^ y35a_ce_gmul(a2, 9) ^ y35a_ce_gmul(a3, 14));
++		} else {
++			out[4 * c + 0] = (uint8_t)(y35a_ce_xt(a0) ^ (y35a_ce_xt(a1) ^ a1) ^ a2 ^ a3);
++			out[4 * c + 1] = (uint8_t)(a0 ^ y35a_ce_xt(a1) ^ (y35a_ce_xt(a2) ^ a2) ^ a3);
++			out[4 * c + 2] = (uint8_t)(a0 ^ a1 ^ y35a_ce_xt(a2) ^ (y35a_ce_xt(a3) ^ a3));
++			out[4 * c + 3] = (uint8_t)((y35a_ce_xt(a0) ^ a0) ^ a1 ^ a2 ^ y35a_ce_xt(a3));
++		}
++	}
++	y35a_ce_pack(out, d);
++}
++
++/* -------------------------------------------------------------- PMULL */
++
++static inline void
++y35a_ce_clmul64(uint64_t a, uint64_t b, uint64_t r[2])
++{
++	uint64_t lo = 0, hi = 0;
++	int i;
++	for (i = 0; i < 64; i++) {
++		if ((b >> i) & 1u) {
++			lo ^= a << i;
++			if (i != 0) {
++				hi ^= a >> (64 - i);
++			}
++		}
++	}
++	r[0] = lo;
++	r[1] = hi;
++}
++
++/* ---------------------------------------------------------------- SHA */
++
++static inline uint32_t
++y35a_ce_rol(uint32_t x, unsigned s)
++{
++	return (x << s) | (x >> ((32u - s) & 31u));
++}
++
++static inline uint32_t
++y35a_ce_ror(uint32_t x, unsigned s)
++{
++	return (x >> s) | (x << ((32u - s) & 31u));
++}
++
++static inline void
++y35a_ce_w4(const uint64_t v[2], uint32_t w[4])
++{
++	w[0] = (uint32_t)v[0];
++	w[1] = (uint32_t)(v[0] >> 32);
++	w[2] = (uint32_t)v[1];
++	w[3] = (uint32_t)(v[1] >> 32);
++}
++
++static inline void
++y35a_ce_v4(const uint32_t w[4], uint64_t v[2])
++{
++	v[0] = (uint64_t)w[0] | ((uint64_t)w[1] << 32);
++	v[1] = (uint64_t)w[2] | ((uint64_t)w[3] << 32);
++}
++
++static inline void
++y35a_ce_sha1_hash(uint64_t d[2], uint32_t y, const uint64_t m[2], int kind)
++{
++	uint32_t x[4], w[4], t, top;
++	int e;
++
++	y35a_ce_w4(d, x);
++	y35a_ce_w4(m, w);
++	for (e = 0; e < 4; e++) {
++		if (kind == 0) {
++			t = (x[1] & x[2]) | (~x[1] & x[3]);                 /* CHOOSE */
++		} else if (kind == 1) {
++			t = x[1] ^ x[2] ^ x[3];                             /* PARITY */
++		} else {
++			t = (x[1] & x[2]) | (x[1] & x[3]) | (x[2] & x[3]); /* MAJORITY */
++		}
++		y = y + y35a_ce_rol(x[0], 5) + t + w[e];
++		x[1] = y35a_ce_rol(x[1], 30);
++		top = x[3];
++		x[3] = x[2];
++		x[2] = x[1];
++		x[1] = x[0];
++		x[0] = y;
++		y = top;
++	}
++	y35a_ce_v4(x, d);
++}
++
++static inline void
++y35a_ce_sha256_hash(uint32_t x[4], uint32_t y[4], const uint32_t w[4])
++{
++	uint32_t chs, maj, t, s0, s1, x3;
++	int e;
++
++	for (e = 0; e < 4; e++) {
++		chs = (y[0] & y[1]) | (~y[0] & y[2]);
++		maj = (x[0] & x[1]) | (x[0] & x[2]) | (x[1] & x[2]);
++		s1 = y35a_ce_ror(y[0], 6) ^ y35a_ce_ror(y[0], 11) ^ y35a_ce_ror(y[0], 25);
++		s0 = y35a_ce_ror(x[0], 2) ^ y35a_ce_ror(x[0], 13) ^ y35a_ce_ror(x[0], 22);
++		t = y[3] + s1 + chs + w[e];
++		x[3] = t + x[3];
++		y[3] = t + s0 + maj;
++		/* <Y, X> = ROL(Y:X, 32) */
++		x3 = x[3];
++		x[3] = x[2]; x[2] = x[1]; x[1] = x[0]; x[0] = y[3];
++		y[3] = y[2]; y[2] = y[1]; y[1] = y[0]; y[0] = x3;
++	}
++}
++
++/*
++ * Execute a vector op. d = Vd (read-modify-write), n = Vn, m = Vm (unused
++ * for two-register forms). n and m may alias d.
++ */
++static inline void
++y35a_ce_exec_vec(int op, uint64_t d[2], const uint64_t n_in[2], const uint64_t m_in[2])
++{
++	uint64_t n[2], m[2], r[2];
++	uint32_t a[4], b[4], c[4], o[4];
++	int e;
++
++	n[0] = n_in[0]; n[1] = n_in[1];
++	m[0] = m_in[0]; m[1] = m_in[1];
++	switch (op) {
++	case Y35A_CE_AESE:   y35a_ce_aes_round(d, n, 0); return;
++	case Y35A_CE_AESD:   y35a_ce_aes_round(d, n, 1); return;
++	case Y35A_CE_AESMC:  y35a_ce_aes_mix(d, n, 0); return;
++	case Y35A_CE_AESIMC: y35a_ce_aes_mix(d, n, 1); return;
++	case Y35A_CE_PMULL:  y35a_ce_clmul64(n[0], m[0], r); d[0] = r[0]; d[1] = r[1]; return;
++	case Y35A_CE_PMULL2: y35a_ce_clmul64(n[1], m[1], r); d[0] = r[0]; d[1] = r[1]; return;
++	case Y35A_CE_SHA1C:  y35a_ce_sha1_hash(d, (uint32_t)n[0], m, 0); return;
++	case Y35A_CE_SHA1P:  y35a_ce_sha1_hash(d, (uint32_t)n[0], m, 1); return;
++	case Y35A_CE_SHA1M:  y35a_ce_sha1_hash(d, (uint32_t)n[0], m, 2); return;
++	case Y35A_CE_SHA1H:
++		d[0] = (uint64_t)y35a_ce_rol((uint32_t)n[0], 30);
++		d[1] = 0;
++		return;
++	case Y35A_CE_SHA1SU0:
++		/* (Vn<63:0> : Vd<127:64>) ^ Vd ^ Vm */
++		r[0] = d[1] ^ d[0] ^ m[0];
++		r[1] = n[0] ^ d[1] ^ m[1];
++		d[0] = r[0]; d[1] = r[1];
++		return;
++	case Y35A_CE_SHA1SU1:
++		y35a_ce_w4(d, a);
++		y35a_ce_w4(n, b);
++		/* T = Vd ^ (Vn >> 32) */
++		a[0] ^= b[1]; a[1] ^= b[2]; a[2] ^= b[3];
++		o[0] = y35a_ce_rol(a[0], 1);
++		o[1] = y35a_ce_rol(a[1], 1);
++		o[2] = y35a_ce_rol(a[2], 1);
++		o[3] = y35a_ce_rol(a[3], 1) ^ y35a_ce_rol(a[0], 2);
++		y35a_ce_v4(o, d);
++		return;
++	case Y35A_CE_SHA256H:
++	case Y35A_CE_SHA256H2:
++		y35a_ce_w4(d, a);
++		y35a_ce_w4(n, b);
++		y35a_ce_w4(m, c);
++		if (op == Y35A_CE_SHA256H) {
++			y35a_ce_sha256_hash(a, b, c);   /* X = Vd, Y = Vn; result X */
++			y35a_ce_v4(a, d);
++		} else {
++			y35a_ce_sha256_hash(b, a, c);   /* X = Vn, Y = Vd; result Y */
++			y35a_ce_v4(a, d);
++		}
++		return;
++	case Y35A_CE_SHA256SU0:
++		y35a_ce_w4(d, a);
++		y35a_ce_w4(n, b);
++		/* T = Vn<31:0> : Vd<127:32> */
++		c[0] = a[1]; c[1] = a[2]; c[2] = a[3]; c[3] = b[0];
++		for (e = 0; e < 4; e++) {
++			o[e] = (y35a_ce_ror(c[e], 7) ^ y35a_ce_ror(c[e], 18) ^ (c[e] >> 3)) + a[e];
++		}
++		y35a_ce_v4(o, d);
++		return;
++	case Y35A_CE_SHA256SU1: {
++		uint32_t t0[4], t1;
++		y35a_ce_w4(d, a);
++		y35a_ce_w4(n, b);
++		y35a_ce_w4(m, c);
++		/* T0 = Vm<31:0> : Vn<127:32> */
++		t0[0] = b[1]; t0[1] = b[2]; t0[2] = b[3]; t0[3] = c[0];
++		for (e = 0; e < 4; e++) {
++			t1 = (e < 2) ? c[e + 2] : o[e - 2];
++			o[e] = (y35a_ce_ror(t1, 17) ^ y35a_ce_ror(t1, 19) ^ (t1 >> 10)) + a[e] + t0[e];
++		}
++		y35a_ce_v4(o, d);
++		return;
++	}
++	default:
++		return;
++	}
++}
++
++/* -------------------------------------------------------------- CRC32 */
++
++/* acc = Wn, val = Rm (low 8/16/32/64 bits used). Returns the new Wd. */
++static inline uint32_t
++y35a_ce_crc(int op, uint32_t acc, uint64_t val)
++{
++	int castagnoli = op >= Y35A_CE_CRC32CB;
++	unsigned nbytes = 1u << (unsigned)(op - (castagnoli ? Y35A_CE_CRC32CB : Y35A_CE_CRC32B));
++	uint32_t poly = castagnoli ? 0x82F63B78u : 0xEDB88320u;
++	unsigned i, k;
++
++	for (i = 0; i < nbytes; i++) {
++		acc ^= (uint32_t)(uint8_t)(val >> (8 * i));
++		for (k = 0; k < 8; k++) {
++			acc = (acc >> 1) ^ (poly & (0u - (acc & 1u)));
++		}
++	}
++	return acc;
++}
++
++#endif /* _ARM64_Y35A_CRYPTO_EMUL_H_ */
