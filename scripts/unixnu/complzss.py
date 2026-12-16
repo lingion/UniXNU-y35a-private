@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, packages_distributions, version
 import struct
 import zlib
 
@@ -12,6 +12,23 @@ MAGIC = b"complzss"
 HEADER_BYTES = 0x180
 FORMAT_VERSION = 1
 MAX_DECOMPRESSED_BYTES = 256 * 1024 * 1024
+
+
+def _lzss_decoder_version() -> str:
+    """Return the installed version of the distribution providing ``lzss``.
+
+    CI pins the ``lzss`` distribution; other installs ship the same module
+    via e.g. ``pylzss``. Resolve the provider instead of assuming its name.
+    """
+    try:
+        return version("lzss")
+    except PackageNotFoundError:
+        for dist in packages_distributions().get("lzss", []):
+            try:
+                return f"{dist}=={version(dist)}"
+            except PackageNotFoundError:
+                continue
+    raise RuntimeError("cannot determine the installed lzss decoder distribution")
 
 
 def decode_complzss(blob: bytes) -> tuple[bytes, dict]:
@@ -63,7 +80,7 @@ def decode_complzss(blob: bytes) -> tuple[bytes, dict]:
         "input_sha256": hashlib.sha256(blob).hexdigest(),
         "magic_hex": blob[:8].hex(),
         "decoder_package": "lzss",
-        "decoder_version": version("lzss"),
+        "decoder_version": _lzss_decoder_version(),
         "header": {
             "bytes": HEADER_BYTES,
             "format_version": format_version,

@@ -44,11 +44,18 @@ COMPONENTS = {
     "HidShim4903": {
         "entry": "drivers/HidShim4903/IOHIDDevice4903.cpp",
         "files": ["drivers/HidShim4903/IOHIDDevice4903.cpp",
-                  "drivers/HidShim4903/IOKit/hid/IOHIDDevice.h"],
+                  "drivers/HidShim4903/IOKit/hid/IOHIDDevice.h",
+                  "drivers/HidShim4903/HidEventCore.h",
+                  "drivers/HidShim4903/HidEventWire12.h",
+                  "drivers/HidShim4903/HidShimEventService.h",
+                  "drivers/HidShim4903/HidShimEventService.cpp"],
         "symbol": "_native_hid_shim_started",
+        # Phase B (IOHID-PHASEB-DESIGN.md 2/4): event service + shared ring.
+        "extra_symbols": ["_native_hid_event_service_started"],
     },
 }
-REQUIRED_SYMBOLS = sorted(c["symbol"] for c in COMPONENTS.values())
+REQUIRED_SYMBOLS = sorted([c["symbol"] for c in COMPONENTS.values()]
+                          + [s for c in COMPONENTS.values() for s in c.get("extra_symbols", [])])
 INCLUDE_DIRS = ["drivers/HidShim4903", "drivers/QcomQupI2c", "drivers/QcomTouch"]
 
 

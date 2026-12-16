@@ -21,6 +21,7 @@
 #include "DigitizerBoot.h"
 
 class NativeQupI2c;
+class HidShimEventService;  // Phase-B event path (HidShim4903)
 
 class NativeHidDigitizer : public IOHIDDevice {
   OSDeclareDefaultStructors(NativeHidDigitizer)
@@ -57,6 +58,7 @@ class NativeHidDigitizer : public IOHIDDevice {
   uint8_t report[kReportBytes] = {};  // current input report, under gate
   IOLock *gate = nullptr;
   bool online = false;
+  HidShimEventService *events = nullptr;  // owned child service, Phase B
 };
 
 #endif  // QCOMTOUCH_NATIVEHIDDIGITIZER_H

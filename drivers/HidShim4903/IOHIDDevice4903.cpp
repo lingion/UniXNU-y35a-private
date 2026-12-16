@@ -122,3 +122,6 @@ OSMetaClassDefineReservedUnused(IOHIDDevice, 4);
 OSMetaClassDefineReservedUnused(IOHIDDevice, 5);
 OSMetaClassDefineReservedUnused(IOHIDDevice, 6);
 OSMetaClassDefineReservedUnused(IOHIDDevice, 7);
+
+// Phase-B event service + user client (single InputBundle entry TU).
+#include "HidShimEventService.cpp"

@@ -1130,7 +1130,9 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             archive = root / 'libQcomInput.a'
             archive.write_bytes(b'input-archive')
             manifest = self._input_manifest(root, archive)
-            data = MODULE.load_input_driver_integration([archive], manifest)
+            with mock.patch.object(MODULE, 'input_archive_defined_symbols',
+                                   return_value=set(MODULE.INPUT_DRIVER_REQUIRED_SYMBOLS)):
+                data = MODULE.load_input_driver_integration([archive], manifest)
             self.assertEqual(data['integration']['role'], 'touch-input')
             archive.write_bytes(b'input-archivX')
             with self.assertRaisesRegex(SystemExit, 'do not match'):
@@ -1154,6 +1156,48 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             manifest = self._input_manifest(root, archive)
             with self.assertRaisesRegex(SystemExit, 'one unified archive'):
                 MODULE.validate_input_driver_manifest(manifest, [archive, archive])
+
+    def test_phase_a_input_manifest_stays_valid_without_nm(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / 'libQcomInput.a'
+            archive.write_bytes(b'input-archive')
+            baseline = sorted(MODULE.INPUT_DRIVER_BASELINE_SYMBOLS)
+            manifest = self._input_manifest(root, archive, required_symbols=baseline)
+            with mock.patch.object(MODULE, 'input_archive_defined_symbols',
+                                   side_effect=AssertionError('nm must not run')):
+                data = MODULE.load_input_driver_integration([archive], manifest)
+            self.assertEqual(data['effective_required_symbols'], baseline)
+            with mock.patch.object(MODULE, 'input_archive_defined_symbols',
+                                   return_value=set(baseline)):
+                with self.assertRaisesRegex(SystemExit, '_native_hid_event_service_started'):
+                    MODULE.load_input_driver_integration([archive], manifest,
+                                                         require_phaseb=True)
+
+    def test_phase_b_input_manifest_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / 'libQcomInput.a'
+            archive.write_bytes(b'input-archive')
+            manifest = self._input_manifest(root, archive)
+            with mock.patch.object(MODULE, 'input_archive_defined_symbols',
+                                   return_value=set(MODULE.INPUT_DRIVER_BASELINE_SYMBOLS)):
+                with self.assertRaisesRegex(SystemExit, 'does not define required symbols: '
+                                            '_native_hid_event_service_started'):
+                    MODULE.load_input_driver_integration([archive], manifest)
+
+    def test_input_kernel_audit_honours_declared_contract(self):
+        baseline = sorted(MODULE.INPUT_DRIVER_BASELINE_SYMBOLS)
+        ok = subprocess.CompletedProcess([], 0, stdout='\n'.join(baseline), stderr='')
+        phase_a = {'archive': {'sha256': 'c' * 64}, 'required_symbols': baseline}
+        with mock.patch.object(MODULE.subprocess, 'run', return_value=ok):
+            report = MODULE.audit_input_driver_kernel(Path('/tmp/kernel'), phase_a)
+        self.assertEqual(report['required_symbols'], baseline)
+        phase_b = {'archive': {'sha256': 'c' * 64},
+                   'effective_required_symbols': sorted(MODULE.INPUT_DRIVER_REQUIRED_SYMBOLS)}
+        with mock.patch.object(MODULE.subprocess, 'run', return_value=ok):
+            with self.assertRaisesRegex(SystemExit, '_native_hid_event_service_started'):
+                MODULE.audit_input_driver_kernel(Path('/tmp/kernel'), phase_b)
 
     def test_input_archive_and_manifest_must_be_paired(self):
         with self.assertRaisesRegex(SystemExit, 'requires --input-driver-manifest'):

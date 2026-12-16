@@ -8,24 +8,30 @@ on:
       - 'drivers/QcomQupI2c/**'
       - 'drivers/QcomTouch/**'
       - 'drivers/HidShim4903/**'
+      - 'drivers/QcomDisplay/**'
+      - 'scripts/ci/compile_r208_display_bundle.py'
       - 'scripts/ci/compile_r208_input_bundle.py'
       - 'scripts/build-xnu-4903-native.py'
       - 'scripts/y35a/build_arm_driver_4903.py'
       - 'tests/test_compile_r208_input_bundle.py'
       - 'tests/test_native_xnu_build_contract.py'
       - 'tests/test_y35a_touch_integration.py'
+      - 'tests/test_y35a_qcom_display.py'
   push:
     paths:
       - '.github/workflows/r208-input-validation.yml'
       - 'drivers/QcomQupI2c/**'
       - 'drivers/QcomTouch/**'
       - 'drivers/HidShim4903/**'
+      - 'drivers/QcomDisplay/**'
+      - 'scripts/ci/compile_r208_display_bundle.py'
       - 'scripts/ci/compile_r208_input_bundle.py'
       - 'scripts/build-xnu-4903-native.py'
       - 'scripts/y35a/build_arm_driver_4903.py'
       - 'tests/test_compile_r208_input_bundle.py'
       - 'tests/test_native_xnu_build_contract.py'
       - 'tests/test_y35a_touch_integration.py'
+      - 'tests/test_y35a_qcom_display.py'
 
 permissions:
   contents: read
@@ -44,16 +50,21 @@ jobs:
       - name: Input host suites (ASan/UBSan)
         run: |
           set -euo pipefail
-          for suite in drivers/QcomQupI2c/Test/i2c_host.cpp drivers/QcomTouch/Test/touch_host.cpp; do
+          for suite in drivers/QcomQupI2c/Test/i2c_host.cpp drivers/QcomTouch/Test/touch_host.cpp \
+            drivers/HidShim4903/Test/hid_phaseb_host.cpp drivers/HidShim4903/Test/hid_wire12_host.cpp \
+            drivers/QcomDisplay/Test/display_host.cpp; do
             out="$RUNNER_TEMP/$(basename "$suite" .cpp)"
             clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
-              -fno-sanitize-recover=all -I drivers/QcomQupI2c/Test "$suite" -o "$out"
+              -fno-sanitize-recover=all -pthread -I drivers/QcomQupI2c/Test "$suite" -o "$out"
             "$out"
           done
       - name: InputBundle source closure
         run: python scripts/ci/compile_r208_input_bundle.py check --repo-root .
+      - name: DisplayBundle source closure
+        run: python scripts/ci/compile_r208_display_bundle.py check --repo-root .
       - name: InputBundle contract tests
-        run: python -m unittest -v tests/test_compile_r208_input_bundle.py tests/test_y35a_touch_integration.py
+        run: python -m unittest -v tests/test_compile_r208_input_bundle.py tests/test_y35a_touch_integration.py \
+            tests/test_y35a_qcom_display.py
 
   input-bundle:
     needs: contracts

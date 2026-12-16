@@ -162,10 +162,11 @@ class TfApfsImageInputTest(unittest.TestCase):
                     mock.patch.object(MODULE, "build_image", return_value={"status": "intermediate-built"}) as build:
                 self.assertEqual(MODULE.main(), 0)
             validate.assert_called_once()
-            self.assertEqual(validate.call_args.args[0:4], (restored_tree, qcdt, qcdt_provenance, archive))
+            # main() strict-resolves the QCDT inputs (macOS: /var -> /private/var).
+            self.assertEqual(validate.call_args.args[0:4], (restored_tree, qcdt.resolve(), qcdt_provenance.resolve(), archive))
             self.assertEqual(validate.call_args.kwargs["root_tree_transport"], binding)
             build.assert_called_once()
-            self.assertEqual(build.call_args.args[0:3], (restored_tree, qcdt, qcdt_provenance))
+            self.assertEqual(build.call_args.args[0:3], (restored_tree, qcdt.resolve(), qcdt_provenance.resolve()))
             self.assertEqual(build.call_args.kwargs["root_tree_transport"], binding)
 
     @staticmethod

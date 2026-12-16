@@ -608,3 +608,24 @@ force_load = false
 build_4903 = ["scripts/y35a/build_arm_driver_4903.py", "--component", "QcomTouch"]
 integration_outputs_4903 = ["libQcomTouch.a", "manifest.json"]
 link_blocker_4903 = "IOHIDFamily is not part of the standalone 4903 kernel link"
+
+[[component]]
+id = "QcomDisplay"
+kind = "driver"
+function = "Phase-2 IOMobileFramebuffer shell over the retained lk2nd splash (CPU copy, no MDP access)"
+scope = "display"
+path = "drivers/QcomDisplay"
+hardware = ["retained lk2nd framebuffer 0x83200000 720x1280 r8g8b8"]
+os_abi = ["ios-12.4.1-16G102"]
+board_dependencies = ["lk2nd display left scanning (LK2ND-DISPLAY-SHUTDOWN.md)"]
+verified_devices = []
+dependencies = []
+source_files = ["NativeDisplay.cpp"]
+runtime_identifiers = ["NativeDisplay", "IOMobileFramebuffer", "IOMobileFramebufferUserClient", "DisplayCore.h"]
+build_stage = "kernel"
+build = ["scripts/ci/compile_r208_display_bundle.py", "package"]
+outputs = ["DisplayBundle/libQcomDisplay.a", "DisplayBundle/driver-bundle.json"]
+legacy_name = "NativeDisplay"
+integration_role = "display-framebuffer"
+force_load = true
+link_blocker_4903 = "build-xnu-4903-native.py has no display-driver channel yet; DisplayBundle compile subcommand needs CI installhdrs"

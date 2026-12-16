@@ -95,3 +95,74 @@ def test_real_inventory():
         assert must in b["enabled"]
     assert "com.apple.CommCenter.plist" in b["quarantined"]
     assert len(a["enabled"]) < len(b["enabled"])
+
+
+# --- W6-4: --fstab-root-dev / --jetsam-profile ---
+
+def _add(m, path):
+    hits = [x for x in m["adds"] if x["path"] == path]
+    assert len(hits) == 1, hits
+    return hits[0]
+
+
+def test_fstab_root_dev_plan_apfs_ro_root_only():
+    m = S.plan(INV, "stage-b-springboard", True, "t", root_dev="/dev/md0")
+    a = _add(m, S.FSTAB_REL)
+    assert a["source"] == "generated"
+    assert a["content"] == "/dev/md0 / apfs ro 0 1\n" == S.Y35A_FSTAB
+    lines = a["content"].splitlines()
+    assert len(lines) == 1
+    assert "/private/var" not in a["content"] and "hfs" not in a["content"]
+    assert not any(x["path"] == S.FSTAB_REL for x in S.plan(INV, "stage-b-springboard", True, "t")["adds"])
+
+
+@pytest.mark.parametrize("bad", ["md0", "disk0s1", "/dev/", "/dev/md0 / hfs", "/dev/md0\n/dev/disk0s2",
+                                 "/dev/../etc", "/dev/disk0s1;rm", "/private/var", ""])
+def test_fstab_root_dev_rejects_bad(bad):
+    if bad == "":
+        m = S.plan(INV, "stage-a-beacon", True, "t", root_dev=bad)
+        assert not any(x["path"] == S.FSTAB_REL for x in m["adds"])
+        return
+    with pytest.raises(ValueError):
+        S.plan(INV, "stage-a-beacon", True, "t", root_dev=bad)
+
+
+def test_jetsam_profile_plan_limits():
+    m = S.plan(INV, "stage-b-springboard", True, "t", jetsam_profile="y35a-256mb")
+    j = _add(m, S.JETSAM_REL)["jetsam"]
+    assert j["com.apple.SpringBoard"] == 96
+    assert j["com.apple.backboardd"] == 48
+    assert j["com.apple.notifyd"] == 8
+    assert all(0 < v <= 256 for v in j.values())
+    assert not any(x["path"] == S.JETSAM_REL for x in S.plan(INV, "stage-b-springboard", True, "t")["adds"])
+
+
+@pytest.mark.parametrize("bad", ["y35a-512mb", "256mb", "Y35A-256MB"])
+def test_jetsam_profile_rejects_bad(bad):
+    with pytest.raises(ValueError):
+        S.plan(INV, "stage-b-springboard", True, "t", jetsam_profile=bad)
+
+
+def test_jetsam_profile_cli_rejects_bad(tmp_path):
+    inv = tmp_path / "inv.json"; inv.write_text(json.dumps(INV))
+    with pytest.raises(SystemExit) as e:
+        S.main(["--profile", "stage-b-springboard", "--inventory", str(inv), "--dry-run",
+                "--jetsam-profile", "y35a-1gb"])
+    assert e.value.code != 0
+
+
+def test_build_writes_fstab_and_jetsam(tmp_path):
+    inv = tmp_path / "inv.json"; inv.write_text(json.dumps(INV))
+    tc = tmp_path / "tc.bin"; tc.write_bytes(b"\x01\x00\x00\x00")
+    out = tmp_path / "out"
+    assert S.main(["--profile", "stage-b-springboard", "--inventory", str(inv), "--trustcache", str(tc),
+                   "--out-dir", str(out), "--fstab-root-dev", "/dev/md0", "--jetsam-profile", "y35a-256mb"]) == 0
+    ov = out / "overlay"
+    fst = (ov / S.FSTAB_REL).read_text()
+    assert fst == "/dev/md0 / apfs ro 0 1\n" and "/private/var" not in fst
+    pl = plistlib.load(open(ov / S.JETSAM_REL, "rb"))
+    o = pl["Daemon"]["Override"]
+    for k, v in (("com.apple.SpringBoard", 96), ("com.apple.backboardd", 48), ("com.apple.notifyd", 8)):
+        assert o[k] == {"ActiveSoftMemoryLimit": v, "InactiveHardMemoryLimit": v}
+    man = json.load(open(out / "manifest.json"))
+    assert S.FSTAB_REL in man["overlay_sha256"] and S.JETSAM_REL in man["overlay_sha256"]

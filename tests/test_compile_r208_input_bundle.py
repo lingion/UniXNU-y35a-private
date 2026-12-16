@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,7 +58,11 @@ class InputBundleProducerContract(unittest.TestCase):
             self.assertEqual(rc, 0)
             bundle = out / "InputBundle"
             manifest = bundle / "driver-bundle.json"
-            data = CONSUMER.validate_input_driver_manifest(manifest, [bundle / "libQcomInput.a"])
+            with mock.patch.object(CONSUMER, "input_archive_defined_symbols",
+                                   return_value=set(PRODUCER.REQUIRED_SYMBOLS)):
+                data = CONSUMER.validate_input_driver_manifest(
+                    manifest, [bundle / "libQcomInput.a"])
+            self.assertIn("_native_hid_event_service_started", data["effective_required_symbols"])
             self.assertEqual(data["integration"]["role"], "touch-input")
             self.assertTrue(data["integration"]["force_load"])
             # Deterministic: re-packaging yields identical bytes.
@@ -93,6 +98,33 @@ class InputBundleProducerContract(unittest.TestCase):
                 CONSUMER.validate_input_driver_manifest(
                     out / "InputBundle/driver-bundle.json", [target])
 
+    def test_phaseb_closure_and_symbol(self):
+        files = PRODUCER.COMPONENTS["HidShim4903"]["files"]
+        for rel in ("drivers/HidShim4903/HidEventCore.h",
+                    "drivers/HidShim4903/HidShimEventService.h",
+                    "drivers/HidShim4903/HidShimEventService.cpp"):
+            self.assertIn(rel, files)
+        self.assertIn("_native_hid_event_service_started", PRODUCER.REQUIRED_SYMBOLS)
+        self.assertIn("_native_hid_event_service_started", CONSUMER.INPUT_DRIVER_REQUIRED_SYMBOLS)
+        entry = (ROOT / PRODUCER.COMPONENTS["HidShim4903"]["entry"]).read_text()
+        self.assertIn('#include "HidShimEventService.cpp"', entry)
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(SystemExit, "_native_hid_event_service_started"):
+                PRODUCER.build_manifest(fake_archive(Path(d)), PRODUCER.source_closure(ROOT),
+                                        symbols={"_native_qup_i2c_started",
+                                                 "_native_hid_digitizer_started",
+                                                 "_native_hid_shim_started"})
+
+    def test_workflow_runs_phaseb_suite(self):
+        self.assertIn("drivers/HidShim4903/Test/hid_phaseb_host.cpp", WORKFLOW.read_text())
+
+    def test_phasec_wire12_closure_and_suite(self):
+        self.assertIn("drivers/HidShim4903/HidEventWire12.h",
+                      PRODUCER.COMPONENTS["HidShim4903"]["files"])
+        rels = {r["path"] for r in PRODUCER.source_closure(ROOT)}
+        self.assertIn("drivers/HidShim4903/HidEventWire12.h", rels)
+        self.assertIn("drivers/HidShim4903/Test/hid_wire12_host.cpp", WORKFLOW.read_text())
+
     def test_workflow_watches_input_paths_and_frozen_workflow_untouched(self):
         text = WORKFLOW.read_text()
         for path in ("drivers/QcomQupI2c/**", "drivers/QcomTouch/**", "drivers/HidShim4903/**",
@@ -106,3 +138,74 @@ class InputBundleProducerContract(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+BASELINE = sorted(CONSUMER.INPUT_DRIVER_BASELINE_SYMBOLS)
+PHASEB = "_native_hid_event_service_started"
+
+
+def packaged(directory: Path, required=None) -> tuple[Path, Path]:
+    out = directory / "out"
+    PRODUCER.main(["package", "--repo-root", str(ROOT), "--archive", str(fake_archive(directory)),
+                   "--output", str(out), "--assume-symbols", *PRODUCER.REQUIRED_SYMBOLS])
+    manifest = out / "InputBundle/driver-bundle.json"
+    if required is not None:
+        data = json.loads(manifest.read_text())
+        data["required_symbols"] = required
+        manifest.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+    return manifest, out / "InputBundle/libQcomInput.a"
+
+
+class InputPhaseBCompatibilityContract(unittest.TestCase):
+    """Commit-A M7 (Phase-A pinned bundle) stays valid; Phase-B is enforced fail-closed."""
+
+    def test_baseline_symbols_are_phase_a_triple(self):
+        self.assertEqual(BASELINE, ["_native_hid_digitizer_started", "_native_hid_shim_started",
+                                    "_native_qup_i2c_started"])
+        self.assertEqual(CONSUMER.INPUT_DRIVER_PHASEB_SYMBOLS, frozenset({PHASEB}))
+
+    def test_phase_a_bundle_passes_without_nm(self):
+        with tempfile.TemporaryDirectory() as d:
+            manifest, archive = packaged(Path(d), BASELINE)
+            with mock.patch.object(CONSUMER, "input_archive_defined_symbols",
+                                   side_effect=AssertionError("nm must not run")):
+                data = CONSUMER.validate_input_driver_manifest(manifest, [archive])
+            self.assertEqual(data["effective_required_symbols"], BASELINE)
+
+    def test_phase_a_bundle_missing_baseline_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            manifest, archive = packaged(Path(d), BASELINE[:2])
+            with self.assertRaisesRegex(SystemExit, "baseline missing"):
+                CONSUMER.validate_input_driver_manifest(manifest, [archive])
+
+    def test_unknown_symbol_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            manifest, archive = packaged(Path(d), sorted(BASELINE + ["_bogus"]))
+            with self.assertRaisesRegex(SystemExit, "unknown symbols"):
+                CONSUMER.validate_input_driver_manifest(manifest, [archive])
+
+    def test_phase_b_bundle_fails_closed_when_archive_lacks_symbol(self):
+        with tempfile.TemporaryDirectory() as d:
+            manifest, archive = packaged(Path(d))
+            with mock.patch.object(CONSUMER, "input_archive_defined_symbols",
+                                   return_value=set(BASELINE)):
+                with self.assertRaisesRegex(SystemExit, PHASEB):
+                    CONSUMER.validate_input_driver_manifest(manifest, [archive])
+
+    def test_require_phaseb_flag_rejects_phase_a_bundle(self):
+        with tempfile.TemporaryDirectory() as d:
+            manifest, archive = packaged(Path(d), BASELINE)
+            with mock.patch.object(CONSUMER, "input_archive_defined_symbols",
+                                   return_value=set(BASELINE)):
+                with self.assertRaisesRegex(SystemExit, PHASEB):
+                    CONSUMER.validate_input_driver_manifest(manifest, [archive],
+                                                            require_phaseb=True)
+            with mock.patch.object(CONSUMER, "input_archive_defined_symbols",
+                                   return_value=set(BASELINE) | {PHASEB}):
+                data = CONSUMER.validate_input_driver_manifest(manifest, [archive],
+                                                               require_phaseb=True)
+            self.assertIn(PHASEB, data["effective_required_symbols"])
+
+    def test_require_phaseb_needs_manifest(self):
+        with self.assertRaisesRegex(SystemExit, "requires --input-driver-manifest"):
+            CONSUMER.load_input_driver_integration([], None, require_phaseb=True)

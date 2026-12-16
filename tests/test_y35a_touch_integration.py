@@ -42,6 +42,8 @@ SUITES = (
     'drivers/QcomSdcc/Test/sdcc_host.cpp',
     'drivers/QcomSdcc/Test/sdcc_store.cpp',
     'drivers/QcomTouch/Test/touch_host.cpp',
+    'drivers/HidShim4903/Test/hid_phaseb_host.cpp',
+    'drivers/HidShim4903/Test/hid_wire12_host.cpp',
 )
 WATCHED = SUITES + (
     BUS_CPP,
@@ -189,7 +191,7 @@ class LinkAndCiContract(unittest.TestCase):
     def test_workflow_runs_every_host_suite(self):
         present = sorted(
             str(path.relative_to(ROOT))
-            for component in ('QcomQupI2c', 'QcomSdcc', 'QcomTouch')
+            for component in ('QcomQupI2c', 'QcomSdcc', 'QcomTouch', 'HidShim4903')
             for path in (ROOT / 'drivers' / component / 'Test').glob('*.cpp'))
         self.assertEqual(present, sorted(SUITES))
         jobs = read(WORKFLOW).split('\njobs:', 1)[1]

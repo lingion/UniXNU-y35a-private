@@ -122,7 +122,8 @@ class DataApfsSeedContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "private/var/db").mkdir(parents=True)
-            self.assertEqual(MODULE.resolve_private_var_source(root), root / "private/var")
+            # The resolver canonicalises the System root (macOS: /var -> /private/var).
+            self.assertEqual(MODULE.resolve_private_var_source(root), root.resolve() / "private/var")
 
     def test_private_var_source_rejects_symlink_components(self):
         with tempfile.TemporaryDirectory() as temporary:

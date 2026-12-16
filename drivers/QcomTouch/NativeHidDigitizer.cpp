@@ -20,6 +20,20 @@
 #include "NativeHidDigitizer.h"
 #include "RmiCore.h"
 
+// Phase B: the InputBundle puts drivers/HidShim4903 on the include path; the
+// standalone 4903 QcomTouch builder (certified 1090.270.6 shim) does not, and
+// keeps the Phase-A snapshot-only path.
+#if defined(__has_include)
+#if __has_include(<HidShimEventService.h>)
+#include <kern/clock.h>
+#include <HidShimEventService.h>
+#define NATIVE_HID_PHASEB 1
+#endif
+#endif
+#ifndef NATIVE_HID_PHASEB
+#define NATIVE_HID_PHASEB 0
+#endif
+
 extern "C" {
 volatile uint32_t native_hid_digitizer_started = 0;  // base start() completed
 volatile uint32_t native_hid_boot_stage = 0;   // highest bringUp stage (1..5)
@@ -161,6 +175,22 @@ bool NativeHidDigitizer::start(IOService *provider) {
   // IOHIDDevice::start ran handleStart (bring-up), fetched the report
   // descriptor, published HID properties and registered the service
   // (shim IOHIDDevice.h start contract). From here the polled path is live.
+#if NATIVE_HID_PHASEB
+  // Phase B: child IOHIDEventService stand-in owning the shared ring. A
+  // failure leaves the Phase-A snapshot path live (no refuse-boot).
+  HidShimEventService *svc = new HidShimEventService;
+  if (svc && svc->init() && svc->attach(this)) {
+    svc->setExtent(cfg.lcd.w, cfg.lcd.h);
+    if (svc->start(this)) {
+      events = svc;
+    } else {
+      svc->detach(this);
+      svc->release();
+    }
+  } else if (svc) {
+    svc->release();
+  }
+#endif
   native_hid_digitizer_started = 1;
   return true;
 }
@@ -192,6 +222,9 @@ bool NativeHidDigitizer::pollFrame() {
     __atomic_fetch_add(&native_hid_frame_failures, 1, __ATOMIC_RELAXED);
     return false;
   }
+#if NATIVE_HID_PHASEB
+  const uint64_t readDone = mach_absolute_time();  // design 3: I2C completion
+#endif
   rmi::TouchFrame fr;
   if (rmi::decodeF11(pkt, boot.f11, fr) != rmi::F_OK) {
     __atomic_fetch_add(&native_hid_frame_failures, 1, __ATOMIC_RELAXED);
@@ -202,6 +235,25 @@ bool NativeHidDigitizer::pollFrame() {
   IOLockLock(gate);
   memcpy(report, blob, kReportBytes);  // snapshot publication under one lock
   IOLockUnlock(gate);
+#if NATIVE_HID_PHASEB
+  if (events) {
+    // Every decoded slot (not the 5-contact MT1 blob cut) in controller order.
+    hidphaseb::RawContact contacts[rmi::MAX_FINGERS];
+    uint32_t n = 0;
+    for (unsigned i = 0; i < fr.nfingers && i < rmi::MAX_FINGERS; ++i) {
+      const rmi::Finger &fg = fr.f[i];
+      if (!fg.on) continue;
+      unsigned lx, ly;
+      rmi::mapPoint(fg.x, fg.y, cfg.ts, cfg.lcd, lx, ly);
+      contacts[n].slot = fg.id;
+      contacts[n].x = lx;
+      contacts[n].y = ly;
+      contacts[n].z = fg.z;
+      ++n;
+    }
+    events->dispatchDigitizerEvent(contacts, n, readDone);
+  }
+#endif
   __atomic_fetch_add(&native_hid_frames, 1, __ATOMIC_RELAXED);
   return true;
 }
@@ -218,6 +270,14 @@ unsigned NativeHidDigitizer::snapshot(uint8_t *out, unsigned outLen) const {
 void NativeHidDigitizer::stop(IOService *provider) {
   online = false;
   native_hid_digitizer_started = 0;
+#if NATIVE_HID_PHASEB
+  if (events) {
+    events->stop(this);
+    events->detach(this);
+    events->release();
+    events = nullptr;
+  }
+#endif
   IOHIDDevice::stop(provider);
 }
 

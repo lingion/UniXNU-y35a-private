@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate the offline R208 TF/SD source and artifact contract."""
 from __future__ import annotations
-import argparse, hashlib, json, subprocess
+import argparse, hashlib, json, subprocess, tempfile
 from pathlib import Path
 
 def sha(path: Path) -> str:
@@ -43,6 +43,12 @@ def main():
         p=root/item['path']
         if not p.is_file(): errors.append(f'missing patch: {item.get("path")}')
         elif sha(p)!=item.get('sha256'): errors.append(f'patch hash mismatch: {item["path"]}')
+    prereqs=m.get('xnu_patch_prerequisites',[])
+    for i,item in enumerate(prereqs):
+        if item.get('order')!=i: errors.append(f'prerequisite order mismatch at {i}')
+        p=root/item['path']
+        if not p.is_file(): errors.append(f'missing prerequisite patch: {item.get("path")}')
+        elif sha(p)!=item.get('sha256'): errors.append(f'prerequisite patch hash mismatch: {item["path"]}')
     lk=m.get('lk2nd_patch',{}); lp=root/lk.get('path','')
     if not lp.is_file(): errors.append('missing lk2nd patch')
     elif sha(lp)!=lk.get('sha256'): errors.append('lk2nd patch hash mismatch')
@@ -80,9 +86,25 @@ def main():
         else:
             r=subprocess.run(['git','-C',str(source),'rev-parse','HEAD'],capture_output=True,text=True)
             if r.returncode or r.stdout.strip()!=m['source']['commit']: errors.append('XNU source checkout commit mismatch')
-            if patches:
-                r=subprocess.run(['git','-C',str(source),'apply','--check',str(root/patches[0]['path'])],capture_output=True,text=True)
-                if r.returncode: errors.append('R208 XNU personality patch apply-check failed')
+            if patches and not errors:
+                # The personality patches stack on KernelConfigTables.cpp: apply the
+                # pinned prerequisite series in a throwaway clone, then check every
+                # manifest patch in order. The caller's source tree is never modified.
+                with tempfile.TemporaryDirectory(prefix='r208-tf-xnu-') as tmp:
+                    work=Path(tmp)/'xnu'
+                    r=subprocess.run(['git','clone','-q','--shared','--no-checkout',str(source),str(work)],capture_output=True,text=True)
+                    if not r.returncode:
+                        r=subprocess.run(['git','-C',str(work),'checkout','-q','--detach',m['source']['commit']],capture_output=True,text=True)
+                    if r.returncode: errors.append('XNU scratch clone failed')
+                    else:
+                        for item in prereqs:
+                            r=subprocess.run(['git','-C',str(work),'apply',str(root/item['path'])],capture_output=True,text=True)
+                            if r.returncode: errors.append(f'R208 XNU prerequisite patch apply failed: {item["path"]}'); break
+                        else:
+                            for item in patches:
+                                r=subprocess.run(['git','-C',str(work),'apply','--check',str(root/item['path'])],capture_output=True,text=True)
+                                if r.returncode: errors.append(f'R208 XNU personality patch apply-check failed: {item["path"]}'); break
+                                subprocess.run(['git','-C',str(work),'apply',str(root/item['path'])],capture_output=True,text=True)
     if errors: return fail(errors)
     print(json.dumps({'ok':True,'manifest_sha256':sha(mpath),'candidate':m['candidate'],'device_run_allowed':False,'driver_compile':'pending','root_mount':'unverified'},indent=2))
     return 0

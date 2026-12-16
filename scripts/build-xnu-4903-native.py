@@ -56,11 +56,21 @@ DRIVER_REQUIRED_SYMBOLS_BY_ROLE = {
 
 INPUT_DRIVER_ROLE = "touch-input"
 INPUT_DRIVER_COMPONENTS = ["QcomQupI2c", "QcomTouch", "HidShim4903"]
-INPUT_DRIVER_REQUIRED_SYMBOLS = {
+# Phase-A baseline: always mandatory (pinned r208-input-bundle-49784880654 declares exactly these).
+INPUT_DRIVER_BASELINE_SYMBOLS = frozenset({
     "_native_qup_i2c_started",
     "_native_hid_digitizer_started",
     "_native_hid_shim_started",
-}
+})
+# Phase-B additions: enforced fail-closed (nm on libQcomInput.a) whenever a bundle declares
+# them or --require-input-phaseb is passed.
+INPUT_DRIVER_PHASEB_SYMBOLS = frozenset({
+    "_native_hid_event_service_started",
+})
+INPUT_DRIVER_KNOWN_SYMBOLS = INPUT_DRIVER_BASELINE_SYMBOLS | INPUT_DRIVER_PHASEB_SYMBOLS
+# Full contract emitted by the current producer (compile_r208_input_bundle.py).
+INPUT_DRIVER_REQUIRED_SYMBOLS = set(INPUT_DRIVER_KNOWN_SYMBOLS)
+INPUT_DRIVER_SYMBOL_KEYS = ("required_symbols", "extra_symbols", "symbols")
 
 
 def sha256_file(path: Path) -> str:
@@ -671,7 +681,46 @@ def load_driver_integration(
         manifest_path.resolve(strict=True), archive_paths, expected=expected)
 
 
-def validate_input_driver_manifest(manifest_path: Path, archive_paths: list[Path]) -> dict:
+def input_archive_defined_symbols(archive: Path) -> set[str]:
+    """Defined external symbols of the InputBundle archive (fail-closed)."""
+    result = subprocess.run(["xcrun", "nm", "-g", "-U", "-j", str(archive)],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise SystemExit(f"input driver archive symbol inventory failed: {detail}")
+    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+
+
+def input_driver_required_symbols(data: dict, *, require_phaseb: bool = False) -> list[str]:
+    """Effective symbol contract: baseline always, plus every declared/forced Phase-B symbol."""
+    declared: list[str] = []
+    for key in INPUT_DRIVER_SYMBOL_KEYS:
+        value = data.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise SystemExit(f"input driver {key} must be a list of symbol names")
+        declared.extend(value)
+    listed = data.get("required_symbols")
+    if not isinstance(listed, list) or listed != sorted(set(listed)):
+        raise SystemExit("input driver required symbol contract mismatch: "
+                         "required_symbols must be a sorted unique list")
+    missing_baseline = sorted(INPUT_DRIVER_BASELINE_SYMBOLS - set(listed))
+    if missing_baseline:
+        raise SystemExit("input driver required symbol contract mismatch: baseline missing "
+                         + ", ".join(missing_baseline))
+    unknown = sorted(set(declared) - INPUT_DRIVER_KNOWN_SYMBOLS)
+    if unknown:
+        raise SystemExit("input driver required symbol contract mismatch: unknown symbols "
+                         + ", ".join(unknown))
+    required = set(INPUT_DRIVER_BASELINE_SYMBOLS) | set(declared)
+    if require_phaseb:
+        required |= INPUT_DRIVER_PHASEB_SYMBOLS
+    return sorted(required)
+
+
+def validate_input_driver_manifest(manifest_path: Path, archive_paths: list[Path],
+                                   *, require_phaseb: bool = False) -> dict:
     """Bind the touch/HID InputBundle: one archive, one role, fixed component order."""
     data = json.loads(manifest_path.read_text())
     if len(archive_paths) != 1:
@@ -683,8 +732,7 @@ def validate_input_driver_manifest(manifest_path: Path, archive_paths: list[Path
         raise SystemExit("input driver bundle must require force_load=true")
     if data.get("components") != INPUT_DRIVER_COMPONENTS:
         raise SystemExit("input driver bundle components are not the QUP/RMI4/HID triple")
-    if data.get("required_symbols") != sorted(INPUT_DRIVER_REQUIRED_SYMBOLS):
-        raise SystemExit("input driver required symbol contract mismatch")
+    required = input_driver_required_symbols(data, require_phaseb=require_phaseb)
     if data.get("xnu_commit") != XNU_COMMIT:
         raise SystemExit("input driver XNU commit mismatch")
     archive = data.get("archive", {})
@@ -693,18 +741,30 @@ def validate_input_driver_manifest(manifest_path: Path, archive_paths: list[Path
             or archive_path.stat().st_size != archive.get("size")
             or sha256_file(archive_path) != archive.get("sha256")):
         raise SystemExit("input driver archive bytes do not match its bundle manifest")
+    if set(required) - INPUT_DRIVER_BASELINE_SYMBOLS:
+        # Phase-B contract: prove every required symbol is defined in libQcomInput.a.
+        missing = sorted(set(required) - input_archive_defined_symbols(archive_path))
+        if missing:
+            raise SystemExit("input driver archive does not define required symbols: "
+                             + ", ".join(missing))
+    data = dict(data)
+    data["effective_required_symbols"] = required
     return data
 
 
 def load_input_driver_integration(archive_paths: list[Path],
-                                  manifest_path: Path | None) -> dict | None:
+                                  manifest_path: Path | None,
+                                  *, require_phaseb: bool = False) -> dict | None:
+    if require_phaseb and manifest_path is None:
+        raise SystemExit("--require-input-phaseb requires --input-driver-manifest")
     if archive_paths and manifest_path is None:
         raise SystemExit("--input-driver-archive requires --input-driver-manifest")
     if manifest_path is not None and not archive_paths:
         raise SystemExit("--input-driver-manifest requires --input-driver-archive")
     if manifest_path is None:
         return None
-    return validate_input_driver_manifest(manifest_path.resolve(strict=True), archive_paths)
+    return validate_input_driver_manifest(manifest_path.resolve(strict=True), archive_paths,
+                                          require_phaseb=require_phaseb)
 
 
 def audit_input_driver_kernel(kernel: Path, manifest: dict) -> dict:
@@ -712,14 +772,20 @@ def audit_input_driver_kernel(kernel: Path, manifest: dict) -> dict:
                             capture_output=True, text=True, check=False)
     if result.returncode:
         raise SystemExit(f"kernel symbol inventory failed: {result.stderr.strip()}")
-    missing = sorted(INPUT_DRIVER_REQUIRED_SYMBOLS - set(result.stdout.splitlines()))
+    if manifest.get("effective_required_symbols"):
+        required = set(manifest["effective_required_symbols"])
+    elif "required_symbols" in manifest:
+        required = set(input_driver_required_symbols(manifest))
+    else:
+        required = set(INPUT_DRIVER_REQUIRED_SYMBOLS)  # no declaration: strictest contract
+    missing = sorted(required - set(result.stdout.splitlines()))
     if missing:
         raise SystemExit("force-loaded touch-input symbols missing from kernel: "
                          + ", ".join(missing))
     return {"status": "passed", "role": INPUT_DRIVER_ROLE,
             "archive_sha256": manifest["archive"]["sha256"],
             "components": list(INPUT_DRIVER_COMPONENTS),
-            "required_symbols": sorted(INPUT_DRIVER_REQUIRED_SYMBOLS), "missing_symbols": []}
+            "required_symbols": sorted(required), "missing_symbols": []}
 
 
 def _capture(command: list[str], *, env: dict[str, str] | None = None) -> str:
@@ -990,6 +1056,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="touch/HID InputBundle archive, force-loaded after storage")
     parser.add_argument("--input-driver-manifest", type=Path,
                         help="InputBundle manifest binding the touch-input archive")
+    parser.add_argument("--require-input-phaseb", action="store_true",
+                        help="fail closed unless libQcomInput.a defines every Phase-B symbol")
     parser.add_argument("--static-verifier", type=Path,
                         help="candidate-specific offline kernel verifier")
     parser.add_argument("--static-verifier-sha256",
@@ -1388,7 +1456,8 @@ def main(argv: list[str] | None = None) -> int:
     input_driver_archives = [Path(path).resolve(strict=True)
                              for path in (args.input_driver_archive or [])]
     input_driver_manifest = load_input_driver_integration(
-        input_driver_archives, args.input_driver_manifest)
+        input_driver_archives, args.input_driver_manifest,
+        require_phaseb=bool(getattr(args, "require_input_phaseb", False)))
     static_verifier = args.static_verifier.resolve(strict=True) if args.static_verifier else None
     if args.phase_a_amfi and static_verifier is None:
         raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")

@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// Phase-B event service / user client plus the Phase-C 16G102 wire bridge.
+// Compiled as part of the HidShim4903 InputBundle component (unity-included
+// from IOHIDDevice4903.cpp so the component keeps a single entry
+// translation unit).
+#include <IOKit/IOLib.h>
+#include <kern/clock.h>
+#include <mach/message.h>
+
+#include "HidShimEventService.h"
+
+extern "C" {
+mach_msg_return_t mach_msg_send_from_kernel_with_options(mach_msg_header_t *msg,
+                                                         mach_msg_size_t send_size,
+                                                         mach_msg_option_t option,
+                                                         mach_msg_timeout_t timeout_val);
+volatile uint32_t native_hid_event_service_started = 0;  // ring mapped + registered
+volatile uint32_t native_hid_event_frames = 0;           // frames queued
+volatile uint32_t native_hid_event_notifies = 0;         // Mach wake-ups sent
+#if HIDSHIM_PHASEC_WIRE12
+// TMARK 0xEA: Phase-C wire queue state, 0 = off, 1 = queue mapped,
+// 2 = 'HIDD' client opened (selector 0), 3 = first stream enqueued.
+volatile uint32_t native_hid_wire12_tmark = 0;
+volatile uint32_t native_hid_wire12_events = 0;  // streams enqueued
+volatile uint32_t native_hid_wire12_drops = 0;   // streams dropped (queue full)
+#endif
+}
+
+OSDefineMetaClassAndStructors(HidShimEventService, IOService)
+
+bool HidShimEventService::init(OSDictionary *dictionary) {
+  if (!IOService::init(dictionary)) return false;
+  _lock = nullptr;
+  _ringMem = nullptr;
+  _port = MACH_PORT_NULL;
+  _refCon = 0;
+#if HIDSHIM_PHASEC_WIRE12
+  _wireMem = nullptr;
+  _wirePort = MACH_PORT_NULL;
+  _wireOpen = false;
+  _senderID = 0;
+#endif
+  return true;
+}
+
+bool HidShimEventService::start(IOService *provider) {
+  if (!IOService::start(provider)) return false;
+  const uint32_t bytes = hidphaseb::HidEventRing::bytesFor(kRingCapacity);
+  const vm_size_t mapped = round_page(bytes);
+  _lock = IOLockAlloc();
+  _ringMem = IOBufferMemoryDescriptor::withOptions(
+      kIODirectionInOut | kIOMemoryKernelUserShared, mapped, page_size);
+  if (!_lock || !_ringMem) goto fail;
+  if (!_ring.attach(_ringMem->getBytesNoCopy(), uint32_t(mapped), true, kRingCapacity,
+                    kLiftReserve))
+    goto fail;
+#if HIDSHIM_PHASEC_WIRE12
+  {
+    const vm_size_t wireMapped =
+        round_page(hidwire12::DataQueueProducer::bytesFor(kWireQueueSize));
+    _wireMem = IOBufferMemoryDescriptor::withOptions(
+        kIODirectionInOut | kIOMemoryKernelUserShared, wireMapped, page_size);
+    if (!_wireMem ||
+        !_wire.attach(_wireMem->getBytesNoCopy(), uint32_t(wireMapped), kWireQueueSize))
+      goto fail;
+    _senderID = getRegistryEntryID();
+    setProperty(kHidShimEventWireKey, kHidShimEventWire12);
+    // IOHIDEventServiceClass::start maps memory only when QueueSize != 0.
+    setProperty("QueueSize", (unsigned long long)kWireQueueSize, 32);
+    setProperty("ReportInterval", 8000ull, 32);  // us, 125 Hz RMI F11
+    setProperty("DeviceUsagePage", 0x0Dull, 32);
+    setProperty("DeviceUsage", 0x04ull, 32);
+    native_hid_wire12_tmark = 1;
+  }
+#endif
+  setProperty(kHidShimEventDialectKey, kHidShimEventDialect4903);
+  setProperty("PrimaryUsagePage", 0x0Dull, 32);
+  setProperty("PrimaryUsage", 0x04ull, 32);
+  setProperty("Built-In", true);
+  setProperty("DisplayIntegrated", true);
+  setProperty("Transport", "I2C");
+  setProperty("Product", "Y35A Touch");
+  setProperty("UniXNUEventRingBytes", (unsigned long long)mapped, 32);
+  registerService();
+  native_hid_event_service_started = 1;
+  return true;
+fail:
+  IOService::stop(provider);
+  return false;
+}
+
+void HidShimEventService::stop(IOService *provider) {
+  native_hid_event_service_started = 0;
+  setNotifyPort(MACH_PORT_NULL, 0);
+#if HIDSHIM_PHASEC_WIRE12
+  setWirePort(MACH_PORT_NULL);
+  native_hid_wire12_tmark = 0;
+#endif
+  IOService::stop(provider);
+}
+
+void HidShimEventService::free() {
+  if (_ringMem) { _ringMem->release(); _ringMem = nullptr; }
+#if HIDSHIM_PHASEC_WIRE12
+  if (_wireMem) { _wireMem->release(); _wireMem = nullptr; }
+#endif
+  if (_lock) { IOLockFree(_lock); _lock = nullptr; }
+  IOService::free();
+}
+
+void HidShimEventService::setExtent(uint32_t width, uint32_t height) {
+  if (!_lock) { _tracker.setExtent(width, height); return; }
+  IOLockLock(_lock);
+  _tracker.setExtent(width, height);
+  IOLockUnlock(_lock);
+}
+
+void HidShimEventService::sendNotificationLocked() {
+  if (_port == MACH_PORT_NULL) return;
+  mach_msg_header_t msg;
+  bzero(&msg, sizeof msg);
+  msg.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
+  msg.msgh_size = sizeof msg;
+  msg.msgh_remote_port = _port;
+  msg.msgh_id = int(_refCon);
+  // Non-blocking: a full port queue already holds an undelivered wake-up.
+  mach_msg_return_t kr = mach_msg_send_from_kernel_with_options(
+      &msg, sizeof msg, MACH_SEND_TIMEOUT, MACH_MSG_TIMEOUT_NONE);
+  if (kr == MACH_MSG_SUCCESS) __atomic_fetch_add(&native_hid_event_notifies, 1, __ATOMIC_RELAXED);
+}
+
+#if HIDSHIM_PHASEC_WIRE12
+// Same message IOSharedDataQueue::sendDataAvailableNotification sends: a
+// bare header, msgh_id 0. IOHIDLib only mach_msg-receives it and drains.
+void HidShimEventService::wireNotifyLocked() {
+  if (_wirePort == MACH_PORT_NULL) return;
+  mach_msg_header_t msg;
+  bzero(&msg, sizeof msg);
+  msg.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
+  msg.msgh_size = sizeof msg;
+  msg.msgh_remote_port = _wirePort;
+  msg.msgh_id = 0;
+  (void)mach_msg_send_from_kernel_with_options(&msg, sizeof msg, MACH_SEND_TIMEOUT,
+                                               MACH_MSG_TIMEOUT_NONE);
+}
+#endif
+
+IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact *contacts,
+                                                     uint32_t count, uint64_t timestamp) {
+  if (!_lock || !_ring.attached()) return kIOReturnNotReady;
+  hidphaseb::DigitizerFrame frame;
+  IOLockLock(_lock);
+  bool notify = false;
+  bool queued = false;
+  if (_tracker.build(contacts, count, timestamp, frame)) {
+    const bool lift = hidphaseb::frameHasLift(frame);
+    queued = _ring.push(frame, lift, &notify);
+    if (notify) sendNotificationLocked();
+#if HIDSHIM_PHASEC_WIRE12
+    if (_wireOpen && _wire.attached()) {
+      const uint32_t len = hidwire12::serializeFrame(frame, _senderID, true, _wireBuf,
+                                                     sizeof _wireBuf);
+      bool wn = false;
+      if (len && _wire.enqueueStream(_wireBuf, len, lift, &wn)) {
+        __atomic_fetch_add(&native_hid_wire12_events, 1, __ATOMIC_RELAXED);
+        if (native_hid_wire12_tmark < 3) native_hid_wire12_tmark = 3;
+        if (wn) wireNotifyLocked();
+      } else {
+        __atomic_fetch_add(&native_hid_wire12_drops, 1, __ATOMIC_RELAXED);
+      }
+    }
+#endif
+  }
+  IOLockUnlock(_lock);
+  if (queued) __atomic_fetch_add(&native_hid_event_frames, 1, __ATOMIC_RELAXED);
+  return kIOReturnSuccess;
+}
+
+IOMemoryDescriptor *HidShimEventService::copyRingMemory() {
+  if (!_ringMem) return nullptr;
+  _ringMem->retain();
+  return _ringMem;
+}
+
+IOReturn HidShimEventService::setNotifyPort(mach_port_t port, UInt32 refCon) {
+  if (!_lock) return kIOReturnNotReady;
+  IOLockLock(_lock);
+  mach_port_t old = _port;
+  _port = port;
+  _refCon = refCon;
+  IOLockUnlock(_lock);
+  if (old != MACH_PORT_NULL) IOUserClient::releaseNotificationPort(old);
+  return kIOReturnSuccess;
+}
+
+#if HIDSHIM_PHASEC_WIRE12
+IOMemoryDescriptor *HidShimEventService::copyWireMemory() {
+  if (!_wireMem) return nullptr;
+  _wireMem->retain();
+  return _wireMem;
+}
+
+IOReturn HidShimEventService::setWirePort(mach_port_t port) {
+  if (!_lock) return kIOReturnNotReady;
+  IOLockLock(_lock);
+  mach_port_t old = _wirePort;
+  _wirePort = port;
+  IOLockUnlock(_lock);
+  if (old != MACH_PORT_NULL) IOUserClient::releaseNotificationPort(old);
+  return kIOReturnSuccess;
+}
+
+IOReturn HidShimEventService::setWireOpen(bool open) {
+  if (!_lock) return kIOReturnNotReady;
+  IOLockLock(_lock);
+  _wireOpen = open;
+  if (open && native_hid_wire12_tmark < 2) native_hid_wire12_tmark = 2;
+  IOLockUnlock(_lock);
+  return kIOReturnSuccess;
+}
+#endif
+
+IOReturn HidShimEventService::newUserClient(task_t owningTask, void *securityID, UInt32 type,
+                                            OSDictionary *properties,
+                                            IOUserClient **handler) {
+  (void)properties;
+  return newUserClient(owningTask, securityID, type, handler);
+}
+
+IOReturn HidShimEventService::newUserClient(task_t owningTask, void *securityID, UInt32 type,
+                                            IOUserClient **handler) {
+  if (!handler) return kIOReturnBadArgument;
+  *handler = nullptr;
+  HidShimUserClient *client = new HidShimUserClient;
+  if (!client) return kIOReturnNoMemory;
+  if (!client->initWithTask(owningTask, securityID, type) || !client->attach(this)) {
+    client->release();
+    return kIOReturnError;
+  }
+  if (!client->start(this)) {
+    client->detach(this);
+    client->release();
+    return kIOReturnError;
+  }
+  *handler = client;
+  return kIOReturnSuccess;
+}
+
+OSDefineMetaClassAndStructors(HidShimUserClient, IOUserClient)
+
+bool HidShimUserClient::initWithTask(task_t owningTask, void *securityID, UInt32 type) {
+  _owner = nullptr;
+#if HIDSHIM_PHASEC_WIRE12
+  _wire = (type == hidwire12::kUserClientType);
+#else
+  _wire = false;
+#endif
+  return IOUserClient::initWithTask(owningTask, securityID, type);
+}
+
+bool HidShimUserClient::start(IOService *provider) {
+  _owner = OSDynamicCast(HidShimEventService, provider);
+  if (!_owner) return false;
+  return IOUserClient::start(provider);
+}
+
+IOReturn HidShimUserClient::clientClose() {
+  if (_owner) {
+#if HIDSHIM_PHASEC_WIRE12
+    if (_wire) {
+      _owner->setWireOpen(false);
+      _owner->setWirePort(MACH_PORT_NULL);
+    } else
+#endif
+      _owner->setNotifyPort(MACH_PORT_NULL, 0);
+  }
+  _owner = nullptr;
+  terminate();
+  return kIOReturnSuccess;
+}
+
+IOReturn HidShimUserClient::registerNotificationPort(mach_port_t port, UInt32 type,
+                                                     io_user_reference_t refCon) {
+  if (type != kHidShimNotifyFrames || !_owner) return kIOReturnBadArgument;
+#if HIDSHIM_PHASEC_WIRE12
+  if (_wire) return _owner->setWirePort(port);
+#endif
+  return _owner->setNotifyPort(port, UInt32(refCon));
+}
+
+#if __LP64__
+IOReturn HidShimUserClient::registerNotificationPort(mach_port_t port, UInt32 type,
+                                                     UInt32 refCon) {
+  return registerNotificationPort(port, type, io_user_reference_t(refCon));
+}
+#endif
+
+IOReturn HidShimUserClient::clientMemoryForType(UInt32 type, IOOptionBits *options,
+                                                IOMemoryDescriptor **memory) {
+  if (type != kHidShimMemoryRing || !_owner || !memory) return kIOReturnBadArgument;
+  IOMemoryDescriptor *md = nullptr;
+#if HIDSHIM_PHASEC_WIRE12
+  if (_wire) md = _owner->copyWireMemory();
+  else
+#endif
+    md = _owner->copyRingMemory();
+  if (!md) return kIOReturnNoMemory;
+  if (options) *options = 0;  // reader advances head/tail: mapping is read/write
+  *memory = md;               // reference handed to IOUserClient
+  return kIOReturnSuccess;
+}
+
+// 16G102 IOHIDEventServiceClass: selector 0 open (1 scalar in: options,
+// 1 scalar out), selector 1 close (1 scalar in). Phase-B clients have no
+// external methods.
+IOReturn HidShimUserClient::externalMethod(uint32_t selector, IOExternalMethodArguments *args,
+                                           IOExternalMethodDispatch *dispatch,
+                                           OSObject *target, void *reference) {
+#if HIDSHIM_PHASEC_WIRE12
+  if (_wire && _owner && args) {
+    if (selector == hidwire12::kSelectorOpen) {
+      if (args->scalarInputCount != 1 || args->scalarOutputCount > 1) return kIOReturnBadArgument;
+      if (args->scalarOutputCount == 1) args->scalarOutput[0] = 0;
+      return _owner->setWireOpen(true);
+    }
+    if (selector == hidwire12::kSelectorClose) {
+      if (args->scalarInputCount != 1) return kIOReturnBadArgument;
+      args->scalarOutputCount = 0;
+      return _owner->setWireOpen(false);
+    }
+    return kIOReturnUnsupported;
+  }
+#endif
+  (void)selector; (void)args; (void)dispatch; (void)target; (void)reference;
+  return kIOReturnUnsupported;
+}

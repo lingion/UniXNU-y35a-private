@@ -128,6 +128,18 @@
       "sha256": "51a61655b607b10bb913da3b7d969a3e933fffeaad1ff0146cdfb0d2cc33e93d"
     }
   ],
+  "xnu_patch_prerequisites": [
+    {
+      "order": 0,
+      "path": "patches/arm-driver-4903/0003-kernel-personalities.patch",
+      "sha256": "5f89b26aa1c39c79306fa0fcb5e26109b963016487e76d494ffcfdca82ade033"
+    },
+    {
+      "order": 1,
+      "path": "patches/arm-driver-4903/0005-qcom-sdcc-personality.patch",
+      "sha256": "9fac5ea8e9d090a73f974643201cb23d66ba646b2958db4726716a6409d1a8db"
+    }
+  ],
   "root_mount": {
     "requires": "GPT/APFS image, root selection, eMMC fallback, matching package/probe",
     "status": "unverified"
@@ -145,11 +157,11 @@
   },
   "source_files": {
     "ci/native-build-manifest.r208.json": "b7c47b52ba45c4b0ef0279230ca6c269219e9fe9c7f54b8e294e5fa426d5534f",
-    "components.toml": "367a2e789ca519a07efae45a86abc5ee42c6c05f6c94a57eec1d0a67c6bcd37b",
+    "components.toml": "c32a29147ef7ded66ffdd6eded257456a8c0d5357b9d4929008925eebb508649",
     "patches/arm-driver-4903/0006-qcom-sdcard-personality.patch": "51a61655b607b10bb913da3b7d969a3e933fffeaad1ff0146cdfb0d2cc33e93d",
     "patches/lk2nd/msm8916-sd-boot.patch": "8fffc29599a7bea709d66b8b68672a7eba214b526fcdb5a68341cb4bf7027bdc",
     "patches/xnu/local-availability.patch": "dd873642eaebf3df84bdff857a13c52764abbf01476bbba61cd6fb3b224a9ab0",
-    "scripts/build-xnu-4903-native.py": "101c7d340fe8626acba3122d056cfa716e793e4485c8606f0f0666a7f76d052b",
+    "scripts/build-xnu-4903-native.py": "e749681c9610d30979fa4f00055bffa48d7ddf25896fc91a36a8ada9c59acbca",
     "scripts/build-xnu-4k-baseline.sh": "86a3cba9e7ef4def7c1efe5c55e8c18a5a8a0c0d49c4178bdefa17eafd1b8f9c",
     "scripts/ci/compile_r208_sdcard.py": "35cf68b37528d3b664951026ef8544e6c47b6b61638f967023e3819fad021455",
     "scripts/ci/patch_xnu_host_tools.py": "a626197ff726a6c5a091be59b5bf775db8168c34e9ae9eccf6e23818c45e078e",
@@ -159,11 +171,11 @@
     "scripts/ci/prepare_native_inputs.py": "0940ee46b9ee703b19f941f83da2771293dc7f3b3529d5d0db94ffe65b1ae4a3",
     "scripts/ci/run_native_build.py": "d72ec624be9b2c7f09b7ac92dfe4c128168ef382b8ec50fc3348ac9af7fc4f59",
     "scripts/ci/verify_r208_native_kernel.py": "05aad6ca09c2c95582e4114957c07dfd5080f045d81a33e944d2559298707980",
-    "scripts/ci/validate_r208_tf_manifest.py": "9cfd639a2ae20b52e6fceb49586744f1adf941bdbc01e563931e17e29cd4ec5b",
+    "scripts/ci/validate_r208_tf_manifest.py": "f595d1771a6e6dcebb84c1ae7a4c4922c6968784ff9d4785f9bc9b748143883c",
     "ci/native-source-provenance.r208.json": "d6ef567c564340b135d9ad8276ccc23a420f6fd70c31d88f7858a23bdaae6327",
     "tests/test_ci_native_build_gate.py": "4f4793823a25cbfaff03e05c9492359be25b30e069da49a95549f7e312a854ec",
     "tests/test_r208_native_kernel_gate.py": "7964c81f75f63ab08df8c581c685194c43a4ec7f3a7cc9cb9498ad55f7a1afa0",
-    "tests/test_native_xnu_build_contract.py": "4dee2f01a4ab4ed92c9ba806d764ce9ee8433c10182033e90ccef56e6c322fcd",
+    "tests/test_native_xnu_build_contract.py": "27843078ba03fef1a575811dc888d518e8482ef30fba14feeae98b8440d6b6dd",
     ".github/workflows/unixnu-native-build.yml": "a6174c83539de72a61e196e678a23cdb78a7b775d8123eea8c55f2864a3c5f28",
     ".github/workflows/r208-tf-validation.yml": "1673aeee510c450751f849c510ccab7349e9927d2122f2c6bcb0148bf9aa0b9f",
     "tests/test_r208_storage_abi_contract.py": "df31fdf78d06b0b73d27922ea8bc8d220b9df25e56b337ff21f0ff840718c7f2",

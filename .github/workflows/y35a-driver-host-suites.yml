@@ -7,6 +7,8 @@ on:
       - '.github/workflows/y35a-driver-host-suites.yml'
       - 'drivers/QcomQupI2c/**'
       - 'drivers/QcomTouch/**'
+      - 'drivers/HidShim4903/**'
+      - 'drivers/QcomDisplay/**'
       - 'drivers/QcomSdcc/**'
       - 'components.toml'
       - 'patches/arm-driver-4903/**'
@@ -16,11 +18,14 @@ on:
       - 'scripts/y35a/test_board_adt.py'
       - 'scripts/build-xnu-4k-baseline.sh'
       - 'tests/test_y35a_touch_integration.py'
+      - 'tests/test_y35a_qcom_display.py'
   push:
     paths:
       - '.github/workflows/y35a-driver-host-suites.yml'
       - 'drivers/QcomQupI2c/**'
       - 'drivers/QcomTouch/**'
+      - 'drivers/HidShim4903/**'
+      - 'drivers/QcomDisplay/**'
       - 'drivers/QcomSdcc/**'
       - 'components.toml'
       - 'patches/arm-driver-4903/**'
@@ -30,6 +35,7 @@ on:
       - 'scripts/y35a/test_board_adt.py'
       - 'scripts/build-xnu-4k-baseline.sh'
       - 'tests/test_y35a_touch_integration.py'
+      - 'tests/test_y35a_qcom_display.py'
 
 permissions:
   contents: read
@@ -51,15 +57,20 @@ jobs:
           for suite in \
             drivers/QcomQupI2c/Test/i2c_host.cpp \
             drivers/QcomTouch/Test/touch_host.cpp \
+            drivers/HidShim4903/Test/hid_phaseb_host.cpp \
+            drivers/HidShim4903/Test/hid_wire12_host.cpp \
+            drivers/QcomDisplay/Test/display_host.cpp \
             drivers/QcomSdcc/Test/sdcc_host.cpp \
             drivers/QcomSdcc/Test/sdcc_store.cpp
           do
             out="$RUNNER_TEMP/$(basename "$suite" .cpp)"
-            clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
               -I drivers/QcomQupI2c/Test "$suite" -o "$out"
             "$out"
           done
       - name: Touch integration contract
         run: python -m unittest -v tests/test_y35a_touch_integration.py
+      - name: Display contract
+        run: python -m unittest -v tests/test_y35a_qcom_display.py
       - name: Board ADT contract
         run: (cd scripts/y35a && python3 -m unittest -v test_board_adt)

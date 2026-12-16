@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// Phase-C 16G102 (iOS 12.4.1, IOHIDFamily-1090.270.6) wire format bridge.
+// See drafts/docs/IOHID-PHASEC-BRIDGE.md for the disassembly evidence.
+//
+// Pure C++11 header shared by the kernel (HidShimEventService) and the host
+// suite (Test/hid_wire12_host.cpp). Two pieces:
+//   serializeFrame()     hidphaseb::DigitizerFrame -> IOHIDEvent byte stream
+//                        exactly as IOHIDEventCreateWithBytes() parses it.
+//   DataQueueProducer    IODataQueueMemory producer (xnu IOSharedDataQueue
+//                        enqueue semantics) that IOHIDLib's
+//                        IOHIDEventServiceClass drains with IODataQueuePeek /
+//                        IODataQueueDequeue.
+//   DataQueueConsumer    byte-exact model of the 16G102 IOKit.framework
+//                        IODataQueuePeek/Dequeue, used by the host suite.
+// All multi-byte fields are little-endian (arm64 host order); the encoders
+// write bytes explicitly so the layout does not depend on struct packing.
+#ifndef UNIXNU_HIDSHIM4903_HIDEVENTWIRE12_H
+#define UNIXNU_HIDSHIM4903_HIDEVENTWIRE12_H
+
+#include <stdint.h>
+#include <string.h>
+
+#include "HidEventCore.h"
+
+namespace hidwire12 {
+
+// ---- IOHIDEventServiceClass (IOHIDLib.plugin) user client contract ----
+static constexpr uint32_t kUserClientType = 0x48494444u;  // 'HIDD' IOServiceOpen type
+static constexpr uint32_t kSelectorOpen = 0;              // 1 scalar in (options), 1 out
+static constexpr uint32_t kSelectorClose = 1;             // 1 scalar in (options)
+static constexpr uint32_t kMemoryType = 0;                // IOConnectMapMemory type
+static constexpr uint32_t kNotifyType = 0;                // IOConnectSetNotificationPort type
+static constexpr uint32_t kTmarkSlot = 0xEA;              // Phase-C TMARK slot (0xEA..0xEF free)
+
+// ---- IODataQueueMemory ----
+static constexpr uint32_t kQueueHeaderBytes = 12;  // u32 queueSize, u32 head, u32 tail
+static constexpr uint32_t kEntryHeaderBytes = 4;   // u32 size, then payload
+static constexpr uint32_t kQueueOffSize = 0x0;
+static constexpr uint32_t kQueueOffHead = 0x4;
+static constexpr uint32_t kQueueOffTail = 0x8;
+
+// ---- IOHIDEvent serialized stream ----
+static constexpr uint32_t kStreamHeaderBytes = 0x1c;
+static constexpr uint32_t kStreamOffTimestamp = 0x00;  // u64
+static constexpr uint32_t kStreamOffSender = 0x08;     // u64
+static constexpr uint32_t kStreamOffOptions = 0x10;    // u32 (root record options)
+static constexpr uint32_t kStreamOffAttrLen = 0x14;    // u32
+static constexpr uint32_t kStreamOffCount = 0x18;      // u32 number of records
+
+static constexpr uint32_t kRecordHeaderBytes = 0x10;
+static constexpr uint32_t kRecOffSize = 0x00;
+static constexpr uint32_t kRecOffType = 0x04;
+static constexpr uint32_t kRecOffOptions = 0x08;
+static constexpr uint32_t kRecOffDepth = 0x0c;  // u8, tree depth (parent < child)
+
+static constexpr uint32_t kEventTypeDigitizer = 0x0b;
+static constexpr uint32_t kDigitizerRecordBytes = 0x68;
+static constexpr uint32_t kDigOffX = 0x10;          // Q16.16
+static constexpr uint32_t kDigOffY = 0x14;          // Q16.16
+static constexpr uint32_t kDigOffZ = 0x18;          // Q16.16
+static constexpr uint32_t kDigOffIndex = 0x1c;
+static constexpr uint32_t kDigOffTransducer = 0x20;
+static constexpr uint32_t kDigOffIdentity = 0x24;
+static constexpr uint32_t kDigOffEventMask = 0x28;
+static constexpr uint32_t kDigOffChildMask = 0x2c;
+static constexpr uint32_t kDigOffButtonMask = 0x30;
+static constexpr uint32_t kDigOffTipPressure = 0x34;  // Q16.16
+static constexpr uint32_t kDigOffTwist = 0x38;        // Q16.16
+static constexpr uint32_t kDigOffBarrel = 0x3c;       // Q16.16
+static constexpr uint32_t kDigOffOrientType = 0x40;
+static constexpr uint32_t kDigOffQuality = 0x44;       // Q16.16
+static constexpr uint32_t kDigOffDensity = 0x48;       // Q16.16
+static constexpr uint32_t kDigOffIrregularity = 0x4c;  // Q16.16
+static constexpr uint32_t kDigOffMajorRadius = 0x50;   // Q16.16
+static constexpr uint32_t kDigOffMinorRadius = 0x54;   // Q16.16
+static constexpr uint32_t kDigOffAccuracy = 0x58;      // Q16.16
+
+// Record option bits (IOHIDEventCreateDigitizerEvent csinc/orr sequence).
+static constexpr uint32_t kOptAbsolute = 0x00000001u;
+static constexpr uint32_t kOptRange = 0x00010000u;
+static constexpr uint32_t kOptTouch = 0x00020000u;
+static constexpr uint32_t kOrientationQuality = 2;
+
+static constexpr uint32_t kMaxRecords = 1 + hidphaseb::kMaxContacts;
+static constexpr uint32_t kMaxStreamBytes =
+    kStreamHeaderBytes + kMaxRecords * kDigitizerRecordBytes;  // 1172
+
+inline void put32(uint8_t *p, uint32_t v) {
+  p[0] = uint8_t(v);
+  p[1] = uint8_t(v >> 8);
+  p[2] = uint8_t(v >> 16);
+  p[3] = uint8_t(v >> 24);
+}
+inline void put64(uint8_t *p, uint64_t v) {
+  put32(p, uint32_t(v));
+  put32(p + 4, uint32_t(v >> 32));
+}
+inline uint32_t get32(const uint8_t *p) {
+  return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
+}
+inline uint64_t get64(const uint8_t *p) { return uint64_t(get32(p)) | uint64_t(get32(p + 4)) << 32; }
+
+inline uint32_t recordOptions(uint32_t range, uint32_t touch, bool displayIntegrated) {
+  uint32_t o = kOptAbsolute;
+  if (range) o |= kOptRange;
+  if (touch) o |= kOptTouch;
+  // No display-integrated record bit exists in 16G102 IOHIDEventCreateDigitizer*;
+  // display integration is carried only by the DisplayIntegrated registry property.
+  (void)displayIntegrated;
+  return o;
+}
+
+struct DigitizerFields {
+  uint8_t depth;
+  uint32_t transducer, index, identity, eventMask, x, y, tip, range, touch;
+  bool finger;
+};
+
+inline void writeDigitizerRecord(uint8_t *r, const DigitizerFields &d, bool displayIntegrated) {
+  memset(r, 0, kDigitizerRecordBytes);
+  put32(r + kRecOffSize, kDigitizerRecordBytes);
+  put32(r + kRecOffType, kEventTypeDigitizer);
+  put32(r + kRecOffOptions, recordOptions(d.range, d.touch, displayIntegrated));
+  r[kRecOffDepth] = d.depth;
+  put32(r + kDigOffX, d.x);
+  put32(r + kDigOffY, d.y);
+  put32(r + kDigOffIndex, d.index);
+  put32(r + kDigOffTransducer, d.transducer);
+  put32(r + kDigOffIdentity, d.identity);
+  put32(r + kDigOffEventMask, d.eventMask);
+  put32(r + kDigOffTipPressure, d.tip > 0xff ? hidphaseb::kFixedOne
+                                             : uint32_t(uint64_t(d.tip) * hidphaseb::kFixedOne / 0xff));
+  if (d.finger) put32(r + kDigOffOrientType, kOrientationQuality);
+}
+
+// Returns the stream length, or 0 when the frame is empty/invalid or cap is
+// too small. Record 0 = transducer-hand parent (depth 0), then one finger
+// child per contact (depth 1) in controller order.
+inline uint32_t serializeFrame(const hidphaseb::DigitizerFrame &f, uint64_t senderID,
+                               bool displayIntegrated, uint8_t *out, uint32_t cap) {
+  if (!out || f.count == 0 || f.count > hidphaseb::kMaxContacts) return 0;
+  const uint32_t n = 1 + f.count;
+  const uint32_t len = kStreamHeaderBytes + n * kDigitizerRecordBytes;
+  if (cap < len) return 0;
+  uint32_t anyRange = 0, anyTouch = 0, childMask = 0;
+  for (uint32_t i = 0; i < f.count; ++i) {
+    anyRange |= f.child[i].range;
+    anyTouch |= f.child[i].touch;
+    childMask |= f.child[i].eventMask;
+  }
+  DigitizerFields p;
+  p.depth = 0;
+  p.transducer = f.transducer;
+  p.index = 0;
+  p.identity = 0;
+  p.eventMask = f.eventMask;
+  p.x = f.child[0].x;
+  p.y = f.child[0].y;
+  p.tip = 0;
+  p.range = anyRange ? 1 : 0;
+  p.touch = anyTouch ? 1 : 0;
+  p.finger = false;
+  const uint64_t ts = uint64_t(f.timestampLo) | uint64_t(f.timestampHi) << 32;
+  put64(out + kStreamOffTimestamp, ts);
+  put64(out + kStreamOffSender, senderID);
+  put32(out + kStreamOffOptions, recordOptions(p.range, p.touch, displayIntegrated));
+  put32(out + kStreamOffAttrLen, 0);
+  put32(out + kStreamOffCount, n);
+  uint8_t *r = out + kStreamHeaderBytes;
+  writeDigitizerRecord(r, p, displayIntegrated);
+  put32(r + kDigOffChildMask, childMask);
+  for (uint32_t i = 0; i < f.count; ++i) {
+    const hidphaseb::ChildEvent &c = f.child[i];
+    DigitizerFields d;
+    d.depth = 1;
+    d.transducer = hidphaseb::kTransducerFinger;
+    d.index = c.index;
+    d.identity = c.identity;
+    d.eventMask = c.eventMask;
+    d.x = c.x;
+    d.y = c.y;
+    d.tip = c.tipPressure;
+    d.range = c.range;
+    d.touch = c.touch;
+    d.finger = true;
+    writeDigitizerRecord(r + (1 + i) * kDigitizerRecordBytes, d, displayIntegrated);
+  }
+  return len;
+}
+
+// ---- IODataQueueMemory producer (kernel side) ----
+class DataQueueProducer {
+ public:
+  DataQueueProducer() : mem_(nullptr), queueSize_(0), dropped_(0), liftDrops_(0) {}
+
+  static uint32_t bytesFor(uint32_t queueSize) { return kQueueHeaderBytes + queueSize; }
+
+  bool attach(void *mem, uint32_t bytes, uint32_t queueSize) {
+    mem_ = nullptr;
+    if (!mem || queueSize < kEntryHeaderBytes + kStreamHeaderBytes ||
+        bytes < bytesFor(queueSize) || (queueSize & 3u))
+      return false;
+    memset(mem, 0, bytesFor(queueSize));
+    mem_ = static_cast<uint8_t *>(mem);
+    queueSize_ = queueSize;
+    put32(mem_ + kQueueOffSize, queueSize);
+    return true;
+  }
+
+  // xnu-4903 IOSharedDataQueue::enqueue semantics. *notify set when the
+  // reader must get a data-available message (queue was empty).
+  bool enqueueStream(const uint8_t *data, uint32_t dataSize, bool isLift, bool *notify) {
+    if (notify) *notify = false;
+    if (!mem_ || !data) return false;
+    uint32_t *headp = reinterpret_cast<uint32_t *>(mem_ + kQueueOffHead);
+    uint32_t *tailp = reinterpret_cast<uint32_t *>(mem_ + kQueueOffTail);
+    const uint32_t head = __atomic_load_n(headp, __ATOMIC_ACQUIRE);
+    const uint32_t tail = __atomic_load_n(tailp, __ATOMIC_RELAXED);
+    if (dataSize > UINT32_MAX - kEntryHeaderBytes) return fail(isLift);
+    const uint32_t entrySize = dataSize + kEntryHeaderBytes;
+    uint8_t *q = mem_ + kQueueHeaderBytes;
+    uint32_t newTail;
+    if (tail >= head) {
+      if (entrySize <= UINT32_MAX - tail && tail + entrySize <= queueSize_) {
+        writeEntry(q + tail, data, dataSize);
+        newTail = tail + entrySize;
+      } else if (head > entrySize) {
+        writeEntry(q, data, dataSize);
+        // Wrap marker: the reader finds the size word at the old tail and
+        // sees it does not fit, then reads the entry from offset 0.
+        if (queueSize_ - tail >= kEntryHeaderBytes) put32(q + tail, dataSize);
+        newTail = entrySize;
+      } else {
+        return fail(isLift);
+      }
+    } else {
+      if (tail + entrySize < head) {
+        writeEntry(q + tail, data, dataSize);
+        newTail = tail + entrySize;
+      } else {
+        return fail(isLift);
+      }
+    }
+    __atomic_store_n(tailp, newTail, __ATOMIC_RELEASE);
+    if (notify) {
+      // Same test as IOSharedDataQueue: empty before, or reader caught up.
+      const uint32_t h2 = __atomic_load_n(headp, __ATOMIC_ACQUIRE);
+      *notify = (head == tail) || (h2 == tail);
+    }
+    return true;
+  }
+
+  bool attached() const { return mem_ != nullptr; }
+  uint32_t queueSize() const { return queueSize_; }
+  uint32_t dropped() const { return dropped_; }
+  uint32_t liftDrops() const { return liftDrops_; }
+
+ private:
+  static void writeEntry(uint8_t *e, const uint8_t *data, uint32_t n) {
+    memcpy(e + kEntryHeaderBytes, data, n);
+    put32(e, n);
+  }
+  bool fail(bool isLift) {
+    ++dropped_;
+    if (isLift) ++liftDrops_;
+    return false;
+  }
+  uint8_t *mem_;
+  uint32_t queueSize_;
+  uint32_t dropped_;
+  uint32_t liftDrops_;
+};
+
+// ---- byte-exact model of 16G102 IOKit IODataQueuePeek/Dequeue ----
+class DataQueueConsumer {
+ public:
+  explicit DataQueueConsumer(uint8_t *mem) : mem_(mem) {}
+
+  // Returns payload pointer (entry + 4) and its size, or nullptr if empty.
+  const uint8_t *peek(uint32_t *size) const {
+    const uint32_t qs = get32(mem_ + kQueueOffSize);
+    const uint32_t head = __atomic_load_n(headp(), __ATOMIC_RELAXED);
+    const uint32_t tail = __atomic_load_n(tailp(), __ATOMIC_ACQUIRE);
+    if (head == tail) return nullptr;
+    const uint8_t *q = mem_ + kQueueHeaderBytes;
+    const uint8_t *e = q + head;
+    if (head + kEntryHeaderBytes > qs || get32(e) + head + kEntryHeaderBytes > qs) e = q;
+    if (size) *size = get32(e);
+    return e + kEntryHeaderBytes;
+  }
+
+  bool dequeueStream() {
+    const uint32_t qs = get32(mem_ + kQueueOffSize);
+    const uint32_t head = __atomic_load_n(headp(), __ATOMIC_RELAXED);
+    const uint32_t tail = __atomic_load_n(tailp(), __ATOMIC_ACQUIRE);
+    if (head == tail) return false;
+    const uint8_t *q = mem_ + kQueueHeaderBytes;
+    uint32_t newHead;
+    if (head + kEntryHeaderBytes > qs || get32(q + head) + head + kEntryHeaderBytes > qs)
+      newHead = get32(q) + kEntryHeaderBytes;
+    else
+      newHead = head + get32(q + head) + kEntryHeaderBytes;
+    __atomic_store_n(headp(), newHead, __ATOMIC_RELEASE);
+    return true;
+  }
+
+ private:
+  uint32_t *headp() const { return reinterpret_cast<uint32_t *>(mem_ + kQueueOffHead); }
+  uint32_t *tailp() const { return reinterpret_cast<uint32_t *>(mem_ + kQueueOffTail); }
+  uint8_t *mem_;
+};
+
+}  // namespace hidwire12
+
+#endif  // UNIXNU_HIDSHIM4903_HIDEVENTWIRE12_H
