@@ -108,17 +108,19 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
   if (OSNumber *addr = OSDynamicCast(
           OSNumber, provider->getProperty(NativeQupI2c::kRmiAddressKey)))
     cfg.slave_addr = static_cast<uint32_t>(addr->unsigned32BitValue());
-  if (OSData *dims = OSDynamicCast(
-          OSData, provider->getProperty(NativeQupI2c::kTsDimensionKey));
-      dims && dims->getLength() == 8) {
-    const uint8_t *b = static_cast<const uint8_t *>(dims->getBytesNoCopy());
+  // C++11 floor: no C++17 if-init statement.
+  OSData *tsDims = OSDynamicCast(
+      OSData, provider->getProperty(NativeQupI2c::kTsDimensionKey));
+  if (tsDims && tsDims->getLength() == 8) {
+    const uint8_t *b = static_cast<const uint8_t *>(tsDims->getBytesNoCopy());
     leU32(b, cfg.ts.w);
     leU32(b + 4, cfg.ts.h);
   }
-  if (OSData *dims = OSDynamicCast(
-          OSData, provider->getProperty(NativeQupI2c::kLcdDimensionKey));
-      dims && dims->getLength() == 8) {
-    const uint8_t *b = static_cast<const uint8_t *>(dims->getBytesNoCopy());
+  // C++11 floor: no C++17 if-init statement.
+  OSData *lcdDims = OSDynamicCast(
+      OSData, provider->getProperty(NativeQupI2c::kLcdDimensionKey));
+  if (lcdDims && lcdDims->getLength() == 8) {
+    const uint8_t *b = static_cast<const uint8_t *>(lcdDims->getBytesNoCopy());
     leU32(b, cfg.lcd.w);
     leU32(b + 4, cfg.lcd.h);
   }

@@ -14,7 +14,7 @@ RAM_RANGES=((0x80000000,0x83000000),(0x84400000,0x86000000),(0x8c300000,0x9ff000
 # XNU treats a zero SoC base as a missing bus and skips clock discovery.
 # Describe the real UART/GIC window with relative child addresses instead.
 SOC_BASE=0x07800000
-def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,memory_map=None):
+def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,memory_map=None,display=None):
     if len(random_seed)!=64:raise ValueError('XNU random-seed must contain 64 supplied entropy bytes')
     if (physical_base%4096 or memory_size<0x10000000 or memory_size%0x200000 or
         not any(start<=physical_base and physical_base+memory_size<=end for start,end in RAM_RANGES)):
@@ -52,6 +52,11 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
         *([node('pshold',[('compatible',b'qcom,pshold\0'),
             ('reg',struct.pack('<QQ',0x004ab000,4)),
             ('unixnu,warm-reset-prepared',struct.pack('<I',1))])] if warm_reset_prepared else []),
+        *([node('display',[('compatible',b'unixnu,retained-simplefb\0'),
+            ('reg',struct.pack('<QQ',display['base'],display['stride']*display['height'])),
+            ('width',struct.pack('<I',display['width'])),('height',struct.pack('<I',display['height'])),
+            ('stride',struct.pack('<I',display['stride'])),('format',b'r8g8b8\0'),
+            ('unixnu,source',b'lk2nd-continuous-splash\0')])] if display else []),
         node('product',[('product-name',b'vivo Y35A experimental\0'),('model',b'vivo,pd1502a\0')]),
         node('arm-io',[
             ('device_type',b'qcom-msm8916\0'),('#address-cells',struct.pack('<I',2)),

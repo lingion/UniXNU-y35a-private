@@ -122,7 +122,6 @@ int main() {
     assert(card.resume(2, ext));
     io.datBusy = true; io.busyForever = true;  // line never released
     io.busy = false; io.prgWaits = 0;
-    uint8_t one[512] = {};
     // CMD6: waitStatus passes (command done), then waitDatRelease must time out.
     card.writesEnabled = true;
     unsigned before = io.delays;

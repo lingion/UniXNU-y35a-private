@@ -121,12 +121,12 @@ bool NativeQupI2c::publishRmiFacts(IORegistryEntry *rmi) {
 }
 
 IOService *NativeQupI2c::probe(IOService *provider, SInt32 *score) {
-  // The ADT writes compatible = "qcom,i2c-msm-v2\0" (17 bytes) for the
+  // The ADT writes compatible = "qcom,i2c-msm-v2\0" (16 bytes) for the
   // qup_i2c5 nub; the length + memcmp idiom is NativeSdcc::probe's (15 for
   // "qcom,sdhci-msm").
   OSData *compatible = OSDynamicCast(OSData, provider->getProperty("compatible"));
-  if (!compatible || compatible->getLength() != 17 ||
-      memcmp(compatible->getBytesNoCopy(), "qcom,i2c-msm-v2", 17))
+  if (!compatible || compatible->getLength() != 16 ||
+      memcmp(compatible->getBytesNoCopy(), "qcom,i2c-msm-v2", 16))
     return nullptr;
   native_qup_i2c_attached = 1;
   return IOService::probe(provider, score);

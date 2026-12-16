@@ -33,6 +33,11 @@ class SdRootFallbackContractTest(unittest.TestCase):
     def test_unknown_state_is_unverified(self):
         self.assertEqual(MODULE.select_root("unknown", "ready"), "unverified")
 
+    def test_failed_tf_with_unknown_emmc_is_unverified(self):
+        for state in ("card_absent", "init_failed", "first_read_failed"):
+            with self.subTest(state=state):
+                self.assertEqual(MODULE.select_root(state, "unknown"), "unverified")
+
     def test_contract_requires_ordered_fallback_scenarios(self):
         contract = json.loads((ROOT / "ci/manifests/r208-root-fallback-contract.json").read_text())
         self.assertEqual(MODULE.validate_contract(contract), [])
@@ -54,6 +59,47 @@ class SdRootFallbackContractTest(unittest.TestCase):
         contract["priority"] = ["emmc", "tf"]
         failures = MODULE.validate_contract(contract)
         self.assertTrue(any("priority" in failure for failure in failures))
+
+    def test_contract_rejects_invalid_failure_policy_and_implementation(self):
+        contract = json.loads((ROOT / "ci/manifests/r208-root-fallback-contract.json").read_text())
+        invalid_fields = {
+            "schema_version": 2,
+            "roots": {"tf": {}},
+            "implementation.coordinator_symbol": "wrong_coordinator",
+            "implementation.status": "boot-ready",
+            "device_run_allowed": True,
+        }
+        for name, value in invalid_fields.items():
+            with self.subTest(field=name):
+                candidate = json.loads(json.dumps(contract))
+                if "." in name:
+                    section, field = name.split(".")
+                    candidate[section][field] = value
+                else:
+                    candidate[name] = value
+                failures = MODULE.validate_contract(candidate)
+                self.assertNotEqual(failures, [])
+
+        policy_cases = {
+            "tf_card_absent": "fail-closed",
+            "tf_init_failed": "fail-closed",
+            "tf_first_read_failed": "fail-closed",
+            "emmc_failed": "fallback-to-emmc-if-ready",
+            "both_failed": "unverified",
+            "unknown": "fail-closed",
+        }
+        for key, value in policy_cases.items():
+            with self.subTest(failure_policy=key):
+                candidate = json.loads(json.dumps(contract))
+                candidate["failure_policy"][key] = value
+                failures = MODULE.validate_contract(candidate)
+                self.assertTrue(any("failure_policy" in failure for failure in failures))
+
+    def test_contract_rejects_missing_superseded_fallback_patches(self):
+        contract = json.loads((ROOT / "ci/manifests/r208-root-fallback-contract.json").read_text())
+        del contract["implementation"]["superseded_patches"]
+        failures = MODULE.validate_contract(contract)
+        self.assertTrue(any("superseded_patches" in failure for failure in failures))
 
 
 if __name__ == "__main__":

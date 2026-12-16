@@ -11,6 +11,14 @@ from pathlib import Path
 TF_FAILURES = {"card_absent", "init_failed", "first_read_failed"}
 ALLOWED_TF = TF_FAILURES | {"ready", "unknown"}
 ALLOWED_EMMC = {"ready", "failed", "unavailable", "unknown"}
+SUPERSEDED_PATCHES = {
+    ("patches/xnu/native-y35a-tf-emmc-root-fallback.patch",
+     "f886e829b94999e79af06964ee274992d975382827191912d2ab8c8a8bd291eb",
+     "negative-control-only"),
+    ("patches/xnu/native-y35a-tf-emmc-root-fallback-v2.patch",
+     "1863a52b087dfc25e2fbf132c36f2ceae03777f82efbf1843b178cfc193c8670",
+     "fallback-v2-manifest-only"),
+}
 
 
 def select_root(tf_state: str, emmc_state: str) -> str:
@@ -53,6 +61,12 @@ def validate_contract(contract: dict) -> list[str]:
         failures.append("candidate patch must be fallback-v3")
     if candidate.get("sha256") != "01c105678d3c959a868bafb774cbded77bde3e5b01b31fd4f34db845e7a5cf25":
         failures.append("candidate patch SHA must match fallback-v3")
+    superseded = {
+        (item.get("path"), item.get("sha256"), item.get("role"))
+        for item in implementation.get("superseded_patches", [])
+    }
+    if superseded != SUPERSEDED_PATCHES:
+        failures.append("superseded_patches must pin fallback v1 and v2 with their roles")
     if implementation.get("status") not in {"unverified", "implemented"}:
         failures.append("implementation.status must be unverified or implemented")
     if contract.get("device_run_allowed") is not False:

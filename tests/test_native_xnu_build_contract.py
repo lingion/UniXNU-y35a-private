@@ -1072,5 +1072,108 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             self.assertEqual((staged / "osfmk/arm64/start.s").read_text(), "new\n")
 
 
+    def _input_step(self, **extra):
+        return MODULE.make_step_command(
+            'build', run_root=Path('/tmp/run'), source=Path('/tmp/src'),
+            fakeroot=Path('/tmp/fakeroot'), overlay=Path('/tmp/overlay'),
+            make=Path('/usr/bin/make'), host_sdkroot=Path('/tmp/sdk'),
+            toolchain=Path('/tmp/toolchain'), memory_bytes=1024,
+            physical_cpu_count=1, logical_cpu_count=1, jobs=1,
+            host_os_version='fixture', **extra)
+
+    def test_storage_only_command_is_unchanged_by_input_bundle_support(self):
+        storage = [Path('/tmp/libQcomSdcc.a')]
+        legacy = self._input_step(driver_archives=storage)
+        explicit = self._input_step(driver_archives=storage, input_driver_archives=[])
+        self.assertEqual(legacy, explicit)
+        flags = next(v for v in legacy if v.startswith('OTHER_CFLAGS='))
+        self.assertNotIn('-DXNU_NATIVE_TOUCH=1', flags)
+
+    def test_input_bundle_is_force_loaded_after_storage_archive(self):
+        command = self._input_step(driver_archives=[Path('/tmp/libQcomSdcc.a')],
+                                   input_driver_archives=[Path('/tmp/libQcomInput.a')])
+        libs = next(v for v in command if v.startswith('LD_KERNEL_LIBS='))
+        self.assertIn('-Wl,-force_load,/tmp/libQcomInput.a', libs)
+        self.assertLess(libs.index('libcc_kext.a'), libs.index('libQcomSdcc.a'))
+        self.assertLess(libs.index('libQcomSdcc.a'), libs.index('libQcomInput.a'))
+        flags = next(v for v in command if v.startswith('OTHER_CFLAGS='))
+        self.assertIn('-DXNU_NATIVE_SDCC=1', flags)
+        self.assertIn('-DXNU_NATIVE_TOUCH=1', flags)
+
+    def test_input_bundle_alone_does_not_enable_storage_defines(self):
+        command = self._input_step(input_driver_archives=[Path('/tmp/libQcomInput.a')])
+        flags = next(v for v in command if v.startswith('OTHER_CFLAGS='))
+        self.assertIn('-DXNU_NATIVE_TOUCH=1', flags)
+        self.assertNotIn('-DXNU_NATIVE_SDCC=1', flags)
+
+    def test_input_bundle_role_is_not_a_storage_role(self):
+        self.assertNotIn(MODULE.INPUT_DRIVER_ROLE, MODULE.DRIVER_REQUIRED_SYMBOLS_BY_ROLE)
+        self.assertNotEqual(MODULE.INPUT_DRIVER_ROLE, MODULE.DRIVER_INTEGRATION_ROLE)
+
+    def _input_manifest(self, root, archive, **override):
+        data = {
+            'integration': {'role': 'touch-input', 'force_load': True},
+            'components': ['QcomQupI2c', 'QcomTouch', 'HidShim4903'],
+            'required_symbols': sorted(MODULE.INPUT_DRIVER_REQUIRED_SYMBOLS),
+            'xnu_commit': MODULE.XNU_COMMIT,
+            'archive': {'name': archive.name, 'size': archive.stat().st_size,
+                        'sha256': MODULE.sha256_file(archive)},
+        }
+        data.update(override)
+        manifest = root / 'input-manifest.json'
+        manifest.write_text(json.dumps(data))
+        return manifest
+
+    def test_input_manifest_binds_archive_bytes_role_and_components(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / 'libQcomInput.a'
+            archive.write_bytes(b'input-archive')
+            manifest = self._input_manifest(root, archive)
+            data = MODULE.load_input_driver_integration([archive], manifest)
+            self.assertEqual(data['integration']['role'], 'touch-input')
+            archive.write_bytes(b'input-archivX')
+            with self.assertRaisesRegex(SystemExit, 'do not match'):
+                MODULE.validate_input_driver_manifest(manifest, [archive])
+
+    def test_input_manifest_rejects_storage_role_and_wrong_components(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / 'libQcomInput.a'
+            archive.write_bytes(b'input-archive')
+            bad_role = self._input_manifest(
+                root, archive, integration={'role': 'userdata-window', 'force_load': True})
+            with self.assertRaisesRegex(SystemExit, 'role must be'):
+                MODULE.validate_input_driver_manifest(bad_role, [archive])
+            bad_components = self._input_manifest(root, archive, components=['QcomTouch'])
+            with self.assertRaisesRegex(SystemExit, 'components'):
+                MODULE.validate_input_driver_manifest(bad_components, [archive])
+            bad_commit = self._input_manifest(root, archive, xnu_commit='0' * 40)
+            with self.assertRaisesRegex(SystemExit, 'XNU commit'):
+                MODULE.validate_input_driver_manifest(bad_commit, [archive])
+            manifest = self._input_manifest(root, archive)
+            with self.assertRaisesRegex(SystemExit, 'one unified archive'):
+                MODULE.validate_input_driver_manifest(manifest, [archive, archive])
+
+    def test_input_archive_and_manifest_must_be_paired(self):
+        with self.assertRaisesRegex(SystemExit, 'requires --input-driver-manifest'):
+            MODULE.load_input_driver_integration([Path('/tmp/libQcomInput.a')], None)
+        with self.assertRaisesRegex(SystemExit, 'requires --input-driver-archive'):
+            MODULE.load_input_driver_integration([], Path('/tmp/input-manifest.json'))
+        self.assertIsNone(MODULE.load_input_driver_integration([], None))
+
+    def test_input_kernel_audit_fails_closed_on_missing_symbols(self):
+        manifest = {'archive': {'sha256': 'c' * 64}}
+        present = '\n'.join(sorted(MODULE.INPUT_DRIVER_REQUIRED_SYMBOLS))
+        ok = subprocess.CompletedProcess([], 0, stdout=present, stderr='')
+        with mock.patch.object(MODULE.subprocess, 'run', return_value=ok):
+            report = MODULE.audit_input_driver_kernel(Path('/tmp/kernel'), manifest)
+        self.assertEqual(report['status'], 'passed')
+        partial = subprocess.CompletedProcess([], 0, stdout='_native_qup_i2c_started', stderr='')
+        with mock.patch.object(MODULE.subprocess, 'run', return_value=partial):
+            with self.assertRaisesRegex(SystemExit, '_native_hid_shim_started'):
+                MODULE.audit_input_driver_kernel(Path('/tmp/kernel'), manifest)
+
+
 if __name__ == "__main__":
     unittest.main()

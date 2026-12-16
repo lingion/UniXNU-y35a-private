@@ -312,7 +312,7 @@ outputs = ["build/qcom-sdcc/libQcomSdcc.a"]
 legacy_name = "NativeSdcc"
 integration_role = "userdata-window"
 force_load = true
-build_4903 = ["scripts/build_arm_driver_4903.py", "--component", "QcomSdcc"]
+build_4903 = ["scripts/y35a/build_arm_driver_4903.py", "--component", "QcomSdcc"]
 consumer_4903 = "scripts/build-xnu-4903-native.py"
 integration_outputs_4903 = ["libQcomSdcc.a", "manifest.json"]
 
@@ -336,7 +336,7 @@ outputs = ["build/qcom-sdcard/libQcomSdcard.a"]
 legacy_name = "NativeSdcard"
 integration_role = "tf-storage"
 force_load = true
-build_4903 = ["scripts/build_arm_driver_4903.py", "--component", "QcomSdcard"]
+build_4903 = ["scripts/y35a/build_arm_driver_4903.py", "--component", "QcomSdcard"]
 consumer_4903 = "scripts/build-xnu-4903-native.py"
 integration_outputs_4903 = ["libQcomSdcard.a", "manifest.json"]
 
@@ -578,6 +578,11 @@ build_stage = "kernel"
 build = ["build-arm-driver.py", "QcomQupI2c"]
 outputs = ["build/qcom-qup-i2c/libQcomQupI2c.a"]
 legacy_name = "NativeQupI2c"
+integration_role = "touch-bus"
+force_load = true
+build_4903 = ["scripts/y35a/build_arm_driver_4903.py", "--component", "QcomQupI2c"]
+integration_outputs_4903 = ["libQcomQupI2c.a", "manifest.json"]
+link_blocker_4903 = "build-xnu-4903-native.py accepts one driver archive per manifest and it is used by the storage bundle; no touch link channel exists yet"
 
 [[component]]
 id = "QcomTouch"
@@ -598,3 +603,8 @@ build_stage = "kernel"
 build = ["build-arm-driver.py", "QcomTouch"]
 outputs = ["build/qcom-touch/libQcomTouch.a"]
 legacy_name = "NativeHidDigitizer"
+integration_role = "hid-digitizer"
+force_load = false
+build_4903 = ["scripts/y35a/build_arm_driver_4903.py", "--component", "QcomTouch"]
+integration_outputs_4903 = ["libQcomTouch.a", "manifest.json"]
+link_blocker_4903 = "IOHIDFamily is not part of the standalone 4903 kernel link"

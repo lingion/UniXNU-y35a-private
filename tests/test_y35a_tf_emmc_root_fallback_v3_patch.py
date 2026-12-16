@@ -87,6 +87,44 @@ class TfEmmcRootFallbackV3PatchTest(unittest.TestCase):
         production = (ROOT / "ci/native-build-manifest.r208.json").read_text()
         self.assertNotIn("native-y35a-tf-emmc-root-fallback-v3.patch", production)
 
+    def test_mountroot_retry_is_guarded_to_one_attempt(self):
+        guard = "if (!storageFallbackAttempted && IOY35ARequestEmmcRootFallback()) {"
+        self.assertEqual(self.patch_text.count(guard), 1)
+        start = self.patch_text.index(guard)
+        self.assertLess(self.patch_text.index("storageFallbackAttempted = FALSE"), start)
+        taken = self.patch_text.index("storageFallbackAttempted = TRUE", start)
+        self.assertLess(taken, self.patch_text.index("setconf();", start))
+
+    def test_helper_rejects_a_second_attempt_before_reading_the_uuid(self):
+        start = self.patch_text.index("+IOY35ARequestEmmcRootFallback(void)")
+        positions = [self.patch_text.index(fragment, start) for fragment in (
+            "if (!native_y35a_tf_root_selected)",
+            "if (native_y35a_emmc_fallback_active)",
+            'PE_parse_boot_argn("emmc-boot-uuid"',
+            "native_y35a_emmc_fallback_active = TRUE",
+        )]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_fallback_publishes_the_uuid_before_swapping_the_matcher(self):
+        start = self.patch_text.index(
+            "if (native_y35a_emmc_fallback_active && !matching) {")
+        positions = [self.patch_text.index(fragment, start) for fragment in (
+            'publishResource("boot-uuid", fallbackUUID)',
+            "fallbackUUID->release()",
+            "matching = IOUUIDMatching()",
+            'mediaProperty = "boot-uuid-media"',
+        )]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_ci_manifests_use_v3_except_the_frozen_fallback_v2_manifest(self):
+        prefix = "patches/xnu/native-y35a-tf-emmc-root-fallback"
+        for path in sorted((ROOT / "ci").glob("native-build-manifest*.json")):
+            used = [item["path"] for item in json.loads(path.read_text()).get("patches", [])
+                    if item.get("path", "").startswith(prefix)]
+            version = "-v2" if path.name.endswith("r208-fallback-v2.json") else "-v3"
+            with self.subTest(manifest=path.name):
+                self.assertIn(used, ([], [prefix + version + ".patch"]))
+
 
 if __name__ == "__main__":
     unittest.main()

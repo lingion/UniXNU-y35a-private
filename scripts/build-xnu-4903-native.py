@@ -54,6 +54,14 @@ DRIVER_REQUIRED_SYMBOLS_BY_ROLE = {
     },
 }
 
+INPUT_DRIVER_ROLE = "touch-input"
+INPUT_DRIVER_COMPONENTS = ["QcomQupI2c", "QcomTouch", "HidShim4903"]
+INPUT_DRIVER_REQUIRED_SYMBOLS = {
+    "_native_qup_i2c_started",
+    "_native_hid_digitizer_started",
+    "_native_hid_shim_started",
+}
+
 
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
@@ -266,6 +274,7 @@ def make_step_command(
     native_miniamfi: bool = False,
     native_trust_cache: bool = False,
     driver_archives: list[Path] | None = None,
+    input_driver_archives: list[Path] | None = None,
     libpthread_archive: Path | None = None,
 ) -> list[str]:
     if target not in ("installhdrs", "build"):
@@ -293,6 +302,8 @@ def make_step_command(
         other_cflags.append("-DXNU_NATIVE_TRUST_CACHE=1")
     if driver_archives:
         other_cflags.extend(("-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"))
+    if input_driver_archives:
+        other_cflags.append("-DXNU_NATIVE_TOUCH=1")
     # exp47: statically linked libpthread-330.250.2 component (order 47 registration).
     if libpthread_archive:
         other_cflags.append("-DXNU_Y35A_LIBPTHREAD=1")
@@ -321,7 +332,8 @@ def make_step_command(
     ]
     if target == "build":
         force_loads = [
-            f"-Wl,-force_load,{path}" for path in (driver_archives or [])
+            f"-Wl,-force_load,{path}"
+            for path in [*(driver_archives or []), *(input_driver_archives or [])]
         ]
         if libpthread_archive:
             force_loads.append(f"-Wl,-force_load,{libpthread_archive}")
@@ -659,6 +671,57 @@ def load_driver_integration(
         manifest_path.resolve(strict=True), archive_paths, expected=expected)
 
 
+def validate_input_driver_manifest(manifest_path: Path, archive_paths: list[Path]) -> dict:
+    """Bind the touch/HID InputBundle: one archive, one role, fixed component order."""
+    data = json.loads(manifest_path.read_text())
+    if len(archive_paths) != 1:
+        raise SystemExit("input driver bundle must be delivered as one unified archive")
+    integration = data.get("integration", {})
+    if integration.get("role") != INPUT_DRIVER_ROLE:
+        raise SystemExit(f"input driver bundle role must be {INPUT_DRIVER_ROLE!r}")
+    if integration.get("force_load") is not True:
+        raise SystemExit("input driver bundle must require force_load=true")
+    if data.get("components") != INPUT_DRIVER_COMPONENTS:
+        raise SystemExit("input driver bundle components are not the QUP/RMI4/HID triple")
+    if data.get("required_symbols") != sorted(INPUT_DRIVER_REQUIRED_SYMBOLS):
+        raise SystemExit("input driver required symbol contract mismatch")
+    if data.get("xnu_commit") != XNU_COMMIT:
+        raise SystemExit("input driver XNU commit mismatch")
+    archive = data.get("archive", {})
+    archive_path = archive_paths[0]
+    if (archive_path.name != archive.get("name")
+            or archive_path.stat().st_size != archive.get("size")
+            or sha256_file(archive_path) != archive.get("sha256")):
+        raise SystemExit("input driver archive bytes do not match its bundle manifest")
+    return data
+
+
+def load_input_driver_integration(archive_paths: list[Path],
+                                  manifest_path: Path | None) -> dict | None:
+    if archive_paths and manifest_path is None:
+        raise SystemExit("--input-driver-archive requires --input-driver-manifest")
+    if manifest_path is not None and not archive_paths:
+        raise SystemExit("--input-driver-manifest requires --input-driver-archive")
+    if manifest_path is None:
+        return None
+    return validate_input_driver_manifest(manifest_path.resolve(strict=True), archive_paths)
+
+
+def audit_input_driver_kernel(kernel: Path, manifest: dict) -> dict:
+    result = subprocess.run(["xcrun", "nm", "-g", "-j", str(kernel)],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise SystemExit(f"kernel symbol inventory failed: {result.stderr.strip()}")
+    missing = sorted(INPUT_DRIVER_REQUIRED_SYMBOLS - set(result.stdout.splitlines()))
+    if missing:
+        raise SystemExit("force-loaded touch-input symbols missing from kernel: "
+                         + ", ".join(missing))
+    return {"status": "passed", "role": INPUT_DRIVER_ROLE,
+            "archive_sha256": manifest["archive"]["sha256"],
+            "components": list(INPUT_DRIVER_COMPONENTS),
+            "required_symbols": sorted(INPUT_DRIVER_REQUIRED_SYMBOLS), "missing_symbols": []}
+
+
 def _capture(command: list[str], *, env: dict[str, str] | None = None) -> str:
     result = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
     if result.returncode:
@@ -854,8 +917,7 @@ def build_libpthread_component(args: argparse.Namespace, *, run_root: Path, stag
                                env: dict[str, str], provenance: dict[str, object]) -> Path:
     """exp47: after installhdrs, compile libpthread-330 against this run's EXPORT_HDRS."""
     snapshot = run_root / "libpthread-src"
-    subprocess.run(["git", "clone", "-q", "--shared", str(args.libpthread_source.resolve(strict=True)),
-                    str(snapshot)], check=True)
+    _copy_tree(args.libpthread_source.resolve(strict=True), snapshot)
     head = _git_output(snapshot, "rev-parse", "HEAD")
     if head != LIBPTHREAD_REVISION:
         raise SystemExit(f"libpthread source {head} is not {LIBPTHREAD_REVISION}")
@@ -924,6 +986,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="archive-builder manifest binding the force-loaded integration")
     parser.add_argument("--driver-contract", type=Path,
                         help="native-build manifest pinning the exact driver producer artifact")
+    parser.add_argument("--input-driver-archive", action="append", type=Path, default=[],
+                        help="touch/HID InputBundle archive, force-loaded after storage")
+    parser.add_argument("--input-driver-manifest", type=Path,
+                        help="InputBundle manifest binding the touch-input archive")
     parser.add_argument("--static-verifier", type=Path,
                         help="candidate-specific offline kernel verifier")
     parser.add_argument("--static-verifier-sha256",
@@ -1020,8 +1086,11 @@ def _execute_run(
     assets: dict[str, object],
     driver_archives: list[Path] | None = None,
     driver_manifest: dict | None = None,
+    input_driver_archives: list[Path] | None = None,
+    input_driver_manifest: dict | None = None,
 ) -> int:
     driver_archives = list(driver_archives or [])
+    input_driver_archives = list(input_driver_archives or [])
     if args.phase_a_amfi and args.static_verifier is None:
         raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
     (run_root / "logs").mkdir()
@@ -1033,6 +1102,12 @@ def _execute_run(
         staged.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(archive, staged)
         staged_driver_archives.append(staged)
+    staged_input_archives = []
+    for archive in input_driver_archives:
+        staged = run_root / "inputs/input-archives" / archive.name
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(archive, staged)
+        staged_input_archives.append(staged)
     if driver_manifest is not None:
         if args.driver_manifest is None:
             raise SystemExit("driver manifest source path is missing")
@@ -1148,6 +1223,7 @@ def _execute_run(
             native_miniamfi=args.native_miniamfi,
             native_trust_cache=args.native_trust_cache,
             driver_archives=staged_driver_archives,
+            input_driver_archives=staged_input_archives,
             libpthread_archive=libpthread_archive if target == "build" else None,
         )
         _run_logged(target, command, cwd=staged_source, env=env,
@@ -1164,6 +1240,10 @@ def _execute_run(
     _write_json(provenance_path, provenance)
     if driver_manifest is not None:
         provenance["driver_integration"] = audit_driver_kernel(kernel, driver_manifest)
+        _write_json(provenance_path, provenance)
+    if input_driver_manifest is not None:
+        provenance["input_driver_integration"] = audit_input_driver_kernel(
+            kernel, input_driver_manifest)
         _write_json(provenance_path, provenance)
     if args.expected_sha256 and artifact["sha256"] != args.expected_sha256.lower():
         raise SystemExit(
@@ -1305,6 +1385,10 @@ def main(argv: list[str] | None = None) -> int:
     driver_manifest = load_driver_integration(
         driver_archives, args.driver_manifest,
         expected=driver_contract.get("driver_artifact") if driver_contract else None)
+    input_driver_archives = [Path(path).resolve(strict=True)
+                             for path in (args.input_driver_archive or [])]
+    input_driver_manifest = load_input_driver_integration(
+        input_driver_archives, args.input_driver_manifest)
     static_verifier = args.static_verifier.resolve(strict=True) if args.static_verifier else None
     if args.phase_a_amfi and static_verifier is None:
         raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
@@ -1343,6 +1427,12 @@ def main(argv: list[str] | None = None) -> int:
         "driver_manifest": ({"path": str(args.driver_manifest.resolve(strict=True)),
                              "sha256": sha256_file(args.driver_manifest.resolve(strict=True))}
                             if args.driver_manifest else None),
+        "input_driver_archives": [{"path": str(path), "sha256": sha256_file(path)}
+                                  for path in input_driver_archives],
+        "input_driver_manifest": (
+            {"path": str(args.input_driver_manifest.resolve(strict=True)),
+             "sha256": sha256_file(args.input_driver_manifest.resolve(strict=True))}
+            if args.input_driver_manifest else None),
         "driver_contract": ({"path": str(args.driver_contract.resolve(strict=True)),
                              "sha256": sha256_file(args.driver_contract.resolve(strict=True))}
                             if args.driver_contract else None),
@@ -1370,6 +1460,7 @@ def main(argv: list[str] | None = None) -> int:
             native_miniamfi=args.native_miniamfi,
             native_trust_cache=args.native_trust_cache,
             driver_archives=[Path(path) for path in args.driver_archive],
+            input_driver_archives=[Path(path) for path in args.input_driver_archive],
             libpthread_archive=(plan_root / "libpthread/libpthread_kernel_330.a"
                                 if args.libpthread_source and target == "build" else None),
         ) for target in ("installhdrs", "build")]
@@ -1386,6 +1477,7 @@ def main(argv: list[str] | None = None) -> int:
                               "other_cflags": ["-DXNU_NATIVE_EARLY_FAULT=1", "-DOS_FIREHOSE_SPI=1"]
                               + (["-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]
                                  if driver_archives else [])
+                              + (["-DXNU_NATIVE_TOUCH=1"] if input_driver_archives else [])
                               + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
                               + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
                               + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
@@ -1410,7 +1502,10 @@ def main(argv: list[str] | None = None) -> int:
     input_paths = [
         *referenced_tree_paths([overlay_input]), source, source_provenance,
         fakeroot_input, wrapper_input, *patch_paths, *xcode_paths, *driver_archives,
+        *input_driver_archives,
     ]
+    if args.input_driver_manifest:
+        input_paths.append(args.input_driver_manifest.resolve(strict=True))
     if args.libpthread_source:
         input_paths.append(args.libpthread_source.resolve(strict=True))
     if args.driver_manifest:
@@ -1437,6 +1532,7 @@ def main(argv: list[str] | None = None) -> int:
             "other_cflags": ["-DXNU_NATIVE_EARLY_FAULT=1", "-DOS_FIREHOSE_SPI=1"]
             + (["-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]
                if driver_archives else [])
+            + (["-DXNU_NATIVE_TOUCH=1"] if input_driver_archives else [])
             + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
             + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
             + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
@@ -1461,6 +1557,8 @@ def main(argv: list[str] | None = None) -> int:
             wrapper_input=wrapper_input, patch_paths=patch_paths,
             xcode_info=xcode_info, assets=assets,
             driver_archives=driver_archives, driver_manifest=driver_manifest,
+            input_driver_archives=input_driver_archives,
+            input_driver_manifest=input_driver_manifest,
         ),
     )
 

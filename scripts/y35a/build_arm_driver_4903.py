@@ -55,7 +55,14 @@ COMPONENT_SOURCES = {
     'ArmCpu': ('ArmCpu.cpp', 'GicV2.h'),
     'QcomSdcc': ('NativeSdcc.cpp', 'PersistStore.h', 'SdciCore.h'),
     'QcomSdcard': ('NativeSdcard.cpp', 'SdCardBus.h', 'SdCardCore.h'),
+    'QcomQupI2c': ('NativeQupI2c.cpp', 'NativeQupI2c.h', 'I2cCore.h'),
+    'QcomTouch': ('NativeHidDigitizer.cpp', 'NativeHidDigitizer.h', 'RmiCore.h',
+                  'DigitizerBoot.h'),
 }
+
+TOUCH_COMPONENTS = ('QcomQupI2c', 'QcomTouch')
+TOUCH_PERSONALITY_PATCH = PATCH.parent / '0007-qcom-touch-personality.patch'
+DEFAULT_HID_INCLUDE = ROOT / 'build/hid-abi/include'
 
 COMPONENT_INTEGRATION = {
     'QcomSdcc': {
@@ -68,7 +75,28 @@ COMPONENT_INTEGRATION = {
         'force_load': True,
         'consumer': 'scripts/build-xnu-4903-native.py',
     },
+    'QcomQupI2c': {
+        'role': 'touch-bus',
+        'force_load': True,
+        'consumer': None,
+        'link_blocker': 'build-xnu-4903-native.py accepts one driver archive per manifest and it is used by the storage bundle; no touch link channel exists yet',
+    },
+    'QcomTouch': {
+        'role': 'hid-digitizer',
+        'force_load': False,
+        'consumer': None,
+        'link_blocker': 'IOHIDDevice is provided by IOHIDFamily, which the standalone '
+                        '4903 kernel link does not contain; compile and archive only.',
+    },
 }
+
+
+def component_dependency_headers(component: str) -> list[Path]:
+    # Headers a component includes from a sibling driver directory.
+    if component == 'QcomTouch':
+        return [ROOT / 'drivers/QcomQupI2c' / name
+                for name in ('NativeQupI2c.h', 'I2cCore.h')]
+    return []
 
 
 def component_source_files(component: str) -> list[Path]:
@@ -85,7 +113,7 @@ def component_support_sources(component: str, iostorage_source: Path | None = No
             raise ValueError('QcomSdcc needs the pinned IOStorageFamily source for ABI audit')
         return [iostorage_source.resolve(strict=True) / name
                 for name in IOSTORAGE_FAMILY_SOURCE_FILES]
-    if component in ('ArmDTPlatform', 'ArmCpu'):
+    if component in ('ArmDTPlatform', 'ArmCpu') + TOUCH_COMPONENTS:
         return []
     raise ValueError(f'unsupported 4903 driver component: {component}')
 
@@ -95,7 +123,7 @@ def component_patches(component: str) -> list[Path]:
         return [PATCH]
     if component == 'ArmCpu':
         return [CPU_PATCH, CPU_SGI_PATCH]
-    if component in ('QcomSdcc', 'QcomSdcard'):
+    if component in ('QcomSdcc', 'QcomSdcard') + TOUCH_COMPONENTS:
         return []
     raise ValueError(f'unsupported 4903 driver component: {component}')
 
@@ -105,6 +133,8 @@ def component_personality_patch(component: str) -> Path | None:
         return SDCC_PERSONALITY_PATCH
     if component == 'QcomSdcard':
         return PATCH.parent / '0006-qcom-sdcard-personality.patch'
+    if component in TOUCH_COMPONENTS:
+        return TOUCH_PERSONALITY_PATCH
     if component in ('ArmDTPlatform', 'ArmCpu'):
         return PERSONALITY_PATCH
     raise ValueError(f'unsupported 4903 driver component: {component}')
@@ -115,6 +145,8 @@ def component_defines(component: str) -> list[str]:
         return ['-DXNU_NATIVE_SDCC=1']
     if component == 'QcomSdcard':
         return ['-DXNU_NATIVE_SDCARD=1']
+    if component in TOUCH_COMPONENTS:
+        return ['-DXNU_NATIVE_TOUCH=1']
     if component in ('ArmDTPlatform', 'ArmCpu'):
         return []
     raise ValueError(f'unsupported 4903 driver component: {component}')
@@ -125,6 +157,10 @@ def component_entry_source(component: str) -> str:
         return 'NativeSdcc.cpp'
     if component == 'QcomSdcard':
         return 'NativeSdcard.cpp'
+    if component == 'QcomQupI2c':
+        return 'NativeQupI2c.cpp'
+    if component == 'QcomTouch':
+        return 'NativeHidDigitizer.cpp'
     if component in ('ArmDTPlatform', 'ArmCpu'):
         return component + '.cpp'
     raise ValueError(f'unsupported 4903 driver component: {component}')
@@ -397,6 +433,15 @@ def build(args: argparse.Namespace, run: Path, manifest: dict) -> None:
     staged = run / 'driver' / args.component
     for item in component_source_files(args.component):
         snapshot(item, staged / item.name, inputs)
+    for item in component_dependency_headers(args.component):
+        snapshot(item, run / 'driver' / item.parent.name / item.name, inputs)
+    hid_include = None
+    if args.component == 'QcomTouch':
+        if not (args.hid_include / 'IOKit/hid/IOHIDDevice.h').is_file():
+            raise ValueError('QcomTouch needs the certified IOHIDFamily shim headers; '
+                             'run scripts/audit-hid-interface.py first')
+        hid_include = run / 'headers/hid'
+        snapshot(args.hid_include, hid_include, inputs)
     save(run / 'inputs.json', inputs)
     if not args.baseline:
         patches = component_patches(args.component)
@@ -442,6 +487,8 @@ def build(args: argparse.Namespace, run: Path, manifest: dict) -> None:
         argv += ['-isystem', str(directory)]
     if storage_include:
         argv += ['-isystem', str(storage_include)]
+    if hid_include:
+        argv += ['-isystem', str(hid_include), '-Wno-macro-redefined']
     entry_source = component_entry_source(args.component)
     destination = run / (args.component + '.o')
     if storage_include:
@@ -624,6 +671,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--kernel', type=Path, help='Read-only kernel symbol comparison')
     parser.add_argument('--iostorage-source', type=Path, default=DEFAULT_IOSTORAGE_SOURCE,
                         help='Pinned Apple IOStorageFamily source snapshot for QcomSdcc')
+    parser.add_argument('--hid-include', type=Path, default=DEFAULT_HID_INCLUDE,
+                        help='Certified IOHIDFamily shim headers for QcomTouch')
     parser.add_argument('--baseline', action='store_true', help='Compile original source without compatibility patch')
     parser.add_argument('--boot-cpu-only', action='store_true',
                         help='Explicit ArmCpu 4903 single boot CPU bring-up; requires cpus=1 at runtime')

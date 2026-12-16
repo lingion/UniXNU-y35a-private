@@ -32,7 +32,11 @@
       "sha256": "01c105678d3c959a868bafb774cbded77bde3e5b01b31fd4f34db845e7a5cf25",
       "feature_macro": "XNU_Y35A_STORAGE_FALLBACK",
       "fallback_boot_arg": "emmc-boot-uuid"
-    }
+    },
+    "superseded_patches": [
+      {"path": "patches/xnu/native-y35a-tf-emmc-root-fallback.patch", "sha256": "f886e829b94999e79af06964ee274992d975382827191912d2ab8c8a8bd291eb", "role": "negative-control-only"},
+      {"path": "patches/xnu/native-y35a-tf-emmc-root-fallback-v2.patch", "sha256": "1863a52b087dfc25e2fbf132c36f2ceae03777f82efbf1843b178cfc193c8670", "role": "fallback-v2-manifest-only"}
+    ]
   },
   "device_run_allowed": false
 }

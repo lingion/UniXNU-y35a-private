@@ -1,0 +1,231 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 73be8cd..c8beb95 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -262,6 +262,9 @@ __private_extern__ int os_reason_debug_disabled = 0; /* disable asserts for when
+ #endif
+ 
+ extern kern_return_t IOFindBSDRoot(char *, unsigned int, dev_t *, u_int32_t *);
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++extern boolean_t IOY35ARequestEmmcRootFallback(void);
++#endif
+ extern void IOSecureBSDRoot(const char * rootName);
+ extern kern_return_t IOKitBSDInit(void );
+ extern void kminit(void);
+@@ -448,6 +451,9 @@ bsd_init(void)
+ #if NFSCLIENT || CONFIG_IMAGEBOOT
+ 	boolean_t       netboot = FALSE;
+ #endif
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++	boolean_t       storageFallbackAttempted = FALSE;
++#endif
+ 
+ #define bsd_init_kprintf(x...) /* kprintf("bsd_init: " x) */
+ 
+@@ -936,6 +942,17 @@ bsd_init(void)
+ 		if (0 == (err = vfs_mountroot())) {
+ 			break;
+ 		}
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++		if (!storageFallbackAttempted && IOY35ARequestEmmcRootFallback()) {
++			storageFallbackAttempted = TRUE;
++			rootdevice[0] = '\0';
++			setconf();
++			continue;
++		}
++		if (storageFallbackAttempted) {
++			(void)IOY35ARequestEmmcRootFallback();
++		}
++#endif
+ 		rootdevice[0] = '\0';
+ #if NFSCLIENT
+ 		if (netboot) {
+@@ -1103,6 +1120,14 @@ setconf(void)
+ 	kern_return_t   err;
+ 
+ 	err = IOFindBSDRoot(rootdevice, sizeof(rootdevice), &rootdev, &flags);
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++	if (err && IOY35ARequestEmmcRootFallback()) {
++		err = IOFindBSDRoot(rootdevice, sizeof(rootdevice), &rootdev, &flags);
++		if (err) {
++			(void)IOY35ARequestEmmcRootFallback();
++		}
++	}
++#endif
+ 	if (err) {
+ 		printf("setconf: IOFindBSDRoot returned an error (%d);"
+ 		    "setting rootdevice to 'sd0a'.\n", err);     /* XXX DEBUG TEMP */
+diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
+index 6ce8165..4a595c9 100644
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -399,6 +399,28 @@ IOOFPathMatching( const char * path, char * buf, int maxLen )
+ static int didRam = 0;
+ enum { kMaxPathBuf = 512, kMaxBootVar = 128 };
+ 
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++static boolean_t native_y35a_emmc_fallback_active = FALSE;
++static boolean_t native_y35a_tf_root_selected = FALSE;
++static char native_y35a_emmc_uuid[kMaxBootVar];
++
++boolean_t
++IOY35ARequestEmmcRootFallback(void)
++{
++	if (!native_y35a_tf_root_selected) {
++		return FALSE;
++	}
++	if (native_y35a_emmc_fallback_active) {
++		panic("Y35A eMMC root failed after the single fallback attempt\n");
++	}
++	if (!PE_parse_boot_argn("emmc-boot-uuid", native_y35a_emmc_uuid, kMaxBootVar)) {
++		panic("Y35A TF root failed without emmc-boot-uuid\n");
++	}
++	native_y35a_emmc_fallback_active = TRUE;
++	return TRUE;
++}
++#endif
++
+ kern_return_t
+ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+     dev_t * root, u_int32_t * oflags )
+@@ -407,6 +429,10 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+ 	IOService *         service;
+ 	IORegistryEntry *   regEntry;
+ 	OSDictionary *      matching = 0;
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++	boolean_t           y35aBoundedRootWait = FALSE;
++	UInt32              y35aRootWaitAttempts = 0;
++#endif
+ 	OSString *          iostr;
+ 	OSNumber *          off;
+ 	OSData *            data = 0;
+@@ -453,13 +479,29 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+ 	    && !PE_parse_boot_argn("rootdev", rdBootVar, kMaxBootVar )) {
+ 		rdBootVar[0] = 0;
+ 	}
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++	if (!strcmp(rdBootVar, "uuid")) {
++		native_y35a_tf_root_selected = TRUE;
++	}
++#endif
+ 
+ 	do {
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++		if (native_y35a_emmc_fallback_active) {
++			continue;
++		}
++#endif
+ 		if ((regEntry = IORegistryEntry::fromPath( "/chosen", gIODTPlane ))) {
+ 			di_root_ramfile(regEntry);
+ 			data = OSDynamicCast(OSData, regEntry->getProperty( "root-matching" ));
+ 			if (data) {
+ 				matching = OSDynamicCast(OSDictionary, OSUnserializeXML((char *)data->getBytesNoCopy()));
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++				if (matching && native_y35a_tf_root_selected) {
++					matching->release();
++					matching = NULL;
++				}
++#endif
+ 				if (matching) {
+ 					continue;
+ 				}
+@@ -473,6 +515,9 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+ 				// match the boot-args boot-uuid processing below
+ 				if (uuidString) {
+ 					IOLog("rooting via boot-uuid from /chosen: %s\n", uuidStr);
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++					native_y35a_tf_root_selected = TRUE;
++#endif
+ 					IOService::publishResource( "boot-uuid", uuidString );
+ 					uuidString->release();
+ 					matching = IOUUIDMatching();
+@@ -487,6 +532,45 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+ 		}
+ 	} while (false);
+ 
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++	if (native_y35a_emmc_fallback_active && !matching) {
++		/* v4: the TF attempt left gIOResources["boot-uuid-media"] pointing at
++		 * the TF IOMedia (published by IOStorageFamily when the TF UUID
++		 * matched). resourceMatching("boot-uuid-media") would be satisfied
++		 * immediately by that stale value, and the already-registered eMMC
++		 * media is never re-evaluated against the new boot-uuid. Drop the
++		 * stale resource and match the eMMC IOMedia directly on its UUID. */
++		IOService *resources = IOService::getResourceService();
++		if (resources) {
++			resources->removeProperty("boot-uuid-media");
++		}
++		OSString *fallbackUUID = OSString::withCString(native_y35a_emmc_uuid);
++		OSDictionary *props = OSDictionary::withCapacity(1);
++		if (fallbackUUID && props) {
++			IOService::publishResource("boot-uuid", fallbackUUID);
++			IOLog("Y35A v4 eMMC fallback: direct IOMedia UUID match %s\n",
++			    native_y35a_emmc_uuid);
++			matching = IOService::serviceMatching("IOMedia");
++			if (matching && props->setObject("UUID", fallbackUUID)
++			    && matching->setObject(gIOPropertyMatchKey, props)) {
++				mediaProperty = 0;
++			} else if (matching) {
++				matching->release();
++				matching = NULL;
++			}
++		}
++		if (props) {
++			props->release();
++		}
++		if (fallbackUUID) {
++			fallbackUUID->release();
++		}
++		if (!matching) {
++			panic("Y35A v4 eMMC fallback matching construction failed\n");
++		}
++	}
++#endif
++
+ //
+ //	See if we have a RAMDisk property in /chosen/memory-map.  If so, make it into a device.
+ //	It will become /dev/mdx, where x is 0-f.
+@@ -607,6 +691,11 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+ 		}
+ 	}
+ 
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++	y35aBoundedRootWait = native_y35a_tf_root_selected && matching;
++	y35aRootWaitAttempts = 0;
++#endif
++
+ 	do {
+ 		t.tv_sec = ROOTDEVICETIMEOUT;
+ 		t.tv_nsec = 0;
+@@ -630,13 +719,31 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+ 					IOPrintMemory();
+ 				}
+ 			}
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++			if (!service && y35aBoundedRootWait && ++y35aRootWaitAttempts >= 3) {
++				break;
++			}
++#endif
+ 		}
+ 	} while (!service);
+ 	matching->release();
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++	if (!service && y35aBoundedRootWait) {
++		IOLog("Y35A UUID root lookup timed out after bounded waits\n");
++		IOFree(str, kMaxPathBuf + kMaxBootVar);
++		return kIOReturnNotFound;
++	}
++#endif
+ 
+ 	if (service && mediaProperty) {
+ 		service = (IOService *)service->getProperty(mediaProperty);
+ 	}
++#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
++	if (!service && y35aBoundedRootWait) {
++		IOFree(str, kMaxPathBuf + kMaxBootVar);
++		return kIOReturnNotFound;
++	}
++#endif
+ 
+ 	mjr = 0;
+ 	mnr = 0;

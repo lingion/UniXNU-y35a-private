@@ -51,7 +51,7 @@
   "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
   "source_provenance_sha256": "6508b27b882fa6a220420cb6b3fd69a0afb290fb53aa35638a71abde24d55a34",
   "decoder": "scripts/y35a/decode_y35a_page.py",
-  "decoder_sha256": "af8cc4468154c584f1e4fda91e9d9e08a98bf63cd38e5542459132a45032ca81",
+  "decoder_sha256": "e5b708c0bcf69b545404ea8a4fea9b6e828b930dec385312263d5f9ea3d701e3",
   "decoder_note": "landed sha af8cc4468154c584; EXP43_KERNEL_PREFIX=db3d6604aae35aea; PAGE_CONTRACTS 恰七键",
   "decoder_flag_discipline": "解码命令带 --expect-kernel-prefix db3d6604aae35aea,禁带 --reserved-slots;空串/畸形列表参数层 rc1 拒",
   "decode_command_template": "python3 -I scripts/y35a/decode_y35a_page.py <exp42页> <exp43页> --expect-kernel-prefix db3d6604aae35aea",

@@ -1,0 +1,100 @@
+name: R208 input validation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/r208-input-validation.yml'
+      - 'drivers/QcomQupI2c/**'
+      - 'drivers/QcomTouch/**'
+      - 'drivers/HidShim4903/**'
+      - 'scripts/ci/compile_r208_input_bundle.py'
+      - 'scripts/build-xnu-4903-native.py'
+      - 'scripts/y35a/build_arm_driver_4903.py'
+      - 'tests/test_compile_r208_input_bundle.py'
+      - 'tests/test_native_xnu_build_contract.py'
+      - 'tests/test_y35a_touch_integration.py'
+  push:
+    paths:
+      - '.github/workflows/r208-input-validation.yml'
+      - 'drivers/QcomQupI2c/**'
+      - 'drivers/QcomTouch/**'
+      - 'drivers/HidShim4903/**'
+      - 'scripts/ci/compile_r208_input_bundle.py'
+      - 'scripts/build-xnu-4903-native.py'
+      - 'scripts/y35a/build_arm_driver_4903.py'
+      - 'tests/test_compile_r208_input_bundle.py'
+      - 'tests/test_native_xnu_build_contract.py'
+      - 'tests/test_y35a_touch_integration.py'
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Input host suites (ASan/UBSan)
+        run: |
+          set -euo pipefail
+          for suite in drivers/QcomQupI2c/Test/i2c_host.cpp drivers/QcomTouch/Test/touch_host.cpp; do
+            out="$RUNNER_TEMP/$(basename "$suite" .cpp)"
+            clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+              -fno-sanitize-recover=all -I drivers/QcomQupI2c/Test "$suite" -o "$out"
+            "$out"
+          done
+      - name: InputBundle source closure
+        run: python scripts/ci/compile_r208_input_bundle.py check --repo-root .
+      - name: InputBundle contract tests
+        run: python -m unittest -v tests/test_compile_r208_input_bundle.py tests/test_y35a_touch_integration.py
+
+  input-bundle:
+    needs: contracts
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Record Xcode toolchain
+        run: xcodebuild -version && xcrun --find clang++
+      - name: Fetch exact XNU source
+        run: |
+          git init "$RUNNER_TEMP/xnu"
+          git -C "$RUNNER_TEMP/xnu" fetch --depth 1 https://github.com/apple-oss-distributions/xnu.git 494ffe1c29d37ca720c37328feb83069c9641b67
+          git -C "$RUNNER_TEMP/xnu" checkout --detach FETCH_HEAD
+      - name: Install exported XNU headers
+        run: |
+          make -C "$RUNNER_TEMP/xnu" SDKROOT=iphoneos ARCH_CONFIGS=ARM64 KERNEL_CONFIGS=RELEASE \
+            DSTROOT="$RUNNER_TEMP/xnu-headers" installhdrs
+      - name: Compile and package InputBundle
+        run: |
+          python scripts/ci/compile_r208_input_bundle.py compile --repo-root . \
+            --xnu-source "$RUNNER_TEMP/xnu" --generated-headers "$RUNNER_TEMP/xnu-headers" \
+            --output "$RUNNER_TEMP/input-out"
+      - name: Validate with the native builder consumer
+        run: |
+          python - <<'EOF'
+          import importlib.util, os
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location('b', 'scripts/build-xnu-4903-native.py')
+          m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+          b = Path(os.environ['RUNNER_TEMP']) / 'input-out/InputBundle'
+          m.validate_input_driver_manifest(b / 'driver-bundle.json', [b / 'libQcomInput.a'])
+          print('InputBundle accepted')
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r208-input-bundle-${{ github.run_id }}
+          path: ${{ runner.temp }}/input-out/InputBundle
+          if-no-files-found: error

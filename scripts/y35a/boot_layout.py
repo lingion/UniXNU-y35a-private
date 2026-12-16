@@ -11,7 +11,20 @@ def physical_base_for(virtual_base,window_start=0xa0000000):
 def validate_window(base,size):
  if size<=0 or base%4096 or size%4096 or not any(start<=base and base+size<=end for start,end in RAM_RANGES):
   raise ValueError('Window is not wholly inside one measured non-reserved RAM range')
-def make_boot_args(*,virtual_base,physical_base,memory_size,top,tree_physical,tree_size,command_line):
+# Retained lk2nd continuous splash (evidence lk2nd-log.bin, Y35A-EXP-20261206-11):
+# 'MDP continuous splash detected: pipe RGB_0, base: 0x83200000, stride: 2160,
+#  src: 720x1280 ... format: 0x2243f (bpp: 3)'. Opt-in only; default stays headless.
+Y35A_SPLASH=dict(base=0x83200000,stride=2160,width=720,height=1280,depth=24)
+SPLASH_WINDOW=(0x83200000,0x83E48000)
+def make_video(base,stride,width,height,depth):
+ if depth!=24 or stride<width*3 or base%4096:raise ValueError('Unsupported retained framebuffer geometry')
+ # Only the evidence-measured panel mode is accepted; anything else is unproven.
+ if (width,height,stride)!=(Y35A_SPLASH['width'],Y35A_SPLASH['height'],Y35A_SPLASH['stride']):raise ValueError('Geometry differs from measured lk2nd splash')
+ lo,hi=SPLASH_WINDOW
+ if not lo<=base<base+stride*height<=hi:raise ValueError('Framebuffer outside measured splash window')
+ # bit0 = physical address: initialize_screen io-maps it once kernel_map exists.
+ return struct.pack('<6Q',base|1,0,stride,width,height,depth)
+def make_boot_args(*,virtual_base,physical_base,memory_size,top,tree_physical,tree_size,command_line,video=None):
  validate_window(physical_base,memory_size)
  if (virtual_base-physical_base)%0x200000:raise ValueError('Bootstrap virtual and physical block offsets must match')
  if not physical_base<top<=physical_base+memory_size:raise ValueError('TopOfKernelData outside owned memory')
@@ -29,6 +42,9 @@ def make_boot_args(*,virtual_base,physical_base,memory_size,top,tree_physical,tr
  struct.pack_into('<HH',b,0,2,2)
  struct.pack_into('<QQQQ',b,8,virtual_base,physical_base,memory_size,top)
  # Initial bring-up is headless; do not claim a GOP 32bpp mode for the phone's 24bpp splash.
+ if video is not None:
+  if len(video)!=0x30:raise ValueError('Boot_Video must be 0x30 bytes')
+  b[0x28:0x58]=video
  struct.pack_into('<QI',b,0x60,tree_virtual,tree_size)
  b[0x6c:0x6c+len(command)]=command
  struct.pack_into('<QQ',b,0x170,0,memory_size)

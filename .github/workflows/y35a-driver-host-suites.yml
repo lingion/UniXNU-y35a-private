@@ -1,0 +1,65 @@
+name: Y35A driver host suites
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/y35a-driver-host-suites.yml'
+      - 'drivers/QcomQupI2c/**'
+      - 'drivers/QcomTouch/**'
+      - 'drivers/QcomSdcc/**'
+      - 'components.toml'
+      - 'patches/arm-driver-4903/**'
+      - 'patches/xnu/native-touch-personality.patch'
+      - 'scripts/y35a/build_arm_driver_4903.py'
+      - 'scripts/y35a/make_adt.py'
+      - 'scripts/y35a/test_board_adt.py'
+      - 'scripts/build-xnu-4k-baseline.sh'
+      - 'tests/test_y35a_touch_integration.py'
+  push:
+    paths:
+      - '.github/workflows/y35a-driver-host-suites.yml'
+      - 'drivers/QcomQupI2c/**'
+      - 'drivers/QcomTouch/**'
+      - 'drivers/QcomSdcc/**'
+      - 'components.toml'
+      - 'patches/arm-driver-4903/**'
+      - 'patches/xnu/native-touch-personality.patch'
+      - 'scripts/y35a/build_arm_driver_4903.py'
+      - 'scripts/y35a/make_adt.py'
+      - 'scripts/y35a/test_board_adt.py'
+      - 'scripts/build-xnu-4k-baseline.sh'
+      - 'tests/test_y35a_touch_integration.py'
+
+permissions:
+  contents: read
+
+jobs:
+  host-suites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and run driver host suites
+        run: |
+          set -euo pipefail
+          for suite in \
+            drivers/QcomQupI2c/Test/i2c_host.cpp \
+            drivers/QcomTouch/Test/touch_host.cpp \
+            drivers/QcomSdcc/Test/sdcc_host.cpp \
+            drivers/QcomSdcc/Test/sdcc_store.cpp
+          do
+            out="$RUNNER_TEMP/$(basename "$suite" .cpp)"
+            clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+              -I drivers/QcomQupI2c/Test "$suite" -o "$out"
+            "$out"
+          done
+      - name: Touch integration contract
+        run: python -m unittest -v tests/test_y35a_touch_integration.py
+      - name: Board ADT contract
+        run: (cd scripts/y35a && python3 -m unittest -v test_board_adt)

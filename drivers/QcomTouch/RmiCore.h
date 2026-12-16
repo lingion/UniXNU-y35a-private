@@ -238,12 +238,16 @@ unsigned scanPdt(X &x, FnDesc *fns, unsigned max_fns) {
       if (e.function_number == 0x00 || e.function_number == 0xff) break;
       first_slot = false;
       if (nfns < max_fns) {
-        fns[nfns++] = {e.function_number,
-                       uint16_t(e.query + page_start),
-                       uint16_t(e.command + page_start),
-                       uint16_t(e.control + page_start),
-                       uint16_t(e.data + page_start), e.interrupt_source_count,
-                       uint8_t(irq_next)};
+        // Member-wise: FnDesc has default member initializers, so it is
+        // not an aggregate under C++11 and brace assignment would not compile.
+        FnDesc &d = fns[nfns++];
+        d.function_number = e.function_number;
+        d.query = uint16_t(e.query + page_start);
+        d.command = uint16_t(e.command + page_start);
+        d.control = uint16_t(e.control + page_start);
+        d.data = uint16_t(e.data + page_start);
+        d.irq_count = e.interrupt_source_count;
+        d.irq_start = uint8_t(irq_next);
         irq_next += e.interrupt_source_count;
       }
     }

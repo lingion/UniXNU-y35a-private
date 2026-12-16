@@ -15,14 +15,15 @@
 #ifndef QCOMQUPI2C_NATIVEQUPI2C_H
 #define QCOMQUPI2C_NATIVEQUPI2C_H
 
+#include <IOKit/IOLocks.h>
 #include <IOKit/IOService.h>
 
 #include "I2cCore.h"
 
 class IOMemoryMap;
-// IOLocks.h defines IOLock exactly this way; re-declaring the typedef keeps
-// the header free of IOLib while the member is only ever a pointer.
-typedef struct _IOLock IOLock;
+// IOLock comes from IOLocks.h: under XNU_KERNEL_PRIVATE (always set by the
+// 4903 driver builder) it is lck_mtx_t, otherwise struct _IOLock, so it must
+// not be re-declared here.
 
 // Kernel IO shim for QupI2c<IO> — the SdccPorts idiom: one mapped SE window,
 // volatile 32-bit accessors at window-relative offsets, dsb oshst after each

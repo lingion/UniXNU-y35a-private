@@ -7,7 +7,7 @@ boot_args handoff ABI in DarwinBoot, without claiming full UEFI implementation.
 """
 from pathlib import Path
 import argparse,struct,hashlib,subprocess,json,re,uuid
-from boot_layout import parse_macho,make_boot_args,validate_window,physical_base_for
+from boot_layout import parse_macho,make_boot_args,validate_window,physical_base_for,make_video,Y35A_SPLASH
 from make_adt import make_tree
 PAGE=2048
 LOAD=0x80080000
@@ -395,11 +395,13 @@ def build(args):
     if trustcache:trustcache['physical']=cursor;placements.append(trustcache);cursor=align(cursor+trustcache['size'],16384)
     tree=make_tree(random_seed=seed,physical_base=physical_base,memory_size=owned_size,
         warm_reset_prepared=args.warm_reset_prepared,
-        memory_map={p['name']:(p['physical'],p['size']) for p in placements})
+        memory_map={p['name']:(p['physical'],p['size']) for p in placements},
+        display=Y35A_SPLASH if args.retained_framebuffer else None)
     if len(tree)>16384:raise ValueError('Device tree exceeds its reserved allocation')
     top=cursor if placements else align(tree_pa+len(tree),16384)
     bootargs=make_boot_args(virtual_base=layout['base'],physical_base=physical_base,memory_size=owned_size,
-        top=top,tree_physical=tree_pa,tree_size=len(tree),command_line=command_line)
+        top=top,tree_physical=tree_pa,tree_size=len(tree),command_line=command_line,
+        video=make_video(**Y35A_SPLASH) if args.retained_framebuffer else None)
     (args.directory/'kernel-packed.macho').write_bytes(image)
     (args.directory/'boot-args.bin').write_bytes(bootargs)
     (args.directory/'board.adt').write_bytes(tree)
@@ -504,5 +506,6 @@ def main():
     p.add_argument('--ramdisk',type=Path,help='Explicit RAM root bytes; copied into reserved owned memory')
     p.add_argument('--trust-cache',type=Path,help='Explicit boot-owner trust cache bundle for the supplied code')
     p.add_argument('--warm-reset-prepared',action='store_true',help='Requires PMIC warm-reset readback immediately before RAM boot')
+    p.add_argument('--retained-framebuffer',action='store_true',help='Opt-in: publish lk2nd 720x1280x24 splash at 0x83200000 in boot_args.Video and ADT /display')
     build(p.parse_args())
 if __name__=='__main__':main()

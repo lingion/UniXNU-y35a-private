@@ -1,0 +1,134 @@
+diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
+index 2034f1e..50d93ee 100644
+--- a/osfmk/console/video_console.c
++++ b/osfmk/console/video_console.c
+@@ -112,6 +112,14 @@
+ 
+ #include "sys/msgbuf.h"
+ 
++#if defined(__arm64__) && defined(XNU_Y35A_A53) && XNU_Y35A_A53
++#include <arm/y35a_diag.h>
++extern vm_offset_t gPanicBase;
++#define Y35A_FB_MARK(v) Y35A_TMARK(v)
++#else
++#define Y35A_FB_MARK(v) do { } while (0)
++#endif
++
+ /*
+  * Generic Console (Front-End)
+  * ---------------------------
+@@ -1645,6 +1653,42 @@ vc_paint_char_32(unsigned int xx, unsigned int yy, unsigned char ch, int attrs,
+ 
+ }
+ 
++/*
++ * Y35A retained lk2nd splash: packed 3-byte pixels (MDP format 0x2243f,
++ * stride 2160). Monochrome only: each byte is 0x00 or 0xFF so channel
++ * order is irrelevant. Glyphs are rendered on the fly at 8bpp and
++ * expanded, never through vc_rendered_font (which has no 24bpp form).
++ */
++static void
++vc_paint_char_24(unsigned int xx, unsigned int yy, unsigned char ch, int attrs,
++		 __unused unsigned char ch_previous, __unused int attrs_previous)
++{
++	unsigned char glyph[ISO_CHAR_HEIGHT * ISO_CHAR_WIDTH];
++	unsigned char *where, *bits = glyph;
++	unsigned char fore = (unsigned char)vc_color_fore, back = (unsigned char)vc_color_back;
++	int i, x;
++	static boolean_t first_paint = TRUE;
++
++	vc_render_char(ch, glyph, 8);
++	where = (unsigned char *)(vinfo.v_baseaddr +
++	    (yy * ISO_CHAR_HEIGHT * vinfo.v_rowbytes) + (xx * ISO_CHAR_WIDTH * 3));
++	for (i = 0; i < ISO_CHAR_HEIGHT; i++) {
++		unsigned char *store = where;
++		for (x = 0; x < ISO_CHAR_WIDTH; x++) {
++			unsigned char on = *bits++;
++			if (attrs & ATTR_REVERSE) on = ~on;
++			if ((attrs & ATTR_UNDER) && i == ISO_CHAR_HEIGHT - 1) on = ~on;
++			unsigned char v = on ? fore : back;
++			*store++ = v; *store++ = v; *store++ = v;
++		}
++		where += vinfo.v_rowbytes;
++	}
++	if (first_paint) {
++		first_paint = FALSE;
++		Y35A_FB_MARK(0xE4);
++	}
++}
++
+ static void
+ vc_paint_char(unsigned int xx, unsigned int yy, unsigned char ch, int attrs,
+ 	      unsigned char ch_previous, int attrs_previous)
+@@ -1660,6 +1704,10 @@ vc_paint_char(unsigned int xx, unsigned int yy, unsigned char ch, int attrs,
+ 		vc_paint_char_16(xx, yy, ch, attrs, ch_previous,
+ 				 attrs_previous);
+ 		break;
++	case 24:
++		vc_paint_char_24(xx, yy, ch, attrs, ch_previous,
++				 attrs_previous);
++		break;
+ 	case 30:
+ 	case 32:
+ 		vc_paint_char_32(xx, yy, ch, attrs, ch_previous,
+@@ -1760,6 +1808,10 @@ vc_reverse_cursor(unsigned int xx, unsigned int yy)
+ 				for (col = 0; col < 4; col++)
+ 					where[col] = ~where[col];
+ 				break;
++			case 24:	/* 8 pixels * 3 bytes = 6 longs; caller x is in cells */
++				for (col = 0; col < 6; col++)
++					where[col] = ~where[col];
++				break;
+ 			case 32:
+ 				for (col = 0; col < 8; col++)
+ 					where[col] = ~where[col];
+@@ -1839,6 +1891,12 @@ vc_update_color(int color, boolean_t fore)
+ {
+ 	if (!vinfo.v_depth)
+ 		return;
++	if (vinfo.v_depth == 24) {
++		/* monochrome: black (0) stays 0, any other colour is full white */
++		uint32_t v = color ? 0xFFFFFFFFU : 0;
++		if (fore) vc_color_fore = v; else vc_color_back = v;
++		return;
++	}
+ 	if (fore) {
+         	vc_color_fore = vc_colors[color][vc_color_index_table[vinfo.v_depth]];
+ 	} else {
+@@ -2868,6 +2926,8 @@ initialize_screen(PE_Video * boot_vinfo, unsigned int op)
+ 			    newVideoVirt = io_map_spec((vm_map_offset_t)new_vinfo.v_physaddr, newMapSize, flags);	/* Allocate address space for framebuffer */
+ 			}
+ 		    new_vinfo.v_baseaddr = newVideoVirt + boot_vinfo->v_offset;				/* Set the new framebuffer address */
++		    if (newVideoVirt)
++			    Y35A_FB_MARK(0xE3);	/* retained splash io-mapped */
+ 		}
+ 
+ #if defined(__x86_64__)
+diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+index 1113d5a..0f30946 100644
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -13,6 +13,9 @@
+ #include <pexpert/pe_images.h>
+ #include <kern/sched_prim.h>
+ #include <machine/machine_routines.h>
++#if defined(__arm64__) && defined(XNU_Y35A_A53) && XNU_Y35A_A53
++#include <arm/y35a_diag.h>
++#endif
+ #include <arm/caches_internal.h>
+ #include <kern/debug.h>
+ #include <libkern/section_keywords.h>
+@@ -422,6 +425,13 @@ PE_create_console(void)
+ 	 */
+ 	check_for_panic_log();
+ 
++#if defined(__arm64__) && defined(XNU_Y35A_A53) && XNU_Y35A_A53
++	/* 0xE2: booter handed a non-zero Boot_Video (retained lk2nd splash) */
++	if (PE_state.video.v_baseAddr != 0 && PE_state.video.v_depth == 24 &&
++	    PE_state.video.v_rowBytes >= PE_state.video.v_width * 3) {
++		Y35A_TMARK(0xE2);
++	}
++#endif
+ 	if (PE_state.video.v_display) {
+ 		PE_initialize_console(&PE_state.video, kPEGraphicsMode);
+ 	} else {

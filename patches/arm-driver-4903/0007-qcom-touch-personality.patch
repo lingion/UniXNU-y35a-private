@@ -1,0 +1,24 @@
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -38,8 +38,21 @@
+     "     'IOClass'         = IOPanicPlatform;"
+     "     'IOProviderClass' = IOPlatformExpertDevice;"
+     "     'IOProbeScore'    = 0:32;"
+     "   }"
++#if defined(XNU_NATIVE_TOUCH) && XNU_NATIVE_TOUCH
++    "   ,{"
++    "     'IOClass'         = NativeQupI2c;"
++    "     'IOProviderClass' = IOPlatformDevice;"
++    "     'IONameMatch'     = 'qcom,i2c-msm-v2';"
++    "     'IOProbeScore'    = 1000:32;"
++    "   }"
++    "   ,{"
++    "     'IOClass'         = NativeHidDigitizer;"
++    "     'IOProviderClass' = NativeQupI2c;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   }"
++#endif
+     ")";
+ 
+ /* This stuff is no longer used at all but was exported in prior
+  * releases, so we'll keep them around for PPC/i386 only.
