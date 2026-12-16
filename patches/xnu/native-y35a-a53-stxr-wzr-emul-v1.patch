@@ -1,0 +1,122 @@
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -79,6 +79,89 @@
+ 	assert(TEST_CONTEXT32_SANITY(context) || TEST_CONTEXT64_SANITY(context))
+ 
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++/*
++ * Y35A A53: emulate STXR/STLXR/STXP/STLXP with Rs == WZR (status discarded).
++ * Masks were verified against clang -arch arm64 encodings of every variant
++ * (stxrb/h, stxr w/x, stlxrb/h, stlxr w/x, stxp w/x, stlxp w/x) and against
++ * negatives (Rs != 31, ldxr/ldaxr/ldxp/ldaxp, stlr/ldar).
++ *   single: size:2 0010000 0 Rs=11111 o0 11111 Rn Rt
++ *   pair:   1 sz 0010000 1 Rs=11111 o0 Rt2 Rn Rt
++ * TMARK slots: 0xEF emulation count, 0xF0..0xF3 = pc/esr/instr/lr of the
++ * last unemulated EL0 undefined instruction. gPanicBase==0 means no access.
++ */
++extern vm_offset_t gPanicBase;
++#define Y35A_STX_SINGLE_MASK  0x3FFF7C00u
++#define Y35A_STX_SINGLE_VALUE 0x081F7C00u
++#define Y35A_STX_PAIR_MASK    0xBFFF0000u
++#define Y35A_STX_PAIR_VALUE   0x883F0000u
++#define Y35A_STX_TMARK(slot) \
++	(*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (slot)))
++
++static unsigned
++y35a_stx_wzr_decode(uint32_t instr, int *pair, int *release)
++{
++	*release = (int)((instr >> 15) & 1u);
++	if ((instr & Y35A_STX_SINGLE_MASK) == Y35A_STX_SINGLE_VALUE) {
++		*pair = 0;
++		return 1u << (instr >> 30);
++	}
++	if ((instr & Y35A_STX_PAIR_MASK) == Y35A_STX_PAIR_VALUE) {
++		*pair = 1;
++		return (instr & 0x40000000u) ? 16u : 8u;
++	}
++	*pair = 0;
++	return 0;
++}
++
++static uint64_t
++y35a_stx_reg(arm_saved_state_t *state, unsigned r)
++{
++	return (r == 31) ? 0 : (uint64_t)get_saved_state_reg(state, r);
++}
++
++/* Returns TRUE if emulated (PC advanced); FALSE to fall through. */
++static boolean_t
++y35a_stx_wzr_emulate(arm_saved_state_t *state, uint32_t instr)
++{
++	int pair, release;
++	unsigned nbytes = y35a_stx_wzr_decode(instr, &pair, &release);
++	unsigned rt = instr & 0x1Fu, rn = (instr >> 5) & 0x1Fu, rt2 = (instr >> 10) & 0x1Fu;
++	uint64_t addr, buf[2] = {0, 0};
++
++	if (nbytes == 0) {
++		return FALSE;
++	}
++	addr = (rn == 31) ? (uint64_t)get_saved_state_sp(state) : (uint64_t)get_saved_state_reg(state, rn);
++	if ((addr & (uint64_t)(nbytes - 1)) != 0) {
++		return FALSE;
++	}
++	if (pair) {
++		uint64_t a = y35a_stx_reg(state, rt), b = y35a_stx_reg(state, rt2);
++		if (nbytes == 8) {
++			uint32_t w[2] = {(uint32_t)a, (uint32_t)b};
++			memcpy(buf, w, sizeof(w));
++		} else {
++			buf[0] = a;
++			buf[1] = b;
++		}
++	} else {
++		buf[0] = y35a_stx_reg(state, rt); /* little-endian: low nbytes */
++	}
++	if (release) {
++		__asm__ volatile ("dmb ish" ::: "memory");
++	}
++	if (copyout((const void *)buf, (user_addr_t)addr, nbytes) != 0) {
++		return FALSE;
++	}
++	set_saved_state_pc(state, get_saved_state_pc(state) + 4);
++	if (gPanicBase != 0) {
++		__atomic_fetch_add(&Y35A_STX_TMARK(0xEF), 1ULL, __ATOMIC_RELAXED);
++	}
++	return TRUE;
++}
++#endif /* XNU_Y35A_A53 */
++
+ #define COPYIN(src, dst, size)                                  \
+ 	(PSR64_IS_KERNEL(get_saved_state_cpsr(state)))  ?   \
+ 	        copyin_kern(src, dst, size)                     \
+@@ -642,6 +725,12 @@ handle_uncategorized(arm_saved_state_t *state, boolean_t instrLen2)
+ 		instr = instr16;
+ 	} else {
+ 		COPYIN(get_saved_state_pc(state), (char *)&instr, sizeof(instr));
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++		if (PSR64_IS_USER64(get_saved_state_cpsr(state)) &&
++		    y35a_stx_wzr_emulate(state, instr)) {
++			return;
++		}
++#endif /* XNU_Y35A_A53 */
+ 	}
+ 
+ #if CONFIG_DTRACE
+@@ -742,6 +831,15 @@ handle_uncategorized(arm_saved_state_t *state, boolean_t instrLen2)
+ 		}
+ 	}
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++	if (gPanicBase != 0 && PSR64_IS_USER(get_saved_state_cpsr(state))) {
++		Y35A_STX_TMARK(0xF0) = (uint64_t)get_saved_state_pc(state);
++		Y35A_STX_TMARK(0xF1) = (uint64_t)get_saved_state_esr(state);
++		Y35A_STX_TMARK(0xF2) = (uint64_t)instr;
++		Y35A_STX_TMARK(0xF3) = (uint64_t)get_saved_state_lr(state);
++	}
++#endif /* XNU_Y35A_A53 */
++
+ 	exception_triage(exception, codes, numcodes);
+ 	assert(0); /* NOTREACHED */
+ }
