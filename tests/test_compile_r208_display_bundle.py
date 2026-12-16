@@ -137,9 +137,10 @@ def test_native_workflow_display_is_optional():
 
 def test_frozen_manifests_have_no_display_driver():
     # r208-ios12-bringup-v2 (W10-2) is the first manifest that binds a display bundle;
-    # v3 (Commit E-2) inherits v2's display pin.
+    # v3 (Commit E-2) inherits v2's display pin; v4 pins the E-2 Display+IOSurface bundle.
     pinned = {'native-build-manifest.r208-ios12-bringup-v2.json',
-              'native-build-manifest.r208-ios12-bringup-v3.json'}
+              'native-build-manifest.r208-ios12-bringup-v3.json',
+              'native-build-manifest.r208-ios12-bringup-v4.json'}
     for f in (ROOT / 'ci').glob('native-build-manifest.r208*.json'):
         if f.name in pinned:
             continue
