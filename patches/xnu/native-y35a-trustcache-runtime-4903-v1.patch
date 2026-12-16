@@ -1,0 +1,207 @@
+diff --git a/bsd/kern/kern_phase_a_amfi.c b/bsd/kern/kern_phase_a_amfi.c
+index f263ce4..013a062 100644
+--- a/bsd/kern/kern_phase_a_amfi.c
++++ b/bsd/kern/kern_phase_a_amfi.c
+@@ -36,6 +36,11 @@
+ extern kern_return_t miniamfi_entitlement_boolean(struct proc *proc, const char *name);
+ extern kern_return_t miniamfi_entitlement_string(struct proc *proc, const char *name, const char *value);
+ extern kern_return_t miniamfi_entitlement_present(struct proc *proc, const char *name);
++#if defined(XNU_NATIVE_TRUST_CACHE) && XNU_NATIVE_TRUST_CACHE
++/* osfmk/kern/trustcache.h; bsd/ has no osfmk include path. */
++extern uint32_t lookup_in_static_trust_cache(const uint8_t cdhash[20]);
++#define Y35A_MINIAMFI_TC_FOUND 0x1u
++#endif
+ 
+ #define Y35A_MINIAMFI_CHECK_DYLD_POLICY      0x5a
+ #define Y35A_MINIAMFI_DYLD_OUTPUT_ALLOW_ALL  0x1ffULL
+@@ -58,6 +63,14 @@ y35a_phase_a_amfi_vnode_check_signature(__unused struct vnode *vp,
+ 	 * for a platform binary so launchd runs the system daemons
+ 	 * (ubc_subr.c sets csb_platform_binary from CS_PLATFORM_BINARY). */
+ 	*cs_flags |= CS_SIGNED;
++#if defined(XNU_NATIVE_TRUST_CACHE) && XNU_NATIVE_TRUST_CACHE
++	/* exp46: a cdhash in the iBoot static TrustCache is a platform
++	 * binary regardless of signature form (csb_cdhash is filled before
++	 * mac_vnode_check_signature in ubc_cs_blob_add). */
++	if ((lookup_in_static_trust_cache(cs_blob->csb_cdhash) & 0xffu) == Y35A_MINIAMFI_TC_FOUND) {
++		*cs_flags |= CS_PLATFORM_BINARY;
++	}
++#endif
+ 	if (*cs_flags & CS_ADHOC) {
+ 		*cs_flags |= CS_PLATFORM_BINARY;
+ 	}
+diff --git a/osfmk/arm64/y35a_trustcache.c b/osfmk/arm64/y35a_trustcache.c
+new file mode 100644
+index 0000000..e5346a7
+--- /dev/null
++++ b/osfmk/arm64/y35a_trustcache.c
+@@ -0,0 +1,133 @@
++/*
++ * Y35A exp46: ARM64 static TrustCache runtime for xnu-4903 (494ffe1c).
++ *
++ * 4903 ships the trust cache ABI (osfmk/kern/trustcache.h) and the ARM64
++ * early mapping of the iBoot "chosen/memory-map/TrustCache" range into
++ * segEXTRADATA (osfmk/arm64/arm_vm_init.c), but the ARM implementation of
++ * trust_cache_init / lookup_in_static_trust_cache lives in closed source.
++ * This file supplies the static (iBoot-delivered) half only: v1 modules,
++ * sorted binary lookup, bounds and sort validation at init. No loadable
++ * caches, no Image4, no PPL (pmap_in_ppl=false on iOS 12 ARM64, r158).
++ *
++ * Behaviour model: scripts/y35a/r158_trustcache_harness.py lookup_static.
++ * Any malformed input disables the whole static cache (lookup returns 0);
++ * it never grants trust on a parse error.
++ */
++#if defined(XNU_NATIVE_TRUST_CACHE) && XNU_NATIVE_TRUST_CACHE
++#include <stdint.h>
++#include <stdbool.h>
++#include <string.h>
++#include <mach/vm_types.h>
++#include <kern/trustcache.h>
++
++extern vm_offset_t   segEXTRADATA;
++extern unsigned long segSizeEXTRADATA;
++
++#define Y35A_TC_MAX_CACHES 16u
++
++/* Readable from a debugger / nm; reason 0 = accepted. */
++extern uint32_t y35a_trust_cache_module_count;
++extern uint32_t y35a_trust_cache_reject_reason;
++uint32_t y35a_trust_cache_module_count;
++uint32_t y35a_trust_cache_reject_reason;
++
++static struct trust_cache_module1 const *y35a_tc_modules[Y35A_TC_MAX_CACHES];
++
++static bool
++y35a_tc_module_valid(uint8_t const *base, uint64_t len, uint64_t off)
++{
++	struct trust_cache_module1 const *m;
++	uint64_t need;
++	uint32_t i;
++
++	if (off > len || len - off < sizeof(*m)) {
++		return false;
++	}
++	m = (struct trust_cache_module1 const *)(base + off);
++	if (m->version != 1) {
++		return false;
++	}
++	need = (uint64_t)m->num_entries * sizeof(struct trust_cache_entry1);
++	if (need > len - off - sizeof(*m)) {
++		return false;
++	}
++	for (i = 1; i < m->num_entries; i++) {
++		if (memcmp(m->entries[i - 1].cdhash, m->entries[i].cdhash, CS_CDHASH_LEN) >= 0) {
++			return false;
++		}
++	}
++	return true;
++}
++
++void
++trust_cache_init(void)
++{
++	uint8_t const *base = (uint8_t const *)segEXTRADATA;
++	uint64_t len = segSizeEXTRADATA;
++	struct serialized_trust_caches const *sc;
++	uint32_t i, n;
++
++	y35a_trust_cache_module_count = 0;
++	if (base == NULL || len < sizeof(*sc)) {
++		y35a_trust_cache_reject_reason = 1;
++		return;
++	}
++	sc = (struct serialized_trust_caches const *)base;
++	n = sc->num_caches;
++	if (n > Y35A_TC_MAX_CACHES || (uint64_t)n * sizeof(uint32_t) > len - sizeof(*sc)) {
++		y35a_trust_cache_reject_reason = 2;
++		return;
++	}
++	for (i = 0; i < n; i++) {
++		uint64_t off = sc->offsets[i];
++		if (!y35a_tc_module_valid(base, len, off)) {
++			y35a_trust_cache_reject_reason = 0x100u + i;
++			return;
++		}
++		y35a_tc_modules[i] = (struct trust_cache_module1 const *)(base + off);
++	}
++	y35a_trust_cache_reject_reason = 0;
++	y35a_trust_cache_module_count = n;
++}
++
++bool
++lookup_in_trust_cache_module(struct trust_cache_module1 const * const module,
++    uint8_t const cdhash[CS_CDHASH_LEN],
++    uint8_t       * const hash_type,
++    uint8_t       * const flags)
++{
++	uint32_t lo = 0, hi = module->num_entries;
++
++	while (lo < hi) {
++		uint32_t mid = lo + (hi - lo) / 2;
++		int c = memcmp(module->entries[mid].cdhash, cdhash, CS_CDHASH_LEN);
++		if (c == 0) {
++			*hash_type = module->entries[mid].hash_type;
++			*flags = module->entries[mid].flags;
++			return true;
++		}
++		if (c < 0) {
++			lo = mid + 1;
++		} else {
++			hi = mid;
++		}
++	}
++	return false;
++}
++
++uint32_t
++lookup_in_static_trust_cache(const uint8_t cdhash[CS_CDHASH_LEN])
++{
++	uint32_t i;
++	uint8_t ht = 0, fl = 0;
++
++	for (i = 0; i < y35a_trust_cache_module_count; i++) {
++		if (lookup_in_trust_cache_module(y35a_tc_modules[i], cdhash, &ht, &fl)) {
++			return ((uint32_t)ht << TC_LOOKUP_HASH_TYPE_SHIFT)
++			       | ((uint32_t)fl << TC_LOOKUP_FLAGS_SHIFT)
++			       | TC_LOOKUP_FOUND;
++		}
++	}
++	return 0;
++}
++#endif /* XNU_NATIVE_TRUST_CACHE */
+diff --git a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
+index 239a784..e988210 100644
+--- a/osfmk/conf/files.arm64
++++ b/osfmk/conf/files.arm64
+@@ -8,6 +8,7 @@ osfmk/vm/vm_fourk_pager.c	 standard
+ osfmk/arm64/hi_res_clock_map.c 	optional hi_res_clock
+ 
+ osfmk/arm/pmap.c		standard
++osfmk/arm64/y35a_trustcache.c	standard
+ 
+ osfmk/arm64/bsd_arm64.c		optional mach_bsd
+ osfmk/arm/machdep_call.c	optional mach_bsd
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+index 4dc5110..bef5895 100644
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -76,6 +76,7 @@
+ #include <mach/task_special_ports.h>
+ #include <mach/vm_param.h>
+ #include <ipc/ipc_init.h>
++#include <kern/trustcache.h>
+ #include <kern/assert.h>
+ #include <kern/mach_param.h>
+ #include <kern/misc_protos.h>
+@@ -320,6 +321,12 @@ kernel_bootstrap(void)
+ 
+ 	kernel_bootstrap_log("cs_init");
+ 	cs_init();
++#if defined(XNU_NATIVE_TRUST_CACHE) && XNU_NATIVE_TRUST_CACHE
++	/* Y35A exp46: segEXTRADATA is final after arm_vm_init; parse the
++	 * iBoot static TrustCache before any exec can reach AMFI. */
++	kernel_bootstrap_log("trust_cache_init");
++	trust_cache_init();
++#endif
+ 
+ 	kernel_bootstrap_log("vm_mem_init");
+ 	vm_mem_init();

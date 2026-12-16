@@ -264,6 +264,7 @@ def make_step_command(
     native_minicrypto: bool = False,
     native_hfs: bool = False,
     native_miniamfi: bool = False,
+    native_trust_cache: bool = False,
     driver_archives: list[Path] | None = None,
 ) -> list[str]:
     if target not in ("installhdrs", "build"):
@@ -287,6 +288,8 @@ def make_step_command(
         other_cflags.append("-DXNU_NATIVE_HFS=1")
     if native_miniamfi:
         other_cflags.append("-DXNU_NATIVE_MINIAMFI=1")
+    if native_trust_cache:
+        other_cflags.append("-DXNU_NATIVE_TRUST_CACHE=1")
     if driver_archives:
         other_cflags.extend(("-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"))
     command = [
@@ -855,6 +858,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="activate the vendored HFS root slice (XNU_NATIVE_HFS)")
     parser.add_argument("--native-miniamfi", action="store_true",
                         help="activate the vendored miniamfi entitlements slice (XNU_NATIVE_MINIAMFI)")
+    parser.add_argument("--native-trust-cache", action="store_true",
+                        help="activate the ARM64 static TrustCache slice (XNU_NATIVE_TRUST_CACHE)")
     parser.add_argument("--expected-sha256", help="optional exact kernel hash gate")
     parser.add_argument("--manifest", type=Path,
                         help="optional matching readback manifest for the final XNU static gate")
@@ -1080,6 +1085,7 @@ def _execute_run(
             native_minicrypto=args.native_minicrypto,
             native_hfs=args.native_hfs,
             native_miniamfi=args.native_miniamfi,
+            native_trust_cache=args.native_trust_cache,
             driver_archives=staged_driver_archives,
         )
         _run_logged(target, command, cwd=staged_source, env=env,
@@ -1134,6 +1140,7 @@ def _execute_run(
                 # Order-39 miniamfi swap form: the chain-final policy answers
                 # every pid with the allow-all dyld mask and grants the
                 # platform bit to adhoc signatures.
+                expected_tc = bool(args.native_trust_cache)
                 phase_a_report = verification_report.get("phase_a_amfi")
                 required_phase_a_fields = {
                     "kind", "patch_sha256", "policy_name", "allowed_pid", "allowed_request",
@@ -1151,7 +1158,7 @@ def _execute_run(
                         or phase_a_report.get("adhoc_platform_binary_grant") is not True
                         or phase_a_report.get("other_requests") != "ENOPOLICY"
                         or phase_a_report.get("vnode_signature_bypass") is not False
-                        or phase_a_report.get("trustcache_or_ppl_implementation") is not False
+                        or phase_a_report.get("trustcache_or_ppl_implementation") is not expected_tc
                         or phase_a_report.get("runtime_qualified") is not False
                         or not isinstance(phase_a_report.get("patch_sha256"), str)
                         or len(phase_a_report["patch_sha256"]) != 64):
@@ -1299,6 +1306,7 @@ def main(argv: list[str] | None = None) -> int:
             native_minicrypto=args.native_minicrypto,
             native_hfs=args.native_hfs,
             native_miniamfi=args.native_miniamfi,
+            native_trust_cache=args.native_trust_cache,
             driver_archives=[Path(path) for path in args.driver_archive],
         ) for target in ("installhdrs", "build")]
         print(json.dumps({"ok": True, "plan_only": True, "inputs": assets,
@@ -1310,6 +1318,7 @@ def main(argv: list[str] | None = None) -> int:
                               "native_minicrypto": args.native_minicrypto,
                               "native_hfs": args.native_hfs,
                               "native_miniamfi": args.native_miniamfi,
+                              **({"native_trust_cache": True} if args.native_trust_cache else {}),
                               "other_cflags": ["-DXNU_NATIVE_EARLY_FAULT=1", "-DOS_FIREHOSE_SPI=1"]
                               + (["-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]
                                  if driver_archives else [])
@@ -1319,7 +1328,8 @@ def main(argv: list[str] | None = None) -> int:
                               + (["-DXNU_Y35A_STORAGE_FALLBACK=1"] if args.y35a_storage_fallback else [])
                               + (["-DXNU_NATIVE_MINICRYPTO=1"] if args.native_minicrypto else [])
                               + (["-DXNU_NATIVE_HFS=1"] if args.native_hfs else [])
-                              + (["-DXNU_NATIVE_MINIAMFI=1"] if args.native_miniamfi else []),
+                              + (["-DXNU_NATIVE_MINIAMFI=1"] if args.native_miniamfi else [])
+                              + (["-DXNU_NATIVE_TRUST_CACHE=1"] if args.native_trust_cache else []),
                           }, "commands": planned}, indent=2))
         return 0
 
@@ -1355,6 +1365,7 @@ def main(argv: list[str] | None = None) -> int:
             "native_minicrypto": args.native_minicrypto,
             "native_hfs": args.native_hfs,
             "native_miniamfi": args.native_miniamfi,
+            **({"native_trust_cache": True} if args.native_trust_cache else {}),
             "other_cflags": ["-DXNU_NATIVE_EARLY_FAULT=1", "-DOS_FIREHOSE_SPI=1"]
             + (["-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]
                if driver_archives else [])
@@ -1364,7 +1375,8 @@ def main(argv: list[str] | None = None) -> int:
             + (["-DXNU_Y35A_STORAGE_FALLBACK=1"] if args.y35a_storage_fallback else [])
             + (["-DXNU_NATIVE_MINICRYPTO=1"] if args.native_minicrypto else [])
             + (["-DXNU_NATIVE_HFS=1"] if args.native_hfs else [])
-            + (["-DXNU_NATIVE_MINIAMFI=1"] if args.native_miniamfi else []),
+            + (["-DXNU_NATIVE_MINIAMFI=1"] if args.native_miniamfi else [])
+            + (["-DXNU_NATIVE_TRUST_CACHE=1"] if args.native_trust_cache else []),
         },
         "warning": "Diagnostic-patched XNU input; not a vanilla or production release build.",
     }
