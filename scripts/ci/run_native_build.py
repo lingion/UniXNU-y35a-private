@@ -274,6 +274,10 @@ def main() -> int:
                         help="M7: touch/HID InputBundle archive; required iff manifest has input_driver_artifact")
     parser.add_argument("--input-driver-manifest", type=Path,
                         help="M7: InputBundle driver-bundle.json; required iff manifest has input_driver_artifact")
+    parser.add_argument("--display-driver-archive", type=Path, action="append",
+                        help="W8-3: QcomDisplay DisplayBundle archive; required iff manifest has display_driver_artifact")
+    parser.add_argument("--display-driver-manifest", type=Path,
+                        help="W8-3: DisplayBundle driver-bundle.json; required iff manifest has display_driver_artifact")
     parser.add_argument("--libpthread-source", type=Path,
                         help="exp47: libpthread-330.250.2 checkout; required iff manifest has libpthread")
     args = parser.parse_args()
@@ -348,6 +352,32 @@ def main() -> int:
                 failures.append("--input-driver-manifest sha256 does not match manifest input_driver_artifact.bundle_manifest")
     elif args.input_driver_archive or args.input_driver_manifest is not None:
         failures.append("--input-driver-* given but manifest has no input_driver_artifact block")
+    dda = manifest.get("display_driver_artifact")
+    if dda is not None:
+        if not isinstance(dda, dict):
+            failures.append("manifest display_driver_artifact must be an object")
+            dda = {}
+        for key in ("name", "head_sha", "artifact_zip_digest"):
+            if not isinstance(dda.get(key), str) or not dda.get(key):
+                failures.append(f"manifest display_driver_artifact.{key} is required")
+        for key in ("run_id", "artifact_id"):
+            if not isinstance(dda.get(key), int):
+                failures.append(f"manifest display_driver_artifact.{key} must be an integer")
+        archives = args.display_driver_archive or []
+        if len(archives) != 1 or args.display_driver_manifest is None:
+            failures.append("manifest display_driver_artifact requires exactly one --display-driver-archive and --display-driver-manifest")
+        else:
+            pin = dda.get("archive", {}) if isinstance(dda.get("archive"), dict) else {}
+            a = archives[0]
+            if (not a.is_file() or a.name != "libQcomDisplay.a" or a.name != pin.get("name")
+                    or a.stat().st_size != pin.get("size") or sha256(a) != pin.get("sha256")):
+                failures.append("--display-driver-archive bytes do not match manifest display_driver_artifact.archive")
+            mf = args.display_driver_manifest
+            bm = dda.get("bundle_manifest", {}) if isinstance(dda.get("bundle_manifest"), dict) else {}
+            if not mf.is_file() or sha256(mf) != bm.get("sha256"):
+                failures.append("--display-driver-manifest sha256 does not match manifest display_driver_artifact.bundle_manifest")
+    elif args.display_driver_archive or args.display_driver_manifest is not None:
+        failures.append("--display-driver-* given but manifest has no display_driver_artifact block")
     if manifest.get("source_ref") != args.source_ref:
         failures.append("workflow source_ref does not match native manifest")
     if not isinstance(manifest.get("driver_artifact"), dict):
@@ -496,6 +526,11 @@ def main() -> int:
             command.extend(["--input-driver-archive", str(archive.resolve())])
         if args.input_driver_manifest:
             command.extend(["--input-driver-manifest", str(args.input_driver_manifest.resolve())])
+    if dda is not None:
+        for archive in (args.display_driver_archive or []):
+            command.extend(["--display-driver-archive", str(archive.resolve())])
+        if args.display_driver_manifest:
+            command.extend(["--display-driver-manifest", str(args.display_driver_manifest.resolve())])
     if lp is not None and args.libpthread_source is not None:
         command.extend(["--libpthread-source", str(args.libpthread_source.resolve())])
         for path in libpthread_patch_paths:
@@ -521,6 +556,11 @@ def main() -> int:
                                   for path in (args.input_driver_archive or [])],
         "input_driver_manifest_sha256": (sha256(args.input_driver_manifest.resolve())
                                          if args.input_driver_manifest else None),
+        **({"display_driver_archives": [{"path": str(p.resolve()), "sha256": sha256(p.resolve())}
+                                        for p in (args.display_driver_archive or [])],
+            "display_driver_manifest_sha256": (sha256(args.display_driver_manifest.resolve())
+                                               if args.display_driver_manifest else None)}
+           if dda is not None else {}),
         "static_verifier": str(static_verifier),
         "static_verifier_sha256": static_verifier_sha,
         "patches": [{"path": str(path), "sha256": sha256(path)} for path in patch_paths],

@@ -62,9 +62,13 @@ jobs:
         run: python scripts/ci/compile_r208_input_bundle.py check --repo-root .
       - name: DisplayBundle source closure
         run: python scripts/ci/compile_r208_display_bundle.py check --repo-root .
+      - name: Install pytest
+        run: python -m pip install --disable-pip-version-check pytest
       - name: InputBundle contract tests
-        run: python -m unittest -v tests/test_compile_r208_input_bundle.py tests/test_y35a_touch_integration.py \
-            tests/test_y35a_qcom_display.py
+        run: |
+          set -euo pipefail
+          python -m unittest -v tests/test_compile_r208_input_bundle.py tests/test_y35a_touch_integration.py
+          python -m pytest -v tests/test_y35a_qcom_display.py
 
   input-bundle:
     needs: contracts

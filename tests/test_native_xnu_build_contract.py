@@ -1106,6 +1106,29 @@ class NativeXnuBuildContractTest(unittest.TestCase):
         self.assertIn('-DXNU_NATIVE_TOUCH=1', flags)
         self.assertNotIn('-DXNU_NATIVE_SDCC=1', flags)
 
+    def test_display_bundle_is_force_loaded_after_input_archive(self):
+        command = self._input_step(driver_archives=[Path('/tmp/libQcomSdcc.a')],
+                                   input_driver_archives=[Path('/tmp/libQcomInput.a')],
+                                   display_driver_archives=[Path('/tmp/libQcomDisplay.a')])
+        libs = next(v for v in command if v.startswith('LD_KERNEL_LIBS='))
+        self.assertLess(libs.index('libQcomSdcc.a'), libs.index('libQcomInput.a'))
+        self.assertLess(libs.index('libQcomInput.a'), libs.index('libQcomDisplay.a'))
+        flags = next(v for v in command if v.startswith('OTHER_CFLAGS='))
+        self.assertIn('-DXNU_NATIVE_DISPLAY=1', flags)
+
+    def test_storage_and_input_commands_unchanged_by_display_support(self):
+        kw = dict(driver_archives=[Path('/tmp/libQcomSdcc.a')],
+                  input_driver_archives=[Path('/tmp/libQcomInput.a')])
+        self.assertEqual(self._input_step(**kw), self._input_step(**kw, display_driver_archives=[]))
+        self.assertNotIn('XNU_NATIVE_DISPLAY', ' '.join(self._input_step(**kw)))
+
+    def test_display_role_is_separate_channel(self):
+        self.assertNotIn(MODULE.DISPLAY_DRIVER_ROLE, MODULE.DRIVER_REQUIRED_SYMBOLS_BY_ROLE)
+        self.assertNotEqual(MODULE.DISPLAY_DRIVER_ROLE, MODULE.INPUT_DRIVER_ROLE)
+        with self.assertRaises(SystemExit):
+            MODULE.load_display_driver_integration([Path('/tmp/libQcomDisplay.a')], None)
+        self.assertIsNone(MODULE.load_display_driver_integration([], None))
+
     def test_input_bundle_role_is_not_a_storage_role(self):
         self.assertNotIn(MODULE.INPUT_DRIVER_ROLE, MODULE.DRIVER_REQUIRED_SYMBOLS_BY_ROLE)
         self.assertNotEqual(MODULE.INPUT_DRIVER_ROLE, MODULE.DRIVER_INTEGRATION_ROLE)

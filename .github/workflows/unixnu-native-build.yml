@@ -364,6 +364,38 @@ jobs:
           else
             echo "manifest has no input_driver_artifact; skipping (exp43/exp44/exp46/exp47 contract)"
           fi
+      - name: Download hash-bound DisplayBundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if python3 -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('display_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r DS_RUN DS_NAME DS_ID DS_DIGEST DS_SHA < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["display_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$DS_RUN" --repo "${{ github.repository }}" --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$DS_SHA\")" | grep -q . \
+              || { echo "display bundle run is not a successful run at pinned head_sha"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DS_RUN/artifacts" \
+              --jq "[.artifacts[] | select(.name == \"$DS_NAME\" and .id == $DS_ID and .digest == \"$DS_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "display bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-display"
+            gh run download "$DS_RUN" --repo "${{ github.repository }}" --name "$DS_NAME" --dir "$RUNNER_TEMP/r208-display"
+            python3 - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-display" <<'PY3'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["display_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / "libQcomDisplay.a"
+          b = root / "driver-bundle.json"
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("DisplayBundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("DisplayBundle driver-bundle.json does not match manifest pin")
+          PY3
+            echo "DISPLAY_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-display/libQcomDisplay.a" >> "$GITHUB_ENV"
+            echo "DISPLAY_DRIVER_MANIFEST=$RUNNER_TEMP/r208-display/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no display_driver_artifact; skipping (exp47/ios12-bringup-v1 contract)"
+          fi
       - name: Prepare exact native inputs
         run: |
           python scripts/ci/prepare_native_inputs.py \
@@ -400,6 +432,8 @@ jobs:
             --driver-manifest "$RUNNER_TEMP/r208-driver/driver-bundle.json" \
             ${INPUT_DRIVER_ARCHIVE:+--input-driver-archive "$INPUT_DRIVER_ARCHIVE"} \
             ${INPUT_DRIVER_MANIFEST:+--input-driver-manifest "$INPUT_DRIVER_MANIFEST"} \
+            ${DISPLAY_DRIVER_ARCHIVE:+--display-driver-archive "$DISPLAY_DRIVER_ARCHIVE"} \
+            ${DISPLAY_DRIVER_MANIFEST:+--display-driver-manifest "$DISPLAY_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
             --plan-only | tee "$RUNNER_TEMP/native-build-plan.json"
       - name: Run native build
@@ -423,6 +457,8 @@ jobs:
             --driver-manifest "$RUNNER_TEMP/r208-driver/driver-bundle.json" \
             ${INPUT_DRIVER_ARCHIVE:+--input-driver-archive "$INPUT_DRIVER_ARCHIVE"} \
             ${INPUT_DRIVER_MANIFEST:+--input-driver-manifest "$INPUT_DRIVER_MANIFEST"} \
+            ${DISPLAY_DRIVER_ARCHIVE:+--display-driver-archive "$DISPLAY_DRIVER_ARCHIVE"} \
+            ${DISPLAY_DRIVER_MANIFEST:+--display-driver-manifest "$DISPLAY_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"}
       - name: Upload build provenance and logs
         if: always()

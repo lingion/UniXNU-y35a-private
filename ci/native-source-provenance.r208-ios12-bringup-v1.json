@@ -421,8 +421,8 @@
   "source_diff": null,
   "source_provenance_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "static_verification": {
-    "script": "scripts/ci/verify_r208_native_kernel_v2.py",
-    "sha256": "9f0e87ab0894ae5837bdd33a21ae3988f37c770311db54edd07fd00233ed1ef4"
+    "script": "scripts/ci/verify_r208_native_kernel_v3.py",
+    "sha256": "93e5bc07f66f91342a7bf634acd2d9e3df89b84fd2a27d39b5d698e0798363b5"
   },
   "exp47_experiment": {
     "base_chain_orders": "0..46 (exp46 47-patch chain exact)",

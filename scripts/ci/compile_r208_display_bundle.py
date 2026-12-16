@@ -6,6 +6,7 @@ and InputBundle channels are not touched. Mirrors compile_r208_input_bundle.
 
   check    offline: verify the source closure and print its hashes
   package  offline: bind an existing archive into DisplayBundle/driver-bundle.json
+  compile  CI (macOS + exact XNU installhdrs): compile, archive, nm-audit and package
 """
 from __future__ import annotations
 
@@ -13,6 +14,8 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import importlib.util
+import os
 import subprocess
 import sys
 
@@ -32,6 +35,12 @@ COMPONENTS = {
     },
 }
 REQUIRED_SYMBOLS = sorted(c["symbol"] for c in COMPONENTS.values())
+# Every extern "C" marker in NativeDisplay.cpp; the CI producer proves all are exported.
+EXPORTED_SYMBOLS = sorted(["_native_display_started", "_native_display_tmark_e5",
+                           "_native_display_tmark_e6", "_native_display_swaps",
+                           "_native_display_rejects", "_native_display_last_selector"])
+INCLUDE_DIRS = ["drivers/QcomDisplay"]
+CONSUMER_CLI = ["--display-driver-archive", "--display-driver-manifest"]
 PERSONALITY_PATCH = "patches/arm-driver-4903/0008-qcom-display-personality.patch"
 
 
@@ -62,7 +71,16 @@ def archive_defined_symbols(archive: Path) -> set[str]:
     return {line.strip() for line in result.stdout.splitlines() if line.strip()}
 
 
-def build_manifest(archive: Path, sources: list[dict], *, symbols: set[str]) -> dict:
+def _input_helpers():
+    path = Path(__file__).resolve().with_name("compile_r208_input_bundle.py")
+    spec = importlib.util.spec_from_file_location("compile_r208_input_bundle", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def build_manifest(archive: Path, sources: list[dict], *, symbols: set[str],
+                   producer: dict | None = None) -> dict:
     if archive.name != ARCHIVE_NAME:
         raise SystemExit(f"DisplayBundle archive must be named {ARCHIVE_NAME}")
     if archive.read_bytes()[:8] != b"!<arch>\n":
@@ -71,12 +89,63 @@ def build_manifest(archive: Path, sources: list[dict], *, symbols: set[str]) -> 
     if missing:
         raise SystemExit("DisplayBundle archive does not export: " + ", ".join(missing))
     return {"schema": SCHEMA,
-            "integration": {"role": ROLE, "force_load": True, "consumer": None},
+            "integration": {"role": ROLE, "force_load": True,
+                            "consumer": "scripts/build-xnu-4903-native.py", "cli": CONSUMER_CLI},
             "components": list(COMPONENTS), "required_symbols": REQUIRED_SYMBOLS,
             "xnu_commit": XNU_COMMIT,
             "archive": {"name": archive.name, "size": archive.stat().st_size,
                         "sha256": sha256(archive)},
-            "source_files": sources, "producer": {"mode": "package"}}
+            "source_files": sources, "producer": producer or {"mode": "package"}}
+
+
+def cmd_compile(args) -> int:
+    helpers = _input_helpers()
+    repo, xnu = args.repo_root.resolve(strict=True), args.xnu_source.resolve(strict=True)
+    generated = args.generated_headers.resolve(strict=True)
+    sources = source_closure(repo)
+    env = os.environ.copy()
+    env.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
+    commit = helpers._run(["git", "-C", str(xnu), "rev-parse", "HEAD"], env)
+    if commit != XNU_COMMIT:
+        raise SystemExit(f"XNU checkout {commit} does not match {XNU_COMMIT}")
+    clang = helpers._run(["/usr/bin/xcrun", "--find", "clang++"], env)
+    sdk = helpers._run(["/usr/bin/xcrun", "--sdk", "iphoneos", "--show-sdk-path"], env)
+    work = args.output / "objects"
+    work.mkdir(parents=True, exist_ok=True)
+    base = helpers.compile_flags(xnu, generated, repo, sdk, clang)
+    for rel in INCLUDE_DIRS:
+        base += ["-I", str(repo / rel)]
+    obj = work / "QcomDisplay.o"
+    argv = base + ["-c", str(repo / COMPONENTS["QcomDisplay"]["entry"]), "-o", str(obj)]
+    result = subprocess.run(argv, capture_output=True, text=True, env=env, check=False)
+    step = {"component": "QcomDisplay", "argv": argv, "exit_code": result.returncode,
+            "stderr": result.stderr}
+    if result.returncode:
+        (args.output / "compile-report.json").write_text(json.dumps([step], indent=2) + "\n")
+        raise SystemExit("QcomDisplay compile failed; report preserved")
+    archive = work / ARCHIVE_NAME
+    archive.unlink(missing_ok=True)
+    helpers._run(["/usr/bin/xcrun", "ar", "-rcs", str(archive), str(obj)], env)
+    helpers.normalize_ar_timestamps(archive)
+    symbols = archive_defined_symbols(archive)
+    missing = sorted(set(EXPORTED_SYMBOLS) - symbols)
+    if missing:
+        raise SystemExit("DisplayBundle archive does not export: " + ", ".join(missing))
+    producer = {"mode": "compile", "clang": clang,
+                "clang_version": helpers._run([clang, "--version"], env), "sdk": sdk,
+                "objects": [{"path": obj.name, "sha256": sha256(obj)}],
+                "exported_symbols": EXPORTED_SYMBOLS,
+                "steps": [{"component": "QcomDisplay", "exit_code": 0}]}
+    manifest = build_manifest(archive, sources, symbols=symbols, producer=producer)
+    bundle = args.output / BUNDLE_DIR
+    bundle.mkdir(parents=True, exist_ok=True)
+    (bundle / ARCHIVE_NAME).write_bytes(archive.read_bytes())
+    if sha256(bundle / ARCHIVE_NAME) != manifest["archive"]["sha256"]:
+        raise SystemExit("DisplayBundle archive changed while packaging")
+    path = bundle / MANIFEST_NAME
+    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    print(path)
+    return 0
 
 
 def cmd_check(args) -> int:
@@ -111,6 +180,12 @@ def main(argv: list[str] | None = None) -> int:
     package.add_argument("--output", type=Path, required=True)
     package.add_argument("--assume-symbols", nargs="*")
     package.set_defaults(func=cmd_package)
+    comp = sub.add_parser("compile")
+    comp.add_argument("--repo-root", type=Path, required=True)
+    comp.add_argument("--xnu-source", type=Path, required=True)
+    comp.add_argument("--generated-headers", type=Path, required=True)
+    comp.add_argument("--output", type=Path, required=True)
+    comp.set_defaults(func=cmd_compile)
     args = parser.parse_args(argv)
     return args.func(args)
 

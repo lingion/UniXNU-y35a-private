@@ -612,11 +612,11 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v1.json",
-  "source_provenance_sha256": "c8c2034f1c6fde6dea8689afbdd6f8da9203647c6ab870e79a9a138cf1262c20",
+  "source_provenance_sha256": "398943cebddfdf4a84bf11a443588c65c5e58cf43ca46849f4c90e882e44f849",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
-    "script": "scripts/ci/verify_r208_native_kernel_v2.py",
-    "sha256": "9f0e87ab0894ae5837bdd33a21ae3988f37c770311db54edd07fd00233ed1ef4"
+    "script": "scripts/ci/verify_r208_native_kernel_v3.py",
+    "sha256": "93e5bc07f66f91342a7bf634acd2d9e3df89b84fd2a27d39b5d698e0798363b5"
   },
   "libpthread": {
     "tag": "libpthread-330.250.2",

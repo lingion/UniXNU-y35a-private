@@ -71,6 +71,17 @@ INPUT_DRIVER_KNOWN_SYMBOLS = INPUT_DRIVER_BASELINE_SYMBOLS | INPUT_DRIVER_PHASEB
 # Full contract emitted by the current producer (compile_r208_input_bundle.py).
 INPUT_DRIVER_REQUIRED_SYMBOLS = set(INPUT_DRIVER_KNOWN_SYMBOLS)
 INPUT_DRIVER_SYMBOL_KEYS = ("required_symbols", "extra_symbols", "symbols")
+# W8-3: optional third channel, the QcomDisplay IOMobileFramebuffer shell (DisplayBundle).
+DISPLAY_DRIVER_ROLE = "display-framebuffer"
+DISPLAY_DRIVER_SCHEMA = "r208-display-bundle-v1"
+DISPLAY_DRIVER_COMPONENTS = ["QcomDisplay"]
+DISPLAY_DRIVER_ARCHIVE = "libQcomDisplay.a"
+DISPLAY_DRIVER_BASELINE_SYMBOLS = frozenset({"_native_display_started"})
+# Every extern "C" marker exported by drivers/QcomDisplay/NativeDisplay.cpp.
+DISPLAY_DRIVER_KNOWN_SYMBOLS = frozenset({
+    "_native_display_started", "_native_display_tmark_e5", "_native_display_tmark_e6",
+    "_native_display_swaps", "_native_display_rejects", "_native_display_last_selector",
+})
 
 
 def sha256_file(path: Path) -> str:
@@ -286,6 +297,7 @@ def make_step_command(
     driver_archives: list[Path] | None = None,
     input_driver_archives: list[Path] | None = None,
     libpthread_archive: Path | None = None,
+    display_driver_archives: list[Path] | None = None,
 ) -> list[str]:
     if target not in ("installhdrs", "build"):
         raise ValueError(f"unsupported XNU make target: {target}")
@@ -314,6 +326,8 @@ def make_step_command(
         other_cflags.extend(("-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"))
     if input_driver_archives:
         other_cflags.append("-DXNU_NATIVE_TOUCH=1")
+    if display_driver_archives:
+        other_cflags.append("-DXNU_NATIVE_DISPLAY=1")
     # exp47: statically linked libpthread-330.250.2 component (order 47 registration).
     if libpthread_archive:
         other_cflags.append("-DXNU_Y35A_LIBPTHREAD=1")
@@ -343,7 +357,8 @@ def make_step_command(
     if target == "build":
         force_loads = [
             f"-Wl,-force_load,{path}"
-            for path in [*(driver_archives or []), *(input_driver_archives or [])]
+            for path in [*(driver_archives or []), *(input_driver_archives or []),
+                         *(display_driver_archives or [])]
         ]
         if libpthread_archive:
             force_loads.append(f"-Wl,-force_load,{libpthread_archive}")
@@ -788,6 +803,92 @@ def audit_input_driver_kernel(kernel: Path, manifest: dict) -> dict:
             "required_symbols": sorted(required), "missing_symbols": []}
 
 
+def display_archive_defined_symbols(archive: Path) -> set[str]:
+    """Defined external symbols of the DisplayBundle archive (fail-closed)."""
+    result = subprocess.run(["xcrun", "nm", "-g", "-U", "-j", str(archive)],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise SystemExit(f"display driver archive symbol inventory failed: {detail}")
+    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+
+
+def display_driver_required_symbols(data: dict) -> list[str]:
+    listed = data.get("required_symbols")
+    if (not isinstance(listed, list) or not all(isinstance(s, str) for s in listed)
+            or listed != sorted(set(listed))):
+        raise SystemExit("display driver required_symbols must be a sorted unique list")
+    missing = sorted(DISPLAY_DRIVER_BASELINE_SYMBOLS - set(listed))
+    if missing:
+        raise SystemExit("display driver required symbol contract mismatch: baseline missing "
+                         + ", ".join(missing))
+    unknown = sorted(set(listed) - DISPLAY_DRIVER_KNOWN_SYMBOLS)
+    if unknown:
+        raise SystemExit("display driver required symbol contract mismatch: unknown symbols "
+                         + ", ".join(unknown))
+    return sorted(set(listed) | DISPLAY_DRIVER_BASELINE_SYMBOLS)
+
+
+def validate_display_driver_manifest(manifest_path: Path, archive_paths: list[Path]) -> dict:
+    """Bind the QcomDisplay DisplayBundle: one archive, one role, nm-proven symbols."""
+    data = json.loads(manifest_path.read_text())
+    if len(archive_paths) != 1:
+        raise SystemExit("display driver bundle must be delivered as one archive")
+    if data.get("schema") != DISPLAY_DRIVER_SCHEMA:
+        raise SystemExit(f"display driver bundle schema must be {DISPLAY_DRIVER_SCHEMA!r}")
+    integration = data.get("integration", {})
+    if integration.get("role") != DISPLAY_DRIVER_ROLE:
+        raise SystemExit(f"display driver bundle role must be {DISPLAY_DRIVER_ROLE!r}")
+    if integration.get("force_load") is not True:
+        raise SystemExit("display driver bundle must require force_load=true")
+    if data.get("components") != DISPLAY_DRIVER_COMPONENTS:
+        raise SystemExit("display driver bundle components must be exactly QcomDisplay")
+    if data.get("xnu_commit") != XNU_COMMIT:
+        raise SystemExit("display driver XNU commit mismatch")
+    required = display_driver_required_symbols(data)
+    archive = data.get("archive", {})
+    archive_path = archive_paths[0]
+    if (archive_path.name != DISPLAY_DRIVER_ARCHIVE or archive_path.name != archive.get("name")
+            or archive_path.stat().st_size != archive.get("size")
+            or sha256_file(archive_path) != archive.get("sha256")):
+        raise SystemExit("display driver archive bytes do not match its bundle manifest")
+    missing = sorted(set(required) - display_archive_defined_symbols(archive_path))
+    if missing:
+        raise SystemExit("display driver archive does not define required symbols: "
+                         + ", ".join(missing))
+    data = dict(data)
+    data["effective_required_symbols"] = required
+    return data
+
+
+def load_display_driver_integration(archive_paths: list[Path],
+                                    manifest_path: Path | None) -> dict | None:
+    if archive_paths and manifest_path is None:
+        raise SystemExit("--display-driver-archive requires --display-driver-manifest")
+    if manifest_path is not None and not archive_paths:
+        raise SystemExit("--display-driver-manifest requires --display-driver-archive")
+    if manifest_path is None:
+        return None
+    return validate_display_driver_manifest(manifest_path.resolve(strict=True), archive_paths)
+
+
+def audit_display_driver_kernel(kernel: Path, manifest: dict) -> dict:
+    result = subprocess.run(["xcrun", "nm", "-g", "-j", str(kernel)],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise SystemExit(f"kernel symbol inventory failed: {result.stderr.strip()}")
+    required = set(manifest.get("effective_required_symbols")
+                   or display_driver_required_symbols(manifest))
+    missing = sorted(required - set(result.stdout.splitlines()))
+    if missing:
+        raise SystemExit("force-loaded display-framebuffer symbols missing from kernel: "
+                         + ", ".join(missing))
+    return {"status": "passed", "role": DISPLAY_DRIVER_ROLE,
+            "archive_sha256": manifest["archive"]["sha256"],
+            "components": list(DISPLAY_DRIVER_COMPONENTS),
+            "required_symbols": sorted(required), "missing_symbols": []}
+
+
 def _capture(command: list[str], *, env: dict[str, str] | None = None) -> str:
     result = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
     if result.returncode:
@@ -1058,6 +1159,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="InputBundle manifest binding the touch-input archive")
     parser.add_argument("--require-input-phaseb", action="store_true",
                         help="fail closed unless libQcomInput.a defines every Phase-B symbol")
+    parser.add_argument("--display-driver-archive", action="append", type=Path, default=[],
+                        help="QcomDisplay DisplayBundle archive (libQcomDisplay.a), force-loaded after input")
+    parser.add_argument("--display-driver-manifest", type=Path,
+                        help="DisplayBundle driver-bundle.json binding the display-framebuffer archive")
     parser.add_argument("--static-verifier", type=Path,
                         help="candidate-specific offline kernel verifier")
     parser.add_argument("--static-verifier-sha256",
@@ -1156,9 +1261,12 @@ def _execute_run(
     driver_manifest: dict | None = None,
     input_driver_archives: list[Path] | None = None,
     input_driver_manifest: dict | None = None,
+    display_driver_archives: list[Path] | None = None,
+    display_driver_manifest: dict | None = None,
 ) -> int:
     driver_archives = list(driver_archives or [])
     input_driver_archives = list(input_driver_archives or [])
+    display_driver_archives = list(display_driver_archives or [])
     if args.phase_a_amfi and args.static_verifier is None:
         raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
     (run_root / "logs").mkdir()
@@ -1176,6 +1284,18 @@ def _execute_run(
         staged.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(archive, staged)
         staged_input_archives.append(staged)
+    staged_display_archives = []
+    for archive in display_driver_archives:
+        staged = run_root / "inputs/display-archives" / archive.name
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(archive, staged)
+        staged_display_archives.append(staged)
+    if display_driver_manifest is not None:
+        display_manifest_path = getattr(args, "display_driver_manifest", None)
+        if display_manifest_path is None:
+            raise SystemExit("display driver manifest source path is missing")
+        _copy_tree(Path(display_manifest_path).resolve(strict=True).parent,
+                   run_root / "inputs/display-driver-bundle")
     if driver_manifest is not None:
         if args.driver_manifest is None:
             raise SystemExit("driver manifest source path is missing")
@@ -1292,6 +1412,7 @@ def _execute_run(
             native_trust_cache=args.native_trust_cache,
             driver_archives=staged_driver_archives,
             input_driver_archives=staged_input_archives,
+            display_driver_archives=staged_display_archives,
             libpthread_archive=libpthread_archive if target == "build" else None,
         )
         _run_logged(target, command, cwd=staged_source, env=env,
@@ -1312,6 +1433,10 @@ def _execute_run(
     if input_driver_manifest is not None:
         provenance["input_driver_integration"] = audit_input_driver_kernel(
             kernel, input_driver_manifest)
+        _write_json(provenance_path, provenance)
+    if display_driver_manifest is not None:
+        provenance["display_driver_integration"] = audit_display_driver_kernel(
+            kernel, display_driver_manifest)
         _write_json(provenance_path, provenance)
     if args.expected_sha256 and artifact["sha256"] != args.expected_sha256.lower():
         raise SystemExit(
@@ -1458,6 +1583,10 @@ def main(argv: list[str] | None = None) -> int:
     input_driver_manifest = load_input_driver_integration(
         input_driver_archives, args.input_driver_manifest,
         require_phaseb=bool(getattr(args, "require_input_phaseb", False)))
+    display_driver_archives = [Path(path).resolve(strict=True)
+                               for path in (getattr(args, "display_driver_archive", None) or [])]
+    display_driver_manifest = load_display_driver_integration(
+        display_driver_archives, getattr(args, "display_driver_manifest", None))
     static_verifier = args.static_verifier.resolve(strict=True) if args.static_verifier else None
     if args.phase_a_amfi and static_verifier is None:
         raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
@@ -1502,6 +1631,12 @@ def main(argv: list[str] | None = None) -> int:
             {"path": str(args.input_driver_manifest.resolve(strict=True)),
              "sha256": sha256_file(args.input_driver_manifest.resolve(strict=True))}
             if args.input_driver_manifest else None),
+        **({"display_driver_archives": [{"path": str(path), "sha256": sha256_file(path)}
+                                        for path in display_driver_archives],
+            "display_driver_manifest": {
+                "path": str(args.display_driver_manifest.resolve(strict=True)),
+                "sha256": sha256_file(args.display_driver_manifest.resolve(strict=True))}}
+           if display_driver_manifest is not None else {}),
         "driver_contract": ({"path": str(args.driver_contract.resolve(strict=True)),
                              "sha256": sha256_file(args.driver_contract.resolve(strict=True))}
                             if args.driver_contract else None),
@@ -1530,6 +1665,7 @@ def main(argv: list[str] | None = None) -> int:
             native_trust_cache=args.native_trust_cache,
             driver_archives=[Path(path) for path in args.driver_archive],
             input_driver_archives=[Path(path) for path in args.input_driver_archive],
+            display_driver_archives=list(display_driver_archives),
             libpthread_archive=(plan_root / "libpthread/libpthread_kernel_330.a"
                                 if args.libpthread_source and target == "build" else None),
         ) for target in ("installhdrs", "build")]
@@ -1547,6 +1683,7 @@ def main(argv: list[str] | None = None) -> int:
                               + (["-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]
                                  if driver_archives else [])
                               + (["-DXNU_NATIVE_TOUCH=1"] if input_driver_archives else [])
+                              + (["-DXNU_NATIVE_DISPLAY=1"] if display_driver_archives else [])
                               + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
                               + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
                               + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
@@ -1571,8 +1708,10 @@ def main(argv: list[str] | None = None) -> int:
     input_paths = [
         *referenced_tree_paths([overlay_input]), source, source_provenance,
         fakeroot_input, wrapper_input, *patch_paths, *xcode_paths, *driver_archives,
-        *input_driver_archives,
+        *input_driver_archives, *display_driver_archives,
     ]
+    if display_driver_manifest is not None:
+        input_paths.append(args.display_driver_manifest.resolve(strict=True))
     if args.input_driver_manifest:
         input_paths.append(args.input_driver_manifest.resolve(strict=True))
     if args.libpthread_source:
@@ -1602,6 +1741,7 @@ def main(argv: list[str] | None = None) -> int:
             + (["-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"]
                if driver_archives else [])
             + (["-DXNU_NATIVE_TOUCH=1"] if input_driver_archives else [])
+                              + (["-DXNU_NATIVE_DISPLAY=1"] if display_driver_archives else [])
             + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
             + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
             + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
@@ -1628,6 +1768,8 @@ def main(argv: list[str] | None = None) -> int:
             driver_archives=driver_archives, driver_manifest=driver_manifest,
             input_driver_archives=input_driver_archives,
             input_driver_manifest=input_driver_manifest,
+            display_driver_archives=display_driver_archives,
+            display_driver_manifest=display_driver_manifest,
         ),
     )
 

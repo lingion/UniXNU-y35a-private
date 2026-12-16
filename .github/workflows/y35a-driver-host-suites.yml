@@ -70,7 +70,9 @@ jobs:
           done
       - name: Touch integration contract
         run: python -m unittest -v tests/test_y35a_touch_integration.py
+      - name: Install pytest
+        run: python -m pip install --disable-pip-version-check pytest
       - name: Display contract
-        run: python -m unittest -v tests/test_y35a_qcom_display.py
+        run: python -m pytest -v tests/test_y35a_qcom_display.py
       - name: Board ADT contract
         run: (cd scripts/y35a && python3 -m unittest -v test_board_adt)
