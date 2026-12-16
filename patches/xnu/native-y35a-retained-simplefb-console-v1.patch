@@ -105,20 +105,32 @@ index 2034f1e..50d93ee 100644
  
  #if defined(__x86_64__)
 diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
-index 1113d5a..0f30946 100644
+index 1113d5a..98ed1c6 100644
 --- a/pexpert/arm/pe_init.c
 +++ b/pexpert/arm/pe_init.c
-@@ -13,6 +13,9 @@
+@@ -13,6 +13,21 @@
  #include <pexpert/pe_images.h>
  #include <kern/sched_prim.h>
  #include <machine/machine_routines.h>
-+#if defined(__arm64__) && defined(XNU_Y35A_A53) && XNU_Y35A_A53
-+#include <arm/y35a_diag.h>
++#if defined(__arm64__) && defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++/*
++ * pexpert cannot reach osfmk/arm/y35a_diag.h (not exported), so the marker
++ * store is kept local (same layout as Y35A_TMARK: gPanicBase + 0xF000).
++ */
++extern vm_offset_t gPanicBase;
++#define Y35A_TMARK(v) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (v); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#else
++#define Y35A_TMARK(v) do { } while (0)
 +#endif
  #include <arm/caches_internal.h>
  #include <kern/debug.h>
  #include <libkern/section_keywords.h>
-@@ -422,6 +425,13 @@ PE_create_console(void)
+@@ -422,6 +437,13 @@ PE_create_console(void)
  	 */
  	check_for_panic_log();
  

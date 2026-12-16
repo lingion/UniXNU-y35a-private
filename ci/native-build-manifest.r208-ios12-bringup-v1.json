@@ -571,7 +571,7 @@
     {
       "order": 48,
       "path": "patches/xnu/native-y35a-retained-simplefb-console-v1.patch",
-      "sha256": "f87879662e019be828d154c887153b72b41bec3d2526f1f0d50d1bf8dce815e0",
+      "sha256": "33613afac40c51591ad38cd6dfef7dcabca8a0ce705d5c95b6778d25679e7645",
       "target_tree": "xnu-source"
     },
     {
@@ -612,7 +612,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v1.json",
-  "source_provenance_sha256": "bda594a5ca5dce7941dbb15c5432db6c23b5ae672c3e82112acc8c16991c8d93",
+  "source_provenance_sha256": "c8c2034f1c6fde6dea8689afbdd6f8da9203647c6ab870e79a9a138cf1262c20",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v2.py",
@@ -633,7 +633,7 @@
     ],
     "producer": {
       "path": "scripts/build-libpthread-kernel-330.py",
-      "sha256": "679fd0752cdcfb10abe3fa2ef461a435a5d6232fbcbefa14dc3faa04bd1514e4"
+      "sha256": "8e40e9a53ab79fca29eef56b53afadf6c8e493ac9ef10c4f1b56eb264ffe9ce1"
     },
     "archive_sha256": null,
     "archive_sha256_note": "produced in-run after installhdrs; recorded in build-provenance libpthread.archive_sha256"

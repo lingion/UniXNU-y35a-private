@@ -20,6 +20,14 @@ BEACON_PLIST = LD + "/com.unixnu.y35a.beacon.plist"
 BEACON_MARK = "etc/y35a-launchd-beacon.txt"
 TC_REL = "usr/standalone/y35a/merged-16g102-serialized.bin"
 DSC = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
+FSTAB_REL = "private/etc/fstab"
+JETSAM_REL = LD + "/com.apple.jetsamproperties.J81.plist"
+# W6-4: stock 16G102 fstab names /dev/disk0s1 hfs + /dev/disk0s2 hfs; launchd boot task "fstab"
+# (mount -vat nonfs, RequireSuccess) shuts down on failure. Y35A root is APFS and /private/var is
+# pre-mounted by the kernel (y35a-data-mount), so the staged fstab lists only the root update.
+Y35A_FSTAB = "/dev/md0 / apfs ro 0 1\n"
+# W6-4: conservative per-daemon limits (MB) for a 256 MB RAM window. -1 = unlimited kept for launchd-critical UI.
+JETSAM_256 = {"com.apple.SpringBoard": 96, "com.apple.backboardd": 48, "com.apple.notifyd": 8, "Global": 16}
 
 # Stage-A: minimum for launchd to parse jobs and log to console.
 ESSENTIAL = {
@@ -66,7 +74,8 @@ def classify(name: str, job: dict) -> str:
     return "other"
 
 
-def plan(inv: dict, profile: str, keep_other: bool, beacon_tag: str) -> dict:
+def plan(inv: dict, profile: str, keep_other: bool, beacon_tag: str, root_dev: str | None = None,
+         jetsam_profile: str | None = None) -> dict:
     if profile not in ("stage-a-beacon", "stage-b-springboard"):
         raise ValueError(profile)
     jobs = inv["launchdaemons"]
@@ -87,6 +96,15 @@ def plan(inv: dict, profile: str, keep_other: bool, beacon_tag: str) -> dict:
     if profile == "stage-a-beacon":
         adds += [{"path": "bin/cat", "source": "beacon-root-tree"},
                  {"path": BEACON_MARK, "source": "generated"}, {"path": BEACON_PLIST, "source": "generated"}]
+    if root_dev:
+        if not re.fullmatch(r"/dev/[A-Za-z0-9s]+", root_dev):
+            raise ValueError(root_dev)
+        adds.append({"path": FSTAB_REL, "source": "generated", "content": f"{root_dev} / apfs ro 0 1\n"})
+    if jetsam_profile not in (None, "y35a-256mb"):
+        raise ValueError(jetsam_profile)
+    if jetsam_profile:
+        adds.append({"path": JETSAM_REL, "source": "generated", "jetsam": dict(JETSAM_256),
+                     "note": "overlay replaces stock plist; must be covered by merged TrustCache/ad-hoc policy only if signed path checks it (plists are data, not code)"})
     summary = {}
     for c in classes.values():
         summary[c] = summary.get(c, 0) + 1
@@ -120,6 +138,12 @@ def build(man: dict, out: str, trustcache: str, beacon_root: str | None) -> dict
             if not beacon_root or not os.path.isfile(src):
                 raise SystemExit(f"refuse: beacon binary missing: {src}")
             shutil.copy2(src, dst)
+        elif a["path"] == FSTAB_REL:
+            open(dst, "w").write(a["content"])
+        elif a["path"] == JETSAM_REL:
+            ov_d = {k: {"ActiveSoftMemoryLimit": v, "InactiveHardMemoryLimit": v} for k, v in a["jetsam"].items()}
+            plistlib.dump({"Version": 4, "Daemon": {"Default": {"Global": {"ExecuteAllowed": 1}}, "Override": ov_d}},
+                          open(dst, "wb"), fmt=plistlib.FMT_BINARY)
         elif a["path"] == BEACON_MARK:
             open(dst, "w").write(f"Y35A-BEACON launchd-alive {man['beacon_tag']}\n")
         elif a["path"] == BEACON_PLIST:
@@ -147,9 +171,11 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--quarantine-other", action="store_true", help="stage-b: also quarantine unclassified daemons")
     ap.add_argument("--tag", default="w5-4")
+    ap.add_argument("--fstab-root-dev", help="W6-4: stage APFS fstab with this root device (no /private/var line)")
+    ap.add_argument("--jetsam-profile", choices=["y35a-256mb"], help="W6-4: conservative 256MB jetsam overrides")
     a = ap.parse_args(argv)
     inv = json.load(open(a.inventory))
-    man = plan(inv, a.profile, not a.quarantine_other, a.tag)
+    man = plan(inv, a.profile, not a.quarantine_other, a.tag, a.fstab_root_dev, a.jetsam_profile)
     if man["missing_stock"]:
         print(json.dumps(man["missing_stock"]), file=sys.stderr); return 4
     if a.dry_run:

@@ -67,6 +67,11 @@ def compile_command(clang: str, src: Path, obj: Path, *, sysroot: Path | None,
         "-DKERNEL=1", "-DKERNEL_PRIVATE=1", "-DPRIVATE=1",
         "-D__PTHREAD_EXPOSE_INTERNALS__=1",
         "-DABSOLUTETIME_SCALAR_TYPE=1", "-DNEEDS_SCHED_CALL_T=1",
+        # Statically linked into the kernel, so config/Private.exports aliases
+        # (_mach_vm_allocate:_mach_vm_allocate_external) never apply: bind the
+        # kext KPI names to the in-kernel _external definitions directly.
+        "-Dmach_vm_allocate=mach_vm_allocate_external",
+        "-Dmach_vm_map=mach_vm_map_external",
     ]
     for directory in includes:
         command += ["-I", str(directory)]

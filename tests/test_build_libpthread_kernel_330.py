@@ -73,3 +73,9 @@ class Build330Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_mach_vm_kpi_bound_to_external():
+    cmd = blk.compile_command("clang", Path("a.c"), Path("a.o"), sysroot=None, includes=[])
+    assert "-Dmach_vm_allocate=mach_vm_allocate_external" in cmd
+    assert "-Dmach_vm_map=mach_vm_map_external" in cmd
