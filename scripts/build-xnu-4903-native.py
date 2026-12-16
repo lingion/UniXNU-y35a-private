@@ -266,6 +266,7 @@ def make_step_command(
     native_miniamfi: bool = False,
     native_trust_cache: bool = False,
     driver_archives: list[Path] | None = None,
+    libpthread_archive: Path | None = None,
 ) -> list[str]:
     if target not in ("installhdrs", "build"):
         raise ValueError(f"unsupported XNU make target: {target}")
@@ -292,6 +293,9 @@ def make_step_command(
         other_cflags.append("-DXNU_NATIVE_TRUST_CACHE=1")
     if driver_archives:
         other_cflags.extend(("-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"))
+    # exp47: statically linked libpthread-330.250.2 component (order 47 registration).
+    if libpthread_archive:
+        other_cflags.append("-DXNU_Y35A_LIBPTHREAD=1")
     command = [
         str(make), f"-j{jobs}", "-C", str(source), target,
         f"SDKROOT={overlay}", f"SDKROOT_RESOLVED={overlay}",
@@ -319,6 +323,8 @@ def make_step_command(
         force_loads = [
             f"-Wl,-force_load,{path}" for path in (driver_archives or [])
         ]
+        if libpthread_archive:
+            force_loads.append(f"-Wl,-force_load,{libpthread_archive}")
         command.extend((
             "OTHER_CFLAGS=" + " ".join(other_cflags),
             "RC_PROJECT_CONFIG=RELEASE_ARM64_T7001",
@@ -825,6 +831,51 @@ def build_environment(run_root: Path, *, developer_dir: Path, fakeroot: Path,
     return env
 
 
+LIBPTHREAD_REVISION = "b4b8795e1d4030f45efe04947773b265240ce03c"
+
+
+def libpthread_component_command(args: argparse.Namespace, *, run_root: Path, staged_source: Path,
+                                 fakeroot: Path, overlay: Path, developer_dir: Path) -> list[str]:
+    export_hdrs = run_root / "obj/EXPORT_HDRS"
+    command = [sys.executable, str(ROOT / "scripts/build-libpthread-kernel-330.py"),
+               "--source", str(run_root / "libpthread-src"),
+               "--xnu-export-hdrs", str(export_hdrs), "--xnu-source", str(staged_source),
+               "--out-archive", str(run_root / "libpthread/libpthread_kernel_330.a"),
+               "--developer-dir", str(developer_dir), "--sdk-overlay", str(overlay),
+               "--fakeroot", str(fakeroot),
+               "--report", str(run_root / "libpthread/report.json")]
+    for patch in args.libpthread_patch:
+        command += ["--patch", str(Path(patch).resolve(strict=True))]
+    return command
+
+
+def build_libpthread_component(args: argparse.Namespace, *, run_root: Path, staged_source: Path,
+                               fakeroot: Path, overlay: Path, developer_dir: Path,
+                               env: dict[str, str], provenance: dict[str, object]) -> Path:
+    """exp47: after installhdrs, compile libpthread-330 against this run's EXPORT_HDRS."""
+    snapshot = run_root / "libpthread-src"
+    subprocess.run(["git", "clone", "-q", "--shared", str(args.libpthread_source.resolve(strict=True)),
+                    str(snapshot)], check=True)
+    head = _git_output(snapshot, "rev-parse", "HEAD")
+    if head != LIBPTHREAD_REVISION:
+        raise SystemExit(f"libpthread source {head} is not {LIBPTHREAD_REVISION}")
+    (run_root / "libpthread").mkdir(exist_ok=True)
+    command = libpthread_component_command(args, run_root=run_root, staged_source=staged_source,
+                                           fakeroot=fakeroot, overlay=overlay,
+                                           developer_dir=developer_dir)
+    _run_logged("libpthread", command, cwd=run_root, env=env,
+                log_path=run_root / "logs/libpthread.log", provenance=provenance)
+    archive = run_root / "libpthread/libpthread_kernel_330.a"
+    provenance["libpthread"] = {
+        "source_commit": head,
+        "patches": [{"path": str(p), "sha256": sha256_file(Path(p).resolve())}
+                    for p in args.libpthread_patch],
+        "producer_sha256": sha256_file(ROOT / "scripts/build-libpthread-kernel-330.py"),
+        "archive": str(archive), "archive_sha256": sha256_file(archive),
+    }
+    return archive
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
@@ -865,6 +916,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="optional matching readback manifest for the final XNU static gate")
     parser.add_argument("--driver-archive", action="append", type=Path, default=[],
                         help="archive to force-load into the 4903 kernel; repeatable")
+    parser.add_argument("--libpthread-source", type=Path,
+                        help="exp47: libpthread-330.250.2 tree; built after installhdrs and force-loaded")
+    parser.add_argument("--libpthread-patch", type=Path, action="append", default=[],
+                        help="exp47: libpthread patch applied before the component build; repeatable")
     parser.add_argument("--driver-manifest", type=Path,
                         help="archive-builder manifest binding the force-loaded integration")
     parser.add_argument("--driver-contract", type=Path,
@@ -1070,7 +1125,13 @@ def _execute_run(
                             overlay=overlay, toolchain=toolchain)
     provenance["build_environment"] = env
     _write_json(provenance_path, provenance)
+    libpthread_archive = None
     for target in ("installhdrs", "build"):
+        if target == "build" and args.libpthread_source is not None:
+            libpthread_archive = build_libpthread_component(
+                args, run_root=run_root, staged_source=staged_source, fakeroot=fakeroot,
+                overlay=overlay, developer_dir=developer_dir, env=env, provenance=provenance)
+            _write_json(provenance_path, provenance)
         command = make_step_command(
             target, run_root=run_root, source=staged_source, fakeroot=fakeroot,
             overlay=overlay, make=developer_dir / "usr/bin/make",
@@ -1087,6 +1148,7 @@ def _execute_run(
             native_miniamfi=args.native_miniamfi,
             native_trust_cache=args.native_trust_cache,
             driver_archives=staged_driver_archives,
+            libpthread_archive=libpthread_archive if target == "build" else None,
         )
         _run_logged(target, command, cwd=staged_source, env=env,
                     log_path=run_root / f"logs/{target}.log", provenance=provenance)
@@ -1308,6 +1370,8 @@ def main(argv: list[str] | None = None) -> int:
             native_miniamfi=args.native_miniamfi,
             native_trust_cache=args.native_trust_cache,
             driver_archives=[Path(path) for path in args.driver_archive],
+            libpthread_archive=(plan_root / "libpthread/libpthread_kernel_330.a"
+                                if args.libpthread_source and target == "build" else None),
         ) for target in ("installhdrs", "build")]
         print(json.dumps({"ok": True, "plan_only": True, "inputs": assets,
                           "build_profile": {
@@ -1329,7 +1393,9 @@ def main(argv: list[str] | None = None) -> int:
                               + (["-DXNU_NATIVE_MINICRYPTO=1"] if args.native_minicrypto else [])
                               + (["-DXNU_NATIVE_HFS=1"] if args.native_hfs else [])
                               + (["-DXNU_NATIVE_MINIAMFI=1"] if args.native_miniamfi else [])
-                              + (["-DXNU_NATIVE_TRUST_CACHE=1"] if args.native_trust_cache else []),
+                              + (["-DXNU_NATIVE_TRUST_CACHE=1"] if args.native_trust_cache else [])
+                              + (["-DXNU_Y35A_LIBPTHREAD=1"] if args.libpthread_source else []),
+                              **({"native_libpthread": True} if args.libpthread_source else {}),
                           }, "commands": planned}, indent=2))
         return 0
 
@@ -1345,6 +1411,8 @@ def main(argv: list[str] | None = None) -> int:
         *referenced_tree_paths([overlay_input]), source, source_provenance,
         fakeroot_input, wrapper_input, *patch_paths, *xcode_paths, *driver_archives,
     ]
+    if args.libpthread_source:
+        input_paths.append(args.libpthread_source.resolve(strict=True))
     if args.driver_manifest:
         input_paths.append(args.driver_manifest.resolve(strict=True))
     if args.driver_contract:
@@ -1376,7 +1444,9 @@ def main(argv: list[str] | None = None) -> int:
             + (["-DXNU_NATIVE_MINICRYPTO=1"] if args.native_minicrypto else [])
             + (["-DXNU_NATIVE_HFS=1"] if args.native_hfs else [])
             + (["-DXNU_NATIVE_MINIAMFI=1"] if args.native_miniamfi else [])
-            + (["-DXNU_NATIVE_TRUST_CACHE=1"] if args.native_trust_cache else []),
+            + (["-DXNU_NATIVE_TRUST_CACHE=1"] if args.native_trust_cache else [])
+            + (["-DXNU_Y35A_LIBPTHREAD=1"] if args.libpthread_source else []),
+            **({"native_libpthread": True} if args.libpthread_source else {}),
         },
         "warning": "Diagnostic-patched XNU input; not a vanilla or production release build.",
     }

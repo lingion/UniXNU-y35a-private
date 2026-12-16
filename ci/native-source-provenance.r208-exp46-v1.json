@@ -404,7 +404,7 @@
   "source_provenance_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v2.py",
-    "sha256": "1962a2bdfbad02a1b3bd2d08cde6f08eb7ba211a156260bad6e020971da8c37e"
+    "sha256": "9f0e87ab0894ae5837bdd33a21ae3988f37c770311db54edd07fd00233ed1ef4"
   },
   "exp46_experiment": {
     "base_chain_orders": "0..44 (exp44 45-patch chain exact)",

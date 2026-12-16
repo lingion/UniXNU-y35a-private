@@ -594,11 +594,11 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-exp46-v1.json",
-  "source_provenance_sha256": "f0e62b0200c3410c1bc09eb73ec8f2f4107d37b07933a7a8c831073fff9f20d7",
+  "source_provenance_sha256": "8d12c72bc560ecbb1d916ea141cf83e234f4495657a1e7315438f9ab99dcc88b",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v2.py",
-    "sha256": "1962a2bdfbad02a1b3bd2d08cde6f08eb7ba211a156260bad6e020971da8c37e"
+    "sha256": "9f0e87ab0894ae5837bdd33a21ae3988f37c770311db54edd07fd00233ed1ef4"
   },
   "exp46_experiment": {
     "base_chain_orders": "0..44 (exp44 45-patch chain exact)",

@@ -280,6 +280,10 @@ def verify(kernel: Path, provenance_path: Path, driver_manifest_path: Path,
          "-DXNU_NATIVE_TRUST_CACHE=1", "native_trust_cache",
          {"_trust_cache_init", "_lookup_in_static_trust_cache",
           "_lookup_in_trust_cache_module", "_y35a_trust_cache_reject_reason"}),
+        # exp47: statically force-loaded libpthread-330.250.2; registration entry must link.
+        ("libpthread", "patches/xnu/native-y35a-libpthread-static-register-v1.patch",
+         "-DXNU_Y35A_LIBPTHREAD=1", "native_libpthread",
+         {"_pthread_start"}),
     ):
         suffix = "/" + relative
         declared = [item for item in provenance.get("inputs", {}).get("source_diff", [])

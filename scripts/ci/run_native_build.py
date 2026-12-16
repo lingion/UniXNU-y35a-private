@@ -249,6 +249,9 @@ def append_static_verifier_args(command: list[str], verifier: Path, digest: str)
                     "--static-verifier-sha256", digest])
 
 
+LIBPTHREAD_REVISION = "b4b8795e1d4030f45efe04947773b265240ce03c"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
@@ -267,6 +270,8 @@ def main() -> int:
     parser.add_argument("--xcrun-wrapper", type=Path)
     parser.add_argument("--driver-archive", type=Path, action="append")
     parser.add_argument("--driver-manifest", type=Path)
+    parser.add_argument("--libpthread-source", type=Path,
+                        help="exp47: libpthread-330.250.2 checkout; required iff manifest has libpthread")
     args = parser.parse_args()
 
     repo_root = args.repo_root.resolve()
@@ -293,6 +298,33 @@ def main() -> int:
             failures.append(f"{name} is required for the R208 native build contract")
     if not args.driver_archive:
         failures.append("at least one --driver-archive is required for the R208 native build contract")
+    libpthread_patch_paths: list[Path] = []
+    lp = manifest.get("libpthread")
+    if lp is not None:
+        if not isinstance(lp, dict):
+            failures.append("manifest libpthread must be an object")
+            lp = {}
+        if lp.get("source_commit") != LIBPTHREAD_REVISION:
+            failures.append("manifest libpthread.source_commit is not the pinned 330.250.2 commit")
+        if args.libpthread_source is None or not args.libpthread_source.is_dir():
+            failures.append("manifest libpthread block requires an existing --libpthread-source")
+        else:
+            head = subprocess.run(["git", "-C", str(args.libpthread_source), "rev-parse", "HEAD"],
+                                  capture_output=True, text=True, check=False).stdout.strip()
+            if head != LIBPTHREAD_REVISION:
+                failures.append("--libpthread-source HEAD does not match pinned libpthread commit")
+        for item in lp.get("patches", []):
+            path = resolve(repo_root, item.get("path"), "libpthread.patches.path")
+            if path is None or not path.is_file() or sha256(path) != item.get("sha256"):
+                failures.append(f"libpthread patch missing or sha256 mismatch: {item.get('path')}")
+            else:
+                libpthread_patch_paths.append(path)
+        producer = lp.get("producer", {})
+        producer_path = repo_root / str(producer.get("path", ""))
+        if not producer_path.is_file() or sha256(producer_path) != producer.get("sha256"):
+            failures.append("libpthread producer script missing or sha256 mismatch")
+    elif args.libpthread_source is not None:
+        failures.append("--libpthread-source given but manifest has no libpthread block")
     if manifest.get("source_ref") != args.source_ref:
         failures.append("workflow source_ref does not match native manifest")
     if not isinstance(manifest.get("driver_artifact"), dict):
@@ -436,6 +468,10 @@ def main() -> int:
         command.extend(["--driver-manifest", str(args.driver_manifest.resolve())])
     if args.driver_archive:
         command.extend(["--driver-contract", str(manifest_path)])
+    if lp is not None and args.libpthread_source is not None:
+        command.extend(["--libpthread-source", str(args.libpthread_source.resolve())])
+        for path in libpthread_patch_paths:
+            command.extend(["--libpthread-patch", str(path)])
     append_static_verifier_args(command, static_verifier, static_verifier_sha)
 
     report = {

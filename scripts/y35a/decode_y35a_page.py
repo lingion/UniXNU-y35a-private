@@ -549,6 +549,16 @@ SLOT_LABELS.update({
     0xD7: "exp43 B-point snapshot of 0x8E mach_absolute_time ticks",
 })
 
+# exp47 reservation (labels only; no PAGE_CONTRACTS key until the CI kernel
+# prefix is known, so the closed seven-key contract stays frozen): static
+# libpthread-330.250.2 registration in bsd_init before pthread_init().
+EXP47_NEW_SLOTS = (0xDE, 0xDF)
+SLOT_LABELS.update({
+    0xDE: "exp47 about to call static pthread_start (marker=0xDE)",
+    0xDF: "exp47 pthread_kext_register observed, pthread_functions set (marker=0xDF)",
+})
+
+
 def adjudicate_exp43(raw: bytes) -> tuple[str, list[str], list[str]]:
     """exp-43 criteria (DESIGN pre-registered table, fixed evaluation
     order): row 1 instrument-not-effective -> row 2 new-slot legality

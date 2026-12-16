@@ -320,6 +320,18 @@ jobs:
           print(json.dumps({"ok": True, "bundle_manifest_sha256": native["bundle_manifest_sha256"],
                             "components": [item["component"] for item in bundle["drivers"]]}, indent=2))
           PY
+      - name: Fetch pinned libpthread source when manifest declares it
+        run: |
+          set -euo pipefail
+          if python -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('libpthread') is not None else 1)" "$BUILD_MANIFEST"; then
+            git clone --filter=blob:none --no-checkout https://github.com/apple-oss-distributions/libpthread.git "$RUNNER_TEMP/libpthread"
+            git -C "$RUNNER_TEMP/libpthread" fetch --depth=1 origin b4b8795e1d4030f45efe04947773b265240ce03c
+            git -C "$RUNNER_TEMP/libpthread" checkout --detach b4b8795e1d4030f45efe04947773b265240ce03c
+            test "$(git -C "$RUNNER_TEMP/libpthread" rev-parse HEAD)" = b4b8795e1d4030f45efe04947773b265240ce03c
+            echo "LIBPTHREAD_SOURCE=$RUNNER_TEMP/libpthread" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no libpthread block; skipping (exp43/exp44/exp46 contract)"
+          fi
       - name: Prepare exact native inputs
         run: |
           python scripts/ci/prepare_native_inputs.py \
@@ -354,6 +366,7 @@ jobs:
             --xcrun-wrapper "$RUNNER_TEMP/native-inputs/compat/bin/xcrun" \
             --driver-archive "$RUNNER_TEMP/r208-driver/StorageBundle/libQcomStorage.a" \
             --driver-manifest "$RUNNER_TEMP/r208-driver/driver-bundle.json" \
+            ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
             --plan-only | tee "$RUNNER_TEMP/native-build-plan.json"
       - name: Run native build
         if: inputs.execute == true
@@ -373,7 +386,8 @@ jobs:
             --sdk-overlay "$RUNNER_TEMP/native-inputs/sdk-overlay" \
             --xcrun-wrapper "$RUNNER_TEMP/native-inputs/compat/bin/xcrun" \
             --driver-archive "$RUNNER_TEMP/r208-driver/StorageBundle/libQcomStorage.a" \
-            --driver-manifest "$RUNNER_TEMP/r208-driver/driver-bundle.json"
+            --driver-manifest "$RUNNER_TEMP/r208-driver/driver-bundle.json" \
+            ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"}
       - name: Upload build provenance and logs
         if: always()
         uses: actions/upload-artifact@v4
