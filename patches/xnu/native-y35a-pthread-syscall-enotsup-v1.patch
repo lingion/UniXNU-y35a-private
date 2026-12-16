@@ -1,17 +1,19 @@
 diff --git a/bsd/pthread/pthread_shims.c b/bsd/pthread/pthread_shims.c
+index 55ffa92..8eea1da 100644
 --- a/bsd/pthread/pthread_shims.c
 +++ b/bsd/pthread/pthread_shims.c
-@@ -383,15 +383,40 @@ pth_proc_hashdelete(proc_t p)
+@@ -382,10 +382,31 @@ pth_proc_hashdelete(proc_t p)
+ 	pthread_functions->pth_proc_hashdelete(p);
  }
-
+ 
 +/*
-+ * Y35A Phase A guard, exp44 (DRAFT): the pthread kext is not linked, so
++ * Y35A Phase A guard, exp44: the pthread kext is not linked, so
 + * pthread_functions stays NULL. bsdthread_register (syscall 366) reads
 + * pthread_functions->version at the first dereference (exp43 prediction:
 + * far=0x0 EL1 data abort). Every syscall shim below dispatches through the
 + * same NULL table, so they share one guard: return ENOTSUP and record which
 + * family was hit. Single variable: only the NULL branch changes behaviour.
-+ * Markers (DRAFT, slot audit pending, see REPORT.md section 3):
++ * Markers (free slots 0xD8..0xDA):
 + *   0xD8 bsdthread_register, 0xD9 bsdthread_create/terminate/thread_selfid,
 + *   0xDA psynch_* family.
 + * HACK(Y35A-PTH-GUARD): retires with the order-21 probe and the exp43
@@ -31,8 +33,8 @@ diff --git a/bsd/pthread/pthread_shims.c b/bsd/pthread/pthread_shims.c
 +	Y35A_PTH_SYSCALL_GUARD(0xD9);
  	return pthread_functions->bsdthread_create(p, uap->func, uap->func_arg, uap->stack, uap->pthread, uap->flags, retval);
  }
-
- int
+ 
+@@ -393,6 +414,7 @@ int
  bsdthread_register(struct proc *p, struct bsdthread_register_args *uap, __unused int32_t *retval)
  {
  	kern_return_t kr;
@@ -40,7 +42,7 @@ diff --git a/bsd/pthread/pthread_shims.c b/bsd/pthread/pthread_shims.c
  	static_assert(offsetof(struct bsdthread_register_args, threadstart) + sizeof(user_addr_t) ==
  	    offsetof(struct bsdthread_register_args, wqthread));
  	kr = machine_thread_function_pointers_convert_from_user(current_thread(), &uap->threadstart, 2);
-@@ -415,6 +440,7 @@ int
+@@ -415,6 +437,7 @@ int
  bsdthread_terminate(struct proc *p, struct bsdthread_terminate_args *uap, int32_t *retval)
  {
  	thread_t th = current_thread();
@@ -48,90 +50,90 @@ diff --git a/bsd/pthread/pthread_shims.c b/bsd/pthread/pthread_shims.c
  	if (thread_get_tag(th) & THREAD_TAG_WORKQUEUE) {
  		workq_thread_terminate(p, get_bsdthread_info(th));
  	}
-@@ -424,6 +450,7 @@ bsdthread_terminate(struct proc *p, struct bsdthread_terminate_args *uap, int32_t *retval)
+@@ -424,6 +447,7 @@ bsdthread_terminate(struct proc *p, struct bsdthread_terminate_args *uap, int32_
  int
  thread_selfid(struct proc *p, __unused struct thread_selfid_args *uap, uint64_t *retval)
  {
 +	Y35A_PTH_SYSCALL_GUARD(0xD9);
  	return pthread_functions->thread_selfid(p, retval);
  }
-
-@@ -432,54 +459,64 @@ thread_selfid(struct proc *p, __unused struct thread_selfid_args *uap, uint64_t *retval)
+ 
+@@ -432,54 +456,63 @@ thread_selfid(struct proc *p, __unused struct thread_selfid_args *uap, uint64_t
  int
  psynch_mutexwait(proc_t p, struct psynch_mutexwait_args *uap, uint32_t *retval)
  {
 +	Y35A_PTH_SYSCALL_GUARD(0xDA);
  	return pthread_functions->psynch_mutexwait(p, uap->mutex, uap->mgen, uap->ugen, uap->tid, uap->flags, retval);
  }
-
+ 
  int
  psynch_mutexdrop(proc_t p, struct psynch_mutexdrop_args *uap, uint32_t *retval)
  {
 +	Y35A_PTH_SYSCALL_GUARD(0xDA);
  	return pthread_functions->psynch_mutexdrop(p, uap->mutex, uap->mgen, uap->ugen, uap->tid, uap->flags, retval);
  }
-
+ 
  int
  psynch_cvbroad(proc_t p, struct psynch_cvbroad_args *uap, uint32_t *retval)
  {
 +	Y35A_PTH_SYSCALL_GUARD(0xDA);
  	return pthread_functions->psynch_cvbroad(p, uap->cv, uap->cvlsgen, uap->cvudgen, uap->flags, uap->mutex, uap->mugen, uap->tid, retval);
  }
-
+ 
  int
  psynch_cvsignal(proc_t p, struct psynch_cvsignal_args *uap, uint32_t *retval)
  {
 +	Y35A_PTH_SYSCALL_GUARD(0xDA);
  	return pthread_functions->psynch_cvsignal(p, uap->cv, uap->cvlsgen, uap->cvugen, uap->thread_port, uap->mutex, uap->mugen, uap->tid, uap->flags, retval);
  }
-
+ 
  int
  psynch_cvwait(proc_t p, struct psynch_cvwait_args * uap, uint32_t * retval)
  {
 +	Y35A_PTH_SYSCALL_GUARD(0xDA);
  	return pthread_functions->psynch_cvwait(p, uap->cv, uap->cvlsgen, uap->cvugen, uap->mutex, uap->mugen, uap->flags, uap->sec, uap->nsec, retval);
  }
-
+ 
  int
  psynch_cvclrprepost(proc_t p, struct psynch_cvclrprepost_args * uap, int *retval)
  {
 +	Y35A_PTH_SYSCALL_GUARD(0xDA);
  	return pthread_functions->psynch_cvclrprepost(p, uap->cv, uap->cvgen, uap->cvugen, uap->cvsgen, uap->prepocnt, uap->preposeq, uap->flags, retval);
  }
-
+ 
  int
  psynch_rw_longrdlock(proc_t p, struct psynch_rw_longrdlock_args * uap, uint32_t *retval)
  {
 +	Y35A_PTH_SYSCALL_GUARD(0xDA);
  	return pthread_functions->psynch_rw_longrdlock(p, uap->rwlock, uap->lgenval, uap->ugenval, uap->rw_wc, uap->flags, retval);
  }
-
+ 
  int
  psynch_rw_rdlock(proc_t p, struct psynch_rw_rdlock_args * uap, uint32_t * retval)
  {
 +	Y35A_PTH_SYSCALL_GUARD(0xDA);
  	return pthread_functions->psynch_rw_rdlock(p, uap->rwlock, uap->lgenval, uap->ugenval, uap->rw_wc, uap->flags, retval);
  }
-
+ 
  int
  psynch_rw_unlock(proc_t p, struct psynch_rw_unlock_args *uap, uint32_t *retval)
  {
 +	Y35A_PTH_SYSCALL_GUARD(0xDA);
  	return pthread_functions->psynch_rw_unlock(p, uap->rwlock, uap->lgenval, uap->ugenval, uap->rw_wc, uap->flags, retval);
  }
-
-@@ -492,12 +529,14 @@ psynch_rw_unlock2(__unused proc_t p, __unused struct psynch_rw_unlock2_args *uap, __unused uint32_t *retval)
+ 
+@@ -492,12 +525,14 @@ psynch_rw_unlock2(__unused proc_t p, __unused struct psynch_rw_unlock2_args *uap
  int
  psynch_rw_wrlock(proc_t p, struct psynch_rw_wrlock_args *uap, uint32_t *retval)
  {
 +	Y35A_PTH_SYSCALL_GUARD(0xDA);
  	return pthread_functions->psynch_rw_wrlock(p, uap->rwlock, uap->lgenval, uap->ugenval, uap->rw_wc, uap->flags, retval);
  }
-
+ 
  int
  psynch_rw_yieldwrlock(proc_t p, struct psynch_rw_yieldwrlock_args *uap, uint32_t *retval)
  {
 +	Y35A_PTH_SYSCALL_GUARD(0xDA);
  	return pthread_functions->psynch_rw_yieldwrlock(p, uap->rwlock, uap->lgenval, uap->ugenval, uap->rw_wc, uap->flags, retval);
  }
-
+ 
