@@ -1,0 +1,143 @@
+{
+  "experiment_id": "Y35A-EXP-20261215-43",
+  "experiment_id_status": "landed-binding;最终实验号以编排方派发为准",
+  "experiment_chain_order": 42,
+  "base_chain_last_order": 41,
+  "bound": false,
+  "bound_blockers": [
+    "BASELINE-PENDING_PROBE: parent candidate page (EV42 captures/candidate-page.bin) double read-only probe not frozen; READY blocked",
+    "RUN-PLAN-UNBOUND: run-plan LANDED-DRAFT; READY after G6",
+    "ENTRY-SCRIPT-PINS: exp43_boot.py/exp43_capture.py shas pinned at landing commit; READY after landing"
+  ],
+  "device_run_allowed": false,
+  "authorization": null,
+  "authorization_note": "exp43 未授权;父实验 G8 日窗口函不延续",
+  "baseline_allowed": [],
+  "baseline_note": "PENDING_PROBE: 候选=EV42 captures/candidate-page.bin,须双次只读 staging 探针判等后回填;回填前两脚本拒跑",
+  "boot_args_sha256": "c27f36b9c30f52d5b60539bf0e025d6c0d4b2ce2ef6a4fe9623ab621e09751c8",
+  "boot_args_expected_bytes": "-v serial=3 cpus=1 debug=0x8 rd=md0",
+  "boot_args_string": "-v serial=3 cpus=1 debug=0x8 rd=md0",
+  "boot_args_note": "C 串冻结继承 exp40/exp41;包内 boot-args.bin 384 B 页 sha 实测回填(G3 2026-12-14 15:31 CST,NUL 锚定@0x6c 判等冻结串;页 sha 与 exp41 包同值=c27f36b9,冻结页跨代 byte-equal)",
+  "img": "/Users/lingion_k/unixnu-offline-scratch/exp43-fixA/g3-672/unpacked/boot3.img",
+  "img_sha": "99b5b205d4c560c154bd15af3dc60cb2c5e5a06370aa003359c6396de4b56aa6",
+  "img_size": 56670208,
+  "kernel": "/Users/lingion_k/unixnu-offline-scratch/exp43-fixA/g3-672/unpacked/kernel.macho",
+  "kernel_sha": "db3d6604aae35aeaa7897b4b62355113a588e5b8127677f570172065faeaa5db",
+  "kernel_size": 13435000,
+  "kernel_prefix": "db3d6604aae35aea",
+  "kernel_prefix_status": "measured-native-exp43-package-verified;包内 kernel.macho sha==kernel_sha(W1 2026-12-16 实测)",
+  "kernel_artifact_sha256": "3fd5d24a37a03aeb45e3cf18829d9ee943f86fb9b038b185df6c03261e4b96d0",
+  "build_provenance_sha256": "b932ed3f716f4f02958ed4dd22c4cf0158a6373748d26fb0f0166947fb37bee0",
+  "native_run_id": 49407581796,
+  "native_head_sha": "d21c2ef31301ae7dedbbf6dd88867ff837139501",
+  "native_artifact_id": 16816323368,
+  "native_artifact_digest": "sha256:f18e1551239b18f2d62c153b154b8aec2303b2c3eaab552ee4b3da4210b24a8f",
+  "native_artifact_zip_size": 4861518,
+  "package_run_id": 49466460236,
+  "package_head_sha": "d21c2ef31301ae7dedbbf6dd88867ff837139501",
+  "package_artifact_id": 16845427006,
+  "package_artifact_digest": "sha256:0a4225a98f5cea3e08014d9091d95e2650073a406b7c9c5c5bc066782a479888",
+  "package_manifest_sha256": "4e4d212a09269af5f0e4c3a53ef9ac2eaf1184012e1085ac3e953866bfebdd8a",
+  "package_provenance_sha256": "5b3a5336d8dd784f603088709c26bcf5e1860a3967504d80da4d95329b9a1ce6",
+  "package_note": "exp43 PACKAGE run 49466460236 artifact 16845427006(linked-gate workflow :251 同值);undeclared-delta 审计见 package_delta_audit",
+  "experiment_manifest": "ci/native-build-manifest.r208-exp43-v1.json",
+  "experiment_manifest_sha256": "e62ea4c7bd3d3b95438d7b1b08877cb7752d0b45e120170d0b9335f5b0eb7a7f",
+  "experiment_manifest_status": "landed",
+  "experiment_source_provenance": "ci/native-source-provenance.r208-exp43-v1.json",
+  "experiment_source_provenance_sha256": "33816ae10aa1a2bfaf2144731adaa9784d3e3b735560492f628765ff8c5ddc8e",
+  "manifest": "ci/native-build-manifest.r208-fallback-v3.json",
+  "manifest_pin_commit": "29b5737073866b1f39e900a9b95046b3dff30ab5",
+  "manifest_sha256": "8c9411face6119e7e78bc25e1c062e33a9d5929f640e679c65d77a3c6c7449a5",
+  "source_provenance": "ci/native-source-provenance.r208-fallback-v3.json",
+  "source_provenance_sha256": "6508b27b882fa6a220420cb6b3fd69a0afb290fb53aa35638a71abde24d55a34",
+  "decoder": "scripts/y35a/decode_y35a_page.py",
+  "decoder_sha256": "af8cc4468154c584f1e4fda91e9d9e08a98bf63cd38e5542459132a45032ca81",
+  "decoder_note": "landed sha af8cc4468154c584; EXP43_KERNEL_PREFIX=db3d6604aae35aea; PAGE_CONTRACTS 恰七键",
+  "decoder_flag_discipline": "解码命令带 --expect-kernel-prefix db3d6604aae35aea,禁带 --reserved-slots;空串/畸形列表参数层 rc1 拒",
+  "decode_command_template": "python3 -I scripts/y35a/decode_y35a_page.py <exp42页> <exp43页> --expect-kernel-prefix db3d6604aae35aea",
+  "design_doc": "evidence/device-runs/Y35A-EXP-20261215-43/DESIGN.md",
+  "design_doc_sha256": "f29bb5208ed0ad8b4dd0170c43fedf9e45b435448950e80c89ea251637df3c08",
+  "criteria_source": {
+    "path": "evidence/device-runs/Y35A-EXP-20261215-43/DESIGN.md",
+    "sha256": "f29bb5208ed0ad8b4dd0170c43fedf9e45b435448950e80c89ea251637df3c08",
+    "note": "判据真源=exp43 DESIGN 预注册判读表"
+  },
+  "criteria_version": "exp43-design-v1 (EV43 DESIGN 预注册判读表)",
+  "compare_plan": {
+    "path": "evidence/device-runs/Y35A-EXP-20261212-40/criteria/exp40-compare-plan.md",
+    "sha256": "7bc2fce0f85c0bd44ee1e4c57190530d4aa367e318792a5007c56a8fb7ff26bc",
+    "note": "沿用 exp40 判读真源仓内件(页口径/时基/prefix 条款);另加 exp43 DESIGN 判读表",
+    "size": 3805
+  },
+  "entry_scripts": {
+    "exp43_boot.py": {
+      "path": "evidence/device-runs/Y35A-EXP-20261215-43/exp43_boot.py",
+      "sha256": "b1418fd7e36eb17e454005071696fe6555669153e9350b594d3562a7a7751eac",
+      "status": "landed; PENDING_PROBE guard active"
+    },
+    "exp43_capture.py": {
+      "path": "evidence/device-runs/Y35A-EXP-20261215-43/exp43_capture.py",
+      "sha256": "45e3ba8b337a0fda98b2887d3653c0951eb90d29e1e0f4ed06e9c1ce735b2ffc",
+      "status": "landed; PENDING_PROBE guard active"
+    }
+  },
+  "external_tools": {
+    "fb2.py": {
+      "path": "evidence/tools/fb2.py",
+      "sha256": "f7aa30e969cd32eefbc14e071a46643155134a8cb6928a422e597ff485a0c16d"
+    },
+    "usb_watch.py": {
+      "path": "evidence/tools/usb_watch.py",
+      "sha256": "6200a81b9d74b3347530440e493edf5e469e50c1de823a6e585b8c0ffa27fa11"
+    }
+  },
+  "page_format": {
+    "header_magic": "Y35ACIN2",
+    "marker_base": "0xF000",
+    "page_size_bytes": 69632,
+    "slot_encoding": "u64 LE per slot",
+    "source": "compare-plan §0 全继承 exp30b 页口径",
+    "timebase_hz": 19200000,
+    "timebase_note": "24MHz 是错误时基(compare-plan §0)"
+  },
+  "prefix_derivation": {
+    "measured_value": "db3d6604aae35aea",
+    "status": "measured-native-exp43",
+    "measurement": "native run 49407581796 head d21c2ef3 candidate macho sha 前 8 字节;包内 kernel.macho 判等(W1 2026-12-16)"
+  },
+  "probe_gate": {
+    "test": "tests/test_y35a_exp41_gates.py",
+    "test_sha256": "2fc8e914af5dd40709c31b1cb59ef938f85376181289333398741d8cc74721fd",
+    "test_status": "landed; pytest verified",
+    "validation_pytest_manifest_files": 71
+  },
+  "run_plan": "evidence/run-plans/Y35A-EXP-20261215-43-run-plan.md",
+  "run_plan_status": "DRAFT/UNBOUND(stage2 2026-12-16;dra=false;baseline PENDING_PROBE)",
+  "baseline_status": "PENDING_PROBE",
+  "boot_args_sha256_status": "inherited-unchanged: boot-args.bin sha 与父包判等",
+  "package_delta_audit": {
+    "board.adt": {
+      "exp42": "23059252034d0ba166bcbd33b9f70d3480dc2f226ecb5b95aba83866fc8885ca",
+      "exp43": "e878b9b8ece2da2e2fdb0521157182742136fd484a8a6d10daccfb28072b2fdc",
+      "size_bytes": 13192,
+      "differing_byte_range": "0x150..0x18f (64 B)",
+      "field": "/chosen random-seed (64-byte value, len 0x40)",
+      "other_nodes_changed": false,
+      "verdict": "EXPECTED: per-package random-seed regeneration; boot-args/dram-base/memory/touch/sdcard bytes identical; no single-variable freeze violation"
+    },
+    "ramdisk-hfs.raw": {
+      "exp42": "75daad5468cfc9967929ecad53f78cd0f1c9365222e41b6208084cfc0c794de3",
+      "exp43": "dc7a1b62eabc2afaf236d5bdbb377f395ec81c1bf139ee58cd739e699a2b8093",
+      "size_bytes": 42991616,
+      "differing_bytes": 737345,
+      "touched_4k_blocks": 238,
+      "root_tree_files_changed": [
+        "CLOSURE.json"
+      ],
+      "closure_diff": "only origin paths (_temp/y35a-package-aep2gsjy -> y35a-package-cljyp7rk)",
+      "root_tree_tar_names_sizes_equal": true,
+      "verdict": "EXPECTED: HFS image rebuilt with new mtimes + CLOSURE.json runner temp path; file set/sizes/content (except CLOSURE origin strings) identical; no freeze violation"
+    }
+  },
+  "run_plan_sha256": "bce16608bbfaef28dc12c06c5c1d6d5a8ced8254ebab4e6d3c3e80769f9a9106"
+}
