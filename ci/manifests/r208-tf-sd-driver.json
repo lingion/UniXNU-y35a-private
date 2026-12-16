@@ -176,7 +176,7 @@
     "tests/test_ci_native_build_gate.py": "4f4793823a25cbfaff03e05c9492359be25b30e069da49a95549f7e312a854ec",
     "tests/test_r208_native_kernel_gate.py": "7964c81f75f63ab08df8c581c685194c43a4ec7f3a7cc9cb9498ad55f7a1afa0",
     "tests/test_native_xnu_build_contract.py": "4b8876fe9287d5c7bf4423dbb34d749463cb9e95ff299528397d3eb8763d656b",
-    ".github/workflows/unixnu-native-build.yml": "ac3f8fb4070be4b8142d80d26e85b57061fd2a11cc878ec5239a18aa2908ce1f",
+    ".github/workflows/unixnu-native-build.yml": "c5fbd277db13e56f5f65469eab9e2da9cc2b9b8c191680a29bc5fa1343b20de7",
     ".github/workflows/r208-tf-validation.yml": "1673aeee510c450751f849c510ccab7349e9927d2122f2c6bcb0148bf9aa0b9f",
     "tests/test_r208_storage_abi_contract.py": "df31fdf78d06b0b73d27922ea8bc8d220b9df25e56b337ff21f0ff840718c7f2",
     "ci/manifests/r208-root-fallback-contract.json": "7aa0d068d3a82c721f34339103d6586d2be4fc8c7eff7bf101f88330ded959d1",

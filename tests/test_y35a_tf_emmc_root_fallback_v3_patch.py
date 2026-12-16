@@ -123,8 +123,8 @@ class TfEmmcRootFallbackV3PatchTest(unittest.TestCase):
                     if item.get("path", "").startswith(prefix)]
             if path.name.endswith("r208-fallback-v2.json"):
                 version = "-v2"
-            elif path.name.endswith("r208-ios12-bringup-v1.json"):
-                version = "-v4"  # M7 iOS12 bringup replaces order 4 v3 -> v4 (W5-1)
+            elif path.name.endswith(("r208-ios12-bringup-v1.json", "r208-ios12-bringup-v2.json")):
+                version = "-v4"  # M7 iOS12 bringup (v1, v2) replaces order 4 v3 -> v4 (W5-1)
             else:
                 version = "-v3"
             with self.subTest(manifest=path.name):

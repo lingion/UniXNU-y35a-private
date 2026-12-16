@@ -35,6 +35,14 @@ on:
         required: true
         default: codex/unixnu-ci-package-v2
         type: string
+      runner:
+        description: GitHub-hosted macOS runner label (macos-15-intel is the fallback when arm64 runners are starved)
+        required: false
+        default: macos-15
+        type: choice
+        options:
+          - macos-15
+          - macos-15-intel
 
 permissions:
   contents: read
@@ -47,7 +55,7 @@ concurrency:
 jobs:
   native-build:
     if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 360
     env:
       SOURCE_REF: ${{ inputs.source_ref }}
