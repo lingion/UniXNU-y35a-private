@@ -1,0 +1,17 @@
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -60,6 +60,14 @@
+     "     'IOProbeScore'    = 1000:32;"
+     "   }"
+ #endif
++#if defined(XNU_NATIVE_IOSURFACE) && XNU_NATIVE_IOSURFACE
++    "   ,{"
++    "     'IOClass'         = QcomIOSurfaceRoot;"
++    "     'IOProviderClass' = IOResources;"
++    "     'IOMatchCategory' = IOCoreSurfaceRoot;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   }"
++#endif
+     ")";
+
+ /* This stuff is no longer used at all but was exported in prior

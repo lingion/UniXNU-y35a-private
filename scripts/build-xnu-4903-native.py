@@ -74,13 +74,28 @@ INPUT_DRIVER_SYMBOL_KEYS = ("required_symbols", "extra_symbols", "symbols")
 # W8-3: optional third channel, the QcomDisplay IOMobileFramebuffer shell (DisplayBundle).
 DISPLAY_DRIVER_ROLE = "display-framebuffer"
 DISPLAY_DRIVER_SCHEMA = "r208-display-bundle-v1"
-DISPLAY_DRIVER_COMPONENTS = ["QcomDisplay"]
+DISPLAY_DRIVER_COMPONENTS = ["QcomDisplay", "QcomIOSurface"]
 DISPLAY_DRIVER_ARCHIVE = "libQcomDisplay.a"
-DISPLAY_DRIVER_BASELINE_SYMBOLS = frozenset({"_native_display_started"})
+DISPLAY_DRIVER_BASELINE_SYMBOLS = frozenset({"_native_display_started", "_native_iosurface_started"})
 # Every extern "C" marker exported by drivers/QcomDisplay/NativeDisplay.cpp.
 DISPLAY_DRIVER_KNOWN_SYMBOLS = frozenset({
     "_native_display_started", "_native_display_tmark_e5", "_native_display_tmark_e6",
     "_native_display_swaps", "_native_display_rejects", "_native_display_last_selector",
+    "_native_display_dropped_layers",
+    # W10-3: QcomIOSurface (IOCoreSurfaceRoot, TMARK 0xED) rides in the same archive.
+    "_native_iosurface_started", "_native_iosurface_creates", "_native_iosurface_rejects",
+    "_native_iosurface_last_selector",
+})
+# W10-4: optional fourth channel, the QcomKeyStore AppleKeyStore stand-in (KeyStoreBundle, TMARK 0xEE).
+KEYSTORE_DRIVER_ROLE = "keystore-applekeystore"
+KEYSTORE_DRIVER_SCHEMA = "r208-keystore-bundle-v1"
+KEYSTORE_DRIVER_COMPONENTS = ["QcomKeyStore"]
+KEYSTORE_DRIVER_ARCHIVE = "libQcomKeyStore.a"
+KEYSTORE_DRIVER_BASELINE_SYMBOLS = frozenset({"_native_keystore_started"})
+# Every extern "C" marker exported by drivers/QcomKeyStore/NativeKeyStore.cpp.
+KEYSTORE_DRIVER_KNOWN_SYMBOLS = frozenset({
+    "_native_keystore_started", "_native_keystore_tmark_ee", "_native_keystore_clients",
+    "_native_keystore_calls", "_native_keystore_rejects", "_native_keystore_last_selector",
 })
 
 
@@ -298,6 +313,7 @@ def make_step_command(
     input_driver_archives: list[Path] | None = None,
     libpthread_archive: Path | None = None,
     display_driver_archives: list[Path] | None = None,
+    keystore_driver_archives: list[Path] | None = None,
 ) -> list[str]:
     if target not in ("installhdrs", "build"):
         raise ValueError(f"unsupported XNU make target: {target}")
@@ -328,6 +344,8 @@ def make_step_command(
         other_cflags.append("-DXNU_NATIVE_TOUCH=1")
     if display_driver_archives:
         other_cflags.append("-DXNU_NATIVE_DISPLAY=1")
+    if keystore_driver_archives:
+        other_cflags.append("-DXNU_NATIVE_KEYSTORE=1")
     # exp47: statically linked libpthread-330.250.2 component (order 47 registration).
     if libpthread_archive:
         other_cflags.append("-DXNU_Y35A_LIBPTHREAD=1")
@@ -358,7 +376,7 @@ def make_step_command(
         force_loads = [
             f"-Wl,-force_load,{path}"
             for path in [*(driver_archives or []), *(input_driver_archives or []),
-                         *(display_driver_archives or [])]
+                         *(display_driver_archives or []), *(keystore_driver_archives or [])]
         ]
         if libpthread_archive:
             force_loads.append(f"-Wl,-force_load,{libpthread_archive}")
@@ -842,7 +860,7 @@ def validate_display_driver_manifest(manifest_path: Path, archive_paths: list[Pa
     if integration.get("force_load") is not True:
         raise SystemExit("display driver bundle must require force_load=true")
     if data.get("components") != DISPLAY_DRIVER_COMPONENTS:
-        raise SystemExit("display driver bundle components must be exactly QcomDisplay")
+        raise SystemExit("display driver bundle components must be exactly QcomDisplay, QcomIOSurface")
     if data.get("xnu_commit") != XNU_COMMIT:
         raise SystemExit("display driver XNU commit mismatch")
     required = display_driver_required_symbols(data)
@@ -886,6 +904,92 @@ def audit_display_driver_kernel(kernel: Path, manifest: dict) -> dict:
     return {"status": "passed", "role": DISPLAY_DRIVER_ROLE,
             "archive_sha256": manifest["archive"]["sha256"],
             "components": list(DISPLAY_DRIVER_COMPONENTS),
+            "required_symbols": sorted(required), "missing_symbols": []}
+
+
+def keystore_archive_defined_symbols(archive: Path) -> set[str]:
+    """Defined external symbols of the KeyStoreBundle archive (fail-closed)."""
+    result = subprocess.run(["xcrun", "nm", "-g", "-U", "-j", str(archive)],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise SystemExit(f"keystore driver archive symbol inventory failed: {detail}")
+    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+
+
+def keystore_driver_required_symbols(data: dict) -> list[str]:
+    listed = data.get("required_symbols")
+    if (not isinstance(listed, list) or not all(isinstance(s, str) for s in listed)
+            or listed != sorted(set(listed))):
+        raise SystemExit("keystore driver required_symbols must be a sorted unique list")
+    missing = sorted(KEYSTORE_DRIVER_BASELINE_SYMBOLS - set(listed))
+    if missing:
+        raise SystemExit("keystore driver required symbol contract mismatch: baseline missing "
+                         + ", ".join(missing))
+    unknown = sorted(set(listed) - KEYSTORE_DRIVER_KNOWN_SYMBOLS)
+    if unknown:
+        raise SystemExit("keystore driver required symbol contract mismatch: unknown symbols "
+                         + ", ".join(unknown))
+    return sorted(set(listed) | KEYSTORE_DRIVER_BASELINE_SYMBOLS)
+
+
+def validate_keystore_driver_manifest(manifest_path: Path, archive_paths: list[Path]) -> dict:
+    """Bind the QcomKeyStore KeyStoreBundle: one archive, one role, nm-proven symbols."""
+    data = json.loads(manifest_path.read_text())
+    if len(archive_paths) != 1:
+        raise SystemExit("keystore driver bundle must be delivered as one archive")
+    if data.get("schema") != KEYSTORE_DRIVER_SCHEMA:
+        raise SystemExit(f"keystore driver bundle schema must be {KEYSTORE_DRIVER_SCHEMA!r}")
+    integration = data.get("integration", {})
+    if integration.get("role") != KEYSTORE_DRIVER_ROLE:
+        raise SystemExit(f"keystore driver bundle role must be {KEYSTORE_DRIVER_ROLE!r}")
+    if integration.get("force_load") is not True:
+        raise SystemExit("keystore driver bundle must require force_load=true")
+    if data.get("components") != KEYSTORE_DRIVER_COMPONENTS:
+        raise SystemExit("keystore driver bundle components must be exactly QcomKeyStore")
+    if data.get("xnu_commit") != XNU_COMMIT:
+        raise SystemExit("keystore driver XNU commit mismatch")
+    required = keystore_driver_required_symbols(data)
+    archive = data.get("archive", {})
+    archive_path = archive_paths[0]
+    if (archive_path.name != KEYSTORE_DRIVER_ARCHIVE or archive_path.name != archive.get("name")
+            or archive_path.stat().st_size != archive.get("size")
+            or sha256_file(archive_path) != archive.get("sha256")):
+        raise SystemExit("keystore driver archive bytes do not match its bundle manifest")
+    missing = sorted(set(required) - keystore_archive_defined_symbols(archive_path))
+    if missing:
+        raise SystemExit("keystore driver archive does not define required symbols: "
+                         + ", ".join(missing))
+    data = dict(data)
+    data["effective_required_symbols"] = required
+    return data
+
+
+def load_keystore_driver_integration(archive_paths: list[Path],
+                                    manifest_path: Path | None) -> dict | None:
+    if archive_paths and manifest_path is None:
+        raise SystemExit("--keystore-driver-archive requires --keystore-driver-manifest")
+    if manifest_path is not None and not archive_paths:
+        raise SystemExit("--keystore-driver-manifest requires --keystore-driver-archive")
+    if manifest_path is None:
+        return None
+    return validate_keystore_driver_manifest(manifest_path.resolve(strict=True), archive_paths)
+
+
+def audit_keystore_driver_kernel(kernel: Path, manifest: dict) -> dict:
+    result = subprocess.run(["xcrun", "nm", "-g", "-j", str(kernel)],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise SystemExit(f"kernel symbol inventory failed: {result.stderr.strip()}")
+    required = set(manifest.get("effective_required_symbols")
+                   or keystore_driver_required_symbols(manifest))
+    missing = sorted(required - set(result.stdout.splitlines()))
+    if missing:
+        raise SystemExit("force-loaded keystore-applekeystore symbols missing from kernel: "
+                         + ", ".join(missing))
+    return {"status": "passed", "role": KEYSTORE_DRIVER_ROLE,
+            "archive_sha256": manifest["archive"]["sha256"],
+            "components": list(KEYSTORE_DRIVER_COMPONENTS),
             "required_symbols": sorted(required), "missing_symbols": []}
 
 
@@ -1163,6 +1267,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="QcomDisplay DisplayBundle archive (libQcomDisplay.a), force-loaded after input")
     parser.add_argument("--display-driver-manifest", type=Path,
                         help="DisplayBundle driver-bundle.json binding the display-framebuffer archive")
+    parser.add_argument("--keystore-driver-archive", action="append", type=Path, default=[],
+                        help="QcomKeyStore KeyStoreBundle archive (libQcomKeyStore.a), force-loaded after display")
+    parser.add_argument("--keystore-driver-manifest", type=Path,
+                        help="KeyStoreBundle driver-bundle.json binding the keystore-applekeystore archive")
     parser.add_argument("--static-verifier", type=Path,
                         help="candidate-specific offline kernel verifier")
     parser.add_argument("--static-verifier-sha256",
@@ -1263,10 +1371,13 @@ def _execute_run(
     input_driver_manifest: dict | None = None,
     display_driver_archives: list[Path] | None = None,
     display_driver_manifest: dict | None = None,
+    keystore_driver_archives: list[Path] | None = None,
+    keystore_driver_manifest: dict | None = None,
 ) -> int:
     driver_archives = list(driver_archives or [])
     input_driver_archives = list(input_driver_archives or [])
     display_driver_archives = list(display_driver_archives or [])
+    keystore_driver_archives = list(keystore_driver_archives or [])
     if args.phase_a_amfi and args.static_verifier is None:
         raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
     (run_root / "logs").mkdir()
@@ -1296,6 +1407,18 @@ def _execute_run(
             raise SystemExit("display driver manifest source path is missing")
         _copy_tree(Path(display_manifest_path).resolve(strict=True).parent,
                    run_root / "inputs/display-driver-bundle")
+    staged_keystore_archives = []
+    for archive in keystore_driver_archives:
+        staged = run_root / "inputs/keystore-archives" / archive.name
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(archive, staged)
+        staged_keystore_archives.append(staged)
+    if keystore_driver_manifest is not None:
+        keystore_manifest_path = getattr(args, "keystore_driver_manifest", None)
+        if keystore_manifest_path is None:
+            raise SystemExit("keystore driver manifest source path is missing")
+        _copy_tree(Path(keystore_manifest_path).resolve(strict=True).parent,
+                   run_root / "inputs/keystore-driver-bundle")
     if driver_manifest is not None:
         if args.driver_manifest is None:
             raise SystemExit("driver manifest source path is missing")
@@ -1413,6 +1536,7 @@ def _execute_run(
             driver_archives=staged_driver_archives,
             input_driver_archives=staged_input_archives,
             display_driver_archives=staged_display_archives,
+            keystore_driver_archives=staged_keystore_archives,
             libpthread_archive=libpthread_archive if target == "build" else None,
         )
         _run_logged(target, command, cwd=staged_source, env=env,
@@ -1437,6 +1561,10 @@ def _execute_run(
     if display_driver_manifest is not None:
         provenance["display_driver_integration"] = audit_display_driver_kernel(
             kernel, display_driver_manifest)
+        _write_json(provenance_path, provenance)
+    if keystore_driver_manifest is not None:
+        provenance["keystore_driver_integration"] = audit_keystore_driver_kernel(
+            kernel, keystore_driver_manifest)
         _write_json(provenance_path, provenance)
     if args.expected_sha256 and artifact["sha256"] != args.expected_sha256.lower():
         raise SystemExit(
@@ -1587,6 +1715,10 @@ def main(argv: list[str] | None = None) -> int:
                                for path in (getattr(args, "display_driver_archive", None) or [])]
     display_driver_manifest = load_display_driver_integration(
         display_driver_archives, getattr(args, "display_driver_manifest", None))
+    keystore_driver_archives = [Path(path).resolve(strict=True)
+                               for path in (getattr(args, "keystore_driver_archive", None) or [])]
+    keystore_driver_manifest = load_keystore_driver_integration(
+        keystore_driver_archives, getattr(args, "keystore_driver_manifest", None))
     static_verifier = args.static_verifier.resolve(strict=True) if args.static_verifier else None
     if args.phase_a_amfi and static_verifier is None:
         raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
@@ -1637,6 +1769,12 @@ def main(argv: list[str] | None = None) -> int:
                 "path": str(args.display_driver_manifest.resolve(strict=True)),
                 "sha256": sha256_file(args.display_driver_manifest.resolve(strict=True))}}
            if display_driver_manifest is not None else {}),
+        **({"keystore_driver_archives": [{"path": str(path), "sha256": sha256_file(path)}
+                                        for path in keystore_driver_archives],
+            "keystore_driver_manifest": {
+                "path": str(args.keystore_driver_manifest.resolve(strict=True)),
+                "sha256": sha256_file(args.keystore_driver_manifest.resolve(strict=True))}}
+           if keystore_driver_manifest is not None else {}),
         "driver_contract": ({"path": str(args.driver_contract.resolve(strict=True)),
                              "sha256": sha256_file(args.driver_contract.resolve(strict=True))}
                             if args.driver_contract else None),
@@ -1666,6 +1804,7 @@ def main(argv: list[str] | None = None) -> int:
             driver_archives=[Path(path) for path in args.driver_archive],
             input_driver_archives=[Path(path) for path in args.input_driver_archive],
             display_driver_archives=list(display_driver_archives),
+            keystore_driver_archives=list(keystore_driver_archives),
             libpthread_archive=(plan_root / "libpthread/libpthread_kernel_330.a"
                                 if args.libpthread_source and target == "build" else None),
         ) for target in ("installhdrs", "build")]
@@ -1684,6 +1823,7 @@ def main(argv: list[str] | None = None) -> int:
                                  if driver_archives else [])
                               + (["-DXNU_NATIVE_TOUCH=1"] if input_driver_archives else [])
                               + (["-DXNU_NATIVE_DISPLAY=1"] if display_driver_archives else [])
+                              + (["-DXNU_NATIVE_KEYSTORE=1"] if keystore_driver_archives else [])
                               + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
                               + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
                               + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
@@ -1708,10 +1848,12 @@ def main(argv: list[str] | None = None) -> int:
     input_paths = [
         *referenced_tree_paths([overlay_input]), source, source_provenance,
         fakeroot_input, wrapper_input, *patch_paths, *xcode_paths, *driver_archives,
-        *input_driver_archives, *display_driver_archives,
+        *input_driver_archives, *display_driver_archives, *keystore_driver_archives,
     ]
     if display_driver_manifest is not None:
         input_paths.append(args.display_driver_manifest.resolve(strict=True))
+    if keystore_driver_manifest is not None:
+        input_paths.append(args.keystore_driver_manifest.resolve(strict=True))
     if args.input_driver_manifest:
         input_paths.append(args.input_driver_manifest.resolve(strict=True))
     if args.libpthread_source:
@@ -1742,6 +1884,7 @@ def main(argv: list[str] | None = None) -> int:
                if driver_archives else [])
             + (["-DXNU_NATIVE_TOUCH=1"] if input_driver_archives else [])
                               + (["-DXNU_NATIVE_DISPLAY=1"] if display_driver_archives else [])
+                              + (["-DXNU_NATIVE_KEYSTORE=1"] if keystore_driver_archives else [])
             + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
             + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
             + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
@@ -1770,6 +1913,8 @@ def main(argv: list[str] | None = None) -> int:
             input_driver_manifest=input_driver_manifest,
             display_driver_archives=display_driver_archives,
             display_driver_manifest=display_driver_manifest,
+            keystore_driver_archives=keystore_driver_archives,
+            keystore_driver_manifest=keystore_driver_manifest,
         ),
     )
 

@@ -1,0 +1,526 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// NativeIOSurfaceRoot - see NativeIOSurfaceRoot.h. Kernel shell only; every
+// bounds/refcount/layout decision is IOSurfaceCore.h (locked by host test).
+//
+// Diagnostics: TMARK slot 0xED is mirrored as native_iosurface_started
+// (service registered). Slot 0xED only; 0xE9..0xEC and 0xEE are owned
+// elsewhere. Wiring into Y35A_TMARK is left to the integrator.
+#include <IOKit/IOBufferMemoryDescriptor.h>
+#include <IOKit/IOLib.h>
+#include <IOKit/IOMemoryDescriptor.h>
+#include <libkern/c++/OSDictionary.h>
+#include <libkern/c++/OSSerialize.h>
+#include <libkern/c++/OSString.h>
+#include <libkern/c++/OSUnserialize.h>
+
+#include "NativeIOSurfaceRoot.h"
+
+#if defined(XNU_Y35A_A53) && !defined(__ARM_16K_PG__)
+#define QCOM_IOSURFACE_TMARK_ED 0xEDu
+#endif
+
+extern "C" {
+volatile uint32_t native_iosurface_started = 0;  // TMARK 0xED mirror
+volatile uint32_t native_iosurface_creates = 0;
+volatile uint32_t native_iosurface_rejects = 0;
+volatile uint32_t native_iosurface_last_selector = 0;
+}
+
+namespace {
+using namespace iosurfacecore;
+
+QcomIOSurfaceRoot *gRoot = nullptr;
+
+IOReturn toIOReturn(uint32_t e) {
+  switch (e) {
+    case Ok: return kIOReturnSuccess;
+    case ErrBounds: return kIOReturnNoSpace;
+    case ErrState: return kIOReturnNotReady;
+    case ErrFull: return kIOReturnNoResources;
+    case ErrUnknown: return kIOReturnNotFound;
+    case ErrSelector: return kIOReturnUnsupported;
+    default: return kIOReturnBadArgument;
+  }
+}
+
+uint32_t numberProp(OSDictionary *d, const char *k) {
+  OSNumber *n = d ? OSDynamicCast(OSNumber, d->getObject(k)) : nullptr;
+  return n ? n->unsigned32BitValue() : 0;
+}
+
+// Create properties arrive as OSSerializeBinary. Unknown keys are ignored.
+Err parseCreate(const uint8_t *buf, uint32_t len, CreateParams *p) {
+  OSObject *o = OSUnserializeBinary(reinterpret_cast<const char *>(buf), len, nullptr);
+  OSDictionary *d = OSDynamicCast(OSDictionary, o);
+  if (!d) {
+    if (o) o->release();
+    return ErrArg;
+  }
+  p->width = numberProp(d, "IOSurfaceWidth");
+  p->height = numberProp(d, "IOSurfaceHeight");
+  p->bytesPerElement = numberProp(d, "IOSurfaceBytesPerElement");
+  p->bytesPerRow = numberProp(d, "IOSurfaceBytesPerRow");
+  p->pixelFormat = numberProp(d, "IOSurfacePixelFormat");
+  p->allocSize = numberProp(d, "IOSurfaceAllocSize");
+  p->cacheMode = numberProp(d, "IOSurfaceCacheMode");
+  d->release();
+  return Ok;
+}
+}  // namespace
+
+OSDefineMetaClassAndStructors(IOSurfaceRoot, IOService)
+OSDefineMetaClassAndStructors(QcomIOSurfaceRoot, IOSurfaceRoot)
+OSDefineMetaClassAndStructors(IOSurfaceRootUserClient, IOUserClient)
+OSDefineMetaClassAndStructors(QcomIOSurfaceUserClient, IOSurfaceRootUserClient)
+
+// --- QcomDisplay resolver bridge (no #include of QcomDisplay headers) -------
+// Mirrors displaycore::Src / SurfaceResolverFn byte-for-byte (DisplayCore.h:139,
+// :242). native_display_set_surface_resolver is weak-imported so this file
+// links with or without QcomDisplay; when absent the bridge is a no-op.
+namespace {
+struct DisplaySrcABI {
+  const uint8_t *px;
+  uint64_t bytes;
+  uint32_t w, h, stride;
+};
+typedef bool (*DisplayResolverFnABI)(void *ctx, uint32_t surfaceId, DisplaySrcABI *out);
+constexpr uint32_t kFourccBGRA = 0x42475241u;  // 'BGRA'
+}  // namespace
+extern "C" IOReturn native_display_set_surface_resolver(DisplayResolverFnABI fn, void *ctx)
+    __attribute__((weak_import));
+
+namespace {
+// Called by NativeDisplay under its gate. Lock order is display gate ->
+// IOSurface gate; IOSurface never calls into QcomDisplay while holding gate_.
+bool resolveForDisplay(void *ctx, uint32_t id, DisplaySrcABI *out) {
+  QcomIOSurfaceRoot *r = static_cast<QcomIOSurfaceRoot *>(ctx);
+  if (!r || r != gRoot || !out || !r->gate()) return false;
+  bool ok = false;
+  IOLockLock(r->gate());
+  const iosurfacecore::Surface *s = r->tableLocked().find(id);
+  if (s && s->kva && s->pixelFormat == kFourccBGRA && s->bytesPerElement == 4) {
+    out->px = s->kva;
+    out->bytes = s->allocSize;
+    out->w = s->width;
+    out->h = s->height;
+    out->stride = s->bytesPerRow;
+    ok = true;
+  }
+  IOLockUnlock(r->gate());
+  return ok;
+}
+
+void registerDisplayResolver(QcomIOSurfaceRoot *r) {
+  if (&native_display_set_surface_resolver != nullptr)
+    (void)native_display_set_surface_resolver(r ? resolveForDisplay : nullptr, r);
+}
+}  // namespace
+
+// --- root -----------------------------------------------------------------
+bool QcomIOSurfaceRoot::start(IOService *provider) {
+  if (!IOService::start(provider)) return false;
+  gate_ = IOLockAlloc();
+  if (!gate_) return false;
+  table_.reset();
+  setName("IOCoreSurfaceRoot");
+  setProperty("IOUserClientClass", "IOSurfaceRootUserClient");
+  setProperty("IOSurfaceRoot-Phase", 1u, 32);
+  gRoot = this;
+  registerService();
+#ifdef QCOM_IOSURFACE_TMARK_ED
+  native_iosurface_started = QCOM_IOSURFACE_TMARK_ED;
+#else
+  native_iosurface_started = 1;
+#endif
+  registerDisplayResolver(this);
+  return true;
+}
+
+void QcomIOSurfaceRoot::stop(IOService *provider) {
+  registerDisplayResolver(nullptr);
+  if (gRoot == this) gRoot = nullptr;
+  IOService::stop(provider);
+}
+
+void QcomIOSurfaceRoot::free() {
+  for (uint32_t i = 0; i < kMaxSurfaces; ++i) {
+    if (backing_[i]) { backing_[i]->release(); backing_[i] = nullptr; }
+    if (values_[i]) { values_[i]->release(); values_[i] = nullptr; }
+  }
+  if (gate_) { IOLockFree(gate_); gate_ = nullptr; }
+  IOService::free();
+}
+
+IOReturn QcomIOSurfaceRoot::newUserClient(task_t owningTask, void *securityID, UInt32 type,
+                                          IOUserClient **handler) {
+  (void)securityID;
+  (void)type;
+  if (!handler) return kIOReturnBadArgument;
+  QcomIOSurfaceUserClient *uc = OSTypeAlloc(QcomIOSurfaceUserClient);
+  if (!uc) return kIOReturnNoMemory;
+  if (!uc->initWithTask(owningTask, securityID, type, nullptr)) {
+    uc->release();
+    return kIOReturnError;
+  }
+  uc->setTask(owningTask);
+  if (!uc->attach(this)) { uc->release(); return kIOReturnError; }
+  if (!uc->start(this)) { uc->detach(this); uc->release(); return kIOReturnError; }
+  *handler = uc;
+  return kIOReturnSuccess;
+}
+
+IOReturn QcomIOSurfaceRoot::createLocked(const CreateParams &p, uint32_t *id) {
+  uint32_t nid = 0;
+  Err e = table_.create(p, &nid);
+  if (e != Ok) return toIOReturn(e);
+  const int slot = table_.slotOf(nid);
+  const Surface *s = table_.find(nid);
+  IOBufferMemoryDescriptor *bmd = IOBufferMemoryDescriptor::inTaskWithOptions(
+      kernel_task, kIODirectionInOut | kIOMemoryKernelUserShared, s->mapBytes, kPage);
+  if (!bmd || bmd->getLength() < s->mapBytes) {
+    if (bmd) bmd->release();
+    table_.release(nid, nullptr);
+    return kIOReturnNoMemory;
+  }
+  bzero(bmd->getBytesNoCopy(), size_t(s->mapBytes));
+  e = table_.attachBacking(nid, static_cast<uint8_t *>(bmd->getBytesNoCopy()), bmd->getLength());
+  if (e != Ok) {
+    bmd->release();
+    table_.release(nid, nullptr);
+    return toIOReturn(e);
+  }
+  backing_[slot] = bmd;
+  *id = nid;
+  ++native_iosurface_creates;
+  return kIOReturnSuccess;
+}
+
+IOReturn QcomIOSurfaceRoot::releaseLocked(uint32_t id) {
+  const int slot = table_.slotOf(id);
+  bool freed = false;
+  const Err e = table_.release(id, &freed);
+  if (e != Ok) return toIOReturn(e);
+  if (freed && slot >= 0) {
+    if (backing_[slot]) { backing_[slot]->release(); backing_[slot] = nullptr; }
+    if (values_[slot]) { values_[slot]->release(); values_[slot] = nullptr; }
+  }
+  return kIOReturnSuccess;
+}
+
+IOBufferMemoryDescriptor *QcomIOSurfaceRoot::backingLocked(uint32_t id) {
+  const int slot = table_.slotOf(id);
+  return slot < 0 ? nullptr : backing_[slot];
+}
+
+IOReturn QcomIOSurfaceRoot::setValuesLocked(uint32_t id, const uint8_t *buf, uint32_t len) {
+  const int slot = table_.slotOf(id);
+  if (slot < 0) return kIOReturnNotFound;
+  OSObject *o = OSUnserializeBinary(reinterpret_cast<const char *>(buf), len, nullptr);
+  OSDictionary *d = OSDynamicCast(OSDictionary, o);
+  if (!d) { if (o) o->release(); return kIOReturnBadArgument; }
+  if (!values_[slot]) {
+    values_[slot] = d;
+    return kIOReturnSuccess;
+  }
+  const bool ok = values_[slot]->merge(d);
+  d->release();
+  return ok ? kIOReturnSuccess : kIOReturnNoMemory;
+}
+
+IOReturn QcomIOSurfaceRoot::copyValuesLocked(uint32_t id, uint8_t *out, uint64_t cap,
+                                             uint32_t *outLen) {
+  const int slot = table_.slotOf(id);
+  if (slot < 0) return kIOReturnNotFound;
+  *outLen = 0;
+  if (!values_[slot]) {
+    if (cap < sizeof(kEmptyDictBinary)) return kIOReturnNoSpace;
+    copyBytes(out, kEmptyDictBinary, sizeof(kEmptyDictBinary));
+    *outLen = sizeof(kEmptyDictBinary);
+    return kIOReturnSuccess;
+  }
+  OSSerialize *s = OSSerialize::binaryWithCapacity(4096);
+  if (!s) return kIOReturnNoMemory;
+  IOReturn r = kIOReturnNoSpace;
+  if (values_[slot]->serialize(s) && s->getLength() <= cap) {
+    copyBytes(out, reinterpret_cast<const uint8_t *>(s->text()), s->getLength());
+    *outLen = s->getLength();
+    r = kIOReturnSuccess;
+  }
+  s->release();
+  return r;
+}
+
+IOReturn QcomIOSurfaceRoot::removeValueLocked(uint32_t id, const uint8_t *key, uint32_t len) {
+  const int slot = table_.slotOf(id);
+  if (slot < 0) return kIOReturnNotFound;
+  if (len == 0 || len > 255) return kIOReturnBadArgument;
+  if (!values_[slot]) return kIOReturnSuccess;
+  char k[256];
+  copyBytes(reinterpret_cast<uint8_t *>(k), key, len);
+  k[len] = 0;
+  values_[slot]->removeObject(k);
+  return kIOReturnSuccess;
+}
+
+// --- QcomDisplay hook ------------------------------------------------------
+extern "C" uint32_t qcom_iosurface_describe(uint32_t id, struct qcom_iosurface_desc *out) {
+  QcomIOSurfaceRoot *r = gRoot;
+  if (!r || !out) return ErrState;
+  IOLockLock(r->gate());
+  const Surface *s = r->tableLocked().find(id);
+  uint32_t e = ErrUnknown;
+  if (s) {
+    out->id = s->id; out->width = s->width; out->height = s->height;
+    out->bytesPerElement = s->bytesPerElement; out->bytesPerRow = s->bytesPerRow;
+    out->pixelFormat = s->pixelFormat; out->allocSize = s->allocSize; out->seed = s->seed;
+    e = Ok;
+  }
+  IOLockUnlock(r->gate());
+  return e;
+}
+
+extern "C" uint32_t qcom_iosurface_copy_rect(uint32_t id, uint32_t x, uint32_t y, uint32_t w,
+                                             uint32_t h, void *dst, uint64_t dstStride,
+                                             uint64_t dstCap) {
+  QcomIOSurfaceRoot *r = gRoot;
+  if (!r) return ErrState;
+  IOLockLock(r->gate());
+  const uint32_t e = r->tableLocked().copyRect(id, x, y, w, h, static_cast<uint8_t *>(dst),
+                                               dstStride, dstCap);
+  IOLockUnlock(r->gate());
+  return e;
+}
+
+// --- user client -------------------------------------------------------------
+bool QcomIOSurfaceUserClient::start(IOService *provider) {
+  if (!IOUserClient::start(provider)) return false;
+  owner_ = OSDynamicCast(QcomIOSurfaceRoot, provider);
+  return owner_ != nullptr && task_ != nullptr;
+}
+
+int QcomIOSurfaceUserClient::refIndex(uint32_t id) const {
+  for (uint32_t i = 0; i < kMaxSurfaces; ++i)
+    if (refs_[i].count && refs_[i].id == id) return int(i);
+  return -1;
+}
+
+// Track a client reference and make sure the surface is mapped in task_.
+IOReturn QcomIOSurfaceUserClient::adopt(uint32_t id, bool alreadyRetained) {
+  int i = refIndex(id);
+  if (i < 0) {
+    for (uint32_t j = 0; j < kMaxSurfaces && i < 0; ++j)
+      if (!refs_[j].count) i = int(j);
+    if (i < 0) {
+      if (alreadyRetained) owner_->releaseLocked(id);
+      return kIOReturnNoResources;
+    }
+    IOBufferMemoryDescriptor *bmd = owner_->backingLocked(id);
+    IOMemoryMap *map = bmd ? bmd->createMappingInTask(task_, 0, kIOMapAnywhere) : nullptr;
+    if (!map) {
+      if (alreadyRetained) owner_->releaseLocked(id);
+      return kIOReturnNoMemory;
+    }
+    if (!alreadyRetained) {
+      const IOReturn r = toIOReturn(owner_->tableLocked().retain(id));
+      if (r != kIOReturnSuccess) { map->release(); return r; }
+    }
+    refs_[i].id = id;
+    refs_[i].count = 1;
+    refs_[i].map = map;
+    refs_[i].base = map->getAddress();
+    return kIOReturnSuccess;
+  }
+  if (refs_[i].count == 0xffffu) {
+    if (alreadyRetained) owner_->releaseLocked(id);
+    return kIOReturnNoResources;
+  }
+  if (!alreadyRetained) {
+    const IOReturn r = toIOReturn(owner_->tableLocked().retain(id));
+    if (r != kIOReturnSuccess) return r;
+  }
+  ++refs_[i].count;
+  return kIOReturnSuccess;
+}
+
+IOReturn QcomIOSurfaceUserClient::drop(uint32_t id) {
+  const int i = refIndex(id);
+  if (i < 0) return kIOReturnNotFound;
+  if (--refs_[i].count == 0) {
+    if (refs_[i].map) refs_[i].map->release();
+    refs_[i].map = nullptr;
+    refs_[i].base = 0;
+  }
+  return owner_->releaseLocked(id);
+}
+
+void QcomIOSurfaceUserClient::dropAllLocked() {
+  for (uint32_t i = 0; i < kMaxSurfaces; ++i)
+    while (refs_[i].count) drop(refs_[i].id);
+}
+
+IOReturn QcomIOSurfaceUserClient::reply(uint32_t id, uint8_t *out, uint64_t outCap,
+                                        uint32_t *outLen) {
+  const int i = refIndex(id);
+  if (i < 0) return kIOReturnNotFound;
+  const Err e = owner_->tableLocked().marshal(id, refs_[i].base, out, outCap);
+  if (e != Ok) return toIOReturn(e);
+  *outLen = kLockResultBytes;
+  return kIOReturnSuccess;
+}
+
+IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodArguments *a,
+                                                 const uint8_t *in, uint32_t inLen, uint8_t *out,
+                                                 uint64_t outCap, uint32_t *outLen) {
+  *outLen = 0;
+  switch (sel) {
+    case kSelHandshake: {
+      const Err e = handshake(out, outCap);
+      if (e == Ok) *outLen = kHandshakeBytes;
+      return toIOReturn(e);
+    }
+    case kSelCreate: {
+      CreateParams p = {};
+      const Err e = parseCreate(in, inLen, &p);
+      if (e != Ok) return toIOReturn(e);
+      uint32_t id = 0;
+      IOReturn r = owner_->createLocked(p, &id);
+      if (r != kIOReturnSuccess) return r;
+      r = adopt(id, true);
+      if (r != kIOReturnSuccess) return r;
+      r = reply(id, out, outCap, outLen);
+      if (r != kIOReturnSuccess) drop(id);
+      return r;
+    }
+    case kSelRelease:
+      return drop(uint32_t(a->scalarInput[0]));
+    case kSelLookup:
+    case kSelLookupFromMachPort: {
+      uint32_t id = uint32_t(a->scalarInput[0]);
+      if (sel == kSelLookupFromMachPort) {
+        const Err e = owner_->tableLocked().idFromPort(id, &id);
+        if (e != Ok) return toIOReturn(e);
+      }
+      IOReturn r = adopt(id, false);
+      if (r != kIOReturnSuccess) return r;
+      r = reply(id, out, outCap, outLen);
+      if (r != kIOReturnSuccess) drop(id);
+      return r;
+    }
+    case kSelLock:
+    case kSelUnlock: {
+      const uint32_t id = get32(in), opts = get32(in + 4);
+      if (refIndex(id) < 0) return kIOReturnNotFound;
+      if (sel == kSelLock) {
+        const Err e = owner_->tableLocked().lock(id, opts);
+        if (e != Ok) return toIOReturn(e);
+        const IOReturn r = reply(id, out, outCap, outLen);
+        if (r != kIOReturnSuccess) owner_->tableLocked().unlock(id, kLockReadOnly, nullptr);
+        return r;
+      }
+      uint32_t seed = 0;
+      const Err e = owner_->tableLocked().unlock(id, opts, &seed);
+      if (e != Ok) return toIOReturn(e);
+      put32(out, seed);
+      *outLen = kSeedBytes;
+      return kIOReturnSuccess;
+    }
+    case kSelIncrementUseCount:
+    case kSelDecrementUseCount: {
+      const uint32_t id = uint32_t(a->scalarInput[0]);
+      if (refIndex(id) < 0) return kIOReturnNotFound;
+      return toIOReturn(sel == kSelIncrementUseCount ? owner_->tableLocked().incUse(id)
+                                                     : owner_->tableLocked().decUse(id));
+    }
+    case kSelCreateMachPort: {
+      const uint32_t id = uint32_t(a->scalarInput[0]);
+      if (refIndex(id) < 0) return kIOReturnNotFound;
+      uint32_t tok = 0;
+      const Err e = owner_->tableLocked().createPort(id, &tok);
+      if (e != Ok) return toIOReturn(e);
+      a->scalarOutput[0] = tok;
+      return kIOReturnSuccess;
+    }
+    case kSelSetValue:
+    case kSelCopyAllValues:
+    case kSelRemoveValue: {
+      const uint32_t id = get32(in);
+      if (refIndex(id) < 0) return kIOReturnNotFound;
+      const uint8_t *pay = in + kValueHdrBytes;
+      const uint32_t payLen = inLen - kValueHdrBytes;
+      if (sel == kSelSetValue) return owner_->setValuesLocked(id, pay, payLen);
+      if (sel == kSelRemoveValue) return owner_->removeValueLocked(id, pay, payLen);
+      return owner_->copyValuesLocked(id, out, outCap, outLen);
+    }
+    default:
+      return kIOReturnUnsupported;
+  }
+}
+
+IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMethodArguments *a,
+                                                 IOExternalMethodDispatch *dispatch,
+                                                 OSObject *target, void *reference) {
+  (void)dispatch;
+  (void)target;
+  (void)reference;
+  native_iosurface_last_selector = selector;
+  if (!a || !owner_) return kIOReturnBadArgument;
+  // Descriptor-backed (>4K) struct I/O is not used by these selectors.
+  if (a->structureInputDescriptor || a->structureOutputDescriptor) {
+    ++native_iosurface_rejects;
+    return kIOReturnBadArgument;
+  }
+  const Err shape = checkShape(selector, a->scalarInputCount, a->structureInputSize,
+                               a->structureOutputSize, a->scalarOutputCount);
+  if (shape != Ok) {
+    ++native_iosurface_rejects;
+    return toIOReturn(shape);
+  }
+  if ((a->structureInputSize && !a->structureInput) ||
+      (a->structureOutputSize && !a->structureOutput)) {
+    ++native_iosurface_rejects;
+    return kIOReturnBadArgument;
+  }
+  uint32_t outLen = 0;
+  IOLockLock(owner_->gate());
+  const IOReturn r = dispatchLocked(selector, a, static_cast<const uint8_t *>(a->structureInput),
+                                    a->structureInputSize,
+                                    static_cast<uint8_t *>(a->structureOutput),
+                                    a->structureOutputSize, &outLen);
+  IOLockUnlock(owner_->gate());
+  a->structureOutputSize = r == kIOReturnSuccess ? outLen : 0;
+  if (r != kIOReturnSuccess) ++native_iosurface_rejects;
+  return r;
+}
+
+// type = surface id; only surfaces this client holds may be mapped.
+IOReturn QcomIOSurfaceUserClient::clientMemoryForType(UInt32 type, IOOptionBits *options,
+                                                      IOMemoryDescriptor **memory) {
+  if (!owner_ || !options || !memory) return kIOReturnBadArgument;
+  IOLockLock(owner_->gate());
+  IOBufferMemoryDescriptor *bmd = refIndex(type) >= 0 ? owner_->backingLocked(type) : nullptr;
+  if (bmd) bmd->retain();
+  IOLockUnlock(owner_->gate());
+  if (!bmd) return kIOReturnNotFound;
+  *options = 0;
+  *memory = bmd;  // caller consumes the retain
+  return kIOReturnSuccess;
+}
+
+IOReturn QcomIOSurfaceUserClient::clientClose() {
+  if (owner_) {
+    IOLockLock(owner_->gate());
+    dropAllLocked();
+    IOLockUnlock(owner_->gate());
+  }
+  terminate();
+  return kIOReturnSuccess;
+}
+
+void QcomIOSurfaceUserClient::free() {
+  if (owner_) {
+    IOLockLock(owner_->gate());
+    dropAllLocked();
+    IOLockUnlock(owner_->gate());
+  }
+  IOUserClient::free();
+}

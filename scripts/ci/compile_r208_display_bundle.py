@@ -32,16 +32,29 @@ COMPONENTS = {
                   "drivers/QcomDisplay/NativeDisplay.h",
                   "drivers/QcomDisplay/DisplayCore.h"],
         "symbol": "_native_display_started",
+        "personality": "patches/arm-driver-4903/0008-qcom-display-personality.patch",
+    },
+    "QcomIOSurface": {
+        "entry": "drivers/QcomIOSurface/NativeIOSurfaceRoot.cpp",
+        "files": ["drivers/QcomIOSurface/NativeIOSurfaceRoot.cpp",
+                  "drivers/QcomIOSurface/NativeIOSurfaceRoot.h",
+                  "drivers/QcomIOSurface/IOSurfaceCore.h"],
+        "symbol": "_native_iosurface_started",
+        "personality": "patches/arm-driver-4903/0009-qcom-iosurface-personality.patch",
     },
 }
 REQUIRED_SYMBOLS = sorted(c["symbol"] for c in COMPONENTS.values())
 # Every extern "C" marker in NativeDisplay.cpp; the CI producer proves all are exported.
 EXPORTED_SYMBOLS = sorted(["_native_display_started", "_native_display_tmark_e5",
                            "_native_display_tmark_e6", "_native_display_swaps",
-                           "_native_display_rejects", "_native_display_last_selector"])
-INCLUDE_DIRS = ["drivers/QcomDisplay"]
+                           "_native_display_rejects", "_native_display_last_selector",
+                           "_native_display_dropped_layers",
+                           "_native_iosurface_started", "_native_iosurface_creates",
+                           "_native_iosurface_rejects", "_native_iosurface_last_selector"])
+INCLUDE_DIRS = ["drivers/QcomDisplay", "drivers/QcomIOSurface"]
 CONSUMER_CLI = ["--display-driver-archive", "--display-driver-manifest"]
 PERSONALITY_PATCH = "patches/arm-driver-4903/0008-qcom-display-personality.patch"
+PERSONALITY_PATCHES = [c["personality"] for c in COMPONENTS.values()]
 
 
 def sha256(path: Path) -> str:
@@ -51,7 +64,7 @@ def sha256(path: Path) -> str:
 def source_closure(repo: Path) -> list[dict]:
     missing, records = [], []
     for component, config in COMPONENTS.items():
-        for rel in config["files"] + [PERSONALITY_PATCH]:
+        for rel in config["files"] + [config["personality"]]:
             path = repo / rel
             if not path.is_file():
                 missing.append(rel)
@@ -115,17 +128,20 @@ def cmd_compile(args) -> int:
     base = helpers.compile_flags(xnu, generated, repo, sdk, clang)
     for rel in INCLUDE_DIRS:
         base += ["-I", str(repo / rel)]
-    obj = work / "QcomDisplay.o"
-    argv = base + ["-c", str(repo / COMPONENTS["QcomDisplay"]["entry"]), "-o", str(obj)]
-    result = subprocess.run(argv, capture_output=True, text=True, env=env, check=False)
-    step = {"component": "QcomDisplay", "argv": argv, "exit_code": result.returncode,
-            "stderr": result.stderr}
-    if result.returncode:
-        (args.output / "compile-report.json").write_text(json.dumps([step], indent=2) + "\n")
-        raise SystemExit("QcomDisplay compile failed; report preserved")
+    objs, steps = [], []
+    for component, config in COMPONENTS.items():
+        obj = work / f"{component}.o"
+        argv = base + ["-c", str(repo / config["entry"]), "-o", str(obj)]
+        result = subprocess.run(argv, capture_output=True, text=True, env=env, check=False)
+        steps.append({"component": component, "argv": argv, "exit_code": result.returncode,
+                      "stderr": result.stderr})
+        if result.returncode:
+            (args.output / "compile-report.json").write_text(json.dumps(steps, indent=2) + "\n")
+            raise SystemExit(f"{component} compile failed; report preserved")
+        objs.append(obj)
     archive = work / ARCHIVE_NAME
     archive.unlink(missing_ok=True)
-    helpers._run(["/usr/bin/xcrun", "ar", "-rcs", str(archive), str(obj)], env)
+    helpers._run(["/usr/bin/xcrun", "ar", "-rcs", str(archive)] + [str(o) for o in objs], env)
     helpers.normalize_ar_timestamps(archive)
     symbols = archive_defined_symbols(archive)
     missing = sorted(set(EXPORTED_SYMBOLS) - symbols)
@@ -133,9 +149,9 @@ def cmd_compile(args) -> int:
         raise SystemExit("DisplayBundle archive does not export: " + ", ".join(missing))
     producer = {"mode": "compile", "clang": clang,
                 "clang_version": helpers._run([clang, "--version"], env), "sdk": sdk,
-                "objects": [{"path": obj.name, "sha256": sha256(obj)}],
+                "objects": [{"path": o.name, "sha256": sha256(o)} for o in objs],
                 "exported_symbols": EXPORTED_SYMBOLS,
-                "steps": [{"component": "QcomDisplay", "exit_code": 0}]}
+                "steps": [{"component": st["component"], "exit_code": 0} for st in steps]}
     manifest = build_manifest(archive, sources, symbols=symbols, producer=producer)
     bundle = args.output / BUNDLE_DIR
     bundle.mkdir(parents=True, exist_ok=True)

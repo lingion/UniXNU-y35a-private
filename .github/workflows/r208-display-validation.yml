@@ -46,6 +46,13 @@ jobs:
             -fno-sanitize-recover=all -pthread -I drivers/QcomQupI2c/Test \
             drivers/QcomDisplay/Test/display_host.cpp -o "$RUNNER_TEMP/display_host"
           "$RUNNER_TEMP/display_host"
+      - name: IOSurface host suite (ASan/UBSan)
+        run: |
+          set -euo pipefail
+          clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=all -pthread -I drivers/QcomQupI2c/Test \
+            drivers/QcomIOSurface/Test/iosurface_host.cpp -o "$RUNNER_TEMP/iosurface_host"
+          "$RUNNER_TEMP/iosurface_host"
       - name: DisplayBundle source closure
         run: python scripts/ci/compile_r208_display_bundle.py check --repo-root .
       - name: DisplayBundle contract tests
@@ -109,7 +116,7 @@ jobs:
           set -euo pipefail
           a="$RUNNER_TEMP/display-out/DisplayBundle/libQcomDisplay.a"
           xcrun nm -g -U -j "$a" | sort -u > "$RUNNER_TEMP/display-syms.txt"
-          for s in _native_display_started _native_display_tmark_e5 _native_display_tmark_e6 _native_display_swaps _native_display_rejects _native_display_last_selector; do
+          for s in _native_display_started _native_display_tmark_e5 _native_display_tmark_e6 _native_display_swaps _native_display_rejects _native_display_last_selector _native_display_dropped_layers _native_iosurface_started _native_iosurface_creates _native_iosurface_rejects _native_iosurface_last_selector; do
             grep -qx "$s" "$RUNNER_TEMP/display-syms.txt" || { echo "missing $s"; exit 1; }
           done
       - name: Validate with the native builder consumer

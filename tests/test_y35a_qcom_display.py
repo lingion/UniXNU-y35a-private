@@ -61,6 +61,57 @@ def test_swapend_struct_size():
     assert const('kSwapEndStructBytes') == 0x278
 
 
+# W8-2 recovered SwapEnd 0x278 layout (W8-2-DSC-GRAPHICS-KEYSTORE-AUDIT §2)
+SWAPEND_OFFSETS = {'kOffSwapId': 0x40, 'kOffSurfaceIds': 0x44, 'kOffDstRects': 0x50,
+                   'kOffValid': 0x80, 'kOffSrcRects': 0x98, 'kOffEnableMask': 0xc8,
+                   'kOffTransform': 0xd8}
+
+
+@pytest.mark.parametrize('name,value', sorted(SWAPEND_OFFSETS.items()))
+def test_swapend_offsets(name, value):
+    assert const(name) == value
+
+
+def test_swapend_limits_and_dispatch():
+    assert const('kMaxLayers') == 3 and const('kLayerMaskAll') == 0x7
+    assert const('kTransformMax') == 7
+    assert 'return s.swapEndFrame(c.st, c.stBytes, fb);' in CORE
+    assert 'if (mask & ~kLayerMaskAll) return ErrArg;' in CORE
+    assert 'if (!f.swapId) return ErrState;' in CORE
+
+
+def test_surface_resolver_hook_is_header_decoupled():
+    assert 'typedef bool (*SurfaceResolverFn)(void *ctx, uint32_t surfaceId, Src *out);' in CORE
+    assert 'if (!r.fn || !id) return false;' in CORE
+    assert 'native_display_set_surface_resolver' in HDR and 'native_display_set_surface_resolver' in CPP
+    for text in (CORE, HDR, CPP):
+        assert not re.search(r'#include\s*[<"][^>"]*(IOSurface|QcomIOSurface)', text)
+    assert not any('IOSurface' in f for f in BUNDLE.COMPONENTS['QcomDisplay']['files'])
+
+
+def test_phase2_symbols_retained():
+    for sym in ('native_display_started', 'native_display_tmark_e5', 'native_display_tmark_e6',
+                'native_display_swaps', 'native_display_rejects', 'native_display_last_selector'):
+        assert f'volatile uint32_t {sym} = 0;' in CPP
+    for api in ('uint32_t swapEnd(uint32_t structBytes, Fb *fb)', 'uint32_t setLayer(',
+                'inline uint32_t blitBGRA(', 'inline uint32_t readBGRA('):
+        assert api in CORE
+
+
+@pytest.mark.parametrize('std', ['c++11', 'c++14', 'c++17'])
+def test_display_host_runs(std, tmp_path):
+    import shutil, subprocess
+    cxx = shutil.which('clang++')
+    if not cxx:
+        pytest.skip('clang++ unavailable')
+    exe = tmp_path / 'display_host'
+    subprocess.run([cxx, f'-std={std}', '-Wall', '-Wextra', '-Werror',
+                    str(ROOT / 'drivers/QcomDisplay/Test/display_host.cpp'), '-o', str(exe)],
+                   check=True)
+    r = subprocess.run([str(exe)], capture_output=True, text=True)
+    assert r.returncode == 0 and 'display_host: all passed' in r.stdout
+
+
 def test_matching_class_chain():
     assert 'class IOMobileFramebuffer : public IOService' in HDR
     assert 'class NativeDisplay : public IOMobileFramebuffer' in HDR
@@ -84,7 +135,8 @@ def test_bundle_closure_and_symbol():
     recs = BUNDLE.source_closure(ROOT)
     assert {r['path'] for r in recs} >= set(BUNDLE.COMPONENTS['QcomDisplay']['files'])
     assert 'volatile uint32_t native_display_started' in CPP
-    assert BUNDLE.REQUIRED_SYMBOLS == ['_native_display_started']
+    # W10-3: QcomIOSurface rides in the graphics bundle alongside QcomDisplay.
+    assert BUNDLE.REQUIRED_SYMBOLS == ['_native_display_started', '_native_iosurface_started']
 
 
 def test_bundle_rejects_missing_symbol(tmp_path):
@@ -92,7 +144,9 @@ def test_bundle_rejects_missing_symbol(tmp_path):
     a.write_bytes(b'!<arch>\n')
     with pytest.raises(SystemExit):
         BUNDLE.build_manifest(a, [], symbols=set())
-    m = BUNDLE.build_manifest(a, [], symbols={'_native_display_started'})
+    with pytest.raises(SystemExit):
+        BUNDLE.build_manifest(a, [], symbols={'_native_display_started'})
+    m = BUNDLE.build_manifest(a, [], symbols={'_native_display_started', '_native_iosurface_started'})
     assert m['integration']['role'] == 'display-framebuffer'
 
 

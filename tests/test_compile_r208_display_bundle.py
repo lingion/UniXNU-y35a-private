@@ -25,11 +25,14 @@ WF = (ROOT / '.github/workflows/r208-display-validation.yml').read_text()
 NATIVE_WF = (ROOT / '.github/workflows/unixnu-native-build.yml').read_text()
 RNB = (ROOT / 'scripts/ci/run_native_build.py').read_text()
 CPP = (ROOT / 'drivers/QcomDisplay/NativeDisplay.cpp').read_text()
+SURF_CPP = (ROOT / 'drivers/QcomIOSurface/NativeIOSurfaceRoot.cpp').read_text()
 
 
 def test_exported_symbols_match_native_display_cpp():
     block = re.search(r'extern "C" \{(.*?)\}', CPP, re.S).group(1)
-    names = sorted('_' + n for n in re.findall(r'volatile uint32_t (native_display_\w+)', block))
+    names = ['_' + n for n in re.findall(r'volatile uint32_t (native_display_\w+)', block)]
+    sblock = re.search(r'extern "C" \{(.*?)\}', SURF_CPP, re.S).group(1)
+    names = sorted(names + ['_' + n for n in re.findall(r'volatile uint32_t (native_iosurface_\w+)', sblock)])
     assert names == BUNDLE.EXPORTED_SYMBOLS
     assert set(names) == BUILD.DISPLAY_DRIVER_KNOWN_SYMBOLS
     assert BUILD.DISPLAY_DRIVER_BASELINE_SYMBOLS == set(BUNDLE.REQUIRED_SYMBOLS)
@@ -68,7 +71,7 @@ def test_consumer_accepts_producer_manifest(tmp_path):
     with mock.patch.object(BUILD, 'display_archive_defined_symbols',
                            return_value=set(BUNDLE.EXPORTED_SYMBOLS)):
         data = BUILD.load_display_driver_integration([a], p)
-    assert data['effective_required_symbols'] == ['_native_display_started']
+    assert data['effective_required_symbols'] == ['_native_display_started', '_native_iosurface_started']
     assert data['integration']['cli'] == ['--display-driver-archive', '--display-driver-manifest']
 
 
@@ -133,8 +136,10 @@ def test_native_workflow_display_is_optional():
 
 
 def test_frozen_manifests_have_no_display_driver():
-    # r208-ios12-bringup-v2 (W10-2) is the first manifest that binds a display bundle.
-    pinned = {'native-build-manifest.r208-ios12-bringup-v2.json'}
+    # r208-ios12-bringup-v2 (W10-2) is the first manifest that binds a display bundle;
+    # v3 (Commit E-2) inherits v2's display pin.
+    pinned = {'native-build-manifest.r208-ios12-bringup-v2.json',
+              'native-build-manifest.r208-ios12-bringup-v3.json'}
     for f in (ROOT / 'ci').glob('native-build-manifest.r208*.json'):
         if f.name in pinned:
             continue

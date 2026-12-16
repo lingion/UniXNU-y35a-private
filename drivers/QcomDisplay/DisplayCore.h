@@ -7,14 +7,24 @@
 // ABI facts (selectors, scalar counts, SwapEnd struct size) were extracted
 // from the 16G102 IOMobileFramebuffer.framework (dyld cache, sha256
 // ee9d6b3c...214) by resolving IOConnectCall* call sites; see
-// drafts/docs/IOMFB-16G102-ABI.md. The INTERNAL layout of the 0x278-byte
-// SwapEnd transaction is NOT reversed: it is validated by size only.
+// docs/IOMFB-16G102-ABI.md. The SwapEnd (sel 5) 0x278-byte transaction
+// layout used below is the W8-2 recovery (W8-2-DSC-GRAPHICS-KEYSTORE-AUDIT
+// §2, offsets taken from store instructions in kern_SwapSetLayer/SwapBegin):
+//   0x40 swap_id, 0x44 surface_ids[3], 0x50 dst_rects[3] {x,y,w,h} i32,
+//   0x80 valid[3], 0x98 src_rects[3] {x,y,w,h} i32, 0xc8 enable_mask,
+//   0xd8 transform[3]. Every other byte is ignored (W8-2 rule 4).
+// The struct carries no pointers; nothing in it is ever dereferenced.
+//
+// Surface pixels come through SurfaceResolver, a plain function pointer +
+// context. QcomDisplay has NO compile dependency on QcomIOSurface: the
+// surface provider registers itself at runtime. A null resolver, unknown
+// id or insane surface drops the layer (safe no-op).
 //
 // Retained framebuffer facts: scripts/y35a/boot_layout.py Y35A_SPLASH
 // (0x83200000, 720x1280, stride 2160, 24bpp, format 0x2243f) and
 // SPLASH_WINDOW (0x83200000..0x83E48000).
 //
-// Dialect: must compile as host C++17 and kernel gnu++14/gnu++17 (no
+// Dialect: must compile as host C++11/14/17 and kernel gnu++14/gnu++17 (no
 // exceptions, no RTTI, no std library, no C++17-only syntax).
 #ifndef QCOMDISPLAY_DISPLAYCORE_H
 #define QCOMDISPLAY_DISPLAYCORE_H
@@ -49,6 +59,23 @@ enum Selector : uint32_t {
   kSelNotifications = 72,
 };
 constexpr uint32_t kSwapEndStructBytes = 0x278;
+
+// W8-2 recovered SwapEnd layout (offsets from struct start, fb+0x18).
+constexpr uint32_t kMaxLayers = 3;          // kern_SwapSetLayer rejects >= 3
+constexpr uint32_t kOffSwapId = 0x40;       // u32
+constexpr uint32_t kOffSurfaceIds = 0x44;   // u32 x3
+constexpr uint32_t kOffDstRects = 0x50;     // i32[4] x3
+constexpr uint32_t kOffValid = 0x80;        // u32 x3, 1 = valid
+constexpr uint32_t kOffSrcRects = 0x98;     // i32[4] x3
+constexpr uint32_t kOffEnableMask = 0xc8;   // u32, |= 1<<i
+constexpr uint32_t kOffTransform = 0xd8;    // u32 x3
+constexpr uint32_t kLayerMaskAll = 0x7;
+constexpr uint32_t kTransformMax = 7;
+static_assert(kOffSurfaceIds + 4 * kMaxLayers <= kOffDstRects, "ids/dst");
+static_assert(kOffDstRects + 16 * kMaxLayers <= kOffValid, "dst/valid");
+static_assert(kOffValid + 4 * kMaxLayers <= kOffSrcRects, "valid/src");
+static_assert(kOffSrcRects + 16 * kMaxLayers <= kOffEnableMask, "src/mask");
+static_assert(kOffTransform + 4 * kMaxLayers <= kSwapEndStructBytes, "xf");
 
 struct MethodShape {
   uint32_t sel;
@@ -120,8 +147,17 @@ inline bool fbSane(const Fb &f) {
          uint64_t(f.stride) * f.h <= f.bytes;
 }
 inline bool srcSane(const Src &s) {
-  return s.px && s.stride >= uint64_t(s.w) * 4 &&
+  return s.px && s.w && s.h && s.stride >= uint64_t(s.w) * 4 &&
          uint64_t(s.stride) * s.h <= s.bytes;
+}
+
+inline void storePx(const Fb &f, uint8_t *dp, const uint8_t *sp) {
+  const uint8_t b = sp[0], g = sp[1], r = sp[2];
+  if (f.order == Order::RGB) {
+    dp[0] = r; dp[1] = g; dp[2] = b;
+  } else {
+    dp[0] = b; dp[1] = g; dp[2] = r;
+  }
 }
 
 // BGRA32 rect -> 24bpp at (dx,dy). Fail-closed: nothing is written unless
@@ -137,13 +173,44 @@ inline uint32_t blitBGRA(const Src &s, const Rect &src, Fb &f, uint32_t dx,
     const uint8_t *sp =
         s.px + uint64_t(src.y + y) * s.stride + uint64_t(src.x) * 4;
     uint8_t *dp = f.px + uint64_t(dy + y) * f.stride + uint64_t(dx) * 3;
-    for (uint32_t x = 0; x < src.w; ++x, sp += 4, dp += 3) {
-      const uint8_t b = sp[0], g = sp[1], r = sp[2];
-      if (f.order == Order::RGB) {
-        dp[0] = r; dp[1] = g; dp[2] = b;
-      } else {
-        dp[0] = b; dp[1] = g; dp[2] = r;
-      }
+    for (uint32_t x = 0; x < src.w; ++x, sp += 4, dp += 3) storePx(f, dp, sp);
+  }
+  return Ok;
+}
+
+// Transform enum (0..7). The 16G102 enum is produced by a table lookup on
+// SetLayer flags&0xf whose table was not recovered (W8-2), so this driver
+// uses the dihedral encoding: bit0 = flip X, bit1 = flip Y, bit2 = transpose
+// (applied after the flips, in source space). 0 = identity. >7 rejected.
+inline uint32_t checkLayerGeometry(const Src &s, const Rect &src, const Fb &f,
+                                   const Rect &dst, uint32_t xf) {
+  if (!s.px || !f.px) return ErrArg;
+  if (xf > kTransformMax) return ErrArg;
+  if (!srcSane(s) || !fbSane(f)) return ErrBounds;
+  if (!rectInside(src, s.w, s.h) || !rectInside(dst, f.w, f.h))
+    return ErrBounds;
+  return Ok;
+}
+
+// Nearest-neighbour scaled, transformed BGRA32 src rect -> 24bpp dst rect.
+inline uint32_t blitTransformed(const Src &s, const Rect &src, Fb &f,
+                                const Rect &dst, uint32_t xf) {
+  const uint32_t rc = checkLayerGeometry(s, src, f, dst, xf);
+  if (rc != Ok) return rc;
+  const bool fx = (xf & 1u) != 0, fy = (xf & 2u) != 0, tr = (xf & 4u) != 0;
+  const uint32_t ew = tr ? src.h : src.w;  // extent in dst orientation
+  const uint32_t eh = tr ? src.w : src.h;
+  for (uint32_t v = 0; v < dst.h; ++v) {
+    uint8_t *dp = f.px + uint64_t(dst.y + v) * f.stride + uint64_t(dst.x) * 3;
+    uint32_t ey = uint32_t(uint64_t(v) * eh / dst.h);
+    if (fy) ey = eh - 1 - ey;
+    for (uint32_t u = 0; u < dst.w; ++u, dp += 3) {
+      uint32_t ex = uint32_t(uint64_t(u) * ew / dst.w);
+      if (fx) ex = ew - 1 - ex;
+      const uint32_t sx = tr ? ey : ex, sy = tr ? ex : ey;
+      const uint8_t *sp =
+          s.px + uint64_t(src.y + sy) * s.stride + uint64_t(src.x + sx) * 4;
+      storePx(f, dp, sp);
     }
   }
   return Ok;
@@ -168,6 +235,81 @@ inline uint32_t readBGRA(const Fb &f, const Rect &r, uint8_t *out,
   return Ok;
 }
 
+// ---- surface lookup hook (header-decoupled from QcomIOSurface) ----------
+// fn(ctx, id, out) fills *out and returns true when `id` names a live
+// BGRA32 surface whose pixels stay mapped until the call that invoked it
+// returns (the kernel shell calls it under its gate). Must not block.
+typedef bool (*SurfaceResolverFn)(void *ctx, uint32_t surfaceId, Src *out);
+struct SurfaceResolver {
+  SurfaceResolverFn fn;  // null = no surface provider (all layers dropped)
+  void *ctx;
+};
+
+inline bool resolveSurface(const SurfaceResolver &r, uint32_t id, Src &out) {
+  if (!r.fn || !id) return false;  // id 0 = "clear" layer
+  Src s = {nullptr, 0, 0, 0, 0};
+  if (!r.fn(r.ctx, id, &s) || !srcSane(s)) return false;
+  out = s;
+  return true;
+}
+
+// ---- SwapEnd 0x278 parser -----------------------------------------------
+struct SwapLayer {
+  uint32_t surface;
+  Rect dst;
+  Rect src;
+  uint32_t transform;
+};
+struct SwapFrame {
+  uint32_t swapId;
+  uint32_t mask;
+  SwapLayer layer[kMaxLayers];
+};
+
+inline uint32_t rd32(const uint8_t *p, uint32_t off) {  // LE, unaligned-safe
+  return uint32_t(p[off]) | uint32_t(p[off + 1]) << 8 |
+         uint32_t(p[off + 2]) << 16 | uint32_t(p[off + 3]) << 24;
+}
+inline Rect rdRect(const uint8_t *p, uint32_t off) {
+  const Rect r = {rd32(p, off), rd32(p, off + 4), rd32(p, off + 8),
+                  rd32(p, off + 12)};
+  return r;
+}
+// Fields are i32 on the wire: negative (bit 31) is never a valid extent.
+inline bool rectNonNegative(const Rect &r) {
+  return ((r.x | r.y | r.w | r.h) & 0x80000000u) == 0;
+}
+
+// Pure parse + structural validation; reads each field exactly once into
+// `f` (no double fetch). Surface-relative src bounds are checked after
+// resolution. Integer-only wire format: there is no float to be NaN; the
+// i32 sign check is the equivalent fail-closed guard.
+inline uint32_t parseSwapEnd(const void *st, uint32_t bytes, SwapFrame &f) {
+  if (bytes != kSwapEndStructBytes) return ErrShape;
+  if (!st) return ErrArg;
+  const uint8_t *p = static_cast<const uint8_t *>(st);
+  f = SwapFrame();
+  f.swapId = rd32(p, kOffSwapId);
+  if (!f.swapId) return ErrState;
+  const uint32_t mask = rd32(p, kOffEnableMask);
+  if (mask & ~kLayerMaskAll) return ErrArg;
+  f.mask = mask;
+  for (uint32_t i = 0; i < kMaxLayers; ++i) {
+    if (!(mask & (1u << i))) continue;
+    SwapLayer &L = f.layer[i];
+    if (rd32(p, kOffValid + 4 * i) != 1) return ErrArg;
+    L.surface = rd32(p, kOffSurfaceIds + 4 * i);
+    L.dst = rdRect(p, kOffDstRects + 16 * i);
+    L.src = rdRect(p, kOffSrcRects + 16 * i);
+    L.transform = rd32(p, kOffTransform + 4 * i);
+    if (L.transform > kTransformMax) return ErrArg;
+    if (!rectNonNegative(L.dst) || !rectNonNegative(L.src)) return ErrBounds;
+    if (!rectInside(L.dst, kWidth, kHeight)) return ErrBounds;
+    if (!L.src.w || !L.src.h) return ErrBounds;
+  }
+  return Ok;
+}
+
 struct Layer {
   bool set;
   Src src;
@@ -182,7 +324,9 @@ struct Session {
   uint32_t completed = 0;
   uint32_t swaps = 0;     // successful SwapEnds
   uint32_t rejected = 0;  // fail-closed rejections
+  uint32_t dropped = 0;   // layers dropped (no/unknown surface)
   Layer layer = {};
+  SurfaceResolver resolver = {nullptr, nullptr};
 
   uint32_t swapBegin(uint64_t &id) {
     if (active) { ++rejected; return ErrState; }
@@ -198,16 +342,55 @@ struct Session {
     layer.set = true; layer.src = s; layer.rect = r; layer.dx = dx; layer.dy = dy;
     return Ok;
   }
-  uint32_t swapEnd(uint32_t structBytes, Fb *fb) {
-    if (!active) { ++rejected; return ErrState; }
-    if (structBytes != kSwapEndStructBytes) { ++rejected; return ErrShape; }
-    uint32_t rc = Ok;
-    if (layer.set && fb) rc = blitBGRA(layer.src, layer.rect, *fb, layer.dx, layer.dy);
+  uint32_t complete(uint32_t rc) {
     layer.set = false;
     completed = active;
     active = 0;
     if (rc == Ok) ++swaps; else ++rejected;
     return rc;
+  }
+  // Phase-2 size-only SwapEnd (retained API): blits the setLayer layer.
+  uint32_t swapEnd(uint32_t structBytes, Fb *fb) {
+    if (!active) { ++rejected; return ErrState; }
+    if (structBytes != kSwapEndStructBytes) { ++rejected; return ErrShape; }
+    uint32_t rc = Ok;
+    if (layer.set && fb) rc = blitBGRA(layer.src, layer.rect, *fb, layer.dx, layer.dy);
+    return complete(rc);
+  }
+  // Full SwapEnd: parse -> resolve -> validate every layer -> compose.
+  // A malformed struct is refused and the swap stays open (retry/cancel).
+  // A well-formed struct whose layer geometry fails is consumed with no
+  // byte written (all-or-nothing). Unresolvable layers are dropped.
+  uint32_t swapEndFrame(const void *st, uint32_t structBytes, Fb *fb) {
+    if (!active) { ++rejected; return ErrState; }
+    SwapFrame fr;
+    uint32_t rc = parseSwapEnd(st, structBytes, fr);
+    if (rc == Ok && fr.swapId != active) rc = ErrState;
+    if (rc != Ok) { ++rejected; return rc; }
+    Src srcs[kMaxLayers];
+    bool use[kMaxLayers] = {false, false, false};
+    for (uint32_t i = 0; i < kMaxLayers; ++i) {
+      if (!(fr.mask & (1u << i))) continue;
+      if (!resolveSurface(resolver, fr.layer[i].surface, srcs[i])) {
+        ++dropped;
+        continue;
+      }
+      if (!fb) continue;
+      const SwapLayer &L = fr.layer[i];
+      const uint32_t g = checkLayerGeometry(srcs[i], L.src, *fb, L.dst, L.transform);
+      if (g != Ok) { rc = g; break; }
+      use[i] = true;
+    }
+    if (rc != Ok) return complete(rc);
+    if (fb) {
+      for (uint32_t i = 0; i < kMaxLayers; ++i)
+        if (use[i])
+          blitTransformed(srcs[i], fr.layer[i].src, *fb, fr.layer[i].dst,
+                          fr.layer[i].transform);
+      if (!fr.mask && layer.set)  // Phase-2 host path: no wire layers
+        rc = blitBGRA(layer.src, layer.rect, *fb, layer.dx, layer.dy);
+    }
+    return complete(rc);
   }
   uint32_t swapCancel() {
     layer.set = false;
@@ -264,7 +447,7 @@ inline uint32_t dispatch(Session &s, Fb *fb, const Call &c) {
       c.out[0] = id; produce(c, 1); return Ok;
     }
     case kSelSwapEnd:
-      produce(c, 0); return s.swapEnd(c.stBytes, fb);
+      produce(c, 0); return s.swapEndFrame(c.st, c.stBytes, fb);
     case kSelSwapCancel:
       produce(c, 0); return s.swapCancel();
     default:  // SwapWait (copy is synchronous), Signal, SetCanvasSize, notify

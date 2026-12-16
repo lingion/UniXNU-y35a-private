@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Host acceptance for DisplayCore.h (the code the kernel shell runs).
-// Build:
+// Build (also -std=c++11 / -std=c++14):
 //   clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
 //     -fno-sanitize-recover=all Test/display_host.cpp -o display_host
 #include "../DisplayCore.h"
@@ -22,9 +22,78 @@ static uint32_t call(Session &s, Fb *fb, uint32_t sel, const uint64_t *in,
   return rc;
 }
 
+// ---- SwapEnd wire builder (W8-2 offsets) ----
+static void put32(std::vector<uint8_t> &t, uint32_t off, uint32_t v) {
+  t[off] = uint8_t(v); t[off + 1] = uint8_t(v >> 8);
+  t[off + 2] = uint8_t(v >> 16); t[off + 3] = uint8_t(v >> 24);
+}
+static void putRect(std::vector<uint8_t> &t, uint32_t off, Rect r) {
+  put32(t, off, r.x); put32(t, off + 4, r.y);
+  put32(t, off + 8, r.w); put32(t, off + 12, r.h);
+}
+static std::vector<uint8_t> frame(uint32_t swapId) {
+  std::vector<uint8_t> t(kSwapEndStructBytes, 0);
+  put32(t, kOffSwapId, swapId);
+  return t;
+}
+static void addLayer(std::vector<uint8_t> &t, uint32_t i, uint32_t surf,
+                     Rect src, Rect dst, uint32_t xf = 0) {
+  put32(t, kOffSurfaceIds + 4 * i, surf);
+  putRect(t, kOffDstRects + 16 * i, dst);
+  put32(t, kOffValid + 4 * i, 1);
+  putRect(t, kOffSrcRects + 16 * i, src);
+  put32(t, kOffTransform + 4 * i, xf);
+  uint32_t m = 0;
+  memcpy(&m, &t[kOffEnableMask], 4);
+  put32(t, kOffEnableMask, m | (1u << i));
+}
+
+// ---- test surface provider (stands in for QcomIOSurface) ----
+struct Surf { uint32_t id; Src s; };
+static std::vector<Surf> gSurf;
+static int gResolverCalls = 0;
+static bool resolver(void *ctx, uint32_t id, Src *out) {
+  ++gResolverCalls;
+  assert(ctx == &gSurf);
+  for (size_t i = 0; i < gSurf.size(); ++i)
+    if (gSurf[i].id == id) { *out = gSurf[i].s; return true; }
+  return false;
+}
+
+static const uint32_t W = 4, H = 3, SS = W * 4 + 8;
+// BGRA pattern: b = 0x10+x, g = 0x20+y, r = tag
+static std::vector<uint8_t> pattern(uint8_t tag) {
+  std::vector<uint8_t> v(SS * H, 0xee);
+  for (uint32_t y = 0; y < H; ++y)
+    for (uint32_t x = 0; x < W; ++x) {
+      uint8_t *p = &v[y * SS + x * 4];
+      p[0] = uint8_t(0x10 + x); p[1] = uint8_t(0x20 + y); p[2] = tag; p[3] = 0x80;
+    }
+  return v;
+}
+
+static std::vector<uint8_t> *gMem = nullptr;
+// r8g8b8 store of source pixel (sx,sy) with tag
+static bool pxIs(uint32_t x, uint32_t y, uint8_t tag, uint32_t sx, uint32_t sy) {
+  const uint8_t *d = &(*gMem)[y * kStride + x * 3];
+  return d[0] == tag && d[1] == 0x20 + sy && d[2] == 0x10 + sx;
+}
+
+static uint64_t begin(Session &s, Fb &fb) {
+  uint64_t out[1]; uint32_t got;
+  assert(call(s, &fb, kSelSwapBegin, nullptr, 0, out, 1, &got) == Ok);
+  return out[0];
+}
+static uint32_t end(Session &s, Fb &fb, const std::vector<uint8_t> &t,
+                    uint32_t bytes = kSwapEndStructBytes) {
+  uint64_t out[1]; uint32_t got;
+  return call(s, &fb, kSelSwapEnd, nullptr, 0, out, 0, &got, t.data(), bytes);
+}
+
 int main() {
   // exact-size heap buffer: ASan flags any byte past the retained window.
   std::vector<uint8_t> mem(kSize, 0x5a);
+  gMem = &mem;
   Fb fb = {mem.data(), kSize, kWidth, kHeight, kStride, Order::RGB};
 
   // 1. retained splash geometry
@@ -59,30 +128,21 @@ int main() {
   assert(call(s, &fb, kSelSwapEnd, nullptr, 0, out, 0, &got, nullptr, kSwapEndStructBytes) == ErrArg);
   puts("3. selector/scalar/struct shape rejection: ok");
 
-  // 4. BGRA32 -> r8g8b8 swap blit
-  const uint32_t W = 4, H = 3, SS = W * 4 + 8;
-  std::vector<uint8_t> src(SS * H);
-  for (uint32_t y = 0; y < H; ++y)
-    for (uint32_t x = 0; x < W; ++x) {
-      uint8_t *p = &src[y * SS + x * 4];
-      p[0] = uint8_t(0x10 + x); p[1] = uint8_t(0x20 + y); p[2] = 0x30; p[3] = 0x80;
-    }
+  // 4. Phase-2 path: SetLayer + empty-mask SwapEnd -> BGRA32->r8g8b8 blit
+  std::vector<uint8_t> src = pattern(0x30);
   Src sv = {src.data(), src.size(), W, H, SS};
-  std::vector<uint8_t> tx(kSwapEndStructBytes, 0);
-  assert(call(s, &fb, kSelSwapBegin, nullptr, 0, out, 1, &got) == Ok && out[0] == 1);
-  const uint64_t id = out[0];
+  const uint64_t id = begin(s, fb);
+  assert(id == 1);
   assert(call(s, &fb, kSelSwapBegin, nullptr, 0, out, 1, &got) == ErrState);
   assert(s.setLayer(id + 1, sv, Rect{0, 0, W, H}, 10, 20) == ErrState);
   assert(s.setLayer(id, sv, Rect{0, 0, W, H}, 10, 20) == Ok);
-  assert(call(s, &fb, kSelSwapEnd, nullptr, 0, out, 0, &got, tx.data(), 0x277) == ErrShape);
+  std::vector<uint8_t> tx = frame(uint32_t(id));
+  assert(end(s, fb, tx, 0x277) == ErrShape);
   assert(s.active == id);
-  assert(call(s, &fb, kSelSwapEnd, nullptr, 0, out, 0, &got, tx.data(), kSwapEndStructBytes) == Ok);
+  assert(end(s, fb, tx) == Ok);
   assert(s.swaps == 1 && s.active == 0 && s.completed == id);
   for (uint32_t y = 0; y < H; ++y)
-    for (uint32_t x = 0; x < W; ++x) {
-      const uint8_t *d = &mem[(20 + y) * kStride + (10 + x) * 3];
-      assert(d[0] == 0x30 && d[1] == 0x20 + y && d[2] == 0x10 + x);
-    }
+    for (uint32_t x = 0; x < W; ++x) assert(pxIs(10 + x, 20 + y, 0x30, x, y));
   assert(mem[20 * kStride + 9 * 3 + 2] == 0x5a && mem[20 * kStride + 14 * 3] == 0x5a);
   assert(mem[19 * kStride + 10 * 3] == 0x5a);
   puts("4. SwapBegin/SetLayer/SwapEnd BGRA32->r8g8b8 blit: ok");
@@ -123,30 +183,193 @@ int main() {
   Fb nul = fb; nul.px = nullptr;
   assert(blitBGRA(sv, Rect{0, 0, 1, 1}, nul, 0, 0) == ErrArg);
   assert(mem == snap);
-  // OOB layer through the session: swap completes, frame rejected, no write
-  assert(call(s, &fb, kSelSwapBegin, nullptr, 0, out, 1, &got) == Ok);
-  assert(s.setLayer(out[0], sv, Rect{0, 0, W + 1, H}, 0, 0) == ErrBounds);
-  assert(s.setLayer(out[0], sv, Rect{0, 0, W, H}, 718, 0) == Ok);
-  assert(call(s, &fb, kSelSwapEnd, nullptr, 0, out, 0, &got, tx.data(), kSwapEndStructBytes) == ErrBounds);
-  assert(mem == snap && s.active == 0 && s.swaps == 1);
-  assert(call(s, &fb, kSelSwapEnd, nullptr, 0, out, 0, &got, tx.data(), kSwapEndStructBytes) == ErrState);
+  {  // OOB Phase-2 layer through the session: swap completes, no write
+    const uint64_t i2 = begin(s, fb);
+    assert(s.setLayer(i2, sv, Rect{0, 0, W + 1, H}, 0, 0) == ErrBounds);
+    assert(s.setLayer(i2, sv, Rect{0, 0, W, H}, 718, 0) == Ok);
+    std::vector<uint8_t> t2 = frame(uint32_t(i2));
+    assert(end(s, fb, t2) == ErrBounds);
+    assert(mem == snap && s.active == 0 && s.swaps == 1);
+    assert(end(s, fb, t2) == ErrState);
+  }
   puts("6. fail-closed OOB rejection (no byte written): ok");
 
   // 7. cancel + id wrap
-  assert(call(s, &fb, kSelSwapBegin, nullptr, 0, out, 1, &got) == Ok);
+  begin(s, fb);
   assert(call(s, &fb, kSelSwapCancel, nullptr, 0, out, 0, &got) == Ok && s.active == 0);
   s.nextId = 0xFFFFFFFFu;
   uint64_t a, b;
   assert(s.swapBegin(a) == Ok && s.swapCancel() == Ok && s.swapBegin(b) == Ok);
   assert(a == 0xFFFFFFFFu && b == 1);
+  s.swapCancel();
   puts("7. SwapCancel and swap-id wrap (never 0): ok");
 
   // 8. full-frame blit touches exactly the window
-  std::vector<uint8_t> full(720u * 4 * 1280, 0xcc);
-  Src fs = {full.data(), full.size(), 720, 1280, 720 * 4};
-  assert(blitBGRA(fs, Rect{0, 0, 720, 1280}, fb, 0, 0) == Ok);
-  assert(mem.front() == 0xcc && mem.back() == 0xcc);
+  {
+    std::vector<uint8_t> full(720u * 4 * 1280, 0xcc);
+    Src fs = {full.data(), full.size(), 720, 1280, 720 * 4};
+    assert(blitBGRA(fs, Rect{0, 0, 720, 1280}, fb, 0, 0) == Ok);
+    assert(mem.front() == 0xcc && mem.back() == 0xcc);
+  }
   puts("8. full 720x1280 frame inside retained window: ok");
+
+  // ---- W9-4: SwapEnd 0x278 wire parser + surface resolver ----
+  std::vector<uint8_t> pa = pattern(0xa1), pb = pattern(0xb2), pc = pattern(0xc3);
+  gSurf.push_back(Surf{7, Src{pa.data(), pa.size(), W, H, SS}});
+  gSurf.push_back(Surf{8, Src{pb.data(), pb.size(), W, H, SS}});
+  gSurf.push_back(Surf{9, Src{pc.data(), pc.size(), W, H, SS}});
+  // a provider whose surface is insane (stride too small) must be dropped
+  gSurf.push_back(Surf{10, Src{pa.data(), pa.size(), W, H, 4}});
+  s.resolver.fn = resolver;
+  s.resolver.ctx = &gSurf;
+  std::fill(mem.begin(), mem.end(), 0x5a);
+
+  // 9. valid 1-layer
+  {
+    const uint64_t i = begin(s, fb);
+    std::vector<uint8_t> t = frame(uint32_t(i));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{100, 200, W, H});
+    const uint32_t sw = s.swaps;
+    assert(end(s, fb, t) == Ok && s.swaps == sw + 1 && s.active == 0);
+    for (uint32_t y = 0; y < H; ++y)
+      for (uint32_t x = 0; x < W; ++x) assert(pxIs(100 + x, 200 + y, 0xa1, x, y));
+    assert(mem[200 * kStride + 99 * 3] == 0x5a && mem[200 * kStride + 104 * 3] == 0x5a);
+    assert(mem[203 * kStride + 100 * 3] == 0x5a);
+  }
+  puts("9. SwapEnd 1-layer (surface@0x44 dst@0x50 src@0x98 mask@0xc8): ok");
+
+  // 10. 3-layer composite, layer order 0 -> 2 (2 on top where overlapping)
+  {
+    const uint64_t i = begin(s, fb);
+    std::vector<uint8_t> t = frame(uint32_t(i));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 400, W, H});
+    addLayer(t, 1, 8, Rect{0, 0, W, H}, Rect{20, 400, W, H});
+    addLayer(t, 2, 9, Rect{0, 0, W, H}, Rect{2, 400, W, H});  // overlaps 0
+    assert(end(s, fb, t) == Ok);
+    assert(pxIs(0, 400, 0xa1, 0, 0) && pxIs(1, 402, 0xa1, 1, 2));
+    for (uint32_t y = 0; y < H; ++y)
+      for (uint32_t x = 0; x < W; ++x) {
+        assert(pxIs(20 + x, 400 + y, 0xb2, x, y));
+        assert(pxIs(2 + x, 400 + y, 0xc3, x, y));
+      }
+  }
+  puts("10. SwapEnd 3-layer composite (mask 0x7): ok");
+
+  // 11. transformed / scaled / clipped dst rects
+  {
+    const uint64_t i = begin(s, fb);
+    std::vector<uint8_t> t = frame(uint32_t(i));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{300, 300, W, H}, 1);      // flip X
+    addLayer(t, 1, 8, Rect{0, 0, W, H}, Rect{400, 400, 2 * W, 2 * H});  // 2x
+    addLayer(t, 2, 9, Rect{0, 0, W, H}, Rect{500, 500, H, W}, 4);      // transpose
+    assert(end(s, fb, t) == Ok);
+    for (uint32_t v = 0; v < H; ++v)
+      for (uint32_t u = 0; u < W; ++u) assert(pxIs(300 + u, 300 + v, 0xa1, W - 1 - u, v));
+    for (uint32_t v = 0; v < 2 * H; ++v)
+      for (uint32_t u = 0; u < 2 * W; ++u) assert(pxIs(400 + u, 400 + v, 0xb2, u / 2, v / 2));
+    for (uint32_t v = 0; v < W; ++v)
+      for (uint32_t u = 0; u < H; ++u) assert(pxIs(500 + u, 500 + v, 0xc3, v, u));
+    assert(mem[500 * kStride + 503 * 3] == 0x5a);
+    // clipped source sub-rect + flip Y, at the panel's bottom-right corner
+    const uint64_t j = begin(s, fb);
+    std::vector<uint8_t> t2 = frame(uint32_t(j));
+    addLayer(t2, 0, 8, Rect{1, 1, 2, 2}, Rect{718, 1278, 2, 2}, 2);
+    assert(end(s, fb, t2) == Ok);
+    assert(pxIs(718, 1278, 0xb2, 1, 2) && pxIs(719, 1279, 0xb2, 2, 1));
+    assert(mem[1277 * kStride + 718 * 3] == 0x5a);  // row above untouched
+    assert(mem[1278 * kStride + 717 * 3] == 0x5a);  // column left untouched
+  }
+  puts("11. transform 0xd8 (flipX/2x scale/transpose/flipY clip): ok");
+
+  // 12-14: malformed structs. Nothing may be written.
+  snap = mem;
+  {
+    const uint64_t i = begin(s, fb);
+    std::vector<uint8_t> t = frame(uint32_t(i));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+    // 12. struct size < 0x278 (and > 0x278): refused, swap stays open
+    assert(end(s, fb, t, 0x277) == ErrShape && s.active == i);
+    assert(end(s, fb, t, 0x40) == ErrShape && s.active == i);
+    std::vector<uint8_t> big(0x279, 0);
+    memcpy(big.data(), t.data(), t.size());
+    assert(end(s, fb, big, 0x279) == ErrShape && s.active == i);
+    SwapFrame pf;
+    assert(parseSwapEnd(nullptr, kSwapEndStructBytes, pf) == ErrArg);
+    assert(parseSwapEnd(t.data(), kSwapEndStructBytes, pf) == Ok);
+    assert(pf.swapId == uint32_t(i) && pf.mask == 1 && pf.layer[0].surface == 7);
+    puts("12. SwapEnd size != 0x278 / null struct rejected: ok");
+
+    // 13. invalid layer enable mask (> 0x7), valid != 1, transform > 7
+    std::vector<uint8_t> m = t;
+    put32(m, kOffEnableMask, 0x8 | 1);
+    assert(end(s, fb, m) == ErrArg && s.active == i);
+    put32(m, kOffEnableMask, 0xFFFFFFFFu);
+    assert(end(s, fb, m) == ErrArg);
+    m = t; put32(m, kOffValid, 0);
+    assert(end(s, fb, m) == ErrArg);
+    m = t; put32(m, kOffTransform, 8);
+    assert(end(s, fb, m) == ErrArg);
+    // invalid swap id: 0 and stale
+    m = t; put32(m, kOffSwapId, 0);
+    assert(end(s, fb, m) == ErrState && s.active == i);
+    m = t; put32(m, kOffSwapId, uint32_t(i) + 1);
+    assert(end(s, fb, m) == ErrState && s.active == i);
+    puts("13. invalid mask/valid/transform/swap id rejected: ok");
+
+    // 14. OOB rects (dst panel 720x1280, negative i32, src vs surface)
+    const Rect oob[] = {{718, 0, W, H}, {0, 1278, W, H}, {720, 0, 1, 1},
+                        {0, 0, 0, 1}, {0, 0, 721, 1}, {0xFFFFFFFFu, 0, 1, 1},
+                        {0, 0x80000000u, 1, 1}, {0, 0, 0x7FFFFFFFu, 0x7FFFFFFFu}};
+    for (const Rect &r : oob) {
+      m = t; putRect(m, kOffDstRects, r);
+      assert(end(s, fb, m) == ErrBounds && s.active == i);
+    }
+    m = t; putRect(m, kOffSrcRects, Rect{0xFFFFFFFCu, 0, 4, 3});
+    assert(end(s, fb, m) == ErrBounds && s.active == i);
+    m = t; putRect(m, kOffSrcRects, Rect{0, 0, 0, 3});
+    assert(end(s, fb, m) == ErrBounds && s.active == i);
+    assert(mem == snap);
+    // src exceeds the *resolved* surface: well-formed -> consumed, no write
+    // (all-or-nothing: a valid layer 1 is not drawn either)
+    m = t; putRect(m, kOffSrcRects, Rect{1, 0, W, H});
+    addLayer(m, 1, 8, Rect{0, 0, W, H}, Rect{50, 50, W, H});
+    const uint32_t rj = s.rejected;
+    assert(end(s, fb, m) == ErrBounds && s.active == 0 && s.rejected == rj + 1);
+    assert(mem == snap);
+    assert(end(s, fb, m) == ErrState);
+  }
+  puts("14. OOB / negative / overflow rects fail closed (no byte written): ok");
+
+  // 15. null surface fallback -> safe no-op
+  {
+    // unknown id, id 0 (clear) and insane provider surface: dropped, Ok
+    uint64_t i = begin(s, fb);
+    std::vector<uint8_t> t = frame(uint32_t(i));
+    addLayer(t, 0, 99, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+    addLayer(t, 1, 0, Rect{0, 0, W, H}, Rect{8, 0, W, H});
+    addLayer(t, 2, 10, Rect{0, 0, W, H}, Rect{16, 0, W, H});
+    const uint32_t d0 = s.dropped, sw = s.swaps;
+    assert(end(s, fb, t) == Ok && s.dropped == d0 + 3 && s.swaps == sw + 1);
+    assert(mem == snap);
+    // no resolver registered at all: never called, dropped, Ok
+    s.resolver.fn = nullptr; s.resolver.ctx = nullptr;
+    const int calls = gResolverCalls;
+    i = begin(s, fb);
+    t = frame(uint32_t(i));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+    assert(end(s, fb, t) == Ok && gResolverCalls == calls);
+    assert(mem == snap);
+    // null framebuffer: parse/resolve still run, nothing touched
+    s.resolver.fn = resolver; s.resolver.ctx = &gSurf;
+    i = begin(s, fb);
+    t = frame(uint32_t(i));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+    uint32_t n = 0;
+    Call c = {kSelSwapEnd, nullptr, 0, out, &n, t.data(), kSwapEndStructBytes};
+    assert(dispatch(s, nullptr, c) == Ok && s.active == 0);
+    assert(mem == snap);
+  }
+  puts("15. null/unknown surface + null resolver -> safe no-op: ok");
   puts("display_host: all passed");
   return 0;
 }

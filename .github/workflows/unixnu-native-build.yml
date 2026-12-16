@@ -404,6 +404,38 @@ jobs:
           else
             echo "manifest has no display_driver_artifact; skipping (exp47/ios12-bringup-v1 contract)"
           fi
+      - name: Download hash-bound KeyStoreBundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if python3 -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('keystore_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r KS_RUN KS_NAME KS_ID KS_DIGEST KS_SHA < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["keystore_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$KS_RUN" --repo "${{ github.repository }}" --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$KS_SHA\")" | grep -q . \
+              || { echo "keystore bundle run is not a successful run at pinned head_sha"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$KS_RUN/artifacts" \
+              --jq "[.artifacts[] | select(.name == \"$KS_NAME\" and .id == $KS_ID and .digest == \"$KS_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "keystore bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-keystore"
+            gh run download "$KS_RUN" --repo "${{ github.repository }}" --name "$KS_NAME" --dir "$RUNNER_TEMP/r208-keystore"
+            python3 - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-keystore" <<'PY3'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["keystore_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / "libQcomKeyStore.a"
+          b = root / "driver-bundle.json"
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("KeyStoreBundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("KeyStoreBundle driver-bundle.json does not match manifest pin")
+          PY3
+            echo "KEYSTORE_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-keystore/libQcomKeyStore.a" >> "$GITHUB_ENV"
+            echo "KEYSTORE_DRIVER_MANIFEST=$RUNNER_TEMP/r208-keystore/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no keystore_driver_artifact; skipping (exp47/ios12-bringup-v1 contract)"
+          fi
       - name: Prepare exact native inputs
         run: |
           python scripts/ci/prepare_native_inputs.py \
@@ -442,6 +474,8 @@ jobs:
             ${INPUT_DRIVER_MANIFEST:+--input-driver-manifest "$INPUT_DRIVER_MANIFEST"} \
             ${DISPLAY_DRIVER_ARCHIVE:+--display-driver-archive "$DISPLAY_DRIVER_ARCHIVE"} \
             ${DISPLAY_DRIVER_MANIFEST:+--display-driver-manifest "$DISPLAY_DRIVER_MANIFEST"} \
+            ${KEYSTORE_DRIVER_ARCHIVE:+--keystore-driver-archive "$KEYSTORE_DRIVER_ARCHIVE"} \
+            ${KEYSTORE_DRIVER_MANIFEST:+--keystore-driver-manifest "$KEYSTORE_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
             --plan-only | tee "$RUNNER_TEMP/native-build-plan.json"
       - name: Run native build
@@ -467,6 +501,8 @@ jobs:
             ${INPUT_DRIVER_MANIFEST:+--input-driver-manifest "$INPUT_DRIVER_MANIFEST"} \
             ${DISPLAY_DRIVER_ARCHIVE:+--display-driver-archive "$DISPLAY_DRIVER_ARCHIVE"} \
             ${DISPLAY_DRIVER_MANIFEST:+--display-driver-manifest "$DISPLAY_DRIVER_MANIFEST"} \
+            ${KEYSTORE_DRIVER_ARCHIVE:+--keystore-driver-archive "$KEYSTORE_DRIVER_ARCHIVE"} \
+            ${KEYSTORE_DRIVER_MANIFEST:+--keystore-driver-manifest "$KEYSTORE_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"}
       - name: Upload build provenance and logs
         if: always()

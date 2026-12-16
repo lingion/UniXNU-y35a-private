@@ -1129,6 +1129,54 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             MODULE.load_display_driver_integration([Path('/tmp/libQcomDisplay.a')], None)
         self.assertIsNone(MODULE.load_display_driver_integration([], None))
 
+    def test_keystore_bundle_is_force_loaded_after_display_archive(self):
+        command = self._input_step(driver_archives=[Path('/tmp/libQcomSdcc.a')],
+                                   input_driver_archives=[Path('/tmp/libQcomInput.a')],
+                                   display_driver_archives=[Path('/tmp/libQcomDisplay.a')],
+                                   keystore_driver_archives=[Path('/tmp/libQcomKeyStore.a')])
+        libs = next(v for v in command if v.startswith('LD_KERNEL_LIBS='))
+        self.assertIn('-Wl,-force_load,/tmp/libQcomKeyStore.a', libs)
+        self.assertLess(libs.index('libQcomDisplay.a'), libs.index('libQcomKeyStore.a'))
+        flags = next(v for v in command if v.startswith('OTHER_CFLAGS='))
+        self.assertIn('-DXNU_NATIVE_DISPLAY=1', flags)
+        self.assertIn('-DXNU_NATIVE_KEYSTORE=1', flags)
+
+    def test_keystore_bundle_alone_only_enables_keystore_define(self):
+        command = self._input_step(keystore_driver_archives=[Path('/tmp/libQcomKeyStore.a')])
+        flags = next(v for v in command if v.startswith('OTHER_CFLAGS='))
+        self.assertIn('-DXNU_NATIVE_KEYSTORE=1', flags)
+        for define in ('XNU_NATIVE_DISPLAY', 'XNU_NATIVE_TOUCH', 'XNU_NATIVE_SDCC'):
+            self.assertNotIn(define, flags)
+
+    def test_existing_commands_unchanged_by_keystore_support(self):
+        kw = dict(driver_archives=[Path('/tmp/libQcomSdcc.a')],
+                  input_driver_archives=[Path('/tmp/libQcomInput.a')],
+                  display_driver_archives=[Path('/tmp/libQcomDisplay.a')])
+        self.assertEqual(self._input_step(**kw), self._input_step(**kw, keystore_driver_archives=[]))
+        self.assertNotIn('XNU_NATIVE_KEYSTORE', ' '.join(self._input_step(**kw)))
+
+    def test_keystore_role_is_separate_channel(self):
+        self.assertNotIn(MODULE.KEYSTORE_DRIVER_ROLE, MODULE.DRIVER_REQUIRED_SYMBOLS_BY_ROLE)
+        self.assertNotIn(MODULE.KEYSTORE_DRIVER_ROLE,
+                         {MODULE.INPUT_DRIVER_ROLE, MODULE.DISPLAY_DRIVER_ROLE})
+        self.assertEqual(MODULE.KEYSTORE_DRIVER_ARCHIVE, 'libQcomKeyStore.a')
+        self.assertEqual(MODULE.KEYSTORE_DRIVER_BASELINE_SYMBOLS, {'_native_keystore_started'})
+        self.assertIn('_native_keystore_tmark_ee', MODULE.KEYSTORE_DRIVER_KNOWN_SYMBOLS)
+        with self.assertRaises(SystemExit):
+            MODULE.load_keystore_driver_integration([Path('/tmp/libQcomKeyStore.a')], None)
+        with self.assertRaises(SystemExit):
+            MODULE.load_keystore_driver_integration([], Path('/tmp/driver-bundle.json'))
+        self.assertIsNone(MODULE.load_keystore_driver_integration([], None))
+
+    def test_keystore_required_symbols_fail_closed(self):
+        ok = {'required_symbols': ['_native_keystore_started', '_native_keystore_tmark_ee']}
+        self.assertEqual(MODULE.keystore_driver_required_symbols(ok), ok['required_symbols'])
+        for bad in ({'required_symbols': ['_native_keystore_tmark_ee']},
+                    {'required_symbols': ['_native_keystore_started', '_native_display_started']},
+                    {'required_symbols': ['_native_keystore_tmark_ee', '_native_keystore_started']}):
+            with self.assertRaises(SystemExit):
+                MODULE.keystore_driver_required_symbols(bad)
+
     def test_input_bundle_role_is_not_a_storage_role(self):
         self.assertNotIn(MODULE.INPUT_DRIVER_ROLE, MODULE.DRIVER_REQUIRED_SYMBOLS_BY_ROLE)
         self.assertNotEqual(MODULE.INPUT_DRIVER_ROLE, MODULE.DRIVER_INTEGRATION_ROLE)

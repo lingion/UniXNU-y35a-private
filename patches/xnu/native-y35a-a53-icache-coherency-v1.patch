@@ -1,0 +1,76 @@
+diff --git a/osfmk/arm/caches.c b/osfmk/arm/caches.c
+index f76a19e..b444f43 100644
+--- a/osfmk/arm/caches.c
++++ b/osfmk/arm/caches.c
+@@ -729,7 +729,17 @@ cache_sync_page(
+ 	if (isphysmem(paddr)) {
+ 		vm_offset_t     vaddr = phystokv(paddr);
+ 
+-#ifdef  __ARM_IC_NOALIAS_ICACHE__
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53
++		/* Cortex-A53 (Y35A, W11-1): page contents written through the D-side
++		 * (pagein copy from md0, dyld fixups) must reach PoU before the
++		 * I-cache invalidate, otherwise EL0 fetches stale bytes ->
++		 * ESR.EC=0 -> SIGILL.  The A53 L1 I-cache is VIPT, so a VA-only
++		 * invalidate on the phystokv() alias can miss lines cached under the
++		 * EL0 VA; invalidate the whole I-cache (ic ialluis; dsb sy; isb sy).
++		 */
++		CleanPoU_DcacheRegion(vaddr, PAGE_SIZE);
++		InvalidatePoU_Icache();
++#elif defined(__ARM_IC_NOALIAS_ICACHE__)
+ 		InvalidatePoU_IcacheRegion(vaddr, PAGE_SIZE);
+ #else
+ 		InvalidatePoU_Icache();
+diff --git a/osfmk/arm64/caches_asm.s b/osfmk/arm64/caches_asm.s
+index 1f7fe98..1a8a261 100644
+--- a/osfmk/arm64/caches_asm.s
++++ b/osfmk/arm64/caches_asm.s
+@@ -156,9 +156,14 @@ L_cpud_dcacheline:
+ 	.align 2
+ 	.globl EXT(CleanPoU_DcacheRegion)
+ LEXT(CleanPoU_DcacheRegion)
+-#if defined(APPLE_ARM64_ARCH_FAMILY)
++#if defined(APPLE_ARM64_ARCH_FAMILY) && !(defined(XNU_Y35A_A53) && XNU_Y35A_A53)
+ 	/* "Fully Coherent." */
+-#else /* !defined(APPLE_ARM64_ARCH_FAMILY) */
++#else /* !defined(APPLE_ARM64_ARCH_FAMILY) || XNU_Y35A_A53 */
++	/* Cortex-A53 (Y35A): L1 I-cache is not coherent with the D-cache, so the
++	 * Apple "fully coherent" shortcut leaves freshly written text invisible
++	 * to instruction fetch. Clean by VA to PoU (DC CVAU is EL0/EL1 legal on
++	 * ARMv8.0).
++	 */
+ 	mov		x9, #((1<<MMU_CLINE)-1)
+ 	and		x2, x0, x9
+ 	bic		x0, x0, x9							// Cached aligned
+@@ -217,11 +222,14 @@ L_cpcdr_loop:
+ 	.align 2
+ 	.globl EXT(CleanPoC_DcacheRegion)
+ LEXT(CleanPoC_DcacheRegion)
+-#if defined(APPLE_ARM64_ARCH_FAMILY)
++#if defined(APPLE_ARM64_ARCH_FAMILY) && !(defined(XNU_Y35A_A53) && XNU_Y35A_A53)
+ 	/* "Fully Coherent." */
+ 	dsb		sy
+ 	ret
+-#else /* !defined(APPLE_ARM64_ARCH_FAMILY) */
++#else /* !defined(APPLE_ARM64_ARCH_FAMILY) || XNU_Y35A_A53 */
++	/* Y35A (MSM8916): SDHCI/eMMC DMA is not coherent with the A53 caches;
++	 * buffers handed to the device must really be cleaned to PoC by VA.
++	 */
+ 	b EXT(CleanPoC_DcacheRegion_internal)
+ #endif /* defined(APPLE_ARM64_ARCH_FAMILY) */
+ 
+@@ -367,9 +375,12 @@ L_fpud_line:
+ 	.align 2
+ 	.globl EXT(FlushPoC_DcacheRegion)
+ LEXT(FlushPoC_DcacheRegion)
+-#if defined(APPLE_ARM64_ARCH_FAMILY)
++#if defined(APPLE_ARM64_ARCH_FAMILY) && !(defined(XNU_Y35A_A53) && XNU_Y35A_A53)
+ 	/* "Fully Coherent." */
+-#else /* !defined(APPLE_ARM64_ARCH_FAMILY) */
++#else /* !defined(APPLE_ARM64_ARCH_FAMILY) || XNU_Y35A_A53 */
++	/* Y35A (MSM8916): clean+invalidate by VA to PoC so DMA-read buffers do
++	 * not return stale lines on the non-coherent eMMC/SD path.
++	 */
+ 	mov		x9, #((1<<MMU_CLINE)-1)
+ 	and		x2, x0, x9
+ 	bic		x0, x0, x9							// Cached aligned

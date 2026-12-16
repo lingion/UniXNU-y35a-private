@@ -32,6 +32,9 @@ class NativeDisplay : public IOMobileFramebuffer {
 
   IOReturn dispatchCall(const displaycore::Call &call);
   void clientGone();
+  // Runtime surface provider hook (QcomIOSurface registers here; no header
+  // dependency). fn == nullptr unregisters: every layer is then dropped.
+  IOReturn setSurfaceResolver(displaycore::SurfaceResolverFn fn, void *ctx);
 
  private:
   IOMemoryMap *fbMap = nullptr;
@@ -54,5 +57,10 @@ class IOMobileFramebufferUserClient : public IOUserClient {
  private:
   NativeDisplay *owner = nullptr;
 };
+
+// C-linkage registration entry for a surface provider. A provider declares
+// this prototype itself, so neither driver includes the other's headers.
+extern "C" IOReturn native_display_set_surface_resolver(
+    displaycore::SurfaceResolverFn fn, void *ctx);
 
 #endif  // QCOMDISPLAY_NATIVEDISPLAY_H

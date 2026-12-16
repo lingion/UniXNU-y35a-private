@@ -9,6 +9,7 @@ on:
       - 'drivers/QcomTouch/**'
       - 'drivers/HidShim4903/**'
       - 'drivers/QcomDisplay/**'
+      - 'drivers/QcomKeyStore/**'
       - 'drivers/QcomSdcc/**'
       - 'components.toml'
       - 'patches/arm-driver-4903/**'
@@ -19,6 +20,7 @@ on:
       - 'scripts/build-xnu-4k-baseline.sh'
       - 'tests/test_y35a_touch_integration.py'
       - 'tests/test_y35a_qcom_display.py'
+      - 'tests/test_y35a_qcom_keystore.py'
   push:
     paths:
       - '.github/workflows/y35a-driver-host-suites.yml'
@@ -26,6 +28,7 @@ on:
       - 'drivers/QcomTouch/**'
       - 'drivers/HidShim4903/**'
       - 'drivers/QcomDisplay/**'
+      - 'drivers/QcomKeyStore/**'
       - 'drivers/QcomSdcc/**'
       - 'components.toml'
       - 'patches/arm-driver-4903/**'
@@ -36,6 +39,7 @@ on:
       - 'scripts/build-xnu-4k-baseline.sh'
       - 'tests/test_y35a_touch_integration.py'
       - 'tests/test_y35a_qcom_display.py'
+      - 'tests/test_y35a_qcom_keystore.py'
 
 permissions:
   contents: read
@@ -60,6 +64,8 @@ jobs:
             drivers/HidShim4903/Test/hid_phaseb_host.cpp \
             drivers/HidShim4903/Test/hid_wire12_host.cpp \
             drivers/QcomDisplay/Test/display_host.cpp \
+            drivers/QcomIOSurface/Test/iosurface_host.cpp \
+            drivers/QcomKeyStore/Test/keystore_host.cpp \
             drivers/QcomSdcc/Test/sdcc_host.cpp \
             drivers/QcomSdcc/Test/sdcc_store.cpp
           do
@@ -68,11 +74,22 @@ jobs:
               -I drivers/QcomQupI2c/Test "$suite" -o "$out"
             "$out"
           done
+      - name: KeyStore host suite (C++11/14/17, ASan+UBSan)
+        run: |
+          set -euo pipefail
+          for std in 11 14 17; do
+            out="$RUNNER_TEMP/keystore_host_cxx$std"
+            clang++ -std=c++$std -Wall -Wextra -Werror -fsanitize=address,undefined \
+              -fno-sanitize-recover=all drivers/QcomKeyStore/Test/keystore_host.cpp -o "$out"
+            "$out"
+          done
       - name: Touch integration contract
         run: python -m unittest -v tests/test_y35a_touch_integration.py
       - name: Install pytest
         run: python -m pip install --disable-pip-version-check pytest
       - name: Display contract
         run: python -m pytest -v tests/test_y35a_qcom_display.py
+      - name: KeyStore contract
+        run: python -m pytest -v tests/test_y35a_qcom_keystore.py
       - name: Board ADT contract
         run: (cd scripts/y35a && python3 -m unittest -v test_board_adt)

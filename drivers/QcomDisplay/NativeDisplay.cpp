@@ -19,7 +19,13 @@ volatile uint32_t native_display_tmark_e6 = 0;
 volatile uint32_t native_display_swaps = 0;
 volatile uint32_t native_display_rejects = 0;
 volatile uint32_t native_display_last_selector = 0;
+volatile uint32_t native_display_dropped_layers = 0;
 }
+
+namespace {
+// Published once start() has a gate; cleared in stop() before teardown.
+NativeDisplay *volatile gNativeDisplay = nullptr;
+}  // namespace
 
 namespace {
 IOReturn toIOReturn(uint32_t e) {
@@ -68,6 +74,7 @@ bool NativeDisplay::start(IOService *provider) {
   setProperty("MaxSrcRectTotal", static_cast<unsigned long long>(kWidth) * kHeight, 32);
   setProperty("native-display-format", static_cast<unsigned long long>(kFormat), 32);
 
+  gNativeDisplay = this;
   registerService();
   native_display_tmark_e5 = 1;
   native_display_started = 1;
@@ -75,7 +82,25 @@ bool NativeDisplay::start(IOService *provider) {
 }
 
 void NativeDisplay::stop(IOService *provider) {
+  if (gNativeDisplay == this) gNativeDisplay = nullptr;
+  setSurfaceResolver(nullptr, nullptr);
   IOService::stop(provider);
+}
+
+IOReturn NativeDisplay::setSurfaceResolver(displaycore::SurfaceResolverFn fn,
+                                           void *ctx) {
+  if (!gate) return kIOReturnNotReady;
+  IOLockLock(gate);
+  session.resolver.fn = fn;
+  session.resolver.ctx = fn ? ctx : nullptr;
+  IOLockUnlock(gate);
+  return kIOReturnSuccess;
+}
+
+extern "C" IOReturn native_display_set_surface_resolver(
+    displaycore::SurfaceResolverFn fn, void *ctx) {
+  NativeDisplay *d = gNativeDisplay;
+  return d ? d->setSurfaceResolver(fn, ctx) : kIOReturnNotReady;
 }
 
 void NativeDisplay::free() {
@@ -121,6 +146,7 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   if (session.swaps != before && !native_display_tmark_e6) native_display_tmark_e6 = 1;
   native_display_swaps = session.swaps;
   native_display_rejects = session.rejected;
+  native_display_dropped_layers = session.dropped;
   IOLockUnlock(gate);
   return toIOReturn(rc);
 }
@@ -142,8 +168,9 @@ IOReturn IOMobileFramebufferUserClient::externalMethod(
     IOExternalMethodDispatch *, OSObject *, void *) {
   if (!owner) return kIOReturnNotAttached;
   if (!args) return kIOReturnBadArgument;
-  // 0x278 < 4 KiB, so the framework passes SwapEnd inline; an
-  // out-of-line descriptor is outside the extracted ABI: refuse.
+  // 0x278 < 4 KiB, so the framework passes SwapEnd inline (IOKit has
+  // already copied it into kernel memory; parseSwapEnd reads each field
+  // once). An out-of-line descriptor is outside the extracted ABI: refuse.
   if (args->structureInputDescriptor || args->structureOutputDescriptor)
     return kIOReturnUnsupported;
   displaycore::Call call;

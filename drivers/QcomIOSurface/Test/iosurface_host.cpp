@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// Host test for IOSurfaceCore.h (C++11/14/17, ASan+UBSan).
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#include "../IOSurfaceCore.h"
+
+using namespace iosurfacecore;
+
+static int gFail = 0, gPass = 0;
+#define CHECK(c)                                                         \
+  do {                                                                   \
+    if (c) ++gPass;                                                      \
+    else { ++gFail; std::fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } \
+  } while (0)
+
+static CreateParams P(uint32_t w, uint32_t h, uint32_t bpe = 4) {
+  CreateParams p = {w, h, bpe, 0, 0x42475241u /*BGRA*/, 0, 0};
+  return p;
+}
+
+static void testOffsets() {
+  CHECK(kLockResultBytes == 0xdd0);
+  CHECK(kHdrBytes + kMaxPlanes * kPlaneBytes == 0xdd0);
+  CHECK(kClientLockResultOff + kLockResultBytes == 0xe28);
+  CHECK(usedLockResultBytes(0) == 0xbc && usedLockResultBytes(32) == 0xdd0);
+  CHECK(0xdd0 - (32 - 0 - 1) * 0x6c == usedLockResultBytes(0));  // 3536-3348
+  CHECK(off::surfaceID == 0x18 && off::width == 0x20 && off::height == 0x24);
+  CHECK(off::bytesPerRow == 0x28 && off::pixelFormat == 0x30 && off::bytesPerElement == 0x40);
+  CHECK(off::plane0 + (kMaxPlanes - 1) * kPlaneBytes + kPlaneBytes == kLockResultBytes);
+}
+
+static void testHandshake() {
+  uint8_t out[kHandshakeBytes];
+  std::memset(out, 0xaa, sizeof out);
+  CHECK(handshake(out, sizeof out) == Ok);
+  CHECK(get16(out + kHandshakeVersionOff) == 1);
+  for (uint32_t i = 0; i < kHandshakeVersionOff; ++i) CHECK(out[i] == 0);
+  CHECK(handshake(out, kHandshakeBytes - 1) == ErrShape);
+  CHECK(handshake(nullptr, 64) == ErrShape);
+  CHECK(checkShape(kSelHandshake, 0, 0, kHandshakeBytes, 0) == Ok);
+  CHECK(checkShape(kSelHandshake, 1, 0, kHandshakeBytes, 0) == ErrShape);
+  CHECK(checkShape(kSelHandshake, 0, 0, kHandshakeBytes - 1, 0) == ErrShape);
+  CHECK(checkShape(0x7, 0, 0, 0, 0) == ErrSelector);
+  CHECK(checkShape(kSelLock, 0, kLockReqBytes, kLockResultBytes - 1, 0) == ErrShape);
+  CHECK(checkShape(kSelLock, 0, kLockReqBytes + 1, kLockResultBytes, 0) == ErrShape);
+  CHECK(checkShape(kSelUnlock, 0, kLockReqBytes, kSeedBytes, 0) == Ok);
+  CHECK(checkShape(kSelCreateMachPort, 1, 0, 0, 0) == ErrShape);
+  CHECK(checkShape(kSelCreateMachPort, 1, 0, 0, 1) == Ok);
+  CHECK(checkShape(kSelCreate, 0, 0, kLockResultBytes, 0) == ErrShape);
+  CHECK(checkShape(kSelCreate, 0, kMaxCreatePropsBytes + 1, kLockResultBytes, 0) == ErrShape);
+}
+
+struct Backed {
+  Table t;
+  std::vector<std::vector<uint8_t>> mem;
+  uint32_t make(const CreateParams &p, Err *err = nullptr) {
+    uint32_t id = 0;
+    Err e = t.create(p, &id);
+    if (err) *err = e;
+    if (e != Ok) return 0;
+    const Surface *s = t.find(id);
+    mem.emplace_back(size_t(s->mapBytes), 0);
+    CHECK(t.attachBacking(id, mem.back().data(), mem.back().size()) == Ok);
+    return id;
+  }
+};
+
+static void testCreateLookupRelease() {
+  Backed *b = new Backed;
+  const uint32_t id = b->make(P(640, 480));
+  CHECK(id != 0);
+  const Surface *s = b->t.find(id);
+  CHECK(s && s->bytesPerRow == 2560 && s->allocSize == 2560u * 480u);
+  CHECK(s->infoOffset % kPage == 0 && s->mapBytes == s->infoOffset + kPage);
+  CHECK(b->t.retain(id) == Ok);
+  bool freed = true;
+  CHECK(b->t.release(id, &freed) == Ok && !freed);
+  CHECK(b->t.release(id, &freed) == Ok && freed);
+  CHECK(b->t.find(id) == nullptr);
+  CHECK(b->t.release(id, &freed) == ErrUnknown);
+  CHECK(b->t.bytesInUse() == 0 && b->t.live() == 0);
+  const uint32_t id2 = b->make(P(16, 16));
+  CHECK(id2 != id);  // ids not immediately reused
+  CHECK(b->t.attachBacking(id2, b->mem.back().data(), 10) == ErrBounds);
+  delete b;
+}
+
+static void testLockMarshal() {
+  Backed *b = new Backed;
+  CreateParams p = P(100, 50, 2);
+  p.cacheMode = 3;
+  const uint32_t id = b->make(p);
+  uint8_t out[kLockResultBytes];
+  const uint64_t base = 0x100000000ull;
+  CHECK(b->t.marshal(id, base, out, kLockResultBytes - 1) == ErrShape);
+  CHECK(b->t.marshal(id, base + 1, out, sizeof out) == ErrArg);
+  CHECK(b->t.marshal(id, 0, out, sizeof out) == ErrArg);
+  CHECK(b->t.marshal(999, base, out, sizeof out) == ErrUnknown);
+  CHECK(b->t.lock(id, 0) == Ok);
+  CHECK(b->t.marshal(id, base, out, sizeof out) == Ok);
+  const Surface *s = b->t.find(id);
+  CHECK(get64(out + off::baseAddress) == base);
+  CHECK(get64(out + off::infoBlock) == base + s->infoOffset);
+  CHECK(get64(out + off::timestamps) == base + s->infoOffset + info::timestamps);
+  CHECK(get32(out + off::surfaceID) == id);
+  CHECK(get32(out + off::width) == 100 && get32(out + off::height) == 50);
+  CHECK(get32(out + off::bytesPerRow) == 208);  // 200 -> 16-aligned
+  CHECK(get32(out + off::allocSize) == s->allocSize);
+  CHECK(get32(out + off::pixelFormat) == 0x42475241u);
+  CHECK(get16(out + off::bytesPerElement) == 2);
+  CHECK(out[off::elementWidth] == 1 && out[off::elementHeight] == 1);
+  CHECK(get32(out + off::cacheMode) == 3 && get32(out + off::planeCount) == 0);
+  bool zeroTail = true;
+  CHECK(get32(out + off::plane0 + off::plane::width) == 100);
+  CHECK(get32(out + off::plane0 + off::plane::bytesPerRow) == 208);
+  for (uint32_t i = off::plane0 + kPlaneBytes; i < kLockResultBytes; ++i) zeroTail = zeroTail && out[i] == 0;
+  CHECK(zeroTail);
+  uint32_t seed = 0;
+  CHECK(b->t.unlock(id, 0, &seed) == Ok && seed == 1);
+  CHECK(b->t.unlock(id, 0, &seed) == ErrState);
+  CHECK(b->t.lock(id, kLockReadOnly) == Ok);
+  CHECK(b->t.unlock(id, kLockReadOnly, &seed) == Ok && seed == 1);
+  const uint8_t *infoBlk = b->mem.back().data() + s->infoOffset;
+  CHECK(get32(infoBlk + info::seed) == 1);
+  CHECK(b->t.incUse(id) == Ok && get32(infoBlk + info::useCount) == 1);
+  CHECK(b->t.decUse(id) == Ok && b->t.decUse(id) == ErrState);
+  delete b;
+}
+
+static void testMachPort() {
+  Backed *b = new Backed;
+  const uint32_t id = b->make(P(8, 8));
+  uint32_t tok = 0, out = 0;
+  CHECK(b->t.idFromPort(id ^ kMachPortSalt, &out) == ErrUnknown);  // not issued yet
+  CHECK(b->t.createPort(id, &tok) == Ok && tok != 0 && tok != id);
+  uint32_t tok2 = 0;
+  CHECK(b->t.createPort(id, &tok2) == Ok && tok2 == tok);
+  CHECK(b->t.idFromPort(tok, &out) == Ok && out == id);
+  CHECK(b->t.idFromPort(0, &out) == ErrArg);
+  CHECK(b->t.idFromPort(tok + 1, &out) == ErrUnknown);
+  CHECK(b->t.createPort(12345, &tok) == ErrUnknown);
+  bool f = false;
+  CHECK(b->t.release(id, &f) == Ok && f);
+  CHECK(b->t.idFromPort(tok2, &out) == ErrUnknown);
+  delete b;
+}
+
+static void testBounds() {
+  Backed *b = new Backed;
+  Err e = Ok;
+  CHECK(b->make(P(0, 10), &e) == 0 && e == ErrArg);
+  CHECK(b->make(P(10, 0), &e) == 0 && e == ErrArg);
+  CHECK(b->make(P(10, 10, 0), &e) == 0 && e == ErrArg);
+  CHECK(b->make(P(kMaxDim + 1, 10), &e) == 0 && e == ErrBounds);
+  CHECK(b->make(P(10, 10, 17), &e) == 0 && e == ErrBounds);
+  CHECK(b->make(P(0xffffffffu, 0xffffffffu), &e) == 0 && e == ErrBounds);
+  CreateParams p = P(100, 10);
+  p.bytesPerRow = 399;  // < width*bpe
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  p = P(100, 10);
+  p.allocSize = 100;  // < need
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  CHECK(b->make(P(8192, 8192, 4), &e) == 0 && e == ErrBounds);  // 256MiB > alloc cap
+  // copyRect bounds
+  const uint32_t id = b->make(P(4, 4));
+  uint8_t *px = b->mem.back().data();
+  for (uint32_t i = 0; i < 64; ++i) px[i] = uint8_t(i);
+  uint8_t dst[64] = {};
+  CHECK(b->t.copyRect(id, 1, 1, 2, 2, dst, 8, sizeof dst) == Ok);
+  CHECK(dst[0] == 16 + 4 && dst[8] == 32 + 4);
+  CHECK(b->t.copyRect(id, 3, 0, 2, 1, dst, 8, sizeof dst) == ErrBounds);
+  CHECK(b->t.copyRect(id, 0, 0xffffffffu, 1, 2, dst, 8, sizeof dst) == ErrBounds);
+  CHECK(b->t.copyRect(id, 0, 0, 4, 4, dst, 16, 47) == ErrBounds);
+  CHECK(b->t.copyRect(id, 0, 0, 4, 4, dst, 15, sizeof dst) == ErrBounds);
+  CHECK(b->t.copyRect(id, 0, 0, 0, 1, dst, 16, sizeof dst) == ErrArg);
+  delete b;
+}
+
+static void testExhaustion() {
+  Backed *b = new Backed;
+  std::vector<uint32_t> ids;
+  for (uint32_t i = 0; i < kMaxSurfaces; ++i) {
+    const uint32_t id = b->make(P(16, 16));
+    CHECK(id != 0);
+    ids.push_back(id);
+  }
+  Err e = Ok;
+  CHECK(b->make(P(16, 16), &e) == 0 && e == ErrFull);
+  CHECK(b->t.live() == kMaxSurfaces);
+  bool f = false;
+  CHECK(b->t.release(ids[5], &f) == Ok && f);
+  CHECK(b->make(P(16, 16)) != 0);
+  b->t.reset();
+  // byte budget exhaustion
+  uint32_t n = 0;
+  for (;;) {
+    uint32_t id = 0;
+    e = b->t.create(P(4096, 4096, 4), &id);  // 64MiB
+    if (e != Ok) break;
+    ++n;
+  }
+  CHECK(e == ErrFull && n == 2 && b->t.bytesInUse() <= kMaxTotalBytes);
+  delete b;
+}
+
+int main() {
+  testOffsets();
+  testHandshake();
+  testCreateLookupRelease();
+  testLockMarshal();
+  testMachPort();
+  testBounds();
+  testExhaustion();
+  std::printf("iosurface_host: %d passed, %d failed\n", gPass, gFail);
+  return gFail ? 1 : 0;
+}

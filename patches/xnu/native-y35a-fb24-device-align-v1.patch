@@ -1,0 +1,46 @@
+diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
+index 50d93ee..e8b4964 100644
+--- a/osfmk/console/video_console.c
++++ b/osfmk/console/video_console.c
+@@ -1664,16 +1664,23 @@ vc_paint_char_24(unsigned int xx, unsigned int yy, unsigned char ch, int attrs,
+ 		 __unused unsigned char ch_previous, __unused int attrs_previous)
+ {
+ 	unsigned char glyph[ISO_CHAR_HEIGHT * ISO_CHAR_WIDTH];
+-	unsigned char *where, *bits = glyph;
++	/*
++	 * W11-2: the retained splash is io_map_spec(VM_WIMG_IO) = Device-nGnRnE.
++	 * Any unaligned multi-byte access to Device memory faults (ESR 0x96000061)
++	 * regardless of SCTLR.A. A plain byte loop gets auto-vectorised by clang
++	 * into `stur d7,[x10,#2]`, so force single-byte volatile stores.
++	 */
++	volatile unsigned char *where;
++	unsigned char *bits = glyph;
+ 	unsigned char fore = (unsigned char)vc_color_fore, back = (unsigned char)vc_color_back;
+ 	int i, x;
+ 	static boolean_t first_paint = TRUE;
+ 
+ 	vc_render_char(ch, glyph, 8);
+-	where = (unsigned char *)(vinfo.v_baseaddr +
++	where = (volatile unsigned char *)(vinfo.v_baseaddr +
+ 	    (yy * ISO_CHAR_HEIGHT * vinfo.v_rowbytes) + (xx * ISO_CHAR_WIDTH * 3));
+ 	for (i = 0; i < ISO_CHAR_HEIGHT; i++) {
+-		unsigned char *store = where;
++		volatile unsigned char *store = where;
+ 		for (x = 0; x < ISO_CHAR_WIDTH; x++) {
+ 			unsigned char on = *bits++;
+ 			if (attrs & ATTR_REVERSE) on = ~on;
+@@ -2919,6 +2926,14 @@ initialize_screen(PE_Video * boot_vinfo, unsigned int op)
+ 		    if (makeMapping)
+ 		    {
+ 			    unsigned int flags = VM_WIMG_IO;
++			    /*
++			     * W11-2: the packed 24bpp lk2nd splash is touched by bcopy()
++			     * (video_scroll_*) and 3-byte pixel stores; Device-nGnRnE
++			     * faults on any unaligned access. Map it Normal-NC
++			     * (write-combine) like the iBoot framebuffer path.
++			     */
++			    if (new_vinfo.v_depth == 24)
++				    flags = VM_WIMG_WCOMB;
+ 				if (boot_vinfo->v_length != 0)
+ 					newMapSize = (unsigned int) round_page(boot_vinfo->v_length);
+ 				else
