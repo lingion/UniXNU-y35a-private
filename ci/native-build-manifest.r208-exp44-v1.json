@@ -574,14 +574,14 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-exp44-v1.json",
-  "source_provenance_sha256": "b39e5b6d5560e03f94ce974e22e513887f643c14d7dc6223adf28fdc2e9c0ee9",
+  "source_provenance_sha256": "623e770435991aabcadaf97d7f6fabda7507a4fb572863522acde7d49768a438",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel.py",
     "sha256": "05aad6ca09c2c95582e4114957c07dfd5080f045d81a33e944d2559298707980"
   },
   "exp43_experiment": {
-    "base_chain_orders": "0..41 (exp42 \u5168\u94fe\u539f\u6837,\u542b order41 \u5e42\u7b49 guard)",
+    "base_chain_orders": "0..41 (exp42 全链原样,含 order41 幂等 guard)",
     "base_manifest_path": "ci/native-build-manifest.r208-exp42-v1.json",
     "base_manifest_blob_sha256": "892f22cf1cde3be23acbc37c058b1e83853d140ee336ce724d9342e4926077d0",
     "parent_candidate": "Y35A-EXP-20261214-42 (POST-MOUNT-DATA-ABORT adjudicated, one-shot consumed)",
@@ -607,7 +607,7 @@
     "design_doc": "evidence/device-runs/Y35A-EXP-20261215-43/DESIGN.md",
     "device_run_allowed": false,
     "status": "landed-experiment-variant",
-    "landing_note": "exp43 \u7531 exp42 \u6e05\u5355\u6d3e\u751f:\u57fa\u94fe 0..41 \u5168\u7b49,\u8ffd\u52a0 order-42 pthread shim NULL \u5b88\u536b(\u5355\u53d8\u91cf\u884c\u4e3a\u53d8\u66f4)+order-43 \u6302\u70b9\u7a97\u4e24\u70b9\u6e38\u6807\u89c2\u6d4b(\u7eaf store);exp42_experiment \u952e\u66f4\u540d exp43_experiment;\u5224\u8bfb\u8868\u9884\u6ce8\u518c\u4e8e EV43 DESIGN.md(58622 \u4e94\u70b9\u88c1\u51b3\u52d8\u6b63\u6279 59e40547+\u590d\u9a8c\u7b2c\u56db\u70b9\u6e90\u5f15\u52d8\u6b63\u672c\u6279\u540c\u7b14)\u3002\u7b2c\u4e03\u952e(exp43 kernel prefix)\u5019 CI native run \u5b9e\u6d4b\u540e\u6309\u5c01\u95ed\u952e\u7eaa\u5f8b\u6210\u5bf9\u6279\u65b0\u589e,\u672c\u4ef6\u4e0d\u9884\u586b\u524d\u7f00\u3002"
+    "landing_note": "exp43 由 exp42 清单派生:基链 0..41 全等,追加 order-42 pthread shim NULL 守卫(单变量行为变更)+order-43 挂点窗两点游标观测(纯 store);exp42_experiment 键更名 exp43_experiment;判读表预注册于 EV43 DESIGN.md(58622 五点裁决勘正批 59e40547+复验第四点源引勘正本批同笔)。第七键(exp43 kernel prefix)候 CI native run 实测后按封闭键纪律成对批新增,本件不预填前缀。"
   },
   "exp44_experiment": {
     "base_chain_orders": "0..43 (exp43 44-patch chain exact)",
@@ -616,7 +616,7 @@
     "order44_entry": {
       "order": 44,
       "path": "patches/xnu/native-y35a-pthread-syscall-enotsup-v1.patch",
-      "sha256": "3a2c67212f9fb178a0cb08f3d13cd9c34a706d4f3280d8e808d9984ac0cc8955",
+      "sha256": "e5b24666e9a624467c12de8d093c02d93a859f76b8fdacec9630843d7c249a03",
       "target_tree": "xnu-source"
     },
     "single_variable": "bsdthread_create/register/terminate, thread_selfid, psynch_* ENOTSUP guard when pthread_functions==NULL (TMARK 0xD8..0xDD)",
