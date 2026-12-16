@@ -332,6 +332,38 @@ jobs:
           else
             echo "manifest has no libpthread block; skipping (exp43/exp44/exp46 contract)"
           fi
+      - name: Download hash-bound InputBundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if python3 -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('input_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r IN_RUN IN_NAME IN_ID IN_DIGEST IN_SHA < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["input_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$IN_RUN" --repo "${{ github.repository }}" --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$IN_SHA\")" | grep -q . \
+              || { echo "input bundle run is not a successful run at pinned head_sha"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$IN_RUN/artifacts" \
+              --jq "[.artifacts[] | select(.name == \"$IN_NAME\" and .id == $IN_ID and .digest == \"$IN_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "input bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-input"
+            gh run download "$IN_RUN" --repo "${{ github.repository }}" --name "$IN_NAME" --dir "$RUNNER_TEMP/r208-input"
+            python3 - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-input" <<'PY2'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["input_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / pin["archive"]["path"]
+          b = root / pin["bundle_manifest"]["path"]
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("InputBundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("InputBundle driver-bundle.json does not match manifest pin")
+          PY2
+            echo "INPUT_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-input/libQcomInput.a" >> "$GITHUB_ENV"
+            echo "INPUT_DRIVER_MANIFEST=$RUNNER_TEMP/r208-input/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no input_driver_artifact; skipping (exp43/exp44/exp46/exp47 contract)"
+          fi
       - name: Prepare exact native inputs
         run: |
           python scripts/ci/prepare_native_inputs.py \
@@ -366,6 +398,8 @@ jobs:
             --xcrun-wrapper "$RUNNER_TEMP/native-inputs/compat/bin/xcrun" \
             --driver-archive "$RUNNER_TEMP/r208-driver/StorageBundle/libQcomStorage.a" \
             --driver-manifest "$RUNNER_TEMP/r208-driver/driver-bundle.json" \
+            ${INPUT_DRIVER_ARCHIVE:+--input-driver-archive "$INPUT_DRIVER_ARCHIVE"} \
+            ${INPUT_DRIVER_MANIFEST:+--input-driver-manifest "$INPUT_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
             --plan-only | tee "$RUNNER_TEMP/native-build-plan.json"
       - name: Run native build
@@ -387,6 +421,8 @@ jobs:
             --xcrun-wrapper "$RUNNER_TEMP/native-inputs/compat/bin/xcrun" \
             --driver-archive "$RUNNER_TEMP/r208-driver/StorageBundle/libQcomStorage.a" \
             --driver-manifest "$RUNNER_TEMP/r208-driver/driver-bundle.json" \
+            ${INPUT_DRIVER_ARCHIVE:+--input-driver-archive "$INPUT_DRIVER_ARCHIVE"} \
+            ${INPUT_DRIVER_MANIFEST:+--input-driver-manifest "$INPUT_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"}
       - name: Upload build provenance and logs
         if: always()

@@ -2,11 +2,12 @@ diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
 index 460f5aa..3ec82b3 100644
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
-@@ -135,6 +135,7 @@
+@@ -135,6 +135,8 @@
  #include <sys/kern_memorystatus.h>      /* for memorystatus_init() */
  #include <sys/aio_kern.h>               /* for aio_init() */
  #include <sys/semaphore.h>              /* for psem_cache_init() */
 +#include <mach/kmod.h>                   /* for kmod_info_t (exp47 libpthread) */
++#include <sys/pthread_shims.h>           /* for pthread_functions_t (exp47 libpthread) */
  #include <net/dlil.h>                   /* for dlil_init() */
  #include <net/kpi_protocol.h>           /* for proto_kpi_init() */
  #include <net/iptap.h>                  /* for iptap_init() */

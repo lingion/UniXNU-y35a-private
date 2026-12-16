@@ -1,0 +1,42 @@
+diff --git a/iokit/Kernel/IOPMrootDomain.cpp b/iokit/Kernel/IOPMrootDomain.cpp
+index 320e8f3..52671f1 100644
+--- a/iokit/Kernel/IOPMrootDomain.cpp
++++ b/iokit/Kernel/IOPMrootDomain.cpp
+@@ -1072,6 +1072,24 @@ SYSCTL_PROC(_kern, OID_AUTO, wakereason,
+     CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_NOAUTO | CTLFLAG_KERN | CTLFLAG_LOCKED,
+     NULL, 0, sysctl_wakereason, "A", "wakereason");
+ 
++/*
++ * W5-5 P0 (iOS 12.4.1 16G102): launchd 0x100009664 calls abort_with_reason
++ * ("sysctl hw.targettype was not set") when hw.targettype is empty, and then
++ * loads com.apple.jetsamproperties.<targettype>.plist. iokit cannot reach
++ * osfmk/arm/y35a_diag.h, so the marker store is kept local (same layout as
++ * bsd_init.c). Slot 0xE9 = fallback taken.
++ */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#include <pexpert/pexpert.h>
++#define Y35A_TARGETTYPE_FALLBACK "J81"
++#define Y35A_IOPM_TMARK(v) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * (v)) = (v); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++#endif
++
+ static int
+ sysctl_targettype SYSCTL_HANDLER_ARGS
+ {
+@@ -1088,6 +1106,12 @@ sysctl_targettype SYSCTL_HANDLER_ARGS
+ 		}
+ 		obj->release();
+ 	}
++#if defined(Y35A_TARGETTYPE_FALLBACK)
++	if (tt[0] == '\0') {
++		strlcpy(tt, Y35A_TARGETTYPE_FALLBACK, sizeof(tt));
++		Y35A_IOPM_TMARK(0xE9);
++	}
++#endif
+ 	return sysctl_io_string(req, tt, 0, 0, NULL);
+ }
+ 

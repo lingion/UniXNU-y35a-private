@@ -121,7 +121,12 @@ class TfEmmcRootFallbackV3PatchTest(unittest.TestCase):
         for path in sorted((ROOT / "ci").glob("native-build-manifest*.json")):
             used = [item["path"] for item in json.loads(path.read_text()).get("patches", [])
                     if item.get("path", "").startswith(prefix)]
-            version = "-v2" if path.name.endswith("r208-fallback-v2.json") else "-v3"
+            if path.name.endswith("r208-fallback-v2.json"):
+                version = "-v2"
+            elif path.name.endswith("r208-ios12-bringup-v1.json"):
+                version = "-v4"  # M7 iOS12 bringup replaces order 4 v3 -> v4 (W5-1)
+            else:
+                version = "-v3"
             with self.subTest(manifest=path.name):
                 self.assertIn(used, ([], [prefix + version + ".patch"]))
 

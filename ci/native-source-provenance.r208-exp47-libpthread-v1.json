@@ -366,7 +366,7 @@
     {
       "order": 47,
       "path": "patches/xnu/native-y35a-libpthread-static-register-v1.patch",
-      "sha256": "1b4f3dccbb6bc278ed989164ce395f6b4dee68d4e0ae9cef6254c7802643ff8e",
+      "sha256": "a6c653a44a7e40157a65d36ca72e380b2e7a4bfb64eadd76a86332dd39b2fd60",
       "target_tree": "xnu-source"
     }
   ],
@@ -419,7 +419,7 @@
     "order47_entry": {
       "order": 47,
       "path": "patches/xnu/native-y35a-libpthread-static-register-v1.patch",
-      "sha256": "1b4f3dccbb6bc278ed989164ce395f6b4dee68d4e0ae9cef6254c7802643ff8e",
+      "sha256": "a6c653a44a7e40157a65d36ca72e380b2e7a4bfb64eadd76a86332dd39b2fd60",
       "target_tree": "xnu-source"
     },
     "device_run_allowed": false,

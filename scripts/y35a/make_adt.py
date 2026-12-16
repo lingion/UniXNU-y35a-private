@@ -26,7 +26,7 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
             raise ValueError('Memory sidecar is outside owned RAM or has an invalid extent')
         mappings.append((name,struct.pack('<QQ',address,size)))
     return node('device-tree',[
-        ('model',b'vivo Y35A experimental\0'),('compatible',b'vivo,pd1502a\0'),
+        ('model',b'vivo Y35A experimental\0'),('compatible',b'vivo,pd1502a\0'),('target-type',b'J81\0'),
         ('#address-cells',struct.pack('<I',2)),('#size-cells',struct.pack('<I',2)),
     ],[
         node('chosen',[

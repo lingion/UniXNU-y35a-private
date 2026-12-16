@@ -565,7 +565,7 @@
     {
       "order": 47,
       "path": "patches/xnu/native-y35a-libpthread-static-register-v1.patch",
-      "sha256": "1b4f3dccbb6bc278ed989164ce395f6b4dee68d4e0ae9cef6254c7802643ff8e",
+      "sha256": "a6c653a44a7e40157a65d36ca72e380b2e7a4bfb64eadd76a86332dd39b2fd60",
       "target_tree": "xnu-source"
     }
   ],
@@ -600,7 +600,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-exp47-libpthread-v1.json",
-  "source_provenance_sha256": "553f2485e0bd5e5b1db2fbe3ef63913bcd71c628279be800b7dc655798952e08",
+  "source_provenance_sha256": "c2d18022a478e6736842fad76e6f6fe6076306d7aa10a22612717756402f8a61",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v2.py",
@@ -633,7 +633,7 @@
     "order47_entry": {
       "order": 47,
       "path": "patches/xnu/native-y35a-libpthread-static-register-v1.patch",
-      "sha256": "1b4f3dccbb6bc278ed989164ce395f6b4dee68d4e0ae9cef6254c7802643ff8e",
+      "sha256": "a6c653a44a7e40157a65d36ca72e380b2e7a4bfb64eadd76a86332dd39b2fd60",
       "target_tree": "xnu-source"
     },
     "device_run_allowed": false,
