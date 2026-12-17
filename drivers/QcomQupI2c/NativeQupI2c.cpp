@@ -21,6 +21,7 @@
 
 #include "I2cCore.h"
 #include "NativeQupI2c.h"
+#include "RpmSmdCore.h"
 
 // Boot-time checkpoints (extern "C" volatiles, NativeSdcc discipline: each
 // records one acceptance item without perturbing control flow; read back via
@@ -183,6 +184,108 @@ void spmiProbe() {
           r.enable, r.err);
   }
 }
+
+// ---- RPM-over-SMD (y35a_l16_rpm) ------------------------------------------------
+// Level-1 SMEM accessor: read32 only, so no store to SMEM can compile through it.
+struct SmemRo {
+  uintptr_t base = 0;
+  uint32_t read32(uint32_t off) const {
+    return *reinterpret_cast<volatile uint32_t *>(base + off);
+  }
+};
+// Level-2 accessor: the same window plus the only stores the handshake needs.
+struct SmemRw : SmemRo {
+  void write32(uint32_t off, uint32_t v) const {
+    *reinterpret_cast<volatile uint32_t *>(base + off) = v;
+  }
+};
+// APCS IPC doorbell: one 32-bit register, written only after dsb st.
+struct ApcsDoorbell {
+  uintptr_t reg = 0;  // virtual address of APCS_IPC itself
+  void writeDoorbell(uint32_t v) const {
+    *reinterpret_cast<volatile uint32_t *>(reg) = v;
+    __asm__ volatile("dsb oshst" ::: "memory");
+  }
+  void barrier() const { __asm__ volatile("dsb st" ::: "memory"); }
+  void pollDelay() const { IODelay(10); }
+};
+
+void rpmLogView(const rpmsmd::ChannelView &v) {
+  IOLog("Y35A-QUP: rpm smem sbl_ver=%u layout=v%u table=%u err=%u\n", v.sblVersion,
+        v.layout, v.table, v.err);
+  if (v.err != rpmsmd::OK) return;
+  IOLog("Y35A-QUP: rpm channel %s cid=%u flags=0x%08x info=%s/%uB fifo_half=%u\n",
+        rpmsmd::channelName(), v.cid, v.flags, v.wordAligned ? "word" : "byte",
+        v.infoSize, v.fifoSize);
+  IOLog("Y35A-QUP: rpm tx state=%u head=0x%x tail=0x%x rx state=%u head=0x%x tail=0x%x\n",
+        v.txState, v.txHead, v.txTail, v.rxState, v.rxHead, v.rxTail);
+}
+
+// y35a_l16_rpm: 0 (default) = nothing at all. 1 = map SMEM and log the
+// rpm_requests channel through SmemRo (zero stores, APCS never mapped).
+// 2 = level 1, then (only if the channel validates) map APCS_IPC, finish the
+// SMD handshake, send one active ldoa id=16 swen=1 uv=2850000, parse the ack.
+// Returns true when level 2 changed L16 and the caller should re-probe SPMI.
+bool rpmProbe() {
+  uint32_t level = 0;
+  if (!PE_parse_boot_argn("y35a_l16_rpm", &level, sizeof(level)) || level == 0) return false;
+  IOLog("Y35A-QUP: rpm probe level %u\n", level);
+  IODeviceMemory *smem = IODeviceMemory::withRange(rpmsmd::SMEM_BASE, rpmsmd::SMEM_SIZE);
+  IOMemoryMap *sm = smem ? smem->map(kIOMapInhibitCache) : nullptr;
+  if (smem) smem->release();
+  if (!sm || sm->getLength() < rpmsmd::SMEM_SIZE) {
+    if (sm) sm->release();
+    IOLog("Y35A-QUP: rpm smem map failed\n");
+    return false;
+  }
+  SmemRw mem;
+  mem.base = static_cast<uintptr_t>(sm->getVirtualAddress());
+  // Discovery goes through the const SmemRo view: it has no write32.
+  const SmemRo &ro = mem;
+  const rpmsmd::ChannelView v =
+      rpmsmd::findChannel(ro, rpmsmd::channelName(), rpmsmd::RPM_EDGE, rpmsmd::RPM_EDGE);
+  rpmLogView(v);
+  bool touched = false;
+  if (level >= 2) {
+    if (v.err != rpmsmd::OK) {
+      IOLog("Y35A-QUP: rpm level 2 abort: channel invalid err=%u\n", v.err);
+    } else {
+      // APCS_IPC is not page aligned: map its page, address the register inside.
+      const uint32_t page = rpmsmd::APCS_IPC & ~0xfffu;
+      IODeviceMemory *amem = IODeviceMemory::withRange(page, 0x1000);
+      IOMemoryMap *am = amem ? amem->map(kIOMapInhibitCache) : nullptr;
+      if (amem) amem->release();
+      if (!am || am->getLength() < 0x1000) {
+        if (am) am->release();
+        IOLog("Y35A-QUP: rpm apcs map failed\n");
+      } else {
+        ApcsDoorbell db;
+        db.reg = static_cast<uintptr_t>(am->getVirtualAddress()) + (rpmsmd::APCS_IPC & 0xfffu);
+        rpmsmd::Session<SmemRw, ApcsDoorbell> ses(mem, db, v);
+        const unsigned feas = ses.feasible();
+        if (feas != rpmsmd::OK) {
+          IOLog("Y35A-QUP: rpm level 2 abort: not feasible err=%u\n", feas);
+        } else {
+          const rpmsmd::Handshake h = ses.open();
+          IOLog("Y35A-QUP: rpm handshake err=%u already_open=%d tx=%u rx=%u doorbells=%u\n",
+                h.err, h.alreadyOpen ? 1 : 0, h.txFinal, h.rxFinal, h.doorbells);
+          if (h.err == rpmsmd::OK) {
+            rpmsmd::Ack ack;
+            const unsigned e = ses.requestLdo(rpmsmd::MSG_ID, rpmsmd::LDO_ID, true,
+                                              rpmsmd::TARGET_UV, &ack);
+            touched = true;
+            IOLog("Y35A-QUP: rpm ldoa id=%u swen=1 uv=%u -> err=%u ack_ok=%d ack_err=%d msg=0x%08x\n",
+                  rpmsmd::LDO_ID, rpmsmd::TARGET_UV, e, ack.ok ? 1 : 0, ack.err ? 1 : 0,
+                  ack.msgId);
+          }
+        }
+        am->release();
+      }
+    }
+  }
+  sm->release();
+  return touched;
+}
 }  // namespace
 
 void QupPorts::delay() { IODelay(10); }  // header declares it out of line
@@ -343,7 +446,8 @@ bool NativeQupI2c::start(IOService *provider) {
     qup::tlmm::TouchBringReport tb;
     // W31-3: GPIO12 is pulsed LOW 10 ms then driven HIGH with GPIO_OE kept 1
     // (active output high, as Android synaptics_dsx), settled 100 ms, and only
-    // then is the bus recovered. No SPMI/RPM access: no verified EL1-safe path.
+    // then is the bus recovered. SPMI/RPM access is boot-arg gated (default off):
+    // y35a_spmi_probe reads only; y35a_l16_rpm=2 is the one RPM write path.
     qupReleaseTouchReset(tlmm, tb);
     IOLog("Y35A-QUP: touch reset pre cfg 0x%03x io 0x%x low cfg 0x%03x io 0x%x high_oe1 cfg 0x%03x io 0x%x\n",
           tb.reset_before.cfg, tb.reset_before.io, tb.reset_low.cfg, tb.reset_low.io,
@@ -353,6 +457,16 @@ bool NativeQupI2c::start(IOService *provider) {
     IOLog("Y35A-QUP: reset_low sda io 0x%x irq io 0x%x (GPIO12 held LOW)\n",
           tb.sda_reset_low, tb.irq_reset_low);
     spmiProbe();  // read-only, y35a_spmi_probe-gated (default 0: no mapping, no reads)
+    // y35a_l16_rpm-gated (default 0: nothing). Level 2 asks the RPM to enable L16,
+    // then re-reads SPMI L16 OBSRVR and the GPIO12/SDA/IRQ levels before the
+    // bus recovery and the first QUP5 transfer.
+    if (rpmProbe()) {
+      spmiProbe();
+      IOLog("Y35A-QUP: rpm post-L16 gpio12 io 0x%x sda(gpio18) io 0x%x irq(gpio13) io 0x%x\n",
+            tlmm.read32(qup::tlmm::ioOffset(qup::tlmm::PIN_RESET)),
+            tlmm.read32(qup::tlmm::ioOffset(qup::tlmm::PIN_SDA)),
+            tlmm.read32(qup::tlmm::ioOffset(qup::tlmm::PIN_IRQ)));
+    }
     const bool freed = qupRecoverBus(tlmm, tb);
     IOLog("Y35A-QUP: bus recovery sda io %x->%x clocks=%u freed=%d scl io %x->%x rst io %x->%x irq io %x->%x\n",
           tb.sda_after_release.io, tb.sda_after_recover.io, tb.clocks_sent, freed ? 1 : 0,

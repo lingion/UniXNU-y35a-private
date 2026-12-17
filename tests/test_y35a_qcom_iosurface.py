@@ -89,6 +89,49 @@ def test_pid_logged_on_new_user_client_and_selectors():
     assert ROOT_CPP.index('IOLockUnlock(owner_->gate());') < pid_read
 
 
+def test_w36b3_bounded_create_lock_resolve_diagnostics():
+    # create (sel=0 path): first-16 budget, phys from the descriptor, null bmd guarded.
+    assert ('Y35A-IOSURF: create id=%u w=%u h=%u bpr=%u bytes=%u fourcc=0x%x '
+            'phys=0x%llx pid=%d') in ROOT_CPP
+    assert 'kCreateLogBudget = 16' in ROOT_CPP
+    assert 'bmd->getPhysicalSegment(0, nullptr)' in ROOT_CPP
+    assert 'if (!bmd) return 0;' in ROOT_CPP
+    # lock/unlock: shared budget of 24 calls total.
+    assert 'Y35A-IOSURF: lock id=%u opt=0x%x seed=%u locks=%u pid=%d' in ROOT_CPP
+    assert 'Y35A-IOSURF: unlock id=%u opt=0x%x seed=%u locks=%u pid=%d' in ROOT_CPP
+    assert 'kLockLogBudget = 24' in ROOT_CPP
+    assert ROOT_CPP.count('lockLogDue()') >= 3  # def + lock + unlock
+    # resolve: once per id (<16) or on seed change, 24 lines max.
+    assert ('Y35A-IOSURF: resolve id=%u w=%u h=%u bpr=%u fourcc=0x%x seed=%u locks=%u '
+            'phys=0x%llx') in ROOT_CPP
+    assert 'kResolveLogBudget = 24' in ROOT_CPP and 'kResolveIdSlots = 16' in ROOT_CPP
+    assert 'gResolveSeed[id] != s->seed' in ROOT_CPP
+    # existing behaviour intact: BGRA/4-byte gate still decides resolution.
+    assert 's->pixelFormat == kFourccBGRA && s->bytesPerElement == 4' in ROOT_CPP
+
+
+def test_w36b3_diagnostic_logs_run_after_gate_unlock():
+    # Every new IOLog is emitted from a helper or after IOLockUnlock, never inside
+    # the gate: the snapshot helpers copy under the lock, log after.
+    ext = ROOT_CPP.split('QcomIOSurfaceUserClient::externalMethod', 1)[1]
+    unlock_at = ext.index('IOLockUnlock(owner_->gate());')
+    assert ext.index('logCreateSnap(csnap, pid)') > unlock_at
+    assert ext.index('logLockSnap(lsnap, pid)') > unlock_at
+    # resolveForDisplay logs only after releasing the IOSurface gate.
+    body = ROOT_CPP.split('bool resolveForDisplay', 1)[1].split('void registerDisplayResolver', 1)[0]
+    assert body.index('IOLockUnlock(r->gate());') < body.index('Y35A-IOSURF: resolve id=')
+    # kernel-create path drains its snapshot before unlocking, logs after.
+    kc = ROOT_CPP.split('qcom_iosurface_create_kernel', 1)[1].split('// --- user client', 1)[0]
+    assert kc.index('takeCreateSnap(&snap)') < kc.index('IOLockUnlock(r->gate());')
+    assert kc.index('IOLockUnlock(r->gate());') < kc.index('logCreateSnap(snap, proc_selfpid())')
+
+
+def test_w36b3_host_tests_registered():
+    host = (SURF / 'Test/iosurface_host.cpp').read_text()
+    for name in ('test_seed_bumps_on_rw_unlock_only', 'test_resolve_rejects_non_bgra'):
+        assert host.count(name) >= 2, name  # definition + call in main()
+
+
 @pytest.mark.parametrize('std', ['c++11', 'c++14', 'c++17'])
 def test_iosurface_host_runs(std, tmp_path):
     cxx = shutil.which('clang++')

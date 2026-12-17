@@ -51,6 +51,13 @@ IOReturn toIOReturn(uint32_t e) {
     default: return kIOReturnBadArgument;
   }
 }
+
+// W36B-2: ARM full-system data synchronisation barrier. Kept HERE (kernel
+// shell), never in the host-testable DisplayCore.h. Orders the CPU's
+// write-combined framebuffer stores before anything that follows.
+inline void fbBarrier() {
+  __asm__ volatile("dsb sy" ::: "memory");
+}
 }  // namespace
 
 OSDefineMetaClassAndStructors(IOMobileFramebuffer, IOService)
@@ -97,6 +104,20 @@ bool NativeDisplay::start(IOService *provider) {
   fb.stride = kStride;
   uint32_t bgr = 0; (void)PE_parse_boot_argn("y35a_fb_bgr", &bgr, sizeof(bgr)); fb.order = bgr ? Order::BGR : Order::RGB; setProperty("native-display-order", bgr ? "BGR" : "RGB");
 
+  // W36B-2: y35a_fb_pattern (0 = off, zero change; >=1 self-test; 2 = also hold
+  // the first y35a_fb_hold (default 30) accepted SwapEnds so stripes stay on
+  // glass). Runs after the order is known and before the service is published.
+  uint32_t pat = 0;
+  (void)PE_parse_boot_argn("y35a_fb_pattern", &pat, sizeof(pat));
+  if (pat >= 1) {
+    if (pat >= 2) {
+      uint32_t hold = 30;
+      (void)PE_parse_boot_argn("y35a_fb_hold", &hold, sizeof(hold));
+      session.holdBlits = hold;
+    }
+    fbSelfTest(pat);
+  }
+
   // Synthetic VSync: boot-arg y35a_vsync_hz (default 30, clamp <=60, 0 = off).
   uint32_t hz = 30;
   (void)PE_parse_boot_argn("y35a_vsync_hz", &hz, sizeof(hz));
@@ -137,6 +158,50 @@ bool NativeDisplay::start(IOService *provider) {
         static_cast<unsigned long long>(kSplashBase), kWidth, kHeight, kStride,
         bgr ? "BGR" : "RGB", vsyncHz);
   return true;
+}
+
+// W36B-2: framebuffer scan-out self-test (boot-arg y35a_fb_pattern >= 1).
+// Writes the 8-bar pattern through the retained write-combined mapping, then
+// proves three things independently: (1) the mapping covers kSize and the
+// descriptor really is kSplashBase, (2) a read-back checksum of fb.px equals
+// the analytical checksum, (3) a second uncached mapping of the same physical
+// range (view2) sees the same bytes, i.e. the stores reached memory and not
+// just a CPU-local buffer. Runs once, single-threaded, before registerService.
+void NativeDisplay::fbSelfTest(uint32_t pat) {
+  using namespace displaycore;
+  (void)pat;
+  fillFbPattern(fb);
+  fbBarrier();
+
+  const uint64_t len = fbMap ? static_cast<uint64_t>(fbMap->getLength()) : 0ull;
+  const uint64_t phys = fbMap ? static_cast<uint64_t>(fbMap->getPhysicalAddress()) : 0ull;
+  const bool lenOk = len >= kSize;
+  const bool physOk = phys == kSplashBase;
+
+  const uint32_t wr = fbPatternChecksum(fb.order);                        // wr_sum
+  const uint32_t rd = lenOk ? fnv1aBytes(fb.px, kSize) : 0u;              // rd_sum
+  const bool strideOk = lenOk && fbStrideOk(fb.px, kSize, fb.order);
+
+  uint32_t v2 = 0;
+  IODeviceMemory *mem2 = IODeviceMemory::withRange(kSplashBase, kSize);
+  if (mem2) {
+    IOMemoryMap *view2 = mem2->map(kIOMapInhibitCache);
+    mem2->release();
+    if (view2) {
+      if (view2->getLength() >= kSize)
+        v2 = fnv1aBytes(reinterpret_cast<const uint8_t *>(view2->getVirtualAddress()), kSize);
+      view2->release();
+    }
+  }
+
+  const bool match = lenOk && physOk && rd == wr && v2 == wr;
+  setProperty("fbtest-wr-sum", static_cast<unsigned long long>(wr), 32);
+  setProperty("fbtest-rd-sum", static_cast<unsigned long long>(rd), 32);
+  setProperty("fbtest-view2-sum", static_cast<unsigned long long>(v2), 32);
+  setProperty("fbtest-ok", match && strideOk);
+  IOLog("Y35A-DISP: FBTEST len=0x%llx phys=0x%llx wr=%08x rd=%08x v2=%08x match=%d stride_ok=%d\n",
+        static_cast<unsigned long long>(len), static_cast<unsigned long long>(phys), wr, rd, v2,
+        match ? 1 : 0, strideOk ? 1 : 0);
 }
 
 void NativeDisplay::stop(IOService *provider) {
@@ -334,6 +399,14 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   const uint32_t before = session.swaps;
   const uint32_t rejBefore = session.rejected;
   const uint32_t rc = displaycore::dispatch(session, &fb, call);
+  // W36B-2: the SwapEnd blit above wrote the write-combined FB; fence it before
+  // the gate is released and the swap is reported complete to userspace.
+  if (call.sel == displaycore::kSelSwapEnd) {
+    __asm__ volatile("dsb sy" ::: "memory");
+  }
+  // W36B-2: kernel clock sampled at SwapEnd, to compare against the userspace
+  // hdr0 step (0x1115f311) with real elapsed kernel time.
+  const uint64_t ktime = call.sel == displaycore::kSelSwapEnd ? mach_absolute_time() : 0ull;
   if (session.swaps != before && !native_display_tmark_e6) native_display_tmark_e6 = 1;
   native_display_swaps = session.swaps;
   native_display_rejects = session.rejected;
@@ -359,6 +432,9 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
                  bpx0 = session.lastBlitStat.px0,
                  bpxQ1 = session.lastBlitStat.pxQ1,
                  bpxMid = session.lastBlitStat.pxMid;
+  // W36B-2: full-frame scan result of the same logged frame.
+  const uint32_t fullNz = session.lastFullNz, firstX = session.lastFirstX,
+                 firstY = session.lastFirstY;
   // W34B-2: raw SwapEnd words, each read ONCE (bounded: first 8 SwapEnds,
   // every 256th, first 16 rejected SwapEnds).
   const bool rawWanted = isSwapEnd && call.st &&
@@ -366,6 +442,14 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
                          (swapN < 8 || (swapN & 0xff) == 0 ||
                           (rejected && rejN < 16));
   uint32_t rw[40] = {0};
+  // W36B-2: hdr0..3 (struct bytes 0x00..0x0f, userspace-owned timestamps),
+  // each read ONCE under the gate for the BlitFull line.
+  uint32_t hdr[4] = {0, 0, 0, 0};
+  if (isSwapEnd && blitValid && call.st &&
+      call.stBytes >= displaycore::kSwapEndStructBytes) {
+    const uint8_t *hp = static_cast<const uint8_t *>(call.st);
+    for (uint32_t i = 0; i < 4; i++) hdr[i] = displaycore::rd32(hp, 4 * i);
+  }
   if (rawWanted) {
     using namespace displaycore;
     const uint8_t *sp = static_cast<const uint8_t *>(call.st);
@@ -401,6 +485,13 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     IOLog("Y35A-DISP: BlitStat swap=%u sid=%u nz=%u/1024 sum=%08x px0=%06x "
           "pxQ1=%06x pxMid=%06x\n",
           swaps, blitSid, bnz, bsum, bpx0, bpxQ1, bpxMid);
+  // W36B-2: next to BlitStat (same gate, same log budget): whole-surface
+  // non-zero count + first hit, kernel clock, and hdr0..3 (rw[20..23]).
+  if (isSwapEnd && blitValid)
+    IOLog("Y35A-DISP: BlitFull swap=%u sid=%u fullNz=%u first=%u,%u ktime=%08x,%08x "
+          "hdr0..3=%08x,%08x,%08x,%08x\n",
+          swaps, blitSid, fullNz, firstX, firstY, uint32_t(ktime >> 32), uint32_t(ktime),
+          hdr[0], hdr[1], hdr[2], hdr[3]);
   if (rawWanted) {
     IOLog("Y35A-DISP: SwapEndRaw rc=%u why=%u maskExtra=%08x skip=%u id=%08x mask=%08x,%08x "
           "valid=%08x,%08x,%08x sid=%08x,%08x,%08x xf=%08x,%08x,%08x\n",

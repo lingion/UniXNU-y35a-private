@@ -58,6 +58,8 @@ class NativeDisplay : public IOMobileFramebuffer {
 
  private:
   friend class IOMobileFramebufferUserClient;
+  // W36B-2: y35a_fb_pattern self-test (start() only; see NativeDisplay.cpp).
+  void fbSelfTest(uint32_t pat);
   IOMemoryMap *fbMap = nullptr;
   IOLock *gate = nullptr;
   IOLock *defaultSurfInitLock = nullptr;  // serialises lazy default-surface create

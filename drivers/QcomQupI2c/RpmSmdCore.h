@@ -1,0 +1,582 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// RpmSmdCore.h - MSM8916 RPM-over-SMD transport core (header-only, C++11, no
+// IOKit). Layouts verified against the mainline msm8916 tree:
+//   qcom_smd.c : smem_items[] = {13,14,338} and {266,138,202}; info item =
+//                info_base + cid, fifo item = fifo_base + cid; the fifo item
+//                holds tx|rx halves (fifo_size /= 2); info item size 2*40 B
+//                is word-aligned, 2*20 B is byte-aligned, else unsupported.
+//   smem.c     : v11 global heap (smem_header: proc_comm[4]x16, version[32],
+//                initialized, free_offset, available, reserved, toc[512]x16);
+//                v12 "$TOC" ptable at SMEM_SIZE - 0x1000, 28 B header
+//                (magic, version, num_entries, reserved[5]) + 44 B entries
+//                {offset,size,flags,host0:16,host1:16,cacheline,reserved[7]};
+//                partition header 32 B (magic "$PRT", host0, host1, size,
+//                free_uncached, free_cached, reserved[3]); private entries
+//                {canary:16,item:16,size,pad_data:16,pad_hdr:16,reserved} (16 B)
+//                next = e + 16 + pad_hdr + size.
+//   smd-rpm.c  : header {service_type,length}, request {msg_id,flags,type,id,
+//                data_len}, message {msg_type,length,msg_id|text} stacked.
+//
+// Safety contract: level-1 inspection is templated over a read-only accessor
+// (read32 only). The RW state machine static_asserts write32 + writeDoorbell,
+// so a read-only accessor cannot be handed to it (host suite pins the traits).
+#ifndef Y35A_RPM_SMD_CORE_H
+#define Y35A_RPM_SMD_CORE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+namespace rpmsmd {
+
+constexpr uint32_t SMEM_BASE = 0x86300000u;
+constexpr uint32_t SMEM_SIZE = 0x100000u;
+constexpr uint32_t APCS_IPC = 0x0b011008u;
+constexpr uint32_t RPM_EDGE = 15u;
+constexpr uint32_t SMD_HDR_BYTES = 20u;
+
+constexpr uint32_t RPM_SERVICE_REQ = 0x00716572u;  // "req\0"
+constexpr uint32_t TYPE_LDOA = 0x616f646cu;        // "ldoa"
+constexpr uint32_t LDO_ID = 16u;
+constexpr uint32_t KEY_SWEN = 0x6e657773u;  // "swen"
+constexpr uint32_t KEY_UV = 0x00007675u;    // "uv" (lowercase)
+constexpr uint32_t TARGET_UV = 2850000u;    // 2.85 V == 0x002B7CD0 (LE d0 7c 2b 00)
+constexpr uint32_t MSG_ID = 0x2367736du;    // "msg#"
+constexpr uint32_t MSG_ERR = 0x00727265u;   // "err\0"
+
+// 8 (rpm header) + 20 (request) + 24 (two key/len/value triples) = 52.
+constexpr uint32_t REQ_PAYLOAD_BYTES = 52u;
+constexpr uint32_t REQ_FIFO_BYTES = SMD_HDR_BYTES + REQ_PAYLOAD_BYTES;  // 72
+
+inline const char *channelName() { return "rpm_requests"; }
+
+// SMEM v11 / v12 geometry.
+constexpr uint32_t kVersionOff = 64u;  // after proc_comm[4] x 16 B
+constexpr uint32_t kVersionSbl = 7u;   // SMEM_MASTER_SBL_VERSION_INDEX
+constexpr uint32_t kInitializedOff = kVersionOff + 32u * 4u;  // 192
+constexpr uint32_t kTocOff = kInitializedOff + 16u;           // 208
+constexpr uint32_t kTocEntries = 512u;
+constexpr uint32_t kTocEntryBytes = 16u;
+constexpr uint32_t kAuxBaseMask = 0xfffffffcu;
+constexpr uint32_t kPtableBytes = 0x1000u;
+constexpr uint32_t kPtableHdrBytes = 28u;
+constexpr uint32_t kPtableEntryBytes = 44u;
+constexpr uint32_t kPtableMagic = 0x434f5424u;  // "$TOC"
+constexpr uint32_t kPartMagic = 0x54525024u;    // "$PRT"
+constexpr uint32_t kPartHdrBytes = 32u;
+constexpr uint32_t kEntryHdrBytes = 16u;
+constexpr uint32_t kEntryCanary = 0xa5a5u;
+constexpr uint32_t kHostGlobal = 0xfffeu;
+constexpr uint32_t kHostApps = 0u;
+constexpr uint32_t kHostCount = 15u;
+
+// SMD allocation table (struct qcom_smd_alloc_entry, packed, 32 B).
+constexpr uint32_t kAllocEntryBytes = 32u;
+constexpr uint32_t kAllocTblEntries = 64u;
+constexpr uint32_t kFlagsEdgeMask = 0xffu;
+constexpr uint32_t kFlagStream = 1u << 8;
+constexpr uint32_t kInfoByteBytes = 20u;  // sizeof(smd_channel_info)
+constexpr uint32_t kInfoWordBytes = 44u;  // sizeof(smd_channel_info_word): 11 x u32
+
+struct EdgeTable {
+  uint32_t alloc, info, fifo;
+};
+inline EdgeTable edgeTable(unsigned t) {
+  return t == 0 ? EdgeTable{13u, 14u, 338u} : EdgeTable{266u, 138u, 202u};
+}
+
+enum State : uint32_t {
+  ST_CLOSED = 0, ST_OPENING = 1, ST_OPENED = 2, ST_FLUSHING = 3,
+  ST_CLOSING = 4, ST_RESET = 5, ST_RESET_OPENING = 6
+};
+
+enum Err : unsigned {
+  OK = 0, E_BOUNDS = 1, E_VERSION = 2, E_LAYOUT = 3, E_NOT_FOUND = 4,
+  E_INFO_SIZE = 5, E_FIFO_SMALL = 6, E_STATE = 7, E_TIMEOUT = 8,
+  E_REMOTE_ERR = 9, E_ARG = 10, E_NO_SPACE = 11, E_PROTO = 12
+};
+
+enum Layout : unsigned { LAYOUT_NONE = 0, LAYOUT_V11 = 11, LAYOUT_V12 = 12 };
+
+// ---- little-endian helpers ---------------------------------------------------
+inline uint32_t ld32(const uint8_t *p) {
+  return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) |
+         (uint32_t(p[3]) << 24);
+}
+inline void st32(uint8_t *p, uint32_t v) {
+  p[0] = uint8_t(v);
+  p[1] = uint8_t(v >> 8);
+  p[2] = uint8_t(v >> 16);
+  p[3] = uint8_t(v >> 24);
+}
+
+// ---- accessor traits ---------------------------------------------------------
+template <class T> struct CanWrite {
+  template <class U>
+  static auto test(int)
+      -> decltype(static_cast<void>(static_cast<U *>(nullptr)->write32(0u, 0u)), char());
+  template <class U> static long test(...);
+  static constexpr bool value = sizeof(test<T>(0)) == sizeof(char);
+};
+template <class T> struct CanRing {
+  template <class U>
+  static auto test(int)
+      -> decltype(static_cast<void>(static_cast<U *>(nullptr)->writeDoorbell(0u)), char());
+  template <class U> static long test(...);
+  static constexpr bool value = sizeof(test<T>(0)) == sizeof(char);
+};
+
+inline bool inSmem(uint32_t off, uint32_t len) {
+  return len <= SMEM_SIZE && off <= SMEM_SIZE - len;
+}
+
+// Bounds-checked LE word read at a 4-byte aligned SMEM-relative offset. M is
+// deduced so both a const read-only view and a mutable RW accessor (whose
+// read32 may count or order accesses) are accepted; only read32 is ever used.
+template <class M> inline bool rd32(M &m, uint32_t off, uint32_t *out) {
+  if ((off & 3u) != 0u || !inSmem(off, 4u)) return false;
+  *out = m.read32(off);
+  return true;
+}
+
+struct Item {
+  uint32_t off = 0;
+  uint32_t size = 0;
+};
+
+struct ChannelView {
+  unsigned err = E_NOT_FOUND;
+  unsigned layout = LAYOUT_NONE;
+  unsigned table = 0;
+  uint32_t sblVersion = 0;
+  uint32_t cid = 0;
+  uint32_t flags = 0;
+  bool wordAligned = false;
+  uint32_t infoOff = 0, infoSize = 0;
+  uint32_t fifoOff = 0, fifoSize = 0;  // fifoSize = size of ONE half
+  uint32_t txOff = 0, rxOff = 0;
+  uint32_t stride = 0;  // sizeof one smd_channel_info{,_word}
+  uint32_t txInfoOff = 0, rxInfoOff = 0;
+  uint32_t txState = 0, txHead = 0, txTail = 0;
+  uint32_t rxState = 0, rxHead = 0, rxTail = 0;
+};
+
+// ---- SMEM item lookup (read-only) --------------------------------------------
+template <class M> unsigned lookupV11(const M &m, uint32_t item, Item *out) {
+  if (item >= kTocEntries) return E_ARG;
+  const uint32_t e = kTocOff + item * kTocEntryBytes;
+  uint32_t alloc = 0, off = 0, size = 0, aux = 0;
+  if (!rd32(m, e, &alloc) || !rd32(m, e + 4u, &off) || !rd32(m, e + 8u, &size) ||
+      !rd32(m, e + 12u, &aux))
+    return E_BOUNDS;
+  if (alloc == 0u) return E_NOT_FOUND;
+  const uint32_t base = aux & kAuxBaseMask;
+  // Only region 0 is mapped: a non-zero aux_base must name it.
+  if (base != 0u && base != SMEM_BASE) return E_BOUNDS;
+  if (size == 0u || !inSmem(off, size)) return E_BOUNDS;
+  out->off = off;
+  out->size = size;
+  return OK;
+}
+
+// Locate the partition qcom_smem_get() would use: the private APPS<->remote
+// partition if one exists, else the global 0xfffe/0xfffe one.
+template <class M>
+unsigned findPartition(const M &m, uint32_t remoteHost, uint32_t *poff, uint32_t *psize) {
+  const uint32_t pt = SMEM_SIZE - kPtableBytes;
+  uint32_t magic = 0, ver = 0, num = 0;
+  if (!rd32(m, pt, &magic) || !rd32(m, pt + 4u, &ver) || !rd32(m, pt + 8u, &num))
+    return E_BOUNDS;
+  if (magic != kPtableMagic) return E_LAYOUT;
+  if (ver != 1u) return E_VERSION;
+  if (num > (kPtableBytes - kPtableHdrBytes) / kPtableEntryBytes) return E_BOUNDS;
+  bool havePriv = false, haveGlobal = false;
+  uint32_t po = 0, ps = 0, go = 0, gs = 0;
+  for (uint32_t i = 0; i < num; ++i) {
+    const uint32_t e = pt + kPtableHdrBytes + i * kPtableEntryBytes;
+    uint32_t eoff = 0, esize = 0, hosts = 0;
+    if (!rd32(m, e, &eoff) || !rd32(m, e + 4u, &esize) || !rd32(m, e + 12u, &hosts))
+      return E_BOUNDS;
+    if (eoff == 0u || esize == 0u) continue;
+    const uint32_t h0 = hosts & 0xffffu, h1 = hosts >> 16;
+    const bool priv = (h0 == kHostApps && h1 == remoteHost) ||
+                      (h1 == kHostApps && h0 == remoteHost);
+    const bool glob = h0 == kHostGlobal && h1 == kHostGlobal;
+    if (!priv && !glob) continue;
+    if (!inSmem(eoff, esize) || esize < kPartHdrBytes) return E_BOUNDS;
+    if (priv && !havePriv) { po = eoff; ps = esize; havePriv = true; }
+    if (glob && !haveGlobal) { go = eoff; gs = esize; haveGlobal = true; }
+  }
+  if (havePriv) { *poff = po; *psize = ps; return OK; }
+  if (haveGlobal) { *poff = go; *psize = gs; return OK; }
+  return E_NOT_FOUND;
+}
+
+template <class M>
+unsigned lookupV12(const M &m, uint32_t item, uint32_t remoteHost, Item *out) {
+  uint32_t poff = 0, psize = 0;
+  unsigned e = findPartition(m, remoteHost, &poff, &psize);
+  if (e != OK) return e;
+  uint32_t pmagic = 0, freeUncached = 0;
+  if (!rd32(m, poff, &pmagic) || !rd32(m, poff + 16u, &freeUncached)) return E_BOUNDS;
+  if (pmagic != kPartMagic) return E_LAYOUT;
+  if (freeUncached < kPartHdrBytes || freeUncached > psize) return E_BOUNDS;
+  uint32_t cur = kPartHdrBytes;
+  for (unsigned guard = 0; cur < freeUncached && guard < 4096u; ++guard) {
+    if (freeUncached - cur < kEntryHdrBytes) return E_BOUNDS;
+    uint32_t w0 = 0, esize = 0, pads = 0;
+    if (!rd32(m, poff + cur, &w0) || !rd32(m, poff + cur + 4u, &esize) ||
+        !rd32(m, poff + cur + 8u, &pads))
+      return E_BOUNDS;
+    if ((w0 & 0xffffu) != kEntryCanary) return E_LAYOUT;
+    const uint32_t padData = pads & 0xffffu, padHdr = pads >> 16;
+    if (esize > psize || padData > esize) return E_BOUNDS;
+    if (((w0 >> 16) & 0xffffu) == item) {
+      const uint32_t payload = poff + cur + kEntryHdrBytes + padHdr;
+      const uint32_t real = esize - padData;
+      if (real == 0u || !inSmem(payload, real) || payload + real > poff + psize)
+        return E_BOUNDS;
+      out->off = payload;
+      out->size = real;
+      return OK;
+    }
+    const uint32_t adv = kEntryHdrBytes + padHdr + esize;
+    if (adv > freeUncached - cur) return E_BOUNDS;
+    cur += adv;
+  }
+  return E_NOT_FOUND;
+}
+
+// "$TOC" at SMEM_SIZE-0x1000 selects v12; otherwise a v11 heap needs
+// smem_header.initialized == 1.
+template <class M>
+unsigned lookupItem(const M &m, uint32_t item, uint32_t remoteHost, Item *out,
+                    unsigned *layout) {
+  uint32_t magic = 0;
+  if (!rd32(m, SMEM_SIZE - kPtableBytes, &magic)) return E_BOUNDS;
+  if (magic == kPtableMagic) {
+    *layout = LAYOUT_V12;
+    return lookupV12(m, item, remoteHost, out);
+  }
+  uint32_t init = 0;
+  if (!rd32(m, kInitializedOff, &init)) return E_BOUNDS;
+  if (init != 1u) { *layout = LAYOUT_NONE; return E_LAYOUT; }
+  *layout = LAYOUT_V11;
+  return lookupV11(m, item, out);
+}
+
+// ---- channel info field offsets ------------------------------------------------
+// byte-aligned: state@0, fDSR@4 fCTS@5 fCD@6 fRI@7 fHEAD@8 fTAIL@9 fSTATE@10
+//               fBLOCKREADINTR@11, tail@12, head@16 (stride 20)
+// word-aligned: state@0, fDSR@4 fCTS@8 fCD@12 fRI@16 fHEAD@20 fTAIL@24
+//               fSTATE@28 fBLOCKREADINTR@32, tail@36... head@... computed below
+enum Flag : unsigned { F_DSR = 0, F_CTS, F_CD, F_RI, F_HEAD, F_TAIL, F_STATE, F_BLOCKREAD };
+
+inline uint32_t tailOff(uint32_t stride) { return stride - 8u; }
+inline uint32_t headOff(uint32_t stride) { return stride - 4u; }
+
+template <class M>
+inline bool nameEq(const M &m, uint32_t off, const char *want) {
+  for (unsigned i = 0; i < 20u; ++i) {
+    uint32_t w = 0;
+    if (!rd32(m, off + (i & ~3u), &w)) return false;
+    const uint8_t b = uint8_t(w >> (8u * (i & 3u)));
+    if (b != uint8_t(want[i])) return false;
+    if (want[i] == '\0') return true;
+  }
+  return want[20] == '\0';
+}
+
+// Read-only channel discovery for `name` on `edge`.
+template <class M>
+ChannelView findChannel(const M &m, const char *name, uint32_t edge, uint32_t remoteHost) {
+  ChannelView v;
+  uint32_t sv = 0;
+  if (rd32(m, kVersionOff + kVersionSbl * 4u, &sv)) v.sblVersion = sv;
+  for (unsigned t = 0; t < 2u; ++t) {
+    const EdgeTable tb = edgeTable(t);
+    Item alloc;
+    unsigned layout = LAYOUT_NONE;
+    unsigned e = lookupItem(m, tb.alloc, remoteHost, &alloc, &layout);
+    v.layout = layout;
+    if (e == E_BOUNDS || e == E_LAYOUT || e == E_VERSION) { v.err = e; return v; }
+    if (e != OK) continue;
+    const uint32_t n = alloc.size / kAllocEntryBytes;
+    for (uint32_t i = 0; i < n && i < kAllocTblEntries; ++i) {
+      const uint32_t eo = alloc.off + i * kAllocEntryBytes;
+      if (!inSmem(eo, kAllocEntryBytes)) { v.err = E_BOUNDS; return v; }
+      uint32_t cid = 0, flags = 0, ref = 0, first = 0;
+      if (!rd32(m, eo, &first) || !rd32(m, eo + 20u, &cid) ||
+          !rd32(m, eo + 24u, &flags) || !rd32(m, eo + 28u, &ref))
+        { v.err = E_BOUNDS; return v; }
+      if (ref == 0u || (first & 0xffu) == 0u) continue;
+      if ((flags & kFlagsEdgeMask) != edge) continue;
+      if ((flags & kFlagStream) != 0u) continue;  // rpm_requests is a packet channel
+      if (!nameEq(m, eo, name)) continue;
+      Item info, fifo;
+      unsigned l2 = LAYOUT_NONE;
+      e = lookupItem(m, tb.info + cid, remoteHost, &info, &l2);
+      if (e != OK) { v.err = e; return v; }
+      e = lookupItem(m, tb.fifo + cid, remoteHost, &fifo, &l2);
+      if (e != OK) { v.err = e; return v; }
+      // 88 B pair is the mainline word-aligned layout; 80 B is tolerated as a
+      // word-aligned variant (the stride then follows size / 2).
+      if (info.size == 2u * kInfoWordBytes || info.size == 80u) v.wordAligned = true;
+      else if (info.size == 2u * kInfoByteBytes) v.wordAligned = false;
+      else { v.err = E_INFO_SIZE; return v; }
+      v.stride = v.wordAligned ? info.size / 2u : kInfoByteBytes;
+      v.table = t;
+      v.cid = cid;
+      v.flags = flags;
+      v.infoOff = info.off;
+      v.infoSize = info.size;
+      v.fifoOff = fifo.off;
+      v.fifoSize = fifo.size / 2u;
+      v.txOff = fifo.off;
+      v.rxOff = fifo.off + v.fifoSize;
+      v.txInfoOff = info.off;
+      v.rxInfoOff = info.off + v.stride;
+      const uint32_t ta = tailOff(v.stride), ha = headOff(v.stride);
+      if (!rd32(m, v.txInfoOff, &v.txState) || !rd32(m, v.txInfoOff + ta, &v.txTail) ||
+          !rd32(m, v.txInfoOff + ha, &v.txHead) || !rd32(m, v.rxInfoOff, &v.rxState) ||
+          !rd32(m, v.rxInfoOff + ta, &v.rxTail) || !rd32(m, v.rxInfoOff + ha, &v.rxHead))
+        { v.err = E_BOUNDS; return v; }
+      v.err = OK;
+      return v;
+    }
+  }
+  return v;
+}
+
+// ---- wire format -----------------------------------------------------------------
+inline size_t buildLdoaRequest(uint8_t *buf, size_t cap, uint32_t msgId, uint32_t id,
+                               bool enable, uint32_t uV) {
+  if (buf == nullptr || cap < REQ_PAYLOAD_BYTES) return 0;
+  st32(buf + 0, RPM_SERVICE_REQ);
+  st32(buf + 4, 20u + 24u);  // qcom_rpm_header.length = request + payload
+  st32(buf + 8, msgId);
+  st32(buf + 12, 0u);  // flags: active set
+  st32(buf + 16, TYPE_LDOA);
+  st32(buf + 20, id);
+  st32(buf + 24, 24u);  // data_len
+  st32(buf + 28, KEY_SWEN);
+  st32(buf + 32, 4u);
+  st32(buf + 36, enable ? 1u : 0u);
+  st32(buf + 40, KEY_UV);
+  st32(buf + 44, 4u);
+  st32(buf + 48, uV);
+  return REQ_PAYLOAD_BYTES;
+}
+
+struct Ack {
+  bool ok = false;
+  bool err = false;
+  bool malformed = false;
+  uint32_t msgId = 0;
+};
+
+// Walk stacked qcom_rpm_message records: msg_type, length (payload bytes after
+// the 8 B header), payload; next = align4(cur + 8 + length).
+inline Ack parseAck(const uint8_t *buf, size_t len) {
+  Ack a;
+  if (buf == nullptr || len < 16u) { a.malformed = true; return a; }
+  if (ld32(buf) != RPM_SERVICE_REQ) { a.malformed = true; return a; }
+  const uint32_t hl = ld32(buf + 4);
+  if (hl > len - 8u) { a.malformed = true; return a; }
+  size_t cur = 8u;
+  const size_t end = 8u + size_t(hl);
+  bool sawAny = false;
+  for (unsigned guard = 0; cur + 8u <= end && guard < 64u; ++guard) {
+    const uint32_t type = ld32(buf + cur), ml = ld32(buf + cur + 4);
+    if (ml > end - cur - 8u) { a.malformed = true; return a; }
+    sawAny = true;
+    if (type == MSG_ERR) a.err = true;
+    else if (type == MSG_ID && ml >= 4u) a.msgId = ld32(buf + cur + 8);
+    cur += 8u + size_t(ml);
+    cur = (cur + 3u) & ~size_t(3u);
+  }
+  if (!sawAny) a.malformed = true;
+  a.ok = sawAny && !a.err && !a.malformed;
+  return a;
+}
+
+// ---- RW state machine ----------------------------------------------------------
+struct Handshake {
+  unsigned err = OK;
+  uint32_t txFinal = 0, rxFinal = 0;
+  unsigned doorbells = 0;
+  bool alreadyOpen = false;
+};
+
+constexpr unsigned kHandshakePolls = 2000u;
+constexpr unsigned kAckPolls = 5000u;
+
+// M: read32/write32. D: writeDoorbell(v), barrier() [dsb st], pollDelay().
+template <class M, class D> class Session {
+  static_assert(CanWrite<M>::value, "Session requires a writable SMEM accessor");
+  static_assert(CanRing<D>::value, "Session requires a doorbell with writeDoorbell()");
+
+ public:
+  Session(M &mem, D &db, const ChannelView &cv) : m_(mem), d_(db), c_(cv) {}
+
+  unsigned feasible() const {
+    if (c_.err != OK) return c_.err;
+    // mainline masks with fifo_size - 1 only for power-of-two rings; require it.
+    if (c_.fifoSize < REQ_FIFO_BYTES + 8u || (c_.fifoSize & (c_.fifoSize - 1u)) != 0u)
+      return E_FIFO_SMALL;
+    if (!inSmem(c_.txOff, c_.fifoSize) || !inSmem(c_.rxOff, c_.fifoSize)) return E_BOUNDS;
+    uint32_t s = 0;
+    if (!rd32(m_, c_.rxInfoOff, &s)) return E_BOUNDS;
+    if (s > ST_RESET_OPENING) return E_STATE;
+    return OK;
+  }
+
+  // qcom_smd_open(): reset our half, OPENING, wait remote, OPENED, wait remote.
+  Handshake open() {
+    Handshake h;
+    h.err = feasible();
+    if (h.err != OK) return h;
+    uint32_t rs = m_.read32(c_.rxInfoOff);
+    h.alreadyOpen = rs == ST_OPENED;
+    reset(h);
+    setState(ST_OPENING, h);
+    if (!waitRemote(ST_OPENING, true)) { h.err = E_TIMEOUT; h.rxFinal = m_.read32(c_.rxInfoOff); return h; }
+    setState(ST_OPENED, h);
+    if (!waitRemote(ST_OPENED, false)) h.err = E_TIMEOUT;
+    h.rxFinal = m_.read32(c_.rxInfoOff);
+    return h;
+  }
+
+  // One SMD packet: header(20) + payload. Wraparound-safe, tail-aware.
+  unsigned send(const uint8_t *payload, size_t len) {
+    if (payload == nullptr || len == 0u || len > 64u || (len & 3u) != 0u) return E_ARG;
+    const uint32_t total = SMD_HDR_BYTES + uint32_t(len);
+    if (total >= c_.fifoSize) return E_NO_SPACE;
+    const uint32_t mask = c_.fifoSize - 1u;
+    const uint32_t ha = headOff(c_.stride), ta = tailOff(c_.stride);
+    uint32_t head = 0, tail = 0;
+    if (!rd32(m_, c_.txInfoOff + ha, &head) || !rd32(m_, c_.txInfoOff + ta, &tail))
+      return E_BOUNDS;
+    head &= mask;
+    tail &= mask;
+    if (((tail - head - 1u) & mask) < total) return E_NO_SPACE;
+    uint8_t pkt[SMD_HDR_BYTES + 64u];
+    st32(pkt, uint32_t(len));
+    for (unsigned i = 4; i < SMD_HDR_BYTES; ++i) pkt[i] = 0;
+    for (size_t i = 0; i < len; ++i) pkt[SMD_HDR_BYTES + i] = payload[i];
+    uint32_t pos = head;
+    for (uint32_t i = 0; i < total; i += 4u) {
+      m_.write32(c_.txOff + pos, ld32(pkt + i));
+      pos = (pos + 4u) & mask;
+    }
+    d_.barrier();
+    m_.write32(c_.txInfoOff + ha, pos);  // publish head
+    setFlag(F_TAIL, 0u);
+    setFlag(F_HEAD, 1u);
+    d_.barrier();  // dsb st before the doorbell
+    d_.writeDoorbell(1u);
+    return OK;
+  }
+
+  // Wait for one packet on the rx ring and copy its payload out. Bounded.
+  unsigned recv(uint8_t *out, size_t cap, size_t *got) {
+    *got = 0;
+    const uint32_t mask = c_.fifoSize - 1u;
+    const uint32_t ha = headOff(c_.stride), ta = tailOff(c_.stride);
+    for (unsigned p = 0; p < kAckPolls; ++p) {
+      uint32_t head = 0, tail = 0;
+      if (!rd32(m_, c_.rxInfoOff + ha, &head) || !rd32(m_, c_.rxInfoOff + ta, &tail))
+        return E_BOUNDS;
+      head &= mask;
+      tail &= mask;
+      const uint32_t avail = (head - tail) & mask;
+      if (avail >= SMD_HDR_BYTES) {
+        const uint32_t plen = m_.read32(c_.rxOff + tail);
+        if (plen > cap || plen > c_.fifoSize - SMD_HDR_BYTES) return E_PROTO;
+        const uint32_t padded = (plen + 3u) & ~3u;
+        if (avail >= SMD_HDR_BYTES + padded) {
+          uint32_t pos = (tail + SMD_HDR_BYTES) & mask;
+          for (uint32_t i = 0; i < plen; i += 4u) {
+            uint8_t w[4];
+            st32(w, m_.read32(c_.rxOff + pos));
+            for (unsigned b = 0; b < 4u && i + b < plen; ++b) out[i + b] = w[b];
+            pos = (pos + 4u) & mask;
+          }
+          m_.write32(c_.rxInfoOff + ta, (tail + SMD_HDR_BYTES + padded) & mask);
+          setFlag(F_TAIL, 1u);
+          d_.barrier();
+          d_.writeDoorbell(1u);
+          *got = plen;
+          return OK;
+        }
+      }
+      d_.pollDelay();
+    }
+    return E_TIMEOUT;
+  }
+
+  unsigned requestLdo(uint32_t msgId, uint32_t id, bool enable, uint32_t uV, Ack *ack) {
+    uint8_t req[REQ_PAYLOAD_BYTES];
+    if (buildLdoaRequest(req, sizeof(req), msgId, id, enable, uV) != REQ_PAYLOAD_BYTES)
+      return E_ARG;
+    unsigned e = send(req, REQ_PAYLOAD_BYTES);
+    if (e != OK) return e;
+    uint8_t resp[96];
+    size_t got = 0;
+    e = recv(resp, sizeof(resp), &got);
+    if (e != OK) return e;
+    *ack = parseAck(resp, got);
+    if (ack->malformed) return E_PROTO;
+    return ack->err ? E_REMOTE_ERR : OK;
+  }
+
+ private:
+  // Byte-aligned flags are u8 at +4.., word-aligned flags are u32 at +4+4*i.
+  void setFlag(unsigned f, uint32_t v) {
+    if (c_.wordAligned) {
+      m_.write32(c_.txInfoOff + 4u + 4u * f, v);
+    } else {
+      const uint32_t off = c_.txInfoOff + 4u + (f & ~3u);
+      const uint32_t sh = 8u * (f & 3u);
+      m_.write32(off, (m_.read32(off) & ~(0xffu << sh)) | ((v & 0xffu) << sh));
+    }
+  }
+  void reset(Handshake &h) {  // qcom_smd_channel_reset()
+    m_.write32(c_.txInfoOff, ST_CLOSED);
+    for (unsigned f = F_DSR; f <= F_TAIL; ++f) setFlag(f, 0u);
+    setFlag(F_STATE, 1u);
+    setFlag(F_BLOCKREAD, 1u);
+    m_.write32(c_.txInfoOff + headOff(c_.stride), 0u);
+    d_.barrier();
+    d_.writeDoorbell(1u);
+    ++h.doorbells;
+    h.txFinal = ST_CLOSED;
+  }
+  void setState(uint32_t st, Handshake &h) {  // qcom_smd_channel_set_state()
+    const uint32_t open = st == ST_OPENED ? 1u : 0u;
+    setFlag(F_DSR, open);
+    setFlag(F_CTS, open);
+    setFlag(F_CD, open);
+    m_.write32(c_.txInfoOff, st);
+    setFlag(F_STATE, 1u);
+    d_.barrier();
+    d_.writeDoorbell(1u);
+    ++h.doorbells;
+    h.txFinal = st;
+  }
+  bool waitRemote(uint32_t want, bool orOpened) {
+    for (unsigned p = 0; p < kHandshakePolls; ++p) {
+      const uint32_t s = m_.read32(c_.rxInfoOff);
+      if (s == want || (orOpened && s == ST_OPENED)) return true;
+      d_.pollDelay();
+    }
+    return false;
+  }
+
+  M &m_;
+  D &d_;
+  ChannelView c_;
+};
+
+}  // namespace rpmsmd
+
+#endif  // Y35A_RPM_SMD_CORE_H

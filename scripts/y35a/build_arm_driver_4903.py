@@ -55,7 +55,7 @@ COMPONENT_SOURCES = {
     'ArmCpu': ('ArmCpu.cpp', 'GicV2.h'),
     'QcomSdcc': ('NativeSdcc.cpp', 'PersistStore.h', 'SdciCore.h'),
     'QcomSdcard': ('NativeSdcard.cpp', 'SdCardBus.h', 'SdCardCore.h'),
-    'QcomQupI2c': ('NativeQupI2c.cpp', 'NativeQupI2c.h', 'I2cCore.h'),
+    'QcomQupI2c': ('NativeQupI2c.cpp', 'NativeQupI2c.h', 'I2cCore.h', 'RpmSmdCore.h'),
     'QcomTouch': ('NativeHidDigitizer.cpp', 'NativeHidDigitizer.h', 'RmiCore.h',
                   'DigitizerBoot.h'),
 }

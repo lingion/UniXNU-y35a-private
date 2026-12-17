@@ -32,7 +32,7 @@ COMPONENTS = {
     "QcomQupI2c": {
         "entry": "drivers/QcomQupI2c/NativeQupI2c.cpp",
         "files": ["drivers/QcomQupI2c/NativeQupI2c.cpp", "drivers/QcomQupI2c/NativeQupI2c.h",
-                  "drivers/QcomQupI2c/I2cCore.h"],
+                  "drivers/QcomQupI2c/I2cCore.h", "drivers/QcomQupI2c/RpmSmdCore.h"],
         "symbol": "_native_qup_i2c_started",
     },
     "QcomTouch": {

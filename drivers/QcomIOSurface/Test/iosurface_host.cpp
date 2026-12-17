@@ -323,6 +323,67 @@ static void testLookupFromMachPortResolution() {
   delete b;
 }
 
+// W36B-3: seed bumps only on a read-write unlock; a read-only lock/unlock pair
+// leaves it untouched. This is the "was userspace writing?" signal the new
+// Y35A-IOSURF lock/unlock/resolve lines expose on device.
+static void test_seed_bumps_on_rw_unlock_only() {
+  Backed *b = new Backed;
+  const uint32_t id = b->make(P(32, 32));
+  CHECK(id != 0);
+  const Surface *s = b->t.find(id);
+  CHECK(s && s->seed == 0 && s->locks == 0);
+  uint32_t seed = 99;
+  // read-write lock/unlock: seed 0 -> 1 -> 2
+  CHECK(b->t.lock(id, 0) == Ok && s->locks == 1 && s->seed == 0);
+  CHECK(b->t.unlock(id, 0, &seed) == Ok && seed == 1 && s->seed == 1 && s->locks == 0);
+  CHECK(b->t.lock(id, 0) == Ok);
+  CHECK(b->t.unlock(id, 0, &seed) == Ok && seed == 2 && s->seed == 2);
+  // read-only lock/unlock: seed stays 2, locks balance back to 0
+  CHECK(b->t.lock(id, kLockReadOnly) == Ok && s->locks == 1 && s->seed == 2);
+  CHECK(b->t.unlock(id, kLockReadOnly, &seed) == Ok && seed == 2 && s->seed == 2 && s->locks == 0);
+  // nested: two locks, only the rw unlock bumps
+  CHECK(b->t.lock(id, kLockReadOnly) == Ok && b->t.lock(id, 0) == Ok && s->locks == 2);
+  CHECK(b->t.unlock(id, kLockReadOnly, &seed) == Ok && seed == 2 && s->locks == 1);
+  CHECK(b->t.unlock(id, 0, &seed) == Ok && seed == 3 && s->locks == 0);
+  // unlock without a lock is rejected and must not bump the seed
+  CHECK(b->t.unlock(id, 0, &seed) == ErrState && s->seed == 3);
+  // seed is mirrored into the shared info block the framework dereferences
+  const uint8_t *infoBlk = b->mem.back().data() + s->infoOffset;
+  CHECK(get32(infoBlk + info::seed) == 3);
+  delete b;
+}
+
+// W36B-3: mirrors the predicate in NativeIOSurfaceRoot.cpp resolveForDisplay:
+// a surface resolves for the display only when it has backing, pixelFormat is
+// 'BGRA' and bytesPerElement == 4. Anything else must be rejected.
+static bool resolvableForDisplay(const Table &t, uint32_t id) {
+  const Surface *s = t.find(id);
+  return s && s->kva && s->pixelFormat == 0x42475241u && s->bytesPerElement == 4;
+}
+
+static void test_resolve_rejects_non_bgra() {
+  Backed *b = new Backed;
+  const uint32_t ok = b->make(P(64, 64));  // BGRA, 4 bytes per element
+  CHECK(ok != 0 && resolvableForDisplay(b->t, ok));
+  CreateParams rgb = P(64, 64);
+  rgb.pixelFormat = 0x52474241u;  // 'RGBA' is not BGRA
+  const uint32_t bad = b->make(rgb);
+  CHECK(bad != 0 && !resolvableForDisplay(b->t, bad));
+  CreateParams y8 = P(64, 64, 1);  // 8-bit element, BGRA tag
+  const uint32_t bad2 = b->make(y8);
+  CHECK(bad2 != 0 && !resolvableForDisplay(b->t, bad2));
+  CreateParams zero = P(64, 64);
+  zero.pixelFormat = 0;
+  const uint32_t bad3 = b->make(zero);
+  CHECK(bad3 != 0 && !resolvableForDisplay(b->t, bad3));
+  CHECK(!resolvableForDisplay(b->t, 0x7fff));  // unknown id
+  // a surface with no backing attached never resolves
+  uint32_t nb = 0;
+  CHECK(b->t.create(P(16, 16), &nb) == Ok);
+  CHECK(!resolvableForDisplay(b->t, nb));
+  delete b;
+}
+
 int main() {
   testOffsets();
   testKernelOwned();
@@ -335,6 +396,8 @@ int main() {
   testMachPort();
   testBounds();
   testExhaustion();
+  test_seed_bumps_on_rw_unlock_only();
+  test_resolve_rejects_non_bgra();
   std::printf("iosurface_host: %d passed, %d failed\n", gPass, gFail);
   return gFail ? 1 : 0;
 }

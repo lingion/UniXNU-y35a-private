@@ -35,6 +35,80 @@ uint32_t gIosLog = 0;  // first-16 create/lookup log budget
 uint32_t gIosRejLog = 0;
 bool rejLogDue() { const uint32_t n = gIosRejLog++; return n < 16 || (n & 0xff) == 0; }
 
+// W36B-3 bounded diagnostics. Every counter is bumped under the IOSurface gate
+// (or OSIncrementAtomic) and every IOLog happens after the gate is released so
+// the console ring never floods and no log call sits inside the lock.
+constexpr uint32_t kCreateLogBudget = 16;   // first 16 created surfaces
+constexpr uint32_t kLockLogBudget = 24;     // first 24 Lock+Unlock calls total
+constexpr uint32_t kResolveLogBudget = 24;  // <= 24 resolve lines total
+constexpr uint32_t kResolveIdSlots = 16;    // ids 0..15 get a once-per-id line
+uint32_t gCreateLog = 0;                    // surfaces logged so far
+uint32_t gLockLog = 0;                      // lock+unlock lines so far
+uint32_t gResolveLog = 0;                   // resolve lines so far
+bool gResolveSeen[kResolveIdSlots] = {};    // id already logged once
+uint32_t gResolveSeed[kResolveIdSlots] = {};  // last seed logged per id
+bool gResolveSeedKnown[kResolveIdSlots] = {};
+
+// Snapshot of a freshly created surface, copied under the gate, logged after.
+// createLocked() (public signature unchanged) fills gCreateSnap while the gate
+// is held; the caller drains it with takeCreateSnap() after IOLockUnlock.
+struct CreateSnap {
+  bool valid;
+  uint32_t id, w, h, bpr, bytes, fourcc;
+  uint64_t phys;
+};
+CreateSnap gCreateSnap = {};
+
+// Gate held. Returns true when this create is inside the 16-surface budget.
+bool createLogDue() { return gCreateLog++ < kCreateLogBudget; }
+
+// Gate NOT required to call, but the snapshot is only written under the gate,
+// so callers invoke this while still holding it (copy out, then unlock, then log).
+bool takeCreateSnap(CreateSnap *out) {
+  if (!gCreateSnap.valid) return false;
+  *out = gCreateSnap;
+  gCreateSnap.valid = false;
+  return true;
+}
+
+void logCreateSnap(const CreateSnap &c, int pid) {
+  IOLog("Y35A-IOSURF: create id=%u w=%u h=%u bpr=%u bytes=%u fourcc=0x%x phys=0x%llx pid=%d\n",
+        c.id, c.w, c.h, c.bpr, c.bytes, c.fourcc, static_cast<unsigned long long>(c.phys), pid);
+}
+
+// Lock/Unlock snapshot: filled inside dispatchLocked (gate held), drained and
+// logged by externalMethod after IOLockUnlock. Budget: first 24 Lock+Unlock
+// calls combined; the budget is consumed under the gate.
+struct LockSnap {
+  bool valid, isUnlock;
+  uint32_t id, opts, seed, locks;
+};
+LockSnap gLockSnap = {};
+
+bool lockLogDue() { return gLockLog++ < kLockLogBudget; }
+
+bool takeLockSnap(LockSnap *out) {
+  if (!gLockSnap.valid) return false;
+  *out = gLockSnap;
+  gLockSnap.valid = false;
+  return true;
+}
+
+void logLockSnap(const LockSnap &l, int pid) {
+  if (l.isUnlock)
+    IOLog("Y35A-IOSURF: unlock id=%u opt=0x%x seed=%u locks=%u pid=%d\n", l.id, l.opts, l.seed,
+          l.locks, pid);
+  else
+    IOLog("Y35A-IOSURF: lock id=%u opt=0x%x seed=%u locks=%u pid=%d\n", l.id, l.opts, l.seed,
+          l.locks, pid);
+}
+
+// Physical address of segment 0 of the backing descriptor; 0 when unknown.
+uint64_t backingPhys(IOBufferMemoryDescriptor *bmd) {
+  if (!bmd) return 0;
+  return uint64_t(bmd->getPhysicalSegment(0, nullptr));
+}
+
 IOReturn toIOReturn(uint32_t e) {
   switch (e) {
     case Ok: return kIOReturnSuccess;
@@ -100,6 +174,9 @@ bool resolveForDisplay(void *ctx, uint32_t id, DisplaySrcABI *out) {
   QcomIOSurfaceRoot *r = static_cast<QcomIOSurfaceRoot *>(ctx);
   if (!r || r != gRoot || !out || !r->gate()) return false;
   bool ok = false;
+  bool logIt = false;
+  uint32_t lw = 0, lh = 0, lbpr = 0, lfourcc = 0, lseed = 0, llocks = 0;
+  uint64_t lphys = 0;
   IOLockLock(r->gate());
   const iosurfacecore::Surface *s = r->tableLocked().find(id);
   if (s && s->kva && s->pixelFormat == kFourccBGRA && s->bytesPerElement == 4) {
@@ -109,8 +186,33 @@ bool resolveForDisplay(void *ctx, uint32_t id, DisplaySrcABI *out) {
     out->h = s->height;
     out->stride = s->bytesPerRow;
     ok = true;
+    // Budgeted diagnostics: once per id (id < 16), or again when the seed
+    // changed since the last line for that id; never more than 24 lines total.
+    // State is copied here; the IOLog runs after the gate is released.
+    if (gResolveLog < kResolveLogBudget && id < kResolveIdSlots) {
+      const bool first = !gResolveSeen[id];
+      const bool seedMoved = gResolveSeedKnown[id] && gResolveSeed[id] != s->seed;
+      if (first || seedMoved) {
+        gResolveSeen[id] = true;
+        gResolveSeedKnown[id] = true;
+        gResolveSeed[id] = s->seed;
+        ++gResolveLog;
+        logIt = true;
+        lw = s->width;
+        lh = s->height;
+        lbpr = s->bytesPerRow;
+        lfourcc = s->pixelFormat;
+        lseed = s->seed;
+        llocks = s->locks;
+        const IOBufferMemoryDescriptor *bmd = r->backingLocked(id);
+        lphys = backingPhys(const_cast<IOBufferMemoryDescriptor *>(bmd));
+      }
+    }
   }
   IOLockUnlock(r->gate());
+  if (logIt)
+    IOLog("Y35A-IOSURF: resolve id=%u w=%u h=%u bpr=%u fourcc=0x%x seed=%u locks=%u phys=0x%llx\n",
+          id, lw, lh, lbpr, lfourcc, lseed, llocks, static_cast<unsigned long long>(lphys));
   return ok;
 }
 
@@ -206,6 +308,18 @@ IOReturn QcomIOSurfaceRoot::createLocked(const CreateParams &p, uint32_t *id) {
   backing_[slot] = bmd;
   *id = nid;
   ++native_iosurface_creates;
+  // Gate held: copy the facts now, the caller logs after unlocking. bmd is
+  // non-null here (checked above); phys stays 0 if the segment is unavailable.
+  if (createLogDue()) {
+    gCreateSnap.valid = true;
+    gCreateSnap.id = nid;
+    gCreateSnap.w = s->width;
+    gCreateSnap.h = s->height;
+    gCreateSnap.bpr = s->bytesPerRow;
+    gCreateSnap.bytes = s->allocSize;
+    gCreateSnap.fourcc = s->pixelFormat;
+    gCreateSnap.phys = backingPhys(bmd);
+  }
   return kIOReturnSuccess;
 }
 
@@ -337,6 +451,7 @@ extern "C" uint32_t qcom_iosurface_create_kernel(uint32_t w, uint32_t h, uint32_
   if (!r || !r->gate()) return ErrState;
   CreateParams p = {w, h, 4, 0, fourcc, 0, 0};
   uint32_t id = 0, e = Ok;
+  CreateSnap snap = {};
   IOLockLock(r->gate());
   const IOReturn rc = r->createLocked(p, &id);
   if (rc != kIOReturnSuccess) {
@@ -345,9 +460,11 @@ extern "C" uint32_t qcom_iosurface_create_kernel(uint32_t w, uint32_t h, uint32_
     e = r->tableLocked().markKernelOwned(id);
     if (e != Ok) { r->releaseLocked(id); id = 0; }
   }
+  const bool haveSnap = takeCreateSnap(&snap);
   const uint32_t n = gIosLog++;
   IOLockUnlock(r->gate());
   if (e == Ok) *outId = id;
+  if (haveSnap) logCreateSnap(snap, proc_selfpid());
   if (n < 16)
     IOLog("Y35A-IOSURF: create_kernel w=%u h=%u fourcc=0x%x id=%u rc=0x%x e=%u\n", w, h, fourcc,
           id, uint32_t(rc), e);
@@ -485,7 +602,19 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
         const Err e = owner_->tableLocked().lock(id, opts);
         if (e != Ok) return toIOReturn(e);
         const IOReturn r = reply(id, out, outCap, outLen);
-        if (r != kIOReturnSuccess) owner_->tableLocked().unlock(id, kLockReadOnly, nullptr);
+        if (r != kIOReturnSuccess) {
+          owner_->tableLocked().unlock(id, kLockReadOnly, nullptr);
+          return r;
+        }
+        if (lockLogDue()) {
+          const Surface *ls = owner_->tableLocked().find(id);
+          gLockSnap.valid = ls != nullptr;
+          gLockSnap.isUnlock = false;
+          gLockSnap.id = id;
+          gLockSnap.opts = opts;
+          gLockSnap.seed = ls ? ls->seed : 0;
+          gLockSnap.locks = ls ? ls->locks : 0;
+        }
         return r;
       }
       uint32_t seed = 0;
@@ -493,6 +622,15 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       if (e != Ok) return toIOReturn(e);
       put32(out, seed);
       *outLen = kSeedBytes;
+      if (lockLogDue()) {
+        const Surface *us = owner_->tableLocked().find(id);
+        gLockSnap.valid = us != nullptr;
+        gLockSnap.isUnlock = true;
+        gLockSnap.id = id;
+        gLockSnap.opts = opts;
+        gLockSnap.seed = seed;
+        gLockSnap.locks = us ? us->locks : 0;
+      }
       return kIOReturnSuccess;
     }
     case kSelIncrementUseCount:
@@ -580,9 +718,15 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
                      selector == kSelLookupFromMachPort;
   const uint32_t n = track ? gIosLog++ : 0xffffffffu;
   const bool rejDue = r != kIOReturnSuccess && rejLogDue();
+  CreateSnap csnap = {};
+  LockSnap lsnap = {};
+  const bool haveCreate = takeCreateSnap(&csnap);
+  const bool haveLock = takeLockSnap(&lsnap);
   IOLockUnlock(owner_->gate());
   // Log after unlock: simple current-task pid read (matches NativeDisplay).
   const int pid = proc_selfpid();
+  if (haveCreate) logCreateSnap(csnap, pid);
+  if (haveLock) logLockSnap(lsnap, pid);
   a->structureOutputSize = r == kIOReturnSuccess ? outLen : 0;
   if (r != kIOReturnSuccess) ++native_iosurface_rejects;
   if (n < 16)

@@ -6,6 +6,7 @@
 // NACK injection, IN-not-empty polling, geometry decoding from IO_MODE.
 // Build: g++ -std=c++17 -fsanitize=address,undefined Test/i2c_host.cpp -o i2c_host_test
 #include "../I2cCore.h"
+#include "../RpmSmdCore.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -270,7 +271,503 @@ struct FakeSpmiObs {
 
 }  // namespace
 
+// ---- W36B-1 RPM-over-SMD fixtures ------------------------------------------------
+namespace {
+
+// SMEM image of SMEM_SIZE bytes with write counting, so level-1 can be pinned
+// to ZERO stores. v11 = legacy global heap TOC, v12 = $TOC + $PRT partitions.
+struct FakeSmem {
+  std::vector<uint8_t> mem;
+  unsigned writes = 0, reads = 0;
+  // remote-side behaviour for the handshake / ack tests
+  bool remoteOpens = true;       // mirror our tx state into rx state
+  bool remoteAcks = false;       // answer a request in the rx ring
+  bool remoteErr = false;        // ...with an "err" record
+  uint32_t rxInfo = 0, txInfo = 0, rxFifo = 0, txFifo = 0, fifoHalf = 0, stride = 0;
+  bool acked = false;
+  uint32_t lastMsgId = 0;
+  std::vector<uint32_t> txStates;  // every distinct tx state we wrote
+
+  FakeSmem() : mem(rpmsmd::SMEM_SIZE, 0) {}
+  uint32_t get(uint32_t off) const { return rpmsmd::ld32(&mem[off]); }
+  void put(uint32_t off, uint32_t v) { rpmsmd::st32(&mem[off], v); }
+
+  uint32_t read32(uint32_t off) {
+    ++reads;
+    assert(off + 4 <= mem.size() && (off & 3u) == 0);
+    return get(off);
+  }
+  void write32(uint32_t off, uint32_t v) {
+    ++writes;
+    assert(off + 4 <= mem.size() && (off & 3u) == 0);
+    put(off, v);
+    if (off == txInfo && (txStates.empty() || txStates.back() != v)) txStates.push_back(v);
+    if (remoteOpens && off == txInfo) put(rxInfo, v);  // remote mirrors our state
+  }
+};
+
+// Read-only view: exposes read32 only, exactly like the kernel's SmemRo.
+struct RoView {
+  FakeSmem &s;
+  uint32_t read32(uint32_t off) const { return s.read32(off); }
+};
+
+struct FakeApcs {
+  FakeSmem *smem = nullptr;
+  unsigned bells = 0, barriers = 0, delays = 0;
+  unsigned barriersAtLastBell = 0;
+  std::vector<uint32_t> values;
+  void writeDoorbell(uint32_t v) {
+    ++bells;
+    values.push_back(v);
+    barriersAtLastBell = barriers;
+    if (smem != nullptr && smem->remoteAcks && !smem->acked) answer();
+  }
+  void barrier() { ++barriers; }
+  void pollDelay() { ++delays; }
+  // Remote RPM: once a packet is in our tx ring, drop an ack in the rx ring.
+  void answer() {
+    FakeSmem &s = *smem;
+    const uint32_t mask = s.fifoHalf - 1;
+    const uint32_t head = s.get(s.txInfo + s.stride - 4) & mask;
+    if (head == 0) return;  // nothing sent yet (handshake doorbells)
+    s.acked = true;
+    // request payload sits after the 20 B SMD header at ring offset 0
+    uint8_t req[rpmsmd::REQ_PAYLOAD_BYTES];
+    for (uint32_t i = 0; i < sizeof(req); ++i) {
+      const uint32_t pos = (rpmsmd::SMD_HDR_BYTES + i) & mask;
+      req[i] = s.mem[s.txFifo + pos];
+    }
+    s.lastMsgId = rpmsmd::ld32(req + 8);
+    uint8_t body[24];
+    memset(body, 0, sizeof(body));
+    rpmsmd::st32(body + 0, rpmsmd::RPM_SERVICE_REQ);
+    rpmsmd::st32(body + 4, s.remoteErr ? 8u + 4u : 8u + 4u);  // one record
+    rpmsmd::st32(body + 8, s.remoteErr ? rpmsmd::MSG_ERR : rpmsmd::MSG_ID);
+    rpmsmd::st32(body + 12, 4u);
+    rpmsmd::st32(body + 16, s.remoteErr ? 0u : s.lastMsgId);
+    const uint32_t plen = 20;
+    uint32_t rhead = s.get(s.rxInfo + s.stride - 4) & mask;
+    uint8_t pkt[rpmsmd::SMD_HDR_BYTES + 24];
+    memset(pkt, 0, sizeof(pkt));
+    rpmsmd::st32(pkt, plen);
+    memcpy(pkt + rpmsmd::SMD_HDR_BYTES, body, plen);
+    const uint32_t total = rpmsmd::SMD_HDR_BYTES + ((plen + 3u) & ~3u);
+    for (uint32_t i = 0; i < total; i += 4) {
+      s.put(s.rxFifo + rhead, rpmsmd::ld32(pkt + i));
+      rhead = (rhead + 4) & mask;
+    }
+    s.put(s.rxInfo + s.stride - 4, rhead);
+  }
+};
+
+struct Geom {
+  unsigned layout;    // 11 or 12
+  unsigned table;     // 0 = {13,14,338}, 1 = {266,138,202}
+  bool word;          // word-aligned info
+  uint32_t fifoHalf;  // one ring half, power of two
+  uint32_t cid;
+  uint32_t infoBytes; // 0 = natural pair size; else force the info item size
+};
+
+// v11 heap TOC entry: {allocated, offset, size, aux_base}.
+void v11Item(FakeSmem &s, uint32_t item, uint32_t off, uint32_t size) {
+  const uint32_t e = rpmsmd::kTocOff + item * rpmsmd::kTocEntryBytes;
+  s.put(e, 1);
+  s.put(e + 4, off);
+  s.put(e + 8, size);
+  s.put(e + 12, 0);
+}
+
+// v12: one global partition at gOff holding entries; $TOC points at it.
+struct V12Builder {
+  FakeSmem &s;
+  uint32_t partOff, partSize, cur;
+  V12Builder(FakeSmem &sm, uint32_t po, uint32_t ps, bool priv) : s(sm), partOff(po), partSize(ps), cur(32) {
+    const uint32_t pt = rpmsmd::SMEM_SIZE - rpmsmd::kPtableBytes;
+    s.put(pt, rpmsmd::kPtableMagic);
+    s.put(pt + 4, 1);
+    s.put(pt + 8, 1);
+    const uint32_t e = pt + rpmsmd::kPtableHdrBytes;
+    s.put(e, po);
+    s.put(e + 4, ps);
+    s.put(e + 12, priv ? (rpmsmd::RPM_EDGE << 16) : (0xfffeu | (0xfffeu << 16)));
+    s.put(po, rpmsmd::kPartMagic);
+  }
+  // returns payload offset
+  uint32_t add(uint32_t item, uint32_t size) {
+    const uint32_t o = partOff + cur;
+    s.put(o, rpmsmd::kEntryCanary | (item << 16));
+    s.put(o + 4, size);
+    s.put(o + 8, 0);  // pad_data 0, pad_hdr 0
+    const uint32_t payload = o + rpmsmd::kEntryHdrBytes;
+    cur += rpmsmd::kEntryHdrBytes + size;
+    s.put(partOff + 16, cur);  // free_uncached
+    return payload;
+  }
+};
+
+// Build a full SMEM with the rpm_requests channel; fills fs geometry.
+void buildSmem(FakeSmem &s, const Geom &g, uint32_t rxState) {
+  const rpmsmd::EdgeTable tb = rpmsmd::edgeTable(g.table);
+  const uint32_t stride = g.word ? rpmsmd::kInfoWordBytes : rpmsmd::kInfoByteBytes;
+  const uint32_t infoSize = g.infoBytes != 0 ? g.infoBytes : 2 * stride;
+  const uint32_t fifoSize = 2 * g.fifoHalf;
+  uint32_t allocOff, infoOff, fifoOff;
+  if (g.layout == 11) {
+    s.put(rpmsmd::kInitializedOff, 1);
+    s.put(rpmsmd::kVersionOff + rpmsmd::kVersionSbl * 4, 11u << 16);
+    allocOff = 0x1000;
+    infoOff = 0x2000;
+    fifoOff = 0x4000;
+    v11Item(s, tb.alloc, allocOff, 64 * rpmsmd::kAllocEntryBytes);
+    v11Item(s, tb.info + g.cid, infoOff, infoSize);
+    v11Item(s, tb.fifo + g.cid, fifoOff, fifoSize);
+  } else {
+    s.put(rpmsmd::kVersionOff + rpmsmd::kVersionSbl * 4, 12u << 16);
+    V12Builder b(s, 0x20000, 0x40000, g.table == 1);
+    allocOff = b.add(tb.alloc, 64 * rpmsmd::kAllocEntryBytes);
+    infoOff = b.add(tb.info + g.cid, infoSize);
+    fifoOff = b.add(tb.fifo + g.cid, fifoSize);
+  }
+  // alloc entry 0 = rpm_requests packet channel on the RPM edge
+  const uint32_t eo = allocOff;
+  const char *nm = rpmsmd::channelName();
+  for (unsigned i = 0; nm[i]; ++i) s.mem[eo + i] = uint8_t(nm[i]);
+  s.put(eo + 20, g.cid);
+  s.put(eo + 24, rpmsmd::RPM_EDGE);  // flags: edge 15, packet (stream bit clear)
+  s.put(eo + 28, 1);                 // ref_count
+  s.stride = stride;
+  s.txInfo = infoOff;
+  s.rxInfo = infoOff + stride;
+  s.txFifo = fifoOff;
+  s.rxFifo = fifoOff + g.fifoHalf;
+  s.fifoHalf = g.fifoHalf;
+  s.put(s.rxInfo, rxState);
+}
+
+}  // namespace
+
+// ---- W36B-1 RPM-over-SMD host checks (called from main) ---------------------------
+static void rpmChecks() {
+  using namespace rpmsmd;
+  static const Geom geoms[] = {
+      {11, 0, false, 0x400, 5, 0}, {11, 0, true, 0x400, 5, 0}, {12, 0, false, 0x400, 5, 0},
+      {12, 0, true, 0x400, 5, 0},  {12, 1, false, 0x400, 7, 0}, {12, 1, true, 0x400, 7, 0},
+  };
+
+  // R1. wire traits: a read-only view cannot be a Session accessor, the RW one can.
+  static_assert(!CanWrite<RoView>::value, "RoView must not expose write32");
+  static_assert(CanWrite<FakeSmem>::value, "FakeSmem is the RW accessor");
+  static_assert(CanRing<FakeApcs>::value, "FakeApcs rings the doorbell");
+  static_assert(!CanRing<RoView>::value, "RoView has no doorbell");
+  puts("31. W36B-1 rpm traits: read-only accessor cannot write SMEM or ring APCS: ok");
+
+  // R2. level 1 discovery over v11/v12 x byte/word x both edge tables: found,
+  //     correct cid/geometry, ZERO writes.
+  for (unsigned i = 0; i < sizeof(geoms) / sizeof(geoms[0]); ++i) {
+    const Geom &g = geoms[i];
+    FakeSmem s;
+    buildSmem(s, g, ST_CLOSED);
+    s.txInfo = ~0u;  // detach tx-state mirroring: nothing may be written anyway
+    RoView ro{s};
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    assert(v.err == OK);
+    assert(v.layout == g.layout && v.table == g.table && v.cid == g.cid);
+    assert(v.wordAligned == g.word);
+    assert(v.stride == (g.word ? kInfoWordBytes : kInfoByteBytes));
+    assert(v.infoSize == 2 * v.stride);
+    assert(v.fifoSize == g.fifoHalf && v.rxOff == v.txOff + g.fifoHalf);
+    assert(v.rxInfoOff == v.txInfoOff + v.stride);
+    assert(s.writes == 0);  // level-1 read-only guarantee
+    assert(s.reads > 0);
+  }
+  puts("32. W36B-1 rpm level 1: v11/v12 x 40B/80B(88B) x both edge tables found, 0 writes: ok");
+
+  // R3. info item size detection, built contiguously per size (v11 and v12):
+  //     40 B pair = byte-aligned, 88 B pair = word-aligned (mainline), 80 B =
+  //     word-aligned variant with stride 40, anything else refused.
+  for (unsigned layout = 11; layout <= 12; layout += 1) {
+    static const struct { uint32_t bytes; bool word; unsigned want; uint32_t stride; } cases[] = {
+        {40, false, OK, 20},          {88, true, OK, 44},         {80, true, OK, 40},
+        {64, true, E_INFO_SIZE, 0},   {96, true, E_INFO_SIZE, 0}, {0x1000, false, E_INFO_SIZE, 0},
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+      FakeSmem s;
+      const Geom g = {layout, 0, cases[i].word, 0x400, 5, cases[i].bytes};
+      buildSmem(s, g, ST_CLOSED);
+      RoView ro{s};
+      const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+      assert(v.err == cases[i].want);
+      if (cases[i].want == OK) {
+        assert(v.wordAligned == cases[i].word && v.stride == cases[i].stride);
+        assert(v.infoSize == cases[i].bytes && v.rxInfoOff == v.txInfoOff + cases[i].stride);
+      }
+    }
+  }
+  puts("33. W36B-1 rpm info size: 40B byte, 88B/80B word accepted, other sizes refused: ok");
+
+  // R4. payload is exactly 52 bytes, byte for byte. 2850000 uV == 0x002B7CD0
+  //     (LE d0 7c 2b 00); the brief's 0x002B8A50 is 2853456 uV, a different value.
+  {
+    uint8_t b[REQ_PAYLOAD_BYTES];
+    assert(TARGET_UV == 0x002B7CD0u && TARGET_UV == 2850000u && TARGET_UV != 0x002B8A50u);
+    assert(buildLdoaRequest(b, sizeof(b), MSG_ID, LDO_ID, true, TARGET_UV) == 52);
+    static const uint8_t want[52] = {
+        0x72, 0x65, 0x71, 0x00,  // "req\0"
+        0x2c, 0x00, 0x00, 0x00,  // length 44 = request(20) + payload(24)
+        0x6d, 0x73, 0x67, 0x23,  // "msg#"
+        0x00, 0x00, 0x00, 0x00,  // flags: active set
+        0x6c, 0x64, 0x6f, 0x61,  // "ldoa"
+        0x10, 0x00, 0x00, 0x00,  // id 16
+        0x18, 0x00, 0x00, 0x00,  // data_len 24
+        0x73, 0x77, 0x65, 0x6e,  // "swen"
+        0x04, 0x00, 0x00, 0x00,  // len 4
+        0x01, 0x00, 0x00, 0x00,  // enable
+        0x75, 0x76, 0x00, 0x00,  // "uv\0\0" (lowercase)
+        0x04, 0x00, 0x00, 0x00,  // len 4
+        0xd0, 0x7c, 0x2b, 0x00,  // 2850000 uV LE
+    };
+    assert(memcmp(b, want, 52) == 0);
+    assert(REQ_FIFO_BYTES == 72 && SMD_HDR_BYTES + REQ_PAYLOAD_BYTES == 72);
+    uint8_t small[51];
+    assert(buildLdoaRequest(small, sizeof(small), 1, 1, true, 1) == 0);  // short buffer
+    assert(buildLdoaRequest(nullptr, 52, 1, 1, true, 1) == 0);
+  }
+  puts("34. W36B-1 rpm request: 52 B payload byte-for-byte, uv=d0 7c 2b 00 (2850000), 72 B on the FIFO: ok");
+
+  // R5. parseAck: OK ack, err ack, malformed.
+  {
+    uint8_t ok[20], er[20];
+    memset(ok, 0, sizeof(ok));
+    memset(er, 0, sizeof(er));
+    st32(ok, RPM_SERVICE_REQ); st32(ok + 4, 12); st32(ok + 8, MSG_ID); st32(ok + 12, 4); st32(ok + 16, 0x1234);
+    st32(er, RPM_SERVICE_REQ); st32(er + 4, 12); st32(er + 8, MSG_ERR); st32(er + 12, 4); st32(er + 16, 0);
+    Ack a = parseAck(ok, sizeof(ok));
+    assert(a.ok && !a.err && !a.malformed && a.msgId == 0x1234);
+    a = parseAck(er, sizeof(er));
+    assert(!a.ok && a.err);
+    a = parseAck(ok, 8);  // truncated
+    assert(a.malformed && !a.ok);
+    st32(ok + 4, 0x7fffffffu);  // length beyond buffer
+    a = parseAck(ok, sizeof(ok));
+    assert(a.malformed && !a.ok);
+    st32(ok + 4, 12); st32(ok + 12, 0x7fffffffu);  // record length beyond end
+    a = parseAck(ok, sizeof(ok));
+    assert(a.malformed);
+    a = parseAck(nullptr, 64);
+    assert(a.malformed);
+  }
+  puts("35. W36B-1 rpm parseAck: msg# ok, err\\0 detected, truncated/oversized records malformed: ok");
+
+  // R6. full handshake + send + ack for every geometry; dsb st precedes every bell.
+  for (unsigned i = 0; i < sizeof(geoms) / sizeof(geoms[0]); ++i) {
+    FakeSmem s;
+    FakeApcs a;
+    a.smem = &s;
+    buildSmem(s, geoms[i], ST_CLOSED);
+    s.remoteAcks = true;
+    RoView ro{s};
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    assert(v.err == OK);
+    Session<FakeSmem, FakeApcs> ses(s, a, v);
+    assert(ses.feasible() == OK);
+    const Handshake h = ses.open();
+    assert(h.err == OK && !h.alreadyOpen && h.txFinal == ST_OPENED && h.rxFinal == ST_OPENED);
+    assert(s.txStates.size() >= 3);  // CLOSED -> OPENING -> OPENED
+    assert(s.txStates[0] == ST_CLOSED && s.txStates[1] == ST_OPENING && s.txStates.back() == ST_OPENED);
+    Ack ack;
+    assert(ses.requestLdo(MSG_ID, LDO_ID, true, TARGET_UV, &ack) == OK);
+    assert(ack.ok && !ack.err && ack.msgId == MSG_ID);
+    assert(s.lastMsgId == MSG_ID);
+    // the 72 B packet sits at ring offset 0: len=52 header, then the payload
+    assert(s.get(s.txFifo) == 52u);
+    assert(s.get(s.txFifo + SMD_HDR_BYTES + 16) == TYPE_LDOA);
+    assert(s.get(s.txFifo + SMD_HDR_BYTES + 48) == TARGET_UV);
+    assert(a.bells >= 5 && a.barriers >= a.bells);
+    assert(a.barriersAtLastBell > 0);
+    for (unsigned k = 0; k < a.values.size(); ++k) assert(a.values[k] == 1u);
+  }
+  puts("36. W36B-1 rpm handshake: CLOSED->OPENING->OPENED, send, ack OK on all 6 geometries: ok");
+
+  // R7. remote answers err\0 -> E_REMOTE_ERR.
+  {
+    FakeSmem s;
+    FakeApcs a;
+    a.smem = &s;
+    buildSmem(s, geoms[2], ST_CLOSED);
+    s.remoteAcks = true;
+    s.remoteErr = true;
+    RoView ro{s};
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    Session<FakeSmem, FakeApcs> ses(s, a, v);
+    assert(ses.open().err == OK);
+    Ack ack;
+    assert(ses.requestLdo(MSG_ID, LDO_ID, true, TARGET_UV, &ack) == E_REMOTE_ERR);
+    assert(ack.err && !ack.ok);
+  }
+  puts("37. W36B-1 rpm ack: err\\0 reply surfaces E_REMOTE_ERR: ok");
+
+  // R8. remote never opens: bounded timeout, never hangs; remote never acks: bounded.
+  {
+    FakeSmem s;
+    FakeApcs a;
+    a.smem = &s;
+    buildSmem(s, geoms[0], ST_CLOSED);
+    s.remoteOpens = false;
+    RoView ro{s};
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    Session<FakeSmem, FakeApcs> ses(s, a, v);
+    const Handshake h = ses.open();
+    assert(h.err == E_TIMEOUT);
+    assert(a.delays <= kHandshakePolls + 4);
+    FakeSmem s2;
+    FakeApcs a2;
+    a2.smem = &s2;
+    buildSmem(s2, geoms[0], ST_CLOSED);
+    s2.remoteAcks = false;  // opens but never answers
+    RoView ro2{s2};
+    const ChannelView v2 = findChannel(ro2, channelName(), RPM_EDGE, RPM_EDGE);
+    Session<FakeSmem, FakeApcs> ses2(s2, a2, v2);
+    assert(ses2.open().err == OK);
+    Ack ack;
+    assert(ses2.requestLdo(MSG_ID, LDO_ID, true, TARGET_UV, &ack) == E_TIMEOUT);
+    assert(a2.delays <= kAckPolls + 4);
+  }
+  puts("38. W36B-1 rpm timeouts: no remote open / no ack both bounded (no hang): ok");
+
+  // R9. remote already OPENED: reported, handshake still completes.
+  {
+    FakeSmem s;
+    FakeApcs a;
+    a.smem = &s;
+    buildSmem(s, geoms[3], ST_OPENED);
+    RoView ro{s};
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    Session<FakeSmem, FakeApcs> ses(s, a, v);
+    const Handshake h = ses.open();
+    assert(h.err == OK && h.alreadyOpen && h.rxFinal == ST_OPENED);
+  }
+  puts("39. W36B-1 rpm handshake: remote already OPENED detected and completed: ok");
+
+  // R10. wraparound: head near the end of the ring, 72 B packet wraps; payload
+  //      bytes land across the boundary in order.
+  {
+    FakeSmem s;
+    FakeApcs a;
+    a.smem = &s;
+    buildSmem(s, geoms[0], ST_CLOSED);
+    s.remoteAcks = false;
+    RoView ro{s};
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    Session<FakeSmem, FakeApcs> ses(s, a, v);
+    assert(ses.open().err == OK);
+    const uint32_t ha = v.txInfoOff + v.stride - 4, ta = v.txInfoOff + v.stride - 8;
+    const uint32_t startHead = v.fifoSize - 32;  // 32 B to the end, 72 B packet wraps
+    s.put(ha, startHead);
+    s.put(ta, startHead);  // empty ring
+    uint8_t req[REQ_PAYLOAD_BYTES];
+    buildLdoaRequest(req, sizeof(req), MSG_ID, LDO_ID, true, TARGET_UV);
+    assert(ses.send(req, sizeof(req)) == OK);
+    assert(s.get(ha) == ((startHead + 72) & (v.fifoSize - 1)));
+    // reassemble from the ring and compare to the packet
+    uint8_t got[72];
+    for (uint32_t i = 0; i < 72; ++i) got[i] = s.mem[v.txOff + ((startHead + i) & (v.fifoSize - 1))];
+    assert(ld32(got) == 52u);
+    assert(memcmp(got + SMD_HDR_BYTES, req, 52) == 0);
+    // ring full: head one slot behind tail refuses with E_NO_SPACE, no write to head
+    s.put(ha, 0);
+    s.put(ta, 8);
+    const uint32_t before = s.get(ha);
+    assert(ses.send(req, sizeof(req)) == E_NO_SPACE);
+    assert(s.get(ha) == before);
+  }
+  puts("40. W36B-1 rpm FIFO: wraparound write intact, full ring refused without publishing: ok");
+
+  // R11. out-of-bounds / hostile images never fault and return clean errors.
+  {
+    FakeSmem s;  // all zero: no $TOC, not initialised
+    RoView ro{s};
+    ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    assert(v.err != OK);
+    // v11 item whose offset+size leaves SMEM
+    FakeSmem s2;
+    s2.put(kInitializedOff, 1);
+    v11Item(s2, 13, SMEM_SIZE - 16, 0x1000);
+    RoView ro2{s2};
+    v = findChannel(ro2, channelName(), RPM_EDGE, RPM_EDGE);
+    assert(v.err == E_BOUNDS);
+    // v11 item with a foreign aux_base
+    FakeSmem s3;
+    s3.put(kInitializedOff, 1);
+    v11Item(s3, 13, 0x1000, 0x800);
+    s3.put(kTocOff + 13 * kTocEntryBytes + 12, 0x90000000u);
+    RoView ro3{s3};
+    v = findChannel(ro3, channelName(), RPM_EDGE, RPM_EDGE);
+    assert(v.err == E_BOUNDS);
+    // v12 $TOC with a huge entry count / entry past SMEM / bad canary
+    FakeSmem s4;
+    const uint32_t pt = SMEM_SIZE - kPtableBytes;
+    s4.put(pt, kPtableMagic); s4.put(pt + 4, 1); s4.put(pt + 8, 0xffffffffu);
+    RoView ro4{s4};
+    v = findChannel(ro4, channelName(), RPM_EDGE, RPM_EDGE);
+    assert(v.err == E_BOUNDS);
+    FakeSmem s5;
+    s5.put(pt, kPtableMagic); s5.put(pt + 4, 1); s5.put(pt + 8, 1);
+    s5.put(pt + kPtableHdrBytes, SMEM_SIZE - 8);
+    s5.put(pt + kPtableHdrBytes + 4, 0x10000);
+    s5.put(pt + kPtableHdrBytes + 12, 0xfffeu | (0xfffeu << 16));
+    RoView ro5{s5};
+    v = findChannel(ro5, channelName(), RPM_EDGE, RPM_EDGE);
+    assert(v.err == E_BOUNDS);
+    FakeSmem s6;
+    s6.put(pt, kPtableMagic); s6.put(pt + 4, 2);  // unsupported ptable version
+    RoView ro6{s6};
+    v = findChannel(ro6, channelName(), RPM_EDGE, RPM_EDGE);
+    assert(v.err == E_VERSION);
+    // corrupt canary in a real v12 image
+    FakeSmem s7;
+    buildSmem(s7, geoms[2], ST_CLOSED);
+    s7.put(0x20000 + 32, 0xdead);  // first entry header word
+    RoView ro7{s7};
+    v = findChannel(ro7, channelName(), RPM_EDGE, RPM_EDGE);
+    assert(v.err == E_LAYOUT);
+    // unaligned / past-end reads are refused by the bounds helper, not performed
+    uint32_t tmp = 0;
+    assert(!rd32(ro, 2, &tmp) && !rd32(ro, SMEM_SIZE - 2, &tmp) && !rd32(ro, SMEM_SIZE, &tmp));
+    assert(rd32(ro, SMEM_SIZE - 4, &tmp));
+    assert(!inSmem(0xffffffffu, 4) && !inSmem(4, 0xffffffffu) && inSmem(0, SMEM_SIZE));
+  }
+  puts("41. W36B-1 rpm bounds: hostile SMEM images give clean errors, no fault: ok");
+
+  // R12. fifo too small / not a power of two: Session refuses to send.
+  {
+    Geom tiny = {12, 0, false, 0x40, 5, 0};  // 64 B half < 72 B packet + slack
+    FakeSmem s;
+    FakeApcs a;
+    a.smem = &s;
+    buildSmem(s, tiny, ST_CLOSED);
+    RoView ro{s};
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    assert(v.err == OK);
+    Session<FakeSmem, FakeApcs> ses(s, a, v);
+    assert(ses.feasible() == E_FIFO_SMALL);
+    assert(ses.open().err == E_FIFO_SMALL);
+    assert(s.writes == 0 && a.bells == 0);  // refused before any store or doorbell
+    Geom odd = {12, 0, false, 0x300, 5, 0};  // not a power of two
+    FakeSmem s2;
+    FakeApcs a2;
+    buildSmem(s2, odd, ST_CLOSED);
+    RoView ro2{s2};
+    const ChannelView v2 = findChannel(ro2, channelName(), RPM_EDGE, RPM_EDGE);
+    Session<FakeSmem, FakeApcs> ses2(s2, a2, v2);
+    assert(ses2.feasible() == E_FIFO_SMALL);
+  }
+  puts("42. W36B-1 rpm feasibility: small/non-pow2 fifo refused before any write or bell: ok");
+}
+
 int main() {
+  rpmChecks();
   uint8_t rbuf[64], wbuf[8];
 
   // ---- 1. plain read: START|addr+RD, REC|len; IN fifo delivers words ----

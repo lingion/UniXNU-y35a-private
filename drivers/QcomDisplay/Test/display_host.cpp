@@ -733,6 +733,115 @@ int main() {
     puts("22. swapEndFrame BlitStat gate (<8, 9, 14, 19, 30th) + reset: ok");
   }
 
+  // ---- W36B-2: full-frame scan, FB pattern, hold ----
+  // 23. test_countNonZero_finds_pixel_outside_grid: (1,1) is off the 32x32 grid
+  {
+    const uint32_t w = 720, h = 1280, stride = w * 4;
+    std::vector<uint8_t> big(uint64_t(stride) * h, 0);
+    Src bs = {big.data(), big.size(), w, h, stride};
+    uint32_t fx = 99, fy = 99;
+    assert(countNonZero(bs, &fx, &fy) == 0 && fx == 0 && fy == 0);
+    big[uint64_t(1) * stride + 1 * 4 + 2] = 0x7f;  // R of pixel (1,1)
+    const BlitStat st = sampleBlitStat(bs);
+    assert(st.nz == 0 && st.sum == 0);  // the grid is blind to it
+    assert(countNonZero(bs, &fx, &fy) == 1 && fx == 1 && fy == 1);
+    // alpha alone is not "non-zero"; a second pixel raises the count, first stays
+    big[uint64_t(0) * stride + 5 * 4 + 3] = 0xff;
+    big[uint64_t(1279) * stride + 719 * 4 + 0] = 0x01;
+    assert(countNonZero(bs, &fx, &fy) == 2 && fx == 1 && fy == 1);
+    assert(countNonZero(bs, nullptr, nullptr) == 2);  // null out-params ok
+    // stride padding is never read: poison it, count must not change
+    std::vector<uint8_t> pad(uint64_t(w * 4 + 16) * 2, 0);
+    pad[w * 4 + 3] = 0xff;  // padding byte of row 0
+    Src ps = {pad.data(), pad.size(), w, 2, w * 4 + 16};
+    assert(countNonZero(ps, &fx, &fy) == 0);
+    Src bad = {big.data(), big.size() - 1, w, h, stride};  // insane -> 0
+    assert(countNonZero(bad, &fx, &fy) == 0 && fx == 0 && fy == 0);
+    puts("23. countNonZero finds (1,1) that the 32x32 grid misses: ok");
+  }
+  // 24. test_fb_pattern_checksum_and_stride_marker (RGB and BGR)
+  {
+    const Order orders[2] = {Order::RGB, Order::BGR};
+    uint32_t sums[2] = {0, 0};
+    for (int k = 0; k < 2; ++k) {
+      std::vector<uint8_t> buf(kSize, 0xCC);  // exact size: ASan guards the end
+      Fb f = {buf.data(), kSize, kWidth, kHeight, kStride, orders[k]};
+      fillFbPattern(f);
+      sums[k] = fbPatternChecksum(orders[k]);
+      assert(fnv1aBytes(buf.data(), kSize) == sums[k]);
+      assert(fbStrideOk(buf.data(), kSize, orders[k]));
+      // stride boundary: last px of row 0 / first px of row 1, from raw bytes
+      const uint8_t wr = orders[k] == Order::RGB ? 0 : 2;  // index of logical R
+      const uint8_t *last0 = &buf[(kWidth - 1) * 3];
+      const uint8_t *first1 = &buf[kStride];
+      assert(last0[0] == 0xFF && last0[1] == 0xFF && last0[2] == 0xFF);  // border
+      assert(first1[0] == 0xFF && first1[1] == 0xFF && first1[2] == 0xFF);
+      for (uint32_t i = kWidth * 3; i < kStride; ++i) assert(buf[i] == 0);
+      // bars: y=80 R, 240 G, 400 B, 560 W, 720 K, 880 C, 1040 M, 1200 Y at x=100
+      const uint8_t want[8][3] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 255},
+                                  {0, 0, 0},   {0, 255, 255}, {255, 0, 255}, {255, 255, 0}};
+      for (uint32_t b = 0; b < 8; ++b) {
+        const uint8_t *p = &buf[uint64_t(b * 160 + 80) * kStride + 100 * 3];
+        const uint8_t r = p[wr], g = p[1], bl = p[2 - wr];
+        assert(r == want[b][0] && g == want[b][1] && bl == want[b][2]);
+      }
+      // row-index signature at x=1: (y&0xFF, (y>>8)&0xFF, 0xA5) as logical r,g,b
+      const uint32_t ys[4] = {1, 255, 256, 1278};
+      for (uint32_t y : ys) {
+        const uint8_t *p = &buf[uint64_t(y) * kStride + 1 * 3];
+        assert(p[wr] == (y & 0xFF) && p[1] == ((y >> 8) & 0xFF) && p[2 - wr] == 0xA5);
+      }
+      // 1px border on all four edges
+      for (uint32_t x : {0u, 5u, kWidth - 1}) {
+        const uint8_t *t = &buf[x * 3];
+        const uint8_t *bt = &buf[uint64_t(kHeight - 1) * kStride + x * 3];
+        assert(t[0] == 0xFF && t[1] == 0xFF && t[2] == 0xFF);
+        assert(bt[0] == 0xFF && bt[1] == 0xFF && bt[2] == 0xFF);
+      }
+      // read-back through readBGRA agrees on logical colour in both orders
+      uint8_t bgra[4];
+      assert(readBGRA(f, Rect{100, 80, 1, 1}, bgra, 4) == Ok);
+      assert(bgra[2] == 0xFF && bgra[1] == 0x00 && bgra[0] == 0x00);  // red bar
+      // a corrupted byte must change the read-back checksum
+      buf[uint64_t(300) * kStride + 400] ^= 0x01;
+      assert(fnv1aBytes(buf.data(), kSize) != sums[k]);
+    }
+    assert(sums[0] != sums[1]);  // RGB and BGR layouts differ byte-wise
+    // fail-closed: wrong geometry writes nothing; short stride buffer rejected
+    std::vector<uint8_t> small(64, 0x11);
+    Fb bad = {small.data(), small.size(), kWidth, kHeight, kStride, Order::RGB};
+    fillFbPattern(bad);
+    for (size_t i = 0; i < small.size(); ++i) assert(small[i] == 0x11);
+    assert(!fbStrideOk(small.data(), small.size(), Order::RGB));
+    assert(!fbStrideOk(nullptr, 0, Order::RGB));
+    puts("24. fb pattern checksum (RGB/BGR) + stride boundary marker: ok");
+  }
+  // 25. hold (y35a_fb_pattern=2): first N SwapEnds complete Ok but write nothing
+  {
+    Session q;
+    q.resolver.fn = resolver; q.resolver.ctx = &gSurf;
+    q.holdBlits = 3;
+    std::vector<uint8_t> hb(kSize, 0x5a);
+    Fb hf = {hb.data(), kSize, kWidth, kHeight, kStride, Order::RGB};
+    fillFbPattern(hf);
+    const uint32_t before = fbPatternChecksum(Order::RGB);
+    for (uint32_t k = 0; k < 5; ++k) {
+      const uint64_t i = begin(q, hf);
+      std::vector<uint8_t> t = frame(uint32_t(i));
+      addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+      assert(end(q, hf, t) == Ok);
+      if (k < 3) assert(fnv1aBytes(hb.data(), kSize) == before);  // held
+      else       assert(fnv1aBytes(hb.data(), kSize) != before);  // blitted
+    }
+    assert(q.heldBlits == 3 && q.swaps == 5);
+    // fullNz telemetry rides the same sparse gate as BlitStat: swap 5 (swaps==4
+    // before completion) is a logged frame; the surface has no zero pixel in its
+    // r channel (tag), so every pixel is non-zero and first hit is (0,0).
+    assert(q.lastBlitValid && q.lastFullNz == W * H);
+    assert(q.lastFirstX == 0 && q.lastFirstY == 0);
+    puts("25. hold: first N SwapEnds skip the blit, then compose: ok");
+  }
+
   puts("display_host: all passed");
   return 0;
 }

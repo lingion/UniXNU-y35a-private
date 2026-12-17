@@ -257,6 +257,31 @@ inline BlitStat sampleBlitStat(const Src &s) {
   return st;
 }
 
+// W36B-2: full-frame non-zero scan. The 32x32 BlitStat grid misses ~97% of
+// pixels (e.g. (1,1)); this walks all h rows x w pixels of the BGRA source
+// (alpha ignored: a pixel is non-zero when any of B, G, R is non-zero, the
+// same 0xRRGGBB rule as sampleBlitStat). Row bases come from s.stride and are
+// proven in bounds by srcSane (stride >= w*4, stride*h <= bytes). Reports the
+// first non-zero pixel in row-major order; firstX/firstY are 0 when none.
+inline uint32_t countNonZero(const Src &s, uint32_t *firstX, uint32_t *firstY) {
+  uint32_t fx = 0, fy = 0, total = 0;
+  bool found = false;
+  if (srcSane(s)) {
+    for (uint32_t y = 0; y < s.h; ++y) {
+      const uint8_t *row = s.px + uint64_t(y) * s.stride;
+      for (uint32_t x = 0; x < s.w; ++x) {
+        const uint8_t *p = row + uint64_t(x) * 4;
+        if ((p[0] | p[1] | p[2]) == 0) continue;
+        if (!found) { found = true; fx = x; fy = y; }
+        ++total;
+      }
+    }
+  }
+  if (firstX) *firstX = fx;
+  if (firstY) *firstY = fy;
+  return total;
+}
+
 inline void storePx(const Fb &f, uint8_t *dp, const uint8_t *sp) {
   const uint8_t b = sp[0], g = sp[1], r = sp[2];
   if (f.order == Order::RGB) {
@@ -264,6 +289,111 @@ inline void storePx(const Fb &f, uint8_t *dp, const uint8_t *sp) {
   } else {
     dp[0] = b; dp[1] = g; dp[2] = r;
   }
+}
+
+// ---- W36B-2: framebuffer scan-out self-test pattern ----------------------
+// 8 horizontal bars of 160 rows (R,G,B,W,K,C,M,Y; 8*160 == kHeight), a 1 px
+// border marker on x=0, x=kWidth-1, y=0, y=kHeight-1, and a row-index
+// signature at x=1: (y&0xFF, (y>>8)&0xFF, 0xA5) in LOGICAL (r,g,b) channel
+// order. Bytes are laid out through the same Order switch as storePx, so an
+// RGB and a BGR framebuffer both show identical colours on glass.
+constexpr uint32_t kFbBarRows = 160;
+constexpr uint32_t kFbBars = 8;
+static_assert(kFbBarRows * kFbBars == kHeight, "8 bars cover the panel");
+
+struct Px3 {
+  uint8_t c[3];  // memory order of the 24bpp store
+};
+
+inline Px3 fbPatternPixel(uint32_t x, uint32_t y, Order order) {
+  static const uint8_t kBars[kFbBars][3] = {
+      {0xFF, 0x00, 0x00},  // R
+      {0x00, 0xFF, 0x00},  // G
+      {0x00, 0x00, 0xFF},  // B
+      {0xFF, 0xFF, 0xFF},  // W
+      {0x00, 0x00, 0x00},  // K
+      {0x00, 0xFF, 0xFF},  // C
+      {0xFF, 0x00, 0xFF},  // M
+      {0xFF, 0xFF, 0x00},  // Y
+  };
+  uint8_t r, g, b;
+  if (x == 0 || x == kWidth - 1 || y == 0 || y == kHeight - 1) {
+    r = 0xFF; g = 0xFF; b = 0xFF;  // 1 px white border marker
+  } else if (x == 1) {
+    r = uint8_t(y & 0xFF); g = uint8_t((y >> 8) & 0xFF); b = 0xA5;
+  } else {
+    const uint32_t bar = (y / kFbBarRows) % kFbBars;
+    r = kBars[bar][0]; g = kBars[bar][1]; b = kBars[bar][2];
+  }
+  Px3 p;
+  if (order == Order::RGB) {
+    p.c[0] = r; p.c[1] = g; p.c[2] = b;
+  } else {
+    p.c[0] = b; p.c[1] = g; p.c[2] = r;
+  }
+  return p;
+}
+
+// Fills every visible pixel; the (stride - w*3) row padding is zeroed so the
+// whole kSize range is deterministic (the checksum covers padding too).
+inline void fillFbPattern(Fb &fb) {
+  if (!fbSane(fb) || fb.w != kWidth || fb.h != kHeight || fb.stride != kStride)
+    return;
+  for (uint32_t y = 0; y < fb.h; ++y) {
+    uint8_t *row = fb.px + uint64_t(y) * fb.stride;
+    for (uint32_t x = 0; x < fb.w; ++x) {
+      const Px3 p = fbPatternPixel(x, y, fb.order);
+      row[uint64_t(x) * 3 + 0] = p.c[0];
+      row[uint64_t(x) * 3 + 1] = p.c[1];
+      row[uint64_t(x) * 3 + 2] = p.c[2];
+    }
+    for (uint32_t i = fb.w * 3; i < fb.stride; ++i) row[i] = 0;
+  }
+}
+
+// FNV-1a 32-bit (shared by the analytical and the read-back checksum).
+constexpr uint32_t kFnvBasis = 0x811C9DC5u;
+constexpr uint32_t kFnvPrime = 0x01000193u;
+inline uint32_t fnv1aStep(uint32_t h, uint8_t b) {
+  return (h ^ uint32_t(b)) * kFnvPrime;
+}
+// Read-back side: FNV-1a over `n` bytes of the caller's mapping.
+inline uint32_t fnv1aBytes(const uint8_t *p, uint64_t n) {
+  uint32_t h = kFnvBasis;
+  for (uint64_t i = 0; i < n; ++i) h = fnv1aStep(h, p[i]);
+  return h;
+}
+
+// Analytical checksum of the pattern over all kSize (0x2A3000) bytes, computed
+// without touching any buffer: this is the "what was written" (wr_sum) side.
+inline uint32_t fbPatternChecksum(Order order) {
+  uint32_t h = kFnvBasis;
+  for (uint32_t y = 0; y < kHeight; ++y) {
+    for (uint32_t x = 0; x < kWidth; ++x) {
+      const Px3 p = fbPatternPixel(x, y, order);
+      h = fnv1aStep(h, p.c[0]);
+      h = fnv1aStep(h, p.c[1]);
+      h = fnv1aStep(h, p.c[2]);
+    }
+    for (uint32_t i = kWidth * 3; i < kStride; ++i) h = fnv1aStep(h, 0);
+  }
+  return h;
+}
+
+// Stride-boundary check on a pattern-filled buffer: the last pixel of row 0
+// sits at byte (w-1)*3, the first pixel of row 1 at byte `stride`, and the
+// padding in between is zero.
+inline bool fbStrideOk(const uint8_t *px, uint64_t bytes, Order order) {
+  if (!px || bytes < uint64_t(kStride) * 2) return false;
+  const Px3 last0 = fbPatternPixel(kWidth - 1, 0, order);
+  const Px3 first1 = fbPatternPixel(0, 1, order);
+  const uint8_t *a = px + uint64_t(kWidth - 1) * 3;
+  const uint8_t *b = px + uint64_t(kStride);
+  for (uint32_t i = 0; i < 3; ++i)
+    if (a[i] != last0.c[i] || b[i] != first1.c[i]) return false;
+  for (uint32_t i = kWidth * 3; i < kStride; ++i)
+    if (px[i] != 0) return false;
+  return true;
 }
 
 // BGRA32 rect -> 24bpp at (dx,dy). Fail-closed: nothing is written unless
@@ -467,6 +597,14 @@ struct Session {
   BlitStat lastBlitStat = {0, 0, 0, 0, 0};
   uint32_t lastBlitSid = 0;
   bool lastBlitValid = false;
+  // W36B-2: full-frame scan of the same source (filled with lastBlitStat) and
+  // the y35a_fb_pattern=2 hold: the first `holdBlits` accepted SwapEnds skip
+  // every framebuffer write (the swap still completes Ok) so a self-test
+  // pattern written to the retained FB stays on glass. 0 = never hold.
+  uint32_t lastFullNz = 0;
+  uint32_t lastFirstX = 0, lastFirstY = 0;
+  uint32_t holdBlits = 0;
+  uint32_t heldBlits = 0;  // swaps actually held so far
   // SetColorRemapMode / GetColorRemapMode round-trip value.
   uint32_t colorRemapMode = 0;
   // SPLCSetBrightness / SPLCGetBrightness round-trip value (16G102 scalar).
@@ -540,11 +678,15 @@ struct Session {
     }
     if (rc != Ok) return complete(rc);
     if (fb) {
-      for (uint32_t i = 0; i < kMaxLayers; ++i)
+      // W36B-2 hold (y35a_fb_pattern=2): skip every FB write for the first
+      // `holdBlits` accepted SwapEnds; telemetry below still samples `use[]`.
+      const bool hold = heldBlits < holdBlits;
+      if (hold) ++heldBlits;
+      for (uint32_t i = 0; i < kMaxLayers && !hold; ++i)
         if (use[i])
           blitTransformed(srcs[i], fr.layer[i].src, *fb, fr.layer[i].dst,
                           fr.layer[i].transform);
-      if (!fr.mask && layer.set)  // Phase-2 host path: no wire layers
+      if (!hold && !fr.mask && layer.set)  // Phase-2 host path: no wire layers
         rc = blitBGRA(layer.src, layer.rect, *fb, layer.dx, layer.dy);
     }
     // W35B-2: BlitStat telemetry, sampled from the last composed layer's
@@ -558,6 +700,8 @@ struct Session {
           lastBlitStat = sampleBlitStat(srcs[i]);
           lastBlitSid = fr.layer[i].surface;
           lastBlitValid = true;
+          // W36B-2: whole-surface scan (only on the sparse logged frames).
+          lastFullNz = countNonZero(srcs[i], &lastFirstX, &lastFirstY);
           break;
         }
       }
