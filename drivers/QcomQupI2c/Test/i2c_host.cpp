@@ -147,16 +147,53 @@ struct FakeTlmm {
   uint32_t io[24] = {};
   bool stuck = false;
   std::vector<unsigned> writtenPins;
+  // Touch-IC model (tests 17-19): GPIO12 low (or the IC not yet released) makes
+  // the IC hold SDA low; `slaveBits` is how many more SCL pulses a mid-byte slave
+  // needs before it lets SDA go. `sdaFollowsFunc2` keeps SDA readable as the QUP
+  // would see it. All of it is inert unless a test enables it.
+  bool icModel = false;
+  unsigned slaveBits = 0;
+  uint64_t delaysUs = 0;
+  std::vector<uint32_t> resetLevels;     // every level written to GPIO12's IO word
+  std::vector<uint64_t> resetLevelAtUs;  // cumulative delay when it was written
+  unsigned sclPulses = 0;
+  bool sclWasLow = false;
+  void delayUs(uint32_t us) { delaysUs += us; }
+  bool resetOutput() const { return (ctl[12] & qup::tlmm::CFG_OE) != 0; }
+  // Pad level of GPIO12 as the IC sees it: an output drives its latch; an input
+  // follows the external pull, which is the bias field (pull-up -> high, anything
+  // else -> low, matching the v13 pull-down input that read 0).
+  bool resetHigh() const {
+    if (resetOutput()) return (io[12] & 2U) != 0;
+    return (ctl[12] & qup::tlmm::CFG_PULL_MASK) == qup::tlmm::PULL_UP;
+  }
+  void updateSda() {
+    if (!icModel) return;
+    const bool released = resetHigh();
+    bool sdaHigh = released && slaveBits == 0;
+    io[18] = (io[18] & ~1U) | (sdaHigh ? 1U : 0U);
+  }
   uint32_t read32(unsigned off) {
     unsigned pin = off / qup::tlmm::PIN_STRIDE, r = off % qup::tlmm::PIN_STRIDE;
     assert(pin < 24 && (r == 0 || r == 4));
+    if (r == 4 && pin == 18) updateSda();
     return r == 0 ? ctl[pin] : io[pin];
   }
   void write32(unsigned off, uint32_t v) {
     unsigned pin = off / qup::tlmm::PIN_STRIDE, r = off % qup::tlmm::PIN_STRIDE;
-    assert(pin < 24 && r == 0);  // only CTL is ever written
+    assert(pin < 24 && (r == 0 || r == 4));
     writtenPins.push_back(pin);
+    if (r == 4) {  // IO word: only the output latch bit1 is writable
+      if (pin == 12) { resetLevels.push_back(v & 2U); resetLevelAtUs.push_back(delaysUs); }
+      io[pin] = (io[pin] & 1U) | (v & 2U);
+      return;
+    }
     if (!stuck) ctl[pin] = v;
+    if (pin == 19) {  // SCL: count low->high transitions as bus clocks
+      const bool outLow = (v & qup::tlmm::CFG_OE) && !(io[19] & 2U);
+      if (outLow) sclWasLow = true;
+      else if (sclWasLow) { sclWasLow = false; ++sclPulses; if (slaveBits) --slaveBits; }
+    }
   }
 };
 
@@ -391,6 +428,104 @@ int main() {
     bus.clearDiag();
     assert(!bus.firstFailure().valid);
     puts("16. diag: first failure kept, clearDiag re-arms, NACK != floating pad: ok");
+  }
+
+  // ---- 17. touch reset release: LOW >= 5 ms, then HIGH, settle, DTB active bias ----
+  {
+    FakeTlmm t; t.icModel = true;
+    t.ctl[12] = 0x001; t.io[12] = 0;  // v13 telemetry: pull-down input, line reads 0
+    t.ctl[13] = 0x001; t.io[13] = 0;
+    qup::tlmm::TouchBringReport r;
+    qupReleaseTouchReset(t, r);
+    assert(r.reset_driven);
+    assert(r.reset_before.cfg == 0x001 && r.reset_before.io == 0);
+    // Output latch went LOW first, then HIGH, in that order, exactly once each.
+    assert(t.resetLevels.size() == 2 && t.resetLevels[0] == 0 && t.resetLevels[1] == 2U);
+    // LOW held >= 5 ms before the rising edge, and >= 30 ms settle after it.
+    const uint64_t lowUs = t.resetLevelAtUs[1] - t.resetLevelAtUs[0];
+    assert(lowUs >= qup::tlmm::kResetLowUs && lowUs >= 5000);
+    assert(t.delaysUs - t.resetLevelAtUs[1] >= qup::tlmm::kResetHighSettleUs);
+    assert(t.delaysUs - t.resetLevelAtUs[1] >= 30000);
+    // Ends as a pulled-up 16 mA input (DTB ts_reset_active), not left driving.
+    assert(t.ctl[12] == qup::tlmm::resetInCfg() && !(t.ctl[12] & qup::tlmm::CFG_OE));
+    assert((t.ctl[12] & qup::tlmm::CFG_PULL_MASK) == qup::tlmm::PULL_UP);
+    assert(t.ctl[13] == qup::tlmm::irqInCfg());  // GPIO13 pull-up input (ts_int_active)
+    // Only pins 12/13 were touched; the QUP pads were not.
+    for (unsigned p : t.writtenPins) assert(p == 12 || p == 13);
+    puts("17. touch reset release: LOW>=5ms, HIGH, settle>=30ms, pull-up input: ok");
+  }
+
+  // ---- 18. 9-clock recovery frees a slave stuck mid-byte, pads end on func 2 ----
+  {
+    FakeTlmm t; t.icModel = true;
+    t.ctl[12] = qup::tlmm::resetInCfg();  // IC out of reset (DTB active pull-up)
+    t.ctl[18] = 0x1c3; t.ctl[19] = 0x1c3;
+    t.slaveBits = 6;  // slave needs 6 more SCL pulses to finish its byte
+    qup::tlmm::TouchBringReport r;
+    assert(qupRecoverBus(t, r));
+    assert(r.sda_low_after_release && r.recovered);
+    assert(r.clocks_sent == 6 && t.sclPulses == 6);
+    assert(!qup::tlmm::padLevel(r.sda_after_release.io) && qup::tlmm::padLevel(r.sda_after_recover.io));
+    assert(t.ctl[18] == qup::tlmm::kI2cPinCfg && t.ctl[19] == qup::tlmm::kI2cPinCfg);
+    // A free bus needs zero clocks and still restores func 2.
+    FakeTlmm u; u.icModel = true; u.ctl[12] = qup::tlmm::resetInCfg();
+    u.ctl[18] = 0x1c3; u.ctl[19] = 0x1c3;
+    qup::tlmm::TouchBringReport r2;
+    assert(qupRecoverBus(u, r2) && r2.clocks_sent == 0 && !r2.sda_low_after_release);
+    assert(u.ctl[18] == 0x008 && u.ctl[19] == 0x008);
+    puts("18. 9-clock recovery: stuck slave freed, free bus sends 0 clocks, func 2 restored: ok");
+  }
+
+  // ---- 19. a slave that never lets go: exactly 9 clocks, reported not recovered ----
+  {
+    FakeTlmm t; t.icModel = true; t.slaveBits = 1000;
+    t.ctl[12] = qup::tlmm::resetInCfg();
+    qup::tlmm::TouchBringReport r;
+    assert(!qupRecoverBus(t, r));
+    assert(r.clocks_sent == qup::tlmm::kRecoverClocks && qup::tlmm::kRecoverClocks == 9);
+    assert(!r.recovered && t.sclPulses == 9);
+    assert(t.ctl[18] == 0x008 && t.ctl[19] == 0x008);  // still hands the pads to the QUP
+    puts("19. unrecoverable SDA: bounded at 9 clocks, recovered=false, pads restored: ok");
+  }
+
+  // ---- 20. full bring-up order: reset held low => SDA low; release frees it ----
+  {
+    FakeTlmm t; t.icModel = true;
+    t.ctl[12] = 0x001; t.io[12] = 0;  // IC held in reset by the pull-down bias
+    t.ctl[18] = 0x1c3; t.ctl[19] = 0x1c3;
+    t.io[18] = 0;                     // SDA low while the IC is in reset
+    assert(!qup::tlmm::padLevel(t.read32(qup::tlmm::ioOffset(18))));
+    qup::tlmm::TouchBringReport r;
+    qupReleaseTouchReset(t, r);
+    assert(qupRecoverBus(t, r));
+    assert(!r.sda_low_after_release && r.clocks_sent == 0);  // release alone freed SDA
+    qup::tlmm::PinmuxReport pm;
+    assert(qupConfigI2c5Pins(t, pm) && pm.applied);
+    assert(t.ctl[18] == 0x008 && t.ctl[19] == 0x008);
+    puts("20. bring-up order: reset release frees SDA, 0 recovery clocks, then func 2: ok");
+  }
+
+  // ---- 21. diag decodes the live v13 status word and carries clk_ctl ----
+  {
+    qup::Diag d;
+    d.valid = true; d.err = qup::E_TIMEOUT_IN;
+    d.i2c_status = 0x08132100; d.operational = 0x10; d.state = 0x1d;
+    d.mx_read = 6; d.clk_ctl = 0;
+    assert(d.clkState() == 1 && d.dataState() == 0);   // clk=1 data=0 as logged live
+    assert(!d.nack() && !d.arbLost());
+    assert(d.i2c_status & qup::BUS_ACTIVE);            // engine saw the bus busy
+    assert(d.sdaHeldLow());                            // SDA held low, SCL high
+    assert(!d.floatingPadSignature());                 // NOT a floating pad: bus is active
+    // The pre-fix test-15 shape (bus never active) must stay "floating", not "held".
+    FakeSe se; DeadBusPorts p(se); QupI2c<DeadBusPorts> bus(p);
+    bus.setClock(19200000, 400000);
+    uint8_t reg = 0xdd, rb[6];
+    qup::Msg list[2] = {{0x20, false, 1, &reg}, {0x20, true, 6, rb}};
+    assert(!bus.xfer(list, 2));
+    assert(!bus.firstFailure().sdaHeldLow() && bus.firstFailure().floatingPadSignature());
+    // clk_ctl at the failure is the programmed divider (init zeroes it, group() sets it).
+    assert(bus.firstFailure().clk_ctl == ((3U << 8) | 0x15U));
+    puts("21. diag: v13 status 0x08132100 => sda_held_low, not floating; clk_ctl captured: ok");
   }
 
   puts("QupI2c T1 host suite: all checks passed");

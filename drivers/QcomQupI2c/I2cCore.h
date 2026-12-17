@@ -116,12 +116,47 @@ constexpr uint32_t gpioOutCfg() { return cfg(FUNC_GPIO, PULL_NONE, DRV_2MA, true
 // IN_OUT bit0 is the pad level for any pin regardless of mux.
 constexpr bool padLevel(uint32_t in_out) { return in_out & 1U; }
 
+// Touch control-line states from the stock DTB (dtb10.dts:2142-2203):
+//   pmx_ts_int_active   GPIO13 func 0, 16 mA, bias-pull-up   (attn active-low)
+//   pmx_ts_reset_active GPIO12 func 0, 16 mA, bias-pull-up
+//   pmx_ts_release      GPIO13+12 2 mA, bias-pull-down (the released/suspend bias
+//                       lk2nd leaves behind: cfg 0x001, line reads 0 -> IC in reset)
+// The DTB records no reset polarity or pulse width. Active-low is inferred from
+// the pull-up active bias paired with an active-low attention line; the timings
+// below are conservative superset values (S3202-class parts need >= ~1 ms low
+// and >= ~100 ms before the first RMI4 access; we hold 5 ms / 30 ms minimum,
+// then let the caller's PDT probe decide).
+constexpr uint32_t kResetLowUs = 5000, kResetHighSettleUs = 30000;
+constexpr uint32_t kResetPostReleaseUs = 100000;  // first RMI access guard
+// GPIO12 as an output pin (drive 16 mA, pull-up kept as DTB active state).
+constexpr uint32_t resetOutCfg() { return cfg(FUNC_GPIO, PULL_UP, driveCode(16), true); }
+// GPIO12 / GPIO13 as inputs with the DTB active bias.
+constexpr uint32_t resetInCfg() { return cfg(FUNC_GPIO, PULL_UP, driveCode(16), false); }
+constexpr uint32_t irqInCfg() { return cfg(FUNC_GPIO, PULL_UP, driveCode(16), false); }
+// TLMM IN_OUT: output level is bit1, pad level bit0.
+constexpr uint32_t outLevel(bool high) { return high ? 2U : 0U; }
+// GPIO18/19 as plain GPIO for bus recovery: SCL is an output (open-drain is not
+// available on this TLMM, so drive low / release by switching to input), SDA is
+// always an input. No pull so the bus pull-ups decide the released level.
+constexpr uint32_t gpioInCfg() { return cfg(FUNC_GPIO, PULL_NONE, DRV_2MA, false); }
+constexpr unsigned kRecoverClocks = 9;
+
 // Before/after snapshot of the pins the shell touches or observes.
 struct PinSnap { uint32_t cfg = 0, io = 0; };
 struct PinmuxReport {
   PinSnap sda_before, sda_after, scl_before, scl_after;
-  PinSnap reset, irq;  // read-only observation (never written)
+  PinSnap reset, irq;  // observed first; written only by qupReleaseTouchReset
   bool applied = false;
+};
+// Touch reset-release + bus-recovery outcome, for one bounded log line.
+struct TouchBringReport {
+  PinSnap reset_before, reset_after, irq_after;
+  PinSnap sda_before, sda_after_release, sda_after_recover;
+  PinSnap scl_after_release;
+  bool reset_driven = false;
+  bool sda_low_after_release = false;  // SDA still low once the IC was released
+  bool recovered = false;              // 9-clock recovery freed SDA (or not needed)
+  unsigned clocks_sent = 0;
 };
 }  // namespace tlmm
 
@@ -137,11 +172,17 @@ struct Diag {
   unsigned err = 0;
   uint32_t state = 0, operational = 0, error_flags = 0, i2c_status = 0;
   uint32_t mx_input = 0, mx_read = 0;
+  uint32_t clk_ctl = 0;  // SE_I2C_CLK_CTL at the failure (0 = divider never programmed)
   bool valid = false;
   bool nack() const { return i2c_status & NACK; }
   bool arbLost() const { return i2c_status & (1U << 4); }
   unsigned clkState() const { return (i2c_status >> 13) & 7U; }
   unsigned dataState() const { return (i2c_status >> 10) & 7U; }
+  // BUS_ACTIVE with SCL high and SDA low and the OUT FIFO never drained is a
+  // slave (or a reset-held IC) holding SDA: the master waits for bus-free.
+  bool sdaHeldLow() const {
+    return (i2c_status & BUS_ACTIVE) && clkState() != 0 && dataState() == 0;
+  }
   // E_TIMEOUT_IN with no NACK, no error bits and a bus that never went active
   // is the floating-pad signature: the engine never drove SDA/SCL (pinmux or
   // clock), as opposed to a slave that answered and then stalled.
@@ -176,6 +217,76 @@ template <class T> bool qupConfigI2c5Pins(T &tlmm, qup::tlmm::PinmuxReport &r) {
   r.applied = ((r.sda_after.cfg & CFG_FUNC_MASK) == (kI2cPinCfg & CFG_FUNC_MASK)) &&
               ((r.scl_after.cfg & CFG_FUNC_MASK) == (kI2cPinCfg & CFG_FUNC_MASK));
   return r.applied;
+}
+
+// Touch IC reset release (GPIO12 reset, GPIO13 attention). `D` adds
+// delayUs(n) to the TLMM accessor (IOSleep/IODelay in the kernel, a counter in
+// the host model). Sequence: IRQ -> input pull-up (DTB ts_int_active), RESET ->
+// output LOW for kResetLowUs, then output HIGH, settle, then back to a pulled-up
+// input so the pad idles at the DTB active bias. Snapshots before/after go to
+// the report; the caller logs them in one line. Polarity is inferred active-low
+// (see the constants above); a wrong inference is visible in the after-snapshot
+// and the first RMI4 PDT read, never silent.
+template <class T> void qupReleaseTouchReset(T &tlmm, qup::tlmm::TouchBringReport &r) {
+  using namespace qup::tlmm;
+  auto snap = [&](unsigned pin) {
+    PinSnap s; s.cfg = tlmm.read32(cfgOffset(pin)); s.io = tlmm.read32(ioOffset(pin));
+    return s;
+  };
+  r.reset_before = snap(PIN_RESET);
+  tlmm.write32(cfgOffset(PIN_IRQ), irqInCfg());
+  // Level first, direction second: the output latch is set LOW before OE rises
+  // so the pad never glitches high at the moment it becomes an output.
+  tlmm.write32(ioOffset(PIN_RESET), outLevel(false));
+  tlmm.write32(cfgOffset(PIN_RESET), resetOutCfg());
+  tlmm.delayUs(kResetLowUs);
+  tlmm.write32(ioOffset(PIN_RESET), outLevel(true));
+  tlmm.delayUs(kResetHighSettleUs);
+  r.reset_driven = true;
+  // Hand the line back as a pulled-up input (DTB ts_reset_active bias) so a
+  // later session sees the released state the IC is actually in.
+  tlmm.write32(cfgOffset(PIN_RESET), resetInCfg());
+  tlmm.delayUs(kResetPostReleaseUs);
+  r.reset_after = snap(PIN_RESET);
+  r.irq_after = snap(PIN_IRQ);
+}
+
+// I2C bus recovery in GPIO mode. SCL (GPIO19) is toggled as an output (low =
+// drive, high = release to input so the bus pull-up decides), SDA (GPIO18) is
+// read as a plain GPIO input. Up to kRecoverClocks pulses until SDA reads high,
+// then a STOP (SDA low->high while SCL high is generated by letting a slave
+// that was mid-byte finish; the master only needs SDA released). Always ends
+// by restoring both pads to func 2 (pmx_i2c_5). Returns true when SDA reads high.
+template <class T> bool qupRecoverBus(T &tlmm, qup::tlmm::TouchBringReport &r) {
+  using namespace qup::tlmm;
+  auto snap = [&](unsigned pin) {
+    PinSnap s; s.cfg = tlmm.read32(cfgOffset(pin)); s.io = tlmm.read32(ioOffset(pin));
+    return s;
+  };
+  r.sda_before = snap(PIN_SDA);
+  // Both pads to plain GPIO inputs: the pull-ups now decide the idle level.
+  tlmm.write32(cfgOffset(PIN_SDA), gpioInCfg());
+  tlmm.write32(cfgOffset(PIN_SCL), gpioInCfg());
+  tlmm.delayUs(10);
+  r.sda_after_release = snap(PIN_SDA);
+  r.scl_after_release = snap(PIN_SCL);
+  r.sda_low_after_release = !padLevel(r.sda_after_release.io);
+  r.clocks_sent = 0;
+  while (!padLevel(tlmm.read32(ioOffset(PIN_SDA))) && r.clocks_sent < kRecoverClocks) {
+    tlmm.write32(ioOffset(PIN_SCL), outLevel(false));
+    tlmm.write32(cfgOffset(PIN_SCL), gpioOutCfg());  // SCL low
+    tlmm.delayUs(5);
+    tlmm.write32(cfgOffset(PIN_SCL), gpioInCfg());   // SCL released high
+    tlmm.delayUs(5);
+    ++r.clocks_sent;
+  }
+  r.sda_after_recover = snap(PIN_SDA);
+  const bool freed = padLevel(r.sda_after_recover.io);
+  // Hand both pads back to the QUP (DTB pmx_i2c_5 state).
+  tlmm.write32(cfgOffset(PIN_SDA), kI2cPinCfg);
+  tlmm.write32(cfgOffset(PIN_SCL), kI2cPinCfg);
+  r.recovered = freed;
+  return freed;
 }
 
 template <class IO> class QupI2c {
@@ -248,6 +359,7 @@ template <class IO> class QupI2c {
     diagSnap.i2c_status = io.read32(qup::SE_I2C_STATUS);
     diagSnap.mx_input = io.read32(qup::SE_MX_INPUT_CNT);
     diagSnap.mx_read = io.read32(qup::SE_MX_READ_CNT);
+    diagSnap.clk_ctl = io.read32(qup::SE_I2C_CLK_CTL);
   }
   uint32_t hwVersion() const { return io.read32(qup::SE_HW_VERSION); }
   uint32_t stateRaw() const { return io.read32(qup::SE_STATE); }

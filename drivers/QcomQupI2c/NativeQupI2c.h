@@ -55,6 +55,9 @@ class TlmmPorts {
     *reinterpret_cast<volatile uint32_t *>(base + r - firstPin * qup::tlmm::PIN_STRIDE) = v;
     __asm__ volatile("dsb oshst" ::: "memory");
   }
+  // Short waits busy-spin (IODelay, <= 1 ms keeps the spin bounded); longer
+  // waits sleep (IOSleep takes ms) so start() never burns 100 ms of CPU.
+  void delayUs(uint32_t us);  // defined in the .cpp to keep IOLib out here
 };
 
 class NativeQupI2c : public IOService {

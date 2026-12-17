@@ -87,6 +87,13 @@ bool cellU32(OSObject *value, unsigned &out) {
 
 void QupPorts::delay() { IODelay(10); }  // header declares it out of line
 
+// <= 1000 us spins (IODelay is a bounded busy-wait); anything longer sleeps in
+// whole milliseconds (IOSleep rounds up so a 5 ms reset-low is never shortened).
+void TlmmPorts::delayUs(uint32_t us) {
+  if (us <= 1000) IODelay(us);
+  else IOSleep((us + 999) / 1000);
+}
+
 const char *const NativeQupI2c::kRmiAddressKey = "rmi-address";
 const char *const NativeQupI2c::kRmiCompatibleKey = "rmi-compatible";
 const char *const NativeQupI2c::kAttnPolarityKey = "attn-polarity";
@@ -208,10 +215,10 @@ bool NativeQupI2c::start(IOService *provider) {
   }
 
   // TLMM pinmux: GPIO18 (SDA) / GPIO19 (SCL) -> blsp_i2c5 (func 2, 2 mA, no
-  // bias; DTB pmx_i2c_5, upstream pinctrl-msm8916.c). Without this lk2nd's
-  // plain-GPIO pads leave the QUP unable to toggle the bus, which surfaces as
-  // E_TIMEOUT_IN (buserr=5) with no NACK. Only pins 12..19 are mapped (the
-  // reset/irq lines are observed, never driven: no polarity evidence).
+  // bias; DTB pmx_i2c_5 qcom,pin-func=<2>, upstream pinctrl-msm8916.c). Without
+  // this lk2nd's plain-GPIO pads leave the QUP unable to toggle the bus, which
+  // surfaces as E_TIMEOUT_IN (buserr=5) with no NACK. Only pins 12..19 are
+  // mapped: 12/13 are the touch reset/irq (released below), 18/19 the bus.
   {
     const unsigned firstPin = qup::tlmm::PIN_RESET;
     const unsigned pinSpan = qup::tlmm::PIN_SCL - firstPin + 1;
@@ -229,13 +236,26 @@ bool NativeQupI2c::start(IOService *provider) {
     TlmmPorts tlmm;
     tlmm.base = static_cast<uintptr_t>(tm->getVirtualAddress());
     tlmm.firstPin = firstPin;
+    // Touch IC bring-up BEFORE the QUP mux: release GPIO12 from reset (active-low
+    // inferred from the DTB's pull-up active bias; v13 telemetry showed it parked
+    // low with SDA held low), then, if SDA is still low, run the 9-clock bus
+    // recovery in GPIO mode. Both leave GPIO18/19 on func 2 for the QUP.
+    qup::tlmm::TouchBringReport tb;
+    qupReleaseTouchReset(tlmm, tb);
+    IOLog("Y35A-QUP: touch reset-gpio cfg 0x%03x io 0x%x -> cfg 0x%03x io 0x%x irq cfg 0x%03x io 0x%x\n",
+          tb.reset_before.cfg, tb.reset_before.io, tb.reset_after.cfg, tb.reset_after.io,
+          tb.irq_after.cfg, tb.irq_after.io);
+    const bool freed = qupRecoverBus(tlmm, tb);
+    IOLog("Y35A-QUP: bus recovery sda io %x->%x clocks=%u freed=%d scl io %x\n",
+          tb.sda_after_release.io, tb.sda_after_recover.io, tb.clocks_sent, freed ? 1 : 0,
+          tb.scl_after_release.io);
     qup::tlmm::PinmuxReport pm;
     const bool pinsOk = qupConfigI2c5Pins(tlmm, pm);
     tm->release();
     IOLog("Y35A-QUP: TLMM sda cfg 0x%03x->0x%03x scl cfg 0x%03x->0x%03x io %x/%x\n",
           pm.sda_before.cfg, pm.sda_after.cfg, pm.scl_before.cfg, pm.scl_after.cfg,
           pm.sda_after.io, pm.scl_after.io);
-    IOLog("Y35A-QUP: TLMM reset-gpio cfg 0x%03x io 0x%x irq-gpio cfg 0x%03x io 0x%x (observe only)\n",
+    IOLog("Y35A-QUP: TLMM reset-gpio cfg 0x%03x io 0x%x irq-gpio cfg 0x%03x io 0x%x\n",
           pm.reset.cfg, pm.reset.io, pm.irq.cfg, pm.irq.io);
     if (!pinsOk) {
       native_qup_i2c_error = qup::DtFailPinmux;
@@ -322,10 +342,11 @@ void NativeQupI2c::logFirstFailure() {
   if (!d.valid) return;
   failureLogged = true;
   IOLog("Y35A-QUP: first xfer fail err=%u state=0x%x oper=0x%08x errflags=0x%x "
-        "i2c_status=0x%08x nack=%d arb=%d clk=%u data=%u mx_in=%u mx_rd=%u floating=%d\n",
+        "i2c_status=0x%08x nack=%d arb=%d clk=%u data=%u mx_in=%u mx_rd=%u floating=%d "
+        "clk_ctl=0x%08x sda_held_low=%d\n",
         d.err, d.state, d.operational, d.error_flags, d.i2c_status, d.nack() ? 1 : 0,
         d.arbLost() ? 1 : 0, d.clkState(), d.dataState(), d.mx_input, d.mx_read,
-        d.floatingPadSignature() ? 1 : 0);
+        d.floatingPadSignature() ? 1 : 0, d.clk_ctl, d.sdaHeldLow() ? 1 : 0);
 }
 
 bool NativeQupI2c::resetBus() {
