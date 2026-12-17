@@ -126,7 +126,7 @@ constexpr bool padLevel(uint32_t in_out) { return in_out & 1U; }
 // below are conservative superset values (S3202-class parts need >= ~1 ms low
 // and >= ~100 ms before the first RMI4 access; we hold 5 ms / 30 ms minimum,
 // then let the caller's PDT probe decide).
-constexpr uint32_t kResetLowUs = 5000, kResetHighSettleUs = 30000;
+constexpr uint32_t kResetLowUs = 10000, kResetHighSettleUs = 100000;
 constexpr uint32_t kResetPostReleaseUs = 100000;  // first RMI access guard
 // GPIO12 as an output pin (drive 16 mA, pull-up kept as DTB active state).
 constexpr uint32_t resetOutCfg() { return cfg(FUNC_GPIO, PULL_UP, driveCode(16), true); }
@@ -150,7 +150,11 @@ struct PinmuxReport {
 };
 // Touch reset-release + bus-recovery outcome, for one bounded log line.
 struct TouchBringReport {
-  PinSnap reset_before, reset_after, irq_after;
+  PinSnap reset_before, reset_low, reset_high_oe1, reset_after, irq_after;
+  PinSnap irq_before;
+  PinSnap irq_before_recover, irq_after_recover;  // GPIO13 around qupRecoverBus
+  PinSnap reset_before_recover, reset_after_recover;  // GPIO12 around qupRecoverBus
+  PinSnap scl_before_recover;
   PinSnap sda_before, sda_after_release, sda_after_recover;
   PinSnap scl_after_release;
   bool reset_driven = false;
@@ -234,20 +238,22 @@ template <class T> void qupReleaseTouchReset(T &tlmm, qup::tlmm::TouchBringRepor
     return s;
   };
   r.reset_before = snap(PIN_RESET);
+  r.irq_before = snap(PIN_IRQ);
   tlmm.write32(cfgOffset(PIN_IRQ), irqInCfg());
   // Level first, direction second: the output latch is set LOW before OE rises
   // so the pad never glitches high at the moment it becomes an output.
   tlmm.write32(ioOffset(PIN_RESET), outLevel(false));
   tlmm.write32(cfgOffset(PIN_RESET), resetOutCfg());
   tlmm.delayUs(kResetLowUs);
+  r.reset_low = snap(PIN_RESET);  // proves GPIO_OE (cfg bit 9) is really set
+  // Hypothesis A: RETAIN the active output-high drive (oe=1, out=1), as the
+  // Android synaptics_dsx driver does. v14 tri-stated back to input and the
+  // pad read 0 with only the weak internal pull-up; the line stays driven now.
   tlmm.write32(ioOffset(PIN_RESET), outLevel(true));
   tlmm.delayUs(kResetHighSettleUs);
+  r.reset_high_oe1 = snap(PIN_RESET);  // IN (io bit0) vs OUT (bit1) with OE=1
   r.reset_driven = true;
-  // Hand the line back as a pulled-up input (DTB ts_reset_active bias) so a
-  // later session sees the released state the IC is actually in.
-  tlmm.write32(cfgOffset(PIN_RESET), resetInCfg());
-  tlmm.delayUs(kResetPostReleaseUs);
-  r.reset_after = snap(PIN_RESET);
+  r.reset_after = r.reset_high_oe1;  // no hand-back to input: OE stays 1
   r.irq_after = snap(PIN_IRQ);
 }
 
@@ -264,6 +270,9 @@ template <class T> bool qupRecoverBus(T &tlmm, qup::tlmm::TouchBringReport &r) {
     return s;
   };
   r.sda_before = snap(PIN_SDA);
+  r.reset_before_recover = snap(PIN_RESET);
+  r.irq_before_recover = snap(PIN_IRQ);
+  r.scl_before_recover = snap(PIN_SCL);
   // Both pads to plain GPIO inputs: the pull-ups now decide the idle level.
   tlmm.write32(cfgOffset(PIN_SDA), gpioInCfg());
   tlmm.write32(cfgOffset(PIN_SCL), gpioInCfg());
@@ -281,6 +290,8 @@ template <class T> bool qupRecoverBus(T &tlmm, qup::tlmm::TouchBringReport &r) {
     ++r.clocks_sent;
   }
   r.sda_after_recover = snap(PIN_SDA);
+  r.reset_after_recover = snap(PIN_RESET);
+  r.irq_after_recover = snap(PIN_IRQ);
   const bool freed = padLevel(r.sda_after_recover.io);
   // Hand both pads back to the QUP (DTB pmx_i2c_5 state).
   tlmm.write32(cfgOffset(PIN_SDA), kI2cPinCfg);

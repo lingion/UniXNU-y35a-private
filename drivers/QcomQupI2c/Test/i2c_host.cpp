@@ -177,6 +177,9 @@ struct FakeTlmm {
     unsigned pin = off / qup::tlmm::PIN_STRIDE, r = off % qup::tlmm::PIN_STRIDE;
     assert(pin < 24 && (r == 0 || r == 4));
     if (r == 4 && pin == 18) updateSda();
+    // An OE=1 pad reads back its own driven level on IN (bit0), as TLMM does
+    // when nothing external overpowers the 16 mA driver.
+    if (r == 4 && pin == 12 && resetOutput()) return (io[12] & ~1U) | ((io[12] >> 1) & 1U);
     return r == 0 ? ctl[pin] : io[pin];
   }
   void write32(unsigned off, uint32_t v) {
@@ -441,18 +444,38 @@ int main() {
     assert(r.reset_before.cfg == 0x001 && r.reset_before.io == 0);
     // Output latch went LOW first, then HIGH, in that order, exactly once each.
     assert(t.resetLevels.size() == 2 && t.resetLevels[0] == 0 && t.resetLevels[1] == 2U);
-    // LOW held >= 5 ms before the rising edge, and >= 30 ms settle after it.
+    // LOW held >= 10 ms before the rising edge, and >= 100 ms settle after it.
     const uint64_t lowUs = t.resetLevelAtUs[1] - t.resetLevelAtUs[0];
-    assert(lowUs >= qup::tlmm::kResetLowUs && lowUs >= 5000);
+    assert(lowUs >= qup::tlmm::kResetLowUs && lowUs >= 10000);
     assert(t.delaysUs - t.resetLevelAtUs[1] >= qup::tlmm::kResetHighSettleUs);
-    assert(t.delaysUs - t.resetLevelAtUs[1] >= 30000);
-    // Ends as a pulled-up 16 mA input (DTB ts_reset_active), not left driving.
-    assert(t.ctl[12] == qup::tlmm::resetInCfg() && !(t.ctl[12] & qup::tlmm::CFG_OE));
-    assert((t.ctl[12] & qup::tlmm::CFG_PULL_MASK) == qup::tlmm::PULL_UP);
+    assert(t.delaysUs - t.resetLevelAtUs[1] >= 100000);
+    // W31-3: GPIO12 is RETAINED as an active output-high (GPIO_OE=1, OUT=1), as
+    // Android synaptics_dsx does; it is NOT tri-stated back to a pull-up input.
+    assert(t.ctl[12] == qup::tlmm::resetOutCfg() && (t.ctl[12] & qup::tlmm::CFG_OE));
+    assert((t.io[12] & 2U) == 2U);  // output latch HIGH
+    // Snapshots: low = OE set, OUT=0, IN=0; high_oe1 = OE set, OUT=1, IN=1.
+    assert(r.reset_low.cfg == qup::tlmm::resetOutCfg() && (r.reset_low.cfg & qup::tlmm::CFG_OE));
+    assert((r.reset_low.io & 3U) == 0U);
+    assert(r.reset_high_oe1.cfg == qup::tlmm::resetOutCfg() && (r.reset_high_oe1.cfg & qup::tlmm::CFG_OE));
+    assert((r.reset_high_oe1.io & 3U) == 3U);  // OUT=1 and IN=1 read back
+    assert(r.reset_after.cfg == r.reset_high_oe1.cfg && r.reset_after.io == r.reset_high_oe1.io);
     assert(t.ctl[13] == qup::tlmm::irqInCfg());  // GPIO13 pull-up input (ts_int_active)
+    assert(r.irq_before.cfg == 0x001 && r.irq_after.cfg == qup::tlmm::irqInCfg());
     // Only pins 12/13 were touched; the QUP pads were not.
     for (unsigned p : t.writtenPins) assert(p == 12 || p == 13);
-    puts("17. touch reset release: LOW>=5ms, HIGH, settle>=30ms, pull-up input: ok");
+    puts("17. touch reset release: LOW>=10ms, HIGH, settle>=100ms, OE=1 retained: ok");
+  }
+
+  // ---- 17b. v14 regression: GPIO_OE must never be dropped after the release ----
+  {
+    FakeTlmm t; t.icModel = true;
+    t.ctl[12] = 0x001; t.io[12] = 0;
+    qup::tlmm::TouchBringReport r;
+    qupReleaseTouchReset(t, r);
+    // The v14 end state (cfg 0x1c3 = OE clear, io 0x2 with IN=0) must not recur.
+    assert(t.ctl[12] != 0x1c3 && (t.ctl[12] & qup::tlmm::CFG_OE));
+    assert(t.ctl[12] == qup::tlmm::resetOutCfg());
+    puts("17b. v14 regression: reset-gpio keeps GPIO_OE=1 after release: ok");
   }
 
   // ---- 18. 9-clock recovery frees a slave stuck mid-byte, pads end on func 2 ----
@@ -503,6 +526,32 @@ int main() {
     assert(qupConfigI2c5Pins(t, pm) && pm.applied);
     assert(t.ctl[18] == 0x008 && t.ctl[19] == 0x008);
     puts("20. bring-up order: reset release frees SDA, 0 recovery clocks, then func 2: ok");
+  }
+
+  // ---- 20b. W31-3 ordering: recovery runs AFTER GPIO12 is driven HIGH + settled ----
+  {
+    FakeTlmm t; t.icModel = true;
+    t.ctl[12] = 0x001; t.io[12] = 0;
+    t.ctl[13] = 0x001; t.io[13] = 0;
+    t.ctl[18] = 0x1c3; t.ctl[19] = 0x1c3;
+    qup::tlmm::TouchBringReport r;
+    qupReleaseTouchReset(t, r);
+    const size_t releaseWrites = t.writtenPins.size();
+    const uint64_t releaseDelayUs = t.delaysUs;
+    assert(qupRecoverBus(t, r));
+    // No SDA/SCL write happened during release; every one happened afterwards.
+    for (size_t i = 0; i < releaseWrites; ++i) assert(t.writtenPins[i] == 12 || t.writtenPins[i] == 13);
+    assert(t.writtenPins.size() > releaseWrites && releaseDelayUs >= 10000 + 100000);
+    // GPIO12 / GPIO13 are observed (never written) by recovery and read OUT=1/IN=1 / pull-up input.
+    for (size_t i = releaseWrites; i < t.writtenPins.size(); ++i)
+      assert(t.writtenPins[i] == 18 || t.writtenPins[i] == 19);
+    assert(t.ctl[12] == qup::tlmm::resetOutCfg() && (t.io[12] & 2U));  // still driven high after recovery
+    assert((r.reset_before_recover.io & 3U) == 3U && (r.reset_after_recover.io & 3U) == 3U);
+    assert(r.reset_before_recover.cfg == qup::tlmm::resetOutCfg());
+    assert(r.irq_before_recover.cfg == qup::tlmm::irqInCfg() && r.irq_after_recover.cfg == qup::tlmm::irqInCfg());
+    assert(r.scl_before_recover.cfg == 0x1c3);
+    assert(qup::tlmm::padLevel(r.sda_after_recover.io));
+    puts("20b. ordering: recovery after reset high+settle; GPIO12 stays OE=1, SDA/SCL observed pre/post: ok");
   }
 
   // ---- 21. diag decodes the live v13 status word and carries clk_ctl ----

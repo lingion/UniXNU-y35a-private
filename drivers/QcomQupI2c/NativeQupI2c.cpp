@@ -241,14 +241,21 @@ bool NativeQupI2c::start(IOService *provider) {
     // low with SDA held low), then, if SDA is still low, run the 9-clock bus
     // recovery in GPIO mode. Both leave GPIO18/19 on func 2 for the QUP.
     qup::tlmm::TouchBringReport tb;
+    // W31-3: GPIO12 is pulsed LOW 10 ms then driven HIGH with GPIO_OE kept 1
+    // (active output high, as Android synaptics_dsx), settled 100 ms, and only
+    // then is the bus recovered. No SPMI/RPM access: no verified EL1-safe path.
     qupReleaseTouchReset(tlmm, tb);
-    IOLog("Y35A-QUP: touch reset-gpio cfg 0x%03x io 0x%x -> cfg 0x%03x io 0x%x irq cfg 0x%03x io 0x%x\n",
-          tb.reset_before.cfg, tb.reset_before.io, tb.reset_after.cfg, tb.reset_after.io,
-          tb.irq_after.cfg, tb.irq_after.io);
+    IOLog("Y35A-QUP: touch reset pre cfg 0x%03x io 0x%x low cfg 0x%03x io 0x%x high_oe1 cfg 0x%03x io 0x%x\n",
+          tb.reset_before.cfg, tb.reset_before.io, tb.reset_low.cfg, tb.reset_low.io,
+          tb.reset_high_oe1.cfg, tb.reset_high_oe1.io);
+    IOLog("Y35A-QUP: touch irq-gpio pre cfg 0x%03x io 0x%x post cfg 0x%03x io 0x%x\n",
+          tb.irq_before.cfg, tb.irq_before.io, tb.irq_after.cfg, tb.irq_after.io);
     const bool freed = qupRecoverBus(tlmm, tb);
-    IOLog("Y35A-QUP: bus recovery sda io %x->%x clocks=%u freed=%d scl io %x\n",
+    IOLog("Y35A-QUP: bus recovery sda io %x->%x clocks=%u freed=%d scl io %x->%x rst io %x->%x irq io %x->%x\n",
           tb.sda_after_release.io, tb.sda_after_recover.io, tb.clocks_sent, freed ? 1 : 0,
-          tb.scl_after_release.io);
+          tb.scl_before_recover.io, tb.scl_after_release.io,
+          tb.reset_before_recover.io, tb.reset_after_recover.io,
+          tb.irq_before_recover.io, tb.irq_after_recover.io);
     qup::tlmm::PinmuxReport pm;
     const bool pinsOk = qupConfigI2c5Pins(tlmm, pm);
     tm->release();
