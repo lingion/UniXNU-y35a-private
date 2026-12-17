@@ -126,8 +126,8 @@ class TfEmmcRootFallbackV3PatchTest(unittest.TestCase):
             elif path.name.endswith(("r208-ios12-bringup-v1.json", "r208-ios12-bringup-v2.json",
                                         "r208-ios12-bringup-v3.json", "r208-ios12-bringup-v4.json",
                                         "r208-ios12-bringup-v5.json", "r208-ios12-bringup-v6.json",
-                                        "r208-ios12-bringup-v7.json")):
-                version = "-v4"  # M7 iOS12 bringup (v1..v7) replaces order 4 v3 -> v4 (W5-1)
+                                        "r208-ios12-bringup-v7.json", "r208-ios12-bringup-v8.json")):
+                version = "-v4"  # M7 iOS12 bringup (v1..v8) replaces order 4 v3 -> v4 (W5-1)
             else:
                 version = "-v3"
             with self.subTest(manifest=path.name):

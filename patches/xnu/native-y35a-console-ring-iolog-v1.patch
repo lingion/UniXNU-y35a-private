@@ -1,0 +1,43 @@
+diff --git a/iokit/Kernel/IOLib.cpp b/iokit/Kernel/IOLib.cpp
+index 0dedff7..b353731 100644
+--- a/iokit/Kernel/IOLib.cpp
++++ b/iokit/Kernel/IOLib.cpp
+@@ -1187,6 +1187,24 @@ IOPause(unsigned nanoseconds)
+ 
+ static void _IOLogv(const char *format, va_list ap, void *caller) __printflike(1, 0);
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++/*
++ * Y35ACON1: _IOLogv formats straight into console_printbuf_putc, which drains
++ * through console_write() and never reaches the printf.c producer hooks
++ * (conslog_putc / cons_putc_locked / y35a_printbuf_putc). Mirror here, at this
++ * one producer, so each IOLog byte lands in the ring exactly once.
++ */
++extern "C" void y35a_console_ring_putc(char c);
++extern "C" int y35a_console_ring_active(void);
++
++static void
++y35a_iolog_printbuf_putc(int ch, void *arg)
++{
++	y35a_console_ring_putc((char)ch);
++	console_printbuf_putc(ch, arg);
++}
++#endif
++
+ __attribute__((noinline, not_tail_called))
+ void
+ IOLog(const char *format, ...)
+@@ -1218,7 +1236,13 @@ _IOLogv(const char *format, va_list ap, void *caller)
+ 
+ 	os_log_with_args(OS_LOG_DEFAULT, OS_LOG_TYPE_DEFAULT, format, ap, caller);
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++	__doprnt(format, ap2,
++	    y35a_console_ring_active() ? y35a_iolog_printbuf_putc : console_printbuf_putc,
++	    &info_data, 16, TRUE);
++#else
+ 	__doprnt(format, ap2, console_printbuf_putc, &info_data, 16, TRUE);
++#endif
+ 	console_printbuf_clear(&info_data);
+ 	va_end(ap2);
+ 

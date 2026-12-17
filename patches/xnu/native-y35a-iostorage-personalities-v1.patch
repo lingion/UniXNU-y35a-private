@@ -1,0 +1,32 @@
+diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
+index 08ca27b..270972f 100644
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -61,6 +61,27 @@ const char * gIOKernelConfigTables =
+     "     'IONameMatch'     = 'qcom,sdhci-msm';"
+     "     'IOProbeScore'    = 1000:32;"
+     "   },"
++#endif
++#if (defined(XNU_NATIVE_SDCC) && XNU_NATIVE_SDCC) || (defined(XNU_NATIVE_SDCARD) && XNU_NATIVE_SDCARD)
++    /* Y35A: IOStorageFamily is built into the kernel; publish its personalities. */
++    "   {"
++    "     'IOClass'         = IOBlockStorageDriver;"
++    "     'IOProviderClass' = IOBlockStorageDevice;"
++    "     'IOMatchCategory' = IOStorage;"
++    "   },"
++    "   {"
++    "     'IOClass'         = IOGUIDPartitionScheme;"
++    "     'IOProviderClass' = IOMedia;"
++    "     'IOMatchCategory' = IOStorage;"
++    "     'IOPropertyMatch' = { 'Whole' = .true.; };"
++    "     'IOProbeScore'    = 2000:32;"
++    "   },"
++    "   {"
++    "     'IOClass'         = IOMediaBSDClient;"
++    "     'IOProviderClass' = IOMedia;"
++    "     'IOMatchCategory' = IOMediaBSDClient;"
++    "     'IOResourceMatch' = IOBSD;"
++    "   },"
+ #endif
+     "   {"
+     "     'IOClass'         = IOPanicPlatform;"
