@@ -47,7 +47,7 @@
       "drivers/QcomSdcard/SdCardCore.h": "7849ca2bb4111f6fde19684e8b442fd0f197ee164093cab917bfc0fe0cd1e7e8",
       "drivers/QcomSdcard/Test/Model.h": "7e2a87bf866926d076b2210817d901fd293d77e6c34ecdd9c9d72dd5c4732e0b",
       "drivers/QcomSdcard/Test/sdcard_host.cpp": "c7e9c5708cd5373f0557d87b287adb01773ec7ba16463892ed053586932cca98",
-      "drivers/QcomSdcc/NativeSdcc.cpp": "2f6eb389cc1b0f04eb86b8fe1be016cf2e85447fd2dd5fea19285096b09cd277",
+      "drivers/QcomSdcc/NativeSdcc.cpp": "36371ff74d85b774ce525fc49ce08ed7b6520be606bbdbe911b0a2437d506b3c",
       "drivers/QcomSdcc/SdciCore.h": "e8d7061a24ddb35de6a3a8ffa0b4b6103b7c719763599599d95957fb7b57ef00",
       "drivers/QcomSdcc/PersistStore.h": "4927e5f72c5985445de9a408d45414742cbc37de4c7817b2eab69f6d096b9bd6"
     }
@@ -180,7 +180,7 @@
     ".github/workflows/r208-tf-validation.yml": "1673aeee510c450751f849c510ccab7349e9927d2122f2c6bcb0148bf9aa0b9f",
     "tests/test_r208_storage_abi_contract.py": "df31fdf78d06b0b73d27922ea8bc8d220b9df25e56b337ff21f0ff840718c7f2",
     "ci/manifests/r208-root-fallback-contract.json": "7aa0d068d3a82c721f34339103d6586d2be4fc8c7eff7bf101f88330ded959d1",
-    "drivers/QcomSdcc/NativeSdcc.cpp": "2f6eb389cc1b0f04eb86b8fe1be016cf2e85447fd2dd5fea19285096b09cd277",
+    "drivers/QcomSdcc/NativeSdcc.cpp": "36371ff74d85b774ce525fc49ce08ed7b6520be606bbdbe911b0a2437d506b3c",
     "drivers/QcomSdcc/SdciCore.h": "e8d7061a24ddb35de6a3a8ffa0b4b6103b7c719763599599d95957fb7b57ef00",
     "drivers/QcomSdcc/PersistStore.h": "4927e5f72c5985445de9a408d45414742cbc37de4c7817b2eab69f6d096b9bd6",
     "scripts/ci/build_y35a_tf_apfs_image.py": "858abdd27ae74536a0050db7cd327d13874c5beece0f214e79efffc76374f8cb",
