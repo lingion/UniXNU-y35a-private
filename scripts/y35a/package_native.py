@@ -88,7 +88,10 @@ def second_off_for(entry_len):
     return PAGE+align(max(entry_len,1),PAGE)+PAGE
 
 def generate_entry_source(*,segments,kernel_data_name,physical_base,memory_end,
-    args_pa,args_len,tree_pa,tree_len,tree_name,rootfs,trustcache,entry,kernel_sha256_8):
+    args_pa,args_len,tree_pa,tree_len,tree_name,rootfs,trustcache,entry,kernel_sha256_8,pre_pad=0):
+    # physical_base is boot_args.PhysicalBase (gPhysBase). When a TrustCache is
+    # present it sits in a 2MiB pre-pad BELOW the kernel load address, so the
+    # zero loop covers [physical_base, physical_base+pre_pad+align(memory_end,16)).
     # The shim reproduces the owned-memory and boot_args handoff ABI. rootfs
     # rides the container's second domain at SCRATCH+second_off (no incbin),
     # everything else keeps the boot1-proven copy logic byte-for-byte.
@@ -157,7 +160,7 @@ enter:
  mov w10,#1
  str w10,[x9]
  ldr x0,={physical_base:#x}
- ldr x2,={align(memory_end,16):#x}
+ ldr x2,={pre_pad+align(memory_end,16):#x}
 zero_loop:
  stp xzr,xzr,[x0],#16
  subs x2,x2,#16
@@ -418,7 +421,6 @@ def build(args):
     if args.directory.exists() and any(args.directory.iterdir()):raise ValueError('Use an empty output directory')
     args.directory.mkdir(parents=True,exist_ok=True)
     memory_end=layout['end']-layout['base']
-    args_pa=align(physical_base+memory_end,16384);tree_pa=args_pa+4096
     import os
     seed=os.urandom(64)
     # The rootfs rides the second domain (SCRATCH), not the kernel domain:
@@ -453,6 +455,22 @@ def build(args):
         (args.directory/'trustcache.bin').write_bytes(tc)
         trustcache=dict(name='TrustCache',bytes=tc,physical=None,size=len(tc),
                         sha256=hashlib.sha256(tc).hexdigest(),filename='trustcache.bin')
+    # XNU-4903 arm_vm_init.c:1048-1056,1189,1225: arm_vm_prot_init() sets
+    # segEXTRADATA=phystokv(TrustCache->paddr) and arm_vm_prot_finalize() then
+    # ml_static_mfree()s [gPhysBase, segEXTRADATA). A TrustCache placed after the
+    # kernel therefore frees the running kernel itself. Place it in a 2MiB-
+    # aligned pre-pad immediately BELOW the kernel load address instead, keeping
+    # (VirtualBase-PhysicalBase)%2MiB==0 and phystokv(kernel_pa)==macho base.
+    boot_phys_base=physical_base
+    if trustcache:
+        pre_pad=align(trustcache['size'],0x200000)
+        tc_reserve=align(trustcache['size'],16384)
+    else:
+        pre_pad=0;tc_reserve=0
+    boot_virt_base=layout['base']-pre_pad
+    kernel_pa=boot_phys_base+pre_pad
+    if trustcache:trustcache['physical']=kernel_pa-tc_reserve
+    args_pa=align(kernel_pa+memory_end,16384);tree_pa=args_pa+4096
     # Physical layout: args page, tree page, then sidecars page-aligned.
     cursor=align(tree_pa+16384,16384)
     placements=[]
@@ -463,34 +481,38 @@ def build(args):
     # top is overwritten by the first VM allocations (m7-v9 live run: silent
     # reset at 0.828s right after load_init_program /sbin/launchd).
     if rootfs:rootfs['physical']=cursor;placements.append(rootfs);cursor=align(cursor+rootfs['size'],16384)
-    if trustcache:trustcache['physical']=cursor;placements.append(trustcache);cursor=align(cursor+trustcache['size'],16384)
+    if trustcache:placements.append(trustcache)
+    post_rootfs=cursor if rootfs else None
     if var_ramdisk is not None:
-        window_end=physical_base+owned_size
+        window_end=boot_phys_base+owned_size
         if cursor+VAR_RAMDISK_HEADROOM>window_end:
             raise ValueError(f'--var-ramdisk leaves insufficient free RAM above topOfKernelData: '
                              f'top={cursor:#x} end={window_end:#x}, need >= {VAR_RAMDISK_HEADROOM:#x} headroom '
                              f'(raise --owned-memory-size or shrink the image)')
-    tree=make_tree(random_seed=seed,physical_base=physical_base,memory_size=owned_size,
+    tree=make_tree(random_seed=seed,physical_base=boot_phys_base,memory_size=owned_size,
         warm_reset_prepared=args.warm_reset_prepared,
         memory_map={p['name']:(p['physical'],p['size']) for p in placements},
-        display=Y35A_SPLASH if args.retained_framebuffer else None)
+        display=Y35A_SPLASH if args.retained_framebuffer else None,
+        debug_enabled=bool(getattr(args,'debug_enabled',False)))
     if len(tree)>16384:raise ValueError('Device tree exceeds its reserved allocation')
-    top=cursor if placements else align(tree_pa+len(tree),16384)
-    bootargs=make_boot_args(virtual_base=layout['base'],physical_base=physical_base,memory_size=owned_size,
+    # The pre-kernel TrustCache never extends top; only post-tree rootfs does.
+    top=max(align(kernel_pa+memory_end,16384),align(tree_pa+len(tree),16384),
+            post_rootfs if post_rootfs is not None else 0)
+    bootargs=make_boot_args(virtual_base=boot_virt_base,physical_base=boot_phys_base,memory_size=owned_size,
         top=top,tree_physical=tree_pa,tree_size=len(tree),command_line=command_line,
         video=make_video(**Y35A_SPLASH) if args.retained_framebuffer else None)
     (args.directory/'kernel-packed.macho').write_bytes(image)
     (args.directory/'boot-args.bin').write_bytes(bootargs)
     (args.directory/'board.adt').write_bytes(tree)
-    entry=physical_base+layout['entry']-layout['base']
-    segments=[(s['offset'],physical_base+s['address']-layout['base'],s['file_size'],s['size']) for s in layout['segments']]
+    entry=kernel_pa+layout['entry']-layout['base']
+    segments=[(s['offset'],kernel_pa+s['address']-layout['base'],s['file_size'],s['size']) for s in layout['segments']]
     tc_out=dict(physical=trustcache['physical'],size=trustcache['size'],name='trustcache.bin') if trustcache else None
     def emit(second_off):
         root=dict(scratch=SCRATCH+second_off,physical=rootfs['physical'],size=rootfs['size']) if rootfs else None
         return generate_entry_source(segments=segments,kernel_data_name='kernel-packed.macho',
-            physical_base=physical_base,memory_end=memory_end,args_pa=args_pa,args_len=len(bootargs),
+            physical_base=boot_phys_base,memory_end=memory_end,args_pa=args_pa,args_len=len(bootargs),
             tree_pa=tree_pa,tree_len=len(tree),tree_name='board.adt',rootfs=root,trustcache=tc_out,
-            entry=entry,kernel_sha256_8=hashlib.sha256(image).digest()[:8])
+            entry=entry,kernel_sha256_8=hashlib.sha256(image).digest()[:8],pre_pad=pre_pad)
     # Fixed point: second_off depends on len(entry.bin), whose literal widths
     # are value-independent (ldr =literal pool), so this converges.
     second_off=0;entry_bin=b''
@@ -523,7 +545,13 @@ def build(args):
     sidecars=[dict(name=p['name'],physical=hex(p['physical']),size=p['size'],sha256=p['sha256'],
                    scratch=(hex(p['scratch']) if p.get('scratch') else None)) for p in placements]
     record={'kernel_sha256':hashlib.sha256(image).hexdigest(),'boot_image_sha256':hashlib.sha256(packed).hexdigest(),
-        'kernel_physical_base':hex(physical_base),'kernel_entry_physical':hex(entry),'args_physical':hex(args_pa),
+        # kernel_physical_base stays Mach-O-anchored (phystokv pair with the
+        # Mach-O base) for verify_shim/verify_c_vector/decode_terminal_fault/
+        # verify_phase_instrumentation; boot_args bases are recorded separately.
+        'kernel_physical_base':hex(kernel_pa),'kernel_load_physical':hex(kernel_pa),
+        'boot_args_physical_base':hex(boot_phys_base),'boot_args_virtual_base':hex(boot_virt_base),
+        'trustcache_pre_pad':hex(pre_pad),
+        'kernel_entry_physical':hex(entry),'args_physical':hex(args_pa),
         'tree_physical':hex(tree_pa),'top_of_kernel_data':hex(top),'owned_memory':hex(owned_size),
         'memory_profile':('max-contiguous-measured' if owned_size > DEFAULT_OWNED_SIZE else 'restricted-diagnostic'),
         'memory_range':{'base':hex(physical_base),'end':hex(physical_base+owned_size),
@@ -562,6 +590,7 @@ def build(args):
                         'source':var_ramdisk_path.name} if var_ramdisk is not None else None),
         'external_root_reference':root_reference,
         'warm_reset_prepared_required':args.warm_reset_prepared,
+        'debug_enabled':bool(getattr(args,'debug_enabled',False)),
         'status':'offline-built experimental image; not device-boot validated'}
     component_names = ['entry.S', 'entry.bin', 'boot-args.bin', 'board.adt', 'kernel-packed.macho']
     if rootfs:
@@ -595,6 +624,7 @@ def main():
     p.add_argument('--warm-reset-prepared',action='store_true',help='Requires PMIC warm-reset readback immediately before RAM boot')
     p.add_argument('--retained-framebuffer',action='store_true',help='Opt-in: publish lk2nd 720x1280x24 splash at 0x83200000 in boot_args.Video and ADT /display')
     p.add_argument('--extra-boot-args',default=None,help='Space-separated key[=value] tokens appended to boot-args, e.g. "y35a_con_ring=1 y35a_wdt_pet=60"')
+    p.add_argument('--debug-enabled',action='store_true',help='Opt-in: publish /chosen/debug-enabled=1 in ADT so PE_i_can_has_debugger() returns true for dev boot-args such as cs_enforcement_disable=1')
     p.add_argument('--emmc-hfs-root',default=None,metavar='BSDNAME',help='Boot an eMMC HFSX root (e.g. disk0s33) via rd=<bsdname>; mutually exclusive with --ramdisk')
     p.add_argument('--var-ramdisk',default=None,type=Path,metavar='PATH',help='HFS image for /private/var (<=96MiB, 4KiB multiple), published as /chosen/memory-map/RAMDisk (md0); requires --emmc-hfs-root, excludes --ramdisk')
     build(p.parse_args())

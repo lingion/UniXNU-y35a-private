@@ -14,7 +14,7 @@ RAM_RANGES=((0x80000000,0x83000000),(0x84400000,0x86000000),(0x8c300000,0x9ff000
 # XNU treats a zero SoC base as a missing bus and skips clock discovery.
 # Describe the real UART/GIC window with relative child addresses instead.
 SOC_BASE=0x07800000
-def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,memory_map=None,display=None):
+def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,memory_map=None,display=None,debug_enabled=False):
     if len(random_seed)!=64:raise ValueError('XNU random-seed must contain 64 supplied entropy bytes')
     if (physical_base%4096 or memory_size<0x10000000 or memory_size%0x200000 or
         not any(start<=physical_base and physical_base+memory_size<=end for start,end in RAM_RANGES)):
@@ -36,6 +36,8 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
             ('embedded-panic-log-size',struct.pack('<I',0x10000)),
             ('dram-size',struct.pack('<Q',memory_size)),('darwinboot-memory-size',struct.pack('<Q',memory_size)),
             ('osenvironment',b'ramdisk\0'),*empty_nvram_proxy(),
+            # Opt-in only: PE_i_can_has_debugger() reads /chosen/debug-enabled.
+            *((('debug-enabled',struct.pack('<I',1)),) if debug_enabled else ()),
         ],[node('memory-map',mappings),node('manifest-properties')]),
         node('cpus',children=[node('cpu0',[
             ('state',b'running\0'),('device_type',b'cpu\0'),('compatible',b'arm,cortex-a53\0'),
