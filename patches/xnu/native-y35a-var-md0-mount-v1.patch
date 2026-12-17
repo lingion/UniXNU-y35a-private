@@ -1,0 +1,151 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 8a79a13..03ce7c1 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -316,6 +316,9 @@ extern kern_return_t IOFindBSDRoot(char *, unsigned int, dev_t *, u_int32_t *);
+ extern boolean_t IOY35ARequestEmmcRootFallback(void);
+ #endif
+ extern void IOSecureBSDRoot(const char * rootName);
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++extern void native_y35a_mount_var_md0(proc_t p);
++#endif
+ #if defined(XNU_NATIVE_HFS) && XNU_NATIVE_HFS
+ extern void y35a_hfs_register(void);
+ #endif
+@@ -1262,6 +1265,14 @@ bsdinit_task(void)
+ 
+ 	bsd_init_kprintf("bsd_do_post - done");
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++	/*
++	 * Y35A v9: optional /dev/md0 -> /private/var pre-mount. / and /dev are
++	 * mounted and IOFindBSDRoot() has already created md0 from
++	 * /chosen/memory-map/RAMDisk. No-op unless boot-arg y35a_var_md != 0.
++	 */
++	native_y35a_mount_var_md0(p);
++#endif
+ 	load_init_program(p);
+ 	Y35A_BMARK(0x5F);
+ 	lock_trace = 1;
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 9cbd201..820d29f 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -5310,6 +5310,117 @@ native_y35a_mount_data_before_launchd(proc_t p, user_addr_t scratch)
+ }
+ #endif
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#include <hfs/hfs_mount.h>
++
++/*
++ * Y35A HACK (v9): opt-in pre-launchd mount of the packager-supplied
++ * /chosen/memory-map/RAMDisk (/dev/md0, HFS) read-write onto /private/var.
++ * Gated by boot-arg y35a_var_md (default 0: v8 behavior is unchanged).
++ *
++ * kernel_mount() cannot be used: HFS registers VFS_TBLLOCALVOL without
++ * VFS_TBLGENERICMNTARGS, so it carries VFC_VFSLOCALARGS and mount_common()
++ * rejects LOCALARGS kernel mounts with EINVAL. The mount therefore goes
++ * through mount() with user-space arguments staged in a scratch page of
++ * process 1's map, exactly as native-y35a-data-mount-v2 does. mount_common()
++ * first copies in the device path pointer (8 bytes for LP64, 4 otherwise),
++ * then hfs_mount() copies in the KERNEL layout of struct hfs_mount_args
++ * (no fspec member under KERNEL).
++ *
++ * TMARK slot 0xF7: 0x01 entry, 0x02 success, 0xE0|(err&0xFF) failure.
++ * Failure is non-fatal: it is logged and launchd is started regardless.
++ */
++#define Y35A_VAR_MD_SLOT(value) do { \
++	if (gPanicBase != 0) { \
++		*(volatile uint64_t *)(uintptr_t)(gPanicBase + 0xF000ULL + 8ULL * 0xF7ULL) = (uint64_t)(value); \
++		__asm__ volatile("dsb sy" ::: "memory"); \
++	} \
++} while (0)
++
++void native_y35a_mount_var_md0(proc_t p);
++
++void
++native_y35a_mount_var_md0(proc_t p)
++{
++	uint32_t enabled = 0;
++	if (!PE_parse_boot_argn("y35a_var_md", &enabled, sizeof(enabled)) ||
++	    enabled == 0) {
++		return;
++	}
++	Y35A_VAR_MD_SLOT(0x01);
++
++	static const char fstype[] = "hfs";
++	static const char mntpath[] = "/private/var";
++	static const char devpath[] = "/dev/md0";
++	struct hfs_mount_args hargs;
++	uint8_t payload[sizeof(user64_addr_t) + sizeof(struct hfs_mount_args)];
++	size_t ptrlen;
++	int32_t result = 0;
++	int error;
++
++	vm_map_t map = current_map();
++	mach_vm_offset_t scratch = 0;
++	kern_return_t kr = mach_vm_allocate_kernel(map, &scratch,
++	    vm_map_page_size(map), VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
++	if (kr != KERN_SUCCESS) {
++		error = ENOMEM;
++		goto out;
++	}
++
++	bzero(&hargs, sizeof(hargs));
++	hargs.hfs_uid = (uid_t)VNOVAL;
++	hargs.hfs_gid = (gid_t)VNOVAL;
++	hargs.hfs_mask = (mode_t)VNOVAL;
++	hargs.hfs_encoding = 0;
++	hargs.flags = 0;
++	hargs.journal_tbuffer_size = 0;
++	hargs.journal_flags = 0;
++	hargs.journal_disable = 0;
++
++	bzero(payload, sizeof(payload));
++	user_addr_t spec = (user_addr_t)scratch + 0x180;
++	if (proc_is64bit(p)) {
++		user64_addr_t spec64 = (user64_addr_t)spec;
++		memcpy(payload, &spec64, sizeof(spec64));
++		ptrlen = sizeof(spec64);
++	} else {
++		user32_addr_t spec32 = (user32_addr_t)spec;
++		memcpy(payload, &spec32, sizeof(spec32));
++		ptrlen = sizeof(spec32);
++	}
++	memcpy(payload + ptrlen, &hargs, sizeof(hargs));
++
++	struct mount_args request = {
++		.type = (user_addr_t)scratch + 0x100,
++		.path = (user_addr_t)scratch + 0x120,
++		.flags = MNT_NOSUID | MNT_NODEV,
++		.data = (user_addr_t)scratch + 0x200,
++	};
++	error = copyout(fstype, request.type, sizeof(fstype));
++	if (!error) {
++		error = copyout(mntpath, request.path, sizeof(mntpath));
++	}
++	if (!error) {
++		error = copyout(devpath, spec, sizeof(devpath));
++	}
++	if (!error) {
++		error = copyout(payload, request.data, ptrlen + sizeof(hargs));
++	}
++	if (!error) {
++		error = mount(p, &request, &result);
++	}
++	(void)mach_vm_deallocate(map, scratch, vm_map_page_size(map));
++
++out:
++	printf("y35a: var_md0 mount /dev/md0 -> /private/var rc=%d\n", error);
++	if (error) {
++		Y35A_VAR_MD_SLOT(0xE0ULL | (uint64_t)(error & 0xFF));
++	} else {
++		Y35A_VAR_MD_SLOT(0x02);
++	}
++}
++#endif /* XNU_Y35A_A53 && !__ARM_16K_PG__ */
++
+ /*
+  * load_init_program_at_path
+  *

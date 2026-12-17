@@ -1,0 +1,49 @@
+diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
+index 270972f..543fea3 100644
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -82,6 +82,44 @@ const char * gIOKernelConfigTables =
+     "     'IOMatchCategory' = IOMediaBSDClient;"
+     "     'IOResourceMatch' = IOBSD;"
+     "   },"
++#endif
++#if defined(XNU_NATIVE_TOUCH) && XNU_NATIVE_TOUCH
++    /* Y35A: built-in QUP I2C bus and HID digitizer (Commit E-2 input bundle). */
++    "   {"
++    "     'IOClass'         = NativeQupI2c;"
++    "     'IOProviderClass' = IOPlatformDevice;"
++    "     'IONameMatch'     = 'qcom,i2c-msm-v2';"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
++    "   {"
++    "     'IOClass'         = NativeHidDigitizer;"
++    "     'IOProviderClass' = NativeQupI2c;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
++#endif
++#if defined(XNU_NATIVE_DISPLAY) && XNU_NATIVE_DISPLAY
++    /* Y35A: built-in display and IOSurface root (Commit E-2 display bundle). */
++    "   {"
++    "     'IOClass'         = NativeDisplay;"
++    "     'IOProviderClass' = IOResources;"
++    "     'IOMatchCategory' = NativeDisplay;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
++    "   {"
++    "     'IOClass'         = QcomIOSurfaceRoot;"
++    "     'IOProviderClass' = IOResources;"
++    "     'IOMatchCategory' = IOCoreSurfaceRoot;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
++#endif
++#if defined(XNU_NATIVE_KEYSTORE) && XNU_NATIVE_KEYSTORE
++    /* Y35A: built-in AppleKeyStore (Commit E-2 keystore bundle). */
++    "   {"
++    "     'IOClass'         = AppleKeyStore;"
++    "     'IOProviderClass' = IOResources;"
++    "     'IOMatchCategory' = AppleKeyStore;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
+ #endif
+     "   {"
+     "     'IOClass'         = IOPanicPlatform;"

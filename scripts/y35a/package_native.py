@@ -14,6 +14,8 @@ LOAD=0x80080000
 OWNED_BASE=0xa0000000
 DEFAULT_OWNED_SIZE=0x10000000
 align=lambda x,n:(x+n-1)//n*n
+align_down=lambda x,n:x//n*n
+VAR_RAMDISK_MAX=0x6000000  # 96 MiB /private/var HFS image ceiling
 
 def select_device_dt(table):
     if len(table)<12 or table[:4]!=b'QCDT':raise ValueError('Expected stock QCDT')
@@ -351,6 +353,21 @@ def build(args):
     validate_window(physical_base,owned_size)
     extra_tokens=parse_extra_boot_args(getattr(args,'extra_boot_args',None))
     emmc_hfs_root=getattr(args,'emmc_hfs_root',None)
+    var_ramdisk_path=getattr(args,'var_ramdisk',None)
+    if var_ramdisk_path is not None:
+        if emmc_hfs_root is None:
+            raise ValueError('--var-ramdisk requires --emmc-hfs-root')
+        if args.ramdisk is not None:
+            raise ValueError('--var-ramdisk cannot be combined with --ramdisk')
+        if not var_ramdisk_path.is_file():
+            raise ValueError(f'--var-ramdisk file does not exist: {var_ramdisk_path}')
+        var_size=var_ramdisk_path.stat().st_size
+        if var_size<=0:
+            raise ValueError('--var-ramdisk is empty')
+        if var_size>VAR_RAMDISK_MAX:
+            raise ValueError(f'--var-ramdisk exceeds {VAR_RAMDISK_MAX:#x} bytes')
+        if var_size%4096:
+            raise ValueError('--var-ramdisk size must be a multiple of 4096')
     if emmc_hfs_root is not None:
         if args.ramdisk is not None:
             raise ValueError('eMMC HFS root mode cannot include a RAMDisk')
@@ -413,6 +430,16 @@ def build(args):
         (args.directory/'ramdisk-second.bin').write_bytes(data)
         rootfs=dict(name='RAMDisk',bytes=data,scratch=None,physical=None,size=len(data),
                     sha256=hashlib.sha256(data).hexdigest())
+    var_ramdisk=None
+    if var_ramdisk_path is not None:
+        # The /private/var HFS image rides the same second domain as --ramdisk
+        # and is copied by the shim to the top of owned memory, where XNU's
+        # IOFindBSDRoot() turns /chosen/memory-map/RAMDisk into /dev/md0.
+        data=var_ramdisk_path.read_bytes()
+        (args.directory/'ramdisk-second.bin').write_bytes(data)
+        var_ramdisk=dict(name='RAMDisk',bytes=data,scratch=None,physical=None,size=len(data),
+                         sha256=hashlib.sha256(data).hexdigest())
+        rootfs=var_ramdisk
     trustcache=None
     if args.trust_cache is not None:
         tc=args.trust_cache.read_bytes()
@@ -427,8 +454,16 @@ def build(args):
     # Physical layout: args page, tree page, then sidecars page-aligned.
     cursor=align(tree_pa+16384,16384)
     placements=[]
-    if rootfs:rootfs['physical']=cursor;placements.append(rootfs);cursor=align(cursor+rootfs['size'],16384)
+    if rootfs and var_ramdisk is None:rootfs['physical']=cursor;placements.append(rootfs);cursor=align(cursor+rootfs['size'],16384)
     if trustcache:trustcache['physical']=cursor;placements.append(trustcache);cursor=align(cursor+trustcache['size'],16384)
+    if var_ramdisk is not None:
+        window_end=physical_base+owned_size
+        var_pa=align_down(window_end-var_ramdisk['size'],0x200000)
+        if not (var_pa>=physical_base and var_pa+var_ramdisk['size']<=window_end):
+            raise ValueError('--var-ramdisk does not fit inside owned memory')
+        if not var_pa>cursor:
+            raise ValueError('--var-ramdisk would overlap kernel data, boot-args, device tree or sidecars')
+        var_ramdisk['physical']=var_pa;placements.append(var_ramdisk)
     tree=make_tree(random_seed=seed,physical_base=physical_base,memory_size=owned_size,
         warm_reset_prepared=args.warm_reset_prepared,
         memory_map={p['name']:(p['physical'],p['size']) for p in placements},
@@ -513,6 +548,12 @@ def build(args):
                                   if emmc_hfs_root is not None else
                                   {'mode':'ramdisk-diagnostic','selector':'rd=md0','runtime_selection_status':'unverified'})),
         'extra_boot_args':extra_tokens,
+        'var_ramdisk':({'physical':hex(var_ramdisk['physical']),'size':var_ramdisk['size'],
+                        'sha256':var_ramdisk['sha256'],'scratch':hex(var_ramdisk['scratch']),
+                        'adt':'/chosen/memory-map/RAMDisk','bsd_device':'/dev/md0',
+                        'mountpoint':'/private/var','filesystem':'hfs',
+                        'kernel_gate':'boot-arg y35a_var_md (patch native-y35a-var-md0-mount-v1)',
+                        'source':var_ramdisk_path.name} if var_ramdisk is not None else None),
         'external_root_reference':root_reference,
         'warm_reset_prepared_required':args.warm_reset_prepared,
         'status':'offline-built experimental image; not device-boot validated'}
@@ -549,5 +590,6 @@ def main():
     p.add_argument('--retained-framebuffer',action='store_true',help='Opt-in: publish lk2nd 720x1280x24 splash at 0x83200000 in boot_args.Video and ADT /display')
     p.add_argument('--extra-boot-args',default=None,help='Space-separated key[=value] tokens appended to boot-args, e.g. "y35a_con_ring=1 y35a_wdt_pet=60"')
     p.add_argument('--emmc-hfs-root',default=None,metavar='BSDNAME',help='Boot an eMMC HFSX root (e.g. disk0s33) via rd=<bsdname>; mutually exclusive with --ramdisk')
+    p.add_argument('--var-ramdisk',default=None,type=Path,metavar='PATH',help='HFS image for /private/var (<=96MiB, 4KiB multiple), published as /chosen/memory-map/RAMDisk (md0); requires --emmc-hfs-root, excludes --ramdisk')
     build(p.parse_args())
 if __name__=='__main__':main()
