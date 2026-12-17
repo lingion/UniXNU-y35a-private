@@ -1,0 +1,25 @@
+diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
+index 543fea3..81eff1c 100644
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -83,6 +83,12 @@ const char * gIOKernelConfigTables =
+     "     'IOResourceMatch' = IOBSD;"
+     "   },"
+ #endif
++/*
++ * Y35A v10: NativeQupI2c/NativeHidDigitizer disabled pending BLSP1 AHB + QUP5
++ * GCC clock enable; v9 hardware bisect showed a 0.83s reset on unclocked
++ * QUP5 (0x078b9000) MMIO in NativeQupI2c::start().
++ */
++#if 0
+ #if defined(XNU_NATIVE_TOUCH) && XNU_NATIVE_TOUCH
+     /* Y35A: built-in QUP I2C bus and HID digitizer (Commit E-2 input bundle). */
+     "   {"
+@@ -97,6 +103,7 @@ const char * gIOKernelConfigTables =
+     "     'IOProbeScore'    = 1000:32;"
+     "   },"
+ #endif
++#endif /* v10 QUP touch gate */
+ #if defined(XNU_NATIVE_DISPLAY) && XNU_NATIVE_DISPLAY
+     /* Y35A: built-in display and IOSurface root (Commit E-2 display bundle). */
+     "   {"
