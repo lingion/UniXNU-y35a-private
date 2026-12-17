@@ -202,6 +202,7 @@ IOReturn NativeDisplay::newUserClient(task_t owningTask, void *securityID,
   }
   uint32_t active = 0;
   if (rc == kIOReturnSuccess) {
+    uc->clientTask = owningTask;
     IOLockLock(gate);
     uint32_t slot = kMaxDisplayClients;
     for (uint32_t i = 0; i < kMaxDisplayClients; i++) {
@@ -244,9 +245,7 @@ void NativeDisplay::setVsync(IOMobileFramebufferUserClient *uc, bool enable, mac
   bool arm = false;
   IOLockLock(gate);
   if (enable && !vsyncStopping) {
-    uc->vsyncAsyncRef[0] = port;      // wake port (notifPort)
-    uc->vsyncAsyncRef[1] = callback;  // in[0]: client callback
-    uc->vsyncAsyncRef[2] = refcon;    // in[1]: client refcon
+    uc->setVsyncAsyncRef(port, callback, refcon);
     uc->vsyncEnabled = true;
     arm = vsyncHz != 0;
   } else {
@@ -294,7 +293,7 @@ void NativeDisplay::vsyncTick() {
     io_user_reference_t args[6] = {uint32_t(ts), uint32_t(ts >> 32), uint32_t(cnt),
                                    uint32_t(cnt >> 32), 0, 0};
     for (uint32_t i = 0; i < n; i++) {
-      const IOReturn rc = IOUserClient::sendAsyncResult64(snap[i].ref, kIOReturnSuccess, args, 6);
+      const IOReturn rc = snap[i].uc->sendVsyncAsync(snap[i].ref, args, 6);
       IOLockLock(gate);
       const uint32_t logN = vsyncSentLog < 3 ? vsyncSentLog++ : 3;
       IOLockUnlock(gate);
@@ -380,8 +379,22 @@ IOReturn IOMobileFramebufferUserClient::registerNotificationPort(mach_port_t por
   notifPort = port;
   IOLockUnlock(d->gate);
   IOLog("Y35A-DISP: regNotifPort type=%u port=%p\n", uint32_t(type),
-        reinterpret_cast<void *>(static_cast<uintptr_t>(port)));
+        static_cast<const void *>(port));
   return kIOReturnSuccess;
+}
+
+void IOMobileFramebufferUserClient::setVsyncAsyncRef(mach_port_t port, uint64_t callback,
+                                                     uint64_t refcon) {
+  if (clientTask) {
+    IOUserClient::setAsyncReference64(vsyncAsyncRef, port, callback, refcon, clientTask);
+  } else {
+    IOUserClient::setAsyncReference64(vsyncAsyncRef, port, callback, refcon);
+  }
+}
+
+IOReturn IOMobileFramebufferUserClient::sendVsyncAsync(OSAsyncReference64 ref,
+                                                       io_user_reference_t *args, UInt32 n) {
+  return IOUserClient::sendAsyncResult64(ref, kIOReturnSuccess, args, n);
 }
 
 IOReturn IOMobileFramebufferUserClient::externalMethod(

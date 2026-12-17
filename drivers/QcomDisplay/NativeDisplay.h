@@ -57,6 +57,7 @@ class NativeDisplay : public IOMobileFramebuffer {
   IOReturn setSurfaceResolver(displaycore::SurfaceResolverFn fn, void *ctx);
 
  private:
+  friend class IOMobileFramebufferUserClient;
   IOMemoryMap *fbMap = nullptr;
   IOLock *gate = nullptr;
   IOLock *defaultSurfInitLock = nullptr;  // serialises lazy default-surface create
@@ -86,10 +87,13 @@ class IOMobileFramebufferUserClient : public IOUserClient {
   IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
                           IOExternalMethodDispatch *dispatch, OSObject *target,
                           void *reference) override;
+  void setVsyncAsyncRef(mach_port_t port, uint64_t callback, uint64_t refcon);
+  IOReturn sendVsyncAsync(OSAsyncReference64 ref, io_user_reference_t *args, UInt32 n);
 
  private:
   friend class NativeDisplay;
   NativeDisplay *owner = nullptr;
+  task_t clientTask = nullptr;
   // VSync registration; all fields below are guarded by owner->gate.
   mach_port_t notifPort = MACH_PORT_NULL;
   bool vsyncEnabled = false;
