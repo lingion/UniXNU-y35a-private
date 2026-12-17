@@ -17,6 +17,7 @@
 #include <IOKit/IORegistryEntry.h>
 #include <libkern/c++/OSData.h>
 #include <libkern/c++/OSNumber.h>
+#include <pexpert/pexpert.h>
 
 #include "I2cCore.h"
 #include "NativeQupI2c.h"
@@ -31,6 +32,7 @@ volatile uint32_t native_qup_i2c_dt_child = 0;   // rmi4 grandchild resolved
 volatile uint32_t native_qup_i2c_error = 0;      // qup::Err or DtFail code below
 volatile uint32_t native_qup_i2c_transfers = 0;  // successful bus transactions
 volatile uint32_t native_qup_i2c_failures = 0;   // failed bus transactions
+volatile uint32_t native_qup_i2c_gated = 0;      // y35a_touch boot-arg absent/0: probe refused
 }
 
 namespace {
@@ -46,6 +48,18 @@ enum : unsigned {
   DtFailRmiNode = 0x101,  // rmi4 child node missing on the DT plane
   DtFailFacts = 0x102,    // reg/dims present but not usable, or publish failed
 };
+
+// MSM8916 GCC (QUP5-UPSTREAM-MAP-20261109.md, mainline gcc-msm8916.c).
+constexpr uint64_t kGccBase = 0x01800000;
+constexpr unsigned kGccMapBytes = 0x46000;     // covers 0x45004 vote register
+constexpr unsigned kGccBlsp1AhbVote = 0x45004;  // bit 10 gcc_blsp1_ahb_clk
+constexpr unsigned kGccQup5Rcg = 0x06000;       // cmd_rcgr (diagnostic only)
+constexpr unsigned kGccQup5Bcr = 0x06018;       // GCC_BLSP1_QUP5_BCR (diagnostic only)
+constexpr unsigned kGccQup5Cbcr = 0x06020;      // bit 0 enable, bit 31 CLK_OFF
+constexpr uint32_t kBlsp1AhbBit = 1u << 10;
+constexpr uint32_t kCbcrEnable = 1u << 0;
+constexpr uint32_t kCbcrClkOff = 1u << 31;
+constexpr unsigned kClockPollIters = 200;       // x IODelay(10) <= 2 ms
 
 // DT cell readers. The ADT emitter writes every cell little-endian
 // (make_adt.py struct '<I'/'<Q' throughout) and the other in-tree consumers
@@ -121,6 +135,11 @@ bool NativeQupI2c::publishRmiFacts(IORegistryEntry *rmi) {
 }
 
 IOService *NativeQupI2c::probe(IOService *provider, SInt32 *score) {
+  uint32_t touch = 0;
+  if (!PE_parse_boot_argn("y35a_touch", &touch, sizeof(touch)) || touch == 0) {
+    native_qup_i2c_gated = 1;
+    return nullptr;
+  }
   // The ADT writes compatible = "qcom,i2c-msm-v2\0" (16 bytes) for the
   // qup_i2c5 nub; the length + memcmp idiom is NativeSdcc::probe's (15 for
   // "qcom,sdhci-msm").
@@ -150,6 +169,40 @@ bool NativeQupI2c::start(IOService *provider) {
   }
   ports.se = static_cast<uintptr_t>(seMapping->getVirtualAddress());
   core.setClock(kClockSrcHz, kClockBusHz);
+
+  // GCC clocks before the first SE MMIO read: vote BLSP1 AHB, enable the QUP5
+  // I2C apps branch, bounded-poll CLK_OFF. The GCC window is released right
+  // away; clocks are never disabled in stop() (shared AHB vote).
+  {
+    IODeviceMemory *gmem = IODeviceMemory::withRange(kGccBase, kGccMapBytes);
+    IOMemoryMap *gm = gmem ? gmem->map(kIOMapInhibitCache) : nullptr;
+    if (gmem) gmem->release();
+    if (!gm || gm->getLength() < kGccMapBytes) {
+      if (gm) gm->release();
+      native_qup_i2c_error = qup::DtFailGcc;
+      IOLog("Y35A-QUP: GCC map failed\n");
+      return false;
+    }
+    volatile uint32_t *gcc =
+        reinterpret_cast<volatile uint32_t *>(gm->getVirtualAddress());
+    gcc[kGccBlsp1AhbVote / 4] |= kBlsp1AhbBit;
+    gcc[kGccQup5Cbcr / 4] |= kCbcrEnable;
+    bool on = false;
+    for (unsigned i = 0; i < kClockPollIters; ++i) {
+      if (!(gcc[kGccQup5Cbcr / 4] & kCbcrClkOff)) { on = true; break; }
+      IODelay(10);
+    }
+    const uint32_t cbcr = gcc[kGccQup5Cbcr / 4];
+    uint32_t rcg = 0, bcr = 0;
+    if (!on) { rcg = gcc[kGccQup5Rcg / 4]; bcr = gcc[kGccQup5Bcr / 4]; }
+    gm->release();
+    if (!on) {
+      native_qup_i2c_error = qup::DtFailClock;
+      IOLog("Y35A-QUP: QUP5 clock timeout cbcr=0x%08x rcg=0x%08x bcr=0x%08x\n", cbcr, rcg, bcr);
+      return false;
+    }
+    IOLog("Y35A-QUP: QUP5 clock on cbcr=0x%08x\n", cbcr);
+  }
 
   // Attach assert (skeleton decision): the engine must be idle when the
   // session opens — lk2nd hands the bus over between transactions. If the
@@ -186,6 +239,7 @@ bool NativeQupI2c::start(IOService *provider) {
   }
 
   native_qup_i2c_started = 1;
+  IOLog("Y35A-QUP: start ok slave=0x%02x\n", unsigned(slaveAddr));
   registerService();  // the personality engine can now attach NativeHidDigitizer
   return true;
 }

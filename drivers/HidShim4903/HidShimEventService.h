@@ -43,7 +43,13 @@ enum {
   kHidShimMemoryRing = 0,    // clientMemoryForType type
 };
 
-class HidShimEventService : public IOService {
+// Minimal IOHIDEventService stand-in so the shim's class chain (and its
+// IOObjectConformsTo matching) carries the IOHIDFamily name backboardd keys on.
+class IOHIDEventService : public IOService {
+  OSDeclareDefaultStructors(IOHIDEventService)
+};
+
+class HidShimEventService : public IOHIDEventService {
   OSDeclareDefaultStructors(HidShimEventService)
 
  public:

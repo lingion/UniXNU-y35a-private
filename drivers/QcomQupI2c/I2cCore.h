@@ -60,6 +60,10 @@ struct Msg {
 enum Err : unsigned {
   OK = 0, E_ARG = 1, E_NACK = 2, E_STATUS = 3, E_TIMEOUT_STATE = 4,
   E_TIMEOUT_IN = 5, E_TIMEOUT_BUS = 6,
+  // Kernel-shell start() codes (NativeQupI2c), sharing native_qup_i2c_error
+  // with the 0x100.. DT-walk codes; the transport core never returns them.
+  DtFailGcc = 0x103,    // MSM8916 GCC window map failed or short
+  DtFailClock = 0x104,  // QUP5_I2C_APPS_CBCR CLK_OFF (bit 31) never cleared
 };
 
 // Data-byte capacities decoded from the IO_MODE reset fields (block = 16 x

@@ -327,6 +327,13 @@ struct Session {
   uint32_t dropped = 0;   // layers dropped (no/unknown surface)
   Layer layer = {};
   SurfaceResolver resolver = {nullptr, nullptr};
+  // IOSurface id answered by GetLayerDefaultSurface (0 = none yet). The
+  // kernel shell fills it from a kernel-owned surface outside its gate.
+  uint32_t defaultSurface = 0;
+  // Last well-formed SwapEnd telemetry: enabled layer count and per-layer
+  // surface ids (0 for disabled layers). Written by swapEndFrame.
+  uint32_t lastSwapLayers = 0;
+  uint32_t lastSwapIds[kMaxLayers] = {0, 0, 0};
 
   uint32_t swapBegin(uint64_t &id) {
     if (active) { ++rejected; return ErrState; }
@@ -367,6 +374,12 @@ struct Session {
     uint32_t rc = parseSwapEnd(st, structBytes, fr);
     if (rc == Ok && fr.swapId != active) rc = ErrState;
     if (rc != Ok) { ++rejected; return rc; }
+    lastSwapLayers = 0;
+    for (uint32_t i = 0; i < kMaxLayers; ++i) {
+      const bool on = (fr.mask & (1u << i)) != 0;
+      lastSwapIds[i] = on ? fr.layer[i].surface : 0;
+      if (on) ++lastSwapLayers;
+    }
     Src srcs[kMaxLayers];
     bool use[kMaxLayers] = {false, false, false};
     for (uint32_t i = 0; i < kMaxLayers; ++i) {
@@ -439,7 +452,7 @@ inline uint32_t dispatch(Session &s, Fb *fb, const Call &c) {
     case kSelIsMainDisplay:
       c.out[0] = 1; produce(c, 1); return Ok;
     case kSelGetLayerDefaultSurface:
-      c.out[0] = 0; produce(c, 1); return Ok;  // no IOSurface yet: id 0
+      c.out[0] = s.defaultSurface; produce(c, 1); return Ok;  // 0 = none yet
     case kSelSwapBegin: {
       uint64_t id = 0;
       const uint32_t r = s.swapBegin(id);

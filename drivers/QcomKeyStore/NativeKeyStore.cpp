@@ -6,6 +6,7 @@
 // (native_keystore_tmark_ee = AppleKeyStore registered on IOResources).
 // Wiring it into Y35A_TMARK is left to the integrator.
 #include <IOKit/IOLib.h>
+#include <sys/proc.h>
 
 #include "NativeKeyStore.h"
 
@@ -28,19 +29,40 @@ IOReturn toIOReturn(uint32_t e) {
     default: return kIOReturnBadArgument;
   }
 }
+
+// Observability state; both guarded by AppleKeyStore::gate.
+uint32_t gOkLoggedMask = 0;
+uint32_t gRejectSeen = 0;
+
+uint32_t selectorBit(uint32_t sel) {
+  switch (sel) {
+    case keystorecore::SelProbe: return 1u << 0;
+    case keystorecore::SelGetLockState: return 1u << 1;
+    case keystorecore::SelGetDeviceState: return 1u << 2;
+    case keystorecore::SelGetExtendedDeviceState: return 1u << 3;
+    default: return 0;
+  }
+}
 }  // namespace
 
 OSDefineMetaClassAndStructors(AppleKeyStore, IOService)
 OSDefineMetaClassAndStructors(AppleKeyStoreUserClient, IOUserClient)
 
 bool AppleKeyStore::start(IOService *provider) {
-  if (!IOService::start(provider)) return false;
+  if (!IOService::start(provider)) {
+    IOLog("Y35A-AKS: start fail super\n");
+    return false;
+  }
   gate = IOLockAlloc();
-  if (!gate) return false;
+  if (!gate) {
+    IOLog("Y35A-AKS: start fail lockalloc\n");
+    return false;
+  }
   setProperty("native-keystore-phase", 1ull, 32);
   registerService();
   native_keystore_tmark_ee = 1;
   native_keystore_started = 1;
+  IOLog("Y35A-AKS: start ok\n");
   return true;
 }
 
@@ -53,27 +75,65 @@ void AppleKeyStore::free() {
 // so no exclusivity: the core is stateless apart from counters.
 IOReturn AppleKeyStore::newUserClient(task_t owningTask, void *securityID,
                                       UInt32 type, IOUserClient **handler) {
-  if (!handler || !gate) return kIOReturnBadArgument;
-  if (type != 0) return kIOReturnUnsupported;
+  const int pid = proc_selfpid();
+  if (!handler || !gate) {
+    IOLog("Y35A-AKS: newUserClient type=%u rc=0x%x pid=%d (badarg)\n",
+          static_cast<unsigned>(type), kIOReturnBadArgument, pid);
+    return kIOReturnBadArgument;
+  }
+  if (type != 0) {
+    IOLog("Y35A-AKS: newUserClient type=%u rc=0x%x pid=%d (reject)\n",
+          static_cast<unsigned>(type), kIOReturnUnsupported, pid);
+    return kIOReturnUnsupported;
+  }
   AppleKeyStoreUserClient *uc = new AppleKeyStoreUserClient;
   if (!uc || !uc->initWithTask(owningTask, securityID, type) || !uc->attach(this) ||
       !uc->start(this)) {
     if (uc) { uc->detach(this); uc->release(); }
+    IOLog("Y35A-AKS: newUserClient type=%u rc=0x%x pid=%d (alloc fail)\n",
+          static_cast<unsigned>(type), kIOReturnNoMemory, pid);
     return kIOReturnNoMemory;
   }
   OSIncrementAtomic(reinterpret_cast<volatile SInt32 *>(&native_keystore_clients));
   *handler = uc;
+  IOLog("Y35A-AKS: newUserClient type=%u rc=0x%x pid=%d (ok)\n",
+        static_cast<unsigned>(type), kIOReturnSuccess, pid);
   return kIOReturnSuccess;
 }
 
 IOReturn AppleKeyStore::dispatchCall(const keystorecore::Call &call) {
   if (!gate) return kIOReturnNotReady;
+  // Snapshot shape inputs before dispatch (produce() rewrites the in/out sizes).
+  const uint32_t sel = call.sel;
+  const uint32_t nIn = call.nIn;
+  const uint32_t stBytes = call.stBytes;
+  const uint32_t soBytes = call.soBytes ? *call.soBytes : 0;
+  bool logOk = false;
+  bool logRej = false;
   IOLockLock(gate);
-  native_keystore_last_selector = call.sel;
+  native_keystore_last_selector = sel;
   const uint32_t rc = keystorecore::dispatch(stats, call);
   native_keystore_calls = stats.calls;
   native_keystore_rejects = stats.rejected;
+  if (rc == keystorecore::Ok) {
+    const uint32_t bit = selectorBit(sel);
+    if (bit && !(gOkLoggedMask & bit)) {
+      gOkLoggedMask |= bit;
+      logOk = true;
+    }
+  } else {
+    const uint32_t n = gRejectSeen++;
+    logRej = (n < 32) || ((n % 256) == 0);
+  }
   IOLockUnlock(gate);
+  if (logOk || logRej) {
+    const int pid = proc_selfpid();
+    if (logOk)
+      IOLog("Y35A-AKS: ok sel=0x%x pid=%d\n", sel, pid);
+    else
+      IOLog("Y35A-AKS: rej sel=0x%x nIn=%u st=%u so=%u rc=%u pid=%d\n", sel,
+            nIn, stBytes, soBytes, rc, pid);
+  }
   return toIOReturn(rc);
 }
 

@@ -203,6 +203,7 @@ struct Surface {
   uint64_t mapBytes;    // infoOffset + kPage
   uint32_t refs, locks, useCount, seed, port;
   uint8_t *kva;         // backing (mapBytes) or null until attached
+  bool kernelOwned;     // holds one permanent kernel ref; userspace can never free it
 };
 
 inline Err layout(const CreateParams &in, Surface &s) {
@@ -293,12 +294,30 @@ class Table {
     Surface *s = find(id);
     if (!s) return ErrUnknown;
     if (s->refs == 0) return ErrState;
+    // The kernel's permanent ref is never dropped by userspace release /
+    // clientClose cleanup: a kernel-owned surface cannot reach refs == 0.
+    if (s->kernelOwned && s->refs <= 1) return ErrState;
     if (--s->refs == 0) {
       totalBytes_ -= s->mapBytes;
       clear(*s);
       if (freed) *freed = true;
     }
     return Ok;
+  }
+
+  // Mark a freshly created surface kernel-owned: its creation ref becomes a
+  // permanent kernel ref. Userspace lookup by id (kSelLookup) retains/releases
+  // on top of it without needing a createPort token.
+  Err markKernelOwned(uint32_t id) {
+    Surface *s = find(id);
+    if (!s) return ErrUnknown;
+    if (s->refs == 0) return ErrState;
+    s->kernelOwned = true;
+    return Ok;
+  }
+  bool isKernelOwned(uint32_t id) const {
+    const Surface *s = find(id);
+    return s && s->kernelOwned;
   }
 
   Err lock(uint32_t id, uint32_t options) {
@@ -425,6 +444,7 @@ class Table {
     s.mapBytes = 0;
     s.refs = s.locks = s.useCount = s.seed = s.port = 0;
     s.kva = nullptr;
+    s.kernelOwned = false;
   }
 
   static void writeInfo(Surface &s) {

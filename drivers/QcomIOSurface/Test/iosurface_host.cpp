@@ -206,8 +206,50 @@ static void testExhaustion() {
   delete b;
 }
 
+// Kernel-owned surface (qcom_iosurface_create_kernel path): created + marked
+// by the kernel; userspace lookup by id works without a port token; userspace
+// client close (release of every client ref) and stray releases never free it.
+static void testKernelOwned() {
+  Backed *b = new Backed;
+  const uint32_t id = b->make(P(720, 1280));
+  CHECK(id != 0);
+  CHECK(!b->t.isKernelOwned(id));
+  CHECK(b->t.markKernelOwned(id) == Ok);
+  CHECK(b->t.isKernelOwned(id));
+  CHECK(b->t.markKernelOwned(0x7fff) == ErrUnknown);
+  const Surface *s = b->t.find(id);
+  CHECK(s && s->refs == 1 && s->port == 0);
+  // userspace lookup by id (kSelLookup): retain + marshal, no createPort token
+  CHECK(b->t.retain(id) == Ok);
+  CHECK(b->t.retain(id) == Ok);
+  std::vector<uint8_t> out(kLockResultBytes, 0);
+  CHECK(b->t.marshal(id, 0x100000000ull, out.data(), out.size()) == Ok);
+  CHECK(get32(out.data() + off::surfaceID) == id);
+  CHECK(get32(out.data() + off::width) == 720 && get32(out.data() + off::height) == 1280);
+  // client close: drop every userspace ref
+  bool freed = true;
+  CHECK(b->t.release(id, &freed) == Ok && !freed);
+  CHECK(b->t.release(id, &freed) == Ok && !freed);
+  // further userspace release cannot steal the kernel ref
+  CHECK(b->t.release(id, &freed) == ErrState && !freed);
+  CHECK(b->t.find(id) != nullptr && b->t.find(id)->refs == 1);
+  // a second client can still look it up after the first closed
+  CHECK(b->t.retain(id) == Ok);
+  CHECK(b->t.marshal(id, 0x200000000ull, out.data(), out.size()) == Ok);
+  CHECK(b->t.release(id, &freed) == Ok && !freed);
+  CHECK(b->t.live() == 1);
+  // ordinary surfaces still free normally alongside it
+  const uint32_t u = b->make(P(16, 16));
+  CHECK(b->t.release(u, &freed) == Ok && freed);
+  CHECK(b->t.live() == 1 && b->t.isKernelOwned(id));
+  b->t.reset();
+  CHECK(b->t.live() == 0 && !b->t.isKernelOwned(id));
+  delete b;
+}
+
 int main() {
   testOffsets();
+  testKernelOwned();
   testHandshake();
   testCreateLookupRelease();
   testLockMarshal();

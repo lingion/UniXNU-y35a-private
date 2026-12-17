@@ -1,0 +1,96 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 820d29f..e25872a 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -819,6 +819,55 @@ set_proc_name(struct image_params *imgp, proc_t p)
+ 	p->p_comm[imgp->ip_ndp->ni_cnd.cn_namelen] = '\0';
+ }
+ 
++/*
++ * y35a_exec_trace: opt-in (boot-arg y35a_exec_trace=1, default OFF) exec/exit
++ * tracing with hard print budgets so the Y35ACON1 console ring is never flooded.
++ */
++int y35a_exec_trace_on(void);
++int y35a_exec_trace_allow(proc_t p);
++
++static int y35a_exec_trace = -1;
++static volatile SInt32 y35a_prio_budget = 160;
++static volatile SInt32 y35a_xpcproxy_budget = 64;
++static volatile SInt32 y35a_exec_budget = 256;
++static const char *const y35a_exec_prio[] = {
++	"launchd", "backboardd", "SpringBoard", "securityd", "keybagd",
++	"WindowServer", "logd", "cfprefsd", "installd", "mediaserverd", NULL
++};
++
++int
++y35a_exec_trace_on(void)
++{
++	if (y35a_exec_trace < 0) {
++		int v = 0;
++		if (!PE_parse_boot_argn("y35a_exec_trace", &v, sizeof(v))) {
++			v = 0;
++		}
++		y35a_exec_trace = (v != 0) ? 1 : 0;
++	}
++	return y35a_exec_trace;
++}
++
++/* OSDecrementAtomic returns the value before the decrement (4903 OSAtomic.h). */
++int
++y35a_exec_trace_allow(proc_t p)
++{
++	int i;
++
++	if (p == PROC_NULL) {
++		return 0;
++	}
++	if (strncmp(p->p_comm, "xpcproxy", sizeof(p->p_comm)) == 0) {
++		return OSDecrementAtomic(&y35a_xpcproxy_budget) > 0;
++	}
++	for (i = 0; y35a_exec_prio[i] != NULL; i++) {
++		if (strncmp(p->p_comm, y35a_exec_prio[i], sizeof(p->p_comm)) == 0) {
++			return OSDecrementAtomic(&y35a_prio_budget) > 0;
++		}
++	}
++	return OSDecrementAtomic(&y35a_exec_budget) > 0;
++}
++
+ /*
+  * exec_mach_imgact
+  *
+@@ -1290,6 +1339,10 @@ grade:
+ 	dtrace_proc_exec(p);
+ #endif
+ 
++	if (y35a_exec_trace_on() && y35a_exec_trace_allow(p)) {
++		printf("y35a_exec: pid=%d ppid=%d %s\n", p->p_pid, p->p_ppid, p->p_comm);
++	}
++
+ 	if (kdebug_enable) {
+ 		long args[4] = {};
+ 
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+index e958587..ee7b831 100644
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -150,6 +150,9 @@ void dtrace_proc_exit(proc_t p);
+ #include <security/mac_framework.h>
+ #include <security/mac_mach_internal.h>
+ #include <sys/syscall.h>
++
++extern int y35a_exec_trace_on(void);
++extern int y35a_exec_trace_allow(proc_t);
+ #endif /* CONFIG_MACF */
+ 
+ void proc_prepareexit(proc_t p, int rv, boolean_t perf_notify);
+@@ -1097,6 +1100,10 @@ proc_exit(proc_t p)
+ 
+ 	uth = current_uthread();
+ 
++	if (y35a_exec_trace_on() && y35a_exec_trace_allow(p)) {
++		printf("y35a_exit: pid=%d %s status=0x%x\n", p->p_pid, p->p_comm, p->p_xstat);
++	}
++
+ 	proc_lock(p);
+ 	proc_transstart(p, 1, 0);
+ 	if (!(p->p_lflag & P_LEXIT)) {

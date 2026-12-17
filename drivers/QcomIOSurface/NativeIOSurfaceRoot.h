@@ -25,6 +25,11 @@ struct qcom_iosurface_desc {
   uint32_t id, width, height, bytesPerElement, bytesPerRow, pixelFormat, allocSize, seed;
 };
 uint32_t qcom_iosurface_describe(uint32_t id, struct qcom_iosurface_desc *out);
+// Kernel-owned surface for QcomDisplay's default layer. Takes ONLY the root
+// gate (never calls into QcomDisplay). The surface holds a permanent kernel
+// ref: userspace release/clientClose cannot free it, while lookup by id via
+// IOSurfaceRootUserClient works without a createPort token. 0 = success.
+uint32_t qcom_iosurface_create_kernel(uint32_t w, uint32_t h, uint32_t fourcc, uint32_t *outId);
 uint32_t qcom_iosurface_copy_rect(uint32_t id, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
                                   void *dst, uint64_t dstStride, uint64_t dstCap);
 }

@@ -1,0 +1,36 @@
+diff --git a/bsd/kern/kern_phase_a_amfi.c b/bsd/kern/kern_phase_a_amfi.c
+index 013a062..7d7176a 100644
+--- a/bsd/kern/kern_phase_a_amfi.c
++++ b/bsd/kern/kern_phase_a_amfi.c
+@@ -29,6 +29,9 @@
+ #include <kern/cs_blobs.h>
+ #include <security/mac_framework.h>
+ #include <security/mac_policy.h>
++#include <sys/priv.h>
++#include <kern/task.h>
++#include <IOKit/IOBSD.h>
+ 
+ /* Delegation surface of the vendored entitlements body (miniamfi.c
+  * semantics): the queries answer from the XML entitlements plist embedded
+@@ -115,7 +118,21 @@ y35a_phase_a_amfi_syscall(__unused struct proc *p, int call, user_addr_t arg)
+ 	return copyout(&output, args.output_flags, sizeof(output));
+ }
+ 
++/* Grant PRIV_PROC_CPUMON_OVERRIDE to tasks entitled to override cpumon
++ * (real AMFI behaviour); every other privilege stays with the default
++ * superuser/other-policy decision. */
++static int
++y35a_miniamfi_priv_grant(kauth_cred_t cred __unused, int priv)
++{
++	if (priv == PRIV_PROC_CPUMON_OVERRIDE &&
++	    IOTaskHasEntitlement(current_task(), "com.apple.private.kernel.override-cpumon")) {
++		return 0;
++	}
++	return EPERM;
++}
++
+ static const struct mac_policy_ops y35a_phase_a_amfi_ops = {
++	.mpo_priv_grant = y35a_miniamfi_priv_grant,
+ 	.mpo_vnode_check_signature = y35a_phase_a_amfi_vnode_check_signature,
+ 	.mpo_policy_syscall = y35a_phase_a_amfi_syscall,
+ };

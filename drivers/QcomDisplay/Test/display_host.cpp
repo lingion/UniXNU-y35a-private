@@ -117,7 +117,14 @@ int main() {
   assert(call(s, &fb, kSelGetID, nullptr, 0, out, 1, &got) == Ok && out[0] == 0);
   assert(call(s, &fb, kSelIsMainDisplay, nullptr, 0, out, 1, &got) == Ok && out[0] == 1);
   uint64_t lin[2] = {0, 0};
+  out[0] = 0xdead;
   assert(call(s, &fb, kSelGetLayerDefaultSurface, lin, 2, out, 1, &got) == Ok);
+  assert(got == 1 && out[0] == 0);  // unset -> 0
+  s.defaultSurface = 0x1234;
+  assert(call(s, &fb, kSelGetLayerDefaultSurface, lin, 2, out, 1, &got) == Ok);
+  assert(got == 1 && out[0] == 0x1234);  // configured id
+  s.defaultSurface = 0;
+  assert(s.lastSwapLayers == 0 && s.lastSwapIds[0] == 0);
   puts("2. GetDisplaySize/GetID/IsMainDisplay/GetLayerDefaultSurface: ok");
 
   // 3. shape enforcement (fail closed)
@@ -231,6 +238,8 @@ int main() {
     addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{100, 200, W, H});
     const uint32_t sw = s.swaps;
     assert(end(s, fb, t) == Ok && s.swaps == sw + 1 && s.active == 0);
+    assert(s.lastSwapLayers == 1 && s.lastSwapIds[0] == 7 && s.lastSwapIds[1] == 0 &&
+           s.lastSwapIds[2] == 0);
     for (uint32_t y = 0; y < H; ++y)
       for (uint32_t x = 0; x < W; ++x) assert(pxIs(100 + x, 200 + y, 0xa1, x, y));
     assert(mem[200 * kStride + 99 * 3] == 0x5a && mem[200 * kStride + 104 * 3] == 0x5a);
@@ -246,6 +255,8 @@ int main() {
     addLayer(t, 1, 8, Rect{0, 0, W, H}, Rect{20, 400, W, H});
     addLayer(t, 2, 9, Rect{0, 0, W, H}, Rect{2, 400, W, H});  // overlaps 0
     assert(end(s, fb, t) == Ok);
+    assert(s.lastSwapLayers == 3 && s.lastSwapIds[0] == 7 && s.lastSwapIds[1] == 8 &&
+           s.lastSwapIds[2] == 9);
     assert(pxIs(0, 400, 0xa1, 0, 0) && pxIs(1, 402, 0xa1, 1, 2));
     for (uint32_t y = 0; y < H; ++y)
       for (uint32_t x = 0; x < W; ++x) {
@@ -275,6 +286,7 @@ int main() {
     std::vector<uint8_t> t2 = frame(uint32_t(j));
     addLayer(t2, 0, 8, Rect{1, 1, 2, 2}, Rect{718, 1278, 2, 2}, 2);
     assert(end(s, fb, t2) == Ok);
+    assert(s.lastSwapLayers == 1 && s.lastSwapIds[0] == 8 && s.lastSwapIds[2] == 0);
     assert(pxIs(718, 1278, 0xb2, 1, 2) && pxIs(719, 1279, 0xb2, 2, 1));
     assert(mem[1277 * kStride + 718 * 3] == 0x5a);  // row above untouched
     assert(mem[1278 * kStride + 717 * 3] == 0x5a);  // column left untouched

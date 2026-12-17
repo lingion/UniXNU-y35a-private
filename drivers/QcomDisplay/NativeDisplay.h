@@ -16,6 +16,11 @@
 
 class IOMemoryMap;
 
+// Kernel-owned default-layer surface from QcomIOSurface (weak: QcomDisplay
+// loads and works without it). Never called while holding NativeDisplay::gate.
+extern "C" uint32_t qcom_iosurface_create_kernel(uint32_t w, uint32_t h, uint32_t fourcc,
+                                                 uint32_t *outId) __attribute__((weak_import));
+
 class IOMobileFramebuffer : public IOService {
   OSDeclareDefaultStructors(IOMobileFramebuffer)
 };
@@ -39,6 +44,8 @@ class NativeDisplay : public IOMobileFramebuffer {
  private:
   IOMemoryMap *fbMap = nullptr;
   IOLock *gate = nullptr;
+  IOLock *defaultSurfInitLock = nullptr;  // serialises lazy default-surface create
+  volatile uint32_t defaultSurfaceId = 0;
   displaycore::Session session;
   displaycore::Fb fb = {};
   bool clientOpen = false;
@@ -50,6 +57,7 @@ class IOMobileFramebufferUserClient : public IOUserClient {
  public:
   bool start(IOService *provider) override;
   IOReturn clientClose() override;
+  IOReturn registerNotificationPort(mach_port_t port, UInt32 type, UInt32 refCon) override;
   IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
                           IOExternalMethodDispatch *dispatch, OSObject *target,
                           void *reference) override;

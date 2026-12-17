@@ -30,6 +30,9 @@ namespace {
 using namespace iosurfacecore;
 
 QcomIOSurfaceRoot *gRoot = nullptr;
+uint32_t gIosLog = 0;  // first-16 create/lookup log budget
+uint32_t gIosRejLog = 0;
+bool rejLogDue() { const uint32_t n = gIosRejLog++; return n < 16 || (n & 0xff) == 0; }
 
 IOReturn toIOReturn(uint32_t e) {
   switch (e) {
@@ -118,9 +121,15 @@ void registerDisplayResolver(QcomIOSurfaceRoot *r) {
 
 // --- root -----------------------------------------------------------------
 bool QcomIOSurfaceRoot::start(IOService *provider) {
-  if (!IOService::start(provider)) return false;
+  if (!IOService::start(provider)) {
+    IOLog("Y35A-IOSURF: start failed reason=super\n");
+    return false;
+  }
   gate_ = IOLockAlloc();
-  if (!gate_) return false;
+  if (!gate_) {
+    IOLog("Y35A-IOSURF: start failed reason=gate-alloc\n");
+    return false;
+  }
   table_.reset();
   setName("IOCoreSurfaceRoot");
   setProperty("IOUserClientClass", "IOSurfaceRootUserClient");
@@ -133,6 +142,7 @@ bool QcomIOSurfaceRoot::start(IOService *provider) {
   native_iosurface_started = 1;
 #endif
   registerDisplayResolver(this);
+  IOLog("Y35A-IOSURF: start ok name=IOCoreSurfaceRoot max=%u\n", uint32_t(kMaxSurfaces));
   return true;
 }
 
@@ -166,6 +176,7 @@ IOReturn QcomIOSurfaceRoot::newUserClient(task_t owningTask, void *securityID, U
   if (!uc->attach(this)) { uc->release(); return kIOReturnError; }
   if (!uc->start(this)) { uc->detach(this); uc->release(); return kIOReturnError; }
   *handler = uc;
+  IOLog("Y35A-IOSURF: newUserClient type=%u rc=0\n", uint32_t(type));
   return kIOReturnSuccess;
 }
 
@@ -288,6 +299,31 @@ extern "C" uint32_t qcom_iosurface_copy_rect(uint32_t id, uint32_t x, uint32_t y
   const uint32_t e = r->tableLocked().copyRect(id, x, y, w, h, static_cast<uint8_t *>(dst),
                                                dstStride, dstCap);
   IOLockUnlock(r->gate());
+  return e;
+}
+
+extern "C" uint32_t qcom_iosurface_create_kernel(uint32_t w, uint32_t h, uint32_t fourcc,
+                                                 uint32_t *outId) {
+  QcomIOSurfaceRoot *r = gRoot;
+  if (!outId) return ErrArg;
+  *outId = 0;
+  if (!r || !r->gate()) return ErrState;
+  CreateParams p = {w, h, 4, 0, fourcc, 0, 0};
+  uint32_t id = 0, e = Ok;
+  IOLockLock(r->gate());
+  const IOReturn rc = r->createLocked(p, &id);
+  if (rc != kIOReturnSuccess) {
+    e = ErrFull;
+  } else {
+    e = r->tableLocked().markKernelOwned(id);
+    if (e != Ok) { r->releaseLocked(id); id = 0; }
+  }
+  const uint32_t n = gIosLog++;
+  IOLockUnlock(r->gate());
+  if (e == Ok) *outId = id;
+  if (n < 16)
+    IOLog("Y35A-IOSURF: create_kernel w=%u h=%u fourcc=0x%x id=%u rc=0x%x e=%u\n", w, h, fourcc,
+          id, uint32_t(rc), e);
   return e;
 }
 
@@ -467,12 +503,14 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   // Descriptor-backed (>4K) struct I/O is not used by these selectors.
   if (a->structureInputDescriptor || a->structureOutputDescriptor) {
     ++native_iosurface_rejects;
+    if (rejLogDue()) IOLog("Y35A-IOSURF: reject sel=0x%x reason=descriptor\n", selector);
     return kIOReturnBadArgument;
   }
   const Err shape = checkShape(selector, a->scalarInputCount, a->structureInputSize,
                                a->structureOutputSize, a->scalarOutputCount);
   if (shape != Ok) {
     ++native_iosurface_rejects;
+    if (rejLogDue()) IOLog("Y35A-IOSURF: reject sel=0x%x reason=shape e=%u\n", selector, shape);
     return toIOReturn(shape);
   }
   if ((a->structureInputSize && !a->structureInput) ||
@@ -481,14 +519,24 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
     return kIOReturnBadArgument;
   }
   uint32_t outLen = 0;
+  const uint32_t in0 = a->scalarInputCount ? uint32_t(a->scalarInput[0]) : 0;
   IOLockLock(owner_->gate());
   const IOReturn r = dispatchLocked(selector, a, static_cast<const uint8_t *>(a->structureInput),
                                     a->structureInputSize,
                                     static_cast<uint8_t *>(a->structureOutput),
                                     a->structureOutputSize, &outLen);
+  const bool track = selector == kSelCreate || selector == kSelLookup ||
+                     selector == kSelLookupFromMachPort;
+  const uint32_t n = track ? gIosLog++ : 0xffffffffu;
+  const bool rejDue = r != kIOReturnSuccess && rejLogDue();
   IOLockUnlock(owner_->gate());
   a->structureOutputSize = r == kIOReturnSuccess ? outLen : 0;
   if (r != kIOReturnSuccess) ++native_iosurface_rejects;
+  if (n < 16)
+    IOLog("Y35A-IOSURF: sel=0x%x in0=%u rc=0x%x out=%u\n", selector, in0, uint32_t(r), outLen);
+  else if (rejDue)
+    IOLog("Y35A-IOSURF: reject sel=0x%x in0=%u rc=0x%x n=%u\n", selector, in0, uint32_t(r),
+          native_iosurface_rejects);
   return r;
 }
 

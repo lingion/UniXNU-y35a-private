@@ -4,6 +4,9 @@
 // from IOHIDDevice4903.cpp so the component keeps a single entry
 // translation unit).
 #include <IOKit/IOLib.h>
+#include <libkern/c++/OSArray.h>
+#include <libkern/c++/OSDictionary.h>
+#include <libkern/c++/OSNumber.h>
 #include <kern/clock.h>
 #include <mach/message.h>
 
@@ -26,10 +29,15 @@ volatile uint32_t native_hid_wire12_drops = 0;   // streams dropped (queue full)
 #endif
 }
 
-OSDefineMetaClassAndStructors(HidShimEventService, IOService)
+OSDefineMetaClassAndStructors(IOHIDEventService, IOService)
+
+#pragma push_macro("super")
+#undef super
+#define super IOHIDEventService
+OSDefineMetaClassAndStructors(HidShimEventService, IOHIDEventService)
 
 bool HidShimEventService::init(OSDictionary *dictionary) {
-  if (!IOService::init(dictionary)) return false;
+  if (!super::init(dictionary)) return false;
   _lock = nullptr;
   _ringMem = nullptr;
   _port = MACH_PORT_NULL;
@@ -44,7 +52,7 @@ bool HidShimEventService::init(OSDictionary *dictionary) {
 }
 
 bool HidShimEventService::start(IOService *provider) {
-  if (!IOService::start(provider)) return false;
+  if (!super::start(provider)) return false;
   const uint32_t bytes = hidphaseb::HidEventRing::bytesFor(kRingCapacity);
   const vm_size_t mapped = round_page(bytes);
   _lock = IOLockAlloc();
@@ -76,6 +84,20 @@ bool HidShimEventService::start(IOService *provider) {
   setProperty(kHidShimEventDialectKey, kHidShimEventDialect4903);
   setProperty("PrimaryUsagePage", 0x0Dull, 32);
   setProperty("PrimaryUsage", 0x04ull, 32);
+  if (!getProperty("DeviceUsagePairs")) {
+    // IOHIDFamily matching shape: [{DeviceUsagePage=0x0D, DeviceUsage=0x04}].
+    OSArray *pairs = OSArray::withCapacity(1);
+    OSDictionary *pair = OSDictionary::withCapacity(2);
+    OSNumber *page = OSNumber::withNumber(0x0Dull, 32);
+    OSNumber *usage = OSNumber::withNumber(0x04ull, 32);
+    if (pairs && pair && page && usage && pair->setObject("DeviceUsagePage", page) &&
+        pair->setObject("DeviceUsage", usage) && pairs->setObject(pair))
+      setProperty("DeviceUsagePairs", pairs);
+    if (usage) usage->release();
+    if (page) page->release();
+    if (pair) pair->release();
+    if (pairs) pairs->release();
+  }
   setProperty("Built-In", true);
   setProperty("DisplayIntegrated", true);
   setProperty("Transport", "I2C");
@@ -83,9 +105,10 @@ bool HidShimEventService::start(IOService *provider) {
   setProperty("UniXNUEventRingBytes", (unsigned long long)mapped, 32);
   registerService();
   native_hid_event_service_started = 1;
+  IOLog("Y35A-HID: event service started ring=%u\n", unsigned(mapped));
   return true;
 fail:
-  IOService::stop(provider);
+  super::stop(provider);
   return false;
 }
 
@@ -96,7 +119,7 @@ void HidShimEventService::stop(IOService *provider) {
   setWirePort(MACH_PORT_NULL);
   native_hid_wire12_tmark = 0;
 #endif
-  IOService::stop(provider);
+  super::stop(provider);
 }
 
 void HidShimEventService::free() {
@@ -105,7 +128,7 @@ void HidShimEventService::free() {
   if (_wireMem) { _wireMem->release(); _wireMem = nullptr; }
 #endif
   if (_lock) { IOLockFree(_lock); _lock = nullptr; }
-  IOService::free();
+  super::free();
 }
 
 void HidShimEventService::setExtent(uint32_t width, uint32_t height) {
@@ -243,8 +266,11 @@ IOReturn HidShimEventService::newUserClient(task_t owningTask, void *securityID,
     return kIOReturnError;
   }
   *handler = client;
+  IOLog("Y35A-HID: user client opened type=0x%08x\n", unsigned(type));
   return kIOReturnSuccess;
 }
+#undef super
+#pragma pop_macro("super")
 
 OSDefineMetaClassAndStructors(HidShimUserClient, IOUserClient)
 
