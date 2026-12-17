@@ -113,6 +113,7 @@ IOReturn AppleKeyStore::dispatchCall(const keystorecore::Call &call) {
   // Snapshot shape inputs before dispatch (produce() rewrites the in/out sizes).
   const uint32_t sel = call.sel;
   const uint32_t nIn = call.nIn;
+  const uint32_t nOut = call.nOut ? *call.nOut : 0;  // capacity, pre-dispatch
   const uint32_t stBytes = call.stBytes;
   const uint32_t soBytes = call.soBytes ? *call.soBytes : 0;
   bool logOk = false;
@@ -138,8 +139,8 @@ IOReturn AppleKeyStore::dispatchCall(const keystorecore::Call &call) {
     if (logOk)
       IOLog("Y35A-AKS: ok sel=0x%x pid=%d\n", sel, pid);
     else
-      IOLog("Y35A-AKS: rej sel=0x%x nIn=%u st=%u so=%u rc=%u pid=%d\n", sel,
-            nIn, stBytes, soBytes, rc, pid);
+      IOLog("Y35A-AKS: rej sel=0x%x nIn=%u nOut=%u st=%u so=%u rc=%u pid=%d\n",
+            sel, nIn, nOut, stBytes, soBytes, rc, pid);
   }
   return toIOReturn(rc);
 }

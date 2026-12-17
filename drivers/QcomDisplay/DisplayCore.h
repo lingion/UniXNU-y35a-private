@@ -56,17 +56,29 @@ enum Selector : uint32_t {
   kSelEnableStatistics = 13,
   kSelSetFlags = 14,
   kSelSetDebugFlags = 15,
+  kSelSetGammaTable = 17,       // struct-in 0xc0c, 0 scalars (kern_SetGammaTable)
   kSelIsMainDisplay = 18,
+  kSelSetWhiteOnBlackMode = 19,  // 1 scalar in (kern_SetWhiteOnBlackMode)
   kSelSwapSignal = 20,
   kSelSetDisplayDevice = 22,
+  // kSelGetGammaTable (27) is INTENTIONALLY unlisted: it answers with a
+  // 0xc0c-byte structureOutput blob (257x3 u32 gamma) whose contents cannot
+  // be validated here; a fabricated table could be echoed back by the client
+  // into SetGammaTable and applied to real colour. Stays ErrSelector.
+  kSelGetDotPitch = 28,          // 0 in, 1 scalar out (kern_GetDotPitch)
+  kSelGetDisplayArea = 29,       // 0 in, inline 8-byte structureOutput
   kSelEnableDisableDithering = 30,
+  kSelSetUnderrunColor = 31,     // 1 scalar in (kern_SetUnderrunColor)
   kSelEnableDisableVideoPowerSavings = 33,
+  kSelSetRenderingAngle = 43,    // struct-in 4 (one f32), 0 scalars
   kSelSurfaceIsReplaceable = 49,
   kSelSetBrightnessCorrection = 50,
   kSelSetColorRemapMode = 51,
   kSelSwapCancel = 52,
   kSelSetCanvasSize = 53,
   kSelGetColorRemapMode = 57,
+  kSelSPLCSetBrightness = 66,    // 1 scalar in (kern_SPLCSetBrightness)
+  kSelSPLCGetBrightness = 67,    // 0 in, 1 scalar out (kern_SPLCGetBrightness)
   kSelSetParameter = 68,
   kSelNotifications = 72,
   kSelChangeFrameInfo = 73,
@@ -95,39 +107,56 @@ static_assert(kOffTransform + 4 * kMaxLayers <= kSwapEndStructBytes, "xf");
 
 struct MethodShape {
   uint32_t sel;
-  int32_t scalarIn;   // exact count, -1 = any
-  int32_t scalarOut;  // minimum capacity, -1 = any
-  int32_t structIn;   // exact bytes, -1 = any
+  int32_t scalarIn;    // exact count, -1 = any
+  int32_t scalarOut;   // minimum capacity, -1 = any
+  int32_t structIn;    // exact bytes, -1 = any
+  int32_t structOut;   // exact inline output bytes, -1 = any, 0 = none
 };
+// W29-1 measured values (iomfb.dis 16G102):
+constexpr uint32_t kDotPitchDpi = 294;            // sel 28 scalar out (unit [UNVERIFIED])
+constexpr uint32_t kGammaTableStructBytes = 0xc0c;  // 257 entries x 3 x u32 (LE check in dis)
+constexpr uint32_t kDisplayAreaStructBytes = 8;   // sel 29: two u32 (x, y or w, h) [UNVERIFIED]
+constexpr uint32_t kRenderingAngleStructBytes = 4;  // sel 43: one f32 angle
 // Counts read from the framework call sites (w3 input count, output count
 // stored to the stack before the call). Unlisted selectors fail closed.
+// structOut == -1 means "no opinion" (W28-1 live telemetry: SupportedFrameInfo
+// arrives with 0x40 in the output-struct slot although it outputs scalars);
+// only selectors that WRITE a structure are pinned to an exact size.
 constexpr MethodShape kMethods[] = {
-    {kSelGetLayerDefaultSurface, 2, 1, 0},
-    {kSelSwapBegin, 0, 1, 0},
-    {kSelSwapEnd, 0, 0, int32_t(kSwapEndStructBytes)},
-    {kSelSwapWait, 3, 0, 0},
-    {kSelGetID, 0, 1, 0},
-    {kSelGetDisplaySize, 0, 2, 0},
-    {kSelIsMainDisplay, 0, 1, 0},
-    {kSelSwapSignal, -1, -1, 0},
-    {kSelSwapCancel, -1, -1, 0},
-    {kSelSetCanvasSize, -1, -1, 0},
-    {kSelNotifications, -1, -1, 0},
-    {kSelRequestPowerChange, 1, 0, 0},
-    {kSelEnableStatistics, 1, 0, 0},
-    {kSelSetFlags, 2, 0, 0},
-    {kSelSetDebugFlags, 2, -1, 0},
-    {kSelSetDisplayDevice, 1, 0, 0},
-    {kSelEnableDisableDithering, 1, 0, 0},
-    {kSelEnableDisableVideoPowerSavings, 1, 0, 0},
-    {kSelSurfaceIsReplaceable, 1, 1, 0},
-    {kSelSetBrightnessCorrection, 1, 0, 0},
-    {kSelSetColorRemapMode, 1, 0, 0},
-    {kSelGetColorRemapMode, 0, 1, 0},
-    {kSelSetParameter, -1, -1, -1},
-    {kSelChangeFrameInfo, 2, 0, 0},
-    {kSelSupportedFrameInfo, 1, 1, 0},
-    {kSelGetDriverInstance, 0, 1, 0},
+    {kSelGetLayerDefaultSurface, 2, 1, 0, -1},
+    {kSelSwapBegin, 0, 1, 0, -1},
+    {kSelSwapEnd, 0, 0, int32_t(kSwapEndStructBytes), -1},
+    {kSelSwapWait, 3, 0, 0, -1},
+    {kSelGetID, 0, 1, 0, -1},
+    {kSelGetDisplaySize, 0, 2, 0, -1},
+    {kSelSetGammaTable, 0, 0, int32_t(kGammaTableStructBytes), -1},
+    {kSelSetWhiteOnBlackMode, 1, 0, 0, -1},
+    {kSelIsMainDisplay, 0, 1, 0, -1},
+    {kSelSwapSignal, -1, -1, 0, -1},
+    {kSelRequestPowerChange, 1, 0, 0, -1},
+    {kSelEnableStatistics, 1, 0, 0, -1},
+    {kSelSetFlags, 2, 0, 0, -1},
+    {kSelSetDebugFlags, 2, -1, 0, -1},
+    {kSelSetDisplayDevice, 1, 0, 0, -1},
+    {kSelGetDotPitch, 0, 1, 0, -1},
+    {kSelGetDisplayArea, 0, 0, 0, int32_t(kDisplayAreaStructBytes)},
+    {kSelEnableDisableDithering, 1, 0, 0, -1},
+    {kSelSetUnderrunColor, 1, 0, 0, -1},
+    {kSelEnableDisableVideoPowerSavings, 1, 0, 0, -1},
+    {kSelSetRenderingAngle, 0, 0, int32_t(kRenderingAngleStructBytes), -1},
+    {kSelSurfaceIsReplaceable, 1, 1, 0, -1},
+    {kSelSetBrightnessCorrection, 1, 0, 0, -1},
+    {kSelSetColorRemapMode, 1, 0, 0, -1},
+    {kSelSwapCancel, -1, -1, 0, -1},
+    {kSelSetCanvasSize, -1, -1, 0, -1},
+    {kSelGetColorRemapMode, 0, 1, 0, -1},
+    {kSelSPLCSetBrightness, 1, 0, 0, -1},
+    {kSelSPLCGetBrightness, 0, 1, 0, -1},
+    {kSelSetParameter, -1, -1, -1, -1},
+    {kSelNotifications, -1, -1, 0, -1},
+    {kSelChangeFrameInfo, 2, 0, 0, -1},
+    {kSelSupportedFrameInfo, 1, 1, 0, -1},
+    {kSelGetDriverInstance, 0, 1, 0, -1},
 };
 
 enum Err : uint32_t {
@@ -367,6 +396,8 @@ struct Session {
   uint32_t lastSwapIds[kMaxLayers] = {0, 0, 0};
   // SetColorRemapMode / GetColorRemapMode round-trip value.
   uint32_t colorRemapMode = 0;
+  // SPLCSetBrightness / SPLCGetBrightness round-trip value (16G102 scalar).
+  uint32_t splcBrightness = 0;
 
   uint32_t swapBegin(uint64_t &id) {
     if (active) { ++rejected; return ErrState; }
@@ -453,6 +484,8 @@ struct Call {
   uint32_t *nOut;  // in: capacity, out: produced
   const void *st;
   uint32_t stBytes;
+  void *stOut;             // inline structure output buffer (null = absent)
+  uint32_t *stOutBytes;    // in: capacity, out: produced bytes
 };
 
 inline uint32_t checkShape(const Call &c) {
@@ -467,11 +500,34 @@ inline uint32_t checkShape(const Call &c) {
   // structIn == -1 (SetParameter) accepts any size; SwapEnd stays exact 0x278.
   if (m->structIn >= 0 && c.stBytes != uint32_t(m->structIn)) return ErrShape;
   if (c.stBytes && !c.st) return ErrArg;
+  // structOut >= 0 pins selectors that WRITE a structure (GetDisplayArea, 8).
+  // Capacity must cover it; the driver then answers exactly that many bytes.
+  if (m->structOut >= 0) {
+    if (!c.stOut || !c.stOutBytes) return ErrShape;
+    if (*c.stOutBytes < uint32_t(m->structOut)) return ErrShape;
+  }
   return Ok;
 }
 
 inline void produce(const Call &c, uint32_t n) {
   if (c.nOut) *c.nOut = n;
+}
+
+// Pinned inline structure-output size for a selector: >= 0 means dispatch
+// writes exactly that many bytes into Call::stOut, -1 means the selector is
+// scalar or struct-in only (unlisted selectors fail closed with ErrSelector
+// anyway). The kernel shell consults this BEFORE dispatch to decide whether
+// to wire the IOKit structureOutput buffer into the Call at all.
+inline int32_t structOutBytesFor(uint32_t sel) {
+  for (const MethodShape &k : kMethods)
+    if (k.sel == sel) return k.structOut;
+  return -1;
+}
+
+// LE u32 store (unaligned-safe), mirror of rd32.
+inline void wr32le(uint8_t *p, uint32_t off, uint32_t v) {
+  p[off] = uint8_t(v); p[off + 1] = uint8_t(v >> 8);
+  p[off + 2] = uint8_t(v >> 16); p[off + 3] = uint8_t(v >> 24);
 }
 
 // Kernel and host share this dispatcher verbatim.
@@ -507,6 +563,25 @@ inline uint32_t dispatch(Session &s, Fb *fb, const Call &c) {
       s.colorRemapMode = uint32_t(c.in[0]); produce(c, 0); return Ok;
     case kSelGetColorRemapMode:
       c.out[0] = s.colorRemapMode; produce(c, 1); return Ok;
+    case kSelGetDotPitch:
+      // kern_GetDotPitch reads (u32)scalarOut[0]. 294 is the bring-up value
+      // from the W29-1 task; its provenance and unit (DPI, 16.16 fixed or
+      // micrometres) are both [UNVERIFIED].
+      c.out[0] = kDotPitchDpi; produce(c, 1); return Ok;
+    case kSelGetDisplayArea: {
+      // kern_GetDisplayArea (sel 29): 0 scalars in, 8-byte inline struct out
+      // (x5 = &size preloaded with 8). Two u32; field meaning [UNVERIFIED] —
+      // the splash geometry width/height is the safe bring-up answer.
+      uint8_t *p = static_cast<uint8_t *>(c.stOut);
+      wr32le(p, 0, kWidth); wr32le(p, 4, kHeight);
+      if (c.stOutBytes) *c.stOutBytes = kDisplayAreaStructBytes;
+      produce(c, 0);
+      return Ok;
+    }
+    case kSelSPLCSetBrightness:
+      s.splcBrightness = uint32_t(c.in[0]); produce(c, 0); return Ok;
+    case kSelSPLCGetBrightness:
+      c.out[0] = s.splcBrightness; produce(c, 1); return Ok;
     case kSelSetParameter:
       if (c.nOut) produce(c, 0);
       return Ok;

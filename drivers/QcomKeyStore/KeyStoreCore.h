@@ -86,17 +86,28 @@ static const uint8_t kWrapDeviceConst[32] = {
   0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
 };
 
-// Two entries for SelGetSystem (nIn=0 and nIn=1) are selected by findShape.
+// Several selectors carry more than one shape; findShape picks by
+// (sel, nIn, outCap):
+//   SelGetSystem  nIn=0 / nIn=1
+//   SelAssertDrop nIn=1 / nIn=2   (securityd _aks_assert_drop passes nIn=2,
+//                                  live telemetry: rej sel=0x1b nIn=2 rc=2)
+//   SelUnwrapKey  nIn=2 with scalarOut 1 or 0 (securityd _aks_unwrap_key
+//                                  passes no scalarOut buffer: x6=x7=0, live
+//                                  telemetry: rej sel=0xb nIn=2 st=72 so=72)
+// SelWrapKey (0xa) always supplies &scalarOut/&nScalarOut, so it keeps one
+// entry with scalarOutMin=1.
 static const MethodShape kMethods[] = {
   {SelProbe, 0, 0, 0, 0},
   {SelWrapKey, 2, 1, 32, 72},
   {SelUnwrapKey, 2, 1, 72, 32},
+  {SelUnwrapKey, 2, 0, 72, 32},
   {SelGetSystem, 0, 1, 0, 0},
   {SelGetSystem, 1, 1, 0, 0},
   {SelGetLockState, 1, 1, 0, 0},
   {SelGetDeviceState, 1, 0, 0, 1},
   {SelAssertHold, 3, 0, 0, 0},
   {SelAssertDrop, 1, 0, 0, 0},
+  {SelAssertDrop, 2, 0, 0, 0},
   {SelStashLoad, 2, 1, 0, 0},
   {SelGetExtendedDeviceState, 1, 0, 0, 1},
   {SelAssertConsume, 1, 0, 0, 0},
@@ -131,17 +142,24 @@ struct Stats {
   uint32_t stateQueries;
 };
 
-// A selector may carry several shapes (SelGetSystem: nIn=0 or nIn=1). Prefer
-// the entry whose scalarIn matches nIn; otherwise return the first entry for
-// the selector so checkShape fails closed with ErrShape (not ErrSelector).
-inline const MethodShape *findShape(uint32_t sel, uint32_t nIn) {
+// A selector may carry several shapes (SelGetSystem/SelAssertDrop: nIn
+// variants; SelUnwrapKey: scalarOut 1 or 0). Prefer the entry whose scalarIn
+// matches nIn AND whose scalarOutMin fits the caller's out capacity (entries
+// are ordered most-demanding first); else the first entry whose scalarIn
+// matches; else the first entry for the selector, so checkShape fails closed
+// with ErrShape (not ErrSelector).
+inline const MethodShape *findShape(uint32_t sel, uint32_t nIn, uint32_t outCap) {
   const MethodShape *first = 0;
+  const MethodShape *inMatch = 0;
   for (size_t i = 0; i < sizeof(kMethods) / sizeof(kMethods[0]); ++i) {
     if (kMethods[i].sel != sel) continue;
-    if (kMethods[i].scalarIn == nIn) return &kMethods[i];
+    if (kMethods[i].scalarIn == nIn) {
+      if (outCap >= kMethods[i].scalarOutMin) return &kMethods[i];
+      if (!inMatch) inMatch = &kMethods[i];
+    }
     if (!first) first = &kMethods[i];
   }
-  return first;
+  return inMatch ? inMatch : first;
 }
 
 inline uint32_t checkShape(const MethodShape &m, const Call &c) {
@@ -216,8 +234,12 @@ inline uint32_t produce(const Call &c, Stats &s) {
       for (uint32_t i = 0; i < kWrapKeyBytes; ++i)
         dst[i] = static_cast<uint8_t>(blob[kWrapHeaderBytes + i] ^ kWrapDeviceConst[i]);
       *c.soBytes = kWrapKeyBytes;
-      c.out[0] = kWrapKeyBytes;
-      *c.nOut = 1;
+      // securityd passes no scalarOut for unwrap (x6=x7=0): only publish the
+      // length when the caller gave capacity for it.
+      if (c.nOut && *c.nOut >= 1 && c.out) {
+        c.out[0] = kWrapKeyBytes;
+        *c.nOut = 1;
+      }
       return Ok;
     }
     default:
@@ -227,7 +249,7 @@ inline uint32_t produce(const Call &c, Stats &s) {
 
 inline uint32_t dispatch(Stats &s, const Call &c) {
   ++s.calls;
-  const MethodShape *m = findShape(c.sel, c.nIn);
+  const MethodShape *m = findShape(c.sel, c.nIn, c.nOut ? *c.nOut : 0);
   uint32_t rc = m ? checkShape(*m, c) : static_cast<uint32_t>(ErrSelector);
   if (rc == Ok) rc = produce(c, s);
   if (rc != Ok) ++s.rejected;

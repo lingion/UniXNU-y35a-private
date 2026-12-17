@@ -35,7 +35,7 @@ enum : unsigned {  // SE window (0x78b9000, len 0x600) relative offsets
   SE_OPERATIONAL = 0x018, SE_ERROR_FLAGS = 0x01c, SE_ERROR_FLAGS_EN = 0x020,
   SE_MX_WR_CNT = 0x100, SE_OUT_FIFO = 0x110,
   SE_MX_INPUT_CNT = 0x200, SE_MX_READ_CNT = 0x208, SE_IN_FIFO = 0x218,
-  SE_I2C_CLK_CTL = 0x400, SE_I2C_STATUS = 0x404,
+  SE_I2C_CLK_CTL = 0x400, SE_I2C_STATUS = 0x404, SE_HW_VERSION = 0x030,
 };
 constexpr uint32_t STATE_RUN = 1, STATE_PAUSE = 3, STATE_VALID = 1U << 2,
                    MASTER_GEN = 1U << 4;
@@ -64,6 +64,7 @@ enum Err : unsigned {
   // with the 0x100.. DT-walk codes; the transport core never returns them.
   DtFailGcc = 0x103,    // MSM8916 GCC window map failed or short
   DtFailClock = 0x104,  // QUP5_I2C_APPS_CBCR CLK_OFF (bit 31) never cleared
+  DtFailPinmux = 0x105, // TLMM map failed or GPIO18/19 did not read back func 2
 };
 
 // Data-byte capacities decoded from the IO_MODE reset fields (block = 16 x
@@ -78,7 +79,104 @@ struct Geometry {
   }
 };
 
+
+// ---- TLMM (MSM8916 pinctrl@1000000; mainline pinctrl-msm8916.c, local
+// snapshot): per-pin window at base + pin*0x1000, CTL at +0, IN/OUT at +4.
+// CTL bit fields: pull[1:0] mux[4:2] drv[8:6] oe[9]; IN_OUT: in[0] out[1].
+// blsp_i2c5 is func 2 on GPIO18 (SDA) / GPIO19 (SCL); lk2nd/ABL may leave
+// them as plain GPIO, in which case QUP never toggles the bus and the IN FIFO
+// stays empty (E_TIMEOUT_IN with no NACK). Reset/IRQ lines are func 0 (GPIO).
+namespace tlmm {
+constexpr uint32_t BASE = 0x01000000, PIN_STRIDE = 0x1000, WINDOW = 0x300000;
+constexpr unsigned PIN_SDA = 18, PIN_SCL = 19, FUNC_I2C5 = 2, FUNC_GPIO = 0;
+// Touch control lines from the ADT rmi4 node (DTB synaptics,reset-gpio /
+// synaptics,irq-gpio): observed read-only, never driven by this shell.
+constexpr unsigned PIN_RESET = 12, PIN_IRQ = 13;
+constexpr unsigned PULL_NONE = 0, PULL_DOWN = 1, PULL_KEEPER = 2, PULL_UP = 3;
+constexpr unsigned DRV_2MA = 0, DRV_16MA = 7;
+constexpr uint32_t CFG_PULL_MASK = 3U, CFG_FUNC_MASK = 7U << 2,
+                   CFG_DRV_MASK = 7U << 6, CFG_OE = 1U << 9;
+constexpr uint32_t cfgOffset(unsigned pin) { return pin * PIN_STRIDE; }
+constexpr uint32_t ioOffset(unsigned pin) { return pin * PIN_STRIDE + 4; }
+constexpr uint32_t cfg(unsigned func, unsigned pull, unsigned drv, bool oe) {
+  return (pull & 3U) | ((func & 7U) << 2) | ((drv & 7U) << 6) | (oe ? 1U << 9 : 0U);
+}
+// The vendor DTB's drive-strength is a mA count (pmx_i2c_5: 2), NOT a register
+// code: the 3-bit field at [8:6] follows mainline qcom_config_driving_strength
+// (2mA->0, 4->1, ... 16->7). Odd/out-of-range inputs clamp to the legal range.
+// The direction of the mA->code table is the convention recorded in
+// heartbeat-20261109-134x §2.3 ("to be re-checked at T0"); 2 mA -> 0 is the
+// only value this driver programs.
+constexpr unsigned driveCode(unsigned ma) {
+  return ma < 2 ? 0U : (ma > 16 ? 7U : (ma - 2U) / 2U);
+}
+// DTB pmx_i2c_5 state (i2c_5_active == i2c_5_sleep): func 2, 2 mA, no bias.
+constexpr uint32_t kI2cPinCfg = cfg(FUNC_I2C5, PULL_NONE, driveCode(2), false);
+constexpr uint32_t gpioOutCfg() { return cfg(FUNC_GPIO, PULL_NONE, DRV_2MA, true); }
+// IN_OUT bit0 is the pad level for any pin regardless of mux.
+constexpr bool padLevel(uint32_t in_out) { return in_out & 1U; }
+
+// Before/after snapshot of the pins the shell touches or observes.
+struct PinSnap { uint32_t cfg = 0, io = 0; };
+struct PinmuxReport {
+  PinSnap sda_before, sda_after, scl_before, scl_after;
+  PinSnap reset, irq;  // read-only observation (never written)
+  bool applied = false;
+};
+}  // namespace tlmm
+
+// QUP5 BCR (GCC+0x06018) bit0 is the block reset; QUP5 RCG is GCC+0x06000.
+namespace gcc {
+constexpr uint32_t QUP5_RCG = 0x06000, QUP5_BCR = 0x06018, QUP5_CBCR = 0x06020;
+constexpr uint32_t BLSP1_AHB_VOTE = 0x45004;
+constexpr uint32_t RCG_CFG = 0x04;  // CFG_RCGR at cmd+4
+}  // namespace gcc
+
+// Snapshot of the engine taken on the first failed transfer (bounded diag).
+struct Diag {
+  unsigned err = 0;
+  uint32_t state = 0, operational = 0, error_flags = 0, i2c_status = 0;
+  uint32_t mx_input = 0, mx_read = 0;
+  bool valid = false;
+  bool nack() const { return i2c_status & NACK; }
+  bool arbLost() const { return i2c_status & (1U << 4); }
+  unsigned clkState() const { return (i2c_status >> 13) & 7U; }
+  unsigned dataState() const { return (i2c_status >> 10) & 7U; }
+  // E_TIMEOUT_IN with no NACK, no error bits and a bus that never went active
+  // is the floating-pad signature: the engine never drove SDA/SCL (pinmux or
+  // clock), as opposed to a slave that answered and then stalled.
+  bool busNeverActive() const { return !(i2c_status & BUS_ACTIVE); }
+  bool floatingPadSignature() const {
+    return err == E_TIMEOUT_IN && !nack() && !(i2c_status & STATUS_ERROR_MASK) &&
+           busNeverActive();
+  }
+};
+
 }  // namespace qup
+
+// TLMM pinmux for the QUP5 bus. `T` exposes read32/write32 at TLMM-window
+// relative offsets (the kernel shell maps pins 12..19 only). Order is the
+// source-pinned one: snapshot -> write SDA/SCL CTL -> readback snapshot. The
+// reset/irq lines are only OBSERVED (no polarity/timing evidence exists for
+// S3202 reset in this tree, so driving it could strand the IC in reset).
+// Returns true when both pads read back the requested function.
+template <class T> bool qupConfigI2c5Pins(T &tlmm, qup::tlmm::PinmuxReport &r) {
+  using namespace qup::tlmm;
+  auto snap = [&](unsigned pin) {
+    PinSnap s; s.cfg = tlmm.read32(cfgOffset(pin)); s.io = tlmm.read32(ioOffset(pin));
+    return s;
+  };
+  r.reset = snap(PIN_RESET); r.irq = snap(PIN_IRQ);
+  r.sda_before = snap(PIN_SDA); r.scl_before = snap(PIN_SCL);
+  // Preserve nothing from the handoff value: the DTB state is func+drive+no
+  // bias, a full overwrite (the pad may have been left as pulled GPIO).
+  tlmm.write32(cfgOffset(PIN_SDA), kI2cPinCfg);
+  tlmm.write32(cfgOffset(PIN_SCL), kI2cPinCfg);
+  r.sda_after = snap(PIN_SDA); r.scl_after = snap(PIN_SCL);
+  r.applied = ((r.sda_after.cfg & CFG_FUNC_MASK) == (kI2cPinCfg & CFG_FUNC_MASK)) &&
+              ((r.scl_after.cfg & CFG_FUNC_MASK) == (kI2cPinCfg & CFG_FUNC_MASK));
+  return r.applied;
+}
 
 template <class IO> class QupI2c {
   IO &io;
@@ -87,6 +185,7 @@ template <class IO> class QupI2c {
   unsigned out_slot = 0;
   uint32_t pending = 0, pending_bits = 0;
   unsigned error = qup::OK;
+  qup::Diag diagSnap;
 
   uint32_t op() const { return io.read32(qup::SE_OPERATIONAL); }
   uint32_t status() const { return io.read32(qup::SE_I2C_STATUS); }
@@ -137,6 +236,22 @@ template <class IO> class QupI2c {
  public:
   explicit QupI2c(IO &port) : io(port) {}
   unsigned lastError() const { return error; }
+  // First-failure engine snapshot (only the first failure since clearDiag()).
+  const qup::Diag &firstFailure() const { return diagSnap; }
+  void clearDiag() { diagSnap = qup::Diag(); }
+  void captureFailure() {
+    if (diagSnap.valid) return;
+    diagSnap.valid = true; diagSnap.err = error;
+    diagSnap.state = io.read32(qup::SE_STATE);
+    diagSnap.operational = io.read32(qup::SE_OPERATIONAL);
+    diagSnap.error_flags = io.read32(qup::SE_ERROR_FLAGS);
+    diagSnap.i2c_status = io.read32(qup::SE_I2C_STATUS);
+    diagSnap.mx_input = io.read32(qup::SE_MX_INPUT_CNT);
+    diagSnap.mx_read = io.read32(qup::SE_MX_READ_CNT);
+  }
+  uint32_t hwVersion() const { return io.read32(qup::SE_HW_VERSION); }
+  uint32_t stateRaw() const { return io.read32(qup::SE_STATE); }
+  uint32_t clkCtl() const { return io.read32(qup::SE_I2C_CLK_CTL); }
   const qup::Geometry &geometry() const { return geo; }
 
   // Standalone session teardown: one SW_RESET write, wait for the idle
@@ -167,6 +282,13 @@ template <class IO> class QupI2c {
   // bus transaction with a repeated start (the RMI4 pattern: write register
   // address, Sr, read payload). Other messages run standalone.
   bool xfer(qup::Msg *msgs, unsigned num) {
+    const bool ok = xferImpl(msgs, num);
+    if (!ok) captureFailure();
+    return ok;
+  }
+
+ private:
+  bool xferImpl(qup::Msg *msgs, unsigned num) {
     if (!num || num > 8) { error = qup::E_ARG; return false; }
     for (unsigned i = 0; i < num; ++i) {
       const qup::Msg &m = msgs[i];
@@ -184,7 +306,6 @@ template <class IO> class QupI2c {
     return true;
   }
 
- private:
   // One SW_RESET bring-up per transaction list, like the boot stack:
   // repeated starts ride the same session.
   bool init() {

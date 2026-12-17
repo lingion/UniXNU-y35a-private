@@ -33,6 +33,12 @@ namespace {
 NativeDisplay *volatile gNativeDisplay = nullptr;
 uint32_t gRejLog = 0;
 uint32_t gSwapLog = 0;
+// W29-1 success/clientClose traces. Counted OUTSIDE the display gate with
+// atomic RMWs (callers are concurrent client threads); IOLog happens after
+// IOLockUnlock in every path that consumes them.
+uint32_t gOkLog = 0;     // first 32 successful non-flood calls
+uint32_t gOkSwapLog = 0; // SwapBegin/SwapEnd: first 3 consume the budget, rest free
+uint32_t gCloseLog = 0;  // first 12 client closes
 }  // namespace
 
 namespace {
@@ -235,7 +241,10 @@ void NativeDisplay::clientGone(IOMobileFramebufferUserClient *uc) {
   // Count only clients that were actually opened through newUserClient.
   if (uc && activeClients) activeClients--;
   if (activeClients == 0) session.swapCancel();
+  const uint32_t active = activeClients;  // copy under gate; IOLog after unlock
   IOLockUnlock(gate);
+  if (__atomic_add_fetch(&gCloseLog, 1, __ATOMIC_RELAXED) <= 12)
+    IOLog("Y35A-DISP: clientClose active=%u pid=%d\n", active, proc_selfpid());
   (void)found;
 }
 
@@ -336,12 +345,18 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
                  id2 = session.lastSwapIds[2];
   const uint32_t defId = session.defaultSurface;
   const bool isSwapEnd = call.sel == displaycore::kSelSwapEnd;
+  const bool isSwapCall = call.sel == displaycore::kSelSwapBegin || isSwapEnd;
   const uint32_t swapN = isSwapEnd ? gSwapLog++ : 0;
   const bool rejected = rc != displaycore::Ok || session.rejected != rejBefore;
   const uint32_t rejN = rejected ? gRejLog++ : 0;
+  IOLockUnlock(gate);
+  // Periodic swaps must not eat the W29-1 success-trace budget: their first 3
+  // hits log (bring-up signal), hits after that are free. RMW outside the gate.
+  const bool swapPastBudget =
+      isSwapCall && __atomic_add_fetch(&gOkSwapLog, 1, __ATOMIC_RELAXED) > 3;
+  const int pid = proc_selfpid();  // after unlock: simple current-task read
   const uint64_t in0 = call.nIn > 0 && call.in ? call.in[0] : 0;
   const uint64_t in1 = call.nIn > 1 && call.in ? call.in[1] : 0;
-  IOLockUnlock(gate);
   if (isDefSurf)
     IOLog("Y35A-DISP: GetLayerDefaultSurface in0=%llu in1=%llu id=%u\n",
           static_cast<unsigned long long>(in0), static_cast<unsigned long long>(in1), defId);
@@ -349,8 +364,12 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     IOLog("Y35A-DISP: SwapEnd swaps=%u layers=%u ids=%u,%u,%u rc=%u dropped=%u\n", swaps,
           layers, id0, id1, id2, rc, dropped);
   if (rejected && (rejN < 16 || (rejN & 0xff) == 0))
-    IOLog("Y35A-DISP: reject sel=%u rc=%u nIn=%u st=%u so=%u\n", call.sel, rc, call.nIn,
-          call.stBytes, call.nOut ? uint32_t(*call.nOut) : 0u);
+    IOLog("Y35A-DISP: reject sel=%u rc=%u nIn=%u st=%u so=%u pid=%d\n", call.sel, rc, call.nIn,
+          call.stBytes, call.nOut ? uint32_t(*call.nOut) : 0u, pid);
+  if (!rejected && !swapPastBudget &&
+      __atomic_fetch_add(&gOkLog, 1, __ATOMIC_RELAXED) < 32)
+    IOLog("Y35A-DISP: ok sel=%u nIn=%u st=%u so=%u pid=%d\n", call.sel, call.nIn,
+          call.stBytes, call.nOut ? uint32_t(*call.nOut) : 0u, pid);
   return toIOReturn(rc);
 }
 
@@ -408,10 +427,10 @@ IOReturn IOMobileFramebufferUserClient::externalMethod(
   // once). An out-of-line descriptor is outside the extracted ABI: refuse.
   if (args->structureInputDescriptor || args->structureOutputDescriptor)
     return kIOReturnUnsupported;
-  // NOTE: structureOutputSize is deliberately NOT inspected. W28-1 observed
-  // SupportedFrameInfo (sel 74: 1 in, 1 scalar out, 0 struct in) arriving with
-  // 0x40 in the output-struct-size slot; no selector produces struct output,
-  // so a nonzero structureOutputSize with structureInputSize == 0 is accepted.
+  // NOTE: structureOutputSize is deliberately NOT rejected when unexpected.
+  // W28-1 observed SupportedFrameInfo (sel 74: 1 in, 1 scalar out, 0 struct in)
+  // arriving with 0x40 in the output-struct-size slot. Selectors that DO answer
+  // with a structure (GetDisplayArea, 8 bytes) pin the size inside dispatch.
   if (selector == displaycore::kSelNotifications && args->scalarInputCount >= 3 &&
       args->scalarInput) {
     const uint64_t *in = args->scalarInput;
@@ -436,5 +455,25 @@ IOReturn IOMobileFramebufferUserClient::externalMethod(
   call.nOut = &args->scalarOutputCount;
   call.st = args->structureInput;
   call.stBytes = args->structureInputSize;
-  return d->dispatchCall(call);
+  // IOKit already validated structureOutput as a kernel buffer of at least
+  // structureOutputSize bytes. Feed it through only when a size fits a u32;
+  // the pinned-shape check inside dispatch refuses an undersized buffer.
+  uint32_t stOutSize = 0;
+  uint32_t stOutProduced = 0;
+  const bool wantStructOut = displaycore::structOutBytesFor(selector) >= 0;
+  if (wantStructOut && args->structureOutput &&
+      args->structureOutputSize <= 0xFFFFFFFFull) {
+    stOutSize = uint32_t(args->structureOutputSize);
+    stOutProduced = stOutSize;
+    call.stOut = args->structureOutput;
+    call.stOutBytes = &stOutProduced;
+  } else {
+    call.stOut = nullptr;
+    call.stOutBytes = nullptr;
+  }
+  const IOReturn rc = d->dispatchCall(call);
+  if (rc == kIOReturnSuccess && wantStructOut && call.stOutBytes &&
+      *call.stOutBytes != stOutSize)
+    args->structureOutputSize = *call.stOutBytes;  // e.g. 8-byte area written
+  return rc;
 }

@@ -98,7 +98,7 @@ int main() {
       if (sel == 0 || sel == 7 || sel == 0x11 || sel == 0x23) continue;
       if (sel == 0x0a || sel == 0x0b || sel == 0x0e || sel == 0x1a ||
           sel == 0x1b || sel == 0x22 || sel == 0x61)
-        continue;  // served selectors, covered by checks 10-17
+        continue;  // served selectors, covered by checks 10-21
       assert(dispatch(s, mk(sel, handle, 1, out, &n, 0, 0)) == ErrSelector);
     }
     assert(dispatch(s, mk(0xFFFFFFFFu, 0, 0, 0, 0, 0, 0)) == ErrSelector);
@@ -138,11 +138,16 @@ int main() {
     assert(dispatch(s, mk(0x1a, 0, 3, 0, &n, 0, 0)) == ErrArg);
   }
 
-  puts("12 sel 0x1b assert-drop and 0x61 assert-consume (nIn=1) ok");
+  puts("12 sel 0x1b assert-drop (nIn=1 and nIn=2) and 0x61 assert-consume ok");
   {
+    const uint64_t in2[2] = {1, 2};
     uint32_t n = 0;
     assert(dispatch(s, mk(0x1b, handle, 1, 0, &n, 0, 0)) == Ok);
+    assert(dispatch(s, mk(0x1b, in2, 2, 0, &n, 0, 0)) == Ok);  // securityd form
+    assert(dispatch(s, mk(0x1b, in2, 2, 0, 0, 0, 0)) == Ok);   // null nOut
     assert(dispatch(s, mk(0x1b, handle, 0, 0, &n, 0, 0)) == ErrShape);
+    assert(dispatch(s, mk(0x1b, in2, 3, 0, &n, 0, 0)) == ErrShape);
+    assert(dispatch(s, mk(0x1b, 0, 2, 0, &n, 0, 0)) == ErrArg);
     assert(dispatch(s, mk(0x61, handle, 1, 0, &n, 0, 0)) == Ok);
     assert(dispatch(s, mk(0x61, handle, 3, 0, &n, 0, 0)) == ErrShape);
   }
@@ -239,6 +244,119 @@ int main() {
     assert(dispatch(s, g) == ErrShape);
     Call d = mk(0x61, handle, 1, 0, &n, 0, 0); d.st = blob; d.stBytes = 8;
     assert(dispatch(s, d) == ErrShape);
+  }
+
+  puts("18 unwrap 0xb with nOut=0 and nOut=1 (securityd passes no scalarOut)");
+  {
+    uint8_t key[32], blob[72], back[32];
+    for (uint32_t i = 0; i < 32; ++i) key[i] = static_cast<uint8_t>(i * 5 + 1);
+    const uint64_t in2[2] = {7, 11};
+    uint64_t out[1] = {0}; uint32_t n = 1, sz = 72;
+    Call w = mk(0x0a, in2, 2, out, &n, blob, &sz);
+    w.st = key; w.stBytes = 32;
+    assert(dispatch(s, w) == Ok);
+    assert(sz == 72 && n == 1 && out[0] == 72);
+
+    // (a) nOut capacity 0 with a valid out buffer: live securityd shape
+    //     nIn=2 st=72 so=72 nOut=0 -> Ok, scalar out untouched, key recovered.
+    memset(back, 0xBB, sizeof back);
+    uint64_t o0[1] = {0xFF}; uint32_t n0 = 0; sz = 72;
+    Call u0 = mk(0x0b, in2, 2, o0, &n0, back, &sz);
+    u0.st = blob; u0.stBytes = 72;
+    assert(dispatch(s, u0) == Ok);
+    assert(n0 == 0 && o0[0] == 0xFF);
+    assert(sz == 32 && memcmp(back, key, 32) == 0);
+
+    // (b) null nOut and null out (x6=x7=0 in the wrapper) -> Ok
+    memset(back, 0xBB, sizeof back); sz = 72;
+    Call un = mk(0x0b, in2, 2, 0, 0, back, &sz);
+    un.st = blob; un.stBytes = 72;
+    assert(dispatch(s, un) == Ok);
+    assert(sz == 32 && memcmp(back, key, 32) == 0);
+
+    // (c) nOut capacity 1 keeps the legacy out[0]=32 / n=1 answer
+    memset(back, 0xBB, sizeof back);
+    uint64_t o1[1] = {0}; uint32_t n1 = 1; sz = 72;
+    Call u1 = mk(0x0b, in2, 2, o1, &n1, back, &sz);
+    u1.st = blob; u1.stBytes = 72;
+    assert(dispatch(s, u1) == Ok);
+    assert(n1 == 1 && o1[0] == 32 && sz == 32 && memcmp(back, key, 32) == 0);
+
+    // (d) nOut capacity 1 but null out buffer is still ErrArg
+    n1 = 1; sz = 72;
+    Call ue = mk(0x0b, in2, 2, 0, &n1, back, &sz);
+    ue.st = blob; ue.stBytes = 72;
+    assert(dispatch(s, ue) == ErrArg);
+  }
+
+  puts("19 unwrap 0xb edge cases still fail closed with nOut=0");
+  {
+    uint8_t blob[72], back[72];
+    memset(blob, 0, sizeof blob);
+    memcpy(blob, "Y35AAKS1", 8);
+    const uint64_t in2[2] = {1, 2}, in1[1] = {1};
+    uint64_t out[1] = {0}; uint32_t n = 0, sz = 72;
+    Call a = mk(0x0b, in2, 2, out, &n, back, &sz);   // good shape, nOut=0
+    a.st = blob; a.stBytes = 72;
+    assert(dispatch(s, a) == Ok);
+    Call b = mk(0x0b, in1, 1, out, &n, back, &sz);   // wrong nIn counts
+    b.st = blob; b.stBytes = 72;
+    assert(dispatch(s, b) == ErrShape);
+    Call c = mk(0x0b, in2, 3, out, &n, back, &sz);
+    c.st = blob; c.stBytes = 72;
+    assert(dispatch(s, c) == ErrShape);
+    for (uint32_t bad = 0; bad < 100; ++bad) {        // only 72 is accepted
+      if (bad == 72) continue;
+      sz = 72;
+      Call d = mk(0x0b, in2, 2, out, &n, back, &sz);
+      d.st = blob; d.stBytes = bad;
+      assert(dispatch(s, d) == ErrShape);
+    }
+    sz = 31;                                          // so too small
+    Call e = mk(0x0b, in2, 2, out, &n, back, &sz);
+    e.st = blob; e.stBytes = 72;
+    assert(dispatch(s, e) == ErrBounds);
+    sz = 72;                                          // null struct input
+    Call f = mk(0x0b, in2, 2, out, &n, back, &sz);
+    assert(dispatch(s, f) == ErrShape);               // stBytes 0 != 72
+    f.stBytes = 72;
+    assert(dispatch(s, f) == ErrArg);
+    memcpy(blob, "Y35AAKS2", 8);                      // bad magic, nOut=0
+    Call g = mk(0x0b, in2, 2, out, &n, back, &sz);
+    g.st = blob; g.stBytes = 72;
+    assert(dispatch(s, g) == ErrArg);
+  }
+
+  puts("20 wrap 0xa still needs scalarOut capacity 1 (wrapper supplies it)");
+  {
+    uint8_t key[32] = {0}, blob[72];
+    const uint64_t in2[2] = {1, 2};
+    uint64_t out[1] = {0}; uint32_t n = 0, sz = 72;
+    Call w = mk(0x0a, in2, 2, out, &n, blob, &sz);
+    w.st = key; w.stBytes = 32;
+    assert(dispatch(s, w) == ErrShape);               // nOut=0 refused
+    Call w2 = mk(0x0a, in2, 2, 0, 0, blob, &sz);
+    w2.st = key; w2.stBytes = 32;
+    assert(dispatch(s, w2) == ErrShape);              // null nOut refused
+    n = 1;
+    Call w3 = mk(0x0a, in2, 2, out, &n, blob, &sz);
+    w3.st = key; w3.stBytes = 32;
+    assert(dispatch(s, w3) == Ok);
+  }
+
+  puts("21 findShape picks by (sel,nIn,outCap); unknown stays ErrSelector");
+  {
+    assert(findShape(0x1b, 1, 0) && findShape(0x1b, 1, 0)->scalarIn == 1);
+    assert(findShape(0x1b, 2, 0) && findShape(0x1b, 2, 0)->scalarIn == 2);
+    assert(findShape(0x0b, 2, 1) && findShape(0x0b, 2, 1)->scalarOutMin == 1);
+    assert(findShape(0x0b, 2, 0) && findShape(0x0b, 2, 0)->scalarOutMin == 0);
+    assert(findShape(0x0e, 0, 1) && findShape(0x0e, 0, 1)->scalarIn == 0);
+    assert(findShape(0x0e, 1, 1) && findShape(0x0e, 1, 1)->scalarIn == 1);
+    assert(findShape(0x1b, 5, 0) && findShape(0x1b, 5, 0)->sel == 0x1b);
+    assert(findShape(0x99, 1, 1) == 0);
+    uint32_t n = 0;
+    assert(dispatch(s, mk(0x1b, handle, 3, 0, &n, 0, 0)) == ErrShape);
+    assert(dispatch(s, mk(0x99, handle, 1, 0, &n, 0, 0)) == ErrSelector);
   }
 
   puts("keystore_host OK");

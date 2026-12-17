@@ -61,6 +61,9 @@ constexpr uint32_t kCbcrEnable = 1u << 0;
 constexpr uint32_t kCbcrClkOff = 1u << 31;
 constexpr unsigned kClockPollIters = 200;       // x IODelay(10) <= 2 ms
 
+// MSM8916 TLMM (pinctrl@1000000, 122 pins; per-pin window at +pin*0x1000).
+constexpr uint64_t kTlmmBase = qup::tlmm::BASE;
+
 // DT cell readers. The ADT emitter writes every cell little-endian
 // (make_adt.py struct '<I'/'<Q' throughout) and the other in-tree consumers
 // (ArmDTPlatform::hasNVRAMProxy; NativeSdcc resolving sdhc1 through the same
@@ -204,6 +207,47 @@ bool NativeQupI2c::start(IOService *provider) {
     IOLog("Y35A-QUP: QUP5 clock on cbcr=0x%08x\n", cbcr);
   }
 
+  // TLMM pinmux: GPIO18 (SDA) / GPIO19 (SCL) -> blsp_i2c5 (func 2, 2 mA, no
+  // bias; DTB pmx_i2c_5, upstream pinctrl-msm8916.c). Without this lk2nd's
+  // plain-GPIO pads leave the QUP unable to toggle the bus, which surfaces as
+  // E_TIMEOUT_IN (buserr=5) with no NACK. Only pins 12..19 are mapped (the
+  // reset/irq lines are observed, never driven: no polarity evidence).
+  {
+    const unsigned firstPin = qup::tlmm::PIN_RESET;
+    const unsigned pinSpan = qup::tlmm::PIN_SCL - firstPin + 1;
+    IODeviceMemory *tmem = IODeviceMemory::withRange(
+        kTlmmBase + uint64_t(firstPin) * qup::tlmm::PIN_STRIDE,
+        pinSpan * qup::tlmm::PIN_STRIDE);
+    IOMemoryMap *tm = tmem ? tmem->map(kIOMapInhibitCache) : nullptr;
+    if (tmem) tmem->release();
+    if (!tm || tm->getLength() < pinSpan * qup::tlmm::PIN_STRIDE) {
+      if (tm) tm->release();
+      native_qup_i2c_error = qup::DtFailPinmux;
+      IOLog("Y35A-QUP: TLMM map failed\n");
+      return false;
+    }
+    TlmmPorts tlmm;
+    tlmm.base = static_cast<uintptr_t>(tm->getVirtualAddress());
+    tlmm.firstPin = firstPin;
+    qup::tlmm::PinmuxReport pm;
+    const bool pinsOk = qupConfigI2c5Pins(tlmm, pm);
+    tm->release();
+    IOLog("Y35A-QUP: TLMM sda cfg 0x%03x->0x%03x scl cfg 0x%03x->0x%03x io %x/%x\n",
+          pm.sda_before.cfg, pm.sda_after.cfg, pm.scl_before.cfg, pm.scl_after.cfg,
+          pm.sda_after.io, pm.scl_after.io);
+    IOLog("Y35A-QUP: TLMM reset-gpio cfg 0x%03x io 0x%x irq-gpio cfg 0x%03x io 0x%x (observe only)\n",
+          pm.reset.cfg, pm.reset.io, pm.irq.cfg, pm.irq.io);
+    if (!pinsOk) {
+      native_qup_i2c_error = qup::DtFailPinmux;
+      IOLog("Y35A-QUP: TLMM pinmux readback mismatch\n");
+      return false;
+    }
+  }
+
+  // Engine identity/state before the first transaction (bounded: one line).
+  IOLog("Y35A-QUP: hw_ver 0x%08x qup_state 0x%x clk_ctl 0x%08x\n",
+        core.hwVersion(), core.stateRaw(), core.clkCtl());
+
   // Attach assert (skeleton decision): the engine must be idle when the
   // session opens — lk2nd hands the bus over between transactions. If the
   // status word reports an active line or carries error bits, one SW_RESET
@@ -249,6 +293,7 @@ bool NativeQupI2c::write(const uint8_t *b, unsigned len) {
   qup::Msg m{slaveAddr, false, uint16_t(len), const_cast<uint8_t *>(b)};
   IOLockLock(gate);
   bool ok = core.xfer(&m, 1);
+  if (!ok) logFirstFailure();
   IOLockUnlock(gate);
   if (ok) __atomic_fetch_add(&native_qup_i2c_transfers, 1, __ATOMIC_RELAXED);
   else __atomic_fetch_add(&native_qup_i2c_failures, 1, __ATOMIC_RELAXED);
@@ -261,10 +306,26 @@ bool NativeQupI2c::readAt(uint8_t reg, uint8_t *buf, unsigned len) {
                       {slaveAddr, true, uint16_t(len), buf}};
   IOLockLock(gate);
   bool ok = core.xfer(list, 2);  // I2cCore joins into one repeated-start txn
+  if (!ok) logFirstFailure();
   IOLockUnlock(gate);
   if (ok) __atomic_fetch_add(&native_qup_i2c_transfers, 1, __ATOMIC_RELAXED);
   else __atomic_fetch_add(&native_qup_i2c_failures, 1, __ATOMIC_RELAXED);
   return ok;
+}
+
+// Caller holds the gate. One line, once per boot: the engine snapshot the core
+// captured at the moment of the first failure (err, state, operational,
+// error flags, I2C status decoded, MX counts) plus the floating-pad verdict.
+void NativeQupI2c::logFirstFailure() {
+  if (failureLogged) return;
+  const qup::Diag &d = core.firstFailure();
+  if (!d.valid) return;
+  failureLogged = true;
+  IOLog("Y35A-QUP: first xfer fail err=%u state=0x%x oper=0x%08x errflags=0x%x "
+        "i2c_status=0x%08x nack=%d arb=%d clk=%u data=%u mx_in=%u mx_rd=%u floating=%d\n",
+        d.err, d.state, d.operational, d.error_flags, d.i2c_status, d.nack() ? 1 : 0,
+        d.arbLost() ? 1 : 0, d.clkState(), d.dataState(), d.mx_input, d.mx_read,
+        d.floatingPadSignature() ? 1 : 0);
 }
 
 bool NativeQupI2c::resetBus() {

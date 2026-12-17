@@ -41,6 +41,22 @@ class QupPorts {
   void delay();  // IODelay(10) — defined in the .cpp to keep IOLib out here
 };
 
+// TLMM window shim (pins 12..19 only: base + 12*0x1000 .. +20*0x1000). Same
+// accessor idiom as QupPorts; offsets passed in are the TLMM-relative ones
+// qup::tlmm::cfgOffset/ioOffset produce, rebased onto the mapped window.
+class TlmmPorts {
+ public:
+  uintptr_t base = 0;     // virtual address of TLMM + kFirstPin*PIN_STRIDE
+  unsigned firstPin = 0;  // lowest pin the window covers
+  uint32_t read32(unsigned r) const {
+    return *reinterpret_cast<volatile uint32_t *>(base + r - firstPin * qup::tlmm::PIN_STRIDE);
+  }
+  void write32(unsigned r, uint32_t v) {
+    *reinterpret_cast<volatile uint32_t *>(base + r - firstPin * qup::tlmm::PIN_STRIDE) = v;
+    __asm__ volatile("dsb oshst" ::: "memory");
+  }
+};
+
 class NativeQupI2c : public IOService {
   OSDeclareDefaultStructors(NativeQupI2c)
 
@@ -72,12 +88,14 @@ class NativeQupI2c : public IOService {
 
  private:
   bool publishRmiFacts(IORegistryEntry *rmi);
+  void logFirstFailure();  // bounded: at most one engine snapshot per boot
 
   QupPorts ports;
   QupI2c<QupPorts> core{ports};  // binds after ports (declaration order)
   IOMemoryMap *seMapping = nullptr;
   IOLock *gate = nullptr;
   uint8_t slaveAddr = 0x20;      // replaced by the DT reg once published
+  bool failureLogged = false;
 };
 
 #endif  // QCOMQUPI2C_NATIVEQUPI2C_H

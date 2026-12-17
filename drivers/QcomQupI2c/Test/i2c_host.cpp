@@ -138,6 +138,38 @@ struct Ports {
   void delay() { se.delay(); }
 };
 
+// Fake TLMM: per-pin CTL/IN_OUT words addressed exactly as the shell maps them
+// (base + pin*0x1000, IO at +4). `stuck` models a pad whose mux field ignores
+// writes (readback mismatch path); writes outside the declared pins are
+// recorded so the test can prove nothing else was touched.
+struct FakeTlmm {
+  uint32_t ctl[24] = {};
+  uint32_t io[24] = {};
+  bool stuck = false;
+  std::vector<unsigned> writtenPins;
+  uint32_t read32(unsigned off) {
+    unsigned pin = off / qup::tlmm::PIN_STRIDE, r = off % qup::tlmm::PIN_STRIDE;
+    assert(pin < 24 && (r == 0 || r == 4));
+    return r == 0 ? ctl[pin] : io[pin];
+  }
+  void write32(unsigned off, uint32_t v) {
+    unsigned pin = off / qup::tlmm::PIN_STRIDE, r = off % qup::tlmm::PIN_STRIDE;
+    assert(pin < 24 && r == 0);  // only CTL is ever written
+    writtenPins.push_back(pin);
+    if (!stuck) ctl[pin] = v;
+  }
+};
+
+// SE whose IN FIFO never fills and whose bus never goes active: the shape of a
+// floating SDA/SCL pad (no NACK, no error bits).
+struct DeadBusPorts : Ports {
+  using Ports::Ports;
+  uint32_t read32(unsigned off) {
+    if (off == qup::SE_OPERATIONAL) return 0;  // IN_NOT_EMPTY never set
+    return se.read32(off);
+  }
+};
+
 }  // namespace
 
 int main() {
@@ -282,6 +314,83 @@ int main() {
     assert(bus.lastError() == qup::OK);
     assert(bus.xfer(&rd, 1));  // the engine still transacts after reset
     puts("11. standalone reset(): geometry re-decode + mode reconfig: ok");
+  }
+
+  // ---- 12. TLMM drive code: DTB mA -> 3-bit field, never a direct write ----
+  {
+    static_assert(qup::tlmm::driveCode(2) == 0, "2 mA -> 0");
+    static_assert(qup::tlmm::driveCode(4) == 1 && qup::tlmm::driveCode(8) == 3, "4/8 mA");
+    static_assert(qup::tlmm::driveCode(16) == 7, "16 mA -> 7 (fits 3 bits)");
+    static_assert(qup::tlmm::driveCode(0) == 0 && qup::tlmm::driveCode(64) == 7, "clamped");
+    // pmx_i2c_5: func 2 in bits[4:2], no pull, drive 0, oe clear => 0x008.
+    assert(qup::tlmm::kI2cPinCfg == 0x008U);
+    assert(qup::tlmm::cfgOffset(18) == 0x12000 && qup::tlmm::cfgOffset(19) == 0x13000);
+    assert(qup::tlmm::ioOffset(13) == 0xd004);  // GPIO13 input window = base+13*0x1000+4
+    puts("12. TLMM drive code + pmx_i2c_5 CTL word + per-pin offsets: ok");
+  }
+
+  // ---- 13. pinmux: SDA/SCL overwritten to func 2, reset/irq only observed ----
+  {
+    FakeTlmm t;
+    t.ctl[18] = 0x1c3;  // lk2nd left both pads as pulled-up 16 mA plain GPIO
+    t.ctl[19] = 0x1c3;
+    t.ctl[12] = 0x1c3; t.io[12] = 1;  // reset-gpio: GPIO out, driven high
+    t.ctl[13] = 0x0c3; t.io[13] = 1;  // irq-gpio: pulled up, idle high
+    qup::tlmm::PinmuxReport r;
+    assert(qupConfigI2c5Pins(t, r));
+    assert(r.applied);
+    assert(r.sda_before.cfg == 0x1c3 && r.scl_before.cfg == 0x1c3);
+    assert(r.sda_after.cfg == 0x008 && r.scl_after.cfg == 0x008);
+    assert(t.ctl[18] == 0x008 && t.ctl[19] == 0x008);
+    // reset/irq: snapshotted for the log, and NEVER written (no polarity data).
+    assert(r.reset.cfg == 0x1c3 && r.reset.io == 1 && r.irq.cfg == 0x0c3 && r.irq.io == 1);
+    assert(t.ctl[12] == 0x1c3 && t.ctl[13] == 0x0c3);
+    assert(t.writtenPins.size() == 2 && t.writtenPins[0] == 18 && t.writtenPins[1] == 19);
+    puts("13. pinmux: GPIO18/19 -> func 2, GPIO12/13 observed not written: ok");
+  }
+
+  // ---- 14. pinmux readback mismatch is reported, not swallowed ----
+  {
+    FakeTlmm t; t.stuck = true;
+    t.ctl[18] = 0x1c3; t.ctl[19] = 0x1c3;
+    qup::tlmm::PinmuxReport r;
+    assert(!qupConfigI2c5Pins(t, r));
+    assert(!r.applied && r.sda_after.cfg == 0x1c3);
+    puts("14. pinmux: pad ignoring the mux write -> applied=false: ok");
+  }
+
+  // ---- 15. floating pad: E_TIMEOUT_IN, no NACK, bus never active, diag says so ----
+  {
+    FakeSe se; DeadBusPorts p(se); QupI2c<DeadBusPorts> bus(p);
+    bus.setClock(19200000, 400000);
+    se.reading = false;
+    uint8_t reg = 0xdd;  // PDT page-0 probe shape: write 1 byte, repeated start, read
+    qup::Msg list[2] = {{0x20, false, 1, &reg}, {0x20, true, 6, rbuf}};
+    assert(!bus.xfer(list, 2));
+    assert(bus.lastError() == qup::E_TIMEOUT_IN);
+    const qup::Diag &d = bus.firstFailure();
+    assert(d.valid && d.err == qup::E_TIMEOUT_IN);
+    assert(!d.nack() && !(d.i2c_status & qup::STATUS_ERROR_MASK) && d.busNeverActive());
+    assert(d.floatingPadSignature());
+    assert(d.mx_read == 6);  // the armed READ count survives into the snapshot
+    puts("15. dead bus: E_TIMEOUT_IN + floating-pad signature in first-failure diag: ok");
+  }
+
+  // ---- 16. diag is first-failure-only; clearDiag re-arms; NACK is not "floating" ----
+  {
+    FakeSe se; Ports p(se); QupI2c<Ports> bus(p);
+    se.nackAddr = true;
+    qup::Msg rd{0x20, true, 4, rbuf};
+    assert(!bus.xfer(&rd, 1));
+    assert(bus.firstFailure().valid && bus.firstFailure().err == qup::E_NACK);
+    assert(!bus.firstFailure().floatingPadSignature());  // slave answered NACK: bus lives
+    se.nackAddr = false;
+    se.sticky = 0x4U;
+    assert(!bus.xfer(&rd, 1));
+    assert(bus.firstFailure().err == qup::E_NACK);  // second failure did not overwrite
+    bus.clearDiag();
+    assert(!bus.firstFailure().valid);
+    puts("16. diag: first failure kept, clearDiag re-arms, NACK != floating pad: ok");
   }
 
   puts("QupI2c T1 host suite: all checks passed");

@@ -16,9 +16,23 @@ static uint32_t call(Session &s, Fb *fb, uint32_t sel, const uint64_t *in,
                      uint32_t nIn, uint64_t *out, uint32_t cap, uint32_t *got,
                      const void *st = nullptr, uint32_t stBytes = 0) {
   uint32_t n = cap;
-  Call c = {sel, in, nIn, out, &n, st, stBytes};
+  Call c = {sel, in, nIn, out, &n, st, stBytes, nullptr, nullptr};
   const uint32_t rc = dispatch(s, fb, c);
   if (got) *got = n;
+  return rc;
+}
+
+// Struct-output variant (W29-1): `soCap` seeds *stOutBytes, `soGot` receives
+// the produced byte count. A null so means the client passed no struct buffer.
+static uint32_t callS(Session &s, Fb *fb, uint32_t sel, void *so,
+                      uint32_t soCap, uint32_t *soGot, uint32_t *structOutSize,
+                      const uint64_t *in = nullptr, uint32_t nIn = 0,
+                      uint64_t *out = nullptr, uint32_t cap = 0) {
+  uint32_t n = cap, sz = soCap;
+  Call c = {sel, in, nIn, out, &n, nullptr, 0, so, so ? &sz : nullptr};
+  const uint32_t rc = dispatch(s, fb, c);
+  if (soGot) *soGot = sz;
+  if (structOutSize) *structOutSize = n;
   return rc;
 }
 
@@ -377,7 +391,8 @@ int main() {
     t = frame(uint32_t(i));
     addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
     uint32_t n = 0;
-    Call c = {kSelSwapEnd, nullptr, 0, out, &n, t.data(), kSwapEndStructBytes};
+    Call c = {kSelSwapEnd, nullptr, 0, out, &n, t.data(), kSwapEndStructBytes,
+              nullptr, nullptr};
     assert(dispatch(s, nullptr, c) == Ok && s.active == 0);
     assert(mem == snap);
   }
@@ -436,8 +451,74 @@ int main() {
     assert(call(q, &fb, 11, one, 1, o, 1, &g) == ErrSelector);
     assert(call(q, &fb, 75, one, 1, o, 1, &g) == ErrSelector);
     assert(call(q, &fb, 77, one, 1, o, 1, &g) == ErrSelector);
+    // GetGammaTable (27) stays unlisted on purpose: a fabricated 0xc0c-byte
+    // gamma blob could be echoed back through SetGammaTable and applied.
+    assert(call(q, &fb, 27, one, 1, o, 1, &g) == ErrSelector);
   }
   puts("16. new selectors 12/13/14/15/22/30/33/49/50/51/57/68/73/74/76: ok");
+
+  // 17. W29-1 selectors: 28/17/19/29/31/43/66/67 (shapes from iomfb.dis)
+  {
+    Session q;
+    uint64_t o[4] = {0, 0, 0, 0};
+    uint32_t g = 0;
+    const uint64_t one[1] = {7};
+    // GetDotPitch (28): 0 in, 1 out, reads (u32)out[0]
+    o[0] = 0xdead;
+    assert(call(q, &fb, kSelGetDotPitch, nullptr, 0, o, 1, &g) == Ok && g == 1);
+    assert(o[0] == 294);
+    // wrong arity fails closed (framework passes exactly 0 scalars in)
+    assert(call(q, &fb, kSelGetDotPitch, one, 1, o, 1, &g) == ErrShape);
+    assert(call(q, &fb, kSelGetDotPitch, nullptr, 0, o, 0, &g) == ErrShape);
+    // SetGammaTable (17): 0 scalars, struct-in exactly 0xc0c; no-op accepted
+    std::vector<uint8_t> gamma(kGammaTableStructBytes, 0);
+    assert(call(q, &fb, kSelSetGammaTable, nullptr, 0, o, 0, &g, gamma.data(),
+                uint32_t(gamma.size())) == Ok && g == 0);
+    assert(call(q, &fb, kSelSetGammaTable, nullptr, 0, o, 0, &g, gamma.data(),
+                8) == ErrShape);
+    assert(call(q, &fb, kSelSetGammaTable, one, 1, o, 0, &g, gamma.data(),
+                uint32_t(gamma.size())) == ErrShape);
+    assert(call(q, &fb, kSelSetGammaTable, nullptr, 0, o, 0, &g) == ErrShape);
+    // SetWhiteOnBlackMode (19) / SetUnderrunColor (31) / SPLCSetBrightness (66):
+    // 1 scalar in, 0 out; wrong arity rejected
+    assert(call(q, &fb, kSelSetWhiteOnBlackMode, one, 1, o, 0, &g) == Ok && g == 0);
+    assert(call(q, &fb, kSelSetWhiteOnBlackMode, nullptr, 0, o, 0, &g) == ErrShape);
+    assert(call(q, &fb, kSelSetUnderrunColor, one, 1, o, 0, &g) == Ok && g == 0);
+    assert(call(q, &fb, kSelSetUnderrunColor, one, 1, o, 1, &g) == Ok && g == 0);
+    assert(call(q, &fb, kSelSPLCSetBrightness, one, 1, o, 0, &g) == Ok && g == 0);
+    assert(call(q, &fb, kSelSPLCSetBrightness, one, 1, o, 0, &g) == Ok);
+    // SPLC round-trip (66 -> 67): 0 in, 1 out
+    o[0] = 0xdead;
+    assert(call(q, &fb, kSelSPLCGetBrightness, nullptr, 0, o, 1, &g) == Ok && g == 1);
+    assert(o[0] == 7);
+    assert(call(q, &fb, kSelSPLCGetBrightness, one, 1, o, 1, &g) == ErrShape);
+    // SetRenderingAngle (43): struct-in exactly 4 (one f32), 0 scalars.
+    // Userspace validates multiples of 90; kernel answers Ok as a no-op.
+    const uint8_t ang[4] = {0, 0, 0x20, 0x42};  // f32 40.0
+    assert(call(q, &fb, kSelSetRenderingAngle, nullptr, 0, o, 0, &g, ang, 4) == Ok && g == 0);
+    assert(call(q, &fb, kSelSetRenderingAngle, nullptr, 0, o, 0, &g, ang, 8) == ErrShape);
+    assert(call(q, &fb, kSelSetRenderingAngle, one, 1, o, 0, &g, ang, 4) == ErrShape);
+    // GetDisplayArea (29): inline 8-byte struct output {kWidth, kHeight} LE.
+    uint8_t area[16];
+    memset(area, 0xA5, sizeof area);
+    uint32_t produced = 0, scalarGot = 0;
+    assert(callS(q, &fb, kSelGetDisplayArea, area, 8, &produced, &scalarGot) == Ok);
+    assert(produced == 8 && scalarGot == 0);
+    assert(rd32(area, 0) == kWidth && rd32(area, 4) == kHeight);
+    assert(area[8] == 0xA5 && area[15] == 0xA5);  // nothing beyond 8 bytes
+    // capacity below the pinned size, or no buffer at all -> fail closed
+    assert(callS(q, &fb, kSelGetDisplayArea, area, 4, &produced, &scalarGot) == ErrShape);
+    assert(callS(q, &fb, kSelGetDisplayArea, nullptr, 0, &produced, &scalarGot) == ErrShape);
+    assert(call(q, &fb, kSelGetDisplayArea, nullptr, 0, o, 0, &g) == ErrShape);
+    // oversized caller buffer: dispatch writes exactly 8, keeps capacity shape
+    memset(area, 0x5A, sizeof area);
+    assert(callS(q, &fb, kSelGetDisplayArea, area, 16, &produced, &scalarGot) == Ok);
+    assert(produced == 8 && rd32(area, 0) == kWidth && rd32(area, 4) == kHeight);
+    // SwapEnd still demands exactly 0x278 struct bytes through all this
+    uint8_t blob[64] = {0};
+    assert(call(q, &fb, kSelSwapEnd, nullptr, 0, o, 0, &g, blob, sizeof blob) == ErrShape);
+  }
+  puts("17. W29-1 selectors 17/19/28/29/31/43/66/67 + struct-out: ok");
   puts("display_host: all passed");
   return 0;
 }

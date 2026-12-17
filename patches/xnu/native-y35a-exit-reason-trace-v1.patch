@@ -1,0 +1,147 @@
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -599,7 +599,34 @@
+ 	return (char *)kcdata_iter_payload(iter);
+ }
+ 
++/*
++ * y35a_exit_reason_trace: boot-arg y35a_exec_trace=1 only. Budget of 48 lines.
++ */
++static volatile SInt32 y35a_exit_reason_budget = 48;
++
+ static __attribute__((noinline)) void
++y35a_exit_reason_print(proc_t p, struct uthread *uth)
++{
++	os_reason_t r = p->p_exit_reason;
++
++	if (r != OS_REASON_NULL) {
++		const char *desc = launchd_exit_reason_get_string_desc(r);
++		printf("y35a_exit_reason: pid=%d %s ns=%u code=0x%llx desc=%.120s\n",
++		    p->p_pid, p->p_comm, (unsigned int)r->osr_namespace,
++		    (unsigned long long)r->osr_code, desc != NULL ? desc : "none");
++	} else {
++		printf("y35a_exit_reason: pid=%d %s ns=%u code=0x%llx desc=%.120s\n",
++		    p->p_pid, p->p_comm, 0U, 0ULL, "noreason");
++	}
++	if (uth != NULL && uth->uu_exception != 0) {
++		printf("y35a_exit_exc: pid=%d %s exc=%d code=0x%llx sub=0x%llx\n",
++		    p->p_pid, p->p_comm, uth->uu_exception,
++		    (unsigned long long)uth->uu_code,
++		    (unsigned long long)uth->uu_subcode);
++	}
++}
++
++static __attribute__((noinline)) void
+ launchd_crashed_panic(proc_t p, int rv)
+ {
+ 	char *launchd_exit_reason_desc = launchd_exit_reason_get_string_desc(p->p_exit_reason);
+@@ -1104,6 +1131,18 @@
+ 		printf("y35a_exit: pid=%d %s status=0x%x\n", p->p_pid, p->p_comm, p->p_xstat);
+ 	}
+ 
++	/*
++	 * y35a_exit_reason: additive crash diagnostics (gated by y35a_exec_trace,
++	 * default OFF). Only abnormal exits, hard budget so Y35ACON1 never floods.
++	 * p_exit_reason is set before proc_exit() and launchd_exit_reason_get_string_desc()
++	 * returns an interior pointer into the kcdata buffer (no allocation).
++	 */
++	if (y35a_exec_trace_on() &&
++	    (p->p_xstat != 0 || p->p_exit_reason != OS_REASON_NULL) &&
++	    OSDecrementAtomic(&y35a_exit_reason_budget) > 0) {
++		y35a_exit_reason_print(p, uth);
++	}
++
+ 	proc_lock(p);
+ 	proc_transstart(p, 1, 0);
+ 	if (!(p->p_lflag & P_LEXIT)) {
+diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -166,6 +166,75 @@
+ __private_extern__ int  preparefileread(struct proc *p, struct fileproc **fp_ret, int fd, int check_for_vnode);
+ __private_extern__ void donefileread(struct proc *p, struct fileproc *fp_ret, int fd);
+ 
++/*
++ * y35a_crash_tap: boot-arg y35a_exec_trace=1 only (default OFF). Mirrors the
++ * head of a ReportCrash .ips/.crash write to the console. The 256-byte header
++ * peek happens BEFORE the budget is taken so small/syslog writes never burn it.
++ */
++extern int y35a_exec_trace_on(void);
++static volatile SInt32 y35a_crash_tap_budget = 4;
++
++static int
++y35a_has_substr(const char *h, int hlen, const char *n)
++{
++	int nlen = (int)strlen(n);
++	int i;
++
++	for (i = 0; i + nlen <= hlen; i++) {
++		if (h[i] == n[0] && strncmp(h + i, n, (size_t)nlen) == 0) {
++			return 1;
++		}
++	}
++	return 0;
++}
++
++static __attribute__((noinline)) void
++y35a_crash_tap(struct proc *p, struct write_nocancel_args *uap)
++{
++	char buf[132];
++	user_size_t total, off;
++	int n, i;
++
++	if (uap->nbyte < 64 || strncmp(p->p_comm, "ReportCrash", 11) != 0) {
++		return;
++	}
++	n = (int)(uap->nbyte < 256 ? uap->nbyte : 256);
++	{
++		char hdr[256];
++		if (copyin(uap->cbuf, hdr, (user_size_t)n) != 0) {
++			return;
++		}
++		if (!y35a_has_substr(hdr, n, "Process:") &&
++		    !y35a_has_substr(hdr, n, "Exception Type:") &&
++		    !y35a_has_substr(hdr, n, "Termination Reason:") &&
++		    !y35a_has_substr(hdr, n, "Triggered by Thread") &&
++		    !y35a_has_substr(hdr, n, "Dyld Error Message") &&
++		    !y35a_has_substr(hdr, n, "\"bug_type\"")) {
++			return;
++		}
++	}
++	if (OSDecrementAtomic(&y35a_crash_tap_budget) <= 0) {
++		return;
++	}
++	total = uap->nbyte < 1024 ? uap->nbyte : 1024;
++	printf("y35a_crash: pid=%d %s fd=%d nbyte=%llu\n", p->p_pid, p->p_comm,
++	    uap->fd, (unsigned long long)uap->nbyte);
++	for (off = 0; off < total; off += 128) {
++		int chunk = (int)((total - off) < 128 ? (total - off) : 128);
++		if (copyin(uap->cbuf + off, buf, (user_size_t)chunk) != 0) {
++			break;
++		}
++		for (i = 0; i < chunk; i++) {
++			unsigned char c = (unsigned char)buf[i];
++			if ((c < 0x20 && c != '\n') || c >= 0x7f) {
++				buf[i] = '.';
++			}
++		}
++		buf[chunk] = '\0';
++		printf("y35a_crash+%u: %s\n", (unsigned int)off, buf);
++	}
++}
++
+ /* Conflict wait queue for when selects collide (opaque type) */
+ struct waitq select_conflict_queue;
+ 
+@@ -471,6 +540,10 @@
+ 	bool wrote_some = false;
+ 
+ 	AUDIT_ARG(fd, fd);
++
++	if (y35a_exec_trace_on()) {
++		y35a_crash_tap(p, uap);
++	}
+ 
+ 	error = fp_lookup(p, fd, &fp, 0);
+ 	if (error) {
