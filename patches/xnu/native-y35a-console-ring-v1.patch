@@ -1,0 +1,389 @@
+diff --git a/bsd/dev/arm/cons.c b/bsd/dev/arm/cons.c
+index 5ac18e2..d28b438 100644
+--- a/bsd/dev/arm/cons.c
++++ b/bsd/dev/arm/cons.c
+@@ -38,6 +38,12 @@ int cnwrite(__unused dev_t dev, struct uio *uio, int ioflag);
+ int cnioctl(__unused dev_t dev, u_long cmd, caddr_t addr, int flg, proc_t p);
+ int cnselect(__unused dev_t dev, int flag, void * wql, proc_t p);
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++/* osfmk/kern/debug.c; bsd does not have osfmk/arm on its include path. */
++extern void y35a_console_ring_putc(char c);
++extern int y35a_console_ring_active(void);
++#endif
++
+ static dev_t
+ cndev(void)
+ {
+@@ -76,6 +82,36 @@ int
+ cnwrite(__unused dev_t dev, struct uio *uio, int ioflag)
+ {
+ 	dev = cndev();
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++	/*
++	 * Y35ACON1: mirror userspace /dev/console bytes. The km driver drains
++	 * them through cnputsusr()/console_write(), which the kernel printf
++	 * mirror never touches, so each byte lands in the ring exactly once.
++	 * Only the bytes the device actually accepted are mirrored.
++	 */
++	if (y35a_console_ring_active()) {
++		uio_t dup = uio_duplicate(uio);
++		user_ssize_t before = uio_resid(uio);
++		int error = (*cdevsw[major(dev)].d_write)(dev, uio, ioflag);
++		if (dup != NULL) {
++			user_ssize_t done = before - uio_resid(uio);
++			char buf[128];
++			while (done > 0) {
++				int n = (done > (user_ssize_t)sizeof(buf)) ? (int)sizeof(buf) : (int)done;
++				int i;
++				if (uiomove(buf, n, dup) != 0) {
++					break;
++				}
++				for (i = 0; i < n; i++) {
++					y35a_console_ring_putc(buf[i]);
++				}
++				done -= n;
++			}
++			uio_free(dup);
++		}
++		return error;
++	}
++#endif
+ 	return (*cdevsw[major(dev)].d_write)(dev, uio, ioflag);
+ }
+ 
+diff --git a/osfmk/arm/y35a_con_ring.h b/osfmk/arm/y35a_con_ring.h
+new file mode 100644
+index 0000000..0f7cdd9
+--- /dev/null
++++ b/osfmk/arm/y35a_con_ring.h
+@@ -0,0 +1,106 @@
++/*
++ * Y35A console ring ("Y35ACON1") in the pram panic region.
++ *
++ * Opt-in with boot-arg y35a_con_ring=1. Layout inside gPanicBase (64 KiB):
++ *   0x0000..0x0FFF  embedded panic header + debug_buf (capped by debug_log_init)
++ *   0x1000..0x100F  Y35ACON1 header (magic u64, write_pos u32, total_bytes u32)
++ *   0x1010..0xDFFF  payload, 53232 bytes, written mod 53232
++ *   0xE000..0xEFFF  untouched guard
++ *   0xF000..0xFFFF  TMARK tail records (Y35A_TAIL_BASE)
++ *
++ * write_pos is the next payload index to be written; total_bytes counts every
++ * byte ever mirrored (saturating is not needed: 4 GiB of console output on a
++ * bring-up boot is not reachable). A decoder reconstructs the text as
++ * payload[0:total] when total <= 53232, else payload[write_pos:] +
++ * payload[:write_pos].
++ *
++ * The arithmetic below is pure so the host unit test compiles this header.
++ * HACK(Y35A-CON-RING): bring-up diagnostics only; retired once a real UART or
++ * USB console is available on the device.
++ */
++#ifndef _ARM_Y35A_CON_RING_H_
++#define _ARM_Y35A_CON_RING_H_
++
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#include <stdint.h>
++
++#define Y35A_CON_MAGIC        0x314E4F4341353359ULL	/* "Y35ACON1" little-endian */
++#define Y35A_CON_HDR_OFF      0x1000U
++#define Y35A_CON_HDR_SIZE     0x10U
++#define Y35A_CON_PAYLOAD_OFF  (Y35A_CON_HDR_OFF + Y35A_CON_HDR_SIZE)	/* 0x1010 */
++#define Y35A_CON_END_OFF      0xE000U
++#define Y35A_CON_PAYLOAD_SIZE (Y35A_CON_END_OFF - Y35A_CON_PAYLOAD_OFF)	/* 53232 */
++#define Y35A_CON_REGION_MIN   0x10000U	/* gPanicSize needed to enable */
++#define Y35A_CON_SYNC_EVERY   64U
++
++struct y35a_con_hdr {
++	uint64_t magic;
++	uint32_t write_pos;
++	uint32_t total_bytes;
++};
++
++_Static_assert(sizeof(struct y35a_con_hdr) == Y35A_CON_HDR_SIZE, "Y35ACON1 header is 16 bytes");
++_Static_assert(Y35A_CON_PAYLOAD_SIZE == 53232U, "Y35ACON1 payload is 53232 bytes");
++
++/* Payload slot for the seq-th mirrored byte (seq counts from 0). */
++static inline uint32_t
++y35a_con_slot(uint32_t seq)
++{
++	return seq % Y35A_CON_PAYLOAD_SIZE;
++}
++
++/* Header write_pos after seq_next bytes have been mirrored. */
++static inline uint32_t
++y35a_con_write_pos(uint32_t seq_next)
++{
++	return seq_next % Y35A_CON_PAYLOAD_SIZE;
++}
++
++/* A dsb sy is issued after a newline and after every 64th byte. */
++static inline int
++y35a_con_needs_sync(char c, uint32_t seq_next)
++{
++	return c == '\n' || (seq_next % Y35A_CON_SYNC_EVERY) == 0;
++}
++
++/*
++ * Store one byte. base is gPanicBase. The caller has claimed seq atomically,
++ * so concurrent writers never share a slot; the header stores are plain
++ * volatile stores of the latest claimed count.
++ */
++static inline void
++y35a_con_store(uintptr_t base, uint32_t seq, char c)
++{
++	volatile uint8_t *payload = (volatile uint8_t *)(base + Y35A_CON_PAYLOAD_OFF);
++	volatile struct y35a_con_hdr *hdr = (volatile struct y35a_con_hdr *)(base + Y35A_CON_HDR_OFF);
++	uint32_t next = seq + 1U;
++
++	payload[y35a_con_slot(seq)] = (uint8_t)c;
++	hdr->write_pos = y35a_con_write_pos(next);
++	hdr->total_bytes = next;
++}
++
++/* Zero header and payload, then publish the magic last. */
++static inline void
++y35a_con_init_region(uintptr_t base)
++{
++	volatile uint8_t *payload = (volatile uint8_t *)(base + Y35A_CON_PAYLOAD_OFF);
++	volatile struct y35a_con_hdr *hdr = (volatile struct y35a_con_hdr *)(base + Y35A_CON_HDR_OFF);
++	uint32_t i;
++
++	hdr->magic = 0;
++	hdr->write_pos = 0;
++	hdr->total_bytes = 0;
++	for (i = 0; i < Y35A_CON_PAYLOAD_SIZE; i++) {
++		payload[i] = 0;
++	}
++	hdr->magic = Y35A_CON_MAGIC;
++}
++
++#ifdef KERNEL
++extern void y35a_console_ring_putc(char c);
++extern int y35a_console_ring_active(void);
++#endif
++
++#endif /* XNU_Y35A_A53 && !__ARM_16K_PG__ */
++#endif /* _ARM_Y35A_CON_RING_H_ */
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index 56ef169..05b3924 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -108,6 +108,7 @@
+ #include <arm/misc_protos.h>
+ #if defined(__arm__) || defined(__arm64__)
+ #include <arm/y35a_diag.h>
++#include <arm/y35a_con_ring.h>
+ #else
+ #define Y35A_DIAG_RESERVE 0U
+ #endif
+@@ -350,6 +351,45 @@ extended_debug_log_init(void)
+ }
+ #endif /* defined (__x86_64__) */
+ 
++#if CONFIG_EMBEDDED && defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++/*
++ * Y35ACON1 console mirror (boot-arg y35a_con_ring, default 0). See
++ * arm/y35a_con_ring.h for the layout. y35a_con_ring_enabled is only set after
++ * debug_log_init has capped debug_buf below 0x1000 and cleared the region, so
++ * every caller before that point (and every boot with y35a_con_ring=0) takes
++ * the early return and nothing in the pram region changes.
++ */
++static uint32_t y35a_con_ring_arg = 0;
++static volatile uint32_t y35a_con_ring_enabled = 0;
++static uint32_t y35a_con_ring_seq = 0;
++
++int
++y35a_console_ring_active(void)
++{
++	return y35a_con_ring_enabled && gPanicBase != 0 &&
++	       !debug_mode_active() && !panic_active();
++}
++
++void
++y35a_console_ring_putc(char c)
++{
++	uint32_t seq;
++
++	if (!y35a_con_ring_enabled || gPanicBase == 0) {
++		return;
++	}
++	if (debug_mode_active() || panic_active()) {
++		return;
++	}
++	/* Interrupt-safe: an atomic RMW claims a unique slot for this byte. */
++	seq = __atomic_fetch_add(&y35a_con_ring_seq, 1U, __ATOMIC_RELAXED);
++	y35a_con_store((uintptr_t)gPanicBase, seq, c);
++	if (y35a_con_needs_sync(c, seq + 1U)) {
++		__asm__ volatile ("dsb sy" ::: "memory");
++	}
++}
++#endif
++
+ void
+ debug_log_init(void)
+ {
+@@ -361,6 +401,27 @@ debug_log_init(void)
+ 	/* Shift debug buf start location and size by the length of the panic header */
+ 	debug_buf_base = (char *)gPanicBase + sizeof(struct embedded_panic_header);
+ 	debug_buf_ptr = debug_buf_base;
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++	if (!PE_parse_boot_argn("y35a_con_ring", &y35a_con_ring_arg, sizeof(y35a_con_ring_arg))) {
++		y35a_con_ring_arg = 0;
++	}
++	if (y35a_con_ring_arg != 0 && gPanicSize >= Y35A_CON_REGION_MIN) {
++		/*
++		 * Keep panic header + log inside 0x0000..0x0FFF so the Y35ACON1
++		 * ring at 0x1000..0xDFFF never overlaps debug_buf. 0xE000..0xEFFF
++		 * stays an untouched guard and 0xF000..0xFFFF keeps the TMARKs.
++		 * debug_log_init runs again from kdp_init (MACH_KDP); the ring is
++		 * cleared only the first time so that boot output survives.
++		 */
++		debug_buf_size = Y35A_CON_HDR_OFF - sizeof(struct embedded_panic_header);
++		if (!y35a_con_ring_enabled) {
++			y35a_con_init_region((uintptr_t)gPanicBase);
++			__asm__ volatile ("dsb sy" ::: "memory");
++			y35a_con_ring_enabled = 1;
++		}
++		return;
++	}
++#endif
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53
+ 	/*
+ 	 * The last 4 KiB of the pram region holds the Y35A stage records, which
+diff --git a/osfmk/kern/printf.c b/osfmk/kern/printf.c
+index 9fb14d2..248a277 100644
+--- a/osfmk/kern/printf.c
++++ b/osfmk/kern/printf.c
+@@ -179,6 +179,28 @@
+ #include <arm/cpu_data_internal.h>
+ #endif
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#include <arm/y35a_con_ring.h>
++/*
++ * Y35ACON1 mirroring is done at the producers, never in cnputc(): cnputc is
++ * the shared sink that kprintf (PE_kputc == cnputc when there is no UART),
++ * consdebug_putc and the early printf path all end in, while the buffered
++ * printf path reaches the device through console_write() and skips cnputc.
++ * Hooking each producer once gives one ring byte per console byte.
++ */
++static void
++y35a_printbuf_putc(int ch, void *arg)
++{
++	y35a_console_ring_putc((char)ch);
++	console_printbuf_putc(ch, arg);
++}
++#define Y35A_CON_MIRROR(c) y35a_console_ring_putc(c)
++#define Y35A_PRINTBUF_PUTC y35a_printbuf_putc
++#else
++#define Y35A_CON_MIRROR(c) do { } while (0)
++#define Y35A_PRINTBUF_PUTC console_printbuf_putc
++#endif
++
+ 
+ #define isdigit(d) ((d) >= '0' && (d) <= '9')
+ #define Ctod(c) ((c) - '0')
+@@ -805,6 +827,7 @@ void
+ conslog_putc(
+ 	char c)
+ {
++	Y35A_CON_MIRROR(c);
+ 	if (!disableConsoleOutput) {
+ 		cnputc(c);
+ 	}
+@@ -820,6 +843,7 @@ void
+ cons_putc_locked(
+ 	char c)
+ {
++	Y35A_CON_MIRROR(c);
+ 	if (!disableConsoleOutput) {
+ 		cnputc(c);
+ 	}
+@@ -841,7 +865,7 @@ vprintf_internal(const char *fmt, va_list ap_in, void *caller)
+ 		 */
+ 		if (cpu_data_p->cpu_console_buf != NULL) {
+ 			console_printbuf_state_init(&info_data, TRUE, TRUE);
+-			__doprnt(fmt, ap, console_printbuf_putc, &info_data, 16, TRUE);
++			__doprnt(fmt, ap, Y35A_PRINTBUF_PUTC, &info_data, 16, TRUE);
+ 			console_printbuf_clear(&info_data);
+ 		} else {
+ 			disable_preemption();
+@@ -880,6 +904,7 @@ vprintf(const char *fmt, va_list ap)
+ void
+ consdebug_putc(char c)
+ {
++	Y35A_CON_MIRROR(c);
+ 	if (!disableConsoleOutput) {
+ 		cnputc(c);
+ 	}
+@@ -894,6 +919,7 @@ consdebug_putc(char c)
+ void
+ consdebug_putc_unbuffered(char c)
+ {
++	Y35A_CON_MIRROR(c);
+ 	if (!disableConsoleOutput) {
+ 		cnputc_unbuffered(c);
+ 	}
+diff --git a/pexpert/arm/pe_kprintf.c b/pexpert/arm/pe_kprintf.c
+index 5287e5c..227ea8e 100644
+--- a/pexpert/arm/pe_kprintf.c
++++ b/pexpert/arm/pe_kprintf.c
+@@ -68,6 +68,32 @@ _kprintf(const char *format, ...)
+ 
+ static int      cpu_last_locked = 0;
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++/*
++ * Y35ACON1: kprintf mirrors its formatted bytes here rather than through
++ * PE_kputc. PE_kputc is also called by consdebug_putc (already mirrored
++ * there) and may be cnputc itself, so wrapping it would double-log.
++ */
++extern void y35a_console_ring_putc(char c);
++extern int y35a_console_ring_active(void);
++
++static void
++y35a_kprintf_putc(char c)
++{
++	y35a_console_ring_putc(c);
++	PE_kputc(c);
++}
++
++static void
++y35a_kprintf_mirror_only(char c)
++{
++	y35a_console_ring_putc(c);
++}
++#define Y35A_KPRINTF_PUTC (y35a_console_ring_active() ? y35a_kprintf_putc : PE_kputc)
++#else
++#define Y35A_KPRINTF_PUTC PE_kputc
++#endif
++
+ __attribute__((noinline, not_tail_called))
+ void
+ kprintf(const char *fmt, ...)
+@@ -96,7 +122,7 @@ kprintf(const char *fmt, ...)
+ 
+ 		va_start(listp, fmt);
+ 		va_copy(listp2, listp);
+-		_doprnt_log(fmt, &listp, PE_kputc, 16);
++		_doprnt_log(fmt, &listp, Y35A_KPRINTF_PUTC, 16);
+ 		va_end(listp);
+ 
+ 		simple_unlock(&kprintf_lock);
+@@ -122,6 +148,16 @@ kprintf(const char *fmt, ...)
+ 		}
+ 		va_end(listp2);
+ 	} else {
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++		/* Serial kprintf is off: the ring is the only sink for these bytes. */
++		if (y35a_console_ring_active()) {
++			state = ml_set_interrupts_enabled(FALSE);
++			va_start(listp, fmt);
++			_doprnt_log(fmt, &listp, y35a_kprintf_mirror_only, 16);
++			va_end(listp);
++			ml_set_interrupts_enabled(state);
++		}
++#endif
+ 		// If interrupts are enabled
+ 		if (ml_get_interrupts_enabled()) {
+ 			va_start(listp, fmt);

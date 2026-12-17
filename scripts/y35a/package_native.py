@@ -41,6 +41,25 @@ SCRATCH=0x90000000  # lk2nd download buffer base (target/msm8916 iomap/SCRATCH_A
 PIN_KERNEL_MAX=0x3180000  # aboot.c:412 fork-pin kernel_size budget
 CMDLINE=b'y35a-native-xnu-experimental'
 RAMDISK_COMMAND_LINE='-v serial=3 cpus=1 debug=0x8 rd=md0'
+EXTRA_BOOT_ARG_TOKEN=re.compile(r'-?[A-Za-z0-9_][A-Za-z0-9_.\-]*(=[A-Za-z0-9_.,:/\-]+)?')
+EMMC_HFS_BSDNAME=re.compile(r'disk[0-9]+s[0-9]+')
+
+def parse_extra_boot_args(value):
+    """Validate --extra-boot-args; returns the canonical token list."""
+    if value is None:
+        return []
+    tokens=value.split()
+    for token in tokens:
+        if not EXTRA_BOOT_ARG_TOKEN.fullmatch(token):
+            raise ValueError(f'Unsafe extra boot-arg token: {token!r}')
+        if token.split('=',1)[0] in ('rd','boot-uuid'):
+            raise ValueError(f'Root selection cannot be overridden by --extra-boot-args: {token!r}')
+    return tokens
+
+def make_emmc_hfs_root_command_line(bsdname):
+    if not EMMC_HFS_BSDNAME.fullmatch(str(bsdname)):
+        raise ValueError(f'eMMC HFS root must be a BSD partition name like disk0s33: {bsdname!r}')
+    return f'-v serial=3 cpus=1 debug=0x8 rd={bsdname}'
 
 def _canonical_apfs_uuid(value, label):
     if not isinstance(value, str) or not re.fullmatch(
@@ -330,7 +349,22 @@ def build(args):
     physical_base=physical_base_for(layout['base'],OWNED_BASE)
     owned_size=args.owned_memory_size
     validate_window(physical_base,owned_size)
-    if args.external_root_uuid is not None:
+    extra_tokens=parse_extra_boot_args(getattr(args,'extra_boot_args',None))
+    emmc_hfs_root=getattr(args,'emmc_hfs_root',None)
+    if emmc_hfs_root is not None:
+        if args.ramdisk is not None:
+            raise ValueError('eMMC HFS root mode cannot include a RAMDisk')
+        if args.external_root_uuid is not None or args.emmc_root_uuid is not None or args.external_root_reference is not None:
+            raise ValueError('eMMC HFS root mode cannot be combined with external APFS root mode')
+        if args.command_line is not None:
+            raise ValueError('eMMC HFS root mode generates its own root-selection boot arguments')
+        if args.qcdt is None:
+            raise ValueError('eMMC HFS root mode requires --qcdt')
+        if args.trust_cache is None:
+            raise ValueError('eMMC HFS root mode requires --trust-cache')
+        root_reference=None
+        command_line=make_emmc_hfs_root_command_line(emmc_hfs_root)
+    elif args.external_root_uuid is not None:
         if args.ramdisk is not None:
             raise ValueError('External APFS root mode cannot include a RAMDisk')
         if args.stock_boot is None:
@@ -361,6 +395,8 @@ def build(args):
             raise ValueError('eMMC UUID and external-root reference require external APFS root mode')
         root_reference=None
         command_line=args.command_line or RAMDISK_COMMAND_LINE
+    if extra_tokens:
+        command_line=' '.join([command_line]+extra_tokens)
     if args.directory.exists() and any(args.directory.iterdir()):raise ValueError('Use an empty output directory')
     args.directory.mkdir(parents=True,exist_ok=True)
     memory_end=layout['end']-layout['base']
@@ -472,7 +508,11 @@ def build(args):
             'tf_root_reference_sha256':hashlib.sha256(args.external_root_reference.read_bytes()).hexdigest(),
             'emmc_fallback':({'selector':'emmc-boot-uuid','volume_uuid':_canonical_apfs_uuid(args.emmc_root_uuid,'eMMC APFS root UUID'),'status':'configured-unverified'} if args.emmc_root_uuid is not None else {'selector':'emmc-boot-uuid','volume_uuid':None,'status':'unavailable'}),
             'runtime_selection_status':'unverified',
-        } if root_reference else {'mode':'ramdisk-diagnostic','selector':'rd=md0','runtime_selection_status':'unverified'}),
+        } if root_reference else ({'mode':'emmc-hfs-root','selector':f'rd={emmc_hfs_root}','bsd_name':emmc_hfs_root,
+                                   'filesystem':'hfsx','runtime_selection_status':'unverified'}
+                                  if emmc_hfs_root is not None else
+                                  {'mode':'ramdisk-diagnostic','selector':'rd=md0','runtime_selection_status':'unverified'})),
+        'extra_boot_args':extra_tokens,
         'external_root_reference':root_reference,
         'warm_reset_prepared_required':args.warm_reset_prepared,
         'status':'offline-built experimental image; not device-boot validated'}
@@ -507,5 +547,7 @@ def main():
     p.add_argument('--trust-cache',type=Path,help='Explicit boot-owner trust cache bundle for the supplied code')
     p.add_argument('--warm-reset-prepared',action='store_true',help='Requires PMIC warm-reset readback immediately before RAM boot')
     p.add_argument('--retained-framebuffer',action='store_true',help='Opt-in: publish lk2nd 720x1280x24 splash at 0x83200000 in boot_args.Video and ADT /display')
+    p.add_argument('--extra-boot-args',default=None,help='Space-separated key[=value] tokens appended to boot-args, e.g. "y35a_con_ring=1 y35a_wdt_pet=60"')
+    p.add_argument('--emmc-hfs-root',default=None,metavar='BSDNAME',help='Boot an eMMC HFSX root (e.g. disk0s33) via rd=<bsdname>; mutually exclusive with --ramdisk')
     build(p.parse_args())
 if __name__=='__main__':main()

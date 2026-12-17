@@ -28,8 +28,30 @@ volatile uint64_t native_sdcc_capacity = 0;         // sectors from EXT_CSD[215.
 volatile uint64_t native_sdcc_sectors_read = 0;
 volatile uint32_t native_sdcc_store_attached = 0;   // transport attached to the store contract
 unsigned char native_sdcc_first_sector_sha256[32] = {};
+// Stage cursor, mirrored to TMARK slot 0xF6 on XNU_NATIVE_SDCC (4K-page) builds. Bits:
+// 0 probe matched, 1 MMIO mapped, 2 card.resume ok, 3 gptCheck ok,
+// 4 first sector read ok, 5 registerService reached; [15:8] SdciCore error.
+volatile uint64_t native_sdcc_stage = 0;
 void native_sdcc_read_checkpoint(void *device) {
   __asm__ volatile("" : : "r"(device) : "memory");
+}
+#if defined(XNU_NATIVE_SDCC) && XNU_NATIVE_SDCC && !defined(__ARM_16K_PG__)
+extern vm_offset_t gPanicBase;  // pexpert/arm/pe_init.c, statically linked kernel
+#endif
+}
+
+namespace {
+constexpr uint64_t kStageProbe = 1u << 0, kStageMmio = 1u << 1, kStageResume = 1u << 2,
+                   kStageGpt = 1u << 3, kStageFirstRead = 1u << 4, kStageReady = 1u << 5;
+// Overwrite semantics: the slot always holds the full cumulative cursor.
+inline void sdccStage(uint64_t bits, unsigned error = 0) {
+  uint64_t v = native_sdcc_stage | bits;
+  if (error) v = (v & ~0xff00ULL) | (uint64_t(error & 0xff) << 8);
+  native_sdcc_stage = v;
+#if defined(XNU_NATIVE_SDCC) && XNU_NATIVE_SDCC && !defined(__ARM_16K_PG__)
+  if (gPanicBase != 0)
+    *reinterpret_cast<volatile uint64_t *>(static_cast<uintptr_t>(gPanicBase + 0xF000ULL + 8ULL * 0xF6)) = v;
+#endif
 }
 }
 
@@ -151,6 +173,8 @@ IOService *NativeSdcc::probe(IOService *provider, SInt32 *score)
       !compatible || compatible->getLength() != 15 ||
       memcmp(compatible->getBytesNoCopy(), "qcom,sdhci-msm", 15)) return nullptr;
   native_sdcc_probe_bound = 1;
+  sdccStage(kStageProbe);
+  IOLog("NativeSdcc: probe matched sdhc1 (unixnu,slot=1)\n");
   return IOBlockStorageDevice::probe(provider, score);
 }
 
@@ -165,6 +189,7 @@ bool NativeSdcc::start(IOService *provider)
     return false;
   ports.hc = static_cast<uintptr_t>(hcMapping->getVirtualAddress());
   ports.core = static_cast<uintptr_t>(coreMapping->getVirtualAddress());
+  sdccStage(kStageMmio);
   gate = IOLockAlloc();
   extCsd = static_cast<uint8_t *>(IOMalloc(512));
   staging = static_cast<uint8_t *>(IOMalloc(kTransferBytes));
@@ -175,12 +200,20 @@ bool NativeSdcc::start(IOService *provider)
   // table (emmc-gpt-verified-20261104.json), hash sector 0 for comparison.
   if (!card.resume(kHandoffRca, extCsd)) {
     native_sdcc_resume_error = card.error;
+    sdccStage(0, card.error);
+    IOLog("NativeSdcc: resume failed error=%u status=0x%08x cmd=%u\n",
+          card.error, card.status, card.lastCommand);
     return false;
   }
+  sdccStage(kStageResume);
   capacity = card.sectors();
   native_sdcc_capacity = capacity;
-  native_sdcc_gpt_ok = card.gptCheck() ? 1 : 2;  // gptCheck clears ready on I/O loss
+  bool gptOk = card.gptCheck();  // gptCheck clears ready on I/O loss
+  native_sdcc_gpt_ok = gptOk ? 1 : 2;
   native_sdcc_resume_error = card.error;
+  if (gptOk) sdccStage(kStageGpt); else sdccStage(0, card.error);
+  IOLog("NativeSdcc: resume ok capacity=%llu sectors gpt=%s error=%u\n",
+        static_cast<unsigned long long>(capacity), gptOk ? "ok" : "FAIL", card.error);
   if (!capacity || card.error == 9) return false;
   // Phase 2 surface: the store contract exists from here, but stays mode 0
   // (volatile disk) until the owner approves the window — writes refuse
@@ -192,15 +225,26 @@ bool NativeSdcc::start(IOService *provider)
   IOLockLock(gate);
   IOReturn first = readSectors(0, 512);
   IOLockUnlock(gate);
-  if (first) { online = false; return false; }
+  if (first) {
+    online = false;
+    sdccStage(0, card.error);
+    IOLog("NativeSdcc: first sector read failed ret=0x%x error=%u\n", first, card.error);
+    return false;
+  }
   SHA256_CTX hash;
   SHA256_Init(&hash);
   SHA256_Update(&hash, staging, 512);
   SHA256_Final(native_sdcc_first_sector_sha256, &hash);
+  sdccStage(kStageFirstRead);
+  const unsigned char *h = native_sdcc_first_sector_sha256;
+  IOLog("NativeSdcc: sector0 sha256=%02x%02x%02x%02x%02x%02x%02x%02x\n",
+        h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
   native_sdcc_ready = 1;
   native_sdcc_started = 1;
   native_sdcc_read_checkpoint(this);
   registerService();
+  sdccStage(kStageReady);
+  IOLog("NativeSdcc: ready, registerService done (read-only)\n");
   return true;
 }
 

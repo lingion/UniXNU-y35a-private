@@ -1,0 +1,154 @@
+diff --git a/osfmk/arm/rtclock.c b/osfmk/arm/rtclock.c
+index ed3227e..ef581ad 100644
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -156,6 +156,68 @@
+ 
+ #define MAX_TIMEBASE_TRIES 10
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#include <arm/y35a_wdt_pet.h>
++#include <kern/debug.h>
++#include <pexpert/pexpert.h>
++/*
++ * KPSS WDT pet (boot-arg y35a_wdt_pet, default 0 = v6 behaviour). Mapped in
++ * rtclock_init, which runs from machine_init() -> clock_config() after
++ * vm_mem_bootstrap(), so ml_io_map() takes io_map's kernel_map path
++ * (kmem_alloc_pageable + pmap_map, VM_WIMG_IO) exactly like the coresight
++ * and sleep-token maps in arm64/cpu.c. y35a_wdt_base stays 0 until the map
++ * succeeds; rtclock_intr does nothing while it is 0.
++ */
++static uint32_t y35a_wdt_mode = 0;
++static vm_offset_t y35a_wdt_base = 0;
++static uint64_t y35a_wdt_boot_ticks = 0;
++static uint64_t y35a_wdt_last_pet = 0;
++
++static void
++y35a_wdt_setup(void)
++{
++	if (!PE_parse_boot_argn("y35a_wdt_pet", &y35a_wdt_mode, sizeof(y35a_wdt_mode))) {
++		y35a_wdt_mode = 0;
++	}
++	if (y35a_wdt_mode == 0) {
++		return;
++	}
++	y35a_wdt_boot_ticks = ml_get_timebase();
++	y35a_wdt_last_pet = y35a_wdt_boot_ticks - Y35A_WDT_PET_INTERVAL;	/* first tick pets */
++	y35a_wdt_base = ml_io_map(Y35A_WDT_PHYS, Y35A_WDT_SIZE);
++}
++
++static inline void
++y35a_wdt_tick(void)
++{
++	uint64_t now;
++
++	if (y35a_wdt_base == 0 || cpu_number() != master_cpu) {
++		return;
++	}
++	now = ml_get_timebase();
++	/* panic_active(): debugger_panic_str != NULL, the XNU 4903 panic flag. */
++	if (!y35a_wdt_should_pet(y35a_wdt_mode, now, y35a_wdt_boot_ticks,
++	    y35a_wdt_last_pet, panic_active() != 0)) {
++		return;
++	}
++	*(volatile uint32_t *)(y35a_wdt_base + Y35A_WDT_RST_OFF) = 1;
++	__asm__ volatile ("dsb sy" ::: "memory");
++	y35a_wdt_last_pet = now;
++	if (gPanicBase != 0) {
++		volatile uint64_t *pets =
++		    (volatile uint64_t *)(uintptr_t)(gPanicBase + Y35A_WDT_TMARK_OFF);
++		*pets = *pets + 1;
++		__asm__ volatile ("dsb sy" ::: "memory");
++	}
++}
++#define Y35A_WDT_SETUP() y35a_wdt_setup()
++#define Y35A_WDT_TICK()  y35a_wdt_tick()
++#else
++#define Y35A_WDT_SETUP() do { } while (0)
++#define Y35A_WDT_TICK()  do { } while (0)
++#endif
++
+ int rtclock_init(void);
+ 
+ static int
+@@ -247,6 +309,8 @@ rtclock_init(void)
+ 	cdp->rtcPop = EndOfAllTime;                                     /* Init Pop time */
+ 	timer_resync_deadlines();                                       /* Start the timers going */
+ 
++	Y35A_WDT_SETUP();
++
+ 	return 1;
+ }
+ 
+@@ -375,6 +439,7 @@ rtclock_intr(__unused unsigned int is_user_context)
+ 	Y35A_RTC_TICK();
+ 	Y35A_RTC_SLOT(0x8E, mach_absolute_time());
+ 	Y35A_EXP30_WINDOW();
++	Y35A_WDT_TICK();
+ 
+ 	cdp->cpu_stat.timer_cnt++;
+ 	cdp->cpu_stat.timer_cnt_wake++;
+diff --git a/osfmk/arm/y35a_wdt_pet.h b/osfmk/arm/y35a_wdt_pet.h
+new file mode 100644
+index 0000000..0a664cb
+--- /dev/null
++++ b/osfmk/arm/y35a_wdt_pet.h
+@@ -0,0 +1,58 @@
++/*
++ * Y35A MSM8916 APCS KPSS watchdog pet.
++ *
++ * Opt-in with boot-arg y35a_wdt_pet:
++ *   0      disabled (default; exact v6 behaviour)
++ *   1      pet every ~2 s for the life of the boot while no panic is active
++ *   N >= 2 pet every ~2 s only while (now - boot) < N seconds, then stop so
++ *          the watchdog resets the device back to lk2nd-msm8916
++ *
++ * The timebase is CNTPCT at 19.2 MHz. Every pet write increments TMARK slot
++ * 0xF5 (gPanicBase + 0xF7A8).
++ *
++ * The decision below is pure so the host unit test compiles this header.
++ * HACK(Y35A-WDT-PET): bring-up diagnostics only; retired once a real
++ * watchdog driver owns KPSS WDT.
++ */
++#ifndef _ARM_Y35A_WDT_PET_H_
++#define _ARM_Y35A_WDT_PET_H_
++
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#include <stdint.h>
++
++#define Y35A_WDT_PHYS          0x0b017000ULL
++#define Y35A_WDT_SIZE          0x1000U
++#define Y35A_WDT_RST_OFF       0x04U
++#define Y35A_WDT_TICKS_PER_SEC 19200000ULL
++#define Y35A_WDT_PET_INTERVAL  38400000ULL	/* ~2 s */
++#define Y35A_WDT_TMARK_SLOT    0xF5U
++#define Y35A_WDT_TMARK_OFF     (0xF000U + 8U * Y35A_WDT_TMARK_SLOT)	/* 0xF7A8 */
++
++_Static_assert(Y35A_WDT_TMARK_OFF == 0xF7A8U, "WDT pet counter lives at 0xF7A8");
++
++/* Is the boot still inside the window in which petting is allowed? */
++static inline int
++y35a_wdt_in_window(uint32_t mode, uint64_t now, uint64_t boot_ticks)
++{
++	if (mode == 0) {
++		return 0;
++	}
++	if (mode == 1) {
++		return 1;
++	}
++	return (now - boot_ticks) < (uint64_t)mode * Y35A_WDT_TICKS_PER_SEC;
++}
++
++/* Should this tick write the reset register? */
++static inline int
++y35a_wdt_should_pet(uint32_t mode, uint64_t now, uint64_t boot_ticks,
++    uint64_t last_pet, int panicking)
++{
++	if (panicking || !y35a_wdt_in_window(mode, now, boot_ticks)) {
++		return 0;
++	}
++	return (now - last_pet) >= Y35A_WDT_PET_INTERVAL;
++}
++
++#endif /* XNU_Y35A_A53 && !__ARM_16K_PG__ */
++#endif /* _ARM_Y35A_WDT_PET_H_ */
