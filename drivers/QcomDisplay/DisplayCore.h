@@ -99,6 +99,10 @@ constexpr uint32_t kOffEnableMask = 0xc8;   // u32, |= 1<<i
 constexpr uint32_t kOffTransform = 0xd8;    // u32 x3
 constexpr uint32_t kLayerMaskAll = 0x7;
 constexpr uint32_t kTransformMax = 7;
+// W34B-2: lenient SwapEnd (false) clamps stray mask bits and skips layers whose
+// valid word != 1 instead of failing the whole frame; true restores the strict
+// W9-4 behaviour once the live SwapEndRaw dump shows what 16G102 really sends.
+constexpr bool kStrictSwapEnd = false;
 static_assert(kOffSurfaceIds + 4 * kMaxLayers <= kOffDstRects, "ids/dst");
 static_assert(kOffDstRects + 16 * kMaxLayers <= kOffValid, "dst/valid");
 static_assert(kOffValid + 4 * kMaxLayers <= kOffSrcRects, "valid/src");
@@ -324,6 +328,10 @@ struct SwapFrame {
   uint32_t swapId;
   uint32_t mask;
   SwapLayer layer[kMaxLayers];
+  // Diagnostics: why 1 = mask, 2 = valid, 3 = transform, 4 = bounds.
+  uint32_t why = 0;
+  uint32_t maskExtra = 0;
+  uint32_t skippedInvalid = 0;
 };
 
 inline uint32_t rd32(const uint8_t *p, uint32_t off) {  // LE, unaligned-safe
@@ -351,21 +359,34 @@ inline uint32_t parseSwapEnd(const void *st, uint32_t bytes, SwapFrame &f) {
   f = SwapFrame();
   f.swapId = rd32(p, kOffSwapId);
   if (!f.swapId) return ErrState;
-  const uint32_t mask = rd32(p, kOffEnableMask);
-  if (mask & ~kLayerMaskAll) return ErrArg;
+  const uint32_t mask = rd32(p, kOffEnableMask);  // read once
+  f.maskExtra = mask & ~kLayerMaskAll;
   f.mask = mask;
+  if (f.maskExtra) {
+    f.why = 1;
+    if (kStrictSwapEnd) {
+      if (mask & ~kLayerMaskAll) return ErrArg;
+    }
+    f.mask = mask & kLayerMaskAll;  // lenient: clamp stray bits
+  }
   for (uint32_t i = 0; i < kMaxLayers; ++i) {
-    if (!(mask & (1u << i))) continue;
+    if (!(f.mask & (1u << i))) continue;
     SwapLayer &L = f.layer[i];
-    if (rd32(p, kOffValid + 4 * i) != 1) return ErrArg;
+    if (rd32(p, kOffValid + 4 * i) != 1) {
+      if (!f.why) f.why = 2;
+      if (kStrictSwapEnd) return ErrArg;
+      f.mask &= ~(1u << i);  // lenient: treat as disabled
+      ++f.skippedInvalid;
+      continue;
+    }
     L.surface = rd32(p, kOffSurfaceIds + 4 * i);
     L.dst = rdRect(p, kOffDstRects + 16 * i);
     L.src = rdRect(p, kOffSrcRects + 16 * i);
     L.transform = rd32(p, kOffTransform + 4 * i);
-    if (L.transform > kTransformMax) return ErrArg;
-    if (!rectNonNegative(L.dst) || !rectNonNegative(L.src)) return ErrBounds;
-    if (!rectInside(L.dst, kWidth, kHeight)) return ErrBounds;
-    if (!L.src.w || !L.src.h) return ErrBounds;
+    if (L.transform > kTransformMax) { f.why = 3; return ErrArg; }
+    if (!rectNonNegative(L.dst) || !rectNonNegative(L.src)) { f.why = 4; return ErrBounds; }
+    if (!rectInside(L.dst, kWidth, kHeight)) { f.why = 4; return ErrBounds; }
+    if (!L.src.w || !L.src.h) { f.why = 4; return ErrBounds; }
   }
   return Ok;
 }
@@ -394,13 +415,18 @@ struct Session {
   // surface ids (0 for disabled layers). Written by swapEndFrame.
   uint32_t lastSwapLayers = 0;
   uint32_t lastSwapIds[kMaxLayers] = {0, 0, 0};
+  // W34B-2 diagnostics of the last swapEndFrame parse (kept on rejection too).
+  uint32_t lastWhy = 0;
+  uint32_t lastMaskExtra = 0;
+  uint32_t lastSkippedInvalid = 0;
   // SetColorRemapMode / GetColorRemapMode round-trip value.
   uint32_t colorRemapMode = 0;
   // SPLCSetBrightness / SPLCGetBrightness round-trip value (16G102 scalar).
   uint32_t splcBrightness = 0;
 
   uint32_t swapBegin(uint64_t &id) {
-    if (active) { ++rejected; return ErrState; }
+    // Self-healing: a stale open swap (failed End, no Cancel) is dropped.
+    if (active) { ++rejected; layer.set = false; active = 0; }
     active = nextId++;
     if (!nextId) nextId = 1;
     id = active;
@@ -429,15 +455,20 @@ struct Session {
     return complete(rc);
   }
   // Full SwapEnd: parse -> resolve -> validate every layer -> compose.
-  // A malformed struct is refused and the swap stays open (retry/cancel).
+  // A malformed struct is refused AND consumes the swap (active = 0): the
+  // 16G102 client never retries or cancels, so keeping it open deadlocked
+  // every later SwapBegin with ErrState.
   // A well-formed struct whose layer geometry fails is consumed with no
   // byte written (all-or-nothing). Unresolvable layers are dropped.
   uint32_t swapEndFrame(const void *st, uint32_t structBytes, Fb *fb) {
     if (!active) { ++rejected; return ErrState; }
     SwapFrame fr;
     uint32_t rc = parseSwapEnd(st, structBytes, fr);
+    lastWhy = fr.why;
+    lastMaskExtra = fr.maskExtra;
+    lastSkippedInvalid = fr.skippedInvalid;
     if (rc == Ok && fr.swapId != active) rc = ErrState;
-    if (rc != Ok) { ++rejected; return rc; }
+    if (rc != Ok) return complete(rc);
     lastSwapLayers = 0;
     for (uint32_t i = 0; i < kMaxLayers; ++i) {
       const bool on = (fr.mask & (1u << i)) != 0;

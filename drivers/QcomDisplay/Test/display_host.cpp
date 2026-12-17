@@ -154,14 +154,18 @@ int main() {
   Src sv = {src.data(), src.size(), W, H, SS};
   const uint64_t id = begin(s, fb);
   assert(id == 1);
-  assert(call(s, &fb, kSelSwapBegin, nullptr, 0, out, 1, &got) == ErrState);
-  assert(s.setLayer(id + 1, sv, Rect{0, 0, W, H}, 10, 20) == ErrState);
-  assert(s.setLayer(id, sv, Rect{0, 0, W, H}, 10, 20) == Ok);
-  std::vector<uint8_t> tx = frame(uint32_t(id));
+  // W34B-2: a second Begin self-heals (drops the stale swap) instead of failing.
+  assert(call(s, &fb, kSelSwapBegin, nullptr, 0, out, 1, &got) == Ok);
+  assert(out[0] != id && s.active == out[0] && !s.layer.set);
+  const uint64_t id2 = out[0];
+  assert(s.setLayer(id + 7, sv, Rect{0, 0, W, H}, 10, 20) == ErrState);
+  assert(s.setLayer(id, sv, Rect{0, 0, W, H}, 10, 20) == ErrState);  // stale id
+  assert(s.setLayer(id2, sv, Rect{0, 0, W, H}, 10, 20) == Ok);
+  std::vector<uint8_t> tx = frame(uint32_t(id2));
   assert(end(s, fb, tx, 0x277) == ErrShape);
-  assert(s.active == id);
+  assert(s.active == id2);  // shape failure is refused in dispatch, swap stays
   assert(end(s, fb, tx) == Ok);
-  assert(s.swaps == 1 && s.active == 0 && s.completed == id);
+  assert(s.swaps == 1 && s.active == 0 && s.completed == id2);
   for (uint32_t y = 0; y < H; ++y)
     for (uint32_t x = 0; x < W; ++x) assert(pxIs(10 + x, 20 + y, 0x30, x, y));
   assert(mem[20 * kStride + 9 * 3 + 2] == 0x5a && mem[20 * kStride + 14 * 3] == 0x5a);
@@ -325,36 +329,51 @@ int main() {
     assert(pf.swapId == uint32_t(i) && pf.mask == 1 && pf.layer[0].surface == 7);
     puts("12. SwapEnd size != 0x278 / null struct rejected: ok");
 
-    // 13. invalid layer enable mask (> 0x7), valid != 1, transform > 7
+    // 13. W34B-2: a failed SwapEnd CONSUMES the swap (active == 0) so the
+    // next SwapBegin can never deadlock. Strict-mask/valid checks are lenient
+    // (kStrictSwapEnd == false): see section 18. transform > 7 still fails.
+    static_assert(!kStrictSwapEnd, "host suite locks the lenient default");
     std::vector<uint8_t> m = t;
-    put32(m, kOffEnableMask, 0x8 | 1);
-    assert(end(s, fb, m) == ErrArg && s.active == i);
-    put32(m, kOffEnableMask, 0xFFFFFFFFu);
-    assert(end(s, fb, m) == ErrArg);
-    m = t; put32(m, kOffValid, 0);
-    assert(end(s, fb, m) == ErrArg);
-    m = t; put32(m, kOffTransform, 8);
-    assert(end(s, fb, m) == ErrArg);
-    // invalid swap id: 0 and stale
-    m = t; put32(m, kOffSwapId, 0);
-    assert(end(s, fb, m) == ErrState && s.active == i);
-    m = t; put32(m, kOffSwapId, uint32_t(i) + 1);
-    assert(end(s, fb, m) == ErrState && s.active == i);
-    puts("13. invalid mask/valid/transform/swap id rejected: ok");
+    put32(m, kOffTransform, 8);
+    assert(end(s, fb, m) == ErrArg && s.active == 0);
+    uint64_t i13 = begin(s, fb);
+    // invalid swap id: 0 and stale, both consume the open swap
+    m = frame(0);
+    addLayer(m, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+    assert(end(s, fb, m) == ErrState && s.active == 0);
+    i13 = begin(s, fb);
+    m = frame(uint32_t(i13) + 1);
+    addLayer(m, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+    assert(end(s, fb, m) == ErrState && s.active == 0);
+    assert(end(s, fb, m) == ErrState);  // no open swap: still refused
+    puts("13. transform/swap id rejected, swap consumed (active==0): ok");
 
     // 14. OOB rects (dst panel 720x1280, negative i32, src vs surface)
     const Rect oob[] = {{718, 0, W, H}, {0, 1278, W, H}, {720, 0, 1, 1},
                         {0, 0, 0, 1}, {0, 0, 721, 1}, {0xFFFFFFFFu, 0, 1, 1},
                         {0, 0x80000000u, 1, 1}, {0, 0, 0x7FFFFFFFu, 0x7FFFFFFFu}};
     for (const Rect &r : oob) {
-      m = t; putRect(m, kOffDstRects, r);
-      assert(end(s, fb, m) == ErrBounds && s.active == i);
+      const uint64_t ib = begin(s, fb);
+      m = frame(uint32_t(ib));
+      addLayer(m, 0, 7, Rect{0, 0, W, H}, r);
+      assert(end(s, fb, m) == ErrBounds && s.active == 0);
     }
-    m = t; putRect(m, kOffSrcRects, Rect{0xFFFFFFFCu, 0, 4, 3});
-    assert(end(s, fb, m) == ErrBounds && s.active == i);
-    m = t; putRect(m, kOffSrcRects, Rect{0, 0, 0, 3});
-    assert(end(s, fb, m) == ErrBounds && s.active == i);
+    {
+      uint64_t ib = begin(s, fb);
+      m = frame(uint32_t(ib));
+      addLayer(m, 0, 7, Rect{0xFFFFFFFCu, 0, 4, 3}, Rect{0, 0, W, H});
+      assert(end(s, fb, m) == ErrBounds && s.active == 0);
+      ib = begin(s, fb);
+      m = frame(uint32_t(ib));
+      addLayer(m, 0, 7, Rect{0, 0, 0, 3}, Rect{0, 0, W, H});
+      assert(end(s, fb, m) == ErrBounds && s.active == 0);
+    }
     assert(mem == snap);
+    {  // re-open for the resolved-surface case below
+      const uint64_t ib = begin(s, fb);
+      t = frame(uint32_t(ib));
+      addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+    }
     // src exceeds the *resolved* surface: well-formed -> consumed, no write
     // (all-or-nothing: a valid layer 1 is not drawn either)
     m = t; putRect(m, kOffSrcRects, Rect{1, 0, W, H});
@@ -519,6 +538,74 @@ int main() {
     assert(call(q, &fb, kSelSwapEnd, nullptr, 0, o, 0, &g, blob, sizeof blob) == ErrShape);
   }
   puts("17. W29-1 selectors 17/19/28/29/31/43/66/67 + struct-out: ok");
+  // 18. W34B-2: lenient SwapEnd (kStrictSwapEnd == false) + self-healing
+  {
+    Session q;
+    q.resolver.fn = resolver; q.resolver.ctx = &gSurf;
+    std::fill(mem.begin(), mem.end(), 0x5a);
+    const std::vector<uint8_t> clean = mem;
+    // 18a. failed SwapEnd clears active; next SwapBegin succeeds
+    uint64_t i1 = begin(q, fb);
+    std::vector<uint8_t> t = frame(uint32_t(i1));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H}, 8);  // xf > 7
+    const uint32_t rj = q.rejected;
+    assert(end(q, fb, t) == ErrArg && q.active == 0 && q.rejected == rj + 1);
+    assert(q.lastWhy == 3);
+    uint64_t i2 = begin(q, fb);
+    assert(i2 != 0 && q.active == i2);
+    // 18b. self-healing swapBegin: stale open swap is dropped
+    uint64_t i3 = 0;
+    const uint32_t rj2 = q.rejected;
+    assert(q.setLayer(i2, Src{src.data(), src.size(), W, H, SS}, Rect{0, 0, W, H}, 0, 0) == Ok);
+    assert(q.swapBegin(i3) == Ok && i3 != i2 && q.active == i3 &&
+           q.rejected == rj2 + 1 && !q.layer.set);
+    assert(q.swapCancel() == Ok && q.active == 0);
+    // 18c. stray mask bits are clamped: why=1, maskExtra != 0, frame drawn
+    i1 = begin(q, fb);
+    t = frame(uint32_t(i1));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{100, 100, W, H});
+    put32(t, kOffEnableMask, 0x8u | 0x1u);
+    const uint32_t sw = q.swaps;
+    assert(end(q, fb, t) == Ok && q.swaps == sw + 1 && q.active == 0);
+    assert(q.lastWhy == 1 && q.lastMaskExtra == 0x8 && q.lastSkippedInvalid == 0);
+    assert(q.lastSwapLayers == 1 && q.lastSwapIds[0] == 7);
+    assert(pxIs(100, 100, 0xa1, 0, 0));
+    // all-ones mask: bits 3..31 reported, layers 1/2 have valid==0 -> skipped
+    i1 = begin(q, fb);
+    t = frame(uint32_t(i1));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{200, 100, W, H});
+    put32(t, kOffEnableMask, 0xFFFFFFFFu);
+    assert(end(q, fb, t) == Ok && q.lastWhy == 1 && q.lastMaskExtra == 0xFFFFFFF8u);
+    assert(q.lastSkippedInvalid == 2 && q.lastSwapLayers == 1);
+    assert(pxIs(200, 100, 0xa1, 0, 0));
+    // 18d. valid != 1 layer is skipped: why=2, skippedInvalid != 0
+    i1 = begin(q, fb);
+    t = frame(uint32_t(i1));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{300, 100, W, H});
+    addLayer(t, 1, 8, Rect{0, 0, W, H}, Rect{400, 100, W, H});
+    put32(t, kOffValid + 4, 0);
+    assert(end(q, fb, t) == Ok && q.active == 0);
+    assert(q.lastWhy == 2 && q.lastSkippedInvalid == 1 && q.lastMaskExtra == 0);
+    assert(q.lastSwapLayers == 1 && q.lastSwapIds[0] == 7 && q.lastSwapIds[1] == 0);
+    assert(pxIs(300, 100, 0xa1, 0, 0));
+    assert(mem[100 * kStride + 400 * 3] == 0x5a);  // skipped layer not drawn
+    // 18e. leniency never relaxes shape or bounds
+    i1 = begin(q, fb);
+    t = frame(uint32_t(i1));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+    put32(t, kOffEnableMask, 0x9u);
+    assert(end(q, fb, t, 0x277) == ErrShape && q.active == i1);
+    assert(end(q, fb, t, 0x279) == ErrShape && q.active == i1);
+    std::vector<uint8_t> oobT = frame(uint32_t(i1));
+    addLayer(oobT, 0, 7, Rect{0, 0, W, H}, Rect{719, 0, W, H});
+    put32(oobT, kOffEnableMask, 0x9u);
+    assert(end(q, fb, oobT) == ErrBounds && q.active == 0 && q.lastWhy == 4);
+    assert(q.lastMaskExtra == 0x8);
+    assert(begin(q, fb) != 0);
+    (void)clean;
+  }
+  puts("18. W34B-2 lenient SwapEnd + consume-on-reject + self-healing: ok");
+
   puts("display_host: all passed");
   return 0;
 }

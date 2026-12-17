@@ -152,6 +152,10 @@ struct PinmuxReport {
 struct TouchBringReport {
   PinSnap reset_before, reset_low, reset_high_oe1, reset_after, irq_after;
   PinSnap irq_before;
+  // GPIO18 (SDA) / GPIO13 (IRQ) IN_OUT words sampled while GPIO12 is still held
+  // LOW (touch IC in reset): tells whether SDA is held by the IC or by the bus.
+  uint32_t sda_reset_low = 0;
+  uint32_t irq_reset_low = 0;
   PinSnap irq_before_recover, irq_after_recover;  // GPIO13 around qupRecoverBus
   PinSnap reset_before_recover, reset_after_recover;  // GPIO12 around qupRecoverBus
   PinSnap scl_before_recover;
@@ -246,6 +250,9 @@ template <class T> void qupReleaseTouchReset(T &tlmm, qup::tlmm::TouchBringRepor
   tlmm.write32(cfgOffset(PIN_RESET), resetOutCfg());
   tlmm.delayUs(kResetLowUs);
   r.reset_low = snap(PIN_RESET);  // proves GPIO_OE (cfg bit 9) is really set
+  // Still inside the LOW window (GPIO12 not yet raised): observe-only reads.
+  r.sda_reset_low = tlmm.read32(ioOffset(PIN_SDA));
+  r.irq_reset_low = tlmm.read32(ioOffset(PIN_IRQ));
   // Hypothesis A: RETAIN the active output-high drive (oe=1, out=1), as the
   // Android synaptics_dsx driver does. v14 tri-stated back to input and the
   // pad read 0 with only the weak internal pull-up; the line stays driven now.
@@ -515,5 +522,116 @@ template <class IO> class QupI2c {
     return true;
   }
 };
+
+// ---- SPMI PMIC arbiter v2 (MSM8916) read-only probe: y35a_spmi_probe ----------
+// Every offset below is [V] against msm8916-mainline drivers/spmi/spmi-pmic-arb.c
+// (see wave33/W33B-2/REPORT.md for line numbers). READ-ONLY by construction: the
+// accessor interface has no write32, so no WDATA/CMD-to-core write can compile in
+// the core path; the only store is the OBSRVR CMD word that triggers a read (which
+// is exactly what Linux's pmic_arb_set_rd_cmd does).
+namespace spmi {
+constexpr uint32_t CORE_BASE = 0x0200f000, CORE_SIZE = 0x1000;
+constexpr uint32_t OBSRVR_BASE = 0x02c00000;
+constexpr uint32_t PMIC_ARB_VERSION = 0x0000;             // l.25
+constexpr uint32_t VERSION_V2_MIN = 0x20010000;           // l.26
+constexpr uint32_t VERSION_V3_MIN = 0x30000000;           // l.27 (v2 band is [V2_MIN, V3_MIN))
+constexpr uint32_t APID_MAP_BASE = 0x800, APID_MAP_STRIDE = 4;  // l.1715 apid_map_offset_v2
+constexpr unsigned PPID_SHIFT = 8, PPID_MASK = 0xfff;     // l.1130 / l.113
+constexpr unsigned MAX_PERIPHS = 512;                     // l.106 PMIC_ARB_MAX_PERIPHS
+constexpr uint32_t OBS_EE_STRIDE = 0x1000, OBS_APID_STRIDE = 0x8000;  // l.1302
+constexpr uint32_t OBS_CMD = 0x00, OBS_STATUS = 0x08, OBS_RDATA0 = 0x18;  // l.38-44
+constexpr uint32_t ST_DONE = 1U << 0, ST_FAILURE = 1U << 1, ST_DENIED = 1U << 2,
+                   ST_DROPPED = 1U << 3;                  // l.67-70
+constexpr uint32_t OP_EXT_READL = 1;                      // l.79 PMIC_ARB_OP_EXT_READL
+constexpr unsigned TIMEOUT_POLLS = 1000;                  // l.109 PMIC_ARB_TIMEOUT_US
+constexpr uint32_t EE = 0;                                // DT qcom,pmic-arb-ee = <0>
+constexpr unsigned SID_PM8916 = 1;
+constexpr unsigned PERIPH_L6 = 0x45, PERIPH_L16 = 0x4f;
+// PM8916 LDO register offsets: +0x40/+0x41/+0x46 [V] qcom_spmi-regulator.c l.189-192;
+// +0x08 STATUS1 is [U] (not defined in the Linux regulator driver).
+constexpr unsigned LDO_STATUS1 = 0x08, LDO_VOLT_RANGE = 0x40, LDO_VOLT_SET = 0x41,
+                   LDO_ENABLE = 0x46;
+constexpr unsigned kLevelNone = 0, kLevelMap = 1, kLevelObsrvr = 2;
+
+enum Err : unsigned {
+  OK = 0, E_VERSION = 1, E_NOT_FOUND = 2, E_BOUNDS = 3, E_TIMEOUT = 4,
+  E_DENIED = 5, E_FAILURE = 6, E_DROPPED = 7,
+};
+
+// Returns true when the version word is an arbiter v2 (the band MSM8916 reports).
+constexpr bool isV2(uint32_t ver) { return ver >= VERSION_V2_MIN && ver < VERSION_V3_MIN; }
+constexpr uint32_t ppid(unsigned sid, unsigned periph) { return (sid << 8) | (periph & 0xff); }
+// Byte offset of an APID's channel inside the OBSRVR window for EE `ee`.
+constexpr uint32_t obsOffset(unsigned apid, unsigned ee) {
+  return OBS_EE_STRIDE * ee + OBS_APID_STRIDE * apid;
+}
+// EXT_READL command word for a single byte at in-peripheral address `reg`.
+constexpr uint32_t readCmd(unsigned reg) { return (OP_EXT_READL << 27) | ((reg & 0xff) << 4); }
+
+// Scan the v2 APID->PPID table in core for `want` (read-only). `C` exposes read32().
+// Returns the APID or -1 when absent. Bounded to MAX_PERIPHS and the core window.
+template <class C> int findApid(C &core, uint32_t want, unsigned maxApid = MAX_PERIPHS) {
+  if (maxApid > MAX_PERIPHS) maxApid = MAX_PERIPHS;
+  for (unsigned a = 0; a < maxApid; ++a) {
+    const uint32_t off = APID_MAP_BASE + APID_MAP_STRIDE * a;
+    if (off + 4 > CORE_SIZE) break;                 // never read past the mapped page
+    const uint32_t v = core.read32(off);
+    if (!v) continue;                               // unmapped APID
+    if (((v >> PPID_SHIFT) & PPID_MASK) == want) return int(a);
+  }
+  return -1;
+}
+
+struct MapResult {
+  uint32_t version = 0;
+  bool versionOk = false;
+  int apidL6 = -1, apidL16 = -1;
+  unsigned err = OK;
+};
+// Level >= 1: read VERSION, require v2, look up SID1 periph 0x45 / 0x4f.
+template <class C> MapResult probeMap(C &core) {
+  MapResult m;
+  m.version = core.read32(PMIC_ARB_VERSION);
+  m.versionOk = isV2(m.version);
+  if (!m.versionOk) { m.err = E_VERSION; return m; }  // wrong generation: touch nothing else
+  m.apidL6 = findApid(core, ppid(SID_PM8916, PERIPH_L6));
+  m.apidL16 = findApid(core, ppid(SID_PM8916, PERIPH_L16));
+  if (m.apidL6 < 0 || m.apidL16 < 0) m.err = E_NOT_FOUND;
+  return m;
+}
+
+// One bounded single-byte PMIC read through the OBSRVR channel. `O` exposes
+// read32(off) and writeCmd(off,val) (a CMD-only store; there is no WDATA path) and
+// pollDelay(). Offsets are relative to the mapped OBSRVR page window.
+template <class O> unsigned readByte(O &obs, unsigned apid, unsigned reg, uint8_t &out) {
+  const uint32_t base = obsOffset(apid, EE);
+  obs.writeCmd(base + OBS_CMD, readCmd(reg));
+  uint32_t st = 0;
+  for (unsigned i = 0; i < TIMEOUT_POLLS; ++i) {   // bounded: can never hang
+    st = obs.read32(base + OBS_STATUS);
+    if (st & ST_DONE) {
+      if (st & ST_DENIED) return E_DENIED;
+      if (st & ST_FAILURE) return E_FAILURE;
+      if (st & ST_DROPPED) return E_DROPPED;
+      out = uint8_t(obs.read32(base + OBS_RDATA0));
+      return OK;
+    }
+    obs.pollDelay();
+  }
+  return E_TIMEOUT;
+}
+
+struct LdoRegs { uint8_t status1 = 0, vrange = 0, vset = 0, enable = 0; unsigned err = OK; };
+template <class O> LdoRegs readLdo(O &obs, unsigned apid) {
+  LdoRegs r;
+  const unsigned regs[4] = {LDO_STATUS1, LDO_VOLT_RANGE, LDO_VOLT_SET, LDO_ENABLE};
+  uint8_t *dst[4] = {&r.status1, &r.vrange, &r.vset, &r.enable};
+  for (unsigned i = 0; i < 4; ++i) {
+    const unsigned e = readByte(obs, apid, regs[i], *dst[i]);
+    if (e != OK) { r.err = e; return r; }          // stop at the first failure
+  }
+  return r;
+}
+}  // namespace spmi
 
 #endif

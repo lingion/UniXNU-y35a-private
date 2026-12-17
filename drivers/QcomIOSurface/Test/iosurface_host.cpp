@@ -53,6 +53,43 @@ static void testHandshake() {
   CHECK(checkShape(kSelCreate, 0, kMaxCreatePropsBytes + 1, kLockResultBytes, 0) == ErrShape);
 }
 
+static void testW34Selectors() {
+  // sel 5: SetYCbCrMatrix, 2 scalars in, nothing else.
+  CHECK(kSelSetYCbCrMatrix == 5);
+  CHECK(checkShape(kSelSetYCbCrMatrix, 2, 0, 0, 0) == Ok);
+  CHECK(checkShape(kSelSetYCbCrMatrix, 1, 0, 0, 0) == ErrShape);
+  CHECK(checkShape(kSelSetYCbCrMatrix, 3, 0, 0, 0) == ErrShape);
+  CHECK(checkShape(kSelSetYCbCrMatrix, 2, 1, 0, 0) == ErrShape);
+  // sel 0x16: IsTiled, 1 scalar in, 1 scalar out.
+  CHECK(kSelIsTiled == 0x16);
+  CHECK(checkShape(kSelIsTiled, 1, 0, 0, 1) == Ok);
+  CHECK(checkShape(kSelIsTiled, 1, 0, 0, 0) == ErrShape);
+  CHECK(checkShape(kSelIsTiled, 0, 0, 0, 1) == ErrShape);
+  CHECK(checkShape(kSelIsTiled, 1, 4, 0, 1) == ErrShape);
+  // sel 0x1a: SetBulkAttachments, exactly 0x80 struct bytes.
+  CHECK(kSelSetBulkAttachments == 0x1a && kBulkAttachBytes == 0x80);
+  CHECK(checkShape(kSelSetBulkAttachments, 0, kBulkAttachBytes, 0, 0) == Ok);
+  CHECK(checkShape(kSelSetBulkAttachments, 0, kBulkAttachBytes - 1, 0, 0) == ErrShape);
+  CHECK(checkShape(kSelSetBulkAttachments, 0, kBulkAttachBytes + 1, 0, 0) == ErrShape);
+  CHECK(checkShape(kSelSetBulkAttachments, 1, kBulkAttachBytes, 0, 0) == ErrShape);
+  // Unknown selectors stay ErrSelector.
+  CHECK(checkShape(0x7, 0, 0, 0, 0) == ErrSelector);
+  CHECK(checkShape(0x17, 0, 0, 0, 0) == ErrSelector);
+}
+
+static void testSplitSetValue() {
+  uint8_t buf[kValueHdrBytes + 4] = {};
+  put32(buf, 0x1234);
+  uint32_t id = 0, bl = 0;
+  const uint8_t *body = nullptr;
+  CHECK(splitSetValue(buf, sizeof buf, &id, &body, &bl) == Ok);
+  CHECK(id == 0x1234 && body == buf + kValueHdrBytes && bl == 4);
+  CHECK(splitSetValue(buf, kValueHdrBytes, &id, &body, &bl) == ErrShape);
+  CHECK(splitSetValue(buf, kValueHdrBytes + kMaxValuePayloadBytes + 1, &id, &body, &bl) == ErrShape);
+  CHECK(splitSetValue(nullptr, sizeof buf, &id, &body, &bl) == ErrArg);
+  CHECK(splitSetValue(buf, sizeof buf, nullptr, &body, &bl) == ErrArg);
+}
+
 struct Backed {
   Table t;
   std::vector<std::vector<uint8_t>> mem;
@@ -251,6 +288,8 @@ int main() {
   testOffsets();
   testKernelOwned();
   testHandshake();
+  testW34Selectors();
+  testSplitSetValue();
   testCreateLookupRelease();
   testLockMarshal();
   testMachPort();

@@ -38,6 +38,10 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
             ('osenvironment',b'ramdisk\0'),*empty_nvram_proxy(),
             # Opt-in only: PE_i_can_has_debugger() reads /chosen/debug-enabled.
             *((('debug-enabled',struct.pack('<I',1)),) if debug_enabled else ()),
+            # MobileGestalt MGIOMFBSupport.c reads /chosen/display-scale (4-byte LE,
+            # default 0 -> BKDisplay.m:95 crash) and /chosen/display-rotation (default -1).
+            *((('display-scale',struct.pack('<I',int(display.get('scale',2)))),
+               ('display-rotation',struct.pack('<I',int(display.get('rotation',0))))) if display else ()),
         ],[node('memory-map',mappings),node('manifest-properties')]),
         node('cpus',children=[node('cpu0',[
             ('state',b'running\0'),('device_type',b'cpu\0'),('compatible',b'arm,cortex-a53\0'),

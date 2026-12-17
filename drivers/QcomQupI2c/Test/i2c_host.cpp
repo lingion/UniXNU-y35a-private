@@ -210,6 +210,51 @@ struct DeadBusPorts : Ports {
   }
 };
 
+// Fake SPMI arbiter v2: a core page (VERSION + APID map) and an OBSRVR channel
+// model. Every access is recorded so tests can prove read-only behaviour: the core
+// has NO write path, and OBSRVR accepts only CMD stores (never WDATA).
+struct FakeSpmiCore {
+  uint32_t version = 0x20010000;                 // v2.1.0
+  uint32_t map[spmi::MAX_PERIPHS] = {};
+  unsigned reads = 0;
+  uint32_t read32(uint32_t off) {
+    ++reads;
+    assert(off < spmi::CORE_SIZE && (off & 3U) == 0);  // never past the mapped page
+    if (off == spmi::PMIC_ARB_VERSION) return version;
+    assert(off >= spmi::APID_MAP_BASE);
+    const unsigned a = (off - spmi::APID_MAP_BASE) / spmi::APID_MAP_STRIDE;
+    assert(a < spmi::MAX_PERIPHS);
+    return map[a];
+  }
+  void setPpid(unsigned apid, uint32_t ppid) { map[apid] = (ppid << spmi::PPID_SHIFT) | 1U; }
+};
+struct FakeSpmiObs {
+  struct Chan { uint8_t reg[256] = {}; uint32_t status = 0; uint32_t rdata = 0; };
+  Chan ch[512];
+  unsigned doneAfter = 0;      // polls before DONE rises; UINT_MAX = never
+  uint32_t doneBits = spmi::ST_DONE;
+  unsigned cmdWrites = 0, reads = 0, polls = 0, delays = 0;
+  std::vector<uint32_t> cmdOffsets, readOffsets;
+  unsigned pending = 0, curApid = 0;
+  void writeCmd(uint32_t off, uint32_t v) {
+    ++cmdWrites; cmdOffsets.push_back(off);
+    assert((off % spmi::OBS_APID_STRIDE) == spmi::OBS_CMD);  // CMD word only, EE=0
+    curApid = off / spmi::OBS_APID_STRIDE;
+    assert((v >> 27) == spmi::OP_EXT_READL && (v & 7U) == 0);  // single-byte EXT_READL
+    ch[curApid].rdata = ch[curApid].reg[(v >> 4) & 0xff];
+    pending = 0;
+  }
+  uint32_t read32(uint32_t off) {
+    ++reads; readOffsets.push_back(off);
+    const uint32_t o = off % spmi::OBS_APID_STRIDE;
+    assert(o == spmi::OBS_STATUS || o == spmi::OBS_RDATA0);  // never WDATA (0x10)
+    if (o == spmi::OBS_RDATA0) return ch[off / spmi::OBS_APID_STRIDE].rdata;
+    ++polls;
+    return (doneAfter != ~0U && pending++ >= doneAfter) ? doneBits : 0U;
+  }
+  void pollDelay() { ++delays; }
+};
+
 }  // namespace
 
 int main() {
@@ -575,6 +620,117 @@ int main() {
     // clk_ctl at the failure is the programmed divider (init zeroes it, group() sets it).
     assert(bus.firstFailure().clk_ctl == ((3U << 8) | 0x15U));
     puts("21. diag: v13 status 0x08132100 => sda_held_low, not floating; clk_ctl captured: ok");
+  }
+
+  // ---- 22. W33B-2: SDA/IRQ sampled while GPIO12 is still LOW ----
+  {
+    FakeTlmm t; t.icModel = true;
+    t.ctl[12] = 0x001; t.io[12] = 0; t.ctl[13] = 0x001; t.io[13] = 0;
+    t.io[13] = 0x1;  // IRQ pad reads high before the reset pulse
+    qup::tlmm::TouchBringReport r;
+    assert(r.sda_reset_low == 0 && r.irq_reset_low == 0);  // zero-initialised
+    qupReleaseTouchReset(t, r);
+    // IC model: GPIO12 LOW => IC holds SDA low, so the LOW-window sample reads 0 ...
+    assert((r.sda_reset_low & 1U) == 0);
+    // ... while after the release SDA is free again (proves it was sampled while LOW).
+    assert((t.read32(qup::tlmm::ioOffset(18)) & 1U) == 1U);
+    assert(r.irq_reset_low == 0x1);                    // IRQ word captured verbatim
+    assert((r.reset_low.io & 3U) == 0U);               // GPIO12 was LOW at capture time
+    for (unsigned p : t.writtenPins) assert(p == 12 || p == 13);  // observe-only
+    puts("22. sda_reset_low/irq_reset_low captured while GPIO12 LOW: ok");
+  }
+  {
+    FakeTlmm t; t.icModel = false;  // bus-held SDA (not the IC): stays high through reset
+    t.ctl[12] = 0x001; t.io[12] = 0; t.io[18] = 1;
+    qup::tlmm::TouchBringReport r;
+    qupReleaseTouchReset(t, r);
+    assert((r.sda_reset_low & 1U) == 1U);
+    puts("22b. sda_reset_low distinguishes bus-held SDA from IC-held SDA: ok");
+  }
+
+  // ---- 23. y35a_spmi_probe=0: ZERO SPMI MMIO (no helper is even reachable) ----
+  {
+    FakeSpmiCore c; FakeSpmiObs o;
+    // Level 0 means the shell never calls into spmi::*; model that gate exactly.
+    const unsigned level = 0;
+    if (level >= spmi::kLevelMap) (void)spmi::probeMap(c);
+    if (level >= spmi::kLevelObsrvr) (void)spmi::readLdo(o, 0);
+    assert(c.reads == 0 && o.reads == 0 && o.cmdWrites == 0);
+    puts("23. spmi probe level 0: zero core reads, zero OBSRVR access: ok");
+  }
+
+  // ---- 24. level 1: version check + PPID->APID lookup (hit/miss/bounds) ----
+  {
+    FakeSpmiCore c;
+    c.setPpid(7, spmi::ppid(1, 0x45));
+    c.setPpid(9, spmi::ppid(1, 0x4f));
+    c.setPpid(8, spmi::ppid(0, 0x45));  // same periph, wrong SID: must not match
+    const spmi::MapResult m = spmi::probeMap(c);
+    assert(m.versionOk && m.err == spmi::OK && m.apidL6 == 7 && m.apidL16 == 9);
+    // miss: L16 absent
+    FakeSpmiCore miss; miss.setPpid(7, spmi::ppid(1, 0x45));
+    const spmi::MapResult mm = spmi::probeMap(miss);
+    assert(mm.err == spmi::E_NOT_FOUND && mm.apidL6 == 7 && mm.apidL16 == -1);
+    // wrong SID only => miss for both
+    FakeSpmiCore sid0; sid0.setPpid(3, spmi::ppid(0, 0x45)); sid0.setPpid(4, spmi::ppid(0, 0x4f));
+    assert(spmi::probeMap(sid0).err == spmi::E_NOT_FOUND);
+    // bounds: table is walked to MAX_PERIPHS-1 only; the fake asserts no OOB read
+    FakeSpmiCore last; last.setPpid(spmi::MAX_PERIPHS - 1, spmi::ppid(1, 0x45));
+    assert(spmi::findApid(last, spmi::ppid(1, 0x45)) == int(spmi::MAX_PERIPHS - 1));
+    FakeSpmiCore none;
+    assert(spmi::findApid(none, spmi::ppid(1, 0x45), 100000) == -1);  // caller cap is clamped
+    assert(none.reads == spmi::MAX_PERIPHS);
+    // version gate: v1 (<0x20010000) and v3+ are refused and NOTHING else is read
+    FakeSpmiCore v1; v1.version = 0x10000000; v1.setPpid(7, spmi::ppid(1, 0x45));
+    const spmi::MapResult m1 = spmi::probeMap(v1);
+    assert(!m1.versionOk && m1.err == spmi::E_VERSION && v1.reads == 1);
+    FakeSpmiCore v3; v3.version = 0x30000000;
+    assert(spmi::probeMap(v3).err == spmi::E_VERSION && v3.reads == 1);
+    FakeSpmiCore z; z.version = 0;
+    assert(spmi::probeMap(z).err == spmi::E_VERSION && z.reads == 1);
+    puts("24. spmi level 1: version gate, PPID->APID hit/miss/wrong-SID/bounds: ok");
+  }
+
+  // ---- 25. level 2: read-only OBSRVR protocol, exact offsets + opcode ----
+  {
+    FakeSpmiObs o;
+    o.ch[7].reg[0x08] = 0x80; o.ch[7].reg[0x40] = 0x01; o.ch[7].reg[0x41] = 0x07;
+    o.ch[7].reg[0x46] = 0x80;
+    o.doneAfter = 3;  // DONE rises on the 4th poll
+    const spmi::LdoRegs r = spmi::readLdo(o, 7);
+    assert(r.err == spmi::OK && r.status1 == 0x80 && r.vrange == 0x01 && r.vset == 0x07 &&
+           r.enable == 0x80);
+    assert(o.cmdWrites == 4);  // one CMD store per register, nothing else is written
+    for (uint32_t off : o.cmdOffsets) assert(off == spmi::obsOffset(7, 0) + spmi::OBS_CMD);
+    // exact stride: APID*0x8000 + EE*0x1000
+    assert(spmi::obsOffset(7, 0) == 0x38000 && spmi::obsOffset(0, 1) == 0x1000);
+    // exact command word: EXT_READL(1)<<27 | reg<<4 | bc 0
+    assert(spmi::readCmd(0x46) == ((1U << 27) | (0x46U << 4)));
+    for (uint32_t off : o.readOffsets) {
+      const uint32_t w = off - spmi::obsOffset(7, 0);
+      assert(w == spmi::OBS_STATUS || w == spmi::OBS_RDATA0);  // WDATA0 (0x10) never read/written
+    }
+    assert(o.delays == 12);  // 3 not-done polls x 4 registers
+    puts("25. spmi level 2: CMD-only stores, EXT_READL word, apid*0x8000 stride, no WDATA: ok");
+  }
+
+  // ---- 26. level 2: bounded timeout + error status handling ----
+  {
+    FakeSpmiObs o; o.doneAfter = ~0U;  // DONE never rises
+    uint8_t b = 0xAA;
+    assert(spmi::readByte(o, 7, 0x46, b) == spmi::E_TIMEOUT);
+    assert(o.polls == spmi::TIMEOUT_POLLS && o.delays == spmi::TIMEOUT_POLLS && b == 0xAA);
+    const spmi::LdoRegs r = spmi::readLdo(o, 7);  // stops at the first failing register
+    assert(r.err == spmi::E_TIMEOUT && o.cmdWrites == 1 + 1);
+    FakeSpmiObs d; d.doneAfter = 0; d.doneBits = spmi::ST_DONE | spmi::ST_DENIED;
+    assert(spmi::readByte(d, 7, 0x46, b) == spmi::E_DENIED && b == 0xAA);
+    FakeSpmiObs f; f.doneAfter = 0; f.doneBits = spmi::ST_DONE | spmi::ST_FAILURE;
+    assert(spmi::readByte(f, 7, 0x46, b) == spmi::E_FAILURE);
+    FakeSpmiObs p; p.doneAfter = 0; p.doneBits = spmi::ST_DONE | spmi::ST_DROPPED;
+    assert(spmi::readByte(p, 7, 0x46, b) == spmi::E_DROPPED);
+    FakeSpmiObs ok; ok.doneAfter = 0; ok.ch[9].reg[0x41] = 0x5a;
+    assert(spmi::readByte(ok, 9, 0x41, b) == spmi::OK && b == 0x5a);
+    puts("26. spmi level 2: timeout bounded at 1000 polls, DENIED/FAILURE/DROPPED reported: ok");
   }
 
   puts("QupI2c T1 host suite: all checks passed");

@@ -85,6 +85,74 @@ bool cellU32(OSObject *value, unsigned &out) {
 }
 }  // namespace
 
+// MMIO accessors for the SPMI helpers in I2cCore.h (volatile 32-bit, uncached map).
+namespace {
+struct SpmiCore {
+  uintptr_t base = 0;
+  uint32_t read32(uint32_t off) const {
+    return *reinterpret_cast<volatile uint32_t *>(base + off);
+  }
+};
+struct SpmiObs {
+  uintptr_t base = 0;  // mapped window start == OBSRVR_BASE + winOff
+  uint32_t winOff = 0;
+  uint32_t read32(uint32_t off) const {
+    return *reinterpret_cast<volatile uint32_t *>(base + (off - winOff));
+  }
+  void writeCmd(uint32_t off, uint32_t v) const {  // the ONLY store: OBSRVR CMD
+    *reinterpret_cast<volatile uint32_t *>(base + (off - winOff)) = v;
+    __asm__ volatile("dsb oshst" ::: "memory");
+  }
+  void pollDelay() const { IODelay(1); }
+};
+constexpr uint32_t kObsPage = 0x1000;
+
+// y35a_spmi_probe: 0 (default) = nothing mapped, nothing read. 1 = core map +
+// APID lookup. 2 = additionally OBSRVR reads of L6/L16 (never WDATA, bounded).
+void spmiProbe() {
+  uint32_t level = 0;
+  if (!PE_parse_boot_argn("y35a_spmi_probe", &level, sizeof(level)) || level == 0) return;
+  IOLog("Y35A-QUP: spmi probe level %u\n", level);
+  IODeviceMemory *cmem = IODeviceMemory::withRange(spmi::CORE_BASE, spmi::CORE_SIZE);
+  IOMemoryMap *cm = cmem ? cmem->map(kIOMapInhibitCache) : nullptr;
+  if (cmem) cmem->release();
+  if (!cm || cm->getLength() < spmi::CORE_SIZE) {
+    if (cm) cm->release();
+    IOLog("Y35A-QUP: spmi core map failed\n");
+    return;
+  }
+  SpmiCore core;
+  core.base = static_cast<uintptr_t>(cm->getVirtualAddress());
+  const spmi::MapResult m = spmi::probeMap(core);
+  cm->release();  // core is never needed again; zero writes were issued to it
+  IOLog("Y35A-QUP: spmi version 0x%08x v2=%d apid L6(0x145)=%d L16(0x14f)=%d err=%u\n",
+        m.version, m.versionOk ? 1 : 0, m.apidL6, m.apidL16, m.err);
+  if (level < spmi::kLevelObsrvr || m.err != spmi::OK) return;
+
+  const int apids[2] = {m.apidL6, m.apidL16};
+  const char *const names[2] = {"L6", "L16"};
+  for (unsigned i = 0; i < 2; ++i) {
+    // One 4 KB page covers CMD/STATUS/RDATA0 (+0x00/+0x08/+0x18) of this APID.
+    const uint32_t off = spmi::obsOffset(unsigned(apids[i]), spmi::EE);
+    IODeviceMemory *omem = IODeviceMemory::withRange(spmi::OBSRVR_BASE + off, kObsPage);
+    IOMemoryMap *om = omem ? omem->map(kIOMapInhibitCache) : nullptr;
+    if (omem) omem->release();
+    if (!om || om->getLength() < kObsPage) {
+      if (om) om->release();
+      IOLog("Y35A-QUP: spmi obsrvr map failed %s apid %d\n", names[i], apids[i]);
+      continue;
+    }
+    SpmiObs obs;
+    obs.base = static_cast<uintptr_t>(om->getVirtualAddress());
+    obs.winOff = off;
+    const spmi::LdoRegs r = spmi::readLdo(obs, unsigned(apids[i]));
+    om->release();
+    IOLog("Y35A-QUP: spmi %s apid %d status1=0x%02x vrange=0x%02x vset=0x%02x en=0x%02x err=%u\n",
+          names[i], apids[i], r.status1, r.vrange, r.vset, r.enable, r.err);
+  }
+}
+}  // namespace
+
 void QupPorts::delay() { IODelay(10); }  // header declares it out of line
 
 // <= 1000 us spins (IODelay is a bounded busy-wait); anything longer sleeps in
@@ -250,6 +318,9 @@ bool NativeQupI2c::start(IOService *provider) {
           tb.reset_high_oe1.cfg, tb.reset_high_oe1.io);
     IOLog("Y35A-QUP: touch irq-gpio pre cfg 0x%03x io 0x%x post cfg 0x%03x io 0x%x\n",
           tb.irq_before.cfg, tb.irq_before.io, tb.irq_after.cfg, tb.irq_after.io);
+    IOLog("Y35A-QUP: reset_low sda io 0x%x irq io 0x%x (GPIO12 held LOW)\n",
+          tb.sda_reset_low, tb.irq_reset_low);
+    spmiProbe();  // read-only, y35a_spmi_probe-gated (default 0: no mapping, no reads)
     const bool freed = qupRecoverBus(tlmm, tb);
     IOLog("Y35A-QUP: bus recovery sda io %x->%x clocks=%u freed=%d scl io %x->%x rst io %x->%x irq io %x->%x\n",
           tb.sda_after_release.io, tb.sda_after_recover.io, tb.clocks_sent, freed ? 1 : 0,

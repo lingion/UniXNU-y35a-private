@@ -98,11 +98,17 @@ def _decode(blob, off=0):
 def test_adt_display_node_opt_in_only():
     (_, kids), _ = _decode(make_adt.make_tree(random_seed=bytes(64)))
     assert 'display' not in kids
+    chosen_default, _ = kids['chosen']
+    assert 'display-scale' not in chosen_default
+    assert 'display-rotation' not in chosen_default
     (_, kids), _ = _decode(make_adt.make_tree(random_seed=bytes(64), display=bl.Y35A_SPLASH))
     p, _ = kids['display']
     assert struct.unpack('<QQ', p['reg']) == (0x83200000, 2160 * 1280)
     assert struct.unpack('<I', p['stride'])[0] == 2160
     assert p['format'] == b'r8g8b8\0'
+    chosen_disp, _ = kids['chosen']
+    assert struct.unpack('<I', chosen_disp['display-scale'])[0] == 2
+    assert struct.unpack('<I', chosen_disp['display-rotation'])[0] == 0
 
 
 def test_default_adt_bytes_unchanged_vs_head():

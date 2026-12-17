@@ -39,6 +39,26 @@ def test_started_symbol_exported():
     assert 'volatile uint32_t native_iosurface_started' in ROOT_CPP
 
 
+def test_w34_selectors_dispatched():
+    for sel in ('kSelSetYCbCrMatrix', 'kSelIsTiled', 'kSelSetBulkAttachments'):
+        assert f'case {sel}' in ROOT_CPP, sel
+    assert 'a->scalarOutput[0] = 0;' in ROOT_CPP
+
+
+def test_setvalues_handles_osarray_payload():
+    body = ROOT_CPP.split('QcomIOSurfaceRoot::setValuesLocked', 1)[1].split('copyValuesLocked', 1)[0]
+    assert 'OSDynamicCast(OSArray, o)' in body
+    assert 'OSDynamicCast(OSString, arr->getObject(0))' in body
+    assert 'OSDynamicCast(OSDictionary, arr->getObject(0))' in body
+    assert 'count == 2' in body and 'count == 1' in body
+    assert 'OSDynamicCast(OSDictionary, o)' in body  # legacy dictionary path kept
+
+
+def test_reject_log_distinguishes_selector_from_shape():
+    assert 'ErrSelector ? "selector" : "shape"' in ROOT_CPP
+    assert 'reason=%s' in ROOT_CPP
+
+
 @pytest.mark.parametrize('std', ['c++14', 'c++17'])
 def test_iosurface_host_runs(std, tmp_path):
     cxx = shutil.which('clang++')

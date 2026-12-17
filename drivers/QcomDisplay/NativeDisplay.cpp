@@ -349,6 +349,29 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   const uint32_t swapN = isSwapEnd ? gSwapLog++ : 0;
   const bool rejected = rc != displaycore::Ok || session.rejected != rejBefore;
   const uint32_t rejN = rejected ? gRejLog++ : 0;
+  const uint32_t why = session.lastWhy, maskExtra = session.lastMaskExtra,
+                 skipInv = session.lastSkippedInvalid;
+  // W34B-2: raw SwapEnd words, each read ONCE (bounded: first 8 SwapEnds,
+  // every 256th, first 16 rejected SwapEnds).
+  const bool rawWanted = isSwapEnd && call.st &&
+                         call.stBytes >= displaycore::kSwapEndStructBytes &&
+                         (swapN < 8 || (swapN & 0xff) == 0 ||
+                          (rejected && rejN < 16));
+  uint32_t rw[40] = {0};
+  if (rawWanted) {
+    using namespace displaycore;
+    const uint8_t *sp = static_cast<const uint8_t *>(call.st);
+    uint32_t k = 0;
+    rw[k++] = rd32(sp, kOffSwapId);
+    rw[k++] = rd32(sp, kOffEnableMask); rw[k++] = rd32(sp, 0xcc);
+    for (uint32_t i = 0; i < 3; i++) rw[k++] = rd32(sp, kOffValid + 4 * i);
+    for (uint32_t i = 0; i < 3; i++) rw[k++] = rd32(sp, kOffSurfaceIds + 4 * i);
+    for (uint32_t i = 0; i < 3; i++) rw[k++] = rd32(sp, kOffTransform + 4 * i);
+    for (uint32_t i = 0; i < 4; i++) rw[k++] = rd32(sp, kOffDstRects + 4 * i);
+    for (uint32_t i = 0; i < 4; i++) rw[k++] = rd32(sp, kOffSrcRects + 4 * i);
+    for (uint32_t i = 0; i < 4; i++) rw[k++] = rd32(sp, 4 * i);
+    for (uint32_t i = 0; i < 3; i++) rw[k++] = rd32(sp, 0x8c + 4 * i);
+  }
   IOLockUnlock(gate);
   // Periodic swaps must not eat the W29-1 success-trace budget: their first 3
   // hits log (bring-up signal), hits after that are free. RMW outside the gate.
@@ -361,8 +384,20 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     IOLog("Y35A-DISP: GetLayerDefaultSurface in0=%llu in1=%llu id=%u\n",
           static_cast<unsigned long long>(in0), static_cast<unsigned long long>(in1), defId);
   if (isSwapEnd && (swapN < 5 || swapN % 30 == 0))
-    IOLog("Y35A-DISP: SwapEnd swaps=%u layers=%u ids=%u,%u,%u rc=%u dropped=%u\n", swaps,
-          layers, id0, id1, id2, rc, dropped);
+    IOLog("Y35A-DISP: SwapEnd swaps=%u layers=%u ids=%u,%u,%u rc=%u dropped=%u why=%u maskExtra=%x skip=%u\n",
+          swaps, layers, id0, id1, id2, rc, dropped, why, maskExtra, skipInv);
+  if (rawWanted) {
+    IOLog("Y35A-DISP: SwapEndRaw rc=%u why=%u maskExtra=%08x skip=%u id=%08x mask=%08x,%08x "
+          "valid=%08x,%08x,%08x sid=%08x,%08x,%08x xf=%08x,%08x,%08x\n",
+          rc, why, maskExtra, skipInv, rw[0], rw[1], rw[2], rw[3], rw[4], rw[5], rw[6], rw[7],
+          rw[8], rw[9], rw[10], rw[11]);
+    IOLog("Y35A-DISP: SwapEndRaw dst0=%08x,%08x,%08x,%08x src0=%08x,%08x,%08x,%08x "
+          "hdr=%08x,%08x,%08x,%08x x8c=%08x,%08x,%08x\n",
+          rw[12], rw[13], rw[14], rw[15], rw[16], rw[17], rw[18], rw[19], rw[20], rw[21],
+          rw[22], rw[23], rw[24], rw[25], rw[26]);
+  }
+  if (call.sel == displaycore::kSelSwapCancel)
+    IOLog("Y35A-DISP: SwapCancel rc=%u\n", rc);
   if (rejected && (rejN < 16 || (rejN & 0xff) == 0))
     IOLog("Y35A-DISP: reject sel=%u rc=%u nIn=%u st=%u so=%u pid=%d\n", call.sel, rc, call.nIn,
           call.stBytes, call.nOut ? uint32_t(*call.nOut) : 0u, pid);

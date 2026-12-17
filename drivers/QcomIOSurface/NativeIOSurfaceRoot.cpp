@@ -227,8 +227,32 @@ IOReturn QcomIOSurfaceRoot::setValuesLocked(uint32_t id, const uint8_t *buf, uin
   const int slot = table_.slotOf(id);
   if (slot < 0) return kIOReturnNotFound;
   OSObject *o = OSUnserializeBinary(reinterpret_cast<const char *>(buf), len, nullptr);
+  if (!o) return kIOReturnBadArgument;
+  // 16G102 IOSurfaceClientSetValue sends an OSArray: [key, value] (set one key) or
+  // [dict] (merge). Anything else in an array is ignored cleanly (no abort loop).
+  OSArray *arr = OSDynamicCast(OSArray, o);
+  if (arr) {
+    IOReturn r = kIOReturnSuccess;
+    const unsigned count = arr->getCount();
+    if (count == 2) {
+      OSString *key = OSDynamicCast(OSString, arr->getObject(0));
+      OSObject *val = arr->getObject(1);
+      if (key && val) {
+        if (!values_[slot]) values_[slot] = OSDictionary::withCapacity(4);
+        if (!values_[slot] || !values_[slot]->setObject(key, val)) r = kIOReturnNoMemory;
+      }
+    } else if (count == 1) {
+      OSDictionary *md = OSDynamicCast(OSDictionary, arr->getObject(0));
+      if (md) {
+        if (!values_[slot]) values_[slot] = OSDictionary::withCapacity(4);
+        if (!values_[slot] || !values_[slot]->merge(md)) r = kIOReturnNoMemory;
+      }
+    }
+    arr->release();
+    return r;
+  }
   OSDictionary *d = OSDynamicCast(OSDictionary, o);
-  if (!d) { if (o) o->release(); return kIOReturnBadArgument; }
+  if (!d) { o->release(); return kIOReturnBadArgument; }
   if (!values_[slot]) {
     values_[slot] = d;
     return kIOReturnSuccess;
@@ -467,6 +491,19 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       return toIOReturn(sel == kSelIncrementUseCount ? owner_->tableLocked().incUse(id)
                                                      : owner_->tableLocked().decUse(id));
     }
+    case kSelSetYCbCrMatrix: {
+      const uint32_t id = uint32_t(a->scalarInput[0]);
+      if (refIndex(id) < 0) return kIOReturnNotFound;
+      return kIOReturnSuccess;
+    }
+    case kSelIsTiled: {
+      const uint32_t id = uint32_t(a->scalarInput[0]);
+      if (refIndex(id) < 0) return kIOReturnNotFound;
+      a->scalarOutput[0] = 0;  // linear surface
+      return kIOReturnSuccess;
+    }
+    case kSelSetBulkAttachments:
+      return kIOReturnSuccess;  // 0x80-byte shape already validated
     case kSelCreateMachPort: {
       const uint32_t id = uint32_t(a->scalarInput[0]);
       if (refIndex(id) < 0) return kIOReturnNotFound;
@@ -510,7 +547,9 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
                                a->structureOutputSize, a->scalarOutputCount);
   if (shape != Ok) {
     ++native_iosurface_rejects;
-    if (rejLogDue()) IOLog("Y35A-IOSURF: reject sel=0x%x reason=shape e=%u\n", selector, shape);
+    if (rejLogDue())
+      IOLog("Y35A-IOSURF: reject sel=0x%x reason=%s e=%u\n", selector,
+            shape == ErrSelector ? "selector" : "shape", shape);
     return toIOReturn(shape);
   }
   if ((a->structureInputSize && !a->structureInput) ||

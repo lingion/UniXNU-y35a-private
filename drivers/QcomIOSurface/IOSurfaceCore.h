@@ -44,9 +44,15 @@ enum Sel : uint32_t {
   kSelHandshake = 0xd,
   kSelIncrementUseCount = 0xe,
   kSelDecrementUseCount = 0xf,
+  kSelSetYCbCrMatrix = 5,
+  kSelIsTiled = 0x16,
+  kSelSetBulkAttachments = 0x1a,
   kSelLookupFromMachPort = 0x21,
   kSelCreateMachPort = 0x22,
 };
+
+// 16G102: _IOSurfaceClientSetBulkAttachments passes a fixed 0x80-byte struct.
+constexpr uint32_t kBulkAttachBytes = 0x80;
 
 // --- recovered sizes -------------------------------------------------------
 constexpr uint32_t kLockResultBytes = 0xdd0;
@@ -159,6 +165,9 @@ inline const Shape *shapeFor(uint32_t sel) {
       {kSelHandshake, 0, 0, 0, kHandshakeBytes, 0},
       {kSelIncrementUseCount, 1, 0, 0, 0, 0},
       {kSelDecrementUseCount, 1, 0, 0, 0, 0},
+      {kSelSetYCbCrMatrix, 2, 0, 0, 0, 0},
+      {kSelIsTiled, 1, 0, 0, 0, 1},
+      {kSelSetBulkAttachments, 0, kBulkAttachBytes, kBulkAttachBytes, 0, 0},
       {kSelLookupFromMachPort, 1, 0, 0, kLockResultBytes, 0},
       {kSelCreateMachPort, 1, 0, 0, 0, 1},
   };
@@ -175,6 +184,19 @@ inline Err checkShape(uint32_t sel, uint32_t scalarIn, uint64_t structIn, uint64
   if (structIn < s->structInMin || structIn > s->structInMax) return ErrShape;
   if (structOutCap < s->structOutMin) return ErrShape;
   if (scalarOutCap < s->scalarOut) return ErrShape;
+  return Ok;
+}
+
+// SetValue payload split: {u32 id, u32 0} header followed by an OSSerialize binary
+// body (OSDictionary on the legacy path, OSArray on 16G102). Pure bounds check;
+// the caller unserializes body[0..bodyLen).
+inline Err splitSetValue(const uint8_t *buf, uint32_t len, uint32_t *id, const uint8_t **body,
+                         uint32_t *bodyLen) {
+  if (!buf || !id || !body || !bodyLen) return ErrArg;
+  if (len <= kValueHdrBytes || len > kValueHdrBytes + kMaxValuePayloadBytes) return ErrShape;
+  *id = get32(buf);
+  *body = buf + kValueHdrBytes;
+  *bodyLen = len - kValueHdrBytes;
   return Ok;
 }
 
