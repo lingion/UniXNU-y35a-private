@@ -382,6 +382,62 @@ int main() {
     assert(mem == snap);
   }
   puts("15. null/unknown surface + null resolver -> safe no-op: ok");
+
+  // 16. W28B-1 verified IOMobileFramebuffer selectors
+  {
+    Session q;
+    uint64_t o[4] = {0, 0, 0, 0};
+    uint32_t g = 0;
+    const uint64_t one[1] = {1};
+    const uint64_t two[2] = {1, 2};
+    // scalar-only "Ok" selectors: shape (in, out, struct) is enforced
+    assert(call(q, &fb, kSelRequestPowerChange, one, 1, o, 0, &g) == Ok && g == 0);
+    assert(call(q, &fb, kSelEnableStatistics, one, 1, o, 0, &g) == Ok && g == 0);
+    assert(call(q, &fb, kSelSetFlags, two, 2, o, 0, &g) == Ok && g == 0);
+    assert(call(q, &fb, kSelSetDisplayDevice, one, 1, o, 0, &g) == Ok && g == 0);
+    assert(call(q, &fb, kSelEnableDisableDithering, one, 1, o, 0, &g) == Ok && g == 0);
+    assert(call(q, &fb, kSelEnableDisableVideoPowerSavings, one, 1, o, 0, &g) == Ok && g == 0);
+    assert(call(q, &fb, kSelSetBrightnessCorrection, one, 1, o, 0, &g) == Ok && g == 0);
+    assert(call(q, &fb, kSelChangeFrameInfo, two, 2, o, 0, &g) == Ok && g == 0);
+    // wrong arity fails closed
+    assert(call(q, &fb, kSelRequestPowerChange, two, 2, o, 0, &g) == ErrShape);
+    assert(call(q, &fb, kSelSetFlags, one, 1, o, 0, &g) == ErrShape);
+    assert(call(q, &fb, kSelChangeFrameInfo, nullptr, 0, o, 0, &g) == ErrShape);
+    // SetDebugFlags: (2 in, -1 out): capacity>=1 -> one zero; capacity 0 -> none
+    o[0] = 0xdead;
+    assert(call(q, &fb, kSelSetDebugFlags, two, 2, o, 1, &g) == Ok && g == 1 && o[0] == 0);
+    assert(call(q, &fb, kSelSetDebugFlags, two, 2, o, 0, &g) == Ok && g == 0);
+    // SurfaceIsReplaceable -> 1
+    o[0] = 0xdead;
+    assert(call(q, &fb, kSelSurfaceIsReplaceable, one, 1, o, 1, &g) == Ok && g == 1 && o[0] == 1);
+    // SupportedFrameInfo -> 0 (1 in, 1 out, 0 struct)
+    o[0] = 0xdead;
+    assert(call(q, &fb, kSelSupportedFrameInfo, one, 1, o, 1, &g) == Ok && g == 1 && o[0] == 0);
+    // GetDriverInstance -> 0 (0 in, 1 out)
+    o[0] = 0xdead;
+    assert(call(q, &fb, kSelGetDriverInstance, nullptr, 0, o, 1, &g) == Ok && g == 1 && o[0] == 0);
+    // ColorRemapMode round-trip
+    assert(q.colorRemapMode == 0);
+    assert(call(q, &fb, kSelGetColorRemapMode, nullptr, 0, o, 1, &g) == Ok && g == 1 && o[0] == 0);
+    const uint64_t mode[1] = {3};
+    assert(call(q, &fb, kSelSetColorRemapMode, mode, 1, o, 0, &g) == Ok && g == 0);
+    assert(q.colorRemapMode == 3);
+    o[0] = 0xdead;
+    assert(call(q, &fb, kSelGetColorRemapMode, nullptr, 0, o, 1, &g) == Ok && g == 1 && o[0] == 3);
+    // SetParameter (-1/-1/-1): any scalar count and any struct size accepted
+    uint8_t blob[64] = {0};
+    assert(call(q, &fb, kSelSetParameter, two, 2, o, 0, &g, blob, sizeof blob) == Ok && g == 0);
+    assert(call(q, &fb, kSelSetParameter, nullptr, 0, o, 0, &g) == Ok && g == 0);
+    assert(call(q, &fb, kSelSetParameter, one, 1, o, 2, &g, blob, 8) == Ok && g == 0);
+    // ...while SwapEnd still demands exactly 0x278 struct bytes
+    assert(call(q, &fb, kSelSwapEnd, nullptr, 0, o, 0, &g, blob, 8) == ErrShape);
+    assert(call(q, &fb, kSelSwapEnd, nullptr, 0, o, 0, &g, blob, sizeof blob) == ErrShape);
+    // unlisted neighbours stay fail-closed
+    assert(call(q, &fb, 11, one, 1, o, 1, &g) == ErrSelector);
+    assert(call(q, &fb, 75, one, 1, o, 1, &g) == ErrSelector);
+    assert(call(q, &fb, 77, one, 1, o, 1, &g) == ErrSelector);
+  }
+  puts("16. new selectors 12/13/14/15/22/30/33/49/50/51/57/68/73/74/76: ok");
   puts("display_host: all passed");
   return 0;
 }

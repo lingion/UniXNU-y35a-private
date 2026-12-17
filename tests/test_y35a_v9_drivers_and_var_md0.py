@@ -538,7 +538,7 @@ class VarRamdiskPackagerTest(unittest.TestCase):
         (self.tmp / 'odd.hfs').write_bytes(bytes(4097))
         (self.tmp / 'empty.hfs').write_bytes(b'')
         with open(self.tmp / 'big.hfs', 'wb') as f:
-            f.truncate(0x6000000 + 4096)
+            f.truncate(0xC000000 + 4096)
         cases = [
             (['--var-ramdisk', str(self.tmp / 'var.hfs'), *tc], 'requires --emmc-hfs-root'),
             (['--emmc-hfs-root', 'disk0s33', '--ramdisk', str(self.tmp / 'rd.bin'),
@@ -556,22 +556,22 @@ class VarRamdiskPackagerTest(unittest.TestCase):
 
     def test_max_size_fits(self):
         with open(self.tmp / 'max.hfs', 'wb') as f:
-            f.truncate(0x6000000)
+            f.truncate(0xC000000)
         r, m = self.pack('--emmc-hfs-root', 'disk0s33', '--var-ramdisk', str(self.tmp / 'max.hfs'),
-                         '--trust-cache', str(self.tmp / 'tc.bin'))
+                         '--trust-cache', str(self.tmp / 'tc.bin'), '--owned-memory-size', '0x40000000')
         self.assertEqual(r.returncode, 0, r.stderr)
         pa = int(m['var_ramdisk']['physical'], 16)
         top = int(m['top_of_kernel_data'], 16)
         self.assertGreaterEqual(pa, int(m['memory_range']['base'], 16))
-        self.assertLessEqual(pa + 0x6000000, top)
+        self.assertLessEqual(pa + 0xC000000, top)
         self.assertLessEqual(top + 0x4000000, int(m['memory_range']['end'], 16))
 
     def test_insufficient_headroom_rejected(self):
-        # 0x6000000 image + tiny kernel in a 0x8000000 window leaves < 64 MiB above top.
+        # 0xC000000 image + tiny kernel in a 0x10000000 window leaves < 64 MiB above top.
         with open(self.tmp / 'max.hfs', 'wb') as f:
-            f.truncate(0x6000000)
+            f.truncate(0xC000000)
         r, m = self.pack('--emmc-hfs-root', 'disk0s33', '--var-ramdisk', str(self.tmp / 'max.hfs'),
-                         '--trust-cache', str(self.tmp / 'tc.bin'), '--owned-memory-size', '0x8000000',
+                         '--trust-cache', str(self.tmp / 'tc.bin'), '--owned-memory-size', '0x10000000',
                          out='tight')
         self.assertNotEqual(r.returncode, 0)
         self.assertIsNone(m)

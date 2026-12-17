@@ -105,17 +105,35 @@ IOService *NativeHidDigitizer::probe(IOService *provider, SInt32 *score) {
   // The personality engine already filtered IOProviderClass=NativeQupI2c;
   // refuse anything that is not the bus shell, and require the IC identity
   // fact the bus published (rmi-compatible, ADT T4.1 "synaptics_3202\0").
-  if (!OSDynamicCast(NativeQupI2c, provider)) return nullptr;
+  if (!OSDynamicCast(NativeQupI2c, provider)) {
+    IOLog("Y35A-TOUCH: probe fail provider (not NativeQupI2c)\n");
+    return nullptr;
+  }
   OSData *comp = OSDynamicCast(
       OSData, provider->getProperty(NativeQupI2c::kRmiCompatibleKey));
-  if (!comp) return nullptr;
-  return IOService::probe(provider, score);
+  if (!comp) {
+    IOLog("Y35A-TOUCH: probe fail rmi-compatible missing\n");
+    return nullptr;
+  }
+  IOService *res = IOService::probe(provider, score);
+  if (!res) {
+    IOLog("Y35A-TOUCH: probe fail super-probe\n");
+    return nullptr;
+  }
+  IOLog("Y35A-TOUCH: probe match ok\n");
+  return res;
 }
 
 bool NativeHidDigitizer::handleStart(IOService *provider) {
-  if (!IOHIDDevice::handleStart(provider)) return false;
+  if (!IOHIDDevice::handleStart(provider)) {
+    IOLog("Y35A-TOUCH: handleStart fail IOHIDDevice::handleStart\n");
+    return false;
+  }
   bus = OSDynamicCast(NativeQupI2c, provider);
-  if (!bus) return false;
+  if (!bus) {
+    IOLog("Y35A-TOUCH: handleStart fail OSDynamicCast(NativeQupI2c)\n");
+    return false;
+  }
 
   // ---- config from the bus-published facts. Defaults stay compiled-in (the
   // RmiCore TS_DIM/LCD_DIM contract values); DT cells override them. ----
@@ -141,7 +159,11 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
 
   gate = IOLockAlloc();
   pkt = static_cast<uint8_t *>(IOMalloc(256));  // bringUp caps the window at 256
-  if (!gate || !pkt) return false;
+  if (!gate || !pkt) {
+    IOLog("Y35A-TOUCH: handleStart fail alloc gate=%d pkt=%d\n", gate ? 1 : 0,
+          pkt ? 1 : 0);
+    return false;
+  }
 
   // ---- the real sequence over the real transport: identical template code
   // the host suite locks in case 17. A refusal fails handleStart, which
@@ -155,6 +177,9 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
     } else {
       native_hid_error = 0x1000u | bus->lastError();
     }
+    IOLog("Y35A-TOUCH: bringUp fail native_hid_error=0x%x stage=%u buserr=%u\n",
+          unsigned(native_hid_error), unsigned(native_hid_boot_stage),
+          unsigned(bus->lastError()));
     bus->resetBus();  // T1.4 teardown so the next session starts clean
     return false;
   }
@@ -167,11 +192,16 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
   setProperty("native-hid-fingers",
               static_cast<unsigned long long>(boot.f11.fingers()), 8);
   online = true;
+  IOLog("Y35A-TOUCH: bringUp ok window=%u fingers=%u\n", unsigned(boot.window),
+        unsigned(boot.f11.fingers()));
   return true;
 }
 
 bool NativeHidDigitizer::start(IOService *provider) {
-  if (!IOHIDDevice::start(provider)) return false;
+  if (!IOHIDDevice::start(provider)) {
+    IOLog("Y35A-TOUCH: start fail IOHIDDevice::start\n");
+    return false;
+  }
   // IOHIDDevice::start ran handleStart (bring-up), fetched the report
   // descriptor, published HID properties and registered the service
   // (shim IOHIDDevice.h start contract). From here the polled path is live.
@@ -183,13 +213,18 @@ bool NativeHidDigitizer::start(IOService *provider) {
     svc->setExtent(cfg.lcd.w, cfg.lcd.h);
     if (svc->start(this)) {
       events = svc;
+      IOLog("Y35A-TOUCH: HidShimEventService start ok\n");
     } else {
+      IOLog("Y35A-TOUCH: HidShimEventService start fail\n");
       svc->detach(this);
       svc->release();
     }
-  } else if (svc) {
-    svc->release();
+  } else {
+    IOLog("Y35A-TOUCH: HidShimEventService start fail (alloc/init/attach)\n");
+    if (svc) svc->release();
   }
+#else
+  IOLog("Y35A-TOUCH: HidShimEventService disabled (NATIVE_HID_PHASEB=0)\n");
 #endif
   native_hid_digitizer_started = 1;
   return true;

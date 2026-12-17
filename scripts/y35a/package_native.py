@@ -15,7 +15,7 @@ OWNED_BASE=0xa0000000
 DEFAULT_OWNED_SIZE=0x10000000
 align=lambda x,n:(x+n-1)//n*n
 align_down=lambda x,n:x//n*n
-VAR_RAMDISK_MAX=0x6000000  # 96 MiB /private/var HFS image ceiling
+VAR_RAMDISK_MAX=0xC000000  # 192 MiB /private/var HFS image ceiling
 VAR_RAMDISK_HEADROOM=0x4000000  # >=64 MiB free RAM required above topOfKernelData
 
 def select_device_dt(table):

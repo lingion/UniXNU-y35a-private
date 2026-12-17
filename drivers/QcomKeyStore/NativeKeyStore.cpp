@@ -40,6 +40,13 @@ uint32_t selectorBit(uint32_t sel) {
     case keystorecore::SelGetLockState: return 1u << 1;
     case keystorecore::SelGetDeviceState: return 1u << 2;
     case keystorecore::SelGetExtendedDeviceState: return 1u << 3;
+    case keystorecore::SelWrapKey: return 1u << 4;
+    case keystorecore::SelUnwrapKey: return 1u << 5;
+    case keystorecore::SelGetSystem: return 1u << 6;
+    case keystorecore::SelAssertHold: return 1u << 7;
+    case keystorecore::SelAssertDrop: return 1u << 8;
+    case keystorecore::SelStashLoad: return 1u << 9;
+    case keystorecore::SelAssertConsume: return 1u << 10;
     default: return 0;
   }
 }
@@ -158,6 +165,9 @@ IOReturn AppleKeyStoreUserClient::externalMethod(
   // inline; descriptors are outside the extracted ABI: refuse.
   if (args->structureInputDescriptor || args->structureOutputDescriptor)
     return kIOReturnUnsupported;
+  // Inline structure input (SelWrapKey 32 B, SelUnwrapKey 72 B) is handed to
+  // the core verbatim; KeyStoreCore::checkShape enforces the exact size and
+  // refuses any struct on selectors whose shape expects stIn=0.
   keystorecore::Call call;
   call.sel = selector;
   call.in = args->scalarInput;

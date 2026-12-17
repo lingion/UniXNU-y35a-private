@@ -71,8 +71,13 @@ def test_bundle_symbol_contract():
 # --- selector ABI ------------------------------------------------------------
 
 @pytest.mark.parametrize('name,value', [('SelProbe', '0'), ('SelGetLockState', '7'),
+                                        ('SelWrapKey', '0x0a'), ('SelUnwrapKey', '0x0b'),
+                                        ('SelGetSystem', '0x0e'),
                                         ('SelGetDeviceState', '0x11'),
-                                        ('SelGetExtendedDeviceState', '0x23')])
+                                        ('SelAssertHold', '0x1a'), ('SelAssertDrop', '0x1b'),
+                                        ('SelStashLoad', '0x22'),
+                                        ('SelGetExtendedDeviceState', '0x23'),
+                                        ('SelAssertConsume', '0x61')])
 def test_selector_values(name, value):
     assert re.search(rf'\b{name} = {value},', CORE), name
 
@@ -80,7 +85,7 @@ def test_selector_values(name, value):
 def test_only_four_selectors_are_served():
     enum = CORE[CORE.index('enum Selector'):]
     enum = enum[:enum.index('};')]
-    assert len(re.findall(r'\bSel\w+ =', enum)) == 4
+    assert len(re.findall(r'\bSel\w+ =', enum)) == 11
 
 
 def test_unknown_selectors_and_malformed_shapes_fail_closed():

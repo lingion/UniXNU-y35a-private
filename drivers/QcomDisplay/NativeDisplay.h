@@ -15,6 +15,13 @@
 #include "DisplayCore.h"
 
 class IOMemoryMap;
+class IOWorkLoop;
+class IOTimerEventSource;
+class IOMobileFramebufferUserClient;
+
+// Max concurrently tracked IOMobileFramebufferUserClient handles (QuartzCore
+// opens several: WindowServer AppleDisplay + one per IOMFBDisplay link).
+static const uint32_t kMaxDisplayClients = 8;
 
 // Kernel-owned default-layer surface from QcomIOSurface (weak: QcomDisplay
 // loads and works without it). Never called while holding NativeDisplay::gate.
@@ -36,7 +43,15 @@ class NativeDisplay : public IOMobileFramebuffer {
                          IOUserClient **handler) override;
 
   IOReturn dispatchCall(const displaycore::Call &call);
-  void clientGone();
+  // Called by a user client on clientClose (and on a failed open). Removes
+  // `uc` from clients[] and drops its VSync registration under gate.
+  void clientGone(IOMobileFramebufferUserClient *uc);
+  // Per-client VSync registration (sel=72, type 5). Arms/disarms the timer.
+  void setVsync(IOMobileFramebufferUserClient *uc, bool enable, mach_port_t port,
+                uint64_t callback, uint64_t refcon);
+  // Timer action: snapshot enabled clients under gate, send after unlock.
+  static void onVsyncTimer(OSObject *owner, IOTimerEventSource *sender);
+  void vsyncTick();
   // Runtime surface provider hook (QcomIOSurface registers here; no header
   // dependency). fn == nullptr unregisters: every layer is then dropped.
   IOReturn setSurfaceResolver(displaycore::SurfaceResolverFn fn, void *ctx);
@@ -48,7 +63,17 @@ class NativeDisplay : public IOMobileFramebuffer {
   volatile uint32_t defaultSurfaceId = 0;
   displaycore::Session session;
   displaycore::Fb fb = {};
-  bool clientOpen = false;
+  // Shared concurrent clients (no exclusive open). All guarded by gate.
+  uint32_t activeClients = 0;
+  IOMobileFramebufferUserClient *clients[kMaxDisplayClients] = {};
+  // Synthetic VSync source (boot-arg y35a_vsync_hz, default 30, <=60, 0 off).
+  IOWorkLoop *vsyncLoop = nullptr;
+  IOTimerEventSource *vsyncTimer = nullptr;
+  uint32_t vsyncHz = 0;
+  uint32_t vsyncPeriodMs = 0;
+  bool vsyncStopping = false;   // gate: set in stop() so the timer never re-arms
+  uint64_t vsyncCount = 0;      // gate
+  uint32_t vsyncSentLog = 0;    // gate, first-3 delivery log counter
 };
 
 class IOMobileFramebufferUserClient : public IOUserClient {
@@ -63,7 +88,12 @@ class IOMobileFramebufferUserClient : public IOUserClient {
                           void *reference) override;
 
  private:
+  friend class NativeDisplay;
   NativeDisplay *owner = nullptr;
+  // VSync registration; all fields below are guarded by owner->gate.
+  mach_port_t notifPort = MACH_PORT_NULL;
+  bool vsyncEnabled = false;
+  OSAsyncReference64 vsyncAsyncRef = {};
 };
 
 // C-linkage registration entry for a surface provider. A provider declares

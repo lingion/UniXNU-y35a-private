@@ -9,7 +9,12 @@
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOLib.h>
 #include <IOKit/IOMemoryDescriptor.h>
+#include <IOKit/IOTimerEventSource.h>
+#include <IOKit/IOWorkLoop.h>
+#include <IOKit/OSMessageNotification.h>
+#include <mach/mach_time.h>
 #include <pexpert/pexpert.h>
+#include <sys/proc.h>
 
 #include "NativeDisplay.h"
 
@@ -86,6 +91,26 @@ bool NativeDisplay::start(IOService *provider) {
   fb.stride = kStride;
   uint32_t bgr = 0; (void)PE_parse_boot_argn("y35a_fb_bgr", &bgr, sizeof(bgr)); fb.order = bgr ? Order::BGR : Order::RGB; setProperty("native-display-order", bgr ? "BGR" : "RGB");
 
+  // Synthetic VSync: boot-arg y35a_vsync_hz (default 30, clamp <=60, 0 = off).
+  uint32_t hz = 30;
+  (void)PE_parse_boot_argn("y35a_vsync_hz", &hz, sizeof(hz));
+  if (hz > 60) hz = 60;
+  vsyncHz = hz;
+  vsyncPeriodMs = hz ? (1000u + hz - 1) / hz : 0;
+  if (hz) {
+    vsyncLoop = IOWorkLoop::workLoop();
+    vsyncTimer = vsyncLoop ? IOTimerEventSource::timerEventSource(this, &NativeDisplay::onVsyncTimer)
+                           : nullptr;
+    if (!vsyncTimer || vsyncLoop->addEventSource(vsyncTimer) != kIOReturnSuccess) {
+      // VSync is optional: run without it rather than failing the display.
+      IOLog("Y35A-DISP: vsync disabled reason=timer-alloc\n");
+      if (vsyncTimer) { vsyncTimer->release(); vsyncTimer = nullptr; }
+      if (vsyncLoop) { vsyncLoop->release(); vsyncLoop = nullptr; }
+      vsyncHz = 0;
+      vsyncPeriodMs = 0;
+    }
+  }
+
   setProperty("built-in", true);
   setProperty("external", false);
   setProperty("CanvasWidth", static_cast<unsigned long long>(kWidth), 32);
@@ -102,14 +127,31 @@ bool NativeDisplay::start(IOService *provider) {
   registerService();
   native_display_tmark_e5 = 1;
   native_display_started = 1;
-  IOLog("Y35A-DISP: start ok fb=0x%llx %ux%u stride=%u order=%s\n",
+  IOLog("Y35A-DISP: start ok fb=0x%llx %ux%u stride=%u order=%s vsync_hz=%u\n",
         static_cast<unsigned long long>(kSplashBase), kWidth, kHeight, kStride,
-        bgr ? "BGR" : "RGB");
+        bgr ? "BGR" : "RGB", vsyncHz);
   return true;
 }
 
 void NativeDisplay::stop(IOService *provider) {
   if (gNativeDisplay == this) gNativeDisplay = nullptr;
+  // Quiesce VSync first: no re-arm after this, and no tick still running.
+  if (gate) {
+    IOLockLock(gate);
+    vsyncStopping = true;
+    for (uint32_t i = 0; i < kMaxDisplayClients; i++) {
+      if (clients[i]) clients[i]->vsyncEnabled = false;
+    }
+    IOLockUnlock(gate);
+  }
+  if (vsyncTimer) {
+    vsyncTimer->cancelTimeout();
+    vsyncTimer->disable();
+    if (vsyncLoop) vsyncLoop->removeEventSource(vsyncTimer);
+    vsyncTimer->release();
+    vsyncTimer = nullptr;
+  }
+  if (vsyncLoop) { vsyncLoop->release(); vsyncLoop = nullptr; }
   setSurfaceResolver(nullptr, nullptr);
   IOService::stop(provider);
 }
@@ -131,6 +173,14 @@ extern "C" IOReturn native_display_set_surface_resolver(
 }
 
 void NativeDisplay::free() {
+  // Defensive: stop() normally released these already.
+  if (vsyncTimer) {
+    vsyncTimer->cancelTimeout();
+    if (vsyncLoop) vsyncLoop->removeEventSource(vsyncTimer);
+    vsyncTimer->release();
+    vsyncTimer = nullptr;
+  }
+  if (vsyncLoop) { vsyncLoop->release(); vsyncLoop = nullptr; }
   if (fbMap) { fbMap->release(); fbMap = nullptr; }
   fb.px = nullptr;
   if (gate) { IOLockFree(gate); gate = nullptr; }
@@ -141,35 +191,118 @@ void NativeDisplay::free() {
 IOReturn NativeDisplay::newUserClient(task_t owningTask, void *securityID,
                                       UInt32 type, IOUserClient **handler) {
   if (!handler || !gate) return kIOReturnBadArgument;
-  IOLockLock(gate);
-  const bool busy = clientOpen;
-  if (!busy) clientOpen = true;
-  IOLockUnlock(gate);
-  if (busy) {
-    IOLog("Y35A-DISP: newUserClient type=%u busy=1 rc=0x%x\n", uint32_t(type),
-          uint32_t(kIOReturnExclusiveAccess));
-    return kIOReturnExclusiveAccess;
-  }
+  // Shared, concurrent clients: QuartzCore opens several IOMobileFramebuffer
+  // user-client handles (WindowServer AppleDisplay, IOMFBDisplay display links).
   IOMobileFramebufferUserClient *uc = new IOMobileFramebufferUserClient;
+  IOReturn rc = kIOReturnSuccess;
   if (!uc || !uc->initWithTask(owningTask, securityID, type) || !uc->attach(this) ||
       !uc->start(this)) {
-    if (uc) { uc->detach(this); uc->release(); }
-    clientGone();
-    IOLog("Y35A-DISP: newUserClient type=%u busy=0 rc=0x%x\n", uint32_t(type),
-          uint32_t(kIOReturnNoMemory));
-    return kIOReturnNoMemory;
+    if (uc) { uc->detach(this); uc->release(); uc = nullptr; }
+    rc = kIOReturnNoMemory;
   }
-  *handler = uc;
-  IOLog("Y35A-DISP: newUserClient type=%u busy=0 rc=0\n", uint32_t(type));
-  return kIOReturnSuccess;
+  uint32_t active = 0;
+  if (rc == kIOReturnSuccess) {
+    IOLockLock(gate);
+    uint32_t slot = kMaxDisplayClients;
+    for (uint32_t i = 0; i < kMaxDisplayClients; i++) {
+      if (!clients[i]) { slot = i; break; }
+    }
+    // activeClients always counts the open client; clients[] only feeds VSync
+    // delivery, so a full table degrades to "no VSync for this client".
+    if (slot < kMaxDisplayClients) clients[slot] = uc;
+    active = ++activeClients;
+    IOLockUnlock(gate);
+    *handler = uc;
+  }
+  const int pid = owningTask ? proc_selfpid() : -1;
+  IOLog("Y35A-DISP: newUserClient type=%u active=%u pid=%d rc=0x%x\n", uint32_t(type), active,
+        pid, uint32_t(rc));
+  return rc;
 }
 
-void NativeDisplay::clientGone() {
+void NativeDisplay::clientGone(IOMobileFramebufferUserClient *uc) {
   if (!gate) return;
   IOLockLock(gate);
-  session.swapCancel();
-  clientOpen = false;
+  bool found = false;
+  for (uint32_t i = 0; i < kMaxDisplayClients; i++) {
+    if (clients[i] == uc) { clients[i] = nullptr; found = true; }
+  }
+  if (uc) {
+    uc->vsyncEnabled = false;
+    uc->notifPort = MACH_PORT_NULL;
+  }
+  // Count only clients that were actually opened through newUserClient.
+  if (uc && activeClients) activeClients--;
+  if (activeClients == 0) session.swapCancel();
   IOLockUnlock(gate);
+  (void)found;
+}
+
+void NativeDisplay::setVsync(IOMobileFramebufferUserClient *uc, bool enable, mach_port_t port,
+                             uint64_t callback, uint64_t refcon) {
+  if (!gate || !uc) return;
+  bool arm = false;
+  IOLockLock(gate);
+  if (enable && !vsyncStopping) {
+    uc->vsyncAsyncRef[0] = port;      // wake port (notifPort)
+    uc->vsyncAsyncRef[1] = callback;  // in[0]: client callback
+    uc->vsyncAsyncRef[2] = refcon;    // in[1]: client refcon
+    uc->vsyncEnabled = true;
+    arm = vsyncHz != 0;
+  } else {
+    uc->vsyncEnabled = false;
+  }
+  IOLockUnlock(gate);
+  if (arm && vsyncTimer) vsyncTimer->setTimeoutMS(vsyncPeriodMs);
+}
+
+void NativeDisplay::onVsyncTimer(OSObject *owner, IOTimerEventSource *) {
+  NativeDisplay *self = OSDynamicCast(NativeDisplay, owner);
+  if (self) self->vsyncTick();
+}
+
+void NativeDisplay::vsyncTick() {
+  if (!gate) return;
+  struct Snap {
+    IOMobileFramebufferUserClient *uc;
+    OSAsyncReference64 ref;
+  } snap[kMaxDisplayClients];
+  uint32_t n = 0;
+  bool rearm = false;
+  uint64_t cnt = 0;
+  IOLockLock(gate);
+  if (!vsyncStopping) {
+    for (uint32_t i = 0; i < kMaxDisplayClients; i++) {
+      IOMobileFramebufferUserClient *uc = clients[i];
+      if (!uc || !uc->vsyncEnabled || uc->notifPort == MACH_PORT_NULL) continue;
+      // Retain under gate: clientClose removes the slot under gate before the
+      // client's last release, so this pins a live object across the unlock.
+      uc->retain();
+      snap[n].uc = uc;
+      for (uint32_t k = 0; k < kOSAsyncRef64Count; k++) snap[n].ref[k] = uc->vsyncAsyncRef[k];
+      n++;
+      rearm = true;
+    }
+    if (n) cnt = ++vsyncCount;
+    // Keep ticking while any client is enabled (including a full snapshot).
+    rearm = rearm && vsyncHz != 0;
+  }
+  IOLockUnlock(gate);
+
+  if (n) {
+    const uint64_t ts = mach_absolute_time();
+    io_user_reference_t args[6] = {uint32_t(ts), uint32_t(ts >> 32), uint32_t(cnt),
+                                   uint32_t(cnt >> 32), 0, 0};
+    for (uint32_t i = 0; i < n; i++) {
+      const IOReturn rc = IOUserClient::sendAsyncResult64(snap[i].ref, kIOReturnSuccess, args, 6);
+      IOLockLock(gate);
+      const uint32_t logN = vsyncSentLog < 3 ? vsyncSentLog++ : 3;
+      IOLockUnlock(gate);
+      if (logN < 3) IOLog("Y35A-DISP: vsync sent n=%u rc=0x%x\n", uint32_t(cnt), uint32_t(rc));
+      snap[i].uc->release();
+    }
+  }
+  if (rearm && vsyncTimer) vsyncTimer->setTimeoutMS(vsyncPeriodMs);
 }
 
 IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
@@ -217,7 +350,8 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     IOLog("Y35A-DISP: SwapEnd swaps=%u layers=%u ids=%u,%u,%u rc=%u dropped=%u\n", swaps,
           layers, id0, id1, id2, rc, dropped);
   if (rejected && (rejN < 16 || (rejN & 0xff) == 0))
-    IOLog("Y35A-DISP: reject sel=%u rc=%u n=%u\n", call.sel, rc, rejN);
+    IOLog("Y35A-DISP: reject sel=%u rc=%u nIn=%u st=%u so=%u\n", call.sel, rc, call.nIn,
+          call.stBytes, call.nOut ? uint32_t(*call.nOut) : 0u);
   return toIOReturn(rc);
 }
 
@@ -228,29 +362,59 @@ bool IOMobileFramebufferUserClient::start(IOService *provider) {
 }
 
 IOReturn IOMobileFramebufferUserClient::clientClose() {
-  if (owner) { owner->clientGone(); owner = nullptr; }
+  // Unregister from the display (under its gate) BEFORE terminate()/release so
+  // the VSync tick can never pick up or still hold a dying client's slot.
+  NativeDisplay *d = owner;
+  owner = nullptr;
+  if (d) d->clientGone(this);
   terminate();
   return kIOReturnSuccess;
 }
 
 IOReturn IOMobileFramebufferUserClient::registerNotificationPort(mach_port_t port, UInt32 type,
                                                                 UInt32 refCon) {
-  (void)port;
   (void)refCon;
-  IOLog("Y35A-DISP: regNotifPort type=%u\n", uint32_t(type));
-  return kIOReturnUnsupported;
+  NativeDisplay *d = owner;
+  if (!d || !d->gate) return kIOReturnNotAttached;
+  IOLockLock(d->gate);
+  notifPort = port;
+  IOLockUnlock(d->gate);
+  IOLog("Y35A-DISP: regNotifPort type=%u port=%p\n", uint32_t(type),
+        reinterpret_cast<void *>(static_cast<uintptr_t>(port)));
+  return kIOReturnSuccess;
 }
 
 IOReturn IOMobileFramebufferUserClient::externalMethod(
     uint32_t selector, IOExternalMethodArguments *args,
     IOExternalMethodDispatch *, OSObject *, void *) {
-  if (!owner) return kIOReturnNotAttached;
+  NativeDisplay *d = owner;
+  if (!d) return kIOReturnNotAttached;
   if (!args) return kIOReturnBadArgument;
   // 0x278 < 4 KiB, so the framework passes SwapEnd inline (IOKit has
   // already copied it into kernel memory; parseSwapEnd reads each field
   // once). An out-of-line descriptor is outside the extracted ABI: refuse.
   if (args->structureInputDescriptor || args->structureOutputDescriptor)
     return kIOReturnUnsupported;
+  // NOTE: structureOutputSize is deliberately NOT inspected. W28-1 observed
+  // SupportedFrameInfo (sel 74: 1 in, 1 scalar out, 0 struct in) arriving with
+  // 0x40 in the output-struct-size slot; no selector produces struct output,
+  // so a nonzero structureOutputSize with structureInputSize == 0 is accepted.
+  if (selector == displaycore::kSelNotifications && args->scalarInputCount >= 3 &&
+      args->scalarInput) {
+    const uint64_t *in = args->scalarInput;
+    IOLog("Y35A-DISP: notify idx=%llu fn=0x%llx ref=0x%llx\n",
+          static_cast<unsigned long long>(in[2]), static_cast<unsigned long long>(in[0]),
+          static_cast<unsigned long long>(in[1]));
+    if (in[2] == displaycore::kNotifyTypeVsync) {
+      mach_port_t port = MACH_PORT_NULL;
+      if (d->gate) {
+        IOLockLock(d->gate);
+        port = notifPort;
+        IOLockUnlock(d->gate);
+      }
+      d->setVsync(this, in[0] != 0, port, in[0], in[1]);
+    }
+  }
   displaycore::Call call;
   call.sel = selector;
   call.in = args->scalarInput;
@@ -259,5 +423,5 @@ IOReturn IOMobileFramebufferUserClient::externalMethod(
   call.nOut = &args->scalarOutputCount;
   call.st = args->structureInput;
   call.stBytes = args->structureInputSize;
-  return owner->dispatchCall(call);
+  return d->dispatchCall(call);
 }

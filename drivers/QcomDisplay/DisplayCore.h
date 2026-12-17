@@ -52,12 +52,28 @@ enum Selector : uint32_t {
   kSelSwapWait = 6,
   kSelGetID = 7,
   kSelGetDisplaySize = 8,
+  kSelRequestPowerChange = 12,
+  kSelEnableStatistics = 13,
+  kSelSetFlags = 14,
+  kSelSetDebugFlags = 15,
   kSelIsMainDisplay = 18,
   kSelSwapSignal = 20,
+  kSelSetDisplayDevice = 22,
+  kSelEnableDisableDithering = 30,
+  kSelEnableDisableVideoPowerSavings = 33,
+  kSelSurfaceIsReplaceable = 49,
+  kSelSetBrightnessCorrection = 50,
+  kSelSetColorRemapMode = 51,
   kSelSwapCancel = 52,
   kSelSetCanvasSize = 53,
+  kSelGetColorRemapMode = 57,
+  kSelSetParameter = 68,
   kSelNotifications = 72,
+  kSelChangeFrameInfo = 73,
+  kSelSupportedFrameInfo = 74,
+  kSelGetDriverInstance = 76,
 };
+constexpr uint32_t kNotifyTypeVsync = 5;  // in[2] of kSelNotifications
 constexpr uint32_t kSwapEndStructBytes = 0x278;
 
 // W8-2 recovered SwapEnd layout (offsets from struct start, fb+0x18).
@@ -81,7 +97,7 @@ struct MethodShape {
   uint32_t sel;
   int32_t scalarIn;   // exact count, -1 = any
   int32_t scalarOut;  // minimum capacity, -1 = any
-  int32_t structIn;   // exact bytes
+  int32_t structIn;   // exact bytes, -1 = any
 };
 // Counts read from the framework call sites (w3 input count, output count
 // stored to the stack before the call). Unlisted selectors fail closed.
@@ -97,6 +113,21 @@ constexpr MethodShape kMethods[] = {
     {kSelSwapCancel, -1, -1, 0},
     {kSelSetCanvasSize, -1, -1, 0},
     {kSelNotifications, -1, -1, 0},
+    {kSelRequestPowerChange, 1, 0, 0},
+    {kSelEnableStatistics, 1, 0, 0},
+    {kSelSetFlags, 2, 0, 0},
+    {kSelSetDebugFlags, 2, -1, 0},
+    {kSelSetDisplayDevice, 1, 0, 0},
+    {kSelEnableDisableDithering, 1, 0, 0},
+    {kSelEnableDisableVideoPowerSavings, 1, 0, 0},
+    {kSelSurfaceIsReplaceable, 1, 1, 0},
+    {kSelSetBrightnessCorrection, 1, 0, 0},
+    {kSelSetColorRemapMode, 1, 0, 0},
+    {kSelGetColorRemapMode, 0, 1, 0},
+    {kSelSetParameter, -1, -1, -1},
+    {kSelChangeFrameInfo, 2, 0, 0},
+    {kSelSupportedFrameInfo, 1, 1, 0},
+    {kSelGetDriverInstance, 0, 1, 0},
 };
 
 enum Err : uint32_t {
@@ -334,6 +365,8 @@ struct Session {
   // surface ids (0 for disabled layers). Written by swapEndFrame.
   uint32_t lastSwapLayers = 0;
   uint32_t lastSwapIds[kMaxLayers] = {0, 0, 0};
+  // SetColorRemapMode / GetColorRemapMode round-trip value.
+  uint32_t colorRemapMode = 0;
 
   uint32_t swapBegin(uint64_t &id) {
     if (active) { ++rejected; return ErrState; }
@@ -431,7 +464,8 @@ inline uint32_t checkShape(const Call &c) {
   if (c.nIn && !c.in) return ErrArg;
   if (m->scalarOut > 0 && (!c.nOut || !c.out || *c.nOut < uint32_t(m->scalarOut)))
     return ErrShape;
-  if (c.stBytes != uint32_t(m->structIn)) return ErrShape;
+  // structIn == -1 (SetParameter) accepts any size; SwapEnd stays exact 0x278.
+  if (m->structIn >= 0 && c.stBytes != uint32_t(m->structIn)) return ErrShape;
   if (c.stBytes && !c.st) return ErrArg;
   return Ok;
 }
@@ -463,7 +497,25 @@ inline uint32_t dispatch(Session &s, Fb *fb, const Call &c) {
       produce(c, 0); return s.swapEndFrame(c.st, c.stBytes, fb);
     case kSelSwapCancel:
       produce(c, 0); return s.swapCancel();
-    default:  // SwapWait (copy is synchronous), Signal, SetCanvasSize, notify
+    case kSelSetDebugFlags:
+      if (c.nOut && *c.nOut >= 1 && c.out) { c.out[0] = 0; produce(c, 1); }
+      else produce(c, 0);
+      return Ok;
+    case kSelSurfaceIsReplaceable:
+      c.out[0] = 1; produce(c, 1); return Ok;
+    case kSelSetColorRemapMode:
+      s.colorRemapMode = uint32_t(c.in[0]); produce(c, 0); return Ok;
+    case kSelGetColorRemapMode:
+      c.out[0] = s.colorRemapMode; produce(c, 1); return Ok;
+    case kSelSetParameter:
+      if (c.nOut) produce(c, 0);
+      return Ok;
+    case kSelSupportedFrameInfo:
+    case kSelGetDriverInstance:
+      c.out[0] = 0; produce(c, 1); return Ok;
+    default:  // SwapWait (copy is synchronous), Signal, SetCanvasSize, notify,
+              // RequestPowerChange/EnableStatistics/SetFlags/SetDisplayDevice/
+              // Dithering/VideoPowerSavings/BrightnessCorrection/ChangeFrameInfo
       produce(c, 0); return Ok;
   }
 }

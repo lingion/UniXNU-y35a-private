@@ -45,9 +45,16 @@ enum Err : uint32_t {
 
 enum Selector : uint32_t {
   SelProbe = 0,
+  SelWrapKey = 0x0a,
+  SelUnwrapKey = 0x0b,
+  SelGetSystem = 0x0e,
   SelGetLockState = 7,
   SelGetDeviceState = 0x11,
+  SelAssertHold = 0x1a,
+  SelAssertDrop = 0x1b,
+  SelStashLoad = 0x22,
   SelGetExtendedDeviceState = 0x23,
+  SelAssertConsume = 0x61,
 };
 
 // Lock-state word answered on selector 7.
@@ -65,11 +72,34 @@ struct MethodShape {
   uint32_t structOutMin;  // minimum caller capacity (0 = none expected)
 };
 
+// Software wrap blob (selectors 0x0a / 0x0b): "Y35AAKS1" magic, class and
+// ref scalars (8 bytes each, little-endian) = 40-byte header, then the
+// 32-byte key XOR'd with a fixed device constant. Total 72 bytes.
+static const uint32_t kWrapKeyBytes = 32;
+static const uint32_t kWrapHeaderBytes = 40;
+static const uint32_t kWrapBlobBytes = 72;
+static const uint8_t kWrapMagic[8] = {'Y', '3', '5', 'A', 'A', 'K', 'S', '1'};
+static const uint8_t kWrapDeviceConst[32] = {
+  0x59, 0x33, 0x35, 0x41, 0x2d, 0x41, 0x4b, 0x53,
+  0xa5, 0x5a, 0xc3, 0x3c, 0x96, 0x69, 0xf0, 0x0f,
+  0x13, 0x37, 0xc0, 0xde, 0xba, 0xad, 0xf0, 0x0d,
+  0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+};
+
+// Two entries for SelGetSystem (nIn=0 and nIn=1) are selected by findShape.
 static const MethodShape kMethods[] = {
   {SelProbe, 0, 0, 0, 0},
+  {SelWrapKey, 2, 1, 32, 72},
+  {SelUnwrapKey, 2, 1, 72, 32},
+  {SelGetSystem, 0, 1, 0, 0},
+  {SelGetSystem, 1, 1, 0, 0},
   {SelGetLockState, 1, 1, 0, 0},
   {SelGetDeviceState, 1, 0, 0, 1},
+  {SelAssertHold, 3, 0, 0, 0},
+  {SelAssertDrop, 1, 0, 0, 0},
+  {SelStashLoad, 2, 1, 0, 0},
   {SelGetExtendedDeviceState, 1, 0, 0, 1},
+  {SelAssertConsume, 1, 0, 0, 0},
 };
 
 struct Call {
@@ -101,10 +131,17 @@ struct Stats {
   uint32_t stateQueries;
 };
 
-inline const MethodShape *findShape(uint32_t sel) {
-  for (size_t i = 0; i < sizeof(kMethods) / sizeof(kMethods[0]); ++i)
-    if (kMethods[i].sel == sel) return &kMethods[i];
-  return 0;
+// A selector may carry several shapes (SelGetSystem: nIn=0 or nIn=1). Prefer
+// the entry whose scalarIn matches nIn; otherwise return the first entry for
+// the selector so checkShape fails closed with ErrShape (not ErrSelector).
+inline const MethodShape *findShape(uint32_t sel, uint32_t nIn) {
+  const MethodShape *first = 0;
+  for (size_t i = 0; i < sizeof(kMethods) / sizeof(kMethods[0]); ++i) {
+    if (kMethods[i].sel != sel) continue;
+    if (kMethods[i].scalarIn == nIn) return &kMethods[i];
+    if (!first) first = &kMethods[i];
+  }
+  return first;
 }
 
 inline uint32_t checkShape(const MethodShape &m, const Call &c) {
@@ -114,6 +151,7 @@ inline uint32_t checkShape(const MethodShape &m, const Call &c) {
   if (outCap < m.scalarOutMin) return ErrShape;
   if (m.scalarOutMin && !c.out) return ErrArg;
   if (c.stBytes != m.structIn) return ErrShape;
+  if (m.structIn && !c.st) return ErrArg;
   if (m.structOutMin) {
     if (!c.so || !c.soBytes) return ErrArg;
     if (*c.soBytes > kMaxStructOut) return ErrBounds;
@@ -142,6 +180,46 @@ inline uint32_t produce(const Call &c, Stats &s) {
       ++s.stateQueries;
       return Ok;
     }
+    case SelGetSystem:
+    case SelStashLoad:
+      c.out[0] = 0;
+      *c.nOut = 1;
+      return Ok;
+    case SelAssertHold:
+    case SelAssertDrop:
+    case SelAssertConsume:
+      return Ok;
+    case SelWrapKey: {
+      if (*c.soBytes < kWrapBlobBytes) return ErrBounds;
+      const uint8_t *key = static_cast<const uint8_t *>(c.st);
+      uint8_t *dst = static_cast<uint8_t *>(c.so);
+      for (uint32_t i = 0; i < 8; ++i) dst[i] = kWrapMagic[i];
+      for (uint32_t b = 0; b < 8; ++b) {
+        dst[8 + b] = static_cast<uint8_t>((c.in[0] >> (8 * b)) & 0xff);
+        dst[16 + b] = static_cast<uint8_t>((c.in[1] >> (8 * b)) & 0xff);
+        dst[24 + b] = 0;
+        dst[32 + b] = 0;
+      }
+      for (uint32_t i = 0; i < kWrapKeyBytes; ++i)
+        dst[kWrapHeaderBytes + i] = static_cast<uint8_t>(key[i] ^ kWrapDeviceConst[i]);
+      *c.soBytes = kWrapBlobBytes;
+      c.out[0] = kWrapBlobBytes;
+      *c.nOut = 1;
+      return Ok;
+    }
+    case SelUnwrapKey: {
+      if (*c.soBytes < kWrapKeyBytes) return ErrBounds;
+      const uint8_t *blob = static_cast<const uint8_t *>(c.st);
+      for (uint32_t i = 0; i < 8; ++i)
+        if (blob[i] != kWrapMagic[i]) return ErrArg;
+      uint8_t *dst = static_cast<uint8_t *>(c.so);
+      for (uint32_t i = 0; i < kWrapKeyBytes; ++i)
+        dst[i] = static_cast<uint8_t>(blob[kWrapHeaderBytes + i] ^ kWrapDeviceConst[i]);
+      *c.soBytes = kWrapKeyBytes;
+      c.out[0] = kWrapKeyBytes;
+      *c.nOut = 1;
+      return Ok;
+    }
     default:
       return ErrSelector;
   }
@@ -149,7 +227,7 @@ inline uint32_t produce(const Call &c, Stats &s) {
 
 inline uint32_t dispatch(Stats &s, const Call &c) {
   ++s.calls;
-  const MethodShape *m = findShape(c.sel);
+  const MethodShape *m = findShape(c.sel, c.nIn);
   uint32_t rc = m ? checkShape(*m, c) : static_cast<uint32_t>(ErrSelector);
   if (rc == Ok) rc = produce(c, s);
   if (rc != Ok) ++s.rejected;
