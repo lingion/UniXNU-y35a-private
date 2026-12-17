@@ -284,9 +284,49 @@ static void testKernelOwned() {
   delete b;
 }
 
+// sel 0x21 (LookupFromMachPort) resolution semantics locked by the dispatch
+// path in NativeIOSurfaceRoot.cpp: strict idFromPort first, raw-id fallback
+// only when a live kernel-owned surface carries exactly that id.
+static void testLookupFromMachPortResolution() {
+  Backed *b = new Backed;
+  const uint32_t ko = b->make(P(320, 480));
+  const uint32_t ordinary = b->make(P(16, 16));
+  uint32_t idOut = 0;
+  // Kernel-owned surface: raw id (id=2 shape used by backboardd) resolves even
+  // though no CreateMachPort token was ever issued.
+  CHECK(b->t.markKernelOwned(ko) == Ok);
+  CHECK(b->t.idFromPort(ko, &idOut) == ErrUnknown);  // token not issued
+  CHECK(b->t.isKernelOwned(ko));
+  // Ordinary surface: raw id must NOT resolve via the kernel-owned fallback.
+  CHECK(!b->t.isKernelOwned(ordinary));
+  CHECK(b->t.idFromPort(ordinary, &idOut) == ErrUnknown);
+  // A valid issued token still resolves strictly (idFromPort unchanged).
+  uint32_t tok = 0;
+  CHECK(b->t.createPort(ko, &tok) == Ok);
+  CHECK(b->t.idFromPort(tok, &idOut) == Ok && idOut == ko);
+  // Token of an ordinary surface also resolves strictly.
+  uint32_t tokOrd = 0;
+  CHECK(b->t.createPort(ordinary, &tokOrd) == Ok);
+  CHECK(b->t.idFromPort(tokOrd, &idOut) == Ok && idOut == ordinary);
+  // Garbage values never fall back.
+  CHECK(b->t.idFromPort(0xdeadbeefu, &idOut) == ErrUnknown);
+  CHECK(!b->t.isKernelOwned(0xdeadbeefu));
+  // isKernelOwned is false for unknown ids and after the surface is freed.
+  CHECK(!b->t.isKernelOwned(0x7fff));
+  bool f = false;
+  CHECK(b->t.release(ko, &f) == ErrState && !f);  // kernel ref keeps it alive
+  CHECK(b->t.isKernelOwned(ko));
+  b->t.release(ordinary, &f);
+  CHECK(f && !b->t.isKernelOwned(ordinary));
+  b->t.reset();
+  CHECK(!b->t.isKernelOwned(ko));
+  delete b;
+}
+
 int main() {
   testOffsets();
   testKernelOwned();
+  testLookupFromMachPortResolution();
   testHandshake();
   testW34Selectors();
   testSplitSetValue();

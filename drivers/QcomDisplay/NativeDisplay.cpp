@@ -351,6 +351,14 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   const uint32_t rejN = rejected ? gRejLog++ : 0;
   const uint32_t why = session.lastWhy, maskExtra = session.lastMaskExtra,
                  skipInv = session.lastSkippedInvalid;
+  // W35B-2 BlitStat telemetry: copy under gate, IOLog only after unlock.
+  const bool blitValid = session.lastBlitValid;
+  const uint32_t blitSid = session.lastBlitSid;
+  const uint32_t bnz = session.lastBlitStat.nz,
+                 bsum = session.lastBlitStat.sum,
+                 bpx0 = session.lastBlitStat.px0,
+                 bpxQ1 = session.lastBlitStat.pxQ1,
+                 bpxMid = session.lastBlitStat.pxMid;
   // W34B-2: raw SwapEnd words, each read ONCE (bounded: first 8 SwapEnds,
   // every 256th, first 16 rejected SwapEnds).
   const bool rawWanted = isSwapEnd && call.st &&
@@ -383,9 +391,16 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   if (isDefSurf)
     IOLog("Y35A-DISP: GetLayerDefaultSurface in0=%llu in1=%llu id=%u\n",
           static_cast<unsigned long long>(in0), static_cast<unsigned long long>(in1), defId);
-  if (isSwapEnd && (swapN < 5 || swapN % 30 == 0))
+  // W35B-2: total swaps past 8 stay clearly visible (9, 14, 19, every 30th),
+  // so bring-up can see steady-state progress without flooding.
+  if (isSwapEnd && (swapN < 5 || swapN == 9 || swapN == 14 || swapN == 19 ||
+                    swapN % 30 == 0))
     IOLog("Y35A-DISP: SwapEnd swaps=%u layers=%u ids=%u,%u,%u rc=%u dropped=%u why=%u maskExtra=%x skip=%u\n",
           swaps, layers, id0, id1, id2, rc, dropped, why, maskExtra, skipInv);
+  if (isSwapEnd && blitValid)
+    IOLog("Y35A-DISP: BlitStat swap=%u sid=%u nz=%u/1024 sum=%08x px0=%06x "
+          "pxQ1=%06x pxMid=%06x\n",
+          swaps, blitSid, bnz, bsum, bpx0, bpxQ1, bpxMid);
   if (rawWanted) {
     IOLog("Y35A-DISP: SwapEndRaw rc=%u why=%u maskExtra=%08x skip=%u id=%08x mask=%08x,%08x "
           "valid=%08x,%08x,%08x sid=%08x,%08x,%08x xf=%08x,%08x,%08x\n",

@@ -12,6 +12,7 @@
 #include <libkern/c++/OSSerialize.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSUnserialize.h>
+#include <sys/proc.h>
 
 #include "NativeIOSurfaceRoot.h"
 
@@ -176,7 +177,9 @@ IOReturn QcomIOSurfaceRoot::newUserClient(task_t owningTask, void *securityID, U
   if (!uc->attach(this)) { uc->release(); return kIOReturnError; }
   if (!uc->start(this)) { uc->detach(this); uc->release(); return kIOReturnError; }
   *handler = uc;
-  IOLog("Y35A-IOSURF: newUserClient type=%u rc=0\n", uint32_t(type));
+  // Log after unlock: simple current-task pid read (matches NativeDisplay).
+  IOLog("Y35A-IOSURF: newUserClient type=%u pid=%d rc=0\n", uint32_t(type),
+        owningTask ? proc_selfpid() : -1);
   return kIOReturnSuccess;
 }
 
@@ -457,8 +460,16 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
     case kSelLookupFromMachPort: {
       uint32_t id = uint32_t(a->scalarInput[0]);
       if (sel == kSelLookupFromMachPort) {
-        const Err e = owner_->tableLocked().idFromPort(id, &id);
-        if (e != Ok) return toIOReturn(e);
+        // Normal client ports must hold a CreateMachPort token (strict idFromPort).
+        // Kernel-owned surfaces (qcom_iosurface_create_kernel) never issue one, so
+        // backboardd's IOSurfaceLookupFromMachPort(GetLayerDefaultSurface()) hands
+        // the raw id: accept it only when a live kernel-owned surface has that id.
+        const uint32_t tok = id;
+        Err e = owner_->tableLocked().idFromPort(tok, &id);
+        if (e != Ok) {
+          if (!owner_->tableLocked().isKernelOwned(tok)) return toIOReturn(e);
+          id = tok;
+        }
       }
       IOReturn r = adopt(id, false);
       if (r != kIOReturnSuccess) return r;
@@ -540,7 +551,8 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   // Descriptor-backed (>4K) struct I/O is not used by these selectors.
   if (a->structureInputDescriptor || a->structureOutputDescriptor) {
     ++native_iosurface_rejects;
-    if (rejLogDue()) IOLog("Y35A-IOSURF: reject sel=0x%x reason=descriptor\n", selector);
+    if (rejLogDue())
+      IOLog("Y35A-IOSURF: reject sel=0x%x reason=descriptor pid=%d\n", selector, proc_selfpid());
     return kIOReturnBadArgument;
   }
   const Err shape = checkShape(selector, a->scalarInputCount, a->structureInputSize,
@@ -548,8 +560,8 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   if (shape != Ok) {
     ++native_iosurface_rejects;
     if (rejLogDue())
-      IOLog("Y35A-IOSURF: reject sel=0x%x reason=%s e=%u\n", selector,
-            shape == ErrSelector ? "selector" : "shape", shape);
+      IOLog("Y35A-IOSURF: reject sel=0x%x reason=%s e=%u pid=%d\n", selector,
+            shape == ErrSelector ? "selector" : "shape", shape, proc_selfpid());
     return toIOReturn(shape);
   }
   if ((a->structureInputSize && !a->structureInput) ||
@@ -569,13 +581,16 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   const uint32_t n = track ? gIosLog++ : 0xffffffffu;
   const bool rejDue = r != kIOReturnSuccess && rejLogDue();
   IOLockUnlock(owner_->gate());
+  // Log after unlock: simple current-task pid read (matches NativeDisplay).
+  const int pid = proc_selfpid();
   a->structureOutputSize = r == kIOReturnSuccess ? outLen : 0;
   if (r != kIOReturnSuccess) ++native_iosurface_rejects;
   if (n < 16)
-    IOLog("Y35A-IOSURF: sel=0x%x in0=%u rc=0x%x out=%u\n", selector, in0, uint32_t(r), outLen);
+    IOLog("Y35A-IOSURF: sel=0x%x in0=%u rc=0x%x out=%u pid=%d\n", selector, in0, uint32_t(r), outLen,
+          pid);
   else if (rejDue)
-    IOLog("Y35A-IOSURF: reject sel=0x%x in0=%u rc=0x%x n=%u\n", selector, in0, uint32_t(r),
-          native_iosurface_rejects);
+    IOLog("Y35A-IOSURF: reject sel=0x%x in0=%u rc=0x%x n=%u pid=%d\n", selector, in0, uint32_t(r),
+          native_iosurface_rejects, pid);
   return r;
 }
 

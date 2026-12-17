@@ -59,7 +59,37 @@ def test_reject_log_distinguishes_selector_from_shape():
     assert 'reason=%s' in ROOT_CPP
 
 
-@pytest.mark.parametrize('std', ['c++14', 'c++17'])
+def test_sel_0x21_kernel_owned_lookup_fallback():
+    # sel 0x21: strict idFromPort first; on failure fall back to raw id only when
+    # a live kernel-owned surface has exactly that id (backboardd default layer).
+    body = ROOT_CPP.split('case kSelLookupFromMachPort', 1)[1].split('case kSelLock', 1)[0]
+    assert 'idFromPort(tok, &id)' in body
+    assert 'isKernelOwned(tok)' in body
+    assert 'return toIOReturn(e);' in body  # non-kernel-owned failures stay strict
+    assert 'id = tok;' in body  # kernel-owned raw-id acceptance
+
+
+def test_is_kernel_owned_declared_strict_cpp11():
+    header = (SURF / 'IOSurfaceCore.h').read_text()
+    assert 'bool isKernelOwned(uint32_t id) const' in header
+    assert 's && s->kernelOwned' in header
+    # idFromPort stays strict: only issued tokens (port match) resolve.
+    assert 's->port != tok' in header and 'return ErrUnknown;' in header
+
+
+def test_pid_logged_on_new_user_client_and_selectors():
+    assert '#include <sys/proc.h>' in ROOT_CPP
+    assert 'proc_selfpid' in ROOT_CPP
+    assert 'Y35A-IOSURF: newUserClient type=%u pid=%d rc=0' in ROOT_CPP
+    assert 'Y35A-IOSURF: sel=0x%x in0=%u rc=0x%x out=%u pid=%d' in ROOT_CPP
+    assert 'Y35A-IOSURF: reject sel=0x%x' in ROOT_CPP
+    # pid reads happen after the gate unlock, matching NativeDisplay's pattern.
+    assert ROOT_CPP.count('proc_selfpid()') >= 4
+    pid_read = ROOT_CPP.index('const int pid = proc_selfpid();')
+    assert ROOT_CPP.index('IOLockUnlock(owner_->gate());') < pid_read
+
+
+@pytest.mark.parametrize('std', ['c++11', 'c++14', 'c++17'])
 def test_iosurface_host_runs(std, tmp_path):
     cxx = shutil.which('clang++')
     if not cxx:

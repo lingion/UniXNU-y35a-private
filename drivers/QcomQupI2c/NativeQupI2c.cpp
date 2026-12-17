@@ -93,6 +93,14 @@ struct SpmiCore {
     return *reinterpret_cast<volatile uint32_t *>(base + off);
   }
 };
+// SPMI arbiter cnfg window (0x0200a000, 0x1000): APID ownership table.
+// READ-ONLY by construction: there is no write32, so no store can compile.
+struct SpmiCnfg {
+  uintptr_t base = 0;
+  uint32_t read32(uint32_t off) const {
+    return *reinterpret_cast<volatile uint32_t *>(base + off);
+  }
+};
 struct SpmiObs {
   uintptr_t base = 0;  // mapped window start == OBSRVR_BASE + winOff
   uint32_t winOff = 0;
@@ -127,6 +135,28 @@ void spmiProbe() {
   cm->release();  // core is never needed again; zero writes were issued to it
   IOLog("Y35A-QUP: spmi version 0x%08x v2=%d apid L6(0x145)=%d L16(0x14f)=%d err=%u\n",
         m.version, m.versionOk ? 1 : 0, m.apidL6, m.apidL16, m.err);
+  // Level >= 1: APID ownership words from the cnfg window (read-only map,
+  // released immediately after the two words). Never writes, never WDATA.
+  spmi::OwnerResult ow;
+  if (level >= spmi::kLevelMap) {
+    IODeviceMemory *cnfgMem =
+        IODeviceMemory::withRange(spmi::kCnfgBase, spmi::kCnfgSize);
+    IOMemoryMap *cnfg = cnfgMem ? cnfgMem->map(kIOMapInhibitCache) : nullptr;
+    if (cnfgMem) cnfgMem->release();
+    if (!cnfg || cnfg->getLength() < spmi::kCnfgSize) {
+      if (cnfg) cnfg->release();
+      IOLog("Y35A-QUP: spmi cnfg map failed\n");
+      ow.err = spmi::BadArg;
+    } else {
+      SpmiCnfg cnfgPort;
+      cnfgPort.base = static_cast<uintptr_t>(cnfg->getVirtualAddress());
+      ow = spmi::probeOwner(cnfgPort, m);
+      cnfg->release();  // owner words are the only access; the window is freed
+    }
+  }
+  IOLog("Y35A-QUP: spmi owner L6(apid=%d)=0x%08x ee=%u L16(apid=%d)=0x%08x ee=%u err=%u\n",
+        m.apidL6, ow.l6_owner_raw, ow.l6_owner, m.apidL16, ow.l16_owner_raw,
+        ow.l16_owner, ow.err);
   if (level < spmi::kLevelObsrvr || m.err != spmi::OK) return;
 
   const int apids[2] = {m.apidL6, m.apidL16};
@@ -147,8 +177,10 @@ void spmiProbe() {
     obs.winOff = off;
     const spmi::LdoRegs r = spmi::readLdo(obs, unsigned(apids[i]));
     om->release();
-    IOLog("Y35A-QUP: spmi %s apid %d status1=0x%02x vrange=0x%02x vset=0x%02x en=0x%02x err=%u\n",
-          names[i], apids[i], r.status1, r.vrange, r.vset, r.enable, r.err);
+    IOLog("Y35A-QUP: spmi %s apid %d type=0x%02x sub=0x%02x status1=0x%02x "
+          "vrange=0x%02x vset=0x%02x en=0x%02x err=%u\n",
+          names[i], apids[i], r.type, r.subtype, r.status1, r.vrange, r.vset,
+          r.enable, r.err);
   }
 }
 }  // namespace

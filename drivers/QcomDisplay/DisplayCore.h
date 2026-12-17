@@ -215,6 +215,48 @@ inline bool srcSane(const Src &s) {
          uint64_t(s.stride) * s.h <= s.bytes;
 }
 
+// W35B-2: bounded BlitStat telemetry. A fixed 32x32 grid (1024 samples) is
+// read from the cached source surface kva (never the write-combined
+// framebuffer), so a logged frame costs 1024 uncached reads and an
+// unlogged steady-state frame costs nothing.
+struct BlitStat {
+  uint32_t nz;    // samples with a non-zero 0xRRGGBB value
+  uint32_t sum;   // sum of the 24-bit sample values (wraps mod 2^32)
+  uint32_t px0;   // pixel at (0, 0), 0xRRGGBB
+  uint32_t pxQ1;  // pixel at (w/4, h/4), 0xRRGGBB
+  uint32_t pxMid; // pixel at (w/2, h/2), 0xRRGGBB
+};
+
+// Fail-closed: an insane Src yields a zeroed stat. Every sample stays inside
+// [0, h) x [0, w) because srcSane already proved stride >= w*4 and
+// stride*h <= bytes.
+inline BlitStat sampleBlitStat(const Src &s) {
+  const BlitStat zero = {0, 0, 0, 0, 0};
+  if (!srcSane(s)) return zero;
+  BlitStat st = zero;
+  for (uint32_t gy = 0; gy < 32; ++gy) {
+    const uint32_t y = (gy * s.h) / 32;
+    const uint8_t *row = s.px + uint64_t(y) * s.stride;
+    for (uint32_t gx = 0; gx < 32; ++gx) {
+      const uint32_t x = (gx * s.w) / 32;
+      const uint8_t *p = row + uint64_t(x) * 4;
+      const uint32_t rgb =
+          (uint32_t(p[2]) << 16) | (uint32_t(p[1]) << 8) | uint32_t(p[0]);
+      if (rgb != 0) ++st.nz;
+      st.sum += rgb;
+    }
+  }
+  const uint8_t *p0 = s.px;
+  st.px0 = (uint32_t(p0[2]) << 16) | (uint32_t(p0[1]) << 8) | uint32_t(p0[0]);
+  const uint8_t *pq =
+      s.px + uint64_t(s.h / 4) * s.stride + uint64_t(s.w / 4) * 4;
+  st.pxQ1 = (uint32_t(pq[2]) << 16) | (uint32_t(pq[1]) << 8) | uint32_t(pq[0]);
+  const uint8_t *pm =
+      s.px + uint64_t(s.h / 2) * s.stride + uint64_t(s.w / 2) * 4;
+  st.pxMid = (uint32_t(pm[2]) << 16) | (uint32_t(pm[1]) << 8) | uint32_t(pm[0]);
+  return st;
+}
+
 inline void storePx(const Fb &f, uint8_t *dp, const uint8_t *sp) {
   const uint8_t b = sp[0], g = sp[1], r = sp[2];
   if (f.order == Order::RGB) {
@@ -419,6 +461,12 @@ struct Session {
   uint32_t lastWhy = 0;
   uint32_t lastMaskExtra = 0;
   uint32_t lastSkippedInvalid = 0;
+  // W35B-2 BlitStat telemetry of the last logged swap (lastBlitValid false
+  // until a matching swap number composes a layer). Sampled from the source
+  // surface, so an unlogged steady-state frame pays zero overhead.
+  BlitStat lastBlitStat = {0, 0, 0, 0, 0};
+  uint32_t lastBlitSid = 0;
+  bool lastBlitValid = false;
   // SetColorRemapMode / GetColorRemapMode round-trip value.
   uint32_t colorRemapMode = 0;
   // SPLCSetBrightness / SPLCGetBrightness round-trip value (16G102 scalar).
@@ -462,6 +510,7 @@ struct Session {
   // byte written (all-or-nothing). Unresolvable layers are dropped.
   uint32_t swapEndFrame(const void *st, uint32_t structBytes, Fb *fb) {
     if (!active) { ++rejected; return ErrState; }
+    lastBlitValid = false;
     SwapFrame fr;
     uint32_t rc = parseSwapEnd(st, structBytes, fr);
     lastWhy = fr.why;
@@ -497,6 +546,21 @@ struct Session {
                           fr.layer[i].transform);
       if (!fr.mask && layer.set)  // Phase-2 host path: no wire layers
         rc = blitBGRA(layer.src, layer.rect, *fb, layer.dx, layer.dy);
+    }
+    // W35B-2: BlitStat telemetry, sampled from the last composed layer's
+    // source surface. Sparse gate (first 8, then 9/14/19 and every 30th)
+    // keeps steady-state frames at zero cost; `swaps` is still the count
+    // BEFORE this frame completes.
+    if (swaps < 8 || swaps == 9 || swaps == 14 || swaps == 19 ||
+        ((swaps + 1) % 30) == 0) {
+      for (uint32_t i = kMaxLayers; i-- > 0;) {
+        if (use[i]) {
+          lastBlitStat = sampleBlitStat(srcs[i]);
+          lastBlitSid = fr.layer[i].surface;
+          lastBlitValid = true;
+          break;
+        }
+      }
     }
     return complete(rc);
   }

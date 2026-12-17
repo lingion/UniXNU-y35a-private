@@ -538,6 +538,7 @@ constexpr uint32_t VERSION_V3_MIN = 0x30000000;           // l.27 (v2 band is [V
 constexpr uint32_t APID_MAP_BASE = 0x800, APID_MAP_STRIDE = 4;  // l.1715 apid_map_offset_v2
 constexpr unsigned PPID_SHIFT = 8, PPID_MASK = 0xfff;     // l.1130 / l.113
 constexpr unsigned MAX_PERIPHS = 512;                     // l.106 PMIC_ARB_MAX_PERIPHS
+constexpr unsigned kMaxPeriphs = MAX_PERIPHS;             // APID cap for the cnfg owner table (W35B-1)
 constexpr uint32_t OBS_EE_STRIDE = 0x1000, OBS_APID_STRIDE = 0x8000;  // l.1302
 constexpr uint32_t OBS_CMD = 0x00, OBS_STATUS = 0x08, OBS_RDATA0 = 0x18;  // l.38-44
 constexpr uint32_t ST_DONE = 1U << 0, ST_FAILURE = 1U << 1, ST_DENIED = 1U << 2,
@@ -551,11 +552,19 @@ constexpr unsigned PERIPH_L6 = 0x45, PERIPH_L16 = 0x4f;
 // +0x08 STATUS1 is [U] (not defined in the Linux regulator driver).
 constexpr unsigned LDO_STATUS1 = 0x08, LDO_VOLT_RANGE = 0x40, LDO_VOLT_SET = 0x41,
                    LDO_ENABLE = 0x46;
+// PM8916 LDO identity bytes read back through EXT_READL (OBSRVR): type at
+// +0x04, subtype at +0x05 (PLDO vs NLDO code), W35B-1.
+constexpr uint32_t kRegType = 0x04u, kRegSubtype = 0x05u;
+// PMIC arbiter cnfg window (DT spmi@200f000 reg-names cnfg 0x200a000/0x1000) and
+// the v2 APID ownership table: apid_owner = cnfg + 0x700 + 4*apid, owner EE =
+// word & 0x7 (spmi-pmic-arb.c l.1735-1737 / l.63), W35B-1.
+constexpr uint32_t kCnfgBase = 0x0200a000u, kCnfgSize = 0x1000u;
+constexpr uint32_t kOwnerBase = 0x700u;
 constexpr unsigned kLevelNone = 0, kLevelMap = 1, kLevelObsrvr = 2;
 
 enum Err : unsigned {
   OK = 0, E_VERSION = 1, E_NOT_FOUND = 2, E_BOUNDS = 3, E_TIMEOUT = 4,
-  E_DENIED = 5, E_FAILURE = 6, E_DROPPED = 7,
+  E_DENIED = 5, E_FAILURE = 6, E_DROPPED = 7, BadArg = 8,
 };
 
 // Returns true when the version word is an arbiter v2 (the band MSM8916 reports).
@@ -600,6 +609,49 @@ template <class C> MapResult probeMap(C &core) {
   return m;
 }
 
+// Byte offset of an APID's ownership word inside the cnfg window:
+// cnfg + 0x700 + 4*apid (spmi-pmic-arb.c l.1735-1737). Bounds-checked against
+// the 4 KB cnfg window; an APID beyond it (or past kMaxPeriphs) is refused.
+constexpr uint32_t ownerOffset(unsigned apid) { return kOwnerBase + 4u * apid; }
+constexpr bool ownerInWindow(unsigned apid) {
+  return apid < kMaxPeriphs && ownerOffset(apid) + 4u <= kCnfgSize;
+}
+
+// Read one APID's ownership word (raw 32-bit + EE) from the cnfg window.
+// Bounds-guarded: apid >= kMaxPeriphs or a word straddling the 4 KB cnfg window
+// returns BadArg with the outputs untouched. `C` exposes read32() at
+// cnfg-window-relative offsets; the window is READ-ONLY (no write accessor).
+template <class C> unsigned readApidOwner(C &cnfg, unsigned apid, uint32_t *rawOut,
+                                          unsigned *ownerOut) {
+  if (!ownerInWindow(apid)) return BadArg;
+  *rawOut = cnfg.read32(ownerOffset(apid));
+  *ownerOut = *rawOut & 0x7u;  // EE = bits[2:0] (spmi-pmic-arb.c l.63)
+  return OK;
+}
+
+struct OwnerResult {
+  uint32_t l6_owner_raw = 0, l16_owner_raw = 0;
+  unsigned l6_owner = 0, l16_owner = 0;  // EE = raw & 0x7
+  unsigned err = OK;
+};
+// Level >= 1: read the ownership words of the two PM8916 LDO APIDs found by
+// probeMap. A missing APID (-1) is skipped with E_NOT_FOUND; an out-of-window
+// APID is skipped with BadArg. Both raw words and EE values are recorded.
+template <class C> OwnerResult probeOwner(C &cnfg, const MapResult &m) {
+  OwnerResult o;
+  const int ap[2] = {m.apidL6, m.apidL16};
+  uint32_t *raw[2] = {&o.l6_owner_raw, &o.l16_owner_raw};
+  unsigned *ee[2] = {&o.l6_owner, &o.l16_owner};
+  for (unsigned i = 0; i < 2; ++i) {
+    const int a = ap[i];
+    if (a < 0) { o.err = E_NOT_FOUND; continue; }  // APID absent from the map
+    const unsigned e = readApidOwner(cnfg, unsigned(a), raw[i], ee[i]);
+    if (e != OK) o.err = e;
+  }
+  return o;
+}
+// read32(off) and writeCmd(off,val) (a CMD-only store; there is no WDATA path) and
+// pollDelay(). Offsets are relative to the mapped OBSRVR page window.
 // One bounded single-byte PMIC read through the OBSRVR channel. `O` exposes
 // read32(off) and writeCmd(off,val) (a CMD-only store; there is no WDATA path) and
 // pollDelay(). Offsets are relative to the mapped OBSRVR page window.
@@ -621,14 +673,21 @@ template <class O> unsigned readByte(O &obs, unsigned apid, unsigned reg, uint8_
   return E_TIMEOUT;
 }
 
-struct LdoRegs { uint8_t status1 = 0, vrange = 0, vset = 0, enable = 0; unsigned err = OK; };
+struct LdoRegs {
+  uint8_t status1 = 0, vrange = 0, vset = 0, enable = 0;
+  uint8_t type = 0, subtype = 0;  // +0x04/+0x05 identity bytes (W35B-1)
+  unsigned err = OK;
+};
 template <class O> LdoRegs readLdo(O &obs, unsigned apid) {
   LdoRegs r;
-  const unsigned regs[4] = {LDO_STATUS1, LDO_VOLT_RANGE, LDO_VOLT_SET, LDO_ENABLE};
-  uint8_t *dst[4] = {&r.status1, &r.vrange, &r.vset, &r.enable};
-  for (unsigned i = 0; i < 4; ++i) {
+  // Level >= 2 read set: identity bytes first (PLDO vs NLDO subtype), then the
+  // voltage/enable quartet. All via the same bounded EXT_READL path.
+  const unsigned regs[6] = {uint32_t(kRegType), uint32_t(kRegSubtype), LDO_STATUS1,
+                            LDO_VOLT_RANGE, LDO_VOLT_SET, LDO_ENABLE};
+  uint8_t *dst[6] = {&r.type, &r.subtype, &r.status1, &r.vrange, &r.vset, &r.enable};
+  for (unsigned i = 0; i < 6; ++i) {
     const unsigned e = readByte(obs, apid, regs[i], *dst[i]);
-    if (e != OK) { r.err = e; return r; }          // stop at the first failure
+    if (e != OK) { r.err = e; return r; }  // stop at the first failure
   }
   return r;
 }

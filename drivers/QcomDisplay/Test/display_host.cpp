@@ -12,6 +12,12 @@
 
 using namespace displaycore;
 
+// W35B-2: BlitStat has no operator== (header stays a plain C++11 POD).
+static bool blitStatEqual(const BlitStat &a, const BlitStat &b) {
+  return a.nz == b.nz && a.sum == b.sum && a.px0 == b.px0 && a.pxQ1 == b.pxQ1 &&
+         a.pxMid == b.pxMid;
+}
+
 static uint32_t call(Session &s, Fb *fb, uint32_t sel, const uint64_t *in,
                      uint32_t nIn, uint64_t *out, uint32_t cap, uint32_t *got,
                      const void *st = nullptr, uint32_t stBytes = 0) {
@@ -605,6 +611,127 @@ int main() {
     (void)clean;
   }
   puts("18. W34B-2 lenient SwapEnd + consume-on-reject + self-healing: ok");
+
+  // ---- W35B-2: BlitStat sampling + sparse swapEndFrame telemetry gate ----
+  // 19. opaque black BGRA surface: every 24-bit sample is 0
+  {
+    std::vector<uint8_t> black(SS * H, 0);
+    for (uint32_t i = 0; i + 3 < black.size(); i += 4) black[i + 3] = 0xff;
+    Src bs = {black.data(), black.size(), W, H, SS};
+    const BlitStat st = sampleBlitStat(bs);
+    assert(st.nz == 0 && st.sum == 0);
+    assert(st.px0 == 0 && st.pxQ1 == 0 && st.pxMid == 0);
+    puts("19. sampleBlitStat opaque black -> nz=0 sum=0: ok");
+  }
+  // 20. colored pattern: nz == 1024, px0/pxQ1/pxMid carry 0xRRGGBB order
+  {
+    std::vector<uint8_t> col = pattern(0x3c);
+    Src cs = {col.data(), col.size(), W, H, SS};
+    const BlitStat st = sampleBlitStat(cs);
+    assert(st.nz == 1024);  // every sample is non-black (r = 0x3c)
+    // memory order is B,G,R,A: rgb = (r<<16)|(g<<8)|b
+    assert(st.px0 == (uint32_t(0x3c) << 16 | uint32_t(0x20) << 8 | 0x10));
+    assert(st.pxQ1 == (uint32_t(0x3c) << 16 | uint32_t(0x20) << 8 | 0x11));
+    assert(st.pxMid == (uint32_t(0x3c) << 16 | uint32_t(0x21) << 8 | 0x12));
+    // independent oracle: recompute the sum straight from the buffer
+    uint32_t want = 0;
+    for (uint32_t gy = 0; gy < 32; ++gy) {
+      const uint32_t y = (gy * H) / 32;
+      for (uint32_t gx = 0; gx < 32; ++gx) {
+        const uint32_t x = (gx * W) / 32;
+        const uint8_t *p = &col[y * SS + x * 4];
+        want += (uint32_t(p[2]) << 16) | (uint32_t(p[1]) << 8) | uint32_t(p[0]);
+      }
+    }
+    assert(st.sum == want);
+    puts("20. sampleBlitStat colored pattern -> nz=1024, RRGGBB px0/pxQ1/pxMid: ok");
+  }
+  // 21. null / insane Src: zeroed stat, no read
+  {
+    std::vector<uint8_t> col2 = pattern(0x3c);
+    Src nul = {nullptr, 0, 0, 0, 0};
+    Src thin = {col2.data(), col2.size(), W, H, W * 4 - 1};  // stride too small
+    Src trunc = {col2.data(), col2.size() - 1, W, H, SS};   // bytes too small
+    Src empty = {col2.data(), col2.size(), 0, 0, SS};        // w == 0
+    for (const Src &bad : {nul, thin, trunc, empty}) {
+      const BlitStat st = sampleBlitStat(bad);
+      assert(st.nz == 0 && st.sum == 0 && st.px0 == 0 && st.pxQ1 == 0 &&
+             st.pxMid == 0);
+    }
+    puts("21. sampleBlitStat null/insane Src -> zeroed {0,0,0,0,0}: ok");
+  }
+  // 22. swapEndFrame populates lastBlitValid/lastBlitSid/lastBlitStat only on
+  //     gate swaps (swaps before completion: <8, 9, 14, 19, every 30th)
+  {
+    Session q;
+    q.resolver.fn = resolver; q.resolver.ctx = &gSurf;
+    const bool expectValid[] = {true, true, true, true, true, true, true, true,
+                               false, true, false, false, false, false,
+                               true, false, false, false, false, true};
+    for (uint32_t k = 0; k < 20; ++k) {
+      const uint64_t i = begin(q, fb);
+      std::vector<uint8_t> t = frame(uint32_t(i));
+      addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+      assert(end(q, fb, t) == Ok);
+      if (expectValid[k]) {
+        assert(q.lastBlitValid);
+        assert(q.lastBlitSid == 7);
+        assert(blitStatEqual(q.lastBlitStat, sampleBlitStat(gSurf[0].s)));
+      } else {
+        assert(!q.lastBlitValid);
+      }
+    }
+    // swaps 20..28 are unlogged (steady state): gate sees swaps == 20..28
+    for (uint32_t k = 20; k < 29; ++k) {
+      const uint64_t i = begin(q, fb);
+      std::vector<uint8_t> t = frame(uint32_t(i));
+      addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+      assert(end(q, fb, t) == Ok);
+      assert(!q.lastBlitValid);
+    }
+    // swap 29 (swaps==29 before completion): (29+1)%30 == 0 -> logged
+    {
+      const uint64_t i = begin(q, fb);
+      std::vector<uint8_t> t = frame(uint32_t(i));
+      addLayer(t, 0, 8, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+      assert(end(q, fb, t) == Ok);
+      assert(q.lastBlitValid && q.lastBlitSid == 8);
+      assert(blitStatEqual(q.lastBlitStat, sampleBlitStat(gSurf[1].s)));
+    }
+    // swap 30 (swaps==30 before completion): (30+1)%30 != 0 -> unlogged
+    {
+      const uint64_t i = begin(q, fb);
+      std::vector<uint8_t> t = frame(uint32_t(i));
+      addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+      assert(end(q, fb, t) == Ok);
+      assert(!q.lastBlitValid);
+    }
+    // a frame whose layers are all dropped never marks the stat valid,
+    // even when the gate would otherwise log it (swaps reset to a gate slot)
+    {
+      q.swaps = 0;
+      const uint64_t i = begin(q, fb);
+      std::vector<uint8_t> t = frame(uint32_t(i));
+      addLayer(t, 0, 99, Rect{0, 0, W, H}, Rect{0, 0, W, H});  // unknown id
+      assert(end(q, fb, t) == Ok);
+      assert(!q.lastBlitValid);
+    }
+    // a failed SwapEnd resets the flag at frame start: prime it with one
+    // logged success (swaps reset to a gate slot), then fail the next frame
+    {
+      q.swaps = 0;
+      const uint64_t i1 = begin(q, fb);
+      std::vector<uint8_t> t1 = frame(uint32_t(i1));
+      addLayer(t1, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+      assert(end(q, fb, t1) == Ok && q.lastBlitValid);
+      const uint64_t i2 = begin(q, fb);
+      std::vector<uint8_t> t2 = frame(uint32_t(i2));
+      addLayer(t2, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H}, 8);  // xf > 7
+      assert(end(q, fb, t2) == ErrArg);
+      assert(!q.lastBlitValid);
+    }
+    puts("22. swapEndFrame BlitStat gate (<8, 9, 14, 19, 30th) + reset: ok");
+  }
 
   puts("display_host: all passed");
   return 0;

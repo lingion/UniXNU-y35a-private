@@ -228,16 +228,29 @@ struct FakeSpmiCore {
   }
   void setPpid(unsigned apid, uint32_t ppid) { map[apid] = (ppid << spmi::PPID_SHIFT) | 1U; }
 };
+struct FakeSpmiCnfg {
+  uint32_t owner[spmi::kMaxPeriphs] = {};  // owner words at +0x700 + 4*apid
+  unsigned reads = 0;
+  uint32_t read32(uint32_t off) {
+    ++reads;
+    assert(off < spmi::kCnfgSize && (off & 3U) == 0);  // never past the mapped page
+    assert(off >= spmi::kOwnerBase);                   // owner table region only
+    const unsigned a = (off - spmi::kOwnerBase) / 4;
+    assert(a < spmi::kMaxPeriphs);
+    return owner[a];
+  }
+  void setOwner(unsigned apid, uint32_t raw) { owner[apid] = raw; }
+};
 struct FakeSpmiObs {
   struct Chan { uint8_t reg[256] = {}; uint32_t status = 0; uint32_t rdata = 0; };
   Chan ch[512];
   unsigned doneAfter = 0;      // polls before DONE rises; UINT_MAX = never
   uint32_t doneBits = spmi::ST_DONE;
   unsigned cmdWrites = 0, reads = 0, polls = 0, delays = 0;
-  std::vector<uint32_t> cmdOffsets, readOffsets;
+  std::vector<uint32_t> cmdOffsets, readOffsets, cmdValues;
   unsigned pending = 0, curApid = 0;
   void writeCmd(uint32_t off, uint32_t v) {
-    ++cmdWrites; cmdOffsets.push_back(off);
+    ++cmdWrites; cmdOffsets.push_back(off); cmdValues.push_back(v);
     assert((off % spmi::OBS_APID_STRIDE) == spmi::OBS_CMD);  // CMD word only, EE=0
     curApid = off / spmi::OBS_APID_STRIDE;
     assert((v >> 27) == spmi::OP_EXT_READL && (v & 7U) == 0);  // single-byte EXT_READL
@@ -698,9 +711,10 @@ int main() {
     o.ch[7].reg[0x46] = 0x80;
     o.doneAfter = 3;  // DONE rises on the 4th poll
     const spmi::LdoRegs r = spmi::readLdo(o, 7);
-    assert(r.err == spmi::OK && r.status1 == 0x80 && r.vrange == 0x01 && r.vset == 0x07 &&
+    assert(r.err == spmi::OK && r.type == 0x00 && r.subtype == 0x00 &&
+           r.status1 == 0x80 && r.vrange == 0x01 && r.vset == 0x07 &&
            r.enable == 0x80);
-    assert(o.cmdWrites == 4);  // one CMD store per register, nothing else is written
+    assert(o.cmdWrites == 6);  // one CMD store per register, nothing else is written
     for (uint32_t off : o.cmdOffsets) assert(off == spmi::obsOffset(7, 0) + spmi::OBS_CMD);
     // exact stride: APID*0x8000 + EE*0x1000
     assert(spmi::obsOffset(7, 0) == 0x38000 && spmi::obsOffset(0, 1) == 0x1000);
@@ -710,7 +724,7 @@ int main() {
       const uint32_t w = off - spmi::obsOffset(7, 0);
       assert(w == spmi::OBS_STATUS || w == spmi::OBS_RDATA0);  // WDATA0 (0x10) never read/written
     }
-    assert(o.delays == 12);  // 3 not-done polls x 4 registers
+    assert(o.delays == 18);  // 3 not-done polls x 6 registers (type/subtype first)
     puts("25. spmi level 2: CMD-only stores, EXT_READL word, apid*0x8000 stride, no WDATA: ok");
   }
 
@@ -731,6 +745,95 @@ int main() {
     FakeSpmiObs ok; ok.doneAfter = 0; ok.ch[9].reg[0x41] = 0x5a;
     assert(spmi::readByte(ok, 9, 0x41, b) == spmi::OK && b == 0x5a);
     puts("26. spmi level 2: timeout bounded at 1000 polls, DENIED/FAILURE/DROPPED reported: ok");
+  }
+
+  // ---- 27. W35B-1: level 0 — zero cnfg reads (owner helpers never called) ----
+  {
+    FakeSpmiCnfg c; FakeSpmiObs o;
+    const unsigned level = 0;
+    spmi::OwnerResult ow;
+    if (level >= spmi::kLevelMap) ow = spmi::probeOwner(c, spmi::MapResult());
+    if (level >= spmi::kLevelObsrvr) (void)spmi::readLdo(o, 0);
+    assert(c.reads == 0 && o.reads == 0 && o.cmdWrites == 0);
+    assert(ow.err == spmi::OK && ow.l6_owner_raw == 0 && ow.l16_owner == 0);
+    puts("27. W35B-1 spmi level 0: zero cnfg reads, zero OBSRVR access: ok");
+  }
+
+  // ---- 28. W35B-1: level 1 — owner words at +0x700+4*apid, EE = raw & 0x7 ----
+  {
+    // L6 apid 56 (0x38), L16 apid 86 (0x56): offsets 0x7e0 / 0x858 per
+    // spmi-pmic-arb.c l.1735-1737 with cnfg = 0x0200a000.
+    static_assert(spmi::ownerOffset(56) == 0x7e0 && spmi::ownerOffset(86) == 0x858,
+                  "owner offsets");
+    FakeSpmiCnfg c;
+    c.setOwner(56, 0x00000002u);  // EE 2 (RPM-style owner)
+    c.setOwner(86, 0x00000005u);  // EE 5
+    c.setOwner(57, 0x0000000fu);  // junk EE bits above bit2 must be masked off
+    FakeSpmiCore core;
+    core.setPpid(56, spmi::ppid(1, 0x45));
+    core.setPpid(86, spmi::ppid(1, 0x4f));
+    const spmi::MapResult m = spmi::probeMap(core);
+    assert(m.err == spmi::OK && m.apidL6 == 56 && m.apidL16 == 86);
+    const spmi::OwnerResult ow = spmi::probeOwner(c, m);
+    assert(ow.err == spmi::OK);
+    assert(ow.l6_owner_raw == 0x00000002u && ow.l6_owner == 2u);
+    assert(ow.l16_owner_raw == 0x00000005u && ow.l16_owner == 5u);
+    assert(c.reads == 2);  // exactly one word per found APID
+    // masking: EE is bits[2:0] only
+    uint32_t raw = 0, ee = 0;
+    assert(spmi::readApidOwner(c, 57, &raw, &ee) == spmi::OK);
+    assert(raw == 0xfu && ee == 0x7u);
+    puts("28. W35B-1 spmi level 1: owner at +0x700+4*apid, EE=raw&7, exact reads: ok");
+  }
+
+  // ---- 29. W35B-1: readApidOwner bounds — OOB apid refused, outputs untouched ----
+  {
+    FakeSpmiCnfg c;
+    uint32_t raw = 0xAA, ee = 0xBB;
+    // apid == kMaxPeriphs and beyond: outside the table
+    assert(spmi::readApidOwner(c, spmi::kMaxPeriphs, &raw, &ee) == spmi::BadArg);
+    assert(spmi::readApidOwner(c, 100000, &raw, &ee) == spmi::BadArg);
+    // last legal apid: 0x700 + 4*(kMaxPeriphs-1) + 4 <= 0x1000
+    assert(spmi::ownerInWindow(spmi::kMaxPeriphs - 1));
+    assert(!spmi::ownerInWindow(spmi::kMaxPeriphs));
+    assert(raw == 0xAA && ee == 0xBB);  // outputs untouched on refusal
+    // probeOwner with a missing APID (-1) skips it as E_NOT_FOUND
+    FakeSpmiCore core; core.setPpid(56, spmi::ppid(1, 0x45));  // L16 absent
+    const spmi::MapResult m = spmi::probeMap(core);
+    assert(m.apidL16 == -1);
+    const spmi::OwnerResult ow = spmi::probeOwner(c, m);
+    assert(ow.err == spmi::E_NOT_FOUND && c.reads == 1);  // only L6 was read
+    puts("29. W35B-1 spmi owner bounds: OOB apid -> BadArg, missing APID -> E_NOT_FOUND: ok");
+  }
+
+  // ---- 30. W35B-1: level 2 — readLdo carries type/subtype (+0x04/+0x05) ----
+  {
+    FakeSpmiObs o;
+    o.ch[86].reg[0x04] = 0x08;  // type
+    o.ch[86].reg[0x05] = 0x09;  // subtype (PLDO family code)
+    o.ch[86].reg[0x08] = 0x00;  // status1
+    o.ch[86].reg[0x40] = 0x03;  // vrange
+    o.ch[86].reg[0x41] = 0x0c;  // vset
+    o.ch[86].reg[0x46] = 0x80;  // enable
+    o.doneAfter = 0;
+    const spmi::LdoRegs r = spmi::readLdo(o, 86);
+    assert(r.err == spmi::OK);
+    assert(r.type == 0x08 && r.subtype == 0x09);
+    assert(r.status1 == 0x00 && r.vrange == 0x03 && r.vset == 0x0c && r.enable == 0x80);
+    assert(o.cmdWrites == 6);  // type, subtype, status1, vrange, vset, enable
+    // identity bytes are read first, then the voltage quartet; the register
+    // address is encoded in the EXT_READL CMD word ((v >> 4) & 0xff)
+    assert(o.cmdOffsets.size() == 6 && o.cmdValues.size() == 6);
+    const unsigned want[6] = {0x04, 0x05, 0x08, 0x40, 0x41, 0x46};
+    for (unsigned i = 0; i < 6; ++i) {
+      assert((o.cmdValues[i] >> 27) == spmi::OP_EXT_READL);
+      assert(((o.cmdValues[i] >> 4) & 0xff) == want[i]);
+    }
+    // first-failure stop: a subtype read that errors halts before status1
+    FakeSpmiObs bad; bad.doneAfter = ~0U;
+    const spmi::LdoRegs rb = spmi::readLdo(bad, 86);
+    assert(rb.err == spmi::E_TIMEOUT && bad.cmdWrites == 1);
+    puts("30. W35B-1 spmi level 2: type/subtype read via EXT_READL, order + first-fail stop: ok");
   }
 
   puts("QupI2c T1 host suite: all checks passed");

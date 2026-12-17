@@ -126,6 +126,37 @@ def test_personality():
     assert 'OSDefineMetaClassAndStructors(NativeDisplay, IOMobileFramebuffer)' in CPP
 
 
+def test_w35b2_blitstat_contract():
+    # struct + sampling entry point, C++11-safe inline
+    assert 'struct BlitStat {' in CORE
+    assert ('struct BlitStat {\n  uint32_t nz;' in CORE and
+            'uint32_t px0;   // pixel at (0, 0), 0xRRGGBB' in CORE)
+    assert 'inline BlitStat sampleBlitStat(const Src &s)' in CORE
+    assert 'if (!srcSane(s)) return zero;' in CORE
+    # fixed 32x32 grid, BGRA memory order read as (b, g, r) -> 0xRRGGBB
+    assert 'for (uint32_t gy = 0; gy < 32; ++gy)' in CORE
+    assert 'const uint32_t y = (gy * s.h) / 32;' in CORE
+    assert 'const uint32_t x = (gx * s.w) / 32;' in CORE
+    assert '(uint32_t(p[2]) << 16) | (uint32_t(p[1]) << 8) | uint32_t(p[0])' in CORE
+    # Session state + sparse gate in swapEndFrame (swaps read before complete)
+    for decl in ('BlitStat lastBlitStat = {0, 0, 0, 0, 0};',
+                 'uint32_t lastBlitSid = 0;', 'bool lastBlitValid = false;'):
+        assert decl in CORE
+    assert 'lastBlitValid = false;\n    SwapFrame fr;' in CORE
+    assert ('if (swaps < 8 || swaps == 9 || swaps == 14 || swaps == 19 ||\n'
+            '        ((swaps + 1) % 30) == 0) {' in CORE)
+    assert 'lastBlitStat = sampleBlitStat(srcs[i]);' in CORE
+    assert 'lastBlitSid = fr.layer[i].surface;' in CORE
+    # kernel shell: extended SwapEnd gate + BlitStat log line
+    assert ('if (isSwapEnd && (swapN < 5 || swapN == 9 || swapN == 14 || '
+            'swapN == 19 ||\n                    swapN % 30 == 0))' in CPP)
+    assert ('Y35A-DISP: BlitStat swap=%u sid=%u nz=%u/1024 sum=%08x px0=%06x "\n'
+            '          "pxQ1=%06x pxMid=%06x\\n' in CPP)
+    assert 'const bool blitValid = session.lastBlitValid;' in CPP
+    # no MDP/MMIO: sampling reads only the resolver-provided source kva
+    assert not re.search(r'0x1a9|ml_io_map|MDP_', CORE)
+
+
 def test_no_mdp_register_access_and_tmark_slots():
     assert 'native_display_tmark_e5' in CPP and 'native_display_tmark_e6' in CPP
     assert not re.search(r'0x1a9|ml_io_map|MDP_', CPP)
