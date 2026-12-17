@@ -496,16 +496,23 @@ class VarRamdiskPackagerTest(unittest.TestCase):
         vr = m['var_ramdisk']
         pa, size = int(vr['physical'], 16), vr['size']
         self.assertEqual(size, self.VAR_SIZE)
-        self.assertEqual(pa % 0x200000, 0)
-        self.assertEqual(pa, (end - size) // 0x200000 * 0x200000)
-        self.assertTrue(base <= pa and pa + size <= end)
-        self.assertGreater(pa, top)
+        self.assertEqual(pa % 0x4000, 0)
+        self.assertEqual(top % 0x4000, 0)
+        # XNU arm_vm_init only reserves [gPhysBase, topOfKernelData): the
+        # RAMDisk must sit inside it, with >=64 MiB of free RAM above top.
+        self.assertGreaterEqual(pa, base)
+        self.assertLessEqual(pa + size, top)
+        self.assertLessEqual(top + 0x4000000, end)
+        self.assertGreater(pa, int(m['tree_physical'], 16))
         self.assertEqual(vr['sha256'], sha(self.tmp / 'var.hfs'))
         self.assertEqual((vr['bsd_device'], vr['mountpoint'], vr['filesystem']), ('/dev/md0', '/private/var', 'hfs'))
         names = [s['name'] for s in m['sidecars']]
         self.assertEqual(sorted(names), ['RAMDisk', 'TrustCache'])
         tcs = next(s for s in m['sidecars'] if s['name'] == 'TrustCache')
-        self.assertLess(int(tcs['physical'], 16) + tcs['size'], pa)
+        tc_pa = int(tcs['physical'], 16)
+        self.assertEqual(tc_pa % 0x4000, 0)
+        self.assertTrue(tc_pa >= pa + size or tc_pa + tcs['size'] <= pa)
+        self.assertLessEqual(tc_pa + tcs['size'], top)
         # ADT advertises /chosen/memory-map/RAMDisk = (addr, size)
         tree = (self.tmp / 'out' / 'board.adt').read_bytes()
         self.assertIn(b'memory-map', tree)
@@ -554,8 +561,21 @@ class VarRamdiskPackagerTest(unittest.TestCase):
                          '--trust-cache', str(self.tmp / 'tc.bin'))
         self.assertEqual(r.returncode, 0, r.stderr)
         pa = int(m['var_ramdisk']['physical'], 16)
-        self.assertGreater(pa, int(m['top_of_kernel_data'], 16))
-        self.assertLessEqual(pa + 0x6000000, int(m['memory_range']['end'], 16))
+        top = int(m['top_of_kernel_data'], 16)
+        self.assertGreaterEqual(pa, int(m['memory_range']['base'], 16))
+        self.assertLessEqual(pa + 0x6000000, top)
+        self.assertLessEqual(top + 0x4000000, int(m['memory_range']['end'], 16))
+
+    def test_insufficient_headroom_rejected(self):
+        # 0x6000000 image + tiny kernel in a 0x8000000 window leaves < 64 MiB above top.
+        with open(self.tmp / 'max.hfs', 'wb') as f:
+            f.truncate(0x6000000)
+        r, m = self.pack('--emmc-hfs-root', 'disk0s33', '--var-ramdisk', str(self.tmp / 'max.hfs'),
+                         '--trust-cache', str(self.tmp / 'tc.bin'), '--owned-memory-size', '0x8000000',
+                         out='tight')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIsNone(m)
+        self.assertIn('insufficient free RAM above topOfKernelData', r.stderr)
 
 
 if __name__ == '__main__':

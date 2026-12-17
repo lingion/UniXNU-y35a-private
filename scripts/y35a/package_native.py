@@ -16,6 +16,7 @@ DEFAULT_OWNED_SIZE=0x10000000
 align=lambda x,n:(x+n-1)//n*n
 align_down=lambda x,n:x//n*n
 VAR_RAMDISK_MAX=0x6000000  # 96 MiB /private/var HFS image ceiling
+VAR_RAMDISK_HEADROOM=0x4000000  # >=64 MiB free RAM required above topOfKernelData
 
 def select_device_dt(table):
     if len(table)<12 or table[:4]!=b'QCDT':raise ValueError('Expected stock QCDT')
@@ -433,7 +434,8 @@ def build(args):
     var_ramdisk=None
     if var_ramdisk_path is not None:
         # The /private/var HFS image rides the same second domain as --ramdisk
-        # and is copied by the shim to the top of owned memory, where XNU's
+        # and is copied by the shim to the first sidecar slot after the device
+        # tree (below topOfKernelData, ahead of the TrustCache), where XNU's
         # IOFindBSDRoot() turns /chosen/memory-map/RAMDisk into /dev/md0.
         data=var_ramdisk_path.read_bytes()
         (args.directory/'ramdisk-second.bin').write_bytes(data)
@@ -454,16 +456,20 @@ def build(args):
     # Physical layout: args page, tree page, then sidecars page-aligned.
     cursor=align(tree_pa+16384,16384)
     placements=[]
-    if rootfs and var_ramdisk is None:rootfs['physical']=cursor;placements.append(rootfs);cursor=align(cursor+rootfs['size'],16384)
+    # Both --ramdisk and --var-ramdisk are placed here, BELOW topOfKernelData.
+    # XNU-4903 arm_vm_init.c:1191-1194 only reserves [gPhysBase, topOfKernelData)
+    # for boot artifacts and hands everything above it (after the bootstrap
+    # page tables) to vm_page_bootstrap as free RAM. A RAMDisk placed above
+    # top is overwritten by the first VM allocations (m7-v9 live run: silent
+    # reset at 0.828s right after load_init_program /sbin/launchd).
+    if rootfs:rootfs['physical']=cursor;placements.append(rootfs);cursor=align(cursor+rootfs['size'],16384)
     if trustcache:trustcache['physical']=cursor;placements.append(trustcache);cursor=align(cursor+trustcache['size'],16384)
     if var_ramdisk is not None:
         window_end=physical_base+owned_size
-        var_pa=align_down(window_end-var_ramdisk['size'],0x200000)
-        if not (var_pa>=physical_base and var_pa+var_ramdisk['size']<=window_end):
-            raise ValueError('--var-ramdisk does not fit inside owned memory')
-        if not var_pa>cursor:
-            raise ValueError('--var-ramdisk would overlap kernel data, boot-args, device tree or sidecars')
-        var_ramdisk['physical']=var_pa;placements.append(var_ramdisk)
+        if cursor+VAR_RAMDISK_HEADROOM>window_end:
+            raise ValueError(f'--var-ramdisk leaves insufficient free RAM above topOfKernelData: '
+                             f'top={cursor:#x} end={window_end:#x}, need >= {VAR_RAMDISK_HEADROOM:#x} headroom '
+                             f'(raise --owned-memory-size or shrink the image)')
     tree=make_tree(random_seed=seed,physical_base=physical_base,memory_size=owned_size,
         warm_reset_prepared=args.warm_reset_prepared,
         memory_map={p['name']:(p['physical'],p['size']) for p in placements},
