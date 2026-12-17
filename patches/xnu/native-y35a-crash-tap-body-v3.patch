@@ -1,0 +1,279 @@
+diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
+index 97ebcfe..b427b6e 100644
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -235,6 +235,250 @@ y35a_crash_tap(struct proc *p, struct write_nocancel_args *uap)
+ 	}
+ }
+ 
++/*
++ * y35a_crash_tap_body: boot-arg y35a_exec_trace=1 only (default OFF). Additive
++ * to y35a_crash_tap() above. The v13 run showed ReportCrash burning the whole
++ * y35a_crash_tap budget on four 155-byte {"bug_type":"288",...} JSON line-1
++ * headers (fd=3) before any crash report body was written. v14 then showed a
++ * 288 Stackshot (524/18140/2115/... byte JSON chunks) burning all budget slots
++ * before backboardd's bug_type 109 .crash was written. v2 filter: Path 1
++ * requires nbyte >= 256, REJECTS Stackshot JSON by explicit markers, and
++ * mirrors only writes carrying real crash-report markers in the first 512
++ * bytes (no printable-ASCII fallback). Path 2 mirrors stderr (fd 2) of
++ * backboardd/SpringBoard/tccd/aggregated/ReportCrash. Tapped from
++ * write_nocancel() with (p, fd, cbuf, nbyte); write() forwards to
++ * write_nocancel(), so both entry points are covered. v3 (W32-2 evidence:
++ * CoreFoundation CFLog logToStderr uses writev(message, "\n"), NOT write, so
++ * "*** Terminating app due to uncaught exception" bypassed v2) additionally
++ * taps writev_nocancel() via y35a_stderr_writev_tap() and adds logd to the
++ * stderr comm list (stderr budget 32 -> 64). No kalloc, no locks.
++ */
++static volatile SInt32 y35a_crash_body_budget = 16;
++static volatile SInt32 y35a_stderr_budget = 64;
++
++static int
++y35a_cb_has(const char *h, int hlen, const char *n)
++{
++	int nlen = (int)strlen(n);
++	int i;
++
++	for (i = 0; i + nlen <= hlen; i++) {
++		if (h[i] == n[0] && strncmp(h + i, n, (size_t)nlen) == 0) {
++			return 1;
++		}
++	}
++	return 0;
++}
++
++/* Stackshot / kcdata JSON markers: any hit rejects the write outright. */
++static int
++y35a_cb_is_stackshot(const char *h, int hlen)
++{
++	return y35a_cb_has(h, hlen, "\"288\"") ||
++	       y35a_cb_has(h, hlen, "residentMemoryBytes") ||
++	       y35a_cb_has(h, hlen, "ServiceManager bootstrap timeout") ||
++	       y35a_cb_has(h, hlen, "threadById") ||
++	       y35a_cb_has(h, hlen, "memoryStatus") ||
++	       y35a_cb_has(h, hlen, "\"bug_type\":\"288\"") ||
++	       y35a_cb_has(h, hlen, "\"bug_type\" : \"288\"");
++}
++
++/* Real .crash (bug_type 109) report markers only. */
++static int
++y35a_cb_is_crash(const char *h, int hlen)
++{
++	return y35a_cb_has(h, hlen, "Incident Identifier") ||
++	       y35a_cb_has(h, hlen, "Exception Type:") ||
++	       y35a_cb_has(h, hlen, "Exception Codes:") ||
++	       y35a_cb_has(h, hlen, "Last Exception Backtrace") ||
++	       y35a_cb_has(h, hlen, "Application Specific Information") ||
++	       y35a_cb_has(h, hlen, "Termination Reason:") ||
++	       y35a_cb_has(h, hlen, "Triggered by Thread:") ||
++	       y35a_cb_has(h, hlen, "Thread 0 Crashed") ||
++	       y35a_cb_has(h, hlen, "Crashed Thread:") ||
++	       y35a_cb_has(h, hlen, "Terminating app due to uncaught exception") ||
++	       y35a_cb_has(h, hlen, "First throw call stack");
++}
++
++static __attribute__((noinline)) int
++y35a_cb_match(user_addr_t cbuf, user_size_t nbyte)
++{
++	char hdr[256];
++	int n1, n2 = 0, hit;
++
++	n1 = (int)(nbyte < 256 ? nbyte : 256);
++	if (copyin(cbuf, hdr, (user_size_t)n1) != 0) {
++		return 0;
++	}
++	if (y35a_cb_is_stackshot(hdr, n1)) {
++		return 0;
++	}
++	hit = y35a_cb_is_crash(hdr, n1);
++	/* Second 256-byte chunk of the 512-byte peek. */
++	if (nbyte > 256) {
++		n2 = (int)((nbyte < 512 ? nbyte : 512) - 256);
++		if (copyin(cbuf + 256, hdr, (user_size_t)n2) != 0) {
++			return 0;
++		}
++		if (y35a_cb_is_stackshot(hdr, n2)) {
++			return 0;
++		}
++		hit = hit || y35a_cb_is_crash(hdr, n2);
++	}
++	return hit;
++}
++
++static __attribute__((noinline)) void
++y35a_cb_dump(struct proc *p, int fd, user_addr_t cbuf, user_size_t nbyte)
++{
++	char buf[132];
++	user_size_t total, off;
++	int i;
++
++	total = nbyte < 3072 ? nbyte : 3072;
++	printf("y35a_crash_body: pid=%d fd=%d nbyte=%llu\n", p->p_pid, fd,
++	    (unsigned long long)nbyte);
++	for (off = 0; off < total; off += 128) {
++		int chunk = (int)((total - off) < 128 ? (total - off) : 128);
++		if (copyin(cbuf + off, buf, (user_size_t)chunk) != 0) {
++			break;
++		}
++		for (i = 0; i < chunk; i++) {
++			unsigned char c = (unsigned char)buf[i];
++			if ((c < 0x20 && c != '\n') || c >= 0x7f) {
++				buf[i] = '.';
++			}
++		}
++		buf[chunk] = '\0';
++		printf("y35a_cb+%03x: %s\n", (unsigned int)off, buf);
++	}
++}
++
++static __attribute__((noinline)) void
++y35a_stderr_dump(struct proc *p, user_addr_t cbuf, user_size_t nbyte)
++{
++	char buf[260];
++	int n, i;
++
++	n = (int)(nbyte < 256 ? nbyte : 256);
++	if (copyin(cbuf, buf, (user_size_t)n) != 0) {
++		return;
++	}
++	for (i = 0; i < n; i++) {
++		unsigned char c = (unsigned char)buf[i];
++		if ((c < 0x20 && c != '\n') || c >= 0x7f) {
++			buf[i] = '.';
++		}
++	}
++	buf[n] = '\0';
++	printf("y35a_stderr: pid=%d %s: %s\n", p->p_pid, p->p_comm, buf);
++}
++
++static int
++y35a_stderr_comm(const struct proc *p)
++{
++	return strncmp(p->p_comm, "backboardd", 10) == 0 ||
++	       strncmp(p->p_comm, "SpringBoard", 11) == 0 ||
++	       strncmp(p->p_comm, "tccd", 4) == 0 ||
++	       strncmp(p->p_comm, "aggregated", 10) == 0 ||
++	       strncmp(p->p_comm, "ReportCrash", 11) == 0 ||
++	       strncmp(p->p_comm, "logd", 4) == 0;
++}
++
++static __attribute__((noinline)) void
++y35a_crash_tap_body(struct proc *p, int fd, user_addr_t cbuf, user_size_t nbyte)
++{
++	if (nbyte == 0) {
++		return;
++	}
++	if (fd >= 3 && nbyte >= 256 &&
++	    strncmp(p->p_comm, "ReportCrash", 11) == 0) {
++		/* Peek BEFORE burning budget so metadata/syslog writes never do. */
++		if (y35a_cb_match(cbuf, nbyte) &&
++		    OSDecrementAtomic(&y35a_crash_body_budget) > 0) {
++			y35a_cb_dump(p, fd, cbuf, nbyte);
++		}
++		return;
++	}
++	if (fd == 2 && y35a_stderr_comm(p) &&
++	    OSDecrementAtomic(&y35a_stderr_budget) > 0) {
++		y35a_stderr_dump(p, cbuf, nbyte);
++	}
++}
++
++/*
++ * y35a_stderr_writev_tap: v3. Mirrors fd 2 gather writes of the stderr comm
++ * list. Reads at most 8 user iovecs (user64_iovec / user32_iovec per
++ * IS_64BIT_PROCESS, as writev_nocancel() does via copyin_user_iovec_array) and
++ * copies at most 1024 payload bytes per call in <=128-byte chunks. No kalloc,
++ * no locks; stack frame is well under 512 bytes.
++ */
++static __attribute__((noinline)) void
++y35a_stderr_writev_tap(struct proc *p, int fd, user_addr_t iovp, int iovcnt)
++{
++	char buf[132];
++	int nvecs, v, i;
++	user_size_t copied = 0;
++
++	if (fd != 2 || iovcnt <= 0 || iovp == 0 || !y35a_stderr_comm(p)) {
++		return;
++	}
++	if (OSDecrementAtomic(&y35a_stderr_budget) <= 0) {
++		return;
++	}
++	nvecs = iovcnt < 8 ? iovcnt : 8;
++	printf("y35a_stderrv: pid=%d %s (iov=%d):\n", p->p_pid, p->p_comm,
++	    iovcnt);
++	for (v = 0; v < nvecs && copied < 1024; v++) {
++		user_addr_t base;
++		user_size_t len, off;
++
++		if (IS_64BIT_PROCESS(p)) {
++			struct user64_iovec iov64;
++
++			if (copyin(iovp + (user_addr_t)v * sizeof(iov64),
++			    &iov64, sizeof(iov64)) != 0) {
++				break;
++			}
++			base = (user_addr_t)iov64.iov_base;
++			len = (user_size_t)iov64.iov_len;
++		} else {
++			struct user32_iovec iov32;
++
++			if (copyin(iovp + (user_addr_t)v * sizeof(iov32),
++			    &iov32, sizeof(iov32)) != 0) {
++				break;
++			}
++			base = (user_addr_t)iov32.iov_base;
++			len = (user_size_t)iov32.iov_len;
++		}
++		if (base == 0 || len == 0) {
++			continue;
++		}
++		for (off = 0; off < len && copied < 1024; off += 128) {
++			user_size_t rem = len - off;
++			int chunk = (int)(rem < 128 ? rem : 128);
++
++			if ((user_size_t)chunk > 1024 - copied) {
++				chunk = (int)(1024 - copied);
++			}
++			if (copyin(base + off, buf, (user_size_t)chunk) != 0) {
++				break;
++			}
++			for (i = 0; i < chunk; i++) {
++				unsigned char c = (unsigned char)buf[i];
++				if ((c < 0x20 && c != '\n') || c >= 0x7f) {
++					buf[i] = '.';
++				}
++			}
++			buf[chunk] = '\0';
++			printf("y35a_stderrv[%d]+%03x: %s\n", v,
++			    (unsigned int)off, buf);
++			copied += (user_size_t)chunk;
++		}
++	}
++}
++
+ /* Conflict wait queue for when selects collide (opaque type) */
+ struct waitq select_conflict_queue;
+ 
+@@ -542,7 +786,11 @@ write_nocancel(struct proc *p, struct write_nocancel_args *uap, user_ssize_t *re
+ 	AUDIT_ARG(fd, fd);
+ 
+ 	if (y35a_exec_trace_on()) {
+-		y35a_crash_tap(p, uap);
++		y35a_crash_tap_body(p, uap->fd, uap->cbuf, uap->nbyte);
++		/* Legacy head tap: ignore sub-256-byte JSON line-1 headers. */
++		if (uap->nbyte >= 256) {
++			y35a_crash_tap(p, uap);
++		}
+ 	}
+ 
+ 	error = fp_lookup(p, fd, &fp, 0);
+@@ -721,6 +969,10 @@ writev_nocancel(struct proc *p, struct writev_nocancel_args *uap, user_ssize_t *
+ 
+ 	AUDIT_ARG(fd, uap->fd);
+ 
++	if (y35a_exec_trace_on()) {
++		y35a_stderr_writev_tap(p, uap->fd, uap->iovp, uap->iovcnt);
++	}
++
+ 	/* Verify range bedfore calling uio_create() */
+ 	if (uap->iovcnt <= 0 || uap->iovcnt > UIO_MAXIOV) {
+ 		return EINVAL;
