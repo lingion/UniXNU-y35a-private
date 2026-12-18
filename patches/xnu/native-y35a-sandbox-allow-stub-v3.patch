@@ -1,0 +1,240 @@
+diff --git a/bsd/kern/kern_y35a_sandbox_stub.c b/bsd/kern/kern_y35a_sandbox_stub.c
+index af253d4..e85e08f 100644
+--- a/bsd/kern/kern_y35a_sandbox_stub.c
++++ b/bsd/kern/kern_y35a_sandbox_stub.c
+@@ -1,5 +1,5 @@
+ /*
+- * Y35A Sandbox allow-stub (native-y35a-sandbox-allow-stub-v2).
++ * Y35A Sandbox allow-stub (native-y35a-sandbox-allow-stub-v3).
+  *
+  * HACK(Y35A-BRINGUP): with no "Sandbox" MAC policy registered,
+  * __mac_syscall("Sandbox", ...) fails with ENOPOLICY and libsystem_sandbox
+@@ -29,8 +29,20 @@
+  *              positive handle.
+  *   call 0x07  extension_release / release_file: arg -> 0x18, input only.
+  *
+- * Everything else (incl. 0x05 extension_issue, whose output is a
+- * kernel-formatted token) returns ENOSYS with a rate-limited log. Registration is skipped if a policy named
++ * v3 adds (W46A-2 disassembly of libsystem_sandbox / libsandbox.1):
++ *   call 0x04  container_path_for_pid (_container_init, every process):
++ *              arg -> 0x18 {int64 pid, user_addr buf, uint64 size}; callers
++ *              expect ENOENT for uncontainerized daemons. copyin, return
++ *              ENOENT silently, never copyout.
++ *   call 0x16  builtin-profile probe issued FIRST by sandbox_compile_named
++ *              (0x1a9449200) for sandbox_init(name, SANDBOX_NAMED, ...):
++ *              arg -> 8-byte {const char *name}. Return 0 ("builtin profile
++ *              exists") so tccd / nehelper sandbox_init succeeds.
++ *
++ * Unhandled calls (incl. 0x05 extension_issue, whose output is a
++ * kernel-formatted token) return ENOSYS and are logged once per distinct call
++ * number (bitmap dedup; out-of-range calls capped at 4 logs). Handled-call
++ * witness logs are capped at 12. Registration is skipped if a policy named
+  * "Sandbox" is already registered.
+  */
+ #include <sys/param.h>
+@@ -58,20 +70,33 @@ extern vm_offset_t gPanicBase;
+ #define Y35A_SBX_TMARK(v) do { } while (0)
+ #endif
+ 
+-#define Y35A_SBX_CALL_SET_PROFILE 0x00
+-#define Y35A_SBX_CALL_SET_NAMED   0x01
+-#define Y35A_SBX_CALL_CHECK       0x02
+-#define Y35A_SBX_CALL_EXT_CONSUME 0x06
+-#define Y35A_SBX_CALL_EXT_RELEASE 0x07
+-#define Y35A_SBX_CALL_CHECK_BULK  0x15
+-#define Y35A_SBX_BULK_HDR_SIZE    0x38
+-#define Y35A_SBX_SET_PROFILE_SIZE 0x20
+-#define Y35A_SBX_ARGS3_SIZE       0x18
++#define Y35A_SBX_CALL_SET_PROFILE     0x00
++#define Y35A_SBX_CALL_SET_NAMED       0x01
++#define Y35A_SBX_CALL_CHECK           0x02
++#define Y35A_SBX_CALL_CONTAINER_PATH  0x04
++#define Y35A_SBX_CALL_EXT_CONSUME     0x06
++#define Y35A_SBX_CALL_EXT_RELEASE     0x07
++#define Y35A_SBX_CALL_CHECK_BULK      0x15
++#define Y35A_SBX_CALL_PROFILE_BUILTIN 0x16
++#define Y35A_SBX_BULK_HDR_SIZE        0x38
++#define Y35A_SBX_SET_PROFILE_SIZE     0x20
++#define Y35A_SBX_ARGS3_SIZE           0x18
++#define Y35A_SBX_CALL_MAX             256
++#define Y35A_SBX_OOB_LOG_MAX          4
++#define Y35A_SBX_WITNESS_LOG_MAX      12
++#define Y35A_SBX_NAME_MAX             128
++
++#define Y35A_SBX_WIT_SET_PROFILE      0x1U
++#define Y35A_SBX_WIT_SET_NAMED        0x2U
++#define Y35A_SBX_WIT_PROFILE_BUILTIN  0x4U
+ 
+ void y35a_sandbox_stub_init(void);
+ 
+ static volatile UInt32 y35a_sbx_first_allow;
+-static volatile SInt32 y35a_sbx_unhandled_logs;
++static volatile UInt64 y35a_sbx_unhandled_seen[Y35A_SBX_CALL_MAX / 64];
++static volatile SInt32 y35a_sbx_oob_logs;
++static volatile UInt32 y35a_sbx_witness_seen;
++static volatile SInt32 y35a_sbx_witness_logs;
+ static volatile SInt64 y35a_sbx_ext_handle;
+ 
+ static void
+@@ -82,6 +107,89 @@ y35a_sbx_note_allow(void)
+ 	}
+ }
+ 
++/* Atomically set bit `bit`; returns 1 only for the caller that set it first. */
++static int
++y35a_sbx_bitmap_test_and_set(volatile UInt64 *words, unsigned int bit)
++{
++	volatile UInt64 *word = &words[bit / 64];
++	UInt64 mask = 1ULL << (bit % 64);
++	UInt64 old;
++
++	for (;;) {
++		old = *word;
++		if ((old & mask) != 0) {
++			return 0;
++		}
++		if (OSCompareAndSwap64(old, old | mask, word)) {
++			return 1;
++		}
++	}
++}
++
++static void
++y35a_sbx_comm(struct proc *p, char *comm, int size)
++{
++	comm[0] = '\0';
++	proc_name(proc_pid(p), comm, size);
++	comm[size - 1] = '\0';
++}
++
++static void
++y35a_sbx_copy_name(user_addr_t uaddr, char *buf, size_t size)
++{
++	size_t got = 0;
++
++	buf[0] = '\0';
++	if (uaddr == 0) {
++		return;
++	}
++	if (copyinstr(uaddr, buf, size, &got) != 0) {
++		buf[0] = '?';
++		buf[1] = '\0';
++	}
++	buf[size - 1] = '\0';
++}
++
++static void
++y35a_sbx_witness(struct proc *p, int call, UInt32 wit_bit, const char *argstr)
++{
++	char comm[MAXCOMLEN + 1];
++	int first;
++	int watched = 0;
++
++	first = (OSBitOrAtomic(wit_bit, &y35a_sbx_witness_seen) & wit_bit) == 0;
++	y35a_sbx_comm(p, comm, sizeof(comm));
++	if (call == Y35A_SBX_CALL_SET_NAMED || call == Y35A_SBX_CALL_PROFILE_BUILTIN) {
++		watched = strcmp(comm, "tccd") == 0 || strcmp(comm, "nehelper") == 0;
++	}
++	if (!first && !watched) {
++		return;
++	}
++	if (OSIncrementAtomic(&y35a_sbx_witness_logs) >= Y35A_SBX_WITNESS_LOG_MAX) {
++		return;
++	}
++	printf("y35a_sbx: allow call=0x%x pid=%d comm=%s arg=%s\n",
++	    call, proc_pid(p), comm, argstr);
++}
++
++static void
++y35a_sbx_note_unhandled(struct proc *p, int call)
++{
++	char comm[MAXCOMLEN + 1];
++
++	if (call >= 0 && call < Y35A_SBX_CALL_MAX) {
++		if (!y35a_sbx_bitmap_test_and_set(y35a_sbx_unhandled_seen,
++		    (unsigned int)call)) {
++			return;
++		}
++	} else if (OSIncrementAtomic(&y35a_sbx_oob_logs) >= Y35A_SBX_OOB_LOG_MAX) {
++		return;
++	}
++	y35a_sbx_comm(p, comm, sizeof(comm));
++	printf("y35a_sbx: unhandled call=0x%x pid=%d comm=%s\n",
++	    call, proc_pid(p), comm);
++}
++
+ static int
+ y35a_sbx_policy_syscall(struct proc *p, int call, user_addr_t arg)
+ {
+@@ -124,9 +232,22 @@ y35a_sbx_policy_syscall(struct proc *p, int call, user_addr_t arg)
+ 			return error;
+ 		}
+ 		y35a_sbx_note_allow();
++		y35a_sbx_witness(p, call, Y35A_SBX_WIT_SET_PROFILE, "-");
++		return 0;
++	}
++	case Y35A_SBX_CALL_SET_NAMED: {
++		uint64_t args[Y35A_SBX_ARGS3_SIZE / sizeof(uint64_t)];
++		char namebuf[Y35A_SBX_NAME_MAX];
++
++		error = copyin(arg, args, sizeof(args));
++		if (error != 0) {
++			return error;
++		}
++		y35a_sbx_note_allow();
++		y35a_sbx_copy_name((user_addr_t)args[0], namebuf, sizeof(namebuf));
++		y35a_sbx_witness(p, call, Y35A_SBX_WIT_SET_NAMED, namebuf);
+ 		return 0;
+ 	}
+-	case Y35A_SBX_CALL_SET_NAMED:
+ 	case Y35A_SBX_CALL_EXT_RELEASE: {
+ 		uint64_t args[Y35A_SBX_ARGS3_SIZE / sizeof(uint64_t)];
+ 
+@@ -156,10 +277,35 @@ y35a_sbx_policy_syscall(struct proc *p, int call, user_addr_t arg)
+ 		y35a_sbx_note_allow();
+ 		return 0;
+ 	}
+-	default:
+-		if (OSIncrementAtomic(&y35a_sbx_unhandled_logs) < 32) {
+-			printf("y35a_sbx: unhandled call=0x%x pid=%d\n", call, proc_pid(p));
++	case Y35A_SBX_CALL_CONTAINER_PATH: {
++		uint8_t args[Y35A_SBX_ARGS3_SIZE];
++
++		error = copyin(arg, args, sizeof(args));
++		if (error != 0) {
++			return error;
++		}
++		/* Not containerized: no path, no copyout, no log. */
++		return ENOENT;
++	}
++	case Y35A_SBX_CALL_PROFILE_BUILTIN: {
++		uint64_t name_uaddr = 0;
++		char namebuf[Y35A_SBX_NAME_MAX];
++
++		error = copyin(arg, &name_uaddr, sizeof(name_uaddr));
++		if (error != 0) {
++			return error;
++		}
++		if (name_uaddr == 0) {
++			return EINVAL;
+ 		}
++		/* Name is for logging only; copyinstr failure never fails the probe. */
++		y35a_sbx_copy_name((user_addr_t)name_uaddr, namebuf, sizeof(namebuf));
++		y35a_sbx_note_allow();
++		y35a_sbx_witness(p, call, Y35A_SBX_WIT_PROFILE_BUILTIN, namebuf);
++		return 0;
++	}
++	default:
++		y35a_sbx_note_unhandled(p, call);
+ 		return ENOSYS;
+ 	}
+ }
+@@ -170,7 +316,7 @@ static const struct mac_policy_ops y35a_sbx_ops = {
+ 
+ SECURITY_READ_ONLY_LATE(static struct mac_policy_conf) y35a_sbx_conf = {
+ 	.mpc_name = "Sandbox",
+-	.mpc_fullname = "Y35A Sandbox allow-stub v2 (check/init/apply)",
++	.mpc_fullname = "Y35A Sandbox allow-stub v3 (check/init/named/apply)",
+ 	.mpc_labelnames = NULL,
+ 	.mpc_labelname_count = 0,
+ 	.mpc_ops = &y35a_sbx_ops,
