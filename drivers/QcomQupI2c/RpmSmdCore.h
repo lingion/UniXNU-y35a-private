@@ -67,13 +67,17 @@ constexpr uint32_t kEntryHdrBytes = 16u;
 constexpr uint32_t kEntryCanary = 0xa5a5u;
 constexpr uint32_t kHostGlobal = 0xfffeu;
 constexpr uint32_t kHostApps = 0u;
-constexpr uint32_t kHostCount = 15u;
+constexpr uint32_t kHostCount = 25u;  // mainline SMEM_HOST_COUNT
+// QCOM_SMEM_HOST_ANY (-1): mainline's RPM edge has no qcom,remote-pid, so it
+// skips the private partition and uses the global one / legacy toc.
+constexpr uint32_t kHostAny = 0xffffffffu;
 
 // SMD allocation table (struct qcom_smd_alloc_entry, packed, 32 B).
 constexpr uint32_t kAllocEntryBytes = 32u;
 constexpr uint32_t kAllocTblEntries = 64u;
 constexpr uint32_t kFlagsEdgeMask = 0xffu;
 constexpr uint32_t kFlagStream = 1u << 8;
+constexpr uint32_t kFlagPacket = 1u << 9;  // SMD_CHANNEL_FLAGS_PACKET
 constexpr uint32_t kInfoByteBytes = 20u;  // sizeof(smd_channel_info)
 constexpr uint32_t kInfoWordBytes = 44u;  // sizeof(smd_channel_info_word): 11 x u32
 
@@ -178,10 +182,22 @@ template <class M> unsigned lookupV11(const M &m, uint32_t item, Item *out) {
   return OK;
 }
 
-// Locate the partition qcom_smem_get() would use: the private APPS<->remote
-// partition if one exists, else the global 0xfffe/0xfffe one.
+// Partition a lookup runs in. `cacheline` is the $TOC entry field at +16.
+struct Part {
+  uint32_t off = 0;
+  uint32_t size = 0;
+  uint32_t cacheline = 0;
+};
+
+inline uint32_t alignUp(uint32_t v, uint32_t a) {
+  return a == 0u ? v : (v + a - 1u) / a * a;  // callers bound v and a (<= 0x1000)
+}
+
+// Locate the partition qcom_smem_get() would use. A real remoteHost selects the
+// private APPS<->remote partition first; kHostAny (or no private partition)
+// falls back to the global 0xfffe/0xfffe one (mainline smem.c:689-711).
 template <class M>
-unsigned findPartition(const M &m, uint32_t remoteHost, uint32_t *poff, uint32_t *psize) {
+unsigned findPartition(const M &m, uint32_t remoteHost, Part *out) {
   const uint32_t pt = SMEM_SIZE - kPtableBytes;
   uint32_t magic = 0, ver = 0, num = 0;
   if (!rd32(m, pt, &magic) || !rd32(m, pt + 4u, &ver) || !rd32(m, pt + 8u, &num))
@@ -189,35 +205,43 @@ unsigned findPartition(const M &m, uint32_t remoteHost, uint32_t *poff, uint32_t
   if (magic != kPtableMagic) return E_LAYOUT;
   if (ver != 1u) return E_VERSION;
   if (num > (kPtableBytes - kPtableHdrBytes) / kPtableEntryBytes) return E_BOUNDS;
+  const bool wantPriv = remoteHost != kHostAny && remoteHost < kHostCount;
   bool havePriv = false, haveGlobal = false;
-  uint32_t po = 0, ps = 0, go = 0, gs = 0;
+  Part priv, glob;
   for (uint32_t i = 0; i < num; ++i) {
     const uint32_t e = pt + kPtableHdrBytes + i * kPtableEntryBytes;
-    uint32_t eoff = 0, esize = 0, hosts = 0;
-    if (!rd32(m, e, &eoff) || !rd32(m, e + 4u, &esize) || !rd32(m, e + 12u, &hosts))
+    uint32_t eoff = 0, esize = 0, hosts = 0, cl = 0;
+    if (!rd32(m, e, &eoff) || !rd32(m, e + 4u, &esize) || !rd32(m, e + 12u, &hosts) ||
+        !rd32(m, e + 16u, &cl))
       return E_BOUNDS;
     if (eoff == 0u || esize == 0u) continue;
     const uint32_t h0 = hosts & 0xffffu, h1 = hosts >> 16;
-    const bool priv = (h0 == kHostApps && h1 == remoteHost) ||
-                      (h1 == kHostApps && h0 == remoteHost);
-    const bool glob = h0 == kHostGlobal && h1 == kHostGlobal;
-    if (!priv && !glob) continue;
+    const bool isPriv = wantPriv && ((h0 == kHostApps && h1 == remoteHost) ||
+                                     (h1 == kHostApps && h0 == remoteHost));
+    const bool isGlob = h0 == kHostGlobal && h1 == kHostGlobal;
+    if (!isPriv && !isGlob) continue;
     if (!inSmem(eoff, esize) || esize < kPartHdrBytes) return E_BOUNDS;
-    if (priv && !havePriv) { po = eoff; ps = esize; havePriv = true; }
-    if (glob && !haveGlobal) { go = eoff; gs = esize; haveGlobal = true; }
+    if (cl > kPtableBytes) return E_BOUNDS;
+    if (isPriv && !havePriv) { priv.off = eoff; priv.size = esize; priv.cacheline = cl; havePriv = true; }
+    if (isGlob && !haveGlobal) { glob.off = eoff; glob.size = esize; glob.cacheline = cl; haveGlobal = true; }
   }
-  if (havePriv) { *poff = po; *psize = ps; return OK; }
-  if (haveGlobal) { *poff = go; *psize = gs; return OK; }
+  if (havePriv) { *out = priv; return OK; }
+  if (haveGlobal) { *out = glob; return OK; }
   return E_NOT_FOUND;
 }
 
+// Search one partition: forward uncached list first, then the backward cached
+// list, exactly as smem.c get_private (lines 598-675).
 template <class M>
 unsigned lookupV12(const M &m, uint32_t item, uint32_t remoteHost, Item *out) {
-  uint32_t poff = 0, psize = 0;
-  unsigned e = findPartition(m, remoteHost, &poff, &psize);
+  Part p;
+  unsigned e = findPartition(m, remoteHost, &p);
   if (e != OK) return e;
-  uint32_t pmagic = 0, freeUncached = 0;
-  if (!rd32(m, poff, &pmagic) || !rd32(m, poff + 16u, &freeUncached)) return E_BOUNDS;
+  const uint32_t poff = p.off, psize = p.size;
+  uint32_t pmagic = 0, freeUncached = 0, freeCached = 0, partSize = 0;
+  if (!rd32(m, poff, &pmagic) || !rd32(m, poff + 12u, &partSize) ||
+      !rd32(m, poff + 16u, &freeUncached) || !rd32(m, poff + 20u, &freeCached))
+    return E_BOUNDS;
   if (pmagic != kPartMagic) return E_LAYOUT;
   if (freeUncached < kPartHdrBytes || freeUncached > psize) return E_BOUNDS;
   uint32_t cur = kPartHdrBytes;
@@ -243,11 +267,46 @@ unsigned lookupV12(const M &m, uint32_t item, uint32_t remoteHost, Item *out) {
     if (adv > freeUncached - cur) return E_BOUNDS;
     cur += adv;
   }
+  // Not in the uncached list: walk the cached list backwards from the end of
+  // the partition, exactly as smem.c get_private():
+  //   e = base + phdr->size - ALIGN(16, cacheline); while (e > base + free_cached)
+  //   payload = e - e->size; next = e - e->size - ALIGN(16, cacheline).
+  const uint32_t step = alignUp(kEntryHdrBytes, p.cacheline);
+  if (partSize == 0u || partSize > psize) return E_BOUNDS;
+  if (step < kEntryHdrBytes || step > partSize) return E_BOUNDS;
+  if (freeCached > partSize) return E_BOUNDS;
+  uint32_t rel = partSize - step;  // entry offset relative to the partition base
+  for (unsigned guard = 0; rel > freeCached && guard < 4096u; ++guard) {
+    uint32_t w0 = 0, esize = 0, pads = 0;
+    if (!inSmem(poff + rel, kEntryHdrBytes)) return E_BOUNDS;
+    if (!rd32(m, poff + rel, &w0) || !rd32(m, poff + rel + 4u, &esize) ||
+        !rd32(m, poff + rel + 8u, &pads))
+      return E_BOUNDS;
+    if ((w0 & 0xffffu) != kEntryCanary) return E_LAYOUT;
+    const uint32_t padData = pads & 0xffffu;
+    if (esize > psize || padData > esize) return E_BOUNDS;
+    if (esize > rel) return E_BOUNDS;  // payload would start before the partition
+    if (((w0 >> 16) & 0xffffu) == item) {
+      const uint32_t real = esize - padData;
+      const uint32_t payload = poff + rel - esize;
+      if (real == 0u || !inSmem(payload, real)) return E_BOUNDS;
+      out->off = payload;
+      out->size = real;
+      return OK;
+    }
+    if (esize + step > rel) return E_BOUNDS;
+    rel -= esize + step;
+  }
   return E_NOT_FOUND;
 }
 
-// "$TOC" at SMEM_SIZE-0x1000 selects v12; otherwise a v11 heap needs
-// smem_header.initialized == 1.
+// qcom_smem_get() three-way ladder (smem.c:689-711):
+//   1) private APPS<->remoteHost partition  (only for a real host id)
+//   2) global 0xfffe/0xfffe partition       (uncached + cached walks)
+//   3) legacy smem_header.toc[item]         (also when a $TOC exists: the
+//      sbl_ver=0x000B0000 hybrid layout keeps a live legacy heap header)
+// Steps 1+2 are one findPartition() call (private wins, global is the fallback).
+// Hard errors (E_BOUNDS/E_LAYOUT/E_VERSION) fail immediately.
 template <class M>
 unsigned lookupItem(const M &m, uint32_t item, uint32_t remoteHost, Item *out,
                     unsigned *layout) {
@@ -255,7 +314,14 @@ unsigned lookupItem(const M &m, uint32_t item, uint32_t remoteHost, Item *out,
   if (!rd32(m, SMEM_SIZE - kPtableBytes, &magic)) return E_BOUNDS;
   if (magic == kPtableMagic) {
     *layout = LAYOUT_V12;
-    return lookupV12(m, item, remoteHost, out);
+    const unsigned e = lookupV12(m, item, remoteHost, out);
+    if (e != E_NOT_FOUND) return e;
+    // Step 3: legacy toc, only when it actually has this item allocated.
+    uint32_t alloc = 0;
+    if (item >= kTocEntries) return E_NOT_FOUND;
+    if (!rd32(m, kTocOff + item * kTocEntryBytes, &alloc)) return E_BOUNDS;
+    if (alloc == 0u) return E_NOT_FOUND;
+    return lookupV11(m, item, out);
   }
   uint32_t init = 0;
   if (!rd32(m, kInitializedOff, &init)) return E_BOUNDS;
@@ -296,6 +362,7 @@ ChannelView findChannel(const M &m, const char *name, uint32_t edge, uint32_t re
     const EdgeTable tb = edgeTable(t);
     Item alloc;
     unsigned layout = LAYOUT_NONE;
+    v.table = t;  // table under test (stays on the failing table)
     unsigned e = lookupItem(m, tb.alloc, remoteHost, &alloc, &layout);
     v.layout = layout;
     if (e == E_BOUNDS || e == E_LAYOUT || e == E_VERSION) { v.err = e; return v; }
@@ -310,7 +377,9 @@ ChannelView findChannel(const M &m, const char *name, uint32_t edge, uint32_t re
         { v.err = E_BOUNDS; return v; }
       if (ref == 0u || (first & 0xffu) == 0u) continue;
       if ((flags & kFlagsEdgeMask) != edge) continue;
-      if ((flags & kFlagStream) != 0u) continue;  // rpm_requests is a packet channel
+      // qcom_smd.c:1236 requires PACKET; keep tolerating legacy entries with
+      // neither bit set (stream bit clear), reject pure stream channels.
+      if (!((flags & kFlagPacket) != 0u || (flags & kFlagStream) == 0u)) continue;
       if (!nameEq(m, eo, name)) continue;
       Item info, fifo;
       unsigned l2 = LAYOUT_NONE;

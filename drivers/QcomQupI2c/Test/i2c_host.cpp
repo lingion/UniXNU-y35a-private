@@ -368,7 +368,27 @@ struct Geom {
   uint32_t fifoHalf;  // one ring half, power of two
   uint32_t cid;
   uint32_t infoBytes; // 0 = natural pair size; else force the info item size
+  unsigned place;     // 0 = uncached list, 1 = alloc+info+fifo in the cached list,
+                      // 2 = hybrid: $TOC present but items live in legacy toc[]
+  uint32_t cacheline; // $TOC entry cacheline field (0 = none, 64 typical)
 };
+enum { PLACE_UNCACHED = 0, PLACE_CACHED = 1, PLACE_HYBRID = 2 };
+
+// C++11-safe constructor helper: every field explicit, so -Wextra's
+// missing-field-initializers never fires on partially braced aggregates.
+inline Geom mkGeom(unsigned layout, unsigned table, bool word, uint32_t fifoHalf, uint32_t cid,
+                   uint32_t infoBytes, unsigned place = PLACE_UNCACHED, uint32_t cacheline = 0) {
+  Geom g;
+  g.layout = layout;
+  g.table = table;
+  g.word = word;
+  g.fifoHalf = fifoHalf;
+  g.cid = cid;
+  g.infoBytes = infoBytes;
+  g.place = place;
+  g.cacheline = cacheline;
+  return g;
+}
 
 // v11 heap TOC entry: {allocated, offset, size, aux_base}.
 void v11Item(FakeSmem &s, uint32_t item, uint32_t off, uint32_t size) {
@@ -379,11 +399,15 @@ void v11Item(FakeSmem &s, uint32_t item, uint32_t off, uint32_t size) {
   s.put(e + 12, 0);
 }
 
-// v12: one global partition at gOff holding entries; $TOC points at it.
+// v12: one GLOBAL (0xfffe/0xfffe) partition holding entries; $TOC points at it.
+// The real RPM edge has no private partition on msm8916 (host = HOST_ANY), so the
+// fixture no longer fakes one on host 15. `privHost`, when nonzero, adds a second
+// private APPS<->privHost partition entry (used only by the 3-way ladder test).
 struct V12Builder {
   FakeSmem &s;
-  uint32_t partOff, partSize, cur;
-  V12Builder(FakeSmem &sm, uint32_t po, uint32_t ps, bool priv) : s(sm), partOff(po), partSize(ps), cur(32) {
+  uint32_t partOff, partSize, cur, cacheline, cachedTop;
+  V12Builder(FakeSmem &sm, uint32_t po, uint32_t ps, uint32_t cl = 0)
+      : s(sm), partOff(po), partSize(ps), cur(32), cacheline(cl), cachedTop(ps) {
     const uint32_t pt = rpmsmd::SMEM_SIZE - rpmsmd::kPtableBytes;
     s.put(pt, rpmsmd::kPtableMagic);
     s.put(pt + 4, 1);
@@ -391,10 +415,16 @@ struct V12Builder {
     const uint32_t e = pt + rpmsmd::kPtableHdrBytes;
     s.put(e, po);
     s.put(e + 4, ps);
-    s.put(e + 12, priv ? (rpmsmd::RPM_EDGE << 16) : (0xfffeu | (0xfffeu << 16)));
+    s.put(e + 12, 0xfffeu | (0xfffeu << 16));
+    s.put(e + 16, cl);  // cacheline
     s.put(po, rpmsmd::kPartMagic);
+    s.put(po + 4, 0xfffeu);
+    s.put(po + 8, 0xfffeu);
+    s.put(po + 12, ps);
+    s.put(po + 16, 32);   // free_uncached
+    s.put(po + 20, ps);   // free_cached (empty cached list)
   }
-  // returns payload offset
+  // returns payload offset (uncached list, grows up)
   uint32_t add(uint32_t item, uint32_t size) {
     const uint32_t o = partOff + cur;
     s.put(o, rpmsmd::kEntryCanary | (item << 16));
@@ -405,6 +435,21 @@ struct V12Builder {
     s.put(partOff + 16, cur);  // free_uncached
     return payload;
   }
+  // Cached list grows DOWN from the end of the partition (smem.c
+  // qcom_smem_alloc_private): payload = top - size, header at the aligned slot
+  // above it. Entry header e = base + size - ALIGN(16, cl) for the first entry;
+  // payload = e - size; next e = e - size - ALIGN(16, cl). Returns payload offset.
+  uint32_t addCached(uint32_t item, uint32_t size) {
+    const uint32_t step = (rpmsmd::kEntryHdrBytes + cacheline - 1u) / cacheline * cacheline;
+    const uint32_t hdr = cachedTop - step;           // entry header (relative)
+    const uint32_t payload = hdr - size;             // payload sits below it
+    s.put(partOff + hdr, rpmsmd::kEntryCanary | (item << 16));
+    s.put(partOff + hdr + 4, size);
+    s.put(partOff + hdr + 8, 0);
+    cachedTop = payload;
+    s.put(partOff + 20, cachedTop);  // free_cached
+    return partOff + payload;
+  }
 };
 
 // Build a full SMEM with the rpm_requests channel; fills fs geometry.
@@ -414,7 +459,9 @@ void buildSmem(FakeSmem &s, const Geom &g, uint32_t rxState) {
   const uint32_t infoSize = g.infoBytes != 0 ? g.infoBytes : 2 * stride;
   const uint32_t fifoSize = 2 * g.fifoHalf;
   uint32_t allocOff, infoOff, fifoOff;
-  if (g.layout == 11) {
+  if (g.layout == 11 || g.place == PLACE_HYBRID) {
+    // Legacy global heap. PLACE_HYBRID additionally publishes an (item-less)
+    // global $PRT partition + $TOC, like the sbl_ver=0x000B0000 silicon image.
     s.put(rpmsmd::kInitializedOff, 1);
     s.put(rpmsmd::kVersionOff + rpmsmd::kVersionSbl * 4, 11u << 16);
     allocOff = 0x1000;
@@ -423,9 +470,16 @@ void buildSmem(FakeSmem &s, const Geom &g, uint32_t rxState) {
     v11Item(s, tb.alloc, allocOff, 64 * rpmsmd::kAllocEntryBytes);
     v11Item(s, tb.info + g.cid, infoOff, infoSize);
     v11Item(s, tb.fifo + g.cid, fifoOff, fifoSize);
+    if (g.place == PLACE_HYBRID) V12Builder b(s, 0x20000, 0x40000, g.cacheline);
+  } else if (g.place == PLACE_CACHED) {
+    s.put(rpmsmd::kVersionOff + rpmsmd::kVersionSbl * 4, 12u << 16);
+    V12Builder b(s, 0x20000, 0x40000, g.cacheline);
+    allocOff = b.addCached(tb.alloc, 64 * rpmsmd::kAllocEntryBytes);
+    infoOff = b.addCached(tb.info + g.cid, infoSize);
+    fifoOff = b.addCached(tb.fifo + g.cid, fifoSize);
   } else {
     s.put(rpmsmd::kVersionOff + rpmsmd::kVersionSbl * 4, 12u << 16);
-    V12Builder b(s, 0x20000, 0x40000, g.table == 1);
+    V12Builder b(s, 0x20000, 0x40000, g.cacheline);
     allocOff = b.add(tb.alloc, 64 * rpmsmd::kAllocEntryBytes);
     infoOff = b.add(tb.info + g.cid, infoSize);
     fifoOff = b.add(tb.fifo + g.cid, fifoSize);
@@ -435,8 +489,8 @@ void buildSmem(FakeSmem &s, const Geom &g, uint32_t rxState) {
   const char *nm = rpmsmd::channelName();
   for (unsigned i = 0; nm[i]; ++i) s.mem[eo + i] = uint8_t(nm[i]);
   s.put(eo + 20, g.cid);
-  s.put(eo + 24, rpmsmd::RPM_EDGE);  // flags: edge 15, packet (stream bit clear)
-  s.put(eo + 28, 1);                 // ref_count
+  s.put(eo + 24, rpmsmd::RPM_EDGE | rpmsmd::kFlagPacket);  // edge 15 + PACKET
+  s.put(eo + 28, 1);                                       // ref_count
   s.stride = stride;
   s.txInfo = infoOff;
   s.rxInfo = infoOff + stride;
@@ -452,8 +506,9 @@ void buildSmem(FakeSmem &s, const Geom &g, uint32_t rxState) {
 static void rpmChecks() {
   using namespace rpmsmd;
   static const Geom geoms[] = {
-      {11, 0, false, 0x400, 5, 0}, {11, 0, true, 0x400, 5, 0}, {12, 0, false, 0x400, 5, 0},
-      {12, 0, true, 0x400, 5, 0},  {12, 1, false, 0x400, 7, 0}, {12, 1, true, 0x400, 7, 0},
+      mkGeom(11, 0, false, 0x400, 5, 0), mkGeom(11, 0, true, 0x400, 5, 0),
+      mkGeom(12, 0, false, 0x400, 5, 0), mkGeom(12, 0, true, 0x400, 5, 0),
+      mkGeom(12, 1, false, 0x400, 7, 0), mkGeom(12, 1, true, 0x400, 7, 0),
   };
 
   // R1. wire traits: a read-only view cannot be a Session accessor, the RW one can.
@@ -471,7 +526,7 @@ static void rpmChecks() {
     buildSmem(s, g, ST_CLOSED);
     s.txInfo = ~0u;  // detach tx-state mirroring: nothing may be written anyway
     RoView ro{s};
-    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
     assert(v.err == OK);
     assert(v.layout == g.layout && v.table == g.table && v.cid == g.cid);
     assert(v.wordAligned == g.word);
@@ -494,10 +549,10 @@ static void rpmChecks() {
     };
     for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
       FakeSmem s;
-      const Geom g = {layout, 0, cases[i].word, 0x400, 5, cases[i].bytes};
+      const Geom g = mkGeom(layout, 0, cases[i].word, 0x400, 5, cases[i].bytes);
       buildSmem(s, g, ST_CLOSED);
       RoView ro{s};
-      const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+      const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
       assert(v.err == cases[i].want);
       if (cases[i].want == OK) {
         assert(v.wordAligned == cases[i].word && v.stride == cases[i].stride);
@@ -568,7 +623,7 @@ static void rpmChecks() {
     buildSmem(s, geoms[i], ST_CLOSED);
     s.remoteAcks = true;
     RoView ro{s};
-    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
     assert(v.err == OK);
     Session<FakeSmem, FakeApcs> ses(s, a, v);
     assert(ses.feasible() == OK);
@@ -599,7 +654,7 @@ static void rpmChecks() {
     s.remoteAcks = true;
     s.remoteErr = true;
     RoView ro{s};
-    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
     Session<FakeSmem, FakeApcs> ses(s, a, v);
     assert(ses.open().err == OK);
     Ack ack;
@@ -616,7 +671,7 @@ static void rpmChecks() {
     buildSmem(s, geoms[0], ST_CLOSED);
     s.remoteOpens = false;
     RoView ro{s};
-    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
     Session<FakeSmem, FakeApcs> ses(s, a, v);
     const Handshake h = ses.open();
     assert(h.err == E_TIMEOUT);
@@ -627,7 +682,7 @@ static void rpmChecks() {
     buildSmem(s2, geoms[0], ST_CLOSED);
     s2.remoteAcks = false;  // opens but never answers
     RoView ro2{s2};
-    const ChannelView v2 = findChannel(ro2, channelName(), RPM_EDGE, RPM_EDGE);
+    const ChannelView v2 = findChannel(ro2, channelName(), RPM_EDGE, kHostAny);
     Session<FakeSmem, FakeApcs> ses2(s2, a2, v2);
     assert(ses2.open().err == OK);
     Ack ack;
@@ -643,7 +698,7 @@ static void rpmChecks() {
     a.smem = &s;
     buildSmem(s, geoms[3], ST_OPENED);
     RoView ro{s};
-    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
     Session<FakeSmem, FakeApcs> ses(s, a, v);
     const Handshake h = ses.open();
     assert(h.err == OK && h.alreadyOpen && h.rxFinal == ST_OPENED);
@@ -659,7 +714,7 @@ static void rpmChecks() {
     buildSmem(s, geoms[0], ST_CLOSED);
     s.remoteAcks = false;
     RoView ro{s};
-    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
     Session<FakeSmem, FakeApcs> ses(s, a, v);
     assert(ses.open().err == OK);
     const uint32_t ha = v.txInfoOff + v.stride - 4, ta = v.txInfoOff + v.stride - 8;
@@ -688,14 +743,14 @@ static void rpmChecks() {
   {
     FakeSmem s;  // all zero: no $TOC, not initialised
     RoView ro{s};
-    ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
     assert(v.err != OK);
     // v11 item whose offset+size leaves SMEM
     FakeSmem s2;
     s2.put(kInitializedOff, 1);
     v11Item(s2, 13, SMEM_SIZE - 16, 0x1000);
     RoView ro2{s2};
-    v = findChannel(ro2, channelName(), RPM_EDGE, RPM_EDGE);
+    v = findChannel(ro2, channelName(), RPM_EDGE, kHostAny);
     assert(v.err == E_BOUNDS);
     // v11 item with a foreign aux_base
     FakeSmem s3;
@@ -703,14 +758,14 @@ static void rpmChecks() {
     v11Item(s3, 13, 0x1000, 0x800);
     s3.put(kTocOff + 13 * kTocEntryBytes + 12, 0x90000000u);
     RoView ro3{s3};
-    v = findChannel(ro3, channelName(), RPM_EDGE, RPM_EDGE);
+    v = findChannel(ro3, channelName(), RPM_EDGE, kHostAny);
     assert(v.err == E_BOUNDS);
     // v12 $TOC with a huge entry count / entry past SMEM / bad canary
     FakeSmem s4;
     const uint32_t pt = SMEM_SIZE - kPtableBytes;
     s4.put(pt, kPtableMagic); s4.put(pt + 4, 1); s4.put(pt + 8, 0xffffffffu);
     RoView ro4{s4};
-    v = findChannel(ro4, channelName(), RPM_EDGE, RPM_EDGE);
+    v = findChannel(ro4, channelName(), RPM_EDGE, kHostAny);
     assert(v.err == E_BOUNDS);
     FakeSmem s5;
     s5.put(pt, kPtableMagic); s5.put(pt + 4, 1); s5.put(pt + 8, 1);
@@ -718,19 +773,19 @@ static void rpmChecks() {
     s5.put(pt + kPtableHdrBytes + 4, 0x10000);
     s5.put(pt + kPtableHdrBytes + 12, 0xfffeu | (0xfffeu << 16));
     RoView ro5{s5};
-    v = findChannel(ro5, channelName(), RPM_EDGE, RPM_EDGE);
+    v = findChannel(ro5, channelName(), RPM_EDGE, kHostAny);
     assert(v.err == E_BOUNDS);
     FakeSmem s6;
     s6.put(pt, kPtableMagic); s6.put(pt + 4, 2);  // unsupported ptable version
     RoView ro6{s6};
-    v = findChannel(ro6, channelName(), RPM_EDGE, RPM_EDGE);
+    v = findChannel(ro6, channelName(), RPM_EDGE, kHostAny);
     assert(v.err == E_VERSION);
     // corrupt canary in a real v12 image
     FakeSmem s7;
     buildSmem(s7, geoms[2], ST_CLOSED);
     s7.put(0x20000 + 32, 0xdead);  // first entry header word
     RoView ro7{s7};
-    v = findChannel(ro7, channelName(), RPM_EDGE, RPM_EDGE);
+    v = findChannel(ro7, channelName(), RPM_EDGE, kHostAny);
     assert(v.err == E_LAYOUT);
     // unaligned / past-end reads are refused by the bounds helper, not performed
     uint32_t tmp = 0;
@@ -740,26 +795,229 @@ static void rpmChecks() {
   }
   puts("41. W36B-1 rpm bounds: hostile SMEM images give clean errors, no fault: ok");
 
+  // R13. W37B-1: kHostAny skips the private lookup and uses the global partition;
+  //      the (removed) fake private partition on host 15 is not needed.
+  {
+    static_assert(kHostAny == 0xffffffffu && kHostCount == 25u, "mainline host ids");
+    static_assert(kFlagPacket == (1u << 9) && kFlagStream == (1u << 8), "SMD flag bits");
+    FakeSmem s;
+    buildSmem(s, geoms[2], ST_CLOSED);
+    RoView ro{s};
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
+    assert(v.err == OK && v.layout == 12 && v.table == 0 && v.cid == 5);
+    // the only $TOC entry is the global 0xfffe/0xfffe partition
+    const uint32_t pt = SMEM_SIZE - kPtableBytes;
+    assert(s.get(pt + kPtableHdrBytes + 12) == (0xfffeu | (0xfffeu << 16)));
+    // a real host id with no private partition falls back to the global one
+    FakeSmem s2;
+    buildSmem(s2, geoms[2], ST_CLOSED);
+    RoView ro2{s2};
+    const ChannelView v2 = findChannel(ro2, channelName(), RPM_EDGE, RPM_EDGE);
+    assert(v2.err == OK && v2.cid == 5 && v2.infoOff == v.infoOff);
+    assert(s.writes == 0 && s2.writes == 0);
+  }
+  puts("43. W37B-1 rpm kHostAny: global 0xfffe/0xfffe partition found without a private one: ok");
+
+  // R14. W37B-1: backward cached list. alloc table + info + fifo live in the
+  //      cached list (grows down from the partition end); lookup must find them
+  //      with the exact smem.c offset math for several cachelines.
+  {
+    static const uint32_t cls[] = {16u, 32u, 64u, 128u};
+    for (unsigned c = 0; c < sizeof(cls) / sizeof(cls[0]); ++c) {
+      for (unsigned t = 0; t < 2u; ++t) {
+        FakeSmem s;
+        const Geom g = mkGeom(12, t, t == 1, 0x400, 9, 0, PLACE_CACHED, cls[c]);
+        buildSmem(s, g, ST_CLOSED);
+        s.txInfo = ~0u;
+        RoView ro{s};
+        const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
+        assert(v.err == OK && v.layout == 12 && v.table == t && v.cid == 9);
+        assert(v.fifoSize == 0x400 && v.rxOff == v.txOff + 0x400);
+        // items sit INSIDE the cached region (above free_cached, below the end)
+        const uint32_t po = 0x20000, ps = 0x40000;
+        const uint32_t freeCached = s.get(po + 20);
+        assert(v.infoOff >= po + freeCached && v.infoOff < po + ps);
+        assert(v.fifoOff >= po + freeCached && v.fifoOff < po + ps);
+        // first (alloc) entry header = base + size - ALIGN(16, cl)
+        const uint32_t step = (16u + cls[c] - 1u) / cls[c] * cls[c];
+        assert(s.get(po + ps - step) == (kEntryCanary | (uint32_t(t == 0 ? 13u : 266u) << 16)));
+        // the uncached list is empty: nothing was found there
+        assert(s.get(po + 16) == 32u);
+        assert(s.writes == 0);
+      }
+    }
+    // an item that is in neither list is a clean NOT_FOUND, never a fault
+    FakeSmem s;
+    buildSmem(s, mkGeom(12, 0, false, 0x400, 5, 0, PLACE_CACHED, 64), ST_CLOSED);
+    RoView ro{s};
+    Item it;
+    unsigned lay = 0;
+    assert(lookupItem(ro, 12345u, kHostAny, &it, &lay) == E_NOT_FOUND && lay == LAYOUT_V12);
+    // hostile cached list: bad canary / size past the partition -> hard errors
+    FakeSmem sb;
+    buildSmem(sb, mkGeom(12, 0, false, 0x400, 5, 0, PLACE_CACHED, 64), ST_CLOSED);
+    sb.put(0x20000 + 0x40000 - 64, 0xdead);  // first cached header canary
+    RoView rob{sb};
+    assert(findChannel(rob, channelName(), RPM_EDGE, kHostAny).err == E_LAYOUT);
+    FakeSmem sc;
+    buildSmem(sc, mkGeom(12, 0, false, 0x400, 5, 0, PLACE_CACHED, 64), ST_CLOSED);
+    sc.put(0x20000 + 0x40000 - 64 + 4, 0x7ffffff0u);  // absurd size
+    RoView roc{sc};
+    assert(findChannel(roc, channelName(), RPM_EDGE, kHostAny).err == E_BOUNDS);
+    // free_cached past the partition size is refused
+    FakeSmem sd;
+    buildSmem(sd, mkGeom(12, 0, false, 0x400, 5, 0, PLACE_CACHED, 64), ST_CLOSED);
+    sd.put(0x20000 + 20, 0x50000u);
+    RoView rod{sd};
+    assert(findChannel(rod, channelName(), RPM_EDGE, kHostAny).err == E_BOUNDS);
+  }
+  puts("44. W37B-1 rpm cached list: alloc+info+fifo found by backward walk, 4 cachelines x 2 tables: ok");
+
+  // R15. W37B-1: hybrid image (sbl_ver=0x000B0000 + $TOC magic): the global
+  //      partition has no such item, so the ladder falls through to the legacy
+  //      smem_header.toc[item]. Hard errors must still fail immediately.
+  {
+    for (unsigned t = 0; t < 2u; ++t) {
+      FakeSmem s;
+      const Geom g = mkGeom(12, t, false, 0x400, 5, 0, PLACE_HYBRID, 64);
+      buildSmem(s, g, ST_CLOSED);
+      assert(s.get(kVersionOff + kVersionSbl * 4) == 0x000B0000u);  // 720896
+      assert(s.get(SMEM_SIZE - kPtableBytes) == kPtableMagic);
+      RoView ro{s};
+      const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
+      assert(v.err == OK && v.layout == 12 && v.table == t && v.cid == 5);
+      assert(v.sblVersion == 0x000B0000u);
+      assert(s.writes == 0);
+    }
+    // $TOC present, item absent from BOTH the partition and the legacy toc:
+    // clean E_NOT_FOUND on both tables, and the view reports the table tested.
+    FakeSmem s;
+    s.put(kVersionOff + kVersionSbl * 4, 0x000B0000u);
+    s.put(kInitializedOff, 1);
+    V12Builder b(s, 0x20000, 0x40000, 64);
+    RoView ro{s};
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
+    assert(v.err == E_NOT_FOUND && v.layout == LAYOUT_V12 && v.table == 1);
+    // legacy toc entry present but its offset leaves SMEM: hard E_BOUNDS, no retry
+    FakeSmem s2;
+    s2.put(kInitializedOff, 1);
+    V12Builder b2(s2, 0x20000, 0x40000, 64);
+    v11Item(s2, 13, SMEM_SIZE - 16, 0x1000);
+    RoView ro2{s2};
+    assert(findChannel(ro2, channelName(), RPM_EDGE, kHostAny).err == E_BOUNDS);
+    // a corrupt $PRT magic is a hard E_LAYOUT: it must NOT fall through to a
+    // valid legacy toc
+    FakeSmem s3;
+    buildSmem(s3, mkGeom(12, 0, false, 0x400, 5, 0, PLACE_HYBRID, 64), ST_CLOSED);
+    s3.put(0x20000, 0xbad0bad0u);
+    RoView ro3{s3};
+    assert(findChannel(ro3, channelName(), RPM_EDGE, kHostAny).err == E_LAYOUT);
+  }
+  puts("45. W37B-1 rpm hybrid: $TOC + sbl 0x000B0000 falls back to legacy toc[13]/[266]; hard errors stay hard: ok");
+
+  // R16. W37B-1: 3-way ladder order. A private APPS<->host partition wins over
+  //      the global one for a real host id; kHostAny never looks at it.
+  {
+    FakeSmem s;
+    s.put(kVersionOff + kVersionSbl * 4, 12u << 16);
+    const EdgeTable tb = edgeTable(0);
+    // global partition: alloc + info + fifo for cid 5 (the one we expect for ANY)
+    V12Builder g(s, 0x20000, 0x40000, 0);
+    const uint32_t gAlloc = g.add(tb.alloc, 64 * kAllocEntryBytes);
+    g.add(tb.info + 5, 2 * kInfoByteBytes);
+    g.add(tb.fifo + 5, 0x800);
+    // private partition APPS(0)<->host 3, same items but cid 6 at other offsets
+    const uint32_t pt = SMEM_SIZE - kPtableBytes;
+    s.put(pt + 8, 2);
+    const uint32_t e1 = pt + kPtableHdrBytes + kPtableEntryBytes;
+    s.put(e1, 0x60000);
+    s.put(e1 + 4, 0x40000);
+    s.put(e1 + 12, 3u << 16);  // host0 = APPS (0), host1 = 3
+    s.put(0x60000, kPartMagic);
+    s.put(0x60000 + 12, 0x40000);
+    uint32_t cur = 32;
+    s.put(0x60000 + cur, kEntryCanary | (tb.alloc << 16));
+    s.put(0x60000 + cur + 4, 64 * kAllocEntryBytes);
+    const uint32_t pAlloc = 0x60000 + cur + kEntryHdrBytes;
+    cur += kEntryHdrBytes + 64 * kAllocEntryBytes;
+    s.put(0x60000 + 16, cur);
+    s.put(0x60000 + 20, 0x40000);
+    RoView ro{s};
+    Item it;
+    unsigned lay = 0;
+    assert(lookupItem(ro, tb.alloc, 3u, &it, &lay) == OK && it.off == pAlloc);   // private wins
+    assert(lookupItem(ro, tb.alloc, kHostAny, &it, &lay) == OK && it.off == gAlloc);  // ANY = global
+    assert(lookupItem(ro, tb.alloc, 4u, &it, &lay) == OK && it.off == gAlloc);   // other host = global
+    // host ids >= kHostCount are not partition indices: treated as global
+    assert(lookupItem(ro, tb.alloc, kHostCount, &it, &lay) == OK && it.off == gAlloc);
+  }
+  puts("46. W37B-1 rpm ladder: private partition > global > legacy toc, kHostAny = global: ok");
+
+  // R17. W37B-1: SMD alloc entry flags filter: edge match AND (PACKET or !STREAM).
+  {
+    struct { uint32_t flags; bool want; } cases[] = {
+        {RPM_EDGE | kFlagPacket, true},               // packet
+        {RPM_EDGE, true},                             // neither bit: tolerated
+        {RPM_EDGE | kFlagPacket | kFlagStream, true}, // packet wins
+        {RPM_EDGE | kFlagStream, false},              // pure stream: refused
+        {14u | kFlagPacket, false},                   // other edge: refused
+        {0u, false},
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+      FakeSmem s;
+      buildSmem(s, geoms[2], ST_CLOSED);
+      s.put(0x20000 + 32 + kEntryHdrBytes + 24, cases[i].flags);  // alloc entry 0 flags
+      RoView ro{s};
+      const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
+      assert((v.err == OK) == cases[i].want);
+      if (cases[i].want) assert(v.flags == cases[i].flags);
+    }
+  }
+  puts("47. W37B-1 rpm alloc flags: edge match + (PACKET or !STREAM) filter: ok");
+
+  // R18. W37B-1: read-only invariant, compile-time and runtime. The level-1 path
+  //      (findChannel + lookups) only needs read32; a type with NO write32 must
+  //      still instantiate every template, so no store can compile through it.
+  {
+    struct OnlyRead {
+      const FakeSmem &s;
+      uint32_t read32(uint32_t off) const { return s.get(off); }
+    };
+    static_assert(!CanWrite<OnlyRead>::value, "level-1 accessor has no write32");
+    static_assert(!CanRing<OnlyRead>::value, "level-1 accessor cannot ring the APCS bell");
+    static_assert(!CanWrite<RoView>::value, "RoView stays read-only");
+    FakeSmem s;
+    buildSmem(s, mkGeom(12, 0, false, 0x400, 5, 0, PLACE_CACHED, 64), ST_CLOSED);
+    OnlyRead ro{s};
+    assert(findChannel(ro, channelName(), RPM_EDGE, kHostAny).err == OK);
+    FakeSmem h;
+    buildSmem(h, mkGeom(12, 1, true, 0x400, 7, 0, PLACE_HYBRID, 64), ST_CLOSED);
+    OnlyRead roh{h};
+    assert(findChannel(roh, channelName(), RPM_EDGE, kHostAny).err == OK);
+    assert(s.writes == 0 && h.writes == 0);  // zero stores, whole discovery
+  }
+  puts("48. W37B-1 rpm read-only: discovery compiles with a write32-less accessor, zero stores: ok");
+
   // R12. fifo too small / not a power of two: Session refuses to send.
   {
-    Geom tiny = {12, 0, false, 0x40, 5, 0};  // 64 B half < 72 B packet + slack
+    Geom tiny = mkGeom(12, 0, false, 0x40, 5, 0);  // 64 B half < 72 B packet + slack
     FakeSmem s;
     FakeApcs a;
     a.smem = &s;
     buildSmem(s, tiny, ST_CLOSED);
     RoView ro{s};
-    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, RPM_EDGE);
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
     assert(v.err == OK);
     Session<FakeSmem, FakeApcs> ses(s, a, v);
     assert(ses.feasible() == E_FIFO_SMALL);
     assert(ses.open().err == E_FIFO_SMALL);
     assert(s.writes == 0 && a.bells == 0);  // refused before any store or doorbell
-    Geom odd = {12, 0, false, 0x300, 5, 0};  // not a power of two
+    Geom odd = mkGeom(12, 0, false, 0x300, 5, 0);  // not a power of two
     FakeSmem s2;
     FakeApcs a2;
     buildSmem(s2, odd, ST_CLOSED);
     RoView ro2{s2};
-    const ChannelView v2 = findChannel(ro2, channelName(), RPM_EDGE, RPM_EDGE);
+    const ChannelView v2 = findChannel(ro2, channelName(), RPM_EDGE, kHostAny);
     Session<FakeSmem, FakeApcs> ses2(s2, a2, v2);
     assert(ses2.feasible() == E_FIFO_SMALL);
   }

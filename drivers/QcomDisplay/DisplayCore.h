@@ -282,6 +282,51 @@ inline uint32_t countNonZero(const Src &s, uint32_t *firstX, uint32_t *firstY) {
   return total;
 }
 
+// W37B-2: bounding box of the non-zero pixels of a BGRA source plus the first
+// non-zero colour and 4 quarter-point samples inside the box (2x2 grid at
+// 1/4, 3/4 of the box extent). Alpha (p[3]) is ignored, same rule as
+// countNonZero. Fail-closed: an insane Src or an all-zero surface yields a
+// fully zeroed box (bbox 0,0..0,0). Every access stays inside the range
+// proven by srcSane (stride >= w*4, stride*h <= bytes).
+struct BlitBox {
+  uint32_t nz, minX, minY, maxX, maxY, firstRgb, s[4];
+};
+
+inline BlitBox scanBox(const Src &s) {
+  BlitBox b = {0, 0, 0, 0, 0, 0, {0, 0, 0, 0}};
+  if (!srcSane(s)) return b;
+  uint32_t minX = 0xffffffffu, minY = 0xffffffffu, maxX = 0, maxY = 0;
+  uint32_t nz = 0, first = 0;
+  bool found = false;
+  for (uint32_t y = 0; y < s.h; ++y) {
+    const uint8_t *row = s.px + uint64_t(y) * s.stride;
+    for (uint32_t x = 0; x < s.w; ++x) {
+      const uint8_t *p = row + uint64_t(x) * 4;
+      if ((p[0] | p[1] | p[2]) == 0) continue;
+      ++nz;
+      if (!found) {
+        found = true;
+        first = (uint32_t(p[2]) << 16) | (uint32_t(p[1]) << 8) | uint32_t(p[0]);
+      }
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (!found) return b;
+  b.nz = nz;
+  b.minX = minX; b.minY = minY; b.maxX = maxX; b.maxY = maxY;
+  b.firstRgb = first;
+  for (uint32_t i = 0; i < 4; ++i) {
+    const uint32_t sx = minX + ((maxX - minX) * (1 + 2 * (i & 1))) / 4;
+    const uint32_t sy = minY + ((maxY - minY) * (1 + 2 * (i >> 1))) / 4;
+    const uint8_t *p = s.px + uint64_t(sy) * s.stride + uint64_t(sx) * 4;
+    b.s[i] = (uint32_t(p[2]) << 16) | (uint32_t(p[1]) << 8) | uint32_t(p[0]);
+  }
+  return b;
+}
+
 inline void storePx(const Fb &f, uint8_t *dp, const uint8_t *sp) {
   const uint8_t b = sp[0], g = sp[1], r = sp[2];
   if (f.order == Order::RGB) {
@@ -603,6 +648,8 @@ struct Session {
   // pattern written to the retained FB stays on glass. 0 = never hold.
   uint32_t lastFullNz = 0;
   uint32_t lastFirstX = 0, lastFirstY = 0;
+  // W37B-2: bbox/first/4-sample scan of the source on swap 1 and swap 10 only.
+  BlitBox lastBox = {0, 0, 0, 0, 0, 0, {0, 0, 0, 0}};
   uint32_t holdBlits = 0;
   uint32_t heldBlits = 0;  // swaps actually held so far
   // SetColorRemapMode / GetColorRemapMode round-trip value.
@@ -702,6 +749,8 @@ struct Session {
           lastBlitValid = true;
           // W36B-2: whole-surface scan (only on the sparse logged frames).
           lastFullNz = countNonZero(srcs[i], &lastFirstX, &lastFirstY);
+          // W37B-2: swaps is the pre-increment count: 0 = Swap 1, 9 = Swap 10.
+          if (swaps == 0 || swaps == 9) lastBox = scanBox(srcs[i]);
           break;
         }
       }

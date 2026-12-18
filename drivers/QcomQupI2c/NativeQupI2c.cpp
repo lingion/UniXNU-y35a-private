@@ -210,6 +210,96 @@ struct ApcsDoorbell {
   void pollDelay() const { IODelay(10); }
 };
 
+// Bounded failure dump (<= 28 lines). Reads only: SmemRo has no write32 and the
+// APCS page is never mapped on this path. Every offset goes through rd32().
+void rpmDump(const SmemRo &ro) {
+  using namespace rpmsmd;
+  uint32_t w[4] = {0, 0, 0, 0};
+  unsigned lines = 0;
+  if (rd32(ro, kInitializedOff, &w[0]) && rd32(ro, kInitializedOff + 4u, &w[1]) &&
+      rd32(ro, kInitializedOff + 8u, &w[2])) {
+    IOLog("Y35A-QUP: rpm dump hdr init=%u free_off=0x%x avail=0x%x\n", w[0], w[1], w[2]);
+    ++lines;
+  }
+  static const uint32_t items[2] = {13u, 266u};
+  for (unsigned k = 0; k < 2u; ++k) {
+    const uint32_t e = kTocOff + items[k] * kTocEntryBytes;
+    if (rd32(ro, e, &w[0]) && rd32(ro, e + 4u, &w[1]) && rd32(ro, e + 8u, &w[2]) &&
+        rd32(ro, e + 12u, &w[3])) {
+      IOLog("Y35A-QUP: rpm dump toc%u a=%u o=0x%x s=%u x=0x%x\n", items[k], w[0], w[1], w[2], w[3]);
+      ++lines;
+    }
+  }
+  const uint32_t pt = SMEM_SIZE - kPtableBytes;
+  uint32_t magic = 0, ver = 0, num = 0;
+  if (!rd32(ro, pt, &magic) || !rd32(ro, pt + 4u, &ver) || !rd32(ro, pt + 8u, &num)) return;
+  IOLog("Y35A-QUP: rpm dump $TOC magic=0x%08x ver=%u n=%u\n", magic, ver, num);
+  ++lines;
+  if (magic == kPtableMagic && ver == 1u &&
+      num <= (kPtableBytes - kPtableHdrBytes) / kPtableEntryBytes) {
+    unsigned shown = 0;
+    uint32_t prtOff[4], prtSize[4];
+    unsigned nprt = 0;
+    for (uint32_t i = 0; i < num && shown < 12u; ++i) {
+      const uint32_t e = pt + kPtableHdrBytes + i * kPtableEntryBytes;
+      uint32_t off = 0, sz = 0, fl = 0, hosts = 0, cl = 0;
+      if (!rd32(ro, e, &off) || !rd32(ro, e + 4u, &sz) || !rd32(ro, e + 8u, &fl) ||
+          !rd32(ro, e + 12u, &hosts) || !rd32(ro, e + 16u, &cl))
+        break;
+      if (off == 0u || sz == 0u) continue;
+      IOLog("Y35A-QUP: rpm dump pt%u h=%u/%u o=0x%x s=0x%x f=0x%x cl=%u\n", i, hosts & 0xffffu,
+            hosts >> 16, off, sz, fl, cl);
+      ++shown;
+      ++lines;
+      if (nprt < 4u && inSmem(off, sz) && sz >= kPartHdrBytes) {
+        prtOff[nprt] = off;
+        prtSize[nprt] = sz;
+        ++nprt;
+      }
+    }
+    for (unsigned k = 0; k < nprt && k < 2u; ++k) {
+      uint32_t pm = 0, h0 = 0, h1 = 0, sz = 0, fu = 0, fc = 0;
+      const uint32_t o = prtOff[k];
+      if (!rd32(ro, o, &pm) || !rd32(ro, o + 4u, &h0) || !rd32(ro, o + 8u, &h1) ||
+          !rd32(ro, o + 12u, &sz) || !rd32(ro, o + 16u, &fu) || !rd32(ro, o + 20u, &fc))
+        continue;
+      IOLog("Y35A-QUP: rpm dump prt magic=0x%08x h=%u/%u sz=0x%x fu=0x%x fc=0x%x\n", pm,
+            h0 & 0xffffu, h1 & 0xffffu, sz, fu, fc);
+      ++lines;
+    }
+  }
+  // Non-empty SMD alloc entries (<= 8 per table) found by the same ladder.
+  for (unsigned t = 0; t < 2u; ++t) {
+    Item alloc;
+    unsigned layout = LAYOUT_NONE;
+    const unsigned e = lookupItem(ro, edgeTable(t).alloc, kHostAny, &alloc, &layout);
+    if (e != OK) {
+      IOLog("Y35A-QUP: rpm dump alloc%u err=%u\n", t, e);
+      ++lines;
+      continue;
+    }
+    unsigned shown = 0;
+    const uint32_t n = alloc.size / kAllocEntryBytes;
+    for (uint32_t i = 0; i < n && i < kAllocTblEntries && shown < 8u; ++i) {
+      const uint32_t eo = alloc.off + i * kAllocEntryBytes;
+      uint32_t nm[5] = {0, 0, 0, 0, 0}, cid = 0, fl = 0, ref = 0;
+      if (!inSmem(eo, kAllocEntryBytes)) break;
+      bool ok = rd32(ro, eo + 20u, &cid) && rd32(ro, eo + 24u, &fl) && rd32(ro, eo + 28u, &ref);
+      for (unsigned k = 0; ok && k < 5u; ++k) ok = rd32(ro, eo + 4u * k, &nm[k]);
+      if (!ok || (ref == 0u && (nm[0] & 0xffu) == 0u)) continue;
+      char name[21];
+      for (unsigned k = 0; k < 20u; ++k) {
+        const char c = char(nm[k >> 2] >> (8u * (k & 3u)));
+        name[k] = (c >= 0x20 && c < 0x7f) ? c : (c == 0 ? 0 : '?');
+      }
+      name[20] = 0;
+      IOLog("Y35A-QUP: rpm dump t%u[%u] %s cid=%u f=0x%x ref=%u\n", t, i, name, cid, fl, ref);
+      ++shown;
+      if (++lines >= 28u) return;
+    }
+  }
+}
+
 void rpmLogView(const rpmsmd::ChannelView &v) {
   IOLog("Y35A-QUP: rpm smem sbl_ver=%u layout=v%u table=%u err=%u\n", v.sblVersion,
         v.layout, v.table, v.err);
@@ -242,9 +332,13 @@ bool rpmProbe() {
   mem.base = static_cast<uintptr_t>(sm->getVirtualAddress());
   // Discovery goes through the const SmemRo view: it has no write32.
   const SmemRo &ro = mem;
-  const rpmsmd::ChannelView v =
-      rpmsmd::findChannel(ro, rpmsmd::channelName(), rpmsmd::RPM_EDGE, rpmsmd::RPM_EDGE);
+  // The RPM edge has no qcom,remote-pid in mainline: remote host = HOST_ANY, so
+  // lookups use the global partition / legacy toc. edge stays 15 for the
+  // alloc-entry flags match.
+  const rpmsmd::ChannelView v = rpmsmd::findChannel(ro, rpmsmd::channelName(),
+                                                    rpmsmd::RPM_EDGE, rpmsmd::kHostAny);
   rpmLogView(v);
+  if (v.err != rpmsmd::OK && level >= 1) rpmDump(ro);
   bool touched = false;
   if (level >= 2) {
     if (v.err != rpmsmd::OK) {

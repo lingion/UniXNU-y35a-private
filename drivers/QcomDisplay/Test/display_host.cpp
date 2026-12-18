@@ -842,6 +842,98 @@ int main() {
     puts("25. hold: first N SwapEnds skip the blit, then compose: ok");
   }
 
+  // 26. W37B-2 scanBox / BlitBox (REPORT W37A-1 section 5).
+  {
+    const uint32_t BW = 720, BH = 1280, BS = BW * 4;
+    std::vector<uint8_t> buf(uint64_t(BS) * BH, 0);
+    const Src bs = {buf.data(), buf.size(), BW, BH, BS};
+    // (a) blank surface: zeroed box. Alpha alone never counts as non-zero.
+    BlitBox b = scanBox(bs);
+    assert(b.nz == 0 && b.minX == 0 && b.minY == 0 && b.maxX == 0 && b.maxY == 0);
+    assert(b.firstRgb == 0 && b.s[0] == 0 && b.s[1] == 0 && b.s[2] == 0 && b.s[3] == 0);
+    for (size_t i = 3; i < buf.size(); i += 4) buf[i] = 0xff;
+    b = scanBox(bs);
+    assert(b.nz == 0 && b.maxX == 0 && b.maxY == 0 && b.firstRgb == 0);
+    for (size_t i = 3; i < buf.size(); i += 4) buf[i] = 0;
+    // (b) single pixel (139,673) = 0x112233 (BGRA bytes 33 22 11).
+    {
+      uint8_t *p = &buf[uint64_t(673) * BS + uint64_t(139) * 4];
+      p[0] = 0x33; p[1] = 0x22; p[2] = 0x11; p[3] = 0x80;
+      b = scanBox(bs);
+      assert(b.nz == 1);
+      assert(b.minX == 139 && b.minY == 673 && b.maxX == 139 && b.maxY == 673);
+      assert(b.firstRgb == 0x112233u);
+      for (uint32_t i = 0; i < 4; ++i) assert(b.s[i] == 0x112233u);
+      p[0] = p[1] = p[2] = p[3] = 0;
+    }
+    // (c) 2652-pixel rect 139..580 x 673..678 (442 x 6), per-pixel colour.
+    {
+      for (uint32_t y = 673; y <= 678; ++y)
+        for (uint32_t x = 139; x <= 580; ++x) {
+          uint8_t *p = &buf[uint64_t(y) * BS + uint64_t(x) * 4];
+          p[0] = uint8_t(0x40 + (x & 0x3f)); p[1] = uint8_t(0x80 + (y & 0x3f));
+          p[2] = 0x11; p[3] = 0;
+        }
+      b = scanBox(bs);
+      assert(b.nz == 2652u && 442u * 6u == 2652u);
+      assert(b.minX == 139 && b.minY == 673 && b.maxX == 580 && b.maxY == 678);
+      assert(b.firstRgb == ((0x11u << 16) | (uint32_t(0x80 + (673 & 0x3f)) << 8) |
+                            uint32_t(0x40 + (139 & 0x3f))));
+      for (uint32_t i = 0; i < 4; ++i) {
+        const uint32_t sx = b.minX + ((b.maxX - b.minX) * (1 + 2 * (i & 1))) / 4;
+        const uint32_t sy = b.minY + ((b.maxY - b.minY) * (1 + 2 * (i >> 1))) / 4;
+        assert(sx >= b.minX && sx <= b.maxX && sy >= b.minY && sy <= b.maxY);
+        const uint8_t *p = &buf[uint64_t(sy) * BS + uint64_t(sx) * 4];
+        const uint32_t want =
+            (uint32_t(p[2]) << 16) | (uint32_t(p[1]) << 8) | uint32_t(p[0]);
+        assert(want != 0 && b.s[i] == want);
+      }
+    }
+    // (d) insane Src: stride < w*4, null px, zero extent -> zeroed box, no read.
+    {
+      const Src bad = {buf.data(), buf.size(), BW, BH, BW * 4 - 1};
+      b = scanBox(bad);
+      assert(b.nz == 0 && b.minX == 0 && b.minY == 0 && b.maxX == 0 && b.maxY == 0);
+      assert(b.firstRgb == 0 && b.s[0] == 0 && b.s[3] == 0);
+      const Src shortBuf = {buf.data(), uint64_t(BS) * BH - 1, BW, BH, BS};
+      assert(scanBox(shortBuf).nz == 0);
+      const Src nul = {nullptr, 0, BW, BH, BS};
+      assert(scanBox(nul).nz == 0);
+      const Src zw = {buf.data(), buf.size(), 0, BH, BS};
+      assert(scanBox(zw).nz == 0);
+    }
+    puts("26. scanBox BlitBox: blank, single px, 2652 rect, insane Src: ok");
+  }
+
+  // 27. W37B-2 Session::lastBox is filled on swap 1 (swaps==0) and swap 10
+  // (swaps==9) only; intermediate logged swaps leave it untouched.
+  {
+    std::vector<uint8_t> m2(kSize, 0x5a);
+    Fb fb2 = {m2.data(), kSize, kWidth, kHeight, kStride, Order::RGB};
+    std::vector<uint8_t> px = pattern(0x77);
+    gSurf.clear();
+    gSurf.push_back({9, Src{px.data(), px.size(), W, H, SS}});
+    Session q;
+    q.resolver.fn = resolver;
+    q.resolver.ctx = &gSurf;
+    assert(q.lastBox.nz == 0 && q.lastBox.maxX == 0);
+    for (uint32_t n = 1; n <= 10; ++n) {
+      const uint64_t id = begin(q, fb2);
+      std::vector<uint8_t> t = frame(uint32_t(id));
+      addLayer(t, 0, 9, Rect{0, 0, W, H}, Rect{0, 0, W, H});
+      assert(end(q, fb2, t) == Ok);
+      if (n == 1 || n == 10) {
+        assert(q.lastBox.nz == W * H);
+        assert(q.lastBox.minX == 0 && q.lastBox.minY == 0);
+        assert(q.lastBox.maxX == W - 1 && q.lastBox.maxY == H - 1);
+        assert(q.lastBox.firstRgb == ((0x77u << 16) | (0x20u << 8) | 0x10u));
+      }
+      if (n == 1) q.lastBox.nz = 0xdeadu;  // sentinel: swaps 2..9 must not touch
+      if (n == 9) assert(q.lastBox.nz == 0xdeadu);
+    }
+    puts("27. Session::lastBox populated on swap 1 and swap 10 only: ok");
+  }
+
   puts("display_host: all passed");
   return 0;
 }

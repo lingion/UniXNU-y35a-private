@@ -435,6 +435,8 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   // W36B-2: full-frame scan result of the same logged frame.
   const uint32_t fullNz = session.lastFullNz, firstX = session.lastFirstX,
                  firstY = session.lastFirstY;
+  // W37B-2: bbox/first/4-sample box of swap 1 and 10, copied under the gate.
+  const displaycore::BlitBox box = session.lastBox;
   // W34B-2: raw SwapEnd words, each read ONCE (bounded: first 8 SwapEnds,
   // every 256th, first 16 rejected SwapEnds).
   const bool rawWanted = isSwapEnd && call.st &&
@@ -492,6 +494,11 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
           "hdr0..3=%08x,%08x,%08x,%08x\n",
           swaps, blitSid, fullNz, firstX, firstY, uint32_t(ktime >> 32), uint32_t(ktime),
           hdr[0], hdr[1], hdr[2], hdr[3]);
+  // W37B-2: bounding box of non-zero pixels, only for swap 1 and swap 10.
+  if (isSwapEnd && blitValid && (swapN == 1 || swapN == 10))
+    IOLog("Y35A-DISP: BlitBox swap=%u bbox=%u,%u..%u,%u first=%06x s=%06x,%06x,%06x,%06x\n",
+          swapN, box.minX, box.minY, box.maxX, box.maxY, box.firstRgb, box.s[0], box.s[1],
+          box.s[2], box.s[3]);
   if (rawWanted) {
     IOLog("Y35A-DISP: SwapEndRaw rc=%u why=%u maskExtra=%08x skip=%u id=%08x mask=%08x,%08x "
           "valid=%08x,%08x,%08x sid=%08x,%08x,%08x xf=%08x,%08x,%08x\n",
