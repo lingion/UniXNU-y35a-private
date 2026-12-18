@@ -1,0 +1,57 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index c5a9ac2..795240f 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -179,10 +179,12 @@ static boolean_t y35a_sb_armed;
+  * datamigrator (p_comm "com.apple.datami"/"com.apple.migrat"/"datamigrator")
+  * and mediaserverd, with an independent per-process cap so no single
+  * process can starve the others out of the 12 slots.
++ * v3: adds lsd (exact "lsd\0" match so lsdiconservice cannot take its
++ * slots) and profiled; 6 classes x 3 threads = 18 slots.
+  */
+-#define Y35A_SB_BT_MAX 12
++#define Y35A_SB_BT_MAX 18
+ #define Y35A_SB_BT_NF 24
+-#define Y35A_SB_BT_NPROC 4
++#define Y35A_SB_BT_NPROC 6
+ #define Y35A_SB_BT_PER_PROC 3
+ struct y35a_sb_bt_ent {
+ 	int         pid;
+@@ -196,7 +198,7 @@ struct y35a_sb_bt_ent {
+ };
+ static struct y35a_sb_bt_ent y35a_sb_bt_ents[Y35A_SB_BT_MAX];
+ static int y35a_sb_bt_n;
+-/* per-process captured counts: 0=SpringBoard 1=backboardd 2=datamigrator 3=mediaserverd */
++/* per-process captured counts: 0=SpringBoard 1=backboardd 2=datamigrator 3=mediaserverd 4=lsd 5=profiled */
+ static int y35a_sb_bt_pn[Y35A_SB_BT_NPROC];
+ extern uint64_t         proc_uniqueid(void *p);
+ extern uint64_t         proc_was_throttled(void *p);
+@@ -746,10 +748,13 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+ 		y35a_sb_sb_n = 0;
+ 		y35a_sb_bb_n = 0;
+ 		y35a_sb_bt_n = 0;
+-		y35a_sb_bt_pn[0] = 0;
+-		y35a_sb_bt_pn[1] = 0;
+-		y35a_sb_bt_pn[2] = 0;
+-		y35a_sb_bt_pn[3] = 0;
++		{
++			int y35a_i;
++
++			for (y35a_i = 0; y35a_i < Y35A_SB_BT_NPROC; y35a_i++) {
++				y35a_sb_bt_pn[y35a_i] = 0;
++			}
++		}
+ 		y35a_sb_armed = FALSE;
+ 		if (y35a_exec_trace_on() && OSDecrementAtomic(&y35a_sb_runs) > 0) {
+ 			y35a_sb_armed = TRUE;
+@@ -1651,6 +1656,10 @@ kcdata_record_thread_snapshot(
+ 							y35a_bp = 2;
+ 						} else if (strncmp(y35a_bn, "mediaserverd", 12) == 0) {
+ 							y35a_bp = 3;
++						} else if (strncmp(y35a_bn, "lsd", 4) == 0) {
++							y35a_bp = 4;
++						} else if (strncmp(y35a_bn, "profiled", 9) == 0) {
++							y35a_bp = 5;
+ 						}
+ 					}
+ 

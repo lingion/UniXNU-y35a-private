@@ -1,0 +1,126 @@
+diff --git a/bsd/kern/kern_y35a_sandbox_stub.c b/bsd/kern/kern_y35a_sandbox_stub.c
+index aca1e23..af253d4 100644
+--- a/bsd/kern/kern_y35a_sandbox_stub.c
++++ b/bsd/kern/kern_y35a_sandbox_stub.c
+@@ -1,5 +1,5 @@
+ /*
+- * Y35A Sandbox allow-stub (native-y35a-sandbox-allow-stub-v1).
++ * Y35A Sandbox allow-stub (native-y35a-sandbox-allow-stub-v2).
+  *
+  * HACK(Y35A-BRINGUP): with no "Sandbox" MAC policy registered,
+  * __mac_syscall("Sandbox", ...) fails with ENOPOLICY and libsystem_sandbox
+@@ -16,8 +16,21 @@
+  *              tests the syscall rc (0x180aeb374 csetm). We validate the
+  *              header with copyin and return 0.
+  *
+- * Every other call returns ENOSYS, so libsystem_sandbox still sees a failure
+- * (-1), the same as today. Registration is skipped if a policy named
++ * v2 adds (ABI from libsystem_sandbox / libsandbox.1 disassembly):
++ *   call 0x00  set_profile (sandbox_apply_container, bytecode form):
++ *              arg -> 0x20 {bytecode, bytecode_len, container, container_len};
++ *              rc only. copyin + return 0.
++ *   call 0x01  set_named_profile (sandbox_init_with_parameters 0x180aeae1c,
++ *              sandbox_apply_container named form): arg -> 0x18
++ *              {name, container|0, container_len|0}; rc only. copyin + 0.
++ *   call 0x06  extension_consume (0x180aeb7a8): arg -> 0x18
++ *              {token, token_len, int64 *handle_out}; on rc==0 userspace
++ *              returns *handle_out (uninitialised), so we copyout a
++ *              positive handle.
++ *   call 0x07  extension_release / release_file: arg -> 0x18, input only.
++ *
++ * Everything else (incl. 0x05 extension_issue, whose output is a
++ * kernel-formatted token) returns ENOSYS with a rate-limited log. Registration is skipped if a policy named
+  * "Sandbox" is already registered.
+  */
+ #include <sys/param.h>
+@@ -45,13 +58,21 @@ extern vm_offset_t gPanicBase;
+ #define Y35A_SBX_TMARK(v) do { } while (0)
+ #endif
+ 
++#define Y35A_SBX_CALL_SET_PROFILE 0x00
++#define Y35A_SBX_CALL_SET_NAMED   0x01
+ #define Y35A_SBX_CALL_CHECK       0x02
++#define Y35A_SBX_CALL_EXT_CONSUME 0x06
++#define Y35A_SBX_CALL_EXT_RELEASE 0x07
+ #define Y35A_SBX_CALL_CHECK_BULK  0x15
+ #define Y35A_SBX_BULK_HDR_SIZE    0x38
++#define Y35A_SBX_SET_PROFILE_SIZE 0x20
++#define Y35A_SBX_ARGS3_SIZE       0x18
+ 
+ void y35a_sandbox_stub_init(void);
+ 
+ static volatile UInt32 y35a_sbx_first_allow;
++static volatile SInt32 y35a_sbx_unhandled_logs;
++static volatile SInt64 y35a_sbx_ext_handle;
+ 
+ static void
+ y35a_sbx_note_allow(void)
+@@ -62,7 +83,7 @@ y35a_sbx_note_allow(void)
+ }
+ 
+ static int
+-y35a_sbx_policy_syscall(struct proc *p __unused, int call, user_addr_t arg)
++y35a_sbx_policy_syscall(struct proc *p, int call, user_addr_t arg)
+ {
+ 	int error;
+ 
+@@ -95,7 +116,50 @@ y35a_sbx_policy_syscall(struct proc *p __unused, int call, user_addr_t arg)
+ 		y35a_sbx_note_allow();
+ 		return 0;
+ 	}
++	case Y35A_SBX_CALL_SET_PROFILE: {
++		uint8_t args[Y35A_SBX_SET_PROFILE_SIZE];
++
++		error = copyin(arg, args, sizeof(args));
++		if (error != 0) {
++			return error;
++		}
++		y35a_sbx_note_allow();
++		return 0;
++	}
++	case Y35A_SBX_CALL_SET_NAMED:
++	case Y35A_SBX_CALL_EXT_RELEASE: {
++		uint64_t args[Y35A_SBX_ARGS3_SIZE / sizeof(uint64_t)];
++
++		error = copyin(arg, args, sizeof(args));
++		if (error != 0) {
++			return error;
++		}
++		y35a_sbx_note_allow();
++		return 0;
++	}
++	case Y35A_SBX_CALL_EXT_CONSUME: {
++		uint64_t args[Y35A_SBX_ARGS3_SIZE / sizeof(uint64_t)];
++		int64_t handle;
++
++		error = copyin(arg, args, sizeof(args));
++		if (error != 0) {
++			return error;
++		}
++		if (args[2] == 0) {
++			return EINVAL;
++		}
++		handle = OSIncrementAtomic64(&y35a_sbx_ext_handle) + 1;
++		error = copyout(&handle, (user_addr_t)args[2], sizeof(handle));
++		if (error != 0) {
++			return error;
++		}
++		y35a_sbx_note_allow();
++		return 0;
++	}
+ 	default:
++		if (OSIncrementAtomic(&y35a_sbx_unhandled_logs) < 32) {
++			printf("y35a_sbx: unhandled call=0x%x pid=%d\n", call, proc_pid(p));
++		}
+ 		return ENOSYS;
+ 	}
+ }
+@@ -106,7 +170,7 @@ static const struct mac_policy_ops y35a_sbx_ops = {
+ 
+ SECURITY_READ_ONLY_LATE(static struct mac_policy_conf) y35a_sbx_conf = {
+ 	.mpc_name = "Sandbox",
+-	.mpc_fullname = "Y35A Sandbox allow-stub (check/check_bulk only)",
++	.mpc_fullname = "Y35A Sandbox allow-stub v2 (check/init/apply)",
+ 	.mpc_labelnames = NULL,
+ 	.mpc_labelname_count = 0,
+ 	.mpc_ops = &y35a_sbx_ops,
