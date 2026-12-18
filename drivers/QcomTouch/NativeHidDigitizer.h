@@ -5,7 +5,11 @@
 // DigitizerBoot.h over rmi::RmiXport<NativeQupI2c>; the base class then
 // fetches the static MT1-style report descriptor (newReportDescriptor),
 // publishes HID properties and registerService()s (the 1090.270.6 start
-// flow documented in the certified shim). Each frame path is polled
+// flow documented in the certified shim). Silicon telemetry: handleStart logs
+// the whole PDT ("Y35A-TOUCH: pdt ...") and the F01 identity ("Y35A-TOUCH: id
+// ...") on success AND failure; boot-arg y35a_touch_any_prod=1 clears the F01
+// product-prefix gate (manufacturer/F01/F11/has_abs stay mandatory).
+// Each frame path is polled
 // attention (no IRQ registration in T3.2; T5 owns that): decode through
 // RmiCore, pack the MT1 blob, publish the snapshot under one IOLock.
 //

@@ -12,7 +12,9 @@
 //   - identity gate: manufacturer must equal cfg.want_mfg and the 10-byte
 //     product string must start with cfg.family_prefix ("家族字段" per plan
 //     Risks table; full product bytes are kept in res.product as evidence).
-//   - F01 or F11 missing after the PDT walk refuses boot (plan T2.2).
+//   - F01 or F11 missing after the PDT walk refuses boot (plan T2.2). F11 is
+//     PDT function 0x11 (rmi::FN_F11; Linux rmi_f11.c .func=0x11) — 0x03 is F03.
+//     An empty cfg.family_prefix skips only the product-string compare.
 //   - control block is ONE 12-byte write at f11.control (v4.9
 //     f11_write_control_regs shape, F11_CTRL_INIT candidate snapshot —
 //     UNVERIFIED PROVENANCE until the T0 device re-capture, same caveat as
@@ -47,7 +49,7 @@ enum Stage : unsigned {
 enum Refusal : unsigned {
   RefuseNone = 0,
   RefuseNoF01 = 1,       // PDT walk never found function 0x01
-  RefuseNoF11 = 2,       // PDT walk never found function 0x03 (plan T2.2)
+  RefuseNoF11 = 2,       // PDT walk never found function 0x11 (plan T2.2)
   RefuseIdentity = 3,    // manufacturer or family prefix mismatch
   RefuseNoAbs = 4,       // F11 without abs reporting cannot drive a digitizer
   RefuseWindow = 5,      // attention window arithmetic exceeded the model
@@ -58,7 +60,10 @@ static constexpr unsigned MAX_FNS = 8;
 
 struct Config {
   uint8_t want_mfg = rmi::SYNAPTICS_MFG_ID;
-  char family_prefix[8] = "S3202";  // prefix of the 10-byte F01 product id
+  // Prefix of the 10-byte F01 product id. An EMPTY prefix (family_prefix[0] ==
+  // '\0', opt-in via boot-arg y35a_touch_any_prod=1) skips ONLY the product
+  // string compare; manufacturer, F01, F11 and has_abs remain mandatory.
+  char family_prefix[8] = "S3202";
   rmi::Dim ts = rmi::TS_DIM;
   rmi::Dim lcd = rmi::LCD_DIM;
   uint32_t slave_addr = 0x20;       // DT reg of rmi4 (ADT writes 0x20)
@@ -90,8 +95,8 @@ template <class X, class LOG>
 inline bool bringUp(X &x, const Config &cfg, Result &res, LOG &log) {
   res.nfns = rmi::scanPdt(x, res.fns, MAX_FNS);
   log.stage(StagePdt);
-  res.i01 = rmi::findFunction(res.fns, res.nfns, 0x01);
-  res.i11 = rmi::findFunction(res.fns, res.nfns, 0x03);
+  res.i01 = rmi::findFunction(res.fns, res.nfns, rmi::FN_F01);
+  res.i11 = rmi::findFunction(res.fns, res.nfns, rmi::FN_F11);
   if (res.i01 == res.nfns) {
     res.refusal = RefuseNoF01;
     log.refusal(res.refusal);
@@ -109,8 +114,11 @@ inline bool bringUp(X &x, const Config &cfg, Result &res, LOG &log) {
   }
   log.stage(StageIdentity);
   unsigned plen = (unsigned)strlen(cfg.family_prefix);
-  if (res.manufacturer != cfg.want_mfg ||
-      !prefixMatch(res.product, cfg.family_prefix, plen)) {
+  // Empty prefix = any-product mode: manufacturer is still enforced, only the
+  // product-string compare is bypassed (full product stays in res.product).
+  const bool prodOk =
+      (cfg.family_prefix[0] == '\0') || prefixMatch(res.product, cfg.family_prefix, plen);
+  if (res.manufacturer != cfg.want_mfg || !prodOk) {
     res.refusal = RefuseIdentity;
     log.refusal(res.refusal);
     return false;

@@ -111,6 +111,14 @@ constexpr uint16_t MAX_PAGE = 0xff;
 
 constexpr uint8_t SYNAPTICS_MFG_ID = 0x01;
 
+// RMI4 PDT function numbers (Linux mainline rmi_f01.c:721 .func=0x01,
+// rmi_f11.c:1379 .func=0x11, rmi_f12.c:588 .func=0x12). NOTE: 0x03 is NOT
+// F11 (it is F03, PS/2 pass-through); the pre-M7-v22 code looked for 0x03 and
+// refused real silicon with RefuseNoF11 (native_hid_error=0x1002).
+constexpr uint8_t FN_F01 = 0x01;
+constexpr uint8_t FN_F11 = 0x11;
+constexpr uint8_t FN_F12 = 0x12;  // reported in telemetry only; not driven yet
+
 enum FingerState : uint8_t {
   F11_NO_FINGER = 0x00,
   F11_PRESENT = 0x01,

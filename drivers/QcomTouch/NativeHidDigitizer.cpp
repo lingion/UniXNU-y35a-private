@@ -97,6 +97,39 @@ bool leU32(const uint8_t *b, unsigned &out) {
         (unsigned(b[3]) << 24);
   return true;
 }
+
+// Bounded silicon telemetry: ONE line for the whole PDT and ONE for the F01
+// identity, so a single boot answers "which functions does this panel expose
+// and what is its product id" even when bringUp refused. Printable-filters the
+// product bytes (never trusts the device for termination or charset).
+void logPdtAndIdentity(const digitizerboot::Result &r) {
+  unsigned n = r.nfns < digitizerboot::MAX_FNS ? r.nfns : digitizerboot::MAX_FNS;
+  char line[digitizerboot::MAX_FNS * 44 + 1];
+  unsigned pos = 0;
+  line[0] = '\0';
+  for (unsigned i = 0; i < n; ++i) {
+    const rmi::FnDesc &f = r.fns[i];
+    // q/c/d are the full 16-bit page-qualified bases (page in the high byte).
+    int w = snprintf(line + pos, sizeof line - pos,
+                     "%s0x%02x(q=%02x,c=%02x,d=%02x,irq=%u)", i ? " " : "",
+                     unsigned(f.function_number), unsigned(f.query),
+                     unsigned(f.control), unsigned(f.data),
+                     unsigned(f.irq_count));
+    if (w < 0 || pos + unsigned(w) >= sizeof line) break;
+    pos += unsigned(w);
+  }
+  IOLog("Y35A-TOUCH: pdt nfns=%u fns=%s\n", r.nfns, line);
+  if (r.i01 < r.nfns) {
+    char prod[rmi::PRODUCT_ID_LEN + 1];
+    for (unsigned i = 0; i < rmi::PRODUCT_ID_LEN; ++i) {
+      char c = r.product[i];
+      prod[i] = (c >= 0x20 && c < 0x7f) ? c : '.';
+    }
+    prod[rmi::PRODUCT_ID_LEN] = '\0';
+    IOLog("Y35A-TOUCH: id mfg=0x%02x prod=\"%s\" win=%u\n", unsigned(r.manufacturer),
+          prod, unsigned(r.window));
+  }
+}
 }  // namespace
 
 OSDefineMetaClassAndStructors(NativeHidDigitizer, IOHIDDevice)
@@ -171,7 +204,32 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
   // refuse-boot discipline). ----
   rmi::RmiXport<NativeQupI2c> xport(*bus);
   KernelSeqLog log;
-  if (!digitizerboot::bringUp(xport, cfg, boot, log)) {
+  // Opt-in silicon escape hatch: y35a_touch_any_prod=1 clears the family
+  // prefix so only manufacturer + F01 + F11 + has_abs gate boot (the product
+  // string may be "S3202...", "s3202...", "TM..." etc. on real panels).
+  uint32_t anyProd = 0;
+  (void)PE_parse_boot_argn("y35a_touch_any_prod", &anyProd, sizeof(anyProd));
+  if (anyProd != 0) {
+    cfg.family_prefix[0] = '\0';
+    IOLog("Y35A-TOUCH: y35a_touch_any_prod=1 product prefix gate disabled\n");
+  }
+  const bool bootOk = digitizerboot::bringUp(xport, cfg, boot, log);
+  // bringUp keeps its locked stage order, so on a pre-identity refusal (e.g.
+  // RefuseNoF11) F01 identity was never read. Read it here, read-only, purely
+  // for telemetry, so the failing boot still reports mfg/product.
+  if (boot.i01 < boot.nfns && boot.refusal == digitizerboot::RefuseNoF11) {
+    uint8_t mfg = 0;
+    char prod[rmi::PRODUCT_ID_LEN + 1] = {};
+    if (rmi::readIdentity(xport, boot.fns[boot.i01], mfg, prod)) {
+      boot.manufacturer = mfg;
+      memcpy(boot.product, prod, sizeof boot.product);
+    } else {
+      IOLog("Y35A-TOUCH: id read fail (telemetry) buserr=%u\n",
+            unsigned(bus->lastError()));
+    }
+  }
+  logPdtAndIdentity(boot);  // success AND failure: one boot = whole PDT + F01 id
+  if (!bootOk) {
     if (native_hid_error != digitizerboot::RefuseTransport) {
       native_hid_error = 0x1000u | native_hid_error;  // keep refusal distinguishable
     } else {

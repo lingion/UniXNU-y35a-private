@@ -111,29 +111,29 @@ int main() {
     puts("4. F01 identity block decode: ok");
   }
 
-  // ---- 5. S3202 PDT walk via the paging transport: functions 0x01/0x03/
+  // ---- 5. S3202 PDT walk via the paging transport: functions 0x01/0x11/
   //         0x04/0x0b then a terminator (page 1 keeps f3 on the device
   //         page, 6-byte entries, irq bits accumulated in scan order).
   {
-    // page1: fn 0x3 at slot +0xe9
-    uint8_t e6[6] = {0x0e, 0x11, 0x0f, 0x10, 0x02, 0x03};
+    // page1: fn 0x11 (F11) at slot +0xe9
+    uint8_t e6[6] = {0x0e, 0x11, 0x0f, 0x10, 0x02, 0x11};
     slave.poke(0x01e9, e6, 6);
     // page0: fn 0x01 at +0xe9 (F01), terminator at +0xe3
     uint8_t e6f01[6] = {0x0d, 0x0d, 0x0d, 0x0e, 0x02, 0x01};
     slave.poke(0x00e9, e6f01, 6);
     // page0 must NOT terminator-first (the old suite's fatal bug): the
     // scan reads +0xe9, sees fn1, continues to +0xe3, sees 0xff, breaks;
-    // then jumps to page 1 (which has fn3), page 2 empty -> stop.
+    // then jumps to page 1 (which has F11), page 2 empty -> stop.
     uint8_t term[6] = {0, 0, 0, 0, 0, 0xff};
     slave.poke(0x00e3, term, 6);
     uint8_t p2e9[6] = {0, 0, 0, 0, 0, 0xff};
     slave.poke(0x02e9, p2e9, 6);
     rmi::FnDesc fns[4];
     unsigned n = rmi::scanPdt(x, fns, 4);
-    assert(n == 2);  // F01, F11 (page 0 f1, page 1 f3)
+    assert(n == 2);  // F01, F11 (page 0 F01, page 1 F11)
     assert(fns[0].function_number == 0x01 && fns[0].query == 0x000d);
     assert(fns[0].irq_start == 0);
-    assert(fns[1].function_number == 0x03 && fns[1].query == 0x010e);
+    assert(fns[1].function_number == rmi::FN_F11 && fns[1].query == 0x010e);
     assert(fns[1].data == 0x0110 && fns[1].irq_start == 2);  // scan order
     puts("5. 6-byte PDT walk with page 0 non-empty (old suite bug): ok");
   }
@@ -161,7 +161,7 @@ int main() {
     slave.poke8(f11q + 8, 0x20);  // q9 (has_query9)
     slave.poke8(f11q + 9, 1);     // q10: nr_touch_shapes 1 (has_touch_shapes)
     rmi::F11Queries q;
-    rmi::FnDesc f11{0x03, f11q, 0x0111, 0x010f, 0x0110, 2, 0};
+    rmi::FnDesc f11{rmi::FN_F11, f11q, 0x0111, 0x010f, 0x0110, 2, 0};
     assert(rmi::readF11Queries(x, f11, q));
     assert(q.nr_fingers_cfg == 1 && q.fingers() == 2);
     assert(q.has_abs && !q.has_rel && q.has_gestures);
@@ -295,7 +295,7 @@ int main() {
   //          at bit irq_start, rel at irq_start+1. For irq_start 2 both
   //          bits live in byte 0 (0x0C); a byte-crossing needs irq_start 7.
   {
-    rmi::FnDesc f11{0x03, 0, 0, 0, 0, 2, 2};
+    rmi::FnDesc f11{rmi::FN_F11, 0, 0, 0, 0, 2, 2};
     uint8_t en[4];
     rmi::f11IrqEnables(f11, en, 2);  // device has 2 irq bits -> 2-byte word
     assert(en[0] == 0x0C && en[1] == 0x00);  // abs bit2 + rel bit3, same byte
@@ -346,7 +346,8 @@ int main() {
     assert(rmi::matchIdentity(mfg, prod, 0x01, "S3202ABCD"));
     assert(!rmi::matchIdentity(0x02, prod, 0x01, "S3202ABCD"));  // mfg gate
     assert(!rmi::matchIdentity(mfg, prod, 0x01, "S3202BBBB"));  // string gate
-    assert(rmi::findFunction(fns, nfns, 0x03) == 1);
+    assert(rmi::findFunction(fns, nfns, rmi::FN_F11) == 1);
+    assert(rmi::findFunction(fns, nfns, 0x03) == nfns);  // 0x03 is F03, never F11
     assert(rmi::findFunction(fns, nfns, 0x0c) == nfns);  // absent -> refuse
     puts("13. identity gate: match/mismatch + F11-present/absent: ok");
   }
@@ -561,9 +562,82 @@ int main() {
                                1000u + digitizerboot::RefuseNoF11};
       assert(log.order.size() == 2);
       for (unsigned i = 0; i < 2; ++i) assert(log.order[i] == want[i]);
-      uint8_t back[6] = {0x0e, 0x11, 0x0f, 0x10, 0x02, 0x03};
+      uint8_t back[6] = {0x0e, 0x11, 0x0f, 0x10, 0x02, 0x11};
       slave.poke(0x01e9, back, 6);
       puts("17c. F11-absent refusal: order [Pdt, refusal]: ok");
+    }
+
+    // 17e. any-product mode (empty family_prefix, boot-arg y35a_touch_any_prod=1
+    //      in the kernel): a lowercase / foreign product string boots, but the
+    //      manufacturer gate, F11 presence and has_abs stay mandatory, and the
+    //      strict default prefix keeps refusing the same bytes.
+    {
+      // The fixture's F11 query (0x010e..) and control (0x010f..) windows
+      // overlap, so every successful boot (17a) clobbers query byte 1; re-arm
+      // the case-17 F11 queries exactly as 17a's preamble does.
+      const uint16_t aq = 0x010e;
+      slave.poke8(aq, 0x08);
+      slave.poke8(aq + 1, 0x31);
+      slave.poke8(aq + 2, 103);
+      slave.poke8(aq + 3, 62);
+      slave.poke8(aq + 4, 0);
+      slave.poke8(aq + 5, 0);
+      slave.poke8(aq + 6, 0x50);
+      slave.poke8(aq + 7, 0x06);
+      slave.poke8(aq + 8, 0x20);
+      slave.poke8(aq + 9, 1);
+      uint8_t alt[rmi::F01_BASIC_QUERY_LEN] = {};
+      alt[0] = 0x01;
+      memcpy(&alt[11], "s3202xyz\0\0", 10);  // lowercase: strict "S3202" must refuse
+      slave.poke(0x000d, alt, sizeof alt);
+      {
+        SeqLog log;
+        digitizerboot::Result res;
+        assert(!digitizerboot::bringUp(x, cfg, res, log));  // strict default
+        assert(res.refusal == digitizerboot::RefuseIdentity);
+      }
+      digitizerboot::Config any = cfg;
+      any.family_prefix[0] = '\0';
+      {
+        SeqLog log;
+        digitizerboot::Result res;
+        assert(digitizerboot::bringUp(x, any, res, log));
+        assert(res.refusal == digitizerboot::RefuseNone && log.order.size() == 5);
+        assert(strcmp(res.product, "s3202xyz") == 0);  // evidence kept verbatim
+      }
+      alt[0] = 0x02;  // wrong manufacturer still refuses in any-product mode
+      slave.poke(0x000d, alt, sizeof alt);
+      {
+        SeqLog log;
+        digitizerboot::Result res;
+        assert(!digitizerboot::bringUp(x, any, res, log));
+        assert(res.refusal == digitizerboot::RefuseIdentity);
+      }
+      uint8_t q[rmi::F01_BASIC_QUERY_LEN] = {};  // restore the good identity
+      q[0] = 0x01;
+      memcpy(&q[11], "S3202ABCD", 9);
+      slave.poke(0x000d, q, sizeof q);
+      // F11 absent still refuses with the prefix bypass on.
+      uint8_t e6[6] = {0x0e, 0x11, 0x0f, 0x10, 0x02, 0x0b};
+      slave.poke(0x01e9, e6, 6);
+      {
+        SeqLog log;
+        digitizerboot::Result res;
+        assert(!digitizerboot::bringUp(x, any, res, log));
+        assert(res.refusal == digitizerboot::RefuseNoF11);
+      }
+      // The pre-fix bug: a PDT whose only non-F01 entry is 0x03 (F03) is NOT F11.
+      uint8_t f03[6] = {0x0e, 0x11, 0x0f, 0x10, 0x02, 0x03};
+      slave.poke(0x01e9, f03, 6);
+      {
+        SeqLog log;
+        digitizerboot::Result res;
+        assert(!digitizerboot::bringUp(x, cfg, res, log));
+        assert(res.refusal == digitizerboot::RefuseNoF11);
+      }
+      uint8_t back[6] = {0x0e, 0x11, 0x0f, 0x10, 0x02, 0x11};
+      slave.poke(0x01e9, back, 6);
+      puts("17e. any-product bypass keeps mfg/F11/abs gates; F03 is not F11: ok");
     }
 
     // 17d. MT1 blob encoding is pure and matches the plan's report shape:
