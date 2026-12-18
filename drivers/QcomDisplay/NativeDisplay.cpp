@@ -118,12 +118,13 @@ bool NativeDisplay::start(IOService *provider) {
     fbSelfTest(pat);
   }
 
-  // Synthetic VSync: boot-arg y35a_vsync_hz (default 30, clamp <=60, 0 = off).
-  uint32_t hz = 30;
-  (void)PE_parse_boot_argn("y35a_vsync_hz", &hz, sizeof(hz));
-  if (hz > 60) hz = 60;
+  // Synthetic VSync: boot-arg y35a_vsync_hz (W38A-2: default 60, clamp <=60,
+  // explicit 0 = off). resolveVsyncHz is the host-tested policy.
+  uint32_t hzArg = 0;
+  const bool hzPresent = PE_parse_boot_argn("y35a_vsync_hz", &hzArg, sizeof(hzArg));
+  const uint32_t hz = displaycore::resolveVsyncHz(hzPresent, hzArg);
   vsyncHz = hz;
-  vsyncPeriodMs = hz ? (1000u + hz - 1) / hz : 0;
+  vsyncPeriodMs = displaycore::vsyncPeriodMsFor(hz);
   if (hz) {
     vsyncLoop = IOWorkLoop::workLoop();
     vsyncTimer = vsyncLoop ? IOTimerEventSource::timerEventSource(this, &NativeDisplay::onVsyncTimer)
@@ -150,6 +151,8 @@ bool NativeDisplay::start(IOService *provider) {
   setProperty("MaxSrcRectTotal", static_cast<unsigned long long>(kWidth) * kHeight, 32);
   setProperty("native-display-format", static_cast<unsigned long long>(kFormat), 32);
 
+  publishDisplayModes();
+
   gNativeDisplay = this;
   registerService();
   native_display_tmark_e5 = 1;
@@ -158,6 +161,72 @@ bool NativeDisplay::start(IOService *provider) {
         static_cast<unsigned long long>(kSplashBase), kWidth, kHeight, kStride,
         bgr ? "BGR" : "RGB", vsyncHz);
   return true;
+}
+
+namespace {
+// Leak-free OSDictionary/OSArray helpers: each takes ownership of nothing and
+// releases the temporary it creates, so a failed allocation never leaks.
+void dictSetNum(OSDictionary *d, const char *key, unsigned long long v, uint32_t bits) {
+  OSNumber *n = OSNumber::withNumber(v, bits);
+  if (n) { d->setObject(key, n); n->release(); }
+}
+void dictSetBool(OSDictionary *d, const char *key, bool v) {
+  d->setObject(key, v ? kOSBooleanTrue : kOSBooleanFalse);
+}
+// Moves `child` into `parent[key]` and drops the creator's reference.
+void dictAdopt(OSDictionary *parent, const char *key, OSObject *child) {
+  if (child) { parent->setObject(key, child); child->release(); }
+}
+}  // namespace
+
+// W38A-2: TimingElements / ColorElements (read by _kern_GetSupportedDigitalOutModes
+// through IORegistryEntryCreateCFProperties) and DisplayAttributes (read by
+// CA::WindowServer::IOMFBDisplay::update_framebuffer). One 720x1280 60 Hz mode.
+void NativeDisplay::publishDisplayModes() {
+  using namespace displaycore;
+  OSDictionary *color = OSDictionary::withCapacity(6);
+  OSArray *colors = OSArray::withCapacity(1);
+  if (color && colors) {
+    dictSetNum(color, "ID", kColorElementId, 32);
+    dictSetNum(color, "PixelEncoding", kColorPixelEncoding, 32);
+    dictSetNum(color, "BitDepth", kColorDepth, 32);
+    dictSetNum(color, "Colorimetry", kColorColorimetry, 32);
+    dictSetNum(color, "EOTF", kColorEotf, 32);
+    dictSetNum(color, "DynamicRange", kColorDynamicRange, 32);
+    colors->setObject(color);
+    setProperty("ColorElements", colors);
+  }
+  if (color) color->release();
+  if (colors) colors->release();
+
+  OSDictionary *mode = OSDictionary::withCapacity(10);
+  OSArray *modes = OSArray::withCapacity(1);
+  if (mode && modes) {
+    dictSetNum(mode, "ID", kModeId, 32);
+    dictSetNum(mode, "SyncRate", kModeSyncRateQ16, 32);
+    dictSetNum(mode, "PreciseSyncRate", kModeSyncRateQ16, 32);
+    dictSetNum(mode, "Score", kModeScore, 32);
+    dictSetBool(mode, "Active", true);
+    dictSetBool(mode, "IsVirtual", false);
+    OSDictionary *h = OSDictionary::withCapacity(1);
+    if (h) { dictSetNum(h, "Active", kWidth, 32); dictAdopt(mode, "HorizontalAttributes", h); }
+    OSDictionary *v = OSDictionary::withCapacity(1);
+    if (v) { dictSetNum(v, "Active", kHeight, 32); dictAdopt(mode, "VerticalAttributes", v); }
+    modes->setObject(mode);
+    setProperty("TimingElements", modes);
+  }
+  if (mode) mode->release();
+  if (modes) modes->release();
+
+  OSDictionary *attrs = OSDictionary::withCapacity(2);
+  if (attrs) {
+    dictSetBool(attrs, "IsVirtual", false);
+    dictSetNum(attrs, "Score", kModeScore, 32);
+    setProperty("DisplayAttributes", attrs);
+    attrs->release();
+  }
+  IOLog("Y35A-DISP: modes published id=%u %ux%u rate_q16=0x%x\n", kModeId, kWidth, kHeight,
+        kModeSyncRateQ16);
 }
 
 // W36B-2: framebuffer scan-out self-test (boot-arg y35a_fb_pattern >= 1).
@@ -326,6 +395,11 @@ void NativeDisplay::setVsync(IOMobileFramebufferUserClient *uc, bool enable, mac
     uc->vsyncEnabled = false;
   }
   IOLockUnlock(gate);
+  if (vsyncEnableLog < 3) {
+    vsyncEnableLog++;
+    IOLog("Y35A-DISP: vsync enable=%u hz=%u period_ms=%u cb=0x%llx\n", enable ? 1u : 0u, vsyncHz,
+          vsyncPeriodMs, static_cast<unsigned long long>(callback));
+  }
   if (arm && vsyncTimer) vsyncTimer->setTimeoutMS(vsyncPeriodMs);
 }
 
@@ -579,13 +653,13 @@ IOReturn IOMobileFramebufferUserClient::externalMethod(
   // W28-1 observed SupportedFrameInfo (sel 74: 1 in, 1 scalar out, 0 struct in)
   // arriving with 0x40 in the output-struct-size slot. Selectors that DO answer
   // with a structure (GetDisplayArea, 8 bytes) pin the size inside dispatch.
-  if (selector == displaycore::kSelNotifications && args->scalarInputCount >= 3 &&
-      args->scalarInput) {
+  if (selector == displaycore::kSelNotifications &&
+      args->scalarInputCount == displaycore::kNotifyScalarIn && args->scalarInput) {
     const uint64_t *in = args->scalarInput;
     IOLog("Y35A-DISP: notify idx=%llu fn=0x%llx ref=0x%llx\n",
-          static_cast<unsigned long long>(in[2]), static_cast<unsigned long long>(in[0]),
-          static_cast<unsigned long long>(in[1]));
-    if (in[2] == displaycore::kNotifyTypeVsync) {
+          static_cast<unsigned long long>(in[displaycore::kNotifyIdxScalar]),
+          static_cast<unsigned long long>(in[0]), static_cast<unsigned long long>(in[1]));
+    if (in[displaycore::kNotifyIdxScalar] == displaycore::kNotifyTypeVsync) {
       mach_port_t port = MACH_PORT_NULL;
       if (d->gate) {
         IOLockLock(d->gate);

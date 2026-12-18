@@ -88,6 +88,50 @@ enum Selector : uint32_t {
 constexpr uint32_t kNotifyTypeVsync = 5;  // in[2] of kSelNotifications
 constexpr uint32_t kSwapEndStructBytes = 0x278;
 
+// W38A-2: sel=72 ABI, from iomfb.dis kern_EnableNotifications (0x1840c3938) /
+// kern_DisableNotifications (0x1840c39c0). Both issue IOConnectCallAsyncMethod
+// (selector 0x48) with 4 scalar inputs. Enable: {table[type] (nonzero async
+// ref word), connect, type, 0}; Disable: {0, 0, type, 0}. The user's callback
+// and refcon are stored in the client object, not sent. The type (5 = VSync)
+// is scalar 2; scalar 0 != 0 means enable. There are NO scalar outputs and NO
+// structure in/out; the wake port rides in the IOKit async reference.
+constexpr uint32_t kNotifyScalarIn = 4;
+constexpr uint32_t kNotifyIdxScalar = 2;  // scalar index holding the type
+
+// W38A-2: synthetic VSync rate policy (boot-arg y35a_vsync_hz).
+constexpr uint32_t kVsyncHzDefault = 60;  // unset boot-arg
+constexpr uint32_t kVsyncHzMax = 60;      // clamp; 0 = off
+
+// Resolve the effective synthetic VSync rate. `present` says whether the
+// boot-arg was given at all; an explicit 0 means off and is honoured.
+inline uint32_t resolveVsyncHz(bool present, uint32_t bootArg) {
+  uint32_t hz = present ? bootArg : kVsyncHzDefault;
+  return hz > kVsyncHzMax ? kVsyncHzMax : hz;
+}
+// Timer period for a rate: ceil(1000 / hz) ms, 0 when off.
+inline uint32_t vsyncPeriodMsFor(uint32_t hz) {
+  return hz ? (1000u + hz - 1u) / hz : 0u;
+}
+
+// W38A-2: the one display mode QuartzCore's IOMFBDisplay::update_framebuffer
+// consumes (key names resolved from qc.dis cfstrings 0x18548eefc..0x18548f69c;
+// the outer array key is TimingElements, the per-mode colour list ColorElements,
+// both read by _kern_GetSupportedDigitalOutModes via
+// IORegistryEntryCreateCFProperties). Rates are 16.16 fixed point. There is
+// no 49..61 Hz rate compare in update_framebuffer (W38A-2 report, item 2), so
+// exactly 60 Hz is safe.
+constexpr uint32_t kModeId = 0;
+constexpr uint32_t kModeScore = 1;
+constexpr uint32_t kModeSyncRateHz = 60;
+constexpr uint32_t kModeSyncRateQ16 = kModeSyncRateHz << 16;
+static_assert(kModeSyncRateQ16 == 0x3C0000u, "60 Hz in Q16.16");
+constexpr uint32_t kColorElementId = 0;
+constexpr uint32_t kColorPixelEncoding = 0;  // RGB
+constexpr uint32_t kColorDepth = 8;          // bits per component (r8g8b8)
+constexpr uint32_t kColorColorimetry = 0;
+constexpr uint32_t kColorEotf = 0;
+constexpr uint32_t kColorDynamicRange = 0;
+
 // W8-2 recovered SwapEnd layout (offsets from struct start, fb+0x18).
 constexpr uint32_t kMaxLayers = 3;          // kern_SwapSetLayer rejects >= 3
 constexpr uint32_t kOffSwapId = 0x40;       // u32
@@ -157,7 +201,7 @@ constexpr MethodShape kMethods[] = {
     {kSelSPLCSetBrightness, 1, 0, 0, -1},
     {kSelSPLCGetBrightness, 0, 1, 0, -1},
     {kSelSetParameter, -1, -1, -1, -1},
-    {kSelNotifications, -1, -1, 0, -1},
+    {kSelNotifications, int32_t(kNotifyScalarIn), 0, 0, -1},
     {kSelChangeFrameInfo, 2, 0, 0, -1},
     {kSelSupportedFrameInfo, 1, 1, 0, -1},
     {kSelGetDriverInstance, 0, 1, 0, -1},

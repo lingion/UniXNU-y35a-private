@@ -934,6 +934,53 @@ int main() {
     puts("27. Session::lastBox populated on swap 1 and swap 10 only: ok");
   }
 
+  // 28. W38A-2: sel=72 (EnableNotifications) shape, enable/disable, sel=6 and the
+  // vsync-rate policy + 60 Hz mode constants.
+  {
+    Session q;
+    uint64_t out[2] = {0xdeadu, 0xdeadu};
+    uint32_t got = 99;
+    // enable: {table[type] != 0, connect, type=5, 0} -> Ok, no scalar outputs
+    const uint64_t en[4] = {0x1840c0000ull, 0x1234u, kNotifyTypeVsync, 0};
+    assert(call(q, &fb, kSelNotifications, en, 4, out, 2, &got) == Ok);
+    assert(got == 0 && out[0] == 0xdeadu);
+    // disable: {0, 0, type=5, 0}
+    const uint64_t dis[4] = {0, 0, kNotifyTypeVsync, 0};
+    assert(call(q, &fb, kSelNotifications, dis, 4, out, 2, &got) == Ok);
+    assert(got == 0);
+    // wrong arity (the old >=3 form) and a stray struct input are refused
+    assert(call(q, &fb, kSelNotifications, en, 3, out, 2, &got) == ErrShape);
+    assert(call(q, &fb, kSelNotifications, en, 0, out, 2, &got) == ErrShape);
+    assert(call(q, &fb, kSelNotifications, en, 4, out, 2, &got, en, 8) == ErrShape);
+    // a non-VSync type still dispatches Ok (the shell only arms type 5)
+    const uint64_t other[4] = {0x1u, 0x2u, 7, 0};
+    assert(call(q, &fb, kSelNotifications, other, 4, out, 2, &got) == Ok);
+    // sel=6 SwapWait: 3 scalars in, answered immediately, never blocks
+    const uint64_t sw[3] = {1, 0, 0};
+    assert(call(q, &fb, kSelSwapWait, sw, 3, out, 2, &got) == Ok && got == 0);
+    assert(call(q, &fb, kSelSwapWait, sw, 2, out, 2, &got) == ErrShape);
+    assert(kNotifyScalarIn == 4 && kNotifyIdxScalar == 2 && kNotifyTypeVsync == 5);
+
+    // rate policy: unset -> 60, explicit 0 -> off, clamp at 60, overridable
+    assert(resolveVsyncHz(false, 0) == 60);
+    assert(resolveVsyncHz(false, 999) == 60);
+    assert(resolveVsyncHz(true, 0) == 0);
+    assert(resolveVsyncHz(true, 30) == 30);
+    assert(resolveVsyncHz(true, 60) == 60);
+    assert(resolveVsyncHz(true, 61) == 60);
+    assert(resolveVsyncHz(true, 0xFFFFFFFFu) == 60);
+    assert(vsyncPeriodMsFor(0) == 0);
+    assert(vsyncPeriodMsFor(60) == 17);  // ceil(1000/60)
+    assert(vsyncPeriodMsFor(30) == 34);
+    assert(vsyncPeriodMsFor(1) == 1000);
+
+    // 60 Hz mode in Q16.16; geometry matches the retained splash
+    assert(kModeSyncRateHz == 60 && kModeSyncRateQ16 == 0x3C0000u);
+    assert((kModeSyncRateQ16 >> 16) == 60 && (kModeSyncRateQ16 & 0xFFFFu) == 0);
+    assert(kModeScore == 1 && kWidth == 720 && kHeight == 1280);
+    puts("28. sel=72 shape/enable/disable, sel=6, vsync policy, 60Hz mode: ok");
+  }
+
   puts("display_host: all passed");
   return 0;
 }

@@ -30,6 +30,14 @@ namespace rpmsmd {
 
 constexpr uint32_t SMEM_BASE = 0x86300000u;
 constexpr uint32_t SMEM_SIZE = 0x100000u;
+// Region 1 = "aux-mem1" = RPM Message RAM (dtb10.dts:5593 reg = <... 0x60000
+// 0x8000 ...>, reg-names "aux-mem1"; mainline smem.c:566-581 matches a toc
+// entry's aux_base against each region). On MSM8916 the SMD info/FIFO items of
+// the RPM edge live here, and this RAM only tolerates aligned 32-bit accesses.
+constexpr uint32_t AUX_MEM1_BASE = 0x00060000u;
+constexpr uint32_t AUX_MEM1_SIZE = 0x8000u;
+constexpr uint8_t REGION_SMEM = 0;  // SMEM_BASE (global heap / partitions)
+constexpr uint8_t REGION_AUX1 = 1;  // AUX_MEM1_BASE (RPM Message RAM)
 constexpr uint32_t APCS_IPC = 0x0b011008u;
 constexpr uint32_t RPM_EDGE = 15u;
 constexpr uint32_t SMD_HDR_BYTES = 20u;
@@ -114,12 +122,19 @@ inline void st32(uint8_t *p, uint32_t v) {
 }
 
 // ---- accessor traits ---------------------------------------------------------
+// A writable accessor provides write32(off, v) (single window, region 0) and/or
+// write32(region, off, v) (multi-region). A read-only accessor provides neither.
 template <class T> struct CanWrite {
   template <class U>
   static auto test(int)
       -> decltype(static_cast<void>(static_cast<U *>(nullptr)->write32(0u, 0u)), char());
   template <class U> static long test(...);
-  static constexpr bool value = sizeof(test<T>(0)) == sizeof(char);
+  template <class U>
+  static auto test2(int)
+      -> decltype(static_cast<void>(static_cast<U *>(nullptr)->write32(uint8_t(0), 0u, 0u)), char());
+  template <class U> static long test2(...);
+  static constexpr bool value =
+      sizeof(test<T>(0)) == sizeof(char) || sizeof(test2<T>(0)) == sizeof(char);
 };
 template <class T> struct CanRing {
   template <class U>
@@ -129,22 +144,103 @@ template <class T> struct CanRing {
   static constexpr bool value = sizeof(test<T>(0)) == sizeof(char);
 };
 
+// Region 0 only (SMEM_BASE window). Deliberately NOT used for region 1.
 inline bool inSmem(uint32_t off, uint32_t len) {
   return len <= SMEM_SIZE && off <= SMEM_SIZE - len;
 }
+// Region 1 only (aux-mem1 / RPM Message RAM window).
+inline bool inAux1(uint32_t off, uint32_t len) {
+  return len <= AUX_MEM1_SIZE && off <= AUX_MEM1_SIZE - len;
+}
+inline bool inRegion(unsigned region, uint32_t off, uint32_t len) {
+  return region == REGION_SMEM ? inSmem(off, len)
+                               : (region == REGION_AUX1 && inAux1(off, len));
+}
 
-// Bounds-checked LE word read at a 4-byte aligned SMEM-relative offset. M is
+// ---- region-aware accessor dispatch --------------------------------------------
+// A multi-region accessor provides read32(region, off) [+ write32(region, off, v)].
+// A legacy single-window accessor provides read32(off) [+ write32(off, v)] and
+// can only address region 0. Every access to a region-1 offset is a single
+// aligned 32-bit load/store through these helpers: there is no byte, halfword or
+// memcpy path to RPM Message RAM anywhere in this header.
+template <class T> struct HasRegionRead {
+  template <class U>
+  static auto test(int) -> decltype(static_cast<void>(static_cast<const U *>(nullptr)->read32(uint8_t(0), 0u)), char());
+  template <class U> static long test(...);
+  static constexpr bool value = sizeof(test<T>(0)) == sizeof(char);
+};
+template <class T> struct HasRegionWrite {
+  template <class U>
+  static auto test(int) -> decltype(static_cast<void>(static_cast<const U *>(nullptr)->write32(uint8_t(0), 0u, 0u)), char());
+  template <class U> static long test(...);
+  static constexpr bool value = sizeof(test<T>(0)) == sizeof(char);
+};
+// Counting accessors (the test fakes) have non-const members, so the traits
+// above are evaluated on the *non-const* pointer form as well.
+template <class T> struct HasRegionReadNC {
+  template <class U>
+  static auto test(int) -> decltype(static_cast<void>(static_cast<U *>(nullptr)->read32(uint8_t(0), 0u)), char());
+  template <class U> static long test(...);
+  static constexpr bool value = sizeof(test<T>(0)) == sizeof(char);
+};
+template <class T> struct HasRegionWriteNC {
+  template <class U>
+  static auto test(int) -> decltype(static_cast<void>(static_cast<U *>(nullptr)->write32(uint8_t(0), 0u, 0u)), char());
+  template <class U> static long test(...);
+  static constexpr bool value = sizeof(test<T>(0)) == sizeof(char);
+};
+template <class T> struct IsRegionAware {
+  static constexpr bool value = HasRegionRead<T>::value || HasRegionReadNC<T>::value;
+};
+template <class T> struct IsRegionWritable {
+  static constexpr bool value = HasRegionWrite<T>::value || HasRegionWriteNC<T>::value;
+};
+
+template <class M, bool Aware> struct RdDispatch {
+  // Legacy single-window accessor: only region 0 exists. A region-1 request can
+  // never reach here (callers bound-check with inRegion first and a legacy
+  // accessor never produces a region-1 item), but fail closed anyway.
+  static uint32_t go(M &m, uint8_t region, uint32_t off) {
+    return region == REGION_SMEM ? m.read32(off) : 0u;
+  }
+};
+template <class M> struct RdDispatch<M, true> {
+  static uint32_t go(M &m, uint8_t region, uint32_t off) { return m.read32(region, off); }
+};
+template <class M, bool Aware> struct WrDispatch {
+  static void go(M &m, uint8_t region, uint32_t off, uint32_t v) {
+    if (region == REGION_SMEM) m.write32(off, v);
+  }
+};
+template <class M> struct WrDispatch<M, true> {
+  static void go(M &m, uint8_t region, uint32_t off, uint32_t v) { m.write32(region, off, v); }
+};
+
+// Unchecked word load/store at (region, off); callers bound-check first.
+template <class M> inline uint32_t mrd(M &m, uint8_t region, uint32_t off) {
+  return RdDispatch<M, IsRegionAware<M>::value>::go(m, region, off);
+}
+template <class M> inline void mwr(M &m, uint8_t region, uint32_t off, uint32_t v) {
+  WrDispatch<M, IsRegionWritable<M>::value>::go(m, region, off, v);
+}
+
+// Bounds-checked LE word read at a 4-byte aligned region-relative offset. M is
 // deduced so both a const read-only view and a mutable RW accessor (whose
 // read32 may count or order accesses) are accepted; only read32 is ever used.
-template <class M> inline bool rd32(M &m, uint32_t off, uint32_t *out) {
-  if ((off & 3u) != 0u || !inSmem(off, 4u)) return false;
-  *out = m.read32(off);
+template <class M> inline bool rd32r(M &m, uint8_t region, uint32_t off, uint32_t *out) {
+  if ((off & 3u) != 0u || !inRegion(region, off, 4u)) return false;
+  *out = mrd(m, region, off);
   return true;
+}
+// Region-0 (SMEM) convenience form used by all the SMEM-table walkers.
+template <class M> inline bool rd32(M &m, uint32_t off, uint32_t *out) {
+  return rd32r(m, REGION_SMEM, off, out);
 }
 
 struct Item {
   uint32_t off = 0;
   uint32_t size = 0;
+  uint8_t region = 0;  // 0 = SMEM_BASE, 1 = AUX_MEM1_BASE
 };
 
 struct ChannelView {
@@ -157,6 +253,7 @@ struct ChannelView {
   bool wordAligned = false;
   uint32_t infoOff = 0, infoSize = 0;
   uint32_t fifoOff = 0, fifoSize = 0;  // fifoSize = size of ONE half
+  uint8_t infoRegion = 0, fifoRegion = 0;  // 0 = SMEM_BASE, 1 = AUX_MEM1_BASE
   uint32_t txOff = 0, rxOff = 0;
   uint32_t stride = 0;  // sizeof one smd_channel_info{,_word}
   uint32_t txInfoOff = 0, rxInfoOff = 0;
@@ -174,11 +271,18 @@ template <class M> unsigned lookupV11(const M &m, uint32_t item, Item *out) {
     return E_BOUNDS;
   if (alloc == 0u) return E_NOT_FOUND;
   const uint32_t base = aux & kAuxBaseMask;
-  // Only region 0 is mapped: a non-zero aux_base must name it.
-  if (base != 0u && base != SMEM_BASE) return E_BOUNDS;
-  if (size == 0u || !inSmem(off, size)) return E_BOUNDS;
+  // smem.c:566-581: a toc entry belongs to the region whose aux_base matches
+  // (or to region 0 when aux_base is 0). Region 0 = SMEM_BASE window, region 1 =
+  // AUX_MEM1_BASE window (RPM Message RAM). Anything else is not mapped.
+  uint8_t region = REGION_SMEM;
+  if (base == 0u || base == SMEM_BASE) region = REGION_SMEM;
+  else if (base == AUX_MEM1_BASE) region = REGION_AUX1;
+  else return E_BOUNDS;
+  if (size == 0u) return E_BOUNDS;
+  if (region == REGION_SMEM ? !inSmem(off, size) : !inAux1(off, size)) return E_BOUNDS;
   out->off = off;
   out->size = size;
+  out->region = region;
   return OK;
 }
 
@@ -261,6 +365,7 @@ unsigned lookupV12(const M &m, uint32_t item, uint32_t remoteHost, Item *out) {
         return E_BOUNDS;
       out->off = payload;
       out->size = real;
+      out->region = REGION_SMEM;
       return OK;
     }
     const uint32_t adv = kEntryHdrBytes + padHdr + esize;
@@ -292,6 +397,7 @@ unsigned lookupV12(const M &m, uint32_t item, uint32_t remoteHost, Item *out) {
       if (real == 0u || !inSmem(payload, real)) return E_BOUNDS;
       out->off = payload;
       out->size = real;
+      out->region = REGION_SMEM;
       return OK;
     }
     if (esize + step > rel) return E_BOUNDS;
@@ -367,6 +473,8 @@ ChannelView findChannel(const M &m, const char *name, uint32_t edge, uint32_t re
     v.layout = layout;
     if (e == E_BOUNDS || e == E_LAYOUT || e == E_VERSION) { v.err = e; return v; }
     if (e != OK) continue;
+    // The SMD alloc table is parsed through the region-0 walkers only.
+    if (alloc.region != REGION_SMEM) { v.err = E_BOUNDS; return v; }
     const uint32_t n = alloc.size / kAllocEntryBytes;
     for (uint32_t i = 0; i < n && i < kAllocTblEntries; ++i) {
       const uint32_t eo = alloc.off + i * kAllocEntryBytes;
@@ -398,16 +506,19 @@ ChannelView findChannel(const M &m, const char *name, uint32_t edge, uint32_t re
       v.flags = flags;
       v.infoOff = info.off;
       v.infoSize = info.size;
+      v.infoRegion = info.region;
       v.fifoOff = fifo.off;
       v.fifoSize = fifo.size / 2u;
+      v.fifoRegion = fifo.region;
       v.txOff = fifo.off;
       v.rxOff = fifo.off + v.fifoSize;
       v.txInfoOff = info.off;
       v.rxInfoOff = info.off + v.stride;
       const uint32_t ta = tailOff(v.stride), ha = headOff(v.stride);
-      if (!rd32(m, v.txInfoOff, &v.txState) || !rd32(m, v.txInfoOff + ta, &v.txTail) ||
-          !rd32(m, v.txInfoOff + ha, &v.txHead) || !rd32(m, v.rxInfoOff, &v.rxState) ||
-          !rd32(m, v.rxInfoOff + ta, &v.rxTail) || !rd32(m, v.rxInfoOff + ha, &v.rxHead))
+      const uint8_t ir = v.infoRegion;
+      if (!rd32r(m, ir, v.txInfoOff, &v.txState) || !rd32r(m, ir, v.txInfoOff + ta, &v.txTail) ||
+          !rd32r(m, ir, v.txInfoOff + ha, &v.txHead) || !rd32r(m, ir, v.rxInfoOff, &v.rxState) ||
+          !rd32r(m, ir, v.rxInfoOff + ta, &v.rxTail) || !rd32r(m, ir, v.rxInfoOff + ha, &v.rxHead))
         { v.err = E_BOUNDS; return v; }
       v.err = OK;
       return v;
@@ -492,9 +603,16 @@ template <class M, class D> class Session {
     // mainline masks with fifo_size - 1 only for power-of-two rings; require it.
     if (c_.fifoSize < REQ_FIFO_BYTES + 8u || (c_.fifoSize & (c_.fifoSize - 1u)) != 0u)
       return E_FIFO_SMALL;
-    if (!inSmem(c_.txOff, c_.fifoSize) || !inSmem(c_.rxOff, c_.fifoSize)) return E_BOUNDS;
+    if (!inRegion(c_.fifoRegion, c_.txOff, c_.fifoSize) ||
+        !inRegion(c_.fifoRegion, c_.rxOff, c_.fifoSize))
+      return E_BOUNDS;
+    // Every info word we will touch must be inside its region (and aligned).
+    if (c_.stride < 12u || (c_.stride & 3u) != 0u || (c_.infoOff & 3u) != 0u ||
+        (c_.fifoOff & 3u) != 0u)
+      return E_BOUNDS;
+    if (!inRegion(c_.infoRegion, c_.infoOff, c_.stride * 2u)) return E_BOUNDS;
     uint32_t s = 0;
-    if (!rd32(m_, c_.rxInfoOff, &s)) return E_BOUNDS;
+    if (!rd32r(m_, c_.infoRegion, c_.rxInfoOff, &s)) return E_BOUNDS;
     if (s > ST_RESET_OPENING) return E_STATE;
     return OK;
   }
@@ -504,14 +622,14 @@ template <class M, class D> class Session {
     Handshake h;
     h.err = feasible();
     if (h.err != OK) return h;
-    uint32_t rs = m_.read32(c_.rxInfoOff);
+    uint32_t rs = ird(c_.rxInfoOff);
     h.alreadyOpen = rs == ST_OPENED;
     reset(h);
     setState(ST_OPENING, h);
-    if (!waitRemote(ST_OPENING, true)) { h.err = E_TIMEOUT; h.rxFinal = m_.read32(c_.rxInfoOff); return h; }
+    if (!waitRemote(ST_OPENING, true)) { h.err = E_TIMEOUT; h.rxFinal = ird(c_.rxInfoOff); return h; }
     setState(ST_OPENED, h);
     if (!waitRemote(ST_OPENED, false)) h.err = E_TIMEOUT;
-    h.rxFinal = m_.read32(c_.rxInfoOff);
+    h.rxFinal = ird(c_.rxInfoOff);
     return h;
   }
 
@@ -523,7 +641,8 @@ template <class M, class D> class Session {
     const uint32_t mask = c_.fifoSize - 1u;
     const uint32_t ha = headOff(c_.stride), ta = tailOff(c_.stride);
     uint32_t head = 0, tail = 0;
-    if (!rd32(m_, c_.txInfoOff + ha, &head) || !rd32(m_, c_.txInfoOff + ta, &tail))
+    if (!rd32r(m_, c_.infoRegion, c_.txInfoOff + ha, &head) ||
+        !rd32r(m_, c_.infoRegion, c_.txInfoOff + ta, &tail))
       return E_BOUNDS;
     head &= mask;
     tail &= mask;
@@ -534,11 +653,11 @@ template <class M, class D> class Session {
     for (size_t i = 0; i < len; ++i) pkt[SMD_HDR_BYTES + i] = payload[i];
     uint32_t pos = head;
     for (uint32_t i = 0; i < total; i += 4u) {
-      m_.write32(c_.txOff + pos, ld32(pkt + i));
+      fwr(c_.txOff + pos, ld32(pkt + i));
       pos = (pos + 4u) & mask;
     }
     d_.barrier();
-    m_.write32(c_.txInfoOff + ha, pos);  // publish head
+    iwr(c_.txInfoOff + ha, pos);  // publish head
     setFlag(F_TAIL, 0u);
     setFlag(F_HEAD, 1u);
     d_.barrier();  // dsb st before the doorbell
@@ -553,24 +672,25 @@ template <class M, class D> class Session {
     const uint32_t ha = headOff(c_.stride), ta = tailOff(c_.stride);
     for (unsigned p = 0; p < kAckPolls; ++p) {
       uint32_t head = 0, tail = 0;
-      if (!rd32(m_, c_.rxInfoOff + ha, &head) || !rd32(m_, c_.rxInfoOff + ta, &tail))
+      if (!rd32r(m_, c_.infoRegion, c_.rxInfoOff + ha, &head) ||
+          !rd32r(m_, c_.infoRegion, c_.rxInfoOff + ta, &tail))
         return E_BOUNDS;
       head &= mask;
       tail &= mask;
       const uint32_t avail = (head - tail) & mask;
       if (avail >= SMD_HDR_BYTES) {
-        const uint32_t plen = m_.read32(c_.rxOff + tail);
+        const uint32_t plen = frd(c_.rxOff + tail);
         if (plen > cap || plen > c_.fifoSize - SMD_HDR_BYTES) return E_PROTO;
         const uint32_t padded = (plen + 3u) & ~3u;
         if (avail >= SMD_HDR_BYTES + padded) {
           uint32_t pos = (tail + SMD_HDR_BYTES) & mask;
           for (uint32_t i = 0; i < plen; i += 4u) {
             uint8_t w[4];
-            st32(w, m_.read32(c_.rxOff + pos));
+            st32(w, frd(c_.rxOff + pos));
             for (unsigned b = 0; b < 4u && i + b < plen; ++b) out[i + b] = w[b];
             pos = (pos + 4u) & mask;
           }
-          m_.write32(c_.rxInfoOff + ta, (tail + SMD_HDR_BYTES + padded) & mask);
+          iwr(c_.rxInfoOff + ta, (tail + SMD_HDR_BYTES + padded) & mask);
           setFlag(F_TAIL, 1u);
           d_.barrier();
           d_.writeDoorbell(1u);
@@ -599,22 +719,33 @@ template <class M, class D> class Session {
   }
 
  private:
+  // Region-aware word accessors. info words use c_.infoRegion, ring words use
+  // c_.fifoRegion; on region 1 (RPM Message RAM) each is ONE aligned 32-bit
+  // load/store. Offsets reaching here were bounds-checked by feasible() (rings,
+  // info block) so the unchecked mrd/mwr are safe.
+  uint32_t ird(uint32_t off) { return mrd(m_, c_.infoRegion, off); }
+  void iwr(uint32_t off, uint32_t v) { mwr(m_, c_.infoRegion, off, v); }
+  uint32_t frd(uint32_t off) { return mrd(m_, c_.fifoRegion, off); }
+  void fwr(uint32_t off, uint32_t v) { mwr(m_, c_.fifoRegion, off, v); }
+
   // Byte-aligned flags are u8 at +4.., word-aligned flags are u32 at +4+4*i.
+  // The byte-aligned form is a 32-bit read-modify-write of the containing word
+  // (never a byte store): mandatory on RPM Message RAM.
   void setFlag(unsigned f, uint32_t v) {
     if (c_.wordAligned) {
-      m_.write32(c_.txInfoOff + 4u + 4u * f, v);
+      iwr(c_.txInfoOff + 4u + 4u * f, v);
     } else {
       const uint32_t off = c_.txInfoOff + 4u + (f & ~3u);
       const uint32_t sh = 8u * (f & 3u);
-      m_.write32(off, (m_.read32(off) & ~(0xffu << sh)) | ((v & 0xffu) << sh));
+      iwr(off, (ird(off) & ~(0xffu << sh)) | ((v & 0xffu) << sh));
     }
   }
   void reset(Handshake &h) {  // qcom_smd_channel_reset()
-    m_.write32(c_.txInfoOff, ST_CLOSED);
+    iwr(c_.txInfoOff, ST_CLOSED);
     for (unsigned f = F_DSR; f <= F_TAIL; ++f) setFlag(f, 0u);
     setFlag(F_STATE, 1u);
     setFlag(F_BLOCKREAD, 1u);
-    m_.write32(c_.txInfoOff + headOff(c_.stride), 0u);
+    iwr(c_.txInfoOff + headOff(c_.stride), 0u);
     d_.barrier();
     d_.writeDoorbell(1u);
     ++h.doorbells;
@@ -625,7 +756,7 @@ template <class M, class D> class Session {
     setFlag(F_DSR, open);
     setFlag(F_CTS, open);
     setFlag(F_CD, open);
-    m_.write32(c_.txInfoOff, st);
+    iwr(c_.txInfoOff, st);
     setFlag(F_STATE, 1u);
     d_.barrier();
     d_.writeDoorbell(1u);
@@ -634,7 +765,7 @@ template <class M, class D> class Session {
   }
   bool waitRemote(uint32_t want, bool orOpened) {
     for (unsigned p = 0; p < kHandshakePolls; ++p) {
-      const uint32_t s = m_.read32(c_.rxInfoOff);
+      const uint32_t s = ird(c_.rxInfoOff);
       if (s == want || (orOpened && s == ST_OPENED)) return true;
       d_.pollDelay();
     }

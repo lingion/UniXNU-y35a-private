@@ -312,6 +312,72 @@ struct RoView {
   uint32_t read32(uint32_t off) const { return s.read32(off); }
 };
 
+// ---- W38A-1 two-region fixtures: SMEM (region 0) + aux-mem1 (region 1) ----------
+// FakeAuxMem1 models the RPM Message RAM at 0x00060000 (0x8000 bytes). It only
+// tolerates aligned 32-bit word accesses: ANY other access shape (unaligned
+// offset, out-of-range, byte/halfword/block access) latches `badAccess`, and the
+// test suite asserts it stays false. The only entry points are word32 load/store.
+struct FakeAuxMem1 {
+  std::vector<uint8_t> mem;
+  unsigned reads = 0, writes = 0;
+  bool badAccess = false;  // sticky: a non-4-byte-aligned-word access was attempted
+  FakeAuxMem1() : mem(rpmsmd::AUX_MEM1_SIZE, 0) {}
+  uint32_t get(uint32_t off) const { return rpmsmd::ld32(&mem[off]); }
+  void put(uint32_t off, uint32_t v) { rpmsmd::st32(&mem[off], v); }
+  uint32_t load32(uint32_t off) {
+    ++reads;
+    if ((off & 3u) != 0u || off > rpmsmd::AUX_MEM1_SIZE - 4u) { badAccess = true; return 0u; }
+    return get(off);
+  }
+  void store32(uint32_t off, uint32_t v) {
+    ++writes;
+    if ((off & 3u) != 0u || off > rpmsmd::AUX_MEM1_SIZE - 4u) { badAccess = true; return; }
+    put(off, v);
+  }
+  // A sub-word access primitive exists so a regression that tried one would be
+  // caught: nothing in rpmsmd may ever call it (it only latches the flag).
+  void store8(uint32_t, uint8_t) { badAccess = true; }
+  uint8_t load8(uint32_t) { badAccess = true; return 0u; }
+};
+
+// Two-window accessor. It exposes ONLY the 2-arg (region, off) forms, so the
+// region-aware dispatch is what the Session/findChannel templates must use; a
+// region-1 access can never be served by a 1-arg path.
+struct FakeTwoRegion {
+  FakeSmem smem;      // region 0 (also carries the handshake mirroring logic)
+  FakeAuxMem1 aux;    // region 1
+  // remote-side state, mirrored from FakeSmem's fields but living in region 1
+  bool remoteOpens = true;
+  bool remoteAcks = false;
+  bool remoteErr = false;
+  uint32_t rxInfo = 0, txInfo = 0, rxFifo = 0, txFifo = 0, fifoHalf = 0, stride = 0;
+  bool acked = false;
+  uint32_t lastMsgId = 0;
+  std::vector<uint32_t> txStates;
+  unsigned r1reads = 0, r1writes = 0;
+
+  uint32_t read32(uint8_t region, uint32_t off) {
+    if (region == rpmsmd::REGION_AUX1) { ++r1reads; return aux.load32(off); }
+    return smem.read32(off);
+  }
+  void write32(uint8_t region, uint32_t off, uint32_t v) {
+    if (region == rpmsmd::REGION_AUX1) {
+      ++r1writes;
+      aux.store32(off, v);
+      if (off == txInfo && (txStates.empty() || txStates.back() != v)) txStates.push_back(v);
+      if (remoteOpens && off == txInfo) aux.put(rxInfo, v);  // remote mirrors our state
+      return;
+    }
+    smem.write32(off, v);
+  }
+};
+
+// Read-only two-region view (level 1): read32(region, off) only.
+struct RoTwoRegion {
+  FakeTwoRegion &t;
+  uint32_t read32(uint8_t region, uint32_t off) const { return t.read32(region, off); }
+};
+
 struct FakeApcs {
   FakeSmem *smem = nullptr;
   unsigned bells = 0, barriers = 0, delays = 0;
@@ -499,6 +565,114 @@ void buildSmem(FakeSmem &s, const Geom &g, uint32_t rxState) {
   s.fifoHalf = g.fifoHalf;
   s.put(s.rxInfo, rxState);
 }
+
+// ---- W38A-1 Y35A silicon image ------------------------------------------------
+// M7 v20 Boot 1: sbl_ver=720896 (0x000B0000), layout v12, $TOC present. toc[13]
+// (the SMD alloc table, rpm_requests cid=4) lives in region 0; the info item
+// (toc[14+4=18]) and the FIFO item (toc[338+4=342]) are legacy-heap entries whose
+// aux_base = 0x00060000 puts them in aux-mem1 (RPM Message RAM). Info is the
+// byte-aligned 40 B pair (2 x 20 B), the FIFO item holds tx|rx halves.
+struct SiliconGeom {
+  uint32_t cid;       // 4
+  uint32_t fifoHalf;  // one ring half, power of two
+  bool word;          // info layout
+  uint32_t infoOffA;  // offset of the info item inside region 1
+  uint32_t fifoOffA;  // offset of the fifo item inside region 1
+};
+
+inline SiliconGeom mkSilicon(uint32_t fifoHalf, bool word) {
+  SiliconGeom g;
+  g.cid = 4;
+  g.fifoHalf = fifoHalf;
+  g.word = word;
+  g.infoOffA = 0x0400;
+  g.fifoOffA = 0x1000;
+  return g;
+}
+
+// toc entry {alloc, off, size, aux_base}
+void tocEntry(FakeSmem &s, uint32_t item, uint32_t off, uint32_t size, uint32_t aux) {
+  const uint32_t e = rpmsmd::kTocOff + item * rpmsmd::kTocEntryBytes;
+  s.put(e, 1);
+  s.put(e + 4, off);
+  s.put(e + 8, size);
+  s.put(e + 12, aux);
+}
+
+void buildSilicon(FakeTwoRegion &t, const SiliconGeom &g, uint32_t rxState) {
+  FakeSmem &s = t.smem;
+  const uint32_t stride = g.word ? rpmsmd::kInfoWordBytes : rpmsmd::kInfoByteBytes;
+  const uint32_t infoSize = 2 * stride;
+  const uint32_t fifoSize = 2 * g.fifoHalf;
+  // v12 header present, sbl_ver 0x000B0000, and a live legacy heap header.
+  s.put(rpmsmd::kVersionOff + rpmsmd::kVersionSbl * 4, 0x000B0000u);
+  s.put(rpmsmd::kInitializedOff, 1);
+  V12Builder b(s, 0x20000, 0x40000, 64);  // $TOC + empty global $PRT
+  // toc[13]: SMD alloc table, region 0 (aux_base 0).
+  const uint32_t allocOff = 0x5cf0;
+  tocEntry(s, 13, allocOff, 2048, 0);
+  // toc[18] / toc[342]: region 1 (RPM Message RAM).
+  tocEntry(s, 14 + g.cid, g.infoOffA, infoSize, rpmsmd::AUX_MEM1_BASE);
+  tocEntry(s, 338 + g.cid, g.fifoOffA, fifoSize, rpmsmd::AUX_MEM1_BASE);
+  // alloc entry 0 = rpm_requests packet channel on the RPM edge, cid 4.
+  const char *nm = rpmsmd::channelName();
+  for (unsigned i = 0; nm[i]; ++i) s.mem[allocOff + i] = uint8_t(nm[i]);
+  s.put(allocOff + 20, g.cid);
+  s.put(allocOff + 24, rpmsmd::RPM_EDGE | rpmsmd::kFlagPacket);
+  s.put(allocOff + 28, 1);
+  // geometry for the remote model
+  t.stride = stride;
+  t.txInfo = g.infoOffA;
+  t.rxInfo = g.infoOffA + stride;
+  t.txFifo = g.fifoOffA;
+  t.rxFifo = g.fifoOffA + g.fifoHalf;
+  t.fifoHalf = g.fifoHalf;
+  t.aux.put(t.rxInfo, rxState);
+}
+
+// APCS doorbell for the two-region fixture; answers ldoa requests in region 1.
+struct FakeApcs2 {
+  FakeTwoRegion *t = nullptr;
+  unsigned bells = 0, barriers = 0, delays = 0;
+  void writeDoorbell(uint32_t) {
+    ++bells;
+    if (t != nullptr && t->remoteAcks && !t->acked) answer();
+  }
+  void barrier() { ++barriers; }
+  void pollDelay() { ++delays; }
+  void answer() {
+    FakeTwoRegion &x = *t;
+    const uint32_t mask = x.fifoHalf - 1;
+    const uint32_t head = x.aux.get(x.txInfo + x.stride - 4) & mask;
+    if (head == 0) return;
+    x.acked = true;
+    uint8_t req[rpmsmd::REQ_PAYLOAD_BYTES];
+    for (uint32_t i = 0; i < sizeof(req); ++i) {
+      const uint32_t pos = (rpmsmd::SMD_HDR_BYTES + i) & mask;
+      req[i] = x.aux.mem[x.txFifo + pos];
+    }
+    x.lastMsgId = rpmsmd::ld32(req + 8);
+    uint8_t body[24];
+    memset(body, 0, sizeof(body));
+    rpmsmd::st32(body + 0, rpmsmd::RPM_SERVICE_REQ);
+    rpmsmd::st32(body + 4, 8u + 4u);
+    rpmsmd::st32(body + 8, x.remoteErr ? rpmsmd::MSG_ERR : rpmsmd::MSG_ID);
+    rpmsmd::st32(body + 12, 4u);
+    rpmsmd::st32(body + 16, x.remoteErr ? 0u : x.lastMsgId);
+    const uint32_t plen = 20;
+    uint32_t rhead = x.aux.get(x.rxInfo + x.stride - 4) & mask;
+    uint8_t pkt[rpmsmd::SMD_HDR_BYTES + 24];
+    memset(pkt, 0, sizeof(pkt));
+    rpmsmd::st32(pkt, plen);
+    memcpy(pkt + rpmsmd::SMD_HDR_BYTES, body, plen);
+    const uint32_t total = rpmsmd::SMD_HDR_BYTES + ((plen + 3u) & ~3u);
+    for (uint32_t i = 0; i < total; i += 4) {
+      x.aux.put(x.rxFifo + rhead, rpmsmd::ld32(pkt + i));
+      rhead = (rhead + 4) & mask;
+    }
+    x.aux.put(x.rxInfo + x.stride - 4, rhead);
+  }
+};
 
 }  // namespace
 
@@ -997,6 +1171,361 @@ static void rpmChecks() {
     assert(s.writes == 0 && h.writes == 0);  // zero stores, whole discovery
   }
   puts("48. W37B-1 rpm read-only: discovery compiles with a write32-less accessor, zero stores: ok");
+
+  // ---- W38A-1: aux-mem1 (region 1 = RPM Message RAM 0x00060000) ----------------
+  static_assert(AUX_MEM1_BASE == 0x00060000u && AUX_MEM1_SIZE == 0x8000u, "dtb10.dts:5593");
+  static_assert(IsRegionAware<FakeTwoRegion>::value && IsRegionWritable<FakeTwoRegion>::value,
+                "two-region accessor is region-aware and writable");
+  static_assert(IsRegionAware<RoTwoRegion>::value && !IsRegionWritable<RoTwoRegion>::value &&
+                    !CanWrite<RoTwoRegion>::value,
+                "two-region read-only view cannot write");
+  static_assert(!IsRegionAware<RoView>::value && !IsRegionAware<FakeSmem>::value,
+                "legacy single-window accessors stay region 0 only");
+
+  // R19. region geometry: inSmem stays strictly region 0; inAux1 bounds region 1.
+  {
+    assert(inAux1(0, AUX_MEM1_SIZE) && inAux1(AUX_MEM1_SIZE - 4, 4));
+    assert(!inAux1(AUX_MEM1_SIZE - 3, 4) && !inAux1(AUX_MEM1_SIZE, 1) && !inAux1(4, 0xffffffffu));
+    assert(inSmem(AUX_MEM1_SIZE, 4) && inSmem(SMEM_SIZE - 4, 4) && !inAux1(SMEM_SIZE - 4, 4));
+    assert(inRegion(0, 0, 4) && inRegion(1, 0, 4) && !inRegion(2, 0, 4));
+    assert(!inRegion(REGION_AUX1, 0x8000, 4) && inRegion(REGION_SMEM, 0x8000, 4));
+    FakeTwoRegion t;
+    uint32_t w = 0;
+    RoTwoRegion ro{t};
+    assert(rd32r(ro, REGION_AUX1, 0x7ffc, &w) && !rd32r(ro, REGION_AUX1, 0x8000, &w) &&
+           !rd32r(ro, REGION_AUX1, 2, &w) && !rd32r(ro, 2, 0, &w));
+    assert(!t.aux.badAccess);  // refused accesses never reached the fake
+  }
+  puts("49. W38A-1 regions: inAux1 bounds aux-mem1 (0x8000), inSmem stays region-0 only, bad words refused: ok");
+
+  // R20. Y35A silicon, level 1: toc[13] in region 0, toc[18] info + toc[342] fifo
+  //      in region 1 (aux_base 0x00060000). Read-only, only aligned word loads.
+  {
+    static const uint32_t halves[] = {0x200u, 0x400u};
+    for (unsigned hi = 0; hi < 2u; ++hi) {
+      for (unsigned w = 0; w < 2u; ++w) {
+        FakeTwoRegion t;
+        const SiliconGeom g = mkSilicon(halves[hi], w != 0u);
+        buildSilicon(t, g, ST_CLOSED);
+        RoTwoRegion ro{t};
+        const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
+        assert(v.err == OK && v.layout == LAYOUT_V12 && v.table == 0 && v.cid == 4);
+        assert(v.sblVersion == 0x000B0000u);
+        assert(v.infoRegion == REGION_AUX1 && v.fifoRegion == REGION_AUX1);
+        assert(v.infoOff == g.infoOffA && v.fifoOff == g.fifoOffA);
+        assert(v.wordAligned == g.word);
+        assert(v.stride == (g.word ? kInfoWordBytes : kInfoByteBytes));
+        assert(v.fifoSize == g.fifoHalf && v.rxOff == v.txOff + g.fifoHalf);
+        assert(v.rxInfoOff == v.txInfoOff + v.stride);
+        assert(v.rxState == ST_CLOSED && v.txState == 0);
+        assert(t.smem.writes == 0 && t.aux.writes == 0);  // level 1: zero stores
+        assert(t.r1reads > 0 && !t.aux.badAccess);
+      }
+    }
+  }
+  puts("50. W38A-1 silicon level 1: toc[13] region 0, toc[18]/toc[342] aux-mem1, 0 stores, word loads only: ok");
+
+  // R21. per-item regions through lookupItem; alloc table must stay in region 0.
+  {
+    FakeTwoRegion t;
+    buildSilicon(t, mkSilicon(0x400, false), ST_CLOSED);
+    RoTwoRegion ro{t};
+    Item it;
+    unsigned lay = 0;
+    assert(lookupItem(ro, 13u, kHostAny, &it, &lay) == OK && it.region == REGION_SMEM && it.off == 0x5cf0);
+    assert(lookupItem(ro, 18u, kHostAny, &it, &lay) == OK && it.region == REGION_AUX1 && it.size == 40);
+    assert(lookupItem(ro, 342u, kHostAny, &it, &lay) == OK && it.region == REGION_AUX1 && it.size == 0x800);
+    assert(lay == LAYOUT_V12);
+    // aux_base 0 and aux_base == SMEM_BASE both select region 0 (inSmem bounds).
+    tocEntry(t.smem, 20, 0x9000, 64, 0);
+    tocEntry(t.smem, 21, 0x9100, 64, SMEM_BASE);
+    assert(lookupItem(ro, 20u, kHostAny, &it, &lay) == OK && it.region == REGION_SMEM);
+    assert(lookupItem(ro, 21u, kHostAny, &it, &lay) == OK && it.region == REGION_SMEM);
+    // an alloc table that claims to live in aux-mem1 is refused by findChannel.
+    FakeTwoRegion bad;
+    buildSilicon(bad, mkSilicon(0x400, false), ST_CLOSED);
+    tocEntry(bad.smem, 13, 0x100, 2048, AUX_MEM1_BASE);
+    RoTwoRegion robad{bad};
+    assert(findChannel(robad, channelName(), RPM_EDGE, kHostAny).err == E_BOUNDS);
+    assert(!t.aux.badAccess && !bad.aux.badAccess);
+  }
+  puts("51. W38A-1 lookupV11: aux_base 0/SMEM_BASE -> region 0, 0x60000 -> region 1, alloc in aux refused: ok");
+
+  // R22. bounds rejection for region 1 (and foreign aux_base).
+  {
+    struct { uint32_t off, size, aux; unsigned want; } cases[] = {
+        {0x0400, 40, AUX_MEM1_BASE, OK},
+        {AUX_MEM1_SIZE - 40, 40, AUX_MEM1_BASE, OK},       // last 40 B of aux-mem1
+        {AUX_MEM1_SIZE - 36, 40, AUX_MEM1_BASE, E_BOUNDS},  // 4 B past the end
+        {AUX_MEM1_SIZE, 4, AUX_MEM1_BASE, E_BOUNDS},        // starts at the end
+        {0x9000, 40, AUX_MEM1_BASE, E_BOUNDS},              // fits SMEM, not aux-mem1
+        {0x0400, 0, AUX_MEM1_BASE, E_BOUNDS},               // empty item
+        {0x0400, 40, 0x00070000u, E_BOUNDS},                // neither region
+        {0x0400, 40, 0x90000000u, E_BOUNDS},
+        {0x9000, 40, 0, OK},                                // region 0 still fine
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+      FakeTwoRegion t;
+      buildSilicon(t, mkSilicon(0x400, false), ST_CLOSED);
+      tocEntry(t.smem, 30, cases[i].off, cases[i].size, cases[i].aux);
+      RoTwoRegion ro{t};
+      Item it;
+      unsigned lay = 0;
+      assert(lookupItem(ro, 30u, kHostAny, &it, &lay) == cases[i].want);
+    }
+    // a channel whose fifo item is past the end of aux-mem1 is rejected by
+    // findChannel (item bound) and, if the geometry lies, by feasible().
+    FakeTwoRegion t;
+    buildSilicon(t, mkSilicon(0x400, false), ST_CLOSED);
+    tocEntry(t.smem, 338 + 4, AUX_MEM1_SIZE - 0x400, 0x800, AUX_MEM1_BASE);
+    RoTwoRegion ro{t};
+    assert(findChannel(ro, channelName(), RPM_EDGE, kHostAny).err == E_BOUNDS);
+    FakeTwoRegion u;
+    FakeApcs2 a;
+    a.t = &u;
+    buildSilicon(u, mkSilicon(0x400, false), ST_CLOSED);
+    RoTwoRegion rou{u};
+    ChannelView v = findChannel(rou, channelName(), RPM_EDGE, kHostAny);
+    assert(v.err == OK);
+    v.rxOff = AUX_MEM1_SIZE - 0x100;  // forged: rx half runs past aux-mem1
+    Session<FakeTwoRegion, FakeApcs2> ses(u, a, v);
+    assert(ses.feasible() == E_BOUNDS && ses.open().err == E_BOUNDS);
+    v = findChannel(rou, channelName(), RPM_EDGE, kHostAny);
+    v.infoOff = AUX_MEM1_SIZE - 8;  // forged: info block runs past aux-mem1
+    Session<FakeTwoRegion, FakeApcs2> ses2(u, a, v);
+    assert(ses2.feasible() == E_BOUNDS);
+    v = findChannel(rou, channelName(), RPM_EDGE, kHostAny);
+    v.fifoOff = 2;  // forged: unaligned ring base
+    Session<FakeTwoRegion, FakeApcs2> ses3(u, a, v);
+    assert(ses3.feasible() == E_BOUNDS);
+    assert(u.aux.writes == 0 && u.smem.writes == 0 && a.bells == 0 && !u.aux.badAccess);
+  }
+  puts("52. W38A-1 bounds: region-1 items/rings/info past 0x8000 or unaligned rejected, no store, no bell: ok");
+
+  // R23. level 2 on silicon geometry: handshake + 72 B ldoa16 request + ack, with
+  //      EVERY region-1 access a 4-byte aligned word (FakeAuxMem1 latches others).
+  {
+    static const uint32_t halves[] = {0x200u, 0x400u};
+    for (unsigned hi = 0; hi < 2u; ++hi) {
+      for (unsigned w = 0; w < 2u; ++w) {
+        FakeTwoRegion t;
+        FakeApcs2 a;
+        a.t = &t;
+        const SiliconGeom g = mkSilicon(halves[hi], w != 0u);
+        buildSilicon(t, g, ST_CLOSED);
+        t.remoteAcks = true;
+        RoTwoRegion ro{t};
+        const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
+        assert(v.err == OK && v.infoRegion == REGION_AUX1 && v.fifoRegion == REGION_AUX1);
+        Session<FakeTwoRegion, FakeApcs2> ses(t, a, v);
+        assert(ses.feasible() == OK);
+        const Handshake h = ses.open();
+        assert(h.err == OK && !h.alreadyOpen && h.txFinal == ST_OPENED && h.rxFinal == ST_OPENED);
+        assert(t.txStates.size() >= 3 && t.txStates[0] == ST_CLOSED &&
+               t.txStates[1] == ST_OPENING && t.txStates.back() == ST_OPENED);
+        Ack ack;
+        assert(ses.requestLdo(MSG_ID, LDO_ID, true, TARGET_UV, &ack) == OK);
+        assert(ack.ok && !ack.err && ack.msgId == MSG_ID && t.lastMsgId == MSG_ID);
+        // 72 B packet at ring offset 0 of the tx half, in aux-mem1
+        assert(t.aux.get(t.txFifo) == 52u);
+        assert(t.aux.get(t.txFifo + SMD_HDR_BYTES + 16) == TYPE_LDOA);
+        assert(t.aux.get(t.txFifo + SMD_HDR_BYTES + 20) == LDO_ID);
+        assert(t.aux.get(t.txFifo + SMD_HDR_BYTES + 48) == TARGET_UV);
+        assert(t.r1writes > 0 && t.r1reads > 0);
+        assert(t.smem.writes == 0);  // region 0 is never stored to by the session
+        assert(!t.aux.badAccess);    // no non-word access reached the RPM Message RAM
+        assert(a.bells >= 5 && a.barriers >= a.bells);
+      }
+    }
+    // remote err reply surfaces E_REMOTE_ERR on region 1 as well.
+    FakeTwoRegion t;
+    FakeApcs2 a;
+    a.t = &t;
+    buildSilicon(t, mkSilicon(0x400, false), ST_CLOSED);
+    t.remoteAcks = true;
+    t.remoteErr = true;
+    RoTwoRegion ro{t};
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
+    Session<FakeTwoRegion, FakeApcs2> ses(t, a, v);
+    assert(ses.open().err == OK);
+    Ack ack;
+    assert(ses.requestLdo(MSG_ID, LDO_ID, true, TARGET_UV, &ack) == E_REMOTE_ERR);
+    assert(!t.aux.badAccess);
+  }
+  puts("53. W38A-1 silicon level 2: handshake + 72B ldoa16 + ack over aux-mem1, word accesses only: ok");
+
+  // R24. FIFO wraparound in aux-mem1, plus a full ring refused without publishing.
+  {
+    FakeTwoRegion t;
+    FakeApcs2 a;
+    a.t = &t;
+    buildSilicon(t, mkSilicon(0x400, false), ST_CLOSED);
+    RoTwoRegion ro{t};
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
+    Session<FakeTwoRegion, FakeApcs2> ses(t, a, v);
+    assert(ses.open().err == OK);
+    const uint32_t ha = v.txInfoOff + v.stride - 4, ta = v.txInfoOff + v.stride - 8;
+    const uint32_t startHead = v.fifoSize - 32;  // 32 B to the end: the 72 B packet wraps
+    t.aux.put(ha, startHead);
+    t.aux.put(ta, startHead);  // empty ring
+    uint8_t req[REQ_PAYLOAD_BYTES];
+    buildLdoaRequest(req, sizeof(req), MSG_ID, LDO_ID, true, TARGET_UV);
+    assert(ses.send(req, sizeof(req)) == OK);
+    assert(t.aux.get(ha) == ((startHead + 72) & (v.fifoSize - 1)));
+    uint8_t got[72];
+    for (uint32_t i = 0; i < 72; ++i)
+      got[i] = t.aux.mem[v.txOff + ((startHead + i) & (v.fifoSize - 1))];
+    assert(ld32(got) == 52u && memcmp(got + SMD_HDR_BYTES, req, 52) == 0);
+    // first bytes landed at the ring base: the wrap really crossed the boundary
+    assert(t.aux.get(v.txOff) == ld32(got + 32));
+    // ring full: head one slot behind tail -> E_NO_SPACE, head not republished
+    t.aux.put(ha, 0);
+    t.aux.put(ta, 8);
+    assert(ses.send(req, sizeof(req)) == E_NO_SPACE && t.aux.get(ha) == 0u);
+    // rx wraparound: remote packet straddles the end of the rx half
+    const uint32_t rha = v.rxInfoOff + v.stride - 4, rta = v.rxInfoOff + v.stride - 8;
+    const uint32_t rstart = v.fifoSize - 28;
+    uint8_t pkt[SMD_HDR_BYTES + 20];
+    memset(pkt, 0, sizeof(pkt));
+    st32(pkt, 20u);
+    st32(pkt + SMD_HDR_BYTES + 0, RPM_SERVICE_REQ);
+    st32(pkt + SMD_HDR_BYTES + 4, 12u);
+    st32(pkt + SMD_HDR_BYTES + 8, MSG_ID);
+    st32(pkt + SMD_HDR_BYTES + 12, 4u);
+    st32(pkt + SMD_HDR_BYTES + 16, 0xabcd0001u);
+    uint32_t pos = rstart;
+    for (uint32_t i = 0; i < sizeof(pkt); i += 4) {
+      t.aux.put(v.rxOff + pos, ld32(pkt + i));
+      pos = (pos + 4u) & (v.fifoSize - 1u);
+    }
+    t.aux.put(rta, rstart);
+    t.aux.put(rha, pos);
+    uint8_t out[96];
+    size_t n = 0;
+    assert(ses.recv(out, sizeof(out), &n) == OK && n == 20u);
+    assert(memcmp(out, pkt + SMD_HDR_BYTES, 20) == 0);
+    assert(t.aux.get(rta) == pos);  // tail advanced past the packet
+    assert(!t.aux.badAccess && t.smem.writes == 0);
+  }
+  puts("54. W38A-1 FIFO wraparound in aux-mem1: tx 72B wrap, full ring refused, rx wrap decoded: ok");
+
+  // R25. byte-aligned info flags in aux-mem1 are 32-bit read-modify-write, never
+  //      byte stores: after the handshake the neighbouring bytes of each flag word
+  //      survive and badAccess stays clear.
+  {
+    FakeTwoRegion t;
+    FakeApcs2 a;
+    a.t = &t;
+    const SiliconGeom g = mkSilicon(0x400, false);
+    buildSilicon(t, g, ST_CLOSED);
+    RoTwoRegion ro{t};
+    const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
+    // canary bytes in the flag word that holds fHEAD/fTAIL/fSTATE (+8) and fBLOCKREAD (+8..11)
+    t.aux.put(v.txInfoOff + 12, 0xc0ffee00u);  // tail word (stride 20): must be untouched
+    Session<FakeTwoRegion, FakeApcs2> ses(t, a, v);
+    assert(ses.open().err == OK);
+    // byte layout: fDSR@4 fCTS@5 fCD@6 fRI@7 | fHEAD@8 fTAIL@9 fSTATE@10 fBLOCKREAD@11
+    assert(t.aux.mem[v.txInfoOff + 4] == 1 && t.aux.mem[v.txInfoOff + 5] == 1 &&
+           t.aux.mem[v.txInfoOff + 6] == 1 && t.aux.mem[v.txInfoOff + 7] == 0);
+    assert(t.aux.mem[v.txInfoOff + 10] == 1 && t.aux.mem[v.txInfoOff + 11] == 1);
+    assert(t.aux.get(v.txInfoOff + 12) == 0xc0ffee00u);
+    assert(!t.aux.badAccess);
+  }
+  puts("55. W38A-1 byte-aligned flags in aux-mem1: 32-bit read-modify-write, neighbours intact: ok");
+
+  // R26. FakeAuxMem1 really does trap non-word access (the harness is not vacuous).
+  {
+    FakeAuxMem1 x;
+    x.store32(0, 1);
+    assert(!x.badAccess);
+    x.store32(2, 1);
+    assert(x.badAccess);
+    FakeAuxMem1 y;
+    y.load32(AUX_MEM1_SIZE);
+    assert(y.badAccess);
+    FakeAuxMem1 z;
+    z.store8(0, 1);
+    assert(z.badAccess);
+    FakeAuxMem1 q;
+    q.load8(0);
+    assert(q.badAccess);
+  }
+  puts("56. W38A-1 FakeAuxMem1: unaligned / out-of-range / sub-word access latches the failure flag: ok");
+
+  // R27. infoRegion and fifoRegion are independent: info in aux-mem1 with the ring
+  //      in SMEM, and the reverse. Each side must be served by ITS OWN region, so a
+  //      handshake + ack works and the stores land in the right window only.
+  {
+    for (unsigned mode = 0; mode < 2u; ++mode) {
+      const bool infoAux = mode == 0u;  // mode 0: info aux1/fifo smem; mode 1: info smem/fifo aux1
+      FakeTwoRegion t;
+      FakeApcs2 a;
+      a.t = &t;
+      const SiliconGeom g = mkSilicon(0x400, false);
+      buildSilicon(t, g, ST_CLOSED);
+      // Rebuild the info/fifo items so each lives in the chosen region. The remote
+      // model (FakeApcs2/FakeTwoRegion mirror) addresses region 1 only, so for the
+      // split cases we drive the session by hand and inspect the stores.
+      const uint32_t stride = kInfoByteBytes;
+      const uint32_t smemInfo = 0x2000, smemFifo = 0x4000;
+      tocEntry(t.smem, 14 + 4, infoAux ? g.infoOffA : smemInfo, 2 * stride,
+               infoAux ? AUX_MEM1_BASE : 0u);
+      tocEntry(t.smem, 338 + 4, infoAux ? smemFifo : g.fifoOffA, 2 * g.fifoHalf,
+               infoAux ? 0u : AUX_MEM1_BASE);
+      RoTwoRegion ro{t};
+      const ChannelView v = findChannel(ro, channelName(), RPM_EDGE, kHostAny);
+      assert(v.err == OK);
+      assert(v.infoRegion == (infoAux ? REGION_AUX1 : REGION_SMEM));
+      assert(v.fifoRegion == (infoAux ? REGION_SMEM : REGION_AUX1));
+      t.remoteOpens = false;  // mirror logic is region-1 specific: no mirroring here
+      Session<FakeTwoRegion, FakeApcs2> ses(t, a, v);
+      assert(ses.feasible() == OK);
+      // seed an empty ring and send one packet
+      const uint32_t ha = v.txInfoOff + v.stride - 4, ta = v.txInfoOff + v.stride - 8;
+      FakeAuxMem1 &auxm = t.aux;
+      FakeSmem &sm = t.smem;
+      if (infoAux) { auxm.put(ha, 0); auxm.put(ta, 0); } else { sm.put(ha, 0); sm.put(ta, 0); }
+      uint8_t req[REQ_PAYLOAD_BYTES];
+      buildLdoaRequest(req, sizeof(req), MSG_ID, LDO_ID, true, TARGET_UV);
+      assert(ses.send(req, sizeof(req)) == OK);
+      // ring bytes in the FIFO's own region, head word in the INFO's own region
+      if (infoAux) {
+        assert(sm.get(v.txOff) == 52u && auxm.get(ha) == 72u);
+        assert(auxm.get(v.txOff) == 0u);  // the ring address in region 1 stays untouched
+      } else {
+        assert(auxm.get(v.txOff) == 52u && sm.get(ha) == 72u);
+        assert(sm.get(v.txOff) == 0u);
+      }
+      assert(!auxm.badAccess);
+      // rx path: a remote ack placed in the FIFO's own region and the rx head/tail
+      // in the INFO's own region must be decoded (recv reads ring words through
+      // fifoRegion, head/tail through infoRegion, and advances tail in infoRegion).
+      {
+        const uint32_t rha = v.rxInfoOff + v.stride - 4, rta = v.rxInfoOff + v.stride - 8;
+        uint8_t pkt[SMD_HDR_BYTES + 20];
+        memset(pkt, 0, sizeof(pkt));
+        st32(pkt, 20u);
+        st32(pkt + SMD_HDR_BYTES + 0, RPM_SERVICE_REQ);
+        st32(pkt + SMD_HDR_BYTES + 4, 12u);
+        st32(pkt + SMD_HDR_BYTES + 8, MSG_ID);
+        st32(pkt + SMD_HDR_BYTES + 12, 4u);
+        st32(pkt + SMD_HDR_BYTES + 16, 0x5a5a0000u + mode);
+        for (uint32_t i = 0; i < sizeof(pkt); i += 4) {
+          if (infoAux) sm.put(v.rxOff + i, ld32(pkt + i));   // ring in SMEM
+          else auxm.put(v.rxOff + i, ld32(pkt + i));         // ring in aux-mem1
+        }
+        if (infoAux) { auxm.put(rta, 0); auxm.put(rha, 40); }  // info in aux-mem1
+        else { sm.put(rta, 0); sm.put(rha, 40); }              // info in SMEM
+        uint8_t out[96];
+        size_t n = 0;
+        assert(ses.recv(out, sizeof(out), &n) == OK && n == 20u);
+        assert(memcmp(out, pkt + SMD_HDR_BYTES, 20) == 0);
+        assert((infoAux ? auxm.get(rta) : sm.get(rta)) == 40u);  // tail advanced in info's region
+        assert(!auxm.badAccess);
+      }
+    }
+  }
+  puts("57. W38A-1 split regions: infoRegion/fifoRegion served independently (info aux1 / fifo smem and reverse), tx and rx: ok");
 
   // R12. fifo too small / not a power of two: Session refuses to send.
   {

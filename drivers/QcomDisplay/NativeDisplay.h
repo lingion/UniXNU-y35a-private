@@ -60,6 +60,8 @@ class NativeDisplay : public IOMobileFramebuffer {
   friend class IOMobileFramebufferUserClient;
   // W36B-2: y35a_fb_pattern self-test (start() only; see NativeDisplay.cpp).
   void fbSelfTest(uint32_t pat);
+  // W38A-2: publishes TimingElements / ColorElements / DisplayAttributes.
+  void publishDisplayModes();
   IOMemoryMap *fbMap = nullptr;
   IOLock *gate = nullptr;
   IOLock *defaultSurfInitLock = nullptr;  // serialises lazy default-surface create
@@ -69,7 +71,7 @@ class NativeDisplay : public IOMobileFramebuffer {
   // Shared concurrent clients (no exclusive open). All guarded by gate.
   uint32_t activeClients = 0;
   IOMobileFramebufferUserClient *clients[kMaxDisplayClients] = {};
-  // Synthetic VSync source (boot-arg y35a_vsync_hz, default 30, <=60, 0 off).
+  // Synthetic VSync source (boot-arg y35a_vsync_hz, default 60, <=60, 0 off).
   IOWorkLoop *vsyncLoop = nullptr;
   IOTimerEventSource *vsyncTimer = nullptr;
   uint32_t vsyncHz = 0;
@@ -77,6 +79,7 @@ class NativeDisplay : public IOMobileFramebuffer {
   bool vsyncStopping = false;   // gate: set in stop() so the timer never re-arms
   uint64_t vsyncCount = 0;      // gate
   uint32_t vsyncSentLog = 0;    // gate, first-3 delivery log counter
+  uint32_t vsyncEnableLog = 0;  // gate, first-3 enable/disable log counter
 };
 
 class IOMobileFramebufferUserClient : public IOUserClient {

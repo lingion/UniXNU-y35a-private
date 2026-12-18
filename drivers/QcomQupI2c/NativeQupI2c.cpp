@@ -187,17 +187,26 @@ void spmiProbe() {
 
 // ---- RPM-over-SMD (y35a_l16_rpm) ------------------------------------------------
 // Level-1 SMEM accessor: read32 only, so no store to SMEM can compile through it.
+// Two windows: region 0 = SMEM_BASE (0x86300000, 1 MiB), region 1 = aux-mem1 =
+// RPM Message RAM (0x00060000, 32 KiB). RPM Message RAM only tolerates aligned
+// 32-bit accesses: every access below is ONE volatile uint32_t load or store
+// (no byte/halfword access, no memcpy), and region offsets are bounds-checked by
+// rpmsmd::rd32r()/Session::feasible() before they reach these accessors.
 struct SmemRo {
-  uintptr_t base = 0;
-  uint32_t read32(uint32_t off) const {
-    return *reinterpret_cast<volatile uint32_t *>(base + off);
+  uintptr_t base = 0;   // region 0 (SMEM_BASE) virtual address
+  uintptr_t base1 = 0;  // region 1 (AUX_MEM1_BASE) virtual address
+  uintptr_t window(uint8_t region) const { return region == rpmsmd::REGION_AUX1 ? base1 : base; }
+  uint32_t read32(uint8_t region, uint32_t off) const {
+    return *reinterpret_cast<volatile uint32_t *>(window(region) + off);
   }
+  uint32_t read32(uint32_t off) const { return read32(rpmsmd::REGION_SMEM, off); }
 };
-// Level-2 accessor: the same window plus the only stores the handshake needs.
+// Level-2 accessor: the same windows plus the only stores the handshake needs.
 struct SmemRw : SmemRo {
-  void write32(uint32_t off, uint32_t v) const {
-    *reinterpret_cast<volatile uint32_t *>(base + off) = v;
+  void write32(uint8_t region, uint32_t off, uint32_t v) const {
+    *reinterpret_cast<volatile uint32_t *>(window(region) + off) = v;
   }
+  void write32(uint32_t off, uint32_t v) const { write32(rpmsmd::REGION_SMEM, off, v); }
 };
 // APCS IPC doorbell: one 32-bit register, written only after dsb st.
 struct ApcsDoorbell {
@@ -295,6 +304,23 @@ void rpmDump(const SmemRo &ro) {
       name[20] = 0;
       IOLog("Y35A-QUP: rpm dump t%u[%u] %s cid=%u f=0x%x ref=%u\n", t, i, name, cid, fl, ref);
       ++shown;
+      // A matched rpm_requests entry: also dump the raw legacy toc words of its
+      // info (14+cid / 266.. table) and fifo (338+cid) items, so a failing
+      // lookup can be decoded offline (alloc, off, sz, aux; aux 0x60000 =
+      // aux-mem1 = RPM Message RAM).
+      if (ref != 0u && (fl & kFlagsEdgeMask) == RPM_EDGE && nameEq(ro, eo, channelName())) {
+        const EdgeTable tb = edgeTable(t);
+        const uint32_t ids[2] = {tb.info + cid, tb.fifo + cid};
+        for (unsigned q = 0; q < 2u && ids[q] < kTocEntries; ++q) {
+          uint32_t r[4] = {0, 0, 0, 0};
+          const uint32_t te = kTocOff + ids[q] * kTocEntryBytes;
+          if (rd32(ro, te, &r[0]) && rd32(ro, te + 4u, &r[1]) && rd32(ro, te + 8u, &r[2]) &&
+              rd32(ro, te + 12u, &r[3])) {
+            IOLog("Y35A-QUP: rpm dump toc%u a=%u o=0x%x s=%u x=0x%x\n", ids[q], r[0], r[1], r[2], r[3]);
+            ++lines;
+          }
+        }
+      }
       if (++lines >= 28u) return;
     }
   }
@@ -304,18 +330,20 @@ void rpmLogView(const rpmsmd::ChannelView &v) {
   IOLog("Y35A-QUP: rpm smem sbl_ver=%u layout=v%u table=%u err=%u\n", v.sblVersion,
         v.layout, v.table, v.err);
   if (v.err != rpmsmd::OK) return;
-  IOLog("Y35A-QUP: rpm channel %s cid=%u flags=0x%08x info=%s/%uB fifo_half=%u\n",
+  IOLog("Y35A-QUP: rpm channel %s cid=%u flags=0x%08x info=%s/%uB fifo_half=%u ir=%u fr=%u\n",
         rpmsmd::channelName(), v.cid, v.flags, v.wordAligned ? "word" : "byte",
-        v.infoSize, v.fifoSize);
+        v.infoSize, v.fifoSize, unsigned(v.infoRegion), unsigned(v.fifoRegion));
   IOLog("Y35A-QUP: rpm tx state=%u head=0x%x tail=0x%x rx state=%u head=0x%x tail=0x%x\n",
         v.txState, v.txHead, v.txTail, v.rxState, v.rxHead, v.rxTail);
 }
 
-// y35a_l16_rpm: 0 (default) = nothing at all. 1 = map SMEM and log the
-// rpm_requests channel through SmemRo (zero stores, APCS never mapped).
-// 2 = level 1, then (only if the channel validates) map APCS_IPC, finish the
-// SMD handshake, send one active ldoa id=16 swen=1 uv=2850000, parse the ack.
-// Returns true when level 2 changed L16 and the caller should re-probe SPMI.
+// y35a_l16_rpm: 0 (default) = nothing at all. 1 = map SMEM (region 0) and
+// aux-mem1 / RPM Message RAM (region 1) and log the rpm_requests channel through
+// SmemRo (zero stores, APCS never mapped). 2 = level 1, then (only if the
+// channel validates) map APCS_IPC, finish the SMD handshake, send one active
+// ldoa id=16 swen=1 uv=2850000, parse the ack. Both maps are released on every
+// exit path. Returns true when level 2 changed L16 and the caller should
+// re-probe SPMI.
 bool rpmProbe() {
   uint32_t level = 0;
   if (!PE_parse_boot_argn("y35a_l16_rpm", &level, sizeof(level)) || level == 0) return false;
@@ -328,8 +356,20 @@ bool rpmProbe() {
     IOLog("Y35A-QUP: rpm smem map failed\n");
     return false;
   }
+  // Region 1: aux-mem1 = RPM Message RAM (info/FIFO items of the RPM edge).
+  IODeviceMemory *amem1 = IODeviceMemory::withRange(rpmsmd::AUX_MEM1_BASE, rpmsmd::AUX_MEM1_SIZE);
+  IOMemoryMap *xm = amem1 ? amem1->map(kIOMapInhibitCache) : nullptr;
+  if (amem1) amem1->release();
+  if (!xm || xm->getLength() < rpmsmd::AUX_MEM1_SIZE) {
+    if (xm) xm->release();
+    xm = nullptr;
+    IOLog("Y35A-QUP: rpm aux-mem1 map failed\n");
+    sm->release();
+    return false;
+  }
   SmemRw mem;
   mem.base = static_cast<uintptr_t>(sm->getVirtualAddress());
+  mem.base1 = static_cast<uintptr_t>(xm->getVirtualAddress());
   // Discovery goes through the const SmemRo view: it has no write32.
   const SmemRo &ro = mem;
   // The RPM edge has no qcom,remote-pid in mainline: remote host = HOST_ANY, so
@@ -377,6 +417,7 @@ bool rpmProbe() {
       }
     }
   }
+  xm->release();
   sm->release();
   return touched;
 }
