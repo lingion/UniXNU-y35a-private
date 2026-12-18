@@ -1,0 +1,54 @@
+diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
+index 7c511a0..3b1371b 100644
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -257,10 +257,16 @@ y35a_crash_tap(struct proc *p, struct write_nocancel_args *uap)
+  * plus the "crashed with ARM" termination line so non-main-thread and
+  * SIGSEGV-style crashes match, and the ReportCrash fd>=3 length floor drops
+  * 256 -> 64 so short first chunks carrying real markers are not skipped.
++ * v5: stderr budget 64 -> 128; crash markers gain "Abort ",
++ * "terminating with" and "NSException" (uncaught-exception bodies that carry
++ * none of the earlier strings); ReportCrash is removed from the stderr comm
++ * list because its "Unknown KCDATA 922" spam was consuming the stderr budget,
++ * and mediaserverd/medialibraryd/accountsd/assertiond/securityd are added;
++ * the ReportCrash fd>=3 length floor drops 64 -> 16.
+  * No kalloc, no locks.
+  */
+ static volatile SInt32 y35a_crash_body_budget = 32;
+-static volatile SInt32 y35a_stderr_budget = 64;
++static volatile SInt32 y35a_stderr_budget = 128;
+ 
+ static int
+ y35a_cb_has(const char *h, int hlen, const char *n)
+@@ -303,6 +309,9 @@ y35a_cb_is_crash(const char *h, int hlen)
+ 	       y35a_cb_has(h, hlen, " Crashed:") ||
+ 	       y35a_cb_has(h, hlen, "crashed with ARM") ||
+ 	       y35a_cb_has(h, hlen, "Crashed Thread:") ||
++	       y35a_cb_has(h, hlen, "Abort ") ||
++	       y35a_cb_has(h, hlen, "terminating with") ||
++	       y35a_cb_has(h, hlen, "NSException") ||
+ 	       y35a_cb_has(h, hlen, "Terminating app due to uncaught exception") ||
+ 	       y35a_cb_has(h, hlen, "First throw call stack");
+ }
+@@ -388,7 +397,11 @@ y35a_stderr_comm(const struct proc *p)
+ 	       strncmp(p->p_comm, "SpringBoard", 11) == 0 ||
+ 	       strncmp(p->p_comm, "tccd", 4) == 0 ||
+ 	       strncmp(p->p_comm, "aggregated", 10) == 0 ||
+-	       strncmp(p->p_comm, "ReportCrash", 11) == 0 ||
++	       strncmp(p->p_comm, "mediaserverd", 12) == 0 ||
++	       strncmp(p->p_comm, "medialibraryd", 13) == 0 ||
++	       strncmp(p->p_comm, "accountsd", 9) == 0 ||
++	       strncmp(p->p_comm, "assertiond", 10) == 0 ||
++	       strncmp(p->p_comm, "securityd", 9) == 0 ||
+ 	       strncmp(p->p_comm, "logd", 4) == 0;
+ }
+ 
+@@ -398,7 +411,7 @@ y35a_crash_tap_body(struct proc *p, int fd, user_addr_t cbuf, user_size_t nbyte)
+ 	if (nbyte == 0) {
+ 		return;
+ 	}
+-	if (fd >= 3 && nbyte >= 64 &&
++	if (fd >= 3 && nbyte >= 16 &&
+ 	    strncmp(p->p_comm, "ReportCrash", 11) == 0) {
+ 		/* Peek BEFORE burning budget so metadata/syslog writes never do. */
+ 		if (y35a_cb_match(cbuf, nbyte) &&
