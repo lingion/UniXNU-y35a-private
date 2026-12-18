@@ -132,6 +132,21 @@ def test_w36b3_host_tests_registered():
         assert host.count(name) >= 2, name  # definition + call in main()
 
 
+def test_real_mach_port_tokens_and_no_lock_inversion():
+    hdr = (SURF / 'NativeIOSurfaceRoot.h').read_text()
+    core = (SURF / 'IOSurfaceCore.h').read_text()
+    assert 'kMaxSurfaces = 128' in core
+    assert 'class QcomIOSurfacePortToken : public OSObject' in hdr
+    assert 'OSDefineMetaClassAndStructors(QcomIOSurfacePortToken, OSObject)' in ROOT_CPP
+    assert 'IOUserClient::copyObjectForPortNameInTask' in ROOT_CPP
+    assert 'IOUserClient::copyPortNameForObjectInTask' in ROOT_CPP
+    ext = ROOT_CPP.split('QcomIOSurfaceUserClient::externalMethod', 1)[1]
+    lock_at = ext.index('IOLockLock(owner_->gate());')
+    unlock_at = ext.index('IOLockUnlock(owner_->gate());')
+    assert ext.index('IOUserClient::copyObjectForPortNameInTask') < lock_at
+    assert ext.index('IOUserClient::copyPortNameForObjectInTask') > unlock_at
+
+
 @pytest.mark.parametrize('std', ['c++11', 'c++14', 'c++17'])
 def test_iosurface_host_runs(std, tmp_path):
     cxx = shutil.which('clang++')

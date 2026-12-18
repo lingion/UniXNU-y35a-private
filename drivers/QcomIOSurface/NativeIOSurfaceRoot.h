@@ -17,6 +17,21 @@ class IOBufferMemoryDescriptor;
 class IOMemoryMap;
 class OSDictionary;
 
+// Lightweight kernel OSObject backing a real Mach send right exported to
+// userland by kSelCreateMachPort (0x22) via IOUserClient::copyPortNameForObjectInTask
+// and resolved across tasks by kSelLookupFromMachPort (0x21).
+class QcomIOSurfacePortToken : public OSObject {
+  OSDeclareDefaultStructors(QcomIOSurfacePortToken)
+
+ public:
+  static QcomIOSurfacePortToken *withSurfaceId(uint32_t id);
+  uint32_t surfaceId() const { return surfaceId_; }
+  void invalidate() { surfaceId_ = 0; }
+
+ private:
+  uint32_t surfaceId_ = 0;
+};
+
 // Non-invasive QcomDisplay hook: SwapEnd may read surface pixels by id.
 // Copies under the root gate with IOSurfaceCore bounds checks; returns 0 on
 // success or an iosurfacecore::Err. No pointer into surface memory escapes.
@@ -57,6 +72,7 @@ class QcomIOSurfaceRoot : public IOSurfaceRoot {
   IOReturn setValuesLocked(uint32_t id, const uint8_t *buf, uint32_t len, uint32_t *seedOut);
   IOReturn copyValuesLocked(uint32_t id, uint8_t *out, uint64_t cap, uint32_t *outLen);
   IOReturn removeValueLocked(uint32_t id, const uint8_t *key, uint32_t len, uint32_t *seedOut);
+  QcomIOSurfacePortToken *portTokenLocked(uint32_t id);
 
  private:
   uint32_t serializedValuesLenLocked(int slot);
@@ -64,6 +80,7 @@ class QcomIOSurfaceRoot : public IOSurfaceRoot {
   iosurfacecore::Table table_;
   IOBufferMemoryDescriptor *backing_[iosurfacecore::kMaxSurfaces] = {};
   OSDictionary *values_[iosurfacecore::kMaxSurfaces] = {};
+  QcomIOSurfacePortToken *portTokens_[iosurfacecore::kMaxSurfaces] = {};
 };
 
 class IOSurfaceRootUserClient : public IOUserClient {
@@ -92,7 +109,8 @@ class QcomIOSurfaceUserClient : public IOSurfaceRootUserClient {
     uint64_t base;
   };
   IOReturn dispatchLocked(uint32_t sel, IOExternalMethodArguments *a, const uint8_t *in,
-                          uint32_t inLen, uint8_t *out, uint64_t outCap, uint32_t *outLen);
+                          uint32_t inLen, uint8_t *out, uint64_t outCap, uint32_t *outLen,
+                          uint32_t machResolvedId, QcomIOSurfacePortToken **outCreateToken);
   int refIndex(uint32_t id) const;
   IOReturn adopt(uint32_t id, bool alreadyRetained);
   IOReturn drop(uint32_t id);

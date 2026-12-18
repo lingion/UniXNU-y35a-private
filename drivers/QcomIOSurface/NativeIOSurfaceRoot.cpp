@@ -12,6 +12,7 @@
 #include <libkern/c++/OSSerialize.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSUnserialize.h>
+#include <mach/port.h>
 #include <sys/proc.h>
 
 #include "NativeIOSurfaceRoot.h"
@@ -45,9 +46,13 @@ constexpr uint32_t kResolveIdSlots = 16;    // ids 0..15 get a once-per-id line
 uint32_t gCreateLog = 0;                    // surfaces logged so far
 uint32_t gLockLog = 0;                      // lock+unlock lines so far
 uint32_t gResolveLog = 0;                   // resolve lines so far
+uint32_t gPortCreateLog = 0;                // Mach port creates logged so far
+uint32_t gPortLookupLog = 0;                // Mach port lookups logged so far
 bool gResolveSeen[kResolveIdSlots] = {};    // id already logged once
 uint32_t gResolveSeed[kResolveIdSlots] = {};  // last seed logged per id
 bool gResolveSeedKnown[kResolveIdSlots] = {};
+bool portCreateLogDue() { return gPortCreateLog < kCreateLogBudget && ++gPortCreateLog <= kCreateLogBudget; }
+bool portLookupLogDue() { return gPortLookupLog < kCreateLogBudget && ++gPortLookupLog <= kCreateLogBudget; }
 
 // Snapshot of a freshly created surface, copied under the gate, logged after.
 // createLocked() (public signature unchanged) fills gCreateSnap while the gate
@@ -185,10 +190,22 @@ Err parseCreate(const uint8_t *buf, uint32_t len, CreateParams *p) {
 }
 }  // namespace
 
+OSDefineMetaClassAndStructors(QcomIOSurfacePortToken, OSObject)
 OSDefineMetaClassAndStructors(IOSurfaceRoot, IOService)
 OSDefineMetaClassAndStructors(QcomIOSurfaceRoot, IOSurfaceRoot)
 OSDefineMetaClassAndStructors(IOSurfaceRootUserClient, IOUserClient)
 OSDefineMetaClassAndStructors(QcomIOSurfaceUserClient, IOSurfaceRootUserClient)
+
+QcomIOSurfacePortToken *QcomIOSurfacePortToken::withSurfaceId(uint32_t id) {
+  QcomIOSurfacePortToken *pt = OSTypeAlloc(QcomIOSurfacePortToken);
+  if (!pt) return nullptr;
+  if (!pt->init()) {
+    pt->release();
+    return nullptr;
+  }
+  pt->surfaceId_ = id;
+  return pt;
+}
 
 // --- QcomDisplay resolver bridge (no #include of QcomDisplay headers) -------
 // Mirrors displaycore::Src / SurfaceResolverFn byte-for-byte (DisplayCore.h:139,
@@ -298,6 +315,7 @@ void QcomIOSurfaceRoot::free() {
   for (uint32_t i = 0; i < kMaxSurfaces; ++i) {
     if (backing_[i]) { backing_[i]->release(); backing_[i] = nullptr; }
     if (values_[i]) { values_[i]->release(); values_[i] = nullptr; }
+    if (portTokens_[i]) { portTokens_[i]->invalidate(); portTokens_[i]->release(); portTokens_[i] = nullptr; }
   }
   if (gate_) { IOLockFree(gate_); gate_ = nullptr; }
   IOService::free();
@@ -345,6 +363,11 @@ IOReturn QcomIOSurfaceRoot::createLocked(const CreateParams &p, uint32_t *id) {
     return toIOReturn(e);
   }
   backing_[slot] = bmd;
+  if (portTokens_[slot]) {
+    portTokens_[slot]->invalidate();
+    portTokens_[slot]->release();
+    portTokens_[slot] = nullptr;
+  }
   *id = nid;
   ++native_iosurface_creates;
   // Gate held: copy the facts now, the caller logs after unlocking. bmd is
@@ -371,8 +394,22 @@ IOReturn QcomIOSurfaceRoot::releaseLocked(uint32_t id) {
   if (freed && slot >= 0) {
     if (backing_[slot]) { backing_[slot]->release(); backing_[slot] = nullptr; }
     if (values_[slot]) { values_[slot]->release(); values_[slot] = nullptr; }
+    if (portTokens_[slot]) {
+      portTokens_[slot]->invalidate();
+      portTokens_[slot]->release();
+      portTokens_[slot] = nullptr;
+    }
   }
   return kIOReturnSuccess;
+}
+
+QcomIOSurfacePortToken *QcomIOSurfaceRoot::portTokenLocked(uint32_t id) {
+  const int slot = table_.slotOf(id);
+  if (slot < 0) return nullptr;
+  if (!portTokens_[slot]) portTokens_[slot] = QcomIOSurfacePortToken::withSurfaceId(id);
+  if (!portTokens_[slot]) return nullptr;
+  portTokens_[slot]->retain();
+  return portTokens_[slot];
 }
 
 IOBufferMemoryDescriptor *QcomIOSurfaceRoot::backingLocked(uint32_t id) {
@@ -633,8 +670,11 @@ IOReturn QcomIOSurfaceUserClient::reply(uint32_t id, uint8_t *out, uint64_t outC
 
 IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodArguments *a,
                                                  const uint8_t *in, uint32_t inLen, uint8_t *out,
-                                                 uint64_t outCap, uint32_t *outLen) {
+                                                 uint64_t outCap, uint32_t *outLen,
+                                                 uint32_t machResolvedId,
+                                                 QcomIOSurfacePortToken **outCreateToken) {
   *outLen = 0;
+  if (outCreateToken) *outCreateToken = nullptr;
   switch (sel) {
     case kSelHandshake: {
       const Err e = handshake(out, outCap);
@@ -660,15 +700,20 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
     case kSelLookupFromMachPort: {
       uint32_t id = uint32_t(a->scalarInput[0]);
       if (sel == kSelLookupFromMachPort) {
-        // Normal client ports must hold a CreateMachPort token (strict idFromPort).
-        // Kernel-owned surfaces (qcom_iosurface_create_kernel) never issue one, so
-        // backboardd's IOSurfaceLookupFromMachPort(GetLayerDefaultSurface()) hands
-        // the raw id: accept it only when a live kernel-owned surface has that id.
-        const uint32_t tok = id;
-        Err e = owner_->tableLocked().idFromPort(tok, &id);
-        if (e != Ok) {
-          if (!owner_->tableLocked().isKernelOwned(tok)) return toIOReturn(e);
-          id = tok;
+        if (machResolvedId != 0) {
+          id = machResolvedId;
+        } else {
+          // Normal client ports must hold a real Mach port token (or legacy
+          // test token). Kernel-owned surfaces (qcom_iosurface_create_kernel)
+          // never issue one, so backboardd's IOSurfaceLookupFromMachPort(
+          // GetLayerDefaultSurface()) hands the raw id: accept it only when a
+          // live kernel-owned surface has that id.
+          const uint32_t tok = id;
+          Err e = owner_->tableLocked().idFromPort(tok, &id);
+          if (e != Ok) {
+            if (!owner_->tableLocked().isKernelOwned(tok)) return toIOReturn(e);
+            id = tok;
+          }
         }
       }
       IOReturn r = adopt(id, false);
@@ -745,7 +790,13 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       uint32_t tok = 0;
       const Err e = owner_->tableLocked().createPort(id, &tok);
       if (e != Ok) return toIOReturn(e);
-      a->scalarOutput[0] = tok;
+      QcomIOSurfacePortToken *pt = owner_->portTokenLocked(id);
+      if (!pt) return kIOReturnNoMemory;
+      if (outCreateToken) {
+        *outCreateToken = pt;
+      } else {
+        pt->release();
+      }
       return kIOReturnSuccess;
     }
     case kSelSetValue:
@@ -854,9 +905,25 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   }
   uint32_t outLen = 0;
   const uint32_t in0 = a->scalarInputCount ? uint32_t(a->scalarInput[0]) : 0;
+  uint32_t machResolvedId = 0;
+  mach_port_name_t lookupName = MACH_PORT_NULL;
+  if (selector == kSelLookupFromMachPort && a->scalarInputCount >= 1) {
+    OSObject *obj = nullptr;
+    lookupName = static_cast<mach_port_name_t>(a->scalarInput[0]);
+    task_t targetTask = task_ ? task_ : current_task();
+    if (IOUserClient::copyObjectForPortNameInTask(targetTask, lookupName, &obj) ==
+            kIOReturnSuccess &&
+        obj) {
+      if (QcomIOSurfacePortToken *pt = OSDynamicCast(QcomIOSurfacePortToken, obj))
+        machResolvedId = pt->surfaceId();
+      obj->release();
+    }
+  }
+  QcomIOSurfacePortToken *createToken = nullptr;
   IOLockLock(owner_->gate());
   IOReturn r =
-      dispatchLocked(selector, a, inPtr, inLen, outPtr, dispatchOutCap, &outLen);
+      dispatchLocked(selector, a, inPtr, inLen, outPtr, dispatchOutCap, &outLen,
+                     machResolvedId, &createToken);
   const bool track = selector == kSelCreate || selector == kSelLookup ||
                      selector == kSelLookupFromMachPort;
   const uint32_t n = track ? gIosLog++ : 0xffffffffu;
@@ -865,6 +932,22 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   const bool haveCreate = takeCreateSnap(&csnap);
   const bool haveLock = takeLockSnap(&lsnap);
   IOLockUnlock(owner_->gate());
+  mach_port_name_t createdPort = MACH_PORT_NULL;
+  if (createToken) {
+    if (r == kIOReturnSuccess) {
+      task_t targetTask = task_ ? task_ : current_task();
+      const IOReturn pr =
+          IOUserClient::copyPortNameForObjectInTask(targetTask, createToken, &createdPort);
+      if (pr != kIOReturnSuccess || createdPort == MACH_PORT_NULL ||
+          createdPort == MACH_PORT_DEAD) {
+        r = kIOReturnNoResources;
+      } else {
+        a->scalarOutput[0] = uint64_t(createdPort);
+      }
+    }
+    createToken->release();
+    createToken = nullptr;
+  }
   if (inScratch) {
     IOFree(inScratch, inLen);
     inScratch = nullptr;
@@ -896,6 +979,12 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   const int pid = proc_selfpid();
   if (haveCreate) logCreateSnap(csnap, pid);
   if (haveLock) logLockSnap(lsnap, pid);
+  if (selector == kSelCreateMachPort && r == kIOReturnSuccess && portCreateLogDue())
+    IOLog("Y35A-IOSURF: port create id=%u name=0x%x pid=%d\n", in0, uint32_t(createdPort), pid);
+  else if (selector == kSelLookupFromMachPort && machResolvedId != 0 && r == kIOReturnSuccess &&
+           portLookupLogDue())
+    IOLog("Y35A-IOSURF: port lookup name=0x%x -> id=%u pid=%d\n", uint32_t(lookupName),
+          machResolvedId, pid);
   if (r != kIOReturnSuccess) ++native_iosurface_rejects;
   if (n < 16)
     IOLog("Y35A-IOSURF: sel=0x%x in0=%u rc=0x%x out=%u pid=%d\n", selector, in0, uint32_t(r), outLen,

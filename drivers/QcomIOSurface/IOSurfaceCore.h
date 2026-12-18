@@ -140,7 +140,7 @@ static_assert(bytes <= 4096, "info block fits in tail page");
 
 // --- policy limits (fail closed) ---------------------------------------------
 constexpr uint32_t kPage = 4096;  // A53 4K build only (!__ARM_16K_PG__)
-constexpr uint32_t kMaxSurfaces = 64;
+constexpr uint32_t kMaxSurfaces = 128;
 constexpr uint32_t kMaxDim = 8192;
 constexpr uint32_t kMaxBytesPerElement = 16;
 constexpr uint32_t kMaxBytesPerRow = 1u << 18;
