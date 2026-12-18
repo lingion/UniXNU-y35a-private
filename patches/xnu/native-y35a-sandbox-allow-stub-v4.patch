@@ -1,0 +1,239 @@
+diff --git a/bsd/kern/kern_y35a_sandbox_stub.c b/bsd/kern/kern_y35a_sandbox_stub.c
+index e85e08f..0c66199 100644
+--- a/bsd/kern/kern_y35a_sandbox_stub.c
++++ b/bsd/kern/kern_y35a_sandbox_stub.c
+@@ -1,5 +1,5 @@
+ /*
+- * Y35A Sandbox allow-stub (native-y35a-sandbox-allow-stub-v3).
++ * Y35A Sandbox allow-stub (native-y35a-sandbox-allow-stub-v4).
+  *
+  * HACK(Y35A-BRINGUP): with no "Sandbox" MAC policy registered,
+  * __mac_syscall("Sandbox", ...) fails with ENOPOLICY and libsystem_sandbox
+@@ -39,11 +39,30 @@
+  *              arg -> 8-byte {const char *name}. Return 0 ("builtin profile
+  *              exists") so tccd / nehelper sandbox_init succeeds.
+  *
+- * Unhandled calls (incl. 0x05 extension_issue, whose output is a
+- * kernel-formatted token) return ENOSYS and are logged once per distinct call
+- * number (bitmap dedup; out-of-range calls capped at 4 logs). Handled-call
+- * witness logs are capped at 12. Registration is skipped if a policy named
+- * "Sandbox" is already registered.
++ * v4 adds (W48A-2 disassembly of libsystem_sandbox / libsandbox.1):
++ *   call 0x03  sandbox_note: arg -> 8 bytes. copyin + return 0.
++ *   call 0x05  extension_issue (0x180aebbec): arg -> 0x38 bytes; args[4]
++ *              holds 0x800-byte malloc buffer. copyout "y35a;00000000;0;stub"
++ *              (not "invalid") and return 0 so 0x06 consumes cleanly.
++ *   call 0x08  extension_update_file: arg -> 0x10 bytes. copyin + return 0.
++ *   call 0x0d  set_container_path (lsd): arg -> 0x18 bytes. copyin + return 0.
++ *   call 0x0f  user_state_item_buffer_send (containermanagerd): arg -> 0x10
++ *              {buf, size}. Validate size <= 0x100000 and return 0.
++ *   call 0x10  sb_inspect_subsystem (lsd): arg -> 0x30 {sub, id, buf, sz,
++ *              *sz_out, 0}. Validate buf, sz >= 8, sz_out; copyout 8 zero
++ *              bytes to buf and u64 8 to *sz_out (empty valid packbuff).
++ *   call 0x1c  reference_retain_by_audit_token (distnoted): arg -> 0x18
++ *              {pid, pidver, int64 *ref_out}. copyout positive handle, ret 0.
++ *   call 0x1d  reference_release: arg -> 8 bytes. copyin + return 0.
++ *
++ * NOTE: call 0x104 (rootless_mkdir_protected) stays ENOSYS intentionally:
++ * returning 0 causes userspace to call _fchflags(fd, 0x80) (UF_DATAVAULT),
++ * which if rejected by HFS+ makes userspace rmdir the created directory.
++ *
++ * Unhandled calls (incl. 0x104) return ENOSYS and are logged once per
++ * distinct call number (bitmap dedup; out-of-range calls capped at 4 logs).
++ * Handled-call witness logs are capped at 24. Registration is skipped if a
++ * policy named "Sandbox" is already registered.
+  */
+ #include <sys/param.h>
+ #include <sys/systm.h>
+@@ -70,25 +89,43 @@ extern vm_offset_t gPanicBase;
+ #define Y35A_SBX_TMARK(v) do { } while (0)
+ #endif
+ 
+-#define Y35A_SBX_CALL_SET_PROFILE     0x00
+-#define Y35A_SBX_CALL_SET_NAMED       0x01
+-#define Y35A_SBX_CALL_CHECK           0x02
+-#define Y35A_SBX_CALL_CONTAINER_PATH  0x04
+-#define Y35A_SBX_CALL_EXT_CONSUME     0x06
+-#define Y35A_SBX_CALL_EXT_RELEASE     0x07
+-#define Y35A_SBX_CALL_CHECK_BULK      0x15
+-#define Y35A_SBX_CALL_PROFILE_BUILTIN 0x16
+-#define Y35A_SBX_BULK_HDR_SIZE        0x38
+-#define Y35A_SBX_SET_PROFILE_SIZE     0x20
+-#define Y35A_SBX_ARGS3_SIZE           0x18
+-#define Y35A_SBX_CALL_MAX             256
+-#define Y35A_SBX_OOB_LOG_MAX          4
+-#define Y35A_SBX_WITNESS_LOG_MAX      12
+-#define Y35A_SBX_NAME_MAX             128
+-
+-#define Y35A_SBX_WIT_SET_PROFILE      0x1U
+-#define Y35A_SBX_WIT_SET_NAMED        0x2U
+-#define Y35A_SBX_WIT_PROFILE_BUILTIN  0x4U
++#define Y35A_SBX_CALL_SET_PROFILE        0x00
++#define Y35A_SBX_CALL_SET_NAMED          0x01
++#define Y35A_SBX_CALL_CHECK              0x02
++#define Y35A_SBX_CALL_NOTE               0x03
++#define Y35A_SBX_CALL_CONTAINER_PATH     0x04
++#define Y35A_SBX_CALL_EXT_ISSUE          0x05
++#define Y35A_SBX_CALL_EXT_CONSUME        0x06
++#define Y35A_SBX_CALL_EXT_RELEASE        0x07
++#define Y35A_SBX_CALL_EXT_UPDATE_FILE    0x08
++#define Y35A_SBX_CALL_SET_CONTAINER_PATH 0x0d
++#define Y35A_SBX_CALL_USER_STATE_SEND    0x0f
++#define Y35A_SBX_CALL_INSPECT_SUBSYSTEM  0x10
++#define Y35A_SBX_CALL_CHECK_BULK         0x15
++#define Y35A_SBX_CALL_PROFILE_BUILTIN    0x16
++#define Y35A_SBX_CALL_REF_RETAIN         0x1c
++#define Y35A_SBX_CALL_REF_RELEASE        0x1d
++#define Y35A_SBX_ARGS1_SIZE              0x08
++#define Y35A_SBX_ARGS2_SIZE              0x10
++#define Y35A_SBX_ARGS3_SIZE              0x18
++#define Y35A_SBX_SET_PROFILE_SIZE        0x20
++#define Y35A_SBX_INSPECT_SIZE            0x30
++#define Y35A_SBX_BULK_HDR_SIZE           0x38
++#define Y35A_SBX_EXT_ISSUE_SIZE          0x38
++#define Y35A_SBX_USER_STATE_MAX          0x100000ULL
++#define Y35A_SBX_CALL_MAX                256
++#define Y35A_SBX_OOB_LOG_MAX             4
++#define Y35A_SBX_WITNESS_LOG_MAX         24
++#define Y35A_SBX_NAME_MAX                128
++
++#define Y35A_SBX_WIT_SET_PROFILE         0x01U
++#define Y35A_SBX_WIT_SET_NAMED           0x02U
++#define Y35A_SBX_WIT_PROFILE_BUILTIN     0x04U
++#define Y35A_SBX_WIT_EXT_ISSUE           0x08U
++#define Y35A_SBX_WIT_SET_CONTAINER_PATH  0x10U
++#define Y35A_SBX_WIT_USER_STATE_SEND     0x20U
++#define Y35A_SBX_WIT_INSPECT_SUBSYSTEM   0x40U
++#define Y35A_SBX_WIT_REF_RETAIN          0x80U
+ 
+ void y35a_sandbox_stub_init(void);
+ 
+@@ -304,6 +341,119 @@ y35a_sbx_policy_syscall(struct proc *p, int call, user_addr_t arg)
+ 		y35a_sbx_witness(p, call, Y35A_SBX_WIT_PROFILE_BUILTIN, namebuf);
+ 		return 0;
+ 	}
++	case Y35A_SBX_CALL_NOTE:
++	case Y35A_SBX_CALL_REF_RELEASE: {
++		uint64_t val;
++
++		error = copyin(arg, &val, sizeof(val));
++		if (error != 0) {
++			return error;
++		}
++		y35a_sbx_note_allow();
++		return 0;
++	}
++	case Y35A_SBX_CALL_EXT_UPDATE_FILE: {
++		uint64_t args[Y35A_SBX_ARGS2_SIZE / sizeof(uint64_t)];
++
++		error = copyin(arg, args, sizeof(args));
++		if (error != 0) {
++			return error;
++		}
++		y35a_sbx_note_allow();
++		return 0;
++	}
++	case Y35A_SBX_CALL_EXT_ISSUE: {
++		uint64_t args[Y35A_SBX_EXT_ISSUE_SIZE / sizeof(uint64_t)];
++		static const char y35a_ext_tok[] = "y35a;00000000;0;stub";
++		char namebuf[Y35A_SBX_NAME_MAX];
++
++		error = copyin(arg, args, sizeof(args));
++		if (error != 0) {
++			return error;
++		}
++		if (args[4] == 0) {
++			return EINVAL;
++		}
++		error = copyout(y35a_ext_tok, (user_addr_t)args[4], sizeof(y35a_ext_tok));
++		if (error != 0) {
++			return error;
++		}
++		y35a_sbx_copy_name((user_addr_t)args[0], namebuf, sizeof(namebuf));
++		y35a_sbx_note_allow();
++		y35a_sbx_witness(p, call, Y35A_SBX_WIT_EXT_ISSUE, namebuf);
++		return 0;
++	}
++	case Y35A_SBX_CALL_SET_CONTAINER_PATH: {
++		uint64_t args[Y35A_SBX_ARGS3_SIZE / sizeof(uint64_t)];
++		char namebuf[Y35A_SBX_NAME_MAX];
++
++		error = copyin(arg, args, sizeof(args));
++		if (error != 0) {
++			return error;
++		}
++		y35a_sbx_copy_name((user_addr_t)args[0], namebuf, sizeof(namebuf));
++		y35a_sbx_note_allow();
++		y35a_sbx_witness(p, call, Y35A_SBX_WIT_SET_CONTAINER_PATH, namebuf);
++		return 0;
++	}
++	case Y35A_SBX_CALL_USER_STATE_SEND: {
++		uint64_t args[Y35A_SBX_ARGS2_SIZE / sizeof(uint64_t)];
++
++		error = copyin(arg, args, sizeof(args));
++		if (error != 0) {
++			return error;
++		}
++		if (args[1] > Y35A_SBX_USER_STATE_MAX) {
++			return EINVAL;
++		}
++		y35a_sbx_note_allow();
++		y35a_sbx_witness(p, call, Y35A_SBX_WIT_USER_STATE_SEND, "-");
++		return 0;
++	}
++	case Y35A_SBX_CALL_INSPECT_SUBSYSTEM: {
++		uint64_t args[Y35A_SBX_INSPECT_SIZE / sizeof(uint64_t)];
++		uint64_t zero = 0;
++		uint64_t out_sz = sizeof(zero);
++
++		error = copyin(arg, args, sizeof(args));
++		if (error != 0) {
++			return error;
++		}
++		if (args[2] == 0 || args[3] < sizeof(zero) || args[4] == 0) {
++			return EINVAL;
++		}
++		error = copyout(&zero, (user_addr_t)args[2], sizeof(zero));
++		if (error != 0) {
++			return error;
++		}
++		error = copyout(&out_sz, (user_addr_t)args[4], sizeof(out_sz));
++		if (error != 0) {
++			return error;
++		}
++		y35a_sbx_note_allow();
++		y35a_sbx_witness(p, call, Y35A_SBX_WIT_INSPECT_SUBSYSTEM, "-");
++		return 0;
++	}
++	case Y35A_SBX_CALL_REF_RETAIN: {
++		uint64_t args[Y35A_SBX_ARGS3_SIZE / sizeof(uint64_t)];
++		int64_t handle;
++
++		error = copyin(arg, args, sizeof(args));
++		if (error != 0) {
++			return error;
++		}
++		if (args[2] == 0) {
++			return EINVAL;
++		}
++		handle = OSIncrementAtomic64(&y35a_sbx_ext_handle) + 1;
++		error = copyout(&handle, (user_addr_t)args[2], sizeof(handle));
++		if (error != 0) {
++			return error;
++		}
++		y35a_sbx_note_allow();
++		y35a_sbx_witness(p, call, Y35A_SBX_WIT_REF_RETAIN, "-");
++		return 0;
++	}
+ 	default:
+ 		y35a_sbx_note_unhandled(p, call);
+ 		return ENOSYS;
+@@ -316,7 +466,7 @@ static const struct mac_policy_ops y35a_sbx_ops = {
+ 
+ SECURITY_READ_ONLY_LATE(static struct mac_policy_conf) y35a_sbx_conf = {
+ 	.mpc_name = "Sandbox",
+-	.mpc_fullname = "Y35A Sandbox allow-stub v3 (check/init/named/apply)",
++	.mpc_fullname = "Y35A Sandbox allow-stub v4 (full bringup)",
+ 	.mpc_labelnames = NULL,
+ 	.mpc_labelname_count = 0,
+ 	.mpc_ops = &y35a_sbx_ops,

@@ -1,0 +1,37 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 17591a4..d8d81a8 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -184,10 +184,12 @@ static boolean_t y35a_sb_armed;
+  * v4: splits com.apple.migrat (migrationpluginwrapper) out of class 2
+  * into its own class and adds installd (exact "installd\0" match);
+  * 8 classes x 3 threads = 24 slots.
++ * v5: adds containermanager (containermanagerd, 16-char p_comm) as class 8;
++ * 9 classes x 3 threads = 27 slots.
+  */
+-#define Y35A_SB_BT_MAX 24
++#define Y35A_SB_BT_MAX 27
+ #define Y35A_SB_BT_NF 24
+-#define Y35A_SB_BT_NPROC 8
++#define Y35A_SB_BT_NPROC 9
+ #define Y35A_SB_BT_PER_PROC 3
+ struct y35a_sb_bt_ent {
+ 	int         pid;
+@@ -201,7 +203,7 @@ struct y35a_sb_bt_ent {
+ };
+ static struct y35a_sb_bt_ent y35a_sb_bt_ents[Y35A_SB_BT_MAX];
+ static int y35a_sb_bt_n;
+-/* per-process captured counts: 0=SpringBoard 1=backboardd 2=datamigrator 3=mediaserverd 4=lsd 5=profiled 6=migrationpluginwrapper 7=installd */
++/* per-process captured counts: 0=SpringBoard 1=backboardd 2=datamigrator 3=mediaserverd 4=lsd 5=profiled 6=migrationpluginwrapper 7=installd 8=containermanagerd */
+ static int y35a_sb_bt_pn[Y35A_SB_BT_NPROC];
+ extern uint64_t         proc_uniqueid(void *p);
+ extern uint64_t         proc_was_throttled(void *p);
+@@ -1666,6 +1668,8 @@ kcdata_record_thread_snapshot(
+ 							y35a_bp = 6;
+ 						} else if (strncmp(y35a_bn, "installd", 9) == 0) {
+ 							y35a_bp = 7;
++						} else if (strncmp(y35a_bn, "containermanager", 16) == 0) {
++							y35a_bp = 8;
+ 						}
+ 					}
+ 
