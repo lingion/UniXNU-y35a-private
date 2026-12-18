@@ -48,7 +48,7 @@ def test_w34_selectors_dispatched():
 def test_setvalues_handles_osarray_payload():
     body = ROOT_CPP.split('QcomIOSurfaceRoot::setValuesLocked', 1)[1].split('copyValuesLocked', 1)[0]
     assert 'OSDynamicCast(OSArray, o)' in body
-    assert 'OSDynamicCast(OSString, arr->getObject(0))' in body
+    assert 'OSDynamicCast(OSString, arr->getObject(1))' in body
     assert 'OSDynamicCast(OSDictionary, arr->getObject(0))' in body
     assert 'count == 2' in body and 'count == 1' in body
     assert 'OSDynamicCast(OSDictionary, o)' in body  # legacy dictionary path kept

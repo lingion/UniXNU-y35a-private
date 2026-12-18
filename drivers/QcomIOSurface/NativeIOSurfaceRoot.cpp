@@ -380,20 +380,33 @@ IOBufferMemoryDescriptor *QcomIOSurfaceRoot::backingLocked(uint32_t id) {
   return slot < 0 ? nullptr : backing_[slot];
 }
 
-IOReturn QcomIOSurfaceRoot::setValuesLocked(uint32_t id, const uint8_t *buf, uint32_t len) {
+uint32_t QcomIOSurfaceRoot::serializedValuesLenLocked(int slot) {
+  if (slot < 0 || !values_[slot] || values_[slot]->getCount() == 0)
+    return uint32_t(sizeof(kEmptyDictBinary));
+  OSSerialize *s = OSSerialize::binaryWithCapacity(4096);
+  if (!s) return uint32_t(sizeof(kEmptyDictBinary));
+  uint32_t len = uint32_t(sizeof(kEmptyDictBinary));
+  if (values_[slot]->serialize(s) && s->getLength() > 0) len = s->getLength();
+  s->release();
+  return len;
+}
+
+IOReturn QcomIOSurfaceRoot::setValuesLocked(uint32_t id, const uint8_t *buf, uint32_t len,
+                                            uint32_t *seedOut) {
   const int slot = table_.slotOf(id);
   if (slot < 0) return kIOReturnNotFound;
+  if (seedOut) *seedOut = 0;
   OSObject *o = OSUnserializeBinary(reinterpret_cast<const char *>(buf), len, nullptr);
   if (!o) return kIOReturnBadArgument;
-  // 16G102 IOSurfaceClientSetValue sends an OSArray: [key, value] (set one key) or
-  // [dict] (merge). Anything else in an array is ignored cleanly (no abort loop).
+  // 16G102 _IOSurfaceClientSetValue sends an OSArray: [value, key] (set one key) or
+  // [dict] (merge). Anything else in an array is ignored cleanly.
+  IOReturn r = kIOReturnSuccess;
   OSArray *arr = OSDynamicCast(OSArray, o);
   if (arr) {
-    IOReturn r = kIOReturnSuccess;
     const unsigned count = arr->getCount();
     if (count == 2) {
-      OSString *key = OSDynamicCast(OSString, arr->getObject(0));
-      OSObject *val = arr->getObject(1);
+      OSObject *val = arr->getObject(0);
+      OSString *key = OSDynamicCast(OSString, arr->getObject(1));
       if (key && val) {
         if (!values_[slot]) values_[slot] = OSDictionary::withCapacity(4);
         if (!values_[slot] || !values_[slot]->setObject(key, val)) r = kIOReturnNoMemory;
@@ -406,17 +419,22 @@ IOReturn QcomIOSurfaceRoot::setValuesLocked(uint32_t id, const uint8_t *buf, uin
       }
     }
     arr->release();
-    return r;
+  } else {
+    OSDictionary *d = OSDynamicCast(OSDictionary, o);
+    if (!d) {
+      o->release();
+      return kIOReturnBadArgument;
+    }
+    if (!values_[slot]) {
+      values_[slot] = d;
+    } else {
+      if (!values_[slot]->merge(d)) r = kIOReturnNoMemory;
+      d->release();
+    }
   }
-  OSDictionary *d = OSDynamicCast(OSDictionary, o);
-  if (!d) { o->release(); return kIOReturnBadArgument; }
-  if (!values_[slot]) {
-    values_[slot] = d;
-    return kIOReturnSuccess;
-  }
-  const bool ok = values_[slot]->merge(d);
-  d->release();
-  return ok ? kIOReturnSuccess : kIOReturnNoMemory;
+  if (r == kIOReturnSuccess)
+    table_.updateValuesMeta(id, serializedValuesLenLocked(slot), seedOut);
+  return r;
 }
 
 IOReturn QcomIOSurfaceRoot::copyValuesLocked(uint32_t id, uint8_t *out, uint64_t cap,
@@ -424,33 +442,54 @@ IOReturn QcomIOSurfaceRoot::copyValuesLocked(uint32_t id, uint8_t *out, uint64_t
   const int slot = table_.slotOf(id);
   if (slot < 0) return kIOReturnNotFound;
   *outLen = 0;
-  if (!values_[slot]) {
-    if (cap < sizeof(kEmptyDictBinary)) return kIOReturnNoSpace;
-    copyBytes(out, kEmptyDictBinary, sizeof(kEmptyDictBinary));
-    *outLen = sizeof(kEmptyDictBinary);
+  if (!out || cap < kValueHdrBytes) return kIOReturnNoSpace;
+  uint32_t vseed = 0;
+  table_.getValuesSeed(id, &vseed);
+  if (!values_[slot] || values_[slot]->getCount() == 0) {
+    if (cap < kValueHdrBytes + sizeof(kEmptyDictBinary)) return kIOReturnNoSpace;
+    put32(out, 0);
+    put32(out + 4, vseed);
+    copyBytes(out + kValueHdrBytes, kEmptyDictBinary, sizeof(kEmptyDictBinary));
+    *outLen = uint32_t(kValueHdrBytes + sizeof(kEmptyDictBinary));
     return kIOReturnSuccess;
   }
   OSSerialize *s = OSSerialize::binaryWithCapacity(4096);
   if (!s) return kIOReturnNoMemory;
   IOReturn r = kIOReturnNoSpace;
-  if (values_[slot]->serialize(s) && s->getLength() <= cap) {
-    copyBytes(out, reinterpret_cast<const uint8_t *>(s->text()), s->getLength());
-    *outLen = s->getLength();
-    r = kIOReturnSuccess;
+  if (!values_[slot]->serialize(s)) {
+    r = kIOReturnNoMemory;
+  } else {
+    const uint32_t bodyLen = s->getLength();
+    if (uint64_t(kValueHdrBytes) + bodyLen <= cap) {
+      put32(out, 0);
+      put32(out + 4, vseed);
+      copyBytes(out + kValueHdrBytes, reinterpret_cast<const uint8_t *>(s->text()), bodyLen);
+      *outLen = kValueHdrBytes + bodyLen;
+      r = kIOReturnSuccess;
+    }
   }
   s->release();
   return r;
 }
 
-IOReturn QcomIOSurfaceRoot::removeValueLocked(uint32_t id, const uint8_t *key, uint32_t len) {
+IOReturn QcomIOSurfaceRoot::removeValueLocked(uint32_t id, const uint8_t *key, uint32_t len,
+                                              uint32_t *seedOut) {
   const int slot = table_.slotOf(id);
   if (slot < 0) return kIOReturnNotFound;
-  if (len == 0 || len > 255) return kIOReturnBadArgument;
-  if (!values_[slot]) return kIOReturnSuccess;
+  if (seedOut) *seedOut = 0;
+  uint32_t trimmed = len;
+  while (trimmed > 0 && key && key[trimmed - 1] == '\0') --trimmed;
+  if (trimmed == 0) {
+    if (values_[slot]) values_[slot]->flushCollection();
+    table_.updateValuesMeta(id, serializedValuesLenLocked(slot), seedOut);
+    return kIOReturnSuccess;
+  }
+  if (trimmed > 255) return kIOReturnBadArgument;
   char k[256];
-  copyBytes(reinterpret_cast<uint8_t *>(k), key, len);
-  k[len] = 0;
-  values_[slot]->removeObject(k);
+  copyBytes(reinterpret_cast<uint8_t *>(k), key, trimmed);
+  k[trimmed] = '\0';
+  if (values_[slot]) values_[slot]->removeObject(k);
+  table_.updateValuesMeta(id, serializedValuesLenLocked(slot), seedOut);
   return kIOReturnSuccess;
 }
 
@@ -687,7 +726,7 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
     case kSelSetYCbCrMatrix: {
       const uint32_t id = uint32_t(a->scalarInput[0]);
       if (refIndex(id) < 0) return kIOReturnNotFound;
-      return kIOReturnSuccess;
+      return toIOReturn(owner_->tableLocked().setYCbCrMatrix(id, uint32_t(a->scalarInput[1])));
     }
     case kSelIsTiled: {
       const uint32_t id = uint32_t(a->scalarInput[0]);
@@ -695,8 +734,11 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       a->scalarOutput[0] = 0;  // linear surface
       return kIOReturnSuccess;
     }
-    case kSelSetBulkAttachments:
-      return kIOReturnSuccess;  // 0x80-byte shape already validated
+    case kSelSetBulkAttachments: {
+      const uint32_t id = bulkAttachId(in, inLen);
+      if (refIndex(id) < 0) return kIOReturnNotFound;
+      return toIOReturn(owner_->tableLocked().setBulkAttachments(in, inLen));
+    }
     case kSelCreateMachPort: {
       const uint32_t id = uint32_t(a->scalarInput[0]);
       if (refIndex(id) < 0) return kIOReturnNotFound;
@@ -713,9 +755,15 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       if (refIndex(id) < 0) return kIOReturnNotFound;
       const uint8_t *pay = in + kValueHdrBytes;
       const uint32_t payLen = inLen - kValueHdrBytes;
-      if (sel == kSelSetValue) return owner_->setValuesLocked(id, pay, payLen);
-      if (sel == kSelRemoveValue) return owner_->removeValueLocked(id, pay, payLen);
-      return owner_->copyValuesLocked(id, out, outCap, outLen);
+      if (sel == kSelCopyAllValues) return owner_->copyValuesLocked(id, out, outCap, outLen);
+      uint32_t vseed = 0;
+      const IOReturn r = sel == kSelSetValue ? owner_->setValuesLocked(id, pay, payLen, &vseed)
+                                             : owner_->removeValueLocked(id, pay, payLen, &vseed);
+      if (r == kIOReturnSuccess && out && outCap >= kSeedBytes) {
+        put32(out, vseed);
+        *outLen = kSeedBytes;
+      }
+      return r;
     }
     default:
       return kIOReturnUnsupported;
@@ -730,15 +778,31 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   (void)reference;
   native_iosurface_last_selector = selector;
   if (!a || !owner_) return kIOReturnBadArgument;
-  // Descriptor-backed (>4K) struct I/O is not used by these selectors.
-  if (a->structureInputDescriptor || a->structureOutputDescriptor) {
+  if ((a->structureInputDescriptor && a->structureInputSize) ||
+      (a->structureOutputDescriptor && a->structureOutputSize)) {
+    ++native_iosurface_rejects;
+    if (rejLogDue())
+      IOLog("Y35A-IOSURF: reject sel=0x%x reason=descriptor-conflict pid=%d\n", selector,
+            proc_selfpid());
+    return kIOReturnBadArgument;
+  }
+  if ((a->structureInputDescriptor && selector != kSelCreate && selector != kSelSetValue) ||
+      (a->structureOutputDescriptor && selector != kSelCopyAllValues)) {
     ++native_iosurface_rejects;
     if (rejLogDue())
       IOLog("Y35A-IOSURF: reject sel=0x%x reason=descriptor pid=%d\n", selector, proc_selfpid());
     return kIOReturnBadArgument;
   }
-  const Err shape = checkShape(selector, a->scalarInputCount, a->structureInputSize,
-                               a->structureOutputSize, a->scalarOutputCount);
+  const uint64_t inLen64 =
+      a->structureInputDescriptor ? a->structureInputDescriptor->getLength() : a->structureInputSize;
+  uint64_t outCap =
+      a->structureOutputDescriptor ? a->structureOutputDescriptorSize : a->structureOutputSize;
+  if (a->structureOutputDescriptor) {
+    const uint64_t descLen = a->structureOutputDescriptor->getLength();
+    if (outCap > descLen) outCap = descLen;
+  }
+  const Err shape =
+      checkShape(selector, a->scalarInputCount, inLen64, outCap, a->scalarOutputCount);
   if (shape != Ok) {
     ++native_iosurface_rejects;
     if (rejLogDue())
@@ -746,32 +810,92 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
             shape == ErrSelector ? "selector" : "shape", shape, proc_selfpid());
     return toIOReturn(shape);
   }
-  if ((a->structureInputSize && !a->structureInput) ||
-      (a->structureOutputSize && !a->structureOutput)) {
+  if ((!a->structureInputDescriptor && a->structureInputSize && !a->structureInput) ||
+      (!a->structureOutputDescriptor && a->structureOutputSize && !a->structureOutput)) {
     ++native_iosurface_rejects;
     return kIOReturnBadArgument;
+  }
+  const uint32_t inLen = uint32_t(inLen64);
+  const uint8_t *inPtr = static_cast<const uint8_t *>(a->structureInput);
+  uint8_t *inScratch = nullptr;
+  if (a->structureInputDescriptor && inLen > 0) {
+    inScratch = static_cast<uint8_t *>(IOMalloc(inLen));
+    if (!inScratch) return kIOReturnNoMemory;
+    const IOReturn pr = a->structureInputDescriptor->prepare(kIODirectionOut);
+    if (pr != kIOReturnSuccess) {
+      IOFree(inScratch, inLen);
+      return pr;
+    }
+    const IOByteCount rb = a->structureInputDescriptor->readBytes(0, inScratch, inLen);
+    (void)a->structureInputDescriptor->complete(kIODirectionOut);
+    if (rb != inLen) {
+      IOFree(inScratch, inLen);
+      return kIOReturnVMError;
+    }
+    inPtr = inScratch;
+  }
+  uint8_t *outPtr = static_cast<uint8_t *>(a->structureOutput);
+  uint8_t *outScratch = nullptr;
+  uint32_t allocOutCap = 0;
+  uint64_t dispatchOutCap = outCap;
+  if (a->structureOutputDescriptor) {
+    allocOutCap = outCap < kMaxCopyValuesOutBytes ? uint32_t(outCap) : kMaxCopyValuesOutBytes;
+    if (allocOutCap == 0) {
+      if (inScratch) IOFree(inScratch, inLen);
+      return kIOReturnBadArgument;
+    }
+    outScratch = static_cast<uint8_t *>(IOMalloc(allocOutCap));
+    if (!outScratch) {
+      if (inScratch) IOFree(inScratch, inLen);
+      return kIOReturnNoMemory;
+    }
+    outPtr = outScratch;
+    dispatchOutCap = allocOutCap;
   }
   uint32_t outLen = 0;
   const uint32_t in0 = a->scalarInputCount ? uint32_t(a->scalarInput[0]) : 0;
   IOLockLock(owner_->gate());
-  const IOReturn r = dispatchLocked(selector, a, static_cast<const uint8_t *>(a->structureInput),
-                                    a->structureInputSize,
-                                    static_cast<uint8_t *>(a->structureOutput),
-                                    a->structureOutputSize, &outLen);
+  IOReturn r =
+      dispatchLocked(selector, a, inPtr, inLen, outPtr, dispatchOutCap, &outLen);
   const bool track = selector == kSelCreate || selector == kSelLookup ||
                      selector == kSelLookupFromMachPort;
   const uint32_t n = track ? gIosLog++ : 0xffffffffu;
-  const bool rejDue = r != kIOReturnSuccess && rejLogDue();
   CreateSnap csnap = {};
   LockSnap lsnap = {};
   const bool haveCreate = takeCreateSnap(&csnap);
   const bool haveLock = takeLockSnap(&lsnap);
   IOLockUnlock(owner_->gate());
+  if (inScratch) {
+    IOFree(inScratch, inLen);
+    inScratch = nullptr;
+  }
+  if (a->structureOutputDescriptor) {
+    if (r == kIOReturnSuccess && outLen > 0) {
+      const IOReturn pw = a->structureOutputDescriptor->prepare(kIODirectionIn);
+      if (pw != kIOReturnSuccess) {
+        r = pw;
+        outLen = 0;
+      } else {
+        const IOByteCount wb = a->structureOutputDescriptor->writeBytes(0, outScratch, outLen);
+        (void)a->structureOutputDescriptor->complete(kIODirectionIn);
+        if (wb != outLen) {
+          r = kIOReturnVMError;
+          outLen = 0;
+        }
+      }
+    }
+    IOFree(outScratch, allocOutCap);
+    outScratch = nullptr;
+    a->structureOutputDescriptorSize = r == kIOReturnSuccess ? outLen : 0;
+    a->structureOutputSize = 0;
+  } else {
+    a->structureOutputSize = r == kIOReturnSuccess ? outLen : 0;
+  }
+  const bool rejDue = r != kIOReturnSuccess && rejLogDue();
   // Log after unlock: simple current-task pid read (matches NativeDisplay).
   const int pid = proc_selfpid();
   if (haveCreate) logCreateSnap(csnap, pid);
   if (haveLock) logLockSnap(lsnap, pid);
-  a->structureOutputSize = r == kIOReturnSuccess ? outLen : 0;
   if (r != kIOReturnSuccess) ++native_iosurface_rejects;
   if (n < 16)
     IOLog("Y35A-IOSURF: sel=0x%x in0=%u rc=0x%x out=%u pid=%d\n", selector, in0, uint32_t(r), outLen,

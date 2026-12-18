@@ -34,6 +34,11 @@ static void testOffsets() {
   CHECK(off::surfaceID == 0x18 && off::width == 0x20 && off::height == 0x24);
   CHECK(off::bytesPerRow == 0x28 && off::pixelFormat == 0x30 && off::bytesPerElement == 0x40);
   CHECK(off::plane0 + (kMaxPlanes - 1) * kPlaneBytes + kPlaneBytes == kLockResultBytes);
+  CHECK(info::registryID == 0x00 && info::seed == 0x0c && info::useCount == 0x14);
+  CHECK(info::valuesSeed == 0x18 && info::yCbCrMatrix == 0x1c);
+  CHECK(info::valuesSerializedSize == 0x20 && info::bulkAttachments == 0x30);
+  CHECK(info::bulkAttachmentsBytes == 0x64 && info::compressedTileUsed == 0x94);
+  CHECK(info::timestamps == 0x200 && info::bytes <= kPage);
 }
 
 static void testHandshake() {
@@ -90,6 +95,14 @@ static void testW34Selectors() {
   CHECK(checkShape(kSelSetBulkAttachments, 0, kBulkAttachBytes - 1, 0, 0) == ErrShape);
   CHECK(checkShape(kSelSetBulkAttachments, 0, kBulkAttachBytes + 1, 0, 0) == ErrShape);
   CHECK(checkShape(kSelSetBulkAttachments, 1, kBulkAttachBytes, 0, 0) == ErrShape);
+  // CopyAllValues & SetValue descriptor-sized shapes
+  CHECK(kMaxValuePayloadBytes == 64u << 10 && kMaxCopyValuesOutBytes == 128u << 10);
+  CHECK(checkShape(kSelSetValue, 0, kValueHdrBytes + kMaxValuePayloadBytes, 4, 0) == Ok);
+  CHECK(checkShape(kSelSetValue, 0, kValueHdrBytes + kMaxValuePayloadBytes + 1, 4, 0) == ErrShape);
+  CHECK(checkShape(kSelCopyAllValues, 0, 9, 0x4000, 0) == Ok);
+  CHECK(checkShape(kSelCopyAllValues, 0, kValueHdrBytes - 1, 0x4000, 0) == ErrShape);
+  CHECK(checkShape(kSelCopyAllValues, 0, 9, kValueHdrBytes - 1, 0) == ErrShape);
+  CHECK(checkShape(kSelRemoveValue, 0, kValueHdrBytes, 4, 0) == Ok);
   // Unknown selectors stay ErrSelector.
   CHECK(checkShape(0x7, 0, 0, 0, 0) == ErrSelector);
   CHECK(checkShape(0x17, 0, 0, 0, 0) == ErrSelector);
@@ -727,6 +740,65 @@ static void test_non_planar_unchanged() {
   delete b;
 }
 
+static void test_shared_info_values_and_bulk_attachments() {
+  Backed *b = new Backed;
+  const uint32_t id = b->make(P(64, 64));
+  CHECK(id != 0);
+  const Surface *s = b->t.find(id);
+  const uint8_t *infoBlk = b->mem.back().data() + s->infoOffset;
+
+  // Initial values metadata: valuesSeed=1, valuesSerializedSize=8 so sel=0xa is enabled.
+  CHECK(s->valuesSeed == 1 && s->valuesSerializedSize == sizeof(kEmptyDictBinary));
+  CHECK(get32(infoBlk + info::valuesSeed) == 1);
+  CHECK(get32(infoBlk + info::valuesSerializedSize) == sizeof(kEmptyDictBinary));
+  CHECK(get32(infoBlk + info::yCbCrMatrix) == 0);
+
+  uint32_t vseed = 0;
+  CHECK(b->t.getValuesSeed(id, &vseed) == Ok && vseed == 1);
+  CHECK(b->t.getValuesSeed(id, nullptr) == ErrArg);
+  CHECK(b->t.getValuesSeed(0x7fff, &vseed) == ErrUnknown);
+
+  // Update values metadata and YCbCr matrix.
+  CHECK(b->t.updateValuesMeta(id, 128, &vseed) == Ok && vseed == 2);
+  CHECK(get32(infoBlk + info::valuesSeed) == 2);
+  CHECK(get32(infoBlk + info::valuesSerializedSize) == 128);
+  CHECK(b->t.updateValuesMeta(id, 0, &vseed) == Ok && vseed == 3);
+  CHECK(get32(infoBlk + info::valuesSerializedSize) == sizeof(kEmptyDictBinary));
+  CHECK(b->t.setYCbCrMatrix(id, 2) == Ok && get32(infoBlk + info::yCbCrMatrix) == 2);
+  CHECK(b->t.setYCbCrMatrix(0x7fff, 1) == ErrUnknown);
+
+  // Bulk attachments: write sentinel to timestamps (+0x200) to confirm no overlap.
+  put64(b->mem.back().data() + s->infoOffset + info::timestamps, 0x1122334455667788ull);
+  uint8_t req[kBulkAttachBytes] = {};
+  for (uint32_t i = 0; i < info::bulkAttachmentsBytes; ++i) req[i] = uint8_t(0xa0 + (i & 0x3f));
+  put64(req + kBulkAttachSizeOff, info::bulkAttachmentsBytes);
+  put64(req + kBulkAttachMaskOff, (1ull << 0) | (1ull << 3) | (1ull << 11) | (1ull << 13));
+  put32(req + kBulkAttachIdOff, id);
+
+  uint32_t parsedId = 0;
+  CHECK(bulkAttachId(req, sizeof req) == id);
+  CHECK(b->t.setBulkAttachments(req, sizeof req, &parsedId) == Ok && parsedId == id);
+  // Bit 0 (0x00..0x20), bit 3 (0x38), bit 11 (0x40..0x58), bit 13 (0x5c..0x64) updated.
+  for (uint32_t i = 0; i < 0x20; ++i) CHECK(infoBlk[info::bulkAttachments + i] == req[i]);
+  CHECK(infoBlk[info::bulkAttachments + 0x20] == 0);  // bit 1 not set
+  CHECK(infoBlk[info::bulkAttachments + 0x30] == 0);  // bit 2 not set
+  CHECK(infoBlk[info::bulkAttachments + 0x38] == req[0x38]);  // bit 3 set
+  CHECK(infoBlk[info::bulkAttachments + 0x39] == 0);  // bit 4 not set
+  for (uint32_t i = 0x40; i < 0x58; ++i) CHECK(infoBlk[info::bulkAttachments + i] == req[i]);
+  CHECK(get32(infoBlk + info::bulkAttachments + 0x58) == 0);  // bit 12 not set
+  for (uint32_t i = 0x5c; i < 0x64; ++i) CHECK(infoBlk[info::bulkAttachments + i] == req[i]);
+  CHECK(get64(infoBlk + info::timestamps) == 0x1122334455667788ull);
+
+  // Guard checks on setBulkAttachments.
+  CHECK(b->t.setBulkAttachments(req, kBulkAttachBytes - 1) == ErrShape);
+  put64(req + kBulkAttachSizeOff, info::bulkAttachmentsBytes + 1);
+  CHECK(b->t.setBulkAttachments(req, sizeof req) == ErrBounds);
+  put64(req + kBulkAttachSizeOff, info::bulkAttachmentsBytes);
+  put32(req + kBulkAttachIdOff, 0x7fff);
+  CHECK(b->t.setBulkAttachments(req, sizeof req) == ErrUnknown);
+  delete b;
+}
+
 int main() {
   testOffsets();
   testPlaneOffsets();
@@ -748,6 +820,7 @@ int main() {
   testExhaustion();
   test_seed_bumps_on_rw_unlock_only();
   test_resolve_rejects_non_bgra();
+  test_shared_info_values_and_bulk_attachments();
   std::printf("iosurface_host: %d passed, %d failed\n", gPass, gFail);
   return gFail ? 1 : 0;
 }

@@ -54,11 +54,12 @@ class QcomIOSurfaceRoot : public IOSurfaceRoot {
   IOReturn createLocked(const iosurfacecore::CreateParams &p, uint32_t *id);
   IOReturn releaseLocked(uint32_t id);
   IOBufferMemoryDescriptor *backingLocked(uint32_t id);
-  IOReturn setValuesLocked(uint32_t id, const uint8_t *buf, uint32_t len);
+  IOReturn setValuesLocked(uint32_t id, const uint8_t *buf, uint32_t len, uint32_t *seedOut);
   IOReturn copyValuesLocked(uint32_t id, uint8_t *out, uint64_t cap, uint32_t *outLen);
-  IOReturn removeValueLocked(uint32_t id, const uint8_t *key, uint32_t len);
+  IOReturn removeValueLocked(uint32_t id, const uint8_t *key, uint32_t len, uint32_t *seedOut);
 
  private:
+  uint32_t serializedValuesLenLocked(int slot);
   IOLock *gate_ = nullptr;
   iosurfacecore::Table table_;
   IOBufferMemoryDescriptor *backing_[iosurfacecore::kMaxSurfaces] = {};

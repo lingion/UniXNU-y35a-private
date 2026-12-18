@@ -60,6 +60,9 @@ enum Sel : uint32_t {
 
 // 16G102: _IOSurfaceClientSetBulkAttachments passes a fixed 0x80-byte struct.
 constexpr uint32_t kBulkAttachBytes = 0x80;
+constexpr uint32_t kBulkAttachSizeOff = 0x68;
+constexpr uint32_t kBulkAttachMaskOff = 0x70;
+constexpr uint32_t kBulkAttachIdOff = 0x78;
 
 // --- recovered sizes -------------------------------------------------------
 constexpr uint32_t kLockResultBytes = 0xdd0;
@@ -117,15 +120,22 @@ constexpr uint32_t width = 0x00, height = 0x04, offset = 0x0c, bytesPerRow = 0x1
 
 // Shared info block (pointed to by lock-result +0x08).
 namespace info {
-constexpr uint32_t registryID = 0x00;   // u64
-constexpr uint32_t seed = 0x0c;         // u32
-constexpr uint32_t useCount = 0x14;     // u32 (IsInUse)
-constexpr uint32_t detachMode = 0x20;   // u64
-constexpr uint32_t displayable = 0x25;  // u8
-constexpr uint32_t sysMemOnly = 0x26;   // u8
-constexpr uint32_t protection = 0x28;   // u64
-constexpr uint32_t timestamps = 0x40;   // u64[8]
-constexpr uint32_t bytes = 0x80;
+constexpr uint32_t registryID = 0x00;            // u64
+constexpr uint32_t seed = 0x0c;                  // u32
+constexpr uint32_t useCount = 0x14;              // u32 (IsInUse)
+constexpr uint32_t valuesSeed = 0x18;            // u32 (CopyAllValues/SetValue cache seed)
+constexpr uint32_t yCbCrMatrix = 0x1c;           // u32 (GetYCbCrMatrix)
+constexpr uint32_t valuesSerializedSize = 0x20;  // u32 (non-zero triggers sel=0xa)
+constexpr uint32_t allowsPixelSizeCasting = 0x24;  // u8
+constexpr uint32_t displayable = 0x25;           // u8
+constexpr uint32_t sysMemOnly = 0x26;            // u8
+constexpr uint32_t protection = 0x28;            // u64
+constexpr uint32_t bulkAttachments = 0x30;       // 0x64 bytes (+0x30..+0x94)
+constexpr uint32_t bulkAttachmentsBytes = 0x64;
+constexpr uint32_t compressedTileUsed = 0x94;    // u32[32] (+0x94..+0x114)
+constexpr uint32_t timestamps = 0x200;           // u64[4] + detachMode @+0x20
+constexpr uint32_t bytes = 0x240;
+static_assert(bytes <= 4096, "info block fits in tail page");
 }  // namespace info
 
 // --- policy limits (fail closed) ---------------------------------------------
@@ -140,7 +150,8 @@ constexpr uint64_t kMaxTotalBytes = 160ull << 20;
 // the create dictionary is only parsed for the first kMaxStoredPlanes).
 constexpr uint32_t kMaxStoredPlanes = 4;
 constexpr uint32_t kMaxCreatePropsBytes = 64u << 10;
-constexpr uint32_t kMaxValuePayloadBytes = 16u << 10;
+constexpr uint32_t kMaxValuePayloadBytes = 64u << 10;
+constexpr uint32_t kMaxCopyValuesOutBytes = 128u << 10;
 constexpr uint32_t kMachPortSalt = 0x49530000u;  // token = id ^ salt
 
 // Empty OSSerialize-binary dictionary (signature 0xd3, dict|end, count 0).
@@ -226,6 +237,10 @@ inline Err splitSetValue(const uint8_t *buf, uint32_t len, uint32_t *id, const u
   return Ok;
 }
 
+inline uint32_t bulkAttachId(const uint8_t *buf, uint32_t len) {
+  return (buf && len == kBulkAttachBytes) ? get32(buf + kBulkAttachIdOff) : 0;
+}
+
 inline Err handshake(uint8_t *out, uint64_t cap) {
   if (!out || cap < kHandshakeBytes) return ErrShape;
   zeroBytes(out, kHandshakeBytes);
@@ -271,6 +286,8 @@ struct Surface {
   uint32_t infoOffset;  // page-rounded allocSize
   uint64_t mapBytes;    // infoOffset + kPage
   uint32_t refs, locks, useCount, seed, port;
+  uint32_t valuesSeed, valuesSerializedSize, yCbCrMatrix;
+  uint8_t bulkAttachments[info::bulkAttachmentsBytes];
   uint8_t *kva;         // backing (mapBytes) or null until attached
   bool kernelOwned;     // holds one permanent kernel ref; userspace can never free it
   uint32_t planeCount;  // 0 = plane[0] mirrors the surface geometry
@@ -442,6 +459,8 @@ class Table {
     tmp.used = true;
     tmp.id = id;
     tmp.refs = 1;
+    tmp.valuesSeed = 1;
+    tmp.valuesSerializedSize = sizeof(kEmptyDictBinary);
     s_[slot] = tmp;
     totalBytes_ += tmp.mapBytes;
     *idOut = id;
@@ -530,6 +549,60 @@ class Table {
     if (!s) return ErrUnknown;
     if (s->useCount == 0) return ErrState;
     --s->useCount;
+    writeInfo(*s);
+    return Ok;
+  }
+
+  Err setYCbCrMatrix(uint32_t id, uint32_t matrix) {
+    Surface *s = find(id);
+    if (!s) return ErrUnknown;
+    s->yCbCrMatrix = matrix;
+    writeInfo(*s);
+    return Ok;
+  }
+
+  Err updateValuesMeta(uint32_t id, uint32_t serializedBytes, uint32_t *newSeedOut) {
+    Surface *s = find(id);
+    if (!s) return ErrUnknown;
+    ++s->valuesSeed;
+    if (s->valuesSeed == 0) s->valuesSeed = 1;
+    s->valuesSerializedSize = serializedBytes ? serializedBytes : uint32_t(sizeof(kEmptyDictBinary));
+    writeInfo(*s);
+    if (newSeedOut) *newSeedOut = s->valuesSeed;
+    return Ok;
+  }
+
+  Err getValuesSeed(uint32_t id, uint32_t *seedOut) const {
+    if (!seedOut) return ErrArg;
+    const Surface *s = find(id);
+    if (!s) return ErrUnknown;
+    *seedOut = s->valuesSeed;
+    return Ok;
+  }
+
+  Err setBulkAttachments(const uint8_t *in, uint32_t len, uint32_t *idOut = nullptr) {
+    if (!in || len != kBulkAttachBytes) return ErrShape;
+    const uint64_t size = get64(in + kBulkAttachSizeOff);
+    const uint64_t mask = get64(in + kBulkAttachMaskOff);
+    const uint32_t id = get32(in + kBulkAttachIdOff);
+    if (idOut) *idOut = id;
+    if (size > info::bulkAttachmentsBytes) return ErrBounds;
+    Surface *s = find(id);
+    if (!s) return ErrUnknown;
+    static const struct {
+      uint8_t off;
+      uint8_t width;
+    } kFields[14] = {
+        {0x00, 0x20}, {0x20, 0x10}, {0x30, 0x08}, {0x38, 0x01}, {0x39, 0x01},
+        {0x3a, 0x01}, {0x3b, 0x01}, {0x3c, 0x01}, {0x3d, 0x01}, {0x3e, 0x01},
+        {0x3f, 0x01}, {0x40, 0x18}, {0x58, 0x04}, {0x5c, 0x08},
+    };
+    for (uint32_t b = 0; b < 14; ++b) {
+      if (((mask >> b) & 1ull) == 0) continue;
+      const uint32_t off = kFields[b].off;
+      const uint32_t width = kFields[b].width;
+      if (uint64_t(off) + width <= size) copyBytes(s->bulkAttachments + off, in + off, width);
+    }
     writeInfo(*s);
     return Ok;
   }
@@ -636,6 +709,8 @@ class Table {
     s.allocSize = s.cacheMode = s.infoOffset = 0;
     s.mapBytes = 0;
     s.refs = s.locks = s.useCount = s.seed = s.port = 0;
+    s.valuesSeed = s.valuesSerializedSize = s.yCbCrMatrix = 0;
+    zeroBytes(s.bulkAttachments, info::bulkAttachmentsBytes);
     s.kva = nullptr;
     s.kernelOwned = false;
     s.planeCount = 0;
@@ -648,8 +723,12 @@ class Table {
     put64(p + info::registryID, s.id);
     put32(p + info::seed, s.seed);
     put32(p + info::useCount, s.useCount);
+    put32(p + info::valuesSeed, s.valuesSeed);
+    put32(p + info::yCbCrMatrix, s.yCbCrMatrix);
+    put32(p + info::valuesSerializedSize, s.valuesSerializedSize);
     p[info::displayable] = 1;
     p[info::sysMemOnly] = 1;
+    copyBytes(p + info::bulkAttachments, s.bulkAttachments, info::bulkAttachmentsBytes);
   }
 
   Surface s_[kMaxSurfaces];
