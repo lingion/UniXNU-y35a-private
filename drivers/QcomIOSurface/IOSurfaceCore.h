@@ -5,8 +5,15 @@
 //
 // ABI facts were recovered from 16G102 IOSurface.framework (sha256
 // ab5b7a75...78a7); see drafts/docs/IOSURFACE-16G102-ABI.md for evidence:
-//  - sel 0xd handshake: no input, 0x18-byte struct out, framework accepts the
-//    connection only if u16 @0x16 == 1.
+//  - sel 0xd handshake: no input, 0x18-byte _ioSurfaceLimits struct out:
+//      +0x00 u32 addressAlignmentMask (15 -> 16-byte alignment)
+//      +0x04 u32 rowBytesAlignmentMask (15 -> 16-byte alignment)
+//      +0x08 u32 maxBytesPerRow (kMaxBytesPerRow)
+//      +0x0c u32 maxWidth (kMaxDim)
+//      +0x10 u32 maxHeight (kMaxDim)
+//      +0x14 u8  hasDetachModeCode (0)
+//      +0x15 u8  reserved (0)
+//      +0x16 u16 version (1; framework rejects connection if != 1).
 //  - 0xdd0-byte lock result = 0x50 header + 32 planes * 0x6c. The framework
 //    copies it to client+0x58 (client object = 0xe28 = 0x58 + 0xdd0; the
 //    "0xe20" quoted upstream is a misread of malloc(0xe28 - trim)).
@@ -59,6 +66,12 @@ constexpr uint32_t kLockResultBytes = 0xdd0;
 constexpr uint32_t kClientObjectBytes = 0xe28;  // framework malloc(0xe28 - trim), NOT an ABI struct
 constexpr uint32_t kClientLockResultOff = 0x58;
 constexpr uint32_t kHandshakeBytes = 0x18;
+constexpr uint32_t kHandshakeAddrAlignMaskOff = 0x00;
+constexpr uint32_t kHandshakeRowAlignMaskOff = 0x04;
+constexpr uint32_t kHandshakeMaxBytesPerRowOff = 0x08;
+constexpr uint32_t kHandshakeMaxWidthOff = 0x0c;
+constexpr uint32_t kHandshakeMaxHeightOff = 0x10;
+constexpr uint32_t kHandshakeAlignMask = 15u;
 constexpr uint32_t kHandshakeVersionOff = 0x16;
 constexpr uint32_t kHandshakeVersion = 1;
 constexpr uint32_t kLockReqBytes = 0xc;  // {u32 id, u32 options, u32 0}
@@ -216,6 +229,11 @@ inline Err splitSetValue(const uint8_t *buf, uint32_t len, uint32_t *id, const u
 inline Err handshake(uint8_t *out, uint64_t cap) {
   if (!out || cap < kHandshakeBytes) return ErrShape;
   zeroBytes(out, kHandshakeBytes);
+  put32(out + kHandshakeAddrAlignMaskOff, kHandshakeAlignMask);
+  put32(out + kHandshakeRowAlignMaskOff, kHandshakeAlignMask);
+  put32(out + kHandshakeMaxBytesPerRowOff, kMaxBytesPerRow);
+  put32(out + kHandshakeMaxWidthOff, kMaxDim);
+  put32(out + kHandshakeMaxHeightOff, kMaxDim);
   put16(out + kHandshakeVersionOff, kHandshakeVersion);
   return Ok;
 }

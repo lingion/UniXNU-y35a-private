@@ -40,8 +40,22 @@ static void testHandshake() {
   uint8_t out[kHandshakeBytes];
   std::memset(out, 0xaa, sizeof out);
   CHECK(handshake(out, sizeof out) == Ok);
+  CHECK(get32(out + kHandshakeAddrAlignMaskOff) == kHandshakeAlignMask);
+  CHECK(get32(out + kHandshakeRowAlignMaskOff) == kHandshakeAlignMask);
+  CHECK(get32(out + kHandshakeMaxBytesPerRowOff) == kMaxBytesPerRow);
+  CHECK(get32(out + kHandshakeMaxWidthOff) == kMaxDim);
+  CHECK(get32(out + kHandshakeMaxHeightOff) == kMaxDim);
+  CHECK(out[0x14] == 0 && out[0x15] == 0);
   CHECK(get16(out + kHandshakeVersionOff) == 1);
-  for (uint32_t i = 0; i < kHandshakeVersionOff; ++i) CHECK(out[i] == 0);
+  {
+    const uint32_t mask = get32(out + kHandshakeRowAlignMaskOff);
+    const uint32_t addrmask = get32(out + kHandshakeAddrAlignMaskOff);
+    const uint64_t vals[] = {0u, 1u, 15u, 16u, 17u, 200u, 720u * 4u, 4096u};
+    for (uint64_t v : vals) {
+      CHECK(((v + mask) & ~uint64_t(mask)) == align16(v));
+      CHECK(((v + addrmask) & ~uint64_t(addrmask)) == align16(v));
+    }
+  }
   CHECK(handshake(out, kHandshakeBytes - 1) == ErrShape);
   CHECK(handshake(nullptr, 64) == ErrShape);
   CHECK(checkShape(kSelHandshake, 0, 0, kHandshakeBytes, 0) == Ok);
