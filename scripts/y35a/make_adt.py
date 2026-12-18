@@ -14,7 +14,7 @@ RAM_RANGES=((0x80000000,0x83000000),(0x84400000,0x86000000),(0x8c300000,0x9ff000
 # XNU treats a zero SoC base as a missing bus and skips clock discovery.
 # Describe the real UART/GIC window with relative child addresses instead.
 SOC_BASE=0x07800000
-def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,memory_map=None,display=None,debug_enabled=False,chip_id=None):
+def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,memory_map=None,display=None,debug_enabled=False,chip_id=None,maxvnodes=None):
     if len(random_seed)!=64:raise ValueError('XNU random-seed must contain 64 supplied entropy bytes')
     if (physical_base%4096 or memory_size<0x10000000 or memory_size%0x200000 or
         not any(start<=physical_base and physical_base+memory_size<=end for start,end in RAM_RANGES)):
@@ -54,7 +54,10 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
         node('timer',[('compatible',b'arm,armv8-timer\0'),
             ('interrupt-parent',struct.pack('<I',1)),
             ('interrupts',struct.pack('<12I',1,2,0xf08,1,3,0xf08,1,4,0xf08,1,1,0xf08))]),
-        node('defaults',[('sleep-disabled',struct.pack('<I',1))]),
+        node('defaults',[
+            ('sleep-disabled',struct.pack('<I',1)),
+            *((('kern.maxvnodes',struct.pack('<I',int(maxvnodes))),) if maxvnodes is not None else ()),
+        ]),
         node('options'),
         node('pram',[('reg',struct.pack('<QQ',0x859e0000,0x10000))]),
         *([node('pshold',[('compatible',b'qcom,pshold\0'),
@@ -145,7 +148,8 @@ def main():
     p.add_argument('--physical-base',type=lambda x:int(x,0),default=0xa0000000)
     p.add_argument('--memory-size',type=lambda x:int(x,0),default=0x10000000)
     p.add_argument('--chip-id',type=lambda x:int(x,0),default=None,help='Opt-in: publish /chosen/chip-id as a 4-byte LE uint32 (omitted by default)')
-    a=p.parse_args();blob=make_tree(random_seed=os.urandom(64),physical_base=a.physical_base,memory_size=a.memory_size,chip_id=a.chip_id)
+    p.add_argument('--maxvnodes',type=lambda x:int(x,0),default=None,help='Opt-in: publish /defaults/kern.maxvnodes as a 4-byte LE uint32 (omitted by default)')
+    a=p.parse_args();blob=make_tree(random_seed=os.urandom(64),physical_base=a.physical_base,memory_size=a.memory_size,chip_id=a.chip_id,maxvnodes=a.maxvnodes)
     a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_bytes(blob)
     print('Experimental Y35A ADT:',len(blob),'bytes; one CPU, GICv2, initialized UARTDM; not hardware-boot validated')
 if __name__=='__main__':main()

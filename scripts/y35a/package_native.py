@@ -494,7 +494,8 @@ def build(args):
         memory_map={p['name']:(p['physical'],p['size']) for p in placements},
         display=Y35A_SPLASH if args.retained_framebuffer else None,
         debug_enabled=bool(getattr(args,'debug_enabled',False)),
-        chip_id=getattr(args,'chip_id',None))
+        chip_id=getattr(args,'chip_id',None),
+        maxvnodes=getattr(args,'maxvnodes',None))
     if len(tree)>16384:raise ValueError('Device tree exceeds its reserved allocation')
     # The pre-kernel TrustCache never extends top; only post-tree rootfs does.
     top=max(align(kernel_pa+memory_end,16384),align(tree_pa+len(tree),16384),
@@ -593,6 +594,7 @@ def build(args):
         'warm_reset_prepared_required':args.warm_reset_prepared,
         'debug_enabled':bool(getattr(args,'debug_enabled',False)),
         'chip_id':(f"0x{getattr(args,'chip_id',None):x}" if getattr(args,'chip_id',None) is not None else None),
+        'maxvnodes':getattr(args,'maxvnodes',None),
         'status':'offline-built experimental image; not device-boot validated'}
     component_names = ['entry.S', 'entry.bin', 'boot-args.bin', 'board.adt', 'kernel-packed.macho']
     if rootfs:
@@ -628,6 +630,7 @@ def main():
     p.add_argument('--extra-boot-args',default=None,help='Space-separated key[=value] tokens appended to boot-args, e.g. "y35a_con_ring=1 y35a_wdt_pet=60"')
     p.add_argument('--debug-enabled',action='store_true',help='Opt-in: publish /chosen/debug-enabled=1 in ADT so PE_i_can_has_debugger() returns true for dev boot-args such as cs_enforcement_disable=1')
     p.add_argument('--chip-id',type=lambda s:int(s,0),default=None,help='Opt-in: publish /chosen/chip-id as a 4-byte LE uint32 in the ADT (omitted by default)')
+    p.add_argument('--maxvnodes',type=lambda s:int(s,0),default=None,help='Opt-in: publish /defaults/kern.maxvnodes as a 4-byte LE uint32 in the ADT (omitted by default)')
     p.add_argument('--emmc-hfs-root',default=None,metavar='BSDNAME',help='Boot an eMMC HFSX root (e.g. disk0s33) via rd=<bsdname>; mutually exclusive with --ramdisk')
     p.add_argument('--var-ramdisk',default=None,type=Path,metavar='PATH',help='HFS image for /private/var (<=96MiB, 4KiB multiple), published as /chosen/memory-map/RAMDisk (md0); requires --emmc-hfs-root, excludes --ramdisk')
     build(p.parse_args())
