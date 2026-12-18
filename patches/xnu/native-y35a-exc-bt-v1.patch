@@ -1,0 +1,102 @@
+diff --git a/osfmk/kern/exception.c b/osfmk/kern/exception.c
+--- a/osfmk/kern/exception.c
++++ b/osfmk/kern/exception.c
+@@ -92,6 +92,11 @@
+ 
+ #include <pexpert/pexpert.h>
+ #include <libkern/OSAtomic.h>
++#if defined(__arm64__)
++#include <machine/machine_routines.h>
++#include <vm/vm_shared_region.h>
++extern int copyin(const user_addr_t user_addr, void *kernel_addr, vm_size_t nbytes);
++#endif
+ 
+ extern int panic_on_exception_triage;
+ 
+@@ -105,8 +110,12 @@
+ extern int y35a_exec_trace_on(void);
+ extern char *proc_name_address(void *p);
+ extern int proc_pid(void *p);
+-static volatile SInt32 y35a_exc_budget = 32;
++static volatile SInt32 y35a_exc_budget = 64;
+ 
++#if defined(__arm64__)
++static volatile SInt32 y35a_exc_bt_budget = 24;
++#endif
++
+ unsigned long c_thr_exc_raise = 0;
+ unsigned long c_thr_exc_raise_state = 0;
+ unsigned long c_thr_exc_raise_state_id = 0;
+@@ -477,6 +486,72 @@
+ 	/*
+ 	 * Try to raise the exception at the activation level.
+ 	 */
++#if defined(__arm64__)
++	if (y35a_exec_trace_on() &&
++	    thread == current_thread() &&
++	    exception != EXC_CORPSE_NOTIFY &&
++	    OSDecrementAtomic(&y35a_exc_bt_budget) > 0) {
++		task_t y35a_bt_task = thread->task;
++		void *y35a_bt_bsd = (y35a_bt_task != TASK_NULL) ? y35a_bt_task->bsd_info : NULL;
++		arm_saved_state_t *y35a_upcb = thread->machine.upcb;
++
++		if (y35a_upcb != NULL &&
++		    ml_validate_nofault((vm_offset_t)y35a_upcb, sizeof(*y35a_upcb)) &&
++		    is_saved_state64(y35a_upcb)) {
++			uint64_t y35a_slide = 0;
++			uint64_t y35a_fp = (uint64_t)get_saved_state_fp(y35a_upcb);
++			uint64_t y35a_bt[12];
++			uint32_t y35a_nf = 0;
++			uint32_t y35a_k;
++
++			if (y35a_bt_task != TASK_NULL &&
++			    y35a_bt_task->shared_region != NULL &&
++			    ml_validate_nofault((vm_offset_t)y35a_bt_task->shared_region,
++			    sizeof(struct vm_shared_region))) {
++				y35a_slide = (uint64_t)y35a_bt_task->shared_region->sr_slide_info.slide;
++			}
++			for (y35a_k = 0; y35a_k < 12; y35a_k++) {
++				y35a_bt[y35a_k] = 0;
++			}
++			printf("y35a_exc_reg: pid=%d %s exc=%d slide=0x%llx pc=0x%llx lr=0x%llx fp=0x%llx sp=0x%llx x0=0x%llx x1=0x%llx x2=0x%llx x3=0x%llx\n",
++			    (y35a_bt_bsd != NULL) ? proc_pid(y35a_bt_bsd) : -1,
++			    (y35a_bt_bsd != NULL) ? proc_name_address(y35a_bt_bsd) : "?",
++			    (int)exception,
++			    (unsigned long long)y35a_slide,
++			    (unsigned long long)get_saved_state_pc(y35a_upcb),
++			    (unsigned long long)get_saved_state_lr(y35a_upcb),
++			    (unsigned long long)y35a_fp,
++			    (unsigned long long)get_saved_state_sp(y35a_upcb),
++			    (unsigned long long)get_saved_state_reg(y35a_upcb, 0),
++			    (unsigned long long)get_saved_state_reg(y35a_upcb, 1),
++			    (unsigned long long)get_saved_state_reg(y35a_upcb, 2),
++			    (unsigned long long)get_saved_state_reg(y35a_upcb, 3));
++			while (y35a_nf < 12 && (y35a_fp & 0xfULL) == 0 && y35a_fp >= 0x100000ULL) {
++				uint64_t y35a_pair[2];
++
++				if (copyin((user_addr_t)y35a_fp, y35a_pair, sizeof(y35a_pair)) != 0) {
++					break;
++				}
++				y35a_bt[y35a_nf++] = y35a_pair[1];
++				if (y35a_pair[0] <= y35a_fp || (y35a_pair[0] - y35a_fp) >= 0x100000ULL) {
++					break;
++				}
++				y35a_fp = y35a_pair[0];
++			}
++			printf("y35a_exc_bt: pid=%d %s nf=%u bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx\n",
++			    (y35a_bt_bsd != NULL) ? proc_pid(y35a_bt_bsd) : -1,
++			    (y35a_bt_bsd != NULL) ? proc_name_address(y35a_bt_bsd) : "?",
++			    (unsigned int)y35a_nf,
++			    (unsigned long long)y35a_bt[0], (unsigned long long)y35a_bt[1],
++			    (unsigned long long)y35a_bt[2], (unsigned long long)y35a_bt[3],
++			    (unsigned long long)y35a_bt[4], (unsigned long long)y35a_bt[5],
++			    (unsigned long long)y35a_bt[6], (unsigned long long)y35a_bt[7],
++			    (unsigned long long)y35a_bt[8], (unsigned long long)y35a_bt[9],
++			    (unsigned long long)y35a_bt[10], (unsigned long long)y35a_bt[11]);
++		}
++	}
++#endif /* __arm64__ */
++
+ 	mutex = &thread->mutex;
+ 	if (KERN_SUCCESS == check_exc_receiver_dependency(exception, thread->exc_actions, mutex)) {
+ 		kr = exception_deliver(thread, exception, code, codeCnt, thread->exc_actions, mutex);
