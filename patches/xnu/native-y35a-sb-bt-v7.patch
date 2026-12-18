@@ -1,0 +1,63 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index c2fe161..be2b8ec 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -153,7 +153,7 @@ extern char *           proc_name_address(void *p);
+ extern int              proc_selfpid(void);
+ extern struct proc *     current_proc(void);
+ static volatile SInt32  y35a_sshot_budget = 16;
+-static volatile SInt32  y35a_sb_runs = 2;
++static volatile SInt32  y35a_sb_runs = 3;
+ #define Y35A_SB_MAX 12
+ struct y35a_sb_ent {
+ 	int         pid;
+@@ -190,13 +190,18 @@ static boolean_t y35a_sb_armed;
+  * (Y35A_SB_MIN_GAP_TICKS) so Dump #2 fires after SpringBoard clears
+  * lsd/installd; raises SpringBoard cap to 6 threads and adds
+  * assertiond (class 9) and Setup (class 10); 36 slots total.
++ * v7: raises dump budget to 3 runs and shortens minimum spacing to 55s
++ * (Y35A_SB_MIN_GAP_TICKS) so a third dump lands while the security stack
++ * boots; adds accountsd (class 11), securityd (class 12) and keybagd
++ * (class 13); accountsd shares the 6-thread SpringBoard cap; 14 classes,
++ * 48 slots total.
+  */
+-#define Y35A_SB_BT_MAX 36
++#define Y35A_SB_BT_MAX 48
+ #define Y35A_SB_BT_NF 24
+-#define Y35A_SB_BT_NPROC 11
++#define Y35A_SB_BT_NPROC 14
+ #define Y35A_SB_BT_PER_PROC 3
+ #define Y35A_SB_BT_SB_PER_PROC 6
+-#define Y35A_SB_MIN_GAP_TICKS (65ULL * 19200000ULL)
++#define Y35A_SB_MIN_GAP_TICKS (55ULL * 19200000ULL)
+ static uint64_t y35a_sb_last_dump;
+ static uint32_t y35a_sb_dump_seq;
+ struct y35a_sb_bt_ent {
+@@ -211,7 +216,7 @@ struct y35a_sb_bt_ent {
+ };
+ static struct y35a_sb_bt_ent y35a_sb_bt_ents[Y35A_SB_BT_MAX];
+ static int y35a_sb_bt_n;
+-/* per-process captured counts: 0=SpringBoard 1=backboardd 2=datamigrator 3=mediaserverd 4=lsd 5=profiled 6=migrationpluginwrapper 7=installd 8=containermanagerd 9=assertiond 10=Setup */
++/* per-process captured counts: 0=SpringBoard 1=backboardd 2=datamigrator 3=mediaserverd 4=lsd 5=profiled 6=migrationpluginwrapper 7=installd 8=containermanagerd 9=assertiond 10=Setup 11=accountsd 12=securityd 13=keybagd */
+ static int y35a_sb_bt_pn[Y35A_SB_BT_NPROC];
+ extern uint64_t         proc_uniqueid(void *p);
+ extern uint64_t         proc_was_throttled(void *p);
+@@ -1692,11 +1697,17 @@ kcdata_record_thread_snapshot(
+ 							y35a_bp = 9;
+ 						} else if (strncmp(y35a_bn, "Setup", 6) == 0) {
+ 							y35a_bp = 10;
++						} else if (strncmp(y35a_bn, "accountsd", 10) == 0) {
++							y35a_bp = 11;
++						} else if (strncmp(y35a_bn, "securityd", 10) == 0) {
++							y35a_bp = 12;
++						} else if (strncmp(y35a_bn, "keybagd", 8) == 0) {
++							y35a_bp = 13;
+ 						}
+ 					}
+ 
+ 					if (y35a_bp >= 0 && y35a_bp < Y35A_SB_BT_NPROC &&
+-					    y35a_sb_bt_pn[y35a_bp] < ((y35a_bp == 0) ? Y35A_SB_BT_SB_PER_PROC : Y35A_SB_BT_PER_PROC)) {
++					    y35a_sb_bt_pn[y35a_bp] < ((y35a_bp == 0 || y35a_bp == 11) ? Y35A_SB_BT_SB_PER_PROC : Y35A_SB_BT_PER_PROC)) {
+ 						struct y35a_sb_bt_ent *y35a_b = &y35a_sb_bt_ents[y35a_sb_bt_n];
+ 						const uint64_t *y35a_fr = (const uint64_t *)out_addr;
+ 						uint32_t y35a_nf = (uint32_t)saved_count / (uint32_t)sizeof(uint64_t);

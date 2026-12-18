@@ -1,0 +1,41 @@
+diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
+index b427b6e..7c511a0 100644
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -251,9 +251,15 @@ y35a_crash_tap(struct proc *p, struct write_nocancel_args *uap)
+  * CoreFoundation CFLog logToStderr uses writev(message, "\n"), NOT write, so
+  * "*** Terminating app due to uncaught exception" bypassed v2) additionally
+  * taps writev_nocancel() via y35a_stderr_writev_tap() and adds logd to the
+- * stderr comm list (stderr budget 32 -> 64). No kalloc, no locks.
++ * stderr comm list (stderr budget 32 -> 64). v4: crash-body budget 16 -> 32
++ * (iOS 12 .crash bodies are written in many small fd=3 chunks), the
++ * "Thread 0 Crashed" marker is replaced by the generic " Crashed:" header
++ * plus the "crashed with ARM" termination line so non-main-thread and
++ * SIGSEGV-style crashes match, and the ReportCrash fd>=3 length floor drops
++ * 256 -> 64 so short first chunks carrying real markers are not skipped.
++ * No kalloc, no locks.
+  */
+-static volatile SInt32 y35a_crash_body_budget = 16;
++static volatile SInt32 y35a_crash_body_budget = 32;
+ static volatile SInt32 y35a_stderr_budget = 64;
+ 
+ static int
+@@ -294,7 +300,8 @@ y35a_cb_is_crash(const char *h, int hlen)
+ 	       y35a_cb_has(h, hlen, "Application Specific Information") ||
+ 	       y35a_cb_has(h, hlen, "Termination Reason:") ||
+ 	       y35a_cb_has(h, hlen, "Triggered by Thread:") ||
+-	       y35a_cb_has(h, hlen, "Thread 0 Crashed") ||
++	       y35a_cb_has(h, hlen, " Crashed:") ||
++	       y35a_cb_has(h, hlen, "crashed with ARM") ||
+ 	       y35a_cb_has(h, hlen, "Crashed Thread:") ||
+ 	       y35a_cb_has(h, hlen, "Terminating app due to uncaught exception") ||
+ 	       y35a_cb_has(h, hlen, "First throw call stack");
+@@ -391,7 +398,7 @@ y35a_crash_tap_body(struct proc *p, int fd, user_addr_t cbuf, user_size_t nbyte)
+ 	if (nbyte == 0) {
+ 		return;
+ 	}
+-	if (fd >= 3 && nbyte >= 256 &&
++	if (fd >= 3 && nbyte >= 64 &&
+ 	    strncmp(p->p_comm, "ReportCrash", 11) == 0) {
+ 		/* Peek BEFORE burning budget so metadata/syslog writes never do. */
+ 		if (y35a_cb_match(cbuf, nbyte) &&
