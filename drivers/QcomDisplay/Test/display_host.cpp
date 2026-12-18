@@ -981,6 +981,66 @@ int main() {
     puts("28. sel=72 shape/enable/disable, sel=6, vsync policy, 60Hz mode: ok");
   }
 
+  // 29. W39A-2: sel=55 SetMatrix (1 scalar in, 0x48-byte struct in, no output)
+  // is an exact-shape accepted no-op; sel=54 GetMatrix and sel=27 GetGammaTable
+  // stay refused (they would have to fabricate a structure output). Boot 2
+  // logged `reject sel=55 rc=4 nIn=1 st=72` and `reject sel=27 rc=4 nIn=0 st=0`.
+  {
+    Session q;
+    uint64_t out[2] = {0xdeadu, 0xdeadu};
+    uint32_t got = 99;
+    std::vector<uint8_t> mtx(kSetMatrixStructBytes, 0xa5);
+    const uint64_t type[1] = {2};
+
+    assert(kSelSetMatrix == 55 && kSetMatrixStructBytes == 0x48 &&
+           kSetMatrixStructBytes == 72);
+    // exact Boot 2 shape: nIn=1 st=72 so=0 -> Ok, no scalar output, no state
+    assert(call(q, &fb, kSelSetMatrix, type, 1, out, 2, &got, mtx.data(),
+                kSetMatrixStructBytes) == Ok);
+    assert(got == 0 && out[0] == 0xdeadu && out[1] == 0xdeadu);
+    assert(q.rejected == 0 && q.swaps == 0 && q.active == 0);
+    // also fine with a zero-capacity scalar output (client passes none)
+    got = 99;
+    assert(call(q, &fb, kSelSetMatrix, type, 1, nullptr, 0, &got, mtx.data(),
+                kSetMatrixStructBytes) == Ok);
+    assert(got == 0);
+
+    // wrong scalar arity / wrong or missing struct size are ErrShape
+    const uint64_t two[2] = {2, 0};
+    assert(call(q, &fb, kSelSetMatrix, two, 2, out, 2, &got, mtx.data(),
+                kSetMatrixStructBytes) == ErrShape);
+    assert(call(q, &fb, kSelSetMatrix, nullptr, 0, out, 2, &got, mtx.data(),
+                kSetMatrixStructBytes) == ErrShape);
+    assert(call(q, &fb, kSelSetMatrix, type, 1, out, 2, &got, mtx.data(),
+                kSetMatrixStructBytes - 4) == ErrShape);
+    assert(call(q, &fb, kSelSetMatrix, type, 1, out, 2, &got, mtx.data(),
+                kSetMatrixStructBytes + 4) == ErrShape);
+    assert(call(q, &fb, kSelSetMatrix, type, 1, out, 2, &got, nullptr, 0) ==
+           ErrShape);
+    // a declared struct size with a null buffer is ErrArg, never dereferenced
+    assert(call(q, &fb, kSelSetMatrix, type, 1, out, 2, &got, nullptr,
+                kSetMatrixStructBytes) == ErrArg);
+    // a stray struct OUTPUT request is refused: sel=55 writes nothing
+    uint8_t so[kSetMatrixStructBytes] = {0};
+    uint32_t soGot = 0, nOut = 0;
+    assert(structOutBytesFor(kSelSetMatrix) == -1);
+    (void)callS(q, &fb, kSelSetMatrix, so, sizeof(so), &soGot, &nOut);
+
+    // the getter and the gamma getter stay fail-closed (ErrSelector)
+    assert(call(q, &fb, 54, type, 1, out, 2, &got, nullptr, 0) == ErrSelector);
+    assert(call(q, &fb, 27, nullptr, 0, out, 2, &got, nullptr, 0) == ErrSelector);
+    assert(structOutBytesFor(54) == -1 && structOutBytesFor(27) == -1);
+
+    // every pre-existing selector shape is untouched by the new table entry
+    assert(call(q, &fb, kSelSetColorRemapMode, type, 1, out, 2, &got) == Ok);
+    assert(call(q, &fb, kSelGetColorRemapMode, nullptr, 0, out, 2, &got) == Ok &&
+           got == 1 && out[0] == 2);
+    assert(call(q, &fb, kSelSetCanvasSize, nullptr, 0, out, 2, &got) == Ok);
+    const uint64_t en[4] = {0x1840c0000ull, 0x1234u, kNotifyTypeVsync, 0};
+    assert(call(q, &fb, kSelNotifications, en, 4, out, 2, &got) == Ok);
+    puts("29. sel=55 SetMatrix exact-shape no-op; sel=54/27 stay refused: ok");
+  }
+
   puts("display_host: all passed");
   return 0;
 }

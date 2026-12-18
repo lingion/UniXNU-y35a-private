@@ -76,6 +76,10 @@ enum Selector : uint32_t {
   kSelSetColorRemapMode = 51,
   kSelSwapCancel = 52,
   kSelSetCanvasSize = 53,
+  // kSelGetMatrix (54) is INTENTIONALLY unlisted: it answers with a 0x48-byte
+  // structureOutput matrix that cannot be validated here, so it stays
+  // ErrSelector (fail closed) instead of fabricating a matrix.
+  kSelSetMatrix = 55,            // 1 scalar in, struct-in 0x48 (SetMatrix)
   kSelGetColorRemapMode = 57,
   kSelSPLCSetBrightness = 66,    // 1 scalar in (kern_SPLCSetBrightness)
   kSelSPLCGetBrightness = 67,    // 0 in, 1 scalar out (kern_SPLCGetBrightness)
@@ -87,6 +91,16 @@ enum Selector : uint32_t {
 };
 constexpr uint32_t kNotifyTypeVsync = 5;  // in[2] of kSelNotifications
 constexpr uint32_t kSwapEndStructBytes = 0x278;
+
+// W39A-2: sel=55 SetMatrix, from iomfb.dis _IOMobileFramebufferSetMatrix
+// (0x1840c14c0): `mov w1,#0x37` (0x1840c14f4), 1 scalar in (the matrix type,
+// w3=1 at 0x1840c14f8), the caller's matrix as a 0x48-byte structure input
+// (`mov w5,#0x48` at 0x1840c1500), no outputs. Boot 2 logged it as
+// `reject sel=55 rc=4 nIn=1 st=72`: the `st=72` is the struct size 0x48, NOT a
+// selector 72. The matching getter sel=54 answers a 0x48-byte structure and
+// stays refused (see the enum note).
+constexpr uint32_t kSetMatrixStructBytes = 0x48;
+static_assert(kSetMatrixStructBytes == 72, "Boot 2 logged st=72 for sel=55");
 
 // W38A-2: sel=72 ABI, from iomfb.dis kern_EnableNotifications (0x1840c3938) /
 // kern_DisableNotifications (0x1840c39c0). Both issue IOConnectCallAsyncMethod
@@ -197,6 +211,7 @@ constexpr MethodShape kMethods[] = {
     {kSelSetColorRemapMode, 1, 0, 0, -1},
     {kSelSwapCancel, -1, -1, 0, -1},
     {kSelSetCanvasSize, -1, -1, 0, -1},
+    {kSelSetMatrix, 1, 0, int32_t(kSetMatrixStructBytes), -1},
     {kSelGetColorRemapMode, 0, 1, 0, -1},
     {kSelSPLCSetBrightness, 1, 0, 0, -1},
     {kSelSPLCGetBrightness, 0, 1, 0, -1},

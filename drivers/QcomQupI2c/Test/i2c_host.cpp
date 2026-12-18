@@ -22,6 +22,12 @@ struct FakeSe {
   uint32_t status_errors = 0;                       // bits inside STATUS_ERROR_MASK
   bool nackAddr = false;                            // slave absent
   uint32_t sticky = 0;  // error bit injected when a read stream is armed
+  // W39A: when set, only these 7-bit addresses ACK; every other read NACKs.
+  // errFlagsRaw is what SE_ERROR_FLAGS reads until a W1C write clears it.
+  bool ackOnly = false;
+  std::vector<uint8_t> ackSet;
+  uint32_t errFlagsRaw = 0;
+  unsigned readStarts = 0;  // number of read-address STARTs seen (scan bound)
 
   // decoded OUT stream
   struct Op { int kind; unsigned data; };           // 1 START,2 DATA,3 LAST,4 REC,0 NOP
@@ -50,7 +56,7 @@ struct FakeSe {
       if (reading && inPos >= in.size() && recRemaining == 0) v |= qup::IN_DONE;
       return v;
     }
-    if (off == qup::SE_ERROR_FLAGS) return 0;
+    if (off == qup::SE_ERROR_FLAGS) return errFlagsRaw;
     if (off == qup::SE_I2C_STATUS) {
       uint32_t v = status_errors | (busActive ? qup::BUS_ACTIVE : 0);
       return v;
@@ -85,7 +91,7 @@ struct FakeSe {
       return;
     }
     if (off == qup::SE_I2C_STATUS) { status_errors &= ~v; return; }  // W1C exact
-    if (off == qup::SE_ERROR_FLAGS) { return; }
+    if (off == qup::SE_ERROR_FLAGS) { errFlagsRaw &= ~v; return; }  // W1C like HW
     if (off == qup::SE_OPERATIONAL) return;  // ack service flags
     regs[off / 4] = v;
   }
@@ -118,10 +124,16 @@ struct FakeSe {
     written.clear();
   }
   void beginPhase() { commit(); }
+  bool acks(uint8_t a7) const {
+    for (size_t i = 0; i < ackSet.size(); ++i) if (ackSet[i] == a7) return true;
+    return false;
+  }
   void prepareIn() {
     in.clear();
     status_errors |= sticky;
-    if (nackAddr) { status_errors |= qup::NACK; return; }
+    const bool absent = nackAddr || (ackOnly && !acks(uint8_t(addr >> 1)));
+    if (reading) ++readStarts;
+    if (absent) { status_errors |= qup::NACK; errFlagsRaw |= 0x4U; return; }
     unsigned take = recRemaining;
     for (unsigned i = 0; i < take; ++i) in.push_back(regFile[uint8_t(regPtr + i)]);
     // Generation behaviour: the read stream ends, HW NACKs and STOPs.
@@ -2118,6 +2130,138 @@ int main() {
     const spmi::LdoRegs rb = spmi::readLdo(bad, 86);
     assert(rb.err == spmi::E_TIMEOUT && bad.cmdWrites == 1);
     puts("30. W35B-1 spmi level 2: type/subtype read via EXT_READL, order + first-fail stop: ok");
+  }
+
+  // ---- 31. W39A: pre-clear capture — raw NACK + error flags survive the W1C ----
+  {
+    FakeSe se; Ports p(se); QupI2c<Ports> bus(p);
+    se.nackAddr = true;
+    qup::Msg rd{0x20, true, 4, rbuf};
+    assert(!bus.xfer(&rd, 1));
+    assert(bus.lastError() == qup::E_NACK);
+    const qup::Diag &d = bus.firstFailure();
+    // The fake W1Cs exactly like HW: a post-clear read would show 0.
+    assert((se.read32(qup::SE_I2C_STATUS) & qup::NACK) == 0);
+    assert(se.errFlagsRaw == 0);
+    assert(d.valid && d.err == qup::E_NACK);
+    assert(d.nack());                               // nack=1 preserved (was 0 pre-W39A)
+    assert((d.i2c_status & qup::NACK) != 0);
+    assert(d.error_flags == 0x4U);                  // raw SE_ERROR_FLAGS, pre-clear
+    // A later failure must not overwrite the first record.
+    se.nackAddr = false; se.sticky = 0x4U;
+    assert(!bus.xfer(&rd, 1));
+    assert(bus.firstFailure().nack() && bus.firstFailure().error_flags == 0x4U);
+    // A non-status failure after a clean init carries no stale raw latch.
+    bus.clearDiag(); se.sticky = 0; se.nackAddr = false;
+    FakeSe se2; DeadBusPorts p2(se2); QupI2c<DeadBusPorts> bus2(p2);
+    bus2.setClock(19200000, 400000);
+    uint8_t reg = 0xdd;
+    qup::Msg l2[2] = {{0x20, false, 1, &reg}, {0x20, true, 6, rbuf}};
+    assert(!bus2.xfer(l2, 2));
+    assert(!bus2.firstFailure().nack() && bus2.firstFailure().error_flags == 0);
+    puts("31. W39A pre-clear capture: raw NACK + error flags kept, first-failure-only: ok");
+  }
+
+  // ---- 32. W39A: ordering helper — rail first (l16_rpm>=2) vs legacy (<=1) ----
+  {
+    struct Rec {
+      std::vector<int> seq; bool rpmChanges = true; uint64_t settle = 0;
+      void spmiProbe() { seq.push_back(1); }
+      bool rpmProbe() { seq.push_back(2); return rpmChanges; }
+      void postL16Log() { seq.push_back(3); }
+      void settleUs(uint32_t us) { seq.push_back(4); settle = us; }
+      void releaseReset() { seq.push_back(5); }
+      bool recoverBus() { seq.push_back(6); return true; }
+      bool configPins() { seq.push_back(7); return true; }
+    };
+    bool pinsOk = false;
+    {
+      Rec r; assert(qupTouchBringUp(r, 2, pinsOk) && pinsOk);
+      const int want[] = {1, 2, 1, 3, 4, 5, 6, 7};  // probe, L16 on, re-probe+log, settle, RESET
+      assert(r.seq.size() == 8);
+      for (unsigned i = 0; i < 8; ++i) assert(r.seq[i] == want[i]);
+      assert(r.settle >= 20000 && r.settle == kL16SettleUs);
+    }
+    {
+      Rec r; r.rpmChanges = false;  // L16 not changed: no re-probe/log, still reset after
+      pinsOk = false; assert(qupTouchBringUp(r, 3, pinsOk) && pinsOk);
+      const int want[] = {1, 2, 4, 5, 6, 7};
+      assert(r.seq.size() == 6);
+      for (unsigned i = 0; i < 6; ++i) assert(r.seq[i] == want[i]);
+    }
+    for (unsigned lvl = 0; lvl <= 1; ++lvl) {  // legacy order, unchanged, no settle
+      Rec r; pinsOk = false; assert(qupTouchBringUp(r, lvl, pinsOk) && pinsOk);
+      const int want[] = {5, 1, 2, 1, 3, 6, 7};
+      assert(r.seq.size() == 7);
+      for (unsigned i = 0; i < 7; ++i) assert(r.seq[i] == want[i]);
+      assert(r.settle == 0);
+    }
+    // Rail-first with the real TLMM fake: the reset pulse lands AFTER the settle.
+    struct Tl : Rec {
+      FakeTlmm &t; uint64_t railLiveAtUs = 0; qup::tlmm::TouchBringReport tb;
+      explicit Tl(FakeTlmm &x) : t(x) {}
+      bool rpmProbe() { railLiveAtUs = t.delaysUs; return true; }
+      void settleUs(uint32_t us) { t.delayUs(us); }
+      void releaseReset() { qupReleaseTouchReset(t, tb); }
+      bool recoverBus() { return qupRecoverBus(t, tb); }
+      bool configPins() { qup::tlmm::PinmuxReport pm; return qupConfigI2c5Pins(t, pm); }
+    };
+    FakeTlmm t; t.icModel = true; t.ctl[12] = 0x001; t.ctl[13] = 0x001;
+    Tl s(t); pinsOk = false;
+    assert(qupTouchBringUp(s, 2, pinsOk) && pinsOk);
+    assert(t.resetLevels.size() == 2 && t.resetLevels[0] == 0 && t.resetLevels[1] == 2U);
+    assert(t.resetLevelAtUs[0] >= s.railLiveAtUs + kL16SettleUs);  // LOW only after settle
+    assert(t.resetLevelAtUs[1] - t.resetLevelAtUs[0] >= 10000);         // LOW held >= 10 ms
+    assert(t.delaysUs - t.resetLevelAtUs[1] >= 200000);                 // 200 ms HIGH settle
+    puts("32. W39A ordering helper: rail-first reset after L16 + settle; legacy unchanged: ok");
+  }
+
+  // ---- 33. W39A: bounded 7-bit scan — hits, bound, no recursion, diag untouched ----
+  {
+    FakeSe se; Ports p(se); QupI2c<Ports> bus(p);
+    se.ackOnly = true;
+    se.ackSet.push_back(0x20); se.ackSet.push_back(0x38);
+    se.ackSet.push_back(0x08); se.ackSet.push_back(0x77);
+    se.ackSet.push_back(0x07); se.ackSet.push_back(0x78);  // outside 0x08..0x77: never probed
+    qup::Msg rd{0x4a, true, 1, rbuf};                      // absent address -> first E_NACK
+    assert(!bus.xfer(&rd, 1));
+    assert(bus.lastError() == qup::E_NACK);
+    const qup::Diag before = bus.firstFailure();
+    assert(before.valid && before.nack() && before.error_flags == 0x4U);
+    assert(!bus.scanDone());
+    const QupI2c<Ports>::ScanResult r = bus.scanBus();
+    assert(r.ran && r.probed == 0x77 - 0x08 + 1);          // exactly 112 reads, bounded
+    assert(r.hits == 4 && r.addrs[0] == 0x08 && r.addrs[1] == 0x20 &&
+           r.addrs[2] == 0x38 && r.addrs[3] == 0x77);
+    assert(bus.scanDone());
+    // diag + last error are exactly the ORIGINAL failure's.
+    const qup::Diag &after = bus.firstFailure();
+    assert(after.valid && after.err == before.err && after.i2c_status == before.i2c_status &&
+           after.error_flags == before.error_flags && after.state == before.state);
+    assert(bus.lastError() == qup::E_NACK);
+    // Second call is a no-op (cannot repeat / recurse).
+    const unsigned startsBefore = se.readStarts;
+    const QupI2c<Ports>::ScanResult r2 = bus.scanBus();
+    assert(!r2.ran && r2.probed == 0 && se.readStarts == startsBefore);
+    // Engine left usable: a good address reads afterwards.
+    se.ackSet.push_back(0x4a);
+    se.regFile[0] = 0x5a;
+    assert(bus.xfer(&rd, 1) && rbuf[0] == 0x5a);
+    puts("33. W39A bus scan: 0x08..0x77 bounded, hits listed, diag untouched, one-shot: ok");
+  }
+
+  // ---- 34. W39A: scan with no ACKs and with >8 hits (list capped, count exact) ----
+  {
+    FakeSe se; Ports p(se); QupI2c<Ports> bus(p);
+    se.ackOnly = true;  // nobody ACKs
+    const QupI2c<Ports>::ScanResult none = bus.scanBus();
+    assert(none.ran && none.probed == 112 && none.hits == 0);
+    FakeSe se2; Ports p2(se2); QupI2c<Ports> bus2(p2);
+    se2.ackOnly = true;
+    for (unsigned a = 0x10; a < 0x1c; ++a) se2.ackSet.push_back(uint8_t(a));  // 12 hits
+    const QupI2c<Ports>::ScanResult many = bus2.scanBus();
+    assert(many.hits == 12 && many.addrs[0] == 0x10 && many.addrs[7] == 0x17);
+    puts("34. W39A bus scan: none -> hits=0; >8 hits -> count exact, list capped at 8: ok");
   }
 
   puts("QupI2c T1 host suite: all checks passed");

@@ -337,6 +337,14 @@ void rpmLogView(const rpmsmd::ChannelView &v) {
         v.txState, v.txHead, v.txTail, v.rxState, v.rxHead, v.rxTail);
 }
 
+// W39A: y35a_l16_rpm level (0 when absent). start() uses it to order the touch
+// reset AFTER the L16 rail is live (level >= 2) via qupTouchBringUp().
+uint32_t l16RpmLevel() {
+  uint32_t level = 0;
+  if (!PE_parse_boot_argn("y35a_l16_rpm", &level, sizeof(level))) return 0;
+  return level;
+}
+
 // y35a_l16_rpm: 0 (default) = nothing at all. 1 = map SMEM (region 0) and
 // aux-mem1 / RPM Message RAM (region 1) and log the rpm_requests channel through
 // SmemRo (zero stores, APCS never mapped). 2 = level 1, then (only if the
@@ -579,37 +587,58 @@ bool NativeQupI2c::start(IOService *provider) {
     // low with SDA held low), then, if SDA is still low, run the 9-clock bus
     // recovery in GPIO mode. Both leave GPIO18/19 on func 2 for the QUP.
     qup::tlmm::TouchBringReport tb;
-    // W31-3: GPIO12 is pulsed LOW 10 ms then driven HIGH with GPIO_OE kept 1
-    // (active output high, as Android synaptics_dsx), settled 100 ms, and only
-    // then is the bus recovered. SPMI/RPM access is boot-arg gated (default off):
-    // y35a_spmi_probe reads only; y35a_l16_rpm=2 is the one RPM write path.
-    qupReleaseTouchReset(tlmm, tb);
-    IOLog("Y35A-QUP: touch reset pre cfg 0x%03x io 0x%x low cfg 0x%03x io 0x%x high_oe1 cfg 0x%03x io 0x%x\n",
-          tb.reset_before.cfg, tb.reset_before.io, tb.reset_low.cfg, tb.reset_low.io,
-          tb.reset_high_oe1.cfg, tb.reset_high_oe1.io);
-    IOLog("Y35A-QUP: touch irq-gpio pre cfg 0x%03x io 0x%x post cfg 0x%03x io 0x%x\n",
-          tb.irq_before.cfg, tb.irq_before.io, tb.irq_after.cfg, tb.irq_after.io);
-    IOLog("Y35A-QUP: reset_low sda io 0x%x irq io 0x%x (GPIO12 held LOW)\n",
-          tb.sda_reset_low, tb.irq_reset_low);
-    spmiProbe();  // read-only, y35a_spmi_probe-gated (default 0: no mapping, no reads)
-    // y35a_l16_rpm-gated (default 0: nothing). Level 2 asks the RPM to enable L16,
-    // then re-reads SPMI L16 OBSRVR and the GPIO12/SDA/IRQ levels before the
-    // bus recovery and the first QUP5 transfer.
-    if (rpmProbe()) {
-      spmiProbe();
-      IOLog("Y35A-QUP: rpm post-L16 gpio12 io 0x%x sda(gpio18) io 0x%x irq(gpio13) io 0x%x\n",
-            tlmm.read32(qup::tlmm::ioOffset(qup::tlmm::PIN_RESET)),
-            tlmm.read32(qup::tlmm::ioOffset(qup::tlmm::PIN_SDA)),
-            tlmm.read32(qup::tlmm::ioOffset(qup::tlmm::PIN_IRQ)));
-    }
-    const bool freed = qupRecoverBus(tlmm, tb);
-    IOLog("Y35A-QUP: bus recovery sda io %x->%x clocks=%u freed=%d scl io %x->%x rst io %x->%x irq io %x->%x\n",
-          tb.sda_after_release.io, tb.sda_after_recover.io, tb.clocks_sent, freed ? 1 : 0,
-          tb.scl_before_recover.io, tb.scl_after_release.io,
-          tb.reset_before_recover.io, tb.reset_after_recover.io,
-          tb.irq_before_recover.io, tb.irq_after_recover.io);
+    // W39A: ordering is owned by qupTouchBringUp() (I2cCore.h, host-tested).
+    // y35a_l16_rpm >= 2: spmiProbe -> rpmProbe (L16 ON) -> post-L16 spmiProbe +
+    // GPIO log -> 20 ms rail settle -> THEN the GPIO12 10 ms LOW / 200 ms HIGH
+    // reset pulse (IC sees the pulse with 2.85 V live) -> bus recovery -> pinmux.
+    // y35a_l16_rpm <= 1: unchanged legacy order (reset first, then probes).
+    // SPMI/RPM access stays boot-arg gated (default off): y35a_spmi_probe reads
+    // only; y35a_l16_rpm=2 is the one RPM write path.
+    struct BringSteps {
+      TlmmPorts &tlmm;
+      qup::tlmm::TouchBringReport &tb;
+      qup::tlmm::PinmuxReport &pm;
+      void spmiProbe() { ::spmiProbe(); }  // read-only, y35a_spmi_probe-gated
+      bool rpmProbe() { return ::rpmProbe(); }
+      void postL16Log() {
+        IOLog("Y35A-QUP: rpm post-L16 gpio12 io 0x%x sda(gpio18) io 0x%x irq(gpio13) io 0x%x\n",
+              tlmm.read32(qup::tlmm::ioOffset(qup::tlmm::PIN_RESET)),
+              tlmm.read32(qup::tlmm::ioOffset(qup::tlmm::PIN_SDA)),
+              tlmm.read32(qup::tlmm::ioOffset(qup::tlmm::PIN_IRQ)));
+      }
+      void settleUs(uint32_t us) { tlmm.delayUs(us); }
+      void releaseReset() {
+        qupReleaseTouchReset(tlmm, tb);
+        IOLog("Y35A-QUP: touch reset pre cfg 0x%03x io 0x%x low cfg 0x%03x io 0x%x high_oe1 cfg 0x%03x io 0x%x\n",
+              tb.reset_before.cfg, tb.reset_before.io, tb.reset_low.cfg, tb.reset_low.io,
+              tb.reset_high_oe1.cfg, tb.reset_high_oe1.io);
+        IOLog("Y35A-QUP: touch irq-gpio pre cfg 0x%03x io 0x%x post cfg 0x%03x io 0x%x\n",
+              tb.irq_before.cfg, tb.irq_before.io, tb.irq_after.cfg, tb.irq_after.io);
+        IOLog("Y35A-QUP: reset_low sda io 0x%x irq io 0x%x (GPIO12 held LOW)\n",
+              tb.sda_reset_low, tb.irq_reset_low);
+      }
+      bool recoverBus() {
+        const bool freed = qupRecoverBus(tlmm, tb);
+        IOLog("Y35A-QUP: bus recovery sda io %x->%x clocks=%u freed=%d scl io %x->%x rst io %x->%x irq io %x->%x\n",
+              tb.sda_after_release.io, tb.sda_after_recover.io, tb.clocks_sent, freed ? 1 : 0,
+              tb.scl_before_recover.io, tb.scl_after_release.io,
+              tb.reset_before_recover.io, tb.reset_after_recover.io,
+              tb.irq_before_recover.io, tb.irq_after_recover.io);
+        return freed;
+      }
+      bool configPins() { return qupConfigI2c5Pins(tlmm, pm); }
+    };
     qup::tlmm::PinmuxReport pm;
-    const bool pinsOk = qupConfigI2c5Pins(tlmm, pm);
+    const uint32_t l16Level = l16RpmLevel();
+    {  // initial touch GPIO pre-state, before any reset/probe touches the pads
+      IOLog("Y35A-QUP: touch pre-state l16_rpm=%u gpio12 io 0x%x gpio13 io 0x%x sda(gpio18) io 0x%x\n",
+            l16Level, tlmm.read32(qup::tlmm::ioOffset(qup::tlmm::PIN_RESET)),
+            tlmm.read32(qup::tlmm::ioOffset(qup::tlmm::PIN_IRQ)),
+            tlmm.read32(qup::tlmm::ioOffset(qup::tlmm::PIN_SDA)));
+    }
+    BringSteps steps{tlmm, tb, pm};
+    bool pinsOk = false;
+    qupTouchBringUp(steps, l16Level, pinsOk);
     tm->release();
     IOLog("Y35A-QUP: TLMM sda cfg 0x%03x->0x%03x scl cfg 0x%03x->0x%03x io %x/%x\n",
           pm.sda_before.cfg, pm.sda_after.cfg, pm.scl_before.cfg, pm.scl_after.cfg,
@@ -667,12 +696,36 @@ bool NativeQupI2c::start(IOService *provider) {
   return true;
 }
 
+// W39A: one bounded 7-bit bus scan on the FIRST E_NACK, logged as one line.
+// Free function (not a member: NativeQupI2c.h is outside this worker's scope).
+// QupI2c::scanBus() is internally guarded (scanDone_/scanning_), never touches
+// firstFailure()/lastError(), and runs from the top-level write()/readAt() only,
+// under the gate the caller already holds. Returns the scan result for tests.
+template <class Core> void scanOnFirstNack(Core &core) {
+  if (core.lastError() != qup::E_NACK || core.scanDone()) return;
+  const typename Core::ScanResult r = core.scanBus();
+  if (!r.ran) return;
+  char list[8 * 6 + 1];
+  unsigned n = 0;
+  list[0] = 0;
+  const unsigned shown = r.hits < 8 ? r.hits : 8;
+  static const char hex[] = "0123456789abcdef";
+  for (unsigned i = 0; i < shown && n + 6 < sizeof(list); ++i) {
+    if (i) list[n++] = ',';
+    list[n++] = '0'; list[n++] = 'x';
+    list[n++] = hex[(r.addrs[i] >> 4) & 0xf];
+    list[n++] = hex[r.addrs[i] & 0xf];
+    list[n] = 0;
+  }
+  IOLog("Y35A-QUP: i2c scan hits=%u addrs=%s\n", r.hits, shown ? list : "none");
+}
+
 bool NativeQupI2c::write(const uint8_t *b, unsigned len) {
   if (!gate || !b || !len) return false;
   qup::Msg m{slaveAddr, false, uint16_t(len), const_cast<uint8_t *>(b)};
   IOLockLock(gate);
   bool ok = core.xfer(&m, 1);
-  if (!ok) logFirstFailure();
+  if (!ok) { logFirstFailure(); scanOnFirstNack(core); }
   IOLockUnlock(gate);
   if (ok) __atomic_fetch_add(&native_qup_i2c_transfers, 1, __ATOMIC_RELAXED);
   else __atomic_fetch_add(&native_qup_i2c_failures, 1, __ATOMIC_RELAXED);
@@ -685,7 +738,7 @@ bool NativeQupI2c::readAt(uint8_t reg, uint8_t *buf, unsigned len) {
                       {slaveAddr, true, uint16_t(len), buf}};
   IOLockLock(gate);
   bool ok = core.xfer(list, 2);  // I2cCore joins into one repeated-start txn
-  if (!ok) logFirstFailure();
+  if (!ok) { logFirstFailure(); scanOnFirstNack(core); }
   IOLockUnlock(gate);
   if (ok) __atomic_fetch_add(&native_qup_i2c_transfers, 1, __ATOMIC_RELAXED);
   else __atomic_fetch_add(&native_qup_i2c_failures, 1, __ATOMIC_RELAXED);

@@ -126,7 +126,7 @@ constexpr bool padLevel(uint32_t in_out) { return in_out & 1U; }
 // below are conservative superset values (S3202-class parts need >= ~1 ms low
 // and >= ~100 ms before the first RMI4 access; we hold 5 ms / 30 ms minimum,
 // then let the caller's PDT probe decide).
-constexpr uint32_t kResetLowUs = 10000, kResetHighSettleUs = 100000;
+constexpr uint32_t kResetLowUs = 10000, kResetHighSettleUs = 200000;
 constexpr uint32_t kResetPostReleaseUs = 100000;  // first RMI access guard
 // GPIO12 as an output pin (drive 16 mA, pull-up kept as DTB active state).
 constexpr uint32_t resetOutCfg() { return cfg(FUNC_GPIO, PULL_UP, driveCode(16), true); }
@@ -307,6 +307,34 @@ template <class T> bool qupRecoverBus(T &tlmm, qup::tlmm::TouchBringReport &r) {
   return freed;
 }
 
+// W39A: touch bring-up ORDER as a pure, host-testable helper. `Steps` provides
+//   void spmiProbe(); bool rpmProbe(); void postL16Log(); void settleUs(uint32_t);
+//   void releaseReset(); bool recoverBus(); bool configPins();
+// Rail-first (l16_rpm >= 2): the touch IC must see GPIO12 low->high only AFTER
+// L16 (2.85 V) is live, so the reset pulse happens post-power-on:
+//   spmiProbe -> rpmProbe -> [if L16 changed] spmiProbe + postL16Log -> settle
+//   -> releaseReset -> recoverBus -> configPins.
+// Legacy (l16_rpm <= 1): releaseReset -> spmiProbe -> rpmProbe [-> spmiProbe +
+// postL16Log] -> recoverBus -> configPins (unchanged behaviour).
+constexpr uint32_t kL16SettleUs = 20000;  // L16 rail stabilization before the reset pulse
+template <class Steps> bool qupTouchBringUp(Steps &s, unsigned l16RpmLevel, bool &pinsOk) {
+  bool freed;
+  if (l16RpmLevel >= 2) {
+    s.spmiProbe();
+    if (s.rpmProbe()) { s.spmiProbe(); s.postL16Log(); }
+    s.settleUs(kL16SettleUs);
+    s.releaseReset();
+    freed = s.recoverBus();
+  } else {
+    s.releaseReset();
+    s.spmiProbe();
+    if (s.rpmProbe()) { s.spmiProbe(); s.postL16Log(); }
+    freed = s.recoverBus();
+  }
+  pinsOk = s.configPins();
+  return freed;
+}
+
 template <class IO> class QupI2c {
   IO &io;
   qup::Geometry geo;
@@ -315,6 +343,10 @@ template <class IO> class QupI2c {
   uint32_t pending = 0, pending_bits = 0;
   unsigned error = qup::OK;
   qup::Diag diagSnap;
+  // W39A: pre-W1C copy of the failing SE_I2C_STATUS / SE_ERROR_FLAGS.
+  bool rawLatched_ = false;
+  uint32_t rawStatus_ = 0, rawErrFlags_ = 0;
+  bool scanDone_ = false, scanning_ = false;
 
   uint32_t op() const { return io.read32(qup::SE_OPERATIONAL); }
   uint32_t status() const { return io.read32(qup::SE_I2C_STATUS); }
@@ -337,8 +369,17 @@ template <class IO> class QupI2c {
   // Status error bits must be cleared by writing back exactly the reported
   // set (W1C), or the next transaction starts already "failed".
   bool checkStatus() {
-    uint32_t s = status() & qup::STATUS_ERROR_MASK;
+    const uint32_t full = status();
+    uint32_t s = full & qup::STATUS_ERROR_MASK;
     if (!s) return true;
+    // W39A: latch the failing words BEFORE the W1C clears below, or
+    // captureFailure() would only ever see the post-clear (zeroed) values.
+    // First failure of an xfer wins; init() re-arms the latch per transaction.
+    if (!rawLatched_) {
+      rawLatched_ = true;
+      rawStatus_ = full;
+      rawErrFlags_ = io.read32(qup::SE_ERROR_FLAGS);
+    }
     io.write32(qup::SE_I2C_STATUS, s);
     io.write32(qup::SE_ERROR_FLAGS, io.read32(qup::SE_ERROR_FLAGS) & 0x7f);
     error = (s & qup::NACK) ? qup::E_NACK : qup::E_STATUS;
@@ -375,6 +416,10 @@ template <class IO> class QupI2c {
     diagSnap.operational = io.read32(qup::SE_OPERATIONAL);
     diagSnap.error_flags = io.read32(qup::SE_ERROR_FLAGS);
     diagSnap.i2c_status = io.read32(qup::SE_I2C_STATUS);
+    if (rawLatched_) {  // prefer the true pre-clear failing words (keeps nack=1)
+      diagSnap.i2c_status = rawStatus_;
+      diagSnap.error_flags = rawErrFlags_;
+    }
     diagSnap.mx_input = io.read32(qup::SE_MX_INPUT_CNT);
     diagSnap.mx_read = io.read32(qup::SE_MX_READ_CNT);
     diagSnap.clk_ctl = io.read32(qup::SE_I2C_CLK_CTL);
@@ -417,6 +462,42 @@ template <class IO> class QupI2c {
     return ok;
   }
 
+  // W39A: ONE bounded diagnostic 7-bit bus scan (0x08..0x77, 1-byte read each),
+  // meant to run once after the first E_NACK. It cannot recurse (scanning_) and
+  // cannot repeat (scanDone_); it runs xferImpl() directly (never xfer()), and
+  // saves/restores diagSnap/error/raw latch so firstFailure() and lastError()
+  // still describe the ORIGINAL failure. Hits are the addresses that ACKed.
+  struct ScanResult {
+    unsigned hits = 0, probed = 0;
+    uint8_t addrs[8] = {};  // first 8 ACKing addresses
+    bool ran = false;
+  };
+  bool scanDone() const { return scanDone_; }
+  ScanResult scanBus() {
+    ScanResult r;
+    if (scanDone_ || scanning_) return r;
+    scanning_ = true; scanDone_ = true; r.ran = true;
+    const qup::Diag savedDiag = diagSnap;
+    const unsigned savedErr = error;
+    const bool savedLatched = rawLatched_;
+    const uint32_t savedRawS = rawStatus_, savedRawE = rawErrFlags_;
+    for (unsigned a = 0x08; a <= 0x77; ++a) {
+      uint8_t b = 0;
+      qup::Msg m{uint16_t(a), true, 1, &b};
+      ++r.probed;
+      if (xferImpl(&m, 1)) {
+        if (r.hits < 8) r.addrs[r.hits] = uint8_t(a);
+        ++r.hits;
+      }
+    }
+    // Leave the engine in a clean idle session, then restore the failure record.
+    reset();
+    diagSnap = savedDiag; error = savedErr;
+    rawLatched_ = savedLatched; rawStatus_ = savedRawS; rawErrFlags_ = savedRawE;
+    scanning_ = false;
+    return r;
+  }
+
  private:
   bool xferImpl(qup::Msg *msgs, unsigned num) {
     if (!num || num > 8) { error = qup::E_ARG; return false; }
@@ -440,6 +521,7 @@ template <class IO> class QupI2c {
   // repeated starts ride the same session.
   bool init() {
     error = qup::OK;
+    rawLatched_ = false;
     io.write32(qup::SE_SW_RESET, 1);
     if (!pollState(0)) return false;
     geo.decode(io.read32(qup::SE_IO_MODE));
