@@ -1,0 +1,54 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -194,11 +194,14 @@
+  * (Y35A_SB_MIN_GAP_TICKS) so a third dump lands while the security stack
+  * boots; adds accountsd (class 11), securityd (class 12) and keybagd
+  * (class 13); accountsd shares the 6-thread SpringBoard cap; 14 classes,
+  * 48 slots total.
++ * v8: adds lockdownd (class 14, cap 6), mobileactivationd (class 15),
++ * AppleCredentialManager (class 16), MobileGestaltHelper (class 17),
++ * and cfprefsd (class 18); 19 classes, 64 slots total.
+  */
+-#define Y35A_SB_BT_MAX 48
++#define Y35A_SB_BT_MAX 64
+ #define Y35A_SB_BT_NF 24
+-#define Y35A_SB_BT_NPROC 14
++#define Y35A_SB_BT_NPROC 19
+ #define Y35A_SB_BT_PER_PROC 3
+ #define Y35A_SB_BT_SB_PER_PROC 6
+ #define Y35A_SB_MIN_GAP_TICKS (55ULL * 19200000ULL)
+@@ -217,6 +220,6 @@
+ static struct y35a_sb_bt_ent y35a_sb_bt_ents[Y35A_SB_BT_MAX];
+ static int y35a_sb_bt_n;
+-/* per-process captured counts: 0=SpringBoard 1=backboardd 2=datamigrator 3=mediaserverd 4=lsd 5=profiled 6=migrationpluginwrapper 7=installd 8=containermanagerd 9=assertiond 10=Setup 11=accountsd 12=securityd 13=keybagd */
++/* per-process captured counts: 0=SpringBoard 1=backboardd 2=datamigrator 3=mediaserverd 4=lsd 5=profiled 6=migrationpluginwrapper 7=installd 8=containermanagerd 9=assertiond 10=Setup 11=accountsd 12=securityd 13=keybagd 14=lockdownd 15=mobileactivationd 16=AppleCredentialManager 17=MobileGestaltHelper 18=cfprefsd */
+ static int y35a_sb_bt_pn[Y35A_SB_BT_NPROC];
+ extern uint64_t         proc_uniqueid(void *p);
+ extern uint64_t         proc_was_throttled(void *p);
+@@ -1700,14 +1703,24 @@ kcdata_record_thread_snapshot(
+ 						} else if (strncmp(y35a_bn, "accountsd", 10) == 0) {
+ 							y35a_bp = 11;
+ 						} else if (strncmp(y35a_bn, "securityd", 10) == 0) {
+ 							y35a_bp = 12;
+ 						} else if (strncmp(y35a_bn, "keybagd", 8) == 0) {
+ 							y35a_bp = 13;
++						} else if (strncmp(y35a_bn, "lockdownd", 10) == 0) {
++							y35a_bp = 14;
++						} else if (strncmp(y35a_bn, "mobileactivation", 16) == 0) {
++							y35a_bp = 15;
++						} else if (strncmp(y35a_bn, "AppleCredentialM", 16) == 0) {
++							y35a_bp = 16;
++						} else if (strncmp(y35a_bn, "MobileGestaltHel", 16) == 0) {
++							y35a_bp = 17;
++						} else if (strncmp(y35a_bn, "cfprefsd", 9) == 0) {
++							y35a_bp = 18;
+ 						}
+ 					}
+ 
+ 					if (y35a_bp >= 0 && y35a_bp < Y35A_SB_BT_NPROC &&
+-					    y35a_sb_bt_pn[y35a_bp] < ((y35a_bp == 0 || y35a_bp == 11) ? Y35A_SB_BT_SB_PER_PROC : Y35A_SB_BT_PER_PROC)) {
++					    y35a_sb_bt_pn[y35a_bp] < ((y35a_bp == 0 || y35a_bp == 11 || y35a_bp == 14) ? Y35A_SB_BT_SB_PER_PROC : Y35A_SB_BT_PER_PROC)) {
+ 						struct y35a_sb_bt_ent *y35a_b = &y35a_sb_bt_ents[y35a_sb_bt_n];
+ 						const uint64_t *y35a_fr = (const uint64_t *)out_addr;
+ 						uint32_t y35a_nf = (uint32_t)saved_count / (uint32_t)sizeof(uint64_t);
