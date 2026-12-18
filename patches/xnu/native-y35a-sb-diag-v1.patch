@@ -1,0 +1,187 @@
+diff --git a/osfmk/kern/exception.c b/osfmk/kern/exception.c
+index d6d6ffb..5820cff 100644
+--- a/osfmk/kern/exception.c
++++ b/osfmk/kern/exception.c
+@@ -91,9 +91,22 @@
+ #include <string.h>
+ 
+ #include <pexpert/pexpert.h>
++#include <libkern/OSAtomic.h>
+ 
+ extern int panic_on_exception_triage;
+ 
++/*
++ * y35a_exc: opt-in (boot-arg y35a_exec_trace=1, default OFF) one-line trace of
++ * every exception that reaches exception_triage_thread(), bounded by a hard
++ * budget so the Y35ACON1 console ring is never flooded. printf only, no kalloc,
++ * no locks. Subject is thread->task (NOT current_proc(): the EXC_CORPSE_NOTIFY
++ * path in task.c passes a corpse thread while running in another task).
++ */
++extern int y35a_exec_trace_on(void);
++extern char *proc_name_address(void *p);
++extern int proc_pid(void *p);
++static volatile SInt32 y35a_exc_budget = 32;
++
+ unsigned long c_thr_exc_raise = 0;
+ unsigned long c_thr_exc_raise_state = 0;
+ unsigned long c_thr_exc_raise_state_id = 0;
+@@ -449,6 +462,18 @@ exception_triage_thread(
+ 		panic("called exception_triage when it was forbidden by the boot environment");
+ 	}
+ 
++	if (y35a_exec_trace_on() && OSDecrementAtomic(&y35a_exc_budget) > 0) {
++		task_t y35a_task = thread->task;
++		void *y35a_bsd = (y35a_task != TASK_NULL) ? y35a_task->bsd_info : NULL;
++
++		printf("y35a_exc: pid=%d %s exc=%d c0=0x%llx c1=0x%llx\n",
++		    (y35a_bsd != NULL) ? proc_pid(y35a_bsd) : -1,
++		    (y35a_bsd != NULL) ? proc_name_address(y35a_bsd) : "?",
++		    (int)exception,
++		    (unsigned long long)((code != NULL && codeCnt > 0) ? code[0] : 0),
++		    (unsigned long long)((code != NULL && codeCnt > 1) ? code[1] : 0));
++	}
++
+ 	/*
+ 	 * Try to raise the exception at the activation level.
+ 	 */
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 05ab16c..5caadfe 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -63,6 +63,7 @@
+ #include <vm/vm_fault.h>
+ #include <vm/vm_shared_region.h>
+ #include <libkern/OSKextLibPrivate.h>
++#include <libkern/OSAtomic.h>
+ 
+ #if defined(__x86_64__)
+ #include <i386/mp.h>
+@@ -139,6 +140,35 @@ static void             stackshot_coalition_jetsam_snapshot(void *arg, int i, co
+ extern uint32_t         workqueue_get_pwq_state_kdp(void *proc);
+ 
+ extern int              proc_pid(void *p);
++
++/*
++ * y35a_sshot / y35a_sb_th: opt-in (boot-arg y35a_exec_trace=1, default OFF)
++ * diagnostics. printf only, no kalloc. The per-thread capture runs inside
++ * stackshot_trap() (interrupts disabled, no printf allowed), so it only
++ * stores into a static array; the lines are printed after interrupts are
++ * re-enabled, still under STACKSHOT_SUBSYS_LOCK (a sleepable mutex).
++ */
++extern int              y35a_exec_trace_on(void);
++extern char *           proc_name_address(void *p);
++extern int              proc_selfpid(void);
++extern struct proc *     current_proc(void);
++static volatile SInt32  y35a_sshot_budget = 16;
++static volatile SInt32  y35a_sb_runs = 2;
++#define Y35A_SB_MAX 12
++struct y35a_sb_ent {
++	int         pid;
++	char        name[17];
++	uint64_t    tid;
++	int         st;
++	uint64_t    w;
++	uint64_t    pc;
++	uint64_t    lr;
++};
++static struct y35a_sb_ent y35a_sb_ents[Y35A_SB_MAX];
++static int y35a_sb_n;
++static int y35a_sb_sb_n;   /* SpringBoard threads captured (cap 8) */
++static int y35a_sb_bb_n;   /* backboardd threads captured (cap 4) */
++static boolean_t y35a_sb_armed;
+ extern uint64_t         proc_uniqueid(void *p);
+ extern uint64_t         proc_was_throttled(void *p);
+ extern uint64_t         proc_did_throttle(void *p);
+@@ -609,6 +639,15 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+ 	flags &= ~STACKSHOT_INSTRS_CYCLES;
+ #endif /* !MONOTONIC */
+ 
++	if (y35a_exec_trace_on() && OSDecrementAtomic(&y35a_sshot_budget) > 0) {
++		struct proc *y35a_rp = current_proc();
++
++		printf("y35a_sshot: req_pid=%d req=%s target=%d flags=0x%llx\n",
++		    (y35a_rp != NULL) ? proc_selfpid() : -1,
++		    (y35a_rp != NULL) ? proc_name_address(y35a_rp) : "?",
++		    (int)pid, (unsigned long long)flags);
++	}
++
+ 	STACKSHOT_SUBSYS_LOCK();
+ 
+ 	if (flags & STACKSHOT_SAVE_IN_KERNEL_BUFFER) {
+@@ -674,6 +713,14 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+ 		/*
+ 		 * Disable interrupts and save the current interrupt state.
+ 		 */
++		y35a_sb_n = 0;
++		y35a_sb_sb_n = 0;
++		y35a_sb_bb_n = 0;
++		y35a_sb_armed = FALSE;
++		if (y35a_exec_trace_on() && OSDecrementAtomic(&y35a_sb_runs) > 0) {
++			y35a_sb_armed = TRUE;
++		}
++
+ 		prev_interrupt_state = ml_set_interrupts_enabled(FALSE);
+ 
+ 		/*
+@@ -685,6 +732,22 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+ 
+ 		ml_set_interrupts_enabled(prev_interrupt_state);
+ 
++		if (y35a_sb_armed) {
++			int y35a_i;
++			int y35a_n = y35a_sb_n;
++
++			y35a_sb_armed = FALSE;
++			for (y35a_i = 0; y35a_i < y35a_n && y35a_i < Y35A_SB_MAX; y35a_i++) {
++				printf("y35a_sb_th: pid=%d %s tid=0x%llx st=0x%x w=0x%llx pc=0x%llx lr=0x%llx\n",
++				    y35a_sb_ents[y35a_i].pid, y35a_sb_ents[y35a_i].name,
++				    (unsigned long long)y35a_sb_ents[y35a_i].tid,
++				    (unsigned int)y35a_sb_ents[y35a_i].st,
++				    (unsigned long long)y35a_sb_ents[y35a_i].w,
++				    (unsigned long long)y35a_sb_ents[y35a_i].pc,
++				    (unsigned long long)y35a_sb_ents[y35a_i].lr);
++			}
++		}
++
+ 		/* record the duration that interupts were disabled */
+ 
+ 		uint64_t time_end = mach_absolute_time();
+@@ -1757,6 +1820,38 @@ kdp_stackshot_record_task(struct stackshot_context *ctx, task_t task)
+ 
+ 			thread_uniqueid = thread_tid(thread);
+ 
++#if defined(__arm64__)
++			if (y35a_sb_armed && y35a_sb_n < Y35A_SB_MAX && task->bsd_info != NULL &&
++			    ml_validate_nofault((vm_offset_t)task->bsd_info, 64)) {
++				const char *y35a_cm = proc_name_address(task->bsd_info);
++				boolean_t y35a_cm_ok = (y35a_cm != NULL) &&
++				    ml_validate_nofault((vm_offset_t)y35a_cm, 16);
++				boolean_t y35a_is_sb = y35a_cm_ok && (strncmp(y35a_cm, "SpringBoard", 11) == 0);
++				boolean_t y35a_is_bb = y35a_cm_ok && (strncmp(y35a_cm, "backboardd", 10) == 0);
++
++				if ((y35a_is_sb && y35a_sb_sb_n < 8) || (y35a_is_bb && y35a_sb_bb_n < 4)) {
++					struct y35a_sb_ent *y35a_e = &y35a_sb_ents[y35a_sb_n];
++					arm_saved_state_t *y35a_ss = thread->machine.upcb;
++					boolean_t y35a_ss_ok = (y35a_ss != NULL) &&
++					    ml_validate_nofault((vm_offset_t)y35a_ss, sizeof(*y35a_ss));
++
++					if (y35a_is_sb) {
++						y35a_sb_sb_n++;
++					} else {
++						y35a_sb_bb_n++;
++					}
++					y35a_e->pid = pid_from_task(task);
++					strlcpy(y35a_e->name, y35a_cm, sizeof(y35a_e->name));
++					y35a_e->tid = thread_uniqueid;
++					y35a_e->st = thread->state;
++					y35a_e->w = (uint64_t)thread->wait_event;
++					y35a_e->pc = y35a_ss_ok ? (uint64_t)get_saved_state_pc(y35a_ss) : 0;
++					y35a_e->lr = y35a_ss_ok ? (uint64_t)get_saved_state_lr(y35a_ss) : 0;
++					y35a_sb_n++;
++				}
++			}
++#endif /* __arm64__ */
++
+ 			boolean_t thread_on_core;
+ 			enum thread_classification thread_classification = classify_thread(thread, &thread_on_core, ctx->trace_flags);
+ 

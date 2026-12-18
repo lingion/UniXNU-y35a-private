@@ -14,7 +14,7 @@ RAM_RANGES=((0x80000000,0x83000000),(0x84400000,0x86000000),(0x8c300000,0x9ff000
 # XNU treats a zero SoC base as a missing bus and skips clock discovery.
 # Describe the real UART/GIC window with relative child addresses instead.
 SOC_BASE=0x07800000
-def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,memory_map=None,display=None,debug_enabled=False):
+def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,memory_map=None,display=None,debug_enabled=False,chip_id=None):
     if len(random_seed)!=64:raise ValueError('XNU random-seed must contain 64 supplied entropy bytes')
     if (physical_base%4096 or memory_size<0x10000000 or memory_size%0x200000 or
         not any(start<=physical_base and physical_base+memory_size<=end for start,end in RAM_RANGES)):
@@ -38,6 +38,8 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
             ('osenvironment',b'ramdisk\0'),*empty_nvram_proxy(),
             # Opt-in only: PE_i_can_has_debugger() reads /chosen/debug-enabled.
             *((('debug-enabled',struct.pack('<I',1)),) if debug_enabled else ()),
+            # Opt-in only: /chosen/chip-id (4-byte LE uint32). Omitted when chip_id is None.
+            *((('chip-id',struct.pack('<I',int(chip_id))),) if chip_id is not None else ()),
             # MobileGestalt MGIOMFBSupport.c reads /chosen/display-scale (4-byte LE,
             # default 0 -> BKDisplay.m:95 crash) and /chosen/display-rotation (default -1).
             *((('display-scale',struct.pack('<I',int(display.get('scale',2)))),
@@ -142,7 +144,8 @@ def main():
     p.add_argument('--output',required=True,type=Path)
     p.add_argument('--physical-base',type=lambda x:int(x,0),default=0xa0000000)
     p.add_argument('--memory-size',type=lambda x:int(x,0),default=0x10000000)
-    a=p.parse_args();blob=make_tree(random_seed=os.urandom(64),physical_base=a.physical_base,memory_size=a.memory_size)
+    p.add_argument('--chip-id',type=lambda x:int(x,0),default=None,help='Opt-in: publish /chosen/chip-id as a 4-byte LE uint32 (omitted by default)')
+    a=p.parse_args();blob=make_tree(random_seed=os.urandom(64),physical_base=a.physical_base,memory_size=a.memory_size,chip_id=a.chip_id)
     a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_bytes(blob)
     print('Experimental Y35A ADT:',len(blob),'bytes; one CPU, GICv2, initialized UARTDM; not hardware-boot validated')
 if __name__=='__main__':main()
