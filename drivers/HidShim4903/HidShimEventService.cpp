@@ -7,6 +7,7 @@
 #include <libkern/c++/OSArray.h>
 #include <libkern/c++/OSDictionary.h>
 #include <libkern/c++/OSNumber.h>
+#include <libkern/c++/OSString.h>
 #include <kern/clock.h>
 #include <mach/message.h>
 
@@ -17,6 +18,7 @@ mach_msg_return_t mach_msg_send_from_kernel_with_options(mach_msg_header_t *msg,
                                                          mach_msg_size_t send_size,
                                                          mach_msg_option_t option,
                                                          mach_msg_timeout_t timeout_val);
+int proc_selfpid(void);
 volatile uint32_t native_hid_event_service_started = 0;  // ring mapped + registered
 volatile uint32_t native_hid_event_frames = 0;           // frames queued
 volatile uint32_t native_hid_event_notifies = 0;         // Mach wake-ups sent
@@ -51,6 +53,21 @@ bool HidShimEventService::init(OSDictionary *dictionary) {
   return true;
 }
 
+#if HIDSHIM_PHASEC_WIRE12
+// _IOHIDServiceCreate -> IOCreatePlugInInterfaceForService looks up
+// IOCFPlugInTypes[<service plugin type>] and loads that kext-relative bundle;
+// without it IOServiceOpen('HIDD') is never issued (W42A root cause).
+void HidShimEventService::publishPlugInTypes() {
+  OSDictionary *types = OSDictionary::withCapacity(1);
+  OSString *path = OSString::withCString(hidwire12::kIOHIDLibPluginPath);
+  if (types && path && types->setObject(hidwire12::kServicePlugInTypeUUID, path))
+    setProperty(hidwire12::kCFPlugInTypesKey, types);
+  if (path) path->release();
+  if (types) types->release();
+  setProperty(hidwire12::kHIDServiceSupportKey, true);
+}
+#endif
+
 bool HidShimEventService::start(IOService *provider) {
   if (!super::start(provider)) return false;
   const uint32_t bytes = hidphaseb::HidEventRing::bytesFor(kRingCapacity);
@@ -78,6 +95,7 @@ bool HidShimEventService::start(IOService *provider) {
     setProperty("ReportInterval", 8000ull, 32);  // us, 125 Hz RMI F11
     setProperty("DeviceUsagePage", 0x0Dull, 32);
     setProperty("DeviceUsage", 0x04ull, 32);
+    publishPlugInTypes();
     native_hid_wire12_tmark = 1;
   }
 #endif
@@ -252,27 +270,51 @@ IOReturn HidShimEventService::newUserClient(task_t owningTask, void *securityID,
 
 IOReturn HidShimEventService::newUserClient(task_t owningTask, void *securityID, UInt32 type,
                                             IOUserClient **handler) {
-  if (!handler) return kIOReturnBadArgument;
+  IOLog("Y35A-HID: newUserClient enter type=0x%x pid=%d\n", unsigned(type), proc_selfpid());
+  IOReturn ret = kIOReturnSuccess;
+  HidShimUserClient *client = nullptr;
+  if (!handler) {
+    ret = kIOReturnBadArgument;
+    goto out;
+  }
   *handler = nullptr;
-  HidShimUserClient *client = new HidShimUserClient;
-  if (!client) return kIOReturnNoMemory;
+  client = new HidShimUserClient;
+  if (!client) {
+    ret = kIOReturnNoMemory;
+    goto out;
+  }
   if (!client->initWithTask(owningTask, securityID, type) || !client->attach(this)) {
     client->release();
-    return kIOReturnError;
+    ret = kIOReturnError;
+    goto out;
   }
   if (!client->start(this)) {
     client->detach(this);
     client->release();
-    return kIOReturnError;
+    ret = kIOReturnError;
+    goto out;
   }
   *handler = client;
-  IOLog("Y35A-HID: user client opened type=0x%08x\n", unsigned(type));
+  IOLog("Y35A-HID: newUserClient ok type=0x%x client=%p\n", unsigned(type), (void *)client);
   return kIOReturnSuccess;
+out:
+  IOLog("Y35A-HID: newUserClient fail type=0x%x ret=0x%x\n", unsigned(type), unsigned(ret));
+  return ret;
 }
 #undef super
 #pragma pop_macro("super")
 
 OSDefineMetaClassAndStructors(HidShimUserClient, IOUserClient)
+
+// First kUserClientLogLimit user-client calls (all clients together) are
+// logged; later calls are silent so serial is not flooded.
+#if HIDSHIM_PHASEC_WIRE12
+static hidwire12::LogBudget g_ucLog = {0};
+#define HIDSHIM_UC_LOG(...) \
+  do { if (g_ucLog.allow(hidwire12::kUserClientLogLimit)) IOLog(__VA_ARGS__); } while (0)
+#else
+#define HIDSHIM_UC_LOG(...) do { } while (0)
+#endif
 
 bool HidShimUserClient::initWithTask(task_t owningTask, void *securityID, UInt32 type) {
   _owner = nullptr;
@@ -307,6 +349,8 @@ IOReturn HidShimUserClient::clientClose() {
 
 IOReturn HidShimUserClient::registerNotificationPort(mach_port_t port, UInt32 type,
                                                      io_user_reference_t refCon) {
+  HIDSHIM_UC_LOG("Y35A-HID: uc notifyPort type=%u wire=%d port=%s\n", unsigned(type), int(_wire),
+                 port == MACH_PORT_NULL ? "null" : "set");
   if (type != kHidShimNotifyFrames || !_owner) return kIOReturnBadArgument;
 #if HIDSHIM_PHASEC_WIRE12
   if (_wire) return _owner->setWirePort(port);
@@ -323,6 +367,7 @@ IOReturn HidShimUserClient::registerNotificationPort(mach_port_t port, UInt32 ty
 
 IOReturn HidShimUserClient::clientMemoryForType(UInt32 type, IOOptionBits *options,
                                                 IOMemoryDescriptor **memory) {
+  HIDSHIM_UC_LOG("Y35A-HID: uc clientMemory type=%u wire=%d\n", unsigned(type), int(_wire));
   if (type != kHidShimMemoryRing || !_owner || !memory) return kIOReturnBadArgument;
   IOMemoryDescriptor *md = nullptr;
 #if HIDSHIM_PHASEC_WIRE12
@@ -342,6 +387,9 @@ IOReturn HidShimUserClient::clientMemoryForType(UInt32 type, IOOptionBits *optio
 IOReturn HidShimUserClient::externalMethod(uint32_t selector, IOExternalMethodArguments *args,
                                            IOExternalMethodDispatch *dispatch,
                                            OSObject *target, void *reference) {
+  HIDSHIM_UC_LOG("Y35A-HID: uc externalMethod sel=%u wire=%d in=%u out=%u\n", unsigned(selector),
+                 int(_wire), args ? unsigned(args->scalarInputCount) : 0u,
+                 args ? unsigned(args->scalarOutputCount) : 0u);
 #if HIDSHIM_PHASEC_WIRE12
   if (_wire && _owner && args) {
     if (selector == hidwire12::kSelectorOpen) {

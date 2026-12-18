@@ -83,6 +83,9 @@ class HidShimEventService : public IOHIDEventService {
 
  private:
   void sendNotificationLocked();
+#if HIDSHIM_PHASEC_WIRE12
+  void publishPlugInTypes();  // IOCFPlugInTypes + HIDServiceSupport for IOHIDLib
+#endif
 
   IOLock *_lock;
   IOBufferMemoryDescriptor *_ringMem;

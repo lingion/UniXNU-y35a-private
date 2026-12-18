@@ -13,6 +13,7 @@
 #include <stdlib.h>
 
 #include <atomic>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -275,12 +276,65 @@ static void testConcurrent() {
   CHECK(consumed == 200000);
 }
 
+// W42B-2: IOCFPlugInTypes contract (values verified against 16G102
+// IOHIDLib.plugin/Info.plist) and the bounded user-client log budget.
+static void testPlugInTypes() {
+  CHECK(strcmp(kCFPlugInTypesKey, "IOCFPlugInTypes") == 0);
+  CHECK(strcmp(kServicePlugInTypeUUID, "0516B563-B15B-11DA-96EB-0014519758EF") == 0);
+  CHECK(strcmp(kIOHIDLibPluginPath, "IOHIDFamily.kext/PlugIns/IOHIDLib.plugin") == 0);
+  CHECK(strcmp(kHIDServiceSupportKey, "HIDServiceSupport") == 0);
+  CHECK(strlen(kServicePlugInTypeUUID) == 36);
+  LogBudget b = {0};
+  unsigned allowed = 0;
+  for (int i = 0; i < 1000; ++i) allowed += b.allow(kUserClientLogLimit) ? 1u : 0u;
+  CHECK(allowed == kUserClientLogLimit && kUserClientLogLimit == 16);
+  CHECK(!b.allow(kUserClientLogLimit));
+}
+
+// Source contract: start() publishes the plug-in types; newUserClient logs
+// on entry before any early return and logs ok/fail; user client calls go
+// through the bounded logger.
+#ifndef HIDSHIM_SRC
+#define HIDSHIM_SRC "drivers/HidShim4903/HidShimEventService.cpp"
+#endif
+static std::string slurp(const char *p) {
+  std::string s;
+  FILE *f = fopen(p, "rb");
+  if (!f) return s;
+  char buf[4096];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof buf, f)) > 0) s.append(buf, n);
+  fclose(f);
+  return s;
+}
+static void testServiceSourceContract() {
+  std::string src = slurp(HIDSHIM_SRC);
+  if (src.empty()) src = slurp("../HidShimEventService.cpp");
+  CHECK(!src.empty());
+  const size_t start = src.find("bool HidShimEventService::start(");
+  const size_t pub = src.find("publishPlugInTypes();", start);
+  const size_t reg = src.find("registerService();", start);
+  CHECK(start != std::string::npos && pub != std::string::npos && pub < reg);
+  CHECK(src.find("types->setObject(hidwire12::kServicePlugInTypeUUID, path)") != std::string::npos);
+  CHECK(src.find("setProperty(hidwire12::kCFPlugInTypesKey, types)") != std::string::npos);
+  const size_t nuc = src.find("IOUserClient **handler) {\n  IOLog(\"Y35A-HID: newUserClient enter type=0x%x pid=%d\\n\"");
+  CHECK(nuc != std::string::npos);
+  const size_t ret = src.find("return", nuc);
+  CHECK(src.find("newUserClient ok type=0x%x client=%p", nuc) < src.find("return kIOReturnSuccess", nuc));
+  CHECK(src.find("newUserClient fail type=0x%x ret=0x%x", nuc) != std::string::npos);
+  CHECK(ret > nuc);
+  for (const char *m : {"uc externalMethod sel=", "uc clientMemory type=", "uc notifyPort type="})
+    CHECK(src.find(std::string("HIDSHIM_UC_LOG(\"Y35A-HID: ") + m) != std::string::npos);
+}
+
 int main() {
   testOffsets();
   testLiftoff();
   testQueueWrap();
   testOverflow();
   testConcurrent();
+  testPlugInTypes();
+  testServiceSourceContract();
   printf("hid_wire12_host: %u checks passed\n", g_checks);
   return 0;
 }

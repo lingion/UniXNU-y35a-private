@@ -32,6 +32,29 @@ static constexpr uint32_t kMemoryType = 0;                // IOConnectMapMemory 
 static constexpr uint32_t kNotifyType = 0;                // IOConnectSetNotificationPort type
 static constexpr uint32_t kTmarkSlot = 0xEA;              // Phase-C TMARK slot (0xEA..0xEF free)
 
+// ---- IOCFPlugInTypes (16G102 IOHIDLib.plugin/Info.plist, verified W42B-2) ----
+// CFPlugInTypes lists 0B842ADD/0516B563/FA12FA38/40A57A4E/7DDEECA8 -> factory
+// 13AA9C44 (IOHIDLibFactory). 0516B563 is the HID *service* plugin type that
+// 16G102 service kexts (MultitouchHID, AppleHDQGasGaugeHID) publish next to
+// HIDServiceSupport; 7DDEECA8 is the IOHIDDevice type. Value is kext-relative,
+// resolved by IOKit against /System/Library/Extensions.
+static constexpr const char *kCFPlugInTypesKey = "IOCFPlugInTypes";
+static constexpr const char *kServicePlugInTypeUUID = "0516B563-B15B-11DA-96EB-0014519758EF";
+static constexpr const char *kIOHIDLibPluginPath = "IOHIDFamily.kext/PlugIns/IOHIDLib.plugin";
+static constexpr const char *kHIDServiceSupportKey = "HIDServiceSupport";
+
+// Bounded diagnostic budget: allow() is true for the first `limit` calls only,
+// so silicon serial shows the userland handshake without flooding.
+struct LogBudget {
+  uint32_t used;
+  bool allow(uint32_t limit) {
+    if (used >= limit) return false;
+    ++used;
+    return true;
+  }
+};
+static constexpr uint32_t kUserClientLogLimit = 16;
+
 // ---- IODataQueueMemory ----
 static constexpr uint32_t kQueueHeaderBytes = 12;  // u32 queueSize, u32 head, u32 tail
 static constexpr uint32_t kEntryHeaderBytes = 4;   // u32 size, then payload
