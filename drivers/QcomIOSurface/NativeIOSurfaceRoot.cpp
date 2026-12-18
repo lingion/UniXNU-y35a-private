@@ -54,7 +54,7 @@ bool gResolveSeedKnown[kResolveIdSlots] = {};
 // is held; the caller drains it with takeCreateSnap() after IOLockUnlock.
 struct CreateSnap {
   bool valid;
-  uint32_t id, w, h, bpr, bytes, fourcc;
+  uint32_t id, w, h, bpr, bytes, fourcc, planes;
   uint64_t phys;
 };
 CreateSnap gCreateSnap = {};
@@ -72,8 +72,9 @@ bool takeCreateSnap(CreateSnap *out) {
 }
 
 void logCreateSnap(const CreateSnap &c, int pid) {
-  IOLog("Y35A-IOSURF: create id=%u w=%u h=%u bpr=%u bytes=%u fourcc=0x%x phys=0x%llx pid=%d\n",
-        c.id, c.w, c.h, c.bpr, c.bytes, c.fourcc, static_cast<unsigned long long>(c.phys), pid);
+  IOLog("Y35A-IOSURF: create id=%u w=%u h=%u bpr=%u bytes=%u fourcc=0x%x planes=%u phys=0x%llx pid=%d\n",
+        c.id, c.w, c.h, c.bpr, c.bytes, c.fourcc, c.planes,
+        static_cast<unsigned long long>(c.phys), pid);
 }
 
 // Lock/Unlock snapshot: filled inside dispatchLocked (gate held), drained and
@@ -126,6 +127,21 @@ uint32_t numberProp(OSDictionary *d, const char *k) {
   return n ? n->unsigned32BitValue() : 0;
 }
 
+// One IOSurfacePlaneInfo entry. Missing keys read as 0 ("derive" in layout()).
+Err parsePlane(OSDictionary *pd, PlaneParams *out) {
+  if (!pd) return ErrArg;
+  clearPlaneParams(*out);
+  out->width = numberProp(pd, "IOSurfacePlaneWidth");
+  out->height = numberProp(pd, "IOSurfacePlaneHeight");
+  out->bytesPerRow = numberProp(pd, "IOSurfacePlaneBytesPerRow");
+  out->bytesPerElement = numberProp(pd, "IOSurfacePlaneBytesPerElement");
+  out->elementWidth = uint8_t(numberProp(pd, "IOSurfacePlaneElementWidth"));
+  out->elementHeight = uint8_t(numberProp(pd, "IOSurfacePlaneElementHeight"));
+  out->offset = numberProp(pd, "IOSurfacePlaneOffset");
+  out->size = numberProp(pd, "IOSurfacePlaneSize");
+  return Ok;
+}
+
 // Create properties arrive as OSSerializeBinary. Unknown keys are ignored.
 Err parseCreate(const uint8_t *buf, uint32_t len, CreateParams *p) {
   OSObject *o = OSUnserializeBinary(reinterpret_cast<const char *>(buf), len, nullptr);
@@ -141,6 +157,29 @@ Err parseCreate(const uint8_t *buf, uint32_t len, CreateParams *p) {
   p->pixelFormat = numberProp(d, "IOSurfacePixelFormat");
   p->allocSize = numberProp(d, "IOSurfaceAllocSize");
   p->cacheMode = numberProp(d, "IOSurfaceCacheMode");
+  p->planeCount = 0;
+  OSObject *planeObj = d->getObject("IOSurfacePlaneInfo");
+  if (planeObj) {
+    // Present-but-wrong-type is a malformed request, not "no planes".
+    OSArray *pi = OSDynamicCast(OSArray, planeObj);
+    if (!pi) {
+      d->release();
+      return ErrArg;
+    }
+    const unsigned count = pi->getCount();
+    if (count > kMaxStoredPlanes) {
+      d->release();
+      return ErrBounds;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+      OSDictionary *pd = OSDynamicCast(OSDictionary, pi->getObject(i));
+      if (parsePlane(pd, &p->planes[i]) != Ok) {
+        d->release();
+        return ErrArg;
+      }
+    }
+    p->planeCount = count;
+  }
   d->release();
   return Ok;
 }
@@ -318,6 +357,7 @@ IOReturn QcomIOSurfaceRoot::createLocked(const CreateParams &p, uint32_t *id) {
     gCreateSnap.bpr = s->bytesPerRow;
     gCreateSnap.bytes = s->allocSize;
     gCreateSnap.fourcc = s->pixelFormat;
+    gCreateSnap.planes = s->planeCount;
     gCreateSnap.phys = backingPhys(bmd);
   }
   return kIOReturnSuccess;
@@ -449,7 +489,11 @@ extern "C" uint32_t qcom_iosurface_create_kernel(uint32_t w, uint32_t h, uint32_
   if (!outId) return ErrArg;
   *outId = 0;
   if (!r || !r->gate()) return ErrState;
-  CreateParams p = {w, h, 4, 0, fourcc, 0, 0};
+  CreateParams p = {};
+  p.width = w;
+  p.height = h;
+  p.bytesPerElement = 4;
+  p.pixelFormat = fourcc;
   uint32_t id = 0, e = Ok;
   CreateSnap snap = {};
   IOLockLock(r->gate());

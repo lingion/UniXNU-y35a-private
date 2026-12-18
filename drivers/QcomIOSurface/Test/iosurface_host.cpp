@@ -17,7 +17,11 @@ static int gFail = 0, gPass = 0;
   } while (0)
 
 static CreateParams P(uint32_t w, uint32_t h, uint32_t bpe = 4) {
-  CreateParams p = {w, h, bpe, 0, 0x42475241u /*BGRA*/, 0, 0};
+  CreateParams p = {};
+  p.width = w;
+  p.height = h;
+  p.bytesPerElement = bpe;
+  p.pixelFormat = 0x42475241u;  // 'BGRA'
   return p;
 }
 
@@ -384,8 +388,340 @@ static void test_resolve_rejects_non_bgra() {
   delete b;
 }
 
+// --- W54 multi-plane ------------------------------------------------------
+// Plane record fields are read back at their 16G102 offsets, not just via the
+// struct: the framework consumes the marshalled bytes.
+static void checkPlaneBytes(const uint8_t *out, uint32_t i, uint32_t w, uint32_t h,
+                            uint32_t offset, uint32_t bpr, uint32_t bpe, uint8_t ew, uint8_t eh) {
+  const uint8_t *p = out + off::plane0 + i * kPlaneBytes;
+  CHECK(get32(p + off::plane::width) == w);
+  CHECK(get32(p + off::plane::height) == h);
+  CHECK(get32(p + off::plane::offset) == offset);
+  CHECK(get32(p + off::plane::bytesPerRow) == bpr);
+  CHECK(get16(p + off::plane::bytesPerElement) == bpe);
+  CHECK(p[off::plane::elementWidth] == ew);
+  CHECK(p[off::plane::elementHeight] == eh);
+  CHECK(get32(p + off::plane::componentCount) == 1);
+  CHECK(p[off::plane::compressed] == 0);
+}
+
+static void testPlaneOffsets() {
+  // Locked against 16G102 IOSurface.framework.
+  CHECK(off::plane::width == 0x00 && off::plane::height == 0x04);
+  CHECK(off::plane::offset == 0x0c && off::plane::bytesPerRow == 0x10);
+  CHECK(off::plane::bytesPerElement == 0x18 && off::plane::elementWidth == 0x1a);
+  CHECK(off::plane::elementHeight == 0x1b && off::plane::componentCount == 0x1c);
+  CHECK(off::plane::compressed == 0x54);
+  CHECK(kMaxStoredPlanes == 4);
+  CHECK(kFourcc420f == 0x34323066u && kFourcc420v == 0x34323076u);
+}
+
+// Explicit two-plane '420f': top-level bytesPerElement 0 (taken from plane 0),
+// derived strides/sizes and plane 1 stacked 16-byte aligned after plane 0.
+static void test_explicit_two_plane_420f() {
+  Backed *b = new Backed;
+  CreateParams p = {};
+  p.width = 128;
+  p.height = 128;
+  p.bytesPerElement = 0;  // must come from plane 0
+  p.pixelFormat = kFourcc420f;
+  p.planeCount = 2;
+  p.planes[0].width = 128;
+  p.planes[0].height = 128;  // bpe/bpr/offset/size all 0 = derive
+  p.planes[1].width = 64;
+  p.planes[1].height = 64;
+  p.planes[1].bytesPerElement = 2;
+  Err e = Ok;
+  const uint32_t id = b->make(p, &e);
+  CHECK(e == Ok && id != 0);
+  const Surface *s = b->t.find(id);
+  CHECK(s && s->planeCount == 2);
+  CHECK(s && s->bytesPerElement == 1);           // inherited from plane 0
+  CHECK(s && s->bytesPerRow == 128);             // inherited from plane 0
+  CHECK(s && s->width == 128 && s->height == 128);
+  CHECK(s && s->planes[0].offset == 0 && s->planes[0].size == 128u * 128u);
+  CHECK(s && s->planes[0].bytesPerRow == 128 && s->planes[0].bytesPerElement == 1);
+  CHECK(s && s->planes[1].offset == 16384 && s->planes[1].size == 128u * 64u);
+  CHECK(s && s->planes[1].bytesPerRow == 128 && s->planes[1].bytesPerElement == 2);
+  CHECK(s && s->planes[1].elementWidth == 1 && s->planes[1].elementHeight == 1);
+  CHECK(s && s->allocSize >= 16384u + 128u * 64u);
+
+  std::vector<uint8_t> out(kLockResultBytes, 0);
+  CHECK(b->t.marshal(id, 0x100000000ull, out.data(), out.size()) == Ok);
+  CHECK(get32(out.data() + off::planeCount) == 2);
+  checkPlaneBytes(out.data(), 0, 128, 128, 0, 128, 1, 1, 1);
+  checkPlaneBytes(out.data(), 1, 64, 64, 16384, 128, 2, 1, 1);
+  // plane[2..] stay zeroed: the framework trims by planeCount but the buffer
+  // is fully written.
+  bool zeroTail = true;
+  for (uint32_t i = off::plane0 + 2 * kPlaneBytes; i < kLockResultBytes; ++i)
+    zeroTail = zeroTail && out[i] == 0;
+  CHECK(zeroTail);
+  delete b;
+}
+
+// Explicit planes with caller-supplied offsets/sizes are preserved verbatim,
+// including a top-level stride wider than any plane.
+static void test_explicit_plane_offsets_preserved() {
+  Backed *b = new Backed;
+  CreateParams p = {};
+  p.width = 64;
+  p.height = 64;
+  p.bytesPerElement = 4;
+  p.bytesPerRow = 256;  // wider than 64 * 4
+  p.pixelFormat = 0x42475241u;
+  p.planeCount = 3;
+  for (uint32_t i = 0; i < 3; ++i) {
+    p.planes[i].width = 64;
+    p.planes[i].height = 64;
+    p.planes[i].bytesPerElement = 4;
+    p.planes[i].bytesPerRow = 256;
+    p.planes[i].offset = 0x1000u * (i + 1);
+    p.planes[i].size = 256u * 64u;
+    p.planes[i].elementWidth = 2;
+    p.planes[i].elementHeight = 1;
+  }
+  Err e = Ok;
+  const uint32_t id = b->make(p, &e);
+  CHECK(e == Ok && id != 0);
+  const Surface *s = b->t.find(id);
+  CHECK(s && s->planeCount == 3);
+  CHECK(s && s->bytesPerRow == 256 && s->bytesPerElement == 4);
+  // max plane end = 0x3000 + 16384 = 28672; alloc is page-rounded from there.
+  CHECK(s && s->allocSize >= 28672u);
+  for (uint32_t i = 0; i < 3; ++i) {
+    CHECK(s && s->planes[i].offset == 0x1000u * (i + 1));
+    CHECK(s && s->planes[i].size == 256u * 64u);
+  }
+  std::vector<uint8_t> out(kLockResultBytes, 0);
+  CHECK(b->t.marshal(id, 0x200000000ull, out.data(), out.size()) == Ok);
+  CHECK(get32(out.data() + off::planeCount) == 3);
+  for (uint32_t i = 0; i < 3; ++i)
+    checkPlaneBytes(out.data(), i, 64, 64, 0x1000u * (i + 1), 256, 4, 2, 1);
+  delete b;
+}
+
+// Fallback bi-planar: a single-plane '420f' whose allocation already covers
+// Y + interleaved UV is promoted to two planes by layout().
+static void test_fallback_two_plane_420f() {
+  Backed *b = new Backed;
+  CreateParams p = {};
+  p.width = 128;
+  p.height = 128;
+  p.bytesPerElement = 1;
+  p.bytesPerRow = 196;
+  p.pixelFormat = kFourcc420f;
+  p.allocSize = 25096;
+  p.planeCount = 0;
+  Err e = Ok;
+  const uint32_t id = b->make(p, &e);
+  CHECK(e == Ok && id != 0);
+  const Surface *s = b->t.find(id);
+  CHECK(s && s->planeCount == 2);
+  // Top-level geometry is untouched by the fallback.
+  CHECK(s && s->width == 128 && s->height == 128);
+  CHECK(s && s->bytesPerRow == 196 && s->allocSize == 25096);
+  // Y: 128 x 128, bpe 1, stride 128 -> 16384 bytes at 0.
+  CHECK(s && s->planes[0].width == 128 && s->planes[0].height == 128);
+  CHECK(s && s->planes[0].bytesPerElement == 1 && s->planes[0].bytesPerRow == 128);
+  CHECK(s && s->planes[0].offset == 0 && s->planes[0].size == 16384);
+  // UV: 64 x 64, bpe 2, stride 128 -> 8192 bytes at 16384.
+  CHECK(s && s->planes[1].width == 64 && s->planes[1].height == 64);
+  CHECK(s && s->planes[1].bytesPerElement == 2 && s->planes[1].bytesPerRow == 128);
+  CHECK(s && s->planes[1].offset == 16384 && s->planes[1].size == 8192);
+  // Non-overlapping and inside the caller's allocation.
+  CHECK(s && s->planes[0].offset + s->planes[0].size <= s->planes[1].offset);
+  CHECK(s && uint64_t(s->planes[1].offset) + s->planes[1].size <= 25096u);
+
+  std::vector<uint8_t> out(kLockResultBytes, 0);
+  CHECK(b->t.marshal(id, 0x100000000ull, out.data(), out.size()) == Ok);
+  CHECK(get32(out.data() + off::planeCount) == 2);
+  checkPlaneBytes(out.data(), 0, 128, 128, 0, 128, 1, 1, 1);
+  checkPlaneBytes(out.data(), 1, 64, 64, 16384, 128, 2, 1, 1);
+  delete b;
+}
+
+// The fallback only fires when the allocation covers both planes; a '420v'
+// surface too small for UV stays single-plane, and non-420 formats never fire.
+static void test_fallback_guards() {
+  Backed *b = new Backed;
+  Err e = Ok;
+  CreateParams p = {};
+  p.width = 128;
+  p.height = 128;
+  p.bytesPerElement = 1;
+  p.bytesPerRow = 196;
+  p.pixelFormat = kFourcc420f;
+  // Y + UV = 16384 + 8192 = 24576, but the top-level row alone needs
+  // 196 * 128 = 25088, so the boundary is allocSize >= 24576 AND >= 25088.
+  p.allocSize = 24576;  // short of the top-level need: rejected outright
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  p.allocSize = 25088;  // smallest allocation that still fits both planes
+  uint32_t id = b->make(p, &e);
+  CHECK(e == Ok && b->t.find(id)->planeCount == 2);
+  // With a 128-byte row the top-level need equals the Y plane, so the UV
+  // boundary is reachable: 24576 promotes, 24575 does not.
+  p.bytesPerRow = 128;
+  p.allocSize = 24576;
+  id = b->make(p, &e);
+  CHECK(e == Ok && b->t.find(id)->planeCount == 2);
+  p.allocSize = 24575;  // one byte short: no promotion, still a valid surface
+  id = b->make(p, &e);
+  CHECK(e == Ok && b->t.find(id)->planeCount == 0);
+  // '420v' with allocSize 0 derives only roundPage(128 * 128) = 16384, which
+  // does not cover UV, so it stays single-plane; giving it room promotes it.
+  p.allocSize = 0;
+  p.pixelFormat = kFourcc420v;
+  p.bytesPerRow = 0;  // 128 -> 128
+  id = b->make(p, &e);
+  CHECK(e == Ok && b->t.find(id)->planeCount == 0);
+  CHECK(b->t.find(id)->allocSize == 16384);
+  p.allocSize = 24576;
+  id = b->make(p, &e);
+  CHECK(e == Ok && b->t.find(id)->planeCount == 2);
+  // 'BGRA' keeps the plain single-plane path.
+  id = b->make(P(128, 128), &e);
+  CHECK(e == Ok && b->t.find(id)->planeCount == 0);
+  // A top-level row too narrow for the derived Y plane is still rejected.
+  p = P(128, 128, 1);
+  p.bytesPerRow = 64;  // < 128
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  delete b;
+}
+
+// Every rejection the planar path must fail closed on.
+static void test_plane_bounds() {
+  Backed *b = new Backed;
+  Err e = Ok;
+  CreateParams p = {};
+  p.width = 128;
+  p.height = 128;
+  p.bytesPerElement = 1;
+  p.pixelFormat = kFourcc420f;
+  p.planeCount = kMaxStoredPlanes + 1;  // 5 > 4
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  CHECK(kMaxStoredPlanes + 1 == 5);
+
+  // Zero plane geometry is an argument error, not a bounds error.
+  p.planeCount = 1;
+  p.planes[0].width = 0;
+  p.planes[0].height = 16;
+  CHECK(b->make(p, &e) == 0 && e == ErrArg);
+  p.planes[0].width = 16;
+  p.planes[0].height = 0;
+  CHECK(b->make(p, &e) == 0 && e == ErrArg);
+
+  // Plane dimensions beyond kMaxDim.
+  p.planes[0].height = 16;
+  p.planes[0].width = kMaxDim + 1;
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  p.planes[0].width = 16;
+  p.planes[0].height = kMaxDim + 1;
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+
+  // bytesPerElement over the cap (0 derives to 1, so the cap is only hit by
+  // an explicit value).
+  p.planes[0].width = 16;
+  p.planes[0].height = 16;
+  p.planes[0].bytesPerElement = kMaxBytesPerElement + 1;
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  p.planes[0].bytesPerElement = 0;
+
+  // Explicit stride narrower than width * bpe.
+  p.planes[0].bytesPerRow = 15;  // < 16 * 1
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  // Explicit stride beyond kMaxBytesPerRow.
+  p.planes[0].bytesPerRow = kMaxBytesPerRow + 1;
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  p.planes[0].bytesPerRow = 0;
+
+  // Explicit size smaller than bpr * height.
+  p.planes[0].size = 16u * 16u - 1;
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  p.planes[0].size = 0;
+
+  // Integer overflow: the product is formed in 64 bits, so a value that
+  // wraps in 32 bits is caught as "over the allocation cap".
+  p.planes[0].width = kMaxDim;        // 8192
+  p.planes[0].height = kMaxDim;       // 8192
+  p.planes[0].bytesPerElement = 16;   // 8192*16 = 131072 <= kMaxBytesPerRow
+  p.planes[0].bytesPerRow = 0;        // derived 131072
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);  // 131072*8192 = 1 GiB > 64 MiB
+  p.planes[0].bytesPerElement = 1;
+  p.planes[0].bytesPerRow = kMaxBytesPerRow;
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);  // 262144*8192 = 2 GiB > cap
+
+  // offset + size beyond the allocation cap.
+  p = {};
+  p.width = 16;
+  p.height = 16;
+  p.bytesPerElement = 1;
+  p.pixelFormat = kFourcc420f;
+  p.planeCount = 1;
+  p.planes[0].width = 16;
+  p.planes[0].height = 16;
+  p.planes[0].offset = uint32_t(kMaxAllocBytes);  // exactly at the cap
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  // end == kMaxAllocBytes: the cap itself is allowed (the size must still
+  // cover bpr * height, so the offset does the work).
+  p.planes[0].offset = uint32_t(kMaxAllocBytes) - 256u;
+  p.planes[0].size = 256;
+  const uint32_t atCap = b->make(p, &e);
+  CHECK(e == Ok && atCap != 0);
+  CHECK(b->t.find(atCap)->planes[0].offset == uint32_t(kMaxAllocBytes) - 256u);
+  bool freed = false;
+  CHECK(b->t.release(atCap, &freed) == Ok && freed);
+
+  // allocSize smaller than the highest plane end.
+  p = {};
+  p.width = 16;
+  p.height = 16;
+  p.bytesPerElement = 1;
+  p.pixelFormat = kFourcc420f;
+  p.planeCount = 2;
+  p.planes[0].width = 16;
+  p.planes[0].height = 16;   // 256 bytes at 0
+  p.planes[1].width = 8;
+  p.planes[1].height = 8;
+  p.planes[1].bytesPerElement = 2;
+  p.planes[1].offset = 0x1000;  // explicit
+  p.planes[1].size = 128;
+  p.allocSize = 0x1000 + 127;  // < max_plane_end
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  p.allocSize = 0x1000 + 128;  // exactly max_plane_end
+  const uint32_t okId = b->make(p, &e);
+  CHECK(e == Ok && okId != 0 && b->t.find(okId)->planeCount == 2);
+
+  // allocSize above the cap.
+  p.allocSize = uint32_t(kMaxAllocBytes + 1);
+  CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  delete b;
+}
+
+// Non-planar surfaces keep the exact Phase-1 shape (plane[0] mirror, count 0).
+static void test_non_planar_unchanged() {
+  Backed *b = new Backed;
+  Err e = Ok;
+  const uint32_t id = b->make(P(100, 50, 2), &e);
+  CHECK(e == Ok && b->t.find(id)->planeCount == 0);
+  std::vector<uint8_t> out(kLockResultBytes, 0);
+  CHECK(b->t.marshal(id, 0x100000000ull, out.data(), out.size()) == Ok);
+  CHECK(get32(out.data() + off::planeCount) == 0);
+  CHECK(get32(out.data() + off::plane0 + off::plane::width) == 100);
+  CHECK(get32(out.data() + off::plane0 + off::plane::bytesPerRow) == 208);
+  CHECK(get32(out.data() + off::plane0 + off::plane::componentCount) == 1);
+  delete b;
+}
+
 int main() {
   testOffsets();
+  testPlaneOffsets();
+  test_explicit_two_plane_420f();
+  test_explicit_plane_offsets_preserved();
+  test_fallback_two_plane_420f();
+  test_fallback_guards();
+  test_plane_bounds();
+  test_non_planar_unchanged();
   testKernelOwned();
   testLookupFromMachPortResolution();
   testHandshake();

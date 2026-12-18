@@ -95,8 +95,11 @@ constexpr uint32_t cacheMode = 0x44;        // u32
 constexpr uint32_t plane0 = kHdrBytes;      // plane[i] = 0x50 + 0x6c*i
 namespace plane {
 constexpr uint32_t width = 0x00, height = 0x04, offset = 0x0c, bytesPerRow = 0x10,
-                   bytesPerElement = 0x18, componentCount = 0x1c, compressed = 0x54;
-}
+                   bytesPerElement = 0x18,   // u16
+                   elementWidth = 0x1a,      // u8
+                   elementHeight = 0x1b,     // u8
+                   componentCount = 0x1c, compressed = 0x54;
+}  // namespace plane
 }  // namespace off
 
 // Shared info block (pointed to by lock-result +0x08).
@@ -120,6 +123,9 @@ constexpr uint32_t kMaxBytesPerElement = 16;
 constexpr uint32_t kMaxBytesPerRow = 1u << 18;
 constexpr uint64_t kMaxAllocBytes = 64ull << 20;
 constexpr uint64_t kMaxTotalBytes = 160ull << 20;
+// Planes the stand-in records per surface (the ABI carries up to kMaxPlanes;
+// the create dictionary is only parsed for the first kMaxStoredPlanes).
+constexpr uint32_t kMaxStoredPlanes = 4;
 constexpr uint32_t kMaxCreatePropsBytes = 64u << 10;
 constexpr uint32_t kMaxValuePayloadBytes = 16u << 10;
 constexpr uint32_t kMachPortSalt = 0x49530000u;  // token = id ^ salt
@@ -141,6 +147,13 @@ inline uint64_t get64(const uint8_t *p) { return uint64_t(get32(p)) | (uint64_t(
 inline void zeroBytes(uint8_t *p, size_t n) { for (size_t i = 0; i < n; ++i) p[i] = 0; }
 inline void copyBytes(uint8_t *d, const uint8_t *s, size_t n) { for (size_t i = 0; i < n; ++i) d[i] = s[i]; }
 inline uint64_t roundPage(uint64_t v) { return (v + kPage - 1) & ~uint64_t(kPage - 1); }
+inline uint64_t align16(uint64_t v) { return (v + 15) & ~uint64_t(15); }
+
+// Bi-planar full-range / video-range 4:2:0 fourccs. The create dictionary of
+// these surfaces carries a single plane, so the stand-in derives the Y and
+// interleaved-UV planes itself.
+constexpr uint32_t kFourcc420f = 0x34323066u;  // '420f'
+constexpr uint32_t kFourcc420v = 0x34323076u;  // '420v'
 
 // --- selector shapes ---------------------------------------------------------
 struct Shape {
@@ -208,6 +221,20 @@ inline Err handshake(uint8_t *out, uint64_t cap) {
 }
 
 // --- surfaces ----------------------------------------------------------------
+// One entry of the 0x6c-byte lock-result plane record. 0 on an input plane
+// field means "derive"; 0 on the derived output field means "stack after the
+// previous plane" (see layout()).
+struct PlaneParams {
+  uint32_t width, height, bytesPerElement, bytesPerRow, offset, size;
+  uint8_t elementWidth, elementHeight;
+};
+
+inline void clearPlaneParams(PlaneParams &p) {
+  p.width = p.height = p.bytesPerElement = p.bytesPerRow = 0;
+  p.offset = p.size = 0;
+  p.elementWidth = p.elementHeight = 0;
+}
+
 struct CreateParams {
   uint32_t width;
   uint32_t height;
@@ -216,6 +243,8 @@ struct CreateParams {
   uint32_t pixelFormat;
   uint32_t allocSize;    // 0 = derive (page rounded)
   uint32_t cacheMode;
+  uint32_t planeCount;   // 0 = non-planar (or the bi-planar fallback below)
+  PlaneParams planes[kMaxStoredPlanes];
 };
 
 struct Surface {
@@ -226,9 +255,85 @@ struct Surface {
   uint32_t refs, locks, useCount, seed, port;
   uint8_t *kva;         // backing (mapBytes) or null until attached
   bool kernelOwned;     // holds one permanent kernel ref; userspace can never free it
+  uint32_t planeCount;  // 0 = plane[0] mirrors the surface geometry
+  PlaneParams planes[kMaxStoredPlanes];
 };
 
+// Planar path (in.planeCount > 0). Every product is formed in 64 bits, so a
+// hostile width/height/stride/size cannot wrap a 32-bit intermediate.
+inline Err layoutPlanes(const CreateParams &in, Surface &s) {
+  if (in.planeCount == 0 || in.planeCount > kMaxStoredPlanes) return ErrBounds;
+  if (in.width == 0 || in.height == 0) return ErrArg;
+  if (in.width > kMaxDim || in.height > kMaxDim) return ErrBounds;
+  if (in.bytesPerElement > kMaxBytesPerElement) return ErrBounds;
+
+  uint64_t runningEnd = 0;   // end of the highest plane placed so far
+  uint64_t maxPlaneEnd = 0;  // end of the highest plane, explicit or stacked
+  for (uint32_t i = 0; i < in.planeCount; ++i) {
+    const PlaneParams &src = in.planes[i];
+    PlaneParams &dst = s.planes[i];
+    if (src.width == 0 || src.height == 0) return ErrArg;
+    if (src.width > kMaxDim || src.height > kMaxDim) return ErrBounds;
+    const uint64_t bpe = src.bytesPerElement ? src.bytesPerElement : 1;
+    if (bpe > kMaxBytesPerElement) return ErrBounds;
+    const uint8_t ew = src.elementWidth ? src.elementWidth : 1;
+    const uint8_t eh = src.elementHeight ? src.elementHeight : 1;
+    const uint64_t minRow = uint64_t(src.width) * bpe;
+    uint64_t bpr = src.bytesPerRow;
+    if (bpr == 0) bpr = align16(minRow);
+    if (bpr < minRow || bpr > kMaxBytesPerRow) return ErrBounds;
+    const uint64_t minSize = bpr * src.height;
+    const uint64_t size = src.size ? src.size : minSize;
+    if (size < minSize) return ErrBounds;
+    // offset 0 on planes 1..n means "stack after the previous plane"; plane 0
+    // starts at 0 either way.
+    uint64_t offset = src.offset;
+    if (offset == 0 && i > 0) offset = align16(runningEnd);
+    const uint64_t end = offset + size;
+    if (end > kMaxAllocBytes) return ErrBounds;
+    if (end > runningEnd) runningEnd = end;
+    if (end > maxPlaneEnd) maxPlaneEnd = end;
+    dst.width = src.width;
+    dst.height = src.height;
+    dst.bytesPerElement = uint32_t(bpe);
+    dst.bytesPerRow = uint32_t(bpr);
+    dst.offset = uint32_t(offset);
+    dst.size = uint32_t(size);
+    dst.elementWidth = ew;
+    dst.elementHeight = eh;
+  }
+
+  // Top-level geometry: 0 means "take it from plane 0". The surface's own
+  // stride still bounds the allocation, so a top-level row wider than every
+  // plane is honoured (and charged for).
+  const uint32_t topBpe = in.bytesPerElement ? in.bytesPerElement : s.planes[0].bytesPerElement;
+  if (topBpe == 0 || topBpe > kMaxBytesPerElement) return ErrBounds;
+  const uint64_t topMinRow = uint64_t(in.width) * topBpe;
+  const uint64_t topBpr = in.bytesPerRow ? in.bytesPerRow : s.planes[0].bytesPerRow;
+  if (topBpr < topMinRow || topBpr > kMaxBytesPerRow) return ErrBounds;
+  const uint64_t topNeed = topBpr * in.height;
+  const uint64_t need = topNeed > maxPlaneEnd ? topNeed : maxPlaneEnd;
+  uint64_t alloc = in.allocSize;
+  if (alloc == 0) alloc = roundPage(need);
+  if (alloc < need || alloc > kMaxAllocBytes) return ErrBounds;
+
+  s.width = in.width;
+  s.height = in.height;
+  s.bytesPerElement = topBpe;
+  s.bytesPerRow = uint32_t(topBpr);
+  s.pixelFormat = in.pixelFormat;
+  s.allocSize = uint32_t(alloc);
+  s.cacheMode = in.cacheMode;
+  s.infoOffset = uint32_t(roundPage(alloc));
+  s.mapBytes = uint64_t(s.infoOffset) + kPage;
+  s.planeCount = in.planeCount;
+  return Ok;
+}
+
 inline Err layout(const CreateParams &in, Surface &s) {
+  s.planeCount = 0;
+  for (uint32_t i = 0; i < kMaxStoredPlanes; ++i) clearPlaneParams(s.planes[i]);
+  if (in.planeCount > 0) return layoutPlanes(in, s);
   if (in.width == 0 || in.height == 0 || in.bytesPerElement == 0) return ErrArg;
   if (in.width > kMaxDim || in.height > kMaxDim || in.bytesPerElement > kMaxBytesPerElement)
     return ErrBounds;
@@ -249,6 +354,37 @@ inline Err layout(const CreateParams &in, Surface &s) {
   s.cacheMode = in.cacheMode;
   s.infoOffset = uint32_t(roundPage(alloc));
   s.mapBytes = uint64_t(s.infoOffset) + kPage;
+  // Bi-planar fallback: a single-plane '420f'/'420v' still needs a Y plane and
+  // an interleaved UV plane for the framework. Only when the caller's
+  // allocation already covers both; otherwise the surface stays single-plane.
+  if (in.pixelFormat == kFourcc420f || in.pixelFormat == kFourcc420v) {
+    const uint64_t yW = s.width, yH = s.height;
+    const uint64_t yBpr = align16(yW);
+    const uint64_t ySz = yBpr * yH;
+    const uint64_t uvW = (yW + 1) / 2, uvH = (yH + 1) / 2;
+    const uint64_t uvBpr = align16(uvW * 2);
+    const uint64_t uvOff = align16(ySz);
+    const uint64_t uvSz = uvBpr * uvH;
+    if (s.allocSize >= uvOff + uvSz) {
+      s.planes[0].width = uint32_t(yW);
+      s.planes[0].height = uint32_t(yH);
+      s.planes[0].bytesPerElement = 1;
+      s.planes[0].bytesPerRow = uint32_t(yBpr);
+      s.planes[0].offset = 0;
+      s.planes[0].size = uint32_t(ySz);
+      s.planes[0].elementWidth = 1;
+      s.planes[0].elementHeight = 1;
+      s.planes[1].width = uint32_t(uvW);
+      s.planes[1].height = uint32_t(uvH);
+      s.planes[1].bytesPerElement = 2;
+      s.planes[1].bytesPerRow = uint32_t(uvBpr);
+      s.planes[1].offset = uint32_t(uvOff);
+      s.planes[1].size = uint32_t(uvSz);
+      s.planes[1].elementWidth = 1;
+      s.planes[1].elementHeight = 1;
+      s.planeCount = 2;
+    }
+  }
   return Ok;
 }
 
@@ -418,19 +554,36 @@ class Table {
     put32(out + off::bytesPerRow, s->bytesPerRow);
     put32(out + off::offset, 0);
     put32(out + off::pixelFormat, s->pixelFormat);
-    put32(out + off::planeCount, 0);  // non-planar only in Phase 1
+    put32(out + off::planeCount, s->planeCount);
     put16(out + off::bytesPerElement, s->bytesPerElement);
     out[off::elementWidth] = 1;
     out[off::elementHeight] = 1;
     put32(out + off::cacheMode, s->cacheMode);
-    // planeCount 0 still exposes plane[0]; mirror the surface geometry there.
-    uint8_t *p0 = out + off::plane0;
-    put32(p0 + off::plane::width, s->width);
-    put32(p0 + off::plane::height, s->height);
-    put32(p0 + off::plane::offset, 0);
-    put32(p0 + off::plane::bytesPerRow, s->bytesPerRow);
-    put32(p0 + off::plane::bytesPerElement, s->bytesPerElement);
-    put32(p0 + off::plane::componentCount, 1);
+    if (s->planeCount == 0) {
+      // planeCount 0 still exposes plane[0]; mirror the surface geometry there.
+      uint8_t *p0 = out + off::plane0;
+      put32(p0 + off::plane::width, s->width);
+      put32(p0 + off::plane::height, s->height);
+      put32(p0 + off::plane::offset, 0);
+      put32(p0 + off::plane::bytesPerRow, s->bytesPerRow);
+      put32(p0 + off::plane::bytesPerElement, s->bytesPerElement);
+      put32(p0 + off::plane::componentCount, 1);
+      return Ok;
+    }
+    const uint32_t planes = s->planeCount > kMaxPlanes ? kMaxPlanes : s->planeCount;
+    for (uint32_t i = 0; i < planes; ++i) {
+      const PlaneParams &pl = s->planes[i];
+      uint8_t *p = out + off::plane0 + i * kPlaneBytes;
+      put32(p + off::plane::width, pl.width);
+      put32(p + off::plane::height, pl.height);
+      put32(p + off::plane::offset, pl.offset);
+      put32(p + off::plane::bytesPerRow, pl.bytesPerRow);
+      put16(p + off::plane::bytesPerElement, pl.bytesPerElement);
+      p[off::plane::elementWidth] = pl.elementWidth;
+      p[off::plane::elementHeight] = pl.elementHeight;
+      put32(p + off::plane::componentCount, 1);
+      p[off::plane::compressed] = 0;
+    }
     return Ok;
   }
 
@@ -467,6 +620,8 @@ class Table {
     s.refs = s.locks = s.useCount = s.seed = s.port = 0;
     s.kva = nullptr;
     s.kernelOwned = false;
+    s.planeCount = 0;
+    for (uint32_t i = 0; i < kMaxStoredPlanes; ++i) clearPlaneParams(s.planes[i]);
   }
 
   static void writeInfo(Surface &s) {
