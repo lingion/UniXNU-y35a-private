@@ -1,19 +1,18 @@
 diff --git a/osfmk/kern/exception.c b/osfmk/kern/exception.c
 --- a/osfmk/kern/exception.c
 +++ b/osfmk/kern/exception.c
-@@ -92,6 +92,11 @@
+@@ -92,6 +92,10 @@
  
  #include <pexpert/pexpert.h>
  #include <libkern/OSAtomic.h>
 +#if defined(__arm64__)
 +#include <machine/machine_routines.h>
 +#include <vm/vm_shared_region.h>
-+extern int copyin(const user_addr_t user_addr, void *kernel_addr, vm_size_t nbytes);
 +#endif
  
  extern int panic_on_exception_triage;
  
-@@ -105,8 +110,12 @@
+@@ -105,8 +109,12 @@
  extern int y35a_exec_trace_on(void);
  extern char *proc_name_address(void *p);
  extern int proc_pid(void *p);
@@ -27,7 +26,7 @@ diff --git a/osfmk/kern/exception.c b/osfmk/kern/exception.c
  unsigned long c_thr_exc_raise = 0;
  unsigned long c_thr_exc_raise_state = 0;
  unsigned long c_thr_exc_raise_state_id = 0;
-@@ -477,6 +486,72 @@
+@@ -477,6 +485,72 @@
  	/*
  	 * Try to raise the exception at the activation level.
  	 */

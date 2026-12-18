@@ -64,7 +64,7 @@ def test_exc_bt_v1_patch_guards_and_budget():
     assert re.search(r"static volatile SInt32 y35a_exc_bt_budget = 24;", added)
     assert "#include <machine/machine_routines.h>" in added
     assert "#include <vm/vm_shared_region.h>" in added
-    assert "extern int copyin(const user_addr_t user_addr, void *kernel_addr, vm_size_t nbytes);" in added
+    assert "extern int copyin" not in added
     assert "y35a_exec_trace_on()" in added
     assert "thread == current_thread()" in added
     assert "exception != EXC_CORPSE_NOTIFY" in added
