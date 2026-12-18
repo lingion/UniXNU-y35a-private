@@ -1,0 +1,122 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 3f233dc..82afb3c 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -169,6 +169,29 @@ static int y35a_sb_n;
+ static int y35a_sb_sb_n;   /* SpringBoard threads captured (cap 8) */
+ static int y35a_sb_bb_n;   /* backboardd threads captured (cap 4) */
+ static boolean_t y35a_sb_armed;
++/*
++ * y35a_sb_bt: sibling of y35a_sb_th, same arm/flush lifetime (y35a_sb_armed).
++ * Copies up to 8 user LR frames that machine_trace_thread64() has ALREADY
++ * written into the stackshot kcdata buffer, plus x0/x1 and the shared-region
++ * slide. No copyin, no locks, no kalloc; stores only (printed after
++ * interrupts are re-enabled).
++ */
++#define Y35A_SB_BT_MAX 8
++#define Y35A_SB_BT_NF 8
++struct y35a_sb_bt_ent {
++	int         pid;
++	char        name[17];
++	uint64_t    tid;
++	uint64_t    slide;
++	uint64_t    x0;
++	uint64_t    x1;
++	uint32_t    nf;
++	uint64_t    bt[Y35A_SB_BT_NF];
++};
++static struct y35a_sb_bt_ent y35a_sb_bt_ents[Y35A_SB_BT_MAX];
++static int y35a_sb_bt_n;
++static int y35a_sb_bt_sb_n;   /* SpringBoard threads captured (cap 4) */
++static int y35a_sb_bt_bb_n;   /* backboardd threads captured (cap 4) */
+ extern uint64_t         proc_uniqueid(void *p);
+ extern uint64_t         proc_was_throttled(void *p);
+ extern uint64_t         proc_did_throttle(void *p);
+@@ -716,6 +739,9 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+ 		y35a_sb_n = 0;
+ 		y35a_sb_sb_n = 0;
+ 		y35a_sb_bb_n = 0;
++		y35a_sb_bt_n = 0;
++		y35a_sb_bt_sb_n = 0;
++		y35a_sb_bt_bb_n = 0;
+ 		y35a_sb_armed = FALSE;
+ 		if (y35a_exec_trace_on() && OSDecrementAtomic(&y35a_sb_runs) > 0) {
+ 			y35a_sb_armed = TRUE;
+@@ -746,6 +772,24 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+ 				    (unsigned long long)y35a_sb_ents[y35a_i].pc,
+ 				    (unsigned long long)y35a_sb_ents[y35a_i].lr);
+ 			}
++			for (y35a_i = 0; y35a_i < y35a_sb_bt_n && y35a_i < Y35A_SB_BT_MAX; y35a_i++) {
++				struct y35a_sb_bt_ent *y35a_b = &y35a_sb_bt_ents[y35a_i];
++
++				if (y35a_b->nf == 0) {
++					continue;
++				}
++				printf("y35a_sb_bt: pid=%d %s tid=0x%llx slide=0x%llx x0=0x%llx x1=0x%llx nf=%u bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx\n",
++				    y35a_b->pid, y35a_b->name,
++				    (unsigned long long)y35a_b->tid,
++				    (unsigned long long)y35a_b->slide,
++				    (unsigned long long)y35a_b->x0,
++				    (unsigned long long)y35a_b->x1,
++				    (unsigned int)y35a_b->nf,
++				    (unsigned long long)y35a_b->bt[0], (unsigned long long)y35a_b->bt[1],
++				    (unsigned long long)y35a_b->bt[2], (unsigned long long)y35a_b->bt[3],
++				    (unsigned long long)y35a_b->bt[4], (unsigned long long)y35a_b->bt[5],
++				    (unsigned long long)y35a_b->bt[6], (unsigned long long)y35a_b->bt[7]);
++			}
+ 		}
+ 
+ 		/* record the duration that interupts were disabled */
+@@ -1563,6 +1607,52 @@ kcdata_record_thread_snapshot(
+ 				    : STACKSHOT_KCTYPE_USER_STACKLR64,
+ 				    frame_size, saved_count / frame_size, &out_addr));
+ 				cur_thread_snap->ths_ss_flags |= kUser64_p;
++#if defined(__arm64__)
++				/* out_addr now points at the saved_count bytes of LRs just unwound */
++				if (y35a_sb_armed && !trace_fp_p && y35a_sb_bt_n < Y35A_SB_BT_MAX &&
++				    task->bsd_info != NULL && ml_validate_nofault((vm_offset_t)task->bsd_info, 64)) {
++					const char *y35a_bn = proc_name_address(task->bsd_info);
++					boolean_t y35a_bn_ok = (y35a_bn != NULL) &&
++					    ml_validate_nofault((vm_offset_t)y35a_bn, 16);
++					boolean_t y35a_bsb = y35a_bn_ok && (strncmp(y35a_bn, "SpringBoard", 11) == 0);
++					boolean_t y35a_bbb = y35a_bn_ok && (strncmp(y35a_bn, "backboardd", 10) == 0);
++
++					if ((y35a_bsb && y35a_sb_bt_sb_n < 4) || (y35a_bbb && y35a_sb_bt_bb_n < 4)) {
++						struct y35a_sb_bt_ent *y35a_b = &y35a_sb_bt_ents[y35a_sb_bt_n];
++						const uint64_t *y35a_fr = (const uint64_t *)out_addr;
++						uint32_t y35a_nf = (uint32_t)saved_count / (uint32_t)sizeof(uint64_t);
++						arm_saved_state_t *y35a_us = thread->machine.upcb;
++						boolean_t y35a_us_ok = (y35a_us != NULL) &&
++						    ml_validate_nofault((vm_offset_t)y35a_us, sizeof(*y35a_us)) &&
++						    is_saved_state64(y35a_us);
++						uint32_t y35a_k;
++
++						if (y35a_bsb) {
++							y35a_sb_bt_sb_n++;
++						} else {
++							y35a_sb_bt_bb_n++;
++						}
++						if (y35a_nf > Y35A_SB_BT_NF) {
++							y35a_nf = Y35A_SB_BT_NF;
++						}
++						y35a_b->pid = pid_from_task(task);
++						strlcpy(y35a_b->name, y35a_bn, sizeof(y35a_b->name));
++						y35a_b->tid = thread_tid(thread);
++						y35a_b->slide = 0;
++						if (task->shared_region != NULL &&
++						    ml_validate_nofault((vm_offset_t)task->shared_region, sizeof(struct vm_shared_region))) {
++							y35a_b->slide = (uint64_t)task->shared_region->sr_slide_info.slide;
++						}
++						y35a_b->x0 = y35a_us_ok ? (uint64_t)get_saved_state_reg(y35a_us, 0) : 0;
++						y35a_b->x1 = y35a_us_ok ? (uint64_t)get_saved_state_reg(y35a_us, 1) : 0;
++						for (y35a_k = 0; y35a_k < Y35A_SB_BT_NF; y35a_k++) {
++							y35a_b->bt[y35a_k] = (y35a_k < y35a_nf) ? y35a_fr[y35a_k] : 0;
++						}
++						y35a_b->nf = y35a_nf;
++						y35a_sb_bt_n++;
++					}
++				}
++#endif /* __arm64__ */
+ 			}
+ #if __x86_64__
+ 			if (sp) {
