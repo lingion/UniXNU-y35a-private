@@ -452,9 +452,10 @@ void NativeDisplay::vsyncTick() {
     }
     // W75-1: delivery proof past the first three ticks. The first-3 lines above
     // show the timer fires during bring-up; this sparse sample shows it is
-    // still firing after client churn (one line per 128 delivered ticks, about
-    // 0.47 Hz of output at 60 Hz).
-    if ((cnt & 127u) == 0)
+    // still firing after client churn (one line per 2048 delivered ticks, about
+    // one line per 34 seconds at 60 Hz, so the console ring keeps room for the
+    // late y35a_sb_dump lines).
+    if ((cnt & 2047u) == 0)
       IOLog("Y35A-DISP: vsync tick cnt=%llu n=%u rc=0x%x\n",
             static_cast<unsigned long long>(cnt), n, lastRc);
   }

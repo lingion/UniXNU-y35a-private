@@ -175,13 +175,13 @@ def test_w75_1_vsync_heartbeat_and_swapsend_always_log():
     tick = CPP.index('void NativeDisplay::vsyncTick()')
     tick_end = CPP.index('IOReturn NativeDisplay::dispatchCall', tick)
     body = CPP[tick:tick_end]
-    # sparse heartbeat: one line per 128 delivered ticks
-    assert 'if ((cnt & 127u) == 0)' in body
+    # sparse heartbeat: one line per 2048 delivered ticks (about 34 s at 60 Hz)
+    assert 'if ((cnt & 2047u) == 0)' in body
     assert ('IOLog("Y35A-DISP: vsync tick cnt=%llu n=%u rc=0x%x\\n",\n'
             '            static_cast<unsigned long long>(cnt), n, lastRc);' in body)
     # rc must come from the send loop, so the heartbeat sits after it
     send = body.index('sendVsyncAsync(snap[i].ref, args, 6)')
-    assert body.index('if ((cnt & 127u) == 0)') > send
+    assert body.index('if ((cnt & 2047u) == 0)') > send
     assert 'lastRc = uint32_t(rc);' in body
     # the original first-3 bring-up lines stay
     assert 'if (logN < 3) IOLog("Y35A-DISP: vsync sent n=%u rc=0x%x\\n"' in body
