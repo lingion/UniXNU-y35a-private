@@ -1,0 +1,32 @@
+diff --git a/bsd/kern/kern_sysctl.c b/bsd/kern/kern_sysctl.c
+--- a/bsd/kern/kern_sysctl.c
++++ b/bsd/kern/kern_sysctl.c
+@@ -3995,6 +3995,14 @@ sysctl_darkboot SYSCTL_HANDLER_ARGS
+ 
+ 	/* writing requested, let's process the request */
+ 	if (req->newptr) {
++	/* y35a_darkboot (v2): opt-in record of a kern.darkboot write attempt.
++	 * Above the PRIV_DARKBOOT check so that refused writes are recorded. */
++	if (y35a_exec_trace_on()) {
++		printf("y35a_darkboot: pid=%d val=%d err=%d darkboot=%d ts=0x%llx\n",
++		    proc_selfpid(), value, err, darkboot,
++		    (unsigned long long)mach_absolute_time());
++	}
++
+ 		/* writing is protected by an entitlement */
+ 		if (priv_check_cred(kauth_cred_get(), PRIV_DARKBOOT, 0) != 0) {
+ 			err = EPERM;
+@@ -4039,13 +4047,6 @@ sysctl_darkboot SYSCTL_HANDLER_ARGS
+ 		}
+ 	}
+ 
+-	/* y35a_darkboot (v1): opt-in record of a kern.darkboot write. */
+-	if (req->newptr != USER_ADDR_NULL && y35a_exec_trace_on()) {
+-		printf("y35a_darkboot: pid=%d val=%d err=%d darkboot=%d ts=0x%llx\n",
+-		    proc_selfpid(), value, err, darkboot,
+-		    (unsigned long long)mach_absolute_time());
+-	}
+-
+ exit:
+ 	return err;
+ }

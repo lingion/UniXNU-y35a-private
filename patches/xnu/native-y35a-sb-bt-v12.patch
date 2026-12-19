@@ -1,0 +1,16 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -364,9 +364,10 @@ y35a_sb_print(char y35a_src, uint64_t y35a_ts)
+  * thread.c "bad thread magic" on the first timer dump (M7 v37 live run).
+  * The time base is the 19.2 MHz abstime tick, as for the other y35a gaps.
+  */
+-#define Y35A_SB_T_N 3
++/* v12: two timer dumps (+180s, +270s); the +360s dump is dropped. */
++#define Y35A_SB_T_N 2
+ static const uint64_t y35a_sb_t_off[Y35A_SB_T_N] = {
+-	180ULL * 19200000ULL, 270ULL * 19200000ULL, 360ULL * 19200000ULL
++	180ULL * 19200000ULL, 270ULL * 19200000ULL
+ };
+ static thread_call_t y35a_sb_tcall;
+ static uint64_t y35a_sb_t0;
