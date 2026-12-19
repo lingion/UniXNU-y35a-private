@@ -38,6 +38,15 @@ uint32_t gSwapLog = 0;
 // IOLockUnlock in every path that consumes them.
 uint32_t gOkLog = 0;     // first 32 successful non-flood calls
 uint32_t gOkSwapLog = 0; // SwapBegin/SwapEnd: first 3 consume the budget, rest free
+// M7 v39: backboardd (pid 36) trace of three selectors that decide the display
+// geometry and the default surface: the first kBBDispatchLogBudget calls of
+// each, 12 lines in total. Counted outside the gate with atomic RMWs like
+// gOkLog; the scalar words are copied under the gate, IOLog after unlock.
+constexpr int kBBPid = 36;  // backboardd
+constexpr uint32_t kBBDispatchLogBudget = 4;
+constexpr int kBBDispatchSlots = 3;  // selectors 3, 8 and 53
+constexpr uint32_t kBBScalarWordsMax = 16;  // words in the IOKit scalar arrays
+uint32_t gBBDispatchLog[kBBDispatchSlots] = {0, 0, 0};
 uint32_t gCloseLog = 0;  // first 12 client closes
 }  // namespace
 
@@ -462,8 +471,25 @@ void NativeDisplay::vsyncTick() {
   if (rearm && vsyncTimer) vsyncTimer->setTimeoutMS(vsyncPeriodMs);
 }
 
+// Index of a traced selector in gBBDispatchLog, -1 when it is not traced.
+int bbDispatchSlot(uint32_t sel) {
+  if (sel == displaycore::kSelGetLayerDefaultSurface) return 0;
+  if (sel == displaycore::kSelGetDisplaySize) return 1;
+  if (sel == displaycore::kSelSetCanvasSize) return 2;
+  return -1;
+}
+
 IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   if (!gate || !fb.px) return kIOReturnNotReady;
+  // Bounded backboardd trace; consumes a line only for a traced selector of
+  // pid 36 and only while that selector's budget lasts.
+  const int bbSlot = bbDispatchSlot(call.sel);
+  const bool bbWanted =
+      bbSlot >= 0 && proc_selfpid() == kBBPid &&
+      __atomic_fetch_add(&gBBDispatchLog[bbSlot], 1, __ATOMIC_RELAXED) < kBBDispatchLogBudget;
+  // Scalar capacity as handed in; dispatch turns nOut into the produced count.
+  const uint32_t bbInCap = call.nIn;
+  const uint32_t bbOutCap = call.nOut ? *call.nOut : 0;
   const bool isDefSurf = call.sel == displaycore::kSelGetLayerDefaultSurface;
   // Lazy kernel-owned default surface. Created under defaultSurfInitLock
   // only, NEVER under gate (IOSurface takes its own gate; lock order is
@@ -550,12 +576,29 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     for (uint32_t i = 0; i < 4; i++) rw[k++] = rd32(sp, 4 * i);
     for (uint32_t i = 0; i < 3; i++) rw[k++] = rd32(sp, 0x8c + 4 * i);
   }
+  // M7 v39: the two scalar inputs and outputs of a traced pid 36 call, read
+  // under the gate and only as far as the caller's arrays and the produced
+  // count allow.
+  uint64_t bbIn[2] = {0, 0}, bbOut[2] = {0, 0};
+  if (bbWanted) {
+    const uint32_t produced = call.nOut ? *call.nOut : 0;
+    for (uint32_t i = 0; i < 2; i++) {
+      if (call.in && i < bbInCap && i < kBBScalarWordsMax) bbIn[i] = call.in[i];
+      if (call.out && i < bbOutCap && i < produced && i < kBBScalarWordsMax)
+        bbOut[i] = call.out[i];
+    }
+  }
   IOLockUnlock(gate);
   // Periodic swaps must not eat the W29-1 success-trace budget: their first 3
   // hits log (bring-up signal), hits after that are free. RMW outside the gate.
   const bool swapPastBudget =
       isSwapCall && __atomic_add_fetch(&gOkSwapLog, 1, __ATOMIC_RELAXED) > 3;
   const int pid = proc_selfpid();  // after unlock: simple current-task read
+  if (bbWanted)
+    IOLog("Y35A-DISP: bb sel=%u in=%llu,%llu out=%llu,%llu rc=0x%x pid=%d\n", call.sel,
+          static_cast<unsigned long long>(bbIn[0]), static_cast<unsigned long long>(bbIn[1]),
+          static_cast<unsigned long long>(bbOut[0]), static_cast<unsigned long long>(bbOut[1]),
+          rc, pid);
   const uint64_t in0 = call.nIn > 0 && call.in ? call.in[0] : 0;
   const uint64_t in1 = call.nIn > 1 && call.in ? call.in[1] : 0;
   if (isDefSurf)

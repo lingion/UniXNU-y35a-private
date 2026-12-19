@@ -218,3 +218,34 @@ def test_components_toml_entry_and_other_channels_untouched():
     assert 'compile_r208_display_bundle.py' in block[0]
     inp = load('input_bundle', 'scripts/ci/compile_r208_input_bundle.py')
     assert 'QcomDisplay' not in inp.COMPONENTS
+
+
+def test_m7_v39_backboardd_selector_trace_is_bounded_and_bounds_checked():
+    # M7 v39: the first 4 calls by pid 36 (backboardd) of selectors 3, 8 and
+    # 53 print their scalar words: 12 lines at most, and nothing else changes.
+    assert "constexpr int kBBPid = 36;" in CPP
+    assert "constexpr uint32_t kBBDispatchLogBudget = 4;" in CPP
+    assert "constexpr int kBBDispatchSlots = 3;" in CPP
+    assert "uint32_t gBBDispatchLog[kBBDispatchSlots] = {0, 0, 0};" in CPP
+    slot = CPP.split('int bbDispatchSlot(uint32_t sel) {', 1)[1].split('IOReturn NativeDisplay::dispatchCall', 1)[0]
+    assert slot.index('sel == displaycore::kSelGetLayerDefaultSurface) return 0;') < slot.index('sel == displaycore::kSelGetDisplaySize) return 1;') < slot.index('sel == displaycore::kSelSetCanvasSize) return 2;')
+    assert "return -1;" in slot
+    for name, value in (('kSelGetLayerDefaultSurface', 3), ('kSelGetDisplaySize', 8), ('kSelSetCanvasSize', 53)):
+        assert re.search(rf'{name} = {value},', CORE)
+    # The budget is taken only for pid 36 and a traced selector; one counter per selector.
+    assert ("bbSlot >= 0 && proc_selfpid() == kBBPid &&\n"
+            "      __atomic_fetch_add(&gBBDispatchLog[bbSlot], 1, __ATOMIC_RELAXED) < kBBDispatchLogBudget") in CPP
+    call = CPP.split('IOReturn NativeDisplay::dispatchCall', 1)[1].split('bool IOMobileFramebufferUserClient::start', 1)[0]
+    # The capacity is read before dispatch; the words are copied under the
+    # gate, each guarded by the caller's count, the produced count and the
+    # IOKit array size; the line is printed after the unlock.
+    cap_at = call.index("const uint32_t bbOutCap = call.nOut ? *call.nOut : 0;")
+    assert cap_at < call.index("displaycore::dispatch(session, &fb, call)")
+    copy_at = call.index("if (bbWanted) {")
+    unlock_at = call.index("IOLockUnlock(gate);")
+    assert copy_at < unlock_at < call.index('IOLog("Y35A-DISP: bb sel=%u in=%llu,%llu out=%llu,%llu rc=0x%x pid=%d\\n"')
+    assert "if (call.in && i < bbInCap && i < kBBScalarWordsMax) bbIn[i] = call.in[i];" in call
+    assert ("if (call.out && i < bbOutCap && i < produced && i < kBBScalarWordsMax)\n"
+            "        bbOut[i] = call.out[i];") in call
+    assert "constexpr uint32_t kBBScalarWordsMax = 16;" in CPP
+    assert CPP.count("Y35A-DISP: bb sel=") == 1
