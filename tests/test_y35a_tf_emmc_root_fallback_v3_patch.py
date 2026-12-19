@@ -154,7 +154,8 @@ class TfEmmcRootFallbackV3PatchTest(unittest.TestCase):
                                         "r208-ios12-bringup-v34.json",
                                         "r208-ios12-bringup-v35.json",
                                         "r208-ios12-bringup-v36.json",
-                                        "r208-ios12-bringup-v37.json")):
+                                        "r208-ios12-bringup-v37.json",
+                                        "r208-ios12-bringup-v38.json")):
                 version = "-v4"  # M7 iOS12 bringup (v1..v28) replaces order 4 v3 -> v4 (W5-1)
             else:
                 version = "-v3"

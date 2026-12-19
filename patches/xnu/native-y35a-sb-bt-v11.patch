@@ -1,0 +1,81 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -356,8 +356,12 @@
+  * +180s, +270s and +360s from the arm time, at most Y35A_SB_T_N times, with
+  * its own budget so the ReportCrash gap logic is untouched. The callout runs
+  * in thread context under STACKSHOT_SUBSYS_LOCK, walks the tracked processes
+- * with proc_iterate + task_threads (every thread it reads is referenced) and
+- * reuses machine_trace_thread64 plus the y35a_sb_th / y35a_sb_bt output.
++ * with proc_iterate and, under task_lock, over task->threads (every thread it
++ * reads is referenced) and reuses machine_trace_thread64 plus the y35a_sb_th /
++ * y35a_sb_bt output.
++ * v11: the walk no longer calls task_threads(), which returns an array of
++ * thread port names, not thread_t; passing those to thread_deallocate tripped
++ * thread.c "bad thread magic" on the first timer dump (M7 v37 live run).
+  * The time base is the 19.2 MHz abstime tick, as for the other y35a gaps.
+  */
+ #define Y35A_SB_T_N 3
+@@ -369,6 +373,8 @@
+ static volatile SInt32 y35a_sb_t_armed;
+ static volatile SInt32 y35a_sb_t_next;
+ static volatile SInt32 y35a_sb_t_runs = Y35A_SB_T_N;
++/* v11: threads collected per process by one timer dump. */
++#define Y35A_SB_T_THREADS 16
+ static uint32_t y35a_sb_r_seq;   /* ReportCrash dumps only; drives its gap */
+ 
+ /* Stackshot subsystem mutex (moved up from the top of the stackshot code so the y35a timer callout can take it) */
+@@ -381,8 +387,6 @@
+     void *arg, void *filterfn, void *filterarg);
+ extern void              thread_deallocate(thread_t th);
+ extern int               proc_exiting(void *p);
+-extern int               task_threads(task_t task, thread_act_array_t *out,
+-    mach_msg_type_number_t *count);
+ 
+ #if defined(__arm64__)
+ static void
+@@ -457,9 +461,10 @@
+ 	const char * y35a_bn = proc_name_address(y35a_vp);
+ 	int y35a_bp = y35a_sb_class(y35a_bn);
+ 	task_t y35a_task;
+-	thread_act_t * y35a_tl = NULL;
+-	mach_msg_type_number_t y35a_tn = 0;
+-	mach_msg_type_number_t y35a_i;
++	thread_t y35a_th;
++	thread_t y35a_tl[Y35A_SB_T_THREADS];
++	unsigned int y35a_tn = 0;
++	unsigned int y35a_i;
+ 
+ #pragma unused(y35a_arg)
+ 	if (y35a_vp == NULL || y35a_bp < 0 || proc_exiting(y35a_vp)) {
+@@ -469,18 +474,25 @@
+ 	if (y35a_task == TASK_NULL) {
+ 		return 0;
+ 	}
+-	if (task_threads(y35a_task, &y35a_tl, &y35a_tn) != 0) {
+-		return 0;
++	/* v11: task->threads holds thread_t; every entry is referenced before the
++	 * task lock is dropped and released after the walk. */
++	task_lock(y35a_task);
++	if (y35a_task->active) {
++		queue_iterate(&y35a_task->threads, y35a_th, thread_t, task_threads) {
++			if (y35a_tn >= Y35A_SB_T_THREADS) {
++				break;
++			}
++			thread_reference(y35a_th);
++			y35a_tl[y35a_tn++] = y35a_th;
++		}
+ 	}
++	task_unlock(y35a_task);
+ 	for (y35a_i = 0; y35a_i < y35a_tn; y35a_i++) {
+ 		y35a_sb_timer_thread(y35a_tl[y35a_i], y35a_bp, y35a_bn, proc_pid(y35a_vp),
+ 		    y35a_task);
+ 	}
+ 	for (y35a_i = 0; y35a_i < y35a_tn; y35a_i++) {
+ 		thread_deallocate(y35a_tl[y35a_i]);
+-	}
+-	if (y35a_tn > 0) {
+-		kfree(y35a_tl, (vm_size_t)y35a_tn * sizeof(thread_t));
+ 	}
+ 	return 0;
+ }
