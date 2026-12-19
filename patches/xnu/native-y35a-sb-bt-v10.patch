@@ -1,0 +1,482 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -53,6 +53,7 @@
+ #include <kern/processor.h>
+ #include <kern/thread.h>
+ #include <kern/thread_group.h>
++#include <kern/thread_call.h>
+ #include <kern/task.h>
+ #include <kern/telemetry.h>
+ #include <kern/clock.h>
+@@ -204,6 +205,9 @@ static boolean_t y35a_sb_armed;
+  * A fourth dump run with a longer gap (Y35A_SB_LATE_GAP_TICKS) is armed once
+  * two dumps have landed, so the late window is sampled without losing the
+  * early-boot dumps (W74-3 section 4b).
++ * v10: Setup (class 10) joins the 6-thread high-cap set, and a thread_call
++ * timer takes up to three late dumps (src=t) that do not depend on
++ * ReportCrash asking for a stackshot (W76-3 sections 1 and 3.2).
+  */
+ #define Y35A_SB_BT_MAX 80
+ #define Y35A_SB_BT_NF 24
+@@ -230,6 +234,306 @@ static struct y35a_sb_bt_ent y35a_sb_bt_ents[Y35A_SB_BT_MAX];
+ static int y35a_sb_bt_n;
+ /* per-process captured counts: 0=SpringBoard 1=backboardd 2=datamigrator 3=mediaserverd 4=lsd 5=profiled 6=migrationpluginwrapper 7=installd 8=containermanagerd 9=assertiond 10=Setup 11=accountsd 12=securityd 13=keybagd 14=lockdownd 15=mobileactivationd 16=AppleCredentialManager 17=MobileGestaltHelper 18=cfprefsd */
+ static int y35a_sb_bt_pn[Y35A_SB_BT_NPROC];
++/* v10: per-class thread cap for y35a_sb_bt (shared by both dump sources). */
++#define Y35A_SB_BT_CAP(y35a_bp) \
++	(((y35a_bp) == 0 || (y35a_bp) == 1 || (y35a_bp) == 4 || (y35a_bp) == 10 || \
++	  (y35a_bp) == 11 || (y35a_bp) == 14) ? Y35A_SB_BT_SB_PER_PROC : Y35A_SB_BT_PER_PROC)
++
++/*
++ * v10: process class index from p_comm, -1 when the process is not tracked.
++ */
++static int
++y35a_sb_class(const char * y35a_bn)
++{
++	int y35a_bp = -1;   /* process class index into y35a_sb_bt_pn */
++
++	if (y35a_bn == NULL) {
++		return -1;
++	}
++	if (strncmp(y35a_bn, "SpringBoard", 11) == 0) {
++		y35a_bp = 0;
++	} else if (strncmp(y35a_bn, "backboardd", 10) == 0) {
++		y35a_bp = 1;
++	} else if (strncmp(y35a_bn, "com.apple.datami", 16) == 0 ||
++	    strncmp(y35a_bn, "datamigrator", 12) == 0) {
++		y35a_bp = 2;
++	} else if (strncmp(y35a_bn, "mediaserverd", 12) == 0) {
++		y35a_bp = 3;
++	} else if (strncmp(y35a_bn, "lsd", 4) == 0) {
++		y35a_bp = 4;
++	} else if (strncmp(y35a_bn, "profiled", 9) == 0) {
++		y35a_bp = 5;
++	} else if (strncmp(y35a_bn, "com.apple.migrat", 16) == 0) {
++		y35a_bp = 6;
++	} else if (strncmp(y35a_bn, "installd", 9) == 0) {
++		y35a_bp = 7;
++	} else if (strncmp(y35a_bn, "containermanager", 16) == 0) {
++		y35a_bp = 8;
++	} else if (strncmp(y35a_bn, "assertiond", 11) == 0) {
++		y35a_bp = 9;
++	} else if (strncmp(y35a_bn, "Setup", 6) == 0) {
++		y35a_bp = 10;
++	} else if (strncmp(y35a_bn, "accountsd", 10) == 0) {
++		y35a_bp = 11;
++	} else if (strncmp(y35a_bn, "securityd", 10) == 0) {
++		y35a_bp = 12;
++	} else if (strncmp(y35a_bn, "keybagd", 8) == 0) {
++		y35a_bp = 13;
++	} else if (strncmp(y35a_bn, "lockdownd", 10) == 0) {
++		y35a_bp = 14;
++	} else if (strncmp(y35a_bn, "mobileactivation", 16) == 0) {
++		y35a_bp = 15;
++	} else if (strncmp(y35a_bn, "AppleCredentialM", 16) == 0) {
++		y35a_bp = 16;
++	} else if (strncmp(y35a_bn, "MobileGestaltHel", 16) == 0) {
++		y35a_bp = 17;
++	} else if (strncmp(y35a_bn, "cfprefsd", 9) == 0) {
++		y35a_bp = 18;
++	}
++	return y35a_bp;
++}
++
++/*
++ * v10: print one dump from y35a_sb_ents / y35a_sb_bt_ents. src is 'r' for the
++ * ReportCrash stackshot path and 't' for the timer path.
++ */
++static void
++y35a_sb_print(char y35a_src, uint64_t y35a_ts)
++{
++	int y35a_i;
++	int y35a_n = y35a_sb_n;
++
++	printf("y35a_sb_dump: seq=%u ts=0x%llx src=%c\n",
++	    y35a_sb_dump_seq, (unsigned long long)y35a_ts, y35a_src);
++	for (y35a_i = 0; y35a_i < y35a_n && y35a_i < Y35A_SB_MAX; y35a_i++) {
++		printf("y35a_sb_th: pid=%d %s tid=0x%llx st=0x%x w=0x%llx pc=0x%llx lr=0x%llx\n",
++		    y35a_sb_ents[y35a_i].pid, y35a_sb_ents[y35a_i].name,
++		    (unsigned long long)y35a_sb_ents[y35a_i].tid,
++		    (unsigned int)y35a_sb_ents[y35a_i].st,
++		    (unsigned long long)y35a_sb_ents[y35a_i].w,
++		    (unsigned long long)y35a_sb_ents[y35a_i].pc,
++		    (unsigned long long)y35a_sb_ents[y35a_i].lr);
++	}
++	for (y35a_i = 0; y35a_i < y35a_sb_bt_n && y35a_i < Y35A_SB_BT_MAX; y35a_i++) {
++		struct y35a_sb_bt_ent *y35a_b = &y35a_sb_bt_ents[y35a_i];
++
++		if (y35a_b->nf == 0) {
++			continue;
++		}
++		printf("y35a_sb_bt: pid=%d %s tid=0x%llx slide=0x%llx x0=0x%llx x1=0x%llx nf=%u bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx\n",
++		    y35a_b->pid, y35a_b->name,
++		    (unsigned long long)y35a_b->tid,
++		    (unsigned long long)y35a_b->slide,
++		    (unsigned long long)y35a_b->x0,
++		    (unsigned long long)y35a_b->x1,
++		    (unsigned int)y35a_b->nf,
++		    (unsigned long long)y35a_b->bt[0], (unsigned long long)y35a_b->bt[1],
++		    (unsigned long long)y35a_b->bt[2], (unsigned long long)y35a_b->bt[3],
++		    (unsigned long long)y35a_b->bt[4], (unsigned long long)y35a_b->bt[5],
++		    (unsigned long long)y35a_b->bt[6], (unsigned long long)y35a_b->bt[7]);
++		if (y35a_b->nf > 8) {
++			printf("y35a_sb_bt2: pid=%d tid=0x%llx bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx\n",
++			    y35a_b->pid, (unsigned long long)y35a_b->tid,
++			    (unsigned long long)y35a_b->bt[8], (unsigned long long)y35a_b->bt[9],
++			    (unsigned long long)y35a_b->bt[10], (unsigned long long)y35a_b->bt[11],
++			    (unsigned long long)y35a_b->bt[12], (unsigned long long)y35a_b->bt[13],
++			    (unsigned long long)y35a_b->bt[14], (unsigned long long)y35a_b->bt[15]);
++		}
++		if (y35a_b->nf > 16) {
++			printf("y35a_sb_bt3: pid=%d tid=0x%llx bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx\n",
++			    y35a_b->pid, (unsigned long long)y35a_b->tid,
++			    (unsigned long long)y35a_b->bt[16], (unsigned long long)y35a_b->bt[17],
++			    (unsigned long long)y35a_b->bt[18], (unsigned long long)y35a_b->bt[19],
++			    (unsigned long long)y35a_b->bt[20], (unsigned long long)y35a_b->bt[21],
++			    (unsigned long long)y35a_b->bt[22], (unsigned long long)y35a_b->bt[23]);
++		}
++	}
++}
++
++/*
++ * v10: timer-triggered late dumps. Armed once (first SpringBoard exec, or the
++ * first ReportCrash dump, whichever comes first); a thread_call then fires at
++ * +180s, +270s and +360s from the arm time, at most Y35A_SB_T_N times, with
++ * its own budget so the ReportCrash gap logic is untouched. The callout runs
++ * in thread context under STACKSHOT_SUBSYS_LOCK, walks the tracked processes
++ * with proc_iterate + task_threads (every thread it reads is referenced) and
++ * reuses machine_trace_thread64 plus the y35a_sb_th / y35a_sb_bt output.
++ * The time base is the 19.2 MHz abstime tick, as for the other y35a gaps.
++ */
++#define Y35A_SB_T_N 3
++static const uint64_t y35a_sb_t_off[Y35A_SB_T_N] = {
++	180ULL * 19200000ULL, 270ULL * 19200000ULL, 360ULL * 19200000ULL
++};
++static thread_call_t y35a_sb_tcall;
++static uint64_t y35a_sb_t0;
++static volatile SInt32 y35a_sb_t_armed;
++static volatile SInt32 y35a_sb_t_next;
++static volatile SInt32 y35a_sb_t_runs = Y35A_SB_T_N;
++static uint32_t y35a_sb_r_seq;   /* ReportCrash dumps only; drives its gap */
++extern task_t            proc_task(void *p);
++extern int               proc_iterate(unsigned int flags, int (*callout)(void *, void *),
++    void *arg, void *filterfn, void *filterarg);
++extern void              thread_deallocate(thread_t th);
++extern void              kfree(void *addr, vm_size_t size);
++
++#if defined(__arm64__)
++static void
++y35a_sb_timer_thread(thread_t y35a_th, int y35a_bp, const char * y35a_bn, int y35a_pid, task_t y35a_task)
++{
++	arm_saved_state_t *y35a_ss = y35a_th->machine.upcb;
++	boolean_t y35a_ss_ok = (y35a_ss != NULL) &&
++	    ml_validate_nofault((vm_offset_t)y35a_ss, sizeof(*y35a_ss)) &&
++	    is_saved_state64(y35a_ss);
++	boolean_t y35a_want_th = y35a_sb_n < Y35A_SB_MAX &&
++	    ((y35a_bp == 0 && y35a_sb_sb_n < 8) || (y35a_bp == 1 && y35a_sb_bb_n < 4));
++	boolean_t y35a_want_bt = y35a_sb_bt_n < Y35A_SB_BT_MAX &&
++	    y35a_sb_bt_pn[y35a_bp] < Y35A_SB_BT_CAP(y35a_bp);
++	uint64_t y35a_fr[Y35A_SB_BT_NF];
++	uint32_t y35a_fl = 0;
++	uint32_t y35a_k;
++
++	if (!y35a_ss_ok || y35a_th->task->map == kernel_map) {
++		return;
++	}
++	if (y35a_want_th) {
++		struct y35a_sb_ent *y35a_e = &y35a_sb_ents[y35a_sb_n];
++
++		if (y35a_bp == 0) {
++			y35a_sb_sb_n++;
++		} else {
++			y35a_sb_bb_n++;
++		}
++		y35a_e->pid = y35a_pid;
++		strlcpy(y35a_e->name, y35a_bn, sizeof(y35a_e->name));
++		y35a_e->tid = thread_tid(y35a_th);
++		y35a_e->st = y35a_th->state;
++		y35a_e->w = (uint64_t)y35a_th->wait_event;
++		y35a_e->pc = (uint64_t)get_saved_state_pc(y35a_ss);
++		y35a_e->lr = (uint64_t)get_saved_state_lr(y35a_ss);
++		y35a_sb_n++;
++	}
++	if (y35a_want_bt) {
++		struct y35a_sb_bt_ent *y35a_b = &y35a_sb_bt_ents[y35a_sb_bt_n];
++		int y35a_cnt = machine_trace_thread64(y35a_th, (char *)y35a_fr,
++		    (char *)(y35a_fr + Y35A_SB_BT_NF), Y35A_SB_BT_NF, TRUE, FALSE,
++		    &y35a_fl, NULL);
++		uint32_t y35a_nf = (y35a_cnt > 0) ?
++		    (uint32_t)y35a_cnt / (uint32_t)sizeof(uint64_t) : 0;
++
++		y35a_sb_bt_pn[y35a_bp]++;
++		if (y35a_nf > Y35A_SB_BT_NF) {
++			y35a_nf = Y35A_SB_BT_NF;
++		}
++		y35a_b->pid = y35a_pid;
++		strlcpy(y35a_b->name, y35a_bn, sizeof(y35a_b->name));
++		y35a_b->tid = thread_tid(y35a_th);
++		y35a_b->slide = 0;
++		if (y35a_task->shared_region != NULL &&
++		    ml_validate_nofault((vm_offset_t)y35a_task->shared_region, sizeof(struct vm_shared_region))) {
++			y35a_b->slide = (uint64_t)y35a_task->shared_region->sr_slide_info.slide;
++		}
++		y35a_b->x0 = (uint64_t)get_saved_state_reg(y35a_ss, 0);
++		y35a_b->x1 = (uint64_t)get_saved_state_reg(y35a_ss, 1);
++		for (y35a_k = 0; y35a_k < Y35A_SB_BT_NF; y35a_k++) {
++			y35a_b->bt[y35a_k] = (y35a_k < y35a_nf) ? y35a_fr[y35a_k] : 0;
++		}
++		y35a_b->nf = y35a_nf;
++		y35a_sb_bt_n++;
++	}
++}
++
++/* proc_iterate callout: the proc is referenced and not under the list lock. */
++static int
++y35a_sb_timer_proc(void * y35a_vp, void * y35a_arg)
++{
++	const char * y35a_bn = proc_name_address(y35a_vp);
++	int y35a_bp = y35a_sb_class(y35a_bn);
++	task_t y35a_task;
++	thread_act_t * y35a_tl = NULL;
++	mach_msg_type_number_t y35a_tn = 0;
++	mach_msg_type_number_t y35a_i;
++
++#pragma unused(y35a_arg)
++	if (y35a_vp == NULL || y35a_bp < 0 || proc_exiting(y35a_vp)) {
++		return 0;
++	}
++	y35a_task = proc_task(y35a_vp);
++	if (y35a_task == TASK_NULL) {
++		return 0;
++	}
++	if (task_threads(y35a_task, &y35a_tl, &y35a_tn) != KERN_SUCCESS) {
++		return 0;
++	}
++	for (y35a_i = 0; y35a_i < y35a_tn; y35a_i++) {
++		y35a_sb_timer_thread(y35a_tl[y35a_i], y35a_bp, y35a_bn, proc_pid(y35a_vp),
++		    y35a_task);
++	}
++	for (y35a_i = 0; y35a_i < y35a_tn; y35a_i++) {
++		thread_deallocate(y35a_tl[y35a_i]);
++	}
++	if (y35a_tn > 0) {
++		kfree(y35a_tl, (vm_size_t)y35a_tn * sizeof(thread_t));
++	}
++	return 0;
++}
++#endif /* __arm64__ */
++
++static void
++y35a_sb_timer_fn(thread_call_param_t y35a_p0, thread_call_param_t y35a_p1)
++{
++	int y35a_idx;
++	int y35a_i;
++
++#pragma unused(y35a_p0, y35a_p1)
++	if (!y35a_exec_trace_on()) {
++		return;
++	}
++	/* re-arm the next offset before doing the work */
++	y35a_idx = y35a_sb_t_next;
++	if (y35a_idx > 0 && y35a_idx < Y35A_SB_T_N && y35a_sb_tcall != NULL) {
++		OSIncrementAtomic(&y35a_sb_t_next);
++		thread_call_enter_delayed(y35a_sb_tcall, y35a_sb_t0 + y35a_sb_t_off[y35a_idx]);
++	}
++	if (OSDecrementAtomic(&y35a_sb_t_runs) <= 0) {
++		return;
++	}
++
++	STACKSHOT_SUBSYS_LOCK();
++#if defined(__arm64__)
++	y35a_sb_n = 0;
++	y35a_sb_sb_n = 0;
++	y35a_sb_bb_n = 0;
++	y35a_sb_bt_n = 0;
++	for (y35a_i = 0; y35a_i < Y35A_SB_BT_NPROC; y35a_i++) {
++		y35a_sb_bt_pn[y35a_i] = 0;
++	}
++	/* PROC_ALLPROCLIST (1U << 0) is a bsd private constant */
++	proc_iterate(1U << 0, y35a_sb_timer_proc, NULL, NULL, NULL);
++	y35a_sb_dump_seq++;
++	y35a_sb_print('t', mach_absolute_time());
++#endif /* __arm64__ */
++	STACKSHOT_SUBSYS_UNLOCK();
++}
++
++void
++y35a_sb_timer_arm(char y35a_src)
++{
++	uint64_t y35a_now = mach_absolute_time();
++
++	if (!y35a_exec_trace_on() || !OSCompareAndSwap(0, 1, &y35a_sb_t_armed)) {
++		return;
++	}
++	y35a_sb_t0 = y35a_now;
++	y35a_sb_t_next = 1;
++	y35a_sb_tcall = thread_call_allocate(y35a_sb_timer_fn, NULL);
++	if (y35a_sb_tcall == NULL) {
++		return;
++	}
++	printf("y35a_sb_tarm: ts=0x%llx src=%c\n", (unsigned long long)y35a_now,
++	    y35a_src);
++	thread_call_enter_delayed(y35a_sb_tcall, y35a_now + y35a_sb_t_off[0]);
++}
++
+ extern uint64_t         proc_uniqueid(void *p);
+ extern uint64_t         proc_was_throttled(void *p);
+ extern uint64_t         proc_did_throttle(void *p);
+@@ -791,7 +1095,7 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+ 			uint64_t y35a_gap = Y35A_SB_MIN_GAP_TICKS;
+ 			boolean_t y35a_due;
+ 
+-			if (y35a_sb_dump_seq >= 2) {
++			if (y35a_sb_r_seq >= 2) {
+ 				y35a_gap = Y35A_SB_LATE_GAP_TICKS;
+ 			}
+ 			y35a_due = (y35a_sb_last_dump == 0) ||
+@@ -799,7 +1103,9 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+ 			if (y35a_due && OSDecrementAtomic(&y35a_sb_runs) > 0) {
+ 				y35a_sb_last_dump = y35a_now;
+ 				y35a_sb_dump_seq++;
++				y35a_sb_r_seq++;
+ 				y35a_sb_armed = TRUE;
++				y35a_sb_timer_arm('r');
+ 			}
+ 		}
+ 
+@@ -815,55 +1121,8 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+ 		ml_set_interrupts_enabled(prev_interrupt_state);
+ 
+ 		if (y35a_sb_armed) {
+-			int y35a_i;
+-			int y35a_n = y35a_sb_n;
+-
+ 			y35a_sb_armed = FALSE;
+-			printf("y35a_sb_dump: seq=%u ts=0x%llx\n",
+-			    y35a_sb_dump_seq, (unsigned long long)y35a_sb_last_dump);
+-			for (y35a_i = 0; y35a_i < y35a_n && y35a_i < Y35A_SB_MAX; y35a_i++) {
+-				printf("y35a_sb_th: pid=%d %s tid=0x%llx st=0x%x w=0x%llx pc=0x%llx lr=0x%llx\n",
+-				    y35a_sb_ents[y35a_i].pid, y35a_sb_ents[y35a_i].name,
+-				    (unsigned long long)y35a_sb_ents[y35a_i].tid,
+-				    (unsigned int)y35a_sb_ents[y35a_i].st,
+-				    (unsigned long long)y35a_sb_ents[y35a_i].w,
+-				    (unsigned long long)y35a_sb_ents[y35a_i].pc,
+-				    (unsigned long long)y35a_sb_ents[y35a_i].lr);
+-			}
+-			for (y35a_i = 0; y35a_i < y35a_sb_bt_n && y35a_i < Y35A_SB_BT_MAX; y35a_i++) {
+-				struct y35a_sb_bt_ent *y35a_b = &y35a_sb_bt_ents[y35a_i];
+-
+-				if (y35a_b->nf == 0) {
+-					continue;
+-				}
+-				printf("y35a_sb_bt: pid=%d %s tid=0x%llx slide=0x%llx x0=0x%llx x1=0x%llx nf=%u bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx\n",
+-				    y35a_b->pid, y35a_b->name,
+-				    (unsigned long long)y35a_b->tid,
+-				    (unsigned long long)y35a_b->slide,
+-				    (unsigned long long)y35a_b->x0,
+-				    (unsigned long long)y35a_b->x1,
+-				    (unsigned int)y35a_b->nf,
+-				    (unsigned long long)y35a_b->bt[0], (unsigned long long)y35a_b->bt[1],
+-				    (unsigned long long)y35a_b->bt[2], (unsigned long long)y35a_b->bt[3],
+-				    (unsigned long long)y35a_b->bt[4], (unsigned long long)y35a_b->bt[5],
+-				    (unsigned long long)y35a_b->bt[6], (unsigned long long)y35a_b->bt[7]);
+-				if (y35a_b->nf > 8) {
+-					printf("y35a_sb_bt2: pid=%d tid=0x%llx bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx\n",
+-					    y35a_b->pid, (unsigned long long)y35a_b->tid,
+-					    (unsigned long long)y35a_b->bt[8], (unsigned long long)y35a_b->bt[9],
+-					    (unsigned long long)y35a_b->bt[10], (unsigned long long)y35a_b->bt[11],
+-					    (unsigned long long)y35a_b->bt[12], (unsigned long long)y35a_b->bt[13],
+-					    (unsigned long long)y35a_b->bt[14], (unsigned long long)y35a_b->bt[15]);
+-				}
+-				if (y35a_b->nf > 16) {
+-					printf("y35a_sb_bt3: pid=%d tid=0x%llx bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx\n",
+-					    y35a_b->pid, (unsigned long long)y35a_b->tid,
+-					    (unsigned long long)y35a_b->bt[16], (unsigned long long)y35a_b->bt[17],
+-					    (unsigned long long)y35a_b->bt[18], (unsigned long long)y35a_b->bt[19],
+-					    (unsigned long long)y35a_b->bt[20], (unsigned long long)y35a_b->bt[21],
+-					    (unsigned long long)y35a_b->bt[22], (unsigned long long)y35a_b->bt[23]);
+-				}
+-			}
++			y35a_sb_print('r', y35a_sb_last_dump);
+ 		}
+ 
+ 		/* record the duration that interupts were disabled */
+@@ -1688,53 +1947,10 @@ kcdata_record_thread_snapshot(
+ 					const char *y35a_bn = proc_name_address(task->bsd_info);
+ 					boolean_t y35a_bn_ok = (y35a_bn != NULL) &&
+ 					    ml_validate_nofault((vm_offset_t)y35a_bn, 16);
+-					int y35a_bp = -1;   /* process class index into y35a_sb_bt_pn */
+-
+-					if (y35a_bn_ok) {
+-						if (strncmp(y35a_bn, "SpringBoard", 11) == 0) {
+-							y35a_bp = 0;
+-						} else if (strncmp(y35a_bn, "backboardd", 10) == 0) {
+-							y35a_bp = 1;
+-						} else if (strncmp(y35a_bn, "com.apple.datami", 16) == 0 ||
+-						    strncmp(y35a_bn, "datamigrator", 12) == 0) {
+-							y35a_bp = 2;
+-						} else if (strncmp(y35a_bn, "mediaserverd", 12) == 0) {
+-							y35a_bp = 3;
+-						} else if (strncmp(y35a_bn, "lsd", 4) == 0) {
+-							y35a_bp = 4;
+-						} else if (strncmp(y35a_bn, "profiled", 9) == 0) {
+-							y35a_bp = 5;
+-						} else if (strncmp(y35a_bn, "com.apple.migrat", 16) == 0) {
+-							y35a_bp = 6;
+-						} else if (strncmp(y35a_bn, "installd", 9) == 0) {
+-							y35a_bp = 7;
+-						} else if (strncmp(y35a_bn, "containermanager", 16) == 0) {
+-							y35a_bp = 8;
+-						} else if (strncmp(y35a_bn, "assertiond", 11) == 0) {
+-							y35a_bp = 9;
+-						} else if (strncmp(y35a_bn, "Setup", 6) == 0) {
+-							y35a_bp = 10;
+-						} else if (strncmp(y35a_bn, "accountsd", 10) == 0) {
+-							y35a_bp = 11;
+-						} else if (strncmp(y35a_bn, "securityd", 10) == 0) {
+-							y35a_bp = 12;
+-						} else if (strncmp(y35a_bn, "keybagd", 8) == 0) {
+-							y35a_bp = 13;
+-						} else if (strncmp(y35a_bn, "lockdownd", 10) == 0) {
+-							y35a_bp = 14;
+-						} else if (strncmp(y35a_bn, "mobileactivation", 16) == 0) {
+-							y35a_bp = 15;
+-						} else if (strncmp(y35a_bn, "AppleCredentialM", 16) == 0) {
+-							y35a_bp = 16;
+-						} else if (strncmp(y35a_bn, "MobileGestaltHel", 16) == 0) {
+-							y35a_bp = 17;
+-						} else if (strncmp(y35a_bn, "cfprefsd", 9) == 0) {
+-							y35a_bp = 18;
+-						}
+-					}
++					int y35a_bp = y35a_sb_class(y35a_bn_ok ? y35a_bn : NULL);
+ 
+ 					if (y35a_bp >= 0 && y35a_bp < Y35A_SB_BT_NPROC &&
+-					    y35a_sb_bt_pn[y35a_bp] < ((y35a_bp == 0 || y35a_bp == 11 || y35a_bp == 14 || y35a_bp == 1 || y35a_bp == 4) ? Y35A_SB_BT_SB_PER_PROC : Y35A_SB_BT_PER_PROC)) {
++					    y35a_sb_bt_pn[y35a_bp] < Y35A_SB_BT_CAP(y35a_bp)) {
+ 						struct y35a_sb_bt_ent *y35a_b = &y35a_sb_bt_ents[y35a_sb_bt_n];
+ 						const uint64_t *y35a_fr = (const uint64_t *)out_addr;
+ 						uint32_t y35a_nf = (uint32_t)saved_count / (uint32_t)sizeof(uint64_t);
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -825,6 +825,7 @@ set_proc_name(struct image_params *imgp, proc_t p)
+  */
+ int y35a_exec_trace_on(void);
+ int y35a_exec_trace_allow(proc_t p);
++extern void y35a_sb_timer_arm(char y35a_src);
+ 
+ static int y35a_exec_trace = -1;
+ static volatile SInt32 y35a_prio_budget = 160;
+@@ -1342,6 +1343,10 @@ grade:
+ 	if (y35a_exec_trace_on() && y35a_exec_trace_allow(p)) {
+ 		printf("y35a_exec: pid=%d ppid=%d %s\n", p->p_pid, p->p_ppid, p->p_comm);
+ 	}
++	/* v10: first SpringBoard exec arms the timer-triggered late dumps. */
++	if (y35a_exec_trace_on() && strncmp(p->p_comm, "SpringBoard", 11) == 0) {
++		y35a_sb_timer_arm('e');
++	}
+ 
+ 	if (kdebug_enable) {
+ 		long args[4] = {};
