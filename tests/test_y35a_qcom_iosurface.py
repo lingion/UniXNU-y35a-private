@@ -122,7 +122,8 @@ def test_m7_v38_secondary_budgets_and_named_create_budget():
     assert "constexpr int kSbPid = 35;" in ROOT_CPP
     # create: the snapshot is taken for the first 16 creates of id >= 20 even
     # after the primary budget is spent.
-    assert "if (createLogDue() || sbCreateLogDue(nid)) {" in ROOT_CPP
+    # (M7 v39 appends the backboardd term to the same condition.)
+    assert "if (createLogDue() || sbCreateLogDue(nid) || bbCreateLogDue()) {" in ROOT_CPP
     assert "if (id < kSbMinId || gSbCreateLog >= kSbCreateLogBudget) return false;" in ROOT_CPP
     # lock/unlock: primary 24 first, then SpringBoard (pid 35) or id >= 20,
     # at most 16 more lines; both call sites pass the surface id.
@@ -135,6 +136,59 @@ def test_m7_v38_secondary_budgets_and_named_create_budget():
     # The create_kernel line reads the same named budget.
     ck = ROOT_CPP.split("qcom_iosurface_create_kernel", 1)[1].split("// --- user client", 1)[0]
     assert "if (n < kCreateLogBudget)" in ck
+
+
+def test_m7_v39_backboardd_budgets():
+    # M7 v39: pid 36 (backboardd) has its own budgets, apart from the primary
+    # ones and the SpringBoard ones, which stay as v38 left them.
+    assert "constexpr int kBBPid = 36;" in ROOT_CPP
+    assert "constexpr int kSbPid = 35;" in ROOT_CPP
+    assert "constexpr uint32_t kBBCreateLogBudget = 12;" in ROOT_CPP
+    assert "constexpr uint32_t kBBRejectLogBudget = 12;" in ROOT_CPP
+    assert "constexpr uint32_t kBBLockLogBudget = 24;" in ROOT_CPP
+    assert "constexpr uint32_t kBBBulkLogBudget = 12;" in ROOT_CPP
+    assert "kCreateLogBudget = 16" in ROOT_CPP and "kLockLogBudget = 24" in ROOT_CPP
+    assert "kSbCreateLogBudget = 16" in ROOT_CPP and "kSbLockLogBudget = 16" in ROOT_CPP
+    # create: every create by pid 36 is snapshotted, whatever the surface id.
+    assert "bool bbCreateLogDue() { return proc_selfpid() == kBBPid && gBBCreateLog++ < kBBCreateLogBudget; }" in ROOT_CPP
+    assert "if (createLogDue() || sbCreateLogDue(nid) || bbCreateLogDue()) {" in ROOT_CPP
+    # lock/unlock: pid 36 is tested before the primary budget, so its lines
+    # never depend on the surface id or on what other processes have logged.
+    lock = ROOT_CPP.split("bool lockLogDue(uint32_t id) {", 1)[1].split("bool takeLockSnap", 1)[0]
+    bb_at = lock.index("proc_selfpid() == kBBPid && gBBLockLog < kBBLockLogBudget")
+    primary_at = lock.index("gLockLog++ < kLockLogBudget")
+    assert bb_at < primary_at
+    assert "++gBBLockLog;" in lock and "gBBLockLine = true;" in lock
+    assert "if (!sb || gSbLockLog >= kSbLockLogBudget) return false;" in lock
+    assert ROOT_CPP.count("if (lockLogDue(id)) {") == 2
+    # both branches copy the cumulative count and the protection word only for
+    # a pid 36 line; the word comes from sharedInfo + 0x28 with a null guard.
+    assert ROOT_CPP.count("gLockSnap.bb = bb;") == 2
+    assert ROOT_CPP.count("gLockSnap.total = bb ? bbLockTotal(id) : 0;") == 2
+    assert ROOT_CPP.count("gLockSnap.prot = bb ? bbSurfaceProt(") == 2
+    assert "s && s->kva ? get64(s->kva + s->infoOffset + info::protection) : 0ULL" in ROOT_CPP
+    core = (SURF / 'IOSurfaceCore.h').read_text()
+    assert "constexpr uint32_t protection = 0x28;" in core
+    assert "return ++gBBLockTotal[i];" in ROOT_CPP
+    assert ('IOLog("Y35A-IOSURF: %s id=%u opt=0x%x seed=%u locks=%u pid=%d total=%u prot=0x%llx\\n",'
+            '\n          l.isUnlock ? "unlock" : "lock"') in ROOT_CPP
+    # selector 0x1a: the request pair and the stored pair are copied under the
+    # gate and printed after the unlock.
+    bulk = ROOT_CPP.split("case kSelSetBulkAttachments: {", 1)[1].split("case kSelCreateMachPort", 1)[0]
+    assert bulk.index("const bool bbBulk = bbBulkLogDue();") < bulk.index("setBulkAttachments(in, inLen)")
+    assert bulk.index("setBulkAttachments(in, inLen)") < bulk.index("if (bbBulk) fillBulkSnap(in, inLen, id,")
+    assert "++gBBBulkLog;" in ROOT_CPP
+    assert "bool bbBulkLogDue() { return proc_selfpid() == kBBPid && gBBBulkLog < kBBBulkLogBudget; }" in ROOT_CPP
+    assert 'IOLog("Y35A-IOSURF: bulk id=%u mask=0x%llx in=%u,%u stored=%u,%u pid=%d\\n"' in ROOT_CPP
+    ext = ROOT_CPP.split('QcomIOSurfaceUserClient::externalMethod', 1)[1]
+    unlock_at = ext.index('IOLockUnlock(owner_->gate());')
+    assert ext.index("takeBulkSnap(&bsnap)") < unlock_at < ext.index("logBulkSnap(bsnap, pid)")
+    # reject: every failed call of pid 36 is logged, apart from the reject budget.
+    assert "bool bbRejectLogDue() { return proc_selfpid() == kBBPid && gBBRejectLog++ < kBBRejectLogBudget; }" in ROOT_CPP
+    assert ROOT_CPP.count("rejLogDue() || bbRejectLogDue()") == 4
+    # every IOLog of the new lines still sits after the gate release.
+    assert ext.index("logBulkSnap(bsnap, pid)") > unlock_at
+    assert ext.index("logLockSnap(lsnap, pid)") > unlock_at
 
 
 def test_w36b3_diagnostic_logs_run_after_gate_unlock():

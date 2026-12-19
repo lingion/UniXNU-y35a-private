@@ -53,6 +53,17 @@ constexpr uint32_t kSbMinId = 20;
 constexpr uint32_t kSbCreateLogBudget = 16;
 constexpr uint32_t kSbLockLogBudget = 16;
 constexpr int kSbPid = 35;  // SpringBoard
+// M7 v39 budgets for backboardd (pid 36), separate from the primary and the
+// SpringBoard budgets above: kBBCreateLogBudget create lines and
+// kBBRejectLogBudget reject lines whatever the surface id, selector or the
+// state of the other budgets, kBBLockLogBudget lock/unlock lines and
+// kBBBulkLogBudget selector 0x1a lines. They only add log lines.
+constexpr int kBBPid = 36;  // backboardd
+constexpr uint32_t kBBCreateLogBudget = 12;
+constexpr uint32_t kBBRejectLogBudget = 12;
+constexpr uint32_t kBBLockLogBudget = 24;
+constexpr uint32_t kBBBulkLogBudget = 12;
+constexpr uint32_t kBBLockTotalSlots = 16;  // ids with a cumulative lock count
 uint32_t gCreateLog = 0;                    // surfaces logged so far
 uint32_t gLockLog = 0;                      // lock+unlock lines so far
 uint32_t gResolveLog = 0;                   // resolve lines so far
@@ -60,6 +71,14 @@ uint32_t gPortCreateLog = 0;                // Mach port creates logged so far
 uint32_t gPortLookupLog = 0;                // Mach port lookups logged so far
 uint32_t gSbCreateLog = 0;                   // secondary create lines so far
 uint32_t gSbLockLog = 0;                     // secondary lock+unlock lines so far
+uint32_t gBBCreateLog = 0;                   // backboardd create lines so far
+uint32_t gBBRejectLog = 0;                   // backboardd reject lines so far
+uint32_t gBBLockLog = 0;                     // backboardd lock+unlock lines so far
+uint32_t gBBBulkLog = 0;                     // backboardd bulk-attachment lines so far
+uint32_t gBBLockTotalId[kBBLockTotalSlots] = {};
+uint32_t gBBLockTotal[kBBLockTotalSlots] = {};
+uint32_t gBBLockTotalNext = 0;
+bool gBBLockLine = false;                    // set by lockLogDue, read by the caller
 bool gResolveSeen[kResolveIdSlots] = {};    // id already logged once
 uint32_t gResolveSeed[kResolveIdSlots] = {};  // last seed logged per id
 bool gResolveSeedKnown[kResolveIdSlots] = {};
@@ -78,6 +97,10 @@ CreateSnap gCreateSnap = {};
 
 // Gate held. Returns true when this create is inside the 16-surface budget.
 bool createLogDue() { return gCreateLog++ < kCreateLogBudget; }
+
+// Gate held. backboardd budget: the first kBBCreateLogBudget creates by pid 36,
+// whatever the surface id and whether or not the other budgets are spent.
+bool bbCreateLogDue() { return proc_selfpid() == kBBPid && gBBCreateLog++ < kBBCreateLogBudget; }
 
 // Gate held. Secondary budget: the first kSbCreateLogBudget creates of a
 // surface with id >= kSbMinId, whether or not the primary budget is spent.
@@ -108,12 +131,45 @@ void logCreateSnap(const CreateSnap &c, int pid) {
 struct LockSnap {
   bool valid, isUnlock;
   uint32_t id, opts, seed, locks;
+  // Only the pid 36 lines carry these two (see kBBLockLogBudget).
+  bool bb;
+  uint32_t total;      // cumulative number of pid 36 locks of this surface id
+  uint64_t prot;       // protection word of the shared info block (+0x28)
 };
 LockSnap gLockSnap = {};
 
-// Gate held. Primary budget first; then the secondary budget for SpringBoard
-// or id >= kSbMinId. The line uses the existing lock/unlock snapshot format.
+// Gate held. Cumulative pid 36 lock count of one surface id. Ids grow without
+// bound, so the counts live in a small table keyed by id; the entry claimed
+// longest ago is reused when the table is full.
+uint32_t bbLockTotal(uint32_t id) {
+  uint32_t i;
+  for (i = 0; i < kBBLockTotalSlots && gBBLockTotalId[i] != id; ++i) {
+  }
+  if (i == kBBLockTotalSlots) {
+    i = gBBLockTotalNext++ % kBBLockTotalSlots;
+    gBBLockTotalId[i] = id;
+    gBBLockTotal[i] = 0;
+  }
+  return ++gBBLockTotal[i];
+}
+
+// Gate held. Protection word of the shared info block; 0 when the surface is
+// gone or has no backing yet.
+uint64_t bbSurfaceProt(const Surface *s) {
+  return s && s->kva ? get64(s->kva + s->infoOffset + info::protection) : 0ULL;
+}
+
+// Gate held. backboardd (pid 36) first, from its own budget and for any id;
+// then the primary budget; then the secondary budget for SpringBoard or
+// id >= kSbMinId. Every line uses the lock/unlock snapshot format; the pid 36
+// lines append the cumulative lock count and the protection word.
 bool lockLogDue(uint32_t id) {
+  gBBLockLine = false;
+  if (proc_selfpid() == kBBPid && gBBLockLog < kBBLockLogBudget) {
+    ++gBBLockLog;
+    gBBLockLine = true;
+    return true;
+  }
   if (gLockLog < kLockLogBudget) return gLockLog++ < kLockLogBudget;
   const bool sb = proc_selfpid() == kSbPid || id >= kSbMinId;
   if (!sb || gSbLockLog >= kSbLockLogBudget) return false;
@@ -129,6 +185,13 @@ bool takeLockSnap(LockSnap *out) {
 }
 
 void logLockSnap(const LockSnap &l, int pid) {
+  if (l.bb) {
+    // pid 36 line: the base format plus the cumulative count and the word.
+    IOLog("Y35A-IOSURF: %s id=%u opt=0x%x seed=%u locks=%u pid=%d total=%u prot=0x%llx\n",
+          l.isUnlock ? "unlock" : "lock", l.id, l.opts, l.seed, l.locks, pid, l.total,
+          static_cast<unsigned long long>(l.prot));
+    return;
+  }
   if (l.isUnlock)
     IOLog("Y35A-IOSURF: unlock id=%u opt=0x%x seed=%u locks=%u pid=%d\n", l.id, l.opts, l.seed,
           l.locks, pid);
@@ -136,6 +199,47 @@ void logLockSnap(const LockSnap &l, int pid) {
     IOLog("Y35A-IOSURF: lock id=%u opt=0x%x seed=%u locks=%u pid=%d\n", l.id, l.opts, l.seed,
           l.locks, pid);
 }
+
+// Selector 0x1a snapshot for backboardd: the EDR factor pair as requested and
+// as stored, copied under the gate. externalMethod logs it after IOLockUnlock.
+struct BulkSnap {
+  bool valid;
+  uint32_t id, in5c, in60, out5c, out60;
+  uint64_t mask;
+};
+BulkSnap gBulkSnap = {};
+
+// Gate held. Says whether this selector 0x1a call earns a pid 36 line.
+bool bbBulkLogDue() { return proc_selfpid() == kBBPid && gBBBulkLog < kBBBulkLogBudget; }
+
+// Gate held, after setBulkAttachments: the stored pair is what the call left.
+void fillBulkSnap(const uint8_t *in, uint32_t inLen, uint32_t id, const Surface *s) {
+  ++gBBBulkLog;
+  gBulkSnap.valid = true;
+  gBulkSnap.id = id;
+  const bool full = in && inLen == kBulkAttachBytes;
+  gBulkSnap.mask = full ? get64(in + kBulkAttachMaskOff) : 0;
+  gBulkSnap.in5c = full ? get32(in + 0x5c) : 0;
+  gBulkSnap.in60 = full ? get32(in + 0x60) : 0;
+  gBulkSnap.out5c = s ? get32(s->bulkAttachments + 0x5c) : 0;
+  gBulkSnap.out60 = s ? get32(s->bulkAttachments + 0x60) : 0;
+}
+
+bool takeBulkSnap(BulkSnap *out) {
+  if (!gBulkSnap.valid) return false;
+  *out = gBulkSnap;
+  gBulkSnap.valid = false;
+  return true;
+}
+
+void logBulkSnap(const BulkSnap &b, int pid) {
+  IOLog("Y35A-IOSURF: bulk id=%u mask=0x%llx in=%u,%u stored=%u,%u pid=%d\n", b.id,
+        static_cast<unsigned long long>(b.mask), b.in5c, b.in60, b.out5c, b.out60, pid);
+}
+
+// Outside the gate. backboardd reject lines come from their own budget, so
+// every reject of pid 36 is logged whatever the selector and the reject budget.
+bool bbRejectLogDue() { return proc_selfpid() == kBBPid && gBBRejectLog++ < kBBRejectLogBudget; }
 
 // Physical address of segment 0 of the backing descriptor; 0 when unknown.
 uint64_t backingPhys(IOBufferMemoryDescriptor *bmd) {
@@ -400,7 +504,7 @@ IOReturn QcomIOSurfaceRoot::createLocked(const CreateParams &p, uint32_t *id) {
   ++native_iosurface_creates;
   // Gate held: copy the facts now, the caller logs after unlocking. bmd is
   // non-null here (checked above); phys stays 0 if the segment is unavailable.
-  if (createLogDue() || sbCreateLogDue(nid)) {
+  if (createLogDue() || sbCreateLogDue(nid) || bbCreateLogDue()) {
     gCreateSnap.valid = true;
     gCreateSnap.id = nid;
     gCreateSnap.w = s->width;
@@ -764,12 +868,16 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
         }
         if (lockLogDue(id)) {
           const Surface *ls = owner_->tableLocked().find(id);
+          const bool bb = gBBLockLine;
           gLockSnap.valid = ls != nullptr;
           gLockSnap.isUnlock = false;
           gLockSnap.id = id;
           gLockSnap.opts = opts;
           gLockSnap.seed = ls ? ls->seed : 0;
           gLockSnap.locks = ls ? ls->locks : 0;
+          gLockSnap.bb = bb;
+          gLockSnap.total = bb ? bbLockTotal(id) : 0;
+          gLockSnap.prot = bb ? bbSurfaceProt(ls) : 0;
         }
         return r;
       }
@@ -780,12 +888,16 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       *outLen = kSeedBytes;
       if (lockLogDue(id)) {
         const Surface *us = owner_->tableLocked().find(id);
+        const bool bb = gBBLockLine;
         gLockSnap.valid = us != nullptr;
         gLockSnap.isUnlock = true;
         gLockSnap.id = id;
         gLockSnap.opts = opts;
         gLockSnap.seed = seed;
         gLockSnap.locks = us ? us->locks : 0;
+        gLockSnap.bb = bb;
+        gLockSnap.total = bb ? bbLockTotal(id) : 0;
+        gLockSnap.prot = bb ? bbSurfaceProt(us) : 0;
       }
       return kIOReturnSuccess;
     }
@@ -810,7 +922,10 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
     case kSelSetBulkAttachments: {
       const uint32_t id = bulkAttachId(in, inLen);
       if (refIndex(id) < 0) return kIOReturnNotFound;
-      return toIOReturn(owner_->tableLocked().setBulkAttachments(in, inLen));
+      const bool bbBulk = bbBulkLogDue();
+      const IOReturn r = toIOReturn(owner_->tableLocked().setBulkAttachments(in, inLen));
+      if (bbBulk) fillBulkSnap(in, inLen, id, owner_->tableLocked().find(id));
+      return r;
     }
     case kSelCreateMachPort: {
       const uint32_t id = uint32_t(a->scalarInput[0]);
@@ -860,7 +975,7 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   if ((a->structureInputDescriptor && a->structureInputSize) ||
       (a->structureOutputDescriptor && a->structureOutputSize)) {
     ++native_iosurface_rejects;
-    if (rejLogDue())
+    if (rejLogDue() || bbRejectLogDue())
       IOLog("Y35A-IOSURF: reject sel=0x%x reason=descriptor-conflict pid=%d\n", selector,
             proc_selfpid());
     return kIOReturnBadArgument;
@@ -868,7 +983,7 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   if ((a->structureInputDescriptor && selector != kSelCreate && selector != kSelSetValue) ||
       (a->structureOutputDescriptor && selector != kSelCopyAllValues)) {
     ++native_iosurface_rejects;
-    if (rejLogDue())
+    if (rejLogDue() || bbRejectLogDue())
       IOLog("Y35A-IOSURF: reject sel=0x%x reason=descriptor pid=%d\n", selector, proc_selfpid());
     return kIOReturnBadArgument;
   }
@@ -884,7 +999,7 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
       checkShape(selector, a->scalarInputCount, inLen64, outCap, a->scalarOutputCount);
   if (shape != Ok) {
     ++native_iosurface_rejects;
-    if (rejLogDue())
+    if (rejLogDue() || bbRejectLogDue())
       IOLog("Y35A-IOSURF: reject sel=0x%x reason=%s e=%u pid=%d\n", selector,
             shape == ErrSelector ? "selector" : "shape", shape, proc_selfpid());
     return toIOReturn(shape);
@@ -892,6 +1007,9 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   if ((!a->structureInputDescriptor && a->structureInputSize && !a->structureInput) ||
       (!a->structureOutputDescriptor && a->structureOutputSize && !a->structureOutput)) {
     ++native_iosurface_rejects;
+    if (bbRejectLogDue())
+      IOLog("Y35A-IOSURF: reject sel=0x%x reason=null-buffer e=%u pid=%d\n", selector,
+            uint32_t(ErrArg), proc_selfpid());
     return kIOReturnBadArgument;
   }
   const uint32_t inLen = uint32_t(inLen64);
@@ -957,8 +1075,10 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   const uint32_t n = track ? gIosLog++ : 0xffffffffu;
   CreateSnap csnap = {};
   LockSnap lsnap = {};
+  BulkSnap bsnap = {};
   const bool haveCreate = takeCreateSnap(&csnap);
   const bool haveLock = takeLockSnap(&lsnap);
+  const bool haveBulk = takeBulkSnap(&bsnap);
   IOLockUnlock(owner_->gate());
   mach_port_name_t createdPort = MACH_PORT_NULL;
   if (createToken) {
@@ -1002,11 +1122,12 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   } else {
     a->structureOutputSize = r == kIOReturnSuccess ? outLen : 0;
   }
-  const bool rejDue = r != kIOReturnSuccess && rejLogDue();
+  const bool rejDue = r != kIOReturnSuccess && (rejLogDue() || bbRejectLogDue());
   // Log after unlock: simple current-task pid read (matches NativeDisplay).
   const int pid = proc_selfpid();
   if (haveCreate) logCreateSnap(csnap, pid);
   if (haveLock) logLockSnap(lsnap, pid);
+  if (haveBulk) logBulkSnap(bsnap, pid);
   if (selector == kSelCreateMachPort && r == kIOReturnSuccess && portCreateLogDue())
     IOLog("Y35A-IOSURF: port create id=%u name=0x%x pid=%d\n", in0, uint32_t(createdPort), pid);
   else if (selector == kSelLookupFromMachPort && machResolvedId != 0 && r == kIOReturnSuccess &&
