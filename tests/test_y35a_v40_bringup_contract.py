@@ -5,7 +5,10 @@ Only the display driver artifact moves, to the first DisplayBundle run on top
 of the v40 QcomIOSurface (111099d) and QcomDisplay (a20317a) commits.
 No display or IOSurface behavior changes: the v40 driver commits only add
 the page-surface pixel probe, thread ids on the pid 36 lock lines, the
-one-shot SwapEndNZ word dump and the bounded bbok selector lines."""
+one-shot SwapEndNZ word dump and the bounded bbok selector lines.
+
+Stage 2 is "UniXNU native build" run 50551308637; the downloaded kernel is
+pinned by run id and sha256, and must carry the v40 log formats."""
 import hashlib
 import json
 import shutil
@@ -33,6 +36,11 @@ DISPLAY_ARCHIVE_SHA = "7e4bbced1536bdde64367bcd0fe92a112eccb4688123a562b374a514f
 DISPLAY_ARCHIVE_SIZE = 142496
 DISPLAY_BUNDLE_SHA = "b71e6d1b81474d70cd6f0e0a176edde631654b94f2752dcb2c7a9edd3ef9cea8"
 V39_ARCHIVE_SHA = "248f4949fccf536b717bddc6479a3a530dfe2d2ef1dc78caac4a8546e9a5a844"
+# Stage 2 "UniXNU native build" run 50551308637 on 7a2a383 (the manifest commit), downloaded to
+# /Volumes/Mobile/unixnu-builds/m7-v40-50551308637.
+KERNEL_RUN = 50551308637
+KERNEL_SHA = "7da6883ae96c8f33bdc7e542d3a5a3e5c80eaaa6574f02520767d602684be473"
+V39_KERNEL_SHA = "73cbf68630b1c980ab11e5e63b4b9c2a6656f8d953431f57253fc5959672d9c2"
 IOSURFACE_CPP = ROOT / "drivers/QcomIOSurface/NativeIOSurfaceRoot.cpp"
 DISPLAY_CPP = ROOT / "drivers/QcomDisplay/NativeDisplay.cpp"
 
@@ -117,6 +125,10 @@ def test_v39_files_unmodified():
     assert r.returncode == 0
 
 
+def test_v40_kernel_pins_are_a_new_build():
+    assert KERNEL_SHA != V39_KERNEL_SHA and KERNEL_RUN != DISPLAY_RUN
+
+
 def test_v40_log_formats_are_present():
     iso, disp = IOSURFACE_CPP.read_text(), DISPLAY_CPP.read_text()
     assert "Y35A-IOSURF: PxProbe id=%u seed=%u fullNz=%u sum=%08x first=%u,%u:%06x pxQ1=%06x " in iso
@@ -126,18 +138,49 @@ def test_v40_log_formats_are_present():
 
 
 def _downloaded_v40_kernels():
+    """Every m7-v40-* kernel download whose kernel-artifact.json identifies it
+    as the pinned Stage 2 build (KERNEL_RUN) carrying the pinned display bundle."""
     base = Path("/Volumes/Mobile/unixnu-builds")
     if not base.is_dir():
         return []
-    return sorted(base.glob(f"m7-v40-{DISPLAY_RUN}*/kernel/mach.development.t7001.unstripped"))
+    found = []
+    for k in sorted(base.glob("m7-v40-*/kernel/mach.development.t7001.unstripped")):
+        art = k.parent.parent / "kernel-artifact.json"
+        if not art.is_file():
+            continue
+        a = load(art)
+        if a.get("run_id") == KERNEL_RUN and a.get("kernel_sha256") == KERNEL_SHA:
+            found.append(k)
+    return found
+
+
+def test_downloaded_v40_kernel_is_present_and_identified():
+    """The strings check below is parametrized over the downloads it can identify.
+    With no identified kernel it would silently skip, so this test makes a wrong
+    KERNEL_RUN or KERNEL_SHA pin (or a discovery filter that matches anything)
+    fail instead."""
+    kernels = _downloaded_v40_kernels()
+    if not Path("/Volumes/Mobile/unixnu-builds").is_dir():
+        pytest.skip("unixnu-builds volume not mounted")
+    assert kernels, f"no m7-v40 download identified as run {KERNEL_RUN} with sha {KERNEL_SHA}"
+    assert len(kernels) == 1, kernels
+    art = load(kernels[0].parent.parent / "kernel-artifact.json")
+    assert art["run_id"] == KERNEL_RUN
+    assert art["kernel_sha256"] == KERNEL_SHA
 
 
 @pytest.mark.parametrize("kernel", _downloaded_v40_kernels())
 def test_downloaded_v40_kernel_carries_the_v40_strings(kernel):
+    assert h(kernel) == KERNEL_SHA
+    bp = load(kernel.parent.parent / "build-provenance.json")
+    assert bp["display_driver_integration"]["archive_sha256"] == DISPLAY_ARCHIVE_SHA
+    assert bp["display_driver_integration"]["status"] == "passed"
+    assert bp["display_driver_integration"]["missing_symbols"] == []
     strings = shutil.which("strings")
     if not strings:
         pytest.skip("strings unavailable")
     out = subprocess.run([strings, str(kernel)], capture_output=True, text=True, check=True).stdout
     assert "Y35A-IOSURF: PxProbe id=" in out
+    assert "Y35A-IOSURF: %s id=%u opt=0x%x seed=%u locks=%u pid=%d total=%u prot=0x%llx tid=0x%llx" in out
     assert "Y35A-DISP: SwapEndNZ id=" in out
     assert "Y35A-DISP: bbok sel=" in out
