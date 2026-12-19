@@ -440,14 +440,23 @@ void NativeDisplay::vsyncTick() {
     const uint64_t ts = mach_absolute_time();
     io_user_reference_t args[6] = {uint32_t(ts), uint32_t(ts >> 32), uint32_t(cnt),
                                    uint32_t(cnt >> 32), 0, 0};
+    uint32_t lastRc = 0;
     for (uint32_t i = 0; i < n; i++) {
       const IOReturn rc = snap[i].uc->sendVsyncAsync(snap[i].ref, args, 6);
+      lastRc = uint32_t(rc);
       IOLockLock(gate);
       const uint32_t logN = vsyncSentLog < 3 ? vsyncSentLog++ : 3;
       IOLockUnlock(gate);
       if (logN < 3) IOLog("Y35A-DISP: vsync sent n=%u rc=0x%x\n", uint32_t(cnt), uint32_t(rc));
       snap[i].uc->release();
     }
+    // W75-1: delivery proof past the first three ticks. The first-3 lines above
+    // show the timer fires during bring-up; this sparse sample shows it is
+    // still firing after client churn (one line per 128 delivered ticks, about
+    // 0.47 Hz of output at 60 Hz).
+    if ((cnt & 127u) == 0)
+      IOLog("Y35A-DISP: vsync tick cnt=%llu n=%u rc=0x%x\n",
+            static_cast<unsigned long long>(cnt), n, lastRc);
   }
   if (rearm && vsyncTimer) vsyncTimer->setTimeoutMS(vsyncPeriodMs);
 }
@@ -553,8 +562,12 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
           static_cast<unsigned long long>(in0), static_cast<unsigned long long>(in1), defId);
   // W35B-2: total swaps past 8 stay clearly visible (9, 14, 19, every 30th),
   // so bring-up can see steady-state progress without flooding.
-  if (isSwapEnd && (swapN < 5 || swapN == 9 || swapN == 14 || swapN == 19 ||
-                    swapN % 30 == 0))
+  // W75-1: a SwapEnd that carries layers is ALWAYS logged, so a late frame
+  // (swapN >= 8, off the sparse pattern) can no longer vanish from the log.
+  // Layer-less SwapEnds keep the sparse pattern: those are the high-rate
+  // bookkeeping calls that used to be the only thing the sparse gate saved.
+  if (isSwapEnd && (layers > 0 || swapN < 5 || swapN == 9 || swapN == 14 ||
+                    swapN == 19 || swapN % 30 == 0))
     IOLog("Y35A-DISP: SwapEnd swaps=%u layers=%u ids=%u,%u,%u rc=%u dropped=%u why=%u maskExtra=%x skip=%u\n",
           swaps, layers, id0, id1, id2, rc, dropped, why, maskExtra, skipInv);
   if (isSwapEnd && blitValid)

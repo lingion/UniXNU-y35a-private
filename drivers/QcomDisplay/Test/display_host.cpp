@@ -660,51 +660,60 @@ int main() {
     }
     puts("21. sampleBlitStat null/insane Src -> zeroed {0,0,0,0,0}: ok");
   }
-  // 22. swapEndFrame populates lastBlitValid/lastBlitSid/lastBlitStat only on
-  //     gate swaps (swaps before completion: <8, 9, 14, 19, every 30th)
+  // 22. swapEndFrame BlitStat sampling, W75-1 contract: a SwapEnd that carries
+  //     layers is ALWAYS sampled (late frames can never be logged without their
+  //     BlitStat/BlitFull); a SwapEnd with no layers keeps the sparse gate
+  //     (swaps before completion: <8, 9, 14, 19, every 30th).
   {
     Session q;
     q.resolver.fn = resolver; q.resolver.ctx = &gSurf;
-    const bool expectValid[] = {true, true, true, true, true, true, true, true,
-                               false, true, false, false, false, false,
-                               true, false, false, false, false, true};
+    // swaps 1..20 all carry a layer -> valid on every swap, gate or not
     for (uint32_t k = 0; k < 20; ++k) {
       const uint64_t i = begin(q, fb);
       std::vector<uint8_t> t = frame(uint32_t(i));
       addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
       assert(end(q, fb, t) == Ok);
-      if (expectValid[k]) {
-        assert(q.lastBlitValid);
-        assert(q.lastBlitSid == 7);
-        assert(blitStatEqual(q.lastBlitStat, sampleBlitStat(gSurf[0].s)));
-      } else {
-        assert(!q.lastBlitValid);
-      }
+      assert(q.lastBlitValid);
+      assert(q.lastBlitSid == 7);
+      assert(blitStatEqual(q.lastBlitStat, sampleBlitStat(gSurf[0].s)));
+      (void)k;
     }
-    // swaps 20..28 are unlogged (steady state): gate sees swaps == 20..28
+    // swaps 21..29 carry a layer too: still valid, still sampled
     for (uint32_t k = 20; k < 29; ++k) {
       const uint64_t i = begin(q, fb);
       std::vector<uint8_t> t = frame(uint32_t(i));
       addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
       assert(end(q, fb, t) == Ok);
-      assert(!q.lastBlitValid);
+      assert(q.lastBlitValid && q.lastBlitSid == 7);
     }
-    // swap 29 (swaps==29 before completion): (29+1)%30 == 0 -> logged
+    // a layer-LESS SwapEnd never marks the stat valid: there is no composed
+    // layer to sample, whether or not the swap falls on a sparse gate slot
+    // (swaps==28 -> off the pattern; swaps==29 -> (29+1)%30 == 0 on it)
     {
+      q.swaps = 28;
+      const uint64_t i = begin(q, fb);
+      std::vector<uint8_t> t = frame(uint32_t(i));  // no layers
+      assert(end(q, fb, t) == Ok);
+      assert(!q.lastBlitValid);
+      assert(q.lastSwapLayers == 0);
+    }
+    {
+      const uint64_t i = begin(q, fb);
+      std::vector<uint8_t> t = frame(uint32_t(i));  // no layers
+      assert(end(q, fb, t) == Ok);
+      assert(!q.lastBlitValid);
+      assert(q.lastSwapLayers == 0);
+    }
+    // a layer-carrying SwapEnd off the sparse pattern is now sampled:
+    // the two layer-less swaps above leave swaps==30 -> (30+1)%30 != 0
+    {
+      assert(q.swaps == 30);
       const uint64_t i = begin(q, fb);
       std::vector<uint8_t> t = frame(uint32_t(i));
       addLayer(t, 0, 8, Rect{0, 0, W, H}, Rect{0, 0, W, H});
       assert(end(q, fb, t) == Ok);
       assert(q.lastBlitValid && q.lastBlitSid == 8);
       assert(blitStatEqual(q.lastBlitStat, sampleBlitStat(gSurf[1].s)));
-    }
-    // swap 30 (swaps==30 before completion): (30+1)%30 != 0 -> unlogged
-    {
-      const uint64_t i = begin(q, fb);
-      std::vector<uint8_t> t = frame(uint32_t(i));
-      addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
-      assert(end(q, fb, t) == Ok);
-      assert(!q.lastBlitValid);
     }
     // a frame whose layers are all dropped never marks the stat valid,
     // even when the gate would otherwise log it (swaps reset to a gate slot)
@@ -730,7 +739,7 @@ int main() {
       assert(end(q, fb, t2) == ErrArg);
       assert(!q.lastBlitValid);
     }
-    puts("22. swapEndFrame BlitStat gate (<8, 9, 14, 19, 30th) + reset: ok");
+    puts("22. swapEndFrame BlitStat always sampled when layers>0, sparse gate when layers==0: ok");
   }
 
   // ---- W36B-2: full-frame scan, FB pattern, hold ----

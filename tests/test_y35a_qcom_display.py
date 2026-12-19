@@ -138,18 +138,21 @@ def test_w35b2_blitstat_contract():
     assert 'const uint32_t y = (gy * s.h) / 32;' in CORE
     assert 'const uint32_t x = (gx * s.w) / 32;' in CORE
     assert '(uint32_t(p[2]) << 16) | (uint32_t(p[1]) << 8) | uint32_t(p[0])' in CORE
-    # Session state + sparse gate in swapEndFrame (swaps read before complete)
+    # Session state + sparse gate in swapEndFrame (swaps read before complete).
+    # W75-1: a layer-carrying frame is always sampled so its BlitStat/BlitFull
+    # are always logged; only layer-less frames keep the sparse gate.
     for decl in ('BlitStat lastBlitStat = {0, 0, 0, 0, 0};',
                  'uint32_t lastBlitSid = 0;', 'bool lastBlitValid = false;'):
         assert decl in CORE
     assert 'lastBlitValid = false;\n    SwapFrame fr;' in CORE
     assert ('if (swaps < 8 || swaps == 9 || swaps == 14 || swaps == 19 ||\n'
-            '        ((swaps + 1) % 30) == 0) {' in CORE)
+            '        ((swaps + 1) % 30) == 0 || lastSwapLayers > 0) {' in CORE)
     assert 'lastBlitStat = sampleBlitStat(srcs[i]);' in CORE
     assert 'lastBlitSid = fr.layer[i].surface;' in CORE
-    # kernel shell: extended SwapEnd gate + BlitStat log line
-    assert ('if (isSwapEnd && (swapN < 5 || swapN == 9 || swapN == 14 || '
-            'swapN == 19 ||\n                    swapN % 30 == 0))' in CPP)
+    # kernel shell: extended SwapEnd gate + BlitStat log line.
+    # W75-1: layers > 0 always logs; layer-less swaps keep the sparse pattern.
+    assert ('if (isSwapEnd && (layers > 0 || swapN < 5 || swapN == 9 || '
+            'swapN == 14 ||\n                    swapN == 19 || swapN % 30 == 0))' in CPP)
     assert ('Y35A-DISP: BlitStat swap=%u sid=%u nz=%u/1024 sum=%08x px0=%06x "\n'
             '          "pxQ1=%06x pxMid=%06x\\n' in CPP)
     assert 'const bool blitValid = session.lastBlitValid;' in CPP
@@ -160,6 +163,32 @@ def test_w35b2_blitstat_contract():
 def test_no_mdp_register_access_and_tmark_slots():
     assert 'native_display_tmark_e5' in CPP and 'native_display_tmark_e6' in CPP
     assert not re.search(r'0x1a9|ml_io_map|MDP_', CPP)
+
+
+def test_w75_1_vsync_heartbeat_and_swapsend_always_log():
+    """W75-1: delivery proof past the first three ticks, and no silent drops.
+
+    Red if the sparse heartbeat is removed, if it moves ahead of the send loop
+    (rc would then no longer be a delivery result), or if a late layer-carrying
+    SwapEnd can fall out of the log again.
+    """
+    tick = CPP.index('void NativeDisplay::vsyncTick()')
+    tick_end = CPP.index('IOReturn NativeDisplay::dispatchCall', tick)
+    body = CPP[tick:tick_end]
+    # sparse heartbeat: one line per 128 delivered ticks
+    assert 'if ((cnt & 127u) == 0)' in body
+    assert ('IOLog("Y35A-DISP: vsync tick cnt=%llu n=%u rc=0x%x\\n",\n'
+            '            static_cast<unsigned long long>(cnt), n, lastRc);' in body)
+    # rc must come from the send loop, so the heartbeat sits after it
+    send = body.index('sendVsyncAsync(snap[i].ref, args, 6)')
+    assert body.index('if ((cnt & 127u) == 0)') > send
+    assert 'lastRc = uint32_t(rc);' in body
+    # the original first-3 bring-up lines stay
+    assert 'if (logN < 3) IOLog("Y35A-DISP: vsync sent n=%u rc=0x%x\\n"' in body
+    # SwapEnd: layers > 0 is logged unconditionally (late frames included)
+    assert 'if (isSwapEnd && (layers > 0 || swapN < 5 || swapN == 9 || swapN == 14 ||' in CPP
+    # and the matching sample condition, so BlitStat/BlitFull follow the line
+    assert '|| lastSwapLayers > 0) {' in CORE
 
 
 def test_bundle_closure_and_symbol():

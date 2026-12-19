@@ -799,8 +799,14 @@ struct Session {
     // source surface. Sparse gate (first 8, then 9/14/19 and every 30th)
     // keeps steady-state frames at zero cost; `swaps` is still the count
     // BEFORE this frame completes.
+    // W75-1: the SwapEnd line is now logged on every frame that carries a
+    // layer, so the sampled layer is taken on every such frame too. Without
+    // that, a layer-carrying frame outside the sparse gate would log with no
+    // BlitStat/BlitFull at all. The extra cost is one 32x32 grid sample plus
+    // one full-surface scan per layer-carrying frame; the sparse gate remains
+    // for layer-less bookkeeping swaps, which are the high-rate ones.
     if (swaps < 8 || swaps == 9 || swaps == 14 || swaps == 19 ||
-        ((swaps + 1) % 30) == 0) {
+        ((swaps + 1) % 30) == 0 || lastSwapLayers > 0) {
       for (uint32_t i = kMaxLayers; i-- > 0;) {
         if (use[i]) {
           lastBlitStat = sampleBlitStat(srcs[i]);
