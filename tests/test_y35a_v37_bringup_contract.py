@@ -26,7 +26,7 @@ V36P = ROOT / "ci/native-source-provenance.r208-ios12-bringup-v36.json"
 V37 = ROOT / "ci/native-build-manifest.r208-ios12-bringup-v37.json"
 V37P = ROOT / "ci/native-source-provenance.r208-ios12-bringup-v37.json"
 SB_BT_V10 = "patches/xnu/native-y35a-sb-bt-v10.patch"
-SB_BT_V10_SHA = "effe571ab251f7ab1fb41f4356f13c8b183da207df3062dd7c448e7a06e03275"
+SB_BT_V10_SHA = "cb474a76f16c5923cbcbe7bcdbc3cbd5d06dd2aa08bec209eabee06087d67310"
 BURN_DB_V1 = "patches/xnu/native-y35a-burn-darkboot-v1.patch"
 BURN_DB_V1_SHA = "4dd8fd00c53facb651db11c9c663f2681ac81a14087d074589a4f29af17b7d2d"
 DISPLAY_SHA = "83c112a7ad1b04508ab9276c6ef2743cbb1d74fb"
@@ -89,7 +89,20 @@ def test_sb_bt_v10_timer_dumps_and_setup_high_cap():
     lock = text.rindex("STACKSHOT_SUBSYS_LOCK();", 0, call)
     unlock = text.index("STACKSHOT_SUBSYS_UNLOCK();", call)
     assert lock < call < unlock
-    assert "task_threads(y35a_task, &y35a_tl, &y35a_tn) != KERN_SUCCESS" in added
+    # proc_exiting and task_threads have no header visible from osfmk, so both
+    # are declared here; kfree is the two-argument kalloc.h macro
+    assert "task_threads(y35a_task, &y35a_tl, &y35a_tn) != 0" in added
+    assert "extern int               proc_exiting(void *p);" in added
+    assert "extern int               task_threads(task_t task, thread_act_array_t *out," in added
+    assert "extern void              kfree(void *addr, vm_size_t size);" not in text
+    # the stackshot mutex and its lock macros are declared above the timer
+    # callout, and only once in the file
+    mutex_decl = "static lck_mtx_t        stackshot_subsys_mutex;"
+    assert added.count(mutex_decl) == 1 and removed.count(mutex_decl) == 1
+    assert text.index(mutex_decl) < text.index("y35a_sb_timer_fn(thread_call_param_t")
+    for macro in ("#define STACKSHOT_SUBSYS_LOCK()", "#define STACKSHOT_SUBSYS_TRY_LOCK()",
+                  "#define STACKSHOT_SUBSYS_UNLOCK()"):
+        assert added.count(macro) == 1 and removed.count(macro) == 1
     assert "thread_deallocate(y35a_tl[y35a_i]);" in added
     assert "kfree(y35a_tl," in added
     assert "stack_snapshot" not in added

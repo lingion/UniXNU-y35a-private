@@ -1,4 +1,5 @@
 diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 4a93d4a..e7233e8 100644
 --- a/osfmk/kern/kern_stackshot.c
 +++ b/osfmk/kern/kern_stackshot.c
 @@ -53,6 +53,7 @@
@@ -19,7 +20,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
   */
  #define Y35A_SB_BT_MAX 80
  #define Y35A_SB_BT_NF 24
-@@ -230,6 +234,306 @@ static struct y35a_sb_bt_ent y35a_sb_bt_ents[Y35A_SB_BT_MAX];
+@@ -230,6 +234,314 @@ static struct y35a_sb_bt_ent y35a_sb_bt_ents[Y35A_SB_BT_MAX];
  static int y35a_sb_bt_n;
  /* per-process captured counts: 0=SpringBoard 1=backboardd 2=datamigrator 3=mediaserverd 4=lsd 5=profiled 6=migrationpluginwrapper 7=installd 8=containermanagerd 9=assertiond 10=Setup 11=accountsd 12=securityd 13=keybagd 14=lockdownd 15=mobileactivationd 16=AppleCredentialManager 17=MobileGestaltHelper 18=cfprefsd */
  static int y35a_sb_bt_pn[Y35A_SB_BT_NPROC];
@@ -159,11 +160,19 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +static volatile SInt32 y35a_sb_t_next;
 +static volatile SInt32 y35a_sb_t_runs = Y35A_SB_T_N;
 +static uint32_t y35a_sb_r_seq;   /* ReportCrash dumps only; drives its gap */
++
++/* Stackshot subsystem mutex (moved up from the top of the stackshot code so the y35a timer callout can take it) */
++static lck_mtx_t        stackshot_subsys_mutex;
++#define STACKSHOT_SUBSYS_LOCK() lck_mtx_lock(&stackshot_subsys_mutex)
++#define STACKSHOT_SUBSYS_TRY_LOCK() lck_mtx_try_lock(&stackshot_subsys_mutex)
++#define STACKSHOT_SUBSYS_UNLOCK() lck_mtx_unlock(&stackshot_subsys_mutex)
 +extern task_t            proc_task(void *p);
 +extern int               proc_iterate(unsigned int flags, int (*callout)(void *, void *),
 +    void *arg, void *filterfn, void *filterarg);
 +extern void              thread_deallocate(thread_t th);
-+extern void              kfree(void *addr, vm_size_t size);
++extern int               proc_exiting(void *p);
++extern int               task_threads(task_t task, thread_act_array_t *out,
++    mach_msg_type_number_t *count);
 +
 +#if defined(__arm64__)
 +static void
@@ -250,7 +259,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	if (y35a_task == TASK_NULL) {
 +		return 0;
 +	}
-+	if (task_threads(y35a_task, &y35a_tl, &y35a_tn) != KERN_SUCCESS) {
++	if (task_threads(y35a_task, &y35a_tl, &y35a_tn) != 0) {
 +		return 0;
 +	}
 +	for (y35a_i = 0; y35a_i < y35a_tn; y35a_i++) {
@@ -326,7 +335,20 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  extern uint64_t         proc_uniqueid(void *p);
  extern uint64_t         proc_was_throttled(void *p);
  extern uint64_t         proc_did_throttle(void *p);
-@@ -791,7 +1095,7 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+@@ -303,11 +615,7 @@ static boolean_t validate_next_addr = TRUE;
+ static lck_grp_t       *stackshot_subsys_lck_grp;
+ static lck_grp_attr_t  *stackshot_subsys_lck_grp_attr;
+ static lck_attr_t      *stackshot_subsys_lck_attr;
+-static lck_mtx_t        stackshot_subsys_mutex;
+-
+-#define STACKSHOT_SUBSYS_LOCK() lck_mtx_lock(&stackshot_subsys_mutex)
+-#define STACKSHOT_SUBSYS_TRY_LOCK() lck_mtx_try_lock(&stackshot_subsys_mutex)
+-#define STACKSHOT_SUBSYS_UNLOCK() lck_mtx_unlock(&stackshot_subsys_mutex)
++/* stackshot_subsys_mutex and its lock macros: declared earlier, by the y35a v10 timer code */
+ 
+ #define SANE_BOOTPROFILE_TRACEBUF_SIZE (64ULL * 1024ULL * 1024ULL)
+ #define SANE_TRACEBUF_SIZE (8ULL * 1024ULL * 1024ULL)
+@@ -791,7 +1099,7 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
  			uint64_t y35a_gap = Y35A_SB_MIN_GAP_TICKS;
  			boolean_t y35a_due;
  
@@ -335,7 +357,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  				y35a_gap = Y35A_SB_LATE_GAP_TICKS;
  			}
  			y35a_due = (y35a_sb_last_dump == 0) ||
-@@ -799,7 +1103,9 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+@@ -799,7 +1107,9 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
  			if (y35a_due && OSDecrementAtomic(&y35a_sb_runs) > 0) {
  				y35a_sb_last_dump = y35a_now;
  				y35a_sb_dump_seq++;
@@ -345,7 +367,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  			}
  		}
  
-@@ -815,55 +1121,8 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+@@ -815,55 +1125,8 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
  		ml_set_interrupts_enabled(prev_interrupt_state);
  
  		if (y35a_sb_armed) {
@@ -402,7 +424,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  		}
  
  		/* record the duration that interupts were disabled */
-@@ -1688,53 +1947,10 @@ kcdata_record_thread_snapshot(
+@@ -1688,53 +1951,10 @@ kcdata_record_thread_snapshot(
  					const char *y35a_bn = proc_name_address(task->bsd_info);
  					boolean_t y35a_bn_ok = (y35a_bn != NULL) &&
  					    ml_validate_nofault((vm_offset_t)y35a_bn, 16);
