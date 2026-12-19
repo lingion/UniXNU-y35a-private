@@ -711,6 +711,14 @@ class Table {
     s.refs = s.locks = s.useCount = s.seed = s.port = 0;
     s.valuesSeed = s.valuesSerializedSize = s.yCbCrMatrix = 0;
     zeroBytes(s.bulkAttachments, info::bulkAttachmentsBytes);
+    // EDR factor 0.0 for every new surface (M7 v38). QuartzCore computes the
+    // factor of a surface as float(u32 @+0x5c) / float(u32 @+0x60) read from
+    // this area of the lock result, and keeps 1.0 when +0x60 is 0. A
+    // CA::Render::Update always carries 0.0, so 0 over 0 (factor 1.0) made
+    // IOMFBDisplay::begin_update discard every page surface. Selector 0x1a
+    // field 13 ({0x5c, 8}) still overwrites both words.
+    put32(s.bulkAttachments + 0x5c, 0);
+    put32(s.bulkAttachments + 0x60, 1);
     s.kva = nullptr;
     s.kernelOwned = false;
     s.planeCount = 0;

@@ -799,6 +799,101 @@ static void test_shared_info_values_and_bulk_attachments() {
   delete b;
 }
 
+// --- M7 v38: new surfaces report an EDR factor of 0 over 1 -----------------
+// QuartzCore CA::Render::iosurface_get_edr_factor copies the attachment area of
+// the cached lock result and computes float(u32 at +0x5c) / float(u32 at +0x60),
+// keeping 1.0 when the denominator is 0. A CA::Render::Update always carries
+// 0.0, and IOMFBDisplay::begin_update drops a page surface whose factor
+// differs, so a zeroed area (0 over 0, factor 1.0) lost every page surface.
+// New surfaces must therefore carry numerator 0 and denominator 1.
+static uint32_t attachU32(const uint8_t *infoBlk, uint32_t off) {
+  return get32(infoBlk + info::bulkAttachments + off);
+}
+
+static float quartzcoreEdrFactor(const uint8_t *infoBlk) {
+  const uint32_t num = attachU32(infoBlk, 0x5c), den = attachU32(infoBlk, 0x60);
+  return den != 0 ? float(int32_t(num)) / float(int32_t(den)) : 1.0f;
+}
+
+static void test_new_surfaces_report_edr_factor_zero_over_one() {
+  Backed *b = new Backed;
+  // A client surface (the shape backboardd creates for a page) and a
+  // kernel-created default surface take the same create() path.
+  const uint32_t client = b->make(P(720, 1280));
+  const uint32_t kernel = b->make(P(720, 1280));
+  CHECK(client != 0 && kernel != 0 && b->t.markKernelOwned(kernel) == Ok);
+  const uint32_t ids[] = {client, kernel};
+  for (size_t i = 0; i < 2; ++i) {
+    const Surface *s = b->t.find(ids[i]);
+    const uint8_t *infoBlk = b->mem[i].data() + s->infoOffset;
+    CHECK(attachU32(infoBlk, 0x5c) == 0);  // numerator
+    CHECK(attachU32(infoBlk, 0x60) == 1);  // denominator
+    CHECK(quartzcoreEdrFactor(infoBlk) == 0.0f);
+    // Everything else in the attachment area is still zero.
+    bool restZero = true;
+    for (uint32_t o = 0; o < info::bulkAttachmentsBytes; ++o)
+      if (o < 0x5c || o >= 0x64) restZero = restZero && infoBlk[info::bulkAttachments + o] == 0;
+    CHECK(restZero);
+    // The defaults survive every later rewrite of the info page.
+    uint32_t seed = 0;
+    CHECK(b->t.lock(ids[i], 0) == Ok);
+    CHECK(b->t.unlock(ids[i], 0, &seed) == Ok && seed == 1);
+    CHECK(b->t.incUse(ids[i]) == Ok && b->t.decUse(ids[i]) == Ok);
+    CHECK(attachU32(infoBlk, 0x5c) == 0 && attachU32(infoBlk, 0x60) == 1);
+    std::vector<uint8_t> out(kLockResultBytes, 0);
+    CHECK(b->t.marshal(ids[i], 0x100000000ull, out.data(), out.size()) == Ok);
+  }
+  // A freed slot that is reused, and a reset table, start again at 0 over 1.
+  bool freed = false;
+  CHECK(b->t.release(client, &freed) == Ok && freed);
+  const uint32_t again = b->make(P(64, 64));
+  CHECK(again != 0);
+  const uint8_t *info2 = b->mem.back().data() + b->t.find(again)->infoOffset;
+  CHECK(attachU32(info2, 0x5c) == 0 && attachU32(info2, 0x60) == 1);
+  b->t.reset();
+  const uint32_t after = b->make(P(64, 64));
+  CHECK(after != 0);
+  const uint8_t *info3 = b->mem.back().data() + b->t.find(after)->infoOffset;
+  CHECK(attachU32(info3, 0x5c) == 0 && attachU32(info3, 0x60) == 1);
+  delete b;
+}
+
+// Selector 0x1a (SetBulkAttachments) stays the one way to change the pair:
+// field 13 covers {0x5c, 8} and replaces both words exactly.
+static void test_set_bulk_attachments_overwrites_edr_pair() {
+  Backed *b = new Backed;
+  const uint32_t id = b->make(P(64, 64));
+  const Surface *s = b->t.find(id);
+  const uint8_t *infoBlk = b->mem.back().data() + s->infoOffset;
+  uint8_t req[kBulkAttachBytes] = {};
+  put64(req + kBulkAttachSizeOff, info::bulkAttachmentsBytes);
+  put64(req + kBulkAttachMaskOff, 1ull << 13);
+  put32(req + kBulkAttachIdOff, id);
+  // A request without field 13 leaves the defaults alone.
+  put64(req + kBulkAttachMaskOff, 1ull << 1);
+  CHECK(b->t.setBulkAttachments(req, sizeof req) == Ok);
+  CHECK(attachU32(infoBlk, 0x5c) == 0 && attachU32(infoBlk, 0x60) == 1);
+  // Field 13: numerator 2, denominator 0 (QuartzCore then reports 1.0).
+  put64(req + kBulkAttachMaskOff, 1ull << 13);
+  put32(req + 0x5c, 2);
+  put32(req + 0x60, 0);
+  CHECK(b->t.setBulkAttachments(req, sizeof req) == Ok);
+  CHECK(attachU32(infoBlk, 0x5c) == 2 && attachU32(infoBlk, 0x60) == 0);
+  CHECK(quartzcoreEdrFactor(infoBlk) == 1.0f);
+  // Field 13 again puts 0 over 1 back, byte for byte.
+  put32(req + 0x5c, 0);
+  put32(req + 0x60, 1);
+  CHECK(b->t.setBulkAttachments(req, sizeof req) == Ok);
+  CHECK(attachU32(infoBlk, 0x5c) == 0 && attachU32(infoBlk, 0x60) == 1);
+  CHECK(quartzcoreEdrFactor(infoBlk) == 0.0f);
+  // A short attachment size skips field 13 (0x5c + 8 > size).
+  put32(req + 0x5c, 7);
+  put64(req + kBulkAttachSizeOff, 0x60);
+  CHECK(b->t.setBulkAttachments(req, sizeof req) == Ok);
+  CHECK(attachU32(infoBlk, 0x5c) == 0);
+  delete b;
+}
+
 int main() {
   testOffsets();
   testPlaneOffsets();
@@ -821,6 +916,8 @@ int main() {
   test_seed_bumps_on_rw_unlock_only();
   test_resolve_rejects_non_bgra();
   test_shared_info_values_and_bulk_attachments();
+  test_new_surfaces_report_edr_factor_zero_over_one();
+  test_set_bulk_attachments_overwrites_edr_pair();
   std::printf("iosurface_host: %d passed, %d failed\n", gPass, gFail);
   return gFail ? 1 : 0;
 }
