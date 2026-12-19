@@ -1,0 +1,64 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -153,7 +153,7 @@
+ extern int              proc_selfpid(void);
+ extern struct proc *     current_proc(void);
+ static volatile SInt32  y35a_sshot_budget = 16;
+-static volatile SInt32  y35a_sb_runs = 3;
++static volatile SInt32  y35a_sb_runs = 4;
+ #define Y35A_SB_MAX 12
+ struct y35a_sb_ent {
+ 	int         pid;
+@@ -198,13 +198,22 @@
+  * v8: adds lockdownd (class 14, cap 6), mobileactivationd (class 15),
+  * AppleCredentialManager (class 16), MobileGestaltHelper (class 17),
+  * and cfprefsd (class 18); 19 classes, 64 slots total.
++ * v9: adds backboardd (class 1) and lsd (class 4) to the 6-thread high-cap
++ * set, so their VSync/render and launch-services threads are not limited to
++ * the first three; still 19 classes, 80 slots total (6 x 4 + 3 x 15).
++ * A fourth dump run with a longer gap (Y35A_SB_LATE_GAP_TICKS) is armed once
++ * two dumps have landed, so the late window is sampled without losing the
++ * early-boot dumps (W74-3 section 4b).
+  */
+-#define Y35A_SB_BT_MAX 64
++#define Y35A_SB_BT_MAX 80
+ #define Y35A_SB_BT_NF 24
+ #define Y35A_SB_BT_NPROC 19
+ #define Y35A_SB_BT_PER_PROC 3
+ #define Y35A_SB_BT_SB_PER_PROC 6
+ #define Y35A_SB_MIN_GAP_TICKS (55ULL * 19200000ULL)
++/* v9: spacing for dump #3 and later, so a fourth run lands well past the
++ * security stack instead of 55s behind dump #2 (W74-3 section 4b). */
++#define Y35A_SB_LATE_GAP_TICKS (100ULL * 19200000ULL)
+ static uint64_t y35a_sb_last_dump;
+ static uint32_t y35a_sb_dump_seq;
+ struct y35a_sb_bt_ent {
+@@ -779,10 +788,15 @@
+ 		y35a_sb_armed = FALSE;
+ 		if (y35a_exec_trace_on()) {
+ 			uint64_t y35a_now = mach_absolute_time();
++			uint64_t y35a_gap = Y35A_SB_MIN_GAP_TICKS;
++			boolean_t y35a_due;
+ 
+-			if ((y35a_sb_last_dump == 0 ||
+-			    (y35a_now - y35a_sb_last_dump) >= Y35A_SB_MIN_GAP_TICKS) &&
+-			    OSDecrementAtomic(&y35a_sb_runs) > 0) {
++			if (y35a_sb_dump_seq >= 2) {
++				y35a_gap = Y35A_SB_LATE_GAP_TICKS;
++			}
++			y35a_due = (y35a_sb_last_dump == 0) ||
++			    ((y35a_now - y35a_sb_last_dump) >= y35a_gap);
++			if (y35a_due && OSDecrementAtomic(&y35a_sb_runs) > 0) {
+ 				y35a_sb_last_dump = y35a_now;
+ 				y35a_sb_dump_seq++;
+ 				y35a_sb_armed = TRUE;
+@@ -1720,7 +1734,7 @@
+ 					}
+ 
+ 					if (y35a_bp >= 0 && y35a_bp < Y35A_SB_BT_NPROC &&
+-					    y35a_sb_bt_pn[y35a_bp] < ((y35a_bp == 0 || y35a_bp == 11 || y35a_bp == 14) ? Y35A_SB_BT_SB_PER_PROC : Y35A_SB_BT_PER_PROC)) {
++					    y35a_sb_bt_pn[y35a_bp] < ((y35a_bp == 0 || y35a_bp == 11 || y35a_bp == 14 || y35a_bp == 1 || y35a_bp == 4) ? Y35A_SB_BT_SB_PER_PROC : Y35A_SB_BT_PER_PROC)) {
+ 						struct y35a_sb_bt_ent *y35a_b = &y35a_sb_bt_ents[y35a_sb_bt_n];
+ 						const uint64_t *y35a_fr = (const uint64_t *)out_addr;
+ 						uint32_t y35a_nf = (uint32_t)saved_count / (uint32_t)sizeof(uint64_t);
