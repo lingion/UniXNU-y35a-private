@@ -47,6 +47,17 @@ constexpr uint32_t kBBDispatchLogBudget = 4;
 constexpr int kBBDispatchSlots = 3;  // selectors 3, 8 and 53
 constexpr uint32_t kBBScalarWordsMax = 16;  // words in the IOKit scalar arrays
 uint32_t gBBDispatchLog[kBBDispatchSlots] = {0, 0, 0};
+// M7 v40: two bounded traces of backboardd, both printed after the unlock.
+// gSwapEndNzDumped makes the SwapEndNZ word dump one-shot per boot, taken on
+// the first empty SwapEnd (why == 2, no layers). kBBNonSwapSelBudget bounds
+// the accepted non-swap selector lines of pid 36.
+constexpr uint32_t kBBNonSwapWords = 2;     // in= and out= words of a bbok line
+constexpr uint32_t kBBNonSwapSelBudget = 16;
+constexpr uint32_t kSwapEndNzWords = 0x278 / 4;  // 32-bit words of a SwapEnd input
+constexpr uint32_t kSwapEndNzPairs = 32;         // non-zero words kept per dump
+constexpr uint32_t kSwapEndNzPerLine = 8;        // pairs printed per line
+bool gSwapEndNzDumped = false;
+uint32_t gBBNonSwapSel = 0;
 uint32_t gCloseLog = 0;  // first 12 client closes
 }  // namespace
 
@@ -487,6 +498,13 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   const bool bbWanted =
       bbSlot >= 0 && proc_selfpid() == kBBPid &&
       __atomic_fetch_add(&gBBDispatchLog[bbSlot], 1, __ATOMIC_RELAXED) < kBBDispatchLogBudget;
+  // M7 v40: accepted non-swap calls by pid 36, bounded by kBBNonSwapSelBudget.
+  // The line is printed only when the call succeeds; a counted call that is
+  // then rejected leaves its number unused.
+  const bool bbNonSwapWanted =
+      call.sel != displaycore::kSelSwapBegin && call.sel != displaycore::kSelSwapEnd &&
+      proc_selfpid() == kBBPid &&
+      __atomic_fetch_add(&gBBNonSwapSel, 1, __ATOMIC_RELAXED) < kBBNonSwapSelBudget;
   // Scalar capacity as handed in; dispatch turns nOut into the produced count.
   const uint32_t bbInCap = call.nIn;
   const uint32_t bbOutCap = call.nOut ? *call.nOut : 0;
@@ -588,6 +606,34 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
         bbOut[i] = call.out[i];
     }
   }
+  // M7 v40: one-time dump of the non-zero words of the first empty SwapEnd
+  // input. Each word is read only while its byte offset lies inside the
+  // structure the caller declared, so no read leaves the input buffer.
+  bool swapNzWanted = false;
+  uint32_t swapNzId = 0, swapNzCount = 0;
+  uint32_t swapNzPair[kSwapEndNzPairs] = {0};
+  uint32_t swapNzWord[kSwapEndNzPairs] = {0};
+  if (isSwapEnd && !gSwapEndNzDumped && why == 2 && layers == 0 && call.st) {
+    using namespace displaycore;
+    gSwapEndNzDumped = true;
+    swapNzWanted = true;
+    const uint8_t *zp = static_cast<const uint8_t *>(call.st);
+    swapNzId = rd32(zp, kOffSwapId);
+    for (uint32_t off = 0; off < kSwapEndNzWords * 4 && off + 4 <= call.stBytes; off += 4) {
+      const uint32_t v = rd32(zp, off);
+      if (v == 0 || swapNzCount == kSwapEndNzPairs) continue;
+      swapNzPair[swapNzCount] = off;
+      swapNzWord[swapNzCount] = v;
+      ++swapNzCount;
+    }
+  }
+  // M7 v40: the first two scalar inputs of an accepted non-swap call by
+  // pid 36, guarded by the caller's input count as the bb line is.
+  uint64_t bkokIn[kBBNonSwapWords] = {0, 0};
+  if (bbNonSwapWanted) {
+    for (uint32_t i = 0; i < kBBNonSwapWords; i++)
+      if (call.in && i < bbInCap && i < kBBScalarWordsMax) bkokIn[i] = call.in[i];
+  }
   IOLockUnlock(gate);
   // Periodic swaps must not eat the W29-1 success-trace budget: their first 3
   // hits log (bring-up signal), hits after that are free. RMW outside the gate.
@@ -599,6 +645,10 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
           static_cast<unsigned long long>(bbIn[0]), static_cast<unsigned long long>(bbIn[1]),
           static_cast<unsigned long long>(bbOut[0]), static_cast<unsigned long long>(bbOut[1]),
           rc, pid);
+  if (bbNonSwapWanted && rc == displaycore::Ok)
+    IOLog("Y35A-DISP: bbok sel=%u in=%llu,%llu rc=0x%x pid=%d\n", call.sel,
+          static_cast<unsigned long long>(bkokIn[0]),
+          static_cast<unsigned long long>(bkokIn[1]), rc, pid);
   const uint64_t in0 = call.nIn > 0 && call.in ? call.in[0] : 0;
   const uint64_t in1 = call.nIn > 1 && call.in ? call.in[1] : 0;
   if (isDefSurf)
@@ -639,6 +689,20 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
           "hdr=%08x,%08x,%08x,%08x x8c=%08x,%08x,%08x\n",
           rw[12], rw[13], rw[14], rw[15], rw[16], rw[17], rw[18], rw[19], rw[20], rw[21],
           rw[22], rw[23], rw[24], rw[25], rw[26]);
+  }
+  // M7 v40: the non-zero words of the first empty SwapEnd input, 8 pairs a
+  // line, at most 4 lines; the count line shows a truncated list.
+  if (swapNzWanted) {
+    IOLog("Y35A-DISP: SwapEndNZ id=%u n=%u shown=%u\n", swapNzId, swapNzCount, swapNzCount);
+    for (uint32_t b = 0; b < swapNzCount; b += kSwapEndNzPerLine) {
+      char line[kSwapEndNzPerLine * 20 + 1];
+      uint32_t pos = 0;
+      for (uint32_t k = b; k < b + kSwapEndNzPerLine && k < swapNzCount; k++)
+        pos += snprintf(line + pos, sizeof line - pos, k == b ? "%x=%08x" : " %x=%08x",
+                        swapNzPair[k], swapNzWord[k]);
+      line[pos] = '\0';
+      IOLog("Y35A-DISP: SwapEndNZ id=%u %s\n", swapNzId, line);
+    }
   }
   if (call.sel == displaycore::kSelSwapCancel)
     IOLog("Y35A-DISP: SwapCancel rc=%u\n", rc);

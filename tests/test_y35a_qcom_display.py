@@ -249,3 +249,85 @@ def test_m7_v39_backboardd_selector_trace_is_bounded_and_bounds_checked():
             "        bbOut[i] = call.out[i];") in call
     assert "constexpr uint32_t kBBScalarWordsMax = 16;" in CPP
     assert CPP.count("Y35A-DISP: bb sel=") == 1
+
+
+def test_m7_v40_swapend_word_dump_and_bounded_bbok_lines():
+    # M7 v40: one dump of the non-zero words of the first empty SwapEnd input,
+    # and a bounded list of accepted non-swap calls by pid 36. No display
+    # decision changes.
+    assert "bool gSwapEndNzDumped = false;" in CPP
+    assert "constexpr uint32_t kBBNonSwapSelBudget = 16;" in CPP
+    assert "constexpr uint32_t kSwapEndNzWords = 0x278 / 4;" in CPP
+    assert "constexpr uint32_t kSwapEndNzPairs = 32;" in CPP
+    assert "constexpr uint32_t kSwapEndNzPerLine = 8;" in CPP
+    assert const('kSwapEndStructBytes') == 0x278
+    # bbok: every selector but SwapBegin and SwapEnd, pid 36 only, own budget.
+    assert ("call.sel != displaycore::kSelSwapBegin && call.sel != displaycore::kSelSwapEnd &&\n"
+            "      proc_selfpid() == kBBPid &&\n"
+            "      __atomic_fetch_add(&gBBNonSwapSel, 1, __ATOMIC_RELAXED) < kBBNonSwapSelBudget") in CPP
+    # selectors are enum Selector members in DisplayCore.h, not constexprs.
+    assert re.search(r'kSelSwapBegin = 4,', CORE) and re.search(r'kSelSwapEnd = 5,', CORE)
+    call = CPP.split('IOReturn NativeDisplay::dispatchCall', 1)[1].split('bool IOMobileFramebufferUserClient::start', 1)[0]
+    # the copy runs under the gate, after dispatch and before the unlock, with
+    # every word guarded by its byte offset and the declared input size.
+    nz_at = call.index("if (isSwapEnd && !gSwapEndNzDumped && why == 2 && layers == 0 && call.st) {")
+    assert call.index("displaycore::dispatch(session, &fb, call)") < nz_at < call.index("IOLockUnlock(gate);")
+    nz = call.split("if (isSwapEnd && !gSwapEndNzDumped", 1)[1].split("// M7 v40: the first two scalar inputs", 1)[0]
+    assert "gSwapEndNzDumped = true;" in nz
+    assert "off < kSwapEndNzWords * 4 && off + 4 <= call.stBytes" in nz
+    assert "if (v == 0 || swapNzCount == kSwapEndNzPairs) continue;" in nz
+    bkok_at = call.index("if (bbNonSwapWanted) {")
+    assert nz_at < bkok_at < call.index("IOLockUnlock(gate);")
+    bkok = call.split("if (bbNonSwapWanted) {", 1)[1].split("IOLockUnlock(gate);", 1)[0]
+    # in= carries the two scalar inputs only, each guarded by the input count;
+    # no output word is read (the line has no out= field).
+    assert "if (call.in && i < bbInCap && i < kBBScalarWordsMax) bkokIn[i] = call.in[i];" in bkok
+    assert "bkokOut" not in CPP
+    # both lines are printed after the unlock; bbok only for an accepted call.
+    after = call.split("IOLockUnlock(gate);", 1)[1]
+    assert 'IOLog("Y35A-DISP: bbok sel=%u in=%llu,%llu rc=0x%x pid=%d\\n"' in after
+    assert "if (bbNonSwapWanted && rc == displaycore::Ok)" in after
+    assert 'IOLog("Y35A-DISP: SwapEndNZ id=%u n=%u shown=%u\\n"' in after
+    assert 'IOLog("Y35A-DISP: SwapEndNZ id=%u %s\\n"' in after
+    assert "b += kSwapEndNzPerLine" in after
+    # at most 4 pair lines plus one count line per dump: the ring overhead.
+    assert 32 // 8 == 4 and "char line[kSwapEndNzPerLine * 20 + 1];" in CPP
+    assert CPP.count("Y35A-DISP: SwapEndNZ") == 2
+    assert CPP.count("Y35A-DISP: bbok") == 1
+
+    # Behaviour of the dump as the driver computes it, on a crafted 0x278-byte
+    # SwapEnd: the words the v39 ring showed (swap id and two mask words) are
+    # the ones listed, in offset order, 8 pairs per line.
+    words = [0] * (0x278 // 4)
+    words[const('kOffSwapId') // 4] = 4
+    words[const('kOffEnableMask') // 4] = 1
+    words[0xcc // 4] = 1
+    buf = b''.join(w.to_bytes(4, 'little') for w in words)
+
+    def dump(data, pairs=32, per_line=8):
+        count, out = 0, []
+        for off in range(0, 0x278, 4):
+            if off + 4 > len(data):
+                break
+            v = int.from_bytes(data[off:off + 4], 'little')
+            if v == 0 or count == pairs:
+                continue
+            out.append((off, v))
+            count += 1
+        lines = []
+        for b in range(0, count, per_line):
+            lines.append(''.join(('' if k == b else ' ') + f'{o:x}={v:08x}'
+                                 for k, (o, v) in enumerate(out[b:b + per_line], b)))
+        return int.from_bytes(data[0x40:0x44], 'little'), count, lines
+
+    sid, n, lines = dump(buf)
+    assert (sid, n) == (4, 3)
+    assert lines == ['40=00000004 c8=00000001 cc=00000001']
+    # 100 whole words plus 1 trailing byte: the byte is never read (offset +
+    # 4 > size), and the 32-pair cap still holds.
+    assert dump(b'\x01\x00' * 200 + b'\x02\x00')[1] == 32
+    # without the cap the same buffer yields 100 pairs, so the cap is what cuts.
+    assert dump(b'\x01\x00' * 200 + b'\x02\x00', pairs=100)[1] == 100
+    # more than 32 non-zero words: exactly 32 are kept, 4 lines of 8.
+    _, n, lines = dump(b'\x01\x00\x00\x00' * (0x278 // 4))
+    assert n == 32 and len(lines) == 4 and all(len(l.split(' ')) == 8 for l in lines)
