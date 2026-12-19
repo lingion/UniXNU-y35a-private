@@ -43,11 +43,23 @@ constexpr uint32_t kCreateLogBudget = 16;   // first 16 created surfaces
 constexpr uint32_t kLockLogBudget = 24;     // first 24 Lock+Unlock calls total
 constexpr uint32_t kResolveLogBudget = 24;  // <= 24 resolve lines total
 constexpr uint32_t kResolveIdSlots = 16;    // ids 0..15 get a once-per-id line
+// M7 v38 secondary budgets, so SpringBoard (pid 35) and surfaces with a
+// high id stay visible after the primary budgets are spent by early boot traffic.
+// kSbCreateLogBudget extra create lines for id >= kSbMinId (the ids SpringBoard
+// creates through the port path); kSbLockLogBudget extra lock/unlock lines
+// for SpringBoard or id >= kSbMinId. The total stays small enough that the
+// lines cannot wrap the console ring.
+constexpr uint32_t kSbMinId = 20;
+constexpr uint32_t kSbCreateLogBudget = 16;
+constexpr uint32_t kSbLockLogBudget = 16;
+constexpr int kSbPid = 35;  // SpringBoard
 uint32_t gCreateLog = 0;                    // surfaces logged so far
 uint32_t gLockLog = 0;                      // lock+unlock lines so far
 uint32_t gResolveLog = 0;                   // resolve lines so far
 uint32_t gPortCreateLog = 0;                // Mach port creates logged so far
 uint32_t gPortLookupLog = 0;                // Mach port lookups logged so far
+uint32_t gSbCreateLog = 0;                   // secondary create lines so far
+uint32_t gSbLockLog = 0;                     // secondary lock+unlock lines so far
 bool gResolveSeen[kResolveIdSlots] = {};    // id already logged once
 uint32_t gResolveSeed[kResolveIdSlots] = {};  // last seed logged per id
 bool gResolveSeedKnown[kResolveIdSlots] = {};
@@ -66,6 +78,14 @@ CreateSnap gCreateSnap = {};
 
 // Gate held. Returns true when this create is inside the 16-surface budget.
 bool createLogDue() { return gCreateLog++ < kCreateLogBudget; }
+
+// Gate held. Secondary budget: the first kSbCreateLogBudget creates of a
+// surface with id >= kSbMinId, whether or not the primary budget is spent.
+bool sbCreateLogDue(uint32_t id) {
+  if (id < kSbMinId || gSbCreateLog >= kSbCreateLogBudget) return false;
+  ++gSbCreateLog;
+  return true;
+}
 
 // Gate NOT required to call, but the snapshot is only written under the gate,
 // so callers invoke this while still holding it (copy out, then unlock, then log).
@@ -91,7 +111,15 @@ struct LockSnap {
 };
 LockSnap gLockSnap = {};
 
-bool lockLogDue() { return gLockLog++ < kLockLogBudget; }
+// Gate held. Primary budget first; then the secondary budget for SpringBoard
+// or id >= kSbMinId. The line uses the existing lock/unlock snapshot format.
+bool lockLogDue(uint32_t id) {
+  if (gLockLog < kLockLogBudget) return gLockLog++ < kLockLogBudget;
+  const bool sb = proc_selfpid() == kSbPid || id >= kSbMinId;
+  if (!sb || gSbLockLog >= kSbLockLogBudget) return false;
+  ++gSbLockLog;
+  return true;
+}
 
 bool takeLockSnap(LockSnap *out) {
   if (!gLockSnap.valid) return false;
@@ -372,7 +400,7 @@ IOReturn QcomIOSurfaceRoot::createLocked(const CreateParams &p, uint32_t *id) {
   ++native_iosurface_creates;
   // Gate held: copy the facts now, the caller logs after unlocking. bmd is
   // non-null here (checked above); phys stays 0 if the segment is unavailable.
-  if (createLogDue()) {
+  if (createLogDue() || sbCreateLogDue(nid)) {
     gCreateSnap.valid = true;
     gCreateSnap.id = nid;
     gCreateSnap.w = s->width;
@@ -585,7 +613,7 @@ extern "C" uint32_t qcom_iosurface_create_kernel(uint32_t w, uint32_t h, uint32_
   IOLockUnlock(r->gate());
   if (e == Ok) *outId = id;
   if (haveSnap) logCreateSnap(snap, proc_selfpid());
-  if (n < 16)
+  if (n < kCreateLogBudget)
     IOLog("Y35A-IOSURF: create_kernel w=%u h=%u fourcc=0x%x id=%u rc=0x%x e=%u\n", w, h, fourcc,
           id, uint32_t(rc), e);
   return e;
@@ -734,7 +762,7 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
           owner_->tableLocked().unlock(id, kLockReadOnly, nullptr);
           return r;
         }
-        if (lockLogDue()) {
+        if (lockLogDue(id)) {
           const Surface *ls = owner_->tableLocked().find(id);
           gLockSnap.valid = ls != nullptr;
           gLockSnap.isUnlock = false;
@@ -750,7 +778,7 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       if (e != Ok) return toIOReturn(e);
       put32(out, seed);
       *outLen = kSeedBytes;
-      if (lockLogDue()) {
+      if (lockLogDue(id)) {
         const Surface *us = owner_->tableLocked().find(id);
         gLockSnap.valid = us != nullptr;
         gLockSnap.isUnlock = true;
@@ -986,7 +1014,7 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
     IOLog("Y35A-IOSURF: port lookup name=0x%x -> id=%u pid=%d\n", uint32_t(lookupName),
           machResolvedId, pid);
   if (r != kIOReturnSuccess) ++native_iosurface_rejects;
-  if (n < 16)
+  if (n < kCreateLogBudget)
     IOLog("Y35A-IOSURF: sel=0x%x in0=%u rc=0x%x out=%u pid=%d\n", selector, in0, uint32_t(r), outLen,
           pid);
   else if (rejDue)

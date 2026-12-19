@@ -110,6 +110,33 @@ def test_w36b3_bounded_create_lock_resolve_diagnostics():
     assert 's->pixelFormat == kFourccBGRA && s->bytesPerElement == 4' in ROOT_CPP
 
 
+def test_m7_v38_secondary_budgets_and_named_create_budget():
+    # M7 v38: the "sel=" line uses the named create budget, not a literal 16.
+    assert "if (n < 16)" not in ROOT_CPP
+    sel_line = ROOT_CPP.index('IOLog("Y35A-IOSURF: sel=0x%x in0=%u rc=0x%x out=%u pid=%d\\n"')
+    assert ROOT_CPP.rindex("if (n < kCreateLogBudget)", 0, sel_line) < sel_line
+    # Secondary budgets are small, named and separate from the primary ones.
+    assert "constexpr uint32_t kSbMinId = 20;" in ROOT_CPP
+    assert "constexpr uint32_t kSbCreateLogBudget = 16;" in ROOT_CPP
+    assert "constexpr uint32_t kSbLockLogBudget = 16;" in ROOT_CPP
+    assert "constexpr int kSbPid = 35;" in ROOT_CPP
+    # create: the snapshot is taken for the first 16 creates of id >= 20 even
+    # after the primary budget is spent.
+    assert "if (createLogDue() || sbCreateLogDue(nid)) {" in ROOT_CPP
+    assert "if (id < kSbMinId || gSbCreateLog >= kSbCreateLogBudget) return false;" in ROOT_CPP
+    # lock/unlock: primary 24 first, then SpringBoard (pid 35) or id >= 20,
+    # at most 16 more lines; both call sites pass the surface id.
+    assert ROOT_CPP.count("if (lockLogDue(id)) {") == 2
+    assert "lockLogDue()" not in ROOT_CPP.replace("lockLogDue(id)", "")
+    assert "const bool sb = proc_selfpid() == kSbPid || id >= kSbMinId;" in ROOT_CPP
+    assert "if (!sb || gSbLockLog >= kSbLockLogBudget) return false;" in ROOT_CPP
+    # Primary budgets are unchanged.
+    assert "kCreateLogBudget = 16" in ROOT_CPP and "kLockLogBudget = 24" in ROOT_CPP
+    # The create_kernel line reads the same named budget.
+    ck = ROOT_CPP.split("qcom_iosurface_create_kernel", 1)[1].split("// --- user client", 1)[0]
+    assert "if (n < kCreateLogBudget)" in ck
+
+
 def test_w36b3_diagnostic_logs_run_after_gate_unlock():
     # Every new IOLog is emitted from a helper or after IOLockUnlock, never inside
     # the gate: the snapshot helpers copy under the lock, log after.
