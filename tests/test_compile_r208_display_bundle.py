@@ -174,7 +174,8 @@ def test_frozen_manifests_have_no_display_driver():
               'native-build-manifest.r208-ios12-bringup-v33.json',
               'native-build-manifest.r208-ios12-bringup-v34.json',
               'native-build-manifest.r208-ios12-bringup-v35.json',
-              'native-build-manifest.r208-ios12-bringup-v36.json'}
+              'native-build-manifest.r208-ios12-bringup-v36.json',
+              'native-build-manifest.r208-ios12-bringup-v37.json'}
     for f in (ROOT / 'ci').glob('native-build-manifest.r208*.json'):
         if f.name in pinned:
             continue
