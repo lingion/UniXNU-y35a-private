@@ -145,7 +145,7 @@ def test_m7_v39_backboardd_budgets():
     assert "constexpr int kSbPid = 35;" in ROOT_CPP
     assert "constexpr uint32_t kBBCreateLogBudget = 12;" in ROOT_CPP
     assert "constexpr uint32_t kBBRejectLogBudget = 12;" in ROOT_CPP
-    assert "constexpr uint32_t kBBLockLogBudget = 24;" in ROOT_CPP
+    assert "constexpr uint32_t kBBLockLogBudget = 64;" in ROOT_CPP  # v40 raised it from 24
     assert "constexpr uint32_t kBBBulkLogBudget = 12;" in ROOT_CPP
     assert "kCreateLogBudget = 16" in ROOT_CPP and "kLockLogBudget = 24" in ROOT_CPP
     assert "kSbCreateLogBudget = 16" in ROOT_CPP and "kSbLockLogBudget = 16" in ROOT_CPP
@@ -170,7 +170,9 @@ def test_m7_v39_backboardd_budgets():
     core = (SURF / 'IOSurfaceCore.h').read_text()
     assert "constexpr uint32_t protection = 0x28;" in core
     assert "return ++gBBLockTotal[i];" in ROOT_CPP
-    assert ('IOLog("Y35A-IOSURF: %s id=%u opt=0x%x seed=%u locks=%u pid=%d total=%u prot=0x%llx\\n",'
+    # v40 appends tid=0x%llx to the end of the same line.
+    assert ('IOLog("Y35A-IOSURF: %s id=%u opt=0x%x seed=%u locks=%u pid=%d total=%u prot=0x%llx '
+            'tid=0x%llx\\n",'
             '\n          l.isUnlock ? "unlock" : "lock"') in ROOT_CPP
     # selector 0x1a: the request pair and the stored pair are copied under the
     # gate and printed after the unlock.
@@ -189,6 +191,53 @@ def test_m7_v39_backboardd_budgets():
     # every IOLog of the new lines still sits after the gate release.
     assert ext.index("logBulkSnap(bsnap, pid)") > unlock_at
     assert ext.index("logLockSnap(lsnap, pid)") > unlock_at
+
+
+def test_m7_v40_thread_id_and_page_surface_pixel_probe():
+    # M7 v40: the pid 36 lock lines carry the thread id, the lock budget covers
+    # the pairs past the first frames, and the page render unlock of pid 36
+    # samples the page surfaces, all still bounded and still logged after the
+    # gate. No IOSurface decision changes.
+    assert "constexpr uint32_t kBBPxProbeBudget = 12;" in ROOT_CPP
+    assert "constexpr uint32_t kBBLockLogBudget = 64;" in ROOT_CPP
+    # thread id: kern/thread.h declares current_thread and thread_tid against
+    # the thread_t IOLib.h already uses; no hand-written redeclaration.
+    assert ROOT_CPP.count("#include <kern/thread.h>") == 1
+    # one call; a comment mentions it; it is never redeclared in the driver.
+    assert ROOT_CPP.count("thread_tid(") == 2
+    assert "uint64_t bbThreadTid() { return thread_tid(current_thread()); }" in ROOT_CPP
+    assert not re.search(r'thread_tid\s*\(\s*thread_t', ROOT_CPP)
+    assert "uint64_t bbThreadTid() { return thread_tid(current_thread()); }" in ROOT_CPP
+    assert "uint64_t tid;" in ROOT_CPP
+    assert ROOT_CPP.count("gLockSnap.tid = bb ? bbThreadTid() : 0;") == 2
+    assert ('IOLog("Y35A-IOSURF: %s id=%u opt=0x%x seed=%u locks=%u pid=%d total=%u prot=0x%llx '
+            'tid=0x%llx\\n",') in ROOT_CPP
+    # the probe is gated on pid 36, page surfaces 1..3, the render unlock (opt 0)
+    # and its own budget, and it samples after the unlock reply was built.
+    unlock_branch = ROOT_CPP.split("      put32(out, seed);", 1)[1].split("      return kIOReturnSuccess;", 1)[0]
+    assert ("if (proc_selfpid() == kBBPid && (id == 1 || id == 2 || id == 3) && opts == 0 &&\n"
+            "          gBBPxProbeLog < kBBPxProbeBudget)") in unlock_branch
+    assert "fillPxSnap(id, seed, owner_->tableLocked().find(id));" in unlock_branch
+    fill = ROOT_CPP.split("void fillPxSnap(", 1)[1].split("bool takePxSnap", 1)[0]
+    # a surface without backing is still reported (all zeros), never dropped.
+    assert fill.index("gPxSnap.valid = true;") < fill.index("if (s && s->kva && s->bytesPerElement == 4")
+    assert not re.search(r'gPxSnap\.valid\s*=\s*false;', fill)  # takePxSnap clears, not fill
+    # every read is guarded: 32-bit elements, non-zero size, a row of at least
+    # width * 4, and the image inside mapBytes before any pixel is touched.
+    assert ("if (s && s->kva && s->bytesPerElement == 4 && s->width > 0 && s->height > 0 &&\n"
+            "      s->bytesPerRow >= uint64_t(s->width) * 4 &&\n"
+            "      uint64_t(s->height) * s->bytesPerRow <= s->mapBytes) {") in fill
+    assert fill.index("s->mapBytes) {") < fill.index("reinterpret_cast<const uint32_t *>(s->kva)")
+    assert "gPxSnap.pxQ1 = px[(s->height / 4) * stride + s->width / 2] & 0xffffffu;" in fill
+    assert "gPxSnap.pxMid = px[(s->height / 2) * stride + s->width / 2] & 0xffffffu;" in fill
+    assert "const uint32_t v = row[x] & 0xffffffu;" in fill
+    assert "++gBBPxProbeLog;" in fill
+    assert "gPxSnap.tid = bbThreadTid();" in fill
+    assert ("IOLog(\"Y35A-IOSURF: PxProbe id=%u seed=%u fullNz=%u sum=%08x first=%u,%u:%06x "
+            "pxQ1=%06x \"\n        \"pxMid=%06x tid=0x%llx\\n\",") in ROOT_CPP
+    ext = ROOT_CPP.split('QcomIOSurfaceUserClient::externalMethod', 1)[1]
+    unlock_at = ext.index('IOLockUnlock(owner_->gate());')
+    assert ext.index("takePxSnap(&psnap)") < unlock_at < ext.index("logPxSnap(psnap)")
 
 
 def test_w36b3_diagnostic_logs_run_after_gate_unlock():

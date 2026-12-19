@@ -12,6 +12,7 @@
 #include <libkern/c++/OSSerialize.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSUnserialize.h>
+#include <kern/thread.h>
 #include <mach/port.h>
 #include <sys/proc.h>
 
@@ -61,9 +62,13 @@ constexpr int kSbPid = 35;  // SpringBoard
 constexpr int kBBPid = 36;  // backboardd
 constexpr uint32_t kBBCreateLogBudget = 12;
 constexpr uint32_t kBBRejectLogBudget = 12;
-constexpr uint32_t kBBLockLogBudget = 24;
+constexpr uint32_t kBBLockLogBudget = 64;
 constexpr uint32_t kBBBulkLogBudget = 12;
 constexpr uint32_t kBBLockTotalSlots = 16;  // ids with a cumulative lock count
+// M7 v40: kBBPxProbeBudget pixel probes of the page surfaces (ids 1, 2 and 3)
+// of pid 36, taken at the opt 0 unlock. kBBLockLogBudget above is raised to 64
+// so the lock pairs past the first frames, and their thread ids, stay visible.
+constexpr uint32_t kBBPxProbeBudget = 12;
 uint32_t gCreateLog = 0;                    // surfaces logged so far
 uint32_t gLockLog = 0;                      // lock+unlock lines so far
 uint32_t gResolveLog = 0;                   // resolve lines so far
@@ -75,6 +80,7 @@ uint32_t gBBCreateLog = 0;                   // backboardd create lines so far
 uint32_t gBBRejectLog = 0;                   // backboardd reject lines so far
 uint32_t gBBLockLog = 0;                     // backboardd lock+unlock lines so far
 uint32_t gBBBulkLog = 0;                     // backboardd bulk-attachment lines so far
+uint32_t gBBPxProbeLog = 0;                  // backboardd pixel probe lines so far
 uint32_t gBBLockTotalId[kBBLockTotalSlots] = {};
 uint32_t gBBLockTotal[kBBLockTotalSlots] = {};
 uint32_t gBBLockTotalNext = 0;
@@ -131,12 +137,18 @@ void logCreateSnap(const CreateSnap &c, int pid) {
 struct LockSnap {
   bool valid, isUnlock;
   uint32_t id, opts, seed, locks;
-  // Only the pid 36 lines carry these two (see kBBLockLogBudget).
+  // Only the pid 36 lines carry these (see kBBLockLogBudget).
   bool bb;
   uint32_t total;      // cumulative number of pid 36 locks of this surface id
   uint64_t prot;       // protection word of the shared info block (+0x28)
+  uint64_t tid;        // thread_tid(current_thread()) of the locking thread
 };
 LockSnap gLockSnap = {};
+
+// Gate held. Thread id of the calling thread, taken while the gate is held;
+// the line is printed after the unlock. kern/thread.h declares both calls
+// against the thread_t type IOLib.h already uses.
+uint64_t bbThreadTid() { return thread_tid(current_thread()); }
 
 // Gate held. Cumulative pid 36 lock count of one surface id. Ids grow without
 // bound, so the counts live in a small table keyed by id; the entry claimed
@@ -186,10 +198,11 @@ bool takeLockSnap(LockSnap *out) {
 
 void logLockSnap(const LockSnap &l, int pid) {
   if (l.bb) {
-    // pid 36 line: the base format plus the cumulative count and the word.
-    IOLog("Y35A-IOSURF: %s id=%u opt=0x%x seed=%u locks=%u pid=%d total=%u prot=0x%llx\n",
+    // pid 36 line: the base format plus the cumulative count, the word and the
+    // thread id, so the opt 0 and opt 1 lock pairs can be told apart.
+    IOLog("Y35A-IOSURF: %s id=%u opt=0x%x seed=%u locks=%u pid=%d total=%u prot=0x%llx tid=0x%llx\n",
           l.isUnlock ? "unlock" : "lock", l.id, l.opts, l.seed, l.locks, pid, l.total,
-          static_cast<unsigned long long>(l.prot));
+          static_cast<unsigned long long>(l.prot), static_cast<unsigned long long>(l.tid));
     return;
   }
   if (l.isUnlock)
@@ -240,6 +253,68 @@ void logBulkSnap(const BulkSnap &b, int pid) {
 // Outside the gate. backboardd reject lines come from their own budget, so
 // every reject of pid 36 is logged whatever the selector and the reject budget.
 bool bbRejectLogDue() { return proc_selfpid() == kBBPid && gBBRejectLog++ < kBBRejectLogBudget; }
+
+// M7 v40 page-surface pixel probe: whole-surface non-zero count, colour sum,
+// first non-zero pixel, and two single samples, copied under the gate and
+// printed after IOLockUnlock. externalMethod drains it like the other snapshots.
+struct PxSnap {
+  bool valid;
+  uint32_t id, seed, nz, sum, fx, fy, pxFirst, pxQ1, pxMid;
+  uint64_t tid;
+};
+PxSnap gPxSnap = {};
+
+// Gate held, at the opt 0 unlock of a page surface (ids 1, 2 and 3) of pid 36.
+// The geometry is checked before anything is read: 32-bit elements, non-zero
+// dimensions, a row at least width * 4 bytes wide, and the whole image inside
+// mapBytes (infoOffset + one page, the size of the backing mapping).
+void fillPxSnap(uint32_t id, uint32_t seed, const Surface *s) {
+  // A surface without a backing is still reported, as fullNz=0 with no first
+  // pixel, so "not mapped yet" cannot be mistaken for "rendered blank".
+  gPxSnap.valid = true;
+  gPxSnap.id = id;
+  gPxSnap.seed = seed;
+  gPxSnap.nz = gPxSnap.sum = gPxSnap.fx = gPxSnap.fy = gPxSnap.pxFirst = 0;
+  gPxSnap.pxQ1 = gPxSnap.pxMid = 0;
+  if (s && s->kva && s->bytesPerElement == 4 && s->width > 0 && s->height > 0 &&
+      s->bytesPerRow >= uint64_t(s->width) * 4 &&
+      uint64_t(s->height) * s->bytesPerRow <= s->mapBytes) {
+    const uint32_t stride = s->bytesPerRow >> 2;  // words per row
+    const uint32_t *px = reinterpret_cast<const uint32_t *>(s->kva);
+    for (uint32_t y = 0; y < s->height; ++y) {
+      const uint32_t *row = px + y * stride;
+      for (uint32_t x = 0; x < s->width; ++x) {
+        const uint32_t v = row[x] & 0xffffffu;
+        if (v == 0) continue;
+        if (gPxSnap.nz == 0) {
+          gPxSnap.pxFirst = v;
+          gPxSnap.fx = x;
+          gPxSnap.fy = y;
+        }
+        ++gPxSnap.nz;
+        gPxSnap.sum += v;
+      }
+    }
+    gPxSnap.pxQ1 = px[(s->height / 4) * stride + s->width / 2] & 0xffffffu;
+    gPxSnap.pxMid = px[(s->height / 2) * stride + s->width / 2] & 0xffffffu;
+  }
+  ++gBBPxProbeLog;
+  gPxSnap.tid = bbThreadTid();
+}
+
+bool takePxSnap(PxSnap *out) {
+  if (!gPxSnap.valid) return false;
+  *out = gPxSnap;
+  gPxSnap.valid = false;
+  return true;
+}
+
+void logPxSnap(const PxSnap &p) {
+  IOLog("Y35A-IOSURF: PxProbe id=%u seed=%u fullNz=%u sum=%08x first=%u,%u:%06x pxQ1=%06x "
+        "pxMid=%06x tid=0x%llx\n",
+        p.id, p.seed, p.nz, p.sum, p.fx, p.fy, p.pxFirst, p.pxQ1, p.pxMid,
+        static_cast<unsigned long long>(p.tid));
+}
 
 // Physical address of segment 0 of the backing descriptor; 0 when unknown.
 uint64_t backingPhys(IOBufferMemoryDescriptor *bmd) {
@@ -878,6 +953,7 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
           gLockSnap.bb = bb;
           gLockSnap.total = bb ? bbLockTotal(id) : 0;
           gLockSnap.prot = bb ? bbSurfaceProt(ls) : 0;
+          gLockSnap.tid = bb ? bbThreadTid() : 0;
         }
         return r;
       }
@@ -898,7 +974,13 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
         gLockSnap.bb = bb;
         gLockSnap.total = bb ? bbLockTotal(id) : 0;
         gLockSnap.prot = bb ? bbSurfaceProt(us) : 0;
+        gLockSnap.tid = bb ? bbThreadTid() : 0;
       }
+      // M7 v40: the page render unlock (opt 0) of backboardd on the page
+      // surfaces; sampled under the gate, printed after the unlock below.
+      if (proc_selfpid() == kBBPid && (id == 1 || id == 2 || id == 3) && opts == 0 &&
+          gBBPxProbeLog < kBBPxProbeBudget)
+        fillPxSnap(id, seed, owner_->tableLocked().find(id));
       return kIOReturnSuccess;
     }
     case kSelIncrementUseCount:
@@ -1076,9 +1158,11 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   CreateSnap csnap = {};
   LockSnap lsnap = {};
   BulkSnap bsnap = {};
+  PxSnap psnap = {};
   const bool haveCreate = takeCreateSnap(&csnap);
   const bool haveLock = takeLockSnap(&lsnap);
   const bool haveBulk = takeBulkSnap(&bsnap);
+  const bool havePx = takePxSnap(&psnap);
   IOLockUnlock(owner_->gate());
   mach_port_name_t createdPort = MACH_PORT_NULL;
   if (createToken) {
@@ -1128,6 +1212,7 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   if (haveCreate) logCreateSnap(csnap, pid);
   if (haveLock) logLockSnap(lsnap, pid);
   if (haveBulk) logBulkSnap(bsnap, pid);
+  if (havePx) logPxSnap(psnap);
   if (selector == kSelCreateMachPort && r == kIOReturnSuccess && portCreateLogDue())
     IOLog("Y35A-IOSURF: port create id=%u name=0x%x pid=%d\n", in0, uint32_t(createdPort), pid);
   else if (selector == kSelLookupFromMachPort && machResolvedId != 0 && r == kIOReturnSuccess &&
