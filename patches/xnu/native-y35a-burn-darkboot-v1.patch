@@ -1,0 +1,56 @@
+diff --git a/osfmk/kern/thread.c b/osfmk/kern/thread.c
+--- a/osfmk/kern/thread.c
++++ b/osfmk/kern/thread.c
+@@ -2461,6 +2461,8 @@ thread_cputime_callback(int warning, __unused const void *arg0, __unused const v
+ 	}
+ }
+ 
++extern int y35a_exec_trace_on(void);
++
+ void __attribute__((noinline))
+ SENDING_NOTIFICATION__THIS_THREAD_IS_CONSUMING_TOO_MUCH_CPU(void)
+ {
+@@ -2534,6 +2536,17 @@ SENDING_NOTIFICATION__THIS_THREAD_IS_CONSUMING_TOO_MUCH_CPU(void)
+ 	}
+ 
+ 	/* TODO: show task total runtime (via TASK_ABSOLUTETIME_INFO)? */
++	/* y35a_burn (v1): opt-in user PC/LR sample of the offending thread. */
++	if (y35a_exec_trace_on()) {
++		arm_saved_state_t *y35a_ss = get_user_regs(thread);
++
++		if (y35a_ss != NULL) {
++			printf("y35a_burn: pid=%d tid=%llu pc=0x%llx lr=0x%llx\n",
++			    pid, tid, (unsigned long long)get_saved_state_pc(y35a_ss),
++			    (unsigned long long)get_saved_state_lr(y35a_ss));
++		}
++	}
++
+ 	printf("process %s[%d] thread %llu caught burning CPU! "
+ 	    "It used more than %d%% CPU over %u seconds "
+ 	    "(actual recent usage: %d%% over ~%llu seconds).  "
+diff --git a/bsd/kern/kern_sysctl.c b/bsd/kern/kern_sysctl.c
+--- a/bsd/kern/kern_sysctl.c
++++ b/bsd/kern/kern_sysctl.c
+@@ -3975,6 +3975,8 @@ SYSCTL_INT(_kern, OID_AUTO, hv_support,
+ #endif
+ 
+ #if CONFIG_EMBEDDED
++extern int y35a_exec_trace_on(void);
++
+ STATIC int
+ sysctl_darkboot SYSCTL_HANDLER_ARGS
+ {
+@@ -4037,6 +4039,13 @@ sysctl_darkboot SYSCTL_HANDLER_ARGS
+ 		}
+ 	}
+ 
++	/* y35a_darkboot (v1): opt-in record of a kern.darkboot write. */
++	if (req->newptr != USER_ADDR_NULL && y35a_exec_trace_on()) {
++		printf("y35a_darkboot: pid=%d val=%d err=%d darkboot=%d ts=0x%llx\n",
++		    proc_selfpid(), value, err, darkboot,
++		    (unsigned long long)mach_absolute_time());
++	}
++
+ exit:
+ 	return err;
+ }
