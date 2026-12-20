@@ -18,5 +18,5 @@ File modified: `osfmk/kern/kern_stackshot.c` (read-only diagnostic helper `y35a_
 - `git apply --check --verbose --whitespace=error-all patches/xnu/native-y35a-cur-bt-v4.patch` on post-order-91 `osfmk/kern/kern_stackshot.c`: passed.
 - `patch --dry-run -F 0 -p1` on post-order-91 `osfmk/kern/kern_stackshot.c`: passed.
 - `xcrun clang -arch arm64 -fsyntax-only -Wall -Wextra -Werror -Wformat=2 -Wno-unused-parameter` on extracted block with `/tmp/w90-harness/shim.h`: passed with zero warnings.
-- Stage 2 CI run ID: pending.
-- Kernel sha256: pending.
+- Stage 2 CI run ID: `50606467738` (head commit `6700fef7158991565e36778aa3fe08d3f320aaf4`, `kernel_static_verification` passed).
+- Kernel sha256: `323c15bf2f721432da83b5e17a3b8ced6a8fd5932cfca81dc8ec63ea10a99ea6`.

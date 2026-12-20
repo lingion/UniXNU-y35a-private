@@ -35,8 +35,8 @@ PATCH92 = {"order": 92, "path": "patches/xnu/native-y35a-cur-bt-v4.patch",
            "sha256": "941efd4841d30e9bd9f692164d7991a3e6b1439fb636dffd8df5755a8df441a5",
            "target_tree": "xnu-source"}
 PATCH92_FILE = ROOT / PATCH92["path"]
-KERNEL_RUN = 0
-KERNEL_SHA = ""
+KERNEL_RUN = 50606467738
+KERNEL_SHA = "323c15bf2f721432da83b5e17a3b8ced6a8fd5932cfca81dc8ec63ea10a99ea6"
 V43_KERNEL_SHA = "d5b28be72af4d225b798eba4ee3cb0d1a33cf314596aa03d397af408a86b34b1"
 
 
