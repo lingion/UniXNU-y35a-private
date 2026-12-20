@@ -42,8 +42,8 @@ PATCH89 = {"order": 89, "path": "patches/xnu/native-y35a-cur-bt-v1.patch",
            "target_tree": "xnu-source"}
 # Stage 2 "UniXNU native build" run on the manifest commit, downloaded to
 # /Volumes/Mobile/unixnu-builds/m7-v41-<run>.
-KERNEL_RUN = 0
-KERNEL_SHA = ""
+KERNEL_RUN = 50579362058
+KERNEL_SHA = "98df87eba7179174b421729a30ba80fab53051582a3c13a1367530a6fa764998"
 V40_KERNEL_SHA = "7da6883ae96c8f33bdc7e542d3a5a3e5c80eaaa6574f02520767d602684be473"
 IOSURFACE_CPP = ROOT / "drivers/QcomIOSurface/NativeIOSurfaceRoot.cpp"
 DISPLAY_CPP = ROOT / "drivers/QcomDisplay/NativeDisplay.cpp"
