@@ -2,16 +2,20 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 index b22cabb..6ddc5dc 100644
 --- a/osfmk/kern/kern_stackshot.c
 +++ b/osfmk/kern/kern_stackshot.c
-@@ -58,6 +58,8 @@
+@@ -58,6 +58,12 @@
  #include <kern/telemetry.h>
  #include <kern/clock.h>
  #include <kern/policy_internal.h>
-+#include <libkern/copyio.h> /* copyin: y35a_log_cur_bt frame walk */
-+#include <sys/proc.h> /* proc_selfpid: y35a_log_cur_bt */
++#include <libkern/copyio.h> /* copyin: y35a_log_cur_bt frame walk; nothing
++                                * the headers above pull in declares copyin, so
++                                * it is included directly. <sys/proc.h> is not
++                                * used: proc_selfpid is declared in this file
++                                * and its proc_t declarations clash with the
++                                * void * externs here. */
  #include <vm/vm_map.h>
  #include <vm/vm_kern.h>
  #include <vm/vm_pageout.h>
-@@ -499,6 +501,175 @@ y35a_sb_timer_proc(void * y35a_vp, void * y35a_arg)
+@@ -499,6 +505,175 @@ y35a_sb_timer_proc(void * y35a_vp, void * y35a_arg)
  }
  #endif /* __arm64__ */
  

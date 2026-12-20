@@ -38,7 +38,7 @@ DISPLAY_ARCHIVE_SIZE = 145048
 DISPLAY_BUNDLE_SHA = "97be4d3abd50bc2589f333435864fc2a39bcf992da80c9daf3039412aa3eacd8"
 V40_ARCHIVE_SHA = "7e4bbced1536bdde64367bcd0fe92a112eccb4688123a562b374a514fcefb907"
 PATCH89 = {"order": 89, "path": "patches/xnu/native-y35a-cur-bt-v1.patch",
-           "sha256": "e3e139f29606b05421bb4b2b41fb6605d29d3f1f737104f49265f5ea42037afc",
+           "sha256": "15729a48d3afc85df2b2659a1986e0138fe4a7f09e1bb2f82d69c2f60e446d04",
            "target_tree": "xnu-source"}
 # Stage 2 "UniXNU native build" run on the manifest commit, downloaded to
 # /Volumes/Mobile/unixnu-builds/m7-v41-<run>.
