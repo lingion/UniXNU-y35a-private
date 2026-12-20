@@ -47,10 +47,10 @@ PATCH90_FILE = ROOT / PATCH90["path"]
 PATCH89 = {"order": 89, "path": "patches/xnu/native-y35a-cur-bt-v1.patch",
            "sha256": "15729a48d3afc85df2b2659a1986e0138fe4a7f09e1bb2f82d69c2f60e446d04",
            "target_tree": "xnu-source"}
-# Stage 2 "UniXNU native build" run on the manifest commit, downloaded to
-# /Volumes/Mobile/unixnu-builds/m7-v41-<run>.
-KERNEL_RUN = 0
-KERNEL_SHA = ""
+# Stage 2 "UniXNU native build" run on the v42 commits, downloaded to
+# /Volumes/Mobile/unixnu-builds/m7-v42-<run>.
+KERNEL_RUN = 50594965996
+KERNEL_SHA = "91faf2c16fcc5d8335b7697e3117c87dcdc3766f395032a7271cd6e468673ae0"
 V41_KERNEL_SHA = "98df87eba7179174b421729a30ba80fab53051582a3c13a1367530a6fa764998"
 V40_KERNEL_SHA = "7da6883ae96c8f33bdc7e542d3a5a3e5c80eaaa6574f02520767d602684be473"
 
