@@ -1294,7 +1294,8 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   // successful lock takes a slot; the selector itself is not traced.
   if (r == kIOReturnSuccess && selector == kSelLock && proc_selfpid() == kBBPid &&
       inLen >= 8) {
-    const uint32_t bid = get32(in), bopts = get32(in + 4);
+    const uint8_t *bin = static_cast<const uint8_t *>(a->structureInput);
+    const uint32_t bid = get32(bin), bopts = get32(bin + 4);
     const bool page = bid == 1 || bid == 2 || bid == 3;
     if (page && bopts == 0 && __atomic_fetch_add(&gBBLck0Bt, 1, __ATOMIC_RELAXED) < kBBLck0BtBudget) {
       if (&y35a_log_cur_bt != nullptr) y35a_log_cur_bt("lck0", bid, bopts);

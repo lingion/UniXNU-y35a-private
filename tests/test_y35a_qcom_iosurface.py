@@ -267,9 +267,13 @@ def test_m7_v41_backboardd_lock_backtraces_are_bounded_and_logged_after_unlock()
     bt_at = ext.index('if (r == kIOReturnSuccess && selector == kSelLock && proc_selfpid() == kBBPid &&')
     assert unlock_at < bt_at
     block = ext[bt_at:].split('\n  }\n', 1)[0]
-    # the two inputs are read only once the 8-byte lock input is known to fit.
+    # the two inputs are read only once the 8-byte lock input is known to fit,
+    # from the caller's structureInput the shape check already bounded (the
+    # scratch copy is not named in this scope).
     assert 'inLen >= 8) {' in block
-    assert 'const uint32_t bid = get32(in), bopts = get32(in + 4);' in block
+    # structureInput is a void pointer in the kernel SDK; cast it once.
+    assert 'const uint8_t *bin = static_cast<const uint8_t *>(a->structureInput);' in block
+    assert 'const uint32_t bid = get32(bin), bopts = get32(bin + 4);' in block
     assert 'const bool page = bid == 1 || bid == 2 || bid == 3;' in block
     assert ('if (page && bopts == 0 && __atomic_fetch_add(&gBBLck0Bt, 1, __ATOMIC_RELAXED) '
             '< kBBLck0BtBudget) {') in block
