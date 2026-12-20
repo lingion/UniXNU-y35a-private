@@ -559,6 +559,166 @@ SLOT_LABELS.update({
 })
 
 
+# ---- M7 iOS 12 bringup row ------------------------------------------
+#
+# M7 is the r208 ios12 bringup chain (ci/native-build-manifest.r208-
+# ios12-bringup-v35 .. v45), not an exp generation. Until this row the
+# eleven M7 kernels had no contract at all, so every M7 page was refused
+# by the fail-closed branch below with "prefix ... not in
+# PAGE_CONTRACTS" and never adjudicated. This row closes that gap.
+#
+# The set is MEASURED, not derived. It was taken from the 21 candidate
+# pages under m7-v35-runs .. m7-v45-runs: all 21 carry byte-identical
+# slot sets (diff 0/+0), so the row is one set, not one per build. It is
+# 193 slots: 39 that also appear in an exp row, plus 154 M7-only slots.
+# It is NOT EXP43 + a delta, and must not be written that way: exp slots
+# 0x61, 0x63, 0xC2 and 0xC9 are absent here because the M7 chain never
+# writes them (0xC2/0xC9 are exp43 pthread hash-guard markers and 0x52
+# stays zero because order 47 registers pthread_functions before
+# pthread_init runs, so the exp43 row-1 guard would misfire on a healthy
+# M7 page -- see adjudicate_m7 row 1).
+#
+# Every slot below is non-zero on all 21 measured pages (checked per
+# slot: 193/193 always non-zero, 0 sometimes), which is what makes the
+# completeness gate in adjudicate_m7 exact rather than a floor.
+#
+# Slot names, by manifest order, are recorded in
+# evidence/m7-slot-contract-provenance.md. The three exp30b-only
+# conditional slots 0x61/0x63 keep their existing EXP30_CONDITIONAL_SLOTS
+# meaning and are not part of this row.
+M7_INSTRUMENTATION_SLOTS = (
+    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C,
+    0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x19,
+    0x1B, 0x1D, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29,
+    0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36,
+    0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42,
+    0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E,
+    0x4F, 0x50, 0x51, 0x53, 0x54, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x5B, 0x5C,
+    0x5D, 0x5E, 0x5F, 0x60, 0x62, 0x64, 0x65, 0x66, 0x67, 0x69, 0x6A, 0x6B,
+    0x6C, 0x6D, 0x6E, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79,
+    0x7A, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85,
+    0x86, 0x87, 0x88, 0x89, 0x8A, 0x8B, 0x8D, 0x8E, 0x8F, 0x90, 0x91, 0x92,
+    0x96, 0x98, 0x9E, 0x9F, 0xA0, 0xA1, 0xA2, 0xA5, 0xA7, 0xA8, 0xA9, 0xAA,
+    0xAB, 0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7,
+    0xB9, 0xBC, 0xBD, 0xBE, 0xBF, 0xC1, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8,
+    0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF, 0xD0, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5,
+    0xD6, 0xD7, 0xDE, 0xDF, 0xE2, 0xE3, 0xE4, 0xEB, 0xEC, 0xF4, 0xF5, 0xF6,
+    0xF7,
+)
+
+# Measured kernel prefixes, one per M7 generation. Each value is the
+# 16-hex prefix read from that generation's own decode.txt identity line
+# ("prefix <hex> not in PAGE_CONTRACTS"), i.e. the first 8 bytes of the
+# built kernel.macho sha256 embedded in the page. One key per build, not
+# a tuple and never a wildcard: the lookup at main() is an exact dict get
+# and the whole point of the frozen table is that an unmeasured kernel is
+# refused. Values are in manifest order; a later generation is added here
+# only after its own page has been measured.
+M7_KERNEL_PREFIXES = {
+    "5baba052769c1a65": "r208-ios12-bringup-v35",
+    "212fb5d8ca455fd4": "r208-ios12-bringup-v36",
+    "e1c39fe09e6810b1": "r208-ios12-bringup-v37",
+    "5d32b75bde69495a": "r208-ios12-bringup-v38",
+    "73cbf68630b1c980": "r208-ios12-bringup-v39",
+    "7da6883ae96c8f33": "r208-ios12-bringup-v40",
+    "98df87eba7179174": "r208-ios12-bringup-v41",
+    "91faf2c16fcc5d83": "r208-ios12-bringup-v42",
+    "d5b28be72af4d225": "r208-ios12-bringup-v43",
+    "323c15bf2f721432": "r208-ios12-bringup-v44",
+    "58b33c19fb1b4bb0": "r208-ios12-bringup-v45",
+}
+
+
+def adjudicate_m7(raw: bytes) -> tuple[str, list[str], list[str]]:
+    """M7 ios12 bringup criteria. Returns (branch token, failures, lines);
+    rc decisions stay with the caller.
+
+    Two fail-closed gates run before any judgement, and both return a
+    failure rather than a pass:
+
+      gate 1  completeness: every slot declared in M7_INSTRUMENTATION_SLOTS
+              must be non-zero. All 193 are non-zero on all 21 measured
+              pages, so a zero here means the store did not run, i.e. the
+              instrumentation is broken or the kernel is not the one the
+              prefix claims.
+      gate 2  closure: no non-zero slot may exist outside the declared
+              set (the reserved 0xC0 canary excepted, which is checked by
+              the caller). Without this gate the row would be a floor, not
+              a closed set, and a page carrying stores the contract never
+              declared would still adjudicate clean.
+
+    This function must never be reachable with a contract whose slot tuple
+    is not M7_INSTRUMENTATION_SLOTS. A key added without a branch would fall
+    through every mode flag into the legacy exp-30 tail and return rc 0 with
+    no adjudication at all, which is fail-OPEN. The branch and the gates are
+    one unit; see tests/test_y35a_m7_decoder_key.py.
+    """
+    g = lambda s: slot_value(raw, s)
+    out: list[str] = []
+    fails: list[str] = []
+    declared = set(M7_INSTRUMENTATION_SLOTS)
+
+    # ---- gate 1: completeness ----
+    zero = [s for s in M7_INSTRUMENTATION_SLOTS if g(s) == 0]
+    if zero:
+        fails.append("M7-completeness: declared slot(s) zero: "
+                     + ", ".join(f"0x{s:02X}" for s in zero))
+
+    # ---- gate 2: closure (0xC0 is the caller-checked canary) ----
+    extra = [s for s in range(0x01, 0x100)
+             if s not in declared and s != 0xC0 and g(s) != 0]
+    if extra:
+        fails.append("M7-closure: non-zero slot(s) outside the declared set: "
+                     + ", ".join(f"0x{s:02X}" for s in extra))
+
+    if fails:
+        return "M7-INSTRUMENT-DEFECT", fails, out
+
+    # ---- branch facts, in fixed order, each a recorded observation ----
+    # The bringup is judged on what the page proves, not on a hoped-for
+    # end state. Each line is a stable token so the branch is diffable
+    # across generations.
+    c5 = g(0xC5)
+    ce, cf, d0, d1 = g(0xCE), g(0xCF), g(0xD0), g(0xD1)
+    c6, c7, cb, cc, cd = g(0xC6), g(0xC7), g(0xCB), g(0xCC), g(0xCD)
+    c8 = g(0xC8)
+    load_init = g(0x5E)
+    vfs_ok, vfs_err = g(0x67), g(0x68)
+    setconf = g(0x66)
+
+    out.append(f"M7-sysctl: setconf=0x{setconf:x} vfs_mount_ok=0x{vfs_ok:x} "
+               f"vfs_err=0x{vfs_err:x} load_init=0x{load_init:x}")
+    out.append(f"M7-cursor: c5=0x{c5:x} ce=0x{ce:x} cf=0x{cf:x} "
+               f"d0=0x{d0:x} d1=0x{d1:x}")
+    out.append(f"M7-mount: c6=0x{c6:x} cb=0x{cb:x} cc=0x{cc:x} cd=0x{cd:x}")
+
+    # Slot meanings reused verbatim from the exp40 row (SLOT_LABELS):
+    # 0xC6 vfs_mountroot cursor, 0xCB hfs_mountfs stage cursor (1..7),
+    # 0xCC success-tail ladder (0..3), 0xCD vnode_label pre=1 /
+    # post=2|(err<<8). 0x5E is load_init_program entry.
+    if not load_init:
+        return "M7-NO-LOAD-INIT", fails, out
+    if vfs_err and not vfs_ok:
+        return "M7-VFS-MOUNT-FAILED", fails, out
+    if not setconf:
+        return "M7-SYSCONF-SHORT", fails, out
+    # A boot that reached load_init with a mounted root still has to get
+    # through hfs_mountfs (0xCB) and the vnode label step (0xCD) before
+    # userspace is genuinely up. 0xCC is the success tail and may stay 0
+    # on a healthy but early page, so it is recorded, never gated.
+    if not cb:
+        return "M7-HFS-MOUNTFS-NOT-REACHED", fails, out
+    if not cd:
+        return "M7-VNODE-LABEL-NOT-REACHED", fails, out
+
+    # The page reached userspace with a mounted root, a completed sysctl
+    # pass and a labelled root vnode. Everything past that point is
+    # display and userspace behaviour, which this row records but does
+    # not judge.
+    out.append(f"M7-reached-userspace: c8=0x{c8:x} d1=0x{d1:x}")
+    return "M7-REACHED-USERSPACE", fails, out
+
+
 def adjudicate_exp43(raw: bytes) -> tuple[str, list[str], list[str]]:
     """exp-43 criteria (DESIGN pre-registered table, fixed evaluation
     order): row 1 instrument-not-effective -> row 2 new-slot legality
@@ -855,6 +1015,16 @@ PAGE_CONTRACTS = {
     EXP42_KERNEL_PREFIX: (EXP41_INSTRUMENTATION_SLOTS, (0xC0,)),
     EXP43_KERNEL_PREFIX: (EXP43_INSTRUMENTATION_SLOTS, (0xC0,)),
 }
+
+# M7 ios12 bringup keys, added as a separate group so the exp contract
+# above stays literally untouched. One key per measured M7 generation,
+# each mapping to the single measured slot set. A key WITHOUT the
+# m7_mode branch in main() would be fail-OPEN (it would fall through
+# every mode flag into the legacy exp-30 tail and return rc 0 with no
+# adjudication), so the keys and the branch are one unit.
+for _m7_prefix in M7_KERNEL_PREFIXES:
+    PAGE_CONTRACTS[_m7_prefix] = (M7_INSTRUMENTATION_SLOTS, (0xC0,))
+del _m7_prefix
 
 # Historical regression prefixes kept on the legacy exp-30 decode path
 # (HACK retirement discipline: adjudicated historical pages keep their
@@ -1238,6 +1408,7 @@ def main(argv: list[str] | None = None) -> int:
     exp40_mode = contract is not None and contract[0] == EXP40_INSTRUMENTATION_SLOTS
     exp41_mode = contract is not None and contract[0] == EXP41_INSTRUMENTATION_SLOTS
     exp43_mode = contract is not None and contract[0] == EXP43_INSTRUMENTATION_SLOTS
+    m7_mode = contract is not None and contract[0] == M7_INSTRUMENTATION_SLOTS
     reserved = (explicit_reserved if explicit_reserved is not None
                 else (contract[1] if contract is not None else DEFAULT_RESERVED))
 
@@ -1317,6 +1488,26 @@ def main(argv: list[str] | None = None) -> int:
             for reason in fails:
                 print("exp30b completeness/self-consistency failure:", reason)
             print("status: INCONCLUSIVE (exp-30b instrumentation missing or inconsistent)")
+            return 3
+        print(f"branch: {branch}")
+        print(f"status: {branch}")
+        return 0
+
+    if m7_mode:
+        print("== M7 adjudication ==")
+        branch, fails, lines = adjudicate_m7(raw)
+        for line in lines:
+            print(line)
+        if reserved_bad:
+            print("status: RESERVED_SLOT_VIOLATION")
+            return 2
+        if fails:
+            for reason in fails:
+                print("M7 completeness/closure failure:", reason)
+            print(f"defect-branch: {branch}")
+            print("status: INCONCLUSIVE (M7 instrument defect; the declared set is "
+                  "closed, so a zero declared slot or an undeclared non-zero slot "
+                  "means the kernel or its stores are not what the prefix claims)")
             return 3
         print(f"branch: {branch}")
         print(f"status: {branch}")

@@ -215,11 +215,19 @@ class SeventhKeyExports(unittest.TestCase):
     def test_page_contracts_hold_exactly_seven_keys(self):
         contracts = dec.PAGE_CONTRACTS
         exp43_key = getattr(dec, "EXP43_KERNEL_PREFIX", MEASURED_PREFIX)
-        self.assertEqual(set(contracts),
+        # exp rows are the original seven keys; the M7 ios12 bringup
+        # group is a separate measured set appended after them, one key
+        # per measured generation. Exact equality on the whole table,
+        # never a subset assertion.
+        exp_keys = set(contracts) - set(dec.M7_KERNEL_PREFIXES)
+        self.assertEqual(exp_keys,
                          {"eb1c6a3fe29ec73c", "787732273eaf8d99",
                           dec.EXP30B_KERNEL_PREFIX, dec.EXP40_KERNEL_PREFIX,
                           dec.EXP41_KERNEL_PREFIX, dec.EXP42_KERNEL_PREFIX,
                           exp43_key})
+        self.assertEqual(set(contracts), exp_keys | set(dec.M7_KERNEL_PREFIXES),
+                         "the table is exactly the seven exp keys plus the "
+                         "measured M7 generation keys, nothing else")
         for old in ("eb1c6a3fe29ec73c", "787732273eaf8d99"):
             self.assertEqual(tuple(contracts[old][0]),
                              dec.EXP30_INSTRUMENTATION_SLOTS)

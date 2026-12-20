@@ -174,7 +174,7 @@
     "test": "tests/test_y35a_exp40_gates.py",
     "test_sha256": "ee13d155e3fb03c0770a80d33e0524147452a90f8ba7484302d75d83bd61d16b",
     "test_status": "landed G4 2026-12-12: 39 passed + 107 subtests(含 57 页 git 跟踪回归锁,validation 48991452054 根因修复批追加),PrefixGate 随真前缀转绿",
-    "validation_pytest_manifest_files": 71,
+    "validation_pytest_manifest_files": 72,
     "wiring_commit": "ed87aad"
   },
   "probe_pages": {

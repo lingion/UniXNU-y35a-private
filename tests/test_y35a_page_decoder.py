@@ -358,9 +358,13 @@ class Exp30bContractExports(DecoderTestBase):
         exp43_key = getattr(dec, "EXP43_KERNEL_PREFIX", None)
         self.assertIsNotNone(exp43_key, "decoder must export EXP43_KERNEL_PREFIX")
         self.assertRegex(exp43_key, r"^[0-9a-f]{16}$")
-        self.assertEqual(set(contracts),
+        exp_keys = set(contracts) - set(dec.M7_KERNEL_PREFIXES)
+        self.assertEqual(exp_keys,
                          {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix,
                           exp40_key, exp41_key, exp42_key, exp43_key})
+        self.assertEqual(set(contracts), exp_keys | set(dec.M7_KERNEL_PREFIXES),
+                         "the table is exactly the seven exp keys plus the "
+                         "measured M7 generation keys, nothing else")
         self.assertIsNotNone(getattr(dec, "EXP40_KERNEL_PREFIX", None),
                              "decoder must export EXP40_KERNEL_PREFIX (G4)")
         for old in ("eb1c6a3fe29ec73c", "787732273eaf8d99"):

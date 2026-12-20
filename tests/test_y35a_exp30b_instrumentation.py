@@ -264,14 +264,20 @@ class PatchShapeContract(unittest.TestCase):
         exp43_key = getattr(decode_y35a_page, "EXP43_KERNEL_PREFIX", None)
         self.assertIsNotNone(exp43_key,
                              "decoder must export EXP43_KERNEL_PREFIX (exp43)")
+        exp_keys = set(contracts) - set(decode_y35a_page.M7_KERNEL_PREFIXES)
         self.assertEqual(
-            set(contracts),
+            exp_keys,
             {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix, exp40_key,
              exp41_key, exp42_key, exp43_key},
-            "PAGE_CONTRACTS must hold exactly the seven expected keys "
+            "PAGE_CONTRACTS must hold exactly the seven expected exp keys "
             "(three frozen + exp40 G4 + exp41 append + exp42 append "
             "+ exp43 append); "
             "arbitrary extra keys must fail (rev6.6 closed-key discipline)")
+        self.assertEqual(
+            set(contracts),
+            exp_keys | set(decode_y35a_page.M7_KERNEL_PREFIXES),
+            "the table is exactly the seven exp keys plus the measured "
+            "M7 ios12 bringup generation keys, nothing else")
         self.assertIsNotNone(
             getattr(decode_y35a_page, "EXP40_KERNEL_PREFIX", None),
             "decoder must export EXP40_KERNEL_PREFIX (G4)")
