@@ -1,0 +1,74 @@
+diff --git a/osfmk/vm/vm_pageout.c b/osfmk/vm/vm_pageout.c
+index 6b6e3d0..5f83e3e 100644
+--- a/osfmk/vm/vm_pageout.c
++++ b/osfmk/vm/vm_pageout.c
+@@ -175,16 +175,23 @@ extern void consider_vm_pressure_events(void);
+ #ifndef VM_PAGEOUT_IDLE_WAIT
+ #define VM_PAGEOUT_IDLE_WAIT    10      /* milliseconds */
+ #endif  /* VM_PAGEOUT_IDLE_WAIT */
+ 
+ #ifndef VM_PAGEOUT_SWAP_WAIT
+ #define VM_PAGEOUT_SWAP_WAIT    10      /* milliseconds */
+ #endif  /* VM_PAGEOUT_SWAP_WAIT */
+ 
++/*
++ * y35a: 1 keeps the stock page-shortage jetsam kill in vm_pageout_scan, 0
++ * turns that kill off. See the CONFIG_MEMORYSTATUS && CONFIG_JETSAM block
++ * below for why the Y35A bringup runs with 0.
++ */
++#define VM_PAGEOUT_SHORTAGE_KILL 0
++
+ 
+ #ifndef VM_PAGE_SPECULATIVE_TARGET
+ #define VM_PAGE_SPECULATIVE_TARGET(total) ((total) * 1 / (100 / vm_pageout_state.vm_page_speculative_percentage))
+ #endif /* VM_PAGE_SPECULATIVE_TARGET */
+ 
+ 
+ /*
+  *	To obtain a reasonable LRU approximation, the inactive queue
+@@ -3085,16 +3092,17 @@ throttle_inactive:
+ 
+ 				vm_pageout_adjust_eq_iothrottle(eq, FALSE);
+ 
+ #if CONFIG_MEMORYSTATUS && CONFIG_JETSAM
+ 				vm_pageout_inactive_external_forced_reactivate_limit--;
+ 
+ 				if (vm_pageout_inactive_external_forced_reactivate_limit <= 0) {
+ 					vm_pageout_inactive_external_forced_reactivate_limit = vm_page_active_count + vm_page_inactive_count;
++#if VM_PAGEOUT_SHORTAGE_KILL
+ 					/*
+ 					 * Possible deadlock scenario so request jetsam action
+ 					 */
+ 					assert(object);
+ 					vm_object_unlock(object);
+ 					object = VM_OBJECT_NULL;
+ 					vm_page_unlock_queues();
+ 
+@@ -3106,16 +3114,27 @@ throttle_inactive:
+ 						VM_PAGEOUT_DEBUG(vm_pageout_inactive_external_forced_jetsam_count, 1);
+ 					}
+ 
+ 					VM_DEBUG_CONSTANT_EVENT(vm_pageout_jetsam, VM_PAGEOUT_JETSAM, DBG_FUNC_END,
+ 					    vm_page_active_count, vm_page_inactive_count, vm_page_free_count, vm_page_free_count);
+ 
+ 					vm_page_lock_queues();
+ 					delayed_unlock = 1;
++#else /* !VM_PAGEOUT_SHORTAGE_KILL */
++					/*
++					 * y35a: the root volume is HFS on a slow Android-backed block
++					 * device. The external pager is throttled because that device
++					 * cannot keep up, not because the system is short of memory, so
++					 * killing the largest process here would kill SpringBoard on a
++					 * healthy system. Prefer an anonymous page instead and leave
++					 * jetsam to its normal pressure response.
++					 */
++					force_anonymous = TRUE;
++#endif /* VM_PAGEOUT_SHORTAGE_KILL */
+ 				}
+ #else /* CONFIG_MEMORYSTATUS && CONFIG_JETSAM */
+ 				force_anonymous = TRUE;
+ #endif
+ 				inactive_burst_count = 0;
+ 				goto done_with_inactivepage;
+ 			} else {
+ 				goto must_activate_page;

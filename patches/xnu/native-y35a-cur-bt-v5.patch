@@ -1,0 +1,57 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 49706ee..382a1be 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -732,21 +732,30 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 		    (unsigned int)a, (unsigned int)b, (unsigned int)y35a_srv108,
+ 		    (unsigned int)y35a_srvb0, (unsigned long long)y35a_ctxn,
+ 		    (unsigned int)y35a_updb8, (unsigned int)y35a_updc0,
+ 		    (unsigned long long)y35a_upd10, (unsigned long long)y35a_upd20,
+ 		    (unsigned int)y35a_upd210, (unsigned int)y35a_upd218,
+ 		    (unsigned long long)y35a_disp1b0, (unsigned int)y35a_d1c0,
+ 		    (unsigned int)y35a_d254, (unsigned int)y35a_d450);
+ 		if (y35a_ctxs != 0 && y35a_ctxn > 0) {
+-			static int y35a_lyr_done = 0;
+-			uint32_t y35a_lrem = 96;
+-			uint32_t y35a_do_lyr = (b == 2U && !y35a_lyr_done) ? 1U : 0U;
++			/* v45: one round counter for the layer tree dump; the dump runs on
++			 * the first six why=2 swaps whose swap number a is at most 8, each
++			 * round with its own line budget (96 for round 1, 40 after). */
++			static uint32_t y35a_lyr_round = 0;
++			uint32_t y35a_do_lyr = (b == 2U && a <= 8U && y35a_lyr_round < 6U) ? 1U : 0U;
++			uint32_t y35a_lrem = (y35a_lyr_round == 0U) ? 96U : 40U;
+ 			uint32_t y35a_ci;
+ 
++			if (y35a_do_lyr) {
++				printf("y35a_lyr_begin: swap=%u round=%u ctxn=%llu\n",
++				    (unsigned int)a, (unsigned int)(y35a_lyr_round + 1U),
++				    (unsigned long long)y35a_ctxn);
++			}
++
+ 			for (y35a_ci = 0; y35a_ci < 8 && (uint64_t)y35a_ci < y35a_ctxn; y35a_ci++) {
+ 				uint64_t y35a_cp = 0, y35a_croot = 0, y35a_crooth = 0, y35a_clh = 0;
+ 				uint32_t y35a_cfl = 0, y35a_cpid = 0, y35a_cpid2 = 0, y35a_clvl = 0;
+ 				uint8_t y35a_csec = 0;
+ 
+ 				(void)y35a_cbt_read(y35a_ctxs + (uint64_t)y35a_ci * 16ULL, &y35a_cp, sizeof(y35a_cp));
+ 				if (y35a_cp == 0) {
+ 					continue;
+@@ -854,17 +863,17 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 									}
+ 								}
+ 							}
+ 						}
+ 					}
+ 				}
+ 			}
+ 			if (y35a_do_lyr) {
+-				y35a_lyr_done = 1;
++				y35a_lyr_round++;
+ 			}
+ 		}
+ 	}
+ }
+ #else /* !XNU_Y35A_A53 || __ARM_16K_PG__ */
+ void
+ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ {
