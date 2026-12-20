@@ -331,3 +331,33 @@ def test_m7_v40_swapend_word_dump_and_bounded_bbok_lines():
     # more than 32 non-zero words: exactly 32 are kept, 4 lines of 8.
     _, n, lines = dump(b'\x01\x00\x00\x00' * (0x278 // 4))
     assert n == 32 and len(lines) == 4 and all(len(l.split(' ')) == 8 for l in lines)
+
+
+def test_m7_v41_swapend_backtraces_are_bounded_and_logged_after_unlock():
+    # M7 v41: the user backtrace entry point is a checked weak reference (the
+    # archive is force-loaded into XNU), taken on the first two swap 0 and the
+    # first three swap 2 SwapEnds, after the unlock and with no change to any
+    # display decision or to the SwapEndRaw mask logging.
+    assert ('extern "C" void y35a_log_cur_bt(const char *tag, uint32_t a, uint32_t b)\n'
+            '    __attribute__((weak_import));') in CPP
+    assert 'constexpr uint32_t kSwp0BtBudget = 2;' in CPP
+    assert 'constexpr uint32_t kSwp2BtBudget = 3;' in CPP
+    assert 'uint32_t gSwp0Bt = 0;' in CPP
+    assert 'uint32_t gSwp2Bt = 0;' in CPP
+    call = CPP.split('IOReturn NativeDisplay::dispatchCall', 1)[1].split('bool IOMobileFramebufferUserClient::start', 1)[0]
+    after = call.split('IOLockUnlock(gate);', 1)[1]
+    bt0 = ('if (isSwapEnd && why == 0 && __atomic_fetch_add(&gSwp0Bt, 1, __ATOMIC_RELAXED) '
+           '< kSwp0BtBudget) {')
+    bt2 = ('if (isSwapEnd && why == 2 && __atomic_fetch_add(&gSwp2Bt, 1, __ATOMIC_RELAXED) '
+           '< kSwp2BtBudget) {')
+    assert bt0 in after and bt2 in after
+    assert after.index(bt0) < after.index(bt2)
+    assert 'if (&y35a_log_cur_bt != nullptr) y35a_log_cur_bt("swp0", swaps, why);' in after
+    assert 'if (&y35a_log_cur_bt != nullptr) y35a_log_cur_bt("swp2", swaps, why);' in after
+    assert 'IOLockUnlock(gate);' not in after
+    # the walk is the only thing the budget lets through: it writes nothing back.
+    block = after[after.index(bt0):].split('return toIOReturn(rc);', 1)[0]
+    assert 'return' not in block and 'rc =' not in block and 'fb->' not in block
+    # SwapEndRaw mask logging is untouched by v41: its two lines still stand.
+    assert CPP.count('IOLog("Y35A-DISP: SwapEndRaw ') == 2
+    assert 'SwapEndRaw rc=%u why=%u maskExtra=%08x skip=%u id=%08x mask=%08x,%08x ' in CPP

@@ -27,6 +27,13 @@ volatile uint32_t native_display_rejects = 0;
 volatile uint32_t native_display_last_selector = 0;
 volatile uint32_t native_display_dropped_layers = 0;
 }
+// M7 v41: XNU user backtrace of the calling thread (patches/xnu/
+// native-y35a-cur-bt-v1.patch). Off unless y35a_exec_trace=1; the "swp" tags
+// also x-ray the Server/Update/IOMFBDisplay frames of the swap. The archive is
+// force-loaded into XNU, so this is a weak reference (null in any kernel that
+// does not define it) and the call sites test it.
+extern "C" void y35a_log_cur_bt(const char *tag, uint32_t a, uint32_t b)
+    __attribute__((weak_import));
 
 namespace {
 // Published once start() has a gate; cleared in stop() before teardown.
@@ -58,6 +65,14 @@ constexpr uint32_t kSwapEndNzPairs = 32;         // non-zero words kept per dump
 constexpr uint32_t kSwapEndNzPerLine = 8;        // pairs printed per line
 bool gSwapEndNzDumped = false;
 uint32_t gBBNonSwapSel = 0;
+// M7 v41: user backtrace budgets, one line per call plus the swpx x-ray lines
+// of the XNU side. kSwp0BtBudget backtraces the first two swap 0 SwapEnds (the
+// frames of a completed frame), kSwp2BtBudget the first three swap 2 SwapEnds
+// (the empty ones). Counted after the unlock like gOkSwapLog.
+constexpr uint32_t kSwp0BtBudget = 2;
+constexpr uint32_t kSwp2BtBudget = 3;
+uint32_t gSwp0Bt = 0;
+uint32_t gSwp2Bt = 0;
 uint32_t gCloseLog = 0;  // first 12 client closes
 }  // namespace
 
@@ -706,6 +721,15 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   }
   if (call.sel == displaycore::kSelSwapCancel)
     IOLog("Y35A-DISP: SwapCancel rc=%u\n", rc);
+  // M7 v41: user backtrace of the first two swap 0 and first three swap 2
+  // SwapEnds, after the unlock (the walk copies from user memory). Budgets are
+  // taken only for a matching SwapEnd; no display decision changes.
+  if (isSwapEnd && why == 0 && __atomic_fetch_add(&gSwp0Bt, 1, __ATOMIC_RELAXED) < kSwp0BtBudget) {
+    if (&y35a_log_cur_bt != nullptr) y35a_log_cur_bt("swp0", swaps, why);
+  }
+  if (isSwapEnd && why == 2 && __atomic_fetch_add(&gSwp2Bt, 1, __ATOMIC_RELAXED) < kSwp2BtBudget) {
+    if (&y35a_log_cur_bt != nullptr) y35a_log_cur_bt("swp2", swaps, why);
+  }
   if (rejected && (rejN < 16 || (rejN & 0xff) == 0))
     IOLog("Y35A-DISP: reject sel=%u rc=%u nIn=%u st=%u so=%u pid=%d\n", call.sel, rc, call.nIn,
           call.stBytes, call.nOut ? uint32_t(*call.nOut) : 0u, pid);
