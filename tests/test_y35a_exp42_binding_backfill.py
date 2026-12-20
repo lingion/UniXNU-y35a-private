@@ -527,7 +527,7 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "0d0b41a6717d5abc6f6136993dd6f79d10d4311e378df2ad74df34bd715b49f8")
 BINDING_SHA256_PIN = (
-    "65ca8d7c228c274d52e17cc34818abf0abc40ddba560dc9fca99bedbf0efeb64")
+    "203308d8e1abb795a6677bbc09ffb0e9a1a7f1039f61d7d5e5af446895212c66")
 # 2026-12-15 14:25 CST 成对笔再补钉(EXP30B-126-EXP43-IRQ-BOUND-001
 # 修复批连锁,守护 126 批 P1): decoder_sha256 5775ba00->af8cc446
 # (exp43 行7 改 DESIGN 双上界 100000 Hz/1000000 count,旧代 5000 Hz
