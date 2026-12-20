@@ -172,7 +172,7 @@
   "probe_gate": {
     "groups": 10,
     "test": "tests/test_y35a_exp40_gates.py",
-    "test_sha256": "ee13d155e3fb03c0770a80d33e0524147452a90f8ba7484302d75d83bd61d16b",
+    "test_sha256": "9d0bb3fc2602c3b78487be20a5bb88a1448bcb3753e69e4399b302de2f5fff3d",
     "test_status": "landed G4 2026-12-12: 39 passed + 107 subtests(含 57 页 git 跟踪回归锁,validation 48991452054 根因修复批追加),PrefixGate 随真前缀转绿",
     "validation_pytest_manifest_files": 72,
     "wiring_commit": "ed87aad"

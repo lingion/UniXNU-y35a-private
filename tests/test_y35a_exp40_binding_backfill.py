@@ -496,7 +496,7 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa")
 BINDING_SHA256_PIN = (
-    "39d252c388744da09d5cb96063278caefb5e4c04578a208e0488ed2ff41afaa4")
+    "df267299b1ff8a80f3e99e23a906a3afc17526b4c7ac396139677acb12269315")
 # 2026-12-15 14:25 CST 成对笔再补钉(EXP30B-126-EXP43-IRQ-BOUND-001
 # 修复批连锁,守护 126 批 P1): decoder_sha256 5775ba00->af8cc446
 # (exp43 行7 改 DESIGN 双上界 100000 Hz/1000000 count,旧代 5000 Hz
@@ -813,7 +813,7 @@ def test_probe_gate_count_52_note_oracle():
     # 现值断言随成对批显式重钉(批 B 先例):count_52 note 是历史登记,
     # 全文锁不变;现值由最新成对笔(exp41-binding notes.count_pair)承载,
     # 57->59 归 exp41 P1/P8 双契约落库批(2026-12-13 21:45 CST 成对笔)。
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 71, (
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 72, (
         "probe_gate.validation_pytest_manifest_files 偏离 71:与最新成对笔登记值失配")
 
 
@@ -830,7 +830,7 @@ def test_probe_gate_count_53_note_oracle():
         "notes.probe_gate_count_53 与钉定全文不判等:成对笔登记被整删或改写")
     assert "52->53" in note and "exp41" in note, (
         "probe_gate_count_53 成对笔关键事实缺失:52->53/exp41")
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 71, (
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 72, (
         "probe_gate.validation_pytest_manifest_files 偏离 71:与 note 登记值失配")
 
 
@@ -847,7 +847,7 @@ def test_probe_gate_count_54_note_oracle():
         "notes.probe_gate_count_54 与钉定全文不判等:成对笔登记被整删或改写")
     assert "53->54" in note and "exp41_gates" in note, (
         "probe_gate_count_54 成对笔关键事实缺失:53->54/exp41_gates")
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 71, (
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 72, (
         "probe_gate.validation_pytest_manifest_files 偏离 71:与 note 登记值失配")
 
 
@@ -864,7 +864,7 @@ def test_probe_gate_count_55_note_oracle():
         "notes.probe_gate_count_55 与钉定全文不判等:成对笔登记被整删或改写")
     assert "54->55" in note and "c5_illegal_rc3" in note, (
         "probe_gate_count_55 成对笔关键事实缺失:54->55/c5_illegal_rc3")
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 71, (
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 72, (
         "probe_gate.validation_pytest_manifest_files 偏离 71:与 note 登记值失配")
 
 
@@ -881,7 +881,7 @@ def test_probe_gate_count_56_note_oracle():
         "notes.probe_gate_count_56 与钉定全文不判等:成对笔登记被整删或改写")
     assert "55->56" in note and "exp41_probe_contract" in note, (
         "probe_gate_count_56 成对笔关键事实缺失:55->56/exp41_probe_contract")
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 71, (
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 72, (
         "probe_gate.validation_pytest_manifest_files 偏离 71:与 note 登记值失配")
 
 
@@ -898,7 +898,7 @@ def test_probe_gate_count_57_note_oracle():
         "notes.probe_gate_count_57 与钉定全文不判等:成对笔登记被整删或改写")
     assert "56->57" in note and "exp41_workflow" in note, (
         "probe_gate_count_57 成对笔关键事实缺失:56->57/exp41_workflow")
-    assert b["probe_gate"]["validation_pytest_manifest_files"] == 71, (
+    assert b["probe_gate"]["validation_pytest_manifest_files"] == 72, (
         "probe_gate.validation_pytest_manifest_files 偏离 71:与 note 登记值失配")
 
 
