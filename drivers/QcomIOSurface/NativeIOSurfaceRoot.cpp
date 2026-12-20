@@ -28,6 +28,12 @@ volatile uint32_t native_iosurface_creates = 0;
 volatile uint32_t native_iosurface_rejects = 0;
 volatile uint32_t native_iosurface_last_selector = 0;
 }
+// M7 v41: XNU user backtrace of the calling thread (patches/xnu/
+// native-y35a-cur-bt-v1.patch). Off unless y35a_exec_trace=1. Declared weak
+// like native_display_set_surface_resolver below: an archive-linked XNU build
+// always defines it, and a host or partial link leaves a null to test.
+extern "C" void y35a_log_cur_bt(const char *tag, uint32_t a, uint32_t b)
+    __attribute__((weak_import));
 
 namespace {
 using namespace iosurfacecore;
@@ -69,6 +75,17 @@ constexpr uint32_t kBBLockTotalSlots = 16;  // ids with a cumulative lock count
 // of pid 36, taken at the opt 0 unlock. kBBLockLogBudget above is raised to 64
 // so the lock pairs past the first frames, and their thread ids, stay visible.
 constexpr uint32_t kBBPxProbeBudget = 12;
+// M7 v41: kBBLck0BtBudget / kBBLck1BtBudget user backtraces of the pid 36
+// lock (opts 0 and opts 1) of page surfaces 1..3, and kSbPxProbeBudget
+// non-zero byte probes of the SpringBoard surfaces with id >= kSbMinId. Each
+// line, and each byte probe, is printed after IOLockUnlock.
+constexpr uint32_t kBBLck0BtBudget = 3;
+constexpr uint32_t kBBLck1BtBudget = 3;
+constexpr uint32_t kSbPxProbeBudget = 6;
+constexpr uint32_t kSbPxProbeScanMax = 524288;  // bytes scanned per probe at most
+uint32_t gBBLck0Bt = 0;                     // opts 0 backtraces so far
+uint32_t gBBLck1Bt = 0;                     // opts 1 backtraces so far
+uint32_t gSbPxProbeLog = 0;                 // SpringBoard byte probes so far
 uint32_t gCreateLog = 0;                    // surfaces logged so far
 uint32_t gLockLog = 0;                      // lock+unlock lines so far
 uint32_t gResolveLog = 0;                   // resolve lines so far
@@ -314,6 +331,56 @@ void logPxSnap(const PxSnap &p) {
         "pxMid=%06x tid=0x%llx\n",
         p.id, p.seed, p.nz, p.sum, p.fx, p.fy, p.pxFirst, p.pxQ1, p.pxMid,
         static_cast<unsigned long long>(p.tid));
+}
+
+// M7 v41 SpringBoard byte probe: non-zero bytes of the surface payload, counted
+// under the gate and printed after IOLockUnlock. Byte based, so it sees a
+// surface whatever its element size or geometry.
+struct SbPxSnap {
+  bool valid;
+  uint32_t id, fourcc, bytes, nzBytes, firstOff, firstVal;
+};
+SbPxSnap gSbPxSnap = {};
+
+// Gate held, at the opt 0 unlock of a SpringBoard surface with id >= kSbMinId.
+// The scan never leaves the mapped backing: no more than allocSize (the
+// payload the creator asked for), no more than mapBytes (the mapping), and no
+// more than kSbPxProbeScanMax bytes. A surface without backing is still
+// reported, as bytes=0.
+void fillSbPxSnap(uint32_t id, const Surface *s) {
+  const uint8_t *b = (s && s->kva) ? s->kva : nullptr;
+  uint32_t cap = b ? s->allocSize : 0;
+  if (uint64_t(cap) > s->mapBytes) cap = uint32_t(s->mapBytes);
+  if (cap > kSbPxProbeScanMax) cap = kSbPxProbeScanMax;
+  gSbPxSnap.valid = true;
+  gSbPxSnap.id = id;
+  gSbPxSnap.fourcc = s ? s->pixelFormat : 0;
+  gSbPxSnap.bytes = cap;
+  gSbPxSnap.nzBytes = 0;
+  gSbPxSnap.firstOff = 0;
+  gSbPxSnap.firstVal = 0;
+  for (uint32_t i = 0; i < cap; ++i) {
+    const uint8_t v = b[i];
+    if (v == 0) continue;
+    if (gSbPxSnap.nzBytes == 0) {
+      gSbPxSnap.firstOff = i;
+      gSbPxSnap.firstVal = v;
+    }
+    ++gSbPxSnap.nzBytes;
+  }
+  ++gSbPxProbeLog;
+}
+
+bool takeSbPxSnap(SbPxSnap *out) {
+  if (!gSbPxSnap.valid) return false;
+  *out = gSbPxSnap;
+  gSbPxSnap.valid = false;
+  return true;
+}
+
+void logSbPxSnap(const SbPxSnap &p) {
+  IOLog("Y35A-IOSURF: SbPxProbe id=%u fourcc=0x%08x bytes=%u nzBytes=%u first=%u:%02x\n", p.id,
+        p.fourcc, p.bytes, p.nzBytes, p.firstOff, unsigned(p.firstVal));
 }
 
 // Physical address of segment 0 of the backing descriptor; 0 when unknown.
@@ -981,6 +1048,11 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       if (proc_selfpid() == kBBPid && (id == 1 || id == 2 || id == 3) && opts == 0 &&
           gBBPxProbeLog < kBBPxProbeBudget)
         fillPxSnap(id, seed, owner_->tableLocked().find(id));
+      // M7 v41: the SpringBoard surfaces past kSbMinId, counted byte by byte
+      // at the opt 0 unlock; scanned under the gate, printed after the unlock.
+      if (proc_selfpid() == kSbPid && id >= kSbMinId && opts == 0 &&
+          gSbPxProbeLog < kSbPxProbeBudget)
+        fillSbPxSnap(id, owner_->tableLocked().find(id));
       return kIOReturnSuccess;
     }
     case kSelIncrementUseCount:
@@ -1159,10 +1231,12 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   LockSnap lsnap = {};
   BulkSnap bsnap = {};
   PxSnap psnap = {};
+  SbPxSnap ssnp = {};
   const bool haveCreate = takeCreateSnap(&csnap);
   const bool haveLock = takeLockSnap(&lsnap);
   const bool haveBulk = takeBulkSnap(&bsnap);
   const bool havePx = takePxSnap(&psnap);
+  const bool haveSbPx = takeSbPxSnap(&ssnp);
   IOLockUnlock(owner_->gate());
   mach_port_name_t createdPort = MACH_PORT_NULL;
   if (createToken) {
@@ -1213,6 +1287,22 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   if (haveLock) logLockSnap(lsnap, pid);
   if (haveBulk) logBulkSnap(bsnap, pid);
   if (havePx) logPxSnap(psnap);
+  if (haveSbPx) logSbPxSnap(ssnp);
+  // M7 v41: user backtrace of the first kBBLck0BtBudget lock (opts 0) and
+  // kBBLck1BtBudget lock (opts 1) calls of backboardd on page surfaces 1..3.
+  // Printed after the unlock; the XNU walk copies from user memory. Only a
+  // successful lock takes a slot; the selector itself is not traced.
+  if (r == kIOReturnSuccess && selector == kSelLock && proc_selfpid() == kBBPid &&
+      inLen >= 8) {
+    const uint32_t bid = get32(in), bopts = get32(in + 4);
+    const bool page = bid == 1 || bid == 2 || bid == 3;
+    if (page && bopts == 0 && __atomic_fetch_add(&gBBLck0Bt, 1, __ATOMIC_RELAXED) < kBBLck0BtBudget) {
+      if (&y35a_log_cur_bt != nullptr) y35a_log_cur_bt("lck0", bid, bopts);
+    }
+    if (page && bopts == 1 && __atomic_fetch_add(&gBBLck1Bt, 1, __ATOMIC_RELAXED) < kBBLck1BtBudget) {
+      if (&y35a_log_cur_bt != nullptr) y35a_log_cur_bt("lck1", bid, bopts);
+    }
+  }
   if (selector == kSelCreateMachPort && r == kIOReturnSuccess && portCreateLogDue())
     IOLog("Y35A-IOSURF: port create id=%u name=0x%x pid=%d\n", in0, uint32_t(createdPort), pid);
   else if (selector == kSelLookupFromMachPort && machResolvedId != 0 && r == kIOReturnSuccess &&

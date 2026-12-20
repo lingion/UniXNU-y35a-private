@@ -240,6 +240,93 @@ def test_m7_v40_thread_id_and_page_surface_pixel_probe():
     assert ext.index("takePxSnap(&psnap)") < unlock_at < ext.index("logPxSnap(psnap)")
 
 
+# M7 v41: the XNU user backtrace entry point (patches/xnu/native-y35a-cur-bt-v1.patch).
+CBT_DECL = ('extern "C" void y35a_log_cur_bt(const char *tag, uint32_t a, uint32_t b)\n'
+            '    __attribute__((weak_import));')
+CBT_CALL = 'if (&y35a_log_cur_bt != nullptr) y35a_log_cur_bt('
+
+
+def test_m7_v41_backtrace_extern_is_weak_and_checked():
+    # The DisplayBundle archive is force-loaded into XNU, so a plain undefined
+    # extern would fail the kext link in a kernel without patch 89. The weak
+    # reference resolves to null there, and every call site tests it.
+    assert ROOT_CPP.count(CBT_DECL) == 1
+    assert ROOT_CPP.count('y35a_log_cur_bt(') == 3  # 1 declaration + 2 calls
+    assert ROOT_CPP.count(CBT_CALL) == 2
+
+
+def test_m7_v41_backboardd_lock_backtraces_are_bounded_and_logged_after_unlock():
+    # The first kBBLck0BtBudget lock (opts 0) and kBBLck1BtBudget lock (opts 1)
+    # calls of pid 36 on page surfaces 1..3, each after the gate release.
+    assert 'constexpr uint32_t kBBLck0BtBudget = 3;' in ROOT_CPP
+    assert 'constexpr uint32_t kBBLck1BtBudget = 3;' in ROOT_CPP
+    assert 'uint32_t gBBLck0Bt = 0;' in ROOT_CPP
+    assert 'uint32_t gBBLck1Bt = 0;' in ROOT_CPP
+    ext = ROOT_CPP.split('QcomIOSurfaceUserClient::externalMethod', 1)[1]
+    unlock_at = ext.index('IOLockUnlock(owner_->gate());')
+    bt_at = ext.index('if (r == kIOReturnSuccess && selector == kSelLock && proc_selfpid() == kBBPid &&')
+    assert unlock_at < bt_at
+    block = ext[bt_at:].split('\n  }\n', 1)[0]
+    # the two inputs are read only once the 8-byte lock input is known to fit.
+    assert 'inLen >= 8) {' in block
+    assert 'const uint32_t bid = get32(in), bopts = get32(in + 4);' in block
+    assert 'const bool page = bid == 1 || bid == 2 || bid == 3;' in block
+    assert ('if (page && bopts == 0 && __atomic_fetch_add(&gBBLck0Bt, 1, __ATOMIC_RELAXED) '
+            '< kBBLck0BtBudget) {') in block
+    assert 'y35a_log_cur_bt("lck0", bid, bopts);' in block
+    assert ('if (page && bopts == 1 && __atomic_fetch_add(&gBBLck1Bt, 1, __ATOMIC_RELAXED) '
+            '< kBBLck1BtBudget) {') in block
+    assert 'y35a_log_cur_bt("lck1", bid, bopts);' in block
+    # neither selector nor lock result changes: the block returns nothing and
+    # writes no output.
+    assert 'return' not in block and 'put32' not in block
+    # the lock line itself (v40) still precedes the backtrace decision.
+    assert ext.index('if (haveLock) logLockSnap(lsnap, pid);') < bt_at
+
+
+def test_m7_v41_springboard_byte_probe_is_bounded_and_logged_after_unlock():
+    # M7 v41: the first kSbPxProbeBudget opt 0 unlocks of the SpringBoard
+    # surfaces with id >= kSbMinId are scanned byte by byte under the gate,
+    # never past allocSize, mapBytes or kSbPxProbeScanMax, and printed after
+    # the unlock. No IOSurface decision changes.
+    assert 'constexpr uint32_t kSbPxProbeBudget = 6;' in ROOT_CPP
+    assert 'constexpr uint32_t kSbPxProbeScanMax = 524288;' in ROOT_CPP
+    assert 'uint32_t gSbPxProbeLog = 0;' in ROOT_CPP
+    unlock_branch = ROOT_CPP.split("      put32(out, seed);", 1)[1].split("      return kIOReturnSuccess;", 1)[0]
+    gate = ('if (proc_selfpid() == kSbPid && id >= kSbMinId && opts == 0 &&\n'
+            '          gSbPxProbeLog < kSbPxProbeBudget)')
+    assert gate in unlock_branch
+    assert 'fillSbPxSnap(id, owner_->tableLocked().find(id));' in unlock_branch
+    # the byte probe never takes a slot of the v40 page probe, and vice versa.
+    assert 'kBBPxProbeBudget' not in unlock_branch.split(gate, 1)[1].split('return kIOReturnSuccess;', 1)[0]
+    fill = ROOT_CPP.split('void fillSbPxSnap(', 1)[1].split('bool takeSbPxSnap', 1)[0]
+    # backing, then the payload size, then the mapping, then the scan cap.
+    assert 'const uint8_t *b = (s && s->kva) ? s->kva : nullptr;' in fill
+    assert 'uint32_t cap = b ? s->allocSize : 0;' in fill
+    assert fill.index('uint32_t cap = b ? s->allocSize : 0;') < \
+        fill.index('if (uint64_t(cap) > s->mapBytes) cap = uint32_t(s->mapBytes);') < \
+        fill.index('if (cap > kSbPxProbeScanMax) cap = kSbPxProbeScanMax;')
+    assert fill.index('gSbPxSnap.valid = true;') < fill.index('for (uint32_t i = 0; i < cap; ++i) {')
+    assert 'for (uint32_t i = 0; i < cap; ++i) {' in fill
+    assert '++gSbPxProbeLog;' in fill
+    assert ('IOLog("Y35A-IOSURF: SbPxProbe id=%u fourcc=0x%08x bytes=%u nzBytes=%u first=%u:%02x\\n"') in ROOT_CPP
+    ext = ROOT_CPP.split('QcomIOSurfaceUserClient::externalMethod', 1)[1]
+    unlock_at = ext.index('IOLockUnlock(owner_->gate());')
+    assert ext.index('takeSbPxSnap(&ssnp)') < unlock_at < ext.index('logSbPxSnap(ssnp);')
+
+    # Behaviour of the scan as the driver computes it: first non-zero byte and
+    # its value, zeros never counted, the count capped by the scan bound.
+    def scan(data, cap):
+        data = data[:cap]
+        nz = [i for i, v in enumerate(data) if v]
+        return len(nz), (nz[0], data[nz[0]]) if nz else (0, 0)
+
+    assert scan(b'\x00\x00\x07\x00\x09', 5) == (2, (2, 7))
+    assert scan(b'\x00' * 5, 5) == (0, (0, 0))
+    assert scan(b'\x01' * 8, 3) == (3, (0, 1))
+    assert scan(b'', 0) == (0, (0, 0))
+
+
 def test_w36b3_diagnostic_logs_run_after_gate_unlock():
     # Every new IOLog is emitted from a helper or after IOLockUnlock, never inside
     # the gate: the snapshot helpers copy under the lock, log after.
