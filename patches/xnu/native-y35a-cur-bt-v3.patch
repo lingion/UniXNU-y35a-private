@@ -1,0 +1,117 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 3ca6ebb..2f50791 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -548,6 +548,57 @@ y35a_cbt_read(uint64_t y35a_uaddr, void * y35a_dst, size_t y35a_len)
+ 	return 1;
+ }
+ 
++/*
++ * v43: bounded read-only dump of a CA::Render::Layer node (offsets verified
++ * against QuartzCore 16G102: flags +0x08, bg_rgba +0x10, opacity u8 +0x20,
++ * bounds w/h +0x50/+0x58, contents +0x60, sublayers array +0x68 with count
++ * at +0x0c and items[] at +0x10, ext +0x78).
++ */
++static void
++y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_j,
++    uint64_t y35a_lyr, uint32_t * y35a_rem, uint64_t * y35a_subs_out,
++    uint32_t * y35a_subn_out)
++{
++	uint32_t y35a_lfl = 0;
++	uint32_t y35a_bg[4] = { 0, 0, 0, 0 };
++	uint8_t y35a_op = 0;
++	uint64_t y35a_w = 0, y35a_h = 0, y35a_cnt = 0, y35a_subs = 0;
++	uint64_t y35a_ext = 0, y35a_anim = 0;
++	uint32_t y35a_subn = 0;
++
++	*y35a_subs_out = 0;
++	*y35a_subn_out = 0;
++	if (y35a_lyr == 0 || *y35a_rem == 0) {
++		return;
++	}
++	(void)y35a_cbt_read(y35a_lyr + 0x08ULL, &y35a_lfl, sizeof(y35a_lfl));
++	(void)y35a_cbt_read(y35a_lyr + 0x10ULL, y35a_bg, sizeof(y35a_bg));
++	(void)y35a_cbt_read(y35a_lyr + 0x20ULL, &y35a_op, sizeof(y35a_op));
++	(void)y35a_cbt_read(y35a_lyr + 0x50ULL, &y35a_w, sizeof(y35a_w));
++	(void)y35a_cbt_read(y35a_lyr + 0x58ULL, &y35a_h, sizeof(y35a_h));
++	(void)y35a_cbt_read(y35a_lyr + 0x60ULL, &y35a_cnt, sizeof(y35a_cnt));
++	(void)y35a_cbt_read(y35a_lyr + 0x68ULL, &y35a_subs, sizeof(y35a_subs));
++	(void)y35a_cbt_read(y35a_lyr + 0x78ULL, &y35a_ext, sizeof(y35a_ext));
++	if (y35a_subs != 0) {
++		(void)y35a_cbt_read(y35a_subs + 0x0cULL, &y35a_subn, sizeof(y35a_subn));
++	}
++	if (y35a_ext != 0) {
++		(void)y35a_cbt_read(y35a_ext + 0x08ULL, &y35a_anim, sizeof(y35a_anim));
++	}
++	(*y35a_rem)--;
++	printf("y35a_lyr: ci=%u d=%u j=%u ptr=0x%llx fl=0x%x op=%u bg=%x,%x,%x,%x "
++	    "cnt=0x%llx sub=%u anim=0x%llx w=0x%llx h=0x%llx\n",
++	    (unsigned int)y35a_ci, (unsigned int)y35a_d, (unsigned int)y35a_j,
++	    (unsigned long long)y35a_lyr, (unsigned int)y35a_lfl,
++	    (unsigned int)y35a_op, (unsigned int)y35a_bg[0],
++	    (unsigned int)y35a_bg[1], (unsigned int)y35a_bg[2],
++	    (unsigned int)y35a_bg[3], (unsigned long long)y35a_cnt,
++	    (unsigned int)y35a_subn, (unsigned long long)y35a_anim,
++	    (unsigned long long)y35a_w, (unsigned long long)y35a_h);
++	*y35a_subs_out = y35a_subs;
++	*y35a_subn_out = y35a_subn;
++}
++
+ void
+ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ {
+@@ -666,6 +717,9 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 		    (unsigned long long)y35a_disp1b0, (unsigned int)y35a_d1c0,
+ 		    (unsigned int)y35a_d254, (unsigned int)y35a_d450);
+ 		if (y35a_ctxs != 0 && y35a_ctxn > 0) {
++			static int y35a_lyr_done = 0;
++			uint32_t y35a_lrem = 48;
++			uint32_t y35a_do_lyr = (b == 2U && !y35a_lyr_done) ? 1U : 0U;
+ 			uint32_t y35a_ci;
+ 
+ 			for (y35a_ci = 0; y35a_ci < 8 && (uint64_t)y35a_ci < y35a_ctxn; y35a_ci++) {
+@@ -693,6 +747,44 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 				    (unsigned int)y35a_cfl, (unsigned long long)y35a_croot,
+ 				    (unsigned long long)y35a_crooth, (unsigned int)y35a_clvl,
+ 				    (unsigned int)y35a_csec, (unsigned long long)y35a_clh);
++				if (y35a_do_lyr && y35a_crooth != 0 && y35a_lrem > 0) {
++					uint64_t y35a_rlyr = 0, y35a_s1 = 0;
++					uint32_t y35a_n1 = 0, y35a_j1;
++
++					(void)y35a_cbt_read(y35a_crooth + 0x18ULL, &y35a_rlyr, sizeof(y35a_rlyr));
++					y35a_cbt_log_layer(y35a_ci, 0, 0, y35a_rlyr, &y35a_lrem, &y35a_s1, &y35a_n1);
++					for (y35a_j1 = 0; y35a_j1 < 6 && y35a_j1 < y35a_n1 && y35a_lrem > 0; y35a_j1++) {
++						uint64_t y35a_c1 = 0, y35a_s2 = 0;
++						uint32_t y35a_n2 = 0, y35a_j2;
++
++						(void)y35a_cbt_read(y35a_s1 + 0x10ULL + (uint64_t)y35a_j1 * 8ULL,
++						    &y35a_c1, sizeof(y35a_c1));
++						y35a_cbt_log_layer(y35a_ci, 1, y35a_j1, y35a_c1, &y35a_lrem, &y35a_s2, &y35a_n2);
++						for (y35a_j2 = 0; y35a_j2 < 4 && y35a_j2 < y35a_n2 && y35a_lrem > 0; y35a_j2++) {
++							uint64_t y35a_c2 = 0, y35a_s3 = 0;
++							uint32_t y35a_n3 = 0;
++
++							(void)y35a_cbt_read(y35a_s2 + 0x10ULL + (uint64_t)y35a_j2 * 8ULL,
++							    &y35a_c2, sizeof(y35a_c2));
++							y35a_cbt_log_layer(y35a_ci, 2, y35a_j2, y35a_c2, &y35a_lrem, &y35a_s3, &y35a_n3);
++							if (y35a_ci == 1 && y35a_n3 > 0 && y35a_lrem > 0) {
++								uint32_t y35a_j3;
++
++								for (y35a_j3 = 0; y35a_j3 < 2 && y35a_j3 < y35a_n3 && y35a_lrem > 0; y35a_j3++) {
++									uint64_t y35a_c3 = 0, y35a_s4 = 0;
++									uint32_t y35a_n4 = 0;
++
++									(void)y35a_cbt_read(y35a_s3 + 0x10ULL + (uint64_t)y35a_j3 * 8ULL,
++									    &y35a_c3, sizeof(y35a_c3));
++									y35a_cbt_log_layer(y35a_ci, 3, y35a_j3, y35a_c3, &y35a_lrem, &y35a_s4, &y35a_n4);
++								}
++							}
++						}
++					}
++				}
++			}
++			if (y35a_do_lyr) {
++				y35a_lyr_done = 1;
+ 			}
+ 		}
+ 	}
