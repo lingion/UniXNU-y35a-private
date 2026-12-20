@@ -1,0 +1,34 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 3daeb3e..9c4f1a7 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -750,6 +750,7 @@
+ 		uint32_t y35a_srv108 = 0, y35a_srvb0 = 0, y35a_updb8 = 0, y35a_updc0 = 0;
+ 		uint32_t y35a_upd210 = 0, y35a_upd218 = 0;
+ 		uint32_t y35a_d1c0 = 0, y35a_d254 = 0, y35a_d450 = 0;
++		uint32_t y35a_d604 = 0, y35a_d1a0 = 0;
+ 		int y35a_have_r19 = 0;
+ 
+ 		if (y35a_u < Y35A_SWP_RFT_LO || y35a_u >= Y35A_SWP_RFT_HI) {
+@@ -779,16 +780,19 @@
+ 			(void)y35a_cbt_read(y35a_disp + 0x1c0ULL, &y35a_d1c0, sizeof(y35a_d1c0));
+ 			(void)y35a_cbt_read(y35a_disp + 0x254ULL, &y35a_d254, sizeof(y35a_d254));
+ 			(void)y35a_cbt_read(y35a_disp + 0x450ULL, &y35a_d450, sizeof(y35a_d450));
++			(void)y35a_cbt_read(y35a_disp + 0x604ULL, &y35a_d604, sizeof(y35a_d604));
++			(void)y35a_cbt_read(y35a_disp + 0x1a0ULL, &y35a_d1a0, sizeof(y35a_d1a0));
+ 		}
+ 		printf("y35a_swpx: swap=%u why=%u srv108=0x%x srvb0=0x%x ctxn=%llu updb8=0x%x updc0=0x%x "
+-		    "upd10=0x%llx upd20=0x%llx upd210=0x%x upd218=0x%x disp1b0=0x%llx d1c0=0x%x d254=%u d450=0x%x\n",
++		    "upd10=0x%llx upd20=0x%llx upd210=0x%x upd218=0x%x disp1b0=0x%llx d1c0=0x%x d254=%u d450=0x%x d604=0x%x d1a0=0x%x\n",
+ 		    (unsigned int)a, (unsigned int)b, (unsigned int)y35a_srv108,
+ 		    (unsigned int)y35a_srvb0, (unsigned long long)y35a_ctxn,
+ 		    (unsigned int)y35a_updb8, (unsigned int)y35a_updc0,
+ 		    (unsigned long long)y35a_upd10, (unsigned long long)y35a_upd20,
+ 		    (unsigned int)y35a_upd210, (unsigned int)y35a_upd218,
+ 		    (unsigned long long)y35a_disp1b0, (unsigned int)y35a_d1c0,
+-		    (unsigned int)y35a_d254, (unsigned int)y35a_d450);
++		    (unsigned int)y35a_d254, (unsigned int)y35a_d450,
++		    (unsigned int)y35a_d604, (unsigned int)y35a_d1a0);
+ 		if (y35a_ctxs != 0 && y35a_ctxn > 0) {
+ 			/* v45: one round counter for the layer tree dump; the dump runs on
+ 			 * the first six why=2 swaps whose swap number a is at most 8, each
