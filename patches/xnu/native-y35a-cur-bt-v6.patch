@@ -1,0 +1,220 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 382a1be..3daeb3e 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -532,6 +532,9 @@ y35a_sb_timer_proc(void * y35a_vp, void * y35a_arg)
+ #define Y35A_SWP_SRV_OFF 0x40ULL
+ /* v41: a frame chain may not jump by 1 MiB or more (as in exception.c). */
+ #define Y35A_CBT_FP_SPAN 0x100000ULL
++/* v46: layer tree walk limits; depth 0 is the root layer. */
++#define Y35A_LYR_MAXD 7U
++#define Y35A_LYR_SIBS 20U
+ 
+ /*
+  * v42: copyin one user value from the user address itself (no pointer
+@@ -555,6 +558,10 @@ y35a_cbt_read(uint64_t y35a_uaddr, void * y35a_dst, size_t y35a_len)
+  * LayerHost context_id +0x0c and +0x10, sublayers array +0x68 with count at
+  * +0x0c and items[] at +0x10, ext +0x78 with animations +0x08). Returns the
+  * layer opacity (0 when skipped or empty).
++ *
++ * v46 adds the position (two doubles at +0x28 and +0x30, printed as raw bits
++ * like the bounds) and decodes three flag bits of the 64-bit word at +0x24:
++ * bit 24 hidden, bit 31 opaque, bit 29 masksToBounds.
+  */
+ static uint8_t
+ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+@@ -567,6 +574,8 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 	uint8_t y35a_op = 0;
+ 	uint64_t y35a_lb = 0;
+ 	uint64_t y35a_w = 0, y35a_h = 0, y35a_cnt = 0, y35a_subs = 0;
++	uint64_t y35a_px = 0, y35a_py = 0;
++	uint32_t y35a_hid = 0, y35a_opq = 0, y35a_msb = 0;
+ 	uint64_t y35a_cvt = 0;
+ 	uint32_t y35a_cid = 0, y35a_c10 = 0;
+ 	uint64_t y35a_ext = 0, y35a_anim = 0;
+@@ -583,6 +592,9 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 	(void)y35a_cbt_read(y35a_lyr + 0x24ULL, &y35a_lb, sizeof(y35a_lb));
+ 	(void)y35a_cbt_read(y35a_lyr + 0x50ULL, &y35a_w, sizeof(y35a_w));
+ 	(void)y35a_cbt_read(y35a_lyr + 0x58ULL, &y35a_h, sizeof(y35a_h));
++	/* v46: position x/y are two doubles; keep the raw 64-bit payload. */
++	(void)y35a_cbt_read(y35a_lyr + 0x28ULL, &y35a_px, sizeof(y35a_px));
++	(void)y35a_cbt_read(y35a_lyr + 0x30ULL, &y35a_py, sizeof(y35a_py));
+ 	(void)y35a_cbt_read(y35a_lyr + 0x60ULL, &y35a_cnt, sizeof(y35a_cnt));
+ 	(void)y35a_cbt_read(y35a_lyr + 0x68ULL, &y35a_subs, sizeof(y35a_subs));
+ 	(void)y35a_cbt_read(y35a_lyr + 0x78ULL, &y35a_ext, sizeof(y35a_ext));
+@@ -600,10 +612,14 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 	if (y35a_ext != 0) {
+ 		(void)y35a_cbt_read(y35a_ext + 0x08ULL, &y35a_anim, sizeof(y35a_anim));
+ 	}
++	/* v46: decode the bitfield word already read at +0x24. */
++	y35a_hid = (uint32_t)((y35a_lb >> 24) & 1ULL);
++	y35a_opq = (uint32_t)((y35a_lb >> 31) & 1ULL);
++	y35a_msb = (uint32_t)((y35a_lb >> 29) & 1ULL);
+ 	(*y35a_rem)--;
+ 	printf("y35a_lyr: ci=%u d=%u p=%u j=%u ptr=0x%llx fl=0x%x lb=0x%llx op=%u "
+ 	    "bg=%x,%x,%x,%x cnt=0x%llx cvt=0x%llx cid=0x%x/%x sub=%u anim=0x%llx "
+-	    "w=0x%llx h=0x%llx\n",
++	    "w=0x%llx h=0x%llx px=0x%llx py=0x%llx hid=%u opq=%u msb=%u\n",
+ 	    (unsigned int)y35a_ci, (unsigned int)y35a_d, (unsigned int)y35a_p,
+ 	    (unsigned int)y35a_j, (unsigned long long)y35a_lyr,
+ 	    (unsigned int)y35a_lfl, (unsigned long long)y35a_lb,
+@@ -613,12 +629,49 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 	    (unsigned long long)y35a_cvt, (unsigned int)y35a_cid,
+ 	    (unsigned int)y35a_c10, (unsigned int)y35a_subn,
+ 	    (unsigned long long)y35a_anim, (unsigned long long)y35a_w,
+-	    (unsigned long long)y35a_h);
++	    (unsigned long long)y35a_h, (unsigned long long)y35a_px,
++	    (unsigned long long)y35a_py, (unsigned int)y35a_hid,
++	    (unsigned int)y35a_opq, (unsigned int)y35a_msb);
+ 	*y35a_subs_out = y35a_subs;
+ 	*y35a_subn_out = y35a_subn;
+ 	return y35a_op;
+ }
+ 
++/*
++ * v46: print one layer and then every child of it, instead of the v44/v45
++ * single chain that followed only the first child at every level. The walk
++ * stops at Y35A_LYR_MAXD (depth 0 is the root) and prints at most
++ * Y35A_LYR_SIBS children per parent; the shared line budget bounds the total.
++ * Both limits gate the recursive call itself.
++ */
++static void
++y35a_cbt_walk(uint32_t y35a_ci, uint64_t y35a_lyr, uint32_t y35a_d,
++    uint32_t y35a_p, uint32_t y35a_j, uint64_t y35a_slide,
++    uint32_t * y35a_rem)
++{
++	uint64_t y35a_subs = 0;
++	uint32_t y35a_subn = 0, y35a_k;
++
++	if (y35a_lyr == 0 || y35a_d > Y35A_LYR_MAXD || *y35a_rem == 0) {
++		return;
++	}
++	(void)y35a_cbt_log_layer(y35a_ci, y35a_d, y35a_p, y35a_j, y35a_lyr,
++	    y35a_slide, y35a_rem, &y35a_subs, &y35a_subn);
++	if (y35a_subs == 0 || y35a_subn == 0 || y35a_d >= Y35A_LYR_MAXD ||
++	    *y35a_rem == 0) {
++		return;
++	}
++	for (y35a_k = 0; y35a_k < Y35A_LYR_SIBS && y35a_k < y35a_subn &&
++	    *y35a_rem > 0; y35a_k++) {
++		uint64_t y35a_c = 0;
++
++		(void)y35a_cbt_read(y35a_subs + 0x10ULL + (uint64_t)y35a_k * 8ULL,
++		    &y35a_c, sizeof(y35a_c));
++		y35a_cbt_walk(y35a_ci, y35a_c, y35a_d + 1U, y35a_j, y35a_k,
++		    y35a_slide, y35a_rem);
++	}
++}
++
+ void
+ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ {
+@@ -776,95 +829,19 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 				    (unsigned int)y35a_cfl, (unsigned long long)y35a_croot,
+ 				    (unsigned long long)y35a_crooth, (unsigned int)y35a_clvl,
+ 				    (unsigned int)y35a_csec, (unsigned long long)y35a_clh);
+-				if (y35a_do_lyr && y35a_ci == 1 && y35a_crooth != 0 && y35a_lrem > 0) {
+-					uint64_t y35a_rlyr = 0, y35a_s1 = 0;
+-					uint32_t y35a_n1 = 0, y35a_j1;
+-
+-					(void)y35a_cbt_read(y35a_crooth + 0x18ULL, &y35a_rlyr, sizeof(y35a_rlyr));
+-					(void)y35a_cbt_log_layer(1, 0, 0, 0, y35a_rlyr, y35a_slide,
+-					    &y35a_lrem, &y35a_s1, &y35a_n1);
+-					for (y35a_j1 = 0; y35a_j1 < 2 && y35a_j1 < y35a_n1 && y35a_lrem > 0; y35a_j1++) {
+-						uint64_t y35a_c1 = 0, y35a_s2 = 0;
+-						uint32_t y35a_n2 = 0, y35a_j2;
+-
+-						(void)y35a_cbt_read(y35a_s1 + 0x10ULL + (uint64_t)y35a_j1 * 8ULL,
+-						    &y35a_c1, sizeof(y35a_c1));
+-						(void)y35a_cbt_log_layer(1, 1, 0, y35a_j1, y35a_c1, y35a_slide,
+-						    &y35a_lrem, &y35a_s2, &y35a_n2);
+-						for (y35a_j2 = 0; y35a_j2 < 2 && y35a_j2 < y35a_n2 && y35a_lrem > 0; y35a_j2++) {
+-							uint64_t y35a_c2 = 0, y35a_s3 = 0;
+-							uint32_t y35a_n3 = 0, y35a_j3;
+-
+-							(void)y35a_cbt_read(y35a_s2 + 0x10ULL + (uint64_t)y35a_j2 * 8ULL,
+-							    &y35a_c2, sizeof(y35a_c2));
+-							(void)y35a_cbt_log_layer(1, 2, 0, y35a_j2, y35a_c2, y35a_slide,
+-							    &y35a_lrem, &y35a_s3, &y35a_n3);
+-							for (y35a_j3 = 0; y35a_j3 < 2 && y35a_j3 < y35a_n3 && y35a_lrem > 0; y35a_j3++) {
+-								uint64_t y35a_c3 = 0, y35a_s4 = 0;
+-								uint32_t y35a_n4 = 0;
+-
+-								(void)y35a_cbt_read(y35a_s3 + 0x10ULL + (uint64_t)y35a_j3 * 8ULL,
+-								    &y35a_c3, sizeof(y35a_c3));
+-								(void)y35a_cbt_log_layer(1, 3, 0, y35a_j3, y35a_c3, y35a_slide,
+-								    &y35a_lrem, &y35a_s4, &y35a_n4);
+-								if (y35a_n4 > 0 && y35a_s4 != 0 && y35a_lrem > 0) {
+-									uint64_t y35a_s5a[16];
+-									uint32_t y35a_n5a[16];
+-									uint8_t y35a_op4a[16];
+-									uint32_t y35a_j4, y35a_d4cnt = 0;
+-
+-									memset(y35a_s5a, 0, sizeof(y35a_s5a));
+-									memset(y35a_n5a, 0, sizeof(y35a_n5a));
+-									memset(y35a_op4a, 0, sizeof(y35a_op4a));
+-									for (y35a_j4 = 0; y35a_j4 < 16 && y35a_j4 < y35a_n4 && y35a_lrem > 0; y35a_j4++) {
+-										uint64_t y35a_c4 = 0;
+-
+-										(void)y35a_cbt_read(y35a_s4 + 0x10ULL + (uint64_t)y35a_j4 * 8ULL,
+-										    &y35a_c4, sizeof(y35a_c4));
+-										y35a_op4a[y35a_j4] = y35a_cbt_log_layer(1, 4, y35a_j3, y35a_j4,
+-										    y35a_c4, y35a_slide, &y35a_lrem,
+-										    &y35a_s5a[y35a_j4], &y35a_n5a[y35a_j4]);
+-									}
+-									y35a_d4cnt = y35a_j4;
+-									for (y35a_j4 = 0; y35a_j4 < y35a_d4cnt && y35a_lrem > 0; y35a_j4++) {
+-										uint32_t y35a_j5;
+-
+-										if (y35a_op4a[y35a_j4] == 0 || y35a_n5a[y35a_j4] == 0 ||
+-										    y35a_s5a[y35a_j4] == 0) {
+-											continue;
+-										}
+-										for (y35a_j5 = 0; y35a_j5 < 6 && y35a_j5 < y35a_n5a[y35a_j4] &&
+-										    y35a_lrem > 0; y35a_j5++) {
+-											uint64_t y35a_c5 = 0, y35a_s6 = 0;
+-											uint32_t y35a_n6 = 0;
+-											uint8_t y35a_op5;
+-
+-											(void)y35a_cbt_read(y35a_s5a[y35a_j4] + 0x10ULL + (uint64_t)y35a_j5 * 8ULL,
+-											    &y35a_c5, sizeof(y35a_c5));
+-											y35a_op5 = y35a_cbt_log_layer(1, 5, y35a_j4, y35a_j5,
+-											    y35a_c5, y35a_slide, &y35a_lrem,
+-											    &y35a_s6, &y35a_n6);
+-											if (y35a_op5 > 0 && y35a_n6 > 0 && y35a_s6 != 0 && y35a_lrem > 0) {
+-												uint32_t y35a_j6;
+-
+-												for (y35a_j6 = 0; y35a_j6 < 4 && y35a_j6 < y35a_n6 &&
+-												    y35a_lrem > 0; y35a_j6++) {
+-													uint64_t y35a_c6 = 0, y35a_s7 = 0;
+-													uint32_t y35a_n7 = 0;
+-
+-													(void)y35a_cbt_read(y35a_s6 + 0x10ULL + (uint64_t)y35a_j6 * 8ULL,
+-													    &y35a_c6, sizeof(y35a_c6));
+-													(void)y35a_cbt_log_layer(1, 6, y35a_j4, y35a_j6,
+-													    y35a_c6, y35a_slide, &y35a_lrem,
+-													    &y35a_s7, &y35a_n7);
+-												}
+-											}
+-										}
+-									}
+-								}
+-							}
+-						}
+-					}
++				if (y35a_do_lyr && y35a_crooth != 0 && y35a_lrem > 0) {
++					uint64_t y35a_rlyr = 0;
++
++					printf("y35a_ctx_walk: swap=%u ci=%u pid=%u rooth=0x%llx lrem=%u\n",
++					    (unsigned int)a, (unsigned int)y35a_ci,
++					    (unsigned int)y35a_cpid,
++					    (unsigned long long)y35a_crooth,
++					    (unsigned int)y35a_lrem);
++					y35a_lrem--;
++					(void)y35a_cbt_read(y35a_crooth + 0x18ULL, &y35a_rlyr,
++					    sizeof(y35a_rlyr));
++					y35a_cbt_walk(y35a_ci, y35a_rlyr, 0U, 0U, 0U, y35a_slide,
++					    &y35a_lrem);
+ 				}
+ 			}
+ 			if (y35a_do_lyr) {
