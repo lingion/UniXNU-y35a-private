@@ -135,3 +135,6 @@ jobs:
           name: r208-display-bundle-${{ github.run_id }}
           path: ${{ runner.temp }}/display-out/DisplayBundle
           if-no-files-found: error
+      - name: Show compile report on failure
+        if: failure()
+        run: cat "$RUNNER_TEMP/display-out/compile-report.json" || true
