@@ -572,9 +572,10 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   const bool isSwapWait = call.sel == displaycore::kSelSwapWait;
   bool swapWaitTrivial = false;
   uint64_t waitStartVsync = 0;
+  uint64_t swapIdIn = 0;
   uint32_t waitTimeoutMs = 0;
   if (isSwapWait) {
-    const uint64_t swapIdIn = call.nIn > 0 && call.in ? call.in[0] : 0;
+    swapIdIn = call.nIn > 0 && call.in ? call.in[0] : 0;
     const uint64_t tRaw = call.nIn > 2 && call.in ? call.in[2] : 0;
     swapWaitTrivial = (swapIdIn == 0);
     // Integer timeout straight from the wire. The framework hands it over in
@@ -713,11 +714,21 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   if (isSwapWait && !swapWaitTrivial) {
     const uint32_t periodMs = vsyncPeriodMs ? vsyncPeriodMs : 17u;
     swapWaitBudget = waitTimeoutMs ? waitTimeoutMs : periodMs;
-    // Lock-free read on purpose: vsyncCount is an aligned uint64_t written only
-    // under the gate by vsyncTick, so a plain load on arm64 is atomic and this
-    // loop adds no second IOLockUnlock to dispatchCall (the v41 contract splits
-    // the function on the first unlock and forbids another one after it).
-    for (;;) {
+    // The wait is for "swapId's frame has been consumed", not "the vsync clock
+    // moved". session.swaps counts completed SwapEnds, so a swapId at or below
+    // it is already done and must answer at once. Without this the wait spins
+    // to its budget whenever no client holds vsync enabled, because vsyncTick
+    // only advances vsyncCount while at least one client is collecting (n > 0):
+    // backboardd disables vsync after its bring-up swaps, vsyncCount freezes at
+    // 14336, and every later SwapWait burns its whole budget for a frame that
+    // was finished long ago.
+    const uint32_t swapsDone = swaps;
+    const bool alreadyDone = swapIdIn != 0 && swapIdIn <= swapsDone;
+    // Lock-free reads on purpose: vsyncCount and swaps are written only under
+    // the gate, so plain loads are atomic on arm64 and this loop adds no second
+    // IOLockUnlock to dispatchCall (the v41 contract splits the function on the
+    // first unlock and forbids another one after it).
+    while (!alreadyDone) {
       __atomic_thread_fence(__ATOMIC_ACQUIRE);
       const uint64_t now = vsyncCount;
       if (now != waitStartVsync) break;
