@@ -694,30 +694,33 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   // that case fall back to a single frame period so the caller still observes
   // the synchronous-blocking contract instead of an instant return.
   uint32_t swapWaitResult = 0;  // 0 = satisfied, 1 = timed out
+  uint32_t swapWaitSlept = 0;
+  uint32_t swapWaitBudget = 0;
   if (isSwapWait) {
     const uint32_t periodMs = vsyncPeriodMs ? vsyncPeriodMs : 17u;
-    const uint32_t budgetMs = waitTimeoutMs ? waitTimeoutMs : periodMs;
-    uint32_t slept = 0;
+    swapWaitBudget = waitTimeoutMs ? waitTimeoutMs : periodMs;
+    // Lock-free read on purpose: vsyncCount is an aligned uint64_t written only
+    // under the gate by vsyncTick, so a plain load on arm64 is atomic and this
+    // loop adds no second IOLockUnlock to dispatchCall (the v41 contract splits
+    // the function on the first unlock and forbids another one after it).
     for (;;) {
-      IOLockLock(gate);
+      __atomic_thread_fence(__ATOMIC_ACQUIRE);
       const uint64_t now = vsyncCount;
-      IOLockUnlock(gate);
       if (now != waitStartVsync) break;
-      if (slept >= budgetMs) { swapWaitResult = 1; break; }
+      if (swapWaitSlept >= swapWaitBudget) { swapWaitResult = 1; break; }
       IOSleep(1);
-      ++slept;
+      ++swapWaitSlept;
     }
-    if (__atomic_add_fetch(&gSwapWaitLog, 1, __ATOMIC_RELAXED) <= 12)
-      IOLog("Y35A-DISP: swapwait start=%llu now=%llu slept=%u budget=%u rc=%u pid=%d\n",
-            static_cast<unsigned long long>(waitStartVsync),
-            static_cast<unsigned long long>(waitStartVsync + (swapWaitResult ? 0 : 1)),
-            slept, budgetMs, swapWaitResult, proc_selfpid());
   }
   // Periodic swaps must not eat the W29-1 success-trace budget: their first 3
   // hits log (bring-up signal), hits after that are free. RMW outside the gate.
   const bool swapPastBudget =
       isSwapCall && __atomic_add_fetch(&gOkSwapLog, 1, __ATOMIC_RELAXED) > 3;
   const int pid = proc_selfpid();  // after unlock: simple current-task read
+  if (isSwapWait && __atomic_add_fetch(&gSwapWaitLog, 1, __ATOMIC_RELAXED) <= 12)
+    IOLog("Y35A-DISP: swapwait start=%llu slept=%u budget=%u rc=%u pid=%d\n",
+          static_cast<unsigned long long>(waitStartVsync), swapWaitSlept, swapWaitBudget,
+          swapWaitResult, pid);
   if (bbWanted)
     IOLog("Y35A-DISP: bb sel=%u in=%llu,%llu out=%llu,%llu rc=0x%x pid=%d\n", call.sel,
           static_cast<unsigned long long>(bbIn[0]), static_cast<unsigned long long>(bbIn[1]),
