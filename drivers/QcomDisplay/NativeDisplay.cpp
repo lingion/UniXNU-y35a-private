@@ -558,36 +558,30 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   // "completed" wait for a frame it never submitted, concluded the display
   // stack was unusable and closed the client. Snapshot the vsync clock under
   // the gate, then sleep outside it until the clock advances or the timeout
-  // expires. in[1] is the timeout in seconds (a double reinterpreted as a
-  // scalar by the framework); clamp to [1 frame, 500 ms] so a bogus value
-  // can never hang the caller.
+  // expires. See the argument layout note below for what in[0..2] really are.
+  //
+  // Argument layout, read off kern_SwapWaitWithTimeout (16G102 0x1840c35cc):
+  //   in[0] = swapId (w1), in[1] = flags (w2), in[2] = timeout already an
+  //   integer (d0 scaled then fcvtzu). The earlier reading of in[1] as a
+  //   seconds double was wrong; the device trace shows SpringBoard passing
+  //   {0, 0x80000003, 0}: swapId 0, flags 3|0x80000000, timeout 0.
+  //
+  // swapId 0 is the documented "no pending swap" case: virt_SwapWait hardcodes
+  // a 0.0 timeout for it, and waiting for a frame that was never submitted can
+  // never complete. Answer it at once instead of burning the budget.
   const bool isSwapWait = call.sel == displaycore::kSelSwapWait;
+  bool swapWaitTrivial = false;
   uint64_t waitStartVsync = 0;
   uint32_t waitTimeoutMs = 0;
   if (isSwapWait) {
-    // in[1] is the timeout as an IEEE-754 double whose bits arrive in a scalar.
-    // Parse it with integer bit twiddling only: the XNU link has no libgcc
-    // soft-float helpers (___fixunsdfsi / ___gtdf2 / ___muldf3 are undefined
-    // there), so any double arithmetic in this file breaks the kernel link.
-    // Decode sign/exponent/mantissa and compute milliseconds exactly as
-    // mant * 1000 / 2^52 * 2^exp with a 128-bit intermediate, so there is no
-    // 2^20-vs-10^6 rounding drift. Reject non-positive and non-finite values,
-    // clamp to [1 ms, 500 ms] so a malformed value can never hang the caller.
-    const uint64_t tRaw = call.nIn > 1 && call.in ? call.in[1] : 0;
-    const uint64_t sign = tRaw >> 63;
-    const int exp = static_cast<int>((tRaw >> 52) & 0x7ff) - 1023;
-    const uint64_t frac = tRaw & ((1ull << 52) - 1);
-    int ms = 0;
-    if (!sign && exp > -1023) {
-      const uint64_t mant = (1ull << 52) | frac;  // 53-bit significand
-      // value * 1000 = mant * 1000 * 2^(exp-52); split 2^exp into a shift on
-      // the 128-bit product so neither side overflows.
-      unsigned __int128 prod = static_cast<unsigned __int128>(mant) * 1000ull;
-      const int e = exp - 52;
-      if (e >= 0) prod <<= (e > 63 ? 63 : e);
-      else        prod >>= (-e > 63 ? 63 : -e);
-      ms = static_cast<int>(prod > 0x7fffffff ? 0x7fffffff : prod);
-    }
+    const uint64_t swapIdIn = call.nIn > 0 && call.in ? call.in[0] : 0;
+    const uint64_t tRaw = call.nIn > 2 && call.in ? call.in[2] : 0;
+    swapWaitTrivial = (swapIdIn == 0);
+    // Integer timeout straight from the wire. The framework hands it over in
+    // the unit d1 scales to (microseconds); convert to ms with a plain integer
+    // divide, clamp to [1 ms, 500 ms]. No floating point anywhere: the XNU
+    // link has no libgcc soft-float helpers.
+    uint64_t ms = tRaw / 1000ull;
     if (ms < 1) ms = 1;
     if (ms > 500) ms = 500;
     waitTimeoutMs = static_cast<uint32_t>(ms);
@@ -716,7 +710,7 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   uint32_t swapWaitResult = 0;  // 0 = satisfied, 1 = timed out
   uint32_t swapWaitSlept = 0;
   uint32_t swapWaitBudget = 0;
-  if (isSwapWait) {
+  if (isSwapWait && !swapWaitTrivial) {
     const uint32_t periodMs = vsyncPeriodMs ? vsyncPeriodMs : 17u;
     swapWaitBudget = waitTimeoutMs ? waitTimeoutMs : periodMs;
     // Lock-free read on purpose: vsyncCount is an aligned uint64_t written only
@@ -738,7 +732,8 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
       isSwapCall && __atomic_add_fetch(&gOkSwapLog, 1, __ATOMIC_RELAXED) > 3;
   const int pid = proc_selfpid();  // after unlock: simple current-task read
   if (isSwapWait && __atomic_add_fetch(&gSwapWaitLog, 1, __ATOMIC_RELAXED) <= 12)
-    IOLog("Y35A-DISP: swapwait start=%llu slept=%u budget=%u rc=%u pid=%d\n",
+    IOLog("Y35A-DISP: swapwait trivial=%u start=%llu slept=%u budget=%u rc=%u pid=%d\n",
+          swapWaitTrivial ? 1u : 0u,
           static_cast<unsigned long long>(waitStartVsync), swapWaitSlept, swapWaitBudget,
           swapWaitResult, pid);
   if (bbWanted)
