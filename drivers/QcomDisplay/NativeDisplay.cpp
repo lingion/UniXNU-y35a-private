@@ -754,8 +754,11 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   // nothing at all the client closed without ever reaching dispatch, which
   // moves the suspect to newUserClient's return path.
   if (sbWanted)
-    IOLog("Y35A-DISP: sb sel=%u nIn=%u st=%u so=%u rc=0x%x pid=%d\n", call.sel,
-          call.nIn, call.stBytes, call.nOut ? uint32_t(*call.nOut) : 0u, rc, pid);
+    IOLog("Y35A-DISP: sb sel=%u nIn=%u st=%u so=%u rc=0x%x pid=%d in=%llx,%llx,%llx\n", call.sel,
+          call.nIn, call.stBytes, call.nOut ? uint32_t(*call.nOut) : 0u, rc, pid,
+          static_cast<unsigned long long>(call.nIn > 0 && call.in ? call.in[0] : 0),
+          static_cast<unsigned long long>(call.nIn > 1 && call.in ? call.in[1] : 0),
+          static_cast<unsigned long long>(call.nIn > 2 && call.in ? call.in[2] : 0));
   const uint64_t in0 = call.nIn > 0 && call.in ? call.in[0] : 0;
   const uint64_t in1 = call.nIn > 1 && call.in ? call.in[1] : 0;
   if (isDefSurf)
