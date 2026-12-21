@@ -565,15 +565,35 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   uint64_t waitStartVsync = 0;
   uint32_t waitTimeoutMs = 0;
   if (isSwapWait) {
-    waitStartVsync = vsyncCount;
-    uint64_t tRaw = call.nIn > 1 && call.in ? call.in[1] : 0;
-    double tSec = 0;
-    __builtin_memcpy(&tSec, &tRaw, sizeof(tSec));
-    if (!(tSec > 0.0) || tSec > 0.5) tSec = 0.5;
-    waitTimeoutMs = static_cast<uint32_t>(tSec * 1000.0);
-    if (waitTimeoutMs < 1) waitTimeoutMs = 1;
+    // in[1] is the timeout as an IEEE-754 double whose bits arrive in a scalar.
+    // Parse it with integer bit twiddling only: the XNU link has no libgcc
+    // soft-float helpers (___fixunsdfsi / ___gtdf2 / ___muldf3 are undefined
+    // there), so any double arithmetic in this file breaks the kernel link.
+    // Decode sign/exponent/mantissa and compute milliseconds exactly as
+    // mant * 1000 / 2^52 * 2^exp with a 128-bit intermediate, so there is no
+    // 2^20-vs-10^6 rounding drift. Reject non-positive and non-finite values,
+    // clamp to [1 ms, 500 ms] so a malformed value can never hang the caller.
+    const uint64_t tRaw = call.nIn > 1 && call.in ? call.in[1] : 0;
+    const uint64_t sign = tRaw >> 63;
+    const int exp = static_cast<int>((tRaw >> 52) & 0x7ff) - 1023;
+    const uint64_t frac = tRaw & ((1ull << 52) - 1);
+    int ms = 0;
+    if (!sign && exp > -1023) {
+      const uint64_t mant = (1ull << 52) | frac;  // 53-bit significand
+      // value * 1000 = mant * 1000 * 2^(exp-52); split 2^exp into a shift on
+      // the 128-bit product so neither side overflows.
+      unsigned __int128 prod = static_cast<unsigned __int128>(mant) * 1000ull;
+      const int e = exp - 52;
+      if (e >= 0) prod <<= (e > 63 ? 63 : e);
+      else        prod >>= (-e > 63 ? 63 : -e);
+      ms = static_cast<int>(prod > 0x7fffffff ? 0x7fffffff : prod);
+    }
+    if (ms < 1) ms = 1;
+    if (ms > 500) ms = 500;
+    waitTimeoutMs = static_cast<uint32_t>(ms);
   }
   IOLockLock(gate);
+  if (isSwapWait) waitStartVsync = vsyncCount;  // snapshot under the gate
   session.defaultSurface = defaultSurfaceId;
   native_display_last_selector = call.sel;
   const uint32_t before = session.swaps;
