@@ -56,6 +56,9 @@ constexpr int kBBPid = 36;  // backboardd
 constexpr int kSBPid = 35;
 constexpr uint32_t kSBTraceBudget = 24;
 uint32_t gSBTraceCount = 0;
+// M7 v48: bounded SwapWait observations, counted with an atomic RMW like the
+// other driver logs so the IOLog happens outside the gate.
+uint32_t gSwapWaitLog = 0;
 constexpr uint32_t kBBDispatchLogBudget = 4;
 constexpr int kBBDispatchSlots = 3;  // selectors 3, 8 and 53
 constexpr uint32_t kBBScalarWordsMax = 16;  // words in the IOKit scalar arrays
@@ -547,6 +550,29 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     }
     IOLockUnlock(defaultSurfInitLock);
   }
+  // M7 v48: SwapWait must actually wait. kern_SwapWait (16G102
+  // 0x1840c355c) is a synchronous IOConnectCallScalarMethod with inputs
+  // {swapId, timeout, flags}; the client blocks until that frame has been
+  // consumed by a vsync. The previous default branch answered Ok at once,
+  // so SpringBoard's IsMainDisplay -> SwapWait -> Notifications probe saw a
+  // "completed" wait for a frame it never submitted, concluded the display
+  // stack was unusable and closed the client. Snapshot the vsync clock under
+  // the gate, then sleep outside it until the clock advances or the timeout
+  // expires. in[1] is the timeout in seconds (a double reinterpreted as a
+  // scalar by the framework); clamp to [1 frame, 500 ms] so a bogus value
+  // can never hang the caller.
+  const bool isSwapWait = call.sel == displaycore::kSelSwapWait;
+  uint64_t waitStartVsync = 0;
+  uint32_t waitTimeoutMs = 0;
+  if (isSwapWait) {
+    waitStartVsync = vsyncCount;
+    uint64_t tRaw = call.nIn > 1 && call.in ? call.in[1] : 0;
+    double tSec = 0;
+    __builtin_memcpy(&tSec, &tRaw, sizeof(tSec));
+    if (!(tSec > 0.0) || tSec > 0.5) tSec = 0.5;
+    waitTimeoutMs = static_cast<uint32_t>(tSec * 1000.0);
+    if (waitTimeoutMs < 1) waitTimeoutMs = 1;
+  }
   IOLockLock(gate);
   session.defaultSurface = defaultSurfaceId;
   native_display_last_selector = call.sel;
@@ -661,6 +687,32 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
       if (call.in && i < bbInCap && i < kBBScalarWordsMax) bkokIn[i] = call.in[i];
   }
   IOLockUnlock(gate);
+  // M7 v48: the real SwapWait. Sleeping happens here, outside the gate, so the
+  // vsync timer can keep running and advance vsyncCount. Wait for one vsync
+  // past the snapshot (a frame submitted before this call is consumed by the
+  // next tick) or until the timeout. vsyncHz == 0 means no timer is armed; in
+  // that case fall back to a single frame period so the caller still observes
+  // the synchronous-blocking contract instead of an instant return.
+  uint32_t swapWaitResult = 0;  // 0 = satisfied, 1 = timed out
+  if (isSwapWait) {
+    const uint32_t periodMs = vsyncPeriodMs ? vsyncPeriodMs : 17u;
+    const uint32_t budgetMs = waitTimeoutMs ? waitTimeoutMs : periodMs;
+    uint32_t slept = 0;
+    for (;;) {
+      IOLockLock(gate);
+      const uint64_t now = vsyncCount;
+      IOLockUnlock(gate);
+      if (now != waitStartVsync) break;
+      if (slept >= budgetMs) { swapWaitResult = 1; break; }
+      IOSleep(1);
+      ++slept;
+    }
+    if (__atomic_add_fetch(&gSwapWaitLog, 1, __ATOMIC_RELAXED) <= 12)
+      IOLog("Y35A-DISP: swapwait start=%llu now=%llu slept=%u budget=%u rc=%u pid=%d\n",
+            static_cast<unsigned long long>(waitStartVsync),
+            static_cast<unsigned long long>(waitStartVsync + (swapWaitResult ? 0 : 1)),
+            slept, budgetMs, swapWaitResult, proc_selfpid());
+  }
   // Periodic swaps must not eat the W29-1 success-trace budget: their first 3
   // hits log (bring-up signal), hits after that are free. RMW outside the gate.
   const bool swapPastBudget =
