@@ -50,6 +50,12 @@ uint32_t gOkSwapLog = 0; // SwapBegin/SwapEnd: first 3 consume the budget, rest 
 // each, 12 lines in total. Counted outside the gate with atomic RMWs like
 // gOkLog; the scalar words are copied under the gate, IOLog after unlock.
 constexpr int kBBPid = 36;  // backboardd
+// M7 v48: SpringBoard (pid 35) opens the framebuffer, registers a notification
+// port and closes again without ever calling a selector. Trace every call it
+// does make so the gap is measurable instead of inferred.
+constexpr int kSBPid = 35;
+constexpr uint32_t kSBTraceBudget = 24;
+uint32_t gSBTraceCount = 0;
 constexpr uint32_t kBBDispatchLogBudget = 4;
 constexpr int kBBDispatchSlots = 3;  // selectors 3, 8 and 53
 constexpr uint32_t kBBScalarWordsMax = 16;  // words in the IOKit scalar arrays
@@ -520,6 +526,11 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
       call.sel != displaycore::kSelSwapBegin && call.sel != displaycore::kSelSwapEnd &&
       proc_selfpid() == kBBPid &&
       __atomic_fetch_add(&gBBNonSwapSel, 1, __ATOMIC_RELAXED) < kBBNonSwapSelBudget;
+  // M7 v48: every call SpringBoard makes, bounded. The point is to find out
+  // whether it calls anything at all between open and close.
+  const bool sbWanted =
+      proc_selfpid() == kSBPid &&
+      __atomic_fetch_add(&gSBTraceCount, 1, __ATOMIC_RELAXED) < kSBTraceBudget;
   // Scalar capacity as handed in; dispatch turns nOut into the produced count.
   const uint32_t bbInCap = call.nIn;
   const uint32_t bbOutCap = call.nOut ? *call.nOut : 0;
@@ -664,6 +675,12 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     IOLog("Y35A-DISP: bbok sel=%u in=%llu,%llu rc=0x%x pid=%d\n", call.sel,
           static_cast<unsigned long long>(bkokIn[0]),
           static_cast<unsigned long long>(bkokIn[1]), rc, pid);
+  // M7 v48: every call SpringBoard makes, accepted or not. If this prints
+  // nothing at all the client closed without ever reaching dispatch, which
+  // moves the suspect to newUserClient's return path.
+  if (sbWanted)
+    IOLog("Y35A-DISP: sb sel=%u nIn=%u st=%u so=%u rc=0x%x pid=%d\n", call.sel,
+          call.nIn, call.stBytes, call.nOut ? uint32_t(*call.nOut) : 0u, rc, pid);
   const uint64_t in0 = call.nIn > 0 && call.in ? call.in[0] : 0;
   const uint64_t in1 = call.nIn > 1 && call.in ? call.in[1] : 0;
   if (isDefSurf)
