@@ -1,0 +1,16 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -803,7 +803,11 @@
+ 			 * the first six why=2 swaps whose swap number a is at most 8, each
+ 			 * round with its own line budget (96 for round 1, 40 after). */
+ 			static uint32_t y35a_lyr_round = 0;
+-			uint32_t y35a_do_lyr = (b == 2U && a <= 8U && y35a_lyr_round < 6U) ? 1U : 0U;
++			/* v49: also dump on any why=0 swap that carries more than one context.
++			 * SpringBoard's context only appears on swap 3, which is why=0, so the
++			 * old why==2 gate never captured its layer tree. */
++			uint32_t y35a_do_lyr = ((b == 2U || y35a_ctxn > 1U) && a <= 8U &&
++			                        y35a_lyr_round < 6U) ? 1U : 0U;
+ 			uint32_t y35a_lrem = (y35a_lyr_round == 0U) ? 96U : 40U;
+ 			uint32_t y35a_ci;
+ 
