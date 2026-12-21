@@ -54,16 +54,16 @@
   "display_driver_artifact": {
     "archive": {
       "name": "libQcomDisplay.a",
-      "sha256": "dced121ec57d0f77499a1dfcea83e6db2f246f179a22ad3838fc37daa5d3ab42",
-      "size": 145376
+      "sha256": "65565cd63fb1f87139333b39d7234516b5d0611924b32fb61db2d6fb116f2fa9",
+      "size": 146048
     },
-    "artifact_id": 17415126839,
-    "artifact_name": "r208-display-bundle-50746824270",
-    "artifact_size_bytes": 55578,
-    "artifact_zip_digest": "sha256:64bb11886f99b48704c6da3546c2ef5629e20a71631643b1495c050fba271ac0",
+    "artifact_id": 17426067600,
+    "artifact_name": "r208-display-bundle-50773443145",
+    "artifact_size_bytes": 55919,
+    "artifact_zip_digest": "sha256:f84c037f556165f65a1fb4bbe83aaeb12af11b8a28c392daaa2020bab9b5d837",
     "bundle_manifest": {
       "path": "driver-bundle.json",
-      "sha256": "a71f42501722c1c88440cda72b059a6d7716df7a700a6831b79278d4c59276b7"
+      "sha256": "bff5126be58269de6b6cd5236fcfadd4b50d3cd06f22d18c8fdb09b752014b26"
     },
     "components": [
       "QcomDisplay",
@@ -71,9 +71,9 @@
     ],
     "created_at": "2026-12-20T02:44:54Z",
     "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "69913bff87c87060e30daa2b0fcc902c843b2e7d",
-    "name": "r208-display-bundle-50746824270",
-    "run_id": 50746824270,
+    "head_sha": "985728ef1567426e5d404cc656307214f53f4f86",
+    "name": "r208-display-bundle-50773443145",
+    "run_id": 50773443145,
     "workflow_name": "R208 display validation"
   },
   "driver_artifact": {
