@@ -92,7 +92,7 @@ def test_pid_logged_on_new_user_client_and_selectors():
 def test_w36b3_bounded_create_lock_resolve_diagnostics():
     # create (sel=0 path): first-16 budget, phys from the descriptor, null bmd guarded.
     assert ('Y35A-IOSURF: create id=%u w=%u h=%u bpr=%u bytes=%u fourcc=0x%x '
-            'phys=0x%llx pid=%d') in ROOT_CPP
+            'planes=%u phys=0x%llx pid=%d') in ROOT_CPP
     assert 'kCreateLogBudget = 16' in ROOT_CPP
     assert 'bmd->getPhysicalSegment(0, nullptr)' in ROOT_CPP
     assert 'if (!bmd) return 0;' in ROOT_CPP
@@ -100,7 +100,7 @@ def test_w36b3_bounded_create_lock_resolve_diagnostics():
     assert 'Y35A-IOSURF: lock id=%u opt=0x%x seed=%u locks=%u pid=%d' in ROOT_CPP
     assert 'Y35A-IOSURF: unlock id=%u opt=0x%x seed=%u locks=%u pid=%d' in ROOT_CPP
     assert 'kLockLogBudget = 24' in ROOT_CPP
-    assert ROOT_CPP.count('lockLogDue()') >= 3  # def + lock + unlock
+    assert ROOT_CPP.count('lockLogDue(') >= 3  # def + lock + unlock
     # resolve: once per id (<16) or on seed change, 24 lines max.
     assert ('Y35A-IOSURF: resolve id=%u w=%u h=%u bpr=%u fourcc=0x%x seed=%u locks=%u '
             'phys=0x%llx') in ROOT_CPP
@@ -234,10 +234,37 @@ def test_m7_v40_thread_id_and_page_surface_pixel_probe():
     assert "++gBBPxProbeLog;" in fill
     assert "gPxSnap.tid = bbThreadTid();" in fill
     assert ("IOLog(\"Y35A-IOSURF: PxProbe id=%u seed=%u fullNz=%u sum=%08x first=%u,%u:%06x "
-            "pxQ1=%06x \"\n        \"pxMid=%06x tid=0x%llx\\n\",") in ROOT_CPP
+            "pxQ1=%06x \"") in ROOT_CPP
+    assert '"pxMid=%06x tid=0x%llx' in ROOT_CPP
     ext = ROOT_CPP.split('QcomIOSurfaceUserClient::externalMethod', 1)[1]
     unlock_at = ext.index('IOLockUnlock(owner_->gate());')
     assert ext.index("takePxSnap(&psnap)") < unlock_at < ext.index("logPxSnap(psnap)")
+
+
+def test_w99_pxprobe_geometry_diagnostics():
+    # W99: fillPxSnap now records surface geometry unconditionally, before the
+    # scan gate runs, so a fullNz=0 PxProbe line can be told apart from a
+    # geometry-gate rejection (zero w/h, wrong bytesPerElement, no kva yet,
+    # or an undersized mapBytes) versus a scan that genuinely found no
+    # non-zero pixels.
+    fill = ROOT_CPP.split("void fillPxSnap(", 1)[1].split("bool takePxSnap", 1)[0]
+    geom_set = fill.split("gPxSnap.pxQ1 = gPxSnap.pxMid = 0;", 1)[1].split(
+        "if (s && s->kva", 1)[0]
+    assert "gPxSnap.gW = s ? s->width : 0;" in geom_set
+    assert "gPxSnap.gH = s ? s->height : 0;" in geom_set
+    assert "gPxSnap.gBpe = s ? s->bytesPerElement : 0;" in geom_set
+    assert "gPxSnap.gBpr = s ? s->bytesPerRow : 0;" in geom_set
+    assert "gPxSnap.gHasKva = (s && s->kva) ? 1u : 0u;" in geom_set
+    assert "gPxSnap.gPlaneCount = s ? s->planeCount : 0;" in geom_set
+    assert "gPxSnap.gMapBytes = s ? s->mapBytes : 0;" in geom_set
+    # the geometry fields are set before the scan gate, not inside it.
+    assert fill.index("gPxSnap.gMapBytes") < fill.index("if (s && s->kva")
+    # PxSnap carries the new fields and logPxSnap prints them after tid.
+    assert ("uint32_t gW, gH, gBpe, gBpr, gHasKva, gPlaneCount;") in ROOT_CPP
+    assert "uint64_t gMapBytes;" in ROOT_CPP
+    assert ("\"pxMid=%06x tid=0x%llx geom w=%u h=%u bpe=%u bpr=%u hasKva=%u "
+            "planes=%u mapBytes=%llu\\n\",") in ROOT_CPP
+    assert ("p.gHasKva, p.gPlaneCount, static_cast<unsigned long long>(p.gMapBytes));") in ROOT_CPP
 
 
 # M7 v41: the XNU user backtrace entry point (patches/xnu/native-y35a-cur-bt-v1.patch).

@@ -277,6 +277,8 @@ bool bbRejectLogDue() { return proc_selfpid() == kBBPid && gBBRejectLog++ < kBBR
 struct PxSnap {
   bool valid;
   uint32_t id, seed, nz, sum, fx, fy, pxFirst, pxQ1, pxMid;
+  uint32_t gW, gH, gBpe, gBpr, gHasKva, gPlaneCount;
+  uint64_t gMapBytes;
   uint64_t tid;
 };
 PxSnap gPxSnap = {};
@@ -293,6 +295,18 @@ void fillPxSnap(uint32_t id, uint32_t seed, const Surface *s) {
   gPxSnap.seed = seed;
   gPxSnap.nz = gPxSnap.sum = gPxSnap.fx = gPxSnap.fy = gPxSnap.pxFirst = 0;
   gPxSnap.pxQ1 = gPxSnap.pxMid = 0;
+  // W99: record the geometry regardless of whether the scan below runs, so a
+  // fullNz=0 line can be told apart from "the geometry gate itself rejected
+  // this surface" (zero width/height, wrong bytesPerElement, no kva yet, or
+  // an undersized mapBytes) versus "the scan ran and genuinely found nothing
+  // but zero pixels".
+  gPxSnap.gW = s ? s->width : 0;
+  gPxSnap.gH = s ? s->height : 0;
+  gPxSnap.gBpe = s ? s->bytesPerElement : 0;
+  gPxSnap.gBpr = s ? s->bytesPerRow : 0;
+  gPxSnap.gHasKva = (s && s->kva) ? 1u : 0u;
+  gPxSnap.gPlaneCount = s ? s->planeCount : 0;
+  gPxSnap.gMapBytes = s ? s->mapBytes : 0;
   if (s && s->kva && s->bytesPerElement == 4 && s->width > 0 && s->height > 0 &&
       s->bytesPerRow >= uint64_t(s->width) * 4 &&
       uint64_t(s->height) * s->bytesPerRow <= s->mapBytes) {
@@ -328,9 +342,10 @@ bool takePxSnap(PxSnap *out) {
 
 void logPxSnap(const PxSnap &p) {
   IOLog("Y35A-IOSURF: PxProbe id=%u seed=%u fullNz=%u sum=%08x first=%u,%u:%06x pxQ1=%06x "
-        "pxMid=%06x tid=0x%llx\n",
+        "pxMid=%06x tid=0x%llx geom w=%u h=%u bpe=%u bpr=%u hasKva=%u planes=%u mapBytes=%llu\n",
         p.id, p.seed, p.nz, p.sum, p.fx, p.fy, p.pxFirst, p.pxQ1, p.pxMid,
-        static_cast<unsigned long long>(p.tid));
+        static_cast<unsigned long long>(p.tid), p.gW, p.gH, p.gBpe, p.gBpr,
+        p.gHasKva, p.gPlaneCount, static_cast<unsigned long long>(p.gMapBytes));
 }
 
 // M7 v41 SpringBoard byte probe: non-zero bytes of the surface payload, counted
