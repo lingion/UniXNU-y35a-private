@@ -40,6 +40,14 @@ MEASURED = {
     "d5b28be72af4d225": "r208-ios12-bringup-v43",
     "323c15bf2f721432": "r208-ios12-bringup-v44",
     "58b33c19fb1b4bb0": "r208-ios12-bringup-v45",
+    "c2ff29152f1bc51d": "r208-ios12-bringup-v47",
+    "132dfc565b7cc1d3": "r208-ios12-bringup-v47-sbtrace",
+    "2f6c6f68d2219d96": "r208-ios12-bringup-v47-swapwait",
+    "d0adc4d157e5d792": "r208-ios12-bringup-v47-sbargs",
+    "b0bb92001f942fa7": "r208-ios12-bringup-v47-swap0",
+    "e484fa687a66d751": "r208-ios12-bringup-v47-swapsem",
+    "3f34b7af707b5887": "r208-ios12-bringup-v48",
+    "b62d59e3ff80e957": "r208-ios12-bringup-v49",
 }
 M7_PREFIX = "58b33c19fb1b4bb0"
 # Slots the exp43 row requires but the M7 chain never writes. Reusing the
