@@ -1,0 +1,98 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -1115,6 +1115,94 @@
+ 	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
+ 	    (unsigned long long)y35a_g_sl);
+ }
++/*
++ * v60: add_context 0x185364b70, the six gates, printed as verdicts.
++ *
++ * CA::Render::Update::add_context(Context* x20, Layer* x24, Transform* x25,
++ * Update* x21) -- the prologue is
++ *   185364b90 mov x25,x3 ; 185364b94 mov x24,x2
++ *   185364b98 mov x20,x1 ; 185364b9c mov x21,x0
++ * so in this probe x20 is the Context (y35a_cp) and x21 the Update
++ * (y35a_r19).  Every rejected path jumps to the same 0x185365728.
++ *
++ *   G0  185364bc4 cbz  x24, -> reject       Layer* == NULL
++ *   G2a 185364bc8 ldr  x8,[x20,#296]        LayerHost*
++ *       185364bcc cbz  x8, -> skip G2b      NULL means no G2b
++ *   G2b 185364bd0 ldrh w9,[x21,#536]
++ *       185364bd4 mov  w10,#257 ; 185364bd8 bics wzr,w10,w9
++ *       185364bdc b.eq -> skip G2b          (0x101 & ~w9)==0, i.e. bit0 and
++ *                                           bit8 both set, means "already
++ *                                           handled"
++ *       185364be0 ldr  w8,[x8,#8] ; 185364be4 tbz w8,#18 -> reject
++ *   G3  185364bf4 bl allowed_in_secure_update
++ *   G4  185364c04 bl allowed_to_include_context
++ *   G5  185364c0c ldr s0,[x20,#208] ; 185364c10 ldr s1,[x21,#528]
++ *       185364c14 fcmp s0,s1 ; 185364c18 b.gt -> reject   (f32, strict >)
++ *   L1  185364c38 tbnz w8,#0 ; 185364c3c ldr x22,[x24,#136]   not a gate
++ *
++ * G3 and G4 are not evaluated here: both are calls whose return value only
++ * exists inside the callee, and the probe must not call into QuartzCore.  They
++ * are reported as unknown rather than guessed.
++ *
++ * The point of this line is that it prints each verdict, not the inputs, so
++ * the reading needs no reverse engineering.
++ */
++{
++	uint64_t y35a_q_lh = 0, y35a_q_root = 0;
++	uint32_t y35a_q_u536 = 0, y35a_q_lh8 = 0, y35a_q_208 = 0, y35a_q_528 = 0;
++	int y35a_q_g0 = 0, y35a_q_g2a = 0, y35a_q_g2b = 0, y35a_q_g5 = 0;
++	float y35a_q_s0 = 0.0f, y35a_q_s1 = 0.0f;
++
++	/* G0: the third argument, Layer*, is the x24 the prologue saved.  The
++	 * probe cannot see it, so G0 is read from the root layer handle the
++	 * context carries: 0x18533c810 cbz x2,[x0,#192] is what makes
++	 * root_layer_handle return NULL, and add_context's callers pass that
++	 * handle as x2 (0x18536576c and 0x185364b2c both tail-call with it). */
++	(void)y35a_cbt_read(y35a_cp + 0xc0ULL, &y35a_q_root, sizeof(y35a_q_root));
++	y35a_q_g0 = (y35a_q_root != 0) ? 1 : 0;
++
++	/* G2a / G2b */
++	(void)y35a_cbt_read(y35a_cp + 0x128ULL, &y35a_q_lh, sizeof(y35a_q_lh));
++	y35a_q_g2a = (y35a_q_lh != 0) ? 1 : 0;
++	if (y35a_r19 != 0) {
++		(void)y35a_cbt_read(y35a_r19 + 0x218ULL, &y35a_q_u536,
++		    sizeof(y35a_q_u536));
++	}
++	if (y35a_q_g2a) {
++		(void)y35a_cbt_read(y35a_q_lh + 0x08ULL, &y35a_q_lh8,
++		    sizeof(y35a_q_lh8));
++		/* passes when the "already handled" pair is set, or when
++		 * LayerHost+8 bit18 is set */
++		y35a_q_g2b = (((y35a_q_u536 & 0x101U) == 0x101U) ||
++		    ((y35a_q_lh8 >> 18) & 1U)) ? 1 : 0;
++	}
++
++	/* G5: Context+208 and Update+528 are f32 */
++	(void)y35a_cbt_read(y35a_cp + 0xd0ULL, &y35a_q_208, sizeof(y35a_q_208));
++	if (y35a_r19 != 0) {
++		(void)y35a_cbt_read(y35a_r19 + 0x210ULL, &y35a_q_528,
++		    sizeof(y35a_q_528));
++	}
++	{
++		union { uint32_t u; float f; } y35a_q_c, y35a_q_u;
++		y35a_q_c.u = y35a_q_208;
++		y35a_q_u.u = y35a_q_528;
++		y35a_q_s0 = y35a_q_c.f;
++		y35a_q_s1 = y35a_q_u.f;
++	}
++	/* b.gt is a strict compare, so NaN does not reject */
++	y35a_q_g5 = (y35a_q_s0 > y35a_q_s1) ? 0 : 1;
++
++	printf("y35a_gate6: ci=%u ptr=0x%llx G0=%d G2a=%d G2b=%d G3=? G4=? "
++	    "G5=%d s0=0x%x s1=0x%x u536=0x%x lh=0x%llx lh8=0x%x root=0x%llx "
++	    "verdict=%s\n",
++	    (unsigned int)y35a_ci, (unsigned long long)y35a_cp,
++	    y35a_q_g0, y35a_q_g2a, y35a_q_g2b, y35a_q_g5,
++	    (unsigned int)y35a_q_208, (unsigned int)y35a_q_528,
++	    (unsigned int)y35a_q_u536, (unsigned long long)y35a_q_lh,
++	    (unsigned int)y35a_q_lh8, (unsigned long long)y35a_q_root,
++	    (y35a_q_g0 && y35a_q_g2b && y35a_q_g5) ? "pass" : "reject");
++}
+ 				(void)y35a_cbt_read(y35a_cp + 0x08ULL, &y35a_cfl, sizeof(y35a_cfl));
+ 				(void)y35a_cbt_read(y35a_cp + 0x90ULL, &y35a_cpid, sizeof(y35a_cpid));
+ 				(void)y35a_cbt_read(y35a_cp + 0xacULL, &y35a_cpid2, sizeof(y35a_cpid2));

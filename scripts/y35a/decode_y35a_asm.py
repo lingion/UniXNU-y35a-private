@@ -83,6 +83,12 @@ SWPX = re.compile(
 
 GATE = re.compile(r"^y35a_gate: ci=(\d+) .*?(?:host|lh)=(0x[0-9a-f]+)")
 
+GATE6 = re.compile(
+    r"^y35a_gate6: ci=(\d+) ptr=(0x[0-9a-f]+) G0=(\d+) G2a=(\d+) G2b=(\d+) "
+    r"G3=\? G4=\? G5=(\d+) s0=(0x[0-9a-f]+) s1=(0x[0-9a-f]+) "
+    r"u536=(0x[0-9a-f]+) lh=(0x[0-9a-f]+) lh8=(0x[0-9a-f]+) "
+    r"root=(0x[0-9a-f]+) verdict=(\w+)")
+
 PAIR_BIT37 = 1 << 37
 
 
@@ -129,7 +135,7 @@ def verdict(r):
 
 
 def parse(lines):
-    asm, page, swpx, gate = [], {}, {}, {}
+    asm, page, swpx, gate, gate6 = [], {}, {}, {}, {}
     for line in lines:
         m = ASM.match(line)
         if m:
@@ -155,14 +161,22 @@ def parse(lines):
                                    d992=g[7], d994=g[8], d449=g[9],
                                    d1540=g[10], d1544=g[11])
             continue
+        m = GATE6.match(line)
+        if m:
+            g = m.groups()
+            gate6[int(g[0])] = dict(ptr=g[1], g0=int(g[2]), g2a=int(g[3]),
+                                    g2b=int(g[4]), g5=int(g[5]), s0=g[6],
+                                    s1=g[7], u536=g[8], lh=g[9], lh8=g[10],
+                                    root=g[11], verdict=g[12])
+            continue
         m = GATE.match(line)
         if m:
             gate[int(m.group(1))] = m.group(2)
-    return asm, page, swpx, gate
+    return asm, page, swpx, gate, gate6
 
 
 def report(lines):
-    asm, page, swpx, gate = parse(lines)
+    asm, page, swpx, gate, gate6 = parse(lines)
 
     if not asm:
         print("no y35a_asm line in this capture.")
@@ -318,6 +332,21 @@ def report(lines):
         if empty:
             print(f"  both slots empty on swap(s) {empty}: the page object "
                   "exists but neither surface slot holds anything")
+    if gate6:
+        print()
+        print("add_context gates (v60 y35a_gate6)")
+        for ci in sorted(gate6):
+            g = gate6[ci]
+            print(f"  ci={ci} ptr={g['ptr']} G0={g['g0']} G2a={g['g2a']} "
+                  f"G2b={g['g2b']} G5={g['g5']} -> {g['verdict']}")
+            print(f"    G5 inputs: Context+208 s0={g['s0']}  Update+528 s1={g['s1']}"
+                  "  (reject when s0 > s1)")
+            print(f"    G2b inputs: Update+536={g['u536']} (0x101 both set = "
+                  f"skip)  LayerHost={g['lh']} +8={g['lh8']}")
+            print(f"    G0 input: Context+192 root handle {g['root']}")
+        rej = [ci for ci in sorted(gate6) if gate6[ci]["verdict"] != "pass"]
+        if rej:
+            print(f"  rejected context(s): {rej}")
     print()
     branches_true = ("TRUE-G1", "TRUE-G2", "TRUE-G3")
     if any(branches.get(b) for b in branches_true):

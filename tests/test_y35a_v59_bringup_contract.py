@@ -352,6 +352,25 @@ def test_ctor_invariant_flags_a_foreign_d1540(capsys):
     assert "misses 0x" not in out
 
 
+def test_gate6_line_is_parsed_into_a_verdict(capsys):
+    """v60 prints the add_context gates as verdicts. The decoder must read them
+    back and state which context the G5 compare rejects."""
+    lines = [
+        "y35a_asm: swap=3 why=2 d449=0x0 b7=0 d992=0 b1=0 d994=0 b1=0 "
+        "d1540=0x3fcee d1544=0x0 g1540=0x3fcee b20=0 "
+        "dmode=0xffffffffffffffff m57=f d416=0x40 b3=0 d448=0x540100 b15=0",
+        "y35a_gate6: ci=1 ptr=0x101e01310 G0=1 G2a=1 G2b=1 G3=? G4=? G5=0 "
+        "s0=0x453b7000 s1=0x447a0000 u536=0x0 lh=0x0 lh8=0x0 "
+        "root=0x101b04f90 verdict=reject",
+    ]
+    assert dec.report(lines) == 0
+    out = capsys.readouterr().out
+    assert "add_context gates (v60 y35a_gate6)" in out
+    assert "ci=1 ptr=0x101e01310 G0=1 G2a=1 G2b=1 G5=0 -> reject" in out
+    assert "reject when s0 > s1" in out
+    assert "rejected context(s): [1]" in out
+
+
 def test_d1540_bit0_is_never_set_by_any_writer(capsys):
     """The ctor mask 0x8F8200036CEA and its orr 0x9004 both leave bit 0 clear,
     and all ten later stores are read-modify-write with masks 0x...EFFF and
