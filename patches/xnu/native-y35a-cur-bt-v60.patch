@@ -71,7 +71,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  		y35a_have_r19 = y35a_cbt_read(y35a_fu - Y35A_SWP_UPD_OFF, &y35a_r19, sizeof(y35a_r19));
  		(void)y35a_cbt_read(y35a_fu - Y35A_SWP_SRV_OFF, &y35a_r26, sizeof(y35a_r26));
  		if (y35a_r26 != 0) {
-@@ -1114,6 +1158,251 @@
+@@ -1114,6 +1158,290 @@
  	    (unsigned int)y35a_ci, (unsigned int)y35a_g_nn,
  	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
  	    (unsigned long long)y35a_g_sl);
@@ -122,6 +122,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	/* 1 = pass, 0 = reject, negative = cannot decide without calling in */
 +	int y35a_q_g3 = 0, y35a_q_g4 = 0;
 +	uint32_t y35a_q_base_ok = 0, y35a_q_disp_ok = 0;
++	const char *y35a_q_verdict = "unknown";
 +	float y35a_q_s0 = 0.0f, y35a_q_s1 = 0.0f;
 +
 +	/*
@@ -177,6 +178,13 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	 * set ("already handled").  Otherwise 185364be0 ldr w8,[x8,#8] ;
 +	 * 185364be4 tbz w8,#18 rejects when LayerHost+8 bit 18 is clear.
 +	 */
++	/*
++	 * No LayerHost is not a rejection: 185364bcc cbz x8 jumps straight to
++	 * 185364be8, which is the G3 call, so the test below never runs and the
++	 * context goes on.  Leaving this at the zero initialiser would print
++	 * reject for every context on this device, where Context+296 is 0.
++	 */
++	y35a_q_g2b = 1;
 +	if (y35a_q_g2a) {
 +		(void)y35a_cbt_read(y35a_q_lh + 0x08ULL, &y35a_q_lh8,
 +		    sizeof(y35a_q_lh8));
@@ -300,6 +308,40 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	y35a_q_disp_ok = (y35a_disp != 0 && y35a_disp_x20 != 0 &&
 +	    y35a_disp == y35a_disp_x20) ? 1U : 0U;
 +
++	/*
++	 * Verdict, in the order the assembly reaches the tests:
++	 *   185364bc4 cbz  x24, 0x185365728      ; no Layer          -> reject
++	 *   185364bc8 ldr  x8, [x20, #296]       ; LayerHost
++	 *   185364bcc cbz  x8,  0x185364be8      ; none -> the G3 call
++	 *   185364be4 tbz  w8, #18, 0x185365728  ; bit 18 clear      -> reject
++	 *   185364bf8 cbz  w0, 0x185365728       ; G3                -> reject
++	 * so G2 is ONE gate with two stages.  A Context without a LayerHost
++	 * jumps straight to the G3 call at 185364be8 and never reaches the
++	 * bit-18 test, so G2b is not a verdict there: it is an input that was
++	 * never read.  The v60 page measured G0=1 G2a=0 G2b=0 G3=1 G4=1 G5=1
++	 * and this line used to call that a reject although every reachable
++	 * gate passed.
++	 *
++	 * base= or disp= clear means y35a_r19 is not an Update (or the Display
++	 * frame was rebuilt wrongly), so no gate answer below it means anything:
++	 * the verdict is unknown, never reject and never pass.
++	 */
++	{
++		int y35a_q_g2 = y35a_q_g2a ? y35a_q_g2b : 1;
++
++		if (y35a_q_base_ok == 0U || y35a_q_disp_ok == 0U) {
++			y35a_q_verdict = "unknown";
++		} else if (y35a_q_g0 == 0 || y35a_q_g2 == 0 ||
++		    y35a_q_g3 == 0 || y35a_q_g4 == 0 || y35a_q_g5 == 0) {
++			y35a_q_verdict = "reject";
++		} else if (y35a_q_g0 == 1 && y35a_q_g2 == 1 &&
++		    y35a_q_g3 == 1 && y35a_q_g4 == 1 && y35a_q_g5 == 1) {
++			y35a_q_verdict = "pass";
++		} else {
++			y35a_q_verdict = "unknown";
++		}
++	}
++
 +	printf("y35a_gate6: ci=%u ptr=0x%llx base=%u disp=%u dx20=0x%llx "
 +	    "G0=%d G2a=%d G2b=%d G3=%d G4=%d "
 +	    "G5=%d s0=0x%x s1=0x%x u536=0x%x u538=0x%x u232=0x%llx u244=0x%x "
@@ -316,10 +358,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	    (unsigned int)y35a_q_lh8, (unsigned int)y35a_q_c220,
 +	    (unsigned long long)y35a_q_root, (unsigned long long)y35a_q_rootc,
 +	    (unsigned long long)y35a_q_rlyr, (unsigned int)y35a_q_h24ok,
-+	    (y35a_q_g0 == 0 || y35a_q_g2b == 0 || y35a_q_g3 == 0 ||
-+	    y35a_q_g4 == 0 || y35a_q_g5 == 0) ? "reject" :
-+	    (y35a_q_g0 == 1 && y35a_q_g2b == 1 && y35a_q_g3 == 1 &&
-+	    y35a_q_g4 == 1 && y35a_q_g5 == 1) ? "pass" : "unknown");
++	    y35a_q_verdict);
  }
  				(void)y35a_cbt_read(y35a_cp + 0x08ULL, &y35a_cfl, sizeof(y35a_cfl));
  				(void)y35a_cbt_read(y35a_cp + 0x90ULL, &y35a_cpid, sizeof(y35a_cpid));

@@ -35,8 +35,12 @@ Three self-checks make a wrong frame visible instead of silent:
                                        there, which no writer accounts for
   disp=  *(Server+0x58) == *(*(fp-24)) the two ways of naming the Display
                                        must agree
-  verdict= reject / pass / unknown     a gate the probe cannot decide is
-                                       printed as unknown, never as a pass
+  verdict= reject / pass / unknown     G2 is one gate: without a LayerHost the
+                                       asm skips its bit-18 test, so G2b is
+                                       not a verdict there.  A gate the probe
+                                       cannot decide, and a failed base or
+                                       display self-check, print unknown,
+                                       never a pass
 
 decoder: scripts/y35a/decode_y35a_asm.py already parses the y35a_gate6 line,
 so v60 needs no decoder change; only the manifest, the provenance and this
@@ -203,6 +207,33 @@ def test_patch_prints_one_verdict_line_per_context():
     assert ('"G5=%d s0=0x%x s1=0x%x u536=0x%x u538=0x%x u232=0x%llx u244=0x%x "' in text)
     assert ('"lh=0x%llx lh8=0x%x c220=0x%x root=0x%llx rootc=0x%llx "' in text)
     assert ('"rlyr=0x%llx ok24=%d verdict=%s' in text)
+
+
+def test_patch_folds_g2_into_one_gate_and_refuses_to_judge_a_bad_base():
+    """G2 is one gate with two stages.  The asm reaches the bit-18 test only
+    when Context+296 is non-NULL (185364bcc cbz x8 -> 185364be8 skips it), so a
+    Context without a LayerHost never reaches it and G2b is an unread input,
+    not a verdict.  The v60 page measured G0=1 G2a=0 G2b=0 G3=1 G4=1 G5=1 and
+    the old expression called that a reject although every reachable gate
+    passed.  A failed base or display self-check must also force unknown,
+    because then no gate answer below it means anything."""
+    added = _added(PATCH.read_text())
+    assert "+\t\tint y35a_q_g2 = y35a_q_g2a ? y35a_q_g2b : 1;" in added
+    assert ("+\t\tif (y35a_q_base_ok == 0U || y35a_q_disp_ok == 0U) {\n"
+            "+\t\t\ty35a_q_verdict = \"unknown\";") in added
+    assert ("+\t\t} else if (y35a_q_g0 == 0 || y35a_q_g2 == 0 ||\n"
+            "+\t\t    y35a_q_g3 == 0 || y35a_q_g4 == 0 || y35a_q_g5 == 0) {\n"
+            "+\t\t\ty35a_q_verdict = \"reject\";") in added
+    assert ("+\t\t} else if (y35a_q_g0 == 1 && y35a_q_g2 == 1 &&\n"
+            "+\t\t    y35a_q_g3 == 1 && y35a_q_g4 == 1 && y35a_q_g5 == 1) {\n"
+            "+\t\t\ty35a_q_verdict = \"pass\";") in added
+    # the raw G2b must not decide anything on its own any more
+    assert "y35a_q_g2b == 0" not in added
+    assert "y35a_q_g2b == 1" not in added
+    # the print takes the decided string, it does not re-derive one
+    assert "+\t    y35a_q_verdict);" in added
+    # and the reason has to stay in the patch, not only here
+    assert "185364bcc cbz  x8,  0x185364be8" in PATCH.read_text()
 
 
 def test_patch_does_not_call_into_quartzcore():
