@@ -83,7 +83,13 @@ constexpr uint32_t kBBNonSwapSelBudget = 16;
 constexpr uint32_t kSwapEndNzWords = 0x278 / 4;  // 32-bit words of a SwapEnd input
 constexpr uint32_t kSwapEndNzPairs = 32;         // non-zero words kept per dump
 constexpr uint32_t kSwapEndNzPerLine = 8;        // pairs printed per line
-bool gSwapEndNzDumped = false;
+// M7 v56: a one-shot dump misses the sample that matters. The v55 run logged
+// zero SwapEndNZ lines because the first empty SwapEnd arrived with a null
+// input buffer, which set the flag without producing any output. Take the
+// first kSwapEndNzDumps dumps instead, so a null-input first call no longer
+// swallows the observation.
+constexpr uint32_t kSwapEndNzDumps = 3;
+uint32_t gSwapEndNzDumped = 0;
 uint32_t gBBNonSwapSel = 0;
 // M7 v41: user backtrace budgets, one line per call plus the swpx x-ray lines
 // of the XNU side. kSwp0BtBudget backtraces the first two swap 0 SwapEnds (the
@@ -691,9 +697,10 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   uint32_t swapNzId = 0, swapNzCount = 0;
   uint32_t swapNzPair[kSwapEndNzPairs] = {0};
   uint32_t swapNzWord[kSwapEndNzPairs] = {0};
-  if (isSwapEnd && !gSwapEndNzDumped && why == 2 && layers == 0 && call.st) {
+  if (isSwapEnd && gSwapEndNzDumped < kSwapEndNzDumps && why == 2 &&
+      layers == 0 && call.st) {
     using namespace displaycore;
-    gSwapEndNzDumped = true;
+    ++gSwapEndNzDumped;
     swapNzWanted = true;
     const uint8_t *zp = static_cast<const uint8_t *>(call.st);
     swapNzId = rd32(zp, kOffSwapId);

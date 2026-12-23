@@ -252,10 +252,13 @@ def test_m7_v39_backboardd_selector_trace_is_bounded_and_bounds_checked():
 
 
 def test_m7_v40_swapend_word_dump_and_bounded_bbok_lines():
-    # M7 v40: one dump of the non-zero words of the first empty SwapEnd input,
+    # M7 v40: a bounded dump of the non-zero words of an empty SwapEnd input,
     # and a bounded list of accepted non-swap calls by pid 36. No display
-    # decision changes.
-    assert "bool gSwapEndNzDumped = false;" in CPP
+    # decision changes. v56 made the dump a 3-sample window instead of a
+    # one-shot, because the v55 run's first empty SwapEnd arrived with a null
+    # input buffer and swallowed the observation entirely.
+    assert "uint32_t gSwapEndNzDumped = 0;" in CPP
+    assert "constexpr uint32_t kSwapEndNzDumps = 3;" in CPP
     assert "constexpr uint32_t kBBNonSwapSelBudget = 16;" in CPP
     assert "constexpr uint32_t kSwapEndNzWords = 0x278 / 4;" in CPP
     assert "constexpr uint32_t kSwapEndNzPairs = 32;" in CPP
@@ -270,10 +273,11 @@ def test_m7_v40_swapend_word_dump_and_bounded_bbok_lines():
     call = CPP.split('IOReturn NativeDisplay::dispatchCall', 1)[1].split('bool IOMobileFramebufferUserClient::start', 1)[0]
     # the copy runs under the gate, after dispatch and before the unlock, with
     # every word guarded by its byte offset and the declared input size.
-    nz_at = call.index("if (isSwapEnd && !gSwapEndNzDumped && why == 2 && layers == 0 && call.st) {")
+    nz_at = call.index("if (isSwapEnd && gSwapEndNzDumped < kSwapEndNzDumps && why == 2 &&\n"
+                       "      layers == 0 && call.st) {")
     assert call.index("displaycore::dispatch(session, &fb, call)") < nz_at < call.index("IOLockUnlock(gate);")
-    nz = call.split("if (isSwapEnd && !gSwapEndNzDumped", 1)[1].split("// M7 v40: the first two scalar inputs", 1)[0]
-    assert "gSwapEndNzDumped = true;" in nz
+    nz = call.split("if (isSwapEnd && gSwapEndNzDumped < kSwapEndNzDumps", 1)[1].split("// M7 v40: the first two scalar inputs", 1)[0]
+    assert "++gSwapEndNzDumped;" in nz
     assert "off < kSwapEndNzWords * 4 && off + 4 <= call.stBytes" in nz
     assert "if (v == 0 || swapNzCount == kSwapEndNzPairs) continue;" in nz
     bkok_at = call.index("if (bbNonSwapWanted) {")
