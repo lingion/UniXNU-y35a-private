@@ -1444,7 +1444,7 @@
       "target_tree": "xnu-source"
     },
     {
-      "order": 100,
+      "order": 99,
       "path": "patches/xnu/native-y35a-cur-bt-v10.patch",
       "sha256": "28f92af34b561d739e02113184a86ef24feda9ca98790d32cabecab7c028fda5",
       "target_tree": "xnu-source"
