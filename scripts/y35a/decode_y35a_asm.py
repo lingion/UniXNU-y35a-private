@@ -211,6 +211,12 @@ def report(lines):
         if not (int(r["d1540"], 16) >> 21) & 1:
             notes.append("+1540 bit21 clear: finish_update 0x185488b40 takes "
                          "SwapCancel without SwapSetLayer")
+        # 0x185488184 lsl w9,w9,#3 ; 0x185488188 and w9,w9,#0x40 rewrites
+        # +1540 bit6 from +416 bit3 on every finish_update, so a capture
+        # where they differ means one of the two reads is wrong.
+        if ((int(r["d1540"], 16) >> 6) & 1) != r["b3"]:
+            notes.append(f"+1540 bit6={(int(r['d1540'], 16) >> 6) & 1} but "
+                         f"+416 bit3={r['b3']} (0x185488184 mirrors it)")
         if r["m57"] and int(r["m57"], 16) != (int(r["dmode"], 16) >> 57) & 0xF:
             notes.append(f"m57={r['m57']} but the mode word says "
                          f"{(int(r['dmode'], 16) >> 57) & 0xF}")

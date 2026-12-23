@@ -307,11 +307,19 @@ def test_bit21_is_reported_independently_of_bit3(capsys):
     assert "+1540 bit21 clear" in out
     assert "+416 bit3 clear" not in out
 
-    lines[0] = lines[0].replace("d1540=0x0", "d1540=0x200000").replace(
-        "g1540=0x0", "g1540=0x200000")
+    # +1540 bit6 must carry the +416 bit3 mirror (0x185488184-0x18548819c),
+    # so a consistent word is 0x40 (bit6) | 0x200000 (bit21).
+    lines[0] = lines[0].replace("d1540=0x0", "d1540=0x200040").replace(
+        "g1540=0x0", "g1540=0x200040")
     assert dec.report(lines) == 0
     out = capsys.readouterr().out
     assert "swap=2: consistent" in out
+
+    # and a word whose bit6 disagrees with +416 bit3 is called out
+    lines[0] = lines[0].replace("d1540=0x200040", "d1540=0x200000")
+    assert dec.report(lines) == 0
+    out = capsys.readouterr().out
+    assert "+1540 bit6=0 but +416 bit3=1" in out
 
 
 def test_report_refuses_a_capture_without_the_new_line(capsys):
