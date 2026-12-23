@@ -236,26 +236,33 @@ def test_false_when_all_three_inputs_say_no_and_the_clone_bit_is_clear():
 
 
 def test_a_set_clone_bit_leaves_the_answer_to_the_clone_chain():
-    # The v58 capture read +416 as 0x3f, so bit 3 is set: the gate then
-    # falls into has_hdr_clone's walk over Display+32 and v59's fields do
-    # not settle it. The decoder says so instead of guessing FALSE.
+    # The v58 capture read +416 (d1a0) as 0x40, so bit 3 is clear there and
+    # the verdict is FALSE. This case is the other way round: bit 3 set (the
+    # value 0x3f of the OGL context in emit_shadow_path, 0x185429f60, has
+    # bit 3 clear too, so 0x40 is the only Display value seen so far) means
+    # the gate falls into has_hdr_clone's walk over Display+32 and v59's
+    # fields do not settle it. The decoder says so instead of guessing.
     r = _asm(b7=0, b20=0, d992=0, dmode="0xffffffffffffffff", b3=1,
-             d416="0x3f")
+             d416="0x48")
     assert dec.verdict(r)[0] == "UNKNOWN-HDR"
 
 
 def test_report_parses_the_v59_lines_and_says_false(capsys):
+    """The v58 capture, filled with what v59 would print for it: +448
+    (d1c0) 0x540100 so +449 bit7 = 0, +992 0, +1540 0x81001 (d604) so bit20
+    = 0, Mode -1, and +416 (d1a0) 0x40 so bit3 = 0.
+    """
     lines = [
         "y35a_asm: swap=6 why=2 d449=0x0 b7=0 d992=0 b1=0 d994=0 b1=0 "
-        "d1540=0x80000000 d1544=0x0 g1540=0x80000000 b20=0 "
-        "dmode=0xffffffffffffffff m57=f d416=0x23 b3=0 d448=0x0 b15=0",
+        "d1540=0x81001 d1544=0x0 g1540=0x81001 b20=0 "
+        "dmode=0xffffffffffffffff m57=f d416=0x40 b3=0 d448=0x540100 b15=0",
         "y35a_page: swap=6 why=2 idx=1 pidx=0 page=0x101b03550 ok=1 "
         "s40=0x0 s32=0x0",
         "y35a_swpx: swap=6 why=2 srv108=0x10 srvb0=0x3 ctxn=3 updb8=0x10 "
         "updc0=0x0 upd10=0x5a01401 upd20=0x1 upd210=0x7f800000 upd218=0xa40808 "
         "dmode=0xffffffffffffffff d1c0=0x540100 d254=1 d450=0x3f800000 "
-        "d604=0x80000000 d1a0=0x23 d608=0x0 d2fc=0x0 d25c=0x3 "
-        "d992=0 d994=0 d449=0x0 d1540=0x80000000 d1544=0x0",
+        "d604=0x81001 d1a0=0x40 d608=0x0 d2fc=0x0 d25c=0x3 "
+        "d992=0 d994=0 d449=0x0 d1540=0x81001 d1544=0x0",
         "y35a_gate: ci=0 fl=0x420003 set=0x101b76ac0 lid=15 rh=0x101b76520 "
         "host=0x0 g5=0xbf800000 pid=36 p172=0x0 p176=0x3203",
     ]
@@ -263,9 +270,10 @@ def test_report_parses_the_v59_lines_and_says_false(capsys):
     out = capsys.readouterr().out
     assert "FALSE: 1 line(s)" in out
     assert "naming: dmode" in out
-    assert "swap=6: consistent (+416 bit3 clear: has_hdr_clone returns 0 early)" in out
+    assert "swap=6: consistent" in out
     assert "both slots empty on swap(s) [6]" in out
     assert "use_assembly_surface is FALSE" in out
+    assert "+416 bit3 clear: has_hdr_clone returns 0 early" in out
 
 
 def test_report_reads_a_pre_v59_capture_by_the_old_names(capsys):
