@@ -1,0 +1,54 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -599,6 +599,19 @@
+ 	uint32_t y35a_tf[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+ 	uint32_t y35a_l252 = 0;
+ 	uint64_t y35a_l8 = 0;
++	/*
++	 * v55: -[CALayer display] (0x185401a00) returns early when
++	 * bit 17 or 18 of *(*(this + classoff + 8) + 4) is set. classoff is the
++	 * read-only int at QuartzCore __DATA 0x1b81c6874 (adrp 0x1b81c6000,
++	 * #2164); no instruction writes it, so it has to be read on the device.
++	 * The whole point of this line is to find out whether display is being
++	 * blocked, which is the last unknown between a layer asking to redraw and
++	 * a backing store existing.
++	 */
++	uint32_t y35a_co = 0;
++	uint64_t y35a_p = 0;
++	uint32_t y35a_f4 = 0;
++	uint32_t y35a_g60000 = 0;
+ 	uint64_t y35a_cvt = 0;
+ 	uint32_t y35a_cid = 0, y35a_c10 = 0;
+ 	uint64_t y35a_ext = 0, y35a_anim = 0;
+@@ -667,6 +680,30 @@
+ 			    (unsigned int)y35a_tf[6], (unsigned int)y35a_tf[7],
+ 			    (unsigned int)y35a_l252,
+ 			    (unsigned long long)y35a_l8);
++			/*
++			 * v55: the display guard. classoff lives in QuartzCore's
++			 * __DATA; read it, then follow the pointer it offsets to and
++			 * report the flag word that decides whether -[CALayer display]
++			 * runs or returns immediately.
++			 */
++			(void)y35a_cbt_read(0x1b81c6874ULL + y35a_slide, &y35a_co,
++			    sizeof(y35a_co));
++			if (y35a_co < 0x1000U) {
++				(void)y35a_cbt_read(y35a_lyr + y35a_co + 8ULL,
++				    &y35a_p, sizeof(y35a_p));
++			}
++			if (y35a_p != 0) {
++				(void)y35a_cbt_read(y35a_p + 4ULL, &y35a_f4,
++				    sizeof(y35a_f4));
++			}
++			y35a_g60000 = (y35a_f4 & 0x60000U) ? 1U : 0U;
++			printf("y35a_lyrd2: ci=%u d=%u ptr=0x%llx co=%d "
++			    "p=0x%llx f4=0x%x g60000=%u\n",
++			    (unsigned int)y35a_ci, (unsigned int)y35a_d,
++			    (unsigned long long)y35a_lyr,
++			    (int)y35a_co,
++			    (unsigned long long)y35a_p,
++			    (unsigned int)y35a_f4, (unsigned int)y35a_g60000);
+ 		}
+ 	}
+ 	(*y35a_rem)--;
