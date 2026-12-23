@@ -505,8 +505,14 @@ def test_run_plan_draft_unbound_discipline_stays():
 # 任何非注册批的字节改动都必须在此 RED。
 RUN_PLAN_SHA256_PIN = (
     "e4b0f66f1c9a5da2df9c9c9cf69032f1fa62ed2b5ee4acb85212094c7cb40d1d")
+# 2026-12-23 12:50 CST 成对笔再补钉(M7 v52 前缀注册批连锁):
+# decoder_sha256 3bbeee05->d9180443(M7_KERNEL_PREFIXES 注册实测 v52
+# 内核前缀 80fe5764f6372922)改变 binding 字节,BINDING_SHA256_PIN 同笔
+# 重钉为实测值;旧值系 exp43 IRQ 上界勘正批时点真值。该 3bbeee05 自
+# 42a5ad2 起即为陈旧值(那次解码器改动未连锁重钉,红 run
+# 51211808465/51242059869 即此锁族),本批一并复原。
 BINDING_SHA256_PIN = (
-    "5fd49d70e2f7af95eb8a4a16f6efd78bd61a0d9eb2583802fb75a035db4caa7d")
+    "27da2007297bd44309cc3976ee3d59df3d483d1909b26801f2bd96d3d72aadb3")
 # 2026-12-15 14:25 CST 成对笔再补钉(EXP30B-126-EXP43-IRQ-BOUND-001
 # 修复批连锁,守护 126 批 P1): decoder_sha256 5775ba00->af8cc446
 # (exp43 行7 改 DESIGN 双上界 100000 Hz/1000000 count,旧代 5000 Hz
