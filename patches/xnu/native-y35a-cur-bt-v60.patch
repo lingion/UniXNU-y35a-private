@@ -56,7 +56,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  		y35a_have_r19 = y35a_cbt_read(y35a_fu - Y35A_SWP_UPD_OFF, &y35a_r19, sizeof(y35a_r19));
  		(void)y35a_cbt_read(y35a_fu - Y35A_SWP_SRV_OFF, &y35a_r26, sizeof(y35a_r26));
  		if (y35a_r26 != 0) {
-@@ -1115,6 +1143,196 @@
+@@ -1115,6 +1143,209 @@
  	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
  	    (unsigned long long)y35a_g_sl);
  }
@@ -218,7 +218,20 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	 * +528 is not a good marker: +inf is used as an unset sentinel all over
 +	 * QuartzCore, so a stray read can look right.  If this check fails the
 +	 * base pointer is wrong and every update field on the line is void. */
-+	y35a_q_base_ok = ((y35a_q_u536 & 0x0C00U) == 0x0C00U) ? 1U : 0U;
++	/*
++	 * Three constructor invariants at once, so one bit on the line covers
++	 * all of them:
++	 *   +528 is the f32 constant at 0x1854b3230, +inf (0x7F800000);
++	 *   +536 keeps bits 10 and 11, which no writer clears;
++	 *   +232 and +244 are inside the two zeroed vector stores
++	 *   185363484 stp q1,q1,[x19,#208] (208..239) and
++	 *   185363490 stp q1,q0,[x19,#240] (240..255), and have no other
++	 *   writer in this class.
++	 * Any mismatch means y35a_r19 is not a Render::Update.
++	 */
++	y35a_q_base_ok = (((y35a_q_u536 & 0x0C00U) == 0x0C00U) &&
++	    y35a_q_528 == 0x7F800000U &&
++	    y35a_q_u232 == 0 && y35a_q_u244 == 0) ? 1U : 0U;
 +
 +	/*
 +	 * Display self-check.  y35a_disp came from *(Server+0x58); x20 in the

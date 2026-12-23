@@ -135,8 +135,11 @@ def test_patch_reads_the_display_from_the_x20_slot():
 
 def test_patch_self_checks_the_base_and_the_display():
     added = _added(PATCH.read_text())
-    assert ("y35a_q_base_ok = ((y35a_q_u536 & 0x0C00U) == 0x0C00U) ? 1U : 0U;"
-            in added)
+    # three ctor invariants at once: +536 bits 10/11, +528 = +inf, and the
+    # two vector-zeroed words +232/+244
+    assert "y35a_q_base_ok = (((y35a_q_u536 & 0x0C00U) == 0x0C00U) &&" in added
+    assert "y35a_q_528 == 0x7F800000U &&" in added
+    assert "y35a_q_u232 == 0 && y35a_q_u244 == 0) ? 1U : 0U;" in added
     assert "y35a_q_disp_ok = (y35a_disp != 0 && y35a_disp_x20 != 0 &&" in added
     assert "y35a_disp == y35a_disp_x20) ? 1U : 0U;" in added
     # Update+536 is read as the low half of the word G2b and G3 need, so the
