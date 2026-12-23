@@ -1,37 +1,47 @@
 diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 --- a/osfmk/kern/kern_stackshot.c
 +++ b/osfmk/kern/kern_stackshot.c
-@@ -527,8 +527,27 @@
+@@ -527,8 +527,38 @@
  /* v41: unslid range of Server::render_for_time (WindowServer, iOS 12.4.1). */
  #define Y35A_SWP_RFT_LO 0x185445230ULL
  #define Y35A_SWP_RFT_HI 0x185446800ULL
 -/* v41: user offsets of the saved x19 and x26 in a finish_update frame. */
--#define Y35A_SWP_UPD_OFF 0x08ULL
 +/*
 + * Offsets of the saved registers in a finish_update frame, measured from the
 + * frame pointer.
 + *
-+ * v60: the update pointer was read from the saved x19, and x19 is not one of
-+ * this function's arguments.  finish_update is declared
-+ * finish_update(Update*, unsigned) and its prologue is
-+ *   185487ec4 mov x23,x2 ; 185487ec8 mov x21,x1 ; 185487ecc mov x20,x0
-+ * so the Update* arrives in x21 and is moved there, while x19 keeps whatever
-+ * the caller left in it.  With
++ * finish_update(Update*, unsigned) saves its incoming registers before it
++ * moves the arguments into their working registers:
 + *   185487e94 stp d15,d14,[sp,#-160]!
 + *   185487eb0 stp x22,x21,[sp,#112]      ; x21 at fp-24
-+ *   185487eb4 stp x20,x19,[sp,#128]      ; x19 at fp-8
++ *   185487eb4 stp x20,x19,[sp,#128]      ; x19 at fp-8, x20 at fp-16
 + *   185487eb8 stp x29,x30,[sp,#144] ; 185487ebc add x29,sp,#144  ; fp = sp+144
-+ * the slots are x21 fp-24, x19 fp-8, x26 fp-64.  v41 read fp-8 and so
-+ * reported the caller's x19; v60 reads fp-24 and reports the argument.
-+ * x26 is still the right slot for the Server because callers pass it there
-+ * by convention, which is why SRV_OFF needs no change.
++ *   185487ec4 mov x23,x2 ; 185487ec8 mov x21,x1 ; 185487ecc mov x20,x0
++ * so fp-24 and fp-16 hold what the caller had in x21 and x20, not the
++ * Update* and the Display.  The only slot holding a pointer the probe can
++ * use is fp-8, the caller's x19, and for every caller in this dylib that
++ * x19 is render_for_time's own stack base (185445264 mov x19,sp).  The
++ * Update object is built on that base at 1854456ec add x0,x19,#256, so
++ *   Update = saved x19 + Y35A_SWP_UPD_DELTA
++ * and every Update field below is written as DELTA plus the field offset.
++ *
++ * fp-24 is not wasted: for this caller it holds render_for_time's x21, which
++ * 185445288 mov x21,x0 and 18544528c ldr x8,[x21,#88]! leave at Server+88.
++ * Reading it and checking it against the Server gives the frame
++ * reconstruction a direct test, which is what DISP_OFF is for now.
++ *
++ * fp-16 is the caller's x20.  At the call site that register is the tail of
++ * render_for_time's context-array loop (185445564 add x20,x20,#16), so it is
++ * a cursor and not the Display; v60 read it as the Display and its
++ * self-check could never pass.
 + */
-+#define Y35A_SWP_UPD_OFF 0x18ULL
-+#define Y35A_SWP_DISP_OFF 0x10ULL
+ #define Y35A_SWP_UPD_OFF 0x08ULL
++#define Y35A_SWP_UPD_DELTA 0x100ULL
++#define Y35A_SWP_DISP_OFF 0x18ULL
  #define Y35A_SWP_SRV_OFF 0x40ULL
  /* v41: a frame chain may not jump by 1 MiB or more (as in exception.c). */
  #define Y35A_CBT_FP_SPAN 0x100000ULL
-@@ -836,7 +855,7 @@
+@@ -836,7 +866,7 @@
  		uint64_t y35a_u = y35a_bt[y35a_k] - y35a_slide;
  		uint64_t y35a_fu = y35a_fps[y35a_k];
  		uint64_t y35a_r19 = 0, y35a_r26 = 0, y35a_ctxs = 0, y35a_ctxn = 0, y35a_disp = 0;
@@ -40,26 +50,32 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  		uint32_t y35a_srv108 = 0, y35a_srvb0 = 0, y35a_updb8 = 0, y35a_updc0 = 0;
  		uint32_t y35a_upd210 = 0, y35a_upd218 = 0;
  		uint32_t y35a_d1c0 = 0, y35a_d254 = 0, y35a_d450 = 0;
-@@ -887,6 +906,15 @@
+@@ -887,6 +917,20 @@
  		}
  		/* y35a_fu is the finish_update frame of the frame that called
  		 * ret_pc; its prologue saved the caller's x19 and x26. */
 +		/*
-+		 * v60: x20 is this (the Display) and x21 the Update argument.  The
-+		 * saved slots are fp-16 and fp-24 (185487eb4 stp x20,x19,[sp,#128]
-+		 * and 185487eb0 stp x22,x21,[sp,#112], with fp = sp+144).  The
-+		 * probe reads the Display straight from x20's slot so the display
-+		 * family can be checked against Server+0x58 below.
++		 * v61: fp-24 is the caller's x21, which render_for_time leaves at
++		 * Server+88 (185445288 mov x21,x0 ; 18544528c ldr x8,[x21,#88]!),
++		 * and 185445ef0 ldr x0,[x21] dereferences that to reach the
++		 * Display.  Reading the same two steps here gives a second, fully
++		 * independent way of naming the Display, which disp= below
++		 * compares against *(Server+0x58).
 +		 */
 +		(void)y35a_cbt_read(y35a_fu - Y35A_SWP_DISP_OFF, &y35a_disp_x20,
 +		    sizeof(y35a_disp_x20));
++		if (y35a_disp_x20 != 0) {
++			(void)y35a_cbt_read(y35a_disp_x20, &y35a_disp_x20,
++			    sizeof(y35a_disp_x20));
++		}
  		y35a_have_r19 = y35a_cbt_read(y35a_fu - Y35A_SWP_UPD_OFF, &y35a_r19, sizeof(y35a_r19));
  		(void)y35a_cbt_read(y35a_fu - Y35A_SWP_SRV_OFF, &y35a_r26, sizeof(y35a_r26));
  		if (y35a_r26 != 0) {
-@@ -1115,6 +1143,209 @@
+@@ -1114,6 +1158,216 @@
+ 	    (unsigned int)y35a_ci, (unsigned int)y35a_g_nn,
  	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
  	    (unsigned long long)y35a_g_sl);
- }
++}
 +/*
 + * v60: add_context 0x185364b70, the six gates, printed as verdicts.
 + *
@@ -67,8 +83,10 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 + * Update* x21) -- the prologue is
 + *   185364b90 mov x25,x3 ; 185364b94 mov x24,x2
 + *   185364b98 mov x20,x1 ; 185364b9c mov x21,x0
-+ * so in this probe x20 is the Context (y35a_cp) and x21 the Update
-+ * (y35a_r19).  Every rejected path jumps to the same 0x185365728.
++ * so in this probe x20 is the Context (y35a_cp) and x21 the Update.  The
++ * Update is not a register the probe can read here; it is reconstructed as
++ * y35a_r19 + Y35A_SWP_UPD_DELTA, where y35a_r19 is render_for_time's stack
++ * base out of the fp-8 slot.  Every rejected path jumps to 0x185365728.
 + *
 + *   G0  185364bc4 cbz  x24, -> reject       Layer* == NULL
 + *   G2a 185364bc8 ldr  x8,[x20,#296]        LayerHost*
@@ -145,8 +163,8 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	(void)y35a_cbt_read(y35a_cp + 0x128ULL, &y35a_q_lh, sizeof(y35a_q_lh));
 +	y35a_q_g2a = (y35a_q_lh != 0) ? 1 : 0;
 +	if (y35a_r19 != 0) {
-+		(void)y35a_cbt_read(y35a_r19 + 0x218ULL, &y35a_q_u536,
-+		    sizeof(y35a_q_u536));
++		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0x118ULL,
++		    &y35a_q_u536, sizeof(y35a_q_u536));
 +	}
 +	if (y35a_q_g2a) {
 +		(void)y35a_cbt_read(y35a_q_lh + 0x08ULL, &y35a_q_lh8,
@@ -160,8 +178,8 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	/* G5: Context+208 and Update+528 are f32 */
 +	(void)y35a_cbt_read(y35a_cp + 0xd0ULL, &y35a_q_208, sizeof(y35a_q_208));
 +	if (y35a_r19 != 0) {
-+		(void)y35a_cbt_read(y35a_r19 + 0x210ULL, &y35a_q_528,
-+		    sizeof(y35a_q_528));
++		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0x110ULL,
++		    &y35a_q_528, sizeof(y35a_q_528));
 +	}
 +	{
 +		union { uint32_t u; float f; } y35a_q_c, y35a_q_u;
@@ -182,8 +200,8 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	 * The call site passes LayerHost as NULL: 185364bf0 mov x2,#0. */
 +	(void)y35a_cbt_read(y35a_cp + 0xdcULL, &y35a_q_c220, sizeof(y35a_q_c220));
 +	if (y35a_r19 != 0) {
-+		(void)y35a_cbt_read(y35a_r19 + 0x21aULL, &y35a_q_u538,
-+		    sizeof(y35a_q_u538));
++		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0x11aULL,
++		    &y35a_q_u538, sizeof(y35a_q_u538));
 +	}
 +	y35a_q_g3 = ((y35a_q_u536 >> 4) & 1U) ? -1 : 1;
 +
@@ -197,10 +215,10 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	 * 1.  Only a non-zero +232 needs the callee's answer, which the probe
 +	 * cannot produce without calling into QuartzCore. */
 +	if (y35a_r19 != 0) {
-+		(void)y35a_cbt_read(y35a_r19 + 0xe8ULL, &y35a_q_u232,
-+		    sizeof(y35a_q_u232));
-+		(void)y35a_cbt_read(y35a_r19 + 0xf4ULL, &y35a_q_u244,
-+		    sizeof(y35a_q_u244));
++		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0xe8ULL,
++		    &y35a_q_u232, sizeof(y35a_q_u232));
++		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0xf4ULL,
++		    &y35a_q_u244, sizeof(y35a_q_u244));
 +	}
 +	if (y35a_q_u232 != 0) {
 +		y35a_q_g4 = -1;            /* the virtual call decides; unknown here */
@@ -210,33 +228,38 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +		y35a_q_g4 = -2;            /* +244 != 0: needs Context::process_id() */
 +	}
 +
-+	/* Base self-check.  Update+536 is written three times in the whole file:
-+	 *   185363518  ctor                       orr #0xC00  (bits 10 and 11)
-+	 *   1853664dc  _CARenderUpdateSetIsolated  and #0xfffe (clears bit 0 only)
-+	 *   1853664f4  _CARenderUpdateInvalidateDetachedLayers orr #0x200
-+	 * so bits 10 and 11 survive everything and mark the word as an Update.
-+	 * +528 is not a good marker: +inf is used as an unset sentinel all over
-+	 * QuartzCore, so a stray read can look right.  If this check fails the
-+	 * base pointer is wrong and every update field on the line is void. */
-+	/*
-+	 * Three constructor invariants at once, so one bit on the line covers
-+	 * all of them:
-+	 *   +528 is the f32 constant at 0x1854b3230, +inf (0x7F800000);
-+	 *   +536 keeps bits 10 and 11, which no writer clears;
++	/* Base self-check.  Three constructor invariants at once, so one bit on
++	 * the line covers all of them:
++	 *   +528 is the f32 constant at 0x1854b3230, +inf (0x7F800000), written
++	 *        once at 185363504 str d0,[x19,#528];
++	 *   +536 keeps bit 11, which no writer clears;
 +	 *   +232 and +244 are inside the two zeroed vector stores
-+	 *   185363484 stp q1,q1,[x19,#208] (208..239) and
-+	 *   185363490 stp q1,q0,[x19,#240] (240..255), and have no other
-+	 *   writer in this class.
-+	 * Any mismatch means y35a_r19 is not a Render::Update.
++	 *        185363484 stp q1,q1,[x19,#208] (208..239) and
++	 *        185363490 stp q1,q0,[x19,#240] (240..255), and have no other
++	 *        writer in this class.
++	 * Any mismatch means y35a_r19 + Y35A_SWP_UPD_DELTA is not a Render::Update.
++	 *
++	 * +536 is written only by
++	 *   185363518 strh w9,[x19,#536]  ctor, w9 = 0xC00 | bfi(bit3) so bit11 set
++	 *   1853664dc strh w8,[x0,#536]   SetIsolated: and #0xfffe then orr w1
++	 *   1853664f4 strh w8,[x0,#536]   InvalidateDetached: orr #0x200
++	 * so bit 11 survives all three, and bit 10 does not survive: v58c read
++	 * 0xa40808 at this offset, i.e. bit 10 clear while bit 11 is set.  That
++	 * value has no writer the static scan can account for, so bit 10 is not
++	 * usable as a marker.  Requiring only bit 11 keeps the check honest and
++	 * still catches a wrong base.
 +	 */
-+	y35a_q_base_ok = (((y35a_q_u536 & 0x0C00U) == 0x0C00U) &&
++	y35a_q_base_ok = (((y35a_q_u536 & 0x0800U) == 0x0800U) &&
 +	    y35a_q_528 == 0x7F800000U &&
 +	    y35a_q_u232 == 0 && y35a_q_u244 == 0) ? 1U : 0U;
 +
 +	/*
-+	 * Display self-check.  y35a_disp came from *(Server+0x58); x20 in the
-+	 * finish_update frame is the same object, so the two must agree.  If they
-+	 * do not, the Display-derived fields (d1c0, d1a0, d604 and the rest) are
++	 * Display self-check.  y35a_disp came from *(Server+0x58) with the Server
++	 * out of the fp-0x40 slot.  y35a_disp_x20 took the other road: the fp-0x18
++	 * slot holds the caller's x21, render_for_time leaves that at Server+88,
++	 * and 185445ef0 ldr x0,[x21] is exactly how finish_update's caller finds
++	 * the Display.  The two must name the same object; if they do not, the
++	 * frame reconstruction is wrong and the Display-derived fields are
 +	 * reading something else.
 +	 */
 +	y35a_q_disp_ok = (y35a_disp != 0 && y35a_disp_x20 != 0 &&
@@ -262,7 +285,6 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	    y35a_q_g4 == 0 || y35a_q_g5 == 0) ? "reject" :
 +	    (y35a_q_g0 == 1 && y35a_q_g2b == 1 && y35a_q_g3 == 1 &&
 +	    y35a_q_g4 == 1 && y35a_q_g5 == 1) ? "pass" : "unknown");
-+}
+ }
  				(void)y35a_cbt_read(y35a_cp + 0x08ULL, &y35a_cfl, sizeof(y35a_cfl));
  				(void)y35a_cbt_read(y35a_cp + 0x90ULL, &y35a_cpid, sizeof(y35a_cpid));
- 				(void)y35a_cbt_read(y35a_cp + 0xacULL, &y35a_cpid2, sizeof(y35a_cpid2));

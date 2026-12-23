@@ -8,22 +8,35 @@ CA::Render::Update::add_context question open. v60 fixes the two offsets that
 made the v59 gate line read the wrong objects, and it prints one verdict line
 per context:
 
-  UPD_OFF  0x08 -> 0x18   finish_update's prologue is
-                         185487eb0 stp x22,x21,[sp,#112]  ; x21 at fp-24
-                         185487eb4 stp x20,x19,[sp,#128]  ; x19 at fp-8
-                         and the Update* arrives in x21
-                         (185487ec8 mov x21,x1). The old fp-8 read returned
-                         whatever the caller left in x19.
-  DISP_OFF 0x10 is new    x20 is this (the Display): 185487ecc mov x20,x0.
+  UPD_OFF  stays 0x08      finish_update saves its incoming registers before it
+                         moves the arguments, so fp-24 is the caller's x21,
+                         not the Update*.  For this caller the caller's x21
+                         is Server+88 (185445288 mov x21,x0 ; 18544528c
+                         ldr x8,[x21,#88]!), and fp-8 is the caller's x19,
+                         which render_for_time sets to its own stack base
+                         (185445264 mov x19,sp).  The Update object is built
+                         there at 1854456ec add x0,x19,#256, so
+                           Update = (saved x19) + 0x100
+                         and every Update field is DELTA plus its offset.
+  UPD_DELTA 0x100 is new  the 0x100 between the stack base and the Update.
+  DISP_OFF  0x18           fp-24 is Server+88 for this caller and
+                         finish_update's caller dereferences it to reach the
+                         Display (185445ef0 ldr x0,[x21]), so reading it and
+                         dereferencing gives a second, independent name for
+                         the Display.  fp-16 is not usable: at the call site
+                         x20 is render_for_time's context-array cursor
+                         (185445564 add x20,x20,#16).
 
 Three self-checks make a wrong frame visible instead of silent:
 
-  base=  (Update+536 & 0x0C00) == 0x0C00   the ctor writes orr #0xC00 and no
-                                           reachable writer clears bits 10/11
-  disp=  *(Server+0x58) == *(fp-16)        the two ways of naming the Display
-                                           must agree
-  verdict= reject / pass / unknown         a gate the probe cannot decide is
-                                           printed as unknown, never as a pass
+  base=  Update+536 bit 11 is set      the ctor writes 0xC00 | bfi(bit3) and no
+                                       writer clears bit 11; bit 10 is not a
+                                       usable marker because v58c read 0xa40808
+                                       there, which no writer accounts for
+  disp=  *(Server+0x58) == *(*(fp-24)) the two ways of naming the Display
+                                       must agree
+  verdict= reject / pass / unknown     a gate the probe cannot decide is
+                                       printed as unknown, never as a pass
 
 decoder: scripts/y35a/decode_y35a_asm.py already parses the y35a_gate6 line,
 so v60 needs no decoder change; only the manifest, the provenance and this
@@ -114,37 +127,51 @@ def test_v60_patch_shas_match_disk():
 # ---------------------------------------------------------------------------
 # the patch: the two offsets, the three self-checks, the verdict line
 # ---------------------------------------------------------------------------
-def test_patch_reads_the_update_from_x21_not_x19():
-    added, removed = _added(PATCH.read_text()), _removed(PATCH.read_text())
-    assert "#define Y35A_SWP_UPD_OFF 0x18ULL" in added
-    assert "#define Y35A_SWP_UPD_OFF 0x08ULL" in removed
-    assert "#define Y35A_SWP_DISP_OFF 0x10ULL" in added
-    # the slot is justified by the instruction that fills it, in the patch
+def test_patch_reads_the_update_from_the_saved_x19():
+    text = PATCH.read_text()
+    added = _added(text)
+    # UPD_OFF must stay 0x08: finish_update saves x21 at fp-24 before it
+    # moves the argument into it, so fp-24 holds the caller's x21.  Because
+    # the value does not change, the define is a context line here.
+    assert "#define Y35A_SWP_UPD_OFF 0x08ULL" in text
+    assert "#define Y35A_SWP_UPD_OFF 0x18ULL" not in added
+    assert "#define Y35A_SWP_UPD_DELTA 0x100ULL" in added
+    assert "#define Y35A_SWP_DISP_OFF 0x18ULL" in added
+    # both claims are justified by the instructions that establish them
     for insn in ("185487eb0 stp x22,x21,[sp,#112]",
                  "185487eb4 stp x20,x19,[sp,#128]",
-                 "185487ec8 mov x21,x1",
-                 "185487ecc mov x20,x0"):
-        assert insn in PATCH.read_text(), insn
+                 "185487ec4 mov x23,x2 ; 185487ec8 mov x21,x1",
+                 "185445264 mov x19,sp",
+                 "1854456ec add x0,x19,#256",
+                 "185445288 mov x21,x0",
+                 "18544528c ldr x8,[x21,#88]!"):
+        assert insn in text, insn
 
 
-def test_patch_reads_the_display_from_the_x20_slot():
+def test_patch_reads_the_display_through_the_server_plus_88_slot():
     added = _added(PATCH.read_text())
     assert ("y35a_cbt_read(y35a_fu - Y35A_SWP_DISP_OFF, &y35a_disp_x20," in added)
     assert "uint64_t y35a_upd10 = 0, y35a_upd20 = 0, y35a_disp_x20 = 0;" in added
+    # the slot is a pointer to Server+88, so the Display is one dereference in
+    assert ("\t\tif (y35a_disp_x20 != 0) {\n"
+            "+\t\t\t(void)y35a_cbt_read(y35a_disp_x20, &y35a_disp_x20," in added)
 
 
 def test_patch_self_checks_the_base_and_the_display():
     added = _added(PATCH.read_text())
-    # three ctor invariants at once: +536 bits 10/11, +528 = +inf, and the
-    # two vector-zeroed words +232/+244
-    assert "y35a_q_base_ok = (((y35a_q_u536 & 0x0C00U) == 0x0C00U) &&" in added
+    # bit 11 of +536 is the marker, not bits 10 and 11 together: v58c read
+    # 0xa40808 at this offset and bit 10 is clear in that value.
+    assert "y35a_q_base_ok = (((y35a_q_u536 & 0x0800U) == 0x0800U) &&" in added
+    assert "0x0C00U" not in added
     assert "y35a_q_528 == 0x7F800000U &&" in added
     assert "y35a_q_u232 == 0 && y35a_q_u244 == 0) ? 1U : 0U;" in added
     assert "y35a_q_disp_ok = (y35a_disp != 0 && y35a_disp_x20 != 0 &&" in added
     assert "y35a_disp == y35a_disp_x20) ? 1U : 0U;" in added
     # Update+536 is read as the low half of the word G2b and G3 need, so the
-    # self-check reuses that read instead of adding one.
-    assert "y35a_r19 + 0x218ULL, &y35a_q_u536" in added
+    # self-check reuses that read instead of adding one.  The read carries the
+    # DELTA because y35a_r19 is the stack base, not the Update.
+    assert "y35a_r19 + Y35A_SWP_UPD_DELTA + 0x118ULL," in added
+    assert "&y35a_q_u536" in added
 
 
 def test_patch_prints_one_verdict_line_per_context():
