@@ -253,13 +253,14 @@ def report(lines):
         # orr immediate leaves it clear, so bit 0 stays 0 for the whole
         # constructor. The ten stores outside it are read-modify-write too,
         # with masks 0xFFFFFFFFFFFFEFFF (0x1852ca83c), 0xFFFFFFFFFFFFFFFD
-        # (0x185491408) and ors of 0x20000000/0x200000/0x80/0x8000.
-        # A word with bit 0 set therefore never came out of this Display.
+        # (0x185491408) and ors of 0x20000000/0x200000/0x80/0x8000, plus one
+        # store that loads and writes back unchanged (0x185451e60).
+        # That is 13 + 9 = 22 writers, all of which leave bit 0 clear, so a
+        # word with bit 0 set never came out of this Display.
         if v & 1:
-            notes.append(f"+1540 {r['d1540']} has bit 0 set; the ctor mask "
-                         "0x8F8200036CEA and its orr 0x9004 both leave bit 0 "
-                         "clear and no writer sets it, so this word is not a "
-                         "Display flag word")
+            notes.append(f"+1540 {r['d1540']} has bit 0 set; all 22 writers "
+                         "of this word leave bit 0 clear (13 in the ctor, 9 "
+                         "outside), so this word is not a Display flag word")
         trusted = (v & 0x9004) == 0x9004
         if not trusted:
             # The ctor's own and (0x1852cc608, mask ...036CEA) does clear bit
