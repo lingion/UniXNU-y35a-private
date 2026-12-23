@@ -1,22 +1,27 @@
 #!/usr/bin/env python3
-"""Read the v53 y35a_lyrd probe out of a decode.txt.
+"""Read the y35a_lyrd probe out of a decode.txt.
 
-The v53 probe (patches/xnu/native-y35a-cur-bt-v10.patch) prints one extra
-line per layer at depth 0 and 1:
+Two probe formats exist and the script detects which one the capture uses.
 
+v53 (patches/xnu/native-y35a-cur-bt-v10.patch):
   y35a_lyrd: ci=<ctx> d=<depth> ptr=0x<layer> nd=<0|1> nl=<0|1>
-      ext=0x<ptr> e=<8 u32> w38=0x<64> w40=0x<64> w48=0x<64>
+      ext=0x<ptr> e=<8 u32> w38=.. w40=.. w48=..
 
-nd is bit 28 (needsDisplay) and nl is bit 27 (needsLayout) of the CALayer
-bitfield word at +0x24; e[0..7] are the first eight u32 of the ext block
-at +0x78, where contentsScale and the contents format live.
+  WARNING: the nd/nl fields of this format are NOT needsDisplay/needsLayout.
+  v53 assumed they were bits 27 and 28 of the bitfield word at +0x24, but
+  -[CALayer setNeedsDisplayInRect:] (0x1853ffc0c) passes 0x100 and 0x200 to
+  CA::Layer::mark (0x1854063ac), which stores them via
+  CA::Layer::thread_flags_() into Layer+256+idx*4 (0x185406180). The +0x24
+  word holds static attributes and is identical across layers of one size.
+  This script therefore refuses to give a verdict on a v53 capture.
 
-This script pairs each y35a_lyrd line with the y35a_lyr line that follows
-it (same ptr), so the root layers can be read together with their contents
-pointer and bounds, and answers the two questions the v53 run exists for:
+v54 (patches/xnu/native-y35a-cur-bt-v11.patch):
+  y35a_lyrd: ci=<ctx> d=<depth> ptr=0x<layer>
+      tf=<8 u32> l252=<u32> l8=0x<u64>
 
-  * does the root layer ask to be redrawn (nd/nl), and
-  * is contentsScale non-zero in the ext block.
+  tf is the eight-word window at Layer+256; a slot holding 0x100 means that
+  layer asked for needsDisplay, 0x200 means needsLayout. l252 and l8 are the
+  two fields CA::Layer::mark itself consults.
 
 Usage:
   decode_lyrd.py <decode.txt>
@@ -30,88 +35,115 @@ LYR = re.compile(r"^y35a_lyr: ci=(\d+) d=(\d+) p=\d+ j=\d+ ptr=(0x[0-9a-f]+) "
                  r"fl=(0x[0-9a-f]+) lb=(0x[0-9a-f]+) op=\d+ bg=[0-9a-f,]+ "
                  r"cnt=(0x[0-9a-f]+) cvt=(0x[0-9a-f]+) "
                  r"cid=(0x[0-9a-f]+)/(?:0x)?([0-9a-f]+) sub=(\d+)")
-LYRD = re.compile(r"^y35a_lyrd: ci=(\d+) d=(\d+) ptr=(0x[0-9a-f]+) nd=(\d+) nl=(\d+) "
-                  r"ext=(0x[0-9a-f]+) e=([0-9a-f,]+) "
-                  r"w38=(0x[0-9a-f]+) w40=(0x[0-9a-f]+) w48=(0x[0-9a-f]+)")
+
+LYRD_V53 = re.compile(r"^y35a_lyrd: ci=(\d+) d=(\d+) ptr=(0x[0-9a-f]+) nd=(\d+) nl=(\d+) "
+                      r"ext=(0x[0-9a-f]+) e=([0-9a-f,]+) "
+                      r"w38=(0x[0-9a-f]+) w40=(0x[0-9a-f]+) w48=(0x[0-9a-f]+)")
+
+LYRD_V54 = re.compile(r"^y35a_lyrd: ci=(\d+) d=(\d+) ptr=(0x[0-9a-f]+) "
+                      r"tf=([0-9a-f,]+) l252=([0-9a-f]+) l8=(0x[0-9a-f]+)")
+
+# CA::Layer::mark stores these two through thread_flags_().
+FLAG_NEEDS_DISPLAY = 0x100
+FLAG_NEEDS_LAYOUT = 0x200
 
 
-def f64(bits):
-    """The layer bounds are printed as raw 64-bit payloads of an IEEE754 double."""
-    import struct
-    return struct.unpack("<d", struct.pack("<Q", bits))[0]
+def parse_lyr_lines(lines):
+    out = {}
+    for line in lines:
+        m = LYR.match(line)
+        if m:
+            ci, d, ptr, fl, lb, cnt, cvt, cid, c10, sub = m.groups()
+            out[(int(ci), int(d), ptr)] = dict(
+                fl=int(fl, 16), lb=int(lb, 16), cnt=int(cnt, 16),
+                cid=int(cid, 16), c10=int(c10, 16), sub=int(sub))
+    return out
 
 
 def main():
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
     path = Path(sys.argv[1])
-    lyrd = {}
-    order = []
-    for line in path.read_text(errors="replace").splitlines():
-        m = LYRD.match(line)
-        if not m:
-            continue
-        ci, d, ptr, nd, nl, ext, e, w38, w40, w48 = m.groups()
-        e_words = [int(x, 16) for x in e.split(",")]
-        key = (int(ci), int(d), ptr)
-        lyrd[key] = dict(nd=int(nd), nl=int(nl), ext=int(ext, 16),
-                         e=e_words, w38=int(w38, 16), w40=int(w40, 16),
-                         w48=int(w48, 16))
-        order.append(key)
+    lines = path.read_text(errors="replace").splitlines()
 
-    if not order:
-        print("no y35a_lyrd lines: this decode is not from a v53+ kernel")
-        return
+    v54 = [(i, m) for i, m in ((i, LYRD_V54.match(l)) for i, l in enumerate(lines)) if m]
+    v53 = [(i, m) for i, m in ((i, LYRD_V53.match(l)) for i, l in enumerate(lines)) if m]
 
-    # Attach the y35a_lyr line that names the same layer pointer.
-    lyr = {}
-    for line in path.read_text(errors="replace").splitlines():
-        m = LYR.match(line)
-        if m:
-            ci, d, ptr, fl, lb, cnt, cvt, cid, c10, sub = m.groups()
-            lyr[(int(ci), int(d), ptr)] = dict(
-                fl=int(fl, 16), lb=int(lb, 16), cnt=int(cnt, 16),
-                cid=int(cid, 16), c10=int(c10, 16), sub=int(sub))
+    if v54:
+        report_v54(lines, v54)
+    elif v53:
+        report_v53_rejected(len(v53))
+    else:
+        print("no y35a_lyrd lines: this capture has neither the v53 nor the v54 probe")
 
-    print(f"{len(order)} y35a_lyrd line(s)\n")
+
+def report_v53_rejected(count):
+    print(f"{count} v53-format y35a_lyrd line(s) found.\n")
+    print("REFUSING TO GIVE A VERDICT.")
+    print()
+    print("The nd/nl fields of this format read bits 27 and 28 of the CALayer")
+    print("bitfield word at +0x24, which are not the dirty flags. The dirty")
+    print("flags are stored by CA::Layer::mark through CA::Layer::thread_flags_()")
+    print("into Layer+256+idx*4:")
+    print()
+    print("  -[CALayer setNeedsDisplayInRect:] 0x1853ffc0c")
+    print("     orr w2, wzr, #0x100        ; needsDisplay")
+    print("     orr w3, wzr, #0x200        ; needsLayout")
+    print("     bl  CA::Layer::mark")
+    print("  CA::Layer::mark 0x1854063ac")
+    print("     bl  CA::Layer::thread_flags_")
+    print("     str w8, [x0]               ; <-- the store")
+    print("  CA::Layer::thread_flags_ 0x185406124")
+    print("     add x21, x8, #256          ; <-- Layer+256+idx*4")
+    print()
+    print("The v53 capture's +0x24 word is static (six distinct values across")
+    print("the whole run, identical for every 360x640 layer with fl=0x4), which")
+    print("a per-frame dirty state cannot be. Re-capture with the v54 probe.")
+
+
+def report_v54(lines, matches):
+    lyr = parse_lyr_lines(lines)
+    print(f"{len(matches)} v54 y35a_lyrd line(s)\n")
     roots = []
-    for key in order:
-        ci, d, ptr = key
-        a = lyrd[key]
-        b = lyr.get(key, {})
+    for _i, m in matches:
+        ci, d, ptr, tf, l252, l8 = m.groups()
+        ci, d = int(ci), int(d)
+        words = [int(x, 16) for x in tf.split(",")]
+        flags = []
+        if any(w & FLAG_NEEDS_DISPLAY for w in words):
+            flags.append("needsDisplay")
+        if any(w & FLAG_NEEDS_LAYOUT for w in words):
+            flags.append("needsLayout")
+        b = lyr.get((ci, d, ptr), {})
         print(f"ctx={ci} d={d} ptr={ptr}")
-        print(f"  nd(needsDisplay)={a['nd']}  nl(needsLayout)={a['nl']}  "
-              f"ext=0x{a['ext']:x}")
-        print(f"  e[0..7] = " + " ".join(f"{w:08x}" for w in a["e"]))
-        print(f"  w38=0x{a['w38']:016x} w40=0x{a['w40']:016x} "
-              f"w48=0x{a['w48']:016x}")
+        print("  tf = " + " ".join(f"{w:08x}" for w in words))
+        print(f"  l252=0x{int(l252, 16):x}  l8={l8}")
+        print(f"  flags: {', '.join(flags) if flags else 'none set'}")
         if b:
             print(f"  contents cnt=0x{b['cnt']:x} cid={b['cid']:x}/{b['c10']:x} "
                   f"sub={b['sub']} lb=0x{b['lb']:x} fl=0x{b['fl']:x}")
-        else:
-            print("  (no matching y35a_lyr line)")
         if d == 0:
-            roots.append((ci, a, b))
+            roots.append((ci, words, b))
         print()
 
     print("=" * 62)
     print("root layers (d=0): the verdict")
-    for ci, a, b in roots:
-        nd, nl = a["nd"], a["nl"]
-        scale = a["e"][0]
+    for ci, words, b in roots:
         cnt = b.get("cnt", 0)
-        print(f"ctx={ci}: needsDisplay={nd} needsLayout={nl} "
-              f"contents=0x{cnt:x} e[0]=0x{scale:08x}")
-        if cnt == 0 and nd == 1:
-            print("  -> marked for redisplay but no backing store was ever "
-                  "attached: the decision point is downstream, in "
+        nd = any(w & FLAG_NEEDS_DISPLAY for w in words)
+        nl = any(w & FLAG_NEEDS_LAYOUT for w in words)
+        print(f"ctx={ci}: needsDisplay={int(nd)} needsLayout={int(nl)} "
+              f"contents=0x{cnt:x}")
+        if cnt == 0 and nd:
+            print("  -> the layer asked to be redrawn but no backing store was "
+                  "ever attached: the decision point is downstream, in "
                   "CABackingStorePrepareUpdates_.")
-        elif cnt == 0 and nd == 0:
+        elif cnt == 0 and not nd:
             print("  -> nothing ever asked this layer to redraw: the decision "
                   "point is upstream, in SpringBoard's scene lifecycle.")
         elif cnt != 0:
-            print("  -> a backing store exists; re-read the SwapEnd evidence "
-                  "to see why it is not reaching the framebuffer.")
+            print("  -> a backing store exists; re-read the SwapEnd evidence to "
+                  "see why it is not reaching the framebuffer.")
 
 
 if __name__ == "__main__":
