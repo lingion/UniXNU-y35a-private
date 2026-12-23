@@ -207,7 +207,7 @@ def report(lines):
         # and w9,w9,#0x40), so the two are independent and bit 21 is
         # reported from the captured word alone.
         # AppleDisplayC2 0x1852cc5f0-0x1852cc628 builds +1540 from the mask
-        # 0x00038F9600036CEA, then ors in 0x9004 (0x1852cc618 mov w10,#36868
+        # 0x8F8200036CEA (27882 | 3<<16 | 36738<<32), then ors in 0x9004 (0x1852cc618 mov w10,#36868
         # ; 0x1852cc61c orr w9,w9,w10) and stores with 0x1852cc628
         # str w9,[x19,#1540]. 0x1852cc62c is the first adrp of that block and
         # nothing branches between, so with w26=0 the word is 0x3FCEE:
