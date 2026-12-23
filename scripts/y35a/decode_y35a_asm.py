@@ -90,7 +90,8 @@ GATE6 = re.compile(
     r"s0=(0x[0-9a-f]+) s1=(0x[0-9a-f]+) u536=(0x[0-9a-f]+) "
     r"u538=(0x[0-9a-f]+) u232=(0x[0-9a-f]+) u244=(0x[0-9a-f]+) "
     r"lh=(0x[0-9a-f]+) lh8=(0x[0-9a-f]+) c220=(0x[0-9a-f]+) "
-    r"verdict=(\w+)")
+    r"root=(0x[0-9a-f]+) rootc=(0x[0-9a-f]+) rlyr=(0x[0-9a-f]+) "
+    r"ok24=(\d+) verdict=(\w+)")
 
 PAIR_BIT37 = 1 << 37
 
@@ -173,7 +174,9 @@ def parse(lines):
                                     g3=int(g[8]), g4=int(g[9]), g5=int(g[10]),
                                     s0=g[11], s1=g[12], u536=g[13], u538=g[14],
                                     u232=g[15], u244=g[16], lh=g[17],
-                                    lh8=g[18], c220=g[19], verdict=g[20])
+                                    lh8=g[18], c220=g[19], root=g[20],
+                                    rootc=g[21], rlyr=g[22], ok24=int(g[23]),
+                                    verdict=g[24])
             continue
         m = GATE.match(line)
         if m:
@@ -373,8 +376,11 @@ def report(lines):
                   f" -> {mark(g['g5'])}  (0x185364c18 b.gt rejects, s0 > s1)")
             print(f"    G2b: Update+536={g['u536']} (0x101 both set = skip) "
                   f"LayerHost={g['lh']} +8={g['lh8']}")
-            print(f"    G0: {mark(g['g0'])} (needs x24 in add_context, "
-                  "which the frame walk cannot reach)")
+            print(f"    G0: {mark(g['g0'])}  Context+192={g['root']} "
+                  f"+200={g['rootc']} Handle+24={g['rlyr']} ok24={g['ok24']}")
+            if g["g0"] == -1:
+                print("      +200 is clear (needs ResourceTable::lookup) or "
+                      "the Handle+24 read failed: not decidable here")
             print(f"    G3 extra: Update+538={g['u538']} Context+220={g['c220']}")
         rej = [ci for ci in sorted(gate6) if gate6[ci]["verdict"] == "reject"]
         unk = [ci for ci in sorted(gate6) if gate6[ci]["verdict"] == "unknown"]
