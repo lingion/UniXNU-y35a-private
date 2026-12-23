@@ -262,15 +262,16 @@ def report(lines):
                          "Display flag word")
         trusted = (v & 0x9004) == 0x9004
         if not trusted:
-            # bit 2 and bit 15 are orr-unconditional, and bit 0 is cleared by
-            # the ctor and by 0x1852cc608 and x8,x9,x8 (mask ...036CEA, which
-            # clears bit 0) with no later writer that sets it, so a ctor word
-            # has bit 0 clear and bits 2/15 set. The masks that clear anything
-            # in the file touch bit 12 (0x1852ca83c), bit 1 (0x185491408) and
-            # bit 35 of +1544 (0x185451e68); none of them clears bit 2 or bit
-            # 15, and none clears them while leaving bit 0 set. So a word with
-            # bit 0 set and bit 2 or 15 clear cannot be a ctor result, however
-            # the bit 19 RMW above ran.
+            # The ctor's own and (0x1852cc608, mask ...036CEA) does clear bit
+            # 2 and bit 15 -- but it also clears bit 0, and the following
+            # 0x1852cc61c orr #0x9004 sets bits 2, 12 and 15 back and never
+            # touches bit 0. So a ctor word has bit 0 clear and bits 2/15 set.
+            # No later writer restores the cleared combination either: the
+            # masks outside the ctor clear bit 12 (0x1852ca83c), bit 1
+            # (0x185491408) and bit 35 of +1544 (0x185451e68), and none of
+            # them clears bit 2 or bit 15 while leaving bit 0 set. A word with
+            # bit 0 set and bit 2 or 15 clear therefore cannot be a ctor
+            # result, however the bit 19 RMW above ran.
             flipped = []
             if v & 1:
                 flipped.append("bit0 set (ctor leaves it clear)")
@@ -280,9 +281,11 @@ def report(lines):
             notes.append(f"+1540 {r['d1540']} misses 0x"
                          f"{0x9004 & ~v:x} of 0x9004, the only bits 0x1852cc61c "
                          "orr sets unconditionally: " + "; ".join(flipped) +
-                         "; no writer produces that combination, so d1540 does "
-                         "not match a constructed Display and the bit6 and "
-                         "bit21 notes are skipped")
+                         "; the ctor and ...036CEA clears bit 2/15 but also "
+                         "bit 0, and its orr #0x9004 sets 2/15 back without "
+                         "touching bit 0, so no writer produces that "
+                         "combination: d1540 does not match a constructed "
+                         "Display and the bit6 and bit21 notes are skipped")
         if r["b3"] == 0:
             info.append("+416 bit3 clear: has_hdr_clone returns 0 early")
         if trusted and not (int(r["d1540"], 16) >> 21) & 1:

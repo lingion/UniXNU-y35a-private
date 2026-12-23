@@ -386,6 +386,7 @@ def test_d1540_report_names_the_bits_that_cannot_coexist(capsys):
     assert "bit0 set (ctor leaves it clear)" in out
     assert "bit2 clear (ctor sets it)" in out
     assert "bit15 clear (ctor sets it)" in out
+    assert "clears bit 2/15 but also " in out
     assert "no writer produces that combination" in out
 
 
