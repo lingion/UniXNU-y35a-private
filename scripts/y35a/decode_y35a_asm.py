@@ -354,16 +354,19 @@ def report(lines):
                   f"G2a={g['g2a']} G2b={g['g2b']} G3={g['g3']} G4={g['g4']} "
                   f"G5={g['g5']} -> {g['verdict']}")
             if not g["base"]:
-                print("    BASE CHECK FAILED: Update+536 misses bits 10/11 "
-                      "(0x0C00), so the Update pointer is wrong and every "
+                print("    BASE CHECK FAILED: Update+536 bit 11, Update+528 == "
+                      "+inf and Update+232/+244 == 0 do not all hold, so the "
+                      "Update pointer is wrong and every "
                       "update field on this line is void")
             if not g["disp"]:
                 print(f"    DISPLAY CHECK FAILED: Server+0x58 and the x20 slot "
                       f"disagree (dx20={g['dx20']}), so the display-derived "
                       "fields on this line read something else")
             print(f"    G3: Update+536 bit4 = "
-                  f"{(int(g['u536'], 16) >> 4) & 1} -> {mark(g['g3'])}"
-                  "   (0x18535ca6c tbz w9,#4 returns 1)")
+                  f"{(int(g['u536'], 16) >> 4) & 1} Context+220 = {g['c220']} "
+                  f"-> {mark(g['g3'])}"
+                  "   (bit4 clear returns 1; bit4 set returns 1 when "
+                  "Context+220 is non-zero and takes a 0 exit otherwise)")
             print(f"    G4: Update+232={g['u232']} Update+244={g['u244']} "
                   f"-> {mark(g['g4'])}")
             if g['g4'] == -1:
@@ -381,7 +384,7 @@ def report(lines):
             if g["g0"] == -1:
                 print("      +200 is clear (needs ResourceTable::lookup) or "
                       "the Handle+24 read failed: not decidable here")
-            print(f"    G3 extra: Update+538={g['u538']} Context+220={g['c220']}")
+            print(f"    G3 extra: Update+538={g['u538']}")
         rej = [ci for ci in sorted(gate6) if gate6[ci]["verdict"] == "reject"]
         unk = [ci for ci in sorted(gate6) if gate6[ci]["verdict"] == "unknown"]
         if rej:

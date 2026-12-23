@@ -71,7 +71,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  		y35a_have_r19 = y35a_cbt_read(y35a_fu - Y35A_SWP_UPD_OFF, &y35a_r19, sizeof(y35a_r19));
  		(void)y35a_cbt_read(y35a_fu - Y35A_SWP_SRV_OFF, &y35a_r26, sizeof(y35a_r26));
  		if (y35a_r26 != 0) {
-@@ -1114,6 +1158,216 @@
+@@ -1114,6 +1158,238 @@
  	    (unsigned int)y35a_ci, (unsigned int)y35a_g_nn,
  	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
  	    (unsigned long long)y35a_g_sl);
@@ -97,15 +97,16 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 + *                                           bit8 both set, means "already
 + *                                           handled"
 + *       185364be0 ldr  w8,[x8,#8] ; 185364be4 tbz w8,#18 -> reject
-+ *   G3  185364bf4 bl allowed_in_secure_update
++ *   G3  185364bf4 bl allowed_in_secure_update (decided inline)
 + *   G4  185364c04 bl allowed_to_include_context
 + *   G5  185364c0c ldr s0,[x20,#208] ; 185364c10 ldr s1,[x21,#528]
 + *       185364c14 fcmp s0,s1 ; 185364c18 b.gt -> reject   (f32, strict >)
 + *   L1  185364c38 tbnz w8,#0 ; 185364c3c ldr x22,[x24,#136]   not a gate
 + *
-+ * G3 and G4 are not evaluated here: both are calls whose return value only
-+ * exists inside the callee, and the probe must not call into QuartzCore.  They
-+ * are reported as unknown rather than guessed.
++ * G4 is not evaluated here: it calls a virtual method whose return value only
++ * exists inside the callee, and the probe must not call into QuartzCore.  It
++ * is reported as unknown rather than guessed.  G3 needs no call: its body
++ * only reads fields, see the block above the computation.
 + *
 + * The point of this line is that it prints each verdict, not the inputs, so
 + * the reading needs no reverse engineering.
@@ -166,11 +167,19 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0x218ULL,
 +		    &y35a_q_u536, sizeof(y35a_q_u536));
 +	}
++	/*
++	 * G2b only runs when G2a found a LayerHost: 185364bcc cbz x8 jumps to
++	 * 185364be8, which is the G3 call, and both of the tests below jump to
++	 * that same address, so a context without a LayerHost passes G2b.
++	 *
++	 * With a LayerHost, 185364bd4 mov w10,#257 ; 185364bd8 bics wzr,w10,w9
++	 * tests bits 0 and 8 of Update+536 at once and skips to G3 when both are
++	 * set ("already handled").  Otherwise 185364be0 ldr w8,[x8,#8] ;
++	 * 185364be4 tbz w8,#18 rejects when LayerHost+8 bit 18 is clear.
++	 */
 +	if (y35a_q_g2a) {
 +		(void)y35a_cbt_read(y35a_q_lh + 0x08ULL, &y35a_q_lh8,
 +		    sizeof(y35a_q_lh8));
-+		/* passes when the "already handled" pair is set, or when
-+		 * LayerHost+8 bit18 is set */
 +		y35a_q_g2b = (((y35a_q_u536 & 0x101U) == 0x101U) ||
 +		    ((y35a_q_lh8 >> 18) & 1U)) ? 1 : 0;
 +	}
@@ -195,15 +204,28 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	 *   18535ca60 ldrb w8,[x0,#538] ; 18535ca64 ldrh w9,[x0,#536]
 +	 *   18535ca68 bfi w9,w8,#16,#8 ; 18535ca6c tbz w9,#4 -> 0x18535ca7c
 +	 *   18535ca7c orr w0,wzr,#0x1
-+	 * so bit 4 of the merged word returning 1 is the whole decision, and the
-+	 * Context+220 / LayerHost reads below it only run when that bit is set.
-+	 * The call site passes LayerHost as NULL: 185364bf0 mov x2,#0. */
++	 * so bit 4 clear returns 1 immediately.  When bit 4 is set the Context+220
++	 * byte decides: non-zero falls into the same `return 1`, and zero takes the
++	 * deep path, where
++	 *   18535cabc cbz  x2, 0x18535cad8        ; x2 is LayerHost, and
++	 *   185364bf0 mov  x2,#0                  ; the call site passes NULL
++	 *   18535cadc ldr  w8,[x25,#8]!           ; Context+8
++	 *   18535cae0 tbnz w8,#26, 0x18535cb2c    ; already rejected -> return 0
++	 *   18535cd54 mov  w0,#0                  ; the other exit, also 0
++	 * so a set bit 4 with a zero Context+220 is a reject, and every write of w0
++	 * in the body is 0 or 1 at an exit: no third answer exists. */
 +	(void)y35a_cbt_read(y35a_cp + 0xdcULL, &y35a_q_c220, sizeof(y35a_q_c220));
 +	if (y35a_r19 != 0) {
 +		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0x21aULL,
 +		    &y35a_q_u538, sizeof(y35a_q_u538));
 +	}
-+	y35a_q_g3 = ((y35a_q_u536 >> 4) & 1U) ? -1 : 1;
++	if (((y35a_q_u536 >> 4) & 1U) == 0U) {
++		y35a_q_g3 = 1;          /* 18535ca6c tbz -> 18535ca7c return 1 */
++	} else if (y35a_q_c220 != 0U) {
++		y35a_q_g3 = 1;          /* 18535ca78 cbnz falls into the return 1 */
++	} else {
++		y35a_q_g3 = 0;          /* deep path, both exits return 0 */
++	}
 +
 +	/* G4: allowed_to_include_context 0x18535cd6c is const.
 +	 *   18535cd84 ldr x0,[x0,#232] ; 18535cd88 cbz x0 -> 0x18535cda0

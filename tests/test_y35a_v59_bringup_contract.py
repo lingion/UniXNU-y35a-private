@@ -369,14 +369,15 @@ def test_gate6_line_is_parsed_into_a_verdict(capsys):
     assert "add_context gates (v60 y35a_gate6)" in out
     assert ("ci=1 ptr=0x101e01310 base=1 disp=1 dx20=0x101b03550 "
             "G0=-1 G2a=1 G2b=1 G3=1 G4=1 G5=0 -> reject" in out)
-    assert "G3: Update+536 bit4 = 0 -> pass" in out
+    assert "G3: Update+536 bit4 = 0 Context+220 = 0x0 -> pass" in out
     assert "G4: Update+232=0x0 Update+244=0x0 -> pass" in out
     assert "0x185364c18 b.gt rejects, s0 > s1" in out
     assert "rejected context(s): [1]" in out
 
 
 def test_gate6_flags_a_wrong_update_base(capsys):
-    """Update+536 bits 10 and 11 survive all three of its writers, so a word
+    """Update+536 bit 11 survives all three of its writers, and the
+    constructor invariants at +528/+232/+244 hold for every Update, so a word
     missing them means the Update pointer is wrong and every update field on
     the line is void."""
     lines = [

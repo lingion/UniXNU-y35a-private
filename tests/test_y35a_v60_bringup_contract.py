@@ -174,6 +174,18 @@ def test_patch_self_checks_the_base_and_the_display():
     assert "&y35a_q_u536" in added
 
 
+def test_patch_decides_g3_from_bit4_and_context_220():
+    """allowed_in_secure_update returns 1 when Update+536 bit 4 is clear, and
+    when it is set the Context+220 byte decides: non-zero returns 1, zero takes
+    the deep path whose exits both return 0.  A bit-4 test that answers
+    "unknown" instead is the wrong shape, so both branches are pinned here."""
+    added = _added(PATCH.read_text())
+    assert "if (((y35a_q_u536 >> 4) & 1U) == 0U) {" in added
+    assert "} else if (y35a_q_c220 != 0U) {" in added
+    assert "y35a_q_g3 = 0;          /* deep path, both exits return 0 */" in added
+    assert "y35a_q_g3 = ((y35a_q_u536 >> 4) & 1U) ? -1 : 1;" not in added
+
+
 def test_patch_prints_one_verdict_line_per_context():
     text = PATCH.read_text()
     assert ('"y35a_gate6: ci=%u ptr=0x%llx base=%u disp=%u dx20=0x%llx "' in text)
