@@ -84,9 +84,11 @@ SWPX = re.compile(
 GATE = re.compile(r"^y35a_gate: ci=(\d+) .*?(?:host|lh)=(0x[0-9a-f]+)")
 
 GATE6 = re.compile(
-    r"^y35a_gate6: ci=(\d+) ptr=(0x[0-9a-f]+) G0=(\d+) G2a=(\d+) G2b=(\d+) "
-    r"G3=\? G4=\? G5=(\d+) s0=(0x[0-9a-f]+) s1=(0x[0-9a-f]+) "
-    r"u536=(0x[0-9a-f]+) lh=(0x[0-9a-f]+) lh8=(0x[0-9a-f]+) "
+    r"^y35a_gate6: ci=(\d+) ptr=(0x[0-9a-f]+) G0=(-?\d+) G2a=(-?\d+) "
+    r"G2b=(-?\d+) G3=(-?\d+) G4=(-?\d+) G5=(-?\d+) "
+    r"s0=(0x[0-9a-f]+) s1=(0x[0-9a-f]+) u536=(0x[0-9a-f]+) "
+    r"u538=(0x[0-9a-f]+) u232=(0x[0-9a-f]+) u244=(0x[0-9a-f]+) "
+    r"lh=(0x[0-9a-f]+) lh8=(0x[0-9a-f]+) c220=(0x[0-9a-f]+) "
     r"root=(0x[0-9a-f]+) verdict=(\w+)")
 
 PAIR_BIT37 = 1 << 37
@@ -165,9 +167,11 @@ def parse(lines):
         if m:
             g = m.groups()
             gate6[int(g[0])] = dict(ptr=g[1], g0=int(g[2]), g2a=int(g[3]),
-                                    g2b=int(g[4]), g5=int(g[5]), s0=g[6],
-                                    s1=g[7], u536=g[8], lh=g[9], lh8=g[10],
-                                    root=g[11], verdict=g[12])
+                                    g2b=int(g[4]), g3=int(g[5]), g4=int(g[6]),
+                                    g5=int(g[7]), s0=g[8], s1=g[9],
+                                    u536=g[10], u538=g[11], u232=g[12],
+                                    u244=g[13], lh=g[14], lh8=g[15],
+                                    c220=g[16], root=g[17], verdict=g[18])
             continue
         m = GATE.match(line)
         if m:
@@ -337,13 +341,29 @@ def report(lines):
         print("add_context gates (v60 y35a_gate6)")
         for ci in sorted(gate6):
             g = gate6[ci]
+            def mark(v):
+                return {1: "pass", 0: "reject"}.get(v, "unknown")
+
             print(f"  ci={ci} ptr={g['ptr']} G0={g['g0']} G2a={g['g2a']} "
-                  f"G2b={g['g2b']} G5={g['g5']} -> {g['verdict']}")
-            print(f"    G5 inputs: Context+208 s0={g['s0']}  Update+528 s1={g['s1']}"
-                  "  (reject when s0 > s1)")
-            print(f"    G2b inputs: Update+536={g['u536']} (0x101 both set = "
-                  f"skip)  LayerHost={g['lh']} +8={g['lh8']}")
-            print(f"    G0 input: Context+192 root handle {g['root']}")
+                  f"G2b={g['g2b']} G3={g['g3']} G4={g['g4']} G5={g['g5']} "
+                  f"-> {g['verdict']}")
+            print(f"    G3: Update+536 bit4 = "
+                  f"{(int(g['u536'], 16) >> 4) & 1} -> {mark(g['g3'])}"
+                  "   (0x18535ca6c tbz w9,#4 returns 1)")
+            print(f"    G4: Update+232={g['u232']} Update+244={g['u244']} "
+                  f"-> {mark(g['g4'])}")
+            if g['g4'] == -1:
+                print("      +232 is non-zero, so 0x18535cd98 blr decides and "
+                      "only the callee knows: not decidable here")
+            elif g['g4'] == -2:
+                print("      +244 is non-zero, so the answer is "
+                      "Update+244 == Context::process_id(): compare by hand")
+            print(f"    G5: Context+208 s0={g['s0']}  Update+528 s1={g['s1']}"
+                  f" -> {mark(g['g5'])}  (0x185364c18 b.gt rejects, s0 > s1)")
+            print(f"    G2b: Update+536={g['u536']} (0x101 both set = skip) "
+                  f"LayerHost={g['lh']} +8={g['lh8']}")
+            print(f"    G0: Context+192 root handle {g['root']}")
+            print(f"    G3 extra: Update+538={g['u538']} Context+220={g['c220']}")
         rej = [ci for ci in sorted(gate6) if gate6[ci]["verdict"] != "pass"]
         if rej:
             print(f"  rejected context(s): {rej}")

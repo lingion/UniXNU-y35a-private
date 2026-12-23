@@ -1,7 +1,7 @@
 diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 --- a/osfmk/kern/kern_stackshot.c
 +++ b/osfmk/kern/kern_stackshot.c
-@@ -1115,6 +1115,94 @@
+@@ -1115,6 +1115,138 @@
  	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
  	    (unsigned long long)y35a_g_sl);
  }
@@ -40,7 +40,11 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +{
 +	uint64_t y35a_q_lh = 0, y35a_q_root = 0;
 +	uint32_t y35a_q_u536 = 0, y35a_q_lh8 = 0, y35a_q_208 = 0, y35a_q_528 = 0;
++	uint32_t y35a_q_u538 = 0, y35a_q_c220 = 0, y35a_q_u244 = 0;
++	uint64_t y35a_q_u232 = 0;
 +	int y35a_q_g0 = 0, y35a_q_g2a = 0, y35a_q_g2b = 0, y35a_q_g5 = 0;
++	/* 1 = pass, 0 = reject, negative = cannot decide without calling in */
++	int y35a_q_g3 = 0, y35a_q_g4 = 0;
 +	float y35a_q_s0 = 0.0f, y35a_q_s1 = 0.0f;
 +
 +	/* G0: the third argument, Layer*, is the x24 the prologue saved.  The
@@ -83,14 +87,54 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	/* b.gt is a strict compare, so NaN does not reject */
 +	y35a_q_g5 = (y35a_q_s0 > y35a_q_s1) ? 0 : 1;
 +
-+	printf("y35a_gate6: ci=%u ptr=0x%llx G0=%d G2a=%d G2b=%d G3=? G4=? "
-+	    "G5=%d s0=0x%x s1=0x%x u536=0x%x lh=0x%llx lh8=0x%x root=0x%llx "
-+	    "verdict=%s\n",
++	/* G3: allowed_in_secure_update 0x18535ca34.  Its first test is
++	 *   18535ca60 ldrb w8,[x0,#538] ; 18535ca64 ldrh w9,[x0,#536]
++	 *   18535ca68 bfi w9,w8,#16,#8 ; 18535ca6c tbz w9,#4 -> 0x18535ca7c
++	 *   18535ca7c orr w0,wzr,#0x1
++	 * so bit 4 of the merged word returning 1 is the whole decision, and the
++	 * Context+220 / LayerHost reads below it only run when that bit is set.
++	 * The call site passes LayerHost as NULL: 185364bf0 mov x2,#0. */
++	(void)y35a_cbt_read(y35a_cp + 0xdcULL, &y35a_q_c220, sizeof(y35a_q_c220));
++	if (y35a_r19 != 0) {
++		(void)y35a_cbt_read(y35a_r19 + 0x21aULL, &y35a_q_u538,
++		    sizeof(y35a_q_u538));
++	}
++	y35a_q_g3 = ((y35a_q_u536 >> 4) & 1U) ? -1 : 1;
++
++	/* G4: allowed_to_include_context 0x18535cd6c is const.
++	 *   18535cd84 ldr x0,[x0,#232] ; 18535cd88 cbz x0 -> 0x18535cda0
++	 *   18535cd8c/90 ldr x8,[x0] ; ldr x8,[x8,#24] ; 18535cd98 blr x8
++	 *   18535cd9c cbz w0 -> reject
++	 *   18535cda0 ldr w20,[x20,#244] ; 18535cda4 cbz w20 -> 0x18535cdc4
++	 *   18535cdc4 orr w0,wzr,#0x1
++	 * so a zero +232 skips the virtual call entirely, and a zero +244 returns
++	 * 1.  Only a non-zero +232 needs the callee's answer, which the probe
++	 * cannot produce without calling into QuartzCore. */
++	if (y35a_r19 != 0) {
++		(void)y35a_cbt_read(y35a_r19 + 0xe8ULL, &y35a_q_u232,
++		    sizeof(y35a_q_u232));
++		(void)y35a_cbt_read(y35a_r19 + 0xf4ULL, &y35a_q_u244,
++		    sizeof(y35a_q_u244));
++	}
++	if (y35a_q_u232 != 0) {
++		y35a_q_g4 = -1;            /* the virtual call decides; unknown here */
++	} else if (y35a_q_u244 == 0) {
++		y35a_q_g4 = 1;             /* 18535cda4 cbz w20 -> return 1 */
++	} else {
++		y35a_q_g4 = -2;            /* +244 != 0: needs Context::process_id() */
++	}
++
++	printf("y35a_gate6: ci=%u ptr=0x%llx G0=%d G2a=%d G2b=%d G3=%d G4=%d "
++	    "G5=%d s0=0x%x s1=0x%x u536=0x%x u538=0x%x u232=0x%llx u244=0x%x "
++	    "lh=0x%llx lh8=0x%x c220=0x%x root=0x%llx verdict=%s\n",
 +	    (unsigned int)y35a_ci, (unsigned long long)y35a_cp,
-+	    y35a_q_g0, y35a_q_g2a, y35a_q_g2b, y35a_q_g5,
++	    y35a_q_g0, y35a_q_g2a, y35a_q_g2b, y35a_q_g3, y35a_q_g4, y35a_q_g5,
 +	    (unsigned int)y35a_q_208, (unsigned int)y35a_q_528,
-+	    (unsigned int)y35a_q_u536, (unsigned long long)y35a_q_lh,
-+	    (unsigned int)y35a_q_lh8, (unsigned long long)y35a_q_root,
++	    (unsigned int)y35a_q_u536, (unsigned int)y35a_q_u538,
++	    (unsigned long long)y35a_q_u232, (unsigned int)y35a_q_u244,
++	    (unsigned long long)y35a_q_lh,
++	    (unsigned int)y35a_q_lh8, (unsigned int)y35a_q_c220,
++	    (unsigned long long)y35a_q_root,
 +	    (y35a_q_g0 && y35a_q_g2b && y35a_q_g5) ? "pass" : "reject");
 +}
  				(void)y35a_cbt_read(y35a_cp + 0x08ULL, &y35a_cfl, sizeof(y35a_cfl));
