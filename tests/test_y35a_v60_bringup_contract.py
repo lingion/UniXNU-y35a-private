@@ -170,7 +170,7 @@ def test_patch_self_checks_the_base_and_the_display():
     # Update+536 is read as the low half of the word G2b and G3 need, so the
     # self-check reuses that read instead of adding one.  The read carries the
     # DELTA because y35a_r19 is the stack base, not the Update.
-    assert "y35a_r19 + Y35A_SWP_UPD_DELTA + 0x118ULL," in added
+    assert "y35a_r19 + Y35A_SWP_UPD_DELTA + 0x218ULL," in added
     assert "&y35a_q_u536" in added
 
 

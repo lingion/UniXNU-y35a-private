@@ -163,7 +163,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	(void)y35a_cbt_read(y35a_cp + 0x128ULL, &y35a_q_lh, sizeof(y35a_q_lh));
 +	y35a_q_g2a = (y35a_q_lh != 0) ? 1 : 0;
 +	if (y35a_r19 != 0) {
-+		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0x118ULL,
++		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0x218ULL,
 +		    &y35a_q_u536, sizeof(y35a_q_u536));
 +	}
 +	if (y35a_q_g2a) {
@@ -178,7 +178,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	/* G5: Context+208 and Update+528 are f32 */
 +	(void)y35a_cbt_read(y35a_cp + 0xd0ULL, &y35a_q_208, sizeof(y35a_q_208));
 +	if (y35a_r19 != 0) {
-+		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0x110ULL,
++		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0x210ULL,
 +		    &y35a_q_528, sizeof(y35a_q_528));
 +	}
 +	{
@@ -200,7 +200,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	 * The call site passes LayerHost as NULL: 185364bf0 mov x2,#0. */
 +	(void)y35a_cbt_read(y35a_cp + 0xdcULL, &y35a_q_c220, sizeof(y35a_q_c220));
 +	if (y35a_r19 != 0) {
-+		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0x11aULL,
++		(void)y35a_cbt_read(y35a_r19 + Y35A_SWP_UPD_DELTA + 0x21aULL,
 +		    &y35a_q_u538, sizeof(y35a_q_u538));
 +	}
 +	y35a_q_g3 = ((y35a_q_u536 >> 4) & 1U) ? -1 : 1;
