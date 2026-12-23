@@ -206,6 +206,19 @@ def report(lines):
         # into +1540 bit6, not bit21 (0x185488184 lsl w9,w9,#3 ; 0x185488188
         # and w9,w9,#0x40), so the two are independent and bit 21 is
         # reported from the captured word alone.
+        # AppleDisplayC2 0x1852cc618 mov w10,#36868 (0x9004) ; 0x1852cc61c
+        # orr w9,w9,w10 ; 0x1852cc628 str w9,[x19,#1540] is an unconditional
+        # straight-line run with no branch before it (0x1852cc62c is the
+        # first adrp), so bits 2, 12 and 15 are set at construction and kept
+        # by every later writer (finish_update only clears bit 6). A capture
+        # whose +1540 misses any of them is not a CLCD Display at all, and
+        # every d1540-derived note below is void.
+        if (int(r["d1540"], 16) & 0x9004) != 0x9004:
+            notes.append(f"+1540 {r['d1540']} misses ctor bits "
+                         f"0x{0x9004 & ~int(r['d1540'], 16):x} "
+                         "(0x1852cc61c orr #0x9004 is unconditional): "
+                         "d1540 sample is not a CLCD Display, "
+                         "d1540-derived checks void")
         if r["b3"] == 0:
             info.append("+416 bit3 clear: has_hdr_clone returns 0 early")
         if not (int(r["d1540"], 16) >> 21) & 1:
