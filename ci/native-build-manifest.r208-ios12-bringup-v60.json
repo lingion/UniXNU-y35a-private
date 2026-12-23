@@ -355,7 +355,7 @@
     "run_id": 50061077032,
     "workflow_name": "R208 keystore validation"
   },
-  "kind": "R208 ios12-bringup-v60 native build plan (v58 chain unchanged through order 102; order 103 is patches/xnu/native-y35a-cur-bt-v59.patch, which prints the inputs of IOMFBDisplay::use_assembly_surface 0x185493178 (+449 bit 7, +1540/+1544 merged with bfi #32,#16 and bit 20, +992 == 2, the inline Display::Mode at +432 with kind (mode >> 57) & 0xF, +416 bit 3, +448 bit 15) plus the current and previous page index +596/+600 with the page object at display + 624 + 48 * idx and both surface slots +40/+32, and renames y35a_gate lh to host and y35a_swpx disp1b0 to dmode; order 104 is patches/xnu/native-y35a-cur-bt-v60.patch, which reads the Update from the saved x19 at fp-8 plus a 0x100 delta (render_for_time's stack base holds the Update at +0x100), reads the Display through the fp-24 slot dereference and checks it against Server+0x58, self-checks the Update base with +528 == +inf and +232/+244 == 0 (Update+536 is not a marker: render_for_time rewrites its bit 11 from runtime data at 185445794), and prints one y35a_gate6 line per context with G0 (three ways), G2a, G2b, G3, G4, G5, s0, s1, u536, u538, u232, u244, lh, lh8, c220, root, rootc and a verdict; = 105 patches, observation only, display_driver_artifact unchanged)",
+  "kind": "R208 ios12-bringup-v60 native build plan (v58 chain unchanged through order 102; order 103 is patches/xnu/native-y35a-cur-bt-v59.patch, which prints the inputs of IOMFBDisplay::use_assembly_surface 0x185493178 (+449 bit 7, +1540/+1544 merged with bfi #32,#16 and bit 20, +992 == 2, the inline Display::Mode at +432 with kind (mode >> 57) & 0xF, +416 bit 3, +448 bit 15) plus the current and previous page index +596/+600 with the page object at display + 624 + 48 * idx and both surface slots +40/+32, and renames y35a_gate lh to host and y35a_swpx disp1b0 to dmode; order 104 is patches/xnu/native-y35a-cur-bt-v60.patch, which reads the Update from the saved x19 at fp-8 plus a 0x100 delta (render_for_time's stack base holds the Update at +0x100), reads the Display through the fp-24 slot dereference and checks it against Server+0x58, self-checks the Update base with +528 == +inf and +232/+244 == 0 (Update+536 is not a marker: add_context clears its bit 10 at 1853654f0 and render_for_time replaces bit 11 from runtime data at 185445794), and prints one y35a_gate6 line per context with G0 (three ways), G2a, G2b, G3, G4, G5, s0, s1, u536, u538, u232, u244, lh, lh8, c220, root, rootc and a verdict; = 105 patches, observation only, display_driver_artifact unchanged)",
   "libpthread": {
     "archive_sha256": null,
     "archive_sha256_note": "produced in-run after installhdrs; recorded in build-provenance libpthread.archive_sha256",
@@ -387,7 +387,7 @@
       {
         "order": 104,
         "path": "patches/xnu/native-y35a-cur-bt-v60.patch",
-        "sha256": "a6bf617915932f3504041ce512ad9083aa122a693bbafb8746f6df195dcd40f7",
+        "sha256": "be25fdb17fb46072db51a95358c5da5038e7b4e1bbbf5ab65ed6bb6622f45d2c",
         "target_tree": "xnu-source"
       }
     ],
@@ -1482,7 +1482,7 @@
     {
       "order": 104,
       "path": "patches/xnu/native-y35a-cur-bt-v60.patch",
-      "sha256": "a6bf617915932f3504041ce512ad9083aa122a693bbafb8746f6df195dcd40f7",
+      "sha256": "be25fdb17fb46072db51a95358c5da5038e7b4e1bbbf5ab65ed6bb6622f45d2c",
       "target_tree": "xnu-source"
     }
   ],
@@ -1517,7 +1517,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v60.json",
-  "source_provenance_sha256": "c2b202523f2beb68c8d5f4f735d2812d4fe9ee726ead670b325c40a47823018d",
+  "source_provenance_sha256": "c6f22b0e7e0cb40f8f7e5a98c2159d138dd88bd12fdf1953421073d467004fe2",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",

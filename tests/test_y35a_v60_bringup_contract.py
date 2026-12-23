@@ -159,15 +159,19 @@ def test_patch_reads_the_display_through_the_server_plus_88_slot():
 
 def test_patch_self_checks_the_base_and_the_display():
     added = _added(PATCH.read_text())
-    # +536 is deliberately not a marker: render_for_time rewrites bit 11 from
-    # runtime data at 185445794, and v58c read 0x0808 there (bit 10 clear),
-    # which the ctor cannot produce.  Only +528 and the two zeroed words count.
+    # +536 is deliberately not a marker: add_context clears bit 10 at
+    # 1853654f0 (0xC00/0xC08 -> 0x800/0x808, which is what v58c measured),
+    # and render_for_time replaces bit 11 from runtime data at 185445794.
+    # Only +528 and the two zeroed words count.
     assert "y35a_q_base_ok = (y35a_q_528 == 0x7F800000U &&" in added
     assert "0x0C00U" not in added
     assert "0x0800U" not in added
     assert "y35a_q_u232 == 0 && y35a_q_u244 == 0) ? 1U : 0U;" in added
-    # the reason +536 is excluded has to stay in the patch, not only here
+    # both reasons have to stay in the patch, not only here
     assert "185445790 and w10, w8, #0xfffff7ff" in PATCH.read_text()
+    assert "1853654f0 and  w9, w10, #0xfffffbff" in PATCH.read_text()
+    # and the condition must not be duplicated
+    assert added.count("y35a_q_528 == 0x7F800000U") == 1
     assert "y35a_q_disp_ok = (y35a_disp != 0 && y35a_disp_x20 != 0 &&" in added
     assert "y35a_disp == y35a_disp_x20) ? 1U : 0U;" in added
     # Update+536 is read as the low half of the word G2b and G3 need, so the
