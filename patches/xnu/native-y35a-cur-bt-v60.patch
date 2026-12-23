@@ -56,7 +56,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  		y35a_have_r19 = y35a_cbt_read(y35a_fu - Y35A_SWP_UPD_OFF, &y35a_r19, sizeof(y35a_r19));
  		(void)y35a_cbt_read(y35a_fu - Y35A_SWP_SRV_OFF, &y35a_r26, sizeof(y35a_r26));
  		if (y35a_r26 != 0) {
-@@ -1115,6 +1143,183 @@
+@@ -1115,6 +1143,187 @@
  	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
  	    (unsigned long long)y35a_g_sl);
  }
@@ -118,6 +118,10 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	 *
 +	 * A clear +192 is a definite NULL.  +192 set with +200 clear still needs
 +	 * a ResourceTable lookup the probe cannot perform, so G0 is three-state.
++	 * The two fields are also strictly paired: Context::set_layer_id
++	 * 0x18533cfe0 ldr x8,[x20,#200] ; 0x18533d008 str xzr,[x20,#200] ;
++	 * 0x18533d00c str x19,[x20,#192] clears the cache whenever the id
++	 * changes, so a non-zero +200 can only be a lookup that once succeeded.
 +	 */
 +	(void)y35a_cbt_read(y35a_cp + 0xc0ULL, &y35a_q_root, sizeof(y35a_q_root));
 +	(void)y35a_cbt_read(y35a_cp + 0xc8ULL, &y35a_q_rootc, sizeof(y35a_q_rootc));
