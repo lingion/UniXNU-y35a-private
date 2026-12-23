@@ -354,8 +354,8 @@ def report(lines):
                   f"G2a={g['g2a']} G2b={g['g2b']} G3={g['g3']} G4={g['g4']} "
                   f"G5={g['g5']} -> {g['verdict']}")
             if not g["base"]:
-                print("    BASE CHECK FAILED: Update+536 bit 11, Update+528 == "
-                      "+inf and Update+232/+244 == 0 do not all hold, so the "
+                print("    BASE CHECK FAILED: Update+528 == +inf and "
+                      "Update+232/+244 == 0 do not all hold, so the "
                       "Update pointer is wrong and every "
                       "update field on this line is void")
             if not g["disp"]:
