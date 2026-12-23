@@ -234,11 +234,26 @@ def report(lines):
                          "0x8F82 (0x1852cc608 and, 0x1852cc624 strh): "
                          "not ctor-initialised memory")
         v = int(r["d1540"], 16)
-        # Bit 0 is the hardest single bit in this word: the ctor's mask
-        # 0x8F8200036CEA has it clear and its orr 0x9004 has it clear, and all
-        # ten later stores are read-modify-write with masks 0xFFFFFFFFFFFFEFFF
-        # (0x1852ca83c), 0xFFFFFFFFFFFFFFFD (0x185491408) and ors of
-        # 0x20000000 / 0x200000 / 0x80 / 0x8000, none of which touches bit 0.
+        # Bit 0 is the hardest single bit in this word. The ctor builds it as
+        # (old & 0x8F8200036CEA) | 0x9004, and then rewrites it thirteen more
+        # times through x25 = x19+1540 (0x1852cc6c4):
+        #   0x1852cc738 and x9,#0x7fffffff          | orr #0x80000000
+        #   0x1852cc830 orr #0xc00 / #0x6000
+        #   0x1852cc884 and x9,#0xffffefffffffffff
+        #   0x1852cc8f4 and x8,#0xfffffffffffffff7
+        #   0x1852cd1b4 orr #0xd00000
+        #   0x1852cd25c and x11,#0xfffffffffdffffff
+        #   0x1852cd29c and x9,#0xfffffffffbffffff
+        #   0x1852cd2d8 and x11,#0xfffffffff7ffffff
+        #   0x1852cd320 and x9,#0xffffffffffefffff  (then bfi #46/#24)
+        #   0x1852cd41c and x9,#0xffffffefffffffff
+        #   0x1852cd450 and x10,#0xffffffdfffffffff
+        #   0x1852cd4f0 orr #0x10000000
+        # Every one of those masks keeps bit 0 (all have bit 0 set) and every
+        # orr immediate leaves it clear, so bit 0 stays 0 for the whole
+        # constructor. The ten stores outside it are read-modify-write too,
+        # with masks 0xFFFFFFFFFFFFEFFF (0x1852ca83c), 0xFFFFFFFFFFFFFFFD
+        # (0x185491408) and ors of 0x20000000/0x200000/0x80/0x8000.
         # A word with bit 0 set therefore never came out of this Display.
         if v & 1:
             notes.append(f"+1540 {r['d1540']} has bit 0 set; the ctor mask "
