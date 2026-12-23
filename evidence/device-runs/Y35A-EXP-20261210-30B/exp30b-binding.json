@@ -54,7 +54,7 @@
     "three_sites_same_batch": "decoder EXP30B_KERNEL_PREFIX constant / PAGE_CONTRACTS key via same constant / run plan mapping table"
   },
   "decoder": "scripts/y35a/decode_y35a_page.py",
-  "decoder_sha256": "bb9e7c3f0b65360244be69754ec2f48b530603694df709fce16bf6f8d25a48f6",
+  "decoder_sha256": "94494212cc751d993541ee5200003eb0b70c1f705811a217fe3c381c8bc59a80",
   "decoder_flag_discipline": "device decode command carries --expect-kernel-prefix 9d63edf8680cdc46 and never --reserved-slots; omitting the flag is the only default entry (30b page-generation reserved set (0xC0,) applies via prefix mapping); empty/whitespace/malformed lists are refused rc1 at argument layer (N4 fail-closed, rev6.10 empty-string override semantics voided)",
   "probe_pages": {
     "main_matrix_dir": "tests/fixtures/exp30b-probe-pages",
