@@ -12,6 +12,23 @@ PROVENANCE = ROOT / "ci/native-source-provenance.r208-fallback-v3.json"
 
 
 class TfEmmcRootFallbackV3PatchTest(unittest.TestCase):
+    # W5-1 swapped order 4 from v3 to v4 for the whole M7 iOS12 bringup
+    # chain, including its earliest members (bringup v1 already carries v4).
+    # The exp* and the two r208-fallback manifests predate that swap and keep
+    # the version named in their own filename. Expressing the rule by family
+    # rather than as a list of version numbers means a new bringup-vNN or
+    # expNN manifest needs no edit here before it can land.
+    FROZEN_V2_MANIFESTS = {
+        "native-build-manifest.r208-fallback-v2.json",
+    }
+
+    def _expected_fallback_version(self, name):
+        if name in self.FROZEN_V2_MANIFESTS:
+            return "-v2"
+        if "-ios12-bringup-" in name:
+            return "-v4"
+        return "-v3"
+
     @classmethod
     def setUpClass(cls):
         cls.patch_text = PATCH.read_text()
@@ -116,60 +133,12 @@ class TfEmmcRootFallbackV3PatchTest(unittest.TestCase):
         )]
         self.assertEqual(positions, sorted(positions))
 
-    def test_ci_manifests_use_v3_except_the_frozen_fallback_v2_manifest(self):
+    def test_ci_manifests_use_v4_except_the_frozen_v3_and_v2_manifests(self):
         prefix = "patches/xnu/native-y35a-tf-emmc-root-fallback"
         for path in sorted((ROOT / "ci").glob("native-build-manifest*.json")):
             used = [item["path"] for item in json.loads(path.read_text()).get("patches", [])
                     if item.get("path", "").startswith(prefix)]
-            if path.name.endswith("r208-fallback-v2.json"):
-                version = "-v2"
-            elif path.name.endswith(("r208-ios12-bringup-v1.json", "r208-ios12-bringup-v2.json",
-                                        "r208-ios12-bringup-v3.json", "r208-ios12-bringup-v4.json",
-                                        "r208-ios12-bringup-v5.json", "r208-ios12-bringup-v6.json",
-                                        "r208-ios12-bringup-v7.json", "r208-ios12-bringup-v8.json",
-                                        "r208-ios12-bringup-v9.json", "r208-ios12-bringup-v10.json",
-                                        "r208-ios12-bringup-v11.json",
-                                        "r208-ios12-bringup-v12.json",
-                                        "r208-ios12-bringup-v13.json",
-                                        "r208-ios12-bringup-v14.json",
-                                        "r208-ios12-bringup-v15.json",
-                                        "r208-ios12-bringup-v16.json",
-                                        "r208-ios12-bringup-v17.json",
-                                        "r208-ios12-bringup-v18.json",
-                                        "r208-ios12-bringup-v19.json",
-                                        "r208-ios12-bringup-v20.json",
-                                        "r208-ios12-bringup-v21.json",
-                                        "r208-ios12-bringup-v22.json",
-                                        "r208-ios12-bringup-v23.json",
-                                        "r208-ios12-bringup-v24.json",
-                                        "r208-ios12-bringup-v25.json",
-                                        "r208-ios12-bringup-v26.json",
-                                        "r208-ios12-bringup-v27.json",
-                                        "r208-ios12-bringup-v28.json",
-                                        "r208-ios12-bringup-v29.json",
-                                        "r208-ios12-bringup-v30.json",
-                                        "r208-ios12-bringup-v31.json",
-                                        "r208-ios12-bringup-v32.json",
-                                        "r208-ios12-bringup-v33.json",
-                                        "r208-ios12-bringup-v34.json",
-                                        "r208-ios12-bringup-v35.json",
-                                        "r208-ios12-bringup-v36.json",
-                                        "r208-ios12-bringup-v37.json",
-                                        "r208-ios12-bringup-v38.json",
-                                        "r208-ios12-bringup-v39.json",
-                                        "r208-ios12-bringup-v40.json",
-                                        "r208-ios12-bringup-v41.json",
-                                        "r208-ios12-bringup-v42.json",
-                                        "r208-ios12-bringup-v43.json",
-                                        "r208-ios12-bringup-v44.json",
-                                        "r208-ios12-bringup-v45.json",
-                                        "r208-ios12-bringup-v46.json",
-                                        "r208-ios12-bringup-v47.json",
-                                        "r208-ios12-bringup-v48.json",
-                                        "r208-ios12-bringup-v49.json")):
-                version = "-v4"  # M7 iOS12 bringup (v1..v28) replaces order 4 v3 -> v4 (W5-1)
-            else:
-                version = "-v3"
+            version = self._expected_fallback_version(path.name)
             with self.subTest(manifest=path.name):
                 self.assertIn(used, ([], [prefix + version + ".patch"]))
 
