@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Decode the v59 y35a_asm / y35a_page probe lines into the gate branches.
+
+v59 (patches/xnu/native-y35a-cur-bt-v59.patch) prints the raw fields
+IOMFBDisplay::use_assembly_surface() and IOMFBDisplay::current_page_surface()
+read, and nothing else. This script does the branch arithmetic, because the
+branch is what the fields mean:
+
+  use_assembly_surface 0x185493178
+    185493188 ldrb w8, [x0, #449]
+    18549318c tbz  w8, #7, 0x1854931a0
+    185493190 ldrh w8, [x19, #1544]
+    185493194 ldr  w9, [x19, #1540]
+    185493198 bfi  x9, x8, #32, #16      ; 48-bit pair, +1544 is the high half
+    18549319c tbz  w9, #20, -> TRUE
+    1854931a0 ldrb w8, [x19, #992]
+    1854931a4 cmp  w8, #2
+    1854931a8 b.eq -> TRUE
+    1854931ac ldr  x8, [x19] ; ldr x8, [x8, #760] ; blr  ; needs_passthrough
+    1854931bc tbz  w0, #0, 0x1854931d0
+    1854931c0 orr  w0, wzr, #0x1                        ; TRUE
+    1854931d0 b    0x1853470d0                          ; has_hdr_clone
+
+  needs_passthrough 0x1852ca934
+    1852ca934 ldr  x8, [x0, #432]        ; Display::Mode, 8 bytes inline
+    1852ca938 add  x9, x8, #1 ; cmp x9, #2 ; b.lo -> 0  ; -1 = unset
+    1852ca944 ubfx x8, x8, #57, #4 ; sub w8, w8, #6 ; cmp w8, #7 ; b.hi -> 0
+    1852ca954 ldrh w8, [x0, #1544] ; ldr w9, [x0, #1540]
+    1852ca95c bfi  x9, x8, #32, #16
+    1852ca960 tst  x9, #0x2000000000     ; bit 37 of the pair = +1544 bit 5
+    1852ca964 cset w0, eq                ; TRUE when the bit is clear
+
+  current_page_surface 0x1854931e0 uses that boolean to keep or drop the
+  page surface slot (0x185493228-0x185493240), and fills a slot only when
+  its second argument is non-zero (0x1854933fc-0x18549343c).
+
+Field names, as v59 prints them:
+  y35a_asm:  d449 b7 d992 b1 d994 b1 d1540 d1544 g1540 b20 dmode m57 d416 b3 d448 b15
+  y35a_page: idx pidx page ok s40 s32
+  y35a_swpx: ... dmode= d1c0= d254= d450= d604= d1a0= d608= d2fc= d25c= d992= d994= d449= d1540= d1544=
+  y35a_gate: ... host= (v59 renamed the old lh=, which reads Context+296,
+             the LayerHost, and is not a layer handle)
+
+A capture taken before v59 carries disp1b0= instead of dmode= on y35a_swpx
+and lh= instead of host= on y35a_gate; both are read by their old names so
+an older capture still decodes, and the script says which naming it saw.
+
+Usage:
+  decode_y35a_asm.py <decode.txt>
+"""
+
+import re
+import sys
+from pathlib import Path
+
+ASM = re.compile(
+    r"^y35a_asm: swap=(\d+) why=(\d+) "
+    r"d449=(0x[0-9a-f]+) b7=(\d+) d992=(\d+) b1=(\d+) d994=(\d+) b1=(\d+) "
+    r"d1540=(0x[0-9a-f]+) d1544=(0x[0-9a-f]+) g1540=(0x[0-9a-f]+) b20=(\d+) "
+    r"dmode=(0x[0-9a-f]+) m57=([0-9a-f]+) "
+    r"d416=(0x[0-9a-f]+) b3=(\d+) d448=(0x[0-9a-f]+) b15=(\d+)")
+
+PAGE = re.compile(
+    r"^y35a_page: swap=(\d+) why=(\d+) idx=(\d+) pidx=(\d+) "
+    r"page=(0x[0-9a-f]+) ok=(\d+) s40=(0x[0-9a-f]+) s32=(0x[0-9a-f]+)")
+
+SWPX = re.compile(
+    r"^y35a_swpx: swap=(\d+) why=(\d+) .*?"
+    r"(disp1b0|dmode)=(0x[0-9a-f]+) .*?"
+    r"d604=(0x[0-9a-f]+) d1a0=(0x[0-9a-f]+) d608=(0x[0-9a-f]+).*?"
+    r"(?:d992=(\d+) d994=(\d+) d449=(0x[0-9a-f]+) "
+    r"d1540=(0x[0-9a-f]+) d1544=(0x[0-9a-f]+))?")
+
+GATE = re.compile(r"^y35a_gate: ci=(\d+) .*?(?:host|lh)=(0x[0-9a-f]+)")
+
+PAIR_BIT37 = 1 << 37
+
+
+def needs_passthrough(mode, pair):
+    """0x1852ca934 as written, in the order the instructions test it."""
+    if ((mode + 1) & 0xFFFFFFFFFFFFFFFF) < 2:      # mode == -1
+        return None, "mode unset (-1): needs_passthrough returns 0"
+    kind = (mode >> 57) & 0xF
+    # 0x1852ca948 sub w8, w8, #6 is a 32-bit subtract, so kinds 0..5 wrap
+    # to 0xfffffffa..0xffffffff and b.hi takes them: only 6..13 continue.
+    if ((kind - 6) & 0xFFFFFFFF) > 7:
+        return None, f"mode kind {kind} outside 6..13: needs_passthrough returns 0"
+    return (pair & PAIR_BIT37) == 0, \
+        f"mode kind {kind} in 6..13, bit37={int(bool(pair & PAIR_BIT37))}"
+
+
+def verdict(r):
+    """Return (branch, detail) for one y35a_asm line.
+
+    TRUE-G1/G2/G3 are the three short-circuits of use_assembly_surface.
+    When all three fall through the answer is has_hdr_clone's, and its
+    first test is the one word this line carries: 0x1853470d4
+    ldr w8, [x0, #416] ; tbz w8, #3 -> return 0.  So a clear bit 3 settles
+    the whole question (FALSE); a set bit 3 only says the answer lives in
+    the clone chain at Display+32, which no captured field covers.
+    """
+    pair = int(r["g1540"], 16)
+    gate1 = bool(r["b7"]) and bool(r["b20"])
+    gate2 = r["d992"] == 2
+    passthrough, why = needs_passthrough(int(r["dmode"], 16), pair)
+    if gate1:
+        return "TRUE-G1", "+449 bit7 and 48-bit bit20 both set"
+    if gate2:
+        return "TRUE-G2", "Display+992 == 2"
+    if passthrough is not None and passthrough:
+        return "TRUE-G3", why
+    if not r["b3"]:
+        return "FALSE", (f"{why}; -449bit7/-992/-passthrough all false and "
+                         "+416 bit3 is clear, so has_hdr_clone returns 0")
+    return "UNKNOWN-HDR", (f"{why}; -449bit7/-992/-passthrough all false but "
+                           "+416 bit3 is set, so has_hdr_clone reads the "
+                           "clone chain at Display+32 and this line cannot "
+                           "settle it")
+
+
+def parse(lines):
+    asm, page, swpx, gate = [], {}, {}, {}
+    for line in lines:
+        m = ASM.match(line)
+        if m:
+            g = m.groups()
+            asm.append(dict(swap=int(g[0]), why=int(g[1]), d449=g[2],
+                            b7=int(g[3]), d992=int(g[4]), d994=int(g[6]),
+                            d1540=g[8], d1544=g[9], g1540=g[10],
+                            b20=int(g[11]), dmode=g[12], m57=g[13],
+                            d416=g[14], b3=int(g[15]), d448=g[16],
+                            b15=int(g[17])))
+            continue
+        m = PAGE.match(line)
+        if m:
+            g = m.groups()
+            page[int(g[0])] = dict(why=int(g[1]), idx=int(g[2]), pidx=int(g[3]),
+                                   page=g[4], ok=int(g[5]), s40=g[6], s32=g[7])
+            continue
+        m = SWPX.match(line)
+        if m:
+            g = m.groups()
+            swpx[int(g[0])] = dict(why=int(g[1]), name=g[2], mode=g[3],
+                                   d604=g[4], d416=g[5], d608=g[6],
+                                   d992=g[7], d994=g[8], d449=g[9],
+                                   d1540=g[10], d1544=g[11])
+            continue
+        m = GATE.match(line)
+        if m:
+            gate[int(m.group(1))] = m.group(2)
+    return asm, page, swpx, gate
+
+
+def report(lines):
+    asm, page, swpx, gate = parse(lines)
+
+    if not asm:
+        print("no y35a_asm line in this capture.")
+        print()
+        print("Either the kernel predates v59 or no swap ran inside")
+        print("Server::render_for_time. Without these lines the gate cannot be")
+        print("read at all: the v58 y35a_swpx fields alone do not carry +449,")
+        print("+992, +994 or +416.")
+        return 1
+
+    names = {r["name"] for r in swpx.values()}
+    print(f"{len(asm)} y35a_asm line(s), {len(page)} y35a_page line(s), "
+          f"{len(swpx)} y35a_swpx line(s), {len(gate)} y35a_gate line(s)")
+    print("naming: " + (", ".join(sorted(names)) if names else "(no swpx line)"))
+    print()
+    print("swap why  d449  b7 d992 d1540        g1540              b20  "
+          "dmode              m57  verdict")
+    branches = {}
+    for r in sorted(asm, key=lambda x: x["swap"]):
+        branch = verdict(r)[0]
+        branches[branch] = branches.get(branch, 0) + 1
+        print(f"{r['swap']:4d} {r['why']:3d} {r['d449']:>5s} {r['b7']:2d} "
+              f"{r['d992']:4d} {r['d1540']:>10s} {r['g1540']:>18s} {r['b20']:2d} "
+              f"{r['dmode']:>18s} {r['m57']:>4s}  {branch}")
+    print()
+    for branch in sorted(branches):
+        sample = next(r for r in asm if verdict(r)[0] == branch)
+        print(f"{branch}: {branches[branch]} line(s). {verdict(sample)[1]}")
+    print()
+    print("cross-checks")
+    for r in sorted(asm, key=lambda x: x["swap"]):
+        notes, info = [], []
+        if r["b15"] != r["b7"]:
+            notes.append(f"+449 bit7={r['b7']} but +448 bit15={r['b15']}")
+        if r["d994"] != r["d992"]:
+            notes.append(f"+994={r['d994']} differs from +992={r['d992']}")
+        if r["b3"] and not (int(r["d416"], 16) >> 3) & 1:
+            notes.append(f"+416 bit3={r['b3']} but the word {r['d416']} has bit3 clear")
+        if r["b3"] == 0:
+            info.append("+416 bit3 clear: has_hdr_clone returns 0 early")
+        if r["m57"] and int(r["m57"], 16) != (int(r["dmode"], 16) >> 57) & 0xF:
+            notes.append(f"m57={r['m57']} but the mode word says "
+                         f"{(int(r['dmode'], 16) >> 57) & 0xF}")
+        text = "; ".join(notes) if notes else "consistent"
+        if info:
+            text += " (" + "; ".join(info) + ")"
+        print(f"  swap={r['swap']}: {text}")
+    if page:
+        print()
+        print("page slots (current_page_surface)")
+        for swap in sorted(page):
+            p = page[swap]
+            print(f"  swap={swap} why={p['why']} idx={p['idx']} pidx={p['pidx']} "
+                  f"page={p['page']} ok={p['ok']} s40={p['s40']} s32={p['s32']}")
+        empty = [s for s in sorted(page)
+                 if page[s]["page"] != "0x0" and page[s]["s40"] == "0x0"
+                 and page[s]["s32"] == "0x0"]
+        if empty:
+            print(f"  both slots empty on swap(s) {empty}: the page object "
+                  "exists but neither surface slot holds anything")
+    print()
+    branches_true = ("TRUE-G1", "TRUE-G2", "TRUE-G3")
+    if any(branches.get(b) for b in branches_true):
+        print("VERDICT: use_assembly_surface is TRUE on at least one swap, so the")
+        print("page surface slot is kept. A frame that still submits layers=0 then")
+        print("lost its surface above this call, not here.")
+    elif branches.get("FALSE"):
+        print("VERDICT: use_assembly_surface is FALSE on every captured swap, so")
+        print("current_page_surface unrefs and clears the slot at 0x185493234-")
+        print("0x185493240 and the frame submits no surface. That matches")
+        print("layers=0 valid=00000000 why=2.")
+    else:
+        print("VERDICT: use_assembly_surface is not settled by these swaps: all")
+        print("three short-circuits fall through and +416 bit3 is set, so the answer")
+        print("is has_hdr_clone's clone chain at Display+32, which v59 does not read.")
+    return 0
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+    return report(lines)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

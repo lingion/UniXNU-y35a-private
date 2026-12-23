@@ -1,0 +1,168 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -836,12 +836,50 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 		uint64_t y35a_u = y35a_bt[y35a_k] - y35a_slide;
+ 		uint64_t y35a_fu = y35a_fps[y35a_k];
+ 		uint64_t y35a_r19 = 0, y35a_r26 = 0, y35a_ctxs = 0, y35a_ctxn = 0, y35a_disp = 0;
+-		uint64_t y35a_upd10 = 0, y35a_upd20 = 0, y35a_disp1b0 = 0;
++		uint64_t y35a_upd10 = 0, y35a_upd20 = 0;
+ 		uint32_t y35a_srv108 = 0, y35a_srvb0 = 0, y35a_updb8 = 0, y35a_updc0 = 0;
+ 		uint32_t y35a_upd210 = 0, y35a_upd218 = 0;
+ 		uint32_t y35a_d1c0 = 0, y35a_d254 = 0, y35a_d450 = 0;
+ 		uint32_t y35a_d604 = 0, y35a_d1a0 = 0;
+ 		uint32_t y35a_d608 = 0, y35a_d2fc = 0, y35a_d25c = 0;
++		/*
++		 * v59: the inputs of IOMFBDisplay::use_assembly_surface() and the
++		 * two page surface slots current_page_surface() fills.  Every offset
++		 * below is the one the instruction that touches it uses, taken from
++		 * the 16G102 QuartzCore disassembly:
++		 *   +416  Display flag word; has_hdr_clone 0x1853470d0 reads
++		 *         ldr w8, [x0, #416] ; tbz w8, #3  (bit 3 = "has clone")
++		 *   +432  Display::Mode, 8 bytes inline, -1 = unset
++		 *         (AppleDisplayC2 0x1852cc434 mov x8, #-1 ; stp x8, x8, [x19, #432])
++		 *         and needs_passthrough 0x1852ca934 ldr x8, [x0, #432]
++		 *   +448  Display flag word 1; the 48-bit pair at +1540/+1544 is
++		 *         merged into it (bfi x9, x8, #32, #16) before the bit
++		 *         tests, so the gate sees 64 bits and bit 20 is +1540 bit 20
++		 *   +449  ldrb w8, [x0, #449] ; tbz w8, #7 in use_assembly_surface
++		 *   +992  ldrb w8, [x19, #992] ; cmp w8, #2 ; b.eq -> TRUE
++		 *   +994  only writer is the AppleDisplayC2 ctor strb w22, [x19, #994]
++		 *   +1540 ldr w9, [x19, #1540] ; bfi x9, x8, #32, #16 ; tbz w9, #20
++		 *   +1544 ldrh w8, [x19, #1544]
++		 *   +596  current page index: ldr w8, [x0, #596] ; orr w9, wzr, #0x30 ;
++		 *         madd x8, x8, x9, x0 ; ldr x21, [x8, #624]
++		 *   +600  previous page index: finish_update_ 0x185492b60
++		 *         ldr w9, [x19, #596] ; str w9, [x19, #600]
++		 * and the slots: current_page_surface picks +40 or +32 from its
++		 * first argument and fills it only at 0x18549343c str x22, [x21, x26],
++		 * which is reached only when the second argument is non-zero
++		 * (0x1854933fc ldr w8, [sp, #8] ; cbz w8, -> return NULL).
++		 * Observation only; no decision changes.
++		 */
++		uint8_t y35a_d449 = 0, y35a_d992 = 0, y35a_d994 = 0;
++		uint32_t y35a_d1540 = 0;
++		uint16_t y35a_d1544 = 0;
++		uint32_t y35a_d416 = 0, y35a_d448 = 0;
++		uint32_t y35a_d596 = 0, y35a_d600 = 0;
++		uint64_t y35a_dmode = 0, y35a_page = 0, y35a_s40 = 0, y35a_s32 = 0;
++		uint64_t y35a_g1540 = 0;
++		uint32_t y35a_g1540b20 = 0, y35a_a449b7 = 0, y35a_a416b3 = 0;
++		uint32_t y35a_a448b15 = 0, y35a_a992b1 = 0, y35a_a994b1 = 0;
++		uint32_t y35a_a_mode = 0, y35a_a_page = 0;
+ 		int y35a_have_r19 = 0;
+ 
+ 		if (y35a_u < Y35A_SWP_RFT_LO || y35a_u >= Y35A_SWP_RFT_HI) {
+@@ -867,7 +905,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 			(void)y35a_cbt_read(y35a_r19 + 0x318ULL, &y35a_upd218, sizeof(y35a_upd218));
+ 		}
+ 		if (y35a_disp != 0) {
+-			(void)y35a_cbt_read(y35a_disp + 0x1b0ULL, &y35a_disp1b0, sizeof(y35a_disp1b0));
++			(void)y35a_cbt_read(y35a_disp + 0x1b0ULL, &y35a_dmode, sizeof(y35a_dmode));
+ 			(void)y35a_cbt_read(y35a_disp + 0x1c0ULL, &y35a_d1c0, sizeof(y35a_d1c0));
+ 			(void)y35a_cbt_read(y35a_disp + 0x254ULL, &y35a_d254, sizeof(y35a_d254));
+ 			(void)y35a_cbt_read(y35a_disp + 0x450ULL, &y35a_d450, sizeof(y35a_d450));
+@@ -876,18 +914,90 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 			(void)y35a_cbt_read(y35a_disp + 0x608ULL, &y35a_d608, sizeof(y35a_d608));
+ 			(void)y35a_cbt_read(y35a_disp + 0x2fcULL, &y35a_d2fc, sizeof(y35a_d2fc));
+ 			(void)y35a_cbt_read(y35a_disp + 0x25cULL, &y35a_d25c, sizeof(y35a_d25c));
+-		}
++			/* v59: the use_assembly_surface inputs and the page slots. */
++			(void)y35a_cbt_read(y35a_disp + 0x1c1ULL, &y35a_d449, sizeof(y35a_d449));
++			(void)y35a_cbt_read(y35a_disp + 0x3e0ULL, &y35a_d992, sizeof(y35a_d992));
++			(void)y35a_cbt_read(y35a_disp + 0x3e2ULL, &y35a_d994, sizeof(y35a_d994));
++			/*
++			 * +1540 and +1544 are the same words this line already reads as
++			 * d604 and d608 (0x604 = 1540, 0x608 = 1544), and +416, +448 and
++			 * +596 are d1a0, d1c0 and d254, so only the fields the gate needs
++			 * are copied in here.  The widths are the ones the gate loads:
++			 * ldr w9 at +1540 and ldrh w8 at +1544 (0x185493190-0x185493194),
++			 * ldrb at +449, +992 and +994.  Reading +1544 four bytes wide
++			 * would fold +1546 into the high half of the 48-bit value below.
++			 */
++			y35a_d1540 = y35a_d604;
++			(void)y35a_cbt_read(y35a_disp + 0x608ULL, &y35a_d1544,
++			    sizeof(y35a_d1544));
++			y35a_d416 = y35a_d1a0;
++			y35a_d448 = y35a_d1c0;
++			y35a_d596 = y35a_d254;
++			(void)y35a_cbt_read(y35a_disp + 0x258ULL, &y35a_d600, sizeof(y35a_d600));
++			/*
++			 * The 48-bit pair as use_assembly_surface sees it: 0x185493194
++			 * ldr w9, [x19, #1540] then 0x185493198 bfi x9, x8, #32, #16,
++			 * so the high half is +1544 and bit 20 stays in the low word.
++			 */
++			y35a_g1540 = ((uint64_t)y35a_d1544 << 32) |
++			    (uint64_t)y35a_d1540;
++			y35a_g1540b20 = (uint32_t)((y35a_g1540 >> 20) & 1ULL);
++			y35a_a449b7 = (uint32_t)((y35a_d449 >> 7) & 1U);
++			y35a_a416b3 = (uint32_t)((y35a_d416 >> 3) & 1U);
++			/* +449 is byte 1 of the word at +448; cross-check both. */
++			y35a_a448b15 = (uint32_t)((y35a_d448 >> 15) & 1U);
++			y35a_a992b1 = (uint32_t)((y35a_d992 >> 1) & 1U);
++			y35a_a994b1 = (uint32_t)((y35a_d994 >> 1) & 1U);
++			y35a_a_mode = (uint32_t)(((uint32_t)y35a_dmode >> 25) & 0xfU);
++			/*
++			 * page = *(void **)(display + 624 + 48 * *(u32 *)(display + 596))
++			 * (0x185493218-0x185493224).  A copyin of a bogus page index
++			 * fails and zeroes y35a_page, and the slot reads below are
++			 * skipped, so a garbage index never dereferences anything.
++			 */
++			(void)y35a_cbt_read(y35a_disp + 0x270ULL +
++			    (uint64_t)y35a_d596 * 48ULL, &y35a_page,
++			    sizeof(y35a_page));
++			if (y35a_page != 0) {
++				(void)y35a_cbt_read(y35a_page + 40ULL, &y35a_s40,
++				    sizeof(y35a_s40));
++				(void)y35a_cbt_read(y35a_page + 32ULL, &y35a_s32,
++				    sizeof(y35a_s32));
++			}
++			y35a_a_page = (y35a_page != 0) ? 1U : 0U;
++		}
++		printf("y35a_asm: swap=%u why=%u d449=0x%x b7=%u d992=%u b1=%u d994=%u b1=%u "
++		    "d1540=0x%x d1544=0x%x g1540=0x%llx b20=%u dmode=0x%llx m57=%x "
++		    "d416=0x%x b3=%u d448=0x%x b15=%u\n",
++		    (unsigned int)a, (unsigned int)b, (unsigned int)y35a_d449,
++		    (unsigned int)y35a_a449b7, (unsigned int)y35a_d992,
++		    (unsigned int)y35a_a992b1, (unsigned int)y35a_d994,
++		    (unsigned int)y35a_a994b1, (unsigned int)y35a_d1540,
++		    (unsigned int)y35a_d1544, (unsigned long long)y35a_g1540,
++		    (unsigned int)y35a_g1540b20, (unsigned long long)y35a_dmode,
++		    (unsigned int)y35a_a_mode, (unsigned int)y35a_d416,
++		    (unsigned int)y35a_a416b3, (unsigned int)y35a_d448,
++		    (unsigned int)y35a_a448b15);
++		printf("y35a_page: swap=%u why=%u idx=%u pidx=%u page=0x%llx ok=%u "
++		    "s40=0x%llx s32=0x%llx\n",
++		    (unsigned int)a, (unsigned int)b, (unsigned int)y35a_d596,
++		    (unsigned int)y35a_d600, (unsigned long long)y35a_page,
++		    (unsigned int)y35a_a_page, (unsigned long long)y35a_s40,
++		    (unsigned long long)y35a_s32);
+ 		printf("y35a_swpx: swap=%u why=%u srv108=0x%x srvb0=0x%x ctxn=%llu updb8=0x%x updc0=0x%x "
+-		    "upd10=0x%llx upd20=0x%llx upd210=0x%x upd218=0x%x disp1b0=0x%llx d1c0=0x%x d254=%u d450=0x%x d604=0x%x d1a0=0x%x d608=0x%x d2fc=0x%x d25c=0x%x\n",
++		    "upd10=0x%llx upd20=0x%llx upd210=0x%x upd218=0x%x dmode=0x%llx d1c0=0x%x d254=%u d450=0x%x d604=0x%x d1a0=0x%x d608=0x%x d2fc=0x%x d25c=0x%x d992=%u d994=%u d449=0x%x d1540=0x%x d1544=0x%x\n",
+ 		    (unsigned int)a, (unsigned int)b, (unsigned int)y35a_srv108,
+ 		    (unsigned int)y35a_srvb0, (unsigned long long)y35a_ctxn,
+ 		    (unsigned int)y35a_updb8, (unsigned int)y35a_updc0,
+ 		    (unsigned long long)y35a_upd10, (unsigned long long)y35a_upd20,
+ 		    (unsigned int)y35a_upd210, (unsigned int)y35a_upd218,
+-		    (unsigned long long)y35a_disp1b0, (unsigned int)y35a_d1c0,
++		    (unsigned long long)y35a_dmode, (unsigned int)y35a_d1c0,
+ 		    (unsigned int)y35a_d254, (unsigned int)y35a_d450,
+ 		    (unsigned int)y35a_d604, (unsigned int)y35a_d1a0,
+-		    (unsigned int)y35a_d608, (unsigned int)y35a_d2fc, (unsigned int)y35a_d25c);
++		    (unsigned int)y35a_d608, (unsigned int)y35a_d2fc,
++		    (unsigned int)y35a_d25c, (unsigned int)y35a_d992,
++		    (unsigned int)y35a_d994, (unsigned int)y35a_d449,
++		    (unsigned int)y35a_d1540, (unsigned int)y35a_d1544);
+ 		if (y35a_ctxs != 0 && y35a_ctxn > 0) {
+ 			/* v45: one round counter for the layer tree dump; the dump runs on
+ 			 * the first six why=2 swaps whose swap number a is at most 8, each
+@@ -971,7 +1081,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 	(void)y35a_cbt_read(y35a_cp + 0xd0ULL, &y35a_g_g5, sizeof(y35a_g_g5));
+ 	(void)y35a_cbt_read(y35a_cp + 0x128ULL, &y35a_g_lh, sizeof(y35a_g_lh));
+ 	printf("y35a_gate: ci=%u fl=0x%x set=0x%llx lid=%u rh=0x%llx "
+-	    "lh=0x%llx g5=0x%x pid=%u p172=0x%x p176=0x%x\n",
++	    "host=0x%llx g5=0x%x pid=%u p172=0x%x p176=0x%x\n",
+ 	    (unsigned int)y35a_ci, (unsigned int)y35a_g_fl,
+ 	    (unsigned long long)y35a_g_set, (unsigned int)y35a_g_lid,
+ 	    (unsigned long long)y35a_g_rh, (unsigned long long)y35a_g_lh,
