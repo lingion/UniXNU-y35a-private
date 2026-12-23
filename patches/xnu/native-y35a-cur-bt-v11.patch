@@ -1,0 +1,113 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -565,13 +565,14 @@
+  * like the bounds) and decodes three flag bits of the 64-bit word at +0x24:
+  * bit 24 hidden, bit 31 opaque, bit 29 masksToBounds.
+  *
+- * v53 adds the two dirty flags that decide whether a backing store is ever
+- * allocated (bit 27 needsLayout, bit 28 needsDisplay of the same word), the
+- * first eight u32 of the ext block at +0x78 (where contentsScale and the
+- * contents format live), and the raw words at +0x38, +0x40 and +0x48. These
+- * three additions answer one question that the v52 evidence left open: does
+- * the root layer ever ask to be redrawn at all. Observation only; no display
+- * decision changes.
++ * v54 prints the per-thread dirty flags, which is where a layer records that
++ * it wants to be redrawn. v53 guessed they were bits 27 and 28 of the
++ * bitfield word at +0x24 and printed 0 for every layer; reading
++ * -[CALayer setNeedsDisplayInRect:] (0x1853ffc0c) shows it passes 0x100 and
++ * 0x200 to CA::Layer::mark (0x1854063ac), which stores them through
++ * CA::Layer::thread_flags_() into Layer+256+idx*4 (0x185406180). So the probe
++ * now reads the eight words at Layer+256 plus Layer+252 and Layer+8, the two
++ * fields mark itself consults. Observation only; no display decision changes.
+  */
+ static uint8_t
+ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+@@ -586,10 +587,18 @@
+ 	uint64_t y35a_w = 0, y35a_h = 0, y35a_cnt = 0, y35a_subs = 0;
+ 	uint64_t y35a_px = 0, y35a_py = 0;
+ 	uint32_t y35a_hid = 0, y35a_opq = 0, y35a_msb = 0;
+-	/* v53: the two dirty bits plus the ext block and three raw words. */
+-	uint32_t y35a_nl = 0, y35a_nd = 0;
+-	uint32_t y35a_e[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+-	uint64_t y35a_w38 = 0, y35a_w40 = 0, y35a_w48 = 0;
++	/*
++	 * v54: the per-thread dirty flags live at Layer+256+idx*4, not in the
++	 * bitfield word at +0x24. CA::Layer::mark writes 0x100 (needsDisplay) and
++	 * 0x200 (needsLayout) through CA::Layer::thread_flags_(), which returns
++	 * Layer+256+idx*4 (0x185406180: add x21, x8, #256). The v53 probe read
++	 * bits 27/28 of +0x24 instead and reported 0 for every layer; that word
++	 * holds static attributes, identical across all layers of one size. Read
++	 * the whole eight-word window and let the caller interpret it.
++	 */
++	uint32_t y35a_tf[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
++	uint32_t y35a_l252 = 0;
++	uint64_t y35a_l8 = 0;
+ 	uint64_t y35a_cvt = 0;
+ 	uint32_t y35a_cid = 0, y35a_c10 = 0;
+ 	uint64_t y35a_ext = 0, y35a_anim = 0;
+@@ -630,45 +639,34 @@
+ 	y35a_hid = (uint32_t)((y35a_lb >> 24) & 1ULL);
+ 	y35a_opq = (uint32_t)((y35a_lb >> 31) & 1ULL);
+ 	y35a_msb = (uint32_t)((y35a_lb >> 29) & 1ULL);
+-	/* v53: bit 27 needsLayout, bit 28 needsDisplay of the same word. */
+-	y35a_nl = (uint32_t)((y35a_lb >> 27) & 1ULL);
+-	y35a_nd = (uint32_t)((y35a_lb >> 28) & 1ULL);
+ 	/*
+-	 * v53: the ext block carries contentsScale and the contents format, and
+-	 * the three raw words below cover transform/contentsFormat. Printed only
+-	 * for depth 0 and 1 (the roots and their immediate children) and only
+-	 * for the first Y35A_LYRD_BUDGET layers, so a steady-state frame stays
+-	 * quiet. Nothing here is interpreted; the raw bits are the evidence.
++	 * v54: print the eight words of the per-thread flag window at Layer+256,
++	 * plus Layer+252 (CA::Layer::mark reads it to decide Transaction::add_root)
++	 * and Layer+8 (non-zero means mark runs a second pass). Depth 0 and 1
++	 * only, first Y35A_LYRD_BUDGET layers, so a steady-state frame stays
++	 * quiet. Nothing is interpreted here; the raw words are the evidence.
+ 	 */
+ 	{
+ 		static uint32_t y35a_lyrd_done = 0;
+ 
+ 		if (y35a_d <= 1U && y35a_lyrd_done < Y35A_LYRD_BUDGET) {
+ 			y35a_lyrd_done++;
+-			(void)y35a_cbt_read(y35a_lyr + 0x38ULL, &y35a_w38,
+-			    sizeof(y35a_w38));
+-			(void)y35a_cbt_read(y35a_lyr + 0x40ULL, &y35a_w40,
+-			    sizeof(y35a_w40));
+-			(void)y35a_cbt_read(y35a_lyr + 0x48ULL, &y35a_w48,
+-			    sizeof(y35a_w48));
+-			if (y35a_ext != 0) {
+-				(void)y35a_cbt_read(y35a_ext, y35a_e,
+-				    sizeof(y35a_e));
+-			}
+-			printf("y35a_lyrd: ci=%u d=%u ptr=0x%llx nd=%u nl=%u "
+-			    "ext=0x%llx e=%x,%x,%x,%x,%x,%x,%x,%x "
+-			    "w38=0x%llx w40=0x%llx w48=0x%llx\n",
++			(void)y35a_cbt_read(y35a_lyr + 0x100ULL, y35a_tf,
++			    sizeof(y35a_tf));
++			(void)y35a_cbt_read(y35a_lyr + 0xfcULL, &y35a_l252,
++			    sizeof(y35a_l252));
++			(void)y35a_cbt_read(y35a_lyr + 0x08ULL, &y35a_l8,
++			    sizeof(y35a_l8));
++			printf("y35a_lyrd: ci=%u d=%u ptr=0x%llx "
++			    "tf=%x,%x,%x,%x,%x,%x,%x,%x l252=%x l8=0x%llx\n",
+ 			    (unsigned int)y35a_ci, (unsigned int)y35a_d,
+ 			    (unsigned long long)y35a_lyr,
+-			    (unsigned int)y35a_nd, (unsigned int)y35a_nl,
+-			    (unsigned long long)y35a_ext,
+-			    (unsigned int)y35a_e[0], (unsigned int)y35a_e[1],
+-			    (unsigned int)y35a_e[2], (unsigned int)y35a_e[3],
+-			    (unsigned int)y35a_e[4], (unsigned int)y35a_e[5],
+-			    (unsigned int)y35a_e[6], (unsigned int)y35a_e[7],
+-			    (unsigned long long)y35a_w38,
+-			    (unsigned long long)y35a_w40,
+-			    (unsigned long long)y35a_w48);
++			    (unsigned int)y35a_tf[0], (unsigned int)y35a_tf[1],
++			    (unsigned int)y35a_tf[2], (unsigned int)y35a_tf[3],
++			    (unsigned int)y35a_tf[4], (unsigned int)y35a_tf[5],
++			    (unsigned int)y35a_tf[6], (unsigned int)y35a_tf[7],
++			    (unsigned int)y35a_l252,
++			    (unsigned long long)y35a_l8);
+ 		}
+ 	}
+ 	(*y35a_rem)--;
