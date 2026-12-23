@@ -270,7 +270,9 @@ def test_report_parses_the_v59_lines_and_says_false(capsys):
     out = capsys.readouterr().out
     assert "FALSE: 1 line(s)" in out
     assert "naming: dmode" in out
-    assert "swap=6: consistent" in out
+    # d1540 0x81001 has bit 21 clear, so finish_update would take SwapCancel
+    # (0x185488b40) on this sample; that is a note, not an inconsistency.
+    assert "+1540 bit21 clear: finish_update 0x185488b40 takes " in out
     assert "both slots empty on swap(s) [6]" in out
     assert "use_assembly_surface is FALSE" in out
     assert "+416 bit3 clear: has_hdr_clone returns 0 early" in out
@@ -289,6 +291,27 @@ def test_report_reads_a_pre_v59_capture_by_the_old_names(capsys):
     out = capsys.readouterr().out
     assert "naming: disp1b0" in out
     assert "TRUE-G1" in out
+
+
+def test_bit21_is_reported_independently_of_bit3(capsys):
+    # +416 bit3 lands in +1540 bit6, not bit21 (0x185488184 lsl #3;
+    # 0x185488188 and #0x40), so bit21 comes only from the captured word.
+    lines = [
+        "y35a_asm: swap=2 why=2 d449=0x0 b7=0 d992=0 b1=0 d994=0 b1=0 "
+        "d1540=0x0 d1544=0x0 g1540=0x0 b20=0 "
+        "dmode=0xffffffffffffffff m57=f d416=0x48 b3=1 d448=0x0 b15=0",
+    ]
+    assert dec.report(lines) == 0
+    out = capsys.readouterr().out
+    assert "UNKNOWN-HDR" in out
+    assert "+1540 bit21 clear" in out
+    assert "+416 bit3 clear" not in out
+
+    lines[0] = lines[0].replace("d1540=0x0", "d1540=0x200000").replace(
+        "g1540=0x0", "g1540=0x200000")
+    assert dec.report(lines) == 0
+    out = capsys.readouterr().out
+    assert "swap=2: consistent" in out
 
 
 def test_report_refuses_a_capture_without_the_new_line(capsys):

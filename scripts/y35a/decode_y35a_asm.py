@@ -34,6 +34,16 @@ branch is what the fields mean:
   page surface slot (0x185493228-0x185493240), and fills a slot only when
   its second argument is non-zero (0x1854933fc-0x18549343c).
 
+The same +1540 word carries a fourth gate, in finish_update 0x185488b40:
+    185488b40 tbz w9,#21, -> SwapCancel 0x185488c28
+and the copy near it is only bit 6:
+    185488180 ldr w9,[x20,#416]
+    185488184 lsl w9,w9,#3            ; +416 bit3 -> +1540 bit6
+    185488188 and w9,w9,#0x40 ; 185488190 orr w9,w10,w9 ; 18548819c str w9,[x22]
+so +416 bit3 is NOT the source of bit 21, and a clear bit 3 does not by
+itself say finish_update cancels. The script prints bit 21 of the captured
++1540 and nothing more about it.
+
 Field names, as v59 prints them:
   y35a_asm:  d449 b7 d992 b1 d994 b1 d1540 d1544 g1540 b20 dmode m57 d416 b3 d448 b15
   y35a_page: idx pidx page ok s40 s32
@@ -191,8 +201,16 @@ def report(lines):
             notes.append(f"+994={r['d994']} differs from +992={r['d992']}")
         if r["b3"] and not (int(r["d416"], 16) >> 3) & 1:
             notes.append(f"+416 bit3={r['b3']} but the word {r['d416']} has bit3 clear")
+        # finish_update 0x185488b40 tests +1540 bit21 before calling
+        # SwapSetLayer (else SwapCancel 0x185488c28). +416 bit3 is copied
+        # into +1540 bit6, not bit21 (0x185488184 lsl w9,w9,#3 ; 0x185488188
+        # and w9,w9,#0x40), so the two are independent and bit 21 is
+        # reported from the captured word alone.
         if r["b3"] == 0:
             info.append("+416 bit3 clear: has_hdr_clone returns 0 early")
+        if not (int(r["d1540"], 16) >> 21) & 1:
+            notes.append("+1540 bit21 clear: finish_update 0x185488b40 takes "
+                         "SwapCancel without SwapSetLayer")
         if r["m57"] and int(r["m57"], 16) != (int(r["dmode"], 16) >> 57) & 0xF:
             notes.append(f"m57={r['m57']} but the mode word says "
                          f"{(int(r['dmode'], 16) >> 57) & 0xF}")
