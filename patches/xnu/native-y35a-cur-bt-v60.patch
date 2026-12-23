@@ -56,7 +56,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  		y35a_have_r19 = y35a_cbt_read(y35a_fu - Y35A_SWP_UPD_OFF, &y35a_r19, sizeof(y35a_r19));
  		(void)y35a_cbt_read(y35a_fu - Y35A_SWP_SRV_OFF, &y35a_r26, sizeof(y35a_r26));
  		if (y35a_r26 != 0) {
-@@ -1115,6 +1143,161 @@
+@@ -1115,6 +1143,183 @@
  	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
  	    (unsigned long long)y35a_g_sl);
  }
@@ -93,7 +93,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 + * the reading needs no reverse engineering.
 + */
 +{
-+	uint64_t y35a_q_lh = 0, y35a_q_root = 0;
++	uint64_t y35a_q_lh = 0, y35a_q_root = 0, y35a_q_rootc = 0;
 +	uint32_t y35a_q_u536 = 0, y35a_q_lh8 = 0, y35a_q_208 = 0, y35a_q_528 = 0;
 +	uint32_t y35a_q_u538 = 0, y35a_q_c220 = 0, y35a_q_u244 = 0;
 +	uint64_t y35a_q_u232 = 0;
@@ -103,13 +103,31 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	uint32_t y35a_q_base_ok = 0, y35a_q_disp_ok = 0;
 +	float y35a_q_s0 = 0.0f, y35a_q_s1 = 0.0f;
 +
-+	/* G0: the third argument, Layer*, is the x24 the prologue saved.  The
-+	 * probe cannot see it, so G0 is read from the root layer handle the
-+	 * context carries: 0x18533c810 cbz x2,[x0,#192] is what makes
-+	 * root_layer_handle return NULL, and add_context's callers pass that
-+	 * handle as x2 (0x18536576c and 0x185364b2c both tail-call with it). */
++	/*
++	 * G0: the third argument, Layer*, is x24, which the probe cannot see.
++	 * add_context's convenience overloads pass root_layer_handle() as it
++	 * (0x18536576c and 0x185364b2c both tail-call with x2 = Handle+24), so G0
++	 * is decided by whether that call returns non-NULL.  Its body at
++	 * 0x18533c800 is not one test:
++	 *
++	 *   18533c80c ldr x2,[x0,#192] ; 18533c810 cbz x2 -> return 0
++	 *   18533c81c ldr x0,[x19,#200]! ; 18533c820 cbnz x0 -> return it
++	 *   18533c824 ldr x0,[x8,#104] ; 18533c828 ldr w1,[x8,#116]
++	 *   18533c82c bl ResourceTable::lookup ; 18533c848 blr ; cmp w0,#20
++	 *   18533c85c Ref<Handle>::operator= ; 18533c868 cbz x8 -> return 0
++	 *
++	 * A clear +192 is a definite NULL.  +192 set with +200 clear still needs
++	 * a ResourceTable lookup the probe cannot perform, so G0 is three-state.
++	 */
 +	(void)y35a_cbt_read(y35a_cp + 0xc0ULL, &y35a_q_root, sizeof(y35a_q_root));
-+	y35a_q_g0 = (y35a_q_root != 0) ? 1 : 0;
++	(void)y35a_cbt_read(y35a_cp + 0xc8ULL, &y35a_q_rootc, sizeof(y35a_q_rootc));
++	if (y35a_q_root == 0) {
++		y35a_q_g0 = 0;           /* 18533c810 cbz -> NULL */
++	} else if (y35a_q_rootc != 0) {
++		y35a_q_g0 = 1;           /* 18533c820 cbnz: cached handle */
++	} else {
++		y35a_q_g0 = -1;          /* needs ResourceTable::lookup */
++	}
 +
 +	/* G2a / G2b */
 +	(void)y35a_cbt_read(y35a_cp + 0x128ULL, &y35a_q_lh, sizeof(y35a_q_lh));
@@ -202,7 +220,8 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	printf("y35a_gate6: ci=%u ptr=0x%llx base=%u disp=%u dx20=0x%llx "
 +	    "G0=%d G2a=%d G2b=%d G3=%d G4=%d "
 +	    "G5=%d s0=0x%x s1=0x%x u536=0x%x u538=0x%x u232=0x%llx u244=0x%x "
-+	    "lh=0x%llx lh8=0x%x c220=0x%x root=0x%llx verdict=%s\n",
++	    "lh=0x%llx lh8=0x%x c220=0x%x root=0x%llx rootc=0x%llx "
++	    "verdict=%s\n",
 +	    (unsigned int)y35a_ci, (unsigned long long)y35a_cp,
 +	    (unsigned int)y35a_q_base_ok, (unsigned int)y35a_q_disp_ok,
 +	    (unsigned long long)y35a_disp_x20,
@@ -212,8 +231,11 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	    (unsigned long long)y35a_q_u232, (unsigned int)y35a_q_u244,
 +	    (unsigned long long)y35a_q_lh,
 +	    (unsigned int)y35a_q_lh8, (unsigned int)y35a_q_c220,
-+	    (unsigned long long)y35a_q_root,
-+	    (y35a_q_g0 && y35a_q_g2b && y35a_q_g5) ? "pass" : "reject");
++	    (unsigned long long)y35a_q_root, (unsigned long long)y35a_q_rootc,
++	    (y35a_q_g0 == 0 || y35a_q_g2b == 0 || y35a_q_g3 == 0 ||
++	    y35a_q_g4 == 0 || y35a_q_g5 == 0) ? "reject" :
++	    (y35a_q_g0 == 1 && y35a_q_g2b == 1 && y35a_q_g3 == 1 &&
++	    y35a_q_g4 == 1 && y35a_q_g5 == 1) ? "pass" : "unknown");
 +}
  				(void)y35a_cbt_read(y35a_cp + 0x08ULL, &y35a_cfl, sizeof(y35a_cfl));
  				(void)y35a_cbt_read(y35a_cp + 0x90ULL, &y35a_cpid, sizeof(y35a_cpid));

@@ -362,7 +362,7 @@ def test_gate6_line_is_parsed_into_a_verdict(capsys):
         "y35a_gate6: ci=1 ptr=0x101e01310 base=1 disp=1 dx20=0x101b03550 "
         "G0=1 G2a=1 G2b=1 G3=1 G4=1 G5=0 "
         "s0=0x453b7000 s1=0x447a0000 u536=0x0 u538=0x0 u232=0x0 u244=0x0 "
-        "lh=0x0 lh8=0x0 c220=0x0 root=0x101b04f90 verdict=reject",
+        "lh=0x0 lh8=0x0 c220=0x0 root=0x101b04f90 rootc=0x101b04f90 verdict=reject",
     ]
     assert dec.report(lines) == 0
     out = capsys.readouterr().out
@@ -386,7 +386,7 @@ def test_gate6_flags_a_wrong_update_base(capsys):
         "y35a_gate6: ci=1 ptr=0x101e01310 base=0 disp=1 dx20=0x101b03550 "
         "G0=1 G2a=1 G2b=1 G3=1 G4=1 "
         "G5=0 s0=0x453b7000 s1=0x447a0000 u536=0x808 u538=0xa4 u232=0x0 "
-        "u244=0x0 lh=0x0 lh8=0x0 c220=0x0 root=0x101b04f90 verdict=reject",
+        "u244=0x0 lh=0x0 lh8=0x0 c220=0x0 root=0x101b04f90 rootc=0x101b04f90 verdict=reject",
     ]
     assert dec.report(lines) == 0
     out = capsys.readouterr().out
@@ -404,12 +404,15 @@ def test_gate6_says_unknown_when_g4_needs_the_callee(capsys):
         "y35a_gate6: ci=2 ptr=0x101b02c70 base=1 disp=1 dx20=0x101b03550 "
         "G0=1 G2a=1 G2b=1 G3=1 G4=-1 G5=1 "
         "s0=0x0 s1=0x447a0000 u536=0x0 u538=0x0 u232=0x101b00100 "
-        "u244=0x0 lh=0x0 lh8=0x0 c220=0x0 root=0x101b04f90 verdict=pass",
+        "u244=0x0 lh=0x0 lh8=0x0 c220=0x0 root=0x101b04f90 rootc=0x101b04f90 verdict=unknown",
     ]
     assert dec.report(lines) == 0
     out = capsys.readouterr().out
     assert "G4: Update+232=0x101b00100 Update+244=0x0 -> unknown" in out
     assert "+232 is non-zero, so 0x18535cd98 blr decides" in out
+    # an undecidable gate must land in the undecided bucket, not rejected
+    assert "undecided context(s): [2]" in out
+    assert "rejected context(s)" not in out
 
 
 def test_d1540_bit0_is_never_set_by_any_writer(capsys):

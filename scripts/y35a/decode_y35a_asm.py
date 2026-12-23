@@ -90,7 +90,7 @@ GATE6 = re.compile(
     r"s0=(0x[0-9a-f]+) s1=(0x[0-9a-f]+) u536=(0x[0-9a-f]+) "
     r"u538=(0x[0-9a-f]+) u232=(0x[0-9a-f]+) u244=(0x[0-9a-f]+) "
     r"lh=(0x[0-9a-f]+) lh8=(0x[0-9a-f]+) c220=(0x[0-9a-f]+) "
-    r"root=(0x[0-9a-f]+) verdict=(\w+)")
+    r"root=(0x[0-9a-f]+) rootc=(0x[0-9a-f]+) verdict=(\w+)")
 
 PAIR_BIT37 = 1 << 37
 
@@ -174,7 +174,7 @@ def parse(lines):
                                     s0=g[11], s1=g[12], u536=g[13], u538=g[14],
                                     u232=g[15], u244=g[16], lh=g[17],
                                     lh8=g[18], c220=g[19], root=g[20],
-                                    verdict=g[21])
+                                    rootc=g[21], verdict=g[22])
             continue
         m = GATE.match(line)
         if m:
@@ -374,11 +374,19 @@ def report(lines):
                   f" -> {mark(g['g5'])}  (0x185364c18 b.gt rejects, s0 > s1)")
             print(f"    G2b: Update+536={g['u536']} (0x101 both set = skip) "
                   f"LayerHost={g['lh']} +8={g['lh8']}")
-            print(f"    G0: Context+192 root handle {g['root']}")
+            print(f"    G0: Context+192 root handle {g['root']} "
+                  f"Context+200 cached {g['rootc']} -> {mark(g['g0'])}")
+            if g["g0"] == -1:
+                print("      +192 is set but +200 is clear, so "
+                      "root_layer_handle 0x18533c82c falls to "
+                      "ResourceTable::lookup: not decidable here")
             print(f"    G3 extra: Update+538={g['u538']} Context+220={g['c220']}")
-        rej = [ci for ci in sorted(gate6) if gate6[ci]["verdict"] != "pass"]
+        rej = [ci for ci in sorted(gate6) if gate6[ci]["verdict"] == "reject"]
+        unk = [ci for ci in sorted(gate6) if gate6[ci]["verdict"] == "unknown"]
         if rej:
             print(f"  rejected context(s): {rej}")
+        if unk:
+            print(f"  undecided context(s): {unk}")
     print()
     branches_true = ("TRUE-G1", "TRUE-G2", "TRUE-G3")
     if any(branches.get(b) for b in branches_true):
