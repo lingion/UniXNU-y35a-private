@@ -217,21 +217,23 @@ def report(lines):
         # 0x8F8200036CEA, so every bit outside 0x9004 keeps whatever the
         # allocator left there. 0x9004 is the one part that is unconditionally
         # set, so it is the only usable invariant; the mask bits are not.
-        if (int(r["d1540"], 16) & 0x9004) != 0x9004:
+        trusted = (int(r["d1540"], 16) & 0x9004) == 0x9004
+        if not trusted:
             notes.append(f"+1540 {r['d1540']} misses 0x"
                          f"{0x9004 & ~int(r['d1540'], 16):x} of 0x9004, the "
                          "only bits 0x1852cc61c orr sets unconditionally "
                          "(the and above only filters malloc leftovers): "
-                         "d1540 is not a constructed Display")
+                         "d1540 is not a constructed Display, so the bit6 and "
+                         "bit21 notes are skipped")
         if r["b3"] == 0:
             info.append("+416 bit3 clear: has_hdr_clone returns 0 early")
-        if not (int(r["d1540"], 16) >> 21) & 1:
+        if trusted and not (int(r["d1540"], 16) >> 21) & 1:
             notes.append("+1540 bit21 clear: finish_update 0x185488b40 takes "
                          "SwapCancel without SwapSetLayer")
         # 0x185488184 lsl w9,w9,#3 ; 0x185488188 and w9,w9,#0x40 rewrites
         # +1540 bit6 from +416 bit3 on every finish_update, so a capture
         # where they differ means one of the two reads is wrong.
-        if ((int(r["d1540"], 16) >> 6) & 1) != r["b3"]:
+        if trusted and ((int(r["d1540"], 16) >> 6) & 1) != r["b3"]:
             notes.append(f"+1540 bit6={(int(r['d1540'], 16) >> 6) & 1} but "
                          f"+416 bit3={r['b3']} (0x185488184 mirrors it)")
         if r["m57"] and int(r["m57"], 16) != (int(r["dmode"], 16) >> 57) & 0xF:

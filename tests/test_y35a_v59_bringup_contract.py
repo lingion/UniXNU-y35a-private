@@ -270,9 +270,12 @@ def test_report_parses_the_v59_lines_and_says_false(capsys):
     out = capsys.readouterr().out
     assert "FALSE: 1 line(s)" in out
     assert "naming: dmode" in out
-    # d1540 0x81001 has bit 21 clear, so finish_update would take SwapCancel
-    # (0x185488b40) on this sample; that is a note, not an inconsistency.
-    assert "+1540 bit21 clear: finish_update 0x185488b40 takes " in out
+    # d1540 0x81001 fails the ctor check (0x9004 is the only field the ctor
+    # sets unconditionally), so the bit21 and bit6 notes derived from it are
+    # suppressed rather than printed off an untrusted word.
+    assert "+1540 0x81001 misses 0x8004 of 0x9004" in out
+    assert "the bit6 and bit21 notes are skipped" in out
+    assert "+1540 bit21 clear" not in out
     assert "both slots empty on swap(s) [6]" in out
     assert "use_assembly_surface is FALSE" in out
     assert "+416 bit3 clear: has_hdr_clone returns 0 early" in out
