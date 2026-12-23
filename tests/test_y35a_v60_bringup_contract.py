@@ -149,8 +149,7 @@ def test_patch_prints_one_verdict_line_per_context():
     assert ('"y35a_gate6: ci=%u ptr=0x%llx base=%u disp=%u dx20=0x%llx "' in text)
     assert ('"G0=%d G2a=%d G2b=%d G3=%d G4=%d "' in text)
     assert ('"G5=%d s0=0x%x s1=0x%x u536=0x%x u538=0x%x u232=0x%llx u244=0x%x "' in text)
-    assert ('"lh=0x%llx lh8=0x%x c220=0x%x root=0x%llx rootc=0x%llx "' in text)
-    assert ('"verdict=%s\\n",' in text)
+    assert ('"lh=0x%llx lh8=0x%x c220=0x%x verdict=%s' in text)
 
 
 def test_patch_does_not_call_into_quartzcore():
@@ -207,9 +206,9 @@ def test_v59_is_the_hunk_context_base():
 import decode_y35a_asm as dec  # noqa: E402
 
 GOOD = ("y35a_gate6: ci=0 ptr=0x101b758b0 base=1 disp=1 dx20=0x1018f0000 "
-        "G0=1 G2a=0 G2b=0 G3=1 G4=1 G5=1 s0=0x3f800000 s1=0x7f800000 "
+        "G0=-1 G2a=0 G2b=0 G3=1 G4=1 G5=1 s0=0x3f800000 s1=0x7f800000 "
         "u536=0xc08 u538=0x0 u232=0x0 u244=0x0 lh=0x0 lh8=0x0 c220=0x0 "
-        "root=0x101b76520 rootc=0x0 verdict=pass")
+        "verdict=unknown")
 
 
 def _parse_line(line):
@@ -220,9 +219,10 @@ def _parse_line(line):
 def test_decoder_reads_every_field_of_the_v60_line():
     g = _parse_line(GOOD)[0]
     assert g["base"] == 1 and g["disp"] == 1 and g["dx20"] == "0x1018f0000"
+    # G0 cannot be read from this frame, so it is always unknown
     assert (g["g0"], g["g2a"], g["g2b"], g["g3"], g["g4"], g["g5"]) == (
-        1, 0, 0, 1, 1, 1)
-    assert g["verdict"] == "pass"
+        -1, 0, 0, 1, 1, 1)
+    assert g["verdict"] == "unknown"
 
 
 def test_decoder_rejects_a_line_whose_base_self_check_failed():

@@ -387,7 +387,7 @@
       {
         "order": 104,
         "path": "patches/xnu/native-y35a-cur-bt-v60.patch",
-        "sha256": "63afae52a5d915c9b484b4ef5914383e35188ef5a2d8a415a290695b38692b18",
+        "sha256": "fefa5898b45687aa98eb0fe5fb011a007b98cc8197de949011cb3df412be2db0",
         "target_tree": "xnu-source"
       }
     ],
@@ -1482,7 +1482,7 @@
     {
       "order": 104,
       "path": "patches/xnu/native-y35a-cur-bt-v60.patch",
-      "sha256": "63afae52a5d915c9b484b4ef5914383e35188ef5a2d8a415a290695b38692b18",
+      "sha256": "fefa5898b45687aa98eb0fe5fb011a007b98cc8197de949011cb3df412be2db0",
       "target_tree": "xnu-source"
     }
   ],
@@ -1517,7 +1517,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v60.json",
-  "source_provenance_sha256": "22080f7fe0dac9dabb82df9a5ae924e2340ff82c3fd8aaa8410281a0e8d7d2f1",
+  "source_provenance_sha256": "f75d9ed6fe1025af5c23856349ca09fdd895c6a12b073da66139419231160855",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",
