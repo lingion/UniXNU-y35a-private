@@ -615,6 +615,7 @@ M7_INSTRUMENTATION_SLOTS = (
 # refused. Values are in manifest order; a later generation is added here
 # only after its own page has been measured.
 M7_KERNEL_PREFIXES = {
+    "488961ef25ab2ce7": "r208-ios12-bringup-v58",
     "a6010014efa86dd2": "r208-ios12-bringup-v57",
     "708b20e7bcd9f2ca": "r208-ios12-bringup-v55",
     "599662fcd1cf9f93": "r208-ios12-bringup-v54",
