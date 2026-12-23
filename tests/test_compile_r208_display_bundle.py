@@ -136,59 +136,14 @@ def test_native_workflow_display_is_optional():
 
 
 def test_frozen_manifests_have_no_display_driver():
-    # r208-ios12-bringup-v2 (W10-2) is the first manifest that binds a display bundle;
-    # v3 (Commit E-2) inherits v2's display pin; v4 pins the E-2 Display+IOSurface bundle;
-    # v5 (W14-1), v6 (W15-1b), v7 (W18-2), v8 (W19-1), v9 (W21-1), and v10 (Commit E-9) inherit v4's pin unchanged;
-    # v11 (W27-4) pins the d61bfdae Display+IOSurface bundle (run 50009528699).
-    pinned = {'native-build-manifest.r208-ios12-bringup-v2.json',
-              'native-build-manifest.r208-ios12-bringup-v3.json',
-              'native-build-manifest.r208-ios12-bringup-v4.json',
-              'native-build-manifest.r208-ios12-bringup-v5.json',
-              'native-build-manifest.r208-ios12-bringup-v6.json',
-              'native-build-manifest.r208-ios12-bringup-v7.json',
-              'native-build-manifest.r208-ios12-bringup-v8.json',
-              'native-build-manifest.r208-ios12-bringup-v9.json',
-              'native-build-manifest.r208-ios12-bringup-v10.json',
-              'native-build-manifest.r208-ios12-bringup-v11.json',
-              'native-build-manifest.r208-ios12-bringup-v12.json',
-              'native-build-manifest.r208-ios12-bringup-v13.json',
-              'native-build-manifest.r208-ios12-bringup-v14.json',
-              'native-build-manifest.r208-ios12-bringup-v15.json',
-              'native-build-manifest.r208-ios12-bringup-v16.json',
-              'native-build-manifest.r208-ios12-bringup-v17.json',
-              'native-build-manifest.r208-ios12-bringup-v18.json',
-              'native-build-manifest.r208-ios12-bringup-v19.json',
-              'native-build-manifest.r208-ios12-bringup-v20.json',
-              'native-build-manifest.r208-ios12-bringup-v21.json',
-              'native-build-manifest.r208-ios12-bringup-v22.json',
-              'native-build-manifest.r208-ios12-bringup-v23.json',
-              'native-build-manifest.r208-ios12-bringup-v24.json',
-              'native-build-manifest.r208-ios12-bringup-v25.json',
-              'native-build-manifest.r208-ios12-bringup-v26.json',
-              'native-build-manifest.r208-ios12-bringup-v27.json',
-              'native-build-manifest.r208-ios12-bringup-v28.json',
-              'native-build-manifest.r208-ios12-bringup-v29.json',
-              'native-build-manifest.r208-ios12-bringup-v30.json',
-              'native-build-manifest.r208-ios12-bringup-v31.json',
-              'native-build-manifest.r208-ios12-bringup-v32.json',
-              'native-build-manifest.r208-ios12-bringup-v33.json',
-              'native-build-manifest.r208-ios12-bringup-v34.json',
-              'native-build-manifest.r208-ios12-bringup-v35.json',
-              'native-build-manifest.r208-ios12-bringup-v36.json',
-              'native-build-manifest.r208-ios12-bringup-v37.json',
-              'native-build-manifest.r208-ios12-bringup-v38.json',
-              'native-build-manifest.r208-ios12-bringup-v39.json',
-              'native-build-manifest.r208-ios12-bringup-v40.json',
-              'native-build-manifest.r208-ios12-bringup-v41.json',
-              'native-build-manifest.r208-ios12-bringup-v42.json',
-              'native-build-manifest.r208-ios12-bringup-v43.json',
-              'native-build-manifest.r208-ios12-bringup-v44.json',
-              'native-build-manifest.r208-ios12-bringup-v45.json',
-              'native-build-manifest.r208-ios12-bringup-v46.json',
-              'native-build-manifest.r208-ios12-bringup-v47.json',
-              'native-build-manifest.r208-ios12-bringup-v48.json',
-              'native-build-manifest.r208-ios12-bringup-v49.json'}
+    # Every ios12-bringup manifest except v1 binds a display bundle, and no
+    # exp*, fallback* or base r208 manifest does. That is the actual split,
+    # measured across all of ci/, so the rule keys on the manifest family
+    # instead of a hand-maintained list of names: a new bringup-vNN manifest
+    # must carry display_driver_artifact, and a new expNN manifest must not.
     for f in (ROOT / 'ci').glob('native-build-manifest.r208*.json'):
-        if f.name in pinned:
-            continue
-        assert 'display_driver_artifact' not in json.loads(f.read_text()), f.name
+        m = re.match(r"native-build-manifest\.r208-ios12-bringup-v(\d+)\.json$",
+                     f.name)
+        brings_display = m is not None and int(m.group(1)) >= 2
+        has = 'display_driver_artifact' in json.loads(f.read_text())
+        assert has == brings_display, f"{f.name}: display_driver_artifact={has}"

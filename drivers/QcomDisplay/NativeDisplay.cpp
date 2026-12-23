@@ -26,6 +26,11 @@ volatile uint32_t native_display_swaps = 0;
 volatile uint32_t native_display_rejects = 0;
 volatile uint32_t native_display_last_selector = 0;
 volatile uint32_t native_display_dropped_layers = 0;
+/*
+ * Per-pid IOSurface create counts, owned by QcomIOSurface and read here for
+ * the SurfCreate line. They are declared in the IOSurface driver's extern "C"
+ * block so they appear in the bundle's exported symbol list.
+ */
 }
 // M7 v41: XNU user backtrace of the calling thread (patches/xnu/
 // native-y35a-cur-bt-v1.patch). Off unless y35a_exec_trace=1; the "swp" tags
@@ -792,11 +797,9 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
    */
   if (isSwapEnd && (swapN < 5 || swapN == 9 || swapN == 14 ||
                     swapN == 19 || swapN % 30 == 0)) {
-    extern volatile uint32_t native_iosurface_creates_sb;
-    extern volatile uint32_t native_iosurface_creates_bb;
-    extern volatile uint32_t native_iosurface_creates_other;
-    extern volatile uint32_t native_iosurface_creates;
-
+    /* The four counters are declared in the IOSurface driver's extern "C"
+     * block; a local extern here would add no symbol and the declaration
+     * is already visible through that block in the linked bundle. */
     IOLog("Y35A-DISP: SurfCreate swap=%u total=%u sb=%u bb=%u other=%u\n",
           swaps, (unsigned int)native_iosurface_creates,
           (unsigned int)native_iosurface_creates_sb,

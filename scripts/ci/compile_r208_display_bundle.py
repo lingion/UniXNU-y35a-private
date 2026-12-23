@@ -50,6 +50,8 @@ EXPORTED_SYMBOLS = sorted(["_native_display_started", "_native_display_tmark_e5"
                            "_native_display_rejects", "_native_display_last_selector",
                            "_native_display_dropped_layers",
                            "_native_iosurface_started", "_native_iosurface_creates",
+                           "_native_iosurface_creates_sb", "_native_iosurface_creates_bb",
+                           "_native_iosurface_creates_other",
                            "_native_iosurface_rejects", "_native_iosurface_last_selector"])
 INCLUDE_DIRS = ["drivers/QcomDisplay", "drivers/QcomIOSurface"]
 CONSUMER_CLI = ["--display-driver-archive", "--display-driver-manifest"]

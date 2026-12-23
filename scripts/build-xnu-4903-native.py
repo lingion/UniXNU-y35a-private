@@ -85,6 +85,10 @@ DISPLAY_DRIVER_KNOWN_SYMBOLS = frozenset({
     # W10-3: QcomIOSurface (IOCoreSurfaceRoot, TMARK 0xED) rides in the same archive.
     "_native_iosurface_started", "_native_iosurface_creates", "_native_iosurface_rejects",
     "_native_iosurface_last_selector",
+    # Per-pid create counts, so the fixed IOLog ring cannot hide whether
+    # SpringBoard ever created a surface.
+    "_native_iosurface_creates_sb", "_native_iosurface_creates_bb",
+    "_native_iosurface_creates_other",
 })
 # W10-4: optional fourth channel, the QcomKeyStore AppleKeyStore stand-in (KeyStoreBundle, TMARK 0xEE).
 KEYSTORE_DRIVER_ROLE = "keystore-applekeystore"
