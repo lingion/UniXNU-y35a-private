@@ -298,7 +298,7 @@ def test_bit21_is_reported_independently_of_bit3(capsys):
     # 0x185488188 and #0x40), so bit21 comes only from the captured word.
     lines = [
         "y35a_asm: swap=2 why=2 d449=0x0 b7=0 d992=0 b1=0 d994=0 b1=0 "
-        "d1540=0x9004 d1544=0x0 g1540=0x9004 b20=0 "
+        "d1540=0x3fcee d1544=0x0 g1540=0x3fcee b20=0 "
         "dmode=0xffffffffffffffff m57=f d416=0x48 b3=1 d448=0x0 b15=0",
     ]
     assert dec.report(lines) == 0
@@ -309,14 +309,14 @@ def test_bit21_is_reported_independently_of_bit3(capsys):
 
     # +1540 bit6 must carry the +416 bit3 mirror (0x185488184-0x18548819c),
     # so a consistent word is 0x40 (bit6) | 0x200000 (bit21).
-    lines[0] = lines[0].replace("d1540=0x9004", "d1540=0x209044").replace(
-        "g1540=0x9004", "g1540=0x209044")
+    lines[0] = lines[0].replace("d1540=0x3fcee", "d1540=0x23fcee").replace(
+        "g1540=0x3fcee", "g1540=0x23fcee")
     assert dec.report(lines) == 0
     out = capsys.readouterr().out
     assert "swap=2: consistent" in out
 
     # and a word whose bit6 disagrees with +416 bit3 is called out
-    lines[0] = lines[0].replace("d1540=0x209044", "d1540=0x209004")
+    lines[0] = lines[0].replace("d1540=0x23fcee", "d1540=0x23fcae")
     assert dec.report(lines) == 0
     out = capsys.readouterr().out
     assert "+1540 bit6=0 but +416 bit3=1" in out
@@ -335,15 +335,15 @@ def test_ctor_invariant_flags_a_foreign_d1540(capsys):
     ]
     assert dec.report(lines) == 0
     out = capsys.readouterr().out
-    assert "+1540 0x81001 misses ctor bits 0x8004" in out
-    assert "d1540 sample is not a CLCD Display" in out
+    assert "+1540 0x81001 misses 0x3eca0 of the nine ctor bits" in out
+    assert "d1540 is not a constructed Display" in out
 
     # a word that carries the ctor bits is not flagged
     good = lines[0].replace("d1540=0x81001", "d1540=0x3fcee").replace(
         "g1540=0x81001", "g1540=0x3fcee")
     assert dec.report([good]) == 0
     out = capsys.readouterr().out
-    assert "misses ctor bits" not in out
+    assert "misses 0x" not in out
 
 
 def test_report_refuses_a_capture_without_the_new_line(capsys):

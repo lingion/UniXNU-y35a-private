@@ -206,18 +206,28 @@ def report(lines):
         # into +1540 bit6, not bit21 (0x185488184 lsl w9,w9,#3 ; 0x185488188
         # and w9,w9,#0x40), so the two are independent and bit 21 is
         # reported from the captured word alone.
-        # AppleDisplayC2 0x1852cc618 mov w10,#36868 (0x9004) ; 0x1852cc61c
-        # orr w9,w9,w10 ; 0x1852cc628 str w9,[x19,#1540] is an unconditional
-        # straight-line run with no branch before it (0x1852cc62c is the
-        # first adrp), so bits 2, 12 and 15 are set at construction and kept
-        # by every later writer (finish_update only clears bit 6). A capture
-        # whose +1540 misses any of them is not a CLCD Display at all, and
-        # every d1540-derived note below is void.
-        if (int(r["d1540"], 16) & 0x9004) != 0x9004:
-            notes.append(f"+1540 {r['d1540']} misses ctor bits "
-                         f"0x{0x9004 & ~int(r['d1540'], 16):x} "
-                         "(0x1852cc61c orr #0x9004 is unconditional): "
-                         "d1540 sample is not a CLCD Display, "
+        # AppleDisplayC2 0x1852cc5f0-0x1852cc628 builds +1540 from the mask
+        # 0x00038F9600036CEA, then ors in 0x9004 (0x1852cc618 mov w10,#36868
+        # ; 0x1852cc61c orr w9,w9,w10) and stores with 0x1852cc628
+        # str w9,[x19,#1540]. 0x1852cc62c is the first adrp of that block and
+        # nothing branches between, so with w26=0 the word is 0x3FCEE:
+        # bits 1,2,3,5,6,7,10,11,12,13,14,15,16,17.
+        #
+        # Five of those bits do have a clear path somewhere in the file:
+        #   bit12 set_allows_edr  0x1852ca83c and x8,x9,#0xffffffffffffefff
+        #   bit1  set_enabled_    0x185491408 and x8,x9,#0xfffffffffffffffd
+        #   bit2/3 set_enabled_   0x185491430 and x8,x9,#0xfffffffffffffff3
+        #   bit6  finish_update   0x18548818c and x10,x8,#0xffffffffffffffbf
+        # The remaining nine are never cleared, so a CLCD Display word must
+        # keep all of 0x3ECA0. A capture that misses any of them is reading
+        # something other than a constructed Display, and every note derived
+        # from that word below is void.
+        if (int(r["d1540"], 16) & 0x3ECA0) != 0x3ECA0:
+            missing = 0x3ECA0 & ~int(r["d1540"], 16)
+            notes.append(f"+1540 {r['d1540']} misses 0x{missing:x} of the "
+                         "nine ctor bits no writer ever clears "
+                         "(0x1852cc5f0-0x1852cc628 builds 0x3FCEE): "
+                         "d1540 is not a constructed Display, "
                          "d1540-derived checks void")
         if r["b3"] == 0:
             info.append("+416 bit3 clear: has_hdr_clone returns 0 early")
