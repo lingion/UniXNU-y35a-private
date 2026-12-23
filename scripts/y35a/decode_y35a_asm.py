@@ -217,6 +217,16 @@ def report(lines):
         # 0x8F8200036CEA, so every bit outside 0x9004 keeps whatever the
         # allocator left there. 0x9004 is the one part that is unconditionally
         # set, so it is the only usable invariant; the mask bits are not.
+        # +1544 can only carry bits of the ctor mask 0x8F82: the ctor writes
+        # it with 0x1852cc608 and x8,x9,x8 ; 0x1852cc620 lsr x8,x8,#32 ;
+        # 0x1852cc624 strh w8,[x19,#1544], so it is (old & 0x8F82), not a
+        # constant. A set bit outside that mask therefore proves the word was
+        # never produced by this ctor. This is a range check, not an equality
+        # check, for the same reason 0x3FCEE is not usable: and does not set.
+        if int(r["d1544"], 16) & 0xFFFF & ~0x8F82:
+            notes.append(f"+1544 {r['d1544']} has bits outside the ctor mask "
+                         "0x8F82 (0x1852cc608 and, 0x1852cc624 strh): "
+                         "not ctor-initialised memory")
         trusted = (int(r["d1540"], 16) & 0x9004) == 0x9004
         if not trusted:
             notes.append(f"+1540 {r['d1540']} misses 0x"
