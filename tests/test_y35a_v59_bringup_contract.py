@@ -335,10 +335,13 @@ def test_ctor_invariant_flags_a_foreign_d1540(capsys):
     ]
     assert dec.report(lines) == 0
     out = capsys.readouterr().out
-    assert "+1540 0x81001 misses 0x3eca0 of the nine ctor bits" in out
+    assert "+1540 0x81001 misses 0x8004 of 0x9004" in out
     assert "d1540 is not a constructed Display" in out
 
-    # a word that carries the ctor bits is not flagged
+    # a word that carries the one unconditionally set field is not flagged.
+    # 0x3fcee is what the ctor produces when malloc hands back zeroed memory;
+    # the mask bits outside 0x9004 are leftovers, so any value works as long
+    # as it has 0x9004, e.g. 0x9004 alone or 0xffffff with bit2/12/15.
     good = lines[0].replace("d1540=0x81001", "d1540=0x3fcee").replace(
         "g1540=0x81001", "g1540=0x3fcee")
     assert dec.report([good]) == 0
