@@ -57,15 +57,25 @@
       "sha256": "0bad3180b21298394dfddc2972cdd17c668bb953d1f7504c7f8d96d0491acf1f",
       "size": 147328
     },
+    "artifact_id": 17649939421,
     "artifact_name": "r208-display-bundle-51303745063",
-    "artifact_zip_digest": null,
+    "artifact_size_bytes": 56503,
+    "artifact_zip_digest": "sha256:ce7251ea763215ada07d47c7b9a106c97e1a354c8dfeb590408d8879cb55af60",
     "bundle_manifest": {
       "path": "driver-bundle.json",
       "sha256": "2c5654a39c6482397c4993b93725aee05a0e371c60c43febf5eee3e0afe8a1e6"
     },
-    "run_id": 51303745063,
+    "components": [
+      "QcomDisplay",
+      "QcomIOSurface"
+    ],
+    "created_at": "2026-12-23T10:10:46Z",
     "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "fa98591514f8cadefe676fea21dfc13b9452f141"
+    "head_sha": "9d21ba47e8c91a54d27f234e2190edc8b2106add",
+    "name": "r208-display-bundle-51303745063",
+    "order": 102,
+    "run_id": 51303745063,
+    "workflow_name": "R208 display validation"
   },
   "driver_artifact": {
     "archive": {
@@ -1454,7 +1464,7 @@
     {
       "order": 102,
       "path": "patches/xnu/native-y35a-gate-v1.patch",
-      "sha256": "3c7865ae9be714cb5db5e3feab18874b2afb6554a05b64e8b1b2ee56f9897f3a",
+      "sha256": "e97f4afee17e3d498583a0d90b7f88ed458f1945d707c618e9cdd32344f82576",
       "target_tree": "xnu-source"
     }
   ],
@@ -1488,8 +1498,8 @@
     ],
     "version": 1
   },
-  "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v55.json",
-  "source_provenance_sha256": "e4120de61fccc273f75ea67faaee2f6123f85158374aa639ec731557fd97bbc7",
+  "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v57.json",
+  "source_provenance_sha256": "e7a58f35c22a19f4555f1ea0b532b628dbbc64ccdac1b91ec09308d3b0abaed7",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",

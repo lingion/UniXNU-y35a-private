@@ -1248,7 +1248,7 @@
     {
       "order": 102,
       "path": "patches/xnu/native-y35a-gate-v1.patch",
-      "sha256": "3c7865ae9be714cb5db5e3feab18874b2afb6554a05b64e8b1b2ee56f9897f3a",
+      "sha256": "e97f4afee17e3d498583a0d90b7f88ed458f1945d707c618e9cdd32344f82576",
       "target_tree": "xnu-source"
     }
   ],
