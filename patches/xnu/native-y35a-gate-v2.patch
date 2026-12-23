@@ -1,0 +1,99 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -916,6 +916,95 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 				if (y35a_cp == 0) {
+ 					continue;
+ 				}
++/*
++ * v58: the add_context gate inputs.  v57 read five of these and
++ * mislabelled +192 as a root layer id: 16G102 disassembly shows
++ * CA::Render::Context::set_layer_id 0x18533cfbc does
++ *   ldr x8, [x0, #192] ; cmp x8, x1 ; b.eq
++ *   str x19, [x20, #192]
++ * so +192 is the layer id the gate compares, not a "root layer id".
++ * Offsets, each with the instruction that accesses it:
++ *   +0x08   context flag word (existing walker read)
++ *   +0x74   root layer id: root_layer_handle 0x18533c828
++ *           ldr w1, [x8, #116] -> ResourceTable::lookup
++ *   +0x90   cached process id: process_id 0x18533c6ec
++ *           ldr w0, [x19, #144]!  (zero means the cache is empty and
++ *           the +176 / +172 IOKit paths below decide the value)
++ *   +0xac   process_id fallback 2: 0x18533c720 ldr w0, [x8, #172]
++ *   +0xb0   process_id fallback 1: 0x18533c6f4 ldr w0, [x8, #176]
++ *   +0xc0   the set flag above
++ *   +0xc8   cached root Handle: root_layer_handle 0x18533c81c
++ *           ldr x0, [x19, #200]!
++ *   +0xd0   level word (existing walker read)
++ *   +0x128  existing walker read
++ * v58 also reaches the CA::Context that owns this render context.  There
++ * is no CA::Render::Context -> CA::Context field; the link only exists in
++ * the other direction, CA::Context+0x78 = CA::Render::Context
++ * (retain_render_ctx 0x1853687e0 ldr x0, [x19, #120]).  So the walk goes
++ * back through the CA::Context registry list, whose head is the global at
++ * 0x1ba2da478 (retain_context_with_id 0x185367a5c adrp 0x1ba2da000 /
++ * ldr x19, [x8, #1144]) and whose nodes are CA::Context objects with
++ * +0x00 refcount, +0x08 next, +0x64 local id and +0x70 the layer handed
++ * to set_layer (0x185368e98 str x23, [x20, #112]).
++ * CA::Context+0x28 is NOT reported: the v58 brief took the #40 load at
++ * commit_command 0x185369470 to be a CA::Context field, but there x19 is
++ * the fourth argument, a commit struct on commit_transaction's stack
++ * (0x18536ae18 add x3, x19, #160), so that load is commit-struct+0x28.
++ * CA::Context+0x28 is CA::Transaction*, as commit_transaction shows at
++ * 0x18536a2f4 ldr x0, [x28, #40] -> Transaction::get_value.
++ * Observation only; no decision changes.
++ */
++{
++	uint64_t y35a_g_set = 0, y35a_g_rh = 0, y35a_g_lh = 0;
++	uint32_t y35a_g_lid = 0, y35a_g_pid = 0, y35a_g_p172 = 0;
++	uint32_t y35a_g_p176 = 0, y35a_g_g5 = 0, y35a_g_fl = 0;
++	uint64_t y35a_g_ln = 0, y35a_g_hit = 0, y35a_g_sl = 0;
++	uint32_t y35a_g_cid = 0, y35a_g_i, y35a_g_nn = 0;
++
++	(void)y35a_cbt_read(y35a_cp + 0x08ULL, &y35a_g_fl, sizeof(y35a_g_fl));
++	(void)y35a_cbt_read(y35a_cp + 0x74ULL, &y35a_g_lid, sizeof(y35a_g_lid));
++	(void)y35a_cbt_read(y35a_cp + 0x90ULL, &y35a_g_pid, sizeof(y35a_g_pid));
++	(void)y35a_cbt_read(y35a_cp + 0xacULL, &y35a_g_p172, sizeof(y35a_g_p172));
++	(void)y35a_cbt_read(y35a_cp + 0xb0ULL, &y35a_g_p176, sizeof(y35a_g_p176));
++	(void)y35a_cbt_read(y35a_cp + 0xc0ULL, &y35a_g_set, sizeof(y35a_g_set));
++	(void)y35a_cbt_read(y35a_cp + 0xc8ULL, &y35a_g_rh, sizeof(y35a_g_rh));
++	(void)y35a_cbt_read(y35a_cp + 0xd0ULL, &y35a_g_g5, sizeof(y35a_g_g5));
++	(void)y35a_cbt_read(y35a_cp + 0x128ULL, &y35a_g_lh, sizeof(y35a_g_lh));
++	printf("y35a_gate: ci=%u fl=0x%x set=0x%llx lid=%u rh=0x%llx "
++	    "lh=0x%llx g5=0x%x pid=%u p172=0x%x p176=0x%x\n",
++	    (unsigned int)y35a_ci, (unsigned int)y35a_g_fl,
++	    (unsigned long long)y35a_g_set, (unsigned int)y35a_g_lid,
++	    (unsigned long long)y35a_g_rh, (unsigned long long)y35a_g_lh,
++	    (unsigned int)y35a_g_g5, (unsigned int)y35a_g_pid,
++	    (unsigned int)y35a_g_p172, (unsigned int)y35a_g_p176);
++	(void)y35a_cbt_read(0x1ba2da478ULL + y35a_slide, &y35a_g_ln,
++	    sizeof(y35a_g_ln));
++	for (y35a_g_i = 0; y35a_g_i < 8U && y35a_g_ln != 0 &&
++	    y35a_g_hit == 0; y35a_g_i++) {
++		uint64_t y35a_g_next = 0, y35a_g_r = 0;
++
++		y35a_g_nn++;
++		(void)y35a_cbt_read(y35a_g_ln + 0x78ULL, &y35a_g_r,
++		    sizeof(y35a_g_r));
++		if (y35a_g_r == y35a_cp) {
++			y35a_g_hit = y35a_g_ln;
++			(void)y35a_cbt_read(y35a_g_ln + 0x64ULL, &y35a_g_cid,
++			    sizeof(y35a_g_cid));
++			(void)y35a_cbt_read(y35a_g_ln + 0x70ULL, &y35a_g_sl,
++			    sizeof(y35a_g_sl));
++		}
++		(void)y35a_cbt_read(y35a_g_ln + 0x08ULL, &y35a_g_next,
++		    sizeof(y35a_g_next));
++		if (y35a_g_next == y35a_g_ln) {
++			break;
++		}
++		y35a_g_ln = y35a_g_next;
++	}
++	printf("y35a_gate2: ci=%u ln=%u hit=0x%llx cid=%u sl=0x%llx\n",
++	    (unsigned int)y35a_ci, (unsigned int)y35a_g_nn,
++	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
++	    (unsigned long long)y35a_g_sl);
++}
+ 				(void)y35a_cbt_read(y35a_cp + 0x08ULL, &y35a_cfl, sizeof(y35a_cfl));
+ 				(void)y35a_cbt_read(y35a_cp + 0x90ULL, &y35a_cpid, sizeof(y35a_cpid));
+ 				(void)y35a_cbt_read(y35a_cp + 0xacULL, &y35a_cpid2, sizeof(y35a_cpid2));
