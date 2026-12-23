@@ -1,7 +1,7 @@
 diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 --- a/osfmk/kern/kern_stackshot.c
 +++ b/osfmk/kern/kern_stackshot.c
-@@ -527,8 +527,26 @@
+@@ -527,8 +527,27 @@
  /* v41: unslid range of Server::render_for_time (WindowServer, iOS 12.4.1). */
  #define Y35A_SWP_RFT_LO 0x185445230ULL
  #define Y35A_SWP_RFT_HI 0x185446800ULL
@@ -27,10 +27,36 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 + * by convention, which is why SRV_OFF needs no change.
 + */
 +#define Y35A_SWP_UPD_OFF 0x18ULL
++#define Y35A_SWP_DISP_OFF 0x10ULL
  #define Y35A_SWP_SRV_OFF 0x40ULL
  /* v41: a frame chain may not jump by 1 MiB or more (as in exception.c). */
  #define Y35A_CBT_FP_SPAN 0x100000ULL
-@@ -1115,6 +1133,150 @@
+@@ -836,7 +855,7 @@
+ 		uint64_t y35a_u = y35a_bt[y35a_k] - y35a_slide;
+ 		uint64_t y35a_fu = y35a_fps[y35a_k];
+ 		uint64_t y35a_r19 = 0, y35a_r26 = 0, y35a_ctxs = 0, y35a_ctxn = 0, y35a_disp = 0;
+-		uint64_t y35a_upd10 = 0, y35a_upd20 = 0;
++		uint64_t y35a_upd10 = 0, y35a_upd20 = 0, y35a_disp_x20 = 0;
+ 		uint32_t y35a_srv108 = 0, y35a_srvb0 = 0, y35a_updb8 = 0, y35a_updc0 = 0;
+ 		uint32_t y35a_upd210 = 0, y35a_upd218 = 0;
+ 		uint32_t y35a_d1c0 = 0, y35a_d254 = 0, y35a_d450 = 0;
+@@ -887,6 +906,15 @@
+ 		}
+ 		/* y35a_fu is the finish_update frame of the frame that called
+ 		 * ret_pc; its prologue saved the caller's x19 and x26. */
++		/*
++		 * v60: x20 is this (the Display) and x21 the Update argument.  The
++		 * saved slots are fp-16 and fp-24 (185487eb4 stp x20,x19,[sp,#128]
++		 * and 185487eb0 stp x22,x21,[sp,#112], with fp = sp+144).  The
++		 * probe reads the Display straight from x20's slot so the display
++		 * family can be checked against Server+0x58 below.
++		 */
++		(void)y35a_cbt_read(y35a_fu - Y35A_SWP_DISP_OFF, &y35a_disp_x20,
++		    sizeof(y35a_disp_x20));
+ 		y35a_have_r19 = y35a_cbt_read(y35a_fu - Y35A_SWP_UPD_OFF, &y35a_r19, sizeof(y35a_r19));
+ 		(void)y35a_cbt_read(y35a_fu - Y35A_SWP_SRV_OFF, &y35a_r26, sizeof(y35a_r26));
+ 		if (y35a_r26 != 0) {
+@@ -1115,6 +1143,161 @@
  	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
  	    (unsigned long long)y35a_g_sl);
  }
@@ -74,7 +100,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	int y35a_q_g0 = 0, y35a_q_g2a = 0, y35a_q_g2b = 0, y35a_q_g5 = 0;
 +	/* 1 = pass, 0 = reject, negative = cannot decide without calling in */
 +	int y35a_q_g3 = 0, y35a_q_g4 = 0;
-+	uint32_t y35a_q_base_ok = 0;
++	uint32_t y35a_q_base_ok = 0, y35a_q_disp_ok = 0;
 +	float y35a_q_s0 = 0.0f, y35a_q_s1 = 0.0f;
 +
 +	/* G0: the third argument, Layer*, is the x24 the prologue saved.  The
@@ -164,11 +190,22 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	 * base pointer is wrong and every update field on the line is void. */
 +	y35a_q_base_ok = ((y35a_q_u536 & 0x0C00U) == 0x0C00U) ? 1U : 0U;
 +
-+	printf("y35a_gate6: ci=%u ptr=0x%llx base=%u G0=%d G2a=%d G2b=%d G3=%d G4=%d "
++	/*
++	 * Display self-check.  y35a_disp came from *(Server+0x58); x20 in the
++	 * finish_update frame is the same object, so the two must agree.  If they
++	 * do not, the Display-derived fields (d1c0, d1a0, d604 and the rest) are
++	 * reading something else.
++	 */
++	y35a_q_disp_ok = (y35a_disp != 0 && y35a_disp_x20 != 0 &&
++	    y35a_disp == y35a_disp_x20) ? 1U : 0U;
++
++	printf("y35a_gate6: ci=%u ptr=0x%llx base=%u disp=%u dx20=0x%llx "
++	    "G0=%d G2a=%d G2b=%d G3=%d G4=%d "
 +	    "G5=%d s0=0x%x s1=0x%x u536=0x%x u538=0x%x u232=0x%llx u244=0x%x "
 +	    "lh=0x%llx lh8=0x%x c220=0x%x root=0x%llx verdict=%s\n",
 +	    (unsigned int)y35a_ci, (unsigned long long)y35a_cp,
-+	    (unsigned int)y35a_q_base_ok,
++	    (unsigned int)y35a_q_base_ok, (unsigned int)y35a_q_disp_ok,
++	    (unsigned long long)y35a_disp_x20,
 +	    y35a_q_g0, y35a_q_g2a, y35a_q_g2b, y35a_q_g3, y35a_q_g4, y35a_q_g5,
 +	    (unsigned int)y35a_q_208, (unsigned int)y35a_q_528,
 +	    (unsigned int)y35a_q_u536, (unsigned int)y35a_q_u538,
