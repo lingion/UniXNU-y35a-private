@@ -48,6 +48,7 @@ MEASURED = {
     "e484fa687a66d751": "r208-ios12-bringup-v47-swapsem",
     "3f34b7af707b5887": "r208-ios12-bringup-v48",
     "b62d59e3ff80e957": "r208-ios12-bringup-v49",
+    "80fe5764f6372922": "r208-ios12-bringup-v52",
 }
 M7_PREFIX = "58b33c19fb1b4bb0"
 # Slots the exp43 row requires but the M7 chain never writes. Reusing the
