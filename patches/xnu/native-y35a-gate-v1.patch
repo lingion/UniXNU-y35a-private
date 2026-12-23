@@ -1,0 +1,52 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -863,6 +863,39 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 				(void)y35a_cbt_read(y35a_ctxs + (uint64_t)y35a_ci * 16ULL, &y35a_cp, sizeof(y35a_cp));
+ 				if (y35a_cp == 0) {
+ 					continue;
++				}
++				/*
++				 * v57: the add_context gate inputs, read from the same
++				 * Context the walker already has.  CA::Render::Context::
++				 * root_layer_handle (0x18533c800) opens with
++				 *   ldr x2, [x0, #192]     ; root layer CNID
++				 *   cbz x2, ...            ; zero -> return null
++				 *   ldr x0, [x19, #200]!   ; cached Handle
++				 * so Context+192 decides whether a handle can exist at
++				 * all.  The walker only ever read +200 (0xc8); the CNID
++				 * at +192 was never sampled, which is why a context that
++				 * never registered a root layer looked identical to one
++				 * that did.  Print both, plus the G2 LayerHost and the G5
++				 * timestamp, so the next run names the gate instead of
++				 * inferring it.  Observation only; no decision changes.
++				 */
++				{
++					uint64_t y35a_g_flags = 0, y35a_g_cnid = 0;
++					uint64_t y35a_g_rh = 0, y35a_g_lh = 0;
++					uint32_t y35a_g_ts = 0;
++
++					(void)y35a_cbt_read(y35a_cp + 0x08ULL, &y35a_g_flags,
++					    sizeof(y35a_g_flags));
++					(void)y35a_cbt_read(y35a_cp + 0xc0ULL, &y35a_g_cnid,
++					    sizeof(y35a_g_cnid));
++					(void)y35a_cbt_read(y35a_cp + 0xc8ULL, &y35a_g_rh,
++					    sizeof(y35a_g_rh));
++					(void)y35a_cbt_read(y35a_cp + 0x128ULL, &y35a_g_lh,
++					    sizeof(y35a_g_lh));
++					(void)y35a_cbt_read(y35a_cp + 0xd0ULL, &y35a_g_ts,
++					    sizeof(y35a_g_ts));
++					printf("y35a_gate: ci=%u pid=%u flags=0x%llx "
++					    "cnid=0x%llx rh=0x%llx lh=0x%llx ts=%u "
++					    "g1_cnid0=%u\n",
++					    (unsigned int)y35a_ci,
++					    (unsigned int)y35a_cpid,
++					    (unsigned long long)y35a_g_flags,
++					    (unsigned long long)y35a_g_cnid,
++					    (unsigned long long)y35a_g_rh,
++					    (unsigned long long)y35a_g_lh,
++					    (unsigned int)y35a_g_ts,
++					    (unsigned int)(y35a_g_cnid == 0));
+ 				}
+ 				(void)y35a_cbt_read(y35a_cp + 0xc8ULL, &y35a_crooth, sizeof(y35a_crooth));
+ 				(void)y35a_cbt_read(y35a_cp + 0xd0ULL, &y35a_clvl, sizeof(y35a_clvl));
