@@ -1,7 +1,36 @@
 diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 --- a/osfmk/kern/kern_stackshot.c
 +++ b/osfmk/kern/kern_stackshot.c
-@@ -1115,6 +1115,150 @@
+@@ -527,8 +527,26 @@
+ /* v41: unslid range of Server::render_for_time (WindowServer, iOS 12.4.1). */
+ #define Y35A_SWP_RFT_LO 0x185445230ULL
+ #define Y35A_SWP_RFT_HI 0x185446800ULL
+-/* v41: user offsets of the saved x19 and x26 in a finish_update frame. */
+-#define Y35A_SWP_UPD_OFF 0x08ULL
++/*
++ * Offsets of the saved registers in a finish_update frame, measured from the
++ * frame pointer.
++ *
++ * v60: the update pointer was read from the saved x19, and x19 is not one of
++ * this function's arguments.  finish_update is declared
++ * finish_update(Update*, unsigned) and its prologue is
++ *   185487ec4 mov x23,x2 ; 185487ec8 mov x21,x1 ; 185487ecc mov x20,x0
++ * so the Update* arrives in x21 and is moved there, while x19 keeps whatever
++ * the caller left in it.  With
++ *   185487e94 stp d15,d14,[sp,#-160]!
++ *   185487eb0 stp x22,x21,[sp,#112]      ; x21 at fp-24
++ *   185487eb4 stp x20,x19,[sp,#128]      ; x19 at fp-8
++ *   185487eb8 stp x29,x30,[sp,#144] ; 185487ebc add x29,sp,#144  ; fp = sp+144
++ * the slots are x21 fp-24, x19 fp-8, x26 fp-64.  v41 read fp-8 and so
++ * reported the caller's x19; v60 reads fp-24 and reports the argument.
++ * x26 is still the right slot for the Server because callers pass it there
++ * by convention, which is why SRV_OFF needs no change.
++ */
++#define Y35A_SWP_UPD_OFF 0x18ULL
+ #define Y35A_SWP_SRV_OFF 0x40ULL
+ /* v41: a frame chain may not jump by 1 MiB or more (as in exception.c). */
+ #define Y35A_CBT_FP_SPAN 0x100000ULL
+@@ -1115,6 +1133,150 @@
  	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
  	    (unsigned long long)y35a_g_sl);
  }
