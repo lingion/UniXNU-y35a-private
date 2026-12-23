@@ -1,0 +1,45 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -609,6 +609,7 @@
+ 	 * a backing store existing.
+ 	 */
+ 	uint32_t y35a_co = 0;
++	uint32_t y35a_co_ok = 0;
+ 	uint64_t y35a_p = 0;
+ 	uint32_t y35a_f4 = 0;
+ 	uint32_t y35a_g60000 = 0;
+@@ -686,9 +687,16 @@
+ 			 * report the flag word that decides whether -[CALayer display]
+ 			 * runs or returns immediately.
+ 			 */
+-			(void)y35a_cbt_read(0x1b81c6874ULL + y35a_slide, &y35a_co,
+-			    sizeof(y35a_co));
+-			if (y35a_co < 0x1000U) {
++			/*
++			 * v56: co == 0 is ambiguous -- copyin zeroes the destination on
++			 * failure, so 0 means either the global could not be read or it
++			 * really is 0. Follow only when it is a plausible ivar offset, and
++			 * report whether the chain got as far as the flag word instead of
++			 * printing a value that came from a failed read.
++			 */
++			y35a_co_ok = (uint32_t)y35a_cbt_read(
++			    0x1b81c6874ULL + y35a_slide, &y35a_co, sizeof(y35a_co));
++			if (y35a_co_ok && y35a_co != 0U && y35a_co < 0x1000U) {
+ 				(void)y35a_cbt_read(y35a_lyr + y35a_co + 8ULL,
+ 				    &y35a_p, sizeof(y35a_p));
+ 			}
+@@ -697,11 +705,11 @@
+ 				    sizeof(y35a_f4));
+ 			}
+ 			y35a_g60000 = (y35a_f4 & 0x60000U) ? 1U : 0U;
+-			printf("y35a_lyrd2: ci=%u d=%u ptr=0x%llx co=%d "
++			printf("y35a_lyrd2: ci=%u d=%u ptr=0x%llx co=%d ok=%u "
+ 			    "p=0x%llx f4=0x%x g60000=%u\n",
+ 			    (unsigned int)y35a_ci, (unsigned int)y35a_d,
+ 			    (unsigned long long)y35a_lyr,
+-			    (int)y35a_co,
++			    (int)y35a_co, (unsigned int)y35a_co_ok,
+ 			    (unsigned long long)y35a_p,
+ 			    (unsigned int)y35a_f4, (unsigned int)y35a_g60000);
+ 		}
