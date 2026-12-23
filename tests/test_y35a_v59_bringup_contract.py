@@ -360,15 +360,15 @@ def test_gate6_line_is_parsed_into_a_verdict(capsys):
         "d1540=0x3fcee d1544=0x0 g1540=0x3fcee b20=0 "
         "dmode=0xffffffffffffffff m57=f d416=0x40 b3=0 d448=0x540100 b15=0",
         "y35a_gate6: ci=1 ptr=0x101e01310 base=1 disp=1 dx20=0x101b03550 "
-        "G0=1 G2a=1 G2b=1 G3=1 G4=1 G5=0 "
+        "G0=-1 G2a=1 G2b=1 G3=1 G4=1 G5=0 "
         "s0=0x453b7000 s1=0x447a0000 u536=0x0 u538=0x0 u232=0x0 u244=0x0 "
-        "lh=0x0 lh8=0x0 c220=0x0 root=0x101b04f90 rootc=0x101b04f90 verdict=reject",
+        "lh=0x0 lh8=0x0 c220=0x0 verdict=reject",
     ]
     assert dec.report(lines) == 0
     out = capsys.readouterr().out
     assert "add_context gates (v60 y35a_gate6)" in out
     assert ("ci=1 ptr=0x101e01310 base=1 disp=1 dx20=0x101b03550 "
-            "G0=1 G2a=1 G2b=1 G3=1 G4=1 G5=0 -> reject" in out)
+            "G0=-1 G2a=1 G2b=1 G3=1 G4=1 G5=0 -> reject" in out)
     assert "G3: Update+536 bit4 = 0 -> pass" in out
     assert "G4: Update+232=0x0 Update+244=0x0 -> pass" in out
     assert "0x185364c18 b.gt rejects, s0 > s1" in out
@@ -384,9 +384,9 @@ def test_gate6_flags_a_wrong_update_base(capsys):
         "d1540=0x3fcee d1544=0x0 g1540=0x3fcee b20=0 "
         "dmode=0xffffffffffffffff m57=f d416=0x40 b3=0 d448=0x540100 b15=0",
         "y35a_gate6: ci=1 ptr=0x101e01310 base=0 disp=1 dx20=0x101b03550 "
-        "G0=1 G2a=1 G2b=1 G3=1 G4=1 "
+        "G0=-1 G2a=1 G2b=1 G3=1 G4=1 "
         "G5=0 s0=0x453b7000 s1=0x447a0000 u536=0x808 u538=0xa4 u232=0x0 "
-        "u244=0x0 lh=0x0 lh8=0x0 c220=0x0 root=0x101b04f90 rootc=0x101b04f90 verdict=reject",
+        "u244=0x0 lh=0x0 lh8=0x0 c220=0x0 verdict=reject",
     ]
     assert dec.report(lines) == 0
     out = capsys.readouterr().out
@@ -402,9 +402,9 @@ def test_gate6_says_unknown_when_g4_needs_the_callee(capsys):
         "d1540=0x3fcee d1544=0x0 g1540=0x3fcee b20=0 "
         "dmode=0xffffffffffffffff m57=f d416=0x40 b3=0 d448=0x540100 b15=0",
         "y35a_gate6: ci=2 ptr=0x101b02c70 base=1 disp=1 dx20=0x101b03550 "
-        "G0=1 G2a=1 G2b=1 G3=1 G4=-1 G5=1 "
+        "G0=-1 G2a=1 G2b=1 G3=1 G4=-1 G5=1 "
         "s0=0x0 s1=0x447a0000 u536=0x0 u538=0x0 u232=0x101b00100 "
-        "u244=0x0 lh=0x0 lh8=0x0 c220=0x0 root=0x101b04f90 rootc=0x101b04f90 verdict=unknown",
+        "u244=0x0 lh=0x0 lh8=0x0 c220=0x0 verdict=unknown",
     ]
     assert dec.report(lines) == 0
     out = capsys.readouterr().out
