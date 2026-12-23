@@ -170,6 +170,9 @@ def test_patch_self_checks_the_base_and_the_display():
     # both reasons have to stay in the patch, not only here
     assert "185445790 and w10, w8, #0xfffff7ff" in PATCH.read_text()
     assert "1853654f0 and  w9, w10, #0xfffffbff" in PATCH.read_text()
+    # the bit-10 clear is conditional, so a check requiring bit 10 clear would
+    # also be wrong; the branch has to stay documented
+    assert "18536542c tbnz w8, #23, 0x1853654d8" in PATCH.read_text()
     # and the condition must not be duplicated
     assert added.count("y35a_q_528 == 0x7F800000U") == 1
     assert "y35a_q_disp_ok = (y35a_disp != 0 && y35a_disp_x20 != 0 &&" in added

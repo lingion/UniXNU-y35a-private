@@ -71,7 +71,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  		y35a_have_r19 = y35a_cbt_read(y35a_fu - Y35A_SWP_UPD_OFF, &y35a_r19, sizeof(y35a_r19));
  		(void)y35a_cbt_read(y35a_fu - Y35A_SWP_SRV_OFF, &y35a_r26, sizeof(y35a_r26));
  		if (y35a_r26 != 0) {
-@@ -1114,6 +1158,247 @@
+@@ -1114,6 +1158,251 @@
  	    (unsigned int)y35a_ci, (unsigned int)y35a_g_nn,
  	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
  	    (unsigned long long)y35a_g_sl);
@@ -264,15 +264,19 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	 * +536 is deliberately NOT a marker: two of its bits are rewritten from
 +	 * runtime data before the gates read them.
 +	 *
-+	 * bit 10 is cleared inside add_context itself:
++	 * bit 10 is cleared inside add_context, on a path the caller selects:
 +	 *   185364c48 add  x19, x21, #536   ; x19 = Update+536
 +	 *   185364f50 str  x19, [sp, #24]   ; the only store to that slot
 +	 *   1853653e0 ldr  x11, [sp, #24]   ; the only write to x11 there
++	 *   18536542c tbnz w8, #23, 0x1853654d8   ; x8 = [sp,#256], a caller
++	 *                                        ; flag word, so this is a branch
 +	 *   1853654f0 and  w9, w10, #0xfffffbff  ; 0x400 is the only clear bit
 +	 *   1853654f4 strh w9, [x11]
-+	 * so the ctor's 0xC00 or 0xC08 becomes 0x800 or 0x808, which is exactly
-+	 * what v58c measured.  The clear happens after render_for_time's last
-+	 * write at 1854457a0 and before the gate reads at 185364c30.
++	 * taken, the ctor's 0xC00 or 0xC08 becomes 0x800 or 0x808, which is what
++	 * v58c measured.  The branch is why the slot is not a reliable marker: a
++	 * run that takes the other path keeps bit 10 set and would fail a check
++	 * that required it clear.  It happens after render_for_time's last write
++	 * at 1854457a0 and before the gate reads at 185364c30.
 +	 *
 +	 * bit 11 is replaced from runtime data by render_for_time:
 +	 *   185445774 and w9, w27, w8            ; w8 = eor(vcall result, 1)
