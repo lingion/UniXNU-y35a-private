@@ -352,6 +352,23 @@ def test_ctor_invariant_flags_a_foreign_d1540(capsys):
     assert "misses 0x" not in out
 
 
+def test_d1540_report_names_the_bits_that_cannot_coexist(capsys):
+    """A ctor word has bit 0 clear and bits 2 and 15 set. The only masks in the
+    file clear bit 12 (0x1852ca83c), bit 1 (0x185491408) and bit 35 of +1544
+    (0x185451e68), so nothing produces a word with bit 0 set and bits 2/15
+    clear. The report names those bits instead of only the missing ones."""
+    line = ("y35a_asm: swap=1 why=2 d449=0x0 b7=0 d992=0 b1=0 d994=0 b1=0 "
+            "d1540=0x81001 d1544=0x0 g1540=0x81001 b20=0 "
+            "dmode=0xffffffffffffffff m57=f d416=0x40 b3=0 "
+            "d448=0x540100 b15=0")
+    assert dec.report([line]) == 0
+    out = capsys.readouterr().out
+    assert "bit0 set (ctor leaves it clear)" in out
+    assert "bit2 clear (ctor sets it)" in out
+    assert "bit15 clear (ctor sets it)" in out
+    assert "no writer produces that combination" in out
+
+
 def test_d1544_range_check_flags_bits_outside_the_ctor_mask(capsys):
     """+1544 is written by 0x1852cc608 and x8,x9,x8 ; 0x1852cc620 lsr x8,x8,#32
     ; 0x1852cc624 strh w8,[x19,#1544], so it can only carry bits of 0x8F82.
