@@ -84,7 +84,7 @@ SWPX = re.compile(
 GATE = re.compile(r"^y35a_gate: ci=(\d+) .*?(?:host|lh)=(0x[0-9a-f]+)")
 
 GATE6 = re.compile(
-    r"^y35a_gate6: ci=(\d+) ptr=(0x[0-9a-f]+) G0=(-?\d+) G2a=(-?\d+) "
+    r"^y35a_gate6: ci=(\d+) ptr=(0x[0-9a-f]+) base=(\d+) G0=(-?\d+) G2a=(-?\d+) "
     r"G2b=(-?\d+) G3=(-?\d+) G4=(-?\d+) G5=(-?\d+) "
     r"s0=(0x[0-9a-f]+) s1=(0x[0-9a-f]+) u536=(0x[0-9a-f]+) "
     r"u538=(0x[0-9a-f]+) u232=(0x[0-9a-f]+) u244=(0x[0-9a-f]+) "
@@ -166,12 +166,13 @@ def parse(lines):
         m = GATE6.match(line)
         if m:
             g = m.groups()
-            gate6[int(g[0])] = dict(ptr=g[1], g0=int(g[2]), g2a=int(g[3]),
-                                    g2b=int(g[4]), g3=int(g[5]), g4=int(g[6]),
-                                    g5=int(g[7]), s0=g[8], s1=g[9],
-                                    u536=g[10], u538=g[11], u232=g[12],
-                                    u244=g[13], lh=g[14], lh8=g[15],
-                                    c220=g[16], root=g[17], verdict=g[18])
+            gate6[int(g[0])] = dict(ptr=g[1], base=int(g[2]), g0=int(g[3]),
+                                    g2a=int(g[4]), g2b=int(g[5]),
+                                    g3=int(g[6]), g4=int(g[7]), g5=int(g[8]),
+                                    s0=g[9], s1=g[10], u536=g[11], u538=g[12],
+                                    u232=g[13], u244=g[14], lh=g[15],
+                                    lh8=g[16], c220=g[17], root=g[18],
+                                    verdict=g[19])
             continue
         m = GATE.match(line)
         if m:
@@ -344,9 +345,13 @@ def report(lines):
             def mark(v):
                 return {1: "pass", 0: "reject"}.get(v, "unknown")
 
-            print(f"  ci={ci} ptr={g['ptr']} G0={g['g0']} G2a={g['g2a']} "
-                  f"G2b={g['g2b']} G3={g['g3']} G4={g['g4']} G5={g['g5']} "
-                  f"-> {g['verdict']}")
+            print(f"  ci={ci} ptr={g['ptr']} base={g['base']} G0={g['g0']} "
+                  f"G2a={g['g2a']} G2b={g['g2b']} G3={g['g3']} G4={g['g4']} "
+                  f"G5={g['g5']} -> {g['verdict']}")
+            if not g["base"]:
+                print("    BASE CHECK FAILED: Update+536 misses bits 10/11 "
+                      "(0x0C00), so the Update pointer is wrong and every "
+                      "update field on this line is void")
             print(f"    G3: Update+536 bit4 = "
                   f"{(int(g['u536'], 16) >> 4) & 1} -> {mark(g['g3'])}"
                   "   (0x18535ca6c tbz w9,#4 returns 1)")
