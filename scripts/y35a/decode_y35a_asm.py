@@ -220,9 +220,15 @@ def report(lines):
         # +1544 can only carry bits of the ctor mask 0x8F82: the ctor writes
         # it with 0x1852cc608 and x8,x9,x8 ; 0x1852cc620 lsr x8,x8,#32 ;
         # 0x1852cc624 strh w8,[x19,#1544], so it is (old & 0x8F82), not a
-        # constant. A set bit outside that mask therefore proves the word was
-        # never produced by this ctor. This is a range check, not an equality
-        # check, for the same reason 0x3FCEE is not usable: and does not set.
+        # constant. A set bit outside that mask is evidence the word was not
+        # produced by this ctor. This is a range check, not an equality check,
+        # for the same reason 0x3FCEE is not usable: and does not set.
+        #
+        # Neither check says which write made a value wrong. finish_update
+        # 0x185489808-0x185489cf0 is a plain check-then-set RMW on bit 19
+        # (ldr ; tbz bit19 -> 0x185489cdc ; orr w9,w8,#0x80000 ; str), so a
+        # capture showing bit 19 set simply means that store has run; it is
+        # idempotent, not evidence of an inconsistency.
         if int(r["d1544"], 16) & 0xFFFF & ~0x8F82:
             notes.append(f"+1544 {r['d1544']} has bits outside the ctor mask "
                          "0x8F82 (0x1852cc608 and, 0x1852cc624 strh): "
@@ -233,8 +239,8 @@ def report(lines):
                          f"{0x9004 & ~int(r['d1540'], 16):x} of 0x9004, the "
                          "only bits 0x1852cc61c orr sets unconditionally "
                          "(the and above only filters malloc leftovers): "
-                         "d1540 is not a constructed Display, so the bit6 and "
-                         "bit21 notes are skipped")
+                         "d1540 does not match a constructed Display, so the "
+                         "bit6 and bit21 notes are skipped")
         if r["b3"] == 0:
             info.append("+416 bit3 clear: has_hdr_clone returns 0 early")
         if trusted and not (int(r["d1540"], 16) >> 21) & 1:
