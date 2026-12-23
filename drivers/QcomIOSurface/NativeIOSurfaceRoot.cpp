@@ -25,6 +25,15 @@
 extern "C" {
 volatile uint32_t native_iosurface_started = 0;  // TMARK 0xED mirror
 volatile uint32_t native_iosurface_creates = 0;
+/*
+ * Per-pid create counts. The IOLog ring is a fixed 53232-byte window, so the
+ * create lines from SpringBoard's bring-up are overwritten long before a
+ * capture happens; these counters survive that and answer the one question
+ * the ring cannot: did SpringBoard ever create a surface at all.
+ */
+volatile uint32_t native_iosurface_creates_sb = 0;
+volatile uint32_t native_iosurface_creates_bb = 0;
+volatile uint32_t native_iosurface_creates_other = 0;
 volatile uint32_t native_iosurface_rejects = 0;
 volatile uint32_t native_iosurface_last_selector = 0;
 }
@@ -659,6 +668,17 @@ IOReturn QcomIOSurfaceRoot::createLocked(const CreateParams &p, uint32_t *id) {
   }
   *id = nid;
   ++native_iosurface_creates;
+  {
+    const int cpid = proc_selfpid();
+
+    if (cpid == kSbPid) {
+      ++native_iosurface_creates_sb;
+    } else if (cpid == kBBPid) {
+      ++native_iosurface_creates_bb;
+    } else {
+      ++native_iosurface_creates_other;
+    }
+  }
   // Gate held: copy the facts now, the caller logs after unlocking. bmd is
   // non-null here (checked above); phys stays 0 if the segment is unavailable.
   if (createLogDue() || sbCreateLogDue(nid) || bbCreateLogDue()) {

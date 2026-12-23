@@ -784,6 +784,25 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     IOLog("Y35A-DISP: BlitStat swap=%u sid=%u nz=%u/1024 sum=%08x px0=%06x "
           "pxQ1=%06x pxMid=%06x\n",
           swaps, blitSid, bnz, bsum, bpx0, bpxQ1, bpxMid);
+  /*
+   * Per-pid IOSurface create counts. The IOLog ring is a fixed window, so the
+   * create lines from SpringBoard's bring-up are gone by capture time; these
+   * counters are not. Printed on the same sparse SwapEnd gate as the lines
+   * above so a steady-state frame pays nothing.
+   */
+  if (isSwapEnd && (swapN < 5 || swapN == 9 || swapN == 14 ||
+                    swapN == 19 || swapN % 30 == 0)) {
+    extern volatile uint32_t native_iosurface_creates_sb;
+    extern volatile uint32_t native_iosurface_creates_bb;
+    extern volatile uint32_t native_iosurface_creates_other;
+    extern volatile uint32_t native_iosurface_creates;
+
+    IOLog("Y35A-DISP: SurfCreate swap=%u total=%u sb=%u bb=%u other=%u\n",
+          swaps, (unsigned int)native_iosurface_creates,
+          (unsigned int)native_iosurface_creates_sb,
+          (unsigned int)native_iosurface_creates_bb,
+          (unsigned int)native_iosurface_creates_other);
+  }
   // W36B-2: next to BlitStat (same gate, same log budget): whole-surface
   // non-zero count + first hit, kernel clock, and hdr0..3 (rw[20..23]).
   if (isSwapEnd && blitValid)
