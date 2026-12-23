@@ -234,6 +234,17 @@ def report(lines):
                          "0x8F82 (0x1852cc608 and, 0x1852cc624 strh): "
                          "not ctor-initialised memory")
         v = int(r["d1540"], 16)
+        # Bit 0 is the hardest single bit in this word: the ctor's mask
+        # 0x8F8200036CEA has it clear and its orr 0x9004 has it clear, and all
+        # ten later stores are read-modify-write with masks 0xFFFFFFFFFFFFEFFF
+        # (0x1852ca83c), 0xFFFFFFFFFFFFFFFD (0x185491408) and ors of
+        # 0x20000000 / 0x200000 / 0x80 / 0x8000, none of which touches bit 0.
+        # A word with bit 0 set therefore never came out of this Display.
+        if v & 1:
+            notes.append(f"+1540 {r['d1540']} has bit 0 set; the ctor mask "
+                         "0x8F8200036CEA and its orr 0x9004 both leave bit 0 "
+                         "clear and no writer sets it, so this word is not a "
+                         "Display flag word")
         trusted = (v & 0x9004) == 0x9004
         if not trusted:
             # bit 2 and bit 15 are orr-unconditional, and bit 0 is cleared by

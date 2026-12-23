@@ -352,6 +352,26 @@ def test_ctor_invariant_flags_a_foreign_d1540(capsys):
     assert "misses 0x" not in out
 
 
+def test_d1540_bit0_is_never_set_by_any_writer(capsys):
+    """The ctor mask 0x8F8200036CEA and its orr 0x9004 both leave bit 0 clear,
+    and all ten later stores are read-modify-write with masks 0x...EFFF and
+    0x...FFFD or ors of 0x20000000/0x200000/0x80/0x8000. Bit 0 therefore never
+    becomes 1, so a word carrying it is not a Display flag word."""
+    line = ("y35a_asm: swap=1 why=2 d449=0x0 b7=0 d992=0 b1=0 d994=0 b1=0 "
+            "d1540=%s d1544=0x0 g1540=%s b20=0 "
+            "dmode=0xffffffffffffffff m57=f d416=0x40 b3=0 "
+            "d448=0x540100 b15=0")
+    assert dec.report([line % ("0x1001", "0x1001")]) == 0
+    out = capsys.readouterr().out
+    assert "has bit 0 set" in out
+    assert "this word is not a Display flag word" in out
+
+    # 0x9004 has bit 0 clear and all three orr bits, so it is not flagged
+    assert dec.report([line % ("0x9004", "0x9004")]) == 0
+    out = capsys.readouterr().out
+    assert "has bit 0 set" not in out
+
+
 def test_d1540_report_names_the_bits_that_cannot_coexist(capsys):
     """A ctor word has bit 0 clear and bits 2 and 15 set. The only masks in the
     file clear bit 12 (0x1852ca83c), bit 1 (0x185491408) and bit 35 of +1544
