@@ -1,7 +1,8 @@
 diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index cdfd274..f2a80e2 100644
 --- a/osfmk/kern/kern_stackshot.c
 +++ b/osfmk/kern/kern_stackshot.c
-@@ -836,12 +836,50 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -836,12 +836,102 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  		uint64_t y35a_u = y35a_bt[y35a_k] - y35a_slide;
  		uint64_t y35a_fu = y35a_fps[y35a_k];
  		uint64_t y35a_r19 = 0, y35a_r26 = 0, y35a_ctxs = 0, y35a_ctxn = 0, y35a_disp = 0;
@@ -50,10 +51,62 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +		uint32_t y35a_g1540b20 = 0, y35a_a449b7 = 0, y35a_a416b3 = 0;
 +		uint32_t y35a_a448b15 = 0, y35a_a992b1 = 0, y35a_a994b1 = 0;
 +		uint32_t y35a_a_mode = 0, y35a_a_page = 0;
++		/*
++		 * v62: the Display fields the 185488694 SwapSetLayer(index, NULL)
++		 * call is decided by, and the per-layer record that holds the
++		 * Buffer whose two surface slots gate it.
++		 *
++		 * y35a_disp is the Display object (*(Server+0x58)), so every read
++		 * below is from its base address.  Each offset is the one the
++		 * instruction that touches it uses:
++		 *   +0x604  1540, 4 bytes: 185488140 ldr w8,[x20,#1540] and the
++		 *           low half of the 185488144 bfi x8,x9,#32,#16 pair
++		 *   +0x608  1544, 2 bytes: 18548813c ldrh w9,[x20,#1544]
++		 *   +0x328  808,  8 bytes: 185487ee8 ldr x8,[x20,#808], the
++		 *           detached layer slot delete_detached_layer clears
++		 *           (185487efc bl ...delete_detached_layerEv)
++		 *   +0x3e0  992,  1 byte:  185488664 ldrb w1,[x20,#992] is the
++		 *           layer index handed to that NULL-surface SwapSetLayer
++		 *   +0x3e2  994,  1 byte:  1852cc4f8 strb w22,[x19,#994], the
++		 *           AppleDisplayC2 ctor byte next to 992
++		 *   +0x270  624,  8 bytes: 18548830c madd x8,x25,x8,x20 (x8=0x30)
++		 *           then 185488310 ldr x22,[x8,#624]: layer 0's 48-byte
++		 *           record, i.e. the Buffer pointer
++		 *   +0x290  656,  1 byte:  the same madd base, 18548828c
++		 *           strb w9,[x8,#656] -- record byte 32, not a surface
++		 *   +0x428  1064, 8 bytes: 1854888f4 ldr x19,[x20,#1064] / cbz
++		 *           x19, 0x185488930, the guard on the wrap_buffer call at
++		 *           185488840 (185488840 bl 0x1853d9b1c ; 185488848 str
++		 *           x0,[x22,#32]); d1064 == 0 bypasses wrap_buffer, so
++		 *           Buffer+32 stays 0 and the NULL-surface path is taken
++		 * The record is 48 bytes (185488304 orr w8,wzr,#0x30), so the
++		 * 0x290 byte sits inside the same slot 0x270 names.
++		 * The Buffer's own slots are two dereferences further down:
++		 *   185488524 ldr x10,[x22,#32] / 185488528 cbnz
++		 *   18548852c ldr x10,[x22,#40] / 185488530 cbz -> 185488664
++		 * so both slots empty sends this frame straight to the
++		 * NULL-surface call above, which is the mask=1 the v61 run shows.
++		 * Those two reads are skipped unless the copyin of the Buffer
++		 * pointer itself succeeded, and a skipped read prints the sentinel
++		 * 0xffffffffffffffff (8 bytes) / 0xff (db128)
++		 * plus a y35a_na mask, never 0: "unreadable" and "empty"
++		 * must not look alike here.
++		 * v62 note: Buffer+8 is NOT read.  finish_update has no access
++		 * to [x22,#8] anywhere in 185487e94-185489f00 (zero hits), so a
++		 * db8 field would have had no instruction behind it.  Removed on
++		 * coordinator's instruction (board #572).
++		 * Observation only; no decision changes.
++		 */
++		uint64_t y35a_d808 = 0, y35a_d624 = 0, y35a_d1064 = 0;
++		uint8_t y35a_df656 = 0;
++		uint64_t y35a_db32 = 0, y35a_db40 = 0;
++		uint8_t y35a_db128 = 0;
++		int y35a_d624_ok = 0, y35a_db128_ok = 0;
++		int y35a_d1064_ok = 0;
  		int y35a_have_r19 = 0;
  
  		if (y35a_u < Y35A_SWP_RFT_LO || y35a_u >= Y35A_SWP_RFT_HI) {
-@@ -867,7 +905,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -867,7 +957,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  			(void)y35a_cbt_read(y35a_r19 + 0x318ULL, &y35a_upd218, sizeof(y35a_upd218));
  		}
  		if (y35a_disp != 0) {
@@ -62,11 +115,10 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  			(void)y35a_cbt_read(y35a_disp + 0x1c0ULL, &y35a_d1c0, sizeof(y35a_d1c0));
  			(void)y35a_cbt_read(y35a_disp + 0x254ULL, &y35a_d254, sizeof(y35a_d254));
  			(void)y35a_cbt_read(y35a_disp + 0x450ULL, &y35a_d450, sizeof(y35a_d450));
-@@ -876,18 +914,90 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -876,18 +966,148 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  			(void)y35a_cbt_read(y35a_disp + 0x608ULL, &y35a_d608, sizeof(y35a_d608));
  			(void)y35a_cbt_read(y35a_disp + 0x2fcULL, &y35a_d2fc, sizeof(y35a_d2fc));
  			(void)y35a_cbt_read(y35a_disp + 0x25cULL, &y35a_d25c, sizeof(y35a_d25c));
--		}
 +			/* v59: the use_assembly_surface inputs and the page slots. */
 +			(void)y35a_cbt_read(y35a_disp + 0x1c1ULL, &y35a_d449, sizeof(y35a_d449));
 +			(void)y35a_cbt_read(y35a_disp + 0x3e0ULL, &y35a_d992, sizeof(y35a_d992));
@@ -118,6 +170,64 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +				    sizeof(y35a_s32));
 +			}
 +			y35a_a_page = (y35a_page != 0) ? 1U : 0U;
++			/*
++			 * v62: the layer 0 record and its Buffer.  Both offsets are
++			 * the madd base 18548830c already computed, so 0x270 is
++			 * Display + 48*layer with the 185488310 ldr and 0x290 is
++			 * byte 32 of that same 48-byte record (18548828c strb).
++			 */
++			y35a_d624_ok = y35a_cbt_read(y35a_disp + 0x270ULL, &y35a_d624,
++			    sizeof(y35a_d624));
++			(void)y35a_cbt_read(y35a_disp + 0x328ULL, &y35a_d808,
++			    sizeof(y35a_d808));
++			(void)y35a_cbt_read(y35a_disp + 0x290ULL, &y35a_df656,
++			    sizeof(y35a_df656));
++			y35a_d1064_ok = y35a_cbt_read(y35a_disp + 0x428ULL,
++			    &y35a_d1064, sizeof(y35a_d1064));
++			/*
++			 * The two slots the 185488694 call is decided by:
++			 * 185488524 ldr x10,[x22,#32] / cbnz, then
++			 * 18548852c ldr x10,[x22,#40] / 185488530 cbz.
++			 * Skipped when the Buffer pointer itself did not copy in,
++			 * and the print below then shows the sentinel, never 0.
++			 */
++			if (y35a_d624_ok) {
++				(void)y35a_cbt_read(y35a_d624 + 0x20ULL, &y35a_db32,
++				    sizeof(y35a_db32));
++				(void)y35a_cbt_read(y35a_d624 + 0x28ULL, &y35a_db40,
++				    sizeof(y35a_db40));
++				y35a_db128_ok = y35a_cbt_read(y35a_d624 + 0x80ULL,
++				    &y35a_db128, sizeof(y35a_db128));
++			}
+ 		}
++		printf("y35a_disp: d1540=%08x b7=%u b15=%u d1544=%04x d808=%016llx "
++		    "d992=%u d994=%u d1064=%016llx\n",
++		    (unsigned int)y35a_d1540, (unsigned int)y35a_a449b7,
++		    (unsigned int)y35a_a448b15, (unsigned int)y35a_d1544,
++		    (unsigned long long)y35a_d808, (unsigned int)y35a_d992,
++		    (unsigned int)y35a_d994,
++		    y35a_d1064_ok ? (unsigned long long)y35a_d1064 :
++		    0xffffffffffffffffULL);
++		printf("y35a_layer0: d624=%016llx db32=%016llx db40=%016llx "
++		    "db128=%02x df656=%02x\n",
++		    (unsigned long long)y35a_d624,
++		    y35a_d624_ok ? (unsigned long long)y35a_db32 : 0xffffffffffffffffULL,
++		    y35a_d624_ok ? (unsigned long long)y35a_db40 : 0xffffffffffffffffULL,
++		    y35a_db128_ok ? (unsigned int)y35a_db128 : 0xffU,
++		    (unsigned int)y35a_df656);
++		if (y35a_d624_ok == 0 || y35a_db128_ok == 0 ||
++		    y35a_d1064_ok == 0) {
++			/*
++			 * The lines above print a sentinel for every slot they could
++			 * not read: 0xffffffffffffffff for an 8-byte slot and 0xff
++			 * for db128.  This line names them, so "the slot is empty"
++			 * and "the slot was not read" cannot print the same bytes.
++			 * Bit order: 0 d624 (covers db32/db40), 3 db128, 4 d1064.
++			 */
++			printf("y35a_na: mask=0x%x\n",
++			    (unsigned int)((y35a_d624_ok ? 0U : 0x7U) |
++			    (y35a_db128_ok ? 0U : 0x8U) |
++			    (y35a_d1064_ok ? 0U : 0x10U)));
 +		}
 +		printf("y35a_asm: swap=%u why=%u d449=0x%x b7=%u d992=%u b1=%u d994=%u b1=%u "
 +		    "d1540=0x%x d1544=0x%x g1540=0x%llx b20=%u dmode=0x%llx m57=%x "
@@ -157,7 +267,20 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  		if (y35a_ctxs != 0 && y35a_ctxn > 0) {
  			/* v45: one round counter for the layer tree dump; the dump runs on
  			 * the first six why=2 swaps whose swap number a is at most 8, each
-@@ -971,7 +1081,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -968,10 +1188,20 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 	(void)y35a_cbt_read(y35a_cp + 0xb0ULL, &y35a_g_p176, sizeof(y35a_g_p176));
+ 	(void)y35a_cbt_read(y35a_cp + 0xc0ULL, &y35a_g_set, sizeof(y35a_g_set));
+ 	(void)y35a_cbt_read(y35a_cp + 0xc8ULL, &y35a_g_rh, sizeof(y35a_g_rh));
++	/*
++	 * v62: +0xd0 is 208 and it is the G5 gate's s0, not a timestamp:
++	 * 185364c0c ldr s0,[x20,#208] ; 185364c10 ldr s1,[x21,#528].
++	 * The field already carries the gate's name (g5) and the gate's
++	 * label, so no rename is needed here; this note only records why
++	 * g5= must not be read as a time.  The same word also reaches the
++	 * y35a_ctx line as lvl=, where it is the context level the
++	 * commit_command float write sets, which is a second reason not to
++	 * call it a timestamp.
++	 */
  	(void)y35a_cbt_read(y35a_cp + 0xd0ULL, &y35a_g_g5, sizeof(y35a_g_g5));
  	(void)y35a_cbt_read(y35a_cp + 0x128ULL, &y35a_g_lh, sizeof(y35a_g_lh));
  	printf("y35a_gate: ci=%u fl=0x%x set=0x%llx lid=%u rh=0x%llx "

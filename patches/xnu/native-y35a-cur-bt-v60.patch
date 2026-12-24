@@ -71,7 +71,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
  		y35a_have_r19 = y35a_cbt_read(y35a_fu - Y35A_SWP_UPD_OFF, &y35a_r19, sizeof(y35a_r19));
  		(void)y35a_cbt_read(y35a_fu - Y35A_SWP_SRV_OFF, &y35a_r26, sizeof(y35a_r26));
  		if (y35a_r26 != 0) {
-@@ -1114,6 +1158,290 @@
+@@ -1114,6 +1158,311 @@
  	    (unsigned int)y35a_ci, (unsigned int)y35a_g_nn,
  	    (unsigned long long)y35a_g_hit, (unsigned int)y35a_g_cid,
  	    (unsigned long long)y35a_g_sl);
@@ -118,6 +118,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	uint32_t y35a_q_u536 = 0, y35a_q_lh8 = 0, y35a_q_208 = 0, y35a_q_528 = 0;
 +	uint32_t y35a_q_u538 = 0, y35a_q_c220 = 0, y35a_q_u244 = 0;
 +	uint64_t y35a_q_u232 = 0;
++	uint32_t y35a_q_u536b10 = 0, y35a_q_u536w = 0;
 +	int y35a_q_g0 = 0, y35a_q_g2a = 0, y35a_q_g2b = 0, y35a_q_g5 = 0;
 +	/* 1 = pass, 0 = reject, negative = cannot decide without calling in */
 +	int y35a_q_g3 = 0, y35a_q_g4 = 0;
@@ -235,6 +236,25 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +		y35a_q_g3 = 0;          /* deep path, both exits return 0 */
 +	}
 +
++	/*
++	 * Update+536 bit 10, the one line still open.  add_context tests it with
++	 *   185365410 ldrb w9,[x11,#2]        ; +538
++	 *   185365414 ldrh w10,[x11]          ; +536, zero extended
++	 *   185365418 bfi  w10,w9,#16,#8      ; w10 = +538 << 16 | +536
++	 *   18536541c tbnz w10,#10,0x18536542c ; set -> skip the 0x8 store
++	 * where x11 is the [sp,#24] slot that holds x19 = x21+536
++	 * (185364c48 add x19,x21,#536 ; 185364f50 str x19,[sp,#24] ;
++	 * 1853653e0 ldr x11,[sp,#24]).  Bit 10 set means 185365424
++	 * orr w9,w9,#0x8 ; 185365428 str w9,[x21,#184] never runs, so
++	 * Update+184 bit 3 stays clear.  u536w is that bfi result exactly:
++	 * bits 24..31 are zero because ldrh zero extends, so the extra
++	 * bytes the 32-bit read picks up above +538 are masked off.  Both
++	 * fields come from reads already made above, no extra copyin.
++	 */
++	y35a_q_u536w = (((y35a_q_u538 & 0xffU) << 16) |
++	    (y35a_q_u536 & 0xffffU));
++	y35a_q_u536b10 = (y35a_q_u536w >> 10) & 1U;
++
 +	/* G4: allowed_to_include_context 0x18535cd6c is const.
 +	 *   18535cd84 ldr x0,[x0,#232] ; 18535cd88 cbz x0 -> 0x18535cda0
 +	 *   18535cd8c/90 ldr x8,[x0] ; ldr x8,[x8,#24] ; 18535cd98 blr x8
@@ -346,7 +366,7 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	    "G0=%d G2a=%d G2b=%d G3=%d G4=%d "
 +	    "G5=%d s0=0x%x s1=0x%x u536=0x%x u538=0x%x u232=0x%llx u244=0x%x "
 +	    "lh=0x%llx lh8=0x%x c220=0x%x root=0x%llx rootc=0x%llx "
-+	    "rlyr=0x%llx ok24=%d verdict=%s\n",
++	    "rlyr=0x%llx ok24=%d verdict=%s u536b10=%u u536w=0x%08x\n",
 +	    (unsigned int)y35a_ci, (unsigned long long)y35a_cp,
 +	    (unsigned int)y35a_q_base_ok, (unsigned int)y35a_q_disp_ok,
 +	    (unsigned long long)y35a_disp_x20,
@@ -358,7 +378,8 @@ diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
 +	    (unsigned int)y35a_q_lh8, (unsigned int)y35a_q_c220,
 +	    (unsigned long long)y35a_q_root, (unsigned long long)y35a_q_rootc,
 +	    (unsigned long long)y35a_q_rlyr, (unsigned int)y35a_q_h24ok,
-+	    y35a_q_verdict);
++	    y35a_q_verdict, (unsigned int)y35a_q_u536b10,
++	    (unsigned int)y35a_q_u536w);
  }
  				(void)y35a_cbt_read(y35a_cp + 0x08ULL, &y35a_cfl, sizeof(y35a_cfl));
  				(void)y35a_cbt_read(y35a_cp + 0x90ULL, &y35a_cpid, sizeof(y35a_cpid));
