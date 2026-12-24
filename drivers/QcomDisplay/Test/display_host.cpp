@@ -607,6 +607,30 @@ int main() {
     put32(oobT, kOffEnableMask, 0x9u);
     assert(end(q, fb, oobT) == ErrBounds && q.active == 0 && q.lastWhy == 4);
     assert(q.lastMaskExtra == 0x8);
+    // 18f. M7 v62: mask != 0 with every layer valid != 1 is the lenient drop,
+    // not an empty frame. The frame still completes Ok with no layer left, the
+    // two layer-less causes are counted apart, and +0xcc (the 8-byte null
+    // surface write at 1840c2c44 carries the same bit as +0xc8) shows up as
+    // null == mask without touching the decision.
+    uint64_t i4 = begin(q, fb);
+    t = frame(uint32_t(i4));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{100, 110, W, H});
+    put32(t, kOffValid, 0);          // named by the mask, but not valid
+    put32(t, kOffEnableMaskHi, 1u);  // as the null-surface path writes it
+    const uint32_t e0 = q.emptyMaskFrames, d0 = q.droppedAllFrames, s0 = q.swaps;
+    assert(end(q, fb, t) == Ok && q.active == 0 && q.swaps == s0 + 1);
+    assert(q.lastSwapLayers == 0 && q.lastWhy == 2);
+    assert(q.lastSwapIds[0] == 0 && q.lastSkippedInvalid == 1);
+    assert(q.lastMaskIn == 1 && q.lastMaskHi == 1 && q.lastNullPath == 1);
+    assert(q.droppedAllFrames == d0 + 1 && q.emptyMaskFrames == e0);
+    assert(mem[110 * kStride + 100 * 3] == 0x5a);  // dropped layer not drawn
+    // the empty-mask twin counts on the other side and has no 0xcc evidence
+    i4 = begin(q, fb);
+    t = frame(uint32_t(i4));
+    assert(end(q, fb, t) == Ok);
+    assert(q.lastSwapLayers == 0 && q.lastMaskIn == 0 && q.lastMaskHi == 0);
+    assert(q.lastNullPath == 0 && q.lastWhy == 0);
+    assert(q.emptyMaskFrames == e0 + 1 && q.droppedAllFrames == d0 + 1);
     assert(begin(q, fb) != 0);
     (void)clean;
   }

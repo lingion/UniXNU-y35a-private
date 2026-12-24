@@ -154,6 +154,19 @@ constexpr uint32_t kOffDstRects = 0x50;     // i32[4] x3
 constexpr uint32_t kOffValid = 0x80;        // u32 x3, 1 = valid
 constexpr uint32_t kOffSrcRects = 0x98;     // i32[4] x3
 constexpr uint32_t kOffEnableMask = 0xc8;   // u32, |= 1<<i
+// M7 v62: struct+0xcc (object+0xe4), the u32 companion slot of the enable mask.
+// kern_SwapSetLayer writes +0xc8 with TWO widths, which is what makes the word
+// readable as provenance:
+//   1840c2c44  str d0, [x20, #0xe0]   8 bytes, x20 = fb object, #0xe0 = +0xe4
+//              relative to the fb+0x18 struct base = struct+0xcc. Taken on the
+//              NULL-surface path (`1840c2b7c cbz x2` -> w8 = 1<<index, dup.2s,
+//              orr.8b, str d0): BOTH +0xc8 and +0xcc become 1<<index.
+//   1840c2c68  str w8, [x20, #0xe0]   4 bytes: only +0xc8 is written, +0xcc
+//              keeps whatever it already held.
+// So (struct+0xcc & (1<<i)) != 0 alongside mask bit i is sufficient evidence
+// that layer i took the null-surface write this frame. Read-only telemetry:
+// no decision below consults it (parseSwapEnd keeps deciding on +0xc8 alone).
+constexpr uint32_t kOffEnableMaskHi = 0xcc;  // u32, 0xcc & mask == mask on 2c44
 constexpr uint32_t kOffTransform = 0xd8;    // u32 x3
 constexpr uint32_t kLayerMaskAll = 0x7;
 constexpr uint32_t kTransformMax = 7;
@@ -165,6 +178,8 @@ static_assert(kOffSurfaceIds + 4 * kMaxLayers <= kOffDstRects, "ids/dst");
 static_assert(kOffDstRects + 16 * kMaxLayers <= kOffValid, "dst/valid");
 static_assert(kOffValid + 4 * kMaxLayers <= kOffSrcRects, "valid/src");
 static_assert(kOffSrcRects + 16 * kMaxLayers <= kOffEnableMask, "src/mask");
+static_assert(kOffEnableMask + 4 <= kOffEnableMaskHi, "mask/hi");
+static_assert(kOffEnableMaskHi + 4 <= kOffTransform, "hi/xf");
 static_assert(kOffTransform + 4 * kMaxLayers <= kSwapEndStructBytes, "xf");
 
 struct MethodShape {
@@ -608,6 +623,14 @@ struct SwapFrame {
   uint32_t why = 0;
   uint32_t maskExtra = 0;
   uint32_t skippedInvalid = 0;
+  // M7 v62: maskIn is the enable mask exactly as the wire carries it (f.mask
+  // above has every skipped layer's bit cleared, so it cannot tell a frame
+  // that named nothing from one whose layers were all dropped); maskHi is
+  // struct+0xcc and nullPath the layers set in BOTH words, i.e. the layers
+  // corroborated as having taken the null-surface write at 1840c2c44.
+  uint32_t maskIn = 0;
+  uint32_t maskHi = 0;
+  uint32_t nullPath = 0;
 };
 
 inline uint32_t rd32(const uint8_t *p, uint32_t off) {  // LE, unaligned-safe
@@ -638,6 +661,9 @@ inline uint32_t parseSwapEnd(const void *st, uint32_t bytes, SwapFrame &f) {
   const uint32_t mask = rd32(p, kOffEnableMask);  // read once
   f.maskExtra = mask & ~kLayerMaskAll;
   f.mask = mask;
+  f.maskIn = mask;                                 // wire word, kept unclamped
+  f.maskHi = rd32(p, kOffEnableMaskHi);             // read once (telemetry)
+  f.nullPath = (mask & f.maskHi) & kLayerMaskAll;  // null-surface corroboration
   if (f.maskExtra) {
     f.why = 1;
     if (kStrictSwapEnd) {
@@ -695,6 +721,22 @@ struct Session {
   uint32_t lastWhy = 0;
   uint32_t lastMaskExtra = 0;
   uint32_t lastSkippedInvalid = 0;
+  // M7 v62: lastSwapLayers == 0 has two very different causes and they used to
+  // share one silent path. Split them, plus the 0xcc corroboration of the last
+  // accepted frame (all four are filled in swapEndFrame, next to lastSwapIds):
+  //   lastMaskIn    = enable mask as it arrived, before the lenient clamp
+  //   lastMaskHi    = struct+0xcc
+  //   lastNullPath  = layers set in BOTH words, i.e. the null-surface write
+  //                   at 1840c2c44 this frame (see kOffEnableMaskHi)
+  //   emptyMaskFrames   = accepted frames with lastMaskIn == 0 (nothing named)
+  //   droppedAllFrames  = accepted frames with lastMaskIn != 0 that still end
+  //                       with lastSwapLayers == 0 (every named layer was
+  //                       dropped by the valid != 1 leniency or had no surface)
+  uint32_t lastMaskIn = 0;
+  uint32_t lastMaskHi = 0;
+  uint32_t lastNullPath = 0;
+  uint32_t emptyMaskFrames = 0;
+  uint32_t droppedAllFrames = 0;
   // W35B-2 BlitStat telemetry of the last logged swap (lastBlitValid false
   // until a matching swap number composes a layer). Sampled from the source
   // surface, so an unlogged steady-state frame pays zero overhead.
@@ -760,6 +802,9 @@ struct Session {
     lastWhy = fr.why;
     lastMaskExtra = fr.maskExtra;
     lastSkippedInvalid = fr.skippedInvalid;
+    lastMaskIn = fr.maskIn;
+    lastMaskHi = fr.maskHi;
+    lastNullPath = fr.nullPath;
     if (rc == Ok && fr.swapId != active) rc = ErrState;
     if (rc != Ok) return complete(rc);
     lastSwapLayers = 0;
@@ -767,6 +812,12 @@ struct Session {
       const bool on = (fr.mask & (1u << i)) != 0;
       lastSwapIds[i] = on ? fr.layer[i].surface : 0;
       if (on) ++lastSwapLayers;
+    }
+    // M7 v62: the two layer-less frames, counted apart. Pure bookkeeping: no
+    // branch below reads either counter, so neither can change the verdict.
+    if (!lastSwapLayers) {
+      if (!lastMaskIn) ++emptyMaskFrames;
+      else ++droppedAllFrames;
     }
     Src srcs[kMaxLayers];
     bool use[kMaxLayers] = {false, false, false};

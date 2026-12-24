@@ -636,6 +636,12 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   const uint32_t rejN = rejected ? gRejLog++ : 0;
   const uint32_t why = session.lastWhy, maskExtra = session.lastMaskExtra,
                  skipInv = session.lastSkippedInvalid;
+  // M7 v62: cause of a layer-less frame (mask as received, struct+0xcc, the
+  // layers corroborated as null-surface) and the two running counters.
+  const uint32_t maskIn = session.lastMaskIn, maskHi = session.lastMaskHi,
+                 nullPath = session.lastNullPath;
+  const uint32_t emptyFrames = session.emptyMaskFrames,
+                 dropAllFrames = session.droppedAllFrames;
   // W35B-2 BlitStat telemetry: copy under gate, IOLog only after unlock.
   const bool blitValid = session.lastBlitValid;
   const uint32_t blitSid = session.lastBlitSid;
@@ -798,6 +804,18 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
                     swapN == 19 || swapN % 30 == 0))
     IOLog("Y35A-DISP: SwapEnd swaps=%u layers=%u ids=%u,%u,%u rc=%u dropped=%u why=%u maskExtra=%x skip=%u\n",
           swaps, layers, id0, id1, id2, rc, dropped, why, maskExtra, skipInv);
+  // M7 v62: the layer-less SwapEnd split by cause, one grep-able line on the
+  // SurfCreate sparse gate. maskIn is the enable mask as it arrived (f.mask has
+  // the dropped layers' bits cleared, so it cannot tell the two cases apart),
+  // maskHi is struct+0xcc and null the layers whose bit is set in BOTH words,
+  // which only the 8-byte null-surface write at 1840c2c44 produces; empty and
+  // dropAll are the per-session counts of maskIn == 0 and maskIn != 0 with no
+  // layer left. Telemetry only: nothing here feeds back into rc.
+  if (isSwapEnd && layers == 0 &&
+      (swapN < 5 || swapN == 9 || swapN == 14 || swapN == 19 || swapN % 30 == 0))
+    IOLog("Y35A-DISP: SwapEndZero swaps=%u why=%u maskIn=%08x maskHi=%08x null=%u "
+          "empty=%u dropAll=%u\n",
+          swaps, why, maskIn, maskHi, nullPath, emptyFrames, dropAllFrames);
   if (isSwapEnd && blitValid)
     IOLog("Y35A-DISP: BlitStat swap=%u sid=%u nz=%u/1024 sum=%08x px0=%06x "
           "pxQ1=%06x pxMid=%06x\n",
