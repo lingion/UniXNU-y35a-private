@@ -1,8 +1,8 @@
 diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
-index cdfd274..f2a80e2 100644
+index cdfd274..87a4d30 100644
 --- a/osfmk/kern/kern_stackshot.c
 +++ b/osfmk/kern/kern_stackshot.c
-@@ -836,12 +836,102 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -836,12 +836,114 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  		uint64_t y35a_u = y35a_bt[y35a_k] - y35a_slide;
  		uint64_t y35a_fu = y35a_fps[y35a_k];
  		uint64_t y35a_r19 = 0, y35a_r26 = 0, y35a_ctxs = 0, y35a_ctxn = 0, y35a_disp = 0;
@@ -101,12 +101,24 @@ index cdfd274..f2a80e2 100644
 +		uint8_t y35a_df656 = 0;
 +		uint64_t y35a_db32 = 0, y35a_db40 = 0;
 +		uint8_t y35a_db128 = 0;
++		/*
++		 * v64: the three check-1 slots of finish_update's loop:
++		 *   185487fe4 add  x22, x20, #0x290
++		 *   185487fe8 ldur w8,  [x22, #-0x28]   ; Display + 0x268 + 48*i
++		 *   185487fec cbz  w8, 0x185488010
++		 * i=0 -> 0x268, i=1 -> 0x298, i=2 -> 0x2c8.
++		 * The instruction reads the low 32 bits; the probe reads 8 bytes
++		 * so the high half is visible too.  Read failure prints the
++		 * sentinel 0xffffffffffffffff and sets its y35a_na bit (5/6/7).
++		 */
++		uint64_t y35a_d268 = 0, y35a_d298 = 0, y35a_d2c8 = 0;
 +		int y35a_d624_ok = 0, y35a_db128_ok = 0;
 +		int y35a_d1064_ok = 0;
++		int y35a_d268_ok = 0, y35a_d298_ok = 0, y35a_d2c8_ok = 0;
  		int y35a_have_r19 = 0;
  
  		if (y35a_u < Y35A_SWP_RFT_LO || y35a_u >= Y35A_SWP_RFT_HI) {
-@@ -867,7 +957,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -867,7 +969,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  			(void)y35a_cbt_read(y35a_r19 + 0x318ULL, &y35a_upd218, sizeof(y35a_upd218));
  		}
  		if (y35a_disp != 0) {
@@ -115,7 +127,7 @@ index cdfd274..f2a80e2 100644
  			(void)y35a_cbt_read(y35a_disp + 0x1c0ULL, &y35a_d1c0, sizeof(y35a_d1c0));
  			(void)y35a_cbt_read(y35a_disp + 0x254ULL, &y35a_d254, sizeof(y35a_d254));
  			(void)y35a_cbt_read(y35a_disp + 0x450ULL, &y35a_d450, sizeof(y35a_d450));
-@@ -876,18 +966,148 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -876,18 +978,163 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  			(void)y35a_cbt_read(y35a_disp + 0x608ULL, &y35a_d608, sizeof(y35a_d608));
  			(void)y35a_cbt_read(y35a_disp + 0x2fcULL, &y35a_d2fc, sizeof(y35a_d2fc));
  			(void)y35a_cbt_read(y35a_disp + 0x25cULL, &y35a_d25c, sizeof(y35a_d25c));
@@ -182,6 +194,12 @@ index cdfd274..f2a80e2 100644
 +			    sizeof(y35a_d808));
 +			(void)y35a_cbt_read(y35a_disp + 0x290ULL, &y35a_df656,
 +			    sizeof(y35a_df656));
++			y35a_d268_ok = y35a_cbt_read(y35a_disp + 0x268ULL,
++			    &y35a_d268, sizeof(y35a_d268));
++			y35a_d298_ok = y35a_cbt_read(y35a_disp + 0x298ULL,
++			    &y35a_d298, sizeof(y35a_d298));
++			y35a_d2c8_ok = y35a_cbt_read(y35a_disp + 0x2c8ULL,
++			    &y35a_d2c8, sizeof(y35a_d2c8));
 +			y35a_d1064_ok = y35a_cbt_read(y35a_disp + 0x428ULL,
 +			    &y35a_d1064, sizeof(y35a_d1064));
 +			/*
@@ -215,19 +233,28 @@ index cdfd274..f2a80e2 100644
 +		    y35a_d624_ok ? (unsigned long long)y35a_db40 : 0xffffffffffffffffULL,
 +		    y35a_db128_ok ? (unsigned int)y35a_db128 : 0xffU,
 +		    (unsigned int)y35a_df656);
++		printf("y35a_slots: d268=%016llx d298=%016llx d2c8=%016llx\n",
++		    y35a_d268_ok ? (unsigned long long)y35a_d268 : 0xffffffffffffffffULL,
++		    y35a_d298_ok ? (unsigned long long)y35a_d298 : 0xffffffffffffffffULL,
++		    y35a_d2c8_ok ? (unsigned long long)y35a_d2c8 : 0xffffffffffffffffULL);
 +		if (y35a_d624_ok == 0 || y35a_db128_ok == 0 ||
-+		    y35a_d1064_ok == 0) {
++		    y35a_d1064_ok == 0 || y35a_d268_ok == 0 ||
++		    y35a_d298_ok == 0 || y35a_d2c8_ok == 0) {
 +			/*
 +			 * The lines above print a sentinel for every slot they could
 +			 * not read: 0xffffffffffffffff for an 8-byte slot and 0xff
 +			 * for db128.  This line names them, so "the slot is empty"
 +			 * and "the slot was not read" cannot print the same bytes.
-+			 * Bit order: 0 d624 (covers db32/db40), 3 db128, 4 d1064.
++			 * Bit order: 0 d624 (covers db32/db40), 3 db128, 4 d1064,
++			 * 5 d268, 6 d298, 7 d2c8.
 +			 */
 +			printf("y35a_na: mask=0x%x\n",
 +			    (unsigned int)((y35a_d624_ok ? 0U : 0x7U) |
 +			    (y35a_db128_ok ? 0U : 0x8U) |
-+			    (y35a_d1064_ok ? 0U : 0x10U)));
++			    (y35a_d1064_ok ? 0U : 0x10U) |
++			    (y35a_d268_ok ? 0U : 0x20U) |
++			    (y35a_d298_ok ? 0U : 0x40U) |
++			    (y35a_d2c8_ok ? 0U : 0x80U)));
 +		}
 +		printf("y35a_asm: swap=%u why=%u d449=0x%x b7=%u d992=%u b1=%u d994=%u b1=%u "
 +		    "d1540=0x%x d1544=0x%x g1540=0x%llx b20=%u dmode=0x%llx m57=%x "
@@ -267,7 +294,7 @@ index cdfd274..f2a80e2 100644
  		if (y35a_ctxs != 0 && y35a_ctxn > 0) {
  			/* v45: one round counter for the layer tree dump; the dump runs on
  			 * the first six why=2 swaps whose swap number a is at most 8, each
-@@ -968,10 +1188,20 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -968,10 +1215,20 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  	(void)y35a_cbt_read(y35a_cp + 0xb0ULL, &y35a_g_p176, sizeof(y35a_g_p176));
  	(void)y35a_cbt_read(y35a_cp + 0xc0ULL, &y35a_g_set, sizeof(y35a_g_set));
  	(void)y35a_cbt_read(y35a_cp + 0xc8ULL, &y35a_g_rh, sizeof(y35a_g_rh));

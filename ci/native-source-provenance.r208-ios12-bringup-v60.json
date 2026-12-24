@@ -161,7 +161,7 @@
       {
         "order": 103,
         "path": "patches/xnu/native-y35a-cur-bt-v59.patch",
-        "sha256": "5bb840d947616382664e4e838a7c6ac36dab9280dab0ec51cc9866f4054a0e69",
+        "sha256": "57de82bc30739f7ea9f4615935339ef43c496f079317f11bed6683811a61a850",
         "target_tree": "xnu-source"
       },
       {
@@ -1260,7 +1260,7 @@
     {
       "order": 103,
       "path": "patches/xnu/native-y35a-cur-bt-v59.patch",
-      "sha256": "5bb840d947616382664e4e838a7c6ac36dab9280dab0ec51cc9866f4054a0e69",
+      "sha256": "57de82bc30739f7ea9f4615935339ef43c496f079317f11bed6683811a61a850",
       "target_tree": "xnu-source"
     },
     {
