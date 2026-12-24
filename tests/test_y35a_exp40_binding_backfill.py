@@ -496,7 +496,7 @@ def test_run_plan_draft_unbound_discipline_stays():
 RUN_PLAN_SHA256_PIN = (
     "b16d5c4cf28eca00334cfa9e001ab5c14aa9f4162149cba4ad50e87e2cb02afa")
 BINDING_SHA256_PIN = (
-    "aba1b722188cee6e033af97f65ae30ed92052a8366b1ca8d48f6145408bcf002")
+    "460a300f36f98242e4900489df27e57109b2ef580b3589675264d4774c76a056")
 # 2026-12-23 12:15 CST 成对笔再补钉(M7 v52 前缀注册批连锁):
 # decoder_sha256 3bbeee05->d9180443(M7_KERNEL_PREFIXES 注册实测 v52
 # 内核前缀 80fe5764f6372922)改变 binding 字节,BINDING_SHA256_PIN 同笔
