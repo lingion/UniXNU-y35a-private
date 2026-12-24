@@ -642,6 +642,10 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
                  nullPath = session.lastNullPath;
   const uint32_t emptyFrames = session.emptyMaskFrames,
                  dropAllFrames = session.droppedAllFrames;
+  // M7 v62: skipped layers whose +0xcc bit is clear. 0 on every well-behaved
+  // frame (see skippedNotOnNull in DisplayCore.h); any other value refutes the
+  // per-layer exclusion between the mask and the null-surface write.
+  const uint32_t nonNull = session.lastSkippedNotOnNull;
   // W35B-2 BlitStat telemetry: copy under gate, IOLog only after unlock.
   const bool blitValid = session.lastBlitValid;
   const uint32_t blitSid = session.lastBlitSid;
@@ -802,8 +806,9 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   // bookkeeping calls that used to be the only thing the sparse gate saved.
   if (isSwapEnd && (layers > 0 || swapN < 5 || swapN == 9 || swapN == 14 ||
                     swapN == 19 || swapN % 30 == 0))
-    IOLog("Y35A-DISP: SwapEnd swaps=%u layers=%u ids=%u,%u,%u rc=%u dropped=%u why=%u maskExtra=%x skip=%u\n",
-          swaps, layers, id0, id1, id2, rc, dropped, why, maskExtra, skipInv);
+    IOLog("Y35A-DISP: SwapEnd swaps=%u layers=%u ids=%u,%u,%u rc=%u dropped=%u why=%u "
+          "maskExtra=%x skip=%u nonNull=%u\n",
+          swaps, layers, id0, id1, id2, rc, dropped, why, maskExtra, skipInv, nonNull);
   // M7 v62: the layer-less SwapEnd split by cause, one grep-able line on the
   // SurfCreate sparse gate. maskIn is the enable mask as it arrived (f.mask has
   // the dropped layers' bits cleared, so it cannot tell the two cases apart),

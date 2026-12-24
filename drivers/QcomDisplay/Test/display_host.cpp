@@ -623,14 +623,26 @@ int main() {
     assert(q.lastSwapIds[0] == 0 && q.lastSkippedInvalid == 1);
     assert(q.lastMaskIn == 1 && q.lastMaskHi == 1 && q.lastNullPath == 1);
     assert(q.droppedAllFrames == d0 + 1 && q.emptyMaskFrames == e0);
+    assert(q.lastSkippedNotOnNull == 0);  // +0xcc bit set: null-surface write
     assert(mem[110 * kStride + 100 * 3] == 0x5a);  // dropped layer not drawn
+    // the exclusion is falsifiable: a skipped layer whose +0xcc bit is clear
+    // would mean the mask bit came from some other writer
+    i4 = begin(q, fb);
+    t = frame(uint32_t(i4));
+    addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{100, 120, W, H});
+    put32(t, kOffValid, 0);
+    // kOffEnableMaskHi stays 0 here: mask bit 0 set, +0xcc bit 0 clear
+    assert(end(q, fb, t) == Ok);
+    assert(q.lastNullPath == 0 && q.lastSkippedNotOnNull == 1);
+    assert(q.lastSwapLayers == 0 && q.lastWhy == 2);
+    assert(q.droppedAllFrames == d0 + 2 && q.emptyMaskFrames == e0);
     // the empty-mask twin counts on the other side and has no 0xcc evidence
     i4 = begin(q, fb);
     t = frame(uint32_t(i4));
     assert(end(q, fb, t) == Ok);
     assert(q.lastSwapLayers == 0 && q.lastMaskIn == 0 && q.lastMaskHi == 0);
     assert(q.lastNullPath == 0 && q.lastWhy == 0);
-    assert(q.emptyMaskFrames == e0 + 1 && q.droppedAllFrames == d0 + 1);
+    assert(q.emptyMaskFrames == e0 + 1 && q.droppedAllFrames == d0 + 2);
     assert(begin(q, fb) != 0);
     (void)clean;
   }

@@ -166,6 +166,11 @@ constexpr uint32_t kOffEnableMask = 0xc8;   // u32, |= 1<<i
 // So (struct+0xcc & (1<<i)) != 0 alongside mask bit i is sufficient evidence
 // that layer i took the null-surface write this frame. Read-only telemetry:
 // no decision below consults it (parseSwapEnd keeps deciding on +0xc8 alone).
+// The two are per-layer exclusive: one SwapSetLayer takes either the 8-byte
+// write or the 4-byte one, never both, so a layer with valid == 1 has a clear
+// +0xcc bit and a layer with valid != 1 has it set. A frame where a skipped
+// layer is missing from +0xcc would mean the mask bit came from some other
+// writer and the valid word was cleared out of band (skippedNotOnNull).
 constexpr uint32_t kOffEnableMaskHi = 0xcc;  // u32, 0xcc & mask == mask on 2c44
 constexpr uint32_t kOffTransform = 0xd8;    // u32 x3
 constexpr uint32_t kLayerMaskAll = 0x7;
@@ -631,6 +636,13 @@ struct SwapFrame {
   uint32_t maskIn = 0;
   uint32_t maskHi = 0;
   uint32_t nullPath = 0;
+  // M7 v62: the falsifiable half of the per-layer exclusion above. One
+  // SwapSetLayer takes exactly one branch, so a layer whose valid word is not 1
+  // must have come from the 8-byte NULL write and therefore has its bit set in
+  // +0xcc. A skipped layer whose +0xcc bit is clear would mean the mask bit was
+  // set by some other writer, i.e. the valid word was cleared out of band.
+  // Expected 0 on every frame; any other value refutes that reading.
+  uint32_t skippedNotOnNull = 0;
 };
 
 inline uint32_t rd32(const uint8_t *p, uint32_t off) {  // LE, unaligned-safe
@@ -679,6 +691,8 @@ inline uint32_t parseSwapEnd(const void *st, uint32_t bytes, SwapFrame &f) {
       if (kStrictSwapEnd) return ErrArg;
       f.mask &= ~(1u << i);  // lenient: treat as disabled
       ++f.skippedInvalid;
+      // Telemetry only: +0xcc was read once above, so this is a register test.
+      if (!((f.maskHi >> i) & 1u)) ++f.skippedNotOnNull;
       continue;
     }
     L.surface = rd32(p, kOffSurfaceIds + 4 * i);
@@ -735,6 +749,7 @@ struct Session {
   uint32_t lastMaskIn = 0;
   uint32_t lastMaskHi = 0;
   uint32_t lastNullPath = 0;
+  uint32_t lastSkippedNotOnNull = 0;
   uint32_t emptyMaskFrames = 0;
   uint32_t droppedAllFrames = 0;
   // W35B-2 BlitStat telemetry of the last logged swap (lastBlitValid false
@@ -805,6 +820,7 @@ struct Session {
     lastMaskIn = fr.maskIn;
     lastMaskHi = fr.maskHi;
     lastNullPath = fr.nullPath;
+    lastSkippedNotOnNull = fr.skippedNotOnNull;
     if (rc == Ok && fr.swapId != active) rc = ErrState;
     if (rc != Ok) return complete(rc);
     lastSwapLayers = 0;
