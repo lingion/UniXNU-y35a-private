@@ -1,8 +1,8 @@
 diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
-index cdfd274..5aa4104 100755
+index cdfd274..4884806 100755
 --- a/osfmk/kern/kern_stackshot.c
 +++ b/osfmk/kern/kern_stackshot.c
-@@ -836,12 +836,151 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -836,12 +836,168 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  		uint64_t y35a_u = y35a_bt[y35a_k] - y35a_slide;
  		uint64_t y35a_fu = y35a_fps[y35a_k];
  		uint64_t y35a_r19 = 0, y35a_r26 = 0, y35a_ctxs = 0, y35a_ctxn = 0, y35a_disp = 0;
@@ -126,25 +126,42 @@ index cdfd274..5aa4104 100755
 +		 *           each `ldr w8,[x19,#0x14] ; add w8,w8,#1 ;
 +		 *           str w8,[x19,#0x14]`
 +		 *   +0x18   Display::set_all_modes 0x185347360 str w8,[x19,#0x18],
-+		 *           bumped only when 0x185347354 b.eq misses, i.e. when the
-+		 *           incoming ModeSet/Mode pair differs from what is stored
++		 *           bumped on the way to the two Mode stores at
++		 *           0x185347370/0x185347378.  Its 7-way equality check
++		 *           (0x1853471f4, 0x185347214, 0x185347234, 0x185347258,
++		 *           0x185347268, 0x185347318, 0x185347328 all branch to
++		 *           0x18534733c) only returns short when every one matches,
++		 *           so d18 counts "something differed": 5 of those 7 compare
++		 *           ModeSet contents, not a Mode.  d18 rising alone does not
++		 *           prove a valid Mode arrived.
++		 *           This slot is NOT single-writer.  Besides set_all_modes
++		 *           at least IOMFBDisplay::detach_layer 0x18548b33c
++		 *           (str x8,[x26,#0x18] with x26 = this) writes it, and the
++		 *           Display-this writer set has not been settled to
++		 *           exhaustion, so d18 is a cross-check, never a verdict.
 +		 *   +0x438  IOMFBDisplay::set_mode 0x18548dd60 str d0,[x19,#0x438],
 +		 *           CATimeWithHostTime() + 1.0, written only on the
 +		 *           0x18548dd38 tbnz w8,#0x0 not-taken path; will_unblank
 +		 *           0x185486d98 writes the same word, so d438 alone cannot
 +		 *           separate the two
-+		 *   +0x5e8  the last Mode handed to IOMFBDisplay::set_mode:
-+		 *           ctor 0x1852cc5dc mov x8,#-1 ; str x8,[x19,#0x5e8],
-+		 *           set_mode 0x18548dd28 str x20,[x19,#0x5e8] after
-+		 *           0x18548dd18 Mode::operator== says it differs
++		 *   +0x5e8  a Mode-typed word with 11 writers in 6 functions, NOT a
++		 *           set_mode-only slot: ctor 0x1852cc5e0 (x8 = -1) and
++		 *           0x1852cc7cc (xzr), Server::get_display_info 0x1854481a0,
++		 *           clone_update 0x18548bfe0, set_signal_type 0x18548dc84,
++		 *           set_mode 0x18548dd28 (x20, after 0x18548dd18
++		 *           Mode::operator== says it differs), update_framebuffer
++		 *           0x18548fd4c / 0x18548fef0 / 0x1854900bc / 0x1854904d0,
++		 *           set_enabled 0x185491478.  Two of update_framebuffer's
++		 *           four write a non-zero Mode.  d5e8 leaving -1 therefore
++		 *           proves nothing about set_mode on its own.
 +		 * AppleDisplayC2 0x1852cc3cc movi.2s v0,#0x1 / 0x1852cc3d0
 +		 * stur d0,[x19,#0x14] seeds BOTH counters with 1, so the baseline
 +		 * is d14 == 1 && d18 == 1, not zero.
-+		 * d1b8 is the second Mode, Display+0x1b8.  Only set_all_modes writes it
-+		 * (0x185347378 str x8,[x19,#0x1b8]) and only the constructor seeds it
-+		 * (0x1852cc438 stp x8,x8,[x19,#0x1b0], which stores -1 twice), so a
-+		 * d1b8 that is not -1 means set_all_modes stored a Mode at least
-+		 * once.  set_mode never touches it.
++		 * d1b8 is the second Mode, Display+0x1b8.  Only set_all_modes writes
++		 * it (0x185347378 str x8,[x19,#0x1b8]) and only the constructor
++		 * seeds it (0x1852cc438 stp x8,x8,[x19,#0x1b0], which stores -1
++		 * twice), so a d1b8 that is not -1 means set_all_modes stored a Mode
++		 * at least once.  set_mode never touches it.
 +		 * d14/d18/d5e8/d438/d1b8 are the raw words; a failed copyin prints 0
 +		 * and sets its y35a_na bit (8..12).  Observation only.
 +		 */
@@ -155,7 +172,7 @@ index cdfd274..5aa4104 100755
  		int y35a_have_r19 = 0;
  
  		if (y35a_u < Y35A_SWP_RFT_LO || y35a_u >= Y35A_SWP_RFT_HI) {
-@@ -867,7 +1006,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -867,7 +1023,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  			(void)y35a_cbt_read(y35a_r19 + 0x318ULL, &y35a_upd218, sizeof(y35a_upd218));
  		}
  		if (y35a_disp != 0) {
@@ -164,7 +181,7 @@ index cdfd274..5aa4104 100755
  			(void)y35a_cbt_read(y35a_disp + 0x1c0ULL, &y35a_d1c0, sizeof(y35a_d1c0));
  			(void)y35a_cbt_read(y35a_disp + 0x254ULL, &y35a_d254, sizeof(y35a_d254));
  			(void)y35a_cbt_read(y35a_disp + 0x450ULL, &y35a_d450, sizeof(y35a_d450));
-@@ -876,18 +1015,192 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -876,18 +1032,195 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  			(void)y35a_cbt_read(y35a_disp + 0x608ULL, &y35a_d608, sizeof(y35a_d608));
  			(void)y35a_cbt_read(y35a_disp + 0x2fcULL, &y35a_d2fc, sizeof(y35a_d2fc));
  			(void)y35a_cbt_read(y35a_disp + 0x25cULL, &y35a_d25c, sizeof(y35a_d25c));
@@ -284,10 +301,13 @@ index cdfd274..5aa4104 100755
 +		    y35a_d268_ok ? (unsigned long long)y35a_d268 : 0xffffffffffffffffULL,
 +		    y35a_d298_ok ? (unsigned long long)y35a_d298 : 0xffffffffffffffffULL,
 +		    y35a_d2c8_ok ? (unsigned long long)y35a_d2c8 : 0xffffffffffffffffULL);
-+		/* v65: the two set_mode counters, the set_all_modes counter, the last
-+		 * Mode the driver set (+0x5e8) and the +0x438 timestamp set_mode
-+		 * stamps.  d14=0 with d5e8=-1 says set_mode was never reached; d14
-+		 * rising while d5e8 stays -1 says every call compared equal. */
++		/* v65: two counters, one Mode-typed word with 11 writers, one timestamp
++		 * and the second Mode field.  d1b8 is the only slot with a single
++		 * writer besides the constructor, so it is the only one that
++		 * decides on its own.  d18 comes second but is weak: its Display
++		 * writer set is not fully settled, so read it as a cross-check
++		 * next to d1b8 and never as a verdict by itself.  d14, d5e8 and
++		 * d438 are cross-checks only too. */
 +		printf("y35a_mode: d14=%u d18=%u d5e8=%016llx d438=%016llx "
 +		    "d1b8=%016llx\n",
 +		    (unsigned int)y35a_d14, (unsigned int)y35a_d18,
@@ -306,8 +326,8 @@ index cdfd274..5aa4104 100755
 +			 * and "the slot was not read" cannot print the same bytes.
 +			 * Bit order: 0 d624 (covers db32/db40), 3 db128, 4 d1064,
 +			 * 5 d268, 6 d298, 7 d2c8, 8 d14, 9 d18, 10 d5e8, 11 d438,
-+			 * 12 d1b8.  The v65 slots print 0 when unread, so their bits are
-+			 * the only way to tell that 0 from a real zero.
++			 * 12 d1b8.  The v65 slots print 0 when unread, so their bits
++			 * are the only way to tell that 0 from a real zero.
 +			 */
 +			printf("y35a_na: mask=0x%x\n",
 +			    (unsigned int)((y35a_d624_ok ? 0U : 0x7U) |
@@ -360,7 +380,7 @@ index cdfd274..5aa4104 100755
  		if (y35a_ctxs != 0 && y35a_ctxn > 0) {
  			/* v45: one round counter for the layer tree dump; the dump runs on
  			 * the first six why=2 swaps whose swap number a is at most 8, each
-@@ -968,10 +1281,20 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -968,10 +1301,20 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  	(void)y35a_cbt_read(y35a_cp + 0xb0ULL, &y35a_g_p176, sizeof(y35a_g_p176));
  	(void)y35a_cbt_read(y35a_cp + 0xc0ULL, &y35a_g_set, sizeof(y35a_g_set));
  	(void)y35a_cbt_read(y35a_cp + 0xc8ULL, &y35a_g_rh, sizeof(y35a_g_rh));
