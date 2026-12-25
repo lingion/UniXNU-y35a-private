@@ -1,0 +1,449 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 6c101f8..074c551 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -226,6 +226,21 @@ static boolean_t y35a_sb_armed;
+  * first four entries of each list are the boot-relevant ones.
+  */
+ #define Y35A_SB_V66_N 4
++/*
++ * v67: two entries of each list per dump.  The v66 cap of four still cost
++ * 2022 + 1063 bytes on live4 across three dumps; the tracked classes fill
++ * in order, so the first two carry the same boot-relevant pids.
++ */
++#define Y35A_SB_V67_N 2
++/*
++ * v67: the SpringBoard context gets one short layer line per layer
++ * (y35a_l90) and one walk round of Y35A_L90_REM lines.  Y35A_L90_REM is
++ * the two y35a_ctx_walk summaries plus 22 layers, which is the ci=1 tree
++ * the v65 capture held: 1 root, 1 container, 1 black back, 1 group, 12
++ * groups of one, 11 cells and 1 shared child.
++ */
++#define Y35A_L90_PID 35
++#define Y35A_L90_REM 24U
+ #define Y35A_SB_BT_NF 24
+ #define Y35A_SB_BT_NPROC 19
+ #define Y35A_SB_BT_PER_PROC 3
+@@ -318,10 +333,28 @@ y35a_sb_print(char y35a_src, uint64_t y35a_ts)
+ {
+ 	int y35a_i;
+ 	int y35a_n = y35a_sb_n;
++	/* v67: a pid already printed in this dump is skipped. */
++	int y35a_v67_seen[Y35A_SB_V67_N];
++	int y35a_v67_nseen = 0;
++	int y35a_v67_k;
++	int y35a_v67_dup;
+ 
+ 	printf("y35a_sb_dump: seq=%u ts=0x%llx src=%c\n",
+ 	    y35a_sb_dump_seq, (unsigned long long)y35a_ts, y35a_src);
+ 	for (y35a_i = 0; y35a_i < y35a_n && y35a_i < Y35A_SB_V66_N; y35a_i++) {
++		if (y35a_v67_nseen >= Y35A_SB_V67_N) {
++			break;
++		}
++		y35a_v67_dup = 0;
++		for (y35a_v67_k = 0; y35a_v67_k < y35a_v67_nseen; y35a_v67_k++) {
++			if (y35a_v67_seen[y35a_v67_k] == y35a_sb_ents[y35a_i].pid) {
++				y35a_v67_dup = 1;
++			}
++		}
++		if (y35a_v67_dup) {
++			continue;
++		}
++		y35a_v67_seen[y35a_v67_nseen++] = y35a_sb_ents[y35a_i].pid;
+ 		printf("y35a_sb_th: pid=%d %s tid=0x%llx st=0x%x w=0x%llx pc=0x%llx lr=0x%llx\n",
+ 		    y35a_sb_ents[y35a_i].pid, y35a_sb_ents[y35a_i].name,
+ 		    (unsigned long long)y35a_sb_ents[y35a_i].tid,
+@@ -330,12 +363,26 @@ y35a_sb_print(char y35a_src, uint64_t y35a_ts)
+ 		    (unsigned long long)y35a_sb_ents[y35a_i].pc,
+ 		    (unsigned long long)y35a_sb_ents[y35a_i].lr);
+ 	}
++	y35a_v67_nseen = 0;
+ 	for (y35a_i = 0; y35a_i < y35a_sb_bt_n && y35a_i < Y35A_SB_V66_N; y35a_i++) {
+ 		struct y35a_sb_bt_ent *y35a_b = &y35a_sb_bt_ents[y35a_i];
+ 
+ 		if (y35a_b->nf == 0) {
+ 			continue;
+ 		}
++		if (y35a_v67_nseen >= Y35A_SB_V67_N) {
++			break;
++		}
++		y35a_v67_dup = 0;
++		for (y35a_v67_k = 0; y35a_v67_k < y35a_v67_nseen; y35a_v67_k++) {
++			if (y35a_v67_seen[y35a_v67_k] == y35a_b->pid) {
++				y35a_v67_dup = 1;
++			}
++		}
++		if (y35a_v67_dup) {
++			continue;
++		}
++		y35a_v67_seen[y35a_v67_nseen++] = y35a_b->pid;
+ 		printf("y35a_sb_bt: pid=%d %s tid=0x%llx slide=0x%llx x0=0x%llx x1=0x%llx nf=%u bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx\n",
+ 		    y35a_b->pid, y35a_b->name,
+ 		    (unsigned long long)y35a_b->tid,
+@@ -609,8 +656,8 @@ y35a_cbt_read(uint64_t y35a_uaddr, void * y35a_dst, size_t y35a_len)
+ static uint8_t
+ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+     uint32_t y35a_j, uint64_t y35a_lyr, uint64_t y35a_slide,
+-    uint32_t * y35a_rem, uint64_t * y35a_subs_out,
+-    uint32_t * y35a_subn_out)
++    uint32_t y35a_cpid, uint32_t * y35a_rem,
++    uint64_t * y35a_subs_out, uint32_t * y35a_subn_out)
+ {
+ 	uint32_t y35a_lfl = 0;
+ 	uint32_t y35a_bg[4] = { 0, 0, 0, 0 };
+@@ -648,6 +695,14 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 	uint32_t y35a_cid = 0, y35a_c10 = 0;
+ 	uint64_t y35a_ext = 0, y35a_anim = 0;
+ 	uint32_t y35a_subn = 0;
++	/*
++	 * v67: Layer+0x90 is contents.  Layer::encode (0x1852fdbe4) writes the
++	 * 80-byte header at +0x10..+0x5f and then +0x68 and +0x70 as objects,
++	 * so +0x60 is the timing object the old cnt= column has always shown.
++	 * c90 is read here; ct / c90v are only read when it is non-zero.
++	 */
++	uint64_t y35a_c90 = 0, y35a_c90v = 0;
++	uint32_t y35a_ct = 0;
+ 
+ 	*y35a_subs_out = 0;
+ 	*y35a_subn_out = 0;
+@@ -664,6 +719,14 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 	(void)y35a_cbt_read(y35a_lyr + 0x28ULL, &y35a_px, sizeof(y35a_px));
+ 	(void)y35a_cbt_read(y35a_lyr + 0x30ULL, &y35a_py, sizeof(y35a_py));
+ 	(void)y35a_cbt_read(y35a_lyr + 0x60ULL, &y35a_cnt, sizeof(y35a_cnt));
++	(void)y35a_cbt_read(y35a_lyr + 0x90ULL, &y35a_c90, sizeof(y35a_c90));
++	if (y35a_c90 != 0) {
++		(void)y35a_cbt_read(y35a_c90, &y35a_ct, sizeof(y35a_ct));
++		(void)y35a_cbt_read(y35a_c90, &y35a_c90v, sizeof(y35a_c90v));
++		if (y35a_slide != 0 && y35a_c90v >= y35a_slide) {
++			y35a_c90v -= y35a_slide;
++		}
++	}
+ 	(void)y35a_cbt_read(y35a_lyr + 0x68ULL, &y35a_subs, sizeof(y35a_subs));
+ 	(void)y35a_cbt_read(y35a_lyr + 0x78ULL, &y35a_ext, sizeof(y35a_ext));
+ 	if (y35a_cnt != 0) {
+@@ -741,7 +804,8 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 	(*y35a_rem)--;
+ 	printf("y35a_lyr: ci=%u d=%u p=%u j=%u ptr=0x%llx fl=0x%x lb=0x%llx op=%u "
+ 	    "bg=%x,%x,%x,%x cnt=0x%llx cvt=0x%llx cid=0x%x/%x sub=%u anim=0x%llx "
+-	    "w=0x%llx h=0x%llx px=0x%llx py=0x%llx hid=%u opq=%u msb=%u\n",
++	    "w=0x%llx h=0x%llx px=0x%llx py=0x%llx hid=%u opq=%u msb=%u "
++	    "c90=0x%llx ct=%08x c90v=0x%llx\n",
+ 	    (unsigned int)y35a_ci, (unsigned int)y35a_d, (unsigned int)y35a_p,
+ 	    (unsigned int)y35a_j, (unsigned long long)y35a_lyr,
+ 	    (unsigned int)y35a_lfl, (unsigned long long)y35a_lb,
+@@ -753,7 +817,24 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 	    (unsigned long long)y35a_anim, (unsigned long long)y35a_w,
+ 	    (unsigned long long)y35a_h, (unsigned long long)y35a_px,
+ 	    (unsigned long long)y35a_py, (unsigned int)y35a_hid,
+-	    (unsigned int)y35a_opq, (unsigned int)y35a_msb);
++	    (unsigned int)y35a_opq, (unsigned int)y35a_msb,
++	    (unsigned long long)y35a_c90, (unsigned int)y35a_ct,
++	    (unsigned long long)y35a_c90v);
++	/*
++	 * v67: the SpringBoard context gets a short line beside the full one.
++	 * One line is about 75 bytes, so the 24-line round the caller arms for
++	 * ci=1 costs under 2 KB, and c90= answers the open question of the v65
++	 * capture: whether any SpringBoard layer carries a contents object.
++	 */
++	if (y35a_cpid == Y35A_L90_PID) {
++		printf("y35a_l90: ci=%u d=%u j=%u sub=%u w=%g h=%g c90=0x%llx "
++		    "hid=%u opq=%u\n",
++		    (unsigned int)y35a_ci, (unsigned int)y35a_d,
++		    (unsigned int)y35a_j, (unsigned int)y35a_subn,
++		    (double)y35a_w, (double)y35a_h,
++		    (unsigned long long)y35a_c90, (unsigned int)y35a_hid,
++		    (unsigned int)y35a_opq);
++	}
+ 	*y35a_subs_out = y35a_subs;
+ 	*y35a_subn_out = y35a_subn;
+ 	return y35a_op;
+@@ -769,7 +850,7 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ static void
+ y35a_cbt_walk(uint32_t y35a_ci, uint64_t y35a_lyr, uint32_t y35a_d,
+     uint32_t y35a_p, uint32_t y35a_j, uint64_t y35a_slide,
+-    uint32_t * y35a_rem)
++    uint32_t y35a_cpid, uint32_t * y35a_rem)
+ {
+ 	uint64_t y35a_subs = 0;
+ 	uint32_t y35a_subn = 0, y35a_k;
+@@ -778,7 +859,7 @@ y35a_cbt_walk(uint32_t y35a_ci, uint64_t y35a_lyr, uint32_t y35a_d,
+ 		return;
+ 	}
+ 	(void)y35a_cbt_log_layer(y35a_ci, y35a_d, y35a_p, y35a_j, y35a_lyr,
+-	    y35a_slide, y35a_rem, &y35a_subs, &y35a_subn);
++	    y35a_slide, y35a_cpid, y35a_rem, &y35a_subs, &y35a_subn);
+ 	if (y35a_subs == 0 || y35a_subn == 0 || y35a_d >= Y35A_LYR_MAXD ||
+ 	    *y35a_rem == 0) {
+ 		return;
+@@ -790,7 +871,7 @@ y35a_cbt_walk(uint32_t y35a_ci, uint64_t y35a_lyr, uint32_t y35a_d,
+ 		(void)y35a_cbt_read(y35a_subs + 0x10ULL + (uint64_t)y35a_k * 8ULL,
+ 		    &y35a_c, sizeof(y35a_c));
+ 		y35a_cbt_walk(y35a_ci, y35a_c, y35a_d + 1U, y35a_j, y35a_k,
+-		    y35a_slide, y35a_rem);
++		    y35a_slide, y35a_cpid, y35a_rem);
+ 	}
+ }
+ 
+@@ -1320,8 +1401,16 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 			 * budget below is a runtime counter rather than a constant so the walk
+ 			 * stays referenced, and raising it to 1 gives exactly one bounded round
+ 			 * (96 lines, about 21 KB) if a later capture needs the tree again. */
+-			static uint32_t y35a_lyr_budget = 0;
+-			uint32_t y35a_do_lyr = (y35a_lyr_budget > y35a_lyr_round &&
++			/* v67: one round, and only for a SpringBoard context.  v65 put 22
++			 * y35a_lyr lines (17 layers) in the ci=1 tree in 4.9 KB, but read
++			 * the timing object as contents; the c90= column is that question
++			 * asked at the right offset, and y35a_l90 keeps the round under 2 KB.
++			 * The round is armed on the first SpringBoard context of a swap and
++			 * consumes the budget, so the other contexts of the swap stay off. */
++			static uint32_t y35a_lyr_budget = 1;
++			static uint32_t y35a_lyr_ci_ok = 0;
++			uint32_t y35a_do_lyr = (y35a_lyr_ci_ok != 0U &&
++			                        y35a_lyr_budget > y35a_lyr_round &&
+ 			                        (b == 2U || y35a_ctxn > 1U) && a <= 8U) ? 1U : 0U;
+ 			uint32_t y35a_do_cw = ((b == 2U || y35a_ctxn > 1U) && a <= 8U &&
+ 			                       y35a_lyr_round < 6U) ? 1U : 0U;
+@@ -1763,6 +1852,14 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 				    (unsigned int)y35a_cfl, (unsigned long long)y35a_croot,
+ 				    (unsigned long long)y35a_crooth, (unsigned int)y35a_clvl,
+ 				    (unsigned int)y35a_csec, (unsigned long long)y35a_clh);
++				/* v67: arm the single walk round for a SpringBoard context. */
++				if (y35a_cpid == Y35A_L90_PID && y35a_do_cw &&
++				    y35a_lyr_budget > y35a_lyr_round &&
++				    y35a_lyr_ci_ok == 0U) {
++					y35a_lyr_ci_ok = 1U;
++					y35a_do_lyr = 1U;
++					y35a_lrem = Y35A_L90_REM;
++				}
+ 				/* v66: the one-line summary survives the walk being off.  It is 60
+ 				 * bytes a context and carries the pid, the root Handle and the
+ 				 * depth budget, which is the part a frame reading needs. */
+@@ -1779,7 +1876,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 						(void)y35a_cbt_read(y35a_crooth + 0x18ULL, &y35a_rlyr,
+ 						    sizeof(y35a_rlyr));
+ 						y35a_cbt_walk(y35a_ci, y35a_rlyr, 0U, 0U, 0U,
+-						    y35a_slide, &y35a_lrem);
++						    y35a_slide, y35a_cpid, &y35a_lrem);
+ 					}
+ 				}
+ 			}
+@@ -2322,12 +2419,19 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+ #endif /* !MONOTONIC */
+ 
+ 	if (y35a_exec_trace_on() && OSDecrementAtomic(&y35a_sshot_budget) > 0) {
++		/*
++		 * v67: one line per boot.  ReportCrash asks with the same pid and
++		 * flags every time, and live4 printed the line four times.
++		 */
++		static SInt32 y35a_v67_sshot_n;
+ 		struct proc *y35a_rp = current_proc();
+ 
+-		printf("y35a_sshot: req_pid=%d req=%s target=%d flags=0x%llx\n",
+-		    (y35a_rp != NULL) ? proc_selfpid() : -1,
+-		    (y35a_rp != NULL) ? proc_name_address(y35a_rp) : "?",
+-		    (int)pid, (unsigned long long)flags);
++		if (OSIncrementAtomic(&y35a_v67_sshot_n) == 0) {
++			printf("y35a_sshot: req_pid=%d req=%s target=%d flags=0x%llx\n",
++			    (y35a_rp != NULL) ? proc_selfpid() : -1,
++			    (y35a_rp != NULL) ? proc_name_address(y35a_rp) : "?",
++			    (int)pid, (unsigned long long)flags);
++		}
+ 	}
+ 
+ 	STACKSHOT_SUBSYS_LOCK();
+diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
+index 1ba0c0b..03e3840 100644
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -380,6 +380,9 @@ y35a_stderr_dump(struct proc *p, user_addr_t cbuf, user_size_t nbyte)
+ 	if (copyin(cbuf, buf, (user_size_t)n) != 0) {
+ 		return;
+ 	}
++	if (y35a_v67_soc_seen(p, buf, n)) {
++		return;
++	}
+ 	for (i = 0; i < n; i++) {
+ 		unsigned char c = (unsigned char)buf[i];
+ 		if ((c < 0x20 && c != '\n') || c >= 0x7f) {
+@@ -423,6 +426,64 @@ y35a_crash_tap_body(struct proc *p, int fd, user_addr_t cbuf, user_size_t nbyte)
+ 	if (fd == 2 && y35a_stderr_comm(p) &&
+ 	    OSDecrementAtomic(&y35a_stderr_budget) > 0) {
+ 		y35a_stderr_dump(p, cbuf, nbyte);
++		y35a_v67_soc_dup(p);
++	}
++}
++
++/*
++ * v67: mediaserverd wrote its libMobileGestalt soc-generation error twelve
++ * times in one v66 live capture, 2148 bytes, the same text every time.  It
++ * is mirrored once and later copies are counted in one y35a_stderr_dup line
++ * per process, so the budget goes to lines that carry new information.
++ */
++#define Y35A_V67_SOC_PIDS 8
++static volatile SInt32 y35a_v67_soc_pid[Y35A_V67_SOC_PIDS];
++static volatile SInt32 y35a_v67_soc_dup[Y35A_V67_SOC_PIDS];
++
++static int
++y35a_v67_soc_seen(const struct proc *p, const char *buf, int n)
++{
++	int i, hit = 0, slot = -1, free = -1;
++
++	if (!y35a_cb_has(buf, n, "soc-generation")) {
++		return 0;
++	}
++	for (i = 0; i < Y35A_V67_SOC_PIDS; i++) {
++		if (y35a_v67_soc_pid[i] == p->p_pid) {
++			hit = 1;
++			slot = i;
++			break;
++		}
++		if (y35a_v67_soc_pid[i] == 0 && free < 0) {
++			free = i;
++		}
++	}
++	if (!hit && free >= 0) {
++		y35a_v67_soc_pid[free] = p->p_pid;
++		y35a_v67_soc_dup[free] = 0;
++		return 0;
++	}
++	if (!hit) {
++		return 0;
++	}
++	OSIncrementAtomic(&y35a_v67_soc_dup[slot]);
++	return 1;
++}
++
++static void
++y35a_v67_soc_dup(const struct proc *p)
++{
++	int i;
++
++	for (i = 0; i < Y35A_V67_SOC_PIDS; i++) {
++		if (y35a_v67_soc_pid[i] != p->p_pid || y35a_v67_soc_dup[i] == 0) {
++			continue;
++		}
++		printf("y35a_stderr_dup: pid=%d %s n=%d soc-generation\n",
++		    p->p_pid, p->p_comm, (int)y35a_v67_soc_dup[i]);
++		y35a_v67_soc_pid[i] = 0;
++		y35a_v67_soc_dup[i] = 0;
++		return;
+ 	}
+ }
+ 
+@@ -445,6 +506,52 @@ y35a_stderr_ca_text(const char *h, int hlen)
+ 	       y35a_cb_has(h, hlen, "transform-only layer");
+ }
+ 
++/* v67: print at most 100 bytes of the body (iov[1]) of one CA write. */
++static __attribute__((noinline)) void
++y35a_stderr_ca_first(struct proc *p, user_addr_t iovp, int iovcnt)
++{
++	char y35a_t[101];
++	user_addr_t base = 0;
++	user_size_t len = 0, n;
++	int i;
++
++	if (iovcnt < 2) {
++		return;
++	}
++	if (IS_64BIT_PROCESS(p)) {
++		struct user64_iovec iov64;
++
++		if (copyin(iovp + sizeof(iov64), &iov64, sizeof(iov64)) != 0) {
++			return;
++		}
++		base = (user_addr_t)iov64.iov_base;
++		len = (user_size_t)iov64.iov_len;
++	} else {
++		struct user32_iovec iov32;
++
++		if (copyin(iovp + sizeof(iov32), &iov32, sizeof(iov32)) != 0) {
++			return;
++		}
++		base = (user_addr_t)iov32.iov_base;
++		len = (user_size_t)iov32.iov_len;
++	}
++	if (base == 0 || len == 0) {
++		return;
++	}
++	n = len < 100 ? len : 100;
++	if (copyin(base, y35a_t, n) != 0) {
++		return;
++	}
++	for (i = 0; i < (int)n; i++) {
++		unsigned char c = (unsigned char)y35a_t[i];
++		if ((c < 0x20 && c != '\n') || c >= 0x7f) {
++			y35a_t[i] = '.';
++		}
++	}
++	y35a_t[n] = '\0';
++	printf("y35a_stderrc: pid=%d %s: %s\n", p->p_pid, p->p_comm, y35a_t);
++}
++
+ static __attribute__((noinline)) int
+ y35a_stderr_ca_noise(struct proc *p, user_addr_t iovp, int iovcnt)
+ {
+@@ -510,6 +617,16 @@ y35a_stderr_writev_tap(struct proc *p, int fd, user_addr_t iovp, int iovcnt)
+ 	}
+ 	if (y35a_stderr_ca_noise(p, iovp, iovcnt)) {
+ 		SInt32 y35a_ca = OSIncrementAtomic(&y35a_stderr_ca_dropped) + 1;
++		/*
++		 * v67: the first filtered line of the boot keeps 100 bytes.  The v66
++		 * capture had y35a_stderrv_ca_drop pid=35 count=64 and no text, so the
++		 * CA warnings were only a number.  A missing SpringBoard stderr time
++		 * anchor is why v66 could not order the takeover either.
++		 */
++		static SInt32 y35a_v67_ca_n;
++		if (OSIncrementAtomic(&y35a_v67_ca_n) == 1) {
++			y35a_stderr_ca_first(p, iovp, iovcnt);
++		}
+ 
+ 		if ((y35a_ca & 63) == 0) {
+ 			printf("y35a_stderrv_ca_drop: pid=%d count=%d\n",
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index e487852..a242cd2 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -830,6 +830,33 @@ extern void y35a_sb_timer_arm(char y35a_src);
+ static int y35a_exec_trace = -1;
+ static volatile SInt32 y35a_prio_budget = 160;
+ static volatile SInt32 y35a_xpcproxy_budget = 64;
++/*
++ * v67: an xpcproxy exec line per ppid.  One v66 live capture had 25 such
++ * lines from a handful of launchd jobs, 886 bytes.  A full table falls back
++ * to the global budget so a capture never loses xpcproxy lines outright.
++ */
++#define Y35A_V67_XPC_PPIDS 8
++static volatile SInt32 y35a_v67_xpc_ppid[Y35A_V67_XPC_PPIDS];
++
++static int
++y35a_v67_xpc_once(proc_t p)
++{
++	int i, free = -1;
++
++	for (i = 0; i < Y35A_V67_XPC_PPIDS; i++) {
++		if (y35a_v67_xpc_ppid[i] == p->p_ppid) {
++			return 0;
++		}
++		if (y35a_v67_xpc_ppid[i] == 0 && free < 0) {
++			free = i;
++		}
++	}
++	if (free < 0) {
++		return OSDecrementAtomic(&y35a_xpcproxy_budget) > 0;
++	}
++	y35a_v67_xpc_ppid[free] = p->p_ppid;
++	return 1;
++}
+ static volatile SInt32 y35a_exec_budget = 256;
+ static const char *const y35a_exec_prio[] = {
+ 	"launchd", "backboardd", "SpringBoard", "securityd", "keybagd",
+@@ -859,7 +886,7 @@ y35a_exec_trace_allow(proc_t p)
+ 		return 0;
+ 	}
+ 	if (strncmp(p->p_comm, "xpcproxy", sizeof(p->p_comm)) == 0) {
+-		return OSDecrementAtomic(&y35a_xpcproxy_budget) > 0;
++		return y35a_v67_xpc_once(p);
+ 	}
+ 	for (i = 0; y35a_exec_prio[i] != NULL; i++) {
+ 		if (strncmp(p->p_comm, y35a_exec_prio[i], sizeof(p->p_comm)) == 0) {
