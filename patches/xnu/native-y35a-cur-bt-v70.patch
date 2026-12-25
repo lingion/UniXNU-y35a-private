@@ -1,0 +1,47 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index a3eb148..e7622ba 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -887,6 +887,42 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 		    (unsigned long long)y35a_l70, (unsigned long long)y35a_l78,
+ 		    (unsigned long long)y35a_x0, (unsigned long long)y35a_x10,
+ 		    (unsigned long long)y35a_xa8);
++		/*
++		 * v70: the m7-v69-live1 capture gives all seven d=6 j=0 leaf
++		 * layers a non-zero Ext+0x00 (7, 9, 11 and 3 with a 0xa0 step),
++		 * while every other l69 field is zero.  x70 reads the object x0
++		 * points at: v = its first qword with the slide removed, f / c =
++		 * the words at +0x08 / +0x0c, then the qwords q10 .. q40.  Seven
++		 * lines is about 700 B.  Every conversion is integer or hex.
++		 */
++		if (y35a_x0 != 0) {
++			uint64_t y35a_x0v = 0, y35a_x0q10 = 0, y35a_x0q18 = 0;
++			uint64_t y35a_x0q20 = 0, y35a_x0q28 = 0, y35a_x0q30 = 0;
++			uint64_t y35a_x0q38 = 0, y35a_x0q40 = 0;
++			uint32_t y35a_x0f = 0, y35a_x0c = 0;
++			(void)y35a_cbt_read(y35a_x0 + 0x00ULL, &y35a_x0v, sizeof(y35a_x0v));
++			if (y35a_slide != 0 && y35a_x0v >= y35a_slide) {
++				y35a_x0v -= y35a_slide;
++			}
++			(void)y35a_cbt_read(y35a_x0 + 0x08ULL, &y35a_x0f, sizeof(y35a_x0f));
++			(void)y35a_cbt_read(y35a_x0 + 0x0cULL, &y35a_x0c, sizeof(y35a_x0c));
++			(void)y35a_cbt_read(y35a_x0 + 0x10ULL, &y35a_x0q10, sizeof(y35a_x0q10));
++			(void)y35a_cbt_read(y35a_x0 + 0x18ULL, &y35a_x0q18, sizeof(y35a_x0q18));
++			(void)y35a_cbt_read(y35a_x0 + 0x20ULL, &y35a_x0q20, sizeof(y35a_x0q20));
++			(void)y35a_cbt_read(y35a_x0 + 0x28ULL, &y35a_x0q28, sizeof(y35a_x0q28));
++			(void)y35a_cbt_read(y35a_x0 + 0x30ULL, &y35a_x0q30, sizeof(y35a_x0q30));
++			(void)y35a_cbt_read(y35a_x0 + 0x38ULL, &y35a_x0q38, sizeof(y35a_x0q38));
++			(void)y35a_cbt_read(y35a_x0 + 0x40ULL, &y35a_x0q40, sizeof(y35a_x0q40));
++			printf("x70: d=%u j=%u x0=%llx v=%llx f=%x c=%x q10=%llx q18=%llx "
++				"q20=%llx q28=%llx q30=%llx q38=%llx q40=%llx\n",
++				(unsigned int)y35a_d, (unsigned int)y35a_j,
++				(unsigned long long)y35a_x0, (unsigned long long)y35a_x0v,
++				(unsigned int)y35a_x0f, (unsigned int)y35a_x0c,
++				(unsigned long long)y35a_x0q10, (unsigned long long)y35a_x0q18,
++				(unsigned long long)y35a_x0q20, (unsigned long long)y35a_x0q28,
++				(unsigned long long)y35a_x0q30, (unsigned long long)y35a_x0q38,
++				(unsigned long long)y35a_x0q40);
++		}
+ 	}
+ 	*y35a_subs_out = y35a_subs;
+ 	*y35a_subn_out = y35a_subn;
