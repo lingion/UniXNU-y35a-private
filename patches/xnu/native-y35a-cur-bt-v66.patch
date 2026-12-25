@@ -1,0 +1,127 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 986cf1d..6c101f8 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -216,6 +216,16 @@ static boolean_t y35a_sb_armed;
+  * ReportCrash asking for a stackshot (W76-3 sections 1 and 3.2).
+  */
+ #define Y35A_SB_BT_MAX 80
++/*
++ * v66: entries printed per dump by y35a_sb_print.  The capture side keeps
++ * its own caps (Y35A_SB_MAX / Y35A_SB_BT_MAX) so the accounting and the
++ * per-class rotation are unchanged; only the print loop is bounded.  A full
++ * dump cost about 8 KB (12 thread lines plus up to 80 backtrace entries at
++ * three lines each) and the ring holds 53232 bytes, so four dumps alone
++ * were more than half of it.  The tracked classes fill in order, so the
++ * first four entries of each list are the boot-relevant ones.
++ */
++#define Y35A_SB_V66_N 4
+ #define Y35A_SB_BT_NF 24
+ #define Y35A_SB_BT_NPROC 19
+ #define Y35A_SB_BT_PER_PROC 3
+@@ -311,7 +321,7 @@ y35a_sb_print(char y35a_src, uint64_t y35a_ts)
+ 
+ 	printf("y35a_sb_dump: seq=%u ts=0x%llx src=%c\n",
+ 	    y35a_sb_dump_seq, (unsigned long long)y35a_ts, y35a_src);
+-	for (y35a_i = 0; y35a_i < y35a_n && y35a_i < Y35A_SB_MAX; y35a_i++) {
++	for (y35a_i = 0; y35a_i < y35a_n && y35a_i < Y35A_SB_V66_N; y35a_i++) {
+ 		printf("y35a_sb_th: pid=%d %s tid=0x%llx st=0x%x w=0x%llx pc=0x%llx lr=0x%llx\n",
+ 		    y35a_sb_ents[y35a_i].pid, y35a_sb_ents[y35a_i].name,
+ 		    (unsigned long long)y35a_sb_ents[y35a_i].tid,
+@@ -320,7 +330,7 @@ y35a_sb_print(char y35a_src, uint64_t y35a_ts)
+ 		    (unsigned long long)y35a_sb_ents[y35a_i].pc,
+ 		    (unsigned long long)y35a_sb_ents[y35a_i].lr);
+ 	}
+-	for (y35a_i = 0; y35a_i < y35a_sb_bt_n && y35a_i < Y35A_SB_BT_MAX; y35a_i++) {
++	for (y35a_i = 0; y35a_i < y35a_sb_bt_n && y35a_i < Y35A_SB_V66_N; y35a_i++) {
+ 		struct y35a_sb_bt_ent *y35a_b = &y35a_sb_bt_ents[y35a_i];
+ 
+ 		if (y35a_b->nf == 0) {
+@@ -337,22 +347,14 @@ y35a_sb_print(char y35a_src, uint64_t y35a_ts)
+ 		    (unsigned long long)y35a_b->bt[2], (unsigned long long)y35a_b->bt[3],
+ 		    (unsigned long long)y35a_b->bt[4], (unsigned long long)y35a_b->bt[5],
+ 		    (unsigned long long)y35a_b->bt[6], (unsigned long long)y35a_b->bt[7]);
+-		if (y35a_b->nf > 8) {
+-			printf("y35a_sb_bt2: pid=%d tid=0x%llx bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx\n",
+-			    y35a_b->pid, (unsigned long long)y35a_b->tid,
+-			    (unsigned long long)y35a_b->bt[8], (unsigned long long)y35a_b->bt[9],
+-			    (unsigned long long)y35a_b->bt[10], (unsigned long long)y35a_b->bt[11],
+-			    (unsigned long long)y35a_b->bt[12], (unsigned long long)y35a_b->bt[13],
+-			    (unsigned long long)y35a_b->bt[14], (unsigned long long)y35a_b->bt[15]);
+-		}
+-		if (y35a_b->nf > 16) {
+-			printf("y35a_sb_bt3: pid=%d tid=0x%llx bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx\n",
+-			    y35a_b->pid, (unsigned long long)y35a_b->tid,
+-			    (unsigned long long)y35a_b->bt[16], (unsigned long long)y35a_b->bt[17],
+-			    (unsigned long long)y35a_b->bt[18], (unsigned long long)y35a_b->bt[19],
+-			    (unsigned long long)y35a_b->bt[20], (unsigned long long)y35a_b->bt[21],
+-			    (unsigned long long)y35a_b->bt[22], (unsigned long long)y35a_b->bt[23]);
+-		}
++		/*
++		 * v66: the y35a_sb_bt2 / y35a_sb_bt3 continuations (frames 8..15 and
++		 * 16..23 of the same thread) are not printed.  They repeated the pid
++		 * and tid of the line above and cost about 90 bytes a line; on the
++		 * v65 run the three prefixes together were 21275 bytes, the single
++		 * largest source in the ring.  Frames 0..7 still come out on the
++		 * y35a_sb_bt line.
++		 */
+ 	}
+ }
+ 
+@@ -1311,9 +1313,18 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 			static uint32_t y35a_lyr_round = 0;
+ 			/* v49: also dump on any why=0 swap that carries more than one context.
+ 			 * SpringBoard's context only appears on swap 3, which is why=0, so the
+-			 * old why==2 gate never captured its layer tree. */
+-			uint32_t y35a_do_lyr = ((b == 2U || y35a_ctxn > 1U) && a <= 8U &&
+-			                        y35a_lyr_round < 6U) ? 1U : 0U;
++			 * old why==2 gate never captured its layer tree.
++			 * v66: the recursive walk is what filled the ring.  One v65 run put 76
++			 * y35a_lyr lines in 16886 bytes (222 a line) and the lyrd / lyrd2
++			 * window another 1548, a third of the payload.  The walk is off; the
++			 * budget below is a runtime counter rather than a constant so the walk
++			 * stays referenced, and raising it to 1 gives exactly one bounded round
++			 * (96 lines, about 21 KB) if a later capture needs the tree again. */
++			static uint32_t y35a_lyr_budget = 0;
++			uint32_t y35a_do_lyr = (y35a_lyr_budget > y35a_lyr_round &&
++			                        (b == 2U || y35a_ctxn > 1U) && a <= 8U) ? 1U : 0U;
++			uint32_t y35a_do_cw = ((b == 2U || y35a_ctxn > 1U) && a <= 8U &&
++			                       y35a_lyr_round < 6U) ? 1U : 0U;
+ 			uint32_t y35a_lrem = (y35a_lyr_round == 0U) ? 96U : 40U;
+ 			uint32_t y35a_ci;
+ 
+@@ -1752,7 +1763,10 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 				    (unsigned int)y35a_cfl, (unsigned long long)y35a_croot,
+ 				    (unsigned long long)y35a_crooth, (unsigned int)y35a_clvl,
+ 				    (unsigned int)y35a_csec, (unsigned long long)y35a_clh);
+-				if (y35a_do_lyr && y35a_crooth != 0 && y35a_lrem > 0) {
++				/* v66: the one-line summary survives the walk being off.  It is 60
++				 * bytes a context and carries the pid, the root Handle and the
++				 * depth budget, which is the part a frame reading needs. */
++				if (y35a_do_cw && y35a_crooth != 0 && y35a_lrem > 0) {
+ 					uint64_t y35a_rlyr = 0;
+ 
+ 					printf("y35a_ctx_walk: swap=%u ci=%u pid=%u rooth=0x%llx lrem=%u\n",
+@@ -1761,13 +1775,17 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 					    (unsigned long long)y35a_crooth,
+ 					    (unsigned int)y35a_lrem);
+ 					y35a_lrem--;
+-					(void)y35a_cbt_read(y35a_crooth + 0x18ULL, &y35a_rlyr,
+-					    sizeof(y35a_rlyr));
+-					y35a_cbt_walk(y35a_ci, y35a_rlyr, 0U, 0U, 0U, y35a_slide,
+-					    &y35a_lrem);
++					if (y35a_do_lyr) {
++						(void)y35a_cbt_read(y35a_crooth + 0x18ULL, &y35a_rlyr,
++						    sizeof(y35a_rlyr));
++						y35a_cbt_walk(y35a_ci, y35a_rlyr, 0U, 0U, 0U,
++						    y35a_slide, &y35a_lrem);
++					}
+ 				}
+ 			}
+-			if (y35a_do_lyr) {
++			/* v66: the round counter advances on the summary, not on the
++			 * walk, so the six-round cap and lrem still bound the dump. */
++			if (y35a_do_cw) {
+ 				y35a_lyr_round++;
+ 			}
+ 		}
