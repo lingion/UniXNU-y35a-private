@@ -1,0 +1,128 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index e7622ba..1e530ec 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -922,6 +922,123 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 				(unsigned long long)y35a_x0q20, (unsigned long long)y35a_x0q28,
+ 				(unsigned long long)y35a_x0q30, (unsigned long long)y35a_x0q38,
+ 				(unsigned long long)y35a_x0q40);
++				/*
++				 * v71: ANALYSIS-v70-live.md proved all seven SpringBoard d=6 j=0
++				 * CA::Render::LayerHosts are BOUND-LIVE (q20 != 0, q28 ==
++				 * 0x1016041c0, f = 1).  q20 is the hosted Context*.  Read its
++				 * root Layer Handle (+0xc8, Layer at +0x18), the Context fields
++				 * +0x08 / +0x90 / +0xd0 / +0xdc / +0x128, the root Layer fields
++				 * +0x08 / +0x1c / +0x60 / +0x68 / +0x78 and Ext+0x00, print one
++				 * h71 line, then a bounded BFS (local rem = 4, depth <= 2) over
++				 * the root's sublayers that prints only non-empty layers.  The
++				 * BFS is a small explicit stack, no recursion, 64 slots = 2^5
++				 * visited nodes, enough for depth <= 2 with 4 siblings.  All
++				 * conversions are integer or hex; every read is cbt_read.
++				 */
++				if (y35a_x0 != 0 && y35a_x0q20 != 0) {
++					uint32_t y35a_hfl = 0, y35a_hpid = 0, y35a_hlvl = 0, y35a_hsec = 0;
++					uint64_t y35a_hrooth = 0, y35a_hlh = 0, y35a_hrlyr = 0;
++					uint32_t y35a_hrfl = 0, y35a_hrbg = 0, y35a_hrsubn = 0;
++					uint64_t y35a_hr60 = 0, y35a_hrv60 = 0, y35a_hrsubs = 0;
++					uint64_t y35a_hr78 = 0, y35a_hrx0 = 0;
++					uint32_t y35a_hc_n = 0, y35a_hc_k;
++					uint64_t y35a_hc_ptr[64], y35a_hc_d[64], y35a_hc_kq[64];
++					uint32_t y35a_hc_rem = 4U;
++					(void)y35a_cbt_read(y35a_x0q20 + 0x08ULL, &y35a_hfl, sizeof(y35a_hfl));
++					(void)y35a_cbt_read(y35a_x0q20 + 0x90ULL, &y35a_hpid, sizeof(y35a_hpid));
++					(void)y35a_cbt_read(y35a_x0q20 + 0xd0ULL, &y35a_hlvl, sizeof(y35a_hlvl));
++					(void)y35a_cbt_read(y35a_x0q20 + 0xdcULL, &y35a_hsec, sizeof(y35a_hsec));
++					(void)y35a_cbt_read(y35a_x0q20 + 0xc8ULL, &y35a_hrooth, sizeof(y35a_hrooth));
++					(void)y35a_cbt_read(y35a_x0q20 + 0x128ULL, &y35a_hlh, sizeof(y35a_hlh));
++					if (y35a_hrooth != 0) {
++						(void)y35a_cbt_read(y35a_hrooth + 0x18ULL, &y35a_hrlyr, sizeof(y35a_hrlyr));
++					}
++					if (y35a_hrlyr != 0) {
++						(void)y35a_cbt_read(y35a_hrlyr + 0x08ULL, &y35a_hrfl, sizeof(y35a_hrfl));
++						(void)y35a_cbt_read(y35a_hrlyr + 0x1cULL, &y35a_hrbg, sizeof(y35a_hrbg));
++						(void)y35a_cbt_read(y35a_hrlyr + 0x60ULL, &y35a_hr60, sizeof(y35a_hr60));
++						if (y35a_hr60 != 0) {
++							(void)y35a_cbt_read(y35a_hr60, &y35a_hrv60, sizeof(y35a_hrv60));
++							if (y35a_slide != 0 && y35a_hrv60 >= y35a_slide) {
++								y35a_hrv60 -= y35a_slide;
++							}
++						}
++						(void)y35a_cbt_read(y35a_hrlyr + 0x68ULL, &y35a_hrsubs, sizeof(y35a_hrsubs));
++						if (y35a_hrsubs != 0) {
++							(void)y35a_cbt_read(y35a_hrsubs + 0x0cULL, &y35a_hrsubn, sizeof(y35a_hrsubn));
++						}
++						(void)y35a_cbt_read(y35a_hrlyr + 0x78ULL, &y35a_hr78, sizeof(y35a_hr78));
++						if (y35a_hr78 != 0) {
++							(void)y35a_cbt_read(y35a_hr78, &y35a_hrx0, sizeof(y35a_hrx0));
++						}
++					}
++					printf("h71: j=%u c=%x pid=%u fl=%x sec=%u lvl=%x lh=%llx rh=%llx rl=%llx s=%u rfl=%x rbg=%x r60=%llx rv=%llx r78=%llx rx0=%llx\n",
++						(unsigned int)y35a_j, (unsigned int)y35a_x0c,
++						(unsigned int)y35a_hpid, (unsigned int)y35a_hfl,
++						(unsigned int)y35a_hsec, (unsigned int)y35a_hlvl,
++						(unsigned long long)y35a_hlh, (unsigned long long)y35a_hrooth,
++						(unsigned long long)y35a_hrlyr, (unsigned int)y35a_hrsubn,
++						(unsigned int)y35a_hrfl, (unsigned int)y35a_hrbg,
++						(unsigned long long)y35a_hr60, (unsigned long long)y35a_hrv60,
++						(unsigned long long)y35a_hr78, (unsigned long long)y35a_hrx0);
++					if (y35a_hrlyr != 0 && y35a_hrsubn > 0) {
++						y35a_hc_ptr[0] = y35a_hrlyr;
++						y35a_hc_d[0] = 0;
++						y35a_hc_kq[0] = 0;
++						y35a_hc_n = 1U;
++						for (y35a_hc_k = 0; y35a_hc_k < y35a_hc_n && y35a_hc_n < 64U; y35a_hc_k++) {
++							uint64_t y35a_hcp = y35a_hc_ptr[y35a_hc_k];
++							uint64_t y35a_hcd = y35a_hc_d[y35a_hc_k];
++							uint32_t y35a_hc_kk = 0, y35a_hc_sn = 0, y35a_hc_fl = 0, y35a_hc_bg = 0;
++							uint64_t y35a_hc_subs = 0, y35a_hc_l60 = 0, y35a_hc_v = 0;
++							uint64_t y35a_hc_l78 = 0, y35a_hc_x0 = 0;
++							if (y35a_hcp == 0 || y35a_hc_rem == 0U) {
++								continue;
++							}
++							(void)y35a_cbt_read(y35a_hcp + 0x08ULL, &y35a_hc_fl, sizeof(y35a_hc_fl));
++							(void)y35a_cbt_read(y35a_hcp + 0x1cULL, &y35a_hc_bg, sizeof(y35a_hc_bg));
++							(void)y35a_cbt_read(y35a_hcp + 0x60ULL, &y35a_hc_l60, sizeof(y35a_hc_l60));
++							if (y35a_hc_l60 != 0) {
++								(void)y35a_cbt_read(y35a_hc_l60, &y35a_hc_v, sizeof(y35a_hc_v));
++								if (y35a_slide != 0 && y35a_hc_v >= y35a_slide) {
++									y35a_hc_v -= y35a_slide;
++								}
++							}
++							(void)y35a_cbt_read(y35a_hcp + 0x78ULL, &y35a_hc_l78, sizeof(y35a_hc_l78));
++							if (y35a_hc_l78 != 0) {
++								(void)y35a_cbt_read(y35a_hc_l78, &y35a_hc_x0, sizeof(y35a_hc_x0));
++							}
++							(void)y35a_cbt_read(y35a_hcp + 0x68ULL, &y35a_hc_subs, sizeof(y35a_hc_subs));
++							if (y35a_hc_subs != 0) {
++								(void)y35a_cbt_read(y35a_hc_subs + 0x0cULL, &y35a_hc_sn, sizeof(y35a_hc_sn));
++							}
++							if (y35a_hc_l60 != 0 || y35a_hc_x0 != 0 || y35a_hc_bg != 0) {
++								y35a_hc_rem--;
++								printf("hc: c=%x d=%u k=%u s=%u fl=%x bg=%x l60=%llx v=%llx l78=%llx x0=%llx\n",
++									(unsigned int)y35a_x0c, (unsigned int)y35a_hcd,
++									(unsigned int)y35a_hc_kq[y35a_hc_k], (unsigned int)y35a_hc_sn,
++									(unsigned int)y35a_hc_fl, (unsigned int)y35a_hc_bg,
++									(unsigned long long)y35a_hc_l60, (unsigned long long)y35a_hc_v,
++									(unsigned long long)y35a_hc_l78, (unsigned long long)y35a_hc_x0);
++							}
++							if (y35a_hc_sn == 0 || y35a_hcd >= 2U) {
++								continue;
++							}
++							for (y35a_hc_kk = 0; y35a_hc_kk < y35a_hc_sn && y35a_hc_kk < 4U && y35a_hc_n < 64U; y35a_hc_kk++) {
++								uint64_t y35a_hcc = 0;
++								(void)y35a_cbt_read(y35a_hc_subs + 0x10ULL + (uint64_t)y35a_hc_kk * 8ULL,
++									&y35a_hcc, sizeof(y35a_hcc));
++								if (y35a_hcc == 0) {
++									continue;
++								}
++								y35a_hc_ptr[y35a_hc_n] = y35a_hcc;
++								y35a_hc_d[y35a_hc_n] = y35a_hcd + 1U;
++								y35a_hc_kq[y35a_hc_n] = y35a_hc_kk;
++								y35a_hc_n++;
++						}
++					}
++				}
++			}
+ 		}
+ 	}
+ 	*y35a_subs_out = y35a_subs;
