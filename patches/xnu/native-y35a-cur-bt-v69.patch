@@ -1,0 +1,106 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index baf7135..a3eb148 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -234,13 +234,16 @@ static boolean_t y35a_sb_armed;
+ #define Y35A_SB_V67_N 2
+ /*
+  * v67: the SpringBoard context gets one short layer line per layer
+- * (y35a_l90) and one walk round of Y35A_L90_REM lines.  Y35A_L90_REM is
+- * the two y35a_ctx_walk summaries plus 22 layers, which is the ci=1 tree
+- * the v65 capture held: 1 root, 1 container, 1 black back, 1 group, 12
+- * groups of one, 11 cells and 1 shared child.
++ * (y35a_l90) and one walk round of Y35A_L90_REM lines.
++ * v69: the live3 capture walked a d=3 sub=12 tree of 51 nodes (root, 3
++ * spine layers, d=3 j=0 sub=12, and 8 sub=1 children each with a sub=1
++ * child, plus 6 more children of d=3) and was cut at 22 by v68's 24-line
++ * budget.  38 is 3 context summaries + 4 spine layers + 31 layers of the
++ * d=3 subtree, which fits the 6,108 B ring margin the v68 live2 frame
++ * left: 3 x 62 + 35 x (72 + 87) = 5,751 B.
+  */
+ #define Y35A_L90_PID 35
+-#define Y35A_L90_REM 24U
++#define Y35A_L90_REM 38U
+ #define Y35A_SB_BT_NF 24
+ #define Y35A_SB_BT_NPROC 19
+ #define Y35A_SB_BT_PER_PROC 3
+@@ -703,6 +706,17 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 	 */
+ 	uint64_t y35a_c90 = 0, y35a_c90v = 0;
+ 	uint32_t y35a_ct = 0;
++	/*
++	 * v69: ANALYSIS-layer-real-layout-v2.md reads sizeof(CA::Render::Layer)
++	 * = 0x90 off Layer::C2(const Layer&) and the 144-byte allocators, so
++	 * +0x90 is the next heap chunk, not a field.  l60 is the timing Ref
++	 * (already read as cnt), l70 the 16-byte raw block (a raw Ext pointer
++	 * once flags bit 17 is set), l78 the Ext pointer.  The Ext block is
++	 * Ext+0x00 subclass, Ext+0x10 timing, Ext+0xa8 a 16-byte block.  All
++	 * reads are only made when the pointer is non-zero.
++	 */
++	uint64_t y35a_l60 = 0, y35a_l70 = 0, y35a_l78 = 0, y35a_v60 = 0;
++	uint64_t y35a_x0 = 0, y35a_x10 = 0, y35a_xa8 = 0;
+ 
+ 	*y35a_subs_out = 0;
+ 	*y35a_subn_out = 0;
+@@ -743,6 +757,22 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 	if (y35a_ext != 0) {
+ 		(void)y35a_cbt_read(y35a_ext + 0x08ULL, &y35a_anim, sizeof(y35a_anim));
+ 	}
++	/* v69: real Layer fields.  The Ext read at +0x08 above is an unknown-
++	 * memory read; y35a_l69 reads +0x00 / +0x10 / +0xa8 instead. */
++	(void)y35a_cbt_read(y35a_lyr + 0x70ULL, &y35a_l70, sizeof(y35a_l70));
++	(void)y35a_cbt_read(y35a_lyr + 0x78ULL, &y35a_l78, sizeof(y35a_l78));
++	y35a_l60 = y35a_cnt; /* +0x60, the v67 cnt read */
++	if (y35a_cnt != 0) {
++		(void)y35a_cbt_read(y35a_cnt, &y35a_v60, sizeof(y35a_v60));
++		if (y35a_slide != 0 && y35a_v60 >= y35a_slide) {
++			y35a_v60 -= y35a_slide;
++		}
++	}
++	if (y35a_l78 != 0) {
++		(void)y35a_cbt_read(y35a_l78, &y35a_x0, sizeof(y35a_x0));
++		(void)y35a_cbt_read(y35a_l78 + 0x10ULL, &y35a_x10, sizeof(y35a_x10));
++		(void)y35a_cbt_read(y35a_l78 + 0xa8ULL, &y35a_xa8, sizeof(y35a_xa8));
++	}
+ 	/* v46: decode the bitfield word already read at +0x24. */
+ 	y35a_hid = (uint32_t)((y35a_lb >> 24) & 1ULL);
+ 	y35a_opq = (uint32_t)((y35a_lb >> 31) & 1ULL);
+@@ -829,15 +859,34 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 	/* v68: one round per why=0 and per why=2 SpringBoard context, and
+ 	 * nothing else.  w/h are the raw 64-bit layer fields as exact hex;
+ 	 * XNU printf has no %g, so every conversion here is integer or hex. */
++	/*
++	 * v69 drops c90= ct= c90v=: Layer+0x90 is past the 0x90-byte object
++	 * (analysis-v2), so those columns were neighbour heap objects.  The
++	 * gate and the one-shot state machine are unchanged. */
+ 	if (y35a_cpid == Y35A_L90_PID && y35a_do_l90 != 0U) {
+ 		printf("y35a_l90: ci=%u d=%u j=%u sub=%u w=0x%llx h=0x%llx "
+-		    "c90=0x%llx ct=%08x c90v=0x%llx hid=%u opq=%u\n",
++		    "hid=%u opq=%u\n",
+ 		    (unsigned int)y35a_ci, (unsigned int)y35a_d,
+ 		    (unsigned int)y35a_j, (unsigned int)y35a_subn,
+ 		    (unsigned long long)y35a_w, (unsigned long long)y35a_h,
+-		    (unsigned long long)y35a_c90, (unsigned int)y35a_ct,
+-		    (unsigned long long)y35a_c90v, (unsigned int)y35a_hid,
+-		    (unsigned int)y35a_opq);
++		    (unsigned int)y35a_hid, (unsigned int)y35a_opq);
++		/*
++		 * v69: the real Layer fields, one line of at most 95 bytes.  fl =
++		 * flags (bit 17 parsed, bit 18 contents format set), bg = the 4th
++		 * background colour word, l60 = timing Ref, v60 = its first qword
++		 * (slide removed), l70 = the raw block / raw Ext pointer, l78 = Ext,
++		 * x0 / x10 / xa8 = Ext subclass / timing / 16-byte block.  Every
++		 * conversion is integer or hex.
++		 */
++		printf("l69: c=%u d=%u j=%u s=%u fl=%x bg=%x l60=%llx v60=%llx "
++		    "l70=%llx l78=%llx x0=%llx x10=%llx xa8=%llx\n",
++		    (unsigned int)y35a_ci, (unsigned int)y35a_d,
++		    (unsigned int)y35a_j, (unsigned int)y35a_subn,
++		    (unsigned int)y35a_lfl, (unsigned int)y35a_bg[3],
++		    (unsigned long long)y35a_l60, (unsigned long long)y35a_v60,
++		    (unsigned long long)y35a_l70, (unsigned long long)y35a_l78,
++		    (unsigned long long)y35a_x0, (unsigned long long)y35a_x10,
++		    (unsigned long long)y35a_xa8);
+ 	}
+ 	*y35a_subs_out = y35a_subs;
+ 	*y35a_subn_out = y35a_subn;
