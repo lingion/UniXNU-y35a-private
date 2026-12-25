@@ -1,8 +1,8 @@
 diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
-index 1e530ec..03624e8 100644
+index 1e530ec..751eec3 100644
 --- a/osfmk/kern/kern_stackshot.c
 +++ b/osfmk/kern/kern_stackshot.c
-@@ -656,8 +656,18 @@ y35a_cbt_read(uint64_t y35a_uaddr, void * y35a_dst, size_t y35a_len)
+@@ -656,8 +656,19 @@ y35a_cbt_read(uint64_t y35a_uaddr, void * y35a_dst, size_t y35a_len)
   * now reads the eight words at Layer+256 plus Layer+252 and Layer+8, the two
   * fields mark itself consults. Observation only; no display decision changes.
   */
@@ -14,6 +14,7 @@ index 1e530ec..03624e8 100644
 + */
 +static uint64_t y35a_hq[128];
 +static uint8_t y35a_hd[128];
++static uint32_t y35a_hdb = 48U;
 +
  static uint8_t
  y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
@@ -21,7 +22,7 @@ index 1e530ec..03624e8 100644
      uint32_t y35a_j, uint64_t y35a_lyr, uint64_t y35a_slide,
      uint32_t y35a_cpid, uint32_t y35a_do_l90, uint32_t * y35a_rem,
      uint64_t * y35a_subs_out, uint32_t * y35a_subn_out)
-@@ -878,15 +888,23 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+@@ -878,15 +889,23 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
  		 * x0 / x10 / xa8 = Ext subclass / timing / 16-byte block.  Every
  		 * conversion is integer or hex.
  		 */
@@ -54,7 +55,7 @@ index 1e530ec..03624e8 100644
  		/*
  		 * v70: the m7-v69-live1 capture gives all seven d=6 j=0 leaf
  		 * layers a non-zero Ext+0x00 (7, 9, 11 and 3 with a 0xa0 step),
-@@ -941,9 +959,6 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+@@ -941,9 +960,6 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
  					uint32_t y35a_hrfl = 0, y35a_hrbg = 0, y35a_hrsubn = 0;
  					uint64_t y35a_hr60 = 0, y35a_hrv60 = 0, y35a_hrsubs = 0;
  					uint64_t y35a_hr78 = 0, y35a_hrx0 = 0;
@@ -64,7 +65,7 @@ index 1e530ec..03624e8 100644
  					(void)y35a_cbt_read(y35a_x0q20 + 0x08ULL, &y35a_hfl, sizeof(y35a_hfl));
  					(void)y35a_cbt_read(y35a_x0q20 + 0x90ULL, &y35a_hpid, sizeof(y35a_hpid));
  					(void)y35a_cbt_read(y35a_x0q20 + 0xd0ULL, &y35a_hlvl, sizeof(y35a_hlvl));
-@@ -953,25 +968,28 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+@@ -953,25 +969,28 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
  					if (y35a_hrooth != 0) {
  						(void)y35a_cbt_read(y35a_hrooth + 0x18ULL, &y35a_hrlyr, sizeof(y35a_hrlyr));
  					}
@@ -110,7 +111,7 @@ index 1e530ec..03624e8 100644
  					printf("h71: j=%u c=%x pid=%u fl=%x sec=%u lvl=%x lh=%llx rh=%llx rl=%llx s=%u rfl=%x rbg=%x r60=%llx rv=%llx r78=%llx rx0=%llx\n",
  						(unsigned int)y35a_j, (unsigned int)y35a_x0c,
  						(unsigned int)y35a_hpid, (unsigned int)y35a_hfl,
-@@ -982,19 +1000,35 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+@@ -982,19 +1001,35 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
  						(unsigned long long)y35a_hr60, (unsigned long long)y35a_hrv60,
  						(unsigned long long)y35a_hr78, (unsigned long long)y35a_hrx0);
  					if (y35a_hrlyr != 0 && y35a_hrsubn > 0) {
@@ -155,7 +156,7 @@ index 1e530ec..03624e8 100644
  							(void)y35a_cbt_read(y35a_hcp + 0x08ULL, &y35a_hc_fl, sizeof(y35a_hc_fl));
  							(void)y35a_cbt_read(y35a_hcp + 0x1cULL, &y35a_hc_bg, sizeof(y35a_hc_bg));
  							(void)y35a_cbt_read(y35a_hcp + 0x60ULL, &y35a_hc_l60, sizeof(y35a_hc_l60));
-@@ -1008,36 +1042,61 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+@@ -1008,36 +1043,61 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
  							if (y35a_hc_l78 != 0) {
  								(void)y35a_cbt_read(y35a_hc_l78, &y35a_hc_x0, sizeof(y35a_hc_x0));
  							}
@@ -232,12 +233,11 @@ index 1e530ec..03624e8 100644
  			}
  		}
  	}
-@@ -1625,6 +1684,8 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -1625,6 +1685,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  			static uint32_t y35a_lyr_budget = 1;
  			static uint32_t y35a_lyr_ci_ok = 0;
  			static uint32_t y35a_l90_sb_b0_done = 0;
 +			/* v72: hd lines left in the file-wide budget (48 x about 92 B). */
-+			static uint32_t y35a_hdb = 48U;
  			static uint32_t y35a_l90_sb_b2_done = 0;
  			uint32_t y35a_do_lyr = 0U;
  			uint32_t y35a_do_cw = ((b == 2U || y35a_ctxn > 1U) && a <= 8U &&
