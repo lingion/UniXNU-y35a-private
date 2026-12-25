@@ -1,0 +1,143 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 7e69959..baf7135 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -656,7 +656,7 @@ y35a_cbt_read(uint64_t y35a_uaddr, void * y35a_dst, size_t y35a_len)
+ static uint8_t
+ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+     uint32_t y35a_j, uint64_t y35a_lyr, uint64_t y35a_slide,
+-    uint32_t y35a_cpid, uint32_t * y35a_rem,
++    uint32_t y35a_cpid, uint32_t y35a_do_l90, uint32_t * y35a_rem,
+     uint64_t * y35a_subs_out, uint32_t * y35a_subn_out)
+ {
+ 	uint32_t y35a_lfl = 0;
+@@ -826,16 +826,17 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 	 * ci=1 costs under 2 KB, and c90= answers the open question of the v65
+ 	 * capture: whether any SpringBoard layer carries a contents object.
+ 	 */
+-	if (y35a_cpid == Y35A_L90_PID) {
+-		/* v67: w/h are the raw 64-bit layer fields, printed as exact hex.
+-		 * XNU printf has no %g conversion, so a double here would read
+-		 * garbage from the vararg stream. */
++	/* v68: one round per why=0 and per why=2 SpringBoard context, and
++	 * nothing else.  w/h are the raw 64-bit layer fields as exact hex;
++	 * XNU printf has no %g, so every conversion here is integer or hex. */
++	if (y35a_cpid == Y35A_L90_PID && y35a_do_l90 != 0U) {
+ 		printf("y35a_l90: ci=%u d=%u j=%u sub=%u w=0x%llx h=0x%llx "
+-		    "c90=0x%llx hid=%u opq=%u\n",
++		    "c90=0x%llx ct=%08x c90v=0x%llx hid=%u opq=%u\n",
+ 		    (unsigned int)y35a_ci, (unsigned int)y35a_d,
+ 		    (unsigned int)y35a_j, (unsigned int)y35a_subn,
+ 		    (unsigned long long)y35a_w, (unsigned long long)y35a_h,
+-		    (unsigned long long)y35a_c90, (unsigned int)y35a_hid,
++		    (unsigned long long)y35a_c90, (unsigned int)y35a_ct,
++		    (unsigned long long)y35a_c90v, (unsigned int)y35a_hid,
+ 		    (unsigned int)y35a_opq);
+ 	}
+ 	*y35a_subs_out = y35a_subs;
+@@ -853,7 +854,7 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ static void
+ y35a_cbt_walk(uint32_t y35a_ci, uint64_t y35a_lyr, uint32_t y35a_d,
+     uint32_t y35a_p, uint32_t y35a_j, uint64_t y35a_slide,
+-    uint32_t y35a_cpid, uint32_t * y35a_rem)
++    uint32_t y35a_cpid, uint32_t y35a_do_l90, uint32_t * y35a_rem)
+ {
+ 	uint64_t y35a_subs = 0;
+ 	uint32_t y35a_subn = 0, y35a_k;
+@@ -862,7 +863,8 @@ y35a_cbt_walk(uint32_t y35a_ci, uint64_t y35a_lyr, uint32_t y35a_d,
+ 		return;
+ 	}
+ 	(void)y35a_cbt_log_layer(y35a_ci, y35a_d, y35a_p, y35a_j, y35a_lyr,
+-	    y35a_slide, y35a_cpid, y35a_rem, &y35a_subs, &y35a_subn);
++	    y35a_slide, y35a_cpid, y35a_do_l90, y35a_rem, &y35a_subs,
++	    &y35a_subn);
+ 	if (y35a_subs == 0 || y35a_subn == 0 || y35a_d >= Y35A_LYR_MAXD ||
+ 	    *y35a_rem == 0) {
+ 		return;
+@@ -874,7 +876,7 @@ y35a_cbt_walk(uint32_t y35a_ci, uint64_t y35a_lyr, uint32_t y35a_d,
+ 		(void)y35a_cbt_read(y35a_subs + 0x10ULL + (uint64_t)y35a_k * 8ULL,
+ 		    &y35a_c, sizeof(y35a_c));
+ 		y35a_cbt_walk(y35a_ci, y35a_c, y35a_d + 1U, y35a_j, y35a_k,
+-		    y35a_slide, y35a_cpid, y35a_rem);
++		    y35a_slide, y35a_cpid, y35a_do_l90, y35a_rem);
+ 	}
+ }
+ 
+@@ -1410,11 +1412,19 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 			 * asked at the right offset, and y35a_l90 keeps the round under 2 KB.
+ 			 * The round is armed on the first SpringBoard context of a swap and
+ 			 * consumes the budget, so the other contexts of the swap stay off. */
++			/* v68: the walk round no longer reads y35a_lyr_round.  v67 gated it
++			 * on y35a_lyr_budget > y35a_lyr_round with a budget of 1, but the ci
++			 * loop advances the round counter once per swap that walks contexts,
++			 * so the SpringBoard context of swap 3 met 1 > 1 and never printed.
++			 * Two independent one-shot flags now arm one round each: the first
++			 * pid 35 context of a why=0 (b == 0) swap and the first of a why=2
++			 * (b == 2) swap.  A swap that reaches the end without arming clears
++			 * the per-context flag, so no sibling context inherits a round. */
+ 			static uint32_t y35a_lyr_budget = 1;
+ 			static uint32_t y35a_lyr_ci_ok = 0;
+-			uint32_t y35a_do_lyr = (y35a_lyr_ci_ok != 0U &&
+-			                        y35a_lyr_budget > y35a_lyr_round &&
+-			                        (b == 2U || y35a_ctxn > 1U) && a <= 8U) ? 1U : 0U;
++			static uint32_t y35a_l90_sb_b0_done = 0;
++			static uint32_t y35a_l90_sb_b2_done = 0;
++			uint32_t y35a_do_lyr = 0U;
+ 			uint32_t y35a_do_cw = ((b == 2U || y35a_ctxn > 1U) && a <= 8U &&
+ 			                       y35a_lyr_round < 6U) ? 1U : 0U;
+ 			uint32_t y35a_lrem = (y35a_lyr_round == 0U) ? 96U : 40U;
+@@ -1855,13 +1865,22 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 				    (unsigned int)y35a_cfl, (unsigned long long)y35a_croot,
+ 				    (unsigned long long)y35a_crooth, (unsigned int)y35a_clvl,
+ 				    (unsigned int)y35a_csec, (unsigned long long)y35a_clh);
+-				/* v67: arm the single walk round for a SpringBoard context. */
+-				if (y35a_cpid == Y35A_L90_PID && y35a_do_cw &&
+-				    y35a_lyr_budget > y35a_lyr_round &&
+-				    y35a_lyr_ci_ok == 0U) {
+-					y35a_lyr_ci_ok = 1U;
+-					y35a_do_lyr = 1U;
+-					y35a_lrem = Y35A_L90_REM;
++				/* v68: arm one walk round for the first SpringBoard context of
++				 * a why=0 swap and for the first of a why=2 swap.  The two flags
++				 * are independent, so the why=2 round of swap 4 is still open
++				 * after swap 3 used the why=0 round. */
++				if (y35a_cpid == Y35A_L90_PID && y35a_do_cw) {
++					if (b == 0U && y35a_l90_sb_b0_done == 0U) {
++						y35a_l90_sb_b0_done = 1U;
++						y35a_lyr_ci_ok = 1U;
++						y35a_do_lyr = 1U;
++						y35a_lrem = Y35A_L90_REM;
++					} else if (b == 2U && y35a_l90_sb_b2_done == 0U) {
++						y35a_l90_sb_b2_done = 1U;
++						y35a_lyr_ci_ok = 1U;
++						y35a_do_lyr = 1U;
++						y35a_lrem = Y35A_L90_REM;
++					}
+ 				}
+ 				/* v66: the one-line summary survives the walk being off.  It is 60
+ 				 * bytes a context and carries the pid, the root Handle and the
+@@ -1879,15 +1898,23 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+ 						(void)y35a_cbt_read(y35a_crooth + 0x18ULL, &y35a_rlyr,
+ 						    sizeof(y35a_rlyr));
+ 						y35a_cbt_walk(y35a_ci, y35a_rlyr, 0U, 0U, 0U,
+-						    y35a_slide, y35a_cpid, &y35a_lrem);
++						    y35a_slide, y35a_cpid, y35a_do_lyr, &y35a_lrem);
+ 					}
+ 				}
++				/* v68: the round belongs to this context only. */
++				y35a_do_lyr = 0U;
+ 			}
+ 			/* v66: the round counter advances on the summary, not on the
+ 			 * walk, so the six-round cap and lrem still bound the dump. */
+ 			if (y35a_do_cw) {
+ 				y35a_lyr_round++;
+ 			}
++			/* v68: a swap that never armed drops the per-context flag, so
++			 * the next swap starts with it clear. */
++			if (y35a_do_lyr != 0U) {
++				y35a_lyr_ci_ok = 0U;
++				y35a_do_lyr = 0U;
++			}
+ 		}
+ 	}
+ }
