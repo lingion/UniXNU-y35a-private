@@ -230,8 +230,13 @@ def test_patch_folds_g2_into_one_gate_and_refuses_to_judge_a_bad_base():
     # the raw G2b must not decide anything on its own any more
     assert "y35a_q_g2b == 0" not in added
     assert "y35a_q_g2b == 1" not in added
-    # the print takes the decided string, it does not re-derive one
-    assert "+\t    y35a_q_verdict);" in added
+    # the print takes the decided string, it does not re-derive one.
+    # 66c1420 appended two fields to the same line, so the verdict argument
+    # is no longer last; the format string and the argument list are checked
+    # as one pair so that adding a field again has to move both.
+    assert "verdict=%s u536b10=%u u536w=0x%08x\\n\"," in added
+    assert ("+\t    y35a_q_verdict, (unsigned int)y35a_q_u536b10,\n"
+            "+\t    (unsigned int)y35a_q_u536w);") in added
     # and the reason has to stay in the patch, not only here
     assert "185364bcc cbz  x8,  0x185364be8" in PATCH.read_text()
 
