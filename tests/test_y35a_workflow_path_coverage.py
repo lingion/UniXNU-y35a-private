@@ -308,6 +308,14 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
         "evidence/device-runs/Y35A-EXP-20261210-30B/exp30b-binding.json",
         ".github/workflows/unixnu-validation.yml",
     ),
+    # cur-bt v59 bring-up contract: reads the frozen v59 probe patch, which
+    # carries the y35a_slots / y35a_mode / y35a_layer0 lines the package
+    # gate decodes.  The patch was absent from both package filters until
+    # 5c34082, so a push that only touched it built no kernel artifact and
+    # nothing turned red; this entry pins it.
+    "tests/test_y35a_v59_bringup_contract.py": (
+        "patches/xnu/native-y35a-cur-bt-v59.patch",
+    ),
     "tests/test_y35a_exp41_boot_capture.py": (
         "evidence/device-runs/Y35A-EXP-20261213-41/exp41_boot.py",
         "evidence/device-runs/Y35A-EXP-20261213-41/exp41_capture.py",
@@ -446,6 +454,54 @@ GATE_INPUTS: dict[str, tuple[str, ...]] = {
 }
 
 # workflow -> directory globs that must be watched by that workflow
+# The gate list GATE_INPUTS is expected to declare, pinned as a literal so
+# that dropping an entry cannot pass silently.  The subtests this file runs
+# are counted per (gate, input) pair, so removing one entry only lowers the
+# subtest count: without this pin, "the coverage test still passes" says
+# nothing about whether a gate is still declared.  Adding a gate means
+# adding its key here, which is the point.
+EXPECTED_GATE_KEYS: frozenset[str] = frozenset({
+    "tests/test_y35a_d2_d3_offline_driver_gate.py",
+    "tests/test_y35a_data_resolver_source_contract.py",
+    "tests/test_y35a_dialect_normalizer.py",
+    "tests/test_y35a_disasm_pins.py",
+    "tests/test_y35a_disasm_pins_exp40.py",
+    "tests/test_y35a_exp30b_boot_capture.py",
+    "tests/test_y35a_exp30b_gates.py",
+    "tests/test_y35a_exp30b_write_order.py",
+    "tests/test_y35a_exp40_binding_backfill.py",
+    "tests/test_y35a_exp40_boot_capture.py",
+    "tests/test_y35a_exp40_gates.py",
+    "tests/test_y35a_exp40_gates_p3_coverage.py",
+    "tests/test_y35a_exp40_variant_contract.py",
+    "tests/test_y35a_exp41_binding_backfill.py",
+    "tests/test_y35a_exp41_boot_capture.py",
+    "tests/test_y35a_exp41_c5_illegal_rc3.py",
+    "tests/test_y35a_exp41_dra_writeback.py",
+    "tests/test_y35a_exp41_gates.py",
+    "tests/test_y35a_exp41_probe_contract.py",
+    "tests/test_y35a_exp41_variant_contract.py",
+    "tests/test_y35a_exp42_binding_backfill.py",
+    "tests/test_y35a_exp42_decoder_key.py",
+    "tests/test_y35a_exp42_variant_contract.py",
+    "tests/test_y35a_exp43_decoder_key.py",
+    "tests/test_y35a_exp43_variant_contract.py",
+    "tests/test_y35a_linked_gate_30b_normalize.py",
+    "tests/test_y35a_linked_gate_exp40_normalize.py",
+    "tests/test_y35a_linked_gate_exp40_workflow.py",
+    "tests/test_y35a_linked_gate_exp41_normalize.py",
+    "tests/test_y35a_linked_gate_exp41_workflow.py",
+    "tests/test_y35a_linked_gate_exp42_normalize.py",
+    "tests/test_y35a_linked_gate_exp42_workflow.py",
+    "tests/test_y35a_linked_gate_exp43_normalize.py",
+    "tests/test_y35a_linked_gate_exp43_workflow.py",
+    "tests/test_y35a_linked_gate_normalize.py",
+    "tests/test_y35a_linked_gate_workflow.py",
+    "tests/test_y35a_movk_defect_k_contract.py",
+    "tests/test_y35a_v59_bringup_contract.py",
+})
+
+
 REQUIRED_WORKFLOW_GLOBS: dict[str, tuple[str, ...]] = {
     ".github/workflows/y35a-ci-package.yml": (
         "docs/design/**",
@@ -560,6 +616,25 @@ class WorkflowPathCoverageTest(unittest.TestCase):
                 for glob in globs:
                     with self.subTest(workflow=workflow, event=event, glob=glob):
                         self.assertIn(glob, paths)
+
+    def test_gate_inputs_declares_every_expected_gate(self) -> None:
+        # The coverage subtests are counted per (gate, input) pair, so a
+        # dropped GATE_INPUTS entry only lowers the subtest count and the
+        # suite stays green.  Pin the gate key set as a literal so removing
+        # a gate, or adding one without updating EXPECTED_GATE_KEYS, fails
+        # here instead of passing quietly.
+        missing = EXPECTED_GATE_KEYS - set(GATE_INPUTS)
+        unexpected = set(GATE_INPUTS) - EXPECTED_GATE_KEYS
+        self.assertFalse(
+            missing,
+            f"GATE_INPUTS no longer declares {sorted(missing)}; "
+            "restore the entry or remove its key from EXPECTED_GATE_KEYS",
+        )
+        self.assertFalse(
+            unexpected,
+            f"GATE_INPUTS declares {sorted(unexpected)}, which "
+            "EXPECTED_GATE_KEYS does not list; add the key there too",
+        )
 
     def test_focused_list_count_pairs_with_binding_counts(self) -> None:
         # paired-pen lock (verifier-line suggestion adopted at the exp43
