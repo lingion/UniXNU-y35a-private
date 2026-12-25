@@ -1279,7 +1279,7 @@
     {
       "order": 106,
       "path": "patches/xnu/native-y35a-cur-bt-v67.patch",
-      "sha256": "38b7ee6e3eda33dfc3b98d710c045ce19a6b5453ca5dfae75279fb05a158d1a7",
+      "sha256": "8f63e0b6590924bd4a27dde9049df7eeb70e3164006fba29f30597a9b93e06ba",
       "target_tree": "xnu-source"
     }
   ],

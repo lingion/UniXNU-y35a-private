@@ -1,5 +1,5 @@
 diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
-index 6c101f8..074c551 100644
+index 6c101f8..7e69959 100644
 --- a/osfmk/kern/kern_stackshot.c
 +++ b/osfmk/kern/kern_stackshot.c
 @@ -226,6 +226,21 @@ static boolean_t y35a_sb_armed;
@@ -131,7 +131,7 @@ index 6c101f8..074c551 100644
  	    (unsigned int)y35a_ci, (unsigned int)y35a_d, (unsigned int)y35a_p,
  	    (unsigned int)y35a_j, (unsigned long long)y35a_lyr,
  	    (unsigned int)y35a_lfl, (unsigned long long)y35a_lb,
-@@ -753,7 +817,24 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+@@ -753,7 +817,27 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
  	    (unsigned long long)y35a_anim, (unsigned long long)y35a_w,
  	    (unsigned long long)y35a_h, (unsigned long long)y35a_px,
  	    (unsigned long long)y35a_py, (unsigned int)y35a_hid,
@@ -146,18 +146,21 @@ index 6c101f8..074c551 100644
 +	 * capture: whether any SpringBoard layer carries a contents object.
 +	 */
 +	if (y35a_cpid == Y35A_L90_PID) {
-+		printf("y35a_l90: ci=%u d=%u j=%u sub=%u w=%g h=%g c90=0x%llx "
-+		    "hid=%u opq=%u\n",
++		/* v67: w/h are the raw 64-bit layer fields, printed as exact hex.
++		 * XNU printf has no %g conversion, so a double here would read
++		 * garbage from the vararg stream. */
++		printf("y35a_l90: ci=%u d=%u j=%u sub=%u w=0x%llx h=0x%llx "
++		    "c90=0x%llx hid=%u opq=%u\n",
 +		    (unsigned int)y35a_ci, (unsigned int)y35a_d,
 +		    (unsigned int)y35a_j, (unsigned int)y35a_subn,
-+		    (double)y35a_w, (double)y35a_h,
++		    (unsigned long long)y35a_w, (unsigned long long)y35a_h,
 +		    (unsigned long long)y35a_c90, (unsigned int)y35a_hid,
 +		    (unsigned int)y35a_opq);
 +	}
  	*y35a_subs_out = y35a_subs;
  	*y35a_subn_out = y35a_subn;
  	return y35a_op;
-@@ -769,7 +850,7 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+@@ -769,7 +853,7 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
  static void
  y35a_cbt_walk(uint32_t y35a_ci, uint64_t y35a_lyr, uint32_t y35a_d,
      uint32_t y35a_p, uint32_t y35a_j, uint64_t y35a_slide,
@@ -166,7 +169,7 @@ index 6c101f8..074c551 100644
  {
  	uint64_t y35a_subs = 0;
  	uint32_t y35a_subn = 0, y35a_k;
-@@ -778,7 +859,7 @@ y35a_cbt_walk(uint32_t y35a_ci, uint64_t y35a_lyr, uint32_t y35a_d,
+@@ -778,7 +862,7 @@ y35a_cbt_walk(uint32_t y35a_ci, uint64_t y35a_lyr, uint32_t y35a_d,
  		return;
  	}
  	(void)y35a_cbt_log_layer(y35a_ci, y35a_d, y35a_p, y35a_j, y35a_lyr,
@@ -175,7 +178,7 @@ index 6c101f8..074c551 100644
  	if (y35a_subs == 0 || y35a_subn == 0 || y35a_d >= Y35A_LYR_MAXD ||
  	    *y35a_rem == 0) {
  		return;
-@@ -790,7 +871,7 @@ y35a_cbt_walk(uint32_t y35a_ci, uint64_t y35a_lyr, uint32_t y35a_d,
+@@ -790,7 +874,7 @@ y35a_cbt_walk(uint32_t y35a_ci, uint64_t y35a_lyr, uint32_t y35a_d,
  		(void)y35a_cbt_read(y35a_subs + 0x10ULL + (uint64_t)y35a_k * 8ULL,
  		    &y35a_c, sizeof(y35a_c));
  		y35a_cbt_walk(y35a_ci, y35a_c, y35a_d + 1U, y35a_j, y35a_k,
@@ -184,7 +187,7 @@ index 6c101f8..074c551 100644
  	}
  }
  
-@@ -1320,8 +1401,16 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -1320,8 +1404,16 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  			 * budget below is a runtime counter rather than a constant so the walk
  			 * stays referenced, and raising it to 1 gives exactly one bounded round
  			 * (96 lines, about 21 KB) if a later capture needs the tree again. */
@@ -203,7 +206,7 @@ index 6c101f8..074c551 100644
  			                        (b == 2U || y35a_ctxn > 1U) && a <= 8U) ? 1U : 0U;
  			uint32_t y35a_do_cw = ((b == 2U || y35a_ctxn > 1U) && a <= 8U &&
  			                       y35a_lyr_round < 6U) ? 1U : 0U;
-@@ -1763,6 +1852,14 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -1763,6 +1855,14 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  				    (unsigned int)y35a_cfl, (unsigned long long)y35a_croot,
  				    (unsigned long long)y35a_crooth, (unsigned int)y35a_clvl,
  				    (unsigned int)y35a_csec, (unsigned long long)y35a_clh);
@@ -218,7 +221,7 @@ index 6c101f8..074c551 100644
  				/* v66: the one-line summary survives the walk being off.  It is 60
  				 * bytes a context and carries the pid, the root Handle and the
  				 * depth budget, which is the part a frame reading needs. */
-@@ -1779,7 +1876,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
+@@ -1779,7 +1879,7 @@ y35a_log_cur_bt(const char * tag, uint32_t a, uint32_t b)
  						(void)y35a_cbt_read(y35a_crooth + 0x18ULL, &y35a_rlyr,
  						    sizeof(y35a_rlyr));
  						y35a_cbt_walk(y35a_ci, y35a_rlyr, 0U, 0U, 0U,
@@ -227,7 +230,7 @@ index 6c101f8..074c551 100644
  					}
  				}
  			}
-@@ -2322,12 +2419,19 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
+@@ -2322,12 +2422,19 @@ kern_stack_snapshot_internal(int stackshot_config_version, void *stackshot_confi
  #endif /* !MONOTONIC */
  
  	if (y35a_exec_trace_on() && OSDecrementAtomic(&y35a_sshot_budget) > 0) {
@@ -252,27 +255,13 @@ index 6c101f8..074c551 100644
  
  	STACKSHOT_SUBSYS_LOCK();
 diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
-index 1ba0c0b..03e3840 100644
+index 1ba0c0b..8b4c75d 100644
 --- a/bsd/kern/sys_generic.c
 +++ b/bsd/kern/sys_generic.c
-@@ -380,6 +380,9 @@ y35a_stderr_dump(struct proc *p, user_addr_t cbuf, user_size_t nbyte)
- 	if (copyin(cbuf, buf, (user_size_t)n) != 0) {
- 		return;
+@@ -370,6 +370,63 @@ y35a_cb_dump(struct proc *p, int fd, user_addr_t cbuf, user_size_t nbyte)
  	}
-+	if (y35a_v67_soc_seen(p, buf, n)) {
-+		return;
-+	}
- 	for (i = 0; i < n; i++) {
- 		unsigned char c = (unsigned char)buf[i];
- 		if ((c < 0x20 && c != '\n') || c >= 0x7f) {
-@@ -423,6 +426,64 @@ y35a_crash_tap_body(struct proc *p, int fd, user_addr_t cbuf, user_size_t nbyte)
- 	if (fd == 2 && y35a_stderr_comm(p) &&
- 	    OSDecrementAtomic(&y35a_stderr_budget) > 0) {
- 		y35a_stderr_dump(p, cbuf, nbyte);
-+		y35a_v67_soc_dup(p);
-+	}
-+}
-+
+ }
+ 
 +/*
 + * v67: mediaserverd wrote its libMobileGestalt soc-generation error twelve
 + * times in one v66 live capture, 2148 bytes, the same text every time.  It
@@ -281,7 +270,7 @@ index 1ba0c0b..03e3840 100644
 + */
 +#define Y35A_V67_SOC_PIDS 8
 +static volatile SInt32 y35a_v67_soc_pid[Y35A_V67_SOC_PIDS];
-+static volatile SInt32 y35a_v67_soc_dup[Y35A_V67_SOC_PIDS];
++static volatile SInt32 y35a_v67_soc_dupn[Y35A_V67_SOC_PIDS];
 +
 +static int
 +y35a_v67_soc_seen(const struct proc *p, const char *buf, int n)
@@ -303,13 +292,13 @@ index 1ba0c0b..03e3840 100644
 +	}
 +	if (!hit && free >= 0) {
 +		y35a_v67_soc_pid[free] = p->p_pid;
-+		y35a_v67_soc_dup[free] = 0;
++		y35a_v67_soc_dupn[free] = 0;
 +		return 0;
 +	}
 +	if (!hit) {
 +		return 0;
 +	}
-+	OSIncrementAtomic(&y35a_v67_soc_dup[slot]);
++	OSIncrementAtomic(&y35a_v67_soc_dupn[slot]);
 +	return 1;
 +}
 +
@@ -319,18 +308,43 @@ index 1ba0c0b..03e3840 100644
 +	int i;
 +
 +	for (i = 0; i < Y35A_V67_SOC_PIDS; i++) {
-+		if (y35a_v67_soc_pid[i] != p->p_pid || y35a_v67_soc_dup[i] == 0) {
++		if (y35a_v67_soc_pid[i] != p->p_pid || y35a_v67_soc_dupn[i] == 0) {
 +			continue;
 +		}
 +		printf("y35a_stderr_dup: pid=%d %s n=%d soc-generation\n",
-+		    p->p_pid, p->p_comm, (int)y35a_v67_soc_dup[i]);
++		    p->p_pid, p->p_comm, (int)y35a_v67_soc_dupn[i]);
 +		y35a_v67_soc_pid[i] = 0;
-+		y35a_v67_soc_dup[i] = 0;
++		y35a_v67_soc_dupn[i] = 0;
 +		return;
++	}
++}
++
+ static __attribute__((noinline)) void
+ y35a_stderr_dump(struct proc *p, user_addr_t cbuf, user_size_t nbyte)
+ {
+@@ -380,6 +437,9 @@ y35a_stderr_dump(struct proc *p, user_addr_t cbuf, user_size_t nbyte)
+ 	if (copyin(cbuf, buf, (user_size_t)n) != 0) {
+ 		return;
+ 	}
++	if (y35a_v67_soc_seen(p, buf, n)) {
++		return;
++	}
+ 	for (i = 0; i < n; i++) {
+ 		unsigned char c = (unsigned char)buf[i];
+ 		if ((c < 0x20 && c != '\n') || c >= 0x7f) {
+@@ -423,9 +483,11 @@ y35a_crash_tap_body(struct proc *p, int fd, user_addr_t cbuf, user_size_t nbyte)
+ 	if (fd == 2 && y35a_stderr_comm(p) &&
+ 	    OSDecrementAtomic(&y35a_stderr_budget) > 0) {
+ 		y35a_stderr_dump(p, cbuf, nbyte);
++		y35a_v67_soc_dup(p);
  	}
  }
  
-@@ -445,6 +506,52 @@ y35a_stderr_ca_text(const char *h, int hlen)
++
+ /*
+  * y35a_stderr_ca_noise: v6. SpringBoard emits its CoreAnimation
+  * "transform-only layer"/CATransformLayer warnings as writev([timestamp],
+@@ -445,6 +507,52 @@ y35a_stderr_ca_text(const char *h, int hlen)
  	       y35a_cb_has(h, hlen, "transform-only layer");
  }
  
@@ -383,7 +397,7 @@ index 1ba0c0b..03e3840 100644
  static __attribute__((noinline)) int
  y35a_stderr_ca_noise(struct proc *p, user_addr_t iovp, int iovcnt)
  {
-@@ -510,6 +617,16 @@ y35a_stderr_writev_tap(struct proc *p, int fd, user_addr_t iovp, int iovcnt)
+@@ -510,6 +618,16 @@ y35a_stderr_writev_tap(struct proc *p, int fd, user_addr_t iovp, int iovcnt)
  	}
  	if (y35a_stderr_ca_noise(p, iovp, iovcnt)) {
  		SInt32 y35a_ca = OSIncrementAtomic(&y35a_stderr_ca_dropped) + 1;
