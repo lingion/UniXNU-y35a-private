@@ -964,7 +964,71 @@ static void test_set_bulk_attachments_overwrites_edr_pair() {
   delete b;
 }
 
+static void testATXSnapshot() {
+  CreateParams p = {};
+  p.hasAddr = true;
+  p.width = p.height = 1756;
+  p.pixelFormat = kFourcc420f;
+  p.allocSize = 4646920;
+  p.planeCount = 2;
+  p.planes[0] = {1756, 1756, 1, 1760, 256, 3097600, 1, 1};
+  p.planes[1] = {878, 878, 2, 1760, 3098112, 1548800, 1, 1};
+  const uint64_t address = 0x100004000ull, limit = 0xfc0000000ull;
+  Surface plan = {};
+  CHECK(planATX(p, 0, limit, plan) == ErrArg);
+  CHECK(planATX(p, address + 16, limit, plan) == ErrArg);
+  CHECK(planATX(p, limit - kPage, limit, plan) == ErrArg);
+  CHECK(planATX(p, ~uint64_t(kPage - 1), ~uint64_t(0), plan) == ErrArg);
+  CreateParams bad = p;
+  bad.planes[1].offset -= 256;
+  CHECK(planATX(bad, address, limit, plan) == ErrBounds);
+  bad = p;
+  bad.allocSize = 0;
+  CHECK(planATX(bad, address, limit, plan) == ErrArg);
+  bad = p;
+  bad.planeCount = 0;
+  CHECK(planATX(bad, address, limit, plan) == ErrSelector);
+  CHECK(planATX(p, address, limit, plan) == Ok);
+  CHECK(plan.infoOffset == 4648960 && plan.mapBytes == 4653056);
+  Table table;
+  CHECK(table.reserveImport(plan.mapBytes));
+  CHECK(table.live() == 0 && !table.reserveImport(kMaxTotalBytes));
+  std::vector<uint8_t> src(p.allocSize, 0xab), dst(plan.mapBytes, 0);
+  std::memcpy(src.data(), "AAPL\r\n\032\nT\0\0\0HEAD", 16);
+  std::memcpy(src.data() + 256 - 20, "420fLUMA", 8);
+  std::memcpy(src.data() + 3098112 - 20, "420fCHRM", 8);
+  std::memcpy(src.data() + 4646912, "\0\0\0\0END ", 8);
+  src[256] = 70;
+  src[3098112] = 94;
+  src[3098113] = 159;
+  const auto read = [&](uint64_t va, uint8_t *out, size_t n) {
+    if (va != address || n != src.size()) return false;
+    std::memcpy(out, src.data(), n);
+    return true;
+  };
+  CHECK(snapshotATX(plan, address, dst.data(), plan.mapBytes - 1, read) == ErrBounds);
+  CHECK(snapshotATX(plan, address, dst.data(), dst.size(),
+                    [](uint64_t, uint8_t *out, size_t) { out[0] = 1; return false; }) == ErrState);
+  table.cancelImport(plan.mapBytes);
+  CHECK(table.bytesInUse() == 0 && !table.live());
+  src[0] = 0;
+  CHECK(snapshotATX(plan, address, dst.data(), dst.size(), read) == ErrSelector);
+  src[0] = 'A';
+  CHECK(snapshotATX(plan, address, dst.data(), dst.size(), read) == Ok);
+  src[256] = 0;
+  CHECK(dst[256] == 70 && dst[3098112] == 94 && dst[3098113] == 159);
+  CHECK(!dst[0] && !dst[256 + 1756] && !dst[3098111] && !dst[4646912]);
+  CHECK(dst[3098112 + 877 * 1760 + 1755] == 0xab && !dst[3098112 + 878 * 1760]);
+  CHECK(!dst[p.allocSize] && !dst[plan.infoOffset] && !dst.back());
+  uint32_t id = 0;
+  CHECK(table.create(p, &id) == Ok);
+  CHECK(table.attachBacking(id, dst.data(), dst.size()) == Ok);
+  CHECK(get64(dst.data() + plan.infoOffset + info::registryID) == id);
+  CHECK(table.release(id, nullptr) == Ok && table.bytesInUse() == 0);
+}
+
 int main() {
+  testATXSnapshot();
   testOffsets();
   testPlaneOffsets();
   test_explicit_two_plane_420f();

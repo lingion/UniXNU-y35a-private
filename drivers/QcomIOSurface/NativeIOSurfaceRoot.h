@@ -66,7 +66,8 @@ class QcomIOSurfaceRoot : public IOSurfaceRoot {
   // All *Locked methods require gate() held.
   IOLock *gate() const { return gate_; }
   iosurfacecore::Table &tableLocked() { return table_; }
-  IOReturn createLocked(const iosurfacecore::CreateParams &p, uint32_t *id);
+  IOReturn createLocked(const iosurfacecore::CreateParams &p, uint32_t *id,
+                        IOBufferMemoryDescriptor *snapshot = nullptr);
   IOReturn releaseLocked(uint32_t id);
   IOBufferMemoryDescriptor *backingLocked(uint32_t id);
   IOReturn setValuesLocked(uint32_t id, const uint8_t *buf, uint32_t len, uint32_t *seedOut);
@@ -111,6 +112,8 @@ class QcomIOSurfaceUserClient : public IOSurfaceRootUserClient {
   IOReturn dispatchLocked(uint32_t sel, IOExternalMethodArguments *a, const uint8_t *in,
                           uint32_t inLen, uint8_t *out, uint64_t outCap, uint32_t *outLen,
                           uint32_t machResolvedId, QcomIOSurfacePortToken **outCreateToken);
+  IOReturn importLocked(const iosurfacecore::CreateParams &p, uint64_t address, uint32_t *id);
+  bool closed_ = false;  // protected by owner_->gate()
   int refIndex(uint32_t id) const;
   IOReturn adopt(uint32_t id, bool alreadyRetained);
   IOReturn drop(uint32_t id);

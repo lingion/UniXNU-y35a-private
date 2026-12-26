@@ -12,7 +12,9 @@
 #include <libkern/c++/OSSerialize.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSUnserialize.h>
+#include <libkern/copyio.h>
 #include <kern/thread.h>
+#include <mach/vm_param.h>
 #include <mach/port.h>
 #if defined(KERNEL)
 #include <pexpert/pexpert.h>
@@ -160,7 +162,7 @@ void log420Snap(const Snap420 &c, int pid) {
 }
 
 // Snapshot of a freshly created surface, copied under the gate, logged after.
-// createLocked() (public signature unchanged) fills gCreateSnap while the gate
+// createLocked() fills gCreateSnap while the gate
 // is held; the caller drains it with takeCreateSnap() after IOLockUnlock.
 struct CreateSnap {
   bool valid;
@@ -467,42 +469,56 @@ IOReturn toIOReturn(uint32_t e) {
   }
 }
 
-uint32_t numberProp(OSDictionary *d, const char *k) {
-  OSNumber *n = d ? OSDynamicCast(OSNumber, d->getObject(k)) : nullptr;
+// Imported ranges require lossless geometry. Preserve legacy coercion otherwise.
+uint32_t numberProp(OSDictionary *d, const char *k, bool *bad, uint32_t maxValue = 0xffffffffu) {
+  OSObject *value = d->getObject(k);
+  OSNumber *n = OSDynamicCast(OSNumber, value);
+  if (bad && value && (!n || n->unsigned64BitValue() > maxValue)) *bad = true;
   return n ? n->unsigned32BitValue() : 0;
 }
 
 // One IOSurfacePlaneInfo entry. Missing keys read as 0 ("derive" in layout()).
-Err parsePlane(OSDictionary *pd, PlaneParams *out) {
+Err parsePlane(OSDictionary *pd, PlaneParams *out, bool *bad) {
   if (!pd) return ErrArg;
   clearPlaneParams(*out);
-  out->width = numberProp(pd, "IOSurfacePlaneWidth");
-  out->height = numberProp(pd, "IOSurfacePlaneHeight");
-  out->bytesPerRow = numberProp(pd, "IOSurfacePlaneBytesPerRow");
-  out->bytesPerElement = numberProp(pd, "IOSurfacePlaneBytesPerElement");
-  out->elementWidth = uint8_t(numberProp(pd, "IOSurfacePlaneElementWidth"));
-  out->elementHeight = uint8_t(numberProp(pd, "IOSurfacePlaneElementHeight"));
-  out->offset = numberProp(pd, "IOSurfacePlaneOffset");
-  out->size = numberProp(pd, "IOSurfacePlaneSize");
+  out->width = numberProp(pd, "IOSurfacePlaneWidth", bad);
+  out->height = numberProp(pd, "IOSurfacePlaneHeight", bad);
+  out->bytesPerRow = numberProp(pd, "IOSurfacePlaneBytesPerRow", bad);
+  out->bytesPerElement = numberProp(pd, "IOSurfacePlaneBytesPerElement", bad);
+  out->elementWidth = uint8_t(numberProp(pd, "IOSurfacePlaneElementWidth", bad, 0xff));
+  out->elementHeight = uint8_t(numberProp(pd, "IOSurfacePlaneElementHeight", bad, 0xff));
+  out->offset = numberProp(pd, "IOSurfacePlaneOffset", bad);
+  out->size = numberProp(pd, "IOSurfacePlaneSize", bad);
   return Ok;
 }
 
 // Create properties arrive as OSSerializeBinary. Unknown keys are ignored.
-Err parseCreate(const uint8_t *buf, uint32_t len, CreateParams *p) {
+Err parseCreate(const uint8_t *buf, uint32_t len, CreateParams *p, uint64_t *address) {
   OSObject *o = OSUnserializeBinary(reinterpret_cast<const char *>(buf), len, nullptr);
   OSDictionary *d = OSDynamicCast(OSDictionary, o);
   if (!d) {
     if (o) o->release();
     return ErrArg;
   }
-  p->width = numberProp(d, "IOSurfaceWidth");
-  p->height = numberProp(d, "IOSurfaceHeight");
-  p->bytesPerElement = numberProp(d, "IOSurfaceBytesPerElement");
-  p->bytesPerRow = numberProp(d, "IOSurfaceBytesPerRow");
-  p->pixelFormat = numberProp(d, "IOSurfacePixelFormat");
-  p->allocSize = numberProp(d, "IOSurfaceAllocSize");
-  p->cacheMode = numberProp(d, "IOSurfaceCacheMode");
-  p->hasAddr = d->getObject("IOSurfaceAddress") != nullptr;
+  OSObject *value = d->getObject("IOSurfaceAddress");
+  p->hasAddr = value != nullptr;
+  bool malformed = false;
+  bool *bad = p->hasAddr ? &malformed : nullptr;
+  if (value) {
+    OSNumber *n = OSDynamicCast(OSNumber, value);
+    if (!n) {
+      d->release();
+      return ErrArg;
+    }
+    *address = n->unsigned64BitValue();
+  }
+  p->width = numberProp(d, "IOSurfaceWidth", bad);
+  p->height = numberProp(d, "IOSurfaceHeight", bad);
+  p->bytesPerElement = numberProp(d, "IOSurfaceBytesPerElement", bad);
+  p->bytesPerRow = numberProp(d, "IOSurfaceBytesPerRow", bad);
+  p->pixelFormat = numberProp(d, "IOSurfacePixelFormat", bad);
+  p->allocSize = numberProp(d, "IOSurfaceAllocSize", bad);
+  p->cacheMode = numberProp(d, "IOSurfaceCacheMode", bad);
   p->planeCount = 0;
   OSObject *planeObj = d->getObject("IOSurfacePlaneInfo");
   if (planeObj) {
@@ -519,7 +535,7 @@ Err parseCreate(const uint8_t *buf, uint32_t len, CreateParams *p) {
     }
     for (unsigned i = 0; i < count; ++i) {
       OSDictionary *pd = OSDynamicCast(OSDictionary, pi->getObject(i));
-      if (parsePlane(pd, &p->planes[i]) != Ok) {
+      if (parsePlane(pd, &p->planes[i], bad) != Ok) {
         d->release();
         return ErrArg;
       }
@@ -527,7 +543,7 @@ Err parseCreate(const uint8_t *buf, uint32_t len, CreateParams *p) {
     p->planeCount = count;
   }
   d->release();
-  return Ok;
+  return malformed ? ErrArg : Ok;
 }
 }  // namespace
 
@@ -687,21 +703,34 @@ IOReturn QcomIOSurfaceRoot::newUserClient(task_t owningTask, void *securityID, U
   return kIOReturnSuccess;
 }
 
-IOReturn QcomIOSurfaceRoot::createLocked(const CreateParams &p, uint32_t *id) {
+static IOBufferMemoryDescriptor *newBacking(uint64_t bytes) {
+  IOBufferMemoryDescriptor *bmd = IOBufferMemoryDescriptor::inTaskWithOptions(
+      kernel_task, kIODirectionInOut | kIOMemoryKernelUserShared, bytes, kPage);
+  if (!bmd) return nullptr;
+  void *base = bmd->getBytesNoCopy();
+  if (!base || bmd->getLength() < bytes) {
+    bmd->release();
+    return nullptr;
+  }
+  bzero(base, size_t(bytes));
+  return bmd;
+}
+
+IOReturn QcomIOSurfaceRoot::createLocked(const CreateParams &p, uint32_t *id,
+                                        IOBufferMemoryDescriptor *snapshot) {
+  if (p.hasAddr != (snapshot != nullptr)) return kIOReturnBadArgument;
   uint32_t nid = 0;
   Err e = table_.create(p, &nid);
   if (e != Ok) return toIOReturn(e);
   const int slot = table_.slotOf(nid);
   Surface *s = table_.find(nid);
-  IOBufferMemoryDescriptor *bmd = IOBufferMemoryDescriptor::inTaskWithOptions(
-      kernel_task, kIODirectionInOut | kIOMemoryKernelUserShared, s->mapBytes, kPage);
-  uint8_t *base = bmd ? static_cast<uint8_t *>(bmd->getBytesNoCopy()) : nullptr;
-  if (!base || bmd->getLength() < s->mapBytes) {
-    if (bmd) bmd->release();
+  IOBufferMemoryDescriptor *bmd = snapshot ? snapshot : newBacking(s->mapBytes);
+  if (!bmd) {
     table_.release(nid, nullptr);
     return kIOReturnNoMemory;
   }
-  bzero(base, size_t(s->mapBytes));
+  if (snapshot) snapshot->retain();  // the caller releases its own reference
+  uint8_t *base = static_cast<uint8_t *>(bmd->getBytesNoCopy());
   const bool filledUV = init420UV(*s, base, g420UV80, p.hasAddr);
   e = table_.attachBacking(nid, base, bmd->getLength());
   if (e != Ok) {
@@ -1031,6 +1060,30 @@ IOReturn QcomIOSurfaceUserClient::reply(uint32_t id, uint8_t *out, uint64_t outC
   return kIOReturnSuccess;
 }
 
+// Enter and return with the gate held. No table entry exists across a user fault.
+IOReturn QcomIOSurfaceUserClient::importLocked(const CreateParams &p, uint64_t address, uint32_t *id) {
+  if (!task_ || task_ == kernel_task || task_ != current_task()) return kIOReturnBadArgument;
+  Surface plan = {};
+  const Err e = planATX(p, address, MACH_VM_MAX_ADDRESS, plan);
+  if (e != Ok) return toIOReturn(e);
+  if (!owner_->tableLocked().reserveImport(plan.mapBytes)) return kIOReturnNoResources;
+  IOLockUnlock(owner_->gate());
+  IOBufferMemoryDescriptor *bmd = newBacking(plan.mapBytes);
+  IOReturn result = kIOReturnNoMemory;
+  if (bmd && bmd->getLength() == plan.mapBytes) {
+    uint8_t *base = static_cast<uint8_t *>(bmd->getBytesNoCopy());
+    const Err copied = snapshotATX(plan, address, base, bmd->getLength(),
+        [](uint64_t src, uint8_t *dst, size_t len) { return copyin(user_addr_t(src), dst, len) == 0; });
+    result = copied == ErrState ? kIOReturnVMError : toIOReturn(copied);
+  }
+  IOLockLock(owner_->gate());
+  owner_->tableLocked().cancelImport(plan.mapBytes);
+  if (result == kIOReturnSuccess)
+    result = closed_ ? kIOReturnNotOpen : owner_->createLocked(p, id, bmd);
+  if (bmd) bmd->release();
+  return result;
+}
+
 IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodArguments *a,
                                                  const uint8_t *in, uint32_t inLen, uint8_t *out,
                                                  uint64_t outCap, uint32_t *outLen,
@@ -1046,10 +1099,12 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
     }
     case kSelCreate: {
       CreateParams p = {};
-      const Err e = parseCreate(in, inLen, &p);
+      if (closed_) return kIOReturnNotOpen;
+      uint64_t address = 0;
+      const Err e = parseCreate(in, inLen, &p, &address);
       if (e != Ok) return toIOReturn(e);
       uint32_t id = 0;
-      IOReturn r = owner_->createLocked(p, &id);
+      IOReturn r = p.hasAddr ? importLocked(p, address, &id) : owner_->createLocked(p, &id);
       if (r != kIOReturnSuccess) return r;
       r = adopt(id, true);
       if (r != kIOReturnSuccess) return r;
@@ -1433,6 +1488,7 @@ IOReturn QcomIOSurfaceUserClient::clientMemoryForType(UInt32 type, IOOptionBits 
 IOReturn QcomIOSurfaceUserClient::clientClose() {
   if (owner_) {
     IOLockLock(owner_->gate());
+    closed_ = true;
     dropAllLocked();
     IOLockUnlock(owner_->gate());
   }

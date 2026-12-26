@@ -477,6 +477,51 @@ inline Err layout(const CreateParams &in, Surface &s) {
   return Ok;
 }
 
+// Only the uncompressed ImageIO ATX path has snapshot semantics here.
+// A client VA is transient. Never publish it in a Surface or a reply.
+inline Err planATX(const CreateParams &p, uint64_t addr, uint64_t limit, Surface &s) {
+  if (!p.hasAddr || !addr || (addr & (kPage - 1)) || !p.allocSize ||
+      addr >= limit || p.allocSize > limit - addr) return ErrArg;
+  if (p.pixelFormat != kFourcc420f || p.planeCount != 2) return ErrSelector;
+  const Err e = layout(p, s);
+  if (e != Ok) return e;
+  const PlaneParams &y = s.planes[0], &uv = s.planes[1];
+  if (!p.planes[1].offset || !p.planes[0].size || !p.planes[1].size ||
+      y.elementWidth != 1 || y.elementHeight != 1 || uv.elementWidth != 1 || uv.elementHeight != 1 ||
+      !planeFits420(y, s.allocSize) || !planeFits420(uv, s.allocSize) ||
+      y.width != s.width || y.height != s.height || y.bytesPerElement != 1 ||
+      s.bytesPerElement != 1 || s.bytesPerRow != y.bytesPerRow ||
+      uv.width != (s.width + 1) / 2 || uv.height != (s.height + 1) / 2 || uv.bytesPerElement != 2 ||
+      y.offset != 256 || (uv.offset & 255) || uint64_t(y.offset) + y.size + 24 > uv.offset ||
+      uint64_t(uv.offset) + uv.size + 8 != s.allocSize) return ErrBounds;
+  return Ok;
+}
+
+// Requires a successful planATX and a private, zeroed destination. Validate
+// the complete declared range in one read, then expose only active pixels.
+template <typename Read>
+inline Err snapshotATX(const Surface &s, uint64_t addr, uint8_t *dst, uint64_t capacity, Read read) {
+  if (!dst || capacity < s.mapBytes || s.allocSize > s.infoOffset) return ErrBounds;
+  if (!read(addr, dst, s.allocSize)) return ErrState;
+  const PlaneParams &y = s.planes[0], &uv = s.planes[1];
+  if (get64(dst) != 0x0a1a0a0d4c504141ull ||               // AAPL signature
+      get64(dst + 8) != 0x4441454800000054ull ||           // HEAD
+      get64(dst + y.offset - 20) != 0x414d554c66303234ull ||   // 420fLUMA
+      get64(dst + uv.offset - 20) != 0x4d52484366303234ull ||  // 420fCHRM
+      get64(dst + s.allocSize - 8) != 0x20444e4500000000ull) return ErrSelector;
+  uint32_t end = 0;
+  for (uint32_t i = 0; i < 2; ++i) {
+    const PlaneParams &plane = s.planes[i];
+    for (uint32_t row = 0; row < plane.height; ++row) {
+      const uint32_t start = plane.offset + row * plane.bytesPerRow;
+      zeroBytes(dst + end, start - end);
+      end = start + plane.width * plane.bytesPerElement;
+    }
+  }
+  zeroBytes(dst + end, s.allocSize - end);
+  return Ok;
+}
+
 class Table {
  public:
   Table() { reset(); }
@@ -495,6 +540,14 @@ class Table {
   }
   Surface *find(uint32_t id) { const int i = slotOf(id); return i < 0 ? nullptr : &s_[i]; }
   const Surface *find(uint32_t id) const { const int i = slotOf(id); return i < 0 ? nullptr : &s_[i]; }
+
+  // Charge pending copies to the same budget without exposing an id.
+  bool reserveImport(uint64_t bytes) {
+    if (!bytes || bytes > kMaxTotalBytes - totalBytes_) return false;
+    totalBytes_ += bytes;
+    return true;
+  }
+  void cancelImport(uint64_t bytes) { totalBytes_ -= bytes; }
 
   Err create(const CreateParams &in, uint32_t *idOut) {
     if (!idOut) return ErrArg;
