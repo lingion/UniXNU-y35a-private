@@ -1,0 +1,192 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 3c24955..2394589 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -673,9 +673,27 @@ static uint8_t y35a_hd[128];
+  * + 7 x 48 + 7 x 108 = 3 829 bytes, against 4 368 + 756 = 5 124 for
+  * v72's 48 hd lines.
+  */
+-static uint32_t y35a_sib = 12U;
+-static uint32_t y35a_imb = 16U;
+-static uint32_t y35a_hdb = 12U;
++/*
++ * v74: lg / ipx lines left in the file-wide budgets, and the smaller si /
++ * im / hd budgets.  y35a_lg_root prints every hcd == 0U root layer in all
++ * seven windows; y35a_lgb prints non-root layers that carry a contents
++ * object or a background, at most 4 per hosted context (y35a_lg_ctx, reset
++ * per hq loop).  At most 2 ipx lines (one raw, one shmem Image sample, each
++ * at most once), 6 si lines (107 bytes), 6 im lines (148 bytes) and 8 hd
++ * lines (96 bytes).  The BFS walks at most 1 + 16 x 2 = 33 layers (seed
++ * depth 0, 16 children at depth 1, 16 at depth 2; no node deeper than 2 is
++ * queued), so one hosted context costs at most
++ * 33 x (67 + 47 + 96 + 46) + 108 = 8 556 bytes, against 3 829 for v73's
++ * 12 si, 16 im and 12 hd lines.
++ */
++static uint32_t y35a_lg_root = 7U;
++static uint32_t y35a_lgb = 14U;
++static uint32_t y35a_ipxb = 2U;
++static uint32_t y35a_ipx_raw_done = 0U;
++static uint32_t y35a_ipx_shm_done = 0U;
++static uint32_t y35a_sib = 6U;
++static uint32_t y35a_imb = 6U;
++static uint32_t y35a_hdb = 8U;
+ 
+ static uint8_t
+ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+@@ -1024,6 +1042,7 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 						uint64_t y35a_vis = 0, y35a_md = 0, y35a_n60 = 0, y35a_nx0 = 0;
+ 						uint64_t y35a_nbg = 0, y35a_tr = 0, y35a_wr = 0, y35a_rd = 0;
+ 						uint64_t y35a_nsi = 0, y35a_nim = 0;
++						uint32_t y35a_lg_ctx = 0U;
+ 						y35a_hq[y35a_wr] = y35a_hrlyr;
+ 						y35a_hd[y35a_wr] = 0;
+ 						y35a_wr = 1U;
+@@ -1038,12 +1057,26 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 							if (y35a_hcp == 0) {
+ 								continue;
+ 							}
++							/*
++							 * v74: y35a_hc_subs, y35a_hc_l78, y35a_hc_x0 and y35a_hc_bg are read
++							 * here, before the si / im block.  v73 read them after it, so every
++							 * si / im line printed s=0 and the lg line saw a stale l78.  The hcs
++							 * line, the hd line and the child enqueue are unchanged.
++							 */
++							(void)y35a_cbt_read(y35a_hcp + 0x68ULL, &y35a_hc_subs, sizeof(y35a_hc_subs));
++							if (y35a_hc_subs != 0) {
++								(void)y35a_cbt_read(y35a_hc_subs + 0x0cULL, &y35a_hc_sn, sizeof(y35a_hc_sn));
++							}
++							(void)y35a_cbt_read(y35a_hcp + 0x78ULL, &y35a_hc_l78, sizeof(y35a_hc_l78));
++							if (y35a_hc_l78 != 0) {
++								(void)y35a_cbt_read(y35a_hc_l78, &y35a_hc_x0, sizeof(y35a_hc_x0));
++							}
++							(void)y35a_cbt_read(y35a_hcp + 0x1cULL, &y35a_hc_bg, sizeof(y35a_hc_bg));
+ 							y35a_vis++;
+ 							if ((uint64_t)y35a_hcd > y35a_md) {
+ 								y35a_md = (uint64_t)y35a_hcd;
+ 							}
+ 							(void)y35a_cbt_read(y35a_hcp + 0x08ULL, &y35a_hc_fl, sizeof(y35a_hc_fl));
+-							(void)y35a_cbt_read(y35a_hcp + 0x1cULL, &y35a_hc_bg, sizeof(y35a_hc_bg));
+ 							(void)y35a_cbt_read(y35a_hcp + 0x60ULL, &y35a_hc_l60, sizeof(y35a_hc_l60));
+ 							if (y35a_hc_l60 != 0) {
+ 								(void)y35a_cbt_read(y35a_hc_l60, &y35a_hc_v, sizeof(y35a_hc_v));
+@@ -1105,11 +1138,85 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 									(unsigned long long)y35a_imd, (unsigned long long)y35a_imrb,
+ 									(unsigned long long)y35a_imshm, (unsigned long long)y35a_imio,
+ 									(unsigned long long)y35a_imr0);
++								/* v74: 16 bytes at Image+0x50, once raw (k=0) and once shmem (k=1). */
++								if (y35a_imshm == 0 && y35a_imd != 0 &&
++									y35a_ipx_raw_done == 0U && y35a_ipxb > 0U) {
++									uint32_t y35a_ipxp[4] = { 0, 0, 0, 0 };
++									y35a_ipxb--;
++									y35a_ipx_raw_done = 1U;
++									(void)y35a_cbt_read(y35a_imd, y35a_ipxp, sizeof(y35a_ipxp));
++									printf("ipx: c=%x k=%u d=%llx shm=%llx px=%08x,%08x,%08x,%08x\n",
++										(unsigned int)y35a_x0c, (unsigned int)0,
++										(unsigned long long)y35a_imd, (unsigned long long)y35a_imshm,
++										(unsigned int)y35a_ipxp[0], (unsigned int)y35a_ipxp[1],
++										(unsigned int)y35a_ipxp[2], (unsigned int)y35a_ipxp[3]);
++								}
++								if (y35a_imshm != 0 && y35a_imd != 0 &&
++									y35a_ipx_shm_done == 0U && y35a_ipxb > 0U) {
++									uint32_t y35a_ipxp[4] = { 0, 0, 0, 0 };
++									y35a_ipxb--;
++									y35a_ipx_shm_done = 1U;
++									(void)y35a_cbt_read(y35a_imd, y35a_ipxp, sizeof(y35a_ipxp));
++									printf("ipx: c=%x k=%u d=%llx shm=%llx px=%08x,%08x,%08x,%08x\n",
++										(unsigned int)y35a_x0c, (unsigned int)1,
++										(unsigned long long)y35a_imd, (unsigned long long)y35a_imshm,
++										(unsigned int)y35a_ipxp[0], (unsigned int)y35a_ipxp[1],
++										(unsigned int)y35a_ipxp[2], (unsigned int)y35a_ipxp[3]);
++								}
+ 							}
+-							(void)y35a_cbt_read(y35a_hcp + 0x78ULL, &y35a_hc_l78, sizeof(y35a_hc_l78));
+-							if (y35a_hc_l78 != 0) {
+-								(void)y35a_cbt_read(y35a_hc_l78, &y35a_hc_x0, sizeof(y35a_hc_x0));
++							/*
++							 * v74: geometry, hidden bit and opacity of every walked layer.
++							 * Root layers (hcd == 0U) print for every root layer while y35a_lg_root
++							 * lasts; non-root layers print only when l60 / x0 / bg is non-zero,
++							 * while y35a_lgb lasts and y35a_lg_ctx is below 4.
++							 */
++							if (y35a_hcd == 0U) {
++								if (y35a_lg_root > 0U) {
++									uint64_t y35a_lgf = 0, y35a_lgbx = 0, y35a_lgby = 0;
++									uint64_t y35a_lgbw = 0, y35a_lgbh = 0;
++									uint32_t y35a_lgop = 0;
++									y35a_lg_root--;
++									(void)y35a_cbt_read(y35a_hcp + 0x24ULL, &y35a_lgf, sizeof(y35a_lgf));
++									(void)y35a_cbt_read(y35a_hcp + 0x40ULL, &y35a_lgbx, sizeof(y35a_lgbx));
++									(void)y35a_cbt_read(y35a_hcp + 0x48ULL, &y35a_lgby, sizeof(y35a_lgby));
++									(void)y35a_cbt_read(y35a_hcp + 0x50ULL, &y35a_lgbw, sizeof(y35a_lgbw));
++									(void)y35a_cbt_read(y35a_hcp + 0x58ULL, &y35a_lgbh, sizeof(y35a_lgbh));
++									if (y35a_hc_l78 != 0) {
++										(void)y35a_cbt_read(y35a_hc_l78 + 0x118ULL, &y35a_lgop, sizeof(y35a_lgop));
++									}
++									printf("lg: c=%x d=%u fw=%llx h=%u op=%x bx=%llx by=%llx bw=%llx bh=%llx\n",
++										(unsigned int)y35a_x0c, (unsigned int)y35a_hcd,
++										(unsigned long long)y35a_lgf,
++										(unsigned int)((y35a_lgf >> 24) & 1ULL),
++										(unsigned int)y35a_lgop,
++										(unsigned long long)y35a_lgbx, (unsigned long long)y35a_lgby,
++										(unsigned long long)y35a_lgbw, (unsigned long long)y35a_lgbh);
++								}
++							} else if (y35a_hc_l60 != 0 || y35a_hc_x0 != 0 || y35a_hc_bg != 0) {
++								if (y35a_lgb > 0U && y35a_lg_ctx < 4U) {
++									uint64_t y35a_lgf = 0, y35a_lgbx = 0, y35a_lgby = 0;
++									uint64_t y35a_lgbw = 0, y35a_lgbh = 0;
++									uint32_t y35a_lgop = 0;
++									y35a_lgb--;
++									y35a_lg_ctx++;
++									(void)y35a_cbt_read(y35a_hcp + 0x24ULL, &y35a_lgf, sizeof(y35a_lgf));
++									(void)y35a_cbt_read(y35a_hcp + 0x40ULL, &y35a_lgbx, sizeof(y35a_lgbx));
++									(void)y35a_cbt_read(y35a_hcp + 0x48ULL, &y35a_lgby, sizeof(y35a_lgby));
++									(void)y35a_cbt_read(y35a_hcp + 0x50ULL, &y35a_lgbw, sizeof(y35a_lgbw));
++									(void)y35a_cbt_read(y35a_hcp + 0x58ULL, &y35a_lgbh, sizeof(y35a_lgbh));
++									if (y35a_hc_l78 != 0) {
++										(void)y35a_cbt_read(y35a_hc_l78 + 0x118ULL, &y35a_lgop, sizeof(y35a_lgop));
++									}
++									printf("lg: c=%x d=%u fw=%llx h=%u op=%x bx=%llx by=%llx bw=%llx bh=%llx\n",
++										(unsigned int)y35a_x0c, (unsigned int)y35a_hcd,
++										(unsigned long long)y35a_lgf,
++										(unsigned int)((y35a_lgf >> 24) & 1ULL),
++										(unsigned int)y35a_lgop,
++										(unsigned long long)y35a_lgbx, (unsigned long long)y35a_lgby,
++										(unsigned long long)y35a_lgbw, (unsigned long long)y35a_lgbh);
++								}
+ 							}
++							/* y35a_hc_subs / l78 / x0 / bg were read above, before si / im. */
+ 							if (y35a_hc_l60 != 0) {
+ 								y35a_n60++;
+ 							}
+@@ -1119,21 +1226,25 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 							if (y35a_hc_bg != 0) {
+ 								y35a_nbg++;
+ 							}
+-							(void)y35a_cbt_read(y35a_hcp + 0x68ULL, &y35a_hc_subs, sizeof(y35a_hc_subs));
+-							if (y35a_hc_subs != 0) {
+-								(void)y35a_cbt_read(y35a_hc_subs + 0x0cULL, &y35a_hc_sn, sizeof(y35a_hc_sn));
+-							}
+ 							if ((y35a_hc_l60 == 0 ||
+ 								(y35a_hc_v != 0x1b142db58ULL && y35a_hc_v != 0x1b1423350ULL)) &&
+ 								(y35a_hc_l60 != 0 || y35a_hc_x0 != 0 || y35a_hc_bg != 0) &&
+ 								y35a_hdb > 0U) {
++								/* v74: xv is the vtable word at Layer+0x78, slide removed. */
++								uint64_t y35a_xv = 0;
+ 								y35a_hdb--;
+-								printf("hd: c=%x d=%u s=%u fl=%x bg=%x l60=%llx v=%llx l78=%llx x0=%llx\n",
++								if (y35a_hc_x0 != 0) {
++									(void)y35a_cbt_read(y35a_hc_x0, &y35a_xv, sizeof(y35a_xv));
++									if (y35a_slide != 0 && y35a_xv >= y35a_slide) {
++										y35a_xv -= y35a_slide;
++									}
++								}
++								printf("hd: c=%x d=%u s=%u fl=%x bg=%x l60=%llx v=%llx l78=%llx x0=%llx xv=%llx\n",
+ 									(unsigned int)y35a_x0c, (unsigned int)y35a_hcd,
+ 									(unsigned int)y35a_hc_sn, (unsigned int)y35a_hc_fl,
+ 									(unsigned int)y35a_hc_bg, (unsigned long long)y35a_hc_l60,
+ 									(unsigned long long)y35a_hc_v, (unsigned long long)y35a_hc_l78,
+-									(unsigned long long)y35a_hc_x0);
++									(unsigned long long)y35a_hc_x0, (unsigned long long)y35a_xv);
+ 							}
+ 							if (y35a_hc_sn == 0) {
+ 								continue;
