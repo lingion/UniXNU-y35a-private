@@ -1,0 +1,142 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -704,6 +704,9 @@
+ static uint32_t y35a_sbh_done = 0U;
+ static uint32_t y35a_sbh_b = 64U;
+ static uint32_t y35a_hhost_b = 16U;
++static uint32_t y35a_hl_b = 56U;
++static uint32_t y35a_hl0_done = 0U;
++static uint32_t y35a_hl1_done = 0U;
+ static uint32_t y35a_unb = 3U;
+ static uint32_t y35a_lg_root = 0U;
+ static uint32_t y35a_lgb = 0U;
+@@ -2515,11 +2518,8 @@
+ 							(void)y35a_cbt_read(h + 0xa8ULL, ha8, sizeof(ha8));
+ 							(void)y35a_cbt_read(h + 0x90ULL, h90, sizeof(h90));
+ 						}
+-						printf("sbh: s=%u d=%u k=%u l=%llx h=%llx h54=%u h80=%llx h88=%llx ha8=%d,%d h90=%d,%d,%d,%d subn=%u c=%d hid=%u bw=%llx bh=%llx lfw=%llx\n",
+-						    (unsigned int)a, depth, slot, (unsigned long long)layer, (unsigned long long)h, h54,
+-						    (unsigned long long)h80, (unsigned long long)h88, ha8[0], ha8[1],
+-						    h90[0], h90[1], h90[2], h90[3], subn, has_contents, (unsigned int)((lfw >> 24) & 1U),
+-						    (unsigned long long)bw, (unsigned long long)bh, (unsigned long long)lfw);
++						/* v80: sbh: printing disabled, 36 redundant lines omitted. */
++						(void)has_contents;
+ 						if (y35a_hhost_b > 0U) {
+ 							do {
+ 								uint64_t ext, x0, v, q20, q28, hr, hrl, hsubs, hh80, hh88;
+@@ -2580,6 +2580,114 @@
+ 								    (unsigned long long)hr, (unsigned long long)hrl, hh54,
+ 								    (unsigned long long)hh80, (unsigned long long)hh88,
+ 								    hha8[0], hha8[1], hh90[0], hh90[1], hh90[2], hh90[3], hsubn);
++							if (y35a_hl_b > 0U) {
++								uint32_t y35a_hlbi = 0xffffffffU;
++								if (y35a_hl0_done == 0U) {
++									y35a_hl0_done = 1U;
++									y35a_hlbi = 0U;
++								} else if (y35a_hl1_done == 0U && hh80 == 0ULL) {
++									y35a_hl1_done = 1U;
++									y35a_hlbi = 1U;
++								}
++								if (y35a_hlbi != 0xffffffffU && hrl != 0 && hrl <= ~0ULL - 0xafULL) {
++									uint32_t y35a_hl_budget = y35a_hlbi == 0U ? 40U : 16U;
++									uint64_t hllayers[128];
++									uint8_t hldepths[128], hlslots[128];
++									uint32_t hlhead = 0, hltail = 0;
++									uint32_t hlvis = 0, hlpr = 0, hlsk = 0, hlc1 = 0, hlb44a = 0, hlhaa = 0, hlmd = 0;
++
++									hllayers[0] = hrl;
++									hldepths[0] = hlslots[0] = 0;
++									hltail = 1;
++									while (hlhead < hltail && y35a_hl_b > 0U && y35a_hl_budget > 0U) {
++										uint64_t hllyr = hllayers[hlhead];
++										uint32_t hld = hldepths[hlhead], hls = hlslots[hlhead];
++										uint64_t hlfw = 0, hlbw = 0, hlbh = 0, hlcont = 0, hlsubs = 0;
++										uint64_t hlh = 0, hlh80 = 0, hlh88 = 0, hlcv = 0;
++										uint32_t hlsubn = 0, hlh54 = 0;
++										uint8_t hlop = 255;
++										int32_t hlha8[2] = { 0 }, hlh90[4] = { 0 };
++										int hlhascont, hlexpand, hlhid, hlb44, hlprint;
++
++										hlhead++;
++										hlvis++;
++										(void)y35a_cbt_read(hllyr + 0x20ULL, &hlop, sizeof(hlop));
++										(void)y35a_cbt_read(hllyr + 0x24ULL, &hlfw, sizeof(hlfw));
++										(void)y35a_cbt_read(hllyr + 0x50ULL, &hlbw, sizeof(hlbw));
++										(void)y35a_cbt_read(hllyr + 0x58ULL, &hlbh, sizeof(hlbh));
++										hlhascont = y35a_cbt_read(hllyr + 0x60ULL, &hlcont, sizeof(hlcont)) == 1 && hlcont != 0;
++										if (hlhascont && hlcont <= ~0ULL - 0xafULL) {
++											uint64_t hlvp = 0;
++
++											if (y35a_cbt_read(hlcont + 0x00ULL, &hlvp, sizeof(hlvp)) == 1) {
++												hlcv = hlvp >= y35a_slide ? hlvp - y35a_slide : hlvp;
++											}
++										}
++										hlexpand = y35a_cbt_read(hllyr + 0x68ULL, &hlsubs, sizeof(hlsubs)) == 1 &&
++										    hlsubs != 0 && hlsubs <= ~0ULL - 0x8fULL &&
++										    y35a_cbt_read(hlsubs + 0x0cULL, &hlsubn, sizeof(hlsubn)) == 1 && hlsubn <= 64U;
++										if (y35a_cbt_read(hllyr + 0x88ULL, &hlh, sizeof(hlh)) == 1 &&
++										    hlh != 0 && hlh <= ~0ULL - 0xafULL) {
++											(void)y35a_cbt_read(hlh + 0x54ULL, &hlh54, sizeof(hlh54));
++											(void)y35a_cbt_read(hlh + 0x80ULL, &hlh80, sizeof(hlh80));
++											(void)y35a_cbt_read(hlh + 0x88ULL, &hlh88, sizeof(hlh88));
++											(void)y35a_cbt_read(hlh + 0xa8ULL, hlha8, sizeof(hlha8));
++											(void)y35a_cbt_read(hlh + 0x90ULL, hlh90, sizeof(hlh90));
++										}
++										hlhid = (int)((hlfw >> 24) & 1ULL);
++										hlb44 = (int)((hlfw >> 44) & 1ULL);
++										hlprint = hld <= 2U || hlhascont || hlb44 != 0 || hlha8[0] > 0 ||
++										    hlha8[1] > 0 || hlh90[2] > 0 || hlh90[3] > 0 || hlh80 != 0 ||
++										    hlop < 255U || hlhid != 0;
++										if (hlprint && y35a_hl_b > 0U && y35a_hl_budget > 0U) {
++											printf("hl: bi=%u d=%u k=%u l=%llx h=%llx op=%u hid=%u b44=%u c=%d cv=%llx "
++											    "h54=%u h80=%llx h88=%llx ha8=%d,%d h90=%d,%d,%d,%d subn=%u bw=%llx "
++											    "bh=%llx lfw=%llx\n",
++											    y35a_hlbi, hld, hls, (unsigned long long)hllyr,
++											    (unsigned long long)hlh, (unsigned int)hlop,
++											    (unsigned int)hlhid, (unsigned int)hlb44, hlhascont,
++											    (unsigned long long)hlcv, hlh54, (unsigned long long)hlh80,
++											    (unsigned long long)hlh88, hlha8[0], hlha8[1], hlh90[0],
++											    hlh90[1], hlh90[2], hlh90[3], hlsubn,
++											    (unsigned long long)hlbw, (unsigned long long)hlbh,
++											    (unsigned long long)hlfw);
++											hlpr++;
++											y35a_hl_b--;
++											y35a_hl_budget--;
++											if (hlhascont) {
++												hlc1++;
++											}
++											if (hlb44 != 0) {
++												hlb44a++;
++											}
++											if (hlha8[0] > 0 || hlha8[1] > 0) {
++												hlhaa++;
++											}
++										} else {
++											hlsk++;
++										}
++										if (hld > hlmd) {
++											hlmd = hld;
++										}
++										if (!hlexpand || hld >= 12U || y35a_hl_b == 0U || y35a_hl_budget == 0U) {
++											continue;
++										}
++										for (uint32_t hlk = 0; hlk < hlsubn && hlk < 16U && hltail < 128U; hlk++) {
++											uint64_t hlchild = 0;
++
++											if (y35a_cbt_read(hlsubs + 0x10ULL + 8ULL * hlk, &hlchild, sizeof(hlchild)) == 1 &&
++											    hlchild != 0 && hlchild <= ~0ULL - 0x8fULL) {
++												hllayers[hltail] = hlchild;
++												hldepths[hltail] = (uint8_t)(hld + 1U);
++												hlslots[hltail] = (uint8_t)hlk;
++												hltail++;
++											}
++										}
++									}
++									printf("hlend: bi=%u vis=%u pr=%u sk=%u c1=%u b44=%u ha=%u md=%u\n",
++									    y35a_hlbi, hlvis, hlpr, hlsk, hlc1, hlb44a, hlhaa, hlmd);
++								}
++							}
+ 								y35a_hhost_b--;
+ 							} while (0);
+ 						}
