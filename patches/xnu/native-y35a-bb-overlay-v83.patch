@@ -1,0 +1,123 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -896,6 +896,107 @@ y35a_exec_trace_allow(proc_t p)
+ 	return OSDecrementAtomic(&y35a_exec_budget) > 0;
+ }
+ 
++/*
++ * v83 (order 122) minimal body: environment injection for backboardd, gated by
++ * boot-arg y35a_bb.  This header is the single source of truth: the patch
++ * generated from it is native-y35a-bb-overlay-v83.patch, and the host harness
++ * compiles this exact text.
++ *
++ * y35a_bb: opt-in (boot-arg y35a_bb=1 or 2, default OFF) environment
++ * injection for the boot display UI server.  0 or absent: no change at all.
++ * 1: DYLD_INSERT_LIBRARIES=/private/var/y35a_bb_overlay.dylib.
++ * 2: the same plus Y35A_BB_NIL_DISMISS=1 (forces the nil-settings dismiss
++ *    path in the overlay for the A/B comparison).
++ * Called right after the environment loop in exec_extract_strings(), so
++ * ip_strendp, ip_strspace, ip_argspace and ip_envc are all live and the
++ * envv[] NULL-terminator slot has not been charged yet.
++ */
++#define Y35A_BB_PATH "/private/var/y35a_bb_overlay.dylib"
++#define Y35A_BB_INSERT "DYLD_INSERT_LIBRARIES="
++#define Y35A_BB_NIL "Y35A_BB_NIL_DISMISS=1"
++#define Y35A_BB_TARGET "/usr/libexec/backboardd"
++#define Y35A_BB_KEY "executable_path="
++
++static int
++y35a_bb_mode_get(void)
++{
++	static int y35a_bb_mode = -1;
++
++	if (y35a_bb_mode < 0) {
++		int v = 0;
++		if (!PE_parse_boot_argn("y35a_bb", &v, sizeof(v))) {
++			v = 0;
++		}
++		y35a_bb_mode = (v == 1 || v == 2) ? v : 0;
++	}
++	return y35a_bb_mode;
++}
++
++static int
++y35a_bb_append_env(struct image_params *imgp, const char *str, int new_ptr_size)
++{
++	size_t slen = strlen(str) + 1;
++	size_t need;
++
++	/*
++	 * Both counters are charged as ints by the kernel, so a negative value
++	 * is a corrupted state and new_ptr_size must be 1..8.  Check all three
++	 * before any cast to size_t, so no signed/unsigned comparison happens
++	 * on a value that could be negative.
++	 */
++	if (new_ptr_size <= 0 || imgp->ip_strspace < 0 ||
++	    imgp->ip_argspace < 0) {
++		return E2BIG;
++	}
++	need = slen + (size_t)new_ptr_size;
++	if ((size_t)imgp->ip_strspace < slen ||
++	    (size_t)imgp->ip_argspace < need) {
++		return E2BIG;
++	}
++	memcpy(imgp->ip_strendp, str, slen);
++	imgp->ip_strendp += slen;
++	imgp->ip_strspace -= (int)slen;
++	imgp->ip_argspace -= (int)need;
++	imgp->ip_envc++;
++	return 0;
++}
++
++static int
++y35a_bb_inject_env(struct image_params *imgp, int mode, int new_ptr_size)
++{
++	int error;
++	char buf[sizeof(Y35A_BB_INSERT) + sizeof(Y35A_BB_PATH)];
++
++	if (mode != 1 && mode != 2) {
++		return 0;
++	}
++	/*
++	 * exec_save_path() always writes Y35A_BB_KEY before the path, but the
++	 * prefix is verified before any offset past it so a short or missing
++	 * buffer can never be read beyond its end.
++	 */
++	if (strncmp(imgp->ip_strings, Y35A_BB_KEY, sizeof(Y35A_BB_KEY) - 1) != 0) {
++		return 0;
++	}
++	if (strcmp(imgp->ip_strings + sizeof(Y35A_BB_KEY) - 1,
++	    Y35A_BB_TARGET) != 0) {
++		return 0;
++	}
++	snprintf(buf, sizeof(buf), Y35A_BB_INSERT "%s", Y35A_BB_PATH);
++	error = y35a_bb_append_env(imgp, buf, new_ptr_size);
++	if (error) {
++		return error;
++	}
++	if (mode == 2) {
++		error = y35a_bb_append_env(imgp, Y35A_BB_NIL, new_ptr_size);
++		if (error) {
++			return error;
++		}
++	}
++	printf("y35a_bb: inject mode=%d path=%s\n", mode, imgp->ip_strings);
++	return 0;
++}
++
+ /*
+  * exec_mach_imgact
+  *
+@@ -4474,6 +4575,12 @@ exec_extract_strings(struct image_params *imgp)
+ 		imgp->ip_envc++;
+ 	}
+ 
++	/* v83: optional environment injection for backboardd */
++	error = y35a_bb_inject_env(imgp, y35a_bb_mode_get(), new_ptr_size);
++	if (error) {
++		goto bad;
++	}
++
+ 	/* Save space for envv[] NULL terminator */
+ 	if (imgp->ip_argspace < new_ptr_size) {
+ 		error = E2BIG;
