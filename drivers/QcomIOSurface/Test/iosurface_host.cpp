@@ -425,6 +425,7 @@ static void checkPlaneBytes(const uint8_t *out, uint32_t i, uint32_t w, uint32_t
   CHECK(get32(p + off::plane::height) == h);
   CHECK(get32(p + off::plane::offset) == offset);
   CHECK(get32(p + off::plane::bytesPerRow) == bpr);
+  CHECK(get32(p + 0x14) == bpr * h);
   CHECK(get16(p + off::plane::bytesPerElement) == bpe);
   CHECK(p[off::plane::elementWidth] == ew);
   CHECK(p[off::plane::elementHeight] == eh);
@@ -436,6 +437,7 @@ static void testPlaneOffsets() {
   // Locked against 16G102 IOSurface.framework.
   CHECK(off::plane::width == 0x00 && off::plane::height == 0x04);
   CHECK(off::plane::offset == 0x0c && off::plane::bytesPerRow == 0x10);
+  CHECK(off::plane::size == 0x14);
   CHECK(off::plane::bytesPerElement == 0x18 && off::plane::elementWidth == 0x1a);
   CHECK(off::plane::elementHeight == 0x1b && off::plane::componentCount == 0x1c);
   CHECK(off::plane::compressed == 0x54);
@@ -613,6 +615,74 @@ static void test_fallback_guards() {
   p = P(128, 128, 1);
   p.bytesPerRow = 64;  // < 128
   CHECK(b->make(p, &e) == 0 && e == ErrBounds);
+  delete b;
+}
+
+static void test_420_probe_and_uv80() {
+  CreateParams p = P(256, 256, 1);
+  p.pixelFormat = kFourcc420f;
+  p.planeCount = 2;
+  p.planes[0].width = p.planes[0].height = 256;
+  p.planes[1].width = p.planes[1].height = 128;
+  p.planes[1].bytesPerElement = 2;
+  p.planes[1].bytesPerRow = 272;
+  p.planes[1].offset = 65552;
+  p.planes[1].size = 272 * 128 + 7;
+  Backed *b = new Backed;
+  Err e = Ok;
+  const uint32_t id = b->make(p, &e);
+  Surface *s = b->t.find(id);
+  CHECK(e == Ok && s && s->kva);
+  if (!s || !s->kva) { delete b; return; }
+  const PlaneParams &uv = s->planes[1];
+  std::vector<uint8_t> out(kLockResultBytes);
+  CHECK(b->t.marshal(id, 0x100000000ull, out.data(), out.size()) == Ok);
+  CHECK(get32(out.data() + off::plane0 + kPlaneBytes + 0x14) == 272 * 128 + 7);
+
+  zeroBytes(s->kva, s->allocSize);
+  CHECK(!init420UV(*s, s->kva, false, false));
+  CHECK(!init420UV(*s, s->kva, true, true));
+  Surface bad = *s;
+  bad.pixelFormat = kFourcc420v;
+  CHECK(!init420UV(bad, s->kva, true, false));
+  bad = *s;
+  bad.planes[1].offset = 65535;
+  CHECK(!init420UV(bad, s->kva, true, false));
+  bad.planes[1].offset = 0xfffffff0u;
+  CHECK(!init420UV(bad, s->kva, true, false));
+  bad = *s;
+  bad.planes[1].bytesPerElement = 1;
+  CHECK(!init420UV(bad, s->kva, true, false));
+  bad = *s;
+  bad.planes[1].bytesPerRow = 255;
+  CHECK(!init420UV(bad, s->kva, true, false));
+  bad = *s;
+  bad.planes[1].size = 272 * 128 - 1;
+  CHECK(!init420UV(bad, s->kva, true, false));
+  bad = *s;
+  bad.allocSize = uv.offset + uv.size - 1;
+  CHECK(!init420UV(bad, s->kva, true, false));
+  CHECK(sample420Plane(bad, 1).bytes == 0);
+  bad = *s;
+  bad.planeCount = 1;
+  CHECK(!init420UV(bad, s->kva, true, false));
+  CHECK(sample420Plane(bad, 1).bytes == 0);
+  CHECK(sample420Plane(*s, 1).nonzero == 0);
+  CHECK(init420UV(*s, s->kva, true, false));
+  bool exact = true;
+  for (uint32_t i = 0; i < s->allocSize; ++i) {
+    const bool active = i >= uv.offset && i < uv.offset + 272 * 128 && (i - uv.offset) % 272 < 256;
+    if (s->kva[i] != (active ? 0x80 : 0)) exact = false;
+  }
+  CHECK(exact);
+  const PlaneSample420 chroma = sample420Plane(*s, 1);
+  CHECK(chroma.bytes == 4096 && chroma.nonzero == 3856);
+  CHECK(chroma.spots == 16 && chroma.spotNonzero == 16 && chroma.head == 0x80808080u);
+  put32(s->kva, 0x04030201);
+  s->kva[4096] = 1;
+  const PlaneSample420 y = sample420Plane(*s, 0);
+  CHECK(y.bytes == 4096 && y.nonzero == 4 && y.head == 0x01020304u);
+  CHECK(y.spots == 16 && y.spotNonzero == 1);
   delete b;
 }
 
@@ -901,6 +971,7 @@ int main() {
   test_explicit_plane_offsets_preserved();
   test_fallback_two_plane_420f();
   test_fallback_guards();
+  test_420_probe_and_uv80();
   test_plane_bounds();
   test_non_planar_unchanged();
   testKernelOwned();

@@ -14,6 +14,9 @@
 #include <libkern/c++/OSUnserialize.h>
 #include <kern/thread.h>
 #include <mach/port.h>
+#if defined(KERNEL)
+#include <pexpert/pexpert.h>
+#endif
 #include <sys/proc.h>
 
 #include "NativeIOSurfaceRoot.h"
@@ -116,6 +119,45 @@ uint32_t gResolveSeed[kResolveIdSlots] = {};  // last seed logged per id
 bool gResolveSeedKnown[kResolveIdSlots] = {};
 bool portCreateLogDue() { return gPortCreateLog < kCreateLogBudget && ++gPortCreateLog <= kCreateLogBudget; }
 bool portLookupLogDue() { return gPortLookupLog < kCreateLogBudget && ++gPortLookupLog <= kCreateLogBudget; }
+
+// Keep creation facts on the surface until the first successful event of each
+// kind. Four lifetime admissions, two one-shot flags each, no extra create line.
+constexpr uint32_t k420SurfaceBudget = 4;
+uint32_t g420Tracked = 0;
+bool g420UV80 = false;
+
+struct Snap420 {
+  bool valid, read, hasAddr, uv80;
+  uint32_t id, format, width, height, rawPlaneCount, planes, seed, matrix;
+  PlaneParams y, uv;
+  PlaneSample420 ys, uvs;
+};
+Snap420 g420Snap = {};
+
+// Gate held. Neither the surface nor its backing escapes to the logger.
+void capture420(Surface *s, bool read) {
+  if (!s || !s->kva) return;
+  Trace420 &trace = s->trace420;
+  bool &pending = read ? trace.readPending : trace.writePending;
+  if (!pending) return;
+  pending = false;
+  g420Snap = {true, read, trace.hasAddr, trace.uv80,
+              s->id, s->pixelFormat, s->width, s->height, trace.rawPlaneCount,
+              s->planeCount, s->seed, get32(s->kva + s->infoOffset + info::yCbCrMatrix),
+              s->planes[0], s->planes[1], sample420Plane(*s, 0), sample420Plane(*s, 1)};
+}
+
+void log420Snap(const Snap420 &c, int pid) {
+  IOLog("Y35A-IOSURF: 420 %s pid=%d id=%u fmt=%x %ux%u rawPlaneCount=%u planes=%u "
+        "hasAddr=%u uv80=%u seed=%u ycbcrMatrix=%u p0=%u,%u,%u,%u p1=%u,%u,%u,%u "
+        "Y=%u/%u,%u/%u,%08x UV=%u/%u,%u/%u,%08x\n",
+        c.read ? "read-lock" : "write-unlock", pid, c.id, c.format, c.width, c.height,
+        c.rawPlaneCount, c.planes, uint32_t(c.hasAddr), uint32_t(c.uv80), c.seed, c.matrix,
+        c.y.offset, c.y.bytesPerRow, c.y.bytesPerElement, c.y.size,
+        c.uv.offset, c.uv.bytesPerRow, c.uv.bytesPerElement, c.uv.size,
+        c.ys.nonzero, c.ys.bytes, c.ys.spotNonzero, c.ys.spots, c.ys.head,
+        c.uvs.nonzero, c.uvs.bytes, c.uvs.spotNonzero, c.uvs.spots, c.uvs.head);
+}
 
 // Snapshot of a freshly created surface, copied under the gate, logged after.
 // createLocked() (public signature unchanged) fills gCreateSnap while the gate
@@ -460,6 +502,7 @@ Err parseCreate(const uint8_t *buf, uint32_t len, CreateParams *p) {
   p->pixelFormat = numberProp(d, "IOSurfacePixelFormat");
   p->allocSize = numberProp(d, "IOSurfaceAllocSize");
   p->cacheMode = numberProp(d, "IOSurfaceCacheMode");
+  p->hasAddr = d->getObject("IOSurfaceAddress") != nullptr;
   p->planeCount = 0;
   OSObject *planeObj = d->getObject("IOSurfacePlaneInfo");
   if (planeObj) {
@@ -588,6 +631,10 @@ bool QcomIOSurfaceRoot::start(IOService *provider) {
     return false;
   }
   table_.reset();
+#if defined(KERNEL)
+  uint32_t uv80 = 0;
+  g420UV80 = PE_parse_boot_argn("y35a_420f_uv80", &uv80, sizeof(uv80)) && uv80 == 1;
+#endif
   setName("IOCoreSurfaceRoot");
   setProperty("IOUserClientClass", "IOSurfaceRootUserClient");
   setProperty("IOSurfaceRoot-Phase", 1u, 32);
@@ -645,20 +692,27 @@ IOReturn QcomIOSurfaceRoot::createLocked(const CreateParams &p, uint32_t *id) {
   Err e = table_.create(p, &nid);
   if (e != Ok) return toIOReturn(e);
   const int slot = table_.slotOf(nid);
-  const Surface *s = table_.find(nid);
+  Surface *s = table_.find(nid);
   IOBufferMemoryDescriptor *bmd = IOBufferMemoryDescriptor::inTaskWithOptions(
       kernel_task, kIODirectionInOut | kIOMemoryKernelUserShared, s->mapBytes, kPage);
-  if (!bmd || bmd->getLength() < s->mapBytes) {
+  uint8_t *base = bmd ? static_cast<uint8_t *>(bmd->getBytesNoCopy()) : nullptr;
+  if (!base || bmd->getLength() < s->mapBytes) {
     if (bmd) bmd->release();
     table_.release(nid, nullptr);
     return kIOReturnNoMemory;
   }
-  bzero(bmd->getBytesNoCopy(), size_t(s->mapBytes));
-  e = table_.attachBacking(nid, static_cast<uint8_t *>(bmd->getBytesNoCopy()), bmd->getLength());
+  bzero(base, size_t(s->mapBytes));
+  const bool filledUV = init420UV(*s, base, g420UV80, p.hasAddr);
+  e = table_.attachBacking(nid, base, bmd->getLength());
   if (e != Ok) {
     bmd->release();
     table_.release(nid, nullptr);
     return toIOReturn(e);
+  }
+  if (g420Tracked < k420SurfaceBudget && s->width >= 256 && s->height >= 256 &&
+      (s->pixelFormat == kFourcc420f || s->pixelFormat == kFourcc420v)) {
+    ++g420Tracked;
+    s->trace420 = {p.planeCount, p.hasAddr, filledUV, true, true};
   }
   backing_[slot] = bmd;
   if (portTokens_[slot]) {
@@ -1043,6 +1097,8 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
           owner_->tableLocked().unlock(id, kLockReadOnly, nullptr);
           return r;
         }
+        if ((opts & kLockReadOnly) && proc_selfpid() == kBBPid)
+          capture420(owner_->tableLocked().find(id), true);
         if (lockLogDue(id)) {
           const Surface *ls = owner_->tableLocked().find(id);
           const bool bb = gBBLockLine;
@@ -1064,6 +1120,8 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       if (e != Ok) return toIOReturn(e);
       put32(out, seed);
       *outLen = kSeedBytes;
+      if (!(opts & kLockReadOnly) && proc_selfpid() == kSbPid)
+        capture420(owner_->tableLocked().find(id), false);
       if (lockLogDue(id)) {
         const Surface *us = owner_->tableLocked().find(id);
         const bool bb = gBBLockLine;
@@ -1272,6 +1330,8 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   const bool haveBulk = takeBulkSnap(&bsnap);
   const bool havePx = takePxSnap(&psnap);
   const bool haveSbPx = takeSbPxSnap(&ssnp);
+  const Snap420 snap420 = g420Snap;
+  g420Snap.valid = false;
   IOLockUnlock(owner_->gate());
   mach_port_name_t createdPort = MACH_PORT_NULL;
   if (createToken) {
@@ -1323,6 +1383,7 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   if (haveBulk) logBulkSnap(bsnap, pid);
   if (havePx) logPxSnap(psnap);
   if (haveSbPx) logSbPxSnap(ssnp);
+  if (snap420.valid) log420Snap(snap420, pid);
   // M7 v41: user backtrace of the first kBBLck0BtBudget lock (opts 0) and
   // kBBLck1BtBudget lock (opts 1) calls of backboardd on page surfaces 1..3.
   // Printed after the unlock; the XNU walk copies from user memory. Only a

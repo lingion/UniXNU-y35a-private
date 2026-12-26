@@ -111,6 +111,7 @@ constexpr uint32_t cacheMode = 0x44;        // u32
 constexpr uint32_t plane0 = kHdrBytes;      // plane[i] = 0x50 + 0x6c*i
 namespace plane {
 constexpr uint32_t width = 0x00, height = 0x04, offset = 0x0c, bytesPerRow = 0x10,
+                   size = 0x14,              // u32
                    bytesPerElement = 0x18,   // u16
                    elementWidth = 0x1a,      // u8
                    elementHeight = 0x1b,     // u8
@@ -278,6 +279,12 @@ struct CreateParams {
   uint32_t cacheMode;
   uint32_t planeCount;   // 0 = non-planar (or the bi-planar fallback below)
   PlaneParams planes[kMaxStoredPlanes];
+  bool hasAddr;  // Presence only. Never retain an IOSurfaceAddress value.
+};
+
+struct Trace420 {
+  uint32_t rawPlaneCount;
+  bool hasAddr, uv80, readPending, writePending;
 };
 
 struct Surface {
@@ -292,7 +299,54 @@ struct Surface {
   bool kernelOwned;     // holds one permanent kernel ref; userspace can never free it
   uint32_t planeCount;  // 0 = plane[0] mirrors the surface geometry
   PlaneParams planes[kMaxStoredPlanes];
+  Trace420 trace420;
 };
+
+inline bool planeFits420(const PlaneParams &p, uint32_t allocSize) {
+  return p.width && p.height && p.bytesPerElement &&
+         uint64_t(p.width) * p.bytesPerElement <= p.bytesPerRow &&
+         uint64_t(p.bytesPerRow) * p.height <= p.size &&
+         uint64_t(p.offset) + p.size <= allocSize;
+}
+
+// Only for fresh, zeroed storage. Preserve row padding, plane slack and the info page.
+inline bool init420UV(const Surface &s, uint8_t *base, bool enabled, bool hasAddr) {
+  if (!enabled || hasAddr || !base || s.pixelFormat != kFourcc420f || s.planeCount != 2)
+    return false;
+  const PlaneParams &y = s.planes[0], &uv = s.planes[1];
+  if (y.bytesPerElement != 1 || uv.bytesPerElement != 2 ||
+      !planeFits420(y, s.allocSize) || !planeFits420(uv, s.allocSize)) return false;
+  if (uint64_t(y.offset) + y.size > uv.offset && uint64_t(uv.offset) + uv.size > y.offset)
+    return false;
+  const uint32_t rowBytes = uv.width * 2;  // bounded by bytesPerRow above
+  for (uint32_t row = 0; row < uv.height; ++row) {
+    uint8_t *dst = base + uv.offset + uint64_t(row) * uv.bytesPerRow;
+    for (uint32_t i = 0; i < rowBytes; ++i) dst[i] = 0x80;
+  }
+  return true;
+}
+
+struct PlaneSample420 {
+  uint32_t bytes, nonzero, spots, spotNonzero, head;
+};
+
+inline PlaneSample420 sample420Plane(const Surface &s, uint32_t index) {
+  PlaneSample420 sample = {};
+  if (!s.kva || index >= 2 || index >= s.planeCount) return sample;
+  const PlaneParams &p = s.planes[index];
+  if (!planeFits420(p, s.allocSize)) return sample;
+  const uint8_t *src = s.kva + p.offset;
+  sample.bytes = p.size < 4096 ? p.size : 4096;
+  for (uint32_t i = 0; i < sample.bytes; ++i) {
+    const uint8_t value = src[i];
+    if (value) ++sample.nonzero;
+    if (i < 4) sample.head |= uint32_t(value) << (24 - 8 * i);
+  }
+  sample.spots = p.height < 16 ? p.height : 16;
+  for (uint32_t row = 0; row < sample.spots; ++row)
+    if (src[uint64_t(row) * p.bytesPerRow]) ++sample.spotNonzero;
+  return sample;
+}
 
 // Planar path (in.planeCount > 0). Every product is formed in 64 bits, so a
 // hostile width/height/stride/size cannot wrap a 32-bit intermediate.
@@ -669,6 +723,7 @@ class Table {
       put32(p + off::plane::height, pl.height);
       put32(p + off::plane::offset, pl.offset);
       put32(p + off::plane::bytesPerRow, pl.bytesPerRow);
+      put32(p + off::plane::size, pl.size);
       put16(p + off::plane::bytesPerElement, pl.bytesPerElement);
       p[off::plane::elementWidth] = pl.elementWidth;
       p[off::plane::elementHeight] = pl.elementHeight;
@@ -721,6 +776,7 @@ class Table {
     put32(s.bulkAttachments + 0x60, 1);
     s.kva = nullptr;
     s.kernelOwned = false;
+    s.trace420 = {};
     s.planeCount = 0;
     for (uint32_t i = 0; i < kMaxStoredPlanes; ++i) clearPlaneParams(s.planes[i]);
   }
