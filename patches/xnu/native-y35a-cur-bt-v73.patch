@@ -1,0 +1,118 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 751eec3..3c24955 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -664,7 +664,18 @@ y35a_cbt_read(uint64_t y35a_uaddr, void * y35a_dst, size_t y35a_len)
+  */
+ static uint64_t y35a_hq[128];
+ static uint8_t y35a_hd[128];
+-static uint32_t y35a_hdb = 48U;
++/*
++ * v73: si and im lines left in the file-wide budgets.  v73 types the
++ * contents object of every walked layer: up to 12 CA::Render::Surface
++ * objects (107 bytes a line) and 16 CA::Render::Image objects (148
++ * bytes a line).  The hd budget drops from 48 to 12 lines so one
++ * hosted context costs at most 7 x 167 + 7 x 107 + 3 x 148 + 12 x 91
++ * + 7 x 48 + 7 x 108 = 3 829 bytes, against 4 368 + 756 = 5 124 for
++ * v72's 48 hd lines.
++ */
++static uint32_t y35a_sib = 12U;
++static uint32_t y35a_imb = 16U;
++static uint32_t y35a_hdb = 12U;
+ 
+ static uint8_t
+ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+@@ -1012,6 +1023,7 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 						 */
+ 						uint64_t y35a_vis = 0, y35a_md = 0, y35a_n60 = 0, y35a_nx0 = 0;
+ 						uint64_t y35a_nbg = 0, y35a_tr = 0, y35a_wr = 0, y35a_rd = 0;
++						uint64_t y35a_nsi = 0, y35a_nim = 0;
+ 						y35a_hq[y35a_wr] = y35a_hrlyr;
+ 						y35a_hd[y35a_wr] = 0;
+ 						y35a_wr = 1U;
+@@ -1039,6 +1051,61 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 									y35a_hc_v -= y35a_slide;
+ 								}
+ 							}
++							/*
++							 * v73: type the contents object by its vtable word, slide removed,
++							 * and print one si / im line per CA::Render::Surface / Image object
++							 * while its file-wide budget lasts.  The image data and rowbytes
++							 * pointers and the per-plane rowbytes array are printed as raw
++							 * hex; their contents are not read.  All conversions are integer or
++							 * hex; every read goes through y35a_cbt_read.
++							 */
++							if (y35a_hc_l60 != 0 &&
++								y35a_hc_v == 0x1b142db58ULL && y35a_sib > 0U) {
++								uint32_t y35a_sif = 0, y35a_sw0 = 0, y35a_sh0 = 0;
++								uint32_t y35a_sid0 = 0, y35a_sfmt0 = 0;
++								uint64_t y35a_sio0 = 0, y35a_sshm0 = 0;
++								y35a_sib--;
++								y35a_nsi++;
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x08ULL, &y35a_sif, sizeof(y35a_sif));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x0cULL, &y35a_sw0, sizeof(y35a_sw0));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x10ULL, &y35a_sh0, sizeof(y35a_sh0));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x58ULL, &y35a_sid0, sizeof(y35a_sid0));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x5cULL, &y35a_sfmt0, sizeof(y35a_sfmt0));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x68ULL, &y35a_sio0, sizeof(y35a_sio0));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x70ULL, &y35a_sshm0, sizeof(y35a_sshm0));
++								printf("si: c=%x d=%u s=%u fl=%x w=%u h=%u sid=%u fmt=%x io=%llx shm=%llx\n",
++									(unsigned int)y35a_x0c, (unsigned int)y35a_hcd,
++									(unsigned int)y35a_hc_sn, (unsigned int)y35a_sif,
++									(unsigned int)y35a_sw0, (unsigned int)y35a_sh0,
++									(unsigned int)y35a_sid0, (unsigned int)y35a_sfmt0,
++									(unsigned long long)y35a_sio0, (unsigned long long)y35a_sshm0);
++							} else if (y35a_hc_l60 != 0 &&
++								y35a_hc_v == 0x1b1423350ULL && y35a_imb > 0U) {
++								uint32_t y35a_imfl = 0, y35a_imw = 0, y35a_imh = 0;
++								uint64_t y35a_imd = 0, y35a_imrb = 0, y35a_imshm = 0;
++								uint64_t y35a_imio = 0, y35a_imr0 = 0;
++								uint8_t y35a_imf = 0, y35a_imnp = 0;
++								y35a_imb--;
++								y35a_nim++;
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x08ULL, &y35a_imfl, sizeof(y35a_imfl));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x0cULL, &y35a_imw, sizeof(y35a_imw));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x10ULL, &y35a_imh, sizeof(y35a_imh));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x50ULL, &y35a_imd, sizeof(y35a_imd));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x58ULL, &y35a_imrb, sizeof(y35a_imrb));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x68ULL, &y35a_imshm, sizeof(y35a_imshm));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x78ULL, &y35a_imio, sizeof(y35a_imio));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x88ULL, &y35a_imf, sizeof(y35a_imf));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x89ULL, &y35a_imnp, sizeof(y35a_imnp));
++								(void)y35a_cbt_read(y35a_hc_l60 + 0x90ULL, &y35a_imr0, sizeof(y35a_imr0));
++								printf("im: c=%x d=%u s=%u fl=%x w=%u h=%u f=%u n=%u d=%llx rb=%llx shm=%llx io=%llx r0=%llx\n",
++									(unsigned int)y35a_x0c, (unsigned int)y35a_hcd,
++									(unsigned int)y35a_hc_sn, (unsigned int)y35a_imfl,
++									(unsigned int)y35a_imw, (unsigned int)y35a_imh,
++									(unsigned int)y35a_imf, (unsigned int)y35a_imnp,
++									(unsigned long long)y35a_imd, (unsigned long long)y35a_imrb,
++									(unsigned long long)y35a_imshm, (unsigned long long)y35a_imio,
++									(unsigned long long)y35a_imr0);
++							}
+ 							(void)y35a_cbt_read(y35a_hcp + 0x78ULL, &y35a_hc_l78, sizeof(y35a_hc_l78));
+ 							if (y35a_hc_l78 != 0) {
+ 								(void)y35a_cbt_read(y35a_hc_l78, &y35a_hc_x0, sizeof(y35a_hc_x0));
+@@ -1056,7 +1123,9 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 							if (y35a_hc_subs != 0) {
+ 								(void)y35a_cbt_read(y35a_hc_subs + 0x0cULL, &y35a_hc_sn, sizeof(y35a_hc_sn));
+ 							}
+-							if ((y35a_hc_l60 != 0 || y35a_hc_x0 != 0 || y35a_hc_bg != 0) &&
++							if ((y35a_hc_l60 == 0 ||
++								(y35a_hc_v != 0x1b142db58ULL && y35a_hc_v != 0x1b1423350ULL)) &&
++								(y35a_hc_l60 != 0 || y35a_hc_x0 != 0 || y35a_hc_bg != 0) &&
+ 								y35a_hdb > 0U) {
+ 								y35a_hdb--;
+ 								printf("hd: c=%x d=%u s=%u fl=%x bg=%x l60=%llx v=%llx l78=%llx x0=%llx\n",
+@@ -1092,10 +1161,11 @@ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+ 								y35a_wr++;
+ 							}
+ 						}
+-						printf("hcs: c=%x vis=%u md=%u n60=%u nx0=%u nbg=%u tr=%u\n",
++						printf("hcs: c=%x vis=%u md=%u n60=%u nx0=%u nbg=%u nsi=%u nim=%u tr=%u\n",
+ 							(unsigned int)y35a_x0c, (unsigned int)y35a_vis,
+ 							(unsigned int)y35a_md, (unsigned int)y35a_n60,
+ 							(unsigned int)y35a_nx0, (unsigned int)y35a_nbg,
++							(unsigned int)y35a_nsi, (unsigned int)y35a_nim,
+ 							(unsigned int)y35a_tr);
+ 					}
+ 			}
