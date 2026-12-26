@@ -615,6 +615,7 @@ M7_INSTRUMENTATION_SLOTS = (
 # refused. Values are in manifest order; a later generation is added here
 # only after its own page has been measured.
 M7_KERNEL_PREFIXES = {
+    "8522b037bb4ac5d9": "m7-v82-devrun",
     "c540805a584ced77": "m7-v81-devrun",
     "1be7abb0aa78c620": "m7-v80-devrun",
     "5c188aaa8f48586d": "m7-v79-devrun",
