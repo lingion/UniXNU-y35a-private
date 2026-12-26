@@ -1,0 +1,109 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -702,7 +702,8 @@
+ static uint32_t y35a_ufb = 3U;
+ static uint32_t y35a_c88b = 12U;
+ static uint32_t y35a_sbh_done = 0U;
+-static uint32_t y35a_sbh_b = 48U;
++static uint32_t y35a_sbh_b = 64U;
++static uint32_t y35a_hhost_b = 16U;
+ static uint32_t y35a_unb = 3U;
+ static uint32_t y35a_lg_root = 0U;
+ static uint32_t y35a_lgb = 0U;
+@@ -2480,8 +2481,8 @@
+ 				/* v78: claim the first matching context before reading the root. */
+ 				if (y35a_ctxn >= 3ULL && (y35a_cpid == 35U || y35a_ci == 1U) &&
+ 				    __sync_bool_compare_and_swap(&y35a_sbh_done, 0U, 1U)) {
+-					uint64_t layers[48], root = 0;
+-					uint8_t depths[48], slots[48];
++					uint64_t layers[64], root = 0;
++					uint8_t depths[64], slots[64];
+ 					uint32_t head = 0, tail = 0;
+ 
+ 					if (y35a_crooth != 0 && y35a_crooth <= ~0ULL - 0x1fULL &&
+@@ -2504,7 +2505,7 @@
+ 						(void)y35a_cbt_read(layer + 0x58ULL, &bh, sizeof(bh));
+ 						has_contents = y35a_cbt_read(layer + 0x60ULL, &cont, sizeof(cont)) == 1 && cont != 0;
+ 						expand = y35a_cbt_read(layer + 0x68ULL, &subs, sizeof(subs)) == 1 &&
+-						    subs != 0 && subs <= ~0ULL - 0x4fULL &&
++						    subs != 0 && subs <= ~0ULL - 0x8fULL &&
+ 						    y35a_cbt_read(subs + 0x0cULL, &subn, sizeof(subn)) == 1 && subn <= 64U;
+ 						if (y35a_cbt_read(layer + 0x88ULL, &h, sizeof(h)) == 1 &&
+ 						    h != 0 && h <= ~0ULL - 0xafULL) {
+@@ -2519,11 +2520,74 @@
+ 						    (unsigned long long)h80, (unsigned long long)h88, ha8[0], ha8[1],
+ 						    h90[0], h90[1], h90[2], h90[3], subn, has_contents, (unsigned int)((lfw >> 24) & 1U),
+ 						    (unsigned long long)bw, (unsigned long long)bh, (unsigned long long)lfw);
++						if (y35a_hhost_b > 0U) {
++							do {
++								uint64_t ext, x0, v, q20, q28, hr, hrl, hsubs, hh80, hh88;
++								uint32_t f, cid, hpid, hfl, hsec, hlvl, hh54, hsubn = 0;
++								int32_t hha8[2], hh90[4];
++
++								if (!(layer != 0 && layer <= ~0ULL - 0xdfULL &&
++								    y35a_cbt_read(layer + 0x78ULL, &ext, sizeof(ext)) == 1 &&
++								    ext != 0 && ext <= ~0ULL - 0xdfULL &&
++								    y35a_cbt_read(ext + 0x00ULL, &x0, sizeof(x0)) == 1 &&
++								    x0 != 0 && x0 <= ~0ULL - 0xdfULL &&
++								    y35a_cbt_read(x0 + 0x00ULL, &v, sizeof(v)) == 1 &&
++								    y35a_cbt_read(x0 + 0x08ULL, &f, sizeof(f)) == 1 &&
++								    y35a_cbt_read(x0 + 0x0cULL, &cid, sizeof(cid)) == 1 &&
++								    y35a_cbt_read(x0 + 0x20ULL, &q20, sizeof(q20)) == 1 &&
++								    y35a_cbt_read(x0 + 0x28ULL, &q28, sizeof(q28)) == 1 &&
++								    q28 != 0)) {
++									break;
++								}
++								if (!(q20 != 0 && q20 <= ~0ULL - 0xdfULL &&
++								    y35a_cbt_read(q20 + 0x90ULL, &hpid, sizeof(hpid)) == 1 &&
++								    hpid != 0 && hpid < 10000U &&
++								    y35a_cbt_read(q20 + 0x08ULL, &hfl, sizeof(hfl)) == 1 &&
++								    y35a_cbt_read(q20 + 0xdcULL, &hsec, sizeof(hsec)) == 1 &&
++								    y35a_cbt_read(q20 + 0xd0ULL, &hlvl, sizeof(hlvl)) == 1 &&
++								    y35a_cbt_read(q20 + 0xc8ULL, &hr, sizeof(hr)) == 1)) {
++									break;
++								}
++								if (!(hr != 0 && hr <= ~0ULL - 0xdfULL &&
++								    y35a_cbt_read(hr + 0x18ULL, &hrl, sizeof(hrl)) == 1 &&
++								    y35a_cbt_read(hr + 0x54ULL, &hh54, sizeof(hh54)) == 1 &&
++								    y35a_cbt_read(hr + 0x80ULL, &hh80, sizeof(hh80)) == 1 &&
++								    y35a_cbt_read(hr + 0x88ULL, &hh88, sizeof(hh88)) == 1 &&
++								    y35a_cbt_read(hr + 0xa8ULL, hha8, sizeof(hha8)) == 1 &&
++								    hr != 0 && hr <= ~0ULL - 0xdfULL &&
++								    y35a_cbt_read(hr + 0x90ULL, hh90, sizeof(hh90)) == 1)) {
++									break;
++								}
++								if (hrl != 0) {
++									if (!(hrl <= ~0ULL - 0xdfULL &&
++									    y35a_cbt_read(hrl + 0x68ULL, &hsubs, sizeof(hsubs)) == 1)) {
++										break;
++									}
++									if (hsubs != 0 && !(hsubs <= ~0ULL - 0xdfULL &&
++									    y35a_cbt_read(hsubs + 0x0cULL, &hsubn, sizeof(hsubn)) == 1)) {
++										break;
++									}
++								}
++								if (v >= y35a_slide) {
++									v -= y35a_slide;
++								}
++								printf("hhost: s=%u d=%u k=%u l=%llx x0=%llx v=%llx f=%x cid=%x q20=%llx q28=%llx "
++								    "hpid=%u hfl=%x hsec=%u hlvl=%x hr=%llx hrl=%llx hh54=%u hh80=%llx hh88=%llx "
++								    "hha8=%d,%d hh90=%d,%d,%d,%d hsubn=%u\n",
++								    (unsigned int)a, depth, slot, (unsigned long long)layer,
++								    (unsigned long long)x0, (unsigned long long)v, f, cid,
++								    (unsigned long long)q20, (unsigned long long)q28, hpid, hfl, hsec, hlvl,
++								    (unsigned long long)hr, (unsigned long long)hrl, hh54,
++								    (unsigned long long)hh80, (unsigned long long)hh88,
++								    hha8[0], hha8[1], hh90[0], hh90[1], hh90[2], hh90[3], hsubn);
++								y35a_hhost_b--;
++							} while (0);
++						}
+ 						y35a_sbh_b--;
+ 						if (!expand || depth >= 12U || y35a_sbh_b == 0U) {
+ 							continue;
+ 						}
+-						for (uint32_t k = 0; k < subn && k < 8U && tail < 48U; k++) {
++						for (uint32_t k = 0; k < subn && k < 16U && tail < 64U; k++) {
+ 							uint64_t child = 0;
+ 							if (y35a_cbt_read(subs + 0x10ULL + 8ULL * k, &child, sizeof(child)) == 1 &&
+ 							    child != 0 && child <= ~0ULL - 0x8fULL) {
