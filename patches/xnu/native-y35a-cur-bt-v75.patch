@@ -1,0 +1,91 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 2394589..48bb5ea 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -686,14 +686,21 @@
+  * 33 x (67 + 47 + 96 + 46) + 108 = 8 556 bytes, against 3 829 for v73's
+  * 12 si, 16 im and 12 hd lines.
+  */
+-static uint32_t y35a_lg_root = 7U;
+-static uint32_t y35a_lgb = 14U;
+-static uint32_t y35a_ipxb = 2U;
++/*
++ * v75: the repeat probes (si / im / hd / lg root / lg non-root / ipx) go
++ * quiet so the ring stays small and the un0 / un lines below are
++ * guaranteed to be visible.  The hcs line keeps its own path.  At most 3
++ * un0 lines, each followed by at most 6 un lines (one per LayerNode).
++ */
++static uint32_t y35a_unb = 3U;
++static uint32_t y35a_lg_root = 0U;
++static uint32_t y35a_lgb = 0U;
++static uint32_t y35a_ipxb = 0U;
+ static uint32_t y35a_ipx_raw_done = 0U;
+ static uint32_t y35a_ipx_shm_done = 0U;
+-static uint32_t y35a_sib = 6U;
+-static uint32_t y35a_imb = 6U;
+-static uint32_t y35a_hdb = 8U;
++static uint32_t y35a_sib = 0U;
++static uint32_t y35a_imb = 0U;
++static uint32_t y35a_hdb = 0U;
+ 
+ static uint8_t
+ y35a_cbt_log_layer(uint32_t y35a_ci, uint32_t y35a_d, uint32_t y35a_p,
+@@ -1835,6 +1842,58 @@
+ 		    (unsigned int)y35a_d25c, (unsigned int)y35a_d992,
+ 		    (unsigned int)y35a_d994, (unsigned int)y35a_d449,
+ 		    (unsigned int)y35a_d1540, (unsigned int)y35a_d1544);
++		/*
++		 * v75: Update + 0x100 is the Render::Update object itself (the
++		 * saved x19 of the finish_update caller is the render_for_time
++		 * stack base, and the Update lives there at +0x100).  +0x98 is the
++		 * first LayerNode of the update's list, +0xa0 the tail link.  Each
++		 * LayerNode carries its next pointer at +0x00, flags at +0x14 and
++		 * the Layer at +0x20; the Layer has bg at +0x1c, opacity at +0x20,
++		 * the fw word at +0x24 (bit 24 hidden) and the ext pointer at
++		 * +0x88.  At most 3 un0 lines and 6 LayerNodes each.
++		 */
++		if (y35a_have_r19 && y35a_r19 != 0 && y35a_unb > 0U) {
++			uint64_t y35a_un_u = y35a_r19 + 0x100ULL;
++			uint64_t y35a_un_u8 = 0, y35a_un_u98 = 0, y35a_un_ua0 = 0;
++			uint64_t y35a_un_head = y35a_un_u + 0x98ULL;
++			uint64_t y35a_un_cur;
++			uint32_t y35a_un_nk;
++			y35a_unb--;
++			(void)y35a_cbt_read(y35a_un_u + 0x08ULL, &y35a_un_u8, sizeof(y35a_un_u8));
++			(void)y35a_cbt_read(y35a_un_u + 0x98ULL, &y35a_un_u98, sizeof(y35a_un_u98));
++			(void)y35a_cbt_read(y35a_un_u + 0xa0ULL, &y35a_un_ua0, sizeof(y35a_un_ua0));
++			printf("un0: swap=%u u=%llx u8=%llx u98=%llx ua0=%llx empty=%u\n",
++			    (unsigned int)a, (unsigned long long)y35a_un_u,
++			    (unsigned long long)y35a_un_u8, (unsigned long long)y35a_un_u98,
++			    (unsigned long long)y35a_un_ua0,
++			    (unsigned int)(y35a_un_u98 == 0 || y35a_un_u98 == y35a_un_head || y35a_un_ua0 == y35a_un_head));
++			y35a_un_cur = y35a_un_u98;
++			for (y35a_un_nk = 0; y35a_un_nk < 6U && y35a_un_cur != 0 &&
++			     y35a_un_cur != y35a_un_head; y35a_un_nk++) {
++				uint64_t y35a_un_nx = 0, y35a_un_nl = 0, y35a_un_lfw = 0, y35a_un_l88 = 0;
++				uint32_t y35a_un_nfl = 0, y35a_un_nbg = 0;
++				uint8_t y35a_un_nop = 0;
++				(void)y35a_cbt_read(y35a_un_cur + 0x00ULL, &y35a_un_nx, sizeof(y35a_un_nx));
++				(void)y35a_cbt_read(y35a_un_cur + 0x14ULL, &y35a_un_nfl, sizeof(y35a_un_nfl));
++				(void)y35a_cbt_read(y35a_un_cur + 0x20ULL, &y35a_un_nl, sizeof(y35a_un_nl));
++				if (y35a_un_nl != 0) {
++					(void)y35a_cbt_read(y35a_un_nl + 0x1cULL, &y35a_un_nbg, sizeof(y35a_un_nbg));
++					(void)y35a_cbt_read(y35a_un_nl + 0x20ULL, &y35a_un_nop, sizeof(y35a_un_nop));
++					(void)y35a_cbt_read(y35a_un_nl + 0x24ULL, &y35a_un_lfw, sizeof(y35a_un_lfw));
++					(void)y35a_cbt_read(y35a_un_nl + 0x88ULL, &y35a_un_l88, sizeof(y35a_un_l88));
++				}
++				printf("un: swap=%u k=%u n=%llx nx=%llx fl=%x l=%llx op=%u hid=%u bg=%x l88=%llx\n",
++				    (unsigned int)a, (unsigned int)y35a_un_nk,
++				    (unsigned long long)y35a_un_cur, (unsigned long long)y35a_un_nx,
++				    (unsigned int)y35a_un_nfl, (unsigned long long)y35a_un_nl,
++				    (unsigned int)y35a_un_nop, (unsigned int)((y35a_un_lfw >> 24) & 1ULL),
++				    (unsigned int)y35a_un_nbg, (unsigned long long)y35a_un_l88);
++				if (y35a_un_nx == y35a_un_cur) {
++					break;
++				}
++				y35a_un_cur = y35a_un_nx;
++			}
++		}
+ 		if (y35a_ctxs != 0 && y35a_ctxn > 0) {
+ 			/* v45: one round counter for the layer tree dump; the dump runs on
+ 			 * the first six why=2 swaps whose swap number a is at most 8, each
