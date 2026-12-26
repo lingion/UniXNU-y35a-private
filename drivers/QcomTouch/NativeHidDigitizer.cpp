@@ -12,6 +12,8 @@
 // kernel-side analogue IOService::copyMatchingService is not needed because
 // the provider already IS the bus service.
 #include <IOKit/IOLib.h>
+#include <IOKit/IOTimerEventSource.h>
+#include <IOKit/IOWorkLoop.h>
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <libkern/c++/OSData.h>
 #include <libkern/c++/OSNumber.h>
@@ -284,6 +286,19 @@ bool NativeHidDigitizer::start(IOService *provider) {
 #else
   IOLog("Y35A-TOUCH: HidShimEventService disabled (NATIVE_HID_PHASEB=0)\n");
 #endif
+  // Run synchronous QUP transfers on our own work-loop thread.
+  pollLoop = IOWorkLoop::workLoop();
+  if (pollLoop) {
+    pollTimer = IOTimerEventSource::timerEventSource(
+        kIOTimerEventSourceOptionsPriorityWorkLoop, this, &NativeHidDigitizer::pollTick);
+  }
+  if (!pollTimer || pollLoop->addEventSource(pollTimer) != kIOReturnSuccess ||
+      pollLoop->runAction([](OSObject *target, void *, void *, void *, void *) -> IOReturn {
+        return static_cast<IOTimerEventSource *>(target)->setTimeoutMS(kPollMs);
+      }, pollTimer) != kIOReturnSuccess) {
+    stopPolling();
+    IOLog("Y35A-TOUCH: polling unavailable\n");
+  }
   native_hid_digitizer_started = 1;
   return true;
 }
@@ -300,6 +315,32 @@ IOReturn NativeHidDigitizer::newReportDescriptor(
   *descriptor = buf;  // withBytes returns a retained object (OSPtr == raw ptr
                       // in the non-shared-ptr dialect the shim compiles under)
   return kIOReturnSuccess;
+}
+
+void NativeHidDigitizer::pollTick(OSObject *owner, IOTimerEventSource *timer) {
+  NativeHidDigitizer *self = static_cast<NativeHidDigitizer *>(owner);
+  if (!self->online || timer != self->pollTimer) return;
+  self->pollFrame();  // Transient read errors count as failures, not lifts.
+  if (timer->setTimeoutMS(kPollMs) != kIOReturnSuccess)
+    IOLog("Y35A-TOUCH: polling rearm failed\n");
+}
+
+void NativeHidDigitizer::stopPolling() {
+  if (pollTimer) {
+    if (pollTimer->getWorkLoop()) {
+      // Drain pollTick and prevent another delivery before detaching the timer.
+      pollLoop->runAction([](OSObject *target, void *, void *, void *, void *) -> IOReturn {
+        IOTimerEventSource *timer = static_cast<IOTimerEventSource *>(target);
+        timer->cancelTimeout();
+        timer->disable();
+        return kIOReturnSuccess;
+      }, pollTimer);
+      pollLoop->removeEventSource(pollTimer);
+    }
+    pollTimer->release();
+    pollTimer = nullptr;
+  }
+  if (pollLoop) { pollLoop->release(); pollLoop = nullptr; }
 }
 
 bool NativeHidDigitizer::pollFrame() {
@@ -361,6 +402,7 @@ unsigned NativeHidDigitizer::snapshot(uint8_t *out, unsigned outLen) const {
 }
 
 void NativeHidDigitizer::stop(IOService *provider) {
+  stopPolling();
   online = false;
   native_hid_digitizer_started = 0;
 #if NATIVE_HID_PHASEB
@@ -375,6 +417,7 @@ void NativeHidDigitizer::stop(IOService *provider) {
 }
 
 void NativeHidDigitizer::free() {
+  stopPolling();
   if (gate) { IOLockFree(gate); gate = nullptr; }
   if (pkt) { IOFree(pkt, 256); pkt = nullptr; }
   bus = nullptr;  // the provider reference belongs to the attach, not us

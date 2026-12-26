@@ -24,6 +24,8 @@
 
 #include "DigitizerBoot.h"
 
+class IOWorkLoop;
+class IOTimerEventSource;
 class NativeQupI2c;
 class HidShimEventService;  // Phase-B event path (HidShim4903)
 
@@ -55,6 +57,11 @@ class NativeHidDigitizer : public IOHIDDevice {
   bool handleStart(IOService *provider) override;
 
  private:
+  static constexpr unsigned kPollMs = 8;  // ReportInterval = 8000 us
+  static void pollTick(OSObject *owner, IOTimerEventSource *timer);
+  void stopPolling();
+  IOWorkLoop *pollLoop = nullptr;
+  IOTimerEventSource *pollTimer = nullptr;
   NativeQupI2c *bus = nullptr;  // borrowed from the attach (provider())
   digitizerboot::Config cfg;
   digitizerboot::Result boot;

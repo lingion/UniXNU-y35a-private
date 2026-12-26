@@ -186,6 +186,32 @@ void HidShimEventService::wireNotifyLocked() {
 }
 #endif
 
+// One atomic snapshot across service instances, including stop/start cycles.
+static void logDigitizerStats(const hidphaseb::DigitizerFrame &frame) {
+  struct alignas(8) Counts { uint16_t down, move, up, total; };
+  static Counts boot = {};
+  Counts current;
+  __atomic_load(&boot, &current, __ATOMIC_RELAXED);
+  for (uint32_t i = 0; i < frame.count; ++i) {
+    const hidphaseb::ChildEvent &child = frame.child[i];
+    if (!child.eventMask) continue;
+    Counts next;
+    do {
+      if (current.total >= 8 * 32) return;
+      next = current;
+      if (!child.touch) ++next.up;
+      else if (child.eventMask & hidphaseb::kDigitizerEventTouch) ++next.down;
+      else ++next.move;
+      ++next.total;
+    } while (!__atomic_compare_exchange(&boot, &current, &next, false,
+                                         __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+    current = next;
+    if (next.total % 32 == 0)
+      IOLog("Y35A-HID: DigitizerStat down=%u move=%u up=%u last=(%u,%u)\n",
+            unsigned(next.down), unsigned(next.move), unsigned(next.up), child.x, child.y);
+  }
+}
+
 IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact *contacts,
                                                      uint32_t count, uint64_t timestamp) {
   if (!_lock || !_ring.attached()) return kIOReturnNotReady;
@@ -193,7 +219,8 @@ IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact
   IOLockLock(_lock);
   bool notify = false;
   bool queued = false;
-  if (_tracker.build(contacts, count, timestamp, frame)) {
+  const bool built = _tracker.build(contacts, count, timestamp, frame);
+  if (built) {
     const bool lift = hidphaseb::frameHasLift(frame);
     queued = _ring.push(frame, lift, &notify);
     if (notify) sendNotificationLocked();
@@ -213,6 +240,7 @@ IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact
 #endif
   }
   IOLockUnlock(_lock);
+  if (built && frame.eventMask) logDigitizerStats(frame);
   if (queued) __atomic_fetch_add(&native_hid_event_frames, 1, __ATOMIC_RELAXED);
   return kIOReturnSuccess;
 }
