@@ -182,7 +182,8 @@ class BoardADT(unittest.TestCase):
             self.assertEqual(actual, expected)
         cpu = root[1]['cpus'][1]['cpu0'][0]
         self.assertEqual(cpu['state'], b'running\0')
-        self.assertEqual(struct.unpack('<I', cpu['timebase-frequency'])[0], 19200000)
+        self.assertEqual(len(cpu['timebase-frequency']), 8)
+        self.assertEqual(struct.unpack('<Q', cpu['timebase-frequency'])[0], 19200000)
 
 
 if __name__ == '__main__':

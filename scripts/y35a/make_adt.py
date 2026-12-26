@@ -47,7 +47,7 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
         ],[node('memory-map',mappings),node('manifest-properties')]),
         node('cpus',children=[node('cpu0',[
             ('state',b'running\0'),('device_type',b'cpu\0'),('compatible',b'arm,cortex-a53\0'),
-            ('reg',struct.pack('<I',0)),('timebase-frequency',struct.pack('<I',19200000)),
+            ('reg',struct.pack('<I',0)),('timebase-frequency',struct.pack('<Q',19200000)),
         ])]),
         # Original PD1502A DTB and upstream msm8916.dtsi agree: virtual PPI 4,
         # INTID 20. The frequently used QEMU virtual timer is INTID 27 instead.
