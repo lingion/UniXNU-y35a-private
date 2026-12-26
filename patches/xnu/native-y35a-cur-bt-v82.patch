@@ -1,0 +1,550 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -1349,7 +1349,509 @@
+     y35a_v81_b--;
+     printf("v81end: lines=%u nt=%u nmat=%u torn=%u\n", 96U - y35a_v81_b, v81_nt, v81_nmat, v81_torn);
+ }
+-#undef V81_GET
++/* v82: minimal decisive i=2 (backboardd, lvl=3000.0) subtree probe.
++ *
++ * The v81 hook fires once per boot, after the per-context add_context loop of
++ * SwapEnd, so Update+0x08 is the post-loop residue (0x1) and the intermediate
++ * 0x5a01401 is only observable through Context+0x1a0 (prev) and through the
++ * LayerNode+0xb0 shape each add_context subtracts.  v82 therefore captures
++ * that shape (nb0) for every node of the i=2 subtree, the Layer+0x10..0x1c
++ * background colour float bits (bg0..bg3), and the whole i=2 subtree instead
++ * of the v81 9-SpringBoard-node sample.  The v81 block stays compiled but is
++ * called only under `if (0)` so its operands remain referenced.
++ */
++static uint64_t v82_q[32];
++static uint8_t v82_qd[32];
++static uint64_t v82_cp[4];
++static uint32_t v82_cpid[4];
++static uint32_t v82_done = 0U;
++static uint32_t y35a_v82_quiet = 0U;
++static uint32_t v82_nt, v82_nmat, v82_torn, v82_i2n, v82_lines, v82_nb;
++#define V82_SURFACE 0x1b142db58ULL
++#define V82_IMAGE 0x1b1423350ULL
++#define V82_BUDGET 24U
++#define V82_FULL 8U
++
++static int
++v82_read(uint64_t p, uint64_t off, void *dst, size_t size)
++{
++    if (p != 0 && p <= ~0ULL - (off + size - 1U) &&
++        y35a_cbt_read(p + off, dst, size) == 1) return 1;
++    memset(dst, 0, size);
++    return 0;
++}
++#define V82_GET(p, off, field) v82_read((p), (off), &(field), sizeof(field))
++
++static int
++v82_changed(uint64_t p, unsigned offset, uint64_t expected)
++{
++    uint64_t value;
++    return !V82_GET(p, offset, value) || value != expected;
++}
++
++static int
++v82_nb_heap(uint64_t nb0)
++{
++    return nb0 != 0 && (nb0 & 1ULL) == 0 && nb0 > 0x10000ULL && nb0 <= ~0ULL - 32ULL;
++}
++
++static struct v82_u_row {
++    uint64_t shape;
++    uint64_t set;
++    uint64_t u48;
++    uint64_t u98;
++    uint64_t ua0;
++    uint64_t ub8;
++    int32_t clip0;
++    int32_t clip1;
++    int32_t clip2;
++    int32_t clip3;
++    uint32_t seed;
++    uint32_t uf0;
++    uint32_t u210;
++    uint32_t u218;
++} v82_u;
++static __attribute__((noinline)) int
++v82_emit_u(unsigned id, uint64_t p)
++{
++    struct v82_u_row *row = &v82_u;
++    unsigned miss = 0;
++    memset(row, 0, sizeof(*row));
++    if (!V82_GET(p, 0x8ULL, row->shape)) miss |= 1U << 0;
++    if (!V82_GET(p, 0x10ULL, row->set)) miss |= 1U << 1;
++    if (!V82_GET(p, 0x48ULL, row->u48)) miss |= 1U << 2;
++    if (!V82_GET(p, 0x88ULL, row->clip0)) miss |= 1U << 3;
++    if (!V82_GET(p, 0x8cULL, row->clip1)) miss |= 1U << 4;
++    if (!V82_GET(p, 0x90ULL, row->clip2)) miss |= 1U << 5;
++    if (!V82_GET(p, 0x94ULL, row->clip3)) miss |= 1U << 6;
++    if (!V82_GET(p, 0x98ULL, row->u98)) miss |= 1U << 7;
++    if (!V82_GET(p, 0xa0ULL, row->ua0)) miss |= 1U << 8;
++    if (!V82_GET(p, 0xa8ULL, row->seed)) miss |= 1U << 9;
++    if (!V82_GET(p, 0xb8ULL, row->ub8)) miss |= 1U << 10;
++    if (!V82_GET(p, 0xf0ULL, row->uf0)) miss |= 1U << 11;
++    if (!V82_GET(p, 0x210ULL, row->u210)) miss |= 1U << 12;
++    if (!V82_GET(p, 0x218ULL, row->u218)) miss |= 1U << 13;
++    printf("u82: ph=%c p=%llx miss=%x shape=%llx set=%llx u48=%llx clip0=%d clip1=%d clip2=%d clip3=%d u98=%llx ua0=%llx seed=%u ub8=%llx uf0=%u u210=%u u218=%u tagged=%u\n",
++        id, (unsigned long long)p, miss,
++        (unsigned long long)row->shape,
++        (unsigned long long)row->set,
++        (unsigned long long)row->u48,
++        (int)row->clip0,
++        (int)row->clip1,
++        (int)row->clip2,
++        (int)row->clip3,
++        (unsigned long long)row->u98,
++        (unsigned long long)row->ua0,
++        (unsigned)row->seed,
++        (unsigned long long)row->ub8,
++        (unsigned)row->uf0,
++        (unsigned)row->u210,
++        (unsigned)row->u218,
++        (unsigned)(row->shape & 1U));
++    v82_lines++;
++    return miss == 0;
++}
++
++static struct v82_cx_row {
++    uint32_t fl;
++    uint32_t pid;
++    uint32_t lvl;
++    uint64_t root;
++    uint64_t host;
++    uint64_t c198;
++    uint64_t prev;
++    uint64_t c1a8;
++} v82_cx;
++static __attribute__((noinline)) int
++v82_emit_cx(unsigned id, uint64_t p, unsigned saved_pid)
++{
++    struct v82_cx_row *row = &v82_cx;
++    unsigned miss = 0;
++    memset(row, 0, sizeof(*row));
++    if (!V82_GET(p, 0x8ULL, row->fl)) miss |= 1U << 0;
++    if (!V82_GET(p, 0x90ULL, row->pid)) miss |= 1U << 1;
++    if (!V82_GET(p, 0xc8ULL, row->root)) miss |= 1U << 2;
++    if (!V82_GET(p, 0xd0ULL, row->lvl)) miss |= 1U << 3;
++    if (!V82_GET(p, 0x128ULL, row->host)) miss |= 1U << 4;
++    if (!V82_GET(p, 0x198ULL, row->c198)) miss |= 1U << 5;
++    if (!V82_GET(p, 0x1a0ULL, row->prev)) miss |= 1U << 6;
++    if (!V82_GET(p, 0x1a8ULL, row->c1a8)) miss |= 1U << 7;
++    printf("cx82: i=%u p=%llx miss=%x fl=%u pid=%u root=%llx lvl=%u host=%llx c198=%llx prev=%llx c1a8=%llx saved_pid=%u\n",
++        id, (unsigned long long)p, miss,
++        (unsigned)row->fl,
++        (unsigned)row->pid,
++        (unsigned long long)row->root,
++        (unsigned)row->lvl,
++        (unsigned long long)row->host,
++        (unsigned long long)row->c198,
++        (unsigned long long)row->prev,
++        (unsigned long long)row->c1a8,
++        saved_pid);
++    v82_lines++;
++    return miss == 0;
++}
++
++static struct v82_l_row {
++    uint8_t op;
++    uint64_t lfw;
++    uint64_t bx;
++    uint64_t by;
++    uint64_t bw;
++    uint64_t bh;
++    uint64_t cont;
++    uint64_t subs;
++    uint64_t ext;
++    uint64_t h;
++    uint32_t bg0;
++    uint32_t bg1;
++    uint32_t bg2;
++    uint32_t bg3;
++} v82_l;
++static __attribute__((noinline)) int
++v82_emit_l(unsigned id, uint64_t p)
++{
++    struct v82_l_row *row = &v82_l;
++    unsigned miss = 0;
++    memset(row, 0, sizeof(*row));
++    if (!V82_GET(p, 0x10ULL, row->bg0)) miss |= 1U << 0;
++    if (!V82_GET(p, 0x14ULL, row->bg1)) miss |= 1U << 1;
++    if (!V82_GET(p, 0x18ULL, row->bg2)) miss |= 1U << 2;
++    if (!V82_GET(p, 0x1cULL, row->bg3)) miss |= 1U << 3;
++    if (!V82_GET(p, 0x20ULL, row->op)) miss |= 1U << 4;
++    if (!V82_GET(p, 0x24ULL, row->lfw)) miss |= 1U << 5;
++    if (!V82_GET(p, 0x40ULL, row->bx)) miss |= 1U << 6;
++    if (!V82_GET(p, 0x48ULL, row->by)) miss |= 1U << 7;
++    if (!V82_GET(p, 0x50ULL, row->bw)) miss |= 1U << 8;
++    if (!V82_GET(p, 0x58ULL, row->bh)) miss |= 1U << 9;
++    if (!V82_GET(p, 0x60ULL, row->cont)) miss |= 1U << 10;
++    if (!V82_GET(p, 0x68ULL, row->subs)) miss |= 1U << 11;
++    if (!V82_GET(p, 0x78ULL, row->ext)) miss |= 1U << 12;
++    if (!V82_GET(p, 0x88ULL, row->h)) miss |= 1U << 13;
++    printf("l82: id=%u p=%llx miss=%x op=%u lfw=%llx bx=%llx by=%llx bw=%llx bh=%llx bg0=%x bg1=%x bg2=%x bg3=%x cont=%llx subs=%llx ext=%llx h=%llx\n",
++        id, (unsigned long long)p, miss,
++        (unsigned)row->op,
++        (unsigned long long)row->lfw,
++        (unsigned long long)row->bx,
++        (unsigned long long)row->by,
++        (unsigned long long)row->bw,
++        (unsigned long long)row->bh,
++        (unsigned)row->bg0,
++        (unsigned)row->bg1,
++        (unsigned)row->bg2,
++        (unsigned)row->bg3,
++        (unsigned long long)row->cont,
++        (unsigned long long)row->subs,
++        (unsigned long long)row->ext,
++        (unsigned long long)row->h);
++    v82_lines++;
++    return miss == 0;
++}
++
++static struct v82_h_row {
++    uint64_t back;
++    uint64_t node;
++    uint64_t h80;
++    uint64_t h88;
++    uint32_t seed;
++    int32_t a;
++    int32_t b;
++} v82_h;
++static __attribute__((noinline)) int
++v82_emit_h(unsigned id, uint64_t p)
++{
++    struct v82_h_row *row = &v82_h;
++    unsigned miss = 0;
++    memset(row, 0, sizeof(*row));
++    if (!V82_GET(p, 0x18ULL, row->back)) miss |= 1U << 0;
++    if (!V82_GET(p, 0x30ULL, row->node)) miss |= 1U << 1;
++    if (!V82_GET(p, 0x54ULL, row->seed)) miss |= 1U << 2;
++    if (!V82_GET(p, 0x80ULL, row->h80)) miss |= 1U << 3;
++    if (!V82_GET(p, 0x88ULL, row->h88)) miss |= 1U << 4;
++    if (!V82_GET(p, 0xa8ULL, row->a)) miss |= 1U << 5;
++    if (!V82_GET(p, 0xacULL, row->b)) miss |= 1U << 6;
++    printf("h82: id=%u p=%llx miss=%x back=%llx node=%llx seed=%u h80=%llx h88=%llx a=%d b=%d\n",
++        id, (unsigned long long)p, miss,
++        (unsigned long long)row->back,
++        (unsigned long long)row->node,
++        (unsigned)row->seed,
++        (unsigned long long)row->h80,
++        (unsigned long long)row->h88,
++        (int)row->a,
++        (int)row->b);
++    v82_lines++;
++    return miss == 0;
++}
++
++static struct v82_nd_row {
++    uint32_t flags;
++    uint64_t layer;
++    uint64_t handle;
++    uint64_t parent;
++    uint64_t child;
++    uint64_t n70;
++    uint64_t nb0;
++    uint64_t w0;
++    uint64_t w1;
++    uint64_t w2;
++    uint64_t w3;
++} v82_nd;
++static __attribute__((noinline)) int
++v82_emit_nd(unsigned id, uint64_t p, uint64_t layer, uint64_t handle)
++{
++    struct v82_nd_row *row = &v82_nd;
++    unsigned miss = 0;
++    memset(row, 0, sizeof(*row));
++    if (!V82_GET(p, 0x14ULL, row->flags)) miss |= 1U << 0;
++    if (!V82_GET(p, 0x20ULL, row->layer)) miss |= 1U << 1;
++    if (!V82_GET(p, 0x30ULL, row->handle)) miss |= 1U << 2;
++    if (row->layer != layer || row->handle != handle) return 0;
++    if (!V82_GET(p, 0x38ULL, row->parent)) miss |= 1U << 3;
++    if (!V82_GET(p, 0x48ULL, row->child)) miss |= 1U << 4;
++    if (!V82_GET(p, 0x70ULL, row->n70)) miss |= 1U << 5;
++    if (!V82_GET(p, 0xb0ULL, row->nb0)) miss |= 1U << 6;
++    if (v82_nb_heap(row->nb0)) {
++        if (!v82_read(row->nb0, 0ULL, &row->w0, 8)) miss |= 1U << 20;
++        if (!v82_read(row->nb0, 8ULL, &row->w1, 8)) miss |= 1U << 21;
++        if (!v82_read(row->nb0, 16ULL, &row->w2, 8)) miss |= 1U << 22;
++        if (!v82_read(row->nb0, 24ULL, &row->w3, 8)) miss |= 1U << 23;
++    }
++    printf("nd82: id=%u p=%llx miss=%x flags=%x layer=%llx handle=%llx parent=%llx child=%llx n70=%llx nb0=%llx w0=%llx w1=%llx w2=%llx w3=%llx\n",
++        id, (unsigned long long)p, miss,
++        (unsigned)row->flags,
++        (unsigned long long)row->layer,
++        (unsigned long long)row->handle,
++        (unsigned long long)row->parent,
++        (unsigned long long)row->child,
++        (unsigned long long)row->n70,
++        (unsigned long long)row->nb0,
++        (unsigned long long)row->w0,
++        (unsigned long long)row->w1,
++        (unsigned long long)row->w2,
++        (unsigned long long)row->w3);
++    if (row->nb0 != 0) v82_nb++;
++    v82_lines++;
++    return miss == 0;
++}
++
++static struct v82_x_row {
++    uint64_t xf;
++    uint64_t rect;
++    uint64_t ctr;
++    uint64_t bg;
++    uint64_t contents;
++} v82_x;
++static __attribute__((noinline)) int
++v82_emit_x(unsigned id, uint64_t p)
++{
++    struct v82_x_row *row = &v82_x;
++    unsigned miss = 0;
++    memset(row, 0, sizeof(*row));
++    if (!V82_GET(p, 0x18ULL, row->xf)) miss |= 1U << 0;
++    if (!V82_GET(p, 0x30ULL, row->rect)) miss |= 1U << 1;
++    if (!V82_GET(p, 0x38ULL, row->ctr)) miss |= 1U << 2;
++    if (!V82_GET(p, 0x68ULL, row->bg)) miss |= 1U << 3;
++    if (!V82_GET(p, 0x78ULL, row->contents)) miss |= 1U << 4;
++    printf("x82: id=%u p=%llx miss=%x xf=%llx rect=%llx ctr=%llx bg=%llx contents=%llx\n",
++        id, (unsigned long long)p, miss,
++        (unsigned long long)row->xf,
++        (unsigned long long)row->rect,
++        (unsigned long long)row->ctr,
++        (unsigned long long)row->bg,
++        (unsigned long long)row->contents);
++    v82_lines++;
++    return miss == 0;
++}
++
++static struct v82_m_row {
++    uint64_t v0;
++    uint64_t v1;
++    uint64_t v2;
++    uint64_t v3;
++} v82_m;
++static __attribute__((noinline)) int
++v82_emit_m(unsigned id, uint64_t p)
++{
++    struct v82_m_row *row = &v82_m;
++    unsigned miss = 0;
++    memset(row, 0, sizeof(*row));
++    if (!V82_GET(p, 0x0ULL, row->v0)) miss |= 1U << 0;
++    if (!V82_GET(p, 0x8ULL, row->v1)) miss |= 1U << 1;
++    if (!V82_GET(p, 0x10ULL, row->v2)) miss |= 1U << 2;
++    if (!V82_GET(p, 0x18ULL, row->v3)) miss |= 1U << 3;
++    printf("m82: id=%u p=%llx miss=%x v0=%llx v1=%llx v2=%llx v3=%llx\n",
++        id, (unsigned long long)p, miss,
++        (unsigned long long)row->v0,
++        (unsigned long long)row->v1,
++        (unsigned long long)row->v2,
++        (unsigned long long)row->v3);
++    v82_lines++;
++    return miss == 0;
++}
++
++static struct v82_c_row {
++    uint64_t vp;
++    uint64_t plane0;
++    uint32_t w;
++    uint32_t h;
++    uint8_t fmt;
++} v82_c;
++static __attribute__((noinline)) int
++v82_emit_c(unsigned id, uint64_t p, uint64_t slide)
++{
++    struct v82_c_row *row = &v82_c;
++    unsigned miss = 0;
++    memset(row, 0, sizeof(*row));
++    if (!V82_GET(p, 0x0ULL, row->vp)) miss |= 1U << 0;
++    if (!V82_GET(p, 0xcULL, row->w)) miss |= 1U << 1;
++    if (!V82_GET(p, 0x10ULL, row->h)) miss |= 1U << 2;
++    if (row->vp >= slide && row->vp - slide == V82_IMAGE) {
++        if (!V82_GET(p, 0x88ULL, row->fmt)) miss |= 1U << 3;
++        if (!V82_GET(p, 0x90ULL, row->plane0)) miss |= 1U << 4;
++    }
++    printf("c82: id=%u p=%llx miss=%x vp=%llx w=%u h=%u fmt=%u plane0=%llx\n",
++        id, (unsigned long long)p, miss,
++        (unsigned long long)row->vp,
++        (unsigned)row->w,
++        (unsigned)row->h,
++        (unsigned)row->fmt,
++        (unsigned long long)row->plane0);
++    v82_lines++;
++    return miss == 0;
++}
++
++static __attribute__((noinline)) void
++v82_walk(uint64_t root, uint64_t slide, uint32_t *budget)
++{
++    uint32_t head = 0, tail = 0;
++
++    if (root == 0 || *budget == 0) return;
++    v82_q[0] = root;
++    v82_qd[0] = 0;
++    tail = 1U;
++    while (head < tail && *budget > 0U) {
++        uint64_t layer = v82_q[head];
++        uint32_t depth = v82_qd[head];
++        uint32_t id = head;
++        uint64_t subs = 0;
++        uint32_t subn = 0, k;
++
++        head++;
++        (*budget)--;
++        v82_nt++;
++        v82_i2n++;
++        v82_emit_l(id, layer);
++        if (id < V82_FULL && v82_l.h != 0) {
++            v82_emit_h(id, v82_l.h);
++            if (v82_h.back == layer && v82_h.node != 0 &&
++                v82_emit_nd(id, v82_h.node, layer, v82_l.h)) {
++                if (v82_nd.n70 != 0 && v82_emit_m(id, v82_nd.n70)) v82_nmat++;
++                if (v82_changed(v82_h.node, 0x20, layer) ||
++                    v82_changed(v82_h.node, 0x30, v82_l.h)) v82_torn = 1U;
++            }
++            if (v82_changed(v82_l.h, 0x30, v82_h.node)) v82_torn = 1U;
++        }
++        if (v82_l.ext != 0) {
++            v82_emit_x(id, v82_l.ext);
++        }
++        if (v82_l.cont != 0) {
++            uint64_t vp = 0;
++
++            if (v82_read(v82_l.cont, 0ULL, &vp, sizeof(vp)) && vp >= slide) {
++                uint64_t tag = vp - slide;
++
++                if (tag == V82_SURFACE || tag == V82_IMAGE) {
++                    v82_emit_c(id, v82_l.cont, slide);
++                }
++            }
++        }
++        if (v82_changed(layer, 0x88, v82_l.h) || v82_changed(layer, 0x60, v82_l.cont)) v82_torn = 1U;
++        subs = v82_l.subs;
++        if (subs != 0 && depth < 7U && tail < 32U) {
++            if (v82_read(subs, 0x0cULL, &subn, sizeof(subn)) && subn <= 64U) {
++                for (k = 0; k < subn && k < 16U && tail < 32U; k++) {
++                    uint64_t child = 0;
++
++                    if (v82_read(subs, 0x10ULL + 8ULL * (uint64_t)k, &child, sizeof(child)) &&
++                        child != 0) {
++                        v82_q[tail] = child;
++                        v82_qd[tail] = (uint8_t)(depth + 1U);
++                        tail++;
++                    }
++                }
++            }
++        }
++    }
++}
++
++static uint64_t
++v82_root_nb0(uint64_t handle, uint64_t *node_out, uint64_t *layer_out, uint32_t *subn_out)
++{
++    uint64_t node = 0, layer = 0, nb0 = 0, subs = 0;
++    uint32_t subn = 0;
++
++    if (handle != 0) {
++        (void)V82_GET(handle, 0x30ULL, node);
++        (void)V82_GET(handle, 0x18ULL, layer);
++    }
++    if (node != 0) (void)V82_GET(node, 0xb0ULL, nb0);
++    if (layer != 0) {
++        (void)V82_GET(layer, 0x68ULL, subs);
++        if (subs != 0) (void)V82_GET(subs, 0x0cULL, subn);
++    }
++    if (node_out != 0) *node_out = node;
++    if (layer_out != 0) *layer_out = layer;
++    if (subn_out != 0) *subn_out = subn;
++    return nb0;
++}
++
++static __attribute__((noinline)) void
++v82_capture(uint64_t table, uint64_t update, uint64_t slide)
++{
++    int valid = v82_emit_u('a', update);
++    struct v82_u_row before = v82_u;
++    uint64_t i2h = 0, i1h = 0, i2root = 0, i1root = 0, i2node = 0, i1node = 0;
++    uint64_t i2nb = 0, i1nb = 0;
++    uint32_t i2subn = 0, i1subn = 0, budget = V82_BUDGET, nbn = 0;
++
++    for (unsigned i = 0; i < 4U; i++) {
++        if (i < 3U) {
++            if (!V82_GET(table, i * 16ULL, v82_cp[i])) v82_cp[i] = 0;
++            if (v82_cp[i] != 0 && !V82_GET(v82_cp[i], 0x90ULL, v82_cpid[i])) v82_cpid[i] = 0;
++        }
++        if (i == 3U) {
++            if (v81_cp[3] != 0) v82_emit_cx(3U, v81_cp[3], v81_pid[3]);
++            continue;
++        }
++        if (v82_cp[i] == 0) continue;
++        v82_emit_cx(i, v82_cp[i], v82_cpid[i]);
++        if (i == 2U && v82_cx.root != 0) i2h = v82_cx.root;
++        if (i == 1U && v82_cx.root != 0) i1h = v82_cx.root;
++    }
++    if (i2h != 0) (void)V82_GET(i2h, 0x18ULL, i2root);
++    if (i1h != 0) (void)V82_GET(i1h, 0x18ULL, i1root);
++    i2nb = v82_root_nb0(i2h, &i2node, &i2root, &i2subn);
++    i1nb = v82_root_nb0(i1h, &i1node, &i1root, &i1subn);
++    if (i2root != 0) {
++        v82_walk(i2root, slide, &budget);
++    }
++    nbn = v82_nb;
++    printf("nb82: i2root=%llx i2h=%llx i2node=%llx i2nb0=%llx i2subn=%u i1root=%llx i1h=%llx i1node=%llx i1nb0=%llx i1subn=%u u82shape=%llx u82set=%llx u82ub8=%llx nbn=%u\n",
++        (unsigned long long)i2root, (unsigned long long)i2h,
++        (unsigned long long)i2node, (unsigned long long)i2nb,
++        i2subn,
++        (unsigned long long)i1root, (unsigned long long)i1h,
++        (unsigned long long)i1node, (unsigned long long)i1nb,
++        i1subn,
++        (unsigned long long)before.shape, (unsigned long long)before.set,
++        (unsigned long long)before.ub8, nbn);
++    v82_lines++;
++    if (!v82_emit_u('b', update) || !valid || before.seed != v82_u.seed ||
++        before.shape != v82_u.shape || before.u98 != v82_u.u98 ||
++        before.ua0 != v82_u.ua0) v82_torn = 1U;
++    printf("v82end: lines=%u i2n=%u nt=%u nmat=%u torn=%u\n",
++        v82_lines, v82_i2n, v82_nt, v82_nmat, v82_torn);
++}
++#undef V82_GET
+ 
+ static uint32_t y35a_unb = 3U;
+ static uint32_t y35a_lg_root = 0U;
+@@ -1538,7 +2040,7 @@
+ 		}
+ 	}
+ 	(*y35a_rem)--;
+-	printf("y35a_lyr: ci=%u d=%u p=%u j=%u ptr=0x%llx fl=0x%x lb=0x%llx op=%u "
++	if (!y35a_v82_quiet) printf("y35a_lyr: ci=%u d=%u p=%u j=%u ptr=0x%llx fl=0x%x lb=0x%llx op=%u "
+ 	    "bg=%x,%x,%x,%x cnt=0x%llx cvt=0x%llx cid=0x%x/%x sub=%u anim=0x%llx "
+ 	    "w=0x%llx h=0x%llx px=0x%llx py=0x%llx hid=%u opq=%u msb=%u "
+ 	    "c90=0x%llx ct=%08x c90v=0x%llx\n",
+@@ -2637,6 +3139,8 @@
+ 				    (unsigned long long)y35a_ctxn);
+ 			}
+ 
++			y35a_v82_quiet = (b == 2U && y35a_ctxn >= 3ULL &&
++			    __atomic_load_n(&v82_done, __ATOMIC_ACQUIRE) == 0U) ? 1U : 0U;
+ 			for (y35a_ci = 0; y35a_ci < 8 && (uint64_t)y35a_ci < y35a_ctxn; y35a_ci++) {
+ 				uint64_t y35a_cp = 0, y35a_croot = 0, y35a_crooth = 0, y35a_clh = 0;
+ 				uint32_t y35a_cfl = 0, y35a_cpid = 0, y35a_cpid2 = 0, y35a_clvl = 0;
+@@ -3383,10 +3887,14 @@
+ 				/* v68: the round belongs to this context only. */
+ 				y35a_do_lyr = 0U;
+ 			}
+-			/* v81: consume the hosted branch once, including a previous why=0 walk. */
+-			if (b == 2U && y35a_ctxn >= 3ULL && __atomic_load_n(&v81_ready, __ATOMIC_ACQUIRE) &&
++			y35a_v82_quiet = 0U;
++			/* v82: the v81 block is compiled but silent; v82 captures the i=2 subtree. */
++			if (0 && __atomic_load_n(&v81_ready, __ATOMIC_ACQUIRE) &&
+ 			    __sync_bool_compare_and_swap(&y35a_v81_done, 0U, 1U)) {
+-			    v81_capture(y35a_ctxs, y35a_have_r19 && y35a_r19 && y35a_r19 <= ~0ULL - 0x100ULL ?
++			    v81_capture(y35a_ctxs, 0ULL, y35a_slide);
++			}
++			if (b == 2U && y35a_ctxn >= 3ULL && __sync_bool_compare_and_swap(&v82_done, 0U, 1U)) {
++			    v82_capture(y35a_ctxs, y35a_have_r19 && y35a_r19 && y35a_r19 <= ~0ULL - 0x100ULL ?
+ 			        y35a_r19 + 0x100ULL : 0ULL, y35a_slide);
+ 			}
+ 			/* v66: the round counter advances on the summary, not on the
