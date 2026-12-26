@@ -12,6 +12,7 @@
 #include <IOKit/IOTimerEventSource.h>
 #include <IOKit/IOWorkLoop.h>
 #include <IOKit/OSMessageNotification.h>
+#include <kern/clock.h>
 #include <mach/mach_time.h>
 #include <pexpert/pexpert.h>
 #include <sys/proc.h>
@@ -119,6 +120,54 @@ IOReturn toIOReturn(uint32_t e) {
 inline void fbBarrier() {
   __asm__ volatile("dsb sy" ::: "memory");
 }
+
+struct FbPxProbe {
+  uint32_t n, nz, hash, mid, tl, tr, bl, br;
+  bool bgr;
+};
+
+// Only the instance that took the first sample can claim the second.
+// A new instance starts at ordinal zero and cannot reset the boot budget.
+uint32_t gFbProbeLines = 0;
+
+uint32_t rgbaAt(const displaycore::Fb &f, uint32_t x, uint32_t y) {
+  const volatile uint8_t *p = f.px + uint64_t(y) * f.stride + 3u * x;
+  const uint32_t a = p[0], g = p[1], b = p[2];
+  const bool bgr = f.order == displaycore::Order::BGR;
+  return ((bgr ? b : a) << 24) | (g << 16) | ((bgr ? a : b) << 8) | 0xffu;
+}
+
+bool sampleFb(const displaycore::Fb &f, bool full, uint32_t ordinal, FbPxProbe &s) {
+  using namespace displaycore;
+  if (!fbSane(f) || f.w != kWidth || f.h != kHeight || f.stride != kStride ||
+      f.bytes != kSize || (f.order != Order::RGB && f.order != Order::BGR)) return false;
+  if (ordinal >= 2 || !__atomic_compare_exchange_n(&gFbProbeLines, &ordinal, ordinal + 1,
+                                                   false, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+    return false;
+
+  s.bgr = f.order == Order::BGR;
+  s.hash = kFnvBasis;
+  const volatile uint8_t *base = f.px;
+  const uint32_t rows = full ? f.h : 32, cols = full ? f.w : 32;
+  for (uint32_t j = 0; j < rows; ++j) {
+    const uint32_t y = full ? j : j * f.h / 32;
+    const volatile uint8_t *row = base + uint64_t(y) * f.stride;
+    for (uint32_t i = 0; i < cols; ++i) {
+      const uint32_t x = full ? i : i * f.w / 32;
+      const volatile uint8_t *p = row + 3u * x;
+      const uint8_t a = p[0], g = p[1], b = p[2];
+      ++s.n;
+      if (a | g | b) ++s.nz;
+      s.hash = fnv1aStep(fnv1aStep(fnv1aStep(s.hash, a), g), b);
+    }
+  }
+  s.mid = rgbaAt(f, f.w / 2, f.h / 2);
+  s.tl = rgbaAt(f, 0, 0);
+  s.tr = rgbaAt(f, f.w - 1, 0);
+  s.bl = rgbaAt(f, 0, f.h - 1);
+  s.br = rgbaAt(f, f.w - 1, f.h - 1);
+  return true;
+}
 }  // namespace
 
 OSDefineMetaClassAndStructors(IOMobileFramebuffer, IOService)
@@ -177,6 +226,14 @@ bool NativeDisplay::start(IOService *provider) {
       session.holdBlits = hold;
     }
     fbSelfTest(pat);
+  }
+
+  uint32_t from = 0, full = 0;
+  (void)PE_parse_boot_argn("y35a_fb_probe", &from, sizeof(from));
+  (void)PE_parse_boot_argn("y35a_fb_full", &full, sizeof(full));
+  if (from && !pat && fbMap->getPhysicalAddress() == kSplashBase) {
+    probeFrom = from;
+    probeFull = full == 1;
   }
 
   // Synthetic VSync: boot-arg y35a_vsync_hz (W38A-2: default 60, clamp <=60,
@@ -479,6 +536,7 @@ void NativeDisplay::vsyncTick() {
   bool rearm = false;
   uint64_t cnt = 0;
   IOLockLock(gate);
+  const uint32_t hz = vsyncHz ? vsyncHz : displaycore::kVsyncHzDefault;
   if (!vsyncStopping) {
     for (uint32_t i = 0; i < kMaxDisplayClients; i++) {
       IOMobileFramebufferUserClient *uc = clients[i];
@@ -499,8 +557,15 @@ void NativeDisplay::vsyncTick() {
 
   if (n) {
     const uint64_t ts = mach_absolute_time();
-    io_user_reference_t args[6] = {uint32_t(ts), uint32_t(ts >> 32), uint32_t(cnt),
-                                   uint32_t(cnt >> 32), 0, 0};
+    const uint64_t periodNs = (1000000000ULL + hz / 2u) / hz;
+    uint64_t periodTicks = 0;
+    nanoseconds_to_absolutetime(periodNs, &periodTicks);
+    if (periodTicks == 0) periodTicks = 1;
+    // IOMFB reassembles each low/high pair as a single 64-bit value.
+    io_user_reference_t args[6] = {
+        uint32_t(cnt), uint32_t(cnt >> 32),
+        uint32_t(ts), uint32_t(ts >> 32),
+        uint32_t(periodTicks), uint32_t(periodTicks >> 32)};
     uint32_t lastRc = 0;
     for (uint32_t i = 0; i < n; i++) {
       const IOReturn rc = snap[i].uc->sendVsyncAsync(snap[i].ref, args, 6);
@@ -610,6 +675,8 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   native_display_last_selector = call.sel;
   const uint32_t before = session.swaps;
   const uint32_t rejBefore = session.rejected;
+  const uint32_t dropsBefore = session.dropped;
+  const bool holding = session.heldBlits < session.holdBlits;
   const uint32_t rc = displaycore::dispatch(session, &fb, call);
   // W36B-2: the SwapEnd blit above wrote the write-combined FB; fence it before
   // the gate is released and the swap is reported complete to userspace.
@@ -659,6 +726,15 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
                  firstY = session.lastFirstY;
   // W37B-2: bbox/first/4-sample box of swap 1 and 10, copied under the gate.
   const displaycore::BlitBox box = session.lastBox;
+  // Sample only complete wire frames, after the barrier and before unlock.
+  FbPxProbe probe = {};
+  if (probeFrom && probeLines < 2 && isSwapEnd && !rejected && swaps != before &&
+      swaps >= probeFrom && (!probeLines || uint32_t(swaps - probeLast) >= 60) &&
+      !holding && layers && blitValid && !why && !skipInv && dropped == dropsBefore &&
+      sampleFb(fb, probeFull, probeLines, probe)) {
+    probeLast = swaps;
+    ++probeLines;
+  }
   // W34B-2: raw SwapEnd words, each read ONCE (bounded: first 8 SwapEnds,
   // every 256th, first 16 rejected SwapEnds).
   const bool rawWanted = isSwapEnd && call.st &&
@@ -825,6 +901,11 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     IOLog("Y35A-DISP: BlitStat swap=%u sid=%u nz=%u/1024 sum=%08x px0=%06x "
           "pxQ1=%06x pxMid=%06x\n",
           swaps, blitSid, bnz, bsum, bpx0, bpxQ1, bpxMid);
+  if (probe.n)
+    IOLog("Y35A-DISP: FbPxProbe swap=%u sid=%u ktime=%08x,%08x order=%s nz=%u/%u "
+          "fnv=%08x mid=%08x tl=%08x tr=%08x bl=%08x br=%08x\n",
+          swaps, blitSid, uint32_t(ktime >> 32), uint32_t(ktime), probe.bgr ? "BGR" : "RGB",
+          probe.nz, probe.n, probe.hash, probe.mid, probe.tl, probe.tr, probe.bl, probe.br);
   /*
    * Per-pid IOSurface create counts. The IOLog ring is a fixed window, so the
    * create lines from SpringBoard's bring-up are gone by capture time; these

@@ -68,6 +68,8 @@ class NativeDisplay : public IOMobileFramebuffer {
   volatile uint32_t defaultSurfaceId = 0;
   displaycore::Session session;
   displaycore::Fb fb = {};
+  uint32_t probeFrom = 0, probeLast = 0, probeLines = 0;  // gate
+  bool probeFull = false;
   // Shared concurrent clients (no exclusive open). All guarded by gate.
   uint32_t activeClients = 0;
   IOMobileFramebufferUserClient *clients[kMaxDisplayClients] = {};

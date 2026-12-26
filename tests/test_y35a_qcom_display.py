@@ -165,6 +165,27 @@ def test_no_mdp_register_access_and_tmark_slots():
     assert not re.search(r'0x1a9|ml_io_map|MDP_', CPP)
 
 
+def test_v84_vsync_six_slots_in_receiver_order():
+    tick = CPP.split('void NativeDisplay::vsyncTick() {', 1)[1].split('\n}', 1)[0]
+    body = re.sub(r'\s+', '', re.sub(r'//[^\n]*', '', tick))
+    slots = re.search(r'io_user_reference_targs\[6\]=\{([^{}]+)\};', body)
+    assert slots
+    assert slots.group(1).rstrip(',').split(',') == [
+        'uint32_t(cnt)', 'uint32_t(cnt>>32)',
+        'uint32_t(ts)', 'uint32_t(ts>>32)',
+        'uint32_t(periodTicks)', 'uint32_t(periodTicks>>32)',
+    ]
+    hz = body.index('constuint32_thz=vsyncHz?vsyncHz:displaycore::kVsyncHzDefault;')
+    assert body.index('IOLockLock(gate);') < hz < body.index('IOLockUnlock(gate);')
+    timestamp = body.index('ts=mach_absolute_time();')
+    period = body.index('periodNs=(1000000000ULL+hz/2u)/hz;')
+    convert = body.index('nanoseconds_to_absolutetime(periodNs,&periodTicks);')
+    guard = body.index('if(periodTicks==0)periodTicks=1;')
+    loop = body.index('for(uint32_ti=0;i<n;i++)')
+    send = body.index('sendVsyncAsync(snap[i].ref,args,6)')
+    assert timestamp < period < convert < guard < slots.start() < loop < send
+
+
 def test_w75_1_vsync_heartbeat_and_swapsend_always_log():
     """W75-1: delivery proof past the first three ticks, and no silent drops.
 
