@@ -557,6 +557,8 @@ inline uint32_t blitTransformed(const Src &s, const Rect &src, Fb &f,
                                 const Rect &dst, uint32_t xf) {
   const uint32_t rc = checkLayerGeometry(s, src, f, dst, xf);
   if (rc != Ok) return rc;
+  if (xf == 0 && src.w == dst.w && src.h == dst.h)
+    return blitBGRA(s, src, f, dst.x, dst.y);
   const bool fx = (xf & 1u) != 0, fy = (xf & 2u) != 0, tr = (xf & 4u) != 0;
   const uint32_t ew = tr ? src.h : src.w;  // extent in dst orientation
   const uint32_t eh = tr ? src.w : src.h;
@@ -758,7 +760,9 @@ struct Session {
   BlitStat lastBlitStat = {0, 0, 0, 0, 0};
   uint32_t lastBlitSid = 0;
   bool lastBlitValid = false;
-  // W36B-2: full-frame scan of the same source (filled with lastBlitStat) and
+  bool sparseFullScan = false;
+  bool lastFullValid = false;  // full count and first hit belong to this swap
+  // W36B-2: full-frame scan of the same source on selected swaps and
   // the y35a_fb_pattern=2 hold: the first `holdBlits` accepted SwapEnds skip
   // every framebuffer write (the swap still completes Ok) so a self-test
   // pattern written to the retained FB stays on glass. 0 = never hold.
@@ -811,6 +815,7 @@ struct Session {
   // byte written (all-or-nothing). Unresolvable layers are dropped.
   uint32_t swapEndFrame(const void *st, uint32_t structBytes, Fb *fb) {
     if (!active) { ++rejected; return ErrState; }
+    lastFullValid = false;
     lastBlitValid = false;
     SwapFrame fr;
     uint32_t rc = parseSwapEnd(st, structBytes, fr);
@@ -862,16 +867,8 @@ struct Session {
       if (!hold && !fr.mask && layer.set)  // Phase-2 host path: no wire layers
         rc = blitBGRA(layer.src, layer.rect, *fb, layer.dx, layer.dy);
     }
-    // W35B-2: BlitStat telemetry, sampled from the last composed layer's
-    // source surface. Sparse gate (first 8, then 9/14/19 and every 30th)
-    // keeps steady-state frames at zero cost; `swaps` is still the count
-    // BEFORE this frame completes.
-    // W75-1: the SwapEnd line is now logged on every frame that carries a
-    // layer, so the sampled layer is taken on every such frame too. Without
-    // that, a layer-carrying frame outside the sparse gate would log with no
-    // BlitStat/BlitFull at all. The extra cost is one 32x32 grid sample plus
-    // one full-surface scan per layer-carrying frame; the sparse gate remains
-    // for layer-less bookkeeping swaps, which are the high-rate ones.
+    // Keep the grid on every usable layer frame. Only the full scan is
+    // optional. The successful swap count advances in complete() below.
     if (swaps < 8 || swaps == 9 || swaps == 14 || swaps == 19 ||
         ((swaps + 1) % 30) == 0 || lastSwapLayers > 0) {
       for (uint32_t i = kMaxLayers; i-- > 0;) {
@@ -879,8 +876,11 @@ struct Session {
           lastBlitStat = sampleBlitStat(srcs[i]);
           lastBlitSid = fr.layer[i].surface;
           lastBlitValid = true;
-          // W36B-2: whole-surface scan (only on the sparse logged frames).
-          lastFullNz = countNonZero(srcs[i], &lastFirstX, &lastFirstY);
+          const uint32_t swap = swaps + 1;
+          if (!sparseFullScan || swap <= 10 || swap == 15 || swap == 20 || swap % 30 == 0) {
+            lastFullNz = countNonZero(srcs[i], &lastFirstX, &lastFirstY);
+            lastFullValid = true;
+          }
           // W37B-2: swaps is the pre-increment count: 0 = Swap 1, 9 = Swap 10.
           if (swaps == 0 || swaps == 9) lastBox = scanBox(srcs[i]);
           break;

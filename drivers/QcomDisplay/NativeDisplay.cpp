@@ -38,6 +38,7 @@ extern volatile uint32_t native_iosurface_creates;
 extern volatile uint32_t native_iosurface_creates_sb;
 extern volatile uint32_t native_iosurface_creates_bb;
 extern volatile uint32_t native_iosurface_creates_other;
+void native_iosurface_copy420(void *ctx, char (&line)[144]);
 }
 // M7 v41: XNU user backtrace of the calling thread (patches/xnu/
 // native-y35a-cur-bt-v1.patch). Off unless y35a_exec_trace=1; the "swp" tags
@@ -229,12 +230,18 @@ bool NativeDisplay::start(IOService *provider) {
   }
 
   uint32_t from = 0, full = 0;
-  (void)PE_parse_boot_argn("y35a_fb_probe", &from, sizeof(from));
+  if (!PE_parse_boot_argn("y35a_fb_thumb", &from, sizeof(from)))
+    (void)PE_parse_boot_argn("y35a_fb_probe", &from, sizeof(from));
   (void)PE_parse_boot_argn("y35a_fb_full", &full, sizeof(full));
   if (from && !pat && fbMap->getPhysicalAddress() == kSplashBase) {
     probeFrom = from;
     probeFull = full == 1;
   }
+
+  // Explicit framebuffer probes keep per-frame source diagnostics.
+  uint32_t perf = 0;
+  (void)PE_parse_boot_argn("y35a_fb_perf", &perf, sizeof(perf));
+  session.sparseFullScan = perf == 1 && !probeFrom;
 
   // Synthetic VSync: boot-arg y35a_vsync_hz (W38A-2: default 60, clamp <=60,
   // explicit 0 = off). resolveVsyncHz is the host-tested policy.
@@ -721,17 +728,32 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
                  bpx0 = session.lastBlitStat.px0,
                  bpxQ1 = session.lastBlitStat.pxQ1,
                  bpxMid = session.lastBlitStat.pxMid;
-  // W36B-2: full-frame scan result of the same logged frame.
+  // A shape rejection can bypass swapEndFrame and leave the last sample set.
+  const bool fullValid = isSwapEnd && swaps != before && session.lastFullValid;
   const uint32_t fullNz = session.lastFullNz, firstX = session.lastFirstX,
                  firstY = session.lastFirstY;
   // W37B-2: bbox/first/4-sample box of swap 1 and 10, copied under the gate.
   const displaycore::BlitBox box = session.lastBox;
   // Sample only complete wire frames, after the barrier and before unlock.
   FbPxProbe probe = {};
+  static char thumb[18][33];  // Only the first successful probe at the exact target writes.
+  char last420[144];
+  last420[0] = 0;
+  const bool report420 = isSwapEnd && swaps != before && swaps % 150 == 0;
+  if (report420) native_iosurface_copy420(session.resolver.ctx, last420);
   if (probeFrom && probeLines < 2 && isSwapEnd && !rejected && swaps != before &&
       swaps >= probeFrom && (!probeLines || uint32_t(swaps - probeLast) >= 60) &&
       !holding && layers && blitValid && !why && !skipInv && dropped == dropsBefore &&
       sampleFb(fb, probeFull, probeLines, probe)) {
+    if (swaps == probeFrom) {
+      for (unsigned y = 0; y < 18; ++y) {
+        for (unsigned x = 0; x < 32; ++x) {
+          const uint32_t c = rgbaAt(fb, 40 * y + 20, fb.h - 1 - (40 * x + 20));
+          const unsigned rgb = (c >> 26 & 48) | (c >> 20 & 12) | (c >> 14 & 3);
+          thumb[y][x] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[rgb];
+        }
+      }
+    }
     probeLast = swaps;
     ++probeLines;
   }
@@ -745,7 +767,7 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   // W36B-2: hdr0..3 (struct bytes 0x00..0x0f, userspace-owned timestamps),
   // each read ONCE under the gate for the BlitFull line.
   uint32_t hdr[4] = {0, 0, 0, 0};
-  if (isSwapEnd && blitValid && call.st &&
+  if (fullValid && call.st &&
       call.stBytes >= displaycore::kSwapEndStructBytes) {
     const uint8_t *hp = static_cast<const uint8_t *>(call.st);
     for (uint32_t i = 0; i < 4; i++) hdr[i] = displaycore::rd32(hp, 4 * i);
@@ -906,6 +928,9 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
           "fnv=%08x mid=%08x tl=%08x tr=%08x bl=%08x br=%08x\n",
           swaps, blitSid, uint32_t(ktime >> 32), uint32_t(ktime), probe.bgr ? "BGR" : "RGB",
           probe.nz, probe.n, probe.hash, probe.mid, probe.tl, probe.tr, probe.bl, probe.br);
+  if (probe.n && swaps == probeFrom)
+    for (unsigned y = 0; y < 18; ++y) IOLog("FbThumb %u %02u:%s\n", swaps, y, thumb[y]);
+  if (report420) IOLog("Y35A-IOSURF: 420last swap=%u %s\n", swaps, last420[0] ? last420 : "none");
   /*
    * Per-pid IOSurface create counts. The IOLog ring is a fixed window, so the
    * create lines from SpringBoard's bring-up are gone by capture time; these
@@ -923,9 +948,8 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
           (unsigned int)native_iosurface_creates_bb,
           (unsigned int)native_iosurface_creates_other);
   }
-  // W36B-2: next to BlitStat (same gate, same log budget): whole-surface
-  // non-zero count + first hit, kernel clock, and hdr0..3 (rw[20..23]).
-  if (isSwapEnd && blitValid)
+  // W36B-2: emit only fresh whole-surface results.
+  if (fullValid)
     IOLog("Y35A-DISP: BlitFull swap=%u sid=%u fullNz=%u first=%u,%u ktime=%08x,%08x "
           "hdr0..3=%08x,%08x,%08x,%08x\n",
           swaps, blitSid, fullNz, firstX, firstY, uint32_t(ktime >> 32), uint32_t(ktime),

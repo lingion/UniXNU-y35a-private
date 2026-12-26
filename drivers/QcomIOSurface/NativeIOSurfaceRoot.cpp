@@ -923,6 +923,15 @@ IOReturn QcomIOSurfaceRoot::removeValueLocked(uint32_t id, const uint8_t *key, u
 }
 
 // --- QcomDisplay hook ------------------------------------------------------
+static char last420[144] = "none";
+static bool saw420Import = false;
+extern "C" void native_iosurface_copy420(void *ctx, char (&line)[144]) {
+  auto *root = static_cast<QcomIOSurfaceRoot *>(ctx);
+  if (!root || root != gRoot) return;
+  IOLockLock(root->gate());
+  __builtin_memcpy(line, last420, sizeof(line));
+  IOLockUnlock(root->gate());
+}
 extern "C" uint32_t qcom_iosurface_describe(uint32_t id, struct qcom_iosurface_desc *out) {
   QcomIOSurfaceRoot *r = gRoot;
   if (!r || !out) return ErrState;
@@ -1102,9 +1111,18 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       if (closed_) return kIOReturnNotOpen;
       uint64_t address = 0;
       const Err e = parseCreate(in, inLen, &p, &address);
-      if (e != Ok) return toIOReturn(e);
       uint32_t id = 0;
-      IOReturn r = p.hasAddr ? importLocked(p, address, &id) : owner_->createLocked(p, &id);
+      IOReturn r = e != Ok ? toIOReturn(e) :
+          p.hasAddr ? importLocked(p, address, &id) : owner_->createLocked(p, &id);
+      const Surface *created = p.pixelFormat == kFourcc420f && r == kIOReturnSuccess ? owner_->tableLocked().find(id) : nullptr;
+      if ((p.hasAddr && p.pixelFormat == kFourcc420f) || (!saw420Import && created && created->trace420.readPending)) {
+        saw420Import = p.hasAddr;
+        const auto *planes = created ? created->planes : p.planes;
+        snprintf(last420, sizeof(last420), "%s rc=%08x hasAddr=%u align=%u uv80=%u p0=%u p1=%u Y=%08x UV=%08x",
+                 created ? "ok" : "err", unsigned(r), unsigned(p.hasAddr), unsigned(address && !(address & (kPage - 1))),
+                 unsigned(created && created->trace420.uv80), planes[0].offset, planes[1].offset,
+                 created ? sample420Plane(*created, 0).head : 0, created ? sample420Plane(*created, 1).head : 0);
+      }
       if (r != kIOReturnSuccess) return r;
       r = adopt(id, true);
       if (r != kIOReturnSuccess) return r;
