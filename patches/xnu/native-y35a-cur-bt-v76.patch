@@ -1,0 +1,126 @@
+diff --git a/osfmk/kern/kern_stackshot.c b/osfmk/kern/kern_stackshot.c
+index 48bb5ea..495e738 100644
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -692,6 +692,15 @@
+  * guaranteed to be visible.  The hcs line keeps its own path.  At most 3
+  * un0 lines, each followed by at most 6 un lines (one per LayerNode).
+  */
++/*
++ * v76: two probe budgets next to y35a_unb.  y35a_ufb allows at most 3 uf
++ * lines, one per swap, reading the Update filter fields (about 110 bytes a
++ * line).  y35a_c88b allows at most 12 c88 lines, one per context of the
++ * three contexts of one swap (about 119 bytes a line).  The y35a_unb budget
++ * and the six repeat-probe budgets are unchanged.
++ */
++static uint32_t y35a_ufb = 3U;
++static uint32_t y35a_c88b = 12U;
+ static uint32_t y35a_unb = 3U;
+ static uint32_t y35a_lg_root = 0U;
+ static uint32_t y35a_lgb = 0U;
+@@ -910,7 +919,9 @@
+ 	 * v69 drops c90= ct= c90v=: Layer+0x90 is past the 0x90-byte object
+ 	 * (analysis-v2), so those columns were neighbour heap objects.  The
+ 	 * gate and the one-shot state machine are unchanged. */
+-	if (y35a_cpid == Y35A_L90_PID && y35a_do_l90 != 0U) {
++	/* v76: the l90 short line is off; its operands stay live for the
++	 * lyr line and the guarded reads above. */
++	if (0) {
+ 		printf("y35a_l90: ci=%u d=%u j=%u sub=%u w=0x%llx h=0x%llx "
+ 		    "hid=%u opq=%u\n",
+ 		    (unsigned int)y35a_ci, (unsigned int)y35a_d,
+@@ -1893,6 +1904,43 @@
+ 				}
+ 				y35a_un_cur = y35a_un_nx;
+ 			}
++		}
++		/*
++		 * v76: the Update filter fields.  Every offset is the one the gate
++		 * instruction reads: +0xe8 (#232) is the allowed_to_include_context
++		 * object (18535cd84 ldr x0,[x0,#232]), its vtable pointer is the first
++		 * qword, read with the slide removed; +0xf4 (#244) is the pid filter
++		 * (18535cda0 ldr w20,[x20,#244]); +0x210 (#528) the max level;
++		 * +0x218 (#536) the flags; +0x128 (#296) included_contexts; +0x168
++		 * (#360) added_all_contexts; +0xf0 (#240) the add_context counter.
++		 * At most 3 uf lines, one per swap.
++		 */
++		if (y35a_have_r19 && y35a_r19 != 0 && y35a_ufb > 0U) {
++			uint64_t y35a_uf_u = y35a_r19 + 0x100ULL;
++			uint64_t y35a_uf_ue8 = 0, y35a_uf_ue8v = 0;
++			uint64_t y35a_uf_u128 = 0, y35a_uf_u168 = 0;
++			uint32_t y35a_uf_uf0 = 0, y35a_uf_uf4 = 0;
++			uint32_t y35a_uf_u210 = 0, y35a_uf_u218 = 0;
++			y35a_ufb--;
++			(void)y35a_cbt_read(y35a_uf_u + 0xe8ULL, &y35a_uf_ue8, sizeof(y35a_uf_ue8));
++			(void)y35a_cbt_read(y35a_uf_u + 0xf0ULL, &y35a_uf_uf0, sizeof(y35a_uf_uf0));
++			(void)y35a_cbt_read(y35a_uf_u + 0xf4ULL, &y35a_uf_uf4, sizeof(y35a_uf_uf4));
++			(void)y35a_cbt_read(y35a_uf_u + 0x128ULL, &y35a_uf_u128, sizeof(y35a_uf_u128));
++			(void)y35a_cbt_read(y35a_uf_u + 0x168ULL, &y35a_uf_u168, sizeof(y35a_uf_u168));
++			(void)y35a_cbt_read(y35a_uf_u + 0x210ULL, &y35a_uf_u210, sizeof(y35a_uf_u210));
++			(void)y35a_cbt_read(y35a_uf_u + 0x218ULL, &y35a_uf_u218, sizeof(y35a_uf_u218));
++			if (y35a_uf_ue8 != 0) {
++				(void)y35a_cbt_read(y35a_uf_ue8, &y35a_uf_ue8v, sizeof(y35a_uf_ue8v));
++				if (y35a_slide != 0 && y35a_uf_ue8v >= y35a_slide) {
++					y35a_uf_ue8v -= y35a_slide;
++				}
++			}
++			printf("uf: swap=%u u=%llx uf0=%u ue8=%llx ue8v=%llx uf4=%u u128=%llx u168=%llx u210=%x u218=%x\n",
++			    (unsigned int)a, (unsigned long long)y35a_uf_u,
++			    (unsigned int)y35a_uf_uf0, (unsigned long long)y35a_uf_ue8,
++			    (unsigned long long)y35a_uf_ue8v, (unsigned int)y35a_uf_uf4,
++			    (unsigned long long)y35a_uf_u128, (unsigned long long)y35a_uf_u168,
++			    (unsigned int)y35a_uf_u210, (unsigned int)y35a_uf_u218);
+ 		}
+ 		if (y35a_ctxs != 0 && y35a_ctxn > 0) {
+ 			/* v45: one round counter for the layer tree dump; the dump runs on
+@@ -2368,6 +2416,50 @@
+ 				    (unsigned int)y35a_cfl, (unsigned long long)y35a_croot,
+ 				    (unsigned long long)y35a_crooth, (unsigned int)y35a_clvl,
+ 				    (unsigned int)y35a_csec, (unsigned long long)y35a_clh);
++				/*
++				 * v76: the add_context inputs of this context, one c88 line
++				 * each while the budget lasts.  rooth + 0x18 is the root
++				 * Layer (root_layer_handle 18533c80c ldr x2,[x0,#192] ->
++				 * Handle+24); Layer + 0x88 is the LayerHost Handle
++				 * (add_context 185364c3c ldr x22,[x24,#136]); the Handle
++				 * carries flags at +0x80 (#128), the word pair tested at
++				 * 185365358 ldp w8,w9,[x22,#168] and four words at +0x90
++				 * (#144); c128 is Context+0x128 (#296).  At most 12 lines.
++				 */
++				if (y35a_c88b > 0U) {
++					uint64_t y35a_c88_lyr = 0, y35a_c88_l88 = 0;
++					uint64_t y35a_c88_h80 = 0, y35a_c88_lfw = 0, y35a_c88_c128 = 0;
++					int32_t y35a_c88_ha8a = 0, y35a_c88_ha8b = 0;
++					int32_t y35a_c88_h90[4] = { 0, 0, 0, 0 };
++					y35a_c88b--;
++					if (y35a_crooth != 0) {
++						(void)y35a_cbt_read(y35a_crooth + 0x18ULL, &y35a_c88_lyr, sizeof(y35a_c88_lyr));
++						(void)y35a_cbt_read(y35a_crooth + 0x08ULL, &y35a_c88_lfw, sizeof(y35a_c88_lfw));
++					}
++					if (y35a_c88_lyr != 0) {
++						(void)y35a_cbt_read(y35a_c88_lyr + 0x88ULL, &y35a_c88_l88, sizeof(y35a_c88_l88));
++						(void)y35a_cbt_read(y35a_c88_lyr + 0x24ULL, &y35a_c88_lfw, sizeof(y35a_c88_lfw));
++					}
++					if (y35a_c88_l88 != 0) {
++						(void)y35a_cbt_read(y35a_c88_l88 + 0x80ULL, &y35a_c88_h80, sizeof(y35a_c88_h80));
++						(void)y35a_cbt_read(y35a_c88_l88 + 0xa8ULL, &y35a_c88_ha8a, sizeof(y35a_c88_ha8a));
++						(void)y35a_cbt_read(y35a_c88_l88 + 0xacULL, &y35a_c88_ha8b, sizeof(y35a_c88_ha8b));
++						(void)y35a_cbt_read(y35a_c88_l88 + 0x90ULL, y35a_c88_h90, sizeof(y35a_c88_h90));
++					}
++					(void)y35a_cbt_read(y35a_cp + 0x128ULL, &y35a_c88_c128, sizeof(y35a_c88_c128));
++					printf("c88: s=%u i=%u p=%u h=%llx l=%llx l88=%llx h80=%llx ha8=%d,%d h90=%d,%d,%d,%d c128=%llx lfw=%llx\n",
++					    (unsigned int)a, (unsigned int)y35a_ci,
++					    (unsigned int)y35a_cpid,
++					    (unsigned long long)y35a_crooth,
++					    (unsigned long long)y35a_c88_lyr,
++					    (unsigned long long)y35a_c88_l88,
++					    (unsigned long long)y35a_c88_h80,
++					    (int)y35a_c88_ha8a, (int)y35a_c88_ha8b,
++					    (int)y35a_c88_h90[0], (int)y35a_c88_h90[1],
++					    (int)y35a_c88_h90[2], (int)y35a_c88_h90[3],
++					    (unsigned long long)y35a_c88_c128,
++					    (unsigned long long)y35a_c88_lfw);
++				}
+ 				/* v68: arm one walk round for the first SpringBoard context of
+ 				 * a why=0 swap and for the first of a why=2 swap.  The two flags
+ 				 * are independent, so the why=2 round of swap 4 is still open
