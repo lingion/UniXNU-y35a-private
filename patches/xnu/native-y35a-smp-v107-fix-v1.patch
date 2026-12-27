@@ -1,0 +1,158 @@
+--- a/osfmk/arm64/locore.s
++++ b/osfmk/arm64/locore.s
+@@ -1373,6 +1373,13 @@
+ LEXT(y35a_cpu1_smp_tramp)
+ 	msr		OSLAR_EL1, xzr
+ 	msr		DAIFSet, #0xf
++	ldr		x0, Lsmp_smpen
++	cbz		x0, 1f
++	.inst	0xd539f220
++	orr		x0, x0, #0x40
++	.inst	0xd519f220
++	isb
++1:
+ 	ldr		x0, Lsmp_beacon_pa
+ 	ldr		x1, Lsmp_beacon_val
+ 	str		x1, [x0]
+@@ -1394,5 +1401,7 @@
+ 	.quad	0
+ Lsmp_start_cpu_pa:
+ 	.quad	0
++Lsmp_smpen:
++	.quad	0
+ 	.globl EXT(y35a_cpu1_smp_tramp_end)
+ LEXT(y35a_cpu1_smp_tramp_end)
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -934,7 +934,9 @@
+ 	size_t len = (size_t)(y35a_cpu1_smp_tramp_end - y35a_cpu1_smp_tramp);
+ 	uint64_t boot_args_pa = (uint64_t)ml_vtophys((vm_offset_t)PE_state.bootArgs);
+ 	uint64_t start_pa = (uint64_t)start_cpu_paddr;
+-	if (len < 40 || len > sizeof(smp_page) || boot_args_pa == 0 || cpu1_data_pa == 0 || start_pa == 0) {
++	unsigned smpen = 0;
++	PE_parse_boot_argn("y35a_smpen", &smpen, sizeof(smpen));
++	if (len < 48 || len > sizeof(smp_page) || boot_args_pa == 0 || cpu1_data_pa == 0 || start_pa == 0) {
+ 		return 0;
+ 	}
+ 	for (size_t i = 0; i < sizeof(smp_page); ++i) {
+@@ -943,10 +945,10 @@
+ 	for (size_t i = 0; i < len; ++i) {
+ 		smp_page[i] = y35a_cpu1_smp_tramp[i];
+ 	}
+-	uint64_t words[5] = { beacon_pa, beacon_val, boot_args_pa, cpu1_data_pa, start_pa };
+-	for (unsigned w = 0; w < 5; ++w) {
++	uint64_t words[6] = { beacon_pa, beacon_val, boot_args_pa, cpu1_data_pa, start_pa, (smpen == 1) ? 1ULL : 0ULL };
++	for (unsigned w = 0; w < 6; ++w) {
+ 		for (unsigned i = 0; i < 8; ++i) {
+-			smp_page[len - 40 + w * 8 + i] = (uint8_t)(words[w] >> (8U * i));
++			smp_page[len - 48 + w * 8 + i] = (uint8_t)(words[w] >> (8U * i));
+ 		}
+ 	}
+ 	CleanPoC_DcacheRegion((vm_offset_t)smp_page, (unsigned)sizeof(smp_page));
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -892,7 +892,6 @@
+ static uint8_t gGicTarget[2] = {};
+ static ArmCpu *gCpuOwner[2] = {};
+ static uint64_t gY35aPramPa = 0;
+-static bool gY35aSmpen = false;
+ extern "C" {
+ volatile uint64_t y35a_smp_ectlr[2] = {};
+ }
+@@ -901,11 +900,6 @@
+   register uint64_t v __asm__ ("x0");
+   __asm__ volatile (".inst 0xd539f220" : "=r" (v));
+   return v;
+-}
+-static inline void y35aWriteCpuEctlr (uint64_t val)
+-{
+-  register uint64_t v __asm__ ("x0") = val;
+-  __asm__ volatile (".inst 0xd519f220\n\tisb\n\tdsb sy" :: "r" (v) : "memory");
+ }
+ /* Install current CPU's interrupt_handler directly without clobbering CPU0 or
+  * calling initialize_screen(NULL, 4) under disabled interrupts on CPU1. Offsets
+@@ -972,13 +966,11 @@
+     registerService ();
+     kern_return_t ps = processor_start (machProcessor);
+     IOLog ("ArmCpu SMP: CPU1 processor_start rc=%d\n", ps);
++    y35aGicMark (0x97, 0);
+     return true;
+   }
+   if (smpReq && physical == 0) {
+     gY35aSmp = true;
+-    unsigned smpenArg = 0;
+-    PE_parse_boot_argn ("y35a_smpen", &smpenArg, sizeof (smpenArg));
+-    gY35aSmpen = (smpenArg == 1);
+     IORegistryEntry *pram = IORegistryEntry::fromPath ("/pram", gIODTPlane);
+     OSData *reg = pram ? OSDynamicCast (OSData, pram->getProperty ("reg")) : nullptr;
+     uint64_t pramPa = 0, pramLen = 0;
+@@ -1077,17 +1069,13 @@
+     gicV2 ().initSecondaryInterface ();
+     uint8_t t = gicV2 ().bootTarget ();
+     gGicTarget[1] = t ? t : 2U;
+-    uint64_t ec1 = y35aReadCpuEctlr ();
+-    if (gY35aSmpen && (ec1 & (1ULL << 6)) == 0) {
+-      y35aWriteCpuEctlr (ec1 | (1ULL << 6));
+-      ec1 = y35aReadCpuEctlr ();
+-    }
+-    y35a_smp_ectlr[1] = ec1;
++    y35a_smp_ectlr[1] = y35aReadCpuEctlr ();
+     y35aInstallLocalIrq (this, 1, this, &ArmCpu::dispatch, nullptr);
+     y35aGicMark (0xE5, 0x435095000000C103ULL);
+     y35aGicMark (0xE8, 0x4350950400000000ULL | (static_cast<uint64_t> (gGicTarget[0]) << 8) | gGicTarget[1]);
+     enableCPUTimeBase (true);
+     setCPUState (kIOCPUStateRunning);
++    if (gSelfIpi) { signalCPU (this); }
+     y35aGicMark (0xE5, 0x435095000000C104ULL);
+     return;
+   }
+@@ -1103,12 +1091,7 @@
+   enableGic ();
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+   if (gY35aSmp) {
+-    uint64_t ec0 = y35aReadCpuEctlr ();
+-    if (gY35aSmpen && (ec0 & (1ULL << 6)) == 0) {
+-      y35aWriteCpuEctlr (ec0 | (1ULL << 6));
+-      ec0 = y35aReadCpuEctlr ();
+-    }
+-    y35a_smp_ectlr[0] = ec0;
++    y35a_smp_ectlr[0] = y35aReadCpuEctlr ();
+   }
+   if (gY35aSmp && gGicV2) {
+     uint8_t t = gicV2 ().bootTarget ();
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -182,6 +182,9 @@
+ extern volatile uint64_t armcpu_timer_interrupts;
+ extern uint64_t armcpu_y35a_read_gicd(uint32_t offset);
+ extern uint64_t armcpu_y35a_read_gicc(uint32_t offset);
++extern volatile uint64_t y35a_smp_ectlr[2];
++extern uint32_t y35a_cpu_sig_word(unsigned cpu);
++extern uint32_t y35a_cpu_flags_word(unsigned cpu);
+ 
+ static void
+ y35a_wdt_setup(void)
+@@ -231,7 +234,7 @@
+ 		uint64_t pnd = armcpu_y35a_read_gicd(0x200U);
+ 		uint64_t ctl = armcpu_y35a_read_gicc(0x0U);
+ 		uint64_t hpp = armcpu_y35a_read_gicc(0x18U);
+-		panic("SMPDIAG: p=%u t=%u,%u/%llu s=%u,%u ipi=%llu/%llu g=%llx,%llx,%llx,%llx",
++		panic("SMPDIAG: p=%u t=%u,%u/%llu s=%u,%u ipi=%llu/%llu g=%llx,%llx,%llx,%llx ec=%llx,%llx sig=%x,%x fl=%x,%x",
+ 		    y35a_smp_diag_pets,
+ 		    (unsigned)armcpu_core_timer[0],
+ 		    (unsigned)armcpu_core_timer[1],
+@@ -243,7 +246,13 @@
+ 		    (unsigned long long)en,
+ 		    (unsigned long long)pnd,
+ 		    (unsigned long long)ctl,
+-		    (unsigned long long)hpp);
++		    (unsigned long long)hpp,
++		    (unsigned long long)y35a_smp_ectlr[0],
++		    (unsigned long long)y35a_smp_ectlr[1],
++		    (unsigned)y35a_cpu_sig_word(0),
++		    (unsigned)y35a_cpu_sig_word(1),
++		    (unsigned)y35a_cpu_flags_word(0),
++		    (unsigned)y35a_cpu_flags_word(1));
+ 	}
+ }
+ #define Y35A_WDT_SETUP() y35a_wdt_setup()
