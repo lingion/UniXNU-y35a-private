@@ -1,0 +1,52 @@
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -892,6 +892,24 @@
+ static uint8_t gGicTarget[2] = {};
+ static ArmCpu *gCpuOwner[2] = {};
+ static uint64_t gY35aPramPa = 0;
++/* Install current CPU's interrupt_handler directly without clobbering CPU0 or
++ * calling initialize_screen(NULL, 4) under disabled interrupts on CPU1. Offsets
++ * verified from v103 _ml_install_interrupt_handler / _sleh_irq disassembly. */
++static inline void y35aInstallLocalIrq (void *nub, int source, void *target,
++                                        void (*handler)(void *, void *, void *, int),
++                                        void *refCon)
++{
++  uint64_t tpidr;
++  __asm__ volatile ("mrs %0, tpidr_el1" : "=r" (tpidr));
++  uint8_t *cdp = *reinterpret_cast<uint8_t *const *> (tpidr + 1152);
++  *reinterpret_cast<int *> (cdp + 304) = source;
++  *reinterpret_cast<void (**)(void *, void *, void *, int)> (cdp + 288) = handler;
++  *reinterpret_cast<void **> (cdp + 296) = nub;
++  *reinterpret_cast<void **> (cdp + 312) = target;
++  *reinterpret_cast<void **> (cdp + 320) = refCon;
++  *reinterpret_cast<uint32_t *> (cdp + 44) = 1U;
++  __asm__ volatile ("dsb sy; isb" ::: "memory");
++}
+ #endif
+ 
+ bool ArmCpu::start (IOService *provider)
+@@ -932,7 +950,6 @@
+     if (status != KERN_SUCCESS) { panic ("ArmCpu SMP: CPU1 register failed: %d", status); }
+     setCPUNumber (info.log_id);
+     controller = gSharedController;
+-    controller->enableCPUInterrupt (this);
+     if (controller->registerInterrupt (provider, 1, this, &ArmCpu::dispatch, nullptr) != kIOReturnSuccess) {
+       panic ("ArmCpu SMP: CPU1 IRQ action registration failed");
+     }
+@@ -1009,7 +1026,7 @@
+   controller = new IOCPUInterruptController;
+   int ctrlSources = 1, ctrlCpus = 1;
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+-  if (gY35aSmp) { ctrlSources = 2; ctrlCpus = 2; gCpuOwner[0] = this; gSharedController = controller; }
++  if (gY35aSmp) { ctrlSources = 2; ctrlCpus = 1; gCpuOwner[0] = this; gSharedController = controller; }
+ #endif
+   if (controller == nullptr || controller->initCPUInterruptController (ctrlSources, ctrlCpus) != kIOReturnSuccess) {
+     panic ("ArmCpu 4903: CPU interrupt controller allocation failed");
+@@ -1042,6 +1059,7 @@
+     gicV2 ().initSecondaryInterface ();
+     uint8_t t = gicV2 ().bootTarget ();
+     gGicTarget[1] = t ? t : 2U;
++    y35aInstallLocalIrq (this, 1, this, &ArmCpu::dispatch, nullptr);
+     y35aGicMark (0xE5, 0x435095000000C103ULL);
+     y35aGicMark (0xE8, 0x4350950400000000ULL | (static_cast<uint64_t> (gGicTarget[0]) << 8) | gGicTarget[1]);
+     enableCPUTimeBase (true);
