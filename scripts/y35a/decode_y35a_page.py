@@ -1101,6 +1101,7 @@ M7_CPU1_RO_PROBE_SLOTS = tuple(sorted(set(M7_INSTRUMENTATION_SLOTS) | set(CPU1_R
 M7_CPU1_RO_PROBE_PREFIXES = {
     "89529d03df513ed5": "m7-v97-devrun",
     "351d90c3e43f15aa": "m7-v98-devrun",
+    "c25e374deda085cd": "m7-v99-devrun",
 }
 for _cpu1ro_prefix in M7_CPU1_RO_PROBE_PREFIXES:
     PAGE_CONTRACTS[_cpu1ro_prefix] = (M7_CPU1_RO_PROBE_SLOTS, (0xC0,))
