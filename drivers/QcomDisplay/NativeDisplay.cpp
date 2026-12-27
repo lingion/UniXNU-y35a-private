@@ -196,6 +196,38 @@ OSDefineMetaClassAndStructors(IOMobileFramebuffer, IOService)
 OSDefineMetaClassAndStructors(NativeDisplay, IOMobileFramebuffer)
 OSDefineMetaClassAndStructors(IOMobileFramebufferUserClient, IOUserClient)
 
+// Optional one-shot CNTPCT-calibrated ALU loop (default 0 = off).
+static uint32_t measureCpuMhz(uint32_t &outCycles, uint64_t &outNs) {
+  constexpr uint32_t kIters = 250000u;
+  constexpr uint32_t kAddsPerIter = 8u;
+  uint32_t acc = 0, step = 1;
+  const uint64_t t0 = mach_absolute_time();
+  for (uint32_t i = 0; i < kIters; ++i) {
+#if defined(__aarch64__)
+    __asm__ volatile(
+        "add %w0, %w0, %w1\n"
+        "add %w0, %w0, %w1\n"
+        "add %w0, %w0, %w1\n"
+        "add %w0, %w0, %w1\n"
+        "add %w0, %w0, %w1\n"
+        "add %w0, %w0, %w1\n"
+        "add %w0, %w0, %w1\n"
+        "add %w0, %w0, %w1\n"
+        : "+r"(acc)
+        : "r"(step));
+#else
+    acc += step * kAddsPerIter;
+#endif
+  }
+  const uint64_t t1 = mach_absolute_time();
+  uint64_t ns = 0;
+  absolutetime_to_nanoseconds(t1 - t0, &ns);
+  outCycles = kIters * kAddsPerIter;
+  outNs = ns;
+  (void)acc;
+  return displaycore::estimateMhz(outCycles, ns);
+}
+
 // v92/v95: one-shot MSM8916 A53PLL/RCG/S2/L3/efuse/mem-acc probe and guarded
 // voltage+clock switch. start() runs before QcomQupI2c::rpmProbe(), so if
 // start() hits rc=0x6 (VDD_MX < target VDD_APC), dispatchCall retries once
@@ -590,37 +622,6 @@ bool NativeDisplay::start(IOService *provider) {
   (void)PE_parse_boot_argn("y35a_fb_perf", &perf, sizeof(perf));
   session.sparseFullScan = perf == 1 && !probeFrom;
 
-  // Optional one-shot CNTPCT-calibrated ALU loop (default 0 = off).
-  auto measureCpuMhz = [](uint32_t &outCycles, uint64_t &outNs) -> uint32_t {
-    constexpr uint32_t kIters = 250000u;
-    constexpr uint32_t kAddsPerIter = 8u;
-    uint32_t acc = 0, step = 1;
-    const uint64_t t0 = mach_absolute_time();
-    for (uint32_t i = 0; i < kIters; ++i) {
-#if defined(__aarch64__)
-      __asm__ volatile(
-          "add %w0, %w0, %w1\n"
-          "add %w0, %w0, %w1\n"
-          "add %w0, %w0, %w1\n"
-          "add %w0, %w0, %w1\n"
-          "add %w0, %w0, %w1\n"
-          "add %w0, %w0, %w1\n"
-          "add %w0, %w0, %w1\n"
-          "add %w0, %w0, %w1\n"
-          : "+r"(acc)
-          : "r"(step));
-#else
-      acc += step * kAddsPerIter;
-#endif
-    }
-    const uint64_t t1 = mach_absolute_time();
-    uint64_t ns = 0;
-    absolutetime_to_nanoseconds(t1 - t0, &ns);
-    outCycles = kIters * kAddsPerIter;
-    outNs = ns;
-    (void)acc;
-    return displaycore::estimateMhz(outCycles, ns);
-  };
   uint32_t doCpuMhz = 0;
   (void)PE_parse_boot_argn("y35a_cpu_mhz", &doCpuMhz, sizeof(doCpuMhz));
   if (doCpuMhz == 1) {
