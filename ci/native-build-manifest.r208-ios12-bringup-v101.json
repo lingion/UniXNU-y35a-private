@@ -1716,7 +1716,7 @@
     {
       "order": 127,
       "path": "patches/xnu/native-y35a-smp-dualcore-v1.patch",
-      "sha256": "12e779d1bb2e3b6a0769c87d51664b0ca20c41b3539276345a18dd7c90b0f0a1",
+      "sha256": "030ca1f5fa7a7f2624b6a307be8e83f72a697bf483a038c2f9ed8a2f5d94552e",
       "target_tree": "xnu-source"
     }
   ],
@@ -1751,7 +1751,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v101.json",
-  "source_provenance_sha256": "cbf4cc5e7b0d27df138705c2b20f050c9030c3c4f589dd88e3a34b34e7023015",
+  "source_provenance_sha256": "5ba4bdb496435cab207e02ae9cdb6193d95fa7e7cb2020c06be976835c942a3f",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",

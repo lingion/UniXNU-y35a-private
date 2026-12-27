@@ -43,17 +43,7 @@
  /* ARM64_TODO Is globals_asm.h needed? */
 --- a/osfmk/arm64/cpu.c
 +++ b/osfmk/arm64/cpu.c
-@@ -52,6 +52,9 @@
- #include <vm/vm_map.h>
- #include <pexpert/arm/protos.h>
- #include <pexpert/device_tree.h>
-+#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
-+#include <pexpert/pexpert.h>
-+#endif
- #include <sys/kdebug.h>
- #include <arm/machine_routines.h>
- 
-@@ -640,8 +643,15 @@
+@@ -640,8 +640,15 @@
  
  		configure_coresight_registers(cpu_data_ptr);
  

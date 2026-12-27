@@ -1405,7 +1405,7 @@
     {
       "order": 127,
       "path": "patches/xnu/native-y35a-smp-dualcore-v1.patch",
-      "sha256": "12e779d1bb2e3b6a0769c87d51664b0ca20c41b3539276345a18dd7c90b0f0a1",
+      "sha256": "030ca1f5fa7a7f2624b6a307be8e83f72a697bf483a038c2f9ed8a2f5d94552e",
       "target_tree": "xnu-source"
     }
   ],
