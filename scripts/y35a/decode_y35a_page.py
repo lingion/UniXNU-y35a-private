@@ -1104,12 +1104,13 @@ CPU1_RO_PROBE_MAGIC_HI = 0x43509500
 M7_CPU1_RO_PROBE_SLOTS = tuple(sorted(set(M7_INSTRUMENTATION_SLOTS) | set(CPU1_RO_PROBE_NEW_SLOTS)))
 CPU1_BEACON_NEW_SLOTS = (0xE5, 0xE6, 0xE7, 0xE8)
 M7_CPU1_BEACON_SLOTS = tuple(sorted(set(M7_CPU1_RO_PROBE_SLOTS) | set(CPU1_BEACON_NEW_SLOTS)))
-M7_CPU1_BEACON_PREFIXES = ("b61245b01ad23b1e",)
+M7_CPU1_BEACON_PREFIXES = ("b61245b01ad23b1e", "49bb0d3f1f5b1dde")
 M7_CPU1_RO_PROBE_PREFIXES = {
     "89529d03df513ed5": "m7-v97-devrun",
     "351d90c3e43f15aa": "m7-v98-devrun",
     "c25e374deda085cd": "m7-v99-devrun",
     "b61245b01ad23b1e": "m7-v100-devrun",
+    "49bb0d3f1f5b1dde": "m7-v101-devrun",
 }
 for _cpu1ro_prefix in M7_CPU1_RO_PROBE_PREFIXES:
     _slots = M7_CPU1_BEACON_SLOTS if _cpu1ro_prefix in M7_CPU1_BEACON_PREFIXES else M7_CPU1_RO_PROBE_SLOTS
