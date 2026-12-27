@@ -110,6 +110,8 @@ class NativeDisplay : public IOMobileFramebuffer {
   uint64_t vsyncCount = 0;      // gate
   uint32_t vsyncSentLog = 0;    // gate, first-3 delivery log counter
   uint32_t vsyncEnableLog = 0;  // gate, first-3 enable/disable log counter
+  uint64_t vsyncLastFireAbs = 0;  // gate, mach_absolute_time at last fire (any n)
+  bool vsyncFastWake = false;     // set once in start() from y35a_vsync_fastwake
 };
 
 class IOMobileFramebufferUserClient : public IOUserClient {

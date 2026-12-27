@@ -1202,6 +1202,26 @@ int main() {
     puts("32. blitBGRA row[]+writeRowWC parity (RGB/BGR, aligned/unaligned, overlap): ok");
   }
 
+  // 33. v98: decideVsyncArmMs (y35a_vsync_fastwake) — off unchanged, fast-arm only after >=1 period.
+  {
+    const uint64_t kNever = ~uint64_t(0);
+    assert(decideVsyncArmMs(0, 17, false) == 17);
+    assert(decideVsyncArmMs(1000, 17, false) == 17);
+    assert(decideVsyncArmMs(kNever, 17, false) == 17);
+    assert(decideVsyncArmMs(0, 0, true) == 0);
+    assert(decideVsyncArmMs(kNever, 0, true) == 0);
+    assert(decideVsyncArmMs(kNever, 17, true) == kVsyncFastWakeArmMs);
+    assert(decideVsyncArmMs(0, 17, true) == 17);
+    assert(decideVsyncArmMs(16, 17, true) == 17);
+    assert(decideVsyncArmMs(17, 17, true) == kVsyncFastWakeArmMs);
+    assert(decideVsyncArmMs(18, 17, true) == kVsyncFastWakeArmMs);
+    assert(decideVsyncArmMs(1000, 17, true) == kVsyncFastWakeArmMs);
+    assert(decideVsyncArmMs(33, 34, true) == 34);
+    assert(decideVsyncArmMs(34, 34, true) == kVsyncFastWakeArmMs);
+    assert(kVsyncFastWakeArmMs == 1);
+    puts("33. v98 decideVsyncArmMs: off unchanged, fast-arm only after >=1 idle period: ok");
+  }
+
   puts("display_host: all passed");
   return 0;
 }

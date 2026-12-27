@@ -650,6 +650,9 @@ bool NativeDisplay::start(IOService *provider) {
   const uint32_t hz = displaycore::resolveVsyncHz(hzPresent, hzArg);
   vsyncHz = hz;
   vsyncPeriodMs = displaycore::vsyncPeriodMsFor(hz);
+  uint32_t fastWakeArg = 0;
+  (void)PE_parse_boot_argn("y35a_vsync_fastwake", &fastWakeArg, sizeof(fastWakeArg));
+  vsyncFastWake = fastWakeArg == 1;
   if (hz) {
     vsyncLoop = IOWorkLoop::workLoop();
     vsyncTimer = vsyncLoop ? IOTimerEventSource::timerEventSource(this, &NativeDisplay::onVsyncTimer)
@@ -919,13 +922,29 @@ void NativeDisplay::setVsync(IOMobileFramebufferUserClient *uc, bool enable, mac
   } else {
     uc->vsyncEnabled = false;
   }
+  const uint64_t lastFireAbs = vsyncLastFireAbs;
+  const bool fastWake = vsyncFastWake;
   IOLockUnlock(gate);
   if (vsyncEnableLog < 3) {
     vsyncEnableLog++;
     IOLog("Y35A-DISP: vsync enable=%u hz=%u period_ms=%u cb=0x%llx\n", enable ? 1u : 0u, vsyncHz,
           vsyncPeriodMs, static_cast<unsigned long long>(callback));
   }
-  if (arm && vsyncTimer) vsyncTimer->setTimeoutMS(vsyncPeriodMs);
+  if (arm && vsyncTimer) {
+    uint64_t elapsedMs = ~uint64_t(0);
+    if (lastFireAbs) {
+      const uint64_t nowAbs = mach_absolute_time();
+      if (nowAbs > lastFireAbs) {
+        uint64_t ns = 0;
+        absolutetime_to_nanoseconds(nowAbs - lastFireAbs, &ns);
+        elapsedMs = ns / 1000000ull;
+      } else {
+        elapsedMs = 0;
+      }
+    }
+    const uint32_t armMs = displaycore::decideVsyncArmMs(elapsedMs, vsyncPeriodMs, fastWake);
+    vsyncTimer->setTimeoutMS(armMs);
+  }
   if (gapTrace) {
     const uint64_t now = mach_absolute_time();
     if (enable) {
@@ -953,6 +972,7 @@ void NativeDisplay::vsyncTick() {
   bool rearm = false;
   uint64_t cnt = 0;
   IOLockLock(gate);
+  vsyncLastFireAbs = mach_absolute_time();
   const uint32_t hz = vsyncHz ? vsyncHz : displaycore::kVsyncHzDefault;
   if (!vsyncStopping) {
     for (uint32_t i = 0; i < kMaxDisplayClients; i++) {

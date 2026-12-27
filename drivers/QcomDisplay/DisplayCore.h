@@ -127,6 +127,17 @@ inline uint32_t vsyncPeriodMsFor(uint32_t hz) {
   return hz ? (1000u + hz - 1u) / hz : 0u;
 }
 
+// M7 v98: y35a_vsync_fastwake fast re-arm (NativeDisplay::setVsync).
+constexpr uint32_t kVsyncFastWakeArmMs = 1;
+
+// elapsedMs: time since the timer's last fire, or ~uint64_t(0) if it has
+// never fired (treated as maximally idle). periodMs: vsyncPeriodMsFor(hz).
+inline uint32_t decideVsyncArmMs(uint64_t elapsedMs, uint32_t periodMs,
+                                 bool fastwakeEnabled) {
+  if (!fastwakeEnabled || periodMs == 0) return periodMs;
+  return elapsedMs >= uint64_t(periodMs) ? kVsyncFastWakeArmMs : periodMs;
+}
+
 // W38A-2: the one display mode QuartzCore's IOMFBDisplay::update_framebuffer
 // consumes (key names resolved from qc.dis cfstrings 0x18548eefc..0x18548f69c;
 // the outer array key is TimingElements, the per-mode colour list ColorElements,
