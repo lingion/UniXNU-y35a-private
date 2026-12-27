@@ -1,0 +1,12 @@
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -177,6 +177,9 @@
+ static void
+ y35a_wdt_setup(void)
+ {
++	if (cpu_number() != master_cpu || y35a_wdt_base != 0) {
++		return;
++	}
+ 	if (!PE_parse_boot_argn("y35a_wdt_pet", &y35a_wdt_mode, sizeof(y35a_wdt_mode))) {
+ 		y35a_wdt_mode = 0;
+ 	}
