@@ -1,0 +1,79 @@
+--- a/osfmk/vm/vm_pageout.c
++++ b/osfmk/vm/vm_pageout.c
+@@ -91,6 +91,10 @@
+ #include <kern/kalloc.h>
+ #include <kern/policy_internal.h>
+ #include <kern/thread_group.h>
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#include <kern/clock.h>
++#include <pexpert/pexpert.h>
++#endif /* XNU_Y35A_A53 && !__ARM_16K_PG__ */
+ 
+ #include <machine/vm_tuning.h>
+ #include <machine/commpage.h>
+@@ -187,7 +191,54 @@
+  */
+ #define VM_PAGEOUT_SHORTAGE_KILL 0
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++static void
++y35a_memdiag_check(void)
++{
++	static int32_t mode = -1;
++	static uint64_t last_abs = 0;
++	static uint64_t one_sec_abs = 0;
+ 
++	if (__improbable(mode < 0)) {
++		uint32_t v = 0;
++		mode = (PE_parse_boot_argn("y35a_memdiag", &v, sizeof(v)) && v) ? (int32_t)v : 0;
++		nanoseconds_to_absolutetime(NSEC_PER_SEC, &one_sec_abs);
++	}
++	if (__probable(mode == 0)) {
++		return;
++	}
++#if VM_PRESSURE_EVENTS
++	unsigned long long avail = (unsigned long long)memorystatus_available_pages;
++	unsigned long long crit = (unsigned long long)memorystatus_available_pages_critical;
++#else
++	unsigned long long avail = (unsigned long long)AVAILABLE_NON_COMPRESSED_MEMORY;
++	unsigned long long crit = 0;
++#endif
++	unsigned long long thresh = (mode >= 2) ? 40000ULL : 12000ULL;
++	if (avail >= thresh) {
++		return;
++	}
++	uint64_t now = mach_absolute_time();
++	if (last_abs != 0 && (now - last_abs) < one_sec_abs) {
++		return;
++	}
++	last_abs = now;
++	printf("y35a_memdiag: max_mem=0x%llx pg=%u avail=%llu crit=%llu "
++	    "free=%u active=%u inactive=%u spec=%u wire=%u comp=%u int=%u ext=%u\n",
++	    (unsigned long long)max_mem, (unsigned int)PAGE_SIZE,
++	    avail, crit,
++	    (unsigned int)vm_page_free_count,
++	    (unsigned int)vm_page_active_count,
++	    (unsigned int)vm_page_inactive_count,
++	    (unsigned int)vm_page_speculative_count,
++	    (unsigned int)vm_page_wire_count,
++	    (unsigned int)VM_PAGE_COMPRESSOR_COUNT,
++	    (unsigned int)vm_page_internal_count,
++	    (unsigned int)vm_page_external_count);
++}
++#endif /* XNU_Y35A_A53 && !__ARM_16K_PG__ */
++
++
+ #ifndef VM_PAGE_SPECULATIVE_TARGET
+ #define VM_PAGE_SPECULATIVE_TARGET(total) ((total) * 1 / (100 / vm_pageout_state.vm_page_speculative_percentage))
+ #endif /* VM_PAGE_SPECULATIVE_TARGET */
+@@ -1869,6 +1920,10 @@
+ 
+ 
+ 	XPR(XPR_VM_PAGEOUT, "vm_pageout_scan\n", 0, 0, 0, 0, 0);
++
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++	y35a_memdiag_check();
++#endif /* XNU_Y35A_A53 && !__ARM_16K_PG__ */
+ 
+ 	/* Ask the pmap layer to return any pages it no longer needs. */
+ 	uint64_t pmap_wired_pages_freed = pmap_release_pages_fast();

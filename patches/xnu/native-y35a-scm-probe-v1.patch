@@ -1,0 +1,185 @@
+--- a/osfmk/arm64/locore.s
++++ b/osfmk/arm64/locore.s
+@@ -1107,7 +1107,95 @@
+ 	.align 2
+ 	.globl EXT(ml_panic_trap_to_debugger)
+ LEXT(ml_panic_trap_to_debugger)
++	ret
++
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++/*
++ * One-shot recoverable SMC probe for MSM8916 TZ ABI detection (default off).
++ * uint32_t y35a_scm_probe_call(uint64_t args[4]);
++ * Input:  args[0..3] = x0..x3 for smc #0.
++ * Output: args[0..3] = returned x0..x3; returns 1 if EL1 sync exception fired,
++ *         0 otherwise. Uses callee-saved x19 as trap flag and saves x18..x23,
++ *         x30 with DAIF masked and temporary 2 KiB-aligned VBAR_EL1.
++ */
++	.text
++	.align 11
++y35a_scm_probe_vbar:
++	/* 0x000: Current EL with SP0, Synchronous */
++	mov		x19, #1
++	mrs		x20, elr_el1
++	add		x20, x20, #4
++	msr		elr_el1, x20
++	eret
++	.p2align 7
++	b		.
++	.p2align 7
++	b		.
++	.p2align 7
++	b		.
++	.p2align 7
++	/* 0x200: Current EL with SPx, Synchronous */
++	mov		x19, #1
++	mrs		x20, elr_el1
++	add		x20, x20, #4
++	msr		elr_el1, x20
++	eret
++	.p2align 7
++	b		.
++	.p2align 7
++	b		.
++	.p2align 7
++	b		.
++	.p2align 7
++	b		.
++	.p2align 7
++	b		.
++	.p2align 7
++	b		.
++	.p2align 7
++	b		.
++	.p2align 7
++	b		.
++	.p2align 7
++	b		.
++	.p2align 7
++	b		.
++	.p2align 7
++	b		.
++	.p2align 7
++
++	.align 2
++	.globl EXT(y35a_scm_probe_call)
++LEXT(y35a_scm_probe_call)
++	stp		x18, x19, [sp, #-64]!
++	stp		x20, x21, [sp, #16]
++	stp		x22, x23, [sp, #32]
++	str		x30, [sp, #48]
++	mov		x21, x0
++	mrs		x22, daif
++	msr		daifset, #0xf
++	mrs		x23, vbar_el1
++	adrp	x20, y35a_scm_probe_vbar@page
++	add		x20, x20, y35a_scm_probe_vbar@pageoff
++	msr		vbar_el1, x20
++	isb
++	mov		x19, #0
++	ldp		x0, x1, [x21, #0]
++	ldp		x2, x3, [x21, #16]
++	smc		#0
++	isb
++	msr		vbar_el1, x23
++	isb
++	msr		daif, x22
++	stp		x0, x1, [x21, #0]
++	stp		x2, x3, [x21, #16]
++	mov		w0, w19
++	ldr		x30, [sp, #48]
++	ldp		x22, x23, [sp, #32]
++	ldp		x20, x21, [sp, #16]
++	ldp		x18, x19, [sp], #64
+ 	ret
++#endif /* XNU_Y35A_A53 && !__ARM_16K_PG__ */
+ 
+ /* ARM64_TODO Is globals_asm.h needed? */
+ //#include	"globals_asm.h"
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -810,6 +810,14 @@
+ 	out[3] = ~0ULL;
+ #endif
+ 	out[4] = ResetHandlerData.assist_reset_handler;
++}
++
++uint64_t y35a_scm_probe_ctx_pa(void);
++uint64_t
++y35a_scm_probe_ctx_pa(void)
++{
++	static uint32_t ctx_word __attribute__((aligned(8))) = 0;
++	return (uint64_t)ml_vtophys((vm_offset_t)&ctx_word);
+ }
+ #endif
+ 
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -612,6 +612,59 @@
+ }
+ #endif
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++extern "C" uint32_t y35a_scm_probe_call (uint64_t args[4]);
++extern "C" uint64_t y35a_scm_probe_ctx_pa (void);
++
++static void y35aProbeSCM (void)
++{
++  char modeStr[3] = {};
++  if (!PE_parse_boot_arg_str ("y35a_scm_probe", modeStr, sizeof (modeStr))) {
++    return;
++  }
++  uint32_t mode = 0;
++  if (strcmp (modeStr, "1") == 0) {
++    mode = 1; /* SMCCC 64-bit SIP IS_CALL_AVAIL(SET_ADDR=0x101) */
++  } else if (strcmp (modeStr, "2") == 0) {
++    mode = 2; /* SMCCC 32-bit SIP IS_CALL_AVAIL(SET_ADDR=0x101) */
++  } else if (strcmp (modeStr, "3") == 0) {
++    mode = 3; /* legacy SCM_ATOMIC(SVC_INFO=6, IS_CALL_AVAIL=1, n=2) */
++  } else {
++    return;
++  }
++  uint64_t args[4] = {};
++  const char *label = "";
++  if (mode == 1) {
++    label = "smc64";
++    args[0] = 0xC2000601ULL; args[1] = 0x1ULL; args[2] = 0x00000101ULL;
++  } else if (mode == 2) {
++    label = "smc32";
++    args[0] = 0x02000601ULL; args[1] = 0x1ULL; args[2] = 0x00000101ULL;
++  } else {
++    label = "legacy";
++    args[0] = 0x01801222ULL;
++    args[1] = y35a_scm_probe_ctx_pa ();
++    args[2] = 0x00000101ULL;
++  }
++  uint32_t trapped = y35a_scm_probe_call (args);
++  IOLog ("SCMPROBE: mode=%u(%s) trapped=%u x0=%llx x1=%llx x2=%llx x3=%llx\n",
++         mode, label, trapped,
++         static_cast<unsigned long long> (args[0]),
++         static_cast<unsigned long long> (args[1]),
++         static_cast<unsigned long long> (args[2]),
++         static_cast<unsigned long long> (args[3]));
++  if (gPanicBase && gPanicSize >= 0x10000) {
++    volatile uint64_t *slots =
++      reinterpret_cast<volatile uint64_t *> (static_cast<uintptr_t> (gPanicBase));
++    uint64_t cur = slots[0xF000ULL / sizeof (*slots) + 0xDB];
++    if ((cur >> 32) == 0x43509500ULL) {
++      uint64_t tag = (static_cast<uint64_t> (trapped ? 0xFU : (args[0] == 0 ? 0x1U : 0x2U)) << 20);
++      y35aGicMark (0xDB, (cur & ~(0xFULL << 20)) | tag);
++    }
++  }
++}
++#endif
++
+ bool ArmCpu::start (IOService *provider)
+ {
+   uint32_t physical;
+@@ -682,6 +735,7 @@
+   registerService ();
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+   y35aProbeCPU1 (affinity);
++  y35aProbeSCM ();
+ #endif
+   y35aGicMark (0x97, 0);
+   return true;
