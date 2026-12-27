@@ -206,7 +206,7 @@ static void logDigitizerStats(const hidphaseb::DigitizerFrame &frame) {
     } while (!__atomic_compare_exchange(&boot, &current, &next, false,
                                          __ATOMIC_RELAXED, __ATOMIC_RELAXED));
     current = next;
-    if (next.total % 32 == 0)
+    if (next.total <= 4 || next.total == 8 || next.total == 16 || next.total % 32 == 0)
       IOLog("Y35A-HID: DigitizerStat down=%u move=%u up=%u last=(%u,%u)\n",
             unsigned(next.down), unsigned(next.move), unsigned(next.up), child.x, child.y);
   }

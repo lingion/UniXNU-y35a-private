@@ -68,6 +68,9 @@ class NativeHidDigitizer : public IOHIDDevice {
   uint8_t *pkt = nullptr;             // attention window staging (256 cap)
   uint8_t report[kReportBytes] = {};  // current input report, under gate
   IOLock *gate = nullptr;
+  uint64_t startTicks = 0;            // set once in start() for late stat summary
+  uint32_t lateStatMask = 0;          // bits 0/1/2 = 30s/60s/120s emitted
+  bool evSvcOk = false;
   bool online = false;
   HidShimEventService *events = nullptr;  // owned child service, Phase B
 };

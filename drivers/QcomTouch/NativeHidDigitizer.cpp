@@ -273,6 +273,7 @@ bool NativeHidDigitizer::start(IOService *provider) {
     svc->setExtent(cfg.lcd.w, cfg.lcd.h);
     if (svc->start(this)) {
       events = svc;
+      evSvcOk = true;
       IOLog("Y35A-TOUCH: HidShimEventService start ok\n");
     } else {
       IOLog("Y35A-TOUCH: HidShimEventService start fail\n");
@@ -300,6 +301,9 @@ bool NativeHidDigitizer::start(IOService *provider) {
     IOLog("Y35A-TOUCH: polling unavailable\n");
   }
   native_hid_digitizer_started = 1;
+#if NATIVE_HID_PHASEB
+  startTicks = mach_absolute_time();
+#endif
   return true;
 }
 
@@ -321,6 +325,27 @@ void NativeHidDigitizer::pollTick(OSObject *owner, IOTimerEventSource *timer) {
   NativeHidDigitizer *self = static_cast<NativeHidDigitizer *>(owner);
   if (!self->online || timer != self->pollTimer) return;
   self->pollFrame();  // Transient read errors count as failures, not lifts.
+#if NATIVE_HID_PHASEB
+  if (self->startTicks && self->lateStatMask != 0x7u) {
+    uint64_t elapsedNs = 0;
+    absolutetime_to_nanoseconds(mach_absolute_time() - self->startTicks, &elapsedNs);
+    const uint64_t elapsedSec = elapsedNs / 1000000000ull;
+    static const uint32_t kMarks[3] = {30u, 60u, 120u};
+    for (unsigned i = 0; i < 3; ++i) {
+      const uint32_t bit = 1u << i;
+      if (!(self->lateStatMask & bit) && elapsedSec >= kMarks[i]) {
+        self->lateStatMask |= bit;
+        IOLog("Y35A-TOUCH: stat t=%us stage=%u id=%u err=0x%x mfg=0x%x win=%u f=%u ev=%u "
+              "frames=%u fails=%u\n",
+              kMarks[i], unsigned(native_hid_boot_stage), unsigned(native_hid_identity_ok),
+              unsigned(native_hid_error), unsigned(self->boot.manufacturer),
+              unsigned(self->boot.window), unsigned(self->boot.f11.fingers()),
+              self->evSvcOk ? 1u : 0u, unsigned(native_hid_frames),
+              unsigned(native_hid_frame_failures));
+      }
+    }
+  }
+#endif
   if (timer->setTimeoutMS(kPollMs) != kIOReturnSuccess)
     IOLog("Y35A-TOUCH: polling rearm failed\n");
 }
