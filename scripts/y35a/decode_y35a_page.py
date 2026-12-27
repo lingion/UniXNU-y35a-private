@@ -559,6 +559,10 @@ SLOT_LABELS.update({
     0xDB: "cpu1ro probe stage/state word (magic 0x43509500xxxxxxxx)",
     0xDC: "cpu1ro boot MPIDR_EL1",
     0xDD: "cpu1ro boot MIDR_EL1",
+    0xE5: "cpu1beacon magic written by CPU1 (0x435095000000c100)",
+    0xE6: "cpu1beacon/scmprobev2 last raw x0",
+    0xE7: "cpu1beacon/scmprobev2 last raw x1",
+    0xE8: "cpu1beacon/scmprobev2 stage/status word",
     0xF8: "cpu1ro ResetHandlerData physical address",
     0xF9: "cpu1ro ResetHandlerData.cpu_data_entries",
     0xFA: "cpu1ro CpuDataEntries[0].cpu_data_paddr",
@@ -1098,13 +1102,18 @@ CPU1_RO_PROBE_NEW_SLOTS = (
 )
 CPU1_RO_PROBE_MAGIC_HI = 0x43509500
 M7_CPU1_RO_PROBE_SLOTS = tuple(sorted(set(M7_INSTRUMENTATION_SLOTS) | set(CPU1_RO_PROBE_NEW_SLOTS)))
+CPU1_BEACON_NEW_SLOTS = (0xE5, 0xE6, 0xE7, 0xE8)
+M7_CPU1_BEACON_SLOTS = tuple(sorted(set(M7_CPU1_RO_PROBE_SLOTS) | set(CPU1_BEACON_NEW_SLOTS)))
+M7_CPU1_BEACON_PREFIXES = ("b61245b01ad23b1e",)
 M7_CPU1_RO_PROBE_PREFIXES = {
     "89529d03df513ed5": "m7-v97-devrun",
     "351d90c3e43f15aa": "m7-v98-devrun",
     "c25e374deda085cd": "m7-v99-devrun",
+    "b61245b01ad23b1e": "m7-v100-devrun",
 }
 for _cpu1ro_prefix in M7_CPU1_RO_PROBE_PREFIXES:
-    PAGE_CONTRACTS[_cpu1ro_prefix] = (M7_CPU1_RO_PROBE_SLOTS, (0xC0,))
+    _slots = M7_CPU1_BEACON_SLOTS if _cpu1ro_prefix in M7_CPU1_BEACON_PREFIXES else M7_CPU1_RO_PROBE_SLOTS
+    PAGE_CONTRACTS[_cpu1ro_prefix] = (_slots, (0xC0,))
 del _cpu1ro_prefix
 
 
@@ -1528,6 +1537,7 @@ def main(argv: list[str] | None = None) -> int:
     exp43_mode = contract is not None and contract[0] == EXP43_INSTRUMENTATION_SLOTS
     m7_mode = contract is not None and contract[0] == M7_INSTRUMENTATION_SLOTS
     m7_cpu1_ro_mode = contract is not None and contract[0] == M7_CPU1_RO_PROBE_SLOTS
+    m7_cpu1_beacon_mode = contract is not None and contract[0] == M7_CPU1_BEACON_SLOTS
     reserved = (explicit_reserved if explicit_reserved is not None
                 else (contract[1] if contract is not None else DEFAULT_RESERVED))
 
@@ -1612,11 +1622,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"status: {branch}")
         return 0
 
-    if m7_mode or m7_cpu1_ro_mode:
+    if m7_mode or m7_cpu1_ro_mode or m7_cpu1_beacon_mode:
         print("== M7 adjudication ==")
-        branch, fails, lines = (
-            adjudicate_m7_cpu1_ro(raw) if m7_cpu1_ro_mode else adjudicate_m7(raw)
-        )
+        if m7_cpu1_beacon_mode:
+            beacon_vals = {s_: slot_value(raw, s_) for s_ in CPU1_BEACON_NEW_SLOTS}
+            print(
+                "CPU1BEACON: "
+                + " ".join(f"e{s_-0xe0}={beacon_vals[s_]:#x}" for s_ in CPU1_BEACON_NEW_SLOTS)
+            )
+            _masked = bytearray(raw)
+            for s_ in CPU1_BEACON_NEW_SLOTS:
+                struct.pack_into("<Q", _masked, MARKER_BASE + 8 * s_, 0)
+            branch, fails, lines = adjudicate_m7_cpu1_ro(bytes(_masked))
+        else:
+            branch, fails, lines = (
+                adjudicate_m7_cpu1_ro(raw) if m7_cpu1_ro_mode else adjudicate_m7(raw)
+            )
         for line in lines:
             print(line)
         if reserved_bad:
