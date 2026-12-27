@@ -419,6 +419,26 @@ bool rpmProbe() {
             IOLog("Y35A-QUP: rpm ldoa id=%u swen=1 uv=%u -> err=%u ack_ok=%d ack_err=%d msg=0x%08x\n",
                   rpmsmd::LDO_ID, rpmsmd::TARGET_UV, e, ack.ok ? 1 : 0, ack.err ? 1 : 0,
                   ack.msgId);
+            // Default-off VDD_MX (8916_l3 / ldoa3) RPM boost (y35a_l3_rpm):
+            // 1 = corner 7 (dtb10 TURBO), 2 = uv 1287500, 3 = corner 6.
+            uint32_t l3Mode = 0;
+            (void)PE_parse_boot_argn("y35a_l3_rpm", &l3Mode, sizeof(l3Mode));
+            if (l3Mode == 1u || l3Mode == 3u) {
+              const uint32_t corner = (l3Mode == 1u) ? 7u : 6u;
+              rpmsmd::Ack l3Ack;
+              const unsigned e3 = ses.requestLdoCorner(rpmsmd::MSG_ID + 1u, rpmsmd::LDO_L3_ID,
+                                                       corner, &l3Ack);
+              IOLog("Y35A-QUP: rpm ldoa3 corner=%u -> err=%u ack_ok=%d ack_err=%d msg=0x%08x\n",
+                    corner, e3, l3Ack.ok ? 1 : 0, l3Ack.err ? 1 : 0, l3Ack.msgId);
+              if (e3 == rpmsmd::OK) IOSleep(5);
+            } else if (l3Mode == 2u) {
+              rpmsmd::Ack l3Ack;
+              const unsigned e3 = ses.requestLdo(rpmsmd::MSG_ID + 1u, rpmsmd::LDO_L3_ID, true,
+                                                 rpmsmd::L3_TARGET_UV, &l3Ack);
+              IOLog("Y35A-QUP: rpm ldoa3 swen=1 uv=%u -> err=%u ack_ok=%d ack_err=%d msg=0x%08x\n",
+                    rpmsmd::L3_TARGET_UV, e3, l3Ack.ok ? 1 : 0, l3Ack.err ? 1 : 0, l3Ack.msgId);
+              if (e3 == rpmsmd::OK) IOSleep(5);
+            }
           }
         }
         am->release();

@@ -2264,5 +2264,26 @@ int main() {
     puts("34. W39A bus scan: none -> hits=0; >8 hits -> count exact, list capped at 8: ok");
   }
 
+  // ---- 35. v94: RPM-SMD ldoa3 corner request wire encoding ----
+  {
+    using namespace rpmsmd;
+    uint8_t b[REQ_CORNER_PAYLOAD_BYTES] = {};
+    assert(buildLdoaCornerRequest(b, sizeof(b) - 1, MSG_ID + 1u, LDO_L3_ID, 7u) == 0);
+    assert(buildLdoaCornerRequest(nullptr, sizeof(b), MSG_ID + 1u, LDO_L3_ID, 7u) == 0);
+    assert(buildLdoaCornerRequest(b, sizeof(b), MSG_ID + 1u, LDO_L3_ID, 7u) == 40u);
+    assert(ld32(b + 0) == RPM_SERVICE_REQ);
+    assert(ld32(b + 4) == 32u);
+    assert(ld32(b + 8) == MSG_ID + 1u);
+    assert(ld32(b + 12) == 0u);
+    assert(ld32(b + 16) == TYPE_LDOA);
+    assert(ld32(b + 20) == 3u);
+    assert(ld32(b + 24) == 12u);
+    assert(ld32(b + 28) == KEY_CORNER && KEY_CORNER == 0x6e726f63u);
+    assert(ld32(b + 32) == 4u);
+    assert(ld32(b + 36) == 7u);
+    assert(L3_TARGET_UV == 1287500u);
+    puts("35. v94 RPM-SMD ldoa3 corner request wire encoding: ok");
+  }
+
   puts("QupI2c T1 host suite: all checks passed");
 }

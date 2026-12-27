@@ -45,15 +45,20 @@ constexpr uint32_t SMD_HDR_BYTES = 20u;
 constexpr uint32_t RPM_SERVICE_REQ = 0x00716572u;  // "req\0"
 constexpr uint32_t TYPE_LDOA = 0x616f646cu;        // "ldoa"
 constexpr uint32_t LDO_ID = 16u;
-constexpr uint32_t KEY_SWEN = 0x6e657773u;  // "swen"
-constexpr uint32_t KEY_UV = 0x00007675u;    // "uv" (lowercase)
-constexpr uint32_t TARGET_UV = 2850000u;    // 2.85 V == 0x002B7CD0 (LE d0 7c 2b 00)
-constexpr uint32_t MSG_ID = 0x2367736du;    // "msg#"
-constexpr uint32_t MSG_ERR = 0x00727265u;   // "err\0"
+constexpr uint32_t LDO_L3_ID = 3u;
+constexpr uint32_t KEY_SWEN = 0x6e657773u;    // "swen"
+constexpr uint32_t KEY_UV = 0x00007675u;      // "uv" (lowercase)
+constexpr uint32_t KEY_CORNER = 0x6e726f63u;  // "corn" (RPM voltage corner)
+constexpr uint32_t TARGET_UV = 2850000u;      // 2.85 V == 0x002B7CD0 (LE d0 7c 2b 00)
+constexpr uint32_t L3_TARGET_UV = 1287500u;   // 1.2875 V == 0x0013A54C (dtb10 ldoa3 max)
+constexpr uint32_t MSG_ID = 0x2367736du;      // "msg#"
+constexpr uint32_t MSG_ERR = 0x00727265u;     // "err\0"
 
 // 8 (rpm header) + 20 (request) + 24 (two key/len/value triples) = 52.
 constexpr uint32_t REQ_PAYLOAD_BYTES = 52u;
 constexpr uint32_t REQ_FIFO_BYTES = SMD_HDR_BYTES + REQ_PAYLOAD_BYTES;  // 72
+// 8 (rpm header) + 20 (request) + 12 (one key/len/value triple) = 40.
+constexpr uint32_t REQ_CORNER_PAYLOAD_BYTES = 40u;
 
 inline const char *channelName() { return "rpm_requests"; }
 
@@ -547,6 +552,22 @@ inline size_t buildLdoaRequest(uint8_t *buf, size_t cap, uint32_t msgId, uint32_
   return REQ_PAYLOAD_BYTES;
 }
 
+inline size_t buildLdoaCornerRequest(uint8_t *buf, size_t cap, uint32_t msgId, uint32_t id,
+                                     uint32_t corner) {
+  if (buf == nullptr || cap < REQ_CORNER_PAYLOAD_BYTES) return 0;
+  st32(buf + 0, RPM_SERVICE_REQ);
+  st32(buf + 4, 20u + 12u);  // qcom_rpm_header.length = request + 1 triple
+  st32(buf + 8, msgId);
+  st32(buf + 12, 0u);  // flags: active set
+  st32(buf + 16, TYPE_LDOA);
+  st32(buf + 20, id);
+  st32(buf + 24, 12u);  // data_len
+  st32(buf + 28, KEY_CORNER);
+  st32(buf + 32, 4u);
+  st32(buf + 36, corner);
+  return REQ_CORNER_PAYLOAD_BYTES;
+}
+
 struct Ack {
   bool ok = false;
   bool err = false;
@@ -708,6 +729,21 @@ template <class M, class D> class Session {
     if (buildLdoaRequest(req, sizeof(req), msgId, id, enable, uV) != REQ_PAYLOAD_BYTES)
       return E_ARG;
     unsigned e = send(req, REQ_PAYLOAD_BYTES);
+    if (e != OK) return e;
+    uint8_t resp[96];
+    size_t got = 0;
+    e = recv(resp, sizeof(resp), &got);
+    if (e != OK) return e;
+    *ack = parseAck(resp, got);
+    if (ack->malformed) return E_PROTO;
+    return ack->err ? E_REMOTE_ERR : OK;
+  }
+
+  unsigned requestLdoCorner(uint32_t msgId, uint32_t id, uint32_t corner, Ack *ack) {
+    uint8_t req[REQ_CORNER_PAYLOAD_BYTES];
+    if (buildLdoaCornerRequest(req, sizeof(req), msgId, id, corner) != REQ_CORNER_PAYLOAD_BYTES)
+      return E_ARG;
+    unsigned e = send(req, REQ_CORNER_PAYLOAD_BYTES);
     if (e != OK) return e;
     uint8_t resp[96];
     size_t got = 0;
