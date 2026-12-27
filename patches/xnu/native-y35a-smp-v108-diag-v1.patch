@@ -1,0 +1,160 @@
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -908,9 +908,102 @@
+ #else
+ 	(void)cpu;
+ 	return 0xDEAD0001U;
++#endif
++}
++
++volatile uint64_t y35a_pid1_th = 0;
++volatile uint32_t y35a_pid1_cpu = 0xFFU;
++volatile uint64_t y35a_last_tick_pc[2] = {};
++volatile uint64_t y35a_last_tick_lr[2] = {};
++volatile uint64_t y35a_last_tick_tid[2] = {};
++
++void y35a_record_pid1(void);
++void
++y35a_record_pid1(void)
++{
++	y35a_pid1_cpu = (uint32_t)cpu_number();
++	y35a_pid1_th = (uint64_t)(uintptr_t)current_thread();
++}
++
++void y35a_record_tick_pc(void);
++void
++y35a_record_tick_pc(void)
++{
++#if MAX_CPUS > 1
++	unsigned c = (unsigned)cpu_number();
++	if (c < 2) {
++		cpu_data_t *cd = getCpuDatap();
++		const arm_saved_state_t *is = (cd != NULL) ? (const arm_saved_state_t *)cd->cpu_int_state : NULL;
++		thread_t th = current_thread();
++		y35a_last_tick_tid[c] = (th != NULL) ? (uint64_t)thread_tid(th) : 0ULL;
++		if (is != NULL) {
++			y35a_last_tick_pc[c] = (uint64_t)get_saved_state_pc(is);
++			y35a_last_tick_lr[c] = (uint64_t)get_saved_state_lr(is);
++		}
++	}
+ #endif
+ }
+ 
++void y35a_smp_diag_dump(uint64_t out[12]);
++void
++y35a_smp_diag_dump(uint64_t out[12])
++{
++	for (unsigned i = 0; i < 12; ++i) {
++		out[i] = 0;
++	}
++#if MAX_CPUS > 1
++	for (unsigned c = 0; c < 2 && c < MAX_CPUS; ++c) {
++		cpu_data_t *cd = CpuDataEntries[c].cpu_data_vaddr;
++		if (cd == NULL) {
++			continue;
++		}
++		thread_t th = cd->cpu_active_thread;
++		const arm_saved_state_t *is = (const arm_saved_state_t *)cd->cpu_int_state;
++		uint64_t tid = (th != NULL) ? (uint64_t)thread_tid(th) : 0ULL;
++		uint32_t st = (th != NULL) ? (uint32_t)th->state : 0U;
++		uint64_t we = (th != NULL) ? (uint64_t)(uintptr_t)th->wait_event : 0ULL;
++		uint64_t co = (th != NULL) ? (uint64_t)(uintptr_t)th->continuation : 0ULL;
++		uint64_t pc = (is != NULL) ? (uint64_t)get_saved_state_pc(is) : y35a_last_tick_pc[c];
++		uint64_t lr = (is != NULL) ? (uint64_t)get_saved_state_lr(is) : y35a_last_tick_lr[c];
++		uint32_t cpsr = (is != NULL) ? (uint32_t)get_saved_state_cpsr(is) : 0U;
++		uint32_t esr = (is != NULL) ? (uint32_t)get_saved_state_esr(is) : 0U;
++		uint64_t far = (is != NULL) ? (uint64_t)get_saved_state_far(is) : 0ULL;
++		printf("SMPD-C%u: th=%llx tid=%llx st=%x we=%llx co=%llx ast=%x sig=%x fl=%x irq=%d\n",
++		    c, (unsigned long long)(uintptr_t)th, (unsigned long long)tid,
++		    st, (unsigned long long)we, (unsigned long long)co,
++		    (unsigned)cd->cpu_pending_ast, (unsigned)cd->cpu_signal,
++		    (unsigned)cd->cpu_flags, (int)cd->interrupts_enabled);
++		printf("SMPD-R%u: is=%llx pc=%llx lr=%llx cpsr=%x esr=%x far=%llx lpc=%llx llr=%llx ltid=%llx\n",
++		    c, (unsigned long long)(uintptr_t)is, (unsigned long long)pc,
++		    (unsigned long long)lr, cpsr, esr, (unsigned long long)far,
++		    (unsigned long long)y35a_last_tick_pc[c], (unsigned long long)y35a_last_tick_lr[c],
++		    (unsigned long long)y35a_last_tick_tid[c]);
++		out[c * 4 + 0] = tid;
++		out[c * 4 + 1] = st;
++		out[c * 4 + 2] = we;
++		out[c * 4 + 3] = pc;
++	}
++	if (y35a_pid1_th != 0) {
++		thread_t p1 = (thread_t)(uintptr_t)y35a_pid1_th;
++		const arm_saved_state_t *up = p1->machine.upcb;
++		uint64_t upc = (up != NULL) ? (uint64_t)get_saved_state_pc(up) : 0ULL;
++		uint64_t ulr = (up != NULL) ? (uint64_t)get_saved_state_lr(up) : 0ULL;
++		uint32_t uesr = (up != NULL) ? (uint32_t)get_saved_state_esr(up) : 0U;
++		uint64_t ufar = (up != NULL) ? (uint64_t)get_saved_state_far(up) : 0ULL;
++		printf("SMPD-P1: c=%u th=%llx tid=%llx st=%x we=%llx co=%llx up=%llx pc=%llx lr=%llx esr=%x far=%llx\n",
++		    (unsigned)y35a_pid1_cpu, (unsigned long long)y35a_pid1_th,
++		    (unsigned long long)thread_tid(p1), (unsigned)p1->state,
++		    (unsigned long long)(uintptr_t)p1->wait_event, (unsigned long long)(uintptr_t)p1->continuation,
++		    (unsigned long long)(uintptr_t)up, (unsigned long long)upc, (unsigned long long)ulr,
++		    uesr, (unsigned long long)ufar);
++		out[8] = (uint64_t)thread_tid(p1);
++		out[9] = (uint32_t)p1->state;
++		out[10] = (uint64_t)(uintptr_t)p1->wait_event;
++		out[11] = upc;
++	}
++#endif
++}
++
+ uint32_t y35a_cpu_flags_word(unsigned cpu);
+ uint32_t
+ y35a_cpu_flags_word(unsigned cpu)
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1340,6 +1340,10 @@
+ 	dtrace_proc_exec(p);
+ #endif
+ 
++	if (p->p_pid == 1) {
++		extern void y35a_record_pid1(void);
++		y35a_record_pid1();
++	}
+ 	if (y35a_exec_trace_on() && y35a_exec_trace_allow(p)) {
+ 		printf("y35a_exec: pid=%d ppid=%d %s\n", p->p_pid, p->p_ppid, p->p_comm);
+ 	}
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -185,6 +185,8 @@
+ extern volatile uint64_t y35a_smp_ectlr[2];
+ extern uint32_t y35a_cpu_sig_word(unsigned cpu);
+ extern uint32_t y35a_cpu_flags_word(unsigned cpu);
++extern void y35a_record_tick_pc(void);
++extern void y35a_smp_diag_dump(uint64_t out[12]);
+ 
+ static void
+ y35a_wdt_setup(void)
+@@ -229,12 +231,17 @@
+ 		*pets = *pets + 1;
+ 		__asm__ volatile ("dsb sy" ::: "memory");
+ 	}
++	if (y35a_smp_diag != 0) {
++		y35a_record_tick_pc();
++	}
+ 	if (y35a_smp_diag != 0 && ++y35a_smp_diag_pets >= y35a_smp_diag) {
+ 		uint64_t en = armcpu_y35a_read_gicd(0x100U);
+ 		uint64_t pnd = armcpu_y35a_read_gicd(0x200U);
+ 		uint64_t ctl = armcpu_y35a_read_gicc(0x0U);
+ 		uint64_t hpp = armcpu_y35a_read_gicc(0x18U);
+-		panic("SMPDIAG: p=%u t=%u,%u/%llu s=%u,%u ipi=%llu/%llu g=%llx,%llx,%llx,%llx ec=%llx,%llx sig=%x,%x fl=%x,%x",
++		uint64_t sd[12];
++		y35a_smp_diag_dump(sd);
++		panic("SMPDIAG: p=%u t=%u,%u/%llu s=%u,%u ipi=%llu/%llu g=%llx,%llx,%llx,%llx ec=%llx,%llx sig=%x,%x fl=%x,%x c0=%llx/%llx/%llx/%llx c1=%llx/%llx/%llx/%llx p1=%llx/%llx/%llx/%llx",
+ 		    y35a_smp_diag_pets,
+ 		    (unsigned)armcpu_core_timer[0],
+ 		    (unsigned)armcpu_core_timer[1],
+@@ -252,7 +259,10 @@
+ 		    (unsigned)y35a_cpu_sig_word(0),
+ 		    (unsigned)y35a_cpu_sig_word(1),
+ 		    (unsigned)y35a_cpu_flags_word(0),
+-		    (unsigned)y35a_cpu_flags_word(1));
++		    (unsigned)y35a_cpu_flags_word(1),
++		    (unsigned long long)sd[0], (unsigned long long)sd[1], (unsigned long long)sd[2], (unsigned long long)sd[3],
++		    (unsigned long long)sd[4], (unsigned long long)sd[5], (unsigned long long)sd[6], (unsigned long long)sd[7],
++		    (unsigned long long)sd[8], (unsigned long long)sd[9], (unsigned long long)sd[10], (unsigned long long)sd[11]);
+ 	}
+ }
+ #define Y35A_WDT_SETUP() y35a_wdt_setup()
