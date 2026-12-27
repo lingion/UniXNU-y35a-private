@@ -264,7 +264,7 @@ class PatchShapeContract(unittest.TestCase):
         exp43_key = getattr(decode_y35a_page, "EXP43_KERNEL_PREFIX", None)
         self.assertIsNotNone(exp43_key,
                              "decoder must export EXP43_KERNEL_PREFIX (exp43)")
-        exp_keys = set(contracts) - set(decode_y35a_page.M7_KERNEL_PREFIXES)
+        exp_keys = set(contracts) - set(decode_y35a_page.M7_KERNEL_PREFIXES) - set(decode_y35a_page.M7_CPU1_RO_PROBE_PREFIXES)
         self.assertEqual(
             exp_keys,
             {"eb1c6a3fe29ec73c", "787732273eaf8d99", prefix, exp40_key,
@@ -275,7 +275,7 @@ class PatchShapeContract(unittest.TestCase):
             "arbitrary extra keys must fail (rev6.6 closed-key discipline)")
         self.assertEqual(
             set(contracts),
-            exp_keys | set(decode_y35a_page.M7_KERNEL_PREFIXES),
+            exp_keys | set(decode_y35a_page.M7_KERNEL_PREFIXES) | set(decode_y35a_page.M7_CPU1_RO_PROBE_PREFIXES),
             "the table is exactly the seven exp keys plus the measured "
             "M7 ios12 bringup generation keys, nothing else")
         self.assertIsNotNone(

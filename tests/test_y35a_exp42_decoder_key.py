@@ -162,13 +162,13 @@ class SixthKeyExports(unittest.TestCase):
         # group is a separate measured set appended after them, one key
         # per measured generation. Exact equality on the whole table,
         # never a subset assertion.
-        exp_keys = set(contracts) - set(dec.M7_KERNEL_PREFIXES)
+        exp_keys = set(contracts) - set(dec.M7_KERNEL_PREFIXES) - set(dec.M7_CPU1_RO_PROBE_PREFIXES)
         self.assertEqual(exp_keys,
                          {"eb1c6a3fe29ec73c", "787732273eaf8d99",
                           dec.EXP30B_KERNEL_PREFIX, dec.EXP40_KERNEL_PREFIX,
                           dec.EXP41_KERNEL_PREFIX, exp42_key,
                           dec.EXP43_KERNEL_PREFIX})
-        self.assertEqual(set(contracts), exp_keys | set(dec.M7_KERNEL_PREFIXES),
+        self.assertEqual(set(contracts), exp_keys | set(dec.M7_KERNEL_PREFIXES) | set(dec.M7_CPU1_RO_PROBE_PREFIXES),
                          "the table is exactly the seven exp keys plus the "
                          "measured M7 generation keys, nothing else")
         for old in ("eb1c6a3fe29ec73c", "787732273eaf8d99"):
