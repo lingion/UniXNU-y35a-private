@@ -148,9 +148,10 @@ struct BgraBigSnap {
 };
 BgraBigSnap gBgraBigSnap = {};
 
-// Gate held. Capture up to 4 distinct (id, isRead) large BGRA surfaces.
+// Gate held. Capture up to 4 distinct (id, isRead) large BGRA surfaces
+// regardless of surface id (e.g. wallpaper staging id < kSbMinId).
 void captureBgraBig(const Surface *s, uint32_t opts, bool read) {
-  if (!s || s->id < kSbMinId || gBgraBigLog >= kBgraBigBudget) return;
+  if (!s || gBgraBigLog >= kBgraBigBudget) return;
   const BgraBigSample smp = sampleBgraBig(*s);
   if (!smp.valid) return;
   for (uint32_t i = 0; i < gBgraBigLog; ++i)
