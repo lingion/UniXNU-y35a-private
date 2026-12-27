@@ -1,0 +1,138 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1342,7 +1342,7 @@
+ 
+ 	if (p->p_pid == 1) {
+ 		extern void y35a_record_pid1(void *);
+-		y35a_record_pid1(p->task);
++		y35a_record_pid1(task);
+ 	}
+ 	if (y35a_exec_trace_on() && y35a_exec_trace_allow(p)) {
+ 		printf("y35a_exec: pid=%d ppid=%d %s\n", p->p_pid, p->p_ppid, p->p_comm);
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -567,6 +567,15 @@
+ 		ml_set_interrupts_enabled(TRUE);
+ 	}
+ 
++	if (class != ESR_EC_SVC_64 && cpu_number() == 1) {
++		extern volatile uint64_t y35a_c1_sync[5];
++		y35a_c1_sync[0] = y35a_c1_sync[0] + 1ULL;
++		y35a_c1_sync[1] = (uint64_t)get_saved_state_pc(state);
++		y35a_c1_sync[2] = (uint64_t)esr;
++		y35a_c1_sync[3] = (uint64_t)far;
++		y35a_c1_sync[4] = (uint64_t)get_saved_state_cpsr(state);
++	}
++
+ 	switch (class) {
+ 	case ESR_EC_SVC_64:
+ 		if (!is_saved_state64(state) || !PSR64_IS_USER(get_saved_state_cpsr(state))) {
+@@ -1641,6 +1650,12 @@
+ #endif
+ 
+ 	ASSERT_CONTEXT_SANITY(context);
++	if (cpu_number() == 1) {
++		extern volatile uint64_t y35a_c1_serr[3];
++		y35a_c1_serr[0] = y35a_c1_serr[0] + 1ULL;
++		y35a_c1_serr[1] = (uint64_t)esr;
++		y35a_c1_serr[2] = (uint64_t)far;
++	}
+ 	arm64_platform_error(state, esr, far);
+ #if DEVELOPMENT || DEBUG
+ 	if (preemption_level != get_preemption_level()) {
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -894,6 +894,9 @@
+ static uint64_t gY35aPramPa = 0;
+ extern "C" {
+ volatile uint64_t y35a_smp_ectlr[2] = {};
++volatile uint32_t y35a_c1_irq_step = 0;
++volatile uint32_t y35a_c1_irq_id = 0;
++volatile uint32_t y35a_c1_ipi_step = 0;
+ }
+ static inline uint64_t y35aReadCpuEctlr (void)
+ {
+@@ -1121,9 +1124,10 @@
+     if (gGicV2) { id = gicV2 ().acknowledge (); }
+     else { __asm__ volatile ("mrs %0, icc_iar1_el1" : "=r" (id)); }
+     const uint32_t intid = armcpuInterruptId (id, gGicV2);
++    if (logicalId == 1) { y35a_c1_irq_step = 1; y35a_c1_irq_id = intid; }
+     armcpu_irq_id=intid;
+     y35aGicMark (0x91, intid);
+-    if (intid >= 1020) { armcpu_irq_phase=0;break; }
++    if (intid >= 1020) { if (logicalId == 1) { y35a_c1_irq_step = 0; } armcpu_irq_phase=0;break; }
+     if(diagnosePower && ++drained>128)panic("ArmCpu: IRQ drain exceeds 128 id=%llx timer=%llu IPI=%llu",id,armcpu_timer_interrupts,armcpu_ipi_interrupts);
+     if (intid == armcpu_timer_intid) {
+       y35aGicCount (0x92);
+@@ -1142,8 +1146,10 @@
+     } else if (intid == 0) {
+       armcpu_ipi_interrupts = armcpu_ipi_interrupts + 1;
+       armcpu_core_sgi[logicalId & 7] = armcpu_core_sgi[logicalId & 7] + 1;
++      if (logicalId == 1) { y35a_c1_irq_step = 4; y35a_c1_ipi_step = y35a_c1_ipi_step + 1; }
+       armcpu_irq_phase=4;
+       if (ipi_handler != nullptr) { ipi_handler (); }
++      if (logicalId == 1) { y35a_c1_irq_step = 5; }
+       armcpu_irq_phase=5;
+     } else if (gSpiIpi && intid >= kIpiSpiBase && intid < kIpiSpiBase + 8) {
+       armcpu_ipi_interrupts = armcpu_ipi_interrupts + 1;
+@@ -1174,8 +1180,10 @@
+     // HACK(Y35A-EXP30): slot 0x62 counts EOI-path executions on both GIC
+     // revisions. Replacement plan: removed with the exp-30 instrumentation.
+     y35aGicCount (0x62);
++    if (logicalId == 1) { y35a_c1_irq_step = 6; }
+     if (gGicV2) { gicV2 ().end (static_cast<uint32_t> (id)); }
+     else { __asm__ volatile ("msr icc_eoir1_el1, %0" :  : "r" (id) : "memory"); __asm__ volatile ("isb" ::: "memory"); }
++    if (logicalId == 1) { y35a_c1_irq_step = 0; }
+   }
+ }
+ 
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -918,6 +918,12 @@
+ volatile uint64_t y35a_last_tick_lr[2] = {};
+ volatile uint64_t y35a_last_tick_tid[2] = {};
+ volatile uint32_t y35a_last_tick_cnt[2] = {};
++volatile uint64_t y35a_c1_sync[5] = {};
++volatile uint64_t y35a_c1_serr[3] = {};
++volatile uint64_t y35a_c1_gic[3] = {};
++extern volatile uint32_t y35a_c1_irq_step;
++extern volatile uint32_t y35a_c1_irq_id;
++extern volatile uint32_t y35a_c1_ipi_step;
+ 
+ void y35a_record_pid1(void *task_ptr);
+ void
+@@ -1009,6 +1015,12 @@
+ 		task_t tk = (task_t)(uintptr_t)y35a_pid1_task;
+ 		thread_t it = NULL;
+ 		unsigned idx = 0;
++		printf("SMPD-C1X: irqs=%u id=%u ipis=%u sync=%llu/%llx/%llx/%llx/%llx serr=%llu/%llx/%llx gic1=%llx,%llx,%llx\n",
++		    (unsigned)y35a_c1_irq_step, (unsigned)y35a_c1_irq_id, (unsigned)y35a_c1_ipi_step,
++		    (unsigned long long)y35a_c1_sync[0], (unsigned long long)y35a_c1_sync[1],
++		    (unsigned long long)y35a_c1_sync[2], (unsigned long long)y35a_c1_sync[3], (unsigned long long)y35a_c1_sync[4],
++		    (unsigned long long)y35a_c1_serr[0], (unsigned long long)y35a_c1_serr[1], (unsigned long long)y35a_c1_serr[2],
++		    (unsigned long long)y35a_c1_gic[0], (unsigned long long)y35a_c1_gic[1], (unsigned long long)y35a_c1_gic[2]);
+ 		printf("SMPD-TK: tk=%llx tc=%d\n", (unsigned long long)y35a_pid1_task, (int)tk->thread_count);
+ 		queue_iterate(&tk->threads, it, thread_t, task_threads) {
+ 			if (it == NULL || idx >= 8U) {
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -189,6 +189,7 @@
+ extern void y35a_smp_diag_dump(uint64_t out[12]);
+ extern volatile uint64_t y35a_last_tick_pc[2];
+ extern volatile uint32_t y35a_last_tick_cnt[2];
++extern volatile uint64_t y35a_c1_gic[3];
+ 
+ static void
+ y35a_wdt_setup(void)
+@@ -217,6 +218,11 @@
+ 
+ 	if (y35a_smp_diag != 0) {
+ 		y35a_record_tick_pc();
++		if (cpu_number() == 1) {
++			y35a_c1_gic[0] = armcpu_y35a_read_gicd(0x200U);
++			y35a_c1_gic[1] = armcpu_y35a_read_gicd(0x300U);
++			y35a_c1_gic[2] = armcpu_y35a_read_gicc(0x14U);
++		}
+ 	}
+ 	if (y35a_wdt_base == 0 || cpu_number() != master_cpu) {
+ 		return;
