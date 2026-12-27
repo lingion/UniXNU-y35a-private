@@ -1156,7 +1156,7 @@ int main() {
     puts("31. v92 ULT SMPS/NLDO decode, A53PLL allowlist, SPMI v2 cmds, ramp guard: ok");
   }
 
-  // 32. v96: 8-pixel direct WC blitBGRA byte-for-byte parity (RGB/BGR, aligned/unaligned, tails).
+  // 32. blitBGRA byte-for-byte parity (RGB/BGR, aligned/unaligned, tails, overlap).
   {
     for (int ord = 0; ord < 2; ++ord) {
       const Order order = ord ? Order::BGR : Order::RGB;
@@ -1199,7 +1199,7 @@ int main() {
     Src ovSrc = {ov.data(), 64u, 16u, 1u, 64u};
     assert(blitBGRA(ovSrc, {0u, 0u, 16u, 1u}, ovFb, 0u, 0u) == Ok);
     assert(ov[3] == 3u && ov[4] == 2u && ov[5] == 1u);
-    puts("32. v96 8px direct WC blitBGRA parity (RGB/BGR, aligned/unaligned, overlap): ok");
+    puts("32. blitBGRA row[]+writeRowWC parity (RGB/BGR, aligned/unaligned, overlap): ok");
   }
 
   puts("display_host: all passed");
