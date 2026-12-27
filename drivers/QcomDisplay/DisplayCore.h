@@ -37,7 +37,17 @@ constexpr uint64_t kSplashBase = 0x83200000ull;
 constexpr uint64_t kWindowEnd = 0x83E48000ull;
 constexpr uint32_t kWidth = 720;
 constexpr uint32_t kHeight = 1280;
+constexpr uint32_t kPhysWidth = kWidth;
+constexpr uint32_t kPhysHeight = kHeight;
+constexpr uint32_t kCanvasWidth = 1008;
+constexpr uint32_t kCanvasHeight = 1792;
 constexpr uint32_t kStride = 2160;
+
+// Shared with drivers/QcomTouch/RmiCore.h::physToLogical (keep in sync).
+// Physical index p -> logical index (0->0, 360->504, 719->1007, 1279->1791).
+constexpr uint32_t physToLogical(uint32_t p) { return (7u * p + 2u) / 5u; }
+// Inverse boundary: smallest physical p with physToLogical(p) >= L.
+constexpr uint32_t logicalToPhysStart(uint32_t L) { return (5u * L + 4u) / 7u; }
 constexpr uint32_t kDepth = 24;
 constexpr uint32_t kFormat = 0x2243f;  // lk2nd r8g8b8
 constexpr uint64_t kSize = uint64_t(kStride) * kHeight;
@@ -597,12 +607,73 @@ inline uint32_t blitBGRA(const Src &s, const Rect &src, Fb &f, uint32_t dx,
 // uses the dihedral encoding: bit0 = flip X, bit1 = flip Y, bit2 = transpose
 // (applied after the flips, in source space). 0 = identity. >7 rejected.
 inline uint32_t checkLayerGeometry(const Src &s, const Rect &src, const Fb &f,
-                                   const Rect &dst, uint32_t xf) {
+                                   const Rect &dst, uint32_t xf,
+                                   uint32_t canvasW = kWidth,
+                                   uint32_t canvasH = kHeight) {
   if (!s.px || !f.px) return ErrArg;
   if (xf > kTransformMax) return ErrArg;
   if (!srcSane(s) || !fbSane(f)) return ErrBounds;
-  if (!rectInside(src, s.w, s.h) || !rectInside(dst, f.w, f.h))
+  if (!rectInside(src, s.w, s.h) || !rectInside(dst, canvasW, canvasH))
     return ErrBounds;
+  return Ok;
+}
+
+inline const uint32_t *sxOffTable() {
+  static uint32_t t[kPhysWidth];
+  static bool init = false;
+  if (!init) {
+    for (uint32_t px = 0; px < kPhysWidth; ++px) t[px] = physToLogical(px);
+    init = true;
+  }
+  return t;
+}
+
+// v98: 1008x1792 logical BGRA32 -> 720x1280 physical 24bpp WC framebuffer.
+// Preserves L1-hot row[256*3] staging + aligned 64-bit writeRowWC bursts.
+// Supports sub-rects where src.w==logicalDst.w && src.h==logicalDst.h.
+inline uint32_t blitCanvasDownscale(const Src &s, const Rect &src, Fb &f,
+                                    const Rect &logicalDst) {
+  if (!s.px || !f.px) return ErrArg;
+  if (!srcSane(s) || !fbSane(f)) return ErrBounds;
+  if (!rectInside(src, s.w, s.h)) return ErrBounds;
+  if (!rectInside(logicalDst, kCanvasWidth, kCanvasHeight)) return ErrBounds;
+  if (src.w != logicalDst.w || src.h != logicalDst.h) return ErrArg;
+  uint32_t px0 = logicalToPhysStart(logicalDst.x);
+  uint32_t px1 = logicalToPhysStart(logicalDst.x + logicalDst.w);
+  uint32_t py0 = logicalToPhysStart(logicalDst.y);
+  uint32_t py1 = logicalToPhysStart(logicalDst.y + logicalDst.h);
+  if (px1 > f.w) px1 = f.w;
+  if (py1 > f.h) py1 = f.h;
+  if (px1 <= px0 || py1 <= py0) return Ok;
+  const uint32_t *sxOff = sxOffTable();
+  constexpr uint32_t kChunkPx = 256u;
+  alignas(8) uint8_t row[kChunkPx * 3u];
+  const bool rgb = f.order == Order::RGB;
+  const uint32_t pw = px1 - px0;
+  for (uint32_t py = py0; py < py1; ++py) {
+    uint32_t ly = physToLogical(py);
+    if (ly < logicalDst.y) ly = logicalDst.y;
+    if (ly >= logicalDst.y + logicalDst.h) ly = logicalDst.y + logicalDst.h - 1u;
+    const uint8_t *srow = s.px + uint64_t(src.y + (ly - logicalDst.y)) * s.stride;
+    uint8_t *dp = f.px + uint64_t(py) * f.stride + uint64_t(px0) * 3u;
+    uint32_t rem = pw, x0 = px0;
+    while (rem) {
+      const uint32_t n = rem > kChunkPx ? kChunkPx : rem;
+      uint8_t *rp = row;
+      for (uint32_t i = 0; i < n; ++i, rp += 3) {
+        uint32_t lx = sxOff[x0 + i];
+        if (lx < logicalDst.x) lx = logicalDst.x;
+        if (lx >= logicalDst.x + logicalDst.w) lx = logicalDst.x + logicalDst.w - 1u;
+        const uint8_t *sp = srow + uint64_t(src.x + (lx - logicalDst.x)) * 4u;
+        if (rgb) { rp[0] = sp[2]; rp[1] = sp[1]; rp[2] = sp[0]; }
+        else     { rp[0] = sp[0]; rp[1] = sp[1]; rp[2] = sp[2]; }
+      }
+      writeRowWC(dp, row, n * 3u);
+      dp += n * 3u;
+      x0 += n;
+      rem -= n;
+    }
+  }
   return Ok;
 }
 
@@ -719,7 +790,9 @@ inline bool rectNonNegative(const Rect &r) {
 // `f` (no double fetch). Surface-relative src bounds are checked after
 // resolution. Integer-only wire format: there is no float to be NaN; the
 // i32 sign check is the equivalent fail-closed guard.
-inline uint32_t parseSwapEnd(const void *st, uint32_t bytes, SwapFrame &f) {
+inline uint32_t parseSwapEnd(const void *st, uint32_t bytes, SwapFrame &f,
+                             uint32_t canvasW = kWidth,
+                             uint32_t canvasH = kHeight) {
   if (bytes != kSwapEndStructBytes) return ErrShape;
   if (!st) return ErrArg;
   const uint8_t *p = static_cast<const uint8_t *>(st);
@@ -757,7 +830,7 @@ inline uint32_t parseSwapEnd(const void *st, uint32_t bytes, SwapFrame &f) {
     L.transform = rd32(p, kOffTransform + 4 * i);
     if (L.transform > kTransformMax) { f.why = 3; return ErrArg; }
     if (!rectNonNegative(L.dst) || !rectNonNegative(L.src)) { f.why = 4; return ErrBounds; }
-    if (!rectInside(L.dst, kWidth, kHeight)) { f.why = 4; return ErrBounds; }
+    if (!rectInside(L.dst, canvasW, canvasH)) { f.why = 4; return ErrBounds; }
     if (!L.src.w || !L.src.h) { f.why = 4; return ErrBounds; }
   }
   return Ok;
@@ -783,6 +856,7 @@ struct Session {
   // IOSurface id answered by GetLayerDefaultSurface (0 = none yet). The
   // kernel shell fills it from a kernel-owned surface outside its gate.
   uint32_t defaultSurface = 0;
+  bool logicalCanvasOn = false;  // v98: default-off y35a_logical_canvas=1 (1008x1792)
   // Last well-formed SwapEnd telemetry: enabled layer count and per-layer
   // surface ids (0 for disabled layers). Written by swapEndFrame.
   uint32_t lastSwapLayers = 0;
@@ -920,7 +994,9 @@ struct Session {
     lastFullValid = false;
     lastBlitValid = false;
     SwapFrame fr;
-    uint32_t rc = parseSwapEnd(st, structBytes, fr);
+    const uint32_t cw = logicalCanvasOn ? kCanvasWidth : kWidth;
+    const uint32_t ch = logicalCanvasOn ? kCanvasHeight : kHeight;
+    uint32_t rc = parseSwapEnd(st, structBytes, fr, cw, ch);
     lastWhy = fr.why;
     lastMaskExtra = fr.maskExtra;
     lastSkippedInvalid = fr.skippedInvalid;
@@ -952,7 +1028,17 @@ struct Session {
       }
       if (!fb) continue;
       const SwapLayer &L = fr.layer[i];
-      const uint32_t g = checkLayerGeometry(srcs[i], L.src, *fb, L.dst, L.transform);
+      if (logicalCanvasOn && L.transform != 0) {
+        lastWhy = 3;
+        rc = ErrArg;
+        break;
+      }
+      if (logicalCanvasOn && (L.src.w != L.dst.w || L.src.h != L.dst.h)) {
+        lastWhy = 4;
+        rc = ErrArg;
+        break;
+      }
+      const uint32_t g = checkLayerGeometry(srcs[i], L.src, *fb, L.dst, L.transform, cw, ch);
       if (g != Ok) { rc = g; break; }
       use[i] = true;
     }
@@ -963,9 +1049,13 @@ struct Session {
       const bool hold = heldBlits < holdBlits;
       if (hold) ++heldBlits;
       for (uint32_t i = 0; i < kMaxLayers && !hold; ++i)
-        if (use[i])
-          blitTransformed(srcs[i], fr.layer[i].src, *fb, fr.layer[i].dst,
-                          fr.layer[i].transform);
+        if (use[i]) {
+          if (logicalCanvasOn)
+            blitCanvasDownscale(srcs[i], fr.layer[i].src, *fb, fr.layer[i].dst);
+          else
+            blitTransformed(srcs[i], fr.layer[i].src, *fb, fr.layer[i].dst,
+                            fr.layer[i].transform);
+        }
       if (!hold && !fr.mask && layer.set)  // Phase-2 host path: no wire layers
         rc = blitBGRA(layer.src, layer.rect, *fb, layer.dx, layer.dy);
     }
@@ -1058,7 +1148,9 @@ inline uint32_t dispatch(Session &s, Fb *fb, const Call &c) {
   if (rc != Ok) { ++s.rejected; return rc; }
   switch (c.sel) {
     case kSelGetDisplaySize:
-      c.out[0] = kWidth; c.out[1] = kHeight; produce(c, 2); return Ok;
+      c.out[0] = s.logicalCanvasOn ? kCanvasWidth : kWidth;
+      c.out[1] = s.logicalCanvasOn ? kCanvasHeight : kHeight;
+      produce(c, 2); return Ok;
     case kSelGetID:
       c.out[0] = 0; produce(c, 1); return Ok;
     case kSelIsMainDisplay:
@@ -1095,7 +1187,8 @@ inline uint32_t dispatch(Session &s, Fb *fb, const Call &c) {
       // (x5 = &size preloaded with 8). Two u32; field meaning [UNVERIFIED] —
       // the splash geometry width/height is the safe bring-up answer.
       uint8_t *p = static_cast<uint8_t *>(c.stOut);
-      wr32le(p, 0, kWidth); wr32le(p, 4, kHeight);
+      wr32le(p, 0, s.logicalCanvasOn ? kCanvasWidth : kWidth);
+      wr32le(p, 4, s.logicalCanvasOn ? kCanvasHeight : kHeight);
       if (c.stOutBytes) *c.stOutBytes = kDisplayAreaStructBytes;
       produce(c, 0);
       return Ok;

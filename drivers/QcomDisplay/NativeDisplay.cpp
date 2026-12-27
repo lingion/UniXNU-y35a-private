@@ -593,6 +593,11 @@ bool NativeDisplay::start(IOService *provider) {
   fb.h = kHeight;
   fb.stride = kStride;
   uint32_t bgr = 0; (void)PE_parse_boot_argn("y35a_fb_bgr", &bgr, sizeof(bgr)); fb.order = bgr ? Order::BGR : Order::RGB; setProperty("native-display-order", bgr ? "BGR" : "RGB");
+  uint32_t logicalCanvas = 0;
+  (void)PE_parse_boot_argn("y35a_logical_canvas", &logicalCanvas, sizeof(logicalCanvas));
+  session.logicalCanvasOn = logicalCanvas == 1;
+  const uint32_t cw = session.logicalCanvasOn ? displaycore::kCanvasWidth : kWidth;
+  const uint32_t ch = session.logicalCanvasOn ? displaycore::kCanvasHeight : kHeight;
 
   // W36B-2: y35a_fb_pattern (0 = off, zero change; >=1 self-test; 2 = also hold
   // the first y35a_fb_hold (default 30) accepted SwapEnds so stripes stay on
@@ -669,14 +674,14 @@ bool NativeDisplay::start(IOService *provider) {
 
   setProperty("built-in", true);
   setProperty("external", false);
-  setProperty("CanvasWidth", static_cast<unsigned long long>(kWidth), 32);
-  setProperty("CanvasHeight", static_cast<unsigned long long>(kHeight), 32);
+  setProperty("CanvasWidth", static_cast<unsigned long long>(cw), 32);
+  setProperty("CanvasHeight", static_cast<unsigned long long>(ch), 32);
   setProperty("DisplayPipePlaneBase", static_cast<unsigned long long>(kSplashBase), 64);
   setProperty("DisplayPipePlaneBaseAlignment", 4096ull, 32);
   setProperty("DisplayPipeStrideRequirements", static_cast<unsigned long long>(kStride), 32);
-  setProperty("IOMFBMaxSrcPixels", static_cast<unsigned long long>(kWidth) * kHeight, 32);
-  setProperty("MaxSrcRectWidth", static_cast<unsigned long long>(kWidth), 32);
-  setProperty("MaxSrcRectTotal", static_cast<unsigned long long>(kWidth) * kHeight, 32);
+  setProperty("IOMFBMaxSrcPixels", static_cast<unsigned long long>(cw) * ch, 32);
+  setProperty("MaxSrcRectWidth", static_cast<unsigned long long>(cw), 32);
+  setProperty("MaxSrcRectTotal", static_cast<unsigned long long>(cw) * ch, 32);
   setProperty("native-display-format", static_cast<unsigned long long>(kFormat), 32);
 
   publishDisplayModes();
@@ -686,7 +691,7 @@ bool NativeDisplay::start(IOService *provider) {
   native_display_tmark_e5 = 1;
   native_display_started = 1;
   IOLog("Y35A-DISP: start ok fb=0x%llx %ux%u stride=%u order=%s vsync_hz=%u\n",
-        static_cast<unsigned long long>(kSplashBase), kWidth, kHeight, kStride,
+        static_cast<unsigned long long>(kSplashBase), cw, ch, kStride,
         bgr ? "BGR" : "RGB", vsyncHz);
   return true;
 }
@@ -736,10 +741,12 @@ void NativeDisplay::publishDisplayModes() {
     dictSetNum(mode, "Score", kModeScore, 32);
     dictSetBool(mode, "Active", true);
     dictSetBool(mode, "IsVirtual", false);
+    const uint32_t cw = session.logicalCanvasOn ? kCanvasWidth : kWidth;
+    const uint32_t ch = session.logicalCanvasOn ? kCanvasHeight : kHeight;
     OSDictionary *h = OSDictionary::withCapacity(1);
-    if (h) { dictSetNum(h, "Active", kWidth, 32); dictAdopt(mode, "HorizontalAttributes", h); }
+    if (h) { dictSetNum(h, "Active", cw, 32); dictAdopt(mode, "HorizontalAttributes", h); }
     OSDictionary *v = OSDictionary::withCapacity(1);
-    if (v) { dictSetNum(v, "Active", kHeight, 32); dictAdopt(mode, "VerticalAttributes", v); }
+    if (v) { dictSetNum(v, "Active", ch, 32); dictAdopt(mode, "VerticalAttributes", v); }
     modes->setObject(mode);
     setProperty("TimingElements", modes);
   }
@@ -753,7 +760,9 @@ void NativeDisplay::publishDisplayModes() {
     setProperty("DisplayAttributes", attrs);
     attrs->release();
   }
-  IOLog("Y35A-DISP: modes published id=%u %ux%u rate_q16=0x%x\n", kModeId, kWidth, kHeight,
+  const uint32_t cw = session.logicalCanvasOn ? kCanvasWidth : kWidth;
+  const uint32_t ch = session.logicalCanvasOn ? kCanvasHeight : kHeight;
+  IOLog("Y35A-DISP: modes published id=%u %ux%u rate_q16=0x%x\n", kModeId, cw, ch,
         kModeSyncRateQ16);
 }
 
@@ -1068,7 +1077,9 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     IOLockLock(defaultSurfInitLock);
     if (defaultSurfaceId == 0 && &qcom_iosurface_create_kernel != nullptr) {
       uint32_t id = 0;
-      if (qcom_iosurface_create_kernel(720, 1280, 'BGRA', &id) == 0 && id != 0)
+      const uint32_t cw = session.logicalCanvasOn ? displaycore::kCanvasWidth : displaycore::kWidth;
+      const uint32_t ch = session.logicalCanvasOn ? displaycore::kCanvasHeight : displaycore::kHeight;
+      if (qcom_iosurface_create_kernel(cw, ch, 'BGRA', &id) == 0 && id != 0)
         defaultSurfaceId = id;
     }
     IOLockUnlock(defaultSurfInitLock);

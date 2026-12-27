@@ -1222,6 +1222,88 @@ int main() {
     puts("33. v98 decideVsyncArmMs: off unchanged, fast-arm only after >=1 idle period: ok");
   }
 
+  // 34. v98: y35a_logical_canvas=1 (1008x1792 -> 720x1280 integer map, RGB/BGR, sub-rect, transform fail-closed).
+  {
+    assert(physToLogical(0) == 0);
+    assert(physToLogical(360) == 504);
+    assert(physToLogical(719) == 1007);
+    assert(physToLogical(1279) == 1791);
+    assert(logicalToPhysStart(0) == 0);
+    assert(logicalToPhysStart(504) == 360);
+    assert(logicalToPhysStart(1008) == 720);
+    assert(logicalToPhysStart(1792) == 1280);
+    for (uint32_t p = 0; p < kPhysWidth; ++p) {
+      const uint32_t L = physToLogical(p);
+      assert(logicalToPhysStart(L) <= p && p - logicalToPhysStart(L) <= 1u);
+    }
+
+    const uint32_t sStride = kCanvasWidth * 4u;
+    std::vector<uint8_t> srcBuf(size_t(kCanvasHeight) * sStride, 0u);
+    auto putPx = [&](uint32_t sx, uint32_t sy, uint8_t r, uint8_t g, uint8_t b) {
+      uint8_t *p = srcBuf.data() + size_t(sy) * sStride + size_t(sx) * 4u;
+      p[0] = b; p[1] = g; p[2] = r; p[3] = 0xffu;
+    };
+    putPx(0, 0, 0x11, 0x22, 0x33);
+    putPx(1007, 0, 0x44, 0x55, 0x66);
+    putPx(0, 1791, 0x77, 0x88, 0x99);
+    putPx(1007, 1791, 0xaa, 0xbb, 0xcc);
+    putPx(504, 896, 0xde, 0xad, 0xbe);
+    Src bigSrc = {srcBuf.data(), uint64_t(kCanvasHeight) * sStride, kCanvasWidth, kCanvasHeight, sStride};
+    std::vector<uint8_t> fbBuf(kSize, 0x5au);
+    Fb dstRgb = {fbBuf.data(), kSize, kPhysWidth, kPhysHeight, kStride, Order::RGB};
+    assert(blitCanvasDownscale(bigSrc, {0, 0, kCanvasWidth, kCanvasHeight}, dstRgb, {0, 0, kCanvasWidth, kCanvasHeight}) == Ok);
+    auto chk = [&](const uint8_t *base, uint32_t px, uint32_t py, uint8_t e0, uint8_t e1, uint8_t e2) {
+      const uint8_t *d = base + size_t(py) * kStride + size_t(px) * 3u;
+      assert(d[0] == e0 && d[1] == e1 && d[2] == e2);
+    };
+    chk(fbBuf.data(), 0, 0, 0x11, 0x22, 0x33);
+    chk(fbBuf.data(), 719, 0, 0x44, 0x55, 0x66);
+    chk(fbBuf.data(), 0, 1279, 0x77, 0x88, 0x99);
+    chk(fbBuf.data(), 719, 1279, 0xaa, 0xbb, 0xcc);
+    chk(fbBuf.data(), 360, 640, 0xde, 0xad, 0xbe);
+    Fb dstBgr = {fbBuf.data(), kSize, kPhysWidth, kPhysHeight, kStride, Order::BGR};
+    assert(blitCanvasDownscale(bigSrc, {0, 0, kCanvasWidth, kCanvasHeight}, dstBgr, {0, 0, kCanvasWidth, kCanvasHeight}) == Ok);
+    chk(fbBuf.data(), 0, 0, 0x33, 0x22, 0x11);
+    chk(fbBuf.data(), 360, 640, 0xbe, 0xad, 0xde);
+
+    // Sub-rect leaves outside untouched.
+    std::fill(fbBuf.begin(), fbBuf.end(), 0x5au);
+    putPx(140, 140, 0xfe, 0xca, 0x01);
+    assert(blitCanvasDownscale(bigSrc, {140, 140, 280, 280}, dstRgb, {140, 140, 280, 280}) == Ok);
+    chk(fbBuf.data(), 100, 100, 0xfe, 0xca, 0x01);
+    chk(fbBuf.data(), 0, 0, 0x5a, 0x5a, 0x5a);
+    chk(fbBuf.data(), 719, 1279, 0x5a, 0x5a, 0x5a);
+
+    // Session dispatch + transform != 0 fail-closed (zero bytes written).
+    Session ls;
+    ls.logicalCanvasOn = true;
+    uint64_t szOut[2] = {};
+    uint32_t nSz = 2;
+    Call szCall = {kSelGetDisplaySize, nullptr, 0, szOut, &nSz, nullptr, 0, nullptr, nullptr};
+    assert(dispatch(ls, &dstRgb, szCall) == Ok && nSz == 2 && szOut[0] == kCanvasWidth && szOut[1] == kCanvasHeight);
+    uint8_t areaBuf[8] = {};
+    uint32_t areaLen = 8, nZero = 0;
+    Call areaCall = {kSelGetDisplayArea, nullptr, 0, nullptr, &nZero, nullptr, 0, areaBuf, &areaLen};
+    assert(dispatch(ls, &dstRgb, areaCall) == Ok && rd32(areaBuf, 0) == kCanvasWidth && rd32(areaBuf, 4) == kCanvasHeight);
+    ls.resolver = {[](void *ctx, uint32_t, Src *out) { *out = *static_cast<Src *>(ctx); return true; }, &bigSrc};
+    std::fill(fbBuf.begin(), fbBuf.end(), 0x7cu);
+    uint64_t bid = 0;
+    assert(ls.swapBegin(bid) == Ok);
+    std::vector<uint8_t> st(kSwapEndStructBytes, 0);
+    auto wr = [&](uint32_t o, uint32_t v) { wr32le(st.data(), o, v); };
+    wr(kOffSwapId, uint32_t(bid));
+    wr(kOffEnableMask, 1u);
+    wr(kOffValid, 1u);
+    wr(kOffSurfaceIds, 1u);
+    wr(kOffDstRects + 8, kCanvasWidth); wr(kOffDstRects + 12, kCanvasHeight);
+    wr(kOffSrcRects + 8, kCanvasWidth); wr(kOffSrcRects + 12, kCanvasHeight);
+    wr(kOffTransform, 1u);  // non-zero transform must fail-closed
+    assert(ls.swapEndFrame(st.data(), kSwapEndStructBytes, &dstRgb) == ErrArg);
+    assert(ls.lastWhy == 3);
+    assert(fbBuf[0] == 0x7cu && fbBuf[kSize - 1] == 0x7cu);
+    puts("34. v98 logical canvas 1008x1792->720x1280 (RGB/BGR, endpoints, sub-rect, transform fail-closed): ok");
+  }
+
   puts("display_host: all passed");
   return 0;
 }
