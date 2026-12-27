@@ -45,6 +45,7 @@ SUITES = (
     'drivers/HidShim4903/Test/hid_phaseb_host.cpp',
     'drivers/HidShim4903/Test/hid_wire12_host.cpp',
     'drivers/HidShim4903/Test/hid_buttons_host.cpp',
+    'drivers/HidShim4903/Test/hid_swipe_test_host.cpp',
 )
 WATCHED = SUITES + (
     BUS_CPP,
