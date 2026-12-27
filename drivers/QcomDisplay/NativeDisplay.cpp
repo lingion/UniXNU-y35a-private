@@ -1118,7 +1118,7 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   const uint32_t layers = session.lastSwapLayers;
   displaycore::Session::TimingSnapshot perfSnap = {};
   bool havePerf = false;
-  if (isSwapEnd && swaps != before && layers > 0) {
+  if (call.sel == displaycore::kSelSwapEnd && swaps != before && layers > 0) {
     uint64_t entryNs = 0, exitNs = 0;
     absolutetime_to_nanoseconds(entryTicks, &entryNs);
     absolutetime_to_nanoseconds(ktime, &exitNs);
