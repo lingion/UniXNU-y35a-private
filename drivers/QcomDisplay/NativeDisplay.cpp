@@ -327,6 +327,76 @@ bool NativeDisplay::start(IOService *provider) {
     cpuClkValid = okP && okR;
     if (!cpuClkValid)
       IOLog("Y35A-CPUCLK: map failed pll=%u rcg=%u\n", okP ? 1u : 0u, okR ? 1u : 0u);
+
+    // Read-only PM8916 8916_s2 (VDD_APC, SID=1, periph=0x17, ppid=0x117) via
+    // SPMI PMIC arbiter v2 (offsets verified in I2cCore.h spmi::).
+    IODeviceMemory *cmem = IODeviceMemory::withRange(0x0200f000u, 0x1000u);
+    IOMemoryMap *cm = cmem ? cmem->map(kIOMapInhibitCache) : nullptr;
+    if (cmem) cmem->release();
+    if (cm && cm->getLength() >= 0x1000u) {
+      const uintptr_t cva = static_cast<uintptr_t>(cm->getVirtualAddress());
+      const uint32_t ver = *reinterpret_cast<volatile uint32_t *>(cva);
+      if (ver >= 0x20010000u && ver < 0x30000000u) {
+        for (unsigned a = 0; a < 512u; ++a) {
+          const uint32_t off = 0x800u + 4u * a;
+          if (off + 4u > 0x1000u) break;
+          const uint32_t v = *reinterpret_cast<volatile uint32_t *>(cva + off);
+          if (v && ((v >> 8) & 0xfffu) == 0x117u) {
+            s2Apid = int(a);
+            break;
+          }
+        }
+      } else {
+        s2Err = 1u;
+      }
+      cm->release();
+    } else {
+      if (cm) cm->release();
+      s2Err = 9u;
+    }
+    if (s2Apid >= 0 && s2Apid < 512) {
+      IODeviceMemory *cnfgMem = IODeviceMemory::withRange(0x0200a000u, 0x1000u);
+      IOMemoryMap *cnfg = cnfgMem ? cnfgMem->map(kIOMapInhibitCache) : nullptr;
+      if (cnfgMem) cnfgMem->release();
+      if (cnfg && cnfg->getLength() >= 0x1000u) {
+        const uint32_t ooff = 0x700u + 4u * unsigned(s2Apid);
+        if (ooff + 4u <= 0x1000u)
+          s2Owner = *reinterpret_cast<volatile uint32_t *>(
+              static_cast<uintptr_t>(cnfg->getVirtualAddress()) + ooff);
+      }
+      if (cnfg) cnfg->release();
+
+      const uint32_t obsOff = 0x8000u * unsigned(s2Apid);  // EE=0
+      IODeviceMemory *omem = IODeviceMemory::withRange(0x02c00000u + obsOff, 0x1000u);
+      IOMemoryMap *om = omem ? omem->map(kIOMapInhibitCache) : nullptr;
+      if (omem) omem->release();
+      if (om && om->getLength() >= 0x1000u) {
+        const uintptr_t ova = static_cast<uintptr_t>(om->getVirtualAddress());
+        static const uint32_t kS2Offs[6] = {0x04u, 0x05u, 0x08u, 0x40u, 0x41u, 0x46u};
+        for (unsigned i = 0; i < 6; ++i) {
+          *reinterpret_cast<volatile uint32_t *>(ova + 0x00u) =
+              (1u << 27) | ((kS2Offs[i] & 0xffu) << 4);
+          uint32_t st = 0;
+          unsigned polls = 0;
+          for (; polls < 1000u; ++polls) {
+            st = *reinterpret_cast<volatile uint32_t *>(ova + 0x08u);
+            if (st & 0xfu) break;
+          }
+          if (!(st & 1u) || (st & 0xeu)) {
+            s2Err = 0x10u | (i << 1) | ((st & 0xeu) ? 1u : 0u);
+            break;
+          }
+          s2Regs[i] = uint8_t(*reinterpret_cast<volatile uint32_t *>(ova + 0x18u) & 0xffu);
+        }
+        s2Valid = true;
+      } else {
+        s2Err = 10u;
+      }
+      if (om) om->release();
+    } else if (!s2Err) {
+      s2Err = 2u;
+    }
+    s2Valid = true;
   }
 
   // Synthetic VSync: boot-arg y35a_vsync_hz (W38A-2: default 60, clamp <=60,
@@ -835,7 +905,8 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   FbPxProbe probe = {};
   static char thumb[18][33];  // Only the first successful probe at the exact target writes.
   static char lumaThumb[18][33];
-  static char hiThumb[64][109];  // 36x64 portrait RGB444 hex (3 chars/px, ~7.6 KB)
+  static char hiThumb[64][109];   // 36x64 upright portrait RGB444 hex (~7.6 KB)
+  static char cropThumb[28][133]; // 44x28 upright crop of top icons (x=140..570, y=80..350)
   static uint8_t lumaLo = 0, lumaHi = 0;
   char last420[144];
   char lastBgra[144];
@@ -863,7 +934,7 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
       }
       static const char kHex[] = "0123456789abcdef";
       for (unsigned row = 0; row < 64; ++row) {
-        const uint32_t fy = fb.h - 1 - (20 * row + 10);
+        const uint32_t fy = 20 * row + 10;  // lk2nd fb row 0 is top of upright panel
         for (unsigned col = 0; col < 36; ++col) {
           const uint32_t c = rgbaAt(fb, 20 * col + 10, fy);
           hiThumb[row][col * 3 + 0] = kHex[(c >> 28) & 0xfu];
@@ -871,6 +942,16 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
           hiThumb[row][col * 3 + 2] = kHex[(c >> 12) & 0xfu];
         }
         hiThumb[row][108] = '\0';
+      }
+      for (unsigned row = 0; row < 28; ++row) {
+        const uint32_t fy = 80u + 10u * row;
+        for (unsigned col = 0; col < 44; ++col) {
+          const uint32_t c = rgbaAt(fb, 140u + 10u * col, fy);
+          cropThumb[row][col * 3 + 0] = kHex[(c >> 28) & 0xfu];
+          cropThumb[row][col * 3 + 1] = kHex[(c >> 20) & 0xfu];
+          cropThumb[row][col * 3 + 2] = kHex[(c >> 12) & 0xfu];
+        }
+        cropThumb[row][132] = '\0';
       }
     }
     {
@@ -1069,6 +1150,8 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
       for (unsigned y = 0; y < 18; ++y) IOLog("FbThumb %u %02u:%s\n", swaps, y, thumb[y]);
       for (unsigned row = 0; row < 64; ++row)
         IOLog("FbHi %u %02u:%s\n", swaps, row, hiThumb[row]);
+      for (unsigned row = 0; row < 28; ++row)
+        IOLog("FbCrop %u %02u:%s\n", swaps, row, cropThumb[row]);
     }
     IOLog("LumaThumb %u range=%02x..%02x\n", swaps, unsigned(lumaLo), unsigned(lumaHi));
     for (unsigned y = 0; y < 18; ++y) IOLog("LumaThumb %u %02u:%s\n", swaps, y, lumaThumb[y]);
@@ -1083,6 +1166,10 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
       IOLog("Y35A-CPUCLK: mode=%08x l=%08x m=%08x n=%08x cfg=%08x st=%08x cmd=%08x rcfg=%08x\n",
             cpuClkVals[0], cpuClkVals[1], cpuClkVals[2], cpuClkVals[3],
             cpuClkVals[4], cpuClkVals[5], cpuClkVals[6], cpuClkVals[7]);
+    if (s2Valid)
+      IOLog("Y35A-S2: apid=%d own=0x%08x ee=%u type=%02x sub=%02x st=%02x vr=%02x vs=%02x en=%02x err=0x%x\n",
+            s2Apid, s2Owner, s2Owner & 7u, s2Regs[0], s2Regs[1], s2Regs[2],
+            s2Regs[3], s2Regs[4], s2Regs[5], s2Err);
     const unsigned hs = (&native_hid_digitizer_started != nullptr)
                             ? unsigned(native_hid_digitizer_started)
                             : 0xeeu;

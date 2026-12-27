@@ -74,6 +74,10 @@ class NativeDisplay : public IOMobileFramebuffer {
   uint64_t cpuNs = 0;
   bool cpuClkValid = false;            // set once in start() when y35a_cpu_clk_probe=1
   uint32_t cpuClkVals[8] = {};         // MODE,L,M,N,CONFIG_CTL,STATUS,CMD_RCGR,CFG_RCGR
+  bool s2Valid = false;                // set once in start() when y35a_cpu_clk_probe=1
+  int s2Apid = -1;
+  uint32_t s2Owner = 0, s2Err = 0;
+  uint8_t s2Regs[6] = {};              // type,subtype,status1,vrange,vset,enable
   // Shared concurrent clients (no exclusive open). All guarded by gate.
   uint32_t activeClients = 0;
   IOMobileFramebufferUserClient *clients[kMaxDisplayClients] = {};
