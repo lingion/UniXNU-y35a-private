@@ -1,0 +1,38 @@
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -1011,10 +1011,15 @@
+ 	movz	x16, #0x0680
+ 	str	x16, [x17]
+ 	dsb	sy
++#if __ARM_KERNEL_PROTECT__
++	MOV64	x0, ARM_KERNEL_PROTECT_EXCEPTION_START
++	cbnz	x21, 2f
++#endif /* __ARM_KERNEL_PROTECT__ */
+ 	adrp	x0, EXT(ExceptionVectorsBase)@page
+ 	add	x0, x0, EXT(ExceptionVectorsBase)@pageoff
+ 	add	x0, x0, x22
+ 	sub	x0, x0, x23
++2:
+ 	MSR_VBAR_EL1_X0
+ 	isb	sy
+ #endif
+--- a/osfmk/arm64/locore.s
++++ b/osfmk/arm64/locore.s
+@@ -156,7 +156,7 @@
+ 	 * to the TTBRs and writes to the TCR should be ensured by the
+ 	 * microarchitecture.
+ 	 */
+-#if !defined(APPLE_ARM64_ARCH_FAMILY)
++#if !defined(APPLE_ARM64_ARCH_FAMILY) || (defined(XNU_Y35A_A53) && XNU_Y35A_A53)
+ 	isb		sy
+ #endif
+ 
+@@ -1032,7 +1032,7 @@
+ 	 * On Apple CPUs, TCR writes and TTBR writes should be ordered relative to
+ 	 * each other due to the microarchitecture.
+ 	 */
+-#if !defined(APPLE_ARM64_ARCH_FAMILY)
++#if !defined(APPLE_ARM64_ARCH_FAMILY) || (defined(XNU_Y35A_A53) && XNU_Y35A_A53)
+ 	isb		sy
+ #endif
+ 
