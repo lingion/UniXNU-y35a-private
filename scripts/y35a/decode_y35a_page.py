@@ -556,6 +556,17 @@ EXP47_NEW_SLOTS = (0xDE, 0xDF)
 SLOT_LABELS.update({
     0xDE: "exp47 about to call static pthread_start (marker=0xDE)",
     0xDF: "exp47 pthread_kext_register observed, pthread_functions set (marker=0xDF)",
+    0xDB: "cpu1ro probe stage/state word (magic 0x43509500xxxxxxxx)",
+    0xDC: "cpu1ro boot MPIDR_EL1",
+    0xDD: "cpu1ro boot MIDR_EL1",
+    0xF8: "cpu1ro ResetHandlerData physical address",
+    0xF9: "cpu1ro ResetHandlerData.cpu_data_entries",
+    0xFA: "cpu1ro CpuDataEntries[0].cpu_data_paddr",
+    0xFB: "cpu1ro CpuDataEntries[1].cpu_data_paddr",
+    0xFC: "cpu1ro acc0 (0x0b088000+0x04/+0x14)",
+    0xFD: "cpu1ro acc1 (0x0b098000+0x04/+0x14)",
+    0xFE: "cpu1ro l2   (0x0b008000+0x14/+0x18)",
+    0xFF: "cpu1ro saw2 (0x0b012000+0xfd0)",
 })
 
 
@@ -1078,6 +1089,59 @@ for _m7_prefix in M7_KERNEL_PREFIXES:
     PAGE_CONTRACTS[_m7_prefix] = (M7_INSTRUMENTATION_SLOTS, (0xC0,))
 del _m7_prefix
 
+# Separate closed-set contract for v97+ kernels carrying native-y35a-cpu1-ro-probe-v1.patch
+# (order=123). Keeps M7_INSTRUMENTATION_SLOTS (193 slots) and M7_KERNEL_PREFIXES untouched:
+# the 11 probe slots must all be zero when y35a_cpu1_probe is off, and must carry the
+# 0x43509500xxxxxx stage magic plus MPIDR/MIDR/ResetHandlerData when y35a_cpu1_probe=1.
+CPU1_RO_PROBE_NEW_SLOTS = (
+    0xDB, 0xDC, 0xDD, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF,
+)
+CPU1_RO_PROBE_MAGIC_HI = 0x43509500
+M7_CPU1_RO_PROBE_SLOTS = tuple(sorted(set(M7_INSTRUMENTATION_SLOTS) | set(CPU1_RO_PROBE_NEW_SLOTS)))
+M7_CPU1_RO_PROBE_PREFIXES = {
+    "89529d03df513ed5": "m7-v97-devrun",
+}
+for _cpu1ro_prefix in M7_CPU1_RO_PROBE_PREFIXES:
+    PAGE_CONTRACTS[_cpu1ro_prefix] = (M7_CPU1_RO_PROBE_SLOTS, (0xC0,))
+del _cpu1ro_prefix
+
+
+def adjudicate_m7_cpu1_ro(raw: bytes) -> tuple[str, list[str], list[str]]:
+    g = lambda s: slot_value(raw, s)
+    stage = g(0xDB)
+    probe_vals = {s: g(s) for s in CPU1_RO_PROBE_NEW_SLOTS}
+    out: list[str] = []
+    fails: list[str] = []
+    if stage == 0:
+        stray = [s for s in CPU1_RO_PROBE_NEW_SLOTS if probe_vals[s] != 0]
+        if stray:
+            fails.append(
+                "CPU1RO-off: non-zero probe slot(s) while 0xDB==0: "
+                + ", ".join(f"0x{s:02X}" for s in stray)
+            )
+            return "M7-INSTRUMENT-DEFECT", fails, out
+        out.append("CPU1RO: probe=off (all 11 slots zero)")
+        b, f2, l2 = adjudicate_m7(raw)
+        return b, fails + f2, out + l2
+    if (stage >> 32) != CPU1_RO_PROBE_MAGIC_HI:
+        fails.append(f"CPU1RO-magic: 0xDB={stage:#x} high32 != {CPU1_RO_PROBE_MAGIC_HI:#x}")
+    for req, name in ((0xDC, "mpidr"), (0xDD, "midr"), (0xF8, "rhd")):
+        if probe_vals[req] == 0:
+            fails.append(f"CPU1RO-missing: 0x{req:02X} ({name}) is zero while probe is active")
+    out.append(
+        "CPU1RO: "
+        f"stage={stage:#x} mpidr={probe_vals[0xDC]:#x} midr={probe_vals[0xDD]:#x} "
+        f"rhd={probe_vals[0xF8]:#x} entries={probe_vals[0xF9]:#x} "
+        f"p0={probe_vals[0xFA]:#x} p1={probe_vals[0xFB]:#x} "
+        f"acc0={probe_vals[0xFC]:#x} acc1={probe_vals[0xFD]:#x} "
+        f"l2={probe_vals[0xFE]:#x} saw2={probe_vals[0xFF]:#x}"
+    )
+    masked = bytearray(raw)
+    for s in CPU1_RO_PROBE_NEW_SLOTS:
+        struct.pack_into("<Q", masked, MARKER_BASE + 8 * s, 0)
+    b, f2, l2 = adjudicate_m7(bytes(masked))
+    return b, fails + f2, out + l2
+
 # Historical regression prefixes kept on the legacy exp-30 decode path
 # (HACK retirement discipline: adjudicated historical pages keep their
 # original contract forever). Not part of PAGE_CONTRACTS, which holds
@@ -1461,6 +1525,7 @@ def main(argv: list[str] | None = None) -> int:
     exp41_mode = contract is not None and contract[0] == EXP41_INSTRUMENTATION_SLOTS
     exp43_mode = contract is not None and contract[0] == EXP43_INSTRUMENTATION_SLOTS
     m7_mode = contract is not None and contract[0] == M7_INSTRUMENTATION_SLOTS
+    m7_cpu1_ro_mode = contract is not None and contract[0] == M7_CPU1_RO_PROBE_SLOTS
     reserved = (explicit_reserved if explicit_reserved is not None
                 else (contract[1] if contract is not None else DEFAULT_RESERVED))
 
@@ -1545,9 +1610,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"status: {branch}")
         return 0
 
-    if m7_mode:
+    if m7_mode or m7_cpu1_ro_mode:
         print("== M7 adjudication ==")
-        branch, fails, lines = adjudicate_m7(raw)
+        branch, fails, lines = (
+            adjudicate_m7_cpu1_ro(raw) if m7_cpu1_ro_mode else adjudicate_m7(raw)
+        )
         for line in lines:
             print(line)
         if reserved_bad:
