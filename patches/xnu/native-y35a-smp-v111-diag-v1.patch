@@ -1,0 +1,177 @@
+--- a/osfmk/arm64/pcb.c
++++ b/osfmk/arm64/pcb.c
+@@ -109,12 +109,29 @@
+ 	if (old == new)
+ 		panic("machine_switch_context");
+ 
++	unsigned y35a_swc = (unsigned)cpu_number();
++	if (y35a_swc == 1) {
++		extern volatile uint32_t y35a_c1_sw_step;
++		extern volatile uint64_t y35a_c1_sw[6];
++		y35a_c1_sw_step = 1;
++		y35a_c1_sw[0] = y35a_c1_sw[0] + 1ULL;
++		y35a_c1_sw[1] = (uint64_t)thread_tid(old);
++		y35a_c1_sw[2] = (uint64_t)thread_tid(new);
++		y35a_c1_sw[3] = (uint64_t)(uintptr_t)old->map->pmap;
++		y35a_c1_sw[4] = (uint64_t)(uintptr_t)new->map->pmap;
++		y35a_c1_sw[5] = (uint64_t)(uintptr_t)continuation;
++	}
++
+ 	kpc_off_cpu(old);
+ 
+ 
+ 	new_pmap = new->map->pmap;
+ 	if (old->map->pmap != new_pmap)
+ 		pmap_switch(new_pmap);
++	if (y35a_swc == 1) {
++		extern volatile uint32_t y35a_c1_sw_step;
++		y35a_c1_sw_step = 2;
++	}
+ 
+ 	new->machine.CpuDatap = cpu_data_ptr;
+ 
+@@ -123,8 +140,16 @@
+ 	new->machine.machine_thread_flags |= MACHINE_THREAD_FLAGS_ON_CPU;
+ 
+ 	machine_switch_context_kprintf("old= %x contination = %x new = %x\n", old, continuation, new);
++	if (y35a_swc == 1) {
++		extern volatile uint32_t y35a_c1_sw_step;
++		y35a_c1_sw_step = 3;
++	}
+ 
+ 	retval = Switch_context(old, continuation, new);
++	if (cpu_number() == 1) {
++		extern volatile uint32_t y35a_c1_sw_step;
++		y35a_c1_sw_step = 4;
++	}
+ 	assert(retval != NULL);
+ 
+ 	return retval;
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -36,6 +36,7 @@
+ #include <kern/machine.h>
+ #include <kern/cpu_number.h>
+ #include <kern/thread.h>
++#include <kern/processor.h>
+ #include <kern/timer_queue.h>
+ #include <arm/cpu_data.h>
+ #include <arm/cpuid.h>
+@@ -286,15 +287,20 @@
+ 	cpu_data_t     *cpu_data_ptr = getCpuDatap();
+ 	uint64_t        new_idle_timeout_ticks = 0x0ULL, lastPop;
+ 
++	if (cpu_number() == 1) { y35a_c1_idle_step = 1; }
+ 	if ((!idle_enable) || (cpu_data_ptr->cpu_signal & SIGPdisabled)) {
++		if (cpu_number() == 1) { y35a_c1_idle_step = 11; }
+ 		Idle_load_context();
+ 	}
+ 	if (!SetIdlePop()) {
++		if (cpu_number() == 1) { y35a_c1_idle_step = 12; }
+ 		Idle_load_context();
+ 	}
++	if (cpu_number() == 1) { y35a_c1_idle_step = 2; }
+ 	lastPop = cpu_data_ptr->rtcPop;
+ 
+ 	pmap_switch_user_ttb(kernel_pmap);
++	if (cpu_number() == 1) { y35a_c1_idle_step = 3; }
+ 	cpu_data_ptr->cpu_active_thread = current_thread();
+ 	if (cpu_data_ptr->cpu_user_debug) {
+ 		arm_debug_set(NULL);
+@@ -341,8 +347,10 @@
+ 		// <rdar://problem/15827409> CPU1 Stuck in WFIWT Because of MMU Prefetch
+ 		cyclone_typhoon_prepare_for_wfi();
+ #endif
++		if (cpu_number() == 1) { y35a_c1_idle_step = 4; }
+ 		__builtin_arm_dsb(DSB_SY);
+ 		__builtin_arm_wfi();
++		if (cpu_number() == 1) { y35a_c1_idle_step = 5; }
+ 
+ #if defined(APPLECYCLONE) || defined(APPLETYPHOON)
+ 		// <rdar://problem/15827409> CPU1 Stuck in WFIWT Because of MMU Prefetch
+@@ -376,7 +384,9 @@
+ 		platform_cache_idle_exit();
+ 	}
+ 
++	if (cpu_number() == 1) { y35a_c1_idle_step = 6; }
+ 	ClearIdlePop(TRUE);
++	if (cpu_number() == 1) { y35a_c1_idle_step = 7; }
+ 
+ 	cpu_idle_exit(FALSE);
+ }
+@@ -406,7 +416,9 @@
+ 	mt_cpu_run(cpu_data_ptr);
+ #endif /* MONOTONIC */
+ 
++	if (cpu_number() == 1) { y35a_c1_idle_step = 8; }
+ 	pmap_switch_user_ttb(cpu_data_ptr->cpu_active_thread->map->pmap);
++	if (cpu_number() == 1) { y35a_c1_idle_step = 9; }
+ 
+ 	if (cpu_data_ptr->cpu_idle_notify) {
+ 		((processor_idle_t) cpu_data_ptr->cpu_idle_notify)(cpu_data_ptr->cpu_id, FALSE, &new_idle_timeout_ticks);
+@@ -422,6 +434,7 @@
+ 		}
+ 		timer_resync_deadlines();
+ 	}
++	if (cpu_number() == 1) { y35a_c1_idle_step = 10; }
+ 
+ 	Idle_load_context();
+ }
+@@ -921,6 +934,9 @@
+ volatile uint64_t y35a_c1_sync[5] = {};
+ volatile uint64_t y35a_c1_serr[3] = {};
+ volatile uint64_t y35a_c1_gic[3] = {};
++volatile uint32_t y35a_c1_sw_step = 0;
++volatile uint32_t y35a_c1_idle_step = 0;
++volatile uint64_t y35a_c1_sw[6] = {};
+ extern volatile uint32_t y35a_c1_irq_step;
+ extern volatile uint32_t y35a_c1_irq_id;
+ extern volatile uint32_t y35a_c1_ipi_step;
+@@ -992,6 +1008,17 @@
+ 		out[c * 4 + 1] = st;
+ 		out[c * 4 + 2] = we;
+ 		out[c * 4 + 3] = pc;
++		processor_t pr = cd->cpu_processor;
++		if (pr != NULL) {
++			processor_set_t ps = pr->processor_set;
++			printf("SMPD-PR%u: pr=%llx st=%d rq=%d nt=%llx at=%llx it=%llx pri=%d ps=%llx prq=%d\n",
++			    c, (unsigned long long)(uintptr_t)pr, (int)pr->state, (int)pr->runq.count,
++			    (unsigned long long)(uintptr_t)pr->next_thread,
++			    (unsigned long long)(uintptr_t)pr->active_thread,
++			    (unsigned long long)(uintptr_t)pr->idle_thread,
++			    (int)pr->current_pri, (unsigned long long)(uintptr_t)ps,
++			    (ps != NULL) ? (int)ps->pset_runq.count : -1);
++		}
+ 	}
+ 	if (y35a_pid1_th != 0) {
+ 		thread_t p1 = (thread_t)(uintptr_t)y35a_pid1_th;
+@@ -1015,6 +1042,11 @@
+ 		task_t tk = (task_t)(uintptr_t)y35a_pid1_task;
+ 		thread_t it = NULL;
+ 		unsigned idx = 0;
++		printf("SMPD-C1W: sws=%u ids=%u sw=%llu/%llx->%llx pm=%llx->%llx co=%llx\n",
++		    (unsigned)y35a_c1_sw_step, (unsigned)y35a_c1_idle_step,
++		    (unsigned long long)y35a_c1_sw[0], (unsigned long long)y35a_c1_sw[1],
++		    (unsigned long long)y35a_c1_sw[2], (unsigned long long)y35a_c1_sw[3],
++		    (unsigned long long)y35a_c1_sw[4], (unsigned long long)y35a_c1_sw[5]);
+ 		printf("SMPD-C1X: irqs=%u id=%u ipis=%u sync=%llu/%llx/%llx/%llx/%llx serr=%llu/%llx/%llx gic1=%llx,%llx,%llx\n",
+ 		    (unsigned)y35a_c1_irq_step, (unsigned)y35a_c1_irq_id, (unsigned)y35a_c1_ipi_step,
+ 		    (unsigned long long)y35a_c1_sync[0], (unsigned long long)y35a_c1_sync[1],
+@@ -1031,12 +1063,14 @@
+ 			uint64_t ilr = (iu != NULL) ? (uint64_t)get_saved_state_lr(iu) : 0ULL;
+ 			uint32_t iesr = (iu != NULL) ? (uint32_t)get_saved_state_esr(iu) : 0U;
+ 			uint64_t ifar = (iu != NULL) ? (uint64_t)get_saved_state_far(iu) : 0ULL;
+-			printf("SMPD-T%u: th=%llx tid=%llx st=%x we=%llx co=%llx pri=%d up=%llx pc=%llx lr=%llx esr=%x far=%llx\n",
++			printf("SMPD-T%u: th=%llx tid=%llx st=%x we=%llx co=%llx pri=%d rq=%llx lp=%llx bp=%llx pc=%llx lr=%llx\n",
+ 			    idx, (unsigned long long)(uintptr_t)it, (unsigned long long)thread_tid(it),
+ 			    (unsigned)it->state, (unsigned long long)(uintptr_t)it->wait_event,
+ 			    (unsigned long long)(uintptr_t)it->continuation, (int)it->sched_pri,
+-			    (unsigned long long)(uintptr_t)iu, (unsigned long long)ipc, (unsigned long long)ilr,
+-			    iesr, (unsigned long long)ifar);
++			    (unsigned long long)(uintptr_t)it->runq,
++			    (unsigned long long)(uintptr_t)it->last_processor,
++			    (unsigned long long)(uintptr_t)it->bound_processor,
++			    (unsigned long long)ipc, (unsigned long long)ilr);
+ 			if ((it->state & (TH_TERMINATE | TH_TERMINATE2)) == 0) {
+ 				out[8] = (uint64_t)thread_tid(it);
+ 				out[9] = (uint32_t)it->state;
