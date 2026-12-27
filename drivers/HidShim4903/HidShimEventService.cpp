@@ -80,10 +80,15 @@ bool HidShimEventService::start(IOService *provider) {
   _lock = IOLockAlloc();
   _ringMem = IOBufferMemoryDescriptor::withOptions(
       kIODirectionInOut | kIOMemoryKernelUserShared, mapped, page_size);
-  if (!_lock || !_ringMem) goto fail;
+  if (!_lock || !_ringMem) {
+    super::stop(provider);
+    return false;
+  }
   if (!_ring.attach(_ringMem->getBytesNoCopy(), uint32_t(mapped), true, kRingCapacity,
-                    kLiftReserve))
-    goto fail;
+                    kLiftReserve)) {
+    super::stop(provider);
+    return false;
+  }
 #if HIDSHIM_PHASEC_WIRE12
   {
     const vm_size_t wireMapped =
@@ -91,8 +96,10 @@ bool HidShimEventService::start(IOService *provider) {
     _wireMem = IOBufferMemoryDescriptor::withOptions(
         kIODirectionInOut | kIOMemoryKernelUserShared, wireMapped, page_size);
     if (!_wireMem ||
-        !_wire.attach(_wireMem->getBytesNoCopy(), uint32_t(wireMapped), kWireQueueSize))
-      goto fail;
+        !_wire.attach(_wireMem->getBytesNoCopy(), uint32_t(wireMapped), kWireQueueSize)) {
+      super::stop(provider);
+      return false;
+    }
     _senderID = getRegistryEntryID();
     setProperty(kHidShimEventWireKey, kHidShimEventWire12);
     // IOHIDEventServiceClass::start maps memory only when QueueSize != 0.
@@ -159,9 +166,6 @@ bool HidShimEventService::start(IOService *provider) {
   }
 #endif
   return true;
-fail:
-  super::stop(provider);
-  return false;
 }
 
 void HidShimEventService::stop(IOService *provider) {
