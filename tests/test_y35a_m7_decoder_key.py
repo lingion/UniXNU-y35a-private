@@ -29,6 +29,7 @@ import decode_y35a_page as dec  # noqa: E402
 # Measured prefixes, one per generation, from each generation's own
 # decode.txt identity line. Never copied between generations.
 MEASURED = {
+    "596e62f4f10f5262": "m7-v94-devrun",
     "a0fed6bc1130ff66": "m7-v93-devrun",
     "5d855e4930c8e9a1": "m7-v92-devrun",
     "8bc21c3808817062": "m7-v91-devrun",
