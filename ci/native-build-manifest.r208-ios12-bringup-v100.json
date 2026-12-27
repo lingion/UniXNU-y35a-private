@@ -1710,7 +1710,7 @@
     {
       "order": 126,
       "path": "patches/xnu/native-y35a-cpu1-beacon-v1.patch",
-      "sha256": "e545af9daa1b3dc04bc403e1c83ba509c9e42cfdf5aa8589d2408ef859cd38ba",
+      "sha256": "40625732c2f0104949ef9606f82b306b82fa0725df2e021138ec51cb1bb4993a",
       "target_tree": "xnu-source"
     }
   ],
@@ -1745,7 +1745,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v100.json",
-  "source_provenance_sha256": "896860df124966373ee99c121ee8bd73d88e8be2972e5a855f65770a9647b38c",
+  "source_provenance_sha256": "1a0492ab1ceb8ab63a1d260ab8d829fe30b2bfaa4e514dca5d03fc869388828d",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",

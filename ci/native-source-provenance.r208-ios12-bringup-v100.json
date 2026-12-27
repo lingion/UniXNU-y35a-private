@@ -1399,7 +1399,7 @@
     {
       "order": 126,
       "path": "patches/xnu/native-y35a-cpu1-beacon-v1.patch",
-      "sha256": "e545af9daa1b3dc04bc403e1c83ba509c9e42cfdf5aa8589d2408ef859cd38ba",
+      "sha256": "40625732c2f0104949ef9606f82b306b82fa0725df2e021138ec51cb1bb4993a",
       "target_tree": "xnu-source"
     }
   ],

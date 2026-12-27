@@ -180,11 +180,10 @@
  /* ARM64_TODO Is globals_asm.h needed? */
 --- a/osfmk/arm64/cpu.c
 +++ b/osfmk/arm64/cpu.c
-@@ -818,7 +818,57 @@
- {
+@@ -819,6 +819,55 @@
  	static uint32_t ctx_word __attribute__((aligned(8))) = 0;
  	return (uint64_t)ml_vtophys((vm_offset_t)&ctx_word);
-+}
+ }
 +
 +extern const uint8_t y35a_cpu1_beacon_tramp[];
 +extern const uint8_t y35a_cpu1_beacon_tramp_end[];
@@ -208,15 +207,15 @@
 +		tramp_page[len - 16 + i] = (uint8_t)(beacon_pa >> (8U * i));
 +		tramp_page[len - 8 + i] = (uint8_t)(beacon_val >> (8U * i));
 +	}
-+	__asm__ volatile ("dsb sy" ::: "memory");
-+	flush_dcache((vm_offset_t)tramp_page, (unsigned)sizeof(tramp_page), FALSE);
++	/* flush_dcache/clean_dcache are no-ops in Y35A config; CleanPoC_DcacheRegion runs dc civac. */
++	CleanPoC_DcacheRegion((vm_offset_t)tramp_page, (unsigned)sizeof(tramp_page));
 +	__asm__ volatile ("dsb sy; isb" ::: "memory");
 +	uint64_t pa = (uint64_t)ml_vtophys((vm_offset_t)tramp_page);
 +	if (pa == 0 || (pa & ~0xFFFFFFFFULL) != 0 || (pa & 0x3ULL) != 0) {
 +		return 0;
 +	}
 +	return pa;
- }
++}
 +
 +uint64_t y35a_scm_indir_prep(const uint32_t vals[10]);
 +uint64_t
@@ -226,8 +225,7 @@
 +	for (unsigned i = 0; i < 16; ++i) {
 +		indir_buf[i] = (i < 10) ? vals[i] : 0U;
 +	}
-+	__asm__ volatile ("dsb sy" ::: "memory");
-+	flush_dcache((vm_offset_t)indir_buf, (unsigned)sizeof(indir_buf), FALSE);
++	CleanPoC_DcacheRegion((vm_offset_t)indir_buf, (unsigned)sizeof(indir_buf));
 +	__asm__ volatile ("dsb sy" ::: "memory");
 +	uint64_t pa = (uint64_t)ml_vtophys((vm_offset_t)indir_buf);
 +	if (pa == 0 || (pa & ~0xFFFFFFFFULL) != 0 || (pa & 0x3FULL) != 0) {
@@ -240,7 +238,7 @@
  void
 --- a/iokit/Kernel/ArmCpu.cpp
 +++ b/iokit/Kernel/ArmCpu.cpp
-@@ -662,7 +662,226 @@
+@@ -662,7 +662,220 @@
        y35aGicMark (0xDB, (cur & ~(0xFULL << 20)) | tag);
      }
    }
@@ -257,7 +255,7 @@
 +                     (static_cast<uint64_t> (info) << 16) |
 +                     (static_cast<uint64_t> (before) << 8) |
 +                     static_cast<uint64_t> (after));
-+}
+ }
 +
 +static void y35aScmProbeV2 (void)
 +{
@@ -298,8 +296,7 @@
 +                       (((esr >> 26) & 0x3FULL) << 16) |
 +                       code);
 +  }
-+  IOLog ("SCMPROBEV2: mode=%u(%s) target=%llx trap=%llu esr=%llx elr=%llx x0=%llx x1=%llx x2=%llx x3=%llx
-+",
++  IOLog ("SCMPROBEV2: mode=%u(%s) target=%llx trap=%llu esr=%llx elr=%llx x0=%llx x1=%llx x2=%llx x3=%llx\n",
 +         mode, label,
 +         static_cast<unsigned long long> (target),
 +         static_cast<unsigned long long> (trap),
@@ -309,7 +306,7 @@
 +         static_cast<unsigned long long> (args[1]),
 +         static_cast<unsigned long long> (args[2]),
 +         static_cast<unsigned long long> (args[3]));
- }
++}
 +
 +static void y35aCpu1Beacon (void)
 +{
@@ -319,8 +316,7 @@
 +    return;
 +  }
 +  if (!gPanicBase || gPanicSize < 0x10000) {
-+    IOLog ("CPU1BEACON: missing diagnostic page
-+");
++    IOLog ("CPU1BEACON: missing diagnostic page\n");
 +    return;
 +  }
 +  const uint64_t kBeaconMagic = 0x435095000000C100ULL;
@@ -339,8 +335,7 @@
 +  const uint64_t beaconOff = 0xF000ULL + 8ULL * 0xE5ULL;
 +  if (pramPa == 0 || pramLen < 0x10000ULL || (pramPa + beaconOff + 8ULL) > 0xFFFFFFFFULL) {
 +    y35aBeaconMark (0xE1, 0, 0, 0);
-+    IOLog ("CPU1BEACON: bad pram pa=%llx len=%llx
-+",
++    IOLog ("CPU1BEACON: bad pram pa=%llx len=%llx\n",
 +           static_cast<unsigned long long> (pramPa),
 +           static_cast<unsigned long long> (pramLen));
 +    return;
@@ -348,36 +343,55 @@
 +  y35aGicMark (0xE5, 0);
 +  y35aBeaconMark (0x02, 0, 0, 0);
 +
++  /* Map and verify ACC1 is cold BEFORE calling SET_ADDR_MC (which uses all-CPU mask). */
++  IOMemoryDescriptor *desc = IOMemoryDescriptor::withPhysicalAddress (0x0b098000, 0x1000, kIODirectionInOut);
++  IOMemoryMap *map = desc ? desc->map (kIOMapAnywhere | kIOMapInhibitCache) : nullptr;
++  if (desc) { desc->release (); }
++  uintptr_t acc1 = map ? map->getVirtualAddress () : 0;
++  if (!acc1 || map->getLength () < 0x1000) {
++    if (map) { map->release (); }
++    y35aBeaconMark (0xE5, 0, 0, 0);
++    IOLog ("CPU1BEACON: acc1 map failed\n");
++    return;
++  }
++  const uint32_t before = read32 (acc1, 0x04);
++  if ((before & 0x80U) != 0) {
++    map->release ();
++    y35aBeaconMark (0xE6, 0, static_cast<uint8_t> (before), 0);
++    IOLog ("CPU1BEACON: acc1 already powered before=%x\n", before);
++    return;
++  }
++  y35aBeaconMark (0x03, 0, static_cast<uint8_t> (before), 0);
++
 +  uint64_t availArgs[8] = { 0x02000601ULL, 0x1ULL, 0x02000111ULL, 0, 0, 0, 0, 0 };
 +  uint64_t esr = 0, elr = 0;
 +  uint64_t trap = y35a_scm_v2_call (availArgs, &esr, &elr);
 +  y35aGicMark (0xE6, availArgs[0]);
 +  y35aGicMark (0xE7, availArgs[1]);
-+  y35aBeaconMark (0x03, static_cast<uint8_t> (trap), 0, 0);
++  y35aBeaconMark (0x04, static_cast<uint8_t> (trap), static_cast<uint8_t> (before), 0);
 +  if (trap != 0 || availArgs[0] != 0 || (availArgs[1] & 0xFFFFFFFFULL) == 0) {
-+    y35aBeaconMark (0xE2, static_cast<uint8_t> (trap), 0, 0);
-+    IOLog ("CPU1BEACON: SET_ADDR_MC unavailable trap=%llu esr=%llx x0=%llx x1=%llx
-+",
++    map->release ();
++    y35aBeaconMark (0xE2, static_cast<uint8_t> (trap), static_cast<uint8_t> (before), 0);
++    IOLog ("CPU1BEACON: SET_ADDR_MC unavailable trap=%llu esr=%llx x0=%llx x1=%llx\n",
 +           static_cast<unsigned long long> (trap),
 +           static_cast<unsigned long long> (esr),
 +           static_cast<unsigned long long> (availArgs[0]),
 +           static_cast<unsigned long long> (availArgs[1]));
 +    return;
 +  }
-+  y35aBeaconMark (0x04, 0, 0, 0);
 +
 +  const uint64_t trampPa = y35a_cpu1_beacon_prep (pramPa + beaconOff, kBeaconMagic);
 +  const uint32_t extVals[10] = { 0xFFFFFFFFU, 0xFFFFFFFFU, 0x3U, 0, 0, 0, 0, 0, 0, 0 };
 +  const uint64_t extPa = y35a_scm_indir_prep (extVals);
 +  if (trampPa == 0 || extPa == 0) {
-+    y35aBeaconMark (0xE3, trampPa == 0 ? 1 : 2, 0, 0);
-+    IOLog ("CPU1BEACON: prep failed tramp=%llx ext=%llx
-+",
++    map->release ();
++    y35aBeaconMark (0xE3, trampPa == 0 ? 1 : 2, static_cast<uint8_t> (before), 0);
++    IOLog ("CPU1BEACON: prep failed tramp=%llx ext=%llx\n",
 +           static_cast<unsigned long long> (trampPa),
 +           static_cast<unsigned long long> (extPa));
 +    return;
 +  }
-+  y35aBeaconMark (0x05, 0, 0, 0);
++  y35aBeaconMark (0x05, 0, static_cast<uint8_t> (before), 0);
 +
 +  uint64_t setArgs[8] = {
 +    0x02000111ULL, 0x6ULL, trampPa, 0xFFFFFFFFULL, 0xFFFFFFFFULL, extPa, 0, 0
@@ -386,36 +400,15 @@
 +  trap = y35a_scm_v2_call (setArgs, &esr, &elr);
 +  y35aGicMark (0xE6, setArgs[0]);
 +  y35aGicMark (0xE7, setArgs[1]);
-+  y35aBeaconMark (0x06, static_cast<uint8_t> (trap), 0, 0);
++  y35aBeaconMark (0x06, static_cast<uint8_t> (trap), static_cast<uint8_t> (before), 0);
 +  if (trap != 0 || setArgs[0] != 0) {
-+    y35aBeaconMark (0xE4, static_cast<uint8_t> (trap), 0, 0);
-+    IOLog ("CPU1BEACON: SET_ADDR_MC failed trap=%llu esr=%llx x0=%llx x1=%llx
-+",
++    map->release ();
++    y35aBeaconMark (0xE4, static_cast<uint8_t> (trap), static_cast<uint8_t> (before), 0);
++    IOLog ("CPU1BEACON: SET_ADDR_MC failed trap=%llu esr=%llx x0=%llx x1=%llx\n",
 +           static_cast<unsigned long long> (trap),
 +           static_cast<unsigned long long> (esr),
 +           static_cast<unsigned long long> (setArgs[0]),
 +           static_cast<unsigned long long> (setArgs[1]));
-+    return;
-+  }
-+
-+  IOMemoryDescriptor *desc = IOMemoryDescriptor::withPhysicalAddress (0x0b098000, 0x1000, kIODirectionInOut);
-+  IOMemoryMap *map = desc ? desc->map (kIOMapAnywhere | kIOMapInhibitCache) : nullptr;
-+  if (desc) { desc->release (); }
-+  uintptr_t acc1 = map ? map->getVirtualAddress () : 0;
-+  if (!acc1 || map->getLength () < 0x1000) {
-+    if (map) { map->release (); }
-+    y35aBeaconMark (0xE5, 0, 0, 0);
-+    IOLog ("CPU1BEACON: acc1 map failed
-+");
-+    return;
-+  }
-+  const uint32_t before = read32 (acc1, 0x04);
-+  y35aBeaconMark (0x07, 0, static_cast<uint8_t> (before), 0);
-+  if ((before & 0x80U) != 0) {
-+    map->release ();
-+    y35aBeaconMark (0xE6, 0, static_cast<uint8_t> (before), 0);
-+    IOLog ("CPU1BEACON: acc1 already powered before=%x
-+", before);
 +    return;
 +  }
 +  y35aBeaconMark (0x08, 0, static_cast<uint8_t> (before), 0);
@@ -459,15 +452,14 @@
 +  const uint8_t finalStage = (seen == kBeaconMagic) ? 0x0A : 0x0B;
 +  y35aBeaconMark (finalStage, static_cast<uint8_t> (waited > 255 ? 255 : waited),
 +                  static_cast<uint8_t> (before), static_cast<uint8_t> (after));
-+  IOLog ("CPU1BEACON: stage=%x seen=%llx wait=%u00us acc1=%x->%x tramp=%llx
-+",
++  IOLog ("CPU1BEACON: stage=%x seen=%llx wait=%u00us acc1=%x->%x tramp=%llx\n",
 +         finalStage, static_cast<unsigned long long> (seen), waited,
 +         before, after, static_cast<unsigned long long> (trampPa));
 +}
  #endif
  
  bool ArmCpu::start (IOService *provider)
-@@ -736,6 +955,8 @@
+@@ -736,6 +949,8 @@
  #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
    y35aProbeCPU1 (affinity);
    y35aProbeSCM ();
