@@ -628,9 +628,10 @@ inline const uint32_t *sxOffTable() {
   return t;
 }
 
-// v98: 1008x1792 logical BGRA32 -> 720x1280 physical 24bpp WC framebuffer.
+// v98/v100: 1008x1792 logical BGRA32 -> 720x1280 physical 24bpp WC framebuffer.
 // Preserves L1-hot row[256*3] staging + aligned 64-bit writeRowWC bursts.
-// Supports sub-rects where src.w==logicalDst.w && src.h==logicalDst.h.
+// Supports sub-rects where src.w==logicalDst.w && src.h==logicalDst.h, with a
+// branchless byte-offset fast path when the layer covers the full canvas width.
 inline uint32_t blitCanvasDownscale(const Src &s, const Rect &src, Fb &f,
                                     const Rect &logicalDst) {
   if (!s.px || !f.px) return ErrArg;
@@ -646,9 +647,18 @@ inline uint32_t blitCanvasDownscale(const Src &s, const Rect &src, Fb &f,
   if (py1 > f.h) py1 = f.h;
   if (px1 <= px0 || py1 <= py0) return Ok;
   const uint32_t *sxOff = sxOffTable();
+  static uint32_t sxByte[kPhysWidth];
+  static bool sxByteInit = false;
+  if (!sxByteInit) {
+    for (uint32_t px = 0; px < kPhysWidth; ++px) sxByte[px] = sxOff[px] * 4u;
+    sxByteInit = true;
+  }
   constexpr uint32_t kChunkPx = 256u;
   alignas(8) uint8_t row[kChunkPx * 3u];
   const bool rgb = f.order == Order::RGB;
+  const bool fullWidth = (src.x == 0u && logicalDst.x == 0u &&
+                          logicalDst.w == kCanvasWidth && px0 == 0u &&
+                          px1 == kPhysWidth);
   const uint32_t pw = px1 - px0;
   for (uint32_t py = py0; py < py1; ++py) {
     uint32_t ly = physToLogical(py);
@@ -660,13 +670,28 @@ inline uint32_t blitCanvasDownscale(const Src &s, const Rect &src, Fb &f,
     while (rem) {
       const uint32_t n = rem > kChunkPx ? kChunkPx : rem;
       uint8_t *rp = row;
-      for (uint32_t i = 0; i < n; ++i, rp += 3) {
-        uint32_t lx = sxOff[x0 + i];
-        if (lx < logicalDst.x) lx = logicalDst.x;
-        if (lx >= logicalDst.x + logicalDst.w) lx = logicalDst.x + logicalDst.w - 1u;
-        const uint8_t *sp = srow + uint64_t(src.x + (lx - logicalDst.x)) * 4u;
-        if (rgb) { rp[0] = sp[2]; rp[1] = sp[1]; rp[2] = sp[0]; }
-        else     { rp[0] = sp[0]; rp[1] = sp[1]; rp[2] = sp[2]; }
+      if (fullWidth) {
+        const uint32_t *bo = sxByte + x0;
+        if (rgb) {
+          for (uint32_t i = 0; i < n; ++i, rp += 3) {
+            const uint8_t *sp = srow + bo[i];
+            rp[0] = sp[2]; rp[1] = sp[1]; rp[2] = sp[0];
+          }
+        } else {
+          for (uint32_t i = 0; i < n; ++i, rp += 3) {
+            const uint8_t *sp = srow + bo[i];
+            rp[0] = sp[0]; rp[1] = sp[1]; rp[2] = sp[2];
+          }
+        }
+      } else {
+        for (uint32_t i = 0; i < n; ++i, rp += 3) {
+          uint32_t lx = sxOff[x0 + i];
+          if (lx < logicalDst.x) lx = logicalDst.x;
+          if (lx >= logicalDst.x + logicalDst.w) lx = logicalDst.x + logicalDst.w - 1u;
+          const uint8_t *sp = srow + uint64_t(src.x + (lx - logicalDst.x)) * 4u;
+          if (rgb) { rp[0] = sp[2]; rp[1] = sp[1]; rp[2] = sp[0]; }
+          else     { rp[0] = sp[0]; rp[1] = sp[1]; rp[2] = sp[2]; }
+        }
       }
       writeRowWC(dp, row, n * 3u);
       dp += n * 3u;
