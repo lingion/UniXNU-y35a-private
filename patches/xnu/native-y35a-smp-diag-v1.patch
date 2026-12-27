@@ -1,0 +1,54 @@
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -173,6 +173,15 @@
+ static vm_offset_t y35a_wdt_base = 0;
+ static uint64_t y35a_wdt_boot_ticks = 0;
+ static uint64_t y35a_wdt_last_pet = 0;
++static uint32_t y35a_smp_diag = 0;
++static uint32_t y35a_smp_diag_pets = 0;
++extern volatile uint32_t armcpu_core_timer[8];
++extern volatile uint32_t armcpu_core_sgi[8];
++extern volatile uint64_t armcpu_ipi_sent;
++extern volatile uint64_t armcpu_ipi_interrupts;
++extern volatile uint64_t armcpu_timer_interrupts;
++extern uint64_t armcpu_y35a_read_gicd(uint32_t offset);
++extern uint64_t armcpu_y35a_read_gicc(uint32_t offset);
+ 
+ static void
+ y35a_wdt_setup(void)
+@@ -180,6 +189,9 @@
+ 	if (cpu_number() != master_cpu || y35a_wdt_base != 0) {
+ 		return;
+ 	}
++	if (!PE_parse_boot_argn("y35a_smp_diag", &y35a_smp_diag, sizeof(y35a_smp_diag))) {
++		y35a_smp_diag = 0;
++	}
+ 	if (!PE_parse_boot_argn("y35a_wdt_pet", &y35a_wdt_mode, sizeof(y35a_wdt_mode))) {
+ 		y35a_wdt_mode = 0;
+ 	}
+@@ -214,6 +226,25 @@
+ 		*pets = *pets + 1;
+ 		__asm__ volatile ("dsb sy" ::: "memory");
+ 	}
++	if (y35a_smp_diag != 0 && ++y35a_smp_diag_pets >= y35a_smp_diag) {
++		uint64_t en = armcpu_y35a_read_gicd(0x100U);
++		uint64_t pnd = armcpu_y35a_read_gicd(0x200U);
++		uint64_t ctl = armcpu_y35a_read_gicc(0x0U);
++		uint64_t hpp = armcpu_y35a_read_gicc(0x18U);
++		panic("SMPDIAG: p=%u t=%u,%u/%llu s=%u,%u ipi=%llu/%llu g=%llx,%llx,%llx,%llx",
++		    y35a_smp_diag_pets,
++		    (unsigned)armcpu_core_timer[0],
++		    (unsigned)armcpu_core_timer[1],
++		    (unsigned long long)armcpu_timer_interrupts,
++		    (unsigned)armcpu_core_sgi[0],
++		    (unsigned)armcpu_core_sgi[1],
++		    (unsigned long long)armcpu_ipi_sent,
++		    (unsigned long long)armcpu_ipi_interrupts,
++		    (unsigned long long)en,
++		    (unsigned long long)pnd,
++		    (unsigned long long)ctl,
++		    (unsigned long long)hpp);
++	}
+ }
+ #define Y35A_WDT_SETUP() y35a_wdt_setup()
+ #define Y35A_WDT_TICK()  y35a_wdt_tick()
