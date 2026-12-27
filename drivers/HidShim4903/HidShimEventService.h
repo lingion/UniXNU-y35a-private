@@ -127,6 +127,8 @@ class HidShimEventService : public IOHIDEventService {
   IOWorkLoop *_swipeLoop;
   IOTimerEventSource *_swipeTimer;
   hidwire12::SwipeTestState _swipe;
+  bool _swipeHeld;
+  hidphaseb::RawContact _swipeContact;
   uint32_t _extentW;
   uint32_t _extentH;
 #endif

@@ -271,6 +271,23 @@ struct SwipeTestState {
   }
 };
 
+// Keeps the active synthetic swipe contact alive across real 8 ms controller
+// polls (including empty 0-finger frames) so ContactTracker::build() never
+// auto-lifts slot kSwipeSyntheticSlot mid-drag.
+inline uint32_t mergeSyntheticContact(const hidphaseb::RawContact *in, uint32_t count,
+                                      bool held, const hidphaseb::RawContact &synth,
+                                      hidphaseb::RawContact *out, uint32_t cap) {
+  if (!out || cap == 0) return 0;
+  uint32_t n = 0;
+  bool seenSynth = false;
+  for (uint32_t i = 0; in && i < count && n < cap; ++i) {
+    out[n++] = in[i];
+    if (in[i].slot == synth.slot) seenSynth = true;
+  }
+  if (held && !seenSynth && n < cap) out[n++] = synth;
+  return n;
+}
+
 inline void put32(uint8_t *p, uint32_t v) {
   p[0] = uint8_t(v);
   p[1] = uint8_t(v >> 8);

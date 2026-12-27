@@ -135,15 +135,47 @@ static void testServiceSourceContract() {
   CHECK(gatePos != std::string::npos && armPos != std::string::npos && gatePos < armPos);
   CHECK(src.find("_tracker.active(hidwire12::kSwipeSyntheticSlot)") != std::string::npos);
   CHECK(src.find("if (_swipe.step == 0 && slotBusy)") != std::string::npos);
+  CHECK(src.find("hidwire12::mergeSyntheticContact(") != std::string::npos);
+  CHECK(src.find("_swipeHeld") != std::string::npos);
   CHECK(src.find("dispatchDigitizerEvent(nullptr, 0, mach_absolute_time())") != std::string::npos);
   CHECK(src.find("\"Y35A-HID: swipeTest n=%u step=%u x=%u y=%u lift=%u\\n\"") != std::string::npos);
   for (const char *bad : {"spmi", "SPMI", "kpdpwr", "resin", "TLMM", "PON_"})
     CHECK(code.find(bad) == std::string::npos);
 }
 
+static void testMergeSyntheticContact() {
+  hidphaseb::RawContact synth = {kSwipeSyntheticSlot, 500, 640, kSwipeTipPressure};
+  hidphaseb::RawContact out[hidphaseb::kMaxContacts];
+  // Empty real poll while held keeps slot 9 alive (zero spurious lift).
+  CHECK(mergeSyntheticContact(nullptr, 0, true, synth, out, hidphaseb::kMaxContacts) == 1);
+  CHECK(out[0].slot == kSwipeSyntheticSlot && out[0].x == 500 && out[0].y == 640);
+  // Real finger on slot 0 coexists with synthetic slot 9.
+  hidphaseb::RawContact real0 = {0, 100, 200, 0x40};
+  CHECK(mergeSyntheticContact(&real0, 1, true, synth, out, hidphaseb::kMaxContacts) == 2);
+  CHECK(out[0].slot == 0 && out[1].slot == kSwipeSyntheticSlot);
+  // Incoming synthetic update is not duplicated.
+  CHECK(mergeSyntheticContact(&synth, 1, true, synth, out, hidphaseb::kMaxContacts) == 1);
+  // Released: empty poll stays empty so ContactTracker auto-lifts slot 9.
+  CHECK(mergeSyntheticContact(nullptr, 0, false, synth, out, hidphaseb::kMaxContacts) == 0);
+  // End-to-end with ContactTracker: empty poll mid-drag emits NO lift-off.
+  hidphaseb::ContactTracker tr;
+  tr.setExtent(720, 1280);
+  hidphaseb::DigitizerFrame f;
+  CHECK(tr.build(&synth, 1, 1, f) && f.count == 1 && f.child[0].touch == 1);
+  uint32_t n = mergeSyntheticContact(nullptr, 0, true, synth, out, hidphaseb::kMaxContacts);
+  CHECK(tr.build(out, n, 2, f) && f.count == 1 && f.child[0].touch == 1 && f.eventMask == 0);
+  hidphaseb::RawContact move = {kSwipeSyntheticSlot, 400, 640, kSwipeTipPressure};
+  CHECK(tr.build(&move, 1, 3, f) && f.count == 1 && f.child[0].touch == 1 &&
+        (f.child[0].eventMask & hidphaseb::kDigitizerEventTouch) == 0 &&
+        (f.child[0].eventMask & hidphaseb::kDigitizerEventPosition) != 0);
+  n = mergeSyntheticContact(nullptr, 0, false, move, out, hidphaseb::kMaxContacts);
+  CHECK(tr.build(out, n, 4, f) && f.count == 1 && f.child[0].touch == 0);
+}
+
 int main() {
   testSwipeTestPolicy();
   testSwipeTestMachine();
+  testMergeSyntheticContact();
   testServiceSourceContract();
   printf("hid_swipe_test_host: %u checks passed\n", g_checks);
   return 0;

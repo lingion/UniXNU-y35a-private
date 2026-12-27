@@ -70,6 +70,8 @@ bool HidShimEventService::init(OSDictionary *dictionary) {
   _swipeLoop = nullptr;
   _swipeTimer = nullptr;
   _swipe.reset(0);
+  _swipeHeld = false;
+  memset(&_swipeContact, 0, sizeof _swipeContact);
   _extentW = 0;
   _extentH = 0;
 #endif
@@ -228,6 +230,7 @@ void HidShimEventService::stop(IOService *provider) {
   }
   if (_swipeLoop) { _swipeLoop->release(); _swipeLoop = nullptr; }
   _swipe.reset(0);
+  _swipeHeld = false;
   if (_buttons) {
     _buttons->stop(this);
     _buttons->detach(this);
@@ -349,6 +352,11 @@ void HidShimEventService::swipeTestTick() {
   const bool more = _swipe.tick(extentW, extentH, &isLift, &x, &y, &nextDelayMs);
   const uint32_t swipeNum = _swipe.swipes;
   if (isLift) {
+    if (_lock) {
+      IOLockLock(_lock);
+      _swipeHeld = false;
+      IOLockUnlock(_lock);
+    }
     (void)dispatchDigitizerEvent(nullptr, 0, mach_absolute_time());
     native_hid_swipe_n = swipeNum;
   } else if (more) {
@@ -357,6 +365,12 @@ void HidShimEventService::swipeTestTick() {
     c.x = x;
     c.y = y;
     c.z = hidwire12::kSwipeTipPressure;
+    if (_lock) {
+      IOLockLock(_lock);
+      _swipeHeld = true;
+      _swipeContact = c;
+      IOLockUnlock(_lock);
+    }
     (void)dispatchDigitizerEvent(&c, 1, mach_absolute_time());
   }
   IOLog("Y35A-HID: swipeTest n=%u step=%u x=%u y=%u lift=%u\n",
@@ -403,7 +417,19 @@ IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact
   IOLockLock(_lock);
   bool notify = false;
   bool queued = false;
+#if HIDSHIM_PHASEC_WIRE12
+  hidphaseb::RawContact merged[hidphaseb::kMaxContacts];
+  const hidphaseb::RawContact *buildIn = contacts;
+  uint32_t buildCount = count;
+  if (_swipeHeld) {
+    buildCount = hidwire12::mergeSyntheticContact(
+        contacts, count, true, _swipeContact, merged, hidphaseb::kMaxContacts);
+    buildIn = merged;
+  }
+  const bool built = _tracker.build(buildIn, buildCount, timestamp, frame);
+#else
   const bool built = _tracker.build(contacts, count, timestamp, frame);
+#endif
   if (built) {
     const bool lift = hidphaseb::frameHasLift(frame);
     queued = _ring.push(frame, lift, &notify);
