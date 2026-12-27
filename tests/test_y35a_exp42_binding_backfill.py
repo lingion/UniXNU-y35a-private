@@ -533,7 +533,7 @@ RUN_PLAN_SHA256_PIN = (
 # 42a5ad2 起即为陈旧值(那次解码器改动未连锁重钉,红 run
 # 51211808465/51242059869 即此锁族),本批一并复原。
 BINDING_SHA256_PIN = (
-    "1acb3b6cb685f432ae6f2ff1bce6adbc7e33042963f3dd0fd214b3ca8ab9a793")
+    "7a675d70da9203bc8a6417e49241f0c23dd7f7d9ee88882c1d22c2ff5aa2bf0a")
 # 2026-12-15 14:25 CST 成对笔再补钉(EXP30B-126-EXP43-IRQ-BOUND-001
 # 修复批连锁,守护 126 批 P1): decoder_sha256 5775ba00->af8cc446
 # (exp43 行7 改 DESIGN 双上界 100000 Hz/1000000 count,旧代 5000 Hz

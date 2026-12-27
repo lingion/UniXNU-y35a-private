@@ -1104,7 +1104,7 @@ CPU1_RO_PROBE_MAGIC_HI = 0x43509500
 M7_CPU1_RO_PROBE_SLOTS = tuple(sorted(set(M7_INSTRUMENTATION_SLOTS) | set(CPU1_RO_PROBE_NEW_SLOTS)))
 CPU1_BEACON_NEW_SLOTS = (0xE5, 0xE6, 0xE7, 0xE8)
 M7_CPU1_BEACON_SLOTS = tuple(sorted(set(M7_CPU1_RO_PROBE_SLOTS) | set(CPU1_BEACON_NEW_SLOTS)))
-M7_CPU1_BEACON_PREFIXES = ("b61245b01ad23b1e", "49bb0d3f1f5b1dde", "e9aed267faefe5ed", "d4cd6ecd24617475", "cedb2ee386f5e479", "60d13a70b0e9080c")
+M7_CPU1_BEACON_PREFIXES = ("b61245b01ad23b1e", "49bb0d3f1f5b1dde", "e9aed267faefe5ed", "d4cd6ecd24617475", "cedb2ee386f5e479", "60d13a70b0e9080c", "263980d4cb0d3bd1")
 M7_CPU1_RO_PROBE_PREFIXES = {
     "89529d03df513ed5": "m7-v97-devrun",
     "351d90c3e43f15aa": "m7-v98-devrun",
@@ -1115,6 +1115,7 @@ M7_CPU1_RO_PROBE_PREFIXES = {
     "d4cd6ecd24617475": "m7-v103-devrun",
     "cedb2ee386f5e479": "m7-v104-devrun",
     "60d13a70b0e9080c": "m7-v105-devrun",
+    "263980d4cb0d3bd1": "m7-v106-devrun",
 }
 for _cpu1ro_prefix in M7_CPU1_RO_PROBE_PREFIXES:
     _slots = M7_CPU1_BEACON_SLOTS if _cpu1ro_prefix in M7_CPU1_BEACON_PREFIXES else M7_CPU1_RO_PROBE_SLOTS
