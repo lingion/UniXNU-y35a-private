@@ -32,8 +32,18 @@ volatile uint32_t native_hid_event_notifies = 0;         // Mach wake-ups sent
 volatile uint32_t native_hid_wire12_tmark = 0;
 volatile uint32_t native_hid_wire12_events = 0;  // streams enqueued
 volatile uint32_t native_hid_wire12_drops = 0;   // streams dropped (queue full)
+volatile uint32_t native_hid_btn_started = 0;    // HidShimButtons::start completed
+volatile uint32_t native_hid_btn_open = 0;       // HidShimButtons wire opened
+volatile uint32_t native_hid_btn_presses = 0;    // Home presses executed
+volatile uint32_t native_hid_btn_last_rc = 0;    // last dispatchKey return code
+volatile uint32_t native_hid_btn_waits = 0;      // 5s waits for wireOpen + swaps>=40
 #endif
 }
+#if HIDSHIM_PHASEC_WIRE12
+extern "C" {
+extern volatile uint32_t native_display_swaps __attribute__((weak_import));
+}
+#endif
 
 OSDefineMetaClassAndStructors(IOHIDEventService, IOService)
 
@@ -336,6 +346,7 @@ IOReturn HidShimEventService::setWireOpen(bool open) {
   IOLockLock(_lock);
   _wireOpen = open;
   if (open && native_hid_wire12_tmark < 2) native_hid_wire12_tmark = 2;
+  if (primaryUsagePage() == hidwire12::kConsumerPage) native_hid_btn_open = open ? 1u : 0u;
   IOLockUnlock(_lock);
   return kIOReturnSuccess;
 }
@@ -530,12 +541,15 @@ bool HidShimButtons::start(IOService *provider) {
       _home.reset(0);
     }
   }
+  native_hid_btn_started = 1;
   IOLog("Y35A-HID: homeTest period=%u presses=%u\n", unsigned(period),
         unsigned(hidwire12::kHomeTestMaxPresses));
   return true;
 }
 
 void HidShimButtons::stop(IOService *provider) {
+  native_hid_btn_started = 0;
+  native_hid_btn_open = 0;
   if (_timer) {
     _timer->cancelTimeout();
     _timer->disable();
@@ -584,11 +598,27 @@ void HidShimButtons::homeTestFired(OSObject *owner, IOTimerEventSource *) {
 }
 
 void HidShimButtons::homeTestTick() {
+  // Wait until backboardd has opened the Consumer service and SpringBoard has
+  // passed LockScreen LumaThumb (swap 30), so boot time never burns the presses.
+  bool open = false;
+  if (_lock) {
+    IOLockLock(_lock);
+    open = _wireOpen && _wire.attached();
+    IOLockUnlock(_lock);
+  }
+  const bool ready = open && (&native_display_swaps == nullptr || native_display_swaps >= 40u);
+  if (!ready) {
+    __atomic_fetch_add(&native_hid_btn_waits, 1, __ATOMIC_RELAXED);
+    if (_timer) _timer->setTimeoutMS(5000);
+    return;
+  }
   bool down = false;
   uint32_t delay = 0;
   const bool more = _home.tick(&down, &delay);
   const uint32_t press = _home.presses;
   const IOReturn rc = dispatchKey(hidwire12::kUsageHome, down, mach_absolute_time());
+  native_hid_btn_presses = press;
+  native_hid_btn_last_rc = uint32_t(rc);
   IOLog("Y35A-HID: homeTest press=%u %s rc=%d\n", unsigned(press), down ? "down" : "up",
         int(rc));
   if (!_timer) return;
