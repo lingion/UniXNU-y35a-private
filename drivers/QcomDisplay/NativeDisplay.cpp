@@ -47,6 +47,21 @@ void native_iosurface_copy420(void *ctx, char (&line)[144]);
 // does not define it) and the call sites test it.
 extern "C" void y35a_log_cur_bt(const char *tag, uint32_t a, uint32_t b)
     __attribute__((weak_import));
+// Weak-imported touch/HID status counters from QcomTouch and HidShim4903 so
+// reportLate can surface bringUp failure even if pollTimer never ran or the
+// early ring wrapped. Kept outside the exported extern "C" block above.
+extern "C" {
+extern volatile uint32_t native_hid_digitizer_started __attribute__((weak_import));
+extern volatile uint32_t native_hid_boot_stage __attribute__((weak_import));
+extern volatile uint32_t native_hid_identity_ok __attribute__((weak_import));
+extern volatile uint32_t native_hid_error __attribute__((weak_import));
+extern volatile uint32_t native_hid_frames __attribute__((weak_import));
+extern volatile uint32_t native_hid_frame_failures __attribute__((weak_import));
+extern volatile uint32_t native_hid_event_service_started __attribute__((weak_import));
+extern volatile uint32_t native_hid_wire12_tmark __attribute__((weak_import));
+extern volatile uint32_t native_hid_wire12_events __attribute__((weak_import));
+extern volatile uint32_t native_hid_wire12_drops __attribute__((weak_import));
+}
 
 namespace {
 // Published once start() has a gate; cleared in stop() before teardown.
@@ -796,18 +811,25 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
       !holding && layers && blitValid && !why && !skipInv && dropped == dropsBefore &&
       sampleFb(fb, probeFull, probeLines, probe)) {
     if (swaps == probeFrom) {
-      uint8_t luma[18][32];
       for (unsigned y = 0; y < 18; ++y) {
         for (unsigned x = 0; x < 32; ++x) {
           const uint32_t c = rgbaAt(fb, 40 * y + 20, fb.h - 1 - (40 * x + 20));
           const unsigned rgb = (c >> 26 & 48) | (c >> 20 & 12) | (c >> 14 & 3);
           thumb[y][x] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[rgb];
+        }
+        thumb[y][32] = '\0';
+      }
+    }
+    {
+      uint8_t luma[18][32];
+      for (unsigned y = 0; y < 18; ++y) {
+        for (unsigned x = 0; x < 32; ++x) {
+          const uint32_t c = rgbaAt(fb, 40 * y + 20, fb.h - 1 - (40 * x + 20));
           const uint32_t r = (c >> 24) & 0xffu;
           const uint32_t g = (c >> 16) & 0xffu;
           const uint32_t b = (c >> 8) & 0xffu;
           luma[y][x] = uint8_t((r * 3u + g * 6u + b) / 10u);
         }
-        thumb[y][32] = '\0';
       }
       displaycore::encodeLumaThumb(luma, lumaThumb, &lumaLo, &lumaHi);
     }
@@ -989,8 +1011,9 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     IOLog("Y35A-DISP: Perf swap=%u n=%u blitUs=%u/%u/%u gapUs=%u/%u/%u\n",
           swaps, perfSnap.n, perfSnap.blitMinUs, perfSnap.blitAvgUs, perfSnap.blitMaxUs,
           perfSnap.gapMinUs, perfSnap.gapAvgUs, perfSnap.gapMaxUs);
-  if (probe.n && swaps == probeFrom) {
-    for (unsigned y = 0; y < 18; ++y) IOLog("FbThumb %u %02u:%s\n", swaps, y, thumb[y]);
+  if (probe.n) {
+    if (swaps == probeFrom)
+      for (unsigned y = 0; y < 18; ++y) IOLog("FbThumb %u %02u:%s\n", swaps, y, thumb[y]);
     IOLog("LumaThumb %u range=%02x..%02x\n", swaps, unsigned(lumaLo), unsigned(lumaHi));
     for (unsigned y = 0; y < 18; ++y) IOLog("LumaThumb %u %02u:%s\n", swaps, y, lumaThumb[y]);
   }
@@ -999,6 +1022,38 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     if (cpuNs)
       IOLog("Y35A-CPU: est_mhz=%u ns=%llu cycles=%u\n", cpuMhz,
             static_cast<unsigned long long>(cpuNs), cpuCycles);
+    const unsigned hs = (&native_hid_digitizer_started != nullptr)
+                            ? unsigned(native_hid_digitizer_started)
+                            : 0xeeu;
+    const unsigned hst = (&native_hid_boot_stage != nullptr)
+                             ? unsigned(native_hid_boot_stage)
+                             : 0xeeu;
+    const unsigned hok = (&native_hid_identity_ok != nullptr)
+                             ? unsigned(native_hid_identity_ok)
+                             : 0xeeu;
+    const unsigned herr = (&native_hid_error != nullptr)
+                              ? unsigned(native_hid_error)
+                              : 0xeeu;
+    const unsigned hf = (&native_hid_frames != nullptr)
+                            ? unsigned(native_hid_frames)
+                            : 0xeeu;
+    const unsigned hff = (&native_hid_frame_failures != nullptr)
+                             ? unsigned(native_hid_frame_failures)
+                             : 0xeeu;
+    const unsigned hev = (&native_hid_event_service_started != nullptr)
+                             ? unsigned(native_hid_event_service_started)
+                             : 0xeeu;
+    const unsigned htm = (&native_hid_wire12_tmark != nullptr)
+                             ? unsigned(native_hid_wire12_tmark)
+                             : 0xeeu;
+    const unsigned he = (&native_hid_wire12_events != nullptr)
+                            ? unsigned(native_hid_wire12_events)
+                            : 0xeeu;
+    const unsigned hd = (&native_hid_wire12_drops != nullptr)
+                            ? unsigned(native_hid_wire12_drops)
+                            : 0xeeu;
+    IOLog("Y35A-TOUCH: last swap=%u ds=%u st=%u ok=%u err=0x%x f=%u ff=%u ev=%u tm=%u e=%u d=%u\n",
+          swaps, hs, hst, hok, herr, hf, hff, hev, htm, he, hd);
   }
   /*
    * Per-pid IOSurface create counts. The IOLog ring is a fixed window, so the
