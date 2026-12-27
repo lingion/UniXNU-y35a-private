@@ -1118,6 +1118,43 @@ int main() {
     puts("30. v87 TimingStats, encodeLumaThumb, estimateMhz: ok");
   }
 
+  // 31. v92: PM8916 ULT SMPS/NLDO decode, A53PLL allowlist, SPMI v2 cmds, ramp guard.
+  {
+    assert(ultSmpsMicrovolts(0u, 0x3eu) == 1150000u);
+    assert(ultSmpsMicrovolts(0u, 0x46u) == 1250000u);
+    assert(ultSmpsMicrovolts(0u, 0x48u) == 1275000u);
+    assert(ultSmpsMicrovolts(0u, 0x4cu) == 1325000u);
+    assert(ultSmpsMicrovolts(0u, 0x4eu) == 1350000u);
+    assert(ultSmpsMicrovolts(0u, 96u) == 0u);
+    assert(ultSmpsMicrovolts(1u, 16u) == 1150000u);
+    assert(ultSmpsMicrovolts(2u, 0u) == 0u);
+
+    assert(ultNldoMicrovolts(0u, 0x3eu) == 1150000u);
+    assert(ultNldoMicrovolts(0u, 0x49u) == 1287500u);
+    assert(ultNldoMicrovolts(0u, 94u) == 0u);
+    assert(ultNldoMicrovolts(1u, 0u) == 0u);
+
+    assert(a53TargetVsetForL(52u) == 0x46u);
+    assert(a53TargetVsetForL(57u) == 0x48u);
+    assert(a53TargetVsetForL(60u) == 0x4au);
+    assert(a53TargetVsetForL(63u) == 0x4cu);
+    assert(a53TargetVsetForL(62u) == 0u);
+    assert(a53TargetVsetForL(71u) == 0u);
+    assert(a53TargetVsetForL(0u) == 0u);
+
+    assert(spmiWriteCmdV2(0x41u) == 0x00000410u);
+    assert(spmiReadCmdV2(0x41u) == 0x08000410u);
+
+    assert(a53VoltageRampSafe(1150000u, 1250000u, 1287500u));
+    assert(a53VoltageRampSafe(1150000u, 1325000u, 1325000u));
+    assert(!a53VoltageRampSafe(1150000u, 1250000u, 1150000u));  // VDD_MX too low
+    assert(!a53VoltageRampSafe(1150000u, 1200000u, 1350000u));  // below TURBO floor
+    assert(!a53VoltageRampSafe(1150000u, 1362500u, 1362500u));  // above ceiling
+    assert(!a53VoltageRampSafe(1300000u, 1250000u, 1350000u));  // downward ramp refused
+    assert(!a53VoltageRampSafe(0u, 1250000u, 1350000u));
+    puts("31. v92 ULT SMPS/NLDO decode, A53PLL allowlist, SPMI v2 cmds, ramp guard: ok");
+  }
+
   puts("display_host: all passed");
   return 0;
 }

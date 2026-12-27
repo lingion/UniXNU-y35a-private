@@ -265,9 +265,7 @@ bool NativeDisplay::start(IOService *provider) {
   session.sparseFullScan = perf == 1 && !probeFrom;
 
   // Optional one-shot CNTPCT-calibrated ALU loop (default 0 = off).
-  uint32_t doCpuMhz = 0;
-  (void)PE_parse_boot_argn("y35a_cpu_mhz", &doCpuMhz, sizeof(doCpuMhz));
-  if (doCpuMhz == 1) {
+  auto measureCpuMhz = [](uint32_t &outCycles, uint64_t &outNs) -> uint32_t {
     constexpr uint32_t kIters = 250000u;
     constexpr uint32_t kAddsPerIter = 8u;
     uint32_t acc = 0, step = 1;
@@ -292,19 +290,27 @@ bool NativeDisplay::start(IOService *provider) {
     const uint64_t t1 = mach_absolute_time();
     uint64_t ns = 0;
     absolutetime_to_nanoseconds(t1 - t0, &ns);
-    cpuCycles = kIters * kAddsPerIter;
-    cpuNs = ns;
-    cpuMhz = displaycore::estimateMhz(cpuCycles, ns);
+    outCycles = kIters * kAddsPerIter;
+    outNs = ns;
     (void)acc;
+    return displaycore::estimateMhz(outCycles, ns);
+  };
+  uint32_t doCpuMhz = 0;
+  (void)PE_parse_boot_argn("y35a_cpu_mhz", &doCpuMhz, sizeof(doCpuMhz));
+  if (doCpuMhz == 1) {
+    cpuMhz = measureCpuMhz(cpuCycles, cpuNs);
     IOLog("Y35A-CPU: est_mhz=%u ns=%llu cycles=%u\n", cpuMhz,
           static_cast<unsigned long long>(cpuNs), cpuCycles);
   }
 
-  // Optional one-shot read-only MSM8916 A53PLL/RCG clock probe (default 0 = off).
-  // Verified against dtb10.dts: A53PLL 0x0b016000/0x40, CPU RCG 0x0b011050/0x08.
-  uint32_t doClkProbe = 0;
+  // Optional one-shot MSM8916 A53PLL/RCG/S2/L3/efuse/mem-acc probe and
+  // guarded voltage+clock switch (both default 0 = off).
+  // Verified against dtb10.dts: A53PLL 0x0b016000/0x40, CPU RCG 0x0b011050/0x08,
+  // efuse1 0x0005c004, efuse 0x0005c00c, mem-acc 0x01946000.
+  uint32_t doClkProbe = 0, reqClkL = 0;
   (void)PE_parse_boot_argn("y35a_cpu_clk_probe", &doClkProbe, sizeof(doClkProbe));
-  if (doClkProbe == 1) {
+  (void)PE_parse_boot_argn("y35a_a53_clk_set", &reqClkL, sizeof(reqClkL));
+  if (doClkProbe == 1 || reqClkL != 0) {
     auto readWin = [](uint32_t base, uint32_t size, const uint32_t *offs,
                       uint32_t *out, unsigned n) -> bool {
       IODeviceMemory *dm = IODeviceMemory::withRange(base, size);
@@ -320,83 +326,284 @@ bool NativeDisplay::start(IOService *provider) {
       mm->release();
       return true;
     };
-    const uint32_t pllOffs[6] = {0x00u, 0x04u, 0x08u, 0x0cu, 0x14u, 0x1cu};
+    const uint32_t pllOffs[7] = {0x00u, 0x04u, 0x08u, 0x0cu, 0x10u, 0x14u, 0x1cu};
     const uint32_t rcgOffs[2] = {0x00u, 0x04u};
-    const bool okP = readWin(0x0b016000u, 0x40u, pllOffs, cpuClkVals, 6);
-    const bool okR = readWin(0x0b011050u, 0x08u, rcgOffs, cpuClkVals + 6, 2);
+    const bool okP = readWin(0x0b016000u, 0x40u, pllOffs, cpuClkVals, 7);
+    const bool okR = readWin(0x0b011050u, 0x08u, rcgOffs, cpuClkVals + 7, 2);
     cpuClkValid = okP && okR;
     if (!cpuClkValid)
       IOLog("Y35A-CPUCLK: map failed pll=%u rcg=%u\n", okP ? 1u : 0u, okR ? 1u : 0u);
 
-    // Read-only PM8916 8916_s2 (VDD_APC, SID=1, periph=0x17, ppid=0x117) via
-    // SPMI PMIC arbiter v2 (offsets verified in I2cCore.h spmi::).
-    IODeviceMemory *cmem = IODeviceMemory::withRange(0x0200f000u, 0x1000u);
-    IOMemoryMap *cm = cmem ? cmem->map(kIOMapInhibitCache) : nullptr;
-    if (cmem) cmem->release();
-    if (cm && cm->getLength() >= 0x1000u) {
-      const uintptr_t cva = static_cast<uintptr_t>(cm->getVirtualAddress());
-      const uint32_t ver = *reinterpret_cast<volatile uint32_t *>(cva);
-      if (ver >= 0x20010000u && ver < 0x30000000u) {
-        for (unsigned a = 0; a < 512u; ++a) {
-          const uint32_t off = 0x800u + 4u * a;
-          if (off + 4u > 0x1000u) break;
-          const uint32_t v = *reinterpret_cast<volatile uint32_t *>(cva + off);
-          if (v && ((v >> 8) & 0xfffu) == 0x117u) {
-            s2Apid = int(a);
-            break;
+    const uint32_t efOffs[2] = {0x04u, 0x0cu};
+    const uint32_t zeroOff = 0u;
+    const bool okEf = readWin(0x0005c000u, 0x1000u, efOffs, fuseVals, 2);
+    const bool okMacc = readWin(0x01946000u, 0x04u, &zeroOff, &fuseVals[2], 1);
+    fuseValid = okEf && okMacc;
+
+    // Read-only PM8916 peripheral probe via SPMI PMIC arbiter v2 OBSRVR (EE=0).
+    auto readPmic = [](uint32_t wantPpid, int &outApid, uint32_t &outOwner,
+                       uint8_t outRegs[6], uint32_t &outErr) {
+      outApid = -1;
+      outOwner = 0;
+      outErr = 0;
+      IODeviceMemory *cmem = IODeviceMemory::withRange(0x0200f000u, 0x1000u);
+      IOMemoryMap *cm = cmem ? cmem->map(kIOMapInhibitCache) : nullptr;
+      if (cmem) cmem->release();
+      if (cm && cm->getLength() >= 0x1000u) {
+        const uintptr_t cva = static_cast<uintptr_t>(cm->getVirtualAddress());
+        const uint32_t ver = *reinterpret_cast<volatile uint32_t *>(cva);
+        if (ver >= 0x20010000u && ver < 0x30000000u) {
+          for (unsigned a = 0; a < 512u; ++a) {
+            const uint32_t off = 0x800u + 4u * a;
+            if (off + 4u > 0x1000u) break;
+            const uint32_t v = *reinterpret_cast<volatile uint32_t *>(cva + off);
+            if (v && ((v >> 8) & 0xfffu) == wantPpid) {
+              outApid = int(a);
+              break;
+            }
           }
+        } else {
+          outErr = 1u;
         }
+        cm->release();
       } else {
-        s2Err = 1u;
+        if (cm) cm->release();
+        outErr = 9u;
       }
-      cm->release();
-    } else {
-      if (cm) cm->release();
-      s2Err = 9u;
-    }
-    if (s2Apid >= 0 && s2Apid < 512) {
+      if (outApid < 0 || outApid >= 512) {
+        if (!outErr) outErr = 2u;
+        return;
+      }
       IODeviceMemory *cnfgMem = IODeviceMemory::withRange(0x0200a000u, 0x1000u);
       IOMemoryMap *cnfg = cnfgMem ? cnfgMem->map(kIOMapInhibitCache) : nullptr;
       if (cnfgMem) cnfgMem->release();
       if (cnfg && cnfg->getLength() >= 0x1000u) {
-        const uint32_t ooff = 0x700u + 4u * unsigned(s2Apid);
+        const uint32_t ooff = 0x700u + 4u * unsigned(outApid);
         if (ooff + 4u <= 0x1000u)
-          s2Owner = *reinterpret_cast<volatile uint32_t *>(
+          outOwner = *reinterpret_cast<volatile uint32_t *>(
               static_cast<uintptr_t>(cnfg->getVirtualAddress()) + ooff);
       }
       if (cnfg) cnfg->release();
 
-      const uint32_t obsOff = 0x8000u * unsigned(s2Apid);  // EE=0
+      const uint32_t obsOff = 0x8000u * unsigned(outApid);  // EE=0
       IODeviceMemory *omem = IODeviceMemory::withRange(0x02c00000u + obsOff, 0x1000u);
       IOMemoryMap *om = omem ? omem->map(kIOMapInhibitCache) : nullptr;
       if (omem) omem->release();
-      if (om && om->getLength() >= 0x1000u) {
-        const uintptr_t ova = static_cast<uintptr_t>(om->getVirtualAddress());
-        static const uint32_t kS2Offs[6] = {0x04u, 0x05u, 0x08u, 0x40u, 0x41u, 0x46u};
-        for (unsigned i = 0; i < 6; ++i) {
-          *reinterpret_cast<volatile uint32_t *>(ova + 0x00u) =
-              (1u << 27) | ((kS2Offs[i] & 0xffu) << 4);
+      if (!om || om->getLength() < 0x1000u) {
+        if (om) om->release();
+        outErr = 10u;
+        return;
+      }
+      const uintptr_t ova = static_cast<uintptr_t>(om->getVirtualAddress());
+      static const uint32_t kOffs[6] = {0x04u, 0x05u, 0x08u, 0x40u, 0x41u, 0x46u};
+      for (unsigned i = 0; i < 6; ++i) {
+        *reinterpret_cast<volatile uint32_t *>(ova + 0x00u) =
+            displaycore::spmiReadCmdV2(uint8_t(kOffs[i]));
+        uint32_t st = 0;
+        for (unsigned polls = 0; polls < 1000u; ++polls) {
+          st = *reinterpret_cast<volatile uint32_t *>(ova + 0x08u);
+          if (st & 0xfu) break;
+        }
+        if (!(st & 1u) || (st & 0xeu)) {
+          outErr = 0x10u | (i << 1) | ((st & 0xeu) ? 1u : 0u);
+          break;
+        }
+        outRegs[i] = uint8_t(*reinterpret_cast<volatile uint32_t *>(ova + 0x18u) & 0xffu);
+      }
+      om->release();
+    };
+    readPmic(0x117u, s2Apid, s2Owner, s2Regs, s2Err);  // 8916_s2 (VDD_APC)
+    if (!s2Err && s2Regs[0] == 0x22u)
+      s2Uv = displaycore::ultSmpsMicrovolts(s2Regs[3], s2Regs[4]);
+    s2Valid = true;
+    readPmic(0x142u, l3Apid, l3Owner, l3Regs, l3Err);  // 8916_l3 (VDD_MX)
+    if (!l3Err && l3Regs[0] == 0x21u)
+      l3Uv = displaycore::ultNldoMicrovolts(l3Regs[3], l3Regs[4]);
+    l3Valid = true;
+
+    // Default-off, guarded A53PLL voltage+clock switch (single-threaded start()).
+    if (reqClkL != 0) {
+      clkSetActive = true;
+      clkSetReqL = reqClkL;
+      clkSetS2Orig = s2Regs[4];
+      clkSetS2Now = s2Regs[4];
+      clkSetRcfgNow = cpuClkVals[8];
+      clkSetPllStNow = cpuClkVals[6];
+      uint32_t tmpCyc = 0;
+      uint64_t tmpNs = 0;
+      clkSetMhzBefore = measureCpuMhz(tmpCyc, tmpNs);
+      clkSetMhzAfter = clkSetMhzBefore;
+
+      const uint8_t targetVs = displaycore::a53TargetVsetForL(reqClkL);
+      const uint32_t targetUv = targetVs ? displaycore::ultSmpsMicrovolts(0u, targetVs) : 0u;
+      if (!targetVs) {
+        clkSetRc = 1u;  // L not in dtb10 OPP allowlist
+      } else if (!cpuClkValid) {
+        clkSetRc = 2u;  // PLL/RCG map failed
+      } else if (cpuClkVals[8] != 0x401u || (cpuClkVals[0] & 7u) != 0u ||
+                 cpuClkVals[2] != 0u || cpuClkVals[3] != 1u) {
+        clkSetRc = 3u;  // unexpected initial RCG/PLL state
+      } else if (s2Err || s2Apid < 0 || (s2Owner & 7u) != 0u ||
+                 s2Regs[0] != 0x22u || s2Regs[1] != 0x0du ||
+                 s2Regs[3] != 0x00u || s2Regs[5] != 0x80u || (s2Regs[2] & 0x80u) == 0u) {
+        clkSetRc = 4u;  // 8916_s2 preconditions failed
+      } else if (l3Err || l3Regs[0] != 0x21u || l3Regs[5] != 0x80u ||
+                 (l3Regs[2] & 0x80u) == 0u) {
+        clkSetRc = 5u;  // 8916_l3 preconditions failed
+      } else if (!displaycore::a53VoltageRampSafe(s2Uv, targetUv, l3Uv)) {
+        clkSetRc = 6u;  // VDD_MX < target VDD_APC or out of TURBO range
+      } else {
+        auto writeObsRead = [&](IOMemoryMap *ch, IOMemoryMap *ob, uint8_t reg,
+                                uint8_t val, uint8_t &rb, uint8_t &st1) -> uint32_t {
+          const uintptr_t cva = static_cast<uintptr_t>(ch->getVirtualAddress());
+          const uintptr_t ova = static_cast<uintptr_t>(ob->getVirtualAddress());
+          *reinterpret_cast<volatile uint32_t *>(cva + 0x10u) = uint32_t(val);
+          __asm__ volatile("dsb sy" ::: "memory");
+          *reinterpret_cast<volatile uint32_t *>(cva + 0x00u) =
+              displaycore::spmiWriteCmdV2(reg);
           uint32_t st = 0;
-          unsigned polls = 0;
-          for (; polls < 1000u; ++polls) {
+          for (unsigned p = 0; p < 1000u; ++p) {
+            st = *reinterpret_cast<volatile uint32_t *>(cva + 0x08u);
+            if (st & 0xfu) break;
+            IODelay(1);
+          }
+          if (!(st & 1u) || (st & 0xeu)) return 0x20u | (st & 0xfu);
+          IODelay(50);
+          *reinterpret_cast<volatile uint32_t *>(ova + 0x00u) =
+              displaycore::spmiReadCmdV2(reg);
+          st = 0;
+          for (unsigned p = 0; p < 1000u; ++p) {
             st = *reinterpret_cast<volatile uint32_t *>(ova + 0x08u);
             if (st & 0xfu) break;
+            IODelay(1);
           }
-          if (!(st & 1u) || (st & 0xeu)) {
-            s2Err = 0x10u | (i << 1) | ((st & 0xeu) ? 1u : 0u);
-            break;
+          if (!(st & 1u) || (st & 0xeu)) return 0x30u | (st & 0xfu);
+          rb = uint8_t(*reinterpret_cast<volatile uint32_t *>(ova + 0x18u) & 0xffu);
+          *reinterpret_cast<volatile uint32_t *>(ova + 0x00u) =
+              displaycore::spmiReadCmdV2(0x08u);
+          st = 0;
+          for (unsigned p = 0; p < 1000u; ++p) {
+            st = *reinterpret_cast<volatile uint32_t *>(ova + 0x08u);
+            if (st & 0xfu) break;
+            IODelay(1);
           }
-          s2Regs[i] = uint8_t(*reinterpret_cast<volatile uint32_t *>(ova + 0x18u) & 0xffu);
+          if (!(st & 1u) || (st & 0xeu)) return 0x40u | (st & 0xfu);
+          st1 = uint8_t(*reinterpret_cast<volatile uint32_t *>(ova + 0x18u) & 0xffu);
+          return 0u;
+        };
+
+        const uint32_t s2Off = 0x8000u * unsigned(s2Apid);  // EE=0
+        IODeviceMemory *chDm = IODeviceMemory::withRange(0x02400000u + s2Off, 0x1000u);
+        IOMemoryMap *chMm = chDm ? chDm->map(kIOMapInhibitCache) : nullptr;
+        if (chDm) chDm->release();
+        IODeviceMemory *obDm = IODeviceMemory::withRange(0x02c00000u + s2Off, 0x1000u);
+        IOMemoryMap *obMm = obDm ? obDm->map(kIOMapInhibitCache) : nullptr;
+        if (obDm) obDm->release();
+        IODeviceMemory *pllDm = IODeviceMemory::withRange(0x0b016000u, 0x40u);
+        IOMemoryMap *pllMm = pllDm ? pllDm->map(kIOMapInhibitCache) : nullptr;
+        if (pllDm) pllDm->release();
+        IODeviceMemory *rcgDm = IODeviceMemory::withRange(0x0b011050u, 0x08u);
+        IOMemoryMap *rcgMm = rcgDm ? rcgDm->map(kIOMapInhibitCache) : nullptr;
+        if (rcgDm) rcgDm->release();
+
+        auto rollbackS2 = [&]() {
+          uint8_t rb = 0, st1 = 0;
+          uint8_t cur = clkSetS2Now;
+          while (cur > clkSetS2Orig) {
+            const uint8_t next = (cur - clkSetS2Orig > 2u) ? uint8_t(cur - 2u) : clkSetS2Orig;
+            if (writeObsRead(chMm, obMm, 0x41u, next, rb, st1) != 0u || rb != next) break;
+            cur = rb;
+            clkSetS2Now = cur;
+          }
+        };
+
+        if (!chMm || chMm->getLength() < 0x1000u || !obMm || obMm->getLength() < 0x1000u ||
+            !pllMm || pllMm->getLength() < 0x40u || !rcgMm || rcgMm->getLength() < 0x08u) {
+          clkSetRc = 7u;  // map failed
+        } else {
+          // Step 8916_s2 up at most +25 mV per step with readback + VREG_OK check.
+          uint8_t cur = clkSetS2Orig, rb = 0, st1 = 0;
+          uint32_t wrErr = 0u;
+          while (cur < targetVs) {
+            const uint8_t next = (targetVs - cur > 2u) ? uint8_t(cur + 2u) : targetVs;
+            wrErr = writeObsRead(chMm, obMm, 0x41u, next, rb, st1);
+            if (wrErr != 0u || rb != next || (st1 & 0x80u) == 0u) {
+              if (!wrErr) wrErr = 0x50u;
+              break;
+            }
+            cur = rb;
+            clkSetS2Now = cur;
+          }
+          if (wrErr != 0u || clkSetS2Now != targetVs) {
+            rollbackS2();
+            clkSetRc = wrErr ? wrErr : 0x51u;
+          } else {
+            const uintptr_t pva = static_cast<uintptr_t>(pllMm->getVirtualAddress());
+            const uintptr_t rva = static_cast<uintptr_t>(rcgMm->getVirtualAddress());
+            auto rd32v = [](uintptr_t a) { return *reinterpret_cast<volatile uint32_t *>(a); };
+            auto wr32v = [](uintptr_t a, uint32_t v) { *reinterpret_cast<volatile uint32_t *>(a) = v; };
+            const uint32_t cmdOld = rd32v(rva + 0x00u);
+            wr32v(pva + 0x04u, reqClkL);
+            __asm__ volatile("dsb sy" ::: "memory");
+            wr32v(pva + 0x00u, 0x2u);  // PLL_BYPASSNL
+            IODelay(5);
+            wr32v(pva + 0x00u, 0x6u);  // PLL_BYPASSNL | PLL_RESET_N
+            IODelay(50);
+            uint32_t pst = 0;
+            bool locked = false;
+            for (unsigned p = 0; p < 500u; ++p) {
+              pst = rd32v(pva + 0x1cu);
+              if (pst & (1u << 16)) { locked = true; break; }
+              IODelay(1);
+            }
+            clkSetPllStNow = pst;
+            if (!locked) {
+              wr32v(pva + 0x00u, 0x0u);
+              __asm__ volatile("dsb sy" ::: "memory");
+              rollbackS2();
+              clkSetRc = 0x60u;  // A53PLL lock timeout
+            } else {
+              wr32v(pva + 0x00u, 0x7u);  // PLL_BYPASSNL | PLL_RESET_N | PLL_OUTCTRL
+              __asm__ volatile("dsb sy" ::: "memory");
+              wr32v(rva + 0x04u, 0x501u);  // SRC_SEL=5 (A53PLL), HID_DIV=1
+              __asm__ volatile("dsb sy" ::: "memory");
+              wr32v(rva + 0x00u, cmdOld | 1u);  // UPDATE
+              bool updated = false;
+              for (unsigned p = 0; p < 1000u; ++p) {
+                if ((rd32v(rva + 0x00u) & 1u) == 0u) { updated = true; break; }
+                IODelay(1);
+              }
+              if (!updated) {
+                wr32v(rva + 0x04u, 0x401u);
+                __asm__ volatile("dsb sy" ::: "memory");
+                wr32v(rva + 0x00u, cmdOld | 1u);
+                for (unsigned p = 0; p < 1000u; ++p) {
+                  if ((rd32v(rva + 0x00u) & 1u) == 0u) break;
+                  IODelay(1);
+                }
+                wr32v(pva + 0x00u, 0x0u);
+                __asm__ volatile("dsb sy" ::: "memory");
+                rollbackS2();
+                clkSetRc = 0x61u;  // RCG update timeout
+              } else {
+                IODelay(10);
+                clkSetPllStNow = rd32v(pva + 0x1cu);
+                clkSetRcfgNow = rd32v(rva + 0x04u);
+                clkSetMhzAfter = measureCpuMhz(tmpCyc, tmpNs);
+                clkSetRc = 0u;
+              }
+            }
+          }
         }
-        s2Valid = true;
-      } else {
-        s2Err = 10u;
+        if (rcgMm) rcgMm->release();
+        if (pllMm) pllMm->release();
+        if (obMm) obMm->release();
+        if (chMm) chMm->release();
       }
-      if (om) om->release();
-    } else if (!s2Err) {
-      s2Err = 2u;
+      IOLog("Y35A-CLKSET: reqL=%u rc=0x%x s2=%02x->%02x l3Uv=%u mhz=%u->%u rcfg=%08x pllSt=%08x\n",
+            clkSetReqL, clkSetRc, unsigned(clkSetS2Orig), unsigned(clkSetS2Now),
+            l3Uv, clkSetMhzBefore, clkSetMhzAfter, clkSetRcfgNow, clkSetPllStNow);
     }
-    s2Valid = true;
   }
 
   // Synthetic VSync: boot-arg y35a_vsync_hz (W38A-2: default 60, clamp <=60,
@@ -1163,13 +1370,24 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
       IOLog("Y35A-CPU: est_mhz=%u ns=%llu cycles=%u\n", cpuMhz,
             static_cast<unsigned long long>(cpuNs), cpuCycles);
     if (cpuClkValid)
-      IOLog("Y35A-CPUCLK: mode=%08x l=%08x m=%08x n=%08x cfg=%08x st=%08x cmd=%08x rcfg=%08x\n",
+      IOLog("Y35A-CPUCLK: mode=%08x l=%08x m=%08x n=%08x uctl=%08x cfg=%08x st=%08x cmd=%08x rcfg=%08x\n",
             cpuClkVals[0], cpuClkVals[1], cpuClkVals[2], cpuClkVals[3],
-            cpuClkVals[4], cpuClkVals[5], cpuClkVals[6], cpuClkVals[7]);
+            cpuClkVals[4], cpuClkVals[5], cpuClkVals[6], cpuClkVals[7], cpuClkVals[8]);
     if (s2Valid)
-      IOLog("Y35A-S2: apid=%d own=0x%08x ee=%u type=%02x sub=%02x st=%02x vr=%02x vs=%02x en=%02x err=0x%x\n",
+      IOLog("Y35A-S2: apid=%d own=0x%08x ee=%u type=%02x sub=%02x st=%02x vr=%02x vs=%02x en=%02x uv=%u err=0x%x\n",
             s2Apid, s2Owner, s2Owner & 7u, s2Regs[0], s2Regs[1], s2Regs[2],
-            s2Regs[3], s2Regs[4], s2Regs[5], s2Err);
+            s2Regs[3], s2Regs[4], s2Regs[5], s2Uv, s2Err);
+    if (l3Valid)
+      IOLog("Y35A-L3: apid=%d own=0x%08x ee=%u type=%02x sub=%02x st=%02x vr=%02x vs=%02x en=%02x uv=%u err=0x%x\n",
+            l3Apid, l3Owner, l3Owner & 7u, l3Regs[0], l3Regs[1], l3Regs[2],
+            l3Regs[3], l3Regs[4], l3Regs[5], l3Uv, l3Err);
+    if (fuseValid)
+      IOLog("Y35A-FUSE: ef1=%08x ef2=%08x macc=%08x\n",
+            fuseVals[0], fuseVals[1], fuseVals[2]);
+    if (clkSetActive)
+      IOLog("Y35A-CLKSET: reqL=%u rc=0x%x s2=%02x->%02x l3Uv=%u mhz=%u->%u rcfg=%08x pllSt=%08x\n",
+            clkSetReqL, clkSetRc, unsigned(clkSetS2Orig), unsigned(clkSetS2Now),
+            l3Uv, clkSetMhzBefore, clkSetMhzAfter, clkSetRcfgNow, clkSetPllStNow);
     const unsigned hs = (&native_hid_digitizer_started != nullptr)
                             ? unsigned(native_hid_digitizer_started)
                             : 0xeeu;

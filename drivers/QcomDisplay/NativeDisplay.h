@@ -72,12 +72,23 @@ class NativeDisplay : public IOMobileFramebuffer {
   bool probeFull = false;
   uint32_t cpuMhz = 0, cpuCycles = 0;  // set once in start() when y35a_cpu_mhz=1
   uint64_t cpuNs = 0;
-  bool cpuClkValid = false;            // set once in start() when y35a_cpu_clk_probe=1
-  uint32_t cpuClkVals[8] = {};         // MODE,L,M,N,CONFIG_CTL,STATUS,CMD_RCGR,CFG_RCGR
-  bool s2Valid = false;                // set once in start() when y35a_cpu_clk_probe=1
+  bool cpuClkValid = false;            // set once in start() when y35a_cpu_clk_probe=1 or clk_set
+  uint32_t cpuClkVals[9] = {};         // MODE,L,M,N,USER_CTL,CONFIG_CTL,STATUS,CMD_RCGR,CFG_RCGR
+  bool s2Valid = false;                // PM8916 8916_s2 (VDD_APC, ppid=0x117)
   int s2Apid = -1;
-  uint32_t s2Owner = 0, s2Err = 0;
+  uint32_t s2Owner = 0, s2Err = 0, s2Uv = 0;
   uint8_t s2Regs[6] = {};              // type,subtype,status1,vrange,vset,enable
+  bool l3Valid = false;                // PM8916 8916_l3 (VDD_MX, ppid=0x142)
+  int l3Apid = -1;
+  uint32_t l3Owner = 0, l3Err = 0, l3Uv = 0;
+  uint8_t l3Regs[6] = {};              // type,subtype,status1,vrange,vset,enable
+  bool fuseValid = false;              // efuse1/efuse + mem-acc
+  uint32_t fuseVals[3] = {};           // 0x5c004, 0x5c00c, 0x1946000
+  bool clkSetActive = false;           // set once in start() when y35a_a53_clk_set != 0
+  uint32_t clkSetReqL = 0, clkSetRc = 0;
+  uint8_t clkSetS2Orig = 0, clkSetS2Now = 0;
+  uint32_t clkSetMhzBefore = 0, clkSetMhzAfter = 0;
+  uint32_t clkSetRcfgNow = 0, clkSetPllStNow = 0;
   // Shared concurrent clients (no exclusive open). All guarded by gate.
   uint32_t activeClients = 0;
   IOMobileFramebufferUserClient *clients[kMaxDisplayClients] = {};

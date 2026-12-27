@@ -1134,6 +1134,50 @@ inline uint32_t estimateMhz(uint64_t cycles, uint64_t elapsedNs) {
   return uint32_t((cycles * 1000ull) / elapsedNs);
 }
 
+// PM8916 ULT_LO_SMPS (type=0x22, sub=0x0d) voltage decode from Linux
+// drivers/regulator/qcom_spmi-regulator.c ult_lo_smps_ranges[].
+inline uint32_t ultSmpsMicrovolts(uint8_t vrange, uint8_t vset) {
+  if (vrange == 0u && vset <= 95u) return 375000u + uint32_t(vset) * 12500u;
+  if (vrange == 1u && vset <= 31u) return 750000u + uint32_t(vset) * 25000u;
+  return 0u;
+}
+
+// PM8916 ULT_NLDO (type=0x21) voltage decode from ult_nldo_ranges[].
+inline uint32_t ultNldoMicrovolts(uint8_t vrange, uint8_t vset) {
+  if (vrange == 0u && vset <= 93u) return 375000u + uint32_t(vset) * 12500u;
+  return 0u;
+}
+
+// Strict allowlist for MSM8916 A53PLL L values present in dtb10.dts OPP tables
+// (998.4 / 1094.4 / 1152.0 / 1209.6 MHz). Returns safe TURBO-band 8916_s2
+// range-0 vset (1.250..1.325 V, floor=1.2125 V, ceiling=1.350 V), or 0.
+inline uint8_t a53TargetVsetForL(uint32_t pllL) {
+  switch (pllL) {
+    case 52u: return 0x46u;  // 998.4 MHz  -> 1.250 V
+    case 57u: return 0x48u;  // 1094.4 MHz -> 1.275 V
+    case 60u: return 0x4au;  // 1152.0 MHz -> 1.300 V
+    case 63u: return 0x4cu;  // 1209.6 MHz -> 1.325 V
+    default: return 0u;
+  }
+}
+
+// SPMI PMIC arbiter v2 command words (bc=0 -> 1 byte).
+constexpr uint32_t spmiWriteCmdV2(uint8_t reg) {
+  return (0u << 27) | (uint32_t(reg) << 4);  // PMIC_ARB_OP_EXT_WRITEL = 0
+}
+constexpr uint32_t spmiReadCmdV2(uint8_t reg) {
+  return (1u << 27) | (uint32_t(reg) << 4);  // PMIC_ARB_OP_EXT_READL = 1
+}
+
+// Guard rail before raising 8916_s2 (VDD_APC): require valid NOM/TURBO start
+// voltage, TURBO target inside [1.2125 V, 1.350 V], non-decreasing ramp, and
+// VDD_MX (8916_l3) already at or above the target VDD_APC voltage.
+inline bool a53VoltageRampSafe(uint32_t s2Uv, uint32_t targetUv, uint32_t l3Uv) {
+  return s2Uv >= 1050000u && s2Uv <= 1350000u &&
+         targetUv >= 1212500u && targetUv <= 1350000u &&
+         targetUv >= s2Uv && l3Uv >= targetUv;
+}
+
 }  // namespace displaycore
 
 #endif  // QCOMDISPLAY_DISPLAYCORE_H
