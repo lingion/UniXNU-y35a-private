@@ -243,6 +243,42 @@ bool NativeDisplay::start(IOService *provider) {
   (void)PE_parse_boot_argn("y35a_fb_perf", &perf, sizeof(perf));
   session.sparseFullScan = perf == 1 && !probeFrom;
 
+  // Optional one-shot CNTPCT-calibrated ALU loop (default 0 = off).
+  uint32_t doCpuMhz = 0;
+  (void)PE_parse_boot_argn("y35a_cpu_mhz", &doCpuMhz, sizeof(doCpuMhz));
+  if (doCpuMhz == 1) {
+    constexpr uint32_t kIters = 250000u;
+    constexpr uint32_t kAddsPerIter = 8u;
+    uint32_t acc = 0, step = 1;
+    const uint64_t t0 = mach_absolute_time();
+    for (uint32_t i = 0; i < kIters; ++i) {
+#if defined(__aarch64__)
+      __asm__ volatile(
+          "add %w0, %w0, %w1\n"
+          "add %w0, %w0, %w1\n"
+          "add %w0, %w0, %w1\n"
+          "add %w0, %w0, %w1\n"
+          "add %w0, %w0, %w1\n"
+          "add %w0, %w0, %w1\n"
+          "add %w0, %w0, %w1\n"
+          "add %w0, %w0, %w1\n"
+          : "+r"(acc)
+          : "r"(step));
+#else
+      acc += step * kAddsPerIter;
+#endif
+    }
+    const uint64_t t1 = mach_absolute_time();
+    uint64_t ns = 0;
+    absolutetime_to_nanoseconds(t1 - t0, &ns);
+    cpuCycles = kIters * kAddsPerIter;
+    cpuNs = ns;
+    cpuMhz = displaycore::estimateMhz(cpuCycles, ns);
+    (void)acc;
+    IOLog("Y35A-CPU: est_mhz=%u ns=%llu cycles=%u\n", cpuMhz,
+          static_cast<unsigned long long>(cpuNs), cpuCycles);
+  }
+
   // Synthetic VSync: boot-arg y35a_vsync_hz (W38A-2: default 60, clamp <=60,
   // explicit 0 = off). resolveVsyncHz is the host-tested policy.
   uint32_t hzArg = 0;
@@ -684,6 +720,8 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   const uint32_t rejBefore = session.rejected;
   const uint32_t dropsBefore = session.dropped;
   const bool holding = session.heldBlits < session.holdBlits;
+  const uint64_t entryTicks =
+      call.sel == displaycore::kSelSwapEnd ? mach_absolute_time() : 0ull;
   const uint32_t rc = displaycore::dispatch(session, &fb, call);
   // W36B-2: the SwapEnd blit above wrote the write-combined FB; fence it before
   // the gate is released and the swap is reported complete to userspace.
@@ -700,6 +738,15 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   // copy log fields under gate; IOLog only after unlock
   const uint32_t swaps = session.swaps, dropped = session.dropped;
   const uint32_t layers = session.lastSwapLayers;
+  displaycore::Session::TimingSnapshot perfSnap = {};
+  bool havePerf = false;
+  if (call.sel == displaycore::kSelSwapEnd && swaps != before && layers > 0) {
+    uint64_t entryNs = 0, exitNs = 0;
+    absolutetime_to_nanoseconds(entryTicks, &entryNs);
+    absolutetime_to_nanoseconds(ktime, &exitNs);
+    session.perfStats.record(entryNs, exitNs);
+    havePerf = session.perfStats.takeIf(10u, perfSnap);
+  }
   const uint32_t id0 = session.lastSwapIds[0], id1 = session.lastSwapIds[1],
                  id2 = session.lastSwapIds[2];
   const uint32_t defId = session.defaultSurface;
@@ -737,22 +784,32 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   // Sample only complete wire frames, after the barrier and before unlock.
   FbPxProbe probe = {};
   static char thumb[18][33];  // Only the first successful probe at the exact target writes.
+  static char lumaThumb[18][33];
+  static uint8_t lumaLo = 0, lumaHi = 0;
   char last420[144];
   last420[0] = 0;
-  const bool report420 = isSwapEnd && swaps != before && swaps % 150 == 0;
-  if (report420) native_iosurface_copy420(session.resolver.ctx, last420);
+  const bool reportLate =
+      isSwapEnd && swaps != before && (swaps == 15 || swaps == 60 || swaps % 150 == 0);
+  if (reportLate) native_iosurface_copy420(session.resolver.ctx, last420);
   if (probeFrom && probeLines < 2 && isSwapEnd && !rejected && swaps != before &&
       swaps >= probeFrom && (!probeLines || uint32_t(swaps - probeLast) >= 60) &&
       !holding && layers && blitValid && !why && !skipInv && dropped == dropsBefore &&
       sampleFb(fb, probeFull, probeLines, probe)) {
     if (swaps == probeFrom) {
+      uint8_t luma[18][32];
       for (unsigned y = 0; y < 18; ++y) {
         for (unsigned x = 0; x < 32; ++x) {
           const uint32_t c = rgbaAt(fb, 40 * y + 20, fb.h - 1 - (40 * x + 20));
           const unsigned rgb = (c >> 26 & 48) | (c >> 20 & 12) | (c >> 14 & 3);
           thumb[y][x] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[rgb];
+          const uint32_t r = (c >> 24) & 0xffu;
+          const uint32_t g = (c >> 16) & 0xffu;
+          const uint32_t b = (c >> 8) & 0xffu;
+          luma[y][x] = uint8_t((r * 3u + g * 6u + b) / 10u);
         }
+        thumb[y][32] = '\0';
       }
+      displaycore::encodeLumaThumb(luma, lumaThumb, &lumaLo, &lumaHi);
     }
     probeLast = swaps;
     ++probeLines;
@@ -928,9 +985,21 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
           "fnv=%08x mid=%08x tl=%08x tr=%08x bl=%08x br=%08x\n",
           swaps, blitSid, uint32_t(ktime >> 32), uint32_t(ktime), probe.bgr ? "BGR" : "RGB",
           probe.nz, probe.n, probe.hash, probe.mid, probe.tl, probe.tr, probe.bl, probe.br);
-  if (probe.n && swaps == probeFrom)
+  if (havePerf)
+    IOLog("Y35A-DISP: Perf swap=%u n=%u blitUs=%u/%u/%u gapUs=%u/%u/%u\n",
+          swaps, perfSnap.n, perfSnap.blitMinUs, perfSnap.blitAvgUs, perfSnap.blitMaxUs,
+          perfSnap.gapMinUs, perfSnap.gapAvgUs, perfSnap.gapMaxUs);
+  if (probe.n && swaps == probeFrom) {
     for (unsigned y = 0; y < 18; ++y) IOLog("FbThumb %u %02u:%s\n", swaps, y, thumb[y]);
-  if (report420) IOLog("Y35A-IOSURF: 420last swap=%u %s\n", swaps, last420[0] ? last420 : "none");
+    IOLog("LumaThumb %u range=%02x..%02x\n", swaps, unsigned(lumaLo), unsigned(lumaHi));
+    for (unsigned y = 0; y < 18; ++y) IOLog("LumaThumb %u %02u:%s\n", swaps, y, lumaThumb[y]);
+  }
+  if (reportLate) {
+    IOLog("Y35A-IOSURF: 420last swap=%u %s\n", swaps, last420[0] ? last420 : "none");
+    if (cpuNs)
+      IOLog("Y35A-CPU: est_mhz=%u ns=%llu cycles=%u\n", cpuMhz,
+            static_cast<unsigned long long>(cpuNs), cpuCycles);
+  }
   /*
    * Per-pid IOSurface create counts. The IOLog ring is a fixed window, so the
    * create lines from SpringBoard's bring-up are gone by capture time; these

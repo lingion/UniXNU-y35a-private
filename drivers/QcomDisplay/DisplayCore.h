@@ -770,6 +770,54 @@ struct Session {
   uint32_t lastFirstX = 0, lastFirstY = 0;
   // W37B-2: bbox/first/4-sample scan of the source on swap 1 and swap 10 only.
   BlitBox lastBox = {0, 0, 0, 0, 0, 0, {0, 0, 0, 0}};
+  // v87: kernel blit vs userspace inter-frame gap (nanoseconds -> microseconds).
+  struct TimingSnapshot {
+    uint32_t n;
+    uint32_t blitMinUs, blitAvgUs, blitMaxUs;
+    uint32_t gapMinUs, gapAvgUs, gapMaxUs;
+  };
+  struct TimingStats {
+    uint32_t n = 0;
+    uint64_t prevExitNs = 0;
+    uint32_t blitMinUs = 0, blitMaxUs = 0;
+    uint64_t blitSumUs = 0;
+    uint32_t gapN = 0, gapMinUs = 0, gapMaxUs = 0;
+    uint64_t gapSumUs = 0;
+    void record(uint64_t entryNs, uint64_t exitNs) {
+      const uint32_t blitUs =
+          exitNs >= entryNs ? uint32_t((exitNs - entryNs) / 1000ull) : 0u;
+      if (n == 0 || blitUs < blitMinUs) blitMinUs = blitUs;
+      if (n == 0 || blitUs > blitMaxUs) blitMaxUs = blitUs;
+      blitSumUs += blitUs;
+      ++n;
+      if (prevExitNs != 0 && entryNs >= prevExitNs) {
+        const uint32_t gapUs = uint32_t((entryNs - prevExitNs) / 1000ull);
+        if (gapN == 0 || gapUs < gapMinUs) gapMinUs = gapUs;
+        if (gapN == 0 || gapUs > gapMaxUs) gapMaxUs = gapUs;
+        gapSumUs += gapUs;
+        ++gapN;
+      }
+      prevExitNs = exitNs;
+    }
+    bool takeIf(uint32_t minSamples, TimingSnapshot &out) {
+      if (n < minSamples) return false;
+      out.n = n;
+      out.blitMinUs = blitMinUs;
+      out.blitAvgUs = uint32_t(blitSumUs / n);
+      out.blitMaxUs = blitMaxUs;
+      out.gapMinUs = gapN ? gapMinUs : 0u;
+      out.gapAvgUs = gapN ? uint32_t(gapSumUs / gapN) : 0u;
+      out.gapMaxUs = gapN ? gapMaxUs : 0u;
+      n = 0;
+      blitMinUs = blitMaxUs = 0;
+      blitSumUs = 0;
+      gapN = 0;
+      gapMinUs = gapMaxUs = 0;
+      gapSumUs = 0;
+      return true;
+    }
+  };
+  TimingStats perfStats;
   uint32_t holdBlits = 0;
   uint32_t heldBlits = 0;  // swaps actually held so far
   // SetColorRemapMode / GetColorRemapMode round-trip value.
@@ -1013,6 +1061,34 @@ inline uint32_t dispatch(Session &s, Fb *fb, const Call &c) {
               // Dithering/VideoPowerSavings/BrightnessCorrection/ChangeFrameInfo
       produce(c, 0); return Ok;
   }
+}
+
+inline void encodeLumaThumb(const uint8_t luma[18][32], char out[18][33],
+                            uint8_t *loOut, uint8_t *hiOut) {
+  static const char kHex[] = "0123456789abcdef";
+  uint8_t lo = 255, hi = 0;
+  for (uint32_t y = 0; y < 18; ++y) {
+    for (uint32_t x = 0; x < 32; ++x) {
+      const uint8_t v = luma[y][x];
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  }
+  const uint32_t span = uint32_t(hi - lo);
+  for (uint32_t y = 0; y < 18; ++y) {
+    for (uint32_t x = 0; x < 32; ++x) {
+      const uint32_t q = span ? (uint32_t(luma[y][x] - lo) * 15u + span / 2u) / span : 0u;
+      out[y][x] = kHex[q > 15u ? 15u : q];
+    }
+    out[y][32] = '\0';
+  }
+  if (loOut) *loOut = lo;
+  if (hiOut) *hiOut = hi;
+}
+
+inline uint32_t estimateMhz(uint64_t cycles, uint64_t elapsedNs) {
+  if (!elapsedNs) return 0u;
+  return uint32_t((cycles * 1000ull) / elapsedNs);
 }
 
 }  // namespace displaycore

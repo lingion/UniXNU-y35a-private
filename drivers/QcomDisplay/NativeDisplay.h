@@ -70,6 +70,8 @@ class NativeDisplay : public IOMobileFramebuffer {
   displaycore::Fb fb = {};
   uint32_t probeFrom = 0, probeLast = 0, probeLines = 0;  // gate
   bool probeFull = false;
+  uint32_t cpuMhz = 0, cpuCycles = 0;  // set once in start() when y35a_cpu_mhz=1
+  uint64_t cpuNs = 0;
   // Shared concurrent clients (no exclusive open). All guarded by gate.
   uint32_t activeClients = 0;
   IOMobileFramebufferUserClient *clients[kMaxDisplayClients] = {};

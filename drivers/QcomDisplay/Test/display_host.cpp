@@ -1086,6 +1086,38 @@ int main() {
     puts("29. sel=55 SetMatrix exact-shape no-op; sel=54/27 stay refused: ok");
   }
 
+  // 30. v87: TimingStats, encodeLumaThumb stretch/flat, estimateMhz.
+  {
+    Session::TimingStats ts;
+    Session::TimingSnapshot snap = {};
+    assert(!ts.takeIf(2, snap));
+    ts.record(1000000ull, 1020000ull);  // blit=20us, no gap yet
+    assert(!ts.takeIf(2, snap));
+    ts.record(1520000ull, 1560000ull);  // gap=500us, blit=40us
+    assert(ts.takeIf(2, snap));
+    assert(snap.n == 2 && snap.blitMinUs == 20 && snap.blitAvgUs == 30 && snap.blitMaxUs == 40);
+    assert(snap.gapMinUs == 500 && snap.gapAvgUs == 500 && snap.gapMaxUs == 500);
+    assert(!ts.takeIf(1, snap));
+
+    uint8_t luma[18][32] = {};
+    for (uint32_t y = 0; y < 18; ++y)
+      for (uint32_t x = 0; x < 32; ++x) luma[y][x] = 0xde;
+    char out[18][33] = {};
+    uint8_t lo = 0, hi = 0;
+    encodeLumaThumb(luma, out, &lo, &hi);
+    assert(lo == 0xde && hi == 0xde && out[0][0] == '0' && out[17][31] == '0' && out[0][32] == '\0');
+    luma[0][0] = 0xde;
+    luma[17][31] = 0xff;
+    luma[9][15] = 0xef;
+    encodeLumaThumb(luma, out, &lo, &hi);
+    assert(lo == 0xde && hi == 0xff && out[0][0] == '0' && out[17][31] == 'f');
+    assert(out[9][15] >= '7' && out[9][15] <= '9');
+
+    assert(estimateMhz(2000000ull, 0ull) == 0u);
+    assert(estimateMhz(2000000ull, 1666666ull) == 1200u);
+    puts("30. v87 TimingStats, encodeLumaThumb, estimateMhz: ok");
+  }
+
   puts("display_host: all passed");
   return 0;
 }
