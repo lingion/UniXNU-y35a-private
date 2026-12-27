@@ -66,6 +66,7 @@ struct Config {
   char family_prefix[8] = "S3202";
   rmi::Dim ts = rmi::TS_DIM;
   rmi::Dim lcd = rmi::LCD_DIM;
+  bool logicalCanvasOn = false;     // v98: default-off y35a_logical_canvas=1 (1008x1792)
   uint32_t slave_addr = 0x20;       // DT reg of rmi4 (ADT writes 0x20)
 };
 
@@ -197,6 +198,10 @@ inline void encodeBlob(const rmi::TouchFrame &fr, const digitizerboot::Config &c
     if (!fg.on) continue;
     unsigned lx, ly;
     rmi::mapPoint(fg.x, fg.y, cfg.ts, cfg.lcd, lx, ly);
+    if (cfg.logicalCanvasOn) {
+      lx = rmi::physToLogical(lx);
+      ly = rmi::physToLogical(ly);
+    }
     uint8_t *slot = out + 1 + count * kBlobSlotBytes;
     slot[0] = uint8_t(fg.id);
     slot[1] = uint8_t(lx & 0xff);

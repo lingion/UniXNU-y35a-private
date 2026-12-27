@@ -606,6 +606,11 @@ struct Dim { unsigned w, h; };
 // boot defaults, not hard-wired constants of the mapping itself.
 constexpr Dim TS_DIM = {1266, 2220};
 constexpr Dim LCD_DIM = {720, 1280};
+constexpr Dim LCD_LOGICAL_DIM = {1008, 1792};
+
+// Shared with drivers/QcomDisplay/DisplayCore.h::physToLogical (keep in sync).
+// Physical index p -> logical index (0->0, 360->504, 719->1007, 1279->1791).
+constexpr unsigned physToLogical(unsigned p) { return (7u * p + 2u) / 5u; }
 
 inline void mapPoint(unsigned tx, unsigned ty, const Dim &ts, const Dim &lcd,
                      unsigned &lx, unsigned &ly) {

@@ -681,6 +681,29 @@ int main() {
       assert(blob[0] == digitizerboot::kMaxContacts);
       puts("17d. MT1 blob: count + mapped LE + flags + cap: ok");
     }
+
+    // 17e. v98: y35a_logical_canvas=1 7/5 touch scaling parity.
+    {
+      assert(rmi::physToLogical(0) == 0);
+      assert(rmi::physToLogical(360) == 504);
+      assert(rmi::physToLogical(719) == 1007);
+      assert(rmi::physToLogical(1279) == 1791);
+      digitizerboot::Config lcfg = cfg;
+      lcfg.logicalCanvasOn = true;
+      rmi::TouchFrame fr;
+      fr.nfingers = 2;
+      fr.f[0] = rmi::Finger{0, 0, 0, 0, 0, 0, 30, true, false};
+      fr.f[1] = rmi::Finger{1, 1265, 2219, 0, 0, 0, 200, true, false};
+      uint8_t blob[digitizerboot::kBlobBytes];
+      digitizerboot::encodeBlob(fr, lcfg, blob);
+      assert(blob[0] == 2);
+      const uint8_t *s0 = blob + 1;
+      const uint8_t *s1 = blob + 1 + digitizerboot::kBlobSlotBytes;
+      assert(s0[1] == 0 && s0[2] == 0 && s0[3] == 0 && s0[4] == 0);
+      assert((unsigned(s1[1]) | (unsigned(s1[2]) << 8)) == 1007);
+      assert((unsigned(s1[3]) | (unsigned(s1[4]) << 8)) == 1791);
+      puts("17e. v98 logical canvas touch 7/5 scaling: ok");
+    }
   }
 
   puts("QcomTouch T3.2 host suite: all checks passed");
