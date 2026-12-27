@@ -1,0 +1,450 @@
+--- a/osfmk/arm64/locore.s
++++ b/osfmk/arm64/locore.s
+@@ -1365,6 +1365,40 @@
+ 	.quad	0
+ 	.globl EXT(y35a_cpu1_beacon_tramp_end)
+ LEXT(y35a_cpu1_beacon_tramp_end)
++
++/*
++ * v101: PIC CPU1 SMP entry trampoline (default off, gated by y35a_smp=1).
++ * Runs with MMU off on CPU1: records 0xE5 beacon, sets x20=boot_args_pa,
++ * x21=cpu1_data_pa, and branches to start_cpu_paddr.
++ */
++	.align 3
++	.globl EXT(y35a_cpu1_smp_tramp)
++LEXT(y35a_cpu1_smp_tramp)
++	msr		OSLAR_EL1, xzr
++	msr		DAIFSet, #0xf
++	ldr		x0, Lsmp_beacon_pa
++	ldr		x1, Lsmp_beacon_val
++	str		x1, [x0]
++	dsb		sy
++	dc		civac, x0
++	dsb		sy
++	ldr		x20, Lsmp_boot_args_pa
++	ldr		x21, Lsmp_cpu1_data_pa
++	ldr		x2, Lsmp_start_cpu_pa
++	br		x2
++	.align 3
++Lsmp_beacon_pa:
++	.quad	0
++Lsmp_beacon_val:
++	.quad	0
++Lsmp_boot_args_pa:
++	.quad	0
++Lsmp_cpu1_data_pa:
++	.quad	0
++Lsmp_start_cpu_pa:
++	.quad	0
++	.globl EXT(y35a_cpu1_smp_tramp_end)
++LEXT(y35a_cpu1_smp_tramp_end)
+ #endif /* XNU_Y35A_A53 && !__ARM_16K_PG__ */
+ 
+ /* ARM64_TODO Is globals_asm.h needed? */
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -52,6 +52,9 @@
+ #include <vm/vm_map.h>
+ #include <pexpert/arm/protos.h>
+ #include <pexpert/device_tree.h>
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#include <pexpert/pexpert.h>
++#endif
+ #include <sys/kdebug.h>
+ #include <arm/machine_routines.h>
+ 
+@@ -640,8 +643,15 @@
+ 
+ 		configure_coresight_registers(cpu_data_ptr);
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++		CleanPoC_DcacheRegion((vm_offset_t)&CpuDataEntries[cpu], (unsigned)sizeof(cpu_data_entry_t));
++		CleanPoC_DcacheRegion((vm_offset_t)cpu_data_ptr, (unsigned)sizeof(cpu_data_t));
++		CleanPoC_DcacheRegion((vm_offset_t)&ResetHandlerData, (unsigned)sizeof(ResetHandlerData));
++		__asm__ volatile ("dsb sy" ::: "memory");
++#else
+ 		flush_dcache((vm_offset_t)&CpuDataEntries[cpu], sizeof(cpu_data_entry_t), FALSE);
+ 		flush_dcache((vm_offset_t)cpu_data_ptr, sizeof(cpu_data_t), FALSE);
++#endif
+ 		(void) PE_cpu_start(cpu_data_ptr->cpu_id, (vm_offset_t)NULL, (vm_offset_t)NULL);
+ 	}
+ 
+@@ -868,8 +878,59 @@
+ 	}
+ 	return pa;
+ }
++
++extern const uint8_t y35a_cpu1_smp_tramp[];
++extern const uint8_t y35a_cpu1_smp_tramp_end[];
++
++uint64_t y35a_cpu_data_paddr(unsigned cpu);
++uint64_t
++y35a_cpu_data_paddr(unsigned cpu)
++{
++#if MAX_CPUS > 1
++	if (cpu >= MAX_CPUS) {
++		return 0;
++	}
++	return (uint64_t)(uintptr_t)CpuDataEntries[cpu].cpu_data_paddr;
++#else
++	(void)cpu;
++	return 0;
+ #endif
++}
+ 
++uint64_t y35a_cpu1_smp_prep(uint64_t beacon_pa, uint64_t beacon_val, uint64_t cpu1_data_pa);
++uint64_t
++y35a_cpu1_smp_prep(uint64_t beacon_pa, uint64_t beacon_val, uint64_t cpu1_data_pa)
++{
++	static uint8_t smp_page[4096] __attribute__((aligned(4096)));
++	size_t len = (size_t)(y35a_cpu1_smp_tramp_end - y35a_cpu1_smp_tramp);
++	uint64_t boot_args_pa = (uint64_t)ml_vtophys((vm_offset_t)PE_state.bootArgs);
++	uint64_t start_pa = (uint64_t)start_cpu_paddr;
++	if (len < 40 || len > sizeof(smp_page) || boot_args_pa == 0 || cpu1_data_pa == 0 || start_pa == 0) {
++		return 0;
++	}
++	for (size_t i = 0; i < sizeof(smp_page); ++i) {
++		smp_page[i] = 0;
++	}
++	for (size_t i = 0; i < len; ++i) {
++		smp_page[i] = y35a_cpu1_smp_tramp[i];
++	}
++	uint64_t words[5] = { beacon_pa, beacon_val, boot_args_pa, cpu1_data_pa, start_pa };
++	for (unsigned w = 0; w < 5; ++w) {
++		for (unsigned i = 0; i < 8; ++i) {
++			smp_page[len - 40 + w * 8 + i] = (uint8_t)(words[w] >> (8U * i));
++		}
++	}
++	CleanPoC_DcacheRegion((vm_offset_t)smp_page, (unsigned)sizeof(smp_page));
++	CleanPoC_DcacheRegion((vm_offset_t)&ResetHandlerData, (unsigned)sizeof(ResetHandlerData));
++	__asm__ volatile ("dsb sy; isb" ::: "memory");
++	uint64_t pa = (uint64_t)ml_vtophys((vm_offset_t)smp_page);
++	if (pa == 0 || (pa & ~0xFFFFFFFFULL) != 0 || (pa & 0x3ULL) != 0) {
++		return 0;
++	}
++	return pa;
++}
++#endif
++
+ void
+ cpu_machine_idle_init(boolean_t from_boot)
+ {
+@@ -967,7 +1028,11 @@
+ #endif
+ 
+ 	cpu_data_ptr->cpu_reset_handler = resume_idle_cpu_paddr;
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++	CleanPoC_DcacheRegion((vm_offset_t)cpu_data_ptr, (unsigned)sizeof(cpu_data_t));
++#else
+ 	clean_dcache((vm_offset_t)cpu_data_ptr, sizeof(cpu_data_t), FALSE);
++#endif
+ }
+ 
+ _Atomic uint32_t cpu_idle_count = 0;
+--- a/iokit/Kernel/GicV2.h
++++ b/iokit/Kernel/GicV2.h
+@@ -122,6 +122,27 @@
+     io.barrier ();
+     return true; // caller publishes its handler before ISENABLER
+   }
++  void initSecondaryInterface () {
++    if (timer < 16 || timer > 31) { return; }
++    io.write32 (cpu, 0);
++    io.write32 (dist + 0x180, 0xffffffffU);
++    io.write32 (dist + 0x80, hasSecurityExtensions () ? 0xffffffffU : 0);
++    io.write32 (dist + 0x280, 0xffffffffU);
++    for (unsigned o = 0x400; o < 0x420; o += 4) { io.write32 (dist + o, 0x80808080); }
++    io.write32 (dist + 0xc04, io.read32 (dist + 0xc04) & ~(2U << (2 * (timer - 16))));
++    io.write32 (cpu + 4, 0xff);
++    io.write32 (cpu + 8, 0);
++    io.write32 (dist + 0x100, (1U << timer) | 1U);
++    io.write32 (cpu, 1);
++    io.barrier ();
++  }
++  bool sendRemoteSgi (uint8_t targetMask) {
++    if (targetMask == 0) { return false; }
++    io.barrier ();
++    io.write32 (dist + 0xf00, static_cast<uint32_t> (targetMask) << 16);
++    io.barrier ();
++    return true;
++  }
+   bool sendSelfSgi (uint64_t aff, uint64_t bootAff) {
+     // No remote CPU mapping is assumed. GICv2 SMP is deliberately unsupported.
+     if ((aff & 0xff) >= 8 || aff != bootAff) { return false; }
+--- a/iokit/Kernel/ArmCpu4903Support.h
++++ b/iokit/Kernel/ArmCpu4903Support.h
+@@ -13,8 +13,18 @@
+ 
+ static inline ArmCpu4903BootResult armcpu4903BootPolicy(
+     unsigned physical, int logical, int boot, unsigned count, int maximum,
+-    unsigned long long mpidr, unsigned smp, unsigned remote, unsigned requestedCPUs)
++    unsigned long long mpidr, unsigned smp, unsigned remote, unsigned requestedCPUs,
++    unsigned allowDualCore = 0)
+ {
++    if (allowDualCore == 1) {
++        if (smp != 0 || remote != 0) { return ArmCpu4903RejectSMP; }
++        if (physical > 1 || logical < 0 || logical > 1 || boot != 0) { return ArmCpu4903RejectCPU; }
++        if (requestedCPUs != 2 || count == 0 || count > 2 || maximum < 0 || maximum > 1) {
++            return ArmCpu4903RequireSingleCPU;
++        }
++        if ((mpidr & 0xff00ffff00ULL) != 0) { return ArmCpu4903RejectAffinity; }
++        return ArmCpu4903BootOK;
++    }
+     if (physical != 0 || logical != 0 || boot != 0) { return ArmCpu4903RejectCPU; }
+     if (smp != 0 || remote != 0) { return ArmCpu4903RejectSMP; }
+     if (requestedCPUs != 1 || count != 1 || maximum != 0) { return ArmCpu4903RequireSingleCPU; }
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -276,9 +276,14 @@
+   armcpu_smp_requested = smp != 0 || remote != 0;
+   uint64_t mpidr;
+   __asm__ volatile ("mrs %0, mpidr_el1" : "=r" (mpidr));
++  unsigned y35aSmp = 0;
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++  PE_parse_boot_argn ("y35a_smp", &y35aSmp, sizeof (y35aSmp));
++#endif
+   const ArmCpu4903BootResult result = armcpu4903BootPolicy (
+       *physical, ml_get_cpu_number (*physical), ml_get_boot_cpu_number (),
+-      ml_get_cpu_count (), ml_get_max_cpu_number (), mpidr, smp, remote, requestedCPUs);
++      ml_get_cpu_count (), ml_get_max_cpu_number (), mpidr, smp, remote, requestedCPUs,
++      y35aSmp == 1 ? 1U : 0U);
+   if (result != ArmCpu4903BootOK) {
+     y35aGicMark (0x98, 0x100 + static_cast<uint64_t> (result));
+     armcpu_4903_rejected_cpus = armcpu_4903_rejected_cpus + 1;
+@@ -876,6 +881,17 @@
+          finalStage, static_cast<unsigned long long> (seen), waited,
+          before, after, static_cast<unsigned long long> (trampPa));
+ }
++#endif
++
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++extern "C" uint64_t y35a_cpu_data_paddr (unsigned cpu);
++extern "C" uint64_t y35a_cpu1_smp_prep (uint64_t beacon_pa, uint64_t beacon_val, uint64_t cpu1_data_pa);
++extern "C" kern_return_t processor_start (processor_t processor);
++static bool gY35aSmp = false;
++static IOCPUInterruptController *gSharedController = nullptr;
++static uint8_t gGicTarget[2] = {};
++static ArmCpu *gCpuOwner[2] = {};
++static uint64_t gY35aPramPa = 0;
+ #endif
+ 
+ bool ArmCpu::start (IOService *provider)
+@@ -884,6 +900,63 @@
+   y35aGicCount (0x96);
+   y35aGicMark (0x97, 0x100);
+   if (!validateBootCPU (provider, &physical)) { y35aGicMark (0x97, 1); return false; }
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++  unsigned y35aSmp = 0;
++  PE_parse_boot_argn ("y35a_smp", &y35aSmp, sizeof (y35aSmp));
++  const bool smpReq = (y35aSmp == 1);
++  if (smpReq && physical == 1) {
++    if (gSharedController == nullptr || gDist == 0 || gCpuOwner[1] != nullptr) {
++      IOLog ("ArmCpu SMP: CPU1 start refused (ctrl=%p dist=%lx owner=%p)\n",
++             gSharedController, static_cast<unsigned long> (gDist), gCpuOwner[1]);
++      return false;
++    }
++    logicalId = static_cast<uint32_t> (ml_get_cpu_number (physical));
++    affinity = 1;
++    gCpuOwner[1] = this;
++    cpuName = OSSymbol::withCStringNoCopy ("ARM Cortex-A53 secondary CPU (Y35A SMP)");
++    if (cpuName == nullptr || !y35aRecordIOCPUStart (IOCPU::start (provider))) {
++      if (cpuName != nullptr) { cpuName->release (); cpuName = nullptr; }
++      gCpuOwner[1] = nullptr;
++      return false;
++    }
++    retain ();
++    registered = true;
++    ml_processor_info_t info = {};
++    info.cpu_id = this;
++    info.phys_id = physical;
++    info.log_id = logicalId;
++    info.cluster_id = 0;
++    info.cluster_type = ml_get_boot_cluster ();
++    perfmon_interrupt_handler_func pmi = nullptr;
++    kern_return_t status = ml_processor_register (&info, &machProcessor, &ipi_handler, &pmi);
++    if (status != KERN_SUCCESS) { panic ("ArmCpu SMP: CPU1 register failed: %d", status); }
++    setCPUNumber (info.log_id);
++    controller = gSharedController;
++    controller->enableCPUInterrupt (this);
++    if (controller->registerInterrupt (provider, 1, this, &ArmCpu::dispatch, nullptr) != kIOReturnSuccess) {
++      panic ("ArmCpu SMP: CPU1 IRQ action registration failed");
++    }
++    setCPUState (kIOCPUStateStopped);
++    registerService ();
++    kern_return_t ps = processor_start (machProcessor);
++    IOLog ("ArmCpu SMP: CPU1 processor_start rc=%d\n", ps);
++    return true;
++  }
++  if (smpReq && physical == 0) {
++    gY35aSmp = true;
++    IORegistryEntry *pram = IORegistryEntry::fromPath ("/pram", gIODTPlane);
++    OSData *reg = pram ? OSDynamicCast (OSData, pram->getProperty ("reg")) : nullptr;
++    uint64_t pramPa = 0, pramLen = 0;
++    if (reg && reg->getLength () == 16) {
++      const uint8_t *bytes = static_cast<const uint8_t *> (reg->getBytesNoCopy ());
++      if (bytes) { memcpy (&pramPa, bytes, 8); memcpy (&pramLen, bytes + 8, 8); }
++    }
++    if (pram) { pram->release (); }
++    if (pramPa != 0 && pramLen >= 0x10000ULL && (pramPa + 0xF730ULL) <= 0xFFFFFFFFULL) {
++      gY35aPramPa = pramPa;
++    }
++  }
++#endif
+   ArmCpu *expected = nullptr;
+   if (!__atomic_compare_exchange_n (&gBootOwner, &expected, this, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+     IOLog ("ArmCpu 4903: duplicate boot CPU start refused\n");
+@@ -934,7 +1007,11 @@
+   setCPUNumber (info.log_id);
+   armcpu_registered = 1;
+   controller = new IOCPUInterruptController;
+-  if (controller == nullptr || controller->initCPUInterruptController (1, 1) != kIOReturnSuccess) {
++  int ctrlSources = 1, ctrlCpus = 1;
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++  if (gY35aSmp) { ctrlSources = 2; ctrlCpus = 2; gCpuOwner[0] = this; gSharedController = controller; }
++#endif
++  if (controller == nullptr || controller->initCPUInterruptController (ctrlSources, ctrlCpus) != kIOReturnSuccess) {
+     panic ("ArmCpu 4903: CPU interrupt controller allocation failed");
+   }
+   // Controller, maps and symbol stay owned by the pinned CPU. Installation is
+@@ -958,6 +1035,21 @@
+ 
+ void ArmCpu::initCPU (bool boot)
+ {
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++  if (!boot && gY35aSmp && registered && logicalId == 1) {
++    y35aGicMark (0xE5, 0x435095000000C102ULL);
++    __asm__ volatile ("mrs %0, mpidr_el1" : "=r" (affinity));
++    gicV2 ().initSecondaryInterface ();
++    uint8_t t = gicV2 ().bootTarget ();
++    gGicTarget[1] = t ? t : 2U;
++    y35aGicMark (0xE5, 0x435095000000C103ULL);
++    y35aGicMark (0xE8, 0x4350950400000000ULL | (static_cast<uint64_t> (gGicTarget[0]) << 8) | gGicTarget[1]);
++    enableCPUTimeBase (true);
++    setCPUState (kIOCPUStateRunning);
++    y35aGicMark (0xE5, 0x435095000000C104ULL);
++    return;
++  }
++#endif
+   if (!boot || !registered || logicalId != 0) {
+     panic ("ArmCpu 4903: secondary/resume CPU startup is unsupported");
+   }
+@@ -967,6 +1059,12 @@
+     return;
+   }
+   enableGic ();
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++  if (gY35aSmp && gGicV2) {
++    uint8_t t = gicV2 ().bootTarget ();
++    gGicTarget[0] = t ? t : 1U;
++  }
++#endif
+   if (gSpiIpi) { spiIpiConfigure (gDist, logicalId, affinity); }
+   enableCPUTimeBase (true);
+   setCPUState (kIOCPUStateRunning);
+@@ -1050,6 +1148,23 @@
+ 
+ void ArmCpu::signalCPU (IOCPU *target)
+ {
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++  if (gY35aSmp && gGicV2) {
++    ArmCpu *peer = OSDynamicCast (ArmCpu, target);
++    if (skipGic) { return; }
++    if (peer == nullptr || peer->logicalId >= 2) {
++      panic ("ArmCpu SMP: unsupported signal target");
++    }
++    uint8_t mask = gGicTarget[peer->logicalId];
++    if (mask == 0) { mask = static_cast<uint8_t> (1U << peer->logicalId); }
++    if (!gicV2 ().sendRemoteSgi (mask)) {
++      panic ("ArmCpu SMP: GICv2 SGI failed");
++    }
++    __atomic_fetch_add (&armcpu_ipi_sent, 1ULL, __ATOMIC_RELAXED);
++    y35aGicCount (0x63);
++    return;
++  }
++#endif
+   if (target != this) { panic ("ArmCpu 4903: remote CPU signal is unsupported"); }
+   if (skipGic) { return; }
+   ArmCpu *peer = OSDynamicCast (ArmCpu, target);
+@@ -1220,6 +1335,82 @@
+ 
+ kern_return_t ArmCpu::startCPU (vm_offset_t, vm_offset_t)
+ {
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++  if (gY35aSmp && logicalId == 1 && gY35aPramPa != 0) {
++    IOMemoryDescriptor *desc = IOMemoryDescriptor::withPhysicalAddress (0x0b098000, 0x1000, kIODirectionInOut);
++    IOMemoryMap *map = desc ? desc->map (kIOMapAnywhere | kIOMapInhibitCache) : nullptr;
++    if (desc) { desc->release (); }
++    uintptr_t acc1 = map ? map->getVirtualAddress () : 0;
++    if (!acc1 || map->getLength () < 0x1000) {
++      if (map) { map->release (); }
++      y35aGicMark (0xE8, 0x435095040000E100ULL);
++      return KERN_FAILURE;
++    }
++    uint32_t before = read32 (acc1, 0x04);
++    if ((before & 0x80U) != 0) {
++      map->release ();
++      y35aGicMark (0xE8, 0x435095040000E200ULL | before);
++      return KERN_FAILURE;
++    }
++    uint64_t availArgs[8] = { 0x02000601ULL, 0x1ULL, 0x02000111ULL, 0, 0, 0, 0, 0 };
++    uint64_t esr = 0, elr = 0;
++    uint64_t trap = y35a_scm_v2_call (availArgs, &esr, &elr);
++    y35aGicMark (0xE6, availArgs[0]);
++    y35aGicMark (0xE7, availArgs[1]);
++    if (trap != 0 || availArgs[0] != 0 || static_cast<int32_t> (availArgs[1] & 0xFFFFFFFFULL) <= 0) {
++      map->release ();
++      y35aGicMark (0xE8, 0x435095040000E300ULL | trap);
++      return KERN_FAILURE;
++    }
++    uint64_t cpu1Pa = y35a_cpu_data_paddr (1);
++    uint64_t trampPa = y35a_cpu1_smp_prep (gY35aPramPa + 0xF728ULL, 0x435095000000C101ULL, cpu1Pa);
++    const uint32_t extVals[10] = { 0xFFFFFFFFU, 0xFFFFFFFFU, 0x3U, 0, 0, 0, 0, 0, 0, 0 };
++    uint64_t extPa = y35a_scm_indir_prep (extVals);
++    if (trampPa == 0 || extPa == 0) {
++      map->release ();
++      y35aGicMark (0xE8, 0x435095040000E400ULL | (trampPa == 0 ? 1ULL : 2ULL));
++      return KERN_FAILURE;
++    }
++    uint64_t setArgs[8] = { 0x02000111ULL, 0x6ULL, trampPa, 0xFFFFFFFFULL, 0xFFFFFFFFULL, extPa, 0, 0 };
++    esr = 0; elr = 0;
++    trap = y35a_scm_v2_call (setArgs, &esr, &elr);
++    y35aGicMark (0xE6, setArgs[0]);
++    y35aGicMark (0xE7, setArgs[1]);
++    if (trap != 0 || setArgs[0] != 0) {
++      map->release ();
++      y35aGicMark (0xE8, 0x435095040000E500ULL | trap);
++      return KERN_FAILURE;
++    }
++    boolean_t prevIrq = ml_set_interrupts_enabled (FALSE);
++    before = read32 (acc1, 0x04);
++    if ((before & 0x80U) != 0) {
++      ml_set_interrupts_enabled (prevIrq);
++      map->release ();
++      y35aGicMark (0xE8, 0x435095040000E600ULL | before);
++      return KERN_FAILURE;
++    }
++    write32 (acc1, 0x04, 0x33U); __asm__ volatile ("dsb sy" ::: "memory");
++    write32 (acc1, 0x14, 0x10000001U); __asm__ volatile ("dsb sy" ::: "memory");
++    IODelay (2);
++    write32 (acc1, 0x04, 0x31U); __asm__ volatile ("dsb sy" ::: "memory");
++    write32 (acc1, 0x04, 0x39U); __asm__ volatile ("dsb sy" ::: "memory");
++    IODelay (2);
++    write32 (acc1, 0x04, 0x38U); __asm__ volatile ("dsb sy" ::: "memory");
++    IODelay (2);
++    write32 (acc1, 0x04, 0x08U); __asm__ volatile ("dsb sy" ::: "memory");
++    write32 (acc1, 0x04, 0x88U); __asm__ volatile ("dsb sy" ::: "memory");
++    ml_set_interrupts_enabled (prevIrq);
++    IODelay (100);
++    uint32_t after = read32 (acc1, 0x04);
++    map->release ();
++    y35aGicMark (0xE8, 0x4350950400000000ULL | (static_cast<uint64_t> (before & 0xFFU) << 8) | (after & 0xFFU));
++    IOLog ("ArmCpu SMP: startCPU1 acc1=%x->%x tramp=%llx cpu1Pa=%llx\n",
++           before, after,
++           static_cast<unsigned long long> (trampPa),
++           static_cast<unsigned long long> (cpu1Pa));
++    return KERN_SUCCESS;
++  }
++#endif
+   armcpu_4903_rejected_starts = armcpu_4903_rejected_starts + 1;
+   IOLog ("ArmCpu 4903: startCPU refused; secondary startup is unsupported\n");
+   return KERN_NOT_SUPPORTED;
