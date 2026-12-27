@@ -1,0 +1,221 @@
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -939,6 +939,8 @@
+ volatile uint32_t y35a_c1_sw_step = 0;
+ volatile uint32_t y35a_c1_idle_step = 0;
+ volatile uint64_t y35a_c1_sw[6] = {};
++volatile uint64_t y35a_c1_bc[6] = {};
++volatile uint64_t y35a_c1_lk[5] = {};
+ extern volatile uint32_t y35a_c1_irq_step;
+ extern volatile uint32_t y35a_c1_irq_id;
+ extern volatile uint32_t y35a_c1_ipi_step;
+@@ -1044,6 +1046,16 @@
+ 		task_t tk = (task_t)(uintptr_t)y35a_pid1_task;
+ 		thread_t it = NULL;
+ 		unsigned idx = 0;
++		uint64_t lk_cur = (y35a_c1_lk[0] != 0 && y35a_c1_lk[1] >= 0xfffffff000000000ULL)
++		    ? (uint64_t)(*(volatile uint32_t *)(uintptr_t)y35a_c1_lk[1]) : 0ULL;
++		printf("SMPD-C1B: st=%llu tid=%llx arg=%llx upc=%llx daif=%llx ctl=%llx\n",
++		    (unsigned long long)y35a_c1_bc[0], (unsigned long long)y35a_c1_bc[1],
++		    (unsigned long long)y35a_c1_bc[2], (unsigned long long)y35a_c1_bc[3],
++		    (unsigned long long)y35a_c1_bc[4], (unsigned long long)y35a_c1_bc[5]);
++		printf("SMPD-C1L: k=%llu lk=%llx lr=%llx e=%llx o=%llx cur=%llx\n",
++		    (unsigned long long)y35a_c1_lk[0], (unsigned long long)y35a_c1_lk[1],
++		    (unsigned long long)y35a_c1_lk[2], (unsigned long long)y35a_c1_lk[3],
++		    (unsigned long long)y35a_c1_lk[4], (unsigned long long)lk_cur);
+ 		printf("SMPD-C1W: sws=%u ids=%u sw=%llu/%llx->%llx pm=%llx->%llx co=%llx\n",
+ 		    (unsigned)y35a_c1_sw_step, (unsigned)y35a_c1_idle_step,
+ 		    (unsigned long long)y35a_c1_sw[0], (unsigned long long)y35a_c1_sw[1],
+--- a/osfmk/kern/sched_prim.c
++++ b/osfmk/kern/sched_prim.c
+@@ -2674,6 +2674,14 @@
+ 	thread = machine_switch_context(self, continuation, thread);
+ 	assert(self == current_thread_volatile());
+ 	TLOG(1, "thread_invoke: returning machine_switch_context: self %p continuation %p thread %p\n", self, continuation, thread);
++	if (cpu_number() == 1) {
++		extern volatile uint64_t y35a_c1_bc[6];
++		y35a_c1_bc[0] = 10ULL;
++		y35a_c1_bc[1] = (uint64_t)thread_tid(self);
++		y35a_c1_bc[2] = (uint64_t)(uintptr_t)continuation;
++		__asm__ volatile ("mrs %0, daif" : "=r" (y35a_c1_bc[4]));
++		__asm__ volatile ("mrs %0, cntp_ctl_el0" : "=r" (y35a_c1_bc[5]));
++	}
+ 
+ 	DTRACE_SCHED(on__cpu);
+ 
+@@ -2685,13 +2693,25 @@
+ 	 * We have been resumed and are set to run.
+ 	 */
+ 	thread_dispatch(thread, self);
++	if (cpu_number() == 1) {
++		extern volatile uint64_t y35a_c1_bc[6];
++		y35a_c1_bc[0] = 11ULL;
++	}
+ 
+ 	if (continuation) {
+ 		self->continuation = self->parameter = NULL;
++		if (cpu_number() == 1) {
++			extern volatile uint64_t y35a_c1_bc[6];
++			y35a_c1_bc[0] = 12ULL;
++		}
+ 
+ 		call_continuation(continuation, parameter, self->wait_result, TRUE);
+ 		/*NOTREACHED*/
+ 	}
++	if (cpu_number() == 1) {
++		extern volatile uint64_t y35a_c1_bc[6];
++		y35a_c1_bc[0] = 13ULL;
++	}
+ 
+ 	return TRUE;
+ }
+--- a/osfmk/kern/ast.c
++++ b/osfmk/kern/ast.c
+@@ -61,6 +61,8 @@
+ #include <kern/queue.h>
+ #include <kern/sched_prim.h>
+ #include <kern/thread.h>
++#include <kern/cpu_number.h>
++extern volatile uint64_t y35a_c1_bc[6];
+ #include <kern/processor.h>
+ #include <kern/spl.h>
+ #include <kern/sfi.h>
+@@ -145,6 +147,12 @@
+ 	assert(ml_get_interrupts_enabled() == FALSE);
+ 
+ 	thread_t thread = current_thread();
++	if (cpu_number() == 1) {
++		y35a_c1_bc[0] = 20ULL;
++		y35a_c1_bc[1] = (uint64_t)thread_tid(thread);
++		__asm__ volatile ("mrs %0, daif" : "=r" (y35a_c1_bc[4]));
++		__asm__ volatile ("mrs %0, cntp_ctl_el0" : "=r" (y35a_c1_bc[5]));
++	}
+ 
+ 	/* We are about to return to userspace, there must not be a pending wait */
+ 	assert(waitq_wait_possible(thread));
+@@ -194,8 +202,15 @@
+ 	 * TODO: Why are AST_DTRACE and AST_KPERF not per-thread ASTs?
+ 	 */
+ 	ast_t reasons = ast_consume(AST_PER_THREAD | AST_KPERF | AST_DTRACE);
++	if (cpu_number() == 1) {
++		y35a_c1_bc[0] = 21ULL;
++		y35a_c1_bc[2] = (uint64_t)reasons;
++	}
+ 
+ 	ml_set_interrupts_enabled(TRUE);
++	if (cpu_number() == 1) {
++		y35a_c1_bc[0] = 22ULL;
++	}
+ 
+ #if CONFIG_DTRACE
+ 	if (reasons & AST_DTRACE) {
+@@ -208,6 +223,7 @@
+ 		thread_ast_clear(thread, AST_BSD);
+ 		bsd_ast(thread);
+ 	}
++	if (cpu_number() == 1) { y35a_c1_bc[0] = 23ULL; }
+ #endif
+ 
+ #if CONFIG_MACF
+@@ -215,6 +231,7 @@
+ 		thread_ast_clear(thread, AST_MACF);
+ 		mac_thread_userret(thread);
+ 	}
++	if (cpu_number() == 1) { y35a_c1_bc[0] = 24ULL; }
+ #endif
+ 
+ 	if (reasons & AST_APC) {
+@@ -253,6 +270,7 @@
+ 	}
+ #endif
+ 
++	if (cpu_number() == 1) { y35a_c1_bc[0] = 25ULL; }
+ 	spl_t s = splsched();
+ 
+ #if CONFIG_SCHED_SFI
+@@ -308,6 +326,11 @@
+ 	cpu_quiescent_counter_assert_ast();
+ 
+ 	splx(s);
++	if (cpu_number() == 1) {
++		y35a_c1_bc[0] = 26ULL;
++		__asm__ volatile ("mrs %0, daif" : "=r" (y35a_c1_bc[4]));
++		__asm__ volatile ("mrs %0, cntp_ctl_el0" : "=r" (y35a_c1_bc[5]));
++	}
+ 
+ 	/*
+ 	 * Here's a good place to put assertions of things which must be true
+--- a/osfmk/kern/tlock.c
++++ b/osfmk/kern/tlock.c
+@@ -30,6 +30,8 @@
+ 
+ #include <stdint.h>
+ #include <kern/thread.h>
++#include <kern/cpu_number.h>
++extern volatile uint64_t y35a_c1_lk[5];
+ #include <machine/atomic.h>
+ #include <kern/locks.h>
+ #include <machine/machine_cpu.h>
+@@ -106,6 +108,13 @@
+ 
+ 	assertf(tlock->lck_owner != (uintptr_t) cthread, "Recursive ticket lock, owner: %p, current thread: %p", (void *) tlock->lck_owner, (void *) cthread);
+ 
++	if (cpu_number() == 1) {
++		y35a_c1_lk[0] = 1ULL;
++		y35a_c1_lk[1] = (uint64_t)(uintptr_t)tlock;
++		y35a_c1_lk[2] = (uint64_t)(uintptr_t)__builtin_return_address(0);
++		y35a_c1_lk[3] = (uint64_t)mt;
++		y35a_c1_lk[4] = (uint64_t)(*tp);
++	}
+ 	for (;;) {
+ 		for (int i = 0; i < LOCK_SNOOP_SPINS; i++) {
+ #if (__ARM_ENABLE_WFE_)
+@@ -118,6 +127,7 @@
+ 				 * which benefit, modern CPUs may not
+ 				 */
+ 				clear_exclusive();
++				if (cpu_number() == 1) { y35a_c1_lk[0] = 0ULL; }
+ 				tlock_mark_owned(tlock, cthread);
+ 				return;
+ 			}
+@@ -126,6 +136,7 @@
+ 			__builtin_ia32_pause();
+ #endif /* x64 */
+ 			if ((cticket = __c11_atomic_load((_Atomic uint8_t *) tp, __ATOMIC_SEQ_CST)) == mt) {
++				if (cpu_number() == 1) { y35a_c1_lk[0] = 0ULL; }
+ 				tlock_mark_owned(tlock, cthread);
+ 				return;
+ 			}
+--- a/osfmk/kern/locks.c
++++ b/osfmk/kern/locks.c
+@@ -69,6 +69,8 @@
+ #include <kern/misc_protos.h>
+ #include <kern/kalloc.h>
+ #include <kern/thread.h>
++#include <kern/cpu_number.h>
++extern volatile uint64_t y35a_c1_lk[5];
+ #include <kern/processor.h>
+ #include <kern/sched_prim.h>
+ #include <kern/debug.h>
+@@ -599,6 +601,13 @@
+ 		begin = mach_absolute_time();
+ 	}
+ #endif /* LOCK_STATS || CONFIG_DTRACE */
++	if (cpu_number() == 1) {
++		y35a_c1_lk[0] = 2ULL;
++		y35a_c1_lk[1] = (uint64_t)(uintptr_t)lock;
++		y35a_c1_lk[2] = (uint64_t)(uintptr_t)__builtin_return_address(0);
++		y35a_c1_lk[3] = (uint64_t)data;
++		y35a_c1_lk[4] = (uint64_t)holder;
++	}
+ 	for (;;) {
+ 		for (i = 0; i < LOCK_SNOOP_SPINS; i++) {
+ 			cpu_pause();
+@@ -616,6 +625,7 @@
+ 				}
+ 				lck_grp_spin_update_miss(lock LCK_GRP_ARG(grp));
+ #endif /* CONFIG_DTRACE || LOCK_STATS */
++				if (cpu_number() == 1) { y35a_c1_lk[0] = 0ULL; }
+ 				return 1;
+ 			}
+ 		}
