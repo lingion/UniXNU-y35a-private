@@ -1,0 +1,11 @@
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -1036,7 +1036,7 @@
+ void ArmCpu::initCPU (bool boot)
+ {
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+-  if (!boot && gY35aSmp && registered && logicalId == 1) {
++  if (gY35aSmp && registered && logicalId == 1) {
+     y35aGicMark (0xE5, 0x435095000000C102ULL);
+     __asm__ volatile ("mrs %0, mpidr_el1" : "=r" (affinity));
+     gicV2 ().initSecondaryInterface ();
