@@ -133,8 +133,41 @@ struct Snap420 {
   uint32_t id, format, width, height, rawPlaneCount, planes, seed, matrix;
   PlaneParams y, uv;
   PlaneSample420 ys, uvs;
+  Bands420 bands;
 };
 Snap420 g420Snap = {};
+
+constexpr uint32_t kBgraBigBudget = 4;
+uint32_t gBgraBigLog = 0;
+uint32_t gBgraBigSeenId[kBgraBigBudget] = {};
+uint8_t gBgraBigSeenRead[kBgraBigBudget] = {};
+struct BgraBigSnap {
+  bool valid, read;
+  uint32_t id, w, h, opts, seed;
+  BgraBigSample sample;
+};
+BgraBigSnap gBgraBigSnap = {};
+
+// Gate held. Capture up to 4 distinct (id, isRead) large BGRA surfaces.
+void captureBgraBig(const Surface *s, uint32_t opts, bool read) {
+  if (!s || s->id < kSbMinId || gBgraBigLog >= kBgraBigBudget) return;
+  const BgraBigSample smp = sampleBgraBig(*s);
+  if (!smp.valid) return;
+  for (uint32_t i = 0; i < gBgraBigLog; ++i)
+    if (gBgraBigSeenId[i] == s->id && gBgraBigSeenRead[i] == uint8_t(read)) return;
+  gBgraBigSeenId[gBgraBigLog] = s->id;
+  gBgraBigSeenRead[gBgraBigLog] = uint8_t(read);
+  ++gBgraBigLog;
+  gBgraBigSnap = {true, read, s->id, s->width, s->height, opts, s->seed, smp};
+}
+
+void logBgraBigSnap(const BgraBigSnap &b, int pid) {
+  IOLog("Y35A-IOSURF: BgraBig pid=%d id=%u %ux%u opt=0x%x seed=%u "
+        "s=%08x,%08x,%08x,%08x,%08x nz=%u/%u\n",
+        pid, b.id, b.w, b.h, b.opts, b.seed,
+        b.sample.s[0], b.sample.s[1], b.sample.s[2], b.sample.s[3], b.sample.s[4],
+        b.sample.nz, b.sample.total);
+}
 
 // Gate held. Neither the surface nor its backing escapes to the logger.
 void capture420(Surface *s, bool read) {
@@ -146,7 +179,8 @@ void capture420(Surface *s, bool read) {
   g420Snap = {true, read, trace.hasAddr, trace.uv80,
               s->id, s->pixelFormat, s->width, s->height, trace.rawPlaneCount,
               s->planeCount, s->seed, get32(s->kva + s->infoOffset + info::yCbCrMatrix),
-              s->planes[0], s->planes[1], sample420Plane(*s, 0), sample420Plane(*s, 1)};
+              s->planes[0], s->planes[1], sample420Plane(*s, 0), sample420Plane(*s, 1),
+              sample420Bands(*s)};
 }
 
 void log420Snap(const Snap420 &c, int pid) {
@@ -159,6 +193,12 @@ void log420Snap(const Snap420 &c, int pid) {
         c.uv.offset, c.uv.bytesPerRow, c.uv.bytesPerElement, c.uv.size,
         c.ys.nonzero, c.ys.bytes, c.ys.spotNonzero, c.ys.spots, c.ys.head,
         c.uvs.nonzero, c.uvs.bytes, c.uvs.spotNonzero, c.uvs.spots, c.uvs.head);
+  if (c.bands.valid)
+    IOLog("Y35A-IOSURF: 420bands id=%u y=%02x,%02x,%02x,%02x,%02x r=%02x..%02x "
+          "uv=%04x,%04x,%04x,%04x,%04x midNz=%u/16\n",
+          c.id, c.bands.y[0], c.bands.y[1], c.bands.y[2], c.bands.y[3], c.bands.y[4],
+          c.bands.yMin, c.bands.yMax, c.bands.uv[0], c.bands.uv[1], c.bands.uv[2],
+          c.bands.uv[3], c.bands.uv[4], c.bands.midNz);
 }
 
 // Snapshot of a freshly created surface, copied under the gate, logged after.
@@ -1118,10 +1158,14 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       if ((p.hasAddr && p.pixelFormat == kFourcc420f) || (!saw420Import && created && created->trace420.readPending)) {
         saw420Import = p.hasAddr;
         const auto *planes = created ? created->planes : p.planes;
-        snprintf(last420, sizeof(last420), "%s rc=%08x hasAddr=%u align=%u uv80=%u p0=%u p1=%u Y=%08x UV=%08x",
-                 created ? "ok" : "err", unsigned(r), unsigned(p.hasAddr), unsigned(address && !(address & (kPage - 1))),
+        const Bands420 bd = created ? sample420Bands(*created) : Bands420{};
+        snprintf(last420, sizeof(last420),
+                 "%s rc=%x a=%u al=%u u=%u p0=%u p1=%u y=%02x,%02x,%02x,%02x,%02x uv=%04x,%04x,%04x,%04x,%04x",
+                 created ? "ok" : "err", unsigned(r), unsigned(p.hasAddr),
+                 unsigned(address && !(address & (kPage - 1))),
                  unsigned(created && created->trace420.uv80), planes[0].offset, planes[1].offset,
-                 created ? sample420Plane(*created, 0).head : 0, created ? sample420Plane(*created, 1).head : 0);
+                 bd.y[0], bd.y[1], bd.y[2], bd.y[3], bd.y[4],
+                 bd.uv[0], bd.uv[1], bd.uv[2], bd.uv[3], bd.uv[4]);
       }
       if (r != kIOReturnSuccess) return r;
       r = adopt(id, true);
@@ -1172,6 +1216,8 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
         }
         if ((opts & kLockReadOnly) && proc_selfpid() == kBBPid)
           capture420(owner_->tableLocked().find(id), true);
+        if (opts & kLockReadOnly)
+          captureBgraBig(owner_->tableLocked().find(id), opts, true);
         if (lockLogDue(id)) {
           const Surface *ls = owner_->tableLocked().find(id);
           const bool bb = gBBLockLine;
@@ -1195,6 +1241,8 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       *outLen = kSeedBytes;
       if (!(opts & kLockReadOnly) && proc_selfpid() == kSbPid)
         capture420(owner_->tableLocked().find(id), false);
+      if (!(opts & kLockReadOnly))
+        captureBgraBig(owner_->tableLocked().find(id), opts, false);
       if (lockLogDue(id)) {
         const Surface *us = owner_->tableLocked().find(id);
         const bool bb = gBBLockLine;
@@ -1405,6 +1453,8 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   const bool haveSbPx = takeSbPxSnap(&ssnp);
   const Snap420 snap420 = g420Snap;
   g420Snap.valid = false;
+  const BgraBigSnap bgraSnap = gBgraBigSnap;
+  gBgraBigSnap.valid = false;
   IOLockUnlock(owner_->gate());
   mach_port_name_t createdPort = MACH_PORT_NULL;
   if (createToken) {
@@ -1457,6 +1507,7 @@ IOReturn QcomIOSurfaceUserClient::externalMethod(uint32_t selector, IOExternalMe
   if (havePx) logPxSnap(psnap);
   if (haveSbPx) logSbPxSnap(ssnp);
   if (snap420.valid) log420Snap(snap420, pid);
+  if (bgraSnap.valid) logBgraBigSnap(bgraSnap, pid);
   // M7 v41: user backtrace of the first kBBLck0BtBudget lock (opts 0) and
   // kBBLck1BtBudget lock (opts 1) calls of backboardd on page surfaces 1..3.
   // Printed after the unlock; the XNU walk copies from user memory. Only a

@@ -1027,7 +1027,64 @@ static void testATXSnapshot() {
   CHECK(table.release(id, nullptr) == Ok && table.bytesInUse() == 0);
 }
 
+static void testV87MultiSample() {
+  // Odd-dimension 420f 5-band sample + compact <=143 byte format check.
+  Surface s = {};
+  s.pixelFormat = kFourcc420f;
+  s.width = 1755;
+  s.height = 1755;
+  s.planeCount = 2;
+  s.planes[0] = {1755, 1755, 1, 1760, 256, 1760 * 1755, 1, 1};
+  s.planes[1] = {878, 878, 2, 1760, 256 + 1760 * 1760 + 256, 1760 * 878, 1, 1};
+  s.allocSize = s.planes[1].offset + s.planes[1].size + 8;
+  std::vector<uint8_t> mem(s.allocSize, 0);
+  s.kva = mem.data();
+  const uint32_t yr[5] = {0, 1755 / 4, 1755 / 2, (1755 * 3) / 4, 1754};
+  const uint8_t yv[5] = {0x11, 0x44, 0x88, 0xcc, 0xff};
+  for (uint32_t i = 0; i < 5; ++i) mem[s.planes[0].offset + yr[i] * 1760u + 1755u / 2u] = yv[i];
+  const uint32_t ur[5] = {0, 878 / 4, 878 / 2, (878 * 3) / 4, 877};
+  for (uint32_t i = 0; i < 5; ++i) {
+    uint8_t *up = mem.data() + s.planes[1].offset + ur[i] * 1760u + (878u / 2u) * 2u;
+    up[0] = uint8_t(0x80 + i);
+    up[1] = uint8_t(0x70 + i);
+  }
+  const Bands420 b = sample420Bands(s);
+  CHECK(b.valid && b.yMin == 0x11 && b.yMax == 0xff && b.midNz == 1);
+  for (uint32_t i = 0; i < 5; ++i)
+    CHECK(b.y[i] == yv[i] && b.uv[i] == uint16_t(((0x80 + i) << 8) | (0x70 + i)));
+  char line[144] = {};
+  const int n = std::snprintf(
+      line, sizeof(line),
+      "%s rc=%x a=%u al=%u u=%u p0=%u p1=%u y=%02x,%02x,%02x,%02x,%02x uv=%04x,%04x,%04x,%04x,%04x",
+      "ok", 0u, 1u, 1u, 0u, s.planes[0].offset, s.planes[1].offset,
+      b.y[0], b.y[1], b.y[2], b.y[3], b.y[4], b.uv[0], b.uv[1], b.uv[2], b.uv[3], b.uv[4]);
+  CHECK(n > 0 && n < 144);
+  // BgraBig filters small surfaces and samples 5 rows at x=w/2.
+  Surface small = {};
+  small.kva = mem.data();
+  small.pixelFormat = 0x42475241u;
+  small.width = 999;
+  small.height = 1000;
+  small.bytesPerElement = 4;
+  small.bytesPerRow = 999 * 4;
+  small.allocSize = 999 * 4 * 1000;
+  CHECK(!sampleBgraBig(small).valid);
+  Surface big = small;
+  big.width = 1000;
+  big.bytesPerRow = 4000;
+  big.allocSize = 4000u * 1000u;
+  std::vector<uint8_t> bmem(big.allocSize, 0);
+  big.kva = bmem.data();
+  put32(bmem.data() + 0 * 4000u + 500u * 4u, 0xff112233u);
+  put32(bmem.data() + 500u * 4000u + 500u * 4u, 0xff445566u);
+  put32(bmem.data() + 999u * 4000u + 500u * 4u, 0xff778899u);
+  const BgraBigSample bs = sampleBgraBig(big);
+  CHECK(bs.valid && bs.total == 256u && bs.s[0] == 0xff112233u &&
+        bs.s[2] == 0xff445566u && bs.s[4] == 0xff778899u && bs.nz >= 1u);
+}
+
 int main() {
+  testV87MultiSample();
   testATXSnapshot();
   testOffsets();
   testPlaneOffsets();

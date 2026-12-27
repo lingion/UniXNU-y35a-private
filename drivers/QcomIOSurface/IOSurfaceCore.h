@@ -348,6 +348,79 @@ inline PlaneSample420 sample420Plane(const Surface &s, uint32_t index) {
   return sample;
 }
 
+struct Bands420 {
+  uint8_t y[5];
+  uint16_t uv[5];
+  uint8_t yMin, yMax;
+  uint32_t midNz;
+  bool valid;
+};
+
+inline Bands420 sample420Bands(const Surface &s) {
+  Bands420 b = {};
+  if (!s.kva || s.planeCount < 2) return b;
+  const PlaneParams &yp = s.planes[0], &uvp = s.planes[1];
+  if (!planeFits420(yp, s.allocSize) || !planeFits420(uvp, s.allocSize)) return b;
+  if (!yp.width || !yp.height || !uvp.width || !uvp.height ||
+      yp.bytesPerElement < 1 || uvp.bytesPerElement < 2)
+    return b;
+  const uint8_t *yBase = s.kva + yp.offset;
+  const uint8_t *uvBase = s.kva + uvp.offset;
+  const uint32_t yRows[5] = {0, yp.height / 4, yp.height / 2, (yp.height * 3) / 4, yp.height - 1};
+  const uint32_t uRows[5] = {0, uvp.height / 4, uvp.height / 2, (uvp.height * 3) / 4,
+                             uvp.height - 1};
+  const uint64_t yCol = uint64_t(yp.width / 2) * yp.bytesPerElement;
+  const uint64_t uCol = uint64_t(uvp.width / 2) * uvp.bytesPerElement;
+  uint8_t lo = 255, hi = 0;
+  for (uint32_t i = 0; i < 5; ++i) {
+    const uint8_t yv = yBase[uint64_t(yRows[i]) * yp.bytesPerRow + yCol];
+    b.y[i] = yv;
+    if (yv < lo) lo = yv;
+    if (yv > hi) hi = yv;
+    const uint8_t *up = uvBase + uint64_t(uRows[i]) * uvp.bytesPerRow + uCol;
+    b.uv[i] = uint16_t((uint16_t(up[0]) << 8) | up[1]);
+  }
+  const uint8_t *midRow = yBase + uint64_t(yp.height / 2) * yp.bytesPerRow;
+  for (uint32_t t = 0; t < 16; ++t) {
+    const uint32_t x = (t * yp.width) / 16u;
+    if (midRow[uint64_t(x) * yp.bytesPerElement]) ++b.midNz;
+  }
+  b.yMin = lo;
+  b.yMax = hi;
+  b.valid = true;
+  return b;
+}
+
+struct BgraBigSample {
+  uint32_t s[5];
+  uint32_t nz, total;
+  bool valid;
+};
+
+inline BgraBigSample sampleBgraBig(const Surface &s) {
+  BgraBigSample out = {};
+  if (!s.kva || s.pixelFormat != 0x42475241u || s.width < 1000u || s.height < 1000u ||
+      s.bytesPerElement != 4u)
+    return out;
+  if (uint64_t(s.bytesPerRow) < uint64_t(s.width) * 4u) return out;
+  if (uint64_t(s.height - 1u) * s.bytesPerRow + uint64_t(s.width) * 4u > s.allocSize) return out;
+  const uint32_t rows[5] = {0, s.height / 4, s.height / 2, (s.height * 3) / 4, s.height - 1};
+  const uint64_t cx = uint64_t(s.width / 2) * 4u;
+  for (uint32_t i = 0; i < 5; ++i)
+    out.s[i] = get32(s.kva + uint64_t(rows[i]) * s.bytesPerRow + cx);
+  for (uint32_t gy = 0; gy < 16; ++gy) {
+    const uint32_t y = (gy * s.height) / 16u;
+    const uint8_t *row = s.kva + uint64_t(y) * s.bytesPerRow;
+    for (uint32_t gx = 0; gx < 16; ++gx) {
+      const uint32_t x = (gx * s.width) / 16u;
+      if (get32(row + uint64_t(x) * 4u) & 0x00ffffffu) ++out.nz;
+      ++out.total;
+    }
+  }
+  out.valid = true;
+  return out;
+}
+
 // Planar path (in.planeCount > 0). Every product is formed in 64 bits, so a
 // hostile width/height/stride/size cannot wrap a 32-bit intermediate.
 inline Err layoutPlanes(const CreateParams &in, Surface &s) {
