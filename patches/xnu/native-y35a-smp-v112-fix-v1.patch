@@ -1,0 +1,20 @@
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -281,6 +281,8 @@
+  *	Routine:	cpu_idle
+  *	Function:
+  */
++extern volatile uint32_t y35a_c1_idle_step;
++
+ void __attribute__((noreturn))
+ cpu_idle(void)
+ {
+@@ -1061,8 +1063,6 @@
+ 			const arm_saved_state_t *iu = it->machine.upcb;
+ 			uint64_t ipc = (iu != NULL) ? (uint64_t)get_saved_state_pc(iu) : 0ULL;
+ 			uint64_t ilr = (iu != NULL) ? (uint64_t)get_saved_state_lr(iu) : 0ULL;
+-			uint32_t iesr = (iu != NULL) ? (uint32_t)get_saved_state_esr(iu) : 0U;
+-			uint64_t ifar = (iu != NULL) ? (uint64_t)get_saved_state_far(iu) : 0ULL;
+ 			printf("SMPD-T%u: th=%llx tid=%llx st=%x we=%llx co=%llx pri=%d rq=%llx lp=%llx bp=%llx pc=%llx lr=%llx\n",
+ 			    idx, (unsigned long long)(uintptr_t)it, (unsigned long long)thread_tid(it),
+ 			    (unsigned)it->state, (unsigned long long)(uintptr_t)it->wait_event,
