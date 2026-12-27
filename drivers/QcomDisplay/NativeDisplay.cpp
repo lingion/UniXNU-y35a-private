@@ -300,6 +300,35 @@ bool NativeDisplay::start(IOService *provider) {
           static_cast<unsigned long long>(cpuNs), cpuCycles);
   }
 
+  // Optional one-shot read-only MSM8916 A53PLL/RCG clock probe (default 0 = off).
+  // Verified against dtb10.dts: A53PLL 0x0b016000/0x40, CPU RCG 0x0b011050/0x08.
+  uint32_t doClkProbe = 0;
+  (void)PE_parse_boot_argn("y35a_cpu_clk_probe", &doClkProbe, sizeof(doClkProbe));
+  if (doClkProbe == 1) {
+    auto readWin = [](uint32_t base, uint32_t size, const uint32_t *offs,
+                      uint32_t *out, unsigned n) -> bool {
+      IODeviceMemory *dm = IODeviceMemory::withRange(base, size);
+      IOMemoryMap *mm = dm ? dm->map(kIOMapInhibitCache) : nullptr;
+      if (dm) dm->release();
+      if (!mm || mm->getLength() < size) {
+        if (mm) mm->release();
+        return false;
+      }
+      const uintptr_t va = static_cast<uintptr_t>(mm->getVirtualAddress());
+      for (unsigned i = 0; i < n; ++i)
+        out[i] = *reinterpret_cast<volatile uint32_t *>(va + offs[i]);
+      mm->release();
+      return true;
+    };
+    const uint32_t pllOffs[6] = {0x00u, 0x04u, 0x08u, 0x0cu, 0x14u, 0x1cu};
+    const uint32_t rcgOffs[2] = {0x00u, 0x04u};
+    const bool okP = readWin(0x0b016000u, 0x40u, pllOffs, cpuClkVals, 6);
+    const bool okR = readWin(0x0b011050u, 0x08u, rcgOffs, cpuClkVals + 6, 2);
+    cpuClkValid = okP && okR;
+    if (!cpuClkValid)
+      IOLog("Y35A-CPUCLK: map failed pll=%u rcg=%u\n", okP ? 1u : 0u, okR ? 1u : 0u);
+  }
+
   // Synthetic VSync: boot-arg y35a_vsync_hz (W38A-2: default 60, clamp <=60,
   // explicit 0 = off). resolveVsyncHz is the host-tested policy.
   uint32_t hzArg = 0;
@@ -806,6 +835,7 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   FbPxProbe probe = {};
   static char thumb[18][33];  // Only the first successful probe at the exact target writes.
   static char lumaThumb[18][33];
+  static char hiThumb[64][109];  // 36x64 portrait RGB444 hex (3 chars/px, ~7.6 KB)
   static uint8_t lumaLo = 0, lumaHi = 0;
   char last420[144];
   char lastBgra[144];
@@ -830,6 +860,17 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
           thumb[y][x] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[rgb];
         }
         thumb[y][32] = '\0';
+      }
+      static const char kHex[] = "0123456789abcdef";
+      for (unsigned row = 0; row < 64; ++row) {
+        const uint32_t fy = fb.h - 1 - (20 * row + 10);
+        for (unsigned col = 0; col < 36; ++col) {
+          const uint32_t c = rgbaAt(fb, 20 * col + 10, fy);
+          hiThumb[row][col * 3 + 0] = kHex[(c >> 28) & 0xfu];
+          hiThumb[row][col * 3 + 1] = kHex[(c >> 20) & 0xfu];
+          hiThumb[row][col * 3 + 2] = kHex[(c >> 12) & 0xfu];
+        }
+        hiThumb[row][108] = '\0';
       }
     }
     {
@@ -1024,8 +1065,11 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
           swaps, perfSnap.n, perfSnap.blitMinUs, perfSnap.blitAvgUs, perfSnap.blitMaxUs,
           perfSnap.gapMinUs, perfSnap.gapAvgUs, perfSnap.gapMaxUs);
   if (probe.n) {
-    if (swaps == probeFrom)
+    if (swaps == probeFrom) {
       for (unsigned y = 0; y < 18; ++y) IOLog("FbThumb %u %02u:%s\n", swaps, y, thumb[y]);
+      for (unsigned row = 0; row < 64; ++row)
+        IOLog("FbHi %u %02u:%s\n", swaps, row, hiThumb[row]);
+    }
     IOLog("LumaThumb %u range=%02x..%02x\n", swaps, unsigned(lumaLo), unsigned(lumaHi));
     for (unsigned y = 0; y < 18; ++y) IOLog("LumaThumb %u %02u:%s\n", swaps, y, lumaThumb[y]);
   }
@@ -1035,6 +1079,10 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     if (cpuNs)
       IOLog("Y35A-CPU: est_mhz=%u ns=%llu cycles=%u\n", cpuMhz,
             static_cast<unsigned long long>(cpuNs), cpuCycles);
+    if (cpuClkValid)
+      IOLog("Y35A-CPUCLK: mode=%08x l=%08x m=%08x n=%08x cfg=%08x st=%08x cmd=%08x rcfg=%08x\n",
+            cpuClkVals[0], cpuClkVals[1], cpuClkVals[2], cpuClkVals[3],
+            cpuClkVals[4], cpuClkVals[5], cpuClkVals[6], cpuClkVals[7]);
     const unsigned hs = (&native_hid_digitizer_started != nullptr)
                             ? unsigned(native_hid_digitizer_started)
                             : 0xeeu;

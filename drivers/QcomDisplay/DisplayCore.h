@@ -520,6 +520,26 @@ inline bool fbStrideOk(const uint8_t *px, uint64_t bytes, Order order) {
   return true;
 }
 
+// Copy packed 24bpp row chunks into a WC framebuffer using aligned 64-bit stores
+// where possible so 720x1280 avoids 2.76M single-byte MMIO transactions.
+inline void writeRowWC(uint8_t *dp, const uint8_t *row, uint32_t bytes) {
+  uint32_t i = 0;
+  while (i < bytes && ((reinterpret_cast<uintptr_t>(dp + i) & 7u) != 0u)) {
+    dp[i] = row[i];
+    ++i;
+  }
+  while (i + 8u <= bytes) {
+    uint64_t w;
+    __builtin_memcpy(&w, row + i, 8);
+    *reinterpret_cast<uint64_t *>(dp + i) = w;
+    i += 8u;
+  }
+  while (i < bytes) {
+    dp[i] = row[i];
+    ++i;
+  }
+}
+
 // BGRA32 rect -> 24bpp at (dx,dy). Fail-closed: nothing is written unless
 // every byte touched is proven in bounds first.
 inline uint32_t blitBGRA(const Src &s, const Rect &src, Fb &f, uint32_t dx,
@@ -529,11 +549,34 @@ inline uint32_t blitBGRA(const Src &s, const Rect &src, Fb &f, uint32_t dx,
   if (!rectInside(src, s.w, s.h)) return ErrBounds;
   const Rect d = {dx, dy, src.w, src.h};
   if (!rectInside(d, f.w, f.h)) return ErrBounds;
+  constexpr uint32_t kChunkPx = 256u;  // 768 B stack buffer (L1-hot, <=1 KB frame)
+  alignas(8) uint8_t row[kChunkPx * 3u];
+  const bool rgb = f.order == Order::RGB;
   for (uint32_t y = 0; y < src.h; ++y) {
     const uint8_t *sp =
         s.px + uint64_t(src.y + y) * s.stride + uint64_t(src.x) * 4;
     uint8_t *dp = f.px + uint64_t(dy + y) * f.stride + uint64_t(dx) * 3;
-    for (uint32_t x = 0; x < src.w; ++x, sp += 4, dp += 3) storePx(f, dp, sp);
+    uint32_t rem = src.w;
+    while (rem) {
+      const uint32_t n = rem > kChunkPx ? kChunkPx : rem;
+      uint8_t *rp = row;
+      if (rgb) {
+        for (uint32_t x = 0; x < n; ++x, sp += 4, rp += 3) {
+          rp[0] = sp[2];
+          rp[1] = sp[1];
+          rp[2] = sp[0];
+        }
+      } else {
+        for (uint32_t x = 0; x < n; ++x, sp += 4, rp += 3) {
+          rp[0] = sp[0];
+          rp[1] = sp[1];
+          rp[2] = sp[2];
+        }
+      }
+      writeRowWC(dp, row, n * 3u);
+      dp += n * 3u;
+      rem -= n;
+    }
   }
   return Ok;
 }
