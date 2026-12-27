@@ -78,6 +78,16 @@ static constexpr uint32_t kRecOffDepth = 0x0c;  // u8, tree depth (parent < chil
 
 static constexpr uint32_t kEventTypeDigitizer = 0x0b;
 static constexpr uint32_t kDigitizerRecordBytes = 0x68;
+// 16G102 IOHIDKeyboardEventData (IOHIDEventStructDefs.h): 0x10-byte record
+// header, then usagePage/usage (u16 each), down (u32), a bitfield word and
+// pressCount (u8); the struct is 0x20 bytes. keyboardEvent() builds the root
+// event with kIOHIDEventOptionIsAbsolute (1).
+static constexpr uint32_t kEventTypeKeyboard = 0x03;
+static constexpr uint32_t kKeyboardRecordBytes = 0x20;
+static constexpr uint32_t kKbOffUsagePage = 0x10;  // u16
+static constexpr uint32_t kKbOffUsage = 0x12;      // u16
+static constexpr uint32_t kKbOffDown = 0x14;       // u32
+static constexpr uint32_t kKbOffPressCount = 0x1c; // u8
 static constexpr uint32_t kDigOffX = 0x10;          // Q16.16
 static constexpr uint32_t kDigOffY = 0x14;          // Q16.16
 static constexpr uint32_t kDigOffZ = 0x18;          // Q16.16
@@ -107,6 +117,80 @@ static constexpr uint32_t kOrientationQuality = 2;
 static constexpr uint32_t kMaxRecords = 1 + hidphaseb::kMaxContacts;
 static constexpr uint32_t kMaxStreamBytes =
     kStreamHeaderBytes + kMaxRecords * kDigitizerRecordBytes;  // 1172
+static constexpr uint32_t kKeyboardStreamBytes =
+    kStreamHeaderBytes + kKeyboardRecordBytes;  // 0x3c
+
+// Consumer-page Home self-test policy (ios-sweet sweethidtest, but default
+// off and clamped). Kept here, not in the kernel class, so the host suite
+// locks the exact bounds.
+static constexpr uint16_t kConsumerPage = 0x0C;
+static constexpr uint16_t kUsageHome = 0x40;  // kHIDUsage_Csmr_Menu
+static constexpr uint32_t kHomeTestMinPeriodSec = 5;
+static constexpr uint32_t kHomeTestMaxPeriodSec = 120;
+static constexpr uint32_t kHomeTestMinDelayMs = 45000;  // AppleLogo first
+static constexpr uint32_t kHomeTestHoldMs = 100;        // down -> up
+static constexpr uint32_t kHomeTestMaxPresses = 6;
+static constexpr uint32_t kHomeTestNoDelayMs = 0xFFFFFFFFu;
+
+inline uint32_t homeTestPeriodSec(uint32_t raw) {
+  if (raw == 0) return 0;
+  if (raw < kHomeTestMinPeriodSec) return kHomeTestMinPeriodSec;
+  if (raw > kHomeTestMaxPeriodSec) return kHomeTestMaxPeriodSec;
+  return raw;
+}
+
+// First tick waits for AppleLogo to finish, even if the period is shorter.
+inline uint32_t homeTestFirstDelayMs(uint32_t periodSec) {
+  return periodSec ? kHomeTestMinDelayMs : 0;
+}
+
+// Small deterministic state machine mirroring SweetHIDButtons::testFired:
+// even ticks press, odd ticks release 100 ms later. tick() returns the
+// delay to the next tick, or kHomeTestNoDelayMs once the press budget is
+// spent. The caller owns the clock; the machine only counts.
+struct HomeTestState {
+  uint32_t periodSec;
+  uint32_t presses;
+  bool down;
+  bool finished;
+
+  void reset(uint32_t period) {
+    periodSec = homeTestPeriodSec(period);
+    presses = 0;
+    down = false;
+    finished = false;
+  }
+
+  bool enabled() const { return periodSec != 0 && !finished; }
+
+  // Performs one tick: *isDown is the key state to send now and *nextDelayMs
+  // the delay before the next tick. Returns true when another tick is wanted.
+  // The final press is always followed by its release, so Home is never left
+  // held down; that release returns false (no further tick).
+  bool tick(bool *isDown, uint32_t *nextDelayMs) {
+    if (isDown) *isDown = false;
+    if (nextDelayMs) *nextDelayMs = 0;
+    if (!enabled()) return false;
+    if (!down) {
+      if (presses >= kHomeTestMaxPresses) {
+        finished = true;
+        return false;
+      }
+      down = true;
+      ++presses;
+      if (isDown) *isDown = true;
+      if (nextDelayMs) *nextDelayMs = kHomeTestHoldMs;
+      return true;
+    }
+    down = false;
+    if (presses >= kHomeTestMaxPresses) {
+      finished = true;
+      return false;
+    }
+    if (nextDelayMs) *nextDelayMs = periodSec * 1000u;
+    return true;
+  }
+};
 
 inline void put32(uint8_t *p, uint32_t v) {
   p[0] = uint8_t(v);
@@ -209,6 +293,33 @@ inline uint32_t serializeFrame(const hidphaseb::DigitizerFrame &f, uint64_t send
     writeDigitizerRecord(r + (1 + i) * kDigitizerRecordBytes, d, displayIntegrated);
   }
   return len;
+}
+
+// Consumer-page keyboard event as IOHIDEvent::keyboardEvent(timeStamp,
+// usagePage, usage, down) serializes it: one depth-0 record, no children.
+// Returns the stream length (0x3c), or 0 when cap is too small.
+inline uint32_t serializeKeyboard(uint64_t timestamp, uint64_t senderID,
+                                  uint16_t usagePage, uint16_t usage, bool down,
+                                  uint8_t *out, uint32_t cap) {
+  if (!out || cap < kKeyboardStreamBytes) return 0;
+  memset(out, 0, kKeyboardStreamBytes);
+  put64(out + kStreamOffTimestamp, timestamp);
+  put64(out + kStreamOffSender, senderID);
+  put32(out + kStreamOffOptions, kOptAbsolute);
+  put32(out + kStreamOffAttrLen, 0);
+  put32(out + kStreamOffCount, 1);
+  uint8_t *r = out + kStreamHeaderBytes;
+  put32(r + kRecOffSize, kKeyboardRecordBytes);
+  put32(r + kRecOffType, kEventTypeKeyboard);
+  put32(r + kRecOffOptions, 0);
+  r[kRecOffDepth] = 0;
+  r[kKbOffUsagePage] = uint8_t(usagePage);
+  r[kKbOffUsagePage + 1] = uint8_t(usagePage >> 8);
+  r[kKbOffUsage] = uint8_t(usage);
+  r[kKbOffUsage + 1] = uint8_t(usage >> 8);
+  put32(r + kKbOffDown, down ? 1u : 0u);
+  r[kKbOffPressCount] = 1;
+  return kKeyboardStreamBytes;
 }
 
 // ---- IODataQueueMemory producer (kernel side) ----

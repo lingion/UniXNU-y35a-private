@@ -37,6 +37,13 @@
 #define kHidShimEventDialect4903 "xnu-4903-phase-b-ring-v1"
 #define kHidShimEventWireKey "UniXNUHIDEventWire"
 #define kHidShimEventWire12 "ios12-16G102-iodataqueue-v1"
+#define kHidShimButtonsKey "UniXNUHIDButtons"
+#define kHidShimButtons12 "consumer-keyboard-v1"
+#define kHidShimHomeTestArg "y35a_hid_home_test"
+
+class IOWorkLoop;
+class IOTimerEventSource;
+class HidShimButtons;
 
 enum {
   kHidShimNotifyFrames = 0,  // registerNotificationPort type
@@ -76,15 +83,24 @@ class HidShimEventService : public IOHIDEventService {
   IOMemoryDescriptor *copyRingMemory();  // retained, caller releases
   IOReturn setNotifyPort(mach_port_t port, UInt32 refCon);
 #if HIDSHIM_PHASEC_WIRE12
-  IOMemoryDescriptor *copyWireMemory();  // retained, caller releases
-  IOReturn setWirePort(mach_port_t port);
-  IOReturn setWireOpen(bool open);
+  // Virtual so HidShimButtons can reuse the whole 'HIDD' user client with
+  // its own queue instead of duplicating the wire protocol.
+  virtual IOMemoryDescriptor *copyWireMemory();  // retained, caller releases
+  virtual IOReturn setWirePort(mach_port_t port);
+  virtual IOReturn setWireOpen(bool open);
 #endif
 
- private:
+ protected:
   void sendNotificationLocked();
+  // Identity published by start(); HidShimButtons overrides the pair so the
+  // same start() publishes a Consumer Control service instead of a digitizer.
+  virtual uint64_t primaryUsagePage() const { return 0x0D; }
+  virtual uint64_t primaryUsage() const { return 0x04; }
+  virtual bool displayIntegrated() const { return true; }
+  virtual const char *productName() const { return "Y35A Touch"; }
 #if HIDSHIM_PHASEC_WIRE12
   void publishPlugInTypes();  // IOCFPlugInTypes + HIDServiceSupport for IOHIDLib
+  void wireNotifyLocked();
 #endif
 
   IOLock *_lock;
@@ -94,7 +110,11 @@ class HidShimEventService : public IOHIDEventService {
   hidphaseb::ContactTracker _tracker;
   hidphaseb::HidEventRing _ring;
 #if HIDSHIM_PHASEC_WIRE12
-  void wireNotifyLocked();
+  // Child Consumer Control service, created by start() only when
+  // y35a_hid_home_test=<N> is set (default off). Owned by this service.
+  HidShimButtons *_buttons;
+#endif
+#if HIDSHIM_PHASEC_WIRE12
   IOBufferMemoryDescriptor *_wireMem;
   mach_port_t _wirePort;
   bool _wireOpen;
@@ -103,6 +123,44 @@ class HidShimEventService : public IOHIDEventService {
   uint8_t _wireBuf[hidwire12::kMaxStreamBytes];
 #endif
 };
+
+#if HIDSHIM_PHASEC_WIRE12
+// Consumer-page button injection service, matching ios-sweet SweetHIDButtons
+// (0058-sweet-hid-event-services.patch): a second IOHIDEventService with
+// PrimaryUsagePage 0x0C / PrimaryUsage 0x01 (Consumer Control), publishing
+// kIOHIDEventTypeKeyboard events for kHIDUsage_Csmr_Menu (Home, 0x40).
+// backboardd binds the button handling to this usage pair, so it must be a
+// service of its own, not a digitizer child. Inherits HidShimEventService so
+// the 'HIDD' user client and queue layout are reused with a private queue.
+// Default off: start() arms a timer only when y35a_hid_home_test=<N> is set.
+// The periodic press never touches PMIC/SPMI registers.
+class HidShimButtons : public HidShimEventService {
+  OSDeclareDefaultStructors(HidShimButtons)
+
+ public:
+  bool init(OSDictionary *dictionary = 0) override;
+  bool start(IOService *provider) override;
+  void stop(IOService *provider) override;
+  void free() override;
+
+  IOReturn dispatchKey(uint32_t usage, bool down, uint64_t timestamp);
+  // Home presses issued so far (locked by the source contract test).
+  uint32_t homePresses() const { return _home.presses; }
+
+ private:
+  static void homeTestFired(OSObject *owner, IOTimerEventSource *sender);
+  void homeTestTick();
+  // Consumer Control identity (ios-sweet SweetHIDButtons getPrimaryUsage*).
+  uint64_t primaryUsagePage() const override { return hidwire12::kConsumerPage; }
+  uint64_t primaryUsage() const override { return 0x01; }
+  bool displayIntegrated() const override { return false; }
+  const char *productName() const override { return "Y35A Buttons"; }
+
+  IOWorkLoop *_loop;
+  IOTimerEventSource *_timer;
+  hidwire12::HomeTestState _home;
+};
+#endif
 
 class HidShimUserClient : public IOUserClient {
   OSDeclareDefaultStructors(HidShimUserClient)

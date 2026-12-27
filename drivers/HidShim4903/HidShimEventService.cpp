@@ -4,12 +4,16 @@
 // from IOHIDDevice4903.cpp so the component keeps a single entry
 // translation unit).
 #include <IOKit/IOLib.h>
+#include <IOKit/IOTimerEventSource.h>
+#include <IOKit/IOWorkLoop.h>
 #include <libkern/c++/OSArray.h>
 #include <libkern/c++/OSDictionary.h>
 #include <libkern/c++/OSNumber.h>
 #include <libkern/c++/OSString.h>
 #include <kern/clock.h>
+#include <mach/mach_time.h>
 #include <mach/message.h>
+#include <pexpert/pexpert.h>
 
 #include "HidShimEventService.h"
 
@@ -49,6 +53,7 @@ bool HidShimEventService::init(OSDictionary *dictionary) {
   _wirePort = MACH_PORT_NULL;
   _wireOpen = false;
   _senderID = 0;
+  _buttons = nullptr;
 #endif
   return true;
 }
@@ -93,37 +98,66 @@ bool HidShimEventService::start(IOService *provider) {
     // IOHIDEventServiceClass::start maps memory only when QueueSize != 0.
     setProperty("QueueSize", (unsigned long long)kWireQueueSize, 32);
     setProperty("ReportInterval", 8000ull, 32);  // us, 125 Hz RMI F11
-    setProperty("DeviceUsagePage", 0x0Dull, 32);
-    setProperty("DeviceUsage", 0x04ull, 32);
+    setProperty("DeviceUsagePage", (unsigned long long)primaryUsagePage(), 32);
+    setProperty("DeviceUsage", (unsigned long long)primaryUsage(), 32);
     publishPlugInTypes();
     native_hid_wire12_tmark = 1;
   }
 #endif
   setProperty(kHidShimEventDialectKey, kHidShimEventDialect4903);
-  setProperty("PrimaryUsagePage", 0x0Dull, 32);
-  setProperty("PrimaryUsage", 0x04ull, 32);
+  const unsigned long long page = primaryUsagePage();
+  const unsigned long long usage = primaryUsage();
+  setProperty("PrimaryUsagePage", page, 32);
+  setProperty("PrimaryUsage", usage, 32);
   if (!getProperty("DeviceUsagePairs")) {
-    // IOHIDFamily matching shape: [{DeviceUsagePage=0x0D, DeviceUsage=0x04}].
+    // IOHIDFamily matching shape: [{DeviceUsagePage, DeviceUsage}].
     OSArray *pairs = OSArray::withCapacity(1);
     OSDictionary *pair = OSDictionary::withCapacity(2);
-    OSNumber *page = OSNumber::withNumber(0x0Dull, 32);
-    OSNumber *usage = OSNumber::withNumber(0x04ull, 32);
-    if (pairs && pair && page && usage && pair->setObject("DeviceUsagePage", page) &&
-        pair->setObject("DeviceUsage", usage) && pairs->setObject(pair))
+    OSNumber *pageNum = OSNumber::withNumber(page, 32);
+    OSNumber *usageNum = OSNumber::withNumber(usage, 32);
+    if (pairs && pair && pageNum && usageNum && pair->setObject("DeviceUsagePage", pageNum) &&
+        pair->setObject("DeviceUsage", usageNum) && pairs->setObject(pair))
       setProperty("DeviceUsagePairs", pairs);
-    if (usage) usage->release();
-    if (page) page->release();
+    if (usageNum) usageNum->release();
+    if (pageNum) pageNum->release();
     if (pair) pair->release();
     if (pairs) pairs->release();
   }
   setProperty("Built-In", true);
-  setProperty("DisplayIntegrated", true);
+  if (displayIntegrated()) setProperty("DisplayIntegrated", true);
   setProperty("Transport", "I2C");
-  setProperty("Product", "Y35A Touch");
+  setProperty("Product", productName());
   setProperty("UniXNUEventRingBytes", (unsigned long long)mapped, 32);
   registerService();
   native_hid_event_service_started = 1;
-  IOLog("Y35A-HID: event service started ring=%u\n", unsigned(mapped));
+  IOLog("Y35A-HID: event service started page=0x%x usage=0x%x ring=%u\n",
+        unsigned(page), unsigned(usage), unsigned(mapped));
+#if HIDSHIM_PHASEC_WIRE12
+  // The button service is a sibling IOHIDEventService, not a property of
+  // this one; a digitizer provider cannot publish a Consumer Control usage
+  // pair. Created here because the touch service is the only instance the
+  // input bundle starts, and only when the boot arg opts in. Failure is not
+  // fatal: the touch path keeps running without button injection.
+  if (primaryUsagePage() == 0x0D) {
+    uint32_t raw = 0;
+    const bool opt = PE_parse_boot_argn(kHidShimHomeTestArg, &raw, int(sizeof(raw)));
+    if (opt && hidwire12::homeTestPeriodSec(raw)) {
+      HidShimButtons *btn = new HidShimButtons;
+      if (btn && btn->init() && btn->attach(this)) {
+        if (btn->start(this)) {
+          _buttons = btn;
+        } else {
+          IOLog("Y35A-HID: buttons start fail\n");
+          btn->detach(this);
+          btn->release();
+        }
+      } else {
+        IOLog("Y35A-HID: buttons start fail (alloc/init/attach)\n");
+        if (btn) btn->release();
+      }
+    }
+  }
+#endif
   return true;
 fail:
   super::stop(provider);
@@ -132,6 +166,14 @@ fail:
 
 void HidShimEventService::stop(IOService *provider) {
   native_hid_event_service_started = 0;
+#if HIDSHIM_PHASEC_WIRE12
+  if (_buttons) {
+    _buttons->stop(this);
+    _buttons->detach(this);
+    _buttons->release();
+    _buttons = nullptr;
+  }
+#endif
   setNotifyPort(MACH_PORT_NULL, 0);
 #if HIDSHIM_PHASEC_WIRE12
   setWirePort(MACH_PORT_NULL);
@@ -143,6 +185,12 @@ void HidShimEventService::stop(IOService *provider) {
 void HidShimEventService::free() {
   if (_ringMem) { _ringMem->release(); _ringMem = nullptr; }
 #if HIDSHIM_PHASEC_WIRE12
+  if (_buttons) {
+    _buttons->stop(this);
+    _buttons->detach(this);
+    _buttons->release();
+    _buttons = nullptr;
+  }
   if (_wireMem) { _wireMem->release(); _wireMem = nullptr; }
 #endif
   if (_lock) { IOLockFree(_lock); _lock = nullptr; }
@@ -436,3 +484,114 @@ IOReturn HidShimUserClient::externalMethod(uint32_t selector, IOExternalMethodAr
   (void)selector; (void)args; (void)dispatch; (void)target; (void)reference;
   return kIOReturnUnsupported;
 }
+
+#if HIDSHIM_PHASEC_WIRE12
+// Consumer-page button service (ios-sweet SweetHIDButtons). Uses the same
+// wire path as the touch service but publishes a 0x0C/0x01 identity and
+// serializes kIOHIDEventTypeKeyboard records.
+OSDefineMetaClassAndStructors(HidShimButtons, HidShimEventService)
+
+bool HidShimButtons::init(OSDictionary *dictionary) {
+  if (!HidShimEventService::init(dictionary)) return false;
+  _loop = nullptr;
+  _timer = nullptr;
+  _home.reset(0);
+  return true;
+}
+
+bool HidShimButtons::start(IOService *provider) {
+  if (!HidShimEventService::start(provider)) return false;
+  setProperty(kHidShimButtonsKey, kHidShimButtons12);
+  uint32_t raw = 0;
+  const bool present = PE_parse_boot_argn(kHidShimHomeTestArg, &raw, int(sizeof(raw)));
+  const uint32_t period = hidwire12::homeTestPeriodSec(present ? raw : 0);
+  _home.reset(period);
+  if (period) {
+    _loop = IOWorkLoop::workLoop();
+    _timer = _loop ? IOTimerEventSource::timerEventSource(this, &HidShimButtons::homeTestFired)
+                   : nullptr;
+    if (!_timer || _loop->addEventSource(_timer) != kIOReturnSuccess) {
+      IOLog("Y35A-HID: homeTest timer unavailable period=%u\n", unsigned(period));
+      if (_timer) { _timer->release(); _timer = nullptr; }
+      if (_loop) { _loop->release(); _loop = nullptr; }
+      _home.reset(0);
+    } else if (_timer->setTimeoutMS(hidwire12::homeTestFirstDelayMs(period)) !=
+               kIOReturnSuccess) {
+      IOLog("Y35A-HID: homeTest arm failed period=%u\n", unsigned(period));
+      _loop->removeEventSource(_timer);
+      _timer->release();
+      _timer = nullptr;
+      _loop->release();
+      _loop = nullptr;
+      _home.reset(0);
+    }
+  }
+  IOLog("Y35A-HID: homeTest period=%u presses=%u\n", unsigned(period),
+        unsigned(hidwire12::kHomeTestMaxPresses));
+  return true;
+}
+
+void HidShimButtons::stop(IOService *provider) {
+  if (_timer) {
+    _timer->cancelTimeout();
+    _timer->disable();
+    if (_loop) _loop->removeEventSource(_timer);
+    _timer->release();
+    _timer = nullptr;
+  }
+  if (_loop) { _loop->release(); _loop = nullptr; }
+  _home.reset(0);
+  HidShimEventService::stop(provider);
+}
+
+void HidShimButtons::free() {
+  if (_timer) {
+    _timer->cancelTimeout();
+    if (_loop) _loop->removeEventSource(_timer);
+    _timer->release();
+    _timer = nullptr;
+  }
+  if (_loop) { _loop->release(); _loop = nullptr; }
+  HidShimEventService::free();
+}
+
+IOReturn HidShimButtons::dispatchKey(uint32_t usage, bool down, uint64_t timestamp) {
+  if (!_lock) return kIOReturnNotReady;
+  IOLockLock(_lock);
+  IOReturn rc = kIOReturnSuccess;
+  bool notify = false;
+  if (_wireOpen && _wire.attached()) {
+    const uint32_t len = hidwire12::serializeKeyboard(
+        timestamp, _senderID, hidwire12::kConsumerPage, uint16_t(usage), down, _wireBuf,
+        sizeof _wireBuf);
+    if (!len || !_wire.enqueueStream(_wireBuf, len, false, &notify)) {
+      rc = kIOReturnNoResources;
+    } else if (notify) {
+      wireNotifyLocked();
+    }
+  }
+  IOLockUnlock(_lock);
+  return rc;
+}
+
+void HidShimButtons::homeTestFired(OSObject *owner, IOTimerEventSource *) {
+  HidShimButtons *self = static_cast<HidShimButtons *>(owner);
+  if (self) self->homeTestTick();
+}
+
+void HidShimButtons::homeTestTick() {
+  bool down = false;
+  uint32_t delay = 0;
+  const bool more = _home.tick(&down, &delay);
+  const uint32_t press = _home.presses;
+  const IOReturn rc = dispatchKey(hidwire12::kUsageHome, down, mach_absolute_time());
+  IOLog("Y35A-HID: homeTest press=%u %s rc=%d\n", unsigned(press), down ? "down" : "up",
+        int(rc));
+  if (!_timer) return;
+  if (more) {
+    _timer->setTimeoutMS(delay);
+  } else {
+    _timer->cancelTimeout();
+  }
+}
+#endif
