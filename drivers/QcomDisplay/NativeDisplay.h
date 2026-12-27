@@ -62,6 +62,9 @@ class NativeDisplay : public IOMobileFramebuffer {
   void fbSelfTest(uint32_t pat);
   // W38A-2: publishes TimingElements / ColorElements / DisplayAttributes.
   void publishDisplayModes();
+  // v92/v95: one-shot MSM8916 A53PLL/RCG/S2/L3/efuse/mem-acc probe & guarded
+  // voltage+clock switch (retried once after rpmProbe() when start() saw rc=6).
+  void runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, bool isRetry);
   IOMemoryMap *fbMap = nullptr;
   IOLock *gate = nullptr;
   IOLock *defaultSurfInitLock = nullptr;  // serialises lazy default-surface create
@@ -84,7 +87,9 @@ class NativeDisplay : public IOMobileFramebuffer {
   uint8_t l3Regs[6] = {};              // type,subtype,status1,vrange,vset,enable
   bool fuseValid = false;              // efuse1/efuse + mem-acc
   uint32_t fuseVals[3] = {};           // 0x5c004, 0x5c00c, 0x1946000
-  bool clkSetActive = false;           // set once in start() when y35a_a53_clk_set != 0
+  bool clkSetActive = false;           // set when y35a_a53_clk_set != 0
+  bool clkSetRetryPending = false;     // gate: true if start() hit rc=0x6 before rpmProbe()
+  bool clkSetRetried = false;          // set by single-shot retry outside gate
   uint32_t clkSetReqL = 0, clkSetRc = 0;
   uint8_t clkSetS2Orig = 0, clkSetS2Now = 0;
   uint32_t clkSetMhzBefore = 0, clkSetMhzAfter = 0;

@@ -1136,8 +1136,8 @@ int main() {
 
     assert(a53TargetVsetForL(52u) == 0x46u);
     assert(a53TargetVsetForL(57u) == 0x48u);
-    assert(a53TargetVsetForL(60u) == 0x4au);
-    assert(a53TargetVsetForL(63u) == 0x4cu);
+    assert(a53TargetVsetForL(60u) == 0x49u);
+    assert(a53TargetVsetForL(63u) == 0x49u);
     assert(a53TargetVsetForL(62u) == 0u);
     assert(a53TargetVsetForL(71u) == 0u);
     assert(a53TargetVsetForL(0u) == 0u);
@@ -1146,6 +1146,7 @@ int main() {
     assert(spmiReadCmdV2(0x41u) == 0x08000410u);
 
     assert(a53VoltageRampSafe(1150000u, 1250000u, 1287500u));
+    assert(a53VoltageRampSafe(1150000u, 1287500u, 1287500u));
     assert(a53VoltageRampSafe(1150000u, 1325000u, 1325000u));
     assert(!a53VoltageRampSafe(1150000u, 1250000u, 1150000u));  // VDD_MX too low
     assert(!a53VoltageRampSafe(1150000u, 1200000u, 1350000u));  // below TURBO floor

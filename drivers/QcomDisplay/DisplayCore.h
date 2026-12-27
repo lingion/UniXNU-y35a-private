@@ -1150,13 +1150,14 @@ inline uint32_t ultNldoMicrovolts(uint8_t vrange, uint8_t vset) {
 
 // Strict allowlist for MSM8916 A53PLL L values present in dtb10.dts OPP tables
 // (998.4 / 1094.4 / 1152.0 / 1209.6 MHz). Returns safe TURBO-band 8916_s2
-// range-0 vset (1.250..1.325 V, floor=1.2125 V, ceiling=1.350 V), or 0.
+// range-0 vset (1.250..1.2875 V, floor=1.2125 V, ceiling=dtb10 ldoa3 max
+// 1.2875 V = 0x49), or 0.
 inline uint8_t a53TargetVsetForL(uint32_t pllL) {
   switch (pllL) {
-    case 52u: return 0x46u;  // 998.4 MHz  -> 1.250 V
-    case 57u: return 0x48u;  // 1094.4 MHz -> 1.275 V
-    case 60u: return 0x4au;  // 1152.0 MHz -> 1.300 V
-    case 63u: return 0x4cu;  // 1209.6 MHz -> 1.325 V
+    case 52u: return 0x46u;  // 998.4 MHz  -> 1.2500 V
+    case 57u: return 0x48u;  // 1094.4 MHz -> 1.2750 V
+    case 60u: return 0x49u;  // 1152.0 MHz -> 1.2875 V (clamped to ldoa3 max)
+    case 63u: return 0x49u;  // 1209.6 MHz -> 1.2875 V (clamped to ldoa3 max)
     default: return 0u;
   }
 }
