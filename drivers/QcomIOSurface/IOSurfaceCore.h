@@ -421,6 +421,129 @@ inline BgraBigSample sampleBgraBig(const Surface &s) {
   return out;
 }
 
+inline uint8_t clampU8(int32_t v) {
+  return v < 0 ? 0u : (v > 255 ? 255u : uint8_t(v));
+}
+
+// True when a sampled >=1000x1000 BGRA surface has broad coverage and non-white content.
+inline bool isVividBgraBig(const BgraBigSample &smp) {
+  if (!smp.valid || smp.nz < 200u) return false;
+  uint32_t colored = 0;
+  for (uint32_t i = 0; i < 5u; ++i) {
+    const uint32_t b = smp.s[i] & 0xffu;
+    const uint32_t g = (smp.s[i] >> 8) & 0xffu;
+    const uint32_t r = (smp.s[i] >> 16) & 0xffu;
+    if (r < 0xf0u || g < 0xf0u || b < 0xf0u) ++colored;
+  }
+  return colored >= 2u;
+}
+
+// True when a >=1000x1000 420f buffer matches the blank white ATX placeholder.
+inline bool isAllWhite420f(const Surface &plan, const uint8_t *base) {
+  if (!base || plan.pixelFormat != kFourcc420f || plan.planeCount < 2u ||
+      plan.width < 1000u || plan.height < 1000u || plan.allocSize > plan.mapBytes)
+    return false;
+  Surface view = plan;
+  view.kva = const_cast<uint8_t *>(base);
+  const Bands420 b = sample420Bands(view);
+  if (!b.valid || b.midNz != 16u) return false;
+  for (uint32_t i = 0; i < 5u; ++i) {
+    const uint8_t cb = uint8_t(b.uv[i] >> 8);
+    const uint8_t cr = uint8_t(b.uv[i] & 0xffu);
+    if (b.y[i] < 0xfeu || cb < 0x7eu || cb > 0x82u || cr < 0x7eu || cr > 0x82u)
+      return false;
+  }
+  return true;
+}
+
+// Nearest downsample of a >=1000x1000 BGRA surface into a dim x dim BGRA buffer.
+inline bool downsampleBgraSquare(const Surface &src, uint8_t *dst, uint32_t dim) {
+  if (!src.kva || !dst || dim < 2u || src.pixelFormat != 0x42475241u ||
+      src.bytesPerElement != 4u || src.width < 2u || src.height < 2u)
+    return false;
+  if (uint64_t(src.bytesPerRow) < uint64_t(src.width) * 4u) return false;
+  if (uint64_t(src.height - 1u) * src.bytesPerRow + uint64_t(src.width) * 4u > src.allocSize)
+    return false;
+  for (uint32_t dy = 0; dy < dim; ++dy) {
+    const uint32_t sy = uint32_t((uint64_t(dy) * src.height) / dim);
+    const uint8_t *sr = src.kva + uint64_t(sy) * src.bytesPerRow;
+    uint8_t *dr = dst + uint64_t(dy) * dim * 4u;
+    for (uint32_t dx = 0; dx < dim; ++dx) {
+      const uint32_t sx = uint32_t((uint64_t(dx) * src.width) / dim);
+      copyBytes(dr + dx * 4u, sr + sx * 4u, 4u);
+    }
+  }
+  return true;
+}
+
+// Integer BT.601 full-range bilinear BGRA -> biplanar 420f conversion.
+// Overwrites only pixel bytes inside planes[0] (Y) and planes[1] (CbCr).
+inline bool fill420fFromBgraBilinear(const uint8_t *bgra, uint32_t sw, uint32_t sh,
+                                     uint32_t sStride, const Surface &plan, uint8_t *base) {
+  if (!bgra || !base || sw < 2u || sh < 2u || sStride < sw * 4u ||
+      plan.pixelFormat != kFourcc420f || plan.planeCount < 2u ||
+      plan.allocSize > plan.mapBytes)
+    return false;
+  const PlaneParams &yp = plan.planes[0], &uvp = plan.planes[1];
+  if (!planeFits420(yp, plan.allocSize) || !planeFits420(uvp, plan.allocSize)) return false;
+  if (yp.width < 2u || yp.height < 2u || uvp.width < 1u || uvp.height < 1u ||
+      yp.bytesPerElement < 1u || uvp.bytesPerElement < 2u)
+    return false;
+  auto sampleBgra = [&](uint32_t u16, uint32_t v16, int32_t &r, int32_t &g, int32_t &b) {
+    uint32_t x0 = u16 >> 16, y0 = v16 >> 16;
+    if (x0 >= sw) x0 = sw - 1u;
+    if (y0 >= sh) y0 = sh - 1u;
+    const uint32_t x1 = (x0 + 1u < sw) ? x0 + 1u : x0;
+    const uint32_t y1 = (y0 + 1u < sh) ? y0 + 1u : y0;
+    const uint32_t fx = (u16 >> 8) & 0xffu;
+    const uint32_t fy = (v16 >> 8) & 0xffu;
+    const uint32_t w00 = (256u - fx) * (256u - fy);
+    const uint32_t w10 = fx * (256u - fy);
+    const uint32_t w01 = (256u - fx) * fy;
+    const uint32_t w11 = fx * fy;
+    const uint8_t *p00 = bgra + uint64_t(y0) * sStride + uint64_t(x0) * 4u;
+    const uint8_t *p10 = bgra + uint64_t(y0) * sStride + uint64_t(x1) * 4u;
+    const uint8_t *p01 = bgra + uint64_t(y1) * sStride + uint64_t(x0) * 4u;
+    const uint8_t *p11 = bgra + uint64_t(y1) * sStride + uint64_t(x1) * 4u;
+    b = int32_t((w00 * p00[0] + w10 * p10[0] + w01 * p01[0] + w11 * p11[0] + 32768u) >> 16);
+    g = int32_t((w00 * p00[1] + w10 * p10[1] + w01 * p01[1] + w11 * p11[1] + 32768u) >> 16);
+    r = int32_t((w00 * p00[2] + w10 * p10[2] + w01 * p01[2] + w11 * p11[2] + 32768u) >> 16);
+  };
+
+  uint8_t *yBase = base + yp.offset;
+  uint8_t *uvBase = base + uvp.offset;
+  const uint32_t yStepX = uint32_t((uint64_t(sw - 1u) << 16) / (yp.width - 1u));
+  const uint32_t yStepY = uint32_t((uint64_t(sh - 1u) << 16) / (yp.height - 1u));
+  for (uint32_t y = 0; y < yp.height; ++y) {
+    const uint32_t v16 = y * yStepY;
+    uint8_t *row = yBase + uint64_t(y) * yp.bytesPerRow;
+    for (uint32_t x = 0; x < yp.width; ++x) {
+      int32_t r = 0, g = 0, b = 0;
+      sampleBgra(x * yStepX, v16, r, g, b);
+      row[uint64_t(x) * yp.bytesPerElement] =
+          clampU8((77 * r + 150 * g + 29 * b + 128) >> 8);
+    }
+  }
+  const uint32_t uStepX = (uvp.width > 1u)
+                              ? uint32_t((uint64_t(sw - 1u) << 16) / (uvp.width - 1u))
+                              : 0u;
+  const uint32_t uStepY = (uvp.height > 1u)
+                              ? uint32_t((uint64_t(sh - 1u) << 16) / (uvp.height - 1u))
+                              : 0u;
+  for (uint32_t y = 0; y < uvp.height; ++y) {
+    const uint32_t v16 = y * uStepY;
+    uint8_t *row = uvBase + uint64_t(y) * uvp.bytesPerRow;
+    for (uint32_t x = 0; x < uvp.width; ++x) {
+      int32_t r = 0, g = 0, b = 0;
+      sampleBgra(x * uStepX, v16, r, g, b);
+      uint8_t *dst = row + uint64_t(x) * uvp.bytesPerElement;
+      dst[0] = clampU8(((-43 * r - 85 * g + 128 * b + 128) >> 8) + 128);
+      dst[1] = clampU8(((128 * r - 107 * g - 21 * b + 128) >> 8) + 128);
+    }
+  }
+  return true;
+}
+
 // Planar path (in.planeCount > 0). Every product is formed in 64 bits, so a
 // hostile width/height/stride/size cannot wrap a 32-bit intermediate.
 inline Err layoutPlanes(const CreateParams &in, Surface &s) {

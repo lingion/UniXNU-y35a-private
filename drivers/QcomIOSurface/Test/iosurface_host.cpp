@@ -1083,7 +1083,73 @@ static void testV87MultiSample() {
         bs.s[2] == 0xff445566u && bs.s[4] == 0xff778899u && bs.nz >= 1u);
 }
 
+static void testV93WallpaperFallback() {
+  // Pure-white vs vivid checks.
+  BgraBigSample white = {};
+  white.valid = true;
+  white.nz = 256u;
+  for (uint32_t i = 0; i < 5u; ++i) white.s[i] = 0xffffffffu;
+  CHECK(!isVividBgraBig(white));
+  BgraBigSample wwdc = white;
+  wwdc.s[0] = 0xff3c5979u;
+  wwdc.s[2] = 0xffd64c73u;
+  CHECK(isVividBgraBig(wwdc));
+
+  // Build synthetic 1000x1000 BGRA with solid coral (R=0xd6, G=0x4c, B=0x73).
+  Surface src = {};
+  src.pixelFormat = 0x42475241u;
+  src.width = 1000u;
+  src.height = 1000u;
+  src.bytesPerElement = 4u;
+  src.bytesPerRow = 4000u;
+  src.allocSize = 4000u * 1000u;
+  std::vector<uint8_t> smem(src.allocSize, 0);
+  for (uint32_t i = 0; i < 1000u * 1000u; ++i) {
+    smem[i * 4u + 0u] = 0x73u;  // B
+    smem[i * 4u + 1u] = 0x4cu;  // G
+    smem[i * 4u + 2u] = 0xd6u;  // R
+    smem[i * 4u + 3u] = 0xffu;  // A
+  }
+  src.kva = smem.data();
+  std::vector<uint8_t> sq(16u * 16u * 4u, 0);
+  CHECK(downsampleBgraSquare(src, sq.data(), 16u));
+  CHECK(sq[0] == 0x73u && sq[1] == 0x4cu && sq[2] == 0xd6u && sq[3] == 0xffu);
+
+  // Build synthetic 1000x1000 biplanar 420f initialized to pure white.
+  Surface plan = {};
+  plan.pixelFormat = kFourcc420f;
+  plan.planeCount = 2u;
+  plan.width = 1000u;
+  plan.height = 1000u;
+  plan.planes[0] = {1000u, 1000u, 1u, 1008u, 256u, 1008u * 1000u, 1u, 1u};
+  plan.planes[1] = {500u, 500u, 2u, 1008u, 256u + 1008u * 1000u + 256u, 1008u * 500u, 1u, 1u};
+  plan.allocSize = plan.planes[1].offset + plan.planes[1].size + 8u;
+  plan.mapBytes = plan.allocSize;
+  std::vector<uint8_t> dst(plan.mapBytes, 0);
+  std::memset(dst.data() + plan.planes[0].offset, 0xff, plan.planes[0].size);
+  for (uint32_t i = 0; i < plan.planes[1].size; i += 2u) {
+    dst[plan.planes[1].offset + i + 0u] = 0x80u;
+    dst[plan.planes[1].offset + i + 1u] = 0x80u;
+  }
+  CHECK(isAllWhite420f(plan, dst.data()));
+  CHECK(fill420fFromBgraBilinear(sq.data(), 16u, 16u, 64u, plan, dst.data()));
+  CHECK(!isAllWhite420f(plan, dst.data()));
+  // Expected BT.601 full-range for (R=214, G=76, B=115):
+  // Y  = (77*214 + 150*76 + 29*115 + 128) >> 8 = 122
+  // Cb = ((-43*214 - 85*76 + 128*115 + 128) >> 8) + 128 = 125
+  // Cr = ((128*214 - 107*76 - 21*115 + 128) >> 8) + 128 = 194
+  const uint8_t y0 = dst[plan.planes[0].offset];
+  const uint8_t cb0 = dst[plan.planes[1].offset];
+  const uint8_t cr0 = dst[plan.planes[1].offset + 1u];
+  CHECK(y0 >= 121u && y0 <= 123u);
+  CHECK(cb0 >= 124u && cb0 <= 126u);
+  CHECK(cr0 >= 193u && cr0 <= 195u);
+  // ATX prefix/tail bytes untouched.
+  CHECK(dst[0] == 0u && dst[plan.planes[1].offset - 1u] == 0u && dst.back() == 0u);
+}
+
 int main() {
+  testV93WallpaperFallback();
   testV87MultiSample();
   testATXSnapshot();
   testOffsets();

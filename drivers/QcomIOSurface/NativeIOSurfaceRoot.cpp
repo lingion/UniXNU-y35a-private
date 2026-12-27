@@ -149,6 +149,27 @@ struct BgraBigSnap {
 BgraBigSnap gBgraBigSnap = {};
 static char lastBgraBig[144] = "none";
 static uint32_t gBgraBigBestNz = 0;
+// Default-off WWDC2018 wallpaper fallback (y35a_wp_bgra_fallback=1).
+constexpr uint32_t kWpCacheDim = 180u;
+constexpr size_t kWpCacheBytes = size_t(kWpCacheDim) * kWpCacheDim * 4u;
+bool gWpFallback = false;
+uint8_t *gWpCache = nullptr;
+bool gWpCacheValid = false;
+uint32_t gWpCacheSrcId = 0;
+
+void captureWpCacheLocked(const Surface *s) {
+  if (!gWpFallback || !s || s->pixelFormat != 0x42475241u ||
+      s->width < 1000u || s->height < 1000u)
+    return;
+  const BgraBigSample smp = sampleBgraBig(*s);
+  if (!isVividBgraBig(smp)) return;
+  if (!gWpCache) gWpCache = static_cast<uint8_t *>(IOMalloc(kWpCacheBytes));
+  if (!gWpCache) return;
+  if (downsampleBgraSquare(*s, gWpCache, kWpCacheDim)) {
+    gWpCacheValid = true;
+    gWpCacheSrcId = s->id;
+  }
+}
 
 // Gate held. Capture up to 4 distinct (id, isRead) large BGRA surfaces
 // regardless of surface id (e.g. wallpaper staging id < kSbMinId).
@@ -700,6 +721,8 @@ bool QcomIOSurfaceRoot::start(IOService *provider) {
 #if defined(KERNEL)
   uint32_t uv80 = 0;
   g420UV80 = PE_parse_boot_argn("y35a_420f_uv80", &uv80, sizeof(uv80)) && uv80 == 1;
+  uint32_t wpFb = 0;
+  gWpFallback = PE_parse_boot_argn("y35a_wp_bgra_fallback", &wpFb, sizeof(wpFb)) && wpFb == 1;
 #endif
   setName("IOCoreSurfaceRoot");
   setProperty("IOUserClientClass", "IOSurfaceRootUserClient");
@@ -727,6 +750,12 @@ void QcomIOSurfaceRoot::free() {
     if (backing_[i]) { backing_[i]->release(); backing_[i] = nullptr; }
     if (values_[i]) { values_[i]->release(); values_[i] = nullptr; }
     if (portTokens_[i]) { portTokens_[i]->invalidate(); portTokens_[i]->release(); portTokens_[i] = nullptr; }
+  }
+  if (!gRoot && gWpCache) {
+    IOFree(gWpCache, kWpCacheBytes);
+    gWpCache = nullptr;
+    gWpCacheValid = false;
+    gWpCacheSrcId = 0;
   }
   if (gate_) { IOLockFree(gate_); gate_ = nullptr; }
   IOService::free();
@@ -1144,9 +1173,21 @@ IOReturn QcomIOSurfaceUserClient::importLocked(const CreateParams &p, uint64_t a
   }
   IOLockLock(owner_->gate());
   owner_->tableLocked().cancelImport(plan.mapBytes);
+  uint32_t wpFilledFrom = 0;
+  if (result == kIOReturnSuccess && gWpFallback && gWpCache && gWpCacheValid && bmd &&
+      bmd->getLength() == plan.mapBytes) {
+    uint8_t *base = static_cast<uint8_t *>(bmd->getBytesNoCopy());
+    if (isAllWhite420f(plan, base) &&
+        fill420fFromBgraBilinear(gWpCache, kWpCacheDim, kWpCacheDim, kWpCacheDim * 4u,
+                                 plan, base)) {
+      wpFilledFrom = gWpCacheSrcId;
+    }
+  }
   if (result == kIOReturnSuccess)
     result = closed_ ? kIOReturnNotOpen : owner_->createLocked(p, id, bmd);
   if (bmd) bmd->release();
+  if (wpFilledFrom && result == kIOReturnSuccess)
+    IOLog("Y35A-IOSURF: wpFallback src=%u dst=%u\n", wpFilledFrom, id ? *id : 0u);
   return result;
 }
 
@@ -1258,8 +1299,11 @@ IOReturn QcomIOSurfaceUserClient::dispatchLocked(uint32_t sel, IOExternalMethodA
       *outLen = kSeedBytes;
       if (!(opts & kLockReadOnly) && proc_selfpid() == kSbPid)
         capture420(owner_->tableLocked().find(id), false);
-      if (!(opts & kLockReadOnly))
-        captureBgraBig(owner_->tableLocked().find(id), opts, false);
+      if (!(opts & kLockReadOnly)) {
+        const Surface *ws = owner_->tableLocked().find(id);
+        captureBgraBig(ws, opts, false);
+        captureWpCacheLocked(ws);
+      }
       if (lockLogDue(id)) {
         const Surface *us = owner_->tableLocked().find(id);
         const bool bb = gBBLockLine;
