@@ -147,6 +147,8 @@ struct BgraBigSnap {
   BgraBigSample sample;
 };
 BgraBigSnap gBgraBigSnap = {};
+static char lastBgraBig[144] = "none";
+static uint32_t gBgraBigBestNz = 0;
 
 // Gate held. Capture up to 4 distinct (id, isRead) large BGRA surfaces
 // regardless of surface id (e.g. wallpaper staging id < kSbMinId).
@@ -160,6 +162,13 @@ void captureBgraBig(const Surface *s, uint32_t opts, bool read) {
   gBgraBigSeenRead[gBgraBigLog] = uint8_t(read);
   ++gBgraBigLog;
   gBgraBigSnap = {true, read, s->id, s->width, s->height, opts, s->seed, smp};
+  if (gBgraBigLog == 1 || smp.nz > gBgraBigBestNz) {
+    gBgraBigBestNz = smp.nz;
+    snprintf(lastBgraBig, sizeof(lastBgraBig),
+             "id=%u %s %ux%u o=%x sd=%u nz=%u/%u s=%08x,%08x,%08x,%08x,%08x",
+             s->id, read ? "r" : "w", s->width, s->height, opts, s->seed,
+             smp.nz, smp.total, smp.s[0], smp.s[1], smp.s[2], smp.s[3], smp.s[4]);
+  }
 }
 
 void logBgraBigSnap(const BgraBigSnap &b, int pid) {
@@ -971,6 +980,13 @@ extern "C" void native_iosurface_copy420(void *ctx, char (&line)[144]) {
   if (!root || root != gRoot) return;
   IOLockLock(root->gate());
   __builtin_memcpy(line, last420, sizeof(line));
+  IOLockUnlock(root->gate());
+}
+extern "C" void native_iosurface_copy_bgra(void *ctx, char (&line)[144]) {
+  auto *root = static_cast<QcomIOSurfaceRoot *>(ctx);
+  if (!root || root != gRoot) return;
+  IOLockLock(root->gate());
+  __builtin_memcpy(line, lastBgraBig, sizeof(line));
   IOLockUnlock(root->gate());
 }
 extern "C" uint32_t qcom_iosurface_describe(uint32_t id, struct qcom_iosurface_desc *out) {
