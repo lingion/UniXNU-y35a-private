@@ -192,6 +192,85 @@ struct HomeTestState {
   }
 };
 
+// Default-off synthetic right-to-left HomeScreen swipe self-test policy
+// (y35a_hid_swipe_test=<N>). Kept here alongside HomeTestState so the host
+// suite locks bounds, cadence, geometry, and step termination.
+static constexpr uint32_t kSwipeTestMinPeriodSec = 5;
+static constexpr uint32_t kSwipeTestMaxPeriodSec = 120;
+static constexpr uint32_t kSwipeTestFirstDelayMs = 45000;
+static constexpr uint32_t kSwipeStepMs = 8;  // matches kPollMs (125 Hz)
+static constexpr uint32_t kSwipeDragSteps = 20;
+static constexpr uint32_t kSwipeLiftStep = kSwipeDragSteps + 1;  // 21
+static constexpr uint32_t kSwipeTestMaxSwipes = 6;
+static constexpr uint32_t kSwipeTipPressure = 0x80;
+static constexpr uint32_t kSwipeSyntheticSlot = hidphaseb::kMaxContacts - 1;  // 9
+static constexpr uint32_t kSwipeTestNoDelayMs = 0xFFFFFFFFu;
+
+inline uint32_t swipeTestPeriodSec(uint32_t raw) {
+  if (raw == 0) return 0;
+  if (raw < kSwipeTestMinPeriodSec) return kSwipeTestMinPeriodSec;
+  if (raw > kSwipeTestMaxPeriodSec) return kSwipeTestMaxPeriodSec;
+  return raw;
+}
+
+inline uint32_t swipeTestFirstDelayMs(uint32_t periodSec) {
+  return periodSec ? kSwipeTestFirstDelayMs : 0;
+}
+
+struct SwipeTestState {
+  uint32_t periodSec;
+  uint32_t swipes;
+  uint32_t step;  // 0=down, 1..20=drag, 21=lift
+  bool finished;
+
+  void reset(uint32_t period) {
+    periodSec = swipeTestPeriodSec(period);
+    swipes = 0;
+    step = 0;
+    finished = false;
+  }
+
+  bool enabled() const { return periodSec != 0 && !finished; }
+
+  // Advances one tick of the synthetic horizontal right-to-left page swipe.
+  // *isLift is true on step 21 (caller emits dispatchDigitizerEvent(nullptr, 0, t)).
+  // Returns true while another tick should follow; *nextDelayMs is
+  // kSwipeTestNoDelayMs once kSwipeTestMaxSwipes lifts have completed.
+  bool tick(uint32_t extentW, uint32_t extentH, bool *isLift, uint32_t *x,
+            uint32_t *y, uint32_t *nextDelayMs) {
+    if (isLift) *isLift = false;
+    if (x) *x = 0;
+    if (y) *y = 0;
+    if (nextDelayMs) *nextDelayMs = kSwipeTestNoDelayMs;
+    if (!enabled() || extentW == 0 || extentH == 0) return false;
+    if (swipes >= kSwipeTestMaxSwipes) {
+      finished = true;
+      return false;
+    }
+    if (step >= kSwipeLiftStep) {
+      if (isLift) *isLift = true;
+      ++swipes;
+      step = 0;
+      if (swipes >= kSwipeTestMaxSwipes) {
+        finished = true;
+        return false;
+      }
+      if (nextDelayMs) *nextDelayMs = periodSec * 1000u;
+      return true;
+    }
+    const uint32_t x0 = uint32_t(uint64_t(extentW) * 85u / 100u);
+    const uint32_t x1 = uint32_t(uint64_t(extentW) * 15u / 100u);
+    const uint32_t yy = uint32_t(uint64_t(extentH) * 50u / 100u);
+    uint32_t xx = x0 - uint32_t(uint64_t(x0 - x1) * step / kSwipeDragSteps);
+    if (xx >= extentW) xx = extentW - 1;
+    if (x) *x = xx;
+    if (y) *y = (yy >= extentH) ? (extentH - 1) : yy;
+    ++step;
+    if (nextDelayMs) *nextDelayMs = kSwipeStepMs;
+    return true;
+  }
+};
+
 inline void put32(uint8_t *p, uint32_t v) {
   p[0] = uint8_t(v);
   p[1] = uint8_t(v >> 8);

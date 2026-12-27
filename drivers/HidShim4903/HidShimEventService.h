@@ -40,6 +40,7 @@
 #define kHidShimButtonsKey "UniXNUHIDButtons"
 #define kHidShimButtons12 "consumer-keyboard-v1"
 #define kHidShimHomeTestArg "y35a_hid_home_test"
+#define kHidShimSwipeTestArg "y35a_hid_swipe_test"
 
 class IOWorkLoop;
 class IOTimerEventSource;
@@ -101,6 +102,8 @@ class HidShimEventService : public IOHIDEventService {
 #if HIDSHIM_PHASEC_WIRE12
   void publishPlugInTypes();  // IOCFPlugInTypes + HIDServiceSupport for IOHIDLib
   void wireNotifyLocked();
+  static void swipeTestFired(OSObject *owner, IOTimerEventSource *sender);
+  void swipeTestTick();
 #endif
 
   IOLock *_lock;
@@ -121,6 +124,11 @@ class HidShimEventService : public IOHIDEventService {
   uint64_t _senderID;
   hidwire12::DataQueueProducer _wire;
   uint8_t _wireBuf[hidwire12::kMaxStreamBytes];
+  IOWorkLoop *_swipeLoop;
+  IOTimerEventSource *_swipeTimer;
+  hidwire12::SwipeTestState _swipe;
+  uint32_t _extentW;
+  uint32_t _extentH;
 #endif
 };
 

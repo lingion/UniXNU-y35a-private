@@ -37,6 +37,9 @@ volatile uint32_t native_hid_btn_open = 0;       // HidShimButtons wire opened
 volatile uint32_t native_hid_btn_presses = 0;    // Home presses executed
 volatile uint32_t native_hid_btn_last_rc = 0;    // last dispatchKey return code
 volatile uint32_t native_hid_btn_waits = 0;      // 5s waits for wireOpen + swaps>=40
+volatile uint32_t native_hid_swipe_started = 0;  // synthetic swipe timer armed
+volatile uint32_t native_hid_swipe_n = 0;        // synthetic swipes completed
+volatile uint32_t native_hid_swipe_waits = 0;    // 5s waits for wireOpen + swaps>=40
 #endif
 }
 #if HIDSHIM_PHASEC_WIRE12
@@ -64,6 +67,11 @@ bool HidShimEventService::init(OSDictionary *dictionary) {
   _wireOpen = false;
   _senderID = 0;
   _buttons = nullptr;
+  _swipeLoop = nullptr;
+  _swipeTimer = nullptr;
+  _swipe.reset(0);
+  _extentW = 0;
+  _extentH = 0;
 #endif
   return true;
 }
@@ -173,6 +181,35 @@ bool HidShimEventService::start(IOService *provider) {
         if (btn) btn->release();
       }
     }
+    uint32_t swipeRaw = 0;
+    const bool swipeOpt = PE_parse_boot_argn(kHidShimSwipeTestArg, &swipeRaw, int(sizeof(swipeRaw)));
+    const uint32_t swipePeriod = hidwire12::swipeTestPeriodSec(swipeOpt ? swipeRaw : 0);
+    if (swipePeriod) {
+      _swipe.reset(swipePeriod);
+      _swipeLoop = IOWorkLoop::workLoop();
+      _swipeTimer = _swipeLoop
+          ? IOTimerEventSource::timerEventSource(this, &HidShimEventService::swipeTestFired)
+          : nullptr;
+      if (!_swipeTimer || _swipeLoop->addEventSource(_swipeTimer) != kIOReturnSuccess) {
+        IOLog("Y35A-HID: swipeTest timer unavailable period=%u\n", unsigned(swipePeriod));
+        if (_swipeTimer) { _swipeTimer->release(); _swipeTimer = nullptr; }
+        if (_swipeLoop) { _swipeLoop->release(); _swipeLoop = nullptr; }
+        _swipe.reset(0);
+      } else if (_swipeTimer->setTimeoutMS(hidwire12::swipeTestFirstDelayMs(swipePeriod)) !=
+                 kIOReturnSuccess) {
+        IOLog("Y35A-HID: swipeTest arm failed period=%u\n", unsigned(swipePeriod));
+        _swipeLoop->removeEventSource(_swipeTimer);
+        _swipeTimer->release();
+        _swipeTimer = nullptr;
+        _swipeLoop->release();
+        _swipeLoop = nullptr;
+        _swipe.reset(0);
+      } else {
+        native_hid_swipe_started = 1;
+        IOLog("Y35A-HID: swipeTest armed period=%u swipes=%u\n",
+              unsigned(swipePeriod), unsigned(hidwire12::kSwipeTestMaxSwipes));
+      }
+    }
   }
 #endif
   return true;
@@ -181,6 +218,16 @@ bool HidShimEventService::start(IOService *provider) {
 void HidShimEventService::stop(IOService *provider) {
   native_hid_event_service_started = 0;
 #if HIDSHIM_PHASEC_WIRE12
+  native_hid_swipe_started = 0;
+  if (_swipeTimer) {
+    _swipeTimer->cancelTimeout();
+    _swipeTimer->disable();
+    if (_swipeLoop) _swipeLoop->removeEventSource(_swipeTimer);
+    _swipeTimer->release();
+    _swipeTimer = nullptr;
+  }
+  if (_swipeLoop) { _swipeLoop->release(); _swipeLoop = nullptr; }
+  _swipe.reset(0);
   if (_buttons) {
     _buttons->stop(this);
     _buttons->detach(this);
@@ -199,6 +246,13 @@ void HidShimEventService::stop(IOService *provider) {
 void HidShimEventService::free() {
   if (_ringMem) { _ringMem->release(); _ringMem = nullptr; }
 #if HIDSHIM_PHASEC_WIRE12
+  if (_swipeTimer) {
+    _swipeTimer->cancelTimeout();
+    if (_swipeLoop) _swipeLoop->removeEventSource(_swipeTimer);
+    _swipeTimer->release();
+    _swipeTimer = nullptr;
+  }
+  if (_swipeLoop) { _swipeLoop->release(); _swipeLoop = nullptr; }
   if (_buttons) {
     _buttons->stop(this);
     _buttons->detach(this);
@@ -212,9 +266,20 @@ void HidShimEventService::free() {
 }
 
 void HidShimEventService::setExtent(uint32_t width, uint32_t height) {
-  if (!_lock) { _tracker.setExtent(width, height); return; }
+  if (!_lock) {
+    _tracker.setExtent(width, height);
+#if HIDSHIM_PHASEC_WIRE12
+    _extentW = width;
+    _extentH = height;
+#endif
+    return;
+  }
   IOLockLock(_lock);
   _tracker.setExtent(width, height);
+#if HIDSHIM_PHASEC_WIRE12
+  _extentW = width;
+  _extentH = height;
+#endif
   IOLockUnlock(_lock);
 }
 
@@ -245,6 +310,63 @@ void HidShimEventService::wireNotifyLocked() {
   msg.msgh_id = 0;
   (void)mach_msg_send_from_kernel_with_options(&msg, sizeof msg, MACH_SEND_TIMEOUT,
                                                MACH_MSG_TIMEOUT_NONE);
+}
+
+void HidShimEventService::swipeTestFired(OSObject *owner, IOTimerEventSource *) {
+  HidShimEventService *self = static_cast<HidShimEventService *>(owner);
+  if (self) self->swipeTestTick();
+}
+
+void HidShimEventService::swipeTestTick() {
+  bool open = false;
+  bool slotBusy = false;
+  uint32_t extentW = 0;
+  uint32_t extentH = 0;
+  if (_lock) {
+    IOLockLock(_lock);
+    open = _wireOpen && _wire.attached();
+    slotBusy = _tracker.active(hidwire12::kSwipeSyntheticSlot);
+    extentW = _extentW;
+    extentH = _extentH;
+    IOLockUnlock(_lock);
+  }
+  const bool ready = open && extentW > 0 && extentH > 0 &&
+      (&native_display_swaps == nullptr || native_display_swaps >= 40u);
+  if (!ready) {
+    __atomic_fetch_add(&native_hid_swipe_waits, 1, __ATOMIC_RELAXED);
+    if (_swipeTimer) _swipeTimer->setTimeoutMS(5000);
+    return;
+  }
+  // Never steal slot 9 from an active real finger on finger-down (step 0).
+  // Steps 1..20 hold slot 9 intentionally because step 0 placed our contact there.
+  if (_swipe.step == 0 && slotBusy) {
+    if (_swipeTimer) _swipeTimer->setTimeoutMS(hidwire12::kSwipeStepMs);
+    return;
+  }
+  const uint32_t curStep = _swipe.step;
+  bool isLift = false;
+  uint32_t x = 0, y = 0, nextDelayMs = hidwire12::kSwipeTestNoDelayMs;
+  const bool more = _swipe.tick(extentW, extentH, &isLift, &x, &y, &nextDelayMs);
+  const uint32_t swipeNum = _swipe.swipes;
+  if (isLift) {
+    (void)dispatchDigitizerEvent(nullptr, 0, mach_absolute_time());
+    native_hid_swipe_n = swipeNum;
+  } else if (more) {
+    hidphaseb::RawContact c = {};
+    c.slot = hidwire12::kSwipeSyntheticSlot;
+    c.x = x;
+    c.y = y;
+    c.z = hidwire12::kSwipeTipPressure;
+    (void)dispatchDigitizerEvent(&c, 1, mach_absolute_time());
+  }
+  IOLog("Y35A-HID: swipeTest n=%u step=%u x=%u y=%u lift=%u\n",
+        unsigned(swipeNum), unsigned(curStep), unsigned(x), unsigned(y), unsigned(isLift));
+  if (!_swipeTimer) return;
+  if (more) {
+    _swipeTimer->setTimeoutMS(nextDelayMs);
+  } else {
+    _swipeTimer->cancelTimeout();
+  }
 }
 #endif
 
