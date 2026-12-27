@@ -39,6 +39,7 @@ extern volatile uint32_t native_iosurface_creates_sb;
 extern volatile uint32_t native_iosurface_creates_bb;
 extern volatile uint32_t native_iosurface_creates_other;
 void native_iosurface_copy420(void *ctx, char (&line)[144]);
+void native_iosurface_copy_bgra(void *ctx, char (&line)[144]);
 }
 // M7 v41: XNU user backtrace of the calling thread (patches/xnu/
 // native-y35a-cur-bt-v1.patch). Off unless y35a_exec_trace=1; the "swp" tags
@@ -61,6 +62,11 @@ extern volatile uint32_t native_hid_event_service_started __attribute__((weak_im
 extern volatile uint32_t native_hid_wire12_tmark __attribute__((weak_import));
 extern volatile uint32_t native_hid_wire12_events __attribute__((weak_import));
 extern volatile uint32_t native_hid_wire12_drops __attribute__((weak_import));
+extern volatile uint32_t native_hid_btn_started __attribute__((weak_import));
+extern volatile uint32_t native_hid_btn_open __attribute__((weak_import));
+extern volatile uint32_t native_hid_btn_presses __attribute__((weak_import));
+extern volatile uint32_t native_hid_btn_last_rc __attribute__((weak_import));
+extern volatile uint32_t native_hid_btn_waits __attribute__((weak_import));
 }
 
 namespace {
@@ -802,10 +808,16 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   static char lumaThumb[18][33];
   static uint8_t lumaLo = 0, lumaHi = 0;
   char last420[144];
+  char lastBgra[144];
   last420[0] = 0;
+  lastBgra[0] = 0;
   const bool reportLate =
-      isSwapEnd && swaps != before && (swaps == 15 || swaps == 60 || swaps % 150 == 0);
-  if (reportLate) native_iosurface_copy420(session.resolver.ctx, last420);
+      isSwapEnd && swaps != before &&
+      (swaps == 15 || swaps == 60 || swaps == 90 || swaps % 150 == 0);
+  if (reportLate) {
+    native_iosurface_copy420(session.resolver.ctx, last420);
+    native_iosurface_copy_bgra(session.resolver.ctx, lastBgra);
+  }
   if (probeFrom && probeLines < 2 && isSwapEnd && !rejected && swaps != before &&
       swaps >= probeFrom && (!probeLines || uint32_t(swaps - probeLast) >= 60) &&
       !holding && layers && blitValid && !why && !skipInv && dropped == dropsBefore &&
@@ -1019,6 +1031,7 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   }
   if (reportLate) {
     IOLog("Y35A-IOSURF: 420last swap=%u %s\n", swaps, last420[0] ? last420 : "none");
+    IOLog("Y35A-IOSURF: BgraLast swap=%u %s\n", swaps, lastBgra[0] ? lastBgra : "none");
     if (cpuNs)
       IOLog("Y35A-CPU: est_mhz=%u ns=%llu cycles=%u\n", cpuMhz,
             static_cast<unsigned long long>(cpuNs), cpuCycles);
@@ -1052,8 +1065,24 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     const unsigned hd = (&native_hid_wire12_drops != nullptr)
                             ? unsigned(native_hid_wire12_drops)
                             : 0xeeu;
-    IOLog("Y35A-TOUCH: last swap=%u ds=%u st=%u ok=%u err=0x%x f=%u ff=%u ev=%u tm=%u e=%u d=%u\n",
-          swaps, hs, hst, hok, herr, hf, hff, hev, htm, he, hd);
+    const unsigned bs = (&native_hid_btn_started != nullptr)
+                            ? unsigned(native_hid_btn_started)
+                            : 0xeeu;
+    const unsigned bo = (&native_hid_btn_open != nullptr)
+                            ? unsigned(native_hid_btn_open)
+                            : 0xeeu;
+    const unsigned bp = (&native_hid_btn_presses != nullptr)
+                            ? unsigned(native_hid_btn_presses)
+                            : 0xeeu;
+    const unsigned brc = (&native_hid_btn_last_rc != nullptr)
+                             ? unsigned(native_hid_btn_last_rc)
+                             : 0xeeu;
+    const unsigned bw = (&native_hid_btn_waits != nullptr)
+                            ? unsigned(native_hid_btn_waits)
+                            : 0xeeu;
+    IOLog("Y35A-TOUCH: last swap=%u ds=%u st=%u ok=%u err=0x%x f=%u ff=%u ev=%u tm=%u e=%u d=%u "
+          "bs=%u bo=%u bp=%u brc=0x%x bw=%u\n",
+          swaps, hs, hst, hok, herr, hf, hff, hev, htm, he, hd, bs, bo, bp, brc, bw);
   }
   /*
    * Per-pid IOSurface create counts. The IOLog ring is a fixed window, so the
