@@ -1,0 +1,137 @@
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -912,17 +912,20 @@
+ }
+ 
+ volatile uint64_t y35a_pid1_th = 0;
++volatile uint64_t y35a_pid1_task = 0;
+ volatile uint32_t y35a_pid1_cpu = 0xFFU;
+ volatile uint64_t y35a_last_tick_pc[2] = {};
+ volatile uint64_t y35a_last_tick_lr[2] = {};
+ volatile uint64_t y35a_last_tick_tid[2] = {};
++volatile uint32_t y35a_last_tick_cnt[2] = {};
+ 
+-void y35a_record_pid1(void);
++void y35a_record_pid1(void *task_ptr);
+ void
+-y35a_record_pid1(void)
++y35a_record_pid1(void *task_ptr)
+ {
+ 	y35a_pid1_cpu = (uint32_t)cpu_number();
+ 	y35a_pid1_th = (uint64_t)(uintptr_t)current_thread();
++	y35a_pid1_task = (uint64_t)(uintptr_t)task_ptr;
+ }
+ 
+ void y35a_record_tick_pc(void);
+@@ -935,6 +938,7 @@
+ 		cpu_data_t *cd = getCpuDatap();
+ 		const arm_saved_state_t *is = (cd != NULL) ? (const arm_saved_state_t *)cd->cpu_int_state : NULL;
+ 		thread_t th = current_thread();
++		y35a_last_tick_cnt[c] = y35a_last_tick_cnt[c] + 1U;
+ 		y35a_last_tick_tid[c] = (th != NULL) ? (uint64_t)thread_tid(th) : 0ULL;
+ 		if (is != NULL) {
+ 			y35a_last_tick_pc[c] = (uint64_t)get_saved_state_pc(is);
+@@ -973,11 +977,11 @@
+ 		    st, (unsigned long long)we, (unsigned long long)co,
+ 		    (unsigned)cd->cpu_pending_ast, (unsigned)cd->cpu_signal,
+ 		    (unsigned)cd->cpu_flags, (int)cd->interrupts_enabled);
+-		printf("SMPD-R%u: is=%llx pc=%llx lr=%llx cpsr=%x esr=%x far=%llx lpc=%llx llr=%llx ltid=%llx\n",
++		printf("SMPD-R%u: is=%llx pc=%llx lr=%llx cpsr=%x esr=%x far=%llx lpc=%llx llr=%llx ltid=%llx tc=%u\n",
+ 		    c, (unsigned long long)(uintptr_t)is, (unsigned long long)pc,
+ 		    (unsigned long long)lr, cpsr, esr, (unsigned long long)far,
+ 		    (unsigned long long)y35a_last_tick_pc[c], (unsigned long long)y35a_last_tick_lr[c],
+-		    (unsigned long long)y35a_last_tick_tid[c]);
++		    (unsigned long long)y35a_last_tick_tid[c], (unsigned)y35a_last_tick_cnt[c]);
+ 		out[c * 4 + 0] = tid;
+ 		out[c * 4 + 1] = st;
+ 		out[c * 4 + 2] = we;
+@@ -1001,6 +1005,35 @@
+ 		out[10] = (uint64_t)(uintptr_t)p1->wait_event;
+ 		out[11] = upc;
+ 	}
++	if (y35a_pid1_task != 0) {
++		task_t tk = (task_t)(uintptr_t)y35a_pid1_task;
++		thread_t it = NULL;
++		unsigned idx = 0;
++		printf("SMPD-TK: tk=%llx tc=%d\n", (unsigned long long)y35a_pid1_task, (int)tk->thread_count);
++		queue_iterate(&tk->threads, it, thread_t, task_threads) {
++			if (it == NULL || idx >= 8U) {
++				break;
++			}
++			const arm_saved_state_t *iu = it->machine.upcb;
++			uint64_t ipc = (iu != NULL) ? (uint64_t)get_saved_state_pc(iu) : 0ULL;
++			uint64_t ilr = (iu != NULL) ? (uint64_t)get_saved_state_lr(iu) : 0ULL;
++			uint32_t iesr = (iu != NULL) ? (uint32_t)get_saved_state_esr(iu) : 0U;
++			uint64_t ifar = (iu != NULL) ? (uint64_t)get_saved_state_far(iu) : 0ULL;
++			printf("SMPD-T%u: th=%llx tid=%llx st=%x we=%llx co=%llx pri=%d up=%llx pc=%llx lr=%llx esr=%x far=%llx\n",
++			    idx, (unsigned long long)(uintptr_t)it, (unsigned long long)thread_tid(it),
++			    (unsigned)it->state, (unsigned long long)(uintptr_t)it->wait_event,
++			    (unsigned long long)(uintptr_t)it->continuation, (int)it->sched_pri,
++			    (unsigned long long)(uintptr_t)iu, (unsigned long long)ipc, (unsigned long long)ilr,
++			    iesr, (unsigned long long)ifar);
++			if ((it->state & (TH_TERMINATE | TH_TERMINATE2)) == 0) {
++				out[8] = (uint64_t)thread_tid(it);
++				out[9] = (uint32_t)it->state;
++				out[10] = (uint64_t)(uintptr_t)it->wait_event;
++				out[11] = (ipc != 0) ? ipc : (uint64_t)(uintptr_t)it->continuation;
++			}
++			++idx;
++		}
++	}
+ #endif
+ }
+ 
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1341,8 +1341,8 @@
+ #endif
+ 
+ 	if (p->p_pid == 1) {
+-		extern void y35a_record_pid1(void);
+-		y35a_record_pid1();
++		extern void y35a_record_pid1(void *);
++		y35a_record_pid1(p->task);
+ 	}
+ 	if (y35a_exec_trace_on() && y35a_exec_trace_allow(p)) {
+ 		printf("y35a_exec: pid=%d ppid=%d %s\n", p->p_pid, p->p_ppid, p->p_comm);
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -187,6 +187,8 @@
+ extern uint32_t y35a_cpu_flags_word(unsigned cpu);
+ extern void y35a_record_tick_pc(void);
+ extern void y35a_smp_diag_dump(uint64_t out[12]);
++extern volatile uint64_t y35a_last_tick_pc[2];
++extern volatile uint32_t y35a_last_tick_cnt[2];
+ 
+ static void
+ y35a_wdt_setup(void)
+@@ -213,6 +215,9 @@
+ {
+ 	uint64_t now;
+ 
++	if (y35a_smp_diag != 0) {
++		y35a_record_tick_pc();
++	}
+ 	if (y35a_wdt_base == 0 || cpu_number() != master_cpu) {
+ 		return;
+ 	}
+@@ -231,10 +236,16 @@
+ 		*pets = *pets + 1;
+ 		__asm__ volatile ("dsb sy" ::: "memory");
+ 	}
+-	if (y35a_smp_diag != 0) {
+-		y35a_record_tick_pc();
++	if (y35a_smp_diag != 0 && ++y35a_smp_diag_pets == (y35a_smp_diag / 2U)) {
++		printf("SMPD-MID: p=%u t=%u,%u tc=%u,%u s=%u,%u ipi=%llu/%llu sig=%x,%x lpc1=%llx\n",
++		    y35a_smp_diag_pets, (unsigned)armcpu_core_timer[0], (unsigned)armcpu_core_timer[1],
++		    (unsigned)y35a_last_tick_cnt[0], (unsigned)y35a_last_tick_cnt[1],
++		    (unsigned)armcpu_core_sgi[0], (unsigned)armcpu_core_sgi[1],
++		    (unsigned long long)armcpu_ipi_sent, (unsigned long long)armcpu_ipi_interrupts,
++		    (unsigned)y35a_cpu_sig_word(0), (unsigned)y35a_cpu_sig_word(1),
++		    (unsigned long long)y35a_last_tick_pc[1]);
+ 	}
+-	if (y35a_smp_diag != 0 && ++y35a_smp_diag_pets >= y35a_smp_diag) {
++	if (y35a_smp_diag != 0 && y35a_smp_diag_pets >= y35a_smp_diag) {
+ 		uint64_t en = armcpu_y35a_read_gicd(0x100U);
+ 		uint64_t pnd = armcpu_y35a_read_gicd(0x200U);
+ 		uint64_t ctl = armcpu_y35a_read_gicc(0x0U);
