@@ -552,11 +552,41 @@ inline uint32_t blitBGRA(const Src &s, const Rect &src, Fb &f, uint32_t dx,
   constexpr uint32_t kChunkPx = 256u;  // 768 B stack buffer (L1-hot, <=1 KB frame)
   alignas(8) uint8_t row[kChunkPx * 3u];
   const bool rgb = f.order == Order::RGB;
+  const uintptr_t srcBegin = reinterpret_cast<uintptr_t>(s.px);
+  const uintptr_t srcEnd = srcBegin + uint64_t(s.h - 1u) * s.stride + uint64_t(s.w) * 4u;
+  const uintptr_t dstBegin = reinterpret_cast<uintptr_t>(f.px);
+  const uintptr_t dstEnd = dstBegin + uint64_t(f.h - 1u) * f.stride + uint64_t(f.w) * 3u;
+  const bool canDirect8 =
+      (srcEnd >= srcBegin && dstEnd >= dstBegin && (srcEnd <= dstBegin || dstEnd <= srcBegin));
   for (uint32_t y = 0; y < src.h; ++y) {
     const uint8_t *sp =
         s.px + uint64_t(src.y + y) * s.stride + uint64_t(src.x) * 4;
     uint8_t *dp = f.px + uint64_t(dy + y) * f.stride + uint64_t(dx) * 3;
     uint32_t rem = src.w;
+#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    if (canDirect8 && (reinterpret_cast<uintptr_t>(dp) & 7u) == 0u) {
+      while (rem >= 8u) {
+        const uint64_t r0 = rgb ? sp[2] : sp[0], g0 = sp[1], b0 = rgb ? sp[0] : sp[2];
+        const uint64_t r1 = rgb ? sp[6] : sp[4], g1 = sp[5], b1 = rgb ? sp[4] : sp[6];
+        const uint64_t r2 = rgb ? sp[10] : sp[8], g2 = sp[9], b2 = rgb ? sp[8] : sp[10];
+        const uint64_t r3 = rgb ? sp[14] : sp[12], g3 = sp[13], b3 = rgb ? sp[12] : sp[14];
+        const uint64_t r4 = rgb ? sp[18] : sp[16], g4 = sp[17], b4 = rgb ? sp[16] : sp[18];
+        const uint64_t r5 = rgb ? sp[22] : sp[20], g5 = sp[21], b5 = rgb ? sp[20] : sp[22];
+        const uint64_t r6 = rgb ? sp[26] : sp[24], g6 = sp[25], b6 = rgb ? sp[24] : sp[26];
+        const uint64_t r7 = rgb ? sp[30] : sp[28], g7 = sp[29], b7 = rgb ? sp[28] : sp[30];
+        uint64_t *wd = reinterpret_cast<uint64_t *>(dp);
+        wd[0] = r0 | (g0 << 8) | (b0 << 16) | (r1 << 24) |
+                (g1 << 32) | (b1 << 40) | (r2 << 48) | (g2 << 56);
+        wd[1] = b2 | (r3 << 8) | (g3 << 16) | (b3 << 24) |
+                (r4 << 32) | (g4 << 40) | (b4 << 48) | (r5 << 56);
+        wd[2] = g5 | (b5 << 8) | (r6 << 16) | (g6 << 24) |
+                (b6 << 32) | (r7 << 40) | (g7 << 48) | (b7 << 56);
+        sp += 32u;
+        dp += 24u;
+        rem -= 8u;
+      }
+    }
+#endif
     while (rem) {
       const uint32_t n = rem > kChunkPx ? kChunkPx : rem;
       uint8_t *rp = row;

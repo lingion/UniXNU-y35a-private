@@ -73,6 +73,10 @@ class NativeDisplay : public IOMobileFramebuffer {
   displaycore::Fb fb = {};
   uint32_t probeFrom = 0, probeLast = 0, probeLines = 0;  // gate
   bool probeFull = false;
+  bool gapTrace = false;               // default-off y35a_gap_trace=1
+  uint64_t gtPrevExit = 0;             // relaxed atomics: microsecond gap breakdown
+  uint64_t gtSetDis = 0, gtSetEn = 0, gtTick = 0, gtBegin = 0, gtWaitUs = 0;
+  uint32_t gtNDis = 0, gtNEn = 0, gtNTick = 0;
   uint32_t cpuMhz = 0, cpuCycles = 0;  // set once in start() when y35a_cpu_mhz=1
   uint64_t cpuNs = 0;
   bool cpuClkValid = false;            // set once in start() when y35a_cpu_clk_probe=1 or clk_set

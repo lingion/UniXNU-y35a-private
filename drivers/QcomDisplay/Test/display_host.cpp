@@ -1156,6 +1156,52 @@ int main() {
     puts("31. v92 ULT SMPS/NLDO decode, A53PLL allowlist, SPMI v2 cmds, ramp guard: ok");
   }
 
+  // 32. v96: 8-pixel direct WC blitBGRA byte-for-byte parity (RGB/BGR, aligned/unaligned, tails).
+  {
+    for (int ord = 0; ord < 2; ++ord) {
+      const Order order = ord ? Order::BGR : Order::RGB;
+      const uint32_t widths[] = {1u, 7u, 8u, 9u, 15u, 16u, 720u};
+      for (uint32_t w : widths) {
+        const uint32_t h = (w == 720u) ? 4u : 3u;
+        const uint32_t sStride = w * 4u + 16u;
+        std::vector<uint8_t> srcBuf(size_t(h) * sStride);
+        for (size_t i = 0; i < srcBuf.size(); ++i) srcBuf[i] = uint8_t((i * 73u + ord * 19u + w) & 0xffu);
+        const uint32_t fStride = 2160u;
+        std::vector<uint8_t> fbBuf(size_t(h + 2u) * fStride + 16u, 0xa5u);
+        for (uint32_t dx : {0u, 1u, 2u, 3u}) {
+          if (dx + w > 720u) continue;
+          std::fill(fbBuf.begin(), fbBuf.end(), 0xa5u);
+          uint8_t *base = fbBuf.data() + ((16u - (reinterpret_cast<uintptr_t>(fbBuf.data()) & 15u)) & 15u);
+          Fb fb2 = {base, uint64_t(h + 2u) * fStride, 720u, h + 2u, fStride, order};
+          Src s = {srcBuf.data(), uint64_t(h) * sStride, w, h, sStride};
+          Rect r = {0u, 0u, w, h};
+          assert(blitBGRA(s, r, fb2, dx, 1u) == Ok);
+          for (uint32_t y = 0; y < h; ++y) {
+            const uint8_t *sp = srcBuf.data() + size_t(y) * sStride;
+            const uint8_t *dp = base + size_t(y + 1u) * fStride + dx * 3u;
+            for (uint32_t x = 0; x < w; ++x) {
+              const uint8_t e0 = (order == Order::RGB) ? sp[4 * x + 2] : sp[4 * x + 0];
+              const uint8_t e1 = sp[4 * x + 1];
+              const uint8_t e2 = (order == Order::RGB) ? sp[4 * x + 0] : sp[4 * x + 2];
+              assert(dp[3 * x + 0] == e0 && dp[3 * x + 1] == e1 && dp[3 * x + 2] == e2);
+            }
+            if (dx + w < 720u)
+              assert(base[size_t(y + 1u) * fStride + (dx + w) * 3u] == 0xa5u);
+          }
+          assert(base[0] == 0xa5u);
+        }
+      }
+    }
+    // Overlapping src/dst fallback stays correct without clobbering.
+    std::vector<uint8_t> ov(1024u, 0u);
+    for (size_t i = 0; i < 64u; ++i) ov[i] = uint8_t(i + 1u);
+    Fb ovFb = {ov.data() + 3u, 512u, 16u, 1u, 64u, Order::RGB};
+    Src ovSrc = {ov.data(), 64u, 16u, 1u, 64u};
+    assert(blitBGRA(ovSrc, {0u, 0u, 16u, 1u}, ovFb, 0u, 0u) == Ok);
+    assert(ov[3] == 3u && ov[4] == 2u && ov[5] == 1u);
+    puts("32. v96 8px direct WC blitBGRA parity (RGB/BGR, aligned/unaligned, overlap): ok");
+  }
+
   puts("display_host: all passed");
   return 0;
 }

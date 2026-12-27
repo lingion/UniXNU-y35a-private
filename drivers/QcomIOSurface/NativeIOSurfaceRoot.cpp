@@ -161,6 +161,7 @@ void captureWpCacheLocked(const Surface *s) {
   if (!gWpFallback || !s || s->pixelFormat != 0x42475241u ||
       s->width < 1000u || s->height < 1000u)
     return;
+  if (gWpCacheValid && gWpCacheSrcId == s->id) return;
   const BgraBigSample smp = sampleBgraBig(*s);
   if (!isVividBgraBig(smp)) return;
   if (!gWpCache) gWpCache = static_cast<uint8_t *>(IOMalloc(kWpCacheBytes));

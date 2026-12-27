@@ -618,9 +618,11 @@ bool NativeDisplay::start(IOService *provider) {
   }
 
   // Explicit framebuffer probes keep per-frame source diagnostics.
-  uint32_t perf = 0;
+  uint32_t perf = 0, gtArg = 0;
   (void)PE_parse_boot_argn("y35a_fb_perf", &perf, sizeof(perf));
+  (void)PE_parse_boot_argn("y35a_gap_trace", &gtArg, sizeof(gtArg));
   session.sparseFullScan = perf == 1 && !probeFrom;
+  gapTrace = gtArg == 1;
 
   uint32_t doCpuMhz = 0;
   (void)PE_parse_boot_argn("y35a_cpu_mhz", &doCpuMhz, sizeof(doCpuMhz));
@@ -924,6 +926,16 @@ void NativeDisplay::setVsync(IOMobileFramebufferUserClient *uc, bool enable, mac
           vsyncPeriodMs, static_cast<unsigned long long>(callback));
   }
   if (arm && vsyncTimer) vsyncTimer->setTimeoutMS(vsyncPeriodMs);
+  if (gapTrace) {
+    const uint64_t now = mach_absolute_time();
+    if (enable) {
+      __atomic_store_n(&gtSetEn, now, __ATOMIC_RELAXED);
+      __atomic_add_fetch(&gtNEn, 1u, __ATOMIC_RELAXED);
+    } else {
+      __atomic_store_n(&gtSetDis, now, __ATOMIC_RELAXED);
+      __atomic_add_fetch(&gtNDis, 1u, __ATOMIC_RELAXED);
+    }
+  }
 }
 
 void NativeDisplay::onVsyncTimer(OSObject *owner, IOTimerEventSource *) {
@@ -989,6 +1001,10 @@ void NativeDisplay::vsyncTick() {
     if ((cnt & 2047u) == 0)
       IOLog("Y35A-DISP: vsync tick cnt=%llu n=%u rc=0x%x\n",
             static_cast<unsigned long long>(cnt), n, lastRc);
+    if (gapTrace) {
+      __atomic_store_n(&gtTick, ts, __ATOMIC_RELAXED);
+      __atomic_add_fetch(&gtNTick, 1u, __ATOMIC_RELAXED);
+    }
   }
   if (rearm && vsyncTimer) vsyncTimer->setTimeoutMS(vsyncPeriodMs);
 }
@@ -1102,13 +1118,14 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   const uint32_t layers = session.lastSwapLayers;
   displaycore::Session::TimingSnapshot perfSnap = {};
   bool havePerf = false;
-  if (call.sel == displaycore::kSelSwapEnd && swaps != before && layers > 0) {
+  if (isSwapEnd && swaps != before && layers > 0) {
     uint64_t entryNs = 0, exitNs = 0;
     absolutetime_to_nanoseconds(entryTicks, &entryNs);
     absolutetime_to_nanoseconds(ktime, &exitNs);
     session.perfStats.record(entryNs, exitNs);
     havePerf = session.perfStats.takeIf(10u, perfSnap);
   }
+  const bool isSwapBegin = call.sel == displaycore::kSelSwapBegin;
   const uint32_t id0 = session.lastSwapIds[0], id1 = session.lastSwapIds[1],
                  id2 = session.lastSwapIds[2];
   const uint32_t defId = session.defaultSurface;
@@ -1396,6 +1413,34 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     IOLog("Y35A-DISP: Perf swap=%u n=%u blitUs=%u/%u/%u gapUs=%u/%u/%u\n",
           swaps, perfSnap.n, perfSnap.blitMinUs, perfSnap.blitAvgUs, perfSnap.blitMaxUs,
           perfSnap.gapMinUs, perfSnap.gapAvgUs, perfSnap.gapMaxUs);
+  if (gapTrace) {
+    if (isSwapBegin) {
+      __atomic_store_n(&gtBegin, mach_absolute_time(), __ATOMIC_RELAXED);
+    } else if (isSwapWait) {
+      __atomic_add_fetch(&gtWaitUs, uint64_t(swapWaitSlept) * 1000ull, __ATOMIC_RELAXED);
+    } else if (isSwapEnd && swaps != before && layers > 0) {
+      const uint64_t prev = __atomic_exchange_n(&gtPrevExit, ktime, __ATOMIC_RELAXED);
+      const uint64_t dis = __atomic_exchange_n(&gtSetDis, 0ull, __ATOMIC_RELAXED);
+      const uint64_t en = __atomic_exchange_n(&gtSetEn, 0ull, __ATOMIC_RELAXED);
+      const uint64_t tk = __atomic_exchange_n(&gtTick, 0ull, __ATOMIC_RELAXED);
+      const uint64_t bg = __atomic_exchange_n(&gtBegin, 0ull, __ATOMIC_RELAXED);
+      const uint64_t wu = __atomic_exchange_n(&gtWaitUs, 0ull, __ATOMIC_RELAXED);
+      const uint32_t nDis = __atomic_exchange_n(&gtNDis, 0u, __ATOMIC_RELAXED);
+      const uint32_t nEn = __atomic_exchange_n(&gtNEn, 0u, __ATOMIC_RELAXED);
+      const uint32_t nTk = __atomic_exchange_n(&gtNTick, 0u, __ATOMIC_RELAXED);
+      if (prev && (swaps % 10u == 0u || swaps <= 5u)) {
+        auto deltaUs = [&](uint64_t t) -> uint32_t {
+          if (!t || t < prev) return 0u;
+          uint64_t ns = 0;
+          absolutetime_to_nanoseconds(t - prev, &ns);
+          return uint32_t(ns / 1000ull);
+        };
+        IOLog("Y35A-GAP: sw=%u dis=%u en=%u tick=%u beg=%u end=%u wait=%u nTick=%u nEn=%u nDis=%u\n",
+              swaps, deltaUs(dis), deltaUs(en), deltaUs(tk), deltaUs(bg),
+              deltaUs(ktime), uint32_t(wu), nTk, nEn, nDis);
+      }
+    }
+  }
   if (probe.n) {
     if (swaps == probeFrom) {
       for (unsigned y = 0; y < 18; ++y) IOLog("FbThumb %u %02u:%s\n", swaps, y, thumb[y]);
