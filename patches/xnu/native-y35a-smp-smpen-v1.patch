@@ -1,0 +1,101 @@
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -893,6 +893,36 @@
+ #else
+ 	(void)cpu;
+ 	return 0;
++#endif
++}
++
++uint32_t y35a_cpu_sig_word(unsigned cpu);
++uint32_t
++y35a_cpu_sig_word(unsigned cpu)
++{
++#if MAX_CPUS > 1
++	if (cpu >= MAX_CPUS || CpuDataEntries[cpu].cpu_data_vaddr == NULL) {
++		return 0xDEAD0000U;
++	}
++	return *(volatile uint32_t *)((const uint8_t *)CpuDataEntries[cpu].cpu_data_vaddr + 80);
++#else
++	(void)cpu;
++	return 0xDEAD0001U;
++#endif
++}
++
++uint32_t y35a_cpu_flags_word(unsigned cpu);
++uint32_t
++y35a_cpu_flags_word(unsigned cpu)
++{
++#if MAX_CPUS > 1
++	if (cpu >= MAX_CPUS || CpuDataEntries[cpu].cpu_data_vaddr == NULL) {
++		return 0xDEAD0000U;
++	}
++	return (uint32_t)*(volatile uint16_t *)((const uint8_t *)CpuDataEntries[cpu].cpu_data_vaddr + 2);
++#else
++	(void)cpu;
++	return 0xDEAD0001U;
+ #endif
+ }
+ 
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -892,6 +892,21 @@
+ static uint8_t gGicTarget[2] = {};
+ static ArmCpu *gCpuOwner[2] = {};
+ static uint64_t gY35aPramPa = 0;
++static bool gY35aSmpen = false;
++extern "C" {
++volatile uint64_t y35a_smp_ectlr[2] = {};
++}
++static inline uint64_t y35aReadCpuEctlr (void)
++{
++  register uint64_t v __asm__ ("x0");
++  __asm__ volatile (".inst 0xd539f220" : "=r" (v));
++  return v;
++}
++static inline void y35aWriteCpuEctlr (uint64_t val)
++{
++  register uint64_t v __asm__ ("x0") = val;
++  __asm__ volatile (".inst 0xd519f220\n\tisb\n\tdsb sy" :: "r" (v) : "memory");
++}
+ /* Install current CPU's interrupt_handler directly without clobbering CPU0 or
+  * calling initialize_screen(NULL, 4) under disabled interrupts on CPU1. Offsets
+  * verified from v103 _ml_install_interrupt_handler / _sleh_irq disassembly. */
+@@ -961,6 +976,9 @@
+   }
+   if (smpReq && physical == 0) {
+     gY35aSmp = true;
++    unsigned smpenArg = 0;
++    PE_parse_boot_argn ("y35a_smpen", &smpenArg, sizeof (smpenArg));
++    gY35aSmpen = (smpenArg == 1);
+     IORegistryEntry *pram = IORegistryEntry::fromPath ("/pram", gIODTPlane);
+     OSData *reg = pram ? OSDynamicCast (OSData, pram->getProperty ("reg")) : nullptr;
+     uint64_t pramPa = 0, pramLen = 0;
+@@ -1059,6 +1077,12 @@
+     gicV2 ().initSecondaryInterface ();
+     uint8_t t = gicV2 ().bootTarget ();
+     gGicTarget[1] = t ? t : 2U;
++    uint64_t ec1 = y35aReadCpuEctlr ();
++    if (gY35aSmpen && (ec1 & (1ULL << 6)) == 0) {
++      y35aWriteCpuEctlr (ec1 | (1ULL << 6));
++      ec1 = y35aReadCpuEctlr ();
++    }
++    y35a_smp_ectlr[1] = ec1;
+     y35aInstallLocalIrq (this, 1, this, &ArmCpu::dispatch, nullptr);
+     y35aGicMark (0xE5, 0x435095000000C103ULL);
+     y35aGicMark (0xE8, 0x4350950400000000ULL | (static_cast<uint64_t> (gGicTarget[0]) << 8) | gGicTarget[1]);
+@@ -1078,6 +1102,14 @@
+   }
+   enableGic ();
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++  if (gY35aSmp) {
++    uint64_t ec0 = y35aReadCpuEctlr ();
++    if (gY35aSmpen && (ec0 & (1ULL << 6)) == 0) {
++      y35aWriteCpuEctlr (ec0 | (1ULL << 6));
++      ec0 = y35aReadCpuEctlr ();
++    }
++    y35a_smp_ectlr[0] = ec0;
++  }
+   if (gY35aSmp && gGicV2) {
+     uint8_t t = gicV2 ().bootTarget ();
+     gGicTarget[0] = t ? t : 1U;
