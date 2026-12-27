@@ -1,0 +1,120 @@
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -794,6 +794,27 @@
+ 	}
+ }
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++void y35a_cpu1_reset_snapshot(uint64_t out[5]);
++void
++y35a_cpu1_reset_snapshot(uint64_t out[5])
++{
++	_Static_assert(sizeof(reset_handler_data_t) == 16 &&
++	    __builtin_offsetof(reset_handler_data_t, cpu_data_entries) == 8 &&
++	    sizeof(cpu_data_entry_t) == 16 &&
++	    __builtin_offsetof(cpu_data_entry_t, cpu_data_vaddr) == 8, "arm64 reset ABI");
++	out[0] = ml_vtophys((vm_offset_t)&ResetHandlerData);
++	out[1] = ResetHandlerData.cpu_data_entries;
++	out[2] = (uintptr_t)CpuDataEntries[0].cpu_data_paddr;
++#if MAX_CPUS > 1
++	out[3] = (uintptr_t)CpuDataEntries[1].cpu_data_paddr;
++#else
++	out[3] = ~0ULL;
++#endif
++	out[4] = ResetHandlerData.assist_reset_handler;
++}
++#endif
++
+ void
+ cpu_machine_idle_init(boolean_t from_boot)
+ {
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -541,6 +541,77 @@
+ }
+ 
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++extern "C" void y35a_cpu1_reset_snapshot (uint64_t out[5]);
++
++static void y35aProbeCPU1 (uint64_t mpidr)
++{
++  char enabled[3] = {};
++  if (!PE_parse_boot_arg_str ("y35a_cpu1_probe", enabled, sizeof (enabled)) ||
++      strcmp (enabled, "1") != 0) { return; }
++  if (!gPanicBase || gPanicSize < 0x10000) {
++    IOLog ("CPU1RO: missing diagnostic page\n");
++    return;
++  }
++
++  y35aGicMark (0xDB, 0x4350950000010000ULL);
++  uint64_t midr, reset[5];
++  __asm__ volatile ("mrs %0, midr_el1" : "=r" (midr));
++  y35a_cpu1_reset_snapshot (reset);
++  y35aGicMark (0xDC, mpidr);
++  y35aGicMark (0xDD, midr);
++  for (unsigned i = 0; i < 4; ++i) { y35aGicMark (0xF8 + i, reset[i]); }
++  IOLog ("CPU1RO: boot mpidr=%llx midr=%llx PSCI_VERSION(84000000)=skipped\n", mpidr, midr);
++  IOLog ("CPU1RO: rhd=%llx assist=%llx entries=%llx p0=%llx p1=%llx stride=16\n",
++         reset[0], reset[4], reset[1], reset[2], reset[3]);
++
++  struct Bank { const char *name; uint32_t pa, lo, hi; };
++  static const Bank banks[] = {
++    { "acc0", 0x0b088000, 0x04, 0x14 }, { "acc1", 0x0b098000, 0x04, 0x14 },
++    { "l2",   0x0b008000, 0x14, 0x18 }, { "saw2", 0x0b012000, 0xfd0, 0 }
++  };
++  char window[8] = {};
++  PE_parse_boot_arg_str ("y35a_cpu1_mmio", window, sizeof (window));
++  unsigned requested = 0;
++  for (unsigned i = 0; i < 4; ++i) {
++    if (!strcmp (window, banks[i].name) || !strcmp (window, "all")) { requested |= 1U << i; }
++  }
++  uint64_t state = 0x4350950000000000ULL | (requested << 4);
++  if (reset[4]) { state |= 0x20000; }
++  y35aGicMark (0xDB, state);
++  for (unsigned i = 0; i < 4; ++i) {
++    if (!(requested & (1U << i))) { continue; }
++    const Bank &bank = banks[i];
++    const uint64_t stage = state | ((i + 1U) << 8);
++    y35aGicMark (0xDB, stage);
++    IOMemoryDescriptor *desc = IOMemoryDescriptor::withPhysicalAddress (bank.pa, 0x1000, kIODirectionIn);
++    IOMemoryMap *map = desc ? desc->map (kIOMapReadOnly | kIOMapInhibitCache) : nullptr;
++    if (desc) { desc->release (); }
++    uintptr_t base = map ? map->getVirtualAddress () : 0;
++    if (!base || map->getLength () < 0x1000) {
++      if (map) { map->release (); }
++      y35aGicMark (0xDB, stage | 0x4000);
++      IOLog ("CPU1RO: %s map failed\n", bank.name);
++      return;
++    }
++    y35aGicMark (0xDB, stage | 0x1000);
++    uint64_t value = read32 (base, bank.lo);
++    if (bank.hi) {
++      y35aGicMark (0xFC + i, value);
++      y35aGicMark (0xDB, stage | 0x2000);
++      value |= static_cast<uint64_t> (read32 (base, bank.hi)) << 32;
++    }
++    y35aGicMark (0xFC + i, value);
++    state |= 1U << i;
++    y35aGicMark (0xDB, state);
++    map->release ();
++    IOLog ("CPU1RO: %s=%llx\n", bank.name, value);
++  }
++  y35aGicMark (0xDB, state | 0x8000);
++  IOLog ("CPU1RO: done mask=%x\n", requested);
++}
++#endif
++
+ bool ArmCpu::start (IOService *provider)
+ {
+   uint32_t physical;
+@@ -609,6 +680,9 @@
+   }
+   initCPU (true);
+   registerService ();
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++  y35aProbeCPU1 (affinity);
++#endif
+   y35aGicMark (0x97, 0);
+   return true;
+ }
