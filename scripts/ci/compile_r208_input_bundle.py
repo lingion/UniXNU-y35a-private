@@ -201,6 +201,8 @@ def cmd_compile(args) -> int:
                       "stderr": result.stderr})
         if result.returncode:
             (args.output / "compile-report.json").write_text(json.dumps(steps, indent=2) + "\n")
+            if result.stderr:
+                sys.stderr.write(result.stderr + "\n")
             raise SystemExit(f"{component} compile failed; report preserved")
         objects.append(obj)
     combined = work / "QcomInput.o"
