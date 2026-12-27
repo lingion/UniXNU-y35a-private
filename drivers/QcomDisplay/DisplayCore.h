@@ -628,10 +628,45 @@ inline const uint32_t *sxOffTable() {
   return t;
 }
 
-// v98/v100: 1008x1792 logical BGRA32 -> 720x1280 physical 24bpp WC framebuffer.
+template <bool RGB>
+inline void putCanvasPx24(uint8_t *out, const uint8_t *in) {
+  out[0] = in[RGB ? 2u : 0u];
+  out[1] = in[1u];
+  out[2] = in[RGB ? 0u : 2u];
+}
+
+// v101: Exact 5:7 periodic full-width row (720 = 3 * 240 = 3 * 48 * 5).
+// physToLogical(5*q + r) = 7*q + {0, 1, 3, 4, 6}[r] -> BGRA offsets 0/4/12/16/24.
+// Each 240-pixel block starts at phase 0 (source px 0, 336, 672) and emits 720 B.
+template <bool RGB>
+inline void fullCanvasRow(const uint8_t *src, uint8_t *dst, uint8_t *row) {
+  static_assert(kPhysWidth == 720u && kCanvasWidth == 1008u, "canvas geometry");
+  for (unsigned block = 0u; block < 3u; ++block) {
+    uint8_t *out = row;
+    for (unsigned group = 0u; group < 48u; ++group) {
+      putCanvasPx24<RGB>(out,       src);
+      putCanvasPx24<RGB>(out + 3u,  src + 4u);
+      putCanvasPx24<RGB>(out + 6u,  src + 12u);
+      putCanvasPx24<RGB>(out + 9u,  src + 16u);
+      putCanvasPx24<RGB>(out + 12u, src + 24u);
+      src += 28u;
+      out += 15u;
+    }
+    writeRowWC(dst, row, 720u);
+    dst += 720u;
+  }
+}
+
+inline bool rangesDisjoint(const uint8_t *a, uint64_t aBytes,
+                           const uint8_t *b, uint64_t bBytes) {
+  const uintptr_t ua = reinterpret_cast<uintptr_t>(a);
+  const uintptr_t ub = reinterpret_cast<uintptr_t>(b);
+  return ua >= ub ? (uint64_t(ua - ub) >= bBytes) : (uint64_t(ub - ua) >= aBytes);
+}
+
+// v98/v101: 1008x1792 logical BGRA32 -> 720x1280 physical 24bpp WC framebuffer.
 // Preserves L1-hot row[256*3] staging + aligned 64-bit writeRowWC bursts.
-// Supports sub-rects where src.w==logicalDst.w && src.h==logicalDst.h, with a
-// branchless byte-offset fast path when the layer covers the full canvas width.
+// Full-width disjoint layers use the table-free 5:7 periodic 240px unroll.
 inline uint32_t blitCanvasDownscale(const Src &s, const Rect &src, Fb &f,
                                     const Rect &logicalDst) {
   if (!s.px || !f.px) return ErrArg;
@@ -646,19 +681,26 @@ inline uint32_t blitCanvasDownscale(const Src &s, const Rect &src, Fb &f,
   if (px1 > f.w) px1 = f.w;
   if (py1 > f.h) py1 = f.h;
   if (px1 <= px0 || py1 <= py0) return Ok;
-  const uint32_t *sxOff = sxOffTable();
-  static uint32_t sxByte[kPhysWidth];
-  static bool sxByteInit = false;
-  if (!sxByteInit) {
-    for (uint32_t px = 0; px < kPhysWidth; ++px) sxByte[px] = sxOff[px] * 4u;
-    sxByteInit = true;
-  }
   constexpr uint32_t kChunkPx = 256u;
   alignas(8) uint8_t row[kChunkPx * 3u];
   const bool rgb = f.order == Order::RGB;
   const bool fullWidth = (src.x == 0u && logicalDst.x == 0u &&
                           logicalDst.w == kCanvasWidth && px0 == 0u &&
-                          px1 == kPhysWidth);
+                          px1 == kPhysWidth &&
+                          rangesDisjoint(s.px, s.bytes, f.px, f.bytes));
+  if (fullWidth) {
+    for (uint32_t py = py0; py < py1; ++py) {
+      uint32_t ly = physToLogical(py);
+      if (ly < logicalDst.y) ly = logicalDst.y;
+      if (ly >= logicalDst.y + logicalDst.h) ly = logicalDst.y + logicalDst.h - 1u;
+      const uint8_t *srow = s.px + uint64_t(src.y + (ly - logicalDst.y)) * s.stride;
+      uint8_t *dp = f.px + uint64_t(py) * f.stride;
+      if (rgb) fullCanvasRow<true>(srow, dp, row);
+      else     fullCanvasRow<false>(srow, dp, row);
+    }
+    return Ok;
+  }
+  const uint32_t *sxOff = sxOffTable();
   const uint32_t pw = px1 - px0;
   for (uint32_t py = py0; py < py1; ++py) {
     uint32_t ly = physToLogical(py);
@@ -670,28 +712,13 @@ inline uint32_t blitCanvasDownscale(const Src &s, const Rect &src, Fb &f,
     while (rem) {
       const uint32_t n = rem > kChunkPx ? kChunkPx : rem;
       uint8_t *rp = row;
-      if (fullWidth) {
-        const uint32_t *bo = sxByte + x0;
-        if (rgb) {
-          for (uint32_t i = 0; i < n; ++i, rp += 3) {
-            const uint8_t *sp = srow + bo[i];
-            rp[0] = sp[2]; rp[1] = sp[1]; rp[2] = sp[0];
-          }
-        } else {
-          for (uint32_t i = 0; i < n; ++i, rp += 3) {
-            const uint8_t *sp = srow + bo[i];
-            rp[0] = sp[0]; rp[1] = sp[1]; rp[2] = sp[2];
-          }
-        }
-      } else {
-        for (uint32_t i = 0; i < n; ++i, rp += 3) {
-          uint32_t lx = sxOff[x0 + i];
-          if (lx < logicalDst.x) lx = logicalDst.x;
-          if (lx >= logicalDst.x + logicalDst.w) lx = logicalDst.x + logicalDst.w - 1u;
-          const uint8_t *sp = srow + uint64_t(src.x + (lx - logicalDst.x)) * 4u;
-          if (rgb) { rp[0] = sp[2]; rp[1] = sp[1]; rp[2] = sp[0]; }
-          else     { rp[0] = sp[0]; rp[1] = sp[1]; rp[2] = sp[2]; }
-        }
+      for (uint32_t i = 0; i < n; ++i, rp += 3) {
+        uint32_t lx = sxOff[x0 + i];
+        if (lx < logicalDst.x) lx = logicalDst.x;
+        if (lx >= logicalDst.x + logicalDst.w) lx = logicalDst.x + logicalDst.w - 1u;
+        const uint8_t *sp = srow + uint64_t(src.x + (lx - logicalDst.x)) * 4u;
+        if (rgb) { rp[0] = sp[2]; rp[1] = sp[1]; rp[2] = sp[0]; }
+        else     { rp[0] = sp[0]; rp[1] = sp[1]; rp[2] = sp[2]; }
       }
       writeRowWC(dp, row, n * 3u);
       dp += n * 3u;

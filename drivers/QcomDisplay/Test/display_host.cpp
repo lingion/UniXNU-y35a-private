@@ -1266,6 +1266,43 @@ int main() {
     chk(fbBuf.data(), 0, 0, 0x33, 0x22, 0x11);
     chk(fbBuf.data(), 360, 640, 0xbe, 0xad, 0xde);
 
+    // v101: Full-frame 921,600-px oracle check (RGB & BGR, stride 4032 and 4096).
+    for (uint32_t stBytes : {kCanvasWidth * 4u, 4096u}) {
+      std::vector<uint8_t> pat(size_t(kCanvasHeight) * stBytes, 0xaau);
+      for (uint32_t y = 0; y < kCanvasHeight; ++y) {
+        uint8_t *rowp = pat.data() + size_t(y) * stBytes;
+        for (uint32_t x = 0; x < kCanvasWidth; ++x) {
+          rowp[x * 4u + 0u] = uint8_t(x & 0xffu);
+          rowp[x * 4u + 1u] = uint8_t(y & 0xffu);
+          rowp[x * 4u + 2u] = uint8_t(((x >> 8u) | ((y >> 8u) << 2u)) ^ 0xa5u);
+          rowp[x * 4u + 3u] = uint8_t((x + y) & 0xffu);
+        }
+      }
+      Src pSrc = {pat.data(), uint64_t(kCanvasHeight) * stBytes, kCanvasWidth, kCanvasHeight, stBytes};
+      for (Order ord : {Order::RGB, Order::BGR}) {
+        std::fill(fbBuf.begin(), fbBuf.end(), 0x5au);
+        Fb pDst = {fbBuf.data(), kSize, kPhysWidth, kPhysHeight, kStride, ord};
+        assert(blitCanvasDownscale(pSrc, {0, 0, kCanvasWidth, kCanvasHeight}, pDst, {0, 0, kCanvasWidth, kCanvasHeight}) == Ok);
+        for (uint32_t py = 0; py < kPhysHeight; ++py) {
+          const uint64_t sy = (7ULL * py + 2ULL) / 5ULL;
+          const uint8_t *srow = pat.data() + sy * stBytes;
+          const uint8_t *drow = fbBuf.data() + size_t(py) * kStride;
+          for (uint32_t px = 0; px < kPhysWidth; ++px) {
+            const uint64_t sx = (7ULL * px + 2ULL) / 5ULL;
+            const uint8_t *sp = srow + sx * 4ULL;
+            const uint8_t *dp = drow + size_t(px) * 3u;
+            const uint8_t e0 = ord == Order::RGB ? sp[2] : sp[0];
+            const uint8_t e1 = sp[1];
+            const uint8_t e2 = ord == Order::RGB ? sp[0] : sp[2];
+            assert(dp[0] == e0 && dp[1] == e1 && dp[2] == e2);
+          }
+          for (uint32_t tail = kPhysWidth * 3u; tail < kStride; ++tail) {
+            assert(drow[tail] == 0x5au);
+          }
+        }
+      }
+    }
+
     // Sub-rect leaves outside untouched.
     std::fill(fbBuf.begin(), fbBuf.end(), 0x5au);
     putPx(140, 140, 0xfe, 0xca, 0x01);
