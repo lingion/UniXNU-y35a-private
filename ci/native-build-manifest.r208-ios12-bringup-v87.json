@@ -308,6 +308,7 @@
   "input_driver_artifact": {
     "archive": {
       "name": "libQcomInput.a",
+      "path": "libQcomInput.a",
       "sha256": "2cf1ede6a82080ac530ea8cb9691f647b92e9f094a0de5e9d745d2f348ff1615",
       "size": 115352
     },
@@ -1720,7 +1721,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v87.json",
-  "source_provenance_sha256": "6ec2496e8c69b80c79306c4bd8eadb73b7a1d15f4b83eb62de26f8ecc40cd9fb",
+  "source_provenance_sha256": "0080daf3bf59866577840f4f89bf211bc424b13522d3b594fff3583643f6d1a2",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",
