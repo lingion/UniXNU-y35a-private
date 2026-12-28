@@ -231,7 +231,8 @@ static uint32_t measureCpuMhz(uint32_t &outCycles, uint64_t &outNs) {
 // v92/v95: one-shot MSM8916 A53PLL/RCG/S2/L3/efuse/mem-acc probe and guarded
 // voltage+clock switch. start() runs before QcomQupI2c::rpmProbe(), so if
 // start() hits rc=0x6 (VDD_MX < target VDD_APC), dispatchCall retries once
-// outside the gate at swaps==1 after RPM has had a chance to raise 8916_l3.
+// under gate at swaps==1 after RPM has had a chance to raise 8916_l3.
+// The retry must not re-enter the display, wait for VSync, or log under gate.
 void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, bool isRetry) {
   (void)doClkProbe;
   if (isRetry) clkSetRetried = true;
@@ -268,7 +269,7 @@ void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, 
   const bool okP = readWin(0x0b016000u, 0x40u, pllOffs, cpuClkVals, 7);
   const bool okR = readWin(0x0b011050u, 0x08u, rcgOffs, cpuClkVals + 7, 2);
   cpuClkValid = okP && okR;
-  if (!cpuClkValid)
+  if (!cpuClkValid && !isRetry)  // Retry reports mapping failure as rc=2 after unlock.
     IOLog("Y35A-CPUCLK: map failed pll=%u rcg=%u\n", okP ? 1u : 0u, okR ? 1u : 0u);
 
   if (!isRetry) {
@@ -360,7 +361,7 @@ void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, 
     l3Uv = displaycore::ultNldoMicrovolts(l3Regs[3], l3Regs[4]);
   l3Valid = true;
 
-  // Default-off, guarded A53PLL voltage+clock switch (single-threaded start()).
+  // Default-off, guarded A53PLL switch, before publication or under gate.
   if (reqClkL != 0) {
     clkSetActive = true;
     clkSetReqL = reqClkL;
@@ -539,18 +540,10 @@ void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, 
       if (obMm) obMm->release();
       if (chMm) chMm->release();
     }
-    if (isRetry) {
-      IOLog("Y35A-S2: apid=%d own=0x%08x ee=%u type=%02x sub=%02x st=%02x vr=%02x vs=%02x en=%02x uv=%u err=0x%x\n",
-            s2Apid, s2Owner, s2Owner & 7u, s2Regs[0], s2Regs[1], s2Regs[2],
-            s2Regs[3], s2Regs[4], s2Regs[5], s2Uv, s2Err);
-      IOLog("Y35A-L3: apid=%d own=0x%08x ee=%u type=%02x sub=%02x st=%02x vr=%02x vs=%02x en=%02x uv=%u err=0x%x\n",
-            l3Apid, l3Owner, l3Owner & 7u, l3Regs[0], l3Regs[1], l3Regs[2],
-            l3Regs[3], l3Regs[4], l3Regs[5], l3Uv, l3Err);
-    }
-    IOLog("Y35A-CLKSET: retry=%u reqL=%u rc=0x%x s2=%02x->%02x l3Uv=%u mhz=%u->%u rcfg=%08x pllSt=%08x\n",
-          isRetry ? 1u : 0u, clkSetReqL, clkSetRc, unsigned(clkSetS2Orig),
-          unsigned(clkSetS2Now), l3Uv, clkSetMhzBefore, clkSetMhzAfter,
-          clkSetRcfgNow, clkSetPllStNow);
+    if (!isRetry)
+      IOLog("Y35A-CLKSET: retry=0 reqL=%u rc=0x%x s2=%02x->%02x l3Uv=%u mhz=%u->%u rcfg=%08x pllSt=%08x\n",
+            clkSetReqL, clkSetRc, unsigned(clkSetS2Orig), unsigned(clkSetS2Now),
+            l3Uv, clkSetMhzBefore, clkSetMhzAfter, clkSetRcfgNow, clkSetPllStNow);
   }
 }
 
@@ -622,12 +615,15 @@ bool NativeDisplay::start(IOService *provider) {
     probeFull = full == 1;
   }
 
-  // Explicit framebuffer probes keep per-frame source diagnostics.
-  uint32_t perf = 0, gtArg = 0;
+  // Avoid a second pass over 1008x1792 pixels on ordinary canvas frames.
+  // Explicit probes and y35a_fb_perf=0 retain per-frame source diagnostics.
+  uint32_t perf = session.logicalCanvasOn && !pat && !from && !full ? 1u : 0u;
+  uint32_t gtArg = 0;
   (void)PE_parse_boot_argn("y35a_fb_perf", &perf, sizeof(perf));
   (void)PE_parse_boot_argn("y35a_gap_trace", &gtArg, sizeof(gtArg));
   session.sparseFullScan = perf == 1 && !probeFrom;
   gapTrace = gtArg == 1;
+  if (gapTrace && session.logicalCanvasOn) session.traceTicks = mach_absolute_time;
 
   uint32_t doCpuMhz = 0;
   (void)PE_parse_boot_argn("y35a_cpu_mhz", &doCpuMhz, sizeof(doCpuMhz));
@@ -1187,6 +1183,10 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
                  bpxMid = session.lastBlitStat.pxMid;
   // A shape rejection can bypass swapEndFrame and leave the last sample set.
   const bool fullValid = isSwapEnd && swaps != before && session.lastFullValid;
+  const bool traceCanvas = isSwapEnd && swaps != before && blitValid && session.traceTicks;
+  const uint64_t canvasTicks = session.lastCanvasTicks, scanTicks = session.lastScanTicks;
+  // A timer firing after unlock belongs to a later interval.
+  const uint64_t lastFire = vsyncLastFireAbs;
   const uint32_t fullNz = session.lastFullNz, firstX = session.lastFirstX,
                  firstY = session.lastFirstY;
   // W37B-2: bbox/first/4-sample box of swap 1 and 10, copied under the gate.
@@ -1268,9 +1268,9 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
                           (rejected && rejN < 16));
   uint32_t rw[40] = {0};
   // W36B-2: hdr0..3 (struct bytes 0x00..0x0f, userspace-owned timestamps),
-  // each read ONCE under the gate for the BlitFull line.
+  // each read ONCE under the gate, also on traced frames without a full scan.
   uint32_t hdr[4] = {0, 0, 0, 0};
-  if (fullValid && call.st &&
+  if ((fullValid || traceCanvas) && call.st &&
       call.stBytes >= displaycore::kSwapEndStructBytes) {
     const uint8_t *hp = static_cast<const uint8_t *>(call.st);
     for (uint32_t i = 0; i < 4; i++) hdr[i] = displaycore::rd32(hp, 4 * i);
@@ -1330,16 +1330,14 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     for (uint32_t i = 0; i < kBBNonSwapWords; i++)
       if (call.in && i < bbInCap && i < kBBScalarWordsMax) bkokIn[i] = call.in[i];
   }
-  bool doClkRetry = false;
-  uint32_t retryReqL = 0;
-  if (isSwapEnd && swaps != before && swaps == 1 && clkSetRetryPending) {
+  // Finish the one-shot transition before another dispatch or VSync can enter.
+  // The resolver has returned. Hardware polls are bounded and need no timer callback.
+  const bool doClkRetry = isSwapEnd && swaps != before && swaps == 1 && clkSetRetryPending;
+  if (doClkRetry) {
     clkSetRetryPending = false;
-    doClkRetry = true;
-    retryReqL = clkSetReqL;
+    runA53ClkProbeAndSet(0u, clkSetReqL, true);
   }
   IOLockUnlock(gate);
-  if (doClkRetry)
-    runA53ClkProbeAndSet(0u, retryReqL, true);
   // M7 v48: the real SwapWait. Sleeping happens here, outside the gate, so the
   // vsync timer can keep running and advance vsyncCount. Wait for one vsync
   // past the snapshot (a frame submitted before this call is consumed by the
@@ -1459,6 +1457,14 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
       const uint32_t nDis = __atomic_exchange_n(&gtNDis, 0u, __ATOMIC_RELAXED);
       const uint32_t nEn = __atomic_exchange_n(&gtNEn, 0u, __ATOMIC_RELAXED);
       const uint32_t nTk = __atomic_exchange_n(&gtNTick, 0u, __ATOMIC_RELAXED);
+      if (traceCanvas) {
+        const uint64_t hdrTime = (uint64_t(hdr[1]) << 32) | hdr[0];
+        IOLog("Y35A-DISP: FrameTicks swap=%u hdr=%llu entry=%llu ktime=%llu canvas=%llu scan=%llu fire=%llu\n",
+              swaps, static_cast<unsigned long long>(hdrTime),
+              static_cast<unsigned long long>(entryTicks), static_cast<unsigned long long>(ktime),
+              static_cast<unsigned long long>(canvasTicks), static_cast<unsigned long long>(scanTicks),
+              static_cast<unsigned long long>(lastFire));
+      }
       if (prev && (swaps % 10u == 0u || swaps <= 5u)) {
         auto deltaUs = [&](uint64_t t) -> uint32_t {
           if (!t || t < prev) return 0u;
@@ -1493,6 +1499,9 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
       IOLog("Y35A-CPUCLK: mode=%08x l=%08x m=%08x n=%08x uctl=%08x cfg=%08x st=%08x cmd=%08x rcfg=%08x\n",
             cpuClkVals[0], cpuClkVals[1], cpuClkVals[2], cpuClkVals[3],
             cpuClkVals[4], cpuClkVals[5], cpuClkVals[6], cpuClkVals[7], cpuClkVals[8]);
+  }
+  // Clock fields are final once the first accepted SwapEnd releases gate.
+  if (doClkRetry || reportLate) {
     if (s2Valid)
       IOLog("Y35A-S2: apid=%d own=0x%08x ee=%u type=%02x sub=%02x st=%02x vr=%02x vs=%02x en=%02x uv=%u err=0x%x\n",
             s2Apid, s2Owner, s2Owner & 7u, s2Regs[0], s2Regs[1], s2Regs[2],
@@ -1501,7 +1510,7 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
       IOLog("Y35A-L3: apid=%d own=0x%08x ee=%u type=%02x sub=%02x st=%02x vr=%02x vs=%02x en=%02x uv=%u err=0x%x\n",
             l3Apid, l3Owner, l3Owner & 7u, l3Regs[0], l3Regs[1], l3Regs[2],
             l3Regs[3], l3Regs[4], l3Regs[5], l3Uv, l3Err);
-    if (fuseValid)
+    if (reportLate && fuseValid)
       IOLog("Y35A-FUSE: ef1=%08x ef2=%08x macc=%08x\n",
             fuseVals[0], fuseVals[1], fuseVals[2]);
     if (clkSetActive)
@@ -1509,6 +1518,8 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
             clkSetRetried ? 1u : 0u, clkSetReqL, clkSetRc, unsigned(clkSetS2Orig),
             unsigned(clkSetS2Now), l3Uv, clkSetMhzBefore, clkSetMhzAfter,
             clkSetRcfgNow, clkSetPllStNow);
+  }
+  if (reportLate) {
     const unsigned hs = (&native_hid_digitizer_started != nullptr)
                             ? unsigned(native_hid_digitizer_started)
                             : 0xeeu;

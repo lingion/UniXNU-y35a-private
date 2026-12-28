@@ -618,16 +618,6 @@ inline uint32_t checkLayerGeometry(const Src &s, const Rect &src, const Fb &f,
   return Ok;
 }
 
-inline const uint32_t *sxOffTable() {
-  static uint32_t t[kPhysWidth];
-  static bool init = false;
-  if (!init) {
-    for (uint32_t px = 0; px < kPhysWidth; ++px) t[px] = physToLogical(px);
-    init = true;
-  }
-  return t;
-}
-
 template <bool RGB>
 inline void putCanvasPx24(uint8_t *out, const uint8_t *in) {
   out[0] = in[RGB ? 2u : 0u];
@@ -674,9 +664,12 @@ inline uint32_t blitCanvasDownscale(const Src &s, const Rect &src, Fb &f,
   if (!rectInside(src, s.w, s.h)) return ErrBounds;
   if (!rectInside(logicalDst, kCanvasWidth, kCanvasHeight)) return ErrBounds;
   if (src.w != logicalDst.w || src.h != logicalDst.h) return ErrArg;
-  uint32_t px0 = logicalToPhysStart(logicalDst.x);
+  // physToLogical(p) >= L iff p >= ceil((5*L - 2)/7) = logicalToPhysStart(L).
+  // Both half-open intervals therefore sample inside logicalDst, even after
+  // clipping their ends to the framebuffer. No per-sample clamp is needed.
+  const uint32_t px0 = logicalToPhysStart(logicalDst.x);
   uint32_t px1 = logicalToPhysStart(logicalDst.x + logicalDst.w);
-  uint32_t py0 = logicalToPhysStart(logicalDst.y);
+  const uint32_t py0 = logicalToPhysStart(logicalDst.y);
   uint32_t py1 = logicalToPhysStart(logicalDst.y + logicalDst.h);
   if (px1 > f.w) px1 = f.w;
   if (py1 > f.h) py1 = f.h;
@@ -684,15 +677,12 @@ inline uint32_t blitCanvasDownscale(const Src &s, const Rect &src, Fb &f,
   constexpr uint32_t kChunkPx = 256u;
   alignas(8) uint8_t row[kChunkPx * 3u];
   const bool rgb = f.order == Order::RGB;
-  const bool fullWidth = (src.x == 0u && logicalDst.x == 0u &&
-                          logicalDst.w == kCanvasWidth && px0 == 0u &&
+  const bool fullWidth = (src.x == 0u && logicalDst.w == kCanvasWidth &&
                           px1 == kPhysWidth &&
                           rangesDisjoint(s.px, s.bytes, f.px, f.bytes));
   if (fullWidth) {
     for (uint32_t py = py0; py < py1; ++py) {
-      uint32_t ly = physToLogical(py);
-      if (ly < logicalDst.y) ly = logicalDst.y;
-      if (ly >= logicalDst.y + logicalDst.h) ly = logicalDst.y + logicalDst.h - 1u;
+      const uint32_t ly = physToLogical(py);
       const uint8_t *srow = s.px + uint64_t(src.y + (ly - logicalDst.y)) * s.stride;
       uint8_t *dp = f.px + uint64_t(py) * f.stride;
       if (rgb) fullCanvasRow<true>(srow, dp, row);
@@ -700,12 +690,11 @@ inline uint32_t blitCanvasDownscale(const Src &s, const Rect &src, Fb &f,
     }
     return Ok;
   }
-  const uint32_t *sxOff = sxOffTable();
+  // The same integer mapping handles partial rows without a shared lazy table.
   const uint32_t pw = px1 - px0;
+  const uint32_t c0 = rgb ? 2u : 0u, c2 = rgb ? 0u : 2u;
   for (uint32_t py = py0; py < py1; ++py) {
-    uint32_t ly = physToLogical(py);
-    if (ly < logicalDst.y) ly = logicalDst.y;
-    if (ly >= logicalDst.y + logicalDst.h) ly = logicalDst.y + logicalDst.h - 1u;
+    const uint32_t ly = physToLogical(py);
     const uint8_t *srow = s.px + uint64_t(src.y + (ly - logicalDst.y)) * s.stride;
     uint8_t *dp = f.px + uint64_t(py) * f.stride + uint64_t(px0) * 3u;
     uint32_t rem = pw, x0 = px0;
@@ -713,12 +702,11 @@ inline uint32_t blitCanvasDownscale(const Src &s, const Rect &src, Fb &f,
       const uint32_t n = rem > kChunkPx ? kChunkPx : rem;
       uint8_t *rp = row;
       for (uint32_t i = 0; i < n; ++i, rp += 3) {
-        uint32_t lx = sxOff[x0 + i];
-        if (lx < logicalDst.x) lx = logicalDst.x;
-        if (lx >= logicalDst.x + logicalDst.w) lx = logicalDst.x + logicalDst.w - 1u;
+        const uint32_t lx = physToLogical(x0 + i);
         const uint8_t *sp = srow + uint64_t(src.x + (lx - logicalDst.x)) * 4u;
-        if (rgb) { rp[0] = sp[2]; rp[1] = sp[1]; rp[2] = sp[0]; }
-        else     { rp[0] = sp[0]; rp[1] = sp[1]; rp[2] = sp[2]; }
+        rp[0] = sp[c0];
+        rp[1] = sp[1];
+        rp[2] = sp[c2];
       }
       writeRowWC(dp, row, n * 3u);
       dp += n * 3u;
@@ -942,6 +930,10 @@ struct Session {
   bool lastBlitValid = false;
   bool sparseFullScan = false;
   bool lastFullValid = false;  // full count and first hit belong to this swap
+  // Optional y35a_gap_trace clock. Sum all canvas layers, but only the one
+  // countNonZero pass. The shell snapshots both before releasing its gate.
+  uint64_t (*traceTicks)() = nullptr;
+  uint64_t lastCanvasTicks = 0, lastScanTicks = 0;
   // W36B-2: full-frame scan of the same source on selected swaps and
   // the y35a_fb_pattern=2 hold: the first `holdBlits` accepted SwapEnds skip
   // every framebuffer write (the swap still completes Ok) so a self-test
@@ -1045,6 +1037,7 @@ struct Session {
     if (!active) { ++rejected; return ErrState; }
     lastFullValid = false;
     lastBlitValid = false;
+    lastCanvasTicks = lastScanTicks = 0;
     SwapFrame fr;
     const uint32_t cw = logicalCanvasOn ? kCanvasWidth : kWidth;
     const uint32_t ch = logicalCanvasOn ? kCanvasHeight : kHeight;
@@ -1102,11 +1095,14 @@ struct Session {
       if (hold) ++heldBlits;
       for (uint32_t i = 0; i < kMaxLayers && !hold; ++i)
         if (use[i]) {
-          if (logicalCanvasOn)
+          if (logicalCanvasOn) {
+            const uint64_t start = traceTicks ? traceTicks() : 0;
             blitCanvasDownscale(srcs[i], fr.layer[i].src, *fb, fr.layer[i].dst);
-          else
+            if (traceTicks) lastCanvasTicks += traceTicks() - start;
+          } else {
             blitTransformed(srcs[i], fr.layer[i].src, *fb, fr.layer[i].dst,
                             fr.layer[i].transform);
+          }
         }
       if (!hold && !fr.mask && layer.set)  // Phase-2 host path: no wire layers
         rc = blitBGRA(layer.src, layer.rect, *fb, layer.dx, layer.dy);
@@ -1122,7 +1118,9 @@ struct Session {
           lastBlitValid = true;
           const uint32_t swap = swaps + 1;
           if (!sparseFullScan || swap <= 10 || swap == 15 || swap == 20 || swap % 30 == 0) {
+            const uint64_t start = traceTicks ? traceTicks() : 0;
             lastFullNz = countNonZero(srcs[i], &lastFirstX, &lastFirstY);
+            if (traceTicks) lastScanTicks = traceTicks() - start;
             lastFullValid = true;
           }
           // W37B-2: swaps is the pre-increment count: 0 = Swap 1, 9 = Swap 10.
