@@ -86,9 +86,8 @@
 // (RMI_F11_DELTA_X/Y_THRESHOLD = 2/3, rmi_f11.c:430-431) and are applied
 // only when the platform supplies nonzero values (:1186-1192); dribble
 // clears ctrl[0] bit 6 (:1195), palm det clears ctrl[11] bit 0 (:1198).
-// The 09 05 pair in the snapshot sits at ctrl[7]/ctrl[8] — outside the
-// driver's threshold slots — vendor-firmware-specific layout, a further
-// sign the snapshot needs device confirmation.
+// Linux v6.12 rmi_f11.c:23-24,453-456,1180-1193 confirms that 09 05
+// straddles the sensor X/Y maxima. Preserve the panel's control block.
 
 #ifndef RMI_CORE_H
 #define RMI_CORE_H
@@ -513,18 +512,8 @@ inline unsigned decodeF11(const uint8_t *pkt, const F11Queries &q,
   return F_OK;
 }
 
-// Vendor S3202 control snapshot (12 regs at F11 control_base_addr — v4.9
-// RMI_F11_CTRL_REG_COUNT; see the provenance note above: the byte dump is
-// NOT in the evidence tree, treat as candidate defaults until T0 re-capture
-// confirms them on the reset-deasserted device). ctrl0_11[7]=0x09
-// is the delta-x threshold, [8]=0x05 delta-y (the 09 05 pair sits outside
-// the driver's own threshold slots — a further T0 question); [0]=0x02
-// enables abs reporting; [10]=0x83, [11]=0x40 device-configured. Written
-// as ONE block — v4.9 f11_write_control_regs (rmi_f11.c:741-755) is
-// rmi_write_block of all 12; probe-time tweaks (has_dribble clears
-// ctrl[0] bit 6, has_palm_det clears ctrl[11] bit 0, rmi_f11.c:1194-1198)
-// stay in the T0 record. Identity-gated: applied only after the F01
-// manufacturer/product check passes.
+// Historical unverified S3202 candidate retained for host comparisons only.
+// Its bytes 6..9 decode to maxima 2304 and 5. Never write it at bring-up.
 constexpr uint8_t F11_CTRL_INIT[F11_CTRL_REG_COUNT] = {
     0x02, 0x00, 0x00, 0x02, 0x01, 0x02, 0x00, 0x09, 0x05, 0x00, 0x83, 0x40};
 

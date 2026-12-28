@@ -46,6 +46,18 @@ class IOWorkLoop;
 class IOTimerEventSource;
 class HidShimButtons;
 
+#if HIDSHIM_PHASEC_WIRE12
+// One queue and one send right per HIDD connection, even before selector 0.
+// The service lock protects port, closed and the current connection.
+struct HidShimWireClient {
+  bool allocateQueue();
+  IOBufferMemoryDescriptor *memory = nullptr;
+  hidwire12::DataQueueProducer queue;
+  mach_port_t port = MACH_PORT_NULL;
+  bool closed = false;
+};
+#endif
+
 enum {
   kHidShimNotifyFrames = 0,  // registerNotificationPort type
   kHidShimMemoryRing = 0,    // clientMemoryForType type
@@ -84,11 +96,12 @@ class HidShimEventService : public IOHIDEventService {
   IOMemoryDescriptor *copyRingMemory();  // retained, caller releases
   IOReturn setNotifyPort(mach_port_t port, UInt32 refCon);
 #if HIDSHIM_PHASEC_WIRE12
-  // Virtual so HidShimButtons can reuse the whole 'HIDD' user client with
-  // its own queue instead of duplicating the wire protocol.
-  virtual IOMemoryDescriptor *copyWireMemory();  // retained, caller releases
-  virtual IOReturn setWirePort(mach_port_t port);
-  virtual IOReturn setWireOpen(bool open);
+  // Connections may register a port or map their own queue before opening.
+  bool prepareWireClient(HidShimWireClient &client);
+  virtual IOMemoryDescriptor *copyWireMemory(HidShimWireClient &client);  // retained
+  virtual IOReturn setWirePort(HidShimWireClient &client, mach_port_t port);
+  virtual IOReturn setWireOpen(HidShimWireClient &client, bool open);
+  void closeWireClient(HidShimWireClient &client);
 #endif
 
  protected:
@@ -101,6 +114,8 @@ class HidShimEventService : public IOHIDEventService {
   virtual const char *productName() const { return "Y35A Touch"; }
 #if HIDSHIM_PHASEC_WIRE12
   void publishPlugInTypes();  // IOCFPlugInTypes + HIDServiceSupport for IOHIDLib
+  void selectWireClientLocked(HidShimWireClient *client);
+  mach_port_t closeWireClientLocked(HidShimWireClient &client);
   void wireNotifyLocked();
   static void swipeTestFired(OSObject *owner, IOTimerEventSource *sender);
   void swipeTestTick();
@@ -118,11 +133,11 @@ class HidShimEventService : public IOHIDEventService {
   HidShimButtons *_buttons;
 #endif
 #if HIDSHIM_PHASEC_WIRE12
-  IOBufferMemoryDescriptor *_wireMem;
-  mach_port_t _wirePort;
-  bool _wireOpen;
+  HidShimWireClient _firstWire;  // preallocated at start, handed to the first HIDD client
+  HidShimWireClient *_wireClient;  // borrowed under _lock, null while closed
+  bool _wireStopped;
+  bool _retryWireWake;
   uint64_t _senderID;
-  hidwire12::DataQueueProducer _wire;
   uint8_t _wireBuf[hidwire12::kMaxStreamBytes];
   hidphaseb::RawContact _lastHeld[hidphaseb::kMaxContacts];
   uint32_t _lastHeldCount = 0;
@@ -180,6 +195,10 @@ class HidShimUserClient : public IOUserClient {
  public:
   bool initWithTask(task_t owningTask, void *securityID, UInt32 type) override;
   bool start(IOService *provider) override;
+#if HIDSHIM_PHASEC_WIRE12
+  void stop(IOService *provider) override;
+  void free() override;
+#endif
   IOReturn clientClose() override;
   IOReturn registerNotificationPort(mach_port_t port, UInt32 type,
                                     io_user_reference_t refCon) override;
@@ -195,6 +214,9 @@ class HidShimUserClient : public IOUserClient {
  private:
   HidShimEventService *_owner;
   bool _wire;  // opened with 'HIDD' (16G102 IOHIDEventServiceClass)
+#if HIDSHIM_PHASEC_WIRE12
+  HidShimWireClient _wireState;
+#endif
 };
 
 #endif  // UNIXNU_HIDSHIM4903_HIDSHIMEVENTSERVICE_H

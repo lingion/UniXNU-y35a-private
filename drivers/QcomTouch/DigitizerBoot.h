@@ -4,7 +4,7 @@
 // contract suite (Test/touch_host.cpp case 17). T2.1/RmiCore.h supplies the
 // decoding; this header supplies the SEQUENCE: PDT scan -> F01 identity gate
 // -> F11 query walk -> control block -> interrupt enables. Templated on the
-// transport (anything with rmi::RmiXport-shaped readBlock/writeBlock through
+// transport (anything with rmi::RmiXport-shaped readBlock/write8 through
 // an X object) and on a stage logger, so the host test records the literal
 // call order of the exact code the kernel runs (设计规范铁律: 锁顺序本身).
 //
@@ -15,10 +15,8 @@
 //   - F01 or F11 missing after the PDT walk refuses boot (plan T2.2). F11 is
 //     PDT function 0x11 (rmi::FN_F11; Linux rmi_f11.c .func=0x11) — 0x03 is F03.
 //     An empty cfg.family_prefix skips only the product-string compare.
-//   - control block is ONE 12-byte write at f11.control (v4.9
-//     f11_write_control_regs shape, F11_CTRL_INIT candidate snapshot —
-//     UNVERIFIED PROVENANCE until the T0 device re-capture, same caveat as
-//     RmiCore.h).
+//   - read and preserve the 12 F11 controls. The panel supplies its own
+//     sensor maxima and this board has no verified control overrides.
 //   - interrupt enables: little-endian bitmap at f01.control+1 sized by the
 //     total irq bits the PDT walk accumulated (v4.9 rmi_driver.c:147-149,
 //     363 — enable words at F01 control_base_addr+1, f11IrqEnables bits).
@@ -96,7 +94,7 @@ inline bool prefixMatch(const char *product, const char *prefix, unsigned len) {
 
 // bringUp runs the sequence; LOG must expose stage(unsigned) and
 // refusal(unsigned). Returns true only after StageIrqEnable completed.
-// X must expose the rmi::RmiXport surface (readBlock/writeBlock/write8).
+// X must expose the rmi::RmiXport surface (readBlock/write8).
 template <class X, class LOG>
 inline bool bringUp(X &x, const Config &cfg, Result &res, LOG &log) {
   res.nfns = rmi::scanPdt(x, res.fns, MAX_FNS);
@@ -148,7 +146,10 @@ inline bool bringUp(X &x, const Config &cfg, Result &res, LOG &log) {
     return false;
   }
   res.window = uint8_t(win);
-  if (!x.writeBlock(f11.control, rmi::F11_CTRL_INIT, rmi::F11_CTRL_REG_COUNT)) {
+  // Control bytes 6..9 hold the X/Y maxima (Linux v6.12 rmi_f11.c).
+  // Probe the block without replacing panel calibration with a fixed image.
+  uint8_t controls[rmi::F11_CTRL_REG_COUNT];
+  if (!x.readBlock(f11.control, controls, sizeof controls)) {
     res.refusal = RefuseTransport;
     log.refusal(res.refusal);
     return false;
