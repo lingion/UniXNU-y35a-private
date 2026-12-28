@@ -126,7 +126,7 @@ uint32_t gCloseLog = 0;  // first 12 client closes
 }  // namespace
 
 namespace {
-uint32_t y35aProfileArg(const char *key, uint32_t profileValue) {
+uint32_t y35aProfileArg(const char *key, uint32_t profileValue, uint32_t fallback = 0u) {
   uint32_t value = 0;
   if (PE_parse_boot_argn(key, &value, sizeof(value))) return value;
   uint32_t profile = 0;
@@ -135,7 +135,7 @@ uint32_t y35aProfileArg(const char *key, uint32_t profileValue) {
     (defined(XNU_Y35A_A53) ? XNU_Y35A_A53 : defined(ARM64_BOARD_CONFIG_T7001))
   (void)PE_parse_boot_argn("y35a_p", &profile, sizeof(profile));
 #endif
-  return profile == 1 ? profileValue : 0u;
+  return profile == 1 ? profileValue : fallback;
 }
 
 IOReturn toIOReturn(uint32_t e) {
@@ -597,7 +597,7 @@ bool NativeDisplay::start(IOService *provider) {
   fb.w = kWidth;
   fb.h = kHeight;
   fb.stride = kStride;
-  const uint32_t bgr = y35aProfileArg("y35a_fb_bgr", 1);
+  const uint32_t bgr = y35aProfileArg("y35a_fb_bgr", 1, /*fallback=*/1);
   fb.order = bgr ? Order::BGR : Order::RGB;
   setProperty("native-display-order", bgr ? "BGR" : "RGB");
   session.logicalCanvasOn = y35aProfileArg("y35a_logical_canvas", 1) == 1;
