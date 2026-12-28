@@ -354,8 +354,11 @@ uint32_t l16RpmLevel() {
 // re-probe SPMI.
 bool rpmProbe() {
   uint32_t level = 0;
-  if (!PE_parse_boot_argn("y35a_l16_rpm", &level, sizeof(level)) || level == 0) return false;
-  IOLog("Y35A-QUP: rpm probe level %u\n", level);
+  uint32_t l3Mode = 0;
+  (void)PE_parse_boot_argn("y35a_l16_rpm", &level, sizeof(level));
+  (void)PE_parse_boot_argn("y35a_l3_rpm", &l3Mode, sizeof(l3Mode));
+  if (level == 0 && l3Mode == 0) return false;
+  IOLog("Y35A-QUP: rpm probe level %u l3=%u\n", level, l3Mode);
   IODeviceMemory *smem = IODeviceMemory::withRange(rpmsmd::SMEM_BASE, rpmsmd::SMEM_SIZE);
   IOMemoryMap *sm = smem ? smem->map(kIOMapInhibitCache) : nullptr;
   if (smem) smem->release();
@@ -388,7 +391,7 @@ bool rpmProbe() {
   rpmLogView(v);
   if (v.err != rpmsmd::OK && level >= 1) rpmDump(ro);
   bool touched = false;
-  if (level >= 2) {
+  if (level >= 2 || l3Mode != 0) {
     if (v.err != rpmsmd::OK) {
       IOLog("Y35A-QUP: rpm level 2 abort: channel invalid err=%u\n", v.err);
     } else {
@@ -412,17 +415,17 @@ bool rpmProbe() {
           IOLog("Y35A-QUP: rpm handshake err=%u already_open=%d tx=%u rx=%u doorbells=%u\n",
                 h.err, h.alreadyOpen ? 1 : 0, h.txFinal, h.rxFinal, h.doorbells);
           if (h.err == rpmsmd::OK) {
-            rpmsmd::Ack ack;
-            const unsigned e = ses.requestLdo(rpmsmd::MSG_ID, rpmsmd::LDO_ID, true,
-                                              rpmsmd::TARGET_UV, &ack);
-            touched = true;
-            IOLog("Y35A-QUP: rpm ldoa id=%u swen=1 uv=%u -> err=%u ack_ok=%d ack_err=%d msg=0x%08x\n",
-                  rpmsmd::LDO_ID, rpmsmd::TARGET_UV, e, ack.ok ? 1 : 0, ack.err ? 1 : 0,
-                  ack.msgId);
+            if (level >= 2) {
+              rpmsmd::Ack ack;
+              const unsigned e = ses.requestLdo(rpmsmd::MSG_ID, rpmsmd::LDO_ID, true,
+                                                rpmsmd::TARGET_UV, &ack);
+              touched = true;
+              IOLog("Y35A-QUP: rpm ldoa id=%u swen=1 uv=%u -> err=%u ack_ok=%d ack_err=%d msg=0x%08x\n",
+                    rpmsmd::LDO_ID, rpmsmd::TARGET_UV, e, ack.ok ? 1 : 0, ack.err ? 1 : 0,
+                    ack.msgId);
+            }
             // Default-off VDD_MX (8916_l3 / ldoa3) RPM boost (y35a_l3_rpm):
             // 1 = corner 7 (dtb10 TURBO), 2 = uv 1287500, 3 = corner 6.
-            uint32_t l3Mode = 0;
-            (void)PE_parse_boot_argn("y35a_l3_rpm", &l3Mode, sizeof(l3Mode));
             if (l3Mode == 1u || l3Mode == 3u) {
               const uint32_t corner = (l3Mode == 1u) ? 7u : 6u;
               rpmsmd::Ack l3Ack;
@@ -511,8 +514,11 @@ bool NativeQupI2c::publishRmiFacts(IORegistryEntry *rmi) {
 }
 
 IOService *NativeQupI2c::probe(IOService *provider, SInt32 *score) {
-  uint32_t touch = 0;
-  if (!PE_parse_boot_argn("y35a_touch", &touch, sizeof(touch)) || touch == 0) {
+  uint32_t touch = 0, l16 = 0, l3 = 0;
+  (void)PE_parse_boot_argn("y35a_touch", &touch, sizeof(touch));
+  (void)PE_parse_boot_argn("y35a_l16_rpm", &l16, sizeof(l16));
+  (void)PE_parse_boot_argn("y35a_l3_rpm", &l3, sizeof(l3));
+  if (touch == 0 && l16 == 0 && l3 == 0) {
     native_qup_i2c_gated = 1;
     return nullptr;
   }
@@ -529,6 +535,13 @@ IOService *NativeQupI2c::probe(IOService *provider, SInt32 *score) {
 
 bool NativeQupI2c::start(IOService *provider) {
   if (!IOService::start(provider)) return false;
+  uint32_t touch = 0;
+  (void)PE_parse_boot_argn("y35a_touch", &touch, sizeof(touch));
+  if (touch == 0) {
+    // Standalone RPM L3/L16 boost without bringing up QUP5/TLMM/touch.
+    (void)::rpmProbe();
+    return true;
+  }
   gate = IOLockAlloc();
   if (!gate) return false;
 

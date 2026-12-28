@@ -588,7 +588,20 @@ int main() {
       slave.poke8(aq + 9, 1);
       uint8_t alt[rmi::F01_BASIC_QUERY_LEN] = {};
       alt[0] = 0x01;
-      memcpy(&alt[11], "s3202xyz\0\0", 10);  // lowercase: strict "S3202" must refuse
+      // Lowercase S3202 product string (matches real "s3202_ver5") passes strict
+      // ASCII case-insensitive prefix matching, keeping evidence verbatim.
+      memcpy(&alt[11], "s3202_ver5", 10);
+      slave.poke(0x000d, alt, sizeof alt);
+      {
+        SeqLog log;
+        digitizerboot::Result res;
+        assert(digitizerboot::bringUp(x, cfg, res, log));
+        assert(res.refusal == digitizerboot::RefuseNone && log.order.size() == 5);
+        assert(strcmp(res.product, "s3202_ver5") == 0);
+      }
+      // Foreign product string must still be refused by strict "S3202" default,
+      // and accepted in any-product mode (with manufacturer still enforced).
+      memcpy(&alt[11], "tm1234xyz\0", 10);
       slave.poke(0x000d, alt, sizeof alt);
       {
         SeqLog log;
@@ -599,11 +612,23 @@ int main() {
       digitizerboot::Config any = cfg;
       any.family_prefix[0] = '\0';
       {
+        // Re-arm F11 query bytes because the passing "s3202_ver5" bringUp
+        // above clobbered the overlapping fixture query/control window.
+        slave.poke8(aq, 0x08);
+        slave.poke8(aq + 1, 0x31);
+        slave.poke8(aq + 2, 103);
+        slave.poke8(aq + 3, 62);
+        slave.poke8(aq + 4, 0);
+        slave.poke8(aq + 5, 0);
+        slave.poke8(aq + 6, 0x50);
+        slave.poke8(aq + 7, 0x06);
+        slave.poke8(aq + 8, 0x20);
+        slave.poke8(aq + 9, 1);
         SeqLog log;
         digitizerboot::Result res;
         assert(digitizerboot::bringUp(x, any, res, log));
         assert(res.refusal == digitizerboot::RefuseNone && log.order.size() == 5);
-        assert(strcmp(res.product, "s3202xyz") == 0);  // evidence kept verbatim
+        assert(strcmp(res.product, "tm1234xyz") == 0);  // evidence kept verbatim
       }
       alt[0] = 0x02;  // wrong manufacturer still refuses in any-product mode
       slave.poke(0x000d, alt, sizeof alt);

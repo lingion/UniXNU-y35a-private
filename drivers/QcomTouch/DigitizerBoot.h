@@ -81,11 +81,16 @@ struct Result {
   unsigned refusal = RefuseNone;
 };
 
-// prefixMatch: first len bytes of product equal prefix (len <= PRODUCT_ID_LEN).
+inline char asciiLower(char c) {
+  return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+}
+
+// prefixMatch: first len bytes of product equal prefix (ASCII case-insensitive,
+// len <= PRODUCT_ID_LEN). Real vivo Y35A panel reports lowercase "s3202_ver5".
 inline bool prefixMatch(const char *product, const char *prefix, unsigned len) {
   if (len == 0 || len > rmi::PRODUCT_ID_LEN) return false;
   for (unsigned i = 0; i < len; ++i)
-    if (product[i] != prefix[i]) return false;
+    if (asciiLower(product[i]) != asciiLower(prefix[i])) return false;
   return true;
 }
 
