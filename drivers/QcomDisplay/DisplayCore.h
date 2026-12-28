@@ -1035,9 +1035,9 @@ struct Session {
   // byte written (all-or-nothing). Unresolvable layers are dropped.
   uint32_t swapEndFrame(const void *st, uint32_t structBytes, Fb *fb) {
     if (!active) { ++rejected; return ErrState; }
+    lastCanvasTicks = lastScanTicks = 0;
     lastFullValid = false;
     lastBlitValid = false;
-    lastCanvasTicks = lastScanTicks = 0;
     SwapFrame fr;
     const uint32_t cw = logicalCanvasOn ? kCanvasWidth : kWidth;
     const uint32_t ch = logicalCanvasOn ? kCanvasHeight : kHeight;
