@@ -3,7 +3,7 @@
     "contract_test": "scripts/y35a/test_board_adt.py",
     "contract_test_sha256": "566011fd28ab441672d556cd44c54c1767721f94a849b73fc08fbd1c80892ffa",
     "script": "scripts/y35a/make_adt.py",
-    "script_sha256": "d1cad011710e2908e45156201571dbed5aea920b4fff6fe0467d59f7903e1670",
+    "script_sha256": "30ab7b3e3254467dbd90e62d5fd1e06858261b39b5e59d4b2ba6a097b09c4100",
     "sdhc2": {
       "active_low": true,
       "base": "0x07864000",
@@ -166,7 +166,7 @@
     "scripts/ci/compile_r208_sdcard.py": "35cf68b37528d3b664951026ef8544e6c47b6b61638f967023e3819fad021455",
     "scripts/ci/patch_xnu_host_tools.py": "a626197ff726a6c5a091be59b5bf775db8168c34e9ae9eccf6e23818c45e078e",
     "scripts/y35a/build_arm_driver_4903.py": "c17bb31fbef9b2222d143897b6d4f3079d9bd453792c65c8c44c5b6c8b5e690b",
-    "scripts/y35a/make_adt.py": "d1cad011710e2908e45156201571dbed5aea920b4fff6fe0467d59f7903e1670",
+    "scripts/y35a/make_adt.py": "30ab7b3e3254467dbd90e62d5fd1e06858261b39b5e59d4b2ba6a097b09c4100",
     "scripts/y35a/test_board_adt.py": "566011fd28ab441672d556cd44c54c1767721f94a849b73fc08fbd1c80892ffa",
     "scripts/ci/prepare_native_inputs.py": "0940ee46b9ee703b19f941f83da2771293dc7f3b3529d5d0db94ffe65b1ae4a3",
     "scripts/ci/run_native_build.py": "a0dbae846c4391579694cecb5e8b59b0cf4ae43d15b39d8802b57801337dde2d",

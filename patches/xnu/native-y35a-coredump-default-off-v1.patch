@@ -1,0 +1,12 @@
+--- a/bsd/kern/kern_core.c
++++ b/bsd/kern/kern_core.c
+@@ -120,7 +120,9 @@ void task_act_iterate_wth_args(task_t, void (*)(thread_t, void *), void *);
+ 
+ #ifdef SECURE_KERNEL
+ __XNU_PRIVATE_EXTERN int do_coredump = 0;       /* default: don't dump cores */
++#elif defined(XNU_Y35A_A53)
++__XNU_PRIVATE_EXTERN int do_coredump = 0;       /* Y35A: default-off; kern.coredump=1 sysctl re-enable intact */
+ #else
+ __XNU_PRIVATE_EXTERN int do_coredump = 1;       /* default: dump cores */
+ #endif
+ __XNU_PRIVATE_EXTERN int sugid_coredump = 0; /* default: but not SGUID binaries */

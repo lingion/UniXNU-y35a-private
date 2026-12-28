@@ -17,6 +17,23 @@ RAM_RANGES=((0x80000000,0x83000000),(0x84400000,0x86000000),(0x8c300000,0x9ff000
 SOC_BASE=0x07800000
 
 
+# Opt-in only (--device-profile): overrides the 5 identity fields that
+# MobileGestalt/SpringBoard idiom + icon/CC mask lookups key off of.
+# Omitted (None) leaves every field at today's vivo/J81 literals -- zero
+# byte change in make_tree()'s output. target-type is the Apple board
+# code; it must move off J81 whenever model moves off iPad5,4, or the
+# idiom/board mismatch AWS-square-icons-and-ipad-cc-rootcause.md
+# documents just changes shape instead of resolving. compatible/
+# product-name are mirrored from model pending confirmation against a
+# real Apple ADT dump (see AWS-iphone72-identity-and-750x1334-plan.md,
+# open questions -- NOT independently verified this session).
+_DEVICE_PROFILES = {
+    'ipad54':   (b'iPad5,4\0',   b'iPad5,4\0',   b'J82\0',    b'iPad5,4\0',   b'iPad5,4\0'),
+    'iphone72': (b'iPhone7,2\0', b'iPhone7,2\0', b'N61AP\0', b'iPhone7,2\0', b'iPhone7,2\0'),
+    'iphone81': (b'iPhone8,1\0', b'iPhone8,1\0', b'N71AP\0', b'iPhone8,1\0', b'iPhone8,1\0'),
+}
+
+
 def _limit_pshold_adt(build_tree):
     from functools import wraps
 
@@ -31,7 +48,7 @@ def _limit_pshold_adt(build_tree):
 
 
 @_limit_pshold_adt
-def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,publish_pshold=False,memory_map=None,display=None,debug_enabled=False,chip_id=None,maxvnodes=None):
+def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,publish_pshold=False,memory_map=None,display=None,debug_enabled=False,chip_id=None,maxvnodes=None,device_profile=None):
     if len(random_seed)!=64:raise ValueError('XNU random-seed must contain 64 supplied entropy bytes')
     if (physical_base%4096 or memory_size<0x10000000 or memory_size%0x200000 or
         not any(start<=physical_base and physical_base+memory_size<=end for start,end in RAM_RANGES)):
@@ -43,8 +60,14 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
             raise ValueError('Memory sidecar is outside owned RAM or has an invalid extent')
         mappings.append((name,struct.pack('<QQ',address,size)))
     arm_extra, root_extra = _EXTRA_NODES.get()
+    if device_profile is not None and device_profile not in _DEVICE_PROFILES:
+        raise ValueError(f'unknown device_profile {device_profile!r}')
+    root_model,root_compatible,root_target_type,product_name,product_model = (
+        _DEVICE_PROFILES[device_profile] if device_profile is not None else
+        (b'vivo Y35A experimental\0',b'vivo,pd1502a\0',b'J81\0',
+         b'vivo Y35A experimental\0',b'vivo,pd1502a\0'))
     return node('device-tree',[
-        ('model',b'vivo Y35A experimental\0'),('compatible',b'vivo,pd1502a\0'),('target-type',b'J81\0'),
+        ('model',root_model),('compatible',root_compatible),('target-type',root_target_type),
         ('#address-cells',struct.pack('<I',2)),('#size-cells',struct.pack('<I',2)),
     ],[
         node('chosen',[
@@ -87,7 +110,7 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
             ('width',struct.pack('<I',display['width'])),('height',struct.pack('<I',display['height'])),
             ('stride',struct.pack('<I',display['stride'])),('format',b'r8g8b8\0'),
             ('unixnu,source',b'lk2nd-continuous-splash\0')])] if display else []),
-        node('product',[('product-name',b'vivo Y35A experimental\0'),('model',b'vivo,pd1502a\0')]),
+        node('product',[('product-name',product_name),('model',product_model)]),
         node('arm-io',[
             ('device_type',b'qcom-msm8916\0'),('#address-cells',struct.pack('<I',2)),
             ('#size-cells',struct.pack('<I',2)),('ranges',struct.pack('<QQQ',0,SOC_BASE,0x10000000-SOC_BASE)),
@@ -270,11 +293,14 @@ def main():
     p.add_argument('--publish-reserved-memory', action='store_true')
     p.add_argument('--publish-pronto', action='store_true')
     p.add_argument('--add-wlan-mac', action='store_true', help='Add /wlan with the Y35A local MAC')
+    p.add_argument('--device-profile', choices=sorted(_DEVICE_PROFILES), default=None,
+        help='Opt-in: override model/compatible/target-type/product-name/product-model '
+             'consistently (omitted by default, zero byte change)')
     a=p.parse_args()
     blob=make_tree_with_peripherals(random_seed=os.urandom(64), physical_base=a.physical_base,
         memory_size=a.memory_size, chip_id=a.chip_id, maxvnodes=a.maxvnodes,
         publish_soc_low=a.publish_soc_low, publish_reserved_memory=a.publish_reserved_memory,
-        publish_pronto=a.publish_pronto, add_wlan_mac=a.add_wlan_mac)
+        publish_pronto=a.publish_pronto, add_wlan_mac=a.add_wlan_mac, device_profile=a.device_profile)
     a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_bytes(blob)
     print('Experimental Y35A ADT:',len(blob),'bytes; one CPU, GICv2, initialized UARTDM; not hardware-boot validated')
 if __name__=='__main__':main()
