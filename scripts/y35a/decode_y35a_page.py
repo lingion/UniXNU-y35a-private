@@ -620,6 +620,14 @@ M7_INSTRUMENTATION_SLOTS = (
     0xF7,
 )
 
+# Only a proven v116/v117 four-core boot may skip the entire root wait path.
+BRINGUP4C_PREFIXES = ("ab2fca837e0c777a", "744e8b792d24492d")
+WAIT_SLOTS = (
+    0x4D, 0x4E, 0x4F, 0x69, 0x6A, 0x76, 0x77, 0x79, 0x7A, 0x7B, 0x7C, 0x7D,
+    0x7E, 0x7F, 0x80, 0x81, 0x82, 0x88, 0x89, 0x8A, 0x8B, 0x8D, 0x8F, 0xB3,
+    0xB4, 0xB5, 0xB6, 0xB7, 0xB9, 0xC3, 0xC4,
+)
+
 # Measured kernel prefixes, one per M7 generation. Each value is the
 # 16-hex prefix read from that generation's own decode.txt identity line
 # ("prefix <hex> not in PAGE_CONTRACTS"), i.e. the first 8 bytes of the
@@ -695,7 +703,9 @@ M7_KERNEL_PREFIXES = {
 }
 
 
-def adjudicate_m7(raw: bytes) -> tuple[str, list[str], list[str]]:
+def adjudicate_m7(
+    raw: bytes, *, allow_no_wait: bool = False,
+) -> tuple[str, list[str], list[str]]:
     """M7 ios12 bringup criteria. Returns (branch token, failures, lines);
     rc decisions stay with the caller.
 
@@ -703,10 +713,9 @@ def adjudicate_m7(raw: bytes) -> tuple[str, list[str], list[str]]:
     failure rather than a pass:
 
       gate 1  completeness: every slot declared in M7_INSTRUMENTATION_SLOTS
-              must be non-zero. All 193 are non-zero on all 21 measured
-              pages, so a zero here means the store did not run, i.e. the
-              instrumentation is broken or the kernel is not the one the
-              prefix claims.
+              must be non-zero by default (193/193 on all 21 measured
+              pages). Bringup4C can exempt only the entire WAIT_SLOTS
+              group, with independent evidence of a successful boot.
       gate 2  closure: no non-zero slot may exist outside the declared
               set (the reserved 0xC0 canary excepted, which is checked by
               the caller). Without this gate the row would be a floor, not
@@ -726,7 +735,12 @@ def adjudicate_m7(raw: bytes) -> tuple[str, list[str], list[str]]:
 
     # ---- gate 1: completeness ----
     zero = [s for s in M7_INSTRUMENTATION_SLOTS if g(s) == 0]
-    if zero:
+    markers = (0x6D, 0x71, 0x72, 0x73, 0x74, 0x75, 0x78, 0x66, 0x67, 0x5E, 0x5F)
+    if (allow_no_wait and tuple(zero) == WAIT_SLOTS
+            and all(g(s) == s for s in markers)
+            and g(0x68) == 0 and g(0xC6) == 8 and g(0xCB) == 7 and g(0xCD) == 2):
+        out.append("M7: Bringup4C wait-window absent, 31 conditional slots zero")
+    elif zero:
         fails.append("M7-completeness: declared slot(s) zero: "
                      + ", ".join(f"0x{s:02X}" for s in zero))
 
@@ -1133,7 +1147,9 @@ for _cpu1ro_prefix in M7_CPU1_RO_PROBE_PREFIXES:
 del _cpu1ro_prefix
 
 
-def adjudicate_m7_cpu1_ro(raw: bytes) -> tuple[str, list[str], list[str]]:
+def adjudicate_m7_cpu1_ro(
+    raw: bytes, *, allow_no_wait: bool = False,
+) -> tuple[str, list[str], list[str]]:
     g = lambda s: slot_value(raw, s)
     stage = g(0xDB)
     probe_vals = {s: g(s) for s in CPU1_RO_PROBE_NEW_SLOTS}
@@ -1148,7 +1164,7 @@ def adjudicate_m7_cpu1_ro(raw: bytes) -> tuple[str, list[str], list[str]]:
             )
             return "M7-INSTRUMENT-DEFECT", fails, out
         out.append("CPU1RO: probe=off (all 11 slots zero)")
-        b, f2, l2 = adjudicate_m7(raw)
+        b, f2, l2 = adjudicate_m7(raw, allow_no_wait=allow_no_wait)
         return b, fails + f2, out + l2
     if (stage >> 32) != CPU1_RO_PROBE_MAGIC_HI:
         fails.append(f"CPU1RO-magic: 0xDB={stage:#x} high32 != {CPU1_RO_PROBE_MAGIC_HI:#x}")
@@ -1166,7 +1182,7 @@ def adjudicate_m7_cpu1_ro(raw: bytes) -> tuple[str, list[str], list[str]]:
     masked = bytearray(raw)
     for s in CPU1_RO_PROBE_NEW_SLOTS:
         struct.pack_into("<Q", masked, MARKER_BASE + 8 * s, 0)
-    b, f2, l2 = adjudicate_m7(bytes(masked))
+    b, f2, l2 = adjudicate_m7(bytes(masked), allow_no_wait=allow_no_wait)
     return b, fails + f2, out + l2
 
 # Historical regression prefixes kept on the legacy exp-30 decode path
@@ -1527,16 +1543,25 @@ def main(argv: list[str] | None = None) -> int:
              "non-empty well-formed lists; empty or malformed lists are "
              "refused (N4 fail-closed), never a silent gate disable",
     )
+    parser.add_argument(
+        "--profile", choices=("strict", "Bringup4C"), default="strict",
+        help="Bringup4C permits an absent wait group on fresh v116/v117 four-core boots",
+    )
     args = parser.parse_args(argv)
+    bringup4c = args.profile == "Bringup4C"
 
     if len(args.expect_kernel_prefix) != 16 or not re.fullmatch(r"[0-9a-fA-F]{16}", args.expect_kernel_prefix):
+        if bringup4c:
+            print("status: INCONCLUSIVE (Bringup4C requires a 16-hex kernel prefix)")
+            return 3
         raise SystemExit(f"expected 16-hex kernel prefix, got {args.expect_kernel_prefix!r}")
     expected_prefix = bytes.fromhex(args.expect_kernel_prefix)
     explicit_reserved = (parse_hex_slots(args.reserved_slots)
                          if args.reserved_slots is not None else None)
 
-    base_info, _ = validate_page(args.baseline, expected_prefix, require_prefix=False)
-    cand_info, raw = validate_page(args.candidate, expected_prefix, require_prefix=True)
+    base_info, base_raw = validate_page(args.baseline, expected_prefix, require_prefix=False)
+    # Bringup4C handles a prefix mismatch as inconclusive (rc 3) below.
+    cand_info, raw = validate_page(args.candidate, expected_prefix, require_prefix=not bringup4c)
 
     # Page generation is pinned to the expected prefix (§5.8); slot
     # presence never decides the generation. Unmapped prefixes keep the
@@ -1556,6 +1581,15 @@ def main(argv: list[str] | None = None) -> int:
     m7_cpu1_beacon_mode = contract is not None and contract[0] == M7_CPU1_BEACON_SLOTS
     reserved = (explicit_reserved if explicit_reserved is not None
                 else (contract[1] if contract is not None else DEFAULT_RESERVED))
+
+    if bringup4c:
+        if (not m7_cpu1_beacon_mode or cand_info["prefix"] not in BRINGUP4C_PREFIXES
+                or cand_info["prefix"] != expected_prefix.hex()):
+            print("status: INCONCLUSIVE (Bringup4C requires a matching v116/v117 beacon prefix, "
+                  f"expected={expected_prefix.hex()} candidate={cand_info['prefix']})")
+            return 3
+        if 0xC0 not in reserved:
+            reserved += (0xC0,)
 
     print("== identity ==")
     for item in (base_info, cand_info):
@@ -1646,6 +1680,18 @@ def main(argv: list[str] | None = None) -> int:
                 "CPU1BEACON: "
                 + " ".join(f"e{s_-0xe0}={beacon_vals[s_]:#x}" for s_ in CPU1_BEACON_NEW_SLOTS)
             )
+            allow_no_wait = bringup4c and not reserved_bad
+            if allow_no_wait:
+                if (cand_info["panic"] or slot_value(raw, 0x96) != 4
+                        or beacon_vals[0xE5] != CPU1_SMP_BEACON or not all(beacon_vals.values())):
+                    print("status: INCONCLUSIVE (Bringup4C requires a panic-free four-core beacon)")
+                    return 3
+                # A/B snapshots are taken at boot. Later log or tick changes alone
+                # cannot distinguish a new boot from a second read of the same one.
+                if all(slot_value(raw, s) == slot_value(base_raw, s)
+                       for s in (0xD4, 0xD5, 0xD6, 0xD7)):
+                    print("status: INCONCLUSIVE (Bringup4C stale boot snapshots 0xD4..0xD7)")
+                    return 3
             _masked = bytearray(raw)
             for s_ in CPU1_BEACON_NEW_SLOTS:
                 struct.pack_into("<Q", _masked, MARKER_BASE + 8 * s_, 0)
@@ -1654,7 +1700,9 @@ def main(argv: list[str] | None = None) -> int:
             # and multiple ArmCpu starts before excluding it from closure.
             if beacon_vals[0xE5] == CPU1_SMP_BEACON and slot_value(raw, 0x96) > 1:
                 struct.pack_into("<Q", _masked, MARKER_BASE + 8 * 0x63, 0)
-            branch, fails, lines = adjudicate_m7_cpu1_ro(bytes(_masked))
+            branch, fails, lines = adjudicate_m7_cpu1_ro(
+                bytes(_masked), allow_no_wait=allow_no_wait,
+            )
         else:
             branch, fails, lines = (
                 adjudicate_m7_cpu1_ro(raw) if m7_cpu1_ro_mode else adjudicate_m7(raw)

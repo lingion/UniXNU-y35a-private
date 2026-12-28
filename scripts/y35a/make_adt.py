@@ -6,6 +6,7 @@ register probe preserved under unixnu-research/evidence/y35a-20261102.
 This is neither Apple device identity nor evidence of a booted XNU kernel.
 Only an explicitly owned contiguous RAM window is exposed, not secure carveouts.
 """
+from contextvars import ContextVar
 from pathlib import Path
 import argparse,os,struct,sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -14,7 +15,23 @@ RAM_RANGES=((0x80000000,0x83000000),(0x84400000,0x86000000),(0x8c300000,0x9ff000
 # XNU treats a zero SoC base as a missing bus and skips clock discovery.
 # Describe the real UART/GIC window with relative child addresses instead.
 SOC_BASE=0x07800000
-def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,memory_map=None,display=None,debug_enabled=False,chip_id=None,maxvnodes=None):
+
+
+def _limit_pshold_adt(build_tree):
+    from functools import wraps
+
+    @wraps(build_tree)
+    def checked(**kwargs):
+        blob = build_tree(**kwargs)
+        if (kwargs.get('publish_pshold') or kwargs.get('warm_reset_prepared')) and len(blob) > 16384:
+            raise ValueError(f'PS_HOLD ADT is {len(blob)} bytes, maximum is 16384')
+        return blob
+
+    return checked
+
+
+@_limit_pshold_adt
+def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,publish_pshold=False,memory_map=None,display=None,debug_enabled=False,chip_id=None,maxvnodes=None):
     if len(random_seed)!=64:raise ValueError('XNU random-seed must contain 64 supplied entropy bytes')
     if (physical_base%4096 or memory_size<0x10000000 or memory_size%0x200000 or
         not any(start<=physical_base and physical_base+memory_size<=end for start,end in RAM_RANGES)):
@@ -25,6 +42,7 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
             not physical_base<=address<address+size<=physical_base+memory_size):
             raise ValueError('Memory sidecar is outside owned RAM or has an invalid extent')
         mappings.append((name,struct.pack('<QQ',address,size)))
+    arm_extra, root_extra = _EXTRA_NODES.get()
     return node('device-tree',[
         ('model',b'vivo Y35A experimental\0'),('compatible',b'vivo,pd1502a\0'),('target-type',b'J81\0'),
         ('#address-cells',struct.pack('<I',2)),('#size-cells',struct.pack('<I',2)),
@@ -62,7 +80,8 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
         node('pram',[('reg',struct.pack('<QQ',0x859e0000,0x10000))]),
         *([node('pshold',[('compatible',b'qcom,pshold\0'),
             ('reg',struct.pack('<QQ',0x004ab000,4)),
-            ('unixnu,warm-reset-prepared',struct.pack('<I',1))])] if warm_reset_prepared else []),
+            *([('unixnu,warm-reset-prepared',struct.pack('<I',1))] if warm_reset_prepared else []),
+        ])] if publish_pshold or warm_reset_prepared else []),
         *([node('display',[('compatible',b'unixnu,retained-simplefb\0'),
             ('reg',struct.pack('<QQ',display['base'],display['stride']*display['height'])),
             ('width',struct.pack('<I',display['width'])),('height',struct.pack('<I',display['height'])),
@@ -140,8 +159,106 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
                     ('attn_polarity',struct.pack('<I',0)),
                     ('ts-dimension',struct.pack('<2I',1266,2220)),
                     ('lcd-dimension',struct.pack('<2I',720,1280))])]),
+            *arm_extra,
         ]),
+        *root_extra,
     ])
+
+
+# Keep v116's literal make_tree and PS_HOLD anchors. Scope additions to one call.
+_EXTRA_NODES = ContextVar('adt_extra_nodes', default=((), ()))
+_LOW = 0x01800000
+# Selected w56 windows only, in vendor reg order within each device.
+_LOW_REGS = (
+    ('gcc', (('cc_base', 0x01800000, 0x80000),)),
+    ('gpu', (('kgsl_3d0_reg_memory', 0x01c00000, 0x10000),
+             ('kgsl_3d0_shader_memory', 0x01c10000, 0x10000))),
+    ('mss', (('qdsp6_base', 0x04080000, 0x100), ('rmb_base', 0x04020000, 0x40))),
+)
+_RESERVED = (
+    ('smem', 0x86300000, 0x86400000),
+    ('modem_adsp', 0x86800000, 0x8bd00000),
+    ('peripheral_mem', 0x8bd00000, 0x8c300000),
+)
+_PRONTO = (0x0a21b000, 0x3000)  # Single unnamed PIL window in w56.
+_CELLS = (('#address-cells', struct.pack('<I', 2)), ('#size-cells', struct.pack('<I', 2)))
+_METADATA = (('status', b'disabled\0'), ('unixnu,metadata-only', b''))
+
+
+def _check_windows(windows, base, limit):
+    previous_end = base
+    for start, size in windows:
+        end = start + size
+        if not base <= start < end <= limit:
+            raise ValueError('peripheral window outside parent range')
+        if start < previous_end or any(start < high and low < end for low, high in RAM_RANGES):
+            raise ValueError('peripheral window overlaps another window or RAM_RANGES')
+        previous_end = end
+
+
+def _soc_low():
+    windows = sorted((addr, size) for _, regs in _LOW_REGS for _, addr, size in regs)
+    _check_windows(windows, _LOW, SOC_BASE)
+    # Sort only ranges. In particular, MSS index 0 (QDSP6) is above index 1 (RMB).
+    ranges = b''.join(struct.pack('<QQQ', addr - _LOW, addr, size) for addr, size in windows)
+    children = []
+    for name, regs in _LOW_REGS:
+        reg = b''.join(struct.pack('<QQ', addr - _LOW, size) for _, addr, size in regs)
+        names = b''.join(key.encode('ascii') + b'\0' for key, _, _ in regs)
+        children.append(node(name, [('reg', reg), ('reg-names', names)]))
+    return node('soc-low', [*_METADATA, *_CELLS, ('ranges', ranges)], children)
+
+
+def _reserved_memory():
+    _check_windows([(start, end - start) for _, start, end in _RESERVED], 0x86000000, 0x8c300000)
+    return node('reserved-memory', [*_METADATA, *_CELLS, ('ranges', b'')], [
+        node(name, [('reg', struct.pack('<QQ', start, end - start))])
+        for name, start, end in _RESERVED])
+
+
+def _check_single_wlan(tree):
+    # Walk serialized properties so arbitrary data (e.g. random-seed) cannot match a node.
+    offset = wlan_count = 0
+    while offset < len(tree):
+        properties, _ = struct.unpack_from('<II', tree, offset)
+        offset += 8
+        for _ in range(properties):
+            key, size = struct.unpack_from('<32sI', tree, offset)
+            offset += 36
+            if key.rstrip(b'\0') == b'name' and tree[offset:offset + size] == b'wlan\0':
+                wlan_count += 1
+            offset += (size + 3) & ~3
+    if wlan_count != 1:
+        raise ValueError(f'expected one wlan node, found {wlan_count}')
+
+
+def make_tree_with_peripherals(*, publish_soc_low=False, publish_reserved_memory=False,
+                               publish_pronto=False, add_wlan_mac=False, **kwargs):
+    if not (publish_soc_low or publish_reserved_memory or publish_pronto or add_wlan_mac):
+        return make_tree(**kwargs)
+    arm, root = [], []
+    if publish_pronto:
+        _check_windows([_PRONTO], SOC_BASE, 0x10000000)
+        address, size = _PRONTO
+        arm.append(node('pronto', [*_METADATA, ('reg', struct.pack('<QQ', address - SOC_BASE, size))]))
+    if publish_soc_low:
+        root.append(_soc_low())
+    if publish_reserved_memory:
+        root.append(_reserved_memory())
+    if add_wlan_mac:
+        root.append(node('wlan', [('local-mac-address', bytes.fromhex('02 59 33 35 41 00'))]))
+    token = _EXTRA_NODES.set((arm, root))
+    try:
+        tree = make_tree(**kwargs)
+    finally:
+        _EXTRA_NODES.reset(token)
+    if len(tree) > 16384:
+        raise ValueError('tree exceeds reserved allocation')
+    if add_wlan_mac:
+        _check_single_wlan(tree)
+    return tree
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output',required=True,type=Path)
@@ -149,7 +266,15 @@ def main():
     p.add_argument('--memory-size',type=lambda x:int(x,0),default=0x10000000)
     p.add_argument('--chip-id',type=lambda x:int(x,0),default=None,help='Opt-in: publish /chosen/chip-id as a 4-byte LE uint32 (omitted by default)')
     p.add_argument('--maxvnodes',type=lambda x:int(x,0),default=None,help='Opt-in: publish /defaults/kern.maxvnodes as a 4-byte LE uint32 (omitted by default)')
-    a=p.parse_args();blob=make_tree(random_seed=os.urandom(64),physical_base=a.physical_base,memory_size=a.memory_size,chip_id=a.chip_id,maxvnodes=a.maxvnodes)
+    p.add_argument('--publish-soc-low', action='store_true')
+    p.add_argument('--publish-reserved-memory', action='store_true')
+    p.add_argument('--publish-pronto', action='store_true')
+    p.add_argument('--add-wlan-mac', action='store_true', help='Add /wlan with the Y35A local MAC')
+    a=p.parse_args()
+    blob=make_tree_with_peripherals(random_seed=os.urandom(64), physical_base=a.physical_base,
+        memory_size=a.memory_size, chip_id=a.chip_id, maxvnodes=a.maxvnodes,
+        publish_soc_low=a.publish_soc_low, publish_reserved_memory=a.publish_reserved_memory,
+        publish_pronto=a.publish_pronto, add_wlan_mac=a.add_wlan_mac)
     a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_bytes(blob)
     print('Experimental Y35A ADT:',len(blob),'bytes; one CPU, GICv2, initialized UARTDM; not hardware-boot validated')
 if __name__=='__main__':main()
