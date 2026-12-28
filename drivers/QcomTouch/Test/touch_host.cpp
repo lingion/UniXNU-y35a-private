@@ -17,9 +17,12 @@
 #include "../../QcomQupI2c/Test/RmiModel.h"
 #include "../DigitizerBoot.h"
 #include "../RmiCore.h"
+// The standalone InputBundle targets T7001 without XNU_Y35A_A53.
+#define ARM64_BOARD_CONFIG_T7001 1
 #define QCOMTOUCH_DESCRIPTOR_TEST
 #include "../NativeHidDigitizer.cpp"
 #undef QCOMTOUCH_DESCRIPTOR_TEST
+#undef ARM64_BOARD_CONFIG_T7001
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -749,6 +752,25 @@ int main() {
     checkAxes(kReportDescriptorLogical, 1007, 1791);
     puts("18. MT1 descriptor maxima for five physical and logical slots: ok");
   }
+
+  // A negative test value means that the corresponding key is absent.
+  auto canvasOn = [](int profile, int canvas) {
+    return logicalCanvasEnabled([=](const char *key, uint32_t *out, unsigned size) {
+      assert(size == sizeof(*out));
+      assert(!strcmp(key, "y35a_p") || !strcmp(key, "y35a_logical_canvas"));
+      const int value = !strcmp(key, "y35a_p") ? profile : canvas;
+      if (value < 0) return false;
+      *out = static_cast<uint32_t>(value);
+      return true;
+    });
+  };
+  assert(!canvasOn(-1, -1));
+  assert(!canvasOn(0, -1));
+  assert(!canvasOn(2, -1));
+  assert(canvasOn(1, -1));
+  assert(!canvasOn(1, 0));
+  assert(canvasOn(0, 1));
+  puts("19. y35a_p opt-in and explicit canvas override: ok");
 
   puts("QcomTouch T3.2 host suite: all checks passed");
 }

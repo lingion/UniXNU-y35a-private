@@ -126,6 +126,18 @@ uint32_t gCloseLog = 0;  // first 12 client closes
 }  // namespace
 
 namespace {
+uint32_t y35aProfileArg(const char *key, uint32_t profileValue) {
+  uint32_t value = 0;
+  if (PE_parse_boot_argn(key, &value, sizeof(value))) return value;
+  uint32_t profile = 0;
+  // Standalone R208 bundles target T7001 without defining XNU_Y35A_A53.
+#if !defined(__ARM_16K_PG__) && \
+    (defined(XNU_Y35A_A53) ? XNU_Y35A_A53 : defined(ARM64_BOARD_CONFIG_T7001))
+  (void)PE_parse_boot_argn("y35a_p", &profile, sizeof(profile));
+#endif
+  return profile == 1 ? profileValue : 0u;
+}
+
 IOReturn toIOReturn(uint32_t e) {
   switch (e) {
     case displaycore::Ok: return kIOReturnSuccess;
@@ -585,10 +597,10 @@ bool NativeDisplay::start(IOService *provider) {
   fb.w = kWidth;
   fb.h = kHeight;
   fb.stride = kStride;
-  uint32_t bgr = 0; (void)PE_parse_boot_argn("y35a_fb_bgr", &bgr, sizeof(bgr)); fb.order = bgr ? Order::BGR : Order::RGB; setProperty("native-display-order", bgr ? "BGR" : "RGB");
-  uint32_t logicalCanvas = 0;
-  (void)PE_parse_boot_argn("y35a_logical_canvas", &logicalCanvas, sizeof(logicalCanvas));
-  session.logicalCanvasOn = logicalCanvas == 1;
+  const uint32_t bgr = y35aProfileArg("y35a_fb_bgr", 1);
+  fb.order = bgr ? Order::BGR : Order::RGB;
+  setProperty("native-display-order", bgr ? "BGR" : "RGB");
+  session.logicalCanvasOn = y35aProfileArg("y35a_logical_canvas", 1) == 1;
   const uint32_t cw = session.logicalCanvasOn ? displaycore::kCanvasWidth : kWidth;
   const uint32_t ch = session.logicalCanvasOn ? displaycore::kCanvasHeight : kHeight;
 
@@ -636,9 +648,9 @@ bool NativeDisplay::start(IOService *provider) {
   // v92/v95: optional MSM8916 A53PLL/RCG/S2/L3/efuse/mem-acc probe and guarded
   // voltage+clock switch (default 0 = off). Retry once at swaps==1 if start()
   // saw pre-RPM 8916_l3 < target VDD_APC (rc=0x6).
-  uint32_t doClkProbe = 0, reqClkL = 0;
+  uint32_t doClkProbe = 0;
   (void)PE_parse_boot_argn("y35a_cpu_clk_probe", &doClkProbe, sizeof(doClkProbe));
-  (void)PE_parse_boot_argn("y35a_a53_clk_set", &reqClkL, sizeof(reqClkL));
+  const uint32_t reqClkL = y35aProfileArg("y35a_a53_clk_set", 63);
   if (doClkProbe == 1 || reqClkL != 0) {
     runA53ClkProbeAndSet(doClkProbe, reqClkL, false);
     if (reqClkL != 0 && clkSetRc == 0x6u) clkSetRetryPending = true;
@@ -651,9 +663,7 @@ bool NativeDisplay::start(IOService *provider) {
   const uint32_t hz = displaycore::resolveVsyncHz(hzPresent, hzArg);
   vsyncHz = hz;
   vsyncPeriodMs = displaycore::vsyncPeriodMsFor(hz);
-  uint32_t fastWakeArg = 0;
-  (void)PE_parse_boot_argn("y35a_vsync_fastwake", &fastWakeArg, sizeof(fastWakeArg));
-  vsyncFastWake = fastWakeArg == 1;
+  vsyncFastWake = y35aProfileArg("y35a_vsync_fastwake", 1) == 1;
   if (hz) {
     vsyncLoop = IOWorkLoop::workLoop();
     vsyncTimer = vsyncLoop ? IOTimerEventSource::timerEventSource(this, &NativeDisplay::onVsyncTimer)

@@ -60,6 +60,19 @@ struct KernelSeqLog {
 #endif
 
 namespace {
+template <typename ParseArg>
+bool logicalCanvasEnabled(ParseArg parse) {
+  uint32_t value = 0;
+  if (parse("y35a_logical_canvas", &value, sizeof(value))) return value == 1;
+  // Standalone R208 bundles target T7001 without defining XNU_Y35A_A53.
+#if !defined(__ARM_16K_PG__) && \
+    (defined(XNU_Y35A_A53) ? XNU_Y35A_A53 : defined(ARM64_BOARD_CONFIG_T7001))
+  return parse("y35a_p", &value, sizeof(value)) && value == 1;
+#else
+  return false;
+#endif
+}
+
 // MT1-style digitizer input report (byte 0 Contact Count, then five 7-byte
 // Finger collections {TransducerIndex 8, X 16 (0..719), Y 16 (0..1279),
 // TipPressure 8, TipSwitch+Confidence 2 bits, 6-bit pad} = 56 bits/slot).
@@ -241,9 +254,7 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
     leU32(b, cfg.lcd.w);
     leU32(b + 4, cfg.lcd.h);
   }
-  uint32_t logicalCanvas = 0;
-  (void)PE_parse_boot_argn("y35a_logical_canvas", &logicalCanvas, sizeof(logicalCanvas));
-  cfg.logicalCanvasOn = logicalCanvas == 1;
+  cfg.logicalCanvasOn = logicalCanvasEnabled(PE_parse_boot_argn);
 
   gate = IOLockAlloc();
   pkt = static_cast<uint8_t *>(IOMalloc(256));  // bringUp caps the window at 256

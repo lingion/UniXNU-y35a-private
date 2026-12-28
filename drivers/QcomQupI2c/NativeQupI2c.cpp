@@ -33,7 +33,7 @@ volatile uint32_t native_qup_i2c_dt_child = 0;   // rmi4 grandchild resolved
 volatile uint32_t native_qup_i2c_error = 0;      // qup::Err or DtFail code below
 volatile uint32_t native_qup_i2c_transfers = 0;  // successful bus transactions
 volatile uint32_t native_qup_i2c_failures = 0;   // failed bus transactions
-volatile uint32_t native_qup_i2c_gated = 0;      // y35a_touch boot-arg absent/0: probe refused
+volatile uint32_t native_qup_i2c_gated = 0;      // Touch and both RPM requests disabled
 }
 
 namespace {
@@ -337,12 +337,29 @@ void rpmLogView(const rpmsmd::ChannelView &v) {
         v.txState, v.txHead, v.txTail, v.rxState, v.rxHead, v.rxTail);
 }
 
-// W39A: y35a_l16_rpm level (0 when absent). start() uses it to order the touch
-// reset AFTER the L16 rail is live (level >= 2) via qupTouchBringUp().
+uint32_t y35aProfileArg(const char *key, uint32_t profileValue) {
+  uint32_t value = 0;
+  if (PE_parse_boot_argn(key, &value, sizeof(value))) return value;
+  uint32_t profile = 0;
+  // Standalone R208 bundles target T7001 without defining XNU_Y35A_A53.
+#if !defined(__ARM_16K_PG__) && \
+    (defined(XNU_Y35A_A53) ? XNU_Y35A_A53 : defined(ARM64_BOARD_CONFIG_T7001))
+  (void)PE_parse_boot_argn("y35a_p", &profile, sizeof(profile));
+#endif
+  return profile == 1 ? profileValue : 0u;
+}
+
+bool touchEnabled() {
+  return y35aProfileArg("y35a_touch", 1) != 0;
+}
+
+// Use the same L16 level for probe, the RPM vote and reset ordering.
 uint32_t l16RpmLevel() {
-  uint32_t level = 0;
-  if (!PE_parse_boot_argn("y35a_l16_rpm", &level, sizeof(level))) return 0;
-  return level;
+  return y35aProfileArg("y35a_l16_rpm", 2);
+}
+
+uint32_t l3RpmMode() {
+  return y35aProfileArg("y35a_l3_rpm", 2);
 }
 
 // y35a_l16_rpm: 0 (default) = nothing at all. 1 = map SMEM (region 0) and
@@ -353,10 +370,8 @@ uint32_t l16RpmLevel() {
 // exit path. Returns true when level 2 changed L16 and the caller should
 // re-probe SPMI.
 bool rpmProbe() {
-  uint32_t level = 0;
-  uint32_t l3Mode = 0;
-  (void)PE_parse_boot_argn("y35a_l16_rpm", &level, sizeof(level));
-  (void)PE_parse_boot_argn("y35a_l3_rpm", &l3Mode, sizeof(l3Mode));
+  const uint32_t level = l16RpmLevel();
+  const uint32_t l3Mode = l3RpmMode();
   if (level == 0 && l3Mode == 0) return false;
   IOLog("Y35A-QUP: rpm probe level %u l3=%u\n", level, l3Mode);
   IODeviceMemory *smem = IODeviceMemory::withRange(rpmsmd::SMEM_BASE, rpmsmd::SMEM_SIZE);
@@ -514,11 +529,7 @@ bool NativeQupI2c::publishRmiFacts(IORegistryEntry *rmi) {
 }
 
 IOService *NativeQupI2c::probe(IOService *provider, SInt32 *score) {
-  uint32_t touch = 0, l16 = 0, l3 = 0;
-  (void)PE_parse_boot_argn("y35a_touch", &touch, sizeof(touch));
-  (void)PE_parse_boot_argn("y35a_l16_rpm", &l16, sizeof(l16));
-  (void)PE_parse_boot_argn("y35a_l3_rpm", &l3, sizeof(l3));
-  if (touch == 0 && l16 == 0 && l3 == 0) {
+  if (!touchEnabled() && l16RpmLevel() == 0 && l3RpmMode() == 0) {
     native_qup_i2c_gated = 1;
     return nullptr;
   }
@@ -535,9 +546,7 @@ IOService *NativeQupI2c::probe(IOService *provider, SInt32 *score) {
 
 bool NativeQupI2c::start(IOService *provider) {
   if (!IOService::start(provider)) return false;
-  uint32_t touch = 0;
-  (void)PE_parse_boot_argn("y35a_touch", &touch, sizeof(touch));
-  if (touch == 0) {
+  if (!touchEnabled()) {
     // Standalone RPM L3/L16 boost without bringing up QUP5/TLMM/touch.
     (void)::rpmProbe();
     return true;
