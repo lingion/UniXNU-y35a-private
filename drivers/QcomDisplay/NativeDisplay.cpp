@@ -627,9 +627,9 @@ bool NativeDisplay::start(IOService *provider) {
     probeFull = full == 1;
   }
 
-  // Avoid a second pass over 1008x1792 pixels on ordinary canvas frames.
+  // Default to sparse full scans on both native and logical canvases.
   // Explicit probes and y35a_fb_perf=0 retain per-frame source diagnostics.
-  uint32_t perf = session.logicalCanvasOn && !pat && !from && !full ? 1u : 0u;
+  uint32_t perf = !pat && !from && !full ? 1u : 0u;
   uint32_t gtArg = 0;
   (void)PE_parse_boot_argn("y35a_fb_perf", &perf, sizeof(perf));
   (void)PE_parse_boot_argn("y35a_gap_trace", &gtArg, sizeof(gtArg));
