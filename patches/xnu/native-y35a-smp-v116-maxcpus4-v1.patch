@@ -1,7 +1,6 @@
-Y35A v116 draft for xnu-source after v115 order 141.
-Use git apply with its default context rules. The three insertion-only
-hunks append at EOF. Check that board_config.h supplies MAX_CPUS for
-this target and rebuild all objects and generated assembly offsets.
+Y35A v116: set T7001 CPU_COUNT before cpu_data_internal.h derives
+MAX_CPUS. Keep the same capacity for declarations, definitions and
+generated assembly offsets, independent of repeated board includes.
 
 diff --git a/osfmk/arm64/cpu.c b/osfmk/arm64/cpu.c
 --- a/osfmk/arm64/cpu.c
@@ -79,15 +78,18 @@ diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
 diff --git a/pexpert/pexpert/arm64/board_config.h b/pexpert/pexpert/arm64/board_config.h
 --- a/pexpert/pexpert/arm64/board_config.h
 +++ b/pexpert/pexpert/arm64/board_config.h
-@@ -2,0 +3,8 @@ EOF
-+
-+/* Size all Y35A per-CPU storage before the first topology walk. */
+@@ -43,7 +43,11 @@
+ #define ARM_BOARD_WFE_TIMEOUT_NS 1000
+ #define ARM_BOARD_CLASS_T7000
+ #define KERNEL_INTEGRITY_WT 1
 +#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
-+#if defined(MAX_CPUS) && MAX_CPUS == 3
-+#undef MAX_CPUS
-+#define MAX_CPUS 4
++#define CPU_COUNT 4
++#else
+ #define CPU_COUNT 3
 +#endif
-+#endif
+ #define CORE_NCTRS 8
+ #define CPMU_AIC_PMI 1
+ #endif  /* ARM64_BOARD_CONFIG_T7001 */
 diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
 --- a/osfmk/arm64/machine_routines.c
 +++ b/osfmk/arm64/machine_routines.c

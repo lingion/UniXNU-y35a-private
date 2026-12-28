@@ -393,7 +393,7 @@
       {
         "order": 144,
         "path": "patches/xnu/native-y35a-smp-v116-maxcpus4-v1.patch",
-        "sha256": "a628987321080b505f48f35ae3c39d5fcd262301db50dee4d4d9237377c05f31",
+        "sha256": "f4caf050f4d9441bd4f7d791c433250c42dc8fe1eac74e9fbaf423dcea84558f",
         "target_tree": "xnu-source"
       },
       {
@@ -1734,7 +1734,7 @@
     {
       "order": 144,
       "path": "patches/xnu/native-y35a-smp-v116-maxcpus4-v1.patch",
-      "sha256": "a628987321080b505f48f35ae3c39d5fcd262301db50dee4d4d9237377c05f31",
+      "sha256": "f4caf050f4d9441bd4f7d791c433250c42dc8fe1eac74e9fbaf423dcea84558f",
       "target_tree": "xnu-source"
     },
     {
@@ -1775,7 +1775,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v116.json",
-  "source_provenance_sha256": "f4b0c8761bd6b8aec9558c900c6688550022f2c7c00667ff0e142d6df3f8a9c3",
+  "source_provenance_sha256": "05973f41d181d3ef886f16128c1fc3f45c5ae2c61815aedf9b21ea887efcff5b",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",
