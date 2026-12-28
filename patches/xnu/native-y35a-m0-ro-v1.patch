@@ -1,0 +1,921 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -319,6 +319,40 @@
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+ extern void native_y35a_mount_var_md0(proc_t p);
+ #endif
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__) && \
++    defined(Y35A_M0_RO_DIAG) && Y35A_M0_RO_DIAG == 1
++#include <pexpert/pexpert.h>
++#include "y35a_m0_ro.h"
++
++/* Strong v4 C ABI. The diagnostic link must supply the matching InputBundle. */
++extern size_t native_qup6_ro_consume(const char *, size_t, char *, size_t);
++static const y35a_m0_ro_boot *y35a_m0_ro_published;
++
++/* Publish once, before bsdinit_task. The trusted board owns the real boot
++ * field, hooks and reserved RAM ring space for the lifetime of the boot. */
++int
++native_y35a_m0_ro_offer(const y35a_m0_ro_boot *boot)
++{
++	const y35a_m0_ro_boot *empty = NULL;
++	if (!y35a_m0_ro_ready(boot)) {
++		return 0;
++	}
++	return __atomic_compare_exchange_n(&y35a_m0_ro_published, &empty, boot, 0,
++	    __ATOMIC_RELEASE, __ATOMIC_RELAXED);
++}
++
++static void
++y35a_m0_ro_maybe_run(void)
++{
++	const y35a_m0_ro_boot *boot = __atomic_load_n(&y35a_m0_ro_published, __ATOMIC_ACQUIRE);
++	uint32_t requested = 0;
++	if (!boot || !PE_parse_boot_argn("y35a_m0_ro", &requested, sizeof(requested)) ||
++	    requested != 1u) {
++		return;
++	}
++	(void)y35a_m0_ro_dispatch(boot, requested, native_qup6_ro_consume);
++}
++#endif
+ #if defined(XNU_NATIVE_HFS) && XNU_NATIVE_HFS
+ extern void y35a_hfs_register(void);
+ #endif
+@@ -1273,6 +1307,10 @@ bsdinit_task(void)
+ 	 */
+ 	native_y35a_mount_var_md0(p);
+ #endif
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__) && \
++    defined(Y35A_M0_RO_DIAG) && Y35A_M0_RO_DIAG == 1
++	y35a_m0_ro_maybe_run();
++#endif
+ 	load_init_program(p);
+ 	Y35A_BMARK(0x5F);
+ 	lock_trace = 1;
+diff --git a/bsd/kern/y35a_m0_ro.h b/bsd/kern/y35a_m0_ro.h
+new file mode 100644
+--- /dev/null
++++ b/bsd/kern/y35a_m0_ro.h
+@@ -0,0 +1,861 @@
++#ifndef Y35A_M0_RO_H
++#define Y35A_M0_RO_H
++
++/* m0-ro-probe-wrapper-draft.h */
++#ifndef Y35A_M0_RO_PROBE_WRAPPER_DRAFT_H
++#define Y35A_M0_RO_PROBE_WRAPPER_DRAFT_H
++
++/* y35a_ro_m0_core.h */
++#ifndef Y35A_RO_M0_CORE_H
++#define Y35A_RO_M0_CORE_H
++
++#include <stddef.h>
++#include <stdint.h>
++#if defined(KERNEL)
++#include <libkern/libkern.h>
++#else
++#include <string.h>
++#endif
++
++/* Absolute byte addresses. read32 returns 0 on success and supplies a host
++ * integer. readBytes returns the exact byte count copied from a snapshot. */
++typedef struct {
++    void *ctx;
++    int (*read32)(void *ctx, uint32_t address, uint32_t *value);
++    size_t (*readBytes)(void *ctx, uint32_t address, uint8_t *dst, size_t count);
++} y35a_m0_reader;
++
++typedef enum {
++    Y35A_M0_OK, Y35A_M0_OFF, Y35A_M0_ARGUMENT, Y35A_M0_SHORT, Y35A_M0_IO,
++    Y35A_M0_HEADER, Y35A_M0_TOC, Y35A_M0_UNSTABLE, Y35A_M0_RANGE,
++    Y35A_M0_PARTITION, Y35A_M0_ENTRY, Y35A_M0_DUPLICATE
++} y35a_m0_status;
++
++enum { Y35A_M0_LINE_CAP = 160, Y35A_M0_SMEM_SIZE = 0x100000,
++       Y35A_M0_TOC_OFFSET = Y35A_M0_SMEM_SIZE - 0x1000 };
++
++/* A full line includes LF and NUL. On error the line is empty. */
++static inline y35a_m0_status y35a_m0_gpu(const y35a_m0_reader *io,
++                                         char *line, size_t capacity)
++{
++    /* Byte offsets in the verified RBBM/CP table order. */
++    static const uint16_t offsets[8] = {
++        0x0000, 0x00c0, 0x0190, 0x0700, 0x0710, 0x0714, 0x07c8, 0x0040
++    };
++    static const char *const labels[9] = {
++        "GPU gdsc=", " hw=", " status=", " int0=", " rb=",
++        " rptr=", " wptr=", " cpint=", " clk="
++    };
++    uint32_t words[9] = {0};
++    if (!line || !capacity) return Y35A_M0_ARGUMENT;
++    line[0] = '\0';
++    if (!io || !io->read32) return Y35A_M0_ARGUMENT;
++    if (io->read32(io->ctx, 0x0185901cu, &words[0]) != 0) return Y35A_M0_IO;
++
++    const int powered = (words[0] & 0x80000000u) != 0;
++    const size_t count = powered ? 9u : 1u;
++    const char *tail = powered ? "\n" : " off\n";
++    size_t needed = strlen(tail) + 1;
++    for (size_t i = 0; i < count; ++i) needed += strlen(labels[i]) + 8;
++    if (needed > capacity) return Y35A_M0_SHORT;
++
++    if (powered) {
++        for (size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); ++i) {
++            if (io->read32(io->ctx, 0x01c00000u + offsets[i], &words[i + 1]) != 0)
++                return Y35A_M0_IO;
++        }
++    }
++    for (size_t i = 0; i < count; ++i) {
++        size_t length = strlen(labels[i]);
++        memcpy(line, labels[i], length);
++        line += length;
++        for (int shift = 28; shift >= 0; shift -= 4)
++            *line++ = "0123456789abcdef"[(words[i] >> shift) & 15u];
++    }
++    memcpy(line, tail, strlen(tail) + 1);
++    return powered ? Y35A_M0_OK : Y35A_M0_OFF;
++}
++
++typedef enum {
++    Y35A_M0_UNRESOLVED, Y35A_M0_PRIVATE, Y35A_M0_V11_RAW
++} y35a_m0_source;
++
++typedef struct {
++    uint16_t id, host0, host1;
++    y35a_m0_source source;
++    uint32_t entry_offset, data_offset, data_size; /* Offsets from SMEM, in bytes. */
++    uint8_t raw[16]; /* Only V11_RAW. Never interpret as a data pointer. */
++} y35a_m0_item;
++
++typedef struct {
++    uint32_t version7, initialized, free_offset, available, reserved;
++    uint32_t toc_magic, toc_version, num_entries;
++    y35a_m0_item items[3]; /* 422, 431, 451. Valid only on OK. */
++} y35a_m0_smem_result;
++
++static inline uint16_t y35a_m0_le16(const uint8_t *p)
++{
++    return (uint16_t)(p[0] | ((uint32_t)p[1] << 8));
++}
++
++static inline uint32_t y35a_m0_le32(const uint8_t *p)
++{
++    return y35a_m0_le16(p) | ((uint32_t)y35a_m0_le16(p + 2) << 16);
++}
++
++static inline int y35a_m0_copy(const y35a_m0_reader *io, uint32_t offset,
++                                uint8_t *dst, size_t count)
++{
++    return offset < Y35A_M0_SMEM_SIZE && count <= Y35A_M0_SMEM_SIZE - offset &&
++           io->readBytes(io->ctx, 0x86300000u + offset, dst, count) == count;
++}
++
++/* Only the forward uncached chain. Read headers, skip padding and payload. */
++static inline y35a_m0_status y35a_m0_partition(const y35a_m0_reader *io,
++                                               const uint8_t *desc,
++                                               y35a_m0_item items[3])
++{
++    uint32_t base = y35a_m0_le32(desc), size = y35a_m0_le32(desc + 4);
++    uint8_t part[32];
++    if (!y35a_m0_copy(io, base, part, sizeof(part))) return Y35A_M0_IO;
++    uint32_t limit = y35a_m0_le32(part + 12), cached = y35a_m0_le32(part + 16);
++    if (memcmp(part, "$PRT", 4) || memcmp(part + 4, desc + 12, 4) ||
++        y35a_m0_le32(part + 8) != size || limit < sizeof(part) ||
++        limit > cached || cached > size) return Y35A_M0_PARTITION;
++
++    uint32_t pos = sizeof(part);
++    while (pos < limit) {
++        uint8_t entry[16];
++        if (limit - pos < sizeof(entry)) return Y35A_M0_ENTRY;
++        uint32_t entry_offset = base + pos;
++        if (!y35a_m0_copy(io, entry_offset, entry, sizeof(entry))) return Y35A_M0_IO;
++        uint16_t id = y35a_m0_le16(entry + 2);
++        uint32_t bytes = y35a_m0_le32(entry + 4);
++        uint32_t pad = y35a_m0_le16(entry + 8), gap = y35a_m0_le16(entry + 10);
++        pos += sizeof(entry);
++        if (y35a_m0_le16(entry) != 0xa5a5 || pad >= bytes ||
++            gap > limit - pos || bytes > limit - pos - gap) return Y35A_M0_ENTRY;
++        for (unsigned i = 0; i < 3; ++i) {
++            if (items[i].id != id) continue;
++            if (items[i].source != Y35A_M0_UNRESOLVED) return Y35A_M0_DUPLICATE;
++            items[i].source = Y35A_M0_PRIVATE;
++            items[i].host0 = y35a_m0_le16(part + 4);
++            items[i].host1 = y35a_m0_le16(part + 6);
++            items[i].entry_offset = entry_offset;
++            items[i].data_offset = base + pos + gap;
++            items[i].data_size = bytes - pad;
++        }
++        pos += gap + bytes;
++    }
++    return Y35A_M0_OK;
++}
++
++/* extent describes the available snapshot from 0x86300000. Publish item
++ * metadata only after all descriptors and chains have passed validation. */
++static inline y35a_m0_status y35a_m0_smem(const y35a_m0_reader *io, size_t extent,
++                                          y35a_m0_smem_result *out)
++{
++    enum { max_parts = (4096 - 32) / 48 };
++    struct { uint32_t start, end; } spans[max_parts];
++    uint8_t samples[2][32];
++    y35a_m0_item items[3];
++    if (!out) return Y35A_M0_ARGUMENT;
++    memset(out, 0, sizeof(*out));
++    if (!io || !io->readBytes) return Y35A_M0_ARGUMENT;
++    if (extent < Y35A_M0_SMEM_SIZE) return Y35A_M0_SHORT;
++
++    for (unsigned pass = 0; pass < 2; ++pass) {
++        uint8_t *s = samples[pass];
++        if (!y35a_m0_copy(io, 0x5c, s, 4) || !y35a_m0_copy(io, 0xc0, s + 4, 16))
++            return Y35A_M0_IO;
++        out->version7 = y35a_m0_le32(s);
++        out->initialized = y35a_m0_le32(s + 4);
++        out->free_offset = y35a_m0_le32(s + 8);
++        out->available = y35a_m0_le32(s + 12);
++        out->reserved = y35a_m0_le32(s + 16);
++        uint32_t scheme = out->version7 >> 16;
++        if ((scheme != 11 && scheme != 12) || out->initialized != 1 || out->reserved ||
++            out->free_offset > Y35A_M0_SMEM_SIZE ||
++            out->available > Y35A_M0_SMEM_SIZE - out->free_offset) return Y35A_M0_HEADER;
++        if (!y35a_m0_copy(io, Y35A_M0_TOC_OFFSET, s + 20, 12)) return Y35A_M0_IO;
++        out->toc_magic = y35a_m0_le32(s + 20);
++        out->toc_version = y35a_m0_le32(s + 24);
++        out->num_entries = y35a_m0_le32(s + 28);
++        if (memcmp(s + 20, "$TOC", 4) || out->toc_version != 1 ||
++            out->num_entries > max_parts) return Y35A_M0_TOC;
++    }
++    if (memcmp(samples[0], samples[1], sizeof(samples[0]))) return Y35A_M0_UNSTABLE;
++
++    memset(items, 0, sizeof(items));
++    items[0].id = 422;
++    items[1].id = 431;
++    items[2].id = 451;
++    const int legacy = (out->version7 >> 16) == 11;
++    /* Keep private regions disjoint from the header, v11 slots and final page. */
++    const uint32_t first = legacy ? 0xd0u + 512u * 16u : 0xd0u;
++    for (uint32_t i = 0; i < out->num_entries; ++i) {
++        uint8_t desc[48];
++        uint32_t offset = Y35A_M0_TOC_OFFSET + 32u + i * 48u;
++        if (!y35a_m0_copy(io, offset, desc, sizeof(desc))) return Y35A_M0_IO;
++        uint32_t start = y35a_m0_le32(desc), size = y35a_m0_le32(desc + 4);
++        if (start < first || start >= Y35A_M0_TOC_OFFSET || size < 32 ||
++            size > Y35A_M0_TOC_OFFSET - start) return Y35A_M0_RANGE;
++        spans[i].start = start;
++        spans[i].end = start + size;
++        for (uint32_t j = 0; j < i; ++j) {
++            if (start < spans[j].end && spans[j].start < spans[i].end)
++                return Y35A_M0_RANGE;
++        }
++        y35a_m0_status status = y35a_m0_partition(io, desc, items);
++        if (status != Y35A_M0_OK) return status;
++    }
++    for (unsigned i = 0; legacy && i < 3; ++i) {
++        if (items[i].source != Y35A_M0_UNRESOLVED) continue;
++        items[i].entry_offset = 0xd0u + 16u * items[i].id;
++        if (!y35a_m0_copy(io, items[i].entry_offset, items[i].raw, 16)) return Y35A_M0_IO;
++        items[i].source = Y35A_M0_V11_RAW;
++    }
++    memcpy(out->items, items, sizeof(items));
++    return Y35A_M0_OK;
++}
++
++#endif
++
++
++/* A mapping must be privileged, read-only and non-executable from creation.
++ * Refuse incompatible aliases and unqualified pages. No default RW mapping. */
++typedef enum {
++    Y35A_M0_RO_DEVICE,      /* Cache-inhibited Device, no speculative reads. */
++    Y35A_M0_RO_NORMAL_NC    /* Shared Normal, inner and outer non-cacheable. */
++} y35a_m0_ro_kind;
++
++typedef struct {
++    const void *token;
++    size_t length;
++} y35a_m0_ro_mapping;
++
++/* map returns zero on success. Every non-null token, even on failure, transfers
++ * one release obligation. unmap consumes it, including any partial mapping.
++ * A null token leaves cleanup inside map. Hooks are synchronous and must return
++ * normally. Read offsets are relative to the mapped base, in bytes. */
++typedef struct {
++    void *ctx;
++    uint32_t page_size;
++    int (*map)(void *ctx, uint32_t base, size_t length, y35a_m0_ro_kind kind,
++               y35a_m0_ro_mapping *out);
++    void (*unmap)(void *ctx, const void *token);
++    int (*read32)(void *ctx, const void *token, size_t offset, uint32_t *value);
++    size_t (*readBytes)(void *ctx, const void *token, size_t offset,
++                        uint8_t *dst, size_t count);
++} y35a_m0_ro_hooks;
++
++typedef struct {
++    y35a_m0_status gpu_status;
++    char gpu_line[Y35A_M0_LINE_CAP];
++    y35a_m0_smem_result smem;
++} y35a_m0_ro_result;
++
++/* Check the actual NUL-terminated boot field as well as PE_parse_boot_argn.
++ * capacity is the readable field size. Only one literal key=1 is accepted. */
++static inline int y35a_m0_ro_requested(const char *line, size_t capacity)
++{
++    static const char key[] = "y35a_m0_ro";
++    const size_t k = sizeof(key) - 1;
++    const size_t limit = capacity < 256u ? capacity : 256u;
++    int found = 0;
++    size_t pos = 0;
++    if (!line) return 0;
++    while (pos < limit) {
++        if (!line[pos]) return found;
++        if (line[pos] == ' ') {
++            ++pos;
++            continue;
++        }
++        size_t start = pos;
++        while (pos < limit && line[pos] && line[pos] != ' ') {
++            unsigned char ch = (unsigned char)line[pos++];
++            if (ch < 0x21u || ch > 0x7eu) return 0;
++        }
++        const size_t length = pos - start;
++        const char *token = line + start;
++        if (length < k || memcmp(token, key, k)) continue;
++        if (length > k && token[k] != '=') continue;
++        if (found || length != k + 2 || token[k + 1] != '1') return 0;
++        found = 1;
++    }
++    return 0; /* No NUL in the allowed field. */
++}
++
++static inline const void *y35a_m0_ro_map_exact(const y35a_m0_ro_hooks *hooks,
++                                               uint32_t base, size_t length,
++                                               y35a_m0_ro_kind kind)
++{
++    y35a_m0_ro_mapping m = {NULL, 0};
++    int rc = hooks->map(hooks->ctx, base, length, kind, &m);
++    if (rc == 0 && m.token && m.length == length) return m.token;
++    if (m.token) hooks->unmap(hooks->ctx, m.token);
++    return NULL;
++}
++
++typedef struct {
++    const y35a_m0_ro_hooks *hooks;
++    const void *window;
++    size_t next_word;
++} y35a_m0_ro_session;
++
++static inline int y35a_m0_ro_read32(void *ctx, uint32_t address, uint32_t *value)
++{
++    /* The first successful power sample alone can admit the ordered GPU list. */
++    static const uint32_t words[] = {
++        0x0185901cu, 0x01c00000u, 0x01c000c0u, 0x01c00190u, 0x01c00700u,
++        0x01c00710u, 0x01c00714u, 0x01c007c8u, 0x01c00040u
++    };
++    y35a_m0_ro_session *s = (y35a_m0_ro_session *)ctx;
++    const y35a_m0_ro_hooks *h = s->hooks;
++    const size_t end = sizeof(words) / sizeof(words[0]);
++    const size_t i = s->next_word;
++    s->next_word = end;
++    if (!value || i >= end || address != words[i]) return -1;
++    if (i == 0) {
++        const uint32_t page = address & ~(h->page_size - 1u);
++        const void *gcc = y35a_m0_ro_map_exact(h, page, h->page_size, Y35A_M0_RO_DEVICE);
++        if (!gcc) return -1;
++        int rc = h->read32(h->ctx, gcc, address - page, value);
++        h->unmap(h->ctx, gcc);
++        if (rc == 0 && (*value & 0x80000000u)) s->next_word = 1;
++        return rc;
++    }
++    if (i == 1) {
++        s->window = y35a_m0_ro_map_exact(h, words[1], h->page_size, Y35A_M0_RO_DEVICE);
++        if (!s->window) return -1;
++    }
++    int rc = h->read32(h->ctx, s->window, address - words[1], value);
++    if (rc == 0) s->next_word = i + 1;
++    return rc;
++}
++
++static inline size_t y35a_m0_ro_read_bytes(void *ctx, uint32_t address,
++                                            uint8_t *dst, size_t count)
++{
++    const y35a_m0_ro_session *s = (const y35a_m0_ro_session *)ctx;
++    if (!s->window || !dst || !count || address < 0x86300000u) return 0;
++    const uint32_t offset = address - 0x86300000u;
++    if (offset >= Y35A_M0_SMEM_SIZE || count > Y35A_M0_SMEM_SIZE - offset) return 0;
++    return s->hooks->readBytes(s->hooks->ctx, s->window, offset, dst, count);
++}
++
++/* Entry for one qualified boot. OFF here means the switch was disabled, with
++ * no access to hooks or out. An unpowered GPU instead sets out->gpu_status
++ * to OFF and allows SMEM. On the first error stop and publish no SMEM data. */
++static inline y35a_m0_status y35a_m0_ro_run(unsigned enabled,
++                                             const y35a_m0_ro_hooks *h,
++                                             y35a_m0_ro_result *out)
++{
++    if (enabled != 1u) return Y35A_M0_OFF;
++    if (!out || !h || !h->map || !h->unmap || !h->read32 || !h->readBytes ||
++        (h->page_size != 0x1000u && h->page_size != 0x4000u)) return Y35A_M0_ARGUMENT;
++
++    memset(out, 0, sizeof(*out));
++    y35a_m0_ro_session s = {h, NULL, 0};
++    const y35a_m0_reader gpu = {&s, y35a_m0_ro_read32, NULL};
++    out->gpu_status = y35a_m0_gpu(&gpu, out->gpu_line, sizeof(out->gpu_line));
++    if (s.window) h->unmap(h->ctx, s.window);
++    if (out->gpu_status != Y35A_M0_OK && out->gpu_status != Y35A_M0_OFF)
++        return out->gpu_status;
++
++    s.window = y35a_m0_ro_map_exact(h, 0x86300000u, Y35A_M0_SMEM_SIZE,
++                                    Y35A_M0_RO_NORMAL_NC);
++    if (!s.window) return Y35A_M0_IO;
++    const y35a_m0_reader smem = {&s, NULL, y35a_m0_ro_read_bytes};
++    y35a_m0_status status = y35a_m0_smem(&smem, Y35A_M0_SMEM_SIZE, &out->smem);
++    h->unmap(h->ctx, s.window);
++    if (status != Y35A_M0_OK) memset(&out->smem, 0, sizeof(out->smem));
++    return status;
++}
++
++#endif
++
++/* y35a_pas6_ro_core.h */
++#ifndef Y35A_PAS6_RO_CORE_H
++#define Y35A_PAS6_RO_CORE_H
++
++#include <stddef.h>
++#include <stdint.h>
++#if defined(KERNEL)
++#include <libkern/libkern.h>
++#else
++#include <string.h>
++#endif
++
++typedef struct {
++    uint32_t a0, a1;
++} y35a_pas6_reply;
++
++/* One SMC32 response by value. The adapter supplies zero for unused x4/x5. */
++typedef y35a_pas6_reply (*y35a_pas6_smc32)(void *ctx, uint32_t x0, uint32_t x1,
++                                          uint32_t x2, uint32_t x3);
++
++typedef enum {
++    Y35A_PAS6_ERROR, Y35A_PAS6_UNSUPPORTED, Y35A_PAS6_SUPPORTED
++} y35a_pas6_status;
++
++typedef struct {
++    y35a_pas6_status status;
++    unsigned calls; /* Number of valid entries in replies. */
++    y35a_pas6_reply replies[2]; /* IS_CALL_AVAILABLE, then PAS_SUPPORTED. */
++} y35a_pas6_result;
++
++/* Match the complete words in order, before any narrowing or masking.
++ * Use Y35A_PAS6_REQUIRE_RO for constants and y35a_pas6_allowed for runtime values. */
++#define Y35A_PAS6_RO_MATCH(step, x0, x1, x2, x3)                         \
++    ((x1) == 1u && (x3) == 0u &&                                        \
++     (((step) == 0u && (x0) == 0x02000601u && (x2) == 0x02000207u) ||   \
++      ((step) == 1u && (x0) == 0x02000207u && (x2) == 6u)))
++
++#ifdef __cplusplus
++#define Y35A_PAS6_REQUIRE_RO(...) \
++    static_assert(Y35A_PAS6_RO_MATCH(__VA_ARGS__), "PAS6: forbidden SMC32 request")
++#else
++#define Y35A_PAS6_REQUIRE_RO(...) \
++    _Static_assert(Y35A_PAS6_RO_MATCH(__VA_ARGS__), "PAS6: forbidden SMC32 request")
++#endif
++
++static inline int y35a_pas6_allowed(uint64_t step, uint64_t x0, uint64_t x1,
++                                     uint64_t x2, uint64_t x3)
++{
++    return Y35A_PAS6_RO_MATCH(step, x0, x1, x2, x3);
++}
++
++/* The only dispatch path takes no caller-selected operation or PAS ID. */
++#define Y35A_PAS6_AVAIL_WORDS 0x02000601u, 1u, 0x02000207u, 0u
++#define Y35A_PAS6_QUERY_WORDS 0x02000207u, 1u, 6u, 0u
++Y35A_PAS6_REQUIRE_RO(0u, Y35A_PAS6_AVAIL_WORDS);
++Y35A_PAS6_REQUIRE_RO(1u, Y35A_PAS6_QUERY_WORDS);
++
++static inline y35a_pas6_result y35a_pas6_probe(y35a_pas6_smc32 smc32, void *ctx)
++{
++    const uint32_t requests[2][4] = {
++        { Y35A_PAS6_AVAIL_WORDS }, { Y35A_PAS6_QUERY_WORDS }
++    };
++    y35a_pas6_result result = { Y35A_PAS6_ERROR, 0u, {{0u, 0u}, {0u, 0u}} };
++    if (!smc32) return result;
++    for (unsigned step = 0; step < 2; ++step) {
++        const uint32_t *x = requests[step];
++        if (!y35a_pas6_allowed(step, x[0], x[1], x[2], x[3])) return result;
++        const y35a_pas6_reply reply = smc32(ctx, x[0], x[1], x[2], x[3]);
++        result.replies[step] = reply;
++        ++result.calls;
++        if (reply.a0 != 0u) return result;
++        if (reply.a1 == 0u) {
++            result.status = Y35A_PAS6_UNSUPPORTED;
++            return result;
++        }
++    }
++    result.status = Y35A_PAS6_SUPPORTED;
++    return result;
++}
++#undef Y35A_PAS6_AVAIL_WORDS
++#undef Y35A_PAS6_QUERY_WORDS
++
++enum {
++    Y35A_PAS6_LINE_CAP = sizeof("PAS6 avail=ffffffff/ffffffff pas=ffffffff/ffffffff unsupported\n")
++};
++
++/* Each pair is a0/a1. Return bytes including LF, excluding NUL. A short
++ * buffer gets an empty string when possible and a return value of zero. */
++static inline size_t y35a_pas6_format(const y35a_pas6_result *result,
++                                      char *line, size_t capacity)
++{
++    if (!line || !capacity) return 0;
++    line[0] = '\0';
++    if (!result || result->calls > 2u) return 0;
++
++    const char *hex = "0123456789abcdef";
++    char fields[2][18] = {"skipped", "skipped"};
++    for (unsigned i = 0; i < result->calls; ++i) {
++        fields[i][8] = '/';
++        for (unsigned digit = 0; digit < 8; ++digit) {
++            unsigned shift = 28u - 4u * digit;
++            fields[i][digit] = hex[(result->replies[i].a0 >> shift) & 15u];
++            fields[i][9 + digit] = hex[(result->replies[i].a1 >> shift) & 15u];
++        }
++    }
++    const char *tail = " error\n";
++    if (result->status == Y35A_PAS6_SUPPORTED) tail = " supported\n";
++    if (result->status == Y35A_PAS6_UNSUPPORTED) tail = " unsupported\n";
++    const char *parts[] = {"PAS6 avail=", fields[0], " pas=", fields[1], tail};
++    const size_t count = sizeof(parts) / sizeof(parts[0]);
++    size_t length = 0;
++    for (size_t i = 0; i < count; ++i) length += strlen(parts[i]);
++    if (length >= capacity) return 0;
++    for (size_t i = 0; i < count; ++i) {
++        size_t n = strlen(parts[i]);
++        memcpy(line, parts[i], n);
++        line += n;
++    }
++    *line = '\0';
++    return length;
++}
++
++#endif
++
++/* y35a_pon_ro_core.h */
++#ifndef Y35A_PON_RO_CORE_H
++#define Y35A_PON_RO_CORE_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++/* PM8916, SID 0. The callback takes an absolute PMIC byte address, not MMIO.
++ * Return 0 and supply one byte, or return a nonzero error. Bound time in
++ * the callback. For zero MMIO writes end to end, use a saved memory image. */
++typedef int (*y35a_pon_read8)(void *ctx, uint16_t addr, uint8_t *value);
++
++enum { Y35A_PON_PSHOLD = 1, Y35A_PON_POFF = 2 };
++enum { Y35A_PON_WARM = 0x01, Y35A_PON_SHUTDOWN = 0x04, Y35A_PON_HARD = 0x07 };
++
++/* Slot indices, not addresses. The five RAW slots have no verified PM8916
++ * mapping in the checked v6.12 sources. Only a caller with offline data may
++ * supply those bytes after capture. Their labels start with '?' in the log. */
++enum y35a_pon_slot {
++    Y35A_PON_REV2, Y35A_PON_CTL, Y35A_PON_CTL2, Y35A_PON_SPARE,
++    Y35A_PON_POFF1, Y35A_PON_POFF2,
++    Y35A_PON_RAW_PON1, Y35A_PON_RAW_WARM1, Y35A_PON_RAW_WARM2,
++    Y35A_PON_RAW_ON, Y35A_PON_RAW_OFF, Y35A_PON_COUNT
++};
++
++typedef struct {
++    uint8_t value, valid;
++} y35a_pon_byte;
++
++typedef struct {
++    int status;
++    uint16_t failed_at;
++    y35a_pon_byte reg[Y35A_PON_COUNT];
++} y35a_pon_snapshot;
++
++/* Select one or both groups explicitly. Keep only successful bytes from
++ * this attempt. Stop at the first error, including a timeout. No retries. */
++static inline int y35a_pon_read(y35a_pon_snapshot *s, unsigned groups,
++                                y35a_pon_read8 read8, void *ctx)
++{
++    static const uint16_t addr[] = { 0x0801, 0x085a, 0x085b, 0x088f, 0x080c, 0x080d };
++    const y35a_pon_snapshot empty = { 0, 0, {{ 0, 0 }} };
++    if (!s)
++        return -1;
++    *s = empty;
++    if (!read8 || !groups || groups > (Y35A_PON_PSHOLD | Y35A_PON_POFF)) {
++        s->status = -1;
++        return s->status;
++    }
++
++    const size_t first = (groups & Y35A_PON_PSHOLD) ? Y35A_PON_REV2 : Y35A_PON_POFF1;
++    const size_t count = sizeof(addr) / sizeof(addr[0]);
++    const size_t end = (groups & Y35A_PON_POFF) ? count : (size_t)Y35A_PON_POFF1;
++    for (size_t i = first; i < end; ++i) {
++        if (i == Y35A_PON_CTL2 && s->reg[Y35A_PON_REV2].value == 0)
++            continue;
++        uint8_t value = 0;
++        s->status = read8(ctx, addr[i], &value);
++        if (s->status) {
++            s->failed_at = addr[i];
++            break;
++        }
++        s->reg[i].value = value;
++        s->reg[i].valid = 1;
++    }
++    return s->status;
++}
++
++/* -1 means unavailable. Action is the configured PS_HOLD type. Reason is
++ * the six-bit software boot mode. Neither identifies a physical reset. */
++typedef struct {
++    int pmic_wd, uvlo, otst3, unknown1, unknown2;
++    int action, enabled, reason, low2;
++} y35a_pon_decoded;
++
++static inline y35a_pon_decoded y35a_pon_decode(const y35a_pon_snapshot *s)
++{
++    y35a_pon_decoded d = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };
++    if (!s)
++        return d;
++    const y35a_pon_byte *r = s->reg;
++    /* Linux v6.12 drivers/watchdog/pm8916_wdt.c, lines 12-16, 188-201. */
++    enum { wd_mask = 0x04, uvlo_mask = 0x20, otst3_mask = 0x40 };
++    if (r[Y35A_PON_POFF1].valid) {
++        const int p1 = r[Y35A_PON_POFF1].value;
++        d.pmic_wd = (p1 & wd_mask) != 0;
++        d.unknown1 = p1 & (0xff ^ wd_mask);
++    }
++    if (r[Y35A_PON_POFF2].valid) {
++        const int p2 = r[Y35A_PON_POFF2].value;
++        d.uvlo = (p2 & uvlo_mask) != 0;
++        d.otst3 = (p2 & otst3_mask) != 0;
++        d.unknown2 = p2 & (0xff ^ (uvlo_mask | otst3_mask));
++    }
++    /* drivers/input/misc/pm8941-pwrkey.c, lines 39-45, 95-99. */
++    if (r[Y35A_PON_CTL].valid)
++        d.action = r[Y35A_PON_CTL].value & 0x0f;
++    if (r[Y35A_PON_REV2].valid) {
++        const y35a_pon_byte en = r[r[Y35A_PON_REV2].value ? Y35A_PON_CTL2 : Y35A_PON_CTL];
++        if (en.valid)
++            d.enabled = (en.value & 0x80) != 0;
++    }
++    /* drivers/power/reset/qcom-pon.c, lines 15-18, 37-40, 89. */
++    if (r[Y35A_PON_SPARE].valid) {
++        d.reason = (r[Y35A_PON_SPARE].value & 0xfc) >> 2;
++        d.low2 = r[Y35A_PON_SPARE].value & 0x03;
++    }
++    return d;
++}
++
++typedef struct {
++    char *dst;
++    size_t cap, len;
++} y35a_pon_buf;
++
++static inline void y35a_pon_text(y35a_pon_buf *b, const char *str)
++{
++    while (*str) {
++        if (b->len + 1 < b->cap)
++            b->dst[b->len] = *str;
++        ++b->len;
++        ++str;
++    }
++}
++
++static inline void y35a_pon_hex(y35a_pon_buf *b, const char *label, unsigned v)
++{
++    static const char hex[] = "0123456789ABCDEF";
++    const char digits[] = { hex[(v >> 4) & 15], hex[v & 15], 0 };
++    y35a_pon_text(b, label);
++    y35a_pon_text(b, digits);
++}
++
++static inline void y35a_pon_error(y35a_pon_buf *b, int status, uint16_t addr)
++{
++    char digits[3 * sizeof(unsigned) + 1];
++    size_t i = sizeof(digits) - 1;
++    digits[i] = 0;
++    unsigned n = status < 0 ? 0u - (unsigned)status : (unsigned)status;
++    do {
++        digits[--i] = (char)('0' + n % 10);
++        n /= 10;
++    } while (n);
++    y35a_pon_text(b, status < 0 ? " err=-" : " err=");
++    y35a_pon_text(b, digits + i);
++    y35a_pon_hex(b, "@", addr >> 8);
++    y35a_pon_hex(b, "", addr);
++}
++
++/* Space including NUL, even with all offline slots and a signed error. */
++enum { Y35A_PON_LINE_CAP = sizeof(int) <= 4 ? 192 : 182 + 3 * sizeof(int) };
++
++/* Printable ASCII, no newline. Return required bytes excluding NUL even on
++ * truncation. A null destination or zero capacity only measures the line.
++ * Use disjoint snapshot and output storage. Missing bytes are omitted. */
++static inline size_t y35a_pon_format(char *dst, size_t cap, const y35a_pon_snapshot *s)
++{
++    static const char *const labels[Y35A_PON_COUNT] = {
++        " rev=", " ctl=", " ctl2=", " rb=", " poff1=", " poff2=",
++        " ?pon1=", " ?warm1=", " ?warm2=", " ?on=", " ?off="
++    };
++    y35a_pon_buf b = { dst, dst ? cap : 0, 0 };
++    y35a_pon_text(&b, "pon");
++    if (!s || (s->status && !s->failed_at)) {
++        y35a_pon_text(&b, " invalid");
++    } else {
++        const y35a_pon_decoded d = y35a_pon_decode(s);
++        if (s->status)
++            y35a_pon_error(&b, s->status, s->failed_at);
++        for (size_t i = 0; i < Y35A_PON_COUNT; ++i) {
++            if (s->reg[i].valid)
++                y35a_pon_hex(&b, labels[i], s->reg[i].value);
++        }
++        if (d.pmic_wd == 1)
++            y35a_pon_text(&b, " PMIC_WD");
++        if (d.uvlo == 1)
++            y35a_pon_text(&b, " UVLO");
++        if (d.otst3 == 1)
++            y35a_pon_text(&b, " OTST3");
++        if (d.unknown1 > 0)
++            y35a_pon_hex(&b, " u1=", (unsigned)d.unknown1);
++        if (d.unknown2 > 0)
++            y35a_pon_hex(&b, " u2=", (unsigned)d.unknown2);
++        if (d.action >= 0) {
++            y35a_pon_hex(&b, " act=", (unsigned)d.action);
++            switch (d.action) {
++            case Y35A_PON_SHUTDOWN: y35a_pon_text(&b, "/shutdown"); break;
++            case Y35A_PON_WARM: y35a_pon_text(&b, "/warm"); break;
++            case Y35A_PON_HARD: y35a_pon_text(&b, "/hard"); break;
++            default:   y35a_pon_text(&b, "/?"); break;
++            }
++        }
++        if (d.enabled >= 0)
++            y35a_pon_text(&b, d.enabled ? " en=1" : " en=0");
++        if (d.reason >= 0) {
++            y35a_pon_hex(&b, " mode=", (unsigned)d.reason);
++            switch (d.reason) {
++            case 0: y35a_pon_text(&b, "/zero"); break;
++            case 1: y35a_pon_text(&b, "/recovery"); break;
++            case 2: y35a_pon_text(&b, "/bootloader"); break;
++            default: y35a_pon_text(&b, "/?"); break;
++            }
++            y35a_pon_hex(&b, " lo=", (unsigned)d.low2);
++        }
++    }
++    if (b.cap)
++        dst[b.len < b.cap ? b.len : b.cap - 1] = 0;
++    return b.len;
++}
++
++#endif /* Y35A_PON_RO_CORE_H */
++
++#if defined(KERNEL)
++#include <sys/systm.h>
++#else
++#include <stdio.h>
++#endif
++
++/* Each cap includes the local NUL. PON's formatter needs one extra byte for LF.
++ * Adjacent records reuse the preceding NUL. The ring receives only payload. */
++enum {
++    Y35A_M0_RO_GPU_SMEM_CAP = 240,
++    Y35A_M0_RO_QUP6_CAP = 64,
++    Y35A_M0_RO_PAS6_CAP = 64,
++    Y35A_M0_RO_PON_CAP = Y35A_PON_LINE_CAP + 1,
++    Y35A_M0_RO_RING_BYTES = (Y35A_M0_RO_GPU_SMEM_CAP - 1) + (Y35A_M0_RO_QUP6_CAP - 1) +
++                            (Y35A_M0_RO_PAS6_CAP - 1) + (Y35A_M0_RO_PON_CAP - 1)
++};
++
++/* The v4 C consumer reads a resident snapshot. Zero means no record. */
++typedef size_t (*y35a_m0_ro_qup6)(const char *line, size_t capacity,
++                                    char *detail, size_t detail_capacity);
++
++/* Immutable for the boot. The publisher must qualify the board, read effects,
++ * mapping attributes, stable power and snapshots before setting qualified=1.
++ * line is the actual boot field, capacity its readable extent, including NUL.
++ * PAS6 accepts only the core's queries. PON reads a saved SID 0 image, never
++ * a live bus. append_ram copies the whole batch synchronously or rejects it
++ * without copying. Return zero on success. No console or device fallback. */
++typedef struct {
++    const char *line;
++    size_t capacity;
++    unsigned qualified;
++    y35a_m0_ro_hooks gpu_smem;
++    void *ctx;
++    y35a_pas6_smc32 pas6;
++    y35a_pon_read8 pon_image;
++    size_t ring_bytes;
++    int (*append_ram)(void *ctx, const char *bytes, size_t count);
++} y35a_m0_ro_boot;
++
++static inline int y35a_m0_ro_ready(const y35a_m0_ro_boot *boot)
++{
++    if (!boot || !y35a_m0_ro_requested(boot->line, boot->capacity)) return 0;
++    const y35a_m0_ro_hooks *h = &boot->gpu_smem;
++    return boot->qualified == 1u && h->page_size == 4096u &&
++           h->map && h->unmap && h->read32 && h->readBytes &&
++           boot->pas6 && boot->pon_image && boot->append_ram &&
++           boot->ring_bytes >= Y35A_M0_RO_RING_BYTES;
++}
++
++/* Preserve P/private, R/v11 slot and U/unresolved semantics. No raw payload. */
++static inline size_t y35a_m0_ro_format(char *dst, size_t cap, y35a_m0_status status,
++                                       const y35a_m0_ro_result *r)
++{
++    if (!dst || !cap || !r || status == Y35A_M0_OFF || status == Y35A_M0_ARGUMENT)
++        return 0;
++    int n;
++    if (r->gpu_status != Y35A_M0_OK && r->gpu_status != Y35A_M0_OFF) {
++        n = snprintf(dst, cap, "M0 GPU err=%02x\n", (unsigned)r->gpu_status);
++    } else if (status != Y35A_M0_OK) {
++        n = snprintf(dst, cap, "M0 %sM0 SMEM err=%02x\n", r->gpu_line, (unsigned)status);
++    } else {
++        char code[3];
++        unsigned off[3], len[3];
++        for (unsigned i = 0; i < 3; ++i) {
++            const y35a_m0_item *it = &r->smem.items[i];
++            switch (it->source) {
++            case Y35A_M0_PRIVATE:
++                code[i] = 'P';
++                off[i] = it->data_offset;
++                len[i] = it->data_size;
++                break;
++            case Y35A_M0_V11_RAW:
++                code[i] = 'R';
++                off[i] = it->entry_offset;
++                len[i] = 0;
++                break;
++            case Y35A_M0_UNRESOLVED:
++                code[i] = 'U';
++                off[i] = len[i] = 0;
++                break;
++            default:
++                return 0;
++            }
++        }
++        n = snprintf(dst, cap, "M0 %sM0 SMEM v=%02x n=%02x"
++                     " 422=%c/%08x/%08x 431=%c/%08x/%08x 451=%c/%08x/%08x\n",
++                     r->gpu_line, (unsigned)(r->smem.version7 >> 16),
++                     (unsigned)r->smem.num_entries, code[0], off[0], len[0],
++                     code[1], off[1], len[1], code[2], off[2], len[2]);
++    }
++    if (n <= 0 || (size_t)n >= cap) {
++        dst[0] = 0;
++        return 0;
++    }
++    return (size_t)n;
++}
++
++/* Treat the separate InputBundle's length as untrusted. Never forward a
++ * prefix, an embedded NUL, another line or bytes left by an earlier stage. */
++static inline int y35a_m0_ro_qup6_line(const char *line, size_t n)
++{
++    if (n < 2 || n >= Y35A_M0_RO_QUP6_CAP || line[n - 1] != '\n') return 0;
++    for (size_t i = 0; i + 1 < n; ++i) {
++        unsigned char c = (unsigned char)line[i];
++        if (c < 0x20u || c > 0x7eu) return 0;
++    }
++    return 1;
++}
++
++/* parsed is the successful PE_parse_boot_argn result, or 0 on parse failure.
++ * One synchronous call in bsdinit_task. A GPU error ends only the GPU/SMEM
++ * pair. A missing QUP6 snapshot and a PAS error are local to those probes. */
++static inline size_t y35a_m0_ro_dispatch(const y35a_m0_ro_boot *boot, unsigned parsed,
++                                         y35a_m0_ro_qup6 consume_qup6)
++{
++    if (parsed != 1u || !y35a_m0_ro_ready(boot) || !consume_qup6) return 0;
++
++    char batch[Y35A_M0_RO_RING_BYTES + 1];
++    y35a_m0_ro_result result;
++    y35a_m0_status status = y35a_m0_ro_run(parsed, &boot->gpu_smem, &result);
++    size_t pair = y35a_m0_ro_format(batch, Y35A_M0_RO_GPU_SMEM_CAP, status, &result);
++
++    size_t used = pair;
++    char *detail = batch + used;
++    memset(detail, 0, Y35A_M0_RO_QUP6_CAP);
++    size_t q = consume_qup6(boot->line, boot->capacity, detail, Y35A_M0_RO_QUP6_CAP);
++    if (y35a_m0_ro_qup6_line(detail, q)) used += q;
++
++    y35a_pas6_result pas = y35a_pas6_probe(boot->pas6, boot->ctx);
++    size_t p = y35a_pas6_format(&pas, batch + used, Y35A_M0_RO_PAS6_CAP);
++    used += p;
++
++    y35a_pon_snapshot pon;
++    (void)y35a_pon_read(&pon, Y35A_PON_PSHOLD | Y35A_PON_POFF, boot->pon_image, boot->ctx);
++    size_t n = y35a_pon_format(batch + used, Y35A_M0_RO_PON_CAP - 1, &pon);
++    if (!pair || !p || !n || n >= Y35A_M0_RO_PON_CAP - 1) return 0;
++    used += n;
++    batch[used++] = '\n';
++    batch[used] = '\0';
++    return boot->append_ram(boot->ctx, batch, used) == 0 ? used : 0;
++}
++
++#ifdef __cplusplus
++extern "C"
++#endif
++int native_y35a_m0_ro_offer(const y35a_m0_ro_boot *boot);
++
++#endif /* Y35A_M0_RO_H */

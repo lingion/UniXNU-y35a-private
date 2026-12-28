@@ -1,0 +1,221 @@
+--- a/bsd/kern/kern_y35a_sandbox_stub.c
++++ b/bsd/kern/kern_y35a_sandbox_stub.c
+@@ -59,6 +59,13 @@
+  * returning 0 causes userspace to call _fchflags(fd, 0x80) (UF_DATAVAULT),
+  * which if rejected by HFS+ makes userspace rmdir the created directory.
+  *
++ * v5 adds: call 0x0d now PERSISTS the copied-in path (keyed by the
++ * caller's pid+pidversion) instead of discarding it; call 0x04 now
++ * returns that stored path for the matching, still-live pid instead of
++ * an unconditional ENOENT. Any pid with no stored entry, or whose live
++ * pidversion no longer matches (pid reused), still gets ENOENT exactly
++ * as before -- uncontainerized callers see no change.
++ *
+  * Unhandled calls (incl. 0x104) return ENOSYS and are logged once per
+  * distinct call number (bitmap dedup; out-of-range calls capped at 4 logs).
+  * Handled-call witness logs are capped at 24. Registration is skipped if a
+@@ -117,6 +124,8 @@
+ #define Y35A_SBX_OOB_LOG_MAX             4
+ #define Y35A_SBX_WITNESS_LOG_MAX         24
+ #define Y35A_SBX_NAME_MAX                128
++#define Y35A_SBX_CPATH_SLOTS              16
++#define Y35A_SBX_CPATH_MAX                256
+ 
+ #define Y35A_SBX_WIT_SET_PROFILE         0x01U
+ #define Y35A_SBX_WIT_SET_NAMED           0x02U
+@@ -126,6 +135,7 @@
+ #define Y35A_SBX_WIT_USER_STATE_SEND     0x20U
+ #define Y35A_SBX_WIT_INSPECT_SUBSYSTEM   0x40U
+ #define Y35A_SBX_WIT_REF_RETAIN          0x80U
++#define Y35A_SBX_WIT_CONTAINER_PATH_HIT  0x100U
+ 
+ void y35a_sandbox_stub_init(void);
+ 
+@@ -225,9 +235,106 @@
+ 	y35a_sbx_comm(p, comm, sizeof(comm));
+ 	printf("y35a_sbx: unhandled call=0x%x pid=%d comm=%s\n",
+ 	    call, proc_pid(p), comm);
++}
++
++/*
++ * Fixed-size, lock-free (single global spin guard) store for container
++ * paths set by call 0x0d, so call 0x04 can hand back the same path to the
++ * process it belongs to. Slots are small and calls are rare (process
++ * launch time only), so a simple global spinlock is enough; no new lock
++ * group is introduced. Entries are matched on pid AND pidversion so a
++ * reused pid can never read a stale predecessor's path.
++ */
++struct y35a_sbx_cpath_slot {
++	int32_t pid;
++	int32_t pidversion;
++	char path[Y35A_SBX_CPATH_MAX];
++};
++static struct y35a_sbx_cpath_slot y35a_sbx_cpaths[Y35A_SBX_CPATH_SLOTS];
++static volatile UInt32 y35a_sbx_cpath_busy;
++static UInt32 y35a_sbx_cpath_clock;
++
++static void
++y35a_sbx_cpath_lock(void)
++{
++	while (!OSCompareAndSwap(0, 1, &y35a_sbx_cpath_busy)) {
++		/* Critical sections below are a handful of copies; plain spin. */
++	}
++}
++
++static void
++y35a_sbx_cpath_unlock(void)
++{
++	OSCompareAndSwap(1, 0, &y35a_sbx_cpath_busy);
++}
++
++/* Store `path` for (pid, pidversion); overwrites any existing entry for the
++ * same pid, else reuses an empty slot, else evicts the oldest (clock-hand)
++ * slot. Never fails: losing a stale entry under slot pressure is safe --
++ * the worst case is call 0x04 falling back to ENOENT for the evicted pid,
++ * exactly like today, before this slot is reused. */
++static void
++y35a_sbx_cpath_store(int32_t pid, int32_t pidversion, const char *path)
++{
++	unsigned int i, empty = Y35A_SBX_CPATH_SLOTS, match = Y35A_SBX_CPATH_SLOTS;
++
++	y35a_sbx_cpath_lock();
++	for (i = 0; i < Y35A_SBX_CPATH_SLOTS; ++i) {
++		if (y35a_sbx_cpaths[i].pid == pid && y35a_sbx_cpaths[i].path[0] != '\0') {
++			match = i;
++			break;
++		}
++		if (empty == Y35A_SBX_CPATH_SLOTS && y35a_sbx_cpaths[i].path[0] == '\0') {
++			empty = i;
++		}
++	}
++	if (match == Y35A_SBX_CPATH_SLOTS) {
++		match = (empty != Y35A_SBX_CPATH_SLOTS) ? empty :
++		    (y35a_sbx_cpath_clock++ % Y35A_SBX_CPATH_SLOTS);
++	}
++	y35a_sbx_cpaths[match].pid = pid;
++	y35a_sbx_cpaths[match].pidversion = pidversion;
++	strlcpy(y35a_sbx_cpaths[match].path, path, sizeof(y35a_sbx_cpaths[match].path));
++	y35a_sbx_cpath_unlock();
+ }
+ 
++/* Returns 1 and copies the stored path into `out` (size `outsize`) only when
++ * a live process still matches both pid and pidversion. Returns 0 (and
++ * leaves `out` untouched) for no entry, a freed slot, or a reused pid --
++ * every one of those must fall back to the original ENOENT behaviour. */
+ static int
++y35a_sbx_cpath_lookup(int32_t pid, char *out, size_t outsize)
++{
++	unsigned int i;
++	int found = 0;
++	proc_t target;
++	int32_t live_pidversion;
++
++	target = proc_find(pid);
++	if (!target) {
++		return 0;
++	}
++	live_pidversion = proc_pidversion(target);
++	proc_rele(target);
++
++	y35a_sbx_cpath_lock();
++	for (i = 0; i < Y35A_SBX_CPATH_SLOTS; ++i) {
++		if (y35a_sbx_cpaths[i].pid == pid && y35a_sbx_cpaths[i].path[0] != '\0') {
++			if (y35a_sbx_cpaths[i].pidversion == live_pidversion) {
++				strlcpy(out, y35a_sbx_cpaths[i].path, outsize);
++				found = 1;
++			} else {
++				/* Stale: pid was reused by a later process. Drop it. */
++				y35a_sbx_cpaths[i].path[0] = '\0';
++			}
++			break;
++		}
++	}
++	y35a_sbx_cpath_unlock();
++	return found;
++}
++
++static int
+ y35a_sbx_policy_syscall(struct proc *p, int call, user_addr_t arg)
+ {
+ 	int error;
+@@ -315,13 +422,47 @@
+ 		return 0;
+ 	}
+ 	case Y35A_SBX_CALL_CONTAINER_PATH: {
+-		uint8_t args[Y35A_SBX_ARGS3_SIZE];
++		uint64_t args[Y35A_SBX_ARGS3_SIZE / sizeof(uint64_t)];
++		char path[Y35A_SBX_CPATH_MAX];
++		int32_t reqPid;
++		uint64_t bufLen;
++		size_t pathLen;
++		int truncated;
+ 
+ 		error = copyin(arg, args, sizeof(args));
+ 		if (error != 0) {
+ 			return error;
+ 		}
+-		/* Not containerized: no path, no copyout, no log. */
++		/* Layout: {int64 pid, user_addr buf, uint64 size}. */
++		reqPid = (int32_t)args[0];
++		bufLen = args[2];
++		if (y35a_sbx_cpath_lookup(reqPid, path, sizeof(path))) {
++			if (bufLen == 0) {
++				return ERANGE;
++			}
++			if (args[1] == 0) {
++				return EFAULT;
++			}
++			pathLen = strlen(path) + 1;
++			truncated = pathLen > bufLen;
++			if (truncated) {
++				pathLen = bufLen;
++				path[pathLen - 1] = '\0';
++			}
++			error = copyout(path, (user_addr_t)args[1], pathLen);
++			if (error != 0) {
++				return error;
++			}
++			if (truncated) {
++				return ERANGE;
++			}
++			y35a_sbx_note_allow();
++			y35a_sbx_witness(p, call, Y35A_SBX_WIT_CONTAINER_PATH_HIT, path);
++			return 0;
++		}
++		/* No stored path for this pid, or it no longer matches a live
++		 * process: not containerized, no path, no copyout, no log --
++		 * unchanged from the original stub behaviour. */
+ 		return ENOENT;
+ 	}
+ 	case Y35A_SBX_CALL_PROFILE_BUILTIN: {
+@@ -385,15 +526,27 @@
+ 	}
+ 	case Y35A_SBX_CALL_SET_CONTAINER_PATH: {
+ 		uint64_t args[Y35A_SBX_ARGS3_SIZE / sizeof(uint64_t)];
+-		char namebuf[Y35A_SBX_NAME_MAX];
++		char path[Y35A_SBX_CPATH_MAX];
++		size_t got;
+ 
+ 		error = copyin(arg, args, sizeof(args));
+ 		if (error != 0) {
+ 			return error;
+ 		}
+-		y35a_sbx_copy_name((user_addr_t)args[0], namebuf, sizeof(namebuf));
++		if (args[0] == 0) {
++			return EFAULT;
++		}
++		error = copyinstr((user_addr_t)args[0], path, sizeof(path), &got);
++		if (error != 0) {
++			return error;
++		}
++		if (got <= 1) {
++			return EINVAL;
++		}
++		y35a_sbx_cpath_store((int32_t)proc_pid(p), (int32_t)proc_pidversion(p),
++		    path);
+ 		y35a_sbx_note_allow();
+-		y35a_sbx_witness(p, call, Y35A_SBX_WIT_SET_CONTAINER_PATH, namebuf);
++		y35a_sbx_witness(p, call, Y35A_SBX_WIT_SET_CONTAINER_PATH, path);
+ 		return 0;
+ 	}
+ 	case Y35A_SBX_CALL_USER_STATE_SEND: {
