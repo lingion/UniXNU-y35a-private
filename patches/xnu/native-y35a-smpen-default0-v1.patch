@@ -1,0 +1,14 @@
+diff --git a/osfmk/arm64/cpu.c b/osfmk/arm64/cpu.c
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -1076,9 +1076,7 @@
+ 	uint64_t boot_args_pa = (uint64_t)ml_vtophys((vm_offset_t)PE_state.bootArgs);
+ 	uint64_t start_pa = (uint64_t)start_cpu_paddr;
+ 	unsigned smpen = 0;
+-	if (!PE_parse_boot_argn("y35a_smpen", &smpen, sizeof(smpen)) && y35a_quad_profile()) {
+-		smpen = 1;
+-	}
++	PE_parse_boot_argn("y35a_smpen", &smpen, sizeof(smpen));
+ 	if (len < 48 || len > smp_page_size || boot_args_pa == 0 || cpu_data_pa == 0 || start_pa == 0) {
+ 		return 0;
+ 	}
