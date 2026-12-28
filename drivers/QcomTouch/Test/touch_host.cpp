@@ -182,19 +182,15 @@ int main() {
     puts("6. F11 query walk (abs-only cursor) + pkt_size 17: ok");
   }
 
-  // ---- 7. control plane: one 12-byte block at F11 control (vendor dump),
-  //         identity-gated by the caller; wire = [W 0x0f][12 bytes].
+  // ---- 7. Block-write transport on scratch registers, away from F11.
   {
-    assert(x.writeBlock(0x010f, rmi::F11_CTRL_INIT, rmi::F11_CTRL_REG_COUNT));
+    const uint8_t payload[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    assert(x.writeBlock(0x0140, payload, sizeof payload));
     const std::vector<uint8_t> &w = slave.writeLog.back();
-    assert(w.size() == 13 && w[0] == 0x0f);
-    for (unsigned i = 0; i < 12; ++i) assert(w[1 + i] == rmi::F11_CTRL_INIT[i]);
-    // First data byte lands AT the addressed register (device pointer
-    // semantics of the model's writeStream), so vendor ctrl7=0x09 sits
-    // at base+7 and ctrl8=0x05 at base+8 — this pair also discriminates
-    // a +1-offset landing bug (base+7 would read ctrl6=0x00 then).
-    assert(slave.regfile[0x010f + 7] == 0x09 && slave.regfile[0x010f + 8] == 0x05);
-    puts("7. F11 control block single transaction: ok");
+    assert(w.size() == 1 + sizeof payload && w[0] == 0x40);
+    assert(memcmp(w.data() + 1, payload, sizeof payload) == 0);
+    assert(memcmp(&slave.regfile[0x0140], payload, sizeof payload) == 0);
+    puts("7. single block write lands at the addressed register: ok");
   }
 
   // ---- 8. attention decode, S3202-shaped layout (abs-only device):
@@ -484,28 +480,35 @@ int main() {
     q[0] = 0x01;
     memcpy(&q[11], "S3202ABCD", 9);
     slave.poke(0x000d, q, sizeof q);
-    const uint16_t f11q = 0x010e;
-    slave.poke8(f11q, 0x08);      // device query0: HAS_QUERY9
-    slave.poke8(f11q + 1, 0x31);  // sensor q0: 2 fingers | HAS_ABS | gestures
-    slave.poke8(f11q + 2, 103);
-    slave.poke8(f11q + 3, 62);
-    slave.poke8(f11q + 4, 0);
-    slave.poke8(f11q + 5, 0);     // q5 abs_data_size 0
-    slave.poke8(f11q + 6, 0x50);  // q7 pinch+flick
-    slave.poke8(f11q + 7, 0x06);  // q8 rotate+touch-shapes
-    slave.poke8(f11q + 8, 0x20);  // q9
-    slave.poke8(f11q + 9, 1);     // q10: nr_touch_shapes 1
+    // In this model the first nine controls double as case 6's sensor
+    // queries. Seed the entire block, including the bytes past the queries.
+    const uint16_t f11ctrl = 0x010f;
+    const uint8_t controls[] = {0x31, 103, 62, 0, 0, 0x50, 0x06, 0x20, 1, 0x08, 0xa5, 0x5a};
+    static_assert(sizeof controls == rmi::F11_CTRL_REG_COUNT);
+    slave.poke8(0x010e, 0x08);  // device query0: HAS_QUERY9
+    slave.poke(f11ctrl, controls, sizeof controls);
 
     digitizerboot::Config cfg;
     assert(cfg.want_mfg == rmi::SYNAPTICS_MFG_ID);
     assert(strcmp(cfg.family_prefix, "S3202") == 0);
     assert(cfg.slave_addr == 0x20);  // DT rmi4 reg the bus shell publishes
 
-    // 17a. happy path: the literal stage order [1,2,3,4,5] and the effects
-    //      the sequence left on the model registers (ctrl block landed, F11
-    //      abs+rel enable byte 0x0C written at F01 control+1 = 0x000e).
+    // 17a. Read the panel controls once, then enable F11 interrupts at F01.
     {
-      SeqLog log;
+      struct BootLog : SeqLog {
+        const RmiSlave &slave;
+        size_t afterQueries = 0, afterCtrl = 0;
+        unsigned ctrlEnd = 0;
+        void stage(unsigned s) {
+          SeqLog::stage(s);
+          if (s == digitizerboot::StageF11Queries) afterQueries = slave.writeLog.size();
+          if (s == digitizerboot::StageCtrl) {
+            afterCtrl = slave.writeLog.size();
+            ctrlEnd = slave.devPtr;
+          }
+        }
+      } log{{}, slave};
+      const size_t first = slave.writeLog.size();
       digitizerboot::Result res;
       assert(digitizerboot::bringUp(x, cfg, res, log));
       const unsigned want[] = {digitizerboot::StagePdt, digitizerboot::StageIdentity,
@@ -517,11 +520,25 @@ int main() {
       assert(res.refusal == digitizerboot::RefuseNone);
       assert(res.window == 17);  // case 6's pkt_size, same queries
       assert(res.f11.fingers() == 2);
-      for (unsigned i = 0; i < rmi::F11_CTRL_REG_COUNT; ++i)
-        assert(slave.regfile[0x010f + i] == rmi::F11_CTRL_INIT[i]);
+      assert(memcmp(&slave.regfile[f11ctrl], controls, sizeof controls) == 0);
+      // The overlapping query walk also addresses 0x0f. Only count the
+      // address-only transaction in StageCtrl and check its full read length.
+      assert(log.afterCtrl == log.afterQueries + 1);
+      const auto &probe = slave.writeLog[log.afterQueries];
+      assert(probe.size() == 1 && probe[0] == 0x0f);
+      assert(log.ctrlEnd == f11ctrl + sizeof controls);
+      // Even a same-value write would violate the read-only contract.
+      unsigned irqWrites = 0;
+      for (size_t i = first; i < slave.writeLog.size(); ++i) {
+        const auto &w = slave.writeLog[i];
+        if (w.size() < 2 || w[0] == 0xff) continue;  // read address or page select
+        assert(i >= log.afterCtrl && w.size() == 2 && w[0] == 0x0e && w[1] == 0x0C);
+        ++irqWrites;
+      }
+      assert(irqWrites == 1);
       // total irqs = 2 (F01) + 2 (F11) = 4 -> one enable word, bits 2|3.
       assert(slave.regfile[0x000e] == 0x0C);
-      puts("17a. real bring-up sequence: order [Pdt,Identity,F11,Ctrl,Irq] + effects: ok");
+      puts("17a. real bring-up sequence: read-only F11 controls before F01 IRQ enable: ok");
     }
 
     // 17b. identity mismatch refuses AFTER the identity stage: truncated
@@ -578,20 +595,6 @@ int main() {
     //      manufacturer gate, F11 presence and has_abs stay mandatory, and the
     //      strict default prefix keeps refusing the same bytes.
     {
-      // The fixture's F11 query (0x010e..) and control (0x010f..) windows
-      // overlap, so every successful boot (17a) clobbers query byte 1; re-arm
-      // the case-17 F11 queries exactly as 17a's preamble does.
-      const uint16_t aq = 0x010e;
-      slave.poke8(aq, 0x08);
-      slave.poke8(aq + 1, 0x31);
-      slave.poke8(aq + 2, 103);
-      slave.poke8(aq + 3, 62);
-      slave.poke8(aq + 4, 0);
-      slave.poke8(aq + 5, 0);
-      slave.poke8(aq + 6, 0x50);
-      slave.poke8(aq + 7, 0x06);
-      slave.poke8(aq + 8, 0x20);
-      slave.poke8(aq + 9, 1);
       uint8_t alt[rmi::F01_BASIC_QUERY_LEN] = {};
       alt[0] = 0x01;
       // Lowercase S3202 product string (matches real "s3202_ver5") passes strict
@@ -618,18 +621,6 @@ int main() {
       digitizerboot::Config any = cfg;
       any.family_prefix[0] = '\0';
       {
-        // Re-arm F11 query bytes because the passing "s3202_ver5" bringUp
-        // above clobbered the overlapping fixture query/control window.
-        slave.poke8(aq, 0x08);
-        slave.poke8(aq + 1, 0x31);
-        slave.poke8(aq + 2, 103);
-        slave.poke8(aq + 3, 62);
-        slave.poke8(aq + 4, 0);
-        slave.poke8(aq + 5, 0);
-        slave.poke8(aq + 6, 0x50);
-        slave.poke8(aq + 7, 0x06);
-        slave.poke8(aq + 8, 0x20);
-        slave.poke8(aq + 9, 1);
         SeqLog log;
         digitizerboot::Result res;
         assert(digitizerboot::bringUp(x, any, res, log));
