@@ -1,0 +1,105 @@
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -445,6 +445,30 @@
+ 
+ #endif /* defined(KERNEL_INTEGRITY_KTRR)*/
+ 
++#ifndef CONFIG_Y35A_PSHOLD
++#define CONFIG_Y35A_PSHOLD 0
++#endif
++#if CONFIG_Y35A_PSHOLD
++#define Y35A_PSHOLD_PA 0x004AB000u
++enum { Y35A_PSHOLD_HALT = 1, Y35A_PSHOLD_RESTART = 2 };
++static uint32_t y35a_pshold_mode;
++static vm_offset_t y35a_pshold_va;
++
++/* Required board hooks. Verify Y35A/MSM8916, PA and write access before mapping. */
++extern boolean_t y35a_pshold_mmio_verified(vm_offset_t pa, vm_size_t size);
++/*
++ * Final checks must be nonblocking and fail closed on unknown state.
++ * Return a stable mode word only for this clean request. Arm it after sync,
++ * unmount, storage drain, secondary CPU stop and PMIC mode confirmation.
++ * Restart requires explicit clean intent. Revoke atomically on cancellation,
++ * panic or warm reset. Keep the platform quiescent through the final store.
++ */
++extern uint32_t *y35a_pshold_clean_request(boolean_t reboot);
++extern boolean_t y35a_pshold_panic_clear(void);
++extern boolean_t y35a_pshold_warm_reset_clear(void);
++extern boolean_t y35a_pshold_pmic_ready(boolean_t reboot);
++#endif
++
+ void
+ machine_startup(__unused boot_args * args)
+ {
+@@ -462,6 +486,13 @@
+ 
+ 	PE_parse_boot_argn("yield_delay_us", &yield_delay_us, sizeof(yield_delay_us));
+ 
++#if CONFIG_Y35A_PSHOLD
++	if (PE_parse_boot_argn("y35a_pshold", &boot_arg, sizeof(boot_arg)) &&
++	    (boot_arg == Y35A_PSHOLD_HALT || boot_arg == Y35A_PSHOLD_RESTART)) {
++		y35a_pshold_mode = (uint32_t)boot_arg;
++	}
++#endif
++
+ 	machine_conf();
+ 
+ 	/*
+@@ -541,6 +572,12 @@
+ 	if (debug_enabled) {
+ 		pmap_map_globals();
+ 	}
++#if CONFIG_Y35A_PSHOLD
++	if (y35a_pshold_mode != 0 && getCpuDatap() == &BootCpuData &&
++	    PAGE_SIZE == 0x1000 && y35a_pshold_mmio_verified(Y35A_PSHOLD_PA, 0x1000) == TRUE) {
++		y35a_pshold_va = ml_io_map(Y35A_PSHOLD_PA, 0x1000);
++	}
++#endif
+ }
+ 
+ void
+@@ -713,6 +750,33 @@
+ 	return machine_info.memory_size;
+ }
+ 
++#if CONFIG_Y35A_PSHOLD
++static void
++y35a_try_pshold(boolean_t reboot)
++{
++	uint32_t mode = reboot ? Y35A_PSHOLD_RESTART : Y35A_PSHOLD_HALT;
++	uint32_t *armed;
++	vm_offset_t va;
++
++	if (mode != y35a_pshold_mode || getCpuDatap() != &BootCpuData ||
++	    y35a_pshold_va == 0 || ml_get_interrupts_enabled() ||
++	    y35a_pshold_panic_clear() != TRUE || y35a_pshold_warm_reset_clear() != TRUE) {
++		return;
++	}
++	armed = y35a_pshold_clean_request(reboot);
++	if (armed == NULL || y35a_pshold_pmic_ready(reboot) != TRUE ||
++	    !__atomic_compare_exchange_n(armed, &mode, 0u, FALSE,
++	        __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
++		return;
++	}
++	va = y35a_pshold_va;
++	y35a_pshold_va = 0;
++	OSSynchronizeIO();
++	*(volatile uint32_t *)va = 0u;
++	OSSynchronizeIO();
++}
++#endif
++
+ __attribute__((noreturn))
+ void
+ halt_all_cpus(boolean_t reboot)
+@@ -724,6 +788,9 @@
+ 		printf("CPU halted\n");
+ 		PEHaltRestart(kPEHaltCPU);
+ 	}
++#if CONFIG_Y35A_PSHOLD
++	y35a_try_pshold(reboot);
++#endif
+ 	while (1) {
+ 		;
+ 	}

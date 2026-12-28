@@ -1,0 +1,13 @@
+--- a/bsd/kern/kern_phase_a_amfi.c
++++ b/bsd/kern/kern_phase_a_amfi.c
+@@ -127,6 +127,10 @@ y35a_miniamfi_priv_grant(kauth_cred_t cred __unused, int priv)
+ 	if (priv == PRIV_PROC_CPUMON_OVERRIDE &&
+ 	    IOTaskHasEntitlement(current_task(), "com.apple.private.kernel.override-cpumon")) {
+ 		return 0;
+ 	}
++	if (priv == PRIV_NET_PRIVILEGED_NECP_POLICIES &&
++	    IOTaskHasEntitlement(current_task(), "com.apple.private.necp.policies")) {
++		return 0;
++	}
+ 	return EPERM;
+ }

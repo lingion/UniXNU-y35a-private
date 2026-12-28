@@ -1,0 +1,78 @@
+diff --git a/iokit/Kernel/ArmCpu.cpp b/iokit/Kernel/ArmCpu.cpp
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -260,6 +260,7 @@
+ 
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+ extern "C" unsigned y35a_smp_cpu_capacity (void);
++extern "C" int y35a_quad_profile (void);
+ #endif
+ 
+ bool ArmCpu::validateBootCPU (IOService *provider, uint32_t *physical)
+@@ -283,7 +284,9 @@
+   unsigned cpuLimit = 1;
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+   unsigned y35aSmp = 0;
+-  PE_parse_boot_argn ("y35a_smp", &y35aSmp, sizeof (y35aSmp));
++  if (!PE_parse_boot_argn ("y35a_smp", &y35aSmp, sizeof (y35aSmp)) && y35a_quad_profile ()) {
++    y35aSmp = 1;
++  }
+   if (y35aSmp == 1) {
+     cpuLimit = requestedCPUs == 4 ? 4U : 2U;
+     const unsigned capacity = y35a_smp_cpu_capacity ();
+@@ -639,5 +642,7 @@
+   unsigned y35aSmp = 0;
+-  PE_parse_boot_argn ("y35a_smp", &y35aSmp, sizeof (y35aSmp));
++  if (!PE_parse_boot_argn ("y35a_smp", &y35aSmp, sizeof (y35aSmp)) && y35a_quad_profile ()) {
++    y35aSmp = 1;
++  }
+   const bool smpReq = (y35aSmp == 1);
+   const bool quadReq = smpReq && ml_get_cpu_count () == 4;
+   if (smpReq && physical != 0) {
+@@ -787,6 +792,12 @@
+   if (gY35aSmp) {
+     if (quadReq && (info.log_id != 0 || !machProcessor || skipGic || !gGicV2)) {
+       panic ("ArmCpu SMP: quad startup requires CPU0 and GICv2");
++    }
++    // Set the quad default on CPU0 before publishing gY35aQuad to the secondaries.
++    if (quadReq && y35a_quad_profile ()) {
++      unsigned quadSelfIpi = 0;
++      const bool hasSelfIpi = PE_parse_boot_argn ("armcpu-self-ipi", &quadSelfIpi, sizeof (quadSelfIpi));
++      gSelfIpi = !hasSelfIpi || quadSelfIpi == 1;
+     }
+     ctrlSources = quadReq ? 4 : 2;
+     gCpuOwner[0] = this;
+diff --git a/osfmk/arm64/cpu.c b/osfmk/arm64/cpu.c
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -828,6 +828,19 @@
+ 	return MAX_CPUS;
+ }
+ 
++int y35a_quad_profile(void);
++int
++y35a_quad_profile(void)
++{
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++	unsigned profile = 0, cpus = 0;
++	return PE_parse_boot_argn("y35a_p", &profile, sizeof(profile)) && profile == 1 &&
++	    PE_parse_boot_argn("cpus", &cpus, sizeof(cpus)) && cpus == 4;
++#else
++	return 0;
++#endif
++}
++
+ uint64_t y35a_cpu_data_paddr(unsigned cpu);
+ uint64_t
+ y35a_cpu_data_paddr(unsigned cpu)
+@@ -1063,7 +1076,9 @@
+ 	uint64_t boot_args_pa = (uint64_t)ml_vtophys((vm_offset_t)PE_state.bootArgs);
+ 	uint64_t start_pa = (uint64_t)start_cpu_paddr;
+ 	unsigned smpen = 0;
+-	PE_parse_boot_argn("y35a_smpen", &smpen, sizeof(smpen));
++	if (!PE_parse_boot_argn("y35a_smpen", &smpen, sizeof(smpen)) && y35a_quad_profile()) {
++		smpen = 1;
++	}
+ 	if (len < 48 || len > smp_page_size || boot_args_pa == 0 || cpu_data_pa == 0 || start_pa == 0) {
+ 		return 0;
+ 	}

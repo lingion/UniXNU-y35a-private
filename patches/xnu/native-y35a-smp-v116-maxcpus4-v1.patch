@@ -1,0 +1,108 @@
+Y35A v116 draft for xnu-source after v115 order 141.
+Use git apply with its default context rules. The three insertion-only
+hunks append at EOF. Check that board_config.h supplies MAX_CPUS for
+this target and rebuild all objects and generated assembly offsets.
+
+diff --git a/osfmk/arm64/cpu.c b/osfmk/arm64/cpu.c
+--- a/osfmk/arm64/cpu.c
++++ b/osfmk/arm64/cpu.c
+@@ -820,6 +820,8 @@
+ 
+ extern const uint8_t y35a_cpu1_smp_tramp[];
+ extern const uint8_t y35a_cpu1_smp_tramp_end[];
++
++_Static_assert(MAX_CPUS == 4, "Y35A SMP requires four CPU slots");
+ 
+ unsigned y35a_smp_cpu_capacity(void);
+ unsigned
+@@ -892,7 +894,7 @@
+ {
+ #if MAX_CPUS > 1
+ 	unsigned c = (unsigned)cpu_number();
+-	if (c < 4 && c < MAX_CPUS) {
++	if (c < MAX_CPUS) {
+ 		cpu_data_t *cd = getCpuDatap();
+ 		const arm_saved_state_t *is = (cd != NULL) ? (const arm_saved_state_t *)cd->cpu_int_state : NULL;
+ 		thread_t th = current_thread();
+@@ -914,7 +916,7 @@
+ 		out[i] = 0;
+ 	}
+ #if MAX_CPUS > 1
+-	for (unsigned c = 0; c < 2 && c < MAX_CPUS; ++c) {
++	for (unsigned c = 0; c < MAX_CPUS; ++c) {
+ 		cpu_data_t *cd = CpuDataEntries[c].cpu_data_vaddr;
+ 		if (cd == NULL) {
+ 			continue;
+@@ -940,10 +942,13 @@
+ 		    (unsigned long long)lr, cpsr, esr, (unsigned long long)far,
+ 		    (unsigned long long)y35a_last_tick_pc[c], (unsigned long long)y35a_last_tick_lr[c],
+ 		    (unsigned long long)y35a_last_tick_tid[c], (unsigned)y35a_last_tick_cnt[c]);
+-		out[c * 4 + 0] = tid;
+-		out[c * 4 + 1] = st;
+-		out[c * 4 + 2] = we;
+-		out[c * 4 + 3] = pc;
++		/* The 12-word summary reserves words 8..11 for PID 1. */
++		if (c < 2) {
++			out[c * 4 + 0] = tid;
++			out[c * 4 + 1] = st;
++			out[c * 4 + 2] = we;
++			out[c * 4 + 3] = pc;
++		}
+ 		processor_t pr = cd->cpu_processor;
+ 		if (pr != NULL) {
+ 			processor_set_t ps = pr->processor_set;
+@@ -1053,8 +1058,8 @@
+ uint64_t
+ y35a_smp_prep(unsigned cpu, uint64_t beacon_pa, uint64_t beacon_val, uint64_t cpu_data_pa)
+ {
+-	static uint8_t smp_pages[3][4096] __attribute__((aligned(4096)));
+-	if (cpu == 0 || cpu > 3 || cpu >= MAX_CPUS) {
++	static uint8_t smp_pages[MAX_CPUS - 1][4096] __attribute__((aligned(4096)));
++	if (cpu == 0 || cpu >= MAX_CPUS) {
+ 		return 0;
+ 	}
+ 	uint8_t *smp_page = smp_pages[cpu - 1];
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -49,6 +49,10 @@
+ #endif
+ 
+ #if Y35A_A53_NONAPPLE
++#if !defined(__ARM_16K_PG__) && defined(MAX_CPUS) && MAX_CPUS != 4
++#error "Y35A low reset vector requires four CPU data entries"
++#endif
++
+ /*
+  * Cortex-A53 stage witness.
+  *
+diff --git a/pexpert/pexpert/arm64/board_config.h b/pexpert/pexpert/arm64/board_config.h
+--- a/pexpert/pexpert/arm64/board_config.h
++++ b/pexpert/pexpert/arm64/board_config.h
+@@ -2,0 +3,8 @@ EOF
++
++/* Size all Y35A per-CPU storage before the first topology walk. */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#if defined(MAX_CPUS) && MAX_CPUS == 3
++#undef MAX_CPUS
++#define MAX_CPUS 4
++#endif
++#endif
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -2,0 +3,5 @@ EOF
++
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++_Static_assert(MAX_CPUS == 4 && sizeof(cpu_phys_ids) / sizeof(cpu_phys_ids[0]) >= MAX_CPUS,
++    "Y35A topology requires four physical CPU IDs");
++#endif
+diff --git a/osfmk/arm/cpu_common.c b/osfmk/arm/cpu_common.c
+--- a/osfmk/arm/cpu_common.c
++++ b/osfmk/arm/cpu_common.c
+@@ -2,0 +3,5 @@ EOF
++
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++_Static_assert(MAX_CPUS == 4 && sizeof(CpuDataEntries) / sizeof(CpuDataEntries[0]) >= MAX_CPUS,
++    "Y35A reset entry table requires four CPU slots");
++#endif
