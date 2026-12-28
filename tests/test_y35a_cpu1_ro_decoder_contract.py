@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "y35a"))
 import decode_y35a_page as dec  # noqa: E402
 
 V97_PREFIX = "89529d03df513ed5"
+V114_PREFIX = "0ac4012afa62b8a5"
 OLD_M7_PREFIX = "60fb86e35bf0f1de"
 
 
@@ -68,6 +69,30 @@ def test_probe_off_passes_and_rejects_stray_slot():
     rc, log = run_cli(make_page(stray))
     assert rc == 3, log
     assert "CPU1RO-off:" in log
+
+
+def test_sgi_send_count_is_optional_only_on_smp_pages():
+    # m7-v114-2c-1209-touch: two ArmCpu starts and CPU1's own beacon.
+    smp = {**base_slots(), 0x96: 2, 0xE5: 0x435095000000C104, 0x63: 404603}
+    for slots in (smp, {**smp, 0x63: 0}):
+        rc, log = run_cli(make_page(slots, V114_PREFIX), V114_PREFIX)
+        assert rc == 0, log
+        assert "status: M7-REACHED-USERSPACE" in log
+
+    for slot, value, unexpected in (
+        (0x96, 1, "0x63"),
+        (0xE5, 0, "0x63"),
+        (0xE5, 0x435095000000C100, "0x63"),
+        (0x61, 1, "0x61"),
+    ):
+        rc, log = run_cli(make_page({**smp, slot: value}, V114_PREFIX), V114_PREFIX)
+        assert rc == 3, log
+        assert f"outside the declared set: {unexpected}\n" in log
+
+    for prefix in (V97_PREFIX, OLD_M7_PREFIX):
+        rc, log = run_cli(make_page({**base_slots(), 0x63: 1}, prefix), prefix)
+        assert rc == 3, log
+        assert "outside the declared set: 0x63" in log
 
 
 def test_probe_on_valid_and_invalid_cases():

@@ -587,8 +587,8 @@ SLOT_LABELS.update({
 # slot sets (diff 0/+0), so the row is one set, not one per build. It is
 # 193 slots: 39 that also appear in an exp row, plus 154 M7-only slots.
 # It is NOT EXP43 + a delta, and must not be written that way: exp slots
-# 0x61, 0x63, 0xC2 and 0xC9 are absent here because the M7 chain never
-# writes them (0xC2/0xC9 are exp43 pthread hash-guard markers and 0x52
+# 0x61, 0x63, 0xC2 and 0xC9 are absent here because those 21 pages never
+# carry them (0xC2/0xC9 are exp43 pthread hash-guard markers and 0x52
 # stays zero because order 47 registers pthread_functions before
 # pthread_init runs, so the exp43 row-1 guard would misfire on a healthy
 # M7 page -- see adjudicate_m7 row 1).
@@ -598,9 +598,8 @@ SLOT_LABELS.update({
 # completeness gate in adjudicate_m7 exact rather than a floor.
 #
 # Slot names, by manifest order, are recorded in
-# evidence/m7-slot-contract-provenance.md. The three exp30b-only
-# conditional slots 0x61/0x63 keep their existing EXP30_CONDITIONAL_SLOTS
-# meaning and are not part of this row.
+# evidence/m7-slot-contract-provenance.md. Neither EXP30_CONDITIONAL_SLOTS
+# entry belongs to this mandatory row. SMP pages handle 0x63 separately.
 M7_INSTRUMENTATION_SLOTS = (
     0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C,
     0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x19,
@@ -1103,6 +1102,7 @@ CPU1_RO_PROBE_NEW_SLOTS = (
 CPU1_RO_PROBE_MAGIC_HI = 0x43509500
 M7_CPU1_RO_PROBE_SLOTS = tuple(sorted(set(M7_INSTRUMENTATION_SLOTS) | set(CPU1_RO_PROBE_NEW_SLOTS)))
 CPU1_BEACON_NEW_SLOTS = (0xE5, 0xE6, 0xE7, 0xE8)
+CPU1_SMP_BEACON = 0x435095000000C104
 M7_CPU1_BEACON_SLOTS = tuple(sorted(set(M7_CPU1_RO_PROBE_SLOTS) | set(CPU1_BEACON_NEW_SLOTS)))
 M7_CPU1_BEACON_PREFIXES = ("b61245b01ad23b1e", "49bb0d3f1f5b1dde", "e9aed267faefe5ed", "d4cd6ecd24617475", "cedb2ee386f5e479", "60d13a70b0e9080c", "263980d4cb0d3bd1", "340bed2acd3e32bd", "b9b7f58ec77b4180", "38b4ebade0de6dae", "b873aaab8a76cca2", "b68abd6f3939ea74", "c35651c8bbf41819", "0ac4012afa62b8a5")
 M7_CPU1_RO_PROBE_PREFIXES = {
@@ -1646,6 +1646,11 @@ def main(argv: list[str] | None = None) -> int:
             _masked = bytearray(raw)
             for s_ in CPU1_BEACON_NEW_SLOTS:
                 struct.pack_into("<Q", _masked, MARKER_BASE + 8 * s_, 0)
+            # EXP30's armcpu-self-ipi=1 SGI count is optional. The v114
+            # capture lacks the boot line, so require both its CPU1 beacon
+            # and multiple ArmCpu starts before excluding it from closure.
+            if beacon_vals[0xE5] == CPU1_SMP_BEACON and slot_value(raw, 0x96) > 1:
+                struct.pack_into("<Q", _masked, MARKER_BASE + 8 * 0x63, 0)
             branch, fails, lines = adjudicate_m7_cpu1_ro(bytes(_masked))
         else:
             branch, fails, lines = (
