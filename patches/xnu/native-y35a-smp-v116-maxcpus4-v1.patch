@@ -64,12 +64,15 @@ diff --git a/osfmk/arm64/cpu.c b/osfmk/arm64/cpu.c
 diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
 --- a/osfmk/arm64/start.s
 +++ b/osfmk/arm64/start.s
-@@ -49,6 +49,10 @@
+@@ -49,6 +49,13 @@
  #endif
  
  #if Y35A_A53_NONAPPLE
-+#if !defined(__ARM_16K_PG__) && defined(MAX_CPUS) && MAX_CPUS != 4
-+#error "Y35A low reset vector requires four CPU data entries"
++#if !defined(__ARM_16K_PG__) && defined(MAX_CPUS)
++/* assym.s emits MAX_CPUS as an ARM64 immediate, including the '#'. */
++.ifnc MAX_CPUS, #4
++.error "Y35A low reset vector requires four CPU data entries"
++.endif
 +#endif
 +
  /*

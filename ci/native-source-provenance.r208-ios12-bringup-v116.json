@@ -174,7 +174,7 @@
       {
         "order": 144,
         "path": "patches/xnu/native-y35a-smp-v116-maxcpus4-v1.patch",
-        "sha256": "f4caf050f4d9441bd4f7d791c433250c42dc8fe1eac74e9fbaf423dcea84558f",
+        "sha256": "fd63805ac4e664603a4860c5dc4d2e47658f2c7067aecd6286f93fc5180e4203",
         "target_tree": "xnu-source"
       },
       {
@@ -1519,7 +1519,7 @@
     {
       "order": 144,
       "path": "patches/xnu/native-y35a-smp-v116-maxcpus4-v1.patch",
-      "sha256": "f4caf050f4d9441bd4f7d791c433250c42dc8fe1eac74e9fbaf423dcea84558f",
+      "sha256": "fd63805ac4e664603a4860c5dc4d2e47658f2c7067aecd6286f93fc5180e4203",
       "target_tree": "xnu-source"
     },
     {
