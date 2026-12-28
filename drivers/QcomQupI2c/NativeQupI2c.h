@@ -38,7 +38,9 @@ class QupPorts {
     *reinterpret_cast<volatile uint32_t *>(se + r) = v;
     __asm__ volatile("dsb oshst" ::: "memory");
   }
-  void delay();  // IODelay(10) — defined in the .cpp to keep IOLib out here
+  void delay();
+  uint64_t pollTicks = 0;  // zero outside digitizer polling
+  unsigned spinsLeft = 0;  // shared by all waits in one transaction, under gate
 };
 
 // TLMM window shim (pins 12..19 only: base + 12*0x1000 .. +20*0x1000). Same
@@ -80,6 +82,7 @@ class NativeQupI2c : public IOService {
   // carrying the qup::Err code.
   bool write(const uint8_t *b, unsigned len);
   bool readAt(uint8_t reg, uint8_t *buf, unsigned len);
+  void setFramePolling(bool enabled);
   // Session teardown for the RMI4 error path (T1.4 API on the core).
   bool resetBus();
   unsigned lastError() const;

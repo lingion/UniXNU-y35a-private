@@ -17,6 +17,8 @@
 #include <IOKit/IORegistryEntry.h>
 #include <libkern/c++/OSData.h>
 #include <libkern/c++/OSNumber.h>
+#include <kern/clock.h>
+#include <mach/mach_time.h>
 #include <pexpert/pexpert.h>
 
 #include "I2cCore.h"
@@ -33,6 +35,8 @@ volatile uint32_t native_qup_i2c_dt_child = 0;   // rmi4 grandchild resolved
 volatile uint32_t native_qup_i2c_error = 0;      // qup::Err or DtFail code below
 volatile uint32_t native_qup_i2c_transfers = 0;  // successful bus transactions
 volatile uint32_t native_qup_i2c_failures = 0;   // failed bus transactions
+volatile uint32_t native_qup_poll_waits = 0;
+volatile uint32_t native_qup_poll_fallbacks = 0;
 volatile uint32_t native_qup_i2c_gated = 0;      // Touch and both RPM requests disabled
 }
 
@@ -469,7 +473,35 @@ bool rpmProbe() {
 }
 }  // namespace
 
-void QupPorts::delay() { IODelay(10); }  // header declares it out of line
+// At 400 kHz an 82-byte F11 read takes about 1.9 ms on the wire.
+// Budget 256 nominal 10 us waits per transaction. Keep the old stall path.
+static constexpr unsigned kPollSpins = 256;
+
+void NativeQupI2c::setFramePolling(bool enabled) {
+  if (!gate) return;
+  IOLockLock(gate);
+  ports.pollTicks = 0;
+  if (enabled) nanoseconds_to_absolutetime(10000, &ports.pollTicks);
+  ports.spinsLeft = 0;
+  IOLockUnlock(gate);
+}
+
+void QupPorts::delay() {
+  if (pollTicks) {
+    __atomic_fetch_add(&native_qup_poll_waits, 1, __ATOMIC_RELAXED);
+    if (spinsLeft) {
+      --spinsLeft;
+      const uint64_t start = mach_absolute_time();
+      // Keep IRQs and preemption enabled. Bound the counter reads.
+      for (unsigned i = 0; i < 4096; ++i) {
+        if (mach_absolute_time() - start >= pollTicks) return;
+      }
+      spinsLeft = 0;
+    }
+    __atomic_fetch_add(&native_qup_poll_fallbacks, 1, __ATOMIC_RELAXED);
+  }
+  IODelay(10);
+}
 
 // <= 1000 us spins (IODelay is a bounded busy-wait); anything longer sleeps in
 // whole milliseconds (IOSleep rounds up so a 5 ms reset-low is never shortened).
@@ -766,6 +798,7 @@ bool NativeQupI2c::write(const uint8_t *b, unsigned len) {
   if (!gate || !b || !len) return false;
   qup::Msg m{slaveAddr, false, uint16_t(len), const_cast<uint8_t *>(b)};
   IOLockLock(gate);
+  ports.spinsLeft = kPollSpins;
   bool ok = core.xfer(&m, 1);
   if (!ok) { logFirstFailure(); scanOnFirstNack(core); }
   IOLockUnlock(gate);
@@ -779,6 +812,7 @@ bool NativeQupI2c::readAt(uint8_t reg, uint8_t *buf, unsigned len) {
   qup::Msg list[2] = {{slaveAddr, false, 1, &reg},
                       {slaveAddr, true, uint16_t(len), buf}};
   IOLockLock(gate);
+  ports.spinsLeft = kPollSpins;
   bool ok = core.xfer(list, 2);  // I2cCore joins into one repeated-start txn
   if (!ok) { logFirstFailure(); scanOnFirstNack(core); }
   IOLockUnlock(gate);

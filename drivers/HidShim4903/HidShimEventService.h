@@ -124,6 +124,8 @@ class HidShimEventService : public IOHIDEventService {
   uint64_t _senderID;
   hidwire12::DataQueueProducer _wire;
   uint8_t _wireBuf[hidwire12::kMaxStreamBytes];
+  hidphaseb::RawContact _lastHeld[hidphaseb::kMaxContacts];
+  uint32_t _lastHeldCount = 0;
   IOWorkLoop *_swipeLoop;
   IOTimerEventSource *_swipeTimer;
   hidwire12::SwipeTestState _swipe;

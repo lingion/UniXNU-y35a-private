@@ -38,6 +38,13 @@
 #endif
 
 extern "C" {
+#if NATIVE_HID_PHASEB
+extern volatile uint32_t native_qup_poll_waits, native_qup_poll_fallbacks;
+extern volatile uint32_t native_hid_event_frames;
+#if HIDSHIM_PHASEC_WIRE12
+extern volatile uint32_t native_hid_wire12_events, native_hid_wire12_drops;
+#endif
+#endif
 volatile uint32_t native_hid_digitizer_started = 0;  // polling is live
 volatile uint32_t native_hid_boot_stage = 0;   // highest bringUp stage (1..5)
 volatile uint32_t native_hid_identity_ok = 0;  // bringUp returned true
@@ -356,6 +363,7 @@ bool NativeHidDigitizer::start(IOService *provider) {
   IOLog("Y35A-TOUCH: HidShimEventService disabled (NATIVE_HID_PHASEB=0)\n");
 #endif
   // Run synchronous QUP transfers on our own work-loop thread.
+  bus->setFramePolling(true);
   pollLoop = IOWorkLoop::workLoop();
   if (pollLoop) {
     pollTimer = IOTimerEventSource::timerEventSource(
@@ -406,13 +414,21 @@ void NativeHidDigitizer::pollTick(OSObject *owner, IOTimerEventSource *timer) {
       const uint32_t bit = 1u << i;
       if (!(self->lateStatMask & bit) && elapsedSec >= kMarks[i]) {
         self->lateStatMask |= bit;
+        uint32_t wire = 0, drops = 0;
+#if HIDSHIM_PHASEC_WIRE12
+        wire = __atomic_load_n(&native_hid_wire12_events, __ATOMIC_RELAXED);
+        drops = __atomic_load_n(&native_hid_wire12_drops, __ATOMIC_RELAXED);
+#endif
         IOLog("Y35A-TOUCH: stat t=%us stage=%u id=%u err=0x%x mfg=0x%x win=%u f=%u ev=%u "
-              "frames=%u fails=%u\n",
+              "frames=%u fails=%u waits=%u fallback=%u ring=%u wire=%u drops=%u\n",
               kMarks[i], unsigned(native_hid_boot_stage), unsigned(native_hid_identity_ok),
               unsigned(native_hid_error), unsigned(self->boot.manufacturer),
               unsigned(self->boot.window), unsigned(self->boot.f11.fingers()),
               self->evSvcOk ? 1u : 0u, unsigned(native_hid_frames),
-              unsigned(native_hid_frame_failures));
+              unsigned(native_hid_frame_failures),
+              __atomic_load_n(&native_qup_poll_waits, __ATOMIC_RELAXED),
+              __atomic_load_n(&native_qup_poll_fallbacks, __ATOMIC_RELAXED),
+              __atomic_load_n(&native_hid_event_frames, __ATOMIC_RELAXED), wire, drops);
       }
     }
   }
@@ -421,6 +437,7 @@ void NativeHidDigitizer::pollTick(OSObject *owner, IOTimerEventSource *timer) {
     // Polling has ended. Retire the snapshot and all Phase B slots, including
     // contacts outside the five-slot report. stopPolling() drains this callback.
     self->online = false;
+    if (self->bus) self->bus->setFramePolling(false);
     native_hid_digitizer_started = 0;
     IOLockLock(self->gate);
     memset(self->report, 0, kReportBytes);
@@ -517,6 +534,7 @@ unsigned NativeHidDigitizer::snapshot(uint8_t *out, unsigned outLen) const {
 
 void NativeHidDigitizer::stop(IOService *provider) {
   stopPolling();
+  if (bus) bus->setFramePolling(false);
   online = false;
   native_hid_digitizer_started = 0;
 #if NATIVE_HID_PHASEB

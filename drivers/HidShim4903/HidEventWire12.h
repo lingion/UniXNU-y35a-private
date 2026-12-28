@@ -481,6 +481,12 @@ class DataQueueProducer {
   }
 
   bool attached() const { return mem_ != nullptr; }
+  bool pending() const {
+    if (!mem_) return false;
+    const uint32_t *head = reinterpret_cast<const uint32_t *>(mem_ + kQueueOffHead);
+    const uint32_t *tail = reinterpret_cast<const uint32_t *>(mem_ + kQueueOffTail);
+    return __atomic_load_n(head, __ATOMIC_ACQUIRE) != __atomic_load_n(tail, __ATOMIC_RELAXED);
+  }
   uint32_t queueSize() const { return queueSize_; }
   uint32_t dropped() const { return dropped_; }
   uint32_t liftDrops() const { return liftDrops_; }

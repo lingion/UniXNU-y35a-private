@@ -435,11 +435,21 @@ IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact
     queued = _ring.push(frame, lift, &notify);
     if (notify) sendNotificationLocked();
 #if HIDSHIM_PHASEC_WIRE12
-    if (_wireOpen && _wire.attached()) {
+    // Coalesce only an identical held sample still waiting for IOHIDLib.
+    // eventMask alone misses pressure changes. Keep the full Phase-B stream.
+    const bool held = !frame.eventMask && buildCount == frame.count;
+    const bool pendingRepeat = held && buildCount == _lastHeldCount && _wire.pending() &&
+        !memcmp(buildIn, _lastHeld, buildCount * sizeof(*buildIn));
+    if (_wireOpen && _wire.attached() && !pendingRepeat) {
+      _lastHeldCount = 0;
       const uint32_t len = hidwire12::serializeFrame(frame, _senderID, true, _wireBuf,
                                                      sizeof _wireBuf);
       bool wn = false;
       if (len && _wire.enqueueStream(_wireBuf, len, lift, &wn)) {
+        if (held) {
+          memcpy(_lastHeld, buildIn, buildCount * sizeof(*buildIn));
+          _lastHeldCount = buildCount;
+        }
         __atomic_fetch_add(&native_hid_wire12_events, 1, __ATOMIC_RELAXED);
         if (native_hid_wire12_tmark < 3) native_hid_wire12_tmark = 3;
         if (wn) wireNotifyLocked();
@@ -484,6 +494,7 @@ IOReturn HidShimEventService::setWirePort(mach_port_t port) {
   IOLockLock(_lock);
   mach_port_t old = _wirePort;
   _wirePort = port;
+  _lastHeldCount = 0;
   IOLockUnlock(_lock);
   if (old != MACH_PORT_NULL) IOUserClient::releaseNotificationPort(old);
   return kIOReturnSuccess;
@@ -493,6 +504,7 @@ IOReturn HidShimEventService::setWireOpen(bool open) {
   if (!_lock) return kIOReturnNotReady;
   IOLockLock(_lock);
   _wireOpen = open;
+  _lastHeldCount = 0;
   if (open && native_hid_wire12_tmark < 2) native_hid_wire12_tmark = 2;
   if (primaryUsagePage() == hidwire12::kConsumerPage) native_hid_btn_open = open ? 1u : 0u;
   IOLockUnlock(_lock);
