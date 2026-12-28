@@ -68,15 +68,16 @@ struct KernelSeqLog {
 
 namespace {
 template <typename ParseArg>
-bool logicalCanvasEnabled(ParseArg parse) {
+uint32_t logicalCanvasMode(ParseArg parse) {
   uint32_t value = 0;
-  if (parse("y35a_logical_canvas", &value, sizeof(value))) return value == 1;
+  if (parse("y35a_logical_canvas", &value, sizeof(value)))
+    return value <= 2 ? value : 0u;  // v115: 0/1 unchanged, 2 = new 750x1334
   // Standalone R208 bundles target T7001 without defining XNU_Y35A_A53.
 #if !defined(__ARM_16K_PG__) && \
     (defined(XNU_Y35A_A53) ? XNU_Y35A_A53 : defined(ARM64_BOARD_CONFIG_T7001))
-  return parse("y35a_p", &value, sizeof(value)) && value == 1;
+  return (parse("y35a_p", &value, sizeof(value)) && value == 1) ? 1u : 0u;
 #else
-  return false;
+  return 0u;
 #endif
 }
 
@@ -153,6 +154,44 @@ constexpr uint8_t kReportDescriptorLogical[] = {
     0xC0, 0xC0,
 };
 static_assert(sizeof(kReportDescriptorLogical) == sizeof(kReportDescriptor), "descriptor size parity");
+// v115: identical MT1 descriptor with Logical Maximum X=0x02ED (749),
+// Y=0x0535 (1333) for y35a_logical_canvas=2 (iPhone7,2/8,1 native
+// 750x1334 Retina resolution; default off). Derived mechanically from
+// kReportDescriptorLogical by substituting only the Logical Maximum
+// X/Y byte pairs (5 finger slots each), nothing else changes.
+constexpr uint8_t kReportDescriptorLogical2[] = {
+    0x05, 0x0D, 0x09, 0x04, 0xA1, 0x01, 0x15, 0x00, 0x25, 0x05, 0x75, 0x08,
+    0x95, 0x01, 0x09, 0x54, 0x81, 0x02, 0x09, 0x55, 0xB1, 0x02, 0x95, 0x01,
+    0x09, 0x22, 0xA1, 0x02, 0x25, 0xFF, 0x75, 0x08, 0x95, 0x01, 0x09, 0x38,
+    0x81, 0x02, 0x05, 0x01, 0x09, 0x30, 0x26, 0xED, 0x02, 0x75, 0x10, 0x95,
+    0x01, 0x81, 0x02, 0x09, 0x31, 0x26, 0x35, 0x05, 0x81, 0x02, 0x05, 0x0D,
+    0x09, 0x30, 0x25, 0xFF, 0x75, 0x08, 0x81, 0x02, 0x15, 0x00, 0x25, 0x01,
+    0x75, 0x01, 0x95, 0x02, 0x09, 0x42, 0x09, 0x47, 0x81, 0x02, 0x75, 0x06,
+    0x95, 0x01, 0x81, 0x03, 0xC0, 0x09, 0x22, 0xA1, 0x02, 0x25, 0xFF, 0x75,
+    0x08, 0x95, 0x01, 0x09, 0x38, 0x81, 0x02, 0x05, 0x01, 0x09, 0x30, 0x26,
+    0xED, 0x02, 0x75, 0x10, 0x95, 0x01, 0x81, 0x02, 0x09, 0x31, 0x26, 0x35,
+    0x05, 0x81, 0x02, 0x05, 0x0D, 0x09, 0x30, 0x25, 0xFF, 0x75, 0x08, 0x81,
+    0x02, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x02, 0x09, 0x42, 0x09,
+    0x47, 0x81, 0x02, 0x75, 0x06, 0x95, 0x01, 0x81, 0x03, 0xC0, 0x09, 0x22,
+    0xA1, 0x02, 0x25, 0xFF, 0x75, 0x08, 0x95, 0x01, 0x09, 0x38, 0x81, 0x02,
+    0x05, 0x01, 0x09, 0x30, 0x26, 0xED, 0x02, 0x75, 0x10, 0x95, 0x01, 0x81,
+    0x02, 0x09, 0x31, 0x26, 0x35, 0x05, 0x81, 0x02, 0x05, 0x0D, 0x09, 0x30,
+    0x25, 0xFF, 0x75, 0x08, 0x81, 0x02, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01,
+    0x95, 0x02, 0x09, 0x42, 0x09, 0x47, 0x81, 0x02, 0x75, 0x06, 0x95, 0x01,
+    0x81, 0x03, 0xC0, 0x09, 0x22, 0xA1, 0x02, 0x25, 0xFF, 0x75, 0x08, 0x95,
+    0x01, 0x09, 0x38, 0x81, 0x02, 0x05, 0x01, 0x09, 0x30, 0x26, 0xED, 0x02,
+    0x75, 0x10, 0x95, 0x01, 0x81, 0x02, 0x09, 0x31, 0x26, 0x35, 0x05, 0x81,
+    0x02, 0x05, 0x0D, 0x09, 0x30, 0x25, 0xFF, 0x75, 0x08, 0x81, 0x02, 0x15,
+    0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x02, 0x09, 0x42, 0x09, 0x47, 0x81,
+    0x02, 0x75, 0x06, 0x95, 0x01, 0x81, 0x03, 0xC0, 0x09, 0x22, 0xA1, 0x02,
+    0x25, 0xFF, 0x75, 0x08, 0x95, 0x01, 0x09, 0x38, 0x81, 0x02, 0x05, 0x01,
+    0x09, 0x30, 0x26, 0xED, 0x02, 0x75, 0x10, 0x95, 0x01, 0x81, 0x02, 0x09,
+    0x31, 0x26, 0x35, 0x05, 0x81, 0x02, 0x05, 0x0D, 0x09, 0x30, 0x25, 0xFF,
+    0x75, 0x08, 0x81, 0x02, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x02,
+    0x09, 0x42, 0x09, 0x47, 0x81, 0x02, 0x75, 0x06, 0x95, 0x01, 0x81, 0x03,
+    0xC0, 0xC0,
+};
+static_assert(sizeof(kReportDescriptorLogical2) == sizeof(kReportDescriptor), "descriptor size parity");
 }  // namespace
 
 #ifndef QCOMTOUCH_DESCRIPTOR_TEST
@@ -261,7 +300,7 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
     leU32(b, cfg.lcd.w);
     leU32(b + 4, cfg.lcd.h);
   }
-  cfg.logicalCanvasOn = logicalCanvasEnabled(PE_parse_boot_argn);
+  cfg.canvasMode = logicalCanvasMode(PE_parse_boot_argn);
 
   gate = IOLockAlloc();
   pkt = static_cast<uint8_t *>(IOMalloc(256));  // bringUp caps the window at 256
@@ -285,6 +324,12 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
   if (anyProd != 0) {
     cfg.family_prefix[0] = '\0';
     IOLog("Y35A-TOUCH: y35a_touch_any_prod=1 product prefix gate disabled\n");
+  }
+  uint32_t hidSelftest = 0;
+  (void)PE_parse_boot_argn("y35a_hid_selftest", &hidSelftest, sizeof(hidSelftest));
+  if (hidSelftest == 1) {
+    selfTestOn = true;
+    IOLog("Y35A-TOUCH: selftest armed\n");
   }
   const bool bootOk = digitizerboot::bringUp(xport, cfg, boot, log);
   // bringUp keeps its locked stage order, so on a pre-identity refusal (e.g.
@@ -341,10 +386,8 @@ bool NativeHidDigitizer::start(IOService *provider) {
   // failure leaves the Phase-A snapshot path live (no refuse-boot).
   HidShimEventService *svc = new HidShimEventService;
   if (svc && svc->init() && svc->attach(this)) {
-    if (cfg.logicalCanvasOn)
-      svc->setExtent(rmi::LCD_LOGICAL_DIM.w, rmi::LCD_LOGICAL_DIM.h);
-    else
-      svc->setExtent(cfg.lcd.w, cfg.lcd.h);
+    const rmi::Dim extent = cfg.extent();
+    svc->setExtent(extent.w, extent.h);
     if (svc->start(this)) {
       events = svc;
       evSvcOk = true;
@@ -385,8 +428,10 @@ bool NativeHidDigitizer::start(IOService *provider) {
 IOReturn NativeHidDigitizer::newReportDescriptor(
     IOMemoryDescriptor **descriptor) const {
   if (!descriptor) return kIOReturnBadArgument;
-  const uint8_t *descBytes = cfg.logicalCanvasOn ? kReportDescriptorLogical : kReportDescriptor;
-  const size_t descSize = cfg.logicalCanvasOn ? sizeof kReportDescriptorLogical : sizeof kReportDescriptor;
+  const uint8_t *descBytes = cfg.canvasMode == 2 ? kReportDescriptorLogical2
+                            : cfg.canvasMode == 1 ? kReportDescriptorLogical
+                                                  : kReportDescriptor;
+  const size_t descSize = sizeof kReportDescriptor;
   IOBufferMemoryDescriptor *buf = IOBufferMemoryDescriptor::withBytes(
       descBytes, descSize, kIODirectionNone);
   if (!buf) {
@@ -470,7 +515,196 @@ void NativeHidDigitizer::stopPolling() {
   if (pollLoop) { pollLoop->release(); pollLoop = nullptr; }
 }
 
+namespace {
+// y35a_hid_selftest=1 (default OFF) synthetic HID regression script: a pure,
+// kernel-independent stage/tick resolver so the exact same logic can be
+// unit-tested on the host (see hid-selftest-v2 host test). No RMI or IOKit
+// types appear here; NativeHidDigitizer::selfTestFrame() below is the only
+// place this touches kernel state.
+//
+// v2: realistic iOS UIKit gesture timings (v1 was an instant 21-tick walk).
+// Positions stay fractions of the published (w-1, h-1) extent so one table
+// drives any screen size without touching rmi::mapPoint; only the per-stage
+// tick budgets and motion shape changed from v1.
+namespace selftest {
+struct Point { unsigned xNum, xDen, yNum, yDen; };
+
+inline unsigned atX(const Point &p, unsigned xMax) {
+  return (p.xNum * xMax) / (p.xDen ? p.xDen : 1);
+}
+inline unsigned atY(const Point &p, unsigned yMax) {
+  return (p.yNum * yMax) / (p.yDen ? p.yDen : 1);
+}
+
+// Idle/lift target: matches v1's convention of resting at the origin on
+// every down=false tick (ready_wait, done, and every lift/pause phase).
+constexpr Point kIdle = {0, 1, 0, 1};
+
+// ---- swipes: swipe_cc, swipe_home ----
+// 32-tick (256 ms) smooth linear interpolation from `from` to `to`, then a
+// shared 2-tick clean lift (tip=0) at the landing point, then a 250-tick
+// (2 s) pause so the Control Center / Home spring animation settles and
+// shows up in SwapEnd / framebuffer hashes.
+constexpr unsigned kSwipeInterpTicks = 32;   // 256 ms
+constexpr unsigned kLiftTicks        = 2;    // shared clean-lift width
+constexpr unsigned kSwipePauseTicks  = 250;  // 2 s settle
+constexpr unsigned kSwipeTicks =
+    kSwipeInterpTicks + kLiftTicks + kSwipePauseTicks;
+
+struct Swipe { Point from, to; };
+constexpr Swipe kSwipeCc   = {{3, 4, 3, 4}, {3, 4, 0, 1}};  // unchanged endpoints
+constexpr Swipe kSwipeHome = {{1, 2, 1, 1}, {1, 2, 1, 2}};  // unchanged endpoints
+
+// ---- taps: tap_settings, tap_corners (corner/edge taps) ----
+// 6-tick (48 ms) hold at the point, the same 2-tick clean lift, then a
+// longer 375-tick (3 s) pause so Preferences has time to either paint or
+// trip the 132 s quiet-log capture ring.
+constexpr unsigned kTapHoldTicks  = 6;    // 48 ms
+constexpr unsigned kTapPauseTicks = 375;  // 3 s settle
+constexpr unsigned kTapTicks = kTapHoldTicks + kLiftTicks + kTapPauseTicks;
+
+constexpr Point kTapSettings = {1, 4, 1, 4};  // unchanged point
+// Four discrete taps (was one continuous 4-corner drag in v1), each now its
+// own hold+lift+pause so every corner gets its own settle window.
+constexpr Point kTapCorners[] = {
+    {0, 1, 0, 1}, {1, 1, 0, 1}, {0, 1, 1, 1}, {1, 1, 1, 1},
+};
+constexpr unsigned kNumCorners = sizeof(kTapCorners) / sizeof(kTapCorners[0]);
+
+// ready_wait: 90 s at kPollMs=8 ms so the desktop is settled after boot.
+// Overridable at build time (e.g. for a shorter CI soak run).
+#ifndef Y35A_HID_SELFTEST_READY_TICKS
+#define Y35A_HID_SELFTEST_READY_TICKS 11250u  // 90 s / 8 ms
+#endif
+constexpr unsigned kReadyWaitTicks = Y35A_HID_SELFTEST_READY_TICKS;
+
+enum StageId {
+  kStageReadyWait = 0,
+  kStageSwipeCc,
+  kStageSwipeHome,
+  kStageTapSettings,
+  kStageTapCorners,
+  kStageDone,
+  kNumStages,
+};
+
+constexpr unsigned kStageTicks[kNumStages] = {
+    kReadyWaitTicks,          // ready_wait
+    kSwipeTicks,              // swipe_cc
+    kSwipeTicks,              // swipe_home
+    kTapTicks,                // tap_settings
+    kTapTicks * kNumCorners,  // tap_corners (4 discrete taps)
+    1u,                       // done
+};
+
+struct Contact { unsigned x; unsigned y; bool down; };
+
+// One tap sub-gesture, tick relative to ITS OWN start (0..kTapTicks-1).
+inline Contact resolveTap(const Point &at, unsigned xMax, unsigned yMax,
+                           unsigned tick) {
+  if (tick < kTapHoldTicks) return {atX(at, xMax), atY(at, yMax), true};
+  return {atX(kIdle, xMax), atY(kIdle, yMax), false};  // lift, then pause
+}
+
+// One swipe, tick relative to ITS OWN start (0..kSwipeTicks-1).
+inline Contact resolveSwipe(const Swipe &s, unsigned xMax, unsigned yMax,
+                             unsigned tick) {
+  if (tick < kSwipeInterpTicks) {
+    const int denom = static_cast<int>(kSwipeInterpTicks) - 1;  // >= 1
+    const int fx0 = static_cast<int>(atX(s.from, xMax));
+    const int fx1 = static_cast<int>(atX(s.to, xMax));
+    const int fy0 = static_cast<int>(atY(s.from, yMax));
+    const int fy1 = static_cast<int>(atY(s.to, yMax));
+    const int t = static_cast<int>(tick);
+    const unsigned x = static_cast<unsigned>(fx0 + (fx1 - fx0) * t / denom);
+    const unsigned y = static_cast<unsigned>(fy0 + (fy1 - fy0) * t / denom);
+    return {x, y, true};
+  }
+  return {atX(kIdle, xMax), atY(kIdle, yMax), false};  // lift, then pause
+}
+
+// Resolves one absolute 8 ms tick since arming to its (stage, contact).
+// stageEntry is true on the first tick of a stage (log point); done is true
+// once the single kStageDone tick is reached (self-disarm point). All six
+// stages stay in v1's order: ready_wait, swipe_cc, swipe_home, tap_settings,
+// tap_corners, done.
+inline Contact resolve(unsigned w, unsigned h, unsigned absTick, unsigned &stage,
+                        bool &stageEntry, bool &done) {
+  unsigned acc = 0;
+  stage = 0;
+  for (; stage + 1 < kNumStages && absTick >= acc + kStageTicks[stage]; ++stage)
+    acc += kStageTicks[stage];
+  const unsigned tickInStage = absTick - acc;
+  stageEntry = (tickInStage == 0);
+  done = (stage == kStageDone);
+  const unsigned xMax = w ? w - 1 : 0, yMax = h ? h - 1 : 0;
+  switch (stage) {
+    case kStageSwipeCc:
+      return resolveSwipe(kSwipeCc, xMax, yMax, tickInStage);
+    case kStageSwipeHome:
+      return resolveSwipe(kSwipeHome, xMax, yMax, tickInStage);
+    case kStageTapSettings:
+      return resolveTap(kTapSettings, xMax, yMax, tickInStage);
+    case kStageTapCorners: {
+      const unsigned idx = tickInStage / kTapTicks;
+      const unsigned corner = idx < kNumCorners ? idx : kNumCorners - 1;
+      return resolveTap(kTapCorners[corner], xMax, yMax, tickInStage % kTapTicks);
+    }
+    case kStageReadyWait:
+    case kStageDone:
+    default:
+      return {atX(kIdle, xMax), atY(kIdle, yMax), false};
+  }
+}
+}  // namespace selftest
+}  // namespace
+
+bool NativeHidDigitizer::selfTestFrame() {
+  const rmi::Dim extent = cfg.extent();
+  unsigned stage = 0;
+  bool stageEntry = false, finished = false;
+  const selftest::Contact c =
+      selftest::resolve(extent.w, extent.h, selfTestTick, stage, stageEntry, finished);
+
+  // Synthetic points already use the advertised canvas coordinates.
+  uint8_t blob[kReportBytes] = {};
+  if (c.down) {
+    blob[0] = 1;
+    digitizerboot::encodeSlot(blob + 1, 0, c.x, c.y, 1, false);
+  }
+  IOLockLock(gate);
+  memcpy(report, blob, kReportBytes);  // parity with pollFrame's publication
+  IOLockUnlock(gate);
+#if NATIVE_HID_PHASEB
+  if (events) {
+    hidphaseb::RawContact contacts[rmi::MAX_FINGERS] = {};
+    uint32_t n = 0;
+    if (c.down) {
+      contacts[0].slot = 0;
+      contacts[0].x = c.x;
+      contacts[0].y = c.y;
+      contacts[0].z = 1;
+      n = 1;
+    }
+    events->dispatchDigitizerEvent(contacts, n, mach_absolute_time());
+  }
+#endif
+  __atomic_fetch_add(&native_hid_frames, 1, __ATOMIC_RELAXED);
+
+  if (stageEntry) {
+    IOLog("Y35A-TOUCH: selftest stage=%u tick=%u\n", stage, selfTestTick);
+  }
+  ++selfTestTick;
+  if (finished) {
+    IOLog("Y35A-TOUCH: selftest done\n");
+    selfTestOn = false;
+    selfTestTick = 0;
+  }
+  return true;
+}
+
 bool NativeHidDigitizer::pollFrame() {
+  if (selfTestOn) return selfTestFrame();
   if (!online || !bus) return false;
   const rmi::FnDesc &f11 = boot.fns[boot.i11];
   // Fresh paging transport per call: the page cache is an optimization, and
@@ -505,11 +739,7 @@ bool NativeHidDigitizer::pollFrame() {
       const rmi::Finger &fg = fr.f[i];
       if (!fg.on) continue;
       unsigned lx, ly;
-      rmi::mapPoint(fg.x, fg.y, cfg.ts, cfg.lcd, lx, ly);
-      if (cfg.logicalCanvasOn) {
-        lx = rmi::physToLogical(lx);
-        ly = rmi::physToLogical(ly);
-      }
+      cfg.mapContact(fg, lx, ly);
       contacts[n].slot = fg.id;
       contacts[n].x = lx;
       contacts[n].y = ly;

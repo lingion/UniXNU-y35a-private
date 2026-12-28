@@ -75,7 +75,9 @@ def test_swapend_offsets(name, value):
 def test_swapend_limits_and_dispatch():
     assert const('kMaxLayers') == 3 and const('kLayerMaskAll') == 0x7
     assert const('kTransformMax') == 7
-    assert 'return s.swapEndFrame(c.st, c.stBytes, fb);' in CORE
+    assert 'call.caller = this;' in CPP
+    assert 's.swapBegin(id, c.caller);' in CORE
+    assert 'return s.swapEndFrame(c.st, c.stBytes, fb, c.caller);' in CORE
     assert 'if (mask & ~kLayerMaskAll) return ErrArg;' in CORE
     assert 'if (!f.swapId) return ErrState;' in CORE
 
@@ -139,8 +141,7 @@ def test_w35b2_blitstat_contract():
     assert 'const uint32_t x = (gx * s.w) / 32;' in CORE
     assert '(uint32_t(p[2]) << 16) | (uint32_t(p[1]) << 8) | uint32_t(p[0])' in CORE
     # Session state + sparse gate in swapEndFrame (swaps read before complete).
-    # W75-1: a layer-carrying frame is always sampled so its BlitStat/BlitFull
-    # are always logged; only layer-less frames keep the sparse gate.
+    # A layer-carrying frame is sampled even when quiet mode suppresses logs.
     for decl in ('BlitStat lastBlitStat = {0, 0, 0, 0, 0};',
                  'uint32_t lastBlitSid = 0;', 'bool lastBlitValid = false;'):
         assert decl in CORE
@@ -149,10 +150,9 @@ def test_w35b2_blitstat_contract():
             '        ((swaps + 1) % 30) == 0 || lastSwapLayers > 0) {' in CORE)
     assert 'lastBlitStat = sampleBlitStat(srcs[i]);' in CORE
     assert 'lastBlitSid = fr.layer[i].surface;' in CORE
-    # kernel shell: extended SwapEnd gate + BlitStat log line.
-    # W75-1: layers > 0 always logs; layer-less swaps keep the sparse pattern.
-    assert ('if (isSwapEnd && (layers > 0 || swapN < 5 || swapN == 9 || '
-            'swapN == 14 ||\n                    swapN == 19 || swapN % 30 == 0))' in CPP)
+    # The default logs every valid blit. Quiet mode retains early frames.
+    assert 'const bool logBlit = isSwapEnd && blitValid && (!gDispQuiet || earlySwap);' in CPP
+    assert 'if (logBlit)\n    IOLog("Y35A-DISP: BlitStat' in CPP
     assert ('Y35A-DISP: BlitStat swap=%u sid=%u nz=%u/1024 sum=%08x px0=%06x "\n'
             '          "pxQ1=%06x pxMid=%06x\\n' in CPP)
     assert 'const bool blitValid = session.lastBlitValid;' in CPP
@@ -191,7 +191,7 @@ def test_w75_1_vsync_heartbeat_and_swapsend_always_log():
 
     Red if the sparse heartbeat is removed, if it moves ahead of the send loop
     (rc would then no longer be a delivery result), or if a late layer-carrying
-    SwapEnd can fall out of the log again.
+    SwapEnd can fall out of the default log again.
     """
     tick = CPP.index('void NativeDisplay::vsyncTick()')
     tick_end = CPP.index('IOReturn NativeDisplay::dispatchCall', tick)
@@ -206,8 +206,16 @@ def test_w75_1_vsync_heartbeat_and_swapsend_always_log():
     assert 'lastRc = uint32_t(rc);' in body
     # the original first-3 bring-up lines stay
     assert 'if (logN < 3) IOLog("Y35A-DISP: vsync sent n=%u rc=0x%x\\n"' in body
-    # SwapEnd: layers > 0 is logged unconditionally (late frames included)
-    assert 'if (isSwapEnd && (layers > 0 || swapN < 5 || swapN == 9 || swapN == 14 ||' in CPP
+    # Late layered swaps always log by default. Quiet mode requires explicit opt-in.
+    code = ' '.join(CPP.split())
+    assert 'bool gDispQuiet = false;' in CPP
+    assert ('gDispQuiet = PE_parse_boot_argn("y35a_disp_quiet", &quietArg, sizeof(quietArg)) '
+            '&& quietArg == 1;' in code)
+    assert ('const bool sampleSwap = swapN < 5 || swapN == 9 || swapN == 14 || '
+            'swapN == 19 || swapN % 30 == 0;' in code)
+    assert ('const bool logSwap = gDispQuiet ? (earlySwap || swapError || (emptyMask && sampleSwap)) '
+            ': (layers > 0 || sampleSwap);' in code)
+    assert 'if (isSwapEnd && logSwap) IOLog("Y35A-DISP: SwapEnd swaps=' in code
     # and the matching sample condition, so BlitStat/BlitFull follow the line
     assert '|| lastSwapLayers > 0) {' in CORE
 

@@ -17,20 +17,24 @@ RAM_RANGES=((0x80000000,0x83000000),(0x84400000,0x86000000),(0x8c300000,0x9ff000
 SOC_BASE=0x07800000
 
 
-# Opt-in only (--device-profile): overrides the 5 identity fields that
+# Opt-in only (--device-profile): overrides the 6 identity fields that
 # MobileGestalt/SpringBoard idiom + icon/CC mask lookups key off of.
 # Omitted (None) leaves every field at today's vivo/J81 literals -- zero
 # byte change in make_tree()'s output. target-type is the Apple board
 # code; it must move off J81 whenever model moves off iPad5,4, or the
 # idiom/board mismatch AWS-square-icons-and-ipad-cc-rootcause.md
-# documents just changes shape instead of resolving. compatible/
-# product-name are mirrored from model pending confirmation against a
-# real Apple ADT dump (see AWS-iphone72-identity-and-750x1334-plan.md,
-# open questions -- NOT independently verified this session).
+# documents just changes shape instead of resolving. compatible is
+# target-sub-type+model+'AppleARM' and target-sub-type is the AP-suffixed
+# board code, both cross-checked byte-for-byte against the mkadt.py
+# root-node literals in Woolfy025/ios-sailfish and dipa-studio/ios-sweet
+# (see AWS-sailfish-sweet-target-type-lines.md); product-name/product-model
+# are mirrored from model pending confirmation against a real Apple ADT
+# dump (see AWS-iphone72-identity-and-750x1334-plan.md, open questions --
+# NOT independently verified this session).
 _DEVICE_PROFILES = {
-    'ipad54':   (b'iPad5,4\0',   b'iPad5,4\0',   b'J82\0',    b'iPad5,4\0',   b'iPad5,4\0'),
-    'iphone72': (b'iPhone7,2\0', b'iPhone7,2\0', b'N61AP\0', b'iPhone7,2\0', b'iPhone7,2\0'),
-    'iphone81': (b'iPhone8,1\0', b'iPhone8,1\0', b'N71AP\0', b'iPhone8,1\0', b'iPhone8,1\0'),
+    'ipad54':   (b'iPad5,4\0',   b'J82AP\0iPad5,4\0AppleARM\0',    b'J82\0', b'J82AP\0', b'iPad5,4\0',   b'iPad5,4\0'),
+    'iphone72': (b'iPhone7,2\0', b'N61AP\0iPhone7,2\0AppleARM\0', b'N61\0', b'N61AP\0', b'iPhone7,2\0', b'iPhone7,2\0'),
+    'iphone81': (b'iPhone8,1\0', b'N71AP\0iPhone8,1\0AppleARM\0', b'N71\0', b'N71AP\0', b'iPhone8,1\0', b'iPhone8,1\0'),
 }
 
 
@@ -62,12 +66,13 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
     arm_extra, root_extra = _EXTRA_NODES.get()
     if device_profile is not None and device_profile not in _DEVICE_PROFILES:
         raise ValueError(f'unknown device_profile {device_profile!r}')
-    root_model,root_compatible,root_target_type,product_name,product_model = (
+    root_model,root_compatible,root_target_type,root_target_sub_type,product_name,product_model = (
         _DEVICE_PROFILES[device_profile] if device_profile is not None else
-        (b'vivo Y35A experimental\0',b'vivo,pd1502a\0',b'J81\0',
+        (b'vivo Y35A experimental\0',b'vivo,pd1502a\0',b'J81\0',None,
          b'vivo Y35A experimental\0',b'vivo,pd1502a\0'))
     return node('device-tree',[
         ('model',root_model),('compatible',root_compatible),('target-type',root_target_type),
+        *((('target-sub-type',root_target_sub_type),) if root_target_sub_type is not None else ()),
         ('#address-cells',struct.pack('<I',2)),('#size-cells',struct.pack('<I',2)),
     ],[
         node('chosen',[

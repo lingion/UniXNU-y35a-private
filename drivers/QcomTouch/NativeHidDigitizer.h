@@ -60,6 +60,7 @@ class NativeHidDigitizer : public IOHIDDevice {
   static constexpr unsigned kPollMs = 8;  // ReportInterval = 8000 us
   static void pollTick(OSObject *owner, IOTimerEventSource *timer);
   void stopPolling();
+  bool selfTestFrame();
   IOWorkLoop *pollLoop = nullptr;
   IOTimerEventSource *pollTimer = nullptr;
   NativeQupI2c *bus = nullptr;  // borrowed from the attach (provider())
@@ -73,6 +74,8 @@ class NativeHidDigitizer : public IOHIDDevice {
   bool evSvcOk = false;
   bool online = false;
   HidShimEventService *events = nullptr;  // owned child service, Phase B
+  bool selfTestOn = false;       // y35a_hid_selftest=1 (default OFF, one-shot)
+  unsigned selfTestTick = 0;     // absolute 8 ms tick count since armed
 };
 
 #endif  // QCOMTOUCH_NATIVEHIDDIGITIZER_H

@@ -711,7 +711,7 @@ int main() {
       assert(rmi::physToLogical(719) == 1007);
       assert(rmi::physToLogical(1279) == 1791);
       digitizerboot::Config lcfg = cfg;
-      lcfg.logicalCanvasOn = true;
+      lcfg.canvasMode = 1;
       rmi::TouchFrame fr;
       fr.nfingers = 2;
       fr.f[0] = rmi::Finger{0, 0, 0, 0, 0, 0, 30, true, false};
@@ -725,6 +725,15 @@ int main() {
       assert((unsigned(s1[1]) | (unsigned(s1[2]) << 8)) == 1007);
       assert((unsigned(s1[3]) | (unsigned(s1[4]) << 8)) == 1791);
       puts("17e. v98 logical canvas touch 7/5 scaling: ok");
+
+      lcfg.canvasMode = 2;
+      assert(lcfg.extent().w == 750 && lcfg.extent().h == 1334);
+      digitizerboot::encodeBlob(fr, lcfg, blob);
+      assert(blob[0] == 2);
+      assert(s0[1] == 0 && s0[2] == 0 && s0[3] == 0 && s0[4] == 0);
+      assert((unsigned(s1[1]) | (unsigned(s1[2]) << 8)) == 749);
+      assert((unsigned(s1[3]) | (unsigned(s1[4]) << 8)) == 1333);
+      puts("17f. MT1 matches the 750x1334 canvas endpoints: ok");
     }
   }
 
@@ -741,12 +750,13 @@ int main() {
     };
     checkAxes(kReportDescriptor, 719, 1279);
     checkAxes(kReportDescriptorLogical, 1007, 1791);
+    checkAxes(kReportDescriptorLogical2, 749, 1333);
     puts("18. MT1 descriptor maxima for five physical and logical slots: ok");
   }
 
   // A negative test value means that the corresponding key is absent.
   auto canvasOn = [](int profile, int canvas) {
-    return logicalCanvasEnabled([=](const char *key, uint32_t *out, unsigned size) {
+    return logicalCanvasMode([=](const char *key, uint32_t *out, unsigned size) {
       assert(size == sizeof(*out));
       assert(!strcmp(key, "y35a_p") || !strcmp(key, "y35a_logical_canvas"));
       const int value = !strcmp(key, "y35a_p") ? profile : canvas;
@@ -761,6 +771,8 @@ int main() {
   assert(canvasOn(1, -1));
   assert(!canvasOn(1, 0));
   assert(canvasOn(0, 1));
+  assert(canvasOn(1, 2) == 2);
+  assert(canvasOn(1, 3) == 0);
   puts("19. y35a_p opt-in and explicit canvas override: ok");
 
   puts("QcomTouch T3.2 host suite: all checks passed");

@@ -64,8 +64,26 @@ struct Config {
   char family_prefix[8] = "S3202";
   rmi::Dim ts = rmi::TS_DIM;
   rmi::Dim lcd = rmi::LCD_DIM;
-  bool logicalCanvasOn = false;     // v98: default-off y35a_logical_canvas=1 (1008x1792)
+  uint32_t canvasMode = 0;         // y35a_logical_canvas: native, 1008x1792, 750x1334
   uint32_t slave_addr = 0x20;       // DT reg of rmi4 (ADT writes 0x20)
+
+  rmi::Dim extent() const {
+    if (canvasMode == 2) return {750, 1334};
+    return canvasMode == 1 ? rmi::LCD_LOGICAL_DIM : lcd;
+  }
+
+  // The MT1 report and the event service must use the same display pixel.
+  void mapContact(const rmi::Finger &finger, unsigned &x, unsigned &y) const {
+    rmi::mapPoint(finger.x, finger.y, ts, lcd, x, y);
+    if (canvasMode == 2) {
+      // Match DisplayCore.h physToLogicalX2/Y2 on the 720x1280 panel.
+      x = (25u * x + 12u) / 24u;
+      y = (667u * y + 320u) / 640u;
+    } else if (canvasMode == 1) {
+      x = rmi::physToLogical(x);
+      y = rmi::physToLogical(y);
+    }
+  }
 };
 
 struct Result {
@@ -193,6 +211,17 @@ static constexpr unsigned kMaxContacts = 5;
 static constexpr unsigned kBlobSlotBytes = 7;
 static constexpr unsigned kBlobBytes = 1 + kMaxContacts * kBlobSlotBytes;
 
+inline void encodeSlot(uint8_t *slot, unsigned id, unsigned x, unsigned y,
+                       unsigned pressure, bool inaccurate) {
+  slot[0] = uint8_t(id);
+  slot[1] = uint8_t(x & 0xff);
+  slot[2] = uint8_t(x >> 8);
+  slot[3] = uint8_t(y & 0xff);
+  slot[4] = uint8_t(y >> 8);
+  slot[5] = uint8_t(pressure > 0xff ? 0xff : pressure);
+  slot[6] = inaccurate ? 0x01 : 0x03;  // tipswitch and confidence
+}
+
 inline void encodeBlob(const rmi::TouchFrame &fr, const digitizerboot::Config &cfg,
                        uint8_t *out) {
   memset(out, 0, kBlobBytes);
@@ -203,20 +232,8 @@ inline void encodeBlob(const rmi::TouchFrame &fr, const digitizerboot::Config &c
     const rmi::Finger &fg = fr.f[i];
     if (!fg.on) continue;
     unsigned lx, ly;
-    rmi::mapPoint(fg.x, fg.y, cfg.ts, cfg.lcd, lx, ly);
-    if (cfg.logicalCanvasOn) {
-      lx = rmi::physToLogical(lx);
-      ly = rmi::physToLogical(ly);
-    }
-    uint8_t *slot = out + 1 + count * kBlobSlotBytes;
-    slot[0] = uint8_t(fg.id);
-    slot[1] = uint8_t(lx & 0xff);
-    slot[2] = uint8_t(lx >> 8);
-    slot[3] = uint8_t(ly & 0xff);
-    slot[4] = uint8_t(ly >> 8);
-    slot[5] = uint8_t(fg.z > 0xff ? 0xff : fg.z);
-    slot[6] = 0x01;                        // tipswitch
-    if (!fg.inaccurate) slot[6] |= 0x02;   // confidence
+    cfg.mapContact(fg, lx, ly);
+    encodeSlot(out + 1 + count * kBlobSlotBytes, fg.id, lx, ly, fg.z, fg.inaccurate);
     ++count;
   }
   out[0] = uint8_t(count);

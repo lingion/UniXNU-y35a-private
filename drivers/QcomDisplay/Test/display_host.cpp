@@ -22,7 +22,7 @@ static uint32_t call(Session &s, Fb *fb, uint32_t sel, const uint64_t *in,
                      uint32_t nIn, uint64_t *out, uint32_t cap, uint32_t *got,
                      const void *st = nullptr, uint32_t stBytes = 0) {
   uint32_t n = cap;
-  Call c = {sel, in, nIn, out, &n, st, stBytes, nullptr, nullptr};
+  Call c = {sel, in, nIn, out, &n, st, stBytes, nullptr, nullptr, nullptr};
   const uint32_t rc = dispatch(s, fb, c);
   if (got) *got = n;
   return rc;
@@ -35,7 +35,7 @@ static uint32_t callS(Session &s, Fb *fb, uint32_t sel, void *so,
                       const uint64_t *in = nullptr, uint32_t nIn = 0,
                       uint64_t *out = nullptr, uint32_t cap = 0) {
   uint32_t n = cap, sz = soCap;
-  Call c = {sel, in, nIn, out, &n, nullptr, 0, so, so ? &sz : nullptr};
+  Call c = {sel, in, nIn, out, &n, nullptr, 0, so, so ? &sz : nullptr, nullptr};
   const uint32_t rc = dispatch(s, fb, c);
   if (soGot) *soGot = sz;
   if (structOutSize) *structOutSize = n;
@@ -417,7 +417,7 @@ int main() {
     addLayer(t, 0, 7, Rect{0, 0, W, H}, Rect{0, 0, W, H});
     uint32_t n = 0;
     Call c = {kSelSwapEnd, nullptr, 0, out, &n, t.data(), kSwapEndStructBytes,
-              nullptr, nullptr};
+              nullptr, nullptr, nullptr};
     assert(dispatch(s, nullptr, c) == Ok && s.active == 0);
     assert(mem == snap);
   }
@@ -1316,11 +1316,11 @@ int main() {
     ls.logicalCanvasOn = true;
     uint64_t szOut[2] = {};
     uint32_t nSz = 2;
-    Call szCall = {kSelGetDisplaySize, nullptr, 0, szOut, &nSz, nullptr, 0, nullptr, nullptr};
+    Call szCall = {kSelGetDisplaySize, nullptr, 0, szOut, &nSz, nullptr, 0, nullptr, nullptr, nullptr};
     assert(dispatch(ls, &dstRgb, szCall) == Ok && nSz == 2 && szOut[0] == kCanvasWidth && szOut[1] == kCanvasHeight);
     uint8_t areaBuf[8] = {};
     uint32_t areaLen = 8, nZero = 0;
-    Call areaCall = {kSelGetDisplayArea, nullptr, 0, nullptr, &nZero, nullptr, 0, areaBuf, &areaLen};
+    Call areaCall = {kSelGetDisplayArea, nullptr, 0, nullptr, &nZero, nullptr, 0, areaBuf, &areaLen, nullptr};
     assert(dispatch(ls, &dstRgb, areaCall) == Ok && rd32(areaBuf, 0) == kCanvasWidth && rd32(areaBuf, 4) == kCanvasHeight);
     ls.resolver = {[](void *ctx, uint32_t, Src *out) { *out = *static_cast<Src *>(ctx); return true; }, &bigSrc};
     std::fill(fbBuf.begin(), fbBuf.end(), 0x7cu);

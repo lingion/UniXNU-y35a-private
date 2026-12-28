@@ -41,6 +41,13 @@ constexpr uint32_t kPhysWidth = kWidth;
 constexpr uint32_t kPhysHeight = kHeight;
 constexpr uint32_t kCanvasWidth = 1008;
 constexpr uint32_t kCanvasHeight = 1792;
+// v115: mode 2, iPhone7,2/8,1 native Retina 750x1334 (@2x, 375x667pt). Width
+// and height scale up from the 720x1280 panel by slightly different ratios
+// (750/720 = 25/24, 1334/1280 = 667/640), so unlike kCanvasWidth/kCanvasHeight
+// (both 7/5) this mode has no single shared physToLogical/logicalToPhysStart
+// pair; see physToLogicalX2/Y2 below.
+constexpr uint32_t kCanvasWidth2 = 750;
+constexpr uint32_t kCanvasHeight2 = 1334;
 constexpr uint32_t kStride = 2160;
 
 // Shared with drivers/QcomTouch/RmiCore.h::physToLogical (keep in sync).
@@ -48,6 +55,27 @@ constexpr uint32_t kStride = 2160;
 constexpr uint32_t physToLogical(uint32_t p) { return (7u * p + 2u) / 5u; }
 // Inverse boundary: smallest physical p with physToLogical(p) >= L.
 constexpr uint32_t logicalToPhysStart(uint32_t L) { return (5u * L + 4u) / 7u; }
+
+// v115 mode 2: separate per-axis mapping (kCanvasWidth2/kCanvasHeight2 are
+// NOT a uniform 7:5 scale of kWidth/kHeight). Same round-to-nearest integer
+// form as physToLogical/logicalToPhysStart (num/den reduced, c = den/2),
+// re-derived here for num/den = 25/24 (x) and 667/640 (y):
+//   x: 750/720 = 25/24, c = 24/2 = 12; y: 1334/1280 = 667/640, c = 640/2 = 320.
+// Shared with drivers/QcomTouch/NativeHidDigitizer.cpp (keep in sync).
+constexpr uint32_t physToLogicalX2(uint32_t p) { return (25u * p + 12u) / 24u; }
+constexpr uint32_t physToLogicalY2(uint32_t p) { return (667u * p + 320u) / 640u; }
+// Inverse boundaries, same derivation as logicalToPhysStart.
+constexpr uint32_t logicalToPhysStartX2(uint32_t L) { return (24u * L + 12u) / 25u; }
+constexpr uint32_t logicalToPhysStartY2(uint32_t L) { return (640u * L + 346u) / 667u; }
+
+// v115: cw/ch for a y35a_logical_canvas mode (0 native, 1 = 1008x1792,
+// 2 = 750x1334). Any other value is treated as mode 0 by the caller before
+// this is reached (NativeDisplay.cpp / Session::canvasMode).
+inline void canvasDimsForMode(uint32_t mode, uint32_t &cw, uint32_t &ch) {
+  if (mode == 2) { cw = kCanvasWidth2; ch = kCanvasHeight2; }
+  else if (mode == 1) { cw = kCanvasWidth; ch = kCanvasHeight; }
+  else { cw = kWidth; ch = kHeight; }
+}
 constexpr uint32_t kDepth = 24;
 constexpr uint32_t kFormat = 0x2243f;  // lk2nd r8g8b8
 constexpr uint64_t kSize = uint64_t(kStride) * kHeight;
@@ -717,6 +745,45 @@ inline uint32_t blitCanvasDownscale(const Src &s, const Rect &src, Fb &f,
   return Ok;
 }
 
+// v115 mode 2: 750x1334 logical BGRA32 -> 720x1280 physical 24bpp WC
+// framebuffer. Width/height scale slightly differently (see
+// physToLogicalX2/Y2), so there is no small-period row unroll like
+// fullCanvasRow; this always takes the generic bounds-checked per-pixel
+// path. Same clipping argument as blitCanvasDownscale: for px in
+// [px0, px1), physToLogicalX2(px) stays inside
+// [logicalDst.x, logicalDst.x + logicalDst.w), even after px1 is clamped to
+// f.w (clamping only shrinks the range); same for py/physToLogicalY2.
+inline uint32_t blitCanvasDownscale2(const Src &s, const Rect &src, Fb &f,
+                                     const Rect &logicalDst) {
+  if (!s.px || !f.px) return ErrArg;
+  if (!srcSane(s) || !fbSane(f)) return ErrBounds;
+  if (!rectInside(src, s.w, s.h)) return ErrBounds;
+  if (!rectInside(logicalDst, kCanvasWidth2, kCanvasHeight2)) return ErrBounds;
+  if (src.w != logicalDst.w || src.h != logicalDst.h) return ErrArg;
+  const uint32_t px0 = logicalToPhysStartX2(logicalDst.x);
+  uint32_t px1 = logicalToPhysStartX2(logicalDst.x + logicalDst.w);
+  const uint32_t py0 = logicalToPhysStartY2(logicalDst.y);
+  uint32_t py1 = logicalToPhysStartY2(logicalDst.y + logicalDst.h);
+  if (px1 > f.w) px1 = f.w;
+  if (py1 > f.h) py1 = f.h;
+  if (px1 <= px0 || py1 <= py0) return Ok;
+  const bool rgb = f.order == Order::RGB;
+  const uint32_t c0 = rgb ? 2u : 0u, c2 = rgb ? 0u : 2u;
+  for (uint32_t py = py0; py < py1; ++py) {
+    const uint32_t ly = physToLogicalY2(py);
+    const uint8_t *srow = s.px + uint64_t(src.y + (ly - logicalDst.y)) * s.stride;
+    uint8_t *dp = f.px + uint64_t(py) * f.stride + uint64_t(px0) * 3u;
+    for (uint32_t px = px0; px < px1; ++px, dp += 3u) {
+      const uint32_t lx = physToLogicalX2(px);
+      const uint8_t *sp = srow + uint64_t(src.x + (lx - logicalDst.x)) * 4u;
+      dp[0] = sp[c0];
+      dp[1] = sp[1];
+      dp[2] = sp[c2];
+    }
+  }
+  return Ok;
+}
+
 // Nearest-neighbour scaled, transformed BGRA32 src rect -> 24bpp dst rect.
 inline uint32_t blitTransformed(const Src &s, const Rect &src, Fb &f,
                                 const Rect &dst, uint32_t xf) {
@@ -887,6 +954,11 @@ struct Layer {
 struct Session {
   uint32_t nextId = 1;
   uint32_t active = 0;
+  // W115-1: opaque per-connection token set by swapBegin (nullptr from
+  // any caller that does not track one, e.g. the host test suite). Lets
+  // swapBegin tell its own stale swap from another connection's
+  // in-flight swap; cleared by complete()/swapCancel().
+  const void *activeOwner = nullptr;
   uint32_t completed = 0;
   uint32_t swaps = 0;     // successful SwapEnds
   uint32_t rejected = 0;  // fail-closed rejections
@@ -897,6 +969,11 @@ struct Session {
   // kernel shell fills it from a kernel-owned surface outside its gate.
   uint32_t defaultSurface = 0;
   bool logicalCanvasOn = false;  // v98: default-off y35a_logical_canvas=1 (1008x1792)
+  // v115: 0 native, 1 = kCanvasWidth/Height (1008x1792), 2 = kCanvasWidth2/
+  // Height2 (750x1334). logicalCanvasOn stays "mode != 0" for every existing
+  // check below (transform==0 / src==dst size are required by both scaled
+  // modes alike); only cw/ch and the blit function choice need the mode.
+  uint32_t canvasMode = 0;
   // Last well-formed SwapEnd telemetry: enabled layer count and per-layer
   // surface ids (0 for disabled layers). Written by swapEndFrame.
   uint32_t lastSwapLayers = 0;
@@ -997,11 +1074,26 @@ struct Session {
   // SPLCSetBrightness / SPLCGetBrightness round-trip value (16G102 scalar).
   uint32_t splcBrightness = 0;
 
-  uint32_t swapBegin(uint64_t &id) {
-    // Self-healing: a stale open swap (failed End, no Cancel) is dropped.
-    if (active) { ++rejected; layer.set = false; active = 0; }
+  // W115-1: `caller` isolates concurrent connections sharing this one
+  // Session (see NativeDisplay.h: no exclusive open, multiple user
+  // clients). nullptr keeps the original self-heal-always contract
+  // verbatim (host test suite / any caller that does not track an
+  // identity). A tracked caller matching the current owner (or no
+  // tracked owner yet) still self-heals its OWN stale open swap; a
+  // tracked caller that differs from the current owner is rejected
+  // instead of silently dropping that owner's in-flight swap.
+  uint32_t swapBegin(uint64_t &id, const void *caller = nullptr) {
+    if (active) {
+      if (caller && activeOwner && caller != activeOwner) {
+        ++rejected;
+        return ErrState;
+      }
+      // Self-healing: a stale open swap (failed End, no Cancel) is dropped.
+      ++rejected; layer.set = false; active = 0;
+    }
     active = nextId++;
     if (!nextId) nextId = 1;
+    activeOwner = caller;
     id = active;
     return Ok;
   }
@@ -1016,6 +1108,7 @@ struct Session {
     layer.set = false;
     completed = active;
     active = 0;
+    activeOwner = nullptr;
     if (rc == Ok) ++swaps; else ++rejected;
     return rc;
   }
@@ -1033,14 +1126,19 @@ struct Session {
   // every later SwapBegin with ErrState.
   // A well-formed struct whose layer geometry fails is consumed with no
   // byte written (all-or-nothing). Unresolvable layers are dropped.
-  uint32_t swapEndFrame(const void *st, uint32_t structBytes, Fb *fb) {
+  uint32_t swapEndFrame(const void *st, uint32_t structBytes, Fb *fb,
+                        const void *caller = nullptr) {
     if (!active) { ++rejected; return ErrState; }
     lastCanvasTicks = lastScanTicks = 0;
     lastFullValid = false;
     lastBlitValid = false;
     SwapFrame fr;
-    const uint32_t cw = logicalCanvasOn ? kCanvasWidth : kWidth;
-    const uint32_t ch = logicalCanvasOn ? kCanvasHeight : kHeight;
+    uint32_t cw, ch;
+    // v115 rebase: same legacy logicalCanvasOn fallback as the
+    // kSelGetDisplaySize/kSelGetDisplayArea dispatch sites, so a Session
+    // with canvasMode left at 0 but logicalCanvasOn set directly (the
+    // pre-v115 API) still composes against the 1008x1792 canvas here too.
+    canvasDimsForMode(canvasMode ? canvasMode : (logicalCanvasOn ? 1u : 0u), cw, ch);
     uint32_t rc = parseSwapEnd(st, structBytes, fr, cw, ch);
     lastWhy = fr.why;
     lastMaskExtra = fr.maskExtra;
@@ -1049,7 +1147,20 @@ struct Session {
     lastMaskHi = fr.maskHi;
     lastNullPath = fr.nullPath;
     lastSkippedNotOnNull = fr.skippedNotOnNull;
-    if (rc == Ok && fr.swapId != active) rc = ErrState;
+    if (rc == Ok && fr.swapId != active) {
+      // W115-2: a concurrent caller that does not own `active` (its
+      // SwapBegin was itself rejected, or this is a stray retry) fails
+      // without touching the real owner's in-flight swap. caller==nullptr
+      // (host test suite / no tracked identity) or a caller that matches
+      // the tracked owner keeps the original W34B-2 contract verbatim:
+      // ANY swapId mismatch still falls through to complete(rc) below, so
+      // the failed SwapEnd always consumes the swap (no self-deadlock).
+      if (caller && activeOwner && caller != activeOwner) {
+        ++rejected;
+        return ErrState;
+      }
+      rc = ErrState;
+    }
     if (rc != Ok) return complete(rc);
     lastSwapLayers = 0;
     for (uint32_t i = 0; i < kMaxLayers; ++i) {
@@ -1095,7 +1206,11 @@ struct Session {
       if (hold) ++heldBlits;
       for (uint32_t i = 0; i < kMaxLayers && !hold; ++i)
         if (use[i]) {
-          if (logicalCanvasOn) {
+          if (canvasMode == 2) {
+            const uint64_t start = traceTicks ? traceTicks() : 0;
+            blitCanvasDownscale2(srcs[i], fr.layer[i].src, *fb, fr.layer[i].dst);
+            if (traceTicks) lastCanvasTicks += traceTicks() - start;
+          } else if (logicalCanvasOn) {
             const uint64_t start = traceTicks ? traceTicks() : 0;
             blitCanvasDownscale(srcs[i], fr.layer[i].src, *fb, fr.layer[i].dst);
             if (traceTicks) lastCanvasTicks += traceTicks() - start;
@@ -1134,6 +1249,7 @@ struct Session {
   uint32_t swapCancel() {
     layer.set = false;
     active = 0;
+    activeOwner = nullptr;
     return Ok;
   }
 };
@@ -1148,6 +1264,8 @@ struct Call {
   uint32_t stBytes;
   void *stOut;             // inline structure output buffer (null = absent)
   uint32_t *stOutBytes;    // in: capacity, out: produced bytes
+  // Keep Call a C++11 aggregate. The kernel supplies its IOUserClient*.
+  const void *caller;      // nullptr for callers without a connection token
 };
 
 inline uint32_t checkShape(const Call &c) {
@@ -1197,10 +1315,16 @@ inline uint32_t dispatch(Session &s, Fb *fb, const Call &c) {
   const uint32_t rc = checkShape(c);
   if (rc != Ok) { ++s.rejected; return rc; }
   switch (c.sel) {
-    case kSelGetDisplaySize:
-      c.out[0] = s.logicalCanvasOn ? kCanvasWidth : kWidth;
-      c.out[1] = s.logicalCanvasOn ? kCanvasHeight : kHeight;
+    case kSelGetDisplaySize: {
+      uint32_t cw, ch;
+      // v115 rebase: a direct ls.logicalCanvasOn=true set (legacy API,
+      // predates canvasMode) with canvasMode left at its 0 default must
+      // still map to the old 1008x1792 canvas, not native.
+      canvasDimsForMode(s.canvasMode ? s.canvasMode : (s.logicalCanvasOn ? 1u : 0u), cw, ch);
+      c.out[0] = cw;
+      c.out[1] = ch;
       produce(c, 2); return Ok;
+    }
     case kSelGetID:
       c.out[0] = 0; produce(c, 1); return Ok;
     case kSelIsMainDisplay:
@@ -1209,12 +1333,12 @@ inline uint32_t dispatch(Session &s, Fb *fb, const Call &c) {
       c.out[0] = s.defaultSurface; produce(c, 1); return Ok;  // 0 = none yet
     case kSelSwapBegin: {
       uint64_t id = 0;
-      const uint32_t r = s.swapBegin(id);
+      const uint32_t r = s.swapBegin(id, c.caller);
       if (r != Ok) return r;
       c.out[0] = id; produce(c, 1); return Ok;
     }
     case kSelSwapEnd:
-      produce(c, 0); return s.swapEndFrame(c.st, c.stBytes, fb);
+      produce(c, 0); return s.swapEndFrame(c.st, c.stBytes, fb, c.caller);
     case kSelSwapCancel:
       produce(c, 0); return s.swapCancel();
     case kSelSetDebugFlags:
@@ -1237,8 +1361,11 @@ inline uint32_t dispatch(Session &s, Fb *fb, const Call &c) {
       // (x5 = &size preloaded with 8). Two u32; field meaning [UNVERIFIED] —
       // the splash geometry width/height is the safe bring-up answer.
       uint8_t *p = static_cast<uint8_t *>(c.stOut);
-      wr32le(p, 0, s.logicalCanvasOn ? kCanvasWidth : kWidth);
-      wr32le(p, 4, s.logicalCanvasOn ? kCanvasHeight : kHeight);
+      uint32_t cw, ch;
+      // v115 rebase: same legacy logicalCanvasOn fallback as kSelGetDisplaySize.
+      canvasDimsForMode(s.canvasMode ? s.canvasMode : (s.logicalCanvasOn ? 1u : 0u), cw, ch);
+      wr32le(p, 0, cw);
+      wr32le(p, 4, ch);
       if (c.stOutBytes) *c.stOutBytes = kDisplayAreaStructBytes;
       produce(c, 0);
       return Ok;

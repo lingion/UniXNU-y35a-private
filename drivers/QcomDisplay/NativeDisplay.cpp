@@ -74,6 +74,7 @@ namespace {
 NativeDisplay *volatile gNativeDisplay = nullptr;
 uint32_t gRejLog = 0;
 uint32_t gSwapLog = 0;
+bool gDispQuiet = false;  // Set before registerService(), shared by all display clients.
 // W29-1 success/clientClose traces. Counted OUTSIDE the display gate with
 // atomic RMWs (callers are concurrent client threads); IOLog happens after
 // IOLockUnlock in every path that consumes them.
@@ -600,9 +601,14 @@ bool NativeDisplay::start(IOService *provider) {
   const uint32_t bgr = y35aProfileArg("y35a_fb_bgr", 1, /*fallback=*/1);
   fb.order = bgr ? Order::BGR : Order::RGB;
   setProperty("native-display-order", bgr ? "BGR" : "RGB");
-  session.logicalCanvasOn = y35aProfileArg("y35a_logical_canvas", 1) == 1;
-  const uint32_t cw = session.logicalCanvasOn ? displaycore::kCanvasWidth : kWidth;
-  const uint32_t ch = session.logicalCanvasOn ? displaycore::kCanvasHeight : kHeight;
+  // v115: y35aProfileArg now carries the mode (0/1/2) itself; any other
+  // explicit value falls back to 0 (native), same as an explicit non-1 value
+  // did before mode 2 existed.
+  const uint32_t canvasModeArg = y35aProfileArg("y35a_logical_canvas", 1);
+  session.canvasMode = canvasModeArg <= 2 ? canvasModeArg : 0u;
+  session.logicalCanvasOn = session.canvasMode != 0;
+  uint32_t cw, ch;
+  displaycore::canvasDimsForMode(session.canvasMode, cw, ch);
 
   // W36B-2: y35a_fb_pattern (0 = off, zero change; >=1 self-test; 2 = also hold
   // the first y35a_fb_hold (default 30) accepted SwapEnds so stripes stay on
@@ -636,6 +642,10 @@ bool NativeDisplay::start(IOService *provider) {
   session.sparseFullScan = perf == 1 && !probeFrom;
   gapTrace = gtArg == 1;
   if (gapTrace && session.logicalCanvasOn) session.traceTicks = mach_absolute_time;
+
+  uint32_t quietArg = 0;
+  gDispQuiet = PE_parse_boot_argn("y35a_disp_quiet", &quietArg, sizeof(quietArg)) &&
+               quietArg == 1;
 
   uint32_t doCpuMhz = 0;
   (void)PE_parse_boot_argn("y35a_cpu_mhz", &doCpuMhz, sizeof(doCpuMhz));
@@ -747,8 +757,8 @@ void NativeDisplay::publishDisplayModes() {
     dictSetNum(mode, "Score", kModeScore, 32);
     dictSetBool(mode, "Active", true);
     dictSetBool(mode, "IsVirtual", false);
-    const uint32_t cw = session.logicalCanvasOn ? kCanvasWidth : kWidth;
-    const uint32_t ch = session.logicalCanvasOn ? kCanvasHeight : kHeight;
+    uint32_t cw, ch;
+    canvasDimsForMode(session.canvasMode, cw, ch);
     OSDictionary *h = OSDictionary::withCapacity(1);
     if (h) { dictSetNum(h, "Active", cw, 32); dictAdopt(mode, "HorizontalAttributes", h); }
     OSDictionary *v = OSDictionary::withCapacity(1);
@@ -766,8 +776,8 @@ void NativeDisplay::publishDisplayModes() {
     setProperty("DisplayAttributes", attrs);
     attrs->release();
   }
-  const uint32_t cw = session.logicalCanvasOn ? kCanvasWidth : kWidth;
-  const uint32_t ch = session.logicalCanvasOn ? kCanvasHeight : kHeight;
+  uint32_t cw, ch;
+  canvasDimsForMode(session.canvasMode, cw, ch);
   IOLog("Y35A-DISP: modes published id=%u %ux%u rate_q16=0x%x\n", kModeId, cw, ch,
         kModeSyncRateQ16);
 }
@@ -1083,8 +1093,8 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     IOLockLock(defaultSurfInitLock);
     if (defaultSurfaceId == 0 && &qcom_iosurface_create_kernel != nullptr) {
       uint32_t id = 0;
-      const uint32_t cw = session.logicalCanvasOn ? displaycore::kCanvasWidth : displaycore::kWidth;
-      const uint32_t ch = session.logicalCanvasOn ? displaycore::kCanvasHeight : displaycore::kHeight;
+      uint32_t cw, ch;
+      displaycore::canvasDimsForMode(session.canvasMode, cw, ch);
       if (qcom_iosurface_create_kernel(cw, ch, 'BGRA', &id) == 0 && id != 0)
         defaultSurfaceId = id;
     }
@@ -1416,14 +1426,18 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   if (isDefSurf)
     IOLog("Y35A-DISP: GetLayerDefaultSurface in0=%llu in1=%llu id=%u\n",
           static_cast<unsigned long long>(in0), static_cast<unsigned long long>(in1), defId);
-  // W35B-2: total swaps past 8 stay clearly visible (9, 14, 19, every 30th),
-  // so bring-up can see steady-state progress without flooding.
-  // W75-1: a SwapEnd that carries layers is ALWAYS logged, so a late frame
-  // (swapN >= 8, off the sparse pattern) can no longer vanish from the log.
-  // Layer-less SwapEnds keep the sparse pattern: those are the high-rate
-  // bookkeeping calls that used to be the only thing the sparse gate saved.
-  if (isSwapEnd && (layers > 0 || swapN < 5 || swapN == 9 || swapN == 14 ||
-                    swapN == 19 || swapN % 30 == 0))
+  // W75-1: by default log every layered frame and sample empty calls.
+  const bool sampleSwap = swapN < 5 || swapN == 9 || swapN == 14 ||
+                          swapN == 19 || swapN % 30 == 0;
+  // Rejections must not consume the first five completed swaps.
+  const bool earlySwap = swapN < 5 || (swaps != before && swaps <= 5);
+  // Empty-mask bookkeeping stays sparse. Only new drops flag this call.
+  const bool emptyMask = why == 2 && layers == 0 && maskIn == 0;
+  const bool swapError = rejected || dropped != dropsBefore || maskExtra || skipInv ||
+                         nonNull || (why && !emptyMask);
+  const bool logSwap = gDispQuiet ? (earlySwap || swapError || (emptyMask && sampleSwap))
+                                  : (layers > 0 || sampleSwap);
+  if (isSwapEnd && logSwap)
     IOLog("Y35A-DISP: SwapEnd swaps=%u layers=%u ids=%u,%u,%u rc=%u dropped=%u why=%u "
           "maskExtra=%x skip=%u nonNull=%u\n",
           swaps, layers, id0, id1, id2, rc, dropped, why, maskExtra, skipInv, nonNull);
@@ -1439,7 +1453,8 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     IOLog("Y35A-DISP: SwapEndZero swaps=%u why=%u maskIn=%08x maskHi=%08x null=%u "
           "empty=%u dropAll=%u\n",
           swaps, why, maskIn, maskHi, nullPath, emptyFrames, dropAllFrames);
-  if (isSwapEnd && blitValid)
+  const bool logBlit = isSwapEnd && blitValid && (!gDispQuiet || earlySwap);
+  if (logBlit)
     IOLog("Y35A-DISP: BlitStat swap=%u sid=%u nz=%u/1024 sum=%08x px0=%06x "
           "pxQ1=%06x pxMid=%06x\n",
           swaps, blitSid, bnz, bsum, bpx0, bpxQ1, bpxMid);
@@ -1603,7 +1618,7 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
           swaps, blitSid, fullNz, firstX, firstY, uint32_t(ktime >> 32), uint32_t(ktime),
           hdr[0], hdr[1], hdr[2], hdr[3]);
   // W37B-2: bounding box of non-zero pixels, only for swap 1 and swap 10.
-  if (isSwapEnd && blitValid && (swapN == 1 || swapN == 10))
+  if (logBlit && (swapN == 1 || swapN == 10))
     IOLog("Y35A-DISP: BlitBox swap=%u bbox=%u,%u..%u,%u first=%06x s=%06x,%06x,%06x,%06x\n",
           swapN, box.minX, box.minY, box.maxX, box.maxY, box.firstRgb, box.s[0], box.s[1],
           box.s[2], box.s[3]);
@@ -1713,9 +1728,11 @@ IOReturn IOMobileFramebufferUserClient::externalMethod(
   if (selector == displaycore::kSelNotifications &&
       args->scalarInputCount == displaycore::kNotifyScalarIn && args->scalarInput) {
     const uint64_t *in = args->scalarInput;
-    IOLog("Y35A-DISP: notify idx=%llu fn=0x%llx ref=0x%llx\n",
-          static_cast<unsigned long long>(in[displaycore::kNotifyIdxScalar]),
-          static_cast<unsigned long long>(in[0]), static_cast<unsigned long long>(in[1]));
+    if (!gDispQuiet) {
+      IOLog("Y35A-DISP: notify idx=%llu fn=0x%llx ref=0x%llx\n",
+            static_cast<unsigned long long>(in[displaycore::kNotifyIdxScalar]),
+            static_cast<unsigned long long>(in[0]), static_cast<unsigned long long>(in[1]));
+    }
     if (in[displaycore::kNotifyIdxScalar] == displaycore::kNotifyTypeVsync) {
       mach_port_t port = MACH_PORT_NULL;
       if (d->gate) {
@@ -1750,6 +1767,10 @@ IOReturn IOMobileFramebufferUserClient::externalMethod(
     call.stOut = nullptr;
     call.stOutBytes = nullptr;
   }
+  // W115-1: per-connection identity so a concurrent SwapBegin from a
+  // different client is isolated instead of silently clobbering this
+  // client's in-flight swap (DisplayCore.h::Session::swapBegin).
+  call.caller = this;
   const IOReturn rc = d->dispatchCall(call);
   if (rc == kIOReturnSuccess && wantStructOut && call.stOutBytes &&
       *call.stOutBytes != stOutSize)
