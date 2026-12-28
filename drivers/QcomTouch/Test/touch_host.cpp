@@ -17,6 +17,9 @@
 #include "../../QcomQupI2c/Test/RmiModel.h"
 #include "../DigitizerBoot.h"
 #include "../RmiCore.h"
+#define QCOMTOUCH_DESCRIPTOR_TEST
+#include "../NativeHidDigitizer.cpp"
+#undef QCOMTOUCH_DESCRIPTOR_TEST
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -729,6 +732,22 @@ int main() {
       assert((unsigned(s1[3]) | (unsigned(s1[4]) << 8)) == 1791);
       puts("17e. v98 logical canvas touch 7/5 scaling: ok");
     }
+  }
+
+  // 18. Check the actual HID Usage and Logical Maximum items in every Finger.
+  {
+    auto checkAxes = [](const uint8_t (&desc)[350], unsigned maxX, unsigned maxY) {
+      const uint8_t x[] = {0x09, 0x30, 0x26, uint8_t(maxX), uint8_t(maxX >> 8)};
+      const uint8_t y[] = {0x09, 0x31, 0x26, uint8_t(maxY), uint8_t(maxY >> 8)};
+      for (unsigned i = 0; i < 5; ++i) {
+        const uint8_t *axes = desc + 40 + 65 * i;
+        assert(memcmp(axes, x, sizeof x) == 0);
+        assert(memcmp(axes + 11, y, sizeof y) == 0);
+      }
+    };
+    checkAxes(kReportDescriptor, 719, 1279);
+    checkAxes(kReportDescriptorLogical, 1007, 1791);
+    puts("18. MT1 descriptor maxima for five physical and logical slots: ok");
   }
 
   puts("QcomTouch T3.2 host suite: all checks passed");
