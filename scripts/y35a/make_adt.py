@@ -52,7 +52,7 @@ def _limit_pshold_adt(build_tree):
 
 
 @_limit_pshold_adt
-def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,publish_pshold=False,memory_map=None,display=None,debug_enabled=False,chip_id=None,maxvnodes=None,device_profile=None,product_id=None,soc_generation=None):
+def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,publish_pshold=False,memory_map=None,display=None,debug_enabled=False,chip_id=None,maxvnodes=None,device_profile=None,product_id=None,soc_generation=None,region_info=None,software_behavior=None,artwork_display_gamut=None,artwork_scale_factor=None):
     if len(random_seed)!=64:raise ValueError('XNU random-seed must contain 64 supplied entropy bytes')
     if (physical_base%4096 or memory_size<0x10000000 or memory_size%0x200000 or
         not any(start<=physical_base and physical_base+memory_size<=end for start,end in RAM_RANGES)):
@@ -74,6 +74,11 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
         ('model',root_model),('compatible',root_compatible),('target-type',root_target_type),
         *((('target-sub-type',root_target_sub_type),) if root_target_sub_type is not None else ()),
         ('#address-cells',struct.pack('<I',2)),('#size-cells',struct.pack('<I',2)),
+        # Opt-in only (--region-info): /region-info as ASCII NUL-padded to 32
+        # bytes. Omitted by default -- zero byte change. Real N61AP region-info
+        # is a syscfg/Regn placeholder reference in this restore image, not an
+        # independently verified literal (see AWS-goal1-n61-swbehavior-region-exact.md).
+        *((('region-info',region_info),) if region_info is not None else ()),
     ],[
         node('chosen',[
             ('random-seed',random_seed),('dram-base',struct.pack('<Q',physical_base)),
@@ -86,6 +91,12 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
             *((('debug-enabled',struct.pack('<I',1)),) if debug_enabled else ()),
             # Opt-in only: /chosen/chip-id (4-byte LE uint32). Omitted when chip_id is None.
             *((('chip-id',struct.pack('<I',int(chip_id))),) if chip_id is not None else ()),
+            # Opt-in only (--software-behavior-hex): /chosen/software-behavior,
+            # exactly 16 bytes supplied as hex. Omitted by default -- zero byte
+            # change. Real N61AP software-behavior is a syscfg/SwBh placeholder
+            # reference in this restore image, not an independently verified
+            # literal (see AWS-goal1-n61-swbehavior-region-exact.md).
+            *((('software-behavior',software_behavior),) if software_behavior is not None else ()),
             # MobileGestalt MGIOMFBSupport.c reads /chosen/display-scale (4-byte LE,
             # default 0 -> BKDisplay.m:95 crash) and /chosen/display-rotation (default -1).
             *((('display-scale',struct.pack('<I',int(display.get('scale',2)))),
@@ -124,6 +135,14 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
             # (see AWS-goal1-appiconmask-and-mg-rootcause.md); caller supplies
             # verified bytes, none are hardcoded here.
             *((('product-id',bytes(product_id)),) if product_id is not None else ()),
+            # Opt-in only (--artwork-display-gamut / --artwork-scale-factor):
+            # /product/artwork-display-gamut (ASCII+NUL) and
+            # /product/artwork-scale-factor (4-byte LE uint32). Both omitted by
+            # default -- zero byte change. Real N61AP values are not
+            # independently verified this session (see
+            # AWS-goal1-n61-swbehavior-region-exact.md); caller supplies bytes.
+            *((('artwork-display-gamut',artwork_display_gamut),) if artwork_display_gamut is not None else ()),
+            *((('artwork-scale-factor',artwork_scale_factor),) if artwork_scale_factor is not None else ()),
         ]),
         node('arm-io',[
             ('device_type',b'qcom-msm8916\0'),('#address-cells',struct.pack('<I',2)),
@@ -346,6 +365,14 @@ def main():
         help='Opt-in: publish /product/product-id from hex-encoded bytes (omitted by default, zero byte change)')
     p.add_argument('--soc-generation',type=str,default=None,
         help="Opt-in: publish /arm-io/soc-generation as a NUL-terminated ASCII string (omitted by default, zero byte change)")
+    p.add_argument('--region-info',type=str,default=None,
+        help='Opt-in: publish /region-info as ASCII NUL-padded to 32 bytes (omitted by default, zero byte change)')
+    p.add_argument('--software-behavior-hex',type=str,default=None,
+        help='Opt-in: publish /chosen/software-behavior from 16 bytes of hex (omitted by default, zero byte change)')
+    p.add_argument('--artwork-display-gamut',type=str,default=None,
+        help='Opt-in: publish /product/artwork-display-gamut as a NUL-terminated ASCII string (omitted by default, zero byte change)')
+    p.add_argument('--artwork-scale-factor',type=lambda x:int(x,0),default=None,
+        help='Opt-in: publish /product/artwork-scale-factor as a 4-byte LE uint32 (omitted by default, zero byte change)')
     p.add_argument('--publish-qup6', action='store_true',
                    help='Publish /arm-io/qup_i2c6 only (requires QUP6 isolation in the input driver)')
     p.add_argument('--publish-qup6-amp', action='store_true',
@@ -353,12 +380,24 @@ def main():
     a=p.parse_args()
     product_id=bytes.fromhex(a.product_id_hex) if a.product_id_hex is not None else None
     soc_generation=a.soc_generation.encode('ascii')+b'\0' if a.soc_generation is not None else None
+    region_info=None
+    if a.region_info is not None:
+        region_info=a.region_info.encode('ascii')
+        if len(region_info)>32:raise ValueError('--region-info exceeds the reserved 32-byte region-info field')
+        region_info=region_info.ljust(32,b'\0')
+    software_behavior=bytes.fromhex(a.software_behavior_hex) if a.software_behavior_hex is not None else None
+    if software_behavior is not None and len(software_behavior)!=16:
+        raise ValueError('--software-behavior-hex must decode to exactly 16 bytes')
+    artwork_display_gamut=a.artwork_display_gamut.encode('ascii')+b'\0' if a.artwork_display_gamut is not None else None
+    artwork_scale_factor=struct.pack('<I',a.artwork_scale_factor) if a.artwork_scale_factor is not None else None
     blob=make_tree_with_peripherals(random_seed=os.urandom(64), physical_base=a.physical_base,
         memory_size=a.memory_size, chip_id=a.chip_id, maxvnodes=a.maxvnodes,
         publish_soc_low=a.publish_soc_low, publish_reserved_memory=a.publish_reserved_memory,
         publish_pronto=a.publish_pronto, add_wlan_mac=a.add_wlan_mac, device_profile=a.device_profile,
         publish_qup6=a.publish_qup6, publish_qup6_amp=a.publish_qup6_amp,
-        product_id=product_id, soc_generation=soc_generation)
+        product_id=product_id, soc_generation=soc_generation, region_info=region_info,
+        software_behavior=software_behavior, artwork_display_gamut=artwork_display_gamut,
+        artwork_scale_factor=artwork_scale_factor)
     a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_bytes(blob)
     print('Experimental Y35A ADT:',len(blob),'bytes; one CPU, GICv2, initialized UARTDM; not hardware-boot validated')
 if __name__=='__main__':main()
