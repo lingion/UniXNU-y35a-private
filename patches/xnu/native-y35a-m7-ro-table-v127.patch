@@ -1,0 +1,115 @@
+--- /dev/null
++++ b/bsd/kern/y35a_m7_ro_v127.h
+@@ -0,0 +1,112 @@
++#ifndef Y35A_M7_RO_V127_H
++#define Y35A_M7_RO_V127_H
++
++#include "y35a_m7_probe_table_v1.h"
++
++/* The v1 table forward-declares ops. The v19 adapter returns it by value.
++ * The actual leases and samples stay within AUX. */
++struct y35a_a306_lease_v10;
++struct y35a_a306_sample_v10;
++struct y35a_a306_provider_v127;
++struct v127_pshold;
++
++typedef enum {
++    Y35A_A306_GATE_GDSCR, Y35A_A306_GATE_ID0, Y35A_A306_GATE_ID1,
++    Y35A_A306_GATE_ID2, Y35A_A306_GATE_SCR0, Y35A_A306_GATE_S2CR0,
++    Y35A_A306_GATE_S2CR1, Y35A_A306_GATE_CB1, Y35A_A306_GATE_CB2,
++    Y35A_A306_GATE_REG_COUNT
++} y35a_a306_gate_reg_v2;
++
++typedef enum {
++    Y35A_A306_GATE_UNVERIFIED, Y35A_A306_GATE_STOP, Y35A_A306_GATE_PASS
++} y35a_a306_gate_status_v2;
++
++struct y35a_a306_ops_v10 {
++    void *ctx;
++    int (*acquire_read)(void *, struct y35a_a306_lease_v10 *);
++    int (*release_read)(void *, void *);
++    int (*read32)(void *, uint32_t, uint32_t *);
++    y35a_a306_gate_status_v2 (*check_smmu_ro)(void *, y35a_a306_gate_reg_v2,
++                                              struct y35a_a306_sample_v10 *);
++};
++
++/* The audio adapter returns its complete snapshot, including the v1 result. */
++struct v127_activity {
++    unsigned audio_writes, amp_writes, lpass_writes, beep_calls;
++    unsigned rail_writes[4];
++};
++
++struct v127_sample {
++    uint32_t sid, address, value;
++    int rc;
++};
++
++struct v127_snapshot {
++    struct y35a_m7_result_v1 dispatch;
++    struct y35a_audio_m1_rail_id expected[4];
++    bool reads_verified, spmi_read8, read_func_sel;
++    struct v127_activity activity;
++    unsigned spmi_count, gpio_count, read_faults;
++    struct v127_sample spmi[16], gpio[4];
++};
++
++_Static_assert(sizeof(struct y35a_m7_boot_mask_v2) == 12, "M7 v2 ABI");
++_Static_assert(sizeof(struct y35a_m7_probes_v1) == 40, "M7 table ABI");
++_Static_assert(sizeof(struct y35a_m7_result_v1) == 5, "M7 result ABI");
++_Static_assert(sizeof(struct y35a_a306_ops_v10) == 40, "A306 v10 ABI");
++_Static_assert(sizeof(struct v127_snapshot) == 384, "audio v19 ABI");
++
++extern struct y35a_a306_ops_v10 y35a_a306_ro_v127(struct y35a_a306_provider_v127 *);
++extern struct v127_snapshot v127_audio_probe(const char *, size_t,
++    const struct y35a_m7_audio_ro_v1 *, const struct v127_activity *);
++extern enum y35a_m7_status_v1 v127_wcnss_ro(void *);
++extern enum y35a_m7_status_v1 v127_pshold_ro(struct v127_pshold *);
++
++/* One stack frame per synchronous dispatch. No default board permissions. */
++struct y35a_m7_board_v127 {
++    struct y35a_a306_provider_v127 *gpu;
++    struct y35a_a306_ops_v10 ops;
++    const struct y35a_m7_audio_ro_v1 *audio;
++    const struct v127_activity *meter;
++    struct y35a_m7_probe_inputs_v1 firmware;
++    struct v127_pshold *pshold;
++};
++
++static inline enum y35a_m7_status_v1 y35a_m7_audio_v127(void *ctx)
++{
++    const struct y35a_m7_board_v127 *board = ctx;
++    static const char request[] = "y35a_m7=2";
++    const struct v127_snapshot sample = v127_audio_probe(request, sizeof(request),
++        board->audio, board->meter);
++    const struct y35a_m7_result_v1 r = sample.dispatch;
++    if (r.invalid || r.requested != Y35A_M7_AUDIO_V5 || r.stopped) return Y35A_M7_STOP;
++    if (r.passed == Y35A_M7_AUDIO_V5 && !r.held) return Y35A_M7_PASS;
++    if (r.held == Y35A_M7_AUDIO_V5 && !r.passed) return Y35A_M7_HOLD;
++    return Y35A_M7_STOP;
++}
++
++static inline enum y35a_m7_status_v1 y35a_m7_wcnss_v127(void *ctx)
++{
++    struct y35a_m7_board_v127 *board = ctx;
++    return v127_wcnss_ro(&board->firmware);
++}
++
++static inline enum y35a_m7_status_v1 y35a_m7_pshold_v127(void *ctx)
++{
++    const struct y35a_m7_board_v127 *board = ctx;
++    return v127_pshold_ro(board->pshold);
++}
++
++static inline struct y35a_m7_probes_v1 y35a_m7_bind_v127(struct y35a_m7_board_v127 *board)
++{
++    board->ops = y35a_a306_ro_v127(board->gpu);
++    return (struct y35a_m7_probes_v1){
++        .a306_m1 = &board->ops,
++        .ctx = board,
++        .audio_v5_ro = y35a_m7_audio_v127,
++        .wcnss_v2_ro = y35a_m7_wcnss_v127,
++        .pshold_status_ro = y35a_m7_pshold_v127
++    };
++}
++
++#endif

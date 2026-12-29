@@ -1,0 +1,25 @@
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1238,7 +1238,7 @@
+ 
+ #include "y35a_m7_boot_reader_v2.h"
+ #ifdef Y35A_M7_BOOT_CALLER
+-#include "y35a_m7_probe_table_v1.h"
++#include "y35a_m7_ro_v127.h"
+ extern void IOLog(const char *format, ...) __printflike(1, 2);
+ 
+ static void
+@@ -1260,10 +1260,9 @@
+ 	 * of the shutdown mode. Missing board bindings still produce HOLD. */
+ 	char request[] = "y35a_m7=0";
+ 	request[sizeof(request) - 2] = "0123456789abcdef"[fields.probes];
+-	/* Keep board inputs empty. The status query uses the default halt
+-	 * selector regardless of the command line's shutdown mode. */
+-	struct y35a_m7_probe_inputs_v1 inputs = {0};
+-	const struct y35a_m7_probes_v1 probes = y35a_m7_probe_table_v1(&inputs);
++	/* Only the validated probe nibble reaches this synchronous read-only table. */
++	struct y35a_m7_board_v127 board = {0};
++	const struct y35a_m7_probes_v1 probes = y35a_m7_bind_v127(&board);
+ 	const struct y35a_m7_result_v1 result =
+ 	    y35a_m7_probe_dispatch_v1(request, sizeof(request), &probes);
+ 	IOLog("Y35A M7 requested=0x%x passed=0x%x held=0x%x stopped=0x%x invalid=%u\n",
