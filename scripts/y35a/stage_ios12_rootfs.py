@@ -23,6 +23,11 @@ DSC = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 FSTAB_REL = "private/etc/fstab"
 JETSAM_REL = LD + "/com.apple.jetsamproperties.J81.plist"
 JETSAM_BOARDS = {"J81": JETSAM_REL, "N61": LD + "/com.apple.jetsamproperties.N61.plist"}
+EN0_PLIST = LD + "/com.unixnu.y35a.en0.plist"
+EN0_BIN = "/private/var/y35a/y35a_en0_static_ip"
+EN0_CTL_DAEMON = "/private/var/y35a/y35a_ctl_daemon_v6_ios"
+EN0_STATIC_IP = "192.0.2.2/24"
+EN0_WAIT_SECS = "60"
 # W6-4: stock 16G102 fstab names /dev/disk0s1 hfs + /dev/disk0s2 hfs; launchd boot task "fstab"
 # (mount -vat nonfs, RequireSuccess) shuts down on failure. Y35A root is APFS and /private/var is
 # pre-mounted by the kernel (y35a-data-mount), so the staged fstab lists only the root update.
@@ -76,7 +81,8 @@ def classify(name: str, job: dict) -> str:
 
 
 def plan(inv: dict, profile: str, keep_other: bool, beacon_tag: str, root_dev: str | None = None,
-         jetsam_profile: str | None = None, jetsam_board: str = "J81") -> dict:
+         jetsam_profile: str | None = None, jetsam_board: str = "J81",
+         en0_static_ip_plist: bool = False, en0_plist_exec: str | None = None) -> dict:
     if profile not in ("stage-a-beacon", "stage-b-springboard"):
         raise ValueError(profile)
     jobs = inv["launchdaemons"]
@@ -106,6 +112,9 @@ def plan(inv: dict, profile: str, keep_other: bool, beacon_tag: str, root_dev: s
     if jetsam_profile:
         adds.append({"path": JETSAM_BOARDS[jetsam_board], "source": "generated", "kind": "jetsam", "jetsam": dict(JETSAM_256),
                      "note": "overlay replaces stock plist; must be covered by merged TrustCache/ad-hoc policy only if signed path checks it (plists are data, not code)"})
+    if en0_static_ip_plist:
+        adds.append({"path": EN0_PLIST, "source": "generated", "kind": "en0-plist",
+                     "en0_exec_after": en0_plist_exec or EN0_CTL_DAEMON})
     summary = {}
     for c in classes.values():
         summary[c] = summary.get(c, 0) + 1
@@ -145,6 +154,13 @@ def build(man: dict, out: str, trustcache: str, beacon_root: str | None) -> dict
             ov_d = {k: {"ActiveSoftMemoryLimit": v, "InactiveHardMemoryLimit": v} for k, v in a["jetsam"].items()}
             plistlib.dump({"Version": 4, "Daemon": {"Default": {"Global": {"ExecuteAllowed": 1}}, "Override": ov_d}},
                           open(dst, "wb"), fmt=plistlib.FMT_BINARY)
+        elif a.get("kind") == "en0-plist":
+            plistlib.dump({"Label": "com.unixnu.y35a.en0",
+                           "ProgramArguments": [EN0_BIN, EN0_STATIC_IP, "--wait-secs", EN0_WAIT_SECS,
+                                                "--exec-after", a["en0_exec_after"]],
+                           "RunAtLoad": True, "LaunchOnlyOnce": True, "StandardOutPath": "/dev/console",
+                           "StandardErrorPath": "/dev/console", "UserName": "root"},
+                          open(dst, "wb"), fmt=plistlib.FMT_XML)
         elif a["path"] == BEACON_MARK:
             open(dst, "w").write(f"Y35A-BEACON launchd-alive {man['beacon_tag']}\n")
         elif a["path"] == BEACON_PLIST:
@@ -176,9 +192,15 @@ def main(argv=None) -> int:
     ap.add_argument("--jetsam-profile", choices=["y35a-256mb"], help="W6-4: conservative 256MB jetsam overrides")
     ap.add_argument("--jetsam-board", choices=["J81", "N61"], default="J81",
                      help="goal1: jetsamproperties plist board id; default J81 is byte-identical to legacy, N61 selects com.apple.jetsamproperties.N61.plist")
+    ap.add_argument("--en0-static-ip-plist", action="store_true",
+                     help="opt-in: stage com.unixnu.y35a.en0.plist LaunchDaemon for en0 static-IP bring-up "
+                          "(default off, byte-identical overlay output)")
+    ap.add_argument("--en0-plist-exec", help="override the --exec-after target invoked by the en0 "
+                                              "static-IP LaunchDaemon (default: y35a_ctl_daemon_v6_ios)")
     a = ap.parse_args(argv)
     inv = json.load(open(a.inventory))
-    man = plan(inv, a.profile, not a.quarantine_other, a.tag, a.fstab_root_dev, a.jetsam_profile, a.jetsam_board)
+    man = plan(inv, a.profile, not a.quarantine_other, a.tag, a.fstab_root_dev, a.jetsam_profile, a.jetsam_board,
+               a.en0_static_ip_plist, a.en0_plist_exec)
     if man["missing_stock"]:
         print(json.dumps(man["missing_stock"]), file=sys.stderr); return 4
     if a.dry_run:
