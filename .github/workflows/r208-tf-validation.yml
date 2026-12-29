@@ -8,6 +8,16 @@ on:
         required: true
         default: false
         type: boolean
+      enable_cache_trial_write:
+        description: Opt-in R208 NativeSdcc cache-trial write instrumentation (default false = byte-identical)
+        required: false
+        default: false
+        type: boolean
+      enable_cache_restore:
+        description: Opt-in R208 NativeSdcc cache-trial verify-and-restore (implies enable_cache_trial_write; default false = byte-identical)
+        required: false
+        default: false
+        type: boolean
   pull_request:
     paths:
       - '.github/workflows/r208-tf-validation.yml'
@@ -258,14 +268,24 @@ jobs:
       - name: Compile R208 NativeSdcc object
         env:
           R208_DRIVER_ARTIFACT_NAME: r208-native-storage-drivers-${{ github.run_id }}
+          ENABLE_CACHE_TRIAL_WRITE: ${{ inputs.enable_cache_trial_write }}
+          ENABLE_CACHE_RESTORE: ${{ inputs.enable_cache_restore }}
         run: |
+          CACHE_TRIAL_FLAGS=()
+          if [ "$ENABLE_CACHE_TRIAL_WRITE" = "true" ]; then
+            CACHE_TRIAL_FLAGS+=(--enable-cache-trial-write)
+          fi
+          if [ "$ENABLE_CACHE_RESTORE" = "true" ]; then
+            CACHE_TRIAL_FLAGS+=(--enable-cache-restore)
+          fi
           python scripts/ci/compile_r208_sdcard.py \
             --component QcomSdcc \
             --xnu-source "$RUNNER_TEMP/xnu" \
             --generated-headers "$RUNNER_TEMP/xnu-dst" \
             --iostorage-source "$RUNNER_TEMP/IOStorageFamily" \
             --repo-root "$GITHUB_WORKSPACE" \
-            --output "$RUNNER_TEMP/r208/QcomSdcc/NativeSdcc.o"
+            --output "$RUNNER_TEMP/r208/QcomSdcc/NativeSdcc.o" \
+            ${CACHE_TRIAL_FLAGS[@]+"${CACHE_TRIAL_FLAGS[@]}"}
       - name: Verify and assemble hash-bound R208 storage driver bundle
         env:
           BUNDLE_NAME: r208-native-storage-drivers-${{ github.run_id }}
