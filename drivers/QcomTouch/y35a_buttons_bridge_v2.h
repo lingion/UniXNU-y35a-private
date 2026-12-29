@@ -94,8 +94,8 @@
 #ifndef UNIXNU_Y35A_BUTTONS_BRIDGE_V2_H_
 #define UNIXNU_Y35A_BUTTONS_BRIDGE_V2_H_
 
-#include <cstddef>
-#include <cstdint>
+#include <stddef.h>
+#include <stdint.h>
 
 #include "y35a_phys_buttons_core_v2.h"
 #include "y35a_vkey_home_hit_v2.h"

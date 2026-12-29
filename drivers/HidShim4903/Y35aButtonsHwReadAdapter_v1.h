@@ -60,8 +60,8 @@
 #ifndef UNIXNU_Y35A_BUTTONS_HW_READ_ADAPTER_V1_H_
 #define UNIXNU_Y35A_BUTTONS_HW_READ_ADAPTER_V1_H_
 
-#include <cstddef>
-#include <cstdint>
+#include <stddef.h>
+#include <stdint.h>
 
 namespace y35a_buttons_hw_adapter_v1 {
 

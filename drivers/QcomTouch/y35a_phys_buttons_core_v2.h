@@ -125,8 +125,8 @@
 #ifndef UNIXNU_Y35A_PHYS_BUTTONS_CORE_V2_H_
 #define UNIXNU_Y35A_PHYS_BUTTONS_CORE_V2_H_
 
-#include <cstddef>
-#include <cstdint>
+#include <stddef.h>
+#include <stdint.h>
 
 namespace y35a_phys_buttons_v2 {
 

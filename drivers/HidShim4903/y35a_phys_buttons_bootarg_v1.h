@@ -40,7 +40,7 @@
 #ifndef UNIXNU_Y35A_PHYS_BUTTONS_BOOTARG_V1_H_
 #define UNIXNU_Y35A_PHYS_BUTTONS_BOOTARG_V1_H_
 
-#include <cstddef>
+#include <stddef.h>
 
 namespace y35a_phys_buttons_bootarg_v1 {
 
