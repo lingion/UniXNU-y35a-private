@@ -124,6 +124,9 @@ template <class IO> class SdciController {
   struct CacheScan {
     CacheLbaProof sample;
     uint8_t sector[512];  // reuse the EXT_CSD buffer for the backup GPT
+    // An independently mounted child can exclude aliases without arming a trial.
+    const CacheLbaProof *mountPin = nullptr;
+    uint32_t firstUsable = 0, lastUsable = 0;
   };
   sdcc::StoreWindow cachePage;  // populated only by a CRC-verified cache lookup
 
@@ -186,7 +189,10 @@ template <class IO> class SdciController {
   struct Deadline {
     uint64_t last;
     uint64_t end;
+    TickSource now;  // child uses milliseconds, trial uses absolute ticks
   };
+  // A clock that stops advancing must not hold the controller gate forever.
+  static constexpr unsigned kMaxTimedPolls = 30000u * 1000u / 10u;  // 10 us delay
 
   bool beginDeadline(Deadline &d) {
     // The first timed CMD13 precedes the proof. CMD25 and CMD6 separately
@@ -194,14 +200,15 @@ template <class IO> class SdciController {
     if (!kCacheProtocolVerified || !ready || !rca || !cacheNow || !cacheTimeout) {
       error = 12; return false;
     }
-    d.last = cacheNow();
+    d.now = cacheNow;
+    d.last = d.now();
     if (cacheTimeout > UINT64_MAX - d.last) { error = 10; return false; }
     d.end = d.last + cacheTimeout;
     return true;
   }
 
   bool inTime(Deadline &d) {
-    const uint64_t now = cacheNow();
+    const uint64_t now = d.now();
     if (now < d.last || now >= d.end) { error = 10; return false; }
     d.last = now;
     return true;
@@ -212,12 +219,13 @@ template <class IO> class SdciController {
   bool waitCacheEvent(Deadline &d, bool commandComplete) {
     constexpr uint32_t kHostErrors = 0xffff8000u;
     constexpr uint32_t kBusy = 0x1fu;  // CMD/DAT inhibit, DAT active, write/read active
-    while (inTime(d)) {
+    for (unsigned i = 0; i < kMaxTimedPolls && inTime(d); ++i) {
       status = io.read32(0x30);
       if (status & kHostErrors) { error = 5; return false; }
       if (commandComplete ? (status & 1u) : !(io.read32(0x24) & kBusy)) return inTime(d);
       io.delay();  // pacing only
     }
+    error = 10;
     return false;
   }
 
@@ -241,7 +249,7 @@ template <class IO> class SdciController {
   bool waitForTran(bool allowProgramming, Deadline &d) {
     constexpr uint32_t kTranReady = (4u << 9) | (1u << 8);
     constexpr uint32_t kProgramming = 7u << 9;
-    while (inTime(d)) {
+    for (unsigned i = 0; i < kMaxTimedPolls && inTime(d); ++i) {
       if (!runCommand(13, uint32_t(rca) << 16, sdcc::TRANS_NONE, nullptr, 1, &d)) return false;
       if (!inTime(d)) return false;  // a late TRAN is still a timeout
       const uint32_t cs = response;
@@ -252,6 +260,7 @@ template <class IO> class SdciController {
       }
       io.delay();
     }
+    error = 10;
     return false;
   }
 
@@ -282,11 +291,12 @@ template <class IO> class SdciController {
     return true;
   }
 
-  bool waitStatus(uint32_t mask) {
+  bool waitStatus(uint32_t mask, Deadline *budget = nullptr) {
     for (unsigned i = 0; i < 50000; ++i) {
+      if (budget && !inTime(*budget)) return false;
       status = io.read32(0x30);
       if (status & 0xffff8000U) { error = 2; return false; }
-      if ((status & mask) == mask) return true;
+      if ((status & mask) == mask) return !budget || inTime(*budget);
       io.delay();
     }
     error = 1; return false;
@@ -324,7 +334,8 @@ template <class IO> class SdciController {
 
  private:
   bool runCommand(unsigned index, uint64_t argument, sdcc::Trans trans,
-                  uint8_t *data, uint64_t blocks, Deadline *budget) {
+                  uint8_t *data, uint64_t blocks, Deadline *budget,
+                  const sdcc::StoreWindow *child = nullptr) {
     if (!ready && !(index == 5 || index == 7 || index == 8)) { error = 4; return false; }
     // Sleep/wake or re-selection ends the attested card session.
     if (index == 5 || index == 7) resetCacheSession();
@@ -334,7 +345,20 @@ template <class IO> class SdciController {
       if (write) closeCachePage();
       error = 4; return false;
     }
-    if (write) {
+    if (child) {
+      // Only the private v2 callbacks supply this window. Public command(),
+      // writeSectors() and the one-shot trial never receive it.
+      const bool transfer = (index == 25 && trans == sdcc::TRANS_WR_MULTI) ||
+                            (index == 18 && trans == sdcc::TRANS_RD_MULTI);
+      const bool flush = index == 6 && argument == kFlushArg &&
+                         trans == sdcc::TRANS_NONE && blocks == 1;
+      if (!budget || !ready || cacheSessionValid() || writesEnabled || cacheWriteIssued ||
+          flushPending || !child->valid() || child->last >= capacity ||
+          !(flush || (transfer && child->contains(static_cast<uint32_t>(argument),
+                                                  static_cast<unsigned>(blocks))))) {
+        error = 12; return false;
+      }
+    } else if (write) {
       // Only the complete first page, in one command. The source of this
       // absolute limit is the verified GPT, never the requested LBA or count.
       const bool allowed = index == 25 && trans == sdcc::TRANS_WR_MULTI &&
@@ -372,7 +396,7 @@ template <class IO> class SdciController {
     // Command register encodings are byte-identical to the device-proven
     // read-only path: 0x1b for no-data R1/R1B (index<<8 | busy-response 0b11
     // | CRC 0x8 | idx 0x10) and 0x3a when a PIO data phase follows (0x20).
-    if (index == 25) cacheWriteIssued = true;
+    if (index == 25 && !child) cacheWriteIssued = true;
     io.write16(0x0e, static_cast<uint16_t>((index << 8) | (data ? 0x3a : 0x1b)));
     if (budget ? !waitCacheEvent(*budget, true) : !waitStatus(1)) return false;
     response = io.read32(0x10);
@@ -384,35 +408,50 @@ template <class IO> class SdciController {
     if (data) {
       if (trans == sdcc::TRANS_WR_MULTI) {
         for (unsigned block = 0; block < blocks; ++block) {
-          if (!waitStatus(0x10) || !(io.read32(0x24) & (1u << 10))) {
-            recover(index); error = 6; return false;
+          if (!waitStatus(0x10, budget) || !(io.read32(0x24) & (1u << 10))) {
+            if (!child) recover(index);
+            if (!error) error = 6;
+            return false;
           }
           io.write32(0x30, 0x10);  // acknowledge this block's Buffer Write Ready
           for (unsigned i = 0; i < 512; i += 4) io.write32(0x20, u32(data + block * 512 + i));
         }
-        if (!waitStatus(2)) { recover(index); return false; }
-        io.write32(0x30, 2);
       } else {
         // During a trial the preimage, recheck and readback must each wait
         // for every block. Keep the original transport for ordinary reads.
-        const bool trialRead = index == 18 && cacheSessionValid();
+        const bool perBlock = index == 18 && (child || cacheSessionValid());
         const unsigned bytes = static_cast<unsigned>(blocks) * 512;
-        const unsigned unit = trialRead ? 512 : bytes;
+        const unsigned unit = perBlock ? 512 : bytes;
         for (unsigned pos = 0; pos < bytes; pos += unit) {
-          if (!waitStatus(0x20)) { recover(index); return false; }
-          if (!(io.read32(0x24) & (1U << 11))) { recover(index); error = 6; return false; }
-          if (trialRead) io.write32(0x30, 0x20);
+          if (!waitStatus(0x20, budget)) {
+            if (!child) recover(index);
+            return false;
+          }
+          if (!(io.read32(0x24) & (1U << 11))) {
+            if (!child) recover(index);
+            error = 6;
+            return false;
+          }
+          if (perBlock) io.write32(0x30, 0x20);
           for (unsigned i = pos; i < pos + unit; i += 4) {
             const uint32_t value = io.read32(0x20);
             for (unsigned b = 0; b < 4; ++b) data[i + b] = static_cast<uint8_t>(value >> (8 * b));
           }
         }
-        if (!trialRead) io.write32(0x30, 0x20);
-        if (!waitStatus(2)) { recover(index); return false; }
-        io.write32(0x30, 2);
+        if (!perBlock) io.write32(0x30, 0x20);
       }
-      if (status & 0x100) { recover(index); return false; }  // auto-CMD12 error
-      if (!waitDatRelease()) { recover(index); return false; }
+      // On a child failure quarantine the controller at the caller. Never
+      // start an untimed recovery command past the child's absolute deadline.
+      if (!waitStatus(2, budget)) {
+        if (!child) recover(index);
+        return false;
+      }
+      io.write32(0x30, 2);
+      if (status & 0x100) {  // auto-CMD12 error
+        if (!child) recover(index);
+        return false;
+      }
+      if (!budget && !waitDatRelease()) { recover(index); return false; }
     }
     if (budget) return waitCacheEvent(*budget, false);  // includes R1b DAT release
     if (!idle()) return false;
@@ -568,14 +607,16 @@ template <class IO> class SdciController {
     return true;
   }
 
-  bool aliasesCache(const uint8_t *entry, uint32_t first, uint32_t last) const {
+  bool aliasesCache(const uint8_t *entry, uint32_t first, uint32_t last,
+                    const CacheLbaProof *pin) const {
     // A NUL-terminated cache label with a dirty tail failed the strict match.
     const uint8_t cacheName[12] = {'c', 0, 'a', 0, 'c', 0, 'h', 0, 'e', 0, 0, 0};
     if (!memcmp(entry + 56, cacheName, sizeof(cacheName))) return true;
     // All scans after binding know the target even for entries before it.
-    if (!cacheProof.rca) return false;
-    return (first <= cacheProof.cache.last && last >= cacheProof.cache.first) ||
-           !memcmp(entry + 16, cacheProof.partitionGuid, 16);
+    if (!pin && cacheProof.rca) pin = &cacheProof;
+    if (!pin) return false;
+    return (first <= pin->cache.last && last >= pin->cache.first) ||
+           !memcmp(entry + 16, pin->partitionGuid, 16);
   }
 
   // A trial compares every declared array byte as it streams. The two
@@ -607,6 +648,8 @@ template <class IO> class SdciController {
     if (scan) {
       scan->sample.primaryCrc = stored;
       if (!checkGptMirror(sector, scan->sector, total, scan->sample, backupArray)) return false;
+      scan->firstUsable = firstUsable;
+      scan->lastUsable = lastUsable;
     }
     bool found = false;
     uint32_t acc = 0xffffffffU;
@@ -627,7 +670,8 @@ template <class IO> class SdciController {
           const bool used = memcmp(entry, empty, 16) != 0;
           const bool wide = u32(entry + 36) || u32(entry + 44);
           if (!entryNameIs(entry, name)) {
-            if (scan && used && (wide || first > last || aliasesCache(entry, first, last))) {
+            if (scan && used &&
+                (wide || first > last || aliasesCache(entry, first, last, scan->mountPin))) {
               error = 14; return false;
             }
             continue;

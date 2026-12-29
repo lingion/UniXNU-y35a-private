@@ -18,6 +18,10 @@
 #include "HidShimEventService.h"
 
 #include "y35a_ctl_inject_selectors_v1.h"
+#if HIDSHIM_PHASEC_WIRE12
+#include "y35a_m7_boot_mask_v2.h"
+#include "y35a_phys_buttons_bootarg_v1.h"
+#endif
 
 extern "C" {
 mach_msg_return_t mach_msg_send_from_kernel_with_options(mach_msg_header_t *msg,
@@ -81,6 +85,39 @@ bool HidShimEventService::init(OSDictionary *dictionary) {
 }
 
 #if HIDSHIM_PHASEC_WIRE12
+// Decode the whole line: y35a_m7=800 is hexadecimal even without 0x.
+// The codec validates reserved bits and applies explicit zero overrides.
+static constexpr size_t kButtonBootLineBytes = 256;
+static uint32_t buttonDesktopFlags(const char *args) {
+  y35a_m7_boot_mask_v2 mask = {};
+  return y35a_m7_parse_v2(args, kButtonBootLineBytes, &mask) == 0 ? mask.desktop : 0;
+}
+
+static bool physicalButtonsRequested() {
+  const char *args = PE_boot_args();
+  if (!y35a_phys_buttons_bootarg_v1::Y35aPhysButtonsBootArgEnabled() ||
+      !(buttonDesktopFlags(args) & Y35A_M7_V2_PHYS_BUTTONS)) return false;
+
+  // PE can synthesize a positive value from bit 10 alone. Require the raw
+  // opt-in token too. The codec already checked termination and uniqueness.
+  constexpr char optIn[] = "y35a_phys_buttons=1";
+  size_t start = 0;
+  for (size_t end = 0; end < kButtonBootLineBytes; ++end) {
+    if (args[end] && args[end] != ' ' && args[end] != '\t') continue;
+    if (end - start == sizeof(optIn) - 1 && !memcmp(args + start, optIn, end - start)) return true;
+    if (!args[end]) break;
+    start = end + 1;
+  }
+  return false;
+}
+
+bool HidShimEventService::vkeyHomeEnabled() {
+  uint32_t value = 0;
+  if (PE_parse_boot_argn("y35a_vkey_home_v2", &value, int(sizeof(value))))
+    return value != 0;
+  return (buttonDesktopFlags(PE_boot_args()) & Y35A_M7_V2_VKEY_HOME_V2) != 0;
+}
+
 // _IOHIDServiceCreate -> IOCreatePlugInInterfaceForService looks up
 // IOCFPlugInTypes[<service plugin type>] and loads that kext-relative bundle;
 // without it IOServiceOpen('HIDD') is never issued (W42A root cause).
@@ -173,11 +210,13 @@ bool HidShimEventService::start(IOService *provider) {
   if (primaryUsagePage() == 0x0D) {
     uint32_t raw = 0;
     const bool opt = PE_parse_boot_argn(kHidShimHomeTestArg, &raw, int(sizeof(raw)));
-    if (opt && hidwire12::homeTestPeriodSec(raw)) {
+    const bool physical = physicalButtonsRequested();
+    if ((opt && raw != 0) || vkeyHomeEnabled() || physical) {
       HidShimButtons *btn = new HidShimButtons;
       if (btn && btn->init() && btn->attach(this)) {
         if (btn->start(this)) {
           _buttons = btn;
+          if (physical) btn->startPhysicalKeys();
         } else {
           IOLog("Y35A-HID: buttons start fail\n");
           btn->detach(this);
@@ -913,6 +952,7 @@ bool HidShimButtons::start(IOService *provider) {
 }
 
 void HidShimButtons::stop(IOService *provider) {
+  stopPhysicalKeys();  // release held keys while the wire client is live
   native_hid_btn_started = 0;
   native_hid_btn_open = 0;
   if (_timer) {
@@ -928,6 +968,7 @@ void HidShimButtons::stop(IOService *provider) {
 }
 
 void HidShimButtons::free() {
+  stopPhysicalKeys();
   if (_timer) {
     _timer->cancelTimeout();
     if (_loop) _loop->removeEventSource(_timer);

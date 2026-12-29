@@ -357,7 +357,9 @@ jobs:
                ("NativeSdcard.cpp", "SdCardBus.h", "SdCardCore.h")),
               ("QcomSdcc", "userdata-window", "NativeSdcc.cpp", [
                   "_native_sdcc_probe_bound", "_native_sdcc_started", "_native_sdcc_store_attached"],
-               ("NativeSdcc.cpp", "SdciCore.h", "PersistStore.h")),
+               ("NativeSdcc.cpp", "SdciCore.h", "PersistStore.h",
+                "y35a_sdcc_cache_rw_jail_v1.h", "y35a_cache_blk_guard_v2.h",
+                "y35a_sdcc_cache_subdev_v1.h")),
           ]
           expected_components = contract.get("storage_driver_bundle", {}).get("components")
           if not isinstance(expected_components, list) or len(expected_components) != len(components):

@@ -43,6 +43,21 @@ class InputBundleProducerContract(unittest.TestCase):
         for record in records:
             self.assertEqual(record["sha256"], PRODUCER.sha256(ROOT / record["path"]))
 
+    def test_button_sources_and_external_mask_codec(self):
+        units = list(PRODUCER.compile_units())
+        self.assertEqual([Path(source).name for _, source, _ in units], [
+            "NativeQupI2c.cpp", "NativeHidDigitizer.cpp", "IOHIDDevice4903.cpp",
+            "Y35aPhysicalKeys.cpp", "Y35aPhysButtonsGlue_v2.cpp",
+        ])
+        self.assertEqual(len({obj for _, _, obj in units}), len(units))
+        for component, source, _ in units:
+            self.assertEqual(PRODUCER.COMPONENTS[component]["files"].count(source), 1)
+        files = PRODUCER.COMPONENTS["HidShim4903"]["files"]
+        for header in ("y35a_m7_boot_mask_v2.h", "y35a_m7_probe_dispatch_v1.h"):
+            self.assertIn("drivers/HidShim4903/" + header, files)
+        with self.assertRaisesRegex(SystemExit, "defines AUX symbols"):
+            PRODUCER.check_mask_linkage(Path("libQcomInput.a"), {"_y35a_m7_parse_v2"}, {})
+
     def test_source_closure_fails_closed(self):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaisesRegex(SystemExit, "closure incomplete"):

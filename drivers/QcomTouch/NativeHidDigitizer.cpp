@@ -331,23 +331,19 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
     selfTestOn = true;
     IOLog("Y35A-TOUCH: selftest armed\n");
   }
-  // v120 Home v2 draft (builds on v1's AWS-buttons-digitizer-hook-v1-
-  // report.md): gates the raw pre-clamp HomeHitTesterV2 hook pollFrame()
-  // runs under NATIVE_HID_PHASEB. Parsed unconditionally so a Phase-A-only
-  // build still compiles/runs this exact boot-arg + homeHit.setConfig() +
-  // homeBridge wiring path. v2: also wires homeBridge's single-source
-  // activeCount dedup sink (AWS-buttons-digitizer-hook-v2-report.md) --
-  // SetEdgeCallback() is set unconditionally (cheap, a no-op until
-  // Enable()), but Enable()/Disable() stay tied to the same boot-arg so
-  // the bridge is exactly as default-off as v1's homeHit path was.
+#if NATIVE_HID_PHASEB && HIDSHIM_PHASEC_WIRE12
+  homeHitCfg.enabled = HidShimEventService::vkeyHomeEnabled();
+#else
+  // Standalone touch builds have no wire peer or desktop-mask dependency.
   uint32_t vkeyHomeV2 = 0;
   (void)PE_parse_boot_argn("y35a_vkey_home_v2", &vkeyHomeV2, sizeof(vkeyHomeV2));
   homeHitCfg.enabled = (vkeyHomeV2 == 1);
+#endif
   homeHit.setConfig(homeHitCfg);
   homeBridge.SetEdgeCallback(&NativeHidDigitizer::HomeBridgeTrampoline, this);
   if (homeHitCfg.enabled) {
     homeBridge.Enable();
-    IOLog("Y35A-TOUCH: y35a_vkey_home_v2=1 raw pre-clamp Home hook armed (bridge-routed)\n");
+    IOLog("Y35A-TOUCH: raw pre-clamp Home hook armed (bridge-routed)\n");
   } else {
     homeBridge.Disable(0);
   }
@@ -466,6 +462,12 @@ IOReturn NativeHidDigitizer::newReportDescriptor(
 void NativeHidDigitizer::pollTick(OSObject *owner, IOTimerEventSource *timer) {
   NativeHidDigitizer *self = static_cast<NativeHidDigitizer *>(owner);
   if (!self->online || timer != self->pollTimer) return;
+#if NATIVE_HID_PHASEB && HIDSHIM_PHASEC_WIRE12
+  // Sample once per work-loop tick, independent of F11 failures and retries.
+  HidShimButtons *buttons = self->events ? self->events->buttonsPeer() : nullptr;
+  if (buttons && buttons->physicalKeysEnabled())
+    buttons->pollPhysicalKeys(mach_absolute_time());
+#endif
   // A brief lift may be gone by the next tick. Retry once without inferring
   // a lift from a failed read or decode.
   if (!self->pollFrame()) self->pollFrame();
@@ -502,6 +504,10 @@ void NativeHidDigitizer::pollTick(OSObject *owner, IOTimerEventSource *timer) {
     // Polling has ended. Retire the snapshot and all Phase B slots, including
     // contacts outside the five-slot report. stopPolling() drains this callback.
     self->online = false;
+#if NATIVE_HID_PHASEB && HIDSHIM_PHASEC_WIRE12
+    self->homeBridge.Disable(mach_absolute_time());
+    if (buttons) buttons->stopPhysicalKeys();
+#endif
     if (self->bus) self->bus->setFramePolling(false);
     native_hid_digitizer_started = 0;
     IOLockLock(self->gate);
@@ -533,6 +539,13 @@ void NativeHidDigitizer::stopPolling() {
     pollTimer = nullptr;
   }
   if (pollLoop) { pollLoop->release(); pollLoop = nullptr; }
+#if NATIVE_HID_PHASEB && HIDSHIM_PHASEC_WIRE12
+  // Drain before releasing the peer or any of its mapped registers.
+  homeBridge.Disable(mach_absolute_time());
+  for (unsigned i = 0; i < y35a_vkey_v2::kMaxFingerSlots; ++i) homeHit.reset(i);
+  HidShimButtons *buttons = events ? events->buttonsPeer() : nullptr;
+  if (buttons) buttons->stopPhysicalKeys();
+#endif
 }
 
 namespace {
@@ -766,14 +779,8 @@ bool NativeHidDigitizer::pollFrame() {
       const bool consumed = homeHit.classify(fg.id, fg.on, fg.x, fg.y, &hitKey,
                                               &pressEdge, &releaseEdge);
 #if HIDSHIM_PHASEC_WIRE12
-      // v2: route through ButtonsBridge's single-source activeCount dedup
-      // (homeBridge.OnVkeyEdge) instead of calling buttonsPeer()->
-      // dispatchKey() directly -- this touch/vkey Home edge can no longer
-      // double-fire against a concurrent edge from another finger slot, or
-      // from a future phys-buttons path sharing this same bridge instance
-      // (AWS-buttons-digitizer-hook-v2-report.md). HomeBridgeTrampoline
-      // resolves buttonsPeer() lazily, only on the merged 0<->nonzero
-      // transition; OnVkeyEdge itself drops non-Home VKeys internally.
+      // F11 owns Home. Merge simultaneous fingers before dispatching to
+      // the same Consumer peer that receives the three physical keys.
       if (pressEdge) homeBridge.OnVkeyEdge(hitKey, true, readDone);
       if (releaseEdge) homeBridge.OnVkeyEdge(hitKey, false, readDone);
 #endif

@@ -45,6 +45,7 @@
 class IOWorkLoop;
 class IOTimerEventSource;
 class HidShimButtons;
+struct Y35aPhysicalKeys;
 
 #if HIDSHIM_PHASEC_WIRE12
 // One queue and one send right per HIDD connection, even before selector 0.
@@ -102,14 +103,9 @@ class HidShimEventService : public IOHIDEventService {
   virtual IOReturn setWirePort(HidShimWireClient &client, mach_port_t port);
   virtual IOReturn setWireOpen(HidShimWireClient &client, bool open);
   void closeWireClient(HidShimWireClient &client);
-  // v2 buttons bundle: y35a_phys_buttons_core_v2.h + y35a_buttons_bridge_v2.h
-  // + y35a_vkey_home_hit_v2.h + Y35aPhysButtonsGlue_v2.{h,cpp} +
-  // Y35aButtonsHwReadAdapter_v1.h, gated by y35a_phys_buttons_bootarg_v1.h
-  // -- zero v1 files. Lets both v120 buttons wiring points (phys poller +
-  // touch/vkey path) resolve the Consumer Control peer once at start(),
-  // per AWS-buttons-v120-integration-patch-plan-v2.md's "dispatchKey
-  // accessor" section. Null before start() creates _buttons (boot-arg
-  // gate false) or after stop()/free() tears it down.
+  // The pre-clamp hit tester and its Consumer Control sink share this gate.
+  static bool vkeyHomeEnabled();
+  // Borrowed until stop(). The digitizer drains its poll loop before stop().
   HidShimButtons *buttonsPeer() const { return _buttons; }
   // y35a_ctl_inject v1 (default-off, y35a_ctl_inject=1; see
   // y35a_ctl_inject_selectors_v1.h + v120-hidshim-ctl-inject-selectors-
@@ -152,8 +148,7 @@ class HidShimEventService : public IOHIDEventService {
   hidphaseb::ContactTracker _tracker;
   hidphaseb::HidEventRing _ring;
 #if HIDSHIM_PHASEC_WIRE12
-  // Child Consumer Control service, created by start() only when
-  // y35a_hid_home_test=<N> is set (default off). Owned by this service.
+  // Owned peer for virtual Home, physical keys or the explicit Home test.
   HidShimButtons *_buttons;
 #endif
 #if HIDSHIM_PHASEC_WIRE12
@@ -179,12 +174,12 @@ class HidShimEventService : public IOHIDEventService {
 // Consumer-page button injection service, matching ios-sweet SweetHIDButtons
 // (0058-sweet-hid-event-services.patch): a second IOHIDEventService with
 // PrimaryUsagePage 0x0C / PrimaryUsage 0x01 (Consumer Control), publishing
-// kIOHIDEventTypeKeyboard events for kHIDUsage_Csmr_Menu (Home, 0x40).
+// kIOHIDEventTypeKeyboard events for Home, Volume Up/Down and Power.
 // backboardd binds the button handling to this usage pair, so it must be a
 // service of its own, not a digitizer child. Inherits HidShimEventService so
 // the 'HIDD' user client and queue layout are reused with a private queue.
-// Default off: start() arms a timer only when y35a_hid_home_test=<N> is set.
-// The periodic press never touches PMIC/SPMI registers.
+// Only y35a_hid_home_test arms the synthetic timer. Physical keys run on
+// the digitizer's poll loop and have their own default-off gate.
 class HidShimButtons : public HidShimEventService {
   OSDeclareDefaultStructors(HidShimButtons)
 
@@ -195,10 +190,16 @@ class HidShimButtons : public HidShimEventService {
   void free() override;
 
   IOReturn dispatchKey(uint32_t usage, bool down, uint64_t timestamp);
+  bool physicalKeysEnabled() const { return _physicalKeys != nullptr; }
+  void pollPhysicalKeys(uint64_t timestamp);
+  void stopPhysicalKeys();
   // Home presses issued so far (locked by the source contract test).
   uint32_t homePresses() const { return _home.presses; }
 
  private:
+  friend class HidShimEventService;
+  void startPhysicalKeys();
+  Y35aPhysicalKeys *_physicalKeys = nullptr;
   static void homeTestFired(OSObject *owner, IOTimerEventSource *sender);
   void homeTestTick();
   // Consumer Control identity (ios-sweet SweetHIDButtons getPrimaryUsage*).

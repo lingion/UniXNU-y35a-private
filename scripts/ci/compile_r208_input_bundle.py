@@ -27,6 +27,10 @@ ARCHIVE_NAME = "libQcomInput.a"
 BUNDLE_DIR = "InputBundle"
 MANIFEST_NAME = "driver-bundle.json"
 SCHEMA = "r208-input-bundle-v1"
+HID_BUTTON_SOURCES = (
+    "drivers/HidShim4903/Y35aPhysicalKeys.cpp",
+    "drivers/HidShim4903/Y35aPhysButtonsGlue_v2.cpp",
+)
 # Order is part of the consumer contract (INPUT_DRIVER_COMPONENTS).
 COMPONENTS = {
     "QcomQupI2c": {
@@ -54,7 +58,9 @@ COMPONENTS = {
                   "drivers/HidShim4903/HidShimEventService.h",
                   "drivers/HidShim4903/HidShimEventService.cpp",
                   "drivers/HidShim4903/Y35aPhysButtonsGlue_v2.h",
-                  "drivers/HidShim4903/Y35aPhysButtonsGlue_v2.cpp",
+                  *HID_BUTTON_SOURCES,
+                  "drivers/HidShim4903/y35a_m7_boot_mask_v2.h",
+                  "drivers/HidShim4903/y35a_m7_probe_dispatch_v1.h",
                   "drivers/HidShim4903/Y35aButtonsHwReadAdapter_v1.h",
                   "drivers/HidShim4903/y35a_phys_buttons_bootarg_v1.h",
                   "drivers/HidShim4903/y35a_ctl_inject_selectors_v1.h"],
@@ -187,6 +193,25 @@ def compile_flags(xnu: Path, generated: Path, repo: Path, sdk: str, clang: str) 
     return flags
 
 
+def compile_units():
+    # IOHIDDevice4903.cpp already includes HidShimEventService.cpp.
+    for component, config in COMPONENTS.items():
+        yield component, config["entry"], f"{component}.o"
+    for source in HID_BUTTON_SOURCES:
+        yield "HidShim4903", source, Path(source).stem + ".o"
+
+
+def check_mask_linkage(archive: Path, defined: set[str], env: dict[str, str]) -> None:
+    # XNU force-loads both archives. AUX v18 owns the entire codec.
+    codec = {"_y35a_m7_parse_v2", "_y35a_m7_encode_v2", "_y35a_m7_decode_v2"}
+    overlap = defined & codec
+    if overlap:
+        raise SystemExit("InputBundle defines AUX symbols: " + ", ".join(sorted(overlap)))
+    imports = _run(["/usr/bin/xcrun", "nm", "-u", "-j", str(archive)], env)
+    if codec.intersection(imports.split()) != {"_y35a_m7_parse_v2"}:
+        raise SystemExit("InputBundle must import only _y35a_m7_parse_v2 from the M7 codec")
+
+
 def cmd_compile(args) -> int:
     repo, xnu = args.repo_root.resolve(strict=True), args.xnu_source.resolve(strict=True)
     generated = args.generated_headers.resolve(strict=True)
@@ -202,17 +227,17 @@ def cmd_compile(args) -> int:
     work.mkdir(parents=True, exist_ok=True)
     base = compile_flags(xnu, generated, repo, sdk, clang)
     objects, steps = [], []
-    for component, config in COMPONENTS.items():
-        obj = work / f"{component}.o"
-        argv = base + ["-c", str(repo / config["entry"]), "-o", str(obj)]
+    for component, source, filename in compile_units():
+        obj = work / filename
+        argv = base + ["-c", str(repo / source), "-o", str(obj)]
         result = subprocess.run(argv, capture_output=True, text=True, env=env, check=False)
-        steps.append({"component": component, "argv": argv, "exit_code": result.returncode,
-                      "stderr": result.stderr})
+        steps.append({"component": component, "source": source, "argv": argv,
+                      "exit_code": result.returncode, "stderr": result.stderr})
         if result.returncode:
             (args.output / "compile-report.json").write_text(json.dumps(steps, indent=2) + "\n")
             if result.stderr:
                 sys.stderr.write(result.stderr + "\n")
-            raise SystemExit(f"{component} compile failed; report preserved")
+            raise SystemExit(f"{source} compile failed; report preserved")
         objects.append(obj)
     combined = work / "QcomInput.o"
     _run(["/usr/bin/xcrun", "ld", "-r", "-arch", "arm64", "-o", str(combined),
@@ -224,9 +249,10 @@ def cmd_compile(args) -> int:
     producer = {"mode": "compile", "clang": clang,
                 "clang_version": _run([clang, "--version"], env), "sdk": sdk,
                 "objects": [{"path": o.name, "sha256": sha256(o)} for o in objects + [combined]],
-                "steps": [{k: s[k] for k in ("component", "exit_code")} for s in steps]}
-    manifest = build_manifest(archive, sources, symbols=archive_defined_symbols(archive),
-                              producer=producer)
+                "steps": [{k: s[k] for k in ("component", "source", "exit_code")} for s in steps]}
+    defined = archive_defined_symbols(archive)
+    check_mask_linkage(archive, defined, env)
+    manifest = build_manifest(archive, sources, symbols=defined, producer=producer)
     print(write_bundle(args.output, archive, manifest))
     return 0
 

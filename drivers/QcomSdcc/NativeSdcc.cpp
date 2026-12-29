@@ -9,16 +9,15 @@
 #include <libkern/c++/OSData.h>
 #include <libkern/crypto/sha2.h>
 #include <kern/clock.h>
-#if defined(Y35A_SDCC_CACHE_TRIAL_VERIFIED) && Y35A_SDCC_CACHE_TRIAL_VERIFIED == 1
 #include <mach/mach_time.h>
 #if !defined(__arm64__) && !defined(__aarch64__)
 #include <pexpert/arm/boot.h>
-#endif
 #endif
 #include <pexpert/pexpert.h>
 
 #include "PersistStore.h"
 #include "SdciCore.h"
+#include "y35a_sdcc_cache_subdev_v1.h"
 
 #ifndef Y35A_SDCC_CACHE_RESTORE_ALLOWED
 #define Y35A_SDCC_CACHE_RESTORE_ALLOWED 0
@@ -133,6 +132,16 @@ class NativeSdcc : public IOBlockStorageDevice {
   uint8_t *extCsd = nullptr, *staging = nullptr;
   uint64_t capacity = 0;
   bool online = false;
+  friend class NativeSdccCache;
+  sdcc::CacheSubdevice cache;
+  void publishCacheChild(IOService *provider);
+  bool trialActive();
+  bool cacheReady();
+  bool cachePinCurrentLocked(const y35a_cache_v2_target &pin, y35a_cache_v2_proof *out);
+  uint64_t cacheTransfer(unsigned op, uint32_t lba, uint32_t count, void *data, uint64_t end);
+  bool cacheFlush(uint32_t argument, uint64_t end);
+  bool cacheDat(uint64_t end);
+  uint32_t cacheStatus(uint64_t end);
   sdcc::SdccStore<SdciController<SdccPorts>> store;  // Phase 2 contract surface
   IOReturn readSectors(uint64_t sector, uint32_t bytes);
  public:
@@ -495,7 +504,7 @@ bool NativeSdcc::start(IOService *provider)
   sdccStage(kStageMmio);
   gate = IOLockAlloc();
   extCsd = static_cast<uint8_t *>(IOMalloc(512));
-  staging = static_cast<uint8_t *>(IOMalloc(kTransferBytes));
+  staging = static_cast<uint8_t *>(IOMallocAligned(kTransferBytes, 512));
   if (!gate || !extCsd || !staging) return false;
 
   // Phase 1 acceptance sequence (SPEC §4): resume the handed-over card,
@@ -558,6 +567,7 @@ bool NativeSdcc::start(IOService *provider)
   native_sdcc_started = 1;
   gSdccInstance = this;
   native_sdcc_read_checkpoint(this);
+  if (gptOk) publishCacheChild(provider);
   registerService();
   sdccStage(kStageReady);
   IOLog("NativeSdcc: ready, registerService done (read-only)\n");
@@ -569,6 +579,7 @@ IOReturn NativeSdcc::readSectors(uint64_t sector, uint32_t bytes)
   if (!online || !bytes || (bytes & 511) || bytes > kTransferBytes ||
       sector >= capacity || bytes / 512 > capacity - sector) return kIOReturnBadArgument;
   if (!card.readSectors(static_cast<uint32_t>(sector), bytes / 512, staging)) {
+    if (cache.active()) cache.revoke(EIO);
     __atomic_fetch_add(&native_sdcc_read_failures, 1, __ATOMIC_RELAXED);
     return kIOReturnIOError;
   }
@@ -592,7 +603,11 @@ IOReturn NativeSdcc::doAsyncReadWrite(IOMemoryDescriptor *buffer, UInt64 block, 
                                                ? kTransferBytes : count * 512 - actual);
     result = readSectors(block + actual / 512, bytes);
     if (result) break;
-    if (buffer->writeBytes(actual, staging, bytes) != bytes) { result = kIOReturnIOError; break; }
+    if (buffer->writeBytes(actual, staging, bytes) != bytes) {
+      if (cache.active()) cache.revoke(EIO);
+      result = kIOReturnIOError;
+      break;
+    }
     actual += bytes;
   }
   IOLockUnlock(gate);
@@ -600,11 +615,262 @@ IOReturn NativeSdcc::doAsyncReadWrite(IOMemoryDescriptor *buffer, UInt64 block, 
   return kIOReturnSuccess;
 }
 
+// Re-read the user area and both GPT copies under the same lock as dispatch.
+// scanGpt fills the unique partition GUID separately from StorePartition::typeGuid.
+bool NativeSdcc::cachePinCurrentLocked(const y35a_cache_v2_target &pin, y35a_cache_v2_proof *out)
+{
+  // Exclude overlaps and duplicate GUIDs even before the named entry.
+  decltype(card)::CacheLbaProof expected{};
+  expected.cache.first = Y35A_SDCC_CACHE_FIRST_LBA;
+  expected.cache.last = Y35A_SDCC_CACHE_LAST_LBA;
+  memcpy(expected.partitionGuid, pin.partition_guid, sizeof(expected.partitionGuid));
+  decltype(card)::CacheScan scan{};
+  scan.mountPin = &expected;
+  const auto &proof = scan.sample;
+  const bool matches = cacheReady() &&
+         card.command(8, 0, sdcc::TRANS_RD1, scan.sector, 1) &&
+         card.matchesUserArea(scan.sector) && card.canFlushCache(scan.sector) &&
+         card.scanGpt("cache", &scan.sample.cache, &scan) &&
+         proof.cache.first == pin.first_lba && proof.cache.last == pin.last_lba &&
+         !memcmp(proof.partitionGuid, pin.partition_guid, 16) &&
+         !memcmp(proof.cache.typeGuid, pin.type_guid, 16) &&
+         !memcmp(proof.diskGuid, pin.disk_guid, 16);
+  if (!matches || !out) return matches;
+  // scanGpt with CacheScan checked reciprocal headers, both CRCs, every
+  // declared byte of the two arrays and the complete UTF-16LE label.
+  const uint8_t name[] = {'c', 0, 'a', 0, 'c', 0, 'h', 0, 'e', 0};
+  memcpy(out->primary.name_utf16le, name, sizeof(name));
+  out->primary.target = pin;
+  out->primary.verified = 1;
+  out->backup = out->primary;
+  out->card_sectors = card.sectors();
+  out->sector_bytes = 512;
+  out->first_usable = scan.firstUsable;
+  out->last_usable = scan.lastUsable;
+  out->media_verified = out->mirrors_verified = out->unique_nonoverlap = 1;
+  out->cache_enabled = out->flush_supported = 1;
+  return true;
+}
+
+namespace {
+uint64_t cacheNowMs() {
+  uint64_t ns = 0;
+  absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+  return ns / 1000000;
+}
+
+sdcc::StoreWindow cacheWindow() {
+  sdcc::StoreWindow window;
+  window.first = Y35A_SDCC_CACHE_FIRST_LBA;
+  window.last = Y35A_SDCC_CACHE_LAST_LBA;
+  window.enabled = true;
+  return window;
+}
+
+IOReturn cacheResult(int result) {
+  switch (result) {
+    case 0: return kIOReturnSuccess;
+    case EINVAL: return kIOReturnBadArgument;
+    case EROFS: return kIOReturnNotWritable;
+    case ETIMEDOUT: return kIOReturnTimeout;
+    default: return kIOReturnIOError;
+  }
+}
+}  // namespace
+
+bool NativeSdcc::trialActive() {
+  IOService *provider = getProvider();
+  return !provider || provider->getProperty("unixnu,cache-grant") ||
+         card.cacheSessionValid() || card.writesEnabled || card.cacheWriteIssued;
+}
+
+bool NativeSdcc::cacheReady() {
+  return online && card.readyForStore() && card.rca == kHandoffRca &&
+         capacity == Y35A_CACHE_V2_CARD_SECTORS && !trialActive();
+}
+
+// Only the mounted domain can reach these synchronous callbacks. No trial
+// flag, approved page, or public writeSectors() permission is ever armed.
+uint64_t NativeSdcc::cacheTransfer(unsigned op, uint32_t lba, uint32_t count,
+                                   void *data, uint64_t end) {
+  const bool write = op == Y35A_CACHE_V2_WRITE;
+  if ((!write && op != Y35A_CACHE_V2_READ) || !cache.dispatching(write) ||
+      !cacheReady() || data != staging || !count || count > kTransferBytes / 512) return 0;
+  const auto window = cacheWindow();
+  decltype(card)::Deadline d{cacheNowMs(), end, cacheNowMs};
+  if (!card.runCommand(write ? 25 : 18, lba, write ? sdcc::TRANS_WR_MULTI : sdcc::TRANS_RD_MULTI,
+                       staging, count, &d, &window) || (write && !card.waitForTran(true, d))) {
+    card.ready = false;
+    return 0;
+  }
+  return uint64_t(count) * 512;
+}
+
+bool NativeSdcc::cacheFlush(uint32_t argument, uint64_t end) {
+  if (!cache.dispatching(true) || !cacheReady()) return false;
+  const auto window = cacheWindow();
+  decltype(card)::Deadline d{cacheNowMs(), end, cacheNowMs};
+  return card.runCommand(6, argument, sdcc::TRANS_NONE, nullptr, 1, &d, &window);
+}
+
+bool NativeSdcc::cacheDat(uint64_t end) {
+  if (!cache.dispatching(true) || !cacheReady()) return false;
+  decltype(card)::Deadline d{cacheNowMs(), end, cacheNowMs};
+  return card.waitCacheEvent(d, false);
+}
+
+uint32_t NativeSdcc::cacheStatus(uint64_t end) {
+  if (!cache.dispatching(true) || !cacheReady()) return 0;
+  decltype(card)::Deadline d{cacheNowMs(), end, cacheNowMs};
+  if (!card.runCommand(13, uint32_t(card.rca) << 16, sdcc::TRANS_NONE, nullptr, 1, &d))
+    return 0;
+  return card.response;
+}
+
+// A distinct 512-byte-sector device. IOBlockStorageDriver obtains the
+// child's media writability from reportWriteProtection, never the parent.
+class NativeSdccCache : public IOBlockStorageDevice {
+  OSDeclareDefaultStructors(NativeSdccCache)
+  NativeSdcc *owner = nullptr;
+ public:
+  bool start(IOService *provider) override {
+    auto *device = OSDynamicCast(NativeSdcc, provider);
+    if (!device || !IOBlockStorageDevice::start(provider)) return false;
+    device->retain();
+    owner = device;
+    return true;
+  }
+  void stop(IOService *provider) override {
+    IOLockLock(owner->gate);
+    owner->cache.close();
+    IOLockUnlock(owner->gate);
+    IOBlockStorageDevice::stop(provider);
+  }
+  void free() override {
+    if (owner) owner->release();
+    IOBlockStorageDevice::free();
+  }
+  IOReturn doEjectMedia() override { return kIOReturnUnsupported; }
+  IOReturn doFormatMedia(UInt64) override { return kIOReturnNotWritable; }
+  UInt32 doGetFormatCapacities(UInt64 *, UInt32) const override { return 0; }
+  char *getVendorString() override { return const_cast<char *>("Qualcomm"); }
+  char *getProductString() override { return const_cast<char *>("Y35A eMMC cache"); }
+  char *getRevisionString() override { return const_cast<char *>("1"); }
+  char *getAdditionalDeviceInfoString() override { return const_cast<char *>("GPT cache"); }
+  IOReturn reportBlockSize(UInt64 *value) override { *value = 512; return kIOReturnSuccess; }
+  IOReturn reportMaxValidBlock(UInt64 *value) override {
+    *value = Y35A_SDCC_CACHE_SECTORS - 1;
+    return kIOReturnSuccess;
+  }
+  IOReturn reportEjectability(bool *value) override { *value = false; return kIOReturnSuccess; }
+  IOReturn reportRemovability(bool *value) override { *value = false; return kIOReturnSuccess; }
+  IOReturn reportMediaState(bool *present, bool *changed) override {
+    IOLockLock(owner->gate);
+    *present = owner->online && owner->cache.active();
+    IOLockUnlock(owner->gate);
+    if (changed) *changed = false;
+    return kIOReturnSuccess;
+  }
+  bool isWritable() {
+    IOLockLock(owner->gate);
+    const bool writable = owner->cache.isWritable();
+    IOLockUnlock(owner->gate);
+    return writable;
+  }
+  IOReturn reportWriteProtection(bool *value) override {
+    *value = !isWritable();
+    return kIOReturnSuccess;
+  }
+  IOReturn getWriteCacheState(bool *value) override { *value = false; return kIOReturnSuccess; }
+  IOReturn setWriteCacheState(bool) override { return kIOReturnUnsupported; }
+  IOReturn doSynchronizeCache() override {
+    IOLockLock(owner->gate);
+    const int rc = owner->cache.synchronizeCache();
+    IOLockUnlock(owner->gate);
+    return cacheResult(rc);
+  }
+  IOReturn doSynchronize(UInt64 block, UInt64 count, IOOptionBits) override {
+    if (block >= Y35A_SDCC_CACHE_SECTORS || count > Y35A_SDCC_CACHE_SECTORS - block)
+      return kIOReturnBadArgument;
+    return doSynchronizeCache();
+  }
+  IOReturn doAsyncReadWrite(IOMemoryDescriptor *buffer, UInt64 block, UInt64 count,
+                            IOStorageAttributes *, IOStorageCompletion *completion) override {
+    if (!buffer || !completion || !completion->action) return kIOReturnBadArgument;
+    const auto direction = buffer->getDirection();
+    if (direction != kIODirectionIn && direction != kIODirectionOut) return kIOReturnBadArgument;
+    const unsigned op = direction == kIODirectionOut ? Y35A_CACHE_V2_WRITE : Y35A_CACHE_V2_READ;
+    uint64_t actual = 0;
+    IOLockLock(owner->gate);
+    const int rc = owner->cache.transfer(op, block, count, *buffer, owner->staging,
+                                          kTransferBytes, actual);
+    IOLockUnlock(owner->gate);
+    if (rc == EINVAL || rc == EROFS) return cacheResult(rc);
+    completion->action(completion->target, completion->parameter, cacheResult(rc), actual);
+    return kIOReturnSuccess;
+  }
+};
+OSDefineMetaClassAndStructors(NativeSdccCache, IOBlockStorageDevice)
+
+void NativeSdcc::publishCacheChild(IOService *provider) {
+  const auto *args = static_cast<const boot_args *>(PE_state.bootArgs);
+  auto *data = OSDynamicCast(OSData, provider->getProperty("unixnu,cache-mount-v2"));
+  sdcc::CacheMountRecord record{};
+  if (!args || !data || data->getLength() != sizeof(record) || !data->getBytesNoCopy()) return;
+  memcpy(&record, data->getBytesNoCopy(), sizeof(record));
+  // There is one sdhc1. Never replay its boot record after stop/free, even
+  // if a fresh driver object is allocated at the same address after a fault.
+  static uint64_t consumed = 0;
+  const uint64_t incarnation = cacheLba(record.incarnation);
+  uint64_t previous = __atomic_load_n(&consumed, __ATOMIC_ACQUIRE);
+  if (incarnation <= previous) return;
+  const y35a_cache_v2_ops ops = {
+    this, [](void *) { return cacheNowMs(); }, 30000,
+    [](void *ctx, unsigned op, uint32_t lba, uint32_t count, void *buf, uint64_t end) {
+      return static_cast<NativeSdcc *>(ctx)->cacheTransfer(op, lba, count, buf, end);
+    },
+    [](void *ctx) -> int { return static_cast<NativeSdcc *>(ctx)->cacheReady(); },
+    [](void *ctx, uint32_t arg, uint64_t end) -> int {
+      return static_cast<NativeSdcc *>(ctx)->cacheFlush(arg, end);
+    },
+    [](void *ctx, uint64_t end) -> int { return static_cast<NativeSdcc *>(ctx)->cacheDat(end); },
+    [](void *ctx, uint64_t end) { return static_cast<NativeSdcc *>(ctx)->cacheStatus(end); }
+  };
+  IOLockLock(gate);
+  bool mounted = cache.mount(record, args->CommandLine, sizeof(args->CommandLine),
+      trialActive(), ops, [](void *ctx, const y35a_cache_v2_target &pin, y35a_cache_v2_proof *out) {
+        return static_cast<NativeSdcc *>(ctx)->cachePinCurrentLocked(pin, out);
+      });
+  if (mounted && !__atomic_compare_exchange_n(&consumed, &previous, incarnation, false,
+                                               __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+    cache.revoke(EROFS);
+    mounted = false;
+  }
+  IOLockUnlock(gate);
+  if (!mounted) return;
+
+  // Never call into matching, termination or completion under the PIO gate.
+  auto *child = new NativeSdccCache;
+  bool started = false;
+  if (child && child->init(nullptr) && child->attach(this)) {
+    started = child->start(this);
+    if (started) child->registerService();
+    else child->detach(this);
+  }
+  if (child) child->release();
+  if (!started) {
+    IOLockLock(gate);
+    cache.revoke(EIO);
+    IOLockUnlock(gate);
+  }
+}
+
 void NativeSdcc::stop(IOService *provider)
 {
   // Phase 1 PIO completes every transfer synchronously under the gate, so no
   // device operation can outlive the driver; quiescing is just closing state.
   if (gate) IOLockLock(gate);
+  cache.close();
   card.resetCacheSession();
   online = false;
   native_sdcc_ready = 0;
@@ -616,7 +882,7 @@ void NativeSdcc::free()
 {
   store.detach();
   if (gSdccInstance == this) gSdccInstance = nullptr;
-  if (staging) { IOFree(staging, kTransferBytes); staging = nullptr; }
+  if (staging) { IOFreeAligned(staging, kTransferBytes); staging = nullptr; }
   if (extCsd) { IOFree(extCsd, 512); extCsd = nullptr; }
   if (gate) { IOLockFree(gate); gate = nullptr; }
   if (hcMapping) { hcMapping->release(); hcMapping = nullptr; }
@@ -666,6 +932,7 @@ unsigned NativeSdcc::storeGptCheck() {
   if (!gate) return 0xff;
   IOLockLock(gate);
   unsigned result = store.gptCheck();
+  if (result && cache.active()) cache.revoke(EIO);
   IOLockUnlock(gate);
   return result;
 }
@@ -962,6 +1229,7 @@ bool NativeSdcc::cacheTrial(uint64_t approvedFirst, const uint8_t *approvedDiges
       !trialBoot.advance(BootTrial::Staged, BootTrial::Running)) return false;
   IOLockLock(gate);
   const auto &g = trialBoot.grant;
+  if (cache.active()) cache.revoke(EROFS);
   // The v4 caller can only request the exact staged operation. Never send a
   // caller-controlled buffer to the controller, even after a successful match.
   const bool ok = online && native_sdcc_gpt_ok == 1 &&
