@@ -342,16 +342,23 @@ def main():
     p.add_argument('--device-profile', choices=sorted(_DEVICE_PROFILES), default=None,
         help='Opt-in: override model/compatible/target-type/product-name/product-model '
              'consistently (omitted by default, zero byte change)')
+    p.add_argument('--product-id-hex',type=str,default=None,
+        help='Opt-in: publish /product/product-id from hex-encoded bytes (omitted by default, zero byte change)')
+    p.add_argument('--soc-generation',type=str,default=None,
+        help="Opt-in: publish /arm-io/soc-generation as a NUL-terminated ASCII string (omitted by default, zero byte change)")
     p.add_argument('--publish-qup6', action='store_true',
                    help='Publish /arm-io/qup_i2c6 only (requires QUP6 isolation in the input driver)')
     p.add_argument('--publish-qup6-amp', action='store_true',
                    help='Include QUP6 with shared BAM and spkamp metadata (requires verified board data and QUP6 isolation)')
     a=p.parse_args()
+    product_id=bytes.fromhex(a.product_id_hex) if a.product_id_hex is not None else None
+    soc_generation=a.soc_generation.encode('ascii')+b'\0' if a.soc_generation is not None else None
     blob=make_tree_with_peripherals(random_seed=os.urandom(64), physical_base=a.physical_base,
         memory_size=a.memory_size, chip_id=a.chip_id, maxvnodes=a.maxvnodes,
         publish_soc_low=a.publish_soc_low, publish_reserved_memory=a.publish_reserved_memory,
         publish_pronto=a.publish_pronto, add_wlan_mac=a.add_wlan_mac, device_profile=a.device_profile,
-        publish_qup6=a.publish_qup6, publish_qup6_amp=a.publish_qup6_amp)
+        publish_qup6=a.publish_qup6, publish_qup6_amp=a.publish_qup6_amp,
+        product_id=product_id, soc_generation=soc_generation)
     a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_bytes(blob)
     print('Experimental Y35A ADT:',len(blob),'bytes; one CPU, GICv2, initialized UARTDM; not hardware-boot validated')
 if __name__=='__main__':main()
