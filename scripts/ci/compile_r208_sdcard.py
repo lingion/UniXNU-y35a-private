@@ -261,6 +261,13 @@ def main() -> int:
                              "Y35A_SDCC_CACHE_RESTORE_ALLOWED=1 (Stage-2 "
                              "verify-and-restore). Implies --enable-cache-trial-write. "
                              "Default is off.")
+    parser.add_argument("--restore-page-include", type=Path, default=None,
+                        help="Opt-in only: path to a C header defining the "
+                             "verified recovery page bytes for the "
+                             "Y35A_SDCC_CACHE_RESTORE_PAGE_INCLUDE macro. Only "
+                             "used with --enable-cache-restore. "
+                             "Default is None, which leaves the macro "
+                             "undefined (byte-identical build, unchanged).")
     args = parser.parse_args()
     if args.enable_cache_restore:
         args.enable_cache_trial_write = True
@@ -268,6 +275,9 @@ def main() -> int:
         raise SystemExit(
             "--enable-cache-trial-write/--enable-cache-restore only apply to "
             "--component QcomSdcc")
+    if args.restore_page_include is not None and not args.enable_cache_restore:
+        raise SystemExit(
+            "--restore-page-include only applies with --enable-cache-restore")
 
     xnu = args.xnu_source.resolve(strict=True)
     generated = args.generated_headers.resolve(strict=True)
@@ -345,6 +355,9 @@ def main() -> int:
         command.append("-DY35A_SDCC_CACHE_TRIAL_VERIFIED=1")
     if args.enable_cache_restore:
         command.append("-DY35A_SDCC_CACHE_RESTORE_ALLOWED=1")
+    if args.restore_page_include is not None:
+        page_include = args.restore_page_include.resolve(strict=True)
+        command.append(f'-DY35A_SDCC_CACHE_RESTORE_PAGE_INCLUDE="{page_include}"')
     include_roots = [
         xnu / "iokit", xnu / "osfmk", xnu / "bsd", xnu / "libkern",
         xnu / "pexpert", xnu / "EXTERNAL_HEADERS", xnu / "config",

@@ -18,6 +18,11 @@ on:
         required: false
         default: false
         type: boolean
+      restore_page_include:
+        description: 'Opt-in path (relative to repo root) to a verified recovery page header forwarded as --restore-page-include; only used with enable_cache_restore. Default empty = unchanged (byte-identical).'
+        required: false
+        default: ''
+        type: string
   pull_request:
     paths:
       - '.github/workflows/r208-tf-validation.yml'
@@ -270,6 +275,7 @@ jobs:
           R208_DRIVER_ARTIFACT_NAME: r208-native-storage-drivers-${{ github.run_id }}
           ENABLE_CACHE_TRIAL_WRITE: ${{ inputs.enable_cache_trial_write }}
           ENABLE_CACHE_RESTORE: ${{ inputs.enable_cache_restore }}
+          RESTORE_PAGE_INCLUDE: ${{ inputs.restore_page_include }}
         run: |
           CACHE_TRIAL_FLAGS=()
           if [ "$ENABLE_CACHE_TRIAL_WRITE" = "true" ]; then
@@ -278,6 +284,10 @@ jobs:
           if [ "$ENABLE_CACHE_RESTORE" = "true" ]; then
             CACHE_TRIAL_FLAGS+=(--enable-cache-restore)
           fi
+          RESTORE_PAGE_INCLUDE_FLAGS=()
+          if [ -n "$RESTORE_PAGE_INCLUDE" ]; then
+            RESTORE_PAGE_INCLUDE_FLAGS+=(--restore-page-include "$RESTORE_PAGE_INCLUDE")
+          fi
           python scripts/ci/compile_r208_sdcard.py \
             --component QcomSdcc \
             --xnu-source "$RUNNER_TEMP/xnu" \
@@ -285,7 +295,8 @@ jobs:
             --iostorage-source "$RUNNER_TEMP/IOStorageFamily" \
             --repo-root "$GITHUB_WORKSPACE" \
             --output "$RUNNER_TEMP/r208/QcomSdcc/NativeSdcc.o" \
-            ${CACHE_TRIAL_FLAGS[@]+"${CACHE_TRIAL_FLAGS[@]}"}
+            ${CACHE_TRIAL_FLAGS[@]+"${CACHE_TRIAL_FLAGS[@]}"} \
+            ${RESTORE_PAGE_INCLUDE_FLAGS[@]+"${RESTORE_PAGE_INCLUDE_FLAGS[@]}"}
       - name: Verify and assemble hash-bound R208 storage driver bundle
         env:
           BUNDLE_NAME: r208-native-storage-drivers-${{ github.run_id }}
