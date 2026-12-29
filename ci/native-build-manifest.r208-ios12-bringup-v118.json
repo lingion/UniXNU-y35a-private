@@ -330,11 +330,11 @@
     ],
     "created_at": "2026-12-29T06:53:16Z",
     "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "55d3106f11e99853077ad775ad7a82e607b7ae9",
+    "head_sha": "55d3106f11e99853077ad775ad97a82e607b7ae9",
     "name": "r208-input-bundle-52500170827",
     "run_id": 52500170827,
     "workflow_name": "R208 input validation",
-    "source_sha": "55d3106f11e99853077ad775ad7a82e607b7ae9"
+    "source_sha": "55d3106f11e99853077ad775ad97a82e607b7ae9"
   },
   "keystore_driver_artifact": {
     "archive": {
@@ -463,10 +463,10 @@
       }
     },
     "driver_pins": {
-      "commit": "55d3106f11e99853077ad775ad7a82e607b7ae9",
+      "commit": "55d3106f11e99853077ad775ad97a82e607b7ae9",
       "display_commit": "ae7196d46eafe615940efbc9cef17f946993e646",
       "display_run_id": 52341355990,
-      "input_commit": "55d3106f11e99853077ad775ad7a82e607b7ae9",
+      "input_commit": "55d3106f11e99853077ad775ad97a82e607b7ae9",
       "input_run_id": 52500170827,
       "keystore_commit": "abdd613fc19e9ec0d8b1ded9abd3024201f1037c",
       "keystore_run_id": 50061077032,
