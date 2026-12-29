@@ -81,19 +81,19 @@
     "archive": {
       "name": "libQcomStorage.a",
       "path": "StorageBundle/libQcomStorage.a",
-      "sha256": "dce80a12cc4acc4127003dac32d26c54b4f3881c67120207d0db2a6d7c66f187",
-      "size": 240080
+      "sha256": "80abef9b61c8c3ceb9322ec72178ff06e820c1c7d7e8ce093981396a9f2a4e9d",
+      "size": 244672
     },
-    "artifact_id": 18070131106,
-    "artifact_size_bytes": 430057,
-    "artifact_zip_digest": "sha256:61cb7d97dc7d21283df46ef9ea50281988ace241167af3e7f1107f84b2c33126",
-    "bundle_manifest_sha256": "3e6bc14408726b010ea6e287ec052110628ad8a2aa2996ed39dbb2bf2fc67e20",
+    "artifact_id": 18122178237,
+    "artifact_size_bytes": 440977,
+    "artifact_zip_digest": "sha256:3ae498f222c2e9be767830e2b07aec6a897a1a4e364ec681d364c7e7049e465d",
+    "bundle_manifest_sha256": "d63e8eaf8ec710941d43323d71a30215e7159f4a19b84b4097087b774e181870",
     "ci_provenance": {
-      "artifact_name": "r208-native-storage-drivers-52341356041",
-      "created_at": "2026-12-28T16:56:33Z",
+      "artifact_name": "r208-native-storage-drivers-52467762387",
+      "created_at": "2026-12-29T06:54:02Z",
       "head_branch": "codex/unixnu-ci-package-v2",
-      "head_sha": "ae7196d46eafe615940efbc9cef17f946993e646",
-      "run_id": 52341356041,
+      "head_sha": "643301cd7fc26192586cb125ff9be7961da82158",
+      "run_id": 52467762387,
       "workflow_name": "R208 TF validation"
     },
     "composition": {
@@ -110,17 +110,17 @@
       ],
       "archive_payload_member": {
         "extraction": {
-          "declared_member_size": 214580,
+          "declared_member_size": 219100,
           "embedded_name_bytes": 20,
           "name_format": "bsd-extended",
-          "normalized_payload_size": 214559,
+          "normalized_payload_size": 219079,
           "policy": "bsd-extended-odd-member-terminal-lf-v1",
-          "raw_member_payload_size": 214560,
+          "raw_member_payload_size": 219080,
           "trimmed_padding_hex": "0a"
         },
         "name": "QcomStorage.o",
-        "sha256": "22ad02c4b7dc5d2238eb0039b6837dd2b382c62551d32c8960774a2a633a7fca",
-        "size": 214559
+        "sha256": "36c5cf8ef536c5404eab2becda95a098f2c99742efac9ba20edfece6888eb353",
+        "size": 219079
       },
       "executed_archive_argv": [
         "xcrun",
@@ -148,8 +148,8 @@
         },
         {
           "path": "QcomSdcc/NativeSdcc.o",
-          "sha256": "79f78b286fac1061f3e50356c435b27e08a8b6fcd7d27688efe54ae85735f841",
-          "size": 32920
+          "sha256": "5c6358c9a749806ed57a3f4d81ca75b39055eabddac1870784a6e9a7f2e2b17c",
+          "size": 37624
         }
       ],
       "link_argv": [
@@ -165,29 +165,29 @@
       ],
       "output_object": {
         "path": "StorageBundle/QcomStorage.o",
-        "sha256": "22ad02c4b7dc5d2238eb0039b6837dd2b382c62551d32c8960774a2a633a7fca",
-        "size": 214559
+        "sha256": "36c5cf8ef536c5404eab2becda95a098f2c99742efac9ba20edfece6888eb353",
+        "size": 219079
       },
       "schema_version": 1
     },
     "drivers": [
       {
         "ci_provenance": {
-          "artifact_name": "r208-native-storage-drivers-52341356041",
-          "created_at": "2026-12-28T16:56:33Z",
+          "artifact_name": "r208-native-storage-drivers-52467762387",
+          "created_at": "2026-12-29T06:54:02Z",
           "head_branch": "codex/unixnu-ci-package-v2",
-          "head_sha": "ae7196d46eafe615940efbc9cef17f946993e646",
-          "run_id": 52341356041,
+          "head_sha": "643301cd7fc26192586cb125ff9be7961da82158",
+          "run_id": 52467762387,
           "workflow_name": "R208 TF validation"
         },
         "compile_report": {
           "path": "QcomSdcard/compile-report.json",
-          "sha256": "94c04ca9f9ce4c08feffda1850809b074a5a43bf90942b6e44c51ebb6fde4927",
+          "sha256": "d2b10e629c1b3c4ce2a87fabe0896cfc1c0c55a3268b774b11aacc3e99315ec8",
           "size": 8222
         },
         "component": "QcomSdcard",
         "driver_manifest": "QcomSdcard/driver-manifest.json",
-        "driver_manifest_sha256": "2840efb6f848fa0417d9c5c1f8a611b30db249094193fd36b0ca5e6f4db413d0",
+        "driver_manifest_sha256": "a91bc8d5ed437e0810a6c39d6d6b360dae4e64a065d274f367119b6ee11f4bad",
         "force_load": true,
         "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
         "object_path": "QcomSdcard/QcomSdcard-IOStorage.o",
@@ -211,26 +211,26 @@
       },
       {
         "ci_provenance": {
-          "artifact_name": "r208-native-storage-drivers-52341356041",
-          "created_at": "2026-12-28T16:56:33Z",
+          "artifact_name": "r208-native-storage-drivers-52467762387",
+          "created_at": "2026-12-29T06:54:02Z",
           "head_branch": "codex/unixnu-ci-package-v2",
-          "head_sha": "ae7196d46eafe615940efbc9cef17f946993e646",
-          "run_id": 52341356041,
+          "head_sha": "643301cd7fc26192586cb125ff9be7961da82158",
+          "run_id": 52467762387,
           "workflow_name": "R208 TF validation"
         },
         "compile_report": {
           "path": "QcomSdcc/compile-report.json",
-          "sha256": "cf4366467eb379daf98483e1262147aee973bc1937bb7c99734557b2974ad9c4",
+          "sha256": "6838eb1be5705b6149e688aaf4818df556a8f8f07f4fee08eb1d4c8e6d14a7c6",
           "size": 6436
         },
         "component": "QcomSdcc",
         "driver_manifest": "QcomSdcc/driver-manifest.json",
-        "driver_manifest_sha256": "380aa746517e0f5d1c118402aa77c15d9f5d992fb3c84bd2f000dfd8edc274b4",
+        "driver_manifest_sha256": "d389e06e8673b11a149f08506964154ceb6ef30ee4e538398de52231adcf5d14",
         "force_load": true,
         "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
         "object_path": "QcomSdcc/NativeSdcc.o",
-        "object_sha256": "79f78b286fac1061f3e50356c435b27e08a8b6fcd7d27688efe54ae85735f841",
-        "object_size": 32920,
+        "object_sha256": "5c6358c9a749806ed57a3f4d81ca75b39055eabddac1870784a6e9a7f2e2b17c",
+        "object_size": 37624,
         "order": 1,
         "required_symbols": [
           "_native_sdcc_probe_bound",
@@ -239,19 +239,19 @@
         ],
         "role": "userdata-window",
         "source_files": {
-          "drivers/QcomSdcc/NativeSdcc.cpp": "36371ff74d85b774ce525fc49ce08ed7b6520be606bbdbe911b0a2437d506b3c",
-          "drivers/QcomSdcc/PersistStore.h": "4927e5f72c5985445de9a408d45414742cbc37de4c7817b2eab69f6d096b9bd6",
-          "drivers/QcomSdcc/SdciCore.h": "e8d7061a24ddb35de6a3a8ffa0b4b6103b7c719763599599d95957fb7b57ef00"
+          "drivers/QcomSdcc/NativeSdcc.cpp": "3928ad0c44788e720fb71cc37cbef71a9b717a5e48613b48ada202ccb1a47d9b",
+          "drivers/QcomSdcc/PersistStore.h": "472e8ca971953bb9d1c846f2cc21c97adecb778ec8e4590ee2b3575dce556753",
+          "drivers/QcomSdcc/SdciCore.h": "c0e464404d1bc0b0299ab1e6dec208381c775068a1a4c49439f5de32e9d60470"
         },
         "source_path": "drivers/QcomSdcc/NativeSdcc.cpp",
-        "source_sha256": "36371ff74d85b774ce525fc49ce08ed7b6520be606bbdbe911b0a2437d506b3c",
+        "source_sha256": "3928ad0c44788e720fb71cc37cbef71a9b717a5e48613b48ada202ccb1a47d9b",
         "xnu_commit": "494ffe1c29d37ca720c37328feb83069c9641b67"
       }
     ],
     "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "ae7196d46eafe615940efbc9cef17f946993e646",
+    "head_sha": "643301cd7fc26192586cb125ff9be7961da82158",
     "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
-    "name": "r208-native-storage-drivers-52341356041",
+    "name": "r208-native-storage-drivers-52467762387",
     "producer_implementation": {
       ".github/workflows/r208-tf-validation.yml": "1673aeee510c450751f849c510ccab7349e9927d2122f2c6bcb0148bf9aa0b9f",
       "scripts/ci/compile_r208_sdcard.py": "35cf68b37528d3b664951026ef8544e6c47b6b61638f967023e3819fad021455"
@@ -260,10 +260,10 @@
       "device_run_allowed": false,
       "kernel_linked": false
     },
-    "run_id": 52341356041,
+    "run_id": 52467762387,
     "schema_version": 1,
-    "sha256": "dce80a12cc4acc4127003dac32d26c54b4f3881c67120207d0db2a6d7c66f187",
-    "size": 240080,
+    "sha256": "80abef9b61c8c3ceb9322ec72178ff06e820c1c7d7e8ce093981396a9f2a4e9d",
+    "size": 244672,
     "source_sha256": "aefce2d8b1081c2972a87be2b4c425dac92074f5f902ce7b2e7bb8591b08458e",
     "status": "passed",
     "xnu_commit": "494ffe1c29d37ca720c37328feb83069c9641b67"
@@ -308,28 +308,28 @@
   "input_driver_artifact": {
     "archive": {
       "name": "libQcomInput.a",
-      "path": "libQcomInput.a",
-      "sha256": "be3a7b0688326e8f528b398101d9fa0e3195a06c3af16e41bee39134a6fa2f24",
-      "size": 143640
+      "sha256": "57b6242b9c87d014b4fa7b5cc16ceceba95c6cb0d73ee29c99ca29d64ae43256",
+      "size": 143872
     },
-    "artifact_id": 18068734312,
-    "artifact_name": "r208-input-bundle-52341420319",
-    "artifact_size_bytes": 56878,
-    "artifact_zip_digest": "sha256:7c4cbf6bf0a5f195b6135d7eb0663ddf6ab4abe7c5adddb40f16dd50f2181cea",
+    "artifact_id": 18122077390,
+    "artifact_name": "r208-input-bundle-52467762479",
+    "artifact_size_bytes": 57114,
+    "artifact_zip_digest": "sha256:ad649ff0853af38c515f522c929b9643884127a1cfcf9a03f549d04779bcdaf2",
     "bundle_manifest": {
       "path": "driver-bundle.json",
-      "sha256": "6119db6e5d83cf6f0fe24cf6e853f6db22a267c532b9feb4e7c0d91e225f6e49"
+      "sha256": "6efe72824b634d805eada169bd9aeb8a53f892344a3ea43a4f7a844f367d9fe6",
+      "size": 5314
     },
     "components": [
       "QcomQupI2c",
       "QcomTouch",
       "HidShim4903"
     ],
-    "created_at": "2026-12-28T17:06:51Z",
+    "created_at": "2026-12-29T06:53:16Z",
     "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "ae7196d46eafe615940efbc9cef17f946993e646",
-    "name": "r208-input-bundle-52341420319",
-    "run_id": 52341420319,
+    "head_sha": "643301cd7fc26192586cb125ff9be7961da82158",
+    "name": "r208-input-bundle-52467762479",
+    "run_id": 52467762479,
     "workflow_name": "R208 input validation"
   },
   "keystore_driver_artifact": {
@@ -459,15 +459,15 @@
       }
     },
     "driver_pins": {
-      "commit": "ae7196d46eafe615940efbc9cef17f946993e646",
+      "commit": "643301cd7fc26192586cb125ff9be7961da82158",
       "display_commit": "ae7196d46eafe615940efbc9cef17f946993e646",
       "display_run_id": 52341355990,
-      "input_commit": "ae7196d46eafe615940efbc9cef17f946993e646",
-      "input_run_id": 52341420319,
+      "input_commit": "643301cd7fc26192586cb125ff9be7961da82158",
+      "input_run_id": 52467762479,
       "keystore_commit": "abdd613fc19e9ec0d8b1ded9abd3024201f1037c",
       "keystore_run_id": 50061077032,
-      "storage_commit": "ae7196d46eafe615940efbc9cef17f946993e646",
-      "storage_run_id": 52341356041,
+      "storage_commit": "643301cd7fc26192586cb125ff9be7961da82158",
+      "storage_run_id": 52467762387,
       "tmarks": {
         "display_iosurface": "0xED",
         "keystore": "0xEE",
