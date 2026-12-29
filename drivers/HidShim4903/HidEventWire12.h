@@ -125,6 +125,13 @@ static constexpr uint32_t kKeyboardStreamBytes =
 // locks the exact bounds.
 static constexpr uint16_t kConsumerPage = 0x0C;
 static constexpr uint16_t kUsageHome = 0x40;  // kHIDUsage_Csmr_Menu
+// y35a_ctl_inject v1 (default-off, see y35a_ctl_inject_selectors_v1.h):
+// standard USB HID Consumer-page usages dispatchKey() does not have a
+// constant for yet. Values are the official USB HID Usage Tables (v1.12)
+// Consumer page codes, not invented here.
+static constexpr uint16_t kUsageVolUp = 0xE9;    // Volume Increment
+static constexpr uint16_t kUsageVolDown = 0xEA;  // Volume Decrement
+static constexpr uint16_t kUsagePower = 0x30;    // Power
 static constexpr uint32_t kHomeTestMinPeriodSec = 5;
 static constexpr uint32_t kHomeTestMaxPeriodSec = 120;
 static constexpr uint32_t kHomeTestMinDelayMs = 45000;  // AppleLogo first

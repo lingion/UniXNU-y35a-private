@@ -111,6 +111,21 @@ class HidShimEventService : public IOHIDEventService {
   // accessor" section. Null before start() creates _buttons (boot-arg
   // gate false) or after stop()/free() tears it down.
   HidShimButtons *buttonsPeer() const { return _buttons; }
+  // y35a_ctl_inject v1 (default-off, y35a_ctl_inject=1; see
+  // y35a_ctl_inject_selectors_v1.h + v120-hidshim-ctl-inject-selectors-
+  // v2-draft.patch): synchronous point-tap / two-point-swipe built from
+  // swipeTestTick's own contact-stepping primitives (RawContact on
+  // kSwipeSyntheticSlot, dispatchDigitizerEvent). Bounds are validated
+  // against the live (_extentW, _extentH) by y35a_ctl_inject_v1::
+  // ValidTap/ValidSwipe before either touches _tracker/_ring. Returns
+  // kIOReturnBusy if swipeTestTick or another injectTap/Swipe call
+  // already holds kSwipeSyntheticSlot. Declared after buttonsPeer() (PR3,
+  // AWS-buttons-v120-integration-patch-plan-v2.md), not after
+  // closeWireClient() as v1 of this draft had it, to avoid re-colliding
+  // with that insertion point.
+  IOReturn injectTap(uint32_t x, uint32_t y, uint32_t durationMs);
+  IOReturn injectSwipe(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1,
+                       uint32_t durationMs);
 #endif
 
  protected:

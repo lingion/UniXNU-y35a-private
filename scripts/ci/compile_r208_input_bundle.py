@@ -56,7 +56,8 @@ COMPONENTS = {
                   "drivers/HidShim4903/Y35aPhysButtonsGlue_v2.h",
                   "drivers/HidShim4903/Y35aPhysButtonsGlue_v2.cpp",
                   "drivers/HidShim4903/Y35aButtonsHwReadAdapter_v1.h",
-                  "drivers/HidShim4903/y35a_phys_buttons_bootarg_v1.h"],
+                  "drivers/HidShim4903/y35a_phys_buttons_bootarg_v1.h",
+                  "drivers/HidShim4903/y35a_ctl_inject_selectors_v1.h"],
         "symbol": "_native_hid_shim_started",
         # Phase B (IOHID-PHASEB-DESIGN.md 2/4): event service + shared ring.
         "extra_symbols": ["_native_hid_event_service_started"],

@@ -17,6 +17,8 @@
 
 #include "HidShimEventService.h"
 
+#include "y35a_ctl_inject_selectors_v1.h"
+
 extern "C" {
 mach_msg_return_t mach_msg_send_from_kernel_with_options(mach_msg_header_t *msg,
                                                          mach_msg_size_t send_size,
@@ -396,6 +398,84 @@ void HidShimEventService::swipeTestTick() {
     _swipeTimer->cancelTimeout();
   }
 }
+
+// y35a_ctl_inject v1 (default-off, y35a_ctl_inject=1): see
+// y35a_ctl_inject_selectors_v1.h for the selector numbers, button enum and
+// bounds functions this reuses. Runs synchronously on the calling
+// externalMethod thread (IOSleep() between legs, never under _lock) so no
+// new timer/state-machine is needed; shares kSwipeSyntheticSlot with
+// swipeTestTick but never while either side is already using it (busy
+// check below). Zero MMIO: both legs go through the existing
+// dispatchDigitizerEvent() software path, exactly as swipeTestTick already
+// does.
+IOReturn HidShimEventService::injectTap(uint32_t x, uint32_t y, uint32_t durationMs) {
+  if (!_lock) return kIOReturnNotReady;
+  IOLockLock(_lock);
+  const bool ready = _wireClient != nullptr && _extentW > 0 && _extentH > 0;
+  const bool busy = _swipeHeld || _tracker.active(hidwire12::kSwipeSyntheticSlot);
+  const uint32_t extentW = _extentW, extentH = _extentH;
+  IOLockUnlock(_lock);
+  if (!ready) return kIOReturnNotReady;
+  if (busy) return kIOReturnBusy;
+  if (!y35a_ctl_inject_v1::ValidTap(x, y, durationMs, extentW, extentH))
+    return kIOReturnBadArgument;
+
+  hidphaseb::RawContact c = {};
+  c.slot = hidwire12::kSwipeSyntheticSlot;
+  c.x = x;
+  c.y = y;
+  c.z = hidwire12::kSwipeTipPressure;
+  IOLockLock(_lock);
+  _swipeHeld = true;
+  _swipeContact = c;
+  IOLockUnlock(_lock);
+  IOReturn rc = dispatchDigitizerEvent(&c, 1, mach_absolute_time());
+  IOSleep(durationMs);
+  IOLockLock(_lock);
+  _swipeHeld = false;
+  IOLockUnlock(_lock);
+  if (rc == kIOReturnSuccess) rc = dispatchDigitizerEvent(nullptr, 0, mach_absolute_time());
+  return rc;
+}
+
+IOReturn HidShimEventService::injectSwipe(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1,
+                                          uint32_t durationMs) {
+  if (!_lock) return kIOReturnNotReady;
+  IOLockLock(_lock);
+  const bool ready = _wireClient != nullptr && _extentW > 0 && _extentH > 0;
+  const bool busy = _swipeHeld || _tracker.active(hidwire12::kSwipeSyntheticSlot);
+  const uint32_t extentW = _extentW, extentH = _extentH;
+  IOLockUnlock(_lock);
+  if (!ready) return kIOReturnNotReady;
+  if (busy) return kIOReturnBusy;
+  if (!y35a_ctl_inject_v1::ValidSwipe(x0, y0, x1, y1, durationMs, extentW, extentH))
+    return kIOReturnBadArgument;
+
+  hidphaseb::RawContact c = {};
+  c.slot = hidwire12::kSwipeSyntheticSlot;
+  c.x = x0;
+  c.y = y0;
+  c.z = hidwire12::kSwipeTipPressure;
+  IOLockLock(_lock);
+  _swipeHeld = true;
+  _swipeContact = c;
+  IOLockUnlock(_lock);
+  IOReturn rc = dispatchDigitizerEvent(&c, 1, mach_absolute_time());
+  IOSleep(durationMs);
+  if (rc == kIOReturnSuccess) {
+    c.x = x1;
+    c.y = y1;
+    IOLockLock(_lock);
+    _swipeContact = c;
+    IOLockUnlock(_lock);
+    rc = dispatchDigitizerEvent(&c, 1, mach_absolute_time());
+  }
+  IOLockLock(_lock);
+  _swipeHeld = false;
+  IOLockUnlock(_lock);
+  if (rc == kIOReturnSuccess) rc = dispatchDigitizerEvent(nullptr, 0, mach_absolute_time());
+  return rc;
+}
 #endif
 
 // One atomic snapshot across service instances, including stop/start cycles.
@@ -745,6 +825,38 @@ IOReturn HidShimUserClient::externalMethod(uint32_t selector, IOExternalMethodAr
       if (args->scalarInputCount != 1) return kIOReturnBadArgument;
       args->scalarOutputCount = 0;
       return _owner->setWireOpen(_wireState, false);
+    }
+    // y35a_ctl_inject v1 (default-off, y35a_ctl_inject=1): see
+    // y35a_ctl_inject_selectors_v1.h. Each branch checks the boot-arg gate
+    // first so a disabled build still rejects all 3 selectors with
+    // kIOReturnUnsupported, same as an unknown selector would.
+    if (selector == y35a_ctl_inject_v1::kSelectorInjectKey) {
+      if (!y35a_ctl_inject_v1::CtlInjectBootArgEnabled()) return kIOReturnUnsupported;
+      if (args->scalarInputCount != 2) return kIOReturnBadArgument;
+      const uint32_t rawButton = uint32_t(args->scalarInput[0]);
+      const bool down = args->scalarInput[1] != 0;
+      if (!y35a_ctl_inject_v1::ValidButton(rawButton)) return kIOReturnBadArgument;
+      HidShimButtons *btn = OSDynamicCast(HidShimButtons, _owner);
+      if (!btn) return kIOReturnUnsupported;  // wrong service for key injection
+      args->scalarOutputCount = 0;
+      return btn->dispatchKey(
+          y35a_ctl_inject_v1::UsageForButton(y35a_ctl_inject_v1::InjectButton(rawButton)), down,
+          mach_absolute_time());
+    }
+    if (selector == y35a_ctl_inject_v1::kSelectorInjectTap) {
+      if (!y35a_ctl_inject_v1::CtlInjectBootArgEnabled()) return kIOReturnUnsupported;
+      if (args->scalarInputCount != 3) return kIOReturnBadArgument;
+      args->scalarOutputCount = 0;
+      return _owner->injectTap(uint32_t(args->scalarInput[0]), uint32_t(args->scalarInput[1]),
+                               uint32_t(args->scalarInput[2]));
+    }
+    if (selector == y35a_ctl_inject_v1::kSelectorInjectSwipe) {
+      if (!y35a_ctl_inject_v1::CtlInjectBootArgEnabled()) return kIOReturnUnsupported;
+      if (args->scalarInputCount != 5) return kIOReturnBadArgument;
+      args->scalarOutputCount = 0;
+      return _owner->injectSwipe(uint32_t(args->scalarInput[0]), uint32_t(args->scalarInput[1]),
+                                 uint32_t(args->scalarInput[2]), uint32_t(args->scalarInput[3]),
+                                 uint32_t(args->scalarInput[4]));
     }
     return kIOReturnUnsupported;
   }
