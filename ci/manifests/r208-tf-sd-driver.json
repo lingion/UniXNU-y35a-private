@@ -165,7 +165,7 @@
     "scripts/build-xnu-4k-baseline.sh": "86a3cba9e7ef4def7c1efe5c55e8c18a5a8a0c0d49c4178bdefa17eafd1b8f9c",
     "scripts/ci/compile_r208_sdcard.py": "35cf68b37528d3b664951026ef8544e6c47b6b61638f967023e3819fad021455",
     "scripts/ci/patch_xnu_host_tools.py": "a626197ff726a6c5a091be59b5bf775db8168c34e9ae9eccf6e23818c45e078e",
-    "scripts/y35a/build_arm_driver_4903.py": "1f94aa5be7e5b377e4833df813095161cc52a212a1fd7aee597c77664fd65848",
+    "scripts/y35a/build_arm_driver_4903.py": "84c5b2c4a8cbc6021dbfb7271e787a40737e31eb21d5a1b4db6d47792823087f",
     "scripts/y35a/make_adt.py": "a199c0f086d5e5fc985168e5c0ed470279b2d1b8605491165e6d3948a7b131fe",
     "scripts/y35a/test_board_adt.py": "566011fd28ab441672d556cd44c54c1767721f94a849b73fc08fbd1c80892ffa",
     "scripts/ci/prepare_native_inputs.py": "0940ee46b9ee703b19f941f83da2771293dc7f3b3529d5d0db94ffe65b1ae4a3",

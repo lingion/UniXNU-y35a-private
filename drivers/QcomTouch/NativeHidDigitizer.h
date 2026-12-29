@@ -23,6 +23,7 @@
 #include <IOKit/hid/IOHIDDevice.h>
 
 #include "DigitizerBoot.h"
+#include "y35a_buttons_bridge_v2.h"
 
 class IOWorkLoop;
 class IOTimerEventSource;
@@ -59,6 +60,10 @@ class NativeHidDigitizer : public IOHIDDevice {
  private:
   static constexpr unsigned kPollMs = 8;  // ReportInterval = 8000 us
   static void pollTick(OSObject *owner, IOTimerEventSource *timer);
+  // v2: single-source activeCount dedup sink for homeBridge's merged
+  // edges (replaces the v1 draft's direct buttonsPeer()->dispatchKey()
+  // bypass call from inside pollFrame()).
+  static void HomeBridgeTrampoline(uint32_t usage, bool down, uint64_t ts, void *ctx);
   void stopPolling();
   bool selfTestFrame();
   IOWorkLoop *pollLoop = nullptr;
@@ -74,6 +79,15 @@ class NativeHidDigitizer : public IOHIDDevice {
   bool evSvcOk = false;
   bool online = false;
   HidShimEventService *events = nullptr;  // owned child service, Phase B
+  // v120 Home v2 draft (AWS-buttons-digitizer-hook-v2-report.md, builds on
+  // v1's AWS-buttons-digitizer-hook-v1-report.md): default-off via
+  // y35a_vkey_home_v2=1, parsed once in handleStart(); only read/fed in
+  // pollFrame() under #if NATIVE_HID_PHASEB. homeBridge is the single-
+  // source activeCount dedup sink (y35a_buttons_bridge_v2.h) -- v1's
+  // direct buttonsPeer()->dispatchKey(0x40) bypass is gone.
+  y35a_vkey_v2::Config homeHitCfg;
+  y35a_vkey_v2::HomeHitTesterV2 homeHit{homeHitCfg};
+  y35a_buttons_bridge::ButtonsBridge homeBridge;
   bool selfTestOn = false;       // y35a_hid_selftest=1 (default OFF, one-shot)
   unsigned selfTestTick = 0;     // absolute 8 ms tick count since armed
 };

@@ -102,6 +102,15 @@ class HidShimEventService : public IOHIDEventService {
   virtual IOReturn setWirePort(HidShimWireClient &client, mach_port_t port);
   virtual IOReturn setWireOpen(HidShimWireClient &client, bool open);
   void closeWireClient(HidShimWireClient &client);
+  // v2 buttons bundle: y35a_phys_buttons_core_v2.h + y35a_buttons_bridge_v2.h
+  // + y35a_vkey_home_hit_v2.h + Y35aPhysButtonsGlue_v2.{h,cpp} +
+  // Y35aButtonsHwReadAdapter_v1.h, gated by y35a_phys_buttons_bootarg_v1.h
+  // -- zero v1 files. Lets both v120 buttons wiring points (phys poller +
+  // touch/vkey path) resolve the Consumer Control peer once at start(),
+  // per AWS-buttons-v120-integration-patch-plan-v2.md's "dispatchKey
+  // accessor" section. Null before start() creates _buttons (boot-arg
+  // gate false) or after stop()/free() tears it down.
+  HidShimButtons *buttonsPeer() const { return _buttons; }
 #endif
 
  protected:

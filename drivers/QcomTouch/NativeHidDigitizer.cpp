@@ -331,6 +331,26 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
     selfTestOn = true;
     IOLog("Y35A-TOUCH: selftest armed\n");
   }
+  // v120 Home v2 draft (builds on v1's AWS-buttons-digitizer-hook-v1-
+  // report.md): gates the raw pre-clamp HomeHitTesterV2 hook pollFrame()
+  // runs under NATIVE_HID_PHASEB. Parsed unconditionally so a Phase-A-only
+  // build still compiles/runs this exact boot-arg + homeHit.setConfig() +
+  // homeBridge wiring path. v2: also wires homeBridge's single-source
+  // activeCount dedup sink (AWS-buttons-digitizer-hook-v2-report.md) --
+  // SetEdgeCallback() is set unconditionally (cheap, a no-op until
+  // Enable()), but Enable()/Disable() stay tied to the same boot-arg so
+  // the bridge is exactly as default-off as v1's homeHit path was.
+  uint32_t vkeyHomeV2 = 0;
+  (void)PE_parse_boot_argn("y35a_vkey_home_v2", &vkeyHomeV2, sizeof(vkeyHomeV2));
+  homeHitCfg.enabled = (vkeyHomeV2 == 1);
+  homeHit.setConfig(homeHitCfg);
+  homeBridge.SetEdgeCallback(&NativeHidDigitizer::HomeBridgeTrampoline, this);
+  if (homeHitCfg.enabled) {
+    homeBridge.Enable();
+    IOLog("Y35A-TOUCH: y35a_vkey_home_v2=1 raw pre-clamp Home hook armed (bridge-routed)\n");
+  } else {
+    homeBridge.Disable(0);
+  }
   const bool bootOk = digitizerboot::bringUp(xport, cfg, boot, log);
   // bringUp keeps its locked stage order, so on a pre-identity refusal (e.g.
   // RefuseNoF11) F01 identity was never read. Read it here, read-only, purely
@@ -737,7 +757,27 @@ bool NativeHidDigitizer::pollFrame() {
     uint32_t n = 0;
     for (unsigned i = 0; i < fr.nfingers && i < rmi::MAX_FINGERS; ++i) {
       const rmi::Finger &fg = fr.f[i];
-      if (!fg.on) continue;
+      // classify() takes RAW pre-mapPoint ts-space fg.x/fg.y -- the same
+      // wire value mapContact() below clamps to LCD row 1279, which is the
+      // untouched-HOME ghost-touch symptom this hook suppresses
+      // (AWS-buttons-digitizer-hook-v1-report.md / y35a_vkey_home_hit_v2.h).
+      y35a_vkey_v2::VKey hitKey = y35a_vkey_v2::VKey::kNone;
+      bool pressEdge = false, releaseEdge = false;
+      const bool consumed = homeHit.classify(fg.id, fg.on, fg.x, fg.y, &hitKey,
+                                              &pressEdge, &releaseEdge);
+#if HIDSHIM_PHASEC_WIRE12
+      // v2: route through ButtonsBridge's single-source activeCount dedup
+      // (homeBridge.OnVkeyEdge) instead of calling buttonsPeer()->
+      // dispatchKey() directly -- this touch/vkey Home edge can no longer
+      // double-fire against a concurrent edge from another finger slot, or
+      // from a future phys-buttons path sharing this same bridge instance
+      // (AWS-buttons-digitizer-hook-v2-report.md). HomeBridgeTrampoline
+      // resolves buttonsPeer() lazily, only on the merged 0<->nonzero
+      // transition; OnVkeyEdge itself drops non-Home VKeys internally.
+      if (pressEdge) homeBridge.OnVkeyEdge(hitKey, true, readDone);
+      if (releaseEdge) homeBridge.OnVkeyEdge(hitKey, false, readDone);
+#endif
+      if (!fg.on || consumed) continue;  // off, or captured by the Home hook
       unsigned lx, ly;
       cfg.mapContact(fg, lx, ly);
       contacts[n].slot = fg.id;
@@ -751,6 +791,19 @@ bool NativeHidDigitizer::pollFrame() {
 #endif
   __atomic_fetch_add(&native_hid_frames, 1, __ATOMIC_RELAXED);
   return true;
+}
+
+void NativeHidDigitizer::HomeBridgeTrampoline(uint32_t usage, bool down,
+                                              uint64_t ts, void *ctx) {
+#if HIDSHIM_PHASEC_WIRE12
+  NativeHidDigitizer *self = static_cast<NativeHidDigitizer *>(ctx);
+  if (self && self->events) {
+    HidShimButtons *btn = self->events->buttonsPeer();
+    if (btn) btn->dispatchKey(usage, down, ts);
+  }
+#else
+  (void)usage; (void)down; (void)ts; (void)ctx;
+#endif
 }
 
 unsigned NativeHidDigitizer::snapshot(uint8_t *out, unsigned outLen) const {

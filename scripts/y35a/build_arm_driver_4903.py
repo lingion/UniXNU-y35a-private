@@ -58,7 +58,8 @@ COMPONENT_SOURCES = {
     'QcomQupI2c': ('NativeQupI2c.cpp', 'NativeQupI2c.h', 'I2cCore.h', 'RpmSmdCore.h',
                   'y35a_qup6_ro_snapshot.h', 'y35a_tfa9897_ro_core.h'),
     'QcomTouch': ('NativeHidDigitizer.cpp', 'NativeHidDigitizer.h', 'RmiCore.h',
-                  'DigitizerBoot.h'),
+                  'DigitizerBoot.h', 'y35a_buttons_bridge_v2.h',
+                  'y35a_phys_buttons_core_v2.h', 'y35a_vkey_home_hit_v2.h'),
 }
 
 TOUCH_COMPONENTS = ('QcomQupI2c', 'QcomTouch')
