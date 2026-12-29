@@ -161,26 +161,20 @@
     "adds": [
       {
         "order": 147,
-        "path": "patches/xnu/native-y35a-sandbox-allow-stub-v7.patch",
-        "sha256": "47634f84db9a9772379d1011113787b0491417aa3394e22f9409f4330d274501",
-        "target_tree": "xnu-source"
-      },
-      {
-        "order": 148,
         "path": "patches/xnu/native-y35a-coredump-default-off-v1.patch",
         "sha256": "f735d9bebd2d81845d089ca8686809f5b84ff813d36a55035b14ec0b3675636f",
         "target_tree": "xnu-source"
       },
       {
-        "order": 149,
-        "path": "patches/xnu/native-y35a-m0-ro-v1.patch",
-        "sha256": "97b70e3505e19307938594d439755853f002d8d3c3bf2f531bd9991621f06263",
+        "order": 148,
+        "path": "patches/xnu/native-y35a-sandbox-allow-stub-v7.patch",
+        "sha256": "47634f84db9a9772379d1011113787b0491417aa3394e22f9409f4330d274501",
         "target_tree": "xnu-source"
       },
       {
-        "order": 150,
-        "path": "patches/xnu/native-y35a-usb-ecm-en0-v4.patch",
-        "sha256": "c863fbea3ad0e37da41b7e96cb54bd9e7941369abfe816b0514eb9ca9051a286",
+        "order": 149,
+        "path": "patches/xnu/native-y35a-usb-ecm-en0-v5.patch",
+        "sha256": "97f1e8cff1a56c55bb468bc8d98834ac79b4622c8c33e7b8341c1c521fd13469",
         "target_tree": "xnu-source"
       }
     ],
@@ -253,8 +247,8 @@
       "input_run_id": 52341420319,
       "keystore_commit": "abdd613fc19e9ec0d8b1ded9abd3024201f1037c",
       "keystore_run_id": 50061077032,
-      "storage_commit": "5a17299c49e82e0eb7038671ca9eb7d016d49116",
-      "storage_run_id": 49955293567,
+      "storage_commit": "ae7196d46eafe615940efbc9cef17f946993e646",
+      "storage_run_id": 52341356041,
       "tmarks": {
         "display_iosurface": "0xED",
         "keystore": "0xEE",
@@ -593,7 +587,7 @@
       "sha256": "1596e9e26085ef4570a939bb344d2e4b4375851daefc027870aa61403b64cc81",
       "target_tree": "xnu-source"
     },
-    "patch_count": 151,
+    "patch_count": 150,
     "replaces": [],
     "tmark_roles": {
       "0xEF": "stxr_wzr_emul_count",
@@ -1536,26 +1530,20 @@
     },
     {
       "order": 147,
-      "path": "patches/xnu/native-y35a-sandbox-allow-stub-v7.patch",
-      "sha256": "47634f84db9a9772379d1011113787b0491417aa3394e22f9409f4330d274501",
-      "target_tree": "xnu-source"
-    },
-    {
-      "order": 148,
       "path": "patches/xnu/native-y35a-coredump-default-off-v1.patch",
       "sha256": "f735d9bebd2d81845d089ca8686809f5b84ff813d36a55035b14ec0b3675636f",
       "target_tree": "xnu-source"
     },
     {
-      "order": 149,
-      "path": "patches/xnu/native-y35a-m0-ro-v1.patch",
-      "sha256": "97b70e3505e19307938594d439755853f002d8d3c3bf2f531bd9991621f06263",
+      "order": 148,
+      "path": "patches/xnu/native-y35a-sandbox-allow-stub-v7.patch",
+      "sha256": "47634f84db9a9772379d1011113787b0491417aa3394e22f9409f4330d274501",
       "target_tree": "xnu-source"
     },
     {
-      "order": 150,
-      "path": "patches/xnu/native-y35a-usb-ecm-en0-v4.patch",
-      "sha256": "c863fbea3ad0e37da41b7e96cb54bd9e7941369abfe816b0514eb9ca9051a286",
+      "order": 149,
+      "path": "patches/xnu/native-y35a-usb-ecm-en0-v5.patch",
+      "sha256": "97f1e8cff1a56c55bb468bc8d98834ac79b4622c8c33e7b8341c1c521fd13469",
       "target_tree": "xnu-source"
     }
   ],

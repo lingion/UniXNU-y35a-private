@@ -1,0 +1,2271 @@
+diff --git a/iokit/conf/files b/iokit/conf/files
+--- a/iokit/conf/files
++++ b/iokit/conf/files
+@@ -58,7 +58,8 @@
+ iokit/Kernel/IOMemoryDescriptor.cpp			optional iokitcpp
+ iokit/Kernel/IOMultiMemoryDescriptor.cpp		optional iokitcpp
+ iokit/Kernel/IORangeAllocator.cpp			optional iokitcpp
+ iokit/Kernel/ArmCpu.cpp					optional iokitcpp
++iokit/Kernel/Y35AUsbEcm.cpp				optional iokitcpp
+ iokit/Kernel/IOSubMemoryDescriptor.cpp			optional iokitcpp
+ 
+ iokit/Kernel/IOPlatformExpert.cpp			optional iokitcpp
+diff --git a/iokit/Kernel/y35a_ci_hdrc_backend_v2.h b/iokit/Kernel/y35a_ci_hdrc_backend_v2.h
+new file mode 100644
+--- /dev/null
++++ b/iokit/Kernel/y35a_ci_hdrc_backend_v2.h
+@@ -0,0 +1,704 @@
++#ifndef Y35A_CI_HDRC_BACKEND_V2_H
++#define Y35A_CI_HDRC_BACKEND_V2_H
++
++#include "y35a_usb_ecm_core.h"
++
++/* Y35A, USB 2.0 high/full-speed device. Serialize init/connect/service/disconnect and
++ * en0 access on one worker. Keep this object and its borrowed DMA arena alive
++ * at stable addresses. The platform owns clocks, power, VBUS and IRQ routing.
++ * No callback may re-enter this instance. Return zero or a positive errno. */
++enum y35a_ci_cache_op {
++    Y35A_CI_CLEAN, Y35A_CI_INVALIDATE, Y35A_CI_CLEAN_INVALIDATE
++};
++
++struct y35a_ci_ops {
++    void *context;
++    /* Address is a bus address in the controller window, never a CPU pointer. */
++    uint32_t (*read32)(void *, uint32_t address);
++    void (*write32)(void *, uint32_t address, uint32_t value);
++    void (*dmb)(void *);
++    /* Complete the requested sync to/from the DMA point of coherency. */
++    void (*cache)(void *, void *cpu, size_t bytes, enum y35a_ci_cache_op op);
++    /* Lend one pinned contiguous arena. Its owner releases it after shutdown.
++     * The dQH table must be coherent/uncached: SETUP shares the overlay line. */
++    int (*phys_alloc)(void *, size_t bytes, size_t align, uint8_t **cpu, uint64_t *pa);
++    void (*udelay)(void *, unsigned usec);
++};
++
++/* Bit 31 is outside the range of a C11 int enumerator. */
++#define Y35A_CI_ULPI_WAKEUP (1u << 31)
++#define Y35A_CI_QH_MPS_MAX 0x07FFu
++#define Y35A_CI_TD_BYTES_MAX 0x7FFFu
++
++/* lk2nd non-LPM offsets relative to the start of the 0x400-byte window.
++ * Check CAPLENGTH before using the operational bank at +0x140. */
++enum {
++    Y35A_CI_BASE = 0x078d9000,
++    Y35A_CI_CAP = 0x100, Y35A_CI_CMD = 0x140, Y35A_CI_STS = 0x144,
++    Y35A_CI_INTR = 0x148, Y35A_CI_ADDR = 0x154, Y35A_CI_LIST = 0x158,
++    Y35A_CI_ULPI = 0x170, Y35A_CI_PORTSC = 0x184, Y35A_CI_MODE = 0x1a8,
++    Y35A_CI_SETUP = 0x1ac, Y35A_CI_PRIME = 0x1b0, Y35A_CI_FLUSH = 0x1b4,
++    Y35A_CI_STAT = 0x1b8, Y35A_CI_COMPLETE = 0x1bc,
++    Y35A_CI_CTRL0 = 0x1c0, Y35A_CI_CTRL1 = 0x1c4, Y35A_CI_CTRL2 = 0x1c8,
++    Y35A_CI_PHY_CTRL = 0x240, Y35A_CI_AHB = 0x098,
++    Y35A_CI_GEN = 0x09c, Y35A_CI_GEN2 = 0x0a0,
++
++    Y35A_CI_RS = 1, Y35A_CI_RST = 2, Y35A_CI_SUTW = 1 << 13,
++    Y35A_CI_SESSION = 1 << 25, Y35A_CI_SESSION_EN = 1 << 7,
++    Y35A_CI_TXFIFO_IDLE_FORCE_DIS = 1 << 4, Y35A_CI_ULPI_TX_PKT_EN_CLR_FIX = 1 << 19,
++    Y35A_CI_ULPI_RUN = 1 << 30, Y35A_CI_ULPI_WRITE = 1 << 29,
++    Y35A_CI_DEVICE = 2, Y35A_CI_SLOM = 8,
++    Y35A_CI_UI = 1, Y35A_CI_UEI = 2, Y35A_CI_PCI = 4,
++    Y35A_CI_URI = 1 << 6, Y35A_CI_SLI = 1 << 8,
++    Y35A_CI_IRQS = Y35A_CI_URI | Y35A_CI_PCI | Y35A_CI_UI | Y35A_CI_SLI,
++    /* CI_HDRC ENDPTCTRL0: RXS is bit 0 and TXS is bit 16. */
++    Y35A_CI_EP0 = 0x00010001,
++    Y35A_CI_EP0_STALL_RX = 1u << 0, Y35A_CI_EP0_STALL_TX = 1u << 16,
++    Y35A_CI_EP0_STALL = Y35A_CI_EP0_STALL_RX | Y35A_CI_EP0_STALL_TX,
++    Y35A_CI_BULK = 0x00020002, Y35A_CI_NOTIFY = 0x00040000,
++    Y35A_CI_ENABLE = 1 << 7, Y35A_CI_TOGGLE = 1 << 6,
++    Y35A_CI_CONTROL = Y35A_CI_ENABLE | (Y35A_CI_ENABLE << 16),
++    Y35A_CI_BULK_CTL = Y35A_CI_ENABLE | Y35A_CI_TOGGLE | (2 << 2),
++    Y35A_CI_NOTIFY_CTL = (Y35A_CI_ENABLE | Y35A_CI_TOGGLE | (3 << 2)) << 16,
++    Y35A_CI_POLLS = 1000,
++
++    /* First page: 32 dQHs followed by one private pair of dTDs per bit.
++     * Second page: disjoint EP0 IN, notify, bulk OUT and bulk IN buffers. */
++    Y35A_CI_LIST_BYTES = Y35A_ECM_QH_COUNT * Y35A_ECM_QH_STRIDE,
++    Y35A_CI_PAIR = 2 * Y35A_ECM_TD_STRIDE,
++    Y35A_CI_ARENA = 2 * Y35A_ECM_PAGE,
++    Y35A_CI_CONTROL_BUF = 4096, Y35A_CI_NOTIFY_BUF = 4224,
++    Y35A_CI_RX_BUF = 4608, Y35A_CI_TX_BUF = 6144,
++    Y35A_CI_RX_BYTES = 3 * Y35A_ECM_BULK_MPS
++};
++
++enum y35a_ci_state { Y35A_CI_EMPTY, Y35A_CI_IDLE, Y35A_CI_RUNNING, Y35A_CI_DRAINING };
++enum y35a_ci_phase { Y35A_CI_WAIT_SETUP, Y35A_CI_DATA_IN, Y35A_CI_STATUS_OUT, Y35A_CI_STATUS_IN };
++
++struct y35a_ci {
++    struct y35a_ci_ops io;
++    struct y35a_ecm_dma dma;
++    struct y35a_en0_core en0;
++    struct y35a_ecm_core ecm;
++    uint8_t *arena;
++    uint32_t pa;
++    enum y35a_ci_state state;
++    enum y35a_ci_phase phase;
++    uint32_t owned, zlp;
++    uint16_t requested[Y35A_ECM_QH_COUNT];
++    int suspended;
++    int software_vbus;
++};
++
++static inline uint32_t y35a_ci_read(struct y35a_ci *c, unsigned offset)
++{
++    return c->io.read32(c->io.context, Y35A_CI_BASE + offset);
++}
++
++static inline void y35a_ci_barrier(struct y35a_ci *c)
++{
++    c->io.dmb(c->io.context);
++}
++
++static inline void y35a_ci_write(struct y35a_ci *c, unsigned offset, uint32_t value)
++{
++    c->io.write32(c->io.context, Y35A_CI_BASE + offset, value);
++    y35a_ci_barrier(c);
++}
++
++static inline void y35a_ci_cache(struct y35a_ci *c, uint8_t *p, size_t len,
++                                  enum y35a_ci_cache_op op)
++{
++    c->io.cache(c->io.context, p, len, op);
++    y35a_ci_barrier(c);
++}
++
++static inline int y35a_ci_wait_clear(struct y35a_ci *c, unsigned reg, uint32_t bits)
++{
++    for (unsigned i = 0; i < Y35A_CI_POLLS; ++i) {
++        if ((y35a_ci_read(c, reg) & bits) == 0)
++            return 0;
++        c->io.udelay(c->io.context, 10);
++    }
++    return (y35a_ci_read(c, reg) & bits) ? ETIMEDOUT : 0;
++}
++
++static inline uint32_t y35a_ci_get32(const uint8_t *p)
++{
++    return (uint32_t)y35a_ecm_get16(p) | ((uint32_t)y35a_ecm_get16(p + 2) << 16);
++}
++
++static inline int y35a_ci_phys(void *context, const void *ptr, size_t len, uint64_t *pa)
++{
++    const struct y35a_ci *c = (const struct y35a_ci *)context;
++    const uintptr_t offset = (uintptr_t)ptr - (uintptr_t)c->arena;
++    if (offset >= Y35A_CI_ARENA || len > Y35A_CI_ARENA - offset)
++        return EFAULT;
++    *pa = (uint64_t)c->pa + offset;
++    return 0;
++}
++
++/* Register bits group OUT then IN. Only dQH memory interleaves OUT and IN
++ * for each endpoint. Keep the register bit number for dTDs and masks. */
++static inline uint8_t *y35a_ci_qh(struct y35a_ci *c, unsigned slot)
++{
++    const unsigned index = 2u * (slot & 15u) + (slot >> 4);
++    return c->arena + index * Y35A_ECM_QH_STRIDE;
++}
++
++static inline uint8_t *y35a_ci_td(struct y35a_ci *c, unsigned slot)
++{
++    return c->arena + Y35A_CI_LIST_BYTES + slot * Y35A_CI_PAIR;
++}
++
++static inline int y35a_ci_init_heads(struct y35a_ci *c)
++{
++    static const unsigned slots[] = {
++        Y35A_ECM_EP0_OUT, Y35A_ECM_EP0_IN, Y35A_ECM_EP1_OUT,
++        Y35A_ECM_EP1_IN, Y35A_ECM_EP2_IN
++    };
++    /* The core selects these fixed packet sizes by slot before shifting. */
++    if (Y35A_ECM_EP0_MPS > Y35A_CI_QH_MPS_MAX ||
++        Y35A_ECM_BULK_MPS > Y35A_CI_QH_MPS_MAX ||
++        Y35A_ECM_NOTIFY_MPS > Y35A_CI_QH_MPS_MAX)
++        return EMSGSIZE;
++    memset(c->arena, 0, Y35A_CI_ARENA);
++    for (size_t i = 0; i < sizeof(slots) / sizeof(slots[0]); ++i) {
++        const unsigned slot = slots[i];
++        uint32_t pa;
++        int error = y35a_ecm_build_dqh_speed(&c->dma, y35a_ci_qh(c, slot),
++                                              Y35A_ECM_QH_STRIDE, slot,
++                                              c->ecm.high_speed, NULL, &pa);
++        if (error)
++            return error;
++    }
++    y35a_ci_cache(c, c->arena, Y35A_CI_ARENA, Y35A_CI_CLEAN_INVALIDATE);
++    return 0;
++}
++
++static inline int y35a_ci_phy(struct y35a_ci *c)
++{
++    static const uint8_t tune[] = { 0x44, 0x6b, 0x3c, 0x33 };
++    y35a_ci_write(c, Y35A_CI_PORTSC, UINT32_C(0x80000000)); /* PTS = ULPI */
++    int error = y35a_ci_wait_clear(c, Y35A_CI_ULPI, Y35A_CI_ULPI_WAKEUP | Y35A_CI_ULPI_RUN);
++    if (error)
++        return error;
++    for (unsigned i = 0; i < sizeof(tune); ++i) {
++        /* Each viewport transaction needs its own completed wakeup. */
++        y35a_ci_write(c, Y35A_CI_ULPI, Y35A_CI_ULPI_WRITE | Y35A_CI_ULPI_WAKEUP);
++        error = y35a_ci_wait_clear(c, Y35A_CI_ULPI, Y35A_CI_ULPI_WAKEUP);
++        if (error)
++            return error;
++        const uint32_t cmd = Y35A_CI_ULPI_RUN | Y35A_CI_ULPI_WRITE |
++                             ((0x80u + i) << 16) | tune[i];
++        y35a_ci_write(c, Y35A_CI_ULPI, cmd);
++        error = y35a_ci_wait_clear(c, Y35A_CI_ULPI, Y35A_CI_ULPI_RUN);
++        if (error)
++            return error;
++    }
++    const uint32_t ctrl = y35a_ci_read(c, Y35A_CI_PHY_CTRL);
++    y35a_ci_write(c, Y35A_CI_PHY_CTRL, ctrl | 1u);
++    c->io.udelay(c->io.context, 12);
++    y35a_ci_write(c, Y35A_CI_PHY_CTRL, ctrl & ~1u);
++    y35a_ci_write(c, 0x090u, y35a_ci_read(c, 0x090u) & ~0x7u);
++    y35a_ci_write(c, Y35A_CI_AHB, 8);
++    y35a_ci_write(c, Y35A_CI_GEN, y35a_ci_read(c, Y35A_CI_GEN) &
++                  ~(uint32_t)Y35A_CI_TXFIFO_IDLE_FORCE_DIS);
++    /* Program both session bits even if firmware left the override enabled. */
++    uint32_t gen2 = y35a_ci_read(c, Y35A_CI_GEN2) &
++                    ~(uint32_t)(Y35A_CI_ULPI_TX_PKT_EN_CLR_FIX | Y35A_CI_SESSION_EN);
++    uint32_t cmd = y35a_ci_read(c, Y35A_CI_CMD) & ~(uint32_t)Y35A_CI_SESSION;
++    if (c->software_vbus) {
++        gen2 |= Y35A_CI_SESSION_EN;
++        cmd |= Y35A_CI_SESSION;
++    }
++    y35a_ci_write(c, Y35A_CI_GEN2, gen2);
++    y35a_ci_write(c, Y35A_CI_CMD, cmd);
++    return 0;
++}
++
++static inline void y35a_ci_reclaim(struct y35a_ci *c, uint32_t bits)
++{
++    c->owned &= ~bits;
++    c->zlp &= ~bits;
++    if (bits == UINT32_MAX)
++        memset(c->requested, 0, sizeof(c->requested));
++}
++
++/* Flush can race a pending prime. Retry if the endpoint is still active, and
++ * never recycle its memory based solely on a cleared FLUSH command bit. */
++static inline int y35a_ci_flush(struct y35a_ci *c, uint32_t bits)
++{
++    y35a_ci_write(c, Y35A_CI_FLUSH, bits);
++    for (unsigned i = 0; i < Y35A_CI_POLLS; ++i) {
++        if (((y35a_ci_read(c, Y35A_CI_FLUSH) | y35a_ci_read(c, Y35A_CI_PRIME)) & bits) == 0) {
++            if ((y35a_ci_read(c, Y35A_CI_STAT) & bits) == 0) {
++                y35a_ci_write(c, Y35A_CI_COMPLETE, y35a_ci_read(c, Y35A_CI_COMPLETE) & bits);
++                y35a_ci_reclaim(c, bits);
++                return 0;
++            }
++            y35a_ci_write(c, Y35A_CI_FLUSH, bits);
++        }
++        c->io.udelay(c->io.context, 10);
++    }
++    return ETIMEDOUT;
++}
++
++/* Use the same bounded controller reset at takeover and handback. */
++static inline int y35a_ci_reset(struct y35a_ci *c)
++{
++    y35a_ci_write(c, Y35A_CI_INTR, 0);
++    y35a_ci_write(c, Y35A_CI_FLUSH, UINT32_MAX);
++    y35a_ci_write(c, Y35A_CI_CMD, y35a_ci_read(c, Y35A_CI_CMD) &
++                  ~(uint32_t)(Y35A_CI_RS | Y35A_CI_SUTW | Y35A_CI_SESSION));
++    y35a_ci_write(c, Y35A_CI_CMD, Y35A_CI_RST);
++    int error = y35a_ci_wait_clear(c, Y35A_CI_CMD, Y35A_CI_RST);
++    if (error)
++        return error;
++    return y35a_ci_flush(c, UINT32_MAX);
++}
++
++/* DRAINING after a timeout quarantines all DMA storage. Retry disconnect with
++ * clocks still on. Only IDLE permits arena release or a new connect. */
++static inline int y35a_ci_disconnect(struct y35a_ci *c)
++{
++    if (c == NULL || c->state == Y35A_CI_EMPTY)
++        return EINVAL;
++    if (c->state == Y35A_CI_IDLE)
++        return 0;
++    c->state = Y35A_CI_DRAINING;
++    y35a_ecm_reset(&c->ecm);
++    c->phase = Y35A_CI_WAIT_SETUP;
++    c->suspended = 0;
++    y35a_ci_write(c, Y35A_CI_GEN2, y35a_ci_read(c, Y35A_CI_GEN2) &
++                  ~(uint32_t)Y35A_CI_SESSION_EN);
++    int error = y35a_ci_reset(c);
++    if (error)
++        return error;
++    y35a_ci_write(c, Y35A_CI_ADDR, 0);
++    y35a_ci_write(c, Y35A_CI_LIST, 0);
++    y35a_ci_write(c, Y35A_CI_SETUP, y35a_ci_read(c, Y35A_CI_SETUP));
++    y35a_ci_write(c, Y35A_CI_STS, y35a_ci_read(c, Y35A_CI_STS));
++    memset(c->arena, 0, Y35A_CI_ARENA);
++    y35a_ci_cache(c, c->arena, Y35A_CI_ARENA, Y35A_CI_CLEAN_INVALIDATE);
++    c->state = Y35A_CI_IDLE;
++    return 0;
++}
++
++static inline int y35a_ci_update_speed(struct y35a_ci *c)
++{
++    const uint32_t port = y35a_ci_read(c, Y35A_CI_PORTSC);
++    if (!(port & 1u))
++        return 0;
++    const unsigned pspd = (port >> 26) & 3u;
++    if (pspd == 2u)
++        c->ecm.high_speed = 1;
++    else if (pspd == 0u)
++        c->ecm.high_speed = 0;
++    else
++        return ENOTSUP;
++    return 0;
++}
++
++static inline int y35a_ci_bus_reset(struct y35a_ci *c)
++{
++    y35a_ci_write(c, Y35A_CI_ADDR, 0);
++    int error = y35a_ci_flush(c, UINT32_MAX);
++    if (error)
++        return error;
++    y35a_ci_write(c, Y35A_CI_SETUP, y35a_ci_read(c, Y35A_CI_SETUP));
++    y35a_ci_write(c, Y35A_CI_CTRL1, 0);
++    y35a_ci_write(c, Y35A_CI_CTRL2, 0);
++    y35a_ecm_reset(&c->ecm);
++    error = y35a_ci_update_speed(c);
++    if (error)
++        return error;
++    c->phase = Y35A_CI_WAIT_SETUP;
++    c->suspended = 0;
++    error = y35a_ci_init_heads(c);
++    if (error)
++        return error;
++    y35a_ci_write(c, Y35A_CI_LIST, c->pa);
++    y35a_ci_write(c, Y35A_CI_CTRL0, Y35A_CI_CONTROL);
++    return 0;
++}
++
++static inline int y35a_ci_connect(struct y35a_ci *c)
++{
++    if (c == NULL || c->state == Y35A_CI_EMPTY)
++        return EINVAL;
++    if (c->state != Y35A_CI_IDLE)
++        return EBUSY;
++    if ((y35a_ci_read(c, Y35A_CI_CAP) & 0xffu) != Y35A_CI_CMD - Y35A_CI_CAP)
++        return ENODEV;
++    c->state = Y35A_CI_DRAINING;
++    int error = y35a_ci_reset(c);
++    if (error)
++        return error;
++    error = y35a_ci_phy(c);
++    if (!error) {
++        const uint32_t mode = Y35A_CI_DEVICE | Y35A_CI_SLOM;
++        y35a_ci_write(c, Y35A_CI_MODE, 0);
++        y35a_ci_write(c, Y35A_CI_MODE, Y35A_CI_DEVICE);
++        y35a_ci_write(c, Y35A_CI_MODE, mode);
++        if ((y35a_ci_read(c, Y35A_CI_MODE) & (3u | Y35A_CI_SLOM)) != mode)
++            error = ENODEV;
++    }
++    if (!error)
++        error = y35a_ci_bus_reset(c);
++    if (error) {
++        int cleanup = y35a_ci_disconnect(c);
++        return cleanup ? cleanup : error;
++    }
++    y35a_ci_write(c, Y35A_CI_STS, y35a_ci_read(c, Y35A_CI_STS));
++    c->state = Y35A_CI_RUNNING;
++    y35a_ci_write(c, Y35A_CI_INTR, Y35A_CI_IRQS);
++    y35a_ci_write(c, Y35A_CI_CMD, y35a_ci_read(c, Y35A_CI_CMD) | Y35A_CI_RS);
++    return 0;
++}
++
++/* One outstanding transfer per direction. No append to a live hardware queue,
++ * so there is no ATDTW race. The tail (if any) owns the only IOC bit. */
++static inline int y35a_ci_prime(struct y35a_ci *c, unsigned slot, uint8_t *buf,
++                                size_t len, int zlp)
++{
++    if (slot >= Y35A_ECM_QH_COUNT)
++        return EINVAL;
++    const uint32_t bit = UINT32_C(1) << slot;
++    if (c->state != Y35A_CI_RUNNING)
++        return ENETDOWN;
++    if (c->owned & bit)
++        return EAGAIN;
++    /* Reject before building even the optional zero-length tail. */
++    if (len > Y35A_CI_TD_BYTES_MAX || len > Y35A_ECM_TD_MAX)
++        return EMSGSIZE;
++    if ((y35a_ci_read(c, Y35A_CI_PRIME) | y35a_ci_read(c, Y35A_CI_STAT)) & bit)
++        return EBUSY;
++    uint8_t *td = y35a_ci_td(c, slot);
++    uint8_t *tail = zlp ? td + Y35A_ECM_TD_STRIDE : NULL;
++    uint32_t pa;
++    if (tail != NULL) {
++        int error = y35a_ecm_build_dtd(&c->dma, tail, Y35A_ECM_TD_STRIDE,
++                                        NULL, 0, NULL, &pa);
++        if (error)
++            return error;
++    }
++    int error = y35a_ecm_build_dtd(&c->dma, td, Y35A_ECM_TD_STRIDE, buf, len, tail, &pa);
++    if (error)
++        return error;
++    if (len)
++        y35a_ci_cache(c, buf, len, slot < 16 ? Y35A_CI_CLEAN_INVALIDATE : Y35A_CI_CLEAN);
++    y35a_ci_cache(c, td, Y35A_CI_PAIR, Y35A_CI_CLEAN_INVALIDATE);
++    uint8_t *qh = y35a_ci_qh(c, slot);
++    /* Never bulk-clear an EP0 OUT head while SETUP can arrive. */
++    y35a_ecm_put32(qh + offsetof(struct y35a_ecm_dqh, next), pa);
++    y35a_ecm_put32(qh + offsetof(struct y35a_ecm_dqh, token), 0);
++    y35a_ci_cache(c, qh, Y35A_ECM_QH_STRIDE, Y35A_CI_CLEAN);
++    y35a_ci_write(c, Y35A_CI_COMPLETE, bit);
++    c->requested[slot] = (uint16_t)len;
++    c->owned |= bit;
++    if (zlp)
++        c->zlp |= bit;
++    y35a_ci_write(c, Y35A_CI_PRIME, bit);
++    error = y35a_ci_wait_clear(c, Y35A_CI_PRIME, bit);
++    /* Sample STAT first: an immediate completion can move between the two
++     * reads. A new SETUP can also cancel EP0 without a completion. Leave its
++     * storage owned until the next SETUP handler flushes both directions. */
++    if (!error && !(y35a_ci_read(c, Y35A_CI_STAT) & bit) &&
++        !(y35a_ci_read(c, Y35A_CI_COMPLETE) & bit)) {
++        if ((bit & Y35A_CI_EP0) && (y35a_ci_read(c, Y35A_CI_SETUP) & 1u))
++            return 0;
++        error = EIO;
++    }
++    if (error)
++        c->state = Y35A_CI_DRAINING; /* Submission may already be visible to DMA. */
++    return error;
++}
++
++/* Called synchronously by en0_send_one via ecm_bulk_in. Do not detach en0 or
++ * call into it here, even when the prime handshake fails. */
++static inline int y35a_ci_submit(void *context, const uint8_t *bytes, size_t len, int zlp)
++{
++    struct y35a_ci *c = (struct y35a_ci *)context;
++    if (c->state != Y35A_CI_RUNNING || !y35a_ecm_link_up(&c->ecm))
++        return ENETDOWN;
++    if (c->suspended || (c->owned & (1u << Y35A_ECM_EP1_IN)))
++        return EAGAIN;
++    if (len < Y35A_EN0_MIN_FRAME || len > Y35A_EN0_MAX_FRAME)
++        return EMSGSIZE;
++    if (bytes == NULL || zlp != (len % y35a_ecm_bulk_mps(&c->ecm) == 0))
++        return EINVAL;
++    uint8_t *buf = c->arena + Y35A_CI_TX_BUF;
++    memcpy(buf, bytes, len);
++    return y35a_ci_prime(c, Y35A_ECM_EP1_IN, buf, len, zlp);
++}
++
++/* Initialize fresh caller storage once. The allocator retains ownership even
++ * on validation failure. Reconnect reuses this mapping, without a new loan.
++ * Pass zero for PHY VBUS sensing, nonzero for board-managed session valid. */
++static inline int y35a_ci_init_with_vbus(struct y35a_ci *c, const struct y35a_ci_ops *io,
++                                         uint32_t board_id, int software_vbus)
++{
++    if (c == NULL || io == NULL || !io->read32 || !io->write32 || !io->dmb ||
++        !io->cache || !io->phys_alloc || !io->udelay)
++        return EINVAL;
++    const struct y35a_ci_ops callbacks = *io;
++    memset(c, 0, sizeof(*c));
++    c->io = callbacks;
++    c->software_vbus = software_vbus != 0;
++    uint64_t pa = 0;
++    int error = c->io.phys_alloc(c->io.context, Y35A_CI_ARENA, Y35A_ECM_PAGE, &c->arena, &pa);
++    if (error)
++        return error;
++    if (pa > UINT32_MAX || Y35A_CI_ARENA - 1u > UINT32_MAX - pa)
++        return EOVERFLOW;
++    if (c->arena == NULL || (uintptr_t)c->arena % Y35A_ECM_PAGE || !pa || pa % Y35A_ECM_PAGE)
++        return EINVAL;
++    c->pa = (uint32_t)pa;
++    c->dma.context = c;
++    c->dma.phys = y35a_ci_phys;
++    c->dma.virt = NULL;
++    y35a_en0_init(&c->en0);
++    error = y35a_ecm_init(&c->ecm, &c->en0, board_id, y35a_ci_submit, c);
++    if (error)
++        return error;
++    /* y35a_ecm_init keeps iMACAddress as host NIC :01 and en0 as device :00,
++     * both locally administered unicast addresses. */
++    c->state = Y35A_CI_IDLE;
++    return 0;
++}
++
++/* Preserve the original entry point and its software VBUS policy. */
++static inline int y35a_ci_init(struct y35a_ci *c, const struct y35a_ci_ops *io,
++                               uint32_t board_id)
++{
++    return y35a_ci_init_with_vbus(c, io, board_id, 1);
++}
++
++/* EAGAIN means no final completion. Check both dTDs before relinquishing the
++ * buffer: COMPLETE can arrive for the data dTD while the ZLP is still active. */
++static inline int y35a_ci_done(struct y35a_ci *c, unsigned slot, size_t *actual)
++{
++    if (slot >= Y35A_ECM_QH_COUNT || actual == NULL)
++        return EINVAL;
++    const uint32_t bit = UINT32_C(1) << slot;
++    if (!(c->owned & bit) || !(y35a_ci_read(c, Y35A_CI_COMPLETE) & bit))
++        return EAGAIN;
++    y35a_ci_write(c, Y35A_CI_COMPLETE, bit);
++    /* Snapshot STAT before the cache sync. A tail completing during that
++     * sync may leave an old ACTIVE token and a fresh sticky COMPLETE bit. */
++    const uint32_t busy = y35a_ci_read(c, Y35A_CI_STAT) & bit;
++    uint8_t *td = y35a_ci_td(c, slot);
++    y35a_ci_cache(c, td, Y35A_CI_PAIR, Y35A_CI_INVALIDATE);
++    const uint8_t *token = td + offsetof(struct y35a_ecm_dtd, token);
++    const uint32_t first = y35a_ci_get32(token);
++    const uint32_t last = (c->zlp & bit) ? y35a_ci_get32(token + Y35A_ECM_TD_STRIDE) : 0;
++    const size_t remaining = (first >> 16) & Y35A_CI_TD_BYTES_MAX;
++    const uint32_t status = (first | last) & 0xffu;
++    if (status == 0x80u && (busy || (y35a_ci_read(c, Y35A_CI_COMPLETE) & bit)))
++        return EAGAIN;
++    if (status || remaining > c->requested[slot] || (slot >= 16 && remaining) ||
++        ((last >> 16) & Y35A_CI_TD_BYTES_MAX) || (y35a_ci_read(c, Y35A_CI_STAT) & bit) ||
++        (y35a_ci_read(c, Y35A_CI_PRIME) & bit)) {
++        int error = y35a_ci_flush(c, bit);
++        return error ? error : EIO;
++    }
++    *actual = c->requested[slot] - remaining;
++    y35a_ci_reclaim(c, bit);
++    return 0;
++}
++
++static inline void y35a_ci_stall(struct y35a_ci *c)
++{
++    (void)y35a_ecm_status_complete(&c->ecm, 0);
++    c->phase = Y35A_CI_WAIT_SETUP;
++    /* CI_HDRC ENDPTCTRL0 RXS/TXS, both EP0 directions, mask 0x00010001. */
++    y35a_ci_write(c, Y35A_CI_CTRL0, Y35A_CI_CONTROL | Y35A_CI_EP0_STALL);
++}
++
++/* SLOM permits a new SETUP during the copy. A lost tripwire or a new setup
++ * semaphore invalidates the snapshot. Acknowledge only the observed EP0 bit. */
++static inline int y35a_ci_setup(struct y35a_ci *c)
++{
++    int error = y35a_ci_flush(c, Y35A_CI_EP0);
++    if (error)
++        return error;
++    (void)y35a_ecm_status_complete(&c->ecm, 0);
++    c->phase = Y35A_CI_WAIT_SETUP;
++    y35a_ci_write(c, Y35A_CI_CTRL0, Y35A_CI_CONTROL);
++    uint8_t setup[8];
++    uint8_t *qh = y35a_ci_qh(c, Y35A_ECM_EP0_OUT);
++    for (unsigned i = 0; ; ++i) {
++        if (i == Y35A_CI_POLLS)
++            return ETIMEDOUT;
++        y35a_ci_write(c, Y35A_CI_SETUP, 1);
++        y35a_ci_write(c, Y35A_CI_CMD, y35a_ci_read(c, Y35A_CI_CMD) | Y35A_CI_SUTW);
++        y35a_ci_cache(c, qh, Y35A_ECM_QH_STRIDE, Y35A_CI_INVALIDATE);
++        memcpy(setup, qh + offsetof(struct y35a_ecm_dqh, setup), sizeof(setup));
++        y35a_ci_barrier(c);
++        const uint32_t cmd = y35a_ci_read(c, Y35A_CI_CMD);
++        y35a_ci_write(c, Y35A_CI_CMD, cmd & ~(uint32_t)Y35A_CI_SUTW);
++        if ((cmd & Y35A_CI_SUTW) && !(y35a_ci_read(c, Y35A_CI_SETUP) & 1u))
++            break;
++        c->io.udelay(c->io.context, 10);
++    }
++    const struct y35a_ecm_reply reply = y35a_ecm_setup(&c->ecm, setup, sizeof(setup));
++    if (reply.action == Y35A_ECM_STALL) {
++        y35a_ci_stall(c);
++        return 0;
++    }
++    if (reply.action == Y35A_ECM_STATUS_IN) {
++        c->phase = Y35A_CI_STATUS_IN;
++        return y35a_ci_prime(c, Y35A_ECM_EP0_IN, NULL, 0, 0);
++    }
++    if (reply.len > Y35A_CI_NOTIFY_BUF - Y35A_CI_CONTROL_BUF)
++        return EMSGSIZE;
++    uint8_t *buf = c->arena + Y35A_CI_CONTROL_BUF;
++    memcpy(buf, reply.data, reply.len);
++    const int zlp = reply.len < y35a_ecm_get16(setup + 6) && reply.len % Y35A_ECM_EP0_MPS == 0;
++    c->phase = Y35A_CI_DATA_IN;
++    return y35a_ci_prime(c, Y35A_ECM_EP0_IN, buf, reply.len, zlp);
++}
++
++/* Only the successfully completed status IN can change address or link.
++ * Quiesce endpoints before the core detaches or replaces en0. */
++static inline int y35a_ci_commit(struct y35a_ci *c)
++{
++    const unsigned request = c->ecm.pending_request;
++    const int configure = request == Y35A_ECM_SET_CONFIGURATION;
++    const int change_alt = request == Y35A_ECM_SET_INTERFACE &&
++                           c->ecm.pending_value != c->ecm.data_alt;
++    if (configure || change_alt) {
++        int error = y35a_ci_flush(c, Y35A_CI_BULK | Y35A_CI_NOTIFY);
++        if (error)
++            return error;
++        y35a_ci_write(c, Y35A_CI_CTRL1, 0);
++        y35a_ci_write(c, Y35A_CI_CTRL2, 0);
++    }
++    int error = y35a_ecm_status_complete(&c->ecm, 1);
++    if (error)
++        return error;
++    if (request == Y35A_ECM_SET_ADDRESS)
++        y35a_ci_write(c, Y35A_CI_ADDR, (uint32_t)c->ecm.address << 25);
++    if ((configure || change_alt) && c->ecm.configuration)
++        y35a_ci_write(c, Y35A_CI_CTRL2, Y35A_CI_NOTIFY_CTL);
++    if (change_alt && c->ecm.data_alt)
++        y35a_ci_write(c, Y35A_CI_CTRL1, Y35A_CI_BULK_CTL | (Y35A_CI_BULK_CTL << 16));
++    return 0;
++}
++
++static inline int y35a_ci_control(struct y35a_ci *c, int *stalled_error)
++{
++    if (y35a_ci_read(c, Y35A_CI_SETUP) & 1u)
++        return y35a_ci_setup(c);
++    if (c->phase == Y35A_CI_WAIT_SETUP)
++        return 0;
++    const unsigned slot = c->phase == Y35A_CI_STATUS_OUT ? Y35A_ECM_EP0_OUT : Y35A_ECM_EP0_IN;
++    size_t actual;
++    int error = y35a_ci_done(c, slot, &actual);
++    if (error == EAGAIN)
++        return 0;
++    if (error == EIO) {
++        y35a_ci_stall(c);
++        *stalled_error = error;
++        return 0;
++    }
++    if (error)
++        return error;
++    if (c->phase == Y35A_CI_DATA_IN) {
++        c->phase = Y35A_CI_STATUS_OUT;
++        return y35a_ci_prime(c, Y35A_ECM_EP0_OUT, NULL, 0, 0);
++    }
++    const int commit = c->phase == Y35A_CI_STATUS_IN;
++    c->phase = Y35A_CI_WAIT_SETUP;
++    return commit ? y35a_ci_commit(c) : 0;
++}
++
++/* Service all three non-control directions even on an RX FIFO drop. A 1536 B
++ * OUT request cannot fill on a legal frame. A successful short completion at
++ * a positive multiple of 512 therefore consumed the host's terminating ZLP. */
++static inline int y35a_ci_data(struct y35a_ci *c)
++{
++    size_t len = 0;
++    int error = y35a_ci_done(c, Y35A_ECM_EP2_IN, &len);
++    if (error && error != EAGAIN)
++        return error;
++    if (!(c->owned & Y35A_CI_NOTIFY) && c->ecm.notice != Y35A_ECM_NONE) {
++        uint8_t *buf = c->arena + Y35A_CI_NOTIFY_BUF;
++        len = y35a_ecm_notify(&c->ecm, buf, Y35A_ECM_NOTIFY_MPS, 480000000u, 480000000u);
++        error = y35a_ci_prime(c, Y35A_ECM_EP2_IN, buf, len, 0);
++        if (error)
++            return error;
++    }
++    if (!y35a_ecm_link_up(&c->ecm))
++        return 0;
++    error = y35a_ci_done(c, Y35A_ECM_EP1_IN, &len);
++    if (error && error != EAGAIN)
++        return error;
++    int drop = 0;
++    uint8_t *rx = c->arena + Y35A_CI_RX_BUF;
++    error = y35a_ci_done(c, Y35A_ECM_EP1_OUT, &len);
++    if (!error) {
++        y35a_ci_cache(c, rx, Y35A_CI_RX_BYTES, Y35A_CI_INVALIDATE);
++        const int zlp = len != 0 && len < Y35A_CI_RX_BYTES &&
++                        len % y35a_ecm_bulk_mps(&c->ecm) == 0;
++        drop = y35a_ecm_bulk_out(&c->ecm, rx, len, zlp);
++    } else if (error != EAGAIN) {
++        return error;
++    }
++    if (!(c->owned & (1u << Y35A_ECM_EP1_OUT))) {
++        error = y35a_ci_prime(c, Y35A_ECM_EP1_OUT, rx, Y35A_CI_RX_BYTES, 0);
++        if (error)
++            return error;
++    }
++    if (c->en0.tx.count && !(c->owned & (1u << Y35A_ECM_EP1_IN))) {
++        error = y35a_en0_send_one(&c->en0);
++        if (error)
++            return error;
++    }
++    return drop;
++}
++
++/* Run after an interrupt, on a poll, and after en0_output. URI precedes PCI,
++ * then UI (also poll sticky endpoint bits), then SLI. External VBUS loss must
++ * call disconnect even when the session override suppresses a port event. */
++static inline int y35a_ci_service(struct y35a_ci *c)
++{
++    if (c == NULL)
++        return EINVAL;
++    if (c->state != Y35A_CI_RUNNING)
++        return ENETDOWN;
++    const uint32_t events = y35a_ci_read(c, Y35A_CI_STS) & (Y35A_CI_IRQS | Y35A_CI_UEI);
++    if (events)
++        y35a_ci_write(c, Y35A_CI_STS, events);
++    int error = 0;
++    if (events & Y35A_CI_URI)
++        error = y35a_ci_bus_reset(c);
++    if (!error && (events & Y35A_CI_PCI)) {
++        const uint32_t port = y35a_ci_read(c, Y35A_CI_PORTSC);
++        if (!(port & 1u))
++            return y35a_ci_disconnect(c);
++        error = y35a_ci_update_speed(c);
++        c->suspended = 0;
++    }
++    if (events & Y35A_CI_UI)
++        c->suspended = 0;
++    /* A flushed EP0 error is recoverable. UI was already acknowledged, so
++     * process any coalesced bulk completions before reporting the stall. */
++    int stalled_error = 0;
++    if (!error && !c->suspended)
++        error = y35a_ci_control(c, &stalled_error);
++    if (!error && !stalled_error && (events & Y35A_CI_UEI) && !(events & Y35A_CI_URI))
++        error = EIO;
++    if (!error && !c->suspended)
++        error = y35a_ci_data(c);
++    if (events & Y35A_CI_SLI)
++        c->suspended = 1;
++    if (error && error != EMSGSIZE && error != ENOBUFS && error != EAGAIN) {
++        int cleanup = y35a_ci_disconnect(c);
++        return cleanup ? cleanup : error;
++    }
++    return error ? error : stalled_error;
++}
++
++#endif /* Y35A_CI_HDRC_BACKEND_V2_H */
+diff --git a/iokit/Kernel/y35a_usb_ecm_core.h b/iokit/Kernel/y35a_usb_ecm_core.h
+new file mode 100644
+--- /dev/null
++++ b/iokit/Kernel/y35a_usb_ecm_core.h
+@@ -0,0 +1,559 @@
++#ifndef Y35A_USB_ECM_CORE_H
++#define Y35A_USB_ECM_CORE_H
++
++/* Goal 6 M1b, USB 2.0 high/full-speed CDC-ECM device. Caller-owned storage, one serialized
++ * caller per instance. No register, allocator or DMA-coherency dependencies. */
++#include "y35a_en0_dummy_core.h"
++
++enum {
++    Y35A_ECM_EP0_MPS = 64,
++    Y35A_ECM_FS_BULK_MPS = 64,
++    Y35A_ECM_BULK_MPS = 512,
++    Y35A_ECM_NOTIFY_MPS = 16,
++    Y35A_ECM_CONFIG_BYTES = 88,
++    Y35A_ECM_DEVICE_QUALIFIER_BYTES = 10,
++    Y35A_ECM_MAC_INDEX = 1,
++    Y35A_ECM_MAC_BYTES = 26,
++    Y35A_ECM_LANG = 0x0409
++};
++
++/* USB fields are little endian even on a host with strict alignment. */
++static inline uint16_t y35a_ecm_get16(const uint8_t *p)
++{
++    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
++}
++
++static inline void y35a_ecm_put32(uint8_t *p, uint32_t value)
++{
++    for (unsigned i = 0; i < 4; ++i)
++        p[i] = (uint8_t)(value >> (8 * i));
++}
++
++#define Y35A_ECM_LE16(v) (uint8_t)(v), (uint8_t)((v) >> 8)
++static const uint8_t y35a_ecm_device[] = {
++    18, 1, Y35A_ECM_LE16(0x0200), 0xef, 2, 1, Y35A_ECM_EP0_MPS,
++    Y35A_ECM_LE16(0x0525), Y35A_ECM_LE16(0xa4a1), Y35A_ECM_LE16(0x0100),
++    0, 0, 0, 1
++};
++
++static const uint8_t y35a_ecm_device_qualifier[] = {
++    10, 6, Y35A_ECM_LE16(0x0200), 0xef, 2, 1, Y35A_ECM_EP0_MPS, 1, 0
++};
++
++#define Y35A_ECM_CONFIG_DESC(type, bulk_mps) \
++    9, type, Y35A_ECM_LE16(Y35A_ECM_CONFIG_BYTES), 2, 1, 0, 0x80, 50, \
++    8, 0x0b, 0, 2, 2, 6, 0, 0, \
++    9, 4, 0, 0, 1, 2, 6, 0, 0, \
++    5, 0x24, 0, Y35A_ECM_LE16(0x0110), \
++    5, 0x24, 6, 0, 1, \
++    13, 0x24, 0x0f, Y35A_ECM_MAC_INDEX, 0, 0, 0, 0, \
++    Y35A_ECM_LE16(Y35A_EN0_MAX_FRAME), 0, 0, 0, \
++    7, 5, 0x82, 3, Y35A_ECM_LE16(Y35A_ECM_NOTIFY_MPS), 9, \
++    9, 4, 1, 0, 0, 0x0a, 0, 0, 0, \
++    9, 4, 1, 1, 2, 0x0a, 0, 0, 0, \
++    7, 5, 0x81, 2, Y35A_ECM_LE16(bulk_mps), 0, \
++    7, 5, 0x01, 2, Y35A_ECM_LE16(bulk_mps), 0
++
++static const uint8_t y35a_ecm_config[] = {
++    Y35A_ECM_CONFIG_DESC(2, Y35A_ECM_BULK_MPS)
++};
++static const uint8_t y35a_ecm_fs_config[] = {
++    Y35A_ECM_CONFIG_DESC(2, Y35A_ECM_FS_BULK_MPS)
++};
++static const uint8_t y35a_ecm_other_speed_fs[] = {
++    Y35A_ECM_CONFIG_DESC(7, Y35A_ECM_FS_BULK_MPS)
++};
++static const uint8_t y35a_ecm_other_speed_hs[] = {
++    Y35A_ECM_CONFIG_DESC(7, Y35A_ECM_BULK_MPS)
++};
++static const uint8_t y35a_ecm_languages[] = { 4, 3, Y35A_ECM_LE16(Y35A_ECM_LANG) };
++#undef Y35A_ECM_CONFIG_DESC
++#undef Y35A_ECM_LE16
++
++#ifdef __cplusplus
++#define Y35A_ECM_CHECK static_assert
++#define Y35A_ECM_ALIGN alignas
++#else
++#define Y35A_ECM_CHECK _Static_assert
++#define Y35A_ECM_ALIGN _Alignas
++#endif
++Y35A_ECM_CHECK(sizeof(y35a_ecm_device) == 18, "device bLength");
++Y35A_ECM_CHECK(sizeof(y35a_ecm_device_qualifier) == Y35A_ECM_DEVICE_QUALIFIER_BYTES, "device qualifier");
++Y35A_ECM_CHECK(sizeof(y35a_ecm_config) == Y35A_ECM_CONFIG_BYTES, "HS wTotalLength");
++Y35A_ECM_CHECK(sizeof(y35a_ecm_fs_config) == Y35A_ECM_CONFIG_BYTES, "FS wTotalLength");
++Y35A_ECM_CHECK(sizeof(y35a_ecm_other_speed_fs) == Y35A_ECM_CONFIG_BYTES, "FS other-speed length");
++Y35A_ECM_CHECK(sizeof(y35a_ecm_other_speed_hs) == Y35A_ECM_CONFIG_BYTES, "HS other-speed length");
++Y35A_ECM_CHECK(sizeof(y35a_ecm_languages) == 4, "LANGID bLength");
++Y35A_ECM_CHECK(Y35A_ECM_MAC_BYTES == 2 + 6 * 4, "UTF-16LE MAC bLength");
++
++/* Accept the whole transfer, including its optional trailing ZLP, or return
++ * an errno without accepting it. The en0 FIFO owns bytes until return only.
++ * An asynchronous backend must take its own copy before reporting success. */
++typedef int (*y35a_ecm_submit_fn)(void *context, const uint8_t *bytes,
++                                  size_t len, int append_zlp);
++
++enum y35a_ecm_notice { Y35A_ECM_NONE, Y35A_ECM_CONNECTION, Y35A_ECM_SPEED };
++
++struct y35a_ecm_core {
++    struct y35a_en0_core *en0;
++    y35a_ecm_submit_fn submit;
++    void *context;
++    uint32_t board_id;
++    uint8_t mac_string[Y35A_ECM_MAC_BYTES];
++    uint8_t address, configuration, data_alt, packet_filter;
++    uint8_t high_speed;
++    uint8_t pending_request, pending_value;
++    enum y35a_ecm_notice notice;
++};
++
++static inline uint16_t y35a_ecm_bulk_mps(const struct y35a_ecm_core *usb)
++{
++    return usb != NULL && usb->high_speed ? Y35A_ECM_BULK_MPS : Y35A_ECM_FS_BULK_MPS;
++}
++
++/* Bind a fresh instance to an initialized, detached en0. Keep both addresses
++ * stable and reserve en0 lifecycle operations for this core until reset. */
++static inline int y35a_ecm_init(struct y35a_ecm_core *usb, struct y35a_en0_core *en0,
++                                uint32_t board_id, y35a_ecm_submit_fn submit, void *context)
++{
++    static const char hex[] = "0123456789ABCDEF";
++    uint8_t mac[6], host_mac[6];
++    if (usb == NULL || en0 == NULL || submit == NULL)
++        return EINVAL;
++    if (en0->state != Y35A_EN0_DETACHED)
++        return EBUSY;
++    memset(usb, 0, sizeof(*usb));
++    usb->en0 = en0;
++    usb->submit = submit;
++    usb->context = context;
++    usb->board_id = board_id;
++    usb->high_speed = 1;
++    y35a_en0_make_mac(mac, board_id);
++    memcpy(host_mac, mac, sizeof(host_mac));
++    host_mac[5] = 1;
++    /* CDC-ECM iMACAddress is the host NIC MAC, distinct from the device
++     * ifnet MAC. For Y35A these are 02:59:33:35:41:01 and :00. */
++    usb->mac_string[0] = Y35A_ECM_MAC_BYTES;
++    usb->mac_string[1] = 3;
++    for (unsigned i = 0; i < 6; ++i) {
++        usb->mac_string[2 + 4 * i] = (uint8_t)hex[host_mac[i] >> 4];
++        usb->mac_string[4 + 4 * i] = (uint8_t)hex[host_mac[i] & 15];
++    }
++    return 0;
++}
++
++static inline int y35a_ecm_link_up(const struct y35a_ecm_core *usb)
++{
++    return usb != NULL && usb->configuration == 1 && usb->data_alt == 1;
++}
++
++/* en0.send hook, invoked by y35a_en0_send_one. Never re-enter en0 here. */
++static inline int y35a_ecm_bulk_in(void *context, const uint8_t *bytes, size_t len)
++{
++    struct y35a_ecm_core *usb = (struct y35a_ecm_core *)context;
++    if (usb == NULL || usb->submit == NULL)
++        return EINVAL;
++    if (!y35a_ecm_link_up(usb))
++        return ENETDOWN;
++    if (len < Y35A_EN0_MIN_FRAME || len > Y35A_EN0_MAX_FRAME)
++        return EMSGSIZE;
++    if (bytes == NULL)
++        return EINVAL;
++    return usb->submit(usb->context, bytes, len, len % y35a_ecm_bulk_mps(usb) == 0);
++}
++
++enum {
++    Y35A_ECM_FILTER_DIRECTED = 1u << 0,
++    Y35A_ECM_FILTER_MULTICAST = 1u << 1,
++    Y35A_ECM_FILTER_ALL_MULTICAST = 1u << 2,
++    Y35A_ECM_FILTER_BROADCAST = 1u << 3,
++    Y35A_ECM_FILTER_PROMISCUOUS = 1u << 4
++};
++
++static inline int y35a_ecm_accept_frame(const struct y35a_ecm_core *usb,
++                                        const uint8_t *bytes, size_t len)
++{
++    if (usb == NULL || usb->en0 == NULL || bytes == NULL || len < Y35A_EN0_MIN_FRAME)
++        return 0;
++    const uint8_t filter = usb->packet_filter;
++    const uint8_t *destination = bytes;
++    if (filter & Y35A_ECM_FILTER_PROMISCUOUS)
++        return 1;
++    const int broadcast = destination[0] == 0xff && destination[1] == 0xff &&
++                          destination[2] == 0xff && destination[3] == 0xff &&
++                          destination[4] == 0xff && destination[5] == 0xff;
++    if (broadcast)
++        return (filter & Y35A_ECM_FILTER_BROADCAST) != 0;
++    if (destination[0] & 1u)
++        return (filter & (Y35A_ECM_FILTER_MULTICAST |
++                          Y35A_ECM_FILTER_ALL_MULTICAST)) != 0;
++    return (filter & Y35A_ECM_FILTER_DIRECTED) != 0 &&
++           memcmp(destination, usb->en0->mac, sizeof(usb->en0->mac)) == 0;
++}
++
++/* One OUT completion per frame. len excludes the terminating ZLP. Resolve
++ * short/long errors in en0 so its drop counters retain their usual meaning. */
++static inline int y35a_ecm_bulk_out(struct y35a_ecm_core *usb, const uint8_t *bytes,
++                                    size_t len, int ended_with_zlp)
++{
++    if (usb == NULL || usb->en0 == NULL)
++        return EINVAL;
++    if (!y35a_ecm_link_up(usb))
++        return ENETDOWN;
++    if (len >= Y35A_EN0_MIN_FRAME && len <= Y35A_EN0_MAX_FRAME &&
++        ended_with_zlp != (len % y35a_ecm_bulk_mps(usb) == 0))
++        return EPROTO;
++    if (bytes == NULL)
++        return EINVAL;
++    if (!y35a_ecm_accept_frame(usb, bytes, len))
++        return 0;
++    return y35a_en0_input(usb->en0, bytes, len);
++}
++
++/* Internal. Even reselection of configuration 1 returns Data to alt 0. */
++static inline void y35a_ecm_configure(struct y35a_ecm_core *usb, uint8_t value)
++{
++    if (usb->data_alt != 0)
++        y35a_en0_detach(usb->en0);
++    usb->configuration = value;
++    usb->data_alt = 0;
++    usb->packet_filter = 0;
++    usb->notice = Y35A_ECM_NONE;
++}
++
++static inline void y35a_ecm_reset(struct y35a_ecm_core *usb)
++{
++    if (usb == NULL)
++        return;
++    y35a_ecm_configure(usb, 0);
++    usb->address = 0;
++    usb->pending_request = 0;
++    usb->pending_value = 0;
++}
++
++enum y35a_ecm_action { Y35A_ECM_STALL, Y35A_ECM_DATA_IN, Y35A_ECM_STATUS_IN };
++struct y35a_ecm_reply {
++    enum y35a_ecm_action action;
++    const uint8_t *data;
++    size_t len;
++};
++
++enum {
++    Y35A_ECM_SET_ADDRESS = 5,
++    Y35A_ECM_GET_DESCRIPTOR = 6,
++    Y35A_ECM_SET_CONFIGURATION = 9,
++    Y35A_ECM_SET_INTERFACE = 11,
++    Y35A_ECM_SET_FILTER = 0x43 /* SET_ETHERNET_PACKET_FILTER, five defined bits */
++};
++
++/* A new SETUP cancels the preceding transfer. All successful writes require
++ * one status completion before taking effect, particularly SET_ADDRESS.
++ * Report completion only for the current transfer. Discard stale events. */
++static inline struct y35a_ecm_reply y35a_ecm_setup(struct y35a_ecm_core *usb,
++                                                   const uint8_t *setup, size_t size)
++{
++    struct y35a_ecm_reply reply = { Y35A_ECM_STALL, NULL, 0 };
++    if (usb == NULL || usb->en0 == NULL)
++        return reply;
++    usb->pending_request = 0;
++    usb->pending_value = 0;
++    if (setup == NULL || size != 8)
++        return reply;
++    const uint8_t type = setup[0], request = setup[1];
++    const uint16_t value = y35a_ecm_get16(setup + 2);
++    const uint16_t index = y35a_ecm_get16(setup + 4);
++    const uint16_t length = y35a_ecm_get16(setup + 6);
++    if (type == 0x80 && request == Y35A_ECM_GET_DESCRIPTOR && length != 0) {
++        if (value == 0x0100 && index == 0) {
++            reply.data = y35a_ecm_device;
++            reply.len = sizeof(y35a_ecm_device);
++        } else if (value == 0x0200 && index == 0) {
++            reply.data = usb->high_speed ? y35a_ecm_config : y35a_ecm_fs_config;
++            reply.len = Y35A_ECM_CONFIG_BYTES;
++        } else if (value == 0x0600 && index == 0) {
++            reply.data = y35a_ecm_device_qualifier;
++            reply.len = sizeof(y35a_ecm_device_qualifier);
++        } else if (value == 0x0700 && index == 0) {
++            reply.data = usb->high_speed ? y35a_ecm_other_speed_fs : y35a_ecm_other_speed_hs;
++            reply.len = Y35A_ECM_CONFIG_BYTES;
++        } else if (value == 0x0300 && index == 0) {
++            reply.data = y35a_ecm_languages;
++            reply.len = sizeof(y35a_ecm_languages);
++        } else if (value == (0x0300 | Y35A_ECM_MAC_INDEX) && index == Y35A_ECM_LANG) {
++            reply.data = usb->mac_string;
++            reply.len = sizeof(usb->mac_string);
++        } else {
++            return reply;
++        }
++        if (reply.len > length)
++            reply.len = length;
++        reply.action = Y35A_ECM_DATA_IN;
++        return reply;
++    }
++    if (length != 0)
++        return reply;
++    switch (request) {
++    case Y35A_ECM_SET_ADDRESS:
++        if (type != 0 || index != 0 || value > 127 || usb->configuration != 0)
++            return reply;
++        break;
++    case Y35A_ECM_SET_CONFIGURATION:
++        if (type != 0 || index != 0 || value > 1 || usb->address == 0)
++            return reply;
++        break;
++    case Y35A_ECM_SET_INTERFACE:
++        if (type != 1 || !usb->configuration || index > 1 || value > 1)
++            return reply;
++        if (index == 0) { /* Communication only has alt 0. */
++            if (value != 0)
++                return reply;
++            reply.action = Y35A_ECM_STATUS_IN;
++            return reply;
++        }
++        break;
++    case Y35A_ECM_SET_FILTER:
++        if (type != 0x21 || index != 0 || !usb->configuration || value > 0x1f)
++            return reply;
++        break;
++    default:
++        return reply;
++    }
++    usb->pending_request = request;
++    usb->pending_value = (uint8_t)value;
++    reply.action = Y35A_ECM_STATUS_IN;
++    return reply;
++}
++
++static inline int y35a_ecm_status_complete(struct y35a_ecm_core *usb, int success)
++{
++    if (usb == NULL || usb->en0 == NULL)
++        return EINVAL;
++    const uint8_t request = usb->pending_request, value = usb->pending_value;
++    usb->pending_request = 0;
++    usb->pending_value = 0;
++    if (!success)
++        return 0;
++    switch (request) {
++    case Y35A_ECM_SET_ADDRESS:
++        usb->address = value;
++        break;
++    case Y35A_ECM_SET_CONFIGURATION:
++        y35a_ecm_configure(usb, value);
++        break;
++    case Y35A_ECM_SET_FILTER:
++        usb->packet_filter = value;
++        break;
++    case Y35A_ECM_SET_INTERFACE:
++        if (usb->data_alt == value)
++            break;
++        if (value == 1) {
++            const struct y35a_en0_hooks hooks = { usb, NULL, NULL, y35a_ecm_bulk_in };
++            int error = y35a_en0_attach(usb->en0, usb->board_id, &hooks);
++            if (error != 0)
++                return error;
++        } else {
++            y35a_en0_detach(usb->en0);
++        }
++        usb->data_alt = value;
++        usb->notice = Y35A_ECM_CONNECTION;
++        break;
++    }
++    return 0;
++}
++
++/* Pull into an available interrupt-IN buffer. Latest link state wins. */
++static inline size_t y35a_ecm_notify(struct y35a_ecm_core *usb, uint8_t *dst,
++                                     size_t capacity, uint32_t down_bps, uint32_t up_bps)
++{
++    if (usb == NULL || dst == NULL || usb->notice == Y35A_ECM_NONE)
++        return 0;
++    const int speed = usb->notice == Y35A_ECM_SPEED;
++    const size_t len = speed ? 16 : 8;
++    if (capacity < len)
++        return 0;
++    memset(dst, 0, len);
++    dst[0] = 0xa1;
++    if (speed) {
++        dst[1] = 0x2a;
++        dst[6] = 8;
++        y35a_ecm_put32(dst + 8, down_bps);
++        y35a_ecm_put32(dst + 12, up_bps);
++        usb->notice = Y35A_ECM_NONE;
++    } else {
++        dst[2] = usb->data_alt;
++        usb->notice = usb->data_alt ? Y35A_ECM_SPEED : Y35A_ECM_NONE;
++    }
++    return len;
++}
++
++/* ChipIdea wire images. All offsets below are byte offsets. The 28-byte
++ * overlay in a dQH excludes the separate dTD's last four bytes. */
++enum {
++    Y35A_ECM_QH_COUNT = 32,
++    Y35A_ECM_QH_STRIDE = 64,
++    Y35A_ECM_TD_STRIDE = 32,
++    Y35A_ECM_PAGE = 4096,
++    Y35A_ECM_TD_MAX = 4 * Y35A_ECM_PAGE,
++    Y35A_ECM_EP0_OUT = 0, Y35A_ECM_EP0_IN = 16,
++    Y35A_ECM_EP1_OUT = 1, Y35A_ECM_EP1_IN = 17, Y35A_ECM_EP2_IN = 18
++};
++struct y35a_ecm_dqh {
++    Y35A_ECM_ALIGN(Y35A_ECM_QH_STRIDE) uint8_t cap[4];
++    uint8_t current[4], next[4], token[4], page[5][4], reserved[4];
++    uint8_t setup[8], padding[16];
++};
++struct y35a_ecm_dtd {
++    Y35A_ECM_ALIGN(Y35A_ECM_TD_STRIDE) uint8_t next[4];
++    uint8_t token[4], page[5][4], reserved[4];
++};
++Y35A_ECM_CHECK(sizeof(struct y35a_ecm_dqh) == Y35A_ECM_QH_STRIDE, "dQH stride");
++Y35A_ECM_CHECK(offsetof(struct y35a_ecm_dqh, next) == 8, "dQH overlay");
++Y35A_ECM_CHECK(offsetof(struct y35a_ecm_dqh, setup) == 40, "dQH setup");
++Y35A_ECM_CHECK(sizeof(struct y35a_ecm_dtd) == Y35A_ECM_TD_STRIDE, "dTD stride");
++Y35A_ECM_CHECK(offsetof(struct y35a_ecm_dtd, reserved) == 28, "dTD payload");
++#undef Y35A_ECM_CHECK
++#undef Y35A_ECM_ALIGN
++
++/* Translate an already pinned, contiguous range or return an errno. Data
++ * mappings preserve the 4 KiB page offset and may scatter between pages.
++ * Optional virt checks the reverse mapping for a unique virtual window.
++ * The caller handles ownership, cache maintenance and publication to DMA. */
++struct y35a_ecm_dma {
++    void *context;
++    int (*phys)(void *context, const void *virt, size_t len, uint64_t *address);
++    const void *(*virt)(void *context, uint32_t address, size_t len);
++};
++
++static inline int y35a_ecm_map(const struct y35a_ecm_dma *dma, const void *virt,
++                               size_t len, size_t alignment, uint32_t *out)
++{
++    uint64_t address = 0;
++    if (dma == NULL || dma->phys == NULL || virt == NULL || out == NULL ||
++        alignment == 0 || (uintptr_t)virt % alignment != 0 || len == 0)
++        return EINVAL;
++    int error = dma->phys(dma->context, virt, len, &address);
++    if (error != 0)
++        return error;
++    if (address > UINT32_MAX || len - 1 > UINT32_MAX - address)
++        return EOVERFLOW;
++    if (address % alignment != 0)
++        return EINVAL;
++    if (dma->virt != NULL && dma->virt(dma->context, (uint32_t)address, len) != virt)
++        return EFAULT;
++    *out = (uint32_t)address;
++    return 0;
++}
++
++/* Validate both ends of the link before touching the caller's wire image.
++ * A NULL successor sets TERMINATE. The out-parameters must be disjoint. */
++static inline int y35a_ecm_chain(const struct y35a_ecm_dma *dma, void *dst,
++                                 size_t stride, const void *next, uint32_t *self,
++                                 uint32_t *link)
++{
++    if (link == NULL)
++        return EINVAL;
++    int error = y35a_ecm_map(dma, dst, stride, stride, self);
++    if (error != 0)
++        return error;
++    if (next == NULL) {
++        *link = 1;
++        return 0;
++    }
++    error = y35a_ecm_map(dma, next, Y35A_ECM_TD_STRIDE, Y35A_ECM_TD_STRIDE, link);
++    if (error != 0)
++        return error;
++    if (*link >= *self && *link - *self < stride)
++        return EINVAL;
++    return 0;
++}
++
++/* Build one of the five active slots in the note's hw_ep_bit numbering.
++ * Leave unused slots zeroed. ZLT disables automatic termination: software
++ * links exactly one explicit zero-length dTD when a transfer needs a ZLP. */
++static inline int y35a_ecm_build_dqh_speed(const struct y35a_ecm_dma *dma, void *dst,
++                                           size_t capacity, unsigned slot, int high_speed,
++                                           const void *first, uint32_t *phys)
++{
++    struct y35a_ecm_dqh qh;
++    uint32_t self, link, mps;
++    if (phys == NULL || capacity < sizeof(qh))
++        return EINVAL;
++    switch (slot) {
++    case Y35A_ECM_EP0_OUT:
++    case Y35A_ECM_EP0_IN:
++        mps = Y35A_ECM_EP0_MPS;
++        break;
++    case Y35A_ECM_EP1_OUT:
++    case Y35A_ECM_EP1_IN:
++        mps = high_speed ? Y35A_ECM_BULK_MPS : Y35A_ECM_FS_BULK_MPS;
++        break;
++    case Y35A_ECM_EP2_IN:
++        mps = Y35A_ECM_NOTIFY_MPS;
++        break;
++    default:
++        return EINVAL;
++    }
++    int error = y35a_ecm_chain(dma, dst, sizeof(qh), first, &self, &link);
++    if (error != 0)
++        return error;
++    uint32_t cap = (mps << 16) | (UINT32_C(1) << 29);
++    if (slot == Y35A_ECM_EP0_OUT)
++        cap |= UINT32_C(1) << 15; /* Interrupt on setup */
++    memset(&qh, 0, sizeof(qh));
++    y35a_ecm_put32(qh.cap, cap);
++    y35a_ecm_put32(qh.next, link);
++    memcpy(dst, &qh, sizeof(qh));
++    *phys = self;
++    return 0;
++}
++
++static inline int y35a_ecm_build_dqh(const struct y35a_ecm_dma *dma, void *dst,
++                                     size_t capacity, unsigned slot, const void *first,
++                                     uint32_t *phys)
++{
++    return y35a_ecm_build_dqh_speed(dma, dst, capacity, slot, 1, first, phys);
++}
++
++/* Build tail first. Only the last dTD requests completion. A 16 KiB
++ * unaligned transfer needs at most five pointers, including the first offset. */
++static inline int y35a_ecm_build_dtd(const struct y35a_ecm_dma *dma, void *dst,
++                                     size_t capacity, const void *buffer, size_t len,
++                                     const void *next, uint32_t *phys)
++{
++    struct y35a_ecm_dtd td;
++    uint32_t self, link;
++    if (phys == NULL || capacity < sizeof(td) || (len != 0 && buffer == NULL))
++        return EINVAL;
++    if (len > Y35A_ECM_TD_MAX)
++        return EMSGSIZE;
++    int error = y35a_ecm_chain(dma, dst, sizeof(td), next, &self, &link);
++    if (error != 0)
++        return error;
++    memset(&td, 0, sizeof(td));
++    y35a_ecm_put32(td.next, link);
++    uint32_t token = ((uint32_t)len << 16) | 0x80u; /* ACTIVE */
++    if (next == NULL)
++        token |= 0x8000u; /* IOC */
++    y35a_ecm_put32(td.token, token);
++    size_t done = 0;
++    for (unsigned i = 0; done < len; ++i) {
++        const uint8_t *p = (const uint8_t *)buffer + done;
++        const size_t offset = (uintptr_t)p % Y35A_ECM_PAGE;
++        size_t chunk = Y35A_ECM_PAGE - offset;
++        if (chunk > len - done)
++            chunk = len - done;
++        uint32_t page;
++        error = y35a_ecm_map(dma, p, chunk, 1, &page);
++        if (error != 0)
++            return error;
++        if (page % Y35A_ECM_PAGE != offset)
++            return EINVAL;
++        y35a_ecm_put32(td.page[i], page);
++        done += chunk;
++    }
++    memcpy(dst, &td, sizeof(td));
++    *phys = self;
++    return 0;
++}
++
++#endif /* Y35A_USB_ECM_CORE_H */
+diff --git a/iokit/Kernel/y35a_en0_dummy_core.h b/iokit/Kernel/y35a_en0_dummy_core.h
+new file mode 100644
+--- /dev/null
++++ b/iokit/Kernel/y35a_en0_dummy_core.h
+@@ -0,0 +1,264 @@
++#ifndef Y35A_EN0_DUMMY_CORE_H
++#define Y35A_EN0_DUMMY_CORE_H
++
++/* Goal 6, M1a. Keep the core in caller-owned softc storage, off the kernel
++ * stack. Serialize all calls per instance. Hooks are synchronous, must not
++ * re-enter the core and must copy any bytes needed after they return. */
++#include <stddef.h>
++#include <stdint.h>
++#ifdef KERNEL
++#include <sys/errno.h>
++#include <sys/systm.h>
++#include <libkern/libkern.h>
++#else
++#include <errno.h>
++#include <stdio.h>
++#include <string.h>
++#endif
++
++#define Y35A_EN0_BOARD_ID UINT32_C(0x59333541) /* ASCII Y35A */
++enum {
++    Y35A_EN0_MIN_FRAME = 14,
++    Y35A_EN0_MAX_FRAME = 1514,
++    Y35A_EN0_DEPTH = 4,
++    Y35A_EN0_STATUS_CAP = 97 /* longest state, two single-digit depths, three uint32_t */
++};
++
++enum y35a_en0_state {
++    Y35A_EN0_DETACHED = 0,
++    Y35A_EN0_ALLOCATED,
++    Y35A_EN0_ATTACHED,
++    Y35A_EN0_UP
++};
++
++/* enter commits one stage on success. On error it owns its partial work.
++ * leave undoes each committed stage once, in reverse order. send returns
++ * zero only when the transport has accepted the complete frame. */
++struct y35a_en0_hooks {
++    void *context;
++    int (*enter)(void *, enum y35a_en0_state, const uint8_t mac[6]);
++    void (*leave)(void *, enum y35a_en0_state);
++    int (*send)(void *, const uint8_t *, size_t);
++};
++
++struct y35a_en0_frame {
++    uint16_t len;
++    uint8_t bytes[Y35A_EN0_MAX_FRAME];
++};
++
++struct y35a_en0_ring {
++    struct y35a_en0_frame slots[Y35A_EN0_DEPTH];
++    unsigned head, count;
++};
++
++struct y35a_en0_core {
++    enum y35a_en0_state state;
++    uint8_t mac[6];
++    struct y35a_en0_hooks hooks;
++    struct y35a_en0_ring tx, rx;
++    uint32_t drop_short, drop_long, drop_full;
++};
++
++/* Local unicast prefix, big-endian board ID, en0 unit byte. */
++static inline void y35a_en0_make_mac(uint8_t mac[6], uint32_t board_id)
++{
++    if (mac == NULL)
++        return;
++    mac[0] = 0x02;
++    mac[1] = (uint8_t)(board_id >> 24);
++    mac[2] = (uint8_t)(board_id >> 16);
++    mac[3] = (uint8_t)(board_id >> 8);
++    mac[4] = (uint8_t)board_id;
++    mac[5] = 0;
++}
++
++/* Initialize fresh storage once. Use detach to close an existing instance. */
++static inline void y35a_en0_init(struct y35a_en0_core *sc)
++{
++    const struct y35a_en0_hooks empty = { NULL, NULL, NULL, NULL };
++    if (sc == NULL)
++        return;
++    memset(sc, 0, sizeof(*sc));
++    sc->hooks = empty;
++}
++
++static inline void y35a_en0_detach(struct y35a_en0_core *sc)
++{
++    if (sc == NULL)
++        return;
++    while (sc->state != Y35A_EN0_DETACHED) {
++        enum y35a_en0_state stage = sc->state;
++        sc->state = (enum y35a_en0_state)(stage - 1);
++        if (sc->hooks.leave != NULL)
++            sc->hooks.leave(sc->hooks.context, stage);
++    }
++    y35a_en0_init(sc);
++}
++
++/* NULL hooks selects pure loopback. The table is copied, context is borrowed. */
++static inline int y35a_en0_attach(struct y35a_en0_core *sc, uint32_t board_id,
++                                  const struct y35a_en0_hooks *hooks)
++{
++    if (sc == NULL)
++        return EINVAL;
++    if (sc->state != Y35A_EN0_DETACHED)
++        return EBUSY;
++    if (hooks != NULL) {
++        if ((hooks->enter == NULL) != (hooks->leave == NULL))
++            return EINVAL;
++        sc->hooks = *hooks;
++    }
++    y35a_en0_make_mac(sc->mac, board_id);
++    for (int i = Y35A_EN0_ALLOCATED; i <= Y35A_EN0_UP; ++i) {
++        enum y35a_en0_state next = (enum y35a_en0_state)i;
++        if (sc->hooks.enter != NULL) {
++            int error = sc->hooks.enter(sc->hooks.context, next, sc->mac);
++            if (error != 0) {
++                y35a_en0_detach(sc);
++                return error;
++            }
++        }
++        sc->state = next;
++    }
++    return 0;
++}
++
++static inline int y35a_en0_drop(uint32_t *counter, int error)
++{
++    if (*counter != UINT32_MAX)
++        ++*counter;
++    return error;
++}
++
++/* Complete Ethernet frames, including the 14-byte header, excluding FCS.
++ * Validate size_t before narrowing or touching the payload. Drop newest. */
++static inline int y35a_en0_enqueue(struct y35a_en0_core *sc, int outbound,
++                                   const void *bytes, size_t len)
++{
++    if (sc == NULL)
++        return EINVAL;
++    if (sc->state != Y35A_EN0_UP)
++        return ENETDOWN;
++    if (len < Y35A_EN0_MIN_FRAME)
++        return y35a_en0_drop(&sc->drop_short, EMSGSIZE);
++    if (len > Y35A_EN0_MAX_FRAME)
++        return y35a_en0_drop(&sc->drop_long, EMSGSIZE);
++    if (bytes == NULL)
++        return EINVAL;
++
++    struct y35a_en0_ring *q = outbound && sc->hooks.send != NULL ? &sc->tx : &sc->rx;
++    if (q->count >= Y35A_EN0_DEPTH)
++        return y35a_en0_drop(&sc->drop_full, ENOBUFS);
++    unsigned tail = (q->head + q->count) % Y35A_EN0_DEPTH;
++    struct y35a_en0_frame *slot = &q->slots[tail];
++    memcpy(slot->bytes, bytes, len);
++    slot->len = (uint16_t)len;
++    ++q->count;
++    return 0;
++}
++
++/* No transport: output goes straight to the RX FIFO, exactly once. */
++static inline int y35a_en0_output(struct y35a_en0_core *sc, const void *bytes, size_t len)
++{
++    return y35a_en0_enqueue(sc, 1, bytes, len);
++}
++
++/* Future transport RX completion hands in one complete frame here. */
++static inline int y35a_en0_input(struct y35a_en0_core *sc, const void *bytes, size_t len)
++{
++    return y35a_en0_enqueue(sc, 0, bytes, len);
++}
++
++/* Internal: consume a nonempty FIFO only after successful handoff. */
++static inline void y35a_en0_consume(struct y35a_en0_ring *q)
++{
++    if (q == NULL || q->count == 0)
++        return;
++    memset(&q->slots[q->head], 0, sizeof(q->slots[0]));
++    q->head = (q->head + 1) % Y35A_EN0_DEPTH;
++    --q->count;
++}
++
++/* Service one TX frame. An error leaves the front queued for the caller. */
++static inline int y35a_en0_send_one(struct y35a_en0_core *sc)
++{
++    if (sc == NULL)
++        return EINVAL;
++    if (sc->state != Y35A_EN0_UP)
++        return ENETDOWN;
++    if (sc->hooks.send == NULL)
++        return ENOTSUP;
++    if (sc->tx.count == 0)
++        return EAGAIN;
++    const struct y35a_en0_frame *frame = &sc->tx.slots[sc->tx.head];
++    int error = sc->hooks.send(sc->hooks.context, frame->bytes, frame->len);
++    if (error == 0)
++        y35a_en0_consume(&sc->tx);
++    return error;
++}
++
++/* EMSGSIZE reports the required length without writing or consuming a frame. */
++static inline int y35a_en0_receive(struct y35a_en0_core *sc, void *dst,
++                                   size_t capacity, size_t *len)
++{
++    if (len == NULL)
++        return EINVAL;
++    *len = 0;
++    if (sc == NULL || dst == NULL)
++        return EINVAL;
++    if (sc->state != Y35A_EN0_UP)
++        return ENETDOWN;
++    if (sc->rx.count == 0)
++        return EAGAIN;
++    const struct y35a_en0_frame *frame = &sc->rx.slots[sc->rx.head];
++    *len = frame->len;
++    if (capacity < *len)
++        return EMSGSIZE;
++    memcpy(dst, frame->bytes, *len);
++    y35a_en0_consume(&sc->rx);
++    return 0;
++}
++
++/* AWS spec sections 2 and 4: historical numbers for rejection only. No
++ * Darwin 18 layout assumptions. Route verified Ethernet controls outside. */
++static inline int y35a_en0_ioctl(unsigned long cmd, const void *opaque)
++{
++    (void)opaque;
++    switch (cmd) {
++    case 0xc02869c9UL: /* SIOCGA80211 */
++    case 0x802869c8UL: /* SIOCSA80211 */
++        return EOPNOTSUPP;
++    default:
++        return ENOTSUP;
++    }
++}
++
++/* Printable ASCII, no newline. Return bytes actually stored, excluding NUL. */
++static inline size_t y35a_en0_status(const struct y35a_en0_core *sc,
++                                      char *dst, size_t capacity)
++{
++    static const char *const names[] = { "detached", "allocated", "attached", "up" };
++    if (dst == NULL || capacity == 0)
++        return 0;
++    dst[0] = '\0';
++    if (sc == NULL || (unsigned)sc->state > Y35A_EN0_UP)
++        return 0;
++    if (capacity > Y35A_EN0_STATUS_CAP)
++        capacity = Y35A_EN0_STATUS_CAP;
++    const uint8_t *mac = sc->mac;
++    int n = snprintf(dst, capacity,
++                     "en0 %s mac=%02x:%02x:%02x:%02x:%02x:%02x txq=%u rxq=%u"
++                     " short=%lu long=%lu full=%lu",
++                     names[sc->state], (unsigned)mac[0], (unsigned)mac[1],
++                     (unsigned)mac[2], (unsigned)mac[3], (unsigned)mac[4],
++                     (unsigned)mac[5], sc->tx.count, sc->rx.count,
++                     (unsigned long)sc->drop_short, (unsigned long)sc->drop_long,
++                     (unsigned long)sc->drop_full);
++    if (n < 0) {
++        dst[0] = '\0';
++        return 0;
++    }
++    return (size_t)n < capacity ? (size_t)n : capacity - 1;
++}
++
++#endif /* Y35A_EN0_DUMMY_CORE_H */
+diff --git a/iokit/Kernel/Y35AUsbEcm.cpp b/iokit/Kernel/Y35AUsbEcm.cpp
+new file mode 100644
+--- /dev/null
++++ b/iokit/Kernel/Y35AUsbEcm.cpp
+@@ -0,0 +1,692 @@
++/* Y35A, XNU 4903, USB device mode. One platform worker owns start, service
++ * and stop. IRQs and kick() only schedule that worker. The platform keeps
++ * callbacks, power and DMA mappings valid until stop() returns zero. */
++#ifndef Y35A_ECM_HOST_TEST
++#include <IOKit/IOLocks.h>
++#include <pexpert/pexpert.h>
++extern "C" {
++#include <sys/param.h>
++#include <sys/socket.h>
++#include <sys/sockio.h>
++#include <sys/kern_event.h>
++#include <sys/kpi_mbuf.h>
++#include <net/if.h>
++#include <net/if_dl.h>
++#include <net/if_types.h>
++#include <net/ethernet.h>
++#include <net/kpi_interface.h>
++#include <net/if_ether.h>
++}
++#endif
++#include "y35a_ci_hdrc_backend_v2.h"
++extern "C" {
++int y35a_usb_ecm_stop(void);
++bool y35a_usb_ecm_enabled(void);
++int y35a_usb_ecm_start(const y35a_ci_ops *, void (*)(void *, uint8_t *, size_t),
++                       void (*)(void *), bool);
++int y35a_usb_ecm_service(bool);
++void y35a_usb_ecm_bootstrap(void);
++}
++namespace {
++typedef struct y35a_ci y35a_ci_hdrc_backend_t;
++static_assert(Y35A_CI_ARENA == 8192 && Y35A_ECM_PAGE == 4096, "DMA geometry");
++static_assert(ETHER_HDR_LEN == Y35A_EN0_MIN_FRAME && ETHER_ADDR_LEN == 6, "Ethernet");
++
++// Only the final ifnet callback can retire a successful attachment. The
++// worker may poll stop while that callback is running on another thread.
++enum Phase { Vacant, Starting, Attached, Stopping, Detaching };
++static int phase;
++static Phase currentPhase()
++{
++    return static_cast<Phase>(__atomic_load_n(&phase, __ATOMIC_ACQUIRE));
++}
++
++static void setPhase(Phase value)
++{
++    __atomic_store_n(&phase, value, __ATOMIC_RELEASE);
++}
++
++struct Device {
++    y35a_ci_hdrc_backend_t ci;
++    y35a_ci_ops bus;
++    void (*freeDma)(void *, uint8_t *, size_t);
++    void (*kick)(void *);
++    ifnet_t ifp;
++    uint8_t mac[ETHER_ADDR_LEN];
++    uint8_t frame[Y35A_EN0_MAX_FRAME];
++    bool announced;
++    // Only the mbuf handoff is shared with BSD output callbacks.
++    IOLock *lock;
++    bool accepting;
++    mbuf_t pending[Y35A_EN0_DEPTH];
++    unsigned head, count;
++};
++static Device dev;
++
++static bool space(char ch)
++{
++    return ch == ' ' || (ch >= '\t' && ch <= '\r');
++}
++
++// Parse the raw command line: numeric parsing would also accept 01 or 0x1.
++static bool enabled(const char *args)
++{
++    static const char key[] = "y35a_usb_ecm";
++    const size_t n = sizeof(key) - 1;
++    bool found = false;
++    while (args && *args) {
++        while (space(*args))
++            ++args;
++        const char *start = args;
++        char quote = 0;
++        while (*args && (quote || !space(*args))) {
++            if (quote == *args)
++                quote = 0;
++            else if (!quote && (*args == '"' || *args == '\''))
++                quote = *args;
++            ++args;
++        }
++        const size_t len = static_cast<size_t>(args - start);
++        if (len < n || memcmp(start, key, n) || (len > n && start[n] != '='))
++            continue;
++        if (found || len != n + 2 || start[n + 1] != '1')
++            return false;
++        found = true;
++    }
++    return found;
++}
++
++// A failed allocation can leave its out-parameters dirty. Publish only a
++// successful loan, even if the backend then rejects its alignment or range.
++static int loanDma(void *ctx, size_t bytes, size_t align, uint8_t **cpu, uint64_t *pa)
++{
++    uint8_t *mapping = NULL;
++    int error = dev.bus.phys_alloc(ctx, bytes, align, &mapping, pa);
++    if (!error)
++        *cpu = mapping;
++    return error;
++}
++
++static mbuf_t popPacket()
++{
++    IOLockLock(dev.lock);
++    mbuf_t packet = NULL;
++    if (dev.count) {
++        packet = dev.pending[dev.head];
++        dev.pending[dev.head] = NULL;
++        dev.head = (dev.head + 1) % Y35A_EN0_DEPTH;
++        --dev.count;
++    }
++    IOLockUnlock(dev.lock);
++    return packet;
++}
++
++// Legacy output owns every packet, including rejected packets. nextpkt is
++// a packet list, whereas the data fragments of each packet stay chained.
++static errno_t output(ifnet_t ifp, mbuf_t list)
++{
++    int result = 0;
++    bool queued = false;
++    while (list) {
++        mbuf_t packet = list;
++        list = mbuf_nextpkt(packet);
++        mbuf_setnextpkt(packet, NULL);
++        const size_t len = mbuf_pkthdr_len(packet);
++        const bool adminUp = (ifnet_flags(ifp) & IFF_UP) != 0;
++        int error = 0;
++        IOLockLock(dev.lock);
++        if (!dev.accepting || !adminUp)
++            error = ENETDOWN;
++        else if (len < Y35A_EN0_MIN_FRAME || len > Y35A_EN0_MAX_FRAME)
++            error = EMSGSIZE;
++        else if (dev.count == Y35A_EN0_DEPTH)
++            error = ENOBUFS;
++        else {
++            dev.pending[(dev.head + dev.count) % Y35A_EN0_DEPTH] = packet;
++            ++dev.count;
++            queued = true;
++        }
++        IOLockUnlock(dev.lock);
++        if (error) {
++            mbuf_freem(packet);
++            if (!result)
++                result = error;
++        }
++    }
++    if (queued)
++        dev.kick(dev.bus.context);
++    return result;
++}
++
++#ifdef Y35A_ECM_HOST_TEST
++static errno_t frameout(ifnet_t ifp, mbuf_t *packet, const struct sockaddr *dest,
++                        const char *lladdr, const char *type)
++{
++    uint32_t prepend = 0, append = 0;
++    return ether_frameout_extended(ifp, packet, dest, lladdr, type, &prepend, &append);
++}
++#endif
++
++static errno_t control(ifnet_t ifp, unsigned long cmd, void *data)
++{
++    switch (cmd) {
++    case SIOCSIFADDR:
++        return ifnet_set_flags(ifp, IFF_UP, IFF_UP);
++    case SIOCSIFFLAGS:
++    case SIOCADDMULTI:
++    case SIOCDELMULTI:
++        return 0;
++    default:
++        return y35a_en0_ioctl(cmd, data);
++    }
++}
++
++// Local link-status adapter. IFF_UP belongs to the administrator. Publish
++// carrier transitions through DLIL without holding the output lock.
++static int set_link_status(bool up)
++{
++    if (!up && dev.accepting) {
++        IOLockLock(dev.lock);
++        dev.accepting = false;
++        IOLockUnlock(dev.lock);
++        while (mbuf_t packet = popPacket())
++            mbuf_freem(packet);
++    }
++    const bool running = (ifnet_flags(dev.ifp) & IFF_RUNNING) != 0;
++    if (running != up) {
++        int error = ifnet_set_flags(dev.ifp, up ? IFF_RUNNING : 0, IFF_RUNNING);
++        if (error)
++            return error;
++    }
++    // A failed flag clear on suspend can leave RUNNING set but TX closed.
++    if (up && !dev.accepting) {
++        IOLockLock(dev.lock);
++        dev.accepting = true;
++        IOLockUnlock(dev.lock);
++    }
++    if (dev.announced == up)
++        return 0;
++    struct net_event_data data = {};
++    data.if_family = IFNET_FAMILY_ETHERNET;
++    data.if_unit = 0;
++    memcpy(data.if_name, "en", 3);
++    struct {
++        struct kern_event_msg message;
++        uint8_t extra[sizeof(data)];
++    } event = {};
++    event.message.total_size = offsetof(struct kern_event_msg, event_data) + sizeof(data);
++    event.message.vendor_code = KEV_VENDOR_APPLE;
++    event.message.kev_class = KEV_NETWORK_CLASS;
++    event.message.kev_subclass = KEV_DL_SUBCLASS;
++    event.message.event_code = up ? KEV_DL_LINK_ON : KEV_DL_LINK_OFF;
++    uint8_t *bytes = reinterpret_cast<uint8_t *>(&event);
++    memcpy(bytes + offsetof(struct kern_event_msg, event_data), &data, sizeof(data));
++    int error = ifnet_event(dev.ifp, &event.message);
++    if (!error)
++        dev.announced = up;
++    return error;
++}
++
++static int stageOutput()
++{
++    y35a_en0_core &net = dev.ci.en0;
++    // A missing send hook would select the dummy core's local loopback.
++    if (net.state != Y35A_EN0_UP || net.hooks.send != y35a_ecm_bulk_in)
++        return ENETDOWN;
++    if (!(ifnet_flags(dev.ifp) & IFF_UP)) {
++        while (mbuf_t packet = popPacket())
++            mbuf_freem(packet);
++        while (net.tx.count)
++            y35a_en0_consume(&net.tx);
++        return 0;
++    }
++    while (net.tx.count < Y35A_EN0_DEPTH) {
++        mbuf_t packet = popPacket();
++        if (!packet)
++            break;
++        const size_t len = mbuf_pkthdr_len(packet);
++        int error = mbuf_copydata(packet, 0, len, dev.frame);
++        mbuf_freem(packet);
++        if (!error)
++            error = y35a_en0_output(&net, dev.frame, len);
++        if (error)
++            return error;
++        ifnet_stat_increment_out(dev.ifp, 1, static_cast<uint32_t>(len), 0);
++    }
++    return 0;
++}
++
++static int deliverInput()
++{
++    size_t len = 0;
++    int error = y35a_en0_receive(&dev.ci.en0, dev.frame, sizeof(dev.frame), &len);
++    if (error || !(ifnet_flags(dev.ifp) & IFF_UP))
++        return error ? error : ENETDOWN;
++    // Leave the Ethernet header in mbuf headroom, with IPv4 aligned.
++    const size_t pad = 2;
++    unsigned chunks = 1;
++    mbuf_t packet = NULL;
++    error = mbuf_allocpacket(MBUF_DONTWAIT, len + pad, &chunks, &packet);
++    if (error)
++        return error;
++    if (mbuf_next(packet) || mbuf_len(packet) + mbuf_trailingspace(packet) < len + pad) {
++        mbuf_freem(packet);
++        return ENOBUFS;
++    }
++    uint8_t *header = static_cast<uint8_t *>(mbuf_data(packet)) + pad;
++    memcpy(header, dev.frame, len);
++    error = mbuf_setdata(packet, header + ETHER_HDR_LEN, len - ETHER_HDR_LEN);
++    if (error) {
++        mbuf_freem(packet);
++        return error;
++    }
++    mbuf_pkthdr_setlen(packet, len - ETHER_HDR_LEN);
++    mbuf_pkthdr_setheader(packet, header);
++    mbuf_pkthdr_setrcvif(packet, dev.ifp);
++    struct ifnet_stat_increment_param stats = {};
++    stats.packets_in = 1;
++    stats.bytes_in = static_cast<uint32_t>(len);
++    // Assumed DLIL contract to verify on 4903: consumes even on error.
++    return ifnet_input_extended(dev.ifp, packet, packet, &stats);
++}
++
++static void releaseDevice()
++{
++    // Reached before controller start on failure, or after IDLE and the
++    // final detach callback. No concurrent producer can still use the lock.
++    ifnet_t ifp = dev.ifp;
++    dev.ifp = NULL;
++    if (ifp)
++        ifnet_release(ifp);
++    if (dev.ci.arena)
++        dev.freeDma(dev.bus.context, dev.ci.arena, Y35A_CI_ARENA);
++    IOLockFree(dev.lock);
++    memset(&dev, 0, sizeof(dev));
++    setPhase(Vacant);
++}
++
++static void detached(ifnet_t ifp)
++{
++    if (currentPhase() == Detaching && ifp == dev.ifp)
++        releaseDevice();
++}
++
++static int attachInterface()
++{
++    static const uint8_t broadcast[] = { 255, 255, 255, 255, 255, 255 };
++    y35a_en0_make_mac(dev.mac, Y35A_EN0_BOARD_ID);
++    struct ifnet_init_params init = {};
++    init.name = "en";
++    init.unit = 0;
++    init.family = IFNET_FAMILY_ETHERNET;
++    init.type = IFT_ETHER;
++    init.uniqueid = dev.mac;
++    init.uniqueid_len = sizeof(dev.mac);
++    init.output = output;
++    init.demux = ether_demux;
++    init.add_proto = ether_add_proto;
++    init.del_proto = ether_del_proto;
++    init.check_multi = ether_check_multi;
++#ifdef Y35A_ECM_HOST_TEST
++    init.framer = frameout;
++#else
++    init.framer = ether_frameout;
++#endif
++    init.softc = &dev;
++    init.ioctl = control;
++    init.detach = detached;
++    init.broadcast_addr = broadcast;
++    init.broadcast_len = sizeof(broadcast);
++    ifnet_t ifp = NULL;
++    int error = ifnet_allocate(&init, &ifp);
++    if (error)
++        return error;
++    dev.ifp = ifp;
++    error = ifnet_set_addrlen(dev.ifp, ETHER_ADDR_LEN);
++    if (!error)
++        error = ifnet_set_hdrlen(dev.ifp, ETHER_HDR_LEN);
++    if (!error)
++        error = ifnet_set_mtu(dev.ifp, Y35A_EN0_MAX_FRAME - ETHER_HDR_LEN);
++    if (!error)
++        error = ifnet_set_flags(dev.ifp, IFF_BROADCAST | IFF_MULTICAST,
++                                IFF_BROADCAST | IFF_MULTICAST | IFF_UP | IFF_RUNNING);
++    if (error)
++        return error;
++    struct sockaddr_dl address = {};
++    address.sdl_len = sizeof(address);
++    address.sdl_family = AF_LINK;
++    address.sdl_type = IFT_ETHER;
++    address.sdl_alen = ETHER_ADDR_LEN;
++    memcpy(address.sdl_data, dev.mac, sizeof(dev.mac));
++    return ifnet_attach(dev.ifp, &address);
++}
++
++static int disconnect()
++{
++    int status = set_link_status(false);
++    int drain = y35a_ci_disconnect(&dev.ci);
++    return drain ? drain : status;
++}
++} // namespace
++
++// On timeout keep clocks and DMA live and retry stop on the worker. An
++// asynchronous detach returns EINPROGRESS until the last callback finishes.
++extern "C" int y35a_usb_ecm_stop(void)
++{
++    Phase state = currentPhase();
++    if (state == Vacant)
++        return 0;
++    if (state == Starting)
++        return EBUSY;
++    if (state == Detaching)
++        return EINPROGRESS;
++    setPhase(Stopping);
++    int error = disconnect();
++    if (error)
++        return error;
++    setPhase(Detaching);
++    error = ifnet_detach(dev.ifp);
++    if (error) {
++        setPhase(Stopping);
++        return error;
++    }
++    return currentPhase() == Vacant ? 0 : EINPROGRESS;
++}
++
++// The platform can check this before acquiring clocks, IRQs or a mapping.
++extern "C" bool y35a_usb_ecm_enabled(void)
++{
++    return enabled(PE_boot_args());
++}
++
++// Called after BSD networking is ready, on the Y35A owner of the CI window.
++// phys_alloc lends pinned, contiguous memory with coherent/uncached dQHs.
++// Set overrideSession only for an external VBUS/role provider. The platform
++// must report loss even when the controller's session bit stays asserted.
++extern "C" int y35a_usb_ecm_start(const y35a_ci_ops *bus,
++                                  void (*freeDma)(void *, uint8_t *, size_t),
++                                  void (*kick)(void *), bool overrideSession)
++{
++    if (!y35a_usb_ecm_enabled())
++        return 0;
++    // Reserve the singleton before checking the bus or looking up en0.
++    int expected = Vacant;
++    if (!__atomic_compare_exchange_n(&phase, &expected, Starting, false,
++                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
++        return EBUSY;
++    if (!bus || !bus->phys_alloc || !bus->write32 || !freeDma || !kick) {
++        setPhase(Vacant);
++        return EINVAL;
++    }
++    ifnet_t owner = NULL;
++    int error = ifnet_find_by_name("en0", &owner);
++    if (!error) {
++        ifnet_release(owner);
++        error = EEXIST;
++    }
++    if (error != ENXIO && error != ENOENT && error != ENODEV) {
++        setPhase(Vacant);
++        return error;
++    }
++    dev.lock = IOLockAlloc();
++    if (!dev.lock) {
++        setPhase(Vacant);
++        return ENOMEM;
++    }
++    dev.bus = *bus;
++    dev.freeDma = freeDma;
++    dev.kick = kick;
++    y35a_ci_ops io = *bus;
++    io.phys_alloc = loanDma;
++    error = y35a_ci_init_with_vbus(&dev.ci, &io, Y35A_EN0_BOARD_ID,
++                                   overrideSession ? 1 : 0);
++    if (!error)
++        error = attachInterface();
++    if (error) {
++        releaseDevice();
++        return error;
++    }
++    // The preflight lookup alone cannot exclude a concurrent registration.
++    error = ifnet_find_by_name("en0", &owner);
++    if (!error) {
++        if (owner != dev.ifp)
++            error = EEXIST;
++        ifnet_release(owner);
++    }
++    uint8_t actual[ETHER_ADDR_LEN];
++    if (!error)
++        error = ifnet_lladdr_copy_bytes(dev.ifp, actual, sizeof(actual));
++    if (!error && memcmp(actual, dev.mac, sizeof(actual)))
++        error = EIO;
++    if (error) {
++        setPhase(Stopping);
++        int cleanup = y35a_usb_ecm_stop();
++        return cleanup ? cleanup : error;
++    }
++    setPhase(Attached);
++    return 0;
++}
++
++// Run on VBUS changes, IRQs, TX kicks and polls. A cable removal keeps en0
++// attached for reconnection. Only stop releases the ifnet and DMA loan.
++extern "C" int y35a_usb_ecm_service(bool deviceVbus)
++{
++    if (currentPhase() != Attached)
++        return ENETDOWN;
++    y35a_ci_hdrc_backend_t &ci = dev.ci;
++    if (!deviceVbus || ci.state == Y35A_CI_DRAINING)
++        return disconnect();
++    if (ci.state == Y35A_CI_IDLE) {
++        int error = y35a_ci_connect(&ci);
++        if (error)
++            return error;
++    }
++    int tx = dev.accepting ? stageOutput() : 0;
++    int service = y35a_ci_service(&ci);
++    bool up = ci.state == Y35A_CI_RUNNING && !ci.suspended &&
++              y35a_ecm_link_up(&ci.ecm) && ci.en0.state == Y35A_EN0_UP &&
++              ci.en0.hooks.send == y35a_ecm_bulk_in;
++    int link = set_link_status(up);
++    int rx = 0;
++    while (up && dev.accepting && ci.en0.rx.count && !rx)
++        rx = deliverInput();
++    if (service)
++        return service;
++    if (link)
++        return link;
++    return tx ? tx : rx;
++}
++
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__) && !defined(Y35A_ECM_HOST_TEST)
++#include <IOKit/IOBufferMemoryDescriptor.h>
++#include <IOKit/IOLib.h>
++#include <IOKit/IOMemoryDescriptor.h>
++#include <kern/clock.h>
++#include <kern/task.h>
++#include <kern/thread.h>
++
++namespace {
++// The board must hand off an exclusively owned, powered and clocked CI block.
++// Non-LPM device mode, hardware session sensing, no software session override.
++enum {
++    CiWindow = 0x400,
++    OtgSc = 0x1a4,
++    OtgId = 1u << 8,
++    OtgBSessionValid = 1u << 11
++};
++
++struct EcmPlatform {
++    uintptr_t base;
++    IOBufferMemoryDescriptor *dma;
++    bool issuedLoan;
++    IOLock *lock;
++    bool pending;
++};
++static int workerClaimed;
++
++static void ciBarrier(void *)
++{
++    __asm__ volatile("dsb sy" ::: "memory");
++}
++
++static uint32_t ciRead(void *context, uint32_t address)
++{
++    EcmPlatform *p = static_cast<EcmPlatform *>(context);
++    const uint32_t offset = address - Y35A_CI_BASE;
++    if ((offset & 3u) || offset >= CiWindow)
++        return UINT32_MAX;
++    const uint32_t value = *reinterpret_cast<volatile uint32_t *>(p->base + offset);
++    ciBarrier(context);
++    return value;
++}
++
++static void ciWrite(void *context, uint32_t address, uint32_t value)
++{
++    EcmPlatform *p = static_cast<EcmPlatform *>(context);
++    const uint32_t offset = address - Y35A_CI_BASE;
++    if ((offset & 3u) || offset >= CiWindow)
++        return;
++    // Poll sticky status on this worker. Never unmask an unregistered IRQ.
++    *reinterpret_cast<volatile uint32_t *>(p->base + offset) = offset == Y35A_CI_INTR ? 0 : value;
++}
++
++static void ciDelay(void *, unsigned usec)
++{
++    IODelay(usec);
++}
++
++static void ciSync(void *context, void *, size_t, y35a_ci_cache_op)
++{
++    // The whole allocation is uncached, including the shared SETUP overlay.
++    ciBarrier(context);
++}
++
++static int ciAllocate(void *context, size_t bytes, size_t alignment, uint8_t **cpu, uint64_t *pa)
++{
++    EcmPlatform *p = static_cast<EcmPlatform *>(context);
++    if (p->dma || bytes != Y35A_CI_ARENA || alignment != Y35A_ECM_PAGE)
++        return EINVAL;
++    const IOOptionBits options = static_cast<IOOptionBits>(kIODirectionInOut) |
++        kIOMemoryPhysicallyContiguous | kIOMemoryMapperNone | kIOMapInhibitCache;
++    const uint64_t mask = UINT32_MAX & ~(alignment - 1);
++    IOBufferMemoryDescriptor *mem = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
++        kernel_task, options, bytes, mask);
++    if (!mem)
++        return ENOMEM;
++    if (mem->prepare() != kIOReturnSuccess) {
++        mem->release();
++        return EIO;
++    }
++    IOByteCount span = 0;
++    const uint64_t phys = mem->getPhysicalSegment(0, &span, kIOMemoryMapperNone);
++    uint8_t *ptr = static_cast<uint8_t *>(mem->getBytesNoCopy());
++    if (!ptr || reinterpret_cast<uintptr_t>(ptr) % alignment || !phys || phys % alignment ||
++        span < bytes || phys > UINT32_MAX - (bytes - 1)) {
++        mem->complete();
++        mem->release();
++        return EFAULT;
++    }
++    p->dma = mem;
++    p->issuedLoan = true;
++    *cpu = ptr;
++    *pa = phys;
++    return 0;
++}
++
++static void ciFree(void *context, uint8_t *, size_t)
++{
++    EcmPlatform *p = static_cast<EcmPlatform *>(context);
++    p->dma->complete();
++    p->dma->release();
++    p->dma = nullptr;
++}
++
++static void ciKick(void *context)
++{
++    EcmPlatform *p = static_cast<EcmPlatform *>(context);
++    IOLockLock(p->lock);
++    p->pending = true;
++    IOLockWakeup(p->lock, &p->pending, true);
++    IOLockUnlock(p->lock);
++}
++
++static bool waitForWork(EcmPlatform &p, unsigned ms)
++{
++    uint64_t deadline;
++    clock_interval_to_deadline(ms, kMillisecondScale, &deadline);
++    IOLockLock(p.lock);
++    int result = THREAD_AWAKENED;
++    if (!p.pending)
++        result = IOLockSleepDeadline(p.lock, &p.pending, deadline, THREAD_ABORTSAFE);
++    p.pending = false;
++    IOLockUnlock(p.lock);
++    return result != THREAD_INTERRUPTED;
++}
++
++static int runEcm(EcmPlatform &p)
++{
++    if ((ciRead(&p, Y35A_CI_BASE + Y35A_CI_CAP) & 0xffu) != Y35A_CI_CMD - Y35A_CI_CAP)
++        return ENODEV;
++    if (ciRead(&p, Y35A_CI_BASE + 0x108u) & (1u << 17))
++        return ENODEV;
++    const y35a_ci_ops bus = { &p, ciRead, ciWrite, ciBarrier, ciSync, ciAllocate, ciDelay };
++    int error = y35a_usb_ecm_start(&bus, ciFree, ciKick, false);
++    if (error || !p.issuedLoan)
++        return error;
++    do {
++        const uint32_t otg = ciRead(&p, Y35A_CI_BASE + static_cast<uint32_t>(OtgSc));
++        if (otg == UINT32_MAX)
++            return EIO;
++        const uint32_t required = OtgId | OtgBSessionValid;
++        const bool deviceVbus = (otg & required) == required;
++        error = y35a_usb_ecm_service(deviceVbus);
++        // A packet error or EP0 stall can leave the controller operational.
++        if (error && dev.ci.state != Y35A_CI_RUNNING)
++            return error;
++    } while (waitForWork(p, dev.ci.state == Y35A_CI_RUNNING ? 1 : 20));
++    return 0;
++}
++
++static void ecmWorker(void *, wait_result_t)
++{
++    EcmPlatform platform = {};
++    IOMemoryDescriptor *desc = IOMemoryDescriptor::withPhysicalAddress(
++        Y35A_CI_BASE, CiWindow, kIODirectionInOut);
++    IOMemoryMap *map = desc ? desc->map(kIOMapAnywhere | kIOMapInhibitCache) : nullptr;
++    if (desc)
++        desc->release();
++    platform.base = map ? map->getVirtualAddress() : 0;
++    int error = ENODEV;
++    if (platform.base && map->getLength() >= CiWindow) {
++        platform.lock = IOLockAlloc();
++        error = platform.lock ? runEcm(platform) : ENOMEM;
++        // A failed start may already have requested asynchronous detachment.
++        // An EBUSY before our loan belongs to another owner and must not stop it.
++        while (platform.issuedLoan && y35a_usb_ecm_stop() != 0)
++            IOSleep(20);
++        if (platform.lock)
++            IOLockFree(platform.lock);
++    }
++    if (map)
++        map->release();
++    if (error)
++        IOLog("Y35A USB ECM: worker exited with error %d\n", error);
++    __atomic_store_n(&workerClaimed, 0, __ATOMIC_RELEASE);
++    thread_terminate(current_thread());
++}
++} // namespace
++
++extern "C" void y35a_usb_ecm_bootstrap(void)
++{
++    if (!y35a_usb_ecm_enabled() || __atomic_exchange_n(&workerClaimed, 1, __ATOMIC_ACQ_REL))
++        return;
++    thread_t worker = THREAD_NULL;
++    kern_return_t result = kernel_thread_start(ecmWorker, nullptr, &worker);
++    if (result != KERN_SUCCESS) {
++        __atomic_store_n(&workerClaimed, 0, __ATOMIC_RELEASE);
++        IOLog("Y35A USB ECM: thread creation failed (%d)\n", result);
++        return;
++    }
++    thread_deallocate(worker);
++}
++#endif
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -773,7 +773,16 @@
+ #ifdef  MACH_BSD
+ 	Y35A_TMARK(0x33);
+ 	bsd_init();
+ 	Y35A_BMARK(0x60);
+ 	Y35A_TMARK(0x3A);
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++	{
++		extern _Bool y35a_usb_ecm_enabled(void);
++		extern void y35a_usb_ecm_bootstrap(void);
++
++		if (y35a_usb_ecm_enabled())
++			y35a_usb_ecm_bootstrap();
++	}
++#endif
+ #endif
+ 

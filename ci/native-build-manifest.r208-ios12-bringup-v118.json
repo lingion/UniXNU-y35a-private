@@ -84,16 +84,16 @@
       "sha256": "dce80a12cc4acc4127003dac32d26c54b4f3881c67120207d0db2a6d7c66f187",
       "size": 240080
     },
-    "artifact_id": 17070364185,
-    "artifact_size_bytes": 430054,
-    "artifact_zip_digest": "sha256:8e72dac9e8556ea1c62f36119b394cbed09ccaa2b16439c2923d6c1902f30e07",
-    "bundle_manifest_sha256": "535a062274faac6b1c93d13b1c526619fa3698587c52dfce6ccf1cf3ae963315",
+    "artifact_id": 18070131106,
+    "artifact_size_bytes": 430057,
+    "artifact_zip_digest": "sha256:61cb7d97dc7d21283df46ef9ea50281988ace241167af3e7f1107f84b2c33126",
+    "bundle_manifest_sha256": "3e6bc14408726b010ea6e287ec052110628ad8a2aa2996ed39dbb2bf2fc67e20",
     "ci_provenance": {
-      "artifact_name": "r208-native-storage-drivers-49955293567",
-      "created_at": "2026-12-17T02:00:53Z",
+      "artifact_name": "r208-native-storage-drivers-52341356041",
+      "created_at": "2026-12-28T16:56:33Z",
       "head_branch": "codex/unixnu-ci-package-v2",
-      "head_sha": "5a17299c49e82e0eb7038671ca9eb7d016d49116",
-      "run_id": 49955293567,
+      "head_sha": "ae7196d46eafe615940efbc9cef17f946993e646",
+      "run_id": 52341356041,
       "workflow_name": "R208 TF validation"
     },
     "composition": {
@@ -173,21 +173,21 @@
     "drivers": [
       {
         "ci_provenance": {
-          "artifact_name": "r208-native-storage-drivers-49955293567",
-          "created_at": "2026-12-17T02:00:53Z",
+          "artifact_name": "r208-native-storage-drivers-52341356041",
+          "created_at": "2026-12-28T16:56:33Z",
           "head_branch": "codex/unixnu-ci-package-v2",
-          "head_sha": "5a17299c49e82e0eb7038671ca9eb7d016d49116",
-          "run_id": 49955293567,
+          "head_sha": "ae7196d46eafe615940efbc9cef17f946993e646",
+          "run_id": 52341356041,
           "workflow_name": "R208 TF validation"
         },
         "compile_report": {
           "path": "QcomSdcard/compile-report.json",
-          "sha256": "70ce6e5c3f6e2296172cfa91ff1935c04f42be4b1a0a1ed7829ae323a9955fcf",
+          "sha256": "94c04ca9f9ce4c08feffda1850809b074a5a43bf90942b6e44c51ebb6fde4927",
           "size": 8222
         },
         "component": "QcomSdcard",
         "driver_manifest": "QcomSdcard/driver-manifest.json",
-        "driver_manifest_sha256": "6e7a58957ac87654bd3692037af6ea1405dd1dd4f4dc474ee3d3372fbf97b38a",
+        "driver_manifest_sha256": "2840efb6f848fa0417d9c5c1f8a611b30db249094193fd36b0ca5e6f4db413d0",
         "force_load": true,
         "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
         "object_path": "QcomSdcard/QcomSdcard-IOStorage.o",
@@ -211,21 +211,21 @@
       },
       {
         "ci_provenance": {
-          "artifact_name": "r208-native-storage-drivers-49955293567",
-          "created_at": "2026-12-17T02:00:53Z",
+          "artifact_name": "r208-native-storage-drivers-52341356041",
+          "created_at": "2026-12-28T16:56:33Z",
           "head_branch": "codex/unixnu-ci-package-v2",
-          "head_sha": "5a17299c49e82e0eb7038671ca9eb7d016d49116",
-          "run_id": 49955293567,
+          "head_sha": "ae7196d46eafe615940efbc9cef17f946993e646",
+          "run_id": 52341356041,
           "workflow_name": "R208 TF validation"
         },
         "compile_report": {
           "path": "QcomSdcc/compile-report.json",
-          "sha256": "1f69ff0a5b0ec4af79058092980b43f26740b0e7a63013d0f56a6256e296184d",
+          "sha256": "cf4366467eb379daf98483e1262147aee973bc1937bb7c99734557b2974ad9c4",
           "size": 6436
         },
         "component": "QcomSdcc",
         "driver_manifest": "QcomSdcc/driver-manifest.json",
-        "driver_manifest_sha256": "ae69b993db495681ff8ab7f6a23c925e5df37f0337eb1b8ffaa64c1c7b01ae14",
+        "driver_manifest_sha256": "380aa746517e0f5d1c118402aa77c15d9f5d992fb3c84bd2f000dfd8edc274b4",
         "force_load": true,
         "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
         "object_path": "QcomSdcc/NativeSdcc.o",
@@ -249,9 +249,9 @@
       }
     ],
     "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "5a17299c49e82e0eb7038671ca9eb7d016d49116",
+    "head_sha": "ae7196d46eafe615940efbc9cef17f946993e646",
     "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
-    "name": "r208-native-storage-drivers-49955293567",
+    "name": "r208-native-storage-drivers-52341356041",
     "producer_implementation": {
       ".github/workflows/r208-tf-validation.yml": "1673aeee510c450751f849c510ccab7349e9927d2122f2c6bcb0148bf9aa0b9f",
       "scripts/ci/compile_r208_sdcard.py": "35cf68b37528d3b664951026ef8544e6c47b6b61638f967023e3819fad021455"
@@ -260,7 +260,7 @@
       "device_run_allowed": false,
       "kernel_linked": false
     },
-    "run_id": 49955293567,
+    "run_id": 52341356041,
     "schema_version": 1,
     "sha256": "dce80a12cc4acc4127003dac32d26c54b4f3881c67120207d0db2a6d7c66f187",
     "size": 240080,
@@ -355,7 +355,7 @@
     "run_id": 50061077032,
     "workflow_name": "R208 keystore validation"
   },
-  "kind": "R208 ios12-bringup-v118 native build plan (v117 base, 151 patches, order 147 Sandbox v7, order 148 do_coredump=0, order 149 M0 read-only diagnostic default off, order 150 USB-ECM en0 default off, InputBundle 52341420319, DisplayBundle 52341355990)",
+  "kind": "R208 ios12-bringup-v118 native build plan (v117 base, 150 patches, order 147 do_coredump=0, order 148 Sandbox v7, order 149 USB-ECM en0 v5 default off, InputBundle 52341420319, DisplayBundle 52341355990, StorageBundle 52341356041)",
   "libpthread": {
     "archive_sha256": null,
     "archive_sha256_note": "produced in-run after installhdrs; recorded in build-provenance libpthread.archive_sha256",
@@ -380,26 +380,20 @@
     "adds": [
       {
         "order": 147,
-        "path": "patches/xnu/native-y35a-sandbox-allow-stub-v7.patch",
-        "sha256": "47634f84db9a9772379d1011113787b0491417aa3394e22f9409f4330d274501",
-        "target_tree": "xnu-source"
-      },
-      {
-        "order": 148,
         "path": "patches/xnu/native-y35a-coredump-default-off-v1.patch",
         "sha256": "f735d9bebd2d81845d089ca8686809f5b84ff813d36a55035b14ec0b3675636f",
         "target_tree": "xnu-source"
       },
       {
-        "order": 149,
-        "path": "patches/xnu/native-y35a-m0-ro-v1.patch",
-        "sha256": "97b70e3505e19307938594d439755853f002d8d3c3bf2f531bd9991621f06263",
+        "order": 148,
+        "path": "patches/xnu/native-y35a-sandbox-allow-stub-v7.patch",
+        "sha256": "47634f84db9a9772379d1011113787b0491417aa3394e22f9409f4330d274501",
         "target_tree": "xnu-source"
       },
       {
-        "order": 150,
-        "path": "patches/xnu/native-y35a-usb-ecm-en0-v4.patch",
-        "sha256": "c863fbea3ad0e37da41b7e96cb54bd9e7941369abfe816b0514eb9ca9051a286",
+        "order": 149,
+        "path": "patches/xnu/native-y35a-usb-ecm-en0-v5.patch",
+        "sha256": "97f1e8cff1a56c55bb468bc8d98834ac79b4622c8c33e7b8341c1c521fd13469",
         "target_tree": "xnu-source"
       }
     ],
@@ -472,8 +466,8 @@
       "input_run_id": 52341420319,
       "keystore_commit": "abdd613fc19e9ec0d8b1ded9abd3024201f1037c",
       "keystore_run_id": 50061077032,
-      "storage_commit": "5a17299c49e82e0eb7038671ca9eb7d016d49116",
-      "storage_run_id": 49955293567,
+      "storage_commit": "ae7196d46eafe615940efbc9cef17f946993e646",
+      "storage_run_id": 52341356041,
       "tmarks": {
         "display_iosurface": "0xED",
         "keystore": "0xEE",
@@ -805,7 +799,7 @@
       "sha256": "1596e9e26085ef4570a939bb344d2e4b4375851daefc027870aa61403b64cc81",
       "target_tree": "xnu-source"
     },
-    "patch_count": 151,
+    "patch_count": 150,
     "replaces": [],
     "tmark_roles": {
       "0xEF": "stxr_wzr_emul_count",
@@ -1751,26 +1745,20 @@
     },
     {
       "order": 147,
-      "path": "patches/xnu/native-y35a-sandbox-allow-stub-v7.patch",
-      "sha256": "47634f84db9a9772379d1011113787b0491417aa3394e22f9409f4330d274501",
-      "target_tree": "xnu-source"
-    },
-    {
-      "order": 148,
       "path": "patches/xnu/native-y35a-coredump-default-off-v1.patch",
       "sha256": "f735d9bebd2d81845d089ca8686809f5b84ff813d36a55035b14ec0b3675636f",
       "target_tree": "xnu-source"
     },
     {
-      "order": 149,
-      "path": "patches/xnu/native-y35a-m0-ro-v1.patch",
-      "sha256": "97b70e3505e19307938594d439755853f002d8d3c3bf2f531bd9991621f06263",
+      "order": 148,
+      "path": "patches/xnu/native-y35a-sandbox-allow-stub-v7.patch",
+      "sha256": "47634f84db9a9772379d1011113787b0491417aa3394e22f9409f4330d274501",
       "target_tree": "xnu-source"
     },
     {
-      "order": 150,
-      "path": "patches/xnu/native-y35a-usb-ecm-en0-v4.patch",
-      "sha256": "c863fbea3ad0e37da41b7e96cb54bd9e7941369abfe816b0514eb9ca9051a286",
+      "order": 149,
+      "path": "patches/xnu/native-y35a-usb-ecm-en0-v5.patch",
+      "sha256": "97f1e8cff1a56c55bb468bc8d98834ac79b4622c8c33e7b8341c1c521fd13469",
       "target_tree": "xnu-source"
     }
   ],
@@ -1805,7 +1793,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v118.json",
-  "source_provenance_sha256": "550c4d08304bcb33993edf8ab6388a792b6a18f4228a4e7f9e14fb2cd6b6fd76",
+  "source_provenance_sha256": "1f1db75ec684d1904b61039ed6df1d2a50da970c1132cf0a30a0a2bbf587b65f",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",
