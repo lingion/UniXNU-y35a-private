@@ -22,6 +22,7 @@ TC_REL = "usr/standalone/y35a/merged-16g102-serialized.bin"
 DSC = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
 FSTAB_REL = "private/etc/fstab"
 JETSAM_REL = LD + "/com.apple.jetsamproperties.J81.plist"
+JETSAM_BOARDS = {"J81": JETSAM_REL, "N61": LD + "/com.apple.jetsamproperties.N61.plist"}
 # W6-4: stock 16G102 fstab names /dev/disk0s1 hfs + /dev/disk0s2 hfs; launchd boot task "fstab"
 # (mount -vat nonfs, RequireSuccess) shuts down on failure. Y35A root is APFS and /private/var is
 # pre-mounted by the kernel (y35a-data-mount), so the staged fstab lists only the root update.
@@ -75,7 +76,7 @@ def classify(name: str, job: dict) -> str:
 
 
 def plan(inv: dict, profile: str, keep_other: bool, beacon_tag: str, root_dev: str | None = None,
-         jetsam_profile: str | None = None) -> dict:
+         jetsam_profile: str | None = None, jetsam_board: str = "J81") -> dict:
     if profile not in ("stage-a-beacon", "stage-b-springboard"):
         raise ValueError(profile)
     jobs = inv["launchdaemons"]
@@ -103,7 +104,7 @@ def plan(inv: dict, profile: str, keep_other: bool, beacon_tag: str, root_dev: s
     if jetsam_profile not in (None, "y35a-256mb"):
         raise ValueError(jetsam_profile)
     if jetsam_profile:
-        adds.append({"path": JETSAM_REL, "source": "generated", "jetsam": dict(JETSAM_256),
+        adds.append({"path": JETSAM_BOARDS[jetsam_board], "source": "generated", "kind": "jetsam", "jetsam": dict(JETSAM_256),
                      "note": "overlay replaces stock plist; must be covered by merged TrustCache/ad-hoc policy only if signed path checks it (plists are data, not code)"})
     summary = {}
     for c in classes.values():
@@ -140,7 +141,7 @@ def build(man: dict, out: str, trustcache: str, beacon_root: str | None) -> dict
             shutil.copy2(src, dst)
         elif a["path"] == FSTAB_REL:
             open(dst, "w").write(a["content"])
-        elif a["path"] == JETSAM_REL:
+        elif a.get("kind") == "jetsam":
             ov_d = {k: {"ActiveSoftMemoryLimit": v, "InactiveHardMemoryLimit": v} for k, v in a["jetsam"].items()}
             plistlib.dump({"Version": 4, "Daemon": {"Default": {"Global": {"ExecuteAllowed": 1}}, "Override": ov_d}},
                           open(dst, "wb"), fmt=plistlib.FMT_BINARY)
@@ -173,9 +174,11 @@ def main(argv=None) -> int:
     ap.add_argument("--tag", default="w5-4")
     ap.add_argument("--fstab-root-dev", help="W6-4: stage APFS fstab with this root device (no /private/var line)")
     ap.add_argument("--jetsam-profile", choices=["y35a-256mb"], help="W6-4: conservative 256MB jetsam overrides")
+    ap.add_argument("--jetsam-board", choices=["J81", "N61"], default="J81",
+                     help="goal1: jetsamproperties plist board id; default J81 is byte-identical to legacy, N61 selects com.apple.jetsamproperties.N61.plist")
     a = ap.parse_args(argv)
     inv = json.load(open(a.inventory))
-    man = plan(inv, a.profile, not a.quarantine_other, a.tag, a.fstab_root_dev, a.jetsam_profile)
+    man = plan(inv, a.profile, not a.quarantine_other, a.tag, a.fstab_root_dev, a.jetsam_profile, a.jetsam_board)
     if man["missing_stock"]:
         print(json.dumps(man["missing_stock"]), file=sys.stderr); return 4
     if a.dry_run:
