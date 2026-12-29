@@ -1,0 +1,461 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -5428,8 +5428,313 @@
+ 
+ #if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
+ extern int native_y35a_resolve_apfs_volume(const char *, dev_t *, char *, size_t);
+ 
++#if defined(XNU_NATIVE_SDCC) && XNU_NATIVE_SDCC && \
++    defined(XNU_NATIVE_Y35A_AUX) && XNU_NATIVE_Y35A_AUX
++#define Y35A_GOAL5_RO 1
++#include <pexpert/boot.h>
++#include <sys/disk.h>
++#include <libkern/OSByteOrder.h>
++#include <libkern/zlib.h>
++
++extern const uint8_t kY35AVarEmmcSelectorPartitionGuid[16];
++extern int IOY35AResolveEmmcCacheDevice(const uint8_t partition_guid[16],
++    char *out_path, size_t out_path_len);
++extern int native_y35a_cache_parent(const char *, dev_t, dev_t *, char *, size_t);
++extern dev_t chrtoblk(dev_t);
++
++/* ENOENT means an unrelated boot. Any probe key claims the entire /var
++ * decision, including the earlier md0 call in bsdinit_task. Require a
++ * literal zero for data-mount. Numeric conversion would accept aliases
++ * and the last duplicate, so check the exact tokens on a private copy. */
++static int
++y35a_cache_probe_args(void)
++{
++	char args[BOOT_LINE_LENGTH];
++	char *cursor = args, *word;
++	unsigned probe = 0, gpt = 0, data = 0;
++	int conflict = 0;
++
++	const char *line = PE_boot_args();
++	if (!line) {
++		return EINVAL;
++	}
++	memcpy(args, line, sizeof(args));
++	if (!memchr(args, '\0', sizeof(args))) {
++		return EINVAL;
++	}
++	while ((word = strsep(&cursor, " \t")) != NULL) {
++		const char *key = strsep(&word, "=");
++		if (!strcmp(key, "y35a-var-probe")) {
++			probe++;
++			conflict |= !word || strcmp(word, "1") != 0;
++		} else if (!strcmp(key, "y35a_sdcc_gpt_ro")) {
++			gpt++;
++			conflict |= !word || strcmp(word, "1") != 0;
++		} else if (!strcmp(key, "y35a-data-mount")) {
++			data++;
++			conflict |= !word || strcmp(word, "0") != 0;
++		} else if (!strcmp(key, "y35a_var_md")) {
++			conflict |= !word || strcmp(word, "0") != 0;
++		} else if (!strcmp(key, "sdccw") || !strcmp(key, "y35a_cache_trial") ||
++		    !strcmp(key, "y35a_cache_mode") || !strcmp(key, "y35a_cache_restore")) {
++			conflict = 1;
++		}
++	}
++	if (!probe && !gpt && !data) {
++		return ENOENT;
++	}
++	return probe == 1 && gpt == 1 && data == 1 && !conflict ? 0 : EINVAL;
++}
++
++/* efff9d92, 512-byte sectors. All GUIDs here are in GPT byte order. */
++enum {
++	Y35A_SECTOR = 512, Y35A_CARD_SECTORS = 30535680,
++	Y35A_CACHE_FIRST = 6946816, Y35A_CACHE_LAST = 7254015,
++	Y35A_CACHE_SECTORS = Y35A_CACHE_LAST - Y35A_CACHE_FIRST + 1,
++	Y35A_GPT_ENTRY = 128, Y35A_GPT_MAX_ENTRIES = 128
++};
++
++struct y35a_cache_identity {
++	uint64_t first, last;
++	char partition[33], type[33], disk[33];
++};
++
++static void
++y35a_cache_guid(char out[33], const uint8_t *guid)
++{
++	static const char hex[] = "0123456789abcdef";
++	for (unsigned i = 0; i < 16; i++) {
++		out[2 * i] = hex[guid[i] >> 4];
++		out[2 * i + 1] = hex[guid[i] & 15];
++	}
++	out[32] = '\0';
++}
++
++static int
++y35a_read_gpt_sector(vnode_t raw, uint64_t lba, uint8_t *buf)
++{
++	int resid = 0;
++	if (lba >= Y35A_CARD_SECTORS) {
++		return EINVAL;
++	}
++	vfs_context_t ctx = vfs_context_current();
++	int error = vn_rdwr(UIO_READ, raw, (caddr_t)buf, Y35A_SECTOR,
++	    (off_t)lba * Y35A_SECTOR, UIO_SYSSPACE, 0, vfs_context_ucred(ctx),
++	    &resid, vfs_context_proc(ctx));
++	if (error) {
++		return error;
++	}
++	return resid ? EIO : 0;
++}
++
++static int
++y35a_gpt_header_ok(uint8_t *header, uint64_t self, uint64_t other)
++{
++	uint32_t len = OSReadLittleInt32(header, 12);
++	uint32_t crc = OSReadLittleInt32(header, 16);
++	if (memcmp(header, "EFI PART", 8) || len < 92 || len > Y35A_SECTOR ||
++	    OSReadLittleInt64(header, 24) != self || OSReadLittleInt64(header, 32) != other) {
++		return 0;
++	}
++	bzero(header + 16, 4); /* CRC field in the private sector buffer */
++	return z_crc32(0, header, len) == crc;
++}
++
++/* The v17 ABI returns only a path. Bind the live slice to both GPTs,
++ * comparing the arrays a sector at a time, outside the kernel stack. */
++static int
++y35a_cache_gpt(vnode_t raw, uint8_t *primary, struct y35a_cache_identity *id)
++{
++	uint8_t *backup = primary + Y35A_SECTOR;
++	const uint64_t end = Y35A_CARD_SECTORS - 1;
++	int error = y35a_read_gpt_sector(raw, 1, primary);
++	if (!error) {
++		error = y35a_read_gpt_sector(raw, end, backup);
++	}
++	if (error) {
++		return error;
++	}
++	if (!y35a_gpt_header_ok(primary, 1, end) || !y35a_gpt_header_ok(backup, end, 1) ||
++	    memcmp(primary, backup, 24) || memcmp(primary + 40, backup + 40, 32) ||
++	    memcmp(primary + 80, backup + 80, OSReadLittleInt32(primary, 12) - 80)) {
++		return EAUTH;
++	}
++	y35a_cache_guid(id->disk, primary + 56);
++	uint64_t first = OSReadLittleInt64(primary, 40), last = OSReadLittleInt64(primary, 48);
++	uint64_t primary_lba = OSReadLittleInt64(primary, 72);
++	uint64_t backup_lba = OSReadLittleInt64(backup, 72);
++	uint32_t count = OSReadLittleInt32(primary, 80);
++	uint32_t expected = OSReadLittleInt32(primary, 88);
++	if (strcmp(id->disk, "321b1098e2bbf24ba06e2bb33d000c20") || !count ||
++	    count > Y35A_GPT_MAX_ENTRIES || OSReadLittleInt32(primary, 84) != Y35A_GPT_ENTRY ||
++	    first > Y35A_CACHE_FIRST || last < Y35A_CACHE_LAST ||
++	    primary_lba < 2 || primary_lba >= first || backup_lba <= last || backup_lba >= end) {
++		return EAUTH;
++	}
++	unsigned bytes = count * Y35A_GPT_ENTRY;
++	unsigned sectors = (bytes + Y35A_SECTOR - 1) / Y35A_SECTOR;
++	if (sectors > first - primary_lba || sectors > end - backup_lba) {
++		return EAUTH;
++	}
++	uint32_t crc = 0;
++	int found = 0;
++	for (unsigned i = 0; i < sectors; i++) {
++		error = y35a_read_gpt_sector(raw, primary_lba + i, primary);
++		if (!error) {
++			error = y35a_read_gpt_sector(raw, backup_lba + i, backup);
++		}
++		if (error) {
++			return error;
++		}
++		unsigned take = MIN(bytes, (unsigned)Y35A_SECTOR);
++		if (memcmp(primary, backup, take)) {
++			return EAUTH;
++		}
++		crc = (uint32_t)z_crc32(crc, primary, take);
++		bytes -= take;
++		for (unsigned off = 0; off < take; off += Y35A_GPT_ENTRY) {
++			const uint8_t *entry = primary + off;
++			static const uint8_t empty[16] = {0};
++			static const uint8_t cache[72] = {'c', 0, 'a', 0, 'c', 0, 'h', 0, 'e'};
++			if (!memcmp(entry, empty, sizeof(empty))) {
++				continue;
++			}
++			uint64_t lo = OSReadLittleInt64(entry, 32), hi = OSReadLittleInt64(entry, 40);
++			if (lo < first || hi < lo || hi > last) {
++				return EAUTH;
++			}
++			int named = !memcmp(entry + 56, cache, sizeof(cache));
++			int selected = !memcmp(entry + 16, kY35AVarEmmcSelectorPartitionGuid, 16);
++			if (!named && !selected && (hi < Y35A_CACHE_FIRST || lo > Y35A_CACHE_LAST)) {
++				continue;
++			}
++			if (found || !named || !selected || lo != Y35A_CACHE_FIRST || hi != Y35A_CACHE_LAST) {
++				return EAUTH;
++			}
++			id->first = lo;
++			id->last = hi;
++			y35a_cache_guid(id->type, entry);
++			y35a_cache_guid(id->partition, entry + 16);
++			if (strcmp(id->type, "94c6945571c85f4b90b1690a6f68e0f7") ||
++			    strcmp(id->partition, "f49aa0ff611eae61ec8231bc1a3c7da3")) {
++				return EAUTH;
++			}
++			found = 1;
++		}
++	}
++	return found && crc == expected ? 0 : EAUTH;
++}
++
++static int
++y35a_cache_bounds(vnode_t vp, uint64_t expected_base, uint64_t expected_count)
++{
++	vfs_context_t ctx = vfs_context_current();
++	uint32_t writable = 1, size = 0;
++	uint64_t base = 0, count = 0;
++	if (VNOP_IOCTL(vp, DKIOCISWRITABLE, (caddr_t)&writable, FREAD, ctx) || writable ||
++	    VNOP_IOCTL(vp, DKIOCGETBLOCKSIZE, (caddr_t)&size, FREAD, ctx) || size != Y35A_SECTOR ||
++	    VNOP_IOCTL(vp, DKIOCGETBLOCKCOUNT, (caddr_t)&count, FREAD, ctx) || count != expected_count ||
++	    VNOP_IOCTL(vp, DKIOCGETBASE, (caddr_t)&base, FREAD, ctx) || base != expected_base) {
++		return EAUTH;
++	}
++	return 0;
++}
++
++static int
++y35a_cache_check(const char *path, vnode_t slice, struct y35a_cache_identity *id)
++{
++	vfs_context_t ctx = vfs_context_current();
++	dev_t disk = NODEV;
++	char raw_path[64] = {0};
++	if (!vnode_isblk(slice) || rootdev == NODEV || !rootdev) {
++		return ENXIO;
++	}
++	dev_t device = vnode_specrdev(slice);
++	if (device == NODEV || !device || device == rootdev ||
++	    !native_y35a_cache_parent(path + sizeof("/dev/") - 1, device, &disk,
++	    raw_path, sizeof(raw_path)) ||
++	    disk == NODEV || disk == rootdev || disk == device) {
++		return EAUTH;
++	}
++	/* Query the VBLK vnode without opening it: spec_open can set the block size. */
++	int error = y35a_cache_bounds(slice, (uint64_t)Y35A_CACHE_FIRST * Y35A_SECTOR,
++	    Y35A_CACHE_SECTORS);
++	if (error) {
++		return error;
++	}
++	vnode_t raw = NULLVP;
++	error = vnode_lookup(raw_path, VNODE_LOOKUP_NOFOLLOW, &raw, ctx);
++	if (error) {
++		return error;
++	}
++	/* Only the matching raw whole-disk character node may supply GPT sectors. */
++	if (!vnode_ischr(raw) || chrtoblk(vnode_specrdev(raw)) != disk) {
++		vnode_put(raw);
++		return EAUTH;
++	}
++	uint8_t *scratch = kalloc(2 * Y35A_SECTOR);
++	if (!scratch) {
++		vnode_put(raw);
++		return ENOMEM;
++	}
++	error = VNOP_OPEN(raw, FREAD, ctx);
++	if (!error) {
++		error = y35a_cache_bounds(raw, 0, Y35A_CARD_SECTORS);
++		if (!error) {
++			error = y35a_cache_gpt(raw, scratch, id);
++		}
++		int close_error = VNOP_CLOSE(raw, FREAD, ctx);
++		if (!error) {
++			error = close_error;
++		}
++	}
++	kfree(scratch, 2 * Y35A_SECTOR);
++	vnode_put(raw);
++	return error;
++}
++
++static void
++y35a_probe_cache_ro(void)
++{
++	int rc = y35a_cache_probe_args();
++	if (rc) {
++		if (rc != ENOENT) {
++			printf("Y35A-G5-RO reject=boot-args rc=%d\n", rc);
++		}
++		return;
++	}
++	char path[64] = {0};
++	rc = IOY35AResolveEmmcCacheDevice(kY35AVarEmmcSelectorPartitionGuid, path, sizeof(path));
++	if (rc != 0) {
++		printf("Y35A-G5-RO reject=resolver rc=%d\n", rc);
++		return;
++	}
++	if (!memchr(path, '\0', sizeof(path)) || strncmp(path, "/dev/disk", sizeof("/dev/disk") - 1) ||
++	    strchr(path + sizeof("/dev/disk") - 1, '/') || !strcmp(path, "/dev/disk0s33")) {
++		printf("Y35A-G5-RO reject=path rc=%d\n", EAUTH);
++		return;
++	}
++	vnode_t slice = NULLVP;
++	struct y35a_cache_identity id = {0};
++	rc = vnode_lookup(path, VNODE_LOOKUP_NOFOLLOW, &slice, vfs_context_current());
++	if (!rc) {
++		rc = y35a_cache_check(path, slice, &id);
++		vnode_put(slice);
++	}
++	if (rc) {
++		printf("Y35A-G5-RO reject=identity rc=%d\n", rc);
++		return;
++	}
++	unsigned long long sectors = id.last - id.first + 1;
++	printf("Y35A-G5-RO rc=0 disk=%s partitionGuid=%s first=%llu last=%llu "
++	    "sectors=%llu bytes=%llu diskGuid=%s typeGuid=%s\n", path, id.partition,
++	    (unsigned long long)id.first, (unsigned long long)id.last,
++	    sectors, sectors * Y35A_SECTOR, id.disk, id.type);
++}
++#endif /* XNU_NATIVE_SDCC && XNU_NATIVE_Y35A_AUX */
++
+ /*
+  * Y35A HACK: opt-in kernel mount of the Data volume before launchd. This is
+  * not stock XNU 4903 behavior; no stock Data mount owner is demonstrated in
+  * the available source. Gates that must hold when this runs:
+@@ -5537,8 +5842,13 @@
+ 
+ void
+ native_y35a_mount_var_md0(proc_t p)
+ {
++#ifdef Y35A_GOAL5_RO
++	if (y35a_cache_probe_args() != ENOENT) {
++		return;
++	}
++#endif
+ 	uint32_t enabled = 0;
+ 	if (!PE_parse_boot_argn("y35a_var_md", &enabled, sizeof(enabled)) ||
+ 	    enabled == 0) {
+ 		return;
+@@ -5772,16 +6082,11 @@
+ 	mach_vm_offset_t scratch_addr = 0;
+ 	mach_vm_size_t map_page_size = vm_map_page_size(map);
+ 
+ 	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
+-#if defined(XNU_Y35A_STORAGE_FALLBACK) && XNU_Y35A_STORAGE_FALLBACK
+-	if (PE_parse_boot_argn("y35a-data-mount", &error, sizeof(error)) &&
+-	    error != 0) {
+-		error = native_y35a_mount_data_before_launchd(p, (user_addr_t)scratch_addr);
+-		if (error) {
+-			panic("Y35A Data mount before launchd failed: %d", error);
+-		}
+-	}
++#ifdef Y35A_GOAL5_RO
++	/* Option A never dispatches the APFS mount or its failure panic. */
++	y35a_probe_cache_ro();
+ #endif
+ #if CONFIG_MEMORYSTATUS
+ 	(void) memorystatus_init_at_boot_snapshot();
+ #endif /* CONFIG_MEMORYSTATUS */
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -354,8 +354,108 @@
+ 	strlcpy(devicePath, bsdPath, devicePathSize);
+ 	*device = selected;
+ 	return 1;
+ }
++
++/* Rebind the resolver's BSD name to a live, read-only GPT child and
++ * its specific whole media. Use retained parents and property snapshots. */
++static dev_t
++y35a_media_device(OSDictionary *props)
++{
++	OSNumber *maj = OSDynamicCast(OSNumber, props->getObject(kIOBSDMajorKey));
++	OSNumber *min = OSDynamicCast(OSNumber, props->getObject(kIOBSDMinorKey));
++	if (!maj || !min || maj->unsigned64BitValue() > 0xff || min->unsigned64BitValue() > 0xffffff) {
++		return NODEV;
++	}
++	return makedev(maj->unsigned32BitValue(), min->unsigned32BitValue());
++}
++
++static bool
++y35a_cache_media(IORegistryEntry *media, const char *name, dev_t slice,
++    dev_t *disk, char *raw, size_t size)
++{
++	OSDictionary *props = media->dictionaryWithProperties();
++	if (!props) {
++		return false;
++	}
++	OSString *bsd = OSDynamicCast(OSString, props->getObject(kIOBSDNameKey));
++	bool ok = bsd && props->getObject("Writable") == kOSBooleanFalse;
++	if (ok && slice != NODEV) {
++		OSString *uuid = OSDynamicCast(OSString, props->getObject("UUID"));
++		ok = props->getObject("Whole") == kOSBooleanFalse && bsd->isEqualTo(name) &&
++		    y35a_media_device(props) == slice && uuid &&
++		    uuid->isEqualTo("FFA09AF4-1E61-61AE-EC82-31BC1A3C7DA3");
++	} else if (ok) {
++		const char *whole = bsd->getCStringNoCopy();
++		size_t len = bsd->getLength();
++		*disk = y35a_media_device(props);
++		ok = props->getObject("Whole") == kOSBooleanTrue && *disk != NODEV && *disk &&
++		    whole && len > 4 && len < strlen(name) && name[len] == 's' && !strncmp(name, whole, len);
++		if (ok) {
++			int n = snprintf(raw, size, "/dev/r%s", whole);
++			ok = n > 0 && (size_t)n < size;
++		}
++	}
++	props->release();
++	return ok;
++}
++
++extern "C" int
++native_y35a_cache_parent(const char *name, dev_t slice, dev_t *disk, char *raw, size_t size)
++{
++	OSDictionary *match = IOBSDNameMatching(name);
++	if (!match) {
++		return 0;
++	}
++	OSIterator *iter = IOService::getMatchingServices(match);
++	match->release();
++	if (!iter) {
++		return 0;
++	}
++	IOService *child = OSDynamicCast(IOService, iter->getNextObject());
++	if (!child || iter->getNextObject() || !iter->isValid() || child->isInactive() ||
++	    !child->metaCast("IOMedia") || !y35a_cache_media(child, name, slice, disk, raw, size)) {
++		iter->release();
++		return 0;
++	}
++	child->retain();
++	iter->release();
++	IORegistryEntry *entry = child;
++	static const char *const chain[] = {
++		"IOGUIDPartitionScheme", "IOMedia", "IOBlockStorageDriver", "NativeSdcc"
++	};
++	for (unsigned i = 0; i < sizeof(chain) / sizeof(chain[0]); i++) {
++		IORegistryEntry *parent = entry->copyParentEntry(gIOServicePlane);
++		entry->release();
++		if (!parent) {
++			return 0;
++		}
++		IOService *service = OSDynamicCast(IOService, parent);
++		if (!service || service->isInactive() || !parent->metaCast(chain[i]) ||
++		    (i == 1 && !y35a_cache_media(parent, name, NODEV, disk, raw, size))) {
++			parent->release();
++			return 0;
++		}
++		entry = parent;
++	}
++	IORegistryEntry *controller = entry->copyParentEntry(gIOServicePlane);
++	entry->release();
++	if (!controller) {
++		return 0;
++	}
++	OSDictionary *props = controller->dictionaryWithProperties();
++	controller->release();
++	if (!props) {
++		return 0;
++	}
++	OSData *slot = OSDynamicCast(OSData, props->getObject("unixnu,slot"));
++	const uint32_t sdhc1 = 1;
++	bool ok = slot && slot->getLength() == sizeof(sdhc1) && slot->getBytesNoCopy() &&
++	    !memcmp(slot->getBytesNoCopy(), &sdhc1, sizeof(sdhc1)) &&
++	    !props->getObject("unixnu,cache-grant");
++	props->release();
++	return ok;
++}
+ #endif
+ OSDictionary *
+ IONetworkNamePrefixMatching( const char * prefix )
+ {

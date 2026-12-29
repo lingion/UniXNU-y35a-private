@@ -1,0 +1,165 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 03ce7c1bd6bf77acddfcc6f07ee4ba600f947772..73aa474b63df238b3f96941c1c5e64745f260256 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1236,6 +1236,86 @@ bsd_init(void)
+ 	bsd_init_kprintf("done\n");
+ }
+ 
++/* AUX is also set for v123. Only opt in with the v17 dispatch ABI. */
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__) && \
++    defined(XNU_NATIVE_Y35A_AUX) && XNU_NATIVE_Y35A_AUX && \
++    defined(XNU_Y35A_M7_DISPATCH_V1) && XNU_Y35A_M7_DISPATCH_V1 == 1
++#define Y35A_M7_BOOT_CALLER 1
++#include "y35a_m7_probe_dispatch_v1.h"
++
++extern void IOLog(const char *format, ...) __printflike(1, 2);
++
++/* V1 permits one nonzero low nibble with up to seven leading zeroes. */
++static int
++y35a_m7_nonzero_v1(const char *value, size_t length)
++{
++	_Static_assert(Y35A_M7_KNOWN == 0x0f, "review M7 boot mask");
++	if (length >= 2 && value[0] == '0' && (value[1] == 'x' || value[1] == 'X')) {
++		value += 2;
++		length -= 2;
++	}
++	if (length == 0 || length > 8) {
++		return 0;
++	}
++	for (size_t i = 0; i + 1 < length; ++i) {
++		if (value[i] != '0') {
++			return 0;
++		}
++	}
++	const char digit = value[length - 1];
++	return (digit >= '1' && digit <= '9') || (digit >= 'a' && digit <= 'f') ||
++	       (digit >= 'A' && digit <= 'F');
++}
++
++static void
++y35a_m7_boot_dispatch(void)
++{
++	static const char key[] = "y35a_m7";
++	const size_t key_len = sizeof(key) - 1;
++	const char *args = PE_boot_args();
++	const char *end = args == NULL ? NULL : memchr(args, '\0', BOOT_LINE_LENGTH);
++	int selected = 0;
++
++	/*
++	 * Check termination before the PE scan. Ask PE only for presence since
++	 * v1 needs the original hex spelling and rejects duplicate keys.
++	 */
++	if (end == NULL || !PE_parse_boot_argn(key, NULL, 0)) {
++		return;
++	}
++	const char *token = args;
++	for (const char *p = args; p <= end; ++p) {
++		const unsigned char c = (unsigned char)*p;
++		if (c != '\0' && c != ' ' && c != '\t') {
++			if (c < 0x21 || c > 0x7e || c == '"' || c == '\'' || c == '\\') {
++				return;
++			}
++			continue;
++		}
++		const size_t length = (size_t)(p - token);
++		if (length >= key_len && strncmp(token, key, key_len) == 0 &&
++		    (length == key_len || token[key_len] == '=')) {
++			if (selected || length == key_len ||
++			    !y35a_m7_nonzero_v1(token + key_len + 1, length - key_len - 1)) {
++				return;
++			}
++			selected = 1;
++		}
++		token = p + 1;
++	}
++	if (!selected) {
++		return;
++	}
++
++	/* No trusted board bindings yet. V1 reports HOLD for each requested bit. */
++	const struct y35a_m7_result_v1 result =
++	    y35a_m7_probe_dispatch_v1(args, BOOT_LINE_LENGTH, NULL);
++	IOLog("Y35A M7 requested=0x%x passed=0x%x held=0x%x stopped=0x%x invalid=%u\n",
++	    (unsigned)result.requested, (unsigned)result.passed, (unsigned)result.held,
++	    (unsigned)result.stopped, (unsigned)result.invalid);
++}
++#endif
++
+ void
+ bsdinit_task(void)
+ {
+@@ -1273,6 +1353,9 @@ bsdinit_task(void)
+ 	 */
+ 	native_y35a_mount_var_md0(p);
+ #endif
++#ifdef Y35A_M7_BOOT_CALLER
++	y35a_m7_boot_dispatch();
++#endif
+ 	load_init_program(p);
+ 	Y35A_BMARK(0x5F);
+ 	lock_trace = 1;
+diff --git a/bsd/kern/y35a_m7_probe_dispatch_v1.h b/bsd/kern/y35a_m7_probe_dispatch_v1.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..f2ea286352d2a25606ad14bfe5917e484e5c0cfe
+--- /dev/null
++++ b/bsd/kern/y35a_m7_probe_dispatch_v1.h
+@@ -0,0 +1,58 @@
++#ifndef Y35A_M7_PROBE_DISPATCH_V1_H
++#define Y35A_M7_PROBE_DISPATCH_V1_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++struct y35a_a306_ops_v10;
++
++enum y35a_m7_bit_v1 {
++    Y35A_M7_A306_M1 = 1u << 0,
++    Y35A_M7_AUDIO_V5 = 1u << 1,
++    Y35A_M7_WCNSS_V2 = 1u << 2,
++    Y35A_M7_PSHOLD_STATUS_RO = 1u << 3,
++    Y35A_M7_KNOWN = 0x0f
++};
++
++enum y35a_m7_status_v1 {
++    Y35A_M7_STOP = -1,
++    Y35A_M7_HOLD = 0,
++    Y35A_M7_PASS = 1
++};
++
++typedef enum y35a_m7_status_v1 (*y35a_m7_probe_ro_v1)(void *ctx);
++
++/* Bind synchronous, side-effect-free status queries only. The caller owns
++ * immutable bindings and must verify read safety for each subsystem. */
++struct y35a_m7_probes_v1 {
++    const struct y35a_a306_ops_v10 *a306_m1;
++    void *ctx;
++    y35a_m7_probe_ro_v1 audio_v5_ro;       /* rail and mux inspection only */
++    y35a_m7_probe_ro_v1 wcnss_v2_ro;       /* firmware layout inspection only */
++    y35a_m7_probe_ro_v1 pshold_status_ro;  /* status only */
++};
++
++struct y35a_m7_result_v1 {
++    uint8_t requested;
++    uint8_t passed;
++    uint8_t held;
++    uint8_t stopped;
++    uint8_t invalid;
++};
++
++/* Pass the raw XNU command line and its readable capacity including NUL.
++ * At most 255 text bytes, unquoted tokens separated by spaces or tabs.
++ * One y35a_m7=<hex> accepts 1..8 digits with optional 0x. Missing means off.
++ * Invalid input disables the entire mask before any callback. Selected
++ * probes run independently in bit order. Missing bindings report HOLD. */
++struct y35a_m7_result_v1 y35a_m7_probe_dispatch_v1(
++    const char *boot_args, size_t capacity, const struct y35a_m7_probes_v1 *probes);
++
++#ifdef __cplusplus
++}
++#endif
++#endif

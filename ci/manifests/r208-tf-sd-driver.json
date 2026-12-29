@@ -161,7 +161,7 @@
     "patches/arm-driver-4903/0006-qcom-sdcard-personality.patch": "51a61655b607b10bb913da3b7d969a3e933fffeaad1ff0146cdfb0d2cc33e93d",
     "patches/lk2nd/msm8916-sd-boot.patch": "8fffc29599a7bea709d66b8b68672a7eba214b526fcdb5a68341cb4bf7027bdc",
     "patches/xnu/local-availability.patch": "dd873642eaebf3df84bdff857a13c52764abbf01476bbba61cd6fb3b224a9ab0",
-    "scripts/build-xnu-4903-native.py": "3f61feb08355d210b8e487d85509710dced9a2009f2e88d194dffcb661d6f60e",
+    "scripts/build-xnu-4903-native.py": "af0181050aa5f328bb6e2cf1183e930427725eade488470a7e78cb06eaa6c44d",
     "scripts/build-xnu-4k-baseline.sh": "86a3cba9e7ef4def7c1efe5c55e8c18a5a8a0c0d49c4178bdefa17eafd1b8f9c",
     "scripts/ci/compile_r208_sdcard.py": "285dafa0a485d53dbc82513e1b431f6f598d2f7b66ab06e037c433f43e06de4b",
     "scripts/ci/patch_xnu_host_tools.py": "a626197ff726a6c5a091be59b5bf775db8168c34e9ae9eccf6e23818c45e078e",
