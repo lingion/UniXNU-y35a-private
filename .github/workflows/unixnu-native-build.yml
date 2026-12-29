@@ -43,6 +43,11 @@ on:
         options:
           - macos-15
           - macos-15-intel
+      aux_lib_archive:
+        description: Optional path to an auxiliary static library archive forwarded verbatim to run_native_build.py / build-xnu-4903-native.py via --aux-lib-archive; empty default (unset) preserves byte-identical behavior
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -63,6 +68,7 @@ jobs:
       DRIVER_RUN_ID: ${{ inputs.driver_run_id }}
       DRIVER_ARTIFACT_NAME: ${{ inputs.driver_artifact_name }}
       DRIVER_HEAD_BRANCH: ${{ inputs.driver_head_branch }}
+      AUX_LIB_ARCHIVE: ${{ inputs.aux_lib_archive }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -477,6 +483,7 @@ jobs:
             ${KEYSTORE_DRIVER_ARCHIVE:+--keystore-driver-archive "$KEYSTORE_DRIVER_ARCHIVE"} \
             ${KEYSTORE_DRIVER_MANIFEST:+--keystore-driver-manifest "$KEYSTORE_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
+            ${AUX_LIB_ARCHIVE:+--aux-lib-archive "$AUX_LIB_ARCHIVE"} \
             --plan-only | tee "$RUNNER_TEMP/native-build-plan.json"
       - name: Run native build
         if: inputs.execute == true
@@ -503,7 +510,8 @@ jobs:
             ${DISPLAY_DRIVER_MANIFEST:+--display-driver-manifest "$DISPLAY_DRIVER_MANIFEST"} \
             ${KEYSTORE_DRIVER_ARCHIVE:+--keystore-driver-archive "$KEYSTORE_DRIVER_ARCHIVE"} \
             ${KEYSTORE_DRIVER_MANIFEST:+--keystore-driver-manifest "$KEYSTORE_DRIVER_MANIFEST"} \
-            ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"}
+            ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
+            ${AUX_LIB_ARCHIVE:+--aux-lib-archive "$AUX_LIB_ARCHIVE"}
       - name: Upload build provenance and logs
         if: always()
         uses: actions/upload-artifact@v4
