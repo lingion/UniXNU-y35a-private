@@ -251,7 +251,23 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--component", choices=("QcomSdcard", "QcomSdcc"),
                         default="QcomSdcard")
+    parser.add_argument("--enable-cache-trial-write", action="store_true",
+                        help="Opt-in only: compile QcomSdcc with "
+                             "Y35A_SDCC_CACHE_TRIAL_VERIFIED=1 (Stage-1 write path). "
+                             "Default is off, which keeps CI strictly read-only "
+                             "(SdciCore.h default stays 0, byte-identical build).")
+    parser.add_argument("--enable-cache-restore", action="store_true",
+                        help="Opt-in only: also compile with "
+                             "Y35A_SDCC_CACHE_RESTORE_ALLOWED=1 (Stage-2 "
+                             "verify-and-restore). Implies --enable-cache-trial-write. "
+                             "Default is off.")
     args = parser.parse_args()
+    if args.enable_cache_restore:
+        args.enable_cache_trial_write = True
+    if (args.enable_cache_trial_write or args.enable_cache_restore) and args.component != "QcomSdcc":
+        raise SystemExit(
+            "--enable-cache-trial-write/--enable-cache-restore only apply to "
+            "--component QcomSdcc")
 
     xnu = args.xnu_source.resolve(strict=True)
     generated = args.generated_headers.resolve(strict=True)
@@ -325,6 +341,10 @@ def main() -> int:
         "-DDRIVER_PRIVATE", "-DIOKIT_KERNEL_PRIVATE", "-DIOASSERT=1",
         "-DIOMATCHDEBUG=1", "-DIOALLOCDEBUG=1", component_config["define"],
     ]
+    if args.enable_cache_trial_write:
+        command.append("-DY35A_SDCC_CACHE_TRIAL_VERIFIED=1")
+    if args.enable_cache_restore:
+        command.append("-DY35A_SDCC_CACHE_RESTORE_ALLOWED=1")
     include_roots = [
         xnu / "iokit", xnu / "osfmk", xnu / "bsd", xnu / "libkern",
         xnu / "pexpert", xnu / "EXTERNAL_HEADERS", xnu / "config",
