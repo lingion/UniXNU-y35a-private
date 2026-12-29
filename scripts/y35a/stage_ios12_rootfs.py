@@ -156,8 +156,9 @@ def build(man: dict, out: str, trustcache: str, beacon_root: str | None) -> dict
                           open(dst, "wb"), fmt=plistlib.FMT_BINARY)
         elif a.get("kind") == "en0-plist":
             plistlib.dump({"Label": "com.unixnu.y35a.en0",
-                           "ProgramArguments": [EN0_BIN, EN0_STATIC_IP, "--wait-secs", EN0_WAIT_SECS,
-                                                "--exec-after", a["en0_exec_after"]],
+                           "ProgramArguments": [EN0_BIN, "--iface", "en0", "--ip", EN0_STATIC_IP.split("/")[0],
+                                                "--mask", "255.255.255.0", "--wait-secs", EN0_WAIT_SECS,
+                                                "--exec", a["en0_exec_after"]],
                            "RunAtLoad": True, "LaunchOnlyOnce": True, "StandardOutPath": "/dev/console",
                            "StandardErrorPath": "/dev/console", "UserName": "root"},
                           open(dst, "wb"), fmt=plistlib.FMT_XML)
