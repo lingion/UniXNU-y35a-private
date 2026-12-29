@@ -285,6 +285,9 @@ def main() -> int:
     parser.add_argument("--aux-lib-archive", type=Path,
                         help="Y35A aux-lib v6 probe archive (libY35aAux.a); optional opt-in link hook passed "
                              "straight through to build-xnu-4903-native.py, default off when omitted")
+    parser.add_argument("--aux-lib-sha256",
+                        help="expected SHA-256 of --aux-lib-archive; optional opt-in, forwarded verbatim "
+                             "to build-xnu-4903-native.py via --aux-lib-sha256, default off when omitted")
     parser.add_argument("--libpthread-source", type=Path,
                         help="exp47: libpthread-330.250.2 checkout; required iff manifest has libpthread")
     args = parser.parse_args()
@@ -571,6 +574,8 @@ def main() -> int:
             command.extend(["--keystore-driver-manifest", str(args.keystore_driver_manifest.resolve())])
     if args.aux_lib_archive:
         command.extend(["--aux-lib-archive", str(args.aux_lib_archive.resolve())])
+    if args.aux_lib_archive and args.aux_lib_sha256:
+        command.extend(["--aux-lib-sha256", args.aux_lib_sha256])
     if lp is not None and args.libpthread_source is not None:
         command.extend(["--libpthread-source", str(args.libpthread_source.resolve())])
         for path in libpthread_patch_paths:

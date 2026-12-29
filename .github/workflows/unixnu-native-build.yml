@@ -48,6 +48,11 @@ on:
         required: false
         default: ''
         type: string
+      aux_lib_archive_sha256:
+        description: Optional expected SHA-256 of aux_lib_archive, forwarded verbatim to run_native_build.py / build-xnu-4903-native.py via --aux-lib-sha256; empty default (unset) preserves byte-identical behavior
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -69,6 +74,7 @@ jobs:
       DRIVER_ARTIFACT_NAME: ${{ inputs.driver_artifact_name }}
       DRIVER_HEAD_BRANCH: ${{ inputs.driver_head_branch }}
       AUX_LIB_ARCHIVE: ${{ inputs.aux_lib_archive }}
+      AUX_LIB_ARCHIVE_SHA256: ${{ inputs.aux_lib_archive_sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -484,6 +490,7 @@ jobs:
             ${KEYSTORE_DRIVER_MANIFEST:+--keystore-driver-manifest "$KEYSTORE_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
             ${AUX_LIB_ARCHIVE:+--aux-lib-archive "$AUX_LIB_ARCHIVE"} \
+            ${AUX_LIB_ARCHIVE_SHA256:+--aux-lib-sha256 "$AUX_LIB_ARCHIVE_SHA256"} \
             --plan-only | tee "$RUNNER_TEMP/native-build-plan.json"
       - name: Run native build
         if: inputs.execute == true
@@ -511,7 +518,8 @@ jobs:
             ${KEYSTORE_DRIVER_ARCHIVE:+--keystore-driver-archive "$KEYSTORE_DRIVER_ARCHIVE"} \
             ${KEYSTORE_DRIVER_MANIFEST:+--keystore-driver-manifest "$KEYSTORE_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
-            ${AUX_LIB_ARCHIVE:+--aux-lib-archive "$AUX_LIB_ARCHIVE"}
+            ${AUX_LIB_ARCHIVE:+--aux-lib-archive "$AUX_LIB_ARCHIVE"} \
+            ${AUX_LIB_ARCHIVE_SHA256:+--aux-lib-sha256 "$AUX_LIB_ARCHIVE_SHA256"}
       - name: Upload build provenance and logs
         if: always()
         uses: actions/upload-artifact@v4
