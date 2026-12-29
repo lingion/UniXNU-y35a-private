@@ -14,7 +14,7 @@ diff --git a/iokit/Kernel/y35a_ci_hdrc_backend_v2.h b/iokit/Kernel/y35a_ci_hdrc_
 new file mode 100644
 --- /dev/null
 +++ b/iokit/Kernel/y35a_ci_hdrc_backend_v2.h
-@@ -0,0 +1,704 @@
+@@ -0,0 +1,829 @@
 +#ifndef Y35A_CI_HDRC_BACKEND_V2_H
 +#define Y35A_CI_HDRC_BACKEND_V2_H
 +
@@ -51,7 +51,8 @@ new file mode 100644
 + * Check CAPLENGTH before using the operational bank at +0x140. */
 +enum {
 +    Y35A_CI_BASE = 0x078d9000,
-+    Y35A_CI_CAP = 0x100, Y35A_CI_CMD = 0x140, Y35A_CI_STS = 0x144,
++    Y35A_CI_CAP = 0x100, Y35A_CI_HCCPARAMS = 0x108, Y35A_CI_LPM = 1u << 17,
++    Y35A_CI_CMD = 0x140, Y35A_CI_STS = 0x144,
 +    Y35A_CI_INTR = 0x148, Y35A_CI_ADDR = 0x154, Y35A_CI_LIST = 0x158,
 +    Y35A_CI_ULPI = 0x170, Y35A_CI_PORTSC = 0x184, Y35A_CI_MODE = 0x1a8,
 +    Y35A_CI_SETUP = 0x1ac, Y35A_CI_PRIME = 0x1b0, Y35A_CI_FLUSH = 0x1b4,
@@ -64,7 +65,8 @@ new file mode 100644
 +    Y35A_CI_SESSION = 1 << 25, Y35A_CI_SESSION_EN = 1 << 7,
 +    Y35A_CI_TXFIFO_IDLE_FORCE_DIS = 1 << 4, Y35A_CI_ULPI_TX_PKT_EN_CLR_FIX = 1 << 19,
 +    Y35A_CI_ULPI_RUN = 1 << 30, Y35A_CI_ULPI_WRITE = 1 << 29,
-+    Y35A_CI_DEVICE = 2, Y35A_CI_SLOM = 8,
++    Y35A_CI_DEVICE = 2, Y35A_CI_SLOM = 8, Y35A_CI_SDIS = 1u << 4,
++    Y35A_CI_CCS = 1u, Y35A_CI_HSP = 1u << 9,
 +    Y35A_CI_UI = 1, Y35A_CI_UEI = 2, Y35A_CI_PCI = 4,
 +    Y35A_CI_URI = 1 << 6, Y35A_CI_SLI = 1 << 8,
 +    Y35A_CI_IRQS = Y35A_CI_URI | Y35A_CI_PCI | Y35A_CI_UI | Y35A_CI_SLI,
@@ -102,10 +104,21 @@ new file mode 100644
 +    enum y35a_ci_state state;
 +    enum y35a_ci_phase phase;
 +    uint32_t owned, zlp;
++    uint32_t setup_count, rx_count, tx_count;
 +    uint16_t requested[Y35A_ECM_QH_COUNT];
 +    int suspended;
++    int port_connected; /* Manual worker's last post-service CCS sample. */
 +    int software_vbus;
++    int pullup_set;
++    /* Optional worker interlock, after PHY wake and before session assertion. */
++    int (*check_session)(struct y35a_ci *);
 +};
++
++static inline void y35a_ci_count(uint32_t *count)
++{
++    if (*count != UINT32_MAX)
++        ++*count;
++}
 +
 +static inline uint32_t y35a_ci_read(struct y35a_ci *c, unsigned offset)
 +{
@@ -168,6 +181,13 @@ new file mode 100644
 +    return c->arena + Y35A_CI_LIST_BYTES + slot * Y35A_CI_PAIR;
 +}
 +
++static inline int y35a_ci_init_head(struct y35a_ci *c, unsigned slot)
++{
++    uint32_t pa;
++    return y35a_ecm_build_dqh_speed(&c->dma, y35a_ci_qh(c, slot), Y35A_ECM_QH_STRIDE,
++                                    slot, c->ecm.high_speed, NULL, &pa);
++}
++
 +static inline int y35a_ci_init_heads(struct y35a_ci *c)
 +{
 +    static const unsigned slots[] = {
@@ -179,37 +199,48 @@ new file mode 100644
 +        Y35A_ECM_BULK_MPS > Y35A_CI_QH_MPS_MAX ||
 +        Y35A_ECM_NOTIFY_MPS > Y35A_CI_QH_MPS_MAX)
 +        return EMSGSIZE;
-+    memset(c->arena, 0, Y35A_CI_ARENA);
-+    for (size_t i = 0; i < sizeof(slots) / sizeof(slots[0]); ++i) {
-+        const unsigned slot = slots[i];
-+        uint32_t pa;
-+        int error = y35a_ecm_build_dqh_speed(&c->dma, y35a_ci_qh(c, slot),
-+                                              Y35A_ECM_QH_STRIDE, slot,
-+                                              c->ecm.high_speed, NULL, &pa);
++    /* A live URI flushes transfers, but the controller can still DMA a new
++     * SETUP into EP0 OUT. Keep its fixed 64-byte MPS/IOS and the entire
++     * SETUP area intact. The coherent head only needs an empty overlay. */
++    const int live = c->state == Y35A_CI_RUNNING;
++    const size_t skip = live ? Y35A_ECM_QH_STRIDE : 0;
++    if (live) {
++        uint8_t *qh = y35a_ci_qh(c, Y35A_ECM_EP0_OUT);
++        y35a_ecm_put32(qh + offsetof(struct y35a_ecm_dqh, next), 1);
++        y35a_ecm_put32(qh + offsetof(struct y35a_ecm_dqh, token), 0);
++    }
++    memset(c->arena + skip, 0, Y35A_CI_ARENA - skip);
++    for (size_t i = live ? 1 : 0; i < sizeof(slots) / sizeof(slots[0]); ++i) {
++        int error = y35a_ci_init_head(c, slots[i]);
 +        if (error)
 +            return error;
 +    }
-+    y35a_ci_cache(c, c->arena, Y35A_CI_ARENA, Y35A_CI_CLEAN_INVALIDATE);
++    y35a_ci_cache(c, c->arena + skip, Y35A_CI_ARENA - skip, Y35A_CI_CLEAN_INVALIDATE);
 +    return 0;
++}
++
++/* Each viewport transaction needs its own completed wakeup. */
++static inline int y35a_ci_ulpi_write(struct y35a_ci *c, uint8_t reg, uint8_t value)
++{
++    int error = y35a_ci_wait_clear(c, Y35A_CI_ULPI, Y35A_CI_ULPI_WAKEUP | Y35A_CI_ULPI_RUN);
++    if (error)
++        return error;
++    y35a_ci_write(c, Y35A_CI_ULPI, Y35A_CI_ULPI_WRITE | Y35A_CI_ULPI_WAKEUP);
++    error = y35a_ci_wait_clear(c, Y35A_CI_ULPI, Y35A_CI_ULPI_WAKEUP);
++    if (error)
++        return error;
++    y35a_ci_write(c, Y35A_CI_ULPI, Y35A_CI_ULPI_RUN | Y35A_CI_ULPI_WRITE |
++                  ((uint32_t)reg << 16) | value);
++    return y35a_ci_wait_clear(c, Y35A_CI_ULPI, Y35A_CI_ULPI_RUN);
 +}
 +
 +static inline int y35a_ci_phy(struct y35a_ci *c)
 +{
 +    static const uint8_t tune[] = { 0x44, 0x6b, 0x3c, 0x33 };
 +    y35a_ci_write(c, Y35A_CI_PORTSC, UINT32_C(0x80000000)); /* PTS = ULPI */
-+    int error = y35a_ci_wait_clear(c, Y35A_CI_ULPI, Y35A_CI_ULPI_WAKEUP | Y35A_CI_ULPI_RUN);
-+    if (error)
-+        return error;
++    int error;
 +    for (unsigned i = 0; i < sizeof(tune); ++i) {
-+        /* Each viewport transaction needs its own completed wakeup. */
-+        y35a_ci_write(c, Y35A_CI_ULPI, Y35A_CI_ULPI_WRITE | Y35A_CI_ULPI_WAKEUP);
-+        error = y35a_ci_wait_clear(c, Y35A_CI_ULPI, Y35A_CI_ULPI_WAKEUP);
-+        if (error)
-+            return error;
-+        const uint32_t cmd = Y35A_CI_ULPI_RUN | Y35A_CI_ULPI_WRITE |
-+                             ((0x80u + i) << 16) | tune[i];
-+        y35a_ci_write(c, Y35A_CI_ULPI, cmd);
-+        error = y35a_ci_wait_clear(c, Y35A_CI_ULPI, Y35A_CI_ULPI_RUN);
++        error = y35a_ci_ulpi_write(c, (uint8_t)(0x80u + i), tune[i]);
 +        if (error)
 +            return error;
 +    }
@@ -221,17 +252,26 @@ new file mode 100644
 +    y35a_ci_write(c, Y35A_CI_AHB, 8);
 +    y35a_ci_write(c, Y35A_CI_GEN, y35a_ci_read(c, Y35A_CI_GEN) &
 +                  ~(uint32_t)Y35A_CI_TXFIFO_IDLE_FORCE_DIS);
-+    /* Program both session bits even if firmware left the override enabled. */
-+    uint32_t gen2 = y35a_ci_read(c, Y35A_CI_GEN2) &
-+                    ~(uint32_t)(Y35A_CI_ULPI_TX_PKT_EN_CLR_FIX | Y35A_CI_SESSION_EN);
-+    uint32_t cmd = y35a_ci_read(c, Y35A_CI_CMD) & ~(uint32_t)Y35A_CI_SESSION;
-+    if (c->software_vbus) {
-+        gen2 |= Y35A_CI_SESSION_EN;
-+        cmd |= Y35A_CI_SESSION;
-+    }
++    /* Sample the awakened PHY with the firmware session override disabled. */
++    const uint32_t gen2 = y35a_ci_read(c, Y35A_CI_GEN2) &
++        ~(uint32_t)(Y35A_CI_ULPI_TX_PKT_EN_CLR_FIX | Y35A_CI_SESSION_EN);
 +    y35a_ci_write(c, Y35A_CI_GEN2, gen2);
-+    y35a_ci_write(c, Y35A_CI_CMD, cmd);
-+    return 0;
++    y35a_ci_write(c, Y35A_CI_CMD, y35a_ci_read(c, Y35A_CI_CMD) & ~(uint32_t)Y35A_CI_SESSION);
++    if (c->check_session) {
++        error = c->check_session(c);
++        if (error)
++            return error;
++    }
++    if (!c->software_vbus)
++        return 0;
++    /* MSM8916 manual D+ pull-up. A timed-out SET may still reach the PHY. */
++    c->pullup_set = 1;
++    error = y35a_ci_ulpi_write(c, 0x97, 0x03); /* MISC_A SET */
++    if (error)
++        return error;
++    y35a_ci_write(c, Y35A_CI_GEN2, gen2 | Y35A_CI_SESSION_EN);
++    y35a_ci_write(c, Y35A_CI_CMD, y35a_ci_read(c, Y35A_CI_CMD) | Y35A_CI_SESSION);
++    return y35a_ci_ulpi_write(c, 0x06, 0x18); /* FUNC_CTRL CLR: normal OPMODE */
 +}
 +
 +static inline void y35a_ci_reclaim(struct y35a_ci *c, uint32_t bits)
@@ -287,6 +327,13 @@ new file mode 100644
 +    y35a_ecm_reset(&c->ecm);
 +    c->phase = Y35A_CI_WAIT_SETUP;
 +    c->suspended = 0;
++    c->port_connected = 0;
++    int pullup_error = 0;
++    if (c->pullup_set) {
++        y35a_ci_write(c, Y35A_CI_CMD, y35a_ci_read(c, Y35A_CI_CMD) & ~(uint32_t)Y35A_CI_RS);
++        pullup_error = y35a_ci_ulpi_write(c, 0x98, 0x03); /* MISC_A CLR */
++    }
++    /* Always drop the override and stop DMA, even on a viewport timeout. */
 +    y35a_ci_write(c, Y35A_CI_GEN2, y35a_ci_read(c, Y35A_CI_GEN2) &
 +                  ~(uint32_t)Y35A_CI_SESSION_EN);
 +    int error = y35a_ci_reset(c);
@@ -298,22 +345,42 @@ new file mode 100644
 +    y35a_ci_write(c, Y35A_CI_STS, y35a_ci_read(c, Y35A_CI_STS));
 +    memset(c->arena, 0, Y35A_CI_ARENA);
 +    y35a_ci_cache(c, c->arena, Y35A_CI_ARENA, Y35A_CI_CLEAN_INVALIDATE);
-+    c->state = Y35A_CI_IDLE;
-+    return 0;
++    /* A failed ULPI clear must not be forgotten: stay DRAINING with
++     * pullup_set intact so the next disconnect() retries the clear. */
++    if (!pullup_error) {
++        c->pullup_set = 0;
++        c->state = Y35A_CI_IDLE;
++    }
++    return pullup_error;
 +}
 +
-+static inline int y35a_ci_update_speed(struct y35a_ci *c)
++/* Non-LPM PORTSC.HSP is valid once the port connects. A PCI can arrive
++ * after URI has already built full-speed heads, even after alt 1 is live. */
++static inline int y35a_ci_update_speed(struct y35a_ci *c, uint32_t port)
 +{
-+    const uint32_t port = y35a_ci_read(c, Y35A_CI_PORTSC);
-+    if (!(port & 1u))
++    if (port == UINT32_MAX)
++        return EIO;
++    if (!(port & Y35A_CI_CCS))
 +        return 0;
-+    const unsigned pspd = (port >> 26) & 3u;
-+    if (pspd == 2u)
-+        c->ecm.high_speed = 1;
-+    else if (pspd == 0u)
-+        c->ecm.high_speed = 0;
-+    else
-+        return ENOTSUP;
++    const int high_speed = (port & Y35A_CI_HSP) != 0;
++    if (high_speed == c->ecm.high_speed)
++        return 0;
++    if (c->ecm.data_alt) {
++        int error = y35a_ci_flush(c, Y35A_CI_BULK);
++        if (error)
++            return error;
++        y35a_ci_write(c, Y35A_CI_CTRL1, 0);
++    }
++    c->ecm.high_speed = (uint8_t)high_speed;
++    int error = y35a_ci_init_head(c, Y35A_ECM_EP1_OUT);
++    if (!error)
++        error = y35a_ci_init_head(c, Y35A_ECM_EP1_IN);
++    if (error)
++        return error;
++    /* EP1 OUT and IN are adjacent. Publish both before the next prime. */
++    y35a_ci_cache(c, y35a_ci_qh(c, Y35A_ECM_EP1_OUT), 2 * Y35A_ECM_QH_STRIDE, Y35A_CI_CLEAN);
++    if (c->ecm.data_alt)
++        y35a_ci_write(c, Y35A_CI_CTRL1, Y35A_CI_BULK_CTL | (Y35A_CI_BULK_CTL << 16));
 +    return 0;
 +}
 +
@@ -323,13 +390,21 @@ new file mode 100644
 +    int error = y35a_ci_flush(c, UINT32_MAX);
 +    if (error)
 +        return error;
-+    y35a_ci_write(c, Y35A_CI_SETUP, y35a_ci_read(c, Y35A_CI_SETUP));
++    /* Only discard a stale semaphore at cold takeover, before RS. On URI
++     * the normal tripwire reader owns W1C after reset has cancelled EP0. */
++    if (c->state != Y35A_CI_RUNNING)
++        y35a_ci_write(c, Y35A_CI_SETUP, y35a_ci_read(c, Y35A_CI_SETUP));
 +    y35a_ci_write(c, Y35A_CI_CTRL1, 0);
 +    y35a_ci_write(c, Y35A_CI_CTRL2, 0);
 +    y35a_ecm_reset(&c->ecm);
-+    error = y35a_ci_update_speed(c);
-+    if (error)
-+        return error;
++    const uint32_t port = y35a_ci_read(c, Y35A_CI_PORTSC);
++    if (port == UINT32_MAX)
++        return EIO;
++    /* Speed may be valid before CCS settles. Only the worker's sample after
++     * EP0 service can end the manual connection grace period. */
++    c->port_connected = 0;
++    if (port & Y35A_CI_CCS)
++        c->ecm.high_speed = (port & Y35A_CI_HSP) != 0;
 +    c->phase = Y35A_CI_WAIT_SETUP;
 +    c->suspended = 0;
 +    error = y35a_ci_init_heads(c);
@@ -346,7 +421,8 @@ new file mode 100644
 +        return EINVAL;
 +    if (c->state != Y35A_CI_IDLE)
 +        return EBUSY;
-+    if ((y35a_ci_read(c, Y35A_CI_CAP) & 0xffu) != Y35A_CI_CMD - Y35A_CI_CAP)
++    if ((y35a_ci_read(c, Y35A_CI_CAP) & 0xffu) != Y35A_CI_CMD - Y35A_CI_CAP ||
++        (y35a_ci_read(c, Y35A_CI_HCCPARAMS) & Y35A_CI_LPM))
 +        return ENODEV;
 +    c->state = Y35A_CI_DRAINING;
 +    int error = y35a_ci_reset(c);
@@ -354,11 +430,11 @@ new file mode 100644
 +        return error;
 +    error = y35a_ci_phy(c);
 +    if (!error) {
-+        const uint32_t mode = Y35A_CI_DEVICE | Y35A_CI_SLOM;
++        const uint32_t mode = Y35A_CI_DEVICE | Y35A_CI_SLOM | Y35A_CI_SDIS;
 +        y35a_ci_write(c, Y35A_CI_MODE, 0);
 +        y35a_ci_write(c, Y35A_CI_MODE, Y35A_CI_DEVICE);
 +        y35a_ci_write(c, Y35A_CI_MODE, mode);
-+        if ((y35a_ci_read(c, Y35A_CI_MODE) & (3u | Y35A_CI_SLOM)) != mode)
++        if ((y35a_ci_read(c, Y35A_CI_MODE) & (3u | Y35A_CI_SLOM | Y35A_CI_SDIS)) != mode)
 +            error = ENODEV;
 +    }
 +    if (!error)
@@ -371,6 +447,11 @@ new file mode 100644
 +    c->state = Y35A_CI_RUNNING;
 +    y35a_ci_write(c, Y35A_CI_INTR, Y35A_CI_IRQS);
 +    y35a_ci_write(c, Y35A_CI_CMD, y35a_ci_read(c, Y35A_CI_CMD) | Y35A_CI_RS);
++    const uint32_t cmd = y35a_ci_read(c, Y35A_CI_CMD);
++    if (cmd == UINT32_MAX || !(cmd & Y35A_CI_RS)) {
++        int cleanup = y35a_ci_disconnect(c);
++        return cleanup ? cleanup : EIO;
++    }
 +    return 0;
 +}
 +
@@ -559,6 +640,7 @@ new file mode 100644
 +            break;
 +        c->io.udelay(c->io.context, 10);
 +    }
++    y35a_ci_count(&c->setup_count);
 +    const struct y35a_ecm_reply reply = y35a_ecm_setup(&c->ecm, setup, sizeof(setup));
 +    if (reply.action == Y35A_ECM_STALL) {
 +        y35a_ci_stall(c);
@@ -572,6 +654,11 @@ new file mode 100644
 +        return EMSGSIZE;
 +    uint8_t *buf = c->arena + Y35A_CI_CONTROL_BUF;
 +    memcpy(buf, reply.data, reply.len);
++    if (setup[0] == 0x82 && setup[1] == Y35A_ECM_GET_STATUS) {
++        const unsigned reg = Y35A_CI_CTRL0 + 4u * (setup[4] & 15u);
++        const unsigned shift = (setup[4] & 0x80u) ? 16 : 0;
++        buf[0] = (uint8_t)((y35a_ci_read(c, reg) >> shift) & 1u);
++    }
 +    const int zlp = reply.len < y35a_ecm_get16(setup + 6) && reply.len % Y35A_ECM_EP0_MPS == 0;
 +    c->phase = Y35A_CI_DATA_IN;
 +    return y35a_ci_prime(c, Y35A_ECM_EP0_IN, buf, reply.len, zlp);
@@ -582,6 +669,7 @@ new file mode 100644
 +static inline int y35a_ci_commit(struct y35a_ci *c)
 +{
 +    const unsigned request = c->ecm.pending_request;
++    const uint8_t endpoint = c->ecm.pending_value;
 +    const int configure = request == Y35A_ECM_SET_CONFIGURATION;
 +    const int change_alt = request == Y35A_ECM_SET_INTERFACE &&
 +                           c->ecm.pending_value != c->ecm.data_alt;
@@ -592,11 +680,26 @@ new file mode 100644
 +        y35a_ci_write(c, Y35A_CI_CTRL1, 0);
 +        y35a_ci_write(c, Y35A_CI_CTRL2, 0);
 +    }
++    if (change_alt && c->ecm.pending_value) {
++        /* Re-sample at alt 1 while both directions are disabled. */
++        int error = y35a_ci_update_speed(c, y35a_ci_read(c, Y35A_CI_PORTSC));
++        if (error)
++            return error;
++    }
 +    int error = y35a_ecm_status_complete(&c->ecm, 1);
 +    if (error)
 +        return error;
 +    if (request == Y35A_ECM_SET_ADDRESS)
 +        y35a_ci_write(c, Y35A_CI_ADDR, (uint32_t)c->ecm.address << 25);
++    if (request == Y35A_ECM_CLEAR_FEATURE && (endpoint & 15u)) {
++        /* A new SETUP already clears EP0. Reset only the selected data
++         * toggle on EP1/EP2, preserving queued traffic in both directions. */
++        const unsigned reg = Y35A_CI_CTRL0 + 4u * (endpoint & 15u);
++        const unsigned shift = (endpoint & 0x80u) ? 16 : 0;
++        const uint32_t toggles = Y35A_CI_TOGGLE | (Y35A_CI_TOGGLE << 16);
++        const uint32_t ctrl = y35a_ci_read(c, reg) & ~(toggles | (1u << shift));
++        y35a_ci_write(c, reg, ctrl | (Y35A_CI_TOGGLE << shift));
++    }
 +    if ((configure || change_alt) && c->ecm.configuration)
 +        y35a_ci_write(c, Y35A_CI_CTRL2, Y35A_CI_NOTIFY_CTL);
 +    if (change_alt && c->ecm.data_alt)
@@ -606,13 +709,23 @@ new file mode 100644
 +
 +static inline int y35a_ci_control(struct y35a_ci *c, int *stalled_error)
 +{
-+    if (y35a_ci_read(c, Y35A_CI_SETUP) & 1u)
++    /* SETUP flushes both EP0 directions and W1C-clears COMPLETE. First
++     * retire a coalesced status IN, including its DMA token checks. */
++    const int setup = (y35a_ci_read(c, Y35A_CI_SETUP) & 1u) != 0;
++    if (setup && c->phase != Y35A_CI_STATUS_IN)
 +        return y35a_ci_setup(c);
 +    if (c->phase == Y35A_CI_WAIT_SETUP)
 +        return 0;
 +    const unsigned slot = c->phase == Y35A_CI_STATUS_OUT ? Y35A_ECM_EP0_OUT : Y35A_ECM_EP0_IN;
 +    size_t actual;
 +    int error = y35a_ci_done(c, slot, &actual);
++    if (setup && (error == EAGAIN || error == EIO)) {
++        /* A superseded or failed status cannot commit. Consume its UEI
++         * without stalling a valid replacement request. */
++        if (error == EIO)
++            *stalled_error = error;
++        return y35a_ci_setup(c);
++    }
 +    if (error == EAGAIN)
 +        return 0;
 +    if (error == EIO) {
@@ -628,7 +741,12 @@ new file mode 100644
 +    }
 +    const int commit = c->phase == Y35A_CI_STATUS_IN;
 +    c->phase = Y35A_CI_WAIT_SETUP;
-+    return commit ? y35a_ci_commit(c) : 0;
++    if (commit) {
++        error = y35a_ci_commit(c);
++        if (error)
++            return error;
++    }
++    return setup ? y35a_ci_setup(c) : 0;
 +}
 +
 +/* Service all three non-control directions even on an RX FIFO drop. A 1536 B
@@ -642,7 +760,8 @@ new file mode 100644
 +        return error;
 +    if (!(c->owned & Y35A_CI_NOTIFY) && c->ecm.notice != Y35A_ECM_NONE) {
 +        uint8_t *buf = c->arena + Y35A_CI_NOTIFY_BUF;
-+        len = y35a_ecm_notify(&c->ecm, buf, Y35A_ECM_NOTIFY_MPS, 480000000u, 480000000u);
++        const uint32_t rate = c->ecm.high_speed ? 480000000u : 12000000u;
++        len = y35a_ecm_notify(&c->ecm, buf, Y35A_ECM_NOTIFY_MPS, rate, rate);
 +        error = y35a_ci_prime(c, Y35A_ECM_EP2_IN, buf, len, 0);
 +        if (error)
 +            return error;
@@ -652,10 +771,13 @@ new file mode 100644
 +    error = y35a_ci_done(c, Y35A_ECM_EP1_IN, &len);
 +    if (error && error != EAGAIN)
 +        return error;
++    if (!error)
++        y35a_ci_count(&c->tx_count);
 +    int drop = 0;
 +    uint8_t *rx = c->arena + Y35A_CI_RX_BUF;
 +    error = y35a_ci_done(c, Y35A_ECM_EP1_OUT, &len);
 +    if (!error) {
++        y35a_ci_count(&c->rx_count);
 +        y35a_ci_cache(c, rx, Y35A_CI_RX_BYTES, Y35A_CI_INVALIDATE);
 +        const int zlp = len != 0 && len < Y35A_CI_RX_BYTES &&
 +                        len % y35a_ecm_bulk_mps(&c->ecm) == 0;
@@ -693,9 +815,12 @@ new file mode 100644
 +        error = y35a_ci_bus_reset(c);
 +    if (!error && (events & Y35A_CI_PCI)) {
 +        const uint32_t port = y35a_ci_read(c, Y35A_CI_PORTSC);
-+        if (!(port & 1u))
++        /* CCS can fall transiently during reset. Do not tear down a new
++         * EP0 transaction or treat the initial manual wait as an unplug. */
++        if (!(port & Y35A_CI_CCS) && !(events & Y35A_CI_URI) &&
++            (!c->software_vbus || !c->check_session || c->port_connected))
 +            return y35a_ci_disconnect(c);
-+        error = y35a_ci_update_speed(c);
++        error = y35a_ci_update_speed(c, port);
 +        c->suspended = 0;
 +    }
 +    if (events & Y35A_CI_UI)
@@ -723,7 +848,7 @@ diff --git a/iokit/Kernel/y35a_usb_ecm_core.h b/iokit/Kernel/y35a_usb_ecm_core.h
 new file mode 100644
 --- /dev/null
 +++ b/iokit/Kernel/y35a_usb_ecm_core.h
-@@ -0,0 +1,559 @@
+@@ -0,0 +1,612 @@
 +#ifndef Y35A_USB_ECM_CORE_H
 +#define Y35A_USB_ECM_CORE_H
 +
@@ -825,6 +950,7 @@ new file mode 100644
 +    y35a_ecm_submit_fn submit;
 +    void *context;
 +    uint32_t board_id;
++    uint8_t host_mac[6];
 +    uint8_t mac_string[Y35A_ECM_MAC_BYTES];
 +    uint8_t address, configuration, data_alt, packet_filter;
 +    uint8_t high_speed;
@@ -843,7 +969,6 @@ new file mode 100644
 +                                uint32_t board_id, y35a_ecm_submit_fn submit, void *context)
 +{
 +    static const char hex[] = "0123456789ABCDEF";
-+    uint8_t mac[6], host_mac[6];
 +    if (usb == NULL || en0 == NULL || submit == NULL)
 +        return EINVAL;
 +    if (en0->state != Y35A_EN0_DETACHED)
@@ -854,16 +979,15 @@ new file mode 100644
 +    usb->context = context;
 +    usb->board_id = board_id;
 +    usb->high_speed = 1;
-+    y35a_en0_make_mac(mac, board_id);
-+    memcpy(host_mac, mac, sizeof(host_mac));
-+    host_mac[5] = 1;
++    y35a_en0_make_mac(usb->host_mac, board_id);
++    usb->host_mac[5] = 1;
 +    /* CDC-ECM iMACAddress is the host NIC MAC, distinct from the device
 +     * ifnet MAC. For Y35A these are 02:59:33:35:41:01 and :00. */
 +    usb->mac_string[0] = Y35A_ECM_MAC_BYTES;
 +    usb->mac_string[1] = 3;
 +    for (unsigned i = 0; i < 6; ++i) {
-+        usb->mac_string[2 + 4 * i] = (uint8_t)hex[host_mac[i] >> 4];
-+        usb->mac_string[4 + 4 * i] = (uint8_t)hex[host_mac[i] & 15];
++        usb->mac_string[2 + 4 * i] = (uint8_t)hex[usb->host_mac[i] >> 4];
++        usb->mac_string[4 + 4 * i] = (uint8_t)hex[usb->host_mac[i] & 15];
 +    }
 +    return 0;
 +}
@@ -873,27 +997,13 @@ new file mode 100644
 +    return usb != NULL && usb->configuration == 1 && usb->data_alt == 1;
 +}
 +
-+/* en0.send hook, invoked by y35a_en0_send_one. Never re-enter en0 here. */
-+static inline int y35a_ecm_bulk_in(void *context, const uint8_t *bytes, size_t len)
-+{
-+    struct y35a_ecm_core *usb = (struct y35a_ecm_core *)context;
-+    if (usb == NULL || usb->submit == NULL)
-+        return EINVAL;
-+    if (!y35a_ecm_link_up(usb))
-+        return ENETDOWN;
-+    if (len < Y35A_EN0_MIN_FRAME || len > Y35A_EN0_MAX_FRAME)
-+        return EMSGSIZE;
-+    if (bytes == NULL)
-+        return EINVAL;
-+    return usb->submit(usb->context, bytes, len, len % y35a_ecm_bulk_mps(usb) == 0);
-+}
-+
++/* CDC ECM 1.2, 6.2.4: the host selects what it receives on bulk IN. */
 +enum {
-+    Y35A_ECM_FILTER_DIRECTED = 1u << 0,
-+    Y35A_ECM_FILTER_MULTICAST = 1u << 1,
-+    Y35A_ECM_FILTER_ALL_MULTICAST = 1u << 2,
-+    Y35A_ECM_FILTER_BROADCAST = 1u << 3,
-+    Y35A_ECM_FILTER_PROMISCUOUS = 1u << 4
++    Y35A_ECM_FILTER_PROMISCUOUS = 0x0001,
++    Y35A_ECM_FILTER_ALL_MULTICAST = 0x0002,
++    Y35A_ECM_FILTER_DIRECTED = 0x0004,
++    Y35A_ECM_FILTER_BROADCAST = 0x0008,
++    Y35A_ECM_FILTER_MULTICAST = 0x0010
 +};
 +
 +static inline int y35a_ecm_accept_frame(const struct y35a_ecm_core *usb,
@@ -910,11 +1020,30 @@ new file mode 100644
 +                          destination[4] == 0xff && destination[5] == 0xff;
 +    if (broadcast)
 +        return (filter & Y35A_ECM_FILTER_BROADCAST) != 0;
++    /* The descriptor advertises zero programmable multicast filter slots.
++     * Pass group traffic to the host for membership filtering. */
 +    if (destination[0] & 1u)
 +        return (filter & (Y35A_ECM_FILTER_MULTICAST |
 +                          Y35A_ECM_FILTER_ALL_MULTICAST)) != 0;
 +    return (filter & Y35A_ECM_FILTER_DIRECTED) != 0 &&
-+           memcmp(destination, usb->en0->mac, sizeof(usb->en0->mac)) == 0;
++           memcmp(destination, usb->host_mac, sizeof(usb->host_mac)) == 0;
++}
++
++/* en0.send hook, invoked by y35a_en0_send_one. Never re-enter en0 here. */
++static inline int y35a_ecm_bulk_in(void *context, const uint8_t *bytes, size_t len)
++{
++    struct y35a_ecm_core *usb = (struct y35a_ecm_core *)context;
++    if (usb == NULL || usb->submit == NULL)
++        return EINVAL;
++    if (!y35a_ecm_link_up(usb))
++        return ENETDOWN;
++    if (len < Y35A_EN0_MIN_FRAME || len > Y35A_EN0_MAX_FRAME)
++        return EMSGSIZE;
++    if (bytes == NULL)
++        return EINVAL;
++    if (!y35a_ecm_accept_frame(usb, bytes, len))
++        return 0; /* Consume a filtered FIFO entry without submitting a dTD. */
++    return usb->submit(usb->context, bytes, len, len % y35a_ecm_bulk_mps(usb) == 0);
 +}
 +
 +/* One OUT completion per frame. len excludes the terminating ZLP. Resolve
@@ -931,7 +1060,10 @@ new file mode 100644
 +        return EPROTO;
 +    if (bytes == NULL)
 +        return EINVAL;
-+    if (!y35a_ecm_accept_frame(usb, bytes, len))
++    /* OUT targets the local ifnet. Its unicast address is independent of
++     * both the host receive filter and the host's iMACAddress. */
++    if (len >= Y35A_EN0_MIN_FRAME && len <= Y35A_EN0_MAX_FRAME && !(bytes[0] & 1u) &&
++        memcmp(bytes, usb->en0->mac, sizeof(usb->en0->mac)) != 0)
 +        return 0;
 +    return y35a_en0_input(usb->en0, bytes, len);
 +}
@@ -965,12 +1097,32 @@ new file mode 100644
 +};
 +
 +enum {
++    Y35A_ECM_GET_STATUS = 0,
++    Y35A_ECM_CLEAR_FEATURE = 1,
 +    Y35A_ECM_SET_ADDRESS = 5,
 +    Y35A_ECM_GET_DESCRIPTOR = 6,
++    Y35A_ECM_GET_CONFIGURATION = 8,
 +    Y35A_ECM_SET_CONFIGURATION = 9,
++    Y35A_ECM_GET_INTERFACE = 10,
 +    Y35A_ECM_SET_INTERFACE = 11,
 +    Y35A_ECM_SET_FILTER = 0x43 /* SET_ETHERNET_PACKET_FILTER, five defined bits */
 +};
++
++static inline int y35a_ecm_endpoint_active(const struct y35a_ecm_core *usb, uint16_t index)
++{
++    switch (index) {
++    case 0x00:
++    case 0x80:
++        return 1;
++    case 0x82:
++        return usb->configuration == 1;
++    case 0x01:
++    case 0x81:
++        return y35a_ecm_link_up(usb);
++    default:
++        return 0;
++    }
++}
 +
 +/* A new SETUP cancels the preceding transfer. All successful writes require
 + * one status completion before taking effect, particularly SET_ADDRESS.
@@ -989,6 +1141,25 @@ new file mode 100644
 +    const uint16_t value = y35a_ecm_get16(setup + 2);
 +    const uint16_t index = y35a_ecm_get16(setup + 4);
 +    const uint16_t length = y35a_ecm_get16(setup + 6);
++    /* Bus powered, no remote wakeup. The controller supplies the endpoint
++     * halt bit from ENDPTCTRL after copying the validated response. */
++    static const uint8_t zero[2] = { 0, 0 };
++    if (request == Y35A_ECM_GET_STATUS && !value && length == 2 &&
++        ((type == 0x80 && !index) || (type == 0x81 && usb->configuration && index <= 1) ||
++         (type == 0x82 && y35a_ecm_endpoint_active(usb, index)))) {
++        reply.data = zero;
++    } else if (request == Y35A_ECM_GET_CONFIGURATION && type == 0x80 &&
++               !value && !index && length == 1) {
++        reply.data = &usb->configuration;
++    } else if (request == Y35A_ECM_GET_INTERFACE && type == 0x81 &&
++               usb->configuration && !value && index <= 1 && length == 1) {
++        reply.data = index == 0 ? zero : &usb->data_alt;
++    }
++    if (reply.data) {
++        reply.len = length;
++        reply.action = Y35A_ECM_DATA_IN;
++        return reply;
++    }
 +    if (type == 0x80 && request == Y35A_ECM_GET_DESCRIPTOR && length != 0) {
 +        if (value == 0x0100 && index == 0) {
 +            reply.data = y35a_ecm_device;
@@ -1019,6 +1190,13 @@ new file mode 100644
 +    if (length != 0)
 +        return reply;
 +    switch (request) {
++    case Y35A_ECM_CLEAR_FEATURE: /* ENDPOINT_HALT, wValue = 0 */
++        if (type != 0x02 || value != 0 || !y35a_ecm_endpoint_active(usb, index))
++            return reply;
++        usb->pending_request = request;
++        usb->pending_value = (uint8_t)index;
++        reply.action = Y35A_ECM_STATUS_IN;
++        return reply;
 +    case Y35A_ECM_SET_ADDRESS:
 +        if (type != 0 || index != 0 || value > 127 || usb->configuration != 0)
 +            return reply;
@@ -1556,7 +1734,7 @@ diff --git a/iokit/Kernel/Y35AUsbEcm.cpp b/iokit/Kernel/Y35AUsbEcm.cpp
 new file mode 100644
 --- /dev/null
 +++ b/iokit/Kernel/Y35AUsbEcm.cpp
-@@ -0,0 +1,692 @@
+@@ -0,0 +1,899 @@
 +/* Y35A, XNU 4903, USB device mode. One platform worker owns start, service
 + * and stop. IRQs and kick() only schedule that worker. The platform keeps
 + * callbacks, power and DMA mappings valid until stop() returns zero. */
@@ -1628,10 +1806,9 @@ new file mode 100644
 +}
 +
 +// Parse the raw command line: numeric parsing would also accept 01 or 0x1.
-+static bool enabled(const char *args)
++static bool enabled(const char *args, const char *key)
 +{
-+    static const char key[] = "y35a_usb_ecm";
-+    const size_t n = sizeof(key) - 1;
++    const size_t n = strlen(key);
 +    bool found = false;
 +    while (args && *args) {
 +        while (space(*args))
@@ -1645,7 +1822,7 @@ new file mode 100644
 +                quote = *args;
 +            ++args;
 +        }
-+        const size_t len = static_cast<size_t>(args - start);
++        const size_t len = (size_t)(args - start);
 +        if (len < n || memcmp(start, key, n) || (len > n && start[n] != '='))
 +            continue;
 +        if (found || len != n + 2 || start[n + 1] != '1')
@@ -1955,7 +2132,7 @@ new file mode 100644
 +// The platform can check this before acquiring clocks, IRQs or a mapping.
 +extern "C" bool y35a_usb_ecm_enabled(void)
 +{
-+    return enabled(PE_boot_args());
++    return enabled(PE_boot_args(), "y35a_usb_ecm");
 +}
 +
 +// Called after BSD networking is ready, on the Y35A owner of the CI window.
@@ -2066,12 +2243,20 @@ new file mode 100644
 +
 +namespace {
 +// The board must hand off an exclusively owned, powered and clocked CI block.
-+// Non-LPM device mode, hardware session sensing, no software session override.
++// Default to OTGSC.ID and BSV. On qcom,dp-manual-pullup boards the extra
++// boot flag requires external power and a fixed peripheral role on each plug.
++// Once a working BSV comparator is seen, require it on every subsequent plug.
 +enum {
 +    CiWindow = 0x400,
 +    OtgSc = 0x1a4,
 +    OtgId = 1u << 8,
-+    OtgBSessionValid = 1u << 11
++    OtgBSessionValid = 1u << 11,
++    SessionWaitMs = 20,
++    SessionWaitPolls = 100,
++    ManualConnectPolls = 2000,
++    ManualRetryMs = 15000,
++    HeartbeatMs = 15000,
++    PostResetGracePolls = 3
 +};
 +
 +struct EcmPlatform {
@@ -2080,6 +2265,8 @@ new file mode 100644
 +    bool issuedLoan;
 +    IOLock *lock;
 +    bool pending;
++    bool sawBsv;
++    bool sessionTimedOut;
 +};
 +static int workerClaimed;
 +
@@ -2169,8 +2356,9 @@ new file mode 100644
 +    IOLockUnlock(p->lock);
 +}
 +
-+static bool waitForWork(EcmPlatform &p, unsigned ms)
++static bool waitForWork(void *context, unsigned ms)
 +{
++    EcmPlatform &p = *static_cast<EcmPlatform *>(context);
 +    uint64_t deadline;
 +    clock_interval_to_deadline(ms, kMillisecondScale, &deadline);
 +    IOLockLock(p.lock);
@@ -2182,27 +2370,224 @@ new file mode 100644
 +    return result != THREAD_INTERRUPTED;
 +}
 +
-+static int runEcm(EcmPlatform &p)
++static int probeController(EcmPlatform *p, bool overrideSession)
 +{
-+    if ((ciRead(&p, Y35A_CI_BASE + Y35A_CI_CAP) & 0xffu) != Y35A_CI_CMD - Y35A_CI_CAP)
++    const uint32_t cap = ciRead(p, Y35A_CI_BASE + Y35A_CI_CAP);
++    const uint32_t length = cap & 0xffu;
++    if (length != Y35A_CI_CMD - Y35A_CI_CAP) {
++        IOLog("Y35A USB ECM: invalid CAPLENGTH=0x%02x CAP=0x%08x\n", length, cap);
 +        return ENODEV;
-+    if (ciRead(&p, Y35A_CI_BASE + 0x108u) & (1u << 17))
++    }
++    const uint32_t hcc = ciRead(p, Y35A_CI_BASE + Y35A_CI_HCCPARAMS);
++    IOLog("Y35A USB ECM: CAP=0x%08x CAPLENGTH=0x%02x HCCPARAMS(+0x108)=0x%08x bit17=%u\n",
++          cap, length, hcc, (hcc >> 17) & 1u);
++    if (hcc & Y35A_CI_LPM)
 +        return ENODEV;
-+    const y35a_ci_ops bus = { &p, ciRead, ciWrite, ciBarrier, ciSync, ciAllocate, ciDelay };
-+    int error = y35a_usb_ecm_start(&bus, ciFree, ciKick, false);
-+    if (error || !p.issuedLoan)
-+        return error;
-+    do {
-+        const uint32_t otg = ciRead(&p, Y35A_CI_BASE + static_cast<uint32_t>(OtgSc));
-+        if (otg == UINT32_MAX)
++    /* Only the validated non-LPM layout permits operational register reads. */
++    const uint32_t otg = ciRead(p, Y35A_CI_BASE + OtgSc);
++    const uint32_t port = ciRead(p, Y35A_CI_BASE + Y35A_CI_PORTSC);
++    const uint32_t mode = ciRead(p, Y35A_CI_BASE + Y35A_CI_MODE);
++    const uint32_t cmd = ciRead(p, Y35A_CI_BASE + Y35A_CI_CMD);
++    IOLog("Y35A USB ECM: pre-PHY manual=%u OTGSC=0x%08x PORTSC=0x%08x "
++          "USBMODE=0x%08x USBCMD=0x%08x\n", overrideSession ? 1u : 0u, otg, port, mode, cmd);
++    if (otg == UINT32_MAX || port == UINT32_MAX || mode == UINT32_MAX || cmd == UINT32_MAX)
++        return EIO;
++    if ((mode & 3u) == 3u) /* Host controller handoff. */
++        return EBUSY;
++    return 0;
++}
++
++static bool sessionPresent(EcmPlatform *p, uint32_t otg, bool overrideSession)
++{
++    if (!(otg & OtgId))
++        return false;
++    if (otg & OtgBSessionValid) {
++        p->sawBsv = true;
++        return true;
++    }
++    return overrideSession && !p->sawBsv;
++}
++
++static int waitForSession(struct y35a_ci *ci)
++{
++    EcmPlatform *p = static_cast<EcmPlatform *>(ci->io.context);
++    for (unsigned i = 0; ; ++i) {
++        const uint32_t otg = y35a_ci_read(ci, OtgSc);
++        if (otg == UINT32_MAX) {
++            IOLog("Y35A USB ECM: invalid OTGSC=0x%08x\n", otg);
 +            return EIO;
-+        const uint32_t required = OtgId | OtgBSessionValid;
-+        const bool deviceVbus = (otg & required) == required;
++        }
++        if (sessionPresent(p, otg, ci->software_vbus != 0)) {
++            IOLog("Y35A USB ECM: session ready OTGSC=0x%08x waits=%u\n", otg, i);
++            return 0;
++        }
++        if (i == SessionWaitPolls) {
++            p->sessionTimedOut = true;
++            IOLog("Y35A USB ECM: session timeout OTGSC=0x%08x waits=%u\n", otg, i);
++            return ETIMEDOUT;
++        }
++        if (!waitForWork(ci->io.context, SessionWaitMs))
++            return EINTR;
++    }
++}
++
++struct EcmHeartbeat {
++    uint64_t last, interval;
++    uint32_t count;
++};
++
++// Rate cap by elapsed uptime, including idle waits and immediate TX wakes.
++// Keep emitting after console rollover. A delayed worker never logs a backlog.
++static void logHeartbeat(EcmHeartbeat &hb, uint64_t now, uint32_t otg)
++{
++    if (hb.count && now - hb.last < hb.interval)
++        return;
++    hb.last = now;
++    y35a_ci_count(&hb.count);
++    y35a_ci &ci = dev.ci;
++    const uint32_t port = y35a_ci_read(&ci, Y35A_CI_PORTSC);
++    const char *state = "idle";
++    if (ci.state == Y35A_CI_RUNNING) {
++        state = (port & Y35A_CI_CCS) ? "connected" : "wait-ccs";
++        if (ci.suspended)
++            state = "suspended";
++        else if (y35a_ecm_link_up(&ci.ecm))
++            state = "up";
++    }
++    IOLog("Y35A USB ECM: hb=%u state=%s otgsc=0x%08x portsc=0x%08x cfg=%u "
++          "setup=%u rx=%u tx=%u alt=%u filter=0x%02x\n", hb.count, state, otg,
++          port, (unsigned)ci.ecm.configuration,
++          ci.setup_count, ci.rx_count, ci.tx_count, (unsigned)ci.ecm.data_alt,
++          (unsigned)ci.ecm.packet_filter);
++}
++
++// A ULPI MISC_A clear timeout leaves state DRAINING with pullup_set set so
++// a later call retries the same clear. Retry in-worker instead of exiting
++// the worker thread on the very first timeout.
++static int retryDraining(y35a_ci_hdrc_backend_t &ci)
++{
++    int error = 0;
++    for (unsigned attempt = 0; attempt < 3 && ci.state == Y35A_CI_DRAINING; ++attempt)
++        error = y35a_ci_disconnect(&ci);
++    return error;
++}
++
++static int runEcm(EcmPlatform *p)
++{
++    const bool overrideSession = enabled(PE_boot_args(), "y35a_usb_ecm_manual_pullup");
++    int error = probeController(p, overrideSession);
++    if (error)
++        return error;
++    const struct y35a_ci_ops bus = { p, ciRead, ciWrite, ciBarrier, ciSync, ciAllocate, ciDelay };
++    error = y35a_usb_ecm_start(&bus, ciFree, ciKick, overrideSession);
++    if (error || !p->issuedLoan)
++        return error;
++    /* The manual path may wake a cold PHY with ID/BSV both low. Recheck
++     * device role before ULPI pull-up, GEN2[7], CMD[25] or RS can be set. */
++    dev.ci.check_session = waitForSession;
++    bool started = false;
++    bool retryPending = false;
++    uint64_t disconnectedAt = 0, retryInterval;
++    EcmHeartbeat hb = {};
++    clock_interval_to_absolutetime_interval(HeartbeatMs, kMillisecondScale, &hb.interval);
++    clock_interval_to_absolutetime_interval(ManualRetryMs, kMillisecondScale, &retryInterval);
++    unsigned connectPolls = 0;
++    uint32_t lastSetupSeen = dev.ci.setup_count;
++    unsigned setupGrace = 0;
++    do {
++        const bool idle = dev.ci.state == Y35A_CI_IDLE;
++        const uint32_t otg = ciRead(p, Y35A_CI_BASE + OtgSc);
++        if (otg == UINT32_MAX) {
++            IOLog("Y35A USB ECM: invalid OTGSC=0x%08x\n", otg);
++            return EIO;
++        }
++        uint64_t now;
++        clock_get_uptime(&now);
++        if (!p->sawBsv && (otg & OtgBSessionValid))
++            retryPending = false;
++        bool deviceVbus = sessionPresent(p, otg, overrideSession);
++        if (started)
++            logHeartbeat(hb, now, otg);
++        if (idle && !deviceVbus) {
++            if (started) {
++                retryPending = false; /* A new valid session can start immediately. */
++                continue;
++            }
++            if (!overrideSession) {
++                error = waitForSession(&dev.ci);
++                if (error)
++                    return error;
++            }
++            deviceVbus = true; /* Cold PHY wake only. check_session gates RS. */
++        }
++        if (idle && started) {
++            /* Without a BSV edge, CCS may only rise after the pull-up. Bound
++             * fresh attempts while ID stays valid. A real CCS rise wins. */
++            if (retryPending && now - disconnectedAt < retryInterval) {
++                const uint32_t port = y35a_ci_read(&dev.ci, Y35A_CI_PORTSC);
++                if (port == UINT32_MAX)
++                    return EIO;
++                if (!(port & Y35A_CI_CCS))
++                    continue;
++            }
++            error = probeController(p, overrideSession);
++            if (error)
++                return error;
++        }
 +        error = y35a_usb_ecm_service(deviceVbus);
++        if (error && dev.ci.state == Y35A_CI_DRAINING)
++            error = retryDraining(dev.ci);
++        if (dev.ci.setup_count != lastSetupSeen) {
++            lastSetupSeen = dev.ci.setup_count;
++            setupGrace = PostResetGracePolls;
++        } else if (setupGrace) {
++            --setupGrace;
++        }
++        /* The cable can disappear again during PHY wake. Retry only a lost
++         * session after a clean unwind, never a DMA or ULPI timeout. */
++        if (overrideSession && started && error == ETIMEDOUT && p->sessionTimedOut &&
++            dev.ci.state == Y35A_CI_IDLE) {
++            p->sessionTimedOut = false;
++            retryPending = false;
++            continue;
++        }
 +        // A packet error or EP0 stall can leave the controller operational.
 +        if (error && dev.ci.state != Y35A_CI_RUNNING)
 +            return error;
-+    } while (waitForWork(p, dev.ci.state == Y35A_CI_RUNNING ? 1 : 20));
++        if (idle) {
++            started = true;
++            connectPolls = 0;
++            IOLog("Y35A USB ECM: after connect USBCMD=0x%08x PORTSC=0x%08x\n",
++                  ciRead(p, Y35A_CI_BASE + Y35A_CI_CMD), ciRead(p, Y35A_CI_BASE + Y35A_CI_PORTSC));
++        }
++        if (overrideSession && dev.ci.state == Y35A_CI_RUNNING) {
++            const uint32_t port = ciRead(p, Y35A_CI_BASE + Y35A_CI_PORTSC);
++            if (port == UINT32_MAX)
++                return EIO;
++            if (port & Y35A_CI_CCS) {
++                dev.ci.port_connected = 1;
++                connectPolls = 0;
++            } else {
++                /* CCS can read low for one poll right after a bus reset
++                 * while EP0/bulk is still mid-transfer; never tear down
++                 * DMA under it. */
++                const int ecmBusy = dev.ci.phase != Y35A_CI_WAIT_SETUP || setupGrace != 0;
++                if (dev.ci.port_connected || (!ecmBusy && ++connectPolls >= ManualConnectPolls)) {
++                    if (!dev.ci.port_connected)
++                        IOLog("Y35A USB ECM: manual connect timeout PORTSC=0x%08x\n", port);
++                    error = y35a_usb_ecm_service(false);
++                    if (error && dev.ci.state == Y35A_CI_DRAINING)
++                        error = retryDraining(dev.ci);
++                    if (error)
++                        return error;
++                }
++            }
++        }
++        if (overrideSession && dev.ci.state == Y35A_CI_IDLE) {
++            disconnectedAt = now;
++            retryPending = deviceVbus;
++        }
++    } while (waitForWork(p, dev.ci.state == Y35A_CI_RUNNING ? 1 : SessionWaitMs));
 +    return 0;
 +}
 +
@@ -2218,7 +2603,7 @@ new file mode 100644
 +    int error = ENODEV;
 +    if (platform.base && map->getLength() >= CiWindow) {
 +        platform.lock = IOLockAlloc();
-+        error = platform.lock ? runEcm(platform) : ENOMEM;
++        error = platform.lock ? runEcm(&platform) : ENOMEM;
 +        // A failed start may already have requested asynchronous detachment.
 +        // An EBUSY before our loan belongs to another owner and must not stop it.
 +        while (platform.issuedLoan && y35a_usb_ecm_stop() != 0)

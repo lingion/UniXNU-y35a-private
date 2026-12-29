@@ -355,7 +355,7 @@
     "run_id": 50061077032,
     "workflow_name": "R208 keystore validation"
   },
-  "kind": "R208 ios12-bringup-v118 native build plan (v117 base, 150 patches, order 147 do_coredump=0, order 148 Sandbox v7, order 149 USB-ECM en0 v5 default off, InputBundle 52341420319, DisplayBundle 52341355990, StorageBundle 52341356041)",
+  "kind": "R208 ios12-bringup-v118 native build plan (v117 base, 150 patches, order 147 do_coredump=0, order 148 Sandbox v7, order 149 USB-ECM en0 v9 default off, InputBundle 52341420319, DisplayBundle 52341355990, StorageBundle 52341356041)",
   "libpthread": {
     "archive_sha256": null,
     "archive_sha256_note": "produced in-run after installhdrs; recorded in build-provenance libpthread.archive_sha256",
@@ -392,8 +392,8 @@
       },
       {
         "order": 149,
-        "path": "patches/xnu/native-y35a-usb-ecm-en0-v5.patch",
-        "sha256": "97f1e8cff1a56c55bb468bc8d98834ac79b4622c8c33e7b8341c1c521fd13469",
+        "path": "patches/xnu/native-y35a-usb-ecm-en0-v9.patch",
+        "sha256": "bd3b5e889eb6693086ff7caad201a1e675e28bea2231261c7568c0f05df96372",
         "target_tree": "xnu-source"
       }
     ],
@@ -1757,8 +1757,8 @@
     },
     {
       "order": 149,
-      "path": "patches/xnu/native-y35a-usb-ecm-en0-v5.patch",
-      "sha256": "97f1e8cff1a56c55bb468bc8d98834ac79b4622c8c33e7b8341c1c521fd13469",
+      "path": "patches/xnu/native-y35a-usb-ecm-en0-v9.patch",
+      "sha256": "bd3b5e889eb6693086ff7caad201a1e675e28bea2231261c7568c0f05df96372",
       "target_tree": "xnu-source"
     }
   ],

@@ -9,9 +9,21 @@
 #include <libkern/c++/OSData.h>
 #include <libkern/crypto/sha2.h>
 #include <kern/clock.h>
+#if defined(Y35A_SDCC_CACHE_TRIAL_VERIFIED) && Y35A_SDCC_CACHE_TRIAL_VERIFIED == 1
+#include <mach/mach_time.h>
+#include <pexpert/arm/boot.h>
+#endif
+#include <pexpert/pexpert.h>
 
 #include "PersistStore.h"
 #include "SdciCore.h"
+
+#ifndef Y35A_SDCC_CACHE_RESTORE_ALLOWED
+#define Y35A_SDCC_CACHE_RESTORE_ALLOWED 0
+#endif
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED != 0 && Y35A_SDCC_CACHE_RESTORE_ALLOWED != 1
+#error "Y35A_SDCC_CACHE_RESTORE_ALLOWED must be 0 or 1"
+#endif
 
 // Boot-time checkpoints (read via the proven fastboot staging / GDB observer
 // path, same discipline as native_virtio_*): each records one SPEC §4 Phase 1
@@ -155,11 +167,95 @@ class NativeSdcc : public IOBlockStorageDevice {
   bool storeWrite(uint64_t block, uint32_t count, const void *src);
   bool storeSync();
   unsigned storeGptCheck();
+  bool cacheTrial(uint64_t approvedFirst, const uint8_t *approvedDigest, const void *page);
+
+ private:
+#if Y35A_SDCC_CACHE_TRIAL_VERIFIED == 1
+  bool configureCacheTrial(IOService *provider);
+  bool checkCacheImage(uint32_t first);
+  bool runCacheTrial();
+#endif
 };
 OSDefineMetaClassAndStructors(NativeSdcc, IOBlockStorageDevice)
 
 // One sdhc1 per supported board; the store C shims resolve through it.
 static NativeSdcc *gSdccInstance = nullptr;
+
+#if Y35A_SDCC_CACHE_TRIAL_VERIFIED == 1
+namespace {
+constexpr uint32_t kPageBytes = 4096;
+constexpr uint32_t kCacheBytes = 157286400;
+constexpr uint16_t kExt4Magic = 0xEF53;
+static_assert(sdcc::kCacheSectors == 307200 && sdcc::kCacheSectors * 512 == kCacheBytes,
+              "cache-orig-efff9d92.manifest.json length");
+static_assert(kPageBytes == 8 * 512, "exactly one eight-sector page");
+
+// Both independent reads in cache-orig-efff9d92.manifest.json have this SHA-256.
+// 250c9efdd9f323d27c25150782dffc199c939bc6e8b2869cb9b634e77a52e8ef
+// The independently issued grant and the reconstructed golden bytes must agree.
+constexpr uint8_t kGoldenSha256[32] = {
+    0x25, 0x0c, 0x9e, 0xfd, 0xd9, 0xf3, 0x23, 0xd2,
+    0x7c, 0x25, 0x15, 0x07, 0x82, 0xdf, 0xfc, 0x19,
+    0x9c, 0x93, 0x9b, 0xc6, 0xe8, 0xb2, 0x86, 0x9c,
+    0xb9, 0xb6, 0x34, 0xe7, 0x7a, 0x52, 0xe8, 0xef,
+};
+
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED == 1
+enum class TrialMode : uint8_t { Off = 0, Verify = 2, Restore = 3 };
+#else
+enum class TrialMode : uint8_t { Off = 0, Write = 1 };
+#endif
+
+// One fixed ADT property on the existing sdhc1 node. No page or pointer.
+// LE32 inclusive LBAs, GPT wire GUIDs and three binary SHA-256 digests.
+struct TrialGrant {
+  char version[8], serial[8];
+  uint8_t mode, approved, backupVerified, auditGreen;
+  uint8_t first[4], last[4];
+  uint8_t typeGuid[16], partitionGuid[16], diskGuid[16];
+  uint8_t backupSha256[32], digest[32], originalPageSha256[32];
+};
+constexpr unsigned kAdtLimit = 16384;
+constexpr unsigned kGrantBytes = 32 + 4 + ((sizeof(TrialGrant) + 3u) & ~3u);
+static_assert(sizeof(TrialGrant) == 172 && sizeof(TrialGrant) <= 256, "Y35ASD02");
+static_assert(kGrantBytes == 208 && 15776 + kGrantBytes <= kAdtLimit, "v118 ADT budget");
+
+// Reserve sdhc1 before resume, but expose neither the store nor the C shims
+// until the outcome is known. Only owner is released by free(), never state.
+struct BootTrial {
+  enum State : uint32_t { Idle, Loading, Staged, Running, Consumed, Rejected, Verified, Poisoned };
+  NativeSdcc *owner = nullptr;
+  uint32_t state = Idle;
+  TrialMode mode = TrialMode::Off;
+  TrialGrant grant{};
+  uint8_t before[kPageBytes]{};
+  uint8_t after[kPageBytes]{};
+
+  bool willWrite() const {
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED == 1
+    return mode == TrialMode::Restore;
+#else
+    return mode == TrialMode::Write;
+#endif
+  }
+  bool advance(State from, State to) {
+    uint32_t expected = from;
+    return __atomic_compare_exchange_n(&state, &expected, uint32_t(to), false,
+                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+  }
+  bool poisoned() const { return __atomic_load_n(&state, __ATOMIC_ACQUIRE) == Poisoned; }
+  bool claim(NativeSdcc *device) {
+    NativeSdcc *empty = nullptr;
+    return __atomic_compare_exchange_n(&owner, &empty, device, false,
+                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) && !poisoned();
+  }
+  void release(NativeSdcc *device) {
+    __atomic_compare_exchange_n(&owner, &device, nullptr, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+  }
+};
+BootTrial trialBoot{};
+} // namespace
+#endif
 
 IOService *NativeSdcc::probe(IOService *provider, SInt32 *score)
 {
@@ -178,10 +274,186 @@ IOService *NativeSdcc::probe(IOService *provider, SInt32 *score)
   return IOBlockStorageDevice::probe(provider, score);
 }
 
+// Read-only cache-GPT print, gated by boot-arg y35a_sdcc_gpt_ro=1 (default 0:
+// this whole block is unreachable, zero added card reads, zero added IOLog
+// lines, zero behavior change). Source: JIM-efff9d92-gpt-cache-fields.md,
+// section "v118 NativeSdcc collection point" -- Goal 5 Stage-1 PR-C
+// cache-identity diagnostic. Media read-only: no unixnu,cache-grant, no
+// write/restore path touched, no store.* call made.
+//
+// v2: the partition array is now byte-compared between the primary and
+// backup GPT copies (not merely CRC-checked in isolation); any mismatch,
+// including a backup array whose own recorded CRC32 was recomputed after
+// tampering, rejects and prints nothing (AWS-sdcc-gpt-ro-v2-report.md).
+static uint64_t cacheLba(const uint8_t *p) {
+    uint64_t value = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        value |= uint64_t(p[i]) << (8 * i);
+    return value;
+}
+
+static void logCacheGpt(bool pairOK, uint64_t sectors,
+                        const uint8_t *header, const uint8_t *entry) {
+    if (!pairOK || sectors != 30535680 || !header || !entry) {
+        IOLog("Y35A-GPT cache reject=pair-or-card\n");
+        return;
+    }
+    const uint64_t first = cacheLba(entry + 32);
+    const uint64_t last = cacheLba(entry + 40);
+    if (!first || first % 8 || last >= sectors || last < first ||
+        last - first != 307199) {
+        IOLog("Y35A-GPT cache reject=range\n");
+        return;
+    }
+    IOLog("Y35A-GPT cache first=%u last=%u\n", unsigned(first), unsigned(last));
+    const uint8_t *guid[] = {entry, entry + 16, header + 56};
+    const char *key[] = {"typeGuid", "partitionGuid", "diskGuid"};
+    const char hex[] = "0123456789abcdef";
+    for (unsigned i = 0; i < 3; ++i) {
+        char raw[33] = {};
+        for (unsigned j = 0; j < 16; ++j) {
+            const uint8_t b = guid[i][j];
+            raw[2 * j] = hex[b >> 4];
+            raw[2 * j + 1] = hex[b & 15];
+        }
+        IOLog("Y35A-GPT cache %s=%s\n", key[i], raw);
+    }
+}
+
+namespace {
+// GPT header/entry byte offsets (UEFI 2.9 sections 5.3.2/5.3.3), decoded
+// directly -- no new header dependency, same discipline as the gPanicBase
+// forward declaration above. kBackupHeaderLba is the SPEC pairOK geometry
+// (primary LBA 1, backup LBA 30,535,679, mutually pointing; JIM-efff9d92
+// item 2).
+constexpr unsigned kGptHeaderSizeOff = 12, kGptHeaderCrcOff = 16, kGptMyLbaOff = 24,
+                   kGptAltLbaOff = 32, kGptLastUsableOff = 48, kGptDiskGuidOff = 56,
+                   kGptEntryLbaOff = 72, kGptNumEntriesOff = 80, kGptEntrySizeOff = 84,
+                   kGptTableCrcOff = 88;
+constexpr unsigned kEntryNameOff = 56, kMaxEntryBytes = 128;
+// v2: fixed bound on the stack snapshot used to hold the backup partition
+// array for the byte-equality compare (128 entries x 128 bytes, the
+// standard GPT table size); both arrays are rejected, not truncated, if
+// either exceeds this.
+constexpr unsigned kMaxGptTableBytes = 16384;
+constexpr uint64_t kBackupHeaderLba = 30535679ULL;
+
+inline uint32_t gptLe32(const uint8_t *p) {
+  return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+
+// Bit-at-a-time CRC32 (IEEE 802.3 / zip poly 0xEDB88320) -- the GPT header
+// and partition-array checksum algorithm, self-contained so this read-only
+// diagnostic adds no new header dependency.
+uint32_t gptCrc32(const uint8_t *data, uint32_t len) {
+  uint32_t crc = 0xffffffffu;
+  for (uint32_t i = 0; i < len; ++i) {
+    crc ^= data[i];
+    for (unsigned b = 0; b < 8; ++b)
+      crc = (crc >> 1) ^ (0xedb88320u & (uint32_t(0) - (crc & 1u)));
+  }
+  return ~crc;
+}
+
+bool gptHeaderValid(const uint8_t *h, uint64_t expectMyLba, uint64_t expectAltLba, uint64_t sectors) {
+  if (memcmp(h, "EFI PART", 8)) return false;
+  uint32_t headerSize = gptLe32(h + kGptHeaderSizeOff);
+  if (headerSize < 92 || headerSize > 512) return false;
+  uint8_t copy[512];
+  for (unsigned i = 0; i < 512; ++i) copy[i] = h[i];
+  for (unsigned i = 0; i < 4; ++i) copy[kGptHeaderCrcOff + i] = 0;
+  if (gptCrc32(copy, headerSize) != gptLe32(h + kGptHeaderCrcOff)) return false;
+  if (cacheLba(h + kGptMyLbaOff) != expectMyLba || cacheLba(h + kGptAltLbaOff) != expectAltLba) return false;
+  if (cacheLba(h + kGptLastUsableOff) >= sectors) return false;
+  return true;
+}
+
+// Boot-arg gate. Default (arg absent or 0) keeps this entire feature dark:
+// the only unconditional side effect of calling sdccGptRoEnabled() is the
+// boot-arg read itself -- no GPT reads, no new IOLog output, no change to
+// the existing Phase 1 sequence below.
+extern "C" int PE_parse_boot_argn(const char *arg_string, void *arg_ptr, int max_len);
+bool sdccGptRoEnabled() {
+  int v = 0;
+  return PE_parse_boot_argn("y35a_sdcc_gpt_ro", &v, sizeof(v)) != 0 && v != 0;
+}
+
+// Orchestration: read primary (LBA 1) and backup (LBA 30,535,679) headers,
+// validate pairOK (each header's own CRC32, mutual LBA cross-references,
+// matching disk GUID), read both partition arrays and require them to be
+// byte-for-byte identical (v2), locate the single "cache" entry in the
+// primary table, then print via logCacheGpt. Read-only: card.readSectors
+// only, zero write calls.
+//
+// v2 scope: the backup array's own CRC32 is still checked against its own
+// recorded value, but that check alone is NOT trusted to prove the backup
+// matches the primary -- a backup whose bytes were tampered with and whose
+// CRC32 was then recomputed to match would still pass a CRC-only check.
+// The memcmp below is what actually rejects that case; any mismatch in
+// size or bytes rejects pairOK and logCacheGpt prints nothing.
+void sdccCollectCacheGpt(SdciController<SdccPorts> &card, uint64_t sectors,
+                          uint8_t *scratch, unsigned scratchBytes) {
+  uint8_t primary[512], backup[512];
+  if (!card.readSectors(1u, 1u, primary) ||
+      !card.readSectors(static_cast<uint32_t>(kBackupHeaderLba), 1u, backup)) {
+    IOLog("Y35A-GPT cache reject=read\n");
+    return;
+  }
+  bool pairOK = gptHeaderValid(primary, 1, kBackupHeaderLba, sectors) &&
+                gptHeaderValid(backup, kBackupHeaderLba, 1, sectors) &&
+                !memcmp(primary + kGptDiskGuidOff, backup + kGptDiskGuidOff, 16);
+  uint8_t entrySnapshot[kMaxEntryBytes] = {};
+  const uint8_t *cacheEntry = nullptr;
+  if (pairOK) {
+    uint32_t numEntries = gptLe32(primary + kGptNumEntriesOff);
+    uint32_t entrySize = gptLe32(primary + kGptEntrySizeOff);
+    uint64_t entryLba = cacheLba(primary + kGptEntryLbaOff);
+    uint64_t tableBytes = uint64_t(numEntries) * entrySize;
+    uint32_t backupNumEntries = gptLe32(backup + kGptNumEntriesOff);
+    uint32_t backupEntrySize = gptLe32(backup + kGptEntrySizeOff);
+    uint64_t backupEntryLba = cacheLba(backup + kGptEntryLbaOff);
+    uint64_t backupTableBytes = uint64_t(backupNumEntries) * backupEntrySize;
+    if (!numEntries || !entrySize || entrySize > kMaxEntryBytes || !tableBytes ||
+        tableBytes > scratchBytes || tableBytes > kMaxGptTableBytes ||
+        entryLba >= sectors || tableBytes / 512 > sectors - entryLba ||
+        numEntries != backupNumEntries || entrySize != backupEntrySize ||
+        tableBytes != backupTableBytes || backupEntryLba >= sectors ||
+        backupTableBytes / 512 > sectors - backupEntryLba ||
+        !card.readSectors(static_cast<uint32_t>(entryLba),
+                           static_cast<uint32_t>((tableBytes + 511) / 512), scratch) ||
+        gptCrc32(scratch, static_cast<uint32_t>(tableBytes)) != gptLe32(primary + kGptTableCrcOff)) {
+      pairOK = false;
+    } else {
+      uint8_t backupTable[kMaxGptTableBytes];
+      if (!card.readSectors(static_cast<uint32_t>(backupEntryLba),
+                             static_cast<uint32_t>((backupTableBytes + 511) / 512), backupTable) ||
+          gptCrc32(backupTable, static_cast<uint32_t>(backupTableBytes)) != gptLe32(backup + kGptTableCrcOff) ||
+          memcmp(scratch, backupTable, static_cast<size_t>(tableBytes))) {
+        pairOK = false;
+      } else {
+        const uint8_t kCacheName[12] = {'c', 0, 'a', 0, 'c', 0, 'h', 0, 'e', 0, 0, 0};
+        for (uint32_t i = 0; i < numEntries; ++i) {
+          const uint8_t *e = scratch + uint64_t(i) * entrySize;
+          if (!memcmp(e + kEntryNameOff, kCacheName, sizeof(kCacheName))) {
+            for (unsigned j = 0; j < entrySize; ++j) entrySnapshot[j] = e[j];
+            cacheEntry = entrySnapshot;
+            break;
+          }
+        }
+        if (!cacheEntry) pairOK = false;
+      }
+    }
+  }
+  logCacheGpt(pairOK, sectors, primary, cacheEntry);
+}
+}  // namespace
+
 bool NativeSdcc::start(IOService *provider)
 {
   if (!IOBlockStorageDevice::start(provider)) return false;
-  gSdccInstance = this;  // single-instance board (one sdhc1); reset in free()
+#if Y35A_SDCC_CACHE_TRIAL_VERIFIED == 1
+  if (!trialBoot.claim(this)) return false;
+#endif
   if (provider->getResources() != kIOReturnSuccess) return false;
   hcMapping = provider->mapDeviceMemoryWithIndex(0, kIOMapAnywhere | kIOMapInhibitCache);
   coreMapping = provider->mapDeviceMemoryWithIndex(1, kIOMapAnywhere | kIOMapInhibitCache);
@@ -214,12 +486,10 @@ bool NativeSdcc::start(IOService *provider)
   if (gptOk) sdccStage(kStageGpt); else sdccStage(0, card.error);
   IOLog("NativeSdcc: resume ok capacity=%llu sectors gpt=%s error=%u\n",
         static_cast<unsigned long long>(capacity), gptOk ? "ok" : "FAIL", card.error);
+  if (sdccGptRoEnabled()) sdccCollectCacheGpt(card, capacity, staging, kTransferBytes);
+  // ^ before any authorization judgment or write-trial switch early return
+  //   (JIM-efff9d92 item 1); boot-arg default 0 means this line never fires.
   if (!capacity || card.error == 9) return false;
-  // Phase 2 surface: the store contract exists from here, but stays mode 0
-  // (volatile disk) until the owner approves the window — writes refuse
-  // before touching the bus either way.
-  store.attach(&card);
-  native_sdcc_store_attached = 1;
   // The transport is live from here; readSectors is gated on this flag.
   online = true;
   IOLockLock(gate);
@@ -239,8 +509,23 @@ bool NativeSdcc::start(IOService *provider)
   const unsigned char *h = native_sdcc_first_sector_sha256;
   IOLog("NativeSdcc: sector0 sha256=%02x%02x%02x%02x%02x%02x%02x%02x\n",
         h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+#if Y35A_SDCC_CACHE_TRIAL_VERIFIED == 1
+  if (!configureCacheTrial(provider) || !card.readyForStore()) {
+    online = false;
+    card.resetCacheSession();
+    card.ready = false;
+    native_sdcc_ready = 0;
+    native_sdcc_started = 0;
+    native_sdcc_store_attached = 0;
+    sdccStage(0, card.error);
+    return false;
+  }
+#endif
+  store.attach(&card);  // The shared store stays in volatile mode.
+  native_sdcc_store_attached = 1;
   native_sdcc_ready = 1;
   native_sdcc_started = 1;
+  gSdccInstance = this;
   native_sdcc_read_checkpoint(this);
   registerService();
   sdccStage(kStageReady);
@@ -288,8 +573,11 @@ void NativeSdcc::stop(IOService *provider)
 {
   // Phase 1 PIO completes every transfer synchronously under the gate, so no
   // device operation can outlive the driver; quiescing is just closing state.
+  if (gate) IOLockLock(gate);
+  card.resetCacheSession();
   online = false;
   native_sdcc_ready = 0;
+  if (gate) IOLockUnlock(gate);
   IOBlockStorageDevice::stop(provider);
 }
 
@@ -302,6 +590,9 @@ void NativeSdcc::free()
   if (gate) { IOLockFree(gate); gate = nullptr; }
   if (hcMapping) { hcMapping->release(); hcMapping = nullptr; }
   if (coreMapping) { coreMapping->release(); coreMapping = nullptr; }
+#if Y35A_SDCC_CACHE_TRIAL_VERIFIED == 1
+  trialBoot.release(this);
+#endif
   IOBlockStorageDevice::free();
 }
 
@@ -346,6 +637,321 @@ unsigned NativeSdcc::storeGptCheck() {
   unsigned result = store.gptCheck();
   IOLockUnlock(gate);
   return result;
+}
+
+#if Y35A_SDCC_CACHE_TRIAL_VERIFIED == 1
+namespace {
+// Match complete words on the final ARM boot field. A second spelling of a
+// reserved key, including one buried in a larger word, invalidates the request.
+// No numeric conversion, PE first/last-value policy or unbounded C-string read.
+TrialMode requestedTrial() {
+  const auto *args = static_cast<const boot_args *>(PE_state.bootArgs);
+  if (!args || args->deviceTreeLength < kGrantBytes || args->deviceTreeLength > kAdtLimit)
+    return TrialMode::Off;
+  char line[256];
+  static_assert(sizeof(args->CommandLine) == sizeof(line), "ARM boot field size");
+  memcpy(line, args->CommandLine, sizeof(line));
+  unsigned end = 0;
+  while (end < sizeof(line) && line[end]) {
+    const unsigned char c = line[end++];
+    // Do not interpret an apparent word inside a quoted or escaped value.
+    if (c < 0x20 || c > 0x7e || c == '"' || c == '\'' || c == '\\') return TrialMode::Off;
+  }
+  if (end == sizeof(line)) return TrialMode::Off;
+  for (unsigned i = end + 1; i < sizeof(line); ++i) {
+    if (line[i]) return TrialMode::Off;  // embedded NUL with a hidden suffix
+  }
+
+  enum : unsigned { Enable = 1, Trial = 2, Mode = 4 };
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED == 1
+  constexpr unsigned Restore = 8;
+#endif
+  unsigned seen = 0;
+  for (unsigned pos = 0; pos < end;) {
+    if (line[pos] == ' ') { ++pos; continue; }
+    char *word = line + pos;
+    while (pos < end && line[pos] != ' ') ++pos;
+    line[pos++] = 0;
+    unsigned bit = 0;
+    if (!strcmp(word, "sdccw=1")) bit = Enable;
+    else if (!strcmp(word, "y35a_cache_trial=1")) bit = Trial;
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED == 1
+    else if (!strcmp(word, "y35a_cache_mode=verify-and-restore")) bit = Mode;
+    else if (!strcmp(word, "y35a_cache_restore=1")) bit = Restore;
+#else
+    else if (!strcmp(word, "y35a_cache_mode=write")) bit = Mode;
+#endif
+    else {
+      // Case folding is only for rejection. Accepted literals are case exact.
+      for (char *p = word; *p; ++p) {
+        if (*p >= 'A' && *p <= 'Z') *p += 'a' - 'A';
+      }
+      if (strstr(word, "sdccw") || strstr(word, "y35a_cache_trial") ||
+          strstr(word, "y35a_cache_mode") || strstr(word, "y35a_cache_restore"))
+        return TrialMode::Off;
+      continue;
+    }
+    if (seen & bit) return TrialMode::Off;
+    seen |= bit;
+  }
+  constexpr unsigned required = Enable | Trial | Mode;
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED == 1
+  if (seen == required) return TrialMode::Verify;
+  if (seen == (required | Restore)) return TrialMode::Restore;
+#else
+  if (seen == required) return TrialMode::Write;
+#endif
+  return TrialMode::Off;
+}
+
+bool readProperty(IOService *provider, const char *name, void *dst, unsigned size) {
+  OSData *data = OSDynamicCast(OSData, provider->getProperty(name));
+  if (!data || data->getLength() != size || !data->getBytesNoCopy()) return false;
+  memcpy(dst, data->getBytesNoCopy(), size);
+  return true;
+}
+
+void makeSentinel(uint8_t *page) {
+  constexpr char line[] = "Y35A efff9d92 cache Stage-1 sectors 0..7\n";
+  for (unsigned i = 0; i < kPageBytes - 4; ++i) page[i] = line[i % (sizeof(line) - 1)];
+  const uint32_t crc = sdcc::crc32(page, kPageBytes - 4);
+  for (unsigned i = 0; i < 4; ++i) page[kPageBytes - 4 + i] = uint8_t(crc >> (8 * i));
+}
+
+bool ext4Page(const uint8_t *page) {
+  return (uint16_t(page[0x438]) | (uint16_t(page[0x439]) << 8)) == kExt4Magic;
+}
+
+uint32_t little32(const uint8_t *b) {
+  return uint32_t(b[0]) | uint32_t(b[1]) << 8 | uint32_t(b[2]) << 16 | uint32_t(b[3]) << 24;
+}
+
+bool isSentinel(const uint8_t *page, const uint8_t *expected) {
+  return little32(page + kPageBytes - 4) == sdcc::crc32(page, kPageBytes - 4) &&
+         !memcmp(page, expected, kPageBytes);
+}
+
+bool originalPageMatches(const uint8_t *page) {
+  if (!ext4Page(page)) return false;
+  SHA256_CTX hash;
+  uint8_t bytes[32];
+  SHA256_Init(&hash);
+  SHA256_Update(&hash, page, kPageBytes);
+  SHA256_Final(bytes, &hash);
+  return !memcmp(bytes, trialBoot.grant.originalPageSha256, sizeof(bytes));
+}
+
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED == 1
+// Recovery builds alone may include an immutable external slot generated
+// from bytes [0,4096) of the verified host golden. No ADT physical address.
+bool loadRecoveryPage() {
+#ifdef Y35A_SDCC_CACHE_RESTORE_PAGE_INCLUDE
+  static const uint8_t page[] = {
+#include Y35A_SDCC_CACHE_RESTORE_PAGE_INCLUDE
+  };
+  static_assert(sizeof(page) == kPageBytes, "recovery slot must be exactly one page");
+  if (!originalPageMatches(page)) return false;
+  memcpy(trialBoot.after, page, kPageBytes);
+  return true;
+#else
+  return false;
+#endif
+}
+#endif
+
+bool stageGrant(IOService *provider, TrialMode mode) {
+  auto &g = trialBoot.grant;
+  uint32_t slot = 0;
+  if (!readProperty(provider, "unixnu,slot", &slot, sizeof(slot)) || slot != 1 ||
+      !readProperty(provider, "unixnu,cache-grant", &g, sizeof(g)) ||
+      provider->getProperty("unixnu,cache-original") ||  // refuse a stale v1 recovery tree
+      memcmp(g.version, "Y35ASD02", 8) || memcmp(g.serial, "efff9d92", 8) ||
+      g.mode != uint8_t(mode) || g.approved != 1 || g.backupVerified != 1 || g.auditGreen != 1)
+    return false;
+  if (memcmp(g.backupSha256, kGoldenSha256, sizeof(kGoldenSha256))) {
+    IOLog("NativeSdcc: cache grant SHA-256 disagrees with backup manifest\n");
+    return false;
+  }
+  const uint32_t first = little32(g.first), last = little32(g.last);
+  if (!first || first % 8 || last < first || last >= sdcc::kTrialCardSectors ||
+      last - first != sdcc::kCacheSectors - 1) return false;
+  trialBoot.mode = mode;
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED == 1
+  makeSentinel(trialBoot.before);
+  if (mode == TrialMode::Restore) {
+    if (!loadRecoveryPage()) return false;
+  } else {
+    // Preserve the read-only verification digest: live image || sentinel.
+    memcpy(trialBoot.after, trialBoot.before, kPageBytes);
+  }
+#else
+  makeSentinel(trialBoot.after);  // sole possible payload in a Stage-1 build
+#endif
+  return trialBoot.advance(BootTrial::Loading, BootTrial::Staged);
+}
+} // namespace
+
+// v4 handoff ABI. The controller has already proved the addressing. Consume
+// this boot's one independent, direction-bound grant even on a later failure.
+extern "C" bool y35a_sdcc_take_trial_evidence(uint16_t rca, sdcc::CacheTrialEvidence *out) {
+  if (!out || rca != kHandoffRca || !trialBoot.advance(BootTrial::Running, BootTrial::Consumed))
+    return false;
+  const auto &g = trialBoot.grant;
+  *out = sdcc::CacheTrialEvidence{};  // no invented OCR on warm handoff
+  out->rca = rca;
+  out->approved = g.approved == 1;
+  out->backupVerified = g.backupVerified == 1;
+  out->auditGreen = g.auditGreen == 1;
+  out->first = little32(g.first);
+  out->last = little32(g.last);
+  memcpy(out->typeGuid, g.typeGuid, sizeof(out->typeGuid));
+  memcpy(out->digest, g.digest, sizeof(out->digest));
+  return true;
+}
+
+bool NativeSdcc::configureCacheTrial(IOService *provider) {
+  const TrialMode mode = requestedTrial();
+  if (mode == TrialMode::Off || !trialBoot.advance(BootTrial::Idle, BootTrial::Loading))
+    return !trialBoot.poisoned();
+  if (!stageGrant(provider, mode)) {
+    trialBoot.advance(BootTrial::Loading, BootTrial::Rejected);
+    IOLog("NativeSdcc: cache Stage-1 grant rejected\n");
+    return true;  // no trial, ordinary read-only service is still possible
+  }
+  const bool ok = cacheTrial(little32(trialBoot.grant.first), trialBoot.grant.digest,
+                             trialBoot.after);
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED == 1
+  const char *operation = mode == TrialMode::Verify ? "verify" : "verify-and-restore";
+#else
+  const char *operation = "write";
+#endif
+  if (trialBoot.poisoned()) {
+    IOLog("NativeSdcc: cache Stage-1 %s FAIL cmd25=%u, quarantined for this boot\n",
+          operation, unsigned(card.cacheWriteIssued));
+    return false;
+  }
+  IOLog("NativeSdcc: cache Stage-1 %s %s\n", operation, ok ? "PASS" : "rejected");
+  return true;
+}
+
+// Hdir covers the unmodified live image followed by the proposed page.
+// H0 covers the golden image, reconstructed with the external slot on restore.
+bool NativeSdcc::checkCacheImage(uint32_t first) {
+  constexpr uint32_t chunk = kTransferBytes / 512;
+  static_assert(sdcc::kCacheSectors % chunk == 0, "whole cache chunks required");
+  SHA256_CTX direction, golden;
+  SHA256_Init(&direction);
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED == 1
+  const bool restoring = trialBoot.willWrite();
+  if (restoring) SHA256_Init(&golden);
+#endif
+  for (uint32_t offset = 0; offset < sdcc::kCacheSectors; offset += chunk) {
+    if (readSectors(first + offset, kTransferBytes) != kIOReturnSuccess) return false;
+    SHA256_Update(&direction, staging, kTransferBytes);
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED == 1
+    if (offset == 0) {
+      if (!isSentinel(staging, trialBoot.before)) return false;
+      if (restoring) memcpy(staging, trialBoot.after, kPageBytes);
+    }
+    if (restoring) SHA256_Update(&golden, staging, kTransferBytes);
+#else
+    if (offset == 0) {
+      if (!originalPageMatches(staging)) return false;
+      memcpy(trialBoot.before, staging, kPageBytes);
+    }
+#endif
+  }
+  uint8_t digest[32];
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED == 0
+  golden = direction;
+#endif
+  if (trialBoot.willWrite()) {
+    SHA256_Final(digest, &golden);
+    if (memcmp(digest, kGoldenSha256, sizeof(digest))) return false;
+  }
+  SHA256_Update(&direction, trialBoot.after, kPageBytes);
+  SHA256_Final(digest, &direction);
+  return !memcmp(digest, card.cacheEvidence.digest, sizeof(digest));
+}
+
+bool NativeSdcc::runCacheTrial() {
+  if (trialBoot.willWrite() && !card.canFlushCache(extCsd)) return false;
+  uint64_t ticks = 0;
+  clock_interval_to_absolutetime_interval(30000u, 1000000u, &ticks);
+  card.bindCacheSession(y35a_sdcc_take_trial_evidence, extCsd, ticks,
+                        []() -> uint64_t { return mach_absolute_time(); });
+  const auto &permit = card.cacheEvidence;
+  const auto &g = trialBoot.grant;
+  if (!card.cacheSessionValid() || memcmp(card.cacheProof.diskGuid, g.diskGuid, 16) ||
+      memcmp(card.cacheProof.partitionGuid, g.partitionGuid, 16)) return false;
+
+  const uint32_t first = permit.first, last = permit.last;
+  uint32_t found = 0, end = 0;
+  uint8_t guid[16] = {};
+  if (!card.findPartition("cache", &found, &end, guid) || found != first || end != last ||
+      memcmp(guid, g.typeGuid, 16) || !checkCacheImage(first)) return false;
+
+  // A pure verification must never arm a window. Recheck both GPT copies
+  // after hashing even in this mode. For a write, open() does this lookup.
+  if (!trialBoot.willWrite()) return card.proveCacheAddressing();
+  decltype(store) trial;  // separate from the permanently read-only shared store
+  trial.attach(&card);
+  trial.config.approved = permit.approved;
+  const char *why = nullptr;
+  uint64_t base = 0;
+  if (!trial.open(1, &base, &why) || base != first || trial.lastSector() != last ||
+      memcmp(trial.partitionGuid(), guid, sizeof(guid))) return false;
+  // Recheck the page after hashing. The caller never supplies the write buffer.
+  if (!trial.read(0, 1, staging) || memcmp(staging, trialBoot.before, kPageBytes)) return false;
+  if (!card.armCachePage(first) || !trial.write(0, 1, trialBoot.after)) return false;
+  if (!trial.read(0, 1, staging) || memcmp(staging, trialBoot.after, kPageBytes)) return false;
+#if Y35A_SDCC_CACHE_RESTORE_ALLOWED == 1
+  return originalPageMatches(staging) && card.proveCacheAddressing();
+#else
+  return isSentinel(staging, trialBoot.after) && card.proveCacheAddressing();
+#endif
+}
+#endif
+
+bool NativeSdcc::cacheTrial(uint64_t approvedFirst, const uint8_t *approvedDigest, const void *page) {
+#if Y35A_SDCC_CACHE_TRIAL_VERIFIED == 1
+  if (this != __atomic_load_n(&trialBoot.owner, __ATOMIC_ACQUIRE) ||
+      !gate || !approvedDigest || !page ||
+      !trialBoot.advance(BootTrial::Staged, BootTrial::Running)) return false;
+  IOLockLock(gate);
+  const auto &g = trialBoot.grant;
+  // The v4 caller can only request the exact staged operation. Never send a
+  // caller-controlled buffer to the controller, even after a successful match.
+  const bool ok = online && native_sdcc_gpt_ok == 1 &&
+                  card.readyForStore() && capacity == sdcc::kTrialCardSectors &&
+                  card.rca == kHandoffRca && approvedFirst == little32(g.first) &&
+                  !memcmp(approvedDigest, g.digest, sizeof(g.digest)) &&
+                  !memcmp(page, trialBoot.after, kPageBytes) && runCacheTrial();
+  card.resetCacheSession();
+  // A command-complete timeout can still mean the medium changed. An
+  // independently authorized verification also checks an earlier write.
+  const bool uncertain = card.cacheWriteIssued || Y35A_SDCC_CACHE_RESTORE_ALLOWED == 1;
+  BootTrial::State outcome = ok ? BootTrial::Verified : BootTrial::Rejected;
+  if (!ok && uncertain) {
+    outcome = BootTrial::Poisoned;
+    card.ready = false;
+    online = false;
+  }
+  __atomic_store_n(&trialBoot.state, uint32_t(outcome), __ATOMIC_RELEASE);
+  IOLockUnlock(gate);
+  return ok;
+#else
+  (void)approvedFirst;
+  (void)approvedDigest;
+  (void)page;
+  return false;
+#endif
+}
+
+// The diagnostic caller holds a reference to the live sdhc1 instance.
+extern "C" int native_sdcc_cache_trial(NativeSdcc *device, uint64_t first,
+                                      const uint8_t *digest, const void *page) {
+  return device && device == gSdccInstance && device->cacheTrial(first, digest, page) ? 1 : 0;
 }
 
 // The six weak-imported symbols RamBlock's PersistOverlay resolves at link

@@ -70,12 +70,16 @@ int main() {
     size_t count = io.commands.size();
     assert(!card.writeSectors(10, 1, wbuf) && card.error == 12);
     assert(io.commands.size() == count);       // no command reached the bus
+    // `writesEnabled` alone no longer bypasses the gate (SPEC 3.7 cache-jail):
+    // a write must also carry a CRC-verified cache-trial grant, which this
+    // basic register model never establishes, so the write stays refused.
     card.writesEnabled = true;
-    assert(card.writeSectors(10, 2, wbuf));
+    assert(!card.writeSectors(10, 2, wbuf) && card.error == 12);
+    assert(io.commands.size() == count);  // still nothing reached the bus
     for (unsigned s = 10; s < 12; ++s)
       for (unsigned i = 0; i < 512; ++i)
-        assert(io.image[s][i] == wbuf[i]);
-    puts("4. write gate refused (error 12); enabled writes land on the medium: ok");
+        assert(io.image[s][i] == uint8_t(s * 7 + i * 13 + 3));  // medium untouched
+    puts("4. write gate stays closed without a verified cache-trial grant (error 12): ok");
   }
 
   // ---- CMD6 EXT_CSD switch: argument layout + PRG wait ----
@@ -83,12 +87,14 @@ int main() {
     Model io; SdciController<Model> card(io);
     assert(card.resume(2, ext));
     io.prgWaits = 3;  // first status reads report program-busy
-    assert(card.switchExtCsd(3 /*write bits*/, 179 /*PARTITION_CONFIG*/, 0));
-    bool sawSwitch = false;
-    for (unsigned i = 0; i < io.commands.size(); ++i)
-      if (io.commands[i] == 6) sawSwitch = true;
-    assert(sawSwitch);
-    puts("5. CMD6 switch with access/index/value layout + PRG completion: ok");
+    // CMD6 is now FLUSH_CACHE-only (SPEC 3.7 cache-jail): it refuses any
+    // other EXT_CSD index, and it refuses without a pending, just-completed
+    // write to flush. A bare PARTITION_CONFIG switch must refuse pre-bus.
+    size_t count = io.commands.size();
+    assert(!card.switchExtCsd(3 /*write bits*/, 179 /*PARTITION_CONFIG*/, 0) &&
+           card.error == 12);
+    assert(io.commands.size() == count);  // no CMD6 reached the bus
+    puts("5. CMD6 switch refuses a non-FLUSH_CACHE index without a pending write: ok");
   }
 
   // ---- auto CMD12 error: transport recovers with CMD12 and reports failure ----
@@ -122,10 +128,13 @@ int main() {
     assert(card.resume(2, ext));
     io.datBusy = true; io.busyForever = true;  // line never released
     io.busy = false; io.prgWaits = 0;
-    // CMD6: waitStatus passes (command done), then waitDatRelease must time out.
-    card.writesEnabled = true;
+    // switchExtCsd now refuses this call pre-bus (test 5), so it can no
+    // longer reach waitDatRelease. An ordinary read still takes the data
+    // phase through the very same bounded DAT-busy loop: command and
+    // status-register completion pass immediately, then waitDatRelease
+    // must time out at the full retry budget.
     unsigned before = io.delays;
-    assert(!card.switchExtCsd(3, 179, 0) && card.error == 10);
+    assert(!card.read(1, block) && card.error == 10);
     assert(io.delays - before >= 50000);
     puts("8. DAT-busy wait bounded: timeout error 10 after full retry budget: ok");
   }

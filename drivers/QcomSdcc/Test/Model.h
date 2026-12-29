@@ -22,14 +22,26 @@ struct Model {
   unsigned blocks = 1;
   bool dllReads = true;
 
-  Model() {
-    ext[213] = 0x20;  // capacity 8192 sectors, as in the read-only tests
+  // `wideCache=true` sizes the "cache" GPT entry to the real, hardcoded
+  // SdciCore.h/PersistStore.h invariant (sdcc::kCacheSectors == 307200,
+  // exactly 150 MiB), for PersistStore.h host acceptance (sdcc_store.cpp).
+  // SdciController never materializes more than the touched sectors: every
+  // register access reduces the absolute LBA modulo `Sectors` before
+  // indexing `image`, so this stays a small, stack-safe fixture even though
+  // the reported capacity is far larger than the backing array.
+  explicit Model(bool wideCache = false) {
+    const uint32_t capacitySectors = wideCache ? kWideCapacity : 8192u;
+    put32(ext + 212, capacitySectors);  // capacity, little-endian EXT_CSD[212..215]
     for (unsigned s = 0; s < Sectors; ++s)
       for (unsigned i = 0; i < 512; ++i)
         image[s][i] = uint8_t(s * 7 + i * 13 + 3);
-    buildGpt();
+    buildGpt(wideCache, capacitySectors);
   }
-  void buildGpt() {
+  // 150 MiB cache partition (sdcc::kCacheSectors) starting at sector 200,
+  // plus headroom; matches the real invariant PersistStore.h now enforces.
+  static constexpr uint32_t kWideCacheLast = 200u + 307200u - 1u;  // 307399
+  static constexpr uint32_t kWideCapacity = kWideCacheLast + 1u;   // 307400
+  void buildGpt(bool wideCache, uint32_t capacitySectors) {
     uint8_t *mbr = image[0];
     memset(mbr, 0, 512);
     mbr[510] = 0x55; mbr[511] = 0xAA; mbr[0] = 0xEB; mbr[2] = 0x90;  // boot sig
@@ -43,6 +55,12 @@ struct Model {
     put32(h + 72, 2);    // entry array LBA
     put32(h + 80, 2);    // number of entries
     put32(h + 84, 128);  // entry size
+    // FirstUsableLBA/LastUsableLBA (offsets 40/48): previously left at 0,
+    // which SdciCore.h::scanGpt now rejects (error 14) for any named
+    // lookup. Populate them for real: first usable sector right after the
+    // one-sector entry array, last usable sector at the end of the disk.
+    put32(h + 40, 3);                     // FirstUsableLBA (arrayLba=2, 1 sector)
+    put32(h + 48, capacitySectors - 1);   // LastUsableLBA
     uint8_t *e = image[2];
     memset(e, 0, 512 * 2);
     e[0] = 0x00;         // first entry type GUID starts zero in our fixture
@@ -52,7 +70,10 @@ struct Model {
     uint8_t *c = e + 128;  // second entry: the store partition under test
     c[0] = 0xA5;           // distinct type GUID byte so tests can compare
     put32(c + 32, 200);    // cache partition starts at sector 200
-    put32(c + 40, 743);    // 544 sectors = 68 blocks = a 20-block window fits, 70-block does not
+    // Pre-grant fixture used 743 (544 sectors); PersistStore.h::open() now
+    // hard-requires the "cache" partition to be exactly sdcc::kCacheSectors
+    // (307200, 150 MiB) wide, so sdcc_store.cpp asks for the wide layout.
+    put32(c + 40, wideCache ? kWideCacheLast : 743u);
     putName(c, "cache");
     uint32_t arrayCrc = sdcc::crc32(e, 256);
     put32(h + 88, arrayCrc);

@@ -24,6 +24,7 @@
 #include "I2cCore.h"
 #include "NativeQupI2c.h"
 #include "RpmSmdCore.h"
+#include "y35a_qup6_ro_snapshot.h"
 
 // Boot-time checkpoints (extern "C" volatiles, NativeSdcc discipline: each
 // records one acceptance item without perturbing control flow; read back via
@@ -89,6 +90,270 @@ bool cellU32(OSObject *value, unsigned &out) {
   return false;
 }
 }  // namespace
+
+namespace {
+bool isQup6Provider(IOService *provider) {
+  if (!provider || !gIODTPlane) return false;
+  IORegistryEntry *target = IORegistryEntry::fromPath("/arm-io/qup_i2c6", gIODTPlane);
+  if (!target) return false;
+  const bool match = target == provider;
+  target->release();
+  return match;
+}
+
+#if Y35A_QUP6_M0_ENABLED
+const Y35aQup6Snapshot *qup6Snapshot = nullptr;
+
+// Match the M0 wrapper's bounded, space-delimited syntax in this separate bundle.
+// PE_parse_boot_argn alone also accepts alternate spellings of the integer 1.
+bool qup6M0Requested(const char *line, size_t capacity) {
+  static const char key[] = "y35a_m0_ro";
+  const size_t keyLength = sizeof(key) - 1;
+  const size_t limit = capacity < 256 ? capacity : 256;
+  if (!line) return false;
+  bool found = false;
+  size_t pos = 0;
+  while (pos < limit) {
+    if (!line[pos]) return found;
+    if (line[pos] == ' ') {
+      ++pos;
+      continue;
+    }
+    const size_t start = pos;
+    while (pos < limit && line[pos] && line[pos] != ' ') {
+      const unsigned char ch = static_cast<unsigned char>(line[pos++]);
+      if (ch < 0x21 || ch > 0x7e) return false;
+    }
+    const char *token = line + start;
+    const size_t length = pos - start;
+    if (length < keyLength || memcmp(token, key, keyLength) != 0) continue;
+    if (length > keyLength && token[keyLength] != '=') continue;
+    if (found || length != keyLength + 2 || token[keyLength + 1] != '1') return false;
+    found = true;
+  }
+  return false;  // Missing terminator in the readable field.
+}
+
+enum Qup6DtResult : uint32_t {
+  Qup6Checking = 1,
+  Qup6WrongBus = 4,
+  Qup6NoAmp = 5,
+  Qup6WrongAmp = 6,
+  Qup6MetadataMatch = 7,
+  Qup6ParentUnverified = 8,
+};
+
+const uint8_t *qup6Bytes(IORegistryEntry *node, const char *key, unsigned &length) {
+  OSData *data = OSDynamicCast(OSData, node->getProperty(key));
+  length = data ? data->getLength() : 0;
+  if (!length || length > 4096) return nullptr;
+  return static_cast<const uint8_t *>(data->getBytesNoCopy());
+}
+
+// Validate the entire NUL-delimited property, including any trailing tokens.
+template <size_t N>
+bool qup6String(IORegistryEntry *node, const char *key, const char (&value)[N],
+                bool list = false) {
+  unsigned length = 0;
+  const uint8_t *bytes = qup6Bytes(node, key, length);
+  if (!bytes || (!list && length != N)) return false;
+  bool found = false;
+  unsigned start = 0;
+  for (unsigned i = 0; i < length; ++i) {
+    if (bytes[i] != 0) continue;
+    if (i == start) return false;
+    if (i + 1 - start == N && memcmp(bytes + start, value, N) == 0) found = true;
+    start = i + 1;
+  }
+  return found && start == length;
+}
+
+// ADT scalars are little-endian. Do not cast unaligned property storage.
+uint64_t qup6LE(const uint8_t *p, unsigned width) {
+  uint64_t value = 0;
+  for (unsigned i = 0; i < width; ++i) value |= uint64_t(p[i]) << (8 * i);
+  return value;
+}
+
+unsigned qup6Width(IORegistryEntry *node, const char *key) {
+  unsigned length = 0;
+  const uint8_t *p = qup6Bytes(node, key, length);
+  if (!p || length != 4) return 0;
+  const uint64_t cells = qup6LE(p, 4);
+  return cells == 1 || cells == 2 ? unsigned(cells) * 4 : 0;
+}
+
+// Require exactly one arm-io range covering the entire SE aperture. Reject
+// straddling, ambiguous and wrapping translations, even on 32-bit cells.
+bool qup6Translated(IORegistryEntry *parent, unsigned childWidth, unsigned rootWidth,
+                    unsigned sizeWidth, uint64_t offset, uint64_t span) {
+  unsigned length = 0;
+  const uint8_t *ranges = qup6Bytes(parent, "ranges", length);
+  const unsigned stride = childWidth + rootWidth + sizeWidth;
+  if (!ranges || length % stride != 0) return false;
+  const uint64_t childMax = childWidth == 4 ? UINT32_MAX : UINT64_MAX;
+  const uint64_t rootMax = rootWidth == 4 ? UINT32_MAX : UINT64_MAX;
+  bool found = false;
+  for (unsigned i = 0; i < length; i += stride) {
+    const uint8_t *p = ranges + i;
+    const uint64_t child = qup6LE(p, childWidth);
+    const uint64_t physical = qup6LE(p + childWidth, rootWidth);
+    const uint64_t size = qup6LE(p + childWidth + rootWidth, sizeWidth);
+    if (!size || size - 1 > childMax - child || size - 1 > rootMax - physical)
+      return false;
+    const uint64_t last = child + (size - 1);
+    if (last < offset || child > offset + span - 1) continue;
+    if (found || child > offset || last < offset + span - 1 ||
+        physical + (offset - child) != Y35A_TFA_QUP6_BASE) return false;
+    found = true;
+  }
+  return found;
+}
+
+Qup6DtResult qup6Bus(IORegistryEntry *bus, IORegistryEntry *parent, IORegistryEntry *root) {
+  if (!parent || !root || bus->getParentEntry(gIODTPlane) != parent ||
+      parent->getParentEntry(gIODTPlane) != root) return Qup6ParentUnverified;
+  const unsigned addr = qup6Width(parent, "#address-cells");
+  const unsigned size = qup6Width(parent, "#size-cells");
+  const unsigned phys = qup6Width(root, "#address-cells");
+  if (!addr || !size || !phys) return Qup6ParentUnverified;
+
+  unsigned length = 0;
+  const uint8_t *reg = qup6Bytes(bus, "reg", length);
+  const unsigned pair = addr + size;
+  if (!qup6String(bus, "compatible", "qcom,i2c-msm-v2", true) ||
+      !reg || length != 2 * pair) return Qup6WrongBus;
+  const uint64_t offset = qup6LE(reg, addr);
+  const uint64_t span = qup6LE(reg + addr, size);
+  if (offset != 0x000ba000 || span != 0x1000 || qup6LE(reg + pair, addr) != 0x00084000 ||
+      qup6LE(reg + pair + addr, size) != 0x23000) return Qup6WrongBus;
+  return qup6Translated(parent, addr, phys, size, offset, span)
+             ? Qup6MetadataMatch : Qup6ParentUnverified;
+}
+
+bool qup6Amplifier(IORegistryEntry *bus, IORegistryEntry *amp) {
+  if (amp->getParentEntry(gIODTPlane) != bus) return false;
+  unsigned length = 0;
+  if (bus->getProperty("#size-cells")) {
+    const uint8_t *size = qup6Bytes(bus, "#size-cells", length);
+    if (!size || length != 4 || qup6LE(size, 4) != 0) return false;
+  }
+  const uint8_t *reg = qup6Bytes(amp, "reg", length);
+  const unsigned width = bus->getProperty("#address-cells")
+                             ? qup6Width(bus, "#address-cells") : 4;
+  if (!reg || !width || length != width || qup6LE(reg, width) != Y35A_TFA_ADDR7)
+    return false;
+  const bool specific = qup6String(amp, "compatible", "nxp,tfa9897", true);
+  if (!specific && !qup6String(amp, "compatible", "nxp,tfa98xx", true)) return false;
+  const char *version = "vivo,tfa98xx-version";
+  return amp->getProperty(version) ? qup6String(amp, version, "tfa9897") : specific;
+}
+
+Qup6DtResult inspectQup6Dt(IORegistryEntry *bus) {
+  IORegistryEntry *parent = IORegistryEntry::fromPath("/arm-io", gIODTPlane);
+  IORegistryEntry *root = IORegistryEntry::fromPath("/", gIODTPlane);
+  const Qup6DtResult result = qup6Bus(bus, parent, root);
+  if (root) root->release();
+  if (parent) parent->release();
+  if (result != Qup6MetadataMatch) return result;
+
+  IORegistryEntry *amp = bus->childFromPath("spkamp", gIODTPlane);
+  if (!amp) amp = bus->childFromPath("spkamp@34", gIODTPlane);
+  if (!amp) return Qup6NoAmp;
+  const bool matched = qup6Amplifier(bus, amp);
+  amp->release();
+  return matched ? Qup6MetadataMatch : Qup6WrongAmp;
+}
+
+// Never enter the normal QUP transfer path. Both callbacks consume only RAM.
+struct Qup6Reader {
+  const Y35aQup6Snapshot *snapshot;
+  const Y35aQup6Sample *current;
+};
+
+int qup6GccWord(const Y35aQup6GccWord &word, uint32_t expectedPa, uint32_t *raw) {
+  if (word.verifiedPa != expectedPa) return Y35A_TFA_UNKNOWN;
+  *raw = word.raw;
+  return 0;
+}
+
+int qup6GateWord(void *ctx, y35a_tfa_stage source, uint32_t limit, uint32_t *raw) {
+  const auto *sample = static_cast<Qup6Reader *>(ctx)->current;
+  if (!sample || !sample->gatesStable || !limit) return Y35A_TFA_UNKNOWN;
+  switch (source) {
+    case Y35A_TFA_GCC_AHB_VOTE:
+      return qup6GccWord(sample->apcsClockBranchEnaVote, Y35A_GCC_APCS_CLOCK_BRANCH_ENA_VOTE, raw);
+    case Y35A_TFA_GCC_AHB_CBCR:
+      return qup6GccWord(sample->blsp1AhbCbcr, Y35A_GCC_BLSP1_AHB_CBCR, raw);
+    case Y35A_TFA_GCC_QUP6_CBCR:
+      return qup6GccWord(sample->blsp1Qup6I2cAppsCbcr, Y35A_GCC_BLSP1_QUP6_I2C_APPS_CBCR, raw);
+    case Y35A_TFA_POWER:
+      *raw = sample->powerGood;
+      return 0;
+    default:
+      return Y35A_TFA_UNKNOWN;
+  }
+}
+
+int qup6WireBytes(void *ctx, uint32_t base, uint8_t addr7, uint8_t reg,
+                  uint32_t limit, uint8_t wire[2]) {
+  auto *reader = static_cast<Qup6Reader *>(ctx);
+  const auto *sample = reader->current;
+  if (!sample || !sample->authorized || reader->snapshot->base != base ||
+      reader->snapshot->addr7 != addr7 || sample->reg != reg || !limit)
+    return Y35A_TFA_UNKNOWN;
+  if (sample->count != 2) return sample->count;
+  wire[0] = sample->wire[0];
+  wire[1] = sample->wire[1];
+  reader->current = &reader->snapshot->status;
+  return 2;
+}
+
+y35a_tfa_result qup6ReadSnapshot(const Y35aQup6Snapshot *snapshot) {
+  const bool verified = snapshot->rulesVerified && snapshot->base == Y35A_TFA_QUP6_BASE &&
+                        snapshot->addr7 == Y35A_TFA_ADDR7;
+  const y35a_tfa_rule *power = verified ? &snapshot->powerRule : nullptr;
+  Qup6Reader reader = {snapshot, &snapshot->revision};
+  const y35a_tfa_ro_ops ops = {qup6GateWord, qup6WireBytes};
+  const int mode = snapshot->includeStatus ? Y35A_TFA_REV_AND_STATUS : Y35A_TFA_REV_ONLY;
+  return y35a_tfa9897_ro_probe(&ops, &reader, power, mode);
+}
+#endif
+}  // namespace
+
+#if Y35A_QUP6_M0_ENABLED
+extern "C" {
+// One terminal DT verdict per boot. A metadata match is not a chip ID result.
+volatile uint32_t native_qup6_dt_result = 0;
+}
+
+bool native_qup6_ro_offer(const Y35aQup6Snapshot *snapshot) {
+  const Y35aQup6Snapshot *empty = nullptr;
+  return snapshot && snapshot->provider &&
+         __atomic_compare_exchange_n(&qup6Snapshot, &empty, snapshot, false,
+                                     __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+}
+
+extern "C" size_t native_qup6_ro_consume(const char *line, size_t capacity,
+                                        char *detail, size_t detailCapacity) {
+  uint32_t requested = 0;
+  if (!detail || detailCapacity < 64 || !qup6M0Requested(line, capacity) ||
+      !PE_parse_boot_argn("y35a_m0_ro", &requested, sizeof(requested)) || requested != 1u)
+    return 0;
+
+  const auto *snapshot = __atomic_load_n(&qup6Snapshot, __ATOMIC_ACQUIRE);
+  if (!snapshot || !isQup6Provider(snapshot->provider)) return 0;
+  uint32_t idle = 0;
+  if (!__atomic_compare_exchange_n(&native_qup6_dt_result, &idle, Qup6Checking, false,
+                                   __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) return 0;
+  const Qup6DtResult dt = inspectQup6Dt(snapshot->provider);
+  size_t used = 0;
+  if (dt == Qup6MetadataMatch)
+    used = y35a_tfa9897_ro_format(detail, detailCapacity, qup6ReadSnapshot(snapshot));
+  __atomic_store_n(&native_qup6_dt_result, dt, __ATOMIC_RELEASE);
+  return used < detailCapacity ? used : 0;
+}
+#endif
 
 // MMIO accessors for the SPMI helpers in I2cCore.h (volatile 32-bit, uncached map).
 namespace {
@@ -561,6 +826,10 @@ bool NativeQupI2c::publishRmiFacts(IORegistryEntry *rmi) {
 }
 
 IOService *NativeQupI2c::probe(IOService *provider, SInt32 *score) {
+  // QUP6 shares QUP5's compatible. Isolate it even when M0 is compiled out.
+  // The only snapshot consumer runs at the BSD init checkpoint.
+  if (isQup6Provider(provider)) return nullptr;
+
   if (!touchEnabled() && l16RpmLevel() == 0 && l3RpmMode() == 0) {
     native_qup_i2c_gated = 1;
     return nullptr;

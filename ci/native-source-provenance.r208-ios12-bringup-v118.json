@@ -173,8 +173,8 @@
       },
       {
         "order": 149,
-        "path": "patches/xnu/native-y35a-usb-ecm-en0-v5.patch",
-        "sha256": "97f1e8cff1a56c55bb468bc8d98834ac79b4622c8c33e7b8341c1c521fd13469",
+        "path": "patches/xnu/native-y35a-usb-ecm-en0-v9.patch",
+        "sha256": "bd3b5e889eb6693086ff7caad201a1e675e28bea2231261c7568c0f05df96372",
         "target_tree": "xnu-source"
       }
     ],
@@ -1542,8 +1542,8 @@
     },
     {
       "order": 149,
-      "path": "patches/xnu/native-y35a-usb-ecm-en0-v5.patch",
-      "sha256": "97f1e8cff1a56c55bb468bc8d98834ac79b4622c8c33e7b8341c1c521fd13469",
+      "path": "patches/xnu/native-y35a-usb-ecm-en0-v9.patch",
+      "sha256": "bd3b5e889eb6693086ff7caad201a1e675e28bea2231261c7568c0f05df96372",
       "target_tree": "xnu-source"
     }
   ],

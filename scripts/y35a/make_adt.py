@@ -209,6 +209,8 @@ _RESERVED = (
     ('peripheral_mem', 0x8bd00000, 0x8c300000),
 )
 _PRONTO = (0x0a21b000, 0x3000)  # Single unnamed PIL window in w56.
+_QUP6_SE = (0x078ba000, 0x1000)
+_QUP6_BAM = (0x07884000, 0x23000)  # Shared with QUP5. Metadata only.
 _CELLS = (('#address-cells', struct.pack('<I', 2)), ('#size-cells', struct.pack('<I', 2)))
 _METADATA = (('status', b'disabled\0'), ('unixnu,metadata-only', b''))
 
@@ -260,15 +262,39 @@ def _check_single_wlan(tree):
         raise ValueError(f'expected one wlan node, found {wlan_count}')
 
 
+def _qup6(with_amp):
+    # Check windows in address order, but encode SE first as required by qup6Bus.
+    windows = (_QUP6_SE, _QUP6_BAM) if with_amp else (_QUP6_SE,)
+    _check_windows(sorted(windows), SOC_BASE, 0x10000000)
+    reg = b''.join(struct.pack('<QQ', address - SOC_BASE, size) for address, size in windows)
+    props = [('compatible', b'qcom,i2c-msm-v2\0'), ('reg', reg)]
+    children = []
+    if with_amp:
+        props.extend([('#address-cells', struct.pack('<I', 1)), ('#size-cells', struct.pack('<I', 0))])
+        children.append(node('spkamp', [
+            ('compatible', b'nxp,tfa9897\0'),
+            ('reg', struct.pack('<I', 0x34)),
+        ]))
+    return node('qup_i2c6', props, children)
+
+
 def make_tree_with_peripherals(*, publish_soc_low=False, publish_reserved_memory=False,
-                               publish_pronto=False, add_wlan_mac=False, **kwargs):
-    if not (publish_soc_low or publish_reserved_memory or publish_pronto or add_wlan_mac):
-        return make_tree(**kwargs)
+                               publish_pronto=False, add_wlan_mac=False,
+                               publish_qup6=False, publish_qup6_amp=False, **kwargs):
+    publish_qup6 = publish_qup6 or publish_qup6_amp
+    if not (publish_soc_low or publish_reserved_memory or publish_pronto or
+            add_wlan_mac or publish_qup6):
+        tree = make_tree(**kwargs)
+        if len(tree) > 16384:
+            raise ValueError('tree exceeds reserved allocation')
+        return tree
     arm, root = [], []
     if publish_pronto:
         _check_windows([_PRONTO], SOC_BASE, 0x10000000)
         address, size = _PRONTO
         arm.append(node('pronto', [*_METADATA, ('reg', struct.pack('<QQ', address - SOC_BASE, size))]))
+    if publish_qup6:
+        arm.append(_qup6(publish_qup6_amp))
     if publish_soc_low:
         root.append(_soc_low())
     if publish_reserved_memory:
@@ -301,11 +327,16 @@ def main():
     p.add_argument('--device-profile', choices=sorted(_DEVICE_PROFILES), default=None,
         help='Opt-in: override model/compatible/target-type/product-name/product-model '
              'consistently (omitted by default, zero byte change)')
+    p.add_argument('--publish-qup6', action='store_true',
+                   help='Publish /arm-io/qup_i2c6 only (requires QUP6 isolation in the input driver)')
+    p.add_argument('--publish-qup6-amp', action='store_true',
+                   help='Include QUP6 with shared BAM and spkamp metadata (requires verified board data and QUP6 isolation)')
     a=p.parse_args()
     blob=make_tree_with_peripherals(random_seed=os.urandom(64), physical_base=a.physical_base,
         memory_size=a.memory_size, chip_id=a.chip_id, maxvnodes=a.maxvnodes,
         publish_soc_low=a.publish_soc_low, publish_reserved_memory=a.publish_reserved_memory,
-        publish_pronto=a.publish_pronto, add_wlan_mac=a.add_wlan_mac, device_profile=a.device_profile)
+        publish_pronto=a.publish_pronto, add_wlan_mac=a.add_wlan_mac, device_profile=a.device_profile,
+        publish_qup6=a.publish_qup6, publish_qup6_amp=a.publish_qup6_amp)
     a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_bytes(blob)
     print('Experimental Y35A ADT:',len(blob),'bytes; one CPU, GICv2, initialized UARTDM; not hardware-boot validated')
 if __name__=='__main__':main()

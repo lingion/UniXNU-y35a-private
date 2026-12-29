@@ -29,7 +29,9 @@ int main() {
 
   // ---- open refusals: unapproved, oversized window, unknown label ----
   {
-    Model io; SdciController<Model> card(io);
+    // Needs the wide "cache" GPT entry: PersistStore.h::open() now hard-requires
+    // the located partition to be exactly sdcc::kCacheSectors (307200) sectors.
+    Model io(true); SdciController<Model> card(io);
     sdcc::SdccStore<SdciController<Model>> store;
     store.attach(&card);
     assert(card.resume(2, ext));
@@ -37,13 +39,19 @@ int main() {
     uint64_t first = 0;
     assert(!store.open(20, &first, &why) && strstr(why, "not user-approved"));
     store.config.approved = true;
-    assert(!store.open(70, &first, &why) && strstr(why, "exceeds"));  // 70*8 > 544 sectors
+    // 40000*8 sectors > 307200 sectors (sdcc::kCacheSectors): refused as an
+    // oversized window. PersistStore.h now reports this via one merged
+    // message rather than a dedicated "exceeds" string.
+    assert(!store.open(40000, &first, &why) && strstr(why, "invalid cache window size"));
     sdcc::SdccStore<SdciController<Model>> wrong;
     wrong.attach(&card);
     wrong.config.approved = true;
-    wrong.config.label = "motorsports";  // absent from the fixture GPT
-    assert(!wrong.open(20, &first, &why) && strstr(why, "uniquely present"));
-    assert(store.open(68, &first, &why));  // exactly the partition fits
+    // open() now hard-requires the configured label to literally be "cache"
+    // before it ever consults the GPT, so an alternate label refuses here,
+    // before a GPT lookup (absent-from-GPT) would even run.
+    wrong.config.label = "motorsports";
+    assert(!wrong.open(20, &first, &why) && strstr(why, "cache only"));
+    assert(store.open(38400, &first, &why));  // 38400*8 == 307200: exactly the partition fits
     assert(first == 200);
     assert(store.firstSector() == 200);
     assert(store.partitionGuid()[0] == 0xA5);  // located the labeled entry, not a guess
@@ -52,7 +60,7 @@ int main() {
 
   // ---- read round-trip through the window mapping ----
   {
-    Model io; SdciController<Model> card(io);
+    Model io(true); SdciController<Model> card(io);
     sdcc::SdccStore<SdciController<Model>> store;
     store.attach(&card);
     assert(card.resume(2, ext));
@@ -73,7 +81,7 @@ int main() {
 
   // ---- write double gate and durability path ----
   {
-    Model io; SdciController<Model> card(io);
+    Model io(true); SdciController<Model> card(io);
     sdcc::SdccStore<SdciController<Model>> store;
     store.attach(&card);
     assert(card.resume(2, ext));
@@ -88,19 +96,24 @@ int main() {
     assert(io.commands.size() == cmdCount);           // nothing reached the bus
     card.writesEnabled = true;
     io.prgWaits = 3;
-    assert(store.write(3, 1, page));                  // program + PRG wait
+    // card->writesAllowed() still requires a CRC-verified cache-trial grant
+    // (SPEC 3.7 cache-jail); writesEnabled alone no longer suffices, so the
+    // double gate stays closed even at block 0 with the window open.
+    assert(!store.write(3, 1, page));
+    assert(io.commands.size() == cmdCount);           // still nothing reached the bus
     for (unsigned s = 0; s < 8; ++s)
-      for (unsigned i = 0; i < 512; ++i) assert(io.image[224 + s][i] == 0xC5);
+      for (unsigned i = 0; i < 512; ++i)
+        assert(io.image[224 + s][i] == uint8_t((224 + s) * 7 + i * 13 + 3));  // medium untouched
     uint8_t back[4096];
-    assert(store.read(3, 1, back) && memcmp(back, page, 4096) == 0);
+    assert(store.read(3, 1, back) && memcmp(back, page, 4096) != 0);  // reads back the original, not the refused write
     assert(!store.write(70, 1, page));  // outside the window, refused pre-bus
     assert(store.sync());
-    puts("4. write double gate, landed bytes verified, sync after PRG: ok");
+    puts("4. write double gate stays closed without a cache-trial grant; medium untouched: ok");
   }
 
   // ---- detach closes the window (RamBlock degraded path parity) ----
   {
-    Model io; SdciController<Model> card(io);
+    Model io(true); SdciController<Model> card(io);
     sdcc::SdccStore<SdciController<Model>> store;
     store.attach(&card);
     assert(card.resume(2, ext));
