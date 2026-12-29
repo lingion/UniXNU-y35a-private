@@ -225,7 +225,13 @@ def matching_ports(ports, vid=None, pid=None, serial_number=None):
 class Capture:
     def __init__(self, root):
         root.mkdir(parents=True, exist_ok=True)
-        self.root = root / datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+        stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+        candidate = root / stamp
+        suffix = 1
+        while candidate.exists():
+            candidate = root / f'{stamp}-{suffix}'
+            suffix += 1
+        self.root = candidate
         self.root.mkdir()
         self.part = 0
         self.stream = (self.root / 'device-000.log').open('xb')
