@@ -576,6 +576,9 @@ def main() -> int:
         command.extend(["--aux-lib-archive", str(args.aux_lib_archive.resolve())])
     if args.aux_lib_archive and args.aux_lib_sha256:
         command.extend(["--aux-lib-sha256", args.aux_lib_sha256])
+    if args.aux_lib_archive:
+        subprocess.run(["python3", str(Path(__file__).resolve().parent / "gate_aux_lib_platform.py"),
+                         str(args.aux_lib_archive.resolve())], check=True, stdout=sys.stderr)
     if lp is not None and args.libpthread_source is not None:
         command.extend(["--libpthread-source", str(args.libpthread_source.resolve())])
         for path in libpthread_patch_paths:
