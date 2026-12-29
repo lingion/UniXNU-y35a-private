@@ -21,6 +21,12 @@
 #if HIDSHIM_PHASEC_WIRE12
 #include "y35a_m7_boot_mask_v2.h"
 #include "y35a_phys_buttons_bootarg_v1.h"
+#if Y35A_K7_TELEMETRY
+#include <kern/thread.h>
+#include <mach/thread_act.h>
+#include <mach/thread_policy.h>
+#include <libkern/libkern.h>
+#endif
 #endif
 
 extern "C" {
@@ -662,6 +668,11 @@ IOReturn HidShimEventService::setWirePort(HidShimWireClient &client, mach_port_t
 void HidShimEventService::selectWireClientLocked(HidShimWireClient *client) {
   if (_wireClient == client) return;
   _wireClient = client;
+#if Y35A_K7_TELEMETRY
+  // Already under _lock. Never expose a borrowed client to the poll loop.
+  const uint32_t prior = __atomic_load_n(&_k7WireEpoch, __ATOMIC_RELAXED);
+  __atomic_store_n(&_k7WireEpoch, ((prior & ~1u) + 2u) | (client ? 1u : 0u), __ATOMIC_RELEASE);
+#endif
   _lastHeldCount = 0;
   _retryWireWake = false;
   if (client && native_hid_wire12_tmark < 2) native_hid_wire12_tmark = 2;
@@ -979,7 +990,493 @@ void HidShimButtons::free() {
   HidShimEventService::free();
 }
 
+#if Y35A_K7_TELEMETRY
+namespace y35a_k7 {
+// v127 K7 codec. Static storage belongs to this translation unit, even
+// when HidShimEventService.cpp is unity-included in IOHIDDevice4903.cpp.
+enum {
+    K7_CONSUMER = 1, K7_HOOK = 2, K7_PHYSICAL = 4, K7_CONTINUOUS = 8,
+    K7_FAILED = 16, K7_SYNTHETIC = 32, K7_RESTARTED = 64,
+    K7_CMD_MAX = 255, K7_RAW_MAX = 2400, K7_CHUNK = 60,
+    K7_LINES_MAX = 42, K7_BYTES_MAX = 3749, K7_INTERVAL_MS = 100
+};
+static constexpr uint32_t K7_DEAD = 0xdeadbeefu;
+
+/* One zero-initialized window per boot. Inactive until explicitly started.
+ * Only the polling owner mutates it, up to the single release publication. */
+typedef struct {
+    uint64_t ts;
+    uint16_t x, y;
+    uint8_t tag, events[3];
+} k7_record;
+
+typedef struct {
+    k7_record records[480];
+    uint64_t t0, last, deadline, sender;
+    uint32_t service_skips, drop_count;
+    uint16_t count, raw_bytes, hits;
+    uint8_t flags, clean_rounds, last_levels, repeats, cmd_len;
+    char cmd[K7_CMD_MAX];
+    bool have_sender, active;
+    bool published;
+} k7_window;
+
+typedef struct {
+    uint64_t ts;
+    uint8_t n, events[3];
+} k7_sample;
+
+/* A separate, zero-initialized low-priority consumer. Call with monotonic
+ * milliseconds. The sink gets one complete line including LF, excluding the trailing NUL. */
+typedef struct {
+    uint8_t raw[K7_RAW_MAX];
+    uint64_t last_ms;
+    uint32_t crc;
+    size_t lines, bytes, offset;
+    bool stopped, failed;
+} k7_writer;
+typedef bool (*k7_sink)(const char *line, size_t len, void *context);
+static_assert(sizeof(k7_record) == 16, "K7 slot size");
+static_assert(__atomic_always_lock_free(sizeof(bool), nullptr), "publication must be lock-free");
+static_assert(K7_RAW_MAX / K7_CHUNK + 2 == K7_LINES_MAX, "line budget");
+static_assert(54 + K7_CMD_MAX + 4 * (K7_RAW_MAX / 3) + 6 * (K7_LINES_MAX - 2)
+               == K7_BYTES_MAX, "console budget");
+
+static void increment(uint32_t *counter) {
+    if (*counter < UINT32_MAX)
+        ++*counter;
+}
+
+static void k7_prime(k7_window *w, uint32_t gpio, uint32_t pon, bool f11_empty) {
+    if (w->active || __atomic_load_n(&w->published, __ATOMIC_RELAXED))
+        return;
+    if (gpio == K7_DEAD || pon == K7_DEAD || !(gpio & 1) || (pon & 3) || !f11_empty)
+        w->clean_rounds = 0;
+    else if (w->clean_rounds < 2)
+        ++w->clean_rounds;
+}
+
+static bool k7_start(k7_window *w, uint64_t t0, uint32_t ticks_per_second, uint64_t read_at,
+              const char *cmd, size_t len, uint8_t flags) {
+    if (w->active) {
+        w->flags |= K7_RESTARTED;
+        return false;
+    }
+    uint64_t hz = ticks_per_second;
+    if (__atomic_load_n(&w->published, __ATOMIC_RELAXED) || !cmd ||
+        len > K7_CMD_MAX || (flags & 0x80) || !hz || read_at <= t0 || read_at - t0 <= 5 * hz)
+        return false;
+    for (size_t i = 0; i < len; ++i) {
+        if (cmd[i] != '\t' && (cmd[i] < ' ' || cmd[i] > '~'))
+            return false;
+    }
+    uint64_t available = read_at - t0 - 5 * hz;
+    w->deadline = t0 + (available < 120 * hz ? available : 120 * hz);
+    w->t0 = w->last = t0;
+    if (cmd != w->cmd) memcpy(w->cmd, cmd, len);
+    w->cmd_len = (uint8_t)len;
+    w->flags = flags;
+    w->drop_count = w->clean_rounds < 2;
+    w->service_skips = 0;
+    w->active = true;
+    return true;
+}
+
+static void k7_latch(k7_window *w, uint8_t faults) {
+    if (w->active)
+        w->flags |= faults & (K7_FAILED | K7_SYNTHETIC | K7_RESTARTED);
+}
+
+static void k7_end(k7_window *w) {
+    if (!w->active)
+        return;
+    w->active = false;
+    __atomic_store_n(&w->published, true, __ATOMIC_RELEASE);
+}
+
+static k7_sample k7_at(uint64_t ts) {
+    return k7_sample{ts, 0, {0, 0, 0}};
+}
+
+/* Invalid attempts poison the whole record. Never index beyond event 2. */
+static void attempt(k7_sample *s, unsigned usage, unsigned down, unsigned skipped) {
+    unsigned key;
+    switch (usage) {
+    case 0x40: key = 0; break;
+    case 0xe9: key = 1; break;
+    case 0xea: key = 2; break;
+    case 0x30: key = 3; break;
+    default: s->n = 4; return;
+    }
+    if (s->n >= 3 || down > 1) {
+        s->n = 4;
+        return;
+    }
+    s->events[s->n++] = (uint8_t)(skipped | (key << 1) | down);
+}
+
+static uint32_t le32(const uint8_t *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static uint64_t le64(const uint8_t *p) {
+    return le32(p) | (uint64_t)le32(p + 4) << 32;
+}
+
+static void k7_queued(k7_window *w, k7_sample *s, const uint8_t *wire, size_t len) {
+    if (!w->active)
+        return;
+    /* Wire12: 28-byte stream header and one 32-byte Consumer keyboard event. */
+    if (!wire || len != 60 || le64(wire) != s->ts ||
+        (w->have_sender && le64(wire + 8) != w->sender) ||
+        le32(wire + 16) != 1 || le32(wire + 20) || le32(wire + 24) != 1 ||
+        le32(wire + 28) != 32 || le32(wire + 32) != 3 || le32(wire + 36) ||
+        le32(wire + 40) || wire[44] != 12 || wire[45] || le32(wire + 52) ||
+        le32(wire + 56) != 1) {
+        s->n = 4;
+        return;
+    }
+    w->have_sender = true;
+    w->sender = le64(wire + 8);
+    attempt(s, wire[46] | (unsigned)wire[47] << 8, le32(wire + 48), 0);
+}
+
+static void k7_skipped(k7_window *w, k7_sample *s, unsigned usage, unsigned down) {
+    if (!w->active)
+        return;
+    increment(&w->service_skips);
+    attempt(s, usage, down, 8);
+}
+
+static void retain(k7_window *w, const k7_sample *s, uint8_t tag, unsigned x, unsigned y) {
+    unsigned size = (tag & 0x80 ? 8u : 5u) + s->n;
+    if (s->n > 3 || s->ts < w->last || s->ts - w->last > UINT32_MAX ||
+        w->count >= sizeof(w->records) / sizeof(w->records[0]) ||
+        w->raw_bytes + size > K7_RAW_MAX) {
+        increment(&w->drop_count);
+        return;
+    }
+    k7_record *r = &w->records[w->count++];
+    r->ts = s->ts;
+    r->x = (uint16_t)x;
+    r->y = (uint16_t)y;
+    r->tag = (uint8_t)(tag | s->n << 5);
+    memcpy(r->events, s->events, s->n);
+    w->raw_bytes += size;
+    w->last = s->ts;
+}
+
+static void k7_physical(k7_window *w, const k7_sample *s, uint32_t gpio, uint32_t pon) {
+    if (!w->active)
+        return;
+    uint8_t levels = gpio == K7_DEAD ? 8 : gpio & 1;
+    levels |= pon == K7_DEAD ? 16 : (pon & 3) << 1;
+    if (levels != w->last_levels) {
+        w->last_levels = levels;
+        w->repeats = 0;
+    }
+    if (w->repeats < 2)
+        ++w->repeats;
+    else if (!s->n)
+        return;
+    retain(w, s, levels, 0, 0);
+}
+
+static void k7_home(k7_window *w, const k7_sample *s, unsigned slot, bool contact,
+             unsigned raw_x, unsigned raw_y) {
+    if (!w->active)
+        return;
+    if (slot >= 10 || (contact && (raw_x > 4095 || raw_y > 4095))) {
+        increment(&w->drop_count);
+        return;
+    }
+    bool inside = contact && raw_x >= 510 && raw_x <= 757 && raw_y >= 2247 && raw_y <= 2421;
+    unsigned bit = 1u << slot;
+    if (inside == ((w->hits & bit) != 0) && !s->n)
+        return;
+    if (inside)
+        w->hits |= bit;
+    else
+        w->hits &= ~bit;
+    retain(w, s, (uint8_t)(0x80 | (contact ? 0x10 : 0) | slot),
+           contact ? raw_x : 0, contact ? raw_y : 0);
+}
+
+/* Everything below runs only on the consumer, after publication. */
+static void serialize(const k7_window *w, uint8_t *raw) {
+    uint64_t last = w->t0;
+    for (unsigned i = 0; i < w->count; ++i) {
+        const k7_record *r = &w->records[i];
+        uint32_t dt = (uint32_t)(r->ts - last);
+        last = r->ts;
+        for (unsigned j = 0; j < 4; ++j)
+            *raw++ = (uint8_t)(dt >> (8 * j));
+        *raw++ = r->tag;
+        if (r->tag & 0x80) {
+            uint32_t xy = (uint32_t)r->x << 12 | r->y;
+            for (unsigned j = 0; j < 3; ++j)
+                *raw++ = (uint8_t)(xy >> (8 * j));
+        }
+        unsigned n = (r->tag >> 5) & 3;
+        memcpy(raw, r->events, n);
+        raw += n;
+    }
+}
+
+static uint32_t crc32_update(uint32_t crc, const void *bytes, size_t len) {
+    const uint8_t *p = static_cast<const uint8_t *>(bytes);
+    crc = ~crc;
+    for (size_t i = 0; i < len; ++i) {
+        crc ^= p[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320u : 0);
+    }
+    return ~crc;
+}
+
+static void hex(char *p, uint64_t value, size_t width) {
+    while (width) {
+        p[--width] = "0123456789abcdef"[value & 15];
+        value >>= 4;
+    }
+}
+
+static size_t base64(char *dst, const uint8_t *src, size_t len) {
+    static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t n = 0;
+    for (size_t i = 0; i < len; i += 3) {
+        unsigned a = src[i];
+        unsigned b = i + 1 < len ? src[i + 1] : 0;
+        unsigned c = i + 2 < len ? src[i + 2] : 0;
+        dst[n++] = alphabet[a >> 2];
+        dst[n++] = alphabet[(a & 3) << 4 | b >> 4];
+        dst[n++] = i + 1 < len ? alphabet[(b & 15) << 2 | c >> 6] : '=';
+        dst[n++] = i + 2 < len ? alphabet[c & 63] : '=';
+    }
+    return n;
+}
+
+static bool k7_drain(const k7_window *w, k7_writer *out, uint64_t now_ms,
+              k7_sink sink, void *context) {
+    if (out->stopped || !__atomic_load_n(&w->published, __ATOMIC_ACQUIRE))
+        return false;
+    if (out->lines && (now_ms < out->last_ms || now_ms - out->last_ms < K7_INTERVAL_MS))
+        return false;
+
+    char line[21 + K7_CMD_MAX];
+    size_t len;
+    bool final = false;
+    if (!out->lines) {
+        serialize(w, out->raw);
+        memcpy(line, "K7B", 3);
+        hex(line + 3, w->t0, 16);
+        memcpy(line + 19, w->cmd, w->cmd_len);
+        len = 19 + w->cmd_len;
+        line[len++] = '\n';
+        out->crc = crc32_update(0, line, len);
+        out->crc = crc32_update(out->crc, out->raw, w->raw_bytes);
+    } else if (out->offset < w->raw_bytes) {
+        size_t chunk = w->raw_bytes - out->offset;
+        if (chunk > K7_CHUNK)
+            chunk = K7_CHUNK;
+        memcpy(line, "K7D", 3);
+        hex(line + 3, out->offset / K7_CHUNK, 2);
+        len = 5 + base64(line + 5, out->raw + out->offset, chunk);
+        line[len++] = '\n';
+        out->offset += chunk;
+    } else {
+        memcpy(line, "K7E", 3);
+        hex(line + 3, w->flags, 2);
+        hex(line + 5, w->raw_bytes, 4);
+        hex(line + 9, w->service_skips, 8);
+        hex(line + 17, w->drop_count, 8);
+        hex(line + 25, crc32_update(out->crc, line, 25), 8);
+        line[33] = '\n';
+        len = 34;
+        final = true;
+    }
+    line[len] = 0;
+    if (out->lines >= K7_LINES_MAX || out->bytes + len > K7_BYTES_MAX ||
+        !sink(line, len, context)) {
+        out->failed = out->stopped = true;
+        return false;
+    }
+    ++out->lines;
+    out->bytes += len;
+    out->last_ms = now_ms;
+    out->stopped = final;
+    return true;
+}
+
+static_assert(hidwire12::kKeyboardStreamBytes == 60, "K7 requires the Wire12 keyboard ABI");
+static_assert(hidwire12::kConsumerPage == 12, "K7 Consumer page");
+static k7_window window;
+static k7_writer writer;
+static k7_sample sample;
+static uint32_t gpio, pon, epoch, ticksPerSecond;
+static uint8_t held;
+static bool claimed, pendingFrame;
+
+static bool console(const char *line, size_t len, void *) {
+    if (!len || line[len - 1] != '\n' || line[len]) return false;
+    return printf("%s", line) >= 0;
+}
+
+// This thread owns the serializer, never the service or a wire client.
+// No references to the device survive its stop. No polling path waits
+// for console output or schedules a thread call while holding the lock.
+static void drain(void *, wait_result_t) {
+    thread_precedence_policy_data_t background = {-15};
+    (void)thread_policy_set(current_thread(), THREAD_PRECEDENCE_POLICY,
+                            &background.importance, THREAD_PRECEDENCE_POLICY_COUNT);
+    while (!__atomic_load_n(&window.published, __ATOMIC_ACQUIRE))
+        IOSleep(K7_INTERVAL_MS);
+    while (!writer.stopped) {
+        uint64_t ns = 0;
+        absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+        k7_drain(&window, &writer, ns / 1000000, console, nullptr);
+        if (!writer.stopped) IOSleep(K7_INTERVAL_MS);
+    }
+    thread_terminate(current_thread());
+}
+
+static void finish(bool failed) {
+    if (__atomic_load_n(&window.published, __ATOMIC_RELAXED)) return;
+    if (!window.active) {
+        // Stopped before two valid idle polls. Publish a failed empty
+        // window so the worker can exit even if no client ever opened.
+        window.active = true;
+        increment(&window.drop_count);
+        failed = true;
+    }
+    if (failed) {
+        window.flags &= ~K7_CONTINUOUS;
+        k7_latch(&window, K7_FAILED);
+    }
+    if (held || window.hits) increment(&window.drop_count);
+    k7_end(&window);
+}
+
+static void attempted(uint32_t usage, bool down, const uint8_t *wire, size_t len) {
+    if (!window.active) return;
+    if (!wire) {
+        k7_skipped(&window, &sample, usage, down);
+        return;
+    }
+    k7_queued(&window, &sample, wire, len);
+    if (sample.n > 0 && sample.n <= 3) {
+        const unsigned event = sample.events[sample.n - 1];
+        const unsigned bit = 1u << (event >> 1);
+        if (event & 1) held |= bit;
+        else held &= ~bit;
+    }
+}
+}  // namespace y35a_k7
+
+void HidShimButtons::k7Arm(bool hook, bool synthetic) {
+    using namespace y35a_k7;
+    const char *args = PE_boot_args();
+    const uint32_t required = Y35A_M7_V2_PHYS_BUTTONS | Y35A_M7_V2_VKEY_HOME_V2 |
+                              Y35A_M7_V2_CON_RING;
+    if (!args || !hook || !physicalKeysEnabled() || !physicalButtonsRequested() ||
+        (buttonDesktopFlags(args) & required) != required || primaryUsagePage() != 12 ||
+        primaryUsage() != 1 || !_ringMem || !_ringMem->getLength()) return;
+    size_t len = 0;
+    while (len <= K7_CMD_MAX && args[len]) ++len;
+    if (len > K7_CMD_MAX) return;
+    uint64_t ticks = 0;
+    clock_interval_to_absolutetime_interval(1, 1000000000u, &ticks);
+    if (!ticks || ticks > UINT32_MAX) return;
+    bool expected = false;
+    if (!__atomic_compare_exchange_n(&claimed, &expected, true, false,
+                                     __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) return;
+    const uint64_t armed = mach_absolute_time();
+    if (armed > UINT64_MAX - 125 * ticks) return;
+    ticksPerSecond = uint32_t(ticks);
+    window.deadline = armed + 120 * ticks;  // also bound the wait for a client
+    window.cmd_len = uint8_t(len);
+    memcpy(window.cmd, args, len);
+    window.flags = K7_CONSUMER | K7_HOOK | K7_PHYSICAL;
+    uint32_t raw = 0;
+    if (synthetic || (PE_parse_boot_argn(kHidShimHomeTestArg, &raw, sizeof(raw)) && raw) ||
+        (PE_parse_boot_argn(kHidShimSwipeTestArg, &raw, sizeof(raw)) && raw) ||
+        (PE_parse_boot_argn("y35a_ctl_inject", &raw, sizeof(raw)) && raw))
+        window.flags |= K7_SYNTHETIC;
+    thread_t thread = THREAD_NULL;
+    if (kernel_thread_start(y35a_k7::drain, nullptr, &thread) != KERN_SUCCESS) return;
+    thread_deallocate(thread);
+    _k7Owner = true;
+}
+
+void HidShimButtons::k7Begin(uint64_t ts) {
+    using namespace y35a_k7;
+    if (!_k7Owner || __atomic_load_n(&window.published, __ATOMIC_RELAXED)) return;
+    if (!window.active) {
+        if (ts >= window.deadline) finish(true);
+        return;
+    }
+    if (__atomic_load_n(&_k7WireEpoch, __ATOMIC_ACQUIRE) != epoch) {
+        window.flags &= ~K7_CONTINUOUS;
+        k7_latch(&window, K7_FAILED);
+    }
+    if (ts >= window.deadline) {
+        finish(false);
+        return;
+    }
+    sample = k7_at(ts);
+}
+
+void HidShimButtons::k7Physical(uint32_t rawGpio, uint32_t rawPon) {
+    using namespace y35a_k7;
+    if (!_k7Owner || __atomic_load_n(&window.published, __ATOMIC_RELAXED)) return;
+    if (window.active) {
+        k7_physical(&window, &sample, rawGpio, rawPon);
+        return;
+    }
+    if (pendingFrame) window.clean_rounds = 0;  // both F11 reads failed
+    pendingFrame = true;
+    gpio = rawGpio;
+    pon = rawPon;
+}
+
+void HidShimButtons::k7Frame(uint64_t ts, bool empty) {
+    using namespace y35a_k7;
+    if (!_k7Owner || !pendingFrame || window.active ||
+        __atomic_load_n(&window.published, __ATOMIC_RELAXED)) return;
+    pendingFrame = false;
+    const uint32_t current = __atomic_load_n(&_k7WireEpoch, __ATOMIC_ACQUIRE);
+    if (current != epoch) window.clean_rounds = 0;
+    epoch = current;
+    k7_prime(&window, gpio, pon, empty && (epoch & 1));
+    // Reserve five seconds for output after the 120-second capture.
+    if (window.clean_rounds == 2 && ts <= UINT64_MAX - 125ull * ticksPerSecond)
+        k7_start(&window, ts, ticksPerSecond, ts + 125ull * ticksPerSecond,
+                 window.cmd, window.cmd_len, window.flags | K7_CONTINUOUS);
+}
+
+void HidShimButtons::k7Home(unsigned slot, bool on, unsigned x, unsigned y) {
+    using namespace y35a_k7;
+    if (_k7Owner) k7_home(&window, &sample, slot, on, x, y);
+}
+
+void HidShimButtons::k7Stop() {
+    if (_k7Owner) y35a_k7::finish(true);
+}
+#endif  // Y35A_K7_TELEMETRY
+
 IOReturn HidShimButtons::dispatchKey(uint32_t usage, bool down, uint64_t timestamp) {
+#if Y35A_K7_TELEMETRY
+  return dispatchKeyImpl(usage, down, timestamp, false);
+}
+
+IOReturn HidShimButtons::dispatchPolledKey(uint32_t usage, bool down, uint64_t timestamp) {
+  return dispatchKeyImpl(usage, down, timestamp, _k7Owner);
+}
+
+IOReturn HidShimButtons::dispatchKeyImpl(uint32_t usage, bool down, uint64_t timestamp,
+                                         bool sampled) {
+  if (sampled && !_lock) y35a_k7::attempted(usage, down, nullptr, 0);
+#endif
   if (!_lock) return kIOReturnNotReady;
   IOLockLock(_lock);
   IOReturn rc = kIOReturnSuccess;
@@ -991,7 +1488,16 @@ IOReturn HidShimButtons::dispatchKey(uint32_t usage, bool down, uint64_t timesta
     if (!len || !_wireClient->queue.enqueueStream(_wireBuf, len, false, &notify)) {
       rc = kIOReturnNoResources;
     }
+#if Y35A_K7_TELEMETRY
+    if (sampled) y35a_k7::attempted(usage, down, rc == kIOReturnSuccess ? _wireBuf : nullptr, len);
+#endif
   }
+#if Y35A_K7_TELEMETRY
+  else if (sampled) {
+    // No client still returns success to the original caller.
+    y35a_k7::attempted(usage, down, nullptr, 0);
+  }
+#endif
   if (notify || _retryWireWake) wireNotifyLocked();
   IOLockUnlock(_lock);
   return rc;

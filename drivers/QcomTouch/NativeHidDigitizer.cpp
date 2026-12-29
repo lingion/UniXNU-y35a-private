@@ -418,6 +418,10 @@ bool NativeHidDigitizer::start(IOService *provider) {
     if (svc) svc->release();
   }
   startTicks = mach_absolute_time();
+#if HIDSHIM_PHASEC_WIRE12 && Y35A_K7_TELEMETRY
+  if (events && events->buttonsPeer() && cfg.canvasMode == 2)
+    events->buttonsPeer()->k7Arm(homeHitCfg.enabled, selfTestOn);
+#endif
 #else
   IOLog("Y35A-TOUCH: HidShimEventService disabled (NATIVE_HID_PHASEB=0)\n");
 #endif
@@ -505,6 +509,9 @@ void NativeHidDigitizer::pollTick(OSObject *owner, IOTimerEventSource *timer) {
     // contacts outside the five-slot report. stopPolling() drains this callback.
     self->online = false;
 #if NATIVE_HID_PHASEB && HIDSHIM_PHASEC_WIRE12
+#if Y35A_K7_TELEMETRY
+    if (buttons) buttons->k7Stop();
+#endif
     self->homeBridge.Disable(mach_absolute_time());
     if (buttons) buttons->stopPhysicalKeys();
 #endif
@@ -541,6 +548,9 @@ void NativeHidDigitizer::stopPolling() {
   if (pollLoop) { pollLoop->release(); pollLoop = nullptr; }
 #if NATIVE_HID_PHASEB && HIDSHIM_PHASEC_WIRE12
   // Drain before releasing the peer or any of its mapped registers.
+#if Y35A_K7_TELEMETRY
+  if (events && events->buttonsPeer()) events->buttonsPeer()->k7Stop();
+#endif
   homeBridge.Disable(mach_absolute_time());
   for (unsigned i = 0; i < y35a_vkey_v2::kMaxFingerSlots; ++i) homeHit.reset(i);
   HidShimButtons *buttons = events ? events->buttonsPeer() : nullptr;
@@ -765,11 +775,21 @@ bool NativeHidDigitizer::pollFrame() {
   IOLockUnlock(gate);
 #if NATIVE_HID_PHASEB
   if (events) {
+#if HIDSHIM_PHASEC_WIRE12 && Y35A_K7_TELEMETRY
+    HidShimButtons *peer = events->buttonsPeer();
+    bool empty = true;
+#endif
     // Every decoded slot (not the 5-contact MT1 blob cut) in controller order.
     hidphaseb::RawContact contacts[rmi::MAX_FINGERS];
     uint32_t n = 0;
     for (unsigned i = 0; i < fr.nfingers && i < rmi::MAX_FINGERS; ++i) {
       const rmi::Finger &fg = fr.f[i];
+#if HIDSHIM_PHASEC_WIRE12 && Y35A_K7_TELEMETRY
+      // Associate synchronous bridge callbacks with this pre-clamp slot.
+      if (peer) peer->k7Begin(readDone);
+      const unsigned rawX = fg.x, rawY = fg.y;
+      if (fg.on) empty = false;
+#endif
       // classify() takes RAW pre-mapPoint ts-space fg.x/fg.y -- the same
       // wire value mapContact() below clamps to LCD row 1279, which is the
       // untouched-HOME ghost-touch symptom this hook suppresses
@@ -783,6 +803,9 @@ bool NativeHidDigitizer::pollFrame() {
       // the same Consumer peer that receives the three physical keys.
       if (pressEdge) homeBridge.OnVkeyEdge(hitKey, true, readDone);
       if (releaseEdge) homeBridge.OnVkeyEdge(hitKey, false, readDone);
+#if Y35A_K7_TELEMETRY
+      if (peer) peer->k7Home(fg.id, fg.on, rawX, rawY);
+#endif
 #endif
       if (!fg.on || consumed) continue;  // off, or captured by the Home hook
       unsigned lx, ly;
@@ -793,6 +816,9 @@ bool NativeHidDigitizer::pollFrame() {
       contacts[n].z = fg.z;
       ++n;
     }
+#if HIDSHIM_PHASEC_WIRE12 && Y35A_K7_TELEMETRY
+    if (peer) peer->k7Frame(readDone, empty);
+#endif
     events->dispatchDigitizerEvent(contacts, n, readDone);
   }
 #endif
@@ -806,7 +832,11 @@ void NativeHidDigitizer::HomeBridgeTrampoline(uint32_t usage, bool down,
   NativeHidDigitizer *self = static_cast<NativeHidDigitizer *>(ctx);
   if (self && self->events) {
     HidShimButtons *btn = self->events->buttonsPeer();
+#if Y35A_K7_TELEMETRY
+    if (btn) btn->dispatchPolledKey(usage, down, ts);
+#else
     if (btn) btn->dispatchKey(usage, down, ts);
+#endif
   }
 #else
   (void)usage; (void)down; (void)ts; (void)ctx;

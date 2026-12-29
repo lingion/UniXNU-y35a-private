@@ -26,6 +26,10 @@
 
 #include "HidEventCore.h"
 
+// Enable only on the four-key diagnostic InputBundle, for all its units.
+#ifndef Y35A_K7_TELEMETRY
+#define Y35A_K7_TELEMETRY 0
+#endif
 #ifndef HIDSHIM_PHASEC_WIRE12
 #define HIDSHIM_PHASEC_WIRE12 1
 #endif
@@ -154,6 +158,9 @@ class HidShimEventService : public IOHIDEventService {
 #if HIDSHIM_PHASEC_WIRE12
   HidShimWireClient _firstWire;  // preallocated at start, handed to the first HIDD client
   HidShimWireClient *_wireClient;  // borrowed under _lock, null while closed
+#if Y35A_K7_TELEMETRY
+  uint32_t _k7WireEpoch = 0;  // odd while open, changes on every client switch
+#endif
   bool _wireStopped;
   bool _retryWireWake;
   uint64_t _senderID;
@@ -190,6 +197,15 @@ class HidShimButtons : public HidShimEventService {
   void free() override;
 
   IOReturn dispatchKey(uint32_t usage, bool down, uint64_t timestamp);
+#if Y35A_K7_TELEMETRY
+  void k7Arm(bool hook, bool synthetic);
+  void k7Begin(uint64_t ts);
+  void k7Physical(uint32_t gpio, uint32_t pon);
+  void k7Frame(uint64_t ts, bool empty);
+  void k7Home(unsigned slot, bool on, unsigned x, unsigned y);
+  void k7Stop();
+  IOReturn dispatchPolledKey(uint32_t usage, bool down, uint64_t timestamp);
+#endif
   bool physicalKeysEnabled() const { return _physicalKeys != nullptr; }
   void pollPhysicalKeys(uint64_t timestamp);
   void stopPhysicalKeys();
@@ -198,6 +214,10 @@ class HidShimButtons : public HidShimEventService {
 
  private:
   friend class HidShimEventService;
+#if Y35A_K7_TELEMETRY
+  bool _k7Owner = false;
+  IOReturn dispatchKeyImpl(uint32_t usage, bool down, uint64_t timestamp, bool sampled);
+#endif
   void startPhysicalKeys();
   Y35aPhysicalKeys *_physicalKeys = nullptr;
   static void homeTestFired(OSObject *owner, IOTimerEventSource *sender);

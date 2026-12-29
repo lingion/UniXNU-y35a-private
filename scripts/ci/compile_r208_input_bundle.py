@@ -27,6 +27,7 @@ ARCHIVE_NAME = "libQcomInput.a"
 BUNDLE_DIR = "InputBundle"
 MANIFEST_NAME = "driver-bundle.json"
 SCHEMA = "r208-input-bundle-v1"
+K7_FLAG = "-DY35A_K7_TELEMETRY=1"
 HID_BUTTON_SOURCES = (
     "drivers/HidShim4903/Y35aPhysicalKeys.cpp",
     "drivers/HidShim4903/Y35aPhysButtonsGlue_v2.cpp",
@@ -169,7 +170,8 @@ def _run(command: list[str], env: dict[str, str]) -> str:
     return result.stdout.strip()
 
 
-def compile_flags(xnu: Path, generated: Path, repo: Path, sdk: str, clang: str) -> list[str]:
+def compile_flags(xnu: Path, generated: Path, repo: Path, sdk: str, clang: str,
+                  *, k7_telemetry: bool = False) -> list[str]:
     flags = [clang, "-target", "arm64-apple-ios12.4", "-isysroot", sdk, "-std=gnu++17",
              "-fapple-kext", "-mkernel", "-fno-builtin", "-fno-common", "-fno-exceptions",
              "-fno-rtti", "-fno-strict-aliasing", "-mgeneral-regs-only", "-O2", "-Wall",
@@ -178,6 +180,8 @@ def compile_flags(xnu: Path, generated: Path, repo: Path, sdk: str, clang: str) 
              "-D__API__=v4", "-DPLATFORM_iPhoneOS", "-DAPPLE", "-DKERNEL", "-DKERNEL_PRIVATE",
              "-DXNU_KERNEL_PRIVATE", "-DCONFIG_EMBEDDED=1", "-DPRIVATE", "-D__MACHO__=1",
              "-DDRIVER_PRIVATE", "-DIOKIT_KERNEL_PRIVATE", "-DIOASSERT=1"]
+    if k7_telemetry:
+        flags.append(K7_FLAG)
     roots = [xnu / n for n in ("iokit", "osfmk", "bsd", "libkern", "pexpert",
                                "EXTERNAL_HEADERS", "config")]
     roots += [p for p in (generated / "System/Library/Frameworks/Kernel.framework/Headers",
@@ -225,7 +229,8 @@ def cmd_compile(args) -> int:
     sdk = _run(["/usr/bin/xcrun", "--sdk", "iphoneos", "--show-sdk-path"], env)
     work = args.output / "objects"
     work.mkdir(parents=True, exist_ok=True)
-    base = compile_flags(xnu, generated, repo, sdk, clang)
+    k7_telemetry = env.get("Y35A_K7_TELEMETRY") == "1"
+    base = compile_flags(xnu, generated, repo, sdk, clang, k7_telemetry=k7_telemetry)
     objects, steps = [], []
     for component, source, filename in compile_units():
         obj = work / filename
@@ -239,6 +244,17 @@ def cmd_compile(args) -> int:
                 sys.stderr.write(result.stderr + "\n")
             raise SystemExit(f"{source} compile failed; report preserved")
         objects.append(obj)
+    if k7_telemetry:
+        report = args.output / "compile-report.json"
+        report.write_text(json.dumps(steps, indent=2) + "\n")
+        recorded = json.loads(report.read_text())
+        if recorded != steps or len(recorded) != 5 or len({s["source"] for s in recorded}) != 5:
+            raise SystemExit("K7 compile report must cover all five InputBundle units")
+        for step in recorded:
+            argv = step["argv"]
+            flags = [arg for arg in argv if "Y35A_K7_TELEMETRY" in arg]
+            if flags != [K7_FLAG] or argv[-4:-2] != ["-c", str(repo / step["source"])]:
+                raise SystemExit(f"Invalid K7 compile arguments for {step['source']}")
     combined = work / "QcomInput.o"
     _run(["/usr/bin/xcrun", "ld", "-r", "-arch", "arm64", "-o", str(combined),
           *map(str, objects)], env)
@@ -250,6 +266,8 @@ def cmd_compile(args) -> int:
                 "clang_version": _run([clang, "--version"], env), "sdk": sdk,
                 "objects": [{"path": o.name, "sha256": sha256(o)} for o in objects + [combined]],
                 "steps": [{k: s[k] for k in ("component", "source", "exit_code")} for s in steps]}
+    if k7_telemetry:
+        producer["compile_argv"] = [s["argv"] for s in steps]
     defined = archive_defined_symbols(archive)
     check_mask_linkage(archive, defined, env)
     manifest = build_manifest(archive, sources, symbols=defined, producer=producer)

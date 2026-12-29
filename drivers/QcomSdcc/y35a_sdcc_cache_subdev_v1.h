@@ -7,6 +7,257 @@
 
 namespace sdcc {
 
+// v127 Goal 5. Bounded, freestanding port of the g5rw serializer.
+namespace g5rw {
+enum { G5RW_CAPACITY = 2048, G5RW_MAX_RANGES = 8, G5RW_MAX_EVENTS = 3 };
+
+/* Raw UTF-8, including any embedded NUL or final newline in the observation. */
+struct g5rw_text {
+    const char *data;
+    size_t len;
+};
+
+struct g5rw_event {
+    struct g5rw_text op, path, nonce, marker, sha256;
+    uint64_t bytes;  /* Observed I/O count, independent of marker.len. */
+};
+
+struct g5rw_range {
+    uint64_t first, count;  /* Absolute sector and sector count at dispatch. */
+};
+
+// Supplied synchronously by the trusted filesystem observer. All slices
+// stay valid only for the duration of stageEvidence(). No I/O counters or
+// grant status can be injected by this caller.
+struct Observations {
+    uint64_t incarnation;
+    g5rw_text device, volume_uuid;
+    bool fsck_clean, boot2, cold_reboot;
+    uint64_t ipad54_hits;
+    size_t event_count;
+    g5rw_event events[G5RW_MAX_EVENTS];
+};
+
+struct g5rw_boot {
+    uint64_t incarnation;
+    bool fault_latched;
+    uint64_t outside_cache_writes, grant_revocations, timeouts, short_writes;
+    size_t range_count;
+    g5rw_range ranges[G5RW_MAX_RANGES];
+    char guid[36];
+};
+
+// GPT stores the first three fields in little-endian order.
+inline void partitionGuid(char *dst, const uint8_t *raw) {
+    static const uint8_t order[] = {3,2,1,0, 5,4, 7,6, 8,9, 10,11,12,13,14,15};
+    static const char hex[] = "0123456789ABCDEF";
+    for (unsigned i = 0; i < 16; ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) *dst++ = '-';
+        const uint8_t byte = raw[order[i]];
+        *dst++ = hex[byte >> 4];
+        *dst++ = hex[byte & 15];
+    }
+}
+
+struct writer {
+    char *dst;
+    size_t used, limit;
+    bool failed;
+};
+
+inline void put(struct writer *out, char c)
+{
+    if (out->used == out->limit) {
+        out->failed = true;
+        return;
+    }
+    if (out->dst) out->dst[out->used] = c;
+    ++out->used;
+}
+
+/* Only fixed syntax uses NUL termination. All observations are byte slices. */
+inline void literal(struct writer *out, const char *s)
+{
+    while (*s) put(out, *s++);
+}
+
+inline void number(struct writer *out, uint64_t value)
+{
+    char digits[20];
+    size_t n = 0;
+    do {
+        digits[n++] = (char)('0' + value % 10);
+        value /= 10;
+    } while (value);
+    while (n) put(out, digits[--n]);
+}
+
+inline void escape_unit(struct writer *out, uint32_t unit)
+{
+    static const char hex[] = "0123456789abcdef";
+    literal(out, "\\u");
+    for (int shift = 12; shift >= 0; shift -= 4)
+        put(out, hex[(unit >> shift) & 15]);
+}
+
+/* Decode one scalar. Reject truncated, overlong and surrogate encodings. */
+inline uint32_t next_scalar(const unsigned char *bytes, size_t len, size_t *pos)
+{
+    unsigned lead = bytes[(*pos)++];
+    if (lead < 0x80) return lead;
+    if (lead < 0xc2 || lead > 0xf4) return UINT32_MAX;
+    unsigned more = 1;
+    if (lead >= 0xe0) more = 2;
+    if (lead >= 0xf0) more = 3;
+    if (more > len - *pos) return UINT32_MAX;
+    uint32_t value = lead & (0x3fu >> more);
+    for (unsigned i = 0; i < more; ++i) {
+        unsigned byte = bytes[(*pos)++];
+        if ((byte & 0xc0) != 0x80) return UINT32_MAX;
+        value = (value << 6) | (byte & 0x3f);
+    }
+    if ((more == 2 && value < 0x800) || (more == 3 && value < 0x10000) ||
+        (value >= 0xd800 && value <= 0xdfff) || value > 0x10ffff)
+        return UINT32_MAX;
+    return value;
+}
+
+inline void quoted(struct writer *out, struct g5rw_text text)
+{
+    /* ASCII JSON also protects splitlines() from U+0085, U+2028 and U+2029. */
+    if (!text.data || !text.len || text.len > out->limit - out->used) {
+        out->failed = true;
+        return;
+    }
+    const unsigned char *bytes = (const unsigned char *)text.data;
+    put(out, '"');
+    for (size_t pos = 0; pos < text.len && !out->failed;) {
+        uint32_t c = next_scalar(bytes, text.len, &pos);
+        if (c == UINT32_MAX) {
+            out->failed = true;
+            return;
+        }
+        if (c >= 0x20 && c <= 0x7e) {
+            if (c == '"' || c == '\\') put(out, '\\');
+            put(out, (char)c);
+        } else if (c <= 0xffff) {
+            escape_unit(out, c);
+        } else {
+            c -= 0x10000;
+            escape_unit(out, 0xd800 + (c >> 10));
+            escape_unit(out, 0xdc00 + (c & 0x3ff));
+        }
+    }
+    put(out, '"');
+}
+
+inline void event(struct writer *out, const struct g5rw_event *e)
+{
+    if (e->sha256.len != 64) {
+        out->failed = true;
+        return;
+    }
+    literal(out, "{\"op\":");
+    quoted(out, e->op);
+    literal(out, ",\"path\":");
+    quoted(out, e->path);
+    literal(out, ",\"nonce\":");
+    quoted(out, e->nonce);
+    literal(out, ",\"marker\":");
+    quoted(out, e->marker);
+    literal(out, ",\"bytes\":");
+    number(out, e->bytes);
+    literal(out, ",\"sha256\":");
+    quoted(out, e->sha256);
+    put(out, '}');
+}
+
+inline void render(struct writer *out, const g5rw_boot *boot, const Observations *fs)
+{
+    literal(out, "Y35A-G5-RW {\"device\":");
+    // The B3 summary identifies the provisioned profile. The v2 mount
+    // gate has already checked this one backup digest, GPT GUID and
+    // volumeVerified. Full captures use the observer's actual identity.
+    const g5rw_text profileDevice = {"efff9d92", 8};
+    const g5rw_text profileVolume = {"DC3A5DF3-0510-3C87-97A0-A82731E3C777", 36};
+    quoted(out, fs ? fs->device : profileDevice);
+    literal(out, ",\"cache_rw\":");
+    literal(out, "true");  // Only reachable after an accepted RW mount.
+    literal(out, ",\"incarnation\":");
+    number(out, boot->incarnation);
+    literal(out, ",\"volume_uuid\":");
+    quoted(out, fs ? fs->volume_uuid : profileVolume);
+    literal(out, ",\"partition_guid\":");
+    quoted(out, {boot->guid, sizeof(boot->guid)});
+    if (fs) {
+        literal(out, ",\"fsck_clean\":");
+        literal(out, fs->fsck_clean ? "true" : "false");
+        literal(out, ",\"ipad54_hits\":");
+        number(out, fs->ipad54_hits);
+    }
+    literal(out, ",\"fault_latched\":");
+    literal(out, boot->fault_latched ? "true" : "false");
+    literal(out, ",\"outside_cache_writes\":");
+    number(out, boot->outside_cache_writes);
+    literal(out, ",\"grant_revocations\":");
+    number(out, boot->grant_revocations);
+    literal(out, ",\"timeouts\":");
+    number(out, boot->timeouts);
+    literal(out, ",\"short_writes\":");
+    number(out, boot->short_writes);
+    literal(out, ",\"write_lba_ranges\":[");
+    for (size_t i = 0; i < boot->range_count; ++i) {
+        const struct g5rw_range *range = &boot->ranges[i];
+        if (!range->count || range->count - 1 > UINT64_MAX - range->first) {
+            out->failed = true;
+            return;
+        }
+        if (i) put(out, ',');
+        put(out, '[');
+        number(out, range->first);
+        put(out, ',');
+        number(out, range->first + (range->count - 1));
+        put(out, ']');
+    }
+    put(out, ']');
+    if (!fs) {
+        literal(out, "}\n");
+        return;
+    }
+    if (fs->boot2) {
+        literal(out, ",\"cold_reboot\":");
+        literal(out, fs->cold_reboot ? "true" : "false");
+    }
+    literal(out, ",\"events\":[");
+    for (size_t i = 0; i < fs->event_count; ++i) {
+        if (i) put(out, ',');
+        event(out, &fs->events[i]);
+    }
+    literal(out, "]}\n");
+}
+
+inline size_t g5rw_format(char *dst, size_t capacity, const g5rw_boot *boot,
+                           const Observations *fs) {
+    if (!dst || !capacity || !boot || !boot->incarnation ||
+        boot->range_count > G5RW_MAX_RANGES ||
+        (fs && (!boot->range_count || fs->incarnation != boot->incarnation ||
+                fs->event_count != (fs->boot2 ? G5RW_MAX_EVENTS : 1))))
+        return 0;
+
+    // Preflight immutable slices. No partial JSON is ever published.
+    if (capacity > G5RW_CAPACITY) capacity = G5RW_CAPACITY;
+    writer out = {nullptr, 0, capacity - 1, false};
+    render(&out, boot, fs);
+    if (out.failed) return 0;
+    out.dst = dst;
+    out.used = 0;
+    render(&out, boot, fs);
+    if (out.failed) return 0;
+    dst[out.used] = 0;
+    return out.used;
+}
+}  // namespace g5rw
+
 // Trusted boot owner supplies only the independent part of the v2 proof.
 // unixnu,cache-mount-v2 is a fixed byte record, never a native struct with
 // pointers or a saved session. Advance incarnation even on storage reuse.
@@ -71,6 +322,8 @@ class CacheSubdevice {
       y35a_cache_v2_revoke(&domain);
       return false;
     }
+    trace.incarnation = domain.incarnation;
+    g5rw::partitionGuid(trace.guid, target.partition_guid);
     recheck = verify;
     return true;
   }
@@ -96,7 +349,14 @@ class CacheSubdevice {
   }
 
   void revoke(int reason) {
-    if (!failure) failure = reason ? reason : EIO;
+    if (!failure) {
+      failure = reason ? reason : EIO;
+      if (recheck) {
+        trace.fault_latched = true;
+        trace.grant_revocations = 1;  // one non-renewable grant per mount
+        if (failure == ETIMEDOUT) trace.timeouts = 1;
+      }
+    }
     if (domain.mode != Y35A_CACHE_V2_CLOSED) y35a_cache_v2_revoke(&domain);
   }
 
@@ -110,6 +370,61 @@ class CacheSubdevice {
     const int rc = synchronizeCache();
     if (!rc) y35a_cache_v2_revoke(&domain);
     return rc;
+  }
+
+  // Called once per write at the transport boundary. Record attempted
+  // sectors even on a short return. A rejected map never reaches here.
+  void recordWrite(uint32_t lba, uint32_t count, uint64_t transferred) {
+    if (!recheck || taken) return;
+    if (staged) trace.fault_latched = true;  // stale filesystem observation
+    if (transferred != uint64_t(count) * 512) {
+      trace.fault_latched = true;
+      if (trace.short_writes != UINT64_MAX) ++trace.short_writes;
+    }
+    if (!count || lba < target.first_lba || uint64_t(lba) + count - 1 > target.last_lba) {
+      trace.fault_latched = true;
+      if (trace.outside_cache_writes != UINT64_MAX) ++trace.outside_cache_writes;
+      return;
+    }
+    // Exact union of adjacent or overlapping half-open intervals. Both
+    // endpoints are bounded by the validated 512-byte partition extent.
+    uint64_t first = lba, end = first + count;
+    for (size_t i = 0; i < trace.range_count;) {
+      const g5rw::g5rw_range span = trace.ranges[i];
+      const uint64_t limit = span.first + span.count;
+      if (end < span.first || first > limit) {
+        ++i;
+        continue;
+      }
+      if (span.first < first) first = span.first;
+      if (limit > end) end = limit;
+      trace.ranges[i] = trace.ranges[--trace.range_count];
+    }
+    if (trace.range_count == g5rw::G5RW_MAX_RANGES) {
+      trace.fault_latched = true;  // never grade a truncated set as complete
+      return;
+    }
+    trace.ranges[trace.range_count++] = {first, end - first};
+  }
+
+  // Serialize while the caller owns its slices. A later write or revoke
+  // invalidates the snapshot. Never keep caller pointers across this gate.
+  bool stageEvidence(const g5rw::Observations &fs) {
+    if (!active() || domain.busy || domain.dirty || trace.fault_latched || staged || taken)
+      return false;
+    staged = g5rw::g5rw_format(line, sizeof(line), &trace, &fs) != 0;
+    if (!staged) trace.fault_latched = true;
+    return staged;
+  }
+
+  // Both stop paths reach here after close(). A clean close retires the
+  // grant normally. An I/O failure or unexpected revocation is a fault.
+  const char *takeTelemetry() {
+    if (!recheck || active() || domain.busy || taken) return nullptr;
+    taken = true;
+    if (failure || domain.poisoned || domain.dirty) trace.fault_latched = true;
+    if (staged && !trace.fault_latched) return line;
+    return g5rw::g5rw_format(line, sizeof(line), &trace, nullptr) ? line : nullptr;
   }
 
   // Descriptor has the IOMemoryDescriptor getLength/readBytes/writeBytes API.
@@ -175,6 +490,9 @@ class CacheSubdevice {
     revoke(rc == Y35A_CACHE_V2_TIMEOUT ? ETIMEDOUT : EIO);
     return failure;
   }
+  g5rw::g5rw_boot trace{};
+  char line[g5rw::G5RW_CAPACITY]{};
+  bool staged = false, taken = false;
   y35a_cache_v2_domain domain{};
   y35a_cache_v2_guard grant{};
   y35a_sdcc_cache_target target{};
@@ -450,5 +768,9 @@ int main() {
   return 0;
 }
 #endif
+
+// Called by a trusted kernel observer holding a live reference to the controller.
+class NativeSdcc;
+extern "C" bool native_sdcc_cache_observe(NativeSdcc *, const sdcc::g5rw::Observations *);
 
 #endif  // Y35A_SDCC_CACHE_SUBDEV_V1_H

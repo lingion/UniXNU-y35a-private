@@ -23,6 +23,14 @@ on:
         required: false
         default: ''
         type: string
+      runner:
+        description: GitHub-hosted macOS runner label (macos-15-intel is the fallback when arm64 runners are starved)
+        required: false
+        default: macos-15
+        type: choice
+        options:
+          - macos-15
+          - macos-15-intel
   pull_request:
     paths:
       - '.github/workflows/r208-tf-validation.yml'
@@ -186,7 +194,7 @@ jobs:
   offline:
     if: inputs.audit_only != true
     needs: source-hash-audit
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

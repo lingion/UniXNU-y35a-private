@@ -48,7 +48,11 @@ uint32_t readRegister(IOMemoryMap *map, uint32_t offset) {
 }
 
 void dispatchPhysicalKey(uint32_t usage, bool down, uint64_t timestamp, void *ctx) {
+#if Y35A_K7_TELEMETRY
+  static_cast<HidShimButtons *>(ctx)->dispatchPolledKey(usage, down, timestamp);
+#else
   static_cast<HidShimButtons *>(ctx)->dispatchKey(usage, down, timestamp);
+#endif
 }
 }  // namespace
 
@@ -60,6 +64,9 @@ struct Y35aPhysicalKeys {
   IOMemoryMap *config = nullptr;
   IOMemoryMap *observer = nullptr;
   unsigned apid = 0;
+#if Y35A_K7_TELEMETRY
+  uint32_t k7Gpio = kDeadReadSentinel, k7Pon = kDeadReadSentinel;
+#endif
 
   static void *operator new(size_t size) noexcept { return IOMalloc(size); }
   static void operator delete(void *p) noexcept { IOFree(p, sizeof(Y35aPhysicalKeys)); }
@@ -112,7 +119,12 @@ struct Y35aPhysicalKeys {
 
   static uint32_t readGpio(uint32_t address, void *ctx) {
     if (address != regs::kTlmmGpio107IoAddr) return kDeadReadSentinel;
-    return readRegister(static_cast<Y35aPhysicalKeys *>(ctx)->gpio, 0);
+    Y35aPhysicalKeys *keys = static_cast<Y35aPhysicalKeys *>(ctx);
+    const uint32_t data = readRegister(keys->gpio, 0);
+#if Y35A_K7_TELEMETRY
+    keys->k7Gpio = data;
+#endif
+    return data;
   }
 
   static uint32_t readPon(unsigned sid, uint8_t periph, uint8_t reg, void *ctx) {
@@ -133,7 +145,11 @@ struct Y35aPhysicalKeys {
       if (status & arb::kStDone) {
         __atomic_thread_fence(__ATOMIC_SEQ_CST);
         const uint32_t data = readRegister(obs, arb::kObsRdata0);
-        return data == kDeadReadSentinel ? data : data & 0xffu;
+        const uint32_t result = data == kDeadReadSentinel ? data : data & 0xffu;
+#if Y35A_K7_TELEMETRY
+        keys->k7Pon = result;
+#endif
+        return result;
       }
     }
     return kDeadReadSentinel;
@@ -152,7 +168,15 @@ void HidShimButtons::startPhysicalKeys() {
 }
 
 void HidShimButtons::pollPhysicalKeys(uint64_t timestamp) {
-  if (_physicalKeys) _physicalKeys->glue.PollPhys(timestamp);
+  if (!_physicalKeys) return;
+#if Y35A_K7_TELEMETRY
+  _physicalKeys->k7Gpio = _physicalKeys->k7Pon = kDeadReadSentinel;
+  k7Begin(timestamp);
+#endif
+  _physicalKeys->glue.PollPhys(timestamp);
+#if Y35A_K7_TELEMETRY
+  k7Physical(_physicalKeys->k7Gpio, _physicalKeys->k7Pon);
+#endif
 }
 
 void HidShimButtons::stopPhysicalKeys() {

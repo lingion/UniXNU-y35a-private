@@ -8,6 +8,7 @@
 #include <IOKit/storage/IOBlockStorageDevice.h>
 #include <libkern/c++/OSData.h>
 #include <libkern/crypto/sha2.h>
+#include <libkern/libkern.h>
 #include <kern/clock.h>
 #include <mach/mach_time.h>
 #if !defined(__arm64__) && !defined(__aarch64__)
@@ -146,6 +147,7 @@ class NativeSdcc : public IOBlockStorageDevice {
   IOReturn readSectors(uint64_t sector, uint32_t bytes);
  public:
   IOService *probe(IOService *provider, SInt32 *score) override;
+  bool stageCacheEvidence(const sdcc::g5rw::Observations &fs);
   bool start(IOService *provider) override;
   void stop(IOService *provider) override;
   void free() override;
@@ -698,12 +700,14 @@ uint64_t NativeSdcc::cacheTransfer(unsigned op, uint32_t lba, uint32_t count,
       !cacheReady() || data != staging || !count || count > kTransferBytes / 512) return 0;
   const auto window = cacheWindow();
   decltype(card)::Deadline d{cacheNowMs(), end, cacheNowMs};
-  if (!card.runCommand(write ? 25 : 18, lba, write ? sdcc::TRANS_WR_MULTI : sdcc::TRANS_RD_MULTI,
-                       staging, count, &d, &window) || (write && !card.waitForTran(true, d))) {
-    card.ready = false;
-    return 0;
-  }
-  return uint64_t(count) * 512;
+  const bool ok = card.runCommand(write ? 25 : 18, lba,
+                                  write ? sdcc::TRANS_WR_MULTI : sdcc::TRANS_RD_MULTI,
+                                  staging, count, &d, &window) &&
+                  (!write || card.waitForTran(true, d));
+  if (!ok) card.ready = false;
+  const uint64_t transferred = ok ? uint64_t(count) * 512 : 0;
+  if (write) cache.recordWrite(lba, count, transferred);
+  return transferred;
 }
 
 bool NativeSdcc::cacheFlush(uint32_t argument, uint64_t end) {
@@ -727,6 +731,27 @@ uint32_t NativeSdcc::cacheStatus(uint64_t end) {
   return card.response;
 }
 
+// The filesystem observer supplies the final, measured marker snapshot
+// before shutdown. Ordinary B3 captures only require the block summary.
+bool NativeSdcc::stageCacheEvidence(const sdcc::g5rw::Observations &fs) {
+  if (!gate) return false;
+  IOLockLock(gate);
+  const bool ok = online && cache.stageEvidence(fs);
+  IOLockUnlock(gate);
+  return ok;
+}
+
+extern "C" bool native_sdcc_cache_observe(NativeSdcc *device,
+                                          const sdcc::g5rw::Observations *fs) {
+  return device && device == gSdccInstance && fs && device->stageCacheEvidence(*fs);
+}
+
+// Both owners retain the controller until printing has completed. One
+// raw console call per boot, with no formatting of untrusted data as code.
+static void emitCacheTelemetry(const char *line) {
+  if (line) printf("%s", line);
+}
+
 // A distinct 512-byte-sector device. IOBlockStorageDriver obtains the
 // child's media writability from reportWriteProtection, never the parent.
 class NativeSdccCache : public IOBlockStorageDevice {
@@ -743,7 +768,9 @@ class NativeSdccCache : public IOBlockStorageDevice {
   void stop(IOService *provider) override {
     IOLockLock(owner->gate);
     owner->cache.close();
+    const char *line = owner->cache.takeTelemetry();
     IOLockUnlock(owner->gate);
+    emitCacheTelemetry(line);
     IOBlockStorageDevice::stop(provider);
   }
   void free() override {
@@ -871,10 +898,12 @@ void NativeSdcc::stop(IOService *provider)
   // device operation can outlive the driver; quiescing is just closing state.
   if (gate) IOLockLock(gate);
   cache.close();
+  const char *line = cache.takeTelemetry();
   card.resetCacheSession();
   online = false;
   native_sdcc_ready = 0;
   if (gate) IOLockUnlock(gate);
+  emitCacheTelemetry(line);
   IOBlockStorageDevice::stop(provider);
 }
 

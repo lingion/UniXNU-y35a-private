@@ -2,6 +2,20 @@ name: R208 input validation
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: GitHub-hosted macOS runner label (macos-15-intel is the fallback when arm64 runners are starved)
+        required: false
+        default: macos-15
+        type: choice
+        options:
+          - macos-15
+          - macos-15-intel
+      k7_telemetry:
+        description: Enable K7 telemetry for all five InputBundle translation units
+        required: false
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/r208-input-validation.yml'
@@ -76,7 +90,7 @@ jobs:
 
   input-bundle:
     needs: contracts
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -121,10 +135,15 @@ jobs:
             XNU_AVAILABILITY_PL="$XNU_AVAILABILITY_PL" \
             installhdrs
       - name: Compile and package InputBundle
+        env:
+          Y35A_K7_TELEMETRY: ${{ inputs.k7_telemetry && '1' || '0' }}
         run: |
           python scripts/ci/compile_r208_input_bundle.py compile --repo-root . \
             --xnu-source "$RUNNER_TEMP/xnu" --generated-headers "$RUNNER_TEMP/xnu-headers" \
             --output "$RUNNER_TEMP/input-out"
+          if [ "$Y35A_K7_TELEMETRY" = 1 ]; then
+            cp "$RUNNER_TEMP/input-out/compile-report.json" "$RUNNER_TEMP/input-out/InputBundle/"
+          fi
       - name: Validate with the native builder consumer
         run: |
           python - <<'EOF'
