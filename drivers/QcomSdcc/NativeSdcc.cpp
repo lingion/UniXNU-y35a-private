@@ -11,7 +11,9 @@
 #include <kern/clock.h>
 #if defined(Y35A_SDCC_CACHE_TRIAL_VERIFIED) && Y35A_SDCC_CACHE_TRIAL_VERIFIED == 1
 #include <mach/mach_time.h>
+#if !defined(__arm64__) && !defined(__aarch64__)
 #include <pexpert/arm/boot.h>
+#endif
 #endif
 #include <pexpert/pexpert.h>
 
@@ -670,6 +672,16 @@ unsigned NativeSdcc::storeGptCheck() {
 
 #if Y35A_SDCC_CACHE_TRIAL_VERIFIED == 1
 namespace {
+bool containsToken(const char *hay, const char *needle) {
+  if (!hay || !needle || !needle[0]) return false;
+  for (const char *h = hay; *h; ++h) {
+    unsigned i = 0;
+    while (needle[i] && h[i] == needle[i]) ++i;
+    if (!needle[i]) return true;
+  }
+  return false;
+}
+
 // Match complete words on the final ARM boot field. A second spelling of a
 // reserved key, including one buried in a larger word, invalidates the request.
 // No numeric conversion, PE first/last-value policy or unbounded C-string read.
@@ -682,7 +694,7 @@ TrialMode requestedTrial() {
   memcpy(line, args->CommandLine, sizeof(line));
   unsigned end = 0;
   while (end < sizeof(line) && line[end]) {
-    const unsigned char c = line[end++];
+    const unsigned char c = static_cast<unsigned char>(line[end++]);
     // Do not interpret an apparent word inside a quoted or escaped value.
     if (c < 0x20 || c > 0x7e || c == '"' || c == '\'' || c == '\\') return TrialMode::Off;
   }
@@ -715,8 +727,8 @@ TrialMode requestedTrial() {
       for (char *p = word; *p; ++p) {
         if (*p >= 'A' && *p <= 'Z') *p += 'a' - 'A';
       }
-      if (strstr(word, "sdccw") || strstr(word, "y35a_cache_trial") ||
-          strstr(word, "y35a_cache_mode") || strstr(word, "y35a_cache_restore"))
+      if (containsToken(word, "sdccw") || containsToken(word, "y35a_cache_trial") ||
+          containsToken(word, "y35a_cache_mode") || containsToken(word, "y35a_cache_restore"))
         return TrialMode::Off;
       continue;
     }
@@ -742,7 +754,8 @@ bool readProperty(IOService *provider, const char *name, void *dst, unsigned siz
 
 void makeSentinel(uint8_t *page) {
   constexpr char line[] = "Y35A efff9d92 cache Stage-1 sectors 0..7\n";
-  for (unsigned i = 0; i < kPageBytes - 4; ++i) page[i] = line[i % (sizeof(line) - 1)];
+  for (unsigned i = 0; i < kPageBytes - 4; ++i)
+    page[i] = static_cast<uint8_t>(line[i % (sizeof(line) - 1)]);
   const uint32_t crc = sdcc::crc32(page, kPageBytes - 4);
   for (unsigned i = 0; i < 4; ++i) page[kPageBytes - 4 + i] = uint8_t(crc >> (8 * i));
 }
