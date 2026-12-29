@@ -282,6 +282,9 @@ def main() -> int:
                         help="W10-4: QcomKeyStore KeyStoreBundle archive; required iff manifest has keystore_driver_artifact")
     parser.add_argument("--keystore-driver-manifest", type=Path,
                         help="W10-4: KeyStoreBundle driver-bundle.json; required iff manifest has keystore_driver_artifact")
+    parser.add_argument("--aux-lib-archive", type=Path,
+                        help="Y35A aux-lib v6 probe archive (libY35aAux.a); optional opt-in link hook passed "
+                             "straight through to build-xnu-4903-native.py, default off when omitted")
     parser.add_argument("--libpthread-source", type=Path,
                         help="exp47: libpthread-330.250.2 checkout; required iff manifest has libpthread")
     args = parser.parse_args()
@@ -566,6 +569,8 @@ def main() -> int:
             command.extend(["--keystore-driver-archive", str(archive.resolve())])
         if args.keystore_driver_manifest:
             command.extend(["--keystore-driver-manifest", str(args.keystore_driver_manifest.resolve())])
+    if args.aux_lib_archive:
+        command.extend(["--aux-lib-archive", str(args.aux_lib_archive.resolve())])
     if lp is not None and args.libpthread_source is not None:
         command.extend(["--libpthread-source", str(args.libpthread_source.resolve())])
         for path in libpthread_patch_paths:
@@ -601,6 +606,8 @@ def main() -> int:
             "keystore_driver_manifest_sha256": (sha256(args.keystore_driver_manifest.resolve())
                                                if args.keystore_driver_manifest else None)}
            if kda is not None else {}),
+        "aux_lib_archive_sha256": (sha256(args.aux_lib_archive.resolve())
+                                   if args.aux_lib_archive else None),
         "static_verifier": str(static_verifier),
         "static_verifier_sha256": static_verifier_sha,
         "patches": [{"path": str(path), "sha256": sha256(path)} for path in patch_paths],

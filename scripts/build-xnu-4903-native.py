@@ -101,6 +101,9 @@ KEYSTORE_DRIVER_KNOWN_SYMBOLS = frozenset({
     "_native_keystore_started", "_native_keystore_tmark_ee", "_native_keystore_clients",
     "_native_keystore_calls", "_native_keystore_rejects", "_native_keystore_last_selector",
 })
+# Y35A aux-lib v6: pure link-hook default archive name (no kernel call sites yet,
+# so unlike KeyStore this has no KNOWN_SYMBOLS/BASELINE_SYMBOLS contract gate).
+AUX_LIB_DRIVER_ARCHIVE = "libY35aAux.a"
 
 
 def sha256_file(path: Path) -> str:
@@ -318,6 +321,7 @@ def make_step_command(
     libpthread_archive: Path | None = None,
     display_driver_archives: list[Path] | None = None,
     keystore_driver_archives: list[Path] | None = None,
+    aux_lib_archive: Path | None = None,
 ) -> list[str]:
     if target not in ("installhdrs", "build"):
         raise ValueError(f"unsupported XNU make target: {target}")
@@ -350,6 +354,9 @@ def make_step_command(
         other_cflags.append("-DXNU_NATIVE_DISPLAY=1")
     if keystore_driver_archives:
         other_cflags.append("-DXNU_NATIVE_KEYSTORE=1")
+    # default off: only set when --aux-lib-archive is passed.
+    if aux_lib_archive:
+        other_cflags.append("-DXNU_NATIVE_Y35A_AUX=1")
     # exp47: statically linked libpthread-330.250.2 component (order 47 registration).
     if libpthread_archive:
         other_cflags.append("-DXNU_Y35A_LIBPTHREAD=1")
@@ -380,7 +387,8 @@ def make_step_command(
         force_loads = [
             f"-Wl,-force_load,{path}"
             for path in [*(driver_archives or []), *(input_driver_archives or []),
-                         *(display_driver_archives or []), *(keystore_driver_archives or [])]
+                         *(display_driver_archives or []), *(keystore_driver_archives or []),
+                         *([aux_lib_archive] if aux_lib_archive else [])]
         ]
         if libpthread_archive:
             force_loads.append(f"-Wl,-force_load,{libpthread_archive}")
@@ -1275,6 +1283,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="QcomKeyStore KeyStoreBundle archive (libQcomKeyStore.a), force-loaded after display")
     parser.add_argument("--keystore-driver-manifest", type=Path,
                         help="KeyStoreBundle driver-bundle.json binding the keystore-applekeystore archive")
+    parser.add_argument("--aux-lib-archive", type=Path,
+                        help="Y35A aux-lib v6 probe archive (libY35aAux.a), force-loaded after keystore; "
+                             "optional opt-in link hook, default off when omitted")
     parser.add_argument("--static-verifier", type=Path,
                         help="candidate-specific offline kernel verifier")
     parser.add_argument("--static-verifier-sha256",
@@ -1377,6 +1388,7 @@ def _execute_run(
     display_driver_manifest: dict | None = None,
     keystore_driver_archives: list[Path] | None = None,
     keystore_driver_manifest: dict | None = None,
+    aux_lib_archive: Path | None = None,
 ) -> int:
     driver_archives = list(driver_archives or [])
     input_driver_archives = list(input_driver_archives or [])
@@ -1423,6 +1435,11 @@ def _execute_run(
             raise SystemExit("keystore driver manifest source path is missing")
         _copy_tree(Path(keystore_manifest_path).resolve(strict=True).parent,
                    run_root / "inputs/keystore-driver-bundle")
+    staged_aux_lib_archive = None
+    if aux_lib_archive is not None:
+        staged_aux_lib_archive = run_root / "inputs/aux-lib-archive" / aux_lib_archive.name
+        staged_aux_lib_archive.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(aux_lib_archive, staged_aux_lib_archive)
     if driver_manifest is not None:
         if args.driver_manifest is None:
             raise SystemExit("driver manifest source path is missing")
@@ -1541,6 +1558,7 @@ def _execute_run(
             input_driver_archives=staged_input_archives,
             display_driver_archives=staged_display_archives,
             keystore_driver_archives=staged_keystore_archives,
+            aux_lib_archive=staged_aux_lib_archive,
             libpthread_archive=libpthread_archive if target == "build" else None,
         )
         _run_logged(target, command, cwd=staged_source, env=env,
@@ -1723,6 +1741,8 @@ def main(argv: list[str] | None = None) -> int:
                                for path in (getattr(args, "keystore_driver_archive", None) or [])]
     keystore_driver_manifest = load_keystore_driver_integration(
         keystore_driver_archives, getattr(args, "keystore_driver_manifest", None))
+    aux_lib_archive = (Path(args.aux_lib_archive).resolve(strict=True)
+                       if getattr(args, "aux_lib_archive", None) else None)
     static_verifier = args.static_verifier.resolve(strict=True) if args.static_verifier else None
     if args.phase_a_amfi and static_verifier is None:
         raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
@@ -1779,6 +1799,8 @@ def main(argv: list[str] | None = None) -> int:
                 "path": str(args.keystore_driver_manifest.resolve(strict=True)),
                 "sha256": sha256_file(args.keystore_driver_manifest.resolve(strict=True))}}
            if keystore_driver_manifest is not None else {}),
+        "aux_lib_archive": ({"path": str(aux_lib_archive), "sha256": sha256_file(aux_lib_archive)}
+                            if aux_lib_archive is not None else None),
         "driver_contract": ({"path": str(args.driver_contract.resolve(strict=True)),
                              "sha256": sha256_file(args.driver_contract.resolve(strict=True))}
                             if args.driver_contract else None),
@@ -1809,6 +1831,7 @@ def main(argv: list[str] | None = None) -> int:
             input_driver_archives=[Path(path) for path in args.input_driver_archive],
             display_driver_archives=list(display_driver_archives),
             keystore_driver_archives=list(keystore_driver_archives),
+            aux_lib_archive=aux_lib_archive,
             libpthread_archive=(plan_root / "libpthread/libpthread_kernel_330.a"
                                 if args.libpthread_source and target == "build" else None),
         ) for target in ("installhdrs", "build")]
@@ -1828,6 +1851,7 @@ def main(argv: list[str] | None = None) -> int:
                               + (["-DXNU_NATIVE_TOUCH=1"] if input_driver_archives else [])
                               + (["-DXNU_NATIVE_DISPLAY=1"] if display_driver_archives else [])
                               + (["-DXNU_NATIVE_KEYSTORE=1"] if keystore_driver_archives else [])
+                              + (["-DXNU_NATIVE_Y35A_AUX=1"] if aux_lib_archive else [])
                               + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
                               + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
                               + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
@@ -1853,6 +1877,7 @@ def main(argv: list[str] | None = None) -> int:
         *referenced_tree_paths([overlay_input]), source, source_provenance,
         fakeroot_input, wrapper_input, *patch_paths, *xcode_paths, *driver_archives,
         *input_driver_archives, *display_driver_archives, *keystore_driver_archives,
+        *([aux_lib_archive] if aux_lib_archive else []),
     ]
     if display_driver_manifest is not None:
         input_paths.append(args.display_driver_manifest.resolve(strict=True))
@@ -1889,6 +1914,7 @@ def main(argv: list[str] | None = None) -> int:
             + (["-DXNU_NATIVE_TOUCH=1"] if input_driver_archives else [])
                               + (["-DXNU_NATIVE_DISPLAY=1"] if display_driver_archives else [])
                               + (["-DXNU_NATIVE_KEYSTORE=1"] if keystore_driver_archives else [])
+                              + (["-DXNU_NATIVE_Y35A_AUX=1"] if aux_lib_archive else [])
             + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
             + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
             + (["-DXNU_Y35A_PHASE_A_AMFI=1"] if args.phase_a_amfi else [])
@@ -1919,6 +1945,7 @@ def main(argv: list[str] | None = None) -> int:
             display_driver_manifest=display_driver_manifest,
             keystore_driver_archives=keystore_driver_archives,
             keystore_driver_manifest=keystore_driver_manifest,
+            aux_lib_archive=aux_lib_archive,
         ),
     )
 
