@@ -1286,6 +1286,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--aux-lib-archive", type=Path,
                         help="Y35A aux-lib v6 probe archive (libY35aAux.a), force-loaded after keystore; "
                              "optional opt-in link hook, default off when omitted")
+    parser.add_argument("--aux-lib-sha256",
+                        help="expected SHA-256 of --aux-lib-archive; optional, default None leaves "
+                             "aux_lib_archive verification unchanged (provenance-only, unpinned)")
     parser.add_argument("--static-verifier", type=Path,
                         help="candidate-specific offline kernel verifier")
     parser.add_argument("--static-verifier-sha256",
@@ -1743,6 +1746,10 @@ def main(argv: list[str] | None = None) -> int:
         keystore_driver_archives, getattr(args, "keystore_driver_manifest", None))
     aux_lib_archive = (Path(args.aux_lib_archive).resolve(strict=True)
                        if getattr(args, "aux_lib_archive", None) else None)
+    if aux_lib_archive is not None and getattr(args, "aux_lib_sha256", None):
+        actual_aux_lib_sha = sha256_file(aux_lib_archive)
+        if actual_aux_lib_sha != args.aux_lib_sha256:
+            raise SystemExit("aux-lib archive SHA-256 does not match --aux-lib-sha256")
     static_verifier = args.static_verifier.resolve(strict=True) if args.static_verifier else None
     if args.phase_a_amfi and static_verifier is None:
         raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
