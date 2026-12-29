@@ -1,0 +1,255 @@
+--- /dev/null
++++ b/bsd/kern/y35a_a306_probe_v10_safe.h
+@@ -0,0 +1,7 @@
++#ifndef Y35A_M7_RO_A306_H
++#define Y35A_M7_RO_A306_H
++
++/* Only the v1 dispatcher in the archive needs the full operations. */
++struct y35a_a306_ops_v10;
++
++#endif
+--- /dev/null
++++ b/bsd/kern/y35a_audio_m1_gate_v1.h
+@@ -0,0 +1,12 @@
++#ifndef Y35A_M7_RO_AUDIO_H
++#define Y35A_M7_RO_AUDIO_H
++
++#include <stdint.h>
++
++struct y35a_audio_m1_rail_id {
++    uint8_t type;
++    uint8_t subtype;
++    uint8_t verified;
++};
++
++#endif
+--- /dev/null
++++ b/bsd/kern/y35a_spmi_pm8916_status_ro_v1.h
+@@ -0,0 +1,22 @@
++#ifndef Y35A_M7_RO_PM8916_H
++#define Y35A_M7_RO_PM8916_H
++
++#include <stdint.h>
++
++#define Y35A_PM8916_SID ((uint8_t)1)
++#define Y35A_PM8916_L4_BASE ((uint16_t)0x4300)
++#define Y35A_PM8916_L5_BASE ((uint16_t)0x4400)
++#define Y35A_PM8916_L6_BASE ((uint16_t)0x4500)
++#define Y35A_PM8916_L7_BASE ((uint16_t)0x4600)
++#define Y35A_PM8916_REG_TYPE_OFF ((uint16_t)0x04)        /* identity: TYPE */
++#define Y35A_PM8916_REG_SUBTYPE_OFF ((uint16_t)0x05)     /* identity: SUBTYPE */
++#define Y35A_PM8916_REG_ENABLE_CTL_OFF ((uint16_t)0x46)  /* bit7 = EN, read-only check */
++#define Y35A_PM8916_ENABLE_CTL_EN_BIT ((uint8_t)0x80)    /* bit7 */
++#define Y35A_PM8916_REG_INT_RT_STS_OFF ((uint16_t)0x10)  /* raw only; VREG_OK bit UNVERIFIED */
++
++static inline int y35a_pm8916_enable_ctl_en(uint8_t enable_ctl_raw)
++{
++    return (enable_ctl_raw & Y35A_PM8916_ENABLE_CTL_EN_BIT) != 0;
++}
++
++#endif
+--- /dev/null
++++ b/bsd/kern/y35a_wcnss_firmware_gate_v2.h
+@@ -0,0 +1,28 @@
++#ifndef Y35A_M7_RO_WCNSS_H
++#define Y35A_M7_RO_WCNSS_H
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Borrowed, immutable buffers. name is a NUL-terminated basename. */
++struct y35a_wcnss_file_v2 {
++    const char *name;
++    const uint8_t *data;
++    size_t size;
++};
++
++/* The unordered set contains wcnss.mdt and all eight split files. nv_size
++ * is the separate WCNSS_qcom_wlan_nv.bin length. Checks layout, not PAS auth. */
++bool y35a_wcnss_firmware_valid_v2(const struct y35a_wcnss_file_v2 *files,
++                                  size_t count, size_t nv_size);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+--- /dev/null
++++ b/bsd/kern/Y35aPsholdHooks_v2.h
+@@ -0,0 +1,18 @@
++#ifndef Y35A_M7_RO_PSHOLD_H
++#define Y35A_M7_RO_PSHOLD_H
++
++#include <mach/boolean.h>
++#include <mach/vm_types.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++extern boolean_t y35a_pshold_mmio_verified(vm_offset_t pa, vm_size_t size);
++extern boolean_t y35a_pshold_pmic_ready(boolean_t reboot);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+--- /dev/null
++++ b/bsd/kern/y35a_m7_probe_table_v1.h
+@@ -0,0 +1,126 @@
++#ifndef Y35A_M7_PROBE_TABLE_V1_H
++#define Y35A_M7_PROBE_TABLE_V1_H
++
++#include "y35a_m7_boot_mask_v2.h"
++#include "y35a_a306_probe_v10_safe.h"
++#include "y35a_audio_m1_gate_v1.h"
++#include "y35a_spmi_pm8916_status_ro_v1.h"
++#include "y35a_wcnss_firmware_gate_v2.h"
++#include "Y35aPsholdHooks_v2.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Borrow only the read side of y35a_audio_m1_beep_v5_safe. Both exported
++ * playback entry points can write, including stop during pending cleanup.
++ * Set reads_verified to 1 only for pinned, side-effect-free board reads. */
++struct y35a_m7_audio_ro_v1 {
++    void *ctx;
++    int (*spmi_read8)(void *, uint32_t sid, uint32_t address, uint32_t *byte);
++    int (*read_func_sel)(void *, uint32_t gpio, uint32_t *selector);
++    struct y35a_audio_m1_rail_id expected[4];  /* L4 through L7 */
++    unsigned reads_verified;
++};
++
++/* Zero-initialize and keep all inputs immutable for the synchronous dispatch.
++ * The board chooses the PMIC status to inspect (FALSE halt, TRUE restart).
++ * Neither a v2 mode nor a successful observation grants write authority. */
++struct y35a_m7_probe_inputs_v1 {
++    const struct y35a_a306_ops_v10 *a306_m1;
++    const struct y35a_m7_audio_ro_v1 *audio;
++    const struct y35a_wcnss_file_v2 *files;
++    size_t file_count;
++    size_t nv_size;
++    boolean_t pshold_reboot;
++};
++
++static inline int y35a_m7_rail_byte_v1(const struct y35a_m7_audio_ro_v1 *audio,
++                                       uint32_t address, uint8_t *byte)
++{
++    uint32_t value = UINT32_MAX;
++    if (audio->spmi_read8(audio->ctx, Y35A_PM8916_SID, address, &value) != 0 ||
++        value > UINT8_MAX)
++        return -1;
++    *byte = (uint8_t)value;
++    return 0;
++}
++
++/* Follow the v5 check_rails/prepare prefix, ending before amplifier access.
++ * Map a blocked prerequisite to HOLD and an incomplete transfer to STOP. */
++static inline enum y35a_m7_status_v1 y35a_m7_audio_v5_ro(void *ctx)
++{
++    static const uint16_t bases[] = {Y35A_PM8916_L4_BASE, Y35A_PM8916_L5_BASE,
++                                     Y35A_PM8916_L6_BASE, Y35A_PM8916_L7_BASE};
++    static const uint8_t pins[] = {112, 117, 118, 119};
++    const struct y35a_m7_probe_inputs_v1 *in = (const struct y35a_m7_probe_inputs_v1 *)ctx;
++    const struct y35a_m7_audio_ro_v1 *audio = in ? in->audio : NULL;
++    if (!audio || audio->reads_verified != 1 || !audio->spmi_read8 || !audio->read_func_sel)
++        return Y35A_M7_HOLD;
++    for (unsigned i = 0; i < 4; ++i) {
++        if (audio->expected[i].verified != 1) return Y35A_M7_HOLD;
++    }
++    for (unsigned i = 0; i < 4; ++i) {
++        uint8_t byte;
++        if (y35a_m7_rail_byte_v1(audio, bases[i] + Y35A_PM8916_REG_TYPE_OFF, &byte))
++            return Y35A_M7_STOP;
++        if (byte != audio->expected[i].type) return Y35A_M7_HOLD;
++        if (y35a_m7_rail_byte_v1(audio, bases[i] + Y35A_PM8916_REG_SUBTYPE_OFF, &byte))
++            return Y35A_M7_STOP;
++        if (byte != audio->expected[i].subtype) return Y35A_M7_HOLD;
++        if (y35a_m7_rail_byte_v1(audio, bases[i] + Y35A_PM8916_REG_ENABLE_CTL_OFF, &byte))
++            return Y35A_M7_STOP;
++        if (!y35a_pm8916_enable_ctl_en(byte)) return Y35A_M7_HOLD;
++    }
++    for (unsigned i = 0; i < 4; ++i) {
++        uint8_t raw;  /* INT_RT_STS is diagnostic only. */
++        if (y35a_m7_rail_byte_v1(audio, bases[i] + Y35A_PM8916_REG_INT_RT_STS_OFF, &raw))
++            return Y35A_M7_STOP;
++    }
++    for (unsigned i = 0; i < 4; ++i) {
++        uint32_t selector = UINT32_MAX;
++        if (audio->read_func_sel(audio->ctx, pins[i], &selector) != 0 || selector == UINT32_MAX)
++            return Y35A_M7_STOP;
++        if (selector != 1) return Y35A_M7_HOLD;
++    }
++    return Y35A_M7_PASS;
++}
++
++static inline enum y35a_m7_status_v1 y35a_m7_wcnss_v2_ro(void *ctx)
++{
++    const struct y35a_m7_probe_inputs_v1 *in = (const struct y35a_m7_probe_inputs_v1 *)ctx;
++    if (!in || !in->files || !in->file_count || !in->nv_size) return Y35A_M7_HOLD;
++    /* The v1 slot describes file layout alone, independent of the HAL boot gate. */
++    return y35a_wcnss_firmware_valid_v2(in->files, in->file_count, in->nv_size)
++        ? Y35A_M7_PASS : Y35A_M7_STOP;
++}
++
++static inline enum y35a_m7_status_v1 y35a_m7_pshold_status_ro(void *ctx)
++{
++    const struct y35a_m7_probe_inputs_v1 *in = (const struct y35a_m7_probe_inputs_v1 *)ctx;
++    if (!in) return Y35A_M7_HOLD;
++    if (in->pshold_reboot != FALSE && in->pshold_reboot != TRUE) return Y35A_M7_STOP;
++    const boolean_t mmio = y35a_pshold_mmio_verified(0x004ab000u, 0x1000u);
++    const boolean_t pmic = y35a_pshold_pmic_ready(in->pshold_reboot);
++    if ((mmio != FALSE && mmio != TRUE) || (pmic != FALSE && pmic != TRUE))
++        return Y35A_M7_STOP;
++    return mmio == TRUE && pmic == TRUE ? Y35A_M7_PASS : Y35A_M7_HOLD;
++}
++
++/* Pass &table to y35a_m7_probe_dispatch_v1 or y35a_m7_probe_dispatch_v2
++ * with the original line and capacity. Binding itself performs no probes.
++ * v1 alone calls y35a_a306_probe_v10_safe and maps M1_OK/HOLD/other to
++ * PASS/HOLD/STOP. v2 validates the full word before projecting bits 0..3. */
++static inline struct y35a_m7_probes_v1 y35a_m7_probe_table_v1(struct y35a_m7_probe_inputs_v1 *in)
++{
++    const struct y35a_m7_probes_v1 table = {
++        in ? in->a306_m1 : NULL, in, y35a_m7_audio_v5_ro,
++        y35a_m7_wcnss_v2_ro, y35a_m7_pshold_status_ro
++    };
++    return table;
++}
++
++#ifdef __cplusplus
++}
++#endif
++#endif
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1238,6 +1238,7 @@
+ 
+ #include "y35a_m7_boot_reader_v2.h"
+ #ifdef Y35A_M7_BOOT_CALLER
++#include "y35a_m7_probe_table_v1.h"
+ extern void IOLog(const char *format, ...) __printflike(1, 2);
+ 
+ static void
+@@ -1259,8 +1260,12 @@
+ 	 * of the shutdown mode. Missing board bindings still produce HOLD. */
+ 	char request[] = "y35a_m7=0";
+ 	request[sizeof(request) - 2] = "0123456789abcdef"[fields.probes];
++	/* Keep board inputs empty. The status query uses the default halt
++	 * selector regardless of the command line's shutdown mode. */
++	struct y35a_m7_probe_inputs_v1 inputs = {0};
++	const struct y35a_m7_probes_v1 probes = y35a_m7_probe_table_v1(&inputs);
+ 	const struct y35a_m7_result_v1 result =
+-	    y35a_m7_probe_dispatch_v1(request, sizeof(request), NULL);
++	    y35a_m7_probe_dispatch_v1(request, sizeof(request), &probes);
+ 	IOLog("Y35A M7 requested=0x%x passed=0x%x held=0x%x stopped=0x%x invalid=%u\n",
+ 	    (unsigned)result.requested, (unsigned)result.passed, (unsigned)result.held,
+ 	    (unsigned)result.stopped, (unsigned)result.invalid);
