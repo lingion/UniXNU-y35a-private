@@ -52,7 +52,7 @@ def _limit_pshold_adt(build_tree):
 
 
 @_limit_pshold_adt
-def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,publish_pshold=False,memory_map=None,display=None,debug_enabled=False,chip_id=None,maxvnodes=None,device_profile=None):
+def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm_reset_prepared=False,publish_pshold=False,memory_map=None,display=None,debug_enabled=False,chip_id=None,maxvnodes=None,device_profile=None,product_id=None,soc_generation=None):
     if len(random_seed)!=64:raise ValueError('XNU random-seed must contain 64 supplied entropy bytes')
     if (physical_base%4096 or memory_size<0x10000000 or memory_size%0x200000 or
         not any(start<=physical_base and physical_base+memory_size<=end for start,end in RAM_RANGES)):
@@ -115,10 +115,25 @@ def make_tree(*,random_seed,physical_base=0xa0000000,memory_size=0x10000000,warm
             ('width',struct.pack('<I',display['width'])),('height',struct.pack('<I',display['height'])),
             ('stride',struct.pack('<I',display['stride'])),('format',b'r8g8b8\0'),
             ('unixnu,source',b'lk2nd-continuous-splash\0')])] if display else []),
-        node('product',[('product-name',product_name),('model',product_model)]),
+        node('product',[
+            ('product-name',product_name),('model',product_model),
+            # Opt-in only (MobileGestalt device_map.c keys its product table on
+            # /product/product-id, see device_map.c:55 "invalid product id").
+            # Omitted by default -- zero byte change. This session could not
+            # independently verify the real N61AP product-id byte payload
+            # (see AWS-goal1-appiconmask-and-mg-rootcause.md); caller supplies
+            # verified bytes, none are hardcoded here.
+            *((('product-id',bytes(product_id)),) if product_id is not None else ()),
+        ]),
         node('arm-io',[
             ('device_type',b'qcom-msm8916\0'),('#address-cells',struct.pack('<I',2)),
             ('#size-cells',struct.pack('<I',2)),('ranges',struct.pack('<QQQ',0,SOC_BASE,0x10000000-SOC_BASE)),
+            # Opt-in only (MobileGestalt utility.c reads /arm-io soc-generation,
+            # see utility.c:605 copyDeviceTreeProperty failure). Omitted by
+            # default -- zero byte change. Exact string for iPhone7,2/A8 not
+            # independently confirmed this session (real dumps checked were
+            # H13-era chips only); caller supplies verified bytes.
+            *((('soc-generation',bytes(soc_generation)),) if soc_generation is not None else ()),
         ],[
             node('intc',[('compatible',b'qcom,msm-qgic2\0arm,gic-400\0'),
                 ('AAPL,phandle',struct.pack('<I',1)),('interrupt-controller',b''),
