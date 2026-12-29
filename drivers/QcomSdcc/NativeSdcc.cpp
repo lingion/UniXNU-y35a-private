@@ -342,17 +342,23 @@ inline uint32_t gptLe32(const uint8_t *p) {
   return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
 }
 
-// Bit-at-a-time CRC32 (IEEE 802.3 / zip poly 0xEDB88320) -- the GPT header
-// and partition-array checksum algorithm, self-contained so this read-only
-// diagnostic adds no new header dependency.
-uint32_t gptCrc32(const uint8_t *data, uint32_t len) {
-  uint32_t crc = 0xffffffffu;
+// Streaming CRC32 (IEEE 802.3 / zip poly 0xEDB88320) -- the GPT header and
+// partition-array checksum algorithm, split into init/update/final so the
+// backup partition-array check below (verifyBackupTableStreaming) can run
+// it sector-by-sector instead of materializing the whole table. No new
+// header dependency.
+inline uint32_t crc32Init() { return 0xffffffffu; }
+inline uint32_t crc32Update(uint32_t crc, const uint8_t *data, uint32_t len) {
   for (uint32_t i = 0; i < len; ++i) {
     crc ^= data[i];
     for (unsigned b = 0; b < 8; ++b)
       crc = (crc >> 1) ^ (0xedb88320u & (uint32_t(0) - (crc & 1u)));
   }
-  return ~crc;
+  return crc;
+}
+inline uint32_t crc32Final(uint32_t crc) { return ~crc; }
+uint32_t gptCrc32(const uint8_t *data, uint32_t len) {
+  return crc32Final(crc32Update(crc32Init(), data, len));
 }
 
 bool gptHeaderValid(const uint8_t *h, uint64_t expectMyLba, uint64_t expectAltLba, uint64_t sectors) {
@@ -376,6 +382,34 @@ extern "C" int PE_parse_boot_argn(const char *arg_string, void *arg_ptr, int max
 bool sdccGptRoEnabled() {
   int v = 0;
   return PE_parse_boot_argn("y35a_sdcc_gpt_ro", &v, sizeof(v)) != 0 && v != 0;
+}
+
+// v3: compares the backup GPT partition array against the already-verified
+// primary table (`expect`, `expectBytes` long) sector-by-sector, through a
+// single 512-byte stack buffer, instead of materializing up to
+// kMaxGptTableBytes (16 KiB) on the stack -- the confirmed live-silicon
+// panic (sleh_invalid_stack <- sdccCollectCacheGpt <- __bzero <-
+// NativeSdcc::start, v119 Run 1). noinline keeps this one 512-byte buffer
+// out of sdccCollectCacheGpt's own frame: the two frames are never live at
+// the same stack depth beyond an ordinary call, so splitting them does not
+// add to the 16 KiB kernel thread stack budget. Any sector read failure or
+// byte mismatch rejects immediately, without reading the remaining sectors.
+__attribute__((noinline)) bool verifyBackupTableStreaming(
+    SdciController<SdccPorts> &card, uint64_t backupEntryLba,
+    uint64_t expectBytes, const uint8_t *expect, uint32_t expectCrc) {
+  uint32_t sectorCount = static_cast<uint32_t>((expectBytes + 511) / 512);
+  uint32_t crc = crc32Init();
+  for (uint32_t s = 0; s < sectorCount; ++s) {
+    uint8_t sector[512];
+    if (!card.readSectors(static_cast<uint32_t>(backupEntryLba) + s, 1u, sector))
+      return false;
+    uint64_t off = uint64_t(s) * 512;
+    unsigned chunk = static_cast<unsigned>(
+        (expectBytes - off < 512) ? (expectBytes - off) : 512u);
+    crc = crc32Update(crc, sector, chunk);
+    if (memcmp(expect + off, sector, chunk)) return false;
+  }
+  return crc32Final(crc) == expectCrc;
 }
 
 // Orchestration: read primary (LBA 1) and backup (LBA 30,535,679) headers,
@@ -423,25 +457,20 @@ void sdccCollectCacheGpt(SdciController<SdccPorts> &card, uint64_t sectors,
                            static_cast<uint32_t>((tableBytes + 511) / 512), scratch) ||
         gptCrc32(scratch, static_cast<uint32_t>(tableBytes)) != gptLe32(primary + kGptTableCrcOff)) {
       pairOK = false;
+    } else if (!verifyBackupTableStreaming(card, backupEntryLba, backupTableBytes,
+                                            scratch, gptLe32(backup + kGptTableCrcOff))) {
+      pairOK = false;
     } else {
-      uint8_t backupTable[kMaxGptTableBytes];
-      if (!card.readSectors(static_cast<uint32_t>(backupEntryLba),
-                             static_cast<uint32_t>((backupTableBytes + 511) / 512), backupTable) ||
-          gptCrc32(backupTable, static_cast<uint32_t>(backupTableBytes)) != gptLe32(backup + kGptTableCrcOff) ||
-          memcmp(scratch, backupTable, static_cast<size_t>(tableBytes))) {
-        pairOK = false;
-      } else {
-        const uint8_t kCacheName[12] = {'c', 0, 'a', 0, 'c', 0, 'h', 0, 'e', 0, 0, 0};
-        for (uint32_t i = 0; i < numEntries; ++i) {
-          const uint8_t *e = scratch + uint64_t(i) * entrySize;
-          if (!memcmp(e + kEntryNameOff, kCacheName, sizeof(kCacheName))) {
-            for (unsigned j = 0; j < entrySize; ++j) entrySnapshot[j] = e[j];
-            cacheEntry = entrySnapshot;
-            break;
-          }
+      const uint8_t kCacheName[12] = {'c', 0, 'a', 0, 'c', 0, 'h', 0, 'e', 0, 0, 0};
+      for (uint32_t i = 0; i < numEntries; ++i) {
+        const uint8_t *e = scratch + uint64_t(i) * entrySize;
+        if (!memcmp(e + kEntryNameOff, kCacheName, sizeof(kCacheName))) {
+          for (unsigned j = 0; j < entrySize; ++j) entrySnapshot[j] = e[j];
+          cacheEntry = entrySnapshot;
+          break;
         }
-        if (!cacheEntry) pairOK = false;
       }
+      if (!cacheEntry) pairOK = false;
     }
   }
   logCacheGpt(pairOK, sectors, primary, cacheEntry);

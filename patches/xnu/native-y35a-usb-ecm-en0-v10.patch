@@ -209,7 +209,7 @@ new file mode 100644
 +        y35a_ecm_put32(qh + offsetof(struct y35a_ecm_dqh, next), 1);
 +        y35a_ecm_put32(qh + offsetof(struct y35a_ecm_dqh, token), 0);
 +    }
-+    memset(c->arena + skip, 0, Y35A_CI_ARENA - skip);
++    dmaZero(c->arena + skip, Y35A_CI_ARENA - skip);
 +    for (size_t i = live ? 1 : 0; i < sizeof(slots) / sizeof(slots[0]); ++i) {
 +        int error = y35a_ci_init_head(c, slots[i]);
 +        if (error)
@@ -343,7 +343,7 @@ new file mode 100644
 +    y35a_ci_write(c, Y35A_CI_LIST, 0);
 +    y35a_ci_write(c, Y35A_CI_SETUP, y35a_ci_read(c, Y35A_CI_SETUP));
 +    y35a_ci_write(c, Y35A_CI_STS, y35a_ci_read(c, Y35A_CI_STS));
-+    memset(c->arena, 0, Y35A_CI_ARENA);
++    dmaZero(c->arena, Y35A_CI_ARENA);
 +    y35a_ci_cache(c, c->arena, Y35A_CI_ARENA, Y35A_CI_CLEAN_INVALIDATE);
 +    /* A failed ULPI clear must not be forgotten: stay DRAINING with
 +     * pullup_set intact so the next disconnect() retries the clear. */
@@ -527,7 +527,7 @@ new file mode 100644
 +    if (bytes == NULL || zlp != (len % y35a_ecm_bulk_mps(&c->ecm) == 0))
 +        return EINVAL;
 +    uint8_t *buf = c->arena + Y35A_CI_TX_BUF;
-+    memcpy(buf, bytes, len);
++    dmaCopyTo(buf, bytes, len); /* buf is c->arena + Y35A_CI_TX_BUF */
 +    return y35a_ci_prime(c, Y35A_ECM_EP1_IN, buf, len, zlp);
 +}
 +
@@ -632,7 +632,7 @@ new file mode 100644
 +        y35a_ci_write(c, Y35A_CI_SETUP, 1);
 +        y35a_ci_write(c, Y35A_CI_CMD, y35a_ci_read(c, Y35A_CI_CMD) | Y35A_CI_SUTW);
 +        y35a_ci_cache(c, qh, Y35A_ECM_QH_STRIDE, Y35A_CI_INVALIDATE);
-+        memcpy(setup, qh + offsetof(struct y35a_ecm_dqh, setup), sizeof(setup));
++        dmaCopyFrom(setup, qh + offsetof(struct y35a_ecm_dqh, setup), sizeof(setup));
 +        y35a_ci_barrier(c);
 +        const uint32_t cmd = y35a_ci_read(c, Y35A_CI_CMD);
 +        y35a_ci_write(c, Y35A_CI_CMD, cmd & ~(uint32_t)Y35A_CI_SUTW);
@@ -653,7 +653,7 @@ new file mode 100644
 +    if (reply.len > Y35A_CI_NOTIFY_BUF - Y35A_CI_CONTROL_BUF)
 +        return EMSGSIZE;
 +    uint8_t *buf = c->arena + Y35A_CI_CONTROL_BUF;
-+    memcpy(buf, reply.data, reply.len);
++    dmaCopyTo(buf, reply.data, reply.len); /* buf is c->arena + Y35A_CI_CONTROL_BUF */
 +    if (setup[0] == 0x82 && setup[1] == Y35A_ECM_GET_STATUS) {
 +        const unsigned reg = Y35A_CI_CTRL0 + 4u * (setup[4] & 15u);
 +        const unsigned shift = (setup[4] & 0x80u) ? 16 : 0;
@@ -1063,7 +1063,7 @@ new file mode 100644
 +    /* OUT targets the local ifnet. Its unicast address is independent of
 +     * both the host receive filter and the host's iMACAddress. */
 +    if (len >= Y35A_EN0_MIN_FRAME && len <= Y35A_EN0_MAX_FRAME && !(bytes[0] & 1u) &&
-+        memcmp(bytes, usb->en0->mac, sizeof(usb->en0->mac)) != 0)
++        !dmaEq(bytes, usb->en0->mac, sizeof(usb->en0->mac)))
 +        return 0;
 +    return y35a_en0_input(usb->en0, bytes, len);
 +}
@@ -1275,7 +1275,7 @@ new file mode 100644
 +    const size_t len = speed ? 16 : 8;
 +    if (capacity < len)
 +        return 0;
-+    memset(dst, 0, len);
++    dmaZero(dst, len); /* dst is always c->arena + Y35A_CI_NOTIFY_BUF */
 +    dst[0] = 0xa1;
 +    if (speed) {
 +        dst[1] = 0x2a;
@@ -1406,7 +1406,7 @@ new file mode 100644
 +    memset(&qh, 0, sizeof(qh));
 +    y35a_ecm_put32(qh.cap, cap);
 +    y35a_ecm_put32(qh.next, link);
-+    memcpy(dst, &qh, sizeof(qh));
++    dmaCopyTo(dst, &qh, sizeof(qh)); /* dst is a dQH slot in c->arena */
 +    *phys = self;
 +    return 0;
 +}
@@ -1455,7 +1455,7 @@ new file mode 100644
 +        y35a_ecm_put32(td.page[i], page);
 +        done += chunk;
 +    }
-+    memcpy(dst, &td, sizeof(td));
++    dmaCopyTo(dst, &td, sizeof(td)); /* dst is a dTD slot in c->arena */
 +    *phys = self;
 +    return 0;
 +}
@@ -1465,7 +1465,7 @@ diff --git a/iokit/Kernel/y35a_en0_dummy_core.h b/iokit/Kernel/y35a_en0_dummy_co
 new file mode 100644
 --- /dev/null
 +++ b/iokit/Kernel/y35a_en0_dummy_core.h
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,321 @@
 +#ifndef Y35A_EN0_DUMMY_CORE_H
 +#define Y35A_EN0_DUMMY_CORE_H
 +
@@ -1483,6 +1483,59 @@ new file mode 100644
 +#include <stdio.h>
 +#include <string.h>
 +#endif
++
++/* v10: byte-at-a-time helpers for the DMA arena, which the platform maps
++ * kIOMapInhibitCache (live silicon realizes this as Device/strictly-ordered
++ * memory: see Y35AUsbEcm.cpp ciAllocate). Device memory permits only single,
++ * naturally aligned accesses; vectorized libc memcpy/memset/memcmp/memmove
++ * issue unaligned multi-byte NEON ldp/stp loads/stores and fault with an
++ * Unaligned kernel data abort (DFSC 0x21) the instant they land on such a
++ * buffer mid-copy, as confirmed on v119 Run 1b (far=rxBuf+14).
++ *
++ * Each loop touches its DMA-side pointer through a volatile qualifier. That
++ * is load-bearing, not decorative: LLVM's loop-idiom-recognize pass may
++ * otherwise refold an innocent byte-copy loop at -O2 straight back into a
++ * call to __memcpy/__memset/__memcmp, which reintroduces the exact fault
++ * this file exists to remove. A volatile access can never be coalesced,
++ * reordered past, or elided by that pass, so the byte-at-a-time shape (and
++ * the single-byte, trivially aligned ldrb/strb it lowers to) survives
++ * optimization. Only the DMA-facing pointer needs the qualifier; the normal
++ * side may be hot/cold reordered freely without risk. */
++
++static inline void dmaCopyTo(void *dma_dst, const void *sw_src, size_t len)
++{
++    volatile uint8_t *d = (volatile uint8_t *)dma_dst;
++    const uint8_t *s = (const uint8_t *)sw_src;
++    for (size_t i = 0; i < len; ++i)
++        d[i] = s[i];
++}
++
++static inline void dmaCopyFrom(void *sw_dst, const void *dma_src, size_t len)
++{
++    uint8_t *d = (uint8_t *)sw_dst;
++    volatile const uint8_t *s = (volatile const uint8_t *)dma_src;
++    for (size_t i = 0; i < len; ++i)
++        d[i] = s[i];
++}
++
++static inline void dmaZero(void *dma_dst, size_t len)
++{
++    volatile uint8_t *d = (volatile uint8_t *)dma_dst;
++    for (size_t i = 0; i < len; ++i)
++        d[i] = 0;
++}
++
++/* dma_a is the (possibly) DMA-mapped side; sw_b is plain memory. Mirrors
++ * memcmp(...) == 0 / != 0 call sites: returns 1 when equal, 0 otherwise. */
++static inline int dmaEq(const void *dma_a, const void *sw_b, size_t len)
++{
++    volatile const uint8_t *a = (volatile const uint8_t *)dma_a;
++    const uint8_t *b = (const uint8_t *)sw_b;
++    uint8_t diff = 0;
++    for (size_t i = 0; i < len; ++i)
++        diff = (uint8_t)(diff | (uint8_t)(a[i] ^ b[i]));
++    return diff == 0;
++}
 +
 +#define Y35A_EN0_BOARD_ID UINT32_C(0x59333541) /* ASCII Y35A */
 +enum {
@@ -1619,7 +1672,11 @@ new file mode 100644
 +        return y35a_en0_drop(&sc->drop_full, ENOBUFS);
 +    unsigned tail = (q->head + q->count) % Y35A_EN0_DEPTH;
 +    struct y35a_en0_frame *slot = &q->slots[tail];
-+    memcpy(slot->bytes, bytes, len);
++    /* bytes may be the live DMA rx arena (RX path, via y35a_ecm_bulk_out)
++     * or plain mbuf-staged memory (TX path, via mbuf_copydata). Always use
++     * the DMA-safe byte copy: correct and safe either way, and len is at
++     * most Y35A_EN0_MAX_FRAME so the lost vectorization is negligible. */
++    dmaCopyFrom(slot->bytes, bytes, len);
 +    slot->len = (uint16_t)len;
 +    ++q->count;
 +    return 0;
