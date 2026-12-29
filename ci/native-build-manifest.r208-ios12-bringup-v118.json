@@ -308,6 +308,7 @@
   "input_driver_artifact": {
     "archive": {
       "name": "libQcomInput.a",
+      "path": "libQcomInput.a",
       "sha256": "57b6242b9c87d014b4fa7b5cc16ceceba95c6cb0d73ee29c99ca29d64ae43256",
       "size": 143872
     },
