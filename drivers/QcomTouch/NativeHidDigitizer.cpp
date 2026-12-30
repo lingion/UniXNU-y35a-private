@@ -339,6 +339,14 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
   (void)PE_parse_boot_argn("y35a_vkey_home_v2", &vkeyHomeV2, sizeof(vkeyHomeV2));
   homeHitCfg.enabled = (vkeyHomeV2 == 1);
 #endif
+  {
+    uint32_t menuSwitcher = 1;
+    (void)PE_parse_boot_argn(y35a_leftkey_recents::kBootArg, &menuSwitcher,
+                             sizeof(menuSwitcher));
+    leftKeyRecents.setBootArg(menuSwitcher);
+    if (menuSwitcher != 0) homeHitCfg.captureMenu = true;
+  }
+  leftKeyRecents.setEmit(&NativeHidDigitizer::LeftKeyEmitTrampoline, this);
   homeHit.setConfig(homeHitCfg);
   homeBridge.SetEdgeCallback(&NativeHidDigitizer::HomeBridgeTrampoline, this);
   if (homeHitCfg.enabled) {
@@ -546,6 +554,8 @@ void NativeHidDigitizer::stopPolling() {
     pollTimer = nullptr;
   }
   if (pollLoop) { pollLoop->release(); pollLoop = nullptr; }
+  // Left key: a synthetic Home still held must not outlive the poll loop.
+  leftKeyRecents.abort(mach_absolute_time());
 #if NATIVE_HID_PHASEB && HIDSHIM_PHASEC_WIRE12
   // Drain before releasing the peer or any of its mapped registers.
 #if Y35A_K7_TELEMETRY
@@ -801,8 +811,16 @@ bool NativeHidDigitizer::pollFrame() {
 #if HIDSHIM_PHASEC_WIRE12
       // F11 owns Home. Merge simultaneous fingers before dispatching to
       // the same Consumer peer that receives the three physical keys.
-      if (pressEdge) homeBridge.OnVkeyEdge(hitKey, true, readDone);
-      if (releaseEdge) homeBridge.OnVkeyEdge(hitKey, false, readDone);
+      bool menuConsumed = false;
+      if (pressEdge) {
+        menuConsumed = leftKeyRecents.onEdge(hitKey, true, readDone);
+        if (!menuConsumed) homeBridge.OnVkeyEdge(hitKey, true, readDone);
+      }
+      if (releaseEdge) {
+        menuConsumed = leftKeyRecents.onEdge(hitKey, false, readDone) || menuConsumed;
+        if (!menuConsumed) homeBridge.OnVkeyEdge(hitKey, false, readDone);
+      }
+      if (pressEdge || releaseEdge) pumpLeftKey(readDone);
 #if Y35A_K7_TELEMETRY
       if (peer) peer->k7Home(fg.id, fg.on, rawX, rawY);
 #endif
@@ -824,6 +842,26 @@ bool NativeHidDigitizer::pollFrame() {
 #endif
   __atomic_fetch_add(&native_hid_frames, 1, __ATOMIC_RELAXED);
   return true;
+}
+
+void NativeHidDigitizer::LeftKeyEmitTrampoline(bool down, uint64_t ts, void *ctx) {
+#if HIDSHIM_PHASEC_WIRE12
+  NativeHidDigitizer *self = static_cast<NativeHidDigitizer *>(ctx);
+  if (self && self->events) {
+    HidShimButtons *btn = self->events->buttonsPeer();
+    if (btn) btn->dispatchKey(0x40 /* Consumer Home */, down, ts);
+  }
+#else
+  (void)down; (void)ts; (void)ctx;
+#endif
+}
+
+// pollFrame runs on the poll work loop. The 8 ms poll timer normally drives
+// the next step; pumpLeftKey() fires it at once when the loop was asleep or
+// the step is already due, and never re-arms anything when idle.
+void NativeHidDigitizer::pumpLeftKey(uint64_t now) {
+  const uint32_t ms = leftKeyRecents.tick(now);
+  if (ms != 0 && pollTimer) (void)pollTimer->setTimeoutMS(ms);
 }
 
 void NativeHidDigitizer::HomeBridgeTrampoline(uint32_t usage, bool down,

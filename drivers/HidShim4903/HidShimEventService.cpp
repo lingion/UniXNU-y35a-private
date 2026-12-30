@@ -506,15 +506,37 @@ IOReturn HidShimEventService::injectSwipe(uint32_t x0, uint32_t y0, uint32_t x1,
   _swipeContact = c;
   IOLockUnlock(_lock);
   IOReturn rc = dispatchDigitizerEvent(&c, 1, mach_absolute_time());
-  IOSleep(durationMs);
-  if (rc == kIOReturnSuccess) {
-    c.x = x1;
-    c.y = y1;
+
+  // Step the contact across the full duration at kSwipeStepMs (8 ms), the same
+  // 125 Hz cadence swipeTestTick uses, so SpringBoard receives a continuous
+  // pan trajectory instead of a down, a still hold, a jump and an instant lift.
+  // A duration below one step still emits one interpolated move.
+  uint32_t steps = durationMs / hidwire12::kSwipeStepMs;
+  if (steps < 1) steps = 1;
+  const int64_t dx = int64_t(x1) - int64_t(x0);
+  const int64_t dy = int64_t(y1) - int64_t(y0);
+  const int64_t wholeX = dx / int64_t(steps);
+  const int64_t wholeY = dy / int64_t(steps);
+  const int64_t fracX = dx % int64_t(steps);
+  const int64_t fracY = dy % int64_t(steps);
+  for (uint32_t i = 1; rc == kIOReturnSuccess && i <= steps; ++i) {
+    // Split the division so no product of displacement and step index can
+    // overflow, and land exactly on the requested endpoint on the last step.
+    c.x = i == steps ? x1
+                     : uint32_t(int64_t(x0) + wholeX * int64_t(i) +
+                                fracX * int64_t(i) / int64_t(steps));
+    c.y = i == steps ? y1
+                     : uint32_t(int64_t(y0) + wholeY * int64_t(i) +
+                                fracY * int64_t(i) / int64_t(steps));
     IOLockLock(_lock);
     _swipeContact = c;
     IOLockUnlock(_lock);
+    IOSleep(hidwire12::kSwipeStepMs);
     rc = dispatchDigitizerEvent(&c, 1, mach_absolute_time());
   }
+
+  // Keep the final move in its own event batch before the lift.
+  IOSleep(hidwire12::kSwipeStepMs);
   IOLockLock(_lock);
   _swipeHeld = false;
   IOLockUnlock(_lock);
@@ -677,6 +699,10 @@ void HidShimEventService::selectWireClientLocked(HidShimWireClient *client) {
   _retryWireWake = false;
   if (client && native_hid_wire12_tmark < 2) native_hid_wire12_tmark = 2;
   if (primaryUsagePage() == hidwire12::kConsumerPage) native_hid_btn_open = client ? 1u : 0u;
+  if (primaryUsagePage() == hidwire12::kConsumerPage) {
+    IOLog("Y35A-HID: wire client select page=0x%x open=%d\n",
+          unsigned(primaryUsagePage()), int(client != nullptr));
+  }
   if (client) wireNotifyLocked();  // port before open, or a pending queue on reopen
 }
 
@@ -892,9 +918,12 @@ IOReturn HidShimUserClient::externalMethod(uint32_t selector, IOExternalMethodAr
       if (!btn) btn = _owner->buttonsPeer();
       if (!btn) return kIOReturnUnsupported;  // no buttons service available
       args->scalarOutputCount = 0;
-      return btn->dispatchKey(
-          y35a_ctl_inject_v1::UsageForButton(y35a_ctl_inject_v1::InjectButton(rawButton)), down,
-          mach_absolute_time());
+      const uint32_t usage =
+          y35a_ctl_inject_v1::UsageForButton(y35a_ctl_inject_v1::InjectButton(rawButton));
+      const IOReturn rc = btn->dispatchKey(usage, down, mach_absolute_time());
+      IOLog("Y35A-HID: inject key usage=0x%x down=%d wire=%d rc=%d\n",
+            unsigned(usage), int(down), int(btn->wireOpen()), int(rc));
+      return rc;
     }
     if (selector == y35a_ctl_inject_v1::kSelectorInjectTap) {
       if (!y35a_ctl_inject_v1::CtlInjectBootArgEnabled()) return kIOReturnUnsupported;
@@ -960,9 +989,19 @@ bool HidShimButtons::start(IOService *provider) {
     }
   }
   native_hid_btn_started = 1;
+  IOLog("Y35A-HID: buttons service started started=%d open=%d physical=%d\n",
+        int(native_hid_btn_started), int(native_hid_btn_open), int(_physicalKeys != nullptr));
   IOLog("Y35A-HID: homeTest period=%u presses=%u\n", unsigned(period),
         unsigned(hidwire12::kHomeTestMaxPresses));
   return true;
+}
+
+bool HidShimButtons::wireOpen() const {
+  if (!_lock) return false;
+  IOLockLock(_lock);
+  const bool open = _wireClient != nullptr;
+  IOLockUnlock(_lock);
+  return open;
 }
 
 void HidShimButtons::stop(IOService *provider) {

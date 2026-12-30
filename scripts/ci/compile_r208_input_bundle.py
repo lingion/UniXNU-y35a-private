@@ -47,7 +47,8 @@ COMPONENTS = {
                   "drivers/QcomTouch/RmiCore.h", "drivers/QcomTouch/DigitizerBoot.h",
                   "drivers/QcomTouch/y35a_buttons_bridge_v2.h",
                   "drivers/QcomTouch/y35a_phys_buttons_core_v2.h",
-                  "drivers/QcomTouch/y35a_vkey_home_hit_v2.h"],
+                  "drivers/QcomTouch/y35a_vkey_home_hit_v2.h",
+                  "drivers/QcomTouch/y35a_leftkey_recents_v1.h"],
         "symbol": "_native_hid_digitizer_started",
     },
     "HidShim4903": {

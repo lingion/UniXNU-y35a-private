@@ -207,6 +207,9 @@ class HidShimButtons : public HidShimEventService {
   IOReturn dispatchPolledKey(uint32_t usage, bool down, uint64_t timestamp);
 #endif
   bool physicalKeysEnabled() const { return _physicalKeys != nullptr; }
+  // True while a wire client is attached to this consumer-page service.
+  // Reads _wireClient under _lock; diagnostic only, never mutates state.
+  bool wireOpen() const;
   void pollPhysicalKeys(uint64_t timestamp);
   void stopPhysicalKeys();
   // Home presses issued so far (locked by the source contract test).

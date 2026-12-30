@@ -24,6 +24,7 @@
 
 #include "DigitizerBoot.h"
 #include "y35a_buttons_bridge_v2.h"
+#include "y35a_leftkey_recents_v1.h"
 
 class IOWorkLoop;
 class IOTimerEventSource;
@@ -64,6 +65,9 @@ class NativeHidDigitizer : public IOHIDDevice {
   // edges (replaces the v1 draft's direct buttonsPeer()->dispatchKey()
   // bypass call from inside pollFrame()).
   static void HomeBridgeTrampoline(uint32_t usage, bool down, uint64_t ts, void *ctx);
+  // Left capacitive key (MENU/139) -> App Switcher double-Home emitter.
+  static void LeftKeyEmitTrampoline(bool down, uint64_t ts, void *ctx);
+  void pumpLeftKey(uint64_t now);
   void stopPolling();
   bool selfTestFrame();
   IOWorkLoop *pollLoop = nullptr;
@@ -88,6 +92,9 @@ class NativeHidDigitizer : public IOHIDDevice {
   y35a_vkey_v2::Config homeHitCfg;
   y35a_vkey_v2::HomeHitTesterV2 homeHit{homeHitCfg};
   y35a_buttons_bridge::ButtonsBridge homeBridge;
+  // v1: y35a_menu_switcher=0 disables (default ON); feeds VKey::kMenu edges
+  // only and emits 0x40 down/up directly, never through homeBridge.
+  y35a_leftkey_recents::LeftKeyRecents leftKeyRecents;
   bool selfTestOn = false;       // y35a_hid_selftest=1 (default OFF, one-shot)
   unsigned selfTestTick = 0;     // absolute 8 ms tick count since armed
 };
