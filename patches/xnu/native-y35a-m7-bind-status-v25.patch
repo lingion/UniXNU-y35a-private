@@ -1,0 +1,161 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1239,9 +1239,37 @@
+ #include "y35a_m7_boot_reader_v2.h"
+ #ifdef Y35A_M7_BOOT_CALLER
+ #include "y35a_m7_ro_v127.h"
++#include "y35a_aux_log.h"
+ extern void IOLog(const char *format, ...) __printflike(1, 2);
++
++/* libY35aAux-v25.a (y35a_m7_bind_wrap.c) exports the same two entry points
++ * as plain functions. y35a_m7_ro_v127.h keeps y35a_m7_bind_v127 as a static
++ * inline, which would win name lookup here and drop the archive symbol, so
++ * both are declared extern without static and the status call is used. The
++ * binding status is the v25-only struct, not defined in the v127 header. */
++struct y35a_m7_bind_status_v25 {
++	unsigned a306_ops_present;
++	unsigned audio_ops_present;
++	unsigned wcnss_ops_present;
++	unsigned pshold_ops_present;
++	const char *reason;
++};
++_Static_assert(sizeof(struct y35a_m7_bind_status_v25) == 3 * sizeof(void *),
++    "M7 bind status v25 ABI");
++extern struct y35a_m7_probes_v1 y35a_m7_bind_v127(struct y35a_m7_board_v127 *board);
++extern struct y35a_m7_probes_v1 y35a_m7_bind_v127_status(struct y35a_m7_board_v127 *board,
++    struct y35a_m7_bind_status_v25 *status);
+ 
++/* Log sink for the aux marker wrappers. The wrappers emit a bare line, so
++ * only the text itself is passed as the format; it is never parsed as one. */
+ static void
++y35a_iolog_line(const char *line, void *user)
++{
++	(void)user;
++	IOLog("%s\n", line);
++}
++
++static void
+ y35a_m7_boot_dispatch(void)
+ {
+ 	struct y35a_m7_boot_mask_v2 fields;
+@@ -1262,12 +1290,35 @@
+ 	request[sizeof(request) - 2] = "0123456789abcdef"[fields.probes];
+ 	/* Only the validated probe nibble reaches this synchronous read-only table. */
+ 	struct y35a_m7_board_v127 board = {0};
+-	const struct y35a_m7_probes_v1 probes = y35a_m7_bind_v127(&board);
++	struct y35a_m7_bind_status_v25 status = {0};
++	const struct y35a_m7_probes_v1 probes = y35a_m7_bind_v127_status(&board, &status);
+ 	const struct y35a_m7_result_v1 result =
+ 	    y35a_m7_probe_dispatch_v1(request, sizeof(request), &probes);
+ 	IOLog("Y35A M7 requested=0x%x passed=0x%x held=0x%x stopped=0x%x invalid=%u\n",
+ 	    (unsigned)result.requested, (unsigned)result.passed, (unsigned)result.held,
+ 	    (unsigned)result.stopped, (unsigned)result.invalid);
++	IOLog("Y35A M7 bind v25 a306=%u audio=%u wcnss=%u pshold=%u reason=%s\n",
++	    status.a306_ops_present, status.audio_ops_present, status.wcnss_ops_present,
++	    status.pshold_ops_present, status.reason != NULL ? status.reason : "(none)");
++	/* Zero board: each slot reports 0 when held, 1 when passed, 2 when
++	 * stopped, -1 when the slot was not requested. The board has no live
++	 * providers yet, so every requested slot stays HOLD (zero MMIO). */
++	{
++		const int32_t a306 = (result.requested & Y35A_M7_A306_M1) ?
++		    (result.passed & Y35A_M7_A306_M1 ? 1 : result.stopped & Y35A_M7_A306_M1 ? 2 : 0) : -1;
++		const int32_t audio = (result.requested & Y35A_M7_AUDIO_V5) ?
++		    (result.passed & Y35A_M7_AUDIO_V5 ? 1 : result.stopped & Y35A_M7_AUDIO_V5 ? 2 : 0) : -1;
++		const int32_t wcnss = (result.requested & Y35A_M7_WCNSS_V2) ?
++		    (result.passed & Y35A_M7_WCNSS_V2 ? 1 : result.stopped & Y35A_M7_WCNSS_V2 ? 2 : 0) : -1;
++		const int32_t pshold = (result.requested & Y35A_M7_PSHOLD_STATUS_RO) ?
++		    (result.passed & Y35A_M7_PSHOLD_STATUS_RO ? 1 : result.stopped & Y35A_M7_PSHOLD_STATUS_RO ? 2 : 0) : -1;
++		char line[96];
++
++		y35a_aux_a306_marker(line, sizeof(line), a306, 0, 0, y35a_iolog_line, NULL);
++		y35a_aux_audio_marker(line, sizeof(line), audio, 0, 0, y35a_iolog_line, NULL);
++		y35a_aux_wcnss_marker(line, sizeof(line), wcnss, 0, 0, 0, y35a_iolog_line, NULL);
++		y35a_aux_pwr_therm_marker(line, sizeof(line), pshold, 0, y35a_iolog_line, NULL);
++	}
+ }
+ #endif
+ 
+diff --git a/bsd/kern/y35a_aux_log.h b/bsd/kern/y35a_aux_log.h
+new file mode 100644
+--- /dev/null
++++ b/bsd/kern/y35a_aux_log.h
+@@ -0,0 +1,37 @@
++#ifndef Y35A_AUX_LOG_H
++#define Y35A_AUX_LOG_H
++
++/*
++ * Y35A v135: non-inline boot-log marker entry points exported by
++ * libY35aAux-v25.a (y35a_aux_log_marker_wrap.c). Each call formats one
++ * single-line marker into the caller-owned buffer, NUL-terminates it, and
++ * then invokes the caller-supplied log callback (if non-NULL and cap != 0).
++ * The return value is the unbounded formatted length, like snprintf.
++ *
++ * No I/O, no static state, no MMIO and no allocation happen here; the
++ * callback alone decides where the line goes.
++ */
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Sink for a NUL-terminated, single-line marker string. */
++typedef void (*y35a_aux_log_fn)(const char *line, void *user);
++
++extern size_t y35a_aux_a306_marker(char *buf, size_t cap, int32_t m1,
++    int32_t m2a, int32_t m2b, y35a_aux_log_fn log, void *user);
++extern size_t y35a_aux_audio_marker(char *buf, size_t cap, int32_t port,
++    int32_t ms, int32_t rc, y35a_aux_log_fn log, void *user);
++extern size_t y35a_aux_wcnss_marker(char *buf, size_t cap, int32_t run_rc,
++    int32_t enabled, int32_t close_rc, int32_t split_safe,
++    y35a_aux_log_fn log, void *user);
++extern size_t y35a_aux_pwr_therm_marker(char *buf, size_t cap, int32_t probe_val,
++    int32_t class_val, y35a_aux_log_fn log, void *user);
++
++#ifdef __cplusplus
++}
++#endif
++#endif /* Y35A_AUX_LOG_H */
+diff --git a/bsd/kern/y35a_m7_bind_status_v25.h b/bsd/kern/y35a_m7_bind_status_v25.h
+new file mode 100644
+--- /dev/null
++++ b/bsd/kern/y35a_m7_bind_status_v25.h
+@@ -0,0 +1,36 @@
++#ifndef Y35A_M7_BIND_STATUS_V25_H
++#define Y35A_M7_BIND_STATUS_V25_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++struct y35a_m7_board_v127;
++
++/*
++ * Companion header for y35a_m7_bind_wrap.c. The v135 patch series already
++ * ships bsd/kern/y35a_m7_ro_v127.h; this header only adds the non-zero
++ * status fields the v25 archive exposes. It is not a second definition of
++ * the board type and must not be included before y35a_m7_ro_v127.h.
++ */
++struct y35a_m7_bind_status_v25 {
++    unsigned a306_ops_present;
++    unsigned audio_ops_present;
++    unsigned wcnss_ops_present;
++    unsigned pshold_ops_present;
++    const char *reason;   /* never NULL after a successful return */
++};
++
++struct y35a_m7_probes_v1 y35a_m7_bind_v127(struct y35a_m7_board_v127 *board);
++
++struct y35a_m7_probes_v1
++y35a_m7_bind_v127_status(struct y35a_m7_board_v127 *board,
++                         struct y35a_m7_bind_status_v25 *status);
++
++#ifdef __cplusplus
++}
++#endif
++#endif /* Y35A_M7_BIND_STATUS_V25_H */
