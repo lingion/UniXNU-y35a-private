@@ -496,6 +496,16 @@ IOReturn HidShimEventService::injectSwipe(uint32_t x0, uint32_t y0, uint32_t x1,
   if (!y35a_ctl_inject_v1::ValidSwipe(x0, y0, x1, y1, durationMs, extentW, extentH))
     return kIOReturnBadArgument;
 
+  static_assert(hidwire12::kSwipeSyntheticSlot < hidphaseb::kMaxContacts,
+                "synthetic swipe slot must be a legal ContactTracker slot");
+  const uint32_t enq0 = __atomic_load_n(&native_hid_wire12_events, __ATOMIC_RELAXED);
+  const uint32_t drop0 = __atomic_load_n(&native_hid_wire12_drops, __ATOMIC_RELAXED);
+  constexpr uint64_t kSwipeStepNs = uint64_t(hidwire12::kSwipeStepMs) * 1000000ull;
+  uint64_t stepTicks = 0;
+  nanoseconds_to_absolutetime(kSwipeStepNs, &stepTicks);
+  if (!stepTicks) stepTicks = 1;
+  const uint64_t t0 = mach_absolute_time();
+
   hidphaseb::RawContact c = {};
   c.slot = hidwire12::kSwipeSyntheticSlot;
   c.x = x0;
@@ -505,7 +515,7 @@ IOReturn HidShimEventService::injectSwipe(uint32_t x0, uint32_t y0, uint32_t x1,
   _swipeHeld = true;
   _swipeContact = c;
   IOLockUnlock(_lock);
-  IOReturn rc = dispatchDigitizerEvent(&c, 1, mach_absolute_time());
+  IOReturn rc = dispatchDigitizerEvent(&c, 1, t0, true);
 
   // Step the contact across the full duration at kSwipeStepMs (8 ms), the same
   // 125 Hz cadence swipeTestTick uses, so SpringBoard receives a continuous
@@ -528,11 +538,11 @@ IOReturn HidShimEventService::injectSwipe(uint32_t x0, uint32_t y0, uint32_t x1,
     c.y = i == steps ? y1
                      : uint32_t(int64_t(y0) + wholeY * int64_t(i) +
                                 fracY * int64_t(i) / int64_t(steps));
-    IOLockLock(_lock);
-    _swipeContact = c;
-    IOLockUnlock(_lock);
+    // Do not publish the next position before IOSleep: a concurrent poll
+    // during the sleep then sees the previous position and its unchanged
+    // sample is dropped below, so this step's frame is the only one emitted.
     IOSleep(hidwire12::kSwipeStepMs);
-    rc = dispatchDigitizerEvent(&c, 1, mach_absolute_time());
+    rc = dispatchDigitizerEvent(&c, 1, t0 + uint64_t(i) * stepTicks, true);
   }
 
   // Keep the final move in its own event batch before the lift.
@@ -540,7 +550,14 @@ IOReturn HidShimEventService::injectSwipe(uint32_t x0, uint32_t y0, uint32_t x1,
   IOLockLock(_lock);
   _swipeHeld = false;
   IOLockUnlock(_lock);
-  if (rc == kIOReturnSuccess) rc = dispatchDigitizerEvent(nullptr, 0, mach_absolute_time());
+  if (rc == kIOReturnSuccess)
+    rc = dispatchDigitizerEvent(nullptr, 0, t0 + uint64_t(steps + 1) * stepTicks);
+  const uint32_t enq = __atomic_load_n(&native_hid_wire12_events, __ATOMIC_RELAXED) - enq0;
+  const uint32_t drops = __atomic_load_n(&native_hid_wire12_drops, __ATOMIC_RELAXED) - drop0;
+  IOLog("Y35A-HID: injectSwipe x0=%u y0=%u x1=%u y1=%u ms=%u steps=%u slot=%u rc=%u enq=%u drop=%u\n",
+        unsigned(x0), unsigned(y0), unsigned(x1), unsigned(y1), unsigned(durationMs),
+        unsigned(steps), unsigned(hidwire12::kSwipeSyntheticSlot), unsigned(rc),
+        unsigned(enq), unsigned(drops));
   return rc;
 }
 #endif
@@ -572,7 +589,8 @@ static void logDigitizerStats(const hidphaseb::DigitizerFrame &frame) {
 }
 
 IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact *contacts,
-                                                     uint32_t count, uint64_t timestamp) {
+                                                     uint32_t count, uint64_t timestamp,
+                                                     bool syntheticStep) {
   if (!_lock || !_ring.attached()) return kIOReturnNotReady;
   hidphaseb::DigitizerFrame frame;
   IOLockLock(_lock);
@@ -583,16 +601,33 @@ IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact
   hidphaseb::RawContact merged[hidphaseb::kMaxContacts];
   const hidphaseb::RawContact *buildIn = contacts;
   uint32_t buildCount = count;
+  if (_swipeHeld && syntheticStep && contacts && count == 1) _swipeContact = contacts[0];
   if (_swipeHeld) {
     buildCount = hidwire12::mergeSyntheticContact(
         contacts, count, true, _swipeContact, merged, hidphaseb::kMaxContacts);
     buildIn = merged;
   }
-  const bool built = _tracker.build(buildIn, buildCount, timestamp, frame);
+  bool built = _tracker.build(buildIn, buildCount, timestamp, frame);
+  // While the synthetic contact is held, an unchanged sample (an empty real
+  // poll or a duplicate synthetic step) rebuilds eventMask 0. It is not a
+  // touch event: drop it instead of pushing a spurious empty frame.
+  if (built && _swipeHeld && frame.eventMask == 0) built = false;
 #else
-  const bool built = _tracker.build(contacts, count, timestamp, frame);
+  bool built = _tracker.build(contacts, count, timestamp, frame);
 #endif
   if (built) {
+#if HIDSHIM_PHASEC_WIRE12
+    // normalize() emits 0x10000 at the extent-1 endpoint; clamp every
+    // dispatched child to the 0..65535 Q16.16 range. ContactTracker and
+    // serializeFrame are left untouched, so the existing wire12 tests that
+    // expect 0x10000 from those pure helpers keep passing.
+    for (uint32_t i = 0; i < frame.count; ++i) {
+      hidphaseb::ChildEvent &ch = frame.child[i];
+      if (ch.x > 0xFFFFu) ch.x = 0xFFFFu;
+      if (ch.y > 0xFFFFu) ch.y = 0xFFFFu;
+    }
+    frame.checksum = hidphaseb::frameChecksum(frame);
+#endif
     const bool lift = hidphaseb::frameHasLift(frame);
     queued = _ring.push(frame, lift, &notify);
     if (notify) sendNotificationLocked();

@@ -97,7 +97,7 @@ class HidShimEventService : public IOHIDEventService {
   void setExtent(uint32_t width, uint32_t height);
   // One controller frame; timestamp = mach_absolute_time() at I2C completion.
   IOReturn dispatchDigitizerEvent(const hidphaseb::RawContact *contacts, uint32_t count,
-                                  uint64_t timestamp);
+                                  uint64_t timestamp, bool syntheticStep = false);
   IOMemoryDescriptor *copyRingMemory();  // retained, caller releases
   IOReturn setNotifyPort(mach_port_t port, UInt32 refCon);
 #if HIDSHIM_PHASEC_WIRE12
