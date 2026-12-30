@@ -865,16 +865,18 @@ IOReturn HidShimUserClient::externalMethod(uint32_t selector, IOExternalMethodAr
                  int(_wire), args ? unsigned(args->scalarInputCount) : 0u,
                  args ? unsigned(args->scalarOutputCount) : 0u);
 #if HIDSHIM_PHASEC_WIRE12
-  if (_wire && _owner && args) {
-    if (selector == hidwire12::kSelectorOpen) {
-      if (args->scalarInputCount != 1 || args->scalarOutputCount > 1) return kIOReturnBadArgument;
-      if (args->scalarOutputCount == 1) args->scalarOutput[0] = 0;
-      return _owner->setWireOpen(_wireState, true);
-    }
-    if (selector == hidwire12::kSelectorClose) {
-      if (args->scalarInputCount != 1) return kIOReturnBadArgument;
-      args->scalarOutputCount = 0;
-      return _owner->setWireOpen(_wireState, false);
+  if (_owner && args) {
+    if (_wire) {
+      if (selector == hidwire12::kSelectorOpen) {
+        if (args->scalarInputCount != 1 || args->scalarOutputCount > 1) return kIOReturnBadArgument;
+        if (args->scalarOutputCount == 1) args->scalarOutput[0] = 0;
+        return _owner->setWireOpen(_wireState, true);
+      }
+      if (selector == hidwire12::kSelectorClose) {
+        if (args->scalarInputCount != 1) return kIOReturnBadArgument;
+        args->scalarOutputCount = 0;
+        return _owner->setWireOpen(_wireState, false);
+      }
     }
     // y35a_ctl_inject v1 (default-off, y35a_ctl_inject=1): see
     // y35a_ctl_inject_selectors_v1.h. Each branch checks the boot-arg gate
@@ -887,7 +889,8 @@ IOReturn HidShimUserClient::externalMethod(uint32_t selector, IOExternalMethodAr
       const bool down = args->scalarInput[1] != 0;
       if (!y35a_ctl_inject_v1::ValidButton(rawButton)) return kIOReturnBadArgument;
       HidShimButtons *btn = OSDynamicCast(HidShimButtons, _owner);
-      if (!btn) return kIOReturnUnsupported;  // wrong service for key injection
+      if (!btn) btn = _owner->buttonsPeer();
+      if (!btn) return kIOReturnUnsupported;  // no buttons service available
       args->scalarOutputCount = 0;
       return btn->dispatchKey(
           y35a_ctl_inject_v1::UsageForButton(y35a_ctl_inject_v1::InjectButton(rawButton)), down,
