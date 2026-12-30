@@ -362,7 +362,9 @@ jobs:
           components = [
               ("QcomSdcard", "tf-storage", "NativeSdcard.cpp", [
                   "_native_sdcard_probe_bound", "_native_sdcard_ready", "_native_sdcard_started"],
-               ("NativeSdcard.cpp", "SdCardBus.h", "SdCardCore.h")),
+               ("NativeSdcard.cpp", "SdCardBus.h", "SdCardCore.h",
+                "y35a_sdhc2_ro_probe_v1.h", "y35a_sd_card_mbr_ro_v1.h",
+                "y35a_sd_card_gpt_fat32_ro_v1.h", "y35a_sd_card_exfat_ro_v1.h")),
               ("QcomSdcc", "userdata-window", "NativeSdcc.cpp", [
                   "_native_sdcc_probe_bound", "_native_sdcc_started", "_native_sdcc_store_attached"],
                ("NativeSdcc.cpp", "SdciCore.h", "PersistStore.h",

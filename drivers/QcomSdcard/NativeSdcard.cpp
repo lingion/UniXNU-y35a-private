@@ -6,6 +6,12 @@
 #include <libkern/c++/OSData.h>
 
 #include "SdCardBus.h"
+#include "y35a_sdhc2_ro_probe_v1.h"
+#include "y35a_sd_card_mbr_ro_v1.h"
+#include "y35a_sd_card_gpt_fat32_ro_v1.h"
+#include "y35a_sd_card_exfat_ro_v1.h"
+
+extern "C" int PE_parse_boot_argn(const char *arg_string, void *arg_ptr, int max_len);
 
 extern "C" {
 volatile uint32_t native_sdcard_probe_bound = 0;
@@ -19,6 +25,10 @@ volatile uint64_t native_sdcard_sectors_read = 0;
 
 namespace {
 inline void writeBarrier() { __asm__ volatile("dsb oshst" ::: "memory"); }
+bool tfRoEnabled() {
+  int value = 0;
+  return PE_parse_boot_argn("y35a_tf_ro", &value, sizeof(value)) != 0 && value != 0;
+}
 }
 
 class SdcardPorts {
@@ -86,6 +96,97 @@ class SdcardPorts {
   }
 };
 
+namespace {
+// The accepted y35a_sdhc2_ro_probe_v1.h addresses the SDHCI register block
+// from Y35A_SDHC2_BASE (0x07864000 + register offset). The existing hc
+// mapping already starts at the same register block (0x07864900), so only
+// offsets inside the mapped 0x800 window are served. TLMM (card-detect GPIO)
+// is intentionally not mapped here and every other address fails closed.
+int tfMmioRead32(void *ctx, uint32_t addr, uint32_t *out_value) {
+  if (!ctx || !out_value) return -1;
+  if (addr < Y35A_SDHC2_BASE || addr >= Y35A_SDHC2_BASE + 0x11cu) return -1;
+  const SdcardPorts *ports = static_cast<const SdcardPorts *>(ctx);
+  *out_value = ports->read32(addr - Y35A_SDHC2_BASE);
+  return 0;
+}
+
+int tfReadBlock512(void *ctx, uint32_t lba, uint8_t out512[512]) {
+  if (!ctx || !out512) return -1;
+  auto *card = static_cast<sdcard::Controller<SdCardBus<SdcardPorts>> *>(ctx);
+  return card->readSectors(lba, 1, out512) ? 0 : -1;
+}
+
+uint64_t tfSectorCount(void *ctx) {
+  if (!ctx) return 0;
+  auto *card = static_cast<sdcard::Controller<SdCardBus<SdcardPorts>> *>(ctx);
+  return card->info().sectors;
+}
+
+void runTfRoMmioProbe(SdcardPorts &ports) {
+  y35a_sdhc2_ro_snapshot_t snap;
+  const int rc = y35a_sdhc2_ro_probe(tfMmioRead32, &ports, &snap);
+  if (rc != 0) {
+    IOLog("tf_ro mmio probe failed rc=%d\n", rc);
+    return;
+  }
+  IOLog("tf_ro mmio controller=%d inserted=%d cd=%d flags=%08x ok=%d failed=%d\n",
+        snap.controller_present, snap.card_inserted, snap.cd_gpio_present,
+        snap.flags, snap.reads_ok, snap.reads_failed);
+}
+
+void runTfRoMediaProbes(sdcard::Controller<SdCardBus<SdcardPorts>> &card,
+                        uint32_t capacity) {
+  y35a_sd_card_info_t mbr;
+  const int mbr_rc = y35a_sd_card_parse(tfReadBlock512, &card, tfSectorCount, &mbr);
+  IOLog("tf_ro mbr rc=%d signature=%04x protective_gpt=%d gpt_present=%d flags=%08x\n",
+        mbr_rc, mbr.mbr.mbr_signature_valid ? 0x55AA : 0, mbr.mbr.protective_gpt,
+        mbr.gpt_present, mbr.flags);
+
+  y35a_sd_gpt_fat32_info_t *gpt =
+      static_cast<y35a_sd_gpt_fat32_info_t *>(IOMalloc(sizeof(y35a_sd_gpt_fat32_info_t)));
+  int gpt_rc = -1;
+  if (gpt) {
+    gpt_rc = y35a_sd_gpt_fat32_probe(tfReadBlock512, &card, tfSectorCount, gpt);
+    IOLog("tf_ro gpt_fat32 rc=%d entries=%d partition=%d lba=%u crc=%d bpb=%d label=%s flags=%08x\n",
+          gpt_rc, gpt->entries_valid, gpt->partition_index, gpt->partition_lba,
+          gpt->entries.crc_ok, gpt->bpb_valid,
+          gpt->bpb.label[0] ? gpt->bpb.label : "-", gpt->flags);
+  } else {
+    IOLog("tf_ro gpt_fat32 allocation failed\n");
+  }
+
+  uint32_t partition_lba = (gpt && gpt->partition_lba) ? gpt->partition_lba : 0;
+  if (!partition_lba) {
+    for (unsigned i = 0; i < Y35A_MBR_ENTRY_COUNT; ++i) {
+      const y35a_sd_mbr_partition_t &part = mbr.mbr.parts[i];
+      if (part.present && part.sector_count && part.lba_start) {
+        partition_lba = part.lba_start;
+        break;
+      }
+    }
+  }
+  y35a_exfat_vbr_t exfat;
+  y35a_exfat_vbr_clear(&exfat);
+  int exfat_rc = -1;
+  if (partition_lba) {
+    exfat_rc = y35a_sd_exfat_probe(tfReadBlock512, &card, tfSectorCount, partition_lba, &exfat);
+    IOLog("tf_ro exfat rc=%d valid=%d checksum=%d serial=%08x shifts=%u/%u flags=%08x\n",
+          exfat_rc, exfat.vbr_valid, exfat.checksum_valid, exfat.volume_serial,
+          exfat.bytes_per_sector_shift, exfat.sectors_per_cluster_shift, exfat.flags);
+  }
+
+  IOLog("tf_ro present=%d rca=%u sectors=%u mbr=%04x gpt=%s partition=%d lba=%u fat32=%d exfat=%d label=%s\n",
+        (gpt && gpt->card.gpt_present) ? 1 : 0, card.info().rca, capacity,
+        mbr.mbr.mbr_signature_valid ? 0x55AA : 0,
+        (gpt && gpt->card.gpt_present) ? "ok" : "no",
+        gpt ? gpt->partition_index : -1, partition_lba,
+        (gpt && gpt->bpb_valid) ? 1 : 0, exfat.vbr_valid,
+        (gpt && gpt->bpb.label[0]) ? gpt->bpb.label : "-");
+
+  if (gpt) IOFree(gpt, sizeof(y35a_sd_gpt_fat32_info_t));
+}
+}  // namespace
+
 class NativeSdcard : public IOBlockStorageDevice {
   OSDeclareDefaultStructors(NativeSdcard)
   SdcardPorts ports;
@@ -143,6 +244,8 @@ bool NativeSdcard::start(IOService *provider) {
   ports.core = static_cast<uintptr_t>(coreMapping->getVirtualAddress());
   gate = IOLockAlloc(); staging = static_cast<uint8_t *>(IOMalloc(65536));
   if (!gate || !staging) return false;
+  const bool tfRo = tfRoEnabled();
+  if (tfRo) runTfRoMmioProbe(ports);
   ports.enableHostMode();
   if (!card.init()) return false;
   capacity = card.info().sectors;
@@ -151,6 +254,7 @@ bool NativeSdcard::start(IOService *provider) {
   bool first = card.readSectors(0, 1, staging);
   IOLockUnlock(gate);
   if (!first) return false;
+  if (tfRo) runTfRoMediaProbes(card, capacity);
   native_sdcard_gpt_ok = 1;
   native_sdcard_ready = 1;
   native_sdcard_started = 1;
