@@ -59,6 +59,33 @@ void mock_set_boot_arg(const char *key, unsigned long long value, int present);
 const char *mock_last_boot_arg_key();
 uint32_t mock_boot_arg_calls();
 void mock_reset_boot_arg();
+
+/* Fake kernel absolute time (mach_absolute_time). */
+void mock_reset_time();
+void mock_advance_ns(uint64_t ns);
+uint64_t mock_abs_time();
+
+/* IOWorkLoop / IOTimerEventSource tracking. */
+uint32_t mock_workloop_live();
+uint32_t mock_timer_live();
+uint32_t mock_timer_add_calls();
+uint32_t mock_timer_remove_calls();
+uint32_t mock_timer_cancel_calls();
+uint32_t mock_timer_disable_calls();
+uint32_t mock_timer_settimeout_calls();
+uint32_t mock_timer_settimeout_us_total();
+uint32_t mock_timer_fire_calls();
+void mock_reset_timer_counters();
+/* Deliver one timer timeout: runs the callback of the most recently created
+ * live timer (armed or not) once. Returns 1 when a timer was fired. */
+int mock_timer_fire();
+
+/* IOUserClient::sendNotification capture (4CC in `type`). */
+uint32_t mock_note_count();
+int mock_note_get(uint32_t index, uint32_t *port, unsigned long *ref,
+                  uint32_t *type);
+uint32_t mock_note_contains(uint32_t fourcc);
+void mock_note_clear();
 }
 
 #endif  // MOCK_IOKIT_HOST_H

@@ -42,6 +42,8 @@ typedef int IOOptionBits;
 #define kIOReturnNotAttached ((kern_return_t)0xe00002e3)
 #define kIOReturnNotFound ((kern_return_t)0xe00002f0)
 #define kIOReturnNotReady ((kern_return_t)0xe00002f2)
+#define kIOReturnNoResources ((kern_return_t)0xe00002fe)
+#define kIOReturnTimeout ((kern_return_t)0xe00002d6)
 
 enum {
   kIODirectionNone = 0x0,

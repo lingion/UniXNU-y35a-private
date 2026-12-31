@@ -11,7 +11,11 @@
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/IOReturn.h>
 #include <IOKit/IOService.h>
+#include <IOKit/IOTimerEventSource.h>
 #include <IOKit/IOUserClient.h>
+#include <IOKit/IOWorkLoop.h>
+#include <mach/mach_time.h>
+#include <mach/message.h>
 #include <libkern/c++/OSArray.h>
 #include <libkern/c++/OSBoolean.h>
 #include <libkern/c++/OSDictionary.h>
@@ -69,6 +73,28 @@ unsigned long long g_boot_value = 0;
 int g_boot_present = 0;
 std::string g_last_boot_key;
 uint32_t g_boot_calls = 0;
+
+uint64_t g_abs_time = 0;
+uint32_t g_workloop_live = 0;
+uint32_t g_timer_live = 0;
+uint32_t g_timer_add_calls = 0;
+uint32_t g_timer_remove_calls = 0;
+uint32_t g_timer_cancel_calls = 0;
+uint32_t g_timer_disable_calls = 0;
+uint32_t g_timer_settimeout_calls = 0;
+uint64_t g_timer_settimeout_us_total = 0;
+uint32_t g_timer_fire_calls = 0;
+IOTimerEventSource *g_last_timer = nullptr;
+/* every live timer in creation order; mock_timer_fire() picks the last
+ * armed one, so freeing a newer timer does not hide an older live one */
+std::vector<IOTimerEventSource *> g_live_timers;
+
+struct NoteRecord {
+  uint32_t port;
+  unsigned long ref;
+  uint32_t type;
+};
+std::vector<NoteRecord> g_notes;
 
 void *bufAlloc(size_t size) {
   g_buf_total++;
@@ -332,7 +358,27 @@ IOReturn IOUserClient::registerNotificationPort(mach_port_t port, UInt32 type,
 }
 #endif
 
-void IOUserClient::releaseNotificationPort(mach_port_t port) { (void)port; }
+IOReturn IOUserClient::releaseNotificationPort(mach_port_t port) {
+  (void)port;
+  return kIOReturnSuccess;
+}
+
+extern "C" mach_msg_return_t mach_msg_send_from_kernel_with_options(
+    mach_msg_header_t *msg, mach_msg_size_t send_size,
+    mach_msg_option_t option, mach_msg_timeout_t timeout_val) {
+  (void)send_size;
+  (void)option;
+  (void)timeout_val;
+  if (msg == nullptr || msg->msgh_remote_port == MACH_PORT_NULL) {
+    return -1;
+  }
+  NoteRecord rec;
+  rec.port = static_cast<uint32_t>(msg->msgh_remote_port);
+  rec.ref = 0ul;
+  rec.type = static_cast<uint32_t>(msg->msgh_id);
+  g_notes.push_back(rec);
+  return MACH_MSG_SUCCESS;
+}
 
 IOReturn IOUserClient::clientMemoryForType(UInt32 type, IOOptionBits *options,
                                            IOMemoryDescriptor **memory) {
@@ -728,7 +774,19 @@ void IOLog(const char *format, ...) {
   const int n = std::vsnprintf(buf, sizeof(buf), format, ap);
   va_end(ap);
   if (n < 0) return;
-  g_logs.push_back(std::string(buf));
+  /* Kernel IOLog appends a trailing newline when the format has none and
+   * keeps each call as its own entry; the capture joins fragments the way
+   * the serial console shows them: a call that does not end with a newline
+   * continues the previous open line, so one logical log line is one
+   * entry (the driver emits a long line as several IOLog calls because
+   * kern_IOLog varargs are 32-bit only). */
+  const std::string text(buf);
+  if (!g_logs.empty() && !g_logs.back().empty() &&
+      g_logs.back()[g_logs.back().size() - 1u] != '\n') {
+    g_logs.back() += text;
+  } else {
+    g_logs.push_back(text);
+  }
 }
 
 void *IOMalloc(vm_size_t size) {
@@ -844,4 +902,246 @@ void mock_reset_boot_arg() {
   g_boot_calls = 0;
 }
 
+void mock_reset_time() { g_abs_time = 0; }
+void mock_advance_ns(uint64_t ns) { g_abs_time += ns; }
+uint64_t mock_abs_time() { return g_abs_time; }
+
+uint32_t mock_workloop_live() { return g_workloop_live; }
+uint32_t mock_timer_live() { return g_timer_live; }
+uint32_t mock_timer_add_calls() { return g_timer_add_calls; }
+uint32_t mock_timer_remove_calls() { return g_timer_remove_calls; }
+uint32_t mock_timer_cancel_calls() { return g_timer_cancel_calls; }
+uint32_t mock_timer_disable_calls() { return g_timer_disable_calls; }
+uint32_t mock_timer_settimeout_calls() { return g_timer_settimeout_calls; }
+uint32_t mock_timer_settimeout_us_total() {
+  return static_cast<uint32_t>(g_timer_settimeout_us_total);
+}
+uint32_t mock_timer_fire_calls() { return g_timer_fire_calls; }
+void mock_reset_timer_counters() {
+  g_timer_add_calls = 0;
+  g_timer_remove_calls = 0;
+  g_timer_cancel_calls = 0;
+  g_timer_disable_calls = 0;
+  g_timer_settimeout_calls = 0;
+  g_timer_settimeout_us_total = 0;
+  g_timer_fire_calls = 0;
+}
+
+int mock_timer_fire() {
+  /* the most recently created armed timer; a fired timer is disarmed by
+   * mockFire() until its callback re-arms it */
+  IOTimerEventSource *t = nullptr;
+  for (size_t i = g_live_timers.size(); i > 0u; --i) {
+    if (g_live_timers[i - 1u]->mockArmed()) {
+      t = g_live_timers[i - 1u];
+      break;
+    }
+  }
+  if (t == nullptr) return 0;
+  g_timer_fire_calls++;
+  t->mockFire();
+  return 1;
+}
+
+uint32_t mock_note_count() { return static_cast<uint32_t>(g_notes.size()); }
+int mock_note_get(uint32_t index, uint32_t *port, unsigned long *ref,
+                  uint32_t *type) {
+  if (index >= g_notes.size()) return 0;
+  const NoteRecord &rec = g_notes[index];
+  if (port != nullptr) *port = rec.port;
+  if (ref != nullptr) *ref = rec.ref;
+  if (type != nullptr) *type = rec.type;
+  return 1;
+}
+uint32_t mock_note_contains(uint32_t fourcc) {
+  uint32_t hits = 0;
+  for (const NoteRecord &rec : g_notes) {
+    if (rec.type == fourcc) hits++;
+  }
+  return hits;
+}
+void mock_note_clear() { g_notes.clear(); }
+
 }  // extern "C"
+
+/* ------------------------------------------------------------------ */
+/* Kernel time                                                        */
+/* ------------------------------------------------------------------ */
+
+extern "C" uint64_t mach_absolute_time(void) { return g_abs_time; }
+
+extern "C" void absolutetime_to_nanoseconds(uint64_t abstime, uint64_t *result) {
+  if (result != nullptr) *result = abstime;
+}
+
+/* ------------------------------------------------------------------ */
+/* IOWorkLoop / IOEventSource / IOTimerEventSource                    */
+/* ------------------------------------------------------------------ */
+
+OSDefineMetaClassAndStructors(IOEventSource, OSObject)
+
+bool IOEventSource::init() {
+  _owner = nullptr;
+  _action = nullptr;
+  _workLoop = nullptr;
+  _enabled = true;
+  return true;
+}
+
+bool IOEventSource::initEventSource(OSObject *inOwner, Action inAction) {
+  if (!init()) return false;
+  _owner = inOwner;
+  _action = inAction;
+  return true;
+}
+
+IOWorkLoop *IOEventSource::getWorkLoop() const { return _workLoop; }
+
+void IOEventSource::setWorkLoop(IOWorkLoop *inWorkLoop) {
+  _workLoop = inWorkLoop;
+}
+
+void IOEventSource::enable() { _enabled = true; }
+
+void IOEventSource::disable() { _enabled = false; }
+
+bool IOEventSource::isEnabled() const { return _enabled; }
+
+OSDefineMetaClassAndStructors(IOWorkLoop, OSObject)
+
+bool IOWorkLoop::init() { return true; }
+
+IOWorkLoop *IOWorkLoop::workLoop() {
+  IOWorkLoop *loop = new IOWorkLoop;
+  if (loop == nullptr) return nullptr;
+  if (!loop->init()) {
+    loop->release();
+    return nullptr;
+  }
+  loop->_eventSources = 0;
+  g_workloop_live++;
+  return loop;
+}
+
+IOReturn IOWorkLoop::addEventSource(IOEventSource *newEvent) {
+  if (newEvent == nullptr) return kIOReturnBadArgument;
+  if (newEvent->getWorkLoop() == this) return kIOReturnSuccess;
+  newEvent->setWorkLoop(this);
+  _eventSources++;
+  g_timer_add_calls++;
+  return kIOReturnSuccess;
+}
+
+IOReturn IOWorkLoop::removeEventSource(IOEventSource *toRemove) {
+  if (toRemove == nullptr) return kIOReturnBadArgument;
+  if (toRemove->getWorkLoop() != this) return kIOReturnBadArgument;
+  toRemove->setWorkLoop(nullptr);
+  if (_eventSources > 0u) _eventSources--;
+  g_timer_remove_calls++;
+  return kIOReturnSuccess;
+}
+
+IOReturn IOWorkLoop::runAction(Action action, OSObject *target, void *arg0,
+                               void *arg1, void *arg2, void *arg3) {
+  if (action == nullptr) return kIOReturnBadArgument;
+  /* The Action typedef is variadic for the mock; every caller in this
+   * suite passes a fixed 5-argument IOReturn(*)(OSObject*, void*, void*,
+   * void*, void*) action. */
+  typedef IOReturn (*FixedAction)(OSObject *, void *, void *, void *, void *);
+  return reinterpret_cast<FixedAction>(action)(target, arg0, arg1, arg2, arg3);
+}
+
+OSDefineMetaClassAndStructors(IOTimerEventSource, IOEventSource)
+
+IOTimerEventSource *IOTimerEventSource::timerEventSource(OSObject *owner,
+                                                         Action action) {
+  IOTimerEventSource *timer = new IOTimerEventSource;
+  if (timer == nullptr) return nullptr;
+  if (!timer->initTimer(owner, action)) {
+    timer->release();
+    return nullptr;
+  }
+  g_timer_live++;
+  g_last_timer = timer;
+  g_live_timers.push_back(timer);
+  return timer;
+}
+
+bool IOTimerEventSource::init() {
+  _timerAction = nullptr;
+  _deadlineAbs = 0;
+  _intervalAbs = 0;
+  _armed = false;
+  _setTimeoutCalls = 0;
+  return IOEventSource::init();
+}
+
+bool IOTimerEventSource::initTimer(OSObject *owner, Action action) {
+  if (!init()) return false;
+  _timerAction = action;
+  _owner = owner;
+  return true;
+}
+
+void IOTimerEventSource::enable() { IOEventSource::enable(); }
+
+void IOTimerEventSource::disable() {
+  g_timer_disable_calls++;
+  IOEventSource::disable();
+}
+
+IOReturn IOTimerEventSource::setTimeoutTicks(UInt32 ticks) {
+  return setTimeout(ticks, 1u);
+}
+
+IOReturn IOTimerEventSource::setTimeoutMS(UInt32 ms) {
+  return setTimeout(ms, 1000000u);
+}
+
+IOReturn IOTimerEventSource::setTimeoutUS(UInt32 us) {
+  return setTimeout(us, 1000u);
+}
+
+IOReturn IOTimerEventSource::setTimeout(UInt32 interval, UInt32 scale_factor) {
+  if (_timerAction == nullptr) return kIOReturnNoResources;
+  g_timer_settimeout_calls++;
+  _setTimeoutCalls++;
+  _intervalAbs = static_cast<uint64_t>(interval) *
+                 static_cast<uint64_t>(scale_factor);
+  g_timer_settimeout_us_total += _intervalAbs / 1000u;
+  _deadlineAbs = g_abs_time + _intervalAbs;
+  _armed = true;
+  return kIOReturnSuccess;
+}
+
+IOReturn IOTimerEventSource::cancelTimeout() {
+  g_timer_cancel_calls++;
+  _armed = false;
+  return kIOReturnSuccess;
+}
+
+void IOTimerEventSource::mockFire() {
+  if (_timerAction == nullptr) return;
+  /* a fired timeout disarms the timer, as in xnu: it stays silent until
+   * the callback arms it again */
+  _armed = false;
+  _timerAction(_owner, this);
+}
+
+void IOTimerEventSource::free() {
+  if (g_timer_live > 0u) g_timer_live--;
+  if (g_last_timer == this) g_last_timer = nullptr;
+  for (size_t i = g_live_timers.size(); i > 0u; --i) {
+    if (g_live_timers[i - 1u] == this) {
+      g_live_timers.erase(g_live_timers.begin() +
+                          static_cast<std::ptrdiff_t>(i - 1u));
+      break;
+    }
+  }
+  IOEventSource::free();
+}
+
+void IOWorkLoop::free() {
+  if (g_workloop_live > 0u) g_workloop_live--;
+  OSObject::free();
+}

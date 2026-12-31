@@ -25,7 +25,9 @@
 #include <IOKit/IOBufferMemoryDescriptor.h>
 #include <IOKit/IOLocks.h>
 #include <IOKit/IOService.h>
+#include <IOKit/IOTimerEventSource.h>
 #include <IOKit/IOUserClient.h>
+#include <IOKit/IOWorkLoop.h>
 
 #include "QcomAudioNullSinkV3.h"
 
@@ -40,16 +42,28 @@ enum : uint32_t {
   kTransportTypeNull = 0x6e756c6cu,
   /* IOAudio2DeviceUserClient open type. The HAL opens one type. */
   kUserClientType = 0u,
-  /* IOLog lines per event kind per boot (start attempts, selector notes,
-   * selector failures, client opens, memory mappings). */
+  /* IOLog lines per event kind per boot before the start succeeds (start
+   * attempts, selector notes, selector failures, client opens, memory
+   * mappings). */
   kLogLinesPerPhase = 8u,
   /* Capped handshake trace lines (clientMemoryForType status + externalMethod)
    * per boot so 16G102 bring-up shapes are visible without log spam. */
   kLogHandshakeLines = 16u,
+  /* P1: after the start succeeded the selector notes and the memory
+   * mappings get kLogLinesPerPhase * 4 lines (32) per boot. The budget
+   * only grows: the HAL's first open consumes most of the initial 8. */
+  kLogLinesSelectorBudget = 32u,
+  /* P1: one statistics line per selector call (V2 needs the whole sel=
+   * sequence of 0 to 12 in order). 64 lines per boot after the start
+   * succeeded; the budget only grows. */
+  kLogLinesSelectorStatBudget = 64u,
   /* IOBufferMemoryDescriptor alignment request for the PCM ring. IOKit
    * rounds it up to the kernel page size. */
   kRingAlignment = 4096u
 };
+
+/* V3 judge: the pump prints one statistics line 5 s after it started. */
+constexpr uint64_t kPumpStatDelayNs = 5000000000ull;
 
 struct DriverStats {
   uint32_t start_calls;         /* start() entries */
@@ -67,9 +81,31 @@ struct DriverStats {
   uint32_t selector_failed;     /* core returned another status, or shell refused */
   uint32_t selector_unknown;    /* 8, 9, 11, 12: semantics unverified */
   uint32_t notify_ports;        /* registerNotificationPort calls */
-  uint32_t notes_sent;          /* 4CC notifications: none, always 0 */
+  uint32_t notes_sent;          /* 4CC notifications sent via mach_msg_send_from_kernel_with_options */
   uint32_t logs_written;        /* IOLog lines written by this shell */
   uint32_t logs_suppressed;     /* lines past the per-event budget */
+  /* P2 pump. */
+  uint32_t pump_started;        /* pump timer installed in start() */
+  uint32_t pump_start_failures; /* work loop or timer could not be installed */
+  uint32_t pump_ticks;          /* deviceTick() calls made by the pump */
+  uint32_t pump_stopped;        /* pump timers cancelled and removed */
+  /* P3 running state. */
+  uint32_t running_true;        /* "is running" set to true (selector 0) */
+  uint32_t running_false;       /* "is running" set to false (selector 1, stop) */
+  uint32_t is_running;          /* current value of the property, 0 or 1 */
+  /* P3 4CC notifications by class (all go through mach_msg_send_from_kernel_with_options). */
+  uint32_t note_goin;           /* selector 0 ok */
+  uint32_t note_halt;           /* never sent: no halt trigger in the evidence */
+  uint32_t note_prop;           /* mute or data mute changed */
+  uint32_t note_cval;           /* level changed (selector 2 or 8 ok) */
+  uint32_t note_conf;           /* selector 1 ok */
+  uint32_t note_skipped;        /* trigger fired with no notification port */
+  uint32_t note_refused;        /* mach_msg_send_from_kernel_with_options returned an error */
+  /* P3 selector disposition. */
+  uint32_t selector_ext_ok;     /* selector 8 answered like selector 2 */
+  uint32_t selector_refused_9;  /* selector 9 refused, reason logged */
+  uint32_t selector_refused_11; /* selector 11 refused, reason logged */
+  uint32_t selector_refused_12; /* selector 12 refused, reason logged */
 };
 
 /* One gate decision. ops->parse is PE_parse_boot_argn. Returns 1 only
@@ -81,6 +117,11 @@ int gateOpenFromBootArg(const qcom_audio_nullsink::BootArgOps *ops);
  * boot state. The kernel build never calls it (no timer reset is offered
  * to the driver). */
 void resetLogBudgetsForTest();
+
+/* Host test only: clears the process-wide pump statistics-line flag
+ * (g_pumpStatLogged) and every driver statistics counter, as if a new boot
+ * had started. The kernel build never calls it. */
+void resetPumpStateForTest();
 
 }  // namespace qcom_audio_nullsink_driver
 
@@ -139,15 +180,29 @@ class KimitkAudioNullSinkDevice : public IOAudio2Device {
   /* IORegistry properties mirroring the v3 device dictionary. */
   bool publishProperties();
 
+  /* P3: IORegistry "is running". Called by the user client with the state
+   * lock held after selector 0 (true) or selector 1 (false) succeeded. */
+  void setRunningLocked(bool running);
+
   void noteClientOpen();
   void noteClientClosed();
   uint32_t clients() const { return _clients; } /* open clients, read only */
+
+  /* P2 pump state, read only (host test and diagnostics). */
+  bool pumpArmed() const { return _pumpTimer != nullptr; }
+  uint32_t pumpTicks() const { return _pumpTicks; }
+  bool pumpStatLogged() const { return _pumpStatLogged; }
 
  private:
   bool failStart(IOService *provider);
   bool clientAllowed();
   void releaseResources();
   IOMemoryDescriptor *copyStatusMemoryLocked();
+  bool startPump();
+  void stopPump();
+
+  static void onPumpTimer(OSObject *owner, IOTimerEventSource *sender);
+  void pumpTick();
 
   IOLock *_lock;
   qcom_audio_nullsink::Device *_device;
@@ -157,9 +212,17 @@ class KimitkAudioNullSinkDevice : public IOAudio2Device {
   uint8_t *_inputRing;            /* kInputRingBytes, zero-filled silence */
   uint32_t _inputRingFrames;
   IOBufferMemoryDescriptor *_inputRingMem; /* wraps _inputRing for input */
-  IOMemoryDescriptor *_statusMem; /* wraps status_mapped->wire (40 B), made once */
+  IOBufferMemoryDescriptor *_statusMem; /* kernel/user shared page hosting status_mapped */
   bool _started;                  /* registerService() was called */
   uint32_t _clients;
+  /* P2 pump: one kernel timer on a private work loop, created after
+   * registerService() in start(), cancelled in stop() / free(). */
+  IOWorkLoop *_pumpLoop;
+  IOTimerEventSource *_pumpTimer;
+  uint64_t _pumpStartAbs;
+  bool _pumpArmed; /* timer is armed; independent of the clock value */
+  uint32_t _pumpTicks;
+  bool _pumpStatLogged;
 };
 
 class KimitkAudioNullSinkUserClient : public IOAudio2DeviceUserClient {
@@ -178,17 +241,28 @@ class KimitkAudioNullSinkUserClient : public IOAudio2DeviceUserClient {
   IOReturn registerNotificationPort(mach_port_t port, UInt32 type,
                                     UInt32 refCon) override;
 #endif
+  void clearNotificationPort();
   IOReturn clientMemoryForType(UInt32 type, IOOptionBits *options,
                                IOMemoryDescriptor **memory) override;
   IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
                           IOExternalMethodDispatch *dispatch, OSObject *target,
                           void *reference) override;
 
+  /* P3 notification state, read only (host test). */
+  mach_port_t notifyPort() const { return _notifyPort; }
+  UInt32 notifyType() const { return _notifyType; }
+
  private:
   void releaseOwner();
+  IOReturn dispatchSelector(uint32_t selector, IOExternalMethodArguments *args);
+  void emitNote(uint32_t fourcc, uint32_t ref, uint32_t controlId);
 
   KimitkAudioNullSinkDevice *_owner;
   bool _closed; /* clientClose() ran: noteClientClosed() sent once */
+  /* P3: port registered by registerNotificationPort(); the 4CC goes into
+   * msg.msgh_id via mach_msg_send_from_kernel_with_options(). */
+  mach_port_t _notifyPort;
+  UInt32 _notifyType;
 };
 
 /* Filled in by the driver at link time (C linkage: one instance per

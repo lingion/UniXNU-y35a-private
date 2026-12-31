@@ -55,7 +55,8 @@ class IOUserClient : public IOService {
   virtual IOReturn registerNotificationPort(mach_port_t port, UInt32 type,
                                             UInt32 refCon);
 #endif
-  virtual void releaseNotificationPort(mach_port_t port);
+  /* Matches real xnu-4903 IOUserClient.h: static IOReturn helper. */
+  static IOReturn releaseNotificationPort(mach_port_t port);
   virtual IOReturn clientMemoryForType(UInt32 type, IOOptionBits *options,
                                        IOMemoryDescriptor **memory);
   virtual IOReturn externalMethod(uint32_t selector,

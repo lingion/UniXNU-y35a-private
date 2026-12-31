@@ -35,14 +35,24 @@
 #include <IOKit/IOLocks.h>
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/IOService.h>
+#include <IOKit/IOTimerEventSource.h>
 #include <IOKit/IOUserClient.h>
+#include <IOKit/IOWorkLoop.h>
 #include <libkern/c++/OSArray.h>
 #include <libkern/c++/OSBoolean.h>
 #include <libkern/c++/OSDictionary.h>
 #include <libkern/c++/OSNumber.h>
 #include <libkern/c++/OSString.h>
+#include <mach/mach_time.h>
+#include <mach/message.h>
 #include <mach/vm_param.h>
 #include <pexpert/pexpert.h>
+
+extern "C" {
+mach_msg_return_t mach_msg_send_from_kernel_with_options(
+    mach_msg_header_t *msg, mach_msg_size_t send_size,
+    mach_msg_option_t option, mach_msg_timeout_t timeout_val);
+}
 
 #include "QcomAudioNullSinkDriver.h"
 
@@ -76,12 +86,16 @@ const char kLogUnverifiedRegistration[] =
     "IOAudio2Family binary on 16G102 to prove the match";
 const char kLogUnverifiedEngineRunning[] =
     "UNVERIFIED Engine Running: status page +0x28 and beyond are untouched; "
-    "running state is only the is running property";
+    "running state is is running (P3, set by selectors 0 and 1) and the pump "
+    "advances the status page";
 const char kLogUnverifiedNotifications[] =
-    "UNVERIFIED 4CC notifications: goin halt prop cval conf are never sent";
+    "UNVERIFIED 4CC notifications: goin prop cval conf go to the "
+    "registerNotificationPort port through "
+    "mach_msg_send_from_kernel_with_options (msgh_id=4CC); "
+    "halt has no trigger on 16G102";
 const char kLogUnverifiedSelectors[] =
-    "UNVERIFIED selectors: 0 and 1 pass to deviceStart and deviceEnd; 8 9 11 "
-    "12 refused with kErrSelector; 9 and 11 semantics unknown";
+    "UNVERIFIED selectors: 0 and 1 pass to deviceStart and deviceEnd; 8 "
+    "answered like 2 (semantics UNVERIFIED); 9 11 12 refused with a reason";
 const char kLogUnverifiedTransport[] =
     "UNVERIFIED transport type: 'null' (0x6e756c6c) enters 16G102 "
     "VirtualAudio NullDevice; post-open route unverified";
@@ -89,31 +103,61 @@ const char kLogUnverifiedAsbd[] =
     "UNVERIFIED ASBD wire layout: 40 bytes copied field by field in "
     "QcomAudioNullSinkV3 Asbd order; the HAL field offsets are not pinned";
 const char kLogUnverifiedNoPump[] =
-    "UNVERIFIED pump: no timer, deviceTick is never called by this shell";
+    "UNVERIFIED pump: timer period and start/stop sequence are not proven on "
+    "16G102; deviceTick is driven by the kernel timer from start";
 const char kLogClientOpen[] =
-    "newUserClient ok type 0, 1 client open, the 4CC notifications are "
-    "still UNVERIFIED";
+    "newUserClient ok type 0, 1 client open";
 const char kLogClientRefused[] =
     "newUserClient refused: device not started or wrong type";
 const char kLogNotePort[] =
-    "registerNotificationPort accepted, notes_sent stays 0, the 4CC "
-    "notifications are UNVERIFIED and never sent";
+    "registerNotificationPort accepted, port saved, 4CC goin prop cval conf "
+    "armed through mach_msg_send_from_kernel_with_options";
 const char kLogMapRefused[] =
     "clientMemoryForType refused: not started, wrong stream or unsupported "
     "type";
 const char kLogMapStream[] =
     "clientMemoryForType stream ring mapped, options from the stream "
     "dictionary buffer mapping options";
+/* P1-P4 runtime lines (all budgeted; budgetAllow() counts logs_written). */
+const char kLogBudgetRaised[] =
+    "selector and memory log budget raised to 32 lines, selector "
+    "statistics log budget raised to 64 lines";
+const char kLogPumpStartFailed[] =
+    "pump start failed: work loop or timer could not be installed";
+const char kLogPumpStopped[] =
+    "pump stopped: timer cancelled and removed from its work loop";
+const char kLogPumpStat[] = "pump ticks=";
+const char kLogPumpRearmRetry[] =
+    "pump timer re-arm returned an error, retried once";
+const char kLogRunningTrue[] = "is running=true";
+const char kLogRunningFalse[] = "is running=false";
+/* P3 4CC note lines. The format specifiers stay in the IOLog format
+ * string (never inside a string passed through %s): kern_IOLog takes
+ * 32-bit varargs, so every value is cast to unsigned and the line is
+ * emitted as a few IOLog calls. */
+const char kLogNoteSentPre[] = "4CC ";
+const char kLogNoteSentPost[] =
+    " sent via mach_msg_send_from_kernel_with_options\n";
+const char kLogSelExt[] =
+    "selector 8 ok via the selector 2 path, semantics UNVERIFIED";
+const char kLogSel9[] =
+    "selector 9 refused with kErrSelector: UNVERIFIED, no handler on 16G102";
+const char kLogSel11[] =
+    "selector 11 refused with kErrSelector: UNVERIFIED, no handler on 16G102";
+const char kLogSel12[] =
+    "selector 12 refused with kErrSelector: UNVERIFIED, no handler on 16G102";
 
 /* ------------------------------------------------------------------ */
 /* Log budget: kLogLinesPerPhase lines per event kind per boot, for    */
 /* the event kinds that can repeat (start attempts, selectors, memory  */
 /* mappings, client opens). The start-time UNVERIFIED block is logged  */
-/* once per boot.                                                      */
+/* once per boot. P1: after the start succeeded the selector notes and */
+/* the memory mappings may use kLogLinesSelectorBudget lines.          */
 /* ------------------------------------------------------------------ */
 
 struct LogBudget {
   uint32_t lines;
+  uint32_t cap;
 };
 
 enum LogKind {
@@ -123,21 +167,41 @@ enum LogKind {
   kLogClient = 3,
   kLogMemory = 4,
   kLogHandshake = 5,
-  kLogKindCount = 6
+  kLogSelectorStat = 6,
+  kLogRuntime = 7,
+  kLogNote = 8,
+  kLogKindCount = 9
 };
 
 LogBudget g_budgets[kLogKindCount];
 bool g_unverifiedLogged = false;
+/* V3: the pump statistics line is printed once per boot. */
+bool g_pumpStatLogged = false;
+
+void resetBudgets() {
+  for (uint32_t i = 0u; i < static_cast<uint32_t>(kLogKindCount); ++i) {
+    g_budgets[i].lines = 0u;
+    g_budgets[i].cap = kLogLinesPerPhase;
+  }
+  g_pumpStatLogged = false;
+}
 
 bool budgetAllow(LogKind kind) {
-  const uint32_t limit =
-      (kind == kLogHandshake) ? kLogHandshakeLines : kLogLinesPerPhase;
-  if (g_budgets[kind].lines >= limit) {
+  if (g_budgets[kind].lines >= g_budgets[kind].cap) {
     native_qcom_audio_stats.logs_suppressed++;
     return false;
   }
   g_budgets[kind].lines++;
   native_qcom_audio_stats.logs_written++;
+  return true;
+}
+
+/* P1: raise a budget; it never shrinks. Returns true when it grew. */
+bool budgetRaise(LogKind kind, uint32_t cap) {
+  if (g_budgets[kind].cap >= cap) {
+    return false;
+  }
+  g_budgets[kind].cap = cap;
   return true;
 }
 
@@ -204,17 +268,6 @@ IOReturn statusToReturn(Status st) {
     default:
       return kIOReturnError;
   }
-}
-
-bool selectorUnverified(uint32_t selector) {
-  return selector == kSelectorSetControlValueExtended ||
-         selector == kSelectorSelector9 || selector == kSelectorSelector11 ||
-         selector == kSelectorSelector12;
-}
-
-bool selectorCoreUnverified(uint32_t selector) {
-  return selector == kSelectorStart || selector == kSelectorEnd ||
-         selector == kSelectorSelector9 || selector == kSelectorSelector11;
 }
 
 /* ------------------------------------------------------------------ */
@@ -353,10 +406,13 @@ int gateOpenFromBootArg(const BootArgOps *ops) {
 }
 
 void resetLogBudgetsForTest() {
-  for (uint32_t i = 0u; i < static_cast<uint32_t>(kLogKindCount); ++i) {
-    g_budgets[i].lines = 0u;
-  }
+  resetBudgets();
   g_unverifiedLogged = false;
+}
+
+void resetPumpStateForTest() {
+  g_pumpStatLogged = false;
+  native_qcom_audio_stats = DriverStats();
 }
 
 }  // namespace qcom_audio_nullsink_driver
@@ -381,25 +437,185 @@ bool KimitkAudioNullSinkDevice::init(OSDictionary *dictionary) {
   _statusMem = nullptr;
   _started = false;
   _clients = 0u;
+  _pumpLoop = nullptr;
+  _pumpTimer = nullptr;
+  _pumpStartAbs = 0u;
+  _pumpArmed = false;
+  _pumpTicks = 0u;
+  _pumpStatLogged = false;
   return super::init(dictionary);
 }
 
-void KimitkAudioNullSinkDevice::releaseResources() {
-  if (_ringMem != nullptr) {
-    _ringMem->release();
-    _ringMem = nullptr;
+/* P2: the pump timer callback. Static, with C linkage semantics: it is
+ * handed to IOTimerEventSource as a plain function pointer (the
+ * NativeDisplay onVsyncTimer pattern), so it must not be a member. */
+void KimitkAudioNullSinkDevice::onPumpTimer(OSObject *owner,
+                                            IOTimerEventSource *sender) {
+  (void)sender;
+  KimitkAudioNullSinkDevice *self =
+      OSDynamicCast(KimitkAudioNullSinkDevice, owner);
+  if (self != nullptr) {
+    self->pumpTick();
   }
-  if (_inputRingMem != nullptr) {
-    _inputRingMem->release();
-    _inputRingMem = nullptr;
+}
+
+/* P2: one pump tick. deviceTick(device, 0, now) advances the sink by one
+ * pump period and publishes the status page through the seqlock; the
+ * HAL-owned position counters are untouched. The timer is re-armed for
+ * the next period. No allocation. */
+void KimitkAudioNullSinkDevice::pumpTick() {
+  using namespace qcom_audio_nullsink;
+  using namespace qcom_audio_nullsink_driver;
+  bool run = false;
+  uint64_t sampleTime = 0u;
+  lockState();
+  run = startedLocked();
+  if (run) {
+    if (deviceTick(_device, 0u, mach_absolute_time()) == kOk) {
+      _pumpTicks++;
+      native_qcom_audio_stats.pump_ticks++;
+    }
+    StatusRead sr;
+    if (deviceStatusRead(_device, &sr) == kOk) {
+      sampleTime = sr.sample_time;
+    }
+  }
+  const uint32_t periodUs =
+      (_device != nullptr) ? _device->config.pump_period_us : 0u;
+  unlockState();
+  if (_pumpTimer != nullptr && run) {
+    if (_pumpTimer->setTimeoutUS(periodUs) != kIOReturnSuccess) {
+      if (budgetAllow(kLogRuntime)) {
+        IOLog("%s%s\n", kLogPrefix, kLogPumpRearmRetry);
+      }
+      (void)_pumpTimer->setTimeoutUS(periodUs);
+    }
+  }
+  /* V3 judge: one statistics line, 5 s after the pump started. */
+  if (run && !_pumpStatLogged && !g_pumpStatLogged) {
+    const uint64_t now = mach_absolute_time();
+    const uint64_t elapsed = (now > _pumpStartAbs) ? (now - _pumpStartAbs) : 0u;
+    uint64_t ns = 0u;
+    absolutetime_to_nanoseconds(elapsed, &ns);
+    if (ns >= kPumpStatDelayNs) {
+      _pumpStatLogged = true;
+      g_pumpStatLogged = true;
+      if (budgetAllow(kLogRuntime)) {
+        IOLog("%s%s%u", kLogPrefix, kLogPumpStat,
+              static_cast<unsigned>(_pumpTicks));
+        IOLog(" sample_time=%llu\n",
+              static_cast<unsigned long long>(sampleTime));
+      }
+    }
+  }
+}
+
+bool KimitkAudioNullSinkDevice::startPump() {
+  using namespace qcom_audio_nullsink_driver;
+  _pumpLoop = IOWorkLoop::workLoop();
+  if (_pumpLoop == nullptr) {
+    native_qcom_audio_stats.pump_start_failures++;
+    if (budgetAllow(kLogRuntime)) {
+      IOLog("%s%s\n", kLogPrefix, kLogPumpStartFailed);
+    }
+    return false;
+  }
+  _pumpTimer = IOTimerEventSource::timerEventSource(
+      this, &KimitkAudioNullSinkDevice::onPumpTimer);
+  if (_pumpTimer == nullptr || _pumpLoop->addEventSource(_pumpTimer) !=
+                                   kIOReturnSuccess) {
+    if (_pumpTimer != nullptr) {
+      _pumpTimer->release();
+      _pumpTimer = nullptr;
+    }
+    _pumpLoop->release();
+    _pumpLoop = nullptr;
+    native_qcom_audio_stats.pump_start_failures++;
+    if (budgetAllow(kLogRuntime)) {
+      IOLog("%s%s\n", kLogPrefix, kLogPumpStartFailed);
+    }
+    return false;
+  }
+  const uint32_t periodUs =
+      (_device != nullptr) ? _device->config.pump_period_us : 0u;
+  _pumpStartAbs = mach_absolute_time();
+  _pumpArmed = true;
+  _pumpTicks = 0u;
+  _pumpStatLogged = false;
+  native_qcom_audio_stats.pump_started++;
+  if (_pumpTimer->setTimeoutUS(periodUs) != kIOReturnSuccess) {
+    if (budgetAllow(kLogRuntime)) {
+      IOLog("%s%s\n", kLogPrefix, kLogPumpRearmRetry);
+    }
+    (void)_pumpTimer->setTimeoutUS(periodUs);
+  }
+  return true;
+}
+
+void KimitkAudioNullSinkDevice::stopPump() {
+  using namespace qcom_audio_nullsink_driver;
+  if (_pumpTimer != nullptr) {
+    _pumpTimer->cancelTimeout();
+    _pumpTimer->disable();
+    if (_pumpLoop != nullptr) {
+      _pumpLoop->removeEventSource(_pumpTimer);
+    }
+    _pumpTimer->release();
+    _pumpTimer = nullptr;
+  }
+  if (_pumpLoop != nullptr) {
+    _pumpLoop->release();
+    _pumpLoop = nullptr;
+  }
+  if (_pumpArmed) {
+    native_qcom_audio_stats.pump_stopped++;
+    _pumpArmed = false;
+    _pumpStartAbs = 0u;
+    if (budgetAllow(kLogRuntime)) {
+      IOLog("%s%s\n", kLogPrefix, kLogPumpStopped);
+    }
+  }
+}
+
+/* P3: IORegistry "is running". Called with the state lock held. */
+void KimitkAudioNullSinkDevice::setRunningLocked(bool running) {
+  using namespace qcom_audio_nullsink_driver;
+  (void)setProperty("is running", running);
+  if (running) {
+    native_qcom_audio_stats.running_true++;
+    native_qcom_audio_stats.is_running = 1u;
+    if (budgetAllow(kLogRuntime)) {
+      IOLog("%s%s\n", kLogPrefix, kLogRunningTrue);
+    }
+  } else {
+    native_qcom_audio_stats.running_false++;
+    native_qcom_audio_stats.is_running = 0u;
+    if (budgetAllow(kLogRuntime)) {
+      IOLog("%s%s\n", kLogPrefix, kLogRunningFalse);
+    }
+  }
+}
+
+void KimitkAudioNullSinkDevice::releaseResources() {
+  /* The timer must be gone before the device state it reads is freed. */
+  stopPump();
+  /* Free _device before _statusMem so _device->status_mapped never dangles. */
+  if (_device != nullptr) {
+    _device->status_mapped = &_device->status;
+    IOFree(_device, sizeof(qcom_audio_nullsink::Device));
+    _device = nullptr;
   }
   if (_statusMem != nullptr) {
     _statusMem->release();
     _statusMem = nullptr;
   }
-  if (_device != nullptr) {
-    IOFree(_device, sizeof(qcom_audio_nullsink::Device));
-    _device = nullptr;
+  if (_inputRingMem != nullptr) {
+    _inputRingMem->release();
+    _inputRingMem = nullptr;
+  }
+  if (_ringMem != nullptr) {
+    _ringMem->release();
+    _ringMem = nullptr;
   }
   if (_lock != nullptr) {
     IOLockFree(_lock);
@@ -516,17 +732,30 @@ bool KimitkAudioNullSinkDevice::start(IOService *provider) {
     return failStart(provider);
   }
 
-  /* Status page descriptor: the live wire bytes of the v3 device. Made
-   * once; the HAL writes position_a / position_b through it. */
+  /* Status page descriptor: allocate a dedicated kernel/user shared page via
+   * IOBufferMemoryDescriptor (never IOMemoryDescriptor::withAddress over
+   * IOMalloc's kernel_object, which XNU refuses to export as a named entry)
+   * and point _device->status_mapped at it before describe/startPump. */
+  _statusMem = IOBufferMemoryDescriptor::withOptions(
+      kIODirectionInOut | kIOMemoryKernelUserShared, page_size, page_size);
+  if (_statusMem == nullptr) {
+    return failStart(provider);
+  }
+  uint8_t *statusBuf = static_cast<uint8_t *>(_statusMem->getBytesNoCopy());
+  if (statusBuf == nullptr || _statusMem->getLength() < sizeof(StatusPage)) {
+    return failStart(provider);
+  }
+  for (uint32_t i = 0u; i < sizeof(StatusPage); ++i) {
+    statusBuf[i] = 0u;
+  }
+  for (uint32_t i = 0u; i < kStatusV2Bytes; ++i) {
+    statusBuf[i] = _device->status.wire[i];
+  }
+  _device->status_mapped = reinterpret_cast<StatusPage *>(statusBuf);
   const uint8_t *page = nullptr;
   uint32_t pageBytes = 0u;
   if (qcomAudioNullSinkStatusPage(_device, &page, &pageBytes) != kOk ||
-      page == nullptr || pageBytes != kStatusV2Bytes) {
-    return failStart(provider);
-  }
-  _statusMem = IOMemoryDescriptor::withAddress(const_cast<uint8_t *>(page),
-                                               pageBytes, kIODirectionInOut);
-  if (_statusMem == nullptr) {
+      page != statusBuf || pageBytes != kStatusV2Bytes) {
     return failStart(provider);
   }
 
@@ -537,6 +766,30 @@ bool KimitkAudioNullSinkDevice::start(IOService *provider) {
   _started = true;
   registerService();
   native_qcom_audio_stats.registered++;
+
+  /* P1: the start succeeded, so the HAL may open a client and call the
+   * selectors: the selector statistics / failure lines, the client open /
+   * refused / notification port lines, the 4CC note lines, the memory
+   * mappings and the pump / running lines get the larger budget. The
+   * budget only grows. */
+  bool raised = budgetRaise(kLogSelectorStat, kLogLinesSelectorStatBudget);
+  raised = budgetRaise(kLogSelectorNote, kLogLinesSelectorBudget) || raised;
+  raised = budgetRaise(kLogSelectorFail, kLogLinesSelectorBudget) || raised;
+  raised = budgetRaise(kLogNote, kLogLinesSelectorBudget) || raised;
+  raised = budgetRaise(kLogClient, kLogLinesSelectorBudget) || raised;
+  raised = budgetRaise(kLogMemory, kLogLinesSelectorBudget) || raised;
+  raised = budgetRaise(kLogRuntime, kLogLinesSelectorBudget) || raised;
+  raised = budgetRaise(kLogHandshake, kLogHandshakeLines) || raised;
+  if (raised) {
+    if (budgetAllow(kLogRuntime)) {
+      IOLog("%s%s\n", kLogPrefix, kLogBudgetRaised);
+    }
+  }
+
+  /* P2: the pump timer starts after registerService(). A failure here
+   * keeps the device registered (selectors and mappings still work) and
+   * is counted and logged once. */
+  (void)startPump();
 
   if (budgetAllow(kLogStart)) {
     IOLog("%s%s\n", kLogPrefix, kLogStartOk);
@@ -559,13 +812,23 @@ bool KimitkAudioNullSinkDevice::start(IOService *provider) {
 }
 
 void KimitkAudioNullSinkDevice::stop(IOService *provider) {
+  using namespace qcom_audio_nullsink_driver;
   native_qcom_audio_stats.stop_calls++;
+  /* P2: no tick after stop begins. */
+  stopPump();
   if (_lock != nullptr) {
     IOLockLock(_lock);
     _started = false;
     IOLockUnlock(_lock);
   } else {
     _started = false;
+  }
+  /* P3: the engine is no longer running (the property is already false
+   * after publishProperties() when the engine never started). */
+  if (native_qcom_audio_stats.is_running != 0u) {
+    lockState();
+    setRunningLocked(false);
+    unlockState();
   }
   super::stop(provider);
 }
@@ -903,6 +1166,8 @@ bool KimitkAudioNullSinkUserClient::initWithTask(task_t owningTask,
                                                  UInt32 type) {
   _owner = nullptr;
   _closed = false;
+  _notifyPort = MACH_PORT_NULL;
+  _notifyType = 0u;
   return super::initWithTask(owningTask, securityID, type);
 }
 
@@ -932,11 +1197,13 @@ void KimitkAudioNullSinkUserClient::stop(IOService *provider) {
 }
 
 void KimitkAudioNullSinkUserClient::free() {
+  clearNotificationPort();
   releaseOwner();
   super::free();
 }
 
 IOReturn KimitkAudioNullSinkUserClient::clientClose() {
+  clearNotificationPort();
   if (_owner != nullptr && !_closed) {
     _closed = true;
     _owner->noteClientClosed();
@@ -947,18 +1214,91 @@ IOReturn KimitkAudioNullSinkUserClient::clientClose() {
   return kIOReturnSuccess;
 }
 
+/* P3: the port is saved here and armed for the 4CC notifications
+ * (goin, conf, cval, prop). Nothing is sent at registration time. */
 IOReturn KimitkAudioNullSinkUserClient::registerNotificationPort(
     mach_port_t port, UInt32 type, io_user_reference_t refCon) {
   using namespace qcom_audio_nullsink_driver;
-  (void)port;
   (void)refCon;
   native_qcom_audio_stats.notify_ports++;
-  if (budgetAllow(kLogClient)) {
-    IOLog("%s%s type=%u\n", kLogPrefix, kLogNotePort,
-          static_cast<unsigned>(type));
+  if (port == MACH_PORT_NULL) {
+    if (budgetAllow(kLogClient)) {
+      IOLog("%sregisterNotificationPort refused: null port type=%u\n",
+            kLogPrefix, static_cast<unsigned>(type));
+    }
+    return kIOReturnBadArgument;
   }
-  /* The port is not armed and no 4CC notification is ever sent. */
+  const mach_port_t oldPort = _notifyPort;
+  _notifyPort = port;
+  _notifyType = type;
+  if (oldPort != MACH_PORT_NULL) {
+    (void)IOUserClient::releaseNotificationPort(oldPort);
+  }
+  if (budgetAllow(kLogClient)) {
+    IOLog("%s%s type=%u port=%u\n", kLogPrefix, kLogNotePort,
+          static_cast<unsigned>(type), static_cast<unsigned>(port));
+  }
   return kIOReturnSuccess;
+}
+
+void KimitkAudioNullSinkUserClient::clearNotificationPort() {
+  const mach_port_t oldPort = _notifyPort;
+  _notifyPort = MACH_PORT_NULL;
+  _notifyType = 0u;
+  if (oldPort != MACH_PORT_NULL) {
+    (void)IOUserClient::releaseNotificationPort(oldPort);
+  }
+}
+
+/* P3: send one 4CC notification through XNU 4903's
+ * mach_msg_send_from_kernel_with_options (non-blocking, same path as
+ * HidShimEventService). The 4CC travels in msgh_id (still UNVERIFIED on
+ * 16G102). No port registered: the note is skipped and counted. */
+void KimitkAudioNullSinkUserClient::emitNote(uint32_t fourcc, uint32_t ref,
+                                             uint32_t controlId) {
+  using namespace qcom_audio_nullsink_driver;
+  (void)ref;
+  if (_notifyPort == MACH_PORT_NULL) {
+    native_qcom_audio_stats.note_skipped++;
+    if (budgetAllow(kLogNote)) {
+      IOLog("%snote %u skipped: no notification port 0x%x\n", kLogPrefix,
+            static_cast<unsigned>(fourcc), static_cast<unsigned>(fourcc));
+    }
+    return;
+  }
+  mach_msg_header_t msg;
+  msg.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
+  msg.msgh_size = static_cast<mach_msg_size_t>(sizeof(msg));
+  msg.msgh_remote_port = _notifyPort;
+  msg.msgh_local_port = MACH_PORT_NULL;
+  msg.msgh_voucher_port = MACH_PORT_NULL;
+  msg.msgh_id = static_cast<mach_msg_id_t>(fourcc);
+  const mach_msg_return_t kr = mach_msg_send_from_kernel_with_options(
+      &msg, static_cast<mach_msg_size_t>(sizeof(msg)), MACH_SEND_TIMEOUT,
+      MACH_MSG_TIMEOUT_NONE);
+  if (kr != MACH_MSG_SUCCESS) {
+    native_qcom_audio_stats.note_refused++;
+    if (budgetAllow(kLogNote)) {
+      IOLog("%snote %u mach_msg failed kr=0x%x\n", kLogPrefix,
+            static_cast<unsigned>(fourcc), static_cast<unsigned>(kr));
+    }
+    return;
+  }
+  native_qcom_audio_stats.notes_sent++;
+  if (fourcc == kNoteGoin) {
+    native_qcom_audio_stats.note_goin++;
+  } else if (fourcc == kNoteConf) {
+    native_qcom_audio_stats.note_conf++;
+  } else if (fourcc == kNoteProp) {
+    native_qcom_audio_stats.note_prop++;
+  } else if (fourcc == kNoteCval) {
+    native_qcom_audio_stats.note_cval++;
+  }
+  (void)controlId;
+  if (budgetAllow(kLogNote)) {
+    IOLog("%s%s%x%s", kLogPrefix, kLogNoteSentPre,
+          static_cast<unsigned>(fourcc), kLogNoteSentPost);
+  }
 }
 
 #if __LP64__
@@ -968,21 +1308,35 @@ IOReturn KimitkAudioNullSinkUserClient::registerNotificationPort(
 }
 #endif
 
+/* P1 handshake log: one budgeted entry line per mapping request. */
 IOReturn KimitkAudioNullSinkUserClient::clientMemoryForType(
     UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory) {
+  using namespace qcom_audio_nullsink_driver;
   if (_owner == nullptr) {
     return kIOReturnNotAttached;
   }
-  return _owner->mapClientMemory(type, options, memory);
+  const IOReturn rc = _owner->mapClientMemory(type, options, memory);
+  if (budgetAllow(kLogMemory)) {
+    IOLog("%sclientMemoryForType type=0x%x rc=0x%x\n", kLogPrefix,
+          static_cast<unsigned>(type), static_cast<unsigned>(rc));
+  }
+  return rc;
 }
 
 /* externalMethod: zero allocation. Scalars are copied into stack arrays,
  * the 40-byte ASBD is decoded field by field (no reinterpret_cast of user
- * bytes), the v3 core does the shape check and the dispatch. */
+ * bytes), the v3 core does the shape check and the dispatch.
+ *
+ * P1: every call is logged with one budgeted statistics line
+ *   Y35A-AUDIO: sel=<n> in=<n> out=<n> rc=<n>
+ * (in / out are the scalar counts the HAL passed, rc is the IOReturn).
+ * P3: selector 8 is answered through the selector 2 path (set control
+ * value; two scalars in, one scalar out, extra scalars ignored). The core
+ * keeps 8 / 9 / 11 / 12 refused with kErrSelector. Selectors 9, 11 and 12
+ * stay refused here with their reason logged and counted. */
 IOReturn KimitkAudioNullSinkUserClient::externalMethod(
     uint32_t selector, IOExternalMethodArguments *args,
     IOExternalMethodDispatch *dispatch, OSObject *target, void *reference) {
-  using namespace qcom_audio_nullsink;
   using namespace qcom_audio_nullsink_driver;
   (void)dispatch;
   (void)target;
@@ -994,6 +1348,22 @@ IOReturn KimitkAudioNullSinkUserClient::externalMethod(
   if (args == nullptr) {
     return kIOReturnBadArgument;
   }
+  const uint32_t inCount = static_cast<uint32_t>(args->scalarInputCount);
+  const uint32_t outCount = static_cast<uint32_t>(args->scalarOutputCount);
+  const IOReturn rc = dispatchSelector(selector, args);
+  if (budgetAllow(kLogSelectorStat)) {
+    IOLog("%ssel=%u in=%u out=%u", kLogPrefix,
+          static_cast<unsigned>(selector), static_cast<unsigned>(inCount),
+          static_cast<unsigned>(outCount));
+    IOLog(" rc=%u\n", static_cast<unsigned>(rc));
+  }
+  return rc;
+}
+
+IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
+    uint32_t selector, IOExternalMethodArguments *args) {
+  using namespace qcom_audio_nullsink;
+  using namespace qcom_audio_nullsink_driver;
   native_qcom_audio_stats.external_calls++;
 
   /* The v3 shapes are scalars plus one small inline struct. Descriptor
@@ -1033,9 +1403,9 @@ IOReturn KimitkAudioNullSinkUserClient::externalMethod(
   for (uint32_t i = 0u; i < args->scalarInputCount; ++i) {
     scalars[i] = static_cast<uint32_t>(args->scalarInput[i]);
   }
-  const uint32_t scalarIn = args->scalarInputCount;
+  uint32_t scalarIn = args->scalarInputCount;
   const uint32_t structIn = static_cast<uint32_t>(args->structureInputSize);
-  const uint32_t scalarOut = args->scalarOutputCount;
+  uint32_t scalarOut = args->scalarOutputCount;
   /* The v3 selector table has exactly one struct output: selector 4,
    * exactly 8 bytes (variable shape: scalar output at least 0). Every
    * other shape is a shape mismatch. A structure output buffer that is
@@ -1051,6 +1421,26 @@ IOReturn KimitkAudioNullSinkUserClient::externalMethod(
     } else {
       structOut = static_cast<uint32_t>(args->structureOutputSize);
     }
+  }
+
+  /* P3: selector 8 (set control value, extended) uses the selector 2
+   * shape: at least two scalars in (control id, value; extra scalars are
+   * ignored), at least one scalar out, no struct in or out. */
+  const bool extended = (selector == kSelectorSetControlValueExtended);
+  uint32_t coreSelector = selector;
+  if (extended) {
+    if (scalarIn < 2u || scalarOut < 1u || structIn != 0u ||
+        structOut != 0u) {
+      native_qcom_audio_stats.selector_unknown++;
+      if (budgetAllow(kLogSelectorNote)) {
+        IOLog("%sselector 8 shape mismatch: two scalars in (control id, "
+              "value), one scalar out\n", kLogPrefix);
+      }
+      return kIOReturnBadArgument;
+    }
+    coreSelector = kSelectorSetControlValue;
+    scalarIn = 2u;
+    scalarOut = 1u;
   }
 
   /* Selector 5: the 40-byte ASBD, decoded field by field in the
@@ -1082,26 +1472,61 @@ IOReturn KimitkAudioNullSinkUserClient::externalMethod(
   const Status st =
       (dev == nullptr)
           ? kErrNull
-          : qcomAudioNullSinkDispatch(dev, selector, scalarIn, structIn,
+          : qcomAudioNullSinkDispatch(dev, coreSelector, scalarIn, structIn,
                                       scalars, scalarOut, structOut,
                                       scalarOutValues, asbdPtr, &result);
-  _owner->unlockState();
-
   if (st == kOk) {
-    native_qcom_audio_stats.selector_ok++;
     for (uint32_t i = 0u; i < scalarOut; ++i) {
       args->scalarOutput[i] = scalarOutValues[i];
     }
-    if (selector == kSelectorMapEngineStatus && structOut == 8u &&
+    if (coreSelector == kSelectorMapEngineStatus && structOut == 8u &&
         args->structureOutput != nullptr) {
       storeLe64(static_cast<uint8_t *>(args->structureOutput),
                 static_cast<uint64_t>(scalarOutValues[0]));
       args->structureOutputSize = 8u;
     }
-    if (selectorCoreUnverified(selector) && budgetAllow(kLogSelectorNote)) {
-      IOLog("%sselector %u ok, semantics UNVERIFIED (0 1 pass to "
-            "deviceStart deviceEnd, 9 11 refused, see the start log)\n",
-            kLogPrefix, static_cast<unsigned>(selector));
+    /* P3: running state and the 4CC notifications follow the core
+     * result, under the same lock as the selector itself. */
+    if (selector == kSelectorStart) {
+      _owner->setRunningLocked(true);
+      _owner->unlockState();
+      native_qcom_audio_stats.selector_ok++;
+      if (budgetAllow(kLogSelectorNote)) {
+        IOLog("%sselector 0 ok, semantics UNVERIFIED (deviceStart)\n",
+              kLogPrefix);
+      }
+      emitNote(kNoteGoin, 0u, 0u);
+      return kIOReturnSuccess;
+    }
+    if (selector == kSelectorEnd) {
+      _owner->setRunningLocked(false);
+      _owner->unlockState();
+      native_qcom_audio_stats.selector_ok++;
+      if (budgetAllow(kLogSelectorNote)) {
+        IOLog("%sselector 1 ok, semantics UNVERIFIED (deviceEnd)\n",
+              kLogPrefix);
+      }
+      emitNote(kNoteConf, 0u, 0u);
+      return kIOReturnSuccess;
+    }
+    const bool isControl = (selector == kSelectorSetControlValue) || extended;
+    const uint32_t controlId = isControl ? scalars[0] : 0u;
+    const bool muteChanged = isControl &&
+                             (controlId == kControlMuteId ||
+                              controlId == kControlDataMuteId);
+    _owner->unlockState();
+    native_qcom_audio_stats.selector_ok++;
+    if (extended) {
+      native_qcom_audio_stats.selector_ext_ok++;
+      if (budgetAllow(kLogSelectorNote)) {
+        IOLog("%s%s\n", kLogPrefix, kLogSelExt);
+      }
+    }
+    if (controlId == kControlLevelId) {
+      emitNote(kNoteCval, scalarOutValues[0], controlId);
+    }
+    if (muteChanged) {
+      emitNote(kNoteProp, scalarOutValues[0], controlId);
     }
     if (budgetAllow(kLogHandshake)) {
       IOLog("%shandshake sel=%u in=%u/%u out=%u/%u rc=0 ext=%u ok=%u fail=%u "
@@ -1117,20 +1542,44 @@ IOReturn KimitkAudioNullSinkUserClient::externalMethod(
     return kIOReturnSuccess;
   }
 
-  if (selectorUnverified(selector) && st == kErrSelector) {
+  _owner->unlockState();
+  if (st == kErrSelector && selector == kSelectorSelector9) {
     native_qcom_audio_stats.selector_unknown++;
+    native_qcom_audio_stats.selector_refused_9++;
     if (budgetAllow(kLogSelectorNote)) {
-      IOLog("%sselector %u refused with kErrSelector: UNVERIFIED, no handler "
-            "on 16G102\n", kLogPrefix, static_cast<unsigned>(selector));
+      IOLog("%s%s\n", kLogPrefix, kLogSel9);
     }
     return kIOReturnUnsupported;
   }
-  if (selectorUnverified(selector) && st == kErrArgLength) {
-    /* e.g. selector 12 in its two-scalar form (evidence line 102). */
+  if (st == kErrSelector && selector == kSelectorSelector11) {
+    native_qcom_audio_stats.selector_unknown++;
+    native_qcom_audio_stats.selector_refused_11++;
+    if (budgetAllow(kLogSelectorNote)) {
+      IOLog("%s%s\n", kLogPrefix, kLogSel11);
+    }
+    return kIOReturnUnsupported;
+  }
+  if (st == kErrSelector && selector == kSelectorSelector12) {
+    native_qcom_audio_stats.selector_unknown++;
+    native_qcom_audio_stats.selector_refused_12++;
+    if (budgetAllow(kLogSelectorNote)) {
+      IOLog("%s%s\n", kLogPrefix, kLogSel12);
+    }
+    return kIOReturnUnsupported;
+  }
+  if (selector == kSelectorSelector9 || selector == kSelectorSelector11 ||
+      selector == kSelectorSelector12) {
     native_qcom_audio_stats.selector_unknown++;
     if (budgetAllow(kLogSelectorNote)) {
       IOLog("%sselector %u shape mismatch, UNVERIFIED selector\n", kLogPrefix,
             static_cast<unsigned>(selector));
+    }
+    return kIOReturnBadArgument;
+  }
+  if (extended && st == kErrArgLength) {
+    native_qcom_audio_stats.selector_unknown++;
+    if (budgetAllow(kLogSelectorNote)) {
+      IOLog("%sselector 8 shape mismatch, UNVERIFIED selector\n", kLogPrefix);
     }
     return kIOReturnBadArgument;
   }

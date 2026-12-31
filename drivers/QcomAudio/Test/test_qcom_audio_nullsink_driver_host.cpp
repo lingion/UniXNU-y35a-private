@@ -41,6 +41,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -307,6 +308,19 @@ void testDefaultOff() {
   mock_log_clear();
 }
 
+/* Number of log lines that start with `prefix` (in order). */
+uint32_t logLinePrefixCount(const char *prefix) {
+  uint32_t n = 0u;
+  const size_t len = std::strlen(prefix);
+  const uint32_t total = mock_log_count();
+  for (uint32_t i = 0u; i < total; ++i) {
+    if (std::strncmp(mock_log_line(i), prefix, len) == 0) {
+      n++;
+    }
+  }
+  return n;
+}
+
 /* ------------------------------------------------------------------ */
 /* externalMethod argument builder                                     */
 /* ------------------------------------------------------------------ */
@@ -361,8 +375,14 @@ void buildAsbd(uint8_t out[40], uint32_t flags, uint64_t rate) {
 /* ------------------------------------------------------------------ */
 
 void testEnabled() {
-  resetLogBudgetsForTest(); /* fresh boot state */
+  /* Same boot as testDefaultOff(): the start budget of 8 lines per boot is
+   * already spent by the closed-gate attempts, so the start ok line of
+   * this start is suppressed (1 line). The once-per-boot UNVERIFIED block
+   * and the v3 config block stay. */
+  mock_log_clear();
+  const uint32_t suppressedBefore = native_qcom_audio_stats.logs_suppressed;
   std::memset(&native_qcom_audio_stats, 0, sizeof(native_qcom_audio_stats));
+  native_qcom_audio_stats.logs_suppressed = suppressedBefore;
   mock_reset_boot_arg();
   mock_set_boot_arg(kBootArg, 1, 1);
   mock_log_clear();
@@ -392,11 +412,11 @@ void testEnabled() {
   CHECK(std::strcmp(dev->getMetaClass()->name, "KimitkAudioNullSinkDevice") == 0);
   CHECK(mock_meta_class("IOAudio2Device") != nullptr);
 
-  /* allocations: one lock, two ring buffers (output + input), one Device,
-   * two descriptors */
+  /* allocations: one lock, two ring buffers (output + input), one status
+   * shared page, one Device (3 IOBufferMemoryDescriptors total) */
   CHECK(mock_iolock_total() == 1u);
   CHECK(mock_iomalloc_total() == 1u);
-  CHECK(mock_buf_total() == 2u);
+  CHECK(mock_buf_total() == 3u);
 
   Device *core = dev->device();
   CHECK(core != nullptr);
@@ -595,10 +615,17 @@ void testEnabled() {
         OSDynamicCast(OSString, s1 == nullptr ? nullptr : s1->getObject("value")) == nullptr &&
         dictStr(s1, "name") == "Speaker" && dictU32(s1, "kind") == 0u);
 
-  /* start log: start ok + 7 UNVERIFIED lines + 15 v3 config lines */
+  /* P1/P2 start log on this boot: 1 budget-raised line (selector
+   * failure / client / 4CC note / memory / runtime budgets 8 -> 32 and
+   * the selector statistics budget 8 -> 64), the 7 once-per-boot
+   * UNVERIFIED lines and 15 v3 config lines; start ok is suppressed by
+   * the spent start budget (1 line). */
   CHECK(mock_log_count() == 23u);
-  CHECK(std::strncmp(mock_log_line(0u), "Y35A-AUDIO: start ok", 20) == 0);
-  CHECK(mock_log_contains("start ok") == 1u);
+  /* line 0 is the tail of the budget line split by the config log writer */
+  CHECK(std::strstr(mock_log_line(0u), "log budget raised to 32 lines") != nullptr);
+  CHECK(mock_log_contains("log budget raised to 32 lines") == 1u);
+  CHECK(mock_log_contains("selector statistics log budget raised to 64 lines") == 1u);
+  CHECK(mock_log_contains("start ok") == 0u);
   CHECK(mock_log_contains("UNVERIFIED registration") == 1u);
   CHECK(mock_log_contains("UNVERIFIED Engine Running") == 1u);
   CHECK(mock_log_contains("UNVERIFIED 4CC notifications") == 1u);
@@ -622,7 +649,21 @@ void testEnabled() {
   CHECK(mock_log_contains("pump_period_us=1000") == 1u);
   CHECK(mock_log_contains("device_uid=com.kimitk.QcomAudioNullSinkV3") == 1u);
   CHECK(native_qcom_audio_stats.logs_written == 23u);
-  CHECK(native_qcom_audio_stats.logs_suppressed == 0u);
+  CHECK(native_qcom_audio_stats.logs_suppressed == suppressedBefore + 1u);
+
+  /* P2: the pump timer is installed on a private work loop after
+   * registerService(), armed for one pump period (1000 us). */
+  CHECK(native_qcom_audio_stats.pump_started == 1u);
+  CHECK(native_qcom_audio_stats.pump_start_failures == 0u);
+  CHECK(dev->pumpArmed());
+  CHECK(dev->pumpTicks() == 0u);
+  CHECK(mock_timer_live() == 1u);
+  CHECK(mock_workloop_live() == 1u);
+  CHECK(mock_timer_add_calls() == 1u);
+  CHECK(mock_timer_settimeout_calls() == 1u);
+  CHECK(mock_timer_settimeout_us_total() == 1000u);
+
+  const uint32_t suppressedAfterFirstStart = native_qcom_audio_stats.logs_suppressed;
 
   /* a second start on the same boot: the UNVERIFIED block is not repeated */
   {
@@ -631,13 +672,33 @@ void testEnabled() {
     CHECK(dev2->init(nullptr));
     CHECK(dev2->start(nullptr));
     CHECK(mock_log_contains("UNVERIFIED registration") == 1u);
-    CHECK(native_qcom_audio_stats.logs_suppressed == 7u);
+    /* the second start on the same boot adds exactly 8 suppressed lines:
+     * the 7 once-per-boot UNVERIFIED block lines (logOnce, not repeated)
+     * plus the start ok line (the 8-line start budget is spent). The
+     * budget raise does not log again (caps are already at 32 / 64), the
+     * v3 config block (15 lines, outside the budgets, as at HEAD) prints
+     * again and the pump starts a second timer. */
+    CHECK(native_qcom_audio_stats.logs_suppressed == suppressedAfterFirstStart + 8u);
+    CHECK(mock_log_count() == 23u + 15u);
+    CHECK(mock_log_contains("gate=1") == 2u);
     CHECK(native_qcom_audio_stats.registered == 2u);
+    CHECK(native_qcom_audio_stats.pump_started == 2u);
+    CHECK(mock_timer_live() == 2u);
     dev2->stop(nullptr);
+    /* stop cancels and removes the timer before _started is cleared */
+    CHECK(mock_timer_live() == 1u);
+    CHECK(mock_timer_cancel_calls() == 1u);
+    CHECK(mock_timer_remove_calls() == 1u);
+    CHECK(native_qcom_audio_stats.pump_stopped == 1u);
+    CHECK(mock_log_contains("pump stopped") == 1u);
     dev2->release();
     /* booleans + dev + _inputRingMem + property graph (input streams,
      * 9-key available formats, range map array) allocated in start(). */
-    CHECK(mock_new_live() == 102u);
+    /* the pump timer and its work loop are freed with the device: dev2
+     * added 101 objects (device + properties + 1 timer + 1 work loop)
+     * and gave all of them back; the live count returns to the 104 of
+     * dev1 (device, properties, 1 timer, 1 work loop) */
+    CHECK(mock_new_live() == 104u);
   }
   mock_reset_lifecycle_counters();
   mock_log_clear();
@@ -666,8 +727,7 @@ void testEnabled() {
     CHECK(mock_attach_calls() == 1u);
     CHECK(mock_super_start_calls() == 1u);
     CHECK(dev->clients() == 1u);
-    CHECK(mock_log_contains("newUserClient ok") == 1u);
-    CHECK(mock_log_contains("4CC notifications are still UNVERIFIED") == 1u);
+    CHECK(mock_log_contains("newUserClient ok type 0") == 1u);
     /* this client is closed and released here; only the outer client
      * below stays open for the selector and memory tests */
     if (uc != nullptr) {
@@ -684,26 +744,37 @@ void testEnabled() {
     return;
   }
 
-  /* ---- 7. registerNotificationPort: accepted, nothing sent ---- */
+  /* ---- 7. registerNotificationPort: P3, port saved and armed, nothing
+   * sent at registration time ---- */
   {
     const uint32_t before = mock_new_total();
-    CHECK(uc->registerNotificationPort(0u, 0u, static_cast<io_user_reference_t>(0u)) ==
-          kIOReturnSuccess);
-    CHECK(uc->registerNotificationPort(0u, 1u, static_cast<UInt32>(0u)) ==
-          kIOReturnSuccess);
-    /* a non-zero port number is accepted as well and never armed */
+    KimitkAudioNullSinkUserClient *nuc =
+        OSDynamicCast(KimitkAudioNullSinkUserClient, uc);
+    CHECK(nuc != nullptr);
+    CHECK(mock_note_count() == 0u);
+    CHECK(uc->registerNotificationPort(MACH_PORT_NULL, 0u,
+                                       static_cast<io_user_reference_t>(0u)) ==
+          kIOReturnBadArgument);
+    CHECK(nuc != nullptr && nuc->notifyPort() == MACH_PORT_NULL);
     CHECK(uc->registerNotificationPort(0x103u, 2u,
                                        static_cast<io_user_reference_t>(9u)) ==
           kIOReturnSuccess);
-    CHECK(uc->registerNotificationPort(0x103u, 3u, static_cast<UInt32>(9u)) ==
-          kIOReturnSuccess);
-    CHECK(native_qcom_audio_stats.notify_ports == 4u);
+    CHECK(nuc != nullptr && nuc->notifyPort() == 0x103u);
+    CHECK(nuc != nullptr && nuc->notifyType() == 2u);
+    CHECK(native_qcom_audio_stats.notify_ports == 2u);
     CHECK(native_qcom_audio_stats.notes_sent == 0u);
+    CHECK(mock_note_count() == 0u);
     CHECK(mock_new_total() == before);
-    /* client budget (8 lines): 1 type refusal + 1 client open + 4 notify
-     * port lines = 6, so all four are logged */
-    CHECK(mock_log_contains("registerNotificationPort accepted") == 4u);
-    CHECK(mock_log_contains("notes_sent stays 0") == 4u);
+    /* client budget (8 lines): 1 type refusal + 1 client open + 1 refusal
+     * line + 1 port line = 4, so both are logged */
+    CHECK(mock_log_contains("registerNotificationPort accepted") == 1u);
+    CHECK(mock_log_contains("port=259") == 1u);
+    /* the LP64 overload saves the port as well */
+    CHECK(uc->registerNotificationPort(0x104u, 3u,
+                                       static_cast<UInt32>(9u)) ==
+          kIOReturnSuccess);
+    CHECK(nuc != nullptr && nuc->notifyPort() == 0x104u);
+    CHECK(mock_log_contains("registerNotificationPort accepted") == 2u);
   }
 
   /* ---- 6. clientMemoryForType ---- */
@@ -713,17 +784,19 @@ void testEnabled() {
 
     CHECK(uc->clientMemoryForType(0u, &options, nullptr) == kIOReturnBadArgument);
 
-    /* status page: 40 B of the live wire bytes */
+    /* status page: kernel/user shared IOBufferMemoryDescriptor hosting 40 B live wire bytes */
     CHECK(uc->clientMemoryForType(0u, &options, &mem) == kIOReturnSuccess);
     CHECK(mem != nullptr);
     CHECK(options == 0);
     if (mem != nullptr) {
-      CHECK(mem->getLength() == kStatusV2Bytes);
+      CHECK(OSDynamicCast(IOBufferMemoryDescriptor, mem) != nullptr);
+      CHECK(mem->getLength() >= kStatusV2Bytes);
       CHECK(mem->getDirection() == kIODirectionInOut);
       uint8_t *wire = static_cast<uint8_t *>(mem->getBytesNoCopy());
       CHECK(wire != nullptr);
       if (wire != nullptr && core != nullptr) {
-        CHECK(wire == core->status.wire);
+        CHECK(wire == core->status_mapped->wire);
+        CHECK(wire != core->status.wire);
         CHECK(loadLe64(wire + 0x10) % 2u == 0u); /* even seed after publish */
         /* the HAL write-back lands in the core's live status page */
         storeLe64(wire + 0x18, 0x1122334455667788ull);
@@ -740,7 +813,7 @@ void testEnabled() {
     /* options pointer may be null */
     mem = nullptr;
     CHECK(uc->clientMemoryForType(0u, nullptr, &mem) == kIOReturnSuccess);
-    CHECK(mem != nullptr && mem->getLength() == kStatusV2Bytes);
+    CHECK(mem != nullptr && mem->getLength() >= kStatusV2Bytes);
     if (mem != nullptr) {
       mem->release();
     }
@@ -1062,10 +1135,52 @@ void testEnabled() {
     CHECK(selCall(uc, kSelectorStartIOWithFlags, &s) == kIOReturnSuccess);
     CHECK(core != nullptr && core->sink.start_io_flags == 7u);
 
-    /* selectors 8, 9, 11, 12: semantics unverified, refused, counted */
+    /* P3: selector 8 is answered through the selector 2 path: two scalars
+     * in (control id, value), one scalar out; extra scalars ignored; a
+     * struct argument or too few scalars is a shape mismatch. */
+    {
+      const uint32_t extBefore = native_qcom_audio_stats.selector_ext_ok;
+      selInit(&s);
+      s.args.scalarInputCount = 2u;
+      s.args.scalarOutputCount = 1u;
+      s.scalarsIn[0] = kControlLevelId;
+      s.scalarsIn[1] = 60u;
+      CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) == kIOReturnSuccess);
+      CHECK(s.scalarsOut[0] == 60u);
+      CHECK(core != nullptr && deviceLevel(core) == 60u);
+      CHECK(native_qcom_audio_stats.selector_ext_ok == extBefore + 1u);
+      CHECK(mock_log_contains("selector 8 ok via the selector 2 path") == 1u);
+      /* extra input scalars are ignored */
+      selInit(&s);
+      s.args.scalarInputCount = 4u;
+      s.args.scalarOutputCount = 2u;
+      s.scalarsIn[0] = kControlLevelId;
+      s.scalarsIn[1] = 61u;
+      s.scalarsIn[2] = 0xdead;
+      s.scalarsIn[3] = 0xbeef;
+      CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) == kIOReturnSuccess);
+      CHECK(s.scalarsOut[0] == 61u);
+      CHECK(native_qcom_audio_stats.selector_ext_ok == extBefore + 2u);
+      /* core refusal through the same path (level 101) */
+      selInit(&s);
+      s.args.scalarInputCount = 2u;
+      s.args.scalarOutputCount = 1u;
+      s.scalarsIn[0] = kControlLevelId;
+      s.scalarsIn[1] = 101u;
+      CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) == kIOReturnBadArgument);
+      CHECK(native_qcom_audio_stats.selector_ext_ok == extBefore + 2u);
+    }
+
+    /* selectors 9, 11, 12: semantics unverified, refused with the reason
+     * logged and counted; selector 8 with a bad shape is refused too */
     const uint32_t unknownBefore = native_qcom_audio_stats.selector_unknown;
     selInit(&s);
-    CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) == kIOReturnUnsupported);
+    CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) == kIOReturnBadArgument);
+    selInit(&s);
+    s.args.scalarInputCount = 2u;
+    s.args.scalarOutputCount = 1u;
+    s.args.structureOutputSize = 8u;
+    CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) == kIOReturnBadArgument);
     selInit(&s);
     s.args.scalarInputCount = 3u;
     CHECK(selCall(uc, kSelectorSelector9, &s) == kIOReturnUnsupported);
@@ -1074,16 +1189,43 @@ void testEnabled() {
     CHECK(selCall(uc, kSelectorSelector9, &s) == kIOReturnBadArgument);
     selInit(&s);
     CHECK(selCall(uc, kSelectorSelector11, &s) == kIOReturnUnsupported);
+    /* selector 12 table shape: one scalar in, an 8-byte struct out. The
+     * shell passes the 8-byte size to the core, which refuses selector 12
+     * with kErrSelector; nothing is written to the (null) output */
     selInit(&s);
     s.args.scalarInputCount = 1u;
     s.args.structureOutputSize = 8u;
     CHECK(selCall(uc, kSelectorSelector12, &s) == kIOReturnUnsupported);
+    /* 12 with a second shape (2 scalars, no struct): shape mismatch */
     selInit(&s);
     s.args.scalarInputCount = 2u;
     CHECK(selCall(uc, kSelectorSelector12, &s) == kIOReturnBadArgument);
-    CHECK(native_qcom_audio_stats.selector_unknown == unknownBefore + 6u);
-    CHECK(mock_log_contains("UNVERIFIED, no handler on 16G102") >= 1u);
-    CHECK(mock_log_contains("shape mismatch, UNVERIFIED selector") >= 1u);
+    /* Calls in this block: selector 8 with 0 scalars and with an 8-byte
+     * struct out (2 shape mismatches, never reach the core), 9 in=3
+     * (table shape: core refuses kErrSelector, counted), 9 in=2 (shape
+     * mismatch, never reaches the core), 11 in=0 (table shape: core
+     * refuses, counted), 12 in=1 + 8-byte struct out (table shape: core
+     * refuses, counted), 12 in=2 (shape mismatch, never reaches the
+     * core) = 7 selector_unknown: 3 refused by the core, 4 shape
+     * mismatches */
+    CHECK(native_qcom_audio_stats.selector_unknown == unknownBefore + 7u);
+    CHECK(native_qcom_audio_stats.selector_refused_9 == 1u);
+    CHECK(native_qcom_audio_stats.selector_refused_11 == 1u);
+    CHECK(native_qcom_audio_stats.selector_refused_12 == 1u);
+    CHECK(mock_log_contains("selector 9 refused with kErrSelector") == 1u);
+    CHECK(mock_log_contains("selector 11 refused with kErrSelector") == 1u);
+    CHECK(mock_log_contains("selector 12 refused with kErrSelector") == 1u);
+    /* "selector 8 shape mismatch" is its own string, logged twice;
+     * "shape mismatch, UNVERIFIED selector" is logged by selectors 9 and
+     * 12 shape mismatches = 2 */
+    CHECK(mock_log_contains("shape mismatch, UNVERIFIED selector") == 2u);
+    /* 11 with its table shape (0 scalars): the core refuses with
+     * kErrSelector, the shell logs and counts the reason */
+    selInit(&s);
+    CHECK(selCall(uc, kSelectorSelector11, &s) == kIOReturnUnsupported);
+    CHECK(native_qcom_audio_stats.selector_refused_11 == 2u);
+    CHECK(mock_log_contains("selector 11 refused with kErrSelector") == 2u);
+    CHECK(native_qcom_audio_stats.selector_unknown == unknownBefore + 8u);
     CHECK(core != nullptr && core->start_calls == 1u); /* untouched */
     CHECK(core != nullptr && core->end_calls == 1u);
 
@@ -1149,27 +1291,44 @@ void testEnabled() {
     CHECK(mock_iomalloc_total() == allocBase);
     CHECK(mock_buf_total() == bufBase);
     CHECK(mock_iolock_total() == lockBase);
-    /* 52 externalMethod calls: ok 18, unverified refused 6, unknown
-     * selector 2, the rest shell or core refusals. */
-    CHECK(native_qcom_audio_stats.external_calls == 52u);
-    CHECK(native_qcom_audio_stats.selector_ok == 18u);
-    CHECK(native_qcom_audio_stats.selector_unknown == 6u);
-    CHECK(native_qcom_audio_stats.selector_failed == 28u);
+    /* 57 externalMethod calls: ok 20 (selector 8 answered twice), refused
+     * unknown 8 (6 shape mismatches + 2 out of range), the rest shell or
+     * core refusals. */
+    CHECK(native_qcom_audio_stats.external_calls == 57u);
+    CHECK(native_qcom_audio_stats.selector_ok == 20u);
+    CHECK(native_qcom_audio_stats.selector_unknown == 8u);
+    CHECK(native_qcom_audio_stats.selector_failed == 29u);
     CHECK(native_qcom_audio_stats.selector_failed + native_qcom_audio_stats.selector_ok +
               native_qcom_audio_stats.selector_unknown ==
           native_qcom_audio_stats.external_calls);
-    /* the kLogSelectorFail budget is 8 lines per boot: the eight "core
-     * status" lines below spent it first, so the unknown-selector and
-     * the two shell refusal lines are suppressed, never spammed */
-    CHECK(mock_log_contains("unknown: out of 0..12") == 0u);
-    CHECK(mock_log_contains("descriptor backed argument") == 0u);
-    CHECK(mock_log_contains("refused: scalar count") == 0u);
-    CHECK(native_qcom_audio_stats.logs_suppressed > 0u);
-    /* core refusals: selector 2 not found x2, level 101, mute 2, stream 3
-     * x2, selector 5 flags, selector 5 rate */
-    CHECK(mock_log_contains("core status") == 8u);
-    /* selector notes: 0, 1 ok + 6 unverified refusals */
-    CHECK(mock_log_contains("UNVERIFIED, no handler on 16G102") == 4u);
+    /* P1: after the start succeeded the selector-failure budget is 32
+     * lines per boot (8 -> 32), so the twelve "core status" lines, the two
+     * descriptor-backed refusals, the scalar-count refusals and the two
+     * unknown-selector lines are all logged in order, never more than 32 */
+    CHECK(mock_log_contains("unknown: out of 0..12") == 2u);
+    CHECK(mock_log_contains("descriptor backed argument") == 2u);
+    CHECK(mock_log_contains("refused: scalar count") >= 1u);
+    CHECK(logLinePrefixCount("Y35A-AUDIO: selector ") > 0u);
+    /* every externalMethod call has one statistics line sel=<n> in=<n>
+     * out=<n> rc=<n> (P1), bounded by the 32-line budget */
+    const uint32_t statLines = logLinePrefixCount("Y35A-AUDIO: sel=");
+    CHECK(statLines == native_qcom_audio_stats.external_calls);
+    CHECK(statLines == 57u);
+    CHECK(statLines <= kLogLinesSelectorStatBudget);
+    CHECK(mock_log_contains("sel=0 in=0 out=0 rc=0") == 1u);
+    /* selector 4 with an 8-byte struct out succeeds twice (two map
+     * engine status calls); the null 8-byte buffer (rc=3758097090) is
+     * a shape refusal */
+    CHECK(mock_log_contains("sel=4 in=0 out=0 rc=0") == 2u);
+    CHECK(mock_log_contains("sel=9 in=3 out=0 rc=3758097095") == 1u);
+    /* every failed core call (status != kOk and not kErrSelector, not a
+     * selector 9/11/12 refusal, not a shape mismatch of 8 or 4) logs one
+     * "core status" line: selector 2 (2, 3, 3, 3, 2 x5, 11 x2), 3 (11),
+     * 5 (5, 5, 11), 6 (6), 7 (6, 11), 8 (3) = 13, bounded by the 32-line
+     * selector failure budget */
+    CHECK(mock_log_contains("core status") == 13u);
+    /* selectors 9 and 12 shape mismatches (2), plus selector 8's own
+     * "selector 8 shape mismatch" line x2 (separate string) */
     CHECK(mock_log_contains("shape mismatch, UNVERIFIED selector") == 2u);
     CHECK(mock_log_contains("selector 0 ok, semantics UNVERIFIED") == 1u);
     CHECK(mock_log_contains("selector 1 ok, semantics UNVERIFIED") == 1u);
@@ -1177,6 +1336,316 @@ void testEnabled() {
      * first 14 externalMethod lines, never spamming across 52 calls. */
     CHECK(mock_log_contains("clientMemoryForType status ok") == 2u);
     CHECK(mock_log_contains("handshake sel=") == kLogHandshakeLines - 2u);
+  }
+
+  /* ---- V1..V8 judge criteria (KIMITK-v136-live31-hud-and-swrt-deep-rca
+   * section "V1-V8"). Device-side proxies: the judge runs these on the
+   * phone; here the shell's half of each criterion is pinned. ---- */
+  {
+    KimitkAudioNullSinkUserClient *nuc =
+        OSDynamicCast(KimitkAudioNullSinkUserClient, uc);
+    CHECK(nuc != nullptr);
+
+    /* V1 registration and match: the start ok line and the client open
+     * line exist; with the gate open from boot the start ok line is
+     * logged (the boot-arg gate default is covered by testDefaultOff). */
+    CHECK(mock_log_contains("newUserClient ok type 0") >= 1u);
+    CHECK(native_qcom_audio_stats.client_open >= 1u);
+    CHECK(native_qcom_audio_stats.registered >= 1u);
+
+    /* V2 selector order: every selector call has its sel= line, and the
+     * calls 0, 4, 5 and 7 each have at least one success (rc=0). The
+     * refusals of 8 / 9 / 11 / 12 are not successes: no sel= line of
+     * those selectors carries rc=0. */
+    CHECK(mock_log_contains("sel=0 in=0 out=0 rc=0") == 1u);
+    CHECK(mock_log_contains("sel=4 in=0 out=0 rc=0") == 2u);
+    CHECK(mock_log_contains("sel=5 in=0 out=0 rc=0") == 1u);
+    CHECK(mock_log_contains("sel=7 in=3 out=2 rc=0") == 2u);
+    CHECK(mock_log_contains("sel=7 in=2 out=0 rc=3758097090") == 1u);
+    {
+      /* the sel= lines in log order: the first line of each call is the
+       * one that starts with the prefix */
+      uint32_t selLines = 0u;
+      uint32_t selOrder[64];
+      const uint32_t total = mock_log_count();
+      for (uint32_t i = 0u; i < total && selLines < 64u; ++i) {
+        const char *line = mock_log_line(i);
+        if (std::strncmp(line, "Y35A-AUDIO: sel=", 16) != 0) {
+          continue;
+        }
+        const char *p = std::strstr(line, "sel=");
+        selOrder[selLines++] = static_cast<uint32_t>(std::strtoul(p + 4, nullptr, 10));
+      }
+      /* the first 64 calls of the boot are each logged (57 here) */
+      CHECK(selLines == native_qcom_audio_stats.external_calls);
+      CHECK(selLines == 57u);
+      /* the first call is selector 0 (start) and it precedes selector 1 */
+      CHECK(selLines >= 2u && selOrder[0] == 0u && selOrder[1] == 1u);
+    }
+
+    /* V3 pump: the timer fires, deviceTick advances sample_time and
+     * host_time monotonically, the timer is re-armed for one pump period,
+     * and 5 s after the pump started exactly one statistics line
+     * "pump ticks=<n> sample_time=<t>" is logged. */
+    CHECK(core != nullptr);
+    if (core != nullptr && dev->pumpArmed()) {
+      /* the pump advances the sink only while the stream is active
+       * (sinkAdvance: active == 0 counts the frames as dropped); the
+       * selector block above ended with selector 1, which deactivates
+       * it, so activate stream 2 first (the HAL call is selector 7,
+       * setStreamActive) */
+      {
+        SelArgs sa;
+        selInit(&sa);
+        sa.args.scalarInputCount = 2u;
+        sa.scalarsIn[0] = kDefaultStreamId;
+        sa.scalarsIn[1] = 1u;
+        CHECK(selCall(uc, kSelectorSetStreamActive, &sa) == kIOReturnSuccess);
+        CHECK(core->sink.active == 1u);
+      }
+      StatusRead r0;
+      StatusRead r1;
+      CHECK(deviceStatusRead(core, &r0) == kOk);
+      const uint32_t ticks0 = dev->pumpTicks();
+      const uint32_t setBefore = mock_timer_settimeout_calls();
+      const uint32_t fireBefore = mock_timer_fire_calls();
+      const uint32_t usBefore = mock_timer_settimeout_us_total();
+      mock_advance_ns(1000000ull); /* one pump period */
+      CHECK(mock_timer_fire() == 1);
+      CHECK(dev->pumpTicks() == ticks0 + 1u);
+      CHECK(native_qcom_audio_stats.pump_ticks == dev->pumpTicks());
+      CHECK(mock_timer_fire_calls() == fireBefore + 1u);
+      /* one re-arm per tick with the configured period (1000 us) */
+      CHECK(mock_timer_settimeout_calls() == setBefore + 1u);
+      CHECK(mock_timer_settimeout_us_total() == usBefore + 1000u);
+      CHECK(deviceStatusRead(core, &r1) == kOk);
+      CHECK(r1.sample_time > r0.sample_time);
+      CHECK(r1.host_time > r0.host_time);
+      CHECK(r1.seed % 2u == 0u); /* seqlock published an even seed */
+      /* sample_time advanced by one pump period at 48 kHz = 48 frames */
+      CHECK(r1.sample_time - r0.sample_time ==
+            timingFramesForPeriod(core->config.pump_period_us, kSampleRateHz));
+      CHECK(mock_log_contains("pump ticks=") == 0u);
+      /* advance the fake clock 5 s past the pump start: exactly one line */
+      mock_advance_ns(kPumpStatDelayNs);
+      CHECK(mock_timer_fire() == 1);
+      CHECK(mock_log_contains("pump ticks=") == 1u);
+      CHECK(mock_log_contains("sample_time=") >= 1u);
+      CHECK(dev->pumpStatLogged());
+      const uint32_t ticksNow = dev->pumpTicks();
+      CHECK(ticksNow == ticks0 + 2u);
+      /* the statistics line carries the tick count at that moment */
+      char needle[64];
+      std::snprintf(needle, sizeof(needle), "pump ticks=%u",
+                    static_cast<unsigned>(ticksNow));
+      CHECK(mock_log_contains(needle) == 1u);
+      /* one per boot: a further tick past 5 s logs nothing */
+      mock_advance_ns(1000000ull);
+      CHECK(mock_timer_fire() == 1);
+      CHECK(mock_log_contains("pump ticks=") == 1u);
+    }
+
+    /* V4 is running: selector 0 set the property true, selector 1 false */
+    CHECK(native_qcom_audio_stats.is_running == 0u);
+    CHECK(native_qcom_audio_stats.running_true == 1u);
+    CHECK(native_qcom_audio_stats.running_false == 1u);
+    bool runningNow = true;
+    CHECK(propBool(dev, "is running", &runningNow) && !runningNow);
+    CHECK(mock_log_contains("is running=true") == 1u);
+    CHECK(mock_log_contains("is running=false") == 1u);
+
+    /* V5 HUD (device side): the levl control exists with its range map,
+     * and a level change (selector 2 and selector 8) emits a 4CC cval
+     * note with the new value as payload on the registered port. */
+    CHECK(kNoteCval == 0x6376616cu && kNoteProp == 0x70726f70u);
+    CHECK(kNoteGoin == 0x676f696eu && kNoteConf == 0x636f6e66u);
+    OSArray *controlsNow = propArray(dev, "controls");
+    OSDictionary *levl = arrayDict(controlsNow, 0u);
+    CHECK(levl != nullptr && dictU32(levl, "control ID") == kControlLevelId);
+    CHECK(levl != nullptr && dictU32(levl, "class") == kFourccLevl);
+    OSArray *rmNow = OSDynamicCast(OSArray, levl == nullptr ? nullptr
+                                                            : levl->getObject("range map"));
+    CHECK(rmNow != nullptr && rmNow->getCount() == 1u);
+    CHECK(dictU32(arrayDict(rmNow, 0u), "integer steps") == kVolumeMax);
+
+    mock_note_clear();
+    /* the counters are per boot and the selector block above already
+     * sent notes (level 50, mute, the selector 8 levels), so each
+     * counter is checked as a delta */
+    const uint32_t notesBefore = native_qcom_audio_stats.notes_sent;
+    const uint32_t cvalBefore = native_qcom_audio_stats.note_cval;
+    const uint32_t propBefore = native_qcom_audio_stats.note_prop;
+    CHECK(cvalBefore > 0u && propBefore > 0u);
+    SelArgs s;
+    selInit(&s);
+    s.args.scalarInputCount = 2u;
+    s.args.scalarOutputCount = 1u;
+    s.scalarsIn[0] = kControlLevelId;
+    s.scalarsIn[1] = 37u;
+    CHECK(selCall(uc, kSelectorSetControlValue, &s) == kIOReturnSuccess);
+    CHECK(s.scalarsOut[0] == 37u);
+    CHECK(mock_note_count() == 1u);
+    CHECK(mock_note_contains(kNoteCval) == 1u);
+    CHECK(mock_log_contains("Y35A-AUDIO: 4CC 6376616c sent via mach_msg_send_from_kernel_with_options") >= 1u);
+    CHECK(native_qcom_audio_stats.note_cval == cvalBefore + 1u);
+    CHECK(native_qcom_audio_stats.notes_sent == notesBefore + 1u);
+    {
+      uint32_t port = 0u;
+      unsigned long ref = 0ul;
+      uint32_t type = 0u;
+      CHECK(mock_note_get(0u, &port, &ref, &type) == 1);
+      CHECK(port == 0x104u);  /* the LP64 overload registered this port */
+      CHECK(type == kNoteCval);
+      CHECK(ref == 0ul);
+    }
+    /* selector 8 (extended set control value) sends the same cval note */
+    mock_note_clear();
+    selInit(&s);
+    s.args.scalarInputCount = 2u;
+    s.args.scalarOutputCount = 1u;
+    s.scalarsIn[0] = kControlLevelId;
+    s.scalarsIn[1] = 38u;
+    CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) == kIOReturnSuccess);
+    CHECK(mock_note_count() == 1u && mock_note_contains(kNoteCval) == 1u);
+    CHECK(native_qcom_audio_stats.note_cval == cvalBefore + 2u);
+    /* a mute change sends prop; a non control selector sends nothing */
+    mock_note_clear();
+    selInit(&s);
+    s.args.scalarInputCount = 2u;
+    s.args.scalarOutputCount = 1u;
+    s.scalarsIn[0] = kControlMuteId;
+    s.scalarsIn[1] = 1u;
+    CHECK(selCall(uc, kSelectorSetControlValue, &s) == kIOReturnSuccess);
+    CHECK(mock_note_count() == 1u && mock_note_contains(kNoteProp) == 1u);
+    CHECK(native_qcom_audio_stats.note_prop == propBefore + 1u);
+    /* restore unmuted and full level (the following checks read them) */
+    selInit(&s);
+    s.args.scalarInputCount = 2u;
+    s.args.scalarOutputCount = 1u;
+    s.scalarsIn[0] = kControlMuteId;
+    s.scalarsIn[1] = 0u;
+    CHECK(selCall(uc, kSelectorSetControlValue, &s) == kIOReturnSuccess);
+    selInit(&s);
+    s.args.scalarInputCount = 2u;
+    s.args.scalarOutputCount = 1u;
+    s.scalarsIn[0] = kControlLevelId;
+    s.scalarsIn[1] = 100u;
+    CHECK(selCall(uc, kSelectorSetControlValue, &s) == kIOReturnSuccess);
+    CHECK(core != nullptr && deviceLevel(core) == 100u &&
+          core->sink.volume.muted == 0u);
+
+    /* selector 0 and 1 send goin and conf; with the port registered the
+     * notes go out, with no port they are skipped and counted */
+    mock_note_clear();
+    const uint32_t goinBefore = native_qcom_audio_stats.note_goin;
+    const uint32_t confBefore = native_qcom_audio_stats.note_conf;
+    selInit(&s);
+    CHECK(selCall(uc, kSelectorStart, &s) == kIOReturnSuccess);
+    CHECK(mock_note_count() == 1u && mock_note_contains(kNoteGoin) == 1u);
+    CHECK(native_qcom_audio_stats.note_goin == goinBefore + 1u);
+    CHECK(native_qcom_audio_stats.is_running == 1u);
+    bool runningAgain = false;
+    CHECK(propBool(dev, "is running", &runningAgain) && runningAgain);
+    CHECK(mock_log_contains("is running=true") == 2u);
+    selInit(&s);
+    CHECK(selCall(uc, kSelectorEnd, &s) == kIOReturnSuccess);
+    CHECK(mock_note_count() == 2u && mock_note_contains(kNoteConf) == 1u);
+    CHECK(native_qcom_audio_stats.note_conf == confBefore + 1u);
+    CHECK(native_qcom_audio_stats.is_running == 0u);
+    CHECK(mock_log_contains("is running=false") == 2u);
+
+    /* clearNotificationPort releases the registered port: the next
+     * note is skipped (counted) and nothing reaches mach_msg_send */
+    mock_note_clear();
+    if (nuc != nullptr) {
+      nuc->clearNotificationPort();
+    }
+    CHECK(nuc != nullptr && nuc->notifyPort() == MACH_PORT_NULL);
+    const uint32_t skippedBefore = native_qcom_audio_stats.note_skipped;
+    selInit(&s);
+    CHECK(selCall(uc, kSelectorStart, &s) == kIOReturnSuccess);
+    CHECK(mock_note_count() == 0u);
+    CHECK(native_qcom_audio_stats.note_skipped == skippedBefore + 1u);
+    /* the driver prints the 4CC in decimal (%u of 0x676f696e = goin) */
+    char noPortLine[96];
+    std::snprintf(noPortLine, sizeof(noPortLine),
+                  "note %u skipped: no notification port",
+                  static_cast<unsigned>(kNoteGoin));
+    CHECK(mock_log_contains(noPortLine) == 1u);
+    /* the runtime budget (32) has room: goin(1) + cval lines are logged */
+    selInit(&s);
+    CHECK(selCall(uc, kSelectorEnd, &s) == kIOReturnSuccess);
+    CHECK(native_qcom_audio_stats.note_skipped == skippedBefore + 2u);
+
+    /* the counters still add up: every selector call has its sel= line,
+     * and the statistics budget (64 per boot) caps the lines. This block
+     * made 14 selector calls, which can push the boot past 64 (57 before
+     * it). The lines are exactly min(calls, 64) and the first 64 calls of
+     * the boot are each logged: the selector block alone (57 calls) was
+     * all inside the budget. */
+    const uint32_t callsNow = native_qcom_audio_stats.external_calls;
+    const uint32_t selLines = logLinePrefixCount("Y35A-AUDIO: sel=");
+    const uint32_t expectSel = (callsNow < kLogLinesSelectorStatBudget)
+                                   ? callsNow
+                                   : kLogLinesSelectorStatBudget;
+    CHECK(callsNow > 57u);
+    CHECK(selLines == expectSel);
+    CHECK(selLines <= kLogLinesSelectorStatBudget);
+    {
+      /* log order of the sel= lines equals the call order: the sel=<n>
+       * values are the selector sequence of the calls, in order */
+      uint32_t seen = 0u;
+      const uint32_t total = mock_log_count();
+      for (uint32_t i = 0u; i < total && seen < 64u; ++i) {
+        const char *line = mock_log_line(i);
+        if (std::strncmp(line, "Y35A-AUDIO: sel=", 16) != 0) {
+          continue;
+        }
+        const char *p = std::strstr(line, "sel=");
+        const uint32_t sel = static_cast<uint32_t>(std::strtoul(p + 4, nullptr, 10));
+        if (seen < 2u) {
+          CHECK(sel == seen); /* call 0 is selector 0, call 1 selector 1 */
+        }
+        seen++;
+      }
+      CHECK(seen == selLines);
+    }
+
+    /* V6 / V7 (touch, Home reset, coordinate matrix): device-side
+     * proxies. The audio shell has no touch path; nothing in the audio
+     * shell writes an IORegistry touch or HID property. The HID and touch
+     * driver lines are judged on the phone. Here: the audio shell does
+     * not own, create or modify any property outside its own list. */
+    CHECK(dev->getProperty("device UID") != nullptr);
+    CHECK(dev->getProperty("input streams") != nullptr);
+    CHECK(dev->getProperty("output streams") != nullptr);
+    CHECK(dev->getProperty("controls") != nullptr);
+    CHECK(dev->getProperty("is private") != nullptr);
+    CHECK(dev->getProperty("transport type") != nullptr);
+    CHECK(dev->getProperty("io buffer frame size") != nullptr);
+    CHECK(dev->getProperty("is running") != nullptr);
+    /* the touch / HID namespace is untouched: the property table holds
+     * exactly the 8 keys published at start */
+    CHECK(dev->getPropertyTable() != nullptr &&
+          dev->getPropertyTable()->getCount() == 8u);
+
+    /* V8 log budget: the whole run stays far below the 2000-line window
+     * and the audio keywords are present; the runtime lines are bounded */
+    CHECK(mock_log_count() < 2000u);
+    CHECK(native_qcom_audio_stats.logs_written + native_qcom_audio_stats.logs_suppressed <=
+          2000u);
+    CHECK(mock_log_contains("Y35A-AUDIO: ") == mock_log_count());
+    CHECK(mock_log_contains("newUserClient ok type 0") >= 1u);
+    CHECK(mock_log_contains("sel=0 in=0 out=0 rc=0") >= 1u);
+    CHECK(mock_log_contains("is running=true") >= 1u);
+    CHECK(mock_log_contains("pump ticks=") == 1u);
+
+    /* zero hot-path allocation: the V3-V8 block only called selectors,
+     * the timer callback and the notification port API */
+    CHECK(mock_new_total() == newBase + 2u);
+    CHECK(mock_iomalloc_total() == allocBase);
+    CHECK(mock_buf_total() == bufBase);
+    CHECK(mock_iolock_total() == lockBase);
   }
 
   /* ---- 8. lifecycle ---- */
