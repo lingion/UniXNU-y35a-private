@@ -1235,8 +1235,8 @@ IOReturn KimitkAudioNullSinkUserClient::registerNotificationPort(
     (void)IOUserClient::releaseNotificationPort(oldPort);
   }
   if (budgetAllow(kLogClient)) {
-    IOLog("%s%s type=%u port=%u\n", kLogPrefix, kLogNotePort,
-          static_cast<unsigned>(type), static_cast<unsigned>(port));
+    IOLog("%s%s type=%u port_set=1\n", kLogPrefix, kLogNotePort,
+          static_cast<unsigned>(type));
   }
   return kIOReturnSuccess;
 }

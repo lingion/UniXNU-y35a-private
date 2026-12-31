@@ -768,7 +768,7 @@ void testEnabled() {
     /* client budget (8 lines): 1 type refusal + 1 client open + 1 refusal
      * line + 1 port line = 4, so both are logged */
     CHECK(mock_log_contains("registerNotificationPort accepted") == 1u);
-    CHECK(mock_log_contains("port=259") == 1u);
+    CHECK(mock_log_contains("port_set=1") == 1u);
     /* the LP64 overload saves the port as well */
     CHECK(uc->registerNotificationPort(0x104u, 3u,
                                        static_cast<UInt32>(9u)) ==
