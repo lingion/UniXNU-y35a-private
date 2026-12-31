@@ -363,6 +363,8 @@ def make_step_command(
     keystore_driver_archives: list[Path] | None = None,
     audio_driver_archives: list[Path] | None = None,
     battery_driver_archives: list[Path] | None = None,
+    gpu_driver_archives: list[Path] | None = None,
+    camera_driver_archives: list[Path] | None = None,
     aux_lib_archive: Path | None = None,
 ) -> list[str]:
     if target not in ("installhdrs", "build"):
@@ -404,6 +406,10 @@ def make_step_command(
         other_cflags.append("-DXNU_NATIVE_AUDIO=1")
     if battery_driver_archives:
         other_cflags.append("-DXNU_NATIVE_BATTERY=1")
+    if gpu_driver_archives:
+        other_cflags.append("-DXNU_NATIVE_GPU_A306=1")
+    if camera_driver_archives:
+        other_cflags.append("-DXNU_NATIVE_CAMERA=1")
     # default off: only set when --aux-lib-archive is passed.
     if aux_lib_archive:
         other_cflags.append("-DXNU_NATIVE_Y35A_AUX=1")
@@ -440,6 +446,8 @@ def make_step_command(
                          *(display_driver_archives or []), *(keystore_driver_archives or []),
                          *(audio_driver_archives or []),
                          *(battery_driver_archives or []),
+                         *(gpu_driver_archives or []),
+                         *(camera_driver_archives or []),
                          *([aux_lib_archive] if aux_lib_archive else [])]
         ]
         if libpthread_archive:
@@ -1327,6 +1335,60 @@ def validate_camera_driver_manifest(manifest_path: Path, archive_paths: list[Pat
     return data
 
 
+def load_gpu_driver_integration(archive_paths: list[Path],
+                                manifest_path: Path | None) -> dict | None:
+    if archive_paths and manifest_path is None:
+        raise SystemExit("--gpu-driver-archive requires --gpu-driver-manifest")
+    if manifest_path is not None and not archive_paths:
+        raise SystemExit("--gpu-driver-manifest requires --gpu-driver-archive")
+    if manifest_path is None:
+        return None
+    return validate_gpu_driver_manifest(manifest_path.resolve(strict=True), archive_paths)
+
+
+def audit_gpu_driver_kernel(kernel: Path, manifest: dict) -> dict:
+    result = subprocess.run(["xcrun", "nm", "-g", "-j", str(kernel)],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise SystemExit(f"kernel symbol inventory failed: {result.stderr.strip()}")
+    required = set(manifest.get("effective_required_symbols") or GPU_DRIVER_BASELINE_SYMBOLS)
+    present = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    missing = sorted(required - present)
+    if missing:
+        raise SystemExit("force-loaded gpu-a306-ro symbols missing from kernel: " + ", ".join(missing))
+    return {"status": "passed", "role": GPU_DRIVER_ROLE,
+            "archive_sha256": manifest["archive"]["sha256"],
+            "components": list(GPU_DRIVER_COMPONENTS),
+            "required_symbols": sorted(required), "missing_symbols": []}
+
+
+def load_camera_driver_integration(archive_paths: list[Path],
+                                   manifest_path: Path | None) -> dict | None:
+    if archive_paths and manifest_path is None:
+        raise SystemExit("--camera-driver-archive requires --camera-driver-manifest")
+    if manifest_path is not None and not archive_paths:
+        raise SystemExit("--camera-driver-manifest requires --camera-driver-archive")
+    if manifest_path is None:
+        return None
+    return validate_camera_driver_manifest(manifest_path.resolve(strict=True), archive_paths)
+
+
+def audit_camera_driver_kernel(kernel: Path, manifest: dict) -> dict:
+    result = subprocess.run(["xcrun", "nm", "-g", "-j", str(kernel)],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise SystemExit(f"kernel symbol inventory failed: {result.stderr.strip()}")
+    required = set(manifest.get("effective_required_symbols") or CAMERA_DRIVER_BASELINE_SYMBOLS)
+    present = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    missing = sorted(required - present)
+    if missing:
+        raise SystemExit("force-loaded camera-ro symbols missing from kernel: " + ", ".join(missing))
+    return {"status": "passed", "role": CAMERA_DRIVER_ROLE,
+            "archive_sha256": manifest["archive"]["sha256"],
+            "components": list(CAMERA_DRIVER_COMPONENTS),
+            "required_symbols": sorted(required), "missing_symbols": []}
+
+
 def _capture(command: list[str], *, env: dict[str, str] | None = None) -> str:
     result = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
     if result.returncode:
@@ -1617,6 +1679,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="QcomBattery BatteryBundle archive (libQcomBattery.a), force-loaded after audio")
     parser.add_argument("--battery-driver-manifest", type=Path,
                         help="BatteryBundle driver-bundle.json binding the battery-powersource archive")
+    parser.add_argument("--gpu-driver-archive", action="append", type=Path, default=[],
+                        help="QcomGpuA306 GpuA306Bundle archive (libQcomGpuA306.a), force-loaded after battery")
+    parser.add_argument("--gpu-driver-manifest", type=Path,
+                        help="GpuA306Bundle driver-bundle.json binding the gpu-a306-ro archive")
+    parser.add_argument("--camera-driver-archive", action="append", type=Path, default=[],
+                        help="QcomCamera CameraBundle archive (libQcomCamera.a), force-loaded after gpu")
+    parser.add_argument("--camera-driver-manifest", type=Path,
+                        help="CameraBundle driver-bundle.json binding the camera-ro archive")
     parser.add_argument("--aux-lib-archive", type=Path,
                         help="Y35A aux-lib v6 probe archive (libY35aAux.a), force-loaded after audio; "
                              "optional opt-in link hook, default off when omitted")
@@ -1729,6 +1799,10 @@ def _execute_run(
     audio_driver_manifest: dict | None = None,
     battery_driver_archives: list[Path] | None = None,
     battery_driver_manifest: dict | None = None,
+    gpu_driver_archives: list[Path] | None = None,
+    gpu_driver_manifest: dict | None = None,
+    camera_driver_archives: list[Path] | None = None,
+    camera_driver_manifest: dict | None = None,
     aux_lib_archive: Path | None = None,
 ) -> int:
     driver_archives = list(driver_archives or [])
@@ -1737,6 +1811,8 @@ def _execute_run(
     keystore_driver_archives = list(keystore_driver_archives or [])
     audio_driver_archives = list(audio_driver_archives or [])
     battery_driver_archives = list(battery_driver_archives or [])
+    gpu_driver_archives = list(gpu_driver_archives or [])
+    camera_driver_archives = list(camera_driver_archives or [])
     if args.phase_a_amfi and args.static_verifier is None:
         raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
     (run_root / "logs").mkdir()
@@ -1802,6 +1878,30 @@ def _execute_run(
             raise SystemExit("battery driver manifest source path is missing")
         _copy_tree(Path(battery_manifest_path).resolve(strict=True).parent,
                    run_root / "inputs/battery-driver-bundle")
+    staged_gpu_archives = []
+    for archive in gpu_driver_archives:
+        staged = run_root / "inputs/gpu-archives" / archive.name
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(archive, staged)
+        staged_gpu_archives.append(staged)
+    if gpu_driver_manifest is not None:
+        gpu_manifest_path = getattr(args, "gpu_driver_manifest", None)
+        if gpu_manifest_path is None:
+            raise SystemExit("gpu driver manifest source path is missing")
+        _copy_tree(Path(gpu_manifest_path).resolve(strict=True).parent,
+                   run_root / "inputs/gpu-driver-bundle")
+    staged_camera_archives = []
+    for archive in camera_driver_archives:
+        staged = run_root / "inputs/camera-archives" / archive.name
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(archive, staged)
+        staged_camera_archives.append(staged)
+    if camera_driver_manifest is not None:
+        camera_manifest_path = getattr(args, "camera_driver_manifest", None)
+        if camera_manifest_path is None:
+            raise SystemExit("camera driver manifest source path is missing")
+        _copy_tree(Path(camera_manifest_path).resolve(strict=True).parent,
+                   run_root / "inputs/camera-driver-bundle")
     staged_aux_lib_archive = None
     if aux_lib_archive is not None:
         staged_aux_lib_archive = run_root / "inputs/aux-lib-archive" / aux_lib_archive.name
@@ -1929,6 +2029,8 @@ def _execute_run(
             keystore_driver_archives=staged_keystore_archives,
             audio_driver_archives=staged_audio_archives,
             battery_driver_archives=staged_battery_archives,
+            gpu_driver_archives=staged_gpu_archives,
+            camera_driver_archives=staged_camera_archives,
             aux_lib_archive=staged_aux_lib_archive,
             libpthread_archive=libpthread_archive if target == "build" else None,
         )
@@ -1966,6 +2068,14 @@ def _execute_run(
     if battery_driver_manifest is not None:
         provenance["battery_driver_integration"] = audit_battery_driver_kernel(
             kernel, battery_driver_manifest)
+        _write_json(provenance_path, provenance)
+    if gpu_driver_manifest is not None:
+        provenance["gpu_driver_integration"] = audit_gpu_driver_kernel(
+            kernel, gpu_driver_manifest)
+        _write_json(provenance_path, provenance)
+    if camera_driver_manifest is not None:
+        provenance["camera_driver_integration"] = audit_camera_driver_kernel(
+            kernel, camera_driver_manifest)
         _write_json(provenance_path, provenance)
     if args.expected_sha256 and artifact["sha256"] != args.expected_sha256.lower():
         raise SystemExit(
@@ -2128,6 +2238,14 @@ def main(argv: list[str] | None = None) -> int:
                                for path in (getattr(args, "battery_driver_archive", None) or [])]
     battery_driver_manifest = load_battery_driver_integration(
         battery_driver_archives, getattr(args, "battery_driver_manifest", None))
+    gpu_driver_archives = [Path(path).resolve(strict=True)
+                           for path in (getattr(args, "gpu_driver_archive", None) or [])]
+    gpu_driver_manifest = load_gpu_driver_integration(
+        gpu_driver_archives, getattr(args, "gpu_driver_manifest", None))
+    camera_driver_archives = [Path(path).resolve(strict=True)
+                              for path in (getattr(args, "camera_driver_archive", None) or [])]
+    camera_driver_manifest = load_camera_driver_integration(
+        camera_driver_archives, getattr(args, "camera_driver_manifest", None))
     aux_lib_archive = (Path(args.aux_lib_archive).resolve(strict=True)
                        if getattr(args, "aux_lib_archive", None) else None)
     if aux_lib_archive is not None and getattr(args, "aux_lib_sha256", None):
@@ -2202,6 +2320,18 @@ def main(argv: list[str] | None = None) -> int:
                 "path": str(args.battery_driver_manifest.resolve(strict=True)),
                 "sha256": sha256_file(args.battery_driver_manifest.resolve(strict=True))}}
            if battery_driver_manifest is not None else {}),
+        **({"gpu_driver_archives": [{"path": str(path), "sha256": sha256_file(path)}
+                                     for path in gpu_driver_archives],
+            "gpu_driver_manifest": {
+                "path": str(args.gpu_driver_manifest.resolve(strict=True)),
+                "sha256": sha256_file(args.gpu_driver_manifest.resolve(strict=True))}}
+           if gpu_driver_manifest is not None else {}),
+        **({"camera_driver_archives": [{"path": str(path), "sha256": sha256_file(path)}
+                                        for path in camera_driver_archives],
+            "camera_driver_manifest": {
+                "path": str(args.camera_driver_manifest.resolve(strict=True)),
+                "sha256": sha256_file(args.camera_driver_manifest.resolve(strict=True))}}
+           if camera_driver_manifest is not None else {}),
         "aux_lib_archive": ({"path": str(aux_lib_archive), "sha256": sha256_file(aux_lib_archive)}
                             if aux_lib_archive is not None else None),
         "driver_contract": ({"path": str(args.driver_contract.resolve(strict=True)),
@@ -2238,6 +2368,8 @@ def main(argv: list[str] | None = None) -> int:
             keystore_driver_archives=list(keystore_driver_archives),
             audio_driver_archives=list(audio_driver_archives),
             battery_driver_archives=list(battery_driver_archives),
+            gpu_driver_archives=list(gpu_driver_archives),
+            camera_driver_archives=list(camera_driver_archives),
             aux_lib_archive=aux_lib_archive,
             libpthread_archive=(plan_root / "libpthread/libpthread_kernel_330.a"
                                 if args.libpthread_source and target == "build" else None),
@@ -2260,6 +2392,8 @@ def main(argv: list[str] | None = None) -> int:
                               + (["-DXNU_NATIVE_KEYSTORE=1"] if keystore_driver_archives else [])
                               + (["-DXNU_NATIVE_AUDIO=1"] if audio_driver_archives else [])
                               + (["-DXNU_NATIVE_BATTERY=1"] if battery_driver_archives else [])
+                              + (["-DXNU_NATIVE_GPU_A306=1"] if gpu_driver_archives else [])
+                              + (["-DXNU_NATIVE_CAMERA=1"] if camera_driver_archives else [])
                               + (["-DXNU_NATIVE_Y35A_AUX=1"] if aux_lib_archive else [])
                               + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
                               + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
@@ -2289,6 +2423,7 @@ def main(argv: list[str] | None = None) -> int:
         fakeroot_input, wrapper_input, *patch_paths, *xcode_paths, *driver_archives,
         *input_driver_archives, *display_driver_archives, *keystore_driver_archives,
         *audio_driver_archives, *battery_driver_archives,
+        *gpu_driver_archives, *camera_driver_archives,
         *([aux_lib_archive] if aux_lib_archive else []),
     ]
     if display_driver_manifest is not None:
@@ -2299,6 +2434,10 @@ def main(argv: list[str] | None = None) -> int:
         input_paths.append(args.audio_driver_manifest.resolve(strict=True))
     if battery_driver_manifest is not None:
         input_paths.append(args.battery_driver_manifest.resolve(strict=True))
+    if gpu_driver_manifest is not None:
+        input_paths.append(args.gpu_driver_manifest.resolve(strict=True))
+    if camera_driver_manifest is not None:
+        input_paths.append(args.camera_driver_manifest.resolve(strict=True))
     if args.input_driver_manifest:
         input_paths.append(args.input_driver_manifest.resolve(strict=True))
     if args.libpthread_source:
@@ -2332,6 +2471,8 @@ def main(argv: list[str] | None = None) -> int:
                               + (["-DXNU_NATIVE_KEYSTORE=1"] if keystore_driver_archives else [])
                               + (["-DXNU_NATIVE_AUDIO=1"] if audio_driver_archives else [])
                               + (["-DXNU_NATIVE_BATTERY=1"] if battery_driver_archives else [])
+                              + (["-DXNU_NATIVE_GPU_A306=1"] if gpu_driver_archives else [])
+                              + (["-DXNU_NATIVE_CAMERA=1"] if camera_driver_archives else [])
                               + (["-DXNU_NATIVE_Y35A_AUX=1"] if aux_lib_archive else [])
             + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
             + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
@@ -2369,6 +2510,10 @@ def main(argv: list[str] | None = None) -> int:
             audio_driver_manifest=audio_driver_manifest,
             battery_driver_archives=battery_driver_archives,
             battery_driver_manifest=battery_driver_manifest,
+            gpu_driver_archives=gpu_driver_archives,
+            gpu_driver_manifest=gpu_driver_manifest,
+            camera_driver_archives=camera_driver_archives,
+            camera_driver_manifest=camera_driver_manifest,
             aux_lib_archive=aux_lib_archive,
         ),
     )

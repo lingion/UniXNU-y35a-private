@@ -31,6 +31,8 @@ PERSONALITY_PATCH = PATCH.parent / '0003-kernel-personalities.patch'
 SDCC_PERSONALITY_PATCH = PATCH.parent / '0005-qcom-sdcc-personality.patch'
 AUDIO_PERSONALITY_PATCH = PATCH.parent / '0011-qcom-audio-personality.patch'
 BATTERY_PERSONALITY_PATCH = ROOT / 'patches/xnu/0012-qcom-battery-personality.patch'
+GPU_PERSONALITY_PATCH = ROOT / 'patches/xnu/0013-qcom-gpu-a306-personality.patch'
+CAMERA_PERSONALITY_PATCH = ROOT / 'patches/xnu/0015-qcom-camera-personality.patch'
 DEFAULT_IOSTORAGE_SOURCE = ROOT / 'upstream-refresh/2026-11-15/sources/IOStorageFamily-191'
 IOSTORAGE_FAMILY_TAG = 'IOStorageFamily-191'
 IOSTORAGE_FAMILY_COMMIT = 'c95d31401f0ff950a883727f5e47d313685fde33'
@@ -72,6 +74,16 @@ COMPONENT_SOURCES = {
                     'y35a_pm8916_charger_bms_core_v2.h',
                     'y35a_pm8916_battery_ro_v1.h',
                     'y35a_spmi_pm8916_status_ro_v1.h'),
+    'QcomGpuA306': ('QcomGpuA306Driver.cpp', 'QcomGpuA306Driver.h',
+                    'y35a_a306_gpu_gcc_ro_v1.h',
+                    'y35a_a306_cb_ro_verify_v1.h',
+                    'y35a_a306_ring_fence_core_v1.h',
+                    'y35a_a306_pm4_v1.h'),
+    'QcomCamera': ('QcomCameraDriver.cpp', 'QcomCameraDriver.h',
+                   'y35a_camss_cci_ro_probe_v1.h',
+                   'y35a_camera_cci_sensor_scan_v1.h',
+                   'y35a_camera_isp_config_core_v1.h',
+                   'y35a_camera_vfe_rdi_buf_core_v1.h'),
 }
 
 TOUCH_COMPONENTS = ('QcomQupI2c', 'QcomTouch')
@@ -112,6 +124,16 @@ COMPONENT_INTEGRATION = {
         'force_load': True,
         'consumer': 'scripts/build-xnu-4903-native.py',
     },
+    'QcomGpuA306': {
+        'role': 'gpu-a306-ro',
+        'force_load': True,
+        'consumer': 'scripts/build-xnu-4903-native.py',
+    },
+    'QcomCamera': {
+        'role': 'camera-ro',
+        'force_load': True,
+        'consumer': 'scripts/build-xnu-4903-native.py',
+    },
 }
 
 
@@ -137,7 +159,7 @@ def component_support_sources(component: str, iostorage_source: Path | None = No
             raise ValueError('QcomSdcc needs the pinned IOStorageFamily source for ABI audit')
         return [iostorage_source.resolve(strict=True) / name
                 for name in IOSTORAGE_FAMILY_SOURCE_FILES]
-    if component in ('ArmDTPlatform', 'ArmCpu', 'QcomAudio', 'QcomBattery') + TOUCH_COMPONENTS:
+    if component in ('ArmDTPlatform', 'ArmCpu', 'QcomAudio', 'QcomBattery', 'QcomGpuA306', 'QcomCamera') + TOUCH_COMPONENTS:
         return []
     raise ValueError(f'unsupported 4903 driver component: {component}')
 
@@ -147,7 +169,7 @@ def component_patches(component: str) -> list[Path]:
         return [PATCH]
     if component == 'ArmCpu':
         return [CPU_PATCH, CPU_SGI_PATCH]
-    if component in ('QcomSdcc', 'QcomSdcard', 'QcomAudio', 'QcomBattery') + TOUCH_COMPONENTS:
+    if component in ('QcomSdcc', 'QcomSdcard', 'QcomAudio', 'QcomBattery', 'QcomGpuA306', 'QcomCamera') + TOUCH_COMPONENTS:
         return []
     raise ValueError(f'unsupported 4903 driver component: {component}')
 
@@ -163,6 +185,10 @@ def component_personality_patch(component: str) -> Path | None:
         return AUDIO_PERSONALITY_PATCH
     if component == 'QcomBattery':
         return BATTERY_PERSONALITY_PATCH
+    if component == 'QcomGpuA306':
+        return GPU_PERSONALITY_PATCH
+    if component == 'QcomCamera':
+        return CAMERA_PERSONALITY_PATCH
     if component in ('ArmDTPlatform', 'ArmCpu'):
         return PERSONALITY_PATCH
     raise ValueError(f'unsupported 4903 driver component: {component}')
@@ -179,6 +205,10 @@ def component_defines(component: str) -> list[str]:
         return ['-DXNU_NATIVE_AUDIO=1']
     if component == 'QcomBattery':
         return ['-DXNU_NATIVE_BATTERY=1']
+    if component == 'QcomGpuA306':
+        return ['-DXNU_NATIVE_GPU_A306=1']
+    if component == 'QcomCamera':
+        return ['-DXNU_NATIVE_CAMERA=1']
     if component in ('ArmDTPlatform', 'ArmCpu'):
         return []
     raise ValueError(f'unsupported 4903 driver component: {component}')
@@ -197,6 +227,10 @@ def component_entry_source(component: str) -> str:
         return 'QcomAudioNullSinkDriver.cpp'
     if component == 'QcomBattery':
         return 'QcomBatteryDriver.cpp'
+    if component == 'QcomGpuA306':
+        return 'QcomGpuA306Driver.cpp'
+    if component == 'QcomCamera':
+        return 'QcomCameraDriver.cpp'
     if component in ('ArmDTPlatform', 'ArmCpu'):
         return component + '.cpp'
     raise ValueError(f'unsupported 4903 driver component: {component}')

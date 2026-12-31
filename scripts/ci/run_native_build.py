@@ -290,6 +290,14 @@ def main() -> int:
                         help="QcomBattery BatteryBundle archive; required iff manifest has battery_driver_artifact")
     parser.add_argument("--battery-driver-manifest", type=Path,
                         help="BatteryBundle driver-bundle.json; required iff manifest has battery_driver_artifact")
+    parser.add_argument("--gpu-driver-archive", type=Path, action="append",
+                        help="QcomGpuA306 GpuA306Bundle archive; required iff manifest has gpu_driver_artifact")
+    parser.add_argument("--gpu-driver-manifest", type=Path,
+                        help="GpuA306Bundle driver-bundle.json; required iff manifest has gpu_driver_artifact")
+    parser.add_argument("--camera-driver-archive", type=Path, action="append",
+                        help="QcomCamera CameraBundle archive; required iff manifest has camera_driver_artifact")
+    parser.add_argument("--camera-driver-manifest", type=Path,
+                        help="CameraBundle driver-bundle.json; required iff manifest has camera_driver_artifact")
     parser.add_argument("--aux-lib-archive", type=Path,
                         help="Y35A aux-lib v6 probe archive (libY35aAux.a); optional opt-in link hook passed "
                              "straight through to build-xnu-4903-native.py, default off when omitted")
@@ -474,6 +482,58 @@ def main() -> int:
                 failures.append("--battery-driver-manifest sha256 does not match manifest battery_driver_artifact.bundle_manifest")
     elif args.battery_driver_archive or args.battery_driver_manifest is not None:
         failures.append("--battery-driver-* given but manifest has no battery_driver_artifact block")
+    gda = manifest.get("gpu_driver_artifact")
+    if gda is not None:
+        if not isinstance(gda, dict):
+            failures.append("manifest gpu_driver_artifact must be an object")
+            gda = {}
+        for key in ("name", "head_sha", "artifact_zip_digest"):
+            if not isinstance(gda.get(key), str) or not gda.get(key):
+                failures.append(f"manifest gpu_driver_artifact.{key} is required")
+        for key in ("run_id", "artifact_id"):
+            if not isinstance(gda.get(key), int):
+                failures.append(f"manifest gpu_driver_artifact.{key} must be an integer")
+        archives = args.gpu_driver_archive or []
+        if len(archives) != 1 or args.gpu_driver_manifest is None:
+            failures.append("manifest gpu_driver_artifact requires exactly one --gpu-driver-archive and --gpu-driver-manifest")
+        else:
+            pin = gda.get("archive", {}) if isinstance(gda.get("archive"), dict) else {}
+            a = archives[0]
+            if (not a.is_file() or a.name != "libQcomGpuA306.a" or a.name != pin.get("name")
+                    or a.stat().st_size != pin.get("size") or sha256(a) != pin.get("sha256")):
+                failures.append("--gpu-driver-archive bytes do not match manifest gpu_driver_artifact.archive")
+            mf = args.gpu_driver_manifest
+            bm = gda.get("bundle_manifest", {}) if isinstance(gda.get("bundle_manifest"), dict) else {}
+            if not mf.is_file() or sha256(mf) != bm.get("sha256"):
+                failures.append("--gpu-driver-manifest sha256 does not match manifest gpu_driver_artifact.bundle_manifest")
+    elif args.gpu_driver_archive or args.gpu_driver_manifest is not None:
+        failures.append("--gpu-driver-* given but manifest has no gpu_driver_artifact block")
+    cda = manifest.get("camera_driver_artifact")
+    if cda is not None:
+        if not isinstance(cda, dict):
+            failures.append("manifest camera_driver_artifact must be an object")
+            cda = {}
+        for key in ("name", "head_sha", "artifact_zip_digest"):
+            if not isinstance(cda.get(key), str) or not cda.get(key):
+                failures.append(f"manifest camera_driver_artifact.{key} is required")
+        for key in ("run_id", "artifact_id"):
+            if not isinstance(cda.get(key), int):
+                failures.append(f"manifest camera_driver_artifact.{key} must be an integer")
+        archives = args.camera_driver_archive or []
+        if len(archives) != 1 or args.camera_driver_manifest is None:
+            failures.append("manifest camera_driver_artifact requires exactly one --camera-driver-archive and --camera-driver-manifest")
+        else:
+            pin = cda.get("archive", {}) if isinstance(cda.get("archive"), dict) else {}
+            a = archives[0]
+            if (not a.is_file() or a.name != "libQcomCamera.a" or a.name != pin.get("name")
+                    or a.stat().st_size != pin.get("size") or sha256(a) != pin.get("sha256")):
+                failures.append("--camera-driver-archive bytes do not match manifest camera_driver_artifact.archive")
+            mf = args.camera_driver_manifest
+            bm = cda.get("bundle_manifest", {}) if isinstance(cda.get("bundle_manifest"), dict) else {}
+            if not mf.is_file() or sha256(mf) != bm.get("sha256"):
+                failures.append("--camera-driver-manifest sha256 does not match manifest camera_driver_artifact.bundle_manifest")
+    elif args.camera_driver_archive or args.camera_driver_manifest is not None:
+        failures.append("--camera-driver-* given but manifest has no camera_driver_artifact block")
     if manifest.get("source_ref") != args.source_ref:
         failures.append("workflow source_ref does not match native manifest")
     if not isinstance(manifest.get("driver_artifact"), dict):
@@ -642,6 +702,16 @@ def main() -> int:
             command.extend(["--battery-driver-archive", str(archive.resolve())])
         if args.battery_driver_manifest:
             command.extend(["--battery-driver-manifest", str(args.battery_driver_manifest.resolve())])
+    if gda is not None:
+        for archive in (args.gpu_driver_archive or []):
+            command.extend(["--gpu-driver-archive", str(archive.resolve())])
+        if args.gpu_driver_manifest:
+            command.extend(["--gpu-driver-manifest", str(args.gpu_driver_manifest.resolve())])
+    if cda is not None:
+        for archive in (args.camera_driver_archive or []):
+            command.extend(["--camera-driver-archive", str(archive.resolve())])
+        if args.camera_driver_manifest:
+            command.extend(["--camera-driver-manifest", str(args.camera_driver_manifest.resolve())])
     if args.aux_lib_archive:
         command.extend(["--aux-lib-archive", str(args.aux_lib_archive.resolve())])
     if args.aux_lib_archive and args.aux_lib_sha256:
@@ -694,6 +764,16 @@ def main() -> int:
             "battery_driver_manifest_sha256": (sha256(args.battery_driver_manifest.resolve())
                                                if args.battery_driver_manifest else None)}
            if bda is not None else {}),
+        **({"gpu_driver_archives": [{"path": str(p.resolve()), "sha256": sha256(p.resolve())}
+                                    for p in (args.gpu_driver_archive or [])],
+            "gpu_driver_manifest_sha256": (sha256(args.gpu_driver_manifest.resolve())
+                                           if args.gpu_driver_manifest else None)}
+           if gda is not None else {}),
+        **({"camera_driver_archives": [{"path": str(p.resolve()), "sha256": sha256(p.resolve())}
+                                       for p in (args.camera_driver_archive or [])],
+            "camera_driver_manifest_sha256": (sha256(args.camera_driver_manifest.resolve())
+                                              if args.camera_driver_manifest else None)}
+           if cda is not None else {}),
         "aux_lib_archive_sha256": (sha256(args.aux_lib_archive.resolve())
                                    if args.aux_lib_archive else None),
         "static_verifier": str(static_verifier),

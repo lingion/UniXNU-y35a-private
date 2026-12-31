@@ -512,6 +512,78 @@ jobs:
           else
             echo "manifest has no battery_driver_artifact; skipping"
           fi
+      - name: Download hash-bound GpuA306Bundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if python3 -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('gpu_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r GP_RUN GP_NAME GP_ID GP_DIGEST GP_SHA < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["gpu_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$GP_RUN" --repo "${{ github.repository }}" --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$GP_SHA\")" | grep -q . \
+              || { echo "gpu bundle run is not a successful run at pinned head_sha"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GP_RUN/artifacts" \
+              --jq "[.artifacts[] | select(.name == \"$GP_NAME\" and .id == $GP_ID and .digest == \"$GP_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "gpu bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-gpu"
+            gh run download "$GP_RUN" --repo "${{ github.repository }}" --name "$GP_NAME" --dir "$RUNNER_TEMP/r208-gpu"
+            python3 - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-gpu" <<'PY3'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["gpu_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / "libQcomGpuA306.a"
+          b = root / "driver-bundle.json"
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("GpuA306Bundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("GpuA306Bundle driver-bundle.json does not match manifest pin")
+          PY3
+            python3 scripts/ci/compile_r208_gpu_bundle.py verify \
+              --manifest "$RUNNER_TEMP/r208-gpu/driver-bundle.json" \
+              --archive "$RUNNER_TEMP/r208-gpu/libQcomGpuA306.a" \
+              --repo-root .
+            echo "GPU_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-gpu/libQcomGpuA306.a" >> "$GITHUB_ENV"
+            echo "GPU_DRIVER_MANIFEST=$RUNNER_TEMP/r208-gpu/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no gpu_driver_artifact; skipping"
+          fi
+      - name: Download hash-bound CameraBundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if python3 -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('camera_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r CM_RUN CM_NAME CM_ID CM_DIGEST CM_SHA < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["camera_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$CM_RUN" --repo "${{ github.repository }}" --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$CM_SHA\")" | grep -q . \
+              || { echo "camera bundle run is not a successful run at pinned head_sha"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CM_RUN/artifacts" \
+              --jq "[.artifacts[] | select(.name == \"$CM_NAME\" and .id == $CM_ID and .digest == \"$CM_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "camera bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-camera"
+            gh run download "$CM_RUN" --repo "${{ github.repository }}" --name "$CM_NAME" --dir "$RUNNER_TEMP/r208-camera"
+            python3 - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-camera" <<'PY3'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["camera_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / "libQcomCamera.a"
+          b = root / "driver-bundle.json"
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("CameraBundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("CameraBundle driver-bundle.json does not match manifest pin")
+          PY3
+            python3 scripts/ci/compile_r208_camera_bundle.py verify \
+              --manifest "$RUNNER_TEMP/r208-camera/driver-bundle.json" \
+              --archive "$RUNNER_TEMP/r208-camera/libQcomCamera.a" \
+              --repo-root .
+            echo "CAMERA_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-camera/libQcomCamera.a" >> "$GITHUB_ENV"
+            echo "CAMERA_DRIVER_MANIFEST=$RUNNER_TEMP/r208-camera/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no camera_driver_artifact; skipping"
+          fi
       - name: Prepare exact native inputs
         run: |
           python scripts/ci/prepare_native_inputs.py \
@@ -556,6 +628,10 @@ jobs:
             ${AUDIO_DRIVER_MANIFEST:+--audio-driver-manifest "$AUDIO_DRIVER_MANIFEST"} \
             ${BATTERY_DRIVER_ARCHIVE:+--battery-driver-archive "$BATTERY_DRIVER_ARCHIVE"} \
             ${BATTERY_DRIVER_MANIFEST:+--battery-driver-manifest "$BATTERY_DRIVER_MANIFEST"} \
+            ${GPU_DRIVER_ARCHIVE:+--gpu-driver-archive "$GPU_DRIVER_ARCHIVE"} \
+            ${GPU_DRIVER_MANIFEST:+--gpu-driver-manifest "$GPU_DRIVER_MANIFEST"} \
+            ${CAMERA_DRIVER_ARCHIVE:+--camera-driver-archive "$CAMERA_DRIVER_ARCHIVE"} \
+            ${CAMERA_DRIVER_MANIFEST:+--camera-driver-manifest "$CAMERA_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
             ${AUX_LIB_ARCHIVE:+--aux-lib-archive "$AUX_LIB_ARCHIVE"} \
             ${AUX_LIB_ARCHIVE_SHA256:+--aux-lib-sha256 "$AUX_LIB_ARCHIVE_SHA256"} \
@@ -589,6 +665,10 @@ jobs:
             ${AUDIO_DRIVER_MANIFEST:+--audio-driver-manifest "$AUDIO_DRIVER_MANIFEST"} \
             ${BATTERY_DRIVER_ARCHIVE:+--battery-driver-archive "$BATTERY_DRIVER_ARCHIVE"} \
             ${BATTERY_DRIVER_MANIFEST:+--battery-driver-manifest "$BATTERY_DRIVER_MANIFEST"} \
+            ${GPU_DRIVER_ARCHIVE:+--gpu-driver-archive "$GPU_DRIVER_ARCHIVE"} \
+            ${GPU_DRIVER_MANIFEST:+--gpu-driver-manifest "$GPU_DRIVER_MANIFEST"} \
+            ${CAMERA_DRIVER_ARCHIVE:+--camera-driver-archive "$CAMERA_DRIVER_ARCHIVE"} \
+            ${CAMERA_DRIVER_MANIFEST:+--camera-driver-manifest "$CAMERA_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
             ${AUX_LIB_ARCHIVE:+--aux-lib-archive "$AUX_LIB_ARCHIVE"} \
             ${AUX_LIB_ARCHIVE_SHA256:+--aux-lib-sha256 "$AUX_LIB_ARCHIVE_SHA256"}
