@@ -1,0 +1,44 @@
+From: v138-gpu-a306-integration
+Subject: [PATCH] iokit: QcomGpuA306Device M1/M2a RO personality (XNU_NATIVE_GPU_A306)
+
+Chained strictly after 0011-qcom-audio-personality.patch and
+0012-qcom-battery-personality.patch against real XNU 4903 (commit 494ffe1c)
+iokit/KernelConfigTables.cpp (bottom anchor IOPanicPlatform, NOT
+IOPanicPlatformLegacy which does not exist at 494ffe1c).
+
+Key EAGL/GLD contract audit (y35a_eagl_gld_contract_v1.h, iOS 12.4.1 / 16G102):
+  - OpenGLES:_eagl_init (0x1840d25d8) and libGFXShared:_gfxInitializeLibrary
+    (0x18406a9cc) discover the 3D accelerator by matching IOAcceleratorES
+    (or IOAcceleratorESLegacy) and reading IOGLESBundleName, IOGLESMetalBundleName,
+    and IOGLESDefaultUseMetal.
+  - In M1/M2a read-only staging mode, QcomGpuA306Device inherits directly from
+    IOService (NOT IOAccelerator / IOAcceleratorES) and deliberately omits
+    IOAcceleratorES and IOGLESBundleName so QuartzCore, SpringBoard, and
+    mediaserverd do NOT bind an unimplemented 3D accelerator before M2b +
+    Freedreno + EAGL/GLD shim are complete.
+
+Boot-arg gate: y35a_gpu_a306_ro=1 (exact token in QcomGpuA306Driver.h; default
+off). Zero MMIO writes.
+
+diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -136,9 +136,18 @@
+     "     'IOClass'         = KimitkBatteryPowerSource;"
+     "     'IOProviderClass' = IOResources;"
+     "     'IOMatchCategory' = IOPMPowerSource;"
+     "     'IOProbeScore'    = 1000:32;"
+     "   },"
+ #endif
++#if defined(XNU_NATIVE_GPU_A306) && XNU_NATIVE_GPU_A306
++    /* Y35A: M1/M2a RO QcomGpuA306Device (IOService only, no IOAcceleratorES/IOGLESBundleName; y35a_gpu_a306_ro default off). */
++    "   {"
++    "     'IOClass'         = QcomGpuA306Device;"
++    "     'IOProviderClass' = IOResources;"
++    "     'IOMatchCategory' = QcomGpuA306Device;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
++#endif
+     "   {"
+     "     'IOClass'         = IOPanicPlatform;"
+     "     'IOProviderClass' = IOPlatformExpertDevice;"
