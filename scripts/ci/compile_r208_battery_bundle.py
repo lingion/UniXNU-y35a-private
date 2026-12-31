@@ -58,6 +58,8 @@ ALLOWED_UNDEFINED_PREFIXES = (
     "_kOSBooleanFalse",
     "_kOSBooleanTrue",
     "_gIOKernelConfigTables",
+    "___stack_chk_fail",
+    "___stack_chk_guard",
 )
 # Read-only contract: every undefined symbol must look like an IOKit/libkern
 # C++ symbol or one of the allowlisted C entry points above.
@@ -91,7 +93,11 @@ def archive_defined_symbols(archive: Path) -> set[str]:
                             capture_output=True, text=True, check=False)
     if result.returncode:
         raise SystemExit(f"nm failed on {archive}: {result.stderr.strip()}")
-    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    return {
+        line.strip()
+        for line in result.stdout.splitlines()
+        if line.strip() and not line.strip().endswith(":")
+    }
 
 
 def archive_undefined_symbols(archive: Path) -> set[str]:
@@ -99,7 +105,11 @@ def archive_undefined_symbols(archive: Path) -> set[str]:
                             capture_output=True, text=True, check=False)
     if result.returncode:
         raise SystemExit(f"nm -u failed on {archive}: {result.stderr.strip()}")
-    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    return {
+        line.strip()
+        for line in result.stdout.splitlines()
+        if line.strip() and not line.strip().endswith(":")
+    }
 
 
 def _input_helpers():
