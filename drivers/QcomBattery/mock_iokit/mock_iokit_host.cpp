@@ -10,6 +10,8 @@
 #include <IOKit/IOLocks.h>
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/IOReturn.h>
+#include <IOKit/IOTimerEventSource.h>
+#include <IOKit/IOWorkLoop.h>
 #include <IOKit/pwr_mgt/IOPMPowerSource.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOUserClient.h>
@@ -68,6 +70,14 @@ uint32_t g_iolock_lock = 0;
 uint32_t g_iolock_unlock = 0;
 uint32_t g_buf_total = 0;
 uint32_t g_buf_live = 0;
+uint32_t g_wl_live = 0;
+uint32_t g_timer_live = 0;
+uint32_t g_timer_total = 0;
+uint32_t g_timer_cancel = 0;
+uint32_t g_timer_remove = 0;
+uint32_t g_update_status_calls = 0;
+uint32_t g_update_status_flushes = 0;
+IOTimerEventSource *g_last_timer = nullptr;
 
 std::string g_boot_key;
 unsigned long long g_boot_value = 0;
@@ -888,8 +898,10 @@ void IOPMPowerSource::free() {
 }
 
 void IOPMPowerSource::updateStatus() {
+  g_update_status_calls++;
   if (!settingsChangedSinceUpdate) return;
   if (properties == nullptr) return;
+  g_update_status_flushes++;
   for (unsigned int i = 0; i < properties->getCount(); i++) {
     const char *key = properties->keyAt(i);
     OSObject *obj = properties->objectAt(i);
@@ -1192,4 +1204,151 @@ void mock_reset_boot_arg() {
   g_boot_calls = 0;
 }
 
+uint32_t mock_batt_workloop_live() { return g_wl_live; }
+uint32_t mock_batt_timer_live() { return g_timer_live; }
+uint32_t mock_batt_timer_total() { return g_timer_total; }
+uint32_t mock_batt_timer_cancel_calls() { return g_timer_cancel; }
+uint32_t mock_batt_timer_remove_calls() { return g_timer_remove; }
+uint32_t mock_batt_timer_last_ms() {
+  return g_last_timer != nullptr ? g_last_timer->mockLastMS() : 0u;
+}
+uint32_t mock_batt_timer_armed() {
+  return (g_last_timer != nullptr && g_last_timer->mockArmed()) ? 1u : 0u;
+}
+int mock_batt_timer_fire() {
+  if (g_last_timer == nullptr) return 0;
+  g_last_timer->mockFire();
+  return 1;
+}
+uint32_t mock_batt_update_status_calls() { return g_update_status_calls; }
+uint32_t mock_batt_update_status_flushes() { return g_update_status_flushes; }
+void mock_batt_reset_timer_counters() {
+  g_timer_total = 0;
+  g_timer_cancel = 0;
+  g_timer_remove = 0;
+  g_update_status_calls = 0;
+  g_update_status_flushes = 0;
+}
+
 }  // extern "C"
+
+/* ------------------------------------------------------------------ */
+/* IOWorkLoop / IOEventSource / IOTimerEventSource                    */
+/* ------------------------------------------------------------------ */
+
+OSDefineMetaClassAndStructors(IOEventSource, OSObject)
+
+bool IOEventSource::init() {
+  return initEventSource(nullptr, nullptr);
+}
+
+bool IOEventSource::initEventSource(OSObject *inOwner, Action inAction) {
+  _owner = inOwner;
+  _action = inAction;
+  _workLoop = nullptr;
+  _enabled = true;
+  return true;
+}
+
+IOWorkLoop *IOEventSource::getWorkLoop() const { return _workLoop; }
+void IOEventSource::setWorkLoop(IOWorkLoop *inWorkLoop) { _workLoop = inWorkLoop; }
+void IOEventSource::enable() { _enabled = true; }
+void IOEventSource::disable() { _enabled = false; }
+bool IOEventSource::isEnabled() const { return _enabled; }
+
+OSDefineMetaClassAndStructors(IOWorkLoop, OSObject)
+
+bool IOWorkLoop::init() {
+  _eventSources = 0u;
+  g_wl_live++;
+  return true;
+}
+
+IOWorkLoop *IOWorkLoop::workLoop() {
+  IOWorkLoop *wl = new IOWorkLoop;
+  if (wl == nullptr) return nullptr;
+  if (!wl->init()) {
+    wl->release();
+    return nullptr;
+  }
+  return wl;
+}
+
+void IOWorkLoop::free() {
+  if (g_wl_live > 0u) g_wl_live--;
+  OSObject::free();
+}
+
+IOReturn IOWorkLoop::addEventSource(IOEventSource *newEvent) {
+  if (newEvent == nullptr) return kIOReturnBadArgument;
+  newEvent->setWorkLoop(this);
+  newEvent->retain();
+  _eventSources++;
+  return kIOReturnSuccess;
+}
+
+IOReturn IOWorkLoop::removeEventSource(IOEventSource *toRemove) {
+  if (toRemove == nullptr) return kIOReturnBadArgument;
+  g_timer_remove++;
+  toRemove->setWorkLoop(nullptr);
+  if (_eventSources > 0u) _eventSources--;
+  toRemove->release();
+  return kIOReturnSuccess;
+}
+
+OSDefineMetaClassAndStructors(IOTimerEventSource, IOEventSource)
+
+bool IOTimerEventSource::init() {
+  return initTimer(nullptr, nullptr);
+}
+
+bool IOTimerEventSource::initTimer(OSObject *owner, Action action) {
+  if (!IOEventSource::initEventSource(owner, reinterpret_cast<IOEventSource::Action>(action))) {
+    return false;
+  }
+  _timerAction = action;
+  _armed = false;
+  _lastMS = 0u;
+  g_timer_live++;
+  g_timer_total++;
+  g_last_timer = this;
+  return true;
+}
+
+IOTimerEventSource *IOTimerEventSource::timerEventSource(OSObject *owner,
+                                                         Action action) {
+  IOTimerEventSource *t = new IOTimerEventSource;
+  if (t == nullptr) return nullptr;
+  if (!t->initTimer(owner, action)) {
+    t->release();
+    return nullptr;
+  }
+  return t;
+}
+
+void IOTimerEventSource::enable() { IOEventSource::enable(); }
+void IOTimerEventSource::disable() { IOEventSource::disable(); }
+
+IOReturn IOTimerEventSource::setTimeoutMS(UInt32 ms) {
+  _lastMS = ms;
+  _armed = true;
+  return kIOReturnSuccess;
+}
+
+IOReturn IOTimerEventSource::cancelTimeout() {
+  g_timer_cancel++;
+  _armed = false;
+  return kIOReturnSuccess;
+}
+
+void IOTimerEventSource::mockFire() {
+  if (!_armed || !_enabled || _timerAction == nullptr) return;
+  _armed = false;
+  _timerAction(_owner, this);
+}
+
+void IOTimerEventSource::free() {
+  if (g_last_timer == this) g_last_timer = nullptr;
+  if (g_timer_live > 0u) g_timer_live--;
+  IOEventSource::free();
+}

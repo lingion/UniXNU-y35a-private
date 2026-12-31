@@ -40,7 +40,11 @@ typedef int (*ReadFn)(void *ctx, uint8_t sid, uint16_t addr, uint8_t *out_byte);
 enum : uint32_t {
   /* Log lines per event kind per boot (start attempts, gate decisions,
    * publish failures, read failures, property notes). */
-  kLogLinesPerPhase = 8u
+  kLogLinesPerPhase = 8u,
+  /* Maximum Y35A-BATT: refresh diagnostic lines per boot. */
+  kMaxRefreshLogs = 8u,
+  /* Number of steps in the stepped refresh schedule before repeating 60 s. */
+  kRefreshStepCount = 4u
 };
 
 struct DriverStats {
@@ -54,6 +58,10 @@ struct DriverStats {
   uint32_t samples_unknown;    /* published the safe unknown state */
   uint32_t samples_failed;     /* SPMI read failed or core refused */
   uint32_t samples_rejected;   /* result refused by the consistency gate */
+  uint32_t refresh_started;    /* stepped refresh timer armed */
+  uint32_t refresh_failures;   /* timer work loop or source setup failed */
+  uint32_t refresh_ticks;      /* timer-triggered updateStatus() re-publishes */
+  uint32_t refresh_stopped;    /* refresh timer cancelled and released */
   uint32_t unverified_logs;    /* UNVERIFIED lines written */
   uint32_t logs_written;       /* IOLog lines written by this shell */
   uint32_t logs_suppressed;    /* lines past the per-event budget */
@@ -75,6 +83,9 @@ struct PublishedKey {
 };
 
 }  // namespace qcom_battery_driver
+
+class IOWorkLoop;
+class IOTimerEventSource;
 
 class KimitkBatteryPowerSource : public IOPMPowerSource {
   OSDeclareDefaultStructors(KimitkBatteryPowerSource)
@@ -114,6 +125,8 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
    * is undefined behaviour. */
   bool gateOpen() const { return _gate_open != 0u; }
   bool started() const { return _started != 0u; }
+  bool refreshArmed() const { return _refresh_timer != nullptr; }
+  uint32_t refreshTicks() const { return _refresh_ticks; }
   const y35a_iopm_ps_result_t *lastResult() const { return &_last; }
   uint16_t lastStatus() const { return _last_status; }
   uint32_t lastError() const { return _last_error; }
@@ -135,9 +148,18 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
   bool budgetAllow();
   bool bindPublished(const y35a_iopm_ps_result_t *r,
                      y35a_iopm_ps_published_key_t *pub, unsigned int *count);
+  void startRefreshTimer();
+  void stopRefreshTimer();
+  static void onRefreshTimer(OSObject *owner, IOTimerEventSource *sender);
+  void refreshTick();
 
   qcom_battery_driver::ReadFn _read_fn;
   void *_read_ctx;
+  IOWorkLoop *_refresh_loop;
+  IOTimerEventSource *_refresh_timer;
+  uint32_t _refresh_step;
+  uint32_t _refresh_ticks;
+  uint32_t _refresh_logs;
   y35a_iopm_ps_policy_t _ps_policy;
   y35a_bms_chg_policy_t _chg_policy;
   y35a_iopm_ps_overrides_t _overrides;
@@ -158,6 +180,8 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
   uint8_t _logged_no_soc;
   uint8_t _last_unverified; /* 1: the previous published sample was an UNVERIFIED fallback */
   uint8_t _logged_rejected;
+  uint8_t _refresh_stopping;
+  uint8_t _refresh_armed;
 };
 
 /* Filled in by the driver at link time (C linkage: one instance per kernel

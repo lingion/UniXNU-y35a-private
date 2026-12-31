@@ -59,6 +59,19 @@ void mock_set_boot_arg(const char *key, unsigned long long value, int present);
 const char *mock_last_boot_arg_key();
 uint32_t mock_boot_arg_calls();
 void mock_reset_boot_arg();
+
+/* IOWorkLoop / IOTimerEventSource & IOPMPowerSource::updateStatus tracking. */
+uint32_t mock_batt_workloop_live();
+uint32_t mock_batt_timer_live();
+uint32_t mock_batt_timer_total();
+uint32_t mock_batt_timer_cancel_calls();
+uint32_t mock_batt_timer_remove_calls();
+uint32_t mock_batt_timer_last_ms();
+uint32_t mock_batt_timer_armed();
+int mock_batt_timer_fire();
+uint32_t mock_batt_update_status_calls();
+uint32_t mock_batt_update_status_flushes();
+void mock_batt_reset_timer_counters();
 }
 
 #endif  // MOCK_IOKIT_HOST_H

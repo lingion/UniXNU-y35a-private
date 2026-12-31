@@ -24,6 +24,8 @@
 
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
+#include <IOKit/IOTimerEventSource.h>
+#include <IOKit/IOWorkLoop.h>
 #include <IOKit/pwr_mgt/IOPM.h>
 #include <IOKit/pwr_mgt/IOPMPowerSource.h>
 #include <libkern/c++/OSBoolean.h>
@@ -61,9 +63,18 @@ const char kLogRejected[] =
 const char kLogGateOverride[] =
     "UNVERIFIED battery published as present from the bring-up override; "
     "the production path never sets it";
+const char kLogRefreshTimerFail[] =
+    "refresh timer setup failed: continuing without periodic re-notify";
 
-/* Per-event log budget. Kept as plain counters (no timer) so the shell
- * never touches a clock or an allocator. */
+/* Stepped refresh delays (ms): 5 s -> 15 s -> 30 s -> every 60 s.
+ * Eliminates the powerd early-boot race where IOPMPowerSource::updateStatus()
+ * sends kIOPMMessageBatteryStatusHasChanged (0xe0024100) before powerd attaches
+ * its interest notification. */
+const uint32_t kRefreshDelaysMs[kRefreshStepCount] = {
+    5000u, 15000u, 30000u, 60000u};
+
+/* Per-event log budget. Kept as plain counters so the shell never touches
+ * a clock or an allocator. */
 uint32_t g_logs_written = 0u;
 uint32_t g_logs_suppressed = 0u;
 
@@ -164,6 +175,11 @@ OSDefineMetaClassAndStructors(KimitkBatteryPowerSource, IOPMPowerSource)
 bool KimitkBatteryPowerSource::init(OSDictionary *dictionary) {
   _read_fn = nullptr;
   _read_ctx = nullptr;
+  _refresh_loop = nullptr;
+  _refresh_timer = nullptr;
+  _refresh_step = 0u;
+  _refresh_ticks = 0u;
+  _refresh_logs = 0u;
   y35a_iopm_ps_policy_default(&_ps_policy);
   y35a_bms_chg_policy_default(&_chg_policy);
   _overrides.present = 1u;
@@ -194,6 +210,8 @@ bool KimitkBatteryPowerSource::init(OSDictionary *dictionary) {
   _logged_no_soc = 0u;
   _logged_rejected = 0u;
   _last_unverified = 0u;
+  _refresh_stopping = 0u;
+  _refresh_armed = 0u;
   /* XNU 4903 IOPMPowerSource::init(void) takes no dictionary argument and
    * initializes IOPMPowerSource::properties via IOService::init(0). */
   (void)dictionary;
@@ -201,6 +219,7 @@ bool KimitkBatteryPowerSource::init(OSDictionary *dictionary) {
 }
 
 void KimitkBatteryPowerSource::free() {
+  stopRefreshTimer();
   super::free();
 }
 
@@ -299,6 +318,130 @@ bool KimitkBatteryPowerSource::budgetAllow() {
   return qcom_battery_driver::budgetAllow();
 }
 
+void KimitkBatteryPowerSource::onRefreshTimer(OSObject *owner,
+                                              IOTimerEventSource *sender) {
+  (void)sender;
+  KimitkBatteryPowerSource *self =
+      OSDynamicCast(KimitkBatteryPowerSource, owner);
+  if (self != nullptr) {
+    self->refreshTick();
+  }
+}
+
+void KimitkBatteryPowerSource::refreshTick() {
+  using namespace qcom_battery_driver;
+  if (_started == 0u || _refresh_stopping != 0u) {
+    return;
+  }
+  /* XNU 4903 IOPMPowerSource::updateStatus() returns immediately unless
+   * settingsChangedSinceUpdate is true, skipping messageClients(0xe0024100).
+   * Force it true here so late-attaching powerd receives the current snapshot
+   * without fabricating any battery percentage or touching SPMI. */
+  settingsChangedSinceUpdate = true;
+  updateStatus();
+
+  _refresh_ticks++;
+  native_qcom_battery_stats.refresh_ticks++;
+  uint32_t nextIdx = _refresh_step + 1u;
+  if (nextIdx >= kRefreshStepCount) {
+    nextIdx = kRefreshStepCount - 1u;
+  }
+  _refresh_step = nextIdx;
+  const uint32_t nextDelayMs = kRefreshDelaysMs[nextIdx];
+
+  if (_refresh_logs < kMaxRefreshLogs) {
+    _refresh_logs++;
+    native_qcom_battery_stats.logs_written++;
+    int installed = 0;
+    int32_t curCap = 0;
+    int32_t maxCap = 0;
+    (void)publishedBool(this, "BatteryInstalled", &installed);
+    (void)publishedInt(this, "CurrentCapacity", &curCap);
+    (void)publishedInt(this, "MaxCapacity", &maxCap);
+    const char *errStr = "<none>";
+    OSObject *errObj = getProperty("ErrorCondition");
+    if (OSSymbol *errSym = OSDynamicCast(OSSymbol, errObj)) {
+      const char *s = errSym->getCStringNoCopy();
+      if (s != nullptr) {
+        errStr = s;
+      }
+    } else if (OSString *errStrObj = OSDynamicCast(OSString, errObj)) {
+      const char *s = errStrObj->getCStringNoCopy();
+      if (s != nullptr) {
+        errStr = s;
+      }
+    }
+    IOLog("%srefresh n=%u next_ms=%u inst=%d cap=%d/%d err=%s\n",
+          kLogPrefix, static_cast<unsigned>(_refresh_ticks),
+          static_cast<unsigned>(nextDelayMs), installed,
+          static_cast<int>(curCap), static_cast<int>(maxCap), errStr);
+  } else {
+    native_qcom_battery_stats.logs_suppressed++;
+  }
+
+  if (_refresh_timer != nullptr && _refresh_stopping == 0u) {
+    (void)_refresh_timer->setTimeoutMS(nextDelayMs);
+  }
+}
+
+void KimitkBatteryPowerSource::startRefreshTimer() {
+  using namespace qcom_battery_driver;
+  _refresh_stopping = 0u;
+  _refresh_step = 0u;
+  _refresh_ticks = 0u;
+  _refresh_logs = 0u;
+  _refresh_loop = IOWorkLoop::workLoop();
+  if (_refresh_loop == nullptr) {
+    native_qcom_battery_stats.refresh_failures++;
+    if (budgetAllow()) {
+      IOLog("%s%s\n", kLogPrefix, kLogRefreshTimerFail);
+    }
+    return;
+  }
+  _refresh_timer = IOTimerEventSource::timerEventSource(
+      this, &KimitkBatteryPowerSource::onRefreshTimer);
+  if (_refresh_timer == nullptr ||
+      _refresh_loop->addEventSource(_refresh_timer) != kIOReturnSuccess) {
+    stopRefreshTimer();
+    native_qcom_battery_stats.refresh_failures++;
+    if (budgetAllow()) {
+      IOLog("%s%s\n", kLogPrefix, kLogRefreshTimerFail);
+    }
+    return;
+  }
+  if (_refresh_timer->setTimeoutMS(kRefreshDelaysMs[0]) != kIOReturnSuccess) {
+    stopRefreshTimer();
+    native_qcom_battery_stats.refresh_failures++;
+    if (budgetAllow()) {
+      IOLog("%s%s\n", kLogPrefix, kLogRefreshTimerFail);
+    }
+    return;
+  }
+  _refresh_armed = 1u;
+  native_qcom_battery_stats.refresh_started++;
+}
+
+void KimitkBatteryPowerSource::stopRefreshTimer() {
+  _refresh_stopping = 1u;
+  if (_refresh_timer != nullptr) {
+    _refresh_timer->cancelTimeout();
+    _refresh_timer->disable();
+    if (_refresh_loop != nullptr) {
+      _refresh_loop->removeEventSource(_refresh_timer);
+    }
+    _refresh_timer->release();
+    _refresh_timer = nullptr;
+  }
+  if (_refresh_loop != nullptr) {
+    _refresh_loop->release();
+    _refresh_loop = nullptr;
+  }
+  if (_refresh_armed != 0u) {
+    _refresh_armed = 0u;
+    native_qcom_battery_stats.refresh_stopped++;
+  }
+}
+
 bool KimitkBatteryPowerSource::start(IOService *provider) {
   using namespace qcom_battery_driver;
   native_qcom_battery_stats.start_calls++;
@@ -326,6 +469,7 @@ bool KimitkBatteryPowerSource::start(IOService *provider) {
   _started = 1u;
   registerService();
   native_qcom_battery_stats.registered++;
+  startRefreshTimer();
 
   if (budgetAllow()) {
     IOLog("%s%s\n", kLogPrefix, kLogStartOk);
@@ -336,6 +480,7 @@ bool KimitkBatteryPowerSource::start(IOService *provider) {
 void KimitkBatteryPowerSource::stop(IOService *provider) {
   native_qcom_battery_stats.stop_calls++;
   _started = 0u;
+  stopRefreshTimer();
   super::stop(provider);
 }
 

@@ -1007,13 +1007,86 @@ void case_lifecycle() {
    * second init would leak the first dictionary. */
   CHECK(d->init(nullptr));
   CHECK_EQ_INT(mock_new_live(), live_before + 2);
-  CHECK(d->start(nullptr));
+  CHECK_EQ_INT(d->start(nullptr), 1);
   d->stop(nullptr);
   CHECK(!d->started());
+  CHECK(!d->refreshArmed());
+  CHECK_EQ_INT(mock_batt_timer_live(), 0);
+  CHECK_EQ_INT(mock_batt_workloop_live(), 0);
   CHECK_EQ_INT(mock_super_stop_calls(), 1);
   d->release();
   /* The object is gone, the counter is back. */
   CHECK_EQ_INT(mock_new_live(), live_before);
+}
+
+void case_refresh_timer() {
+  g_case = "refresh-timer";
+  /* Gate closed: zero timer, zero work loop. */
+  mock_reset_boot_arg();
+  mock_batt_reset_timer_counters();
+  mock_log_clear();
+  qcom_battery_driver::resetLogBudgetsForTest();
+  native_qcom_battery_stats = qcom_battery_driver::DriverStats{};
+  {
+    KimitkBatteryPowerSource *off = newDriver();
+    CHECK(off->init(nullptr));
+    CHECK(!off->start(nullptr));
+    CHECK(!off->refreshArmed());
+    CHECK_EQ_INT(mock_batt_timer_total(), 0);
+    CHECK_EQ_INT(mock_batt_timer_live(), 0);
+    CHECK_EQ_INT(mock_batt_workloop_live(), 0);
+    freeDriver(off);
+  }
+
+  /* Gate open: stepped 5s -> 15s -> 30s -> 60s -> 60s, forced flush every tick,
+   * 8-line diagnostic log cap, zero SPMI writes, clean cancel/release on stop(). */
+  mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
+  mock_batt_reset_timer_counters();
+  mock_log_clear();
+  qcom_battery_driver::resetLogBudgetsForTest();
+  native_qcom_battery_stats = qcom_battery_driver::DriverStats{};
+  fake_reset();
+
+  KimitkBatteryPowerSource *d = newDriver();
+  CHECK(d->init(nullptr));
+  d->setReadSource(fake_read, &g_spmi);
+  CHECK(d->start(nullptr));
+  CHECK(d->refreshArmed());
+  CHECK_EQ_INT(mock_batt_timer_live(), 1);
+  CHECK_EQ_INT(mock_batt_workloop_live(), 1);
+  CHECK_EQ_INT(mock_batt_timer_armed(), 1);
+  CHECK_EQ_INT(mock_batt_timer_last_ms(), 5000);
+  CHECK_EQ_INT(mock_batt_update_status_flushes(), 1);
+  CHECK_EQ_INT(native_qcom_battery_stats.refresh_started, 1);
+
+  const uint32_t expect_next[5] = {15000u, 30000u, 60000u, 60000u, 60000u};
+  for (uint32_t i = 0; i < 5u; ++i) {
+    CHECK_EQ_INT(mock_batt_timer_fire(), 1);
+    CHECK_EQ_INT(mock_batt_timer_last_ms(), expect_next[i]);
+    CHECK_EQ_INT(mock_batt_timer_armed(), 1);
+    CHECK_EQ_INT(d->refreshTicks(), i + 1u);
+    CHECK_EQ_INT(mock_batt_update_status_flushes(), i + 2u);
+  }
+  for (uint32_t i = 5u; i < 12u; ++i) {
+    CHECK_EQ_INT(mock_batt_timer_fire(), 1);
+    CHECK_EQ_INT(mock_batt_timer_last_ms(), 60000);
+  }
+  CHECK_EQ_INT(d->refreshTicks(), 12);
+  CHECK_EQ_INT(native_qcom_battery_stats.refresh_ticks, 12);
+  CHECK_EQ_INT(mock_batt_update_status_flushes(), 13);
+  CHECK_EQ_INT(mock_log_contains("Y35A-BATT: refresh "), 8);
+  CHECK_EQ_INT(mock_log_contains("inst=1 cap=50/100 err=Y35aBmsReadFailed"), 8);
+  CHECK_EQ_INT(g_spmi.writes, 0);
+  CHECK_EQ_INT(g_spmi.reads, 0);
+
+  d->stop(nullptr);
+  CHECK(!d->refreshArmed());
+  CHECK_EQ_INT(mock_batt_timer_cancel_calls(), 1);
+  CHECK_EQ_INT(mock_batt_timer_remove_calls(), 1);
+  CHECK_EQ_INT(mock_batt_timer_live(), 0);
+  CHECK_EQ_INT(mock_batt_workloop_live(), 0);
+  CHECK_EQ_INT(native_qcom_battery_stats.refresh_stopped, 1);
+  d->release();
 }
 
 void case_all_failure_snapshot() {
@@ -1066,6 +1139,7 @@ int main(int argc, char **argv) {
   case_source_scan();
   case_log_budget();
   case_lifecycle();
+  case_refresh_timer();
 
   printf("checks=%d failures=%d\n", g_checks, g_failures);
   return (g_failures == 0) ? 0 : 1;
