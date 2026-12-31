@@ -243,11 +243,11 @@ void writeMute(Builder *b, const char *key, uint32_t control_id,
 /* Writes the selector control dictionary with two selectors. */
 void writeSelector(Builder *b, const char *key, uint32_t control_id,
                    uint16_t *root) {
-  const uint16_t e0[3] = {bString(b, "value", "dsrc"),
+  const uint16_t e0[3] = {bSint32(b, "value", kFourccDsrC),
                           bString(b, "name", "Data Source"),
                           bSint32(b, "kind", 0u)};
   const uint16_t d0 = bDict(b, nullptr, e0, 3u);
-  const uint16_t e1[3] = {bString(b, "value", "spkr"),
+  const uint16_t e1[3] = {bSint32(b, "value", kFourccSpkr),
                           bString(b, "name", "Speaker"),
                           bSint32(b, "kind", 0u)};
   const uint16_t d1 = bDict(b, nullptr, e1, 3u);
@@ -701,15 +701,12 @@ Status selectorDictValidate(const Dict *dict) {
     entry.node = item;
     entry.count = item->count;
     const char *name = nullptr;
-    const char *value = nullptr;
+    uint32_t value = 0u;
     uint32_t kind = 0u;
     if (dictString(&entry, "name", &name, nullptr) != kOk || name[0] == '\0') {
       return kErrValue;
     }
-    FourccResult r;
-    if (dictString(&entry, "value", &value, nullptr) != kOk ||
-        fourccFromString(value, kFourccStrictCase, &r) != kOk ||
-        r.valid == 0u) {
+    if (dictSint32(&entry, "value", &value) != kOk || value == 0u) {
       return kErrValue;
     }
     if (dictSint32(&entry, "kind", &kind) != kOk) {

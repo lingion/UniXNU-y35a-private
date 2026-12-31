@@ -83,7 +83,8 @@ const char kLogUnverifiedSelectors[] =
     "UNVERIFIED selectors: 0 and 1 pass to deviceStart and deviceEnd; 8 9 11 "
     "12 refused with kErrSelector; 9 and 11 semantics unknown";
 const char kLogUnverifiedTransport[] =
-    "UNVERIFIED transport type: value 0 has no 16G102 evidence";
+    "UNVERIFIED transport type: 'null' (0x6e756c6c) enters 16G102 "
+    "VirtualAudio NullDevice; post-open route unverified";
 const char kLogUnverifiedAsbd[] =
     "UNVERIFIED ASBD wire layout: 40 bytes copied field by field in "
     "QcomAudioNullSinkV3 Asbd order; the HAL field offsets are not pinned";
@@ -121,14 +122,17 @@ enum LogKind {
   kLogSelectorFail = 2,
   kLogClient = 3,
   kLogMemory = 4,
-  kLogKindCount = 5
+  kLogHandshake = 5,
+  kLogKindCount = 6
 };
 
 LogBudget g_budgets[kLogKindCount];
 bool g_unverifiedLogged = false;
 
 bool budgetAllow(LogKind kind) {
-  if (g_budgets[kind].lines >= kLogLinesPerPhase) {
+  const uint32_t limit =
+      (kind == kLogHandshake) ? kLogHandshakeLines : kLogLinesPerPhase;
+  if (g_budgets[kind].lines >= limit) {
     native_qcom_audio_stats.logs_suppressed++;
     return false;
   }
@@ -661,7 +665,7 @@ bool KimitkAudioNullSinkDevice::publishProperties() {
     return false;
   }
   if (!setProperty("transport type",
-                   static_cast<unsigned long long>(kTransportTypeOther),
+                   static_cast<unsigned long long>(kTransportTypeNull),
                    32u)) {
     return false;
   }
@@ -677,7 +681,9 @@ void KimitkAudioNullSinkDevice::noteClientOpen() {
   using namespace qcom_audio_nullsink_driver;
   _clients++;
   if (budgetAllow(kLogClient)) {
-    IOLog("%s%s\n", kLogPrefix, kLogClientOpen);
+    IOLog("%s%s open=%u refused=%u\n", kLogPrefix, kLogClientOpen,
+          static_cast<unsigned>(native_qcom_audio_stats.client_open),
+          static_cast<unsigned>(native_qcom_audio_stats.client_open_refused));
   }
 }
 
@@ -821,6 +827,12 @@ IOReturn KimitkAudioNullSinkDevice::mapClientMemory(UInt32 type,
     }
     *memory = desc;
     native_qcom_audio_stats.memory_maps[0]++;
+    if (budgetAllow(kLogHandshake)) {
+      IOLog("%sclientMemoryForType status ok type=0x%x bytes=%u map0=%u\n",
+            kLogPrefix, static_cast<unsigned>(type),
+            static_cast<unsigned>(bytes),
+            static_cast<unsigned>(native_qcom_audio_stats.memory_maps[0]));
+    }
     return kIOReturnSuccess;
   }
   if (dec.kind == kMapKindStream) {
@@ -1091,6 +1103,17 @@ IOReturn KimitkAudioNullSinkUserClient::externalMethod(
             "deviceStart deviceEnd, 9 11 refused, see the start log)\n",
             kLogPrefix, static_cast<unsigned>(selector));
     }
+    if (budgetAllow(kLogHandshake)) {
+      IOLog("%shandshake sel=%u in=%u/%u out=%u/%u rc=0 ext=%u ok=%u fail=%u "
+            "unk=%u\n",
+            kLogPrefix, static_cast<unsigned>(selector),
+            static_cast<unsigned>(scalarIn), static_cast<unsigned>(structIn),
+            static_cast<unsigned>(scalarOut), static_cast<unsigned>(structOut),
+            static_cast<unsigned>(native_qcom_audio_stats.external_calls),
+            static_cast<unsigned>(native_qcom_audio_stats.selector_ok),
+            static_cast<unsigned>(native_qcom_audio_stats.selector_failed),
+            static_cast<unsigned>(native_qcom_audio_stats.selector_unknown));
+    }
     return kIOReturnSuccess;
   }
 
@@ -1128,12 +1151,25 @@ IOReturn KimitkAudioNullSinkUserClient::externalMethod(
     return kIOReturnUnsupported;
   }
   native_qcom_audio_stats.selector_failed++;
+  const IOReturn rc = statusToReturn(st);
   if (budgetAllow(kLogSelectorFail)) {
     IOLog("%sselector %u core status %u result %u\n", kLogPrefix,
           static_cast<unsigned>(selector), static_cast<unsigned>(st),
           static_cast<unsigned>(result));
   }
-  return statusToReturn(st);
+  if (budgetAllow(kLogHandshake)) {
+    IOLog("%shandshake sel=%u in=%u/%u out=%u/%u st=%u rc=0x%x ext=%u ok=%u "
+          "fail=%u unk=%u\n",
+          kLogPrefix, static_cast<unsigned>(selector),
+          static_cast<unsigned>(scalarIn), static_cast<unsigned>(structIn),
+          static_cast<unsigned>(scalarOut), static_cast<unsigned>(structOut),
+          static_cast<unsigned>(st), static_cast<unsigned>(rc),
+          static_cast<unsigned>(native_qcom_audio_stats.external_calls),
+          static_cast<unsigned>(native_qcom_audio_stats.selector_ok),
+          static_cast<unsigned>(native_qcom_audio_stats.selector_failed),
+          static_cast<unsigned>(native_qcom_audio_stats.selector_unknown));
+  }
+  return rc;
 }
 
 #undef super

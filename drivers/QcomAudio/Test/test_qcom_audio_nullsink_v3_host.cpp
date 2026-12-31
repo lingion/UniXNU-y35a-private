@@ -783,6 +783,19 @@ void testControls() {
   CHECK(fourcc_val == kFourccSlct);
   CHECK(dictSint32(&sel, "scope", &fourcc_val) == kOk);
   CHECK(fourcc_val == kFourccGlob);
+  Dict sel_arr;
+  CHECK(dictArrayItems(&sel, "selectors", &sel_arr) == kOk && sel_arr.count == 2u);
+  for (uint32_t i = 0u; i < 2u; ++i) {
+    Dict item;
+    item.base = sel_arr.base;
+    item.items = nullptr;
+    item.node = testMemberAt(&sel_arr, i);
+    item.count = item.node->count;
+    uint32_t sval = 0u;
+    CHECK(dictSint32(&item, "value", &sval) == kOk);
+    CHECK(sval == (i == 0u ? kFourccDsrC : kFourccSpkr));
+    CHECK(dictString(&item, "value", nullptr, nullptr) == kErrValue);
+  }
   CHECK(selectorDictValidate(&sel) == kOk);
 
   /* Exchange and control block descriptors use SInt32 FourCC class. */

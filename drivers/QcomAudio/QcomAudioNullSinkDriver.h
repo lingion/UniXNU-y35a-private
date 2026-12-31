@@ -32,14 +32,20 @@
 namespace qcom_audio_nullsink_driver {
 
 enum : uint32_t {
-  /* IORegistry "transport type" value. No 16G102 evidence pins it; 0 is
-   * the "other" value of the IOAudio2Device property. */
-  kTransportTypeOther = 0u,
+  /* IORegistry "transport type" FourCC ('null').
+   * 16G102 VirtualAudio.plugin CreatePhysicalDevice (0x1b2520..0x1b2854)
+   * rejects 0 and returns NULL, so Device_HAL_Common (0x19dd34) never takes
+   * hog mode ('oink') and HALS_IOA2Device never calls IOServiceOpen.
+   * 'null' (0x6e756c6c) enters NullDevice (0x388128 -> bl 0x19dd34). */
+  kTransportTypeNull = 0x6e756c6cu,
   /* IOAudio2DeviceUserClient open type. The HAL opens one type. */
   kUserClientType = 0u,
   /* IOLog lines per event kind per boot (start attempts, selector notes,
    * selector failures, client opens, memory mappings). */
   kLogLinesPerPhase = 8u,
+  /* Capped handshake trace lines (clientMemoryForType status + externalMethod)
+   * per boot so 16G102 bring-up shapes are visible without log spam. */
+  kLogHandshakeLines = 16u,
   /* IOBufferMemoryDescriptor alignment request for the PCM ring. IOKit
    * rounds it up to the kernel page size. */
   kRingAlignment = 4096u

@@ -438,7 +438,8 @@ void testEnabled() {
   unsigned long long num = 0;
   unsigned int bits = 0;
   CHECK(propNumber(dev, "transport type", &num, &bits));
-  CHECK(num == kTransportTypeOther && bits == 32u);
+  CHECK(num == kTransportTypeNull && bits == 32u);
+  CHECK(num == 0x6e756c6cu);
   CHECK(propNumber(dev, "io buffer frame size", &num, &bits));
   CHECK(num == kIoBufferFrameSize && bits == 32u);
   bool running = true;
@@ -587,10 +588,12 @@ void testEnabled() {
   CHECK(sels != nullptr && sels->getCount() == 2u);
   OSDictionary *s0 = arrayDict(sels, 0u);
   OSDictionary *s1 = arrayDict(sels, 1u);
-  CHECK(dictStr(s0, "value") == "dsrc" && dictStr(s0, "name") == "Data Source" &&
-        dictU32(s0, "kind") == 0u);
-  CHECK(dictStr(s1, "value") == "spkr" && dictStr(s1, "name") == "Speaker" &&
-        dictU32(s1, "kind") == 0u);
+  CHECK(dictU32(s0, "value") == kFourccDsrC && dictBits(s0, "value") == 32u &&
+        OSDynamicCast(OSString, s0 == nullptr ? nullptr : s0->getObject("value")) == nullptr &&
+        dictStr(s0, "name") == "Data Source" && dictU32(s0, "kind") == 0u);
+  CHECK(dictU32(s1, "value") == kFourccSpkr && dictBits(s1, "value") == 32u &&
+        OSDynamicCast(OSString, s1 == nullptr ? nullptr : s1->getObject("value")) == nullptr &&
+        dictStr(s1, "name") == "Speaker" && dictU32(s1, "kind") == 0u);
 
   /* start log: start ok + 7 UNVERIFIED lines + 15 v3 config lines */
   CHECK(mock_log_count() == 23u);
@@ -1170,6 +1173,10 @@ void testEnabled() {
     CHECK(mock_log_contains("shape mismatch, UNVERIFIED selector") == 2u);
     CHECK(mock_log_contains("selector 0 ok, semantics UNVERIFIED") == 1u);
     CHECK(mock_log_contains("selector 1 ok, semantics UNVERIFIED") == 1u);
+    /* handshake budget is capped at kLogHandshakeLines (16): 2 status maps +
+     * first 14 externalMethod lines, never spamming across 52 calls. */
+    CHECK(mock_log_contains("clientMemoryForType status ok") == 2u);
+    CHECK(mock_log_contains("handshake sel=") == kLogHandshakeLines - 2u);
   }
 
   /* ---- 8. lifecycle ---- */
