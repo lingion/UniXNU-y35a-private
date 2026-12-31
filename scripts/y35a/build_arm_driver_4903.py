@@ -29,6 +29,7 @@ CPU_PATCH = PATCH.parent / '0002-armcpu-boot-only.patch'
 CPU_SGI_PATCH = PATCH.parent / '0004-armcpu-sgi-probe-constraints.patch'
 PERSONALITY_PATCH = PATCH.parent / '0003-kernel-personalities.patch'
 SDCC_PERSONALITY_PATCH = PATCH.parent / '0005-qcom-sdcc-personality.patch'
+AUDIO_PERSONALITY_PATCH = PATCH.parent / '0011-qcom-audio-personality.patch'
 DEFAULT_IOSTORAGE_SOURCE = ROOT / 'upstream-refresh/2026-11-15/sources/IOStorageFamily-191'
 IOSTORAGE_FAMILY_TAG = 'IOStorageFamily-191'
 IOSTORAGE_FAMILY_COMMIT = 'c95d31401f0ff950a883727f5e47d313685fde33'
@@ -63,6 +64,8 @@ COMPONENT_SOURCES = {
                   'DigitizerBoot.h', 'y35a_buttons_bridge_v2.h',
                   'y35a_phys_buttons_core_v2.h', 'y35a_vkey_home_hit_v2.h',
                   'y35a_leftkey_recents_v1.h'),
+    'QcomAudio': ('QcomAudioNullSinkDriver.cpp', 'QcomAudioNullSinkDriver.h',
+                  'QcomAudioNullSinkV3.cpp', 'QcomAudioNullSinkV3.h'),
 }
 
 TOUCH_COMPONENTS = ('QcomQupI2c', 'QcomTouch')
@@ -93,6 +96,11 @@ COMPONENT_INTEGRATION = {
         'link_blocker': 'IOHIDDevice is provided by IOHIDFamily, which the standalone '
                         '4903 kernel link does not contain; compile and archive only.',
     },
+    'QcomAudio': {
+        'role': 'audio-null-sink',
+        'force_load': True,
+        'consumer': 'scripts/build-xnu-4903-native.py',
+    },
 }
 
 
@@ -118,7 +126,7 @@ def component_support_sources(component: str, iostorage_source: Path | None = No
             raise ValueError('QcomSdcc needs the pinned IOStorageFamily source for ABI audit')
         return [iostorage_source.resolve(strict=True) / name
                 for name in IOSTORAGE_FAMILY_SOURCE_FILES]
-    if component in ('ArmDTPlatform', 'ArmCpu') + TOUCH_COMPONENTS:
+    if component in ('ArmDTPlatform', 'ArmCpu', 'QcomAudio') + TOUCH_COMPONENTS:
         return []
     raise ValueError(f'unsupported 4903 driver component: {component}')
 
@@ -128,7 +136,7 @@ def component_patches(component: str) -> list[Path]:
         return [PATCH]
     if component == 'ArmCpu':
         return [CPU_PATCH, CPU_SGI_PATCH]
-    if component in ('QcomSdcc', 'QcomSdcard') + TOUCH_COMPONENTS:
+    if component in ('QcomSdcc', 'QcomSdcard', 'QcomAudio') + TOUCH_COMPONENTS:
         return []
     raise ValueError(f'unsupported 4903 driver component: {component}')
 
@@ -140,6 +148,8 @@ def component_personality_patch(component: str) -> Path | None:
         return PATCH.parent / '0006-qcom-sdcard-personality.patch'
     if component in TOUCH_COMPONENTS:
         return TOUCH_PERSONALITY_PATCH
+    if component == 'QcomAudio':
+        return AUDIO_PERSONALITY_PATCH
     if component in ('ArmDTPlatform', 'ArmCpu'):
         return PERSONALITY_PATCH
     raise ValueError(f'unsupported 4903 driver component: {component}')
@@ -152,6 +162,8 @@ def component_defines(component: str) -> list[str]:
         return ['-DXNU_NATIVE_SDCARD=1']
     if component in TOUCH_COMPONENTS:
         return ['-DXNU_NATIVE_TOUCH=1']
+    if component == 'QcomAudio':
+        return ['-DXNU_NATIVE_AUDIO=1']
     if component in ('ArmDTPlatform', 'ArmCpu'):
         return []
     raise ValueError(f'unsupported 4903 driver component: {component}')
@@ -166,6 +178,8 @@ def component_entry_source(component: str) -> str:
         return 'NativeQupI2c.cpp'
     if component == 'QcomTouch':
         return 'NativeHidDigitizer.cpp'
+    if component == 'QcomAudio':
+        return 'QcomAudioNullSinkDriver.cpp'
     if component in ('ArmDTPlatform', 'ArmCpu'):
         return component + '.cpp'
     raise ValueError(f'unsupported 4903 driver component: {component}')

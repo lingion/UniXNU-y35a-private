@@ -671,3 +671,26 @@ legacy_name = "NativeKeyStore"
 integration_role = "keystore-applekeystore"
 force_load = true
 link_blocker_4903 = "KeyStoreBundle compile subcommand needs CI installhdrs; 0010 personality anchored on XNU_NATIVE_DISPLAY until 0009 (XNU_NATIVE_IOSURFACE) lands"
+
+[[component]]
+id = "QcomAudio"
+kind = "driver"
+function = "Zero-MMIO IOAudio2Device null-sink stand-in (TMARK 0xE0, boot-arg y35a_audio_nullsink=1 default off)"
+scope = "audio"
+path = "drivers/QcomAudio"
+hardware = []
+os_abi = ["ios-12.4.1-16G102"]
+board_dependencies = []
+verified_devices = []
+dependencies = []
+source_files = ["QcomAudioNullSinkDriver.cpp", "QcomAudioNullSinkV3.cpp"]
+runtime_identifiers = ["KimitkAudioNullSinkDevice", "KimitkAudioNullSinkUserClient", "IOAudio2Device", "QcomAudioNullSinkV3.h"]
+build_stage = "kernel"
+build = ["scripts/ci/compile_r208_audio_bundle.py", "package"]
+outputs = ["AudioBundle/libQcomAudio.a", "AudioBundle/driver-bundle.json"]
+legacy_name = "QcomAudioNullSink"
+integration_role = "audio-null-sink"
+force_load = true
+build_4903 = ["scripts/y35a/build_arm_driver_4903.py", "--component", "QcomAudio"]
+consumer_4903 = "scripts/build-xnu-4903-native.py"
+integration_outputs_4903 = ["AudioBundle/libQcomAudio.a", "AudioBundle/driver-bundle.json"]

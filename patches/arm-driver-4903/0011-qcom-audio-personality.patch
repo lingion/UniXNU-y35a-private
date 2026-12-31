@@ -1,0 +1,21 @@
+From: v136-audio-integration
+Subject: [PATCH] iokit: KimitkAudioNullSinkDevice personality (XNU_NATIVE_AUDIO)
+
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -121,6 +121,15 @@
+     "     'IOProbeScore'    = 1000:32;"
+     "   },"
+ #endif
++#if defined(XNU_NATIVE_AUDIO) && XNU_NATIVE_AUDIO
++    /* Y35A: built-in zero-MMIO QcomAudio null-sink (AudioBundle, default off). */
++    "   {"
++    "     'IOClass'         = KimitkAudioNullSinkDevice;"
++    "     'IOProviderClass' = IOResources;"
++    "     'IOMatchCategory' = IOAudio2Device;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
++#endif
+     "   {"
+     "     'IOClass'         = IOPanicPlatform;"
+     "     'IOProviderClass' = IOPlatformExpertDevice;"

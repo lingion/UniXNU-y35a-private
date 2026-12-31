@@ -1177,6 +1177,56 @@ class NativeXnuBuildContractTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 MODULE.keystore_driver_required_symbols(bad)
 
+    def test_audio_bundle_is_force_loaded_after_keystore_archive(self):
+        command = self._input_step(driver_archives=[Path('/tmp/libQcomSdcc.a')],
+                                   input_driver_archives=[Path('/tmp/libQcomInput.a')],
+                                   display_driver_archives=[Path('/tmp/libQcomDisplay.a')],
+                                   keystore_driver_archives=[Path('/tmp/libQcomKeyStore.a')],
+                                   audio_driver_archives=[Path('/tmp/libQcomAudio.a')])
+        libs = next(v for v in command if v.startswith('LD_KERNEL_LIBS='))
+        self.assertIn('-Wl,-force_load,/tmp/libQcomAudio.a', libs)
+        self.assertLess(libs.index('libQcomKeyStore.a'), libs.index('libQcomAudio.a'))
+        flags = next(v for v in command if v.startswith('OTHER_CFLAGS='))
+        self.assertIn('-DXNU_NATIVE_KEYSTORE=1', flags)
+        self.assertIn('-DXNU_NATIVE_AUDIO=1', flags)
+
+    def test_audio_bundle_alone_only_enables_audio_define(self):
+        command = self._input_step(audio_driver_archives=[Path('/tmp/libQcomAudio.a')])
+        flags = next(v for v in command if v.startswith('OTHER_CFLAGS='))
+        self.assertIn('-DXNU_NATIVE_AUDIO=1', flags)
+        for define in ('XNU_NATIVE_KEYSTORE', 'XNU_NATIVE_DISPLAY', 'XNU_NATIVE_TOUCH', 'XNU_NATIVE_SDCC'):
+            self.assertNotIn(define, flags)
+
+    def test_existing_commands_unchanged_by_audio_support(self):
+        kw = dict(driver_archives=[Path('/tmp/libQcomSdcc.a')],
+                  input_driver_archives=[Path('/tmp/libQcomInput.a')],
+                  display_driver_archives=[Path('/tmp/libQcomDisplay.a')],
+                  keystore_driver_archives=[Path('/tmp/libQcomKeyStore.a')])
+        self.assertEqual(self._input_step(**kw), self._input_step(**kw, audio_driver_archives=[]))
+        self.assertNotIn('XNU_NATIVE_AUDIO', ' '.join(self._input_step(**kw)))
+
+    def test_audio_role_is_separate_channel(self):
+        self.assertNotIn(MODULE.AUDIO_DRIVER_ROLE, MODULE.DRIVER_REQUIRED_SYMBOLS_BY_ROLE)
+        self.assertNotIn(MODULE.AUDIO_DRIVER_ROLE,
+                         {MODULE.INPUT_DRIVER_ROLE, MODULE.DISPLAY_DRIVER_ROLE, MODULE.KEYSTORE_DRIVER_ROLE})
+        self.assertEqual(MODULE.AUDIO_DRIVER_ARCHIVE, 'libQcomAudio.a')
+        self.assertEqual(MODULE.AUDIO_DRIVER_BASELINE_SYMBOLS, {'_native_qcom_audio_stats'})
+        with self.assertRaises(SystemExit):
+            MODULE.load_audio_driver_integration([Path('/tmp/libQcomAudio.a')], None)
+        with self.assertRaises(SystemExit):
+            MODULE.load_audio_driver_integration([], Path('/tmp/driver-bundle.json'))
+        self.assertIsNone(MODULE.load_audio_driver_integration([], None))
+
+    def test_audio_required_symbols_fail_closed(self):
+        ok = {'required_symbols': ['_native_qcom_audio_stats']}
+        self.assertEqual(MODULE.audio_driver_required_symbols(ok), ok['required_symbols'])
+        for bad in ({'required_symbols': []},
+                    {'required_symbols': ['_native_audio_started']},
+                    {'required_symbols': ['_native_qcom_audio_stats', '_native_keystore_started']},
+                    {'required_symbols': ['_native_qcom_audio_stats', '_native_qcom_audio_stats']}):
+            with self.assertRaises(SystemExit):
+                MODULE.audio_driver_required_symbols(bad)
+
     def test_input_bundle_role_is_not_a_storage_role(self):
         self.assertNotIn(MODULE.INPUT_DRIVER_ROLE, MODULE.DRIVER_REQUIRED_SYMBOLS_BY_ROLE)
         self.assertNotEqual(MODULE.INPUT_DRIVER_ROLE, MODULE.DRIVER_INTEGRATION_ROLE)

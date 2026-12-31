@@ -282,6 +282,10 @@ def main() -> int:
                         help="W10-4: QcomKeyStore KeyStoreBundle archive; required iff manifest has keystore_driver_artifact")
     parser.add_argument("--keystore-driver-manifest", type=Path,
                         help="W10-4: KeyStoreBundle driver-bundle.json; required iff manifest has keystore_driver_artifact")
+    parser.add_argument("--audio-driver-archive", type=Path, action="append",
+                        help="QcomAudio AudioBundle archive; required iff manifest has audio_driver_artifact")
+    parser.add_argument("--audio-driver-manifest", type=Path,
+                        help="AudioBundle driver-bundle.json; required iff manifest has audio_driver_artifact")
     parser.add_argument("--aux-lib-archive", type=Path,
                         help="Y35A aux-lib v6 probe archive (libY35aAux.a); optional opt-in link hook passed "
                              "straight through to build-xnu-4903-native.py, default off when omitted")
@@ -414,6 +418,32 @@ def main() -> int:
                 failures.append("--keystore-driver-manifest sha256 does not match manifest keystore_driver_artifact.bundle_manifest")
     elif args.keystore_driver_archive or args.keystore_driver_manifest is not None:
         failures.append("--keystore-driver-* given but manifest has no keystore_driver_artifact block")
+    ada = manifest.get("audio_driver_artifact")
+    if ada is not None:
+        if not isinstance(ada, dict):
+            failures.append("manifest audio_driver_artifact must be an object")
+            ada = {}
+        for key in ("name", "head_sha", "artifact_zip_digest"):
+            if not isinstance(ada.get(key), str) or not ada.get(key):
+                failures.append(f"manifest audio_driver_artifact.{key} is required")
+        for key in ("run_id", "artifact_id"):
+            if not isinstance(ada.get(key), int):
+                failures.append(f"manifest audio_driver_artifact.{key} must be an integer")
+        archives = args.audio_driver_archive or []
+        if len(archives) != 1 or args.audio_driver_manifest is None:
+            failures.append("manifest audio_driver_artifact requires exactly one --audio-driver-archive and --audio-driver-manifest")
+        else:
+            pin = ada.get("archive", {}) if isinstance(ada.get("archive"), dict) else {}
+            a = archives[0]
+            if (not a.is_file() or a.name != "libQcomAudio.a" or a.name != pin.get("name")
+                    or a.stat().st_size != pin.get("size") or sha256(a) != pin.get("sha256")):
+                failures.append("--audio-driver-archive bytes do not match manifest audio_driver_artifact.archive")
+            mf = args.audio_driver_manifest
+            bm = ada.get("bundle_manifest", {}) if isinstance(ada.get("bundle_manifest"), dict) else {}
+            if not mf.is_file() or sha256(mf) != bm.get("sha256"):
+                failures.append("--audio-driver-manifest sha256 does not match manifest audio_driver_artifact.bundle_manifest")
+    elif args.audio_driver_archive or args.audio_driver_manifest is not None:
+        failures.append("--audio-driver-* given but manifest has no audio_driver_artifact block")
     if manifest.get("source_ref") != args.source_ref:
         failures.append("workflow source_ref does not match native manifest")
     if not isinstance(manifest.get("driver_artifact"), dict):
@@ -572,6 +602,11 @@ def main() -> int:
             command.extend(["--keystore-driver-archive", str(archive.resolve())])
         if args.keystore_driver_manifest:
             command.extend(["--keystore-driver-manifest", str(args.keystore_driver_manifest.resolve())])
+    if ada is not None:
+        for archive in (args.audio_driver_archive or []):
+            command.extend(["--audio-driver-archive", str(archive.resolve())])
+        if args.audio_driver_manifest:
+            command.extend(["--audio-driver-manifest", str(args.audio_driver_manifest.resolve())])
     if args.aux_lib_archive:
         command.extend(["--aux-lib-archive", str(args.aux_lib_archive.resolve())])
     if args.aux_lib_archive and args.aux_lib_sha256:
@@ -614,6 +649,11 @@ def main() -> int:
             "keystore_driver_manifest_sha256": (sha256(args.keystore_driver_manifest.resolve())
                                                if args.keystore_driver_manifest else None)}
            if kda is not None else {}),
+        **({"audio_driver_archives": [{"path": str(p.resolve()), "sha256": sha256(p.resolve())}
+                                      for p in (args.audio_driver_archive or [])],
+            "audio_driver_manifest_sha256": (sha256(args.audio_driver_manifest.resolve())
+                                             if args.audio_driver_manifest else None)}
+           if ada is not None else {}),
         "aux_lib_archive_sha256": (sha256(args.aux_lib_archive.resolve())
                                    if args.aux_lib_archive else None),
         "static_verifier": str(static_verifier),
