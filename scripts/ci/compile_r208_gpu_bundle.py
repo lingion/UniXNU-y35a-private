@@ -57,6 +57,8 @@ ALLOWED_UNDEFINED_PREFIXES = (
     "__ZTV",
     "_IOLog",
     "_IOLock",
+    "_lck_mtx_lock",
+    "_lck_mtx_unlock",
     "_PE_parse_boot_argn",
     "_gIOKernelConfigTables",
     "_kOSBoolean",
