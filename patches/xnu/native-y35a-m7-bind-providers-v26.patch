@@ -1,0 +1,419 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index c167dbc..a3d3465 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1240,7 +1240,9 @@ bsd_init(void)
+ #ifdef Y35A_M7_BOOT_CALLER
+ #include "y35a_m7_ro_v127.h"
+ #include "y35a_aux_log.h"
++#include "y35a_m7_bp_ro_v26.h"
+ extern void IOLog(const char *format, ...) __printflike(1, 2);
++extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+ 
+ /* libY35aAux-v25.a (y35a_m7_bind_wrap.c) exports the same two entry points
+  * as plain functions. y35a_m7_ro_v127.h keeps y35a_m7_bind_v127 as a static
+@@ -1260,6 +1262,110 @@ extern struct y35a_m7_probes_v1 y35a_m7_bind_v127(struct y35a_m7_board_v127 *boa
+ extern struct y35a_m7_probes_v1 y35a_m7_bind_v127_status(struct y35a_m7_board_v127 *board,
+     struct y35a_m7_bind_status_v25 *status);
+ 
++/*
++ * Strictly read-only, stack-scoped 4 KiB page cache for ml_io_map() reads
++ * gated behind boot-arg y35a_m7_ro_bind=1. Zero mutable globals and zero
++ * MMIO stores. LPAIF (0x07700000/0x40000) is UNVERIFIED_ON_PD1502 and
++ * excluded; only the six PD1502_DT windows below are accepted.
++ */
++#define Y35A_BP_XNU_RO_MAX_PAGES 16u
++
++struct y35a_bp_xnu_ro_page {
++	uint32_t pa;
++	vm_offset_t va;
++};
++
++struct y35a_bp_xnu_ro_ctx {
++	struct y35a_bp_xnu_ro_page pages[Y35A_BP_XNU_RO_MAX_PAGES];
++	unsigned count;
++	unsigned reads;
++	unsigned rejects;
++};
++
++static int
++y35a_bp_xnu_pd1502_ro_window_ok(uint32_t pa, uint32_t size)
++{
++	const uint64_t end = (uint64_t)pa + (uint64_t)size;
++	if (size != 4u || (pa & 3u) != 0u || end > 0x100000000ull) {
++		return 0;
++	}
++	if (pa >= Y35A_BP_V26_GCC_BASE &&
++	    end <= (uint64_t)Y35A_BP_V26_GCC_BASE + Y35A_BP_V26_GCC_SIZE) {
++		return 1;
++	}
++	if (pa >= Y35A_BP_V26_GPU_BASE &&
++	    end <= (uint64_t)Y35A_BP_V26_GPU_BASE + Y35A_BP_V26_GPU_SIZE) {
++		return 1;
++	}
++	if (pa >= Y35A_BP_V26_SMMU_BASE &&
++	    end <= (uint64_t)Y35A_BP_V26_SMMU_BASE + Y35A_BP_V26_SMMU_SIZE) {
++		return 1;
++	}
++	if (pa >= Y35A_BP_V26_TLMM_BASE &&
++	    end <= (uint64_t)Y35A_BP_V26_TLMM_BASE + Y35A_BP_V26_TLMM_SIZE) {
++		return 1;
++	}
++	if (pa >= Y35A_BP_V26_QUP6_BASE &&
++	    end <= (uint64_t)Y35A_BP_V26_QUP6_BASE + Y35A_BP_V26_QUP6_SIZE) {
++		return 1;
++	}
++	if (pa >= Y35A_BP_V26_PSHOLD_PA &&
++	    end <= (uint64_t)Y35A_BP_V26_PSHOLD_PA + Y35A_BP_V26_PSHOLD_SIZE) {
++		return 1;
++	}
++	return 0;
++}
++
++static int
++y35a_bp_xnu_mmio_read32(void *ctx, uint32_t pa, uint32_t *word)
++{
++	struct y35a_bp_xnu_ro_ctx *ro = (struct y35a_bp_xnu_ro_ctx *)ctx;
++	uint32_t page_pa;
++	uint32_t page_off;
++	vm_offset_t va = 0;
++
++	if (word != NULL) {
++		*word = 0xffffffffu;
++	}
++	if (ro == NULL || word == NULL) {
++		return -1;
++	}
++	if (!y35a_bp_xnu_pd1502_ro_window_ok(pa, 4u) ||
++	    !y35a_bp_v26_window_ok(pa, 4u)) {
++		ro->rejects++;
++		return -1;
++	}
++	page_pa = pa & ~0xfffu;
++	page_off = pa & 0xfffu;
++	for (unsigned i = 0; i < ro->count; ++i) {
++		if (ro->pages[i].pa == page_pa) {
++			va = ro->pages[i].va;
++			break;
++		}
++	}
++	if (va == 0) {
++		if (ro->count >= Y35A_BP_XNU_RO_MAX_PAGES) {
++			ro->rejects++;
++			return -1;
++		}
++		va = ml_io_map((vm_offset_t)page_pa, 0x1000u);
++		if (va == 0) {
++			ro->rejects++;
++			return -1;
++		}
++		ro->pages[ro->count].pa = page_pa;
++		ro->pages[ro->count].va = va;
++		ro->count++;
++	}
++	{
++		const volatile uint32_t *reg =
++		    (const volatile uint32_t *)(uintptr_t)(va + page_off);
++		*word = *reg;
++	}
++	ro->reads++;
++	return 0;
++}
++
+ /* Log sink for the aux marker wrappers. The wrappers emit a bare line, so
+  * only the text itself is passed as the format; it is never parsed as one. */
+ static void
+@@ -1285,24 +1391,75 @@ y35a_m7_boot_dispatch(void)
+ 	}
+ 
+ 	/* Dispatch the validated nibble only. Bit 3 queries status independently
+-	 * of the shutdown mode. Missing board bindings still produce HOLD. */
++	 * of the shutdown mode. Default stays zero-board (held=0xf, zero MMIO)
++	 * unless y35a_m7_ro_bind=1 explicitly opts into read-only ml_io_map. */
+ 	char request[] = "y35a_m7=0";
+ 	request[sizeof(request) - 2] = "0123456789abcdef"[fields.probes];
+-	/* Only the validated probe nibble reaches this synchronous read-only table. */
+-	struct y35a_m7_board_v127 board = {0};
+-	struct y35a_m7_bind_status_v25 status = {0};
+-	const struct y35a_m7_probes_v1 probes = y35a_m7_bind_v127_status(&board, &status);
+-	const struct y35a_m7_result_v1 result =
+-	    y35a_m7_probe_dispatch_v1(request, sizeof(request), &probes);
+-	IOLog("Y35A M7 requested=0x%x passed=0x%x held=0x%x stopped=0x%x invalid=%u\n",
+-	    (unsigned)result.requested, (unsigned)result.passed, (unsigned)result.held,
+-	    (unsigned)result.stopped, (unsigned)result.invalid);
+-	IOLog("Y35A M7 bind v25 a306=%u audio=%u wcnss=%u pshold=%u reason=%s\n",
+-	    status.a306_ops_present, status.audio_ops_present, status.wcnss_ops_present,
+-	    status.pshold_ops_present, status.reason != NULL ? status.reason : "(none)");
+-	/* Zero board: each slot reports 0 when held, 1 when passed, 2 when
+-	 * stopped, -1 when the slot was not requested. The board has no live
+-	 * providers yet, so every requested slot stays HOLD (zero MMIO). */
++	uint32_t ro_bind_arg = 0;
++	const int ro_bind =
++	    (PE_parse_boot_argn("y35a_m7_ro_bind", &ro_bind_arg,
++	                        sizeof(ro_bind_arg)) &&
++	     ro_bind_arg == 1u) ? 1 : 0;
++	const uint32_t unverified_mask = y35a_bp_v26_unverified_mask();
++	struct y35a_m7_result_v1 result;
++
++	if (ro_bind) {
++		struct y35a_bp_xnu_ro_ctx ro_ctx = {0};
++		y35a_bp_port_v1 port = {
++			.ctx = &ro_ctx,
++			.mmio32 = y35a_bp_xnu_mmio_read32,
++			.spmi8 = NULL,
++			.pon8 = NULL
++		};
++		struct y35a_bp_a306_v1 a306 = { .port = port };
++		const struct v127_effects effects = {0};
++		struct y35a_bp_board_v1 bp_board = {0};
++		struct y35a_bp_v26_status bp_status = {0};
++		const struct y35a_a306_provider_v127 a306_p =
++		    y35a_bp_v26_a306_provider(&a306);
++		const struct y35a_m7_audio_ro_v1 audio_p =
++		    y35a_bp_v26_audio_provider(&port);
++		const struct y35a_m7_probe_inputs_v1 wcnss_in =
++		    y35a_bp_v26_wcnss_inputs(NULL, 0u, 0u);
++		const struct v127_pshold pshold_p =
++		    y35a_bp_v26_pshold_provider(&port, &effects);
++
++		y35a_bp_v26_bind_status(&bp_board, &a306_p, &audio_p,
++		    &wcnss_in, &pshold_p, &bp_status);
++		result = y35a_m7_probe_dispatch_v1(request, sizeof(request),
++		    &bp_board.probes);
++		IOLog("Y35A M7 requested=0x%x passed=0x%x held=0x%x stopped=0x%x invalid=%u\n",
++		    (unsigned)result.requested, (unsigned)result.passed,
++		    (unsigned)result.held, (unsigned)result.stopped,
++		    (unsigned)result.invalid);
++		IOLog("Y35A M7 bind v26 ro_bind=1 present=0x%x passed=0x%x held=0x%x a306=%u audio=%u wcnss=%u pshold=%u reads=%u rejects=%u unverified=0x%x reason=%s\n",
++		    (unsigned)bp_status.present_mask,
++		    (unsigned)result.passed, (unsigned)result.held,
++		    bp_status.a306_present, bp_status.audio_present,
++		    bp_status.wcnss_present, bp_status.pshold_present,
++		    ro_ctx.reads, ro_ctx.rejects,
++		    (unsigned)bp_status.unverified_mask,
++		    bp_status.reason != NULL ? bp_status.reason : "(none)");
++	} else {
++		struct y35a_m7_board_v127 board = {0};
++		struct y35a_m7_bind_status_v25 status = {0};
++		const struct y35a_m7_probes_v1 probes =
++		    y35a_m7_bind_v127_status(&board, &status);
++
++		result = y35a_m7_probe_dispatch_v1(request, sizeof(request), &probes);
++		IOLog("Y35A M7 requested=0x%x passed=0x%x held=0x%x stopped=0x%x invalid=%u\n",
++		    (unsigned)result.requested, (unsigned)result.passed,
++		    (unsigned)result.held, (unsigned)result.stopped,
++		    (unsigned)result.invalid);
++		IOLog("Y35A M7 bind v26 ro_bind=0 passed=0x%x held=0x%x a306=%u audio=%u wcnss=%u pshold=%u unverified=0x%x reason=%s\n",
++		    (unsigned)result.passed, (unsigned)result.held,
++		    status.a306_ops_present, status.audio_ops_present,
++		    status.wcnss_ops_present, status.pshold_ops_present,
++		    (unsigned)unverified_mask,
++		    status.reason != NULL ? status.reason : "(none)");
++	}
++	/* Each slot reports 0 when held, 1 when passed, 2 when stopped,
++	 * -1 when the slot was not requested. */
+ 	{
+ 		const int32_t a306 = (result.requested & Y35A_M7_A306_M1) ?
+ 		    (result.passed & Y35A_M7_A306_M1 ? 1 : result.stopped & Y35A_M7_A306_M1 ? 2 : 0) : -1;
+diff --git a/bsd/kern/y35a_m7_bp_ro_v26.h b/bsd/kern/y35a_m7_bp_ro_v26.h
+new file mode 100644
+index 0000000..5d33a12
+--- /dev/null
++++ b/bsd/kern/y35a_m7_bp_ro_v26.h
+@@ -0,0 +1,196 @@
++#ifndef Y35A_M7_BP_RO_V26_H
++#define Y35A_M7_BP_RO_V26_H
++
++/*
++ * Y35A v137: kernel-side companion header for libY35aAux-v26.a
++ * (y35a_m7_bp_ro_wrap.c).
++ *
++ * Must be included after y35a_m7_ro_v127.h, which supplies the shared types
++ * (y35a_m7_probes_v1, y35a_m7_audio_ro_v1, y35a_m7_probe_inputs_v1,
++ * y35a_a306_ops_v10, v127_activity, v127_snapshot, y35a_wcnss_file_v2) and
++ * forward declarations.
++ *
++ * Strictly read-only: zero MMIO writes, zero SPMI/PON writes, zero dynamic
++ * allocation. Unverified PD1502 provenance bits remain explicitly tagged via
++ * Y35A_BP_V26_UNVERIFIED_*.
++ *
++ * Physical window whitelist in bsd_init.c is restricted to the six PD1502_DT
++ * windows (GCC, GPU, SMMU, TLMM, QUP6, PS_HOLD); LPAIF (0x07700000/0x40000)
++ * is UNVERIFIED_ON_PD1502 and intentionally excluded from ml_io_map reads.
++ */
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Explicit PD1502 unverified field groups (matches y35a_m7_bp_ro_wrap.h). */
++#define Y35A_BP_V26_UNVERIFIED_LPAIF_WINDOW   (1u << 0)
++#define Y35A_BP_V26_UNVERIFIED_PON_SID_REGS   (1u << 1)
++#define Y35A_BP_V26_UNVERIFIED_A306_SMMU_OFF  (1u << 2)
++#define Y35A_BP_V26_UNVERIFIED_A306_CB_OFF    (1u << 3)
++#define Y35A_BP_V26_UNVERIFIED_A306_ID_EXPECT (1u << 4)
++#define Y35A_BP_V26_UNVERIFIED_A306_IDLE_MASK (1u << 5)
++#define Y35A_BP_V26_UNVERIFIED_AUDIO_RAIL_ID  (1u << 6)
++#define Y35A_BP_V26_UNVERIFIED_AUDIO_GPIO     (1u << 7)
++#define Y35A_BP_V26_UNVERIFIED_AUDIO_SENTINEL (1u << 8)
++#define Y35A_BP_V26_UNVERIFIED_ALL            0x000001ffu
++
++/* PD1502_DT-verified read-only physical windows (LPAIF deliberately absent). */
++#define Y35A_BP_V26_GCC_BASE      0x01800000u
++#define Y35A_BP_V26_GCC_SIZE      0x00200000u
++#define Y35A_BP_V26_GPU_BASE      0x01c00000u
++#define Y35A_BP_V26_GPU_SIZE      0x00010000u
++#define Y35A_BP_V26_SMMU_BASE     0x01f00000u
++#define Y35A_BP_V26_SMMU_SIZE     0x00010000u
++#define Y35A_BP_V26_TLMM_BASE     0x01000000u
++#define Y35A_BP_V26_TLMM_SIZE     0x00100000u
++#define Y35A_BP_V26_QUP6_BASE     0x078ba000u
++#define Y35A_BP_V26_QUP6_SIZE     0x00001000u
++#define Y35A_BP_V26_PSHOLD_PA     0x004ab000u
++#define Y35A_BP_V26_PSHOLD_SIZE   0x00001000u
++
++/* ABI mirror of y35a_a306_probe_v10_safe.h and y35a_m7_board_providers_ro_v1.h. */
++struct y35a_a306_lease_v10 {
++	void *cookie;
++	uint32_t board_and_streams_verified;
++	uint32_t safe_nonsecure_view;
++	uint32_t idle_mask, idle_value;
++	uint32_t verified_smmu_slots;
++	uint32_t expected_id[3];
++};
++
++struct y35a_a306_view_v127 {
++	struct y35a_a306_lease_v10 profile;
++	uint32_t cb_pa[2];
++	int (*read32)(void *token, uint32_t pa, uint32_t *word);
++};
++
++struct y35a_a306_provider_v127 {
++	void *ctx;
++	struct y35a_a306_view_v127 *(*acquire)(void *ctx);
++	int (*release)(void *ctx, struct y35a_a306_view_v127 *view);
++};
++
++struct v127_effects {
++	unsigned mappings, publications, consumptions;
++	unsigned pon_writes, ps_hold_writes;
++};
++
++enum v127_phase {
++	V127_NEED_BASELINE,
++	V127_BASELINE_OK,
++	V127_REBOOT_OBSERVED,
++	V127_REBOOT_VERIFIED,
++	V127_SHUTDOWN_OBSERVED
++};
++
++struct v127_pshold {
++	void *ctx;
++	const struct v127_effects *effects;
++	unsigned y35a_msm8916_verified;
++	unsigned page_read_verified;
++	unsigned pon_read_verified;
++	vm_offset_t pa;
++	vm_size_t size;
++	unsigned sid;
++	int (*mmio_read32)(void *, vm_offset_t pa, vm_size_t size, uint32_t *word);
++	int (*spmi_read8)(void *, uint8_t sid, uint16_t addr, uint32_t *byte);
++	enum v127_phase phase;
++	const void *baseline_ctx;
++	uint32_t failed_at;
++};
++
++typedef struct y35a_bp_port_v1 {
++	void *ctx;
++	int (*mmio32)(void *ctx, uint32_t pa, uint32_t *word);
++	int (*spmi8)(void *ctx, uint8_t sid, uint16_t addr, uint8_t *byte);
++	int (*pon8)(void *ctx, uint16_t addr, uint8_t *byte);
++} y35a_bp_port_v1;
++
++struct y35a_bp_a306_v1 {
++	y35a_bp_port_v1 port;
++	struct y35a_a306_view_v127 view;
++	unsigned acquire_calls;
++	unsigned release_calls;
++	int last_release_rc;
++};
++
++struct y35a_bp_board_v1 {
++	struct y35a_m7_probes_v1 probes;
++	struct y35a_a306_ops_v10 a306_ops;
++	struct y35a_a306_provider_v127 a306;
++	struct v127_pshold pshold;
++	struct y35a_m7_probe_inputs_v1 inputs;
++	struct v127_activity meter;
++};
++
++struct y35a_bp_v26_status {
++	uint32_t present_mask;
++	unsigned a306_present;
++	unsigned audio_present;
++	unsigned wcnss_present;
++	unsigned pshold_present;
++	uint32_t unverified_mask;
++	const char *reason;
++};
++
++/* Window, SPMI and provenance inspection */
++extern int y35a_bp_v26_window_ok(uint32_t pa, uint32_t size);
++extern int y35a_bp_v26_spmi_ok(uint8_t sid, uint16_t addr);
++extern uint32_t y35a_bp_v26_unverified_mask(void);
++extern const char *y35a_bp_v26_unverified_name(uint32_t bit);
++
++/* Slot 0: A306 (read-only) */
++extern int y35a_bp_v26_a306_read32(void *ctx, uint32_t pa, uint32_t *word);
++extern struct y35a_a306_provider_v127
++y35a_bp_v26_a306_provider(struct y35a_bp_a306_v1 *p);
++
++/* Slot 1: AUDIO (read-only) */
++extern int y35a_bp_v26_audio_spmi_read8(void *ctx, uint32_t sid,
++    uint32_t address, uint32_t *byte);
++extern int y35a_bp_v26_audio_read_func_sel(void *ctx, uint32_t gpio,
++    uint32_t *selector);
++extern int y35a_bp_v26_audio_ready(const struct y35a_bp_port_v1 *p);
++extern struct y35a_m7_audio_ro_v1
++y35a_bp_v26_audio_provider(struct y35a_bp_port_v1 *p);
++extern enum y35a_m7_status_v1 y35a_bp_v26_audio_slot(void *ctx);
++
++/* Slot 2: WCNSS (read-only firmware manifest) */
++extern const uint8_t *y35a_bp_v26_wcnss_loader(void *ctx, const char *name,
++    size_t expect_len, size_t *len);
++extern int y35a_bp_v26_wcnss_manifest_ok(const struct y35a_wcnss_file_v2 *files,
++    size_t count);
++extern struct y35a_m7_probe_inputs_v1
++y35a_bp_v26_wcnss_inputs(const struct y35a_wcnss_file_v2 *files, size_t count,
++    size_t nv_size);
++extern enum y35a_m7_status_v1 y35a_bp_v26_wcnss_slot(void *ctx);
++
++/* Slot 3: PS_HOLD (read-only status) */
++extern int y35a_bp_v26_pshold_read32(void *ctx, vm_offset_t pa, vm_size_t size,
++    uint32_t *word);
++extern int y35a_bp_v26_pshold_spmi8(void *ctx, uint8_t sid, uint16_t addr,
++    uint32_t *byte);
++extern struct v127_pshold
++y35a_bp_v26_pshold_provider(struct y35a_bp_port_v1 *p,
++    const struct v127_effects *effects);
++extern enum y35a_m7_status_v1 y35a_bp_v26_pshold_slot(void *ctx);
++
++/* Board assembly and explicit status reporting */
++extern void y35a_bp_v26_bind(struct y35a_bp_board_v1 *b,
++    const struct y35a_a306_provider_v127 *a306,
++    const struct y35a_m7_audio_ro_v1 *audio,
++    const struct y35a_m7_probe_inputs_v1 *inputs,
++    const struct v127_pshold *pshold);
++extern void y35a_bp_v26_bind_status(struct y35a_bp_board_v1 *b,
++    const struct y35a_a306_provider_v127 *a306,
++    const struct y35a_m7_audio_ro_v1 *audio,
++    const struct y35a_m7_probe_inputs_v1 *inputs,
++    const struct v127_pshold *pshold,
++    struct y35a_bp_v26_status *status);
++
++#ifdef __cplusplus
++}
++#endif
++#endif /* Y35A_M7_BP_RO_V26_H */
