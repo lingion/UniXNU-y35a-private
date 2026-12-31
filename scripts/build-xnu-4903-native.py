@@ -113,6 +113,16 @@ AUDIO_DRIVER_BASELINE_SYMBOLS = frozenset({"_native_qcom_audio_stats"})
 AUDIO_DRIVER_KNOWN_SYMBOLS = frozenset({
     "_native_qcom_audio_stats",
 })
+# Sixth channel: read-only QcomBattery IOPMPowerSource stand-in (BatteryBundle,
+# boot-arg y35a_batt_ro=1 default off).
+BATTERY_DRIVER_ROLE = "battery-powersource"
+BATTERY_DRIVER_SCHEMA = "r208-battery-bundle-v1"
+BATTERY_DRIVER_COMPONENTS = ["QcomBattery"]
+BATTERY_DRIVER_ARCHIVE = "libQcomBattery.a"
+BATTERY_DRIVER_BASELINE_SYMBOLS = frozenset({"_native_qcom_battery_stats"})
+BATTERY_DRIVER_KNOWN_SYMBOLS = frozenset({
+    "_native_qcom_battery_stats",
+})
 # Y35A aux-lib v6: pure link-hook default archive name (no kernel call sites yet,
 # so unlike KeyStore this has no KNOWN_SYMBOLS/BASELINE_SYMBOLS contract gate).
 AUX_LIB_DRIVER_ARCHIVE = "libY35aAux.a"
@@ -336,6 +346,7 @@ def make_step_command(
     display_driver_archives: list[Path] | None = None,
     keystore_driver_archives: list[Path] | None = None,
     audio_driver_archives: list[Path] | None = None,
+    battery_driver_archives: list[Path] | None = None,
     aux_lib_archive: Path | None = None,
 ) -> list[str]:
     if target not in ("installhdrs", "build"):
@@ -375,6 +386,8 @@ def make_step_command(
         other_cflags.append("-DXNU_NATIVE_KEYSTORE=1")
     if audio_driver_archives:
         other_cflags.append("-DXNU_NATIVE_AUDIO=1")
+    if battery_driver_archives:
+        other_cflags.append("-DXNU_NATIVE_BATTERY=1")
     # default off: only set when --aux-lib-archive is passed.
     if aux_lib_archive:
         other_cflags.append("-DXNU_NATIVE_Y35A_AUX=1")
@@ -410,6 +423,7 @@ def make_step_command(
             for path in [*(driver_archives or []), *(input_driver_archives or []),
                          *(display_driver_archives or []), *(keystore_driver_archives or []),
                          *(audio_driver_archives or []),
+                         *(battery_driver_archives or []),
                          *([aux_lib_archive] if aux_lib_archive else [])]
         ]
         if libpthread_archive:
@@ -1113,6 +1127,92 @@ def audit_audio_driver_kernel(kernel: Path, manifest: dict) -> dict:
             "required_symbols": sorted(required), "missing_symbols": []}
 
 
+def battery_archive_defined_symbols(archive: Path) -> set[str]:
+    """Defined external symbols of the BatteryBundle archive (fail-closed)."""
+    result = subprocess.run(["xcrun", "nm", "-g", "-U", "-j", str(archive)],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise SystemExit(f"battery driver archive symbol inventory failed: {detail}")
+    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+
+
+def battery_driver_required_symbols(data: dict) -> list[str]:
+    listed = data.get("required_symbols")
+    if (not isinstance(listed, list) or not all(isinstance(s, str) for s in listed)
+            or listed != sorted(set(listed))):
+        raise SystemExit("battery driver required_symbols must be a sorted unique list")
+    missing = sorted(BATTERY_DRIVER_BASELINE_SYMBOLS - set(listed))
+    if missing:
+        raise SystemExit("battery driver required symbol contract mismatch: baseline missing "
+                         + ", ".join(missing))
+    unknown = sorted(set(listed) - BATTERY_DRIVER_KNOWN_SYMBOLS)
+    if unknown:
+        raise SystemExit("battery driver required symbol contract mismatch: unknown symbols "
+                         + ", ".join(unknown))
+    return sorted(set(listed) | BATTERY_DRIVER_BASELINE_SYMBOLS)
+
+
+def validate_battery_driver_manifest(manifest_path: Path, archive_paths: list[Path]) -> dict:
+    """Bind the QcomBattery BatteryBundle: one archive, one role, nm-proven symbols."""
+    data = json.loads(manifest_path.read_text())
+    if len(archive_paths) != 1:
+        raise SystemExit("battery driver bundle must be delivered as one archive")
+    if data.get("schema") != BATTERY_DRIVER_SCHEMA:
+        raise SystemExit(f"battery driver bundle schema must be {BATTERY_DRIVER_SCHEMA!r}")
+    integration = data.get("integration", {})
+    if integration.get("role") != BATTERY_DRIVER_ROLE:
+        raise SystemExit(f"battery driver bundle role must be {BATTERY_DRIVER_ROLE!r}")
+    if integration.get("force_load") is not True:
+        raise SystemExit("battery driver bundle must require force_load=true")
+    if data.get("components") != BATTERY_DRIVER_COMPONENTS:
+        raise SystemExit("battery driver bundle components must be exactly QcomBattery")
+    if data.get("xnu_commit") != XNU_COMMIT:
+        raise SystemExit("battery driver XNU commit mismatch")
+    required = battery_driver_required_symbols(data)
+    archive = data.get("archive", {})
+    archive_path = archive_paths[0]
+    if (archive_path.name != BATTERY_DRIVER_ARCHIVE or archive_path.name != archive.get("name")
+            or archive_path.stat().st_size != archive.get("size")
+            or sha256_file(archive_path) != archive.get("sha256")):
+        raise SystemExit("battery driver archive bytes do not match its bundle manifest")
+    missing = sorted(set(required) - battery_archive_defined_symbols(archive_path))
+    if missing:
+        raise SystemExit("battery driver archive does not define required symbols: "
+                         + ", ".join(missing))
+    data = dict(data)
+    data["effective_required_symbols"] = required
+    return data
+
+
+def load_battery_driver_integration(archive_paths: list[Path],
+                                    manifest_path: Path | None) -> dict | None:
+    if archive_paths and manifest_path is None:
+        raise SystemExit("--battery-driver-archive requires --battery-driver-manifest")
+    if manifest_path is not None and not archive_paths:
+        raise SystemExit("--battery-driver-manifest requires --battery-driver-archive")
+    if manifest_path is None:
+        return None
+    return validate_battery_driver_manifest(manifest_path.resolve(strict=True), archive_paths)
+
+
+def audit_battery_driver_kernel(kernel: Path, manifest: dict) -> dict:
+    result = subprocess.run(["xcrun", "nm", "-g", "-j", str(kernel)],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise SystemExit(f"kernel symbol inventory failed: {result.stderr.strip()}")
+    required = set(manifest.get("effective_required_symbols")
+                   or battery_driver_required_symbols(manifest))
+    missing = sorted(required - set(result.stdout.splitlines()))
+    if missing:
+        raise SystemExit("force-loaded battery-powersource symbols missing from kernel: "
+                         + ", ".join(missing))
+    return {"status": "passed", "role": BATTERY_DRIVER_ROLE,
+            "archive_sha256": manifest["archive"]["sha256"],
+            "components": list(BATTERY_DRIVER_COMPONENTS),
+            "required_symbols": sorted(required), "missing_symbols": []}
+
+
 def _capture(command: list[str], *, env: dict[str, str] | None = None) -> str:
     result = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
     if result.returncode:
@@ -1399,6 +1499,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="QcomAudio AudioBundle archive (libQcomAudio.a), force-loaded after keystore")
     parser.add_argument("--audio-driver-manifest", type=Path,
                         help="AudioBundle driver-bundle.json binding the audio-null-sink archive")
+    parser.add_argument("--battery-driver-archive", action="append", type=Path, default=[],
+                        help="QcomBattery BatteryBundle archive (libQcomBattery.a), force-loaded after audio")
+    parser.add_argument("--battery-driver-manifest", type=Path,
+                        help="BatteryBundle driver-bundle.json binding the battery-powersource archive")
     parser.add_argument("--aux-lib-archive", type=Path,
                         help="Y35A aux-lib v6 probe archive (libY35aAux.a), force-loaded after audio; "
                              "optional opt-in link hook, default off when omitted")
@@ -1509,6 +1613,8 @@ def _execute_run(
     keystore_driver_manifest: dict | None = None,
     audio_driver_archives: list[Path] | None = None,
     audio_driver_manifest: dict | None = None,
+    battery_driver_archives: list[Path] | None = None,
+    battery_driver_manifest: dict | None = None,
     aux_lib_archive: Path | None = None,
 ) -> int:
     driver_archives = list(driver_archives or [])
@@ -1516,6 +1622,7 @@ def _execute_run(
     display_driver_archives = list(display_driver_archives or [])
     keystore_driver_archives = list(keystore_driver_archives or [])
     audio_driver_archives = list(audio_driver_archives or [])
+    battery_driver_archives = list(battery_driver_archives or [])
     if args.phase_a_amfi and args.static_verifier is None:
         raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
     (run_root / "logs").mkdir()
@@ -1569,6 +1676,18 @@ def _execute_run(
             raise SystemExit("audio driver manifest source path is missing")
         _copy_tree(Path(audio_manifest_path).resolve(strict=True).parent,
                    run_root / "inputs/audio-driver-bundle")
+    staged_battery_archives = []
+    for archive in battery_driver_archives:
+        staged = run_root / "inputs/battery-archives" / archive.name
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(archive, staged)
+        staged_battery_archives.append(staged)
+    if battery_driver_manifest is not None:
+        battery_manifest_path = getattr(args, "battery_driver_manifest", None)
+        if battery_manifest_path is None:
+            raise SystemExit("battery driver manifest source path is missing")
+        _copy_tree(Path(battery_manifest_path).resolve(strict=True).parent,
+                   run_root / "inputs/battery-driver-bundle")
     staged_aux_lib_archive = None
     if aux_lib_archive is not None:
         staged_aux_lib_archive = run_root / "inputs/aux-lib-archive" / aux_lib_archive.name
@@ -1695,6 +1814,7 @@ def _execute_run(
             display_driver_archives=staged_display_archives,
             keystore_driver_archives=staged_keystore_archives,
             audio_driver_archives=staged_audio_archives,
+            battery_driver_archives=staged_battery_archives,
             aux_lib_archive=staged_aux_lib_archive,
             libpthread_archive=libpthread_archive if target == "build" else None,
         )
@@ -1728,6 +1848,10 @@ def _execute_run(
     if audio_driver_manifest is not None:
         provenance["audio_driver_integration"] = audit_audio_driver_kernel(
             kernel, audio_driver_manifest)
+        _write_json(provenance_path, provenance)
+    if battery_driver_manifest is not None:
+        provenance["battery_driver_integration"] = audit_battery_driver_kernel(
+            kernel, battery_driver_manifest)
         _write_json(provenance_path, provenance)
     if args.expected_sha256 and artifact["sha256"] != args.expected_sha256.lower():
         raise SystemExit(
@@ -1886,6 +2010,10 @@ def main(argv: list[str] | None = None) -> int:
                              for path in (getattr(args, "audio_driver_archive", None) or [])]
     audio_driver_manifest = load_audio_driver_integration(
         audio_driver_archives, getattr(args, "audio_driver_manifest", None))
+    battery_driver_archives = [Path(path).resolve(strict=True)
+                               for path in (getattr(args, "battery_driver_archive", None) or [])]
+    battery_driver_manifest = load_battery_driver_integration(
+        battery_driver_archives, getattr(args, "battery_driver_manifest", None))
     aux_lib_archive = (Path(args.aux_lib_archive).resolve(strict=True)
                        if getattr(args, "aux_lib_archive", None) else None)
     if aux_lib_archive is not None and getattr(args, "aux_lib_sha256", None):
@@ -1954,6 +2082,12 @@ def main(argv: list[str] | None = None) -> int:
                 "path": str(args.audio_driver_manifest.resolve(strict=True)),
                 "sha256": sha256_file(args.audio_driver_manifest.resolve(strict=True))}}
            if audio_driver_manifest is not None else {}),
+        **({"battery_driver_archives": [{"path": str(path), "sha256": sha256_file(path)}
+                                         for path in battery_driver_archives],
+            "battery_driver_manifest": {
+                "path": str(args.battery_driver_manifest.resolve(strict=True)),
+                "sha256": sha256_file(args.battery_driver_manifest.resolve(strict=True))}}
+           if battery_driver_manifest is not None else {}),
         "aux_lib_archive": ({"path": str(aux_lib_archive), "sha256": sha256_file(aux_lib_archive)}
                             if aux_lib_archive is not None else None),
         "driver_contract": ({"path": str(args.driver_contract.resolve(strict=True)),
@@ -1989,6 +2123,7 @@ def main(argv: list[str] | None = None) -> int:
             display_driver_archives=list(display_driver_archives),
             keystore_driver_archives=list(keystore_driver_archives),
             audio_driver_archives=list(audio_driver_archives),
+            battery_driver_archives=list(battery_driver_archives),
             aux_lib_archive=aux_lib_archive,
             libpthread_archive=(plan_root / "libpthread/libpthread_kernel_330.a"
                                 if args.libpthread_source and target == "build" else None),
@@ -2010,6 +2145,7 @@ def main(argv: list[str] | None = None) -> int:
                               + (["-DXNU_NATIVE_DISPLAY=1"] if display_driver_archives else [])
                               + (["-DXNU_NATIVE_KEYSTORE=1"] if keystore_driver_archives else [])
                               + (["-DXNU_NATIVE_AUDIO=1"] if audio_driver_archives else [])
+                              + (["-DXNU_NATIVE_BATTERY=1"] if battery_driver_archives else [])
                               + (["-DXNU_NATIVE_Y35A_AUX=1"] if aux_lib_archive else [])
                               + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
                               + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
@@ -2038,7 +2174,8 @@ def main(argv: list[str] | None = None) -> int:
         *referenced_tree_paths([overlay_input]), source, source_provenance,
         fakeroot_input, wrapper_input, *patch_paths, *xcode_paths, *driver_archives,
         *input_driver_archives, *display_driver_archives, *keystore_driver_archives,
-        *audio_driver_archives, *([aux_lib_archive] if aux_lib_archive else []),
+        *audio_driver_archives, *battery_driver_archives,
+        *([aux_lib_archive] if aux_lib_archive else []),
     ]
     if display_driver_manifest is not None:
         input_paths.append(args.display_driver_manifest.resolve(strict=True))
@@ -2046,6 +2183,8 @@ def main(argv: list[str] | None = None) -> int:
         input_paths.append(args.keystore_driver_manifest.resolve(strict=True))
     if audio_driver_manifest is not None:
         input_paths.append(args.audio_driver_manifest.resolve(strict=True))
+    if battery_driver_manifest is not None:
+        input_paths.append(args.battery_driver_manifest.resolve(strict=True))
     if args.input_driver_manifest:
         input_paths.append(args.input_driver_manifest.resolve(strict=True))
     if args.libpthread_source:
@@ -2078,6 +2217,7 @@ def main(argv: list[str] | None = None) -> int:
                               + (["-DXNU_NATIVE_DISPLAY=1"] if display_driver_archives else [])
                               + (["-DXNU_NATIVE_KEYSTORE=1"] if keystore_driver_archives else [])
                               + (["-DXNU_NATIVE_AUDIO=1"] if audio_driver_archives else [])
+                              + (["-DXNU_NATIVE_BATTERY=1"] if battery_driver_archives else [])
                               + (["-DXNU_NATIVE_Y35A_AUX=1"] if aux_lib_archive else [])
             + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
             + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
@@ -2113,6 +2253,8 @@ def main(argv: list[str] | None = None) -> int:
             keystore_driver_manifest=keystore_driver_manifest,
             audio_driver_archives=audio_driver_archives,
             audio_driver_manifest=audio_driver_manifest,
+            battery_driver_archives=battery_driver_archives,
+            battery_driver_manifest=battery_driver_manifest,
             aux_lib_archive=aux_lib_archive,
         ),
     )

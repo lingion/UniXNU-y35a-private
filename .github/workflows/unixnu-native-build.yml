@@ -480,6 +480,38 @@ jobs:
           else
             echo "manifest has no audio_driver_artifact; skipping (exp47/ios12-bringup-v1 contract)"
           fi
+      - name: Download hash-bound BatteryBundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if python3 -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('battery_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r BA_RUN BA_NAME BA_ID BA_DIGEST BA_SHA < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["battery_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$BA_RUN" --repo "${{ github.repository }}" --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$BA_SHA\")" | grep -q . \
+              || { echo "battery bundle run is not a successful run at pinned head_sha"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BA_RUN/artifacts" \
+              --jq "[.artifacts[] | select(.name == \"$BA_NAME\" and .id == $BA_ID and .digest == \"$BA_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "battery bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-battery"
+            gh run download "$BA_RUN" --repo "${{ github.repository }}" --name "$BA_NAME" --dir "$RUNNER_TEMP/r208-battery"
+            python3 - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-battery" <<'PY3'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["battery_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / "libQcomBattery.a"
+          b = root / "driver-bundle.json"
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("BatteryBundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("BatteryBundle driver-bundle.json does not match manifest pin")
+          PY3
+            echo "BATTERY_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-battery/libQcomBattery.a" >> "$GITHUB_ENV"
+            echo "BATTERY_DRIVER_MANIFEST=$RUNNER_TEMP/r208-battery/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no battery_driver_artifact; skipping"
+          fi
       - name: Prepare exact native inputs
         run: |
           python scripts/ci/prepare_native_inputs.py \
@@ -522,6 +554,8 @@ jobs:
             ${KEYSTORE_DRIVER_MANIFEST:+--keystore-driver-manifest "$KEYSTORE_DRIVER_MANIFEST"} \
             ${AUDIO_DRIVER_ARCHIVE:+--audio-driver-archive "$AUDIO_DRIVER_ARCHIVE"} \
             ${AUDIO_DRIVER_MANIFEST:+--audio-driver-manifest "$AUDIO_DRIVER_MANIFEST"} \
+            ${BATTERY_DRIVER_ARCHIVE:+--battery-driver-archive "$BATTERY_DRIVER_ARCHIVE"} \
+            ${BATTERY_DRIVER_MANIFEST:+--battery-driver-manifest "$BATTERY_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
             ${AUX_LIB_ARCHIVE:+--aux-lib-archive "$AUX_LIB_ARCHIVE"} \
             ${AUX_LIB_ARCHIVE_SHA256:+--aux-lib-sha256 "$AUX_LIB_ARCHIVE_SHA256"} \
@@ -553,6 +587,8 @@ jobs:
             ${KEYSTORE_DRIVER_MANIFEST:+--keystore-driver-manifest "$KEYSTORE_DRIVER_MANIFEST"} \
             ${AUDIO_DRIVER_ARCHIVE:+--audio-driver-archive "$AUDIO_DRIVER_ARCHIVE"} \
             ${AUDIO_DRIVER_MANIFEST:+--audio-driver-manifest "$AUDIO_DRIVER_MANIFEST"} \
+            ${BATTERY_DRIVER_ARCHIVE:+--battery-driver-archive "$BATTERY_DRIVER_ARCHIVE"} \
+            ${BATTERY_DRIVER_MANIFEST:+--battery-driver-manifest "$BATTERY_DRIVER_MANIFEST"} \
             ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
             ${AUX_LIB_ARCHIVE:+--aux-lib-archive "$AUX_LIB_ARCHIVE"} \
             ${AUX_LIB_ARCHIVE_SHA256:+--aux-lib-sha256 "$AUX_LIB_ARCHIVE_SHA256"}

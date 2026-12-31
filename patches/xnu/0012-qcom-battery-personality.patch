@@ -1,0 +1,49 @@
+From: v137-battery-integration
+Subject: [PATCH] iokit: KimitkBatteryPowerSource personality (XNU_NATIVE_BATTERY)
+
+Chained 0012 variant, regenerated against iokit/KernelConfigTables.cpp after
+order 157 (patches/arm-driver-4903/0011-qcom-audio-personality.patch) of the
+158-patch v136 baseline.
+
+Apply AFTER 0011 (manifest order 159). The hunk context is the KimitkAudioNullSinkDevice
+block that 0011 inserts, so it is anchored on the real post-0011 tree and
+cannot apply before 0011.
+
+Verified on temp copies (never the real worktree):
+  pre-0011 copy sha256 964527d632269b2bb6e941f513d18cc3444c1c4241718d9904b444731fcad841 (135 lines)
+  + 0011 rc=0 -> sha256 dccdea0c9a44f794a0cec3aa51b5e1fbb6fc060e028c077af48c401afe7ab5b6 (144 lines)
+  + this patch check/apply rc=0 -> sha256 87b12f3333519fdc3f798da7e3e766c8c58e67c9e4e0395936dc2ec5148ef4ce (153 lines)
+  + this patch on the pre-0011 copy: git apply --check FAILS (expected, requires 0011)
+  + this patch on the full post-158 tree copy: check/apply rc=0, same sha256
+The original 0012 draft (context on IOPanicPlatformLegacy) fails on the real
+tree in both orders: that entry does not exist at XNU 494ffe1c, and its hunk
+line 126 lands inside 0011's inserted block.
+Order 158's hunk is in bsd/kern/bsd_init.c and cannot collide with this file.
+
+Y35A: read-only QcomBattery IOPMPowerSource stand-in (BatteryBundle).
+Matched on the class KimitkBatteryPowerSource (subclass of IOPMPowerSource) only,
+per the 16G102 powerd evidence. The driver boot argument y35a_batt_ro stays at its
+default (absent / 0 = off); the personality only registers the class for probing.
+
+diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -127,9 +127,18 @@
+     "     'IOClass'         = KimitkAudioNullSinkDevice;"
+     "     'IOProviderClass' = IOResources;"
+     "     'IOMatchCategory' = IOAudio2Device;"
+     "     'IOProbeScore'    = 1000:32;"
+     "   },"
+ #endif
++#if defined(XNU_NATIVE_BATTERY) && XNU_NATIVE_BATTERY
++    /* Y35A: read-only QcomBattery IOPMPowerSource stand-in (BatteryBundle, y35a_batt_ro default off). */
++    "   {"
++    "     'IOClass'         = KimitkBatteryPowerSource;"
++    "     'IOProviderClass' = IOResources;"
++    "     'IOMatchCategory' = IOPMPowerSource;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
++#endif
+     "   {"
+     "     'IOClass'         = IOPanicPlatform;"
+     "     'IOProviderClass' = IOPlatformExpertDevice;"

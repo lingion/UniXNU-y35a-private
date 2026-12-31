@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+//
+// QcomBatteryDriver -- IOPMPowerSource kernel shell around the offline
+// battery-16g102-v2-fix cores (y35a_iopm_powersource_core_v2.h and
+// y35a_pm8916_charger_bms_core_v2.h).
+//
+// Default off. Only a present, non-zero boot-arg y35a_batt_ro opens the gate
+// (absent, parse failure or 0 keep it closed). With the gate closed start()
+// returns false before any allocation, registration, property or log line.
+//
+// Class names (16G102 evidence: KIMITK-16g102-batt-recents-mic-hud-contracts.md
+// section 1.1 -- powerd matches IOPMPowerSource by class name and never by a
+// subclass name):
+//   IOPMPowerSource            XNU 4903 base class (IOKit/pwr_mgt/
+//                              IOPMPowerSource.h). The shell registers a
+//                              subclass; IOObjectConformsTo(service,
+//                              "IOPMPowerSource") walks the superclass chain.
+//   KimitkBatteryPowerSource   the registered subclass.
+//
+// The implementation includes only XNU 4903 IOKit headers and the v2 cores.
+// The host test compiles the same translation unit against mock_iokit/.
+
+#ifndef QCOM_BATTERY_DRIVER_H
+#define QCOM_BATTERY_DRIVER_H
+
+#include <IOKit/pwr_mgt/IOPMPowerSource.h>
+
+#include "y35a_iopm_powersource_core_v2.h"
+#include "y35a_pm8916_charger_bms_core_v2.h"
+
+namespace qcom_battery_driver {
+
+/* Boot-arg key that opens the gate. Present and non-zero only. */
+#define QCOM_BATTERY_BOOTARG "y35a_batt_ro"
+
+/* One read-only SPMI callback: y35a_spmi_read_fn signature. The shell never
+ * owns a write path; this is the only hardware access point in the driver. */
+typedef int (*ReadFn)(void *ctx, uint8_t sid, uint16_t addr, uint8_t *out_byte);
+
+enum : uint32_t {
+  /* Log lines per event kind per boot (start attempts, gate decisions,
+   * publish failures, read failures, property notes). */
+  kLogLinesPerPhase = 8u
+};
+
+struct DriverStats {
+  uint32_t start_calls;        /* start() entries */
+  uint32_t gate_closed;        /* gate closed: start() returned false */
+  uint32_t start_failures;     /* gate open, start() failed */
+  uint32_t registered;         /* gate open, registerService() called */
+  uint32_t stop_calls;
+  uint32_t samples;            /* sampleAndPublish() entries */
+  uint32_t samples_ok;         /* read_ok and a VALID result published */
+  uint32_t samples_unknown;    /* published the safe unknown state */
+  uint32_t samples_failed;     /* SPMI read failed or core refused */
+  uint32_t samples_rejected;   /* result refused by the consistency gate */
+  uint32_t unverified_logs;    /* UNVERIFIED lines written */
+  uint32_t logs_written;       /* IOLog lines written by this shell */
+  uint32_t logs_suppressed;    /* lines past the per-event budget */
+};
+
+/* Host test only: clears the per-boot log budgets so independent test cases
+ * start from a fresh boot state. The kernel build never calls it. */
+void resetLogBudgetsForTest();
+
+/* A complete, already-published property set, read back from the object.
+ * `kind` follows the y35a_iopm_ps_key_kind_t enum (0 OSBoolean, 1 OSNumber).
+ * `present` is 0 when the key is absent. */
+struct PublishedKey {
+  const char *name;
+  y35a_iopm_ps_key_kind_t kind;
+  int present;
+  int bool_value;
+  int32_t int_value;
+};
+
+}  // namespace qcom_battery_driver
+
+class KimitkBatteryPowerSource : public IOPMPowerSource {
+  OSDeclareDefaultStructors(KimitkBatteryPowerSource)
+
+ public:
+  bool init(OSDictionary *dictionary = 0) override;
+  void free() override;
+  bool start(IOService *provider) override;
+  void stop(IOService *provider) override;
+
+  /* Open the gate and bind the read-only SPMI callback. Both are fixed once
+   * in start(); a later call with a different pointer is refused. */
+  void setReadSource(qcom_battery_driver::ReadFn read_fn, void *ctx);
+  void setPolicy(const y35a_iopm_ps_policy_t *ps_policy,
+                 const y35a_bms_chg_policy_t *chg_policy);
+  void setOverrides(const y35a_iopm_ps_overrides_t *overrides);
+  void setAux(const y35a_iopm_ps_aux_t *aux);
+
+  /* One read-only sample: SPMI read (BMS, LBC) -> v2 charger state machine ->
+   * v2 IOPMPowerSource mapping -> invariant gate -> IORegistry publish.
+   * Returns 1 when a VALID result was published, 0 when the safe unknown
+   * state was published or the sample was refused. */
+  int sampleAndPublish();
+  /* No SPMI: publish the safe unknown state (UNVERIFIED). Never fabricates a
+   * percentage. Returns 1 when published. */
+  int publishUnverified();
+  /* Refresh updateStatus() after a publish. */
+  void commit();
+
+  /* Read back every published key (for y35a_iopm_ps_validate_published). */
+  unsigned int readPublished(qcom_battery_driver::PublishedKey *out,
+                             unsigned int max) const;
+
+  /* Accessors read the state as a byte: the object is only guaranteed to
+   * be initialised after init(), and a bool load of an uninitialised object
+   * is undefined behaviour. */
+  bool gateOpen() const { return _gate_open != 0u; }
+  bool started() const { return _started != 0u; }
+  const y35a_iopm_ps_result_t *lastResult() const { return &_last; }
+  uint16_t lastStatus() const { return _last_status; }
+  uint32_t lastError() const { return _last_error; }
+  /* The raw bytes the last SPMI read returned, for diagnostics and tests. */
+  const y35a_pm8916_bms_raw_t *lastBms() const { return &_last_bms; }
+  const y35a_pm8916_lbc_raw_t *lastLbc() const { return &_last_lbc; }
+  /* The v2 evaluate result of the most recent publish attempt (the one
+   * that was refused, when publishResult() returned false). */
+  const y35a_iopm_ps_result_t *lastEval() const { return &_last_eval; }
+
+ private:
+  void failStart();
+  bool publishResult(const y35a_iopm_ps_result_t *r);
+  /* The UNVERIFIED fallback path: skips the measured-sample gate (the
+   * result is marked by its BRINGUP_PRESENT violation on purpose) but still
+   * runs the published key-table check and writes every key. */
+  bool publishResultUnchecked(const y35a_iopm_ps_result_t *r);
+  void logNote(const char *text);
+  bool budgetAllow();
+  bool bindPublished(const y35a_iopm_ps_result_t *r,
+                     y35a_iopm_ps_published_key_t *pub, unsigned int *count);
+
+  qcom_battery_driver::ReadFn _read_fn;
+  void *_read_ctx;
+  y35a_iopm_ps_policy_t _ps_policy;
+  y35a_bms_chg_policy_t _chg_policy;
+  y35a_iopm_ps_overrides_t _overrides;
+  y35a_iopm_ps_aux_t _aux;
+  y35a_bms_chg_ctx_t _chg_ctx;
+  y35a_pm8916_bms_raw_t _last_bms;
+  y35a_pm8916_lbc_raw_t _last_lbc;
+  y35a_iopm_ps_result_t _last;
+  y35a_iopm_ps_result_t _last_eval;
+  uint16_t _last_status;
+  uint32_t _last_error;
+  uint8_t _gate_open;
+  uint8_t _started;
+  uint8_t _unverified_logged;
+  uint8_t _publish_logged;
+  uint8_t _logged_unbound;
+  uint8_t _logged_read;
+  uint8_t _logged_no_soc;
+  uint8_t _last_unverified; /* 1: the previous published sample was an UNVERIFIED fallback */
+  uint8_t _logged_rejected;
+};
+
+/* Filled in by the driver at link time (C linkage: one instance per kernel
+ * link, like the other y35a drivers' native_* counters). */
+extern "C" {
+extern qcom_battery_driver::DriverStats native_qcom_battery_stats;
+}
+
+#endif  // QCOM_BATTERY_DRIVER_H
