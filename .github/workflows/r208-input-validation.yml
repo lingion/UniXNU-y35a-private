@@ -69,6 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           for suite in drivers/QcomQupI2c/Test/i2c_host.cpp drivers/QcomTouch/Test/touch_host.cpp \
+            drivers/QcomTouch/Test/leftkey_host.cpp \
             drivers/HidShim4903/Test/hid_phaseb_host.cpp drivers/HidShim4903/Test/hid_wire12_host.cpp \
             drivers/QcomDisplay/Test/display_host.cpp; do
             out="$RUNNER_TEMP/$(basename "$suite" .cpp)"

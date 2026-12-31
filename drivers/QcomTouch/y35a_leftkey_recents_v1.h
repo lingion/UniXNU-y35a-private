@@ -6,7 +6,25 @@
 // App Switcher by emitting one synthetic double-tap of the Consumer Home
 // usage (0x0C page, 0x40 = kHIDUsage_Csmr_Menu):
 //
-//   down -> 60 ms -> up -> 80 ms -> down -> 60 ms -> up
+//   down -> 60 ms -> up -> 200 ms -> down -> 60 ms -> up
+//
+// Default press-to-press interval is 60 + 200 = 260 ms, inside the empirical
+// iOS 12.4.1 / 16G102 SpringBoard Home double-press window ([250 ms, 350 ms]);
+// each press (60 ms) stays well below minimumLongPressTimeInterval (200 ms),
+// and the full down-to-final-up span is 320 ms (<= 350 ms).
+//
+// Timestamps passed to onEdge()/tick()/abort() are MILLISECONDS. The kernel
+// caller converts mach_absolute_time ticks with ticksToMs() before feeding
+// this class and converts emitted timestamps back with msToTicks(); feeding
+// raw ticks here makes every tap look like a long press and collapses the
+// synthetic 60/80 ms steps into microseconds (see KIMITK-leftkey-recents-
+// and-phys-vol-rca.md).
+//
+// Timing is tunable per boot (all values in milliseconds):
+//   y35a_menu_switcher_down_ms       (default 60,   range 5..500)
+//   y35a_menu_switcher_gap_ms        (default 200,  range 5..1000)
+//   y35a_menu_switcher_longpress_ms  (default 1000, range 100..5000)
+//   y35a_menu_switcher_refractory_ms (default 300,  range 0..5000)
 //
 // A trigger is the press edge of a touch captured as VKey::kMenu. A long
 // press (held for at least kLongPressMs) is discarded without emitting.
@@ -36,6 +54,10 @@ namespace y35a_leftkey_recents {
 // Boot-arg: y35a_menu_switcher=0 disables the mapping (default ON).
 // Absent token or any nonzero value keeps it enabled.
 constexpr char kBootArg[] = "y35a_menu_switcher";
+constexpr char kDownMsArg[] = "y35a_menu_switcher_down_ms";
+constexpr char kGapMsArg[] = "y35a_menu_switcher_gap_ms";
+constexpr char kLongPressMsArg[] = "y35a_menu_switcher_longpress_ms";
+constexpr char kRefractoryMsArg[] = "y35a_menu_switcher_refractory_ms";
 
 struct Timing {
   uint32_t downMs;       // length of each Home down
@@ -44,7 +66,25 @@ struct Timing {
   uint32_t longPressMs;  // held at least this long: not a tap, no emit
 };
 
-constexpr Timing kDefaultTiming = {60, 80, 300, 1000};
+constexpr Timing kDefaultTiming = {60, 200, 300, 1000};
+
+// Mach absolute time ticks <-> milliseconds without libm/c. ticksPerSec is
+// the timebase frequency (24 MHz = 24000000 on this ARM64 target), obtained
+// on the device with clock_interval_to_absolutetime_interval(1, 1e9, &tps).
+// Split multiply/divide keeps 64-bit intermediates far from overflow.
+inline uint64_t ticksToMs(uint64_t ticks, uint32_t ticksPerSec) {
+  if (ticksPerSec == 0) return 0;
+  const uint64_t sec = ticks / ticksPerSec;
+  const uint64_t rem = ticks % ticksPerSec;
+  return sec * 1000ull + (rem * 1000ull) / ticksPerSec;
+}
+
+inline uint64_t msToTicks(uint64_t ms, uint32_t ticksPerSec) {
+  if (ticksPerSec == 0) return 0;
+  const uint64_t sec = ms / 1000ull;
+  const uint64_t rem = ms % 1000ull;
+  return sec * ticksPerSec + (rem * ticksPerSec) / 1000ull;
+}
 
 // Number of down-up pairs in one synthetic double tap.
 enum { kSteps = 2 };
@@ -64,6 +104,7 @@ class LeftKeyRecents {
   }
 
   void setConfig(const Timing &cfg) { cfg_ = cfg; }
+  const Timing &config() const { return cfg_; }
   void setEnabled(bool enabled) {
     if (!enabled) abort(0);
     enabled_ = enabled;

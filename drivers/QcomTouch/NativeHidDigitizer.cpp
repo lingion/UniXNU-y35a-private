@@ -340,11 +340,22 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
   homeHitCfg.enabled = (vkeyHomeV2 == 1);
 #endif
   {
+    // Default ON: menuSwitcher starts at 1 and only a parsed 0 disables it.
     uint32_t menuSwitcher = 1;
-    (void)PE_parse_boot_argn(y35a_leftkey_recents::kBootArg, &menuSwitcher,
-                             sizeof(menuSwitcher));
+    const bool menuArgPresent =
+        PE_parse_boot_argn(y35a_leftkey_recents::kBootArg, &menuSwitcher,
+                           sizeof(menuSwitcher)) != 0;
     leftKeyRecents.setBootArg(menuSwitcher);
     if (menuSwitcher != 0) homeHitCfg.captureMenu = true;
+    configureLeftKeyTiming();
+    IOLog("Y35A-TOUCH: leftkey cfg arg=%s value=%u enabled=%d captureMenu=%d tps=%u "
+          "down=%u gap=%u longpress=%u refractory=%u units=ms\n",
+          menuArgPresent ? "present" : "absent(default-on)", unsigned(menuSwitcher),
+          int(leftKeyRecents.enabled()), int(homeHitCfg.captureMenu),
+          unsigned(leftTicksPerSec), unsigned(leftKeyRecents.config().downMs),
+          unsigned(leftKeyRecents.config().gapMs),
+          unsigned(leftKeyRecents.config().longPressMs),
+          unsigned(leftKeyRecents.config().refractoryMs));
   }
   leftKeyRecents.setEmit(&NativeHidDigitizer::LeftKeyEmitTrampoline, this);
   homeHit.setConfig(homeHitCfg);
@@ -483,6 +494,13 @@ void NativeHidDigitizer::pollTick(OSObject *owner, IOTimerEventSource *timer) {
   // A brief lift may be gone by the next tick. Retry once without inferring
   // a lift from a failed read or decode.
   if (!self->pollFrame()) self->pollFrame();
+#if NATIVE_HID_PHASEB && HIDSHIM_PHASEC_WIRE12
+  // Drive the left-key double-tap from every 8 ms poll, not only on touch
+  // edges: the 60/200/60 ms steps (260 ms press-to-press) must advance while
+  // no new finger edge arrives (otherwise the first synthetic Home down never
+  // gets its up).
+  self->pumpLeftKey(mach_absolute_time());
+#endif
 #if NATIVE_HID_PHASEB
   if (self->startTicks && self->lateStatMask != 0x7u) {
     uint64_t elapsedNs = 0;
@@ -512,7 +530,10 @@ void NativeHidDigitizer::pollTick(OSObject *owner, IOTimerEventSource *timer) {
     }
   }
 #endif
-  if (armPollTimer(timer, kPollMs) != kIOReturnSuccess) {
+  unsigned armMs = kPollMs;
+  if (self->leftReArmMs != 0 && self->leftReArmMs < armMs) armMs = self->leftReArmMs;
+  self->leftReArmMs = 0;
+  if (armPollTimer(timer, armMs) != kIOReturnSuccess) {
     // Polling has ended. Retire the snapshot and all Phase B slots, including
     // contacts outside the five-slot report. stopPolling() drains this callback.
     self->online = false;
@@ -813,14 +834,27 @@ bool NativeHidDigitizer::pollFrame() {
       // the same Consumer peer that receives the three physical keys.
       bool menuConsumed = false;
       if (pressEdge) {
-        menuConsumed = leftKeyRecents.onEdge(hitKey, true, readDone);
+        menuConsumed = leftKeyRecents.onEdge(hitKey, true, leftNowMs(readDone));
         if (!menuConsumed) homeBridge.OnVkeyEdge(hitKey, true, readDone);
       }
       if (releaseEdge) {
-        menuConsumed = leftKeyRecents.onEdge(hitKey, false, readDone) || menuConsumed;
+        menuConsumed =
+            leftKeyRecents.onEdge(hitKey, false, leftNowMs(readDone)) || menuConsumed;
         if (!menuConsumed) homeBridge.OnVkeyEdge(hitKey, false, readDone);
       }
-      if (pressEdge || releaseEdge) pumpLeftKey(readDone);
+      if (pressEdge || releaseEdge) {
+        if (hitKey != y35a_vkey_v2::VKey::kNone && leftDiagCount < 24) {
+          ++leftDiagCount;
+          unsigned ux = 0, uy = 0;
+          y35a_vkey_v2::scaleUnclamped(fg.x, fg.y, ux, uy);
+          IOLog("Y35A-TOUCH: leftkey edge slot=%u key=%u down=%d raw=(%u,%u) "
+                "unscaled=(%u,%u) consumed=%d captureMenu=%d enabled=%d\n",
+                unsigned(fg.id), unsigned(hitKey), int(pressEdge), unsigned(fg.x),
+                unsigned(fg.y), unsigned(ux), unsigned(uy), int(menuConsumed),
+                int(homeHitCfg.captureMenu), int(leftKeyRecents.enabled()));
+        }
+        pumpLeftKey(readDone);
+      }
 #if Y35A_K7_TELEMETRY
       if (peer) peer->k7Home(fg.id, fg.on, rawX, rawY);
 #endif
@@ -847,21 +881,71 @@ bool NativeHidDigitizer::pollFrame() {
 void NativeHidDigitizer::LeftKeyEmitTrampoline(bool down, uint64_t ts, void *ctx) {
 #if HIDSHIM_PHASEC_WIRE12
   NativeHidDigitizer *self = static_cast<NativeHidDigitizer *>(ctx);
-  if (self && self->events) {
-    HidShimButtons *btn = self->events->buttonsPeer();
-    if (btn) btn->dispatchKey(0x40 /* Consumer Home */, down, ts);
+  if (!self || !self->events) return;
+  HidShimButtons *btn = self->events->buttonsPeer();
+  if (!btn) {
+    if (self->leftEmitLogCount < 32) {
+      ++self->leftEmitLogCount;
+      IOLog("Y35A-TOUCH: leftkey emit dropped: no buttons peer down=%d ts_ms=%llu\n",
+            int(down), (unsigned long long)ts);
+    }
+    return;
+  }
+  // ts is milliseconds from LeftKeyRecents; the wire wants mach ticks.
+  const uint64_t ticks = self->leftTicks(ts);
+  const IOReturn rc = btn->dispatchKey(0x40 /* Consumer Home */, down, ticks);
+  if (self->leftEmitLogCount < 32) {
+    ++self->leftEmitLogCount;
+    IOLog("Y35A-TOUCH: leftkey emit home down=%d ts_ms=%llu ticks=%llu wire=%d rc=%d\n",
+          int(down), (unsigned long long)ts, (unsigned long long)ticks,
+          int(btn->wireOpen()), int(rc));
   }
 #else
   (void)down; (void)ts; (void)ctx;
 #endif
 }
 
-// pollFrame runs on the poll work loop. The 8 ms poll timer normally drives
-// the next step; pumpLeftKey() fires it at once when the loop was asleep or
-// the step is already due, and never re-arms anything when idle.
+uint64_t NativeHidDigitizer::leftNowMs(uint64_t ticks) const {
+  return leftTicksPerSec ? y35a_leftkey_recents::ticksToMs(ticks, leftTicksPerSec) : 0;
+}
+
+uint64_t NativeHidDigitizer::leftTicks(uint64_t ms) const {
+  return y35a_leftkey_recents::msToTicks(ms, leftTicksPerSec);
+}
+
+void NativeHidDigitizer::configureLeftKeyTiming() {
+  leftTicksPerSec = 0;
+#if NATIVE_HID_PHASEB
+  uint64_t ticksPerSec = 0;
+  clock_interval_to_absolutetime_interval(1, 1000000000u, &ticksPerSec);
+  leftTicksPerSec = ticksPerSec > 0xffffffffull ? 0xffffffffu : uint32_t(ticksPerSec);
+#endif
+  y35a_leftkey_recents::Timing timing = y35a_leftkey_recents::kDefaultTiming;
+  uint32_t v = 0;
+  if (PE_parse_boot_argn(y35a_leftkey_recents::kDownMsArg, &v, sizeof(v)) &&
+      v >= 5 && v <= 500)
+    timing.downMs = v;
+  v = 0;
+  if (PE_parse_boot_argn(y35a_leftkey_recents::kGapMsArg, &v, sizeof(v)) &&
+      v >= 5 && v <= 1000)
+    timing.gapMs = v;
+  v = 0;
+  if (PE_parse_boot_argn(y35a_leftkey_recents::kLongPressMsArg, &v, sizeof(v)) &&
+      v >= 100 && v <= 5000)
+    timing.longPressMs = v;
+  v = 0;
+  if (PE_parse_boot_argn(y35a_leftkey_recents::kRefractoryMsArg, &v, sizeof(v)) &&
+      v <= 5000)
+    timing.refractoryMs = v;
+  leftKeyRecents.setConfig(timing);
+}
+
+// pollFrame and pollTick run on the poll work loop. tick() now receives
+// milliseconds; the 8 ms poll drives every step and pumpLeftKey() may shorten
+// the next arm when a step is already due, and never re-arms anything at idle.
 void NativeHidDigitizer::pumpLeftKey(uint64_t now) {
-  const uint32_t ms = leftKeyRecents.tick(now);
-  if (ms != 0 && pollTimer) (void)pollTimer->setTimeoutMS(ms);
+  const uint32_t ms = leftKeyRecents.tick(leftNowMs(now));
+  if (ms != 0) leftReArmMs = ms;
 }
 
 void NativeHidDigitizer::HomeBridgeTrampoline(uint32_t usage, bool down,

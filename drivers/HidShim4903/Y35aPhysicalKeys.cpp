@@ -48,11 +48,25 @@ uint32_t readRegister(IOMemoryMap *map, uint32_t offset) {
 }
 
 void dispatchPhysicalKey(uint32_t usage, bool down, uint64_t timestamp, void *ctx) {
+  HidShimButtons *peer = static_cast<HidShimButtons *>(ctx);
+  const bool open = peer ? peer->wireOpen() : false;
 #if Y35A_K7_TELEMETRY
-  static_cast<HidShimButtons *>(ctx)->dispatchPolledKey(usage, down, timestamp);
+  const IOReturn rc =
+      peer ? peer->dispatchPolledKey(usage, down, timestamp) : kIOReturnNotReady;
 #else
-  static_cast<HidShimButtons *>(ctx)->dispatchKey(usage, down, timestamp);
+  const IOReturn rc =
+      peer ? peer->dispatchKey(usage, down, timestamp) : kIOReturnNotReady;
 #endif
+  // Bounded per-edge diagnostic: the first 32 physical key edges per boot log
+  // the consumer usage, direction, wire state and dispatch return code, so one
+  // Vol+/Vol-/Power press is visible in the serial console without K7 telemetry.
+  static uint32_t edges = 0;
+  if (edges < 32) {
+    ++edges;
+    IOLog("Y35A-HID: phys key usage=0x%x down=%d wire=%d rc=%d ts=%llu\n",
+          unsigned(usage), int(down), int(open), int(rc),
+          (unsigned long long)timestamp);
+  }
 }
 }  // namespace
 

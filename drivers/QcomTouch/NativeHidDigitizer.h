@@ -68,6 +68,15 @@ class NativeHidDigitizer : public IOHIDDevice {
   // Left capacitive key (MENU/139) -> App Switcher double-Home emitter.
   static void LeftKeyEmitTrampoline(bool down, uint64_t ts, void *ctx);
   void pumpLeftKey(uint64_t now);
+  // LeftKeyRecents works in milliseconds; these convert to/from the mach
+  // absolute-time ticks used everywhere else in the driver.
+  void configureLeftKeyTiming();
+  uint64_t leftNowMs(uint64_t ticks) const;
+  uint64_t leftTicks(uint64_t ms) const;
+  uint32_t leftTicksPerSec = 0;
+  uint32_t leftDiagCount = 0;     // bounded leftkey edge diag logs
+  uint32_t leftEmitLogCount = 0;  // bounded leftkey emit diag logs
+  uint32_t leftReArmMs = 0;       // pending timer shortening from pumpLeftKey
   void stopPolling();
   bool selfTestFrame();
   IOWorkLoop *pollLoop = nullptr;
@@ -92,8 +101,9 @@ class NativeHidDigitizer : public IOHIDDevice {
   y35a_vkey_v2::Config homeHitCfg;
   y35a_vkey_v2::HomeHitTesterV2 homeHit{homeHitCfg};
   y35a_buttons_bridge::ButtonsBridge homeBridge;
-  // v1: y35a_menu_switcher=0 disables (default ON); feeds VKey::kMenu edges
-  // only and emits 0x40 down/up directly, never through homeBridge.
+  // v1: y35a_menu_switcher=0 disables (default ON, logged explicitly at
+  // boot); feeds VKey::kMenu edges only and emits 0x40 down/up directly,
+  // never through homeBridge. Timing overrides: see y35a_leftkey_recents_v1.h.
   y35a_leftkey_recents::LeftKeyRecents leftKeyRecents;
   bool selfTestOn = false;       // y35a_hid_selftest=1 (default OFF, one-shot)
   unsigned selfTestTick = 0;     // absolute 8 ms tick count since armed
