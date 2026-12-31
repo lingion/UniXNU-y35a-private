@@ -194,7 +194,10 @@ bool KimitkBatteryPowerSource::init(OSDictionary *dictionary) {
   _logged_no_soc = 0u;
   _logged_rejected = 0u;
   _last_unverified = 0u;
-  return super::init(dictionary);
+  /* XNU 4903 IOPMPowerSource::init(void) takes no dictionary argument and
+   * initializes IOPMPowerSource::properties via IOService::init(0). */
+  (void)dictionary;
+  return super::init();
 }
 
 void KimitkBatteryPowerSource::free() {

@@ -23,7 +23,7 @@ class IOService : public OSObject {
   OSDeclareDefaultStructors(IOService)
 
  public:
-  virtual bool init(OSDictionary *dictionary = 0);
+  virtual bool init(OSDictionary *dictionary);
   virtual void free() override;
   virtual bool start(IOService *provider);
   virtual void stop(IOService *provider);

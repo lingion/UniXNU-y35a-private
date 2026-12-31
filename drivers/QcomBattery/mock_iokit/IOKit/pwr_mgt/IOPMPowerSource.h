@@ -23,7 +23,8 @@ class IOPMPowerSource : public IOService {
   OSDeclareDefaultStructors(IOPMPowerSource)
 
  public:
-  virtual bool init(OSDictionary *dictionary = 0) override;
+  using IOService::init;
+  virtual bool init(void);
   virtual void free() override;
   virtual void updateStatus();
 

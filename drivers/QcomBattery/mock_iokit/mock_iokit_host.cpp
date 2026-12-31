@@ -872,8 +872,8 @@ IOPMPowerSource *IOPMPowerSource::powerSource() {
   return nullptr;
 }
 
-bool IOPMPowerSource::init(OSDictionary *dictionary) {
-  if (!IOService::init(dictionary)) return false;
+bool IOPMPowerSource::init() {
+  if (!IOService::init(nullptr)) return false;
   settingsChangedSinceUpdate = false;
   properties = OSDictionary::withCapacity(20);
   return properties != nullptr;

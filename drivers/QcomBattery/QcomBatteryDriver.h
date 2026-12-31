@@ -80,7 +80,8 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
   OSDeclareDefaultStructors(KimitkBatteryPowerSource)
 
  public:
-  bool init(OSDictionary *dictionary = 0) override;
+  using IOPMPowerSource::init;
+  bool init(OSDictionary *dictionary) override;
   void free() override;
   bool start(IOService *provider) override;
   void stop(IOService *provider) override;
