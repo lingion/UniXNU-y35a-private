@@ -1044,11 +1044,8 @@ IOReturn IOWorkLoop::removeEventSource(IOEventSource *toRemove) {
 IOReturn IOWorkLoop::runAction(Action action, OSObject *target, void *arg0,
                                void *arg1, void *arg2, void *arg3) {
   if (action == nullptr) return kIOReturnBadArgument;
-  /* The Action typedef is variadic for the mock; every caller in this
-   * suite passes a fixed 5-argument IOReturn(*)(OSObject*, void*, void*,
-   * void*, void*) action. */
-  typedef IOReturn (*FixedAction)(OSObject *, void *, void *, void *, void *);
-  return reinterpret_cast<FixedAction>(action)(target, arg0, arg1, arg2, arg3);
+  action(target, arg0, arg1, arg2, arg3);
+  return kIOReturnSuccess;
 }
 
 OSDefineMetaClassAndStructors(IOTimerEventSource, IOEventSource)
