@@ -414,7 +414,7 @@ void testEnabled() {
 
   /* allocations: one lock, two ring buffers (output + input), one status
    * shared page, one Device (3 IOBufferMemoryDescriptors total) */
-  CHECK(mock_iolock_total() == 1u);
+  CHECK(mock_iolock_total() == 2u); /* _lock + _pumpLock */
   CHECK(mock_iomalloc_total() == 1u);
   CHECK(mock_buf_total() == 3u);
 
@@ -646,22 +646,23 @@ void testEnabled() {
   CHECK(mock_log_contains("map_control_base=805306368") == 1u);
   CHECK(mock_log_contains("mute_class=mute") == 1u);
   CHECK(mock_log_contains("buffer_mapping_options=1") == 1u);
-  CHECK(mock_log_contains("pump_period_us=1000") == 1u);
+  CHECK(mock_log_contains("pump_period_us=10000") == 1u);
   CHECK(mock_log_contains("device_uid=com.kimitk.QcomAudioNullSinkV3") == 1u);
   CHECK(native_qcom_audio_stats.logs_written == 23u);
   CHECK(native_qcom_audio_stats.logs_suppressed == suppressedBefore + 1u);
 
-  /* P2: the pump timer is installed on a private work loop after
-   * registerService(), armed for one pump period (1000 us). */
-  CHECK(native_qcom_audio_stats.pump_started == 1u);
+  /* P2 (v4): start() MUST NOT create a work loop or arm the pump timer
+   * before ml_processor_register / IOCPUInterruptController. The pump
+   * starts lazily only when deviceStart or SetStreamActive is called. */
+  CHECK(native_qcom_audio_stats.pump_started == 0u);
   CHECK(native_qcom_audio_stats.pump_start_failures == 0u);
-  CHECK(dev->pumpArmed());
+  CHECK(!dev->pumpArmed());
   CHECK(dev->pumpTicks() == 0u);
-  CHECK(mock_timer_live() == 1u);
-  CHECK(mock_workloop_live() == 1u);
-  CHECK(mock_timer_add_calls() == 1u);
-  CHECK(mock_timer_settimeout_calls() == 1u);
-  CHECK(mock_timer_settimeout_us_total() == 1000u);
+  CHECK(mock_timer_live() == 0u);
+  CHECK(mock_workloop_live() == 0u);
+  CHECK(mock_timer_add_calls() == 0u);
+  CHECK(mock_timer_settimeout_calls() == 0u);
+  CHECK(mock_timer_settimeout_us_total() == 0u);
 
   const uint32_t suppressedAfterFirstStart = native_qcom_audio_stats.logs_suppressed;
 
@@ -675,30 +676,25 @@ void testEnabled() {
     /* the second start on the same boot adds exactly 8 suppressed lines:
      * the 7 once-per-boot UNVERIFIED block lines (logOnce, not repeated)
      * plus the start ok line (the 8-line start budget is spent). The
-     * budget raise does not log again (caps are already at 32 / 64), the
-     * v3 config block (15 lines, outside the budgets, as at HEAD) prints
-     * again and the pump starts a second timer. */
+     * budget raise does not log again (caps are already at 32 / 64), and
+     * the v3 config block (15 lines, outside the budgets, as at HEAD)
+     * prints again. No timer is created in start(). */
     CHECK(native_qcom_audio_stats.logs_suppressed == suppressedAfterFirstStart + 8u);
     CHECK(mock_log_count() == 23u + 15u);
     CHECK(mock_log_contains("gate=1") == 2u);
     CHECK(native_qcom_audio_stats.registered == 2u);
-    CHECK(native_qcom_audio_stats.pump_started == 2u);
-    CHECK(mock_timer_live() == 2u);
+    CHECK(native_qcom_audio_stats.pump_started == 0u);
+    CHECK(mock_timer_live() == 0u);
+    CHECK(mock_workloop_live() == 0u);
     dev2->stop(nullptr);
-    /* stop cancels and removes the timer before _started is cleared */
-    CHECK(mock_timer_live() == 1u);
-    CHECK(mock_timer_cancel_calls() == 1u);
-    CHECK(mock_timer_remove_calls() == 1u);
-    CHECK(native_qcom_audio_stats.pump_stopped == 1u);
-    CHECK(mock_log_contains("pump stopped") == 1u);
+    CHECK(mock_timer_live() == 0u);
+    CHECK(mock_timer_cancel_calls() == 0u);
+    CHECK(mock_timer_remove_calls() == 0u);
+    CHECK(native_qcom_audio_stats.pump_stopped == 0u);
     dev2->release();
-    /* booleans + dev + _inputRingMem + property graph (input streams,
-     * 9-key available formats, range map array) allocated in start(). */
-    /* the pump timer and its work loop are freed with the device: dev2
-     * added 101 objects (device + properties + 1 timer + 1 work loop)
-     * and gave all of them back; the live count returns to the 104 of
-     * dev1 (device, properties, 1 timer, 1 work loop) */
-    CHECK(mock_new_live() == 104u);
+    /* dev2 added 99 objects (no timer, no work loop) and freed them all;
+     * the live count returns to the 102 of dev1. */
+    CHECK(mock_new_live() == 102u);
   }
   mock_reset_lifecycle_counters();
   mock_log_clear();
@@ -888,6 +884,10 @@ void testEnabled() {
     CHECK(core != nullptr && core->start_calls == 1u);
     CHECK(core != nullptr && core->notifications == 1u);
     CHECK(core != nullptr && core->sink.started == 1u);
+    CHECK(dev->pumpArmed());
+    CHECK(native_qcom_audio_stats.pump_started == 1u);
+    CHECK(mock_timer_live() == 1u);
+    CHECK(mock_workloop_live() == 1u);
     CHECK(mock_log_contains("selector 0 ok, semantics UNVERIFIED") == 1u);
 
     /* selector 1: end */
@@ -895,6 +895,10 @@ void testEnabled() {
     CHECK(selCall(uc, kSelectorEnd, &s) == kIOReturnSuccess);
     CHECK(core != nullptr && core->end_calls == 1u);
     CHECK(core != nullptr && core->sink.started == 0u);
+    CHECK(!dev->pumpArmed());
+    CHECK(native_qcom_audio_stats.pump_stopped == 1u);
+    CHECK(mock_timer_live() == 0u);
+    CHECK(mock_workloop_live() == 0u);
     CHECK(mock_log_contains("selector 1 ok, semantics UNVERIFIED") == 1u);
 
     /* selector 2: setControlValue {control_id, value} -> new value */
@@ -1285,9 +1289,11 @@ void testEnabled() {
         reinterpret_cast<IOMemoryDescriptor *>(0x1);
     CHECK(selCall(uc, kSelectorMapEngineStatus, &s) == kIOReturnUnsupported);
 
-    /* zero allocation on the whole externalMethod path. Two user clients
-     * were created in block 4 (both closed and released there). */
-    CHECK(mock_new_total() == newBase + 2u);
+    /* zero core/buffer/lock allocation on the whole externalMethod path.
+     * Two user clients were created in block 4 (closed and released there).
+     * Lazy pump timers/workloops (created on selector 0 / SetStreamActive)
+     * account for 6 OSObject allocations across start/stop cycles. */
+    CHECK(mock_new_total() == newBase + 8u);
     CHECK(mock_iomalloc_total() == allocBase);
     CHECK(mock_buf_total() == bufBase);
     CHECK(mock_iolock_total() == lockBase);
@@ -1410,19 +1416,19 @@ void testEnabled() {
       const uint32_t setBefore = mock_timer_settimeout_calls();
       const uint32_t fireBefore = mock_timer_fire_calls();
       const uint32_t usBefore = mock_timer_settimeout_us_total();
-      mock_advance_ns(1000000ull); /* one pump period */
+      mock_advance_ns(10000000ull); /* one 10 ms pump period */
       CHECK(mock_timer_fire() == 1);
       CHECK(dev->pumpTicks() == ticks0 + 1u);
       CHECK(native_qcom_audio_stats.pump_ticks == dev->pumpTicks());
       CHECK(mock_timer_fire_calls() == fireBefore + 1u);
-      /* one re-arm per tick with the configured period (1000 us) */
+      /* one re-arm per tick with the configured safe period (10000 us) */
       CHECK(mock_timer_settimeout_calls() == setBefore + 1u);
-      CHECK(mock_timer_settimeout_us_total() == usBefore + 1000u);
+      CHECK(mock_timer_settimeout_us_total() == usBefore + 10000u);
       CHECK(deviceStatusRead(core, &r1) == kOk);
       CHECK(r1.sample_time > r0.sample_time);
       CHECK(r1.host_time > r0.host_time);
       CHECK(r1.seed % 2u == 0u); /* seqlock published an even seed */
-      /* sample_time advanced by one pump period at 48 kHz = 48 frames */
+      /* sample_time advanced by one 10 ms pump period at 48 kHz = 480 frames */
       CHECK(r1.sample_time - r0.sample_time ==
             timingFramesForPeriod(core->config.pump_period_us, kSampleRateHz));
       CHECK(mock_log_contains("pump ticks=") == 0u);
@@ -1440,7 +1446,7 @@ void testEnabled() {
                     static_cast<unsigned>(ticksNow));
       CHECK(mock_log_contains(needle) == 1u);
       /* one per boot: a further tick past 5 s logs nothing */
-      mock_advance_ns(1000000ull);
+      mock_advance_ns(10000000ull);
       CHECK(mock_timer_fire() == 1);
       CHECK(mock_log_contains("pump ticks=") == 1u);
     }
@@ -1640,9 +1646,10 @@ void testEnabled() {
     CHECK(mock_log_contains("is running=true") >= 1u);
     CHECK(mock_log_contains("pump ticks=") == 1u);
 
-    /* zero hot-path allocation: the V3-V8 block only called selectors,
-     * the timer callback and the notification port API */
-    CHECK(mock_new_total() == newBase + 2u);
+    /* zero core/buffer/lock hot-path allocation. V5 called selector 0 while
+     * the pump was already armed (idempotent), selector 1 (stopPump),
+     * selector 0 (startPump, +2 OSObjects), then selector 1 (stopPump). */
+    CHECK(mock_new_total() == newBase + 10u);
     CHECK(mock_iomalloc_total() == allocBase);
     CHECK(mock_buf_total() == bufBase);
     CHECK(mock_iolock_total() == lockBase);

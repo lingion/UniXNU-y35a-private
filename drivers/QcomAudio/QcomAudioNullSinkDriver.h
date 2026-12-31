@@ -59,7 +59,10 @@ enum : uint32_t {
   kLogLinesSelectorStatBudget = 64u,
   /* IOBufferMemoryDescriptor alignment request for the PCM ring. IOKit
    * rounds it up to the kernel page size. */
-  kRingAlignment = 4096u
+  kRingAlignment = 4096u,
+  /* Safe non-storm pump period (10 ms = 100 Hz) used by the shell instead
+   * of the v3 core's 1000 us default. The pure v3 core stays unchanged. */
+  kPumpPeriodUs = 10000u
 };
 
 /* V3 judge: the pump prints one statistics line 5 s after it started. */
@@ -85,7 +88,7 @@ struct DriverStats {
   uint32_t logs_written;        /* IOLog lines written by this shell */
   uint32_t logs_suppressed;     /* lines past the per-event budget */
   /* P2 pump. */
-  uint32_t pump_started;        /* pump timer installed in start() */
+  uint32_t pump_started;        /* pump timer installed on deviceStart / SetStreamActive */
   uint32_t pump_start_failures; /* work loop or timer could not be installed */
   uint32_t pump_ticks;          /* deviceTick() calls made by the pump */
   uint32_t pump_stopped;        /* pump timers cancelled and removed */
@@ -189,6 +192,8 @@ class KimitkAudioNullSinkDevice : public IOAudio2Device {
   uint32_t clients() const { return _clients; } /* open clients, read only */
 
   /* P2 pump state, read only (host test and diagnostics). */
+  bool startPump();
+  void stopPump();
   bool pumpArmed() const { return _pumpTimer != nullptr; }
   uint32_t pumpTicks() const { return _pumpTicks; }
   bool pumpStatLogged() const { return _pumpStatLogged; }
@@ -198,13 +203,12 @@ class KimitkAudioNullSinkDevice : public IOAudio2Device {
   bool clientAllowed();
   void releaseResources();
   IOMemoryDescriptor *copyStatusMemoryLocked();
-  bool startPump();
-  void stopPump();
 
   static void onPumpTimer(OSObject *owner, IOTimerEventSource *sender);
   void pumpTick();
 
   IOLock *_lock;
+  IOLock *_pumpLock;
   qcom_audio_nullsink::Device *_device;
   uint8_t *_ring;                 /* kRingBytes, owned by _ringMem */
   uint32_t _ringFrames;
@@ -215,12 +219,14 @@ class KimitkAudioNullSinkDevice : public IOAudio2Device {
   IOBufferMemoryDescriptor *_statusMem; /* kernel/user shared page hosting status_mapped */
   bool _started;                  /* registerService() was called */
   uint32_t _clients;
-  /* P2 pump: one kernel timer on a private work loop, created after
-   * registerService() in start(), cancelled in stop() / free(). */
+  /* P2 pump: one kernel timer on a private work loop, created lazily on
+   * deviceStart / SetStreamActive (never in start()), cancelled in
+   * deviceEnd / last clientClose / stop() / free(). */
   IOWorkLoop *_pumpLoop;
   IOTimerEventSource *_pumpTimer;
   uint64_t _pumpStartAbs;
-  bool _pumpArmed; /* timer is armed; independent of the clock value */
+  bool _pumpWanted; /* guarded by _lock; cleared before tearing down timer */
+  bool _pumpArmed;  /* timer is armed; independent of the clock value */
   uint32_t _pumpTicks;
   bool _pumpStatLogged;
 };

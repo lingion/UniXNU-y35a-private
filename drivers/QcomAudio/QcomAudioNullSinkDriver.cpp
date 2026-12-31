@@ -103,8 +103,9 @@ const char kLogUnverifiedAsbd[] =
     "UNVERIFIED ASBD wire layout: 40 bytes copied field by field in "
     "QcomAudioNullSinkV3 Asbd order; the HAL field offsets are not pinned";
 const char kLogUnverifiedNoPump[] =
-    "UNVERIFIED pump: timer period and start/stop sequence are not proven on "
-    "16G102; deviceTick is driven by the kernel timer from start";
+    "UNVERIFIED pump: timer period (10 ms) and start/stop sequence are not "
+    "proven on 16G102; deviceTick is driven by the kernel timer from "
+    "deviceStart or SetStreamActive, never start()";
 const char kLogClientOpen[] =
     "newUserClient ok type 0, 1 client open";
 const char kLogClientRefused[] =
@@ -427,6 +428,7 @@ OSDefineMetaClassAndStructors(KimitkAudioNullSinkDevice, IOAudio2Device)
 
 bool KimitkAudioNullSinkDevice::init(OSDictionary *dictionary) {
   _lock = nullptr;
+  _pumpLock = nullptr;
   _device = nullptr;
   _ring = nullptr;
   _ringFrames = 0u;
@@ -440,6 +442,7 @@ bool KimitkAudioNullSinkDevice::init(OSDictionary *dictionary) {
   _pumpLoop = nullptr;
   _pumpTimer = nullptr;
   _pumpStartAbs = 0u;
+  _pumpWanted = false;
   _pumpArmed = false;
   _pumpTicks = 0u;
   _pumpStatLogged = false;
@@ -469,7 +472,7 @@ void KimitkAudioNullSinkDevice::pumpTick() {
   bool run = false;
   uint64_t sampleTime = 0u;
   lockState();
-  run = startedLocked();
+  run = startedLocked() && _pumpWanted;
   if (run) {
     if (deviceTick(_device, 0u, mach_absolute_time()) == kOk) {
       _pumpTicks++;
@@ -481,7 +484,9 @@ void KimitkAudioNullSinkDevice::pumpTick() {
     }
   }
   const uint32_t periodUs =
-      (_device != nullptr) ? _device->config.pump_period_us : 0u;
+      (_device != nullptr && _device->config.pump_period_us != 0u)
+          ? _device->config.pump_period_us
+          : kPumpPeriodUs;
   unlockState();
   if (_pumpTimer != nullptr && run) {
     if (_pumpTimer->setTimeoutUS(periodUs) != kIOReturnSuccess) {
@@ -512,11 +517,44 @@ void KimitkAudioNullSinkDevice::pumpTick() {
 
 bool KimitkAudioNullSinkDevice::startPump() {
   using namespace qcom_audio_nullsink_driver;
+  if (_pumpLock != nullptr) {
+    IOLockLock(_pumpLock);
+  }
+  lockState();
+  const bool canStart = startedLocked();
+  const uint32_t periodUs =
+      (_device != nullptr && _device->config.pump_period_us != 0u)
+          ? _device->config.pump_period_us
+          : kPumpPeriodUs;
+  if (!canStart) {
+    unlockState();
+    if (_pumpLock != nullptr) {
+      IOLockUnlock(_pumpLock);
+    }
+    return false;
+  }
+  if (_pumpArmed) {
+    _pumpWanted = true;
+    unlockState();
+    if (_pumpLock != nullptr) {
+      IOLockUnlock(_pumpLock);
+    }
+    return true;
+  }
+  _pumpWanted = true;
+  unlockState();
+
   _pumpLoop = IOWorkLoop::workLoop();
   if (_pumpLoop == nullptr) {
+    lockState();
+    _pumpWanted = false;
+    unlockState();
     native_qcom_audio_stats.pump_start_failures++;
     if (budgetAllow(kLogRuntime)) {
       IOLog("%s%s\n", kLogPrefix, kLogPumpStartFailed);
+    }
+    if (_pumpLock != nullptr) {
+      IOLockUnlock(_pumpLock);
     }
     return false;
   }
@@ -530,14 +568,18 @@ bool KimitkAudioNullSinkDevice::startPump() {
     }
     _pumpLoop->release();
     _pumpLoop = nullptr;
+    lockState();
+    _pumpWanted = false;
+    unlockState();
     native_qcom_audio_stats.pump_start_failures++;
     if (budgetAllow(kLogRuntime)) {
       IOLog("%s%s\n", kLogPrefix, kLogPumpStartFailed);
     }
+    if (_pumpLock != nullptr) {
+      IOLockUnlock(_pumpLock);
+    }
     return false;
   }
-  const uint32_t periodUs =
-      (_device != nullptr) ? _device->config.pump_period_us : 0u;
   _pumpStartAbs = mach_absolute_time();
   _pumpArmed = true;
   _pumpTicks = 0u;
@@ -549,11 +591,20 @@ bool KimitkAudioNullSinkDevice::startPump() {
     }
     (void)_pumpTimer->setTimeoutUS(periodUs);
   }
+  if (_pumpLock != nullptr) {
+    IOLockUnlock(_pumpLock);
+  }
   return true;
 }
 
 void KimitkAudioNullSinkDevice::stopPump() {
   using namespace qcom_audio_nullsink_driver;
+  if (_pumpLock != nullptr) {
+    IOLockLock(_pumpLock);
+  }
+  lockState();
+  _pumpWanted = false;
+  unlockState();
   if (_pumpTimer != nullptr) {
     _pumpTimer->cancelTimeout();
     _pumpTimer->disable();
@@ -574,6 +625,9 @@ void KimitkAudioNullSinkDevice::stopPump() {
     if (budgetAllow(kLogRuntime)) {
       IOLog("%s%s\n", kLogPrefix, kLogPumpStopped);
     }
+  }
+  if (_pumpLock != nullptr) {
+    IOLockUnlock(_pumpLock);
   }
 }
 
@@ -620,6 +674,10 @@ void KimitkAudioNullSinkDevice::releaseResources() {
   if (_lock != nullptr) {
     IOLockFree(_lock);
     _lock = nullptr;
+  }
+  if (_pumpLock != nullptr) {
+    IOLockFree(_pumpLock);
+    _pumpLock = nullptr;
   }
   _ring = nullptr;
   _ringFrames = 0u;
@@ -669,7 +727,8 @@ bool KimitkAudioNullSinkDevice::start(IOService *provider) {
   }
 
   _lock = IOLockAlloc();
-  if (_lock == nullptr) {
+  _pumpLock = IOLockAlloc();
+  if (_lock == nullptr || _pumpLock == nullptr) {
     return failStart(provider);
   }
 
@@ -709,7 +768,11 @@ bool KimitkAudioNullSinkDevice::start(IOService *provider) {
     return failStart(provider);
   }
   Config cfg;
-  if (configDefaults(&cfg) != kOk || configValidate(&cfg) != kOk) {
+  if (configDefaults(&cfg) != kOk) {
+    return failStart(provider);
+  }
+  cfg.pump_period_us = kPumpPeriodUs;
+  if (configValidate(&cfg) != kOk) {
     return failStart(provider);
   }
   if (qcomAudioNullSinkInit(_device, _ring, _ringFrames, kStatusV2Bytes, 1,
@@ -786,10 +849,10 @@ bool KimitkAudioNullSinkDevice::start(IOService *provider) {
     }
   }
 
-  /* P2: the pump timer starts after registerService(). A failure here
-   * keeps the device registered (selectors and mappings still work) and
-   * is counted and logged once. */
-  (void)startPump();
+  /* P2: do NOT start the pump timer in start(). Arming an IOWorkLoop timer
+   * before ml_processor_register / IOCPUInterruptController hung v139 live-40.
+   * The pump starts lazily only when userspace calls deviceStart (selector 0)
+   * or SetStreamActive (selector 6, active != 0). */
 
   if (budgetAllow(kLogStart)) {
     IOLog("%s%s\n", kLogPrefix, kLogStartOk);
@@ -1208,6 +1271,9 @@ IOReturn KimitkAudioNullSinkUserClient::clientClose() {
     _closed = true;
     _owner->noteClientClosed();
     native_qcom_audio_stats.client_close++;
+    if (_owner->clients() == 0u) {
+      _owner->stopPump();
+    }
   }
   releaseOwner();
   terminate();
@@ -1490,6 +1556,7 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
     if (selector == kSelectorStart) {
       _owner->setRunningLocked(true);
       _owner->unlockState();
+      (void)_owner->startPump();
       native_qcom_audio_stats.selector_ok++;
       if (budgetAllow(kLogSelectorNote)) {
         IOLog("%sselector 0 ok, semantics UNVERIFIED (deviceStart)\n",
@@ -1501,6 +1568,7 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
     if (selector == kSelectorEnd) {
       _owner->setRunningLocked(false);
       _owner->unlockState();
+      _owner->stopPump();
       native_qcom_audio_stats.selector_ok++;
       if (budgetAllow(kLogSelectorNote)) {
         IOLog("%sselector 1 ok, semantics UNVERIFIED (deviceEnd)\n",
@@ -1509,12 +1577,25 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
       emitNote(kNoteConf, 0u, 0u);
       return kIOReturnSuccess;
     }
+    const bool isStreamActive = (selector == kSelectorSetStreamActive);
+    const bool wantStreamPump = isStreamActive && (scalars[1] != 0u);
+    const bool anyStreamActive =
+        (dev != nullptr) &&
+        ((dev->sink.active != 0u) || (dev->input_stream_active != 0u));
+    const bool isRunning = (native_qcom_audio_stats.is_running != 0u);
     const bool isControl = (selector == kSelectorSetControlValue) || extended;
     const uint32_t controlId = isControl ? scalars[0] : 0u;
     const bool muteChanged = isControl &&
                              (controlId == kControlMuteId ||
                               controlId == kControlDataMuteId);
     _owner->unlockState();
+    if (isStreamActive) {
+      if (wantStreamPump) {
+        (void)_owner->startPump();
+      } else if (!anyStreamActive && !isRunning) {
+        _owner->stopPump();
+      }
+    }
     native_qcom_audio_stats.selector_ok++;
     if (extended) {
       native_qcom_audio_stats.selector_ext_ok++;
