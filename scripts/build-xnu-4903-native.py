@@ -123,6 +123,22 @@ BATTERY_DRIVER_BASELINE_SYMBOLS = frozenset({"_native_qcom_battery_stats"})
 BATTERY_DRIVER_KNOWN_SYMBOLS = frozenset({
     "_native_qcom_battery_stats",
 })
+# Seventh channel (staging validation): strictly read-only Adreno 306 shell
+# (GpuA306Bundle, boot-arg y35a_gpu_a306_ro=1 default off, no IOAcceleratorES).
+GPU_DRIVER_ROLE = "gpu-a306-ro"
+GPU_DRIVER_SCHEMA = "r208-gpu-a306-bundle-v1"
+GPU_DRIVER_COMPONENTS = ["QcomGpuA306"]
+GPU_DRIVER_ARCHIVE = "libQcomGpuA306.a"
+GPU_DRIVER_BASELINE_SYMBOLS = frozenset({"_native_qcom_gpu_a306_stats"})
+GPU_DRIVER_KNOWN_SYMBOLS = frozenset({"_native_qcom_gpu_a306_stats"})
+# Eighth channel (staging validation): strictly read-only CAMSS/CCI/ISP/VFE
+# shell (CameraBundle, boot-arg y35a_cam_ro=1 default off).
+CAMERA_DRIVER_ROLE = "camera-ro"
+CAMERA_DRIVER_SCHEMA = "r208-camera-bundle-v1"
+CAMERA_DRIVER_COMPONENTS = ["QcomCamera"]
+CAMERA_DRIVER_ARCHIVE = "libQcomCamera.a"
+CAMERA_DRIVER_BASELINE_SYMBOLS = frozenset({"_native_qcom_camera_stats"})
+CAMERA_DRIVER_KNOWN_SYMBOLS = frozenset({"_native_qcom_camera_stats"})
 # Y35A aux-lib v6: pure link-hook default archive name (no kernel call sites yet,
 # so unlike KeyStore this has no KNOWN_SYMBOLS/BASELINE_SYMBOLS contract gate).
 AUX_LIB_DRIVER_ARCHIVE = "libY35aAux.a"
@@ -1211,6 +1227,104 @@ def audit_battery_driver_kernel(kernel: Path, manifest: dict) -> dict:
             "archive_sha256": manifest["archive"]["sha256"],
             "components": list(BATTERY_DRIVER_COMPONENTS),
             "required_symbols": sorted(required), "missing_symbols": []}
+
+
+def _single_bundle_defined_symbols(archive: Path, label: str) -> set[str]:
+    result = subprocess.run(["xcrun", "nm", "-g", "-U", "-j", str(archive)],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise SystemExit(f"{label} driver archive symbol inventory failed: {detail}")
+    return {
+        line.strip()
+        for line in result.stdout.splitlines()
+        if line.strip() and not line.strip().endswith(":")
+    }
+
+
+def gpu_archive_defined_symbols(archive: Path) -> set[str]:
+    return _single_bundle_defined_symbols(archive, "gpu")
+
+
+def camera_archive_defined_symbols(archive: Path) -> set[str]:
+    return _single_bundle_defined_symbols(archive, "camera")
+
+
+def validate_gpu_driver_manifest(manifest_path: Path, archive_paths: list[Path]) -> dict:
+    """Bind the QcomGpuA306 GpuA306Bundle (M1/M2a RO staging, no IOAcceleratorES)."""
+    data = json.loads(manifest_path.read_text())
+    if len(archive_paths) != 1:
+        raise SystemExit("gpu driver bundle must be delivered as one archive")
+    if data.get("schema") != GPU_DRIVER_SCHEMA:
+        raise SystemExit(f"gpu driver bundle schema must be {GPU_DRIVER_SCHEMA!r}")
+    integration = data.get("integration", {})
+    if integration.get("role") != GPU_DRIVER_ROLE or integration.get("force_load") is not True:
+        raise SystemExit("gpu driver bundle role/force_load mismatch")
+    if (integration.get("boot_arg_gate") != "y35a_gpu_a306_ro=1"
+            or integration.get("zero_mmio_write") is not True
+            or integration.get("io_accelerator_es_enabled") is not False):
+        raise SystemExit("gpu driver bundle safety contract mismatch")
+    if data.get("components") != GPU_DRIVER_COMPONENTS:
+        raise SystemExit("gpu driver bundle components must be exactly QcomGpuA306")
+    if data.get("xnu_commit") != XNU_COMMIT:
+        raise SystemExit("gpu driver XNU commit mismatch")
+    listed = data.get("required_symbols")
+    if (not isinstance(listed, list) or not all(isinstance(s, str) for s in listed)
+            or listed != sorted(set(listed))
+            or not GPU_DRIVER_BASELINE_SYMBOLS.issubset(listed)
+            or not set(listed).issubset(GPU_DRIVER_KNOWN_SYMBOLS)):
+        raise SystemExit("gpu driver required_symbols contract mismatch")
+    archive = data.get("archive", {})
+    archive_path = archive_paths[0]
+    if (archive_path.name != GPU_DRIVER_ARCHIVE or archive_path.name != archive.get("name")
+            or archive_path.stat().st_size != archive.get("size")
+            or sha256_file(archive_path) != archive.get("sha256")):
+        raise SystemExit("gpu driver archive bytes do not match its bundle manifest")
+    required = sorted(set(listed) | GPU_DRIVER_BASELINE_SYMBOLS)
+    missing = sorted(set(required) - gpu_archive_defined_symbols(archive_path))
+    if missing:
+        raise SystemExit("gpu driver archive does not define required symbols: " + ", ".join(missing))
+    data = dict(data)
+    data["effective_required_symbols"] = required
+    return data
+
+
+def validate_camera_driver_manifest(manifest_path: Path, archive_paths: list[Path]) -> dict:
+    """Bind the QcomCamera CameraBundle (M0/M1 RO staging, zero MMIO/I2C write)."""
+    data = json.loads(manifest_path.read_text())
+    if len(archive_paths) != 1:
+        raise SystemExit("camera driver bundle must be delivered as one archive")
+    if data.get("schema") != CAMERA_DRIVER_SCHEMA:
+        raise SystemExit(f"camera driver bundle schema must be {CAMERA_DRIVER_SCHEMA!r}")
+    integration = data.get("integration", {})
+    if integration.get("role") != CAMERA_DRIVER_ROLE or integration.get("force_load") is not True:
+        raise SystemExit("camera driver bundle role/force_load mismatch")
+    if (integration.get("boot_arg_gate") != "y35a_cam_ro=1"
+            or integration.get("zero_mmio_write") is not True):
+        raise SystemExit("camera driver bundle safety contract mismatch")
+    if data.get("components") != CAMERA_DRIVER_COMPONENTS:
+        raise SystemExit("camera driver bundle components must be exactly QcomCamera")
+    if data.get("xnu_commit") != XNU_COMMIT:
+        raise SystemExit("camera driver XNU commit mismatch")
+    listed = data.get("required_symbols")
+    if (not isinstance(listed, list) or not all(isinstance(s, str) for s in listed)
+            or listed != sorted(set(listed))
+            or not CAMERA_DRIVER_BASELINE_SYMBOLS.issubset(listed)
+            or not set(listed).issubset(CAMERA_DRIVER_KNOWN_SYMBOLS)):
+        raise SystemExit("camera driver required_symbols contract mismatch")
+    archive = data.get("archive", {})
+    archive_path = archive_paths[0]
+    if (archive_path.name != CAMERA_DRIVER_ARCHIVE or archive_path.name != archive.get("name")
+            or archive_path.stat().st_size != archive.get("size")
+            or sha256_file(archive_path) != archive.get("sha256")):
+        raise SystemExit("camera driver archive bytes do not match its bundle manifest")
+    required = sorted(set(listed) | CAMERA_DRIVER_BASELINE_SYMBOLS)
+    missing = sorted(set(required) - camera_archive_defined_symbols(archive_path))
+    if missing:
+        raise SystemExit("camera driver archive does not define required symbols: " + ", ".join(missing))
+    data = dict(data)
+    data["effective_required_symbols"] = required
+    return data
 
 
 def _capture(command: list[str], *, env: dict[str, str] | None = None) -> str:
