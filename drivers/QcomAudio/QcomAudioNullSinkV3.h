@@ -65,6 +65,8 @@ enum : uint32_t {
   kChannelsPerFrame = 2u,
   kBytesPerChannel = kBitsPerChannel / 8u,
   kBytesPerFrame = kBytesPerChannel * kChannelsPerFrame,
+  kInputChannelsPerFrame = 1u,
+  kInputBytesPerFrame = kBytesPerChannel * kInputChannelsPerFrame,
   kFramesPerPacket = 1u,
   kBytesPerPacket = kBytesPerFrame,
   /* kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked.
@@ -72,9 +74,11 @@ enum : uint32_t {
   kSampleBitsFlag = 0x80000000u,
   kSamplePackedFlag = 0x00000004u,
   kFormatFlags = kSampleBitsFlag | kSamplePackedFlag,
-  /* PCM ring: 16384 frames x 4 bytes (5420Xnu io buffer frame size). */
+  /* PCM ring: 16384 frames x 4 bytes (5420Xnu io buffer frame size).
+   * Input ring: 16384 frames x 2 bytes (1 ch 16-bit safe silence). */
   kIoBufferFrameSize = 16384u,
   kRingBytes = kIoBufferFrameSize * kBytesPerFrame,
+  kInputRingBytes = kIoBufferFrameSize * kInputBytesPerFrame,
   kDefaultBufferMappingOptions = 1u,
   kVolumeMin = 0u,
   kVolumeMax = 100u,
@@ -103,10 +107,10 @@ enum : uint32_t {
   kDefaultStreamId = 2u,
   kDefaultInputStreamId = 1u,
   kDeviceDictItems = 64u,
-  /* Node budget: deviceDescBuild needs about 90 nodes (level 11, mute 5,
-   * dmut 5, selector 15, stream 25, format 9, exchange 4, control 4,
-   * output streams 2, controls 5, device 6). 128 leaves headroom. */
-  kDescPoolItems = 128u
+  /* Node budget: deviceDescBuild needs about 113 nodes (output stream 25,
+   * input stream 25, format 9, level 12, mute 6, dmut 6, selector 15,
+   * exchange 4, control 4, device 7). 160 leaves headroom. */
+  kDescPoolItems = 160u
 };
 
 constexpr uint64_t kSampleRateBits = 0x40e7700000000000ull; /* 48000.0 */
@@ -136,6 +140,9 @@ enum : uint32_t {
   kFourccDmut = 0x646d7574u, /* 'dmut' data mute */
   kFourccDsrC = 0x64737263u, /* 'dsrc' data source */
   kFourccSpkr = 0x73706b72u, /* 'spkr' speaker */
+  kFourccIspk = 0x6973706bu, /* 'ispk' internal speaker terminal type */
+  kFourccImic = 0x696d6963u, /* 'imic' internal microphone terminal type */
+  kFourccEmic = 0x656d6963u, /* 'emic' external microphone terminal type */
   kFourccOutp = 0x6f757470u, /* 'outp' output scope */
   kFourccGlob = 0x676c6f62u  /* 'glob' global scope */
 };
@@ -457,9 +464,11 @@ Status muteDictValidate(const Dict *dict, uint32_t class_fourcc,
                         uint32_t base_fourcc);
 Status selectorDictValidate(const Dict *dict);
 Status formatDictValidate(const Dict *dict, const Format *expect);
+Status formatRangeDictValidate(const Dict *dict, const Format *expect);
 Status streamDictValidate(const Dict *dict, const Format *expect,
                           uint32_t expected_stream_id,
-                          uint32_t expected_mapping_options);
+                          uint32_t expected_mapping_options,
+                          uint32_t expected_terminal_type);
 
 /* ------------------------------------------------------------------ */
 /* 8. Explicit config items                                           */
@@ -530,9 +539,11 @@ struct Config {
 struct DeviceDesc {
   Config config;
   Format format;
+  Format input_format;
   DescPool *pool;
   uint16_t device_root;
   uint16_t stream_root;
+  uint16_t input_stream_root;
   uint16_t format_root;
   uint16_t level_root;
   uint16_t mute_root;
@@ -739,6 +750,26 @@ inline int formatIsSupported(const Format *f) {
          f->format_flags == QCOM_AUDIO_NULLSINK_FORMAT_FLAGS;
 }
 
+inline Status inputFormatDefault(Format *f) {
+  if (f == nullptr) {
+    return kErrNull;
+  }
+  f->sample_rate_hz = kSampleRateHz;
+  f->bits_per_channel = kBitsPerChannel;
+  f->channels = kInputChannelsPerFrame;
+  f->bytes_per_frame = kInputBytesPerFrame;
+  f->format_flags = QCOM_AUDIO_NULLSINK_FORMAT_FLAGS;
+  return kOk;
+}
+
+inline int inputFormatIsSupported(const Format *f) {
+  return f != nullptr && f->sample_rate_hz == kSampleRateHz &&
+         f->bits_per_channel == kBitsPerChannel &&
+         f->channels == kInputChannelsPerFrame &&
+         f->bytes_per_frame == kInputBytesPerFrame &&
+         f->format_flags == QCOM_AUDIO_NULLSINK_FORMAT_FLAGS;
+}
+
 inline Asbd asbdMake(const Format *f) {
   Asbd d;
   d.format_id = kFourccLpcm;
@@ -767,6 +798,17 @@ inline int asbdIsSupported(const Asbd *d) {
          d->frames_per_packet == kFramesPerPacket &&
          d->bytes_per_frame == kBytesPerFrame &&
          d->channels_per_frame == kChannelsPerFrame &&
+         d->bits_per_channel == kBitsPerChannel &&
+         d->sample_rate.bits == kSampleRateBits;
+}
+
+inline int inputAsbdIsSupported(const Asbd *d) {
+  return d != nullptr && d->format_id == kFourccLpcm &&
+         d->format_flags == QCOM_AUDIO_NULLSINK_FORMAT_FLAGS &&
+         d->bytes_per_packet == kInputBytesPerFrame * kFramesPerPacket &&
+         d->frames_per_packet == kFramesPerPacket &&
+         d->bytes_per_frame == kInputBytesPerFrame &&
+         d->channels_per_frame == kInputChannelsPerFrame &&
          d->bits_per_channel == kBitsPerChannel &&
          d->sample_rate.bits == kSampleRateBits;
 }
@@ -1174,6 +1216,10 @@ struct Device {
   DescPool pool;
   DeviceDesc desc;
   uint32_t has_input_stream;
+  const uint8_t *input_ring;      /* borrowed zero-filled silence ring */
+  uint32_t input_ring_frames;     /* capacity in frames */
+  uint32_t input_stream_active;   /* 0/1: selector 6 on input_stream_id */
+  uint32_t input_format_changes;  /* input format selections */
   uint32_t exchange_block_id;
   uint32_t control_block_id;
   uint32_t io_buffer_frame_size;
@@ -1204,6 +1250,7 @@ struct Builder {
 Status deviceDescBuild(DeviceDesc *desc, const Config *cfg, Builder *b);
 Status deviceInit(Device *d, uint8_t *ring, uint32_t ring_frames,
                   uint32_t layout, int gated, const Config *cfg);
+Status deviceSetInputRing(Device *d, const uint8_t *ring, uint32_t ring_frames);
 Status deviceStart(Device *d);
 Status deviceEnd(Device *d);
 Status deviceSetStreamFormat(Device *d, uint32_t stream_id, const Asbd *asbd);
@@ -1362,10 +1409,14 @@ static_assert(offsetof(StatusV2, seed) == 0x10, "Time Stamp Seed +0x10");
 static_assert(offsetof(StatusV2, position_a) == 0x18, "position A +0x18");
 static_assert(offsetof(StatusV2, position_b) == 0x20, "position B +0x20");
 static_assert(kBytesPerFrame == 4u, "16-bit stereo is 4 bytes per frame");
+static_assert(kInputBytesPerFrame == 2u, "16-bit mono is 2 bytes per frame");
 static_assert(kFormatFlags == 0x80000004u, "signed integer and packed");
 static_assert(kRingBytes == 65536u, "16384 frames x 4 bytes");
+static_assert(kInputRingBytes == 32768u, "16384 frames x 2 bytes");
 static_assert(kMapTypeStreamBase + kDefaultStreamId == 0x10000002u,
               "output ring map type");
+static_assert(kMapTypeStreamBase + kDefaultInputStreamId == 0x10000001u,
+              "input ring map type");
 static_assert(kMapTypeExchangeBase + 5u == 0x20000005u,
               "data exchange block map type");
 static_assert((kMapTypeControlBase | 7u) == 0x30000007u,
@@ -1382,6 +1433,9 @@ static_assert(kFourccVlme == fourcc('v', 'l', 'm', 'e'), "vlme");
 static_assert(kFourccDmut == fourcc('d', 'm', 'u', 't'), "dmut");
 static_assert(kFourccDsrC == fourcc('d', 's', 'r', 'c'), "dsrc");
 static_assert(kFourccSpkr == fourcc('s', 'p', 'k', 'r'), "spkr");
+static_assert(kFourccIspk == fourcc('i', 's', 'p', 'k'), "ispk");
+static_assert(kFourccImic == fourcc('i', 'm', 'i', 'c'), "imic");
+static_assert(kFourccEmic == fourcc('e', 'm', 'i', 'c'), "emic");
 static_assert(kFourccOutp == fourcc('o', 'u', 't', 'p'), "outp");
 static_assert(kFourccGlob == fourcc('g', 'l', 'o', 'b'), "glob");
 static_assert(kFourccLpcm == fourcc('l', 'p', 'c', 'm'), "lpcm");

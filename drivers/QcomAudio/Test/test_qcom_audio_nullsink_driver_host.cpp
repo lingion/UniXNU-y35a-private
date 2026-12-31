@@ -392,10 +392,11 @@ void testEnabled() {
   CHECK(std::strcmp(dev->getMetaClass()->name, "KimitkAudioNullSinkDevice") == 0);
   CHECK(mock_meta_class("IOAudio2Device") != nullptr);
 
-  /* allocations: one lock, one ring buffer, one Device, two descriptors */
+  /* allocations: one lock, two ring buffers (output + input), one Device,
+   * two descriptors */
   CHECK(mock_iolock_total() == 1u);
   CHECK(mock_iomalloc_total() == 1u);
-  CHECK(mock_buf_total() == 1u);
+  CHECK(mock_buf_total() == 2u);
 
   Device *core = dev->device();
   CHECK(core != nullptr);
@@ -415,7 +416,19 @@ void testEnabled() {
     CHECK(core->config.data_mute_id == kControlDataMuteId);
   }
   CHECK(dev->ringBytes() != nullptr);
+  CHECK(dev->inputRingBytes() != nullptr);
   CHECK(dev->outputStreamId() == kDefaultStreamId);
+  CHECK(dev->inputStreamId() == kDefaultInputStreamId);
+  /* input ring is zero-filled safe silence (no fabricated ADC data) */
+  if (dev->inputRingBytes() != nullptr) {
+    uint32_t nonzero = 0u;
+    for (uint32_t i = 0u; i < kInputRingBytes; ++i) {
+      if (dev->inputRingBytes()[i] != 0u) {
+        nonzero++;
+      }
+    }
+    CHECK(nonzero == 0u);
+  }
 
   /* device properties */
   CHECK(propString(dev, "device UID") == "com.kimitk.QcomAudioNullSinkV3");
@@ -435,7 +448,7 @@ void testEnabled() {
   CHECK(dev->getProperty("sample rate") == nullptr);
   CHECK(dev->getProperty("engine running") == nullptr);
   CHECK(dev->getPropertyTable() != nullptr);
-  CHECK(dev->getPropertyTable()->getCount() == 7u);
+  CHECK(dev->getPropertyTable()->getCount() == 8u);
 
   /* output streams */
   OSArray *streams = propArray(dev, "output streams");
@@ -447,23 +460,28 @@ void testEnabled() {
   CHECK(dictU32(stream, "stream ID") == kDefaultStreamId);
   CHECK(dictBits(stream, "stream ID") == 32u);
   CHECK(dictU32(stream, "buffer mapping options") == kDefaultBufferMappingOptions);
-  CHECK(dictU32(stream, "starting channel") == 0u);
-  CHECK(dictStr(stream, "terminal type") == "spkr");
+  CHECK(dictU32(stream, "starting channel") == 1u);
+  CHECK(dictU32(stream, "terminal type") == kFourccIspk);
+  CHECK(dictBits(stream, "terminal type") == 32u);
+  CHECK(OSDynamicCast(OSString, stream == nullptr ? nullptr
+                                                  : stream->getObject("terminal type")) == nullptr);
 
   OSArray *formats = OSDynamicCast(OSArray, stream == nullptr ? nullptr
                                                               : stream->getObject("available formats"));
   CHECK(formats != nullptr && formats->getCount() == 1u);
   OSDictionary *fmt = arrayDict(formats, 0u);
   CHECK(fmt != nullptr);
-  CHECK(fmt != nullptr && fmt->getCount() == 8u);
-  /* The format dictionary carries the Q32.32 value (QcomAudioNullSinkV3
-   * writeFormat: sampleRateQ32(48000) = 48000 << 32); kSampleRateBits is
-   * the double bit pattern and is only used by the ASBD (selector 5). */
-  CHECK(dictU64(fmt, "sample rate") == sampleRateQ32(kSampleRateHz));
-  CHECK(dictU64(fmt, "sample rate") == (static_cast<uint64_t>(48000u) << 32));
-  CHECK(dictU64(fmt, "sample rate") != kSampleRateBits);
-  CHECK(dictBits(fmt, "sample rate") == 64u);
-  CHECK(dictStr(fmt, "format ID") == "lpcm");
+  CHECK(fmt != nullptr && fmt->getCount() == 9u);
+  /* available formats uses 9-key ReadStreamFormatRangeDict (Q32.32 min/max). */
+  CHECK(dictU64(fmt, "min sample rate") == sampleRateQ32(kSampleRateHz));
+  CHECK(dictU64(fmt, "max sample rate") == sampleRateQ32(kSampleRateHz));
+  CHECK(dictBits(fmt, "min sample rate") == 64u);
+  CHECK(dictBits(fmt, "max sample rate") == 64u);
+  CHECK(fmt != nullptr && fmt->getObject("sample rate") == nullptr);
+  CHECK(dictU32(fmt, "format ID") == kFourccLpcm);
+  CHECK(dictBits(fmt, "format ID") == 32u);
+  CHECK(OSDynamicCast(OSString, fmt == nullptr ? nullptr
+                                               : fmt->getObject("format ID")) == nullptr);
   CHECK(dictU32(fmt, "format flags") == kFormatFlags);
   CHECK(dictBits(fmt, "format flags") == 32u);
   CHECK(dictU32(fmt, "bytes per packet") == kBytesPerPacket);
@@ -477,7 +495,10 @@ void testEnabled() {
   CHECK(cur != nullptr && cur->getCount() == 8u);
   CHECK(dictU64(cur, "sample rate") == sampleRateQ32(kSampleRateHz));
   CHECK(dictBits(cur, "sample rate") == 64u);
-  CHECK(dictStr(cur, "format ID") == "lpcm");
+  CHECK(dictU32(cur, "format ID") == kFourccLpcm);
+  CHECK(dictBits(cur, "format ID") == 32u);
+  CHECK(OSDynamicCast(OSString, cur == nullptr ? nullptr
+                                               : cur->getObject("format ID")) == nullptr);
   CHECK(dictU32(cur, "format flags") == kFormatFlags);
   CHECK(dictU32(cur, "bytes per packet") == kBytesPerPacket);
   CHECK(dictU32(cur, "frames per packet") == kFramesPerPacket);
@@ -485,18 +506,55 @@ void testEnabled() {
   CHECK(dictU32(cur, "channels per frame") == kChannelsPerFrame);
   CHECK(dictU32(cur, "bits per channel") == kBitsPerChannel);
 
-  /* controls: levl 305, mute 303, dmut 304, slct 316 */
+  /* input streams: 1ch 48 kHz 16-bit PCM, terminal type imic */
+  OSArray *inStreams = propArray(dev, "input streams");
+  CHECK(inStreams != nullptr && inStreams->getCount() == 1u);
+  OSDictionary *inStream = arrayDict(inStreams, 0u);
+  CHECK(inStream != nullptr && inStream->getCount() == 6u);
+  CHECK(dictU32(inStream, "stream ID") == kDefaultInputStreamId);
+  CHECK(dictBits(inStream, "stream ID") == 32u);
+  CHECK(dictU32(inStream, "buffer mapping options") == kDefaultBufferMappingOptions);
+  CHECK(dictU32(inStream, "starting channel") == 1u);
+  CHECK(dictU32(inStream, "terminal type") == kFourccImic);
+  CHECK(dictBits(inStream, "terminal type") == 32u);
+  OSArray *inFormats = OSDynamicCast(OSArray, inStream == nullptr ? nullptr
+                                                                  : inStream->getObject("available formats"));
+  CHECK(inFormats != nullptr && inFormats->getCount() == 1u);
+  OSDictionary *inFmt = arrayDict(inFormats, 0u);
+  CHECK(inFmt != nullptr && inFmt->getCount() == 9u);
+  CHECK(dictU64(inFmt, "min sample rate") == sampleRateQ32(kSampleRateHz));
+  CHECK(dictU64(inFmt, "max sample rate") == sampleRateQ32(kSampleRateHz));
+  CHECK(dictU32(inFmt, "format ID") == kFourccLpcm);
+  CHECK(dictBits(inFmt, "format ID") == 32u);
+  CHECK(dictU32(inFmt, "bytes per packet") == kInputBytesPerFrame);
+  CHECK(dictU32(inFmt, "bytes per frame") == kInputBytesPerFrame);
+  CHECK(dictU32(inFmt, "channels per frame") == kInputChannelsPerFrame);
+  CHECK(dictU32(inFmt, "bits per channel") == kBitsPerChannel);
+  OSDictionary *inCur = OSDynamicCast(OSDictionary,
+      inStream == nullptr ? nullptr : inStream->getObject("current format"));
+  CHECK(inCur != nullptr && inCur->getCount() == 8u);
+  CHECK(dictU64(inCur, "sample rate") == sampleRateQ32(kSampleRateHz));
+  CHECK(dictU32(inCur, "format ID") == kFourccLpcm);
+  CHECK(dictU32(inCur, "bytes per frame") == kInputBytesPerFrame);
+  CHECK(dictU32(inCur, "channels per frame") == kInputChannelsPerFrame);
+
+  /* controls: levl 305, mute 303, dmut 304, slct 316 (all FourCCs SInt32) */
   OSArray *controls = propArray(dev, "controls");
   CHECK(controls != nullptr && controls->getCount() == 4u);
   OSDictionary *c0 = arrayDict(controls, 0u);
   CHECK(c0 != nullptr && c0->getCount() == 6u);
   CHECK(dictU32(c0, "control ID") == kControlLevelId);
-  CHECK(dictStr(c0, "class") == "levl");
-  CHECK(dictStr(c0, "base class") == "vlme");
-  CHECK(dictStr(c0, "scope") == "outp");
+  CHECK(dictU32(c0, "class") == kFourccLevl && dictBits(c0, "class") == 32u);
+  CHECK(OSDynamicCast(OSString, c0 == nullptr ? nullptr : c0->getObject("class")) == nullptr);
+  CHECK(dictU32(c0, "base class") == kFourccVlme && dictBits(c0, "base class") == 32u);
+  CHECK(dictU32(c0, "scope") == kFourccOutp && dictBits(c0, "scope") == 32u);
   CHECK(dictU32(c0, "element") == 0u);
-  OSDictionary *rm = OSDynamicCast(OSDictionary,
+  CHECK(OSDynamicCast(OSDictionary,
+      c0 == nullptr ? nullptr : c0->getObject("range map")) == nullptr);
+  OSArray *rmArr = OSDynamicCast(OSArray,
       c0 == nullptr ? nullptr : c0->getObject("range map"));
+  CHECK(rmArr != nullptr && rmArr->getCount() == 1u);
+  OSDictionary *rm = arrayDict(rmArr, 0u);
   CHECK(rm != nullptr && rm->getCount() == 4u);
   CHECK(dictU32(rm, "start int value") == 0u);
   CHECK(dictU64(rm, "start db value") == static_cast<uint64_t>(kDbFloorQ32));
@@ -507,23 +565,23 @@ void testEnabled() {
   OSDictionary *c1 = arrayDict(controls, 1u);
   CHECK(c1 != nullptr && c1->getCount() == 5u);
   CHECK(dictU32(c1, "control ID") == kControlMuteId);
-  CHECK(dictStr(c1, "class") == "mute");
-  CHECK(dictStr(c1, "base class") == "togl");
-  CHECK(dictStr(c1, "scope") == "outp");
+  CHECK(dictU32(c1, "class") == kFourccMute && dictBits(c1, "class") == 32u);
+  CHECK(dictU32(c1, "base class") == kFourccTogl && dictBits(c1, "base class") == 32u);
+  CHECK(dictU32(c1, "scope") == kFourccOutp && dictBits(c1, "scope") == 32u);
 
   OSDictionary *c2 = arrayDict(controls, 2u);
   CHECK(c2 != nullptr && c2->getCount() == 5u);
   CHECK(dictU32(c2, "control ID") == kControlDataMuteId);
-  CHECK(dictStr(c2, "class") == "dmut");
-  CHECK(dictStr(c2, "base class") == "togl");
-  CHECK(dictStr(c2, "scope") == "outp");
+  CHECK(dictU32(c2, "class") == kFourccDmut && dictBits(c2, "class") == 32u);
+  CHECK(dictU32(c2, "base class") == kFourccTogl && dictBits(c2, "base class") == 32u);
+  CHECK(dictU32(c2, "scope") == kFourccOutp && dictBits(c2, "scope") == 32u);
 
   OSDictionary *c3 = arrayDict(controls, 3u);
   CHECK(c3 != nullptr && c3->getCount() == 6u);
   CHECK(dictU32(c3, "control ID") == 316u);
-  CHECK(dictStr(c3, "class") == "slct");
-  CHECK(dictStr(c3, "base class") == "slct");
-  CHECK(dictStr(c3, "scope") == "glob");
+  CHECK(dictU32(c3, "class") == kFourccSlct && dictBits(c3, "class") == 32u);
+  CHECK(dictU32(c3, "base class") == kFourccSlct && dictBits(c3, "base class") == 32u);
+  CHECK(dictU32(c3, "scope") == kFourccGlob && dictBits(c3, "scope") == 32u);
   OSArray *sels = OSDynamicCast(OSArray,
       c3 == nullptr ? nullptr : c3->getObject("selectors"));
   CHECK(sels != nullptr && sels->getCount() == 2u);
@@ -574,9 +632,9 @@ void testEnabled() {
     CHECK(native_qcom_audio_stats.registered == 2u);
     dev2->stop(nullptr);
     dev2->release();
-    /* booleans + dev + the property graph dev allocated in start(); the
-     * block 4 user client is created later */
-    CHECK(mock_new_live() == 73u);
+    /* booleans + dev + _inputRingMem + property graph (input streams,
+     * 9-key available formats, range map array) allocated in start(). */
+    CHECK(mock_new_live() == 102u);
   }
   mock_reset_lifecycle_counters();
   mock_log_clear();
@@ -699,6 +757,20 @@ void testEnabled() {
     }
     CHECK(native_qcom_audio_stats.memory_maps[1] == 1u);
     CHECK(mock_log_contains("stream ring mapped") == 1u);
+
+    /* input stream ring: 32768 B zero-filled silence buffer */
+    options = 0x5a5a;
+    mem = nullptr;
+    CHECK(uc->clientMemoryForType(streamMemType(kDefaultInputStreamId), &options, &mem) ==
+          kIOReturnSuccess);
+    CHECK(mem != nullptr);
+    CHECK(options == static_cast<IOOptionBits>(kDefaultBufferMappingOptions));
+    if (mem != nullptr) {
+      CHECK(mem->getLength() == kInputRingBytes);
+      CHECK(mem->getBytesNoCopy() == dev->inputRingBytes());
+      mem->release();
+    }
+    CHECK(native_qcom_audio_stats.memory_maps[1] == 2u);
 
     /* other stream id: refused */
     options = 0x5a5a;
@@ -840,8 +912,8 @@ void testEnabled() {
     CHECK(s.args.structureOutputSize == 8u);
     CHECK(loadLe64(s.structOut) == kStatusV2Bytes);
     CHECK(core != nullptr && core->status_maps == 3u);
-    /* the core's deviceMapMemory: one stream map in block 4 */
-    CHECK(core != nullptr && core->map_calls == 1u);
+    /* the core's deviceMapMemory: output + input stream maps in block 4 */
+    CHECK(core != nullptr && core->map_calls == 2u);
     /* scalar only (no struct out): the core shape check refuses */
     selInit(&s);
     s.args.scalarOutputCount = 1u;
@@ -882,8 +954,8 @@ void testEnabled() {
     CHECK(selCall(uc, kSelectorMapEngineStatus, &s) == kIOReturnSuccess);
     CHECK(s.args.structureOutputSize == 8u);
     CHECK(core != nullptr && core->status_maps == 4u);
-    /* map_calls still only the one deviceMapMemory stream call */
-    CHECK(core != nullptr && core->map_calls == 1u);
+    /* map_calls still only the two deviceMapMemory stream calls */
+    CHECK(core != nullptr && core->map_calls == 2u);
 
     /* selector 5: setStreamCurrentFormat, 40-byte ASBD */
     selInit(&s);
@@ -941,9 +1013,25 @@ void testEnabled() {
     CHECK(selCall(uc, kSelectorMapIOBufferForStream, &s) == kIOReturnSuccess);
     CHECK(s.scalarsOut[0] == kIoBufferFrameSize);
     CHECK(s.scalarsOut[1] == kRingBytes);
-    /* one map_calls from selector 7, one from each deviceMapMemory
-     * stream call (the successful stream mapping above) */
-    CHECK(core != nullptr && core->map_calls == 2u);
+    /* one map_calls from selector 7 output, two from deviceMapMemory */
+    CHECK(core != nullptr && core->map_calls == 3u);
+
+    /* input stream active + mapIOBufferForStream */
+    selInit(&s);
+    s.args.scalarInputCount = 2u;
+    s.scalarsIn[0] = kDefaultInputStreamId;
+    s.scalarsIn[1] = 1u;
+    CHECK(selCall(uc, kSelectorSetStreamActive, &s) == kIOReturnSuccess);
+    CHECK(core != nullptr && core->input_stream_active == 1u);
+
+    selInit(&s);
+    s.args.scalarInputCount = 3u;
+    s.args.scalarOutputCount = 2u;
+    s.scalarsIn[0] = kDefaultInputStreamId;
+    CHECK(selCall(uc, kSelectorMapIOBufferForStream, &s) == kIOReturnSuccess);
+    CHECK(s.scalarsOut[0] == kIoBufferFrameSize);
+    CHECK(s.scalarsOut[1] == kInputRingBytes);
+    CHECK(core != nullptr && core->map_calls == 4u);
 
     selInit(&s);
     s.args.scalarInputCount = 3u;
@@ -1058,10 +1146,10 @@ void testEnabled() {
     CHECK(mock_iomalloc_total() == allocBase);
     CHECK(mock_buf_total() == bufBase);
     CHECK(mock_iolock_total() == lockBase);
-    /* 50 externalMethod calls: ok 16, unverified refused 6, unknown
+    /* 52 externalMethod calls: ok 18, unverified refused 6, unknown
      * selector 2, the rest shell or core refusals. */
-    CHECK(native_qcom_audio_stats.external_calls == 50u);
-    CHECK(native_qcom_audio_stats.selector_ok == 16u);
+    CHECK(native_qcom_audio_stats.external_calls == 52u);
+    CHECK(native_qcom_audio_stats.selector_ok == 18u);
     CHECK(native_qcom_audio_stats.selector_unknown == 6u);
     CHECK(native_qcom_audio_stats.selector_failed == 28u);
     CHECK(native_qcom_audio_stats.selector_failed + native_qcom_audio_stats.selector_ok +

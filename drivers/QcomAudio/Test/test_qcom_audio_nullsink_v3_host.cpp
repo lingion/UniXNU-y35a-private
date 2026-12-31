@@ -628,7 +628,7 @@ void testControls() {
   Dict dev;
   CHECK(deviceDict(&f.dev, &dev) == kOk);
   CHECK(dev.base == f.dev.pool.items);
-  CHECK(dev.count == 5u);
+  CHECK(dev.count == 6u);
 
   /* Device dictionary keys. */
   const char *cls = nullptr;
@@ -641,9 +641,9 @@ void testControls() {
   CHECK(dictBool(&dev, "is private", &priv) == kOk);
   CHECK(priv == 0u);
 
-  /* Output streams array: one stream with stream ID, available formats,
-   * current format, starting channel, terminal type, buffer mapping
-   * options. */
+  /* Output streams array: one stream with stream ID, available formats
+   * (9 keys), current format (8 keys), starting channel 1, terminal type
+   * ispk (SInt32 FourCC), buffer mapping options. */
   Dict outs;
   CHECK(dictArrayItems(&dev, "output streams", &outs) == kOk);
   CHECK(outs.count == 1u);
@@ -661,19 +661,42 @@ void testControls() {
   CHECK(opts == 1u);
   uint32_t ch = 0u;
   CHECK(dictSint32(&stream, "starting channel", &ch) == kOk);
-  CHECK(ch == 0u);
-  const char *term = nullptr;
-  CHECK(dictString(&stream, "terminal type", &term, nullptr) == kOk);
-  CHECK(std::strcmp(term, "spkr") == 0);
+  CHECK(ch == 1u);
+  uint32_t term = 0u;
+  CHECK(dictSint32(&stream, "terminal type", &term) == kOk);
+  CHECK(term == kFourccIspk);
+  CHECK(dictString(&stream, "terminal type", nullptr, nullptr) == kErrValue);
   Dict fmts;
   CHECK(dictArrayItems(&stream, "available formats", &fmts) == kOk);
   CHECK(fmts.count == 1u);
   CHECK(testMemberAt(&fmts, 0)->kind == kValueDict);
+  CHECK(testMemberAt(&fmts, 0)->count == 9u);
   Format expect;
   formatDefault(&expect);
-  CHECK(streamDictValidate(&stream, &expect, 2u, 1u) == kOk);
-  CHECK(streamDictValidate(&stream, &expect, 1u, 1u) == kErrValue);
-  CHECK(streamDictValidate(&stream, &expect, 2u, 0u) == kErrValue);
+  CHECK(streamDictValidate(&stream, &expect, 2u, 1u, kFourccIspk) == kOk);
+  CHECK(streamDictValidate(&stream, &expect, 1u, 1u, kFourccIspk) == kErrValue);
+  CHECK(streamDictValidate(&stream, &expect, 2u, 0u, kFourccIspk) == kErrValue);
+  CHECK(streamDictValidate(&stream, &expect, 2u, 1u, kFourccImic) == kErrValue);
+
+  /* Input streams array: 1ch 48 kHz 16-bit PCM, terminal type imic. */
+  Dict ins;
+  CHECK(dictArrayItems(&dev, "input streams", &ins) == kOk);
+  CHECK(ins.count == 1u);
+  CHECK(testMemberAt(&ins, 0)->kind == kValueDict);
+  Dict in_stream;
+  in_stream.base = ins.base;
+  in_stream.items = nullptr;
+  in_stream.node = testMemberAt(&ins, 0);
+  in_stream.count = testMemberAt(&ins, 0)->count;
+  CHECK(dictSint32(&in_stream, "stream ID", &sid) == kOk);
+  CHECK(sid == 1u);
+  CHECK(dictSint32(&in_stream, "starting channel", &ch) == kOk);
+  CHECK(ch == 1u);
+  CHECK(dictSint32(&in_stream, "terminal type", &term) == kOk);
+  CHECK(term == kFourccImic);
+  Format in_expect;
+  inputFormatDefault(&in_expect);
+  CHECK(streamDictValidate(&in_stream, &in_expect, 1u, 1u, kFourccImic) == kOk);
 
   /* Controls array: level, mute, data mute, selector. */
   Dict ctrl;
@@ -686,19 +709,29 @@ void testControls() {
   level.node = testMemberAt(&ctrl, 0);
   level.count = testMemberAt(&ctrl, 0)->count;
   uint32_t id = 0u;
+  uint32_t fourcc_val = 0u;
   CHECK(dictSint32(&level, "control ID", &id) == kOk);
   CHECK(id == 305u);
-  CHECK(dictString(&level, "class", &cls, nullptr) == kOk);
-  CHECK(std::strcmp(cls, "levl") == 0);
-  CHECK(dictString(&level, "base class", &cls, nullptr) == kOk);
-  CHECK(std::strcmp(cls, "vlme") == 0);
-  CHECK(dictString(&level, "scope", &cls, nullptr) == kOk);
-  CHECK(std::strcmp(cls, "outp") == 0);
+  CHECK(dictSint32(&level, "class", &fourcc_val) == kOk);
+  CHECK(fourcc_val == kFourccLevl);
+  CHECK(dictString(&level, "class", nullptr, nullptr) == kErrValue);
+  CHECK(dictSint32(&level, "base class", &fourcc_val) == kOk);
+  CHECK(fourcc_val == kFourccVlme);
+  CHECK(dictSint32(&level, "scope", &fourcc_val) == kOk);
+  CHECK(fourcc_val == kFourccOutp);
   uint32_t el = 9u;
   CHECK(dictSint32(&level, "element", &el) == kOk);
   CHECK(el == 0u);
+  Dict rm_arr;
+  CHECK(dictMembers(&level, "range map", &rm_arr) == kErrValue);
+  CHECK(dictArrayItems(&level, "range map", &rm_arr) == kOk);
+  CHECK(rm_arr.count == 1u);
+  CHECK(testMemberAt(&rm_arr, 0)->kind == kValueDict);
   Dict rm;
-  CHECK(dictMembers(&level, "range map", &rm) == kOk);
+  rm.base = rm_arr.base;
+  rm.items = nullptr;
+  rm.node = testMemberAt(&rm_arr, 0);
+  rm.count = testMemberAt(&rm_arr, 0)->count;
   uint32_t start_int = 9u;
   uint32_t steps = 0u;
   uint64_t start_db = 0u;
@@ -713,7 +746,7 @@ void testControls() {
   CHECK(static_cast<int64_t>(per_step) == kDbPerStepQ32);
   CHECK(levelDictValidate(&level) == kOk);
 
-  /* Mute control: class "mute" per the 16G102 report. */
+  /* Mute control: class "mute" (SInt32 FourCC) per the 16G102 report. */
   Dict mute;
   mute.base = ctrl.base;
   mute.items = nullptr;
@@ -721,10 +754,10 @@ void testControls() {
   mute.count = testMemberAt(&ctrl, 1)->count;
   CHECK(dictSint32(&mute, "control ID", &id) == kOk);
   CHECK(id == 303u);
-  CHECK(dictString(&mute, "class", &cls, nullptr) == kOk);
-  CHECK(std::strcmp(cls, "mute") == 0);
-  CHECK(dictString(&mute, "base class", &cls, nullptr) == kOk);
-  CHECK(std::strcmp(cls, "togl") == 0);
+  CHECK(dictSint32(&mute, "class", &fourcc_val) == kOk);
+  CHECK(fourcc_val == kFourccMute);
+  CHECK(dictSint32(&mute, "base class", &fourcc_val) == kOk);
+  CHECK(fourcc_val == kFourccTogl);
   CHECK(muteDictValidate(&mute, kFourccMute, kFourccTogl) == kOk);
   CHECK(muteDictValidate(&mute, kFourccTogl, kFourccTogl) == kErrValue);
 
@@ -736,8 +769,8 @@ void testControls() {
   dmut.count = testMemberAt(&ctrl, 2)->count;
   CHECK(dictSint32(&dmut, "control ID", &id) == kOk);
   CHECK(id == 304u);
-  CHECK(dictString(&dmut, "class", &cls, nullptr) == kOk);
-  CHECK(std::strcmp(cls, "dmut") == 0);
+  CHECK(dictSint32(&dmut, "class", &fourcc_val) == kOk);
+  CHECK(fourcc_val == kFourccDmut);
   CHECK(muteDictValidate(&dmut, kFourccDmut, kFourccTogl) == kOk);
 
   /* Selector control. */
@@ -746,11 +779,27 @@ void testControls() {
   sel.items = nullptr;
   sel.node = testMemberAt(&ctrl, 3);
   sel.count = testMemberAt(&ctrl, 3)->count;
-  CHECK(dictString(&sel, "class", &cls, nullptr) == kOk);
-  CHECK(std::strcmp(cls, "slct") == 0);
-  CHECK(dictString(&sel, "scope", &cls, nullptr) == kOk);
-  CHECK(std::strcmp(cls, "glob") == 0);
+  CHECK(dictSint32(&sel, "class", &fourcc_val) == kOk);
+  CHECK(fourcc_val == kFourccSlct);
+  CHECK(dictSint32(&sel, "scope", &fourcc_val) == kOk);
+  CHECK(fourcc_val == kFourccGlob);
   CHECK(selectorDictValidate(&sel) == kOk);
+
+  /* Exchange and control block descriptors use SInt32 FourCC class. */
+  Dict exch;
+  exch.base = f.dev.pool.items;
+  exch.items = nullptr;
+  exch.node = &f.dev.pool.items[f.dev.desc.exchange_root];
+  exch.count = exch.node->count;
+  CHECK(dictSint32(&exch, "class", &fourcc_val) == kOk);
+  CHECK(fourcc_val == kFourccBlok);
+  Dict ctrl_blk;
+  ctrl_blk.base = f.dev.pool.items;
+  ctrl_blk.items = nullptr;
+  ctrl_blk.node = &f.dev.pool.items[f.dev.desc.control_root];
+  ctrl_blk.count = ctrl_blk.node->count;
+  CHECK(dictSint32(&ctrl_blk, "class", &fourcc_val) == kOk);
+  CHECK(fourcc_val == kFourccBlok);
 
   /* Control definitions validate against their dictionaries. */
   ControlDef def = {305u,  "levl", "vlme", "outp", 0u, kFourccLevl,
@@ -867,10 +916,10 @@ void testFormatDict() {
   uint64_t rate = 0u;
   CHECK(dictUint64(&d, "sample rate", &rate) == kOk);
   CHECK(rate == sampleRateQ32(kSampleRateHz));
-  const char *id = nullptr;
-  CHECK(dictString(&d, "format ID", &id, nullptr) == kOk);
-  CHECK(std::strcmp(id, "lpcm") == 0);
   uint32_t v = 0u;
+  CHECK(dictSint32(&d, "format ID", &v) == kOk);
+  CHECK(v == kFourccLpcm);
+  CHECK(dictString(&d, "format ID", nullptr, nullptr) == kErrValue);
   CHECK(dictSint32(&d, "format flags", &v) == kOk);
   CHECK(v == 0x80000004u);
   CHECK(dictSint32(&d, "bytes per packet", &v) == kOk);
@@ -887,12 +936,30 @@ void testFormatDict() {
   Format expect;
   formatDefault(&expect);
   CHECK(formatDictValidate(&d, &expect) == kOk);
+  CHECK(formatRangeDictValidate(&d, &expect) == kErrValue);
   expect.channels = 1u;
   CHECK(formatDictValidate(&d, &expect) == kErrValue);
   expect.channels = 2u;
   expect.format_flags = 0x80000000u;
   CHECK(formatDictValidate(&d, &expect) == kErrValue);
   expect.format_flags = 0x80000004u;
+  /* Verify the 9-key available formats range dict on the output stream. */
+  Dict out_s;
+  out_s.base = pool->items;
+  out_s.items = nullptr;
+  out_s.node = &pool->items[f.dev.desc.stream_root];
+  out_s.count = out_s.node->count;
+  Dict avail;
+  CHECK(dictArrayItems(&out_s, "available formats", &avail) == kOk);
+  CHECK(avail.count == 1u);
+  Dict fr;
+  fr.base = avail.base;
+  fr.items = nullptr;
+  fr.node = testMemberAt(&avail, 0);
+  fr.count = fr.node->count;
+  CHECK(fr.count == 9u);
+  CHECK(formatRangeDictValidate(&fr, &expect) == kOk);
+  CHECK(formatDictValidate(&fr, &expect) == kErrValue);
   /* A format dictionary with a missing key fails. */
   Dict short_view;
   short_view.items = d.items;
@@ -1111,6 +1178,36 @@ void testSelectors() {
   /* Wrong reply shape is refused even for an accepted selector. */
   CHECK(deviceDispatch(&f.dev, 0u, 0u, 0u, nullptr, 0u, 8u, outs, nullptr,
                        &result) == kErrArgLength);
+
+  /* Input stream ring attached: 1ch 48kHz 16-bit safe silence. */
+  uint8_t in_ring[kInputRingBytes];
+  std::memset(in_ring, 0, sizeof(in_ring));
+  CHECK(deviceSetInputRing(&f.dev, in_ring, kIoBufferFrameSize) == kOk);
+  const uint8_t *mapped = nullptr;
+  uint32_t mapped_bytes = 0u;
+  CHECK(deviceMapMemory(&f.dev, streamMemType(kDefaultInputStreamId), &mapped,
+                        &mapped_bytes) == kOk);
+  CHECK(mapped == in_ring);
+  CHECK(mapped_bytes == kInputRingBytes);
+  scalars[0] = kDefaultInputStreamId;
+  scalars[1] = 1u;
+  CHECK(deviceDispatch(&f.dev, 6u, 2u, 0u, scalars, 0u, 0u, nullptr, nullptr,
+                       &result) == kOk);
+  CHECK(f.dev.input_stream_active == 1u);
+  scalars[0] = kDefaultInputStreamId;
+  scalars[1] = 0u;
+  scalars[2] = 0u;
+  CHECK(deviceDispatch(&f.dev, 7u, 3u, 0u, scalars, 0u, 0u, outs, nullptr,
+                       &result) == kOk);
+  CHECK(outs[0] == kIoBufferFrameSize);
+  CHECK(outs[1] == kInputRingBytes);
+  Format in_fmt;
+  CHECK(inputFormatDefault(&in_fmt) == kOk);
+  Asbd in_asbd = asbdMake(&in_fmt);
+  CHECK(inputAsbdIsSupported(&in_asbd) == 1);
+  CHECK(deviceDispatch(&f.dev, 5u, 0u, 40u, nullptr, 0u, 0u, nullptr, &in_asbd,
+                       &result) == kOk);
+  CHECK(f.dev.input_format_changes == 1u);
 }
 
 /* ------------------------------------------------------------------ */

@@ -126,7 +126,9 @@ class KimitkAudioNullSinkDevice : public IOAudio2Device {
   /* v3 device: kernel-allocated in start(), freed in free(). */
   qcom_audio_nullsink::Device *device() const { return _device; }
   uint32_t outputStreamId() const;
+  uint32_t inputStreamId() const;
   const uint8_t *ringBytes() const { return _ring; }
+  const uint8_t *inputRingBytes() const { return _inputRing; }
 
   /* IORegistry properties mirroring the v3 device dictionary. */
   bool publishProperties();
@@ -145,7 +147,10 @@ class KimitkAudioNullSinkDevice : public IOAudio2Device {
   qcom_audio_nullsink::Device *_device;
   uint8_t *_ring;                 /* kRingBytes, owned by _ringMem */
   uint32_t _ringFrames;
-  IOBufferMemoryDescriptor *_ringMem; /* wraps _ring for the stream mapping */
+  IOBufferMemoryDescriptor *_ringMem; /* wraps _ring for the output stream */
+  uint8_t *_inputRing;            /* kInputRingBytes, zero-filled silence */
+  uint32_t _inputRingFrames;
+  IOBufferMemoryDescriptor *_inputRingMem; /* wraps _inputRing for input */
   IOMemoryDescriptor *_statusMem; /* wraps status_mapped->wire (40 B), made once */
   bool _started;                  /* registerService() was called */
   uint32_t _clients;

@@ -208,7 +208,8 @@ const ControlDef kSelectorControl = {316u,
 const uint32_t kExchangeBlockId = 5u;
 const uint32_t kControlBlockId = 7u;
 
-/* Writes the level control dictionary. */
+/* Writes the level control dictionary (16G102: integer FourCC keys and
+ * range map wrapped in a CFArray of CFDictionary). */
 void writeLevel(Builder *b, const char *key, uint32_t control_id,
                 uint16_t *root) {
   const uint16_t rm[4] = {bSint32(b, "start int value", kVolumeMin),
@@ -217,22 +218,24 @@ void writeLevel(Builder *b, const char *key, uint32_t control_id,
                           bSint32(b, "integer steps", kVolumeMax),
                           bUint64(b, "db per step",
                                   static_cast<uint64_t>(kDbPerStepQ32))};
+  const uint16_t rm_entry = bDict(b, nullptr, rm, 4u);
+  const uint16_t rm_arr[1] = {rm_entry};
   const uint16_t m[6] = {bSint32(b, "control ID", control_id),
-                         bString(b, "class", "levl"),
-                         bString(b, "base class", "vlme"),
-                         bString(b, "scope", "outp"),
+                         bSint32(b, "class", kFourccLevl),
+                         bSint32(b, "base class", kFourccVlme),
+                         bSint32(b, "scope", kFourccOutp),
                          bSint32(b, "element", kControlElementMain),
-                         bDict(b, "range map", rm, 4u)};
+                         bArray(b, "range map", rm_arr, 1u)};
   *root = bDict(b, key, m, 6u);
 }
 
-/* Writes a mute / data-mute control dictionary (5 keys). */
+/* Writes a mute / data-mute control dictionary (5 keys, integer FourCCs). */
 void writeMute(Builder *b, const char *key, uint32_t control_id,
-               const char *cls, uint16_t *root) {
+               uint32_t class_fourcc, uint16_t *root) {
   const uint16_t m[5] = {bSint32(b, "control ID", control_id),
-                         bString(b, "class", cls),
-                         bString(b, "base class", "togl"),
-                         bString(b, "scope", "outp"),
+                         bSint32(b, "class", class_fourcc),
+                         bSint32(b, "base class", kFourccTogl),
+                         bSint32(b, "scope", kFourccOutp),
                          bSint32(b, "element", kControlElementMain)};
   *root = bDict(b, key, m, 5u);
 }
@@ -251,18 +254,18 @@ void writeSelector(Builder *b, const char *key, uint32_t control_id,
   const uint16_t sels[2] = {d0, d1};
   const uint16_t arr = bArray(b, "selectors", sels, 2u);
   const uint16_t m[6] = {bSint32(b, "control ID", control_id),
-                         bString(b, "class", "slct"),
-                         bString(b, "base class", "slct"),
-                         bString(b, "scope", "glob"),
+                         bSint32(b, "class", kFourccSlct),
+                         bSint32(b, "base class", kFourccSlct),
+                         bSint32(b, "scope", kFourccGlob),
                          bSint32(b, "element", kControlElementMain), arr};
   *root = bDict(b, key, m, 6u);
 }
 
-/* Writes one 8-key format dictionary; returns its node. */
+/* Writes one 8-key current format dictionary (format ID is SInt32 FourCC). */
 uint16_t writeFormat(Builder *b, const char *key, const Format *fmt) {
   const uint64_t rate = sampleRateQ32(fmt->sample_rate_hz);
   const uint16_t m[8] = {bUint64(b, "sample rate", rate),
-                         bString(b, "format ID", "lpcm"),
+                         bSint32(b, "format ID", kFourccLpcm),
                          bSint32(b, "format flags", fmt->format_flags),
                          bSint32(b, "bytes per packet", fmt->bytes_per_frame),
                          bSint32(b, "frames per packet", kFramesPerPacket),
@@ -273,20 +276,36 @@ uint16_t writeFormat(Builder *b, const char *key, const Format *fmt) {
   return bDict(b, key, m, 8u);
 }
 
-/* Writes a stream dictionary: 4 stream keys + available formats array
- * + current format. */
+/* Writes one 9-key available format range dictionary (ReadStreamFormatRangeDict). */
+uint16_t writeFormatRange(Builder *b, const char *key, const Format *fmt) {
+  const uint64_t rate = sampleRateQ32(fmt->sample_rate_hz);
+  const uint16_t m[9] = {bUint64(b, "min sample rate", rate),
+                         bUint64(b, "max sample rate", rate),
+                         bSint32(b, "format ID", kFourccLpcm),
+                         bSint32(b, "format flags", fmt->format_flags),
+                         bSint32(b, "bytes per packet", fmt->bytes_per_frame),
+                         bSint32(b, "frames per packet", kFramesPerPacket),
+                         bSint32(b, "bytes per frame", fmt->bytes_per_frame),
+                         bSint32(b, "channels per frame", fmt->channels),
+                         bSint32(b, "bits per channel",
+                                 fmt->bits_per_channel)};
+  return bDict(b, key, m, 9u);
+}
+
+/* Writes a stream dictionary: 4 stream keys + 9-key available formats array
+ * + 8-key current format. */
 void writeStream(Builder *b, const char *key, uint32_t stream_id,
-                 uint32_t mapping_options, const Format *fmt,
-                 uint16_t *root) {
-  const uint16_t avail_fmt = writeFormat(b, nullptr, fmt);
+                 uint32_t mapping_options, uint32_t terminal_type,
+                 const Format *fmt, uint16_t *root) {
+  const uint16_t avail_fmt = writeFormatRange(b, nullptr, fmt);
   const uint16_t avail_arr[1] = {avail_fmt};
   const uint16_t arr = bArray(b, "available formats", avail_arr, 1u);
   const uint16_t cur = writeFormat(b, "current format", fmt);
   const uint16_t m[6] = {bSint32(b, "stream ID", stream_id),
                          bSint32(b, "buffer mapping options",
                                  mapping_options),
-                         bSint32(b, "starting channel", 0u),
-                         bString(b, "terminal type", "spkr"), arr, cur};
+                         bSint32(b, "starting channel", 1u),
+                         bSint32(b, "terminal type", terminal_type), arr, cur};
   *root = bDict(b, key, m, 6u);
 }
 
@@ -561,21 +580,13 @@ Status controlDictValidate(const Dict *dict, const ControlDef *def) {
   if (dictSint32(dict, "control ID", &v) != kOk || v != def->control_id) {
     return kErrValue;
   }
-  const char *cls = nullptr;
-  FourccResult r;
-  if (dictString(dict, "class", &cls, nullptr) != kOk ||
-      fourccFromString(cls, kFourccStrictCase, &r) != kOk ||
-      r.valid == 0u || r.value != def->class_fourcc) {
+  if (dictSint32(dict, "class", &v) != kOk || v != def->class_fourcc) {
     return kErrValue;
   }
-  if (dictString(dict, "base class", &cls, nullptr) != kOk ||
-      fourccFromString(cls, kFourccStrictCase, &r) != kOk ||
-      r.valid == 0u || r.value != def->base_class_fourcc) {
+  if (dictSint32(dict, "base class", &v) != kOk || v != def->base_class_fourcc) {
     return kErrValue;
   }
-  if (dictString(dict, "scope", &cls, nullptr) != kOk ||
-      fourccFromString(cls, kFourccStrictCase, &r) != kOk ||
-      r.valid == 0u || r.value != def->scope_fourcc) {
+  if (dictSint32(dict, "scope", &v) != kOk || v != def->scope_fourcc) {
     return kErrValue;
   }
   if (dictSint32(dict, "element", &v) != kOk || v != def->element) {
@@ -602,7 +613,7 @@ Status controlDictValidate(const Dict *dict, const ControlDef *def) {
   return kOk;
 }
 
-/* 6 keys of a level control dictionary including the nested range map. */
+/* 6 keys of a level control dictionary including the range map array. */
 Status levelDictValidate(const Dict *dict) {
   if (dict == nullptr) {
     return kErrNull;
@@ -610,10 +621,19 @@ Status levelDictValidate(const Dict *dict) {
   if (controlDictValidate(dict, &kLevelControl) != kOk) {
     return kErrValue;
   }
-  Dict rm;
-  if (dictMembers(dict, "range map", &rm) != kOk) {
+  Dict rm_arr;
+  if (dictArrayItems(dict, "range map", &rm_arr) != kOk || rm_arr.count == 0u) {
     return kErrValue;
   }
+  const Kv *rm_node = memberAt(&rm_arr, 0u);
+  if (rm_node->kind != kValueDict) {
+    return kErrValue;
+  }
+  Dict rm;
+  rm.base = rm_arr.base;
+  rm.items = nullptr;
+  rm.node = rm_node;
+  rm.count = rm_node->count;
   uint32_t start_int = 0u;
   uint32_t steps = 0u;
   uint64_t start_db = 0u;
@@ -632,7 +652,7 @@ Status levelDictValidate(const Dict *dict) {
   return rangeMapValidate(&seen);
 }
 
-/* 5 keys of a mute / data-mute control. */
+/* 5 keys of a mute / data-mute control (integer FourCC fields). */
 Status muteDictValidate(const Dict *dict, uint32_t class_fourcc,
                         uint32_t base_fourcc) {
   if (dict == nullptr) {
@@ -642,21 +662,13 @@ Status muteDictValidate(const Dict *dict, uint32_t class_fourcc,
   if (dictSint32(dict, "control ID", &v) != kOk) {
     return kErrValue;
   }
-  const char *cls = nullptr;
-  FourccResult r;
-  if (dictString(dict, "class", &cls, nullptr) != kOk ||
-      fourccFromString(cls, kFourccStrictCase, &r) != kOk ||
-      r.valid == 0u || r.value != class_fourcc) {
+  if (dictSint32(dict, "class", &v) != kOk || v != class_fourcc) {
     return kErrValue;
   }
-  if (dictString(dict, "base class", &cls, nullptr) != kOk ||
-      fourccFromString(cls, kFourccStrictCase, &r) != kOk ||
-      r.valid == 0u || r.value != base_fourcc) {
+  if (dictSint32(dict, "base class", &v) != kOk || v != base_fourcc) {
     return kErrValue;
   }
-  if (dictString(dict, "scope", &cls, nullptr) != kOk ||
-      fourccFromString(cls, kFourccStrictCase, &r) != kOk ||
-      r.valid == 0u || r.value != kControlScopeOutput) {
+  if (dictSint32(dict, "scope", &v) != kOk || v != kControlScopeOutput) {
     return kErrValue;
   }
   if (dictSint32(dict, "element", &v) != kOk) {
@@ -707,7 +719,7 @@ Status selectorDictValidate(const Dict *dict) {
   return kOk;
 }
 
-/* 8 keys of the format dictionary. */
+/* 8 keys of the current format dictionary (format ID is SInt32 FourCC). */
 Status formatDictValidate(const Dict *dict, const Format *expect) {
   if (dict == nullptr || expect == nullptr) {
     return kErrNull;
@@ -720,14 +732,10 @@ Status formatDictValidate(const Dict *dict, const Format *expect) {
       rate != sampleRateQ32(expect->sample_rate_hz)) {
     return kErrValue;
   }
-  const char *id = nullptr;
-  FourccResult r;
-  if (dictString(dict, "format ID", &id, nullptr) != kOk ||
-      fourccFromString(id, kFourccStrictCase, &r) != kOk || r.valid == 0u ||
-      r.value != kFourccLpcm) {
+  uint32_t v = 0u;
+  if (dictSint32(dict, "format ID", &v) != kOk || v != kFourccLpcm) {
     return kErrValue;
   }
-  uint32_t v = 0u;
   if (dictSint32(dict, "format flags", &v) != kOk ||
       v != expect->format_flags) {
     return kErrValue;
@@ -755,10 +763,61 @@ Status formatDictValidate(const Dict *dict, const Format *expect) {
   return kOk;
 }
 
-/* Stream dictionary: 4 stream keys + available formats + current format. */
+/* 9 keys of an available format range dictionary (ReadStreamFormatRangeDict). */
+Status formatRangeDictValidate(const Dict *dict, const Format *expect) {
+  if (dict == nullptr || expect == nullptr) {
+    return kErrNull;
+  }
+  if (dict->count != 9u) {
+    return kErrValue;
+  }
+  const uint64_t expected_rate = sampleRateQ32(expect->sample_rate_hz);
+  uint64_t min_rate = 0u;
+  uint64_t max_rate = 0u;
+  if (dictUint64(dict, "min sample rate", &min_rate) != kOk ||
+      min_rate != expected_rate) {
+    return kErrValue;
+  }
+  if (dictUint64(dict, "max sample rate", &max_rate) != kOk ||
+      max_rate != expected_rate) {
+    return kErrValue;
+  }
+  uint32_t v = 0u;
+  if (dictSint32(dict, "format ID", &v) != kOk || v != kFourccLpcm) {
+    return kErrValue;
+  }
+  if (dictSint32(dict, "format flags", &v) != kOk ||
+      v != expect->format_flags) {
+    return kErrValue;
+  }
+  if (dictSint32(dict, "bytes per packet", &v) != kOk ||
+      v != expect->bytes_per_frame) {
+    return kErrValue;
+  }
+  if (dictSint32(dict, "frames per packet", &v) != kOk ||
+      v != kFramesPerPacket) {
+    return kErrValue;
+  }
+  if (dictSint32(dict, "bytes per frame", &v) != kOk ||
+      v != expect->bytes_per_frame) {
+    return kErrValue;
+  }
+  if (dictSint32(dict, "channels per frame", &v) != kOk ||
+      v != expect->channels) {
+    return kErrValue;
+  }
+  if (dictSint32(dict, "bits per channel", &v) != kOk ||
+      v != expect->bits_per_channel) {
+    return kErrValue;
+  }
+  return kOk;
+}
+
+/* Stream dictionary: 4 stream keys + 9-key available formats + 8-key current format. */
 Status streamDictValidate(const Dict *dict, const Format *expect,
                           uint32_t expected_stream_id,
-                          uint32_t expected_mapping_options) {
+                          uint32_t expected_mapping_options,
+                          uint32_t expected_terminal_type) {
   if (dict == nullptr || expect == nullptr) {
     return kErrNull;
   }
@@ -773,13 +832,12 @@ Status streamDictValidate(const Dict *dict, const Format *expect,
     return kErrValue;
   }
   uint32_t v = 0u;
-  if (dictSint32(dict, "starting channel", &v) != kOk) {
+  if (dictSint32(dict, "starting channel", &v) != kOk || v == 0u) {
     return kErrValue;
   }
-  const char *term = nullptr;
-  FourccResult r;
-  if (dictString(dict, "terminal type", &term, nullptr) != kOk ||
-      fourccFromString(term, kFourccStrictCase, &r) != kOk || r.valid == 0u) {
+  uint32_t term = 0u;
+  if (dictSint32(dict, "terminal type", &term) != kOk ||
+      term != expected_terminal_type) {
     return kErrValue;
   }
   Dict fmts;
@@ -796,7 +854,7 @@ Status streamDictValidate(const Dict *dict, const Format *expect,
   format.items = nullptr;
   format.node = f;
   format.count = f->count;
-  if (formatDictValidate(&format, expect) != kOk) {
+  if (formatRangeDictValidate(&format, expect) != kOk) {
     return kErrValue;
   }
   Dict cur;
@@ -821,9 +879,12 @@ Status deviceDescBuild(DeviceDesc *desc, const Config *cfg, Builder *b) {
   desc->config = *cfg;
   formatDefault(&desc->format);
   desc->format.format_flags = cfg->format_flags;
+  inputFormatDefault(&desc->input_format);
+  desc->input_format.format_flags = cfg->format_flags;
 
   uint16_t root = 0u;
   uint16_t stream = 0u;
+  uint16_t in_stream = 0u;
   uint16_t format_node = 0u;
   uint16_t level = 0u;
   uint16_t mute = 0u;
@@ -833,39 +894,46 @@ Status deviceDescBuild(DeviceDesc *desc, const Config *cfg, Builder *b) {
   uint16_t ctrl = 0u;
 
   writeStream(b, nullptr, cfg->output_stream_id, cfg->buffer_mapping_options,
-              &desc->format, &stream);
+              kFourccIspk, &desc->format, &stream);
+  writeStream(b, nullptr, cfg->input_stream_id, cfg->buffer_mapping_options,
+              kFourccImic, &desc->input_format, &in_stream);
   format_node = writeFormat(b, nullptr, &desc->format);
   writeLevel(b, nullptr, cfg->level_id, &level);
-  writeMute(b, nullptr, cfg->mute_id, cfg->mute_class, &mute);
-  writeMute(b, nullptr, cfg->data_mute_id, "dmut", &dmut);
+  const ControlDef mute_def = muteControlDef(cfg);
+  writeMute(b, nullptr, cfg->mute_id, mute_def.class_fourcc, &mute);
+  writeMute(b, nullptr, cfg->data_mute_id, kFourccDmut, &dmut);
   writeSelector(b, nullptr, kSelectorControl.control_id, &sel);
 
   const uint16_t ex_m[3] = {bSint32(b, "block ID", kExchangeBlockId),
-                            bString(b, "class", "blok"),
+                            bSint32(b, "class", kFourccBlok),
                             bSint32(b, "mapping options",
                                     cfg->buffer_mapping_options)};
   exch = bDict(b, nullptr, ex_m, 3u);
   const uint16_t ct_m[3] = {bSint32(b, "block ID", kControlBlockId),
-                            bString(b, "class", "blok"),
+                            bSint32(b, "class", kFourccBlok),
                             bSint32(b, "mapping options",
                                     cfg->buffer_mapping_options)};
   ctrl = bDict(b, nullptr, ct_m, 3u);
 
   /* Device dictionary members must be contiguous so deviceDict can
    * return a plain {items, count} view: class, device UID, is private,
-   * output streams array, controls array, then the root node. */
+   * output streams array, input streams array, controls array, then root. */
   const uint16_t outs[1] = {stream};
+  const uint16_t ins[1] = {in_stream};
   const uint16_t controls[4] = {level, mute, dmut, sel};
   const uint16_t cls_node = bString(b, "class", "IOAudio2Device");
   const uint16_t uid_node = bString(b, "device UID", cfg->device_uid);
   const uint16_t priv_node = bBool(b, "is private", 0u);
   const uint16_t out_arr = bArray(b, "output streams", outs, 1u);
+  const uint16_t in_arr = bArray(b, "input streams", ins, 1u);
   const uint16_t ctrl_arr = bArray(b, "controls", controls, 4u);
-  const uint16_t dev[5] = {cls_node, uid_node, priv_node, out_arr, ctrl_arr};
-  root = bDict(b, "device", dev, 5u);
+  const uint16_t dev[6] = {cls_node, uid_node, priv_node,
+                           out_arr, in_arr, ctrl_arr};
+  root = bDict(b, "device", dev, 6u);
 
   desc->device_root = root;
   desc->stream_root = stream;
+  desc->input_stream_root = in_stream;
   desc->format_root = format_node;
   desc->level_root = level;
   desc->mute_root = mute;
@@ -915,7 +983,24 @@ Status deviceDictValidate(const Dict *dict, const Config *cfg,
   stream.node = memberAt(&outs, 0);
   stream.count = memberAt(&outs, 0)->count;
   if (streamDictValidate(&stream, expect, cfg->output_stream_id,
-                         cfg->buffer_mapping_options) != kOk) {
+                         cfg->buffer_mapping_options, kFourccIspk) != kOk) {
+    return kErrValue;
+  }
+  Dict ins;
+  if (dictArrayItems(dict, "input streams", &ins) != kOk ||
+      ins.count == 0u || memberAt(&ins, 0)->kind != kValueDict) {
+    return kErrValue;
+  }
+  Dict in_stream;
+  in_stream.base = ins.base;
+  in_stream.items = nullptr;
+  in_stream.node = memberAt(&ins, 0);
+  in_stream.count = memberAt(&ins, 0)->count;
+  Format in_expect;
+  inputFormatDefault(&in_expect);
+  in_expect.format_flags = expect->format_flags;
+  if (streamDictValidate(&in_stream, &in_expect, cfg->input_stream_id,
+                         cfg->buffer_mapping_options, kFourccImic) != kOk) {
     return kErrValue;
   }
   Dict ctrl;
@@ -1023,11 +1108,23 @@ Status deviceInit(Device *d, uint8_t *ring, uint32_t ring_frames,
   d->layout = layout;
   d->config = *cfg;
   d->status_mapped = &d->status;
+  d->has_input_stream = 1u;
   d->exchange_block_id = kExchangeBlockId;
   d->control_block_id = kControlBlockId;
   d->io_buffer_frame_size = kIoBufferFrameSize;
   sinkInit(&d->sink, ring, ring_frames, cfg->output_stream_id);
   statusPublish(&d->status, 0u, 0u);
+  return kOk;
+}
+
+Status deviceSetInputRing(Device *d, const uint8_t *ring,
+                          uint32_t ring_frames) {
+  if (d == nullptr || ring == nullptr || ring_frames == 0u) {
+    return kErrNull;
+  }
+  d->has_input_stream = 1u;
+  d->input_ring = ring;
+  d->input_ring_frames = ring_frames;
   return kOk;
 }
 
@@ -1062,11 +1159,22 @@ Status deviceSetStreamFormat(Device *d, uint32_t stream_id, const Asbd *asbd) {
   if (d->gated == 0u) {
     return kErrGate;
   }
-  const Status st = sinkSetStreamFormat(&d->sink, stream_id, asbd);
-  if (st == kOk) {
-    d->format_changes++;
+  if (stream_id == d->config.output_stream_id) {
+    const Status st = sinkSetStreamFormat(&d->sink, stream_id, asbd);
+    if (st == kOk) {
+      d->format_changes++;
+    }
+    return st;
   }
-  return st;
+  if (d->has_input_stream != 0u && stream_id == d->config.input_stream_id) {
+    if (!inputAsbdIsSupported(asbd)) {
+      return kErrFormat;
+    }
+    d->input_format_changes++;
+    d->format_changes++;
+    return kOk;
+  }
+  return kErrStream;
 }
 
 Status deviceSetStreamActive(Device *d, uint32_t stream_id, uint32_t active) {
@@ -1076,7 +1184,14 @@ Status deviceSetStreamActive(Device *d, uint32_t stream_id, uint32_t active) {
   if (d->gated == 0u) {
     return kErrGate;
   }
-  return sinkSetStreamActive(&d->sink, stream_id, active);
+  if (stream_id == d->config.output_stream_id) {
+    return sinkSetStreamActive(&d->sink, stream_id, active);
+  }
+  if (d->has_input_stream != 0u && stream_id == d->config.input_stream_id) {
+    d->input_stream_active = (active != 0u) ? 1u : 0u;
+    return kOk;
+  }
+  return kErrStream;
 }
 
 Status deviceSetControlValue(Device *d, uint32_t control_id, uint32_t value,
@@ -1176,13 +1291,20 @@ Status deviceMapMemory(Device *d, uint32_t type, const uint8_t **base,
     return kOk;
   }
   if (dec.kind == kMapKindStream) {
-    if (dec.id != d->sink.stream_id) {
-      return kErrStream;
+    if (dec.id == d->sink.stream_id) {
+      *base = d->sink.ring;
+      *bytes = d->sink.ring_frames * d->sink.format.bytes_per_frame;
+      d->map_calls++;
+      return kOk;
     }
-    *base = d->sink.ring;
-    *bytes = d->sink.ring_frames * d->sink.format.bytes_per_frame;
-    d->map_calls++;
-    return kOk;
+    if (d->has_input_stream != 0u && d->input_ring != nullptr &&
+        dec.id == d->config.input_stream_id) {
+      *base = d->input_ring;
+      *bytes = d->input_ring_frames * kInputBytesPerFrame;
+      d->map_calls++;
+      return kOk;
+    }
+    return kErrStream;
   }
   /* Exchange / control blocks: announced, not backed by a mapping. */
   *base = nullptr;
@@ -1341,7 +1463,13 @@ Status deviceDispatch(Device *d, uint32_t selector, uint32_t scalar_in,
       if (asbd == nullptr || struct_in_bytes != 40u) {
         return kErrArgLength;
       }
-      return deviceSetStreamFormat(d, d->config.output_stream_id, asbd);
+      if (asbdIsSupported(asbd)) {
+        return deviceSetStreamFormat(d, d->config.output_stream_id, asbd);
+      }
+      if (d->has_input_stream != 0u && inputAsbdIsSupported(asbd)) {
+        return deviceSetStreamFormat(d, d->config.input_stream_id, asbd);
+      }
+      return kErrFormat;
     }
     case kSelectorSetStreamActive: {
       if (scalars == nullptr) {
@@ -1353,15 +1481,24 @@ Status deviceDispatch(Device *d, uint32_t selector, uint32_t scalar_in,
       if (scalars == nullptr) {
         return kErrNull;
       }
-      if (scalars[0] != d->config.output_stream_id) {
-        return kErrStream;
+      if (scalars[0] == d->config.output_stream_id) {
+        if (scalar_out_values != nullptr) {
+          scalar_out_values[0] = kIoBufferFrameSize;
+          scalar_out_values[1] = kRingBytes;
+        }
+        d->map_calls++;
+        return kOk;
       }
-      if (scalar_out_values != nullptr) {
-        scalar_out_values[0] = kIoBufferFrameSize;
-        scalar_out_values[1] = kRingBytes;
+      if (d->has_input_stream != 0u && d->input_ring != nullptr &&
+          scalars[0] == d->config.input_stream_id) {
+        if (scalar_out_values != nullptr) {
+          scalar_out_values[0] = d->input_ring_frames;
+          scalar_out_values[1] = d->input_ring_frames * kInputBytesPerFrame;
+        }
+        d->map_calls++;
+        return kOk;
       }
-      d->map_calls++;
-      return kOk;
+      return kErrStream;
     }
     case kSelectorStartIOWithFlags: {
       if (scalars == nullptr) {

@@ -371,6 +371,9 @@ bool KimitkAudioNullSinkDevice::init(OSDictionary *dictionary) {
   _ring = nullptr;
   _ringFrames = 0u;
   _ringMem = nullptr;
+  _inputRing = nullptr;
+  _inputRingFrames = 0u;
+  _inputRingMem = nullptr;
   _statusMem = nullptr;
   _started = false;
   _clients = 0u;
@@ -381,6 +384,10 @@ void KimitkAudioNullSinkDevice::releaseResources() {
   if (_ringMem != nullptr) {
     _ringMem->release();
     _ringMem = nullptr;
+  }
+  if (_inputRingMem != nullptr) {
+    _inputRingMem->release();
+    _inputRingMem = nullptr;
   }
   if (_statusMem != nullptr) {
     _statusMem->release();
@@ -396,6 +403,8 @@ void KimitkAudioNullSinkDevice::releaseResources() {
   }
   _ring = nullptr;
   _ringFrames = 0u;
+  _inputRing = nullptr;
+  _inputRingFrames = 0u;
   _started = false;
 }
 
@@ -457,6 +466,23 @@ bool KimitkAudioNullSinkDevice::start(IOService *provider) {
   }
   _ringFrames = kIoBufferFrameSize;
 
+  /* Input PCM ring: zero-filled 1ch 48 kHz 16-bit silence buffer. Never
+   * populated with fabricated hardware ADC samples. */
+  _inputRingMem = IOBufferMemoryDescriptor::withOptions(
+      kIODirectionInOut | kIOMemoryKernelUserShared, kInputRingBytes,
+      page_size);
+  if (_inputRingMem == nullptr) {
+    return failStart(provider);
+  }
+  _inputRing = static_cast<uint8_t *>(_inputRingMem->getBytesNoCopy());
+  if (_inputRing == nullptr || _inputRingMem->getLength() < kInputRingBytes) {
+    return failStart(provider);
+  }
+  for (uint32_t i = 0u; i < kInputRingBytes; ++i) {
+    _inputRing[i] = 0u;
+  }
+  _inputRingFrames = kIoBufferFrameSize;
+
   _device =
       static_cast<qcom_audio_nullsink::Device *>(IOMalloc(sizeof(Device)));
   if (_device == nullptr) {
@@ -468,6 +494,9 @@ bool KimitkAudioNullSinkDevice::start(IOService *provider) {
   }
   if (qcomAudioNullSinkInit(_device, _ring, _ringFrames, kStatusV2Bytes, 1,
                             &cfg) != kOk) {
+    return failStart(provider);
+  }
+  if (deviceSetInputRing(_device, _inputRing, _inputRingFrames) != kOk) {
     return failStart(provider);
   }
   if (qcomAudioNullSinkDescribe(_device) != kOk) {
@@ -560,6 +589,13 @@ uint32_t KimitkAudioNullSinkDevice::outputStreamId() const {
   return _device->config.output_stream_id;
 }
 
+uint32_t KimitkAudioNullSinkDevice::inputStreamId() const {
+  if (_device == nullptr) {
+    return qcom_audio_nullsink::kDefaultInputStreamId;
+  }
+  return _device->config.input_stream_id;
+}
+
 /* IORegistry properties: the v3 device dictionary members plus the
  * optional properties the contract lists. "class" is not published as a
  * property: the IORegistry class string comes from the meta class name.
@@ -603,6 +639,15 @@ bool KimitkAudioNullSinkDevice::publishProperties() {
   }
   ok = setProperty("output streams", streams);
   streams->release();
+  if (!ok) {
+    return false;
+  }
+  OSObject *inStreams = copyMember(&root, "input streams");
+  if (inStreams == nullptr) {
+    return false;
+  }
+  ok = setProperty("input streams", inStreams);
+  inStreams->release();
   if (!ok) {
     return false;
   }
@@ -779,13 +824,29 @@ IOReturn KimitkAudioNullSinkDevice::mapClientMemory(UInt32 type,
     return kIOReturnSuccess;
   }
   if (dec.kind == kMapKindStream) {
-    if (bytes != kRingBytes || base != _ring || _ringMem == nullptr) {
+    IOMemoryDescriptor *desc = nullptr;
+    if (dec.id == _device->config.output_stream_id) {
+      if (bytes != kRingBytes || base != _ring || _ringMem == nullptr) {
+        IOLockUnlock(_lock);
+        native_qcom_audio_stats.memory_refused++;
+        return kIOReturnNoMemory;
+      }
+      _ringMem->retain();
+      desc = _ringMem;
+    } else if (dec.id == _device->config.input_stream_id) {
+      if (bytes != kInputRingBytes || base != _inputRing ||
+          _inputRingMem == nullptr) {
+        IOLockUnlock(_lock);
+        native_qcom_audio_stats.memory_refused++;
+        return kIOReturnNoMemory;
+      }
+      _inputRingMem->retain();
+      desc = _inputRingMem;
+    } else {
       IOLockUnlock(_lock);
       native_qcom_audio_stats.memory_refused++;
-      return kIOReturnNoMemory;
+      return kIOReturnNotFound;
     }
-    _ringMem->retain();
-    IOMemoryDescriptor *desc = _ringMem;
     /* Mapping options come from the stream dictionary key
      * "buffer mapping options" (contract 3: default 1). */
     const uint32_t mapOptions = _device->config.buffer_mapping_options;
