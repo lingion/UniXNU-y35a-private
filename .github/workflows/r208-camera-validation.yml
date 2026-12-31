@@ -89,7 +89,7 @@ jobs:
         run: python scripts/ci/compile_r208_camera_bundle.py check --repo-root .
       - name: CameraBundle contract tests
         run: |
-          python -m pip install --quiet pytest
+          python -m pip install --quiet pytest pyyaml
           python -m pytest -q tests/test_y35a_qcom_camera.py tests/test_native_xnu_build_contract.py
 
   camera-bundle:

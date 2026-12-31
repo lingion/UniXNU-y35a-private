@@ -87,7 +87,7 @@ jobs:
         run: python scripts/ci/compile_r208_gpu_bundle.py check --repo-root .
       - name: GpuA306Bundle contract tests
         run: |
-          python -m pip install --quiet pytest
+          python -m pip install --quiet pytest pyyaml
           python -m pytest -q tests/test_y35a_qcom_gpu_a306.py tests/test_native_xnu_build_contract.py
 
   gpu-bundle:
