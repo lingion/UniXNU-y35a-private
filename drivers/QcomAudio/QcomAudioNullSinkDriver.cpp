@@ -834,7 +834,7 @@ bool KimitkAudioNullSinkUserClient::initWithTask(task_t owningTask,
 }
 
 bool KimitkAudioNullSinkUserClient::start(IOService *provider) {
-  _owner = OSDynamicCast<KimitkAudioNullSinkDevice>(provider);
+  _owner = OSDynamicCast(KimitkAudioNullSinkDevice, provider);
   if (_owner == nullptr) {
     return false;
   }

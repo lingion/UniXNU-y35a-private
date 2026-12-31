@@ -67,7 +67,7 @@ void check(int cond, const char *what, int line) {
 
 std::string propString(KimitkAudioNullSinkDevice *dev, const char *key) {
   OSObject *o = dev->getProperty(key);
-  OSString *s = OSDynamicCast<OSString>(o);
+  OSString *s = OSDynamicCast(OSString, o);
   if (s == nullptr) {
     return std::string("<missing>");
   }
@@ -76,7 +76,7 @@ std::string propString(KimitkAudioNullSinkDevice *dev, const char *key) {
 
 bool propNumber(KimitkAudioNullSinkDevice *dev, const char *key,
                 unsigned long long *value, unsigned int *bits) {
-  OSNumber *n = OSDynamicCast<OSNumber>(dev->getProperty(key));
+  OSNumber *n = OSDynamicCast(OSNumber, dev->getProperty(key));
   if (n == nullptr) {
     return false;
   }
@@ -86,7 +86,7 @@ bool propNumber(KimitkAudioNullSinkDevice *dev, const char *key,
 }
 
 bool propBool(KimitkAudioNullSinkDevice *dev, const char *key, bool *value) {
-  OSBoolean *b = OSDynamicCast<OSBoolean>(dev->getProperty(key));
+  OSBoolean *b = OSDynamicCast(OSBoolean, dev->getProperty(key));
   if (b == nullptr) {
     return false;
   }
@@ -95,21 +95,21 @@ bool propBool(KimitkAudioNullSinkDevice *dev, const char *key, bool *value) {
 }
 
 OSArray *propArray(KimitkAudioNullSinkDevice *dev, const char *key) {
-  return OSDynamicCast<OSArray>(dev->getProperty(key));
+  return OSDynamicCast(OSArray, dev->getProperty(key));
 }
 
 OSDictionary *arrayDict(OSArray *arr, unsigned int index) {
   if (arr == nullptr) {
     return nullptr;
   }
-  return OSDynamicCast<OSDictionary>(arr->getObject(index));
+  return OSDynamicCast(OSDictionary, arr->getObject(index));
 }
 
 unsigned long long dictU64(OSDictionary *d, const char *key) {
   if (d == nullptr) {
     return 0xdeadbeefull;
   }
-  OSNumber *n = OSDynamicCast<OSNumber>(d->getObject(key));
+  OSNumber *n = OSDynamicCast(OSNumber, d->getObject(key));
   return n == nullptr ? 0xdeadbeefull : n->unsignedLongLongValue();
 }
 
@@ -117,7 +117,7 @@ unsigned int dictU32(OSDictionary *d, const char *key) {
   if (d == nullptr) {
     return 0xdeadbeefu;
   }
-  OSNumber *n = OSDynamicCast<OSNumber>(d->getObject(key));
+  OSNumber *n = OSDynamicCast(OSNumber, d->getObject(key));
   return n == nullptr ? 0xdeadbeefu : n->unsignedValue();
 }
 
@@ -125,7 +125,7 @@ unsigned int dictBits(OSDictionary *d, const char *key) {
   if (d == nullptr) {
     return 0u;
   }
-  OSNumber *n = OSDynamicCast<OSNumber>(d->getObject(key));
+  OSNumber *n = OSDynamicCast(OSNumber, d->getObject(key));
   return n == nullptr ? 0u : n->numberOfBits();
 }
 
@@ -133,7 +133,7 @@ std::string dictStr(OSDictionary *d, const char *key) {
   if (d == nullptr) {
     return std::string("<no dict>");
   }
-  OSString *s = OSDynamicCast<OSString>(d->getObject(key));
+  OSString *s = OSDynamicCast(OSString, d->getObject(key));
   if (s == nullptr) {
     return std::string("<missing>");
   }
@@ -450,7 +450,7 @@ void testEnabled() {
   CHECK(dictU32(stream, "starting channel") == 0u);
   CHECK(dictStr(stream, "terminal type") == "spkr");
 
-  OSArray *formats = OSDynamicCast<OSArray>(stream == nullptr ? nullptr
+  OSArray *formats = OSDynamicCast(OSArray, stream == nullptr ? nullptr
                                                               : stream->getObject("available formats"));
   CHECK(formats != nullptr && formats->getCount() == 1u);
   OSDictionary *fmt = arrayDict(formats, 0u);
@@ -472,7 +472,7 @@ void testEnabled() {
   CHECK(dictU32(fmt, "channels per frame") == kChannelsPerFrame);
   CHECK(dictU32(fmt, "bits per channel") == kBitsPerChannel);
 
-  OSDictionary *cur = OSDynamicCast<OSDictionary>(
+  OSDictionary *cur = OSDynamicCast(OSDictionary,
       stream == nullptr ? nullptr : stream->getObject("current format"));
   CHECK(cur != nullptr && cur->getCount() == 8u);
   CHECK(dictU64(cur, "sample rate") == sampleRateQ32(kSampleRateHz));
@@ -495,7 +495,7 @@ void testEnabled() {
   CHECK(dictStr(c0, "base class") == "vlme");
   CHECK(dictStr(c0, "scope") == "outp");
   CHECK(dictU32(c0, "element") == 0u);
-  OSDictionary *rm = OSDynamicCast<OSDictionary>(
+  OSDictionary *rm = OSDynamicCast(OSDictionary,
       c0 == nullptr ? nullptr : c0->getObject("range map"));
   CHECK(rm != nullptr && rm->getCount() == 4u);
   CHECK(dictU32(rm, "start int value") == 0u);
@@ -524,7 +524,7 @@ void testEnabled() {
   CHECK(dictStr(c3, "class") == "slct");
   CHECK(dictStr(c3, "base class") == "slct");
   CHECK(dictStr(c3, "scope") == "glob");
-  OSArray *sels = OSDynamicCast<OSArray>(
+  OSArray *sels = OSDynamicCast(OSArray,
       c3 == nullptr ? nullptr : c3->getObject("selectors"));
   CHECK(sels != nullptr && sels->getCount() == 2u);
   OSDictionary *s0 = arrayDict(sels, 0u);
@@ -597,7 +597,7 @@ void testEnabled() {
     /* the 5-argument form delegates to the 4-argument form */
     CHECK(dev->newUserClient(0, nullptr, 0, nullptr, &uc) == kIOReturnSuccess);
     CHECK(uc != nullptr);
-    CHECK(OSDynamicCast<KimitkAudioNullSinkUserClient>(uc) != nullptr);
+    CHECK(OSDynamicCast(KimitkAudioNullSinkUserClient, uc) != nullptr);
     CHECK(mock_object_conforms(uc, "KimitkAudioNullSinkUserClient"));
     CHECK(mock_object_conforms(uc, "IOAudio2DeviceUserClient"));
     CHECK(mock_object_conforms(uc, "IOUserClient"));

@@ -145,7 +145,7 @@ class KimitkAudioNullSinkDevice : public IOAudio2Device {
   qcom_audio_nullsink::Device *_device;
   uint8_t *_ring;                 /* kRingBytes, owned by _ringMem */
   uint32_t _ringFrames;
-  IOMemoryDescriptor *_ringMem;   /* wraps _ring for the stream mapping */
+  IOBufferMemoryDescriptor *_ringMem; /* wraps _ring for the stream mapping */
   IOMemoryDescriptor *_statusMem; /* wraps status_mapped->wire (40 B), made once */
   bool _started;                  /* registerService() was called */
   uint32_t _clients;

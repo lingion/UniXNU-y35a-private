@@ -57,13 +57,13 @@ class OSObject {
   mutable int _retain;
 };
 
-template <typename T>
-inline T *OSDynamicCast(const OSObject *object) {
-  return (object != 0 && T::metaClass() != 0 &&
-          OSObject::instanceOf(object, T::metaClass()))
-             ? static_cast<T *>(const_cast<OSObject *>(object))
-             : 0;
-}
+/* Dynamic cast macro matching XNU 4903 libkern/c++/OSMetaClass.h (no RTTI). */
+#define OSDynamicCast(type, inst)                                         \
+  (((inst) != 0 && type::metaClass() != 0 &&                              \
+    OSObject::instanceOf((inst), type::metaClass()))                      \
+       ? static_cast<type *>(                                             \
+             const_cast<OSObject *>(static_cast<const OSObject *>(inst))) \
+       : static_cast<type *>(0))
 
 /* The real libkern macro ends with a member declaration (a semicolon), so
  * call sites write OSDeclareDefaultStructors(C) with no trailing ';'
