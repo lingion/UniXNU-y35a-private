@@ -72,6 +72,12 @@ int mock_batt_timer_fire();
 uint32_t mock_batt_update_status_calls();
 uint32_t mock_batt_update_status_flushes();
 void mock_batt_reset_timer_counters();
+uint32_t mock_batt_notifier_live();
+uint32_t mock_batt_notifier_removed();
+const char *mock_batt_notifier_type();
+const char *mock_batt_notifier_match_class();
+int mock_batt_fire_boot_ready();
+void mock_batt_reset_notifier_counters();
 }
 
 #endif  // MOCK_IOKIT_HOST_H

@@ -86,6 +86,7 @@ struct PublishedKey {
 
 class IOWorkLoop;
 class IOTimerEventSource;
+class IONotifier;
 
 class KimitkBatteryPowerSource : public IOPMPowerSource {
   OSDeclareDefaultStructors(KimitkBatteryPowerSource)
@@ -125,6 +126,7 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
    * is undefined behaviour. */
   bool gateOpen() const { return _gate_open != 0u; }
   bool started() const { return _started != 0u; }
+  bool deferredWaiting() const { return _boot_notifier != nullptr; }
   bool refreshArmed() const { return _refresh_timer != nullptr; }
   uint32_t refreshTicks() const { return _refresh_ticks; }
   const y35a_iopm_ps_result_t *lastResult() const { return &_last; }
@@ -148,6 +150,11 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
   bool budgetAllow();
   bool bindPublished(const y35a_iopm_ps_result_t *r,
                      y35a_iopm_ps_published_key_t *pub, unsigned int *count);
+  void registerBootNotifier();
+  void removeBootNotifier();
+  static bool onBootReadyMatch(void *target, void *refCon,
+                               IOService *newService, IONotifier *notifier);
+  void handleBootReadyMatch();
   void startRefreshTimer();
   void stopRefreshTimer();
   static void onRefreshTimer(OSObject *owner, IOTimerEventSource *sender);
@@ -155,6 +162,7 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
 
   qcom_battery_driver::ReadFn _read_fn;
   void *_read_ctx;
+  IONotifier *_boot_notifier;
   IOWorkLoop *_refresh_loop;
   IOTimerEventSource *_refresh_timer;
   uint32_t _refresh_step;
@@ -182,6 +190,7 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
   uint8_t _logged_rejected;
   uint8_t _refresh_stopping;
   uint8_t _refresh_armed;
+  uint8_t _deferred_armed;
 };
 
 /* Filled in by the driver at link time (C linkage: one instance per kernel

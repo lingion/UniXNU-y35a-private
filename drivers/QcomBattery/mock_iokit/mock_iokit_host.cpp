@@ -78,6 +78,15 @@ uint32_t g_timer_remove = 0;
 uint32_t g_update_status_calls = 0;
 uint32_t g_update_status_flushes = 0;
 IOTimerEventSource *g_last_timer = nullptr;
+IONotifier *g_last_notifier = nullptr;
+uint32_t g_notifier_live = 0;
+uint32_t g_notifier_removed = 0;
+std::string g_notifier_type;
+std::string g_notifier_match_class;
+IOServiceMatchingNotificationHandler g_notifier_handler = nullptr;
+void *g_notifier_target = nullptr;
+void *g_notifier_ref = nullptr;
+bool g_notifier_enabled = false;
 
 std::string g_boot_key;
 unsigned long long g_boot_value = 0;
@@ -1230,7 +1239,96 @@ void mock_batt_reset_timer_counters() {
   g_update_status_flushes = 0;
 }
 
+uint32_t mock_batt_notifier_live() { return g_notifier_live; }
+uint32_t mock_batt_notifier_removed() { return g_notifier_removed; }
+const char *mock_batt_notifier_type() { return g_notifier_type.c_str(); }
+const char *mock_batt_notifier_match_class() {
+  return g_notifier_match_class.c_str();
+}
+int mock_batt_fire_boot_ready() {
+  if (g_last_notifier == nullptr || !g_notifier_enabled ||
+      g_notifier_handler == nullptr) {
+    return 0;
+  }
+  return g_notifier_handler(g_notifier_target, g_notifier_ref, nullptr,
+                            g_last_notifier)
+             ? 1
+             : 0;
+}
+void mock_batt_reset_notifier_counters() {
+  g_notifier_removed = 0;
+  g_notifier_type.clear();
+  g_notifier_match_class.clear();
+}
+
 }  // extern "C"
+
+OSDefineMetaClassAndStructors(IONotifier, OSObject)
+
+void IONotifier::remove() {
+  if (g_last_notifier == this) {
+    g_last_notifier = nullptr;
+    g_notifier_handler = nullptr;
+    g_notifier_target = nullptr;
+    g_notifier_ref = nullptr;
+    g_notifier_enabled = false;
+  }
+  if (g_notifier_live > 0u) g_notifier_live--;
+  g_notifier_removed++;
+  release();
+}
+
+bool IONotifier::enable(bool state) {
+  bool prev = g_notifier_enabled;
+  g_notifier_enabled = state;
+  return prev;
+}
+
+void IONotifier::disable() {
+  g_notifier_enabled = false;
+}
+
+OSDictionary *IOService::serviceMatching(const char *className,
+                                         OSDictionary *table) {
+  if (className == nullptr) return nullptr;
+  OSDictionary *dict =
+      (table != nullptr) ? table : OSDictionary::withCapacity(2u);
+  if (dict == nullptr) return nullptr;
+  if (table != nullptr) dict->retain();
+  OSString *s = OSString::withCString(className);
+  if (s == nullptr) {
+    dict->release();
+    return nullptr;
+  }
+  dict->setObject("IOProviderClass", s);
+  s->release();
+  return dict;
+}
+
+IONotifier *IOService::addMatchingNotification(
+    const OSSymbol *type, OSDictionary *matching,
+    IOServiceMatchingNotificationHandler handler, void *target, void *ref,
+    SInt32 priority) {
+  (void)priority;
+  if (type == nullptr || matching == nullptr || handler == nullptr) {
+    return nullptr;
+  }
+  IONotifier *n = new IONotifier;
+  if (n == nullptr) return nullptr;
+  g_last_notifier = n;
+  g_notifier_live++;
+  g_notifier_type = type->getCStringNoCopy() ? type->getCStringNoCopy() : "";
+  OSString *cls = OSDynamicCast(OSString, matching->getObject("IOProviderClass"));
+  g_notifier_match_class =
+      (cls != nullptr && cls->getCStringNoCopy() != nullptr)
+          ? cls->getCStringNoCopy()
+          : "";
+  g_notifier_handler = handler;
+  g_notifier_target = target;
+  g_notifier_ref = ref;
+  g_notifier_enabled = true;
+  return n;
+}
 
 /* ------------------------------------------------------------------ */
 /* IOWorkLoop / IOEventSource / IOTimerEventSource                    */

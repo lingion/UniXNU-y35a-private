@@ -175,6 +175,7 @@ OSDefineMetaClassAndStructors(KimitkBatteryPowerSource, IOPMPowerSource)
 bool KimitkBatteryPowerSource::init(OSDictionary *dictionary) {
   _read_fn = nullptr;
   _read_ctx = nullptr;
+  _boot_notifier = nullptr;
   _refresh_loop = nullptr;
   _refresh_timer = nullptr;
   _refresh_step = 0u;
@@ -212,6 +213,7 @@ bool KimitkBatteryPowerSource::init(OSDictionary *dictionary) {
   _last_unverified = 0u;
   _refresh_stopping = 0u;
   _refresh_armed = 0u;
+  _deferred_armed = 0u;
   /* XNU 4903 IOPMPowerSource::init(void) takes no dictionary argument and
    * initializes IOPMPowerSource::properties via IOService::init(0). */
   (void)dictionary;
@@ -219,6 +221,9 @@ bool KimitkBatteryPowerSource::init(OSDictionary *dictionary) {
 }
 
 void KimitkBatteryPowerSource::free() {
+  __atomic_store_n(&_started, 0u, __ATOMIC_RELEASE);
+  __atomic_store_n(&_refresh_stopping, 1u, __ATOMIC_RELEASE);
+  removeBootNotifier();
   stopRefreshTimer();
   super::free();
 }
@@ -353,9 +358,11 @@ void KimitkBatteryPowerSource::refreshTick() {
     _refresh_logs++;
     native_qcom_battery_stats.logs_written++;
     int installed = 0;
+    int extConnected = 0;
     int32_t curCap = 0;
     int32_t maxCap = 0;
     (void)publishedBool(this, "BatteryInstalled", &installed);
+    (void)publishedBool(this, "ExternalConnected", &extConnected);
     (void)publishedInt(this, "CurrentCapacity", &curCap);
     (void)publishedInt(this, "MaxCapacity", &maxCap);
     const char *errStr = "<none>";
@@ -371,9 +378,9 @@ void KimitkBatteryPowerSource::refreshTick() {
         errStr = s;
       }
     }
-    IOLog("%srefresh n=%u next_ms=%u inst=%d cap=%d/%d err=%s\n",
+    IOLog("%srefresh n=%u next_ms=%u inst=%d ext=%d cap=%d/%d err=%s\n",
           kLogPrefix, static_cast<unsigned>(_refresh_ticks),
-          static_cast<unsigned>(nextDelayMs), installed,
+          static_cast<unsigned>(nextDelayMs), installed, extConnected,
           static_cast<int>(curCap), static_cast<int>(maxCap), errStr);
   } else {
     native_qcom_battery_stats.logs_suppressed++;
@@ -381,6 +388,84 @@ void KimitkBatteryPowerSource::refreshTick() {
 
   if (_refresh_timer != nullptr && _refresh_stopping == 0u) {
     (void)_refresh_timer->setTimeoutMS(nextDelayMs);
+  }
+}
+
+bool KimitkBatteryPowerSource::onBootReadyMatch(void *target, void *refCon,
+                                                IOService *newService,
+                                                IONotifier *notifier) {
+  (void)refCon;
+  (void)newService;
+  KimitkBatteryPowerSource *self =
+      static_cast<KimitkBatteryPowerSource *>(target);
+  if (self == nullptr) {
+    return false;
+  }
+  if (notifier != nullptr) {
+    notifier->disable();
+  }
+  self->handleBootReadyMatch();
+  return true;
+}
+
+void KimitkBatteryPowerSource::handleBootReadyMatch() {
+  if (__atomic_load_n(&_started, __ATOMIC_ACQUIRE) == 0u ||
+      __atomic_load_n(&_refresh_stopping, __ATOMIC_ACQUIRE) != 0u) {
+    return;
+  }
+  if (__atomic_exchange_n(&_deferred_armed, 1u, __ATOMIC_ACQ_REL) != 0u) {
+    return;
+  }
+  startRefreshTimer();
+}
+
+void KimitkBatteryPowerSource::registerBootNotifier() {
+  using namespace qcom_battery_driver;
+  __atomic_store_n(&_deferred_armed, 0u, __ATOMIC_RELEASE);
+  /* Defer IOWorkLoop/IOTimerEventSource creation and setTimeoutMS() until
+   * IOBlockStorageDriver matches (after ml_processor_register, cpu_start 1..3,
+   * and NativeSdcc ready, and right before launchd/powerd start).
+   * Uses OSSymbol("IOServiceMatched") — XNU's interned gIOMatchedNotification
+   * value — so no extra _gIO* undefined symbol enters the bundle allowlist. */
+  const OSSymbol *type = OSSymbol::withCString("IOServiceMatched");
+  OSDictionary *matching = IOService::serviceMatching("IOBlockStorageDriver");
+  if (type == nullptr || matching == nullptr) {
+    if (type != nullptr) {
+      type->release();
+    }
+    if (matching != nullptr) {
+      matching->release();
+    }
+    native_qcom_battery_stats.refresh_failures++;
+    if (budgetAllow()) {
+      IOLog("%s%s\n", kLogPrefix, kLogRefreshTimerFail);
+    }
+    return;
+  }
+  IONotifier *n = IOService::addMatchingNotification(
+      type, matching, &KimitkBatteryPowerSource::onBootReadyMatch, this,
+      nullptr, 0);
+  type->release();
+  matching->release();
+  if (n == nullptr) {
+    native_qcom_battery_stats.refresh_failures++;
+    if (budgetAllow()) {
+      IOLog("%s%s\n", kLogPrefix, kLogRefreshTimerFail);
+    }
+    return;
+  }
+  if (__atomic_load_n(&_refresh_stopping, __ATOMIC_ACQUIRE) != 0u) {
+    n->remove();
+    return;
+  }
+  _boot_notifier = n;
+}
+
+void KimitkBatteryPowerSource::removeBootNotifier() {
+  IONotifier *n = _boot_notifier;
+  _boot_notifier = nullptr;
+  if (n != nullptr) {
+    n->remove();
   }
 }
 
@@ -466,10 +551,14 @@ bool KimitkBatteryPowerSource::start(IOService *provider) {
     return false;
   }
 
-  _started = 1u;
+  __atomic_store_n(&_refresh_stopping, 0u, __ATOMIC_RELEASE);
+  __atomic_store_n(&_started, 1u, __ATOMIC_RELEASE);
   registerService();
   native_qcom_battery_stats.registered++;
-  startRefreshTimer();
+  /* Do NOT create IOWorkLoop or call setTimeoutMS() during early boot
+   * (before ml_processor_register / IOCPUInterruptController). Wait for
+   * IOBlockStorageDriver to match so SMP and timers are online first. */
+  registerBootNotifier();
 
   if (budgetAllow()) {
     IOLog("%s%s\n", kLogPrefix, kLogStartOk);
@@ -479,7 +568,9 @@ bool KimitkBatteryPowerSource::start(IOService *provider) {
 
 void KimitkBatteryPowerSource::stop(IOService *provider) {
   native_qcom_battery_stats.stop_calls++;
-  _started = 0u;
+  __atomic_store_n(&_started, 0u, __ATOMIC_RELEASE);
+  __atomic_store_n(&_refresh_stopping, 1u, __ATOMIC_RELEASE);
+  removeBootNotifier();
   stopRefreshTimer();
   super::stop(provider);
 }

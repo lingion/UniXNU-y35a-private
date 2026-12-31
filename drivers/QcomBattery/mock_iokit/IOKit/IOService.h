@@ -16,6 +16,22 @@ class OSDictionary;
 class OSSymbol;
 class IOUserClient;
 class IOMemoryDescriptor;
+class IONotifier;
+class IOService;
+
+typedef bool (*IOServiceMatchingNotificationHandler)(void *target,
+                                                     void *refCon,
+                                                     IOService *newService,
+                                                     IONotifier *notifier);
+
+class IONotifier : public OSObject {
+  OSDeclareDefaultStructors(IONotifier)
+
+ public:
+  virtual void remove();
+  virtual bool enable(bool state);
+  virtual void disable();
+};
 
 struct IOExternalMethodArguments;
 
@@ -48,6 +64,13 @@ class IOService : public OSObject {
   virtual OSDictionary *getPropertyTable() const;
   virtual bool setProperty(const OSSymbol *aKey, OSObject *anObject);
   virtual OSObject *getProperty(const OSSymbol *aKey) const;
+
+  static OSDictionary *serviceMatching(const char *className,
+                                       OSDictionary *table = 0);
+  static IONotifier *addMatchingNotification(
+      const OSSymbol *type, OSDictionary *matching,
+      IOServiceMatchingNotificationHandler handler, void *target,
+      void *ref = 0, SInt32 priority = 0);
 
  private:
   OSDictionary *_props;

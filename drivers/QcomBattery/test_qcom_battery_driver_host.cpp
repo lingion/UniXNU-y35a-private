@@ -1010,7 +1010,9 @@ void case_lifecycle() {
   CHECK_EQ_INT(d->start(nullptr), 1);
   d->stop(nullptr);
   CHECK(!d->started());
+  CHECK(!d->deferredWaiting());
   CHECK(!d->refreshArmed());
+  CHECK_EQ_INT(mock_batt_notifier_live(), 0);
   CHECK_EQ_INT(mock_batt_timer_live(), 0);
   CHECK_EQ_INT(mock_batt_workloop_live(), 0);
   CHECK_EQ_INT(mock_super_stop_calls(), 1);
@@ -1021,9 +1023,10 @@ void case_lifecycle() {
 
 void case_refresh_timer() {
   g_case = "refresh-timer";
-  /* Gate closed: zero timer, zero work loop. */
+  /* Gate closed: zero notifier, zero timer, zero work loop. */
   mock_reset_boot_arg();
   mock_batt_reset_timer_counters();
+  mock_batt_reset_notifier_counters();
   mock_log_clear();
   qcom_battery_driver::resetLogBudgetsForTest();
   native_qcom_battery_stats = qcom_battery_driver::DriverStats{};
@@ -1031,17 +1034,49 @@ void case_refresh_timer() {
     KimitkBatteryPowerSource *off = newDriver();
     CHECK(off->init(nullptr));
     CHECK(!off->start(nullptr));
+    CHECK(!off->deferredWaiting());
     CHECK(!off->refreshArmed());
+    CHECK_EQ_INT(mock_batt_notifier_live(), 0);
     CHECK_EQ_INT(mock_batt_timer_total(), 0);
     CHECK_EQ_INT(mock_batt_timer_live(), 0);
     CHECK_EQ_INT(mock_batt_workloop_live(), 0);
     freeDriver(off);
   }
 
-  /* Gate open: stepped 5s -> 15s -> 30s -> 60s -> 60s, forced flush every tick,
-   * 8-line diagnostic log cap, zero SPMI writes, clean cancel/release on stop(). */
+  /* Stop before IOBlockStorageDriver matches: removes notifier, never creates
+   * an early-boot work loop or timer. */
   mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
   mock_batt_reset_timer_counters();
+  mock_batt_reset_notifier_counters();
+  mock_log_clear();
+  qcom_battery_driver::resetLogBudgetsForTest();
+  native_qcom_battery_stats = qcom_battery_driver::DriverStats{};
+  {
+    KimitkBatteryPowerSource *early = newDriver();
+    CHECK(early->init(nullptr));
+    CHECK(early->start(nullptr));
+    CHECK(early->deferredWaiting());
+    CHECK(!early->refreshArmed());
+    CHECK_EQ_INT(mock_batt_notifier_live(), 1);
+    CHECK_EQ_INT(mock_batt_timer_total(), 0);
+    CHECK_EQ_INT(mock_batt_workloop_live(), 0);
+    CHECK(strcmp(mock_batt_notifier_type(), "IOServiceMatched") == 0);
+    CHECK(strcmp(mock_batt_notifier_match_class(), "IOBlockStorageDriver") == 0);
+    early->stop(nullptr);
+    CHECK(!early->deferredWaiting());
+    CHECK_EQ_INT(mock_batt_notifier_live(), 0);
+    CHECK_EQ_INT(mock_batt_notifier_removed(), 1);
+    CHECK_EQ_INT(mock_batt_timer_total(), 0);
+    early->release();
+  }
+
+  /* Gate open: start() defers work loop/timer behind IOServiceMatched for
+   * IOBlockStorageDriver. Firing boot-ready arms stepped 5s -> 15s -> 30s ->
+   * 60s -> 60s exactly once, logs inst/ext/cap/err (8-line cap), zero SPMI
+   * writes, clean cancel/release on stop(). */
+  mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
+  mock_batt_reset_timer_counters();
+  mock_batt_reset_notifier_counters();
   mock_log_clear();
   qcom_battery_driver::resetLogBudgetsForTest();
   native_qcom_battery_stats = qcom_battery_driver::DriverStats{};
@@ -1051,6 +1086,16 @@ void case_refresh_timer() {
   CHECK(d->init(nullptr));
   d->setReadSource(fake_read, &g_spmi);
   CHECK(d->start(nullptr));
+  CHECK(d->deferredWaiting());
+  CHECK(!d->refreshArmed());
+  CHECK_EQ_INT(mock_batt_notifier_live(), 1);
+  CHECK_EQ_INT(mock_batt_timer_live(), 0);
+  CHECK_EQ_INT(mock_batt_workloop_live(), 0);
+  CHECK_EQ_INT(native_qcom_battery_stats.refresh_started, 0);
+  CHECK_EQ_INT(mock_batt_update_status_flushes(), 1);
+
+  CHECK_EQ_INT(mock_batt_fire_boot_ready(), 1);
+  CHECK_EQ_INT(mock_batt_fire_boot_ready(), 0); /* notifier disabled after first match */
   CHECK(d->refreshArmed());
   CHECK_EQ_INT(mock_batt_timer_live(), 1);
   CHECK_EQ_INT(mock_batt_workloop_live(), 1);
@@ -1075,12 +1120,15 @@ void case_refresh_timer() {
   CHECK_EQ_INT(native_qcom_battery_stats.refresh_ticks, 12);
   CHECK_EQ_INT(mock_batt_update_status_flushes(), 13);
   CHECK_EQ_INT(mock_log_contains("Y35A-BATT: refresh "), 8);
-  CHECK_EQ_INT(mock_log_contains("inst=1 cap=50/100 err=Y35aBmsReadFailed"), 8);
+  CHECK_EQ_INT(mock_log_contains("inst=1 ext=0 cap=50/100 err=Y35aBmsReadFailed"), 8);
   CHECK_EQ_INT(g_spmi.writes, 0);
   CHECK_EQ_INT(g_spmi.reads, 0);
 
   d->stop(nullptr);
+  CHECK(!d->deferredWaiting());
   CHECK(!d->refreshArmed());
+  CHECK_EQ_INT(mock_batt_notifier_live(), 0);
+  CHECK_EQ_INT(mock_batt_notifier_removed(), 1);
   CHECK_EQ_INT(mock_batt_timer_cancel_calls(), 1);
   CHECK_EQ_INT(mock_batt_timer_remove_calls(), 1);
   CHECK_EQ_INT(mock_batt_timer_live(), 0);
