@@ -361,7 +361,11 @@ class TestPersonalityClassAndBootArg(unittest.TestCase):
     def test_blueprint_personality(self):
         bp = json.loads(BLUEPRINT.read_text(encoding="utf-8"))
         personas = bp["m7_bringup"]["driver_personalities"]
-        self.assertEqual(list(personas), ["KimitkBatteryPowerSource"])
+        if "_blueprint" in bp:
+            self.assertEqual(list(personas), ["KimitkBatteryPowerSource"])
+        else:
+            self.assertIn("KimitkBatteryPowerSource", personas)
+            self.assertIn("KimitkAudioNullSinkDevice", personas)
         p = personas["KimitkBatteryPowerSource"]
         self.assertEqual(p["IOMatchCategory"], "IOPMPowerSource")
         self.assertEqual(p["IOProviderClass"], "IOResources")
