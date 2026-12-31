@@ -1,0 +1,34 @@
+From: v138-camera-integration
+Subject: [PATCH] iokit: KimitkCameraRoDevice M0/M1 RO personality (XNU_NATIVE_CAMERA)
+
+Chained strictly after 0011 -> 0012 -> 0013 against real XNU 4903 (commit
+494ffe1c) iokit/KernelConfigTables.cpp (bottom anchor IOPanicPlatform).
+0014 (QcomWcnssWifi) is intentionally skipped in this wave because xnu-4903
+lacks IONetworkingFamily and IO80211Family headers.
+
+Y35A: read-only CAMSS/CCI/ISP/VFE shell (CameraBundle).
+Boot-arg gate: y35a_cam_ro=1 (default off). Zero MMIO writes, zero I2C writes,
+zero power/clock enable, zero capture start.
+
+diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -145,9 +145,18 @@
+     "     'IOClass'         = QcomGpuA306Device;"
+     "     'IOProviderClass' = IOResources;"
+     "     'IOMatchCategory' = QcomGpuA306Device;"
+     "     'IOProbeScore'    = 1000:32;"
+     "   },"
+ #endif
++#if defined(XNU_NATIVE_CAMERA) && XNU_NATIVE_CAMERA
++    /* Y35A: M0/M1 RO KimitkCameraRoDevice (CameraBundle, y35a_cam_ro default off). */
++    "   {"
++    "     'IOClass'         = KimitkCameraRoDevice;"
++    "     'IOProviderClass' = IOResources;"
++    "     'IOMatchCategory' = KimitkCameraRoDevice;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
++#endif
+     "   {"
+     "     'IOClass'         = IOPanicPlatform;"
+     "     'IOProviderClass' = IOPlatformExpertDevice;"
