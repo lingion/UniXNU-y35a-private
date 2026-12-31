@@ -1,0 +1,36 @@
+From: v140-xingchi-wifi-ioservice-shell
+Subject: [PATCH] iokit: QcomWcnssRoDevice M0/M1 RO personality (XNU_NATIVE_WCNSS_WIFI)
+
+Chained strictly after 0011 -> 0012 -> 0013 -> 0015 against real XNU 4903
+(commit 494ffe1c) iokit/KernelConfigTables.cpp (bottom anchor IOPanicPlatform).
+
+The draft number 0014 is retained because the r208-wifi-ro-validation workflow
+already names patches/xnu/0014-qcom-wcnss-wifi-personality.patch, but the hunk
+is anchored on the KimitkCameraRoDevice block that 0015 inserts, so the patch
+can only apply AFTER 0015 (manifest order 161). Inserting it between 0013 and
+0015 would break 0015's context, which expects the QcomGpuA306Device block to be
+followed immediately by the IOPanicPlatform entry.
+
+Y35A: read-only QcomWcnssRoDevice IOService shell (WifiBundle).
+Boot-arg gate: y35a_wifi_ro=1 (default off). Zero MMIO writes, zero hardware
+reads, zero mappings, zero DMA, zero IRQs, zero SCM/PAS.
+
+diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -156,6 +156,15 @@ const char * gIOKernelConfigTables =
+     "     'IOMatchCategory' = KimitkCameraRoDevice;"
+     "     'IOProbeScore'    = 1000:32;"
+     "   },"
++#endif
++#if defined(XNU_NATIVE_WCNSS_WIFI) && XNU_NATIVE_WCNSS_WIFI
++    /* Y35A: M0/M1 RO QcomWcnssRoDevice (WifiBundle, y35a_wifi_ro default off). */
++    "   {"
++    "     'IOClass'         = QcomWcnssRoDevice;"
++    "     'IOProviderClass' = IOResources;"
++    "     'IOMatchCategory' = QcomWcnssRoDevice;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   },"
+ #endif
+     "   {"
+     "     'IOClass'         = IOPanicPlatform;"

@@ -298,6 +298,10 @@ def main() -> int:
                         help="QcomCamera CameraBundle archive; required iff manifest has camera_driver_artifact")
     parser.add_argument("--camera-driver-manifest", type=Path,
                         help="CameraBundle driver-bundle.json; required iff manifest has camera_driver_artifact")
+    parser.add_argument("--wifi-driver-archive", type=Path, action="append",
+                        help="QcomWcnssWifi WifiBundle archive; required iff manifest has wifi_driver_artifact")
+    parser.add_argument("--wifi-driver-manifest", type=Path,
+                        help="WifiBundle driver-bundle.json; required iff manifest has wifi_driver_artifact")
     parser.add_argument("--aux-lib-archive", type=Path,
                         help="Y35A aux-lib v6 probe archive (libY35aAux.a); optional opt-in link hook passed "
                              "straight through to build-xnu-4903-native.py, default off when omitted")
@@ -534,6 +538,32 @@ def main() -> int:
                 failures.append("--camera-driver-manifest sha256 does not match manifest camera_driver_artifact.bundle_manifest")
     elif args.camera_driver_archive or args.camera_driver_manifest is not None:
         failures.append("--camera-driver-* given but manifest has no camera_driver_artifact block")
+    wda = manifest.get("wifi_driver_artifact")
+    if wda is not None:
+        if not isinstance(wda, dict):
+            failures.append("manifest wifi_driver_artifact must be an object")
+            wda = {}
+        for key in ("name", "head_sha", "artifact_zip_digest"):
+            if not isinstance(wda.get(key), str) or not wda.get(key):
+                failures.append(f"manifest wifi_driver_artifact.{key} is required")
+        for key in ("run_id", "artifact_id"):
+            if not isinstance(wda.get(key), int):
+                failures.append(f"manifest wifi_driver_artifact.{key} must be an integer")
+        archives = args.wifi_driver_archive or []
+        if len(archives) != 1 or args.wifi_driver_manifest is None:
+            failures.append("manifest wifi_driver_artifact requires exactly one --wifi-driver-archive and --wifi-driver-manifest")
+        else:
+            pin = wda.get("archive", {}) if isinstance(wda.get("archive"), dict) else {}
+            a = archives[0]
+            if (not a.is_file() or a.name != "libQcomWcnssWifi.a" or a.name != pin.get("name")
+                    or a.stat().st_size != pin.get("size") or sha256(a) != pin.get("sha256")):
+                failures.append("--wifi-driver-archive bytes do not match manifest wifi_driver_artifact.archive")
+            mf = args.wifi_driver_manifest
+            bm = wda.get("bundle_manifest", {}) if isinstance(wda.get("bundle_manifest"), dict) else {}
+            if not mf.is_file() or sha256(mf) != bm.get("sha256"):
+                failures.append("--wifi-driver-manifest sha256 does not match manifest wifi_driver_artifact.bundle_manifest")
+    elif args.wifi_driver_archive or args.wifi_driver_manifest is not None:
+        failures.append("--wifi-driver-* given but manifest has no wifi_driver_artifact block")
     if manifest.get("source_ref") != args.source_ref:
         failures.append("workflow source_ref does not match native manifest")
     if not isinstance(manifest.get("driver_artifact"), dict):
@@ -712,6 +742,11 @@ def main() -> int:
             command.extend(["--camera-driver-archive", str(archive.resolve())])
         if args.camera_driver_manifest:
             command.extend(["--camera-driver-manifest", str(args.camera_driver_manifest.resolve())])
+    if wda is not None:
+        for archive in (args.wifi_driver_archive or []):
+            command.extend(["--wifi-driver-archive", str(archive.resolve())])
+        if args.wifi_driver_manifest:
+            command.extend(["--wifi-driver-manifest", str(args.wifi_driver_manifest.resolve())])
     if args.aux_lib_archive:
         command.extend(["--aux-lib-archive", str(args.aux_lib_archive.resolve())])
     if args.aux_lib_archive and args.aux_lib_sha256:
@@ -774,6 +809,11 @@ def main() -> int:
             "camera_driver_manifest_sha256": (sha256(args.camera_driver_manifest.resolve())
                                               if args.camera_driver_manifest else None)}
            if cda is not None else {}),
+        **({"wifi_driver_archives": [{"path": str(p.resolve()), "sha256": sha256(p.resolve())}
+                                     for p in (args.wifi_driver_archive or [])],
+            "wifi_driver_manifest_sha256": (sha256(args.wifi_driver_manifest.resolve())
+                                            if args.wifi_driver_manifest else None)}
+           if wda is not None else {}),
         "aux_lib_archive_sha256": (sha256(args.aux_lib_archive.resolve())
                                    if args.aux_lib_archive else None),
         "static_verifier": str(static_verifier),

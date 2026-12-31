@@ -1,0 +1,194 @@
+name: R208 WiFi read-only IOService validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: GitHub-hosted macOS runner label
+        required: false
+        default: macos-15-intel
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-15
+  pull_request:
+    paths:
+      - '.github/workflows/r208-wifi-ro-validation.yml'
+      - 'drivers/QcomWcnssWifi/**'
+      - 'scripts/ci/validate_r208_wifi_ro.py'
+      - 'scripts/ci/compile_r208_wifi_bundle.py'
+      - 'scripts/ci/compile_r208_input_bundle.py'
+      - 'tests/test_r208_wifi_ro_contract.py'
+      - 'tests/test_y35a_qcom_wcnss_wifi.py'
+      - 'tests/test_native_xnu_build_contract.py'
+      - 'patches/xnu/0014-qcom-wcnss-wifi-personality.patch'
+      - 'scripts/build-xnu-4903-native.py'
+      - 'scripts/y35a/build_arm_driver_4903.py'
+  push:
+    paths:
+      - '.github/workflows/r208-wifi-ro-validation.yml'
+      - 'drivers/QcomWcnssWifi/**'
+      - 'scripts/ci/validate_r208_wifi_ro.py'
+      - 'scripts/ci/compile_r208_wifi_bundle.py'
+      - 'scripts/ci/compile_r208_input_bundle.py'
+      - 'tests/test_r208_wifi_ro_contract.py'
+      - 'tests/test_y35a_qcom_wcnss_wifi.py'
+      - 'tests/test_native_xnu_build_contract.py'
+      - 'patches/xnu/0014-qcom-wcnss-wifi-personality.patch'
+      - 'scripts/build-xnu-4903-native.py'
+      - 'scripts/y35a/build_arm_driver_4903.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Production source and ordering contracts
+        run: python3 -B scripts/ci/validate_r208_wifi_ro.py contracts --output $RUNNER_TEMP/wifi-ro-contracts
+      - name: Header provenance regression checks
+        run: python3 -B tests/test_r208_wifi_ro_contract.py
+      - name: Real production core with C++11, C++14, C++17 and ASan/UBSan
+        run: python3 -B scripts/ci/validate_r208_wifi_ro.py host --output $RUNNER_TEMP/wifi-ro-host
+      - name: WifiBundle source closure
+        run: python3 -B scripts/ci/compile_r208_wifi_bundle.py check --repo-root .
+      - name: WifiBundle and native-builder contract tests
+        run: |
+          python -m pip install --quiet pytest pyyaml
+          python -m pytest -q tests/test_y35a_qcom_wcnss_wifi.py tests/test_native_xnu_build_contract.py
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: r208-wifi-ro-host-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/wifi-ro-contracts
+            ${{ runner.temp }}/wifi-ro-host
+          if-no-files-found: error
+
+  kext-object:
+    needs: contracts
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Record compiler and SDK
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --find clang++
+          xcrun --sdk iphoneos --show-sdk-path
+      - name: Fetch the exact unmodified XNU source
+        run: |
+          set -euo pipefail
+          git init $RUNNER_TEMP/wifi-ro-xnu
+          git -C $RUNNER_TEMP/wifi-ro-xnu fetch --depth 1 https://github.com/apple-oss-distributions/xnu.git 494ffe1c29d37ca720c37328feb83069c9641b67
+          git -C $RUNNER_TEMP/wifi-ro-xnu checkout --detach FETCH_HEAD
+          mkdir -p $RUNNER_TEMP/wifi-ro-generated-input
+      - name: Compile authentic XNU IOService object with pinned MIG headers
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/validate_r208_wifi_ro.py kext --xnu-source $RUNNER_TEMP/wifi-ro-xnu --generated-headers $RUNNER_TEMP/wifi-ro-generated-input --bootstrap-mig --output $RUNNER_TEMP/wifi-ro-kext
+          file $RUNNER_TEMP/wifi-ro-kext/QcomWcnssRoDevice.o
+          xcrun lipo -info $RUNNER_TEMP/wifi-ro-kext/QcomWcnssRoDevice.o
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: r208-wifi-ro-kext-object-${{ github.run_id }}
+          path: ${{ runner.temp }}/wifi-ro-kext
+          if-no-files-found: error
+
+  wifi-bundle:
+    needs: contracts
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Record Xcode toolchain
+        run: xcodebuild -version && xcrun --find clang++
+      - name: Fetch exact XNU source
+        run: |
+          git init "$RUNNER_TEMP/xnu"
+          git -C "$RUNNER_TEMP/xnu" fetch --depth 1 https://github.com/apple-oss-distributions/xnu.git 494ffe1c29d37ca720c37328feb83069c9641b67
+          git -C "$RUNNER_TEMP/xnu" checkout --detach FETCH_HEAD
+      - name: Install exported XNU headers
+        run: |
+          python scripts/ci/patch_xnu_host_tools.py --xnu-source "$RUNNER_TEMP/xnu"
+          git -C "$RUNNER_TEMP/xnu" apply --check "$GITHUB_WORKSPACE/patches/xnu/local-availability.patch"
+          git -C "$RUNNER_TEMP/xnu" apply "$GITHUB_WORKSPACE/patches/xnu/local-availability.patch"
+          git clone --filter=blob:none --no-checkout https://github.com/apple-oss-distributions/AvailabilityVersions.git "$RUNNER_TEMP/AvailabilityVersions"
+          git -C "$RUNNER_TEMP/AvailabilityVersions" fetch --depth=1 origin AvailabilityVersions-33.200.7
+          git -C "$RUNNER_TEMP/AvailabilityVersions" checkout --detach AvailabilityVersions-33.200.7
+          export XNU_AVAILABILITY_PL="$RUNNER_TEMP/availability-dst/usr/local/libexec/availability.pl"
+          make -C "$RUNNER_TEMP/AvailabilityVersions" install \
+            SRCROOT="$RUNNER_TEMP/AvailabilityVersions" \
+            OBJROOT="$RUNNER_TEMP/availability-obj" SYMROOT="$RUNNER_TEMP/availability-sym" \
+            DSTROOT="$RUNNER_TEMP/availability-dst" CMAKE="$(command -v cmake)" NINJA="$(command -v ninja)"
+          make -C "$RUNNER_TEMP/xnu" \
+            ARCH_CONFIGS=ARM64 KERNEL_CONFIGS=DEVELOPMENT \
+            SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" \
+            OBJROOT="$RUNNER_TEMP/xnu-obj" \
+            DSTROOT="$RUNNER_TEMP/xnu-headers" \
+            SDKVERSION=12.4 PLATFORM=iPhoneOS ARCH_CONFIGS=ARM64 MACHINE_CONFIGS=T7001 \
+            ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG=arm64 \
+            HOST_CC="$(xcrun --find clang)" \
+            MIG="$(xcrun --find mig)" \
+            MIGCOM="$(xcrun --find migcom)" \
+            HOST_OS_VERSION="$(sw_vers -productVersion)" \
+            CTFCONVERT=/usr/bin/true CTFMERGE=/usr/bin/true CTFINSERT=/usr/bin/true \
+            EMBEDDED_DEVICE_MAP=/usr/bin/true TIGHTBEAMC=tightbeamc-not-supported \
+            XNU_AVAILABILITY_PL="$XNU_AVAILABILITY_PL" \
+            installhdrs
+      - name: Compile and package WifiBundle
+        run: |
+          python scripts/ci/compile_r208_wifi_bundle.py compile --repo-root . \
+            --xnu-source "$RUNNER_TEMP/xnu" --generated-headers "$RUNNER_TEMP/xnu-headers" \
+            --output "$RUNNER_TEMP/wifi-out"
+      - name: Verify exported Wi-Fi symbols and producer SHA-256 binding
+        run: |
+          set -euo pipefail
+          a="$RUNNER_TEMP/wifi-out/WifiBundle/libQcomWcnssWifi.a"
+          m="$RUNNER_TEMP/wifi-out/WifiBundle/driver-bundle.json"
+          xcrun nm -g -U -j "$a" | sort -u > "$RUNNER_TEMP/wifi-syms.txt"
+          for s in _native_qcom_wcnss_ro_stats; do
+            grep -qx "$s" "$RUNNER_TEMP/wifi-syms.txt" || { echo "missing $s"; exit 1; }
+          done
+          python scripts/ci/compile_r208_wifi_bundle.py verify --repo-root . \
+            --manifest "$m" --archive "$a"
+      - name: Validate with the native builder consumer
+        run: |
+          python - <<'EOF'
+          import importlib.util, os
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location('b', 'scripts/build-xnu-4903-native.py')
+          m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+          b = Path(os.environ['RUNNER_TEMP']) / 'wifi-out/WifiBundle'
+          m.validate_wifi_driver_manifest(b / 'driver-bundle.json', [b / 'libQcomWcnssWifi.a'])
+          print('WifiBundle accepted')
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r208-wifi-bundle-${{ github.run_id }}
+          path: ${{ runner.temp }}/wifi-out/WifiBundle
+          if-no-files-found: error

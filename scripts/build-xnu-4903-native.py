@@ -139,6 +139,14 @@ CAMERA_DRIVER_COMPONENTS = ["QcomCamera"]
 CAMERA_DRIVER_ARCHIVE = "libQcomCamera.a"
 CAMERA_DRIVER_BASELINE_SYMBOLS = frozenset({"_native_qcom_camera_stats"})
 CAMERA_DRIVER_KNOWN_SYMBOLS = frozenset({"_native_qcom_camera_stats"})
+# Ninth channel (staging validation): strictly read-only WCNSS IOService shell
+# (WifiBundle, boot-arg y35a_wifi_ro=1 default off).
+WIFI_DRIVER_ROLE = "wcnss-wifi-ro"
+WIFI_DRIVER_SCHEMA = "r208-wifi-bundle-v1"
+WIFI_DRIVER_COMPONENTS = ["QcomWcnssWifi"]
+WIFI_DRIVER_ARCHIVE = "libQcomWcnssWifi.a"
+WIFI_DRIVER_BASELINE_SYMBOLS = frozenset({"_native_qcom_wcnss_ro_stats"})
+WIFI_DRIVER_KNOWN_SYMBOLS = frozenset({"_native_qcom_wcnss_ro_stats"})
 # Y35A aux-lib v6: pure link-hook default archive name (no kernel call sites yet,
 # so unlike KeyStore this has no KNOWN_SYMBOLS/BASELINE_SYMBOLS contract gate).
 AUX_LIB_DRIVER_ARCHIVE = "libY35aAux.a"
@@ -365,6 +373,7 @@ def make_step_command(
     battery_driver_archives: list[Path] | None = None,
     gpu_driver_archives: list[Path] | None = None,
     camera_driver_archives: list[Path] | None = None,
+    wifi_driver_archives: list[Path] | None = None,
     aux_lib_archive: Path | None = None,
 ) -> list[str]:
     if target not in ("installhdrs", "build"):
@@ -410,6 +419,8 @@ def make_step_command(
         other_cflags.append("-DXNU_NATIVE_GPU_A306=1")
     if camera_driver_archives:
         other_cflags.append("-DXNU_NATIVE_CAMERA=1")
+    if wifi_driver_archives:
+        other_cflags.append("-DXNU_NATIVE_WCNSS_WIFI=1")
     # default off: only set when --aux-lib-archive is passed.
     if aux_lib_archive:
         other_cflags.append("-DXNU_NATIVE_Y35A_AUX=1")
@@ -448,6 +459,7 @@ def make_step_command(
                          *(battery_driver_archives or []),
                          *(gpu_driver_archives or []),
                          *(camera_driver_archives or []),
+                         *(wifi_driver_archives or []),
                          *([aux_lib_archive] if aux_lib_archive else [])]
         ]
         if libpthread_archive:
@@ -1389,6 +1401,75 @@ def audit_camera_driver_kernel(kernel: Path, manifest: dict) -> dict:
             "required_symbols": sorted(required), "missing_symbols": []}
 
 
+def wifi_archive_defined_symbols(archive: Path) -> set[str]:
+    return _single_bundle_defined_symbols(archive, "wifi")
+
+
+def validate_wifi_driver_manifest(manifest_path: Path, archive_paths: list[Path]) -> dict:
+    """Bind the QcomWcnssWifi WifiBundle (M0/M1 RO IOService shell, zero MMIO)."""
+    data = json.loads(manifest_path.read_text())
+    if len(archive_paths) != 1:
+        raise SystemExit("wifi driver bundle must be delivered as one archive")
+    if data.get("schema") != WIFI_DRIVER_SCHEMA:
+        raise SystemExit(f"wifi driver bundle schema must be {WIFI_DRIVER_SCHEMA!r}")
+    integration = data.get("integration", {})
+    if integration.get("role") != WIFI_DRIVER_ROLE or integration.get("force_load") is not True:
+        raise SystemExit("wifi driver bundle role/force_load mismatch")
+    if (integration.get("boot_arg_gate") != "y35a_wifi_ro=1"
+            or integration.get("zero_mmio_write") is not True):
+        raise SystemExit("wifi driver bundle safety contract mismatch")
+    if data.get("components") != WIFI_DRIVER_COMPONENTS:
+        raise SystemExit("wifi driver bundle components must be exactly QcomWcnssWifi")
+    if data.get("xnu_commit") != XNU_COMMIT:
+        raise SystemExit("wifi driver XNU commit mismatch")
+    listed = data.get("required_symbols")
+    if (not isinstance(listed, list) or not all(isinstance(s, str) for s in listed)
+            or listed != sorted(set(listed))
+            or not WIFI_DRIVER_BASELINE_SYMBOLS.issubset(listed)
+            or not set(listed).issubset(WIFI_DRIVER_KNOWN_SYMBOLS)):
+        raise SystemExit("wifi driver required_symbols contract mismatch")
+    archive = data.get("archive", {})
+    archive_path = archive_paths[0]
+    if (archive_path.name != WIFI_DRIVER_ARCHIVE or archive_path.name != archive.get("name")
+            or archive_path.stat().st_size != archive.get("size")
+            or sha256_file(archive_path) != archive.get("sha256")):
+        raise SystemExit("wifi driver archive bytes do not match its bundle manifest")
+    required = sorted(set(listed) | WIFI_DRIVER_BASELINE_SYMBOLS)
+    missing = sorted(set(required) - wifi_archive_defined_symbols(archive_path))
+    if missing:
+        raise SystemExit("wifi driver archive does not define required symbols: " + ", ".join(missing))
+    data = dict(data)
+    data["effective_required_symbols"] = required
+    return data
+
+
+def load_wifi_driver_integration(archive_paths: list[Path],
+                                 manifest_path: Path | None) -> dict | None:
+    if archive_paths and manifest_path is None:
+        raise SystemExit("--wifi-driver-archive requires --wifi-driver-manifest")
+    if manifest_path is not None and not archive_paths:
+        raise SystemExit("--wifi-driver-manifest requires --wifi-driver-archive")
+    if manifest_path is None:
+        return None
+    return validate_wifi_driver_manifest(manifest_path.resolve(strict=True), archive_paths)
+
+
+def audit_wifi_driver_kernel(kernel: Path, manifest: dict) -> dict:
+    result = subprocess.run(["xcrun", "nm", "-g", "-j", str(kernel)],
+                            capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise SystemExit(f"kernel symbol inventory failed: {result.stderr.strip()}")
+    required = set(manifest.get("effective_required_symbols") or WIFI_DRIVER_BASELINE_SYMBOLS)
+    present = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    missing = sorted(required - present)
+    if missing:
+        raise SystemExit("force-loaded wcnss-wifi-ro symbols missing from kernel: " + ", ".join(missing))
+    return {"status": "passed", "role": WIFI_DRIVER_ROLE,
+            "archive_sha256": manifest["archive"]["sha256"],
+            "components": list(WIFI_DRIVER_COMPONENTS),
+            "required_symbols": sorted(required), "missing_symbols": []}
+
+
 def _capture(command: list[str], *, env: dict[str, str] | None = None) -> str:
     result = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
     if result.returncode:
@@ -1687,6 +1768,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="QcomCamera CameraBundle archive (libQcomCamera.a), force-loaded after gpu")
     parser.add_argument("--camera-driver-manifest", type=Path,
                         help="CameraBundle driver-bundle.json binding the camera-ro archive")
+    parser.add_argument("--wifi-driver-archive", action="append", type=Path, default=[],
+                        help="QcomWcnssWifi WifiBundle archive (libQcomWcnssWifi.a), force-loaded after camera")
+    parser.add_argument("--wifi-driver-manifest", type=Path,
+                        help="WifiBundle driver-bundle.json binding the wcnss-wifi-ro archive")
     parser.add_argument("--aux-lib-archive", type=Path,
                         help="Y35A aux-lib v6 probe archive (libY35aAux.a), force-loaded after audio; "
                              "optional opt-in link hook, default off when omitted")
@@ -1803,6 +1888,8 @@ def _execute_run(
     gpu_driver_manifest: dict | None = None,
     camera_driver_archives: list[Path] | None = None,
     camera_driver_manifest: dict | None = None,
+    wifi_driver_archives: list[Path] | None = None,
+    wifi_driver_manifest: dict | None = None,
     aux_lib_archive: Path | None = None,
 ) -> int:
     driver_archives = list(driver_archives or [])
@@ -1813,6 +1900,7 @@ def _execute_run(
     battery_driver_archives = list(battery_driver_archives or [])
     gpu_driver_archives = list(gpu_driver_archives or [])
     camera_driver_archives = list(camera_driver_archives or [])
+    wifi_driver_archives = list(wifi_driver_archives or [])
     if args.phase_a_amfi and args.static_verifier is None:
         raise SystemExit("Phase-A AMFI native builds require their candidate-specific static verifier")
     (run_root / "logs").mkdir()
@@ -1902,6 +1990,18 @@ def _execute_run(
             raise SystemExit("camera driver manifest source path is missing")
         _copy_tree(Path(camera_manifest_path).resolve(strict=True).parent,
                    run_root / "inputs/camera-driver-bundle")
+    staged_wifi_archives = []
+    for archive in wifi_driver_archives:
+        staged = run_root / "inputs/wifi-archives" / archive.name
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(archive, staged)
+        staged_wifi_archives.append(staged)
+    if wifi_driver_manifest is not None:
+        wifi_manifest_path = getattr(args, "wifi_driver_manifest", None)
+        if wifi_manifest_path is None:
+            raise SystemExit("wifi driver manifest source path is missing")
+        _copy_tree(Path(wifi_manifest_path).resolve(strict=True).parent,
+                   run_root / "inputs/wifi-driver-bundle")
     staged_aux_lib_archive = None
     if aux_lib_archive is not None:
         staged_aux_lib_archive = run_root / "inputs/aux-lib-archive" / aux_lib_archive.name
@@ -2031,6 +2131,7 @@ def _execute_run(
             battery_driver_archives=staged_battery_archives,
             gpu_driver_archives=staged_gpu_archives,
             camera_driver_archives=staged_camera_archives,
+            wifi_driver_archives=staged_wifi_archives,
             aux_lib_archive=staged_aux_lib_archive,
             libpthread_archive=libpthread_archive if target == "build" else None,
         )
@@ -2076,6 +2177,10 @@ def _execute_run(
     if camera_driver_manifest is not None:
         provenance["camera_driver_integration"] = audit_camera_driver_kernel(
             kernel, camera_driver_manifest)
+        _write_json(provenance_path, provenance)
+    if wifi_driver_manifest is not None:
+        provenance["wifi_driver_integration"] = audit_wifi_driver_kernel(
+            kernel, wifi_driver_manifest)
         _write_json(provenance_path, provenance)
     if args.expected_sha256 and artifact["sha256"] != args.expected_sha256.lower():
         raise SystemExit(
@@ -2246,6 +2351,10 @@ def main(argv: list[str] | None = None) -> int:
                               for path in (getattr(args, "camera_driver_archive", None) or [])]
     camera_driver_manifest = load_camera_driver_integration(
         camera_driver_archives, getattr(args, "camera_driver_manifest", None))
+    wifi_driver_archives = [Path(path).resolve(strict=True)
+                            for path in (getattr(args, "wifi_driver_archive", None) or [])]
+    wifi_driver_manifest = load_wifi_driver_integration(
+        wifi_driver_archives, getattr(args, "wifi_driver_manifest", None))
     aux_lib_archive = (Path(args.aux_lib_archive).resolve(strict=True)
                        if getattr(args, "aux_lib_archive", None) else None)
     if aux_lib_archive is not None and getattr(args, "aux_lib_sha256", None):
@@ -2332,6 +2441,12 @@ def main(argv: list[str] | None = None) -> int:
                 "path": str(args.camera_driver_manifest.resolve(strict=True)),
                 "sha256": sha256_file(args.camera_driver_manifest.resolve(strict=True))}}
            if camera_driver_manifest is not None else {}),
+        **({"wifi_driver_archives": [{"path": str(path), "sha256": sha256_file(path)}
+                                     for path in wifi_driver_archives],
+            "wifi_driver_manifest": {
+                "path": str(args.wifi_driver_manifest.resolve(strict=True)),
+                "sha256": sha256_file(args.wifi_driver_manifest.resolve(strict=True))}}
+           if wifi_driver_manifest is not None else {}),
         "aux_lib_archive": ({"path": str(aux_lib_archive), "sha256": sha256_file(aux_lib_archive)}
                             if aux_lib_archive is not None else None),
         "driver_contract": ({"path": str(args.driver_contract.resolve(strict=True)),
@@ -2370,6 +2485,7 @@ def main(argv: list[str] | None = None) -> int:
             battery_driver_archives=list(battery_driver_archives),
             gpu_driver_archives=list(gpu_driver_archives),
             camera_driver_archives=list(camera_driver_archives),
+            wifi_driver_archives=list(wifi_driver_archives),
             aux_lib_archive=aux_lib_archive,
             libpthread_archive=(plan_root / "libpthread/libpthread_kernel_330.a"
                                 if args.libpthread_source and target == "build" else None),
@@ -2394,6 +2510,7 @@ def main(argv: list[str] | None = None) -> int:
                               + (["-DXNU_NATIVE_BATTERY=1"] if battery_driver_archives else [])
                               + (["-DXNU_NATIVE_GPU_A306=1"] if gpu_driver_archives else [])
                               + (["-DXNU_NATIVE_CAMERA=1"] if camera_driver_archives else [])
+                              + (["-DXNU_NATIVE_WCNSS_WIFI=1"] if wifi_driver_archives else [])
                               + (["-DXNU_NATIVE_Y35A_AUX=1"] if aux_lib_archive else [])
                               + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
                               + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
@@ -2423,7 +2540,7 @@ def main(argv: list[str] | None = None) -> int:
         fakeroot_input, wrapper_input, *patch_paths, *xcode_paths, *driver_archives,
         *input_driver_archives, *display_driver_archives, *keystore_driver_archives,
         *audio_driver_archives, *battery_driver_archives,
-        *gpu_driver_archives, *camera_driver_archives,
+        *gpu_driver_archives, *camera_driver_archives, *wifi_driver_archives,
         *([aux_lib_archive] if aux_lib_archive else []),
     ]
     if display_driver_manifest is not None:
@@ -2438,6 +2555,8 @@ def main(argv: list[str] | None = None) -> int:
         input_paths.append(args.gpu_driver_manifest.resolve(strict=True))
     if camera_driver_manifest is not None:
         input_paths.append(args.camera_driver_manifest.resolve(strict=True))
+    if wifi_driver_manifest is not None:
+        input_paths.append(args.wifi_driver_manifest.resolve(strict=True))
     if args.input_driver_manifest:
         input_paths.append(args.input_driver_manifest.resolve(strict=True))
     if args.libpthread_source:
@@ -2473,6 +2592,7 @@ def main(argv: list[str] | None = None) -> int:
                               + (["-DXNU_NATIVE_BATTERY=1"] if battery_driver_archives else [])
                               + (["-DXNU_NATIVE_GPU_A306=1"] if gpu_driver_archives else [])
                               + (["-DXNU_NATIVE_CAMERA=1"] if camera_driver_archives else [])
+                              + (["-DXNU_NATIVE_WCNSS_WIFI=1"] if wifi_driver_archives else [])
                               + (["-DXNU_NATIVE_Y35A_AUX=1"] if aux_lib_archive else [])
             + (["-DXNU_Y35A_A53=1"] if args.y35a_a53 else [])
             + (["-DXNU_Y35A_LOW_VECTOR=1"] if args.y35a_low_vector else [])
@@ -2514,6 +2634,8 @@ def main(argv: list[str] | None = None) -> int:
             gpu_driver_manifest=gpu_driver_manifest,
             camera_driver_archives=camera_driver_archives,
             camera_driver_manifest=camera_driver_manifest,
+            wifi_driver_archives=wifi_driver_archives,
+            wifi_driver_manifest=wifi_driver_manifest,
             aux_lib_archive=aux_lib_archive,
         ),
     )
