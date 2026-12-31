@@ -699,12 +699,24 @@ OSDefineMetaClassAndStructors(OSSymbol, OSObject)
 
 namespace {
 
-std::map<std::string, OSSymbol *> g_symbols;
+struct SymbolTable {
+  std::map<std::string, OSSymbol *> map;
+  ~SymbolTable() {
+    for (auto &entry : map) {
+      if (entry.second != nullptr) {
+        entry.second->free();
+        entry.second = nullptr;
+      }
+    }
+  }
+};
+
+SymbolTable g_symbols;
 
 OSSymbol *internSymbol(const char *cString) {
   if (cString == nullptr) return nullptr;
-  auto it = g_symbols.find(cString);
-  if (it != g_symbols.end()) {
+  auto it = g_symbols.map.find(cString);
+  if (it != g_symbols.map.end()) {
     it->second->retain();
     return it->second;
   }
@@ -719,7 +731,7 @@ OSSymbol *internSymbol(const char *cString) {
   std::memcpy(buf, cString, n + 1);
   s->setString(buf, static_cast<unsigned int>(n));
   s->retain(); /* the table keeps one reference, the caller one */
-  g_symbols[std::string(cString)] = s;
+  g_symbols.map[std::string(cString)] = s;
   return s;
 }
 
