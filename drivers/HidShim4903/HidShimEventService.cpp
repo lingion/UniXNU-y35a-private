@@ -83,6 +83,7 @@ bool HidShimEventService::init(OSDictionary *dictionary) {
   _swipeTimer = nullptr;
   _swipe.reset(0);
   _swipeHeld = false;
+  _swipeKeepHeld = false;
   memset(&_swipeContact, 0, sizeof _swipeContact);
   _extentW = 0;
   _extentH = 0;
@@ -281,6 +282,7 @@ void HidShimEventService::stop(IOService *provider) {
   if (_swipeLoop) { _swipeLoop->release(); _swipeLoop = nullptr; }
   _swipe.reset(0);
   _swipeHeld = false;
+  _swipeKeepHeld = false;
   if (_buttons) {
     _buttons->stop(this);
     _buttons->detach(this);
@@ -453,6 +455,17 @@ void HidShimEventService::swipeTestTick() {
 // check below). Zero MMIO: both legs go through the existing
 // dispatchDigitizerEvent() software path, exactly as swipeTestTick already
 // does.
+// y35a_ctl_inject v3 debug knobs. Each is read fresh from the boot-arg table
+// on every injectSwipe call. Absent, unparsable, or out of range keeps the
+// v2-edge default, so a device without these arguments emits exactly the
+// v2-edge frames, timestamps and log line. Flip one at a time on device.
+static uint32_t swipeKnobU32(const char *name, uint32_t defVal, uint32_t lo, uint32_t hi) {
+  int raw = 0;
+  if (!PE_parse_boot_argn(name, &raw, int(sizeof(raw)))) return defVal;
+  if (raw < 0 || uint32_t(raw) < lo || uint32_t(raw) > hi) return defVal;
+  return uint32_t(raw);
+}
+
 IOReturn HidShimEventService::injectTap(uint32_t x, uint32_t y, uint32_t durationMs) {
   if (!_lock) return kIOReturnNotReady;
   IOLockLock(_lock);
@@ -486,9 +499,19 @@ IOReturn HidShimEventService::injectTap(uint32_t x, uint32_t y, uint32_t duratio
 IOReturn HidShimEventService::injectSwipe(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1,
                                           uint32_t durationMs) {
   if (!_lock) return kIOReturnNotReady;
+  // v3 knobs: slot (which contact index the synthetic finger occupies),
+  // pressure (raw 0..255 tip pressure), dwell (ms the finger stays still at
+  // the start point before moving) and realtime (timestamp each frame with
+  // mach_absolute_time() at dispatch instead of a pre-scheduled t0 + i*8 ms).
+  const uint32_t slot = swipeKnobU32(kHidShimSwipeSlotArg, hidwire12::kSwipeSyntheticSlot,
+                                     0, hidphaseb::kMaxContacts - 1);
+  const uint32_t tipPressure = swipeKnobU32(kHidShimSwipePressureArg,
+                                            hidwire12::kSwipeTipPressure, 0, 255);
+  const uint32_t dwellMs = swipeKnobU32(kHidShimSwipeDwellArg, 0, 0, 500);
+  const bool realtime = swipeKnobU32(kHidShimSwipeRealtimeArg, 0, 0, 1) != 0;
   IOLockLock(_lock);
   const bool ready = _wireClient != nullptr && _extentW > 0 && _extentH > 0;
-  const bool busy = _swipeHeld || _tracker.active(hidwire12::kSwipeSyntheticSlot);
+  const bool busy = _swipeHeld || _tracker.active(slot);
   const uint32_t extentW = _extentW, extentH = _extentH;
   IOLockUnlock(_lock);
   if (!ready) return kIOReturnNotReady;
@@ -505,17 +528,36 @@ IOReturn HidShimEventService::injectSwipe(uint32_t x0, uint32_t y0, uint32_t x1,
   nanoseconds_to_absolutetime(kSwipeStepNs, &stepTicks);
   if (!stepTicks) stepTicks = 1;
   const uint64_t t0 = mach_absolute_time();
+  // Dwell frames repeat the start point at the 8 ms poll cadence, the way a
+  // real finger resting before it moves shows up as held (eventMask 0)
+  // samples. Zero dwell keeps the v2-edge down-then-move sequence.
+  uint32_t dwellFrames = (dwellMs + hidwire12::kSwipeStepMs - 1) / hidwire12::kSwipeStepMs;
+  if (!dwellMs) dwellFrames = 0;
 
   hidphaseb::RawContact c = {};
-  c.slot = hidwire12::kSwipeSyntheticSlot;
+  c.slot = slot;
   c.x = x0;
   c.y = y0;
-  c.z = hidwire12::kSwipeTipPressure;
+  c.z = tipPressure;
   IOLockLock(_lock);
   _swipeHeld = true;
+  _swipeKeepHeld = dwellFrames != 0;
   _swipeContact = c;
   IOLockUnlock(_lock);
   IOReturn rc = dispatchDigitizerEvent(&c, 1, t0, true);
+
+  // Dwell: hold the start point, publishing the eventMask 0 samples that
+  // dispatchDigitizerEvent otherwise drops while the synthetic finger is held.
+  for (uint32_t d = 1; rc == kIOReturnSuccess && d <= dwellFrames; ++d) {
+    IOSleep(hidwire12::kSwipeStepMs);
+    const uint64_t ts = realtime ? mach_absolute_time() : t0 + uint64_t(d) * stepTicks;
+    rc = dispatchDigitizerEvent(&c, 1, ts, true);
+  }
+  if (dwellFrames) {
+    IOLockLock(_lock);
+    _swipeKeepHeld = false;
+    IOLockUnlock(_lock);
+  }
 
   // Step the contact across the full duration at kSwipeStepMs (8 ms), the same
   // 125 Hz cadence swipeTestTick uses, so SpringBoard receives a continuous
@@ -542,22 +584,36 @@ IOReturn HidShimEventService::injectSwipe(uint32_t x0, uint32_t y0, uint32_t x1,
     // during the sleep then sees the previous position and its unchanged
     // sample is dropped below, so this step's frame is the only one emitted.
     IOSleep(hidwire12::kSwipeStepMs);
-    rc = dispatchDigitizerEvent(&c, 1, t0 + uint64_t(i) * stepTicks, true);
+    // Pre-scheduled timestamps keep the 8 ms grid through the dwell frames;
+    // realtime takes the clock at dispatch, after the sleep overshoot, which
+    // is where QcomTouch stamps a real finger sample.
+    const uint64_t ts = realtime ? mach_absolute_time()
+                                 : t0 + uint64_t(dwellFrames + i) * stepTicks;
+    rc = dispatchDigitizerEvent(&c, 1, ts, true);
   }
 
   // Keep the final move in its own event batch before the lift.
   IOSleep(hidwire12::kSwipeStepMs);
   IOLockLock(_lock);
   _swipeHeld = false;
+  _swipeKeepHeld = false;
   IOLockUnlock(_lock);
-  if (rc == kIOReturnSuccess)
-    rc = dispatchDigitizerEvent(nullptr, 0, t0 + uint64_t(steps + 1) * stepTicks);
+  if (rc == kIOReturnSuccess) {
+    const uint64_t liftTs = realtime
+        ? mach_absolute_time()
+        : t0 + uint64_t(dwellFrames + steps + 1) * stepTicks;
+    rc = dispatchDigitizerEvent(nullptr, 0, liftTs);
+  }
   const uint32_t enq = __atomic_load_n(&native_hid_wire12_events, __ATOMIC_RELAXED) - enq0;
   const uint32_t drops = __atomic_load_n(&native_hid_wire12_drops, __ATOMIC_RELAXED) - drop0;
   IOLog("Y35A-HID: injectSwipe x0=%u y0=%u x1=%u y1=%u ms=%u steps=%u slot=%u rc=%u enq=%u drop=%u\n",
         unsigned(x0), unsigned(y0), unsigned(x1), unsigned(y1), unsigned(durationMs),
-        unsigned(steps), unsigned(hidwire12::kSwipeSyntheticSlot), unsigned(rc),
+        unsigned(steps), unsigned(slot), unsigned(rc),
         unsigned(enq), unsigned(drops));
+  if (slot != hidwire12::kSwipeSyntheticSlot ||
+      tipPressure != hidwire12::kSwipeTipPressure || dwellFrames != 0 || realtime)
+    IOLog("Y35A-HID: injectSwipe v3 pressure=%u dwell=%u realtime=%u\n",
+          unsigned(tipPressure), unsigned(dwellFrames), unsigned(realtime));
   return rc;
 }
 #endif
@@ -610,8 +666,9 @@ IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact
   bool built = _tracker.build(buildIn, buildCount, timestamp, frame);
   // While the synthetic contact is held, an unchanged sample (an empty real
   // poll or a duplicate synthetic step) rebuilds eventMask 0. It is not a
-  // touch event: drop it instead of pushing a spurious empty frame.
-  if (built && _swipeHeld && frame.eventMask == 0) built = false;
+  // touch event: drop it instead of pushing a spurious empty frame. The v3
+  // dwell phase (_swipeKeepHeld) publishes these samples instead.
+  if (built && _swipeHeld && !_swipeKeepHeld && frame.eventMask == 0) built = false;
 #else
   bool built = _tracker.build(contacts, count, timestamp, frame);
 #endif

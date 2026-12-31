@@ -45,6 +45,15 @@
 #define kHidShimButtons12 "consumer-keyboard-v1"
 #define kHidShimHomeTestArg "y35a_hid_home_test"
 #define kHidShimSwipeTestArg "y35a_hid_swipe_test"
+// y35a_ctl_inject v3 (default-off): per-call injectSwipe debug knobs, each
+// read fresh from the boot-arg table inside injectSwipe. Absent, a parse
+// failure, or an out-of-range value keeps the v2-edge behavior, so a device
+// without these arguments emits the same frames, timestamps and log line as
+// v2-edge. Flip one at a time on device to test one hypothesis per run.
+#define kHidShimSwipeSlotArg "y35a_swipe_slot"              // 0..9, default 9
+#define kHidShimSwipePressureArg "y35a_swipe_pressure"      // 0..255, default 128
+#define kHidShimSwipeDwellArg "y35a_swipe_dwell_ms"         // 0..500, default 0
+#define kHidShimSwipeRealtimeArg "y35a_swipe_realtime"      // nonzero: per-frame mach_absolute_time()
 
 class IOWorkLoop;
 class IOTimerEventSource;
@@ -171,6 +180,10 @@ class HidShimEventService : public IOHIDEventService {
   IOTimerEventSource *_swipeTimer;
   hidwire12::SwipeTestState _swipe;
   bool _swipeHeld;
+  // y35a_ctl_inject v3: while set, dispatchDigitizerEvent publishes the
+  // eventMask-0 held samples (a still finger) instead of dropping them.
+  // Only injectSwipe's dwell phase sets it; default false keeps v2-edge.
+  bool _swipeKeepHeld;
   hidphaseb::RawContact _swipeContact;
   uint32_t _extentW;
   uint32_t _extentH;
