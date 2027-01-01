@@ -5,6 +5,9 @@ import json
 from pathlib import Path
 import unittest
 from unittest import mock
+import subprocess
+import sys
+import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,14 +31,44 @@ class R208StorageAbiContractTests(unittest.TestCase):
                           ])
         self.assertEqual(bundle["iostorage_commit"], "0e637763592184691a0e51a0995f10fa110f0780")
         latest = manifest["latest_ci"]
+        if latest["status"] == "pending":
+            self.assertIsNone(manifest["expected"]["driver_archive_sha256"])
+            self.assertEqual(set(latest), {"status", "reason"})
+            self.assertTrue(latest["reason"])
+            historical = manifest["historical_ci"]
+            self.assertGreater(len(historical), 0)
+            for previous in historical:
+                self.assert_successful_storage_receipt(previous)
+        else:
+            self.assert_successful_storage_receipt(latest)
+            self.assertEqual(manifest["expected"]["driver_archive_sha256"], latest["archive_sha256"])
+
+    def assert_successful_storage_receipt(self, latest):
         self.assertEqual(latest["status"], "success")
-        self.assertEqual(manifest["expected"]["driver_archive_sha256"], latest["archive_sha256"])
+        self.assertRegex(latest["archive_sha256"], r"^[0-9a-f]{64}$")
         self.assertGreater(latest["run_id"], 0)
         self.assertEqual(len(latest["commit"]), 40)
         self.assertGreater(latest["artifact_id"], 0)
         self.assertRegex(latest["artifact_zip_digest"], r"^sha256:[0-9a-f]{64}$")
         self.assertEqual(len(latest["driver_manifest_sha256"]), 64)
         self.assertGreater(latest["archive_size"], 0)
+
+    def test_pending_storage_rebuild_rejects_a_previous_archive_as_expected_output(self):
+        manifest = json.loads((ROOT / "ci/manifests/r208-tf-sd-driver.json").read_text())
+        manifest["latest_ci"] = {"status": "pending", "reason": "new producer source"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pending.json"
+            command = [sys.executable, str(ROOT / "scripts/ci/validate_r208_tf_manifest.py"),
+                       "--manifest", str(path), "--repo-root", str(ROOT)]
+            manifest["expected"]["driver_archive_sha256"] = None
+            path.write_text(json.dumps(manifest))
+            valid = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
+            manifest["expected"]["driver_archive_sha256"] = "f" * 64
+            path.write_text(json.dumps(manifest))
+            rejected = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(rejected.returncode, 1, rejected.stdout + rejected.stderr)
+            self.assertIn("pending driver bundle must not claim a previous archive SHA", rejected.stdout)
 
     def test_ci_storage_bundle_links_shared_iostorage_once_for_both_roles(self):
         workflow = (ROOT / ".github/workflows/r208-tf-validation.yml").read_text()
