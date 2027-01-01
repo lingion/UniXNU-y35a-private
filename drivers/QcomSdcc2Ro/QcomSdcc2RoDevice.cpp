@@ -21,7 +21,31 @@ bool QcomSdcc2RoDevice::init(OSDictionary *dictionary) {
   _started = false;
   qcom_sdcc2_ro::zeroBytes(_bootargs, sizeof(_bootargs));
   qcom_sdcc2_ro::clearSummary(&_summary);
+  qcom_sdcc2_ro::clearStage3Plan(&_stage3);
   return super::init(dictionary);
+}
+
+IOReturn QcomSdcc2RoDevice::configureStage3Plan(const sdcc2_s3_config *config) {
+  if (_started || _lock != nullptr) return kIOReturnNotPermitted;
+  const int rc = qcom_sdcc2_ro::configureStage3Plan(
+      _bootargs, _bootargs_capacity, config, &_stage3);
+  if (rc == qcom_sdcc2_ro::kGateClosed || rc == qcom_sdcc2_ro::kNotReady)
+    return kIOReturnNotPermitted;
+  return rc == qcom_sdcc2_ro::kSuccess ? kIOReturnSuccess : kIOReturnBadArgument;
+}
+
+int QcomSdcc2RoDevice::stepStage3Plan(uint32_t delta_ms, unsigned raw,
+                                    unsigned sample_valid, int request,
+                                    sdcc2_s3_result *out) {
+  if (out != nullptr)
+    sdcc2_s3_safe_result(out, SDCC2_S3_REJECTED_BAD_STATE);
+  if (_lock == nullptr) return qcom_sdcc2_ro::kNotReady;
+  IOLockLock(_lock);
+  const int rc = _started ? qcom_sdcc2_ro::advanceStage3Plan(
+      &_stage3, delta_ms, raw, sample_valid, request, out)
+      : qcom_sdcc2_ro::kNotReady;
+  IOLockUnlock(_lock);
+  return rc;
 }
 
 IOReturn QcomSdcc2RoDevice::configureReadOnly(const char *bootargs,
@@ -48,6 +72,8 @@ bool QcomSdcc2RoDevice::start(IOService *provider) {
   // Invariant: the gate is decided before superclass, allocation, callback
   // and property publication. A closed gate performs zero reads.
   if (!gateOpen(_bootargs, _bootargs_capacity)) return false;
+  if (_stage3.configured && !stage3GateOpen(_bootargs, _bootargs_capacity))
+    return false;
   if (provider == nullptr || _lock != nullptr || !super::start(provider))
     return false;
   ++native_qcom_sdcc2_ro_stats.starts;
@@ -112,6 +138,7 @@ void QcomSdcc2RoDevice::stop(IOService *provider) {
   if (_lock != nullptr) {
     IOLockLock(_lock);
     _started = false;
+    qcom_sdcc2_ro::stopStage3Plan(&_stage3);
     IOLockUnlock(_lock);
   }
   removeProperty("y35a-sdcc2-ro-enabled");
@@ -120,6 +147,7 @@ void QcomSdcc2RoDevice::stop(IOService *provider) {
 }
 
 void QcomSdcc2RoDevice::releaseResources() {
+  qcom_sdcc2_ro::stopStage3Plan(&_stage3);
   if (_lock != nullptr) { IOLockFree(_lock); _lock = nullptr; }
   _started = false;
   _read = nullptr;

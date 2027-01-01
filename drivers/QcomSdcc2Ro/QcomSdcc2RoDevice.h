@@ -25,11 +25,22 @@ public:
                              y35a_sdcc2_read_fn read, void *ctx);
   bool copySummary(qcom_sdcc2_ro::Summary *out);
   bool running();
+  // Call after configureReadOnly(), before start(). Planning needs compile
+  // opt-in plus y35a_sdcc2_ro=1 y35a_sdcc2_stage3_plan=1. All times must be
+  // supplied explicitly; none is a verified board timing. No write backend.
+  IOReturn configureStage3Plan(const sdcc2_s3_config *config);
+  // Caller supplies a fresh raw GPIO38 sample and monotonic elapsed ms.
+  // sample_valid must be exactly 1; a read error poisons the plan to FAULT.
+  // Serialize calls with start/stop/free, as for existing configuration.
+  // Results are desired in-memory states, never hardware readiness claims.
+  int stepStage3Plan(uint32_t delta_ms, unsigned raw, unsigned sample_valid,
+                     int request, sdcc2_s3_result *out);
 private:
   bool publishProperties();
   void releaseResources();
   IOLock *_lock;
   qcom_sdcc2_ro::Summary _summary;
+  qcom_sdcc2_ro::Stage3Plan _stage3;
   char _bootargs[Y35A_SDCC2_BOOTARGS_MAX];
   size_t _bootargs_capacity;
   unsigned _dtb_identity_attested;
