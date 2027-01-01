@@ -32,13 +32,17 @@ def compiler_evidence(run_root, output, objects, records):
         path = Path(preparation.get('source', 'absent-preprocessor-output'))
         preprocessed = path.read_text(errors='replace') if path.is_file() else ''
         macros = re.findall(r'^#define Y35A_DIAG_RESERVE\s+(.+)$', preprocessed, re.MULTILINE)
+        reserve_ok = (obj.name != 'debug.o' or
+                      len(macros) == 1 and re.fullmatch(r'0[xX]0*1000[uUlL]*', macros[0]) is not None)
         actual = hashlib.sha256(obj.read_bytes()).hexdigest()
         ok = (record.get('compiler_returncode') == 0 and record.get('object_sha256') == actual
               and preparation.get('returncode') == 0 and path.is_file()
-              and hashlib.sha256(path.read_bytes()).hexdigest() == preparation.get('source_sha256'))
+              and hashlib.sha256(path.read_bytes()).hexdigest() == preparation.get('source_sha256')
+              and reserve_ok)
         results.append(dict(object=str(obj), compile_flags=str(flags),
             preprocessor_returncode=preparation.get('returncode'), diag_reserve_definitions=macros,
-            object_sha256=actual, status='PASS' if ok else 'UNVERIFIED'))
+            object_sha256=actual, diag_reserve_4096=reserve_ok if obj.name == 'debug.o' else None,
+            status='PASS' if ok else 'UNVERIFIED'))
     return results
 
 
@@ -47,6 +51,7 @@ def main():
     parser.add_argument('--run-root', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--compile-records', type=Path)
+    parser.add_argument('--manifest', type=Path)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     records = []
@@ -75,11 +80,16 @@ def main():
     compilation = compiler_evidence(args.run_root, args.output, objects, args.compile_records)
     gate_results = []
     root = Path(__file__).resolve().parents[2]
+    manifest = json.loads(args.manifest.read_text()) if args.manifest else {}
+    profile = manifest.get('pshold_gate', {})
+    patch = root / profile.get('patch', 'patches/xnu/native-y35a-pshold-v3-default-on.patch')
+    if profile and hashlib.sha256(patch.read_bytes()).hexdigest() != profile.get('patch_sha256'):
+        raise SystemExit('selected PSHOLD patch differs from manifest binding')
     for machine in [p for p in objects if p.name == 'machine_routines.o']:
         commands = [
             ('original-iu', [sys.executable, str(root / 'scripts/ci/check_goal57_obj_and_mutex.py'),
                 '--source-root', str(root), '--pshold-patch',
-                str(root / 'patches/xnu/native-y35a-pshold-v3-default-on.patch'),
+                str(patch),
                 '--object', str(machine), '--report-json', str(args.output / 'original-iu.json')]),
             ('pshold-object', [sys.executable, str(root / 'scripts/ci/gate_v143_pshold_object.py'),
                 '--object', str(machine), '--compile-flags', str(args.output / 'machine_routines-compile-flags.json'),
@@ -91,10 +101,12 @@ def main():
             (args.output / (name + '.stderr')).write_text(result.stderr)
             gate_results.append(dict(name=name, argv=command, returncode=result.returncode))
     tools_ok = all(r['returncode'] == 0 for r in records if 'returncode' in r)
-    compilation_ok = len(compilation) == len(objects) and all(r['status'] == 'PASS' for r in compilation)
+    compilation_ok = (sorted(p.name for p in objects) == ['debug.o', 'machine_routines.o']
+                      and len(compilation) == len(objects)
+                      and all(r['status'] == 'PASS' for r in compilation))
     gates_ok = len(machines) == 1 and len(gate_results) == 2 and all(r['returncode'] == 0 for r in gate_results)
     report = dict(files=records, machine_routines_objects=len(machines),
-                  profile='closed-v28; kernel CONFIG_Y35A_GOAL7_EXIT_DRY_RUN is not enabled',
+                  profile=profile.get('profile', 'UNVERIFIED: no dry-run manifest profile'),
                   compilation=compilation, gates=gate_results, tools_ok=tools_ok,
                   dry_run_writer_exclusion='PASS' if gates_ok else 'UNVERIFIED',
                   publication_allowed=tools_ok and gates_ok and compilation_ok, device_run_allowed=False)

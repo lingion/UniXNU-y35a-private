@@ -12,7 +12,8 @@ DIGEST = '6015e56a34f8923c4a6cb020c5437b1f0667928eafb2a9b2dfc81f85527a4eb7'
 def validate(root, manifest_path, archive, digest):
     if manifest_path.name not in (
             'native-build-manifest.r208-ios12-bringup-v143-phase1.json',
-            'native-build-manifest.r208-ios12-bringup-v143-unified.json'):
+            'native-build-manifest.r208-ios12-bringup-v143-unified.json',
+            'native-build-manifest.r208-ios12-bringup-v143-dry-run.json'):
         return {'ok': True, 'applicable': False}
     m = json.loads(manifest_path.read_text())
     pp = root / m['source_provenance']
@@ -29,6 +30,16 @@ def validate(root, manifest_path, archive, digest):
         raise ValueError('v143 provenance digest mismatch')
     if m['patches'] != p['patches'] or [x['order'] for x in m['patches']] != list(range(167)):
         raise ValueError('v143 ordered patch stack mismatch')
+    if manifest_path.name.endswith('v143-dry-run.json'):
+        gate = m.get('pshold_gate', {})
+        patch = m['patches'][143]
+        if (gate != p.get('pshold_gate') or gate.get('profile') != 'closed-v28-pshold-dry-run'
+                or gate.get('patch') != patch['path']
+                or gate.get('patch_sha256') != patch['sha256']
+                or hashlib.sha256((root / patch['path']).read_bytes()).hexdigest() != patch['sha256']):
+            raise ValueError('v143 dry-run patch binding mismatch')
+        return {'ok': True, 'applicable': True, 'archive_sha256': DIGEST,
+                'device_run_allowed': False, 'profile': gate['profile']}
     return {'ok': True, 'applicable': True, 'archive_sha256': DIGEST,
             'device_run_allowed': False, 'profile': 'closed-v28; no kernel dry-run exclusion claim'}
 

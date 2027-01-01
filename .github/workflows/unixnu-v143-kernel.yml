@@ -89,6 +89,10 @@ jobs:
           python scripts/ci/validate_v143_native_inputs.py \
             --manifest "$BUILD_MANIFEST" --repo-root "$GITHUB_WORKSPACE" \
             --aux-lib-archive "$AUX_LIB_ARCHIVE" --aux-lib-sha256 "$AUX_LIB_ARCHIVE_SHA256"
+      - name: Test v143 compiler path recording
+        run: |
+          python -m pip install --disable-pip-version-check pytest
+          python -m pytest -q tests/test_v143_compile_recording.py tests/test_v143_dry_run_profile.py
       - name: Select Xcode
         id: xcode
         run: |
@@ -741,9 +745,17 @@ jobs:
         if: ${{ always() && inputs.execute == true && contains(inputs.manifest, 'v143-') }}
         run: |
           python scripts/ci/collect_v143_native_evidence.py \
+            --manifest "$BUILD_MANIFEST" \
             --run-root "$RUNNER_TEMP/unixnu-native-build" \
             --output "$RUNNER_TEMP/v143-native-object-evidence" \
             --compile-records "$RUNNER_TEMP/v143-compile-records"
+      - name: Check the linked v143 PSHOLD dry-run kernel
+        if: ${{ inputs.execute == true && success() }}
+        run: |
+          python scripts/ci/check_v143_macho_pshold.py \
+            --kernel "$RUNNER_TEMP/unixnu-native-build/obj/DEVELOPMENT_ARM64_T7001/mach.development.t7001.unstripped" \
+            --require-dry-run --backend otool \
+            --json "$RUNNER_TEMP/v143-native-object-evidence/pshold-linked.json"
       - name: Upload actual v143 object evidence
         if: ${{ always() && inputs.execute == true && contains(inputs.manifest, 'v143-') }}
         uses: actions/upload-artifact@v4
