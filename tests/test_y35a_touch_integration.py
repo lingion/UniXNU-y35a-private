@@ -41,12 +41,15 @@ SUITES = (
     'drivers/QcomQupI2c/Test/i2c_host.cpp',
     'drivers/QcomSdcc/Test/sdcc_host.cpp',
     'drivers/QcomSdcc/Test/sdcc_store.cpp',
+    'drivers/QcomSdcc/Test/sdcc_rootfs_pio.cpp',
+    'drivers/QcomSdcc/Test/sdcc_failure_snapshot.cpp',
     'drivers/QcomTouch/Test/touch_host.cpp',
     'drivers/QcomTouch/Test/leftkey_host.cpp',
     'drivers/HidShim4903/Test/hid_phaseb_host.cpp',
     'drivers/HidShim4903/Test/hid_wire12_host.cpp',
     'drivers/HidShim4903/Test/hid_buttons_host.cpp',
     'drivers/HidShim4903/Test/hid_swipe_test_host.cpp',
+    'drivers/HidShim4903/Test/hid_edgemask_host.cpp',
 )
 WATCHED = SUITES + (
     BUS_CPP,

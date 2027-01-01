@@ -16,7 +16,7 @@ def main():
     end = source.index(chr(10) + 'IOReturn NativeSdcc::doAsyncReadWrite(', start)
     args.output.mkdir(parents=True, exist_ok=False)
     unit = args.output / 'native_wrapper.cpp'
-    unit.write_text((tests / 'native_read_wrapper_prefix.cpp').read_text() + source[start:end] + (tests / 'native_read_wrapper_suffix.cpp').read_text())
+    unit.write_text((tests / 'native_read_wrapper_prefix.inc').read_text() + source[start:end] + (tests / 'native_read_wrapper_suffix.inc').read_text())
     binary = args.output / 'native_wrapper'
     subprocess.run([args.cxx, '-std=c++17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', str(unit), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
