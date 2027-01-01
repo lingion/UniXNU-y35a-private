@@ -43,6 +43,30 @@ void resetAll() {
   mock_log_clear();
 }
 
+/* Host buffers are the only resource this synthetic supplier authorizes.
+ * Production leaves the provider absent and therefore cannot map or load. */
+int fakePowerClockAcquire(void *, uint32_t pa,
+                          y35a_cam_ro_power_clock_proof_t *proof) {
+  std::memset(proof, 0, sizeof(*proof));
+  proof->base = pa & ~0xfffu;
+  proof->length = 0x1000u;
+  proof->epoch = proof->current_epoch = 1u;
+  proof->lease_held = proof->resource_verified = 1u;
+  proof->power_verified = proof->power_on = 1u;
+  proof->cbcr_verified = proof->clocks_on = 1u;
+  proof->rcg_verified = proof->rcg_ready = 1u;
+  proof->read_semantics_verified = 1u;
+  return 0;
+}
+
+void fakePowerClockRelease(void *) {}
+
+y35a_cam_ro_guard_ops_t fakePowerClockGuard() {
+  y35a_cam_ro_guard_ops_t guard = {nullptr, fakePowerClockAcquire,
+                                  fakePowerClockRelease};
+  return guard;
+}
+
 struct FakeMmioCtx {
   uint32_t camss_hw = 0x00010001u;
   uint32_t camss_irq = 0x00000000u;
@@ -129,6 +153,7 @@ void testGateClosed() {
   FakeCciCtx cci;
   qcom_camera_driver::ReadOnlyConfig cfg;
   qcom_camera_driver::clearReadOnlyConfig(&cfg);
+  cfg.power_clock_guard = fakePowerClockGuard();
   cfg.mmio_read32 = &fakeMmioRead32;
   cfg.mmio_ctx = &mmio;
   cfg.cci_read16 = &fakeCciRead16;
@@ -234,11 +259,12 @@ void testGateOpenDefaults() {
         "defaults: CCI master helper addresses published");
   check(mock_log_contains("UNVERIFIED_ON_PD1502") >= 4u,
         "defaults: UNVERIFIED_ON_PD1502 logged");
-  /* Gate open, no caller callback, no buffers served by the ml_io_map
-   * stand-in: the driver attempts the first 0x1000 window map, fails
-   * closed, and keeps the probe at e=-2201. */
-  check(mock_io_map_calls() == 1u,
-        "defaults: window bind attempted only after gate open");
+  /* A request bit without prior power/clock proof must not even map the
+   * first window. No production proof supplier is installed by default. */
+  check(mock_io_map_calls() == 0u,
+        "defaults: no window bind without prior power/clock proof");
+  check(mock_log_contains("no-trusted-power-clock-provider") > 0,
+        "defaults: missing proof explains the skipped mapping");
   OSBoolean *wm = OSDynamicCast(OSBoolean, dev->getProperty("y35a-cam-ro-window-mapped"));
   check(wm != nullptr && !wm->isTrue(),
         "defaults: window-mapped property false when bind fails");
@@ -286,7 +312,11 @@ void testRoWindowWiringEndToEnd() {
 
   KimitkCameraRoDevice *dev = new KimitkCameraRoDevice;
   check(dev->init(nullptr), "wire: init");
-  /* No configureReadOnly(): _cfg.mmio_read32 stays null so start() binds. */
+  qcom_camera_driver::ReadOnlyConfig cfg;
+  qcom_camera_driver::clearReadOnlyConfig(&cfg);
+  cfg.power_clock_guard = fakePowerClockGuard();
+  check(dev->configureReadOnly(&cfg) == kIOReturnSuccess, "wire: trusted host proof");
+  /* With explicit host proof, the default mapper may bind host buffers. */
   check(dev->start(nullptr), "wire: start");
   check(mock_io_map_calls() == 2u, "wire: two ml_io_map calls");
   check(mock_iomalloc_total() == 0u, "wire: zero IOMalloc");
@@ -342,6 +372,7 @@ void testReadOnlyPipelineWithMockCallbacks() {
 
   qcom_camera_driver::ReadOnlyConfig cfg;
   qcom_camera_driver::clearReadOnlyConfig(&cfg);
+  cfg.power_clock_guard = fakePowerClockGuard();
   cfg.mmio_read32 = &fakeMmioRead32;
   cfg.mmio_ctx = &mmio;
   cfg.cci_read16 = &fakeCciRead16;
@@ -403,6 +434,7 @@ void testCallbackErrors() {
   FakeCciCtx cci;
   qcom_camera_driver::ReadOnlyConfig cfg;
   qcom_camera_driver::clearReadOnlyConfig(&cfg);
+  cfg.power_clock_guard = fakePowerClockGuard();
   cfg.mmio_read32 = &fakeMmioRead32;
   cfg.mmio_ctx = &mmio;
   cfg.cci_read16 = &fakeCciRead16;
@@ -475,6 +507,7 @@ void testVfePingPongWithSyntheticVerifiedMode() {
 
   qcom_camera_driver::ReadOnlyConfig cfg;
   qcom_camera_driver::clearReadOnlyConfig(&cfg);
+  cfg.power_clock_guard = fakePowerClockGuard();
   cfg.mmio_read32 = &fakeMmioRead32;
   cfg.mmio_ctx = &mmio;
   cfg.cci_read16 = &fakeCciRead16;
@@ -588,6 +621,7 @@ void testVfePingPongWithSyntheticVerifiedMode() {
  * out-of-window/misaligned/null addresses, and a closed gate that never
  * calls ml_io_map. */
 void testRoWindowBind() {
+  const y35a_cam_ro_guard_ops_t guard = fakePowerClockGuard();
   uint8_t camssBuf[0x1000];
   uint8_t cciBuf[0x1000];
   std::memset(camssBuf, 0, sizeof(camssBuf));
@@ -610,7 +644,7 @@ void testRoWindowBind() {
 
   mock_reset_io_map();
   mock_set_io_map(camssBuf, cciBuf, -1);
-  check(y35a_cam_ro_window_bind(&ctx) == Y35A_CAM_RO_WINDOW_OK,
+  check(y35a_cam_ro_window_bind_guarded(&ctx, &guard) == Y35A_CAM_RO_WINDOW_OK,
         "window: bind OK");
   check(mock_io_map_calls() == 2u, "window: exactly two ml_io_map calls");
   check(ctx.mapped == 1u && ctx.camss.va != 0 && ctx.cci.va != 0,
@@ -668,7 +702,7 @@ void testRoWindowBind() {
    * refused. */
   mock_reset_io_map();
   mock_set_io_map(camssBuf, cciBuf, 1);
-  check(y35a_cam_ro_window_bind(&ctx) == Y35A_CAM_RO_WINDOW_ERR_MAP,
+  check(y35a_cam_ro_window_bind_guarded(&ctx, &guard) == Y35A_CAM_RO_WINDOW_ERR_MAP,
         "window: CCI map failure reported");
   check(ctx.mapped == 0u && ctx.camss.va == 0 && ctx.cci.va == 0,
         "window: failed bind leaves no mapping");
@@ -679,10 +713,109 @@ void testRoWindowBind() {
   /* First map failure. */
   mock_reset_io_map();
   mock_set_io_map(camssBuf, cciBuf, 0);
-  check(y35a_cam_ro_window_bind(&ctx) == Y35A_CAM_RO_WINDOW_ERR_MAP,
+  check(y35a_cam_ro_window_bind_guarded(&ctx, &guard) == Y35A_CAM_RO_WINDOW_ERR_MAP,
         "window: CAMSS map failure reported");
   check(ctx.mapped == 0u && ctx.cci.va == 0, "window: no CCI map attempted");
   check(mock_io_map_calls() == 1u, "window: one ml_io_map call on failure");
+}
+
+/* Stage-2 metadata-only contract (PD1502_DT): counts read from the spec
+ * tables, every verified field 0, and a disposition that never opens the
+ * ID-read gate. Expectations below are independent literals from the
+ * KIMITK-AQ report, never read back from the header macros under test. */
+void testStage2MetaContract() {
+  const qcom_camera_driver::Stage2MetaSummary st =
+      qcom_camera_driver::stage2MetaSummary();
+  check(st.sensors == 3u, "stage2: three sensor candidates");
+  check(st.vregs == 8u, "stage2: eight vreg rows");
+  check(st.gpios == 18u, "stage2: eighteen gpio rows");
+  check(st.pwrseq == 17u, "stage2: seventeen power-seq rows");
+  check(st.pinctrl == 12u, "stage2: twelve pinctrl rows");
+  check(st.regulators == 3u, "stage2: three regulators");
+  check(st.gdscs == 2u, "stage2: two gdsc rows");
+  check(st.subnodes == 9u, "stage2: nine camera subnodes");
+  check(st.pinctrl_groups == 14u, "stage2: fourteen pinctrl groups");
+  check(st.cci_timings == 3u, "stage2: three cci timing modes");
+  check(st.dt_confirmed == 1u, "stage2: tables confirmed");
+  check(st.verified == 0u, "stage2: nothing verified");
+
+  /* Every sensor row is verified=0 and every table row's verified flag is 0. */
+  for (size_t i = 0; i < Y35A_CAM2_SENSOR_COUNT; ++i) {
+    check(y35a_cam2_sensors[i].verified == 0u, "stage2: sensor verified=0");
+    check(y35a_cam2_sensors[i].cci_master == 0u, "stage2: cci master 0");
+  }
+  /* The three candidates, in table order, match the KIMITK-AQ report. */
+  check(std::strcmp(y35a_cam2_sensors[0].name, "samsung_s5k3m2xx") == 0 &&
+            y35a_cam2_sensors[0].slave_addr7 == 0x5au,
+        "stage2: s5k3m2xx at 0x5a");
+  check(std::strcmp(y35a_cam2_sensors[1].name, "truly_cm9461") == 0 &&
+            y35a_cam2_sensors[1].slave_addr7 == 0x6cu &&
+            y35a_cam2_sensors[1].isolated == 1u,
+        "stage2: cm9461 isolated at 0x6c");
+  check(std::strcmp(y35a_cam2_sensors[2].name, "truly_s5k5e2") == 0 &&
+            y35a_cam2_sensors[2].slave_addr7 == 0x20u,
+        "stage2: s5k5e2 at 0x20");
+
+  /* Every candidate requests the same DTB10 master clock (23.88 MHz). */
+  for (size_t i = 0; i < Y35A_CAM2_SENSOR_COUNT; ++i) {
+    check(y35a_cam2_sensors[i].mclk_hz == 0x16c6140u,
+          "stage2: sensor mclk_hz 23.88 MHz");
+  }
+
+  /* The MCLK and CCI constants themselves carry the DTB10 values. */
+  check(Y35A_CAM2_MCLK_HZ == 0x16c6140u, "stage2: MCLK_HZ 23.88 MHz");
+  check(Y35A_CAM2_CCI_PA == 0x01b0c000u, "stage2: CCI_PA 0x01b0c000");
+
+  /* All four attestation constants are 0. */
+  check(Y35A_CAM2_SENSOR_VERIFIED == 0u && Y35A_CAM2_CCI_CLK_READY == 0u &&
+            Y35A_CAM2_SENSOR_POWER_READY == 0u &&
+            Y35A_CAM2_DT_VERIFIED == 0u,
+        "stage2: all attestations 0");
+
+  /* The default disposition refuses with -2501 and a null attestation with
+   * -2502; only a fully attested input may return GATE_OK. */
+  y35a_cam2_attest_t a;
+  y35a_cam2_attest_clear(&a);
+  check(qcom_camera_driver::stage2MetaDisposition(&a) ==
+            Y35A_CAM2_GATE_REFUSED,
+        "stage2: cleared attestation refuses");
+  check(qcom_camera_driver::stage2MetaDisposition(nullptr) ==
+            Y35A_CAM2_ERR_NULL,
+        "stage2: null attestation refused");
+  a.sensor_verified = 1u;
+  a.cci_clk_ready = 1u;
+  a.sensor_power_ready = 1u;
+  a.dt_verified = 1u;
+  check(qcom_camera_driver::stage2MetaDisposition(&a) == Y35A_CAM2_GATE_OK,
+        "stage2: only fully attested input opens gate");
+
+  /* The gate-open published property is false and the gate rc is -2501. */
+  resetAll();
+  const uint32_t liveBase = mock_new_live();
+  mock_set_boot_arg("y35a_cam_ro", 1ull, 1);
+  KimitkCameraRoDevice *dev = new KimitkCameraRoDevice;
+  check(dev->init(nullptr), "stage2: init");
+  check(dev->start(nullptr), "stage2: start");
+  OSBoolean *open = OSDynamicCast(OSBoolean,
+                                  dev->getProperty("y35a-cam-stage2-gate-open"));
+  check(open != nullptr && !open->isTrue(),
+        "stage2: gate-open property false");
+  OSNumber *rc = OSDynamicCast(OSNumber,
+                               dev->getProperty("y35a-cam-stage2-gate-rc"));
+  check(rc != nullptr && rc->unsignedLongLongValue() ==
+                             static_cast<unsigned long long>(static_cast<uint32_t>(
+                                 Y35A_CAM2_GATE_REFUSED)),
+        "stage2: gate-rc property -2501");
+  OSNumber *cnt = OSDynamicCast(OSNumber,
+                                dev->getProperty("y35a-cam-stage2-sensor-count"));
+  check(cnt != nullptr && cnt->unsignedLongLongValue() == 3ull,
+        "stage2: sensor-count property 3");
+  OSBoolean *ver = OSDynamicCast(OSBoolean,
+                                 dev->getProperty("y35a-cam-stage2-verified"));
+  check(ver != nullptr && !ver->isTrue(), "stage2: verified property false");
+  dev->stop(nullptr);
+  dev->release();
+  check(mock_new_live() == liveBase, "stage2: zero object leak");
 }
 
 /* PD1502_DT candidate table: three dtb10.dts parts on master 0, no pinned
@@ -786,6 +919,7 @@ int main(int argc, char **argv) {
   testVfePingPongWithSyntheticVerifiedMode();
   testRoWindowBind();
   testRoWindowWiringEndToEnd();
+  testStage2MetaContract();
   testPd1502CandidateTable();
   testBitmapGate();
   if (argc >= 3) {

@@ -83,6 +83,111 @@ extern "C" {
 typedef int (*y35a_camss_cci_mmio_read32_fn)(void *ctx, uint32_t phys_addr,
                                              uint32_t *out_word);
 
+/* Prior evidence only: acquire MUST use an already trusted RAM snapshot and
+ * hold the platform power/clock lease until release. It must not map/read the
+ * suspect target or enable hardware to obtain this proof. No such PD1502
+ * supplier is implemented here: zero-initialised operations always deny.
+ * A boot argument, DT resource, mapped VA or plausible ID is not this proof. */
+typedef struct {
+    uint32_t base, length;
+    uint64_t epoch, current_epoch;
+    uint8_t lease_held, resource_verified, power_verified, power_on;
+    uint8_t cbcr_verified, clocks_on, rcg_verified, rcg_ready;
+    uint8_t read_semantics_verified;
+} y35a_cam_ro_power_clock_proof_t;
+
+typedef struct {
+    void *cookie;
+    /* Failure must leave no lease held; success always needs release. */
+    int (*acquire)(void *, uint32_t, y35a_cam_ro_power_clock_proof_t *);
+    void (*release)(void *);
+} y35a_cam_ro_guard_ops_t;
+
+enum {
+    Y35A_CAM_RO_GUARD_OK = 0,
+    Y35A_CAM_RO_GUARD_NO_PROVIDER = -2410,
+    Y35A_CAM_RO_GUARD_RESOURCE = -2411,
+    Y35A_CAM_RO_GUARD_POWER = -2412,
+    Y35A_CAM_RO_GUARD_CLOCK = -2413,
+    Y35A_CAM_RO_GUARD_RCG = -2414,
+    Y35A_CAM_RO_GUARD_STALE = -2415,
+    Y35A_CAM_RO_GUARD_ACQUIRE = -2416,
+    Y35A_CAM_RO_GUARD_READ_CONTRACT = -2417,
+    Y35A_CAM_RO_GUARD_RANGE = -2418
+};
+
+static inline const char *y35a_cam_ro_guard_reason(int rc)
+{
+    switch (rc) {
+    case Y35A_CAM_RO_GUARD_OK: return "ok";
+    case Y35A_CAM_RO_GUARD_NO_PROVIDER: return "no-trusted-power-clock-provider";
+    case Y35A_CAM_RO_GUARD_RESOURCE: return "resource-unverified";
+    case Y35A_CAM_RO_GUARD_POWER: return "power-domain-unverified-or-off";
+    case Y35A_CAM_RO_GUARD_CLOCK: return "cbcr-unverified-or-clock-off";
+    case Y35A_CAM_RO_GUARD_RCG: return "rcg-unverified-or-not-ready";
+    case Y35A_CAM_RO_GUARD_STALE: return "power-clock-lease-missing-or-stale";
+    case Y35A_CAM_RO_GUARD_ACQUIRE: return "power-clock-lease-unavailable";
+    case Y35A_CAM_RO_GUARD_READ_CONTRACT: return "register-read-semantics-unverified";
+    case Y35A_CAM_RO_GUARD_RANGE: return "proof-address-range-or-alignment";
+    default: return "mapping-or-read-callback-failed";
+    }
+}
+
+static inline int y35a_cam_ro_guard_check(
+    const y35a_cam_ro_power_clock_proof_t *p, uint32_t pa)
+{
+    if (p == NULL) return Y35A_CAM_RO_GUARD_NO_PROVIDER;
+    if (p->resource_verified != 1u) return Y35A_CAM_RO_GUARD_RESOURCE;
+    if (p->lease_held != 1u || p->epoch == 0u || p->epoch != p->current_epoch)
+        return Y35A_CAM_RO_GUARD_STALE;
+    if (p->power_verified != 1u || p->power_on != 1u)
+        return Y35A_CAM_RO_GUARD_POWER;
+    if (p->cbcr_verified != 1u || p->clocks_on != 1u)
+        return Y35A_CAM_RO_GUARD_CLOCK;
+    if (p->rcg_verified != 1u || p->rcg_ready != 1u)
+        return Y35A_CAM_RO_GUARD_RCG;
+    if (p->read_semantics_verified != 1u)
+        return Y35A_CAM_RO_GUARD_READ_CONTRACT;
+    if ((pa & 3u) != 0u || p->length < 4u ||
+        p->base > UINT32_MAX - (p->length - 1u) ||
+        pa < p->base || pa - p->base > p->length - 4u)
+        return Y35A_CAM_RO_GUARD_RANGE;
+    return Y35A_CAM_RO_GUARD_OK;
+}
+
+/* A successful enter holds a lease across the actual load, not just mapping.
+ * Every denied proof releases here; callers release once on the success path. */
+static inline int y35a_cam_ro_guard_enter(
+    const y35a_cam_ro_guard_ops_t *ops, uint32_t pa)
+{
+    y35a_cam_ro_power_clock_proof_t proof;
+    size_t i;
+    int rc;
+    if (ops == NULL || ops->acquire == NULL || ops->release == NULL)
+        return Y35A_CAM_RO_GUARD_NO_PROVIDER;
+    for (i = 0u; i < sizeof(proof); ++i) ((unsigned char *)&proof)[i] = 0u;
+    if (ops->acquire(ops->cookie, pa, &proof) != 0)
+        return Y35A_CAM_RO_GUARD_ACQUIRE;
+    rc = y35a_cam_ro_guard_check(&proof, pa);
+    if (rc != 0) ops->release(ops->cookie);
+    return rc;
+}
+
+static inline int y35a_cam_ro_guard_read32(
+    const y35a_cam_ro_guard_ops_t *ops, y35a_camss_cci_mmio_read32_fn read_fn,
+    void *cookie, uint32_t pa, uint32_t *out)
+{
+    uint32_t word = 0u;
+    int rc;
+    if (out == NULL || read_fn == NULL) return Y35A_CAMSS_CCI_ERR_NULL;
+    rc = y35a_cam_ro_guard_enter(ops, pa);
+    if (rc != 0) return rc;
+    rc = read_fn(cookie, pa, &word);
+    ops->release(ops->cookie);
+    if (rc == 0) *out = word;
+    return rc;
+}
+
 /* ---- Raw snapshot ------------------------------------------------------- */
 
 typedef struct {

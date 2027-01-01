@@ -49,8 +49,7 @@ const char kLogUnverifiedSensors[] =
     "cm9461@0x6c on CCI master 0 only; their chip-ID registers and the 8 "
     "datasheet candidates are unconfirmed on PD1502";
 const char kLogWindowBindFailed[] =
-    "camss/cci window bind failed: io map returned no mapping, probe stays "
-    "closed with e=-2201";
+    "camss/cci bind skipped: no proven power/clock/read contract or map failure";
 const char kLogWindowBound[] =
     "camss/cci 0x1000 windows bound read-only via io map (offsets still "
     "UNVERIFIED_ON_PD1502)";
@@ -120,6 +119,39 @@ uint8_t resolveVfeFormat(const y35a_isp_mode_t *mode, uint8_t requested) {
   return Y35A_CAM_VFE_BUF_FMT_NV12;
 }
 
+/* Both injected callbacks and the physical-window backend must deny before
+ * their first load. The backend owns its own lease; never acquire it twice. */
+int guardedCameraRead32(void *cookie, uint32_t pa, uint32_t *out) {
+  ReadOnlyConfig *cfg = static_cast<ReadOnlyConfig *>(cookie);
+  int rc;
+  if (cfg->mmio_read32 == &y35a_cam_ro_window_read32) {
+    rc = cfg->mmio_read32(cfg->mmio_ctx, pa, out);
+  } else {
+    rc = y35a_cam_ro_guard_read32(&cfg->power_clock_guard,
+                                 cfg->mmio_read32, cfg->mmio_ctx, pa, out);
+  }
+  if (rc != 0 && budgetAllow(kLogProbe))
+    IOLog("%sMMIO read skipped pa=0x%08x reason=%s rc=%d\n",
+          kLogPrefix, pa, y35a_cam_ro_guard_reason(rc), rc);
+  return rc;
+}
+
+int guardedCameraRead16(void *cookie, uint8_t master, uint8_t addr7,
+                        uint8_t hi, uint8_t lo, uint16_t *out) {
+  ReadOnlyConfig *cfg = static_cast<ReadOnlyConfig *>(cookie);
+  if (cfg->cci_read16 == nullptr || out == nullptr) return Y35A_CAMSS_CCI_ERR_NULL;
+  const int rc = y35a_cam_ro_guard_enter(&cfg->power_clock_guard, Y35A_CCI_BASE);
+  if (rc != 0) {
+    if (budgetAllow(kLogProbe))
+      IOLog("%sCCI read skipped reason=%s rc=%d\n",
+            kLogPrefix, y35a_cam_ro_guard_reason(rc), rc);
+    return rc;
+  }
+  const int result = cfg->cci_read16(cfg->cci_ctx, master, addr7, hi, lo, out);
+  cfg->power_clock_guard.release(cfg->power_clock_guard.cookie);
+  return result;
+}
+
 }  // namespace
 
 int gateOpenFromBootArg(BootArgParseFn parse_fn) {
@@ -151,6 +183,46 @@ void resetLogBudgetsForTest() {
     g_budgets[i].lines = 0u;
   }
   g_unverifiedLogged = false;
+}
+
+Stage2MetaSummary stage2MetaSummary() {
+  Stage2MetaSummary s{};
+  uint32_t confirmed = 1u;
+  uint32_t verified = 0u;
+  for (size_t i = 0u; i < Y35A_CAM2_SENSOR_COUNT; ++i) {
+    ++s.sensors;
+    s.vregs += y35a_cam2_sensors[i].vreg_count;
+    s.gpios += y35a_cam2_sensors[i].gpio_count;
+    s.pwrseq += y35a_cam2_sensors[i].seq_count;
+    s.pinctrl += y35a_cam2_sensors[i].pinctrl_count;
+    verified |= y35a_cam2_sensors[i].verified;
+  }
+  s.regulators = static_cast<uint32_t>(Y35A_CAM2_REGULATOR_COUNT);
+  s.gdscs = static_cast<uint32_t>(Y35A_CAM2_GDSC_COUNT);
+  s.subnodes = static_cast<uint32_t>(Y35A_CAM2_SUBNODE_COUNT);
+  s.pinctrl_groups = static_cast<uint32_t>(Y35A_CAM2_PINCTRL_GROUP_COUNT);
+  s.cci_timings = static_cast<uint32_t>(Y35A_CAM2_CCI_TIMING_COUNT);
+  for (size_t i = 0u; i < Y35A_CAM2_SUBNODE_COUNT; ++i) {
+    if (y35a_cam2_subnodes[i].name == nullptr) {
+      confirmed = 0u;
+    }
+  }
+  s.dt_confirmed = confirmed;
+  s.verified = verified ? 1u : 0u;
+  return s;
+}
+
+int stage2MetaDisposition(const y35a_cam2_attest_t *attest) {
+  if (attest == nullptr) {
+    return Y35A_CAM2_ERR_NULL;
+  }
+  /* The gate only opens when the caller supplies all four attestations.
+   * The shipped constants are 0, so a cleared attestation always refuses. */
+  const int gate = y35a_cam2_id_read_gate(attest);
+  if (gate != Y35A_CAM2_GATE_OK) {
+    return gate;
+  }
+  return Y35A_CAM2_GATE_OK;
 }
 
 }  // namespace qcom_camera_driver
@@ -239,14 +311,17 @@ bool KimitkCameraRoDevice::start(IOService *provider) {
    * expose only the bounded 32-bit load. Map failure leaves the callback
    * null, so the probes keep failing closed with e=-2201. */
   if (_cfg.mmio_read32 == nullptr) {
-    if (y35a_cam_ro_window_bind(&_window) == Y35A_CAM_RO_WINDOW_OK) {
+    const int bind_rc = y35a_cam_ro_window_bind_guarded(
+        &_window, &_cfg.power_clock_guard);
+    if (bind_rc == Y35A_CAM_RO_WINDOW_OK) {
       _cfg.mmio_read32 = &y35a_cam_ro_window_read32;
       _cfg.mmio_ctx = &_window;
       if (budgetAllow(kLogStart)) {
         IOLog("%s%s\n", kLogPrefix, kLogWindowBound);
       }
     } else if (budgetAllow(kLogStart)) {
-      IOLog("%s%s\n", kLogPrefix, kLogWindowBindFailed);
+      IOLog("%s%s reason=%s rc=%d\n", kLogPrefix, kLogWindowBindFailed,
+            y35a_cam_ro_guard_reason(bind_rc), bind_rc);
     }
   }
 
@@ -291,7 +366,7 @@ void KimitkCameraRoDevice::runCamssAndCciProbes() {
   using namespace qcom_camera_driver;
 
   native_qcom_camera_stats.camss_probes_run++;
-  if (y35a_camss_ro_probe(_cfg.mmio_read32, _cfg.mmio_ctx, &_snap.camss_raw) ==
+  if (y35a_camss_ro_probe(&guardedCameraRead32, &_cfg, &_snap.camss_raw) ==
           0 &&
       _snap.camss_raw.ok != 0) {
     native_qcom_camera_stats.camss_probe_ok++;
@@ -302,7 +377,7 @@ void KimitkCameraRoDevice::runCamssAndCciProbes() {
   }
 
   native_qcom_camera_stats.cci_probes_run++;
-  if (y35a_cci_ro_probe(_cfg.mmio_read32, _cfg.mmio_ctx, &_snap.cci_raw) == 0 &&
+  if (y35a_cci_ro_probe(&guardedCameraRead32, &_cfg, &_snap.cci_raw) == 0 &&
       _snap.cci_raw.ok != 0) {
     native_qcom_camera_stats.cci_probe_ok++;
     _snap.cci_hw_plausible = static_cast<uint8_t>(
@@ -341,7 +416,7 @@ void KimitkCameraRoDevice::runSensorScans() {
       _snap.results_m0_count = 0;
     } else {
       _snap.results_m0_count = y35a_cam_scan_run(
-          &_snap.scan_m0, _cfg.cci_read16, _cfg.cci_ctx, _snap.results_m0,
+          &_snap.scan_m0, &guardedCameraRead16, &_cfg, _snap.results_m0,
           kMaxScanResultsPerMaster);
       if (_snap.scan_m0.state == Y35A_CAM_ST_ERROR ||
           _snap.results_m0_count < 0) {
@@ -363,7 +438,7 @@ void KimitkCameraRoDevice::runSensorScans() {
       _snap.results_m1_count = 0;
     } else {
       _snap.results_m1_count = y35a_cam_scan_run(
-          &_snap.scan_m1, _cfg.cci_read16, _cfg.cci_ctx, _snap.results_m1,
+          &_snap.scan_m1, &guardedCameraRead16, &_cfg, _snap.results_m1,
           kMaxScanResultsPerMaster);
       if (_snap.scan_m1.state == Y35A_CAM_ST_ERROR ||
           _snap.results_m1_count < 0) {
@@ -578,9 +653,69 @@ bool KimitkCameraRoDevice::publishProperties() {
                    32u)) {
     return false;
   }
-  return setProperty("y35a-cam-vfe-registered",
-                     static_cast<unsigned long long>(_snap.vfe_queue.registered),
-                     8u);
+  if (!setProperty("y35a-cam-vfe-registered",
+                   static_cast<unsigned long long>(_snap.vfe_queue.registered),
+                   8u)) {
+    return false;
+  }
+  const Stage2MetaSummary st = stage2MetaSummary();
+  if (!setProperty("y35a-cam-stage2-sensor-count",
+                   static_cast<unsigned long long>(st.sensors), 8u)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-stage2-vreg-count",
+                   static_cast<unsigned long long>(st.vregs), 8u)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-stage2-gpio-count",
+                   static_cast<unsigned long long>(st.gpios), 8u)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-stage2-pwrseq-count",
+                   static_cast<unsigned long long>(st.pwrseq), 8u)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-stage2-pinctrl-count",
+                   static_cast<unsigned long long>(st.pinctrl), 8u)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-stage2-regulator-count",
+                   static_cast<unsigned long long>(st.regulators), 8u)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-stage2-gdsc-count",
+                   static_cast<unsigned long long>(st.gdscs), 8u)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-stage2-subnode-count",
+                   static_cast<unsigned long long>(st.subnodes), 8u)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-stage2-pinctrl-group-count",
+                   static_cast<unsigned long long>(st.pinctrl_groups), 8u)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-stage2-cci-timing-count",
+                   static_cast<unsigned long long>(st.cci_timings), 8u)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-stage2-verified", st.verified != 0u)) {
+    return false;
+  }
+  y35a_cam2_attest_t attest;
+  y35a_cam2_attest_clear(&attest);
+  const int disp = stage2MetaDisposition(&attest);
+  if (!setProperty("y35a-cam-stage2-gate-open",
+                   disp == Y35A_CAM2_GATE_OK ? true : false)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-stage2-gate-rc",
+                   static_cast<unsigned long long>(
+                       static_cast<uint32_t>(disp)),
+                   32u)) {
+    return false;
+  }
+  return setProperty("y35a-cam-stage2-provenance", kProvenanceTag);
 }
 
 IOReturn KimitkCameraRoDevice::copySnapshot(

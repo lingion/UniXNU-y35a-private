@@ -2,8 +2,8 @@
  * y35a_cam_ro_paddr_window_v1.h
  *
  * Strictly read-only physical-window binder for the Y35A QcomCamera IOKit
- * shell (QcomCameraDriver.cpp). Default off: the driver calls this only
- * after the boot-arg gate y35a_cam_ro=1 has passed.
+ * shell (QcomCameraDriver.cpp). The boot gate is only a request. A trusted
+ * prior power/clock lease is also required before mapping and every load.
  *
  * Two 0x1000 windows, both PD1502_DT (dtb10.dts):
  *   - CAMSS 0x01b00000 length 0x1000 (irqrouter@1b00000 .. cpp@1b04000 range;
@@ -61,6 +61,8 @@ typedef struct {
     uint8_t mapped;   /* 1 only when both windows mapped */
     uint32_t reads;   /* successful 32-bit loads through this callback */
     uint32_t rejects; /* refused addresses (range, alignment, null args) */
+    y35a_cam_ro_guard_ops_t guard;
+    int last_guard_error;
 } y35a_cam_ro_window_ctx_t;
 
 static inline void y35a_cam_ro_window_clear(y35a_cam_ro_window_ctx_t *ctx)
@@ -76,15 +78,29 @@ static inline void y35a_cam_ro_window_clear(y35a_cam_ro_window_ctx_t *ctx)
     ctx->mapped = 0u;
     ctx->reads = 0u;
     ctx->rejects = 0u;
+    ctx->guard.cookie = NULL;
+    ctx->guard.acquire = NULL;
+    ctx->guard.release = NULL;
+    ctx->last_guard_error = Y35A_CAM_RO_GUARD_NO_PROVIDER;
 }
 
 /* Maps exactly the two 0x1000 windows. Either both are mapped (returns OK,
  * ctx->mapped == 1) or neither is (returns ERR_MAP, ctx->mapped == 0). */
-static inline int y35a_cam_ro_window_bind(y35a_cam_ro_window_ctx_t *ctx)
+static inline int y35a_cam_ro_window_bind_guarded(
+    y35a_cam_ro_window_ctx_t *ctx, const y35a_cam_ro_guard_ops_t *guard)
 {
+    int rc;
     if (ctx == NULL)
         return Y35A_CAM_RO_WINDOW_ERR_NULL;
     y35a_cam_ro_window_clear(ctx);
+    rc = y35a_cam_ro_guard_enter(guard, Y35A_CAM_RO_CAMSS_WINDOW_PA);
+    if (rc != 0) { ctx->last_guard_error = rc; return rc; }
+    guard->release(guard->cookie);
+    rc = y35a_cam_ro_guard_enter(guard, Y35A_CAM_RO_CCI_WINDOW_PA);
+    if (rc != 0) { ctx->last_guard_error = rc; return rc; }
+    guard->release(guard->cookie);
+    ctx->guard = *guard;
+    ctx->last_guard_error = 0;
     ctx->camss.pa = Y35A_CAM_RO_CAMSS_WINDOW_PA;
     ctx->camss.len = Y35A_CAM_RO_WINDOW_LEN;
     ctx->cci.pa = Y35A_CAM_RO_CCI_WINDOW_PA;
@@ -106,6 +122,12 @@ static inline int y35a_cam_ro_window_bind(y35a_cam_ro_window_ctx_t *ctx)
     }
     ctx->mapped = 1u;
     return Y35A_CAM_RO_WINDOW_OK;
+}
+
+/* Legacy call sites have no proof supplier and therefore cannot map/read. */
+static inline int y35a_cam_ro_window_bind(y35a_cam_ro_window_ctx_t *ctx)
+{
+    return y35a_cam_ro_window_bind_guarded(ctx, NULL);
 }
 
 /* True only when phys_addr is 4-byte aligned and the 4-byte word lies
@@ -150,8 +172,14 @@ static inline int y35a_cam_ro_window_read32(void *vctx, uint32_t phys_addr,
         ctx->rejects++;
         return Y35A_CAM_RO_WINDOW_ERR_RANGE;
     }
+    ctx->last_guard_error = y35a_cam_ro_guard_enter(&ctx->guard, phys_addr);
+    if (ctx->last_guard_error != 0) {
+        ctx->rejects++;
+        return ctx->last_guard_error;
+    }
     *out_word = OSReadLittleInt32((const void *)(uintptr_t)w->va,
                                   (uintptr_t)(phys_addr - w->pa));
+    ctx->guard.release(ctx->guard.cookie);
     ctx->reads++;
     return Y35A_CAM_RO_WINDOW_OK;
 }

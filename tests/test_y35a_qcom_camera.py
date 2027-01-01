@@ -36,6 +36,7 @@ CAMERA_FILES = [
     "y35a_camera_vfe_rdi_buf_core_v1.h",
     "y35a_cam_ro_paddr_window_v1.h",
     "y35a_cmdline_bitmap_v1.h",
+    "y35a_camera_stage2_sensor_id_spec_v1.h",
 ]
 FORBIDDEN_TOKENS = [
     "writel", "readl", "mmio_write", "i2c_write", "malloc", "calloc",
@@ -240,3 +241,43 @@ def test_camera_host_suite_asan_ubsan(std, tmp_path):
         capture_output=True, text=True, check=False, timeout=120,
     )
     assert run.returncode == 0, run.stdout + run.stderr
+
+
+STAGE2_HEADER = "y35a_camera_stage2_sensor_id_spec_v1.h"
+
+
+def test_camera_stage2_metadata_header_is_io_free():
+    code = _strip_comments((DRV / STAGE2_HEADER).read_text())
+    for tok in FORBIDDEN_TOKENS:
+        assert tok not in code, f"forbidden token {tok!r} in {STAGE2_HEADER}"
+    assert re.search(r"(^|[^A-Za-z_])volatile([^A-Za-z_]|$)", code) is None
+    assert "(*" not in code
+    for token in ("IOKit", "IOMemoryMap", "IOInterruptEventSource",
+                  "registerInterrupt", "IODeviceTree", "reinterpret_cast",
+                  "write32", "writel", "mmio_write", "i2c_write", "ml_io_map"):
+        assert token not in code, token
+    assert code.count("static inline") == 11
+
+
+def test_camera_stage2_metadata_constants_are_zero():
+    src = (DRV / STAGE2_HEADER).read_text()
+    for name in ("Y35A_CAM2_SENSOR_VERIFIED", "Y35A_CAM2_CCI_CLK_READY",
+                 "Y35A_CAM2_SENSOR_POWER_READY", "Y35A_CAM2_DT_VERIFIED"):
+        assert f"#define {name} 0u" in src, name
+    assert "Y35A_CAM2_GATE_REFUSED ((int)-2501)" in src
+    assert "#define Y35A_CAM2_MCLK_HZ 0x16c6140u" in src
+    assert '#define Y35A_CAM2_CCI_PA 0x01b0c000u' in src
+
+
+def test_camera_stage2_device_properties_contract():
+    cpp = _strip_comments(DRV_CPP.read_text())
+    for prop in ("y35a-cam-stage2-sensor-count", "y35a-cam-stage2-vreg-count",
+                 "y35a-cam-stage2-gpio-count", "y35a-cam-stage2-pwrseq-count",
+                 "y35a-cam-stage2-pinctrl-count", "y35a-cam-stage2-regulator-count",
+                 "y35a-cam-stage2-gdsc-count", "y35a-cam-stage2-subnode-count",
+                 "y35a-cam-stage2-pinctrl-group-count",
+                 "y35a-cam-stage2-cci-timing-count", "y35a-cam-stage2-verified",
+                 "y35a-cam-stage2-gate-open", "y35a-cam-stage2-gate-rc",
+                 "y35a-cam-stage2-provenance"):
+        assert f'"{prop}"' in cpp, prop
+    assert 'setProperty("y35a-cam-stage2-provenance", kProvenanceTag)' in cpp

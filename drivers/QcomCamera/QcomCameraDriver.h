@@ -28,6 +28,7 @@
 
 #include "y35a_camera_cci_sensor_scan_v1.h"
 #include "y35a_camera_isp_config_core_v1.h"
+#include "y35a_camera_stage2_sensor_id_spec_v1.h"
 #include "y35a_camera_vfe_rdi_buf_core_v1.h"
 #include "y35a_camss_cci_ro_probe_v1.h"
 #include "y35a_cam_ro_paddr_window_v1.h"
@@ -55,6 +56,8 @@ typedef int (*BootArgParseFn)(const char *arg_string, void *arg_ptr,
 struct ReadOnlyConfig {
   y35a_camss_cci_mmio_read32_fn mmio_read32;
   void *mmio_ctx;
+  /* No production supplier exists yet. Zero means no hardware access. */
+  y35a_cam_ro_guard_ops_t power_clock_guard;
   y35a_cam_cci_read16_fn cci_read16;
   void *cci_ctx;
   /* Caller attestations (never asserted by this shell). */
@@ -132,6 +135,32 @@ void clearReadOnlyConfig(ReadOnlyConfig *cfg);
 
 /* Host test only: resets per-boot log budgets and one-shot flags. */
 void resetLogBudgetsForTest();
+
+/* Stage-2 metadata-only summary (PD1502_DT). Counts are read back from the
+ * y35a_camera_stage2_sensor_id_spec_v1.h tables, so no constant can lie about
+ * a mutated row. Every verified field is the OR of every row's verified flag
+ * and therefore stays 0 until a PD1502 sample says otherwise. */
+struct Stage2MetaSummary {
+  uint32_t sensors;
+  uint32_t vregs;
+  uint32_t gpios;
+  uint32_t pwrseq;
+  uint32_t pinctrl;
+  uint32_t regulators;
+  uint32_t gdscs;
+  uint32_t subnodes;
+  uint32_t pinctrl_groups;
+  uint32_t cci_timings;
+  uint32_t dt_confirmed;
+  uint32_t verified;
+};
+
+Stage2MetaSummary stage2MetaSummary();
+
+/* Metadata-only disposition for a Stage-2 ID read. No input can ever return
+ * Y35A_CAM2_GATE_OK: the only success value requires a caller-supplied
+ * attestation that the shipped tables cannot produce. */
+int stage2MetaDisposition(const y35a_cam2_attest_t *attest);
 
 }  // namespace qcom_camera_driver
 

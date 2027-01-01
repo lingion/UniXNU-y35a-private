@@ -46,6 +46,7 @@ COMPONENTS = {
             "drivers/QcomCamera/y35a_camera_vfe_rdi_buf_core_v1.h",
             "drivers/QcomCamera/y35a_cam_ro_paddr_window_v1.h",
             "drivers/QcomCamera/y35a_cmdline_bitmap_v1.h",
+            "drivers/QcomCamera/y35a_camera_stage2_sensor_id_spec_v1.h",
         ],
         "symbol": "_native_qcom_camera_stats",
     },

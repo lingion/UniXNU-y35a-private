@@ -188,7 +188,7 @@
     "scripts/ci/run_native_build.py": "33a84d29c2fbeb911d70c2edf4f893fb9137060cce41056f3b7e2c4214cfb128",
     "scripts/ci/validate_r208_tf_manifest.py": "f595d1771a6e6dcebb84c1ae7a4c4922c6968784ff9d4785f9bc9b748143883c",
     "scripts/ci/verify_r208_native_kernel.py": "05aad6ca09c2c95582e4114957c07dfd5080f045d81a33e944d2559298707980",
-    "scripts/y35a/build_arm_driver_4903.py": "8b94656e69ddda2279dfe9c5a23f54d2d99a28cc7c6801a79e5e2ce8dba2741c",
+    "scripts/y35a/build_arm_driver_4903.py": "7793c76db65fd29929edecc1baa11e89658914f7e2084011372600084446983d",
     "scripts/y35a/make_adt.py": "a4a4e0a40fcef17114be80b835084009bd8ea08babe59babb89f0c731f0d05df",
     "scripts/y35a/test_board_adt.py": "566011fd28ab441672d556cd44c54c1767721f94a849b73fc08fbd1c80892ffa",
     "scripts/y35a/verify_sd_root_fallback_contract.py": "4d2a7e5967f962e6fd70d973c6c4518ebff7e348283fec1b51a42df7d72a521a",
