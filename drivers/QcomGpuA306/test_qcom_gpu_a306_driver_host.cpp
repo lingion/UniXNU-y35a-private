@@ -299,6 +299,96 @@ void testRoProbeBypassAndTrans() {
   CHECK(mock_new_live() == g_baseNewLive);
 }
 
+void testChipIdProvenance() {
+  /* Every read below uses FakeMmio; fakeChipPa is a synthetic map key. */
+  const uint32_t expected = Y35A_A306_GPU_RO_CHIP_ID_EXPECTED;
+  const uint32_t fakeChipPa = 0x100u;
+  struct Case {
+    const char *name;
+    uint32_t dtChip, chipPa, expectedOverride, observed, reads;
+    y35a_a306_gpu_ro_status status;
+    y35a_a306_gpu_ro_chip_source source;
+    const char *sourceName;
+  };
+  const Case cases[] = {
+      {"absent", 0u, 0u, 0u, 0u, 14u, Y35A_A306_GPU_RO_CHIP_UNVERIFIED,
+       Y35A_A306_GPU_RO_CHIP_SOURCE_NONE, "none"},
+      {"expected-only", 0u, 0u, 0x03000655u, 0u, 14u,
+       Y35A_A306_GPU_RO_CHIP_UNVERIFIED, Y35A_A306_GPU_RO_CHIP_SOURCE_NONE, "none"},
+      {"dt", expected, 0u, 0u, expected, 32u, Y35A_A306_GPU_RO_OK,
+       Y35A_A306_GPU_RO_CHIP_SOURCE_DT, "dt"},
+      {"dt-mismatch", 0x04000000u, 0u, 0u, 0x04000000u, 14u,
+       Y35A_A306_GPU_RO_CHIP_MISMATCH, Y35A_A306_GPU_RO_CHIP_SOURCE_DT, "dt"},
+      {"register-mock", 0x04000000u, fakeChipPa, 0u, expected, 34u,
+       Y35A_A306_GPU_RO_OK, Y35A_A306_GPU_RO_CHIP_SOURCE_REGISTER, "register"}};
+  for (const Case &c : cases) {
+    resetAll();
+    mock_set_boot_arg(kBootArgGateKey, 1u, 1);
+    mock_set_boot_arg(kBootArgUcDryRunKey, 1u, 1);
+    IOService *provider = new IOService;
+    CHECK(provider->init());
+    FakeMmio mmio = makePassingMmio(false);
+    mmio.regs[fakeChipPa] = expected;
+    Read32Ops ops = bindMmio(&mmio);
+    ops.dt_chip_id = c.dtChip;
+    ops.chip_id_pa = c.chipPa;
+    ops.expected_chip_id = c.expectedOverride;
+    QcomGpuA306Device *dev = new QcomGpuA306Device;
+    CHECK(dev->init());
+    CHECK(dev->setRead32Ops(&ops) == kIOReturnSuccess);
+    CHECK(dev->start(provider));
+    dev->lockState();
+    const y35a_a306_gpu_ro_result result = *dev->roResultLocked();
+    uint8_t bytes[kStatusSnapshotBytes];
+    dev->encodeStatusSnapshotLocked(bytes);
+    const y35a_a306_uc_state_t state = *dev->ucStateLocked();
+    dev->unlockState();
+    std::printf("CHIPID case=%s status=%u source=%u observed=%08x reads=%u cb=%u\n",
+                c.name, static_cast<unsigned>(result.status),
+                static_cast<unsigned>(result.chip_id_source), result.chip_id,
+                result.reads, result.cb_called);
+    CHECK(result.chip_id_source == c.source);
+    CHECK(result.status == c.status);
+    CHECK(result.chip_id == c.observed);
+    CHECK(result.reads == c.reads && mmio.readAddrs.size() == c.reads);
+    CHECK(result.chip_id_checked == (c.source != Y35A_A306_GPU_RO_CHIP_SOURCE_NONE));
+    CHECK(result.chip_id_match == (c.status == Y35A_A306_GPU_RO_OK));
+    CHECK(result.cb_called == (c.status == Y35A_A306_GPU_RO_OK));
+    CHECK(loadLe32(bytes + 4u) == static_cast<uint32_t>(c.status));
+    CHECK(loadLe32(bytes + 28u) == c.observed);
+    CHECK(loadLe32(bytes + 32u) == static_cast<uint32_t>(c.source));
+    CHECK(loadLe32(bytes + 96u) == 0u && loadLe32(bytes + 100u) == 0u);
+    CHECK(((loadLe32(bytes + 120u) & kFlagRoProbePassed) != 0u) ==
+          (c.status == Y35A_A306_GPU_RO_OK));
+    CHECK(y35a_a306_uc_core_gate(&state, Y35A_A306_UC_GATE_RO_PASS) ==
+          (c.status == Y35A_A306_GPU_RO_OK));
+    CHECK(y35a_a306_uc_core_gate(&state, Y35A_A306_UC_GATE_CHIP_SRC_DT) ==
+          (c.source == Y35A_A306_GPU_RO_CHIP_SOURCE_DT));
+    CHECK(y35a_a306_uc_core_gate(&state, Y35A_A306_UC_GATE_CHIP_SRC_REG) ==
+          (c.source == Y35A_A306_GPU_RO_CHIP_SOURCE_REGISTER));
+    OSDictionary *ro = OSDynamicCast(OSDictionary, dev->getProperty("A306RoSnapshot"));
+    CHECK(ro != nullptr);
+    OSString *source = OSDynamicCast(OSString, ro->getObject("ChipIdSource"));
+    OSNumber *observed = OSDynamicCast(OSNumber, ro->getObject("ChipIdObserved"));
+    OSBoolean *passed = OSDynamicCast(OSBoolean, ro->getObject("RoProbePassed"));
+    CHECK(source != nullptr && source->isEqualTo(c.sourceName));
+    CHECK(observed != nullptr && observed->unsignedValue() == c.observed);
+    CHECK(passed != nullptr && passed->isTrue() == (c.status == Y35A_A306_GPU_RO_OK));
+    OSDictionary *info = OSDynamicCast(OSDictionary, dev->getProperty("A306StaticInfo"));
+    CHECK(info != nullptr);
+    OSNumber *expectedProp = OSDynamicCast(OSNumber, info->getObject("ChipIdExpected"));
+    CHECK(expectedProp != nullptr && expectedProp->unsignedValue() == expected);
+    CHECK(native_qcom_gpu_a306_stats.ro_pass == (c.status == Y35A_A306_GPU_RO_OK));
+    dev->stop(provider);
+    dev->release();
+    provider->release();
+    CHECK(mock_buf_live() == 0u && mock_iolock_live() == 0u);
+    CHECK(mock_iomalloc_live() == 0u && mock_new_live() == g_baseNewLive);
+  }
+  CHECK(std::strcmp(y35a_a306_gpu_ro_prov_tag(Y35A_A306_GPU_RO_PROV_CHIP_EXPECTED),
+                    "EXPECTED_ONLY") == 0);
+}
+
 void testRoProbeFailures() {
   resetAll();
   mock_set_boot_arg(kBootArgGateKey, 1u, 1);
@@ -605,6 +695,7 @@ int main() {
   testGateClosed();
   testOpenUnboundFailsClosed();
   testRoProbeBypassAndTrans();
+  testChipIdProvenance();
   testRoProbeFailures();
   testUserClientRingFenceAndRefusals();
   testZeroHardwareWriteSourceScan();

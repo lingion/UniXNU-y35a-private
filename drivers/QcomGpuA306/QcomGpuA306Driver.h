@@ -44,11 +44,14 @@
 
 #include "y35a_a306_gpu_gcc_ro_v1.h"
 #include "y35a_a306_ring_fence_core_v1.h"
+#include "y35a_a306_userclient_core_v1.h"
 
 namespace qcom_gpu_a306_driver {
 
 /* Exact boot-arg gate token (18 chars: "y35a_gpu_a306_ro=1"). */
 static const char kBootArgGateKey[] = "y35a_gpu_a306_ro";
+/* Exact boot-arg gate token (25 chars: "y35a_gpu_a306_uc_dryrun=1"). */
+static const char kBootArgUcDryRunKey[] = "y35a_gpu_a306_uc_dryrun";
 
 enum : uint32_t {
   kSnapshotVersion = 1u,
@@ -85,7 +88,16 @@ enum : uint32_t {
   kSelShadowFencePoll = 8u,
   kSelShadowSyncRptr = 9u,
   kSelSubmitHardware = 10u,    /* ALWAYS refused in M1/M2a RO staging */
-  kSelRunRoProbe = 11u         /* Re-runs strictly RO probe via bound Read32Ops */
+  kSelRunRoProbe = 11u,        /* Re-runs strictly RO probe via bound Read32Ops */
+
+  /* v140 UserClient contract selectors (y35a_a306_userclient_contract_v1.h).
+   * Routed only when y35a_gpu_a306_uc_dryrun=1; otherwise refused with
+   * DRYRUN_DISABLED / NOT_PERMITTED before the core is consulted. */
+  kSelUcQueryChip = Y35A_A306_UC_SEL_QUERY_CHIP,
+  kSelUcQueryInfo = Y35A_A306_UC_SEL_QUERY_INFO,
+  kSelUcGetRingStatus = Y35A_A306_UC_SEL_GET_RING_STATUS,
+  kSelUcGetFenceStatus = Y35A_A306_UC_SEL_GET_FENCE_STATUS,
+  kSelUcSubmitDryRun = Y35A_A306_UC_SEL_SUBMIT_DRYRUN
 };
 
 /* Snapshot flags word (StatusSnapshot offset 120). */
@@ -158,6 +170,10 @@ struct DriverStats {
 /* Strict gate check: returns 1 ONLY when y35a_gpu_a306_ro is present and == 1. */
 int gateOpenFromBootArg(const BootArgOps *ops);
 
+/* Strict dry-run gate check: returns 1 ONLY when y35a_gpu_a306_uc_dryrun is
+ * present and == 1. Default closed; never opens the RO shell gate. */
+int ucDryRunOpenFromBootArg(const BootArgOps *ops);
+
 /* Host test only: clears per-boot log budgets. Kernel build never calls it. */
 void resetLogBudgetsForTest();
 
@@ -209,6 +225,16 @@ class QcomGpuA306Device : public IOService {
   const y35a_a306_gpu_ro_result *roResultLocked() const { return &_roResult; }
   bool roCallbackBoundLocked() const { return _roBound; }
 
+  /* v140 UserClient contract state (RAM-only, no MMIO). The state owns its
+   * own ring copy and fence word; it never shares the RO shell's shadow ring.
+   * It is initialised only when start() saw y35a_gpu_a306_uc_dryrun=1; in the
+   * default-off configuration it stays zeroed (every gate closed), so a call
+   * routed to the core fails closed with NOT_READY. */
+  y35a_a306_uc_state_t *ucStateLocked() { return &_ucState; }
+  const y35a_a306_uc_state_t *ucStateLocked() const { return &_ucState; }
+  uint32_t ucDryRunOpen() const { return _ucDryRunOpen; }
+  void refreshUcGatesLocked();
+
   /* Re-publishes the controlled read-only IORegistry property dictionary. */
   bool publishProperties();
 
@@ -240,6 +266,12 @@ class QcomGpuA306Device : public IOService {
 
   IOBufferMemoryDescriptor *_statusMem;
   uint8_t *_statusBytes;
+
+  y35a_a306_uc_state_t _ucState;
+  IOBufferMemoryDescriptor *_ucRingMem;
+  uint32_t *_ucRingWords;
+  bool _ucStatePresent;
+  uint32_t _ucDryRunOpen;
 
   bool _started;
   uint32_t _clients;

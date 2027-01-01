@@ -37,15 +37,15 @@
  *   RBBM_STATUS         0x01c000c0 (gpu + 0x00c0)       UNVERIFIED_ON_PD1502
  *   RBBM idle mask/val  0x80000002 / 0x00000000         UNVERIFIED_ON_PD1502
  *   RBBM_CHIP_ID        0 (no verified register)        UNVERIFIED_ON_PD1502
- *   CHIPID expected     0x03000600, family 0x030006xx   PD1502_DT (DT chip)
+ *   CHIPID expected     0x03000600, family 0x030006xx   EXPECTED_ONLY
  *   SMMU/CB addresses   see y35a_a306_cb_ro_verify_v1.h UNVERIFIED_OFFSET
  *
- * CHIPID note: Linux v6.12 has no RBBM_CHIP_ID register in A3xx code or
- * XML; it derives 0x03000600 from the DT compatible
- * "qcom,adreno-306.0". Accordingly chip_id_pa defaults to 0 (no register
- * read) and dt_chip_id must be supplied by the caller from the DT. A
- * non-zero chip_id_pa is an explicit caller opt-in for a verified register
- * address and takes precedence over dt_chip_id.
+ * CHIPID note: the PD1502 DTB10 audit records qcom,chipid = 0x03000600
+ * on the legacy KGSL node. This static expected value does not establish
+ * the runtime DT binding or a hardware readback. chip_id_pa defaults to 0
+ * (no register read); only an explicitly supplied dt_chip_id is DT input.
+ * With neither source, the result stays NONE / CHIP_UNVERIFIED. A non-zero
+ * chip_id_pa remains an explicit caller opt-in and takes precedence.
  */
 
 #ifndef Y35A_A306_GPU_GCC_RO_V1_H
@@ -98,8 +98,8 @@ extern "C" {
  * value is a caller opt-in for a verified register address. */
 #define Y35A_A306_GPU_RO_RBBM_CHIP_ID_PA 0u /* UNVERIFIED_ON_PD1502 */
 
-/* CHIPID expected value: 0x030006xx (core 0x03, major 0x00, minor 0x06,
- * any patch byte). Derived from DT compatible "qcom,adreno-306.0". */
+/* EXPECTED_ONLY: 0x030006xx (core 0x03, major 0x00, minor 0x06, any patch
+ * byte). A comparison constant, never a substitute for DT or readback. */
 #define Y35A_A306_GPU_RO_CHIP_ID_EXPECTED    0x03000600u
 #define Y35A_A306_GPU_RO_CHIP_ID_FAMILY_MASK 0xffffff00u
 
@@ -130,7 +130,7 @@ static inline const char *y35a_a306_gpu_ro_prov_tag(y35a_a306_gpu_ro_prov p)
     case Y35A_A306_GPU_RO_PROV_RBBM_STATUS_PA: return "UNVERIFIED_ON_PD1502";
     case Y35A_A306_GPU_RO_PROV_RBBM_IDLE_MASK: return "UNVERIFIED_ON_PD1502";
     case Y35A_A306_GPU_RO_PROV_CHIP_ID_PA: return "UNVERIFIED_ON_PD1502";
-    case Y35A_A306_GPU_RO_PROV_CHIP_EXPECTED: return "PD1502_DT";
+    case Y35A_A306_GPU_RO_PROV_CHIP_EXPECTED: return "EXPECTED_ONLY";
     case Y35A_A306_GPU_RO_PROV_CB_ADDR: return "UNVERIFIED_ON_PD1502";
     case Y35A_A306_GPU_RO_PROV_COUNT:
     default: return NULL;

@@ -34,7 +34,15 @@ SCHEMA = "r208-gpu-a306-bundle-v1"
 BOOT_ARG_GATE = "y35a_gpu_a306_ro=1"
 COMPILE_SOURCES = (
     "drivers/QcomGpuA306/QcomGpuA306Driver.cpp",
+    "drivers/QcomGpuA306/y35a_a306_userclient_core_v1.c",
 )
+# The v140 core is a C11 source compiled as C++ inside the kernel bundle so
+# it shares one toolchain (clang++, -fno-exceptions, -fno-rtti) with the
+# driver. The core header is extern "C" guarded, so the symbols are the
+# same C names either way.
+COMPILE_LANGUAGE = {
+    "drivers/QcomGpuA306/y35a_a306_userclient_core_v1.c": "c++",
+}
 COMPONENTS = {
     "QcomGpuA306": {
         "entry": "drivers/QcomGpuA306/QcomGpuA306Driver.cpp",
@@ -45,6 +53,10 @@ COMPONENTS = {
             "drivers/QcomGpuA306/y35a_a306_cb_ro_verify_v1.h",
             "drivers/QcomGpuA306/y35a_a306_ring_fence_core_v1.h",
             "drivers/QcomGpuA306/y35a_a306_pm4_v1.h",
+            "drivers/QcomGpuA306/y35a_a306_userclient_core_v1.c",
+            "drivers/QcomGpuA306/y35a_a306_userclient_core_v1.h",
+            "drivers/QcomGpuA306/y35a_a306_userclient_contract_v1.h",
+            "drivers/QcomGpuA306/y35a_a306_uc_adapter_v1.inc",
         ],
         "symbol": "_native_qcom_gpu_a306_stats",
     },
@@ -246,7 +258,8 @@ def cmd_compile(args) -> int:
     objects, steps = [], []
     for rel in COMPILE_SOURCES:
         obj = work / (Path(rel).stem + ".o")
-        argv = base + ["-c", str(repo / rel), "-o", str(obj)]
+        lang = COMPILE_LANGUAGE.get(rel)
+        argv = base + (["-x", lang] if lang else []) + ["-c", str(repo / rel), "-o", str(obj)]
         result = subprocess.run(argv, capture_output=True, text=True, env=env, check=False)
         steps.append({
             "component": "QcomGpuA306",

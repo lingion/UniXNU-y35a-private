@@ -26,6 +26,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "mock_iokit_host.h"
@@ -64,9 +65,7 @@ uint32_t g_iolock_unlock = 0;
 uint32_t g_buf_total = 0;
 uint32_t g_buf_live = 0;
 
-std::string g_boot_key;
-unsigned long long g_boot_value = 0;
-int g_boot_present = 0;
+std::map<std::string, std::pair<unsigned long long, int>> g_boot_args;
 std::string g_last_boot_key;
 uint32_t g_boot_calls = 0;
 
@@ -792,9 +791,9 @@ int PE_parse_boot_argn(const char *arg_string, void *arg_ptr, int max_len) {
   g_boot_calls++;
   if (arg_string == nullptr || arg_ptr == nullptr || max_len < 4) return 0;
   g_last_boot_key = arg_string;
-  if (!g_boot_present) return 0;
-  if (g_boot_key != arg_string) return 0;
-  *static_cast<int *>(arg_ptr) = static_cast<int>(g_boot_value);
+  auto it = g_boot_args.find(arg_string);
+  if (it == g_boot_args.end() || !it->second.second) return 0;
+  *static_cast<int *>(arg_ptr) = static_cast<int>(it->second.first);
   return 1;
 }
 
@@ -833,17 +832,13 @@ void mock_reset_lock_counters() {
 }
 
 void mock_set_boot_arg(const char *key, unsigned long long value, int present) {
-  g_boot_key = key == nullptr ? "" : key;
-  g_boot_value = value;
-  g_boot_present = present;
+  g_boot_args[key == nullptr ? "" : key] = std::make_pair(value, present);
 }
 
 const char *mock_last_boot_arg_key() { return g_last_boot_key.c_str(); }
 uint32_t mock_boot_arg_calls() { return g_boot_calls; }
 void mock_reset_boot_arg() {
-  g_boot_key.clear();
-  g_boot_value = 0;
-  g_boot_present = 0;
+  g_boot_args.clear();
   g_last_boot_key.clear();
   g_boot_calls = 0;
 }

@@ -63,13 +63,14 @@ jobs:
               drivers/QcomGpuA306/test_qcom_gpu_a306_driver_host.cpp \
               drivers/QcomGpuA306/mock_iokit/mock_iokit_host.cpp \
               drivers/QcomGpuA306/QcomGpuA306Driver.cpp \
+              -x c++ drivers/QcomGpuA306/y35a_a306_userclient_core_v1.c \
               -o "$RUNNER_TEMP/gpu_a306_host_cxx$std"
             (cd drivers/QcomGpuA306 && "$RUNNER_TEMP/gpu_a306_host_cxx$std")
           done
       - name: GPU A306 zero-MMIO-write and no-IOAcceleratorES token scan (code only)
         run: |
           set -euo pipefail
-          for f in QcomGpuA306Driver.cpp QcomGpuA306Driver.h y35a_a306_gpu_gcc_ro_v1.h y35a_a306_cb_ro_verify_v1.h y35a_a306_ring_fence_core_v1.h y35a_a306_pm4_v1.h; do
+          for f in QcomGpuA306Driver.cpp QcomGpuA306Driver.h y35a_a306_gpu_gcc_ro_v1.h y35a_a306_cb_ro_verify_v1.h y35a_a306_ring_fence_core_v1.h y35a_a306_pm4_v1.h y35a_a306_userclient_core_v1.c y35a_a306_userclient_core_v1.h y35a_a306_userclient_contract_v1.h y35a_a306_uc_adapter_v1.inc; do
             python3 -c 'import re,sys; s=open(sys.argv[1],encoding="utf-8",errors="replace").read(); s=re.sub(r"/\*.*?\*/","",s,flags=re.S); s=re.sub(r"//[^\n]*","",s); open(sys.argv[2],"w",encoding="utf-8").write(s)' \
               "drivers/QcomGpuA306/$f" "$RUNNER_TEMP/$f.code"
             for tok in write32 writel mmio_write "outl(" malloc calloc realloc mmap "asm(" __asm kalloc "public IOAccelerator" "class IOAccelerator"; do

@@ -33,12 +33,28 @@ GPU_FILES = [
     "y35a_a306_cb_ro_verify_v1.h",
     "y35a_a306_ring_fence_core_v1.h",
     "y35a_a306_pm4_v1.h",
+    "y35a_a306_userclient_core_v1.c",
+    "y35a_a306_userclient_core_v1.h",
+    "y35a_a306_userclient_contract_v1.h",
+    "y35a_a306_uc_adapter_v1.inc",
 ]
+USERCLIENT_FILES = [
+    "y35a_a306_userclient_core_v1.c",
+    "y35a_a306_userclient_core_v1.h",
+    "y35a_a306_userclient_contract_v1.h",
+    "y35a_a306_uc_adapter_v1.inc",
+]
+USERCLIENT_CORE = "y35a_a306_userclient_core_v1.c"
 FORBIDDEN_TOKENS = [
     "write32", "writel", "mmio_write", "outl(", "malloc", "calloc",
     "realloc", "mmap", "asm(", "__asm", "kalloc",
     "public IOAccelerator", "class IOAccelerator",
 ]
+EXPOSURE_TOKENS = ["IOAcceleratorES", "IOGLESBundleName"]
+RO_GATE = "y35a_gpu_a306_ro"
+UC_DRYRUN_GATE = "y35a_gpu_a306_uc_dryrun"
+HOST_SUITE_STEP = "GPU A306 IOKit shell host suite (C++11/14/17, ASan+UBSan)"
+TOKEN_SCAN_STEP = "GPU A306 zero-MMIO-write and no-IOAcceleratorES token scan (code only)"
 
 # Real XNU 4903 (494ffe1c) KernelConfigTables.cpp anchor context (lines 121..135).
 PRE_0011_FIXTURE = (
@@ -104,6 +120,48 @@ def test_gpu_zero_mmio_write_and_allowlist():
         assert re.search(r"(^|[^A-Za-z_])volatile([^A-Za-z_]|$)", code) is None, name
     for sym in ("___stack_chk_fail", "___stack_chk_guard", "_page_size", "_IOLock", "_IOLog"):
         assert sym in BUNDLE.ALLOWED_UNDEFINED_PREFIXES
+
+
+def test_gpu_uc_wiring_contract_and_no_exposure():
+    header = DRV_H.read_text()
+    cpp = DRV_CPP.read_text()
+    assert f'static const char kBootArgGateKey[] = "{RO_GATE}";' in header
+    assert f'static const char kBootArgUcDryRunKey[] = "{UC_DRYRUN_GATE}";' in header
+    assert "int ucDryRunOpenFromBootArg(const BootArgOps *ops)" in header
+    assert "ucDryRunOpenFromBootArg(const BootArgOps *ops) {" in cpp
+    assert "#include \"y35a_a306_uc_adapter_v1.inc\"" in cpp
+    for selector in ("kSelUcQueryChip", "kSelUcQueryInfo", "kSelUcGetRingStatus",
+                     "kSelUcGetFenceStatus", "kSelUcSubmitDryRun"):
+        assert selector in header
+    assert cpp.count("(present != 0 && value == 1u) ? 1 : 0") >= 2
+    assert "class QcomGpuA306Device : public IOService" in header
+    for name in GPU_FILES:
+        code = _strip_comments((DRV / name).read_text())
+        for tok in EXPOSURE_TOKENS:
+            assert tok not in code, f"exposure token {tok!r} in {name}"
+    for name in USERCLIENT_FILES:
+        assert (DRV / name).is_file(), name
+    closure = {record["path"] for record in BUNDLE.source_closure(ROOT)}
+    for name in USERCLIENT_FILES:
+        assert f"drivers/QcomGpuA306/{name}" in closure
+    assert f"drivers/QcomGpuA306/{USERCLIENT_CORE}" in BUNDLE.COMPILE_SOURCES
+    assert BUNDLE.COMPILE_LANGUAGE[f"drivers/QcomGpuA306/{USERCLIENT_CORE}"] == "c++"
+    assert BUNDLE.BOOT_ARG_GATE == "y35a_gpu_a306_ro=1"
+
+
+def test_gpu_workflow_compiles_uc_core_and_scans_all_sources():
+    doc = yaml.safe_load(WF_PATH.read_text())
+    steps = {step.get("name"): step for step in doc["jobs"]["contracts"]["steps"]}
+    host_run = steps[HOST_SUITE_STEP]["run"]
+    assert f"-x c++ drivers/QcomGpuA306/{USERCLIENT_CORE}" in host_run
+    assert "drivers/QcomGpuA306/QcomGpuA306Driver.cpp" in host_run
+    assert "drivers/QcomGpuA306/mock_iokit/mock_iokit_host.cpp" in host_run
+    assert "drivers/QcomGpuA306/test_qcom_gpu_a306_driver_host.cpp" in host_run
+    scan_run = steps[TOKEN_SCAN_STEP]["run"]
+    for name in GPU_FILES:
+        assert name in scan_run, name
+    assert "y35a_gpu_a306_uc_dryrun=1" not in WF_PATH.read_text()
+    assert "y35a_gpu_a306_uc_dryrun" not in host_run
 
 
 def test_gpu_personality_0013_guards_and_chain(tmp_path):
@@ -191,6 +249,7 @@ def test_gpu_host_suite_asan_ubsan(std, tmp_path):
          str(DRV / "test_qcom_gpu_a306_driver_host.cpp"),
          str(MOCK_DIR / "mock_iokit_host.cpp"),
          str(DRV / "QcomGpuA306Driver.cpp"),
+         "-x", "c++", str(DRV / USERCLIENT_CORE),
          "-o", str(out)],
         capture_output=True, text=True, check=False,
     )

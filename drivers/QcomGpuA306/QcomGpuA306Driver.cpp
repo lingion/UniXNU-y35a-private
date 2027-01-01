@@ -23,6 +23,7 @@
 #include <pexpert/pexpert.h>
 
 #include "QcomGpuA306Driver.h"
+#include "y35a_a306_uc_adapter_v1.inc"
 
 extern "C" {
 qcom_gpu_a306_driver::DriverStats native_qcom_gpu_a306_stats = {};
@@ -200,6 +201,15 @@ int gateOpenFromBootArg(const BootArgOps *ops) {
   return (present != 0 && value == 1u) ? 1 : 0;
 }
 
+int ucDryRunOpenFromBootArg(const BootArgOps *ops) {
+  if (ops == nullptr || ops->parse == nullptr) {
+    return 0;
+  }
+  uint32_t value = 0u;
+  const int present = ops->parse(kBootArgUcDryRunKey, &value, static_cast<int>(sizeof(value)));
+  return (present != 0 && value == 1u) ? 1 : 0;
+}
+
 void resetLogBudgetsForTest() {
   for (uint32_t i = 0u; i < kLogKindCount; ++i) {
     g_logLines[i] = 0u;
@@ -242,12 +252,25 @@ bool QcomGpuA306Device::init(OSDictionary *dictionary) {
   _shadowFence.word = 0u;
   _statusMem = nullptr;
   _statusBytes = nullptr;
+  _ucRingMem = nullptr;
+  _ucRingWords = nullptr;
+  zeroBytes(&_ucState, sizeof(_ucState));
+  _ucStatePresent = false;
+  _ucDryRunOpen = 0u;
   _started = false;
   _clients = 0u;
   return true;
 }
 
 void QcomGpuA306Device::releaseResources() {
+  if (_ucRingMem != nullptr) {
+    _ucRingMem->release();
+    _ucRingMem = nullptr;
+  }
+  _ucRingWords = nullptr;
+  qcom_gpu_a306_driver::zeroBytes(&_ucState, sizeof(_ucState));
+  _ucStatePresent = false;
+  _ucDryRunOpen = 0u;
   if (_statusMem != nullptr) {
     _statusMem->release();
     _statusMem = nullptr;
@@ -285,6 +308,7 @@ IOReturn QcomGpuA306Device::setRead32Ops(const qcom_gpu_a306_driver::Read32Ops *
     _readOps = *ops;
     _roBound = true;
   }
+  refreshUcGatesLocked();
   if (_lock != nullptr) {
     IOLockUnlock(_lock);
   }
@@ -373,6 +397,29 @@ bool QcomGpuA306Device::start(IOService *provider) {
   }
   zeroBytes(_statusBytes, kStatusSnapshotBytes);
 
+  /* v140 UserClient contract state: allocated only when the dry-run boot
+   * arg is on. Default-off keeps the RO shell's allocation surface intact.
+   * The contract ring is a private RAM copy; it never shares _ringWords. */
+  _ucDryRunOpen = static_cast<uint32_t>(ucDryRunOpenFromBootArg(&bootOps));
+  if (_ucDryRunOpen != 0u) {
+    _ucRingMem = IOBufferMemoryDescriptor::withOptions(
+        kIODirectionInOut, kRingBytes, page_size);
+    if (_ucRingMem == nullptr) {
+      return failStart(provider);
+    }
+    _ucRingWords = static_cast<uint32_t *>(_ucRingMem->getBytesNoCopy());
+    if (_ucRingWords == nullptr || _ucRingMem->getLength() < kRingBytes) {
+      return failStart(provider);
+    }
+    zeroBytes(_ucRingWords, kRingBytes);
+    if (y35a_a306_uc_core_init(&_ucState, _ucRingWords, kRingWords,
+                               _ringCfg.base_pa, _ringCfg.iova_base,
+                               _ringCfg.iova_size, _ringCfg.hang_limit) != 0) {
+      return failStart(provider);
+    }
+    _ucStatePresent = true;
+  }
+
   /* Execute M1/M2a strictly read-only probe (fails closed with 0 reads if unbound). */
   lockState();
   runRoProbeLocked();
@@ -384,6 +431,11 @@ bool QcomGpuA306Device::start(IOService *provider) {
   }
 
   _started = true;
+  if (_ucStatePresent) {
+    lockState();
+    refreshUcGatesLocked();
+    unlockState();
+  }
   registerService();
   native_qcom_gpu_a306_stats.registered++;
 
@@ -402,11 +454,32 @@ void QcomGpuA306Device::stop(IOService *provider) {
   if (_lock != nullptr) {
     IOLockLock(_lock);
     _started = false;
+    refreshUcGatesLocked();
     IOLockUnlock(_lock);
   } else {
     _started = false;
   }
   super::stop(provider);
+}
+
+void QcomGpuA306Device::refreshUcGatesLocked() {
+  if (!_ucStatePresent) {
+    return;
+  }
+  y35a_a306_uc_core_set_gate(&_ucState, Y35A_A306_UC_GATE_STARTED,
+                             _started ? 1 : 0);
+  y35a_a306_uc_core_set_gate(&_ucState, Y35A_A306_UC_GATE_RO_PASS,
+                             _roResult.status == Y35A_A306_GPU_RO_OK ? 1 : 0);
+  y35a_a306_uc_core_set_gate(&_ucState, Y35A_A306_UC_GATE_RO_BOUND,
+                             _roBound ? 1 : 0);
+  y35a_a306_uc_core_set_gate(&_ucState, Y35A_A306_UC_GATE_DRYRUN,
+                             _ucDryRunOpen != 0u ? 1 : 0);
+  y35a_a306_uc_core_set_gate(
+      &_ucState, Y35A_A306_UC_GATE_CHIP_SRC_DT,
+      _roResult.chip_id_source == Y35A_A306_GPU_RO_CHIP_SOURCE_DT ? 1 : 0);
+  y35a_a306_uc_core_set_gate(
+      &_ucState, Y35A_A306_UC_GATE_CHIP_SRC_REG,
+      _roResult.chip_id_source == Y35A_A306_GPU_RO_CHIP_SOURCE_REGISTER ? 1 : 0);
 }
 
 void QcomGpuA306Device::lockState() {
@@ -454,9 +527,8 @@ void QcomGpuA306Device::runRoProbeLocked() {
     ctx.rbbm_idle_value = _readOps.rbbm_idle_value;
   }
   ctx.chip_id_pa = _readOps.chip_id_pa;
-  ctx.dt_chip_id = (_readOps.dt_chip_id != 0u)
-                       ? _readOps.dt_chip_id
-                       : Y35A_A306_GPU_RO_CHIP_ID_EXPECTED;
+  /* An expected constant is not evidence of a caller-supplied DT value. */
+  ctx.dt_chip_id = _readOps.dt_chip_id;
   if (_readOps.expected_chip_id != 0u) {
     ctx.expected_chip_id = _readOps.expected_chip_id;
   }
@@ -913,6 +985,31 @@ IOReturn QcomGpuA306UserClient::externalMethod(
   }
   native_qcom_gpu_a306_stats.external_calls++;
 
+  /* v140 UserClient contract: selectors 100..104 are answered by the
+   * adapter/core only, before the RO shell's argument pre-checks so the core
+   * owns every validation rule (including the packed error word in
+   * scalarOutput[0]). The adapter re-reads the dry-run boot arg on every
+   * call, so with y35a_gpu_a306_uc_dryrun off (the default) the core is
+   * never consulted: contract selectors get DRYRUN_DISABLED with the packed
+   * error word in scalarOutput[0] when the client supplied an output word.
+   * The contract state stays zeroed (all gates closed) when start() saw the
+   * arg off, so a call that slips past the adapter's check still fails
+   * closed with NOT_READY and zero allocation in the default configuration. */
+  if (y35a_a306_uc_adapter::uc_is_contract_selector(selector)) {
+    y35a_a306_uc_adapter::uc_boot_ops boot;
+    boot.parse = &PE_parse_boot_argn;
+    _owner->lockState();
+    const IOReturn ucRc = y35a_a306_uc_adapter::uc_answer(
+        _owner->ucStateLocked(), 1, selector, args, &boot);
+    _owner->unlockState();
+    if (ucRc == kIOReturnSuccess) {
+      native_qcom_gpu_a306_stats.selector_ok++;
+    } else {
+      native_qcom_gpu_a306_stats.selector_failed++;
+    }
+    return ucRc;
+  }
+
   if (args->structureInputDescriptor != nullptr ||
       args->structureOutputDescriptor != nullptr ||
       args->structureInputSize != 0u) {
@@ -1198,6 +1295,7 @@ IOReturn QcomGpuA306UserClient::externalMethod(
       }
       _owner->runRoProbeLocked();
       _owner->refreshStatusPageLocked();
+      _owner->refreshUcGatesLocked();
       const y35a_a306_gpu_ro_result *r = _owner->roResultLocked();
       if (args->scalarOutputCount >= 1u) {
         args->scalarOutput[0] = static_cast<uint64_t>(r->status);
