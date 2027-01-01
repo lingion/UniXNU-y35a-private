@@ -56,6 +56,25 @@ mach_msg_return_t mach_msg_send_from_kernel_with_options(
 
 #include "QcomAudioNullSinkDriver.h"
 #include "y35a_cmdline_bitmap_v1.h"
+#include "y35a_pm8916_mic_codec_ro_v2.h"
+
+#if Y35A_TFA9897_PRI_ENABLED
+// A strong M0 provider overrides this default. A weak definition also links
+// safely when the optional provider bundle is absent (no unresolved import).
+extern "C" __attribute__((weak)) int native_qup6_tfa9897_pri_prepare(
+    const y35a_tfa_pri_config *config, y35a_tfa_pri_state *state) {
+  return y35a_tfa_pri_prepare(config, nullptr, state);
+}
+#endif
+
+#if Y35A_TFA9897_PRI_ENABLED
+// A strong M0 provider overrides this default. A weak definition also links
+// safely when the optional provider bundle is absent (no unresolved import).
+extern "C" __attribute__((weak)) int native_qup6_tfa9897_pri_prepare(
+    const y35a_tfa_pri_config *config, y35a_tfa_pri_state *state) {
+  return y35a_tfa_pri_prepare(config, nullptr, state);
+}
+#endif
 
 extern "C" {
 qcom_audio_nullsink_driver::DriverStats native_qcom_audio_stats = {};
@@ -458,6 +477,43 @@ void resetPumpStateForTest() {
   native_qcom_audio_stats = DriverStats();
 }
 
+/* Opt-in PM8916 built-in codec / microphone read-only probe.
+ *
+ * Runs ONLY when the separate boot-arg y35a_audio_pm8916_mic_codec is
+ * present and non-zero. With the key absent (every existing boot) the
+ * function returns before the probe gate is consulted, so the existing
+ * start() path is unchanged: same boot-arg calls, same log lines, same
+ * counters. There is no SPMI or MMIO bus in this null-sink shell, so the
+ * probe is called with a gate-only ops struct (no read callbacks) and
+ * reports not-ready; it never fabricates a register value and never
+ * writes anything. The codec probe belongs to the real microphone driver
+ * path; this hook only records that the opt-in switch exists and is
+ * closed by default. */
+void runPm8916MicCodecProbeOnce(const BootArgOps *boot_ops) {
+  static bool g_probeLogged = false;
+  y35a_pm8916_mic_codec_ops probe_ops;
+  y35a_pm8916_mic_codec_report_t report;
+  y35a_pm8916_mic_verdict_t verdict;
+
+  if (g_probeLogged || boot_ops == nullptr || boot_ops->parse == nullptr) {
+    return;
+  }
+  if (y35a_pm8916_mic_codec_gate_open(boot_ops->parse,
+                                      Y35A_PM8916_MIC_BOOT_ARG) == 0) {
+    return;
+  }
+  g_probeLogged = true;
+  probe_ops.spmi_read = nullptr;
+  probe_ops.mmio_read = nullptr;
+  probe_ops.ctx = nullptr;
+  probe_ops.gate_open = 1;
+  verdict = y35a_pm8916_mic_codec_run(&probe_ops, &report);
+  IOLog("%sPM8916 mic codec probe: opt-in=1 verdict=%s spmi_read=0 mmio_read=0 "
+        "write_permitted=%d\n",
+        kLogPrefix, y35a_pm8916_mic_verdict_reason(verdict),
+        y35a_pm8916_mic_codec_write_permitted());
+}
+
 }  // namespace qcom_audio_nullsink_driver
 
 OSDefineMetaClassAndStructors(IOAudio2Device, IOService)
@@ -469,6 +525,7 @@ OSDefineMetaClassAndStructors(IOAudio2DeviceUserClient, IOUserClient)
 OSDefineMetaClassAndStructors(KimitkAudioNullSinkDevice, IOAudio2Device)
 
 bool KimitkAudioNullSinkDevice::init(OSDictionary *dictionary) {
+  _speaker = y35a_tfa_pri_reset();
   _lock = nullptr;
   _pumpLock = nullptr;
   _device = nullptr;
@@ -489,6 +546,24 @@ bool KimitkAudioNullSinkDevice::init(OSDictionary *dictionary) {
   _pumpTicks = 0u;
   _pumpStatLogged = false;
   return super::init(dictionary);
+}
+
+void KimitkAudioNullSinkDevice::prepareSpeaker() {
+  _speaker = y35a_tfa_pri_reset();
+#if Y35A_TFA9897_PRI_ENABLED
+  uint32_t requested = 0u;
+  if (!PE_parse_boot_argn("y35a_tfa_pri", &requested, sizeof(requested)) || requested != 1u ||
+      !y35a_tfa_pri_requested(PE_boot_args(), Y35A_CMDLINE_FIELD_SIZE)) return;
+  y35a_tfa_pri_config config = y35a_tfa_pri_defaults();
+  config.enabled = 1u;
+  _speaker.code = Y35A_PRI_NO_CAPTURE;
+  _speaker.code = native_qup6_tfa9897_pri_prepare(&config, &_speaker);
+  // No HAL selector or bitmap bit can unmute this independent speaker gate.
+  _speaker.muted = 1u; _speaker.amp_enabled = 0u;
+  _speaker.test_tone_permitted = 0u; _speaker.clocks.program_permitted = 0u;
+  IOLog("Y35A-AUDIO-PRI: route=primary rc=%d rev=%04x muted=1 amp=0 clock_writes=0\n",
+        _speaker.code, static_cast<unsigned>(_speaker.probe.revision));
+#endif
 }
 
 /* P2: the pump timer callback. Static, with C linkage semantics: it is
@@ -763,11 +838,14 @@ bool KimitkAudioNullSinkDevice::start(IOService *provider) {
     }
     return false;
   }
+  runPm8916MicCodecProbeOnce(&ops);
 
   if (!super::start(provider)) {
     native_qcom_audio_stats.start_failures++;
     return false;
   }
+
+  prepareSpeaker();
 
   _lock = IOLockAlloc();
   _pumpLock = IOLockAlloc();

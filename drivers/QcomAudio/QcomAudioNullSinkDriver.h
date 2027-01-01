@@ -30,15 +30,18 @@
 #include <IOKit/IOWorkLoop.h>
 
 #include "QcomAudioNullSinkV3.h"
+#include "../QcomQupI2c/y35a_tfa9897_ro_core.h"
 
 namespace qcom_audio_nullsink_driver {
 
 enum : uint32_t {
   /* IORegistry "transport type" FourCC ('null').
-   * 16G102 VirtualAudio.plugin CreatePhysicalDevice (0x1b2520..0x1b2854)
-   * rejects 0 and returns NULL, so Device_HAL_Common (0x19dd34) never takes
-   * hog mode ('oink') and HALS_IOA2Device never calls IOServiceOpen.
-   * 'null' (0x6e756c6c) enters NullDevice (0x388128 -> bl 0x19dd34). */
+   * 16G102 VirtualAudio.plugin CreatePhysicalDevice (0x1b2520..0x1b28c4)
+   * has nine switch values over 'tran' ('airp' 'blue' 'dprt' 'hdmi'
+   * 'mbus' 'null' 'strk' 'usb ' 'vlri') and returns NULL otherwise,
+   * so Device_HAL_Common (0x19dd34) never takes hog mode ('oink') and
+   * HALS_IOA2Device never calls IOServiceOpen. 'null' (0x6e756c6c)
+   * enters NullDevice (0x388128 -> bl 0x19dd34 at 0x388130). */
   kTransportTypeNull = 0x6e756c6cu,
   /* IOAudio2DeviceUserClient open type. The HAL opens one type. */
   kUserClientType = 0u,
@@ -197,6 +200,8 @@ class KimitkAudioNullSinkDevice : public IOAudio2Device {
   bool pumpArmed() const { return _pumpTimer != nullptr; }
   uint32_t pumpTicks() const { return _pumpTicks; }
   bool pumpStatLogged() const { return _pumpStatLogged; }
+  /* Speaker state is independent of HAL null-sink volume/mute controls. */
+  const y35a_tfa_pri_state &speakerState() const { return _speaker; }
 
  private:
   bool failStart(IOService *provider);
@@ -206,6 +211,8 @@ class KimitkAudioNullSinkDevice : public IOAudio2Device {
 
   static void onPumpTimer(OSObject *owner, IOTimerEventSource *sender);
   void pumpTick();
+  void prepareSpeaker();
+  y35a_tfa_pri_state _speaker;
 
   IOLock *_lock;
   IOLock *_pumpLock;

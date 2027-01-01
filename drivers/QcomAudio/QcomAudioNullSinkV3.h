@@ -147,6 +147,17 @@ enum : uint32_t {
   kFourccGlob = 0x676c6f62u  /* 'glob' global scope */
 };
 
+/* Input-stream descriptor contract (v142 KIMITK-BT-virtualaudio-transport-rca
+ * section 3). These are the values the kernel writes and validates:
+ *   stream ID            SInt32 1 (kDefaultInputStreamId)
+ *   starting channel     SInt32 non-zero, written as 1; 0 is refused
+ *                        (QcomAudioNullSinkV3.cpp:831-834)
+ *   terminal type        SInt32 FourCC 'imic' (internal microphone)
+ * The user-space acceptance of the integer 'imic' value and the
+ * user-space behavior for starting channel 0 are both UNVERIFIED. */
+constexpr uint32_t kInputStartingChannel = 1u;
+constexpr uint32_t kInputTerminalTypeFourcc = kFourccImic;
+
 /* 4CC notifications (6; UNVERIFIED_ON_16G102). */
 enum : uint32_t {
   kNoteGoin = 0x676f696eu, /* 'goin' */
@@ -471,6 +482,15 @@ Status streamDictValidate(const Dict *dict, const Format *expect,
                           uint32_t expected_stream_id,
                           uint32_t expected_mapping_options,
                           uint32_t expected_terminal_type);
+/* Unified input-stream contract verifier: stream ID 1, starting channel
+ * non-zero (contract value 1), terminal type SInt32 FourCC 'imic'. Fills
+ * the three *_out values when the pointers are non-null. Returns kOk only
+ * when every rule holds; kErrValue otherwise. */
+Status inputStreamContractVerify(const Dict *stream,
+                                 uint32_t expected_stream_id,
+                                 uint32_t *out_stream_id,
+                                 uint32_t *out_starting_channel,
+                                 uint32_t *out_terminal_type);
 
 /* ------------------------------------------------------------------ */
 /* 8. Explicit config items                                           */
@@ -1241,6 +1261,10 @@ struct Device {
   uint32_t map_calls;
   uint32_t seqlock_retries;
   uint32_t clock_ticks;
+  /* Input-stream contract snapshot, filled by inputStreamContractVerify. */
+  uint32_t input_stream_id_checked;
+  uint32_t input_starting_channel_checked;
+  uint32_t input_terminal_type_checked;
 };
 
 enum : uint32_t { kDeviceMagic = 0x59414e33u /* 'YAN3' */ };

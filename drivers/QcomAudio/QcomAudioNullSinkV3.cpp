@@ -308,6 +308,9 @@ void writeStream(Builder *b, const char *key, uint32_t stream_id,
   const uint16_t m[6] = {bSint32(b, "stream ID", stream_id),
                          bSint32(b, "buffer mapping options",
                                  mapping_options),
+                         /* 16G102 HAL 0x1842e8214 reads 'starting channel'
+                          * via 0x184258ea4; a missing key yields 0
+                          * (0x1842e83a4). Any nonzero value satisfies it. */
                          bSint32(b, "starting channel", 1u),
                          bSint32(b, "terminal type", terminal_type), arr, cur};
   *root = bDict(b, key, m, 6u);
@@ -846,6 +849,7 @@ Status streamDictValidate(const Dict *dict, const Format *expect,
     return kErrValue;
   }
   uint32_t v = 0u;
+  /* HAL getter returns 0 on a missing key, so 0 is never a valid channel. */
   if (dictSint32(dict, "starting channel", &v) != kOk || v == 0u) {
     return kErrValue;
   }
@@ -875,6 +879,49 @@ Status streamDictValidate(const Dict *dict, const Format *expect,
   if (dictMembers(dict, "current format", &cur) != kOk ||
       formatDictValidate(&cur, expect) != kOk) {
     return kErrValue;
+  }
+  return kOk;
+}
+
+/* Unified input-stream descriptor contract. The three rules this file
+ * enforces on the input stream, in one place:
+ *   stream ID            SInt32, equals expected_stream_id (default 1)
+ *   starting channel     SInt32, non-zero; the contract value is 1
+ *   terminal type        SInt32 FourCC, equals 'imic'
+ * The terminal type is a CFNumber SInt32, never a string: a string
+ * "mic0" fails with kErrValue. */
+Status inputStreamContractVerify(const Dict *stream,
+                                 uint32_t expected_stream_id,
+                                 uint32_t *out_stream_id,
+                                 uint32_t *out_starting_channel,
+                                 uint32_t *out_terminal_type) {
+  uint32_t id = 0u;
+  uint32_t channel = 0u;
+  uint32_t term = 0u;
+
+  if (stream == nullptr) {
+    return kErrNull;
+  }
+  if (dictSint32(stream, "stream ID", &id) != kOk ||
+      id != expected_stream_id) {
+    return kErrValue;
+  }
+  if (dictSint32(stream, "starting channel", &channel) != kOk ||
+      channel == 0u) {
+    return kErrValue;
+  }
+  if (dictSint32(stream, "terminal type", &term) != kOk ||
+      term != kInputTerminalTypeFourcc) {
+    return kErrValue;
+  }
+  if (out_stream_id != nullptr) {
+    *out_stream_id = id;
+  }
+  if (out_starting_channel != nullptr) {
+    *out_starting_channel = channel;
+  }
+  if (out_terminal_type != nullptr) {
+    *out_terminal_type = term;
   }
   return kOk;
 }
@@ -1015,6 +1062,10 @@ Status deviceDictValidate(const Dict *dict, const Config *cfg,
   in_expect.format_flags = expect->format_flags;
   if (streamDictValidate(&in_stream, &in_expect, cfg->input_stream_id,
                          cfg->buffer_mapping_options, kFourccImic) != kOk) {
+    return kErrValue;
+  }
+  if (inputStreamContractVerify(&in_stream, cfg->input_stream_id,
+                                nullptr, nullptr, nullptr) != kOk) {
     return kErrValue;
   }
   Dict ctrl;
