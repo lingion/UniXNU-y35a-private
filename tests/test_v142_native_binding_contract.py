@@ -1,0 +1,109 @@
+"""Keep v142 patch order, real producer identities and memory policy bound."""
+import hashlib
+import json
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / 'ci/native-build-manifest.r208-ios12-bringup-v142-unified.json'
+SOURCE = 'deb2a9732bf6b96c6bce804aa7249dcc5b4c6d63'
+CONSUMED = ('audio', 'battery', 'gpu', 'camera', 'input', 'wifi', 'display', 'keystore', 'storage')
+
+def load(path):
+    return json.loads(path.read_text())
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+class V142NativeBindingTests(unittest.TestCase):
+    def test_phase1_patch_order_is_preserved_and_mediaserverd_is_last(self):
+        m = load(MANIFEST)
+        phase1 = load(ROOT / 'ci/native-build-manifest.r208-ios12-bringup-v142-phase1.json')
+        v141 = load(ROOT / 'ci/native-build-manifest.r208-ios12-bringup-v141-unified.json')
+        self.assertEqual(m['patches'], phase1['patches'])
+        self.assertEqual(m['patches'][:164], v141['patches'])
+        self.assertEqual([p['order'] for p in m['patches']], list(range(165)))
+        self.assertEqual(m['patches'][164]['path'], 'patches/xnu/native-y35a-mediaserverd-inject-v142.patch')
+        self.assertEqual(len({p['path'] for p in m['patches']}), 165)
+        self.assertEqual(m['m7_bringup']['adds'], m['patches'][164:])
+        self.assertEqual(m['m7_bringup']['patch_count'], 165)
+        for entry in m['patches']:
+            self.assertEqual(entry['target_tree'], 'xnu-source')
+            self.assertEqual(sha(ROOT / entry['path']), entry['sha256'])
+
+    def test_all_nine_native_consumers_and_both_provenance_pin_copies_agree(self):
+        m = load(MANIFEST)
+        p = load(ROOT / m['source_provenance'])
+        self.assertEqual(sha(ROOT / m['source_provenance']), m['source_provenance_sha256'])
+        self.assertEqual(m['patches'], p['patches'])
+        self.assertEqual(m['m7_bringup'], p['m7_bringup'])
+        self.assertEqual(m['m7_bringup']['driver_pins']['commit'], SOURCE)
+        receipts = load(ROOT / m['phase1_artifact_receipts']['path'])
+        for kind in CONSUMED:
+            key = 'driver_artifact' if kind == 'storage' else kind + '_driver_artifact'
+            with self.subTest(kind=kind):
+                block = m[key]
+                self.assertEqual(block, p[key])
+                self.assertEqual(block, receipts['bundles'][kind]['binding'])
+                self.assertEqual(block['head_sha'], SOURCE)
+                self.assertEqual(block['run_id'], m['m7_bringup']['driver_pins'][kind + '_run_id'])
+                self.assertEqual(m['m7_bringup']['driver_pins'][kind + '_commit'], SOURCE)
+        self.assertEqual(m['_v142_preparation']['expected_package_source_commit'], SOURCE)
+        self.assertEqual(m['_v142_preparation']['status'], 'READY_FOR_CI')
+        self.assertIs(m['_v142_preparation']['device_run_allowed'], False)
+
+    def test_all_eighteen_artifact_receipts_and_twelve_successful_runs_are_bound(self):
+        m = load(MANIFEST)
+        ref = m['phase1_artifact_receipts']
+        self.assertEqual(sha(ROOT / ref['path']), ref['sha256'])
+        r = load(ROOT / ref['path'])
+        self.assertEqual(r['source_commit'], SOURCE)
+        self.assertEqual(len(r['artifacts']), 18)
+        self.assertEqual(len({a['artifact_id'] for a in r['artifacts']}), 18)
+        self.assertEqual(len(r['workflow_results']), 12)
+        self.assertEqual(set(r['bundles']), set(CONSUMED) | {'sdcc2', 'rtc_vib_sensors'})
+        self.assertEqual(set(r['additional_bundles']), {'sdcc2', 'rtc_vib_sensors'})
+        for run in r['workflow_results']:
+            self.assertEqual((run['status'], run['conclusion'], run['head_sha']), ('completed', 'success', SOURCE))
+        for a in r['artifacts']:
+            self.assertEqual(a['head_sha'], SOURCE)
+            self.assertEqual(a['api_digest'], 'sha256:' + a['zip_sha256'])
+            self.assertGreater(a['size_bytes'], 0)
+        for rec in r['additional_bundles'].values():
+            self.assertEqual(rec['head_sha'], SOURCE)
+            self.assertIn('not linked', rec['native_consumer_status'])
+
+    def test_tf_metadata_preserves_source_closure_and_both_storage_roles(self):
+        m = load(MANIFEST)
+        tf_path = ROOT / 'ci/manifests/r208-tf-sd-driver.json'
+        tf = load(tf_path)
+        storage = m['driver_artifact']
+        self.assertEqual(tf['latest_ci']['run_id'], storage['run_id'])
+        self.assertEqual(tf['latest_ci']['commit'], SOURCE)
+        self.assertEqual(tf['latest_ci']['status'], 'success')
+        self.assertEqual(tf['expected']['driver_archive_sha256'], storage['archive']['sha256'])
+        self.assertEqual(tf['latest_ci']['bundle_manifest_sha256'], storage['bundle_manifest_sha256'])
+        self.assertEqual([d['role'] for d in storage['drivers']], ['tf-storage', 'userdata-window'])
+        self.assertEqual(m['goal5_stage3']['source_hash_audit']['expected_target_sha256'], sha(tf_path))
+        for mapping in [tf['source_files'], tf['driver']['source_sha256']]:
+            for path, digest in mapping.items():
+                self.assertEqual(sha(ROOT / path), digest, path)
+        self.assertIs(tf['device_run_allowed'], False)
+        self.assertIs(m['goal5_stage3']['cache_grant']['fields']['approved'], False)
+
+    def test_expanded_layout_and_aux_library_are_pinned_in_both_documents(self):
+        m = load(MANIFEST)
+        p = load(ROOT / m['source_provenance'])
+        self.assertEqual(m['package_layout'], p['package_layout'])
+        layout = m['package_layout']
+        self.assertEqual(layout['boot_args_floor'], '0xa1400000')
+        self.assertEqual(layout['minimum_kernel_headroom_bytes'], 1048576)
+        self.assertEqual(layout['planner_target_headroom_bytes'], 2097152)
+        for path, digest in layout['implementation'].items():
+            self.assertEqual(sha(ROOT / path), digest)
+        aux = m['goal5_stage3']['workflow_inputs']
+        self.assertEqual(aux, p['workflow_inputs'])
+        self.assertEqual(sha(ROOT / aux['aux_lib_archive']), aux['aux_lib_archive_sha256'])
+
+if __name__ == '__main__':
+    unittest.main()
