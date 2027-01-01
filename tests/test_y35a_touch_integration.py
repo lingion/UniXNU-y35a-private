@@ -45,6 +45,7 @@ SUITES = (
     'drivers/QcomSdcc/Test/sdcc_failure_snapshot.cpp',
     'drivers/QcomTouch/Test/touch_host.cpp',
     'drivers/QcomTouch/Test/leftkey_host.cpp',
+    'drivers/QcomTouch/Test/capkeys_251_host.cpp',
     'drivers/HidShim4903/Test/hid_phaseb_host.cpp',
     'drivers/HidShim4903/Test/hid_wire12_host.cpp',
     'drivers/HidShim4903/Test/hid_buttons_host.cpp',

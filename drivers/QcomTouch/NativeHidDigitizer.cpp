@@ -358,6 +358,21 @@ bool NativeHidDigitizer::handleStart(IOService *provider) {
           unsigned(leftKeyRecents.config().refractoryMs));
   }
   leftKeyRecents.setEmit(&NativeHidDigitizer::LeftKeyEmitTrampoline, this);
+  {
+    // Draft gate for the two vendor code-251 zones (dtb10.dts:6879). Default
+    // OFF: nothing is captured and every touch in those zones flows to iOS
+    // exactly as before. When set, the zones are consumed as
+    // VKey::kCapkey251 (no ghost touch) and dropped by the bridge, because
+    // their physical function is verified=0.
+    uint32_t capkeys251 = 0;
+    const bool capkeysArgPresent =
+        PE_parse_boot_argn("y35a_capkeys251", &capkeys251,
+                           sizeof(capkeys251)) != 0;
+    homeHitCfg.captureCapkeys251 = (capkeys251 != 0);
+    IOLog("Y35A-TOUCH: capkeys251 gate arg=%s value=%u capture=%d verified=0\n",
+          capkeysArgPresent ? "present" : "absent(default-off)",
+          unsigned(capkeys251), int(homeHitCfg.captureCapkeys251));
+  }
   homeHit.setConfig(homeHitCfg);
   homeBridge.SetEdgeCallback(&NativeHidDigitizer::HomeBridgeTrampoline, this);
   if (homeHitCfg.enabled) {

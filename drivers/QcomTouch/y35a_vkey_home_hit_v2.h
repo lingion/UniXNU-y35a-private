@@ -79,8 +79,19 @@ struct Rect {
 //   MENU (139/0x8b): cx=117 cy=1345 w=130 h=100 -> halfW=65  halfH=50
 //   HOME (172/0xac): cx=360 cy=1345 w=140 h=100 -> halfW=70  halfH=50
 //   BACK (158/0x9e): cx=603 cy=1345 w=130 h=100 -> halfW=65  halfH=50
+//
+//   The vendor string also carries two code-251 zones the production
+//   hit-tester did not model (dtb10.dts:6879, XINGCHI-P audit):
+//   CAPKEY251_A: cx=228 cy=1345 w=90 h=100 -> halfW=45 halfH=50
+//   CAPKEY251_B: cx=491 cy=1345 w=90 h=100 -> halfW=45 halfH=50
+//   Linux input-event-codes.h names no KEY_* at 251, so their physical
+//   meaning stays verified=0 (see y35a_capkeys_251_zones_v1.h). They are
+//   captured only behind the default-off captureCapkeys251 gate and are
+//   never mapped to a Consumer usage.
 constexpr Rect kMenuRect = {117, 1345, 65, 50};
+constexpr Rect kCapkey251ARect = {228, 1345, 45, 50};
 constexpr Rect kHomeRect = {360, 1345, 70, 50};
+constexpr Rect kCapkey251BRect = {491, 1345, 45, 50};
 constexpr Rect kBackRect = {603, 1345, 65, 50};
 
 constexpr bool pointInRect(unsigned x, unsigned y, const Rect &r) {
@@ -93,6 +104,7 @@ enum class VKey : uint8_t {
   kHome = 1,
   kMenu = 2,
   kBack = 3,
+  kCapkey251 = 4,  // vendor-declared zone, physical meaning verified=0
 };
 
 // Boot-arg gate, same convention as v1 (y35a_home_vkey / captureMenu /
@@ -101,6 +113,7 @@ struct Config {
   bool enabled = false;
   bool captureMenu = false;
   bool captureBack = false;
+  bool captureCapkeys251 = false;  // default OFF; consumes touch, maps nothing
 };
 
 // Per-finger-slot edge state, identical contract to v1's HomeHitTester.
@@ -195,6 +208,10 @@ class HomeHitTesterV2 {
     if (pointInRect(x, y, kHomeRect)) return VKey::kHome;
     if (cfg_.captureMenu && pointInRect(x, y, kMenuRect)) return VKey::kMenu;
     if (cfg_.captureBack && pointInRect(x, y, kBackRect)) return VKey::kBack;
+    if (cfg_.captureCapkeys251 &&
+        (pointInRect(x, y, kCapkey251ARect) ||
+         pointInRect(x, y, kCapkey251BRect)))
+      return VKey::kCapkey251;
     return VKey::kNone;
   }
 
@@ -206,6 +223,10 @@ class HomeHitTesterV2 {
         return cfg_.captureMenu && pointInRect(x, y, kMenuRect);
       case VKey::kBack:
         return cfg_.captureBack && pointInRect(x, y, kBackRect);
+      case VKey::kCapkey251:
+        return cfg_.captureCapkeys251 &&
+               (pointInRect(x, y, kCapkey251ARect) ||
+                pointInRect(x, y, kCapkey251BRect));
       default:
         return false;
     }
