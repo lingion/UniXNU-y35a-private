@@ -849,10 +849,14 @@ static inline void y35a_iopm_ps_evaluate(const y35a_pm8916_bms_raw_t *bms,
         if (aux != NULL && aux->amperage_valid) {
             s->amperage_ma = aux->amperage_ma;
             out->instant_amperage_known = 1;
-        } else {
+        } else if (bms->ok != 0) {
             s->amperage_ma = y35a_iopm_ps_map_amperage(
                 y35a_iopm_ps_u16le(bms->ibat_lsb, bms->ibat_msb), policy);
             out->instant_amperage_known = 1;
+        } else {
+            /* A failed BMS read leaves the IBAT bytes unread: publish 0 (unknown). */
+            s->amperage_ma = 0;
+            out->instant_amperage_known = 0;
         }
         s->instant_amperage_ma = s->amperage_ma;
 

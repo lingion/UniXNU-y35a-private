@@ -201,8 +201,8 @@ void checkSafeUnknown(KimitkBatteryPowerSource *d) {
   CHECK(d->lastResult()->state == Y35A_IOPM_PS_STATE_UNKNOWN ||
         d->lastResult()->state == Y35A_IOPM_PS_STATE_NOT_INSTALLED);
   /* Never a fabricated 100 %. */
-  CHECK(keyInt(d, "CurrentCapacity") != 100);
-  CHECK(keyInt(d, "FullyCharged") != 1);
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
+  CHECK_EQ_INT(keyInt(d, "FullyCharged"), 0);
   /* IsCharging => ExternalConnected */
   CHECK(!(keyInt(d, "IsCharging") && !keyInt(d, "ExternalConnected")));
 }
@@ -471,9 +471,9 @@ void case_full_snapshot() {
   CHECK(d->lastResult()->state == Y35A_IOPM_PS_STATE_UNKNOWN);
   CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BMS_READ_FAILED) != 0);
   /* Planted 73 %, 3950 mV and 28.00 C never reach the published keys. */
-  CHECK(keyInt(d, "CurrentCapacity") != 73);
-  CHECK(keyInt(d, "Voltage") != 3950);
-  CHECK(keyInt(d, "Temperature") != 2800);
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
+  CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
+  CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
   CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
   CHECK(d->getProperty("BatteryInstalled") == kOSBooleanTrue);
   CHECK(d->getProperty("ExternalConnected") == kOSBooleanFalse);
@@ -518,10 +518,10 @@ void case_charger_online_charging() {
   CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 0);
   CHECK_EQ_INT(keyInt(d, "AppleRawExternalConnected"), 0);
   CHECK_EQ_INT(keyInt(d, "ExternalChargeCapable"), 0);
-  CHECK(keyInt(d, "Amperage") != 1200);
-  CHECK(keyInt(d, "InstantAmperage") != 1200);
-  CHECK(keyInt(d, "Voltage") != 3810);
-  CHECK(keyInt(d, "CurrentCapacity") != 42);
+  CHECK_EQ_INT(keyInt(d, "Amperage"), 0);
+  CHECK_EQ_INT(keyInt(d, "InstantAmperage"), 0);
+  CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
   CHECK(d->getProperty("ExternalConnected") == kOSBooleanFalse);
   CHECK(d->getProperty("AppleRawExternalConnected") == kOSBooleanFalse);
   freeDriver(d);
@@ -542,17 +542,17 @@ void case_temp_fault_protection() {
   checkFailClosedSample(d, rc);
   CHECK_EQ_INT(d->lastResult()->temperature_known, 0);
   CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
-  CHECK(keyInt(d, "Temperature") != -5000);
+  CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
 
   fake_set_u16(0x400e, 9500u);
   CHECK_EQ_INT(d->sampleAndPublish(), 0);
   CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
-  CHECK(keyInt(d, "Temperature") != 9500);
+  CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
 
   fake_set_u16(0x400e, 2550u);
   CHECK_EQ_INT(d->sampleAndPublish(), 0);
   CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
-  CHECK(keyInt(d, "Temperature") != 2550);
+  CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
   CHECK_EQ_INT(g_spmi.bad_vmbms_reads, 0);
   freeDriver(d);
 }
@@ -570,7 +570,7 @@ void case_temp_unknown_policy() {
   checkFailClosedSample(d, rc);
   CHECK_EQ_INT(d->lastResult()->temperature_known, 0);
   CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
-  CHECK(keyInt(d, "Temperature") != 280);
+  CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
   freeDriver(d);
 }
 
@@ -596,7 +596,7 @@ void case_voltage_fault_protection() {
   fake_set_u16(0x400a, 3950u);
   CHECK_EQ_INT(d->sampleAndPublish(), 0);
   CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
-  CHECK(keyInt(d, "Voltage") != 3950);
+  CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
   CHECK_EQ_INT(g_spmi.bad_vmbms_reads, 0);
   freeDriver(d);
 }
@@ -610,10 +610,10 @@ void case_soc_out_of_range() {
   KimitkBatteryPowerSource *d = startSyntheticDriver(good_ps_policy());
   const int rc = d->sampleAndPublish();
   checkFailClosedSample(d, rc);
-  CHECK(d->lastResult()->state != Y35A_IOPM_PS_STATE_VALID);
+  CHECK_EQ_INT(d->lastResult()->state, Y35A_IOPM_PS_STATE_UNKNOWN);
   CHECK_EQ_INT(d->lastBms()->soc_lsb, 0);
   CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
-  CHECK(keyInt(d, "CurrentCapacity") != 150);
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
   CHECK_EQ_INT(keyInt(d, "FullyCharged"), 0);
   freeDriver(d);
 }
@@ -639,11 +639,11 @@ void case_read_failure_fallback() {
   CHECK(g_spmi.reads > 0);
   CHECK_EQ_INT(g_spmi.writes, 0);
   CHECK_EQ_INT(d->lastBms()->ok, 0);
-  /* The read helper stores the callback's return value verbatim (a
-   * positive error code here); the driver negates it into lastError(). */
-  CHECK(d->lastBms()->identity.error != 0);
+  /* The read helper stores the callback's return value verbatim (-1
+   * here); the driver negates it into lastError(), which reads 1. */
+  CHECK_EQ_INT(d->lastBms()->identity.error, -1);
   CHECK_EQ_INT(native_qcom_battery_stats.samples_failed, 1);
-  CHECK(d->lastError() != 0);
+  CHECK_EQ_INT(static_cast<int>(d->lastError()), 1);
   /* The identity read failed first, so no reference byte was read. */
   CHECK_EQ_INT(g_spmi.ref_revision_reads, 0);
   CHECK_EQ_INT(g_spmi.ref_ocv_reads, 0);
