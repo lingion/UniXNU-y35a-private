@@ -491,8 +491,8 @@
     },
     "status": "HOLD",
     "workflow_inputs": {
-      "aux_lib_archive": "ci/aux-libs/libY35aAux-v27c.a",
-      "aux_lib_archive_sha256": "e28b0191593acc26cc0285182ddac3c81388fb07cacb44201ce8eebb530c74e4"
+      "aux_lib_archive": "ci/aux-libs/libY35aAux-v28.a",
+      "aux_lib_archive_sha256": "6015e56a34f8923c4a6cb020c5437b1f0667928eafb2a9b2dfc81f85527a4eb7"
     }
   },
   "gpu_driver_artifact": {
@@ -2188,7 +2188,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v143-unified.json",
-  "source_provenance_sha256": "1c026795f307a476ebb81b3130d38de006399ec02e19229657a2954c85c84e22",
+  "source_provenance_sha256": "11e233b0bed862c68c1a6f47fd769494a5a51f9336c7671ef324b49c4717ad0c",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",
