@@ -496,6 +496,18 @@ void QcomGpuA306Device::refreshUcGatesLocked() {
   y35a_a306_uc_core_set_gate(
       &_ucState, Y35A_A306_UC_GATE_CHIP_SRC_REG,
       _roResult.chip_id_source == Y35A_A306_GPU_RO_CHIP_SOURCE_REGISTER ? 1 : 0);
+  /* The chip id reported to the client is the RO probe's observed value,
+   * never the expected constant: the source tri-state travels with it and
+   * NONE keeps the core's chip_id at 0 with CHIP_ID_UNVERIFIED. */
+  {
+    uint32_t src = Y35A_A306_UC_CHIP_SOURCE_NONE;
+    if (_roResult.chip_id_source == Y35A_A306_GPU_RO_CHIP_SOURCE_DT) {
+      src = Y35A_A306_UC_CHIP_SOURCE_DT;
+    } else if (_roResult.chip_id_source == Y35A_A306_GPU_RO_CHIP_SOURCE_REGISTER) {
+      src = Y35A_A306_UC_CHIP_SOURCE_REGISTER;
+    }
+    y35a_a306_uc_core_set_chip_id(&_ucState, _roResult.chip_id, src);
+  }
 }
 
 void QcomGpuA306Device::lockState() {

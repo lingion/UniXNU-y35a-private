@@ -225,6 +225,21 @@ int y35a_a306_uc_core_gate(const y35a_a306_uc_state_t *st, uint32_t g) {
     return gate(st, g);
 }
 
+void y35a_a306_uc_core_set_chip_id(y35a_a306_uc_state_t *st, uint32_t chip_id,
+                                   uint32_t source) {
+    if (st == NULL) {
+        return;
+    }
+    if (source == Y35A_A306_UC_CHIP_SOURCE_DT ||
+        source == Y35A_A306_UC_CHIP_SOURCE_REGISTER) {
+        st->chip_id = chip_id;
+        st->chip_id_source = source;
+    } else {
+        st->chip_id = 0u;
+        st->chip_id_source = Y35A_A306_UC_CHIP_SOURCE_NONE;
+    }
+}
+
 int y35a_a306_uc_core_is_contract_selector(uint32_t selector) {
     return selector >= Y35A_A306_UC_SEL_FIRST &&
            selector <= Y35A_A306_UC_SEL_LAST;
@@ -271,6 +286,7 @@ static y35a_a306_uc_result_t handle_query_chip(const y35a_a306_uc_state_t *st,
                                                const y35a_a306_uc_request_t *req,
                                                y35a_a306_uc_answer_t *res) {
     uint32_t flags = 0u;
+    int verified = 0;
     if (req->scalar_in_count != 0u || req->structure_out_size != 0u) {
         return Y35A_A306_UC_ERR_BAD_ARGUMENT;
     }
@@ -278,13 +294,29 @@ static y35a_a306_uc_result_t handle_query_chip(const y35a_a306_uc_state_t *st,
         return Y35A_A306_UC_ERR_RO_NOT_READY;
     }
     flags |= Y35A_A306_UC_CHIP_FLAG_RO_PROBE_OK;
-    if (gate(st, Y35A_A306_UC_GATE_CHIP_SRC_DT)) flags |= Y35A_A306_UC_CHIP_FLAG_CHIP_ID_SOURCE_DT;
-    if (gate(st, Y35A_A306_UC_GATE_CHIP_SRC_REG)) flags |= Y35A_A306_UC_CHIP_FLAG_CHIP_ID_SOURCE_REGISTER;
+    /* The reported source is the owner's synced tri-state, and the chip id is
+     * only answered when that source agrees with its open gate. A gate opened
+     * without a synced reading, a reading whose gate is closed, or no reading
+     * at all answers UNVERIFIED with chip id 0 and no source bit: the expected
+     * constant is never promoted to an observation. */
+    verified = (st->chip_id_source == Y35A_A306_UC_CHIP_SOURCE_DT &&
+                gate(st, Y35A_A306_UC_GATE_CHIP_SRC_DT)) ||
+               (st->chip_id_source == Y35A_A306_UC_CHIP_SOURCE_REGISTER &&
+                gate(st, Y35A_A306_UC_GATE_CHIP_SRC_REG));
+    if (verified) {
+        if (st->chip_id_source == Y35A_A306_UC_CHIP_SOURCE_DT) {
+            flags |= Y35A_A306_UC_CHIP_FLAG_CHIP_ID_SOURCE_DT;
+        } else {
+            flags |= Y35A_A306_UC_CHIP_FLAG_CHIP_ID_SOURCE_REGISTER;
+        }
+    } else {
+        flags |= Y35A_A306_UC_CHIP_FLAG_CHIP_ID_UNVERIFIED;
+    }
     if (gate(st, Y35A_A306_UC_GATE_DRYRUN)) flags |= Y35A_A306_UC_CHIP_FLAG_DRYRUN_ALLOWED;
     req->scalar_out[0] = ok_word() |
                          (req->scalar_out_count >= 2u ? Y35A_A306_UC_OUT_MULTIPLE_OUT : 0u);
     if (req->scalar_out_count >= 2u) {
-        req->scalar_out[1] = (uint64_t)st->expected_chip_id;
+        req->scalar_out[1] = (uint64_t)(verified ? st->chip_id : 0u);
     }
     if (req->scalar_out_count >= 3u) {
         req->scalar_out[2] = (uint64_t)st->revn;

@@ -131,6 +131,17 @@ typedef uint32_t y35a_a306_uc_result_t;
 #define Y35A_A306_UC_OUT_RESERVED_MASK UINT64_C(0xfffffff0)   /* always zero */
 
 /*
+ * Chip id source tri-state carried by the state the owner syncs into the
+ * core (same numeric values as the RO probe result source). A chip id is
+ * only ever reported as a reading when the source is DT or REGISTER; with
+ * NONE the core answers chip_id 0 and sets CHIP_ID_UNVERIFIED, so the
+ * expected constant can never be mistaken for a device observation.
+ */
+#define Y35A_A306_UC_CHIP_SOURCE_NONE UINT32_C(0)
+#define Y35A_A306_UC_CHIP_SOURCE_DT UINT32_C(1)
+#define Y35A_A306_UC_CHIP_SOURCE_REGISTER UINT32_C(2)
+
+/*
  * Query chip: scalarInputCount 0, scalarOutputCount >= 2 (at most 4; out[3]
  * needs 3).
  *   out[0] = result | (contract_version << 32)

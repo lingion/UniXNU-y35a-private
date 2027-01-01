@@ -76,7 +76,9 @@ typedef struct y35a_a306_uc_state_s {
     y35a_a306_rf_ring ring;
     uint32_t fence_word;       /* RAM-only shadow fence slot */
     uint32_t retired_word;     /* host copy of the last replayed fence word */
-    uint32_t expected_chip_id;
+    uint32_t expected_chip_id; /* expectation only; never reported as a reading */
+    uint32_t chip_id;          /* observed chip id (0 when no source) */
+    uint32_t chip_id_source;   /* Y35A_A306_UC_CHIP_SOURCE_* tri-state */
     uint32_t revn;
     uint32_t gates[Y35A_A306_UC_GATE_COUNT];
     uint32_t counters[Y35A_A306_UC_COUNTER_COUNT];
@@ -120,6 +122,12 @@ void y35a_a306_uc_core_reset_counters(y35a_a306_uc_state_t *st);
 
 void y35a_a306_uc_core_set_gate(y35a_a306_uc_state_t *st, uint32_t gate, int open);
 int y35a_a306_uc_core_gate(const y35a_a306_uc_state_t *st, uint32_t gate);
+
+/* Copies the owner's chip reading into the core state. source is the
+ * tri-state Y35A_A306_UC_CHIP_SOURCE_*; with NONE the chip id is forced to
+ * 0 so the expected constant can never be answered as a device reading. */
+void y35a_a306_uc_core_set_chip_id(y35a_a306_uc_state_t *st, uint32_t chip_id,
+                                   uint32_t source);
 
 /* Answers one external-method call. attached == 0 simulates a client with
  * no owner (kIOReturnNotAttached before any state is touched). */
