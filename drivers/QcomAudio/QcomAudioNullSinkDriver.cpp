@@ -223,6 +223,30 @@ void ensureBudgetsReady() {
   }
 }
 
+#ifndef Y35A_AUDIO_SEL28_DIAG
+#define Y35A_AUDIO_SEL28_DIAG 0
+#endif
+
+#if Y35A_AUDIO_SEL28_DIAG
+/* sel28diag: three fixed probe sites, each capped at kSel28DiagLinesPerSite
+ * IOLog lines per boot. The counters are separate from g_budgets, so
+ * enabling the probe never changes the existing budget accounting. The
+ * atomic fetch-add keeps the cap exact under concurrent calls. */
+enum Sel28DiagSite {
+  kSel28DiagEmitNote = 0,
+  kSel28DiagDispatch = 1,
+  kSel28DiagControl = 2,
+  kSel28DiagSiteCount = 3
+};
+const uint32_t kSel28DiagLinesPerSite = 16u;
+uint32_t g_sel28DiagLines[kSel28DiagSiteCount];
+
+bool sel28DiagAllow(Sel28DiagSite site) {
+  return __sync_fetch_and_add(&g_sel28DiagLines[site], 1u) <
+         kSel28DiagLinesPerSite;
+}
+#endif
+
 bool budgetAllow(LogKind kind) {
   ensureBudgetsReady();
   if (g_budgets[kind].lines >= g_budgets[kind].cap) {
@@ -1445,6 +1469,15 @@ void KimitkAudioNullSinkUserClient::clearNotificationPort() {
 void KimitkAudioNullSinkUserClient::emitNote(uint32_t fourcc, uint32_t ref,
                                              uint32_t controlId) {
   using namespace qcom_audio_nullsink_driver;
+#if Y35A_AUDIO_SEL28_DIAG
+  if (sel28DiagAllow(kSel28DiagEmitNote)) {
+    IOLog("%ssel28diag emitNote fourcc=0x%x cval=%u notify=%u control=%u\n",
+          kLogPrefix, static_cast<unsigned>(fourcc),
+          static_cast<unsigned>(fourcc == qcom_audio_nullsink::kNoteCval),
+          static_cast<unsigned>(_notifyPort != MACH_PORT_NULL),
+          static_cast<unsigned>(controlId));
+  }
+#endif
   if (_notifyPort == MACH_PORT_NULL) {
     native_qcom_audio_stats.note_skipped++;
     if (budgetAllow(kLogNote)) {
@@ -1569,6 +1602,17 @@ IOReturn KimitkAudioNullSinkUserClient::externalMethod(
   const uint32_t inCount = static_cast<uint32_t>(args->scalarInputCount);
   const uint32_t outCount = static_cast<uint32_t>(args->scalarOutputCount);
   const IOReturn rc = dispatchSelector(selector, args);
+#if Y35A_AUDIO_SEL28_DIAG
+  if ((selector == qcom_audio_nullsink::kSelectorSetControlValue ||
+       selector == qcom_audio_nullsink::kSelectorSetControlValueExtended) &&
+      sel28DiagAllow(kSel28DiagDispatch)) {
+    IOLog("%ssel28diag dispatch selector=%u rc=0x%x in0=%u notify=%u\n",
+          kLogPrefix, static_cast<unsigned>(selector),
+          static_cast<unsigned>(rc),
+          static_cast<unsigned>(inCount > 0u ? args->scalarInput[0] : 0u),
+          static_cast<unsigned>(_notifyPort != MACH_PORT_NULL));
+  }
+#endif
   if (budgetAllow(kLogSelectorStat)) {
     IOLog("%ssel=%u in=%u out=%u", kLogPrefix,
           static_cast<unsigned>(selector), static_cast<unsigned>(inCount),
@@ -1755,6 +1799,16 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
       }
     }
     if (isControl) {
+#if Y35A_AUDIO_SEL28_DIAG
+      if (sel28DiagAllow(kSel28DiagControl)) {
+        IOLog("%ssel28diag control selector=%u extended=%u running=%u "
+              "controlId=%u\n",
+              kLogPrefix, static_cast<unsigned>(selector),
+              static_cast<unsigned>(extended),
+              static_cast<unsigned>(isRunning),
+              static_cast<unsigned>(controlId));
+      }
+#endif
       emitNote(kNoteCval, scalarOutValues[0], controlId);
     }
     if (budgetAllow(kLogHandshake)) {
