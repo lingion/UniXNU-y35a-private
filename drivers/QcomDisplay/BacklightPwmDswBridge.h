@@ -75,12 +75,11 @@ struct BacklightPwmDswBridge {
     return dsw_step(&dsw, DSW_EV_FRAME_READY, nowMs);
   }
 
-  // Periodic liveness check (driven by the existing vsync timer in
-  // NativeDisplay.cpp). Purely advances the contract's own timeout
-  // bookkeeping; never touches hardware. This is the anti-black-screen-
-  // stuck fallback: DSW_QUIESCING/DSW_OFF/DSW_WAKING each have a bounded
-  // timeout in display_sleep_wake_contract.h that this drives to
-  // DSW_RECOVERY.
+  // Periodic liveness check. No production caller exists in 1575b07a; a
+  // clock-aware caller should use touchSuspended(nowMs) below instead. Purely
+  // advances the contract's own timeout bookkeeping; never touches hardware.
+  // DSW_QUIESCING/DSW_OFF/DSW_WAKING time out to DSW_RECOVERY, and
+  // DSW_RECOVERY times out back to DSW_ON (touch released).
   dsw_result onTimeoutTick(uint64_t nowMs) {
     if (!enabled) return DSW_IGNORED;
     return dsw_step(&dsw, DSW_EV_TIMEOUT, nowMs);
@@ -101,6 +100,15 @@ struct BacklightPwmDswBridge {
   // mirroring dsw_touch_allowed(). Always false while disabled, so a QcomTouch
   // caller sees zero behaviour change on the default (disabled) path.
   bool touchSuspended() const { return enabled && !dsw_touch_allowed(&dsw); }
+
+  // Lazy anti-stuck path: applies the contract's timeouts against nowMs before
+  // reporting suppression, so a clock-aware touch query releases a stuck
+  // state without any vsync timer or onTimeoutTick() caller.
+  bool touchSuspended(uint64_t nowMs) {
+    if (!enabled) return false;
+    (void)onTimeoutTick(nowMs);
+    return !dsw_touch_allowed(&dsw);
+  }
 
   // Pure, read-only metadata passthrough: no SID/base/length returned here
   // is a bus address this function reads or writes; blro_hardware_access_

@@ -881,7 +881,9 @@ extern "C" IOReturn native_display_set_surface_resolver(
 bool NativeDisplay::touchSuspended() {
   if (!gate) return false;
   IOLockLock(gate);
-  const bool suspended = session.blDsw.touchSuspended();
+  uint64_t blDswNs = 0;
+  absolutetime_to_nanoseconds(mach_absolute_time(), &blDswNs);
+  const bool suspended = session.blDsw.touchSuspended(blDswNs / 1000000ull);
   IOLockUnlock(gate);
   return suspended;
 }

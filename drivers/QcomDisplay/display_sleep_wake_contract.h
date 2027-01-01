@@ -30,7 +30,7 @@ case DSW_ON: if(e!=DSW_EV_LOCK)return DSW_REJECTED;c->state=DSW_QUIESCING;c->ent
 case DSW_QUIESCING: if(e==DSW_EV_BACKLIGHT_OFF_ACK){c->backlight_off_confirmed=1;c->state=DSW_OFF;c->entered_ms=now;return DSW_OK;}if(e==DSW_EV_TIMEOUT&&now>=c->entered_ms&&now-c->entered_ms>=DSW_BACKLIGHT_OFF_TIMEOUT_MS){c->state=DSW_RECOVERY;c->entered_ms=now;return DSW_OK;}return DSW_REJECTED;
 case DSW_OFF: if(e==DSW_EV_WAKE_EDGE){if(c->wake_seen&&now-c->last_wake_ms<DSW_WAKE_DEBOUNCE_MS)return DSW_IGNORED;c->wake_seen=1;c->last_wake_ms=now;c->state=DSW_WAKING;c->entered_ms=now;return DSW_OK;}if(e==DSW_EV_TIMEOUT&&now>=c->entered_ms&&now-c->entered_ms>=DSW_RECOVERY_TIMEOUT_MS){c->state=DSW_RECOVERY;c->entered_ms=now;return DSW_OK;}return DSW_REJECTED;
 case DSW_WAKING: if(e==DSW_EV_WAKE_EDGE){if(now>=c->last_wake_ms&&now-c->last_wake_ms<DSW_WAKE_DEBOUNCE_MS)return DSW_IGNORED;return DSW_REJECTED;}if(e==DSW_EV_FRAME_READY){c->framebuffer_preserved=1;return DSW_OK;}if(e==DSW_EV_BACKLIGHT_ON_ACK&&c->framebuffer_preserved&&c->backlight_off_confirmed){c->backlight_on_confirmed=1;c->state=DSW_ON;c->entered_ms=now;return DSW_OK;}if(e==DSW_EV_TIMEOUT&&now>=c->entered_ms&&now-c->entered_ms>=DSW_WAKE_TIMEOUT_MS){c->state=DSW_RECOVERY;c->entered_ms=now;return DSW_OK;}return DSW_REJECTED;
-case DSW_RECOVERY:return DSW_REJECTED;
+case DSW_RECOVERY: if(e==DSW_EV_TIMEOUT&&now>=c->entered_ms&&now-c->entered_ms>=DSW_RECOVERY_TIMEOUT_MS){c->state=DSW_ON;c->entered_ms=now;c->wake_seen=0;c->backlight_off_confirmed=0;c->backlight_on_confirmed=1;return DSW_OK;}return DSW_REJECTED;
 default:return DSW_REJECTED;
 }}
 #ifdef __cplusplus
