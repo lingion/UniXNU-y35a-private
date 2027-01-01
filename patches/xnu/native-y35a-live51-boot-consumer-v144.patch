@@ -1,0 +1,354 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1375,6 +1375,33 @@
+ 	IOLog("%s\n", line);
+ }
+ 
++#if defined(Y35A_EARLYLOG_DEFAULT_ON_V144) && Y35A_EARLYLOG_DEFAULT_ON_V144 == 1
++#define Y35A_LIVE51_RO_PROBES_V144_ENABLE 1
++#include "y35a_live51_ro_probes_v144.h"
++
++/* One serialized boot attempt. No read transport is invented here: the
++ * current pinned bundles provide none of these three raw-read callbacks.
++ * Missing callbacks produce explicit s=4/m=0/v=0 rows, never sample data.
++ * This hook performs no MMIO, I2C, SPMI, mapping, clock or power writes. */
++static void
++y35a_live51_boot_v144(void)
++{
++    static y35a_live51_ro_v144_capture_t capture;
++    const y35a_live51_ro_v144_ops_t ops = {0};
++    const char *args = PE_boot_args();
++    size_t length;
++    int status;
++
++    if (args == NULL) return;
++    for (length = 0; length < BOOT_LINE_LENGTH && args[length] != 0; ++length) {}
++    if (length == BOOT_LINE_LENGTH) return;
++    status = y35a_live51_ro_v144_run(&ops, args, length, &capture);
++    if (status == Y35A_LIVE51_RO_V144_OK || status == Y35A_LIVE51_RO_V144_PARTIAL) {
++        IOLog("%s", capture.log);
++    }
++}
++#endif
++
+ static void
+ y35a_m7_boot_dispatch(void)
+ {
+@@ -1517,6 +1544,9 @@
+ 	native_y35a_mount_var_md0(p);
+ #endif
+ #ifdef Y35A_M7_BOOT_CALLER
++#if defined(Y35A_EARLYLOG_DEFAULT_ON_V144) && Y35A_EARLYLOG_DEFAULT_ON_V144 == 1
++	y35a_live51_boot_v144();
++#endif
+ 	y35a_m7_boot_dispatch();
+ #endif
+ 	load_init_program(p);
+diff --git a/bsd/kern/y35a_live51_ro_probes_v144.h b/bsd/kern/y35a_live51_ro_probes_v144.h
+new file mode 100644
+--- /dev/null
++++ b/bsd/kern/y35a_live51_ro_probes_v144.h
+@@ -0,0 +1,302 @@
++/* SPDX-License-Identifier: BSD-2-Clause */
++/* PD1502 live-51 raw capture, standalone C11/C++17, no hardware accessor.
++ *
++ * Explicit opt-in requires BOTH Y35A_LIVE51_RO_PROBES_V144_ENABLE=1 and
++ * exactly one whitespace-delimited y35a_live51_ro=1 boot-argument token.
++ * Duplicate keys, malformed values and embedded NUL bytes close the gate.
++ * boot_args_size excludes the terminating NUL; no unbounded string read.
++ *
++ * Supply only existing, safe read transports. I2C reads exactly one byte
++ * at bus alias 4 / address7 0x57 / register 0x3d or 0x3e. SPMI reads one
++ * byte at SID0 0x406a/0x406b (three ordered pairs), or SID1 CDC_D/CDC_A
++ * TYPE/SUBTYPE (0xf004,0xf005,0xf104,0xf105). The dedicated GPIO38 reader
++ * reads its already-mapped TLMM IN_OUT word once; this header invents no
++ * physical address and does not configure, map, enable or clock hardware.
++ * No write callback, transfer buffer, register scan or direct MMIO exists.
++ * The caller must ensure its transports themselves need no setup writes.
++ *
++ * SMB offsets are reference-chip candidates; CDC identity bytes, OCV
++ * endianness/scaling, GPIO mapping/polarity remain UNVERIFIED_ON_PD1502.
++ * All log rows carry v=0. A successful read is not a verified interpretation.
++ * No SMB charge decoding or OCV voltage conversion is performed.
++ *
++ * Zero-initialize ONE capture object once per boot, call run from one
++ * serialized boot context and emit capture.log exactly once when run
++ * returns OK or PARTIAL. used is set before the first callback, including
++ * on failed attempts; reentry/retries do not read or regenerate the log.
++ * Closed gates leave the object untouched and generate no log. All state
++ * and the fixed four-line NUL-terminated ASCII log are caller-owned RAM.
++ * Each probe stops at its first failed read; later probes still run.
++ * m is the successful-byte bitmask (OCV in read order), e is the first
++ * callback error modulo 2^32. Unread/error bytes are zero with mask clear.
++ * OCV le/be are zero unless all six reads agree; all raw samples remain.
++ * CD l/p are x unless read succeeds; p is the DT active-low hypothesis.
++ * No negative error-code definitions are introduced.
++ */
++#ifndef Y35A_LIVE51_RO_PROBES_V144_H
++#define Y35A_LIVE51_RO_PROBES_V144_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef Y35A_LIVE51_RO_PROBES_V144_ENABLE
++#define Y35A_LIVE51_RO_PROBES_V144_ENABLE 0
++#endif
++#if Y35A_LIVE51_RO_PROBES_V144_ENABLE != 0 && Y35A_LIVE51_RO_PROBES_V144_ENABLE != 1
++#error Y35A_LIVE51_RO_PROBES_V144_ENABLE_must_be_zero_or_one
++#endif
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++enum {
++    Y35A_LIVE51_RO_V144_OK = 0,
++    Y35A_LIVE51_RO_V144_GATED = 1,
++    Y35A_LIVE51_RO_V144_BAD_ARGUMENT = 2,
++    Y35A_LIVE51_RO_V144_ALREADY = 3,
++    Y35A_LIVE51_RO_V144_NO_CALLBACK = 4,
++    Y35A_LIVE51_RO_V144_IO = 5,
++    Y35A_LIVE51_RO_V144_UNSTABLE = 6,
++    Y35A_LIVE51_RO_V144_PARTIAL = 7
++};
++
++/* Plain integer for the frozen error-code parser; compiler checks the size. */
++#define Y35A_LIVE51_RO_V144_LOG_BYTES 215u
++#define Y35A_LIVE51_RO_V144_LOG_LAYOUT \
++    "Y35A-L51:smb s=0 m=0 e=00000000 b=0000 v=0\n" \
++    "Y35A-L51:ocv s=0 m=00 e=00000000 b=000000000000 le=0000 be=0000 v=0\n" \
++    "Y35A-L51:cdc s=0 m=0 e=00000000 d=0000 a=0000 v=0\n" \
++    "Y35A-L51:cd s=0 m=0 e=00000000 w=00000000 l=x p=x v=0\n"
++#ifdef __cplusplus
++static_assert(Y35A_LIVE51_RO_V144_LOG_BYTES < 384u, "live51_log_budget");
++static_assert(sizeof(Y35A_LIVE51_RO_V144_LOG_LAYOUT) ==
++              Y35A_LIVE51_RO_V144_LOG_BYTES + 1u, "live51_exact_log_length");
++#else
++_Static_assert(Y35A_LIVE51_RO_V144_LOG_BYTES < 384u, "live51_log_budget");
++_Static_assert(sizeof(Y35A_LIVE51_RO_V144_LOG_LAYOUT) ==
++               Y35A_LIVE51_RO_V144_LOG_BYTES + 1u, "live51_exact_log_length");
++#endif
++
++typedef int (*y35a_live51_ro_v144_i2c_read8_fn)(
++    void *ctx, uint8_t bus_alias, uint8_t address7, uint8_t reg, uint8_t *out);
++typedef int (*y35a_live51_ro_v144_spmi_read8_fn)(
++    void *ctx, uint8_t sid, uint16_t reg, uint8_t *out);
++typedef int (*y35a_live51_ro_v144_gpio38_read32_fn)(void *ctx, uint32_t *out);
++
++typedef struct {
++    void *ctx;
++    y35a_live51_ro_v144_i2c_read8_fn i2c_read8;
++    y35a_live51_ro_v144_spmi_read8_fn spmi_read8;
++    y35a_live51_ro_v144_gpio38_read32_fn gpio38_read32;
++} y35a_live51_ro_v144_ops_t;
++
++typedef struct {
++    uint8_t used;
++    uint8_t status[4]; /* SMB, OCV, CDC, CD */
++    uint8_t mask[4];
++    uint32_t error[4];
++    uint8_t smb[2];
++    uint8_t ocv[6];
++    uint8_t cdc[4]; /* D type, D subtype, A type, A subtype */
++    uint16_t ocv_le;
++    uint16_t ocv_be;
++    uint32_t gpio38_word;
++    size_t log_bytes;
++    char log[Y35A_LIVE51_RO_V144_LOG_BYTES + 1u];
++} y35a_live51_ro_v144_capture_t;
++
++static inline int y35a_live51_ro_v144_space(char c)
++{
++    return c == ' ' || c == '\t' || c == '\n' || c == '\r' ||
++           c == '\v' || c == '\f';
++}
++
++static inline int y35a_live51_ro_v144_token(const char *args, size_t size)
++{
++    static const char key[] = "y35a_live51_ro";
++    const size_t key_size = sizeof(key) - 1u;
++    size_t i = 0u;
++    unsigned matches = 0u;
++    if (args == NULL) return 0;
++    while (i < size) {
++        size_t start;
++        size_t n;
++        size_t j;
++        if (args[i] == '\0') return 0;
++        if (y35a_live51_ro_v144_space(args[i])) { ++i; continue; }
++        start = i;
++        while (i < size && !y35a_live51_ro_v144_space(args[i])) {
++            if (args[i] == '\0') return 0;
++            ++i;
++        }
++        n = i - start;
++        if (n < key_size) continue;
++        for (j = 0u; j < key_size && args[start + j] == key[j]; ++j) {}
++        if (j != key_size) continue;
++        if (n != key_size && args[start + key_size] != '=') continue;
++        if (n != key_size + 2u || args[start + key_size] != '=' ||
++            args[start + key_size + 1u] != '1' || matches != 0u) return 0;
++        ++matches;
++    }
++    return matches == 1u;
++}
++
++/* Bounded RAM-only formatting; all numeric fields have a fixed hex width. */
++static inline void y35a_live51_ro_v144_text(
++    y35a_live51_ro_v144_capture_t *c, const char *text)
++{
++    while (*text != '\0' && c->log_bytes < Y35A_LIVE51_RO_V144_LOG_BYTES)
++        c->log[c->log_bytes++] = *text++;
++}
++
++static inline void y35a_live51_ro_v144_hex(
++    y35a_live51_ro_v144_capture_t *c, uint32_t value, unsigned digits)
++{
++    static const char hex[] = "0123456789abcdef";
++    /* Internal calls request 1, 2, 4 or 8 digits; reject other widths. */
++    if (digits == 0u || digits > 8u) return;
++    while (digits != 0u && c->log_bytes < Y35A_LIVE51_RO_V144_LOG_BYTES) {
++        --digits;
++        c->log[c->log_bytes++] = hex[(value >> (digits * 4u)) & 15u];
++    }
++}
++
++static inline void y35a_live51_ro_v144_row(
++    y35a_live51_ro_v144_capture_t *c, const char *name, size_t index)
++{
++    y35a_live51_ro_v144_text(c, "Y35A-L51:");
++    y35a_live51_ro_v144_text(c, name);
++    y35a_live51_ro_v144_text(c, " s=");
++    y35a_live51_ro_v144_hex(c, c->status[index], 1u);
++    y35a_live51_ro_v144_text(c, " m=");
++    y35a_live51_ro_v144_hex(c, c->mask[index], index == 1u ? 2u : 1u);
++    y35a_live51_ro_v144_text(c, " e=");
++    y35a_live51_ro_v144_hex(c, c->error[index], 8u);
++}
++
++static inline void y35a_live51_ro_v144_format(y35a_live51_ro_v144_capture_t *c)
++{
++    size_t i;
++    c->log_bytes = 0u;
++    y35a_live51_ro_v144_row(c, "smb", 0u);
++    y35a_live51_ro_v144_text(c, " b=");
++    for (i = 0u; i < 2u; ++i) y35a_live51_ro_v144_hex(c, c->smb[i], 2u);
++    y35a_live51_ro_v144_text(c, " v=0\n");
++    y35a_live51_ro_v144_row(c, "ocv", 1u);
++    y35a_live51_ro_v144_text(c, " b=");
++    for (i = 0u; i < 6u; ++i) y35a_live51_ro_v144_hex(c, c->ocv[i], 2u);
++    y35a_live51_ro_v144_text(c, " le=");
++    y35a_live51_ro_v144_hex(c, c->ocv_le, 4u);
++    y35a_live51_ro_v144_text(c, " be=");
++    y35a_live51_ro_v144_hex(c, c->ocv_be, 4u);
++    y35a_live51_ro_v144_text(c, " v=0\n");
++    y35a_live51_ro_v144_row(c, "cdc", 2u);
++    y35a_live51_ro_v144_text(c, " d=");
++    for (i = 0u; i < 2u; ++i) y35a_live51_ro_v144_hex(c, c->cdc[i], 2u);
++    y35a_live51_ro_v144_text(c, " a=");
++    for (i = 2u; i < 4u; ++i) y35a_live51_ro_v144_hex(c, c->cdc[i], 2u);
++    y35a_live51_ro_v144_text(c, " v=0\n");
++    y35a_live51_ro_v144_row(c, "cd", 3u);
++    y35a_live51_ro_v144_text(c, " w=");
++    y35a_live51_ro_v144_hex(c, c->gpio38_word, 8u);
++    y35a_live51_ro_v144_text(c, " l=");
++    if (c->mask[3] != 0u) {
++        y35a_live51_ro_v144_hex(c, c->gpio38_word & 1u, 1u);
++        y35a_live51_ro_v144_text(c, " p=");
++        y35a_live51_ro_v144_hex(c, (c->gpio38_word & 1u) ^ 1u, 1u);
++    } else {
++        y35a_live51_ro_v144_text(c, "x p=x");
++    }
++    y35a_live51_ro_v144_text(c, " v=0\n");
++    c->log[c->log_bytes] = '\0';
++}
++
++static inline int y35a_live51_ro_v144_run(
++    const y35a_live51_ro_v144_ops_t *ops, const char *boot_args,
++    size_t boot_args_size, y35a_live51_ro_v144_capture_t *c)
++{
++#if Y35A_LIVE51_RO_PROBES_V144_ENABLE == 0
++    (void)ops; (void)boot_args; (void)boot_args_size; (void)c;
++    return Y35A_LIVE51_RO_V144_GATED;
++#else
++    static const uint16_t cdc_addr[4] = {0xf004u, 0xf005u, 0xf104u, 0xf105u};
++    size_t i;
++    int rc;
++    int result = Y35A_LIVE51_RO_V144_OK;
++    if (!y35a_live51_ro_v144_token(boot_args, boot_args_size))
++        return Y35A_LIVE51_RO_V144_GATED;
++    if (ops == NULL || c == NULL) return Y35A_LIVE51_RO_V144_BAD_ARGUMENT;
++    if (c->used != 0u) return Y35A_LIVE51_RO_V144_ALREADY;
++    c->used = 1u;
++    c->ocv_le = 0u; c->ocv_be = 0u; c->gpio38_word = 0u;
++    for (i = 0u; i < 4u; ++i) {
++        c->status[i] = Y35A_LIVE51_RO_V144_NO_CALLBACK;
++        c->mask[i] = 0u; c->error[i] = 0u; c->cdc[i] = 0u;
++    }
++    for (i = 0u; i < 2u; ++i) c->smb[i] = 0u;
++    for (i = 0u; i < 6u; ++i) c->ocv[i] = 0u;
++    if (ops->i2c_read8 != NULL) {
++        c->status[0] = Y35A_LIVE51_RO_V144_OK;
++        for (i = 0u; i < 2u; ++i) {
++            uint8_t byte = 0u;
++            rc = ops->i2c_read8(ops->ctx, 4u, 0x57u, (uint8_t)(0x3du + i), &byte);
++            if (rc != 0) {
++                c->status[0] = Y35A_LIVE51_RO_V144_IO; c->error[0] = (uint32_t)rc;
++                break;
++            }
++            c->smb[i] = byte; c->mask[0] |= (uint8_t)(1u << i);
++        }
++    }
++    if (ops->spmi_read8 != NULL) {
++        c->status[1] = Y35A_LIVE51_RO_V144_OK;
++        for (i = 0u; i < 6u; ++i) {
++            uint8_t byte = 0u;
++            rc = ops->spmi_read8(ops->ctx, 0u, (uint16_t)(0x406au + i % 2u), &byte);
++            if (rc != 0) {
++                c->status[1] = Y35A_LIVE51_RO_V144_IO; c->error[1] = (uint32_t)rc;
++                break;
++            }
++            c->ocv[i] = byte; c->mask[1] |= (uint8_t)(1u << i);
++        }
++        if (c->status[1] == Y35A_LIVE51_RO_V144_OK) {
++            if (c->ocv[0] != c->ocv[2] || c->ocv[0] != c->ocv[4] ||
++                c->ocv[1] != c->ocv[3] || c->ocv[1] != c->ocv[5]) {
++                c->status[1] = Y35A_LIVE51_RO_V144_UNSTABLE;
++            } else {
++                c->ocv_le = (uint16_t)((uint16_t)c->ocv[0] | ((uint16_t)c->ocv[1] << 8));
++                c->ocv_be = (uint16_t)((uint16_t)c->ocv[1] | ((uint16_t)c->ocv[0] << 8));
++            }
++        }
++        c->status[2] = Y35A_LIVE51_RO_V144_OK;
++        for (i = 0u; i < 4u; ++i) {
++            uint8_t byte = 0u;
++            rc = ops->spmi_read8(ops->ctx, 1u, cdc_addr[i], &byte);
++            if (rc != 0) {
++                c->status[2] = Y35A_LIVE51_RO_V144_IO; c->error[2] = (uint32_t)rc;
++                break;
++            }
++            c->cdc[i] = byte; c->mask[2] |= (uint8_t)(1u << i);
++        }
++    }
++    if (ops->gpio38_read32 != NULL) {
++        uint32_t word = 0u;
++        rc = ops->gpio38_read32(ops->ctx, &word);
++        if (rc != 0) {
++            c->status[3] = Y35A_LIVE51_RO_V144_IO; c->error[3] = (uint32_t)rc;
++        } else {
++            c->gpio38_word = word; c->mask[3] = 1u;
++            c->status[3] = Y35A_LIVE51_RO_V144_OK;
++        }
++    }
++    for (i = 0u; i < 4u; ++i)
++        if (c->status[i] != Y35A_LIVE51_RO_V144_OK) result = Y35A_LIVE51_RO_V144_PARTIAL;
++    y35a_live51_ro_v144_format(c);
++    return result;
++#endif
++}
++
++#ifdef __cplusplus
++}
++#endif
++#endif /* Y35A_LIVE51_RO_PROBES_V144_H */
