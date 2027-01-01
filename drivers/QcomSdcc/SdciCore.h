@@ -417,9 +417,9 @@ template <class IO> class SdciController {
           for (unsigned i = 0; i < 512; i += 4) io.write32(0x20, u32(data + block * 512 + i));
         }
       } else {
-        // During a trial the preimage, recheck and readback must each wait
-        // for every block. Keep the original transport for ordinary reads.
-        const bool perBlock = index == 18 && (child || cacheSessionValid());
+        // Buffer Read Ready grants one block, including ordinary rootfs reads.
+        // Re-poll and acknowledge every CMD18 block before touching the FIFO.
+        const bool perBlock = index == 18;
         const unsigned bytes = static_cast<unsigned>(blocks) * 512;
         const unsigned unit = perBlock ? 512 : bytes;
         for (unsigned pos = 0; pos < bytes; pos += unit) {
@@ -470,9 +470,14 @@ template <class IO> class SdciController {
   // Abort an unfinished data transfer (CMD12, R1B, no data phase).
   void recover(unsigned failedIndex) {
     if (failedIndex == 18 || failedIndex == 25) {
+      const unsigned savedError = error, savedCommand = lastCommand;
+      const uint32_t savedStatus = status, savedResponse = response;
       bool savedReady = ready;
       command(12, 0, sdcc::TRANS_NONE, nullptr, 1);
       ready = savedReady != 0;
+      // CMD12 has its own result; retain the triggering read/write failure.
+      error = savedError; lastCommand = savedCommand;
+      status = savedStatus; response = savedResponse;
     }
   }
 

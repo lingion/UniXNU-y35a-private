@@ -109,6 +109,9 @@ struct Model {
       if (offset == blocks * 512) {
         status |= 2 | (autoCmd12Err ? 0x100u : 0u);
         active = false;
+      } else if (offset % 512 == 0) {
+        // Every completed read block makes the next block available.
+        status |= 0x20u;
       }
       return value;
     }

@@ -582,7 +582,17 @@ IOReturn NativeSdcc::readSectors(uint64_t sector, uint32_t bytes)
       sector >= capacity || bytes / 512 > capacity - sector) return kIOReturnBadArgument;
   if (!card.readSectors(static_cast<uint32_t>(sector), bytes / 512, staging)) {
     if (cache.active()) cache.revoke(EIO);
-    __atomic_fetch_add(&native_sdcc_read_failures, 1, __ATOMIC_RELAXED);
+    native_sdcc_ready = card.readyForStore() ? 1 : 0;
+    if (__atomic_fetch_add(&native_sdcc_read_failures, 1, __ATOMIC_RELAXED) == 0) {
+      // One line per boot: keep the first real failure before error=4 cascades.
+      // Register samples are post-abort, not the original error-time state.
+      IOLog("NativeSdcc: first-read-failure lba=%llu bytes=%u error=%u "
+            "status=0x%08x cmd=%u r1=0x%08x ready=%u "
+            "present_after_abort=0x%08x clock_after_abort=0x%04x\n",
+            static_cast<unsigned long long>(sector), bytes, card.error,
+            card.status, card.lastCommand, card.response, native_sdcc_ready,
+            ports.read32(0x24), unsigned(ports.read16(0x2c)));
+    }
     return kIOReturnIOError;
   }
   __atomic_fetch_add(&native_sdcc_read_requests, 1, __ATOMIC_RELAXED);
