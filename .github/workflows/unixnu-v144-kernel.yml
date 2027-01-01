@@ -1,0 +1,914 @@
+name: Unified v144 live51 Kernel CI
+
+on:
+  push:
+    paths:
+      - '.github/workflows/unixnu-v144-kernel.yml'
+  workflow_dispatch:
+    inputs:
+      manifest:
+        description: Repository-relative native build manifest with ordered patch hashes
+        required: true
+        type: string
+      source_ref:
+        description: Exact XNU source ref
+        required: true
+        default: 494ffe1c29d37ca720c37328feb83069c9641b67
+        type: string
+      execute:
+        description: Run the native build after plan validation
+        required: true
+        default: false
+        type: boolean
+      driver_run_id:
+        description: Successful R208 storage-driver bundle run containing QcomSdcard and QcomSdcc
+        required: true
+        default: ''
+        type: string
+      driver_artifact_name:
+        description: Hash-bound storage-driver bundle artifact name
+        required: true
+        default: ''
+        type: string
+      driver_head_branch:
+        description: Branch that produced the pinned driver artifact
+        required: true
+        default: codex/unixnu-ci-package-v2
+        type: string
+      runner:
+        description: GitHub-hosted macOS runner label (macos-15-intel is the fallback when arm64 runners are starved)
+        required: false
+        default: macos-15
+        type: choice
+        options:
+          - macos-15
+          - macos-15-intel
+      aux_lib_archive:
+        description: Optional path to an auxiliary static library archive forwarded verbatim to run_native_build.py / build-xnu-4903-native.py via --aux-lib-archive; empty default (unset) preserves byte-identical behavior
+        required: false
+        default: ''
+        type: string
+      aux_lib_archive_sha256:
+        description: Optional expected SHA-256 of aux_lib_archive, forwarded verbatim to run_native_build.py / build-xnu-4903-native.py via --aux-lib-sha256; empty default (unset) preserves byte-identical behavior
+        required: false
+        default: ''
+        type: string
+
+      earlylog_default_on:
+        description: Explicit opt-in; 1 enables v144 earlylog defaults and the live51 boot consumer
+        required: true
+        default: '0'
+        type: choice
+        options:
+          - '0'
+          - '1'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: unixnu-v144-live51-${{ github.ref }}-${{ inputs.manifest }}-${{ inputs.source_ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-build:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 360
+    env:
+      SOURCE_REF: ${{ inputs.source_ref }}
+      BUILD_MANIFEST: ${{ inputs.manifest }}
+      DRIVER_RUN_ID: ${{ inputs.driver_run_id }}
+      DRIVER_ARTIFACT_NAME: ${{ inputs.driver_artifact_name }}
+      DRIVER_HEAD_BRANCH: ${{ inputs.driver_head_branch }}
+      AUX_LIB_ARCHIVE: ${{ inputs.aux_lib_archive }}
+      AUX_LIB_ARCHIVE_SHA256: ${{ inputs.aux_lib_archive_sha256 }}
+      EARLYLOG_DEFAULT_ON: ${{ inputs.earlylog_default_on }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test native input restoration
+        run: python3 -B -m unittest -v tests/test_ci_native_input_prep.py
+      - name: Require the v143 closed auxiliary archive binding
+        run: |
+          python3 -B scripts/ci/validate_v144_kernel_inputs.py \
+            --manifest "$BUILD_MANIFEST" --earlylog-default-on "$EARLYLOG_DEFAULT_ON" --repo-root "$GITHUB_WORKSPACE" \
+            --aux-lib-archive "$AUX_LIB_ARCHIVE" --aux-lib-sha256 "$AUX_LIB_ARCHIVE_SHA256"
+      - name: Test v143 compiler path recording
+        run: |
+          python3 -B -m pip install --disable-pip-version-check pytest
+          python3 -B -m pytest -q tests/test_v143_compile_recording.py tests/test_v143_dry_run_profile.py
+      - name: Select Xcode
+        id: xcode
+        run: |
+          export DEVELOPER_DIR="/Applications/Xcode_16.4.app/Contents/Developer"
+          test -d "$DEVELOPER_DIR"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Fetch exact XNU source
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/apple-oss-distributions/xnu.git "$RUNNER_TEMP/xnu"
+          git -C "$RUNNER_TEMP/xnu" fetch --depth=1 origin "$SOURCE_REF"
+          git -C "$RUNNER_TEMP/xnu" checkout --detach "$SOURCE_REF"
+          git -C "$RUNNER_TEMP/xnu" rev-parse HEAD
+      - name: Test native build and input contracts
+        env:
+          UNIXNU_XNU_SOURCE: ${{ runner.temp }}/xnu
+        run: python3 -B -m unittest -v tests/test_native_xnu_build_contract.py tests/test_ci_native_build_gate.py tests/test_r208_native_kernel_gate.py tests/test_y35a_prelink_abi_contract.py tests/test_y35a_phase_a_amfi_contract.py tests/test_y35a_apfs_preroot_source_contract.py tests/test_native_source_pin_audit.py
+      - name: Fetch native input sources
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/apple-oss-distributions/AvailabilityVersions.git "$RUNNER_TEMP/AvailabilityVersions"
+          git -C "$RUNNER_TEMP/AvailabilityVersions" fetch --depth=1 origin AvailabilityVersions-33.200.7
+          git -C "$RUNNER_TEMP/AvailabilityVersions" checkout --detach AvailabilityVersions-33.200.7
+          git clone --filter=blob:none --no-checkout https://github.com/apple-oss-distributions/libdispatch.git "$RUNNER_TEMP/libdispatch"
+          git -C "$RUNNER_TEMP/libdispatch" fetch --depth=1 origin libdispatch-1477.100.9
+          git -C "$RUNNER_TEMP/libdispatch" checkout --detach libdispatch-1477.100.9
+          git clone --filter=blob:none --no-checkout https://github.com/apple-oss-distributions/libplatform.git "$RUNNER_TEMP/libplatform"
+          git -C "$RUNNER_TEMP/libplatform" fetch --depth=1 origin libplatform-177.270.1
+          git -C "$RUNNER_TEMP/libplatform" checkout --detach libplatform-177.270.1
+          git clone --filter=blob:none --no-checkout https://github.com/llvm/llvm-project.git "$RUNNER_TEMP/llvm-project"
+          git -C "$RUNNER_TEMP/llvm-project" fetch --depth=1 origin 58c46bae21181fb4240cf964461bea738d96d50e
+          git -C "$RUNNER_TEMP/llvm-project" checkout --detach 58c46bae21181fb4240cf964461bea738d96d50e
+      - name: Fetch pinned Libc source with Actions checkout
+        uses: actions/checkout@v4
+        with:
+          repository: apple-oss-distributions/Libc
+          ref: 899a3b2d52d95d75e05fb286a5e64975ec3de757
+          path: .ci-inputs/Libc
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Download hash-bound R208 driver archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+          export NO_PROXY="*" no_proxy="*"
+          set -euo pipefail
+          python3 -B - "$BUILD_MANIFEST" "$SOURCE_REF" "$DRIVER_RUN_ID" "$DRIVER_ARTIFACT_NAME" "$DRIVER_HEAD_BRANCH" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path.cwd() / "scripts/ci"))
+          from compile_r208_sdcard import validate_ar_extraction_metadata
+          manifest_path, source_ref, run_id, artifact_name, head_branch = sys.argv[1:]
+          manifest = json.loads(Path(manifest_path).read_text())
+          driver = manifest.get("driver_artifact", {})
+          if manifest.get("source_ref") != source_ref:
+              raise SystemExit("workflow source_ref does not match native build manifest")
+          if (driver.get("run_id") != int(run_id) or driver.get("name") != artifact_name
+                  or driver.get("head_branch") != head_branch):
+              raise SystemExit("selected driver run/artifact does not match native build manifest")
+          for key in ("head_sha", "artifact_zip_digest", "bundle_manifest_sha256", "archive", "sha256"):
+              if key == "archive":
+                  if not isinstance(driver.get(key), dict) or not driver[key]:
+                      raise SystemExit("native manifest driver_artifact.archive is required")
+              elif not isinstance(driver.get(key), str) or not driver[key]:
+                  raise SystemExit(f"native manifest driver_artifact.{key} is required")
+          for key in ("composition", "producer_implementation", "ci_provenance"):
+              if not isinstance(driver.get(key), dict) or not driver[key]:
+                  raise SystemExit(f"native manifest driver_artifact.{key} is required")
+          if not isinstance(driver.get("size"), int) or driver["size"] <= 0:
+              raise SystemExit("native manifest driver_artifact.size must be a positive integer")
+          if not isinstance(driver.get("artifact_id"), int):
+              raise SystemExit("native manifest driver_artifact.artifact_id must be an integer")
+          composition = driver.get("composition", {})
+          payload = composition.get("archive_payload_member", {})
+          if payload.get("name") != "QcomStorage.o":
+              raise SystemExit("native manifest must bind the exact QcomStorage.o member name")
+          try:
+              validate_ar_extraction_metadata(payload.get("extraction"), payload.get("size"))
+          except ValueError as error:
+              raise SystemExit(f"native manifest archive extraction metadata is invalid: {error}")
+          entries = driver.get("drivers")
+          required = [(0, "QcomSdcard", "tf-storage"), (1, "QcomSdcc", "userdata-window")]
+          if not isinstance(entries, list) or len(entries) != len(required):
+              raise SystemExit("native manifest must bind both storage drivers")
+          for item, (order, component, role) in zip(entries, required):
+              if (item.get("order") != order or item.get("component") != component
+                      or item.get("role") != role or item.get("force_load") is not True
+                      or not item.get("object_sha256") or not item.get("driver_manifest_sha256")):
+                  raise SystemExit(f"native storage-driver binding is invalid: {component}")
+          producer = driver.get("ci_provenance", {})
+          if (producer.get("run_id") != int(run_id)
+                  or producer.get("artifact_name") != artifact_name
+                  or producer.get("head_branch") != head_branch
+                  or producer.get("head_sha") != driver.get("head_sha")
+                  or producer.get("workflow_name") != "R208 TF validation"):
+              raise SystemExit("native manifest producer identity disagrees with its selected R208 run")
+          PY
+          gh run view "$DRIVER_RUN_ID" --repo lingion/UniXNU-y35a-private \
+            --json databaseId,workflowName,conclusion,headBranch,headSha > "$RUNNER_TEMP/driver-run.json"
+          jq -e --arg id "$DRIVER_RUN_ID" \
+            --arg name "$DRIVER_ARTIFACT_NAME" \
+            --arg branch "$DRIVER_HEAD_BRANCH" \
+            --arg expected_sha "$(python3 -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["driver_artifact"]["head_sha"])' "$BUILD_MANIFEST")" '
+            .databaseId == ($id | tonumber)
+            and .workflowName == "R208 TF validation"
+            and .conclusion == "success"
+            and .headBranch == $branch
+            and .headSha == $expected_sha
+            and (.headSha | test("^[0-9a-f]{40}$"))
+          ' "$RUNNER_TEMP/driver-run.json" > /dev/null
+          python3 -B scripts/ci/fetch_v143_actions_artifacts.py "$DRIVER_RUN_ID" \
+            > "$RUNNER_TEMP/driver-artifacts.json"
+          EXPECTED_DRIVER_ARTIFACT_ID=$(python3 -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["driver_artifact"]["artifact_id"])' "$BUILD_MANIFEST")
+          EXPECTED_DRIVER_ARTIFACT_DIGEST=$(python3 -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["driver_artifact"]["artifact_zip_digest"])' "$BUILD_MANIFEST")
+          jq -e --arg name "$DRIVER_ARTIFACT_NAME" \
+            --arg digest "$EXPECTED_DRIVER_ARTIFACT_DIGEST" \
+            --argjson id "$EXPECTED_DRIVER_ARTIFACT_ID" \
+            '[.artifacts[] | select(.name == $name and .expired == false)] as $matches
+             | ($matches | length) == 1 and $matches[0].id == $id and $matches[0].digest == $digest' \
+            "$RUNNER_TEMP/driver-artifacts.json" > /dev/null
+          mkdir -p "$RUNNER_TEMP/r208-driver"
+          gh run download "$DRIVER_RUN_ID" \
+            --repo lingion/UniXNU-y35a-private \
+            --name "$DRIVER_ARTIFACT_NAME" \
+            --dir "$RUNNER_TEMP/r208-driver"
+          python3 -B - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-driver/driver-bundle.json" "$RUNNER_TEMP/r208-driver" "$GITHUB_WORKSPACE" <<'PY'
+          import hashlib
+          import json
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+          native = json.loads(Path(sys.argv[1]).read_text())["driver_artifact"]
+          bundle_path = Path(sys.argv[2])
+          root = Path(sys.argv[3])
+          workspace = Path(sys.argv[4])
+          sys.path.insert(0, str(workspace / "scripts/ci"))
+          from compile_r208_sdcard import normalize_ar_member_payload
+          bundle = json.loads(bundle_path.read_text())
+          if hashlib.sha256(bundle_path.read_bytes()).hexdigest() != native["bundle_manifest_sha256"]:
+              raise SystemExit("storage bundle manifest SHA does not match native pin")
+          if bundle.get("status") != "passed" or bundle.get("drivers") != native.get("drivers"):
+              raise SystemExit("downloaded storage bundle differs from native manifest")
+          expected_implementation_paths = {
+              "scripts/ci/compile_r208_sdcard.py",
+              ".github/workflows/r208-tf-validation.yml",
+          }
+          producer = bundle.get("producer_implementation", {})
+          if (producer != native.get("producer_implementation")
+                  or set(producer) != expected_implementation_paths
+                  or bundle.get("ci_provenance") != native.get("ci_provenance")):
+              raise SystemExit("storage producer implementation does not match native pin")
+          producer_identity = bundle.get("ci_provenance", {})
+          if (producer_identity.get("run_id") != native.get("run_id")
+                  or producer_identity.get("artifact_name") != native.get("name")
+                  or producer_identity.get("head_sha") != native.get("head_sha")
+                  or producer_identity.get("head_branch") != native.get("head_branch")
+                  or producer_identity.get("workflow_name") != "R208 TF validation"):
+              raise SystemExit("storage bundle producer identity differs from the bound native record")
+          for relative, expected_sha in producer.items():
+              path = workspace / relative
+              if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected_sha:
+                  raise SystemExit(f"current producer implementation differs from bound bundle: {relative}")
+          if bundle.get("qualification", {}).get("device_run_allowed") is not False:
+              raise SystemExit("storage bundle must remain device-run disallowed")
+          archive_record = bundle.get("archive", {})
+          archive = root / archive_record.get("path", "")
+          if (archive_record.get("name") != native.get("archive", {}).get("name")
+                  or archive_record.get("sha256") != native.get("archive", {}).get("sha256")
+                  or archive_record.get("size") != native.get("archive", {}).get("size")
+                  or not archive.is_file()
+                  or archive.stat().st_size != archive_record.get("size")
+                  or hashlib.sha256(archive.read_bytes()).hexdigest() != archive_record.get("sha256")):
+              raise SystemExit("unified storage archive differs from native pin")
+          composition = bundle.get("composition", {})
+          pinned_composition = native.get("composition")
+          if composition != pinned_composition or composition.get("schema_version") != 1:
+              raise SystemExit("storage object composition does not match native pin")
+          input_objects = composition.get("input_objects", [])
+          expected_object_paths = [
+              "QcomSdcard/QcomSdcard-IOStorage.o", "QcomSdcc/NativeSdcc.o"]
+          if ([item.get("path") for item in input_objects] != expected_object_paths
+                  or [item.get("object_path") for item in bundle["drivers"]] != expected_object_paths):
+              raise SystemExit("storage composition does not bind the ordered TF/eMMC object pair")
+          executed_link = composition.get("executed_link_argv", [])
+          executed_archive = composition.get("executed_archive_argv", [])
+          if (executed_link[:6] != ["xcrun", "ld", "-r", "-arch", "arm64", "-o"]
+                  or len(executed_link) != 9
+                  or not executed_link[6].endswith("/StorageBundle/QcomStorage.o")
+                  or not executed_link[7].endswith("/" + expected_object_paths[0])
+                  or not executed_link[8].endswith("/" + expected_object_paths[1])
+                  or executed_archive[:3] != ["xcrun", "ar", "-rcs"]
+                  or len(executed_archive) != 5
+                  or not executed_archive[3].endswith("/StorageBundle/libQcomStorage.a")
+                  or not executed_archive[4].endswith("/StorageBundle/QcomStorage.o")):
+              raise SystemExit("storage composition does not record the actual runner commands")
+          for item in input_objects:
+              path = root / item["path"]
+              if (not path.is_file() or path.stat().st_size != item.get("size")
+                      or hashlib.sha256(path.read_bytes()).hexdigest() != item.get("sha256")):
+                  raise SystemExit(f"storage composition input object mismatch: {item.get('path')}")
+          for driver, object_record in zip(bundle["drivers"], input_objects):
+              if (driver.get("object_sha256") != object_record.get("sha256")
+                      or driver.get("object_size") != object_record.get("size")):
+                  raise SystemExit(f"driver role does not bind its compiled object: {driver.get('component')}")
+              report = driver.get("compile_report", {})
+              report_path = root / report.get("path", "")
+              if (not report_path.is_file() or report_path.stat().st_size != report.get("size")
+                      or hashlib.sha256(report_path.read_bytes()).hexdigest() != report.get("sha256")):
+                  raise SystemExit(f"driver compile report mismatch: {driver.get('component')}")
+          combined = composition.get("output_object", {})
+          combined_path = root / combined.get("path", "")
+          if (not combined_path.is_file() or combined_path.stat().st_size != combined.get("size")
+                  or hashlib.sha256(combined_path.read_bytes()).hexdigest() != combined.get("sha256")):
+              raise SystemExit("combined storage object differs from composition manifest")
+          members_result = subprocess.run(["xcrun", "ar", "-t", str(archive)],
+                                          capture_output=True, text=True, check=False)
+          if members_result.returncode:
+              raise SystemExit(members_result.stderr.strip() or "cannot list unified storage archive")
+          actual_members = [name.rstrip("/") for name in members_result.stdout.splitlines()]
+          if actual_members != composition.get("archive_members"):
+              raise SystemExit("unified storage archive member list differs from composition manifest")
+          payload = composition.get("archive_payload_member", {})
+          member_name = payload.get("name", "")
+          if member_name != "QcomStorage.o":
+              raise SystemExit("unified archive payload member name must be exactly QcomStorage.o")
+          with tempfile.TemporaryDirectory() as extract_dir:
+              payload_result = subprocess.run(["xcrun", "ar", "-x", str(archive), member_name],
+                                              cwd=extract_dir, capture_output=True, check=False)
+              if payload_result.returncode:
+                  raise SystemExit(payload_result.stderr.decode(errors="replace")
+                                   or "cannot extract unified archive payload")
+              extracted_member = Path(extract_dir) / member_name.rstrip("/")
+              if not extracted_member.is_file():
+                  raise SystemExit("ar extraction did not emit the selected archive member")
+              payload_bytes = extracted_member.read_bytes()
+          try:
+              payload_bytes, extraction_record = normalize_ar_member_payload(
+                  archive, member_name, payload_bytes, payload.get("size"), payload.get("sha256"))
+          except ValueError as error:
+              raise SystemExit(str(error))
+          if payload.get("extraction") != extraction_record:
+              raise SystemExit("archive payload extraction metadata differs from the bundle manifest")
+          if (hashlib.sha256(payload_bytes).hexdigest() != payload.get("sha256")
+                  or len(payload_bytes) != payload.get("size")
+                  or payload.get("sha256") != combined.get("sha256")
+                  or payload.get("size") != combined.get("size")):
+              raise SystemExit("unified archive payload does not contain the bound combined object")
+          for entry in bundle["drivers"]:
+              component_manifest = root / entry["driver_manifest"]
+              if (not component_manifest.is_file()
+                      or hashlib.sha256(component_manifest.read_bytes()).hexdigest() != entry["driver_manifest_sha256"]):
+                  raise SystemExit(f"component manifest mismatch: {entry['component']}")
+          print(json.dumps({"ok": True, "bundle_manifest_sha256": native["bundle_manifest_sha256"],
+                            "components": [item["component"] for item in bundle["drivers"]]}, indent=2))
+          PY
+      - name: Fetch pinned libpthread source when manifest declares it
+        run: |
+          set -euo pipefail
+          if python -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('libpthread') is not None else 1)" "$BUILD_MANIFEST"; then
+            git clone --filter=blob:none --no-checkout https://github.com/apple-oss-distributions/libpthread.git "$RUNNER_TEMP/libpthread"
+            git -C "$RUNNER_TEMP/libpthread" fetch --depth=1 origin b4b8795e1d4030f45efe04947773b265240ce03c
+            git -C "$RUNNER_TEMP/libpthread" checkout --detach b4b8795e1d4030f45efe04947773b265240ce03c
+            test "$(git -C "$RUNNER_TEMP/libpthread" rev-parse HEAD)" = b4b8795e1d4030f45efe04947773b265240ce03c
+            echo "LIBPTHREAD_SOURCE=$RUNNER_TEMP/libpthread" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no libpthread block; skipping (exp43/exp44/exp46 contract)"
+          fi
+      - name: Download hash-bound InputBundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+          export NO_PROXY="*" no_proxy="*"
+          set -euo pipefail
+          if python3 -B -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('input_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r IN_RUN IN_NAME IN_ID IN_DIGEST IN_SHA < <(python3 -B -c 'import json,sys; d=json.load(open(sys.argv[1]))["input_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$IN_RUN" --repo lingion/UniXNU-y35a-private --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$IN_SHA\")" | grep -q . \
+              || { echo "input bundle run is not a successful run at pinned head_sha"; exit 1; }
+            python3 -B scripts/ci/fetch_v143_actions_artifacts.py "$IN_RUN" \
+              | jq -r "[.artifacts[] | select(.name == \"$IN_NAME\" and .id == $IN_ID and .digest == \"$IN_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "input bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-input"
+            gh run download "$IN_RUN" --repo lingion/UniXNU-y35a-private --name "$IN_NAME" --dir "$RUNNER_TEMP/r208-input"
+            python3 -B - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-input" <<'PY2'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["input_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / pin["archive"]["name"]
+          b = root / pin["bundle_manifest"]["path"]
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("InputBundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("InputBundle driver-bundle.json does not match manifest pin")
+          PY2
+            echo "INPUT_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-input/libQcomInput.a" >> "$GITHUB_ENV"
+            echo "INPUT_DRIVER_MANIFEST=$RUNNER_TEMP/r208-input/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no input_driver_artifact; skipping (exp43/exp44/exp46/exp47 contract)"
+          fi
+      - name: Download hash-bound DisplayBundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+          export NO_PROXY="*" no_proxy="*"
+          set -euo pipefail
+          if python3 -B -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('display_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r DS_RUN DS_NAME DS_ID DS_DIGEST DS_SHA < <(python3 -B -c 'import json,sys; d=json.load(open(sys.argv[1]))["display_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$DS_RUN" --repo lingion/UniXNU-y35a-private --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$DS_SHA\")" | grep -q . \
+              || { echo "display bundle run is not a successful run at pinned head_sha"; exit 1; }
+            python3 -B scripts/ci/fetch_v143_actions_artifacts.py "$DS_RUN" \
+              | jq -r "[.artifacts[] | select(.name == \"$DS_NAME\" and .id == $DS_ID and .digest == \"$DS_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "display bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-display"
+            gh run download "$DS_RUN" --repo lingion/UniXNU-y35a-private --name "$DS_NAME" --dir "$RUNNER_TEMP/r208-display"
+            python3 -B - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-display" <<'PY3'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["display_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / "libQcomDisplay.a"
+          b = root / "driver-bundle.json"
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("DisplayBundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("DisplayBundle driver-bundle.json does not match manifest pin")
+          PY3
+            echo "DISPLAY_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-display/libQcomDisplay.a" >> "$GITHUB_ENV"
+            echo "DISPLAY_DRIVER_MANIFEST=$RUNNER_TEMP/r208-display/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no display_driver_artifact; skipping (exp47/ios12-bringup-v1 contract)"
+          fi
+      - name: Download hash-bound KeyStoreBundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+          export NO_PROXY="*" no_proxy="*"
+          set -euo pipefail
+          if python3 -B -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('keystore_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r KS_RUN KS_NAME KS_ID KS_DIGEST KS_SHA < <(python3 -B -c 'import json,sys; d=json.load(open(sys.argv[1]))["keystore_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$KS_RUN" --repo lingion/UniXNU-y35a-private --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$KS_SHA\")" | grep -q . \
+              || { echo "keystore bundle run is not a successful run at pinned head_sha"; exit 1; }
+            python3 -B scripts/ci/fetch_v143_actions_artifacts.py "$KS_RUN" \
+              | jq -r "[.artifacts[] | select(.name == \"$KS_NAME\" and .id == $KS_ID and .digest == \"$KS_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "keystore bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-keystore"
+            gh run download "$KS_RUN" --repo lingion/UniXNU-y35a-private --name "$KS_NAME" --dir "$RUNNER_TEMP/r208-keystore"
+            python3 -B - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-keystore" <<'PY3'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["keystore_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / "libQcomKeyStore.a"
+          b = root / "driver-bundle.json"
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("KeyStoreBundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("KeyStoreBundle driver-bundle.json does not match manifest pin")
+          PY3
+            echo "KEYSTORE_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-keystore/libQcomKeyStore.a" >> "$GITHUB_ENV"
+            echo "KEYSTORE_DRIVER_MANIFEST=$RUNNER_TEMP/r208-keystore/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no keystore_driver_artifact; skipping (exp47/ios12-bringup-v1 contract)"
+          fi
+      - name: Download hash-bound AudioBundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+          export NO_PROXY="*" no_proxy="*"
+          set -euo pipefail
+          if python3 -B -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('audio_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r AU_RUN AU_NAME AU_ID AU_DIGEST AU_SHA < <(python3 -B -c 'import json,sys; d=json.load(open(sys.argv[1]))["audio_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$AU_RUN" --repo lingion/UniXNU-y35a-private --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$AU_SHA\")" | grep -q . \
+              || { echo "audio bundle run is not a successful run at pinned head_sha"; exit 1; }
+            python3 -B scripts/ci/fetch_v143_actions_artifacts.py "$AU_RUN" \
+              | jq -r "[.artifacts[] | select(.name == \"$AU_NAME\" and .id == $AU_ID and .digest == \"$AU_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "audio bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-audio"
+            gh run download "$AU_RUN" --repo lingion/UniXNU-y35a-private --name "$AU_NAME" --dir "$RUNNER_TEMP/r208-audio"
+            python3 -B - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-audio" <<'PY3'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["audio_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / "libQcomAudio.a"
+          b = root / "driver-bundle.json"
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("AudioBundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("AudioBundle driver-bundle.json does not match manifest pin")
+          PY3
+            echo "AUDIO_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-audio/libQcomAudio.a" >> "$GITHUB_ENV"
+            echo "AUDIO_DRIVER_MANIFEST=$RUNNER_TEMP/r208-audio/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no audio_driver_artifact; skipping (exp47/ios12-bringup-v1 contract)"
+          fi
+      - name: Download hash-bound BatteryBundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+          export NO_PROXY="*" no_proxy="*"
+          set -euo pipefail
+          if python3 -B -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('battery_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r BA_RUN BA_NAME BA_ID BA_DIGEST BA_SHA < <(python3 -B -c 'import json,sys; d=json.load(open(sys.argv[1]))["battery_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$BA_RUN" --repo lingion/UniXNU-y35a-private --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$BA_SHA\")" | grep -q . \
+              || { echo "battery bundle run is not a successful run at pinned head_sha"; exit 1; }
+            python3 -B scripts/ci/fetch_v143_actions_artifacts.py "$BA_RUN" \
+              | jq -r "[.artifacts[] | select(.name == \"$BA_NAME\" and .id == $BA_ID and .digest == \"$BA_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "battery bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-battery"
+            gh run download "$BA_RUN" --repo lingion/UniXNU-y35a-private --name "$BA_NAME" --dir "$RUNNER_TEMP/r208-battery"
+            python3 -B - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-battery" <<'PY3'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["battery_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / "libQcomBattery.a"
+          b = root / "driver-bundle.json"
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("BatteryBundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("BatteryBundle driver-bundle.json does not match manifest pin")
+          PY3
+            echo "BATTERY_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-battery/libQcomBattery.a" >> "$GITHUB_ENV"
+            echo "BATTERY_DRIVER_MANIFEST=$RUNNER_TEMP/r208-battery/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no battery_driver_artifact; skipping"
+          fi
+      - name: Download hash-bound GpuA306Bundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+          export NO_PROXY="*" no_proxy="*"
+          set -euo pipefail
+          if python3 -B -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('gpu_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r GP_RUN GP_NAME GP_ID GP_DIGEST GP_SHA < <(python3 -B -c 'import json,sys; d=json.load(open(sys.argv[1]))["gpu_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$GP_RUN" --repo lingion/UniXNU-y35a-private --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$GP_SHA\")" | grep -q . \
+              || { echo "gpu bundle run is not a successful run at pinned head_sha"; exit 1; }
+            python3 -B scripts/ci/fetch_v143_actions_artifacts.py "$GP_RUN" \
+              | jq -r "[.artifacts[] | select(.name == \"$GP_NAME\" and .id == $GP_ID and .digest == \"$GP_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "gpu bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-gpu"
+            gh run download "$GP_RUN" --repo lingion/UniXNU-y35a-private --name "$GP_NAME" --dir "$RUNNER_TEMP/r208-gpu"
+            python3 -B - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-gpu" <<'PY3'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["gpu_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / "libQcomGpuA306.a"
+          b = root / "driver-bundle.json"
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("GpuA306Bundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("GpuA306Bundle driver-bundle.json does not match manifest pin")
+          PY3
+            python3 -B scripts/ci/compile_r208_gpu_bundle.py verify \
+              --manifest "$RUNNER_TEMP/r208-gpu/driver-bundle.json" \
+              --archive "$RUNNER_TEMP/r208-gpu/libQcomGpuA306.a" \
+              --repo-root .
+            echo "GPU_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-gpu/libQcomGpuA306.a" >> "$GITHUB_ENV"
+            echo "GPU_DRIVER_MANIFEST=$RUNNER_TEMP/r208-gpu/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no gpu_driver_artifact; skipping"
+          fi
+      - name: Download hash-bound CameraBundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+          export NO_PROXY="*" no_proxy="*"
+          set -euo pipefail
+          if python3 -B -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('camera_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r CM_RUN CM_NAME CM_ID CM_DIGEST CM_SHA < <(python3 -B -c 'import json,sys; d=json.load(open(sys.argv[1]))["camera_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$CM_RUN" --repo lingion/UniXNU-y35a-private --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$CM_SHA\")" | grep -q . \
+              || { echo "camera bundle run is not a successful run at pinned head_sha"; exit 1; }
+            python3 -B scripts/ci/fetch_v143_actions_artifacts.py "$CM_RUN" \
+              | jq -r "[.artifacts[] | select(.name == \"$CM_NAME\" and .id == $CM_ID and .digest == \"$CM_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "camera bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-camera"
+            gh run download "$CM_RUN" --repo lingion/UniXNU-y35a-private --name "$CM_NAME" --dir "$RUNNER_TEMP/r208-camera"
+            python3 -B - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-camera" <<'PY3'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["camera_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / "libQcomCamera.a"
+          b = root / "driver-bundle.json"
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("CameraBundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("CameraBundle driver-bundle.json does not match manifest pin")
+          PY3
+            python3 -B scripts/ci/compile_r208_camera_bundle.py verify \
+              --manifest "$RUNNER_TEMP/r208-camera/driver-bundle.json" \
+              --archive "$RUNNER_TEMP/r208-camera/libQcomCamera.a" \
+              --repo-root .
+            echo "CAMERA_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-camera/libQcomCamera.a" >> "$GITHUB_ENV"
+            echo "CAMERA_DRIVER_MANIFEST=$RUNNER_TEMP/r208-camera/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no camera_driver_artifact; skipping"
+          fi
+      - name: Download hash-bound WifiBundle when manifest declares it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+          export NO_PROXY="*" no_proxy="*"
+          set -euo pipefail
+          if python3 -B -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('wifi_driver_artifact') is not None else 1)" "$BUILD_MANIFEST"; then
+            read -r WF_RUN WF_NAME WF_ID WF_DIGEST WF_SHA < <(python3 -B -c 'import json,sys; d=json.load(open(sys.argv[1]))["wifi_driver_artifact"]; print(d["run_id"], d["name"], d["artifact_id"], d["artifact_zip_digest"], d["head_sha"])' "$BUILD_MANIFEST")
+            gh run view "$WF_RUN" --repo lingion/UniXNU-y35a-private --json conclusion,headSha \
+              --jq "select(.conclusion == \"success\" and .headSha == \"$WF_SHA\")" | grep -q . \
+              || { echo "wifi bundle run is not a successful run at pinned head_sha"; exit 1; }
+            python3 -B scripts/ci/fetch_v143_actions_artifacts.py "$WF_RUN" \
+              | jq -r "[.artifacts[] | select(.name == \"$WF_NAME\" and .id == $WF_ID and .digest == \"$WF_DIGEST\" and .expired == false)] | length" \
+              | grep -qx 1 || { echo "wifi bundle artifact id/digest does not match manifest pin"; exit 1; }
+            mkdir -p "$RUNNER_TEMP/r208-wifi"
+            gh run download "$WF_RUN" --repo lingion/UniXNU-y35a-private --name "$WF_NAME" --dir "$RUNNER_TEMP/r208-wifi"
+            python3 -B - "$BUILD_MANIFEST" "$RUNNER_TEMP/r208-wifi" <<'PY3'
+          import hashlib, json, sys
+          from pathlib import Path
+          pin = json.loads(Path(sys.argv[1]).read_text())["wifi_driver_artifact"]
+          root = Path(sys.argv[2])
+          a = root / "libQcomWcnssWifi.a"
+          b = root / "driver-bundle.json"
+          if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
+              raise SystemExit("WifiBundle archive does not match manifest pin")
+          if hashlib.sha256(b.read_bytes()).hexdigest() != pin["bundle_manifest"]["sha256"]:
+              raise SystemExit("WifiBundle driver-bundle.json does not match manifest pin")
+          PY3
+            echo "WIFI_DRIVER_ARCHIVE=$RUNNER_TEMP/r208-wifi/libQcomWcnssWifi.a" >> "$GITHUB_ENV"
+            echo "WIFI_DRIVER_MANIFEST=$RUNNER_TEMP/r208-wifi/driver-bundle.json" >> "$GITHUB_ENV"
+          else
+            echo "manifest has no wifi_driver_artifact; skipping"
+          fi
+      - name: Prepare exact native inputs
+        run: |
+          python3 -B scripts/ci/prepare_native_inputs.py \
+            --xnu-source "$RUNNER_TEMP/xnu" \
+            --availability-source "$RUNNER_TEMP/AvailabilityVersions" \
+            --libdispatch-source "$RUNNER_TEMP/libdispatch" \
+            --libplatform-source "$RUNNER_TEMP/libplatform" \
+            --llvm-source "$RUNNER_TEMP/llvm-project" \
+            --libc-source "$GITHUB_WORKSPACE/.ci-inputs/Libc" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --developer-dir "$DEVELOPER_DIR" \
+            --iphoneos-sdk "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            --macosx-sdk "$(xcrun --sdk macosx --show-sdk-path)" \
+            --run-root "$RUNNER_TEMP/native-inputs" \
+            --jobs 4
+      - name: Record v144 compiler invocations including the boot consumer
+        run: |
+          python3 -B scripts/ci/record_v144_native_compile.py \
+            --inputs-root "$RUNNER_TEMP/native-inputs" \
+            --developer-dir "$DEVELOPER_DIR" \
+            --records "$RUNNER_TEMP/v144-compile-records"
+      - name: Validate native manifest and print command
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/run_native_build.py \
+            --manifest "$BUILD_MANIFEST" \
+            --earlylog-default-on "$EARLYLOG_DEFAULT_ON" \
+            --source-root "$RUNNER_TEMP/xnu" \
+            --run-root "$RUNNER_TEMP/unixnu-native-build" \
+            --developer-dir "$DEVELOPER_DIR" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --source-ref "$SOURCE_REF" \
+            --native-inputs-manifest "$RUNNER_TEMP/native-inputs/native-inputs-manifest.json" \
+            --driver-run-id "$DRIVER_RUN_ID" \
+            --driver-artifact-name "$DRIVER_ARTIFACT_NAME" \
+            --driver-head-branch "$DRIVER_HEAD_BRANCH" \
+            --fakeroot "$RUNNER_TEMP/native-inputs/fakeroot" \
+            --sdk-overlay "$RUNNER_TEMP/native-inputs/sdk-overlay" \
+            --xcrun-wrapper "$RUNNER_TEMP/native-inputs/compat/bin/xcrun" \
+            --driver-archive "$RUNNER_TEMP/r208-driver/StorageBundle/libQcomStorage.a" \
+            --driver-manifest "$RUNNER_TEMP/r208-driver/driver-bundle.json" \
+            ${INPUT_DRIVER_ARCHIVE:+--input-driver-archive "$INPUT_DRIVER_ARCHIVE"} \
+            ${INPUT_DRIVER_MANIFEST:+--input-driver-manifest "$INPUT_DRIVER_MANIFEST"} \
+            ${DISPLAY_DRIVER_ARCHIVE:+--display-driver-archive "$DISPLAY_DRIVER_ARCHIVE"} \
+            ${DISPLAY_DRIVER_MANIFEST:+--display-driver-manifest "$DISPLAY_DRIVER_MANIFEST"} \
+            ${KEYSTORE_DRIVER_ARCHIVE:+--keystore-driver-archive "$KEYSTORE_DRIVER_ARCHIVE"} \
+            ${KEYSTORE_DRIVER_MANIFEST:+--keystore-driver-manifest "$KEYSTORE_DRIVER_MANIFEST"} \
+            ${AUDIO_DRIVER_ARCHIVE:+--audio-driver-archive "$AUDIO_DRIVER_ARCHIVE"} \
+            ${AUDIO_DRIVER_MANIFEST:+--audio-driver-manifest "$AUDIO_DRIVER_MANIFEST"} \
+            ${BATTERY_DRIVER_ARCHIVE:+--battery-driver-archive "$BATTERY_DRIVER_ARCHIVE"} \
+            ${BATTERY_DRIVER_MANIFEST:+--battery-driver-manifest "$BATTERY_DRIVER_MANIFEST"} \
+            ${GPU_DRIVER_ARCHIVE:+--gpu-driver-archive "$GPU_DRIVER_ARCHIVE"} \
+            ${GPU_DRIVER_MANIFEST:+--gpu-driver-manifest "$GPU_DRIVER_MANIFEST"} \
+            ${CAMERA_DRIVER_ARCHIVE:+--camera-driver-archive "$CAMERA_DRIVER_ARCHIVE"} \
+            ${CAMERA_DRIVER_MANIFEST:+--camera-driver-manifest "$CAMERA_DRIVER_MANIFEST"} \
+            ${WIFI_DRIVER_ARCHIVE:+--wifi-driver-archive "$WIFI_DRIVER_ARCHIVE"} \
+            ${WIFI_DRIVER_MANIFEST:+--wifi-driver-manifest "$WIFI_DRIVER_MANIFEST"} \
+            ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
+            ${AUX_LIB_ARCHIVE:+--aux-lib-archive "$AUX_LIB_ARCHIVE"} \
+            ${AUX_LIB_ARCHIVE_SHA256:+--aux-lib-sha256 "$AUX_LIB_ARCHIVE_SHA256"} \
+            --plan-only | tee "$RUNNER_TEMP/native-build-plan.json"
+      - name: Run native build
+        if: inputs.execute == true
+        run: |
+          python3 -B scripts/ci/run_native_build.py \
+            --manifest "$BUILD_MANIFEST" \
+            --earlylog-default-on "$EARLYLOG_DEFAULT_ON" \
+            --source-root "$RUNNER_TEMP/xnu" \
+            --run-root "$RUNNER_TEMP/unixnu-native-build" \
+            --developer-dir "$DEVELOPER_DIR" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --source-ref "$SOURCE_REF" \
+            --native-inputs-manifest "$RUNNER_TEMP/native-inputs/native-inputs-manifest.json" \
+            --driver-run-id "$DRIVER_RUN_ID" \
+            --driver-artifact-name "$DRIVER_ARTIFACT_NAME" \
+            --driver-head-branch "$DRIVER_HEAD_BRANCH" \
+            --fakeroot "$RUNNER_TEMP/native-inputs/fakeroot" \
+            --sdk-overlay "$RUNNER_TEMP/native-inputs/sdk-overlay" \
+            --xcrun-wrapper "$RUNNER_TEMP/native-inputs/compat/bin/xcrun" \
+            --driver-archive "$RUNNER_TEMP/r208-driver/StorageBundle/libQcomStorage.a" \
+            --driver-manifest "$RUNNER_TEMP/r208-driver/driver-bundle.json" \
+            ${INPUT_DRIVER_ARCHIVE:+--input-driver-archive "$INPUT_DRIVER_ARCHIVE"} \
+            ${INPUT_DRIVER_MANIFEST:+--input-driver-manifest "$INPUT_DRIVER_MANIFEST"} \
+            ${DISPLAY_DRIVER_ARCHIVE:+--display-driver-archive "$DISPLAY_DRIVER_ARCHIVE"} \
+            ${DISPLAY_DRIVER_MANIFEST:+--display-driver-manifest "$DISPLAY_DRIVER_MANIFEST"} \
+            ${KEYSTORE_DRIVER_ARCHIVE:+--keystore-driver-archive "$KEYSTORE_DRIVER_ARCHIVE"} \
+            ${KEYSTORE_DRIVER_MANIFEST:+--keystore-driver-manifest "$KEYSTORE_DRIVER_MANIFEST"} \
+            ${AUDIO_DRIVER_ARCHIVE:+--audio-driver-archive "$AUDIO_DRIVER_ARCHIVE"} \
+            ${AUDIO_DRIVER_MANIFEST:+--audio-driver-manifest "$AUDIO_DRIVER_MANIFEST"} \
+            ${BATTERY_DRIVER_ARCHIVE:+--battery-driver-archive "$BATTERY_DRIVER_ARCHIVE"} \
+            ${BATTERY_DRIVER_MANIFEST:+--battery-driver-manifest "$BATTERY_DRIVER_MANIFEST"} \
+            ${GPU_DRIVER_ARCHIVE:+--gpu-driver-archive "$GPU_DRIVER_ARCHIVE"} \
+            ${GPU_DRIVER_MANIFEST:+--gpu-driver-manifest "$GPU_DRIVER_MANIFEST"} \
+            ${CAMERA_DRIVER_ARCHIVE:+--camera-driver-archive "$CAMERA_DRIVER_ARCHIVE"} \
+            ${CAMERA_DRIVER_MANIFEST:+--camera-driver-manifest "$CAMERA_DRIVER_MANIFEST"} \
+            ${WIFI_DRIVER_ARCHIVE:+--wifi-driver-archive "$WIFI_DRIVER_ARCHIVE"} \
+            ${WIFI_DRIVER_MANIFEST:+--wifi-driver-manifest "$WIFI_DRIVER_MANIFEST"} \
+            ${LIBPTHREAD_SOURCE:+--libpthread-source "$LIBPTHREAD_SOURCE"} \
+            ${AUX_LIB_ARCHIVE:+--aux-lib-archive "$AUX_LIB_ARCHIVE"} \
+            ${AUX_LIB_ARCHIVE_SHA256:+--aux-lib-sha256 "$AUX_LIB_ARCHIVE_SHA256"}
+      - name: Preserve actual v144 machine routines and console evidence
+        if: ${{ always() && inputs.execute == true && contains(inputs.manifest, 'v144-') }}
+        run: |
+          python3 -B scripts/ci/collect_v143_native_evidence.py \
+            --manifest "$BUILD_MANIFEST" \
+            --run-root "$RUNNER_TEMP/unixnu-native-build" \
+            --output "$RUNNER_TEMP/v144-native-object-evidence" \
+            --compile-records "$RUNNER_TEMP/v144-compile-records"
+      - name: Check the linked v144 PSHOLD dry-run kernel
+        if: ${{ inputs.execute == true && success() }}
+        run: |
+          python3 -B scripts/ci/check_v143_macho_pshold.py \
+            --kernel "$RUNNER_TEMP/unixnu-native-build/obj/DEVELOPMENT_ARM64_T7001/mach.development.t7001.unstripped" \
+            --require-dry-run --backend otool \
+            --json "$RUNNER_TEMP/v144-native-object-evidence/pshold-linked.json"
+      - name: Upload actual v144 object evidence
+        if: ${{ always() && inputs.execute == true && contains(inputs.manifest, 'v144-') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: v144-native-object-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/v144-native-object-evidence
+          if-no-files-found: error
+      - name: Upload build provenance and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-native-build-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/native-build-plan.json
+            ${{ runner.temp }}/native-inputs/native-inputs-manifest.json
+            ${{ runner.temp }}/unixnu-native-build/**/build-provenance.json
+            ${{ runner.temp }}/unixnu-native-build/**/logs/**
+            ${{ runner.temp }}/unixnu-native-build/**/*.filelist
+            ${{ runner.temp }}/unixnu-native-build/**/*.linkarguments
+            ${{ runner.temp }}/unixnu-native-build/**/link.filelist
+            ${{ runner.temp }}/unixnu-native-build/inputs/staged-source-compatibility.diff
+          if-no-files-found: warn
+      - name: Capture native link symbol diagnostics
+        if: ${{ always() && inputs.execute == true }}
+        run: |
+          set +e
+          ROOT="$RUNNER_TEMP/unixnu-native-build"
+          OUT="$ROOT/logs/link-symbol-diagnostics.txt"
+          mkdir -p "$(dirname "$OUT")"
+          : > "$OUT"
+          for path in \
+            "$ROOT/obj/DEVELOPMENT_ARM64_T7001/libkern/DEVELOPMENT/OSMetaClass.cpo" \
+            "$ROOT/obj/DEVELOPMENT_ARM64_T7001/iokit/DEVELOPMENT/IORegistryEntry.cpo" \
+            "$ROOT/obj/DEVELOPMENT_ARM64_T7001/iokit/DEVELOPMENT/IOService.cpo" \
+            "$ROOT/inputs/archives/libQcomStorage.a"; do
+            echo "=== $path ===" >> "$OUT"
+            if [[ -f "$path" ]]; then
+              /usr/bin/xcrun nm -gU "$path" >> "$OUT" 2>&1
+            else
+              echo "MISSING" >> "$OUT"
+            fi
+          done
+      - name: Upload native link symbol diagnostics
+        if: ${{ always() && inputs.execute == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-native-link-diagnostics-${{ github.run_id }}
+          path: ${{ runner.temp }}/unixnu-native-build/logs/link-symbol-diagnostics.txt
+          if-no-files-found: warn
+      - name: Preserve linked kernel candidate for verifier diagnosis
+        if: always()
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/unixnu-native-build"
+          KERNEL="$ROOT/obj/DEVELOPMENT_ARM64_T7001/mach.development.t7001.unstripped"
+          if [[ -f "$KERNEL" ]]; then
+            OUT="$RUNNER_TEMP/unixnu-native-kernel-candidate"
+            mkdir -p "$OUT"
+            cp "$KERNEL" "$OUT/mach.development.t7001.unstripped"
+            cp "$ROOT/kernel-artifact.json" "$OUT/kernel-artifact.json"
+            cp "$ROOT/build-provenance.json" "$OUT/build-provenance.json"
+            cp "$RUNNER_TEMP/native-build-plan.json" "$OUT/native-build-plan.json"
+          fi
+      - name: Upload linked kernel candidate for diagnosis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-native-kernel-candidate-${{ github.run_id }}
+          path: ${{ runner.temp }}/unixnu-native-kernel-candidate
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Prepare kernel artifact contract
+        if: ${{ inputs.execute == true && success() }}
+        env:
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          NATIVE_RUN_ROOT="$RUNNER_TEMP/unixnu-native-build"
+          KERNEL="$NATIVE_RUN_ROOT/obj/DEVELOPMENT_ARM64_T7001/mach.development.t7001.unstripped"
+          PROVENANCE="$NATIVE_RUN_ROOT/build-provenance.json"
+          test -f "$KERNEL"
+          test -f "$PROVENANCE"
+          mkdir -p "$RUNNER_TEMP/unixnu-kernel-artifact/kernel"
+          cp "$KERNEL" "$RUNNER_TEMP/unixnu-kernel-artifact/kernel/mach.development.t7001.unstripped"
+          cp "$PROVENANCE" "$RUNNER_TEMP/unixnu-kernel-artifact/build-provenance.json"
+          cp "$RUNNER_TEMP/native-build-plan.json" "$RUNNER_TEMP/unixnu-kernel-artifact/native-build-plan.json"
+          KERNEL_SHA=$(shasum -a 256 "$KERNEL" | awk '{print $1}')
+          PROVENANCE_SHA=$(shasum -a 256 "$PROVENANCE" | awk '{print $1}')
+          PLAN_SHA=$(shasum -a 256 "$RUNNER_TEMP/native-build-plan.json" | awk '{print $1}')
+          KERNEL_SIZE=$(stat -f '%z' "$KERNEL")
+          python3 -B - "$RUNNER_TEMP/unixnu-kernel-artifact/kernel-artifact.json" "$PROVENANCE" "$KERNEL_SHA" "$PROVENANCE_SHA" "$PLAN_SHA" "$KERNEL_SIZE" "$RUN_ID" "$HEAD_SHA" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          out, provenance_path, kernel_sha, provenance_sha, plan_sha, size, run_id, head_sha = sys.argv[1:]
+          data = json.loads(Path(provenance_path).read_text())
+          if data.get("status") != "complete":
+              raise SystemExit(f"build provenance is not complete: {data.get('status')!r}")
+          static = data.get("kernel_static_verification", {})
+          if static.get("status") != "passed":
+              raise SystemExit(f"kernel static verification is not passed: {static}")
+          artifact = data.get("kernel_artifact", {})
+          if artifact.get("sha256") != kernel_sha or int(artifact.get("bytes", -1)) != int(size):
+              raise SystemExit("provenance kernel artifact does not match copied kernel")
+          Path(out).write_text(json.dumps({
+              "schema": 2,
+              "status": "success",
+              "run_id": int(run_id),
+              "head_sha": head_sha,
+              "artifact_path": "kernel/mach.development.t7001.unstripped",
+              "kernel_sha256": kernel_sha,
+              "kernel_size": int(size),
+              "build_provenance_path": "build-provenance.json",
+              "build_provenance_sha256": provenance_sha,
+              "native_build_plan_path": "native-build-plan.json",
+              "native_build_plan_sha256": plan_sha,
+              "kernel_static_verification": static,
+          }, indent=2, sort_keys=True) + "\n")
+          PY
+      - name: Require same-run live51 kernel receipt
+        if: ${{ inputs.execute == true && success() }}
+        env:
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          python3 -B scripts/ci/write_v144_live51_receipt.py             --run-root "$RUNNER_TEMP/unixnu-native-build"             --records "$RUNNER_TEMP/v144-compile-records"             --evidence "$RUNNER_TEMP/v144-native-object-evidence"             --manifest "$BUILD_MANIFEST" --earlylog-default-on "$EARLYLOG_DEFAULT_ON"             --run-id "$RUN_ID" --head-sha "$HEAD_SHA"             --output "$RUNNER_TEMP/unixnu-kernel-artifact/live51-kernel-receipt.json"
+          cp "$RUNNER_TEMP/v144-native-object-evidence/collection.json" "$RUNNER_TEMP/unixnu-kernel-artifact/collection.json"
+          cp "$RUNNER_TEMP/v144-native-object-evidence/pshold-object.json" "$RUNNER_TEMP/unixnu-kernel-artifact/pshold-object.json"
+          cp "$RUNNER_TEMP/v144-native-object-evidence/pshold-linked.json" "$RUNNER_TEMP/unixnu-kernel-artifact/pshold-linked.json"
+      - name: Upload v144 live51 receipt proof
+        if: ${{ always() && inputs.execute == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: v144-live51-receipt-proof-${{ github.run_id }}
+          path: ${{ runner.temp }}/v144-native-object-evidence
+          if-no-files-found: error
+      - name: Upload kernel artifact contract
+        if: ${{ inputs.execute == true && success() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-kernel-${{ github.run_id }}
+          path: ${{ runner.temp }}/unixnu-kernel-artifact
+          if-no-files-found: error
