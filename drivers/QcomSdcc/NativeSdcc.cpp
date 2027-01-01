@@ -692,8 +692,13 @@ IOReturn cacheResult(int result) {
 
 bool NativeSdcc::trialActive() {
   IOService *provider = getProvider();
-  return !provider || provider->getProperty("unixnu,cache-grant") ||
-         card.cacheSessionValid() || card.writesEnabled || card.cacheWriteIssued;
+  if (!provider || provider->getProperty("unixnu,cache-grant") ||
+      card.cacheSessionValid() || card.writesEnabled || card.cacheWriteIssued)
+    return true;
+  // Any Stage-1 trial word on the boot line forbids the v2 mount even when the
+  // ADT carries no cache-grant property. Absent boot args stay fail-closed.
+  const auto *args = static_cast<const boot_args *>(PE_state.bootArgs);
+  return !args || y35a_sdcc_cache_trial_line(args->CommandLine, sizeof(args->CommandLine));
 }
 
 bool NativeSdcc::cacheReady() {

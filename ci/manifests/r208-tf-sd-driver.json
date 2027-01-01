@@ -51,12 +51,12 @@
       "drivers/QcomSdcard/y35a_sd_card_gpt_fat32_ro_v1.h": "7e020d5e2ec22c3c0c775722e50cbab9bac25d87a9bff67bbd14c5446a86109f",
       "drivers/QcomSdcard/y35a_sd_card_mbr_ro_v1.h": "83aa1e2123f98f26e4f196a288daa39fa876f4c240e7f72607ff6249cd01dff5",
       "drivers/QcomSdcard/y35a_sdhc2_ro_probe_v1.h": "71425673a559f8e17bc14c641a4f8114b633a1155ca21c4d6442d0a1b3dc6815",
-      "drivers/QcomSdcc/NativeSdcc.cpp": "89fb27559a4acf2191f068e1682cd048148eb3c2d30fc72e553b2748bfe62e88",
+      "drivers/QcomSdcc/NativeSdcc.cpp": "cbce19779d424211b7e79af11ede13785e6f3347941248ca79119e3bbb3726a2",
       "drivers/QcomSdcc/PersistStore.h": "472e8ca971953bb9d1c846f2cc21c97adecb778ec8e4590ee2b3575dce556753",
       "drivers/QcomSdcc/SdciCore.h": "e0760120321beee1ed31090bafd1ecc385e6a9bdf5f3bc4edcad6da1cb4a1cdc",
       "drivers/QcomSdcc/y35a_cache_blk_guard_v2.h": "2508f192f1fb00534254a3ebb9126fc4915c1b1ca4b1ad6e2ea469f754c6e782",
-      "drivers/QcomSdcc/y35a_sdcc_cache_rw_jail_v1.h": "ade0969860a36c03b83b1da5f1f63ad534c4ce948d4615bbad0c25e793753cd1",
-      "drivers/QcomSdcc/y35a_sdcc_cache_subdev_v1.h": "c77b93912399b41a3b322611598cc9a45f1cfdaaad426a97b21eb7c40148a6a9"
+      "drivers/QcomSdcc/y35a_sdcc_cache_rw_jail_v1.h": "2fb7fa98105947df1925697d9c47a35eedbac4c855f1cb14b05c68600579fb89",
+      "drivers/QcomSdcc/y35a_sdcc_cache_subdev_v1.h": "5a9fd67055153c323080df3623069104daf043e45e5e43abb2dd8d4c3fcd68f4"
     }
   },
   "expected": {
@@ -170,12 +170,12 @@
     "drivers/QcomSdcard/y35a_sd_card_gpt_fat32_ro_v1.h": "7e020d5e2ec22c3c0c775722e50cbab9bac25d87a9bff67bbd14c5446a86109f",
     "drivers/QcomSdcard/y35a_sd_card_mbr_ro_v1.h": "83aa1e2123f98f26e4f196a288daa39fa876f4c240e7f72607ff6249cd01dff5",
     "drivers/QcomSdcard/y35a_sdhc2_ro_probe_v1.h": "71425673a559f8e17bc14c641a4f8114b633a1155ca21c4d6442d0a1b3dc6815",
-    "drivers/QcomSdcc/NativeSdcc.cpp": "89fb27559a4acf2191f068e1682cd048148eb3c2d30fc72e553b2748bfe62e88",
+    "drivers/QcomSdcc/NativeSdcc.cpp": "cbce19779d424211b7e79af11ede13785e6f3347941248ca79119e3bbb3726a2",
     "drivers/QcomSdcc/PersistStore.h": "472e8ca971953bb9d1c846f2cc21c97adecb778ec8e4590ee2b3575dce556753",
     "drivers/QcomSdcc/SdciCore.h": "e0760120321beee1ed31090bafd1ecc385e6a9bdf5f3bc4edcad6da1cb4a1cdc",
     "drivers/QcomSdcc/y35a_cache_blk_guard_v2.h": "2508f192f1fb00534254a3ebb9126fc4915c1b1ca4b1ad6e2ea469f754c6e782",
-    "drivers/QcomSdcc/y35a_sdcc_cache_rw_jail_v1.h": "ade0969860a36c03b83b1da5f1f63ad534c4ce948d4615bbad0c25e793753cd1",
-    "drivers/QcomSdcc/y35a_sdcc_cache_subdev_v1.h": "c77b93912399b41a3b322611598cc9a45f1cfdaaad426a97b21eb7c40148a6a9",
+    "drivers/QcomSdcc/y35a_sdcc_cache_rw_jail_v1.h": "2fb7fa98105947df1925697d9c47a35eedbac4c855f1cb14b05c68600579fb89",
+    "drivers/QcomSdcc/y35a_sdcc_cache_subdev_v1.h": "5a9fd67055153c323080df3623069104daf043e45e5e43abb2dd8d4c3fcd68f4",
     "patches/arm-driver-4903/0006-qcom-sdcard-personality.patch": "51a61655b607b10bb913da3b7d969a3e933fffeaad1ff0146cdfb0d2cc33e93d",
     "patches/lk2nd/msm8916-sd-boot.patch": "8fffc29599a7bea709d66b8b68672a7eba214b526fcdb5a68341cb4bf7027bdc",
     "patches/xnu/local-availability.patch": "dd873642eaebf3df84bdff857a13c52764abbf01476bbba61cd6fb3b224a9ab0",

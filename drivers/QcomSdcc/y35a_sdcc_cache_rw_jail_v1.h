@@ -64,6 +64,52 @@ static inline unsigned y35a_sdcc_cache_rw_requested(const char *line, size_t siz
     return seen;
 }
 
+/* Case-folded substring test over the bounded CommandLine slice. */
+static inline int y35a_sdcc_cache_ci_find(const char *line, size_t end,
+                                          const char *key, size_t key_len)
+{
+    for (size_t i = 0; i + key_len <= end; ++i) {
+        size_t k = 0;
+        while (k < key_len) {
+            unsigned char a = (unsigned char)line[i + k];
+            const unsigned char b = (unsigned char)key[k];
+            if (a >= 'A' && a <= 'Z') a = (unsigned char)(a + ('a' - 'A'));
+            if (a != b) break;
+            ++k;
+        }
+        if (k == key_len) return 1;
+    }
+    return 0;
+}
+
+/* Any Stage-1 trial token anywhere on the bounded ARM CommandLine forbids the
+ * v2 mount, whatever the ADT cache-grant property says. Malformed, quoted,
+ * unterminated or out-of-range input counts as a trial request, so this gate
+ * never admits a line the grant parser would reject. */
+static inline int y35a_sdcc_cache_trial_line(const char *line, size_t size)
+{
+    static const char sdccw[] = "sdccw";
+    static const char trial[] = "y35a_cache_trial";
+    static const char mode[] = "y35a_cache_mode";
+    static const char restore[] = "y35a_cache_restore";
+    size_t end = 0;
+    if (!line || !size || size > 256) return 1;
+    while (end < size && line[end]) {
+        const unsigned char c = (unsigned char)line[end];
+        if (c != ' ' && (c < 0x21 || c > 0x7e || c == '"' || c == '\'' || c == '\\'))
+            return 1;
+        ++end;
+    }
+    if (end == size) return 1;          /* no terminator: not a bounded C string */
+    for (size_t i = end + 1; i < size; ++i) {
+        if (line[i]) return 1;          /* hidden suffix after the terminator */
+    }
+    return y35a_sdcc_cache_ci_find(line, end, sdccw, sizeof(sdccw) - 1) ||
+           y35a_sdcc_cache_ci_find(line, end, trial, sizeof(trial) - 1) ||
+           y35a_sdcc_cache_ci_find(line, end, mode, sizeof(mode) - 1) ||
+           y35a_sdcc_cache_ci_find(line, end, restore, sizeof(restore) - 1);
+}
+
 /* Check the entire physical request BEFORE splitting it or narrowing for SDHCI.
  * Zero admits the request to the transport. Every policy refusal is EROFS. */
 static inline int y35a_sdcc_cache_check_lba(const y35a_sdcc_cache_target *target,
@@ -136,6 +182,25 @@ int main(void)
     EXPECT(y35a_sdcc_cache_rw_requested(NULL, 0), 0);
     EXPECT(y35a_sdcc_cache_rw_requested(hidden, sizeof(hidden)), 0);
     EXPECT(y35a_sdcc_cache_rw_requested("y35a_cache_rw=1", sizeof("y35a_cache_rw=1") - 1), 0);
+
+    /* Stage-1 trial words forbid the v2 mount, in any case and any position. */
+    EXPECT(y35a_sdcc_cache_trial_line(NULL, 0), 1);
+    EXPECT(y35a_sdcc_cache_trial_line(command, sizeof(command)), 0);
+    EXPECT(y35a_sdcc_cache_trial_line("-v y35a_cache_rw=1 debug=1",
+                                     sizeof("-v y35a_cache_rw=1 debug=1")), 0);
+    EXPECT(y35a_sdcc_cache_trial_line("-v y35a_cache_rw=1 debug=1", 26), 1);
+    EXPECT(y35a_sdcc_cache_trial_line(
+        "y35a_cache_rw=1 sdccw=1 y35a_cache_trial=1 y35a_cache_mode=write",
+        sizeof("y35a_cache_rw=1 sdccw=1 y35a_cache_trial=1 y35a_cache_mode=write")), 1);
+    EXPECT(y35a_sdcc_cache_trial_line("sdccw=1", sizeof("sdccw=1")), 1);
+    EXPECT(y35a_sdcc_cache_trial_line("SDCCW=1", sizeof("SDCCW=1")), 1);
+    EXPECT(y35a_sdcc_cache_trial_line("y35a_cache_trial=1", sizeof("y35a_cache_trial=1")), 1);
+    EXPECT(y35a_sdcc_cache_trial_line("y35a_cache_mode=write", sizeof("y35a_cache_mode=write")), 1);
+    EXPECT(y35a_sdcc_cache_trial_line("y35a_cache_restore=1", sizeof("y35a_cache_restore=1")), 1);
+    EXPECT(y35a_sdcc_cache_trial_line("other=y35a_cache_trial=1", sizeof("other=y35a_cache_trial=1")), 1);
+    EXPECT(y35a_sdcc_cache_trial_line("y35a_cache_trial", sizeof("y35a_cache_trial") - 1), 1);
+    EXPECT(y35a_sdcc_cache_trial_line("y35a_cache_rw=1 \"sdccw\"", sizeof("y35a_cache_rw=1 \"sdccw\"")), 1);
+    EXPECT(y35a_sdcc_cache_trial_line(hidden, sizeof(hidden)), 1);
 
     /* goal5-real-efff9d92-gpt.json, partitionGuid and inclusive endpoints. */
     y35a_sdcc_cache_target t = {

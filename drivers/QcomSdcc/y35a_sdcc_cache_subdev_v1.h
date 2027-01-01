@@ -289,6 +289,7 @@ class CacheSubdevice {
     if (attempted) return false;
     attempted = true;
     if (trial || !verify || !ops.ctx || !y35a_sdcc_cache_rw_requested(line, lineBytes) ||
+        y35a_sdcc_cache_trial_line(line, lineBytes) ||
         memcmp(record.version, "Y35ACM02", 8) || record.reserved ||
         record.userAuthorized != 1) return false;
     domain.incarnation = little64(record.incarnation);
@@ -641,6 +642,9 @@ void checkGates() {
   }
   sdcc::CacheSubdevice trial, unverified, wrongGuid, noBackup, noVolume;
   CHECK(!m.mount(trial, rec, enabled, true) && !trial.isWritable() && !m.probes);
+  sdcc::CacheSubdevice mixed;
+  CHECK(!m.mount(mixed, rec, "-v y35a_cache_rw=1 sdccw=1 y35a_cache_trial=1 y35a_cache_mode=write")
+        && !mixed.isWritable() && !m.probes);
   m.pair = false;
   CHECK(!m.mount(unverified, rec) && !unverified.isWritable());
   m.pair = true;
