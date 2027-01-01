@@ -365,7 +365,7 @@ jobs:
       - name: Fetch pinned libpthread source when manifest declares it
         run: |
           set -euo pipefail
-          if python -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('libpthread') is not None else 1)" "$BUILD_MANIFEST"; then
+          if python3 -B -c "import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get('libpthread') is not None else 1)" "$BUILD_MANIFEST"; then
             git clone --filter=blob:none --no-checkout https://github.com/apple-oss-distributions/libpthread.git "$RUNNER_TEMP/libpthread"
             git -C "$RUNNER_TEMP/libpthread" fetch --depth=1 origin b4b8795e1d4030f45efe04947773b265240ce03c
             git -C "$RUNNER_TEMP/libpthread" checkout --detach b4b8795e1d4030f45efe04947773b265240ce03c
