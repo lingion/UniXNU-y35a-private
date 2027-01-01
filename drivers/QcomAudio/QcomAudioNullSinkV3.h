@@ -1178,10 +1178,13 @@ inline uint64_t timingHostTimeStep(uint32_t period_us) {
 struct BootArgOps {
   int (*parse)(const char *key, void *value, int size); /* platform parser */
   const char *override_value; /* host/test override, highest priority */
+  char *(*boot_args)(void); /* raw command line for y35a_g, optional */
 };
 
 /* Default off. Absent, a parse failure or value 0 keep the gate
- * closed; only a present, non-zero value opens it. */
+ * closed; only a present, non-zero value opens it. The optional
+ * boot_args field carries the raw command line for the driver shell's
+ * compact y35a_g bitmap; this freestanding core only reads the legacy key. */
 inline int bootArgParse(const BootArgOps *ops) {
   if (ops == nullptr) {
     return 0;
@@ -1195,10 +1198,8 @@ inline int bootArgParse(const BootArgOps *ops) {
     return 0;
   }
   int v = 0;
-  return (ops->parse(kBootArg, &v, static_cast<int>(sizeof(v))) != 0 &&
-          v != 0)
-             ? 1
-             : 0;
+  const int present = ops->parse(kBootArg, &v, static_cast<int>(sizeof(v)));
+  return (present != 0 && v != 0) ? 1 : 0;
 }
 
 /* ------------------------------------------------------------------ */

@@ -24,6 +24,7 @@
 
 #include "QcomGpuA306Driver.h"
 #include "mock_iokit_host.h"
+#include <pexpert/pexpert.h>
 
 using namespace qcom_gpu_a306_driver;
 
@@ -687,6 +688,34 @@ void testZeroHardwareWriteSourceScan() {
   }
 }
 
+void testBitmapGate() {
+  BootArgOps ops;
+  ops.parse = &PE_parse_boot_argn;
+  ops.boot_args = &PE_boot_args;
+  mock_reset_boot_arg();
+  CHECK(gateOpenFromBootArg(&ops) == 0);
+  CHECK(ucDryRunOpenFromBootArg(&ops) == 0);
+  mock_set_boot_line("y35a_g=40");
+  CHECK(gateOpenFromBootArg(&ops) == 1);
+  CHECK(ucDryRunOpenFromBootArg(&ops) == 0);
+  mock_set_boot_line("y35a_g=4");
+  CHECK(gateOpenFromBootArg(&ops) == 0);
+  CHECK(ucDryRunOpenFromBootArg(&ops) == 1);
+  mock_set_boot_line("y35a_g=40 y35a_gpu_a306_ro=0");
+  CHECK(gateOpenFromBootArg(&ops) == 0);
+  mock_set_boot_line("y35a_g=0 y35a_gpu_a306_uc_dryrun=1");
+  CHECK(ucDryRunOpenFromBootArg(&ops) == 1);
+  mock_set_boot_line("y35a_g=40 y35a_g=4");
+  CHECK(gateOpenFromBootArg(&ops) == 0);
+  CHECK(ucDryRunOpenFromBootArg(&ops) == 0);
+  mock_set_boot_line("y35a_g=40 y35a_gpu_a306_ro=1 y35a_gpu_a306_ro=0");
+  CHECK(gateOpenFromBootArg(&ops) == 0);
+  mock_set_boot_line("y35a_g=zz");
+  CHECK(gateOpenFromBootArg(&ops) == 0);
+  mock_set_boot_line("");
+  mock_reset_boot_arg();
+}
+
 }  // namespace
 
 int main() {
@@ -699,6 +728,7 @@ int main() {
   testRoProbeFailures();
   testUserClientRingFenceAndRefusals();
   testZeroHardwareWriteSourceScan();
+  testBitmapGate();
   std::printf("PASS: %d checks\n", g_checks);
   return 0;
 }

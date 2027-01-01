@@ -28,7 +28,8 @@ IOReturn QcomWcnssRoDevice::configureReadOnly(const qcom_wcnss_ro::Inputs *input
 bool QcomWcnssRoDevice::start(IOService *provider) {
   using namespace qcom_wcnss_ro;
   uint32_t value = 0;
-  const int present = PE_parse_boot_argn(kBootArg, &value, sizeof(value));
+  int present = PE_parse_boot_argn(kBootArg, &value, sizeof(value));
+  gateResolve(&present, &value, PE_boot_args());
   // Invariant: gate precedes superclass, allocation, properties and logging.
   if (!gateOpen(present, value)) return false;
   if (provider == nullptr || _lock != nullptr || !super::start(provider)) return false;

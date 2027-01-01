@@ -240,17 +240,17 @@ int fakeBootArgZero(const char *key, void *value, int size) {
 
 void testGate() {
   CHECK(bootArgParse(nullptr) == 0);
-  BootArgOps ops = {nullptr, nullptr};
+  BootArgOps ops = {nullptr, nullptr, nullptr};
   CHECK(bootArgParse(&ops) == 0);
-  BootArgOps empty = {fakeBootArgZero, nullptr};
+  BootArgOps empty = {fakeBootArgZero, nullptr, nullptr};
   CHECK(bootArgParse(&empty) == 0);
-  BootArgOps present = {fakeBootArg, nullptr};
+  BootArgOps present = {fakeBootArg, nullptr, nullptr};
   CHECK(bootArgParse(&present) == 1);
-  BootArgOps off = {fakeBootArg, "0"};
+  BootArgOps off = {fakeBootArg, "0", nullptr};
   CHECK(bootArgParse(&off) == 0);
-  BootArgOps on = {fakeBootArg, "1"};
+  BootArgOps on = {fakeBootArg, "1", nullptr};
   CHECK(bootArgParse(&on) == 1);
-  BootArgOps other = {fakeBootArg, "2"};
+  BootArgOps other = {fakeBootArg, "2", nullptr};
   CHECK(bootArgParse(&other) == 0);
 
   Fixture f;

@@ -59,6 +59,7 @@ void mock_set_boot_arg(const char *key, unsigned long long value, int present);
 const char *mock_last_boot_arg_key();
 uint32_t mock_boot_arg_calls();
 void mock_reset_boot_arg();
+void mock_set_boot_line(const char *line);
 }
 
 #endif  // MOCK_IOKIT_HOST_H

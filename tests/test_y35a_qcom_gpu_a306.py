@@ -37,6 +37,7 @@ GPU_FILES = [
     "y35a_a306_userclient_core_v1.h",
     "y35a_a306_userclient_contract_v1.h",
     "y35a_a306_uc_adapter_v1.inc",
+    "y35a_cmdline_bitmap_v1.h",
 ]
 USERCLIENT_FILES = [
     "y35a_a306_userclient_core_v1.c",

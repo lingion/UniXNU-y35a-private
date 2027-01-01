@@ -149,6 +149,7 @@ void testGateDecision() {
   BootArgOps ops;
   ops.parse = &PE_parse_boot_argn;
   ops.override_value = nullptr;
+  ops.boot_args = nullptr;
 
   CHECK(gateOpenFromBootArg(nullptr) == 0);
   ops.parse = nullptr;
@@ -181,6 +182,27 @@ void testGateDecision() {
   CHECK(gateOpenFromBootArg(&ops) == 1);
   mock_set_boot_arg("y35a_audio_nullsink_off", 1, 1);
   CHECK(gateOpenFromBootArg(&ops) == 0); /* wrong key */
+  mock_reset_boot_arg();
+
+  /* compact y35a_g bitmap: bit 5 opens only when the legacy key is absent */
+  mock_reset_boot_arg();
+  ops.boot_args = &PE_boot_args;
+  mock_set_boot_line("y35a_g=20");
+  CHECK(gateOpenFromBootArg(&ops) == 1);
+  mock_set_boot_line("y35a_g=10");
+  CHECK(gateOpenFromBootArg(&ops) == 0);
+  mock_set_boot_line("y35a_g=20 y35a_audio_nullsink=0");
+  CHECK(gateOpenFromBootArg(&ops) == 0);
+  mock_set_boot_line("y35a_g=0 y35a_audio_nullsink=1");
+  CHECK(gateOpenFromBootArg(&ops) == 1);
+  mock_set_boot_line("y35a_g=20 y35a_g=10");
+  CHECK(gateOpenFromBootArg(&ops) == 0);
+  mock_set_boot_line("y35a_g=20 y35a_audio_nullsink=1 y35a_audio_nullsink=0");
+  CHECK(gateOpenFromBootArg(&ops) == 0);
+  mock_set_boot_line("y35a_g=zz");
+  CHECK(gateOpenFromBootArg(&ops) == 0);
+  mock_set_boot_line("");
+  ops.boot_args = nullptr;
   mock_reset_boot_arg();
 }
 

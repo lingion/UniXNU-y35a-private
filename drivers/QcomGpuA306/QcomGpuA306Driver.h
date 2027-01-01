@@ -45,6 +45,7 @@
 #include "y35a_a306_gpu_gcc_ro_v1.h"
 #include "y35a_a306_ring_fence_core_v1.h"
 #include "y35a_a306_userclient_core_v1.h"
+#include "y35a_cmdline_bitmap_v1.h"
 
 namespace qcom_gpu_a306_driver {
 
@@ -108,9 +109,11 @@ enum : uint32_t {
   kFlagRoProbePassed = 1u << 3
 };
 
-/* Boot-arg parser callback (defaults to PE_parse_boot_argn). */
+/* Boot-arg parser callback (defaults to PE_parse_boot_argn). boot_args, when
+ * set, supplies the raw command line for the compact y35a_g bitmap. */
 struct BootArgOps {
   int (*parse)(const char *key, void *value_out, int max_len);
+  char *(*boot_args)(void);
 };
 
 /* Side-effect-free MMIO read-only binding. There is intentionally NO write

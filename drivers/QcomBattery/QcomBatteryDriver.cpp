@@ -36,6 +36,7 @@
 #include <pexpert/pexpert.h>
 
 #include "QcomBatteryDriver.h"
+#include "y35a_cmdline_bitmap_v1.h"
 
 extern "C" {
 qcom_battery_driver::DriverStats native_qcom_battery_stats = {};
@@ -93,13 +94,21 @@ bool budgetAllow() {
 }
 
 /* Gate: PE_parse_boot_argn returns 1 only when the argument is present. A
- * parse failure or a zero value keeps the gate closed. */
+ * parse failure or a zero value keeps the gate closed. The compact y35a_g
+ * bitmap (bit 4) opens the gate only when the legacy key is absent; a
+ * rejected command line closes every gate. */
 int gateOpenFromBootArg() {
   int value = 0;
-  if (PE_parse_boot_argn(QCOM_BATTERY_BOOTARG, &value, sizeof(value)) == 0) {
+  const int present =
+      PE_parse_boot_argn(QCOM_BATTERY_BOOTARG, &value, sizeof(value));
+  struct y35a_gate_state state;
+  if (y35a_gate_parse(PE_boot_args(), Y35A_CMDLINE_FIELD_SIZE, &state) != 0) {
     return 0;
   }
-  return (value != 0) ? 1 : 0;
+  if (present != 0) {
+    return (value != 0) ? 1 : 0;
+  }
+  return y35a_gate_enabled(&state, Y35A_GATE_BATT_RO) ? 1 : 0;
 }
 
 /* Byte-wise clear without a libc call and without volatile. */

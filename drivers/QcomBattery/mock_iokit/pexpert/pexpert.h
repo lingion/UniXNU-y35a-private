@@ -12,6 +12,7 @@
 
 extern "C" {
 int PE_parse_boot_argn(const char *arg_string, void *arg_ptr, int max_len);
+char *PE_boot_args(void);
 }
 
 #endif  // MOCK_PEXPERT_PEXPERT_H

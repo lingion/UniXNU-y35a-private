@@ -16,6 +16,7 @@
 
 #include "QcomCameraDriver.h"
 #include "mock_iokit_host.h"
+#include <pexpert/pexpert.h>
 
 namespace {
 
@@ -754,6 +755,27 @@ void testZeroWriteSourceScan(const char *path) {
   check(true, "scan: zero-write / no-alloc tokens clean");
 }
 
+void testBitmapGate() {
+  mock_reset_boot_arg();
+  check(qcom_camera_driver::gateOpenFromBootArg(&PE_parse_boot_argn) == 0, "bitmap: default off");
+  mock_set_boot_line("y35a_g=80");
+  check(qcom_camera_driver::gateOpenFromBootArg(&PE_parse_boot_argn) == 1, "bitmap: bit 7 opens");
+  mock_set_boot_line("y35a_g=40");
+  check(qcom_camera_driver::gateOpenFromBootArg(&PE_parse_boot_argn) == 0, "bitmap: other bit stays closed");
+  mock_set_boot_line("y35a_g=80 y35a_cam_ro=0");
+  check(qcom_camera_driver::gateOpenFromBootArg(&PE_parse_boot_argn) == 0, "bitmap: legacy 0 overrides");
+  mock_set_boot_line("y35a_g=0 y35a_cam_ro=1");
+  check(qcom_camera_driver::gateOpenFromBootArg(&PE_parse_boot_argn) == 1, "bitmap: legacy 1 overrides");
+  mock_set_boot_line("y35a_g=80 y35a_g=40");
+  check(qcom_camera_driver::gateOpenFromBootArg(&PE_parse_boot_argn) == 0, "bitmap: duplicate fails closed");
+  mock_set_boot_line("y35a_g=80 y35a_cam_ro=1 y35a_cam_ro=0");
+  check(qcom_camera_driver::gateOpenFromBootArg(&PE_parse_boot_argn) == 0, "bitmap: legacy conflict fails closed");
+  mock_set_boot_line("y35a_g=");
+  check(qcom_camera_driver::gateOpenFromBootArg(&PE_parse_boot_argn) == 0, "bitmap: empty fails closed");
+  mock_set_boot_line("");
+  mock_reset_boot_arg();
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -765,6 +787,7 @@ int main(int argc, char **argv) {
   testRoWindowBind();
   testRoWindowWiringEndToEnd();
   testPd1502CandidateTable();
+  testBitmapGate();
   if (argc >= 3) {
     testZeroWriteSourceScan(argv[1]);
     testZeroWriteSourceScan(argv[2]);

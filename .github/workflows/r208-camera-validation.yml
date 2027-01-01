@@ -71,7 +71,7 @@ jobs:
       - name: Camera zero-MMIO/I2C-write token scan (code only)
         run: |
           set -euo pipefail
-          for f in QcomCameraDriver.cpp QcomCameraDriver.h y35a_camss_cci_ro_probe_v1.h y35a_camera_cci_sensor_scan_v1.h y35a_camera_isp_config_core_v1.h y35a_camera_vfe_rdi_buf_core_v1.h y35a_cam_ro_paddr_window_v1.h; do
+          for f in QcomCameraDriver.cpp QcomCameraDriver.h y35a_camss_cci_ro_probe_v1.h y35a_camera_cci_sensor_scan_v1.h y35a_camera_isp_config_core_v1.h y35a_camera_vfe_rdi_buf_core_v1.h y35a_cam_ro_paddr_window_v1.h y35a_cmdline_bitmap_v1.h; do
             python3 -c 'import re,sys; s=open(sys.argv[1],encoding="utf-8",errors="replace").read(); s=re.sub(r"/\*.*?\*/","",s,flags=re.S); s=re.sub(r"//[^\n]*","",s); open(sys.argv[2],"w",encoding="utf-8").write(s)' \
               "drivers/QcomCamera/$f" "$RUNNER_TEMP/$f.code"
             toks="writel readl mmio_write i2c_write malloc calloc realloc mmap asm( __asm"

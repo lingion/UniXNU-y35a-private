@@ -20,6 +20,7 @@
 
 #include "QcomCameraDriver.h"
 #include "y35a_cam_ro_paddr_window_v1.h"
+#include "y35a_cmdline_bitmap_v1.h"
 
 extern "C" {
 qcom_camera_driver::DriverStats native_qcom_camera_stats = {};
@@ -126,10 +127,16 @@ int gateOpenFromBootArg(BootArgParseFn parse_fn) {
     return 0;
   }
   uint32_t value = 0u;
-  if (parse_fn(kBootArgName, &value, static_cast<int>(sizeof(value))) == 0) {
+  const int present =
+      parse_fn(kBootArgName, &value, static_cast<int>(sizeof(value)));
+  struct y35a_gate_state state;
+  if (y35a_gate_parse(PE_boot_args(), Y35A_CMDLINE_FIELD_SIZE, &state) != 0) {
     return 0;
   }
-  return (value == kBootArgEnableValue) ? 1 : 0;
+  if (present != 0) {
+    return (value == kBootArgEnableValue) ? 1 : 0;
+  }
+  return y35a_gate_enabled(&state, Y35A_GATE_CAM_RO) ? 1 : 0;
 }
 
 void clearReadOnlyConfig(ReadOnlyConfig *cfg) {

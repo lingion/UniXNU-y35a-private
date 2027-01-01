@@ -55,6 +55,7 @@ mach_msg_return_t mach_msg_send_from_kernel_with_options(
 }
 
 #include "QcomAudioNullSinkDriver.h"
+#include "y35a_cmdline_bitmap_v1.h"
 
 extern "C" {
 qcom_audio_nullsink_driver::DriverStats native_qcom_audio_stats = {};
@@ -421,7 +422,30 @@ enum : uint32_t { kScalarMax = 4u };
 }  // namespace
 
 int gateOpenFromBootArg(const BootArgOps *ops) {
-  return qcomAudioNullSinkBootArgParse(ops);
+  if (ops == nullptr) {
+    return 0;
+  }
+  if (ops->override_value != nullptr) {
+    return qcomAudioNullSinkBootArgParse(ops);
+  }
+  if (ops->parse == nullptr) {
+    return 0;
+  }
+  uint32_t value = 0u;
+  const int present =
+      ops->parse(kBootArg, &value, static_cast<int>(sizeof(value)));
+  struct y35a_gate_state state;
+  if (ops->boot_args != nullptr &&
+      y35a_gate_parse(ops->boot_args(), Y35A_CMDLINE_FIELD_SIZE, &state) != 0) {
+    return 0;
+  }
+  if (present != 0) {
+    return value != 0u ? 1 : 0;
+  }
+  if (ops->boot_args == nullptr) {
+    return 0;
+  }
+  return y35a_gate_enabled(&state, Y35A_GATE_AUDIO_NULLSINK) ? 1 : 0;
 }
 
 void resetLogBudgetsForTest() {
@@ -731,6 +755,7 @@ bool KimitkAudioNullSinkDevice::start(IOService *provider) {
   BootArgOps ops;
   ops.parse = &PE_parse_boot_argn;
   ops.override_value = nullptr;
+  ops.boot_args = &PE_boot_args;
   if (gateOpenFromBootArg(&ops) == 0) {
     native_qcom_audio_stats.gate_closed++;
     if (budgetAllow(kLogStart)) {

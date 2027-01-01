@@ -38,6 +38,7 @@ COMPONENTS = {
             "drivers/QcomAudio/QcomAudioNullSinkDriver.h",
             "drivers/QcomAudio/QcomAudioNullSinkV3.cpp",
             "drivers/QcomAudio/QcomAudioNullSinkV3.h",
+            "drivers/QcomAudio/y35a_cmdline_bitmap_v1.h",
         ],
         "symbol": "_native_qcom_audio_stats",
     },

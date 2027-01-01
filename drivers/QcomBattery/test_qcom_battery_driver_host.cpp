@@ -1155,6 +1155,28 @@ void case_all_failure_snapshot() {
   freeDriver(d);
 }
 
+void case_bitmap_gate() {
+  g_case = "bitmap-gate";
+  mock_reset_boot_arg();
+  CHECK_EQ_INT(qcom_battery_driver_gate_open_for_test(), 0);
+  mock_set_boot_line("y35a_g=10");
+  CHECK_EQ_INT(qcom_battery_driver_gate_open_for_test(), 1);
+  mock_set_boot_line("y35a_g=20");
+  CHECK_EQ_INT(qcom_battery_driver_gate_open_for_test(), 0);
+  mock_set_boot_line("y35a_g=10 y35a_batt_ro=0");
+  CHECK_EQ_INT(qcom_battery_driver_gate_open_for_test(), 0);
+  mock_set_boot_line("y35a_g=0 y35a_batt_ro=1");
+  CHECK_EQ_INT(qcom_battery_driver_gate_open_for_test(), 1);
+  mock_set_boot_line("y35a_g=10 y35a_g=20");
+  CHECK_EQ_INT(qcom_battery_driver_gate_open_for_test(), 0);
+  mock_set_boot_line("y35a_g=10 y35a_batt_ro=1 y35a_batt_ro=0");
+  CHECK_EQ_INT(qcom_battery_driver_gate_open_for_test(), 0);
+  mock_set_boot_line("y35a_g=xyz");
+  CHECK_EQ_INT(qcom_battery_driver_gate_open_for_test(), 0);
+  mock_set_boot_line("");
+  mock_reset_boot_arg();
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -1188,6 +1210,7 @@ int main(int argc, char **argv) {
   case_log_budget();
   case_lifecycle();
   case_refresh_timer();
+  case_bitmap_gate();
 
   printf("checks=%d failures=%d\n", g_checks, g_failures);
   return (g_failures == 0) ? 0 : 1;

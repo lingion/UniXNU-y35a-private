@@ -68,6 +68,7 @@ uint32_t g_buf_live = 0;
 std::map<std::string, std::pair<unsigned long long, int>> g_boot_args;
 std::string g_last_boot_key;
 uint32_t g_boot_calls = 0;
+std::string g_boot_line = "";
 
 void *bufAlloc(size_t size) {
   g_buf_total++;
@@ -841,6 +842,16 @@ void mock_reset_boot_arg() {
   g_boot_args.clear();
   g_last_boot_key.clear();
   g_boot_calls = 0;
+  g_boot_line.clear();
+}
+
+void mock_set_boot_line(const char *line) {
+  g_boot_line = line == nullptr ? "" : line;
+}
+
+char *PE_boot_args(void) {
+  return g_boot_line.empty() ? const_cast<char *>("")
+                             : const_cast<char *>(g_boot_line.c_str());
 }
 
 }  // extern "C"

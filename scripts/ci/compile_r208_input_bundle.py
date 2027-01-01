@@ -38,7 +38,8 @@ COMPONENTS = {
         "entry": "drivers/QcomQupI2c/NativeQupI2c.cpp",
         "files": ["drivers/QcomQupI2c/NativeQupI2c.cpp", "drivers/QcomQupI2c/NativeQupI2c.h",
                   "drivers/QcomQupI2c/I2cCore.h", "drivers/QcomQupI2c/RpmSmdCore.h",
-                  "drivers/QcomQupI2c/y35a_qup6_ro_snapshot.h", "drivers/QcomQupI2c/y35a_tfa9897_ro_core.h"],
+                  "drivers/QcomQupI2c/y35a_qup6_ro_snapshot.h", "drivers/QcomQupI2c/y35a_tfa9897_ro_core.h",
+                  "drivers/QcomQupI2c/y35a_cmdline_bitmap_v1.h"],
         "symbol": "_native_qup_i2c_started",
     },
     "QcomTouch": {

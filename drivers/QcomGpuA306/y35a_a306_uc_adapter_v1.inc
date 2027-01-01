@@ -26,6 +26,7 @@
 #include <pexpert/pexpert.h>
 
 #include "y35a_a306_userclient_core_v1.h"
+#include "y35a_cmdline_bitmap_v1.h"
 
 namespace y35a_a306_uc_adapter {
 
@@ -44,10 +45,13 @@ typedef int (*uc_boot_arg_parse_fn)(const char *name, void *value,
 
 struct uc_boot_ops {
     uc_boot_arg_parse_fn parse;
+    char *(*boot_args)(void);
 };
 
 /* 1 only when the dry-run boot arg parses to exactly 1; anything else
- * (missing, 0, unparseable) keeps the gate closed. */
+ * (missing, 0, unparseable) keeps the gate closed. When boot_args is set,
+ * the compact y35a_g bitmap bit 2 opens the gate unless the legacy key is
+ * present; a rejected command line closes every gate. */
 static inline int uc_gate_from_boot_arg(const uc_boot_ops *ops) {
     uint32_t value = 0u;
     int present;
@@ -55,6 +59,15 @@ static inline int uc_gate_from_boot_arg(const uc_boot_ops *ops) {
         return 0;
     }
     present = ops->parse(kBootArgDryRun, &value, (int)sizeof(value));
+    if (ops->boot_args != NULL) {
+        struct y35a_gate_state state;
+        if (y35a_gate_parse(ops->boot_args(), Y35A_CMDLINE_FIELD_SIZE, &state) != 0) {
+            return 0;
+        }
+        if (present == 0) {
+            return y35a_gate_enabled(&state, Y35A_GATE_GPU_A306_UC_DRYRUN) ? 1 : 0;
+        }
+    }
     return (present != 0 && value == 1u) ? 1 : 0;
 }
 

@@ -192,22 +192,37 @@ const char *gradeName(unsigned grade) {
 
 }  // namespace
 
+/* Resolves a compact y35a_g bitmap gate. The legacy key stays explicit and
+ * wins when present; a rejected command line closes every gate. */
+static int gateBitmapOrLegacy(const BootArgOps *ops, const char *key,
+                              uint32_t bit) {
+  uint32_t value = 0u;
+  const int present = ops->parse(key, &value, static_cast<int>(sizeof(value)));
+  if (ops->boot_args == nullptr) {
+    return (present != 0 && value == 1u) ? 1 : 0;
+  }
+  struct y35a_gate_state state;
+  if (y35a_gate_parse(ops->boot_args(), Y35A_CMDLINE_FIELD_SIZE, &state) != 0) {
+    return 0;
+  }
+  if (present != 0) {
+    return (present != 0 && value == 1u) ? 1 : 0;
+  }
+  return y35a_gate_enabled(&state, bit) ? 1 : 0;
+}
+
 int gateOpenFromBootArg(const BootArgOps *ops) {
   if (ops == nullptr || ops->parse == nullptr) {
     return 0;
   }
-  uint32_t value = 0u;
-  const int present = ops->parse(kBootArgGateKey, &value, static_cast<int>(sizeof(value)));
-  return (present != 0 && value == 1u) ? 1 : 0;
+  return gateBitmapOrLegacy(ops, kBootArgGateKey, Y35A_GATE_GPU_A306_RO);
 }
 
 int ucDryRunOpenFromBootArg(const BootArgOps *ops) {
   if (ops == nullptr || ops->parse == nullptr) {
     return 0;
   }
-  uint32_t value = 0u;
-  const int present = ops->parse(kBootArgUcDryRunKey, &value, static_cast<int>(sizeof(value)));
-  return (present != 0 && value == 1u) ? 1 : 0;
+  return gateBitmapOrLegacy(ops, kBootArgUcDryRunKey, Y35A_GATE_GPU_A306_UC_DRYRUN);
 }
 
 void resetLogBudgetsForTest() {
@@ -354,6 +369,7 @@ bool QcomGpuA306Device::start(IOService *provider) {
    * zero registration, zero allocation, zero property, zero log, zero MMIO. */
   BootArgOps bootOps;
   bootOps.parse = &PE_parse_boot_argn;
+  bootOps.boot_args = &PE_boot_args;
   if (gateOpenFromBootArg(&bootOps) == 0) {
     native_qcom_gpu_a306_stats.gate_closed++;
     return false;
@@ -998,6 +1014,7 @@ IOReturn QcomGpuA306UserClient::externalMethod(
   if (y35a_a306_uc_adapter::uc_is_contract_selector(selector)) {
     y35a_a306_uc_adapter::uc_boot_ops boot;
     boot.parse = &PE_parse_boot_argn;
+    boot.boot_args = &PE_boot_args;
     _owner->lockState();
     const IOReturn ucRc = y35a_a306_uc_adapter::uc_answer(
         _owner->ucStateLocked(), 1, selector, args, &boot);

@@ -39,7 +39,7 @@ def source_contract(root):
     production = [src / n for n in ("QcomWcnssRoDevice.cpp", "QcomWcnssRoDevice.h",
         "QcomWcnssRoCore.h", "y35a_wcnss_fw_manifest_ro_v1.h",
         "y35a_wcnss_nv_parser_ro_v1.h", "y35a_wcnss_smd_dxe_core_v1.h",
-        "y35a_wcnss_ieee80211_sta_core_v1.h")]
+        "y35a_wcnss_ieee80211_sta_core_v1.h", "y35a_cmdline_bitmap_v1.h")]
     all_code = "\n".join(code_only(p.read_text()) for p in production)
     for token in ("IOKit/network/", "IO80211", "IOEthernet", "IONetwork",
                   "mock_iokit", "withCStringLen", "OSDynamicCast<",

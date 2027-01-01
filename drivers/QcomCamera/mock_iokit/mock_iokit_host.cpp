@@ -67,6 +67,7 @@ uint32_t g_buf_live = 0;
 std::string g_boot_key;
 unsigned long long g_boot_value = 0;
 int g_boot_present = 0;
+std::string g_boot_line = "";
 std::string g_last_boot_key;
 uint32_t g_boot_calls = 0;
 
@@ -851,6 +852,16 @@ void mock_reset_boot_arg() {
   g_boot_present = 0;
   g_last_boot_key.clear();
   g_boot_calls = 0;
+  g_boot_line.clear();
+}
+
+void mock_set_boot_line(const char *line) {
+  g_boot_line = line == nullptr ? "" : line;
+}
+
+char *PE_boot_args(void) {
+  return g_boot_line.empty() ? const_cast<char *>("")
+                             : const_cast<char *>(g_boot_line.c_str());
 }
 
 void mock_set_io_map(void *camss_buf, void *cci_buf, int fail_at) {

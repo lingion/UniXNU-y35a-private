@@ -30,6 +30,7 @@
 #include "NativeQupI2c.h"
 #include "RpmSmdCore.h"
 #include "y35a_qup6_ro_snapshot.h"
+#include "y35a_cmdline_bitmap_v1.h"
 
 // Boot-time checkpoints (extern "C" volatiles, NativeSdcc discipline: each
 // records one acceptance item without perturbing control flow; read back via
@@ -127,8 +128,13 @@ struct SpmiApidRoContext {
 
 bool spmiApidRoRequested() {
   uint32_t value = 0;
-  return JAP_ENABLE == 1 &&
-         PE_parse_boot_argn("y35a_spmi_apid_ro", &value, sizeof(value)) && value == 1u;
+  if (JAP_ENABLE != 1) return false;
+  const int present = PE_parse_boot_argn("y35a_spmi_apid_ro", &value, sizeof(value));
+  struct y35a_gate_state state;
+  if (y35a_gate_parse(PE_boot_args(), Y35A_CMDLINE_FIELD_SIZE, &state) != 0)
+    return false;
+  if (present != 0) return value == 1u;
+  return y35a_gate_enabled(&state, Y35A_GATE_SPMI_APID_RO) != 0;
 }
 
 int spmiApidRoAuthority(void *opaque, unsigned *allowed, uint64_t *generation) {

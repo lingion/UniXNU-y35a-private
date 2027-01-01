@@ -6,6 +6,7 @@
 #include "y35a_wcnss_nv_parser_ro_v1.h"
 #include "y35a_wcnss_smd_dxe_core_v1.h"
 #include "y35a_wcnss_ieee80211_sta_core_v1.h"
+#include "y35a_cmdline_bitmap_v1.h"
 
 namespace qcom_wcnss_ro {
 
@@ -54,6 +55,23 @@ struct FrameSummary {
 
 inline bool gateOpen(int present, uint32_t value) {
   return present != 0 && value == 1u;
+}
+
+// Compact y35a_g=<hex> bitmap alias (bit 0). The legacy y35a_wifi_ro key
+// keeps priority whenever it is present; a rejected command line (duplicate
+// or malformed bitmap, conflicting legacy pair) fails closed for every gate.
+inline void gateResolve(int *present, uint32_t *value, const char *line) {
+  struct y35a_gate_state state;
+  if (y35a_gate_parse(line, Y35A_CMDLINE_FIELD_SIZE, &state) != 0) {
+    *present = 0;
+    *value = 0;
+    return;
+  }
+  if (*present != 0) return;
+  if (y35a_gate_enabled(&state, Y35A_GATE_WIFI_RO)) {
+    *present = 1;
+    *value = 1u;
+  }
 }
 
 // No callback, no I/O and no invented transport transition. Firmware uses the

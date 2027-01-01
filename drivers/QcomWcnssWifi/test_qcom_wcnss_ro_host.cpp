@@ -20,6 +20,35 @@ int main() {
   for (uint32_t v = 2; v != 4096; ++v) CHECK(!gateOpen(1, v));
   CHECK(!gateOpen(1, std::numeric_limits<uint32_t>::max()));
 
+  {
+    int present = 0;
+    uint32_t value = 0;
+    gateResolve(&present, &value, "");
+    CHECK(!gateOpen(present, value));
+    gateResolve(&present, &value, "y35a_g=1");
+    CHECK(gateOpen(present, value));
+    present = 1;
+    value = 0;
+    gateResolve(&present, &value, "y35a_g=1 y35a_wifi_ro=0");
+    CHECK(!gateOpen(present, value));
+    present = 0;
+    value = 0;
+    gateResolve(&present, &value, "y35a_g=0 y35a_wifi_ro=1");
+    CHECK(gateOpen(present, value));
+    present = 0;
+    value = 0;
+    gateResolve(&present, &value, "y35a_g=1 y35a_g=0");
+    CHECK(!gateOpen(present, value));
+    present = 0;
+    value = 0;
+    gateResolve(&present, &value, "y35a_g=2");
+    CHECK(!gateOpen(present, value));
+    present = 0;
+    value = 0;
+    gateResolve(&present, &value, "y35a_g=1 y35a_wifi_ro=1 y35a_wifi_ro=0");
+    CHECK(!gateOpen(present, value));
+  }
+
   Summary s;
   std::memset(&s, 0xa5, sizeof(s));
   // An invalid input address must never be read behind a closed gate.

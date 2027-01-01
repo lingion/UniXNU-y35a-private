@@ -42,6 +42,7 @@ BATTERY_FILES = [
     "y35a_pm8916_charger_bms_core_v2.h",
     "y35a_pm8916_battery_ro_v1.h",
     "y35a_spmi_pm8916_status_ro_v1.h",
+    "y35a_cmdline_bitmap_v1.h",
 ]
 FORBIDDEN_TOKENS = [
     "malloc", "calloc", "realloc", "mmap", "writel", "readl", "asm(",
@@ -293,6 +294,7 @@ class TestCompileScriptContract(unittest.TestCase):
             "drivers/QcomBattery/y35a_pm8916_charger_bms_core_v2.h",
             "drivers/QcomBattery/y35a_pm8916_battery_ro_v1.h",
             "drivers/QcomBattery/y35a_spmi_pm8916_status_ro_v1.h",
+            "drivers/QcomBattery/y35a_cmdline_bitmap_v1.h",
         ])
         for prefix in ("__ZN", "__ZNK", "__ZTV", "_IOLog", "_gIOKernelConfigTables"):
             self.assertIn(prefix, self.m.ALLOWED_UNDEFINED_PREFIXES)
