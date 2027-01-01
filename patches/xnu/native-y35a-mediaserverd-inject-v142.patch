@@ -1,0 +1,87 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -994,6 +994,71 @@
+ 		}
+ 	}
+ 	printf("y35a_bb: inject mode=%d path=%s\n", mode, imgp->ip_strings);
++	return 0;
++}
++
++/*
++ * v141 (order 130) environment injection for the boot media server, gated by
++ * boot-arg y35a_ms.  The v83 backboardd body above is not touched: it still
++ * matches /usr/libexec/backboardd and still answers to y35a_bb alone.
++ *
++ * y35a_ms: opt-in (boot-arg y35a_ms=1, default OFF).
++ *   0 or absent: no change at all; mediaserverd is started as before.
++ *   1: DYLD_INSERT_LIBRARIES=/private/var/y35a_ms_hdr_guard.dylib is appended
++ *      to the environment of /usr/sbin/mediaserverd and of nothing else.
++ * Any other value is ignored, so a mistyped boot-arg can never enable
++ * injection.  Called right after the environment loop in
++ * exec_extract_strings(), so ip_strendp, ip_strspace, ip_argspace and ip_envc
++ * are all live and the envv[] NULL-terminator slot has not been charged yet.
++ * The environment string is assembled from Y35A_BB_INSERT and Y35A_MS_PATH
++ * through "%s%s", so no second "DYLD_INSERT_LIBRARIES=%s" format literal
++ * enters .cstring.  fix_entry_path.py requires that format literal and the
++ * backboardd path literal to stay unique and adjacent, and both still are.
++ */
++#define Y35A_MS_PATH "/private/var/y35a_ms_hdr_guard.dylib"
++#define Y35A_MS_TARGET "/usr/sbin/mediaserverd"
++
++static int
++y35a_ms_mode_get(void)
++{
++	static int y35a_ms_mode = -1;
++
++	if (y35a_ms_mode < 0) {
++		int v = 0;
++		if (!PE_parse_boot_argn("y35a_ms", &v, sizeof(v))) {
++			v = 0;
++		}
++		y35a_ms_mode = (v == 1) ? v : 0;
++	}
++	return y35a_ms_mode;
++}
++
++static int
++y35a_ms_inject_env(struct image_params *imgp, int mode, int new_ptr_size)
++{
++	char buf[sizeof(Y35A_BB_INSERT) + sizeof(Y35A_MS_PATH)];
++	int error;
++
++	if (mode != 1) {
++		return 0;
++	}
++	/*
++	 * Same prefix guard as the backboardd block: the key is verified before
++	 * any offset past it, so a short or missing buffer is never over-read.
++	 */
++	if (strncmp(imgp->ip_strings, Y35A_BB_KEY, sizeof(Y35A_BB_KEY) - 1) != 0) {
++		return 0;
++	}
++	if (strcmp(imgp->ip_strings + sizeof(Y35A_BB_KEY) - 1,
++	    Y35A_MS_TARGET) != 0) {
++		return 0;
++	}
++	snprintf(buf, sizeof(buf), "%s%s", Y35A_BB_INSERT, Y35A_MS_PATH);
++	error = y35a_bb_append_env(imgp, buf, new_ptr_size);
++	if (error) {
++		return error;
++	}
++	printf("y35a_ms: inject mode=%d path=%s\n", mode, imgp->ip_strings);
+ 	return 0;
+ }
+ 
+@@ -4585,6 +4650,12 @@
+ 		goto bad;
+ 	}
+ 
++	/* v141: optional environment injection for mediaserverd */
++	error = y35a_ms_inject_env(imgp, y35a_ms_mode_get(), new_ptr_size);
++	if (error) {
++		goto bad;
++	}
++
+ 	/* Save space for envv[] NULL terminator */
+ 	if (imgp->ip_argspace < new_ptr_size) {
+ 		error = E2BIG;
