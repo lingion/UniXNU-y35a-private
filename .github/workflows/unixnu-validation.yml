@@ -104,6 +104,12 @@ jobs:
           echo "HFS_SOURCE=$RUNNER_TEMP/hfs-vendor" >> "$GITHUB_ENV"
       - name: Verify vendored slice reproducibility
         run: python scripts/ci/verify_y35a_vendor_provenance.py
+      - name: V143 Phase 1b tzinit and binding contracts
+        run: |
+          python -m pytest -q \
+            tests/test_validate_tzinit_links.py \
+            tests/test_v142_native_binding_contract.py \
+            tests/test_v143_patch_stack_contract.py
       - name: Run focused verifier tests
         run: |
           python -m pytest -q \
@@ -179,9 +185,3 @@ jobs:
             tests/test_y35a_linked_gate_exp43_workflow.py \
             tests/test_y35a_linked_gate_exp43_normalize.py \
             tests/test_y35a_m7_decoder_key.py
-      - name: V143 Phase 1b tzinit and binding contracts
-        run: |
-          python -m pytest -q \
-            tests/test_validate_tzinit_links.py \
-            tests/test_v142_native_binding_contract.py \
-            tests/test_v143_patch_stack_contract.py
