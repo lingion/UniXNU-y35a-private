@@ -45,6 +45,12 @@
 #define kHidShimButtons12 "consumer-keyboard-v1"
 #define kHidShimHomeTestArg "y35a_hid_home_test"
 #define kHidShimSwipeTestArg "y35a_hid_swipe_test"
+// Default-off digitizer edge-mask annotation (y35a_hid_edgemask=<0..15>).
+// The value is a raw record eventMask fragment; only bits 11/12/13/18
+// (edgeType 1..4) and bits 24..27 (edgeAim) are accepted (see
+// hidwire12::edgeMaskFromRaw). Absent, 0, or any other bit keeps the
+// serialized stream byte-identical to the unannotated one.
+#define kHidShimEdgeMaskArg "y35a_hid_edgemask"
 // y35a_ctl_inject v3 (default-off): per-call injectSwipe debug knobs, each
 // read fresh from the boot-arg table inside injectSwipe. Absent, a parse
 // failure, or an out-of-range value keeps the v2-edge behavior, so a device
@@ -173,6 +179,7 @@ class HidShimEventService : public IOHIDEventService {
   bool _wireStopped;
   bool _retryWireWake;
   uint64_t _senderID;
+  uint32_t _edgeMask;  // y35a_hid_edgemask, 0 = off (default)
   uint8_t _wireBuf[hidwire12::kMaxStreamBytes];
   hidphaseb::RawContact _lastHeld[hidphaseb::kMaxContacts];
   uint32_t _lastHeldCount = 0;

@@ -398,6 +398,59 @@ inline uint32_t serializeFrame(const hidphaseb::DigitizerFrame &f, uint64_t send
   return len;
 }
 
+// ---- Default-off digitizer edge-mask annotation (y35a_hid_edgemask) ----
+// 16G102 UIKitCore reads IOHIDEventGetIntegerValue(subEvent, 0x0b0007), the
+// digitizer record eventMask (kDigOffEventMask, +0x28):
+//   __UIEventHIDTouchEdgeTypeForHIDEvent  bits 11/12/13/18 -> edgeType 1..4
+//   __UIEventHIDTouchEdgeAimForHIDEvent   bits 24..27      -> edgeAim
+// ContactTracker only produces 0x27 (down), 4 (move), 3 (lift), 0 (held)
+// there. These helpers OR a boot-arg configured mask into the wire record's
+// eventMask and never assign over the existing bits. They run only on the
+// serialized bytes: the DigitizerFrame handed to logDigitizerStats() and the
+// held/pendingRepeat logic keeps its original eventMask values. With the
+// mask 0 (default, boot-arg absent or 0) serializeFrameEx() is byte-identical
+// to serializeFrame().
+static constexpr uint32_t kDigEdgeBit11 = 1u << 11;   // edgeType 1
+static constexpr uint32_t kDigEdgeBit12 = 1u << 12;   // edgeType 2
+static constexpr uint32_t kDigEdgeBit13 = 1u << 13;   // edgeType 3
+static constexpr uint32_t kDigEdgeBit18 = 1u << 18;   // edgeType 4
+static constexpr uint32_t kDigEdgeTypeBits = kDigEdgeBit11 | kDigEdgeBit12 | kDigEdgeBit13 | kDigEdgeBit18;
+static constexpr uint32_t kDigEdgeAimMask = 0x0F000000u;  // bits 24..27
+// The only bits this feature may ever set. bits 14/15 (_edgeForcePending /
+// _edgeForceActive) and every other bit are rejected, not merely ignored.
+static constexpr uint32_t kDigEdgeAllowedBits = kDigEdgeTypeBits | kDigEdgeAimMask;
+
+// Boot-arg value -> record mask. Anything outside kDigEdgeAllowedBits fails
+// closed to 0 (the unannotated path), so a typo cannot flip force bits.
+inline uint32_t edgeMaskFromRaw(uint32_t raw) {
+  if (raw & ~kDigEdgeAllowedBits) return 0;
+  return raw & kDigEdgeAllowedBits;
+}
+
+// Same stream as serializeFrame(), plus: for every child record whose
+// DigitizerFrame child.eventMask is non-zero (down 0x27, move 4, lift 3),
+// OR edgeBits into its record eventMask; a held child (eventMask 0) is left
+// untouched, so a held frame stays 0 on the wire. The parent (hand) record
+// eventMask becomes the union of the annotated child record masks, matching
+// ContactTracker's parent = OR(children) and keeping the parent/child
+// edgeType equal. kDigOffChildMask is left as serializeFrame() wrote it.
+inline uint32_t serializeFrameEx(const hidphaseb::DigitizerFrame &f, uint64_t senderID,
+                                 bool displayIntegrated, uint32_t edgeBits, uint8_t *out,
+                                 uint32_t cap) {
+  const uint32_t len = serializeFrame(f, senderID, displayIntegrated, out, cap);
+  const uint32_t bits = edgeMaskFromRaw(edgeBits);
+  if (!len || !bits) return len;
+  uint8_t *r = out + kStreamHeaderBytes;
+  uint32_t unionMask = 0;
+  for (uint32_t i = 0; i < f.count; ++i) {
+    uint8_t *c = r + (1 + i) * kDigitizerRecordBytes;
+    if (f.child[i].eventMask) put32(c + kDigOffEventMask, get32(c + kDigOffEventMask) | bits);
+    unionMask |= get32(c + kDigOffEventMask);
+  }
+  put32(r + kDigOffEventMask, unionMask);
+  return len;
+}
+
 // Consumer-page keyboard event as IOHIDEvent::keyboardEvent(timeStamp,
 // usagePage, usage, down) serializes it: one depth-0 record, no children.
 // Returns the stream length (0x3c), or 0 when cap is too small.

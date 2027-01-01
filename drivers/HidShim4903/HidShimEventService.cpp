@@ -78,6 +78,7 @@ bool HidShimEventService::init(OSDictionary *dictionary) {
   _wireStopped = false;
   _retryWireWake = false;
   _senderID = 0;
+  _edgeMask = 0;
   _buttons = nullptr;
   _swipeLoop = nullptr;
   _swipeTimer = nullptr;
@@ -92,6 +93,18 @@ bool HidShimEventService::init(OSDictionary *dictionary) {
 }
 
 #if HIDSHIM_PHASEC_WIRE12
+// y35a_hid_edgemask (default off): raw record eventMask fragment ORed into
+// the wire digitizer record's eventMask at serialize time. Read once in
+// start(); an absent, unparsable, or non-whitelisted value leaves 0, so the
+// wire stream stays byte-identical to the unannotated one.
+static uint32_t hidEdgeMaskBootArg() {
+  int raw = 0;
+  if (!PE_parse_boot_argn(kHidShimEdgeMaskArg, &raw, int(sizeof(raw)))) return 0;
+  if (raw < 0) return 0;
+  return hidwire12::edgeMaskFromRaw(uint32_t(raw));
+}
+
+// _IOHIDServiceCreate -> IOCreatePlugInInterfaceForService looks up
 // Decode the whole line: y35a_m7=800 is hexadecimal even without 0x.
 // The codec validates reserved bits and applies explicit zero overrides.
 static constexpr size_t kButtonBootLineBytes = 256;
@@ -169,6 +182,7 @@ bool HidShimEventService::start(IOService *provider) {
       super::stop(provider);
       return false;
     }
+    _edgeMask = hidEdgeMaskBootArg();
     _senderID = getRegistryEntryID();
     setProperty(kHidShimEventWireKey, kHidShimEventWire12);
     // IOHIDEventServiceClass::start maps memory only when QueueSize != 0.
@@ -696,8 +710,8 @@ IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact
         _wireClient->queue.pending() && !memcmp(buildIn, _lastHeld, buildCount * sizeof(*buildIn));
     if (_wireClient && !pendingRepeat) {
       _lastHeldCount = 0;
-      const uint32_t len = hidwire12::serializeFrame(frame, _senderID, true, _wireBuf,
-                                                     sizeof _wireBuf);
+      const uint32_t len = hidwire12::serializeFrameEx(frame, _senderID, true, _edgeMask, _wireBuf,
+                                                       sizeof _wireBuf);
       if (len && _wireClient->queue.enqueueStream(_wireBuf, len, lift, &wakeWire)) {
         if (held) {
           memcpy(_lastHeld, buildIn, buildCount * sizeof(*buildIn));
