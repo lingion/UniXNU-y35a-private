@@ -64,6 +64,7 @@ COMPONENT_SOURCES = {
                   'y35a_sd_card_gpt_fat32_ro_v1.h', 'y35a_sd_card_exfat_ro_v1.h'),
     'QcomQupI2c': ('NativeQupI2c.cpp', 'NativeQupI2c.h', 'I2cCore.h', 'RpmSmdCore.h',
                   'y35a_qup6_ro_snapshot.h', 'y35a_tfa9897_ro_core.h',
+                  'y35a_spmi_unclocked_ro_guard_v1.h',
                   'y35a_cmdline_bitmap_v1.h'),
     'QcomTouch': ('NativeHidDigitizer.cpp', 'NativeHidDigitizer.h', 'RmiCore.h',
                   'DigitizerBoot.h', 'y35a_buttons_bridge_v2.h',
@@ -71,12 +72,15 @@ COMPONENT_SOURCES = {
                   'y35a_leftkey_recents_v1.h'),
     'QcomAudio': ('QcomAudioNullSinkDriver.cpp', 'QcomAudioNullSinkDriver.h',
                   'QcomAudioNullSinkV3.cpp', 'QcomAudioNullSinkV3.h',
+                  'y35a_pm8916_mic_codec_ro_v2.h',
+                  'y35a_qcom_audio_input_contract_v1.h',
                   'y35a_cmdline_bitmap_v1.h'),
     'QcomBattery': ('QcomBatteryDriver.cpp', 'QcomBatteryDriver.h',
                     'y35a_iopm_powersource_core_v2.h',
                     'y35a_pm8916_charger_bms_core_v2.h',
                     'y35a_pm8916_battery_ro_v1.h',
                     'y35a_spmi_pm8916_status_ro_v1.h',
+                    'y35a_batt_stage4_smb358_vmbms_real_ro_v1.h',
                     'y35a_cmdline_bitmap_v1.h'),
     'QcomGpuA306': ('QcomGpuA306Driver.cpp', 'QcomGpuA306Driver.h',
                     'y35a_a306_gpu_gcc_ro_v1.h',
@@ -98,7 +102,9 @@ COMPONENT_SOURCES = {
                       'y35a_wcnss_nv_parser_ro_v1.h',
                       'y35a_wcnss_smd_dxe_core_v1.h',
                       'y35a_wcnss_ieee80211_sta_core_v1.h',
-                      'y35a_wcnss_dtb10_ro_spec_v1.h'),
+                      'y35a_wcnss_dtb10_ro_spec_v1.h',
+                      'y35a_wcnss_wifi_stage3_sm_v1.h',
+                      'y35a_wcnss_mdt_parse_v1.h'),
 }
 
 TOUCH_COMPONENTS = ('QcomQupI2c', 'QcomTouch')
@@ -159,9 +165,11 @@ COMPONENT_INTEGRATION = {
 
 def component_dependency_headers(component: str) -> list[Path]:
     # Headers a component includes from a sibling driver directory.
+    if component == 'QcomAudio':
+        return [ROOT / 'drivers/QcomQupI2c/y35a_tfa9897_ro_core.h']
     if component == 'QcomTouch':
         return [ROOT / 'drivers/QcomQupI2c' / name
-                for name in ('NativeQupI2c.h', 'I2cCore.h')]
+                for name in ('NativeQupI2c.h', 'I2cCore.h', 'y35a_tfa9897_ro_core.h')]
     return []
 
 

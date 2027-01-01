@@ -122,7 +122,7 @@ class Driver4903Tests(unittest.TestCase):
             self.assertEqual(M.changed_inputs(records), [])
             header.write_text("#define WITH_CLASSIC_S2R 0\n")
             self.assertEqual(M.changed_inputs(records), [str(header)])
-            header.unlink()
+            header.rename(header.with_suffix('.retained'))
             self.assertEqual(M.changed_inputs(records), [str(header)])
 
     def test_config_capture_requires_effective_classic_s2r(self):

@@ -1,0 +1,80 @@
+--- a/osfmk/kern/kern_stackshot.c
++++ b/osfmk/kern/kern_stackshot.c
+@@ -176,6 +176,7 @@
+ static int y35a_sb_sb_n;   /* SpringBoard threads captured (cap 8) */
+ static int y35a_sb_bb_n;   /* backboardd threads captured (cap 4) */
+ static boolean_t y35a_sb_armed;
++static boolean_t y35a_sb_pref_print_en; /* v11: boot-arg gated, default off */
+ /*
+  * y35a_sb_bt: sibling of y35a_sb_th, same arm/flush lifetime (y35a_sb_armed).
+  * Copies up to 24 user LR frames that machine_trace_thread64() has ALREADY
+@@ -245,7 +246,8 @@
+ #define Y35A_L90_PID 35
+ #define Y35A_L90_REM 38U
+ #define Y35A_SB_BT_NF 24
+-#define Y35A_SB_BT_NPROC 19
++/* v11: adds Preferences (class 19) for the AWS-H read-only boot-hang diagnostic. */
++#define Y35A_SB_BT_NPROC 20
+ #define Y35A_SB_BT_PER_PROC 3
+ #define Y35A_SB_BT_SB_PER_PROC 6
+ #define Y35A_SB_MIN_GAP_TICKS (55ULL * 19200000ULL)
+@@ -267,6 +269,7 @@
+ static struct y35a_sb_bt_ent y35a_sb_bt_ents[Y35A_SB_BT_MAX];
+ static int y35a_sb_bt_n;
+ /* per-process captured counts: 0=SpringBoard 1=backboardd 2=datamigrator 3=mediaserverd 4=lsd 5=profiled 6=migrationpluginwrapper 7=installd 8=containermanagerd 9=assertiond 10=Setup 11=accountsd 12=securityd 13=keybagd 14=lockdownd 15=mobileactivationd 16=AppleCredentialManager 17=MobileGestaltHelper 18=cfprefsd */
++/* 19=Preferences (v11, print gated by y35a_sb_pref_print_en) */
+ static int y35a_sb_bt_pn[Y35A_SB_BT_NPROC];
+ /* v10: per-class thread cap for y35a_sb_bt (shared by both dump sources). */
+ #define Y35A_SB_BT_CAP(y35a_bp) \
+@@ -323,6 +326,8 @@
+ 		y35a_bp = 17;
+ 	} else if (strncmp(y35a_bn, "cfprefsd", 9) == 0) {
+ 		y35a_bp = 18;
++	} else if (strncmp(y35a_bn, "Preferences", 12) == 0) {
++		y35a_bp = 19;
+ 	}
+ 	return y35a_bp;
+ }
+@@ -405,6 +410,34 @@
+ 		 * largest source in the ring.  Frames 0..7 still come out on the
+ 		 * y35a_sb_bt line.
+ 		 */
++	}
++
++	/* v11: explicit-trigger-only Preferences summary (AWS-H). Off the default
++	 * v67 budget so a Preferences entry is not silently dropped when the
++	 * tracked classes above fill the two print slots first; still a plain
++	 * read of the already-captured y35a_sb_bt_ents array under the caller's
++	 * STACKSHOT_SUBSYS_LOCK, no new copyin/locks/kalloc, and the printf
++	 * format is byte-identical to the line above so collect_about_hang_
++	 * stackshot.py's scan_preferences_stackshot() regex still matches. */
++	if (y35a_sb_pref_print_en) {
++		for (y35a_i = 0; y35a_i < y35a_sb_bt_n && y35a_i < Y35A_SB_BT_MAX; y35a_i++) {
++			struct y35a_sb_bt_ent *y35a_pb = &y35a_sb_bt_ents[y35a_i];
++
++			if (y35a_pb->nf == 0 || strncmp(y35a_pb->name, "Preferences", 12) != 0) {
++				continue;
++			}
++			printf("y35a_sb_bt: pid=%d %s tid=0x%llx slide=0x%llx x0=0x%llx x1=0x%llx nf=%u bt=0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx\n",
++			    y35a_pb->pid, y35a_pb->name,
++			    (unsigned long long)y35a_pb->tid,
++			    (unsigned long long)y35a_pb->slide,
++			    (unsigned long long)y35a_pb->x0,
++			    (unsigned long long)y35a_pb->x1,
++			    (unsigned int)y35a_pb->nf,
++			    (unsigned long long)y35a_pb->bt[0], (unsigned long long)y35a_pb->bt[1],
++			    (unsigned long long)y35a_pb->bt[2], (unsigned long long)y35a_pb->bt[3],
++			    (unsigned long long)y35a_pb->bt[4], (unsigned long long)y35a_pb->bt[5],
++			    (unsigned long long)y35a_pb->bt[6], (unsigned long long)y35a_pb->bt[7]);
++		}
+ 	}
+ }
+ 
+@@ -4093,6 +4126,7 @@
+ 	max_tracebuf_size = MAX(max_tracebuf_size, (ROUNDUP(max_mem, (1024ULL * 1024ULL * 1024ULL)) / TRACEBUF_SIZE_PER_GB));
+ 
+ 	PE_parse_boot_argn("stackshot_maxsz", &max_tracebuf_size, sizeof(max_tracebuf_size));
++	PE_parse_boot_argn("y35a_sb_pref_print", &y35a_sb_pref_print_en, sizeof(y35a_sb_pref_print_en));
+ }
+ 
+ /*

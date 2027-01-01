@@ -479,7 +479,7 @@
       "audited_manifest_sha256": "779ae1f1d9ae53425a6ef8fb2fda25270e769ad9016db1c6589bf3a8b076f8ca",
       "binding_policy": "S1 source audit passed; S2 changes result metadata only; current source maps must still match disk.",
       "ci_status": "success",
-      "expected_target_sha256": "12cef91574f74b3536c5382d6420a6e7ab95a8391ceb7c5e9063d4d429f9eda5",
+      "expected_target_sha256": "be935f8c6c985e597802cc191343e6644299143ee4e8ee094443518ab822f44d",
       "job": "source-hash-audit",
       "producer_commit": "32026779040fe9d621fb2ff99ad18cd5471fda06",
       "run_id": 53080412521,
@@ -586,7 +586,7 @@
     "run_id": 50061077032,
     "workflow_name": "R208 keystore validation"
   },
-  "kind": "R208 v142 Phase 1 source registration: 165 ordered XNU patches; fresh bundle rebind pending",
+  "kind": "R208 v142 Phase 1 source registration: 166 ordered XNU patches; fresh bundle rebind pending",
   "libpthread": {
     "archive_sha256": null,
     "archive_sha256_note": "produced in-run after installhdrs; recorded in build-provenance libpthread.archive_sha256",
@@ -619,6 +619,12 @@
         "order": 163,
         "path": "patches/xnu/0016-y35a-armcpu-quad-race-fix.patch",
         "sha256": "195a35b169384022f7b42fa08deab32d41e1c8a3b65078d2494a2c33b2e60fd2",
+        "target_tree": "xnu-source"
+      },
+      {
+        "order": 165,
+        "path": "patches/xnu/native-y35a-sb-bt-preferences-v11.patch",
+        "sha256": "6f826fb0e14555f6610566d0c52703a7d329b9a698c15fe069ef6a5caf26d243",
         "target_tree": "xnu-source"
       }
     ],
@@ -1085,7 +1091,7 @@
       "sha256": "1596e9e26085ef4570a939bb344d2e4b4375851daefc027870aa61403b64cc81",
       "target_tree": "xnu-source"
     },
-    "patch_count": 164,
+    "patch_count": 166,
     "replaces": [],
     "tmark_roles": {
       "0xEF": "stxr_wzr_emul_count",
@@ -2136,6 +2142,12 @@
       "path": "patches/xnu/native-y35a-mediaserverd-inject-v142.patch",
       "sha256": "9a22b343c9bad8e742273f62c624c0a64204310410717e3b267e24445db7f46d",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 165,
+      "path": "patches/xnu/native-y35a-sb-bt-preferences-v11.patch",
+      "sha256": "6f826fb0e14555f6610566d0c52703a7d329b9a698c15fe069ef6a5caf26d243",
+      "target_tree": "xnu-source"
     }
   ],
   "phase1_artifact_receipts": {
@@ -2173,7 +2185,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v142-phase1.json",
-  "source_provenance_sha256": "d7a3604b0ed5bdc33497b5713abc377ceb34dde892b4a55a18dae5ece1c777af",
+  "source_provenance_sha256": "7796ebac14d4b0920d1d86779399eeb8c76595b6fc8fd6a461872d0c7d8147a3",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",
