@@ -22,7 +22,7 @@
 #include <pexpert/pexpert.h>
 
 // This translation unit exposes the opt-in metadata collector.
-// Runtime access still requires y35a_spmi_apid_ro=1.
+// Runtime access also requires trusted prior power/clock evidence.
 #ifndef JAP_ENABLE
 #define JAP_ENABLE 1
 #endif
@@ -31,6 +31,7 @@
 #include "RpmSmdCore.h"
 #include "y35a_qup6_ro_snapshot.h"
 #include "y35a_cmdline_bitmap_v1.h"
+#include "y35a_spmi_unclocked_ro_guard_v1.h"
 
 // Boot-time checkpoints (extern "C" volatiles, NativeSdcc discipline: each
 // records one acceptance item without perturbing control flow; read back via
@@ -117,6 +118,7 @@ static uint32_t spmiApidRoAttempted = 0;
 static jap_state spmiApidRoState = {};
 
 struct SpmiApidRoContext {
+  y35a_spmi_unclocked_ro_guard_t guard;
   IOMemoryMap *mapping[3];
   uintptr_t base[3];
   uint32_t length[3];
@@ -193,8 +195,9 @@ bool spmiApidRoOffsetAllowed(const SpmiApidRoContext *ctx,
   return false;
 }
 
-int spmiApidRoRead32(void *opaque, enum jap_window window,
-                    uint32_t offset, uint32_t *raw) {
+int spmiApidRoRawRead32(void *opaque, unsigned index,
+                       uint32_t offset, uint32_t *raw) {
+  const auto window = static_cast<enum jap_window>(index);
   const auto *ctx = static_cast<const SpmiApidRoContext *>(opaque);
   if (!raw || !spmiApidRoOffsetAllowed(ctx, window, offset)) return -1;
   const auto *word = reinterpret_cast<const volatile uint32_t *>(
@@ -207,6 +210,33 @@ int spmiApidRoRead32(void *opaque, enum jap_window window,
   __asm__ volatile("dmb oshld" ::: "memory");
 #endif
   return 0;
+}
+
+int spmiApidRoRead32(void *opaque, enum jap_window window,
+                    uint32_t offset, uint32_t *raw) {
+  const auto *ctx = static_cast<const SpmiApidRoContext *>(opaque);
+  if (!ctx) return Y35A_SPMI_RO_GUARD_NO_PROVIDER;
+  return y35a_spmi_guard_read32(&ctx->guard, static_cast<unsigned>(window),
+                               offset, raw);
+}
+
+int spmiApidRoRawMap(void *opaque, uint32_t pa, uint32_t length, uintptr_t *out) {
+  auto *ctx = static_cast<SpmiApidRoContext *>(opaque);
+  unsigned w = 0u;
+  for (; w < 3u; ++w)
+    if (pa == y35a_spmi_guard_base(w) && length == y35a_spmi_guard_length(w)) break;
+  if (!ctx || !out || w == 3u || ctx->mapping[w]) return -1;
+  IODeviceMemory *memory = IODeviceMemory::withRange(pa, length);
+  ctx->mapping[w] = memory ? memory->map(kIOMapReadOnly | kIOMapInhibitCache) : nullptr;
+  if (memory) memory->release();
+  if (!ctx->mapping[w] || ctx->mapping[w]->getLength() != length) return -1;
+  *out = static_cast<uintptr_t>(ctx->mapping[w]->getVirtualAddress());
+  return 0;
+}
+
+void spmiApidRoSkip(void *, uint32_t pa, const char *reason, int rc) {
+  IOLog("Y35A-SPMI-APID: skip pa=0x%08x reason=%s rc=%d; metadata only, no CMD stores\n",
+        pa, reason, rc);
 }
 
 int spmiApidRoLine(void *, const char *line) {
@@ -233,27 +263,23 @@ void y35aSpmiApidRoMaybeProbe(IOService *provider) {
     return;
   }
   SpmiApidRoContext ctx = {};
+  ctx.guard.cookie = &ctx;
+  ctx.guard.raw_map_ro = spmiApidRoRawMap;
+  ctx.guard.raw_read32 = spmiApidRoRawRead32;
+  ctx.guard.log_skip = spmiApidRoSkip;
+  // prior_evidence stays zero: no trusted PD1502 power/clock lease supplier.
+  // Boot arguments, mapping success, local locks and ticks cannot supply it.
   ctx.snapshot = snapshot;
   ctx.generation = mach_absolute_time();
   if (!ctx.generation) ctx.generation = 1u;
-  const uint64_t physical[3] = {0x0200f000u, 0x0200a000u, 0x02c00000u};
   const uint32_t lengths[3] = {0x1000u, 0x1000u, 0x400000u};
   bool mapped = true;
   for (unsigned w = 0; w < 3u; ++w) {
-    IODeviceMemory *memory = IODeviceMemory::withRange(physical[w], lengths[w]);
-    ctx.mapping[w] = memory ? memory->map(kIOMapReadOnly | kIOMapInhibitCache) : nullptr;
-    if (memory) memory->release();
-    if (!ctx.mapping[w] || ctx.mapping[w]->getLength() != lengths[w]) {
+    if (y35a_spmi_guard_map_ro(&ctx.guard, w, &ctx.base[w]) != 0) {
       mapped = false;
       break;
     }
-    ctx.base[w] = static_cast<uintptr_t>(ctx.mapping[w]->getVirtualAddress());
     ctx.length[w] = lengths[w];
-    if (!ctx.base[w] || (ctx.base[w] & 3u) ||
-        ctx.base[w] > UINTPTR_MAX - (lengths[w] - 1u)) {
-      mapped = false;
-      break;
-    }
   }
   if (mapped) {
     ctx.active = true;
@@ -513,6 +539,26 @@ bool native_qup6_ro_offer(const Y35aQup6Snapshot *snapshot) {
                                      __ATOMIC_RELEASE, __ATOMIC_RELAXED);
 }
 
+extern "C" int native_qup6_tfa9897_pri_prepare(
+    const y35a_tfa_pri_config *config, y35a_tfa_pri_state *state) {
+  // Config gate precedes boot parsing, provider lookup and snapshot access.
+  const int initial = y35a_tfa_pri_prepare(config, nullptr, state);
+  if (initial != Y35A_PRI_NO_CAPTURE) return initial;
+  uint32_t requested = 0u, m0 = 0u;
+  const char *line = PE_boot_args();
+  if (!y35a_tfa_pri_requested(line, Y35A_CMDLINE_FIELD_SIZE) ||
+      !PE_parse_boot_argn("y35a_tfa_pri", &requested, sizeof(requested)) || requested != 1u ||
+      !qup6M0Requested(line, Y35A_CMDLINE_FIELD_SIZE) ||
+      !PE_parse_boot_argn("y35a_m0_ro", &m0, sizeof(m0)) || m0 != 1u) return initial;
+  const auto *snapshot = __atomic_load_n(&qup6Snapshot, __ATOMIC_ACQUIRE);
+  if (!snapshot || !snapshot->provider || !isQup6Provider(snapshot->provider) ||
+      inspectQup6Dt(snapshot->provider) != Qup6MetadataMatch) return initial;
+  Y35aQup6Snapshot revisionOnly = *snapshot;
+  revisionOnly.includeStatus = false;
+  const y35a_tfa_result revision = qup6ReadSnapshot(&revisionOnly);
+  return y35a_tfa_pri_prepare(config, &revision, state);
+}
+
 extern "C" size_t native_qup6_ro_consume(const char *line, size_t capacity,
                                         char *detail, size_t detailCapacity) {
   uint32_t requested = 0;
@@ -534,104 +580,17 @@ extern "C" size_t native_qup6_ro_consume(const char *line, size_t capacity,
 }
 #endif
 
-// MMIO accessors for the SPMI helpers in I2cCore.h (volatile 32-bit, uncached map).
+// Legacy PMIC byte reads issue Observer CMD MMIO stores before STATUS/RDATA.
+// This metadata-only integration supplies neither a safe legacy transport nor
+// command-write authorization. Retire all raw legacy mappings/accessors here.
 namespace {
-struct SpmiCore {
-  uintptr_t base = 0;
-  uint32_t read32(uint32_t off) const {
-    return *reinterpret_cast<volatile uint32_t *>(base + off);
-  }
-};
-// SPMI arbiter cnfg window (0x0200a000, 0x1000): APID ownership table.
-// READ-ONLY by construction: there is no write32, so no store can compile.
-struct SpmiCnfg {
-  uintptr_t base = 0;
-  uint32_t read32(uint32_t off) const {
-    return *reinterpret_cast<volatile uint32_t *>(base + off);
-  }
-};
-struct SpmiObs {
-  uintptr_t base = 0;  // mapped window start == OBSRVR_BASE + winOff
-  uint32_t winOff = 0;
-  uint32_t read32(uint32_t off) const {
-    return *reinterpret_cast<volatile uint32_t *>(base + (off - winOff));
-  }
-  void writeCmd(uint32_t off, uint32_t v) const {  // the ONLY store: OBSRVR CMD
-    *reinterpret_cast<volatile uint32_t *>(base + (off - winOff)) = v;
-    __asm__ volatile("dsb oshst" ::: "memory");
-  }
-  void pollDelay() const { IODelay(1); }
-};
-constexpr uint32_t kObsPage = 0x1000;
-
-// y35a_spmi_probe: 0 (default) = nothing mapped, nothing read. 1 = core map +
-// APID lookup. 2 = additionally OBSRVR reads of L6/L16 (never WDATA, bounded).
+// BEGIN Y35A_SPMI_LEGACY_DISABLED
 void spmiProbe() {
   uint32_t level = 0;
   if (!PE_parse_boot_argn("y35a_spmi_probe", &level, sizeof(level)) || level == 0) return;
-  IOLog("Y35A-QUP: spmi probe level %u\n", level);
-  IODeviceMemory *cmem = IODeviceMemory::withRange(spmi::CORE_BASE, spmi::CORE_SIZE);
-  IOMemoryMap *cm = cmem ? cmem->map(kIOMapInhibitCache) : nullptr;
-  if (cmem) cmem->release();
-  if (!cm || cm->getLength() < spmi::CORE_SIZE) {
-    if (cm) cm->release();
-    IOLog("Y35A-QUP: spmi core map failed\n");
-    return;
-  }
-  SpmiCore core;
-  core.base = static_cast<uintptr_t>(cm->getVirtualAddress());
-  const spmi::MapResult m = spmi::probeMap(core);
-  cm->release();  // core is never needed again; zero writes were issued to it
-  IOLog("Y35A-QUP: spmi version 0x%08x v2=%d apid L6(0x145)=%d L16(0x14f)=%d err=%u\n",
-        m.version, m.versionOk ? 1 : 0, m.apidL6, m.apidL16, m.err);
-  // Level >= 1: APID ownership words from the cnfg window (read-only map,
-  // released immediately after the two words). Never writes, never WDATA.
-  spmi::OwnerResult ow;
-  if (level >= spmi::kLevelMap) {
-    IODeviceMemory *cnfgMem =
-        IODeviceMemory::withRange(spmi::kCnfgBase, spmi::kCnfgSize);
-    IOMemoryMap *cnfg = cnfgMem ? cnfgMem->map(kIOMapInhibitCache) : nullptr;
-    if (cnfgMem) cnfgMem->release();
-    if (!cnfg || cnfg->getLength() < spmi::kCnfgSize) {
-      if (cnfg) cnfg->release();
-      IOLog("Y35A-QUP: spmi cnfg map failed\n");
-      ow.err = spmi::BadArg;
-    } else {
-      SpmiCnfg cnfgPort;
-      cnfgPort.base = static_cast<uintptr_t>(cnfg->getVirtualAddress());
-      ow = spmi::probeOwner(cnfgPort, m);
-      cnfg->release();  // owner words are the only access; the window is freed
-    }
-  }
-  IOLog("Y35A-QUP: spmi owner L6(apid=%d)=0x%08x ee=%u L16(apid=%d)=0x%08x ee=%u err=%u\n",
-        m.apidL6, ow.l6_owner_raw, ow.l6_owner, m.apidL16, ow.l16_owner_raw,
-        ow.l16_owner, ow.err);
-  if (level < spmi::kLevelObsrvr || m.err != spmi::OK) return;
-
-  const int apids[2] = {m.apidL6, m.apidL16};
-  const char *const names[2] = {"L6", "L16"};
-  for (unsigned i = 0; i < 2; ++i) {
-    // One 4 KB page covers CMD/STATUS/RDATA0 (+0x00/+0x08/+0x18) of this APID.
-    const uint32_t off = spmi::obsOffset(unsigned(apids[i]), spmi::EE);
-    IODeviceMemory *omem = IODeviceMemory::withRange(spmi::OBSRVR_BASE + off, kObsPage);
-    IOMemoryMap *om = omem ? omem->map(kIOMapInhibitCache) : nullptr;
-    if (omem) omem->release();
-    if (!om || om->getLength() < kObsPage) {
-      if (om) om->release();
-      IOLog("Y35A-QUP: spmi obsrvr map failed %s apid %d\n", names[i], apids[i]);
-      continue;
-    }
-    SpmiObs obs;
-    obs.base = static_cast<uintptr_t>(om->getVirtualAddress());
-    obs.winOff = off;
-    const spmi::LdoRegs r = spmi::readLdo(obs, unsigned(apids[i]));
-    om->release();
-    IOLog("Y35A-QUP: spmi %s apid %d type=0x%02x sub=0x%02x status1=0x%02x "
-          "vrange=0x%02x vset=0x%02x en=0x%02x err=%u\n",
-          names[i], apids[i], r.type, r.subtype, r.status1, r.vrange, r.vset,
-          r.enable, r.err);
-  }
+  IOLog("Y35A-QUP: legacy spmi probe level %u disabled: PMIC reads issue Observer CMD MMIO writes; no power/clock proof or command-write authorization; skipped before map/read/CMD stores\n", level);
 }
+// END Y35A_SPMI_LEGACY_DISABLED
 
 // ---- RPM-over-SMD (y35a_l16_rpm) ------------------------------------------------
 // Level-1 SMEM accessor: read32 only, so no store to SMEM can compile through it.
@@ -1118,13 +1077,13 @@ bool NativeQupI2c::start(IOService *provider) {
     // GPIO log -> 20 ms rail settle -> THEN the GPIO12 10 ms LOW / 200 ms HIGH
     // reset pulse (IC sees the pulse with 2.85 V live) -> bus recovery -> pinmux.
     // y35a_l16_rpm <= 1: unchanged legacy order (reset first, then probes).
-    // SPMI/RPM access stays boot-arg gated (default off): y35a_spmi_probe reads
-    // only; y35a_l16_rpm=2 is the one RPM write path.
+    // The legacy SPMI probe is disabled: PMIC reads require CMD MMIO stores.
+    // RPM retains its separate request gate and original hardware write paths.
     struct BringSteps {
       TlmmPorts &tlmm;
       qup::tlmm::TouchBringReport &tb;
       qup::tlmm::PinmuxReport &pm;
-      void spmiProbe() { ::spmiProbe(); }  // read-only, y35a_spmi_probe-gated
+      void spmiProbe() { ::spmiProbe(); }  // disabled legacy CMD-capable probe
       bool rpmProbe() { return ::rpmProbe(); }
       void postL16Log() {
         IOLog("Y35A-QUP: rpm post-L16 gpio12 io 0x%x sda(gpio18) io 0x%x irq(gpio13) io 0x%x\n",

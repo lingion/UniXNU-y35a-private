@@ -27,6 +27,7 @@
 #ifndef QCOMQUPI2C_I2CCORE_H
 #define QCOMQUPI2C_I2CCORE_H
 #include <stdint.h>
+#include "y35a_tfa9897_ro_core.h"
 
 namespace qup {
 
@@ -605,12 +606,13 @@ template <class IO> class QupI2c {
   }
 };
 
-// ---- SPMI PMIC arbiter v2 (MSM8916) read-only probe: y35a_spmi_probe ----------
+// ---- SPMI PMIC arbiter v2 (MSM8916) fixture helpers ------------------------
 // Every offset below is [V] against msm8916-mainline drivers/spmi/spmi-pmic-arb.c
-// (see wave33/W33B-2/REPORT.md for line numbers). READ-ONLY by construction: the
-// accessor interface has no write32, so no WDATA/CMD-to-core write can compile in
-// the core path; the only store is the OBSRVR CMD word that triggers a read (which
-// is exactly what Linux's pmic_arb_set_rd_cmd does).
+// (see wave33/W33B-2/REPORT.md for the historical claims). Core/cnfg lookups
+// issue loads only. readByte/readLdo WRITE Observer CMD to initiate PMIC reads;
+// no WDATA store does not mean zero MMIO writes. These raw templates do not
+// establish power/clock safety or grant command-write permission. The kernel
+// shell disables the legacy probe and guards the separate APID metadata path.
 namespace spmi {
 constexpr uint32_t CORE_BASE = 0x0200f000, CORE_SIZE = 0x1000;
 constexpr uint32_t OBSRVR_BASE = 0x02c00000;
@@ -732,16 +734,14 @@ template <class C> OwnerResult probeOwner(C &cnfg, const MapResult &m) {
   }
   return o;
 }
-// read32(off) and writeCmd(off,val) (a CMD-only store; there is no WDATA path) and
-// pollDelay(). Offsets are relative to the mapped OBSRVR page window.
-// One bounded single-byte PMIC read through the OBSRVR channel. `O` exposes
-// read32(off) and writeCmd(off,val) (a CMD-only store; there is no WDATA path) and
-// pollDelay(). Offsets are relative to the mapped OBSRVR page window.
+// One PMIC byte read performs one Observer CMD MMIO STORE, then STATUS/RDATA
+// loads. O supplies writeCmd/read32/pollDelay; offsets are observer-relative.
+// Poll count is bounded; an individual hardware access can still fail to return.
 template <class O> unsigned readByte(O &obs, unsigned apid, unsigned reg, uint8_t &out) {
   const uint32_t base = obsOffset(apid, EE);
   obs.writeCmd(base + OBS_CMD, readCmd(reg));
   uint32_t st = 0;
-  for (unsigned i = 0; i < TIMEOUT_POLLS; ++i) {   // bounded: can never hang
+  for (unsigned i = 0; i < TIMEOUT_POLLS; ++i) {   // bounded iterations only
     st = obs.read32(base + OBS_STATUS);
     if (st & ST_DONE) {
       if (st & ST_DENIED) return E_DENIED;
@@ -811,6 +811,39 @@ enum jap_error {
     JAP_OWNER_MISMATCH, JAP_STATUS_NONZERO, JAP_CHANGED
 };
 
+/* arbiter v2 STATUS word (I2cCore.h:626-627): bit0 DONE, bit1 FAILURE,
+ * bit2 DENIED, bit3 DROPPED. Linux v6.12 spmi-pmic-arb.c:306-331 tests DONE
+ * first, then DENIED, FAILURE, DROPPED. Only the low nibble is defined by v2;
+ * a bit above it is not certified by anything and is treated fail-closed:
+ * DONE with an unknown bit set is DONE_ERROR, never DONE_OK.
+ * IDLE (0) and DONE_OK (DONE, three error bits clear, no unknown bit) accept;
+ * DONE_ERROR and NOT_DONE (non-zero without DONE) reject the target. */
+#define JAP_STATUS_CLASS_ENUM 1
+enum jap_status_class {
+    JAP_STATUS_IDLE, JAP_STATUS_DONE_OK, JAP_STATUS_DONE_ERROR,
+    JAP_STATUS_NOT_DONE
+};
+
+static inline enum jap_status_class jap_status_classify(uint32_t status)
+{
+    uint32_t word = status & 15u;
+    if (status == 0u) return JAP_STATUS_IDLE;
+    if ((word & 1u) == 0u) return JAP_STATUS_NOT_DONE;
+    if ((word & 14u) != 0u || (status & ~15u) != 0u) return JAP_STATUS_DONE_ERROR;
+    return JAP_STATUS_DONE_OK;
+}
+
+static inline const char *jap_status_class_name(enum jap_status_class c)
+{
+    switch (c) {
+    case JAP_STATUS_IDLE: return "IDLE";
+    case JAP_STATUS_DONE_OK: return "DONE_OK";
+    case JAP_STATUS_DONE_ERROR: return "DONE_ERROR";
+    case JAP_STATUS_NOT_DONE: return "NOT_DONE";
+    }
+    return "UNKNOWN";
+}
+
 typedef struct { uint32_t ppid; const char *name; } jap_target;
 /* Linux v6.12 commit 06090c9b622a7e1f797e775db4c035e0d779b76e,
  * pm8916.dtsi: PON reg, BMS reg, four LBC reg entries; codec f0 reg and
@@ -843,7 +876,7 @@ typedef struct {
 typedef struct { unsigned active, used; } jap_state;
 typedef struct {
     uint32_t ppid, apid, matches, owner_valid, owner_raw;
-    uint32_t status_valid, status0, status1, error;
+    uint32_t status_valid, status0, status1, status_class, error;
 } jap_row;
 typedef struct {
     uint64_t run_id;
@@ -851,7 +884,9 @@ typedef struct {
     uint32_t version, maps_read, reads, stable, valid, error;
     uint32_t map[JAP_APIDS], owner[JAP_APIDS], owner_valid[JAP_APIDS];
     jap_row target[JAP_TARGETS];
-    /* Always zero. These are observations, never an authorization token. */
+    /* Zero for this no-store-callback metadata collector only. Not a counter
+     * for the whole driver/device or for legacy Observer CMD writes.
+     * These fields never authorize a transaction. */
     uint32_t writes, cmd_authorized;
 } jap_snapshot;
 
@@ -1045,7 +1080,10 @@ static inline enum jap_error jap_collect(jap_state *state, const jap_bus *bindin
         if ((r->owner_raw & 7u) != t.bus.ee) continue; /* MUTATE: owner */
         JAP_GET(JAP_STATUS, r->apid, r->status0);
         r->status_valid = 1u;
-        r->error = r->status0 == 0u ? JAP_OK : JAP_STATUS_NONZERO;
+        r->status_class = (uint32_t)jap_status_classify(r->status0);
+        r->error = (r->status_class == JAP_STATUS_IDLE ||
+                    r->status_class == JAP_STATUS_DONE_OK)
+                       ? JAP_OK : JAP_STATUS_NONZERO;
     }
     /* Two full table/owner passes; a best-effort change detector, not atomicity. */
     JAP_GET(JAP_VERSION, 0u, raw);
@@ -1111,6 +1149,11 @@ static inline void jap_field(jap_line *l, const char *name, uint64_t value, unsi
         jap_text(l, s);
     }
 }
+static inline void jap_text_field(jap_line *l, const char *name, const char *text)
+{
+    jap_text(l, name);
+    jap_text(l, text);
+}
 static inline void jap_line_begin(jap_line *l, const char *type)
 {
     l->used = 0u; l->failed = 0u; l->text[0] = '\0';
@@ -1154,6 +1197,11 @@ static inline int jap_emit(const jap_snapshot *s, jap_line_sink sink, void *ctx)
         jap_field(&line, " status_valid=", r->status_valid, 8u);
         jap_field(&line, " status0=", r->status0, 8u);
         jap_field(&line, " status1=", r->status1, 8u);
+        jap_text_field(&line, " class=",
+                       r->status_valid != 0u
+                           ? jap_status_class_name(
+                                 (enum jap_status_class)r->status_class)
+                           : "NOT_READ");
         jap_field(&line, " error=", r->error, 8u);
         if (jap_send(&line, sink, ctx) != 0) return -1;
     }
@@ -1170,5 +1218,43 @@ static inline int jap_emit(const jap_snapshot *s, jap_line_sink sink, void *ctx)
 }
 #endif
 // END Y35A_SPMI_APID_RO_CORE
+
+/* Dedicated TFA9897 transport, separate from NativeQupI2c's QUP5 touch
+ * readAt()/scan/recovery. The trusted board owner must already hold the bus
+ * lock and bind a powered, clocked QUP6 instance at the exact base.
+ * live_rev_authorized is a separate authorization for a selector transfer.
+ * This performs controller reset/W1C writes inside xfer(), so it is NOT an
+ * M0 read-only operation. No caller in this patch binds a live controller.
+ * No retries, status read, bus scan, GPIO, RPM or gain write is added.
+ * Existing QUP poll loops are bounded; wall-clock timing is UNVERIFIED. */
+template <class C> static inline int y35a_tfa9897_pri_read_revision(
+    C &core, uint32_t bound_base, const y35a_tfa_pri_config *config,
+    unsigned live_rev_authorized, y35a_tfa_result *result)
+{
+    if (!result) return Y35A_TFA_BAD_ARG;
+    *result = y35a_tfa_pri_revision(Y35A_TFA_UNKNOWN, nullptr);
+    const int gate = y35a_tfa_pri_config_check(config);
+    if (gate != Y35A_TFA_OK) { result->code = gate; return gate; }
+    if (bound_base != Y35A_TFA_QUP6_BASE || live_rev_authorized != 1u) {
+        result->code = Y35A_PRI_LIVE_NOT_BOUND; return result->code;
+    }
+    uint8_t reg = Y35A_TFA_REG_REV;
+    uint8_t wire[2] = {0xffu, 0xffu};
+    qup::Msg messages[2] = {
+        {Y35A_TFA_ADDR7, false, 1u, &reg},
+        {Y35A_TFA_ADDR7, true, 2u, wire}};
+    if (!core.xfer(messages, 2u)) {
+        switch (core.lastError()) {
+        case qup::E_NACK: result->code = Y35A_TFA_NACK; break;
+        case qup::E_TIMEOUT_STATE:
+        case qup::E_TIMEOUT_IN:
+        case qup::E_TIMEOUT_BUS: result->code = Y35A_TFA_TIMEOUT; break;
+        default: result->code = Y35A_TFA_IO; break;
+        }
+        return result->code;
+    }
+    *result = y35a_tfa_pri_revision(2, wire);
+    return result->code;
+}
 
 #endif

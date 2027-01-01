@@ -5,9 +5,9 @@
     defined(Y35A_M0_RO_DIAG) && Y35A_M0_RO_DIAG == 1
 #define Y35A_QUP6_M0_ENABLED 1
 #include <stddef.h>
+#include "y35a_tfa9897_ro_core.h"
 
 #ifdef __cplusplus
-#include "y35a_tfa9897_ro_core.h"
 
 class IOService;
 
@@ -56,6 +56,10 @@ extern "C" {
 // Called only by the qualified bsdinit_task M0 stage, with the actual boot field.
 // Supply at least 64 bytes of RAM. Emit only the returned byte count to the RAM ring.
 size_t native_qup6_ro_consume(const char *line, size_t capacity, char *detail, size_t detailCapacity);
+/* Speaker preparation uses the same immutable M0 capture and DT binding.
+ * It cannot invoke the live REV transport or open any hardware write gate. */
+int native_qup6_tfa9897_pri_prepare(const y35a_tfa_pri_config *config,
+                                  y35a_tfa_pri_state *state);
 #ifdef __cplusplus
 }
 #endif

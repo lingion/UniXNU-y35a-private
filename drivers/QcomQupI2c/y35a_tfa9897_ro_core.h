@@ -193,4 +193,181 @@ static inline size_t y35a_tfa9897_ro_format(char *dst, size_t cap, y35a_tfa_resu
     return len;
 }
 
+/* v142 speaker extension. M0 above remains a RAM-only contract. This separate
+ * opt-in prepares a muted Primary path; it never grants amp/clock writes.
+ * DTB10 sound: qcom,msm-ext-pa=primary, qcom,msm-smart-pa=tfa98xx.
+ * UNVERIFIED: PRI pin functions, LPASS base/clock/reset bits, amplifier gain
+ * register encoding and power/reset sequence. No SEC register alias is used. */
+#ifndef Y35A_TFA9897_PRI_ENABLED
+#define Y35A_TFA9897_PRI_ENABLED 0
+#endif
+#if Y35A_TFA9897_PRI_ENABLED != 0 && Y35A_TFA9897_PRI_ENABLED != 1
+#error Y35A_TFA9897_PRI_ENABLED_must_be_zero_or_one
+#endif
+
+enum {
+    Y35A_PRI_PRIMARY = 0, Y35A_PRI_SECONDARY = 1,
+    /* Software PCM amplitude ceiling only; NOT a verified amp register.
+     * 1024/32768 full-scale is a conservative engineering limit, not a
+     * measured speaker-safe acoustic level. Hardware stays muted. */
+    Y35A_PRI_GAIN_Q15_MAX = 1024,
+    Y35A_PRI_DISABLED = -32, Y35A_PRI_DENY_SECONDARY = -33,
+    Y35A_PRI_DENY_ROUTE = -34, Y35A_PRI_DENY_GAIN = -35,
+    Y35A_PRI_DENY_UNMUTE = -36, Y35A_PRI_NO_CAPTURE = -37,
+    Y35A_PRI_UNVERIFIED_BITS = -38, Y35A_PRI_DENY_FORMAT = -39,
+    Y35A_PRI_LIVE_NOT_BOUND = -40
+};
+
+typedef struct {
+    uint32_t enabled, route, gain_q15, default_muted;
+} y35a_tfa_pri_config;
+
+typedef struct {
+    uint32_t route, rate_hz, channels, slot_bits, bitclock_hz;
+    uint32_t codec_mclk_hz, osr_hz, lpass_base;
+    uint32_t pins_verified, clock_bits_verified, program_permitted;
+} y35a_tfa_pri_clocks;
+
+typedef struct {
+    int code;
+    uint32_t muted, amp_enabled, gain_q15, revision_classified;
+    uint32_t test_tone_permitted;
+    y35a_tfa_result probe;
+    y35a_tfa_pri_clocks clocks;
+} y35a_tfa_pri_state;
+
+static inline y35a_tfa_pri_config y35a_tfa_pri_defaults(void)
+{
+    const y35a_tfa_pri_config c = {0u, Y35A_PRI_PRIMARY, 0u, 1u};
+    return c;
+}
+
+static inline y35a_tfa_pri_state y35a_tfa_pri_reset(void)
+{
+    y35a_tfa_pri_state s = {Y35A_PRI_DISABLED, 1u, 0u, 0u, 0u, 0u,
+        {Y35A_TFA_UNKNOWN, Y35A_TFA_CONFIG, 0u, 0u, 0u, 0u},
+        {Y35A_PRI_PRIMARY, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u}};
+    return s;
+}
+
+/* Exact, unique literal token in the bounded boot field. The new key has
+ * no bitmap alias. Reject duplicate keys, alternate numbers and truncation. */
+static inline int y35a_tfa_pri_requested(const char *line, size_t cap)
+{
+    static const char key[] = "y35a_tfa_pri";
+    size_t n = 0u, i = 0u;
+    unsigned seen = 0u;
+    if (!line || !cap) return 0;
+    if (cap > 256u) cap = 256u;
+    while (n < cap && line[n]) {
+        unsigned char c = (unsigned char)line[n++];
+        if ((c < 0x21u && c != ' ' && c != '\t') || c > 0x7eu ||
+            c == '"' || c == '\'' || c == '\\') return 0;
+    }
+    if (n == cap) return 0;
+    while (i < n) {
+        size_t start, len, k = 0u;
+        while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
+        start = i;
+        while (i < n && line[i] != ' ' && line[i] != '\t') ++i;
+        len = i - start;
+        while (k < sizeof(key) - 1u && k < len && line[start+k] == key[k]) ++k;
+        if (k == sizeof(key) - 1u && (k == len || line[start+k] == '=')) {
+            if (++seen != 1u || len != sizeof(key) + 1u ||
+                line[start+k] != '=' || line[start+k+1u] != '1') return 0;
+        }
+    }
+    return seen == 1u;
+}
+
+static inline int y35a_tfa_pri_config_check(const y35a_tfa_pri_config *c)
+{
+    if (!Y35A_TFA9897_PRI_ENABLED) return Y35A_PRI_DISABLED;
+    if (!c) return Y35A_TFA_BAD_ARG;
+    if (c->enabled != 1u) return Y35A_PRI_DISABLED;
+    if (c->route == Y35A_PRI_SECONDARY) return Y35A_PRI_DENY_SECONDARY;
+    if (c->route != Y35A_PRI_PRIMARY) return Y35A_PRI_DENY_ROUTE;
+    if (c->gain_q15 > Y35A_PRI_GAIN_Q15_MAX) return Y35A_PRI_DENY_GAIN;
+    if (c->default_muted != 1u) return Y35A_PRI_DENY_UNMUTE;
+    return Y35A_TFA_OK;
+}
+
+/* REV classifier: count is the actual transport length or Y35A_TFA_* error.
+ * High byte is retained, never treated as a proven silicon stepping. */
+static inline y35a_tfa_result y35a_tfa_pri_revision(int count, const uint8_t *wire)
+{
+    y35a_tfa_result r = {Y35A_TFA_LENGTH, Y35A_TFA_REV, 0u, 0u, 0u, 0u};
+    if (count != 2) { r.code = count < 0 ? count : Y35A_TFA_LENGTH; return r; }
+    if (!wire) { r.code = Y35A_TFA_BAD_ARG; return r; }
+    r.revision = (uint16_t)(((uint32_t)wire[0] << 8) | wire[1]);
+    r.have_revision = 1u;
+    r.code = (r.revision & 0xffu) == Y35A_TFA_FAMILY
+        ? Y35A_TFA_OK : Y35A_TFA_MISMATCH;
+    return r;
+}
+
+/* Primary MI2S/LPASS skeleton. Values below describe a proposed PCM format,
+ * not clock register programming. 9.6 MHz is the DT codec MCLK request, not
+ * proof of PRI OSR parent/rate. Unknown addresses/bits stay zero and deny. */
+static inline int y35a_tfa_pri_clock_prepare(y35a_tfa_pri_clocks *p,
+    uint32_t route, uint32_t rate, uint32_t channels, uint32_t slot_bits)
+{
+    const y35a_tfa_pri_clocks empty = {0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u};
+    if (!p) return Y35A_TFA_BAD_ARG;
+    *p = empty;
+    if (route == Y35A_PRI_SECONDARY) return Y35A_PRI_DENY_SECONDARY;
+    if (route != Y35A_PRI_PRIMARY) return Y35A_PRI_DENY_ROUTE;
+    if (rate != 48000u || channels != 2u || slot_bits != 16u)
+        return Y35A_PRI_DENY_FORMAT;
+    p->route = route; p->rate_hz = rate; p->channels = channels;
+    p->slot_bits = slot_bits; p->bitclock_hz = rate * channels * slot_bits;
+    p->codec_mclk_hz = 9600000u;
+    return Y35A_PRI_UNVERIFIED_BITS;
+}
+
+static inline int y35a_tfa_pri_set_gain(y35a_tfa_pri_state *s, uint32_t gain)
+{
+    if (!s) return Y35A_TFA_BAD_ARG;
+    s->muted = 1u; s->amp_enabled = 0u; s->test_tone_permitted = 0u;
+    if (gain > Y35A_PRI_GAIN_Q15_MAX) {
+        s->gain_q15 = 0u; return Y35A_PRI_DENY_GAIN;
+    }
+    s->gain_q15 = gain;
+    return Y35A_TFA_OK;
+}
+
+/* Preparation consumes an already authorized M0 RAM capture. Even a valid
+ * REV never promotes capture metadata into permission for hardware writes. */
+static inline int y35a_tfa_pri_prepare(const y35a_tfa_pri_config *c,
+    const y35a_tfa_result *revision, y35a_tfa_pri_state *s)
+{
+    int rc;
+    if (!s) return Y35A_TFA_BAD_ARG;
+    *s = y35a_tfa_pri_reset();
+    rc = y35a_tfa_pri_config_check(c);
+    if (rc != Y35A_TFA_OK) { s->code = rc; return rc; }
+    if (!revision) { s->code = Y35A_PRI_NO_CAPTURE; return s->code; }
+    s->probe = *revision;
+    if (revision->code != Y35A_TFA_OK) { s->code = revision->code; return s->code; }
+    if (revision->have_revision != 1u || revision->stage != Y35A_TFA_REV ||
+        (revision->revision & 0xffu) != Y35A_TFA_FAMILY) {
+        s->code = Y35A_TFA_MISMATCH; return s->code;
+    }
+    s->revision_classified = 1u;
+    (void)y35a_tfa_pri_set_gain(s, c->gain_q15);
+    s->code = y35a_tfa_pri_clock_prepare(&s->clocks, c->route, 48000u, 2u, 16u);
+    return s->code;
+}
+
+/* Intentional hard stop until a reviewed board register/clock/pin backend
+ * and independent live REV/pin evidence exist. A runtime flag cannot skip it. */
+static inline int y35a_tfa_pri_unmute(y35a_tfa_pri_state *s)
+{
+    if (!s) return Y35A_TFA_BAD_ARG;
+    s->muted = 1u; s->amp_enabled = 0u; s->test_tone_permitted = 0u;
+    s->clocks.program_permitted = 0u;
+    s->code = Y35A_PRI_UNVERIFIED_BITS;
+    return s->code;
+}
+
 #endif /* Y35A_TFA9897_RO_CORE_H */
