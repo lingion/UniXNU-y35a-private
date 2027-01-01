@@ -91,7 +91,8 @@ namespace tlmm {
 constexpr uint32_t BASE = 0x01000000, PIN_STRIDE = 0x1000, WINDOW = 0x300000;
 constexpr unsigned PIN_SDA = 18, PIN_SCL = 19, FUNC_I2C5 = 2, FUNC_GPIO = 0;
 // Touch control lines from the ADT rmi4 node (DTB synaptics,reset-gpio /
-// synaptics,irq-gpio): observed read-only, never driven by this shell.
+// synaptics,irq-gpio): GPIO13 is input-only (irqInCfg, no drive). GPIO12 is
+// driven low for kResetLowUs, then high, by qupReleaseTouchReset().
 constexpr unsigned PIN_RESET = 12, PIN_IRQ = 13;
 constexpr unsigned PULL_NONE = 0, PULL_DOWN = 1, PULL_KEEPER = 2, PULL_UP = 3;
 constexpr unsigned DRV_2MA = 0, DRV_16MA = 7;

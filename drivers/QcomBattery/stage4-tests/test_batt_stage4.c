@@ -104,6 +104,7 @@ static void test_smb358_register_read_bus_failure(void)
     g_i2c_fail_all = 1;
     CHECK(y35a_smb358_read_register(fake_i2c_read, NULL, 0x03u, &raw) == -1);
     CHECK(raw.ok == 0);
+    CHECK(raw.reg == 0u);
     CHECK(raw.value == 0u);
     g_i2c_fail_all = 0;
 }
@@ -165,6 +166,9 @@ static void test_vmbms_identity_real_read_bus_failure(void)
     g_spmi_fail_all = 1;
     CHECK(y35a_vmbms_read_real_identity(fake_spmi_read, NULL, &id) == -1);
     CHECK(id.real_bus_reached == 0);
+    CHECK(id.identity.type == 0u);
+    CHECK(id.identity.subtype == 0u);
+    CHECK(id.identity.error == -1);
     g_spmi_fail_all = 0;
 }
 

@@ -30,7 +30,7 @@
  *     -pedantic-errors.
  *   - Includes only <stddef.h>, <stdint.h> and <string.h> (string.h for
  *     memcmp/memset only, in the C11 7.1.2p6 freestanding set).
- *   - Error code range -3000 .. -3099. Adjacent ranges already in use:
+ *   - Error code range -3100 .. -3199. Adjacent ranges already in use:
  *     drivers/QcomWcnssBt/QcomWcnssBtStage3Core.h owns -2900..-2909,
  *     drivers/QcomWcnssBt/y35a_bt_hci_smd_stage3_v1.h owns -2700..-2799,
  *     drivers/QcomWcnssWifi/y35a_wcnss_smd_dxe_core_v1.h owns -2501..-2599.
@@ -76,21 +76,21 @@ extern "C" {
 #endif
 
 /* ====================================================================== */
-/* Error codes: this probe owns -3000 .. -3099                            */
+/* Error codes: this probe owns -3100 .. -3199                            */
 /* ====================================================================== */
 
 /* The only success value. It means "every read-only check passed and the
  * returned bytes were already in the caller's snapshot", never "the
  * channel is usable" and never "go ahead and transmit". */
 #define Y35A_BT_SMD_RO_OK ((int)0)
-#define Y35A_BT_SMD_RO_ERR_NULL ((int)-3000)
-#define Y35A_BT_SMD_RO_ERR_ARG ((int)-3001)
-#define Y35A_BT_SMD_RO_ERR_GATE_CLOSED ((int)-3002)
-#define Y35A_BT_SMD_RO_ERR_UNVERIFIED ((int)-3003)
-#define Y35A_BT_SMD_RO_ERR_CALIB ((int)-3004)
-#define Y35A_BT_SMD_RO_ERR_RANGE ((int)-3005)
-#define Y35A_BT_SMD_RO_ERR_TRUNC ((int)-3006)
-#define Y35A_BT_SMD_RO_ERR_HDR ((int)-3007)
+#define Y35A_BT_SMD_RO_ERR_NULL ((int)-3100)
+#define Y35A_BT_SMD_RO_ERR_ARG ((int)-3101)
+#define Y35A_BT_SMD_RO_ERR_GATE_CLOSED ((int)-3102)
+#define Y35A_BT_SMD_RO_ERR_UNVERIFIED ((int)-3103)
+#define Y35A_BT_SMD_RO_ERR_CALIB ((int)-3104)
+#define Y35A_BT_SMD_RO_ERR_RANGE ((int)-3105)
+#define Y35A_BT_SMD_RO_ERR_TRUNC ((int)-3106)
+#define Y35A_BT_SMD_RO_ERR_HDR ((int)-3107)
 
 /* ====================================================================== */
 /* Boot-arg gate: "y35a_bt_smd_ro=1" only, default closed                 */
