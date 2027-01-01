@@ -56,6 +56,12 @@ class NativeDisplay : public IOMobileFramebuffer {
   // dependency). fn == nullptr unregisters: every layer is then dropped.
   IOReturn setSurfaceResolver(displaycore::SurfaceResolverFn fn, void *ctx);
 
+  // v143: default-off backlight-PWM RO + lock/wake bridge query, for
+  // QcomTouch's optional screen-off touch-suppression hook (see
+  // native_display_touch_suspended() below and BacklightPwmDswBridge.h).
+  // Always false unless y35a_bl_pwm_ro_dsw=1 was set at start().
+  bool touchSuspended();
+
  private:
   friend class IOMobileFramebufferUserClient;
   // W36B-2: y35a_fb_pattern self-test (start() only; see NativeDisplay.cpp).
@@ -74,6 +80,10 @@ class NativeDisplay : public IOMobileFramebuffer {
   uint32_t probeFrom = 0, probeLast = 0, probeLines = 0;  // gate
   bool probeFull = false;
   bool gapTrace = false;               // default-off y35a_gap_trace=1
+  // v143: default-off y35a_bl_pwm_ro_dsw=1. Mirrored into
+  // session.blDsw.enabled under gate at the end of start(); read back here
+  // only for logging, never consulted directly by dispatchCall().
+  bool blPwmDswEnabled = false;
   uint64_t gtPrevExit = 0;             // relaxed atomics: microsecond gap breakdown
   uint64_t gtSetDis = 0, gtSetEn = 0, gtTick = 0, gtBegin = 0, gtWaitUs = 0;
   uint32_t gtNDis = 0, gtNEn = 0, gtNTick = 0;
@@ -141,5 +151,14 @@ class IOMobileFramebufferUserClient : public IOUserClient {
 // this prototype itself, so neither driver includes the other's headers.
 extern "C" IOReturn native_display_set_surface_resolver(
     displaycore::SurfaceResolverFn fn, void *ctx);
+
+// v143: optional cross-driver hook, same weak-callable convention as
+// native_display_set_surface_resolver above. QcomTouch may call this before
+// delivering a touch event; returns 0 (not suspended) whenever NativeDisplay
+// has not started yet or the default-off bridge gate is closed, so an
+// un-migrated QcomTouch build calling nothing here sees no behaviour change
+// and a migrated one calling this on the default boot-arg sees nothing
+// different either.
+extern "C" int native_display_touch_suspended(void);
 
 #endif  // QCOMDISPLAY_NATIVEDISPLAY_H

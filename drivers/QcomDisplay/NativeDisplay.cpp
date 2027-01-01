@@ -647,6 +647,19 @@ bool NativeDisplay::start(IOService *provider) {
   gDispQuiet = PE_parse_boot_argn("y35a_disp_quiet", &quietArg, sizeof(quietArg)) &&
                quietArg == 1;
 
+  // v143: default-off backlight-PWM RO + lock/wake bridge (see
+  // BacklightPwmDswBridge.h). init() always runs so session.blDsw.dsw is a
+  // valid DSW_ON context; setEnabled() stays false unless the boot-arg is
+  // exactly 1, matching every other y35a_* default-off flag in this file.
+  // Never performs an SPMI/MPP/PWM register access either way.
+  uint64_t blDswNowNs = 0;
+  absolutetime_to_nanoseconds(mach_absolute_time(), &blDswNowNs);
+  session.blDsw.init(blDswNowNs / 1000000ull);
+  uint32_t blDswArg = 0;
+  blPwmDswEnabled = PE_parse_boot_argn("y35a_bl_pwm_ro_dsw", &blDswArg, sizeof(blDswArg)) &&
+                    blDswArg == 1;
+  session.blDsw.setEnabled(blPwmDswEnabled);
+
   uint32_t doCpuMhz = 0;
   (void)PE_parse_boot_argn("y35a_cpu_mhz", &doCpuMhz, sizeof(doCpuMhz));
   if (doCpuMhz == 1) {
@@ -863,6 +876,19 @@ extern "C" IOReturn native_display_set_surface_resolver(
     displaycore::SurfaceResolverFn fn, void *ctx) {
   NativeDisplay *d = gNativeDisplay;
   return d ? d->setSurfaceResolver(fn, ctx) : kIOReturnNotReady;
+}
+
+bool NativeDisplay::touchSuspended() {
+  if (!gate) return false;
+  IOLockLock(gate);
+  const bool suspended = session.blDsw.touchSuspended();
+  IOLockUnlock(gate);
+  return suspended;
+}
+
+extern "C" int native_display_touch_suspended(void) {
+  NativeDisplay *d = gNativeDisplay;
+  return d && d->touchSuspended() ? 1 : 0;
 }
 
 void NativeDisplay::free() {
@@ -1152,6 +1178,22 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   // the gate is released and the swap is reported complete to userspace.
   if (call.sel == displaycore::kSelSwapEnd) {
     __asm__ volatile("dsb sy" ::: "memory");
+  }
+  // v143: default-off backlight-PWM RO + lock/wake bridge. Both arms are a
+  // no-op while session.blDsw.enabled is false (the default), so rc and
+  // every session field touched above are unaffected either way. Selector
+  // 12 (RequestPowerChange)'s own reply is untouched: it still falls into
+  // dispatch()'s default: case and still does produce(c,0); return Ok;.
+  if (session.blDsw.enabled) {
+    uint64_t blDswNs = 0;
+    absolutetime_to_nanoseconds(mach_absolute_time(), &blDswNs);
+    const uint64_t blDswNowMs = blDswNs / 1000000ull;
+    if (call.sel == displaycore::kSelRequestPowerChange && call.nIn >= 1 && call.in) {
+      (void)session.blDsw.onRequestPowerChange(uint32_t(call.in[0]), blDswNowMs);
+    } else if (call.sel == displaycore::kSelSwapEnd && rc == displaycore::Ok &&
+               session.swaps != before) {
+      (void)session.blDsw.onFrameComposited(blDswNowMs);
+    }
   }
   // W36B-2: kernel clock sampled at SwapEnd, to compare against the userspace
   // hdr0 step (0x1115f311) with real elapsed kernel time.

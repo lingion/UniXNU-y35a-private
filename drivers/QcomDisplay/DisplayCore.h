@@ -31,6 +31,10 @@
 
 #include <stdint.h>
 
+// v143: default-off backlight-PWM RO + lock/wake bridge. Pure header,
+// no IOKit, same dialect constraint as the rest of this file.
+#include "BacklightPwmDswBridge.h"
+
 namespace displaycore {
 
 constexpr uint64_t kSplashBase = 0x83200000ull;
@@ -1073,6 +1077,14 @@ struct Session {
   uint32_t colorRemapMode = 0;
   // SPLCSetBrightness / SPLCGetBrightness round-trip value (16G102 scalar).
   uint32_t splcBrightness = 0;
+
+  // v143: default-off backlight-PWM RO + lock/wake bridge state (see
+  // BacklightPwmDswBridge.h). blDsw.enabled starts false; NativeDisplay::
+  // start() is the only place that may flip it, gated on boot-arg
+  // y35a_bl_pwm_ro_dsw. Nothing in dispatch() below consults this field
+  // unless NativeDisplay.cpp has already set it, so the default path is
+  // unchanged.
+  BacklightPwmDswBridge blDsw;
 
   // W115-1: `caller` isolates concurrent connections sharing this one
   // Session (see NativeDisplay.h: no exclusive open, multiple user
