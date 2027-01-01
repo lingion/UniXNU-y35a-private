@@ -10,6 +10,14 @@ on:
       - 'drivers/HidShim4903/**'
       - 'drivers/QcomDisplay/**'
       - 'drivers/QcomKeyStore/**'
+      - 'drivers/QcomAudio/**'
+      - 'drivers/QcomBattery/**'
+      - 'drivers/QcomCamera/**'
+      - 'drivers/QcomWcnssBt/**'
+      - 'drivers/Y35aTsensThermalRo/**'
+      - 'drivers/Pd1502PeriphsRo/**'
+      - 'scripts/ci/run_v143_phase1_host_suites.py'
+      - 'tests/test_v143_patch_stack_contract.py'
       - 'drivers/QcomSdcc/**'
       - 'components.toml'
       - 'patches/arm-driver-4903/**'
@@ -40,6 +48,14 @@ on:
       - 'drivers/HidShim4903/**'
       - 'drivers/QcomDisplay/**'
       - 'drivers/QcomKeyStore/**'
+      - 'drivers/QcomAudio/**'
+      - 'drivers/QcomBattery/**'
+      - 'drivers/QcomCamera/**'
+      - 'drivers/QcomWcnssBt/**'
+      - 'drivers/Y35aTsensThermalRo/**'
+      - 'drivers/Pd1502PeriphsRo/**'
+      - 'scripts/ci/run_v143_phase1_host_suites.py'
+      - 'tests/test_v143_patch_stack_contract.py'
       - 'drivers/QcomSdcc/**'
       - 'components.toml'
       - 'patches/arm-driver-4903/**'
@@ -107,6 +123,8 @@ jobs:
               -I drivers/QcomQupI2c/Test -I drivers/QcomSdcc "$suite" -o "$out"
             "$out"
           done
+      - name: V143 Phase 1 default-off host suites
+        run: python3 -B scripts/ci/run_v143_phase1_host_suites.py --repo-root . --output "$RUNNER_TEMP/v143-phase1-host"
       - name: SDCC production read wrapper regression
         run: python3 -B scripts/ci/run_sdcc_wrapper_regression.py --output "$RUNNER_TEMP/sdcc-wrapper"
       - name: ArmCpu publication race green and missing-wait negative control
@@ -137,7 +155,7 @@ jobs:
       - name: Install pytest
         run: python -m pip install --disable-pip-version-check pytest PyYAML
       - name: V141 producer integration contracts
-        run: python -m pytest -v tests/test_v141_bundle_integration_contract.py tests/test_v141_native_binding_contract.py tests/test_y35a_goal5_kernel_mutex.py tests/mediaserverd_inject_v142/
+        run: python -m pytest -v tests/test_v141_bundle_integration_contract.py tests/test_v141_native_binding_contract.py tests/test_v143_patch_stack_contract.py tests/test_y35a_goal5_kernel_mutex.py tests/mediaserverd_inject_v142/
       - name: Validate affected workflow syntax and expressions
         run: |
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11 -shellcheck= -pyflakes= \

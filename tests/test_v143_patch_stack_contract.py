@@ -24,7 +24,7 @@ def assert_local_include_closure(paths):
             dependency = (path.parent / name).resolve()
             assert dependency in staged, str(path.relative_to(ROOT)) + ' omits ' + name
 
-@pytest.mark.parametrize('channel,component', CHANNELS)
+@pytest.mark.parametrize('channel,component', CHANNELS + [('display', 'QcomDisplay')])
 def test_bundle_receipt_covers_local_includes(channel, component):
     producer = load('scripts/ci/compile_r208_' + channel + '_bundle.py')
     files = [ROOT / p for p in producer.COMPONENTS[component]['files']]
