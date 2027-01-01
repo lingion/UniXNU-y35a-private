@@ -1207,6 +1207,8 @@ Status deviceSetControlValue(Device *d, uint32_t control_id, uint32_t value,
       *new_value = volumeLevel(&d->sink.volume);
     } else if (control_id == d->config.mute_id) {
       *new_value = d->sink.volume.muted;
+    } else if (control_id == d->config.data_mute_id) {
+      *new_value = d->sink.volume.data_muted;
     } else {
       *new_value = value;
     }
@@ -1379,7 +1381,7 @@ Status deviceDispatch(Device *d, uint32_t selector, uint32_t scalar_in,
                       uint32_t struct_in_bytes, const uint32_t *scalars,
                       uint32_t scalar_out, uint32_t struct_out_bytes,
                       uint32_t *scalar_out_values, const Asbd *asbd,
-                      uint32_t *result) {
+                      uint32_t *result, const uint8_t *structure_input) {
   if (d == nullptr) {
     return kErrNull;
   }
@@ -1423,12 +1425,15 @@ Status deviceDispatch(Device *d, uint32_t selector, uint32_t scalar_in,
       }
       return st;
     }
-    case kSelectorSetControlValue: {
-      if (scalars == nullptr) {
+    case kSelectorSetControlValue:
+    case kSelectorSetControlValueExtended: {
+      const bool extended = selector == kSelectorSetControlValueExtended;
+      if ((extended && structure_input == nullptr) ||
+          (!extended && scalars == nullptr) || scalar_out_values == nullptr) {
         return kErrNull;
       }
-      const uint32_t control_id = scalars[0];
-      const uint32_t value = scalars[1];
+      const uint32_t control_id = extended ? loadLe32(structure_input) : scalars[0];
+      const uint32_t value = extended ? loadLe32(structure_input + 4u) : scalars[1];
       uint32_t nv = 0u;
       const Status st = deviceSetControlValue(d, control_id, value, &nv);
       if (st == kOk) {
@@ -1446,27 +1451,17 @@ Status deviceDispatch(Device *d, uint32_t selector, uint32_t scalar_in,
       d->config_changes++;
       return kOk;
     }
-    case kSelectorMapEngineStatus: {
-      /* 8-byte output: the mapping size. The HAL rejects anything of
-       * 0x27 bytes or less (2.1). */
-      if (struct_out_bytes != 8u || scalar_out_values == nullptr) {
-        return kErrArgLength;
-      }
-      scalar_out_values[0] = kStatusV2Bytes;
-      d->status_maps++;
-      return kOk;
+    case kSelectorSetNominalSampleRate: {
+      /* EngineStatus is mapped through clientMemoryForType(0). The
+       * null sink supports only its existing fixed 48kHz nominal rate. */
+      return structure_input == nullptr ? kErrNull
+                                        : checkSampleRate(loadLe64(structure_input));
     }
     case kSelectorSetStreamCurrentFormat: {
-      if (asbd == nullptr || struct_in_bytes != 40u) {
+      if (asbd == nullptr || scalars == nullptr || struct_in_bytes != 40u) {
         return kErrArgLength;
       }
-      if (asbdIsSupported(asbd)) {
-        return deviceSetStreamFormat(d, d->config.output_stream_id, asbd);
-      }
-      if (d->has_input_stream != 0u && inputAsbdIsSupported(asbd)) {
-        return deviceSetStreamFormat(d, d->config.input_stream_id, asbd);
-      }
-      return kErrFormat;
+      return deviceSetStreamFormat(d, scalars[0], asbd);
     }
     case kSelectorSetStreamActive: {
       if (scalars == nullptr) {
@@ -1497,15 +1492,7 @@ Status deviceDispatch(Device *d, uint32_t selector, uint32_t scalar_in,
       }
       return kErrStream;
     }
-    case kSelectorStartIOWithFlags: {
-      if (scalars == nullptr) {
-        return kErrNull;
-      }
-      sinkStartIO(&d->sink, scalars[0]);
-      d->start_io_calls++;
-      return kOk;
-    }
-    case kSelectorSetControlValueExtended:
+    case kSelectorStartIOWithFlags: /* legacy name; no proven return value */
     case kSelectorSelector9:
     case kSelectorSelector11:
     case kSelectorSelector12:

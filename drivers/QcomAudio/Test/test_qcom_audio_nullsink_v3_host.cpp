@@ -210,6 +210,11 @@ void testVolume() {
   CHECK(s.muted == 1u);
   CHECK(setControlValue(&s, &c, c.mute_id, 2u) == kErrValue);
   CHECK(setControlValue(&s, &c, c.data_mute_id, 1u) == kOk);
+  CHECK(s.data_muted == 1u && s.muted == 1u);
+  CHECK(setControlValue(&s, &c, c.data_mute_id, 0u) == kOk);
+  CHECK(s.data_muted == 0u && s.muted == 1u);
+  CHECK(setControlValue(&s, &c, c.data_mute_id, 2u) == kErrValue);
+  CHECK(s.data_muted == 0u && volumeLevel(&s) == 30u);
   CHECK(setControlValue(&s, &c, 999u, 1u) == kErrControlId);
   CHECK(nv == 0u);
 }
@@ -1012,17 +1017,23 @@ void testSelectors() {
   CHECK(selectorTable()[2].scalar_in == 2u);
   CHECK(selectorTable()[2].scalar_out == 1u);
   CHECK(selectorTable()[3].struct_in_bytes == 32u);
-  CHECK(selectorTable()[4].struct_out_bytes == 8u);
+  CHECK(selectorTable()[4].struct_in_bytes == 8u);
+  CHECK(selectorTable()[4].struct_out_bytes == 0u);
+  CHECK(selectorTable()[5].scalar_in == 1u);
   CHECK(selectorTable()[5].struct_in_bytes == 40u);
   CHECK(selectorTable()[6].scalar_in == 2u);
   CHECK(selectorTable()[7].scalar_in == 3u);
   CHECK(selectorTable()[7].variable == 1u);
-  CHECK(selectorTable()[8].variable == 1u);
+  CHECK(selectorTable()[8].variable == 0u);
+  CHECK(selectorTable()[8].struct_in_bytes == 8u);
+  CHECK(selectorTable()[8].struct_out_bytes == 4u);
   CHECK(selectorTable()[9].scalar_in == 3u);
   CHECK(selectorTable()[10].scalar_in == 1u);
-  CHECK(selectorTable()[11].scalar_in == 0u);
-  CHECK(selectorTable()[12].struct_out_bytes == 8u);
-  CHECK(selectorTable()[12].variable == 1u);
+  CHECK(selectorTable()[10].scalar_out == 1u);
+  CHECK(selectorTable()[11].scalar_in == 1u);
+  CHECK(selectorTable()[11].scalar_out == 1u);
+  CHECK(selectorTable()[12].struct_out_bytes == 0u);
+  CHECK(selectorTable()[12].variable == 0u);
 
   /* selector >= 13 is rejected. */
   CHECK(selectorCheckInput(13u, 0u, 0u) == kErrSelector);
@@ -1044,12 +1055,13 @@ void testSelectors() {
   CHECK(selectorCheckInput(3u, 0u, 32u) == kOk);
   CHECK(selectorCheckInput(3u, 0u, 31u) == kErrArgLength);
   CHECK(selectorCheckInput(3u, 1u, 32u) == kErrArgLength);
-  CHECK(selectorCheckInput(4u, 0u, 0u) == kOk);
-  CHECK(selectorCheckInput(4u, 0u, 8u) == kErrArgLength);
-  CHECK(selectorCheckOutput(4u, 0u, 8u) == kOk);
-  CHECK(selectorCheckOutput(4u, 0u, 0u) == kErrArgLength);
+  CHECK(selectorCheckInput(4u, 0u, 0u) == kErrArgLength);
+  CHECK(selectorCheckInput(4u, 0u, 8u) == kOk);
+  CHECK(selectorCheckOutput(4u, 0u, 8u) == kErrArgLength);
+  CHECK(selectorCheckOutput(4u, 0u, 0u) == kOk);
   CHECK(selectorCheckOutput(4u, 1u, 8u) == kErrArgLength);
-  CHECK(selectorCheckInput(5u, 0u, 40u) == kOk);
+  CHECK(selectorCheckInput(5u, 1u, 40u) == kOk);
+  CHECK(selectorCheckInput(5u, 0u, 40u) == kErrArgLength);
   CHECK(selectorCheckInput(5u, 0u, 39u) == kErrArgLength);
   CHECK(selectorCheckInput(5u, 0u, 41u) == kErrArgLength);
   CHECK(selectorCheckInput(6u, 2u, 0u) == kOk);
@@ -1058,21 +1070,24 @@ void testSelectors() {
   /* 7 and 8 are variable: minimum shape accepted. */
   CHECK(selectorCheckInput(7u, 3u, 0u) == kOk);
   CHECK(selectorCheckInput(7u, 2u, 0u) == kErrArgLength);
-  CHECK(selectorCheckInput(8u, 0u, 0u) == kOk);
-  CHECK(selectorCheckOutput(8u, 0u, 0u) == kOk);
+  CHECK(selectorCheckInput(8u, 0u, 0u) == kErrArgLength);
+  CHECK(selectorCheckInput(8u, 0u, 8u) == kOk);
+  CHECK(selectorCheckInput(8u, 0u, 12u) == kErrArgLength);
+  CHECK(selectorCheckOutput(8u, 0u, 0u) == kErrArgLength);
+  CHECK(selectorCheckOutput(8u, 0u, 4u) == kOk);
   CHECK(selectorCheckInput(9u, 3u, 0u) == kOk);
   CHECK(selectorCheckInput(9u, 2u, 0u) == kErrArgLength);
   CHECK(selectorCheckInput(9u, 4u, 0u) == kErrArgLength);
   CHECK(selectorCheckInput(10u, 1u, 0u) == kOk);
   CHECK(selectorCheckInput(10u, 0u, 0u) == kErrArgLength);
-  CHECK(selectorCheckInput(11u, 0u, 0u) == kOk);
-  CHECK(selectorCheckInput(11u, 1u, 0u) == kErrArgLength);
-  CHECK(selectorCheckInput(12u, 1u, 0u) == kOk);
+  CHECK(selectorCheckInput(11u, 0u, 0u) == kErrArgLength);
+  CHECK(selectorCheckInput(11u, 1u, 0u) == kOk);
+  CHECK(selectorCheckInput(12u, 1u, 0u) == kErrArgLength);
   CHECK(selectorCheckInput(12u, 0u, 0u) == kErrArgLength);
-  CHECK(selectorCheckInput(12u, 2u, 0u) == kOk); /* second form */
-  CHECK(selectorCheckOutput(12u, 0u, 8u) == kOk);
-  CHECK(selectorCheckOutput(12u, 0u, 0u) == kErrArgLength);
-  CHECK(selectorCheckOutput(12u, 1u, 8u) == kOk); /* variable */
+  CHECK(selectorCheckInput(12u, 2u, 0u) == kOk);
+  CHECK(selectorCheckOutput(12u, 0u, 8u) == kErrArgLength);
+  CHECK(selectorCheckOutput(12u, 0u, 0u) == kOk);
+  CHECK(selectorCheckOutput(12u, 1u, 8u) == kErrArgLength);
 
   /* Dispatch: wrong shapes rejected before any side effect. */
   uint32_t result = 0xDEADBEEFu;
@@ -1128,23 +1143,26 @@ void testSelectors() {
                        &result) == kOk);
   CHECK(f.dev.config_changes == 1u);
 
-  /* Selector 4: status mapping size, 8-byte output. */
-  CHECK(deviceDispatch(&f.dev, 4u, 0u, 0u, nullptr, 0u, 8u, outs, nullptr,
-                       &result) == kOk);
-  CHECK(outs[0] == 40u);
-  CHECK(outs[0] > kStatusHalMinInclusive);
-  CHECK(f.dev.status_maps == 1u);
+  /* Selector 4: fixed nominal Q32.32 input; does not map a status page. */
+  uint8_t rate_wire[8];
+  storeLe64(rate_wire, sampleRateQ32(kSampleRateHz));
+  CHECK(deviceDispatch(&f.dev, 4u, 0u, 8u, nullptr, 0u, 0u, outs, nullptr,
+                       &result, rate_wire) == kOk);
+  CHECK(loadLe64(rate_wire) == sampleRateQ32(kSampleRateHz));
+  CHECK(result == 0u);
+  CHECK(f.dev.status_maps == 0u);
 
   /* Selector 5: 40-byte ASBD, supported format accepted, other refused. */
-  CHECK(deviceDispatch(&f.dev, 5u, 0u, 40u, nullptr, 0u, 0u, nullptr, &asbd,
+  scalars[0] = kDefaultStreamId;
+  CHECK(deviceDispatch(&f.dev, 5u, 1u, 40u, scalars, 0u, 0u, nullptr, &asbd,
                        &result) == kOk);
   CHECK(f.dev.format_changes == 1u);
   Asbd bad = asbd;
   bad.channels_per_frame = 1u;
-  CHECK(deviceDispatch(&f.dev, 5u, 0u, 40u, nullptr, 0u, 0u, nullptr, &bad,
+  CHECK(deviceDispatch(&f.dev, 5u, 1u, 40u, scalars, 0u, 0u, nullptr, &bad,
                        &result) == kErrFormat);
   CHECK(f.dev.format_changes == 1u);
-  CHECK(deviceDispatch(&f.dev, 5u, 0u, 40u, nullptr, 0u, 0u, nullptr, nullptr,
+  CHECK(deviceDispatch(&f.dev, 5u, 1u, 40u, scalars, 0u, 0u, nullptr, nullptr,
                        &result) == kErrArgLength);
 
   /* Selector 6: two scalars, stream id + active. */
@@ -1170,22 +1188,22 @@ void testSelectors() {
                        &result) == kErrStream);
   CHECK(f.dev.map_calls == 1u);
 
-  /* Selector 10: start IO with flags. */
+  /* Selector 10: observed 1-in/1-out shape, semantics fail closed. */
   scalars[0] = 0x1234u;
-  CHECK(deviceDispatch(&f.dev, 10u, 1u, 0u, scalars, 0u, 0u, nullptr, nullptr,
-                       &result) == kOk);
-  CHECK(f.dev.sink.io_running == 1u);
-  CHECK(f.dev.sink.start_io_flags == 0x1234u);
-  CHECK(f.dev.start_io_calls == 1u);
-
-  /* Selectors 8, 9, 11, 12: shapes checked, handlers fail closed. */
-  CHECK(deviceDispatch(&f.dev, 8u, 0u, 0u, nullptr, 0u, 0u, nullptr, nullptr,
+  CHECK(deviceDispatch(&f.dev, 10u, 1u, 0u, scalars, 1u, 0u, outs, nullptr,
                        &result) == kErrSelector);
+  CHECK(f.dev.sink.io_running == 0u);
+  CHECK(f.dev.sink.start_io_flags == 0u);
+  CHECK(f.dev.start_io_calls == 0u);
+
+  /* Selector 8 malformed input fails before any control mutation. */
+  CHECK(deviceDispatch(&f.dev, 8u, 0u, 0u, nullptr, 0u, 0u, nullptr, nullptr,
+                       &result) == kErrArgLength);
   CHECK(deviceDispatch(&f.dev, 9u, 3u, 0u, scalars, 0u, 0u, nullptr, nullptr,
                        &result) == kErrSelector);
-  CHECK(deviceDispatch(&f.dev, 11u, 0u, 0u, nullptr, 0u, 0u, nullptr, nullptr,
+  CHECK(deviceDispatch(&f.dev, 11u, 1u, 0u, scalars, 1u, 0u, outs, nullptr,
                        &result) == kErrSelector);
-  CHECK(deviceDispatch(&f.dev, 12u, 1u, 0u, scalars, 0u, 8u, outs, nullptr,
+  CHECK(deviceDispatch(&f.dev, 12u, 2u, 0u, scalars, 0u, 0u, outs, nullptr,
                        &result) == kErrSelector);
 
   /* Wrong reply shape is refused even for an accepted selector. */
@@ -1218,7 +1236,7 @@ void testSelectors() {
   CHECK(inputFormatDefault(&in_fmt) == kOk);
   Asbd in_asbd = asbdMake(&in_fmt);
   CHECK(inputAsbdIsSupported(&in_asbd) == 1);
-  CHECK(deviceDispatch(&f.dev, 5u, 0u, 40u, nullptr, 0u, 0u, nullptr, &in_asbd,
+  CHECK(deviceDispatch(&f.dev, 5u, 1u, 40u, scalars, 0u, 0u, nullptr, &in_asbd,
                        &result) == kOk);
   CHECK(f.dev.input_format_changes == 1u);
 }

@@ -94,8 +94,13 @@ struct NoteRecord {
   uint32_t port;
   unsigned long ref;
   uint32_t type;
+  std::vector<uint8_t> wire;
+  std::vector<uint8_t> kernel_wire;
+  int32_t option;
+  uint32_t timeout;
 };
 std::vector<NoteRecord> g_notes;
+int32_t g_note_send_result = MACH_MSG_SUCCESS;
 
 void *bufAlloc(size_t size) {
   g_buf_total++;
@@ -367,16 +372,33 @@ IOReturn IOUserClient::releaseNotificationPort(mach_port_t port) {
 extern "C" mach_msg_return_t mach_msg_send_from_kernel_with_options(
     mach_msg_header_t *msg, mach_msg_size_t send_size,
     mach_msg_option_t option, mach_msg_timeout_t timeout_val) {
-  (void)send_size;
-  (void)option;
-  (void)timeout_val;
   if (msg == nullptr || msg->msgh_remote_port == MACH_PORT_NULL) {
+    return -1;
+  }
+  if (g_note_send_result != MACH_MSG_SUCCESS) {
+    return g_note_send_result;
+  }
+  if (send_size < sizeof(*msg) || send_size != msg->msgh_size ||
+      msg->msgh_bits != MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0) ||
+      msg->msgh_local_port != 0u || msg->msgh_voucher_port != 0u) {
     return -1;
   }
   NoteRecord rec;
   rec.port = static_cast<uint32_t>(msg->msgh_remote_port);
   rec.ref = 0ul;
   rec.type = static_cast<uint32_t>(msg->msgh_id);
+  const uint8_t *p = reinterpret_cast<const uint8_t *>(msg);
+  rec.kernel_wire.assign(p, p + send_size);
+  /* Simple COPY_SEND/no-reply subset of XNU ipc_kmsg_copyin_from_kernel,
+   * ipc_kmsg_copyout_header and ipc_kmsg_put: kernel 32B -> user 24B,
+   * body unchanged; receive header swaps destination/reply and rights. */
+  const uint32_t userHeader[6] = {
+      17u << 8u, send_size - 8u, 0u, rec.port, 0u, rec.type};
+  const uint8_t *h = reinterpret_cast<const uint8_t *>(userHeader);
+  rec.wire.assign(h, h + sizeof(userHeader));
+  rec.wire.insert(rec.wire.end(), p + sizeof(*msg), p + send_size);
+  rec.option = option;
+  rec.timeout = timeout_val;
   g_notes.push_back(rec);
   return MACH_MSG_SUCCESS;
 }
@@ -972,6 +994,31 @@ uint32_t mock_note_contains(uint32_t fourcc) {
   return hits;
 }
 void mock_note_clear() { g_notes.clear(); }
+
+uint32_t mock_note_copy(uint32_t index, uint8_t *out, uint32_t capacity,
+                        int32_t *option, uint32_t *timeout) {
+  if (index >= g_notes.size()) {
+    return 0u;
+  }
+  const NoteRecord &rec = g_notes[index];
+  if (out != nullptr && capacity >= rec.wire.size()) {
+    std::memcpy(out, rec.wire.data(), rec.wire.size());
+  }
+  if (option != nullptr) { *option = rec.option; }
+  if (timeout != nullptr) { *timeout = rec.timeout; }
+  return static_cast<uint32_t>(rec.wire.size());
+}
+
+void mock_note_set_send_result(int32_t result) { g_note_send_result = result; }
+
+uint32_t mock_note_kernel_copy(uint32_t index, uint8_t *out, uint32_t capacity) {
+  if (index >= g_notes.size()) { return 0u; }
+  const std::vector<uint8_t> &wire = g_notes[index].kernel_wire;
+  if (out != nullptr && capacity >= wire.size()) {
+    std::memcpy(out, wire.data(), wire.size());
+  }
+  return static_cast<uint32_t>(wire.size());
+}
 
 }  // extern "C"
 

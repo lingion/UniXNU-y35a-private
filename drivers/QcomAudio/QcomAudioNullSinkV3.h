@@ -163,7 +163,8 @@ enum : uint32_t {
   kSelectorEnd = 1u,
   kSelectorSetControlValue = 2u,
   kSelectorPerformConfigChange = 3u,
-  kSelectorMapEngineStatus = 4u,
+  kSelectorSetNominalSampleRate = 4u,
+  kSelectorMapEngineStatus = kSelectorSetNominalSampleRate, /* legacy name */
   kSelectorSetStreamCurrentFormat = 5u,
   kSelectorSetStreamActive = 6u,
   kSelectorMapIOBufferForStream = 7u,
@@ -233,6 +234,7 @@ struct Format {
 struct Volume {
   uint32_t substeps; /* 0..1600 */
   uint32_t muted;    /* 0 or 1 */
+  uint32_t data_muted; /* independent software dmut control, 0 or 1 */
 };
 
 /* ------------------------------------------------------------------ */
@@ -632,23 +634,22 @@ struct ArgShape {
   uint8_t named;    /* 1 when the HAL has a method name next to it */
 };
 
-/* Selector 12 has two call-site forms in the HAL evidence (one scalar
- * with an 8-byte output, or two scalars). The table records the
- * minimum (one scalar, 8-byte output); variable=1 marks the second. */
+/* Observed 16G102 calls. Selector 8 supports only the N=1 struct form;
+ * larger batches fail closed. Shapes do not establish 10/11/12 semantics. */
 const ArgShape kSelectorTable[kSelectorCount] = {
     {0u, 0u, 0u, 0u, 0u, 0u, 0u},  /* 0  start */
     {1u, 0u, 0u, 0u, 0u, 0u, 0u},  /* 1  end */
     {2u, 2u, 0u, 1u, 0u, 0u, 0u},  /* 2  setControlValue */
     {3u, 0u, 32u, 0u, 0u, 0u, 1u}, /* 3  PerformConfigChange */
-    {4u, 0u, 0u, 0u, 8u, 0u, 1u},  /* 4  MapEngineStatus, 8 B out */
-    {5u, 0u, 40u, 0u, 0u, 0u, 1u}, /* 5  SetStreamCurrentFormat */
+    {4u, 0u, 8u, 0u, 0u, 0u, 1u},  /* 4  nominal rate Q32.32 in */
+    {5u, 1u, 40u, 0u, 0u, 0u, 1u}, /* 5  streamID + wire format */
     {6u, 2u, 0u, 0u, 0u, 0u, 1u},  /* 6  SetStreamActive */
     {7u, 3u, 0u, 0u, 0u, 1u, 1u},  /* 7  MapIOBufferForStream */
-    {8u, 0u, 0u, 0u, 0u, 1u, 1u},  /* 8  SetControlValue extended */
+    {8u, 0u, 8u, 0u, 4u, 0u, 1u},  /* 8  controlID/value -> actual */
     {9u, 3u, 0u, 0u, 0u, 0u, 0u},  /* 9  unnamed */
-    {10u, 1u, 0u, 0u, 0u, 0u, 1u}, /* 10 StartIOWithFlags */
-    {11u, 0u, 0u, 0u, 0u, 0u, 0u}, /* 11 unnamed */
-    {12u, 1u, 0u, 0u, 8u, 1u, 0u}, /* 12 unnamed, second form 2 scalars */
+    {10u, 1u, 0u, 1u, 0u, 0u, 0u}, /* 10 semantics unverified */
+    {11u, 1u, 0u, 1u, 0u, 0u, 0u}, /* 11 semantics unverified */
+    {12u, 2u, 0u, 0u, 0u, 0u, 0u}, /* 12 second scalar is Q32.32 */
 };
 
 inline const ArgShape *selectorTable() { return kSelectorTable; }
@@ -829,6 +830,7 @@ inline uint32_t volFromInteger(uint32_t vol) {
 inline void volumeInit(Volume *s) {
   s->substeps = volFromInteger(kVolumeMax);
   s->muted = 0u;
+  s->data_muted = 0u;
 }
 
 inline void volumeSet(Volume *s, uint32_t vol) {
@@ -899,6 +901,7 @@ inline Status setControlValue(Volume *s, const Config *c, uint32_t control_id,
     if (value > 1u) {
       return kErrValue;
     }
+    s->data_muted = value;
     return kOk;
   }
   return kErrControlId;
@@ -1283,7 +1286,8 @@ Status deviceDispatch(Device *d, uint32_t selector, uint32_t scalar_in,
                       uint32_t struct_in_bytes, const uint32_t *scalars,
                       uint32_t scalar_out, uint32_t struct_out_bytes,
                       uint32_t *scalar_out_values, const Asbd *asbd,
-                      uint32_t *result);
+                      uint32_t *result,
+                      const uint8_t *structure_input = nullptr);
 
 /* ------------------------------------------------------------------ */
 /* 16. Startup log                                                    */
@@ -1317,7 +1321,8 @@ struct Api {
   Status (*describe)(Device *);
   void (*snapshot)(const Device *, Snapshot *);
   Status (*dispatch)(Device *, uint32_t, uint32_t, uint32_t, const uint32_t *,
-                     uint32_t, uint32_t, uint32_t *, const Asbd *, uint32_t *);
+                     uint32_t, uint32_t, uint32_t *, const Asbd *, uint32_t *,
+                     const uint8_t *);
   void (*config_log)(const Device *, const LogSink *);
   int (*boot_arg_parse)(const BootArgOps *);
 };
@@ -1386,10 +1391,10 @@ static inline Status qcomAudioNullSinkDispatch(
     Device *d, uint32_t selector, uint32_t scalar_in,
     uint32_t struct_in_bytes, const uint32_t *scalars, uint32_t scalar_out,
     uint32_t struct_out_bytes, uint32_t *scalar_out_values, const Asbd *asbd,
-    uint32_t *result) {
+    uint32_t *result, const uint8_t *structure_input = nullptr) {
   return api.dispatch(d, selector, scalar_in, struct_in_bytes, scalars,
                       scalar_out, struct_out_bytes, scalar_out_values, asbd,
-                      result);
+                      result, structure_input);
 }
 static inline void qcomAudioNullSinkConfigLog(const Device *d,
                                               const LogSink *sink) {

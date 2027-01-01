@@ -15,8 +15,8 @@
 //      lines and the v3 config log
 //   4. newUserClient: type 0 opens, other types refused, null handler
 //   5. externalMethod selector 0..12, unknown selectors, wrong shapes
-//      (selector 4 follows kSelectorTable[4]: struct out exactly 8 bytes,
-//      scalar out at least 0), descriptor backed arguments, zero
+//      (selector 4: Q32.32 struct in; selector 8: N=1 struct in/out),
+//      descriptor backed arguments, zero
 //      allocation on the whole path
 //   6. clientMemoryForType: status page (40 B, live wire bytes), stream
 //      ring (65536 B, options 1), stream id mismatch, exchange / control
@@ -38,6 +38,7 @@
 #include <libkern/c++/OSNumber.h>
 #include <libkern/c++/OSString.h>
 #include <pexpert/pexpert.h>
+#include <mach/message.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -381,15 +382,73 @@ IOReturn selCall(IOUserClient *uc, uint32_t selector, SelArgs *s) {
 
 void buildAsbd(uint8_t out[40], uint32_t flags, uint64_t rate) {
   std::memset(out, 0, 40);
-  storeLe32(out + 0, kFourccLpcm);
-  storeLe32(out + 4, flags);
-  storeLe32(out + 8, kBytesPerPacket);
-  storeLe32(out + 12, kFramesPerPacket);
-  storeLe32(out + 16, kBytesPerFrame);
-  storeLe32(out + 20, kChannelsPerFrame);
-  storeLe32(out + 24, kBitsPerChannel);
-  storeLe32(out + 28, 0xaaaaaaaa); /* padding: must be ignored */
-  storeLe64(out + 32, rate);
+  storeLe64(out + 0, rate);
+  storeLe32(out + 8, kFourccLpcm);
+  storeLe32(out + 12, flags);
+  storeLe32(out + 16, kBytesPerPacket);
+  storeLe32(out + 20, kFramesPerPacket);
+  storeLe32(out + 24, kBytesPerFrame);
+  storeLe32(out + 28, kChannelsPerFrame);
+  storeLe32(out + 32, kBitsPerChannel);
+}
+
+void checkCvalWire(uint32_t controlId, uint32_t actualValue) {
+  uint8_t wire[64] = {};
+  uint8_t expected[64] = {
+      0,0x11,0,0, 0x40,0,0,0, 0,0,0,0, 0x04,0x01,0,0,
+      0,0,0,0, 0x6c,0x61,0x76,0x63, 0,0,0,0, 1,0,0,0,
+      0,0,0,0, 0x6c,0x61,0x76,0x63, 0,0,0,0, 0,0,0,0,
+      0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0};
+  for (uint32_t i = 0u; i < 4u; ++i) {
+    expected[32u+i] = static_cast<uint8_t>(controlId >> (8u*i));
+    expected[40u+i] = static_cast<uint8_t>(actualValue >> (8u*i));
+  }
+  int32_t option = 0;
+  uint32_t timeout = 1u;
+  CHECK(mock_note_copy(0u, wire, sizeof(wire), &option, &timeout) == 64u);
+  for (uint32_t i = 0u; i < sizeof(wire); ++i) { CHECK(wire[i] == expected[i]); }
+  CHECK(option == MACH_SEND_TIMEOUT);
+  CHECK(timeout == MACH_MSG_TIMEOUT_NONE);
+  uint8_t kernel[72] = {};
+  CHECK(mock_note_kernel_copy(0u, kernel, sizeof(kernel)) == 72u);
+  CHECK(loadLe32(kernel) == 19u && loadLe32(kernel + 4u) == 72u);
+  CHECK(loadLe64(kernel + 8u) == 0x104u && loadLe64(kernel + 16u) == 0u);
+  CHECK(loadLe32(kernel + 24u) == 0u && loadLe32(kernel + 28u) == kNoteCval);
+  for (uint32_t i = 24u; i < sizeof(wire); ++i) { CHECK(kernel[i+8u] == expected[i]); }
+}
+
+void testColdStartAbi() {
+  /* Deliberately first: never reset driver log budgets on this path. */
+  mock_set_boot_arg(kBootArg, 1, 1);
+  KimitkAudioNullSinkDevice *dev = new KimitkAudioNullSinkDevice;
+  CHECK(dev->init(nullptr));
+  CHECK(dev->start(nullptr));
+  CHECK(mock_log_contains("start ok") == 1u);
+  IOUserClient *uc = nullptr;
+  CHECK(dev->newUserClient(0, nullptr, 0, &uc) == kIOReturnSuccess);
+  CHECK(uc != nullptr);
+  if (uc != nullptr) {
+    CHECK(uc->registerNotificationPort(0x104u, 0u, io_user_reference_t(0)) == kIOReturnSuccess);
+    SelArgs s;
+    selInit(&s);
+    s.args.structureInputSize = 8u;
+    s.args.structureOutputSize = 4u;
+    storeLe32(s.structIn, kControlLevelId);
+    storeLe32(s.structIn + 4u, 37u);
+    mock_note_clear();
+    CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) == kIOReturnSuccess);
+    CHECK(loadLe32(s.structOut) == 37u);
+    checkCvalWire(kControlLevelId, 37u);
+    CHECK(mock_log_contains("start ok") == 1u);
+    CHECK(uc->clientClose() == kIOReturnSuccess);
+    uc->release();
+  }
+  dev->stop(nullptr);
+  dev->release();
+  mock_note_clear();
+  mock_log_clear();
+  mock_reset_boot_arg();
+  CHECK(mock_iomalloc_live() == 0u && mock_iolock_live() == 0u && mock_buf_live() == 0u);
 }
 
 /* ------------------------------------------------------------------ */
@@ -996,24 +1055,22 @@ void testEnabled() {
     s.args.structureInputSize = 31u;
     CHECK(selCall(uc, kSelectorPerformConfigChange, &s) == kIOReturnBadArgument);
 
-    /* selector 4: mapEngineStatus. kSelectorTable[4] = {4, 0, 0, 0, 8, 0, 1}:
-     * scalar_out exactly 0, struct_out exactly 8 bytes (variable=1 only
-     * relaxes the input side, which has minimum 0). The core itself
-     * returns kErrArgLength for a scalar_out count other than 0 (v3 test
-     * line 971), so the shell passes the count through unchanged. */
+    /* Selector 4 consumes an 8-byte nominal Q32.32 rate and no output.
+     * Status remains mapped exclusively through clientMemoryForType(0). */
     selInit(&s);
     s.args.scalarOutputCount = 1u;
     s.args.structureOutputSize = 8u;
     CHECK(selCall(uc, kSelectorMapEngineStatus, &s) == kIOReturnBadArgument);
     /* block 4 mapped the status page twice through clientMemoryForType 0 */
     CHECK(core != nullptr && core->status_maps == 2u);
-    /* struct only: 0 scalars is the table shape -> the core accepts it */
+    /* Supported fixed rate, zero scalar/struct outputs. */
     selInit(&s);
-    s.args.structureOutputSize = 8u;
+    s.args.structureInputSize = 8u;
+    storeLe64(s.structIn, sampleRateQ32(kSampleRateHz));
     CHECK(selCall(uc, kSelectorMapEngineStatus, &s) == kIOReturnSuccess);
-    CHECK(s.args.structureOutputSize == 8u);
-    CHECK(loadLe64(s.structOut) == kStatusV2Bytes);
-    CHECK(core != nullptr && core->status_maps == 3u);
+    CHECK(s.args.structureOutputSize == 0u);
+    CHECK(loadLe64(s.structIn) == sampleRateQ32(kSampleRateHz));
+    CHECK(core != nullptr && core->status_maps == 2u);
     /* the core's deviceMapMemory: output + input stream maps in block 4 */
     CHECK(core != nullptr && core->map_calls == 2u);
     /* scalar only (no struct out): the core shape check refuses */
@@ -1037,7 +1094,7 @@ void testEnabled() {
     CHECK(selCall(uc, kSelectorMapEngineStatus, &s) == kIOReturnBadArgument);
     CHECK(s.scalarsOut[0] == 0x55555555ull);
     CHECK(s.scalarsOut[1] == 0x66666666ull);
-    CHECK(core != nullptr && core->status_maps == 3u);
+    CHECK(core != nullptr && core->status_maps == 2u);
     /* an 8-byte output is requested but the buffer is null: shape
      * mismatch, never written through null */
     selInit(&s);
@@ -1046,32 +1103,36 @@ void testEnabled() {
     s.nullStructOut = true;
     CHECK(selCall(uc, kSelectorMapEngineStatus, &s) == kIOReturnBadArgument);
     CHECK(s.args.structureOutputSize == 8u);
-    CHECK(core != nullptr && core->status_maps == 3u);
-    /* a null 8-byte buffer with the table shape: the core sees 8 bytes
-     * through the size, succeeds, and the shell writes nothing through
-     * the null pointer (the size field is left untouched). */
+    CHECK(core != nullptr && core->status_maps == 2u);
+    /* Old output-only form is refused even with a null output pointer. */
     selInit(&s);
     s.args.structureOutputSize = 8u;
     s.nullStructOut = true;
-    CHECK(selCall(uc, kSelectorMapEngineStatus, &s) == kIOReturnSuccess);
+    CHECK(selCall(uc, kSelectorMapEngineStatus, &s) == kIOReturnBadArgument);
     CHECK(s.args.structureOutputSize == 8u);
-    CHECK(core != nullptr && core->status_maps == 4u);
+    CHECK(core != nullptr && core->status_maps == 2u);
     /* map_calls still only the two deviceMapMemory stream calls */
     CHECK(core != nullptr && core->map_calls == 2u);
 
-    /* selector 5: setStreamCurrentFormat, 40-byte ASBD */
+    /* selector 5: streamID + Q32.32-first, 40-byte wire format */
     selInit(&s);
+    s.args.scalarInputCount = 1u;
+    s.scalarsIn[0] = kDefaultStreamId;
     s.args.structureInputSize = 40u;
-    buildAsbd(s.structIn, kFormatFlags, kSampleRateBits);
+    buildAsbd(s.structIn, kFormatFlags, sampleRateQ32(kSampleRateHz));
     CHECK(selCall(uc, kSelectorSetStreamCurrentFormat, &s) == kIOReturnSuccess);
     CHECK(core != nullptr && core->format_changes == 1u);
 
     selInit(&s);
+    s.args.scalarInputCount = 1u;
+    s.scalarsIn[0] = kDefaultStreamId;
     s.args.structureInputSize = 40u;
-    buildAsbd(s.structIn, 0x00000004u, kSampleRateBits); /* flags mismatch */
+    buildAsbd(s.structIn, 0x00000004u, sampleRateQ32(kSampleRateHz)); /* flags mismatch */
     CHECK(selCall(uc, kSelectorSetStreamCurrentFormat, &s) == kIOReturnUnsupported);
 
     selInit(&s);
+    s.args.scalarInputCount = 1u;
+    s.scalarsIn[0] = kDefaultStreamId;
     s.args.structureInputSize = 40u;
     buildAsbd(s.structIn, kFormatFlags, sampleRateQ32(44100u));
     CHECK(selCall(uc, kSelectorSetStreamCurrentFormat, &s) == kIOReturnUnsupported);
@@ -1146,53 +1207,58 @@ void testEnabled() {
     s.scalarsIn[0] = kDefaultStreamId;
     CHECK(selCall(uc, kSelectorMapIOBufferForStream, &s) == kIOReturnBadArgument);
 
-    /* selector 10: startIOWithFlags {flags} */
+    /* selector 10: observed 1-in/1-out; no invented return semantics. */
     selInit(&s);
     s.args.scalarInputCount = 1u;
+    s.args.scalarOutputCount = 1u;
+    s.scalarsOut[0] = 0x55555555u;
     s.scalarsIn[0] = 0u;
-    CHECK(selCall(uc, kSelectorStartIOWithFlags, &s) == kIOReturnSuccess);
-    CHECK(core != nullptr && core->start_io_calls == 1u);
-    CHECK(core != nullptr && core->sink.io_running == 1u);
+    CHECK(selCall(uc, kSelectorStartIOWithFlags, &s) == kIOReturnUnsupported);
+    CHECK(core != nullptr && core->start_io_calls == 0u);
+    CHECK(core != nullptr && core->sink.io_running == 0u);
+    CHECK(core != nullptr && core->sink.start_io_flags == 0u);
+    CHECK(s.scalarsOut[0] == 0x55555555u);
+
+    selInit(&s);
+    s.args.scalarInputCount = 1u;
+    s.args.scalarOutputCount = 1u;
+    s.scalarsIn[0] = 7u;
+    CHECK(selCall(uc, kSelectorStartIOWithFlags, &s) == kIOReturnUnsupported);
     CHECK(core != nullptr && core->sink.start_io_flags == 0u);
 
-    selInit(&s);
-    s.args.scalarInputCount = 1u;
-    s.scalarsIn[0] = 7u;
-    CHECK(selCall(uc, kSelectorStartIOWithFlags, &s) == kIOReturnSuccess);
-    CHECK(core != nullptr && core->sink.start_io_flags == 7u);
-
-    /* P3: selector 8 is answered through the selector 2 path: two scalars
-     * in (control id, value), one scalar out; extra scalars ignored; a
-     * struct argument or too few scalars is a shape mismatch. */
+    /* Selector 8 N=1: exactly 8B struct input, >=4B struct output,
+     * zero scalars. Extra output capacity is not an extra value. */
     {
       const uint32_t extBefore = native_qcom_audio_stats.selector_ext_ok;
       selInit(&s);
-      s.args.scalarInputCount = 2u;
-      s.args.scalarOutputCount = 1u;
-      s.scalarsIn[0] = kControlLevelId;
-      s.scalarsIn[1] = 60u;
+      s.args.structureInputSize = 8u;
+      s.args.structureOutputSize = 4u;
+      storeLe32(s.structIn, kControlLevelId);
+      storeLe32(s.structIn + 4u, 60u);
       CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) == kIOReturnSuccess);
-      CHECK(s.scalarsOut[0] == 60u);
+      CHECK(loadLe32(s.structOut) == 60u);
+      CHECK(s.args.structureOutputSize == 4u);
       CHECK(core != nullptr && deviceLevel(core) == 60u);
       CHECK(native_qcom_audio_stats.selector_ext_ok == extBefore + 1u);
-      CHECK(mock_log_contains("selector 8 ok via the selector 2 path") == 1u);
-      /* extra input scalars are ignored */
+      CHECK(mock_log_contains("selector 8 ok: N=1 struct") == 1u);
+      /* Larger output capacity still returns exactly one actual value. */
       selInit(&s);
-      s.args.scalarInputCount = 4u;
-      s.args.scalarOutputCount = 2u;
-      s.scalarsIn[0] = kControlLevelId;
-      s.scalarsIn[1] = 61u;
-      s.scalarsIn[2] = 0xdead;
-      s.scalarsIn[3] = 0xbeef;
+      s.args.structureInputSize = 8u;
+      s.args.structureOutputSize = 8u;
+      storeLe32(s.structIn, kControlLevelId);
+      storeLe32(s.structIn + 4u, 61u);
+      storeLe32(s.structOut + 4u, 0xdeadbeefu);
       CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) == kIOReturnSuccess);
-      CHECK(s.scalarsOut[0] == 61u);
+      CHECK(loadLe32(s.structOut) == 61u);
+      CHECK(loadLe32(s.structOut + 4u) == 0xdeadbeefu);
+      CHECK(s.args.structureOutputSize == 4u);
       CHECK(native_qcom_audio_stats.selector_ext_ok == extBefore + 2u);
       /* core refusal through the same path (level 101) */
       selInit(&s);
-      s.args.scalarInputCount = 2u;
-      s.args.scalarOutputCount = 1u;
-      s.scalarsIn[0] = kControlLevelId;
-      s.scalarsIn[1] = 101u;
+      s.args.structureInputSize = 8u;
+      s.args.structureOutputSize = 4u;
+      storeLe32(s.structIn, kControlLevelId);
+      storeLe32(s.structIn + 4u, 101u);
       CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) == kIOReturnBadArgument);
       CHECK(native_qcom_audio_stats.selector_ext_ok == extBefore + 2u);
     }
@@ -1214,24 +1280,25 @@ void testEnabled() {
     s.args.scalarInputCount = 2u;
     CHECK(selCall(uc, kSelectorSelector9, &s) == kIOReturnBadArgument);
     selInit(&s);
+    s.args.scalarInputCount = 1u;
+    s.args.scalarOutputCount = 1u;
     CHECK(selCall(uc, kSelectorSelector11, &s) == kIOReturnUnsupported);
-    /* selector 12 table shape: one scalar in, an 8-byte struct out. The
-     * shell passes the 8-byte size to the core, which refuses selector 12
-     * with kErrSelector; nothing is written to the (null) output */
+    /* Selector 12 takes 2 scalars, second Q32.32; semantics fail closed. */
+    selInit(&s);
+    s.args.scalarInputCount = 2u;
+    s.scalarsIn[1] = sampleRateQ32(kSampleRateHz);
+    CHECK(selCall(uc, kSelectorSelector12, &s) == kIOReturnUnsupported);
+    /* Old 1-scalar/8-byte-output form is a shape mismatch. */
     selInit(&s);
     s.args.scalarInputCount = 1u;
     s.args.structureOutputSize = 8u;
-    CHECK(selCall(uc, kSelectorSelector12, &s) == kIOReturnUnsupported);
-    /* 12 with a second shape (2 scalars, no struct): shape mismatch */
-    selInit(&s);
-    s.args.scalarInputCount = 2u;
     CHECK(selCall(uc, kSelectorSelector12, &s) == kIOReturnBadArgument);
     /* Calls in this block: selector 8 with 0 scalars and with an 8-byte
      * struct out (2 shape mismatches, never reach the core), 9 in=3
      * (table shape: core refuses kErrSelector, counted), 9 in=2 (shape
-     * mismatch, never reaches the core), 11 in=0 (table shape: core
-     * refuses, counted), 12 in=1 + 8-byte struct out (table shape: core
-     * refuses, counted), 12 in=2 (shape mismatch, never reaches the
+     * mismatch, never reaches the core), 11 in=1/out=1 (core
+     * refuses, counted), 12 in=2 (core refuses, counted),
+     * 12 in=1 + 8-byte struct out (shape mismatch, never reaches the
      * core) = 7 selector_unknown: 3 refused by the core, 4 shape
      * mismatches */
     CHECK(native_qcom_audio_stats.selector_unknown == unknownBefore + 7u);
@@ -1245,9 +1312,11 @@ void testEnabled() {
      * "shape mismatch, UNVERIFIED selector" is logged by selectors 9 and
      * 12 shape mismatches = 2 */
     CHECK(mock_log_contains("shape mismatch, UNVERIFIED selector") == 2u);
-    /* 11 with its table shape (0 scalars): the core refuses with
+    /* 11 with its observed table shape: the core refuses with
      * kErrSelector, the shell logs and counts the reason */
     selInit(&s);
+    s.args.scalarInputCount = 1u;
+    s.args.scalarOutputCount = 1u;
     CHECK(selCall(uc, kSelectorSelector11, &s) == kIOReturnUnsupported);
     CHECK(native_qcom_audio_stats.selector_refused_11 == 2u);
     CHECK(mock_log_contains("selector 11 refused with kErrSelector") == 2u);
@@ -1319,13 +1388,12 @@ void testEnabled() {
     CHECK(mock_iomalloc_total() == allocBase);
     CHECK(mock_buf_total() == bufBase);
     CHECK(mock_iolock_total() == lockBase);
-    /* 57 externalMethod calls: ok 20 (selector 8 answered twice), refused
-     * unknown 8 (6 shape mismatches + 2 out of range), the rest shell or
-     * core refusals. */
+    /* Exact accounting for these 57 calls: 17 successes, 10 unsupported
+     * semantic/shape refusals, 30 other failures. No calls are dropped. */
     CHECK(native_qcom_audio_stats.external_calls == 57u);
-    CHECK(native_qcom_audio_stats.selector_ok == 20u);
-    CHECK(native_qcom_audio_stats.selector_unknown == 8u);
-    CHECK(native_qcom_audio_stats.selector_failed == 29u);
+    CHECK(native_qcom_audio_stats.selector_ok == 17u);
+    CHECK(native_qcom_audio_stats.selector_unknown == 10u);
+    CHECK(native_qcom_audio_stats.selector_failed == 30u);
     CHECK(native_qcom_audio_stats.selector_failed + native_qcom_audio_stats.selector_ok +
               native_qcom_audio_stats.selector_unknown ==
           native_qcom_audio_stats.external_calls);
@@ -1344,17 +1412,15 @@ void testEnabled() {
     CHECK(statLines == 57u);
     CHECK(statLines <= kLogLinesSelectorStatBudget);
     CHECK(mock_log_contains("sel=0 in=0 out=0 rc=0") == 1u);
-    /* selector 4 with an 8-byte struct out succeeds twice (two map
-     * engine status calls); the null 8-byte buffer (rc=3758097090) is
-     * a shape refusal */
-    CHECK(mock_log_contains("sel=4 in=0 out=0 rc=0") == 2u);
+    /* Selector 4 succeeds only for the supported 8-byte rate input. */
+    CHECK(mock_log_contains("sel=4 in=0 out=0 rc=0") == 1u);
     CHECK(mock_log_contains("sel=9 in=3 out=0 rc=3758097095") == 1u);
     /* every failed core call (status != kOk and not kErrSelector, not a
      * selector 9/11/12 refusal, not a shape mismatch of 8 or 4) logs one
      * "core status" line: selector 2 (2, 3, 3, 3, 2 x5, 11 x2), 3 (11),
-     * 5 (5, 5, 11), 6 (6), 7 (6, 11), 8 (3) = 13, bounded by the 32-line
+     * 5 (5, 11), 6 (6), 7 (6, 11), 8 (3) = 12, bounded by the 32-line
      * selector failure budget */
-    CHECK(mock_log_contains("core status") == 13u);
+    CHECK(mock_log_contains("core status") == 12u);
     /* selectors 9 and 12 shape mismatches (2), plus selector 8's own
      * "selector 8 shape mismatch" line x2 (separate string) */
     CHECK(mock_log_contains("shape mismatch, UNVERIFIED selector") == 2u);
@@ -1383,11 +1449,10 @@ void testEnabled() {
 
     /* V2 selector order: every selector call has its sel= line, and the
      * calls 0, 4, 5 and 7 each have at least one success (rc=0). The
-     * refusals of 8 / 9 / 11 / 12 are not successes: no sel= line of
-     * those selectors carries rc=0. */
+     * valid N=1 selector 8 calls succeed; unverified 9/10/11/12 do not. */
     CHECK(mock_log_contains("sel=0 in=0 out=0 rc=0") == 1u);
-    CHECK(mock_log_contains("sel=4 in=0 out=0 rc=0") == 2u);
-    CHECK(mock_log_contains("sel=5 in=0 out=0 rc=0") == 1u);
+    CHECK(mock_log_contains("sel=4 in=0 out=0 rc=0") == 1u);
+    CHECK(mock_log_contains("sel=5 in=1 out=0 rc=0") == 1u);
     CHECK(mock_log_contains("sel=7 in=3 out=2 rc=0") == 2u);
     CHECK(mock_log_contains("sel=7 in=2 out=0 rc=3758097090") == 1u);
     {
@@ -1503,7 +1568,7 @@ void testEnabled() {
     const uint32_t notesBefore = native_qcom_audio_stats.notes_sent;
     const uint32_t cvalBefore = native_qcom_audio_stats.note_cval;
     const uint32_t propBefore = native_qcom_audio_stats.note_prop;
-    CHECK(cvalBefore > 0u && propBefore > 0u);
+    CHECK(cvalBefore > 0u && propBefore == 0u);
     SelArgs s;
     selInit(&s);
     s.args.scalarInputCount = 2u;
@@ -1514,29 +1579,53 @@ void testEnabled() {
     CHECK(s.scalarsOut[0] == 37u);
     CHECK(mock_note_count() == 1u);
     CHECK(mock_note_contains(kNoteCval) == 1u);
-    CHECK(mock_log_contains("Y35A-AUDIO: 4CC 6376616c sent via mach_msg_send_from_kernel_with_options") >= 1u);
-    CHECK(native_qcom_audio_stats.note_cval == cvalBefore + 1u);
-    CHECK(native_qcom_audio_stats.notes_sent == notesBefore + 1u);
+    checkCvalWire(kControlLevelId, 37u);
     {
-      uint32_t port = 0u;
+      uint32_t port = 0u, type = 0u;
       unsigned long ref = 0ul;
-      uint32_t type = 0u;
       CHECK(mock_note_get(0u, &port, &ref, &type) == 1);
-      CHECK(port == 0x104u);  /* the LP64 overload registered this port */
+      CHECK(port == 0x104u);
       CHECK(type == kNoteCval);
       CHECK(ref == 0ul);
     }
+    for (uint32_t bad = 0u; bad < 10u; ++bad) {
+      selInit(&s);
+      s.args.structureInputSize = 8u;
+      s.args.structureOutputSize = 4u;
+      storeLe32(s.structIn, kControlLevelId);
+      storeLe32(s.structIn + 4u, 38u);
+      std::memset(s.structOut, 0xa5, sizeof(s.structOut));
+      if (bad == 0u) { s.args.structureInputSize = 7u; }
+      if (bad == 1u) { s.args.structureInputSize = 12u; }
+      if (bad == 2u) { s.args.structureOutputSize = 3u; }
+      if (bad == 3u) { s.nullStructIn = true; }
+      if (bad == 4u) { s.nullStructOut = true; }
+      if (bad == 5u) { s.args.scalarInputCount = 2u; s.args.scalarOutputCount = 1u; }
+      if (bad == 6u) { storeLe32(s.structIn, 999u); }
+      if (bad == 7u) { storeLe32(s.structIn + 4u, 101u); }
+      if (bad == 8u) { s.args.structureInputDescriptor = reinterpret_cast<IOMemoryDescriptor *>(1); }
+      if (bad == 9u) { s.args.structureOutputDescriptor = reinterpret_cast<IOMemoryDescriptor *>(1); }
+      mock_note_clear();
+      CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) != kIOReturnSuccess);
+      CHECK(deviceLevel(dev->device()) == 37u);
+      CHECK(mock_note_count() == 0u);
+      for (uint32_t i = 0u; i < sizeof(s.structOut); ++i) { CHECK(s.structOut[i] == 0xa5); }
+    }
+    CHECK(mock_log_contains("Y35A-AUDIO: 4CC 6376616c sent via mach_msg_send_from_kernel_with_options") >= 1u);
+    CHECK(native_qcom_audio_stats.note_cval == cvalBefore + 1u);
+    CHECK(native_qcom_audio_stats.notes_sent == notesBefore + 1u);
     /* selector 8 (extended set control value) sends the same cval note */
     mock_note_clear();
     selInit(&s);
-    s.args.scalarInputCount = 2u;
-    s.args.scalarOutputCount = 1u;
-    s.scalarsIn[0] = kControlLevelId;
-    s.scalarsIn[1] = 38u;
+    s.args.structureInputSize = 8u;
+    s.args.structureOutputSize = 4u;
+    storeLe32(s.structIn, kControlLevelId);
+    storeLe32(s.structIn + 4u, 38u);
     CHECK(selCall(uc, kSelectorSetControlValueExtended, &s) == kIOReturnSuccess);
     CHECK(mock_note_count() == 1u && mock_note_contains(kNoteCval) == 1u);
     CHECK(native_qcom_audio_stats.note_cval == cvalBefore + 2u);
-    /* a mute change sends prop; a non control selector sends nothing */
+    checkCvalWire(kControlLevelId, 38u);
+    /* A mute value change is cval, never a property-selector payload. */
     mock_note_clear();
     selInit(&s);
     s.args.scalarInputCount = 2u;
@@ -1544,8 +1633,9 @@ void testEnabled() {
     s.scalarsIn[0] = kControlMuteId;
     s.scalarsIn[1] = 1u;
     CHECK(selCall(uc, kSelectorSetControlValue, &s) == kIOReturnSuccess);
-    CHECK(mock_note_count() == 1u && mock_note_contains(kNoteProp) == 1u);
-    CHECK(native_qcom_audio_stats.note_prop == propBefore + 1u);
+    CHECK(mock_note_count() == 1u && mock_note_contains(kNoteCval) == 1u);
+    CHECK(native_qcom_audio_stats.note_prop == propBefore);
+    checkCvalWire(kControlMuteId, 1u);
     /* restore unmuted and full level (the following checks read them) */
     selInit(&s);
     s.args.scalarInputCount = 2u;
@@ -1745,6 +1835,7 @@ int main() {
   mock_register_meta(OSArray::metaClass());
   mock_register_meta(OSDictionary::metaClass());
 
+  testColdStartAbi();
   testGateDecision();
   testDefaultOff();
   testEnabled();

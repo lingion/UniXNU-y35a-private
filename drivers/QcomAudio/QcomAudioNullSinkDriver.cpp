@@ -26,8 +26,8 @@
 //
 // Four kernel-side facts are unverified (v3 report section 4.4): the
 // IOAudio2Device registration match, the Engine Running offset, the 4CC
-// notifications and the semantics of selectors 0 / 1 / 9 / 11 (and the
-// 8 / 12 handlers). Each one is logged with an "UNVERIFIED" line under a
+// non-cval notifications and the semantics of selectors 0/1/9/10/11/12.
+// Each is logged with an "UNVERIFIED" line under a
 // per-event budget and answered with a safe return code; none is faked.
 
 #include <IOKit/IOBufferMemoryDescriptor.h>
@@ -141,7 +141,7 @@ const char kLogNoteSentPre[] = "4CC ";
 const char kLogNoteSentPost[] =
     " sent via mach_msg_send_from_kernel_with_options\n";
 const char kLogSelExt[] =
-    "selector 8 ok via the selector 2 path, semantics UNVERIFIED";
+    "selector 8 ok: N=1 struct control/value -> actual value";
 const char kLogSel9[] =
     "selector 9 refused with kErrSelector: UNVERIFIED, no handler on 16G102";
 const char kLogSel11[] =
@@ -1359,14 +1359,14 @@ void KimitkAudioNullSinkUserClient::clearNotificationPort() {
   }
 }
 
-/* P3: send one 4CC notification through XNU 4903's
- * mach_msg_send_from_kernel_with_options (non-blocking, same path as
- * HidShimEventService). The 4CC travels in msgh_id (still UNVERIFIED on
- * 16G102). No port registered: the note is skipped and counted. */
+/* 16G102 user cval: 24B header + 4B zero + 4B count + 32B record.
+ * XNU 4903 LP64 kernel header is 32B (ipc_port_t pointers); send 72B.
+ * ipc_kmsg_put shrinks only that header by 8B, yielding the 64B user ABI.
+ * Other notification bodies remain unverified. All sends keep COPY_SEND
+ * and zero-wait timeout; absent ports and failures retain their counters. */
 void KimitkAudioNullSinkUserClient::emitNote(uint32_t fourcc, uint32_t ref,
                                              uint32_t controlId) {
   using namespace qcom_audio_nullsink_driver;
-  (void)ref;
   if (_notifyPort == MACH_PORT_NULL) {
     native_qcom_audio_stats.note_skipped++;
     if (budgetAllow(kLogNote)) {
@@ -1375,15 +1375,42 @@ void KimitkAudioNullSinkUserClient::emitNote(uint32_t fourcc, uint32_t ref,
     }
     return;
   }
-  mach_msg_header_t msg;
+  struct ValueRecord {
+    uint8_t control_id[4], type[4], actual_value[4], zero[20];
+  };
+  struct ValueMessage {
+    mach_msg_header_t header;
+    uint8_t reserved0[4], count[4];
+    ValueRecord record;
+  };
+  static_assert(sizeof(mach_msg_header_t) == 32u, "XNU 4903 LP64 kernel header");
+  static_assert(sizeof(ValueRecord) == 32u, "16G102 record stride");
+  static_assert(offsetof(ValueRecord, type) == 4u, "record type");
+  static_assert(offsetof(ValueRecord, actual_value) == 8u, "record value");
+  static_assert(offsetof(ValueMessage, count) == 0x24u, "kernel record count");
+  static_assert(offsetof(ValueMessage, record) == 0x28u, "kernel record base");
+  static_assert(sizeof(ValueMessage) == 72u, "kernel single-record cval");
+  static_assert(offsetof(ValueMessage, count) - 8u == 0x1cu, "user record count");
+  static_assert(offsetof(ValueMessage, record) - 8u == 0x20u, "user record base");
+  static_assert(sizeof(ValueMessage) - 8u == 64u, "user single-record cval");
+  ValueMessage note = {};
+  mach_msg_header_t &msg = note.header;
+  const mach_msg_size_t sendSize = static_cast<mach_msg_size_t>(
+      fourcc == kNoteCval ? sizeof(note) : sizeof(msg));
   msg.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
-  msg.msgh_size = static_cast<mach_msg_size_t>(sizeof(msg));
+  msg.msgh_size = sendSize;
   msg.msgh_remote_port = _notifyPort;
   msg.msgh_local_port = MACH_PORT_NULL;
   msg.msgh_voucher_port = MACH_PORT_NULL;
   msg.msgh_id = static_cast<mach_msg_id_t>(fourcc);
+  if (fourcc == kNoteCval) {
+    qcom_audio_nullsink::storeLe32(note.count, 1u);
+    qcom_audio_nullsink::storeLe32(note.record.control_id, controlId);
+    qcom_audio_nullsink::storeLe32(note.record.type, kNoteCval);
+    qcom_audio_nullsink::storeLe32(note.record.actual_value, ref);
+  }
   const mach_msg_return_t kr = mach_msg_send_from_kernel_with_options(
-      &msg, static_cast<mach_msg_size_t>(sizeof(msg)), MACH_SEND_TIMEOUT,
+      &msg, sendSize, MACH_SEND_TIMEOUT,
       MACH_MSG_TIMEOUT_NONE);
   if (kr != MACH_MSG_SUCCESS) {
     native_qcom_audio_stats.note_refused++;
@@ -1403,10 +1430,16 @@ void KimitkAudioNullSinkUserClient::emitNote(uint32_t fourcc, uint32_t ref,
   } else if (fourcc == kNoteCval) {
     native_qcom_audio_stats.note_cval++;
   }
-  (void)controlId;
   if (budgetAllow(kLogNote)) {
-    IOLog("%s%s%x%s", kLogPrefix, kLogNoteSentPre,
-          static_cast<unsigned>(fourcc), kLogNoteSentPost);
+    if (fourcc == kNoteCval) {
+      IOLog("%s%s%x sent via mach_msg_send_from_kernel_with_options "
+            "control=%u actual=%u kernel_bytes=%u wire_bytes=64\n", kLogPrefix, kLogNoteSentPre,
+            static_cast<unsigned>(fourcc), static_cast<unsigned>(controlId),
+            static_cast<unsigned>(ref), static_cast<unsigned>(sendSize));
+    } else {
+      IOLog("%s%s%x%s", kLogPrefix, kLogNoteSentPre,
+            static_cast<unsigned>(fourcc), kLogNoteSentPost);
+    }
   }
 }
 
@@ -1439,10 +1472,8 @@ IOReturn KimitkAudioNullSinkUserClient::clientMemoryForType(
  * P1: every call is logged with one budgeted statistics line
  *   Y35A-AUDIO: sel=<n> in=<n> out=<n> rc=<n>
  * (in / out are the scalar counts the HAL passed, rc is the IOReturn).
- * P3: selector 8 is answered through the selector 2 path (set control
- * value; two scalars in, one scalar out, extra scalars ignored). The core
- * keeps 8 / 9 / 11 / 12 refused with kErrSelector. Selectors 9, 11 and 12
- * stay refused here with their reason logged and counted. */
+ * Selector 8 supports the observed N=1 struct contract. Selectors
+ * 9/10/11/12 fail closed until their semantics are established. */
 IOReturn KimitkAudioNullSinkUserClient::externalMethod(
     uint32_t selector, IOExternalMethodArguments *args,
     IOExternalMethodDispatch *dispatch, OSObject *target, void *reference) {
@@ -1510,51 +1541,48 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
 
   uint32_t scalars[kScalarMax] = {0u, 0u, 0u, 0u};
   for (uint32_t i = 0u; i < args->scalarInputCount; ++i) {
+    /* Selector 12's second argument is Q32.32. All implemented scalar
+     * payloads are u32 and must not silently alias a different ID/value. */
+    if (args->scalarInput[i] > 0xffffffffull &&
+        !(selector == kSelectorSelector12 && i == 1u)) {
+      native_qcom_audio_stats.selector_failed++;
+      return kIOReturnBadArgument;
+    }
     scalars[i] = static_cast<uint32_t>(args->scalarInput[i]);
   }
   uint32_t scalarIn = args->scalarInputCount;
   const uint32_t structIn = static_cast<uint32_t>(args->structureInputSize);
   uint32_t scalarOut = args->scalarOutputCount;
-  /* The v3 selector table has exactly one struct output: selector 4,
-   * exactly 8 bytes (variable shape: scalar output at least 0). Every
-   * other shape is a shape mismatch. A structure output buffer that is
-   * requested (size non-zero) but null is malformed: the size is passed
-   * through so the core refuses the shape and nothing is written through
-   * the null buffer. Any other selector asking for a struct output passes
-   * its real size through so the core refuses the shape. */
-  uint32_t structOut = 0u;
-  if (args->structureOutputSize != 0u) {
-    if (args->structureOutput != nullptr &&
-        selector == kSelectorMapEngineStatus && args->structureOutputSize >= 8u) {
-      structOut = 8u;
-    } else {
-      structOut = static_cast<uint32_t>(args->structureOutputSize);
-    }
-  }
-
-  /* P3: selector 8 (set control value, extended) uses the selector 2
-   * shape: at least two scalars in (control id, value; extra scalars are
-   * ignored), at least one scalar out, no struct in or out. */
+  uint32_t structOut = static_cast<uint32_t>(args->structureOutputSize);
   const bool extended = (selector == kSelectorSetControlValueExtended);
-  uint32_t coreSelector = selector;
+  const uint8_t *structureInput = static_cast<const uint8_t *>(args->structureInput);
+  uint8_t controlInput[8] = {};
+  if ((structIn != 0u && args->structureInput == nullptr) ||
+      (structOut != 0u && args->structureOutput == nullptr)) {
+    native_qcom_audio_stats.selector_failed++;
+    return kIOReturnBadArgument;
+  }
+  /* Validate every output before the setter. N>1 is explicitly rejected,
+   * so no partial batch or silently ignored control value is possible. */
   if (extended) {
-    if (scalarIn < 2u || scalarOut < 1u || structIn != 0u ||
-        structOut != 0u) {
+    if (scalarIn != 0u || scalarOut != 0u || structIn != 8u ||
+        structOut < 4u) {
       native_qcom_audio_stats.selector_unknown++;
       if (budgetAllow(kLogSelectorNote)) {
-        IOLog("%sselector 8 shape mismatch: two scalars in (control id, "
-              "value), one scalar out\n", kLogPrefix);
+        IOLog("%sselector 8 shape mismatch: N=1 needs 8B struct in, "
+              "4B struct out, zero scalars\n", kLogPrefix);
       }
       return kIOReturnBadArgument;
     }
-    coreSelector = kSelectorSetControlValue;
-    scalarIn = 2u;
-    scalarOut = 1u;
+    structOut = 4u;
+    for (uint32_t i = 0u; i < sizeof(controlInput); ++i) {
+      controlInput[i] = structureInput[i];
+    }
+    structureInput = controlInput;
   }
 
-  /* Selector 5: the 40-byte ASBD, decoded field by field in the
-   * QcomAudioNullSinkV3 Asbd order. The wire field offsets are unverified
-   * (CI item); this is the v3 struct layout. */
+  /* 16G102 selector 5 wire layout is Q32.32 rate first, followed by
+   * eight u32 fields. It is not the internal Asbd/double layout. */
   Asbd asbd;
   const Asbd *asbdPtr = nullptr;
   if (selector == kSelectorSetStreamCurrentFormat && structIn == 40u) {
@@ -1563,14 +1591,18 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
       return kIOReturnBadArgument;
     }
     const uint8_t *p = static_cast<const uint8_t *>(args->structureInput);
-    asbd.format_id = loadLe32(p + 0u);
-    asbd.format_flags = loadLe32(p + 4u);
-    asbd.bytes_per_packet = loadLe32(p + 8u);
-    asbd.frames_per_packet = loadLe32(p + 12u);
-    asbd.bytes_per_frame = loadLe32(p + 16u);
-    asbd.channels_per_frame = loadLe32(p + 20u);
-    asbd.bits_per_channel = loadLe32(p + 24u);
-    asbd.sample_rate.bits = loadLe64(p + 32u);
+    if (checkSampleRate(loadLe64(p)) != kOk) {
+      native_qcom_audio_stats.selector_failed++;
+      return kIOReturnUnsupported;
+    }
+    asbd.format_id = loadLe32(p + 8u);
+    asbd.format_flags = loadLe32(p + 12u);
+    asbd.bytes_per_packet = loadLe32(p + 16u);
+    asbd.frames_per_packet = loadLe32(p + 20u);
+    asbd.bytes_per_frame = loadLe32(p + 24u);
+    asbd.channels_per_frame = loadLe32(p + 28u);
+    asbd.bits_per_channel = loadLe32(p + 32u);
+    asbd.sample_rate.bits = kSampleRateBits;
     asbdPtr = &asbd;
   }
 
@@ -1581,18 +1613,17 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
   const Status st =
       (dev == nullptr)
           ? kErrNull
-          : qcomAudioNullSinkDispatch(dev, coreSelector, scalarIn, structIn,
+          : qcomAudioNullSinkDispatch(dev, selector, scalarIn, structIn,
                                       scalars, scalarOut, structOut,
-                                      scalarOutValues, asbdPtr, &result);
+                                      scalarOutValues, asbdPtr, &result,
+                                      structureInput);
   if (st == kOk) {
     for (uint32_t i = 0u; i < scalarOut; ++i) {
       args->scalarOutput[i] = scalarOutValues[i];
     }
-    if (coreSelector == kSelectorMapEngineStatus && structOut == 8u &&
-        args->structureOutput != nullptr) {
-      storeLe64(static_cast<uint8_t *>(args->structureOutput),
-                static_cast<uint64_t>(scalarOutValues[0]));
-      args->structureOutputSize = 8u;
+    if (extended) {
+      storeLe32(static_cast<uint8_t *>(args->structureOutput), scalarOutValues[0]);
+      args->structureOutputSize = 4u;
     }
     /* P3: running state and the 4CC notifications follow the core
      * result, under the same lock as the selector itself. */
@@ -1627,10 +1658,9 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
         ((dev->sink.active != 0u) || (dev->input_stream_active != 0u));
     const bool isRunning = (native_qcom_audio_stats.is_running != 0u);
     const bool isControl = (selector == kSelectorSetControlValue) || extended;
-    const uint32_t controlId = isControl ? scalars[0] : 0u;
-    const bool muteChanged = isControl &&
-                             (controlId == kControlMuteId ||
-                              controlId == kControlDataMuteId);
+    const uint32_t controlId = isControl
+        ? (extended ? loadLe32(structureInput)
+                    : scalars[0]) : 0u;
     _owner->unlockState();
     if (isStreamActive) {
       if (wantStreamPump) {
@@ -1646,11 +1676,8 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
         IOLog("%s%s\n", kLogPrefix, kLogSelExt);
       }
     }
-    if (controlId == kControlLevelId) {
+    if (isControl) {
       emitNote(kNoteCval, scalarOutValues[0], controlId);
-    }
-    if (muteChanged) {
-      emitNote(kNoteProp, scalarOutValues[0], controlId);
     }
     if (budgetAllow(kLogHandshake)) {
       IOLog("%shandshake sel=%u in=%u/%u out=%u/%u rc=0 ext=%u ok=%u fail=%u "
@@ -1667,6 +1694,14 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
   }
 
   _owner->unlockState();
+  if (st == kErrSelector && selector == kSelectorStartIOWithFlags) {
+    native_qcom_audio_stats.selector_unknown++;
+    if (budgetAllow(kLogSelectorNote)) {
+      IOLog("%sselector 10 refused with kErrSelector: semantics UNVERIFIED\n",
+            kLogPrefix);
+    }
+    return kIOReturnUnsupported;
+  }
   if (st == kErrSelector && selector == kSelectorSelector9) {
     native_qcom_audio_stats.selector_unknown++;
     native_qcom_audio_stats.selector_refused_9++;
@@ -1707,11 +1742,7 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
     }
     return kIOReturnBadArgument;
   }
-  if (selector == kSelectorMapEngineStatus && st == kErrArgLength) {
-    /* Shape mismatch of selector 4: a struct output of a size other than
-     * 8 bytes (including a requested but null 8-byte buffer), or a scalar
-     * output count below the table minimum. The scalar output count is
-     * passed through unchanged; the core table decides. */
+  if (selector == kSelectorSetNominalSampleRate && st == kErrArgLength) {
     native_qcom_audio_stats.selector_failed++;
     return kIOReturnBadArgument;
   }

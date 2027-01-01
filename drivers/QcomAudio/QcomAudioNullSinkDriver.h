@@ -266,7 +266,8 @@ class KimitkAudioNullSinkUserClient : public IOAudio2DeviceUserClient {
   KimitkAudioNullSinkDevice *_owner;
   bool _closed; /* clientClose() ran: noteClientClosed() sent once */
   /* P3: port registered by registerNotificationPort(); the 4CC goes into
-   * msg.msgh_id via mach_msg_send_from_kernel_with_options(). */
+   * msg.msgh_id via mach_msg_send_from_kernel_with_options(); cval also
+   * carries the verified count and 32-byte control/value record. */
   mach_port_t _notifyPort;
   UInt32 _notifyType;
 };

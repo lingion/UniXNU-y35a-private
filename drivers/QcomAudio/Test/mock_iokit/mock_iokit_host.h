@@ -87,6 +87,10 @@ int mock_note_get(uint32_t index, uint32_t *port, unsigned long *ref,
                   uint32_t *type);
 uint32_t mock_note_contains(uint32_t fourcc);
 void mock_note_clear();
+uint32_t mock_note_copy(uint32_t index, uint8_t *out, uint32_t capacity,
+                        int32_t *option, uint32_t *timeout);
+void mock_note_set_send_result(int32_t result);
+uint32_t mock_note_kernel_copy(uint32_t index, uint8_t *out, uint32_t capacity);
 }
 
 #endif  // MOCK_IOKIT_HOST_H

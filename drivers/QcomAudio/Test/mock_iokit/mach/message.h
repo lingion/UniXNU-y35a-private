@@ -25,10 +25,12 @@ typedef int32_t mach_msg_return_t;
 struct mach_msg_header_t {
   mach_msg_bits_t msgh_bits;
   mach_msg_size_t msgh_size;
-  mach_port_t msgh_remote_port;
-  mach_port_t msgh_local_port;
-  mach_port_t msgh_voucher_port;
+  /* Kernel LP64 rights are pointers; voucher remains a 32-bit name. */
+  uintptr_t msgh_remote_port;
+  uintptr_t msgh_local_port;
+  uint32_t msgh_voucher_port;
   mach_msg_id_t msgh_id;
 };
+static_assert(sizeof(mach_msg_header_t) == 32u, "XNU 4903 kernel header");
 
 #endif  // MOCK_MACH_MESSAGE_H
