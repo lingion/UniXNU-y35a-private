@@ -35,6 +35,8 @@ def validate(root, manifest, archive, digest, earlylog_default_on):
         source = BASE if kind == "native-build-manifest" else original["source_provenance"]
         wanted = copy.deepcopy(json.loads((root / source).read_text()))
         wanted["source_provenance"] = PROVENANCE
+        wanted["_v144_preparation"]["earlylog_default_on"] = 1
+        wanted["_v144_preparation"]["base_manifest"] = BASE
         wanted["m7_bringup"].update(base="r208-ios12-bringup-v144-dry-run", name="r208-ios12-bringup-v144-live51-dry-run", patch_count=170)
         wanted["patches"].append(extension)
         wanted["m7_bringup"]["adds"].append(extension)

@@ -24,9 +24,9 @@
     "status": "READY_FOR_CI"
   },
   "_v144_preparation": {
-    "base_manifest": "ci/native-build-manifest.r208-ios12-bringup-v143-dry-run.json",
+    "base_manifest": "ci/native-build-manifest.r208-ios12-bringup-v144-dry-run.json",
     "device_run_allowed": false,
-    "earlylog_default_on": 0,
+    "earlylog_default_on": 1,
     "native_kernel_built": false,
     "ordered_extensions": [
       {
@@ -2278,7 +2278,7 @@
     "retained_stub": "_y35a_try_pshold.dry_run"
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v144-live51-dry-run.json",
-  "source_provenance_sha256": "b436a3f95c019025f3791f89d744ac2e4f1a7dc4c8d7c29bce26e73326fe1280",
+  "source_provenance_sha256": "4be7f5d675b0d493c221e944281cca06d408c061f988a26f22537bd35ac261f8",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",

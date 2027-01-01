@@ -24,9 +24,9 @@
     "status": "READY_FOR_CI"
   },
   "_v144_preparation": {
-    "base_manifest": "ci/native-build-manifest.r208-ios12-bringup-v143-dry-run.json",
+    "base_manifest": "ci/native-build-manifest.r208-ios12-bringup-v144-dry-run.json",
     "device_run_allowed": false,
-    "earlylog_default_on": 0,
+    "earlylog_default_on": 1,
     "native_kernel_built": false,
     "ordered_extensions": [
       {
