@@ -34,13 +34,14 @@ def main():
             print(log, flush=True)
             raise RuntimeError(name + ' did not meet its expected result')
 
-    def suite(name, std, sources, includes=(), cwd=root, arguments=()):
+    def suite(name, std, sources, includes=(), cwd=root, arguments=(), defines=()):
         binary = output / name
         compiler = 'clang++' if std.startswith('c++') else 'clang'
         argv = [compiler, '-std=' + std, '-Wall', '-Wextra', '-Werror', '-pedantic', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-omit-frame-pointer', '-save-temps=obj']
         if std.startswith('c++') and any(p.endswith('.c') for p in sources):
             argv += ['-x', 'c++']
         argv += ['-I' + str(root / d) for d in includes]
+        argv += ['-D' + definition for definition in defines]
         argv += [str(root / p) for p in sources] + ['-o', str(binary)]
         run(name + '-compile', argv, output)
         run(name + '-run', [binary, *arguments], cwd)
@@ -53,9 +54,17 @@ def main():
             suite('bt-stage3-' + std, std, [d + '/test_qcom_wcnss_bt_stage3_host.cpp'], [d])
             d = 'drivers/QcomDisplay'
             suite('backlight-dsw-' + std, std, [d + '/Test/backlight_pwm_dsw_bridge_host.cpp'], [d])
+            for case in ('lazy_timeout', 'recovery_exit'):
+                suite('backlight-dsw-' + case + '-' + std, std,
+                      [d + '/Test/backlight_pwm_dsw_' + case + '_host.cpp'], [d])
         for std in ['c11', 'c++17']:
             d = 'drivers/QcomBattery'
             suite('battery-stage4-' + std, std, [d + '/stage4-tests/test_batt_stage4.c'], [d])
+            suite('battery-id-off-' + std, std,
+                  [d + '/stage4-tests/y35a_pd1502_batt_id_select_off_test.c'], [d])
+            suite('battery-id-on-' + std, std,
+                  [d + '/stage4-tests/y35a_pd1502_batt_id_select_test.c'], [d],
+                  defines=('Y35A_PD1502_BATT_ID_SELECT_ENABLE=1', 'Y35A_PD1502_OCV_LUT_ENABLE=1'))
             d = 'drivers/Y35aTsensThermalRo'
             suite('tsens-' + std, std, [d + '/tests/test_y35a_tsens_thermal_bridge.c'], [d])
             d = 'drivers/Pd1502PeriphsRo'
