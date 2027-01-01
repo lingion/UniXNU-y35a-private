@@ -27,6 +27,7 @@
 
 #include "y35a_iopm_powersource_core_v2.h"
 #include "y35a_pm8916_charger_bms_core_v2.h"
+#include "y35a_batt_stage4_smb358_vmbms_real_ro_v1.h"
 
 namespace qcom_battery_driver {
 
@@ -36,6 +37,10 @@ namespace qcom_battery_driver {
 /* One read-only SPMI callback: y35a_spmi_read_fn signature. The shell never
  * owns a write path; this is the only hardware access point in the driver. */
 typedef int (*ReadFn)(void *ctx, uint8_t sid, uint16_t addr, uint8_t *out_byte);
+
+/* Stage-4 read-only I2C callback: y35a_i2c_read_fn signature. Diagnostics
+ * only (see setSmb358ReadSource); never consulted by the publish path. */
+typedef y35a_i2c_read_fn I2cReadFn;
 
 enum : uint32_t {
   /* Log lines per event kind per boot (start attempts, gate decisions,
@@ -101,6 +106,23 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
   /* Open the gate and bind the read-only SPMI callback. Both are fixed once
    * in start(); a later call with a different pointer is refused. */
   void setReadSource(qcom_battery_driver::ReadFn read_fn, void *ctx);
+  /* Stage-4 diagnostics only: bind the read-only SMB358 I2C callback and
+   * the VM_BMS identity SPMI callback used solely to capture
+   * y35a_batt_stage4_snapshot_t for lastStage4() / logging. Both are fixed
+   * once in start(), exactly like setReadSource. Binding either or both
+   * never changes what sampleAndPublish() publishes: the SMB358 register
+   * and VM_BMS field semantics stay UNVERIFIED (see
+   * y35a_batt_stage4_smb358_vmbms_real_ro_v1.h), so the publish path is
+   * unchanged by this call. */
+  void setSmb358ReadSource(qcom_battery_driver::I2cReadFn read_fn, void *ctx,
+                           qcom_battery_driver::ReadFn vmbms_read_fn,
+                           void *vmbms_ctx);
+  /* Registers to probe for stage4 diagnostics only, 0..4 of them. This
+   * driver asserts no SMB358 register address itself (see the header
+   * banner): the caller supplies addresses from its own reviewed,
+   * authorized register map, or supplies none. A call with count > 4 is
+   * refused (returns false) and leaves any prior list untouched. */
+  bool setSmb358ProbeRegisters(const uint8_t *regs, unsigned count);
 #if defined(MOCK_IOKIT_IOSERVICE_H) && !defined(KERNEL) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
   /* Memory fixtures only. This API and its state are absent on iOS/kernel
    * targets and with actual IOKit headers. Ordinary setReadSource never
@@ -147,6 +169,11 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
   /* The v2 evaluate result of the most recent publish attempt (the one
    * that was refused, when publishResult() returned false). */
   const y35a_iopm_ps_result_t *lastEval() const { return &_last_eval; }
+  /* The most recent stage4 diagnostic snapshot (SMB358 raw register
+   * probes and the VM_BMS identity real-read), independent of what was
+   * published. See y35a_batt_stage4_smb358_vmbms_real_ro_v1.h for the
+   * honesty contract. */
+  const y35a_batt_stage4_snapshot_t *lastStage4() const { return &_last_stage4; }
 
  private:
   void failStart();
@@ -171,6 +198,13 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
 
   qcom_battery_driver::ReadFn _read_fn;
   void *_read_ctx;
+  qcom_battery_driver::I2cReadFn _smb358_read_fn;
+  void *_smb358_ctx;
+  qcom_battery_driver::ReadFn _vmbms_read_fn;
+  void *_vmbms_ctx;
+  y35a_batt_stage4_snapshot_t _last_stage4;
+  uint8_t _smb358_probe_regs[4];
+  unsigned _smb358_probe_count;
 #if defined(MOCK_IOKIT_IOSERVICE_H) && !defined(KERNEL) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
   uint8_t _synthetic_host_source;
 #endif

@@ -158,17 +158,19 @@ static inline int y35a_pd1502_battery_sampling_ready(void)
 #define Y35A_PM8916_BATTERY_BMS_EXPECTED_TYPE ((uint8_t)0x0b)
 #define Y35A_PM8916_BATTERY_BMS_EXPECTED_SUBTYPE ((uint8_t)0x0c)
 
-/* VM_BMS fuel-gauge register offsets. UNVERIFIED_ON_PD1502: Linux
- * qcom-spmi-pmic VM-BMS layout (qcom,pm8916_bms). Each is one raw byte; the
- * multi-byte fields are little-endian pairs read as two consecutive bytes. */
-#define Y35A_PM8916_BATTERY_BMS_SOC_LSB_OFF ((uint16_t)0x08)
-#define Y35A_PM8916_BATTERY_BMS_SOC_MSB_OFF ((uint16_t)0x09)
-#define Y35A_PM8916_BATTERY_BMS_VBAT_LSB_OFF ((uint16_t)0x0a)
-#define Y35A_PM8916_BATTERY_BMS_VBAT_MSB_OFF ((uint16_t)0x0b)
-#define Y35A_PM8916_BATTERY_BMS_IBAT_LSB_OFF ((uint16_t)0x0c)
-#define Y35A_PM8916_BATTERY_BMS_IBAT_MSB_OFF ((uint16_t)0x0d)
-#define Y35A_PM8916_BATTERY_BMS_TEMP_LSB_OFF ((uint16_t)0x0e)
-#define Y35A_PM8916_BATTERY_BMS_TEMP_MSB_OFF ((uint16_t)0x0f)
+/* VM_BMS reference-only read offsets (v143). Source: qpnp-vm-bms.c of the
+ * sm-g360t1-kernel tree (commit 44866bdc9ce53263fef9a969e6cef1c231f17859):
+ *   REVISION1_REG 0x00 (line 48), read 2 bytes at line 3610;
+ *   OCV_DATA0_REG 0x6A (line 93), read 2 bytes at line 1147.
+ * Neither address is a write target in that driver. The former 0x08..0x0f
+ * data offsets collided with STATUS1_REG 0x08 (line 49, written at line 774)
+ * and STATUS2_REG 0x09 (line 53). BMS_SOC_REG 0xB0 (line 96) and BMS_OCV_REG
+ * 0xB1 (line 97) are written by backup_ocv_soc() (lines 405-410) and are
+ * excluded. Neither safe offset is SOC, VBAT, IBAT or TEMP: no field
+ * semantics are verified on PD1502, so these bytes are raw reference values
+ * only. UNVERIFIED_ON_PD1502. */
+#define Y35A_PM8916_BATTERY_REF_REVISION1_OFF ((uint16_t)0x00)
+#define Y35A_PM8916_BATTERY_REF_OCV_DATA0_OFF ((uint16_t)0x6A)
 
 /* LBC (charger) register offsets. UNVERIFIED_ON_PD1502: Linux
  * qcom-spmi-pmic pm8916_lbc layout. ENABLE_CTL bit7 was inherited from the
@@ -192,24 +194,29 @@ static inline int y35a_pd1502_battery_sampling_ready(void)
 typedef struct {
     uint8_t type;        /* base + 0x04, raw */
     uint8_t subtype;     /* base + 0x05, raw */
-    uint8_t reads_done;  /* successful reads, 0..9 for a full battery probe */
+    uint8_t reads_done;  /* successful reads in this probe (0..6 for the v143 VM_BMS probe) */
     int error;           /* 0, callback return value, or Y35A_PM8916_BATTERY_ERR_* */
     uint16_t failed_addr;
 } y35a_pm8916_battery_identity_t;
 
-/* Raw fuel-gauge snapshot. Every field is a RAW little-endian register pair
- * or raw byte; no conversion, unit, or sign extension is applied. */
+/* Raw VM_BMS reference snapshot. ref_* hold raw bytes read from the reference
+ * offsets only; no conversion, unit, or sign extension is applied. The soc_*,
+ * vbat_*, ibat_* and temp_* fields are kept so existing consumers still
+ * compile; v143 never decodes or writes them and they stay 0. ok stays 0: no
+ * decoded snapshot is produced. */
 typedef struct {
     y35a_pm8916_battery_identity_t identity;
-    uint8_t soc_lsb;     /* base + 0x08, raw */
-    uint8_t soc_msb;     /* base + 0x09, raw */
-    uint8_t vbat_lsb;    /* base + 0x0a, raw */
-    uint8_t vbat_msb;    /* base + 0x0b, raw */
-    uint8_t ibat_lsb;    /* base + 0x0c, raw */
-    uint8_t ibat_msb;    /* base + 0x0d, raw */
-    uint8_t temp_lsb;    /* base + 0x0e, raw */
-    uint8_t temp_msb;    /* base + 0x0f, raw */
-    int ok;              /* 1 only when every read succeeded */
+    uint8_t ref_revision[2];   /* base + 0x00..0x01, raw, REVISION1_REG */
+    uint8_t ref_ocv_data0[2];  /* base + 0x6a..0x6b, raw, OCV_DATA0_REG */
+    uint8_t soc_lsb;           /* always 0: no verified offset (v143) */
+    uint8_t soc_msb;           /* always 0: no verified offset (v143) */
+    uint8_t vbat_lsb;          /* always 0: no verified offset (v143) */
+    uint8_t vbat_msb;          /* always 0: no verified offset (v143) */
+    uint8_t ibat_lsb;          /* always 0: no verified offset (v143) */
+    uint8_t ibat_msb;          /* always 0: no verified offset (v143) */
+    uint8_t temp_lsb;          /* always 0: no verified offset (v143) */
+    uint8_t temp_msb;          /* always 0: no verified offset (v143) */
+    int ok;                    /* always 0 in v143: no decoded snapshot */
 } y35a_pm8916_bms_raw_t;
 
 /* Raw fixture charger snapshot. Both fields, including the inherited EN
@@ -289,36 +296,53 @@ static inline int y35a_pm8916_battery_read_identity(
     return 0;
 }
 
-/* Reads the VM_BMS raw snapshot: TYPE, SUBTYPE, then the four raw pairs
- * (SOC, VBAT, IBAT, TEMP), each little-endian LSB then MSB. Stops at the
- * first failing read; bytes never read stay 0. Returns 0 when all reads
- * succeeded (out->ok == 1), or -1 on a refused argument or a read failure. */
+/* Only the two reference pairs above, each with its second byte, may be read
+ * from VM_BMS through read_bms. Every other offset is refused, including the
+ * former 0x08..0x0f data pairs and the write-path 0xB0..0xB2 bytes. */
+static inline int y35a_pm8916_battery_vmbms_ref_offset_ok(uint16_t off)
+{
+    return off == Y35A_PM8916_BATTERY_REF_REVISION1_OFF ||
+           off == (uint16_t)(Y35A_PM8916_BATTERY_REF_REVISION1_OFF + 1u) ||
+           off == Y35A_PM8916_BATTERY_REF_OCV_DATA0_OFF ||
+           off == (uint16_t)(Y35A_PM8916_BATTERY_REF_OCV_DATA0_OFF + 1u);
+}
+
+/* Reads the VM_BMS reference snapshot: TYPE and SUBTYPE, then the two
+ * reference pairs REVISION1 (0x00..0x01) and OCV_DATA0 (0x6A..0x6B), each
+ * address checked by the validator before it is read. The function always
+ * fails closed: no SOC, VBAT, IBAT or TEMP value is decoded, so even after
+ * every reference byte was read it returns -1 with
+ * identity.error = Y35A_PM8916_BATTERY_ERR_UNVERIFIED and ok = 0. Returns -1
+ * on a refused argument, a read failure, or that fail-closed result; the
+ * failing code and address are recorded in out->identity. */
 static inline int y35a_pm8916_battery_read_bms(
     y35a_spmi_read_fn read_fn,
     void *ctx,
     y35a_pm8916_bms_raw_t *out)
 {
     uint16_t base = Y35A_PM8916_BATTERY_VM_BMS_BASE;
-    const uint16_t offs[8] = {
-        Y35A_PM8916_BATTERY_BMS_SOC_LSB_OFF, Y35A_PM8916_BATTERY_BMS_SOC_MSB_OFF,
-        Y35A_PM8916_BATTERY_BMS_VBAT_LSB_OFF, Y35A_PM8916_BATTERY_BMS_VBAT_MSB_OFF,
-        Y35A_PM8916_BATTERY_BMS_IBAT_LSB_OFF, Y35A_PM8916_BATTERY_BMS_IBAT_MSB_OFF,
-        Y35A_PM8916_BATTERY_BMS_TEMP_LSB_OFF, Y35A_PM8916_BATTERY_BMS_TEMP_MSB_OFF
+    const uint16_t refs[4] = {
+        Y35A_PM8916_BATTERY_REF_REVISION1_OFF,
+        (uint16_t)(Y35A_PM8916_BATTERY_REF_REVISION1_OFF + 1u),
+        Y35A_PM8916_BATTERY_REF_OCV_DATA0_OFF,
+        (uint16_t)(Y35A_PM8916_BATTERY_REF_OCV_DATA0_OFF + 1u)
     };
-    uint8_t *fields[8];
+    uint8_t *dst[4];
     size_t i;
 
     if (out == NULL)
         return -1;
+    out->ref_revision[0] = out->ref_revision[1] = 0;
+    out->ref_ocv_data0[0] = out->ref_ocv_data0[1] = 0;
     out->soc_lsb = out->soc_msb = 0;
     out->vbat_lsb = out->vbat_msb = 0;
     out->ibat_lsb = out->ibat_msb = 0;
     out->temp_lsb = out->temp_msb = 0;
     out->ok = 0;
-    fields[0] = &out->soc_lsb;  fields[1] = &out->soc_msb;
-    fields[2] = &out->vbat_lsb; fields[3] = &out->vbat_msb;
-    fields[4] = &out->ibat_lsb; fields[5] = &out->ibat_msb;
-    fields[6] = &out->temp_lsb; fields[7] = &out->temp_msb;
+    dst[0] = &out->ref_revision[0];
+    dst[1] = &out->ref_revision[1];
+    dst[2] = &out->ref_ocv_data0[0];
+    dst[3] = &out->ref_ocv_data0[1];
 
     if (read_fn == NULL) {
         y35a_pm8916_battery_identity_clear(&out->identity, Y35A_PM8916_BATTERY_ERR_NULL);
@@ -338,9 +362,17 @@ static inline int y35a_pm8916_battery_read_bms(
                                           &out->identity) != 0)
         return -1;
 
-    for (i = 0; i < 8; ++i) {
-        uint16_t addr = (uint16_t)(base + offs[i]);
-        int rc = read_fn(ctx, Y35A_PM8916_BATTERY_VM_BMS_SID, addr, fields[i]);
+    for (i = 0; i < 4; ++i) {
+        uint16_t off = refs[i];
+        uint16_t addr = (uint16_t)(base + off);
+        int rc;
+
+        if (!y35a_pm8916_battery_vmbms_ref_offset_ok(off)) {
+            out->identity.error = Y35A_PM8916_BATTERY_ERR_UNVERIFIED;
+            out->identity.failed_addr = addr;
+            return -1;
+        }
+        rc = read_fn(ctx, Y35A_PM8916_BATTERY_VM_BMS_SID, addr, dst[i]);
         if (rc != 0) {
             out->identity.error = rc;
             out->identity.failed_addr = addr;
@@ -348,9 +380,10 @@ static inline int y35a_pm8916_battery_read_bms(
         }
         ++out->identity.reads_done;
     }
-    out->identity.error = 0;
-    out->ok = 1;
-    return 0;
+    /* Fail closed: the reference bytes have no verified field meaning on
+     * PD1502, so no soc/vbat/ibat/temp value is decoded here. */
+    out->identity.error = Y35A_PM8916_BATTERY_ERR_UNVERIFIED;
+    return -1;
 }
 
 /* Reads the LBC raw snapshot: TYPE, SUBTYPE, ENABLE_CTL, ONLINE. Stops at

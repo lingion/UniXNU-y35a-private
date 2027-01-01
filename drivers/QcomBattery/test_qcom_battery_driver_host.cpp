@@ -31,6 +31,7 @@
 #include <ctype.h>
 
 #include "QcomBatteryDriver.h"
+#include "y35a_pm8916_battery_ro_v1.h"
 #include "mock_iokit/mock_iokit_host.h"
 
 namespace {
@@ -73,6 +74,11 @@ struct FakeSpmi {
   uint8_t mem[0x10000];
   uint32_t reads;
   uint32_t writes;
+  uint32_t identity_reads;
+  uint32_t ref_revision_reads;
+  uint32_t ref_ocv_reads;
+  uint32_t bad_vmbms_reads;
+  uint32_t lbc_reads;
   int fail_bms;          /* return -1 on any VM_BMS (0x40xx) address */
   int fail_all;          /* return -1 on every address */
   int fail_lbc;          /* return -1 on any LBC (0x10xx) address */
@@ -101,6 +107,14 @@ int fake_read(void *ctx, uint8_t sid, uint16_t addr, uint8_t *out) {
   FakeSpmi *s = (FakeSpmi *)ctx;
   if (s == nullptr || out == nullptr) return -1;
   s->reads++;
+  if (sid == 0 && addr >= 0x4000 && addr < 0x4100) {
+    uint16_t off = (uint16_t)(addr - 0x4000);
+    if (off == 0x04 || off == 0x05) s->identity_reads++;
+    else if (off == 0x00 || off == 0x01) s->ref_revision_reads++;
+    else if (off == 0x6a || off == 0x6b) s->ref_ocv_reads++;
+    else s->bad_vmbms_reads++;
+  }
+  if (sid == 0 && addr >= 0x1000 && addr < 0x1100) s->lbc_reads++;
   if (sid != 0) return -1;
   if (s->fail_all) return -1;
   if (s->fail_bms && addr >= 0x4000 && addr < 0x4100) return -1;
@@ -120,8 +134,8 @@ int second_read(void *, uint8_t, uint16_t, uint8_t *) {
   return -1;
 }
 
-/* The canonical "good" snapshot: 73 %, 3950 mV, 0 mA, TEMP raw 280 (28.00 C
- * with a centi-C policy), 30 cycles. */
+/* Values planted at the retired VM_BMS data offsets 0x08..0x0f. No v143
+ * path may read them: fake_read counts every read outside the allowed set. */
 void fake_good_snapshot() {
   fake_reset();
   fake_set_u16(0x4008, 73u);
@@ -398,6 +412,41 @@ void case_start_unverified() {
 /* group 3: full read-only snapshot -> zero-gap mapping                */
 /* ------------------------------------------------------------------ */
 
+/* v143 fail-closed contract. read_bms reads TYPE/SUBTYPE and the reference
+ * pairs 0x00..0x01 and 0x6A..0x6B only, then always fails closed, so no
+ * sample reaches the mapping and no measured value is published. */
+
+KimitkBatteryPowerSource *startSyntheticDriver(const y35a_iopm_ps_policy_t &policy) {
+  static y35a_iopm_ps_policy_t ps;
+  static y35a_bms_chg_policy_t cp;
+  ps = policy;
+  y35a_bms_chg_policy_default(&cp);
+  KimitkBatteryPowerSource *d = newDriver();
+  CHECK(d->init(nullptr));
+  d->setPolicy(&ps, &cp);
+  y35a_iopm_ps_overrides_t ov;
+  memset(&ov, 0, sizeof(ov));
+  ov.present = 1;
+  ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
+  d->setOverrides(&ov);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
+  fake_confirm_identity();
+  CHECK(d->start(nullptr));
+  return d;
+}
+
+/* One first sample with a bound source: must fail closed on every field. */
+void checkFailClosedSample(KimitkBatteryPowerSource *d, int rc) {
+  CHECK_EQ_INT(rc, 0);
+  CHECK_EQ_INT(d->lastBms()->ok, 0);
+  CHECK_EQ_INT(d->lastBms()->identity.error, Y35A_PM8916_BATTERY_ERR_UNVERIFIED);
+  CHECK_EQ_INT(g_spmi.bad_vmbms_reads, 0);
+  CHECK_EQ_INT(g_spmi.ref_revision_reads, 2);
+  CHECK_EQ_INT(g_spmi.ref_ocv_reads, 2);
+  checkSafeUnknown(d);
+  checkUnverifiedMarker(d);
+}
+
 void case_full_snapshot() {
   g_case = "full-snapshot";
   mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
@@ -408,65 +457,36 @@ void case_full_snapshot() {
   native_qcom_battery_stats = qcom_battery_driver::DriverStats{};
   fake_good_snapshot();
 
-  KimitkBatteryPowerSource *d = newDriver();
-  CHECK(d->init(nullptr));
-  y35a_iopm_ps_policy_t ps = good_ps_policy();
-  y35a_bms_chg_policy_t cp;
-  y35a_bms_chg_policy_default(&cp);
-  d->setPolicy(&ps, &cp);
-  y35a_iopm_ps_overrides_t ov;
-  memset(&ov, 0, sizeof(ov));
-  ov.present = 1;
-  ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
-  d->setOverrides(&ov);
-  y35a_iopm_ps_aux_t aux;
-  memset(&aux, 0, sizeof(aux));
-  aux.identity_matches = 1;
-  d->setAux(&aux);
-  fake_confirm_identity();
-  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
-  /* A second bind must be refused. */
+  KimitkBatteryPowerSource *d = startSyntheticDriver(good_ps_policy());
+  /* A second bind after start must be refused: its callback is never called. */
   d->setSyntheticSourceForHostTest(second_read, nullptr);
-  CHECK(d->start(nullptr));
-  CHECK_EQ_INT(native_qcom_battery_stats.samples_unknown, 1);
-
   const int rc = d->sampleAndPublish();
-  CHECK_EQ_INT(rc, 1);
-  CHECK_EQ_INT(native_qcom_battery_stats.samples_unknown, 1);
+  checkFailClosedSample(d, rc);
   CHECK_EQ_INT(g_second_reads, 0);
-  CHECK(g_spmi.reads > 0);
+  CHECK_EQ_INT(native_qcom_battery_stats.samples_failed, 1);
+  /* start() publishes the UNVERIFIED state once; the fail-closed sample publishes it again. */
+  CHECK_EQ_INT(native_qcom_battery_stats.samples_unknown, 2);
+  CHECK_EQ_INT(native_qcom_battery_stats.samples_ok, 0);
   CHECK_EQ_INT(g_spmi.writes, 0);
-  CHECK(d->lastResult()->state == Y35A_IOPM_PS_STATE_VALID);
-  CHECK_EQ_INT(native_qcom_battery_stats.samples_ok, 1);
-
-  /* The exact snapshot mapping. */
-  CHECK_EQ_INT(keyInt(d, "BatteryInstalled"), 1);
-  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), 73);
-  CHECK_EQ_INT(keyInt(d, "MaxCapacity"), 100);
-  CHECK_EQ_INT(keyInt(d, "Voltage"), 3950);
-  CHECK_EQ_INT(keyInt(d, "Amperage"), 0);
-  CHECK_EQ_INT(keyInt(d, "InstantAmperage"), 0);
-  CHECK_EQ_INT(keyInt(d, "Temperature"), 2800);
-  CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 0);
-  CHECK_EQ_INT(keyInt(d, "AppleRawExternalConnected"), 0);
-  CHECK_EQ_INT(keyInt(d, "IsCharging"), 0);
-  CHECK_EQ_INT(keyInt(d, "FullyCharged"), 0);
-  CHECK_EQ_INT(keyInt(d, "AtCriticalLevel"), 0);
-  CHECK(!keyPresent(d, "AtWarnLevel"));
-  CHECK_EQ_INT(keyInt(d, "CycleCount"), 0);
-  CHECK(keyPresent(d, "Temperature"));
-  CHECK(keyPresent(d, "InstantAmperage"));
-  CHECK(keyPresent(d, "AppleRawExternalConnected"));
-  /* The published property types: BatteryInstalled is the true singleton. */
+  CHECK(d->lastResult()->state == Y35A_IOPM_PS_STATE_UNKNOWN);
+  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BMS_READ_FAILED) != 0);
+  /* Planted 73 %, 3950 mV and 28.00 C never reach the published keys. */
+  CHECK(keyInt(d, "CurrentCapacity") != 73);
+  CHECK(keyInt(d, "Voltage") != 3950);
+  CHECK(keyInt(d, "Temperature") != 2800);
+  CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
   CHECK(d->getProperty("BatteryInstalled") == kOSBooleanTrue);
-  CHECK(OSDynamicCast(OSBoolean, d->getProperty("ExternalConnected")) !=
-        nullptr);
+  CHECK(d->getProperty("ExternalConnected") == kOSBooleanFalse);
+  CHECK(d->getProperty("AppleRawExternalConnected") == kOSBooleanFalse);
   CHECK(OSDynamicCast(OSNumber, d->getProperty("Temperature")) != nullptr);
-  /* IsCharging => ExternalConnected (both false here). */
-  CHECK(!(keyInt(d, "IsCharging") && !keyInt(d, "ExternalConnected")));
-
+  CHECK(OSDynamicCast(OSNumber, d->getProperty("Voltage")) != nullptr);
+  CHECK(OSDynamicCast(OSNumber, d->getProperty("InstantAmperage")) != nullptr);
+  CHECK(OSDynamicCast(OSNumber, d->getProperty("CurrentCapacity")) != nullptr);
+  CHECK(OSDynamicCast(OSNumber, d->getProperty("MaxCapacity")) != nullptr);
+  CHECK(d->getProperty("ErrorCondition") != nullptr);
   qcom_battery_driver::PublishedKey keys[32];
   unsigned int n = d->readPublished(keys, 32);
+  CHECK_EQ_INT(n, 14);
   y35a_iopm_ps_published_key_t pub[16];
   for (unsigned int i = 0; i < n; ++i) {
     pub[i].name = keys[i].name;
@@ -485,37 +505,25 @@ void case_charger_online_charging() {
   fake_good_snapshot();
   fake_set_u16(0x4008, 42u);
   fake_set_u16(0x400a, 3810u);
-  fake_set_u16(0x400c, 0x8000u + 1200u); /* +1200 mA */
+  fake_set_u16(0x400c, 0x8000u + 1200u);
 
-  KimitkBatteryPowerSource *d = newDriver();
-  CHECK(d->init(nullptr));
   y35a_iopm_ps_policy_t ps = good_ps_policy();
   ps.charger_online_charge_bit = 0u; /* LBC ONLINE bit 0 is the charger */
-  y35a_bms_chg_policy_t cp;
-  y35a_bms_chg_policy_default(&cp);
-  d->setPolicy(&ps, &cp);
-  y35a_iopm_ps_overrides_t ov;
-  memset(&ov, 0, sizeof(ov));
-  ov.present = 1;
-  ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
-  d->setOverrides(&ov);
-  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
-  fake_confirm_identity();
-  CHECK(d->start(nullptr));
-
+  KimitkBatteryPowerSource *d = startSyntheticDriver(ps);
   const int rc = d->sampleAndPublish();
-  CHECK_EQ_INT(rc, 1);
-  CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 1);
-  CHECK_EQ_INT(keyInt(d, "AppleRawExternalConnected"), 1);
-  CHECK_EQ_INT(keyInt(d, "ExternalChargeCapable"), 1);
-  CHECK_EQ_INT(keyInt(d, "Amperage"), 1200);
-  CHECK_EQ_INT(keyInt(d, "InstantAmperage"), 1200);
-  CHECK_EQ_INT(keyInt(d, "Voltage"), 3810);
-  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), 42);
-  CHECK(d->getProperty("ExternalConnected") == kOSBooleanTrue);
-  CHECK(d->getProperty("AppleRawExternalConnected") == kOSBooleanTrue);
-  /* If the state machine allows charging, the invariants hold. */
-  if (keyInt(d, "IsCharging")) CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 1);
+  checkFailClosedSample(d, rc);
+  /* The BMS gate fails first, so the LBC ONLINE byte is never read and the
+   * charger can never be reported as connected. */
+  CHECK_EQ_INT(g_spmi.lbc_reads, 0);
+  CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 0);
+  CHECK_EQ_INT(keyInt(d, "AppleRawExternalConnected"), 0);
+  CHECK_EQ_INT(keyInt(d, "ExternalChargeCapable"), 0);
+  CHECK(keyInt(d, "Amperage") != 1200);
+  CHECK(keyInt(d, "InstantAmperage") != 1200);
+  CHECK(keyInt(d, "Voltage") != 3810);
+  CHECK(keyInt(d, "CurrentCapacity") != 42);
+  CHECK(d->getProperty("ExternalConnected") == kOSBooleanFalse);
+  CHECK(d->getProperty("AppleRawExternalConnected") == kOSBooleanFalse);
   freeDriver(d);
 }
 
@@ -529,42 +537,23 @@ void case_temp_fault_protection() {
   fake_good_snapshot();
   fake_set_u16(0x400e, (uint16_t)(-5000 & 0xffff)); /* -50.00 C: below -40 */
 
-  KimitkBatteryPowerSource *d = newDriver();
-  CHECK(d->init(nullptr));
-  y35a_iopm_ps_policy_t ps = good_ps_policy();
-  y35a_bms_chg_policy_t cp;
-  y35a_bms_chg_policy_default(&cp);
-  d->setPolicy(&ps, &cp);
-  y35a_iopm_ps_overrides_t ov;
-  memset(&ov, 0, sizeof(ov));
-  ov.present = 1;
-  ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
-  d->setOverrides(&ov);
-  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
-  fake_confirm_identity();
-  CHECK(d->start(nullptr));
-
-  (void)d->sampleAndPublish();
-  /* The out-of-window temperature is never published as a measured value:
-   * the powerd default 20.00 C stays and the status names the fault. */
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_TEMP_OUT_OF_RANGE) != 0);
+  KimitkBatteryPowerSource *d = startSyntheticDriver(good_ps_policy());
+  const int rc = d->sampleAndPublish();
+  checkFailClosedSample(d, rc);
   CHECK_EQ_INT(d->lastResult()->temperature_known, 0);
-  CHECK_EQ_INT(keyInt(d, "Temperature"),
-               Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
+  CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
   CHECK(keyInt(d, "Temperature") != -5000);
 
-  /* A valid 95 C reading is above the 85 C window too. */
   fake_set_u16(0x400e, 9500u);
-  (void)d->sampleAndPublish();
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_TEMP_OUT_OF_RANGE) != 0);
-  CHECK_EQ_INT(keyInt(d, "Temperature"),
-               Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
+  CHECK_EQ_INT(d->sampleAndPublish(), 0);
+  CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
+  CHECK(keyInt(d, "Temperature") != 9500);
 
-  /* Inside the window: published. */
   fake_set_u16(0x400e, 2550u);
-  CHECK_EQ_INT(d->sampleAndPublish(), 1);
-  CHECK_EQ_INT(keyInt(d, "Temperature"), 2550);
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_TEMP_OUT_OF_RANGE) == 0);
+  CHECK_EQ_INT(d->sampleAndPublish(), 0);
+  CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
+  CHECK(keyInt(d, "Temperature") != 2550);
+  CHECK_EQ_INT(g_spmi.bad_vmbms_reads, 0);
   freeDriver(d);
 }
 
@@ -573,25 +562,15 @@ void case_temp_unknown_policy() {
   mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
   fake_good_snapshot();
   fake_set_u16(0x400e, 280u);
-
-  KimitkBatteryPowerSource *d = newDriver();
-  CHECK(d->init(nullptr));
-  /* Default policy: TEMP scale UNKNOWN, so the raw byte is never guessed. */
-  y35a_bms_chg_policy_t cp;
-  y35a_bms_chg_policy_default(&cp);
-  d->setPolicy(nullptr, &cp);
-  y35a_iopm_ps_overrides_t ov;
-  memset(&ov, 0, sizeof(ov));
-  ov.present = 1;
-  ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
-  d->setOverrides(&ov);
-  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
-  fake_confirm_identity();
-  CHECK(d->start(nullptr));
-  CHECK_EQ_INT(d->sampleAndPublish(), 1);
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_TEMP_UNVERIFIED) != 0);
-  CHECK_EQ_INT(keyInt(d, "Temperature"),
-               Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
+  /* Default policy: TEMP scale UNKNOWN, so no raw byte is ever decoded. */
+  y35a_iopm_ps_policy_t ps;
+  y35a_iopm_ps_policy_default(&ps);
+  KimitkBatteryPowerSource *d = startSyntheticDriver(ps);
+  const int rc = d->sampleAndPublish();
+  checkFailClosedSample(d, rc);
+  CHECK_EQ_INT(d->lastResult()->temperature_known, 0);
+  CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
+  CHECK(keyInt(d, "Temperature") != 280);
   freeDriver(d);
 }
 
@@ -599,41 +578,26 @@ void case_voltage_fault_protection() {
   g_case = "voltage-fault";
   mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
   fake_good_snapshot();
-  /* 5000 mV = 5000 counts -> 5000 mV... inside a 4000..4400 window it is not. */
   fake_set_u16(0x400a, 5000u);
 
-  KimitkBatteryPowerSource *d = newDriver();
-  CHECK(d->init(nullptr));
   y35a_iopm_ps_policy_t ps = good_ps_policy();
   ps.vbat_raw_min = 3000u;
   ps.vbat_raw_max = 4400u;
-  y35a_bms_chg_policy_t cp;
-  y35a_bms_chg_policy_default(&cp);
-  d->setPolicy(&ps, &cp);
-  y35a_iopm_ps_overrides_t ov;
-  memset(&ov, 0, sizeof(ov));
-  ov.present = 1;
-  ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
-  d->setOverrides(&ov);
-  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
-  fake_confirm_identity();
-  CHECK(d->start(nullptr));
-
-  (void)d->sampleAndPublish();
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BMS_VBAT_OUT_OF_RANGE) != 0);
+  KimitkBatteryPowerSource *d = startSyntheticDriver(ps);
+  const int rc = d->sampleAndPublish();
+  checkFailClosedSample(d, rc);
   CHECK_EQ_INT(d->lastResult()->voltage_known, 0);
-  CHECK_EQ_INT(keyInt(d, "Voltage"), 0); /* default, never 5000 */
-
-  /* Too low. */
-  fake_set_u16(0x400a, 2500u);
-  (void)d->sampleAndPublish();
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BMS_VBAT_OUT_OF_RANGE) != 0);
   CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
 
-  /* Inside the window: published. */
+  fake_set_u16(0x400a, 2500u);
+  CHECK_EQ_INT(d->sampleAndPublish(), 0);
+  CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
+
   fake_set_u16(0x400a, 3950u);
-  CHECK_EQ_INT(d->sampleAndPublish(), 1);
-  CHECK_EQ_INT(keyInt(d, "Voltage"), 3950);
+  CHECK_EQ_INT(d->sampleAndPublish(), 0);
+  CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
+  CHECK(keyInt(d, "Voltage") != 3950);
+  CHECK_EQ_INT(g_spmi.bad_vmbms_reads, 0);
   freeDriver(d);
 }
 
@@ -641,47 +605,16 @@ void case_soc_out_of_range() {
   g_case = "soc-out-of-range";
   mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
   fake_good_snapshot();
-  fake_set_u16(0x4008, 150u); /* > 100 % in a percent policy */
+  fake_set_u16(0x4008, 150u); /* planted > 100 % at a retired offset */
 
-  KimitkBatteryPowerSource *d = newDriver();
-  CHECK(d->init(nullptr));
-  y35a_iopm_ps_policy_t ps = good_ps_policy();
-  y35a_bms_chg_policy_t cp;
-  y35a_bms_chg_policy_default(&cp);
-  d->setPolicy(&ps, &cp);
-  y35a_iopm_ps_overrides_t ov;
-  memset(&ov, 0, sizeof(ov));
-  ov.present = 1;
-  ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
-  d->setOverrides(&ov);
-  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
-  fake_confirm_identity();
-  CHECK(d->start(nullptr));
-
-  CHECK_EQ_INT(d->sampleAndPublish(), 0);
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BMS_SOC_OUT_OF_RANGE) != 0);
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_NO_USABLE_SOC) != 0);
-  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"),
-               Y35A_IOPM_PS_UNKNOWN_CAPACITY);
-  CHECK_EQ_INT(keyInt(d, "FullyCharged"), 0);
+  KimitkBatteryPowerSource *d = startSyntheticDriver(good_ps_policy());
+  const int rc = d->sampleAndPublish();
+  checkFailClosedSample(d, rc);
   CHECK(d->lastResult()->state != Y35A_IOPM_PS_STATE_VALID);
-  /* The measured-but-unusable SOC is the core's own UNKNOWN state: safe and
-   * clean, no bring-up override bit (that bit belongs to the explicit
-   * fallback only). */
-  CHECK(d->lastResult()->state == Y35A_IOPM_PS_STATE_UNKNOWN);
-  /* The BMS read itself succeeded, so the temperature stays the measured
-   * 28.00 C; only the percentage is the safe unknown value. */
-  CHECK_EQ_INT(keyInt(d, "Temperature"), 2800);
-  CHECK_EQ_INT(keyInt(d, "BatteryInstalled"), 1);
-  CHECK_EQ_INT(keyInt(d, "MaxCapacity"), 100);
-  CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 0);
-  CHECK_EQ_INT(keyInt(d, "IsCharging"), 0);
+  CHECK_EQ_INT(d->lastBms()->soc_lsb, 0);
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
+  CHECK(keyInt(d, "CurrentCapacity") != 150);
   CHECK_EQ_INT(keyInt(d, "FullyCharged"), 0);
-  CHECK_EQ_INT(keyInt(d, "AtCriticalLevel"), 0);
-  CHECK(!keyPresent(d, "AtWarnLevel"));
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BRINGUP_PRESENT_OVERRIDE) == 0);
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BMS_READ_FAILED) == 0);
-  CHECK(y35a_iopm_ps_validate_result(d->lastResult()) == 0);
   freeDriver(d);
 }
 
@@ -692,6 +625,7 @@ void case_soc_out_of_range() {
 void case_read_failure_fallback() {
   g_case = "read-failure";
   mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
+  native_qcom_battery_stats = qcom_battery_driver::DriverStats{};
   fake_good_snapshot();
   g_spmi.fail_bms = 1;
 
@@ -710,7 +644,10 @@ void case_read_failure_fallback() {
   CHECK(d->lastBms()->identity.error != 0);
   CHECK_EQ_INT(native_qcom_battery_stats.samples_failed, 1);
   CHECK(d->lastError() != 0);
-  /* The fallback is the explicit UNVERIFIED safe state, never 100 %. */
+  /* The identity read failed first, so no reference byte was read. */
+  CHECK_EQ_INT(g_spmi.ref_revision_reads, 0);
+  CHECK_EQ_INT(g_spmi.ref_ocv_reads, 0);
+  CHECK_EQ_INT(g_spmi.bad_vmbms_reads, 0);
   checkSafeUnknown(d);
   checkUnverifiedMarker(d);
   freeDriver(d);
@@ -736,53 +673,53 @@ void case_unbound_fallback() {
 void case_lbc_failure_still_safe() {
   g_case = "lbc-failure";
   mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
+  native_qcom_battery_stats = qcom_battery_driver::DriverStats{};
   fake_good_snapshot();
   g_spmi.fail_lbc = 1;
 
-  KimitkBatteryPowerSource *d = newDriver();
-  CHECK(d->init(nullptr));
-  y35a_iopm_ps_policy_t ps = good_ps_policy();
-  y35a_bms_chg_policy_t cp;
-  y35a_bms_chg_policy_default(&cp);
-  d->setPolicy(&ps, &cp);
-  y35a_iopm_ps_overrides_t ov;
-  memset(&ov, 0, sizeof(ov));
-  ov.present = 1;
-  ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
-  d->setOverrides(&ov);
-  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
-  fake_confirm_identity();
-  CHECK(d->start(nullptr));
-
+  KimitkBatteryPowerSource *d = startSyntheticDriver(good_ps_policy());
   const int rc = d->sampleAndPublish();
-  /* The core treats a failed LBC as a failed snapshot (bms_ok requires
-   * lbc == NULL || lbc->ok != 0): the battery counts as not installed, the
-   * snapshot is NOT usable and the shell publishes the safe unknown state.
-   * No ExternalConnected guess, IsCharging stays 0. */
-  CHECK_EQ_INT(rc, 0);
-  CHECK_EQ_INT(d->lastBms()->ok, 1);
+  checkFailClosedSample(d, rc);
+  /* The BMS gate fails first, so the LBC is never read at all. */
+  CHECK_EQ_INT(g_spmi.lbc_reads, 0);
   CHECK_EQ_INT(d->lastLbc()->ok, 0);
-  CHECK_EQ_INT(d->lastBms()->soc_lsb, 73);
+  CHECK_EQ_INT(native_qcom_battery_stats.samples_failed, 1);
   CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 0);
   CHECK_EQ_INT(keyInt(d, "IsCharging"), 0);
-  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"),
-               Y35A_IOPM_PS_UNKNOWN_CAPACITY);
-  CHECK_EQ_INT(native_qcom_battery_stats.samples_failed, 2);
-  /* The BMS read itself succeeded, so the result is the core's clean
-   * NOT_INSTALLED state: no bring-up override bit (that belongs to the
-   * explicit fallback only). */
-  CHECK(d->lastResult()->state == Y35A_IOPM_PS_STATE_NOT_INSTALLED);
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BMS_READ_FAILED) != 0);
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BRINGUP_PRESENT_OVERRIDE) == 0);
-  /* The BMS read itself succeeded, so the measured temperature is kept. */
-  CHECK_EQ_INT(keyInt(d, "Temperature"), 2800);
-  CHECK_EQ_INT(keyInt(d, "BatteryInstalled"), 1);
-  CHECK_EQ_INT(keyInt(d, "MaxCapacity"), 100);
-  CHECK_EQ_INT(keyInt(d, "FullyCharged"), 0);
-  CHECK_EQ_INT(keyInt(d, "AtCriticalLevel"), 0);
-  CHECK(!keyPresent(d, "AtWarnLevel"));
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
   CHECK(!(keyInt(d, "IsCharging") && !keyInt(d, "ExternalConnected")));
   freeDriver(d);
+}
+
+void case_vmbms_offset_contract() {
+  g_case = "vmbms-offset-contract";
+  fake_good_snapshot();
+  for (uint16_t off = 0x08; off <= 0x0f; ++off) {
+    CHECK(!y35a_pm8916_battery_vmbms_ref_offset_ok(off));
+  }
+  for (uint16_t off = 0xb0; off <= 0xb2; ++off) {
+    CHECK(!y35a_pm8916_battery_vmbms_ref_offset_ok(off));
+  }
+  CHECK(y35a_pm8916_battery_vmbms_ref_offset_ok(0x00));
+  CHECK(y35a_pm8916_battery_vmbms_ref_offset_ok(0x01));
+  CHECK(y35a_pm8916_battery_vmbms_ref_offset_ok(0x6a));
+  CHECK(y35a_pm8916_battery_vmbms_ref_offset_ok(0x6b));
+  CHECK(!y35a_pm8916_battery_vmbms_ref_offset_ok(0x02));
+  CHECK(!y35a_pm8916_battery_vmbms_ref_offset_ok(0x6c));
+
+  y35a_pm8916_bms_raw_t out;
+  memset(&out, 0, sizeof(out));
+  CHECK_EQ_INT(y35a_pm8916_battery_read_bms(fake_read, &g_spmi, &out), -1);
+  CHECK_EQ_INT(out.ok, 0);
+  CHECK_EQ_INT(out.identity.error, Y35A_PM8916_BATTERY_ERR_UNVERIFIED);
+  CHECK_EQ_INT(out.soc_lsb, 0);
+  CHECK_EQ_INT(out.vbat_lsb, 0);
+  CHECK_EQ_INT(out.ibat_lsb, 0);
+  CHECK_EQ_INT(out.temp_lsb, 0);
+  CHECK_EQ_INT(g_spmi.bad_vmbms_reads, 0);
+  CHECK_EQ_INT(g_spmi.ref_revision_reads, 2);
+  CHECK_EQ_INT(g_spmi.ref_ocv_reads, 2);
+  CHECK_EQ_INT(g_spmi.lbc_reads, 0);
 }
 
 void case_not_started_no_read() {
@@ -896,6 +833,120 @@ void scanOne(const char *file, const char *const *forbidden, size_t nf) {
   }
   free(code);
   free(src);
+}
+
+/* ------------------------------------------------------------------ */
+/* group: stage4 SMB358/VM_BMS real-read diagnostics                    */
+/* ------------------------------------------------------------------ */
+
+static int stage4_fake_i2c_ok(void *ctx, uint8_t bus, uint8_t addr7,
+                              uint8_t reg, uint8_t *out_byte) {
+  (void)ctx;
+  if (bus != Y35A_PD1502_SMB358_I2C_BUS_ALIAS ||
+      addr7 != Y35A_PD1502_SMB358_I2C_ADDR7) {
+    return -1;
+  }
+  *out_byte = (uint8_t)(reg ^ 0x5au);
+  return 0;
+}
+
+static int stage4_fake_vmbms_ok(void *ctx, uint8_t sid, uint16_t addr,
+                                uint8_t *out_byte) {
+  (void)ctx;
+  if (sid != Y35A_PM8916_BATTERY_VM_BMS_SID) {
+    return -1;
+  }
+  if (addr == (uint16_t)(Y35A_PM8916_BATTERY_VM_BMS_BASE +
+                        Y35A_PM8916_BATTERY_TYPE_OFF)) {
+    *out_byte = 0x0bu;
+    return 0;
+  }
+  if (addr == (uint16_t)(Y35A_PM8916_BATTERY_VM_BMS_BASE +
+                        Y35A_PM8916_BATTERY_SUBTYPE_OFF)) {
+    *out_byte = 0x0cu;
+    return 0;
+  }
+  return -1;
+}
+
+static int stage4_fake_i2c_never_called(void *ctx, uint8_t bus,
+                                        uint8_t addr7, uint8_t reg,
+                                        uint8_t *out_byte) {
+  (void)ctx; (void)bus; (void)addr7; (void)reg; (void)out_byte;
+  CHECK(false);
+  return -1;
+}
+
+void case_stage4_diagnostics() {
+  g_case = "stage4-diagnostics";
+  mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
+  fake_good_snapshot();
+
+  KimitkBatteryPowerSource *d = newDriver();
+  CHECK(d->init(nullptr));
+  fake_confirm_identity();
+  CHECK(d->start(nullptr));
+
+  const uint8_t regs[3] = {0x03u, 0x3bu, 0x3cu};
+  CHECK(d->setSmb358ProbeRegisters(regs, 3u));
+  d->setSmb358ReadSource(stage4_fake_i2c_ok, nullptr, stage4_fake_vmbms_ok,
+                         nullptr);
+
+  /* Binding and probing a real SMB358/VM_BMS source never changes what is
+   * published: the four keys this task names stay exactly the unbound
+   * UNVERIFIED fallback, because y35a_pd1502_battery_sampling_ready() is
+   * unchanged by this patch. */
+  CHECK_EQ_INT(d->sampleAndPublish(), 0);
+  checkSafeUnknown(d);
+  checkUnverifiedMarker(d);
+
+  const y35a_batt_stage4_snapshot_t *snap = d->lastStage4();
+  CHECK_EQ_INT((int)snap->smb358_probe_count, 3);
+  CHECK(snap->smb358_probe[0].ok == 1 && snap->smb358_probe[0].reg == 0x03u);
+  CHECK(snap->smb358_probe[1].ok == 1 && snap->smb358_probe[1].reg == 0x3bu);
+  CHECK(snap->smb358_probe[2].ok == 1 && snap->smb358_probe[2].reg == 0x3cu);
+  CHECK(snap->vmbms_identity.real_bus_reached == 1);
+  CHECK(snap->vmbms_identity.identity.type == 0x0bu);
+  CHECK(snap->vmbms_identity.identity.subtype == 0x0cu);
+
+  /* Fixed once: a second bind attempt with a callback that must never be
+   * invoked is silently refused, exactly like setReadSource. */
+  d->setSmb358ReadSource(stage4_fake_i2c_never_called, nullptr,
+                         stage4_fake_vmbms_ok, nullptr);
+  CHECK_EQ_INT(d->sampleAndPublish(), 0);
+  CHECK_EQ_INT((int)d->lastStage4()->smb358_probe_count, 3);
+
+  freeDriver(d);
+}
+
+void case_stage4_unbound_stays_not_reached() {
+  g_case = "stage4-unbound";
+  mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
+  fake_good_snapshot();
+
+  KimitkBatteryPowerSource *d = newDriver();
+  CHECK(d->init(nullptr));
+  fake_confirm_identity();
+  CHECK(d->start(nullptr));
+
+  /* No stage4 source bound at all: never invents a byte or a reached bus,
+   * distinct from a bound-but-failing source. */
+  CHECK_EQ_INT(d->sampleAndPublish(), 0);
+  const y35a_batt_stage4_snapshot_t *snap = d->lastStage4();
+  CHECK_EQ_INT((int)snap->smb358_probe_count, 0);
+  CHECK(snap->smb358_probe[0].ok == 0);
+  CHECK(snap->vmbms_identity.real_bus_reached == 0);
+
+  freeDriver(d);
+}
+
+void case_stage4_probe_registers_reject_oversize() {
+  g_case = "stage4-probe-oversize";
+  KimitkBatteryPowerSource *d = newDriver();
+  CHECK(d->init(nullptr));
+  const uint8_t regs[5] = {1u, 2u, 3u, 4u, 5u};
+  CHECK_EQ_INT(d->setSmb358ProbeRegisters(regs, 5u) ? 1 : 0, 0);
+  freeDriver(d);
 }
 
 void case_source_scan() {
@@ -1179,6 +1230,80 @@ void case_bitmap_gate() {
 
 }  // namespace
 
+void case_pd1502_vmbms_gate_closed() {
+  g_case = "pd1502-vmbms-gate";
+  CHECK_EQ_INT(Y35A_PD1502_VM_BMS_FIELDS_VERIFIED, 0);
+  CHECK_EQ_INT(y35a_pd1502_battery_sampling_ready(), 0);
+  char path[1024];
+  snprintf(path, sizeof(path), "%s/y35a_pm8916_battery_ro_v1.h", g_src_dir);
+  char *hdr = readAll(path);
+  CHECK(hdr != nullptr);
+  if (hdr != nullptr) {
+    CHECK(strstr(hdr, "Y35A_PD1502_VM_BMS_FIELDS_VERIFIED = 0,") != nullptr);
+    free(hdr);
+  }
+}
+
+static int pd1502_header_pins(const char *hdr, const char *name, int value)
+{
+  char needle[160];
+  snprintf(needle, sizeof(needle), "%s = %d", name, value);
+  const char *hit = strstr(hdr, needle);
+  if (hit == nullptr) {
+    return 0;
+  }
+  char after = hit[strlen(needle)];
+  return (after == ',' || after == '\n' || after == '\0') ? 1 : 0;
+}
+
+void case_pd1502_all_gates_pinned() {
+  g_case = "pd1502-all-gates";
+  CHECK_EQ_INT(Y35A_PD1502_DT_MAP_VERIFIED, 1);
+  CHECK_EQ_INT(Y35A_PD1502_RUNTIME_MAP_VERIFIED, 0);
+  CHECK_EQ_INT(Y35A_PD1502_SPMI_TRANSPORT_VERIFIED, 0);
+  CHECK_EQ_INT(Y35A_PD1502_VM_BMS_FIELDS_VERIFIED, 0);
+  CHECK_EQ_INT(Y35A_PD1502_I2C_TRANSPORT_VERIFIED, 0);
+  CHECK_EQ_INT(Y35A_PD1502_SMB358_FIELDS_VERIFIED, 0);
+  CHECK_EQ_INT(Y35A_PD1502_CHARGE_SOURCE_VERIFIED, 0);
+  CHECK_EQ_INT(y35a_pd1502_battery_sampling_ready(), 0);
+  char path[1024];
+  snprintf(path, sizeof(path), "%s/y35a_pm8916_battery_ro_v1.h", g_src_dir);
+  char *hdr = readAll(path);
+  CHECK(hdr != nullptr);
+  if (hdr != nullptr) {
+    CHECK(pd1502_header_pins(hdr, "Y35A_PD1502_DT_MAP_VERIFIED", 1));
+    CHECK(pd1502_header_pins(hdr, "Y35A_PD1502_RUNTIME_MAP_VERIFIED", 0));
+    CHECK(pd1502_header_pins(hdr, "Y35A_PD1502_SPMI_TRANSPORT_VERIFIED", 0));
+    CHECK(pd1502_header_pins(hdr, "Y35A_PD1502_VM_BMS_FIELDS_VERIFIED", 0));
+    CHECK(pd1502_header_pins(hdr, "Y35A_PD1502_I2C_TRANSPORT_VERIFIED", 0));
+    CHECK(pd1502_header_pins(hdr, "Y35A_PD1502_SMB358_FIELDS_VERIFIED", 0));
+    CHECK(pd1502_header_pins(hdr, "Y35A_PD1502_CHARGE_SOURCE_VERIFIED", 0));
+    const char *gate = strstr(hdr, "static inline int y35a_pd1502_battery_sampling_ready(void)");
+    CHECK(gate != nullptr);
+    if (gate != nullptr) {
+      const char *end = strstr(gate, "\n}");
+      CHECK(end != nullptr);
+      if (end != nullptr) {
+        char body[1024];
+        size_t len = (size_t)(end - gate);
+        if (len > sizeof(body) - 1) {
+          len = sizeof(body) - 1;
+        }
+        memcpy(body, gate, len);
+        body[len] = '\0';
+        CHECK(strstr(body, "Y35A_PD1502_DT_MAP_VERIFIED") != nullptr);
+        CHECK(strstr(body, "Y35A_PD1502_RUNTIME_MAP_VERIFIED") != nullptr);
+        CHECK(strstr(body, "Y35A_PD1502_SPMI_TRANSPORT_VERIFIED") != nullptr);
+        CHECK(strstr(body, "Y35A_PD1502_VM_BMS_FIELDS_VERIFIED") != nullptr);
+        CHECK(strstr(body, "Y35A_PD1502_I2C_TRANSPORT_VERIFIED") != nullptr);
+        CHECK(strstr(body, "Y35A_PD1502_SMB358_FIELDS_VERIFIED") != nullptr);
+        CHECK(strstr(body, "Y35A_PD1502_CHARGE_SOURCE_VERIFIED") != nullptr);
+      }
+    }
+    free(hdr);
+  }
+}
+
 int main(int argc, char **argv) {
   g_src_dir = (argc > 1) ? argv[1] : ".";
   mock_register_meta(OSObject::metaClass());
@@ -1204,13 +1329,19 @@ int main(int argc, char **argv) {
   case_read_failure_fallback();
   case_unbound_fallback();
   case_lbc_failure_still_safe();
+  case_vmbms_offset_contract();
   case_not_started_no_read();
   case_all_failure_snapshot();
+  case_stage4_diagnostics();
+  case_stage4_unbound_stays_not_reached();
+  case_stage4_probe_registers_reject_oversize();
   case_source_scan();
   case_log_budget();
   case_lifecycle();
   case_refresh_timer();
   case_bitmap_gate();
+  case_pd1502_vmbms_gate_closed();
+  case_pd1502_all_gates_pinned();
 
   printf("checks=%d failures=%d\n", g_checks, g_failures);
   return (g_failures == 0) ? 0 : 1;

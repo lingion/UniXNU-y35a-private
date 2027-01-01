@@ -187,6 +187,13 @@ OSDefineMetaClassAndStructors(KimitkBatteryPowerSource, IOPMPowerSource)
 bool KimitkBatteryPowerSource::init(OSDictionary *dictionary) {
   _read_fn = nullptr;
   _read_ctx = nullptr;
+  _smb358_read_fn = nullptr;
+  _smb358_ctx = nullptr;
+  _vmbms_read_fn = nullptr;
+  _vmbms_ctx = nullptr;
+  y35a_batt_stage4_snapshot_clear(&_last_stage4);
+  qcom_battery_driver::zeroBytes(&_smb358_probe_regs, sizeof(_smb358_probe_regs));
+  _smb358_probe_count = 0u;
 #if defined(MOCK_IOKIT_IOSERVICE_H) && !defined(KERNEL) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
   _synthetic_host_source = 0u;
 #endif
@@ -249,6 +256,41 @@ void KimitkBatteryPowerSource::setReadSource(qcom_battery_driver::ReadFn read_fn
     _read_fn = read_fn;
     _read_ctx = ctx;
   }
+}
+
+void KimitkBatteryPowerSource::setSmb358ReadSource(
+    qcom_battery_driver::I2cReadFn read_fn, void *ctx,
+    qcom_battery_driver::ReadFn vmbms_read_fn, void *vmbms_ctx) {
+  /* Fixed once, exactly like setReadSource: a later call with a different
+   * pointer is refused rather than silently replacing an already-bound
+   * source mid-boot. */
+  if (_smb358_read_fn == nullptr) {
+    _smb358_read_fn = read_fn;
+    _smb358_ctx = ctx;
+  }
+  if (_vmbms_read_fn == nullptr) {
+    _vmbms_read_fn = vmbms_read_fn;
+    _vmbms_ctx = vmbms_ctx;
+  }
+}
+
+bool KimitkBatteryPowerSource::setSmb358ProbeRegisters(const uint8_t *regs,
+                                                       unsigned count) {
+  if (count > 4u) {
+    return false;
+  }
+  if (count > 0u && regs == nullptr) {
+    return false;
+  }
+  unsigned i;
+  for (i = 0; i < count; i++) {
+    _smb358_probe_regs[i] = regs[i];
+  }
+  for (; i < 4u; i++) {
+    _smb358_probe_regs[i] = 0u;
+  }
+  _smb358_probe_count = count;
+  return true;
 }
 
 #if defined(MOCK_IOKIT_IOSERVICE_H) && !defined(KERNEL) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
@@ -819,6 +861,15 @@ int KimitkBatteryPowerSource::sampleAndPublish() {
   if (!_started) {
     return 0;
   }
+  /* Stage-4 diagnostics: best-effort, independent of every branch below.
+   * A missing callback or a failed transaction here never changes what
+   * this function publishes -- y35a_batt_stage4_capture leaves its output
+   * at the cleared, not-reached state for exactly that case, and this
+   * result is read back only through lastStage4(), never fed into _aux,
+   * _ps_policy or any published key. */
+  (void)y35a_batt_stage4_capture(_smb358_read_fn, _smb358_ctx,
+                                 _smb358_probe_regs, _smb358_probe_count,
+                                 _vmbms_read_fn, _vmbms_ctx, &_last_stage4);
   if (_read_fn == nullptr) {
     logNote(kLogUnverifiedUnbound);
     (void)publishUnverified();
