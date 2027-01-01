@@ -34,6 +34,12 @@
         "path": "patches/xnu/native-y35a-earlylog-crc-crossing-v144.patch",
         "sha256": "3a5fed792d8c6f084dc703e68783cc48e0658f119fce94420afdc26e7e2db9ed",
         "target_tree": "xnu-source"
+      },
+      {
+        "order": 168,
+        "path": "patches/xnu/native-y35a-earlylog-default-v144.patch",
+        "sha256": "fa9d786fd0cc2685fa7fce45071f2f80f8db8a7d25f7ef0800275523c2de4695",
+        "target_tree": "xnu-source"
       }
     ],
     "status": "SOURCE_BOUND_CANDIDATE"
@@ -627,6 +633,12 @@
         "path": "patches/xnu/native-y35a-earlylog-crc-crossing-v144.patch",
         "sha256": "3a5fed792d8c6f084dc703e68783cc48e0658f119fce94420afdc26e7e2db9ed",
         "target_tree": "xnu-source"
+      },
+      {
+        "order": 168,
+        "path": "patches/xnu/native-y35a-earlylog-default-v144.patch",
+        "sha256": "fa9d786fd0cc2685fa7fce45071f2f80f8db8a7d25f7ef0800275523c2de4695",
+        "target_tree": "xnu-source"
       }
     ],
     "base": "r208-ios12-bringup-v143-dry-run",
@@ -1092,7 +1104,7 @@
       "sha256": "1596e9e26085ef4570a939bb344d2e4b4375851daefc027870aa61403b64cc81",
       "target_tree": "xnu-source"
     },
-    "patch_count": 168,
+    "patch_count": 169,
     "replaces": [],
     "tmark_roles": {
       "0xEF": "stxr_wzr_emul_count",
@@ -2167,6 +2179,12 @@
       "order": 167,
       "path": "patches/xnu/native-y35a-earlylog-crc-crossing-v144.patch",
       "sha256": "3a5fed792d8c6f084dc703e68783cc48e0658f119fce94420afdc26e7e2db9ed",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 168,
+      "path": "patches/xnu/native-y35a-earlylog-default-v144.patch",
+      "sha256": "fa9d786fd0cc2685fa7fce45071f2f80f8db8a7d25f7ef0800275523c2de4695",
       "target_tree": "xnu-source"
     }
   ],

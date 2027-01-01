@@ -1,0 +1,72 @@
+diff --git a/osfmk/arm/y35a_earlylog_default_v144.h b/osfmk/arm/y35a_earlylog_default_v144.h
+new file mode 100644
+index 0000000..7dd33eb
+--- /dev/null
++++ b/osfmk/arm/y35a_earlylog_default_v144.h
+@@ -0,0 +1,18 @@
++#ifndef _ARM_Y35A_EARLYLOG_DEFAULT_V144_H_
++#define _ARM_Y35A_EARLYLOG_DEFAULT_V144_H_
++
++#ifndef Y35A_EARLYLOG_DEFAULT_ON_V144
++#define Y35A_EARLYLOG_DEFAULT_ON_V144 0
++#endif
++
++#if (Y35A_EARLYLOG_DEFAULT_ON_V144) != 0 && (Y35A_EARLYLOG_DEFAULT_ON_V144) != 1
++#error "Y35A_EARLYLOG_DEFAULT_ON_V144 must be 0 or 1"
++#endif
++
++#if (Y35A_EARLYLOG_DEFAULT_ON_V144) == 1
++#define Y35A_EARLYLOG_GATE_DEFAULT_V144 1U
++#else
++#define Y35A_EARLYLOG_GATE_DEFAULT_V144 0U
++#endif
++
++#endif
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index 5aa0437..83faedf 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -112,6 +112,7 @@
+ #include <arm/y35a_earlylog_ring.h>
+ #include <arm/y35a_earlylog_export_abi_v1.h>
+ #include <arm/y35a_earlylog_route_line_v1.h>
++#include <arm/y35a_earlylog_default_v144.h>
+ #else
+ #define Y35A_DIAG_RESERVE 0U
+ #endif
+@@ -373,7 +374,7 @@ static uint32_t y35a_con_ring_seq = 0;
+  * panic region is >= Y35A_EARLYLOG_REGION_MIN -- every other boot (in
+  * particular every boot before this patch) takes the unchanged v1 path
+  * below untouched. */
+-static uint32_t y35a_earlylog_ring_arg = 0;
++static uint32_t y35a_earlylog_ring_arg = Y35A_EARLYLOG_GATE_DEFAULT_V144;
+ static volatile uint32_t y35a_earlylog_ring_enabled = 0;
+ static volatile uint32_t y35a_earlylog_finalized_for_halt = 0;
+ /* BQ: RAM sidecars, outside the 80-byte wire header. No device I/O.
+@@ -537,14 +538,14 @@ debug_log_init(void)
+ 	debug_buf_base = (char *)gPanicBase + sizeof(struct embedded_panic_header);
+ 	debug_buf_ptr = debug_buf_base;
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+-    uint32_t export_arg = 0;
++    uint32_t export_arg = Y35A_EARLYLOG_GATE_DEFAULT_V144;
+     /* Parse v1 BEFORE selecting v2, including the very first invocation. */
+     if (!PE_parse_boot_argn("y35a_con_ring", &y35a_con_ring_arg, sizeof(y35a_con_ring_arg))) {
+-        y35a_con_ring_arg = 0;
++        y35a_con_ring_arg = Y35A_EARLYLOG_GATE_DEFAULT_V144;
+     }
+     (void)PE_parse_boot_argn("y35a_earlylog_export", &export_arg, sizeof(export_arg));
+ 	if (!PE_parse_boot_argn("y35a_con_ring_v2", &y35a_earlylog_ring_arg, sizeof(y35a_earlylog_ring_arg))) {
+-		y35a_earlylog_ring_arg = 0;
++		y35a_earlylog_ring_arg = Y35A_EARLYLOG_GATE_DEFAULT_V144;
+ 	}
+ 	if (y35a_con_ring_arg != 0 && y35a_earlylog_ring_arg != 0 && gPanicSize >= Y35A_EARLYLOG_REGION_MIN) {
+ 		/*
+@@ -590,7 +591,7 @@ debug_log_init(void)
+ #endif
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+ 	if (!PE_parse_boot_argn("y35a_con_ring", &y35a_con_ring_arg, sizeof(y35a_con_ring_arg))) {
+-		y35a_con_ring_arg = 0;
++		y35a_con_ring_arg = Y35A_EARLYLOG_GATE_DEFAULT_V144;
+ 	}
+ 	if (y35a_con_ring_arg != 0 && gPanicSize >= Y35A_CON_REGION_MIN) {
+ 		/*

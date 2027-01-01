@@ -54,6 +54,12 @@
         "path": "patches/xnu/native-y35a-earlylog-crc-crossing-v144.patch",
         "sha256": "3a5fed792d8c6f084dc703e68783cc48e0658f119fce94420afdc26e7e2db9ed",
         "target_tree": "xnu-source"
+      },
+      {
+        "order": 168,
+        "path": "patches/xnu/native-y35a-earlylog-default-v144.patch",
+        "sha256": "fa9d786fd0cc2685fa7fce45071f2f80f8db8a7d25f7ef0800275523c2de4695",
+        "target_tree": "xnu-source"
       }
     ],
     "status": "SOURCE_BOUND_CANDIDATE"
@@ -664,6 +670,12 @@
         "path": "patches/xnu/native-y35a-earlylog-crc-crossing-v144.patch",
         "sha256": "3a5fed792d8c6f084dc703e68783cc48e0658f119fce94420afdc26e7e2db9ed",
         "target_tree": "xnu-source"
+      },
+      {
+        "order": 168,
+        "path": "patches/xnu/native-y35a-earlylog-default-v144.patch",
+        "sha256": "fa9d786fd0cc2685fa7fce45071f2f80f8db8a7d25f7ef0800275523c2de4695",
+        "target_tree": "xnu-source"
       }
     ],
     "base": "r208-ios12-bringup-v143-phase1",
@@ -1129,7 +1141,7 @@
       "sha256": "1596e9e26085ef4570a939bb344d2e4b4375851daefc027870aa61403b64cc81",
       "target_tree": "xnu-source"
     },
-    "patch_count": 168,
+    "patch_count": 169,
     "replaces": [],
     "tmark_roles": {
       "0xEF": "stxr_wzr_emul_count",
@@ -2198,6 +2210,12 @@
       "path": "patches/xnu/native-y35a-earlylog-crc-crossing-v144.patch",
       "sha256": "3a5fed792d8c6f084dc703e68783cc48e0658f119fce94420afdc26e7e2db9ed",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 168,
+      "path": "patches/xnu/native-y35a-earlylog-default-v144.patch",
+      "sha256": "fa9d786fd0cc2685fa7fce45071f2f80f8db8a7d25f7ef0800275523c2de4695",
+      "target_tree": "xnu-source"
     }
   ],
   "phase1_artifact_receipts": {
@@ -2249,7 +2267,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v144-phase1.json",
-  "source_provenance_sha256": "a5ebbc3e9e9830312b6c25f6b79f028f51742127040aff60eb4ee7ed6ea5f789",
+  "source_provenance_sha256": "d51b06e7d9e63fbee1da2db79906245ce8d78eb2c0411403bd71467de1c1f540",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",

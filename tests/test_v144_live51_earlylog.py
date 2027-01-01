@@ -2,6 +2,7 @@
 import hashlib
 import importlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -200,3 +201,58 @@ def test_real_producer_crc_red_before_green_after(tmp_path, language):
             assert {str(p.relative_to(directory)): p.read_bytes() for p in directory.rglob('*.h')} == baseline
         else:
             assert result.returncode == 1 and 'CRC_STALE_AT_CROSSING' in result.stdout, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize('language', ['c', 'c++'])
+@pytest.mark.parametrize('default', [None, 0, 1, 2])
+def test_actual_default_header_keeps_zero_and_accepts_only_binary_overrides(tmp_path, language, default):
+    patch = ROOT / 'patches/xnu/native-y35a-earlylog-default-v144.patch'
+    apply(tmp_path, patch, '--include=osfmk/arm/y35a_earlylog_default_v144.h')
+    compiler = shutil.which('clang++' if language == 'c++' else 'clang')
+    assert compiler
+    source = tmp_path / ('default.cpp' if language == 'c++' else 'default.c')
+    source.write_text('#include <assert.h>' + chr(10) +
+                      '#include "y35a_earlylog_default_v144.h"' + chr(10) +
+                      'int main(void) { assert(Y35A_EARLYLOG_GATE_DEFAULT_V144 == ' +
+                      str(1 if default == 1 else 0) + 'U); return 0; }' + chr(10))
+    binary = tmp_path / 'default'
+    command = [compiler, '-std=c++17' if language == 'c++' else '-std=c11',
+               '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined',
+               '-I', str(tmp_path / 'osfmk/arm'), str(source), '-o', str(binary)]
+    if default is not None:
+        command.insert(1, '-DY35A_EARLYLOG_DEFAULT_ON_V144=' + str(default))
+    result = subprocess.run(command, capture_output=True, text=True)
+    if default == 2:
+        assert result.returncode != 0 and 'must be 0 or 1' in result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+        result = subprocess.run([str(binary)], capture_output=True, text=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_default_patch_applies_with_normal_context_to_actual_v143_debug_if_available(tmp_path):
+    source = os.environ.get('UNIXNU_V143_DEBUG_AFTER')
+    xnu = os.environ.get('XNU_PINNED_SOURCE')
+    if not source and not xnu:
+        pytest.skip('Requires the pinned XNU checkout or an explicit v143 debug.c after-image')
+    target = tmp_path / 'osfmk/kern/debug.c'
+    target.parent.mkdir(parents=True)
+    if source:
+        target.write_bytes(Path(source).read_bytes())
+    else:
+        target.write_bytes((Path(xnu) / 'osfmk/kern/debug.c').read_bytes())
+        manifest = json.loads((ROOT / 'ci/native-build-manifest.r208-ios12-bringup-v143-unified.json').read_text())
+        for entry in manifest['patches']:
+            patch = ROOT / entry['path']
+            if entry['target_tree'] == 'xnu-source' and '+++ b/osfmk/kern/debug.c' in patch.read_text():
+                apply(tmp_path, patch, '--include=osfmk/kern/debug.c')
+    before = target.read_bytes()
+    patch = ROOT / 'patches/xnu/native-y35a-earlylog-default-v144.patch'
+    apply(tmp_path, patch, '--check')
+    apply(tmp_path, patch)
+    after = target.read_text()
+    assert '#include <arm/y35a_earlylog_default_v144.h>' in after
+    assert after.count('Y35A_EARLYLOG_GATE_DEFAULT_V144') == 5
+    apply(tmp_path, patch, '-R', '--check')
+    apply(tmp_path, patch, '-R')
+    assert target.read_bytes() == before

@@ -12,6 +12,9 @@ EXTENSIONS = (
     dict(order=167, target_tree='xnu-source',
          path='patches/xnu/native-y35a-earlylog-crc-crossing-v144.patch',
          sha256='3a5fed792d8c6f084dc703e68783cc48e0658f119fce94420afdc26e7e2db9ed'),
+    dict(order=168, target_tree='xnu-source',
+         path='patches/xnu/native-y35a-earlylog-default-v144.patch',
+         sha256='fa9d786fd0cc2685fa7fce45071f2f80f8db8a7d25f7ef0800275523c2de4695'),
 )
 COUNT = legacy.COUNT + len(EXTENSIONS)
 VARIANTS = legacy.VARIANTS
