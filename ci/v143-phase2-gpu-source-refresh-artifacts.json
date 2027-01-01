@@ -1,0 +1,157 @@
+{
+  "bundles": [
+    {
+      "archive_path": "/Users/lingion_k/unixnu-offline-scratch/m7-v115-prep/v143-xc-phase2-unified-ci-ship/artifacts/53147045029/18405336089/libQcomGpuA306.a",
+      "archive_sha256": "e0397a8b33d1ba9f0ff697817f10c81349fc77b8da179ef1ff64a6bdee3f048f",
+      "archive_size": 91200,
+      "binding": {
+        "archive": {
+          "name": "libQcomGpuA306.a",
+          "sha256": "e0397a8b33d1ba9f0ff697817f10c81349fc77b8da179ef1ff64a6bdee3f048f",
+          "size": 91200
+        },
+        "artifact_id": 18405336089,
+        "artifact_name": "r208-gpu-a306-bundle-53147045029",
+        "artifact_size_bytes": 39709,
+        "artifact_zip_digest": "sha256:00605e22d1b0f729cee83222163c5abd130c319a75138de6cf72abd59de357a1",
+        "bundle_manifest": {
+          "path": "driver-bundle.json",
+          "sha256": "98804aead0f05e7de082aed9720852dc447968d9e1d736ddc072c5d7b02de1e0",
+          "size": 16142
+        },
+        "components": [
+          "QcomGpuA306"
+        ],
+        "created_at": "2027-01-01T13:45:53Z",
+        "head_branch": "codex/unixnu-ci-package-v2",
+        "head_sha": "2815049e793ba6a4416a3cac8a3b38bc190cb4c7",
+        "name": "r208-gpu-a306-bundle-53147045029",
+        "run_id": 53147045029,
+        "source_sha": "2815049e793ba6a4416a3cac8a3b38bc190cb4c7",
+        "workflow_name": "R208 GPU A306 validation"
+      },
+      "kind": "gpu",
+      "manifest_path": "/Users/lingion_k/unixnu-offline-scratch/m7-v115-prep/v143-xc-phase2-unified-ci-ship/artifacts/53147045029/18405336089/driver-bundle.json",
+      "manifest_sha256": "98804aead0f05e7de082aed9720852dc447968d9e1d736ddc072c5d7b02de1e0",
+      "producer_implementation": {
+        ".github/workflows/r208-gpu-validation.yml": "9cae1d2f53b0cbd060b01b8903cfb2b63d9c808edece8969a629ae85c12ef6e3",
+        "scripts/ci/compile_r208_gpu_bundle.py": "51e694570fd707a60e1233d470de21f02b09f6790ac314a1e40c64191b74778a"
+      },
+      "receipt": {
+        "acceptance_eligible": true,
+        "api_digest": "sha256:00605e22d1b0f729cee83222163c5abd130c319a75138de6cf72abd59de357a1",
+        "artifact_id": 18405336089,
+        "crc_ok": true,
+        "digest_ok": true,
+        "files": [
+          {
+            "crc32": "b1fcba2c",
+            "path": "/Users/lingion_k/unixnu-offline-scratch/m7-v115-prep/v143-xc-phase2-unified-ci-ship/artifacts/53147045029/18405336089/driver-bundle.json",
+            "relative_path": "driver-bundle.json",
+            "sha256": "98804aead0f05e7de082aed9720852dc447968d9e1d736ddc072c5d7b02de1e0",
+            "size": 16142
+          },
+          {
+            "crc32": "29592f3d",
+            "path": "/Users/lingion_k/unixnu-offline-scratch/m7-v115-prep/v143-xc-phase2-unified-ci-ship/artifacts/53147045029/18405336089/libQcomGpuA306.a",
+            "relative_path": "libQcomGpuA306.a",
+            "sha256": "e0397a8b33d1ba9f0ff697817f10c81349fc77b8da179ef1ff64a6bdee3f048f",
+            "size": 91200
+          }
+        ],
+        "head_sha": "2815049e793ba6a4416a3cac8a3b38bc190cb4c7",
+        "name": "r208-gpu-a306-bundle-53147045029",
+        "run_conclusion": "success",
+        "run_id": 53147045029,
+        "workflow": ".github/workflows/r208-gpu-validation.yml",
+        "zip": "/Users/lingion_k/unixnu-offline-scratch/m7-v115-prep/v143-xc-phase2-unified-ci-ship/artifacts/53147045029/18405336089.zip",
+        "zip_sha256": "00605e22d1b0f729cee83222163c5abd130c319a75138de6cf72abd59de357a1",
+        "zip_size": 39709
+      },
+      "run_url": "https://github.com/lingion/UniXNU-y35a-private/actions/runs/53147045029",
+      "source_closure_matches": true,
+      "source_files": [
+        {
+          "component": "QcomGpuA306",
+          "path": "drivers/QcomGpuA306/QcomGpuA306Driver.cpp",
+          "sha256": "a2978511c13aa078954dd9d9640a84e76159728cbbeb39b5237a698541d0bb29",
+          "size": 47797
+        },
+        {
+          "component": "QcomGpuA306",
+          "path": "drivers/QcomGpuA306/QcomGpuA306Driver.h",
+          "sha256": "adadd59232bd753d122de4cefd01a47fa56fc58b1ddff011a59da468736afb9f",
+          "size": 12781
+        },
+        {
+          "component": "QcomGpuA306",
+          "path": "drivers/QcomGpuA306/y35a_a306_gpu_gcc_ro_v1.h",
+          "sha256": "b942ff417c6e7b0e06664ec87dd24ffb2dbe7ae1c4cd8ac4da61cfa9300a9d32",
+          "size": 53722
+        },
+        {
+          "component": "QcomGpuA306",
+          "path": "drivers/QcomGpuA306/y35a_a306_cb_ro_verify_v1.h",
+          "sha256": "b79916d4d4fd6e8c5e5f144a74d991a44685a287d489974ff74700616726b54d",
+          "size": 17552
+        },
+        {
+          "component": "QcomGpuA306",
+          "path": "drivers/QcomGpuA306/y35a_a306_ring_fence_core_v1.h",
+          "sha256": "25edd7ffc1fc024740f0cac1f0fab6b176c99660d76a1c6bcf60a2bc3486c066",
+          "size": 32254
+        },
+        {
+          "component": "QcomGpuA306",
+          "path": "drivers/QcomGpuA306/y35a_a306_pm4_v1.h",
+          "sha256": "1ba73ec1a5adc2f72e3075d624324f045c9063b4cba23c6492bdcc11dd63d2bc",
+          "size": 23104
+        },
+        {
+          "component": "QcomGpuA306",
+          "path": "drivers/QcomGpuA306/y35a_a306_userclient_core_v1.c",
+          "sha256": "1e88a5d268a531527f60048e7c19bdfc7ec3819292514e1acf90efec51557559",
+          "size": 30788
+        },
+        {
+          "component": "QcomGpuA306",
+          "path": "drivers/QcomGpuA306/y35a_a306_userclient_core_v1.h",
+          "sha256": "166ea5b8bdf9dde858d15e0c00108344259ee59925d283a24f71f317bd4adf0c",
+          "size": 6530
+        },
+        {
+          "component": "QcomGpuA306",
+          "path": "drivers/QcomGpuA306/y35a_a306_userclient_contract_v1.h",
+          "sha256": "43801f1387e2b56e929cdcc7f7658f4f26003084ce56a75bdd447718b8e66eae",
+          "size": 13571
+        },
+        {
+          "component": "QcomGpuA306",
+          "path": "drivers/QcomGpuA306/y35a_a306_uc_adapter_v1.inc",
+          "sha256": "0ba75df332b6dedba2893830579f075303e41d1464c50a0032cee536c9eda53f",
+          "size": 6857
+        },
+        {
+          "component": "QcomGpuA306",
+          "path": "drivers/QcomGpuA306/y35a_cmdline_bitmap_v1.h",
+          "sha256": "274b9340cc335327802c5480b4333ca128b2a232563c8fcf85aa6ac4bec986f5",
+          "size": 12090
+        },
+        {
+          "component": "QcomGpuA306",
+          "path": "patches/xnu/0013-qcom-gpu-a306-personality.patch",
+          "sha256": "3dd896aa4a16915affa43a2576a7951d8bb8f285afb4fcb2a32f2f2991b85cf2",
+          "size": 2078
+        }
+      ],
+      "validator": "validate_gpu_driver_manifest"
+    }
+  ],
+  "device_run_allowed": false,
+  "historical_receipts": {
+    "path": "ci/v143-bound-artifacts.json",
+    "sha256": "16838dbbf4322f30272ec30dfcedbac119442f5a8f1986ebc8495b73d5fbb402"
+  },
+  "native_kernel_built": false,
+  "schema": 1
+}

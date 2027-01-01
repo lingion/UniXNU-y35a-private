@@ -99,6 +99,23 @@ def test_v143_storage_binding_matches_current_sources_and_new_receipts():
             assert sha(receipt['path']) == receipt['sha256']
 
 
+def test_v143_gpu_rebind_receipt_pins_current_source_closure():
+    receipt = load('ci/v143-phase2-gpu-source-refresh-artifacts.json')
+    gpu, = [row for row in receipt['bundles'] if row['kind'] == 'gpu']
+    assert gpu['source_files']
+    assert gpu['producer_implementation']
+    for source in gpu['source_files']:
+        assert sha(source['path']) == source['sha256'], source['path']
+        assert (ROOT / source['path']).stat().st_size == source['size']
+    for path, digest in gpu['producer_implementation'].items():
+        assert sha(path) == digest, path
+    for suffix in ('phase1', 'unified'):
+        m = load('ci/native-build-manifest.r208-ios12-bringup-v143-' + suffix + '.json')
+        assert m['gpu_driver_artifact'] == gpu['binding']
+        assert m['m7_bringup']['driver_pins']['gpu_run_id'] == gpu['binding']['run_id']
+        assert m['m7_bringup']['driver_pins']['gpu_commit'] == gpu['binding']['head_sha']
+
+
 def test_compiler_recording_updates_generated_input_hash_only(tmp_path):
     path = ROOT / 'scripts/ci/record_v143_native_compile.py'
     spec = importlib.util.spec_from_file_location('v143_compile_recording', path)

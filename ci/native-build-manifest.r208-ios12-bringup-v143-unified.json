@@ -501,26 +501,27 @@
   "gpu_driver_artifact": {
     "archive": {
       "name": "libQcomGpuA306.a",
-      "sha256": "b1ad50640570c00b4520f37f09fb1d8f35e2513a97fbe2cecfd1cdc64957ef56",
-      "size": 89368
+      "sha256": "e0397a8b33d1ba9f0ff697817f10c81349fc77b8da179ef1ff64a6bdee3f048f",
+      "size": 91200
     },
-    "artifact_id": 18394792382,
-    "artifact_name": "r208-gpu-a306-bundle-53121762984",
-    "artifact_size_bytes": 38953,
-    "artifact_zip_digest": "sha256:49b8d293831d1f911f62df156b1443199d3ad4debc977e84ac8485dd77cc2559",
+    "artifact_id": 18405336089,
+    "artifact_name": "r208-gpu-a306-bundle-53147045029",
+    "artifact_size_bytes": 39709,
+    "artifact_zip_digest": "sha256:00605e22d1b0f729cee83222163c5abd130c319a75138de6cf72abd59de357a1",
     "bundle_manifest": {
       "path": "driver-bundle.json",
-      "sha256": "c3b72c6e3bcd9fc2e68467715566cafe4837790625363f459554b82d7e0ae235",
+      "sha256": "98804aead0f05e7de082aed9720852dc447968d9e1d736ddc072c5d7b02de1e0",
       "size": 16142
     },
     "components": [
       "QcomGpuA306"
     ],
-    "created_at": "2027-01-01T09:51:11Z",
+    "created_at": "2027-01-01T13:45:53Z",
     "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "371085883601fafcf59d571bf7561dc4c443caec",
-    "name": "r208-gpu-a306-bundle-53121762984",
-    "run_id": 53121762984,
+    "head_sha": "2815049e793ba6a4416a3cac8a3b38bc190cb4c7",
+    "name": "r208-gpu-a306-bundle-53147045029",
+    "run_id": 53147045029,
+    "source_sha": "2815049e793ba6a4416a3cac8a3b38bc190cb4c7",
     "workflow_name": "R208 GPU A306 validation"
   },
   "input_driver_artifact": {
@@ -735,8 +736,8 @@
       "commit": "371085883601fafcf59d571bf7561dc4c443caec",
       "display_commit": "415c6fa86b9a04bc633a5bf754172ec69777d391",
       "display_run_id": 53140628345,
-      "gpu_commit": "371085883601fafcf59d571bf7561dc4c443caec",
-      "gpu_run_id": 53121762984,
+      "gpu_commit": "2815049e793ba6a4416a3cac8a3b38bc190cb4c7",
+      "gpu_run_id": 53147045029,
       "input_commit": "415c6fa86b9a04bc633a5bf754172ec69777d391",
       "input_run_id": 53140446836,
       "keystore_commit": "371085883601fafcf59d571bf7561dc4c443caec",
@@ -2168,6 +2169,10 @@
     {
       "path": "ci/v143-phase2-producer-artifacts.json",
       "sha256": "9d42fc20da8d8040389690b8e13fe6113aa57853a6f663dad3b7443a2b901504"
+    },
+    {
+      "path": "ci/v143-phase2-gpu-source-refresh-artifacts.json",
+      "sha256": "099e88a5dca5d6d3ce8001788afb611b5500c59cdeff96346402609bef51958f"
     }
   ],
   "phase_a_amfi": {
@@ -2201,7 +2206,7 @@
     "version": 1
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v143-unified.json",
-  "source_provenance_sha256": "0fce70005d46b88724868996d3c16ffd97f68f26fa4a4bbf256936f5acdd3f73",
+  "source_provenance_sha256": "a3d491551187962b2c88414b239e91691b324ae3b99394a0998a9c8542af9486",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",
