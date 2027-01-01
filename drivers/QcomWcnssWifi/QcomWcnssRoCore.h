@@ -7,6 +7,7 @@
 #include "y35a_wcnss_smd_dxe_core_v1.h"
 #include "y35a_wcnss_ieee80211_sta_core_v1.h"
 #include "y35a_cmdline_bitmap_v1.h"
+#include "y35a_wcnss_dtb10_ro_spec_v1.h"
 
 namespace qcom_wcnss_ro {
 
@@ -16,6 +17,62 @@ enum { kSuccess = 0, kGateClosed = -2801, kBadArgument = -2802,
 enum { kSelectorStatus = 0, kSelectorTransport = 1, kSelectorFrame = 2,
        kStatusScalars = 14, kTransportScalars = 5, kFrameScalars = 4 };
 static const char kBootArg[] = "y35a_wifi_ro";
+
+// DTB10 metadata-only boundary. Gate closed / bad request / HOLD only.
+enum { kDtb10GateClosed = Y35A_WCNSS_GATE_CLOSED,
+       kDtb10BadRequest = Y35A_WCNSS_BAD_REQUEST,
+       kDtb10HardwareHold = Y35A_WCNSS_HARDWARE_HOLD };
+struct Dtb10Summary {
+  uint32_t windows;
+  uint32_t irqs;
+  uint32_t clocks;
+  uint32_t supplies;
+  uint32_t pin_states;
+  uint32_t dt_confirmed;
+  uint32_t verified;
+};
+
+// Counts are read from the tables, and `verified` is the OR of every row's
+// verified flag, so a mutated row cannot hide behind a constant.
+inline Dtb10Summary dtb10Summary() {
+  Dtb10Summary s{};
+  unsigned confirmed = 1u, verified = 0u;
+  for (size_t i = 0; i < Y35A_WCNSS_WINDOW_COUNT; ++i) {
+    ++s.windows;
+    confirmed &= Y35A_WCNSS_WINDOWS[i].dt_confirmed == 1u;
+    verified |= Y35A_WCNSS_WINDOWS[i].verified;
+  }
+  for (size_t i = 0; i < Y35A_WCNSS_IRQ_COUNT; ++i) {
+    ++s.irqs;
+    confirmed &= Y35A_WCNSS_IRQS[i].dt_confirmed == 1u;
+    verified |= Y35A_WCNSS_IRQS[i].verified;
+  }
+  for (size_t i = 0; i < Y35A_WCNSS_CLOCK_COUNT; ++i) {
+    ++s.clocks;
+    confirmed &= Y35A_WCNSS_CLOCKS[i].dt_confirmed == 1u;
+    verified |= Y35A_WCNSS_CLOCKS[i].verified;
+  }
+  for (size_t i = 0; i < Y35A_WCNSS_SUPPLY_COUNT; ++i) {
+    ++s.supplies;
+    confirmed &= Y35A_WCNSS_SUPPLIES[i].dt_confirmed == 1u;
+    verified |= Y35A_WCNSS_SUPPLIES[i].verified;
+  }
+  for (size_t i = 0; i < Y35A_WCNSS_PIN_STATE_COUNT; ++i) {
+    ++s.pin_states;
+    confirmed &= Y35A_WCNSS_PIN_STATES[i].dt_confirmed == 1u;
+    verified |= Y35A_WCNSS_PIN_STATES[i].verified;
+  }
+  s.dt_confirmed = confirmed;
+  s.verified = verified ? 1u : 0u;
+  return s;
+}
+
+// Metadata-only disposition; never returns a success code, so no caller can
+// turn a DTB10 window into a read or a write.
+inline int dtb10Disposition(int present, uint32_t value, size_t window,
+                            uint64_t address, unsigned width) {
+  return y35a_wcnss_hardware_disposition(present, value, window, address, width);
+}
 
 // Kernel-owned immutable RAM spans; never physical addresses or file handles.
 // The binder owns their lifetime through start(). The device stores no span

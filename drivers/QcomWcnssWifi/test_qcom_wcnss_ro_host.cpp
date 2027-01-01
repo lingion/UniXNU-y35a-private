@@ -156,6 +156,164 @@ int main() {
     (void)inspectTransport(frame, n, &t);
     CHECK(f.header_bytes <= n && t.wdi_bytes <= n);
   }
+  // ---- DTB10 metadata-only contract (independent literals) --------------
+  // Expectations below are written from the XINGCHI-O DTB10 report, never
+  // from the header macros under test.
+  const Dtb10Summary d = dtb10Summary();
+  CHECK(d.windows == 23 && d.irqs == 9 && d.clocks == 11 && d.supplies == 9);
+  CHECK(d.pin_states == 6 && d.dt_confirmed == 1 && d.verified == 0);
+  const y35a_wcnss_dtb10_evidence_t ev = y35a_wcnss_dtb10_evidence_status();
+  CHECK(ev.dt_confirmed == 1 && ev.verified == 0);
+  CHECK(ev.runtime_board_verified == 0 && ev.register_layout_verified == 0);
+  CHECK(ev.read_side_effects_verified == 0 && ev.power_clocks_verified == 0);
+  CHECK(ev.i2c_transport_verified == 0 && ev.firmware_running_verified == 0);
+  for (size_t i = 0; i < Y35A_WCNSS_WINDOW_COUNT; ++i) {
+    CHECK(Y35A_WCNSS_WINDOWS[i].dt_confirmed == 1 && Y35A_WCNSS_WINDOWS[i].verified == 0);
+    CHECK(Y35A_WCNSS_WINDOWS[i].size != 0);
+    CHECK(Y35A_WCNSS_WINDOWS[i].base <= UINT64_MAX - Y35A_WCNSS_WINDOWS[i].size);
+  }
+  for (size_t i = 0; i < Y35A_WCNSS_IRQ_COUNT; ++i)
+    CHECK(Y35A_WCNSS_IRQS[i].dt_confirmed == 1 && Y35A_WCNSS_IRQS[i].verified == 0);
+  for (size_t i = 0; i < Y35A_WCNSS_CLOCK_COUNT; ++i)
+    CHECK(Y35A_WCNSS_CLOCKS[i].dt_confirmed == 1 && Y35A_WCNSS_CLOCKS[i].verified == 0);
+  for (size_t i = 0; i < Y35A_WCNSS_SUPPLY_COUNT; ++i)
+    CHECK(Y35A_WCNSS_SUPPLIES[i].dt_confirmed == 1 && Y35A_WCNSS_SUPPLIES[i].verified == 0);
+  for (size_t i = 0; i < Y35A_WCNSS_PIN_STATE_COUNT; ++i)
+    CHECK(Y35A_WCNSS_PIN_STATES[i].dt_confirmed == 1 &&
+          Y35A_WCNSS_PIN_STATES[i].verified == 0);
+
+  // Literal window table: base/size pairs from DTB10 (not from the header).
+  const uint64_t lit_base[23] = {0x078b8000ULL, 0x07884000ULL, 0x0a000000ULL,
+    0x0b011008ULL, 0x0a21b000ULL, 0x03204000ULL, 0x03200800ULL, 0x0a100400ULL,
+    0x0a205050ULL, 0x0a219000ULL, 0x0a080488ULL, 0x0a080fb0ULL, 0x0a08040cULL,
+    0x0a0120a8ULL, 0x0a012448ULL, 0x0a080c00ULL, 0x0a21b000ULL, 0x86300000ULL,
+    0x0b011008ULL, 0x00060000ULL, 0x0193d000ULL, 0x0b011008ULL, 0x8bd00000ULL};
+  const uint64_t lit_size[23] = {0x1000ULL, 0x23f00ULL, 0x280000ULL, 0x4ULL,
+    0x3000ULL, 0x100ULL, 0x200ULL, 0x200ULL, 0x200ULL, 0x20ULL, 0x8ULL, 0x8ULL,
+    0x8ULL, 0x8ULL, 0x8ULL, 0x1ULL, 0x3000ULL, 0x100000ULL, 0x4ULL, 0x8000ULL,
+    0x8ULL, 0x4ULL, 0x600000ULL};
+  for (size_t i = 0; i < 23; ++i) {
+    CHECK(Y35A_WCNSS_WINDOWS[i].base == lit_base[i]);
+    CHECK(Y35A_WCNSS_WINDOWS[i].size == lit_size[i]);
+  }
+  // Spot names must not drift.
+  CHECK(std::strcmp(Y35A_WCNSS_WINDOWS[2].name, "wcnss_mmio") == 0);
+  CHECK(std::strcmp(Y35A_WCNSS_WINDOWS[15].name, "pronto_mcu_base") == 0);
+  CHECK(std::strcmp(Y35A_WCNSS_WINDOWS[22].name, "pheripheral_region@0") == 0);
+
+  // Boundary: first/last byte, last full access, cross, misaligned, widths.
+  for (size_t i = 0; i < 23; ++i) {
+    const uint64_t b = Y35A_WCNSS_WINDOWS[i].base;
+    const uint64_t n = Y35A_WCNSS_WINDOWS[i].size;
+    CHECK(y35a_wcnss_window_contains(i, b, 1));
+    CHECK(y35a_wcnss_window_contains(i, b + n - 1, 1));
+    CHECK(!y35a_wcnss_window_contains(i, b + n, 1));
+    if (b > 0) CHECK(!y35a_wcnss_window_contains(i, b - 1, 1));
+    CHECK(!y35a_wcnss_window_contains(i, UINT64_MAX, 1));
+    CHECK(!y35a_wcnss_window_contains(i, UINT64_MAX, 2));
+    CHECK(!y35a_wcnss_window_contains(i, UINT64_MAX, 4));
+    if (n >= 4) {
+      CHECK(y35a_wcnss_window_contains(i, b + ((n - 4) & ~UINT64_C(3)), 4));
+      CHECK(!y35a_wcnss_window_contains(i, b + ((n - 4) & ~UINT64_C(3)) + 1, 4));
+    }
+    if (n >= 2) {
+      CHECK(y35a_wcnss_window_contains(i, b + ((n - 2) & ~UINT64_C(1)), 2));
+      CHECK(!y35a_wcnss_window_contains(i, b + ((n - 2) & ~UINT64_C(1)) + 1, 2));
+    }
+    // Widths other than 1/2/4 are refused even on a legal byte.
+    for (unsigned w = 0; w <= 8; ++w) {
+      if (w == 1u || w == 2u || w == 4u) continue;
+      CHECK(!y35a_wcnss_window_contains(i, b, w));
+      CHECK(!y35a_wcnss_window_contains(i, b + (w ? 8 : 0), w));
+    }
+  }
+  // Cross-window access must not be accepted.
+  CHECK(y35a_wcnss_window_contains(0, 0x078b8ffcULL, 4));
+  CHECK(!y35a_wcnss_window_contains(0, 0x078b9000ULL, 1));
+  CHECK(!y35a_wcnss_window_contains(0, 0x078b8ffeULL, 4));
+  CHECK(y35a_wcnss_window_contains(2, 0x0a21b000ULL, 4));
+  CHECK(y35a_wcnss_window_contains(3, 0x0b011008ULL, 4));
+  CHECK(!y35a_wcnss_window_contains(3, 0x0b01100cULL, 4));
+  CHECK(y35a_wcnss_window_contains(22, 0x8c2ffffcULL, 4));
+  CHECK(!y35a_wcnss_window_contains(22, 0x8c300000ULL, 1));
+  // The 1-byte pronto_mcu_base cannot carry a 2- or 4-byte access.
+  CHECK(y35a_wcnss_window_contains(15, 0x0a080c00ULL, 1));
+  CHECK(!y35a_wcnss_window_contains(15, 0x0a080c00ULL, 2));
+  CHECK(!y35a_wcnss_window_contains(15, 0x0a080c00ULL, 4));
+  CHECK(y35a_wcnss_window_at(23) == NULL);
+  CHECK(!y35a_wcnss_window_contains(99, 0x0a000000ULL, 4));
+
+  // IRQ: GIC rows are INTID = number + 32; SMB358 is TLMM and not a GIC id.
+  for (size_t i = 0; i < 9; ++i) {
+    if (Y35A_WCNSS_IRQS[i].controller == 1u)
+      CHECK(Y35A_WCNSS_IRQS[i].intid == Y35A_WCNSS_IRQS[i].number + 32u);
+  }
+  CHECK(Y35A_WCNSS_IRQS[0].controller == 0x48u && Y35A_WCNSS_IRQS[0].number == 62u);
+  CHECK(Y35A_WCNSS_IRQS[0].flags == 8u && Y35A_WCNSS_IRQS[0].intid == 0u);
+  CHECK(Y35A_WCNSS_IRQS[3].number == 145u && Y35A_WCNSS_IRQS[3].flags == 0u &&
+        Y35A_WCNSS_IRQS[3].intid == 177u);
+  CHECK(Y35A_WCNSS_IRQS[4].number == 146u && Y35A_WCNSS_IRQS[4].flags == 0u &&
+        Y35A_WCNSS_IRQS[4].intid == 178u);
+  CHECK(Y35A_WCNSS_IRQS[5].number == 149u && Y35A_WCNSS_IRQS[5].flags == 1u &&
+        Y35A_WCNSS_IRQS[5].intid == 181u);
+  CHECK(Y35A_WCNSS_IRQS[6].number == 142u && Y35A_WCNSS_IRQS[6].intid == 174u);
+  CHECK(Y35A_WCNSS_IRQS[7].number == 144u && Y35A_WCNSS_IRQS[7].intid == 176u);
+  CHECK(Y35A_WCNSS_IRQS[8].number == 143u && Y35A_WCNSS_IRQS[8].intid == 175u);
+  CHECK(std::strcmp(Y35A_WCNSS_IRQS[1].name, "qup_irq") == 0 &&
+        Y35A_WCNSS_IRQS[1].intid == 130u && Y35A_WCNSS_IRQS[1].flags == 0u);
+  CHECK(std::strcmp(Y35A_WCNSS_IRQS[2].name, "bam_irq") == 0 &&
+        Y35A_WCNSS_IRQS[2].intid == 270u);
+
+  // Clocks: WLAN xo and PIL xo are distinct ids and must never be merged.
+  CHECK(Y35A_WCNSS_CLOCKS[2].provider == 0x0au && Y35A_WCNSS_CLOCKS[2].id == 0x0116b76fu);
+  CHECK(Y35A_WCNSS_CLOCKS[6].provider == 0x0au && Y35A_WCNSS_CLOCKS[6].id == 0x89dae6d0u);
+  CHECK(Y35A_WCNSS_CLOCKS[2].id != Y35A_WCNSS_CLOCKS[6].id);
+  CHECK(Y35A_WCNSS_CLOCKS[0].provider == 0x42u && Y35A_WCNSS_CLOCKS[0].id == 0x8caa5b4fu);
+  CHECK(Y35A_WCNSS_CLOCKS[1].provider == 0x42u && Y35A_WCNSS_CLOCKS[1].id == 0xd7f40f6fu);
+  CHECK(Y35A_WCNSS_CLOCKS[4].provider == 0xd6u && Y35A_WCNSS_CLOCKS[4].id == 0x8121ac15u);
+  CHECK(Y35A_WCNSS_CLOCKS[10].provider == 0x42u && Y35A_WCNSS_CLOCKS[10].id == 0x37a21414u);
+
+  // Supplies: the corner vote is an ordinal, not microvolts.
+  CHECK(Y35A_WCNSS_SUPPLIES[2].voltage_corner == 1u);
+  CHECK(Y35A_WCNSS_SUPPLIES[2].min_raw == 1u && Y35A_WCNSS_SUPPLIES[2].max_raw == 7u);
+  CHECK(std::strcmp(Y35A_WCNSS_SUPPLIES[2].provider_name, "8916_s1_corner") == 0);
+  for (size_t i = 0; i < 9; ++i)
+    if (i != 2) CHECK(Y35A_WCNSS_SUPPLIES[i].voltage_corner == 0u);
+  CHECK(Y35A_WCNSS_SUPPLIES[1].min_raw == 500000u && Y35A_WCNSS_SUPPLIES[1].max_raw == 1287500u);
+  CHECK(Y35A_WCNSS_SUPPLIES[6].min_raw == 3300000u && Y35A_WCNSS_SUPPLIES[6].max_raw == 3300000u);
+
+  // Pinctrl: sleep keeps function=1; gpio_default is the only function=0.
+  CHECK(Y35A_WCNSS_PIN_STATES[3].function == 1u && Y35A_WCNSS_PIN_STATES[3].pin_count == 5u);
+  CHECK(Y35A_WCNSS_PIN_STATES[4].function == 1u && Y35A_WCNSS_PIN_STATES[4].drive_strength == 2u);
+  CHECK(Y35A_WCNSS_PIN_STATES[5].function == 0u);
+  for (size_t i = 0; i < 6; ++i) CHECK(Y35A_WCNSS_PIN_STATES[i].first_pin >= 14u);
+
+  // Disposition: no input can ever produce a success code.
+  for (int present = 0; present <= 1; ++present) {
+    for (uint32_t value = 0; value < 4; ++value) {
+      for (size_t i = 0; i < 23; ++i) {
+        for (unsigned w = 0; w <= 8; ++w) {
+          const int r = dtb10Disposition(present, value, i, lit_base[i], w);
+          CHECK(r == Y35A_WCNSS_GATE_CLOSED || r == Y35A_WCNSS_BAD_REQUEST ||
+                r == Y35A_WCNSS_HARDWARE_HOLD);
+          if (present == 0 || value != 1u) CHECK(r == Y35A_WCNSS_GATE_CLOSED);
+          else CHECK(r == Y35A_WCNSS_HARDWARE_HOLD ||
+                     r == Y35A_WCNSS_BAD_REQUEST);
+        }
+      }
+    }
+  }
+  CHECK(dtb10Disposition(1, 1, 2, 0x0a000000ULL, 4) == Y35A_WCNSS_HARDWARE_HOLD);
+  CHECK(dtb10Disposition(1, 1, 2, 0x0a000004ULL, 4) == Y35A_WCNSS_HARDWARE_HOLD);
+  CHECK(dtb10Disposition(1, 1, 2, 0x0a000002ULL, 4) == Y35A_WCNSS_BAD_REQUEST);
+  CHECK(dtb10Disposition(1, 1, 2, 0x0a280000ULL, 1) == Y35A_WCNSS_BAD_REQUEST);
+  CHECK(dtb10Disposition(1, 1, 15, 0x0a080c00ULL, 4) == Y35A_WCNSS_BAD_REQUEST);
+  CHECK(dtb10Disposition(1, 1, 15, 0x0a080c00ULL, 1) == Y35A_WCNSS_HARDWARE_HOLD);
+  CHECK(dtb10Disposition(1, 1, 23, 0x0a000000ULL, 4) == Y35A_WCNSS_BAD_REQUEST);
+  CHECK(dtb10Disposition(1, 1, 2, UINT64_MAX, 4) == Y35A_WCNSS_BAD_REQUEST);
+  CHECK(dtb10Disposition(1, 2, 2, 0x0a000000ULL, 4) == Y35A_WCNSS_GATE_CLOSED);
+  CHECK(dtb10Disposition(0, 1, 2, 0x0a000000ULL, 4) == Y35A_WCNSS_GATE_CLOSED);
+
   std::printf("wcnss_ro_host: %u checks, %u failures\n", checks, failures);
   return failures ? 1 : 0;
 }

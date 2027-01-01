@@ -39,6 +39,7 @@ WIFI_FILES = [
     "y35a_wcnss_smd_dxe_core_v1.h",
     "y35a_wcnss_ieee80211_sta_core_v1.h",
     "y35a_cmdline_bitmap_v1.h",
+    "y35a_wcnss_dtb10_ro_spec_v1.h",
 ]
 # Call patterns, not bare substrings: the driver has a field named mmio_writes
 # (a counter, never a write helper), so mirror the validator's regex exactly.
@@ -265,7 +266,7 @@ def test_wifi_make_step_command_force_load_order(tmp_path):
 def test_wifi_validator_source_contract():
     validator = _load("validate_r208_wifi_ro", VALIDATOR_PATH)
     records = validator.source_contract(ROOT)
-    assert len(records) == 8
+    assert len(records) == 9
     assert {r["path"] for r in records} == {f"drivers/QcomWcnssWifi/{n}" for n in WIFI_FILES}
 
 
@@ -287,3 +288,204 @@ def test_wifi_host_suite_asan_ubsan(std, tmp_path):
     run = subprocess.run([str(out)], capture_output=True, text=True, check=False, timeout=120)
     assert run.returncode == 0, run.stdout + run.stderr
     assert "0 failures" in run.stdout
+
+
+DTB10_HEADER = DRV / "y35a_wcnss_dtb10_ro_spec_v1.h"
+
+# Independent literals transcribed from the XINGCHI-O DTB10 report, so the
+# contract never reads its expectations back out of the header under test.
+_DTB10_WINDOWS = (
+    ("qup_phys_addr", 0x078b8000, 0x1000, 6923),
+    ("bam_phys_addr", 0x07884000, 0x23f00, 6923),
+    ("wcnss_mmio", 0x0a000000, 0x280000, 6702),
+    ("wcnss_fiq", 0x0b011008, 0x4, 6702),
+    ("pronto_phy_base", 0x0a21b000, 0x3000, 6702),
+    ("riva_phy_base", 0x03204000, 0x100, 6702),
+    ("riva_ccu_base", 0x03200800, 0x200, 6702),
+    ("pronto_a2xb_base", 0x0a100400, 0x200, 6702),
+    ("pronto_ccpu_base", 0x0a205050, 0x200, 6702),
+    ("pronto_saw2_base", 0x0a219000, 0x20, 6702),
+    ("wlan_tx_phy_aborts", 0x0a080488, 0x8, 6702),
+    ("wlan_brdg_err_source", 0x0a080fb0, 0x8, 6702),
+    ("wlan_tx_status", 0x0a08040c, 0x8, 6702),
+    ("alarms_txctl", 0x0a0120a8, 0x8, 6702),
+    ("alarms_tactl", 0x0a012448, 0x8, 6702),
+    ("pronto_mcu_base", 0x0a080c00, 0x1, 6702),
+    ("qcom,pronto@a21b000", 0x0a21b000, 0x3000, 8007),
+    ("smem", 0x86300000, 0x100000, 5593),
+    ("irq-reg-base", 0x0b011008, 0x4, 5593),
+    ("aux-mem1", 0x00060000, 0x8000, 5593),
+    ("smem_targ_info_reg", 0x0193d000, 0x8, 5593),
+    ("qcom,smp2p-wcnss", 0x0b011008, 0x4, 589),
+    ("pheripheral_region@0", 0x8bd00000, 0x600000, 8583),
+)
+_DTB10_IRQS = (
+    ("smb358", 0x48, 0, 62, 8, 0, 6944),
+    ("qup_irq", 1, 0, 98, 0, 130, 6925),
+    ("bam_irq", 1, 0, 238, 0, 270, 6925),
+    ("wcnss_wlantx_irq", 1, 0, 145, 0, 177, 6704),
+    ("wcnss_wlanrx_irq", 1, 0, 146, 0, 178, 6704),
+    ("pil_pronto", 1, 0, 149, 1, 181, 8008),
+    ("smd_wcnss", 1, 0, 142, 1, 174, 5619),
+    ("smsm_wcnss", 1, 0, 144, 1, 176, 5628),
+    ("smp2p_wcnss", 1, 0, 143, 1, 175, 592),
+)
+_DTB10_CLOCKS = (
+    ("i2c4", "iface_clk", 0x42, 0x8caa5b4f, 6929),
+    ("i2c4", "core_clk", 0x42, 0xd7f40f6f, 6929),
+    ("wlan", "xo", 0x0a, 0x0116b76f, 6718),
+    ("wlan", "rf_clk", 0x0a, 0x24a30992, 6718),
+    ("wlan", "measure", 0xd6, 0x8121ac15, 6718),
+    ("wlan", "wcnss_debug", 0x42, 0x709f430b, 6718),
+    ("pil", "xo", 0x0a, 0x89dae6d0, 8012),
+    ("pil", "scm_core_clk", 0x42, 0x00d390d2, 8012),
+    ("pil", "scm_iface_clk", 0x42, 0x94de4919, 8012),
+    ("pil", "scm_bus_clk", 0x42, 0xd4415c9b, 8012),
+    ("pil", "scm_core_clk_src", 0x42, 0x37a21414, 8012),
+)
+_DTB10_SUPPLIES = (
+    ("smb358", "vcc_i2c-supply", "8916_l5", 0xc1, 1800000, 1800000, 0, 6961),
+    ("wlan", "qcom,pronto-vddmx-supply", "8916_l3", 0xd0, 500000, 1287500, 0, 6706),
+    ("wlan", "qcom,pronto-vddcx-supply", "8916_s1_corner", 0x5a, 1, 7, 1, 6707),
+    ("wlan", "qcom,pronto-vddpx-supply", "8916_l7", 0xbc, 1800000, 1800000, 0, 6708),
+    ("wlan", "qcom,iris-vddxo-supply", "8916_l7", 0xbc, 1800000, 1800000, 0, 6709),
+    ("wlan", "qcom,iris-vddrfa-supply", "8916_s3", 0xd1, 1200000, 1300000, 0, 6710),
+    ("wlan", "qcom,iris-vddpa-supply", "8916_l9", 0xd2, 3300000, 3300000, 0, 6711),
+    ("wlan", "qcom,iris-vdddig-supply", "8916_l5", 0xc1, 1800000, 1800000, 0, 6712),
+    ("pil", "vdd_pronto_pll-supply", "8916_l7", 0xbc, 1800000, 1800000, 0, 8009),
+)
+_DTB10_PINS = (
+    ("i2c4", "i2c_active", 0xe8, 14, 2, 2, 2, 0, 2412),
+    ("i2c4", "i2c_sleep", 0xe9, 14, 2, 2, 2, 0, 2419),
+    ("smb358", "default", 0xea, 62, 1, 0, 2, 1, 2433),
+    ("wlan", "wcnss_default", 0xd3, 40, 5, 1, 6, 1, 1553),
+    ("wlan", "wcnss_sleep", 0xd4, 40, 5, 1, 2, 2, 1560),
+    ("wlan", "wcnss_gpio_default", 0xd5, 40, 5, 0, 6, 1, 1574),
+)
+
+
+def test_wifi_dtb10_metadata_header_is_io_free():
+    code = _strip_comments(DTB10_HEADER.read_text())
+    for pattern in FORBIDDEN_CALLS:
+        assert re.search(pattern, code) is None, f"forbidden call: {pattern}"
+    assert re.search(r"\bvolatile\b", code) is None
+    for token in ("IOKit", "IOMemoryMap", "mapDeviceMemoryWithIndex", "getAddress",
+                  "getPhysicalAddress", "IOInterruptEventSource", "registerInterrupt",
+                  "IODeviceTree", "memcpy", "memset", "reinterpret_cast",
+                  "write32", "writel", "mmio_write", "i2c_write", "ml_io_map"):
+        assert token not in code, f"unexpected token in DTB10 header: {token}"
+    assert "(*" not in code
+    assert code.count("static inline") == 5, "DTB10 header grows no I/O helper"
+    assert "Y35A_WCNSS_DT_CONFIRMED 1u" in code
+    assert "Y35A_WCNSS_DTB10_VERIFIED 0u" in code
+
+
+def test_wifi_dtb10_metadata_tables_match_report():
+    src = DTB10_HEADER.read_text()
+    # Every window row, in order: name, base, size, dt_line, dt_confirmed=1, verified=0.
+    rows = re.findall(
+        r'\{"([^"]+)",\s+UINT64_C\(0x([0-9a-f]+)\),\s+UINT64_C\(0x([0-9a-f]+)\),\s+(\d+),\s+1,\s+0\}',
+        src)
+    assert len(rows) == 23
+    for got, want in zip(rows, _DTB10_WINDOWS):
+        assert got[0] == want[0]
+        assert (int(got[1], 16), int(got[2], 16), int(got[3])) == want[1:]
+    irqs = re.findall(
+        r'\{"([^"]+)",\s+(0x[0-9a-f]+|\d+),\s+(\d+),\s+(\d+),\s+(\d+),\s+(\d+),\s+(\d+),\s+1,\s+0\}',
+        src)
+    assert len(irqs) == 9
+    for got, want in zip(irqs, _DTB10_IRQS):
+        assert got[0] == want[0]
+        assert tuple(int(x, 0) for x in got[1:]) == want[1:]
+    clocks = re.findall(
+        r'\{"([^"]+)",\s+"([^"]+)",\s+(0x[0-9a-f]+),\s+(0x[0-9a-f]+),\s+(\d+),\s+1,\s+0\}',
+        src)
+    assert len(clocks) == 11
+    for got, want in zip(clocks, _DTB10_CLOCKS):
+        assert (got[0], got[1]) == want[:2]
+        assert (int(got[2], 16), int(got[3], 16), int(got[4])) == want[2:]
+    supplies = re.findall(
+        r'\{"([^"]+)",\s+"([^"]+)",\s+"([^"]+)",\s+(0x[0-9a-f]+),\s+(\d+),\s+(\d+),\s+(\d+),\s+(\d+),\s+1,\s+0\}',
+        src)
+    assert len(supplies) == 9
+    for got, want in zip(supplies, _DTB10_SUPPLIES):
+        assert got[:3] == want[:3]
+        assert (int(got[3], 16),) + tuple(int(x) for x in got[4:]) == want[3:]
+    pins = re.findall(
+        r'\{"([^"]+)",\s+"([^"]+)",\s+(0x[0-9a-f]+),\s+0x3f,\s+(\d+),\s+(\d+),\s+(\d+),\s+(\d+),\s+(\d+),\s+(\d+),\s+1,\s+0\}',
+        src)
+    assert len(pins) == 6
+    for got, want in zip(pins, _DTB10_PINS):
+        assert (got[0], got[1]) == want[:2]
+        assert (int(got[2], 16),) + tuple(int(x) for x in got[3:]) == want[2:]
+
+
+def test_wifi_dtb10_constants_and_disposition():
+    src = DTB10_HEADER.read_text()
+    assert '#define Y35A_WCNSS_SMD_EDGE 6u' in src
+    assert '#define Y35A_WCNSS_SMSM_EDGE 6u' in src
+    assert '#define Y35A_WCNSS_SMP2P_REMOTE_PID 4u' in src
+    assert '#define Y35A_WCNSS_SMD_IRQ_BITMASK 0x20000u' in src
+    assert '#define Y35A_WCNSS_SMSM_IRQ_BITMASK 0x80000u' in src
+    assert '#define Y35A_WCNSS_SMP2P_IRQ_BITMASK 0x40000u' in src
+    assert '#define Y35A_WCNSS_PIL_PAS_ID 6u' in src
+    assert '#define Y35A_WCNSS_PIL_SMEM_ID 0x1a6u' in src
+    assert '#define Y35A_WCNSS_PIL_SYSMON_ID 6u' in src
+    assert '#define Y35A_WCNSS_PIL_SSCTL_INSTANCE_ID 0x13u' in src
+    assert '#define Y35A_WCNSS_PIL_PROXY_TIMEOUT_MS 10000u' in src
+    assert '#define Y35A_WCNSS_PIL_SCM_CORE_CLK_SRC_HZ 80000000u' in src
+    assert '#define Y35A_WCNSS_SMB358_BUS_ALIAS 4u' in src
+    assert '#define Y35A_WCNSS_SMB358_ADDR7 0x57u' in src
+    assert '#define Y35A_WCNSS_SMB358_IRQ_GPIO 62u' in src
+    # Disposition names its three outcomes; nothing can return success.
+    assert "Y35A_WCNSS_GATE_CLOSED = -1" in src
+    assert "Y35A_WCNSS_BAD_REQUEST = -2" in src
+    assert "Y35A_WCNSS_HARDWARE_HOLD = -3" in src
+    assert "return Y35A_WCNSS_HARDWARE_HOLD;" in src
+    assert "kSuccess" not in DTB10_HEADER.read_text()
+
+
+def test_wifi_dtb10_device_properties_and_non_side_effects(tmp_path):
+    cpp = _strip_comments(DRV_CPP.read_text())
+    for prop in ("y35a-wifi-dtb10-window-count", "y35a-wifi-dtb10-irq-count",
+                 "y35a-wifi-dtb10-clock-count", "y35a-wifi-dtb10-supply-count",
+                 "y35a-wifi-dtb10-pinctrl-count", "y35a-wifi-dtb10-verified"):
+        assert f'"{prop}"' in cpp, prop
+    assert 'setProperty("y35a-wifi-hardware-ready", false)' in cpp
+    assert 'setProperty("y35a-wifi-provenance", "UNVERIFIED_ON_PD1502")' in cpp
+    assert "setProperty(\"y35a-wifi-dtb10-verified\", false)" in cpp
+    # No new selector and no structure-input path may appear for DTB10.
+    core = _strip_comments((DRV / "QcomWcnssRoCore.h").read_text())
+    assert "kSelectorStatus = 0, kSelectorTransport = 1, kSelectorFrame = 2" in core
+    assert "kStatusScalars = 14" in core
+    assert core.count("inline int dtb10Disposition") == 1
+    assert "kDtb10GateClosed = Y35A_WCNSS_GATE_CLOSED" in core
+    # compile-time proof the metadata header adds no I/O symbol: a translation
+    # unit including only the header + core still builds with -Werror.
+    cxx = shutil.which("clang++")
+    if cxx is None:
+        pytest.skip("clang++ not available")
+    probe = tmp_path / "probe.cpp"
+    probe.write_text('#include "QcomWcnssRoCore.h"\nint main(){return 0;}\n')
+    for std in ("c++11", "c++14", "c++17"):
+        r = subprocess.run([cxx, f"-std={std}", "-Wall", "-Wextra", "-Werror",
+                            "-pedantic", "-fsyntax-only", f"-I{DRV}", str(probe)],
+                           capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+
+
+def test_wifi_dtb10_evidence_flags_are_zero():
+    code = DTB10_HEADER.read_text()
+    tail = code.split("y35a_wcnss_dtb10_evidence_status", 1)[1].split("return s;", 1)[0]
+    init = tail.split("y35a_wcnss_dtb10_evidence_t s = {", 1)[1].split("};", 1)[0]
+    assert "runtime_board_verified" in code
+    assert "register_layout_verified" in code
+    assert "read_side_effects_verified" in code
+    assert "power_clocks_verified" in code
+    assert "i2c_transport_verified" in code
+    assert "firmware_running_verified" in code
+    # Only dt_confirmed is non-zero in the initializer literal.
+    values = [v.strip() for v in init.split(",")]
+    assert values[0] == "Y35A_WCNSS_DT_CONFIRMED"
+    assert values[1] == "Y35A_WCNSS_DTB10_VERIFIED"
+    assert values[2:] == ["0"] * 6

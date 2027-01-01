@@ -53,6 +53,7 @@ bool QcomWcnssRoDevice::start(IOService *provider) {
 
 bool QcomWcnssRoDevice::publishProperties() {
   const qcom_wcnss_ro::Summary &s = _summary;
+  const qcom_wcnss_ro::Dtb10Summary d = qcom_wcnss_ro::dtb10Summary();
   return setProperty("y35a-wifi-mode", "ioservice-ro-shell") &&
       setProperty("y35a-wifi-ro-enabled", true) &&
       setProperty("y35a-wifi-inputs-verified", s.inputs_verified != 0) &&
@@ -64,6 +65,12 @@ bool QcomWcnssRoDevice::publishProperties() {
       setProperty("y35a-wifi-mmio-reads", 0ULL, 32) &&
       setProperty("y35a-wifi-mmio-writes", 0ULL, 32) &&
       setProperty("y35a-wifi-smd-state", "CLOSED") &&
+      setProperty("y35a-wifi-dtb10-window-count", static_cast<unsigned long long>(d.windows), 32) &&
+      setProperty("y35a-wifi-dtb10-irq-count", static_cast<unsigned long long>(d.irqs), 32) &&
+      setProperty("y35a-wifi-dtb10-clock-count", static_cast<unsigned long long>(d.clocks), 32) &&
+      setProperty("y35a-wifi-dtb10-supply-count", static_cast<unsigned long long>(d.supplies), 32) &&
+      setProperty("y35a-wifi-dtb10-pinctrl-count", static_cast<unsigned long long>(d.pin_states), 32) &&
+      setProperty("y35a-wifi-dtb10-verified", false) &&
       setProperty("y35a-wifi-provenance", "UNVERIFIED_ON_PD1502");
 }
 

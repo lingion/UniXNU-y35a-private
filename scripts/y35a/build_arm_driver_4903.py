@@ -92,7 +92,12 @@ COMPONENT_SOURCES = {
                    'y35a_cam_ro_paddr_window_v1.h',
                    'y35a_cmdline_bitmap_v1.h'),
     'QcomWcnssWifi': ('QcomWcnssRoDevice.cpp', 'QcomWcnssRoDevice.h',
-                      'QcomWcnssRoCore.h', 'y35a_cmdline_bitmap_v1.h'),
+                      'QcomWcnssRoCore.h', 'y35a_cmdline_bitmap_v1.h',
+                      'y35a_wcnss_fw_manifest_ro_v1.h',
+                      'y35a_wcnss_nv_parser_ro_v1.h',
+                      'y35a_wcnss_smd_dxe_core_v1.h',
+                      'y35a_wcnss_ieee80211_sta_core_v1.h',
+                      'y35a_wcnss_dtb10_ro_spec_v1.h'),
 }
 
 TOUCH_COMPONENTS = ('QcomQupI2c', 'QcomTouch')

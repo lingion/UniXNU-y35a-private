@@ -20,7 +20,7 @@ class HeaderProvenanceTests(unittest.TestCase):
             "/generated/mach/mach_host.h")
 
     def test_production_contract(self):
-        self.assertEqual(len(VALIDATOR.source_contract(ROOT)), 8)
+        self.assertEqual(len(VALIDATOR.source_contract(ROOT)), 9)
 
     def test_real_headers_accepted(self):
         VALIDATOR.check_dependencies(self.REAL, self.XNU)
