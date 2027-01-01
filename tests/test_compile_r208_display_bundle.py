@@ -142,7 +142,7 @@ def test_frozen_manifests_have_no_display_driver():
     # instead of a hand-maintained list of names: a new bringup-vNN manifest
     # must carry display_driver_artifact, and a new expNN manifest must not.
     for f in (ROOT / 'ci').glob('native-build-manifest.r208*.json'):
-        m = re.match(r"native-build-manifest\.r208-ios12-bringup-v(\d+)\.json$",
+        m = re.match(r"native-build-manifest\.r208-ios12-bringup-v(\d+)(?:-[A-Za-z0-9-]+)?\.json$",
                      f.name)
         brings_display = m is not None and int(m.group(1)) >= 2
         has = 'display_driver_artifact' in json.loads(f.read_text())
