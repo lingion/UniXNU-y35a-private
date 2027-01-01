@@ -13,6 +13,13 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def target_sources(arguments):
+    """XNU spells VPATH sources with /./; match their canonical identity."""
+    return [a for a in arguments if a.endswith(".c") and
+            str(Path(a).resolve()).endswith((
+                "/osfmk/arm64/machine_routines.c", "/osfmk/kern/debug.c"))]
+
+
 def install(inputs, developer, records):
     manifest_path = inputs / 'native-inputs-manifest.json'
     manifest = json.loads(manifest_path.read_text())
@@ -48,14 +55,15 @@ def install(inputs, developer, records):
 def record(config_path, arguments):
     config = json.loads(config_path.read_text())
     compiler = config['compiler']
-    sources = [a for a in arguments if a.endswith('.c') and
-               (a.endswith('arm64/machine_routines.c') or a.endswith('kern/debug.c'))]
-    if len(sources) != 1 or '-c' not in arguments or '-o' not in arguments:
+    sources = target_sources(arguments)
+    if len(sources) != 1 or '-c' not in arguments:
         os.execv(compiler, [compiler, *arguments])
     command = [compiler, *arguments]
-    output = Path(arguments[arguments.index('-o') + 1]).resolve()
+    output = (Path(arguments[arguments.index('-o') + 1]) if '-o' in arguments
+              else Path(Path(sources[0]).stem + '.o')).resolve()
     result = subprocess.run(command)
     info = dict(directory=os.getcwd(), arguments=command, file=str(Path(sources[0]).resolve()),
+        source_argument=sources[0],
         output=str(output), compiler_returncode=result.returncode,
         object_sha256=sha(output) if result.returncode == 0 and output.is_file() else None)
     label = output.stem + '-' + str(os.getpid())
@@ -92,7 +100,15 @@ def main():
     parser.add_argument('--developer-dir', type=Path, required=True)
     parser.add_argument('--records', type=Path, required=True)
     args = parser.parse_args()
-    print(json.dumps(install(args.inputs_root, args.developer_dir, args.records), indent=2))
+    installed = install(args.inputs_root, args.developer_dir, args.records)
+    xcrun = json.loads((args.inputs_root / "native-inputs-manifest.json").read_text())["paths"]["xcrun_wrapper"]
+    selection = subprocess.run([xcrun, "-find", "clang"], capture_output=True, text=True)
+    receipt = dict(argv=[xcrun, "-find", "clang"], returncode=selection.returncode,
+                   stdout=selection.stdout, stderr=selection.stderr)
+    (args.records / "compiler-selection.json").write_text(json.dumps(receipt, indent=2) + chr(10))
+    if selection.returncode or selection.stdout.strip() != installed["wrapper"]:
+        raise SystemExit("XNU clang selection did not resolve the recording wrapper")
+    print(json.dumps(installed, indent=2))
     return 0
 
 
