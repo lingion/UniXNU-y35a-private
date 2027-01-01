@@ -244,7 +244,7 @@ def test_default_patch_applies_with_normal_context_to_actual_v143_debug_if_avail
         manifest = json.loads((ROOT / 'ci/native-build-manifest.r208-ios12-bringup-v143-unified.json').read_text())
         for entry in manifest['patches']:
             patch = ROOT / entry['path']
-            if entry['target_tree'] == 'xnu-source' and '+++ b/osfmk/kern/debug.c' in patch.read_text():
+            if entry['target_tree'] == 'xnu-source' and b'+++ b/osfmk/kern/debug.c' in patch.read_bytes():
                 apply(tmp_path, patch, '--include=osfmk/kern/debug.c')
     before = target.read_bytes()
     patch = ROOT / 'patches/xnu/native-y35a-earlylog-default-v144.patch'
