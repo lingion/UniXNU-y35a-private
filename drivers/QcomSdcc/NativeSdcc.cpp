@@ -580,18 +580,44 @@ IOReturn NativeSdcc::readSectors(uint64_t sector, uint32_t bytes)
 {
   if (!online || !bytes || (bytes & 511) || bytes > kTransferBytes ||
       sector >= capacity || bytes / 512 > capacity - sector) return kIOReturnBadArgument;
-  if (!card.readSectors(static_cast<uint32_t>(sector), bytes / 512, staging)) {
+  // Boot-arg gate for a bounded, read-only retry on this path (v142). Default
+  // (arg absent, or <=0) is 0 retries: the loop below always stops after the
+  // first attempt, so behavior is byte-identical to the pre-v142 code -- the
+  // only unconditional side effect of the gate read is PE_parse_boot_argn
+  // itself. A present value of 1..3 retries a failed first attempt that many
+  // additional times (values above 3 clamp to the internal cap); every
+  // attempt stays on this read-only call, never a write. The original
+  // attempt's register snapshot is latched before any retry's CMD12 abort
+  // can overwrite it (XINGCHI-Z's observed failure mode), so a final
+  // fail-closed diagnostic still reports the true first failure plus how
+  // many retries were actually spent.
+  int retryArg = 0;
+  PE_parse_boot_argn("y35a_sdcc_read_retry_max", &retryArg, sizeof(retryArg));
+  const unsigned retryMax = retryArg <= 0 ? 0u : (retryArg > 3 ? 3u : static_cast<unsigned>(retryArg));
+  bool ok = card.readSectors(static_cast<uint32_t>(sector), bytes / 512, staging);
+  const unsigned firstError = card.error;
+  const uint32_t firstStatus = card.status, firstResponse = card.response;
+  const unsigned firstCommand = card.lastCommand;
+  unsigned attempts = 1;
+  while (!ok && attempts <= retryMax) {
+    ok = card.readSectors(static_cast<uint32_t>(sector), bytes / 512, staging);
+    ++attempts;
+  }
+  if (!ok) {
     if (cache.active()) cache.revoke(EIO);
     native_sdcc_ready = card.readyForStore() ? 1 : 0;
     if (__atomic_fetch_add(&native_sdcc_read_failures, 1, __ATOMIC_RELAXED) == 0) {
       // One line per boot: keep the first real failure before error=4 cascades.
       // Register samples are post-abort, not the original error-time state.
+      // The nine fields below still describe the first attempt, latched
+      // above; `retries` is the only addition, the count of extra attempts
+      // actually spent (0 whenever the gate above is off).
       IOLog("NativeSdcc: first-read-failure lba=%llu bytes=%u error=%u "
             "status=0x%08x cmd=%u r1=0x%08x ready=%u "
-            "present_after_abort=0x%08x clock_after_abort=0x%04x\n",
-            static_cast<unsigned long long>(sector), bytes, card.error,
-            card.status, card.lastCommand, card.response, native_sdcc_ready,
-            ports.read32(0x24), unsigned(ports.read16(0x2c)));
+            "present_after_abort=0x%08x clock_after_abort=0x%04x retries=%u\n",
+            static_cast<unsigned long long>(sector), bytes, firstError,
+            firstStatus, firstCommand, firstResponse, native_sdcc_ready,
+            ports.read32(0x24), unsigned(ports.read16(0x2c)), attempts - 1);
     }
     return kIOReturnIOError;
   }
