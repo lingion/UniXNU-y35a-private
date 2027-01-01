@@ -1,0 +1,772 @@
+diff --git a/osfmk/arm/y35a_earlylog_export_abi_v1.h b/osfmk/arm/y35a_earlylog_export_abi_v1.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d5af06720ac90c5655ac28327d992ae768f603c
+--- /dev/null
++++ b/osfmk/arm/y35a_earlylog_export_abi_v1.h
+@@ -0,0 +1,243 @@
++/*
++ * y35a_earlylog_export_abi_v1.h -- v143 read-only export contract for the
++ * AWS-S two-zone early-boot ring. Pure-memory ABI; wired by the BQ debug.c draft.
++ *
++ * Context: /v1/log returns 503 EOFFLINE because
++ * y35a_ctl_real_hooks_v1_read_log (y35a_ctl_real_hooks_v1.c:242-254) has no
++ * kernel read interface. This header defines the smallest contract that could
++ * provide one, without changing the 80-byte wire header that
++ * decode_earlylog_ring.py already validates.
++ *
++ * Guarantees (each is exercised by test_y35a_earlylog_export_host.c):
++ *   G1 Default off. take() returns Y35A_EXPORT_EGATE unless the gate is enabled.
++ *   G2 Read-only. take() never writes the live region. CRCs are recomputed on
++ *      the staging copy only.
++ *   G3 No torn snapshot. take() runs a seqlock on a sidecar counter that lives
++ *      OUTSIDE the 80-byte wire header. A copy that overlapped an append, or
++ *      that was taken while an append was in progress, is discarded and retried.
++ *   G4 Bounded pages. read_page() rejects len==0, len > Y35A_EXPORT_MAX_PAGE,
++ *      len > out_cap, and any range past the snapshot end. It never truncates.
++ *   G5 Snapshot identity. read_page() rejects a page whose snapshot id differs
++ *      from the id the client is assembling (Y35A_EXPORT_ESTALE).
++ *
++ * Writer contract: every append batch is wrapped in
++ *   y35a_export_writer_begin(seq); ...putc...; y35a_export_writer_end(seq);
++ * and the caller serializes writer AND copy batches with one shared lock. The seqlock
++ * only detects a reader/writer overlap; it does not replace the writer lock.
++ *
++ * The companion kernel draft supplies this shape (host-mocked only)
++ * is a single read-only opaque sysctl, kern.y35a_earlylog_snapshot, that
++ * returns an 8-byte little-endian snap_id followed by the 86084-byte region,
++ * produced by one y35a_export_take() call. The daemon strips the 8-byte
++ * prefix and runs decode_earlylog_ring.py on the rest. The paged read_page()
++ * path exists for transports that cap a single read.
++ *
++ * Build: -DXNU_Y35A_A53=1 -I<dir containing y35a_earlylog_ring.h>.
++ * Mutation switches (host tests only, each must turn at least one test red):
++ *   Y35A_EXPORT_MUT_NO_GATE, Y35A_EXPORT_MUT_NO_SEQ_RECHECK,
++ *   Y35A_EXPORT_MUT_NO_LEN_CAP, Y35A_EXPORT_MUT_NO_ID_CHECK.
++ */
++#ifndef _ARM_Y35A_EARLYLOG_EXPORT_ABI_V1_H_
++#define _ARM_Y35A_EARLYLOG_EXPORT_ABI_V1_H_
++
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++#include <stddef.h>
++#include <stdint.h>
++#include <string.h>
++#include "y35a_earlylog_ring.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#define Y35A_EXPORT_ABI_VERSION  1U
++#define Y35A_EXPORT_MAX_PAGE     ((size_t)4096)
++#define Y35A_EXPORT_MAX_RETRIES  8U
++
++#define Y35A_EXPORT_OK           0
++#define Y35A_EXPORT_EGATE        1
++#define Y35A_EXPORT_EINVAL       2
++#define Y35A_EXPORT_ERANGE       3
++#define Y35A_EXPORT_ESTALE       4
++#define Y35A_EXPORT_EAGAIN       5
++#define Y35A_EXPORT_ENOSNAP      6
++
++typedef struct y35a_export_gate {
++	uint8_t enabled;
++	uint8_t reserved[3];
++} y35a_export_gate_t;
++
++typedef struct y35a_export_seq {
++	uint64_t seq; /* access ONLY with __atomic builtins */
++} y35a_export_seq_t;
++
++typedef struct y35a_export_snap {
++	uint8_t  bytes[Y35A_EARLYLOG_REGION_SIZE];
++	uint64_t snap_id;
++	uint8_t  valid;
++} y35a_export_snap_t;
++
++typedef void (*y35a_export_hook_fn)(void *ctx, uint32_t attempt);
++
++static inline void
++y35a_export_writer_begin(y35a_export_seq_t *seq)
++{
++	(void)__atomic_fetch_add(&seq->seq, 1U, __ATOMIC_ACQ_REL);
++}
++
++static inline void
++y35a_export_writer_end(y35a_export_seq_t *seq)
++{
++	(void)__atomic_fetch_add(&seq->seq, 1U, __ATOMIC_ACQ_REL);
++}
++
++static inline int
++y35a_export_copy_locked(const uint8_t *live, size_t live_len,
++    const y35a_export_gate_t *gate, const y35a_export_seq_t *seq,
++    y35a_export_snap_t *snap, y35a_export_hook_fn hook, void *ctx)
++{
++	uint32_t attempt;
++
++	if (snap == NULL) {
++		return Y35A_EXPORT_EINVAL;
++	}
++	snap->valid = 0U;
++	snap->snap_id = 0U;
++
++#ifndef Y35A_EXPORT_MUT_NO_GATE
++	if (gate == NULL || gate->enabled == 0U) {
++		return Y35A_EXPORT_EGATE;
++	}
++#else
++	(void)gate;
++#endif
++	if (live == NULL || seq == NULL || live_len != Y35A_EARLYLOG_REGION_SIZE) {
++		return Y35A_EXPORT_EINVAL;
++	}
++
++	for (attempt = 0U; attempt < Y35A_EXPORT_MAX_RETRIES; attempt++) {
++		uint64_t s1 = __atomic_load_n(&seq->seq, __ATOMIC_ACQUIRE);
++		uint64_t s2;
++
++		if ((s1 & 1U) != 0U) {
++			continue;
++		}
++		memcpy(snap->bytes, live, Y35A_EARLYLOG_REGION_SIZE);
++		if (hook != NULL) {
++			hook(ctx, attempt);
++		}
++		__atomic_thread_fence(__ATOMIC_ACQ_REL);
++		s2 = __atomic_load_n(&seq->seq, __ATOMIC_ACQUIRE);
++#ifndef Y35A_EXPORT_MUT_NO_SEQ_RECHECK
++		if (s1 != s2) {
++			continue;
++		}
++#endif
++
++/* CRC work belongs after releasing the shared writer lock. */
++
++		snap->snap_id = s2;
++		snap->valid = 1U;
++		return Y35A_EXPORT_OK;
++	}
++	return Y35A_EXPORT_EAGAIN;
++}
++
++/* copy_locked and take require the caller's shared writer lock.
++ * A sequence counter alone does not make concurrent plain memcpy legal in
++ * C/C++. Kernel readers copy under the lock, then finish their private copy
++ * after releasing it. The caller must never alias the snapshot and live RAM.
++ */
++static inline int
++y35a_export_finish(y35a_export_snap_t *snap)
++{
++    const y35a_earlylog_hdr_t *h;
++    if (snap == NULL || snap->valid == 0U) return Y35A_EXPORT_ENOSNAP;
++    h = (const y35a_earlylog_hdr_t *)(const void *)snap->bytes;
++    if (h->magic != Y35A_EARLYLOG_MAGIC ||
++        h->format_version != Y35A_EARLYLOG_FORMAT_VERSION || !h->enabled ||
++        h->head_capacity != Y35A_EARLYLOG_HEAD_CAPACITY ||
++        h->tail_capacity != Y35A_EARLYLOG_TAIL_CAPACITY ||
++        h->head_write_pos > Y35A_EARLYLOG_HEAD_CAPACITY ||
++        h->tail_write_pos >= Y35A_EARLYLOG_TAIL_CAPACITY) {
++        snap->valid = 0U;
++        return Y35A_EXPORT_EINVAL;
++    }
++    y35a_earlylog_region_finalize(snap->bytes);
++    return Y35A_EXPORT_OK;
++}
++
++static inline int
++y35a_export_take(const uint8_t *live, size_t live_len,
++    const y35a_export_gate_t *gate, const y35a_export_seq_t *seq,
++    y35a_export_snap_t *snap, y35a_export_hook_fn hook, void *ctx)
++{
++    int rc = y35a_export_copy_locked(live, live_len, gate, seq, snap, hook, ctx);
++    return rc == Y35A_EXPORT_OK ? y35a_export_finish(snap) : rc;
++}
++
++static inline int
++y35a_export_read_page(const y35a_export_snap_t *snap, uint64_t expect_id,
++    size_t off, size_t len, uint8_t *out, size_t out_cap)
++{
++	if (snap == NULL || snap->valid == 0U) {
++		return Y35A_EXPORT_ENOSNAP;
++	}
++#ifndef Y35A_EXPORT_MUT_NO_ID_CHECK
++	if (snap->snap_id != expect_id) {
++		return Y35A_EXPORT_ESTALE;
++	}
++#else
++	(void)expect_id;
++#endif
++	if (out == NULL || len == 0U || len > out_cap) {
++		return Y35A_EXPORT_EINVAL;
++	}
++#ifndef Y35A_EXPORT_MUT_NO_LEN_CAP
++	if (len > Y35A_EXPORT_MAX_PAGE) {
++		return Y35A_EXPORT_ERANGE;
++	}
++#endif
++	if (off > Y35A_EARLYLOG_REGION_SIZE || len > Y35A_EARLYLOG_REGION_SIZE - off) {
++		return Y35A_EXPORT_ERANGE;
++	}
++	memcpy(out, snap->bytes + off, len);
++	return Y35A_EXPORT_OK;
++}
++
++static inline int
++y35a_export_client_fetch(const y35a_export_snap_t *snap, uint64_t expect_id,
++    uint8_t *dst, size_t dst_cap, y35a_export_hook_fn between, void *ctx)
++{
++	size_t off = 0U;
++	uint32_t page = 0U;
++
++	if (dst == NULL || dst_cap < Y35A_EARLYLOG_REGION_SIZE) {
++		return Y35A_EXPORT_EINVAL;
++	}
++	while (off < Y35A_EARLYLOG_REGION_SIZE) {
++		size_t len = Y35A_EARLYLOG_REGION_SIZE - off;
++		int rc;
++
++		if (len > Y35A_EXPORT_MAX_PAGE) {
++			len = Y35A_EXPORT_MAX_PAGE;
++		}
++		if (between != NULL) {
++			between(ctx, page);
++		}
++		rc = y35a_export_read_page(snap, expect_id, off, len, dst + off, len);
++		if (rc != Y35A_EXPORT_OK) {
++			return rc;
++		}
++		off += len;
++		page++;
++	}
++	return Y35A_EXPORT_OK;
++}
++
++#ifdef __cplusplus
++} /* extern "C" */
++#endif
++
++#endif /* Y35A 4K configuration */
++#endif /* _ARM_Y35A_EARLYLOG_EXPORT_ABI_V1_H_ */
+diff --git a/osfmk/arm/y35a_earlylog_export_sysctl_v1.h b/osfmk/arm/y35a_earlylog_export_sysctl_v1.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c7d7cbb8c8c5baead7e273e7e5fe471d5abb698
+--- /dev/null
++++ b/osfmk/arm/y35a_earlylog_export_sysctl_v1.h
+@@ -0,0 +1,61 @@
++/* BQ draft, included once by debug.c inside its CONFIG_EMBEDDED/Y35A guard.
++ * This is a real handler plus registration draft, not proof of an XNU link.
++ * One root-only, read-only, default-off sysctl; no user request is an address.
++ */
++#ifndef _ARM_Y35A_EARLYLOG_EXPORT_SYSCTL_V1_H_
++#define _ARM_Y35A_EARLYLOG_EXPORT_SYSCTL_V1_H_
++#if CONFIG_BSD
++#include <sys/sysctl.h>
++#include <sys/errno.h>
++#include <sys/kauth.h>
++
++#define Y35A_EXPORT_SYSCTL_NAME "kern.y35a_earlylog_snapshot"
++#define Y35A_EXPORT_WIRE_SIZE (8U + Y35A_EARLYLOG_REGION_SIZE)
++
++/* No 86 KiB kernel-stack object or heap allocation. Competing requests fail
++ * EAGAIN; this flag is never waited on and is not held by any writer. */
++static y35a_export_snap_t y35a_earlylog_sysctl_snap;
++static uint32_t y35a_earlylog_sysctl_busy;
++
++static int
++y35a_earlylog_sysctl_snapshot SYSCTL_HANDLER_ARGS
++{
++    uint32_t expected = 0;
++    uint8_t id_le[8];
++    unsigned i;
++    int rc;
++    (void)oidp; (void)arg1; (void)arg2;
++    if (req->newptr != 0 || req->newlen != 0) return EPERM;
++    if (!kauth_cred_issuser(kauth_cred_get())) return EPERM;
++    if (!y35a_earlylog_export_ready()) return ENXIO;
++    if (req->oldptr == 0) return SYSCTL_OUT(req, NULL, Y35A_EXPORT_WIRE_SIZE);
++    /* Exact envelope only. Do not accept the sysctl partial-buffer convention. */
++    if (req->oldidx > req->oldlen ||
++        Y35A_EXPORT_WIRE_SIZE > req->oldlen - req->oldidx) return ENOMEM;
++    if (!__atomic_compare_exchange_n(&y35a_earlylog_sysctl_busy, &expected,
++            1U, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return EAGAIN;
++    rc = y35a_earlylog_export_snapshot(&y35a_earlylog_sysctl_snap);
++    if (rc == Y35A_EXPORT_OK) {
++        for (i = 0; i < 8; i++)
++            id_le[i] = (uint8_t)(y35a_earlylog_sysctl_snap.snap_id >> (i * 8U));
++        rc = SYSCTL_OUT(req, id_le, sizeof(id_le));
++        if (rc == 0) rc = SYSCTL_OUT(req, y35a_earlylog_sysctl_snap.bytes,
++                                    Y35A_EARLYLOG_REGION_SIZE);
++    } else if (rc == Y35A_EXPORT_EGATE) {
++        rc = ENXIO;
++    } else if (rc == Y35A_EXPORT_EAGAIN) {
++        rc = EAGAIN;
++    } else {
++        rc = EINVAL;
++    }
++    __atomic_store_n(&y35a_earlylog_sysctl_busy, 0U, __ATOMIC_RELEASE);
++    return rc;
++}
++
++SYSCTL_DECL(_kern);
++SYSCTL_PROC(_kern, OID_AUTO, y35a_earlylog_snapshot,
++    CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
++    0, 0, y35a_earlylog_sysctl_snapshot, "S,y35a_earlylog_snapshot_v1",
++    "Y35A readonly earlylog: LE64 generation followed by 86084 bytes");
++#endif /* CONFIG_BSD */
++#endif
+diff --git a/osfmk/arm/y35a_earlylog_ring.h b/osfmk/arm/y35a_earlylog_ring.h
+new file mode 100644
+--- /dev/null
++++ b/osfmk/arm/y35a_earlylog_ring.h
+@@ -0,0 +1,262 @@
++/*
++ * y35a_earlylog_ring.h -- v143 kernel-wire draft of the AWS-S v142 two-zone
++ * early-boot console log retention design (see
++ * m7-v115-prep/v142-aws-usb-ecm-robustness-audit/y35a_earlylog_ring_v1.h and
++ * AWS-S-usb-ecm-console-ring-report.md, and the companion offline decoder
++ * m7-v115-prep/v142-aws-earlylog-decoder-cli/decode_earlylog_ring.py).
++ *
++ * Default-off contract
++ * ---------------------
++ * Nothing in this header runs unless a caller explicitly calls
++ * y35a_earlylog_region_init(region, /-* enabled *-/ true). The kernel wiring
++ * in osfmk/kern/debug.c only does so when BOTH the existing boot-arg
++ * y35a_con_ring=1 AND the new, separate y35a_con_ring_v2=1 are set and the
++ * panic region is large enough (gPanicSize >= Y35A_EARLYLOG_REGION_MIN);
++ * every other boot -- in particular every boot before this patch, and every
++ * boot with y35a_con_ring_v2 absent/0, which is the default -- falls
++ * through to the existing, untouched v1 native-y35a-console-ring-v1.patch
++ * single-ring code path. This header performs no device I/O of its own:
++ * every store is a plain write through the `region` pointer the caller
++ * supplies; on a real boot that pointer is gPanicBase-relative pram memory
++ * (the same general-purpose reserved-DRAM region the existing, already-
++ * merged v1 ring already writes through y35a_con_store() -- never a
++ * hardware memory-mapped peripheral register). The same header also
++ * compiles and runs standalone against a plain heap buffer for host unit
++ * testing (see test_y35a_earlylog_ring_host.cpp in this directory), so the
++ * exact arithmetic this patch wires into the kernel is the arithmetic the
++ * ASan/UBSan host tests cover.
++ *
++ * On-wire format
++ * ---------------
++ * Byte-for-byte the snapshot format decode_earlylog_ring.py already
++ * defines and validates (magic, field order, sizes, CRC32 placement) --
++ * see that file's module docstring for the authoritative field table. This
++ * header does not redefine the format; it is the C-side producer for it.
++ */
++#ifndef _ARM_Y35A_EARLYLOG_RING_H_
++#define _ARM_Y35A_EARLYLOG_RING_H_
++
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <string.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Must match decode_earlylog_ring.py's MAGIC / FORMAT_VERSION /
++ * HEAD_CAPACITY / TAIL_CAPACITY exactly -- these constants plus the header
++ * struct layout below are the wire contract. */
++#define Y35A_EARLYLOG_MAGIC           0x32474F4C59524C45ULL
++#define Y35A_EARLYLOG_FORMAT_VERSION  1U
++#define Y35A_EARLYLOG_HEAD_CAPACITY   ((size_t)32768)
++#define Y35A_EARLYLOG_TAIL_CAPACITY   ((size_t)53232)
++#define Y35A_EARLYLOG_HEADER_SIZE     ((size_t)80)
++#define Y35A_EARLYLOG_TRAILER_SIZE    ((size_t)4)
++#define Y35A_EARLYLOG_REGION_SIZE \
++	(Y35A_EARLYLOG_HEADER_SIZE + Y35A_EARLYLOG_HEAD_CAPACITY + \
++	 Y35A_EARLYLOG_TAIL_CAPACITY + Y35A_EARLYLOG_TRAILER_SIZE) /* 86084 */
++
++/* Kernel-side placement: same Y35A_CON_HDR_OFF (0x1000) the v1 ring uses,
++ * so the panic-header/debug_buf budget above the ring is unchanged; only
++ * the *minimum* panic region size grows, and only when v2 is enabled. */
++#define Y35A_EARLYLOG_HDR_OFF         0x1000U
++
++/* Memory footprint accounting (see AWS-AB-earlylog-wire-report.md):
++ *   0x0000..0x0FFF (4096 B)   panic header + debug_buf (unchanged)
++ *   0x1000..0x16043 (86084 B) this ring (header+head+tail+trailer)
++ *   0x16044..0x16FFF (slack)  rounding headroom, unused
++ *   last 4096 B of gPanicSize Y35A stage records (Y35A_DIAG_RESERVE, unchanged)
++ * 0x1000 + roundup4k(86084 => 0x16000) + 0x1000 = 0x18000. Pinned by the
++ * _Static_assert below against the exact byte constants, not re-derived. */
++#define Y35A_EARLYLOG_REGION_MIN      0x18000U
++
++/* Amortized trailer-CRC32 recompute cadence (bytes of log between
++ * recomputes). Recomputing the ~86 KiB trailer CRC on every byte would be
++ * too expensive for the early boot hot path; this bounds (but does not
++ * eliminate) the staleness window of a raw pram dump taken between
++ * recomputes -- documented as an explicit risk boundary, not hidden. */
++#define Y35A_EARLYLOG_FINALIZE_EVERY  ((size_t)4096)
++
++typedef struct __attribute__((packed)) y35a_earlylog_hdr {
++	uint64_t magic;
++	uint8_t  format_version;
++	uint8_t  enabled;
++	uint8_t  head_full;
++	uint8_t  reserved0;
++	uint64_t head_capacity;
++	uint64_t head_write_pos;
++	uint64_t tail_capacity;
++	uint64_t tail_write_pos;
++	uint64_t tail_total_bytes;
++	uint64_t watermark_total_bytes;
++	uint64_t head_overflow_bytes;
++	uint64_t tail_overflow_bytes;
++	uint32_t header_crc32;
++} y35a_earlylog_hdr_t;
++
++#ifdef __cplusplus
++#define Y35A_STATIC_ASSERT(cond, msg) static_assert((cond), msg)
++#else
++#define Y35A_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
++#endif
++Y35A_STATIC_ASSERT(sizeof(y35a_earlylog_hdr_t) == Y35A_EARLYLOG_HEADER_SIZE,
++    "y35a_earlylog_hdr_t must be exactly the 80-byte decode_earlylog_ring.py header");
++Y35A_STATIC_ASSERT(Y35A_EARLYLOG_REGION_SIZE == 86084U,
++    "header(80)+head(32768)+tail(53232)+trailer(4) must equal decode_earlylog_ring.py's expected_total formula");
++Y35A_STATIC_ASSERT(Y35A_EARLYLOG_HDR_OFF + Y35A_EARLYLOG_REGION_SIZE <= 0x17000U,
++    "ring must fit before the 0x17000 boundary assumed by Y35A_EARLYLOG_REGION_MIN's derivation");
++Y35A_STATIC_ASSERT(Y35A_EARLYLOG_REGION_MIN == 0x18000U,
++    "Y35A_EARLYLOG_REGION_MIN derivation: 0x1000 (hdr) + 0x16000 (roundup4k(86084), ring) .. + 0x1000 (Y35A_DIAG_RESERVE-equivalent trailing reserve)");
++
++/* ---- CRC32 (IEEE 802.3 / zlib / Python binascii.crc32: reflected,
++ * poly 0xEDB88320, init/xorout 0xFFFFFFFF) ------------------------------ */
++
++static inline uint32_t
++y35a_earlylog_crc32(const uint8_t *data, size_t len)
++{
++	uint32_t crc = 0xFFFFFFFFU;
++	size_t i, j;
++	for (i = 0; i < len; i++) {
++		crc ^= data[i];
++		for (j = 0; j < 8; j++) {
++			uint32_t mask = (uint32_t)(-(int32_t)(crc & 1U));
++			crc = (crc >> 1) ^ (0xEDB88320U & mask);
++		}
++	}
++	return ~crc;
++}
++
++/* ---- region layout helpers --------------------------------------------- */
++
++static inline y35a_earlylog_hdr_t *
++y35a_earlylog_hdr(uint8_t *region)
++{
++	return (y35a_earlylog_hdr_t *)(void *)region;
++}
++
++static inline uint8_t *
++y35a_earlylog_head(uint8_t *region)
++{
++	return region + Y35A_EARLYLOG_HEADER_SIZE;
++}
++
++static inline uint8_t *
++y35a_earlylog_tail(uint8_t *region)
++{
++	return region + Y35A_EARLYLOG_HEADER_SIZE + Y35A_EARLYLOG_HEAD_CAPACITY;
++}
++
++static inline uint8_t *
++y35a_earlylog_trailer(uint8_t *region)
++{
++	return region + Y35A_EARLYLOG_HEADER_SIZE + Y35A_EARLYLOG_HEAD_CAPACITY +
++	       Y35A_EARLYLOG_TAIL_CAPACITY;
++}
++
++static inline void
++y35a_earlylog_write_header_crc(uint8_t *region)
++{
++	y35a_earlylog_hdr_t *h = y35a_earlylog_hdr(region);
++	h->header_crc32 = y35a_earlylog_crc32(region, Y35A_EARLYLOG_HEADER_SIZE - 4U);
++}
++
++static inline void
++y35a_earlylog_write_trailer_crc(uint8_t *region)
++{
++	uint32_t crc = y35a_earlylog_crc32(region, Y35A_EARLYLOG_HEADER_SIZE +
++	    Y35A_EARLYLOG_HEAD_CAPACITY + Y35A_EARLYLOG_TAIL_CAPACITY);
++	uint8_t *trailer = y35a_earlylog_trailer(region);
++	trailer[0] = (uint8_t)(crc & 0xFFU);
++	trailer[1] = (uint8_t)((crc >> 8) & 0xFFU);
++	trailer[2] = (uint8_t)((crc >> 16) & 0xFFU);
++	trailer[3] = (uint8_t)((crc >> 24) & 0xFFU);
++}
++
++/* Zero the whole region and write an initial, fully-consistent, CRC-valid
++ * header+trailer. Mirrors y35a_con_init_region()'s "zero, then publish
++ * magic last" ordering from the v1 header, recomputing both CRCs after
++ * each state change so no intermediate state is ever inconsistent. */
++static inline void
++y35a_earlylog_region_init(uint8_t *region, bool enabled)
++{
++	y35a_earlylog_hdr_t *h = y35a_earlylog_hdr(region);
++
++	memset(region, 0, Y35A_EARLYLOG_REGION_SIZE);
++
++	h->format_version = Y35A_EARLYLOG_FORMAT_VERSION;
++	h->head_capacity = (uint64_t)Y35A_EARLYLOG_HEAD_CAPACITY;
++	h->tail_capacity = (uint64_t)Y35A_EARLYLOG_TAIL_CAPACITY;
++	h->enabled = enabled ? 1U : 0U;
++
++	y35a_earlylog_write_header_crc(region);
++	y35a_earlylog_write_trailer_crc(region);
++
++	h->magic = Y35A_EARLYLOG_MAGIC;
++	y35a_earlylog_write_header_crc(region);
++	y35a_earlylog_write_trailer_crc(region);
++}
++
++static inline void
++y35a_earlylog_region_finalize(uint8_t *region)
++{
++	y35a_earlylog_write_header_crc(region);
++	y35a_earlylog_write_trailer_crc(region);
++}
++
++/* Append exactly one byte (the kernel hooks call one byte at a time).
++ * Transliterated from y35a_earlylog_append()'s byte-arithmetic in
++ * y35a_earlylog_ring_v1.h, specialized to len==1, operating on the
++ * on-wire region instead of the host-only struct. header_crc32 is kept
++ * fresh on every call (cheap: 76 bytes); the expensive ~86 KiB trailer
++ * CRC32 is only recomputed every Y35A_EARLYLOG_FINALIZE_EVERY bytes (see
++ * that macro's comment for the documented staleness-window trade-off). */
++static inline void
++y35a_earlylog_region_putc(uint8_t *region, uint8_t c)
++{
++	y35a_earlylog_hdr_t *h = y35a_earlylog_hdr(region);
++	uint8_t *head = y35a_earlylog_head(region);
++	uint8_t *tail = y35a_earlylog_tail(region);
++
++	if (!h->enabled) {
++		return;
++	}
++
++	h->watermark_total_bytes += 1U;
++
++	if (!h->head_full) {
++		head[h->head_write_pos] = c;
++		h->head_write_pos += 1U;
++		if (h->head_write_pos >= h->head_capacity) {
++			h->head_full = 1U;
++		}
++	} else {
++		h->head_overflow_bytes += 1U;
++	}
++
++	tail[h->tail_write_pos] = c;
++	h->tail_write_pos = (h->tail_write_pos + 1U) % h->tail_capacity;
++	h->tail_total_bytes += 1U;
++	h->tail_overflow_bytes = (h->tail_total_bytes > h->tail_capacity)
++	    ? (h->tail_total_bytes - h->tail_capacity) : 0U;
++
++	y35a_earlylog_write_header_crc(region);
++	if ((h->watermark_total_bytes % Y35A_EARLYLOG_FINALIZE_EVERY) == 0U) {
++		y35a_earlylog_write_trailer_crc(region);
++	}
++}
++
++#ifdef KERNEL
++extern void y35a_console_ring_putc(char c);
++extern int y35a_console_ring_active(void);
++#endif
++
++#ifdef __cplusplus
++} /* extern "C" */
++#endif
++
++#endif /* XNU_Y35A_A53 && !__ARM_16K_PG__ */
++#endif /* _ARM_Y35A_EARLYLOG_RING_H_ */
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -108,7 +108,9 @@
+ #include <arm/misc_protos.h>
+ #if defined(__arm__) || defined(__arm64__)
+ #include <arm/y35a_diag.h>
+ #include <arm/y35a_con_ring.h>
++#include <arm/y35a_earlylog_ring.h>
++#include <arm/y35a_earlylog_export_abi_v1.h>
+ #else
+ #define Y35A_DIAG_RESERVE 0U
+ #endif
+@@ -363,9 +365,101 @@ static uint32_t y35a_con_ring_arg = 0;
+ static volatile uint32_t y35a_con_ring_enabled = 0;
+ static uint32_t y35a_con_ring_seq = 0;
+ 
++/* v143 draft: default-off two-zone early-boot log ring (see
++ * osfmk/arm/y35a_earlylog_ring.h). y35a_earlylog_ring_arg is the new,
++ * separate boot-arg y35a_con_ring_v2 (default 0); y35a_earlylog_ring_enabled
++ * is only set once BOTH y35a_con_ring=1 and y35a_con_ring_v2=1 and the
++ * panic region is >= Y35A_EARLYLOG_REGION_MIN -- every other boot (in
++ * particular every boot before this patch) takes the unchanged v1 path
++ * below untouched. */
++static uint32_t y35a_earlylog_ring_arg = 0;
++static volatile uint32_t y35a_earlylog_ring_enabled = 0;
++static volatile uint32_t y35a_earlylog_finalized_for_halt = 0;
++/* BQ: RAM sidecars, outside the 80-byte wire header. No device I/O.
++ * All v2 writers and raw snapshot copies share this lock. Normal writers
++ * disable local interrupts before spinning; panic/finalize only trylock.
++ * No allocation, SYSCTL_OUT, CRC scan or console calls inside reader lock. */
++static uint32_t y35a_earlylog_writer_lock;
++static uint32_t y35a_earlylog_export_arg;
++static y35a_export_seq_t y35a_earlylog_export_seq;
++
++static int
++y35a_earlylog_trylock(void)
++{
++    uint32_t expected = 0;
++    return __atomic_compare_exchange_n(&y35a_earlylog_writer_lock, &expected,
++        1U, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
++}
++
++static void
++y35a_earlylog_unlock(void)
++{
++    __atomic_store_n(&y35a_earlylog_writer_lock, 0U, __ATOMIC_RELEASE);
++}
++
++static int
++y35a_earlylog_export_ready(void)
++{
++    return __atomic_load_n(&y35a_earlylog_export_arg, __ATOMIC_ACQUIRE) != 0 &&
++        __atomic_load_n(&y35a_earlylog_ring_enabled, __ATOMIC_ACQUIRE) != 0 &&
++        gPanicBase != 0 && gPanicSize >= Y35A_EARLYLOG_REGION_MIN;
++}
++
++/* Caller owns nonaliasing staging storage; never put 86 KiB on stack.
++ * Read/copy only: finalize CRCs after restoring interrupts. */
++static int
++y35a_earlylog_export_snapshot(y35a_export_snap_t *snap)
++{
++    y35a_export_gate_t gate = {0, {0, 0, 0}};
++    boolean_t irq;
++    int rc;
++    if (snap == NULL) return Y35A_EXPORT_EINVAL;
++    snap->valid = 0;
++    snap->snap_id = 0;
++    if (!y35a_earlylog_export_ready()) return Y35A_EXPORT_EGATE;
++    gate.enabled = 1;
++    irq = ml_set_interrupts_enabled(FALSE);
++    if (!y35a_earlylog_trylock()) {
++        ml_set_interrupts_enabled(irq);
++        return Y35A_EXPORT_EAGAIN;
++    }
++    rc = y35a_export_copy_locked(
++        (const uint8_t *)((uintptr_t)gPanicBase + Y35A_EARLYLOG_HDR_OFF),
++        Y35A_EARLYLOG_REGION_SIZE, &gate, &y35a_earlylog_export_seq,
++        snap, NULL, NULL);
++    y35a_earlylog_unlock();
++    ml_set_interrupts_enabled(irq);
++    return rc == Y35A_EXPORT_OK ? y35a_export_finish(snap) : rc;
++}
++
++#include <arm/y35a_earlylog_export_sysctl_v1.h>
++
++static void
++y35a_earlylog_finalize_once_locked(void)
++{
++    boolean_t irq = ml_set_interrupts_enabled(FALSE);
++    if (!y35a_earlylog_trylock()) {
++        ml_set_interrupts_enabled(irq);
++        return;
++    }
++    if (!y35a_earlylog_finalized_for_halt) {
++        y35a_export_writer_begin(&y35a_earlylog_export_seq);
++        y35a_earlylog_region_finalize((uint8_t *)((uintptr_t)gPanicBase + Y35A_EARLYLOG_HDR_OFF));
++        y35a_export_writer_end(&y35a_earlylog_export_seq);
++        y35a_earlylog_finalized_for_halt = 1;
++    }
++    y35a_earlylog_unlock();
++    ml_set_interrupts_enabled(irq);
++}
++
+ int
+ y35a_console_ring_active(void)
+ {
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++	if (__atomic_load_n(&y35a_earlylog_ring_enabled, __ATOMIC_ACQUIRE)) {
++		return gPanicBase != 0 && !debug_mode_active() && !panic_active();
++	}
++#endif
+ 	return y35a_con_ring_enabled && gPanicBase != 0 &&
+ 	       !debug_mode_active() && !panic_active();
+ }
+@@ -375,6 +469,25 @@ y35a_console_ring_putc(char c)
+ {
+ 	uint32_t seq;
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++	if (__atomic_load_n(&y35a_earlylog_ring_enabled, __ATOMIC_ACQUIRE)) {
++		if (gPanicBase == 0) {
++			return;
++		}
++		if (debug_mode_active() || panic_active()) {
++			y35a_earlylog_finalize_once_locked();
++			return;
++		}
++        boolean_t irq = ml_set_interrupts_enabled(FALSE);
++        while (!y35a_earlylog_trylock()) { /* held only by RAM work */ }
++        y35a_export_writer_begin(&y35a_earlylog_export_seq);
++        y35a_earlylog_region_putc((uint8_t *)((uintptr_t)gPanicBase + Y35A_EARLYLOG_HDR_OFF), (uint8_t)c);
++        y35a_export_writer_end(&y35a_earlylog_export_seq);
++        y35a_earlylog_unlock();
++        ml_set_interrupts_enabled(irq);
++		return;
++	}
++#endif
+ 	if (!y35a_con_ring_enabled || gPanicBase == 0) {
+ 		return;
+ 	}
+@@ -401,6 +514,46 @@ debug_log_init(void)
+ 	/* Shift debug buf start location and size by the length of the panic header */
+ 	debug_buf_base = (char *)gPanicBase + sizeof(struct embedded_panic_header);
+ 	debug_buf_ptr = debug_buf_base;
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++    uint32_t export_arg = 0;
++    /* Parse v1 BEFORE selecting v2, including the very first invocation. */
++    if (!PE_parse_boot_argn("y35a_con_ring", &y35a_con_ring_arg, sizeof(y35a_con_ring_arg))) {
++        y35a_con_ring_arg = 0;
++    }
++    (void)PE_parse_boot_argn("y35a_earlylog_export", &export_arg, sizeof(export_arg));
++	if (!PE_parse_boot_argn("y35a_con_ring_v2", &y35a_earlylog_ring_arg, sizeof(y35a_earlylog_ring_arg))) {
++		y35a_earlylog_ring_arg = 0;
++	}
++	if (y35a_con_ring_arg != 0 && y35a_earlylog_ring_arg != 0 && gPanicSize >= Y35A_EARLYLOG_REGION_MIN) {
++		/*
++		 * v2 two-zone format supersedes the v1 single-ring layout only when
++		 * BOTH switches above are non-zero and the region is large enough;
++		 * y35a_con_ring_v2 defaults to 0, so by default (with or without
++		 * y35a_con_ring=1) this block is skipped and control falls through
++		 * unchanged into the existing v1 block immediately below.
++		 */
++		debug_buf_size = Y35A_EARLYLOG_HDR_OFF - sizeof(struct embedded_panic_header);
++        boolean_t irq = ml_set_interrupts_enabled(FALSE);
++        while (!y35a_earlylog_trylock()) { }
++        y35a_export_writer_begin(&y35a_earlylog_export_seq);
++        if (!__atomic_load_n(&y35a_earlylog_ring_enabled, __ATOMIC_RELAXED)) {
++			y35a_earlylog_region_init((uint8_t *)((uintptr_t)gPanicBase + Y35A_EARLYLOG_HDR_OFF), true);
++			__asm__ volatile ("dsb sy" ::: "memory");
++            __atomic_store_n(&y35a_earlylog_ring_enabled, 1U, __ATOMIC_RELEASE);
++		} else {
++			/* debug_log_init runs again from kdp_init (MACH_KDP): treat that
++			 * re-entry as a "about to be read" checkpoint and finalize the
++			 * trailer CRC32 without clearing the region. */
++			y35a_earlylog_region_finalize((uint8_t *)((uintptr_t)gPanicBase + Y35A_EARLYLOG_HDR_OFF));
++		}
++        y35a_export_writer_end(&y35a_earlylog_export_seq);
++        y35a_earlylog_unlock();
++        ml_set_interrupts_enabled(irq);
++        __atomic_store_n(&y35a_earlylog_export_arg, export_arg != 0, __ATOMIC_RELEASE);
++		return;
++	}
++    __atomic_store_n(&y35a_earlylog_export_arg, 0U, __ATOMIC_RELEASE);
++#endif
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+ 	if (!PE_parse_boot_argn("y35a_con_ring", &y35a_con_ring_arg, sizeof(y35a_con_ring_arg))) {
+ 		y35a_con_ring_arg = 0;
+

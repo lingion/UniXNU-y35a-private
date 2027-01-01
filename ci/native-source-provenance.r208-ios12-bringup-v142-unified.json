@@ -596,6 +596,12 @@
         "path": "patches/xnu/native-y35a-sb-bt-preferences-v11.patch",
         "sha256": "6f826fb0e14555f6610566d0c52703a7d329b9a698c15fe069ef6a5caf26d243",
         "target_tree": "xnu-source"
+      },
+      {
+        "order": 166,
+        "path": "patches/xnu/native-y35a-earlylog-dual-export-v143.patch",
+        "sha256": "31fb156949997d0e8fc891340b3f9da406704e322c72b6aa1d0de02a8cdf32e8",
+        "target_tree": "xnu-source"
       }
     ],
     "base": "r208-ios12-bringup-v141-unified",
@@ -1061,7 +1067,7 @@
       "sha256": "1596e9e26085ef4570a939bb344d2e4b4375851daefc027870aa61403b64cc81",
       "target_tree": "xnu-source"
     },
-    "patch_count": 166,
+    "patch_count": 167,
     "replaces": [],
     "tmark_roles": {
       "0xEF": "stxr_wzr_emul_count",
@@ -2124,6 +2130,12 @@
       "order": 165,
       "path": "patches/xnu/native-y35a-sb-bt-preferences-v11.patch",
       "sha256": "6f826fb0e14555f6610566d0c52703a7d329b9a698c15fe069ef6a5caf26d243",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 166,
+      "path": "patches/xnu/native-y35a-earlylog-dual-export-v143.patch",
+      "sha256": "31fb156949997d0e8fc891340b3f9da406704e322c72b6aa1d0de02a8cdf32e8",
       "target_tree": "xnu-source"
     }
   ],

@@ -22,13 +22,19 @@ class V142NativeBindingTests(unittest.TestCase):
         v141 = load(ROOT / 'ci/native-build-manifest.r208-ios12-bringup-v141-unified.json')
         self.assertEqual(m['patches'], phase1['patches'])
         self.assertEqual(m['patches'][:164], v141['patches'])
-        self.assertEqual([p['order'] for p in m['patches']], list(range(166)))
+        self.assertEqual([p['order'] for p in m['patches']], list(range(167)))
         self.assertEqual(m['patches'][164]['path'], 'patches/xnu/native-y35a-mediaserverd-inject-v142.patch')
         self.assertEqual(m['patches'][165]['path'], 'patches/xnu/native-y35a-sb-bt-preferences-v11.patch')
         self.assertEqual(m['patches'][165]['sha256'], '6f826fb0e14555f6610566d0c52703a7d329b9a698c15fe069ef6a5caf26d243')
-        self.assertEqual(len({p['path'] for p in m['patches']}), 166)
+        self.assertEqual(m['patches'][166], {
+            'order': 166,
+            'path': 'patches/xnu/native-y35a-earlylog-dual-export-v143.patch',
+            'sha256': '31fb156949997d0e8fc891340b3f9da406704e322c72b6aa1d0de02a8cdf32e8',
+            'target_tree': 'xnu-source',
+        })
+        self.assertEqual(len({p['path'] for p in m['patches']}), 167)
         self.assertEqual(m['m7_bringup']['adds'], m['patches'][164:])
-        self.assertEqual(m['m7_bringup']['patch_count'], 166)
+        self.assertEqual(m['m7_bringup']['patch_count'], 167)
         for entry in m['patches']:
             self.assertEqual(entry['target_tree'], 'xnu-source')
             self.assertEqual(sha(ROOT / entry['path']), entry['sha256'])
