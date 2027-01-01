@@ -191,6 +191,145 @@ def synthetic_qcdt(fdt_size=4096):
     return bytes(table)
 
 
+class LayoutExpansionTest(unittest.TestCase):
+    KERNEL_PA = 0xA0204000
+    KERNEL_END = 0xA104C000
+
+    @staticmethod
+    def layout(end=0xA104C000):
+        base = 0xFFFFFFF007004000
+        size = end - 0xA0204000
+        return dict(base=base, end=base + size, entry=base + 0x1000,
+                    segments=[dict(address=base, size=size, file_size=0x1000, offset=0)])
+
+    def validate(self, **changes):
+        values = dict(kernel_pa=self.KERNEL_PA, kernel_end=self.KERNEL_END,
+                      args_pa=0xA1400000, tree_pa=0xA1401000, tree_size=14768,
+                      top=0xA9408000, physical_base=0xA0004000, owned_size=0x5FE00000,
+                      placements=[dict(name='TrustCache', physical=0xA01F8000, size=44032),
+                                  dict(name='RAMDisk', physical=0xA1408000, size=0x8000000)])
+        values.update(changes)
+        return pkg.validate_native_layout(**values)
+
+    def test_old_sixteen_kib_headroom_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'HEADROOM'):
+            self.validate(args_pa=0xA1050000, tree_pa=0xA1051000)
+
+    def test_new_layout_has_measured_3883008_byte_headroom(self):
+        self.assertEqual(self.validate()['kernel_headroom_bytes'], 3883008)
+        self.assertEqual(pkg.plan_args_physical(self.layout(), self.KERNEL_PA), 0xA1400000)
+
+    def test_exactly_one_mib_is_accepted_but_one_page_less_is_rejected(self):
+        self.assertEqual(self.validate(kernel_end=0xA1300000)['kernel_headroom_bytes'], 1048576)
+        with self.assertRaisesRegex(ValueError, 'HEADROOM'):
+            self.validate(kernel_end=0xA1301000)
+
+    def test_floor_is_enforced_even_with_sufficient_gap(self):
+        with self.assertRaisesRegex(ValueError, 'FLOOR'):
+            self.validate(args_pa=0xA1300000, tree_pa=0xA1301000)
+
+    def test_eight_mib_growth_relocates_args_with_two_mib_planned_gap(self):
+        end = self.KERNEL_END + 0x800000
+        args = pkg.plan_args_physical(self.layout(end), self.KERNEL_PA)
+        self.assertEqual(args, 0xA1A50000)
+        self.assertGreaterEqual(args - end, 0x200000)
+        self.validate(kernel_end=end, args_pa=args, tree_pa=args + 0x1000,
+                      top=args + 0x8008000,
+                      placements=[dict(name='RAMDisk', physical=args + 0x8000, size=0x8000000)])
+
+    def test_copy_extent_includes_bss_tail_rounding(self):
+        layout = self.layout()
+        layout['segments'][0].update(size=0x1041, file_size=0x1000)
+        layout['end'] = layout['base'] + 0x1041
+        self.assertEqual(pkg.kernel_copy_end(layout, self.KERNEL_PA), self.KERNEL_PA + 0x2000)
+
+    def test_padded_bss_cannot_overlap_the_next_segment(self):
+        layout = self.layout()
+        layout['segments'][0].update(size=0x1041, file_size=0x1000)
+        layout['segments'].append(dict(address=layout['base'] + 0x1041,
+                                       size=0x1000, file_size=0x1000, offset=0x1000))
+        with self.assertRaisesRegex(ValueError, 'OVERLAP'):
+            pkg.kernel_copy_end(layout, self.KERNEL_PA)
+
+    def test_allocation_overlaps_are_rejected(self):
+        bad = [dict(tree_pa=0xA1400000),
+               dict(placements=[dict(name='RAMDisk', physical=0xA1404000, size=0x8000000)]),
+               dict(placements=[dict(name='TrustCache', physical=self.KERNEL_PA, size=44032)])]
+        for changes in bad:
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, 'OVERLAP|ORDER'):
+                self.validate(**changes)
+
+    def test_owned_window_top_alignment_and_free_ram_guards(self):
+        bad = [dict(top=0xA9407000), dict(top=0xFFE04000 - 0x4000000 + 0x1000),
+               dict(args_pa=0xA1401000), dict(tree_size=16385),
+               dict(placements=[dict(name='RAMDisk', physical=0xFFE00000, size=0x8000000)])]
+        for changes in bad:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.validate(**changes)
+
+    def pack_fixture(self, end=0xA104C000, root=False, forced_args=None, with_tc=True):
+        import contextlib, io, json, tempfile
+        from types import SimpleNamespace
+        from unittest import mock
+        directory = Path(tempfile.mkdtemp(prefix='layout-pack-'))
+        kernel = directory / 'kernel.macho'
+        kernel.write_bytes(b'synthetic kernel, not executable')
+        qcdt = directory / 'qcdt.bin'
+        qcdt.write_bytes(synthetic_qcdt())
+        tc = directory / 'tc.bin'
+        tc.write_bytes(bytes(44032))
+        ramdisk = directory / 'ramdisk.bin'
+        ramdisk.write_bytes(bytes(8192))
+        args = SimpleNamespace(kernel=kernel, directory=directory / 'out', owned_memory_size=0x5FE00000,
+                               ramdisk=ramdisk if root else None, trust_cache=tc if with_tc else None,
+                               external_root_uuid=None, emmc_root_uuid=None, external_root_reference=None,
+                               command_line=None, warm_reset_prepared=False, retained_framebuffer=False,
+                               qcdt=qcdt, stock_boot=None, compiler='unused', objcopy='unused')
+        def assemble(source, output, *_):
+            (output / 'entry.S').write_text(source)
+            (output / 'entry.bin').write_bytes(bytes(4096))
+            return bytes(4096)
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(pkg, 'parse_macho', return_value=self.layout(end)))
+            stack.enter_context(mock.patch.object(pkg, 'assemble_entry', side_effect=assemble))
+            stack.enter_context(mock.patch.object(pkg, 'android_container', return_value=b'host test fixture'))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            if forced_args is not None:
+                stack.enter_context(mock.patch.object(pkg, 'plan_args_physical', return_value=forced_args))
+            pkg.build(args)
+        return json.loads((args.directory / 'manifest.json').read_text()), args.directory
+
+    def test_build_publishes_args_tree_carrier_and_headroom_together(self):
+        for end, expected_args in ((self.KERNEL_END, 0xA1400000),
+                                   (self.KERNEL_END + 0x800000, 0xA1A50000)):
+            with self.subTest(end=end):
+                manifest, output = self.pack_fixture(end, root=True)
+                self.assertEqual(int(manifest['args_physical'], 0), expected_args)
+                self.assertEqual(int(manifest['tree_physical'], 0), expected_args + 0x1000)
+                self.assertEqual(int(manifest['early_fault_record_physical'], 0), expected_args + 0x800)
+                self.assertEqual(manifest['kernel_headroom_bytes'], expected_args - end)
+                root = next(p for p in manifest['sidecars'] if p['name'] == 'RAMDisk')
+                self.assertEqual(int(root['physical'], 0), expected_args + 0x8000)
+                self.assertEqual(int(manifest['top_of_kernel_data'], 0), expected_args + 0xC000)
+                bootargs = (output / 'boot-args.bin').read_bytes()
+                self.assertEqual(struct.unpack_from('<Q', bootargs, 0x20)[0], expected_args + 0xC000)
+                self.assertEqual(struct.unpack_from('<Q', bootargs, 0x60)[0],
+                                 int(manifest['boot_args_virtual_base'], 0) + expected_args + 0x1000 -
+                                 int(manifest['boot_args_physical_base'], 0))
+                source = (output / 'entry.S').read_text()
+                self.assertIn(f'ldr x0,={expected_args + 0x800:#x}', source)
+                self.assertIn(f'ldr x1,={expected_args:#x}', source)
+
+    def test_build_applies_floor_without_trustcache(self):
+        manifest, _ = self.pack_fixture(with_tc=False)
+        self.assertEqual(manifest['args_physical'], '0xa1400000')
+        self.assertEqual(manifest['trustcache_pre_pad'], '0x0')
+
+    def test_build_rejects_injected_old_layout_before_assembly(self):
+        with self.assertRaisesRegex(ValueError, 'HEADROOM'):
+            self.pack_fixture(forced_args=0xA1050000)
+
+
 class FourDomainContainerTest(unittest.TestCase):
     def test_header_arithmetic_and_domain_order(self):
         k = arm64_image_kernel(11 * 1024 * 1024)

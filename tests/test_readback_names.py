@@ -756,5 +756,109 @@ class ReadbackNamesTest(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text()), manifest)
             self.assertTrue(path.read_bytes().endswith(b'\n'))
 
+class PackageLayoutReadbackTest(unittest.TestCase):
+    @staticmethod
+    def manifest(args_pa=0xA1400000):
+        return dict(kernel_sha256=hashlib.sha256(b'host kernel fixture').hexdigest(),
+                    kernel_physical_base='0xa0204000', kernel_load_physical='0xa0204000',
+                    args_physical=hex(args_pa), early_fault_record_physical=hex(args_pa + 0x800))
+
+    def test_actual_package_addresses_include_trustcache_prepad(self):
+        import readback_native
+        manifest = self.manifest()
+        self.assertEqual(readback_native.package_addresses(manifest, manifest['kernel_sha256']),
+                         (0xA0204000, 0xA1400000))
+
+    def test_growth_and_legacy_readback_follow_manifest_instead_of_replanning(self):
+        import readback_native
+        for args_pa in (0xA1050000, 0xA1400000, 0xA1A50000, 0xA2000000):
+            manifest = self.manifest(args_pa)
+            self.assertEqual(readback_native.package_addresses(manifest, manifest['kernel_sha256'])[1],
+                             args_pa)
+
+    def test_mismatched_kernel_hash_is_rejected(self):
+        import readback_native
+        with self.assertRaisesRegex(ValueError, 'kernel.*hash'):
+            readback_native.package_addresses(self.manifest(), 'ff' * 32)
+
+    def test_missing_inconsistent_or_malformed_addresses_are_rejected(self):
+        import readback_native
+        bad = [dict(args_physical=None), dict(args_physical='0xa1400001'),
+               dict(args_physical='0x100000000'), dict(kernel_physical_base='0x0'),
+               dict(kernel_load_physical='0xa0004000'),
+               dict(early_fault_record_physical='0xa1050800'), dict(args_physical='garbage')]
+        for changes in bad:
+            manifest = self.manifest()
+            manifest.update(changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                readback_native.package_addresses(manifest, manifest['kernel_sha256'])
+        manifest = self.manifest()
+        manifest.pop('args_physical')
+        with self.assertRaises(ValueError):
+            readback_native.package_addresses(manifest, manifest['kernel_sha256'])
+
+    def run_main(self, mode, args_pa=0xA1400000, wrong_hash=False):
+        import contextlib, io, struct
+        from unittest import mock
+        import readback_native
+        directory = Path(tempfile.mkdtemp(prefix='layout-readback-'))
+        kernel = directory / 'kernel.macho'
+        kernel.write_bytes(b'host kernel fixture')
+        manifest = self.manifest(args_pa)
+        if wrong_hash:
+            manifest['kernel_sha256'] = 'ff' * 32
+        package = directory / 'package.json'
+        package.write_text(json.dumps(manifest))
+        stock = directory / 'stock.bin'
+        raw_stock = bytearray(2048)
+        struct.pack_into('<10I', raw_stock, 8, 0, 0, 0, 0, 0, 0, 0, 2048, 0, 0)
+        stock.write_bytes(raw_stock)
+        base_va = 0xFFFFFFF007004000
+        layout = dict(base=base_va, end=base_va + 0x10000,
+                      segments=[dict(address=base_va, size=0x10000)])
+        names = list(readback_native.REQUIRED)
+        nm = '\n'.join(f'{base_va + 0x1000 + index * 0x100:x} D {name}'
+                       for index, name in enumerate(names))
+        output = directory / 'out'
+        argv = ['readback_native.py', '--kernel', str(kernel), '--stock-boot', str(stock),
+                '--package-manifest', str(package), '--directory', str(output), '--transport', mode]
+        def fake_run(*_, **kwargs):
+            (Path(kwargs['cwd']) / 'entry.bin').write_bytes(b'host readback entry fixture')
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(sys, 'argv', argv))
+            stack.enter_context(mock.patch.object(readback_native, 'parse_macho', return_value=layout))
+            stack.enter_context(mock.patch.object(readback_native.subprocess, 'check_output', return_value=nm))
+            stack.enter_context(mock.patch.object(readback_native.subprocess, 'run', side_effect=fake_run))
+            stack.enter_context(mock.patch.object(readback_native, '_tool_path', return_value='unused'))
+            stack.enter_context(mock.patch.object(readback_native, '_compiler_path', return_value='unused'))
+            stack.enter_context(mock.patch.object(readback_native, '_linker_environment', return_value={}))
+            stack.enter_context(mock.patch.object(readback_native, 'android_container', return_value=b'host probe fixture'))
+            stack.enter_context(mock.patch.object(readback_native, 'select_device_dt', return_value=b'host dt fixture'))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            if wrong_hash:
+                with self.assertRaisesRegex(ValueError, 'kernel.*hash'):
+                    readback_native.main()
+                self.assertFalse(output.exists())
+                return
+            readback_native.main()
+        result = json.loads((output / 'readback.json').read_text())
+        record = next(r for r in result['records'] if r['name'] == 'early-fault-record')
+        self.assertEqual(int(record['physical'], 0), args_pa + 0x800)
+        symbol_record = next(r for r in result['records'] if r['name'] == '_BootArgs')
+        self.assertEqual(int(symbol_record['physical'], 0), 0xA0204000 + 0x1000 + names.index('_BootArgs') * 0x100)
+        self.assertEqual(result['args_physical'], hex(args_pa))
+        self.assertEqual(result['package_manifest_sha256'], hashlib.sha256(package.read_bytes()).hexdigest())
+        self.assertIn(f'0x{args_pa + 0x800:x},', (output / 'entry.S').read_text())
+
+    def test_both_transports_read_actual_args_plus_0x800_after_growth(self):
+        for mode in ('minimal-boundary', 'full-readback'):
+            for args_pa in (0xA1400000, 0xA1A50000, 0xA2000000):
+                with self.subTest(mode=mode, args_pa=args_pa):
+                    self.run_main(mode, args_pa)
+
+    def test_main_rejects_wrong_package_before_output_creation(self):
+        self.run_main('minimal-boundary', wrong_hash=True)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

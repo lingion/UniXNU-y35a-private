@@ -13,7 +13,7 @@ import re
 import shutil
 import struct
 import subprocess
-from boot_layout import parse_macho, physical_base_for
+from boot_layout import parse_macho
 from package_native import select_device_dt, android_container, align
 import macho_field_widths
 
@@ -891,9 +891,28 @@ def validate_report_footprint(records):
     return end
 
 
+def package_addresses(manifest,kernel_sha256):
+    """Read the actual packaged handoff, including any TrustCache pre-pad."""
+    if not isinstance(manifest,dict) or manifest.get('kernel_sha256')!=kernel_sha256:
+        raise ValueError('Package manifest kernel hash does not match --kernel')
+    try:
+        base=int(manifest['kernel_physical_base'],0)
+        args_pa=int(manifest['args_physical'],0)
+        record_pa=int(manifest['early_fault_record_physical'],0)
+        load_pa=int(manifest.get('kernel_load_physical',hex(base)),0)
+    except (KeyError,TypeError,ValueError) as exc:
+        raise ValueError('Invalid package manifest physical addresses') from exc
+    if (base%4096 or args_pa%4096 or not 0<base<args_pa<=0xfffff000 or
+            load_pa!=base or record_pa!=args_pa+0x800):
+        raise ValueError('Inconsistent package manifest physical addresses')
+    return base,args_pa
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--kernel', type=Path, required=True)
+    p.add_argument('--package-manifest', type=Path, required=True,
+                   help='Matching package_native manifest; actual load/boot_args addresses, kernel hash bound')
     p.add_argument('--stock-boot', type=Path, required=True)
     p.add_argument('--directory', type=Path, required=True)
     p.add_argument('--kernel-log', action='store_true', help='Capture static kernel log instead of bootstrap stacks')
@@ -912,10 +931,14 @@ def main():
     p.add_argument('--preclear-extra-record', action='append', default=[],
                    help='Also zero and verify this declared record in a --preclear diagnostic')
     a = p.parse_args()
-    a.directory.mkdir(parents=True, exist_ok=False)
     kernel = a.kernel.read_bytes()
     layout = parse_macho(kernel)
-    base = physical_base_for(layout['base'])
+    kernel_sha256 = hashlib.sha256(kernel).hexdigest()
+    package_bytes = a.package_manifest.read_bytes()
+    base,args_pa = package_addresses(json.loads(package_bytes),kernel_sha256)
+    package_binding = dict(package_manifest_sha256=hashlib.sha256(package_bytes).hexdigest(),
+                           args_physical=hex(args_pa),early_fault_record_physical=hex(args_pa+0x800))
+    a.directory.mkdir(parents=True, exist_ok=False)
     symbols = {}
     names = NAMES
     if a.kernel_log:
@@ -925,7 +948,6 @@ def main():
         if len(fields) == 3 and fields[2] in names:
             symbols[fields[2]] = int(fields[0], 16)
     validate_required_symbols(symbols)
-    kernel_sha256 = hashlib.sha256(kernel).hexdigest()
     # Symbols the probe wants but this kernel does not carry. Recorded
     # explicitly so a missing record is never read as a zero field:
     # entry-trace absent means never instrumented, not "trace all zero".
@@ -934,7 +956,7 @@ def main():
         # Field-width scalars + the early-fault record only; stacks and the
         # debug-text window cannot fit the 0x1000 report page and are exactly
         # what made the pram overlap unavoidable.
-        efr_pa = align(base + layout['end'] - layout['base'], 16384) + 0x800
+        efr_pa = args_pa + 0x800
         payload = [('early-fault-record', efr_pa, 384)]
         for name in BOUNDARY_NAMES:
             if name not in symbols:
@@ -987,11 +1009,12 @@ def main():
                 purpose='paired preclear diagnostic: generation-owned clear, copy progress, OR checksum and completion markers; not XNU',
                 variant='preclear-only external-record scrub',
                 **minimal_preclear_runtime_manifest(records, a.preclear_extra_record))
+        manifest.update(package_binding)
         write_manifest(a.directory / 'readback.json', manifest)
         print(json.dumps(manifest, indent=2))
         return
     # This is the reserved, initially zeroed remainder of the boot-args page.
-    record_pa = align(base + layout['end'] - layout['base'], 16384) + 0x800
+    record_pa = args_pa + 0x800
     records = [dict(name='early-fault-record', virtual=hex(layout['base'] + record_pa - base),
                     physical=hex(record_pa), offset=64, size=384, field_bytes=384)]
     for name in names:
@@ -1055,6 +1078,7 @@ def main():
                     cpu_registers={'ID_AA64ISAR0_EL1': 32, 'ID_AA64PFR0_EL1': 40,
                                    'CPACR_EL1': 48, 'MIDR_EL1': 56},
                     fault_state_pointer_offset=24, fault_state_offset=61440, fault_state_bytes=1024)
+    manifest.update(package_binding,kernel_physical_base=hex(base))
     write_manifest(a.directory / 'readback.json', manifest)
     print(json.dumps(manifest, indent=2))
 

@@ -17,6 +17,54 @@ align=lambda x,n:(x+n-1)//n*n
 align_down=lambda x,n:x//n*n
 VAR_RAMDISK_MAX=0xC000000  # 192 MiB /private/var HFS image ceiling
 VAR_RAMDISK_HEADROOM=0x4000000  # >=64 MiB free RAM required above topOfKernelData
+BOOT_ARGS_FLOOR=0xa1400000
+KERNEL_HEADROOM_MIN=0x100000
+KERNEL_HEADROOM_TARGET=0x200000
+
+def kernel_copy_end(layout,kernel_pa):
+    """Bound the shim's VM zeroing and 64-byte-rounded segment tail writes."""
+    spans=sorted((s['address']-layout['base'],
+                  s['address']-layout['base']+s['file_size']+
+                  align(max(s['size']-s['file_size'],0),64)) for s in layout['segments'])
+    if any(a[1]>b[0] for a,b in zip(spans,spans[1:])):
+        raise ValueError('OVERLAP: padded kernel segment writes intersect')
+    extent=max(align(layout['end']-layout['base'],16),max(end for _,end in spans))
+    return align(kernel_pa+extent,4096)
+
+def plan_args_physical(layout,kernel_pa):
+    return max(BOOT_ARGS_FLOOR,align(kernel_copy_end(layout,kernel_pa)+KERNEL_HEADROOM_TARGET,0x10000))
+
+def validate_native_layout(*,kernel_pa,kernel_end,args_pa,tree_pa,tree_size,top,
+                           physical_base,owned_size,placements):
+    """Accept >=1 MiB measured kernel headroom; reserve >=2 MiB when planning."""
+    validate_window(physical_base,owned_size)
+    headroom=args_pa-kernel_end
+    if headroom<KERNEL_HEADROOM_MIN:
+        raise ValueError(f'HEADROOM: {headroom} bytes; need >= {KERNEL_HEADROOM_MIN}')
+    if args_pa<BOOT_ARGS_FLOOR:
+        raise ValueError('FLOOR: boot_args must be at or above 0xa1400000')
+    if args_pa%0x10000 or kernel_end%4096 or top%4096:
+        raise ValueError('ALIGNMENT: boot_args needs 64 KiB; kernel end and top need 4 KiB')
+    if tree_pa!=args_pa+4096:
+        raise ValueError('ORDER: tree must follow the complete boot_args diagnostic page')
+    if not 0<tree_size<=16384:
+        raise ValueError('SIZE: device tree exceeds its reserved allocation')
+    regions=[('kernel',kernel_pa,kernel_end),('boot_args',args_pa,args_pa+4096),
+             ('device_tree',tree_pa,align(tree_pa+16384,16384))]
+    regions += [(p['name'],p['physical'],p['physical']+
+                 (align(p['size'],16384) if p['name']=='TrustCache' else p['size'])) for p in placements]
+    owned_end=physical_base+owned_size
+    for name,start,end in regions:
+        if start%4096 or not physical_base<=start<end<=owned_end:
+            raise ValueError('OUTSIDE_OWNED or ALIGNMENT: '+name)
+    ordered=sorted(regions,key=lambda r:r[1])
+    if any(a[2]>b[1] for a,b in zip(ordered,ordered[1:])):
+        raise ValueError('OVERLAP: native boot allocations intersect')
+    if not max(end for _,_,end in regions)<=top<=owned_end-VAR_RAMDISK_HEADROOM:
+        raise ValueError('TOP or FREE_RAM: allocations need coverage and >=64 MiB free RAM')
+    return dict(kernel_copy_end=hex(kernel_end),kernel_headroom_bytes=headroom,
+                minimum_kernel_headroom_bytes=KERNEL_HEADROOM_MIN,
+                planner_target_headroom_bytes=KERNEL_HEADROOM_TARGET,boot_args_floor=hex(BOOT_ARGS_FLOOR))
 
 def select_device_dt(table):
     if len(table)<12 or table[:4]!=b'QCDT':raise ValueError('Expected stock QCDT')
@@ -470,7 +518,8 @@ def build(args):
     boot_virt_base=layout['base']-pre_pad
     kernel_pa=boot_phys_base+pre_pad
     if trustcache:trustcache['physical']=kernel_pa-tc_reserve
-    args_pa=align(kernel_pa+memory_end,16384);tree_pa=args_pa+4096
+    copy_end=kernel_copy_end(layout,kernel_pa)
+    args_pa=plan_args_physical(layout,kernel_pa);tree_pa=args_pa+4096
     # Physical layout: args page, tree page, then sidecars page-aligned.
     cursor=align(tree_pa+16384,16384)
     placements=[]
@@ -482,7 +531,6 @@ def build(args):
     # reset at 0.828s right after load_init_program /sbin/launchd).
     if rootfs:rootfs['physical']=cursor;placements.append(rootfs);cursor=align(cursor+rootfs['size'],16384)
     if trustcache:placements.append(trustcache)
-    post_rootfs=cursor if rootfs else None
     if var_ramdisk is not None:
         window_end=boot_phys_base+owned_size
         if cursor+VAR_RAMDISK_HEADROOM>window_end:
@@ -498,8 +546,10 @@ def build(args):
         maxvnodes=getattr(args,'maxvnodes',None))
     if len(tree)>16384:raise ValueError('Device tree exceeds its reserved allocation')
     # The pre-kernel TrustCache never extends top; only post-tree rootfs does.
-    top=max(align(kernel_pa+memory_end,16384),align(tree_pa+len(tree),16384),
-            post_rootfs if post_rootfs is not None else 0)
+    top=max(align(copy_end,16384),cursor)
+    layout_record=validate_native_layout(kernel_pa=kernel_pa,kernel_end=copy_end,args_pa=args_pa,
+        tree_pa=tree_pa,tree_size=len(tree),top=top,physical_base=boot_phys_base,
+        owned_size=owned_size,placements=placements)
     bootargs=make_boot_args(virtual_base=boot_virt_base,physical_base=boot_phys_base,memory_size=owned_size,
         top=top,tree_physical=tree_pa,tree_size=len(tree),command_line=command_line,
         video=make_video(**Y35A_SPLASH) if args.retained_framebuffer else None)
@@ -596,6 +646,7 @@ def build(args):
         'chip_id':(f"0x{getattr(args,'chip_id',None):x}" if getattr(args,'chip_id',None) is not None else None),
         'maxvnodes':getattr(args,'maxvnodes',None),
         'status':'offline-built experimental image; not device-boot validated'}
+    record.update(layout_record)
     component_names = ['entry.S', 'entry.bin', 'boot-args.bin', 'board.adt', 'kernel-packed.macho']
     if rootfs:
         component_names.append('ramdisk-second.bin')
