@@ -775,4 +775,400 @@ template <class O> LdoRegs readLdo(O &obs, unsigned apid) {
 }
 }  // namespace spmi
 
+// BEGIN Y35A_SPMI_APID_RO_CORE
+// Target PPIDs are independently confirmed by the PD1502 DTB10 audit.
+// Standalone J collector/formatter bodies below are retained verbatim.
+/* Offline prototype, C11/C++17. No physical addresses or store callbacks.
+ * Local layout evidence: I2cCore.h:615-640,664-710 (read-only input).
+ * This describes that implementation, NOT a PD1502 register specification.
+ * A real caller must verify resources, read side effects, clock availability,
+ * and layout first, and provide bounded, synchronous, exclusive RO callbacks.
+ * A stable sample is neither an atomic hardware snapshot nor CMD permission.
+ */
+#ifndef XINGCHI_J_SPMI_APID_RO_PROBE_H
+#define XINGCHI_J_SPMI_APID_RO_PROBE_H
+#include <stddef.h>
+#include <stdint.h>
+
+#ifndef JAP_ENABLE
+#define JAP_ENABLE 0
+#endif
+#if JAP_ENABLE != 0 && JAP_ENABLE != 1
+#error "JAP_ENABLE must be exactly zero or one"
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum { JAP_APIDS = 512, JAP_TARGETS = 8, JAP_HOST = 1, JAP_KERNEL_RO = 2 };
+enum jap_window { JAP_CORE, JAP_CNFG, JAP_OBSERVER };
+enum jap_register { JAP_VERSION, JAP_MAP, JAP_OWNER, JAP_STATUS };
+enum jap_error {
+    JAP_OK, JAP_BADARG, JAP_GATED, JAP_BACKEND, JAP_BUSY, JAP_USED,
+    JAP_CONTRACT, JAP_BOUNDS, JAP_IO, JAP_REVOKED, JAP_CLOCK, JAP_TIMEOUT,
+    JAP_VERSION_ERROR, JAP_MAP_SENTINEL, JAP_DUPLICATE, JAP_MISSING,
+    JAP_OWNER_MISMATCH, JAP_STATUS_NONZERO, JAP_CHANGED
+};
+
+typedef struct { uint32_t ppid; const char *name; } jap_target;
+/* Linux v6.12 commit 06090c9b622a7e1f797e775db4c035e0d779b76e,
+ * pm8916.dtsi: PON reg, BMS reg, four LBC reg entries; codec f0 reg and
+ * f1 IRQ references. PPID = (USID << 8) | (peripheral base >> 8).
+ * These are upstream lookup candidates, NOT measured APIDs or identity-read
+ * permission. In particular f1 is IRQ-referenced, not an inferred range. */
+static inline const jap_target *jap_target_at(unsigned i)
+{
+    static const jap_target items[JAP_TARGETS] = {
+        {0x008u, "PON"}, {0x040u, "VM_BMS"},
+        {0x010u, "LBC_CHGR"}, {0x012u, "LBC_BAT_IF"},
+        {0x013u, "LBC_USB"}, {0x016u, "LBC_MISC"},
+        {0x1f0u, "CODEC_F0"}, {0x1f1u, "CODEC_F1_IRQ_REFERENCED"}
+    };
+    return i < JAP_TARGETS ? &items[i] : NULL;
+}
+
+typedef struct {
+    void *ctx;
+    unsigned backend, ee, resource_contract, layout_read_contract;
+    uint32_t core_length, cnfg_length, observer_length;
+    uint64_t run_id, tick_budget;
+    int (*authority)(void *, unsigned *, uint64_t *);
+    int (*try_lock)(void *);
+    void (*unlock)(void *);
+    int (*clock_tick)(void *, uint64_t *);
+    int (*read32)(void *, enum jap_window, uint32_t, uint32_t *);
+} jap_bus;
+
+typedef struct { unsigned active, used; } jap_state;
+typedef struct {
+    uint32_t ppid, apid, matches, owner_valid, owner_raw;
+    uint32_t status_valid, status0, status1, error;
+} jap_row;
+typedef struct {
+    uint64_t run_id;
+    uint32_t backend, ee, core_length, cnfg_length, observer_length;
+    uint32_t version, maps_read, reads, stable, valid, error;
+    uint32_t map[JAP_APIDS], owner[JAP_APIDS], owner_valid[JAP_APIDS];
+    jap_row target[JAP_TARGETS];
+    /* Always zero. These are observations, never an authorization token. */
+    uint32_t writes, cmd_authorized;
+} jap_snapshot;
+
+static inline void jap_clear(jap_snapshot *s)
+{
+    size_t n;
+    unsigned i;
+    unsigned char *p = (unsigned char *)s;
+    for (n = 0; n < sizeof(*s); ++n) p[n] = 0;
+    s->error = JAP_BADARG;
+    for (i = 0; i < JAP_TARGETS; ++i) {
+        s->target[i].ppid = jap_target_at(i)->ppid;
+        s->target[i].apid = JAP_APIDS;
+        s->target[i].error = JAP_MISSING;
+    }
+}
+
+/* Exact register whitelist; all arithmetic widened BEFORE multiplication.
+ * Window lengths are supplied by the caller and never expanded here.
+ * Relative evidence caps are conservative, not physical resource proofs. */
+static inline enum jap_error jap_location(const jap_bus *b,
+    enum jap_register reg, unsigned index, enum jap_window *window, uint32_t *off)
+{
+    uint64_t address = 0, length = 0;
+    enum jap_window w;
+    if (b == NULL || window == NULL || off == NULL || b->ee > 7u)
+        return JAP_BADARG;
+    switch (reg) {
+    case JAP_VERSION:
+        if (index != 0u) return JAP_BADARG;
+        w = JAP_CORE; length = b->core_length; break;
+    case JAP_MAP:
+        if (index >= JAP_APIDS) return JAP_BOUNDS;
+        w = JAP_CORE; length = b->core_length;
+        address = UINT64_C(0x800) + UINT64_C(4) * index; break;
+    case JAP_OWNER:
+        if (index >= JAP_APIDS) return JAP_BOUNDS;
+        w = JAP_CNFG; length = b->cnfg_length;
+        address = UINT64_C(0x700) + UINT64_C(4) * index; break;
+    case JAP_STATUS:
+        if (index >= JAP_APIDS) return JAP_BOUNDS;
+        w = JAP_OBSERVER; length = b->observer_length;
+        address = UINT64_C(0x8000) * index +
+                  UINT64_C(0x1000) * b->ee + UINT64_C(8); break;
+    default: return JAP_BADARG;
+    }
+    if ((w == JAP_CORE && length > 0x1000u) ||
+        (w == JAP_CNFG && length > 0x1000u) ||
+        (w == JAP_OBSERVER && length > 0x400000u) ||
+        address + 4u > length) return JAP_BOUNDS; /* MUTATE: bounds */
+    *window = w; *off = (uint32_t)address;
+    return JAP_OK;
+}
+
+typedef struct {
+    jap_bus bus;
+    uint64_t generation, first_tick, last_tick;
+    jap_snapshot *out;
+} jap_transaction;
+
+static inline enum jap_error jap_authorized(jap_transaction *t)
+{
+    unsigned allowed = 0;
+    uint64_t generation = 0;
+    if (t->bus.authority(t->bus.ctx, &allowed, &generation) != 0 ||
+        allowed != 1u || generation != t->generation) return JAP_REVOKED;
+    return JAP_OK;
+}
+
+static inline enum jap_error jap_guard(jap_transaction *t)
+{
+    uint64_t now = 0;
+    enum jap_error e = jap_authorized(t);
+    if (e != JAP_OK) return e;
+    if (t->bus.clock_tick(t->bus.ctx, &now) != 0 || now < t->last_tick)
+        return JAP_CLOCK;
+    t->last_tick = now;
+    if (now - t->first_tick >= t->bus.tick_budget) return JAP_TIMEOUT;
+    return jap_authorized(t);
+}
+
+static inline enum jap_error jap_get(jap_transaction *t, enum jap_register reg,
+                                    unsigned index, uint32_t *value)
+{
+    enum jap_window window = JAP_CORE;
+    uint32_t offset = 0, raw = 0;
+    enum jap_error e = jap_location(&t->bus, reg, index, &window, &offset);
+    if (e != JAP_OK) return e;
+    e = jap_guard(t);
+    if (e != JAP_OK) return e;
+    ++t->out->reads;
+    if (t->bus.read32(t->bus.ctx, window, offset, &raw) != 0) return JAP_IO;
+    e = jap_guard(t);
+    if (e == JAP_OK) *value = raw;
+    return e;
+}
+
+/* Caller owns snapshot (~6.5 KB) and state; neither is put on kernel stack.
+ * No allocation, mapping, retries, sleeps, status clearing or auto-start.
+ * The state must persist for this boot. After the first acquired attempt the
+ * caller must not reset it to retry. A nonblocking lock covers this caller,
+ * not firmware/other EEs. Arguments must be distinct, live objects. Trusted
+ * callbacks must not mutate these objects or perform any hardware stores. */
+static inline enum jap_error jap_collect(jap_state *state, const jap_bus *binding,
+                                        unsigned boot_value, jap_snapshot *s)
+{
+    jap_transaction t;
+    uint64_t generation = 0, first_tick = 0;
+    unsigned allowed = 0, i, j, k, locked = 0;
+    uint32_t raw = 0;
+    enum jap_error e = JAP_BADARG;
+    if (s == NULL) return JAP_BADARG;
+    jap_clear(s);
+    if (JAP_ENABLE != 1 || boot_value != 1u) {
+        s->error = JAP_GATED; return JAP_GATED; /* MUTATE: gate */
+    }
+    if (state == NULL || binding == NULL) return JAP_BADARG;
+    if (state->active != 0u) { s->error = JAP_BUSY; return JAP_BUSY; }
+    if (state->used != 0u) { s->error = JAP_USED; return JAP_USED; }
+    t.bus = *binding; t.out = s;
+    s->run_id = t.bus.run_id; s->backend = t.bus.backend; s->ee = t.bus.ee;
+    s->core_length = t.bus.core_length; s->cnfg_length = t.bus.cnfg_length;
+    s->observer_length = t.bus.observer_length;
+    if (t.bus.backend != JAP_HOST && t.bus.backend != JAP_KERNEL_RO) {
+        s->error = JAP_BACKEND; return JAP_BACKEND;
+    }
+    if (t.bus.resource_contract != 1u || t.bus.layout_read_contract != 1u) {
+        s->error = JAP_CONTRACT; return JAP_CONTRACT;
+    }
+    if (t.bus.ee != 0u || t.bus.core_length == 0u ||
+        t.bus.core_length > 0x1000u || t.bus.cnfg_length == 0u ||
+        t.bus.cnfg_length > 0x1000u || t.bus.observer_length == 0u ||
+        t.bus.observer_length > 0x400000u || t.bus.run_id == 0u ||
+        t.bus.tick_budget == 0u || t.bus.tick_budget > UINT64_C(1000000) ||
+        t.bus.authority == NULL || t.bus.try_lock == NULL ||
+        t.bus.unlock == NULL || t.bus.clock_tick == NULL || t.bus.read32 == NULL)
+        return JAP_BADARG;
+    if (t.bus.authority(t.bus.ctx, &allowed, &generation) != 0 || allowed != 1u) {
+        s->error = JAP_REVOKED; return JAP_REVOKED;
+    }
+    t.generation = generation; state->active = 1u;
+    if (t.bus.try_lock(t.bus.ctx) != 1) { e = JAP_BUSY; goto done; }
+    locked = 1u; state->used = 1u;
+    if (t.bus.clock_tick(t.bus.ctx, &first_tick) != 0) { e = JAP_CLOCK; goto done; }
+    t.first_tick = first_tick; t.last_tick = first_tick;
+
+#define JAP_GET(reg_, index_, value_) do { \
+    e = jap_get(&t, (reg_), (index_), &(value_)); \
+    if (e != JAP_OK) goto done; \
+} while (0)
+
+    JAP_GET(JAP_VERSION, 0u, s->version);
+    if (s->version < UINT32_C(0x20010000) || s->version >= UINT32_C(0x30000000)) {
+        e = JAP_VERSION_ERROR; goto done;
+    }
+    for (i = 0; i < JAP_APIDS; ++i) {
+        JAP_GET(JAP_MAP, i, s->map[i]);
+        ++s->maps_read;
+        /* Explicit fail-closed sentinel policy, not a reserved-bit definition. */
+        if (s->map[i] == UINT32_MAX) { e = JAP_MAP_SENTINEL; goto done; }
+    }
+    /* Reject duplicates across the ENTIRE table, including non-target PPIDs.
+     * Unknown high/low map bits remain opaque and are not invented as flags. */
+    for (i = 0; i < JAP_APIDS; ++i) {
+        if (s->map[i] == 0u) continue;
+        for (j = 0; j < i; ++j)
+            if (s->map[j] != 0u &&
+                ((s->map[j] >> 8) & 0xfffu) == ((s->map[i] >> 8) & 0xfffu)) {
+                e = JAP_DUPLICATE; goto done; /* MUTATE: duplicate */
+            }
+    }
+    for (i = 0; i < JAP_APIDS; ++i) {
+        if (s->map[i] == 0u) continue;
+        JAP_GET(JAP_OWNER, i, s->owner[i]);
+        s->owner_valid[i] = 1u;
+        for (k = 0; k < JAP_TARGETS; ++k) {
+            jap_row *r = &s->target[k];
+            if (((s->map[i] >> 8) & 0xfffu) != r->ppid) continue;
+            ++r->matches; r->apid = i; r->owner_valid = 1u; r->owner_raw = s->owner[i];
+        }
+    }
+    /* No read of Observer STATUS for missing/foreign/out-of-window rows. */
+    for (k = 0; k < JAP_TARGETS; ++k) {
+        jap_row *r = &s->target[k];
+        enum jap_window window = JAP_CORE;
+        uint32_t off = 0;
+        if (r->matches != 1u) continue;
+        r->error = JAP_BOUNDS;
+        if (jap_location(&t.bus, JAP_STATUS, r->apid, &window, &off) != JAP_OK) continue;
+        r->error = JAP_OWNER_MISMATCH;
+        if ((r->owner_raw & 7u) != t.bus.ee) continue; /* MUTATE: owner */
+        JAP_GET(JAP_STATUS, r->apid, r->status0);
+        r->status_valid = 1u;
+        r->error = r->status0 == 0u ? JAP_OK : JAP_STATUS_NONZERO;
+    }
+    /* Two full table/owner passes; a best-effort change detector, not atomicity. */
+    JAP_GET(JAP_VERSION, 0u, raw);
+    if (raw != s->version) { e = JAP_CHANGED; goto done; }
+    for (i = 0; i < JAP_APIDS; ++i) {
+        JAP_GET(JAP_MAP, i, raw);
+        if (raw != s->map[i]) { e = JAP_CHANGED; goto done; }
+        if (s->owner_valid[i] == 0u) continue;
+        JAP_GET(JAP_OWNER, i, raw);
+        if (raw != s->owner[i]) { e = JAP_CHANGED; goto done; }
+    }
+    for (k = 0; k < JAP_TARGETS; ++k) {
+        jap_row *r = &s->target[k];
+        if (r->status_valid == 0u) continue;
+        JAP_GET(JAP_STATUS, r->apid, r->status1);
+        if (r->status1 != r->status0) { e = JAP_CHANGED; goto done; }
+    }
+    e = jap_guard(&t);
+    if (e != JAP_OK) goto done; /* MUTATE: final guard */
+    s->stable = 1u;
+    for (k = 0; k < JAP_TARGETS; ++k)
+        if (s->target[k].error != JAP_OK) { e = (enum jap_error)s->target[k].error; break; }
+    if (e == JAP_OK) s->valid = 1u;
+done:
+    if (locked != 0u) t.bus.unlock(t.bus.ctx);
+    state->active = 0u; s->error = (uint32_t)e;
+    if (e != JAP_OK) s->valid = 0u;
+    return e;
+#undef JAP_GET
+}
+
+/* Optional integration entry implemented in spmi_apid_ro_kernel.cpp. */
+enum jap_error y35a_spmi_apid_ro_kernel_probe(jap_state *, const jap_bus *, jap_snapshot *);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
+
+#ifndef XINGCHI_J_SPMI_APID_RO_LOG_H
+#define XINGCHI_J_SPMI_APID_RO_LOG_H
+
+/* Canonical bounded ASCII records, no printf dependency in the core. */
+typedef int (*jap_line_sink)(void *, const char *);
+typedef struct { char text[256]; size_t used; unsigned failed; } jap_line;
+static inline void jap_text(jap_line *l, const char *text)
+{
+    while (*text != '\0') {
+        if (l->used + 1u >= sizeof(l->text)) { l->failed = 1u; return; }
+        l->text[l->used++] = *text++;
+    }
+    l->text[l->used] = '\0';
+}
+static inline void jap_field(jap_line *l, const char *name, uint64_t value, unsigned digits)
+{
+    static const char hex[] = "0123456789abcdef";
+    unsigned i;
+    jap_text(l, name);
+    if (digits != 8u && digits != 16u) { l->failed = 1u; return; }
+    for (i = digits; i != 0u; --i) {
+        char s[2];
+        s[0] = hex[(value >> (4u * (i - 1u))) & 15u]; s[1] = '\0';
+        jap_text(l, s);
+    }
+}
+static inline void jap_line_begin(jap_line *l, const char *type)
+{
+    l->used = 0u; l->failed = 0u; l->text[0] = '\0';
+    jap_text(l, "JAP1 "); jap_text(l, type);
+}
+static inline int jap_send(jap_line *l, jap_line_sink sink, void *ctx)
+{
+    return l->failed != 0u ? -1 : sink(ctx, l->text);
+}
+static inline int jap_emit(const jap_snapshot *s, jap_line_sink sink, void *ctx)
+{
+    jap_line line;
+    unsigned i;
+    if (s == NULL || sink == NULL) return -1;
+    jap_line_begin(&line, "BEGIN");
+    jap_field(&line, " run=", s->run_id, 16u);
+    jap_field(&line, " backend=", s->backend, 8u);
+    jap_field(&line, " ee=", s->ee, 8u);
+    jap_field(&line, " core=", s->core_length, 8u);
+    jap_field(&line, " cnfg=", s->cnfg_length, 8u);
+    jap_field(&line, " obs=", s->observer_length, 8u);
+    jap_field(&line, " version=", s->version, 8u);
+    if (jap_send(&line, sink, ctx) != 0) return -1;
+    for (i = 0; i < JAP_APIDS; ++i) {
+        jap_line_begin(&line, "MAP");
+        jap_field(&line, " apid=", i, 8u);
+        jap_field(&line, " raw=", s->map[i], 8u);
+        jap_field(&line, " owner_valid=", s->owner_valid[i], 8u);
+        jap_field(&line, " owner=", s->owner[i], 8u);
+        if (jap_send(&line, sink, ctx) != 0) return -1;
+    }
+    for (i = 0; i < JAP_TARGETS; ++i) {
+        const jap_row *r = &s->target[i];
+        jap_line_begin(&line, "TARGET");
+        jap_field(&line, " index=", i, 8u);
+        jap_field(&line, " ppid=", r->ppid, 8u);
+        jap_field(&line, " apid=", r->apid, 8u);
+        jap_field(&line, " matches=", r->matches, 8u);
+        jap_field(&line, " owner_valid=", r->owner_valid, 8u);
+        jap_field(&line, " owner=", r->owner_raw, 8u);
+        jap_field(&line, " status_valid=", r->status_valid, 8u);
+        jap_field(&line, " status0=", r->status0, 8u);
+        jap_field(&line, " status1=", r->status1, 8u);
+        jap_field(&line, " error=", r->error, 8u);
+        if (jap_send(&line, sink, ctx) != 0) return -1;
+    }
+    jap_line_begin(&line, "END");
+    jap_field(&line, " run=", s->run_id, 16u);
+    jap_field(&line, " error=", s->error, 8u);
+    jap_field(&line, " stable=", s->stable, 8u);
+    jap_field(&line, " valid=", s->valid, 8u);
+    jap_field(&line, " maps_read=", s->maps_read, 8u);
+    jap_field(&line, " reads=", s->reads, 8u);
+    jap_field(&line, " writes=", s->writes, 8u);
+    jap_field(&line, " cmd_authorized=", s->cmd_authorized, 8u);
+    return jap_send(&line, sink, ctx);
+}
+#endif
+// END Y35A_SPMI_APID_RO_CORE
+
 #endif

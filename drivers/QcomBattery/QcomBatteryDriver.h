@@ -101,12 +101,21 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
   /* Open the gate and bind the read-only SPMI callback. Both are fixed once
    * in start(); a later call with a different pointer is refused. */
   void setReadSource(qcom_battery_driver::ReadFn read_fn, void *ctx);
+#if defined(MOCK_IOKIT_IOSERVICE_H) && !defined(KERNEL) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+  /* Memory fixtures only. This API and its state are absent on iOS/kernel
+   * targets and with actual IOKit headers. Ordinary setReadSource never
+   * grants evidence or bypasses the production source contract. */
+  void setSyntheticSourceForHostTest(qcom_battery_driver::ReadFn read_fn,
+                                     void *ctx);
+#endif
   void setPolicy(const y35a_iopm_ps_policy_t *ps_policy,
                  const y35a_bms_chg_policy_t *chg_policy);
   void setOverrides(const y35a_iopm_ps_overrides_t *overrides);
   void setAux(const y35a_iopm_ps_aux_t *aux);
 
-  /* One read-only sample: SPMI read (BMS, LBC) -> v2 charger state machine ->
+  /* First require the PD1502 source contract; otherwise publish UNVERIFIED
+   * without invoking a callback, even with y35a_batt_ro=1. Fixture pipeline:
+   * SPMI read (BMS, LBC) -> v2 charger state machine ->
    * v2 IOPMPowerSource mapping -> invariant gate -> IORegistry publish.
    * Returns 1 when a VALID result was published, 0 when the safe unknown
    * state was published or the sample was refused. */
@@ -162,6 +171,9 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
 
   qcom_battery_driver::ReadFn _read_fn;
   void *_read_ctx;
+#if defined(MOCK_IOKIT_IOSERVICE_H) && !defined(KERNEL) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+  uint8_t _synthetic_host_source;
+#endif
   IONotifier *_boot_notifier;
   IOWorkLoop *_refresh_loop;
   IOTimerEventSource *_refresh_timer;

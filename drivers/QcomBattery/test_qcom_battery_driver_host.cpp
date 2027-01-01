@@ -8,7 +8,7 @@
 //   1  default-off gate (absent / zero / parse failure): zero allocation,
 //      zero registration, zero log, zero SPMI callback
 //   2  gate open: initial publish is the UNVERIFIED safe state, never 100 %
-//   3  full read-only snapshot -> powerd property zero-gap mapping
+//   3  synthetic read-only snapshot -> powerd property zero-gap mapping
 //   4  temperature / voltage fault protection (no fabricated values)
 //   5  SPMI read failure, LBC failure, unbound callback: safe fallback
 //   6  source scan: zero hardware-write symbol, no exceptions / RTTI,
@@ -66,14 +66,14 @@ const char *g_case = "";
   } while (0)
 
 /* ------------------------------------------------------------------ */
-/* Fake read-only SPMI: a 64 KB register image on SID 1, no write path */
+/* Fake read-only SPMI: a 64 KB register image on SID 0, no write path */
 /* ------------------------------------------------------------------ */
 
 struct FakeSpmi {
   uint8_t mem[0x10000];
   uint32_t reads;
   uint32_t writes;
-  int fail_bms;          /* return -1 on any VM_BMS (0x0Cxx) address */
+  int fail_bms;          /* return -1 on any VM_BMS (0x40xx) address */
   int fail_all;          /* return -1 on every address */
   int fail_lbc;          /* return -1 on any LBC (0x10xx) address */
   uint8_t online_byte;   /* value returned for LBC ONLINE (0x10) */
@@ -84,10 +84,10 @@ FakeSpmi g_spmi;
 void fake_reset() {
   memset(&g_spmi, 0, sizeof(g_spmi));
   /* Peripheral identity at TYPE (0x04) / SUBTYPE (0x05) of each base:
-   * VM_BMS 0x0b/0x0c (confirmed reference), LBC 0x1a/0x00 (the same pair
+   * VM_BMS 0x0b/0x0c (synthetic, unverified on PD1502), LBC 0x1a/0x00 (the same pair
    * the 16G102 powerd-verified snapshot carries). */
-  g_spmi.mem[0x0c04] = Y35A_PM8916_BATTERY_BMS_EXPECTED_TYPE;
-  g_spmi.mem[0x0c05] = Y35A_PM8916_BATTERY_BMS_EXPECTED_SUBTYPE;
+  g_spmi.mem[0x4004] = Y35A_PM8916_BATTERY_BMS_EXPECTED_TYPE;
+  g_spmi.mem[0x4005] = Y35A_PM8916_BATTERY_BMS_EXPECTED_SUBTYPE;
   g_spmi.mem[0x1004] = 0x1a;
   g_spmi.mem[0x1005] = 0x00;
 }
@@ -101,9 +101,9 @@ int fake_read(void *ctx, uint8_t sid, uint16_t addr, uint8_t *out) {
   FakeSpmi *s = (FakeSpmi *)ctx;
   if (s == nullptr || out == nullptr) return -1;
   s->reads++;
-  if (sid != Y35A_PM8916_BATTERY_SID) return -1;
+  if (sid != 0) return -1;
   if (s->fail_all) return -1;
-  if (s->fail_bms && addr >= 0x0c00 && addr < 0x0d00) return -1;
+  if (s->fail_bms && addr >= 0x4000 && addr < 0x4100) return -1;
   if (s->fail_lbc && addr >= 0x1000 && addr < 0x1100) return -1;
   if (addr == 0x1010) {
     *out = s->online_byte;
@@ -124,10 +124,10 @@ int second_read(void *, uint8_t, uint16_t, uint8_t *) {
  * with a centi-C policy), 30 cycles. */
 void fake_good_snapshot() {
   fake_reset();
-  fake_set_u16(0x0c08, 73u);
-  fake_set_u16(0x0c0a, 3950u);
-  fake_set_u16(0x0c0c, 0x8000u);
-  fake_set_u16(0x0c0e, 2800u); /* 28.00 C in the CENTI_C encoding */
+  fake_set_u16(0x4008, 73u);
+  fake_set_u16(0x400a, 3950u);
+  fake_set_u16(0x400c, 0x8000u);
+  fake_set_u16(0x400e, 2800u); /* 28.00 C in the CENTI_C encoding */
   g_spmi.online_byte = 0x01u;
 }
 
@@ -234,7 +234,7 @@ void case_default_off() {
   const uint32_t alloc_before = mock_iomalloc_total();
   const uint32_t boot_calls_before = mock_boot_arg_calls();
   fake_reset();
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
 
   const bool started = d->start(nullptr);
   CHECK(!started);
@@ -299,8 +299,8 @@ void case_gate_nonzero_opens() {
 
 /* Re-arm the snapshot identities after a case mutated them. */
 void fake_confirm_identity() {
-  g_spmi.mem[0x0c04] = Y35A_PM8916_BATTERY_BMS_EXPECTED_TYPE;
-  g_spmi.mem[0x0c05] = Y35A_PM8916_BATTERY_BMS_EXPECTED_SUBTYPE;
+  g_spmi.mem[0x4004] = Y35A_PM8916_BATTERY_BMS_EXPECTED_TYPE;
+  g_spmi.mem[0x4005] = Y35A_PM8916_BATTERY_BMS_EXPECTED_SUBTYPE;
   g_spmi.mem[0x1004] = 0x1a;
   g_spmi.mem[0x1005] = 0x00;
 }
@@ -424,9 +424,9 @@ void case_full_snapshot() {
   aux.identity_matches = 1;
   d->setAux(&aux);
   fake_confirm_identity();
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
   /* A second bind must be refused. */
-  d->setReadSource(second_read, nullptr);
+  d->setSyntheticSourceForHostTest(second_read, nullptr);
   CHECK(d->start(nullptr));
   CHECK_EQ_INT(native_qcom_battery_stats.samples_unknown, 1);
 
@@ -483,9 +483,9 @@ void case_charger_online_charging() {
   g_case = "charger-online";
   mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
   fake_good_snapshot();
-  fake_set_u16(0x0c08, 42u);
-  fake_set_u16(0x0c0a, 3810u);
-  fake_set_u16(0x0c0c, 0x8000u + 1200u); /* +1200 mA */
+  fake_set_u16(0x4008, 42u);
+  fake_set_u16(0x400a, 3810u);
+  fake_set_u16(0x400c, 0x8000u + 1200u); /* +1200 mA */
 
   KimitkBatteryPowerSource *d = newDriver();
   CHECK(d->init(nullptr));
@@ -499,7 +499,7 @@ void case_charger_online_charging() {
   ov.present = 1;
   ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
   d->setOverrides(&ov);
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
   fake_confirm_identity();
   CHECK(d->start(nullptr));
 
@@ -527,7 +527,7 @@ void case_temp_fault_protection() {
   g_case = "temp-fault";
   mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
   fake_good_snapshot();
-  fake_set_u16(0x0c0e, (uint16_t)(-5000 & 0xffff)); /* -50.00 C: below -40 */
+  fake_set_u16(0x400e, (uint16_t)(-5000 & 0xffff)); /* -50.00 C: below -40 */
 
   KimitkBatteryPowerSource *d = newDriver();
   CHECK(d->init(nullptr));
@@ -540,7 +540,7 @@ void case_temp_fault_protection() {
   ov.present = 1;
   ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
   d->setOverrides(&ov);
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
   fake_confirm_identity();
   CHECK(d->start(nullptr));
 
@@ -554,14 +554,14 @@ void case_temp_fault_protection() {
   CHECK(keyInt(d, "Temperature") != -5000);
 
   /* A valid 95 C reading is above the 85 C window too. */
-  fake_set_u16(0x0c0e, 9500u);
+  fake_set_u16(0x400e, 9500u);
   (void)d->sampleAndPublish();
   CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_TEMP_OUT_OF_RANGE) != 0);
   CHECK_EQ_INT(keyInt(d, "Temperature"),
                Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
 
   /* Inside the window: published. */
-  fake_set_u16(0x0c0e, 2550u);
+  fake_set_u16(0x400e, 2550u);
   CHECK_EQ_INT(d->sampleAndPublish(), 1);
   CHECK_EQ_INT(keyInt(d, "Temperature"), 2550);
   CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_TEMP_OUT_OF_RANGE) == 0);
@@ -572,7 +572,7 @@ void case_temp_unknown_policy() {
   g_case = "temp-unknown";
   mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
   fake_good_snapshot();
-  fake_set_u16(0x0c0e, 280u);
+  fake_set_u16(0x400e, 280u);
 
   KimitkBatteryPowerSource *d = newDriver();
   CHECK(d->init(nullptr));
@@ -585,7 +585,7 @@ void case_temp_unknown_policy() {
   ov.present = 1;
   ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
   d->setOverrides(&ov);
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
   fake_confirm_identity();
   CHECK(d->start(nullptr));
   CHECK_EQ_INT(d->sampleAndPublish(), 1);
@@ -600,7 +600,7 @@ void case_voltage_fault_protection() {
   mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
   fake_good_snapshot();
   /* 5000 mV = 5000 counts -> 5000 mV... inside a 4000..4400 window it is not. */
-  fake_set_u16(0x0c0a, 5000u);
+  fake_set_u16(0x400a, 5000u);
 
   KimitkBatteryPowerSource *d = newDriver();
   CHECK(d->init(nullptr));
@@ -615,7 +615,7 @@ void case_voltage_fault_protection() {
   ov.present = 1;
   ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
   d->setOverrides(&ov);
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
   fake_confirm_identity();
   CHECK(d->start(nullptr));
 
@@ -625,13 +625,13 @@ void case_voltage_fault_protection() {
   CHECK_EQ_INT(keyInt(d, "Voltage"), 0); /* default, never 5000 */
 
   /* Too low. */
-  fake_set_u16(0x0c0a, 2500u);
+  fake_set_u16(0x400a, 2500u);
   (void)d->sampleAndPublish();
   CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BMS_VBAT_OUT_OF_RANGE) != 0);
   CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
 
   /* Inside the window: published. */
-  fake_set_u16(0x0c0a, 3950u);
+  fake_set_u16(0x400a, 3950u);
   CHECK_EQ_INT(d->sampleAndPublish(), 1);
   CHECK_EQ_INT(keyInt(d, "Voltage"), 3950);
   freeDriver(d);
@@ -641,7 +641,7 @@ void case_soc_out_of_range() {
   g_case = "soc-out-of-range";
   mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
   fake_good_snapshot();
-  fake_set_u16(0x0c08, 150u); /* > 100 % in a percent policy */
+  fake_set_u16(0x4008, 150u); /* > 100 % in a percent policy */
 
   KimitkBatteryPowerSource *d = newDriver();
   CHECK(d->init(nullptr));
@@ -654,7 +654,7 @@ void case_soc_out_of_range() {
   ov.present = 1;
   ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
   d->setOverrides(&ov);
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
   fake_confirm_identity();
   CHECK(d->start(nullptr));
 
@@ -697,7 +697,7 @@ void case_read_failure_fallback() {
 
   KimitkBatteryPowerSource *d = newDriver();
   CHECK(d->init(nullptr));
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
   fake_confirm_identity();
   CHECK(d->start(nullptr));
   const int rc = d->sampleAndPublish();
@@ -750,7 +750,7 @@ void case_lbc_failure_still_safe() {
   ov.present = 1;
   ov.location = Y35A_IOPM_PS_LOCATION_UNSPECIFIED;
   d->setOverrides(&ov);
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
   fake_confirm_identity();
   CHECK(d->start(nullptr));
 
@@ -791,7 +791,7 @@ void case_not_started_no_read() {
   fake_good_snapshot();
   KimitkBatteryPowerSource *d = newDriver();
   CHECK(d->init(nullptr));
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
   CHECK_EQ_INT(d->sampleAndPublish(), 0);
   CHECK_EQ_INT(g_spmi.reads, 0);
   freeDriver(d);
@@ -950,7 +950,7 @@ void case_log_budget() {
 
   KimitkBatteryPowerSource *d = newDriver();
   CHECK(d->init(nullptr));
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
   CHECK(d->start(nullptr));
   const uint32_t after_start = mock_log_count();
   CHECK_EQ_INT(after_start, 2); /* start ok + one gate-override UNVERIFIED */
@@ -1084,7 +1084,7 @@ void case_refresh_timer() {
 
   KimitkBatteryPowerSource *d = newDriver();
   CHECK(d->init(nullptr));
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
   CHECK(d->start(nullptr));
   CHECK(d->deferredWaiting());
   CHECK(!d->refreshArmed());
@@ -1144,7 +1144,7 @@ void case_all_failure_snapshot() {
   g_spmi.fail_all = 1;
   KimitkBatteryPowerSource *d = newDriver();
   CHECK(d->init(nullptr));
-  d->setReadSource(fake_read, &g_spmi);
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
   fake_confirm_identity();
   CHECK(d->start(nullptr));
   CHECK_EQ_INT(d->sampleAndPublish(), 0);

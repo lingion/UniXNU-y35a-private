@@ -1,9 +1,9 @@
 /*
  * y35a_pm8916_battery_ro_v1.h
  *
- * Strictly READ-ONLY PM8916 battery and charger probe, per
- * KIMITK-peripherals-m0-design.md section 1.1 ("电池电量与充电"):
- * VM_BMS at SPMI peripheral base 0x0C00 and LBC at 0x1000, both on SID 1.
+ * PM8916 battery resource contract and callback-only raw fixture helpers.
+ * Stock PD1502 DTB10 declares VM_BMS on SID0 at 0x4000, four separate LBC
+ * pages on SID0, PON on SID0, and an external SMB358 on I2C address 0x57.
  *
  * Scope: identity (TYPE/SUBTYPE), raw fuel-gauge bytes (SOC estimate, voltage,
  * current, temperature), and LBC online/enable raw bits. Every decoded value
@@ -11,13 +11,16 @@
  * conversions are deliberately not encoded here: KIMITK-peripherals-m0-design.md
  * requires them to be fixed only after real device samples are collected.
  *
- * Address provenance (KIMITK-peripherals-m0-design.md, 2026-12-30):
- *   VERIFIED_ON_PD1502 : SPMI SID 1 (pm8916@1), L4..L7 0x4300..0x4600.
- *   UNVERIFIED_ON_PD1502: VM_BMS base 0x0C00, LBC base 0x1000, every register
- *                         offset below, and every expected TYPE/SUBTYPE value.
- *                         They come from the Linux qcom-spmi-pmic layout and
- *                         are recorded as read until a device sample confirms
- *                         them. Do not treat any of them as verified.
+ * Address provenance: dtb10-stock.dts, SHA-256
+ * 4b2a7fda53ab9b4a69aa3bf9c1247feb7f767b577612914b353f076b391a8714.
+ * SID0 parent: 7036-7038; PON: 7049-7051; LBC pages: 7420-7439;
+ * VM_BMS: 7478-7480; SMB358: 6918-6977; external-charger flags: 7416-7418.
+ * These are verified file declarations, not runtime mapping/permission proof.
+ * LDO/CODEC SID1 evidence does not apply to battery blocks. Every legacy
+ * byte offset, identity expectation, conversion and status bit below is
+ * still UNVERIFIED_ON_PD1502. Relocating a block does not verify its layout.
+ * Raw helpers are retained for memory fixtures; production sampling must
+ * satisfy the independent source contract below before invoking callbacks.
  *
  * This header defines no write path of any kind: the only callback type is
  * the read-only y35a_spmi_read_fn reused from y35a_spmi_pm8916_status_ro_v1.h.
@@ -39,14 +42,113 @@
 extern "C" {
 #endif
 
-/* Peripheral bases. SID 1 is pm8916@1, VERIFIED_ON_PD1502. */
-#define Y35A_PM8916_BATTERY_SID ((uint8_t)1)
-#define Y35A_PM8916_BATTERY_VM_BMS_BASE ((uint16_t)0x0c00) /* UNVERIFIED_ON_PD1502 */
-#define Y35A_PM8916_BATTERY_LBC_BASE ((uint16_t)0x1000)    /* UNVERIFIED_ON_PD1502 */
+/* DTB10 resource declarations only. PPID = (SID << 8) | (base >> 8).
+ * PPID is neither an APID nor a CPU physical address. No byte-read grant
+ * follows from this table; in particular it does not authorize page scans. */
+#define Y35A_PM8916_BATTERY_VM_BMS_SID ((uint8_t)0)
+#define Y35A_PM8916_BATTERY_LBC_SID ((uint8_t)0)
+#define Y35A_PM8916_BATTERY_PON_SID ((uint8_t)0)
+#define Y35A_PM8916_BATTERY_SID Y35A_PM8916_BATTERY_VM_BMS_SID
+#define Y35A_PM8916_BATTERY_VM_BMS_BASE ((uint16_t)0x4000)
+#define Y35A_PM8916_BATTERY_LBC_CHGR_BASE ((uint16_t)0x1000)
+#define Y35A_PM8916_BATTERY_LBC_BAT_IF_BASE ((uint16_t)0x1200)
+#define Y35A_PM8916_BATTERY_LBC_USB_CHGPTH_BASE ((uint16_t)0x1300)
+#define Y35A_PM8916_BATTERY_LBC_MISC_BASE ((uint16_t)0x1600)
+#define Y35A_PM8916_BATTERY_PON_BASE ((uint16_t)0x0800)
+/* Compatibility name means CHGR only, never the other three LBC pages. */
+#define Y35A_PM8916_BATTERY_LBC_BASE Y35A_PM8916_BATTERY_LBC_CHGR_BASE
+#define Y35A_PM8916_BATTERY_VM_BMS_PPID ((uint16_t)0x040)
+#define Y35A_PM8916_BATTERY_LBC_CHGR_PPID ((uint16_t)0x010)
+#define Y35A_PM8916_BATTERY_LBC_BAT_IF_PPID ((uint16_t)0x012)
+#define Y35A_PM8916_BATTERY_LBC_USB_CHGPTH_PPID ((uint16_t)0x013)
+#define Y35A_PM8916_BATTERY_LBC_MISC_PPID ((uint16_t)0x016)
+#define Y35A_PM8916_BATTERY_PON_PPID ((uint16_t)0x008)
+
+typedef struct {
+    uint8_t sid;
+    uint16_t base;
+    uint16_t ppid;
+} y35a_pm8916_battery_resource_t;
+
+enum { Y35A_PM8916_BATTERY_RESOURCE_COUNT = 6 };
+
+/* Metadata order: PON, VM_BMS, CHGR, BAT_IF, USB_CHGPTH, MISC. */
+static inline int y35a_pm8916_battery_resource_at(
+    size_t index, y35a_pm8916_battery_resource_t *out)
+{
+    static const y35a_pm8916_battery_resource_t resources[] = {
+        {Y35A_PM8916_BATTERY_PON_SID, Y35A_PM8916_BATTERY_PON_BASE, Y35A_PM8916_BATTERY_PON_PPID},
+        {Y35A_PM8916_BATTERY_VM_BMS_SID, Y35A_PM8916_BATTERY_VM_BMS_BASE, Y35A_PM8916_BATTERY_VM_BMS_PPID},
+        {Y35A_PM8916_BATTERY_LBC_SID, Y35A_PM8916_BATTERY_LBC_CHGR_BASE, Y35A_PM8916_BATTERY_LBC_CHGR_PPID},
+        {Y35A_PM8916_BATTERY_LBC_SID, Y35A_PM8916_BATTERY_LBC_BAT_IF_BASE, Y35A_PM8916_BATTERY_LBC_BAT_IF_PPID},
+        {Y35A_PM8916_BATTERY_LBC_SID, Y35A_PM8916_BATTERY_LBC_USB_CHGPTH_BASE, Y35A_PM8916_BATTERY_LBC_USB_CHGPTH_PPID},
+        {Y35A_PM8916_BATTERY_LBC_SID, Y35A_PM8916_BATTERY_LBC_MISC_BASE, Y35A_PM8916_BATTERY_LBC_MISC_PPID}
+    };
+    if (out == NULL || index >= Y35A_PM8916_BATTERY_RESOURCE_COUNT)
+        return -1;
+    *out = resources[index];
+    return 0;
+}
+
+/* External charger identity is an I2C node, never a SPMI PPID. No SMB358
+ * register addresses or masks are defined without matching driver evidence.
+ * qcom,bms-psy-name="bms" is a declared dependency, not a verified reading.
+ * ExternalConnected/AppleRawExternalConnected/ExternalChargeCapable require
+ * verified external-input presence; IsCharging requires measured SMB358
+ * charge activity; FullyCharged requires verified EOC and BMS semantics.
+ * Battery presence, SOC, voltage, current and thermal protection each need
+ * matched VM_BMS/VADC/SMB358 field definitions and read-side-effect checks.
+ * LBC enable/online bits and policy overrides cannot establish these facts. */
+#define Y35A_PD1502_SMB358_NODE "/soc/i2c@78b8000/smb358-chg-fg@57"
+#define Y35A_PD1502_SMB358_COMPATIBLE "qcom,smb358-charger"
+#define Y35A_PD1502_SMB358_I2C_ADDR7 ((uint8_t)0x57)
+/* DTB10 declarations only: aliases:i2c4 (8550), SMB358 (6940-6957).
+ * IRQ is TLMM GPIO62 with raw flags=8, not a GIC interrupt number.
+ * Voltage/current values are separate configuration fields, not samples.
+ * All hardware conditions remain verified=0; hardware reads stay HOLD.
+ * This metadata adds no I2C transaction, register address, mask or write API. */
+#define Y35A_PD1502_SMB358_I2C_BUS_ALIAS ((uint8_t)4)
+#define Y35A_PD1502_SMB358_IRQ_CONTROLLER_COMPATIBLE "qcom,msm-tlmm-gp"
+#define Y35A_PD1502_SMB358_IRQ_GPIO ((uint32_t)62)
+#define Y35A_PD1502_SMB358_IRQ_FLAGS_RAW ((uint32_t)8)
+#define Y35A_PD1502_SMB358_FLOAT_VOLTAGE_MV ((uint32_t)4360)
+#define Y35A_PD1502_SMB358_FASTCHG_CURRENT_MAX_MA ((uint32_t)1300)
+#define Y35A_PD1502_SMB358_CHG_CURRENT_MA ((uint32_t)1200)
+enum {
+    Y35A_PD1502_SMB358_HARDWARE_VERIFIED = 0,
+    Y35A_PD1502_SMB358_HARDWARE_READ_HOLD = 1,
+    Y35A_PD1502_SMB358_I2C_WRITES_ALLOWED = 0
+};
+#define Y35A_PD1502_SMB358_BMS_PSY_NAME "bms"
+enum {
+    Y35A_PD1502_DT_MAP_VERIFIED = 1,
+    Y35A_PD1502_LBC_CHARGING_DISABLED = 1,
+    Y35A_PD1502_USE_EXTERNAL_CHARGER = 1,
+    Y35A_PD1502_RUNTIME_MAP_VERIFIED = 0,
+    Y35A_PD1502_SPMI_TRANSPORT_VERIFIED = 0,
+    Y35A_PD1502_VM_BMS_FIELDS_VERIFIED = 0,
+    Y35A_PD1502_I2C_TRANSPORT_VERIFIED = 0,
+    Y35A_PD1502_SMB358_FIELDS_VERIFIED = 0,
+    Y35A_PD1502_CHARGE_SOURCE_VERIFIED = 0
+};
+
+/* Fail closed independently of y35a_batt_ro=1. These immutable evidence
+ * flags require a reviewed integration change; boot args and policies do
+ * not turn file declarations into runtime permission or field validation. */
+static inline int y35a_pd1502_battery_sampling_ready(void)
+{
+    return (Y35A_PD1502_DT_MAP_VERIFIED &
+            Y35A_PD1502_RUNTIME_MAP_VERIFIED &
+            Y35A_PD1502_SPMI_TRANSPORT_VERIFIED &
+            Y35A_PD1502_VM_BMS_FIELDS_VERIFIED &
+            Y35A_PD1502_I2C_TRANSPORT_VERIFIED &
+            Y35A_PD1502_SMB358_FIELDS_VERIFIED &
+            Y35A_PD1502_CHARGE_SOURCE_VERIFIED) != 0;
+}
 
 /* Common PM8916 peripheral identity offsets, shared with the LDO map
  * (y35a_spmi_pm8916_status_ro_v1.h). TYPE/SUBTYPE are the only identity
- * bytes the design doc verified; the values read are UNVERIFIED_ON_PD1502. */
+ * bytes here remain UNVERIFIED_ON_PD1502 for VM_BMS and LBC. */
 #define Y35A_PM8916_BATTERY_TYPE_OFF ((uint16_t)0x04)
 #define Y35A_PM8916_BATTERY_SUBTYPE_OFF ((uint16_t)0x05)
 
@@ -69,8 +171,8 @@ extern "C" {
 #define Y35A_PM8916_BATTERY_BMS_TEMP_MSB_OFF ((uint16_t)0x0f)
 
 /* LBC (charger) register offsets. UNVERIFIED_ON_PD1502: Linux
- * qcom-spmi-pmic pm8916_lbc layout. ENABLE_CTL bit7 is the same EN bit the
- * LDO map uses; the charger-online bit is UNVERIFIED_ON_PD1502 and is
+ * qcom-spmi-pmic pm8916_lbc layout. ENABLE_CTL bit7 was inherited from the
+ * LDO model; its LBC meaning and the charger-online bit are UNVERIFIED and
  * exposed only as a raw byte, never as a decoded boolean. */
 #define Y35A_PM8916_BATTERY_LBC_ENABLE_CTL_OFF ((uint16_t)0x46)
 #define Y35A_PM8916_BATTERY_LBC_ONLINE_OFF ((uint16_t)0x10) /* raw; bit layout UNVERIFIED */
@@ -84,6 +186,7 @@ extern "C" {
 #define Y35A_PM8916_BATTERY_ERR_NULL ((int)-2001)
 #define Y35A_PM8916_BATTERY_ERR_SID ((int)-2002)
 #define Y35A_PM8916_BATTERY_ERR_BASE ((int)-2003)
+#define Y35A_PM8916_BATTERY_ERR_UNVERIFIED ((int)-2004)
 
 /* Per-probe result. All byte fields are RAW register bytes. */
 typedef struct {
@@ -109,8 +212,8 @@ typedef struct {
     int ok;              /* 1 only when every read succeeded */
 } y35a_pm8916_bms_raw_t;
 
-/* Raw charger snapshot. `enable_ctl` carries the verified EN bit7; `online`
- * is kept raw because its bit layout is UNVERIFIED_ON_PD1502. */
+/* Raw fixture charger snapshot. Both fields, including the inherited EN
+ * bit7 meaning on LBC, are UNVERIFIED_ON_PD1502. */
 typedef struct {
     y35a_pm8916_battery_identity_t identity;
     uint8_t enable_ctl;  /* base + 0x46, raw */
@@ -124,10 +227,13 @@ static inline int y35a_pm8916_battery_sid_allowed(uint8_t sid)
     return sid == Y35A_PM8916_BATTERY_SID;
 }
 
-/* Rejects a base whose highest offset would overflow the 16-bit SPMI address. */
+/* The legacy raw layout is confined to BMS/CHGR fixtures. Other declared
+ * pages are metadata only and cannot inherit this byte-offset layout. */
 static inline int y35a_pm8916_battery_base_ok(uint16_t base)
 {
-    return base <= (uint16_t)(0xffffu - (unsigned)Y35A_PM8916_BATTERY_LAST_OFF);
+    return base <= (uint16_t)(0xffffu - (unsigned)Y35A_PM8916_BATTERY_LAST_OFF) &&
+           (base == Y35A_PM8916_BATTERY_VM_BMS_BASE ||
+            base == Y35A_PM8916_BATTERY_LBC_CHGR_BASE);
 }
 
 static inline void y35a_pm8916_battery_identity_clear(
@@ -218,7 +324,7 @@ static inline int y35a_pm8916_battery_read_bms(
         y35a_pm8916_battery_identity_clear(&out->identity, Y35A_PM8916_BATTERY_ERR_NULL);
         return -1;
     }
-    if (!y35a_pm8916_battery_sid_allowed(Y35A_PM8916_BATTERY_SID)) {
+    if (!y35a_pm8916_battery_sid_allowed(Y35A_PM8916_BATTERY_VM_BMS_SID)) {
         y35a_pm8916_battery_identity_clear(&out->identity, Y35A_PM8916_BATTERY_ERR_SID);
         return -1;
     }
@@ -228,13 +334,13 @@ static inline int y35a_pm8916_battery_read_bms(
     }
     y35a_pm8916_battery_identity_clear(&out->identity, 0);
 
-    if (y35a_pm8916_battery_read_identity(read_fn, ctx, Y35A_PM8916_BATTERY_SID, base,
+    if (y35a_pm8916_battery_read_identity(read_fn, ctx, Y35A_PM8916_BATTERY_VM_BMS_SID, base,
                                           &out->identity) != 0)
         return -1;
 
     for (i = 0; i < 8; ++i) {
         uint16_t addr = (uint16_t)(base + offs[i]);
-        int rc = read_fn(ctx, Y35A_PM8916_BATTERY_SID, addr, fields[i]);
+        int rc = read_fn(ctx, Y35A_PM8916_BATTERY_VM_BMS_SID, addr, fields[i]);
         if (rc != 0) {
             out->identity.error = rc;
             out->identity.failed_addr = addr;
@@ -266,7 +372,7 @@ static inline int y35a_pm8916_battery_read_lbc(
         y35a_pm8916_battery_identity_clear(&out->identity, Y35A_PM8916_BATTERY_ERR_NULL);
         return -1;
     }
-    if (!y35a_pm8916_battery_sid_allowed(Y35A_PM8916_BATTERY_SID)) {
+    if (!y35a_pm8916_battery_sid_allowed(Y35A_PM8916_BATTERY_LBC_SID)) {
         y35a_pm8916_battery_identity_clear(&out->identity, Y35A_PM8916_BATTERY_ERR_SID);
         return -1;
     }
@@ -276,11 +382,11 @@ static inline int y35a_pm8916_battery_read_lbc(
     }
     y35a_pm8916_battery_identity_clear(&out->identity, 0);
 
-    if (y35a_pm8916_battery_read_identity(read_fn, ctx, Y35A_PM8916_BATTERY_SID, base,
+    if (y35a_pm8916_battery_read_identity(read_fn, ctx, Y35A_PM8916_BATTERY_LBC_SID, base,
                                           &out->identity) != 0)
         return -1;
 
-    out->identity.error = read_fn(ctx, Y35A_PM8916_BATTERY_SID,
+    out->identity.error = read_fn(ctx, Y35A_PM8916_BATTERY_LBC_SID,
                                   (uint16_t)(base + Y35A_PM8916_BATTERY_LBC_ENABLE_CTL_OFF),
                                   &out->enable_ctl);
     if (out->identity.error != 0) {
@@ -289,7 +395,7 @@ static inline int y35a_pm8916_battery_read_lbc(
     }
     ++out->identity.reads_done;
 
-    out->identity.error = read_fn(ctx, Y35A_PM8916_BATTERY_SID,
+    out->identity.error = read_fn(ctx, Y35A_PM8916_BATTERY_LBC_SID,
                                   (uint16_t)(base + Y35A_PM8916_BATTERY_LBC_ONLINE_OFF),
                                   &out->online);
     if (out->identity.error != 0) {
@@ -305,7 +411,8 @@ static inline int y35a_pm8916_battery_read_lbc(
 /* ---- raw bit interpretation (no unit conversion) ---------------------- */
 
 /* The only decoded bit in the LDO map is ENABLE_CTL bit7 (EN). This helper
- * exposes exactly that bit for a raw LBC ENABLE_CTL byte and nothing more. */
+ * exposes that inherited bit in fixtures only; its LBC meaning is unverified
+ * and it never establishes actual charging or external-power presence. */
 static inline int y35a_pm8916_battery_lbc_enabled(uint8_t enable_ctl_raw)
 {
     return (enable_ctl_raw & Y35A_PM8916_ENABLE_CTL_EN_BIT) != 0;

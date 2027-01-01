@@ -56,6 +56,9 @@ const char kLogUnverifiedUnbound[] =
 const char kLogUnverifiedRead[] =
     "UNVERIFIED SPMI read failed: publishing the safe unknown state, no "
     "percentage is fabricated";
+const char kLogUnverifiedSource[] =
+    "UNVERIFIED PD1502 VM_BMS/SMB358 source contract: no hardware read; "
+    "publishing the safe unknown state";
 const char kLogUnverifiedNoSoc[] =
     "UNVERIFIED no usable SOC: publishing the safe unknown state";
 const char kLogRejected[] =
@@ -175,6 +178,9 @@ OSDefineMetaClassAndStructors(KimitkBatteryPowerSource, IOPMPowerSource)
 bool KimitkBatteryPowerSource::init(OSDictionary *dictionary) {
   _read_fn = nullptr;
   _read_ctx = nullptr;
+#if defined(MOCK_IOKIT_IOSERVICE_H) && !defined(KERNEL) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+  _synthetic_host_source = 0u;
+#endif
   _boot_notifier = nullptr;
   _refresh_loop = nullptr;
   _refresh_timer = nullptr;
@@ -236,6 +242,16 @@ void KimitkBatteryPowerSource::setReadSource(qcom_battery_driver::ReadFn read_fn
   }
 }
 
+#if defined(MOCK_IOKIT_IOSERVICE_H) && !defined(KERNEL) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+void KimitkBatteryPowerSource::setSyntheticSourceForHostTest(
+    qcom_battery_driver::ReadFn read_fn, void *ctx) {
+  if (_read_fn == nullptr && read_fn != nullptr) {
+    setReadSource(read_fn, ctx);
+    _synthetic_host_source = 1u;
+  }
+}
+#endif
+
 void KimitkBatteryPowerSource::setPolicy(const y35a_iopm_ps_policy_t *ps_policy,
                                          const y35a_bms_chg_policy_t *chg_policy) {
   if (ps_policy != nullptr) {
@@ -294,7 +310,7 @@ void KimitkBatteryPowerSource::logNote(const char *text) {
     uint8_t *seen = nullptr;
     if (text == kLogUnverifiedUnbound) {
       seen = &_logged_unbound;
-    } else if (text == kLogUnverifiedRead) {
+    } else if (text == kLogUnverifiedRead || text == kLogUnverifiedSource) {
       seen = &_logged_read;
     } else if (text == kLogUnverifiedNoSoc) {
       seen = &_logged_no_soc;
@@ -800,6 +816,24 @@ int KimitkBatteryPowerSource::sampleAndPublish() {
     return 0;
   }
 
+  bool source_verified = y35a_pd1502_battery_sampling_ready() != 0;
+#if defined(MOCK_IOKIT_IOSERVICE_H) && !defined(KERNEL) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+  source_verified = source_verified || _synthetic_host_source != 0u;
+#endif
+  if (!source_verified) {
+    zeroBytes(&_last_bms, sizeof(_last_bms));
+    zeroBytes(&_last_lbc, sizeof(_last_lbc));
+    y35a_pm8916_battery_identity_clear(
+        &_last_bms.identity, Y35A_PM8916_BATTERY_ERR_UNVERIFIED);
+    y35a_pm8916_battery_identity_clear(
+        &_last_lbc.identity, Y35A_PM8916_BATTERY_ERR_UNVERIFIED);
+    _last_error = static_cast<uint32_t>(-Y35A_PM8916_BATTERY_ERR_UNVERIFIED);
+    native_qcom_battery_stats.samples_failed++;
+    logNote(kLogUnverifiedSource);
+    (void)publishUnverified();
+    return 0;
+  }
+
   /* Zero-initialised first: the read helpers fill every field, and a
    * struct left partially written on an early return never reaches the
    * cores with an indeterminate byte. */
@@ -896,6 +930,12 @@ int KimitkBatteryPowerSource::publishUnverified() {
   lbc.ok = 0u;
   y35a_iopm_ps_overrides_t ov = _overrides;
   ov.bringup_force_present = 1u;
+  /* A diagnostic override or caller-supplied charger flag is not a
+   * measurement. The fallback must remain unknown even after such input. */
+  ov.forced = 0u;
+  ov.forced_capacity = 0u;
+  y35a_iopm_ps_aux_t aux;
+  zeroBytes(&aux, sizeof(aux));
 
   /* Route the fallback through the same state machine and mapping as a
    * measured sample, so the safe unknown state can never disagree with the
@@ -908,17 +948,15 @@ int KimitkBatteryPowerSource::publishUnverified() {
                          &_ps_policy, &chg);
   y35a_iopm_ps_result_t res;
   zeroBytes(&res, sizeof(res));
-  (void)y35a_bms_chg_to_iopm(&chg, &bms, &lbc, &_ps_policy, &ov, &_aux, &res);
+  (void)y35a_bms_chg_to_iopm(&chg, &bms, &lbc, &_ps_policy, &ov, &aux, &res);
 
   /* The UNVERIFIED marker is applied after the mapping: the mapping's
    * unknown branch clears the critical/warn levels and never raises a
    * charging flag, but it does not know about the bring-up override. */
   res.status |= (uint16_t)(Y35A_IOPM_PS_STATUS_BMS_READ_FAILED |
                            Y35A_IOPM_PS_STATUS_BRINGUP_PRESENT_OVERRIDE);
-  /* The state is UNKNOWN by definition: the battery is present but its
-   * percentage is the safe unknown value. The mapping can have promoted it
-   * to VALID when the forced-capacity override was set; the fallback never
-   * has a measured percentage. */
+  /* The state is UNKNOWN by definition: presence is an explicit override
+   * and capacity is the safe unknown value, never a measured percentage. */
   res.state = Y35A_IOPM_PS_STATE_UNKNOWN;
   (void)y35a_iopm_ps_enforce_invariants(&res.props, &res.status);
   _last_eval = res;

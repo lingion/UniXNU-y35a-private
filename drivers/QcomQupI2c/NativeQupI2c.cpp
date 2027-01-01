@@ -21,6 +21,11 @@
 #include <mach/mach_time.h>
 #include <pexpert/pexpert.h>
 
+// This translation unit exposes the opt-in metadata collector.
+// Runtime access still requires y35a_spmi_apid_ro=1.
+#ifndef JAP_ENABLE
+#define JAP_ENABLE 1
+#endif
 #include "I2cCore.h"
 #include "NativeQupI2c.h"
 #include "RpmSmdCore.h"
@@ -100,6 +105,174 @@ bool isQup6Provider(IOService *provider) {
   target->release();
   return match;
 }
+
+// BEGIN Y35A_SPMI_APID_RO_WIRE
+// PD1502 DTB10: core 0200f000/1000, cnfg 0200a000/2100,
+// observer 02c00000/400000, EE0. Keep the cnfg software cap at 1000.
+// Register layout follows the pinned v140 implementation. This opt-in is
+// metadata only; owner==EE0 and STATUS==0 never authorize a PMIC transaction.
+// No bus command, data, clock, reset, or status-clear write exists here.
+static uint32_t spmiApidRoAttempted = 0;
+static jap_state spmiApidRoState = {};
+
+struct SpmiApidRoContext {
+  IOMemoryMap *mapping[3];
+  uintptr_t base[3];
+  uint32_t length[3];
+  jap_snapshot *snapshot;
+  uint64_t generation;
+  bool active;
+  bool locked;
+};
+
+bool spmiApidRoRequested() {
+  uint32_t value = 0;
+  return JAP_ENABLE == 1 &&
+         PE_parse_boot_argn("y35a_spmi_apid_ro", &value, sizeof(value)) && value == 1u;
+}
+
+int spmiApidRoAuthority(void *opaque, unsigned *allowed, uint64_t *generation) {
+  const auto *ctx = static_cast<const SpmiApidRoContext *>(opaque);
+  *allowed = ctx->active ? 1u : 0u;
+  *generation = ctx->generation;
+  return 0;
+}
+
+int spmiApidRoLock(void *opaque) {
+  auto *ctx = static_cast<SpmiApidRoContext *>(opaque);
+  if (ctx->locked) return 0;
+  ctx->locked = true;
+  return 1;
+}
+
+void spmiApidRoUnlock(void *opaque) {
+  static_cast<SpmiApidRoContext *>(opaque)->locked = false;
+}
+
+int spmiApidRoTick(void *, uint64_t *tick) {
+  uint64_t ns = 0;
+  absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+  *tick = ns / 1000u;
+  return 0;
+}
+
+// Independent address filter at the actual volatile-load boundary. APID_MAP
+// and OWNER are arbiter metadata, not PMIC byte reads. STATUS is restricted
+// to a unique member of the fixed eight-PPID set and an EE0 owner.
+bool spmiApidRoOffsetAllowed(const SpmiApidRoContext *ctx,
+                             enum jap_window window, uint32_t offset) {
+  const unsigned w = static_cast<unsigned>(window);
+  if (!ctx || !ctx->snapshot || !ctx->active || !ctx->locked || w >= 3u ||
+      !ctx->base[w] || (offset & 3u) ||
+      uint64_t(offset) + 4u > ctx->length[w]) return false;
+  if (window == JAP_CORE)
+    return offset == 0u || (offset >= 0x800u && offset <= 0xffcu);
+  if (window == JAP_CNFG) {
+    if (offset < 0x700u || offset > 0xefcu) return false;
+    const unsigned apid = (offset - 0x700u) / 4u;
+    return ctx->snapshot->map[apid] != 0u &&
+           ctx->snapshot->map[apid] != UINT32_MAX;
+  }
+  if (offset % 0x8000u != 8u) return false;
+  const unsigned apid = offset / 0x8000u;
+  if (apid >= 128u) return false;
+  for (unsigned i = 0; i < JAP_TARGETS; ++i) {
+    const jap_row &row = ctx->snapshot->target[i];
+    if (row.ppid == jap_target_at(i)->ppid && row.matches == 1u &&
+        row.apid == apid && row.owner_valid == 1u &&
+        (row.owner_raw & 7u) == 0u && ctx->snapshot->owner_valid[apid] == 1u &&
+        ctx->snapshot->owner[apid] == row.owner_raw &&
+        ((ctx->snapshot->map[apid] >> 8) & 0xfffu) == row.ppid) return true;
+  }
+  return false;
+}
+
+int spmiApidRoRead32(void *opaque, enum jap_window window,
+                    uint32_t offset, uint32_t *raw) {
+  const auto *ctx = static_cast<const SpmiApidRoContext *>(opaque);
+  if (!raw || !spmiApidRoOffsetAllowed(ctx, window, offset)) return -1;
+  const auto *word = reinterpret_cast<const volatile uint32_t *>(
+      ctx->base[static_cast<unsigned>(window)] + offset);
+#if defined(__arm64__) || defined(__aarch64__)
+  __asm__ volatile("dmb oshld" ::: "memory");
+#endif
+  *raw = *word;
+#if defined(__arm64__) || defined(__aarch64__)
+  __asm__ volatile("dmb oshld" ::: "memory");
+#endif
+  return 0;
+}
+
+int spmiApidRoLine(void *, const char *line) {
+  IOLog("%s\n", line);
+  return 0;
+}
+
+void y35aSpmiApidRoMaybeProbe(IOService *provider) {
+  // Invariant: the boot gate precedes DT lookup, CAS, allocation, mapping,
+  // clock sampling, and every MMIO load. The default path cannot reach them.
+  if (!spmiApidRoRequested() || !provider || !gIODTPlane) return;
+  IORegistryEntry *target = IORegistryEntry::fromPath("/arm-io/qup_i2c5", gIODTPlane);
+  if (!target) return;
+  const bool match = target == provider;
+  target->release();
+  if (!match) return;
+  uint32_t idle = 0;
+  if (!__atomic_compare_exchange_n(&spmiApidRoAttempted, &idle, 1u, false,
+                                   __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) return;
+
+  auto *snapshot = static_cast<jap_snapshot *>(IOMalloc(sizeof(jap_snapshot)));
+  if (!snapshot) {
+    IOLog("Y35A-SPMI-APID: allocation failed; writes=0 cmd_authorized=0\n");
+    return;
+  }
+  SpmiApidRoContext ctx = {};
+  ctx.snapshot = snapshot;
+  ctx.generation = mach_absolute_time();
+  if (!ctx.generation) ctx.generation = 1u;
+  const uint64_t physical[3] = {0x0200f000u, 0x0200a000u, 0x02c00000u};
+  const uint32_t lengths[3] = {0x1000u, 0x1000u, 0x400000u};
+  bool mapped = true;
+  for (unsigned w = 0; w < 3u; ++w) {
+    IODeviceMemory *memory = IODeviceMemory::withRange(physical[w], lengths[w]);
+    ctx.mapping[w] = memory ? memory->map(kIOMapReadOnly | kIOMapInhibitCache) : nullptr;
+    if (memory) memory->release();
+    if (!ctx.mapping[w] || ctx.mapping[w]->getLength() != lengths[w]) {
+      mapped = false;
+      break;
+    }
+    ctx.base[w] = static_cast<uintptr_t>(ctx.mapping[w]->getVirtualAddress());
+    ctx.length[w] = lengths[w];
+    if (!ctx.base[w] || (ctx.base[w] & 3u) ||
+        ctx.base[w] > UINTPTR_MAX - (lengths[w] - 1u)) {
+      mapped = false;
+      break;
+    }
+  }
+  if (mapped) {
+    ctx.active = true;
+    jap_bus bus = {};
+    bus.ctx = &ctx; bus.backend = JAP_KERNEL_RO; bus.ee = 0u;
+    // Software resource/layout contract from DTB10 and pinned I2cCore.h.
+    // This does not certify a powered, fault-free bus or cross-EE exclusion.
+    bus.resource_contract = 1u; bus.layout_read_contract = 1u;
+    bus.core_length = lengths[0]; bus.cnfg_length = lengths[1];
+    bus.observer_length = lengths[2];
+    bus.run_id = ctx.generation; bus.tick_budget = 100000u;
+    bus.authority = spmiApidRoAuthority; bus.try_lock = spmiApidRoLock;
+    bus.unlock = spmiApidRoUnlock; bus.clock_tick = spmiApidRoTick;
+    bus.read32 = spmiApidRoRead32;
+    (void)jap_collect(&spmiApidRoState, &bus, 1u, snapshot);
+    ctx.active = false;
+  }
+  // Unmap before logging. All logs consume a RAM snapshot, never hardware.
+  for (unsigned w = 0; w < 3u; ++w)
+    if (ctx.mapping[w]) ctx.mapping[w]->release();
+  if (mapped) (void)jap_emit(snapshot, spmiApidRoLine, nullptr);
+  else IOLog("Y35A-SPMI-APID: RO mapping failed; writes=0 cmd_authorized=0\n");
+  IOFree(snapshot, sizeof(jap_snapshot));
+}
+// END Y35A_SPMI_APID_RO_WIRE
 
 #if Y35A_QUP6_M0_ENABLED
 const Y35aQup6Snapshot *qup6Snapshot = nullptr;
@@ -829,6 +1002,10 @@ IOService *NativeQupI2c::probe(IOService *provider, SInt32 *score) {
   // QUP6 shares QUP5's compatible. Isolate it even when M0 is compiled out.
   // The only snapshot consumer runs at the BSD init checkpoint.
   if (isQup6Provider(provider)) return nullptr;
+
+  // Independent default-off diagnostic, including touch-disabled boots.
+  // It never invokes spmiProbe/readByte/SpmiObs or RPM/QUP bring-up.
+  y35aSpmiApidRoMaybeProbe(provider);
 
   if (!touchEnabled() && l16RpmLevel() == 0 && l3RpmMode() == 0) {
     native_qup_i2c_gated = 1;
