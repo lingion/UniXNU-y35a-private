@@ -178,6 +178,10 @@ LogBudget g_budgets[kLogKindCount];
 bool g_unverifiedLogged = false;
 /* V3: the pump statistics line is printed once per boot. */
 bool g_pumpStatLogged = false;
+/* Set by the first start(): the log budgets are BSS (all zero) until a
+ * start() initialises them, and the kernel build never calls
+ * resetLogBudgetsForTest(). */
+bool g_budgetsReady = false;
 
 void resetBudgets() {
   for (uint32_t i = 0u; i < static_cast<uint32_t>(kLogKindCount); ++i) {
@@ -185,9 +189,22 @@ void resetBudgets() {
     g_budgets[i].cap = kLogLinesPerPhase;
   }
   g_pumpStatLogged = false;
+  g_budgetsReady = true;
+}
+
+/* Cold-boot bootstrap: g_budgets is BSS (all zero) until the first
+ * budget call. The kernel build never calls resetLogBudgetsForTest(), so
+ * without this kLogStart has cap 0 and "start ok" never prints (v139
+ * live-40 regression). Both budgetAllow() and budgetRaise() call this so
+ * a raise that runs before the first allow() is not wiped out. */
+void ensureBudgetsReady() {
+  if (!g_budgetsReady) {
+    resetBudgets();
+  }
 }
 
 bool budgetAllow(LogKind kind) {
+  ensureBudgetsReady();
   if (g_budgets[kind].lines >= g_budgets[kind].cap) {
     native_qcom_audio_stats.logs_suppressed++;
     return false;
@@ -199,6 +216,7 @@ bool budgetAllow(LogKind kind) {
 
 /* P1: raise a budget; it never shrinks. Returns true when it grew. */
 bool budgetRaise(LogKind kind, uint32_t cap) {
+  ensureBudgetsReady();
   if (g_budgets[kind].cap >= cap) {
     return false;
   }
