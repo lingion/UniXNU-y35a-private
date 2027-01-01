@@ -15,6 +15,8 @@ bool QcomWcnssRoDevice::init(OSDictionary *dictionary) {
   _lock = nullptr;
   _inputs = qcom_wcnss_ro::Inputs{};
   _summary = qcom_wcnss_ro::Summary{};
+  _stage3Request = qcom_wcnss_ro::Stage3Request{};
+  qcom_wcnss_ro::stage3Init(&_stage3);
   _started = false;
   return super::init(dictionary);
 }
@@ -25,6 +27,12 @@ IOReturn QcomWcnssRoDevice::configureReadOnly(const qcom_wcnss_ro::Inputs *input
   return kIOReturnSuccess;
 }
 
+IOReturn QcomWcnssRoDevice::configureStage3(const qcom_wcnss_ro::Stage3Request *request) {
+  if (_started || _lock != nullptr) return kIOReturnNotPermitted;
+  _stage3Request = request == nullptr ? qcom_wcnss_ro::Stage3Request{} : *request;
+  return kIOReturnSuccess;
+}
+
 bool QcomWcnssRoDevice::start(IOService *provider) {
   using namespace qcom_wcnss_ro;
   uint32_t value = 0;
@@ -32,13 +40,22 @@ bool QcomWcnssRoDevice::start(IOService *provider) {
   gateResolve(&present, &value, PE_boot_args());
   // Invariant: gate precedes superclass, allocation, properties and logging.
   if (!gateOpen(present, value)) return false;
+  uint32_t stage3_value = 0;
+  int stage3_present = 0;
+#if Y35A_WCNSS_STAGE3_ENABLE
+  stage3_present = PE_parse_boot_argn(kStage3BootArg, &stage3_value, sizeof(stage3_value));
+#endif
   if (provider == nullptr || _lock != nullptr || !super::start(provider)) return false;
   ++native_qcom_wcnss_ro_stats.starts;
   _lock = IOLockAlloc();
   if (_lock == nullptr) { super::stop(provider); return false; }
   (void)evaluate(present, value, &_inputs, &_summary);
+  (void)stage3Prepare(present, value, stage3_present, stage3_value, &_summary,
+      _inputs.firmware[0], &_stage3Request, &_stage3);
   _inputs = Inputs{}; // Keep no borrowed firmware/NV pointers after validation.
+  _stage3Request = Stage3Request{};
   if (!publishProperties()) {
+    if (_stage3.sm.holds != 0) (void)stage3Rollback(&_stage3, Y35A_WCNSS_W3_BAD_REQUEST);
     releaseResources();
     super::stop(provider);
     return false;
@@ -65,6 +82,13 @@ bool QcomWcnssRoDevice::publishProperties() {
       setProperty("y35a-wifi-mmio-reads", 0ULL, 32) &&
       setProperty("y35a-wifi-mmio-writes", 0ULL, 32) &&
       setProperty("y35a-wifi-smd-state", "CLOSED") &&
+      setProperty("y35a-wifi-stage3-plan-state", static_cast<unsigned long long>(_stage3.sm.state), 32) &&
+      setProperty("y35a-wifi-stage3-plan-steps", static_cast<unsigned long long>(_stage3.sm.holds), 32) &&
+      setProperty("y35a-wifi-stage3-status", static_cast<unsigned long long>(static_cast<uint32_t>(_stage3.status)), 32) &&
+      setProperty("y35a-wifi-stage3-rollbacks", static_cast<unsigned long long>(_stage3.rollbacks), 32) &&
+      setProperty("y35a-wifi-stage3-verified", false) &&
+      setProperty("y35a-wifi-stage3-firmware-loaded", false) &&
+      setProperty("y35a-wifi-stage3-smd-offsets-verified", false) &&
       setProperty("y35a-wifi-dtb10-window-count", static_cast<unsigned long long>(d.windows), 32) &&
       setProperty("y35a-wifi-dtb10-irq-count", static_cast<unsigned long long>(d.irqs), 32) &&
       setProperty("y35a-wifi-dtb10-clock-count", static_cast<unsigned long long>(d.clocks), 32) &&
@@ -96,6 +120,7 @@ void QcomWcnssRoDevice::stop(IOService *provider) {
   if (_lock != nullptr) {
     IOLockLock(_lock);
     _started = false;
+    qcom_wcnss_ro::stage3Init(&_stage3);
     IOLockUnlock(_lock);
   }
   removeProperty("y35a-wifi-ro-enabled");
@@ -107,6 +132,8 @@ void QcomWcnssRoDevice::releaseResources() {
   if (_lock != nullptr) { IOLockFree(_lock); _lock = nullptr; }
   _started = false;
   _inputs = qcom_wcnss_ro::Inputs{};
+  _stage3Request = qcom_wcnss_ro::Stage3Request{};
+  qcom_wcnss_ro::stage3Init(&_stage3);
 }
 
 void QcomWcnssRoDevice::free() { releaseResources(); super::free(); }

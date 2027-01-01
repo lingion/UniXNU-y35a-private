@@ -48,6 +48,8 @@ COMPONENTS = {
             "drivers/QcomWcnssWifi/y35a_wcnss_ieee80211_sta_core_v1.h",
             "drivers/QcomWcnssWifi/y35a_cmdline_bitmap_v1.h",
             "drivers/QcomWcnssWifi/y35a_wcnss_dtb10_ro_spec_v1.h",
+            "drivers/QcomWcnssWifi/y35a_wcnss_wifi_stage3_sm_v1.h",
+            "drivers/QcomWcnssWifi/y35a_wcnss_mdt_parse_v1.h",
         ],
         "symbol": "_native_qcom_wcnss_ro_stats",
     },

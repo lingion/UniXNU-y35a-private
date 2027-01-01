@@ -8,6 +8,16 @@
 #include "y35a_wcnss_ieee80211_sta_core_v1.h"
 #include "y35a_cmdline_bitmap_v1.h"
 #include "y35a_wcnss_dtb10_ro_spec_v1.h"
+#include "y35a_wcnss_wifi_stage3_sm_v1.h"
+#include "y35a_wcnss_mdt_parse_v1.h"
+
+// Build-time opt-in is independent of the existing read-only service gate.
+#ifndef Y35A_WCNSS_STAGE3_ENABLE
+#define Y35A_WCNSS_STAGE3_ENABLE 0
+#endif
+#if Y35A_WCNSS_STAGE3_ENABLE != 0 && Y35A_WCNSS_STAGE3_ENABLE != 1
+#error Y35A_WCNSS_STAGE3_ENABLE must be 0 or 1
+#endif
 
 namespace qcom_wcnss_ro {
 
@@ -174,6 +184,95 @@ inline int evaluate(int present, uint32_t value, const Inputs *inputs, Summary *
                           out->nv_error == 0) ? 1u : 0u;
   // hardware_ready, SMD CLOSED and MMIO counts remain zero even if files pass.
   return out->inputs_verified ? kSuccess : kInputsRejected;
+}
+
+static const char kStage3BootArg[] = "y35a_wifi_stage3";
+static_assert(Y35A_MDT_REGION_START == Y35A_WCNSS_W3_MDT_REGION_START &&
+              Y35A_MDT_REGION_END == Y35A_WCNSS_W3_MDT_REGION_END,
+              "MDT parser and Stage-3 placement policy must agree");
+
+// Kernel-only configuration, never accepted by an externalMethod selector.
+// descriptors_zeroed is an assertion about RAM, not proof of DMA ownership.
+struct Stage3Request {
+  uint32_t pas_id, smem_id, ssctl_instance_id;
+  uint32_t tx_low_cap, tx_high_cap, rx_low_cap, rx_high_cap;
+  uint32_t descriptors_zeroed, smd_edge;
+};
+struct Stage3Context {
+  y35a_wcnss_w3_sm_t sm;
+  int32_t status;
+  uint32_t failed_after, rollbacks;
+};
+
+inline void stage3Init(Stage3Context *out) {
+  if (out == nullptr) return;
+  *out = Stage3Context{};
+  y35a_wcnss_w3_init(&out->sm);
+  out->status = Y35A_WCNSS_W3_GATE_CLOSED;
+}
+
+// Roll back only provisional metadata. There are no hardware resources or
+// borrowed spans to undo. Keep FAULT latched until explicit lifecycle reset.
+inline int stage3Rollback(Stage3Context *out, int status) {
+  out->failed_after = out->sm.holds;
+  out->sm.holds = 0;
+  out->sm.state = Y35A_WCNSS_W3_STATE_FAULT;
+  ++out->rollbacks;
+  out->status = status;
+  return status;
+}
+
+inline int stage3Record(Stage3Context *out, int status) {
+  if (status != Y35A_WCNSS_W3_HARDWARE_HOLD) return stage3Rollback(out, status);
+  out->status = status;
+  return status;
+}
+
+// Offline plan only. Validation comes directly from evaluate() in start();
+// mdt is that same immutable, hash-checked firmware[0] span. No loading, PAS
+// calls, DXE descriptor writes, SMD offsets/doorbells, or callbacks exist here.
+// Even WIFI_READY means plan-ready and returns HARDWARE_HOLD, never success.
+inline int stage3Prepare(int ro_present, uint32_t ro_value,
+                         int present, uint32_t value, const Summary *validation,
+                         Blob mdt, const Stage3Request *request, Stage3Context *out) {
+  if (out == nullptr) return Y35A_WCNSS_W3_ERR_ARG;
+  if (y35a_wcnss_w3_is_fault(&out->sm))
+    return out->status = Y35A_WCNSS_W3_ERR_FAULT_LATCHED;
+  // Never inspect borrowed pointers behind either default-closed gate.
+  if (!Y35A_WCNSS_STAGE3_ENABLE || !gateOpen(ro_present, ro_value) ||
+      !gateOpen(present, value)) return out->status = Y35A_WCNSS_W3_GATE_CLOSED;
+  if (out->sm.state != Y35A_WCNSS_W3_STATE_INIT)
+    return stage3Rollback(out, Y35A_WCNSS_W3_ERR_STATE);
+  if (validation == nullptr || request == nullptr ||
+      validation->version != 1u || validation->inputs_verified != 1u ||
+      validation->fw_files_seen != Y35A_WCNSS_FW_COUNT ||
+      validation->fw_files_ok != Y35A_WCNSS_FW_COUNT ||
+      validation->fw_error != 0 || validation->nv_error != 0 ||
+      validation->nv_bytes != Y35A_NV_SAMPLE_LEN || mdt.bytes == nullptr ||
+      mdt.size != Y35A_WCNSS_FW_TABLE[0].size)
+    return stage3Rollback(out, Y35A_WCNSS_W3_BAD_REQUEST);
+  y35a_mdt_manifest_t parsed = {};
+  if (y35a_mdt_parse(mdt.bytes, mdt.size, &parsed) != Y35A_MDT_OK)
+    return stage3Rollback(out, Y35A_WCNSS_W3_BAD_REQUEST);
+  int rc = y35a_wcnss_w3_step_mdt_validated(&out->sm, 1,
+      static_cast<uint32_t>(parsed.n_load), parsed.min_addr, parsed.max_addr);
+  if (stage3Record(out, rc) != Y35A_WCNSS_W3_HARDWARE_HOLD) return out->status;
+  rc = y35a_wcnss_w3_step_pil_vote(&out->sm, 1);
+  if (stage3Record(out, rc) != Y35A_WCNSS_W3_HARDWARE_HOLD) return out->status;
+  rc = y35a_wcnss_w3_step_pil_pas_auth_reset(&out->sm, 1, request->pas_id, request->smem_id);
+  if (stage3Record(out, rc) != Y35A_WCNSS_W3_HARDWARE_HOLD) return out->status;
+  rc = y35a_wcnss_w3_step_pil_ssr_ready(&out->sm, 1, request->ssctl_instance_id);
+  if (stage3Record(out, rc) != Y35A_WCNSS_W3_HARDWARE_HOLD) return out->status;
+  rc = y35a_wcnss_w3_step_dxe_ring_sized(&out->sm, 1, request->tx_low_cap,
+      request->tx_high_cap, request->rx_low_cap, request->rx_high_cap);
+  if (stage3Record(out, rc) != Y35A_WCNSS_W3_HARDWARE_HOLD) return out->status;
+  rc = y35a_wcnss_w3_step_dxe_ring_armed(&out->sm, 1, request->descriptors_zeroed == 1u);
+  if (stage3Record(out, rc) != Y35A_WCNSS_W3_HARDWARE_HOLD) return out->status;
+  rc = y35a_wcnss_w3_step_smd_opening(&out->sm, 1, request->smd_edge);
+  if (stage3Record(out, rc) != Y35A_WCNSS_W3_HARDWARE_HOLD) return out->status;
+  rc = y35a_wcnss_w3_step_smd_opened(&out->sm, 1);
+  if (stage3Record(out, rc) != Y35A_WCNSS_W3_HARDWARE_HOLD) return out->status;
+  return stage3Record(out, y35a_wcnss_w3_step_wifi_ready(&out->sm, 1));
 }
 
 inline int inspectTransport(const uint8_t *bytes, size_t size, TransportSummary *out) {

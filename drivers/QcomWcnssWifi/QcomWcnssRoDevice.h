@@ -22,6 +22,7 @@ public:
   // Platform caller must serialize configuration with start/stop. The spans
   // must refer to immutable kernel RAM valid until start() returns.
   IOReturn configureReadOnly(const qcom_wcnss_ro::Inputs *inputs);
+  IOReturn configureStage3(const qcom_wcnss_ro::Stage3Request *request);
   bool copySummary(qcom_wcnss_ro::Summary *out);
   bool running();
 private:
@@ -30,6 +31,8 @@ private:
   IOLock *_lock;
   qcom_wcnss_ro::Inputs _inputs;
   qcom_wcnss_ro::Summary _summary;
+  qcom_wcnss_ro::Stage3Request _stage3Request;
+  qcom_wcnss_ro::Stage3Context _stage3;
   bool _started;
 };
 

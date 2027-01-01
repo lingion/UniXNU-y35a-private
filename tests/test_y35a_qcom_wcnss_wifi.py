@@ -40,6 +40,8 @@ WIFI_FILES = [
     "y35a_wcnss_ieee80211_sta_core_v1.h",
     "y35a_cmdline_bitmap_v1.h",
     "y35a_wcnss_dtb10_ro_spec_v1.h",
+    "y35a_wcnss_wifi_stage3_sm_v1.h",
+    "y35a_wcnss_mdt_parse_v1.h",
 ]
 # Call patterns, not bare substrings: the driver has a field named mmio_writes
 # (a counter, never a write helper), so mirror the validator's regex exactly.
@@ -266,7 +268,7 @@ def test_wifi_make_step_command_force_load_order(tmp_path):
 def test_wifi_validator_source_contract():
     validator = _load("validate_r208_wifi_ro", VALIDATOR_PATH)
     records = validator.source_contract(ROOT)
-    assert len(records) == 9
+    assert len(records) == 11
     assert {r["path"] for r in records} == {f"drivers/QcomWcnssWifi/{n}" for n in WIFI_FILES}
 
 

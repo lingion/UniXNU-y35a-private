@@ -20,7 +20,12 @@ class HeaderProvenanceTests(unittest.TestCase):
             "/generated/mach/mach_host.h")
 
     def test_production_contract(self):
-        self.assertEqual(len(VALIDATOR.source_contract(ROOT)), 9)
+        records = VALIDATOR.source_contract(ROOT)
+        self.assertEqual(len(records), 11)
+        self.assertTrue({
+            'drivers/QcomWcnssWifi/y35a_wcnss_wifi_stage3_sm_v1.h',
+            'drivers/QcomWcnssWifi/y35a_wcnss_mdt_parse_v1.h',
+        }.issubset({record['path'] for record in records}))
 
     def test_real_headers_accepted(self):
         VALIDATOR.check_dependencies(self.REAL, self.XNU)
