@@ -27,6 +27,7 @@ XNU_TAG = "xnu-4903.270.47"
 XNU_COMMIT = "494ffe1c29d37ca720c37328feb83069c9641b67"
 Y35A_M7_DISPATCH_FLAG = "-DXNU_Y35A_M7_DISPATCH_V1=1"
 Y35A_GOAL5_RO_FLAG = "-DY35A_GOAL5_RO=1"
+Y35A_EARLYLOG_DEFAULT_ON_V144_FLAG = "-DY35A_EARLYLOG_DEFAULT_ON_V144=1"
 KERNEL_TEXT_BASE = 0xFFFF_FFF0_0700_4000
 MACHO_MAGIC_64 = 0xFEEDFACF
 CPU_TYPE_ARM64 = 0x0100000C
@@ -364,6 +365,7 @@ def make_step_command(
     native_trust_cache: bool = False,
     y35a_m7_dispatch_v1: bool = False,
     y35a_goal5_ro: bool = False,
+    earlylog_default_on: int = 0,
     driver_archives: list[Path] | None = None,
     input_driver_archives: list[Path] | None = None,
     libpthread_archive: Path | None = None,
@@ -403,6 +405,8 @@ def make_step_command(
         other_cflags.append(Y35A_M7_DISPATCH_FLAG)
     if y35a_goal5_ro:
         other_cflags.append(Y35A_GOAL5_RO_FLAG)
+    if earlylog_default_on == 1:
+        other_cflags.append(Y35A_EARLYLOG_DEFAULT_ON_V144_FLAG)
     if driver_archives:
         other_cflags.extend(("-DXNU_NATIVE_SDCC=1", "-DXNU_NATIVE_SDCARD=1"))
     if input_driver_archives:
@@ -1725,6 +1729,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="enable the Y35A M7 probe dispatcher at BSD startup")
     parser.add_argument(Y35A_GOAL5_RO_FLAG, dest="y35a_goal5_ro", action="store_true",
                         help="enable read-only Y35A Goal 5 device resolution")
+    parser.add_argument("--earlylog-default-on", type=int, choices=(0, 1), default=0,
+                        help="explicit v144 earlylog default opt-in; omitted or 0 preserves existing flags")
     parser.add_argument("--expected-sha256", help="optional exact kernel hash gate")
     parser.add_argument("--manifest", type=Path,
                         help="optional matching readback manifest for the final XNU static gate")
@@ -2123,6 +2129,7 @@ def _execute_run(
             native_trust_cache=args.native_trust_cache,
             y35a_m7_dispatch_v1=args.y35a_m7_dispatch_v1,
             y35a_goal5_ro=args.y35a_goal5_ro,
+            earlylog_default_on=args.earlylog_default_on,
             driver_archives=staged_driver_archives,
             input_driver_archives=staged_input_archives,
             display_driver_archives=staged_display_archives,
@@ -2477,6 +2484,7 @@ def main(argv: list[str] | None = None) -> int:
             native_trust_cache=args.native_trust_cache,
             y35a_m7_dispatch_v1=args.y35a_m7_dispatch_v1,
             y35a_goal5_ro=args.y35a_goal5_ro,
+            earlylog_default_on=args.earlylog_default_on,
             driver_archives=[Path(path) for path in args.driver_archive],
             input_driver_archives=[Path(path) for path in args.input_driver_archive],
             display_driver_archives=list(display_driver_archives),
@@ -2522,6 +2530,7 @@ def main(argv: list[str] | None = None) -> int:
                               + (["-DXNU_NATIVE_TRUST_CACHE=1"] if args.native_trust_cache else [])
                               + ([Y35A_M7_DISPATCH_FLAG] if args.y35a_m7_dispatch_v1 else [])
                               + ([Y35A_GOAL5_RO_FLAG] if args.y35a_goal5_ro else [])
+                              + ([Y35A_EARLYLOG_DEFAULT_ON_V144_FLAG] if args.earlylog_default_on == 1 else [])
                               + (["-DXNU_Y35A_LIBPTHREAD=1"] if args.libpthread_source else []),
                               **({"native_libpthread": True} if args.libpthread_source else {}),
                           }, "commands": planned}, indent=2))
@@ -2604,6 +2613,7 @@ def main(argv: list[str] | None = None) -> int:
             + (["-DXNU_NATIVE_TRUST_CACHE=1"] if args.native_trust_cache else [])
             + ([Y35A_M7_DISPATCH_FLAG] if args.y35a_m7_dispatch_v1 else [])
             + ([Y35A_GOAL5_RO_FLAG] if args.y35a_goal5_ro else [])
+            + ([Y35A_EARLYLOG_DEFAULT_ON_V144_FLAG] if args.earlylog_default_on == 1 else [])
             + (["-DXNU_Y35A_LIBPTHREAD=1"] if args.libpthread_source else []),
             **({"native_libpthread": True} if args.libpthread_source else {}),
         },

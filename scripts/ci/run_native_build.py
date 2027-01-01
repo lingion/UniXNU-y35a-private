@@ -265,6 +265,8 @@ def main() -> int:
     parser.add_argument("--driver-artifact-name", required=True)
     parser.add_argument("--driver-head-branch", required=True)
     parser.add_argument("--plan-only", action="store_true")
+    parser.add_argument("--earlylog-default-on", type=int, choices=(0, 1), default=0,
+                        help="explicit v144 earlylog default opt-in, forwarded only when 1")
     parser.add_argument("--fakeroot", type=Path)
     parser.add_argument("--sdk-overlay", type=Path)
     parser.add_argument("--xcrun-wrapper", type=Path)
@@ -689,6 +691,10 @@ def main() -> int:
         command.extend(["--patch", str(path)])
     for flag in build.get("flags", []):
         command.append(str(flag))
+    if args.earlylog_default_on == 1:
+        if not manifest_path.name.startswith("native-build-manifest.r208-ios12-bringup-v144-"):
+            raise SystemExit("earlylog default opt-in requires a versioned v144 manifest")
+        command.extend(["--earlylog-default-on", "1"])
     if build.get("expected_sha256"):
         command.extend(["--expected-sha256", str(build["expected_sha256"])])
     if build.get("manifest"):
