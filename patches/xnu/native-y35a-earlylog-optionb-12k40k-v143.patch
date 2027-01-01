@@ -677,10 +677,10 @@ index 0000000000000000000000000000000000000000..9e09cd46eeee1b0fd86a45053135b32b
 +#endif /* _ARM_Y35A_EARLYLOG_RING_H_ */
 diff --git a/osfmk/arm/y35a_earlylog_route_v2_optionb.h b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..c8fdcc3119a43b79ab50cce768ec65b2807d8a2e
+index 0000000000000000000000000000000000000000..c09ebe675285aa9914a8f42937a40e506ea36f76
 --- /dev/null
 +++ b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
-@@ -0,0 +1,480 @@
+@@ -0,0 +1,484 @@
 +/*
 + * y35a_earlylog_route_v1.h -- pure-memory head/tail router for the v143
 + * two-zone early-boot console log (80 B header + 12,288 B locked head +
@@ -832,6 +832,10 @@ index 0000000000000000000000000000000000000000..c8fdcc3119a43b79ab50cce768ec65b2
 +	"Y35A-AUDIO: device_uid=",
 +	"Y35A-AUDIO: 4CC cval",
 +	"Y35A-AUDIO: handshake sel=6",
++	"Y35A-L51:",
++	"Y35A-L51-BATT:",
++	"Y35A-L51-AUDIO:",
++	"Y35A-L51-TF:",
 +	"JAP1 BEGIN",
 +	"JAP1 TARGET",
 +	"JAP1 END",

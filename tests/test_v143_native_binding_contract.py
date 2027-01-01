@@ -114,7 +114,7 @@ class V143NativeBindingTests(unittest.TestCase):
     def test_only_order166_changes_in_the_167_patch_stack(self):
         old = load(V142_MANIFEST)
         self.assertEqual(self.m['patches'][:166], old['patches'][:166])
-        self.assertEqual(self.m['patches'][166]['sha256'], '78abb7195504b8649a0ed96f577a0e490ad44d53a1fc0bab35c95213bbc19143')
+        self.assertEqual(self.m['patches'][166]['sha256'], '933199b4e70210c443af96c12ba625ca41eb9f3721d0b65ae3500f659c9c4943')
         self.assertEqual(self.m['patches'], self.p['patches'])
         self.assertEqual([p['order'] for p in self.m['patches']], list(range(167)))
         for entry in self.m['patches']:

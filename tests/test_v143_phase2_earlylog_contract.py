@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCH = 'patches/xnu/native-y35a-earlylog-optionb-12k40k-v143.patch'
-DIGEST = '78abb7195504b8649a0ed96f577a0e490ad44d53a1fc0bab35c95213bbc19143'
+DIGEST = '933199b4e70210c443af96c12ba625ca41eb9f3721d0b65ae3500f659c9c4943'
 
 
 def load(path):
