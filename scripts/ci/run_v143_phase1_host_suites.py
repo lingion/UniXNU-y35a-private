@@ -4,6 +4,7 @@ from pathlib import Path
 import argparse
 import json
 import os
+import re
 import subprocess
 
 
@@ -18,12 +19,16 @@ def main():
     records = []
     env = dict(os.environ, TMPDIR=str(output), ASAN_OPTIONS='detect_leaks=0:halt_on_error=1', UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1')
 
-    def run(name, argv, cwd=root, negative=False):
+    def run(name, argv, cwd=root, negative_symbol=None):
         result = subprocess.run(list(map(str, argv)), cwd=cwd, env=env, capture_output=True, text=True)
         log = result.stdout + result.stderr
         (output / (name + '.log')).write_text(log)
-        ok = result.returncode != 0 if negative else result.returncode == 0
-        records.append({'name': name, 'argv': list(map(str, argv)), 'cwd': str(cwd), 'returncode': result.returncode, 'negative_control': negative, 'ok': ok})
+        if negative_symbol:
+            diagnostic = r'error:.*(?:undeclared|implicit).*' + re.escape(negative_symbol)
+            ok = result.returncode != 0 and re.search(diagnostic, log) is not None
+        else:
+            ok = result.returncode == 0
+        records.append({'name': name, 'argv': list(map(str, argv)), 'cwd': str(cwd), 'returncode': result.returncode, 'negative_control': bool(negative_symbol), 'expected_undeclared_symbol': negative_symbol, 'ok': ok})
         print(name, 'PASS' if ok else 'FAIL', 'rc=' + str(result.returncode), flush=True)
         if not ok:
             print(log, flush=True)
@@ -58,7 +63,7 @@ def main():
             d = 'drivers/QcomCamera'
             suite('cci-' + std, std, [d + '/test_camera_cci_stage3_ro_wrap.c', d + '/y35a_camera_cci_stage3_ro_v1.c', d + '/y35a_camera_cci_stage3_ro_wrap_v1.c'], [d])
         probe = root / 'drivers/QcomBattery/stage4-tests/negative/write_api_probe.c'
-        run('battery-write-api-negative', ['clang', '-std=c11', '-Wall', '-Wextra', '-Werror', '-fsyntax-only', probe], output, negative=True)
+        run('battery-write-api-negative', ['clang', '-std=c11', '-Wall', '-Wextra', '-Werror', '-I' + str(root / 'drivers/QcomBattery'), '-fsyntax-only', probe], output, negative_symbol='y35a_smb358_write_register')
     finally:
         (output / 'results.json').write_text(json.dumps(records, indent=2) + chr(10))
     return 0
