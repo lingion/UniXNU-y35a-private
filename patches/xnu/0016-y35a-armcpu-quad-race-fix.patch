@@ -1,0 +1,96 @@
+diff --git a/iokit/Kernel/ArmCpu.cpp b/iokit/Kernel/ArmCpu.cpp
+index 2692281..4d4fa50 100644
+--- a/iokit/Kernel/ArmCpu.cpp
++++ b/iokit/Kernel/ArmCpu.cpp
+@@ -916,6 +916,7 @@ static unsigned gQuadArmed = 0;
+ static unsigned gQuadAccReady = 0;
+ static unsigned gQuadRunning = 0;
+ static uint64_t gY35aPramPa = 0;
++static bool gSmpPublished = false;
+ extern "C" {
+ volatile uint64_t y35a_smp_ectlr[4] = {};
+ volatile uint32_t y35a_c1_irq_step = 0;
+@@ -943,6 +944,49 @@ static inline uint64_t y35aQuadBeacon (unsigned cpu, unsigned stage)
+   return 0x435095000000C100ULL + ((cpu - 1U) << 4) + stage;
+ }
+ 
++// Bit n is set when quad gate n fails (n = 0..6); bit 7 means CPU0 never
++// published the SMP fields.
++enum {
++  y35aQuadGateRange = 1U << 0,
++  y35aQuadGateGicTarget0 = 1U << 1,
++  y35aQuadGateQuad = 1U << 2,
++  y35aQuadGateController = 1U << 3,
++  y35aQuadGateDist = 1U << 4,
++  y35aQuadGateGicV2 = 1U << 5,
++  y35aQuadGateOwner = 1U << 6,
++  y35aQuadGatePublished = 1U << 7
++};
++
++static inline unsigned y35aQuadGateMask (unsigned physical, bool target0, bool quad,
++                                         bool controller, bool dist, bool gicv2)
++{
++  unsigned mask = 0;
++  if (physical > 3) { mask |= y35aQuadGateRange; }
++  if (!target0) { mask |= y35aQuadGateGicTarget0; }
++  if (!quad) { mask |= y35aQuadGateQuad; }
++  if (!controller) { mask |= y35aQuadGateController; }
++  if (!dist) { mask |= y35aQuadGateDist; }
++  if (!gicv2) { mask |= y35aQuadGateGicV2; }
++  return mask;
++}
++
++// CPU0 publishes the SMP fields once, after initCPU(true) has stored
++// gGicTarget[0]. CPU1..3 wait here, so no gate is evaluated before the boot
++// CPU has finished initialising the fields the gates read.
++static void y35aSmpPublish (void)
++{
++  __atomic_store_n (&gSmpPublished, true, __ATOMIC_RELEASE);
++}
++
++static inline bool y35aSmpWaitPublished (void)
++{
++  for (unsigned spin = 0; spin < 1000000U; ++spin) {
++    if (__atomic_load_n (&gSmpPublished, __ATOMIC_ACQUIRE)) { return true; }
++    IODelay (1);
++  }
++  return false;
++}
++
+ static inline uint64_t y35aReadCpuEctlr (void)
+ {
+   register uint64_t v __asm__ ("x0");
+@@ -984,14 +1028,22 @@ bool ArmCpu::start (IOService *provider)
+   const bool quadReq = smpReq && ml_get_cpu_count () == 4;
+   if (smpReq && physical != 0) {
+     if (quadReq) {
++      const bool published = y35aSmpWaitPublished ();
+       ArmCpu *empty = nullptr;
+-      if (physical > 3 || !__atomic_load_n (&gGicTarget[0], __ATOMIC_ACQUIRE) ||
+-          !gY35aQuad || !gSharedController || !gDist || !gGicV2 ||
++      unsigned failed = published ? y35aQuadGateMask (
++          physical, __atomic_load_n (&gGicTarget[0], __ATOMIC_ACQUIRE) != 0,
++          gY35aQuad, gSharedController != nullptr, gDist != 0, gGicV2)
++          : y35aQuadGatePublished;
++      if (!failed &&
+           !__atomic_compare_exchange_n (&gCpuOwner[physical], &empty, this, false,
+                                         __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+-        panic ("ArmCpu SMP: invalid quad CPU%u start", physical);
++        failed = y35aQuadGateOwner;
++      }
++      if (failed) {
++        panic ("ArmCpu SMP: invalid quad CPU%u start gates=%x", physical, failed);
+       }
+     } else {
++      (void)y35aSmpWaitPublished ();
+       if (gSharedController == nullptr || gDist == 0 || gCpuOwner[1] != nullptr) {
+         IOLog ("ArmCpu SMP: CPU1 start refused (ctrl=%p dist=%lx owner=%p)\n",
+                gSharedController, static_cast<unsigned long> (gDist), gCpuOwner[1]);
+@@ -1153,6 +1205,7 @@ bool ArmCpu::start (IOService *provider)
+     panic ("ArmCpu 4903: CPU IRQ action registration failed");
+   }
+   initCPU (true);
++  if (gY35aSmp) { y35aSmpPublish (); }
+   registerService ();
+ #if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
+   y35aProbeCPU1 (affinity);
