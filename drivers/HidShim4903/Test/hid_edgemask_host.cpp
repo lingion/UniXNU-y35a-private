@@ -65,6 +65,58 @@ static void testWhitelist() {
   }
 }
 
+// v142: coordinate classification of a single down-position, independent of
+// any latch state.
+static void testEdgeBandBitsForY() {
+  CHECK(kEdgeBandFixed == hidphaseb::kFixedOne / 20);
+  CHECK(kEdgeTypeTop == kDigEdgeBit13 && kEdgeTypeBottom == kDigEdgeBit18);
+  CHECK(uiEdgeType(kEdgeTypeTop) == 3);
+  CHECK(uiEdgeType(kEdgeTypeBottom) == 4);
+  // Top band, inclusive boundary.
+  CHECK(edgeBandBitsForY(0) == kEdgeTypeTop);
+  CHECK(edgeBandBitsForY(kEdgeBandFixed) == kEdgeTypeTop);
+  // First middle-screen value past the top band: no bits (the mutation-red
+  // pin -- a >= instead of > here, or vice versa, flips this check).
+  CHECK(edgeBandBitsForY(kEdgeBandFixed + 1) == 0);
+  CHECK(edgeBandBitsForY(hidphaseb::kFixedOne / 2) == 0);
+  // Bottom band, inclusive boundary, both sides of it.
+  CHECK(edgeBandBitsForY(hidphaseb::kFixedOne - kEdgeBandFixed - 1) == 0);
+  CHECK(edgeBandBitsForY(hidphaseb::kFixedOne - kEdgeBandFixed) == kEdgeTypeBottom);
+  CHECK(edgeBandBitsForY(hidphaseb::kFixedOne) == kEdgeTypeBottom);
+  CHECK(edgeBandBitsForY(0xFFFFu) == kEdgeTypeBottom);  // post-dispatch-clamp max
+}
+
+// v142: a touch's classification is decided once, on its down event, and
+// held for its life -- a drag from the edge to mid-screen still reads as
+// an edge swipe, and an unrelated concurrent touch never leaks bits.
+static void testEdgeLatchLifecycle() {
+  EdgeLatch lat;
+  // Top-band down -> latched; a move to mid-screen and the eventual lift
+  // both keep reporting the top bits; the slot is freed after the lift.
+  CHECK(lat.bitsFor(5, 0x27, 10) == kEdgeTypeTop);
+  CHECK(lat.bitsFor(5, 4, hidphaseb::kFixedOne / 2) == kEdgeTypeTop);
+  CHECK(lat.bitsFor(5, 3, hidphaseb::kFixedOne / 2) == kEdgeTypeTop);
+  CHECK(lat.bitsFor(5, 4, hidphaseb::kFixedOne / 2) == 0);  // slot freed, unknown identity now
+
+  // Bottom-band down for one identity; a concurrent middle-screen down for
+  // another identity never latches and never picks up the first one's bits.
+  CHECK(lat.bitsFor(9, 0x27, hidphaseb::kFixedOne - 1) == kEdgeTypeBottom);
+  CHECK(lat.bitsFor(6, 0x27, hidphaseb::kFixedOne / 2) == 0);
+  CHECK(lat.bitsFor(6, 4, 0) == 0);          // never latched: 0 even though y=0 looks like "top"
+  CHECK(lat.bitsFor(9, 4, 0) == kEdgeTypeBottom);  // unaffected by the other identity
+  CHECK(lat.bitsFor(9, 3, 0) == kEdgeTypeBottom);
+  CHECK(lat.bitsFor(9, 4, 0) == 0);          // freed after its own lift
+
+  // A held sample (eventMask 0) is never annotated and never disturbs an
+  // existing latch -- mirrors serializeFrameEx's own held-child rule.
+  EdgeLatch lat2;
+  CHECK(lat2.bitsFor(1, 0x27, 0) == kEdgeTypeTop);
+  CHECK(lat2.bitsFor(1, 0, 0) == 0);
+  CHECK(lat2.bitsFor(1, 4, 0) == kEdgeTypeTop);
+  // identity 0 is the sentinel: never reports or latches bits.
+  CHECK(lat2.bitsFor(0, 0x27, 0) == 0);
+}
+
 static void testDefaultOffByteIdentical() {
   ContactTracker t;
   DigitizerFrame f;
@@ -205,27 +257,52 @@ static void testServiceSourceContract() {
   if (hdr.empty()) hdr = slurp("../HidShimEventService.h");
   CHECK(!src.empty() && !hdr.empty());
   CHECK(hdr.find("kHidShimEdgeMaskArg \"y35a_hid_edgemask\"") != std::string::npos);
+  CHECK(hdr.find("_edgeMaskForced;") != std::string::npos);
+  CHECK(hdr.find("hidwire12::EdgeLatch _edgeLatch;") != std::string::npos);
   CHECK(src.find("PE_parse_boot_argn(kHidShimEdgeMaskArg") != std::string::npos);
   CHECK(src.find("hidwire12::edgeMaskFromRaw(") != std::string::npos);
   const size_t start = src.find("bool HidShimEventService::start(");
-  const size_t read = src.find("_edgeMask = hidEdgeMaskBootArg();", start);
+  const size_t read = src.find("_edgeMaskForced = hidEdgeMaskBootArg(&bootMask);", start);
   const size_t reg = src.find("registerService();", start);
   CHECK(read != std::string::npos && read > start && read < reg);
   const size_t initFn = src.find("bool HidShimEventService::init(");
   const size_t initZero = src.find("_edgeMask = 0;", initFn);
+  const size_t initForcedFalse = src.find("_edgeMaskForced = false;", initFn);
+  const size_t initLatchClear = src.find("_edgeLatch.clear();", initFn);
   const size_t initEnd = src.find("\n}\n", initFn);
   CHECK(initZero != std::string::npos && initZero < initEnd);
+  CHECK(initForcedFalse != std::string::npos && initForcedFalse > initZero && initForcedFalse < initEnd);
+  CHECK(initLatchClear != std::string::npos && initLatchClear > initForcedFalse && initLatchClear < initEnd);
   const size_t disp = src.find("HidShimEventService::dispatchDigitizerEvent(");
   CHECK(disp != std::string::npos);
-  const size_t call = src.find("hidwire12::serializeFrameEx(frame, _senderID, true, _edgeMask",
+  // Dynamic mode (the default: no boot-arg) must run through the shared
+  // per-touch latch, and the forced/dynamic choice must be decided before
+  // the one serializeFrameEx call site -- the same call both injected
+  // (injectTap/injectSwipe funnel into this same dispatch) and real-touch
+  // frames go through.
+  const size_t dynGate = src.find("if (!_edgeMaskForced)", disp);
+  const size_t latchCall = src.find("_edgeLatch.bitsFor(", disp);
+  const size_t call = src.find("hidwire12::serializeFrameEx(frame, _senderID, true, edgeBits",
                               disp);
   const size_t stats = src.find("logDigitizerStats(frame)", disp);
+  CHECK(dynGate != std::string::npos && dynGate < call);
+  CHECK(latchCall != std::string::npos && latchCall > dynGate && latchCall < call);
   CHECK(call != std::string::npos && stats != std::string::npos && call < stats);
   CHECK(src.find("serializeFrame(frame, _senderID, true, _wireBuf", disp) == std::string::npos);
+  // injectTap and injectSwipe funnel through the very same dispatch call
+  // (no separate inject-only edge-mask path), so they share the latch too.
+  const size_t tapFn = src.find("HidShimEventService::injectTap(");
+  const size_t swipeFn = src.find("HidShimEventService::injectSwipe(");
+  CHECK(tapFn != std::string::npos && swipeFn != std::string::npos);
+  CHECK(src.find("dispatchDigitizerEvent(", tapFn) != std::string::npos &&
+       src.find("dispatchDigitizerEvent(", tapFn) < (swipeFn > tapFn ? swipeFn : src.size()));
+  CHECK(src.find("dispatchDigitizerEvent(", swipeFn) != std::string::npos);
 }
 
 int main() {
   testWhitelist();
+  testEdgeBandBitsForY();
+  testEdgeLatchLifecycle();
   testDefaultOffByteIdentical();
   testMaskOrKeepsOriginalBits();
   testHeldIsolationAndParentConsistency();

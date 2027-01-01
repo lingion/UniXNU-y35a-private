@@ -451,6 +451,83 @@ inline uint32_t serializeFrameEx(const hidphaseb::DigitizerFrame &f, uint64_t se
   return len;
 }
 
+// ---- Coordinate-aware default-on edge classification (v142) ----
+// HidShimEventService::dispatchDigitizerEvent() is the single call site for
+// both real RMI touches and injected taps/swipes, so this table never needs
+// to know which path produced a contact: it only sees post-build
+// hidphaseb::ChildEvent identity/eventMask/y, already 16.16-normalized and
+// clamped to 0..0xFFFF by the caller. Band = outer 5% of the 0..kFixedOne
+// range (ContactTracker::normalize() already scales every real pixel and
+// every injected x/y into that space before dispatch), comfortably inside
+// the >=20pt edge strip UIKit's system edge-pan recognizers arm on for a
+// ~812pt-tall display, with margin for touch-begin jitter.
+static constexpr uint32_t kEdgeBandFixed = hidphaseb::kFixedOne / 20;  // 5%
+static constexpr uint32_t kEdgeTypeTop = kDigEdgeBit13;     // edgeType 3: notification center
+static constexpr uint32_t kEdgeTypeBottom = kDigEdgeBit18;  // edgeType 4: control center
+
+// y in the top or bottom band -> that band's edgeType bit; otherwise 0
+// (screen-middle touch, unannotated). Boundary values are inclusive to the
+// band so a touch exactly kEdgeBandFixed in from an edge still counts.
+inline uint32_t edgeBandBitsForY(uint32_t y) {
+  if (y <= kEdgeBandFixed) return kEdgeTypeTop;
+  if (y >= hidphaseb::kFixedOne - kEdgeBandFixed) return kEdgeTypeBottom;
+  return 0;
+}
+
+// Per-touch latch: a touch keeps the edge classification (or lack of one)
+// it started with for its whole lifetime, so a gesture that drags from the
+// edge toward mid-screen still reads as an edge swipe, exactly like a real
+// system edge-pan gesture. identity 0 never occurs on a real touch
+// (hidphaseb::ChildEvent::identity "never 0"), so it is the empty-slot
+// sentinel; at most hidphaseb::kMaxContacts touches are ever concurrently
+// down, so a linear scan over that many slots is sufficient and bounded.
+class EdgeLatch {
+ public:
+  EdgeLatch() { clear(); }
+  void clear() {
+    for (uint32_t i = 0; i < hidphaseb::kMaxContacts; ++i) id_[i] = 0;
+  }
+  // eventMask 0x27 (down, identity bit set): classify fresh from y and
+  // latch a non-zero result. eventMask 4 (move) / 3 (lift): reuse the
+  // latch for this identity if one exists, 0 otherwise; lift then frees
+  // the slot. eventMask 0 (held): never annotated, never touches the
+  // latch (matches serializeFrameEx's own held-child rule).
+  uint32_t bitsFor(uint32_t identity, uint32_t eventMask, uint32_t y) {
+    if (eventMask == 0 || identity == 0) return 0;
+    if (eventMask & hidphaseb::kDigitizerEventIdentity) {
+      const uint32_t bits = edgeBandBitsForY(y);
+      if (bits) {
+        const int slot = findOrAlloc(identity);
+        if (slot >= 0) { id_[slot] = identity; bits_[slot] = bits; }
+      }
+      return bits;
+    }
+    const int slot = find(identity);
+    if (slot < 0) return 0;
+    const uint32_t bits = bits_[slot];
+    if (eventMask == (hidphaseb::kDigitizerEventRange | hidphaseb::kDigitizerEventTouch)) {
+      id_[slot] = 0;  // lift: free the slot
+    }
+    return bits;
+  }
+
+ private:
+  int find(uint32_t identity) const {
+    for (uint32_t i = 0; i < hidphaseb::kMaxContacts; ++i)
+      if (id_[i] == identity) return int(i);
+    return -1;
+  }
+  int findOrAlloc(uint32_t identity) {
+    const int existing = find(identity);
+    if (existing >= 0) return existing;
+    for (uint32_t i = 0; i < hidphaseb::kMaxContacts; ++i)
+      if (id_[i] == 0) return int(i);
+    return -1;  // more than kMaxContacts concurrent touches: cannot happen
+  }
+  uint32_t id_[hidphaseb::kMaxContacts];
+  uint32_t bits_[hidphaseb::kMaxContacts];
+};
+
 // Consumer-page keyboard event as IOHIDEvent::keyboardEvent(timeStamp,
 // usagePage, usage, down) serializes it: one depth-0 record, no children.
 // Returns the stream length (0x3c), or 0 when cap is too small.

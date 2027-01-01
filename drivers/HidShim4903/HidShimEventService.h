@@ -45,11 +45,16 @@
 #define kHidShimButtons12 "consumer-keyboard-v1"
 #define kHidShimHomeTestArg "y35a_hid_home_test"
 #define kHidShimSwipeTestArg "y35a_hid_swipe_test"
-// Default-off digitizer edge-mask annotation (y35a_hid_edgemask=<0..15>).
-// The value is a raw record eventMask fragment; only bits 11/12/13/18
-// (edgeType 1..4) and bits 24..27 (edgeAim) are accepted (see
-// hidwire12::edgeMaskFromRaw). Absent, 0, or any other bit keeps the
-// serialized stream byte-identical to the unannotated one.
+// Coordinate-aware digitizer edge-mask annotation, default ON (v142).
+// y35a_hid_edgemask absent (the common case): HidShimEventService
+// classifies each touch from its down-position (top band -> notification
+// center edgeType, bottom band -> control center edgeType, middle ->
+// unannotated) via hidwire12::EdgeLatch, and keeps that classification for
+// the touch's life. y35a_hid_edgemask=0 forces the feature off (byte-
+// identical to the unannotated stream, matching the pre-v142 default).
+// Any other whitelisted raw value (bits 11/12/13/18 edgeType, bits 24..27
+// edgeAim; see hidwire12::edgeMaskFromRaw) forces that exact mask on every
+// frame, overriding the coordinate classifier.
 #define kHidShimEdgeMaskArg "y35a_hid_edgemask"
 // y35a_ctl_inject v3 (default-off): per-call injectSwipe debug knobs, each
 // read fresh from the boot-arg table inside injectSwipe. Absent, a parse
@@ -179,7 +184,9 @@ class HidShimEventService : public IOHIDEventService {
   bool _wireStopped;
   bool _retryWireWake;
   uint64_t _senderID;
-  uint32_t _edgeMask;  // y35a_hid_edgemask, 0 = off (default)
+  uint32_t _edgeMask;            // forced mask value; meaningful only when _edgeMaskForced
+  bool _edgeMaskForced;          // true: boot-arg present, apply _edgeMask verbatim every frame
+  hidwire12::EdgeLatch _edgeLatch;  // false (default): per-touch down-position classification
   uint8_t _wireBuf[hidwire12::kMaxStreamBytes];
   hidphaseb::RawContact _lastHeld[hidphaseb::kMaxContacts];
   uint32_t _lastHeldCount = 0;

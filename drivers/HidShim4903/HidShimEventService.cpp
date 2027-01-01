@@ -79,6 +79,8 @@ bool HidShimEventService::init(OSDictionary *dictionary) {
   _retryWireWake = false;
   _senderID = 0;
   _edgeMask = 0;
+  _edgeMaskForced = false;
+  _edgeLatch.clear();
   _buttons = nullptr;
   _swipeLoop = nullptr;
   _swipeTimer = nullptr;
@@ -93,15 +95,17 @@ bool HidShimEventService::init(OSDictionary *dictionary) {
 }
 
 #if HIDSHIM_PHASEC_WIRE12
-// y35a_hid_edgemask (default off): raw record eventMask fragment ORed into
-// the wire digitizer record's eventMask at serialize time. Read once in
-// start(); an absent, unparsable, or non-whitelisted value leaves 0, so the
-// wire stream stays byte-identical to the unannotated one.
-static uint32_t hidEdgeMaskBootArg() {
+// y35a_hid_edgemask: read once in start(). Returns true when the boot-arg
+// was present (forced mode: *outMask is the whitelisted value to OR into
+// every frame's wire record, 0 for an explicit off or an out-of-range/
+// negative raw value) and false when absent (dynamic mode: dispatch
+// classifies each touch from its down-position via _edgeLatch instead;
+// *outMask is left untouched).
+static bool hidEdgeMaskBootArg(uint32_t *outMask) {
   int raw = 0;
-  if (!PE_parse_boot_argn(kHidShimEdgeMaskArg, &raw, int(sizeof(raw)))) return 0;
-  if (raw < 0) return 0;
-  return hidwire12::edgeMaskFromRaw(uint32_t(raw));
+  if (!PE_parse_boot_argn(kHidShimEdgeMaskArg, &raw, int(sizeof(raw)))) return false;
+  *outMask = raw < 0 ? 0 : hidwire12::edgeMaskFromRaw(uint32_t(raw));
+  return true;
 }
 
 // _IOHIDServiceCreate -> IOCreatePlugInInterfaceForService looks up
@@ -182,7 +186,9 @@ bool HidShimEventService::start(IOService *provider) {
       super::stop(provider);
       return false;
     }
-    _edgeMask = hidEdgeMaskBootArg();
+    uint32_t bootMask = 0;
+    _edgeMaskForced = hidEdgeMaskBootArg(&bootMask);
+    _edgeMask = bootMask;
     _senderID = getRegistryEntryID();
     setProperty(kHidShimEventWireKey, kHidShimEventWire12);
     // IOHIDEventServiceClass::start maps memory only when QueueSize != 0.
@@ -710,7 +716,25 @@ IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact
         _wireClient->queue.pending() && !memcmp(buildIn, _lastHeld, buildCount * sizeof(*buildIn));
     if (_wireClient && !pendingRepeat) {
       _lastHeldCount = 0;
-      const uint32_t len = hidwire12::serializeFrameEx(frame, _senderID, true, _edgeMask, _wireBuf,
+      // Forced mode (boot-arg present): _edgeMask verbatim on every frame,
+      // regardless of touch position, matching the pre-v142 behavior.
+      // Dynamic mode (default, no boot-arg): classify the first active
+      // (non-held) child's touch by its down-position latch. One scalar
+      // mask per frame matches serializeFrameEx's own per-frame signature
+      // and the common single-finger edge-swipe case; a concurrent second
+      // finger at a different edge is out of scope, same as the old
+      // single boot-arg-constant-for-the-session design.
+      uint32_t edgeBits = _edgeMask;
+      if (!_edgeMaskForced) {
+        edgeBits = 0;
+        for (uint32_t i = 0; i < frame.count; ++i) {
+          const hidphaseb::ChildEvent &ch = frame.child[i];
+          if (!ch.eventMask) continue;
+          const uint32_t bits = _edgeLatch.bitsFor(ch.identity, ch.eventMask, ch.y);
+          if (bits) { edgeBits = bits; break; }
+        }
+      }
+      const uint32_t len = hidwire12::serializeFrameEx(frame, _senderID, true, edgeBits, _wireBuf,
                                                        sizeof _wireBuf);
       if (len && _wireClient->queue.enqueueStream(_wireBuf, len, lift, &wakeWire)) {
         if (held) {
