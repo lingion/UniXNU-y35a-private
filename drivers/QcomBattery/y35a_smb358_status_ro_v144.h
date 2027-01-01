@@ -35,7 +35,6 @@
 #define Y35A_SMB358_STATUS_RO_V144_H
 
 #include <stddef.h>
-#include <stddef.h>
 #include <stdint.h>
 
 #ifndef Y35A_SMB358_STATUS_RO_ENABLE
