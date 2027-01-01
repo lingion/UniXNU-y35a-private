@@ -223,11 +223,64 @@ static void testServiceSourceContract() {
         std::string::npos);
 }
 
+// Physical-key gate contract (v143): physicalButtonsRequested() resolves
+// y35a_m7 bit 10 through the v2 codec, so y35a_m7=<hex> alone arms the keys,
+// y35a_phys_buttons=1 arms them, and y35a_phys_buttons=0 still forces them
+// off. The old raw-token scan that demanded a literal "y35a_phys_buttons=1"
+// next to bit 10 is gone; it dropped the keys on images that only carried
+// y35a_m7. These checks run on comment-stripped executable text.
+static void testPhysicalButtonsGateContract() {
+  std::string src = slurp(HIDSHIM_SRC);
+  if (src.empty()) src = slurp("../HidShimEventService.cpp");
+  CHECK(!src.empty());
+  std::string code;
+  for (size_t pos = 0; pos <= src.size();) {
+    size_t nl = src.find('\n', pos);
+    if (nl == std::string::npos) nl = src.size();
+    std::string line = src.substr(pos, nl - pos);
+    if (line.find("//") >= line.size() || line.find("//") > line.find_first_not_of(" \t"))
+      code += line + "\n";
+    pos = nl + 1;
+  }
+  // The gate exists exactly once.
+  const size_t gate = code.find("static bool physicalButtonsRequested()");
+  CHECK(gate != std::string::npos);
+  CHECK(code.find("static bool physicalButtonsRequested()", gate + 1) == std::string::npos);
+  const size_t gateEnd = code.find("\n}\n", gate);
+  CHECK(gateEnd != std::string::npos);
+  const std::string gateBody = code.substr(gate, gateEnd - gate);
+  // It reads the codec-resolved desktop flags and tests bit 10.
+  CHECK(gateBody.find("buttonDesktopFlags(PE_boot_args())") != std::string::npos);
+  CHECK(gateBody.find("Y35A_M7_V2_PHYS_BUTTONS") != std::string::npos);
+  // It no longer demands the literal opt-in token or a raw scan.
+  CHECK(gateBody.find("y35a_phys_buttons=1") == std::string::npos);
+  CHECK(gateBody.find("Y35aPhysButtonsBootArgEnabled") == std::string::npos);
+  CHECK(gateBody.find("memcmp(") == std::string::npos);
+  CHECK(gateBody.find("for (") == std::string::npos);
+  // The desktop resolver still goes through the v2 codec on the 256-byte line.
+  const size_t flags = code.find("static uint32_t buttonDesktopFlags(const char *args)");
+  CHECK(flags != std::string::npos);
+  const size_t flagsEnd = code.find("\n}\n", flags);
+  CHECK(flagsEnd != std::string::npos);
+  const std::string flagsBody = code.substr(flags, flagsEnd - flags);
+  CHECK(flagsBody.find("y35a_m7_parse_v2(args, kButtonBootLineBytes, &mask)") != std::string::npos);
+  CHECK(code.find("static constexpr size_t kButtonBootLineBytes = 256;") != std::string::npos);
+  // vkeyHomeEnabled() keeps its own two-source precedence, untouched.
+  const size_t vkey = code.find("bool HidShimEventService::vkeyHomeEnabled()");
+  CHECK(vkey != std::string::npos);
+  const size_t vkeyEnd = code.find("\n}\n", vkey);
+  CHECK(vkeyEnd != std::string::npos);
+  const std::string vkeyBody = code.substr(vkey, vkeyEnd - vkey);
+  CHECK(vkeyBody.find("\"y35a_vkey_home_v2\"") != std::string::npos);
+  CHECK(vkeyBody.find("Y35A_M7_V2_VKEY_HOME_V2") != std::string::npos);
+}
+
 int main() {
   testKeyboardRecord();
   testHomeTestPolicy();
   testHomeTestMachine();
   testServiceSourceContract();
+  testPhysicalButtonsGateContract();
   printf("hid_buttons_host: %u checks passed\n", g_checks);
   return 0;
 }

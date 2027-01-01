@@ -117,22 +117,14 @@ static uint32_t buttonDesktopFlags(const char *args) {
   return y35a_m7_parse_v2(args, kButtonBootLineBytes, &mask) == 0 ? mask.desktop : 0;
 }
 
+// Physical keys are armed when the v2 codec resolves bit 10 from either
+// y35a_m7=<hex> or an explicit y35a_phys_buttons=1 token; an explicit
+// y35a_phys_buttons=0 clears bit 10 in that same resolved mask, so it still
+// forces the keys off even when y35a_m7 sets bit 10. The raw-token scan that
+// used to demand a literal y35a_phys_buttons=1 alongside bit 10 is gone: it
+// dropped the keys on every image whose cmdline only carried y35a_m7.
 static bool physicalButtonsRequested() {
-  const char *args = PE_boot_args();
-  if (!y35a_phys_buttons_bootarg_v1::Y35aPhysButtonsBootArgEnabled() ||
-      !(buttonDesktopFlags(args) & Y35A_M7_V2_PHYS_BUTTONS)) return false;
-
-  // PE can synthesize a positive value from bit 10 alone. Require the raw
-  // opt-in token too. The codec already checked termination and uniqueness.
-  constexpr char optIn[] = "y35a_phys_buttons=1";
-  size_t start = 0;
-  for (size_t end = 0; end < kButtonBootLineBytes; ++end) {
-    if (args[end] && args[end] != ' ' && args[end] != '\t') continue;
-    if (end - start == sizeof(optIn) - 1 && !memcmp(args + start, optIn, end - start)) return true;
-    if (!args[end]) break;
-    start = end + 1;
-  }
-  return false;
+  return (buttonDesktopFlags(PE_boot_args()) & Y35A_M7_V2_PHYS_BUTTONS) != 0;
 }
 
 bool HidShimEventService::vkeyHomeEnabled() {
