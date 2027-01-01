@@ -55,3 +55,72 @@ workflow_dispatch 跨 run 消费 artifact 时，从 GitHub artifact API 的同�
 - 本机不得运行 `git apply --check`、hunk 计数脚本或其他 patch 格式、apply 验证。未提交 patch 的格式与可应用性一律交给 Actions 的 exact-source gate。
 - 接手他人未提交的 patch 时，只读取 diff 并记录为线索，不据此判定对错，也不提交。
 - 误执行后记录精确命令和退出状态，排除其输出，不在本机重跑。
+
+## Goal 5 cache 黄金备份与 trial 恢复合同
+
+本节取代仓外旧 trial/rollback SOP 对原始 cache 黄金使用 HFS 检查、使用 243 B 恢复 cmdline 的说明。基线提交没有收录该旧 SOP；不得伪造为受版本管理文件的历史修改。离线通过只表示文档与副本数据合同成立，实机试写、恢复、挂载和跨冷重启持久化验收继续 HOLD，不授予任何真实写许可。
+
+原始黄金是 ext4：超级块起于 1024 B，镜像偏移 `0x438` 的小端字节为 `53 ef`，魔法字为 `0xEF53`。38396 个 4096 B 块共 157,270,016 B；完整 cache 闭区间 `[6946816,7254015]` 为 307200 个 512 B 扇区，共 157,286,400 B。两者相差 16,384 B，尾部用途未确认。镜像容量必须等于分区容量，文件系统容量只要求不越界；不得声称二者相等，不得裁掉尾部。完整 SHA-256 必须覆盖这 16,384 B。
+
+`fsck_hfs -n` 不适用于原始 ext4 黄金，也不能检查覆盖 sentinel 后的分区。后续若另备 HFS 镜像，其格式检查只适用于该单独镜像，不能替代恢复后的 ext4 字段与全区摘要核对。超级块与固定摘要相符不代表完成 ext4 一致性检查，journal、位图、inode 树及实机 GPT 仍未确认。
+
+离线顺序是不变量：先完整校验黄金 ext4 字段和全区 SHA-256，再在内存覆盖合成 sentinel，只在内存用黄金首 4096 B 复原，随后比对恢复流的完整分区 SHA-256，最后核对恢复后的 ext4 字段。首部恢复不能掩盖尾部损坏；尾部任意一个字节变化均必须拒绝。该模型不是实机 trial 或 restore 的执行器。
+
+verify 模板必须为 143 B，restore 模板必须为 164 B；计数为可打印 ASCII，不含末尾 NUL，含 NUL 分别为 144 B 和 165 B。硬上限 200 B，两模板同时保留 180 B 的实际候选预算。禁止截断旧 243 B 模板来过关。最终 boot 镜像、CommandLine 槽、宏、grant、ADT 与传输仍须另行绑定和审核。
+
+<!-- goal5-ext4-contract-v1 -->
+```json
+{
+  "status": "HOLD",
+  "device_run_allowed": false,
+  "device_write_authorized": false,
+  "cache_grant_approved": false,
+  "filesystem": {
+    "type": "ext4",
+    "magic": "0xEF53",
+    "magic_image_offset": "0x438",
+    "superblock_offset": 1024,
+    "block_bytes": 4096,
+    "blocks_count": 38396,
+    "filesystem_bytes": 157270016,
+    "trailing_bytes": 16384,
+    "trailing_bytes_purpose": "UNVERIFIED"
+  },
+  "image": {
+    "first_lba_inclusive": 6946816,
+    "last_lba_inclusive": 7254015,
+    "sector_bytes": 512,
+    "sectors": 307200,
+    "bytes": 157286400,
+    "sha256": "250c9efdd9f323d27c25150782dffc199c939bc6e8b2869cb9b634e77a52e8ef",
+    "first_page_bytes": 4096,
+    "first_page_sha256": "738aa245bbcf6a4e04eb86a9d76ab8ea5bfd321bbabe5d8748f403499f0346b0",
+    "hash_includes_trailing_bytes": true
+  },
+  "cmdline": {
+    "limit_bytes_excluding_nul": 200,
+    "readiness_limit_bytes_excluding_nul": 180,
+    "verify_bytes": 143,
+    "restore_bytes": 164,
+    "verify": "serial=3 cpus=4 rd=disk0s33 y35a_m7=0xff0f y35a_wdt_pet=1 enable-hactivation-ma=1 sdccw=1 y35a_cache_trial=1 y35a_cache_mode=verify-and-restore",
+    "restore": "serial=3 cpus=4 rd=disk0s33 y35a_m7=0xff0f y35a_wdt_pet=1 enable-hactivation-ma=1 sdccw=1 y35a_cache_trial=1 y35a_cache_mode=verify-and-restore y35a_cache_restore=1"
+  },
+  "mutex": {
+    "trial_words": ["sdccw", "y35a_cache_trial", "y35a_cache_mode", "y35a_cache_restore"],
+    "mount_word": "y35a_cache_rw",
+    "casefolded_substrings": true
+  },
+  "offline_order": [
+    "verify-complete-golden-ext4-and-sha256",
+    "overlay-sentinel-in-memory",
+    "restore-golden-first-page-in-memory",
+    "verify-complete-restored-region-sha256",
+    "compare-restored-ext4-fields"
+  ]
+}
+```
+<!-- /goal5-ext4-contract-v1 -->
+
+两模板均属于 trial 关键词族，因此禁止混入 mount 的 `y35a_cache_rw`，包括赋零、大小写变体和嵌入其他 token 的写法。mount 合同则不得包含任一 trial 关键词，不受 ADT grant 值影响。重复键、未知 cache 词、引号、反斜杠、空 token、非 ASCII、NUL、控制字符与隐藏后缀均拒绝。不得将 trial 的恢复意图当成 mount 授权。
+
+离线参考工具为 `verify_goal5_ext4.py`，SHA-256 为 `51ff3154f9ae6d23d2cf344c9544ed0593eca2238c69d42389126095e3029b85`。该工具是独立交付，未随本补丁入库；使用前须取得并核对该精确文件，只传入本机普通文件副本。它应报告 `device_write_authorized:false`、`storage_writes:0`，不能将输出解释为实机恢复、挂载或持久化验收。
