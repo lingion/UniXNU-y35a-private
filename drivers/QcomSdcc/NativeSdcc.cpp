@@ -1065,7 +1065,8 @@ TrialMode requestedTrial() {
         if (*p >= 'A' && *p <= 'Z') *p += 'a' - 'A';
       }
       if (containsToken(word, "sdccw") || containsToken(word, "y35a_cache_trial") ||
-          containsToken(word, "y35a_cache_mode") || containsToken(word, "y35a_cache_restore"))
+          containsToken(word, "y35a_cache_mode") || containsToken(word, "y35a_cache_restore") ||
+          containsToken(word, "y35a_cache_rw"))
         return TrialMode::Off;
       continue;
     }

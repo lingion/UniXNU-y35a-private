@@ -42,8 +42,18 @@ def test_bound_storage_sources_match_current_producer(suffix):
     import hashlib
     import json
     m = json.loads((ROOT / ('ci/native-build-manifest.r208-ios12-bringup-v142-' + suffix + '.json')).read_text())
-    for driver in m['driver_artifact']['drivers']:
-        for path, digest in driver['source_files'].items():
+    # New producer inputs must match disk; v142 artifact maps stay historical.
+    active = json.loads((ROOT / 'ci/manifests/r208-tf-sd-driver.json').read_text())
+    for mapping in [active['source_files'], active['driver']['source_sha256']]:
+        for path, digest in mapping.items():
             assert hashlib.sha256((ROOT / path).read_bytes()).hexdigest() == digest, path
+    frozen = ROOT / 'ci/manifests/r208-tf-sd-driver.v142-frozen.json'
+    assert hashlib.sha256(frozen.read_bytes()).hexdigest() == m['goal5_stage3']['source_hash_audit']['expected_target_sha256']
+    tf = json.loads(frozen.read_text())
+    artifact_sources = {path: digest for driver in m['driver_artifact']['drivers']
+                        for path, digest in driver['source_files'].items()}
+    for mapping in [tf['source_files'], tf['driver']['source_sha256']]:
+        for path, digest in artifact_sources.items():
+            assert mapping[path] == digest, path
     historical = ROOT / 'ci/v142-bound-artifacts.json'
     assert hashlib.sha256(historical.read_bytes()).hexdigest() == '0543a5b6f883594ba60717d98f7a1002bf28dc0bf180a7e97d6b6403ec561477'

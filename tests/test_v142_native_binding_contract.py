@@ -77,7 +77,8 @@ class V142NativeBindingTests(unittest.TestCase):
 
     def test_tf_metadata_preserves_source_closure_and_both_storage_roles(self):
         m = load(MANIFEST)
-        tf_path = ROOT / 'ci/manifests/r208-tf-sd-driver.json'
+        # Historical receipts retain the exact pre-Phase-1b TF manifest.
+        tf_path = ROOT / 'ci/manifests/r208-tf-sd-driver.v142-frozen.json'
         tf = load(tf_path)
         storage = m['driver_artifact']
         self.assertEqual(tf['latest_ci']['run_id'], storage['run_id'])
@@ -87,9 +88,14 @@ class V142NativeBindingTests(unittest.TestCase):
         self.assertEqual(tf['latest_ci']['bundle_manifest_sha256'], storage['bundle_manifest_sha256'])
         self.assertEqual([d['role'] for d in storage['drivers']], ['tf-storage', 'userdata-window'])
         self.assertEqual(m['goal5_stage3']['source_hash_audit']['expected_target_sha256'], sha(tf_path))
+        producer_sources = {path: digest for driver in storage['drivers']
+                            for path, digest in driver['source_files'].items()}
         for mapping in [tf['source_files'], tf['driver']['source_sha256']]:
+            for path, digest in producer_sources.items():
+                self.assertEqual(mapping[path], digest, path)
             for path, digest in mapping.items():
-                self.assertEqual(sha(ROOT / path), digest, path)
+                if path not in producer_sources:
+                    self.assertEqual(sha(ROOT / path), digest, path)
         self.assertIs(tf['device_run_allowed'], False)
         self.assertIs(m['goal5_stage3']['cache_grant']['fields']['approved'], False)
 
