@@ -1,0 +1,110 @@
+--- a/pack_v143_v4.py
++++ b/pack_v143_v4.py
+@@ -40,6 +40,7 @@
+ from test_board_adt import decode as decode_adt
+ sys.path.insert(0, str(PREP / 'v142-xc-real-d887b95c-dual-tc21'))
+ import real_dual_tc21 as dual
++sys.path.insert(0, str(PREP / 'v143-xc-b2-v4-receipts-bind'))
+ import check_packed_cmdline_v2_local as cmdguard
+ import audit_bound_var as dw_audit
+ 
+@@ -56,6 +57,8 @@
+     'y35a_hid_edgemask', 'y35a_ctl_inject', 'y35a_g', 'y35a_ms',
+     'y35a_phys_buttons', 'y35a_sdcc2_ro', 'y35a_rtc_vib_ro',
+     'y35a_periphs_stage2_ro') + EARLYLOG_KEYS)
++LIVE51_KEYS = frozenset(('y35a_live51_ro',))
++EARLYLOG_RECEIPT_FLAG = 'Y35A_EARLYLOG_DEFAULT_ON_V144'
+ 
+ class PackSafetyError(ValueError):
+     pass
+@@ -95,10 +98,11 @@
+                 'CMDLINE: T3 requires one literal y35a_ctl_inject=1')
+     return tokens
+ 
+-def validate_variant(variant):
++def validate_variant(variant, *, earlylog_default_on=False):
+     tokens = validate_cmdline(variant['cmdline'], is_t3=variant['id'].startswith('T3'))
+     require(re.fullmatch(r'v143-[A-Za-z0-9-]+', variant['name']) is not None, 'VARIANT: unsafe name')
+-    require(set(tokens) <= SAFE_KEYS, 'VARIANT: unknown/write/power parameter rejected')
++    allowed = SAFE_KEYS | LIVE51_KEYS if earlylog_default_on else SAFE_KEYS
++    require(set(tokens) <= allowed, 'VARIANT: unknown/write/power parameter rejected')
+     require(tokens.get('rd') == 'disk0s33' and tokens.get('y35a_m7') == '0xff0f',
+             'VARIANT: frozen root and M7 baseline required')
+     require(tokens.get('y35a_logical_canvas') == '2', 'VARIANT: canvas must be 2')
+@@ -110,8 +114,12 @@
+     if variant['id'].startswith('T3'):
+         require(tokens.get('y35a_hid_edgemask') == '0x0f043800', 'VARIANT: literal edge mask required')
+     active_early = [tokens.get(key) for key in EARLYLOG_KEYS]
+-    require(active_early == (['1'] * 3 if variant.get('earlylog') else [None] * 3),
+-            'EARLYLOG: all three explicit gates must agree with the variant')
++    if earlylog_default_on:
++        require(active_early in ([None] * 3, ['1'] * 3),
++                'EARLYLOG: default-on receipt allows only all-absent or all-1 gates')
++    else:
++        require(active_early == (['1'] * 3 if variant.get('earlylog') else [None] * 3),
++                'EARLYLOG: all three explicit gates must agree with the variant')
+     if variant.get('stage_ro'):
+         require(not variant.get('ms_guard') and not variant.get('dual_tc21'),
+                 'STAGE_RO: frozen ramdisk and parent TC21 required')
+@@ -130,6 +138,15 @@
+     require(variant.get('cmdline_bytes', len(raw)) == len(raw), 'CMDLINE: stale byte count')
+     require(variant.get('cmdline_sha256', sha(raw)) == sha(raw), 'CMDLINE: stale digest')
+     return tokens
++
++def load_earlylog_receipt(raw, kernel_sha256):
++    require(kernel_sha256 != V142_KERNEL_SHA, 'RECEIPT: v142 kernel predates the default-on gate')
++    receipt = json.loads(raw)
++    require(isinstance(receipt, dict), 'RECEIPT: JSON object required')
++    require(receipt.get('kernel_sha256') == kernel_sha256, 'RECEIPT: kernel_sha256 does not match the packed kernel')
++    require(type(receipt.get(EARLYLOG_RECEIPT_FLAG)) is int and receipt[EARLYLOG_RECEIPT_FLAG] == 1,
++            'RECEIPT: ' + EARLYLOG_RECEIPT_FLAG + ' must be integer 1')
++    return receipt
+ 
+ def validate_handoff(args_pa, kernel_end, *, path_pa=None, format_pa=None):
+     require(args_pa == BOOT_ARGS_PA, 'BOOT_ARGS: must equal 0xa1400000')
+@@ -461,7 +478,7 @@
+     return 'phase2-offline-candidate'
+ 
+ def pack(variant, kernel, verified, reference):
+-    validate_variant(variant)
++    validate_variant(variant, earlylog_default_on=bool(verified.get('earlylog_default_on')))
+     require(not variant.get('stage_ro'), 'PHASE2: frozen stage_ro profile excluded')
+     require(sha(kernel) == verified.get('kernel_sha256'), 'KERNEL: pack input SHA-256 mismatch')
+     source = PREP / 'm7-v139-ci-pkgs/imgs' / reference
+@@ -588,7 +605,7 @@
+     validate_handoff(memory_layout['args_physical'], memory_layout['kernel_end'],
+                      path_pa=rederived['path_pa'], format_pa=rederived['format_pa'])
+     validate_tc21(out_image, tc, PAGE + tc_at, old_kernel_offset)
+-    validate_variant(variant)
++    validate_variant(variant, earlylog_default_on=bool(verified.get('earlylog_default_on')))
+     directory = OUT / variant['name']
+     write_path(directory).mkdir()
+     dest = directory / 'boot3.img'
+@@ -605,6 +622,7 @@
+         'kernel_source_release': 'v142' if verified.get('dry_run') else 'verified-input',
+         'stage_ro': bool(variant.get('stage_ro')), 'probe': variant.get('probe'),
+         'earlylog_requested': bool(variant.get('earlylog')),
++        **({'earlylog_default_on_receipt': True} if verified.get('earlylog_default_on') else {}),
+         'earlylog_runtime_verified': False, 'silicon_markers_verified': False,
+         'run_id': verified['run_id'], 'head_sha': verified['head_sha'],
+         'kernel_sha256': verified['kernel_sha256'], 'kernel_bytes': len(kernel),
+@@ -638,6 +656,8 @@
+                         help='explicit isolated extension: pin the three DW var images in a non-final v142 dry-run')
+     parser.add_argument('--phase2-ramdisk-verification', type=Path,
+                         help='new-BB receipts: schema 2 profiles indexed by source var SHA-256 (schema 1 exact-match supported); mandatory outside v142 dry-run')
++    parser.add_argument('--earlylog-default-on-receipt', type=Path, default=None,
++                        help='opt-in: kernel_sha256-bound receipt for a Y35A_EARLYLOG_DEFAULT_ON_V144=1 kernel; omitted keeps v143 rules')
+     parser.add_argument('--run-dir', type=Path, default=RUN_ROOT,
+                         help='fresh run directory inside the exclusive packer directory')
+     args = parser.parse_args()
+@@ -649,6 +669,10 @@
+     kernel = Path(verified['kernel_path']).read_bytes()
+     require(sha(kernel) == verified['kernel_sha256'], 'KERNEL: SHA-256 mismatch')
+     require(len(kernel) == verified['kernel_bytes'], 'KERNEL: byte length mismatch')
++    if args.earlylog_default_on_receipt is not None:
++        receipt_bytes = args.earlylog_default_on_receipt.read_bytes()
++        load_earlylog_receipt(receipt_bytes, verified['kernel_sha256'])
++        verified.update(earlylog_default_on=True, earlylog_default_on_receipt_sha256=sha(receipt_bytes))
+     if args.dry_run_v142:
+         require(sha(kernel) == V142_KERNEL_SHA, 'KERNEL: v142 dry-run requires af010f91')
+         if args.bind_dw_b2_receipts:

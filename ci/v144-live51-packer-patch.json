@@ -1,0 +1,16 @@
+{
+  "base_sha256": "fd270e614fd3ad3fe0d5e760fa5da14e5d3ab8d2349489ea28eb862d67d980e9",
+  "device_run_allowed": false,
+  "max_cmdline_bytes": 255,
+  "new_keys": [
+    "y35a_live51_ro"
+  ],
+  "patch": "patches/y35a-tools/pack-v143-v4-live51-optin.patch",
+  "patch_sha256": "bf538db84d6735c04de86f4a96e376d7d4242b5892b603a35a0c65bcafd1d968",
+  "receipt_flag": "Y35A_EARLYLOG_DEFAULT_ON_V144",
+  "receipt_requires_exact_kernel_sha256": true,
+  "result_sha256": "558f3fe19bc37eb28b4a80ca856f6e15b5e7f5682279b93f2ce809d5604de746",
+  "schema_version": 1,
+  "target_name": "pack_v143_v4.py",
+  "target_tree": "offline-packer"
+}

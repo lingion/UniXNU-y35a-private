@@ -1,0 +1,1 @@
+serial=3 cpus=4 rd=disk0s33 y35a_m7=0xff0f y35a_wdt_pet=240 enable-hactivation-ma=1 y35a_logical_canvas=2 vm_compressor=2 y35a_hid_edgemask=0x0f043800 y35a_ctl_inject=1 y35a_g=177 y35a_ms=1
