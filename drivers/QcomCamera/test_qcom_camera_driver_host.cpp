@@ -38,6 +38,7 @@ void resetAll() {
   mock_reset_lock_counters();
   mock_reset_buf_counters();
   mock_reset_boot_arg();
+  mock_reset_io_map();
   mock_log_clear();
 }
 
@@ -87,8 +88,8 @@ struct FakeCciCtx {
   uint32_t reads = 0u;
   int fail_at = -1;
   int fail_rc = -11;
-  bool respond_ov13850_m0 = false;
-  bool respond_ov5670_m1 = false;
+  bool respond_s5k3m2xx_m0 = false;
+  bool respond_s5k5e2_m0 = false;
 };
 
 int fakeCciRead16(void *ctx, uint8_t master, uint8_t addr7, uint8_t reg_hi,
@@ -101,14 +102,17 @@ int fakeCciRead16(void *ctx, uint8_t master, uint8_t addr7, uint8_t reg_hi,
     return c->fail_rc;
   }
   ++c->reads;
-  if (c->respond_ov13850_m0 && master == 0u && addr7 == 0x10u &&
-      reg_hi == 0x30u && reg_lo == 0x0Au) {
-    *out_id = 0x1385u;
+  /* PD1502_DT addresses: samsung_s5k3m2xx 0x5a, truly_s5k5e2 0x20, both on
+   * CCI master 0. The chip-ID register is not pinned (0x0000), so a read
+   * returns the raw word and never an ID match. */
+  if (c->respond_s5k3m2xx_m0 && master == 0u && addr7 == 0x5au &&
+      reg_hi == 0x00u && reg_lo == 0x00u) {
+    *out_id = 0x3c2bu;
     return 0;
   }
-  if (c->respond_ov5670_m1 && master == 1u && addr7 == 0x6Cu &&
-      reg_hi == 0x30u && reg_lo == 0x0Au) {
-    *out_id = 0x5670u;
+  if (c->respond_s5k5e2_m0 && master == 0u && addr7 == 0x20u &&
+      reg_hi == 0x00u && reg_lo == 0x00u) {
+    *out_id = 0x5e20u;
     return 0;
   }
   *out_id = 0x0000u;
@@ -156,6 +160,7 @@ void testGateClosed() {
   check(mock_register_calls() == 0u, "gate_closed: 0 registerService");
   check(mock_iomalloc_total() == 0u, "gate_closed: 0 IOMalloc");
   check(mock_iolock_total() == 0u, "gate_closed: 0 IOLockAlloc");
+  check(mock_io_map_calls() == 0u, "gate_closed: 0 ml_io_map calls");
   check(mmio.reads == 0u, "gate_closed: 0 MMIO reads");
   check(cci.reads == 0u, "gate_closed: 0 CCI reads");
   check(dev->getProperty("y35a-cam-ro-mode") == nullptr,
@@ -228,6 +233,14 @@ void testGateOpenDefaults() {
         "defaults: CCI master helper addresses published");
   check(mock_log_contains("UNVERIFIED_ON_PD1502") >= 4u,
         "defaults: UNVERIFIED_ON_PD1502 logged");
+  /* Gate open, no caller callback, no buffers served by the ml_io_map
+   * stand-in: the driver attempts the first 0x1000 window map, fails
+   * closed, and keeps the probe at e=-2201. */
+  check(mock_io_map_calls() == 1u,
+        "defaults: window bind attempted only after gate open");
+  OSBoolean *wm = OSDynamicCast(OSBoolean, dev->getProperty("y35a-cam-ro-window-mapped"));
+  check(wm != nullptr && !wm->isTrue(),
+        "defaults: window-mapped property false when bind fails");
 
   dev->stop(nullptr);
   check(!dev->isStarted(), "defaults: stopped");
@@ -240,6 +253,82 @@ void testGateOpenDefaults() {
   check(mock_new_live() == liveBase, "defaults: zero object leak");
 }
 
+/* End-to-end wiring: gate open, no caller-supplied MMIO callback, the two
+ * 0x1000 windows served by the ml_io_map stand-in. The probes read the
+ * four UNVERIFIED offsets, but scan stays SKIPPED (cci_clk_ready=0,
+ * sensor_power_ready=0) and the ISP gate stays closed. */
+void testRoWindowWiringEndToEnd() {
+  resetAll();
+  const uint32_t liveBase = mock_new_live();
+  mock_set_boot_arg("y35a_cam_ro", 1ull, 1);
+
+  uint8_t camssBuf[0x1000];
+  uint8_t cciBuf[0x1000];
+  std::memset(camssBuf, 0, sizeof(camssBuf));
+  std::memset(cciBuf, 0, sizeof(cciBuf));
+  const uint32_t camssHw = 0x00010001u;
+  const uint32_t camssIrq = 0x00000020u;
+  const uint32_t cciHw = 0x00010002u;
+  const uint32_t cciIrq = 0x00000008u;
+  for (int i = 0; i < 4; ++i) {
+    camssBuf[0x00 + i] = static_cast<uint8_t>((camssHw >> (8 * i)) & 0xffu);
+    camssBuf[0x30 + i] = static_cast<uint8_t>((camssIrq >> (8 * i)) & 0xffu);
+    cciBuf[0x00 + i] = static_cast<uint8_t>((cciHw >> (8 * i)) & 0xffu);
+    cciBuf[0x40 + i] = static_cast<uint8_t>((cciIrq >> (8 * i)) & 0xffu);
+  }
+  mock_set_io_map(camssBuf, cciBuf, -1);
+
+  uint8_t camssBefore[0x1000];
+  uint8_t cciBefore[0x1000];
+  std::memcpy(camssBefore, camssBuf, sizeof(camssBefore));
+  std::memcpy(cciBefore, cciBuf, sizeof(cciBefore));
+
+  KimitkCameraRoDevice *dev = new KimitkCameraRoDevice;
+  check(dev->init(nullptr), "wire: init");
+  /* No configureReadOnly(): _cfg.mmio_read32 stays null so start() binds. */
+  check(dev->start(nullptr), "wire: start");
+  check(mock_io_map_calls() == 2u, "wire: two ml_io_map calls");
+  check(mock_iomalloc_total() == 0u, "wire: zero IOMalloc");
+  check(mock_buf_total() == 0u, "wire: zero buffer alloc");
+
+  qcom_camera_driver::PipelineSnapshot snap;
+  check(dev->copySnapshot(&snap) == kIOReturnSuccess, "wire: snapshot");
+  check(snap.camss_raw.ok == 1 && snap.camss_raw.hw_version == camssHw &&
+            snap.camss_raw.irq_status == camssIrq,
+        "wire: CAMSS HW_VERSION and IRQ_STATUS read");
+  check(snap.cci_raw.ok == 1 && snap.cci_raw.hw_version == cciHw &&
+            snap.cci_raw.irq_status == cciIrq,
+        "wire: CCI HW_VERSION and IRQ_STATUS0 read");
+  check(snap.camss_hw_plausible == 1u && snap.cci_hw_plausible == 1u,
+        "wire: plausible HW versions");
+  /* Scan gate still refuses: cci_clk_ready=0 and sensor_power_ready=0. */
+  check(snap.scan_m0.state == Y35A_CAM_ST_SKIPPED &&
+            snap.scan_m1.state == Y35A_CAM_ST_SKIPPED,
+        "wire: scan stays SKIPPED with power/clock attestations 0");
+  check(snap.sensor_identified == 0u, "wire: no sensor identified");
+  check(snap.isp_plan.ok == 0u &&
+            snap.isp_plan.gate == Y35A_ISP_GATE_NO_SENSOR,
+        "wire: ISP gate still refuses NO_SENSOR");
+  check(dev->submitVfeSlot(0u) == kIOReturnNotPermitted,
+        "wire: VFE submit still refused");
+  OSNumber *reads = OSDynamicCast(OSNumber, dev->getProperty("y35a-cam-ro-window-reads"));
+  OSNumber *rejects = OSDynamicCast(OSNumber, dev->getProperty("y35a-cam-ro-window-rejects"));
+  OSBoolean *mapped = OSDynamicCast(OSBoolean, dev->getProperty("y35a-cam-ro-window-mapped"));
+  check(reads != nullptr && reads->unsignedLongLongValue() == 4u &&
+            rejects != nullptr && rejects->unsignedLongLongValue() == 0u &&
+            mapped != nullptr && mapped->isTrue(),
+        "wire: window properties 4 reads, 0 rejects, mapped");
+  /* The driver performed loads only: both mapped buffers are byte-identical
+   * before and after start(). */
+  check(std::memcmp(camssBefore, camssBuf, sizeof(camssBuf)) == 0 &&
+            std::memcmp(cciBefore, cciBuf, sizeof(cciBuf)) == 0,
+        "wire: window buffers untouched by writes");
+  dev->stop(nullptr);
+  dev->release();
+  check(mock_iolock_live() == 0u, "wire: lock freed");
+  check(mock_new_live() == liveBase, "wire: zero object leak");
+}
+
 void testReadOnlyPipelineWithMockCallbacks() {
   resetAll();
   const uint32_t liveBase = mock_new_live();
@@ -247,8 +336,8 @@ void testReadOnlyPipelineWithMockCallbacks() {
 
   FakeMmioCtx mmio;
   FakeCciCtx cci;
-  cci.respond_ov13850_m0 = true;
-  cci.respond_ov5670_m1 = true;
+  cci.respond_s5k3m2xx_m0 = true;
+  cci.respond_s5k5e2_m0 = true;
 
   qcom_camera_driver::ReadOnlyConfig cfg;
   qcom_camera_driver::clearReadOnlyConfig(&cfg);
@@ -268,8 +357,10 @@ void testReadOnlyPipelineWithMockCallbacks() {
   check(mmio.addrs[0] == 0x01b00000u && mmio.addrs[1] == 0x01b00030u &&
             mmio.addrs[2] == 0x01b0c000u && mmio.addrs[3] == 0x01b0c040u,
         "pipeline: exact CAMSS/CCI probe addresses");
-  check(cci.reads == Y35A_CAM_CANDIDATE_COUNT * 2u,
-        "pipeline: scanned both CCI masters");
+  /* Every PD1502_DT candidate sits on CCI master 0: master 0 probes all
+   * three, master 1 skips all three (dtb10.dts has no master-1 node). */
+  check(cci.reads == Y35A_CAM_CANDIDATE_COUNT,
+        "pipeline: scanned all PD1502 candidates on master 0 only");
 
   qcom_camera_driver::PipelineSnapshot snap;
   check(dev->copySnapshot(&snap) == kIOReturnSuccess, "pipeline: snapshot");
@@ -277,14 +368,20 @@ void testReadOnlyPipelineWithMockCallbacks() {
         "pipeline: CAMSS/CCI ok");
   check(snap.camss_hw_plausible == 1u && snap.cci_hw_plausible == 1u,
         "pipeline: HW versions plausible");
-  check(snap.scan_m0.matches == 1u && snap.scan_m1.matches == 1u &&
-            snap.sensor_identified == 1u,
-        "pipeline: matched ov13850 on M0 and ov5670 on M1");
+  check(snap.scan_m0.matches == 0u && snap.scan_m1.matches == 0u &&
+            snap.sensor_identified == 0u,
+        "pipeline: no chip-ID is pinned, so no ID match is counted");
+  check(snap.scan_m0.state == Y35A_CAM_ST_DONE && snap.scan_m0.probes_done == 3u &&
+            snap.results_m0_count == 3,
+        "pipeline: master 0 probed all three candidates");
+  check(snap.scan_m1.state == Y35A_CAM_ST_DONE && snap.scan_m1.probes_done == 0u &&
+            snap.results_m1_count == 0,
+        "pipeline: master 1 skipped every candidate");
   /* Even with identified sensors, dt_verified=0 and shipped mode verified=0
    * keep the ISP start gate closed. */
   check(snap.isp_plan.ok == 0u &&
-            snap.isp_plan.gate == Y35A_ISP_GATE_DT_UNVERIFIED,
-        "pipeline: ISP gate refuses DT_UNVERIFIED");
+            snap.isp_plan.gate == Y35A_ISP_GATE_NO_SENSOR,
+        "pipeline: ISP gate refuses NO_SENSOR without a pinned chip-ID");
   check(dev->submitVfeSlot(0u) == kIOReturnNotPermitted,
         "pipeline: VFE submit still refused while DT unverified");
 
@@ -356,7 +453,7 @@ void testVfePingPongWithSyntheticVerifiedMode() {
 
   FakeMmioCtx mmio;
   FakeCciCtx cci;
-  cci.respond_ov13850_m0 = true;
+  cci.respond_s5k3m2xx_m0 = true;
 
   /* Host-test-only synthetic mode with verified=1 to exercise the VFE
    * ping-pong state machine behind the closed-by-default ISP gate. */
@@ -365,6 +462,15 @@ void testVfePingPongWithSyntheticVerifiedMode() {
       640u,              480u,               Y35A_ISP_FMT_RAW10,
       2u,                Y35A_ISP_OUT_NV12,  1u,
       24000000u,         37125000u};
+
+  /* Host-test-only synthetic candidate with a pinned chip-ID so the scan
+   * reaches ID_MATCH and the ISP gate sees sensor_identified=1. The shipped
+   * PD1502_DT table pins no chip-ID (all 0x0000) and never matches. */
+  const y35a_cam_candidate_t testCand = {
+      "host_test_s5k3m2xx", Y35A_CAM_SLOT_REAR, Y35A_CAM_MASTER_0,
+      (uint8_t)0x5a,        (uint8_t)0x00,      (uint8_t)0x00,
+      (uint16_t)0x3c2b,     (uint16_t)0xffff,   Y35A_CAM_ID_WIDTH_16,
+      Y35A_CAM_CAND_VERIFIED_0};
 
   qcom_camera_driver::ReadOnlyConfig cfg;
   qcom_camera_driver::clearReadOnlyConfig(&cfg);
@@ -377,6 +483,8 @@ void testVfePingPongWithSyntheticVerifiedMode() {
   cfg.dt_verified = 1u;
   cfg.mode = &testMode;
   cfg.vfe_fmt = Y35A_CAM_VFE_BUF_FMT_RAW10;
+  cfg.candidates = &testCand;
+  cfg.candidate_count = 1u;
 
   KimitkCameraRoDevice *dev = new KimitkCameraRoDevice;
   dev->init(nullptr);
@@ -475,6 +583,156 @@ void testVfePingPongWithSyntheticVerifiedMode() {
   check(mock_new_live() == liveBase, "vfe: zero object leak");
 }
 
+/* Window binder: two 0x1000 windows, one bounded 32-bit load each, refused
+ * out-of-window/misaligned/null addresses, and a closed gate that never
+ * calls ml_io_map. */
+void testRoWindowBind() {
+  uint8_t camssBuf[0x1000];
+  uint8_t cciBuf[0x1000];
+  std::memset(camssBuf, 0, sizeof(camssBuf));
+  std::memset(cciBuf, 0, sizeof(cciBuf));
+  /* Distinct words at the two HW_VERSION and two IRQ_STATUS offsets. */
+  const uint32_t camssHw = 0x00010001u;
+  const uint32_t camssIrq = 0x00000010u;
+  const uint32_t cciHw = 0x00010002u;
+  const uint32_t cciIrq = 0x00000004u;
+  for (int i = 0; i < 4; ++i) {
+    camssBuf[0x00 + i] = static_cast<uint8_t>((camssHw >> (8 * i)) & 0xffu);
+    camssBuf[0x30 + i] = static_cast<uint8_t>((camssIrq >> (8 * i)) & 0xffu);
+    cciBuf[0x00 + i] = static_cast<uint8_t>((cciHw >> (8 * i)) & 0xffu);
+    cciBuf[0x40 + i] = static_cast<uint8_t>((cciIrq >> (8 * i)) & 0xffu);
+  }
+
+  y35a_cam_ro_window_ctx_t ctx;
+  y35a_cam_ro_window_clear(&ctx);
+  check(ctx.mapped == 0u, "window: cleared ctx is not mapped");
+
+  mock_reset_io_map();
+  mock_set_io_map(camssBuf, cciBuf, -1);
+  check(y35a_cam_ro_window_bind(&ctx) == Y35A_CAM_RO_WINDOW_OK,
+        "window: bind OK");
+  check(mock_io_map_calls() == 2u, "window: exactly two ml_io_map calls");
+  check(ctx.mapped == 1u && ctx.camss.va != 0 && ctx.cci.va != 0,
+        "window: both windows mapped");
+
+  uint32_t w = 0u;
+  check(y35a_cam_ro_window_read32(&ctx, 0x01b00000u, &w) == 0 &&
+            w == camssHw,
+        "window: CAMSS HW_VERSION word");
+  check(y35a_cam_ro_window_read32(&ctx, 0x01b00030u, &w) == 0 &&
+            w == camssIrq,
+        "window: CAMSS IRQ_STATUS word");
+  check(y35a_cam_ro_window_read32(&ctx, 0x01b0c000u, &w) == 0 &&
+            w == cciHw,
+        "window: CCI HW_VERSION word");
+  check(y35a_cam_ro_window_read32(&ctx, 0x01b0c040u, &w) == 0 &&
+            w == cciIrq,
+        "window: CCI IRQ_STATUS0 word");
+  check(y35a_cam_ro_window_read32(&ctx, 0x01b00ffcu, &w) == 0 &&
+            ctx.reads == 5u,
+        "window: last word of CAMSS window is readable");
+  check(y35a_cam_ro_window_read32(&ctx, 0x01b01000u, &w) ==
+                Y35A_CAM_RO_WINDOW_ERR_RANGE &&
+            ctx.rejects == 1u,
+        "window: first word past CAMSS window refused");
+  check(y35a_cam_ro_window_read32(&ctx, 0x01b0cffcu, &w) == 0 &&
+            ctx.reads == 6u,
+        "window: last word of CCI window is readable");
+  check(y35a_cam_ro_window_read32(&ctx, 0x01b0d000u, &w) ==
+                Y35A_CAM_RO_WINDOW_ERR_RANGE &&
+            ctx.rejects == 2u,
+        "window: first word past CCI window refused");
+  check(y35a_cam_ro_window_read32(&ctx, 0x01b00002u, &w) ==
+                Y35A_CAM_RO_WINDOW_ERR_RANGE &&
+            ctx.rejects == 3u,
+        "window: misaligned address refused");
+  check(y35a_cam_ro_window_read32(&ctx, 0x01b0bffcu, &w) ==
+                Y35A_CAM_RO_WINDOW_ERR_RANGE &&
+            ctx.rejects == 4u,
+        "window: gap before CCI window refused");
+  check(y35a_cam_ro_window_read32(&ctx, 0x00000000u, &w) ==
+                Y35A_CAM_RO_WINDOW_ERR_RANGE &&
+            ctx.rejects == 5u,
+        "window: address 0 refused");
+  check(y35a_cam_ro_window_read32(&ctx, 0x01b00000u, nullptr) ==
+                Y35A_CAM_RO_WINDOW_ERR_NULL &&
+            ctx.rejects == 6u,
+        "window: null output refused");
+  check(y35a_cam_ro_window_read32(nullptr, 0x01b00000u, &w) ==
+                Y35A_CAM_RO_WINDOW_ERR_NULL,
+        "window: null ctx refused");
+  check(ctx.reads == 6u, "window: refused reads do not count");
+
+  /* Second map failure: neither window stays mapped and the callback is
+   * refused. */
+  mock_reset_io_map();
+  mock_set_io_map(camssBuf, cciBuf, 1);
+  check(y35a_cam_ro_window_bind(&ctx) == Y35A_CAM_RO_WINDOW_ERR_MAP,
+        "window: CCI map failure reported");
+  check(ctx.mapped == 0u && ctx.camss.va == 0 && ctx.cci.va == 0,
+        "window: failed bind leaves no mapping");
+  check(y35a_cam_ro_window_read32(&ctx, 0x01b00000u, &w) ==
+                Y35A_CAM_RO_WINDOW_ERR_MAP,
+        "window: unmapped ctx refuses reads");
+
+  /* First map failure. */
+  mock_reset_io_map();
+  mock_set_io_map(camssBuf, cciBuf, 0);
+  check(y35a_cam_ro_window_bind(&ctx) == Y35A_CAM_RO_WINDOW_ERR_MAP,
+        "window: CAMSS map failure reported");
+  check(ctx.mapped == 0u && ctx.cci.va == 0, "window: no CCI map attempted");
+  check(mock_io_map_calls() == 1u, "window: one ml_io_map call on failure");
+}
+
+/* PD1502_DT candidate table: three dtb10.dts parts on master 0, no pinned
+ * chip-ID, verified=0, and no collision with the datasheet-only table. */
+void testPd1502CandidateTable() {
+  check(Y35A_CAM_CANDIDATE_COUNT == 3u, "cand: three dtb10.dts candidates");
+  check(Y35A_CAM_UNVERIFIED_DATASHEET_COUNT == 8u,
+        "cand: eight datasheet-only candidates kept apart");
+  for (size_t i = 0; i < Y35A_CAM_CANDIDATE_COUNT; ++i) {
+    const y35a_cam_candidate_t &c = y35a_cam_candidates[i];
+    check(c.cci_master == Y35A_CAM_MASTER_0, "cand: all on CCI master 0");
+    check(c.verified == Y35A_CAM_CAND_VERIFIED_0,
+          "cand: verified=0 explicit");
+    check(c.id_expect == 0u && c.id_mask == 0u,
+          "cand: no chip-ID pinned");
+    check(c.id_reg_hi == 0u && c.id_reg_lo == 0u,
+          "cand: chip-ID register 0x0000 (unverified)");
+    check(y35a_cam_addr_valid(c.addr7), "cand: 7-bit address in range");
+  }
+  check(std::strcmp(y35a_cam_candidates[0].part, "samsung_s5k3m2xx") == 0 &&
+            y35a_cam_candidates[0].addr7 == 0x5au &&
+            y35a_cam_candidates[0].slot == Y35A_CAM_SLOT_REAR,
+        "cand: rear samsung_s5k3m2xx at 0x5a");
+  check(std::strcmp(y35a_cam_candidates[1].part, "truly_s5k5e2") == 0 &&
+            y35a_cam_candidates[1].addr7 == 0x20u &&
+            y35a_cam_candidates[1].slot == Y35A_CAM_SLOT_FRONT,
+        "cand: front truly_s5k5e2 at 0x20");
+  check(std::strcmp(y35a_cam_candidates[2].part, "truly_cm9461") == 0 &&
+            y35a_cam_candidates[2].addr7 == 0x6cu,
+        "cand: truly_cm9461 at 0x6c");
+  for (size_t i = 0; i < Y35A_CAM_UNVERIFIED_DATASHEET_COUNT; ++i) {
+    const y35a_cam_candidate_t &d = y35a_cam_candidates_unverified_datasheet[i];
+    check(d.verified == Y35A_CAM_CAND_VERIFIED_0_UNVERIFIED_ALL,
+          "cand: datasheet entry marked fully unverified");
+  }
+  /* The three known dtb10.dts collisions live only in the unverified
+   * datasheet table: s5k3l6@0x20 (dtb10 0x20 is truly_s5k5e2), ov5670@0x6c
+   * (dtb10 0x6c is truly_cm9461), s5k5e2@0x10 (dtb10 0x20 is the real one).
+   * None of them appears in the shipped scan table. */
+  int s5k3l6 = 0, ov5670 = 0, s5k5e2 = 0;
+  for (size_t i = 0; i < Y35A_CAM_UNVERIFIED_DATASHEET_COUNT; ++i) {
+    const y35a_cam_candidate_t &d = y35a_cam_candidates_unverified_datasheet[i];
+    if (std::strcmp(d.part, "s5k3l6") == 0 && d.addr7 == 0x20u) ++s5k3l6;
+    if (std::strcmp(d.part, "ov5670") == 0 && d.addr7 == 0x6cu) ++ov5670;
+    if (std::strcmp(d.part, "s5k5e2") == 0 && d.addr7 == 0x10u) ++s5k5e2;
+  }
+  check(s5k3l6 == 1 && ov5670 == 1 && s5k5e2 == 1,
+        "cand: known dtb10 collisions confined to datasheet table");
+  check(Y35A_CAM_CANDIDATE_COUNT == 3u, "cand: shipped scan table stays 3");
+}
+
 void testZeroWriteSourceScan(const char *path) {
   std::ifstream in(path);
   check(in.good(), "scan: source file readable");
@@ -504,6 +762,9 @@ int main(int argc, char **argv) {
   testReadOnlyPipelineWithMockCallbacks();
   testCallbackErrors();
   testVfePingPongWithSyntheticVerifiedMode();
+  testRoWindowBind();
+  testRoWindowWiringEndToEnd();
+  testPd1502CandidateTable();
   if (argc >= 3) {
     testZeroWriteSourceScan(argv[1]);
     testZeroWriteSourceScan(argv[2]);

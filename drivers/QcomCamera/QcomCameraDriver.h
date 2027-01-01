@@ -30,6 +30,7 @@
 #include "y35a_camera_isp_config_core_v1.h"
 #include "y35a_camera_vfe_rdi_buf_core_v1.h"
 #include "y35a_camss_cci_ro_probe_v1.h"
+#include "y35a_cam_ro_paddr_window_v1.h"
 
 namespace qcom_camera_driver {
 
@@ -68,6 +69,12 @@ struct ReadOnlyConfig {
   const y35a_cam_vfe_buf_limits_t *vfe_limits;
   /* VFE output format (Y35A_CAM_VFE_BUF_FMT_RAW10 or NV12; 0 = auto). */
   uint8_t vfe_fmt;
+  /* Optional candidate-table override (host test only). nullptr or a zero
+   * count picks the shipped PD1502_DT table (y35a_cam_candidates), whose
+   * chip-ID fields are all 0x0000 and verified=0. A synthetic override may
+   * pin a chip-ID to exercise the ID-match and ISP-gate paths. */
+  const y35a_cam_candidate_t *candidates;
+  size_t candidate_count;
 };
 
 struct DriverStats {
@@ -179,6 +186,7 @@ class KimitkCameraRoDevice : public IOService {
   qcom_camera_driver::ReadOnlyConfig _cfg;
   qcom_camera_driver::PipelineSnapshot _snap;
   y35a_cam_vfe_buf_slot_t _vfeSlots[qcom_camera_driver::kPingPongSlots];
+  y35a_cam_ro_window_ctx_t _window;
   bool _started;
 };
 

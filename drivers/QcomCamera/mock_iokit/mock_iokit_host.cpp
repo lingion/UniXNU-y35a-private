@@ -70,6 +70,11 @@ int g_boot_present = 0;
 std::string g_last_boot_key;
 uint32_t g_boot_calls = 0;
 
+void *g_iomap_camss = nullptr;
+void *g_iomap_cci = nullptr;
+int g_iomap_fail_at = -1;
+uint32_t g_iomap_calls = 0;
+
 void *bufAlloc(size_t size) {
   g_buf_total++;
   g_buf_live++;
@@ -848,4 +853,38 @@ void mock_reset_boot_arg() {
   g_boot_calls = 0;
 }
 
+void mock_set_io_map(void *camss_buf, void *cci_buf, int fail_at) {
+  g_iomap_camss = camss_buf;
+  g_iomap_cci = cci_buf;
+  g_iomap_fail_at = fail_at;
+}
+
+uint32_t mock_io_map_calls() { return g_iomap_calls; }
+
+void mock_reset_io_map() {
+  g_iomap_camss = nullptr;
+  g_iomap_cci = nullptr;
+  g_iomap_fail_at = -1;
+  g_iomap_calls = 0;
+}
+
 }  // extern "C"
+
+/* xnu pexpert ml_io_map() host stand-in. Only the two 0x1000 camera windows
+ * are served; the host buffers are supplied by the test. */
+extern "C" vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size) {
+  const uint32_t call = g_iomap_calls++;
+  if (g_iomap_fail_at == static_cast<int>(call)) {
+    return 0;
+  }
+  if (size != 0x1000u) {
+    return 0;
+  }
+  if (phys_addr == 0x01b00000u) {
+    return reinterpret_cast<vm_offset_t>(g_iomap_camss);
+  }
+  if (phys_addr == 0x01b0c000u) {
+    return reinterpret_cast<vm_offset_t>(g_iomap_cci);
+  }
+  return 0;
+}

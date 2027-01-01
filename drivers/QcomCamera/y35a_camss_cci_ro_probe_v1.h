@@ -42,9 +42,10 @@ extern "C" {
 #define Y35A_CAMSS_BASE ((uint32_t)0x01b00000u) /* UNVERIFIED_ON_PD1502 */
 #define Y35A_CCI_BASE ((uint32_t)0x01b0c000u)   /* UNVERIFIED_ON_PD1502 */
 
-/* Block windows used for bounds checks. UNVERIFIED_ON_PD1502. */
+/* Block windows used for bounds checks. */
 #define Y35A_CAMSS_WINDOW_SIZE ((uint32_t)0x00010000u) /* UNVERIFIED_ON_PD1502 */
-#define Y35A_CCI_WINDOW_SIZE ((uint32_t)0x00010000u)   /* UNVERIFIED_ON_PD1502 */
+/* PD1502_DT: dtb10.dts qcom,cci@1b0c000 reg = <0x1b0c000 0x1000>. */
+#define Y35A_CCI_WINDOW_SIZE ((uint32_t)0x00001000u)
 
 /* CCI two I2C master offsets from Y35A_CCI_BASE. UNVERIFIED_ON_PD1502. */
 #define Y35A_CCI_I2C_M0_OFF ((uint32_t)0x000u) /* UNVERIFIED_ON_PD1502 */

@@ -38,6 +38,23 @@ extern "C" {
 #define Y35A_CAM_SLOT_REAR 0u
 #define Y35A_CAM_SLOT_FRONT 1u
 
+/* CCI I2C master index carried by each candidate (dtb10.dts: every
+ * qcom,cci-master property is <0x00>; there is no master 1 on PD1502). */
+#define Y35A_CAM_MASTER_0 0u
+#define Y35A_CAM_MASTER_1 1u
+
+/* Per-candidate provenance, explicit and never inferred.
+ *   Y35A_CAM_CAND_VERIFIED_0: slot, part, addr7 and cci-master are
+ *     PD1502_DT (dtb10.dts qcom,eeprom / qcom,camera nodes). The chip-ID
+ *     register and expected ID are NOT pinned (0x0000 / 0x0000) because the
+ *     device tree carries no chip-ID register, so an ACK is all the probe
+ *     can claim and no ID match is ever counted.
+ *   Y35A_CAM_CAND_VERIFIED_0_UNVERIFIED_ALL: nothing about this entry has
+ *     a PD1502 source; address and chip-ID come from public datasheets.
+ *     Such entries are excluded from the PD1502 scan table below. */
+#define Y35A_CAM_CAND_VERIFIED_0 0u
+#define Y35A_CAM_CAND_VERIFIED_0_UNVERIFIED_ALL 0u
+
 /* Chip-ID width in bytes on CCI. 16-bit reads are the default; a few parts
  * expose an 8-bit ID only, which is read as a single byte into the low half.
  * UNVERIFIED_ON_PD1502. */
@@ -47,39 +64,81 @@ extern "C" {
 typedef struct {
     const char *part;    /* sensor part number, for logs */
     uint8_t slot;        /* Y35A_CAM_SLOT_*; UNVERIFIED_ON_PD1502 */
+    uint8_t cci_master;  /* Y35A_CAM_MASTER_*; UNVERIFIED_ON_PD1502 */
     uint8_t addr7;       /* 7-bit CCI address; UNVERIFIED_ON_PD1502 */
     uint8_t id_reg_hi;   /* chip-ID register, high byte; UNVERIFIED */
     uint8_t id_reg_lo;   /* chip-ID register, low byte; UNVERIFIED */
     uint16_t id_expect;  /* expected ID, 0 means "not pinned"; UNVERIFIED */
     uint16_t id_mask;    /* 0xffff exact, 0xfff0 ignore low nibble */
     uint8_t id_width;    /* Y35A_CAM_ID_WIDTH_* */
+    uint8_t verified;    /* 1 only after a PD1502 device check; 0 here */
 } y35a_cam_candidate_t;
 
-/* Common MSM8916-era camera sensors. Addresses and IDs are the usual values
- * from public datasheets; none is confirmed on a PD1502 device. */
+/* PD1502_DT (dtb10.dts) sensors. All on CCI master 0.
+ *   samsung_s5k3m2xx   qcom,eeprom@0  reg 0x5a  slave-addr 0x5a  (rear)
+ *   truly_s5k5e2       qcom,eeprom@2  reg 0x02  slave-addr 0x20  (front)
+ *   truly_cm9461       qcom,eeprom@6d reg 0x6d  slave-addr 0x6c  (no camera
+ *     node references it: isolated in the vendor tree, kept as a candidate
+ *     with slot REAR and verified=0 until a device sample says which part
+ *     is fitted)
+ * The slot values come from qcom,camera@0 (sensor-position 0 = rear,
+ * eeprom-src 0x54 -> eeprom@0) and qcom,camera@1 (sensor-position 1 =
+ * front, eeprom-src 0x56 -> eeprom@2). The chip-ID register and expected
+ * ID are UNVERIFIED_ON_PD1502: dtb10.dts carries no chip-ID register, so
+ * id_reg_hi/id_reg_lo are 0x00 and id_expect/id_mask are 0x0000 and every
+ * entry carries verified=0. */
 static const y35a_cam_candidate_t y35a_cam_candidates[] = {
-    /* Rear */
-    {"ov13850",  Y35A_CAM_SLOT_REAR,  (uint8_t)0x10, (uint8_t)0x30,
-     (uint8_t)0x0A, (uint16_t)0x1385, (uint16_t)0xffff, Y35A_CAM_ID_WIDTH_16},
-    {"imx214",   Y35A_CAM_SLOT_REAR,  (uint8_t)0x1A, (uint8_t)0x00,
-     (uint8_t)0x16, (uint16_t)0x0214, (uint16_t)0xffff, Y35A_CAM_ID_WIDTH_16},
-    {"ov5648",   Y35A_CAM_SLOT_REAR,  (uint8_t)0x36, (uint8_t)0x30,
-     (uint8_t)0x0A, (uint16_t)0x5648, (uint16_t)0xffff, Y35A_CAM_ID_WIDTH_16},
-    {"s5k3l6",   Y35A_CAM_SLOT_REAR,  (uint8_t)0x20, (uint8_t)0x00,
-     (uint8_t)0x00, (uint16_t)0x30C6, (uint16_t)0xffff, Y35A_CAM_ID_WIDTH_16},
-    /* Front */
-    {"ov5670",   Y35A_CAM_SLOT_FRONT, (uint8_t)0x6C, (uint8_t)0x30,
-     (uint8_t)0x0A, (uint16_t)0x5670, (uint16_t)0xffff, Y35A_CAM_ID_WIDTH_16},
-    {"ov5645",   Y35A_CAM_SLOT_FRONT, (uint8_t)0x3C, (uint8_t)0x30,
-     (uint8_t)0x0A, (uint16_t)0x5645, (uint16_t)0xffff, Y35A_CAM_ID_WIDTH_16},
-    {"gc2355",   Y35A_CAM_SLOT_FRONT, (uint8_t)0x42, (uint8_t)0xF0,
-     (uint8_t)0xF1, (uint16_t)0x0000, (uint16_t)0x0000, Y35A_CAM_ID_WIDTH_8},
-    {"s5k5e2",   Y35A_CAM_SLOT_FRONT, (uint8_t)0x10, (uint8_t)0x00,
-     (uint8_t)0x00, (uint16_t)0x0000, (uint16_t)0x0000, Y35A_CAM_ID_WIDTH_16},
+    {"samsung_s5k3m2xx", Y35A_CAM_SLOT_REAR, Y35A_CAM_MASTER_0,
+     (uint8_t)0x5a, (uint8_t)0x00, (uint8_t)0x00, (uint16_t)0x0000,
+     (uint16_t)0x0000, Y35A_CAM_ID_WIDTH_16, Y35A_CAM_CAND_VERIFIED_0},
+    {"truly_s5k5e2", Y35A_CAM_SLOT_FRONT, Y35A_CAM_MASTER_0,
+     (uint8_t)0x20, (uint8_t)0x00, (uint8_t)0x00, (uint16_t)0x0000,
+     (uint16_t)0x0000, Y35A_CAM_ID_WIDTH_16, Y35A_CAM_CAND_VERIFIED_0},
+    {"truly_cm9461", Y35A_CAM_SLOT_REAR, Y35A_CAM_MASTER_0,
+     (uint8_t)0x6c, (uint8_t)0x00, (uint8_t)0x00, (uint16_t)0x0000,
+     (uint16_t)0x0000, Y35A_CAM_ID_WIDTH_16, Y35A_CAM_CAND_VERIFIED_0},
 };
 
 #define Y35A_CAM_CANDIDATE_COUNT \
     (sizeof(y35a_cam_candidates) / sizeof(y35a_cam_candidates[0]))
+
+/* The eight generic MSM8916 candidates (ov13850 0x10, imx214 0x1a, ov5648
+ * 0x36, s5k3l6 0x20, ov5670 0x6c, ov5645 0x3c, gc2355 0x42, s5k5e2 0x10)
+ * are NOT part of the PD1502 scan table: dtb10.dts has no node for six of
+ * them, and the other two (s5k3l6 at 0x20, ov5670 at 0x6c) collide with
+ * the device-tree addresses of truly_s5k5e2 and truly_cm9461. They are
+ * kept only as a clearly separated, explicitly unverified reference table
+ * that no scan path uses. */
+static const y35a_cam_candidate_t y35a_cam_candidates_unverified_datasheet[] = {
+    {"ov13850", Y35A_CAM_SLOT_REAR, Y35A_CAM_MASTER_0, (uint8_t)0x10,
+     (uint8_t)0x30, (uint8_t)0x0A, (uint16_t)0x1385, (uint16_t)0xffff,
+     Y35A_CAM_ID_WIDTH_16, Y35A_CAM_CAND_VERIFIED_0_UNVERIFIED_ALL},
+    {"imx214", Y35A_CAM_SLOT_REAR, Y35A_CAM_MASTER_0, (uint8_t)0x1A,
+     (uint8_t)0x00, (uint8_t)0x16, (uint16_t)0x0214, (uint16_t)0xffff,
+     Y35A_CAM_ID_WIDTH_16, Y35A_CAM_CAND_VERIFIED_0_UNVERIFIED_ALL},
+    {"ov5648", Y35A_CAM_SLOT_REAR, Y35A_CAM_MASTER_0, (uint8_t)0x36,
+     (uint8_t)0x30, (uint8_t)0x0A, (uint16_t)0x5648, (uint16_t)0xffff,
+     Y35A_CAM_ID_WIDTH_16, Y35A_CAM_CAND_VERIFIED_0_UNVERIFIED_ALL},
+    {"s5k3l6", Y35A_CAM_SLOT_REAR, Y35A_CAM_MASTER_0, (uint8_t)0x20,
+     (uint8_t)0x00, (uint8_t)0x00, (uint16_t)0x30C6, (uint16_t)0xffff,
+     Y35A_CAM_ID_WIDTH_16, Y35A_CAM_CAND_VERIFIED_0_UNVERIFIED_ALL},
+    {"ov5670", Y35A_CAM_SLOT_FRONT, Y35A_CAM_MASTER_0, (uint8_t)0x6C,
+     (uint8_t)0x30, (uint8_t)0x0A, (uint16_t)0x5670, (uint16_t)0xffff,
+     Y35A_CAM_ID_WIDTH_16, Y35A_CAM_CAND_VERIFIED_0_UNVERIFIED_ALL},
+    {"ov5645", Y35A_CAM_SLOT_FRONT, Y35A_CAM_MASTER_0, (uint8_t)0x3C,
+     (uint8_t)0x30, (uint8_t)0x0A, (uint16_t)0x5645, (uint16_t)0xffff,
+     Y35A_CAM_ID_WIDTH_16, Y35A_CAM_CAND_VERIFIED_0_UNVERIFIED_ALL},
+    {"gc2355", Y35A_CAM_SLOT_FRONT, Y35A_CAM_MASTER_0, (uint8_t)0x42,
+     (uint8_t)0xF0, (uint8_t)0xF1, (uint16_t)0x0000, (uint16_t)0x0000,
+     Y35A_CAM_ID_WIDTH_8, Y35A_CAM_CAND_VERIFIED_0_UNVERIFIED_ALL},
+    {"s5k5e2", Y35A_CAM_SLOT_FRONT, Y35A_CAM_MASTER_0, (uint8_t)0x10,
+     (uint8_t)0x00, (uint8_t)0x00, (uint16_t)0x0000, (uint16_t)0x0000,
+     Y35A_CAM_ID_WIDTH_16, Y35A_CAM_CAND_VERIFIED_0_UNVERIFIED_ALL},
+};
+
+#define Y35A_CAM_UNVERIFIED_DATASHEET_COUNT \
+    (sizeof(y35a_cam_candidates_unverified_datasheet) / \
+     sizeof(y35a_cam_candidates_unverified_datasheet[0]))
 
 /* ---- Error and status codes --------------------------------------------- */
 
@@ -252,6 +311,10 @@ static inline int y35a_cam_scan_step(y35a_cam_scan_t *s,
 
         ++s->index;
         if (s->slot_filter != 0xffu && c->slot != s->slot_filter)
+            continue;
+        /* dtb10.dts: every qcom,cci-master is <0x00>; a candidate bound to
+         * another master is skipped, never probed on the wrong bus. */
+        if (c->cci_master != s->master)
             continue;
         /* An 8-bit ID is read with the same 16-bit callback; the
          * implementation returns the byte in the low half. */

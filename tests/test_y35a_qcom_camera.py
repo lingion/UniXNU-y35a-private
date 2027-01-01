@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -33,11 +34,16 @@ CAMERA_FILES = [
     "y35a_camera_cci_sensor_scan_v1.h",
     "y35a_camera_isp_config_core_v1.h",
     "y35a_camera_vfe_rdi_buf_core_v1.h",
+    "y35a_cam_ro_paddr_window_v1.h",
 ]
 FORBIDDEN_TOKENS = [
     "writel", "readl", "mmio_write", "i2c_write", "malloc", "calloc",
     "realloc", "mmap", "asm(", "__asm", "ml_io_map",
 ]
+# The read-only window binder is the single source that declares and calls
+# the ml_io_map read hook: one extern declaration plus the two window calls.
+WINDOW_HEADER = "y35a_cam_ro_paddr_window_v1.h"
+ML_IO_MAP_COUNT_IN_WINDOW = 3
 
 PRE_0011_FIXTURE = (
     "".join(f"// pad line {i}\n" for i in range(1, 121))
@@ -95,8 +101,13 @@ def test_camera_zero_mmio_write_and_allowlist():
     for name in CAMERA_FILES:
         code = _strip_comments((DRV / name).read_text())
         for tok in FORBIDDEN_TOKENS:
+            if name == WINDOW_HEADER and tok == "ml_io_map":
+                continue
             assert tok not in code, f"forbidden token {tok!r} in {name}"
         assert re.search(r"(^|[^A-Za-z_])volatile([^A-Za-z_]|$)", code) is None, name
+    window_code = _strip_comments((DRV / WINDOW_HEADER).read_text())
+    assert window_code.count("ml_io_map") == ML_IO_MAP_COUNT_IN_WINDOW
+    assert "_ml_io_map" in BUNDLE.ALLOWED_UNDEFINED_PREFIXES
     for sym in ("___stack_chk_fail", "___stack_chk_guard", "_IOLock", "_IOLog"):
         assert sym in BUNDLE.ALLOWED_UNDEFINED_PREFIXES
     assert BUNDLE.PERSONALITY_STACK_ANCHOR == "XNU_NATIVE_GPU_A306"
@@ -164,6 +175,46 @@ def test_camera_workflow_contract():
     assert "macos-15-intel" in raw
     assert "validate_camera_driver_manifest" in raw
     assert "_native_qcom_camera_stats" in raw
+
+
+def _token_scan_step() -> str:
+    doc = yaml.safe_load(WF_PATH.read_text())
+    step = next(s for s in doc["jobs"]["contracts"]["steps"]
+                if s.get("name") == "Camera zero-MMIO/I2C-write token scan (code only)")
+    return step["run"]
+
+
+def test_camera_workflow_token_scan_covers_window_header(tmp_path):
+    script = _token_scan_step()
+    listed = re.search(r"for f in ([^;]+); do", script).group(1).split()
+    assert set(listed) == set(CAMERA_FILES), listed
+    assert WINDOW_HEADER in listed
+    assert f'[ "$f" = {WINDOW_HEADER} ]' in script
+    assert f'[ "$n" != "{ML_IO_MAP_COUNT_IN_WINDOW}" ]' in script
+
+    env = dict(os.environ, RUNNER_TEMP=str(tmp_path), GITHUB_WORKSPACE=str(ROOT))
+    res = subprocess.run(["bash", "-c", script], cwd=ROOT, env=env,
+                         capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert (tmp_path / f"{WINDOW_HEADER}.code").is_file()
+
+
+def test_camera_source_closure_includes_window_header():
+    entries = BUNDLE.source_closure(ROOT)
+    paths = [e["path"] for e in entries]
+    assert len(paths) == len(CAMERA_FILES) + 1
+    for name in CAMERA_FILES:
+        assert f"drivers/QcomCamera/{name}" in paths, name
+    window = next(e for e in entries if e["path"].endswith(WINDOW_HEADER))
+    assert window["component"] == "QcomCamera"
+    assert window["sha256"] == _sha256(DRV / WINDOW_HEADER)
+    assert window["size"] == (DRV / WINDOW_HEADER).stat().st_size
+    assert list(BUNDLE.COMPONENTS["QcomCamera"]["files"]) == [
+        f"drivers/QcomCamera/{name}" for name in CAMERA_FILES
+    ]
+    arm_builder = _load("build_arm_driver_4903_cam",
+                        ROOT / "scripts/y35a/build_arm_driver_4903.py")
+    assert tuple(arm_builder.COMPONENT_SOURCES["QcomCamera"]) == tuple(CAMERA_FILES)
 
 
 @pytest.mark.parametrize("std", ["c++11", "c++14", "c++17"])

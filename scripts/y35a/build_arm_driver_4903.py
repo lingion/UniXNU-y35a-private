@@ -84,7 +84,8 @@ COMPONENT_SOURCES = {
                    'y35a_camss_cci_ro_probe_v1.h',
                    'y35a_camera_cci_sensor_scan_v1.h',
                    'y35a_camera_isp_config_core_v1.h',
-                   'y35a_camera_vfe_rdi_buf_core_v1.h'),
+                   'y35a_camera_vfe_rdi_buf_core_v1.h',
+                   'y35a_cam_ro_paddr_window_v1.h'),
     'QcomWcnssWifi': ('QcomWcnssRoDevice.cpp', 'QcomWcnssRoDevice.h',
                       'QcomWcnssRoCore.h'),
 }

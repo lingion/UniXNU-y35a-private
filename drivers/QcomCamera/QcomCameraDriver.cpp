@@ -19,6 +19,7 @@
 #include <pexpert/pexpert.h>
 
 #include "QcomCameraDriver.h"
+#include "y35a_cam_ro_paddr_window_v1.h"
 
 extern "C" {
 qcom_camera_driver::DriverStats native_qcom_camera_stats = {};
@@ -43,8 +44,15 @@ const char kLogUnverifiedCamss[] =
     "UNVERIFIED_ON_PD1502: CAMSS 0x01b00000, CCI 0x01b0c000, masters +0x0/"
     "+0x400, and register offsets are generic MSM8916 layout only";
 const char kLogUnverifiedSensors[] =
-    "UNVERIFIED_ON_PD1502: all 8 CCI sensor candidates, addresses, and "
-    "chip-ID registers are unconfirmed on PD1502";
+    "UNVERIFIED_ON_PD1502: dtb10.dts names s5k3m2xx@0x5a, s5k5e2@0x20 and "
+    "cm9461@0x6c on CCI master 0 only; their chip-ID registers and the 8 "
+    "datasheet candidates are unconfirmed on PD1502";
+const char kLogWindowBindFailed[] =
+    "camss/cci window bind failed: io map returned no mapping, probe stays "
+    "closed with e=-2201";
+const char kLogWindowBound[] =
+    "camss/cci 0x1000 windows bound read-only via io map (offsets still "
+    "UNVERIFIED_ON_PD1502)";
 const char kLogUnverifiedIsp[] =
     "UNVERIFIED_ON_PD1502: ISP lanes, MCLK/PCLK bounds, 64B pitch align, "
     "and mode table entries all carry verified=0";
@@ -151,6 +159,7 @@ bool KimitkCameraRoDevice::init(OSDictionary *dictionary) {
   qcom_camera_driver::zeroBytes(&_snap, sizeof(_snap));
   qcom_camera_driver::zeroBytes(_vfeSlots, sizeof(_vfeSlots));
   _snap.vfe_queue.active = Y35A_CAM_VFE_BUF_SLOT_NONE;
+  y35a_cam_ro_window_clear(&_window);
   _started = false;
   return super::init(dictionary);
 }
@@ -215,6 +224,23 @@ bool KimitkCameraRoDevice::start(IOService *provider) {
   _lock = IOLockAlloc();
   if (_lock == nullptr) {
     return failStart(provider);
+  }
+
+  /* Read-only wiring: when no caller-supplied MMIO callback was configured
+   * (configureReadOnly() before start()), bind the two 0x1000 PD1502_DT
+   * windows (CAMSS 0x01b00000, CCI 0x01b0c000) through ml_io_map() and
+   * expose only the bounded 32-bit load. Map failure leaves the callback
+   * null, so the probes keep failing closed with e=-2201. */
+  if (_cfg.mmio_read32 == nullptr) {
+    if (y35a_cam_ro_window_bind(&_window) == Y35A_CAM_RO_WINDOW_OK) {
+      _cfg.mmio_read32 = &y35a_cam_ro_window_read32;
+      _cfg.mmio_ctx = &_window;
+      if (budgetAllow(kLogStart)) {
+        IOLog("%s%s\n", kLogPrefix, kLogWindowBound);
+      }
+    } else if (budgetAllow(kLogStart)) {
+      IOLog("%s%s\n", kLogPrefix, kLogWindowBindFailed);
+    }
   }
 
   runReadOnlyPipeline();
@@ -282,6 +308,16 @@ void KimitkCameraRoDevice::runCamssAndCciProbes() {
 void KimitkCameraRoDevice::runSensorScans() {
   using namespace qcom_camera_driver;
 
+  /* Shipped table: the PD1502_DT candidates, every chip-ID field 0x0000
+   * and verified=0. A host test may pass a synthetic override to exercise
+   * the ID-match path; the driver never invents one. */
+  const y35a_cam_candidate_t *cands = y35a_cam_candidates;
+  size_t cand_count = Y35A_CAM_CANDIDATE_COUNT;
+  if (_cfg.candidates != nullptr && _cfg.candidate_count > 0u) {
+    cands = _cfg.candidates;
+    cand_count = _cfg.candidate_count;
+  }
+
   y35a_cam_ready_t ready;
   ready.cci_clk_ready = _cfg.cci_clk_ready;
   ready.sensor_power_ready = _cfg.sensor_power_ready;
@@ -290,8 +326,8 @@ void KimitkCameraRoDevice::runSensorScans() {
                                                                        : 0u;
 
   /* Master 0 (rear/front candidates filtered by table slot or 0xff all). */
-  if (y35a_cam_scan_init(&_snap.scan_m0, y35a_cam_candidates,
-                         Y35A_CAM_CANDIDATE_COUNT, 0u, 0xffu, &ready) == 0) {
+  if (y35a_cam_scan_init(&_snap.scan_m0, cands, cand_count,
+                         Y35A_CAM_MASTER_0, 0xffu, &ready) == 0) {
     native_qcom_camera_stats.scan_runs++;
     if (_snap.scan_m0.state == Y35A_CAM_ST_SKIPPED) {
       native_qcom_camera_stats.scan_skipped++;
@@ -312,8 +348,8 @@ void KimitkCameraRoDevice::runSensorScans() {
   }
 
   /* Master 1. */
-  if (y35a_cam_scan_init(&_snap.scan_m1, y35a_cam_candidates,
-                         Y35A_CAM_CANDIDATE_COUNT, 1u, 0xffu, &ready) == 0) {
+  if (y35a_cam_scan_init(&_snap.scan_m1, cands, cand_count,
+                         Y35A_CAM_MASTER_1, 0xffu, &ready) == 0) {
     native_qcom_camera_stats.scan_runs++;
     if (_snap.scan_m1.state == Y35A_CAM_ST_SKIPPED) {
       native_qcom_camera_stats.scan_skipped++;
@@ -457,6 +493,17 @@ bool KimitkCameraRoDevice::publishProperties() {
     return false;
   }
   if (!setProperty("y35a-cam-cci-ok", _snap.cci_raw.ok != 0)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-ro-window-mapped", _window.mapped != 0u)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-ro-window-reads",
+                   static_cast<unsigned long long>(_window.reads), 32u)) {
+    return false;
+  }
+  if (!setProperty("y35a-cam-ro-window-rejects",
+                   static_cast<unsigned long long>(_window.rejects), 32u)) {
     return false;
   }
   if (!setProperty("y35a-cam-camss-hw-ver",
