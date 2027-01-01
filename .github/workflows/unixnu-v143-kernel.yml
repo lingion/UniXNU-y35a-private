@@ -381,7 +381,7 @@ jobs:
           from pathlib import Path
           pin = json.loads(Path(sys.argv[1]).read_text())["input_driver_artifact"]
           root = Path(sys.argv[2])
-          a = root / pin["archive"]["path"]
+          a = root / pin["archive"]["name"]
           b = root / pin["bundle_manifest"]["path"]
           if hashlib.sha256(a.read_bytes()).hexdigest() != pin["archive"]["sha256"] or a.stat().st_size != pin["archive"]["size"]:
               raise SystemExit("InputBundle archive does not match manifest pin")
