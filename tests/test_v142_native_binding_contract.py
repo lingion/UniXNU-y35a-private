@@ -6,7 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / 'ci/native-build-manifest.r208-ios12-bringup-v142-unified.json'
-SOURCE = 'deb2a9732bf6b96c6bce804aa7249dcc5b4c6d63'
+SOURCE = '371085883601fafcf59d571bf7561dc4c443caec'
 CONSUMED = ('audio', 'battery', 'gpu', 'camera', 'input', 'wifi', 'display', 'keystore', 'storage')
 
 def load(path):

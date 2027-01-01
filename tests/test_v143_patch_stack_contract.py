@@ -35,3 +35,15 @@ def test_isolated_builder_stages_local_includes(channel, component):
     builder = load('scripts/y35a/build_arm_driver_4903.py')
     assert_local_include_closure(builder.component_source_files(component) +
                                builder.component_dependency_headers(component))
+
+
+@pytest.mark.parametrize('suffix', ['phase1', 'unified'])
+def test_bound_storage_sources_match_current_producer(suffix):
+    import hashlib
+    import json
+    m = json.loads((ROOT / ('ci/native-build-manifest.r208-ios12-bringup-v142-' + suffix + '.json')).read_text())
+    for driver in m['driver_artifact']['drivers']:
+        for path, digest in driver['source_files'].items():
+            assert hashlib.sha256((ROOT / path).read_bytes()).hexdigest() == digest, path
+    historical = ROOT / 'ci/v142-bound-artifacts.json'
+    assert hashlib.sha256(historical.read_bytes()).hexdigest() == '0543a5b6f883594ba60717d98f7a1002bf28dc0bf180a7e97d6b6403ec561477'

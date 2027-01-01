@@ -31,6 +31,8 @@ def test_v142_extends_all_164_v141_patches_without_reordering():
     assert provenance['m7_bringup']['patch_count'] == len(provenance['patches']) == 166
     assert provenance['m7_bringup'] == manifest['m7_bringup']
     state = manifest['_v142_preparation']
-    assert state['status'] == 'PHASE1_SOURCE_ONLY_BUNDLE_REBIND_PENDING'
+    assert state['status'] == 'READY_FOR_CI'
+    assert manifest['_v143_preparation']['status'] == 'READY_FOR_CI'
+    assert manifest['phase1_artifact_receipts']['path'] == 'ci/v143-bound-artifacts.json'
     assert state['device_run_allowed'] is False and state['native_kernel_built'] is False
     assert hashlib.sha256(base_path.read_bytes()).hexdigest() == state['base_manifest_sha256']
