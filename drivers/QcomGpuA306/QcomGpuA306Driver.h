@@ -106,7 +106,8 @@ enum : uint32_t {
   kFlagRoCallbackBound = 1u << 0,
   kFlagCbCalled = 1u << 1,
   kFlagCbCriteriaPass = 1u << 2,
-  kFlagRoProbePassed = 1u << 3
+  kFlagRoProbePassed = 1u << 3,
+  kFlagClocksBound = 1u << 4
 };
 
 /* Boot-arg parser callback (defaults to PE_parse_boot_argn). boot_args, when
@@ -126,9 +127,13 @@ struct Read32Ops {
   uint32_t rbbm_idle_mask;   /* 0 => preset UNVERIFIED mask */
   uint32_t rbbm_idle_value;
   uint32_t chip_id_pa;       /* 0 => no register read (default) */
-  uint32_t dt_chip_id;       /* 0 => preset Y35A_A306_GPU_RO_CHIP_ID_EXPECTED */
+  uint32_t dt_chip_id;       /* 0 => absent DT input; never expected/readback */
   uint32_t expected_chip_id; /* 0 => preset Y35A_A306_GPU_RO_CHIP_ID_EXPECTED */
-  unsigned probe_s2cr;       /* 1 => read S2CR0/1 + CBNDX-derived CBAR */
+  unsigned probe_s2cr;       /* retained legacy input; Stage-2 does not probe CB */
+  uint32_t gtcu_iface_pa;    /* sixth clock CBCR; 0 => UNBOUND, refuse with 0 reads */
+  /* Defaults to all-zero gates; the binder must supply independently reviewed
+   * evidence, parent/sixth-clock confirmation and a bounded monotonic clock. */
+  y35a_a306_gpu_ro_s2_request stage2;
 };
 
 /* Optional pre-start override for the in-memory shadow ring geometry. */
@@ -154,6 +159,7 @@ struct DriverStats {
   uint32_t ro_pass;
   uint32_t ro_fail;
   uint32_t ro_unbound;
+  uint32_t ro_clk_unbound;
   uint32_t client_open;
   uint32_t client_open_refused;
   uint32_t client_close;
@@ -227,6 +233,7 @@ class QcomGpuA306Device : public IOService {
   qcom_gpu_a306_driver::ShadowFenceSlot *shadowFenceSlotLocked() { return &_shadowFence; }
   const y35a_a306_gpu_ro_result *roResultLocked() const { return &_roResult; }
   bool roCallbackBoundLocked() const { return _roBound; }
+  const a306_s2_context *stage2ResultLocked() const { return &_stage2Result; }
 
   /* v140 UserClient contract state (RAM-only, no MMIO). The state owns its
    * own ring copy and fence word; it never shares the RO shell's shadow ring.
@@ -258,6 +265,7 @@ class QcomGpuA306Device : public IOService {
   bool _roBound;
   bool _roProbeAttempted;
   y35a_a306_gpu_ro_result _roResult;
+  a306_s2_context _stage2Result;
   char _roLine[Y35A_A306_GPU_RO_LINE_CAP];
   size_t _roLineLen;
 

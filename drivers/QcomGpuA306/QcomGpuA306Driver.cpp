@@ -252,7 +252,9 @@ bool QcomGpuA306Device::init(OSDictionary *dictionary) {
   _roBound = false;
   _roProbeAttempted = false;
   y35a_a306_gpu_ro_zero(&_roResult);
-  _roResult.status = Y35A_A306_GPU_RO_STOP_READ_ERROR;
+  /* No callback is bound yet: "unbound", not a hardware read failure. */
+  _roResult.status = Y35A_A306_GPU_RO_STOP_CALLBACK_UNBOUND;
+  a306_s2_init(&_stage2Result);
   zeroBytes(_roLine, sizeof(_roLine));
   _roLineLen = 0u;
 
@@ -533,7 +535,9 @@ void QcomGpuA306Device::runRoProbeLocked() {
   y35a_a306_gpu_ro_zero(&_roResult);
 
   if (!_roBound || _readOps.read32 == nullptr) {
-    _roResult.status = Y35A_A306_GPU_RO_STOP_READ_ERROR;
+    /* Distinguish "callback never bound" from a hardware zero: no bus read
+     * was attempted, so no value is reported (reads stays 0). */
+    _roResult.status = Y35A_A306_GPU_RO_STOP_CALLBACK_UNBOUND;
     _roResult.stage = Y35A_A306_GPU_RO_STAGE_NONE;
     native_qcom_gpu_a306_stats.ro_unbound++;
     native_qcom_gpu_a306_stats.ro_fail++;
@@ -561,12 +565,30 @@ void QcomGpuA306Device::runRoProbeLocked() {
     ctx.expected_chip_id = _readOps.expected_chip_id;
   }
   ctx.probe_s2cr = _readOps.probe_s2cr;
+  /* Sixth clock slot: default 0 means UNBOUND, so the probe fails closed
+   * with CLOCK_UNBOUND and zero bus reads until the caller attests a
+   * verified gtcu_iface CBCR address. */
+  ctx.gtcu_iface_pa = _readOps.gtcu_iface_pa;
 
+  /* Compile-time dispatch. Default (A306_S2_PLAN_ENABLE != 1) keeps the
+   * legacy six-clock fail-closed verifier. Only an explicit
+   * -DA306_S2_PLAN_ENABLE=1 build routes through the Stage-2 observation
+   * bridge (caller-attested evidence, paired bounded samples, GDSC and
+   * RBBM_CHIP_ID gates). An observation match does not authorize SMMU,
+   * firmware or hardware submit. */
+#if A306_S2_PLAN_ENABLE == 1
+  const y35a_a306_gpu_ro_status rc = y35a_a306_gpu_ro_verify_stage2(
+      &ctx, &_readOps.stage2, &_stage2Result, &_roResult);
+#else
   const y35a_a306_gpu_ro_status rc = y35a_a306_gpu_ro_verify(&ctx, &_roResult);
+#endif
   if (rc == Y35A_A306_GPU_RO_OK) {
     native_qcom_gpu_a306_stats.ro_pass++;
   } else {
     native_qcom_gpu_a306_stats.ro_fail++;
+    if (rc == Y35A_A306_GPU_RO_CLOCK_UNBOUND) {
+      native_qcom_gpu_a306_stats.ro_clk_unbound++;
+    }
   }
   _roLineLen = y35a_a306_gpu_ro_line(&_roResult, _roLine, sizeof(_roLine));
 }
@@ -588,6 +610,9 @@ void QcomGpuA306Device::encodeStatusSnapshotLocked(
   }
   if (_roResult.status == Y35A_A306_GPU_RO_OK) {
     flags |= kFlagRoProbePassed;
+  }
+  if (_roResult.clocks_bound == Y35A_A306_GPU_RO_CLOCK_COUNT) {
+    flags |= kFlagClocksBound;
   }
 
   storeLe32(out + 0u, kSnapshotVersion);
@@ -621,7 +646,7 @@ void QcomGpuA306Device::encodeStatusSnapshotLocked(
   storeLe32(out + 112u, _ring.hung ? 1u : 0u);
   storeLe32(out + 116u, _ring.retired_token);
   storeLe32(out + 120u, flags);
-  storeLe32(out + 124u, 0u);
+  storeLe32(out + 124u, 0u); /* reserved; layout kept byte-stable */
 }
 
 void QcomGpuA306Device::encodeRingSnapshotLocked(
@@ -744,7 +769,16 @@ bool QcomGpuA306Device::publishRoSnapshotPropertiesLocked() {
   ok = ok && setDictU32(ro, "RoStage", static_cast<uint32_t>(_roResult.stage));
   ok = ok && setDictU32(ro, "RoReads", static_cast<uint32_t>(_roResult.reads));
   ok = ok && setDictU32(ro, "GdscValue", _roResult.gdsc);
+  ok = ok && setDictBool(ro, "GdscObserved", _roResult.gdsc_checked == 1u);
+  ok = ok && setDictBool(ro, "RbbmObserved", _roResult.rbbm_checked == 1u);
+  ok = ok && setDictBool(ro, "ChipRegisterObserved", _roResult.chip_id_checked == 1u);
+  ok = ok && setDictU32(ro, "Stage2State", _stage2Result.state);
+  ok = ok && setDictU32(ro, "Stage2Reason", _stage2Result.reason);
+  ok = ok && setDictU32(ro, "ChipIdExpected", _stage2Result.expected_chip);
+  ok = ok && setDictU32(ro, "ChipIdDtInput", _stage2Result.dt_chip);
   ok = ok && setDictU32(ro, "ClocksRunning", static_cast<uint32_t>(_roResult.clocks_running));
+  ok = ok && setDictU32(ro, "ClocksBound", static_cast<uint32_t>(_roResult.clocks_bound));
+  ok = ok && setDictU32(ro, "ClocksChecked", static_cast<uint32_t>(_roResult.clocks_checked));
   ok = ok && setDictU32(ro, "RbbmStatus", _roResult.rbbm_status);
   ok = ok && setDictU32(ro, "ChipIdObserved", _roResult.chip_id);
   ok = ok && setDictStr(ro, "ChipIdSource", chipSourceName(_roResult.chip_id_source));

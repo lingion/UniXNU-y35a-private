@@ -33,6 +33,10 @@ namespace {
 int g_checks = 0;
 uint32_t g_baseNewLive = 0u;
 
+/* Synthetic sixth-clock slot for the host FakeMmio only. NOT a real register:
+ * gtcu_iface_clk has no verified PD1502 CBCR binding. */
+const uint32_t kTestGtcuIfaceCbcrPa = 0x0ff00040u;
+
 void check(bool cond, const char *msg, int line) {
   g_checks++;
   if (!cond) {
@@ -90,6 +94,9 @@ FakeMmio makePassingMmio(bool transMode) {
   m.regs[Y35A_A306_GPU_RO_CBCR_OXILI_MEM_PA] = 0x00000001u;
   m.regs[Y35A_A306_GPU_RO_CBCR_BIMC_MEM_IFACE_PA] = 0x00000001u;
   m.regs[Y35A_A306_GPU_RO_CBCR_BIMC_ALT_MEM_IFACE_PA] = 0x00000001u;
+  /* Sixth clock slot (gtcu_iface): synthetic attested CBCR for the host
+   * test only. UNVERIFIED_ON_PD1502; not a real register address. */
+  m.regs[kTestGtcuIfaceCbcrPa] = 0x00000001u;
   /* RBBM idle. */
   m.regs[Y35A_A306_GPU_RO_RBBM_STATUS_PA] = 0x00000000u;
   /* CB1/CB2 block words: distinct, nz>=3, distinct>=3, low3 not all same,
@@ -125,6 +132,7 @@ Read32Ops bindMmio(FakeMmio *m) {
   ops.read32 = &fakeRead32;
   ops.dt_chip_id = Y35A_A306_GPU_RO_CHIP_ID_EXPECTED;
   ops.probe_s2cr = 1u;
+  ops.gtcu_iface_pa = kTestGtcuIfaceCbcrPa;
   return ops;
 }
 
@@ -217,6 +225,18 @@ void testOpenUnboundFailsClosed() {
   CHECK(bound != nullptr && bound->isFalse());
   OSNumber *reads = OSDynamicCast(OSNumber, ro->getObject("RoReads"));
   CHECK(reads != nullptr && reads->unsignedValue() == 0u);
+  /* Unbound callback is "unbound", never a hardware zero: status name must
+   * not be a read error, and the compact line says st=unbound clk=0/6 rd=0. */
+  OSString *stName = OSDynamicCast(OSString, ro->getObject("RoStatusName"));
+  CHECK(stName != nullptr && stName->isEqualTo("unbound"));
+  OSString *line = OSDynamicCast(OSString, ro->getObject("RoCompactLine"));
+  CHECK(line != nullptr);
+  CHECK(std::strstr(line->getCStringNoCopy(), "st=unbound") != nullptr);
+  CHECK(std::strstr(line->getCStringNoCopy(), "clk=0/6") != nullptr);
+  CHECK(std::strstr(line->getCStringNoCopy(), "rd=0") != nullptr);
+  OSNumber *boundN = OSDynamicCast(OSNumber, ro->getObject("ClocksBound"));
+  CHECK(boundN != nullptr && boundN->unsignedValue() == 0u);
+  CHECK(native_qcom_gpu_a306_stats.ro_clk_unbound == 0u);
 
   dev->stop(provider);
   dev->release();
@@ -241,11 +261,21 @@ void testRoProbeBypassAndTrans() {
     CHECK(dev->init());
     CHECK(dev->setRead32Ops(&ro) == kIOReturnSuccess);
     CHECK(dev->start(provider));
-    CHECK(mmio.readAddrs.size() == 32u);
+    CHECK(mmio.readAddrs.size() == 34u);
     CHECK(native_qcom_gpu_a306_stats.ro_pass == 1u);
+    CHECK(mock_log_contains("A306GPU st=ok") == 1u);
+    CHECK(mock_log_contains("clk=6/6") == 1u);
 
     OSDictionary *roDict = OSDynamicCast(OSDictionary, dev->getProperty("A306RoSnapshot"));
     CHECK(roDict != nullptr);
+    OSNumber *clkBound = OSDynamicCast(OSNumber, roDict->getObject("ClocksBound"));
+    CHECK(clkBound != nullptr && clkBound->unsignedValue() == 6u);
+    dev->lockState();
+    uint8_t passBytes[kStatusSnapshotBytes];
+    dev->encodeStatusSnapshotLocked(passBytes);
+    dev->unlockState();
+    CHECK((loadLe32(passBytes + 120u) & kFlagClocksBound) != 0u);
+    CHECK((loadLe32(passBytes + 120u) & kFlagRoProbePassed) != 0u);
     OSNumber *bits = OSDynamicCast(OSNumber, roDict->getObject("CbBits"));
     CHECK(bits != nullptr && bits->unsignedValue() == 0xC0u);
     OSString *grade = OSDynamicCast(OSString, roDict->getObject("CbGrade"));
@@ -266,7 +296,7 @@ void testRoProbeBypassAndTrans() {
     dev->release();
   }
 
-  /* TRANS mode with CBNDX=1/2: 36 reads, reads CBAR1/CBAR2, NEVER reads CBAR0. */
+  /* TRANS mode with CBNDX=1/2: 38 reads, reads CBAR1/CBAR2, NEVER reads CBAR0. */
   {
     FakeMmio mmio = makePassingMmio(true);
     Read32Ops ro = bindMmio(&mmio);
@@ -274,7 +304,7 @@ void testRoProbeBypassAndTrans() {
     CHECK(dev->init());
     CHECK(dev->setRead32Ops(&ro) == kIOReturnSuccess);
     CHECK(dev->start(provider));
-    CHECK(mmio.readAddrs.size() == 36u);
+    CHECK(mmio.readAddrs.size() == 38u);
     bool sawCbar0 = false, sawCbar1 = false, sawCbar2 = false;
     for (uint32_t pa : mmio.readAddrs) {
       if (pa == 0x01f01000u) sawCbar0 = true;
@@ -312,15 +342,15 @@ void testChipIdProvenance() {
     const char *sourceName;
   };
   const Case cases[] = {
-      {"absent", 0u, 0u, 0u, 0u, 14u, Y35A_A306_GPU_RO_CHIP_UNVERIFIED,
+      {"absent", 0u, 0u, 0u, 0u, 16u, Y35A_A306_GPU_RO_CHIP_UNVERIFIED,
        Y35A_A306_GPU_RO_CHIP_SOURCE_NONE, "none"},
-      {"expected-only", 0u, 0u, 0x03000655u, 0u, 14u,
+      {"expected-only", 0u, 0u, 0x03000655u, 0u, 16u,
        Y35A_A306_GPU_RO_CHIP_UNVERIFIED, Y35A_A306_GPU_RO_CHIP_SOURCE_NONE, "none"},
-      {"dt", expected, 0u, 0u, expected, 32u, Y35A_A306_GPU_RO_OK,
+      {"dt", expected, 0u, 0u, expected, 34u, Y35A_A306_GPU_RO_OK,
        Y35A_A306_GPU_RO_CHIP_SOURCE_DT, "dt"},
-      {"dt-mismatch", 0x04000000u, 0u, 0u, 0x04000000u, 14u,
+      {"dt-mismatch", 0x04000000u, 0u, 0u, 0x04000000u, 16u,
        Y35A_A306_GPU_RO_CHIP_MISMATCH, Y35A_A306_GPU_RO_CHIP_SOURCE_DT, "dt"},
-      {"register-mock", 0x04000000u, fakeChipPa, 0u, expected, 34u,
+      {"register-mock", 0x04000000u, fakeChipPa, 0u, expected, 36u,
        Y35A_A306_GPU_RO_OK, Y35A_A306_GPU_RO_CHIP_SOURCE_REGISTER, "register"}};
   for (const Case &c : cases) {
     resetAll();
@@ -520,7 +550,7 @@ void testUserClientRingFenceAndRefusals() {
   CHECK(call(kSelGetStatus, nullptr, 0u, sOut, 4u, statusBuf, sizeof(statusBuf)) == kIOReturnSuccess);
   CHECK(sOut[0] == static_cast<uint64_t>(Y35A_A306_GPU_RO_OK));
   CHECK(sOut[1] == 0xC0u);
-  CHECK(sOut[3] == 32u);
+  CHECK(sOut[3] == 34u);
   CHECK(loadLe32(statusBuf + 40u) == 0xC0u);
 
   /* kSelGetProbeLine. */
@@ -716,6 +746,173 @@ void testBitmapGate() {
   mock_reset_boot_arg();
 }
 
+/* Pure-header probe against a synthetic mmio map. */
+struct PureCounter {
+  uint32_t calls;
+  FakeMmio *mmio;
+};
+
+int pureRead(void *cookie, uint32_t pa, uint32_t *out) {
+  PureCounter *c = static_cast<PureCounter *>(cookie);
+  c->calls++;
+  return fakeRead32(c->mmio, pa, out);
+}
+
+void testSixthClockAndCallbackUnbound() {
+  /* 1. Callback never bound: zero bus reads, distinct "unbound" status. */
+  {
+    y35a_a306_gpu_ro_ctx ctx = y35a_a306_gpu_ro_preset_v1();
+    y35a_a306_gpu_ro_result r;
+    CHECK(ctx.mmio_read32 == nullptr);
+    CHECK(ctx.gtcu_iface_pa == Y35A_A306_GPU_RO_CBCR_GTCU_IFACE_PA);
+    CHECK(y35a_a306_gpu_ro_verify(&ctx, &r) == Y35A_A306_GPU_RO_STOP_CALLBACK_UNBOUND);
+    CHECK(r.reads == 0u);
+    CHECK(r.gdsc == 0u && r.gdsc_checked == 0u);
+    CHECK(r.clocks_checked == 0u && r.clocks_running == 0u && r.clocks_bound == 0u);
+    CHECK(r.chip_id_source == Y35A_A306_GPU_RO_CHIP_SOURCE_NONE);
+    CHECK(std::strcmp(y35a_a306_gpu_ro_status_name(r.status), "unbound") == 0);
+    CHECK(std::strcmp(y35a_a306_gpu_ro_status_name(Y35A_A306_GPU_RO_STOP_READ_ERROR),
+                      "read_io") == 0);
+    CHECK(y35a_a306_gpu_ro_status_name(r.status) !=
+          y35a_a306_gpu_ro_status_name(Y35A_A306_GPU_RO_STOP_READ_ERROR));
+  }
+
+  /* 2. Callback bound, sixth clock slot unbound (0): refuse before any read. */
+  {
+    FakeMmio m = makePassingMmio(false);
+    PureCounter pc = {0u, &m};
+    y35a_a306_gpu_ro_ctx ctx = y35a_a306_gpu_ro_preset_v1();
+    ctx.cookie = &pc;
+    ctx.mmio_read32 = &pureRead;
+    ctx.dt_chip_id = Y35A_A306_GPU_RO_CHIP_ID_EXPECTED;
+    ctx.gtcu_iface_pa = 0u;
+    y35a_a306_gpu_ro_result r;
+    CHECK(y35a_a306_gpu_ro_verify(&ctx, &r) == Y35A_A306_GPU_RO_CLOCK_UNBOUND);
+    CHECK(pc.calls == 0u && r.reads == 0u && m.readAddrs.empty());
+    CHECK(r.clocks_bound == 5u && r.clocks_checked == 0u && r.clocks_running == 0u);
+    CHECK(r.gdsc == 0u && r.gdsc_checked == 0u);
+    CHECK(std::strcmp(y35a_a306_gpu_ro_status_name(r.status), "clk_unbound") == 0);
+    char line[Y35A_A306_GPU_RO_LINE_CAP];
+    CHECK(y35a_a306_gpu_ro_line(&r, line, sizeof(line)) > 0u);
+    CHECK(std::strstr(line, "st=clk_unbound") != nullptr);
+    CHECK(std::strstr(line, "clk=0/6") != nullptr);
+    CHECK(std::strstr(line, "rd=0") != nullptr);
+  }
+
+  /* 3. Unaligned sixth clock address is unbound too: zero reads. */
+  {
+    FakeMmio m = makePassingMmio(false);
+    PureCounter pc = {0u, &m};
+    y35a_a306_gpu_ro_ctx ctx = y35a_a306_gpu_ro_preset_v1();
+    ctx.cookie = &pc;
+    ctx.mmio_read32 = &pureRead;
+    ctx.dt_chip_id = Y35A_A306_GPU_RO_CHIP_ID_EXPECTED;
+    ctx.gtcu_iface_pa = 0x01831041u;
+    y35a_a306_gpu_ro_result r;
+    CHECK(y35a_a306_gpu_ro_verify(&ctx, &r) == Y35A_A306_GPU_RO_CLOCK_UNBOUND);
+    CHECK(pc.calls == 0u && r.reads == 0u);
+  }
+
+  /* 4. All six bound and running: OK, six clocks reported. */
+  {
+    FakeMmio m = makePassingMmio(false);
+    PureCounter pc = {0u, &m};
+    y35a_a306_gpu_ro_ctx ctx = y35a_a306_gpu_ro_preset_v1();
+    ctx.cookie = &pc;
+    ctx.mmio_read32 = &pureRead;
+    ctx.dt_chip_id = Y35A_A306_GPU_RO_CHIP_ID_EXPECTED;
+    ctx.gtcu_iface_pa = kTestGtcuIfaceCbcrPa;
+    y35a_a306_gpu_ro_result r;
+    CHECK(y35a_a306_gpu_ro_verify(&ctx, &r) == Y35A_A306_GPU_RO_OK);
+    CHECK(r.clocks_bound == 6u && r.clocks_checked == 6u && r.clocks_running == 6u);
+    CHECK(r.reads == pc.calls);
+    char line[Y35A_A306_GPU_RO_LINE_CAP];
+    CHECK(y35a_a306_gpu_ro_line(&r, line, sizeof(line)) > 0u);
+    CHECK(std::strstr(line, "st=ok") != nullptr);
+    CHECK(std::strstr(line, "clk=6/6") != nullptr);
+    CHECK(std::strstr(line, "rd=") != nullptr);
+  }
+
+  /* 5. Sixth clock halted: genuine CLOCK_OFF after the 6th read. */
+  {
+    FakeMmio m = makePassingMmio(false);
+    m.regs[kTestGtcuIfaceCbcrPa] = 0x80000001u;
+    PureCounter pc = {0u, &m};
+    y35a_a306_gpu_ro_ctx ctx = y35a_a306_gpu_ro_preset_v1();
+    ctx.cookie = &pc;
+    ctx.mmio_read32 = &pureRead;
+    ctx.dt_chip_id = Y35A_A306_GPU_RO_CHIP_ID_EXPECTED;
+    ctx.gtcu_iface_pa = kTestGtcuIfaceCbcrPa;
+    y35a_a306_gpu_ro_result r;
+    CHECK(y35a_a306_gpu_ro_verify(&ctx, &r) == Y35A_A306_GPU_RO_CLOCK_OFF);
+    CHECK(r.clocks_bound == 6u && r.clocks_checked == 6u && r.clocks_running == 5u);
+    CHECK(r.reads == 14u && pc.calls == 14u);
+  }
+
+  /* 6. Driver: bound callback but sixth slot unbound -> CLOCK_UNBOUND,
+   * zero bus reads, distinct counter, flags reflect 0 bound clocks. */
+  {
+    resetAll();
+    mock_set_boot_arg(kBootArgGateKey, 1u, 1);
+    IOService *provider = new IOService;
+    CHECK(provider->init());
+    FakeMmio mmio = makePassingMmio(false);
+    Read32Ops ops = bindMmio(&mmio);
+    ops.gtcu_iface_pa = 0u;
+    QcomGpuA306Device *dev = new QcomGpuA306Device;
+    CHECK(dev->init());
+    CHECK(dev->setRead32Ops(&ops) == kIOReturnSuccess);
+    CHECK(dev->start(provider));
+    CHECK(mmio.readAddrs.empty());
+    CHECK(native_qcom_gpu_a306_stats.ro_clk_unbound == 1u);
+    CHECK(native_qcom_gpu_a306_stats.ro_unbound == 0u);
+    CHECK(native_qcom_gpu_a306_stats.ro_pass == 0u);
+    dev->lockState();
+    const y35a_a306_gpu_ro_result result = *dev->roResultLocked();
+    uint8_t bytes[kStatusSnapshotBytes];
+    dev->encodeStatusSnapshotLocked(bytes);
+    dev->unlockState();
+    CHECK(result.status == Y35A_A306_GPU_RO_CLOCK_UNBOUND);
+    CHECK(result.reads == 0u && result.clocks_bound == 5u);
+    CHECK(loadLe32(bytes + 4u) == static_cast<uint32_t>(Y35A_A306_GPU_RO_CLOCK_UNBOUND));
+    CHECK(loadLe32(bytes + 12u) == 0u);
+    CHECK((loadLe32(bytes + 120u) & kFlagClocksBound) == 0u);
+    CHECK((loadLe32(bytes + 120u) & kFlagRoProbePassed) == 0u);
+    OSDictionary *ro = OSDynamicCast(OSDictionary, dev->getProperty("A306RoSnapshot"));
+    CHECK(ro != nullptr);
+    OSString *stName = OSDynamicCast(OSString, ro->getObject("RoStatusName"));
+    CHECK(stName != nullptr && stName->isEqualTo("clk_unbound"));
+    OSNumber *clkBound = OSDynamicCast(OSNumber, ro->getObject("ClocksBound"));
+    CHECK(clkBound != nullptr && clkBound->unsignedValue() == 5u);
+    dev->stop(provider);
+    dev->release();
+    provider->release();
+    CHECK(mock_buf_live() == 0u && mock_iolock_live() == 0u);
+    CHECK(mock_iomalloc_live() == 0u && mock_new_live() == g_baseNewLive);
+  }
+
+  /* 7. Driver: unbound callback reports "unbound" and never read_io. */
+  {
+    resetAll();
+    mock_set_boot_arg(kBootArgGateKey, 1u, 1);
+    IOService *provider = new IOService;
+    CHECK(provider->init());
+    QcomGpuA306Device *dev = new QcomGpuA306Device;
+    CHECK(dev->init());
+    CHECK(dev->start(provider));
+    OSDictionary *ro = OSDynamicCast(OSDictionary, dev->getProperty("A306RoSnapshot"));
+    CHECK(ro != nullptr);
+    OSString *stName = OSDynamicCast(OSString, ro->getObject("RoStatusName"));
+    CHECK(stName != nullptr && stName->isEqualTo("unbound"));
+    OSNumber *clkBound = OSDynamicCast(OSNumber, ro->getObject("ClocksBound"));
+    CHECK(clkBound != nullptr && clkBound->unsignedValue() == 0u);
+    dev->stop(provider);
+    dev->release();
+    provider->release();
+    CHECK(mock_new_live() == g_baseNewLive);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -726,6 +923,7 @@ int main() {
   testRoProbeBypassAndTrans();
   testChipIdProvenance();
   testRoProbeFailures();
+  testSixthClockAndCallbackUnbound();
   testUserClientRingFenceAndRefusals();
   testZeroHardwareWriteSourceScan();
   testBitmapGate();
