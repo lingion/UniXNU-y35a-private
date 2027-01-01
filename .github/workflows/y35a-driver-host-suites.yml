@@ -21,6 +21,9 @@ on:
       - 'tests/test_y35a_touch_integration.py'
       - 'tests/test_y35a_qcom_display.py'
       - 'tests/test_y35a_qcom_keystore.py'
+      - 'tests/test_v141_bundle_integration_contract.py'
+      - 'tests/armcpu/**'
+      - 'scripts/ci/run_sdcc_wrapper_regression.py'
   push:
     paths:
       - '.github/workflows/y35a-driver-host-suites.yml'
@@ -40,6 +43,9 @@ on:
       - 'tests/test_y35a_touch_integration.py'
       - 'tests/test_y35a_qcom_display.py'
       - 'tests/test_y35a_qcom_keystore.py'
+      - 'tests/test_v141_bundle_integration_contract.py'
+      - 'tests/armcpu/**'
+      - 'scripts/ci/run_sdcc_wrapper_regression.py'
 
 permissions:
   contents: read
@@ -70,17 +76,36 @@ jobs:
             drivers/HidShim4903/Test/hid_wire12_host.cpp \
             drivers/HidShim4903/Test/hid_buttons_host.cpp \
             drivers/HidShim4903/Test/hid_swipe_test_host.cpp \
+            drivers/HidShim4903/Test/hid_edgemask_host.cpp \
             drivers/QcomDisplay/Test/display_host.cpp \
             drivers/QcomIOSurface/Test/iosurface_host.cpp \
             drivers/QcomKeyStore/Test/keystore_host.cpp \
             drivers/QcomSdcc/Test/sdcc_host.cpp \
-            drivers/QcomSdcc/Test/sdcc_store.cpp
+            drivers/QcomSdcc/Test/sdcc_store.cpp \
+            drivers/QcomSdcc/Test/sdcc_rootfs_pio.cpp \
+            drivers/QcomSdcc/Test/sdcc_failure_snapshot.cpp
           do
             out="$RUNNER_TEMP/$(basename "$suite" .cpp)"
             clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
-              -I drivers/QcomQupI2c/Test "$suite" -o "$out"
+              -I drivers/QcomQupI2c/Test -I drivers/QcomSdcc "$suite" -o "$out"
             "$out"
           done
+      - name: SDCC production read wrapper regression
+        run: python3 -B scripts/ci/run_sdcc_wrapper_regression.py --output "$RUNNER_TEMP/sdcc-wrapper"
+      - name: ArmCpu publication race green and missing-wait negative control
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          source=tests/armcpu/test_armcpu_quad_race_host.cpp
+          clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=all -pthread "$source" -o "$RUNNER_TEMP/armcpu_quad_green"
+          "$RUNNER_TEMP/armcpu_quad_green"
+          clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=all -pthread -DRED_NO_WAIT "$source" -o "$RUNNER_TEMP/armcpu_quad_red"
+          if "$RUNNER_TEMP/armcpu_quad_red"; then
+            echo 'missing publication wait escaped the race regression'
+            exit 1
+          fi
       - name: KeyStore host suite (C++11/14/17, ASan+UBSan)
         run: |
           set -euo pipefail
@@ -93,7 +118,18 @@ jobs:
       - name: Touch integration contract
         run: python -m unittest -v tests/test_y35a_touch_integration.py
       - name: Install pytest
-        run: python -m pip install --disable-pip-version-check pytest
+        run: python -m pip install --disable-pip-version-check pytest PyYAML
+      - name: V141 producer integration contracts
+        run: python -m pytest -v tests/test_v141_bundle_integration_contract.py
+      - name: Validate affected workflow syntax and expressions
+        run: |
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11 -shellcheck= -pyflakes= \
+            .github/workflows/y35a-driver-host-suites.yml \
+            .github/workflows/r208-audio-validation.yml .github/workflows/r208-battery-validation.yml \
+            .github/workflows/r208-camera-validation.yml .github/workflows/r208-gpu-validation.yml \
+            .github/workflows/r208-input-validation.yml .github/workflows/r208-wifi-ro-validation.yml \
+            .github/workflows/r208-tf-validation.yml .github/workflows/r208-display-validation.yml \
+            .github/workflows/r208-sdcc2-ro-validation.yml .github/workflows/r208-rtc-vib-sensors-ro-validation.yml
       - name: Display contract
         run: python -m pytest -v tests/test_y35a_qcom_display.py
       - name: KeyStore contract
