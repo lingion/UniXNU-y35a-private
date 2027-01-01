@@ -678,7 +678,7 @@ jobs:
       - name: Validate native manifest and print command
         run: |
           set -euo pipefail
-          python3 -B scripts/ci/run_native_build.py \
+          python3 -B scripts/ci/run_v144_native_build.py \
             --manifest "$BUILD_MANIFEST" \
             --earlylog-default-on "$EARLYLOG_DEFAULT_ON" \
             --source-root "$RUNNER_TEMP/xnu" \
@@ -718,7 +718,7 @@ jobs:
       - name: Run native build
         if: inputs.execute == true
         run: |
-          python3 -B scripts/ci/run_native_build.py \
+          python3 -B scripts/ci/run_v144_native_build.py \
             --manifest "$BUILD_MANIFEST" \
             --earlylog-default-on "$EARLYLOG_DEFAULT_ON" \
             --source-root "$RUNNER_TEMP/xnu" \
