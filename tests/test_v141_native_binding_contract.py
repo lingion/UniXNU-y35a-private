@@ -73,8 +73,11 @@ class V141NativeBindingTests(unittest.TestCase):
 
     def test_tf_receipts_bind_both_roles_and_final_manifest_bytes(self):
         m = load(MANIFEST)
-        path = ROOT / 'ci/manifests/r208-tf-sd-driver.json'
+        # The v141 receipt binds historical bytes. v142 updates the active
+        # source closure without rewriting that successful producer record.
+        path = ROOT / 'ci/manifests/r208-tf-sd-driver.v141-frozen.json'
         tf = load(path)
+        current_tf = load(ROOT / 'ci/manifests/r208-tf-sd-driver.json')
         storage = m['driver_artifact']
         self.assertEqual(tf['latest_ci']['status'], 'success')
         self.assertEqual(tf['latest_ci']['run_id'], storage['run_id'])
@@ -84,12 +87,16 @@ class V141NativeBindingTests(unittest.TestCase):
         self.assertEqual(tf['latest_ci']['driver_manifest_sha256'], storage['drivers'][0]['driver_manifest_sha256'])
         self.assertEqual([d['role'] for d in tf['latest_ci']['drivers']], ['tf-storage', 'userdata-window'])
         self.assertEqual(m['goal5_stage3']['source_hash_audit']['expected_target_sha256'], sha(path))
-        for mapping in [tf['source_files'], tf['driver']['source_sha256']]:
+        for mapping in [current_tf['source_files'], current_tf['driver']['source_sha256']]:
             for relative, expected in mapping.items():
                 self.assertEqual(sha(ROOT / relative), expected, relative)
         self.assertIs(tf['device_run_allowed'], False)
         self.assertIs(m['goal5_stage3']['device_run_allowed'], False)
         self.assertIs(m['goal5_stage3']['cache_grant']['fields']['approved'], False)
+        self.assertIs(current_tf['device_run_allowed'], False)
+        self.assertIn(tf['latest_ci'], current_tf['historical_ci'])
+        if current_tf['latest_ci']['status'] == 'pending':
+            self.assertIsNone(current_tf['expected']['driver_archive_sha256'])
 
     def test_aux_v27c_binding_is_identical_in_both_workflow_inputs(self):
         m = load(MANIFEST)

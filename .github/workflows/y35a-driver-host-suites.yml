@@ -22,6 +22,8 @@ on:
       - 'tests/test_y35a_qcom_display.py'
       - 'tests/test_y35a_qcom_keystore.py'
       - 'tests/test_v141_bundle_integration_contract.py'
+      - 'tests/test_v141_native_binding_contract.py'
+      - 'ci/manifests/r208-tf-sd-driver*.json'
       - 'tests/mediaserverd_inject_v142/**'
       - 'tests/test_y35a_goal5_kernel_mutex.py'
       - 'tests/goal5_kernel_mutex_host.cpp'
@@ -49,6 +51,8 @@ on:
       - 'tests/test_y35a_qcom_display.py'
       - 'tests/test_y35a_qcom_keystore.py'
       - 'tests/test_v141_bundle_integration_contract.py'
+      - 'tests/test_v141_native_binding_contract.py'
+      - 'ci/manifests/r208-tf-sd-driver*.json'
       - 'tests/mediaserverd_inject_v142/**'
       - 'tests/test_y35a_goal5_kernel_mutex.py'
       - 'tests/goal5_kernel_mutex_host.cpp'
@@ -131,7 +135,7 @@ jobs:
       - name: Install pytest
         run: python -m pip install --disable-pip-version-check pytest PyYAML
       - name: V141 producer integration contracts
-        run: python -m pytest -v tests/test_v141_bundle_integration_contract.py tests/test_y35a_goal5_kernel_mutex.py tests/mediaserverd_inject_v142/
+        run: python -m pytest -v tests/test_v141_bundle_integration_contract.py tests/test_v141_native_binding_contract.py tests/test_y35a_goal5_kernel_mutex.py tests/mediaserverd_inject_v142/
       - name: Validate affected workflow syntax and expressions
         run: |
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11 -shellcheck= -pyflakes= \
