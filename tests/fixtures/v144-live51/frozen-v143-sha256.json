@@ -1,0 +1,11 @@
+{
+  ".github/workflows/unixnu-v143-kernel.yml": "3c305209b08bdfd0cb214a0d8983836ca922fd6e326bca0c019fa7a075c359f9",
+  "ci/native-build-manifest.r208-ios12-bringup-v143-dry-run.json": "9f9d5c94110482071db00273957d3fbaa90d637b4113c630b4eb0958846d61bb",
+  "ci/native-build-manifest.r208-ios12-bringup-v143-phase1.json": "d936bd27a00e084b7ba1351ca3c83cdf392dbf58dc31eca46327df6fa18f19e2",
+  "ci/native-build-manifest.r208-ios12-bringup-v143-unified.json": "58ca636bca1241869e769ea550980dad033e660f3ade58569e4805fcb41c3d9a",
+  "ci/native-source-provenance.r208-ios12-bringup-v143-dry-run.json": "54052552fb31a4ff57c9b85730ca67d3a949c1bb597dbb4c7ace1cb0fcd21baa",
+  "ci/native-source-provenance.r208-ios12-bringup-v143-phase1.json": "e9f2cddd06dcc482c7d84290f90dc283ebe946200f945d33f02cfcfb6e66826b",
+  "ci/native-source-provenance.r208-ios12-bringup-v143-unified.json": "532cfbbe4d9f8c6abf201b4bae88557f2c6efb90092047dffe3e914b51cbfd38",
+  "scripts/ci/collect_v143_native_evidence.py": "f47ac80e49dcf47a27b499ed774ad7fc16f08e9c1516cbeb44ade0c88120495f",
+  "scripts/ci/record_v143_native_compile.py": "48b07af7778b0367182a3f8be3fefd314e9311eb5a9e90872aefad17408bdb9e"
+}
