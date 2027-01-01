@@ -644,7 +644,7 @@ void testEnabled() {
   OSArray *controls = propArray(dev, "controls");
   CHECK(controls != nullptr && controls->getCount() == 4u);
   OSDictionary *c0 = arrayDict(controls, 0u);
-  CHECK(c0 != nullptr && c0->getCount() == 6u);
+  CHECK(c0 != nullptr && c0->getCount() == 9u);
   CHECK(dictU32(c0, "control ID") == kControlLevelId);
   CHECK(dictU32(c0, "class") == kFourccLevl && dictBits(c0, "class") == 32u);
   CHECK(OSDynamicCast(OSString, c0 == nullptr ? nullptr : c0->getObject("class")) == nullptr);
@@ -663,6 +663,16 @@ void testEnabled() {
   CHECK(dictBits(rm, "start db value") == 64u);
   CHECK(dictU32(rm, "integer steps") == kVolumeMax);
   CHECK(dictU64(rm, "db per step") == static_cast<uint64_t>(kDbPerStepQ32));
+  /* 16G102 CoreAudio getters read these three SInt32 keys and throw when
+   * any is absent: 0x1842e7ecc (value), 0x1842e80c4 (minimum value),
+   * 0x1842e823c (maximum value). */
+  CHECK(dictU32(c0, "value") == kVolumeMax && dictBits(c0, "value") == 32u);
+  CHECK(dictU32(c0, "minimum value") == 0u &&
+        dictBits(c0, "minimum value") == 32u);
+  CHECK(dictU32(c0, "maximum value") == kVolumeMax &&
+        dictBits(c0, "maximum value") == 32u);
+  CHECK(OSDynamicCast(OSString, c0 == nullptr ? nullptr
+                                              : c0->getObject("value")) == nullptr);
 
   OSDictionary *c1 = arrayDict(controls, 1u);
   CHECK(c1 != nullptr && c1->getCount() == 5u);
@@ -775,7 +785,7 @@ void testEnabled() {
     dev2->release();
     /* dev2 added 99 objects (no timer, no work loop) and freed them all;
      * the live count returns to the 102 of dev1. */
-    CHECK(mock_new_live() == 102u);
+    CHECK(mock_new_live() == 105u);
   }
   mock_reset_lifecycle_counters();
   mock_log_clear();

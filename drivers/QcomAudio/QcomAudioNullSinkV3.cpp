@@ -208,8 +208,9 @@ const ControlDef kSelectorControl = {316u,
 const uint32_t kExchangeBlockId = 5u;
 const uint32_t kControlBlockId = 7u;
 
-/* Writes the level control dictionary (16G102: integer FourCC keys and
- * range map wrapped in a CFArray of CFDictionary). */
+/* Writes the level control dictionary (16G102: integer FourCC keys,
+ * SInt32 value/minimum value/maximum value and range map wrapped in a
+ * CFArray of CFDictionary). */
 void writeLevel(Builder *b, const char *key, uint32_t control_id,
                 uint16_t *root) {
   const uint16_t rm[4] = {bSint32(b, "start int value", kVolumeMin),
@@ -220,13 +221,16 @@ void writeLevel(Builder *b, const char *key, uint32_t control_id,
                                   static_cast<uint64_t>(kDbPerStepQ32))};
   const uint16_t rm_entry = bDict(b, nullptr, rm, 4u);
   const uint16_t rm_arr[1] = {rm_entry};
-  const uint16_t m[6] = {bSint32(b, "control ID", control_id),
+  const uint16_t m[9] = {bSint32(b, "control ID", control_id),
                          bSint32(b, "class", kFourccLevl),
                          bSint32(b, "base class", kFourccVlme),
                          bSint32(b, "scope", kFourccOutp),
                          bSint32(b, "element", kControlElementMain),
-                         bArray(b, "range map", rm_arr, 1u)};
-  *root = bDict(b, key, m, 6u);
+                         bArray(b, "range map", rm_arr, 1u),
+                         bSint32(b, "value", kVolumeMax),
+                         bSint32(b, "minimum value", kVolumeMin),
+                         bSint32(b, "maximum value", kVolumeMax)};
+  *root = bDict(b, key, m, 9u);
 }
 
 /* Writes a mute / data-mute control dictionary (5 keys, integer FourCCs). */
@@ -613,12 +617,25 @@ Status controlDictValidate(const Dict *dict, const ControlDef *def) {
   return kOk;
 }
 
-/* 6 keys of a level control dictionary including the range map array. */
+/* 9 keys of a level control dictionary: the 5 control keys, the range
+ * map array, value, minimum value and maximum value. */
 Status levelDictValidate(const Dict *dict) {
   if (dict == nullptr) {
     return kErrNull;
   }
   if (controlDictValidate(dict, &kLevelControl) != kOk) {
+    return kErrValue;
+  }
+  uint32_t value = 0u;
+  uint32_t minimum = 0u;
+  uint32_t maximum = 0u;
+  if (dictSint32(dict, "value", &value) != kOk ||
+      dictSint32(dict, "minimum value", &minimum) != kOk ||
+      dictSint32(dict, "maximum value", &maximum) != kOk) {
+    return kErrValue;
+  }
+  if (minimum != kVolumeMin || maximum != kVolumeMax ||
+      value < minimum || value > maximum) {
     return kErrValue;
   }
   Dict rm_arr;

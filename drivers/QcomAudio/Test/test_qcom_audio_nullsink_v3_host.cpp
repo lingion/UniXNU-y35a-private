@@ -749,7 +749,28 @@ void testControls() {
   CHECK(steps == 100u);
   CHECK(dictUint64(&rm, "db per step", &per_step) == kOk);
   CHECK(static_cast<int64_t>(per_step) == kDbPerStepQ32);
+  /* 16G102 CoreAudio getters 0x1842e7ecc / 0x1842e80c4 / 0x1842e823c
+   * throw when value / minimum value / maximum value are absent. */
+  CHECK(level.count == 9u);
+  uint32_t sval = 0u;
+  CHECK(dictSint32(&level, "value", &sval) == kOk && sval == kVolumeMax);
+  CHECK(dictSint32(&level, "minimum value", &sval) == kOk &&
+        sval == kVolumeMin);
+  CHECK(dictSint32(&level, "maximum value", &sval) == kOk &&
+        sval == kVolumeMax);
+  CHECK(dictString(&level, "value", nullptr, nullptr) == kErrValue);
+  CHECK(dictString(&level, "minimum value", nullptr, nullptr) == kErrValue);
+  CHECK(dictString(&level, "maximum value", nullptr, nullptr) == kErrValue);
   CHECK(levelDictValidate(&level) == kOk);
+  /* Missing keys are rejected by the validator, not silently defaulted. */
+  {
+    Dict level_bad;
+    level_bad.base = ctrl.base;
+    level_bad.items = nullptr;
+    level_bad.node = testMemberAt(&ctrl, 0);
+    level_bad.count = level.count - 1u;
+    CHECK(levelDictValidate(&level_bad) == kErrValue);
+  }
 
   /* Mute control: class "mute" (SInt32 FourCC) per the 16G102 report. */
   Dict mute;
