@@ -77,6 +77,20 @@ jobs:
               -o "$RUNNER_TEMP/audio_driver_host_cxx$std"
             "$RUNNER_TEMP/audio_driver_host_cxx$std"
           done
+      - name: Audio cval wire and selector ABI contract (C++11/14/17, ASan+UBSan)
+        run: |
+          set -euo pipefail
+          for std in 11 14 17; do
+            clang++ -std=c++$std -Wall -Wextra -Werror -fsanitize=address,undefined \
+              -fno-sanitize-recover=all -I drivers/QcomAudio -I drivers/QcomAudio/Test \
+              -I drivers/QcomAudio/Test/mock_iokit \
+              drivers/QcomAudio/Test/test_audio_abi_contract.cpp \
+              drivers/QcomAudio/Test/mock_iokit/mock_iokit_host.cpp \
+              drivers/QcomAudio/QcomAudioNullSinkDriver.cpp \
+              drivers/QcomAudio/QcomAudioNullSinkV3.cpp \
+              -o "$RUNNER_TEMP/audio_abi_host_cxx$std"
+            "$RUNNER_TEMP/audio_abi_host_cxx$std"
+          done
       - name: Audio v3 forbidden token scan (code only)
         run: |
           set -euo pipefail
