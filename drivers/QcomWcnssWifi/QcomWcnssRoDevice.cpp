@@ -218,10 +218,12 @@ IOReturn QcomWcnssRoUserClient::externalMethod(uint32_t selector, IOExternalMeth
   if (selector == kSelectorStatus) {
     Summary s = {};
     if (!_owner->copySummary(&s)) return kIOReturnNotReady;
-    const uint64_t values[kStatusScalars] = {s.version, 1, s.fw_files_seen, s.fw_files_ok,
+    const uint64_t values[] = {s.version, 1, s.fw_files_seen, s.fw_files_ok,
       static_cast<uint32_t>(s.fw_error), static_cast<uint32_t>(s.nv_error), s.nv_bytes,
       s.nv_body_bytes, s.nv_trailing_zero, s.inputs_verified, s.hardware_ready,
       s.smd_state, s.mmio_reads, s.mmio_writes};
+    static_assert(sizeof(values) / sizeof(values[0]) == kStatusScalars,
+                  "QcomWcnssRoDevice status scalar count mismatch");
     for (uint32_t i = 0; i < count; ++i) args->scalarOutput[i] = values[i];
   } else if (selector == kSelectorTransport) {
     TransportSummary s = {};
