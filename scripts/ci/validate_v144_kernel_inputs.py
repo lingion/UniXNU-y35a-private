@@ -23,6 +23,8 @@ BS_PATCH = "patches/xnu/native-y35a-earlylog-bsd-sysctl-export-v144.patch"
 BS_PATCH_SHA = "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b"
 ECMUDP_PATCH = "patches/xnu/native-y35a-earlylog-ecm-udp-ro-v144.patch"
 ECMUDP_PATCH_SHA = "761eb36da373b70dd058897a3bdcd99f453818ef003efe4c881c9f93c7381ceb"
+CLKGATE_PATCH = "patches/xnu/native-y35a-order174-msm8916-clkgate-l51-v144.patch"
+CLKGATE_PATCH_SHA = "598271e78dcdf2caad9503e531cfb90fe7ce143acbef815e3dcac90733204f5d"
 HEADER_SHA = "65aa32ec99d335fae1258497f2c7fcd08d915d0108d9060c56b00a70db8e00e5"
 
 EXTENSIONS = (
@@ -31,8 +33,13 @@ EXTENSIONS = (
     dict(order=171, target_tree="xnu-source", path=FP_PATCH, sha256=FP_PATCH_SHA),
     dict(order=172, target_tree="xnu-source", path=BS_PATCH, sha256=BS_PATCH_SHA),
     dict(order=173, target_tree="xnu-source", path=ECMUDP_PATCH, sha256=ECMUDP_PATCH_SHA),
+    dict(order=174, target_tree="xnu-source", path=CLKGATE_PATCH, sha256=CLKGATE_PATCH_SHA),
 )
 EXTENSION_COUNT = 169 + len(EXTENSIONS)
+# Order 174 binds live51 callbacks at boot: GPIO38 only, and only on request.
+LIVE51_READ_TRANSPORTS = (
+    "order174-v6: GPIO38 load bound only by y35a_l53 bit 0x01; SPMI observer compiled out; "
+    "i2c unbound; unbound probes report NO_CALLBACK")
 
 LIVE52_REBIND_VERSION = "live52-pin-rebind-v1"
 LIVE52_REBIND_HEAD = "d8e2b96c54f16668f090826edb07388ed7c7b913"
@@ -97,7 +104,7 @@ def validate(root, manifest, archive, digest, earlylog_default_on):
             wanted["candidate"] = "r208-ios12-bringup-v144-live51-dry-run"
         wanted["live51_ro"] = dict(patch=PATCH, patch_sha256=PATCH_SHA, header_sha256=HEADER_SHA,
             required_earlylog_default_on=1, compile_gate="Y35A_LIVE51_RO_PROBES_V144_ENABLE=1",
-            runtime_token="y35a_live51_ro=1", read_transports="not-bound; each probe reports NO_CALLBACK",
+            runtime_token="y35a_live51_ro=1", read_transports=LIVE51_READ_TRANSPORTS,
             device_run_allowed=False)
         wanted = live52_rebind(wanted)
         if kind == "native-build-manifest":
@@ -105,7 +112,7 @@ def validate(root, manifest, archive, digest, earlylog_default_on):
         actual = json.loads((root / output).read_text())
         if actual != wanted:
             raise ValueError(output + ": differs from the frozen parent plus the live51 extensions")
-    return dict(result, patch_count=EXTENSION_COUNT, earlylog_default_on=1, live51_read_transports="not-bound",
+    return dict(result, patch_count=EXTENSION_COUNT, earlylog_default_on=1, live51_read_transports=LIVE51_READ_TRANSPORTS,
         live52_pin_rebind=LIVE52_REBIND_VERSION)
 
 

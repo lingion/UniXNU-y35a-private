@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from validate_v144_kernel_inputs import EXTENSIONS, FP_PATCH, HEADER_SHA, MANIFEST, PATCH_SHA
+from validate_v144_kernel_inputs import (EXTENSIONS, FP_PATCH, HEADER_SHA, LIVE51_READ_TRANSPORTS,
+                                         MANIFEST, PATCH_SHA)
 
 
 def sha(path):
@@ -114,7 +115,7 @@ def build_receipt(run_root, records, evidence, manifest, earlylog_default_on, ru
         Y35A_DIAG_RESERVE="0x1000U", undefined_symbol_count=0,
         option_b_crc_crossing=True, crc_boundary_bytes=4096, option_b_per_line_crc=per_line_crc,
         live51_compile_gate=1, live51_runtime_token="y35a_live51_ro=1",
-        live51_read_transports="not-bound; each probe reports NO_CALLBACK", hardware_verified=False,
+        live51_read_transports=LIVE51_READ_TRANSPORTS, hardware_verified=False,
         device_run_allowed=False, debug_compile=debug, boot_compile=boot,
         pshold_object_status=object_gate["status"], pshold_linked_status=linked_gate["status"],
         collection_sha256=sha(evidence / "collection.json"),
