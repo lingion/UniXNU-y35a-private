@@ -109,6 +109,7 @@ class NativeDisplay : public IOMobileFramebuffer {
   uint32_t clkSetMhzBefore = 0, clkSetMhzAfter = 0;
   uint32_t clkSetRcfgNow = 0, clkSetPllStNow = 0;
   displaycore::SpmiDiag clkSetSpmiDiag = {};
+  uint32_t clkSetVregPollsMax = 0;  // worst VREG_OK wait over all ramp steps
   // Shared concurrent clients (no exclusive open). All guarded by gate.
   uint32_t activeClients = 0;
   IOMobileFramebufferUserClient *clients[kMaxDisplayClients] = {};

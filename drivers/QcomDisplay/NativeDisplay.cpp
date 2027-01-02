@@ -384,6 +384,7 @@ void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, 
     clkSetRcfgNow = cpuClkVals[8];
     clkSetPllStNow = cpuClkVals[6];
     clkSetSpmiDiag = {};
+    clkSetVregPollsMax = 0;
     uint32_t tmpCyc = 0;
     uint64_t tmpNs = 0;
     clkSetMhzBefore = measureCpuMhz(tmpCyc, tmpNs);
@@ -491,9 +492,15 @@ void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, 
               stepIdx++, cur, next, targetVs, l3Uv, /*allowWriteRetry=*/true,
               wrS2, rdChSt, issueObs, rdObsSt, rdObsData, delayUs);
           clkSetSpmiDiag = sr.diag;
-          if (sr.rc != 0u || sr.rb != next || (sr.st1 & 0x80u) == 0u) {
-            wrErr = sr.rc ? sr.rc : 0x50u;
+          if (sr.diag.vregPolls > clkSetVregPollsMax)
+            clkSetVregPollsMax = sr.diag.vregPolls;
+          if (sr.rc != 0u || sr.rb != next ||
+              (sr.st1 & displaycore::kSpmiVregOkBit) == 0u) {
+            // 0x50: readback differs from the write. 0x53: readback matches
+            // but VREG_OK stayed clear for the whole settle bound.
+            wrErr = sr.rc ? sr.rc : (sr.rb != next ? 0x50u : 0x53u);
             noRollback = sr.noRollback;
+            if (sr.probeOk) clkSetS2Now = sr.rb;  // log the measured VSET
             break;
           }
           cur = sr.rb;
@@ -569,14 +576,16 @@ void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, 
       IOLog("Y35A-CLKSET: retry=0 reqL=%u rc=0x%x s2=%02x->%02x l3Uv=%u mhz=%u->%u rcfg=%08x pllSt=%08x\n",
             clkSetReqL, clkSetRc, unsigned(clkSetS2Orig), unsigned(clkSetS2Now),
             l3Uv, clkSetMhzBefore, clkSetMhzAfter, clkSetRcfgNow, clkSetPllStNow);
-      if (clkSetSpmiDiag.valid && (clkSetRc != 0u || clkSetSpmiDiag.tryNo > 0u))
-        IOLog("Y35A-CLKSET-SPMI: retry=0 phase=%s step=%u tryNo=%u polls=%u done=%u rawSt32=%08x prevVs=%02x nextVs=%02x hwVs=%02x probeOk=%u unk=%u\n",
+      if (clkSetSpmiDiag.valid)
+        IOLog("Y35A-CLKSET-SPMI: retry=0 phase=%s step=%u tryNo=%u polls=%u done=%u rawSt32=%08x prevVs=%02x nextVs=%02x hwVs=%02x probeOk=%u unk=%u st1=%02x vregPolls=%u vregMax=%u\n",
               displaycore::spmiPhaseName(clkSetSpmiDiag.phase),
               clkSetSpmiDiag.step, clkSetSpmiDiag.tryNo, clkSetSpmiDiag.polls,
               clkSetSpmiDiag.done ? 1u : 0u, clkSetSpmiDiag.rawSt32,
               unsigned(clkSetSpmiDiag.prevVs), unsigned(clkSetSpmiDiag.nextVs),
               unsigned(clkSetSpmiDiag.hwVs), clkSetSpmiDiag.probeOk ? 1u : 0u,
-              clkSetSpmiDiag.hwVsetUnknown ? 1u : 0u);
+              clkSetSpmiDiag.hwVsetUnknown ? 1u : 0u,
+              unsigned(clkSetSpmiDiag.st1), clkSetSpmiDiag.vregPolls,
+              clkSetVregPollsMax);
     }
   }
 }
@@ -1622,15 +1631,17 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
             clkSetRetried ? 1u : 0u, clkSetReqL, clkSetRc, unsigned(clkSetS2Orig),
             unsigned(clkSetS2Now), l3Uv, clkSetMhzBefore, clkSetMhzAfter,
             clkSetRcfgNow, clkSetPllStNow);
-      if (clkSetSpmiDiag.valid && (clkSetRc != 0u || clkSetSpmiDiag.tryNo > 0u))
-        IOLog("Y35A-CLKSET-SPMI: retry=%u phase=%s step=%u tryNo=%u polls=%u done=%u rawSt32=%08x prevVs=%02x nextVs=%02x hwVs=%02x probeOk=%u unk=%u\n",
+      if (clkSetSpmiDiag.valid)
+        IOLog("Y35A-CLKSET-SPMI: retry=%u phase=%s step=%u tryNo=%u polls=%u done=%u rawSt32=%08x prevVs=%02x nextVs=%02x hwVs=%02x probeOk=%u unk=%u st1=%02x vregPolls=%u vregMax=%u\n",
               clkSetRetried ? 1u : 0u,
               displaycore::spmiPhaseName(clkSetSpmiDiag.phase),
               clkSetSpmiDiag.step, clkSetSpmiDiag.tryNo, clkSetSpmiDiag.polls,
               clkSetSpmiDiag.done ? 1u : 0u, clkSetSpmiDiag.rawSt32,
               unsigned(clkSetSpmiDiag.prevVs), unsigned(clkSetSpmiDiag.nextVs),
               unsigned(clkSetSpmiDiag.hwVs), clkSetSpmiDiag.probeOk ? 1u : 0u,
-              clkSetSpmiDiag.hwVsetUnknown ? 1u : 0u);
+              clkSetSpmiDiag.hwVsetUnknown ? 1u : 0u,
+              unsigned(clkSetSpmiDiag.st1), clkSetSpmiDiag.vregPolls,
+              clkSetVregPollsMax);
     }
   }
   if (reportLate) {

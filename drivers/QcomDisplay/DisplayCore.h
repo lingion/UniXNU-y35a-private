@@ -1480,6 +1480,9 @@ constexpr uint32_t kSpmiReadMaxRetries = 3u;   // up to 4 total obsrvr reads
 constexpr uint32_t kSpmiWriteMaxRetries = 2u;  // up to 3 total writes
 constexpr uint8_t kSpmiS2MaxVset = 0x49u;      // dtb10 ldoa3 max 1.2875 V
 constexpr uint8_t kSpmiS2MaxStep = 2u;         // max +25 mV per step
+constexpr uint8_t kSpmiVregOkBit = 0x80u;      // STATUS1 (0x08) bit7
+constexpr uint32_t kSpmiVregOkMaxPolls = 20u;  // read-only settle samples
+constexpr uint32_t kSpmiVregOkPollUs = 50u;    // about 1 ms per step at most
 
 enum class SpmiPhase : uint8_t { ReadPmic = 0, Wr = 1, Rb = 2, VregOk = 3 };
 enum class SpmiOutcome : uint8_t { Ok = 0, Denied = 1, Failure = 2, Dropped = 3, Timeout = 4 };
@@ -1514,6 +1517,8 @@ struct SpmiDiag {
   bool probeOk = false;
   bool hwVsetUnknown = false;
   bool valid = false;
+  uint8_t st1 = 0u;        // last STATUS1 sample
+  uint32_t vregPolls = 0u;  // STATUS1 samples taken for this step
 };
 
 struct SpmiStepResult {
@@ -1625,6 +1630,29 @@ inline SpmiPollResult spmiObsReadWithRetry(
   return last;
 }
 
+// live55-hw-probes-15 rc=0x50: write, readback and STATUS1 all completed
+// cleanly, so a single VREG_OK sample taken 50 us after the write is not
+// enough. Re-read 0x08 until bit7 or the bound. Reads only, never a rewrite.
+template <typename IssueCmdFn, typename ReadStatusFn, typename ReadDataFn,
+          typename DelayUsFn>
+inline SpmiPollResult spmiWaitVregOk(
+    uint32_t step, uint8_t prevVs, uint8_t nextVs, IssueCmdFn &&issueCmd,
+    ReadStatusFn &&readStatus, ReadDataFn &&readData, DelayUsFn &&delayUs,
+    uint8_t &st1, SpmiDiag *outDiag) {
+  SpmiPollResult last;
+  for (uint32_t n = 0u; n < kSpmiVregOkMaxPolls; ++n) {
+    if (n != 0u) delayUs(kSpmiVregOkPollUs);
+    last = spmiObsReadWithRetry(SpmiPhase::VregOk, step, prevVs, nextVs,
+                                issueCmd, readStatus, readData, delayUs, st1,
+                                outDiag);
+    if (outDiag) outDiag->vregPolls = n + 1u;
+    if (last.outcome != SpmiOutcome::Ok) return last;
+    if (outDiag) outDiag->st1 = st1;
+    if ((st1 & kSpmiVregOkBit) != 0u) return last;
+  }
+  return last;
+}
+
 template <typename WriteVsetFn, typename ReadWrStatusFn, typename IssueObsReadFn,
           typename ReadObsStatusFn, typename ReadObsDataFn, typename DelayUsFn>
 inline SpmiStepResult spmiWriteVerifyStep(
@@ -1694,10 +1722,9 @@ inline SpmiStepResult spmiWriteVerifyStep(
         return res;
       }
       uint8_t st1Val = 0u;
-      const SpmiPollResult okRes = spmiObsReadWithRetry(
-          SpmiPhase::VregOk, step, prevVs, nextVs,
-          [&]() { issueObsRead(0x08u); }, readObsStatus, readObsData, delayUs,
-          st1Val, &res.diag);
+      const SpmiPollResult okRes = spmiWaitVregOk(
+          step, prevVs, nextVs, [&]() { issueObsRead(0x08u); }, readObsStatus,
+          readObsData, delayUs, st1Val, &res.diag);
       res.diag.hwVs = rbVal;
       res.diag.probeOk = true;
       if (okRes.outcome != SpmiOutcome::Ok) {
@@ -1748,10 +1775,9 @@ inline SpmiStepResult spmiWriteVerifyStep(
     if (hwVs == nextVs) {
       // W1: write already landed; do not rewrite; verify 0x08 VREG_OK.
       uint8_t st1Val = 0u;
-      const SpmiPollResult okRes = spmiObsReadWithRetry(
-          SpmiPhase::VregOk, step, prevVs, nextVs,
-          [&]() { issueObsRead(0x08u); }, readObsStatus, readObsData, delayUs,
-          st1Val, &res.diag);
+      const SpmiPollResult okRes = spmiWaitVregOk(
+          step, prevVs, nextVs, [&]() { issueObsRead(0x08u); }, readObsStatus,
+          readObsData, delayUs, st1Val, &res.diag);
       res.diag.hwVs = hwVs;
       res.diag.probeOk = true;
       if (okRes.outcome != SpmiOutcome::Ok) {

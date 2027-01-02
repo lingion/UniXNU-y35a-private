@@ -384,12 +384,67 @@ void test_write_verify_contract() {
   puts("3. write-verify-rewrite contract & safety guards: ok");
 }
 
+// live55-hw-probes-15 rc=0x50: write, readback and STATUS1 all completed with
+// DONE and no error bits, yet the single check failed. VREG_OK gets a bounded,
+// read-only settle wait; a mismatch and a never-ready rail stay distinct.
+void test_vreg_ok_settle() {
+  const uint32_t kL3 = 1287500u;
+  // VREG_OK appears on the third sample: success, one write, no rewrite.
+  {
+    MockBus b;
+    b.wrStatuses = {0x1u};
+    b.obsStatuses = {0x1u};
+    b.obsDatas = {0x40u, 0x00u, 0x00u, 0x80u};
+    const SpmiStepResult sr = runStep(b, 0u, 0x3eu, 0x40u, 0x49u, kL3);
+    assert(sr.rc == 0u && sr.rb == 0x40u && sr.st1 == 0x80u);
+    assert((b.writes == std::vector<uint8_t>{0x40u}));
+    assert((b.obsCmds == std::vector<uint8_t>{0x41u, 0x08u, 0x08u, 0x08u}));
+    assert((b.delays == std::vector<uint32_t>{50u, 50u, 50u}));
+    assert(sr.diag.vregPolls == 3u && sr.diag.st1 == 0x80u);
+    assert(sr.diag.phase == SpmiPhase::VregOk && sr.diag.hwVs == 0x40u);
+  }
+  // Never ready: bounded, rc stays 0, caller sees VREG_OK clear.
+  {
+    MockBus b;
+    b.wrStatuses = {0x1u};
+    b.obsStatuses = {0x1u};
+    b.obsDatas = {0x40u, 0x01u};
+    const SpmiStepResult sr = runStep(b, 0u, 0x3eu, 0x40u, 0x49u, kL3);
+    assert(sr.rc == 0u && sr.st1 == 0x01u && sr.probeOk && !sr.noRollback);
+    assert((b.writes == std::vector<uint8_t>{0x40u}));
+    assert(b.obsCmds.size() == 1u + kSpmiVregOkMaxPolls);
+    assert(sr.diag.vregPolls == kSpmiVregOkMaxPolls && sr.diag.st1 == 0x01u);
+  }
+  // A transport error during the settle wait ends it at once with 0x4x.
+  {
+    MockBus b;
+    b.wrStatuses = {0x1u};
+    b.obsStatuses = {0x1u, 0x1u, 0x5u};
+    b.obsDatas = {0x40u, 0x00u};
+    const SpmiStepResult sr = runStep(b, 0u, 0x3eu, 0x40u, 0x49u, kL3);
+    assert(sr.rc == 0x45u);
+    assert(b.obsCmds.size() == 3u);
+  }
+  // The W1 path (write reported DROPPED but landed) waits the same way.
+  {
+    MockBus b;
+    b.wrStatuses = {0x9u};
+    b.obsStatuses = {0x1u};
+    b.obsDatas = {0x40u, 0x00u, 0x80u};
+    const SpmiStepResult sr = runStep(b, 0u, 0x3eu, 0x40u, 0x49u, kL3);
+    assert(sr.rc == 0u && sr.st1 == 0x80u && sr.diag.vregPolls == 2u);
+    assert((b.writes == std::vector<uint8_t>{0x40u}));
+  }
+  puts("4. VREG_OK bounded read-only settle wait: ok");
+}
+
 }  // namespace
 
 int main() {
   test_poll_done_strict();
   test_obs_read_retry();
   test_write_verify_contract();
+  test_vreg_ok_settle();
   puts("ALL SPMI DONE-FIRST CONTRACT TESTS PASSED");
   return 0;
 }
