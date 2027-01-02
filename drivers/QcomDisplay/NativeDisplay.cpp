@@ -669,8 +669,12 @@ bool NativeDisplay::start(IOService *provider) {
   }
 
   // v92/v95: optional MSM8916 A53PLL/RCG/S2/L3/efuse/mem-acc probe and guarded
-  // voltage+clock switch (default 0 = off). Retry once at swaps==1 if start()
-  // saw pre-RPM 8916_l3 < target VDD_APC (rc=0x6).
+  // voltage+clock switch. y35a_a53_clk_set is an explicit boot-arg (0 = off)
+  // and wins when present. When absent, y35aProfileArg supplies the profile
+  // default only under y35a_p=1: 63 (A53PLL 1209.6 MHz, VDD_APC target 0x49 via
+  // a53TargetVsetForL, pinned by Test/display_host.cpp). Without y35a_p the
+  // default is 0 (off). Retry once at swaps==1 if start() saw pre-RPM 8916_l3
+  // < target VDD_APC (rc=0x6).
   uint32_t doClkProbe = 0;
   (void)PE_parse_boot_argn("y35a_cpu_clk_probe", &doClkProbe, sizeof(doClkProbe));
   const uint32_t reqClkL = y35aProfileArg("y35a_a53_clk_set", 63);
