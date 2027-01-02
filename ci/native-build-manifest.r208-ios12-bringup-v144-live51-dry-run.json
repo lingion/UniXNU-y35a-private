@@ -625,7 +625,7 @@
     "header_sha256": "65aa32ec99d335fae1258497f2c7fcd08d915d0108d9060c56b00a70db8e00e5",
     "patch": "patches/xnu/native-y35a-live51-boot-consumer-v144.patch",
     "patch_sha256": "df057e48cbf9a7a69b8af20c959380d20968ebcc7fa6822c3adc9f3126f41bd9",
-    "read_transports": "not-bound; each probe reports NO_CALLBACK",
+    "read_transports": "order174-v6: GPIO38 load bound only by y35a_l53 bit 0x01; SPMI observer compiled out; i2c unbound; unbound probes report NO_CALLBACK",
     "required_earlylog_default_on": 1,
     "runtime_token": "y35a_live51_ro=1"
   },
@@ -693,6 +693,12 @@
       },
       {
         "order": 174,
+        "path": "patches/xnu/native-y35a-order174-msm8916-clkgate-l51-v144.patch",
+        "sha256": "598271e78dcdf2caad9503e531cfb90fe7ce143acbef815e3dcac90733204f5d",
+        "target_tree": "xnu-source"
+      },
+      {
+        "order": 175,
         "path": "patches/xnu/native-y35a-earlylog-head-spmi-batt-v144.patch",
         "sha256": "f514deaa30d2ea981800096ee907d14fc5560d4efb155d4239d48d3333a9ec49",
         "target_tree": "xnu-source"
@@ -1161,7 +1167,7 @@
       "sha256": "1596e9e26085ef4570a939bb344d2e4b4375851daefc027870aa61403b64cc81",
       "target_tree": "xnu-source"
     },
-    "patch_count": 175,
+    "patch_count": 176,
     "replaces": [],
     "tmark_roles": {
       "0xEF": "stxr_wzr_emul_count",
@@ -2279,6 +2285,12 @@
     },
     {
       "order": 174,
+      "path": "patches/xnu/native-y35a-order174-msm8916-clkgate-l51-v144.patch",
+      "sha256": "598271e78dcdf2caad9503e531cfb90fe7ce143acbef815e3dcac90733204f5d",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 175,
       "path": "patches/xnu/native-y35a-earlylog-head-spmi-batt-v144.patch",
       "sha256": "f514deaa30d2ea981800096ee907d14fc5560d4efb155d4239d48d3333a9ec49",
       "target_tree": "xnu-source"
@@ -2348,7 +2360,7 @@
     "retained_stub": "_y35a_try_pshold.dry_run"
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v144-live51-dry-run.json",
-  "source_provenance_sha256": "3b5f4886a2b8286f5c92154ba1ee9c65e34cbdb81faf5e67fd8b7dd72188c9c4",
+  "source_provenance_sha256": "759de80a57054e7b57bef6293763bbf4bd3445db91318dfa3acc8ddb476842c1",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",

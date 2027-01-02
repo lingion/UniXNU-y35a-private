@@ -1,0 +1,1482 @@
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -425,17 +425,30 @@ y35a_earlylog_spinlock_bounded(void)
+     return 0;
+ }
+ 
+-/* The putc caller disables local IRQs before entering this callback. */
++/* The putc caller disables local IRQs before entering this callback. The
++ * callbacks keep the void signature. The diag emit path takes the lock with
++ * the bounded spin and marks its CPU as owner, so nested putc calls neither
++ * re-acquire nor release. */
++static volatile uint32_t y35a_earlylog_diag_owner_plus1 = 0;
++
+ static void
+ y35a_earlylog_line_lock(void *context)
+ {
+     (void)context;
++    if (__atomic_load_n(&y35a_earlylog_diag_owner_plus1, __ATOMIC_ACQUIRE) ==
++        (uint32_t)cpu_number() + 1U) {
++        return;
++    }
+     while (!y35a_earlylog_trylock()) { /* held only for RAM work */ }
+ }
+ 
+ static void
+ y35a_earlylog_line_unlock(void *context)
+ {
+     (void)context;
++    if (__atomic_load_n(&y35a_earlylog_diag_owner_plus1, __ATOMIC_ACQUIRE) ==
++        (uint32_t)cpu_number() + 1U) {
++        return;
++    }
+     y35a_earlylog_unlock();
+ }
+@@ -529,6 +542,85 @@ y35a_earlylog_export_release_snapshot(void)
+     __atomic_store_n(&y35a_earlylog_export_busy, 0U, __ATOMIC_RELEASE);
+ }
+ 
++/* Read-only-source diag emit (order 174 v4). Gate, panic skip and line clamp
++ * run before any lock. Over-long input is truncated and counted. Non-ASCII,
++ * TAB and DEL are rejected with EINVAL and counted. The lock is taken with
++ * the bounded spin, so an unreleased owner returns EAGAIN instead of hanging.
++ * The IRQ state is restored on every path. */
++#define Y35A_DIAG_BASE_MAX 120U
++#define Y35A_DIAG_LINE_CAP (Y35A_EARLYLOG_LINE_MAX_BYTES - 2U)
++#define Y35A_DIAG_EMIT_MAX ((Y35A_DIAG_BASE_MAX < Y35A_DIAG_LINE_CAP) ? Y35A_DIAG_BASE_MAX : Y35A_DIAG_LINE_CAP)
++_Static_assert(Y35A_DIAG_EMIT_MAX == 120U, "diag emit clamp must be min(120, cap-2)");
++
++static uint32_t y35a_earlylog_diag_gate = 0U;
++static uint32_t y35a_earlylog_diag_emitted = 0U;
++static uint32_t y35a_earlylog_diag_dropped = 0U;
++static uint32_t y35a_earlylog_diag_truncated = 0U;
++
++int y35a_earlylog_diag_set_gate(int open);
++int y35a_earlylog_diag_emit_line(const char *line);
++
++int
++y35a_earlylog_diag_set_gate(int open)
++{
++    __atomic_store_n(&y35a_earlylog_diag_gate, (open != 0) ? 1U : 0U, __ATOMIC_RELEASE);
++    return Y35A_EXPORT_OK;
++}
++
++int
++y35a_earlylog_diag_emit_line(const char *line)
++{
++    size_t len;
++    size_t i;
++    size_t slot;
++    boolean_t irq;
++    int rc = Y35A_EXPORT_OK;
++
++    if (__atomic_load_n(&y35a_earlylog_diag_gate, __ATOMIC_ACQUIRE) != 1U ||
++        !y35a_earlylog_export_ready()) {
++        return Y35A_EXPORT_EGATE;
++    }
++    if (line == NULL) {
++        return Y35A_EXPORT_EINVAL;
++    }
++    if (panic_active() || debug_mode_active()) {
++        return Y35A_EXPORT_EAGAIN;
++    }
++    for (len = 0U; len < Y35A_DIAG_EMIT_MAX && line[len] != '\0'; len++) {
++        unsigned char c = (unsigned char)line[len];
++
++        if (c < 0x20U || c > 0x7eU) {
++            __atomic_fetch_add(&y35a_earlylog_diag_dropped, 1U, __ATOMIC_RELAXED);
++            return Y35A_EXPORT_EINVAL;
++        }
++    }
++    if (len == Y35A_DIAG_EMIT_MAX && line[len] != '\0') {
++        __atomic_fetch_add(&y35a_earlylog_diag_truncated, 1U, __ATOMIC_RELAXED);
++    }
++    slot = (size_t)(unsigned int)cpu_number();
++    irq = ml_set_interrupts_enabled(FALSE);
++    if (!y35a_earlylog_spinlock_bounded()) {
++        (void)ml_set_interrupts_enabled(irq);
++        return Y35A_EXPORT_EAGAIN;
++    }
++    __atomic_store_n(&y35a_earlylog_diag_owner_plus1, (uint32_t)slot + 1U, __ATOMIC_RELEASE);
++    for (i = 0U; i < len && rc == Y35A_EXPORT_OK; i++) {
++        rc = y35a_route_line_putc_cpu(&y35a_earlylog_line, slot, (uint8_t)line[i],
++            Y35A_ROUTE_LINE_MIRROR, NULL);
++    }
++    if (rc == Y35A_EXPORT_OK) {
++        rc = y35a_route_line_putc_cpu(&y35a_earlylog_line, slot, (uint8_t)'\n',
++            Y35A_ROUTE_LINE_MIRROR, NULL);
++    }
++    __atomic_store_n(&y35a_earlylog_diag_owner_plus1, 0U, __ATOMIC_RELEASE);
++    y35a_earlylog_unlock();
++    (void)ml_set_interrupts_enabled(irq);
++    if (rc == Y35A_EXPORT_OK) {
++        __atomic_fetch_add(&y35a_earlylog_diag_emitted, 1U, __ATOMIC_RELAXED);
++    }
++    return rc;
++}
++
+ static void
+ y35a_earlylog_finalize_once_locked(void)
+ {
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1378,26 +1378,58 @@
+ #if defined(Y35A_EARLYLOG_DEFAULT_ON_V144) && Y35A_EARLYLOG_DEFAULT_ON_V144 == 1
+ #define Y35A_LIVE51_RO_PROBES_V144_ENABLE 1
+ #include "y35a_live51_ro_probes_v144.h"
+ 
+-/* One serialized boot attempt. No read transport is invented here: the
+- * current pinned bundles provide none of these three raw-read callbacks.
+- * Missing callbacks produce explicit s=4/m=0/v=0 rows, never sample data.
+- * This hook performs no MMIO, I2C, SPMI, mapping, clock or power writes. */
++/* order 174 v6 (MSM8916, PD1502). One token, y35a_l53=<mask>, selects the
++ * clock-guarded MMIO probes and the live51 read callbacks. */
++#define Y35A_LIVE53_ORDER174_GLUE_ENABLE 1
++#include "y35a_live53_bsd_init_capture_v6.h"
++#define Y35A_L54_SPMI_OBS_ENABLE 0
++#include "y35a_live54_live51_bind_v1.h"
++
++static uintptr_t
++y35a_live53_bsd_io_map(uint32_t phys, uint32_t size)
++{
++    return (uintptr_t)ml_io_map((vm_offset_t)phys, (vm_size_t)size);
++}
++
++static y35a_live53_bool_t
++y35a_live53_bsd_parse_bootarg_cb(const char *name, void *value, int max_value)
++{
++    return (y35a_live53_bool_t)PE_parse_boot_argn(name, value, max_value);
++}
++
++static const char *
++y35a_live53_bsd_boot_args_cb(void)
++{
++    return PE_boot_args();
++}
++
++/* One serialized boot attempt. y35a_l53 bit 0x01 binds GPIO38 (one load).
++ * SPMI observer reads need a CMD store per byte, which is not authorised, so
++ * they are compiled out here. i2c_read8 stays NULL; unbound probes: s=4. */
+ static void
+ y35a_live51_boot_v144(void)
+ {
+     static y35a_live51_ro_v144_capture_t capture;
+-    const y35a_live51_ro_v144_ops_t ops = {0};
++    static y35a_l54_bind_ctx_t bind;
++    y35a_live51_ro_v144_ops_t ops;
+     const char *args = PE_boot_args();
+     size_t length;
+     int status;
+ 
+     if (args == NULL) return;
+     for (length = 0; length < BOOT_LINE_LENGTH && args[length] != 0; ++length) {}
+     if (length == BOOT_LINE_LENGTH) return;
++    y35a_l54_bind(&bind, &ops,
++        y35a_live53_v6_mask_agreed(args, length, y35a_live53_bsd_parse_bootarg_cb),
++        y35a_live53_bsd_io_map);
+     status = y35a_live51_ro_v144_run(&ops, args, length, &capture);
+     if (status == Y35A_LIVE51_RO_V144_OK || status == Y35A_LIVE51_RO_V144_PARTIAL) {
+         IOLog("%s", capture.log);
+     }
++    if (bind.spmi.cmds_issued != 0u || bind.spmi.last_rc != Y35A_L54_OK) {
++        IOLog("Y35A-L54-SPMI: ver=0x%08x cmds=%u rc=%d\n", bind.spmi.version,
++              bind.spmi.cmds_issued, bind.spmi.last_rc);
++    }
+ }
+ #endif
+@@ -1546,6 +1578,8 @@
+ #ifdef Y35A_M7_BOOT_CALLER
+ #if defined(Y35A_EARLYLOG_DEFAULT_ON_V144) && Y35A_EARLYLOG_DEFAULT_ON_V144 == 1
++	(void)y35a_live53_v6_capture_from_bootargs(y35a_live53_bsd_io_map,
++	    y35a_live53_bsd_parse_bootarg_cb, y35a_live53_bsd_boot_args_cb);
+ 	y35a_live51_boot_v144();
+ #endif
+ 	y35a_m7_boot_dispatch();
+ #endif
+diff --git a/bsd/kern/y35a_live52_hw_ro_helpers_unified_v2_draft.h b/bsd/kern/y35a_live52_hw_ro_helpers_unified_v2_draft.h
+new file mode 100644
+--- /dev/null
++++ b/bsd/kern/y35a_live52_hw_ro_helpers_unified_v2_draft.h
+@@ -0,0 +1,297 @@
++/* y35a_live52_hw_ro_helpers_unified_v2_draft.h
++ *
++ * DRAFT. NO_GO_UNVERIFIED_ON_SILICON. hardware_verified = 0.
++ * Host fake-provider verification only. Not linked into any device image.
++ *
++ * Integration pack for the live-52 read-only providers. It unifies the
++ * whitelisted I2C, SPMI, VADC and MMIO slots with the provider bind surface
++ * y35a_live52_ro_bind_ctx_t (y35a_live52_ro_bind_adapter_v144.h). The slot
++ * ABI matches the bind callback types, so a bind ctx is wired by assignment:
++ *     b.i2c_read = y35a_live52_hw_ro_u2_i2c_slot;  b.i2c_ctx = &i2c;
++ * No write primitive, no heap, no floating point, no mutable static storage.
++ *
++ * Double gate. Both must be open before any raw provider is called:
++ *   compile gate  Y35A_LIVE52_HW_RO_U2_ENABLE (default 0, only 0 or 1)
++ *   runtime gate  y35a_live52_hw_ro_u2_gate_t.armed == 1
++ * A closed gate returns Y35A_LIVE52_HW_RO_U2_ERR_GATED and calls no provider.
++ *
++ * Closed whitelists:
++ *   I2C   bus 4 (QUP4 base 0x078b8000), addr7 0x57, reg {0x39, 0x3D, 0x3E}.
++ *         reg 0x3F only when Y35A_LIVE52_HW_RO_U2_ALLOW_UNVERIFIED_3F is 1.
++ *         Its meaning is UNVERIFIED_ON_PD1502, and the p4 sampler rejects it.
++ *   SPMI  opcode 1 (EXT_READL) only. The slot fixes the opcode.
++ *   VADC  chan {0x06 VBAT_SNS, 0x09 REF_625MV, 0x0A REF_1250MV, 0x31 BATT_ID}.
++ *         0x1F is the wrong p4 constant and is refused.
++ *   MMIO  four read addresses only:
++ *         0x01026004 GPIO38 IN_OUT, 0x01009004 GPIO9 IN_OUT (PD1502 UNVERIFIED),
++ *         0x078b8030 QUP4 hw_version, 0x078ba030 QUP6 hw_version (log-only).
++ *
++ * raw16 contract: a provider value is published only when the provider
++ * returns 0. On any provider failure the caller gets 0 and
++ * Y35A_LIVE52_HW_RO_U2_ERR_RAW_FAILED, and the provider output is never
++ * published. Callers must check the return code before using the value.
++ *
++ * Error codes -5730..-5738. -5739 is reserved and unused.
++ */
++#ifndef Y35A_LIVE52_HW_RO_HELPERS_UNIFIED_V2_DRAFT_H
++#define Y35A_LIVE52_HW_RO_HELPERS_UNIFIED_V2_DRAFT_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef Y35A_LIVE52_HW_RO_U2_ENABLE
++#define Y35A_LIVE52_HW_RO_U2_ENABLE 0
++#endif
++#if Y35A_LIVE52_HW_RO_U2_ENABLE != 0 && Y35A_LIVE52_HW_RO_U2_ENABLE != 1
++#error "Y35A_LIVE52_HW_RO_U2_ENABLE must be 0 or 1"
++#endif
++
++#ifndef Y35A_LIVE52_HW_RO_U2_ALLOW_UNVERIFIED_3F
++#define Y35A_LIVE52_HW_RO_U2_ALLOW_UNVERIFIED_3F 0
++#endif
++#if Y35A_LIVE52_HW_RO_U2_ALLOW_UNVERIFIED_3F != 0 && Y35A_LIVE52_HW_RO_U2_ALLOW_UNVERIFIED_3F != 1
++#error "Y35A_LIVE52_HW_RO_U2_ALLOW_UNVERIFIED_3F must be 0 or 1"
++#endif
++
++#define Y35A_LIVE52_HW_RO_U2_OK 0
++#define Y35A_LIVE52_HW_RO_U2_ERR_GATED (-5730)
++#define Y35A_LIVE52_HW_RO_U2_ERR_NULL_ARG (-5731)
++#define Y35A_LIVE52_HW_RO_U2_ERR_I2C_TARGET_NOT_FIXED (-5732)
++#define Y35A_LIVE52_HW_RO_U2_ERR_I2C_REG_NOT_WHITELISTED (-5733)
++#define Y35A_LIVE52_HW_RO_U2_ERR_SPMI_OPCODE_NOT_READ (-5734)
++#define Y35A_LIVE52_HW_RO_U2_ERR_VADC_CHAN_NOT_WHITELISTED (-5735)
++#define Y35A_LIVE52_HW_RO_U2_ERR_MMIO_ADDR_NOT_WHITELISTED (-5736)
++#define Y35A_LIVE52_HW_RO_U2_ERR_NO_PROVIDER (-5737)
++#define Y35A_LIVE52_HW_RO_U2_ERR_RAW_FAILED (-5738)
++
++#define Y35A_LIVE52_HW_RO_U2_SMB_BUS 4u
++#define Y35A_LIVE52_HW_RO_U2_SMB_ADDR7 0x57u
++#define Y35A_LIVE52_HW_RO_U2_SPMI_OP_EXT_READL 1u
++#define Y35A_LIVE52_HW_RO_U2_QUP4_BASE 0x078b8000u
++#define Y35A_LIVE52_HW_RO_U2_QUP6_BASE 0x078ba000u
++#define Y35A_LIVE52_HW_RO_U2_QUP_HW_VERSION_OFF 0x030u
++#define Y35A_LIVE52_HW_RO_U2_TLMM_WINDOW 0x01000000u
++#define Y35A_LIVE52_HW_RO_U2_TLMM_STRIDE 0x1000u
++#define Y35A_LIVE52_HW_RO_U2_TLMM_IN_OUT_OFF 0x04u
++#define Y35A_LIVE52_HW_RO_U2_GPIO_TF_CD 38u
++#define Y35A_LIVE52_HW_RO_U2_GPIO_HPH_DET 9u
++#define Y35A_LIVE52_HW_RO_U2_GPIO38_IN_OUT 0x01026004u
++#define Y35A_LIVE52_HW_RO_U2_GPIO9_IN_OUT 0x01009004u
++#define Y35A_LIVE52_HW_RO_U2_QUP4_HWVER 0x078b8030u
++#define Y35A_LIVE52_HW_RO_U2_QUP6_HWVER 0x078ba030u
++#define Y35A_LIVE52_HW_RO_U2_VADC_CHAN_VBAT_SNS 0x06u
++#define Y35A_LIVE52_HW_RO_U2_VADC_CHAN_REF_625MV 0x09u
++#define Y35A_LIVE52_HW_RO_U2_VADC_CHAN_REF_1250MV 0x0Au
++#define Y35A_LIVE52_HW_RO_U2_VADC_CHAN_BATT_ID 0x31u
++
++typedef struct y35a_live52_hw_ro_u2_gate {
++    int armed;
++} y35a_live52_hw_ro_u2_gate_t;
++
++typedef int (*y35a_live52_hw_ro_u2_raw_i2c_fn)(void *ctx, uint8_t bus, uint8_t addr7, uint8_t reg, uint8_t *out_byte);
++typedef int (*y35a_live52_hw_ro_u2_raw_spmi_fn)(void *ctx, uint8_t opcode, uint8_t sid, uint16_t addr, uint8_t *out_byte);
++typedef int (*y35a_live52_hw_ro_u2_raw_vadc_fn)(void *ctx, uint8_t chan, uint16_t *out_code);
++typedef int (*y35a_live52_hw_ro_u2_raw_mmio_fn)(void *ctx, uint32_t addr, uint32_t *out_value);
++
++typedef struct y35a_live52_hw_ro_u2_i2c {
++    const y35a_live52_hw_ro_u2_gate_t *gate;
++    y35a_live52_hw_ro_u2_raw_i2c_fn raw;
++    void *raw_ctx;
++} y35a_live52_hw_ro_u2_i2c_t;
++
++typedef struct y35a_live52_hw_ro_u2_spmi {
++    const y35a_live52_hw_ro_u2_gate_t *gate;
++    y35a_live52_hw_ro_u2_raw_spmi_fn raw;
++    void *raw_ctx;
++} y35a_live52_hw_ro_u2_spmi_t;
++
++typedef struct y35a_live52_hw_ro_u2_vadc {
++    const y35a_live52_hw_ro_u2_gate_t *gate;
++    y35a_live52_hw_ro_u2_raw_vadc_fn raw;
++    void *raw_ctx;
++} y35a_live52_hw_ro_u2_vadc_t;
++
++typedef struct y35a_live52_hw_ro_u2_mmio {
++    const y35a_live52_hw_ro_u2_gate_t *gate;
++    y35a_live52_hw_ro_u2_raw_mmio_fn raw;
++    void *raw_ctx;
++} y35a_live52_hw_ro_u2_mmio_t;
++
++static inline int y35a_live52_hw_ro_u2_gate_open(const y35a_live52_hw_ro_u2_gate_t *gate)
++{
++#if Y35A_LIVE52_HW_RO_U2_ENABLE == 1
++    return gate != NULL && gate->armed == 1;
++#else
++    (void)gate;
++    return 0;
++#endif
++}
++
++static inline int y35a_live52_hw_ro_u2_i2c_reg_ok(uint8_t reg)
++{
++    if (reg == 0x39u || reg == 0x3Du || reg == 0x3Eu) {
++        return 1;
++    }
++#if Y35A_LIVE52_HW_RO_U2_ALLOW_UNVERIFIED_3F == 1
++    if (reg == 0x3Fu) {
++        return 1;
++    }
++#endif
++    return 0;
++}
++
++static inline int y35a_live52_hw_ro_u2_vadc_chan_ok(uint8_t chan)
++{
++    return chan == 0x06u || chan == 0x09u || chan == 0x0Au || chan == 0x31u;
++}
++
++static inline int y35a_live52_hw_ro_u2_mmio_addr_ok(uint32_t addr)
++{
++    return addr == Y35A_LIVE52_HW_RO_U2_GPIO38_IN_OUT ||
++           addr == Y35A_LIVE52_HW_RO_U2_GPIO9_IN_OUT ||
++           addr == Y35A_LIVE52_HW_RO_U2_QUP4_HWVER ||
++           addr == Y35A_LIVE52_HW_RO_U2_QUP6_HWVER;
++}
++
++static inline uint32_t y35a_live52_hw_ro_u2_qup_base(uint8_t bus_alias)
++{
++    if (bus_alias == 4u) {
++        return Y35A_LIVE52_HW_RO_U2_QUP4_BASE;
++    }
++    if (bus_alias == 6u) {
++        return Y35A_LIVE52_HW_RO_U2_QUP6_BASE;
++    }
++    return 0u;
++}
++
++static inline uint32_t y35a_live52_hw_ro_u2_qup_hw_version_addr(uint8_t bus_alias)
++{
++    uint32_t base = y35a_live52_hw_ro_u2_qup_base(bus_alias);
++    return base == 0u ? 0u : base + Y35A_LIVE52_HW_RO_U2_QUP_HW_VERSION_OFF;
++}
++
++static inline uint32_t y35a_live52_hw_ro_u2_tlmm_in_out_addr(uint8_t gpio)
++{
++    if (gpio != (uint8_t)Y35A_LIVE52_HW_RO_U2_GPIO_TF_CD &&
++        gpio != (uint8_t)Y35A_LIVE52_HW_RO_U2_GPIO_HPH_DET) {
++        return 0u;
++    }
++    return Y35A_LIVE52_HW_RO_U2_TLMM_WINDOW +
++           (uint32_t)gpio * Y35A_LIVE52_HW_RO_U2_TLMM_STRIDE +
++           Y35A_LIVE52_HW_RO_U2_TLMM_IN_OUT_OFF;
++}
++
++static inline int y35a_live52_hw_ro_u2_i2c_slot(void *ctx, uint8_t bus_alias, uint8_t addr7, uint8_t reg, uint8_t *out_byte)
++{
++    const y35a_live52_hw_ro_u2_i2c_t *s = (const y35a_live52_hw_ro_u2_i2c_t *)ctx;
++    uint8_t value = 0u;
++    int rc;
++    if (s == NULL || out_byte == NULL) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_NULL_ARG;
++    }
++    *out_byte = 0u;
++    if (!y35a_live52_hw_ro_u2_gate_open(s->gate)) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_GATED;
++    }
++    if (bus_alias != (uint8_t)Y35A_LIVE52_HW_RO_U2_SMB_BUS || addr7 != (uint8_t)Y35A_LIVE52_HW_RO_U2_SMB_ADDR7) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_I2C_TARGET_NOT_FIXED;
++    }
++    if (!y35a_live52_hw_ro_u2_i2c_reg_ok(reg)) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_I2C_REG_NOT_WHITELISTED;
++    }
++    if (s->raw == NULL) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_NO_PROVIDER;
++    }
++    rc = s->raw(s->raw_ctx, bus_alias, addr7, reg, &value);
++    if (rc != 0) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_RAW_FAILED;
++    }
++    *out_byte = value;
++    return Y35A_LIVE52_HW_RO_U2_OK;
++}
++
++static inline int y35a_live52_hw_ro_u2_spmi_txn(const y35a_live52_hw_ro_u2_spmi_t *s, uint8_t opcode, uint8_t sid, uint16_t addr, uint8_t *out_byte)
++{
++    uint8_t value = 0u;
++    int rc;
++    if (s == NULL || out_byte == NULL) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_NULL_ARG;
++    }
++    *out_byte = 0u;
++    if (!y35a_live52_hw_ro_u2_gate_open(s->gate)) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_GATED;
++    }
++    if (opcode != (uint8_t)Y35A_LIVE52_HW_RO_U2_SPMI_OP_EXT_READL) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_SPMI_OPCODE_NOT_READ;
++    }
++    if (s->raw == NULL) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_NO_PROVIDER;
++    }
++    rc = s->raw(s->raw_ctx, opcode, sid, addr, &value);
++    if (rc != 0) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_RAW_FAILED;
++    }
++    *out_byte = value;
++    return Y35A_LIVE52_HW_RO_U2_OK;
++}
++
++static inline int y35a_live52_hw_ro_u2_spmi_slot(void *ctx, uint8_t sid, uint16_t addr, uint8_t *out_byte)
++{
++    return y35a_live52_hw_ro_u2_spmi_txn((const y35a_live52_hw_ro_u2_spmi_t *)ctx,
++                                         (uint8_t)Y35A_LIVE52_HW_RO_U2_SPMI_OP_EXT_READL,
++                                         sid, addr, out_byte);
++}
++
++static inline int y35a_live52_hw_ro_u2_vadc_slot(void *ctx, uint8_t chan, uint16_t *out_code)
++{
++    const y35a_live52_hw_ro_u2_vadc_t *s = (const y35a_live52_hw_ro_u2_vadc_t *)ctx;
++    uint16_t value = 0u;
++    int rc;
++    if (s == NULL || out_code == NULL) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_NULL_ARG;
++    }
++    *out_code = 0u;
++    if (!y35a_live52_hw_ro_u2_gate_open(s->gate)) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_GATED;
++    }
++    if (!y35a_live52_hw_ro_u2_vadc_chan_ok(chan)) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_VADC_CHAN_NOT_WHITELISTED;
++    }
++    if (s->raw == NULL) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_NO_PROVIDER;
++    }
++    rc = s->raw(s->raw_ctx, chan, &value);
++    if (rc != 0) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_RAW_FAILED;
++    }
++    *out_code = value;
++    return Y35A_LIVE52_HW_RO_U2_OK;
++}
++
++static inline int y35a_live52_hw_ro_u2_mmio_slot(void *ctx, uint32_t addr, uint32_t *out_value)
++{
++    const y35a_live52_hw_ro_u2_mmio_t *s = (const y35a_live52_hw_ro_u2_mmio_t *)ctx;
++    uint32_t value = 0u;
++    int rc;
++    if (s == NULL || out_value == NULL) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_NULL_ARG;
++    }
++    *out_value = 0u;
++    if (!y35a_live52_hw_ro_u2_gate_open(s->gate)) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_GATED;
++    }
++    if (!y35a_live52_hw_ro_u2_mmio_addr_ok(addr)) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_MMIO_ADDR_NOT_WHITELISTED;
++    }
++    if (s->raw == NULL) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_NO_PROVIDER;
++    }
++    rc = s->raw(s->raw_ctx, addr, &value);
++    if (rc != 0) {
++        return Y35A_LIVE52_HW_RO_U2_ERR_RAW_FAILED;
++    }
++    *out_value = value;
++    return Y35A_LIVE52_HW_RO_U2_OK;
++}
++
++#endif
+diff --git a/bsd/kern/y35a_live53_bsd_init_wire_v144.h b/bsd/kern/y35a_live53_bsd_init_wire_v144.h
+new file mode 100644
+--- /dev/null
++++ b/bsd/kern/y35a_live53_bsd_init_wire_v144.h
+@@ -0,0 +1,347 @@
++/*
++ * y35a_live53_bsd_init_wire_v144.h
++ *
++ * DRAFT. NO_GO_UNVERIFIED_ON_SILICON. hardware_verified = 0. kernel_built = 0.
++ * Header-only. Host-mock verification only. Not included by any device image.
++ *
++ * Wires only the pure-read live-53 path into one bind surface. Every MMIO
++ * access is one 32-bit volatile load through y35a_live52_hw_ro_u2_mmio_slot,
++ * whose address whitelist is the helper's. There is no store, no write
++ * primitive, no heap and no stdio. Summary lines go to a caller callback.
++ *
++ * Gates. All must be open before any MMIO:
++ *   compile  Y35A_LIVE53_WIRE_V144_ENABLE (default 0, only 0 or 1).
++ *   boot     y35a_live52_ro=1 and y35a_batt_ro=1, each exactly one
++ *            whitespace-delimited token. Duplicates, malformed values, bare
++ *            keys and embedded NUL close the gate.
++ *   address  GPIO9 IN_OUT 0x01009004 is UNVERIFIED_ON_PD1502 and is refused
++ *            unless Y35A_LIVE53_WIRE_ALLOW_UNVERIFIED_GPIO9 is 1 (default 0).
++ *
++ * Page budget. ml_io_map is injected through y35a_live53_wire_io_map_fn,
++ * with signature uintptr_t (uint32_t phys, uint32_t size). At most 16 calls
++ * per instance, failed calls included. ml_io_map has no unmap.
++ *
++ * Earlylog. y35a_live53_wire_earlylog_probe_all reads GPIO38_IN_OUT,
++ * QUP4_HW_VERSION and QUP6_HW_VERSION in that order. It passes one
++ * NUL-terminated ASCII line per probe to log_line:
++ *   Y35A_LIVE53_V144 probe=<name> addr=0x<8 hex> rc=<dec> raw_rc=<dec> value=<0x<8 hex> | NONE>
++ * rc is the slot return code. raw_rc is the last code from the injected map
++ * and read path. A closed gate still emits three lines, each with value=NONE.
++ *
++ * Error codes -5725..-5729. -5739 stays reserved.
++ */
++#ifndef Y35A_LIVE53_BSD_INIT_WIRE_V144_H
++#define Y35A_LIVE53_BSD_INIT_WIRE_V144_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef Y35A_LIVE53_WIRE_V144_ENABLE
++#define Y35A_LIVE53_WIRE_V144_ENABLE 0
++#endif
++#if Y35A_LIVE53_WIRE_V144_ENABLE != 0 && Y35A_LIVE53_WIRE_V144_ENABLE != 1
++#error "Y35A_LIVE53_WIRE_V144_ENABLE must be 0 or 1"
++#endif
++
++#ifndef Y35A_LIVE53_WIRE_ALLOW_UNVERIFIED_GPIO9
++#define Y35A_LIVE53_WIRE_ALLOW_UNVERIFIED_GPIO9 0
++#endif
++#if Y35A_LIVE53_WIRE_ALLOW_UNVERIFIED_GPIO9 != 0 && Y35A_LIVE53_WIRE_ALLOW_UNVERIFIED_GPIO9 != 1
++#error "Y35A_LIVE53_WIRE_ALLOW_UNVERIFIED_GPIO9 must be 0 or 1"
++#endif
++
++#define Y35A_LIVE52_HW_RO_U2_ENABLE Y35A_LIVE53_WIRE_V144_ENABLE
++#define Y35A_LIVE52_HW_RO_U2_ALLOW_UNVERIFIED_3F 0
++#include "y35a_live52_hw_ro_helpers_unified_v2_draft.h"
++
++#define Y35A_LIVE53_WIRE_OK 0
++#define Y35A_LIVE53_WIRE_ERR_NULL_ARG (-5725)
++#define Y35A_LIVE53_WIRE_ERR_GATED (-5726)
++#define Y35A_LIVE53_WIRE_ERR_PAGE_CAP (-5727)
++#define Y35A_LIVE53_WIRE_ERR_MAP_FAILED (-5728)
++#define Y35A_LIVE53_WIRE_ERR_ADDR_REFUSED (-5729)
++
++#define Y35A_LIVE53_WIRE_MAP_BUDGET 16u
++#define Y35A_LIVE53_WIRE_PAGE_SIZE 0x1000u
++#define Y35A_LIVE53_WIRE_PAGE_MASK 0x0fffu
++#define Y35A_LIVE53_WIRE_KEY_LIVE52 "y35a_live52_ro"
++#define Y35A_LIVE53_WIRE_KEY_BATT "y35a_batt_ro"
++#define Y35A_LIVE53_WIRE_LINE_MAX 160u
++#define Y35A_LIVE53_WIRE_TAG "Y35A_LIVE53_V144"
++
++typedef uintptr_t (*y35a_live53_wire_io_map_fn)(uint32_t phys, uint32_t size);
++typedef void (*y35a_live53_wire_log_line_fn)(const char *line);
++
++typedef struct y35a_live53_wire_page {
++    uint32_t phys_page;
++    uintptr_t va;
++} y35a_live53_wire_page_t;
++
++typedef struct y35a_live53_wire {
++    int armed;
++    int last_raw_rc;
++    y35a_live53_wire_io_map_fn map;
++    uint32_t map_calls;
++    uint32_t page_count;
++    y35a_live53_wire_page_t pages[Y35A_LIVE53_WIRE_MAP_BUDGET];
++    y35a_live52_hw_ro_u2_gate_t u2_gate;
++    y35a_live52_hw_ro_u2_mmio_t mmio;
++} y35a_live53_wire_t;
++
++typedef struct y35a_live53_wire_line {
++    char text[Y35A_LIVE53_WIRE_LINE_MAX];
++    size_t len;
++    int overflow;
++} y35a_live53_wire_line_t;
++
++static inline int
++y35a_live53_wire_space(char c)
++{
++    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
++}
++
++static inline int
++y35a_live53_wire_token_once(const char *args, size_t size, const char *key, size_t key_size)
++{
++    size_t i = 0u;
++    unsigned matches = 0u;
++
++    if (args == NULL) return 0;
++    while (i < size) {
++        size_t start;
++        size_t n;
++        size_t j;
++
++        if (args[i] == '\0') return 0;
++        if (y35a_live53_wire_space(args[i])) { ++i; continue; }
++        start = i;
++        while (i < size && !y35a_live53_wire_space(args[i])) {
++            if (args[i] == '\0') return 0;
++            ++i;
++        }
++        n = i - start;
++        if (n < key_size) continue;
++        for (j = 0u; j < key_size && args[start + j] == key[j]; ++j) {}
++        if (j != key_size) continue;
++        if (n != key_size && args[start + key_size] != '=') continue;
++        if (n != key_size + 2u || args[start + key_size] != '=' ||
++            args[start + key_size + 1u] != '1' || matches != 0u) return 0;
++        ++matches;
++    }
++    return matches == 1u;
++}
++
++static inline int
++y35a_live53_wire_bootargs_open(const char *args, size_t size)
++{
++    if (args == NULL) return 0;
++    return y35a_live53_wire_token_once(args, size, Y35A_LIVE53_WIRE_KEY_LIVE52,
++                                       sizeof(Y35A_LIVE53_WIRE_KEY_LIVE52) - 1u) &&
++           y35a_live53_wire_token_once(args, size, Y35A_LIVE53_WIRE_KEY_BATT,
++                                       sizeof(Y35A_LIVE53_WIRE_KEY_BATT) - 1u);
++}
++
++static inline int
++y35a_live53_wire_addr_allowed(uint32_t addr)
++{
++    if (addr == Y35A_LIVE52_HW_RO_U2_GPIO38_IN_OUT) return 1;
++    if (addr == Y35A_LIVE52_HW_RO_U2_QUP4_HWVER || addr == Y35A_LIVE52_HW_RO_U2_QUP6_HWVER) return 1;
++    if (addr == Y35A_LIVE52_HW_RO_U2_GPIO9_IN_OUT) return Y35A_LIVE53_WIRE_ALLOW_UNVERIFIED_GPIO9 == 1;
++    return 0;
++}
++
++static inline int
++y35a_live53_wire_page_va(y35a_live53_wire_t *w, uint32_t phys, uintptr_t *out_va)
++{
++    uint32_t page = phys & ~Y35A_LIVE53_WIRE_PAGE_MASK;
++    uint32_t idx;
++    uintptr_t base;
++
++    if (out_va != NULL) *out_va = 0u;
++    if (w == NULL || out_va == NULL || w->map == NULL) return Y35A_LIVE53_WIRE_ERR_NULL_ARG;
++    for (idx = 0u; idx < w->page_count; ++idx) {
++        if (w->pages[idx].phys_page == page) {
++            *out_va = w->pages[idx].va + (phys & Y35A_LIVE53_WIRE_PAGE_MASK);
++            return Y35A_LIVE53_WIRE_OK;
++        }
++    }
++    if (w->map_calls >= Y35A_LIVE53_WIRE_MAP_BUDGET) return Y35A_LIVE53_WIRE_ERR_PAGE_CAP;
++    w->map_calls = w->map_calls + 1u;
++    base = w->map(page, Y35A_LIVE53_WIRE_PAGE_SIZE);
++    if (base == 0u) return Y35A_LIVE53_WIRE_ERR_MAP_FAILED;
++    w->pages[w->page_count].phys_page = page;
++    w->pages[w->page_count].va = base;
++    w->page_count = w->page_count + 1u;
++    *out_va = base + (phys & Y35A_LIVE53_WIRE_PAGE_MASK);
++    return Y35A_LIVE53_WIRE_OK;
++}
++
++static inline int
++y35a_live53_wire_mmio_raw_inner(y35a_live53_wire_t *w, uint32_t addr, uint32_t *out_value)
++{
++    uintptr_t va = 0u;
++    int rc;
++
++    if (w->armed != 1) return Y35A_LIVE53_WIRE_ERR_GATED;
++    if ((addr & 3u) != 0u || !y35a_live53_wire_addr_allowed(addr)) return Y35A_LIVE53_WIRE_ERR_ADDR_REFUSED;
++    rc = y35a_live53_wire_page_va(w, addr, &va);
++    if (rc != Y35A_LIVE53_WIRE_OK) return rc;
++    *out_value = *(const volatile uint32_t *)va;
++    return Y35A_LIVE53_WIRE_OK;
++}
++
++static inline int
++y35a_live53_wire_mmio_raw(void *ctx, uint32_t addr, uint32_t *out_value)
++{
++    y35a_live53_wire_t *w = (y35a_live53_wire_t *)ctx;
++    int rc;
++
++    if (out_value != NULL) *out_value = 0u;
++    if (w == NULL || out_value == NULL) return Y35A_LIVE53_WIRE_ERR_NULL_ARG;
++    rc = y35a_live53_wire_mmio_raw_inner(w, addr, out_value);
++    w->last_raw_rc = rc;
++    return rc;
++}
++
++static inline int
++y35a_live53_wire_arm(y35a_live53_wire_t *w, const char *args, size_t size, y35a_live53_wire_io_map_fn map)
++{
++    uint32_t idx;
++
++    if (w == NULL || map == NULL) return Y35A_LIVE53_WIRE_ERR_NULL_ARG;
++    w->armed = 0;
++    w->last_raw_rc = Y35A_LIVE53_WIRE_OK;
++    w->map = map;
++    w->map_calls = 0u;
++    w->page_count = 0u;
++    for (idx = 0u; idx < Y35A_LIVE53_WIRE_MAP_BUDGET; ++idx) {
++        w->pages[idx].phys_page = 0u;
++        w->pages[idx].va = 0u;
++    }
++    w->u2_gate.armed = 0;
++    w->mmio.gate = &w->u2_gate;
++    w->mmio.raw = y35a_live53_wire_mmio_raw;
++    w->mmio.raw_ctx = w;
++#if Y35A_LIVE53_WIRE_V144_ENABLE != 1
++    (void)args;
++    (void)size;
++    return Y35A_LIVE53_WIRE_ERR_GATED;
++#else
++    if (!y35a_live53_wire_bootargs_open(args, size)) return Y35A_LIVE53_WIRE_ERR_GATED;
++    w->armed = 1;
++    w->u2_gate.armed = 1;
++    return Y35A_LIVE53_WIRE_OK;
++#endif
++}
++
++static inline int
++y35a_live53_wire_read_mmio(y35a_live53_wire_t *w, uint32_t addr, uint32_t *out_value)
++{
++    if (w == NULL || out_value == NULL) return Y35A_LIVE53_WIRE_ERR_NULL_ARG;
++    return y35a_live52_hw_ro_u2_mmio_slot(&w->mmio, addr, out_value);
++}
++
++static inline void
++y35a_live53_wire_line_put(y35a_live53_wire_line_t *line, char c)
++{
++    if (line->len + 1u >= Y35A_LIVE53_WIRE_LINE_MAX) {
++        line->overflow = 1;
++        return;
++    }
++    line->text[line->len] = c;
++    line->len = line->len + 1u;
++}
++
++static inline void
++y35a_live53_wire_line_puts(y35a_live53_wire_line_t *line, const char *s)
++{
++    while (*s != '\0') {
++        y35a_live53_wire_line_put(line, *s);
++        s = s + 1;
++    }
++}
++
++static inline void
++y35a_live53_wire_line_hex32(y35a_live53_wire_line_t *line, uint32_t value)
++{
++    const char *digits = "0123456789abcdef";
++    int shift;
++
++    y35a_live53_wire_line_puts(line, "0x");
++    for (shift = 28; shift >= 0; shift = shift - 4) {
++        y35a_live53_wire_line_put(line, digits[(value >> shift) & 0xfu]);
++    }
++}
++
++static inline void
++y35a_live53_wire_line_int(y35a_live53_wire_line_t *line, int value)
++{
++    char digits[12];
++    size_t count = 0u;
++    uint32_t magnitude;
++
++    if (value < 0) {
++        y35a_live53_wire_line_put(line, '-');
++        magnitude = 0u - (uint32_t)value;
++    } else {
++        magnitude = (uint32_t)value;
++    }
++    do {
++        digits[count] = (char)('0' + (magnitude % 10u));
++        count = count + 1u;
++        magnitude = magnitude / 10u;
++    } while (magnitude != 0u);
++    while (count != 0u) {
++        count = count - 1u;
++        y35a_live53_wire_line_put(line, digits[count]);
++    }
++}
++
++static inline int
++y35a_live53_wire_earlylog_probe(y35a_live53_wire_t *w, const char *name, uint32_t addr,
++                                y35a_live53_wire_log_line_fn log_line)
++{
++    y35a_live53_wire_line_t line;
++    uint32_t value = 0u;
++    int rc;
++
++    if (w == NULL || name == NULL || log_line == NULL) return Y35A_LIVE53_WIRE_ERR_NULL_ARG;
++    rc = y35a_live53_wire_read_mmio(w, addr, &value);
++    line.len = 0u;
++    line.overflow = 0;
++    y35a_live53_wire_line_puts(&line, Y35A_LIVE53_WIRE_TAG " probe=");
++    y35a_live53_wire_line_puts(&line, name);
++    y35a_live53_wire_line_puts(&line, " addr=");
++    y35a_live53_wire_line_hex32(&line, addr);
++    y35a_live53_wire_line_puts(&line, " rc=");
++    y35a_live53_wire_line_int(&line, rc);
++    y35a_live53_wire_line_puts(&line, " raw_rc=");
++    y35a_live53_wire_line_int(&line, w->last_raw_rc);
++    y35a_live53_wire_line_puts(&line, " value=");
++    if (rc == Y35A_LIVE52_HW_RO_U2_OK) {
++        y35a_live53_wire_line_hex32(&line, value);
++    } else {
++        y35a_live53_wire_line_puts(&line, "NONE");
++    }
++    line.text[line.len] = '\0';
++    if (line.overflow == 0) log_line(line.text);
++    return rc;
++}
++
++static inline int
++y35a_live53_wire_earlylog_probe_all(y35a_live53_wire_t *w, y35a_live53_wire_log_line_fn log_line)
++{
++    int result = Y35A_LIVE53_WIRE_OK;
++    int rc;
++
++    if (w == NULL || log_line == NULL) return Y35A_LIVE53_WIRE_ERR_NULL_ARG;
++    rc = y35a_live53_wire_earlylog_probe(w, "GPIO38_IN_OUT", Y35A_LIVE52_HW_RO_U2_GPIO38_IN_OUT, log_line);
++    if (result == Y35A_LIVE53_WIRE_OK) result = rc;
++    rc = y35a_live53_wire_earlylog_probe(w, "QUP4_HW_VERSION", Y35A_LIVE52_HW_RO_U2_QUP4_HWVER, log_line);
++    if (result == Y35A_LIVE53_WIRE_OK) result = rc;
++    rc = y35a_live53_wire_earlylog_probe(w, "QUP6_HW_VERSION", Y35A_LIVE52_HW_RO_U2_QUP6_HWVER, log_line);
++    if (result == Y35A_LIVE53_WIRE_OK) result = rc;
++    return result;
++}
++
++#endif
+diff --git a/bsd/kern/y35a_live53_bsd_init_capture_v6.h b/bsd/kern/y35a_live53_bsd_init_capture_v6.h
+new file mode 100644
+--- /dev/null
++++ b/bsd/kern/y35a_live53_bsd_init_capture_v6.h
+@@ -0,0 +1,346 @@
++/*
++ * y35a_live53_bsd_init_capture_v6.h
++ *
++ * DRAFT. Not built into any kernel. silicon_verified_total = 0.
++ * Clock-guarded read-only bsd_init capture for MSM8916 (PD1502), order 174 v6.
++ *
++ * Gate register sources (none of them guessed):
++ *   GCC base 0x01800000        NativeQupI2c.cpp kGccBase
++ *   BLSP1 AHB vote 0x45004 b10 NativeQupI2c.cpp kGccBlsp1AhbVote / gcc-msm8916.c
++ *   BLSP1 AHB CBCR 0x01008     gcc-msm8916.c gcc_blsp1_ahb_clk.halt_reg
++ *   QUP4 I2C apps CBCR 0x05020 gcc-msm8916.c gcc_blsp1_qup4_i2c_apps_clk
++ *   QUP5 I2C apps CBCR 0x06020 NativeQupI2c.cpp kGccQup5Cbcr (live52b read 0x00000001)
++ *   QUP6 I2C apps CBCR 0x07020 gcc-msm8916.c, y35a_qup6_ro_snapshot.h
++ *   CBCR bit 0  = CLK_ENABLE   NativeQupI2c.cpp kCbcrEnable
++ *   CBCR bit 31 = CLK_OFF      NativeQupI2c.cpp kCbcrClkOff (status, read only)
++ *   TLMM has no GCC gate branch in gcc-msm8916.c and no clocks in msm8916.dtsi,
++ *   so the GPIO38 read has no CBCR to test.
++ *
++ * Gates. compile: Y35A_LIVE53_ORDER174_GLUE_ENABLE == 1. runtime: exactly one
++ * token y35a_l53=<1..31> in the boot line, and PE_parse_boot_argn must agree.
++ * One compact token is used because BOOT_LINE_LENGTH is 256 and the live52b
++ * boot line already uses 221 characters.
++ *
++ * Invariants, for every QUP target, in every run:
++ *   1. The gate words are read and logged before the target page is mapped.
++ *   2. The target is mapped only if the AHB vote bit is set, the AHB CBCR is
++ *      running, and the apps CBCR is both enabled and running.
++ *   3. Nothing is written to any register.
++ * The guard cannot detect an access-protection (XPU/TrustZone) abort.
++ */
++#ifndef Y35A_LIVE53_BSD_INIT_CAPTURE_V6_H
++#define Y35A_LIVE53_BSD_INIT_CAPTURE_V6_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef Y35A_LIVE53_ORDER174_GLUE_ENABLE
++#define Y35A_LIVE53_ORDER174_GLUE_ENABLE 0
++#endif
++#if Y35A_LIVE53_ORDER174_GLUE_ENABLE != 0 && Y35A_LIVE53_ORDER174_GLUE_ENABLE != 1
++#error "Y35A_LIVE53_ORDER174_GLUE_ENABLE must be 0 or 1"
++#endif
++
++#define Y35A_LIVE53_WIRE_V144_ENABLE Y35A_LIVE53_ORDER174_GLUE_ENABLE
++#include "y35a_live53_bsd_init_wire_v144.h"
++
++/* Host tests replace this to record the order of loads. The kernel keeps it. */
++#ifndef Y35A_LIVE53_V6_LOAD32
++#define Y35A_LIVE53_V6_LOAD32(va) (*(const volatile uint32_t *)(va))
++#endif
++
++#define Y35A_LIVE53_V6_GCC_AHB_VOTE 0x01845004u
++#define Y35A_LIVE53_V6_GCC_AHB_CBCR 0x01801008u
++#define Y35A_LIVE53_V6_GCC_QUP4_CBCR 0x01805020u
++#define Y35A_LIVE53_V6_GCC_QUP5_CBCR 0x01806020u
++#define Y35A_LIVE53_V6_GCC_QUP6_CBCR 0x01807020u
++#define Y35A_LIVE53_V6_QUP5_HWVER 0x078b9030u
++
++#define Y35A_LIVE53_V6_AHB_VOTE_BIT (1u << 10)
++#define Y35A_LIVE53_V6_CBCR_ENABLE (1u << 0)
++#define Y35A_LIVE53_V6_CBCR_CLK_OFF (1u << 31)
++
++#define Y35A_LIVE53_V6_MASK_GPIO38 0x01u
++#define Y35A_LIVE53_V6_MASK_QUP4 0x02u
++#define Y35A_LIVE53_V6_MASK_QUP6 0x04u
++#define Y35A_LIVE53_V6_MASK_QUP5_CTRL 0x08u
++#define Y35A_LIVE53_V6_MASK_SPMI_OBS 0x10u /* consumed by the live51 binding */
++#define Y35A_LIVE53_V6_MASK_MMIO 0x0fu
++#define Y35A_LIVE53_V6_MASK_MAX 0x1fu
++
++#define Y35A_LIVE53_V6_KEY "y35a_l53"
++#define Y35A_LIVE53_V6_CLK_TAG "Y35A_LIVE53_CLK"
++#define Y35A_LIVE53_V6_ERR_CLOCK_UNVERIFIED (-5860)
++#define Y35A_LIVE53_V6_ERR_CLOCK_OFF (-5861)
++#define Y35A_LIVE53_V6_ERR_NOT_REQUESTED (-5862)
++#define Y35A_LIVE53_V6_BOOT_ARGS_CAP 256u /* XNU arm64 BOOT_LINE_LENGTH */
++
++typedef unsigned int y35a_live53_bool_t;
++typedef y35a_live53_bool_t (*y35a_live53_parse_bootarg_fn)(const char *name, void *value, int max_value);
++typedef const char *(*y35a_live53_boot_args_fn)(void);
++
++typedef struct y35a_live53_v6_ctx {
++    y35a_live53_wire_io_map_fn map;
++    uint32_t map_calls;
++    uint32_t page_count;
++    int last_raw_rc;
++    y35a_live53_wire_page_t pages[Y35A_LIVE53_WIRE_MAP_BUDGET];
++} y35a_live53_v6_ctx_t;
++
++extern int y35a_earlylog_diag_set_gate(int open);
++extern int y35a_earlylog_diag_emit_line(const char *line);
++
++/*
++ * Exactly one "y35a_l53=N" token, N decimal 1..31 without a leading zero.
++ * Any duplicate, malformed or unterminated form closes every probe.
++ */
++static inline uint32_t
++y35a_live53_v6_mask(const char *args, size_t size)
++{
++    static const char key[] = Y35A_LIVE53_V6_KEY;
++    const size_t key_size = sizeof(key) - 1u;
++    size_t i = 0u;
++    uint32_t found = 0u;
++    unsigned matches = 0u;
++
++    if (args == NULL) return 0u;
++    while (i < size) {
++        size_t start;
++        size_t n;
++        size_t j;
++        uint32_t value = 0u;
++
++        if (args[i] == '\0') break;
++        if (y35a_live53_wire_space(args[i])) { ++i; continue; }
++        start = i;
++        while (i < size && args[i] != '\0' && !y35a_live53_wire_space(args[i])) ++i;
++        n = i - start;
++        if (n < key_size) continue;
++        for (j = 0u; j < key_size && args[start + j] == key[j]; ++j) {}
++        if (j != key_size) continue;
++        if (n != key_size && args[start + key_size] != '=') continue;
++        if (++matches != 1u) return 0u;
++        if (n < key_size + 2u || n > key_size + 3u) return 0u;
++        if (args[start + key_size + 1u] == '0') return 0u;
++        for (j = key_size + 1u; j < n; ++j) {
++            char c = args[start + j];
++            if (c < '0' || c > '9') return 0u;
++            value = value * 10u + (uint32_t)(c - '0');
++        }
++        if (value > Y35A_LIVE53_V6_MASK_MAX) return 0u;
++        found = value;
++    }
++    return matches == 1u ? found : 0u;
++}
++
++/* The strict token and the kernel parser must give the same value. */
++static inline uint32_t
++y35a_live53_v6_mask_agreed(const char *args, size_t size, y35a_live53_parse_bootarg_fn parse)
++{
++    uint32_t strict;
++    uint32_t value = 0u;
++
++    if (parse == NULL) return 0u;
++    strict = y35a_live53_v6_mask(args, size);
++    if (strict == 0u) return 0u;
++    if (!parse(Y35A_LIVE53_V6_KEY, &value, (int)sizeof(value))) return 0u;
++    return value == strict ? strict : 0u;
++}
++
++/*
++ * 0 only when all three words are readable values, the vote is set, the AHB
++ * branch is running, and the apps branch is enabled and running. The AHB branch
++ * is a voted clock, so its own bit 0 is not an enable bit and is not tested.
++ */
++static inline int
++y35a_live53_v6_clock_eval(uint32_t vote, uint32_t ahb, uint32_t apps)
++{
++    if (vote == 0xffffffffu || ahb == 0xffffffffu || apps == 0xffffffffu) {
++        return Y35A_LIVE53_V6_ERR_CLOCK_UNVERIFIED;
++    }
++    if ((vote & Y35A_LIVE53_V6_AHB_VOTE_BIT) == 0u) return Y35A_LIVE53_V6_ERR_CLOCK_OFF;
++    if ((ahb & Y35A_LIVE53_V6_CBCR_CLK_OFF) != 0u) return Y35A_LIVE53_V6_ERR_CLOCK_OFF;
++    if ((apps & Y35A_LIVE53_V6_CBCR_CLK_OFF) != 0u) return Y35A_LIVE53_V6_ERR_CLOCK_OFF;
++    if ((apps & Y35A_LIVE53_V6_CBCR_ENABLE) == 0u) return Y35A_LIVE53_V6_ERR_CLOCK_OFF;
++    return Y35A_LIVE53_WIRE_OK;
++}
++
++static inline int
++y35a_live53_v6_page_va(y35a_live53_v6_ctx_t *c, uint32_t phys, uintptr_t *out_va)
++{
++    uint32_t page = phys & ~Y35A_LIVE53_WIRE_PAGE_MASK;
++    uint32_t idx;
++    uintptr_t base;
++
++    *out_va = 0u;
++    for (idx = 0u; idx < c->page_count; ++idx) {
++        if (c->pages[idx].phys_page == page) {
++            *out_va = c->pages[idx].va + (phys & Y35A_LIVE53_WIRE_PAGE_MASK);
++            return Y35A_LIVE53_WIRE_OK;
++        }
++    }
++    if (c->map_calls >= Y35A_LIVE53_WIRE_MAP_BUDGET) return Y35A_LIVE53_WIRE_ERR_PAGE_CAP;
++    c->map_calls = c->map_calls + 1u;
++    base = c->map(page, Y35A_LIVE53_WIRE_PAGE_SIZE);
++    if (base == 0u) return Y35A_LIVE53_WIRE_ERR_MAP_FAILED;
++    c->pages[c->page_count].phys_page = page;
++    c->pages[c->page_count].va = base;
++    c->page_count = c->page_count + 1u;
++    *out_va = base + (phys & Y35A_LIVE53_WIRE_PAGE_MASK);
++    return Y35A_LIVE53_WIRE_OK;
++}
++
++static inline int
++y35a_live53_v6_read32(y35a_live53_v6_ctx_t *c, uint32_t phys, uint32_t *out_value)
++{
++    uintptr_t va = 0u;
++    int rc;
++
++    *out_value = 0u;
++    rc = y35a_live53_v6_page_va(c, phys, &va);
++    c->last_raw_rc = rc;
++    if (rc != Y35A_LIVE53_WIRE_OK) return rc;
++    *out_value = Y35A_LIVE53_V6_LOAD32(va);
++    return Y35A_LIVE53_WIRE_OK;
++}
++
++static inline void
++y35a_live53_v6_emit(y35a_live53_wire_line_t *line)
++{
++    line->text[line->len] = '\0';
++    if (line->overflow == 0) {
++        (void)y35a_earlylog_diag_emit_line(line->text);
++    }
++}
++
++static inline void
++y35a_live53_v6_field(y35a_live53_wire_line_t *line, const char *label, uint32_t value)
++{
++    y35a_live53_wire_line_puts(line, label);
++    y35a_live53_wire_line_hex32(line, value);
++}
++
++/* Read and log the gate words of one BLSP1 QUP. Returns the verdict. */
++static inline int
++y35a_live53_v6_gate(y35a_live53_v6_ctx_t *c, const char *name, uint32_t apps_pa)
++{
++    y35a_live53_wire_line_t line;
++    uint32_t vote = 0u;
++    uint32_t ahb = 0u;
++    uint32_t apps = 0u;
++    int rc;
++
++    rc = y35a_live53_v6_read32(c, Y35A_LIVE53_V6_GCC_AHB_VOTE, &vote);
++    if (rc == Y35A_LIVE53_WIRE_OK) rc = y35a_live53_v6_read32(c, Y35A_LIVE53_V6_GCC_AHB_CBCR, &ahb);
++    if (rc == Y35A_LIVE53_WIRE_OK) rc = y35a_live53_v6_read32(c, apps_pa, &apps);
++    if (rc == Y35A_LIVE53_WIRE_OK) rc = y35a_live53_v6_clock_eval(vote, ahb, apps);
++    line.len = 0u;
++    line.overflow = 0;
++    y35a_live53_wire_line_puts(&line, Y35A_LIVE53_V6_CLK_TAG " gate=");
++    y35a_live53_wire_line_puts(&line, name);
++    y35a_live53_v6_field(&line, " vote=", vote);
++    y35a_live53_v6_field(&line, " ahb=", ahb);
++    y35a_live53_v6_field(&line, " apps=", apps);
++    y35a_live53_wire_line_puts(&line, " rc=");
++    y35a_live53_wire_line_int(&line, rc);
++    y35a_live53_v6_emit(&line);
++    return rc;
++}
++
++static inline void
++y35a_live53_v6_result(y35a_live53_v6_ctx_t *c, const char *prefix, const char *name,
++                      uint32_t addr, int rc, uint32_t value)
++{
++    y35a_live53_wire_line_t line;
++
++    line.len = 0u;
++    line.overflow = 0;
++    y35a_live53_wire_line_puts(&line, prefix);
++    y35a_live53_wire_line_puts(&line, name);
++    y35a_live53_v6_field(&line, " addr=", addr);
++    y35a_live53_wire_line_puts(&line, " rc=");
++    y35a_live53_wire_line_int(&line, rc);
++    y35a_live53_wire_line_puts(&line, " raw_rc=");
++    y35a_live53_wire_line_int(&line, c->last_raw_rc);
++    y35a_live53_wire_line_puts(&line, " value=");
++    if (rc == Y35A_LIVE53_WIRE_OK) {
++        y35a_live53_wire_line_hex32(&line, value);
++    } else {
++        y35a_live53_wire_line_puts(&line, "NONE");
++    }
++    y35a_live53_v6_emit(&line);
++}
++
++/* apps_pa == 0 means the block has no GCC gate (TLMM). */
++static inline int
++y35a_live53_v6_probe(y35a_live53_v6_ctx_t *c, const char *prefix, const char *name,
++                     const char *gate_name, uint32_t addr, uint32_t apps_pa, int requested)
++{
++    uint32_t value = 0u;
++    int rc = Y35A_LIVE53_WIRE_OK;
++
++    c->last_raw_rc = Y35A_LIVE53_WIRE_OK;
++    if (requested == 0) {
++        rc = Y35A_LIVE53_V6_ERR_NOT_REQUESTED;
++    } else if (apps_pa != 0u) {
++        rc = y35a_live53_v6_gate(c, gate_name, apps_pa);
++    }
++    if (rc == Y35A_LIVE53_WIRE_OK) rc = y35a_live53_v6_read32(c, addr, &value);
++    y35a_live53_v6_result(c, prefix, name, addr, rc, value);
++    return rc;
++}
++
++static inline int
++y35a_live53_v6_capture_from_bootargs(y35a_live53_wire_io_map_fn map,
++    y35a_live53_parse_bootarg_fn parse, y35a_live53_boot_args_fn boot_args)
++{
++    if (map == NULL || parse == NULL || boot_args == NULL) {
++        return Y35A_LIVE53_WIRE_ERR_NULL_ARG;
++    }
++#if Y35A_LIVE53_ORDER174_GLUE_ENABLE != 1
++    return Y35A_LIVE53_WIRE_ERR_GATED;
++#else
++    {
++    static const char probe_prefix[] = Y35A_LIVE53_WIRE_TAG " probe=";
++    static const char ctrl_prefix[] = Y35A_LIVE53_V6_CLK_TAG " ctrl=";
++    y35a_live53_v6_ctx_t ctx;
++    uint32_t mask;
++    uint32_t idx;
++    int result = Y35A_LIVE53_WIRE_OK;
++    int rc;
++
++    mask = y35a_live53_v6_mask_agreed(boot_args(), Y35A_LIVE53_V6_BOOT_ARGS_CAP, parse);
++    if ((mask & Y35A_LIVE53_V6_MASK_MMIO) == 0u) return Y35A_LIVE53_WIRE_ERR_GATED;
++    ctx.map = map;
++    ctx.map_calls = 0u;
++    ctx.page_count = 0u;
++    ctx.last_raw_rc = Y35A_LIVE53_WIRE_OK;
++    for (idx = 0u; idx < Y35A_LIVE53_WIRE_MAP_BUDGET; ++idx) {
++        ctx.pages[idx].phys_page = 0u;
++        ctx.pages[idx].va = 0u;
++    }
++    (void)y35a_earlylog_diag_set_gate(1);
++    /* Known answer first: live52b read cbcr=0x1 and hw_ver=0x20040000 on QUP5. */
++    if ((mask & Y35A_LIVE53_V6_MASK_QUP5_CTRL) != 0u) {
++        rc = y35a_live53_v6_probe(&ctx, ctrl_prefix, "QUP5_HW_VERSION", "QUP5",
++            Y35A_LIVE53_V6_QUP5_HWVER, Y35A_LIVE53_V6_GCC_QUP5_CBCR, 1);
++        if (result == Y35A_LIVE53_WIRE_OK) result = rc;
++    }
++    rc = y35a_live53_v6_probe(&ctx, probe_prefix, "GPIO38_IN_OUT", "TLMM",
++        Y35A_LIVE52_HW_RO_U2_GPIO38_IN_OUT, 0u, (mask & Y35A_LIVE53_V6_MASK_GPIO38) != 0u);
++    if (result == Y35A_LIVE53_WIRE_OK && rc != Y35A_LIVE53_V6_ERR_NOT_REQUESTED) result = rc;
++    rc = y35a_live53_v6_probe(&ctx, probe_prefix, "QUP4_HW_VERSION", "QUP4",
++        Y35A_LIVE52_HW_RO_U2_QUP4_HWVER, Y35A_LIVE53_V6_GCC_QUP4_CBCR,
++        (mask & Y35A_LIVE53_V6_MASK_QUP4) != 0u);
++    if (result == Y35A_LIVE53_WIRE_OK && rc != Y35A_LIVE53_V6_ERR_NOT_REQUESTED) result = rc;
++    rc = y35a_live53_v6_probe(&ctx, probe_prefix, "QUP6_HW_VERSION", "QUP6",
++        Y35A_LIVE52_HW_RO_U2_QUP6_HWVER, Y35A_LIVE53_V6_GCC_QUP6_CBCR,
++        (mask & Y35A_LIVE53_V6_MASK_QUP6) != 0u);
++    if (result == Y35A_LIVE53_WIRE_OK && rc != Y35A_LIVE53_V6_ERR_NOT_REQUESTED) result = rc;
++    (void)y35a_earlylog_diag_set_gate(0);
++    return result;
++    }
++#endif
++}
++
++#endif
+diff --git a/bsd/kern/y35a_live54_spmi_obs_ro_v1.h b/bsd/kern/y35a_live54_spmi_obs_ro_v1.h
+new file mode 100644
+--- /dev/null
++++ b/bsd/kern/y35a_live54_spmi_obs_ro_v1.h
+@@ -0,0 +1,202 @@
++/*
++ * y35a_live54_spmi_obs_ro_v1.h
++ *
++ * DRAFT. Not built into any kernel. Never run on silicon.
++ * PMIC register reads through the MSM8916 SPMI arbiter v2 observer channel.
++ *
++ * This is NOT zero-write. Each byte needs one 32-bit store of an EXT_READL
++ * command into the observer channel CMD register. No PMIC register is written,
++ * and the write channel window (chnls, 0x02400000) is never mapped.
++ *
++ * Layout sources:
++ *   core 0x0200f000, obsrvr 0x02c00000 size 0x400000   msm8916.dtsi spmi@200f000
++ *   VERSION 0x0, APID map 0x800+4n, PPID bits 19:8     I2cCore.h namespace spmi
++ *   channel offset 0x1000*ee + 0x8000*apid, CMD 0x0,
++ *   STATUS 0x8, RDATA0 0x18, EXT_READL = 1             I2cCore.h namespace spmi
++ * msm8916.dtsi gives the spmi node no clocks and gcc-msm8916.c has no SPMI
++ * branch clock, so there is no gate register to test before the core read.
++ */
++#ifndef Y35A_LIVE54_SPMI_OBS_RO_V1_H
++#define Y35A_LIVE54_SPMI_OBS_RO_V1_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef Y35A_L54_SPMI_OBS_ENABLE
++#define Y35A_L54_SPMI_OBS_ENABLE 0
++#endif
++#if Y35A_L54_SPMI_OBS_ENABLE != 0 && Y35A_L54_SPMI_OBS_ENABLE != 1
++#error "Y35A_L54_SPMI_OBS_ENABLE must be 0 or 1"
++#endif
++
++/* Host tests replace these to model the arbiter. The kernel keeps them. */
++#ifndef Y35A_L54_LOAD32
++#define Y35A_L54_LOAD32(va) (*(const volatile uint32_t *)(va))
++#endif
++#ifndef Y35A_L54_STORE32
++#define Y35A_L54_STORE32(va, v) (*(volatile uint32_t *)(va) = (v))
++#endif
++#if defined(__aarch64__) || defined(__arm64__)
++#define Y35A_L54_BARRIER() __asm__ volatile("dsb sy" ::: "memory")
++#else
++#define Y35A_L54_BARRIER() __asm__ volatile("" ::: "memory")
++#endif
++
++#define Y35A_L54_SPMI_CORE_PA 0x0200f000u
++#define Y35A_L54_SPMI_OBS_PA 0x02c00000u
++#define Y35A_L54_SPMI_APID_STRIDE 0x8000u
++#define Y35A_L54_SPMI_OBS_APIDS 128u /* 0x400000 / 0x8000 */
++#define Y35A_L54_SPMI_MAP_ENTRIES 512u
++#define Y35A_L54_SPMI_REG_CMD 0x00u
++#define Y35A_L54_SPMI_REG_STATUS 0x08u
++#define Y35A_L54_SPMI_REG_RDATA0 0x18u
++#define Y35A_L54_SPMI_OP_EXT_READL 1u
++#define Y35A_L54_SPMI_CMD_BUDGET 10u /* live51 asks for 6 OCV + 4 codec bytes */
++#define Y35A_L54_SPMI_POLLS 20000u
++#define Y35A_L54_SPMI_PAGES 4u /* core + VM_BMS + CODEC_F0 + CODEC_F1 */
++
++#define Y35A_L54_OK 0
++#define Y35A_L54_ERR_GATED (-5870)
++#define Y35A_L54_ERR_NULL (-5871)
++#define Y35A_L54_ERR_NOT_WHITELISTED (-5872)
++#define Y35A_L54_ERR_MAP (-5873)
++#define Y35A_L54_ERR_VERSION (-5874)
++#define Y35A_L54_ERR_NO_APID (-5875)
++#define Y35A_L54_ERR_DUP_APID (-5876)
++#define Y35A_L54_ERR_APID_RANGE (-5877)
++#define Y35A_L54_ERR_BUSY (-5878)
++#define Y35A_L54_ERR_TIMEOUT (-5879)
++#define Y35A_L54_ERR_DENIED (-5880)
++#define Y35A_L54_ERR_FAILURE (-5881)
++#define Y35A_L54_ERR_DROPPED (-5882)
++#define Y35A_L54_ERR_BUDGET (-5883)
++
++typedef uintptr_t (*y35a_l54_io_map_fn)(uint32_t phys, uint32_t size);
++
++typedef struct y35a_l54_spmi {
++    y35a_l54_io_map_fn map;
++    uint32_t page_pa[Y35A_L54_SPMI_PAGES];
++    uintptr_t page_va[Y35A_L54_SPMI_PAGES];
++    uint32_t page_count;
++    uint32_t version;
++    uint32_t cmds_issued;
++    uint32_t dead; /* set after a timeout: the channel state is unknown */
++    int last_rc;
++} y35a_l54_spmi_t;
++
++static inline void
++y35a_l54_spmi_init(y35a_l54_spmi_t *s, y35a_l54_io_map_fn map)
++{
++    uint32_t i;
++
++    if (s == NULL) return;
++    s->map = map;
++    for (i = 0u; i < Y35A_L54_SPMI_PAGES; ++i) {
++        s->page_pa[i] = 0u;
++        s->page_va[i] = 0u;
++    }
++    s->page_count = 0u;
++    s->version = 0u;
++    s->cmds_issued = 0u;
++    s->dead = 0u;
++    s->last_rc = Y35A_L54_OK;
++}
++
++/* The closed set of PMIC bytes that the live51 capture requests. */
++static inline int
++y35a_l54_spmi_whitelisted(uint8_t sid, uint16_t addr)
++{
++    if (sid == 0u) return addr == 0x406au || addr == 0x406bu;
++    if (sid == 1u) {
++        return addr == 0xf004u || addr == 0xf005u || addr == 0xf104u || addr == 0xf105u;
++    }
++    return 0;
++}
++
++static inline uintptr_t
++y35a_l54_spmi_page(y35a_l54_spmi_t *s, uint32_t pa)
++{
++    uint32_t i;
++    uintptr_t va;
++
++    for (i = 0u; i < s->page_count; ++i) {
++        if (s->page_pa[i] == pa) return s->page_va[i];
++    }
++    if (s->page_count >= Y35A_L54_SPMI_PAGES) return 0u;
++    va = s->map(pa, 0x1000u);
++    if (va == 0u) return 0u;
++    s->page_pa[s->page_count] = pa;
++    s->page_va[s->page_count] = va;
++    s->page_count = s->page_count + 1u;
++    return va;
++}
++
++static inline int
++y35a_l54_spmi_read_inner(y35a_l54_spmi_t *s, uint8_t sid, uint16_t addr, uint8_t *out)
++{
++    uintptr_t core;
++    uintptr_t obs;
++    uint32_t ppid;
++    uint32_t apid = 0u;
++    uint32_t matches = 0u;
++    uint32_t status;
++    uint32_t i;
++
++    if (!y35a_l54_spmi_whitelisted(sid, addr)) return Y35A_L54_ERR_NOT_WHITELISTED;
++    if (s->dead != 0u) return Y35A_L54_ERR_TIMEOUT;
++    core = y35a_l54_spmi_page(s, Y35A_L54_SPMI_CORE_PA);
++    if (core == 0u) return Y35A_L54_ERR_MAP;
++    s->version = Y35A_L54_LOAD32(core);
++    if (s->version < 0x20010000u || s->version >= 0x30000000u) return Y35A_L54_ERR_VERSION;
++    ppid = ((uint32_t)sid << 8) | ((uint32_t)addr >> 8);
++    for (i = 0u; i < Y35A_L54_SPMI_MAP_ENTRIES; ++i) {
++        uint32_t v = Y35A_L54_LOAD32(core + 0x800u + 4u * i);
++        if (v == 0u || v == 0xffffffffu) continue;
++        if (((v >> 8) & 0xfffu) == ppid) {
++            apid = i;
++            ++matches;
++        }
++    }
++    if (matches == 0u) return Y35A_L54_ERR_NO_APID;
++    if (matches != 1u) return Y35A_L54_ERR_DUP_APID;
++    if (apid >= Y35A_L54_SPMI_OBS_APIDS) return Y35A_L54_ERR_APID_RANGE;
++    obs = y35a_l54_spmi_page(s, Y35A_L54_SPMI_OBS_PA + apid * Y35A_L54_SPMI_APID_STRIDE);
++    if (obs == 0u) return Y35A_L54_ERR_MAP;
++    status = Y35A_L54_LOAD32(obs + Y35A_L54_SPMI_REG_STATUS);
++    if (status != 0u && (status & 1u) == 0u) return Y35A_L54_ERR_BUSY;
++    if (s->cmds_issued >= Y35A_L54_SPMI_CMD_BUDGET) return Y35A_L54_ERR_BUDGET;
++    s->cmds_issued = s->cmds_issued + 1u;
++    Y35A_L54_BARRIER();
++    Y35A_L54_STORE32(obs + Y35A_L54_SPMI_REG_CMD,
++                     (Y35A_L54_SPMI_OP_EXT_READL << 27) | (((uint32_t)addr & 0xffu) << 4));
++    Y35A_L54_BARRIER();
++    for (i = 0u; i < Y35A_L54_SPMI_POLLS; ++i) {
++        status = Y35A_L54_LOAD32(obs + Y35A_L54_SPMI_REG_STATUS);
++        if ((status & 1u) != 0u) {
++            if ((status & 4u) != 0u) return Y35A_L54_ERR_DENIED;
++            if ((status & 2u) != 0u) return Y35A_L54_ERR_FAILURE;
++            if ((status & 8u) != 0u) return Y35A_L54_ERR_DROPPED;
++            *out = (uint8_t)(Y35A_L54_LOAD32(obs + Y35A_L54_SPMI_REG_RDATA0) & 0xffu);
++            return Y35A_L54_OK;
++        }
++    }
++    s->dead = 1u;
++    return Y35A_L54_ERR_TIMEOUT;
++}
++
++static inline int
++y35a_l54_spmi_read8(y35a_l54_spmi_t *s, uint8_t sid, uint16_t addr, uint8_t *out)
++{
++    if (s == NULL || out == NULL || s->map == NULL) return Y35A_L54_ERR_NULL;
++    *out = 0u;
++#if Y35A_L54_SPMI_OBS_ENABLE != 1
++    (void)sid;
++    (void)addr;
++    return Y35A_L54_ERR_GATED;
++#else
++    s->last_rc = y35a_l54_spmi_read_inner(s, sid, addr, out);
++    return s->last_rc;
++#endif
++}
++
++#endif
+diff --git a/bsd/kern/y35a_live54_live51_bind_v1.h b/bsd/kern/y35a_live54_live51_bind_v1.h
+new file mode 100644
+--- /dev/null
++++ b/bsd/kern/y35a_live54_live51_bind_v1.h
+@@ -0,0 +1,68 @@
++/*
++ * y35a_live54_live51_bind_v1.h
++ *
++ * DRAFT. Fills the live51 callback table that bsd_init.c passes as {0} today.
++ * Include after y35a_live51_ro_probes_v144.h.
++ *
++ * y35a_l53 mask bit 0x01 binds GPIO38 (one TLMM load, no store).
++ * y35a_l53 mask bit 0x10 binds SPMI (observer CMD stores, see the SPMI header).
++ * i2c_read8 stays NULL: SMB358 sits on BLSP1 QUP4, whose clock and pins nothing
++ * enables yet. The smb row keeps reporting s=4.
++ */
++#ifndef Y35A_LIVE54_LIVE51_BIND_V1_H
++#define Y35A_LIVE54_LIVE51_BIND_V1_H
++
++#include "y35a_live54_spmi_obs_ro_v1.h"
++
++#define Y35A_L54_GPIO38_PAGE_PA 0x01026000u
++#define Y35A_L54_MASK_GPIO38 0x01u
++#define Y35A_L54_MASK_SPMI 0x10u
++
++typedef struct y35a_l54_bind_ctx {
++    y35a_l54_spmi_t spmi;
++    y35a_l54_io_map_fn map;
++    uintptr_t gpio38_va;
++} y35a_l54_bind_ctx_t;
++
++static inline int
++y35a_l54_bind_spmi_read8(void *ctx, uint8_t sid, uint16_t reg, uint8_t *out)
++{
++    y35a_l54_bind_ctx_t *b = (y35a_l54_bind_ctx_t *)ctx;
++
++    if (b == NULL) return Y35A_L54_ERR_NULL;
++    return y35a_l54_spmi_read8(&b->spmi, sid, reg, out);
++}
++
++static inline int
++y35a_l54_bind_gpio38_read32(void *ctx, uint32_t *out)
++{
++    y35a_l54_bind_ctx_t *b = (y35a_l54_bind_ctx_t *)ctx;
++
++    if (b == NULL || out == NULL || b->map == NULL) return Y35A_L54_ERR_NULL;
++    if (b->gpio38_va == 0u) b->gpio38_va = b->map(Y35A_L54_GPIO38_PAGE_PA, 0x1000u);
++    if (b->gpio38_va == 0u) return Y35A_L54_ERR_MAP;
++    *out = Y35A_L54_LOAD32(b->gpio38_va + 4u);
++    return Y35A_L54_OK;
++}
++
++/* No mapping and no load happens here. Only a callback maps, when it runs. */
++static inline void
++y35a_l54_bind(y35a_l54_bind_ctx_t *b, y35a_live51_ro_v144_ops_t *ops, uint32_t mask,
++              y35a_l54_io_map_fn map)
++{
++    if (b == NULL || ops == NULL) return;
++    y35a_l54_spmi_init(&b->spmi, map);
++    b->map = map;
++    b->gpio38_va = 0u;
++    ops->ctx = b;
++    ops->i2c_read8 = NULL;
++    ops->spmi_read8 = NULL;
++    ops->gpio38_read32 = NULL;
++    if (map == NULL) return;
++    if ((mask & Y35A_L54_MASK_GPIO38) != 0u) ops->gpio38_read32 = y35a_l54_bind_gpio38_read32;
++#if Y35A_L54_SPMI_OBS_ENABLE == 1
++    if ((mask & Y35A_L54_MASK_SPMI) != 0u) ops->spmi_read8 = y35a_l54_bind_spmi_read8;
++#endif
++}
++
++#endif

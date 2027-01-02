@@ -1,11 +1,11 @@
-"""Lock order 174: it only keeps two bounded boot lines in the lock-once earlylog head."""
+"""Lock order 175: it only keeps two bounded boot lines in the lock-once earlylog head."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCH = ROOT / "patches/xnu/native-y35a-earlylog-head-spmi-batt-v144.patch"
 
 
-def test_order174_only_adds_the_spmi_and_battery_head_prefixes():
+def test_order175_only_adds_the_spmi_and_battery_head_prefixes():
     lines = PATCH.read_text().splitlines()
     files = [line for line in lines if line.startswith("diff --git ")]
     added = [line[1:].strip() for line in lines if line.startswith("+") and not line.startswith("+++")]
