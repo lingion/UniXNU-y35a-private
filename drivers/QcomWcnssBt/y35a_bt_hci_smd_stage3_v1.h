@@ -553,15 +553,6 @@ Y35A_BT_STAGE3_INLINE int y35a_bt_stage3_frame_gate_bytes(
         body = frame + 1u;
         body_len = frame_len - 1u;
     } else {
-        if (pkt_type == Y35A_BT_STAGE3_PKT_EVT &&
-            (frame[0] == Y35A_BT_STAGE3_PKT_CMD ||
-             frame[0] == Y35A_BT_STAGE3_PKT_ACL ||
-             frame[0] == Y35A_BT_STAGE3_PKT_SCO ||
-             frame[0] == Y35A_BT_STAGE3_PKT_EVT)) {
-            if (t->inited)
-                t->rejects += 1u;
-            return Y35A_BT_STAGE3_ERR_ARG;
-        }
         if (frame_len < bare_hdr) {
             if (t->inited)
                 t->rejects += 1u;
@@ -589,6 +580,13 @@ Y35A_BT_STAGE3_INLINE int y35a_bt_stage3_frame_gate_bytes(
     if (body_len != expected_len) {
         if (t->inited)
             t->rejects += 1u;
+        /* Bare event codes 0x01..0x04 are ordinary HCI events, so the first
+         * byte alone cannot identify an H4 prefix.  Only a frame that fails
+         * the bare length check and is a consistent H4 event is called one. */
+        if (is_h4 == 0u && pkt_type == Y35A_BT_STAGE3_PKT_EVT &&
+            frame[0] == Y35A_BT_STAGE3_PKT_EVT && frame_len >= 3u &&
+            frame_len == 3u + (size_t)frame[2])
+            return Y35A_BT_STAGE3_ERR_ARG;
         return (body_len < expected_len) ? Y35A_BT_STAGE3_ERR_TRUNC
                                          : Y35A_BT_STAGE3_ERR_ARG;
     }
