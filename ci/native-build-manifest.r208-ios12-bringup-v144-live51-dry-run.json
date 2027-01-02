@@ -845,8 +845,8 @@
         "native_sdcc_stage": "0xF6",
         "v140_hang_fix_tag": "0xD5"
       },
-      "wifi_commit": "371085883601fafcf59d571bf7561dc4c443caec",
-      "wifi_run_id": 53121782369
+      "wifi_commit": "02761d8dede110e6fc2994444c280eb426961fa8",
+      "wifi_run_id": 53302102322
     },
     "exec_trace": {
       "boot_arg": "y35a_exec_trace=1",
@@ -2372,7 +2372,7 @@
     "retained_stub": "_y35a_try_pshold.dry_run"
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v144-live51-dry-run.json",
-  "source_provenance_sha256": "fc1ceded0488cc11af77a6ad15a4b26cf5f32aafa8968160a3e946cc0ba54fcf",
+  "source_provenance_sha256": "13bea01c6fa1ffcf2d47d07e89d28c783031bee35b6368cb0b1e240451f966a8",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",
@@ -2384,23 +2384,24 @@
       "sha256": "8757b1925be62511dd1638f9c897a92a0b6cb937cddab5a2e821468fd7fb4f8b",
       "size": 42536
     },
-    "artifact_id": 18393649946,
-    "artifact_name": "r208-wifi-bundle-53121782369",
-    "artifact_size_bytes": 20104,
-    "artifact_zip_digest": "sha256:b4470483a4dd0d0a4bf141557ea40f5ab926bc91beada64e8388e7add292f45e",
+    "artifact_id": 18467503564,
+    "artifact_name": "r208-wifi-bundle-53302102322",
+    "artifact_size_bytes": 20105,
+    "artifact_zip_digest": "sha256:05f584dfc261573a507ef70cb2716715ef6e4586718da001e32a8403a982d688",
     "bundle_manifest": {
       "path": "driver-bundle.json",
-      "sha256": "14106d632e352b6f46aca32b28d12e8d595525e1360937a8879c028e0b199f8d",
+      "sha256": "9f1c0b27140e233c66fe6c058e4fdefc368cbb97487c313dfd09936e48d40965",
       "size": 15791
     },
     "components": [
       "QcomWcnssWifi"
     ],
-    "created_at": "2027-01-01T09:51:23Z",
-    "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "371085883601fafcf59d571bf7561dc4c443caec",
-    "name": "r208-wifi-bundle-53121782369",
-    "run_id": 53121782369,
-    "workflow_name": "R208 WiFi read-only IOService validation"
+    "created_at": "2027-01-02T13:19:31Z",
+    "head_branch": "feat/v144-live55-wifi-bt-ci",
+    "head_sha": "02761d8dede110e6fc2994444c280eb426961fa8",
+    "name": "r208-wifi-bundle-53302102322",
+    "run_id": 53302102322,
+    "workflow_name": "R208 WiFi read-only IOService validation",
+    "source_sha": "02761d8dede110e6fc2994444c280eb426961fa8"
   }
 }

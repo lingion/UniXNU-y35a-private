@@ -50,3 +50,20 @@ def test_manifest_and_provenance_carry_the_locked_pin(channel):
         assert artifact["name"] == artifact["artifact_name"] == pin["name"]
         assert document["m7_bringup"]["driver_pins"][channel + "_commit"] == pin["head_sha"]
         assert document["m7_bringup"]["driver_pins"][channel + "_run_id"] == pin["run_id"]
+
+
+def test_live55_supersedes_only_wifi_and_binds_the_rebuilt_bundle():
+    module = validator()
+    assert sorted(module.LIVE55_REBIND) == ["wifi"]
+    pin = module.LIVE55_REBIND["wifi"]
+    assert pin["run_id"] == 53302102322 and pin["artifact_id"] == 18467503564
+    for name in (module.MANIFEST, module.PROVENANCE):
+        document = json.loads((ROOT / name).read_text())
+        artifact = document["wifi_driver_artifact"]
+        assert artifact["archive"]["sha256"] == "8757b1925be62511dd1638f9c897a92a0b6cb937cddab5a2e821468fd7fb4f8b"
+        assert artifact["run_id"] == pin["run_id"] and artifact["artifact_id"] == pin["artifact_id"]
+        assert artifact["artifact_zip_digest"] == pin["artifact_zip_digest"]
+        assert artifact["bundle_manifest"] == pin["bundle_manifest"]
+        assert artifact["head_sha"] == artifact["source_sha"] == pin["head_sha"]
+        assert document["m7_bringup"]["driver_pins"]["wifi_commit"] == pin["head_sha"]
+        assert document["m7_bringup"]["driver_pins"]["wifi_run_id"] == pin["run_id"]

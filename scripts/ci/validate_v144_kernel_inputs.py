@@ -113,6 +113,21 @@ LIVE52D_REBIND = {
 }
 
 
+# live55 repins only WiFi: the bundle is rebuilt from the merged WCNSS headers.
+# The archive bytes equal the parent pin; the bundle manifest binds the new source closure.
+LIVE55_REBIND_VERSION = "live55-wifi-pin-rebind-v1"
+LIVE55_REBIND = {
+    "wifi": dict(
+        head_sha="02761d8dede110e6fc2994444c280eb426961fa8", head_branch="feat/v144-live55-wifi-bt-ci",
+        run_id=53302102322, name="r208-wifi-bundle-53302102322", artifact_id=18467503564,
+        artifact_zip_digest="sha256:05f584dfc261573a507ef70cb2716715ef6e4586718da001e32a8403a982d688",
+        artifact_size_bytes=20105, created_at="2027-01-02T13:19:31Z", workflow_name="R208 WiFi read-only IOService validation",
+        archive=dict(name="libQcomWcnssWifi.a", sha256="8757b1925be62511dd1638f9c897a92a0b6cb937cddab5a2e821468fd7fb4f8b", size=42536),
+        bundle_manifest=dict(path="driver-bundle.json", sha256="9f1c0b27140e233c66fe6c058e4fdefc368cbb97487c313dfd09936e48d40965", size=15791),
+    ),
+}
+
+
 def rebind_channel(rebound, channel, pin, head_sha, head_branch):
     artifact = copy.deepcopy(rebound[channel + "_driver_artifact"])
     artifact.update(run_id=pin["run_id"], name=pin["name"], artifact_name=pin["name"],
@@ -147,6 +162,13 @@ def live52d_rebind(document):
     return rebound
 
 
+def live55_rebind(document):
+    rebound = copy.deepcopy(document)
+    for channel, pin in LIVE55_REBIND.items():
+        rebind_channel(rebound, channel, pin, pin["head_sha"], pin["head_branch"])
+    return rebound
+
+
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -175,7 +197,7 @@ def validate(root, manifest, archive, digest, earlylog_default_on):
             required_earlylog_default_on=1, compile_gate="Y35A_LIVE51_RO_PROBES_V144_ENABLE=1",
             runtime_token="y35a_live51_ro=1", read_transports=LIVE51_READ_TRANSPORTS,
             device_run_allowed=False)
-        wanted = live52d_rebind(live52c_rebind(live52_rebind(wanted)))
+        wanted = live55_rebind(live52d_rebind(live52c_rebind(live52_rebind(wanted))))
         if kind == "native-build-manifest":
             wanted["source_provenance_sha256"] = sha(root / PROVENANCE)
         actual = json.loads((root / output).read_text())
@@ -183,7 +205,8 @@ def validate(root, manifest, archive, digest, earlylog_default_on):
             raise ValueError(output + ": differs from the frozen parent plus the live51 extensions")
     return dict(result, patch_count=EXTENSION_COUNT, earlylog_default_on=1, live51_read_transports=LIVE51_READ_TRANSPORTS,
         live52_pin_rebind=LIVE52_REBIND_VERSION, live52c_pin_rebind=LIVE52C_REBIND_VERSION,
-        live52d_pin_rebind=LIVE52D_REBIND_VERSION)
+        live52d_pin_rebind=LIVE52D_REBIND_VERSION,
+        live55_pin_rebind=LIVE55_REBIND_VERSION)
 
 
 def main():
