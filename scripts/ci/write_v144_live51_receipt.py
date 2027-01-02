@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from validate_v144_kernel_inputs import EXTENSIONS, HEADER_SHA, MANIFEST, PATCH_SHA
+from validate_v144_kernel_inputs import EXTENSIONS, FP_PATCH, HEADER_SHA, MANIFEST, PATCH_SHA
 
 
 def sha(path):
@@ -48,6 +48,20 @@ def compile_evidence(records, name):
                 preprocessor_sha256=sha(preprocessed)), text
 
 
+def require_crc_call_sites(doc, debug_pp):
+    per_line = any(patch.get("order") == 171 and patch.get("path") == FP_PATCH
+                   for patch in doc["patches"])
+    if per_line:
+        require(len(re.findall(r"y35a_earlylog_refresh_due\s*\(", debug_pp)) >= 2,
+                "CRC byte-ring refresh call sites absent from actual debug compile")
+        require(len(re.findall(r"y35a_route_line_refresh_crcs\s*\(", debug_pp)) >= 3,
+                "per-line CRC refresh call sites absent from actual debug compile")
+    else:
+        require(len(re.findall(r"y35a_earlylog_refresh_due\s*\(", debug_pp)) >= 4,
+                "CRC crossing helper/call sites absent from actual debug compile")
+    return per_line
+
+
 def build_receipt(run_root, records, evidence, manifest, earlylog_default_on, run_id, head_sha):
     require(earlylog_default_on == 1, "receipt requires explicit earlylog_default_on=1")
     require(manifest.as_posix().endswith(MANIFEST), "unexpected live51 manifest")
@@ -75,8 +89,7 @@ def build_receipt(run_root, records, evidence, manifest, earlylog_default_on, ru
     boot, boot_pp = compile_evidence(records, "bsd_init.o")
     reserve = re.findall(r"^#define Y35A_DIAG_RESERVE\s+(.+)$", debug_pp, re.M)
     require(reserve == ["0x1000U"], "Y35A_DIAG_RESERVE must be exactly 0x1000U in actual debug compile")
-    require(len(re.findall(r"y35a_earlylog_refresh_due\s*\(", debug_pp)) >= 4,
-            "CRC crossing helper/call sites absent from actual debug compile")
+    per_line_crc = require_crc_call_sites(doc, debug_pp)
     require(re.findall(r"^#define Y35A_LIVE51_RO_PROBES_V144_ENABLE\s+(.+)$", boot_pp, re.M) == ["1"],
             "live51 probe compile gate was not opened")
     require(len(re.findall(r"y35a_live51_boot_v144\s*\(", boot_pp)) >= 2
@@ -99,7 +112,7 @@ def build_receipt(run_root, records, evidence, manifest, earlylog_default_on, ru
         Y35A_EARLYLOG_DEFAULT_ON_V144=1, kernel_sha256=sha(kernel), kernel_size=kernel.stat().st_size,
         run_id=int(run_id), head_sha=head_sha, manifest_path=MANIFEST, manifest_sha256=sha(manifest),
         Y35A_DIAG_RESERVE="0x1000U", undefined_symbol_count=0,
-        option_b_crc_crossing=True, crc_boundary_bytes=4096,
+        option_b_crc_crossing=True, crc_boundary_bytes=4096, option_b_per_line_crc=per_line_crc,
         live51_compile_gate=1, live51_runtime_token="y35a_live51_ro=1",
         live51_read_transports="not-bound; each probe reports NO_CALLBACK", hardware_verified=False,
         device_run_allowed=False, debug_compile=debug, boot_compile=boot,

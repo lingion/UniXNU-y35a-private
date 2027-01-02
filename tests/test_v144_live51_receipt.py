@@ -36,7 +36,7 @@ def proof(tmp_path, monkeypatch):
     (evidence / "pshold-linked.json").write_text(json.dumps(dict(status="PASS", kernel=dict(sha256=script.sha(kernel)))))
     base = "#define Y35A_EARLYLOG_DEFAULT_ON_V144 1" + chr(10)
     contents = dict(debug=base + "#define Y35A_DIAG_RESERVE 0x1000U" + chr(10)
-                    + "y35a_earlylog_refresh_due (" * 4,
+                    + "y35a_earlylog_refresh_due (" * 2 + "y35a_route_line_refresh_crcs (" * 3,
                     bsd_init=base + "#define Y35A_LIVE51_RO_PROBES_V144_ENABLE 1" + chr(10)
                     + "y35a_live51_boot_v144 (" * 2 + "y35a_live51_ro_v144_run (")
     for stem, text in contents.items():
@@ -61,6 +61,36 @@ def proof(tmp_path, monkeypatch):
 def issue(proof):
     script, run, records, evidence, _ = proof
     return script.build_receipt(run, records, evidence, ROOT / script.MANIFEST, 1, "123", "a" * 40)
+
+
+def manifest_doc(script, with_fp171=True):
+    doc = json.loads((ROOT / script.MANIFEST).read_text())
+    if not with_fp171:
+        doc["patches"] = [patch for patch in doc["patches"] if patch.get("order") != 171]
+    return doc
+
+
+def debug_text(refresh, route):
+    return "y35a_earlylog_refresh_due (" * refresh + "y35a_route_line_refresh_crcs (" * route
+
+
+def test_fp171_accepts_two_refresh_and_three_per_line_call_sites():
+    script = module()
+    assert script.require_crc_call_sites(manifest_doc(script), debug_text(2, 3)) is True
+
+
+def test_fp171_rejects_missing_per_line_crc_call_sites():
+    script = module()
+    with pytest.raises(ValueError, match="per-line CRC refresh"):
+        script.require_crc_call_sites(manifest_doc(script), debug_text(2, 2))
+
+
+def test_legacy_path_without_fp171_still_requires_four_refresh_sites():
+    script = module()
+    doc = manifest_doc(script, with_fp171=False)
+    assert script.require_crc_call_sites(doc, debug_text(4, 0)) is False
+    with pytest.raises(ValueError, match="CRC crossing helper/call sites"):
+        script.require_crc_call_sites(doc, debug_text(2, 3))
 
 
 def test_receipt_schema_binds_kernel_macro_and_limitation(proof):
