@@ -46,8 +46,6 @@ enum {
     Y35A_A306_PM4_GR0_SIZE = 0x00010000u,
     /* Packet header fields. */
     Y35A_A306_PM4_TYPE0 = 0x00000000u,
-    Y35A_A306_PM4_TYPE3 = 0xc0000000u,
-    Y35A_A306_PM4_TYPE_MASK = 0xc0000000u,
     Y35A_A306_PM4_MAX_COUNT = 0x4000u,
     Y35A_A306_PM4_REG_INDEX_MASK = 0x7fffu,
     Y35A_A306_PM4_OPCODE_MASK = 0xffu,
@@ -57,6 +55,10 @@ enum {
     Y35A_A306_PM4_CP_RB_WPTR = 0x0714u,
     Y35A_A306_PM4_RBBM_STATUS = 0x00c0u
 };
+
+#define Y35A_A306_PM4_TYPE3 0xc0000000u
+#define Y35A_A306_PM4_TYPE_MASK 0xc0000000u
+#define Y35A_A306_PM4_DMA_FLOOR 0x80000000ULL
 
 /* Type-3 opcodes, all UNVERIFIED_ON_A306_SILICON (Linux v6.12 adreno_pm4.xml). */
 enum {
@@ -69,9 +71,10 @@ enum {
 /* vgt_event_type values used with CP_EVENT_WRITE, UNVERIFIED_ON_A306_SILICON. */
 enum {
     Y35A_A306_PM4_EVENT_HLSQ_FLUSH = 0x07u,
-    Y35A_A306_PM4_EVENT_CACHE_FLUSH_TS = 0x04u,
-    Y35A_A306_PM4_EVENT_WRITE_IRQ = 0x80000000u
+    Y35A_A306_PM4_EVENT_CACHE_FLUSH_TS = 0x04u
 };
+
+#define Y35A_A306_PM4_EVENT_WRITE_IRQ 0x80000000u
 
 typedef enum {
     Y35A_A306_PM4_OK = 0,
@@ -206,10 +209,8 @@ static inline int y35a_a306_pm4_dma_span(uint64_t pa, uint64_t words)
 {
     if (!words || (pa & 3u) || pa > UINT32_MAX) return 0;
     if (words - 1u > (UINT32_MAX - pa) / 4u) return 0;
-    uint64_t end = pa + 4u * words;
-    if (end <= Y35A_A306_PM4_GR0_BASE) return 1;
-    if (pa >= Y35A_A306_PM4_GR0_BASE + Y35A_A306_PM4_GR0_SIZE) return 1;
-    return 0;
+    if (pa < Y35A_A306_PM4_DMA_FLOOR) return 0;
+    return 1;
 }
 
 /* ------------------------------------------------------------------ */
