@@ -54,6 +54,13 @@ jobs:
             -fno-sanitize-recover=all -pthread -I drivers/QcomQupI2c/Test \
             drivers/QcomDisplay/Test/display_host.cpp -o "$RUNNER_TEMP/display_host"
           "$RUNNER_TEMP/display_host"
+      - name: Display core F-04/F-05 regression (ASan/UBSan)
+        run: |
+          set -euo pipefail
+          clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=all \
+            drivers/QcomDisplay/Test/display_core_med_fix_host.cpp -o "$RUNNER_TEMP/display_core_med_fix_host"
+          "$RUNNER_TEMP/display_core_med_fix_host"
       - name: IOSurface host suite (ASan/UBSan)
         run: |
           set -euo pipefail
