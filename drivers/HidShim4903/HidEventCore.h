@@ -222,7 +222,12 @@ class HidEventRing {
   HidEventRing() : hdr_(nullptr), slots_(nullptr) {}
 
   static uint32_t bytesFor(uint32_t capacity) {
+    if (!fits(capacity)) return 0;
     return uint32_t(sizeof(RingHeader) + uint64_t(capacity) * sizeof(RingSlot));
+  }
+
+  static bool fits(uint32_t capacity) {
+    return uint64_t(capacity) <= (uint64_t(UINT32_MAX) - sizeof(RingHeader)) / sizeof(RingSlot);
   }
 
   bool attach(void *mem, uint32_t bytes, bool format, uint32_t capacity, uint32_t reserve) {
@@ -231,7 +236,8 @@ class HidEventRing {
     if (!mem) return false;
     RingHeader *h = static_cast<RingHeader *>(mem);
     if (format) {
-      if (capacity < 2 || (capacity & (capacity - 1)) || reserve >= capacity) return false;
+      if (!fits(capacity) || capacity < 2 || (capacity & (capacity - 1)) || reserve >= capacity)
+        return false;
       if (bytesFor(capacity) > bytes) return false;
       memset(mem, 0, bytesFor(capacity));
       h->magic = kRingMagic;
@@ -244,8 +250,8 @@ class HidEventRing {
       if (h->magic != kRingMagic || h->version != kRingVersion ||
           h->slotBytes != sizeof(RingSlot))
         return false;
-      if (h->capacity < 2 || (h->capacity & (h->capacity - 1)) || h->reserve >= h->capacity ||
-          bytesFor(h->capacity) > bytes)
+      if (!fits(h->capacity) || h->capacity < 2 || (h->capacity & (h->capacity - 1)) ||
+          h->reserve >= h->capacity || bytesFor(h->capacity) > bytes)
         return false;
     }
     hdr_ = h;
