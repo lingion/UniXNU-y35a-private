@@ -170,29 +170,29 @@
   "display_driver_artifact": {
     "archive": {
       "name": "libQcomDisplay.a",
-      "sha256": "2f9f52f4d06adffd39ac944bae8d06e5abf1ce26b10c19d8484de44a26aaccb8",
-      "size": 190680
+      "sha256": "74435057e6f005c6d5027a44fc41dd55f12417a56f60331f22d7a77b13e24e56",
+      "size": 190728
     },
-    "artifact_id": 18456464155,
-    "artifact_name": "r208-display-bundle-53275266587",
-    "artifact_size_bytes": 79909,
-    "artifact_zip_digest": "sha256:7b4055735d2df444d9fbc937aebb84cd7ff32c9e41b3bae39845c3324cb5696a",
+    "artifact_id": 18459589360,
+    "artifact_name": "r208-display-bundle-53284592268",
+    "artifact_size_bytes": 79950,
+    "artifact_zip_digest": "sha256:1e1985e0529667f455720520c735d87a599cb1e99b0eca732571e080d5d122e2",
     "bundle_manifest": {
       "path": "driver-bundle.json",
-      "sha256": "9fb5f602cc634f9ee0561ba61346c3f1271f4344cba7abad92b66560c90d0da4",
+      "sha256": "f41dcd5ed537321ae7b5e3d7c736a0309b92f672473f6d96bb1f690a0d6a2d4d",
       "size": 4535
     },
     "components": [
       "QcomDisplay",
       "QcomIOSurface"
     ],
-    "created_at": "2027-01-02T09:03:45Z",
-    "head_branch": "feat/v144-ccnc-fix-ci-verify",
-    "head_sha": "bdb918dddc7f3495342d0f550dcc5f854c996b2a",
-    "name": "r208-display-bundle-53275266587",
+    "created_at": "2027-01-02T10:30:31Z",
+    "head_branch": "feat/v144-display-unified-ci-verify",
+    "head_sha": "eaf089d70e8b4ef3ca036b4d4eb12f010930e129",
+    "name": "r208-display-bundle-53284592268",
     "order": 102,
-    "run_id": 53275266587,
-    "source_sha": "bdb918dddc7f3495342d0f550dcc5f854c996b2a",
+    "run_id": 53284592268,
+    "source_sha": "eaf089d70e8b4ef3ca036b4d4eb12f010930e129",
     "workflow_name": "R208 display validation"
   },
   "driver_artifact": {
@@ -802,8 +802,8 @@
       "camera_commit": "371085883601fafcf59d571bf7561dc4c443caec",
       "camera_run_id": 53121756387,
       "commit": "371085883601fafcf59d571bf7561dc4c443caec",
-      "display_commit": "bdb918dddc7f3495342d0f550dcc5f854c996b2a",
-      "display_run_id": 53275266587,
+      "display_commit": "eaf089d70e8b4ef3ca036b4d4eb12f010930e129",
+      "display_run_id": 53284592268,
       "gpu_commit": "2815049e793ba6a4416a3cac8a3b38bc190cb4c7",
       "gpu_run_id": 53147045029,
       "input_commit": "5948f3aff47d7adc0d15453c1e5e178db2dd900f",
