@@ -86,6 +86,12 @@ static const uint8_t kWrapDeviceConst[32] = {
   0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
 };
 
+// Static XOR with a compiled-in constant is not key protection: the wrap and
+// unwrap selectors fail closed unless a host prototype build opts in explicitly.
+#ifndef QCOM_KEYSTORE_ALLOW_STATIC_XOR_PROTOTYPE
+#define QCOM_KEYSTORE_ALLOW_STATIC_XOR_PROTOTYPE 0
+#endif
+
 // Several selectors carry more than one shape; findShape picks by
 // (sel, nIn, outCap):
 //   SelGetSystem  nIn=0 / nIn=1
@@ -208,6 +214,9 @@ inline uint32_t produce(const Call &c, Stats &s) {
     case SelAssertConsume:
       return Ok;
     case SelWrapKey: {
+#if !QCOM_KEYSTORE_ALLOW_STATIC_XOR_PROTOTYPE
+      return ErrSelector;
+#endif
       if (*c.soBytes < kWrapBlobBytes) return ErrBounds;
       const uint8_t *key = static_cast<const uint8_t *>(c.st);
       uint8_t *dst = static_cast<uint8_t *>(c.so);
@@ -226,6 +235,9 @@ inline uint32_t produce(const Call &c, Stats &s) {
       return Ok;
     }
     case SelUnwrapKey: {
+#if !QCOM_KEYSTORE_ALLOW_STATIC_XOR_PROTOTYPE
+      return ErrSelector;
+#endif
       if (*c.soBytes < kWrapKeyBytes) return ErrBounds;
       const uint8_t *blob = static_cast<const uint8_t *>(c.st);
       for (uint32_t i = 0; i < 8; ++i)
