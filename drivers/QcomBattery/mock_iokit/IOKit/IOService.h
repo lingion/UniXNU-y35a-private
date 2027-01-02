@@ -61,6 +61,7 @@ class IOService : public OSObject {
   virtual bool setProperty(const char *aKey, unsigned long long aValue,
                            unsigned int aNumberOfBits);
   virtual OSObject *getProperty(const char *aKey) const;
+  virtual void removeProperty(const char *aKey);
   virtual OSDictionary *getPropertyTable() const;
   virtual bool setProperty(const OSSymbol *aKey, OSObject *anObject);
   virtual OSObject *getProperty(const OSSymbol *aKey) const;

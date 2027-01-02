@@ -38,7 +38,8 @@ ROOTS = [HERE, HERE.parent, Path.cwd(), Path.cwd().parent]
 BATTERY_FILES = [
     "QcomBatteryDriver.cpp",
     "QcomBatteryDriver.h",
-    "y35a_iopm_powersource_core_v2.h",
+    "y35a_iopm_powersource_core_v4_v144.h",
+    "y35a_batt_verified_inputs_gate_v144.h",
     "y35a_pm8916_charger_bms_core_v2.h",
     "y35a_pm8916_battery_ro_v1.h",
     "y35a_spmi_pm8916_status_ro_v1.h",
@@ -290,7 +291,8 @@ class TestCompileScriptContract(unittest.TestCase):
         self.assertEqual(cfg["files"], [
             "drivers/QcomBattery/QcomBatteryDriver.cpp",
             "drivers/QcomBattery/QcomBatteryDriver.h",
-            "drivers/QcomBattery/y35a_iopm_powersource_core_v2.h",
+            "drivers/QcomBattery/y35a_iopm_powersource_core_v4_v144.h",
+            "drivers/QcomBattery/y35a_batt_verified_inputs_gate_v144.h",
             "drivers/QcomBattery/y35a_pm8916_charger_bms_core_v2.h",
             "drivers/QcomBattery/y35a_pm8916_battery_ro_v1.h",
             "drivers/QcomBattery/y35a_spmi_pm8916_status_ro_v1.h",

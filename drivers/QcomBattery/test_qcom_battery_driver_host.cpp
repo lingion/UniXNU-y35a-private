@@ -188,7 +188,7 @@ bool keyPresent(KimitkBatteryPowerSource *d, const char *name) {
  * checkUnverifiedMarker() on the explicit fallback path only. */
 void checkSafeUnknown(KimitkBatteryPowerSource *d) {
   CHECK_EQ_INT(keyInt(d, "BatteryInstalled"), 1);
-  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
+  CHECK(!keyPresent(d, "CurrentCapacity"));
   CHECK_EQ_INT(keyInt(d, "MaxCapacity"), 100);
   CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 0);
   CHECK_EQ_INT(keyInt(d, "IsCharging"), 0);
@@ -201,7 +201,7 @@ void checkSafeUnknown(KimitkBatteryPowerSource *d) {
   CHECK(d->lastResult()->state == Y35A_IOPM_PS_STATE_UNKNOWN ||
         d->lastResult()->state == Y35A_IOPM_PS_STATE_NOT_INSTALLED);
   /* Never a fabricated 100 %. */
-  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
+  CHECK(!keyPresent(d, "CurrentCapacity"));
   CHECK_EQ_INT(keyInt(d, "FullyCharged"), 0);
   /* IsCharging => ExternalConnected */
   CHECK(!(keyInt(d, "IsCharging") && !keyInt(d, "ExternalConnected")));
@@ -386,7 +386,7 @@ void case_start_unverified() {
   o = d->getProperty("InstantAmperage");
   CHECK(OSDynamicCast(OSNumber, o) != nullptr);
   o = d->getProperty("CurrentCapacity");
-  CHECK(OSDynamicCast(OSNumber, o) != nullptr);
+  CHECK(o == nullptr);
   o = d->getProperty("MaxCapacity");
   CHECK(OSDynamicCast(OSNumber, o) != nullptr);
   CHECK(OSDynamicCast(OSNumber, o)->unsigned64BitValue() > 0);
@@ -471,7 +471,7 @@ void case_full_snapshot() {
   CHECK(d->lastResult()->state == Y35A_IOPM_PS_STATE_UNKNOWN);
   CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BMS_READ_FAILED) != 0);
   /* Planted 73 %, 3950 mV and 28.00 C never reach the published keys. */
-  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
+  CHECK(!keyPresent(d, "CurrentCapacity"));
   CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
   CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
   CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
@@ -481,7 +481,7 @@ void case_full_snapshot() {
   CHECK(OSDynamicCast(OSNumber, d->getProperty("Temperature")) != nullptr);
   CHECK(OSDynamicCast(OSNumber, d->getProperty("Voltage")) != nullptr);
   CHECK(OSDynamicCast(OSNumber, d->getProperty("InstantAmperage")) != nullptr);
-  CHECK(OSDynamicCast(OSNumber, d->getProperty("CurrentCapacity")) != nullptr);
+  CHECK(d->getProperty("CurrentCapacity") == nullptr);
   CHECK(OSDynamicCast(OSNumber, d->getProperty("MaxCapacity")) != nullptr);
   CHECK(d->getProperty("ErrorCondition") != nullptr);
   qcom_battery_driver::PublishedKey keys[32];
@@ -521,7 +521,7 @@ void case_charger_online_charging() {
   CHECK_EQ_INT(keyInt(d, "Amperage"), 0);
   CHECK_EQ_INT(keyInt(d, "InstantAmperage"), 0);
   CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
-  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
+  CHECK(!keyPresent(d, "CurrentCapacity"));
   CHECK(d->getProperty("ExternalConnected") == kOSBooleanFalse);
   CHECK(d->getProperty("AppleRawExternalConnected") == kOSBooleanFalse);
   freeDriver(d);
@@ -612,8 +612,8 @@ void case_soc_out_of_range() {
   checkFailClosedSample(d, rc);
   CHECK_EQ_INT(d->lastResult()->state, Y35A_IOPM_PS_STATE_UNKNOWN);
   CHECK_EQ_INT(d->lastBms()->soc_lsb, 0);
-  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
-  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
+  CHECK(!keyPresent(d, "CurrentCapacity"));
+  CHECK(!keyPresent(d, "CurrentCapacity"));
   CHECK_EQ_INT(keyInt(d, "FullyCharged"), 0);
   freeDriver(d);
 }
@@ -686,7 +686,7 @@ void case_lbc_failure_still_safe() {
   CHECK_EQ_INT(native_qcom_battery_stats.samples_failed, 1);
   CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 0);
   CHECK_EQ_INT(keyInt(d, "IsCharging"), 0);
-  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
+  CHECK(!keyPresent(d, "CurrentCapacity"));
   CHECK(!(keyInt(d, "IsCharging") && !keyInt(d, "ExternalConnected")));
   freeDriver(d);
 }
@@ -1171,7 +1171,11 @@ void case_refresh_timer() {
   CHECK_EQ_INT(native_qcom_battery_stats.refresh_ticks, 12);
   CHECK_EQ_INT(mock_batt_update_status_flushes(), 13);
   CHECK_EQ_INT(mock_log_contains("Y35A-BATT: refresh "), 8);
-  CHECK_EQ_INT(mock_log_contains("inst=1 ext=0 cap=50/100 err=Y35aBmsReadFailed"), 8);
+  CHECK_EQ_INT(mock_log_contains("inst=1 ext=0 "), 8);
+  CHECK_EQ_INT(mock_log_contains("err=Y35aBmsReadFailed"), 8);
+  CHECK_EQ_INT(mock_log_contains("err=<none>"), 0);
+  CHECK_EQ_INT(mock_log_contains("cap=50"), 0);
+  CHECK(!keyPresent(d, "CurrentCapacity"));
   CHECK_EQ_INT(g_spmi.writes, 0);
   CHECK_EQ_INT(g_spmi.reads, 0);
 
@@ -1185,6 +1189,34 @@ void case_refresh_timer() {
   CHECK_EQ_INT(mock_batt_timer_live(), 0);
   CHECK_EQ_INT(mock_batt_workloop_live(), 0);
   CHECK_EQ_INT(native_qcom_battery_stats.refresh_stopped, 1);
+  d->release();
+}
+
+void case_refresh_timer_planted_soc() {
+  g_case = "refresh-timer-planted-soc";
+  mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
+  mock_batt_reset_timer_counters();
+  mock_batt_reset_notifier_counters();
+  mock_log_clear();
+  qcom_battery_driver::resetLogBudgetsForTest();
+  native_qcom_battery_stats = qcom_battery_driver::DriverStats{};
+  fake_good_snapshot();
+  fake_set_u16(0x4008, 64u);
+
+  KimitkBatteryPowerSource *d = newDriver();
+  CHECK(d->init(nullptr));
+  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
+  CHECK(d->start(nullptr));
+  CHECK_EQ_INT(mock_batt_fire_boot_ready(), 1);
+  CHECK_EQ_INT(mock_batt_timer_fire(), 1);
+  CHECK_EQ_INT(mock_log_contains("err=Y35aBmsReadFailed"), 1);
+  CHECK_EQ_INT(mock_log_contains("cap=64"), 0);
+  CHECK_EQ_INT(mock_log_contains("cap=-"), 1);
+  CHECK_EQ_INT(mock_log_contains("cap=0/100"), 0);
+  CHECK(!keyPresent(d, "CurrentCapacity"));
+  CHECK_EQ_INT(g_spmi.writes, 0);
+  d->stop(nullptr);
+  CHECK_EQ_INT(mock_batt_timer_live(), 0);
   d->release();
 }
 
@@ -1339,6 +1371,7 @@ int main(int argc, char **argv) {
   case_log_budget();
   case_lifecycle();
   case_refresh_timer();
+  case_refresh_timer_planted_soc();
   case_bitmap_gate();
   case_pd1502_vmbms_gate_closed();
   case_pd1502_all_gates_pinned();

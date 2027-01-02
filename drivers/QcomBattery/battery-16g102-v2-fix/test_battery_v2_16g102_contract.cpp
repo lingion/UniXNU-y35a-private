@@ -37,8 +37,8 @@
 #include <utility>
 #include <vector>
 
-#include "y35a_iopm_powersource_core_v2.h"
-#include "y35a_pm8916_charger_bms_core_v2.h"
+#include "../y35a_iopm_powersource_core_v4_v144.h"
+#include "../y35a_pm8916_charger_bms_core_v2.h"
 
 namespace {
 
@@ -607,10 +607,12 @@ static void test_part_b_v2_headers()
         y35a_iopm_ps_result_t res;
         y35a_iopm_ps_evaluate(&bms, &lbc, &pol, nullptr, nullptr, &res);
         CHECK(res.props.present == 1u, "valid bms -> present=1");
-        CHECK(res.props.current_capacity == 73u && res.props.max_capacity == 100u, "73/100");
+        CHECK(res.soc_valid == 0 && res.current_capacity_pct == -1 && res.props.max_capacity == 100u,
+              "v4: unverified SOC publishes no CurrentCapacity (max 100)");
         CHECK(res.props.voltage_mv == 3950u, "voltage 3950 mV");
         CHECK(res.props.amperage_ma == 500, "amperage +500 mA");
-        CHECK(res.props.external_connected == 1u && res.props.is_charging == 1u, "charging");
+        CHECK(res.props.external_connected == 1u && res.props.is_charging == 0u,
+              "v4: external power with unverified SOC withholds IsCharging");
 
         /* Default policy: TEMP encoding UNKNOWN -> powerd default 2000 (20.00 C). */
         CHECK(res.temperature_known == 0 && res.props.temperature_centi_c == 2000,
@@ -621,11 +623,11 @@ static void test_part_b_v2_headers()
                                            res.props.temperature_centi_c);
         PowerdOutput po = eval_16g102_powerd_and_sb(n);
         CHECK(po.matched_service && po.battery_installed && po.show_charging_ui &&
-              po.is_charging && po.published_current_capacity == 73 &&
+              !po.is_charging && po.published_current_capacity == 0 &&
               po.published_max_capacity == 100 && po.temperature_centi_c == 2000 &&
               po.temp_bucket == TempBucket::Under25C && po.voltage_mv == 3950 &&
               po.amperage_ma == 500 && po.instant_amperage_ma == 500,
-              "v2 serializer (temp unknown) passes full 16G102 contract");
+              "v4 serializer (SOC unverified) omits CurrentCapacity, other 16G102 keys pass");
         CHECK(validate_node_published(n) == 0u, "v2 published keys pass validate_published");
         CHECK(y35a_iopm_ps_validate_result(&res) == 0u, "v2 happy-path result validate_result=0");
 
@@ -838,11 +840,11 @@ static void test_part_b_v2_headers()
 
         ov.bringup_force_present = 1u;
         y35a_iopm_ps_evaluate(&bad_bms, nullptr, &pol, &ov, nullptr, &res);
-        GAP_CHECK(res.props.present == 1u && res.state == Y35A_IOPM_PS_STATE_VALID &&
-                  res.props.current_capacity == 80u &&
+        GAP_CHECK(res.props.present == 1u && res.state == Y35A_IOPM_PS_STATE_UNKNOWN &&
+                  res.soc_valid == 0 &&
                   (res.status & Y35A_IOPM_PS_STATUS_BRINGUP_PRESENT_OVERRIDE) != 0 &&
                   (y35a_iopm_ps_validate_result(&res) & Y35A_IOPM_PS_VIOL_BRINGUP_PRESENT) != 0,
-                  "P1-note: bring-up switch publishes present=1 and is flagged by validate_result");
+                  "P1-note: bring-up switch publishes present=1, withholds forced capacity (R9), and is flagged by validate_result");
     }
 
     /* B6: aux->amperage_ma is no longer dead */
@@ -901,8 +903,14 @@ static void test_part_b_v2_headers()
         y35a_pm8916_lbc_raw_t lbc = make_lbc(0x01u, 0x80u, 1);
         y35a_iopm_ps_result_t res;
         y35a_iopm_ps_evaluate(&bms, &lbc, &pol, nullptr, nullptr, &res);
-        CHECK(res.props.fully_charged == 1u && res.props.is_charging == 0u,
-              "default policy marks 99% fully_charged=1 and is_charging=0");
+        CHECK(res.props.fully_charged == 0u && res.props.is_charging == 0u && res.soc_valid == 0,
+              "v4: 99% with unverified SOC leaves fully_charged=0 and is_charging=0");
+        y35a_iopm_ps_snapshot_t lv;
+        std::memset(&lv, 0, sizeof(lv));
+        lv.current_capacity = 99u;
+        lv.max_capacity = 100u;
+        y35a_iopm_ps_levels(&lv, &pol, 0u);
+        CHECK(lv.fully_charged == 1u, "levels: measured 99% is fully_charged (threshold unchanged)");
     }
 
     /* B9: 16G102 required-key table and published-key validator */
@@ -1120,9 +1128,9 @@ static void test_source_zero_hardware()
 {
     /* ---- y35a_iopm_powersource_core_v2.h ---- */
     {
-        const std::string path = source_path("y35a_iopm_powersource_core_v2.h");
+        const std::string path = source_path("../y35a_iopm_powersource_core_v4_v144.h");
         const std::string src = read_text_file(path);
-        CHECK(!src.empty(), "v2 powersource header is readable");
+        CHECK(!src.empty(), "v4 powersource header is readable");
         if (src.empty()) {
             std::fprintf(stderr, "could not read header source: %s\n", path.c_str());
         } else {
@@ -1177,7 +1185,9 @@ static void test_source_zero_hardware()
                     ++n_include;
                     p += 8;
                 }
-                CHECK(n_include == 3u, "PS v2: exactly 3 includes");
+                CHECK(n_include == 4u, "PS v4: exactly 4 includes (stddef, stdint, RO probe, macro-only verified-inputs gate)");
+                CHECK(src.find("#include \"y35a_batt_verified_inputs_gate_v144.h\"") != std::string::npos,
+                      "PS v4: the fourth include is the macro-only verified-inputs gate");
             }
             CHECK(src.find("extern \"C\"") != std::string::npos, "PS v2: extern C linkage");
             CHECK(flat.find("extern{") != std::string::npos, "PS v2: extern block present");
@@ -1234,8 +1244,8 @@ static void test_source_zero_hardware()
 
             CHECK(src.find("#include <stddef.h>") != std::string::npos, "CHG v2: includes stddef.h");
             CHECK(src.find("#include <stdint.h>") != std::string::npos, "CHG v2: includes stdint.h");
-            CHECK(src.find("#include \"y35a_iopm_powersource_core_v2.h\"") != std::string::npos,
-                  "CHG v2: includes the v2 powersource core");
+            CHECK(src.find("#include \"y35a_iopm_powersource_core_v4_v144.h\"") != std::string::npos,
+                  "CHG v2: includes the v4 powersource core");
             CHECK(src.find("#include \"y35a_pm8916_battery_ro_v1.h\"") != std::string::npos,
                   "CHG v2: includes the read-only probe header");
             {
