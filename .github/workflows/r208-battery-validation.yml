@@ -55,7 +55,7 @@ jobs:
       - name: Battery 16G102 v2 core contract suite (C++17)
         run: |
           set -euo pipefail
-          # y35a_iopm_powersource_core_v2.h includes y35a_pm8916_battery_ro_v1.h
+          # y35a_iopm_powersource_core_v4_v144.h includes y35a_pm8916_battery_ro_v1.h
           # by bare name, so the directory holding it is an include root too.
           clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror \
             -I drivers/QcomBattery \
@@ -82,7 +82,7 @@ jobs:
           set -euo pipefail
           # Strip // and /* */ comments before scanning: the driver has a block
           # comment that says "without volatile", which is not a keyword use.
-          for f in QcomBatteryDriver.cpp QcomBatteryDriver.h y35a_iopm_powersource_core_v2.h y35a_pm8916_charger_bms_core_v2.h y35a_pm8916_battery_ro_v1.h y35a_spmi_pm8916_status_ro_v1.h y35a_cmdline_bitmap_v1.h y35a_l51_probe_emit_v144.h; do
+          for f in QcomBatteryDriver.cpp QcomBatteryDriver.h y35a_iopm_powersource_core_v4_v144.h y35a_batt_verified_inputs_gate_v144.h y35a_pm8916_charger_bms_core_v2.h y35a_pm8916_battery_ro_v1.h y35a_spmi_pm8916_status_ro_v1.h y35a_cmdline_bitmap_v1.h y35a_l51_probe_emit_v144.h; do
             d="drivers/QcomBattery"
             [ -f "$d/$f" ] || d="drivers/QcomBattery/battery-16g102-v2-fix"
             [ -f "$d/$f" ] || { echo "missing battery source $f"; exit 1; }

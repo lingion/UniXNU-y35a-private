@@ -430,7 +430,7 @@ void KimitkBatteryPowerSource::refreshTick() {
     int32_t maxCap = 0;
     (void)publishedBool(this, "BatteryInstalled", &installed);
     (void)publishedBool(this, "ExternalConnected", &extConnected);
-    (void)publishedInt(this, "CurrentCapacity", &curCap);
+    const bool hasCurCap = publishedInt(this, "CurrentCapacity", &curCap);
     (void)publishedInt(this, "MaxCapacity", &maxCap);
     const char *errStr = "<none>";
     OSObject *errObj = getProperty("ErrorCondition");
@@ -445,10 +445,17 @@ void KimitkBatteryPowerSource::refreshTick() {
         errStr = s;
       }
     }
-    IOLog("%srefresh n=%u next_ms=%u inst=%d ext=%d cap=%d/%d err=%s\n",
-          kLogPrefix, static_cast<unsigned>(_refresh_ticks),
-          static_cast<unsigned>(nextDelayMs), installed, extConnected,
-          static_cast<int>(curCap), static_cast<int>(maxCap), errStr);
+    if (hasCurCap) {
+      IOLog("%srefresh n=%u next_ms=%u inst=%d ext=%d cap=%d/%d err=%s\n",
+            kLogPrefix, static_cast<unsigned>(_refresh_ticks),
+            static_cast<unsigned>(nextDelayMs), installed, extConnected,
+            static_cast<int>(curCap), static_cast<int>(maxCap), errStr);
+    } else {
+      IOLog("%srefresh n=%u next_ms=%u inst=%d ext=%d cap=- err=%s\n",
+            kLogPrefix, static_cast<unsigned>(_refresh_ticks),
+            static_cast<unsigned>(nextDelayMs), installed, extConnected,
+            errStr);
+    }
   } else {
     native_qcom_battery_stats.logs_suppressed++;
   }
@@ -658,6 +665,27 @@ bool KimitkBatteryPowerSource::publishResult(const y35a_iopm_ps_result_t *r) {
   return publishResultUnchecked(r);
 }
 
+/* v2 clear path for the unknown state. IOPMPowerSource::setCurrentCapacity() only writes,
+ * so a CurrentCapacity published earlier would survive a later unknown sample. The
+ * dictionary entry is removed, the IORegistry entry is removed, and settingsChangedSinceUpdate
+ * is raised. The caller's updateStatus() publishes the change: updateStatus() returns early
+ * unless that flag is set, and running it here would notify powerd with a torn snapshot.
+ * IORegistryEntry::removeProperty() sends no notification by itself. Nothing is touched when
+ * the key is in neither the dictionary nor the IORegistry.
+ * UNVERIFIED (live-52): whether iOS 12 powerd treats an absent CurrentCapacity as unknown. */
+void KimitkBatteryPowerSource::clearStaleCurrentCapacity() {
+  if (properties == nullptr) {
+    return;
+  }
+  if (properties->getObject(kIOPMPSCurrentCapacityKey) == nullptr &&
+      getProperty(kIOPMPSCurrentCapacityKey) == nullptr) {
+    return;
+  }
+  properties->removeObject(kIOPMPSCurrentCapacityKey);
+  removeProperty(kIOPMPSCurrentCapacityKey);
+  settingsChangedSinceUpdate = true;
+}
+
 bool KimitkBatteryPowerSource::publishResultUnchecked(
     const y35a_iopm_ps_result_t *r) {
   using namespace qcom_battery_driver;
@@ -670,7 +698,13 @@ bool KimitkBatteryPowerSource::publishResultUnchecked(
   if (!bindPublished(r, pub, &count)) {
     return false;
   }
-  if (y35a_iopm_ps_validate_published(pub, count) != 0u) {
+  y35a_iopm_ps_capacity_plan_t capacity_plan;
+  if (y35a_iopm_ps_v4_capacity_plan(r, &capacity_plan) != 0u) {
+    native_qcom_battery_stats.samples_rejected++;
+    logNote(kLogRejected);
+    return false;
+  }
+  if (y35a_iopm_ps_validate_published_v4(pub, count, r->soc_valid) != 0u) {
     native_qcom_battery_stats.samples_rejected++;
     logNote(kLogRejected);
     return false;
@@ -685,7 +719,11 @@ bool KimitkBatteryPowerSource::publishResultUnchecked(
   setIsCharging(p->is_charging != 0u);
   setAtWarnLevel(p->at_warn_level != 0u);
   setAtCriticalLevel(p->at_critical_level != 0u);
-  setCurrentCapacity(p->current_capacity);
+  if (capacity_plan.publish_current_capacity == 1u) {
+    setCurrentCapacity(capacity_plan.current_capacity);
+  } else if (capacity_plan.clear_stale_capacity == 1u) {
+    clearStaleCurrentCapacity();
+  }
   setMaxCapacity(p->max_capacity);
   setVoltage(p->voltage_mv);
   setAmperage(p->amperage_ma);
@@ -750,9 +788,16 @@ bool KimitkBatteryPowerSource::publishResultUnchecked(
       setErrorCondition(const_cast<OSSymbol *>(sym));
       sym->release();
     }
+  } else if (properties != nullptr) {
+    if (properties->getObject(kIOPMPSErrorConditionKey) != nullptr) {
+      properties->removeObject(kIOPMPSErrorConditionKey);
+      settingsChangedSinceUpdate = true;
+    }
+    if (getProperty(kIOPMPSErrorConditionKey) != nullptr) {
+      removeProperty(kIOPMPSErrorConditionKey);
+      settingsChangedSinceUpdate = true;
+    }
   }
-  /* With a clean status nothing is set: a NULL symbol means "no error" in
-   * XNU and the IORegistry copy simply keeps whatever the last sample left. */
   return true;
 }
 
@@ -773,12 +818,14 @@ bool KimitkBatteryPowerSource::bindPublished(
   pub[n].bool_value = p->present ? 1 : 0;
   pub[n].int_value = 0;
   n++;
-  pub[n].name = "CurrentCapacity";
-  pub[n].kind = Y35A_IOPM_PS_KEY_KIND_INT;
-  pub[n].present = 1;
-  pub[n].bool_value = 0;
-  pub[n].int_value = static_cast<int32_t>(p->current_capacity);
-  n++;
+  if (r->soc_valid == 1) {
+    pub[n].name = "CurrentCapacity";
+    pub[n].kind = Y35A_IOPM_PS_KEY_KIND_INT;
+    pub[n].present = 1;
+    pub[n].bool_value = 0;
+    pub[n].int_value = static_cast<int32_t>(p->current_capacity);
+    n++;
+  }
   pub[n].name = "MaxCapacity";
   pub[n].kind = Y35A_IOPM_PS_KEY_KIND_INT;
   pub[n].present = 1;

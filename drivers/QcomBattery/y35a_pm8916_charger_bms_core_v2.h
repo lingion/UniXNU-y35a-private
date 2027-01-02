@@ -61,7 +61,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "y35a_iopm_powersource_core_v2.h"
+#include "y35a_iopm_powersource_core_v4_v144.h"
 #include "y35a_pm8916_battery_ro_v1.h"
 
 /* v1 and v2 must not be included in the same translation unit. */
@@ -1092,6 +1092,10 @@ static inline int y35a_bms_chg_to_iopm(const y35a_bms_chg_result_t *r,
 
     if (r->state == Y35A_BMS_CHG_FAULT_OVP)
         out->status |= Y35A_IOPM_PS_STATUS_BMS_VBAT_OUT_OF_RANGE;
+    out->soc_valid = out->soc_known ? 1 : 0;
+    out->current_capacity_pct = out->soc_known
+        ? (int32_t)out->props.current_capacity
+        : Y35A_IOPM_PS_SOC_UNKNOWN_PCT;
     return 0;
 }
 

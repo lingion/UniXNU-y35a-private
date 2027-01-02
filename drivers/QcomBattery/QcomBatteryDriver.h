@@ -25,7 +25,7 @@
 
 #include <IOKit/pwr_mgt/IOPMPowerSource.h>
 
-#include "y35a_iopm_powersource_core_v2.h"
+#include "y35a_iopm_powersource_core_v4_v144.h"
 #include "y35a_pm8916_charger_bms_core_v2.h"
 #include "y35a_batt_stage4_smb358_vmbms_real_ro_v1.h"
 
@@ -186,6 +186,11 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
   bool budgetAllow();
   bool bindPublished(const y35a_iopm_ps_result_t *r,
                      y35a_iopm_ps_published_key_t *pub, unsigned int *count);
+  /* v2 clear path: removes a CurrentCapacity published earlier. The value lives in the
+   * protected IOPMPowerSource properties dictionary and is mirrored to the IORegistry
+   * only by updateStatus(), so both stores are cleared here. Whether powerd treats an
+   * absent CurrentCapacity as unknown is UNVERIFIED until live-52 real-device bytes. */
+  void clearStaleCurrentCapacity();
   void registerBootNotifier();
   void removeBootNotifier();
   static bool onBootReadyMatch(void *target, void *refCon,

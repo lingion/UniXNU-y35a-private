@@ -23,6 +23,7 @@ class OSDictionary : public OSObject {
   bool setObject(const OSSymbol *aKey, const OSObject *anObject);
   bool setObject(const OSString *aKey, const OSObject *anObject);
   bool setObject(const char *aKey, const OSObject *anObject);
+  void removeObject(const char *aKey);
 
   OSObject *getObject(const OSSymbol *aKey) const;
   OSObject *getObject(const OSString *aKey) const;
