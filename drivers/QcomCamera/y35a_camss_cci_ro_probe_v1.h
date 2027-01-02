@@ -5,13 +5,14 @@
  * per KIMITK-peripherals-m0-design.md section 1.3 ("摄像头"):
  *   - CAMSS base 0x01b00000: HW_VERSION (0x0000) and IRQ_STATUS (0x0030).
  *   - CCI   base 0x01b0c000: HW_VERSION (0x0000) and IRQ_STATUS0 (0x0040).
- *   - CCI I2C master offsets 0x0 and 0x400 are exposed as pure address
- *     helpers only; no I2C transaction is issued by this header.
+ *   - CCI I2C master 0 (offset 0x0) is the only master exposed, as a pure
+ *     address helper; no I2C transaction is issued by this header. Every
+ *     PD1502_DT qcom,cci-master is <0x00>, so any other index is refused.
  *
  * Address provenance (KIMITK-peripherals-m0-design.md, 2026-12-30):
  *   VERIFIED_ON_PD1502 : none of the addresses below.
  *   UNVERIFIED_ON_PD1502: CAMSS base 0x01b00000, CCI base 0x01b0c000, the
- *                         CCI I2C master offsets 0x0 and 0x400, both window
+ *                         CCI I2C master 0 offset 0x0, both window
  *                         sizes, every register offset below, and every
  *                         decoded bit. They come from the MSM8916 generic
  *                         layout / upstream Linux camss and camss-cci register
@@ -47,10 +48,10 @@ extern "C" {
 /* PD1502_DT: dtb10.dts qcom,cci@1b0c000 reg = <0x1b0c000 0x1000>. */
 #define Y35A_CCI_WINDOW_SIZE ((uint32_t)0x00001000u)
 
-/* CCI two I2C master offsets from Y35A_CCI_BASE. UNVERIFIED_ON_PD1502. */
+/* Single CCI I2C master (M0). No master 1 offset is defined on purpose.
+ * UNVERIFIED_ON_PD1502. */
 #define Y35A_CCI_I2C_M0_OFF ((uint32_t)0x000u) /* UNVERIFIED_ON_PD1502 */
-#define Y35A_CCI_I2C_M1_OFF ((uint32_t)0x400u) /* UNVERIFIED_ON_PD1502 */
-#define Y35A_CCI_I2C_MASTER_COUNT ((uint32_t)2u)
+#define Y35A_CCI_I2C_MASTER_COUNT ((uint32_t)1u)
 
 /* ---- Register offsets (all UNVERIFIED_ON_PD1502) ----------------------- */
 
@@ -216,14 +217,12 @@ static inline int y35a_camss_cci_offset_ok(uint32_t base, uint32_t window_size,
     return 1;
 }
 
-/* CCI I2C master base address for index 0 or 1. Returns 0 for any other
- * index. Pure arithmetic, no MMIO. */
+/* CCI I2C master base address for index 0. Returns 0 for any other index,
+ * including 1. Pure arithmetic, no MMIO. */
 static inline uint32_t y35a_cci_i2c_master_addr(uint32_t master_index)
 {
     if (master_index == 0u)
         return Y35A_CCI_BASE + Y35A_CCI_I2C_M0_OFF;
-    if (master_index == 1u)
-        return Y35A_CCI_BASE + Y35A_CCI_I2C_M1_OFF;
     return 0u;
 }
 

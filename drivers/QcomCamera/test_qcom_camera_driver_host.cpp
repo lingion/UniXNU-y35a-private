@@ -18,6 +18,10 @@
 #include "mock_iokit_host.h"
 #include <pexpert/pexpert.h>
 
+/* CAM-C3: single CCI master (M0 only). y35a_cci0_ro_probe_v144.h is not
+ * present on this baseline, so lock the v1 master count directly. */
+static_assert(Y35A_CCI_I2C_MASTER_COUNT == 1u, "one CCI master");
+
 namespace {
 
 int g_checks = 0;
@@ -220,8 +224,9 @@ void testGateOpenDefaults() {
         "defaults: cci ERR_NULL without callback");
   check(snap.scan_m0.state == Y35A_CAM_ST_SKIPPED,
         "defaults: scan m0 SKIPPED");
-  check(snap.scan_m1.state == Y35A_CAM_ST_SKIPPED,
-        "defaults: scan m1 SKIPPED");
+  check(native_qcom_camera_stats.scan_runs == 1u &&
+            native_qcom_camera_stats.scan_skipped == 1u,
+        "defaults: exactly one CCI scan (M0), skipped");
   check(snap.isp_plan.ok == 0u && snap.isp_plan.error == Y35A_ISP_ERR_GATE &&
             snap.isp_plan.gate == Y35A_ISP_GATE_NO_SENSOR,
         "defaults: ISP refused NO_SENSOR");
@@ -253,10 +258,10 @@ void testGateOpenDefaults() {
   OSBoolean *ro = OSDynamicCast(OSBoolean, dev->getProperty("y35a-cam-ro-mode"));
   check(ro != nullptr && ro->isTrue(), "defaults: ro-mode property true");
   OSNumber *m0 = OSDynamicCast(OSNumber, dev->getProperty("y35a-cam-cci-m0-addr"));
-  OSNumber *m1 = OSDynamicCast(OSNumber, dev->getProperty("y35a-cam-cci-m1-addr"));
   check(m0 != nullptr && m0->unsignedLongLongValue() == 0x01b0c000ull &&
-            m1 != nullptr && m1->unsignedLongLongValue() == 0x01b0c400ull,
-        "defaults: CCI master helper addresses published");
+            y35a_cci_i2c_master_addr(1u) == 0u &&
+            dev->getProperty("y35a-cam-cci-m1-addr") == nullptr,
+        "defaults: only the CCI M0 address is published");
   check(mock_log_contains("UNVERIFIED_ON_PD1502") >= 4u,
         "defaults: UNVERIFIED_ON_PD1502 logged");
   /* A request bit without prior power/clock proof must not even map the
@@ -334,7 +339,8 @@ void testRoWindowWiringEndToEnd() {
         "wire: plausible HW versions");
   /* Scan gate still refuses: cci_clk_ready=0 and sensor_power_ready=0. */
   check(snap.scan_m0.state == Y35A_CAM_ST_SKIPPED &&
-            snap.scan_m1.state == Y35A_CAM_ST_SKIPPED,
+            native_qcom_camera_stats.scan_runs == 1u &&
+            native_qcom_camera_stats.scan_skipped == 1u,
         "wire: scan stays SKIPPED with power/clock attestations 0");
   check(snap.sensor_identified == 0u, "wire: no sensor identified");
   check(snap.isp_plan.ok == 0u &&
@@ -389,8 +395,8 @@ void testReadOnlyPipelineWithMockCallbacks() {
   check(mmio.addrs[0] == 0x01b00000u && mmio.addrs[1] == 0x01b00030u &&
             mmio.addrs[2] == 0x01b0c000u && mmio.addrs[3] == 0x01b0c040u,
         "pipeline: exact CAMSS/CCI probe addresses");
-  /* Every PD1502_DT candidate sits on CCI master 0: master 0 probes all
-   * three, master 1 skips all three (dtb10.dts has no master-1 node). */
+  /* Every PD1502_DT candidate sits on CCI master 0, the only master: one scan
+   * probes all three (dtb10.dts has no master-1 node). */
   check(cci.reads == Y35A_CAM_CANDIDATE_COUNT,
         "pipeline: scanned all PD1502 candidates on master 0 only");
 
@@ -400,15 +406,23 @@ void testReadOnlyPipelineWithMockCallbacks() {
         "pipeline: CAMSS/CCI ok");
   check(snap.camss_hw_plausible == 1u && snap.cci_hw_plausible == 1u,
         "pipeline: HW versions plausible");
-  check(snap.scan_m0.matches == 0u && snap.scan_m1.matches == 0u &&
-            snap.sensor_identified == 0u,
+  check(snap.scan_m0.matches == 0u && snap.sensor_identified == 0u,
         "pipeline: no chip-ID is pinned, so no ID match is counted");
   check(snap.scan_m0.state == Y35A_CAM_ST_DONE && snap.scan_m0.probes_done == 3u &&
             snap.results_m0_count == 3,
         "pipeline: master 0 probed all three candidates");
-  check(snap.scan_m1.state == Y35A_CAM_ST_DONE && snap.scan_m1.probes_done == 0u &&
-            snap.results_m1_count == 0,
-        "pipeline: master 1 skipped every candidate");
+  check(native_qcom_camera_stats.scan_runs == 1u &&
+            dev->getProperty("y35a-cam-scan-m1-state") == nullptr,
+        "pipeline: no master 1 scan exists");
+  /* Direct scan init must refuse phantom master 1 even with ready=1. */
+  y35a_cam_scan_t badScan;
+  y35a_cam_ready_t allReady = {1u, 1u, 1u};
+  check(y35a_cam_scan_init(&badScan, y35a_cam_candidates,
+                           Y35A_CAM_CANDIDATE_COUNT, 1u, 0xffu,
+                           &allReady) == -1 &&
+            badScan.state == Y35A_CAM_ST_ERROR &&
+            badScan.error == Y35A_CAM_ERR_ARG,
+        "pipeline: scan_init refuses phantom master 1");
   /* Even with identified sensors, dt_verified=0 and shipped mode verified=0
    * keep the ISP start gate closed. */
   check(snap.isp_plan.ok == 0u &&

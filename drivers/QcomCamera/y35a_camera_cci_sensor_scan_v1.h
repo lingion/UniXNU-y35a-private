@@ -2,8 +2,8 @@
  * y35a_camera_cci_sensor_scan_v1.h
  *
  * Strictly READ-ONLY chip-ID probe table and state machine for camera
- * sensors on the MSM8916 CCI I2C masters, per KIMITK-peripherals-m0-design.md
- * section 1.3 ("camera"). The CCI block itself (base, two masters, register
+ * sensors on MSM8916 CCI I2C master 0, per KIMITK-peripherals-m0-design.md
+ * section 1.3 ("camera"). The CCI block itself (base, single master, register
  * offsets) lives in y35a_camss_cci_ro_probe_v1.h and is not redefined here.
  *
  * Every sensor address and chip-ID register below is UNVERIFIED_ON_PD1502:
@@ -41,7 +41,6 @@ extern "C" {
 /* CCI I2C master index carried by each candidate (dtb10.dts: every
  * qcom,cci-master property is <0x00>; there is no master 1 on PD1502). */
 #define Y35A_CAM_MASTER_0 0u
-#define Y35A_CAM_MASTER_1 1u
 
 /* Per-candidate provenance, explicit and never inferred.
  *   Y35A_CAM_CAND_VERIFIED_0: slot, part, addr7 and cci-master are
@@ -162,8 +161,8 @@ static const y35a_cam_candidate_t y35a_cam_candidates_unverified_datasheet[] = {
 /* ---- Callback ----------------------------------------------------------- */
 
 /*
- * Strictly read-only chip-ID read through the CCI transport. `master` is 0
- * or 1 (the two CCI I2C masters), `addr7` is the 7-bit sensor address, and
+ * Strictly read-only chip-ID read through the CCI transport. `master` is
+ * always 0 (the only CCI I2C master), `addr7` is the 7-bit sensor address, and
  * `reg_hi`/`reg_lo` are the two register-address bytes. On success the
  * implementation stores the ID in *out_id (for an 8-bit ID, in the low byte)
  * and returns 0; any nonzero return is a failure. Implementations MUST NOT
@@ -191,7 +190,7 @@ typedef struct {
     size_t count;                      /* entries in the table */
     size_t index;                      /* next candidate to probe */
     uint8_t state;                     /* Y35A_CAM_ST_* */
-    uint8_t master;                    /* CCI master, 0 or 1 */
+    uint8_t master;                    /* CCI master, only 0 is accepted */
     uint8_t slot_filter;               /* 0xff all, else Y35A_CAM_SLOT_* */
     uint8_t probes_done;               /* callbacks that returned */
     uint8_t matches;                   /* candidates whose ID matched */
@@ -249,7 +248,7 @@ static inline int y35a_cam_id_match(uint16_t raw, uint16_t expect,
 /*
  * Initializes a scan. Returns 0 when ready to scan (state RUNNING or
  * SKIPPED), -1 on a refused argument (state ERROR). `slot_filter` 0xff
- * scans every candidate; `master` must be 0 or 1.
+ * scans every candidate; `master` must be 0, any other index is refused.
  */
 static inline int y35a_cam_scan_init(y35a_cam_scan_t *s,
                                      const y35a_cam_candidate_t *cands,
@@ -270,7 +269,8 @@ static inline int y35a_cam_scan_init(y35a_cam_scan_t *s,
     s->error = 0;
     s->stopped = 0;
 
-    if (cands == NULL || count == 0u || master > 1u) {
+    if (cands == NULL || count == 0u ||
+        (uint32_t)master >= Y35A_CCI_I2C_MASTER_COUNT) {
         s->state = Y35A_CAM_ST_ERROR;
         s->error = Y35A_CAM_ERR_ARG;
         return -1;

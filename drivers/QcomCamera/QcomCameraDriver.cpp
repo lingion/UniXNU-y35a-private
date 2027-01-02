@@ -42,8 +42,8 @@ const char kLogStartFailed[] =
 const char kLogStartOk[] =
     "start ok: read-only KimitkCameraRoDevice registered (zero MMIO/I2C write)";
 const char kLogUnverifiedCamss[] =
-    "UNVERIFIED_ON_PD1502: CAMSS 0x01b00000, CCI 0x01b0c000, masters +0x0/"
-    "+0x400, and register offsets are generic MSM8916 layout only";
+    "UNVERIFIED_ON_PD1502: CAMSS 0x01b00000, CCI 0x01b0c000, single master "
+    "M0 +0x0, and register offsets are generic MSM8916 layout only";
 const char kLogUnverifiedSensors[] =
     "UNVERIFIED_ON_PD1502: dtb10.dts names s5k3m2xx@0x5a, s5k5e2@0x20 and "
     "cm9461@0x6c on CCI master 0 only; their chip-ID registers and the 8 "
@@ -407,7 +407,9 @@ void KimitkCameraRoDevice::runSensorScans() {
       (_snap.camss_hw_plausible != 0u && _snap.cci_hw_plausible != 0u) ? 1u
                                                                        : 0u;
 
-  /* Master 0 (rear/front candidates filtered by table slot or 0xff all). */
+  /* One scan on CCI master 0, the only master (rear/front candidates filtered
+   * by table slot or 0xff all). Entries bound to another master are never
+   * probed. */
   if (y35a_cam_scan_init(&_snap.scan_m0, cands, cand_count,
                          Y35A_CAM_MASTER_0, 0xffu, &ready) == 0) {
     native_qcom_camera_stats.scan_runs++;
@@ -429,30 +431,7 @@ void KimitkCameraRoDevice::runSensorScans() {
     _snap.results_m0_count = -1;
   }
 
-  /* Master 1. */
-  if (y35a_cam_scan_init(&_snap.scan_m1, cands, cand_count,
-                         Y35A_CAM_MASTER_1, 0xffu, &ready) == 0) {
-    native_qcom_camera_stats.scan_runs++;
-    if (_snap.scan_m1.state == Y35A_CAM_ST_SKIPPED) {
-      native_qcom_camera_stats.scan_skipped++;
-      _snap.results_m1_count = 0;
-    } else {
-      _snap.results_m1_count = y35a_cam_scan_run(
-          &_snap.scan_m1, &guardedCameraRead16, &_cfg, _snap.results_m1,
-          kMaxScanResultsPerMaster);
-      if (_snap.scan_m1.state == Y35A_CAM_ST_ERROR ||
-          _snap.results_m1_count < 0) {
-        native_qcom_camera_stats.scan_errors++;
-      }
-      native_qcom_camera_stats.scan_matches += _snap.scan_m1.matches;
-    }
-  } else {
-    native_qcom_camera_stats.scan_errors++;
-    _snap.results_m1_count = -1;
-  }
-
-  _snap.sensor_identified =
-      (_snap.scan_m0.matches > 0u || _snap.scan_m1.matches > 0u) ? 1u : 0u;
+  _snap.sensor_identified = (_snap.scan_m0.matches > 0u) ? 1u : 0u;
 }
 
 void KimitkCameraRoDevice::runIspValidation() {
@@ -603,23 +582,13 @@ bool KimitkCameraRoDevice::publishProperties() {
           static_cast<unsigned long long>(y35a_cci_i2c_master_addr(0u)), 32u)) {
     return false;
   }
-  if (!setProperty(
-          "y35a-cam-cci-m1-addr",
-          static_cast<unsigned long long>(y35a_cci_i2c_master_addr(1u)), 32u)) {
-    return false;
-  }
   if (!setProperty("y35a-cam-scan-m0-state",
                    static_cast<unsigned long long>(_snap.scan_m0.state), 8u)) {
     return false;
   }
-  if (!setProperty("y35a-cam-scan-m1-state",
-                   static_cast<unsigned long long>(_snap.scan_m1.state), 8u)) {
-    return false;
-  }
-  const unsigned long long totalMatches =
-      static_cast<unsigned long long>(_snap.scan_m0.matches) +
-      static_cast<unsigned long long>(_snap.scan_m1.matches);
-  if (!setProperty("y35a-cam-sensor-matches", totalMatches, 32u)) {
+  if (!setProperty("y35a-cam-sensor-matches",
+                   static_cast<unsigned long long>(_snap.scan_m0.matches),
+                   32u)) {
     return false;
   }
   if (!setProperty("y35a-cam-isp-gate",

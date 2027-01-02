@@ -111,12 +111,10 @@ struct PipelineSnapshot {
   y35a_camss_cci_raw_t cci_raw;
   uint8_t camss_hw_plausible;
   uint8_t cci_hw_plausible;
+  /* CCI master 0 is the only master; there is no second scan. */
   y35a_cam_scan_t scan_m0;
-  y35a_cam_scan_t scan_m1;
   y35a_cam_scan_result_t results_m0[kMaxScanResultsPerMaster];
-  y35a_cam_scan_result_t results_m1[kMaxScanResultsPerMaster];
   int results_m0_count;
-  int results_m1_count;
   uint8_t sensor_identified;
   y35a_isp_plan_t isp_plan;
   y35a_isp_mode_report_t isp_geom_report;
