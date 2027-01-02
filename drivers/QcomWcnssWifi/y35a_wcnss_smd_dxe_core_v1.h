@@ -39,7 +39,10 @@
  *     bdt_idx bits29-30, swap bit31. The OWN bit used here is the
  *     descriptor-level `vld` (bit0), matching wcn36xx's use of vld as the
  *     hardware-valid / owned marker. The per-channel control register has a
- *     separate `en` bit0 (channel enable, not ownership).
+ *     separate `en` bit0 (channel enable, not ownership). The bit positions
+ *     are spelled out here so this header stays inside its own directory;
+ *     tests/test_y35a_qcom_wcnss_wifi.py asserts they match the register
+ *     header field by field.
  *   - DXE ring sizes: TX_LOW 128, TX_HIGH 10, RX_LOW 512, RX_HIGH 40.
  *     Note TX_HIGH (10) and RX_HIGH (40) are NOT powers of two; this
  *     core requires power-of-two ring sizes, so those two must be
@@ -90,8 +93,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
-
-#include "../wcnss/y35a_wcnss_dxe_pil_regs_v2_v144.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -532,8 +533,8 @@ Y35A_WCNSS_SD_INLINE int y35a_wcnss_sd_fifo_peek(const y35a_wcnss_sd_fifo_t *f, 
  * the descriptor, 1 = host owns it. */
 #define Y35A_WCNSS_SD_DXE_CTRL_VLD_SHIFT 0u
 #define Y35A_WCNSS_SD_DXE_CTRL_VLD_MASK ((uint32_t)0x1u)
-#define Y35A_WCNSS_SD_DXE_CTRL_XTYPE_SHIFT Y35A_WCNSS_CH_CTRL_XTYPE_SHIFT
-#define Y35A_WCNSS_SD_DXE_CTRL_XTYPE_MASK Y35A_WCNSS_CH_CTRL_XTYPE_MASK
+#define Y35A_WCNSS_SD_DXE_CTRL_XTYPE_SHIFT 1u
+#define Y35A_WCNSS_SD_DXE_CTRL_XTYPE_MASK ((uint32_t)0x3u)
 #define Y35A_WCNSS_SD_DXE_CTRL_EOP_SHIFT 3u
 #define Y35A_WCNSS_SD_DXE_CTRL_EOP_MASK ((uint32_t)0x1u)
 #define Y35A_WCNSS_SD_DXE_CTRL_BDH_SHIFT 4u
@@ -546,10 +547,10 @@ Y35A_WCNSS_SD_INLINE int y35a_wcnss_sd_fifo_peek(const y35a_wcnss_sd_fifo_t *f, 
 #define Y35A_WCNSS_SD_DXE_CTRL_PIQ_MASK ((uint32_t)0x1u)
 #define Y35A_WCNSS_SD_DXE_CTRL_PDU_REL_SHIFT 8u
 #define Y35A_WCNSS_SD_DXE_CTRL_PDU_REL_MASK ((uint32_t)0x1u)
-#define Y35A_WCNSS_SD_DXE_CTRL_BTHLD_SEL_SHIFT Y35A_WCNSS_CH_CTRL_BTHLD_SEL_SHIFT
-#define Y35A_WCNSS_SD_DXE_CTRL_BTHLD_SEL_MASK Y35A_WCNSS_CH_CTRL_BTHLD_SEL_MASK
-#define Y35A_WCNSS_SD_DXE_CTRL_PRIO_SHIFT Y35A_WCNSS_CH_CTRL_PRIO_SHIFT
-#define Y35A_WCNSS_SD_DXE_CTRL_PRIO_MASK Y35A_WCNSS_CH_CTRL_PRIO_MASK
+#define Y35A_WCNSS_SD_DXE_CTRL_BTHLD_SEL_SHIFT 9u
+#define Y35A_WCNSS_SD_DXE_CTRL_BTHLD_SEL_MASK ((uint32_t)0xFu)
+#define Y35A_WCNSS_SD_DXE_CTRL_PRIO_SHIFT 13u
+#define Y35A_WCNSS_SD_DXE_CTRL_PRIO_MASK ((uint32_t)0x7u)
 #define Y35A_WCNSS_SD_DXE_CTRL_STOP_SHIFT 16u
 #define Y35A_WCNSS_SD_DXE_CTRL_STOP_MASK ((uint32_t)0x1u)
 #define Y35A_WCNSS_SD_DXE_CTRL_INE_ED_SHIFT 17u
@@ -564,30 +565,18 @@ Y35A_WCNSS_SD_INLINE int y35a_wcnss_sd_fifo_peek(const y35a_wcnss_sd_fifo_t *f, 
 #define Y35A_WCNSS_SD_DXE_CTRL_EDEN_MASK ((uint32_t)0x1u)
 #define Y35A_WCNSS_SD_DXE_CTRL_EDVEN_SHIFT 21u
 #define Y35A_WCNSS_SD_DXE_CTRL_EDVEN_MASK ((uint32_t)0x1u)
-#define Y35A_WCNSS_SD_DXE_CTRL_SEL_SHIFT Y35A_WCNSS_CH_CTRL_SEL_SHIFT
-#define Y35A_WCNSS_SD_DXE_CTRL_SEL_MASK Y35A_WCNSS_CH_CTRL_SEL_MASK
+#define Y35A_WCNSS_SD_DXE_CTRL_SEL_SHIFT 22u
+#define Y35A_WCNSS_SD_DXE_CTRL_SEL_MASK ((uint32_t)0xFu)
 #define Y35A_WCNSS_SD_DXE_CTRL_ENDIANNESS_SHIFT 26u
 #define Y35A_WCNSS_SD_DXE_CTRL_ENDIANNESS_MASK ((uint32_t)0x1u)
 #define Y35A_WCNSS_SD_DXE_CTRL_ABORT_SHIFT 27u
 #define Y35A_WCNSS_SD_DXE_CTRL_ABORT_MASK ((uint32_t)0x1u)
 #define Y35A_WCNSS_SD_DXE_CTRL_DFMT_SHIFT 28u
 #define Y35A_WCNSS_SD_DXE_CTRL_DFMT_MASK ((uint32_t)0x1u)
-#define Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_SHIFT Y35A_WCNSS_CH_CTRL_BDT_IDX_SHIFT
-#define Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_MASK Y35A_WCNSS_CH_CTRL_BDT_IDX_MASK
+#define Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_SHIFT 29u
+#define Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_MASK ((uint32_t)0x3u)
 #define Y35A_WCNSS_SD_DXE_CTRL_SWAP_SHIFT 31u
 #define Y35A_WCNSS_SD_DXE_CTRL_SWAP_MASK ((uint32_t)0x1u)
-
-Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_INE_ED_SHIFT) == Y35A_WCNSS_CH_CTRL_INE_ED, "sd dxe ine_ed mismatch");
-Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_INE_ERR_SHIFT) == Y35A_WCNSS_CH_CTRL_INE_ERR, "sd dxe ine_err mismatch");
-Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_INE_DONE_SHIFT) == Y35A_WCNSS_CH_CTRL_INE_DONE, "sd dxe ine_done mismatch");
-Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_EDEN_SHIFT) == Y35A_WCNSS_CH_CTRL_EDEN, "sd dxe eden mismatch");
-Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_EDVEN_SHIFT) == Y35A_WCNSS_CH_CTRL_EDVEN, "sd dxe edven mismatch");
-Y35A_WCNSS_SD_STATIC_ASSERT_CXX(Y35A_WCNSS_SD_DXE_CTRL_SEL_SHIFT == 22u && Y35A_WCNSS_SD_DXE_CTRL_SEL_MASK == 0xFu, "sd dxe sel mismatch");
-Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_ENDIANNESS_SHIFT) == Y35A_WCNSS_CH_CTRL_ENDIANNESS, "sd dxe endianness mismatch");
-Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_ABORT_SHIFT) == Y35A_WCNSS_CH_CTRL_ABORT, "sd dxe abort mismatch");
-Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_DFMT_SHIFT) == Y35A_WCNSS_CH_CTRL_DFMT, "sd dxe dfmt mismatch");
-Y35A_WCNSS_SD_STATIC_ASSERT_CXX(Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_SHIFT == 29u && Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_MASK == 0x3u, "sd dxe bdt_idx mismatch");
-Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_SWAP_SHIFT) == Y35A_WCNSS_CH_CTRL_SWAP, "sd dxe swap mismatch");
 
 #define Y35A_WCNSS_SD_DXE_OWN_DEVICE ((uint8_t)0u)
 #define Y35A_WCNSS_SD_DXE_OWN_HOST ((uint8_t)1u)

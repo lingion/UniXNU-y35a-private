@@ -43,7 +43,6 @@ WIFI_FILES = [
     "y35a_wcnss_wifi_stage3_sm_v1.h",
     "y35a_wcnss_mdt_parse_v1.h",
 ]
-WIFI_DEP_FILES = ["drivers/wcnss/y35a_wcnss_dxe_pil_regs_v2_v144.h"]
 # Call patterns, not bare substrings: the driver has a field named mmio_writes
 # (a counter, never a write helper), so mirror the validator's regex exactly.
 FORBIDDEN_CALLS = (
@@ -82,8 +81,7 @@ def test_wifi_source_closure_and_xnu_4903_compat():
     )
     assert r.returncode == 0, r.stderr
     entries = json.loads(r.stdout)
-    assert len(entries) == len(WIFI_FILES) + len(WIFI_DEP_FILES) + 1
-    assert set(WIFI_DEP_FILES) <= {e["path"] for e in entries}
+    assert len(entries) == len(WIFI_FILES) + 1
     cpp = DRV_CPP.read_text()
     assert 'const char kBootArg[] = "y35a_wifi_ro";' in (DRV / "QcomWcnssRoCore.h").read_text()
     assert "OSDynamicCast<" not in cpp
@@ -99,9 +97,8 @@ def test_wifi_source_closure_and_xnu_4903_compat():
 
 
 def test_wifi_zero_mmio_write_and_allowlist():
-    for path in [DRV / n for n in WIFI_FILES] + [ROOT / n for n in WIFI_DEP_FILES]:
-        name = path.name
-        code = _strip_comments(path.read_text())
+    for name in WIFI_FILES:
+        code = _strip_comments((DRV / name).read_text())
         for pattern in FORBIDDEN_CALLS:
             assert re.search(pattern, code) is None, f"forbidden call in {name}: {pattern}"
         assert re.search(r"\bvolatile\b", code) is None, name
@@ -271,9 +268,8 @@ def test_wifi_make_step_command_force_load_order(tmp_path):
 def test_wifi_validator_source_contract():
     validator = _load("validate_r208_wifi_ro", VALIDATOR_PATH)
     records = validator.source_contract(ROOT)
-    assert len(records) == len(WIFI_FILES) + len(WIFI_DEP_FILES)
-    assert {r["path"] for r in records} == (
-        {f"drivers/QcomWcnssWifi/{n}" for n in WIFI_FILES} | set(WIFI_DEP_FILES))
+    assert len(records) == 11
+    assert {r["path"] for r in records} == {f"drivers/QcomWcnssWifi/{n}" for n in WIFI_FILES}
 
 
 @pytest.mark.parametrize("std", ["c++11", "c++14", "c++17"])
@@ -495,3 +491,28 @@ def test_wifi_dtb10_evidence_flags_are_zero():
     assert values[0] == "Y35A_WCNSS_DT_CONFIRMED"
     assert values[1] == "Y35A_WCNSS_DTB10_VERIFIED"
     assert values[2:] == ["0"] * 6
+
+
+def test_dxe_ctrl_bits_match_the_register_header(tmp_path):
+    """The SMD/DXE core spells its CTRL layout out; the register header is the reference."""
+    cxx = shutil.which("clang++")
+    if cxx is None:
+        pytest.skip("clang++ not available")
+    fields = ("XTYPE", "BTHLD_SEL", "PRIO", "SEL", "BDT_IDX")
+    bits = ("INE_ERR", "INE_DONE", "EDEN", "EDVEN", "ENDIANNESS", "ABORT", "DFMT", "SWAP", "INE_ED", "STOP")
+    lines = [
+        '#include "QcomWcnssWifi/y35a_wcnss_smd_dxe_core_v1.h"',
+        '#include "wcnss/y35a_wcnss_dxe_pil_regs_v2_v144.h"',
+    ]
+    for name in fields:
+        for part in ("SHIFT", "MASK"):
+            lines.append(f'static_assert(Y35A_WCNSS_SD_DXE_CTRL_{name}_{part} == Y35A_WCNSS_CH_CTRL_{name}_{part}, "{name}");')
+    for name in bits:
+        lines.append(f'static_assert((1u << Y35A_WCNSS_SD_DXE_CTRL_{name}_SHIFT) == Y35A_WCNSS_CH_CTRL_{name}, "{name}");')
+    unit = tmp_path / "dxe_ctrl_bits.cpp"
+    unit.write_text("\n".join(lines) + "\n")
+    result = subprocess.run(
+        [cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", "-I", str(ROOT / "drivers"), str(unit)],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr

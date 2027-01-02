@@ -175,8 +175,6 @@ def component_dependency_headers(component: str) -> list[Path]:
                 for name in ('NativeQupI2c.h', 'I2cCore.h', 'y35a_tfa9897_ro_core.h')]
     if component == 'QcomBattery':
         return [ROOT / 'drivers/QcomBattery/y35a_l51_probe_emit_v144.h']
-    if component == 'QcomWcnssWifi':
-        return [ROOT / 'drivers/wcnss/y35a_wcnss_dxe_pil_regs_v2_v144.h']
     return []
 
 

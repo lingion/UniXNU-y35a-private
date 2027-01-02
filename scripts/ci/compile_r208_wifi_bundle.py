@@ -50,8 +50,6 @@ COMPONENTS = {
             "drivers/QcomWcnssWifi/y35a_wcnss_dtb10_ro_spec_v1.h",
             "drivers/QcomWcnssWifi/y35a_wcnss_wifi_stage3_sm_v1.h",
             "drivers/QcomWcnssWifi/y35a_wcnss_mdt_parse_v1.h",
-            # Included by y35a_wcnss_smd_dxe_core_v1.h for the DXE CTRL bit layout.
-            "drivers/wcnss/y35a_wcnss_dxe_pil_regs_v2_v144.h",
         ],
         "symbol": "_native_qcom_wcnss_ro_stats",
     },

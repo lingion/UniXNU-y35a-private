@@ -21,9 +21,8 @@ class HeaderProvenanceTests(unittest.TestCase):
 
     def test_production_contract(self):
         records = VALIDATOR.source_contract(ROOT)
-        self.assertEqual(len(records), 12)
+        self.assertEqual(len(records), 11)
         self.assertTrue({
-            'drivers/wcnss/y35a_wcnss_dxe_pil_regs_v2_v144.h',
             'drivers/QcomWcnssWifi/y35a_wcnss_wifi_stage3_sm_v1.h',
             'drivers/QcomWcnssWifi/y35a_wcnss_mdt_parse_v1.h',
         }.issubset({record['path'] for record in records}))
