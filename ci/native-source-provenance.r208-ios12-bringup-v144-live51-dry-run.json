@@ -534,16 +534,16 @@
   "input_driver_artifact": {
     "archive": {
       "name": "libQcomInput.a",
-      "sha256": "11c8849805ee2a8163ad470ecae4aec0e999e962bead6cc324658f7b73411071",
-      "size": 184976
+      "sha256": "4dc87aa35a45c80a34d6c2e585913259eaeff7ea215ff88360b5e62d9d6853d7",
+      "size": 184928
     },
-    "artifact_id": 18402112215,
-    "artifact_name": "r208-input-bundle-53140446836",
-    "artifact_size_bytes": 75766,
-    "artifact_zip_digest": "sha256:c6fa20a82ad2c70fdfb2b193616597db690fa443169c6e4ded544c2f2ca18972",
+    "artifact_id": 18457826706,
+    "artifact_name": "r208-input-bundle-53277300983",
+    "artifact_size_bytes": 75760,
+    "artifact_zip_digest": "sha256:3a72d77f8ec34ad7fdc28508414ed81a30334c8359298090d66d4929a0c669d4",
     "bundle_manifest": {
       "path": "driver-bundle.json",
-      "sha256": "2086067c5f01f498295ddac8d2b409f63955781e615d5e050de6f4b87ffd7bd7",
+      "sha256": "f18125bedf4bbbe21d7e34b38cc73c636feb40f2a54075ef87bea0e74fa7d45e",
       "size": 9045
     },
     "components": [
@@ -551,12 +551,12 @@
       "QcomTouch",
       "HidShim4903"
     ],
-    "created_at": "2027-01-01T12:46:12Z",
-    "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "415c6fa86b9a04bc633a5bf754172ec69777d391",
-    "name": "r208-input-bundle-53140446836",
-    "run_id": 53140446836,
-    "source_sha": "415c6fa86b9a04bc633a5bf754172ec69777d391",
+    "created_at": "2027-01-02T09:20:47Z",
+    "head_branch": "feat/v144-input-unified-ci-verify",
+    "head_sha": "5948f3aff47d7adc0d15453c1e5e178db2dd900f",
+    "name": "r208-input-bundle-53277300983",
+    "run_id": 53277300983,
+    "source_sha": "5948f3aff47d7adc0d15453c1e5e178db2dd900f",
     "workflow_name": "R208 input validation"
   },
   "kernel_dependency_versions": {
@@ -806,8 +806,8 @@
       "display_run_id": 53140628345,
       "gpu_commit": "2815049e793ba6a4416a3cac8a3b38bc190cb4c7",
       "gpu_run_id": 53147045029,
-      "input_commit": "415c6fa86b9a04bc633a5bf754172ec69777d391",
-      "input_run_id": 53140446836,
+      "input_commit": "5948f3aff47d7adc0d15453c1e5e178db2dd900f",
+      "input_run_id": 53277300983,
       "keystore_commit": "371085883601fafcf59d571bf7561dc4c443caec",
       "keystore_run_id": 53121769775,
       "storage_commit": "3a9aa2f63fef40dc3bcfd3f7f18f19363b67fdbd",

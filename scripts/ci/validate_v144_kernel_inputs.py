@@ -70,6 +70,14 @@ LIVE52C_REBIND = {
         archive=dict(name="libQcomBattery.a", sha256="333e23efbe157571237057267922fa70970a3769761734f3e5ce6953522aa238", size=45352),
         bundle_manifest=dict(path="driver-bundle.json", sha256="66d1152045a2924d4e4bd783e50b02adc7e0fdb3c7042633f021536da6312f69", size=15023),
     ),
+    "input": dict(
+        head_sha="5948f3aff47d7adc0d15453c1e5e178db2dd900f", head_branch="feat/v144-input-unified-ci-verify",
+        run_id=53277300983, name="r208-input-bundle-53277300983", artifact_id=18457826706,
+        artifact_zip_digest="sha256:3a72d77f8ec34ad7fdc28508414ed81a30334c8359298090d66d4929a0c669d4",
+        artifact_size_bytes=75760, created_at="2027-01-02T09:20:47Z", workflow_name="R208 input validation",
+        archive=dict(name="libQcomInput.a", sha256="4dc87aa35a45c80a34d6c2e585913259eaeff7ea215ff88360b5e62d9d6853d7", size=184928),
+        bundle_manifest=dict(path="driver-bundle.json", sha256="f18125bedf4bbbe21d7e34b38cc73c636feb40f2a54075ef87bea0e74fa7d45e", size=9045),
+    ),
 }
 
 
