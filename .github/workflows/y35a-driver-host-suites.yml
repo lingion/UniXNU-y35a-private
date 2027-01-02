@@ -112,6 +112,7 @@ jobs:
             drivers/HidShim4903/Test/hid_edgemask_host.cpp \
             drivers/HidShim4903/Test/hid_edge_latch_host.cpp \
             drivers/HidShim4903/Test/hid_ring_trunc_host.cpp \
+            drivers/HidShim4903/Test/hid_queue_bounds_host.cpp \
             drivers/QcomDisplay/Test/display_host.cpp \
             drivers/QcomIOSurface/Test/iosurface_host.cpp \
             drivers/QcomKeyStore/Test/keystore_host.cpp \
