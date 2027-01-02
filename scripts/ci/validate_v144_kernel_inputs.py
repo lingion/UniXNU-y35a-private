@@ -20,7 +20,7 @@ FG_PATCH_SHA = "4d1f82959a696c8da230996a1d99c9e22514c623764d29db2c99d2983dadff47
 FP_PATCH = "patches/xnu/native-y35a-earlylog-per-line-crc-and-smp-v144.patch"
 FP_PATCH_SHA = "f1f193f0b4b39c0f688add71cfc47f76b363e9754a9791e5cc26dfeb84df8cc5"
 BS_PATCH = "patches/xnu/native-y35a-earlylog-bsd-sysctl-export-v144.patch"
-BS_PATCH_SHA = "26b651b33b722a17ae53f79f5e6387008128282c9ab506dea159dbab2c0a2a24"
+BS_PATCH_SHA = "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b"
 HEADER_SHA = "65aa32ec99d335fae1258497f2c7fcd08d915d0108d9060c56b00a70db8e00e5"
 
 EXTENSIONS = (

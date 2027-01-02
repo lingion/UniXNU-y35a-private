@@ -160,11 +160,11 @@ index 8d2d184..5d93f5e 100644
  static void
  y35a_earlylog_finalize_once_locked(void)
 diff --git a/bsd/kern/kern_sysctl.c b/bsd/kern/kern_sysctl.c
-index e79cf7b..9f5e68e 100644
+index 4ed067f..587a716 100644
 --- a/bsd/kern/kern_sysctl.c
 +++ b/bsd/kern/kern_sysctl.c
-@@ -3974,6 +3974,92 @@
- 
+@@ -3974,6 +3974,92 @@ SYSCTL_INT(_kern, OID_AUTO, hv_support,
+     &hv_support_available, 0, "");
  #endif
  
 +#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)

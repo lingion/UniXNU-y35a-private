@@ -672,7 +672,7 @@
         "order": 172,
         "target_tree": "xnu-source",
         "path": "patches/xnu/native-y35a-earlylog-bsd-sysctl-export-v144.patch",
-        "sha256": "26b651b33b722a17ae53f79f5e6387008128282c9ab506dea159dbab2c0a2a24"
+        "sha256": "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b"
       }
     ],
     "base": "r208-ios12-bringup-v144-dry-run",
@@ -2243,7 +2243,7 @@
       "order": 172,
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-earlylog-bsd-sysctl-export-v144.patch",
-      "sha256": "26b651b33b722a17ae53f79f5e6387008128282c9ab506dea159dbab2c0a2a24"
+      "sha256": "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b"
     }
   ],
   "phase1_artifact_receipts": {
