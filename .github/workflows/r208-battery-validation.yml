@@ -55,7 +55,7 @@ jobs:
       - name: Battery 16G102 v2 core contract suite (C++17)
         run: |
           set -euo pipefail
-          # y35a_iopm_powersource_core_v4_v144.h includes y35a_pm8916_battery_ro_v1.h
+          # y35a_iopm_powersource_core_v2.h includes y35a_pm8916_battery_ro_v1.h
           # by bare name, so the directory holding it is an include root too.
           clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror \
             -I drivers/QcomBattery \
@@ -77,22 +77,12 @@ jobs:
               -o "$RUNNER_TEMP/battery_driver_host_cxx$std"
             (cd drivers/QcomBattery && "$RUNNER_TEMP/battery_driver_host_cxx$std" .)
           done
-      - name: SMB358 QUP4 transport host suite (C++11/14/17, ASan+UBSan)
-        run: |
-          set -euo pipefail
-          for std in 11 14 17; do
-            clang++ -std=c++$std -Wall -Wextra -Werror -fsanitize=address,undefined \
-              -fno-sanitize-recover=all -I drivers/QcomBattery \
-              drivers/QcomBattery/test_smb358_live_host.cpp \
-              -o "$RUNNER_TEMP/smb358_live_host_cxx$std"
-            "$RUNNER_TEMP/smb358_live_host_cxx$std"
-          done
       - name: Battery read-only token scan (code only)
         run: |
           set -euo pipefail
           # Strip // and /* */ comments before scanning: the driver has a block
           # comment that says "without volatile", which is not a keyword use.
-          for f in QcomBatteryDriver.cpp QcomBatteryDriver.h y35a_iopm_powersource_core_v4_v144.h y35a_batt_verified_inputs_gate_v144.h y35a_pm8916_charger_bms_core_v2.h y35a_pm8916_battery_ro_v1.h y35a_spmi_pm8916_status_ro_v1.h y35a_cmdline_bitmap_v1.h y35a_l51_probe_emit_v144.h y35a_smb358_ro_v144.h y35a_smb358_qup4_ro_v144.h; do
+          for f in QcomBatteryDriver.cpp QcomBatteryDriver.h y35a_iopm_powersource_core_v2.h y35a_pm8916_charger_bms_core_v2.h y35a_pm8916_battery_ro_v1.h y35a_spmi_pm8916_status_ro_v1.h y35a_cmdline_bitmap_v1.h y35a_l51_probe_emit_v144.h; do
             d="drivers/QcomBattery"
             [ -f "$d/$f" ] || d="drivers/QcomBattery/battery-16g102-v2-fix"
             [ -f "$d/$f" ] || { echo "missing battery source $f"; exit 1; }
@@ -105,16 +95,6 @@ jobs:
             done
             if grep -E -- '(^|[^A-Za-z_])volatile([^A-Za-z_]|$)' "$RUNNER_TEMP/$f.code" >/dev/null 2>&1; then
               echo "FORBIDDEN token present: volatile in $f"
-              exit 1
-            fi
-          done
-          # The SMB358 adapter is the one file that touches MMIO (QUP4 reads of
-          # the charger). It may use volatile and a barrier, nothing else above.
-          f=y35a_batt_smb358_live_v144.h
-          python3 -c 'import re,sys; s=open(sys.argv[1],encoding="utf-8",errors="replace").read(); s=re.sub(r"/\*.*?\*/","",s,flags=re.S); s=re.sub(r"//[^\n]*","",s); open(sys.argv[2],"w",encoding="utf-8").write(s)' "drivers/QcomBattery/$f" "$RUNNER_TEMP/$f.code"
-          for tok in malloc calloc realloc mmap writel readl IOAllocate kalloc IOFree IOLock IOConnect spmi_write; do
-            if grep -F -- "$tok" "$RUNNER_TEMP/$f.code" >/dev/null 2>&1; then
-              echo "FORBIDDEN token present: $tok in $f"
               exit 1
             fi
           done

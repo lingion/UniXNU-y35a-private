@@ -217,7 +217,6 @@ typedef struct {
     uint8_t temp_lsb;          /* always 0: no verified offset (v143) */
     uint8_t temp_msb;          /* always 0: no verified offset (v143) */
     int ok;                    /* always 0 in v143: no decoded snapshot */
-    uint8_t soc_verified;      /* v144: explicit field/sample proof; default 0 */
 } y35a_pm8916_bms_raw_t;
 
 /* Raw fixture charger snapshot. Both fields, including the inherited EN
@@ -340,7 +339,6 @@ static inline int y35a_pm8916_battery_read_bms(
     out->ibat_lsb = out->ibat_msb = 0;
     out->temp_lsb = out->temp_msb = 0;
     out->ok = 0;
-    out->soc_verified = 0; /* Reference bytes never establish SOC. */
     dst[0] = &out->ref_revision[0];
     dst[1] = &out->ref_revision[1];
     dst[2] = &out->ref_ocv_data0[0];

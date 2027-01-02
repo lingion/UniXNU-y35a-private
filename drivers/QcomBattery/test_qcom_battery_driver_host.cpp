@@ -188,7 +188,7 @@ bool keyPresent(KimitkBatteryPowerSource *d, const char *name) {
  * checkUnverifiedMarker() on the explicit fallback path only. */
 void checkSafeUnknown(KimitkBatteryPowerSource *d) {
   CHECK_EQ_INT(keyInt(d, "BatteryInstalled"), 1);
-  CHECK(!keyPresent(d, "CurrentCapacity"));
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
   CHECK_EQ_INT(keyInt(d, "MaxCapacity"), 100);
   CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 0);
   CHECK_EQ_INT(keyInt(d, "IsCharging"), 0);
@@ -201,7 +201,7 @@ void checkSafeUnknown(KimitkBatteryPowerSource *d) {
   CHECK(d->lastResult()->state == Y35A_IOPM_PS_STATE_UNKNOWN ||
         d->lastResult()->state == Y35A_IOPM_PS_STATE_NOT_INSTALLED);
   /* Never a fabricated 100 %. */
-  CHECK(!keyPresent(d, "CurrentCapacity"));
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
   CHECK_EQ_INT(keyInt(d, "FullyCharged"), 0);
   /* IsCharging => ExternalConnected */
   CHECK(!(keyInt(d, "IsCharging") && !keyInt(d, "ExternalConnected")));
@@ -386,7 +386,7 @@ void case_start_unverified() {
   o = d->getProperty("InstantAmperage");
   CHECK(OSDynamicCast(OSNumber, o) != nullptr);
   o = d->getProperty("CurrentCapacity");
-  CHECK(o == nullptr);
+  CHECK(OSDynamicCast(OSNumber, o) != nullptr);
   o = d->getProperty("MaxCapacity");
   CHECK(OSDynamicCast(OSNumber, o) != nullptr);
   CHECK(OSDynamicCast(OSNumber, o)->unsigned64BitValue() > 0);
@@ -471,7 +471,7 @@ void case_full_snapshot() {
   CHECK(d->lastResult()->state == Y35A_IOPM_PS_STATE_UNKNOWN);
   CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BMS_READ_FAILED) != 0);
   /* Planted 73 %, 3950 mV and 28.00 C never reach the published keys. */
-  CHECK(!keyPresent(d, "CurrentCapacity"));
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
   CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
   CHECK_EQ_INT(keyInt(d, "Temperature"), Y35A_IOPM_PS_TEMP_DEFAULT_CENTI_C);
   CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
@@ -481,7 +481,7 @@ void case_full_snapshot() {
   CHECK(OSDynamicCast(OSNumber, d->getProperty("Temperature")) != nullptr);
   CHECK(OSDynamicCast(OSNumber, d->getProperty("Voltage")) != nullptr);
   CHECK(OSDynamicCast(OSNumber, d->getProperty("InstantAmperage")) != nullptr);
-  CHECK(d->getProperty("CurrentCapacity") == nullptr);
+  CHECK(OSDynamicCast(OSNumber, d->getProperty("CurrentCapacity")) != nullptr);
   CHECK(OSDynamicCast(OSNumber, d->getProperty("MaxCapacity")) != nullptr);
   CHECK(d->getProperty("ErrorCondition") != nullptr);
   qcom_battery_driver::PublishedKey keys[32];
@@ -521,7 +521,7 @@ void case_charger_online_charging() {
   CHECK_EQ_INT(keyInt(d, "Amperage"), 0);
   CHECK_EQ_INT(keyInt(d, "InstantAmperage"), 0);
   CHECK_EQ_INT(keyInt(d, "Voltage"), 0);
-  CHECK(!keyPresent(d, "CurrentCapacity"));
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
   CHECK(d->getProperty("ExternalConnected") == kOSBooleanFalse);
   CHECK(d->getProperty("AppleRawExternalConnected") == kOSBooleanFalse);
   freeDriver(d);
@@ -612,8 +612,8 @@ void case_soc_out_of_range() {
   checkFailClosedSample(d, rc);
   CHECK_EQ_INT(d->lastResult()->state, Y35A_IOPM_PS_STATE_UNKNOWN);
   CHECK_EQ_INT(d->lastBms()->soc_lsb, 0);
-  CHECK(!keyPresent(d, "CurrentCapacity"));
-  CHECK(!keyPresent(d, "CurrentCapacity"));
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
   CHECK_EQ_INT(keyInt(d, "FullyCharged"), 0);
   freeDriver(d);
 }
@@ -686,7 +686,7 @@ void case_lbc_failure_still_safe() {
   CHECK_EQ_INT(native_qcom_battery_stats.samples_failed, 1);
   CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 0);
   CHECK_EQ_INT(keyInt(d, "IsCharging"), 0);
-  CHECK(!keyPresent(d, "CurrentCapacity"));
+  CHECK_EQ_INT(keyInt(d, "CurrentCapacity"), Y35A_IOPM_PS_UNKNOWN_CAPACITY);
   CHECK(!(keyInt(d, "IsCharging") && !keyInt(d, "ExternalConnected")));
   freeDriver(d);
 }
@@ -1171,11 +1171,7 @@ void case_refresh_timer() {
   CHECK_EQ_INT(native_qcom_battery_stats.refresh_ticks, 12);
   CHECK_EQ_INT(mock_batt_update_status_flushes(), 13);
   CHECK_EQ_INT(mock_log_contains("Y35A-BATT: refresh "), 8);
-  CHECK_EQ_INT(mock_log_contains("inst=1 ext=0 "), 8);
-  CHECK_EQ_INT(mock_log_contains("err=Y35aBmsReadFailed"), 8);
-  CHECK_EQ_INT(mock_log_contains("err=<none>"), 0);
-  CHECK_EQ_INT(mock_log_contains("cap=50"), 0);
-  CHECK(!keyPresent(d, "CurrentCapacity"));
+  CHECK_EQ_INT(mock_log_contains("inst=1 ext=0 cap=50/100 err=Y35aBmsReadFailed"), 8);
   CHECK_EQ_INT(g_spmi.writes, 0);
   CHECK_EQ_INT(g_spmi.reads, 0);
 
@@ -1189,34 +1185,6 @@ void case_refresh_timer() {
   CHECK_EQ_INT(mock_batt_timer_live(), 0);
   CHECK_EQ_INT(mock_batt_workloop_live(), 0);
   CHECK_EQ_INT(native_qcom_battery_stats.refresh_stopped, 1);
-  d->release();
-}
-
-void case_refresh_timer_planted_soc() {
-  g_case = "refresh-timer-planted-soc";
-  mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
-  mock_batt_reset_timer_counters();
-  mock_batt_reset_notifier_counters();
-  mock_log_clear();
-  qcom_battery_driver::resetLogBudgetsForTest();
-  native_qcom_battery_stats = qcom_battery_driver::DriverStats{};
-  fake_good_snapshot();
-  fake_set_u16(0x4008, 64u);
-
-  KimitkBatteryPowerSource *d = newDriver();
-  CHECK(d->init(nullptr));
-  d->setSyntheticSourceForHostTest(fake_read, &g_spmi);
-  CHECK(d->start(nullptr));
-  CHECK_EQ_INT(mock_batt_fire_boot_ready(), 1);
-  CHECK_EQ_INT(mock_batt_timer_fire(), 1);
-  CHECK_EQ_INT(mock_log_contains("err=Y35aBmsReadFailed"), 1);
-  CHECK_EQ_INT(mock_log_contains("cap=64"), 0);
-  CHECK_EQ_INT(mock_log_contains("cap=-"), 1);
-  CHECK_EQ_INT(mock_log_contains("cap=0/100"), 0);
-  CHECK(!keyPresent(d, "CurrentCapacity"));
-  CHECK_EQ_INT(g_spmi.writes, 0);
-  d->stop(nullptr);
-  CHECK_EQ_INT(mock_batt_timer_live(), 0);
   d->release();
 }
 
@@ -1236,136 +1204,6 @@ void case_all_failure_snapshot() {
   checkSafeUnknown(d);
   checkUnverifiedMarker(d);
   freeDriver(d);
-}
-
-/* SMB358 source stand-in: raw bytes in read order, run through the real
- * decode. read order: 39 30 35 36 37 38 3d 3e 00 01 39. */
-struct FakeCharger {
-  uint8_t raw[Y35A_SMB358_RO_READS];
-  int fail;
-  int calls;
-};
-
-void fake_charger_sample(void *ctx, y35a_smb358_ro_state_t *out,
-                         y35a_smb358_live_diag_t *diag) {
-  FakeCharger *f = static_cast<FakeCharger *>(ctx);
-  ++f->calls;
-  y35a_smb358_ro_clear(out);
-  if (f->fail != 0) {
-    out->status = Y35A_SMB358_RO_IO_ERROR;
-    diag->rc = f->fail;
-    return;
-  }
-  memcpy(out->raw, f->raw, sizeof(f->raw));
-  out->reads_done = Y35A_SMB358_RO_READS;
-  out->status = y35a_smb358_ro_decode(out);
-}
-
-bool errorConditionIs(KimitkBatteryPowerSource *d, const char *want) {
-  OSString *s = OSDynamicCast(OSString, d->getProperty("ErrorCondition"));
-  OSSymbol *y = OSDynamicCast(OSSymbol, d->getProperty("ErrorCondition"));
-  const char *got = y != nullptr ? y->getCStringNoCopy()
-                    : s != nullptr ? s->getCStringNoCopy()
-                                   : nullptr;
-  return got != nullptr && strcmp(got, want) == 0;
-}
-
-void case_smb358_publish() {
-  g_case = "smb358-publish";
-  mock_reset_boot_arg();
-  mock_set_boot_arg(QCOM_BATTERY_BOOTARG, 1ull, 1);
-  mock_batt_reset_timer_counters();
-  mock_batt_reset_notifier_counters();
-  mock_log_clear();
-  qcom_battery_driver::resetLogBudgetsForTest();
-  native_qcom_battery_stats = qcom_battery_driver::DriverStats{};
-
-  /* Fast charge on USB: CMD_A charge enable, STATUS_C phase 2. */
-  FakeCharger f = {{0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x04, 0x04, 0x86,
-                    0x14, 0x00},
-                   0, 0};
-  KimitkBatteryPowerSource *d = newDriver();
-  CHECK(d->init(nullptr));
-  d->setChargerSource(fake_charger_sample, &f);
-  CHECK(d->start(nullptr));
-  checkSafeUnknown(d);
-  CHECK_EQ_INT(mock_batt_fire_boot_ready(), 1);
-  CHECK_EQ_INT(f.calls, 0);
-
-  /* Tick 1 never samples: the boot-time QUP4 probe may still be running. */
-  CHECK_EQ_INT(mock_batt_timer_fire(), 1);
-  CHECK_EQ_INT(f.calls, 0);
-  checkSafeUnknown(d);
-
-  CHECK_EQ_INT(mock_batt_timer_fire(), 1);
-  CHECK_EQ_INT(f.calls, 1);
-  CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 1);
-  CHECK_EQ_INT(keyInt(d, "AppleRawExternalConnected"), 1);
-  CHECK_EQ_INT(keyInt(d, "ExternalChargeCapable"), 1);
-  CHECK_EQ_INT(keyInt(d, "IsCharging"), 1);
-  CHECK_EQ_INT(keyInt(d, "FullyCharged"), 0);
-  CHECK_EQ_INT(keyInt(d, "BatteryInstalled"), 1);
-  CHECK(!keyPresent(d, "CurrentCapacity"));
-  CHECK(errorConditionIs(d, "Y35aSocUnknown"));
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_BMS_READ_FAILED) == 0);
-  CHECK((d->lastStatus() & Y35A_IOPM_PS_STATUS_NO_USABLE_SOC) != 0);
-  CHECK(d->lastResult()->state == Y35A_IOPM_PS_STATE_UNKNOWN);
-
-  /* Terminated charge (bytes of live54: 37=01, 3d=21). */
-  f.raw[1] = 0x00;
-  f.raw[4] = 0x01;
-  f.raw[5] = 0x50;
-  f.raw[6] = 0x21;
-  CHECK_EQ_INT(mock_batt_timer_fire(), 1);
-  CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 1);
-  CHECK_EQ_INT(keyInt(d, "IsCharging"), 0);
-  CHECK_EQ_INT(keyInt(d, "FullyCharged"), 1);
-  CHECK(!keyPresent(d, "CurrentCapacity"));
-
-  /* A failed sample drops every flag of the previous one. */
-  f.fail = -6211;
-  CHECK_EQ_INT(mock_batt_timer_fire(), 1);
-  checkSafeUnknown(d);
-  CHECK(errorConditionIs(d, "Y35aBmsReadFailed"));
-
-  /* Unplugged (0x39 bit0), then back. */
-  f.fail = 0;
-  f.raw[0] = 0x01;
-  f.raw[10] = 0x01;
-  CHECK_EQ_INT(mock_batt_timer_fire(), 1);
-  CHECK_EQ_INT(keyInt(d, "ExternalConnected"), 0);
-  CHECK_EQ_INT(keyInt(d, "IsCharging"), 0);
-  CHECK_EQ_INT(keyInt(d, "FullyCharged"), 0);
-  CHECK(errorConditionIs(d, "Y35aSocUnknown"));
-
-  for (int i = 0; i < 8; ++i) CHECK_EQ_INT(mock_batt_timer_fire(), 1);
-  CHECK_EQ_INT(native_qcom_battery_stats.charger_samples, 12);
-  CHECK_EQ_INT(native_qcom_battery_stats.charger_ok, 11);
-  CHECK_EQ_INT(mock_log_contains("Y35A-BATT: smb358 n="), 8);
-  CHECK_EQ_INT(mock_log_contains("Y35A-BATT: smb358 raw="), 8);
-  CHECK_EQ_INT(mock_log_contains("cap=50"), 0);
-  freeDriver(d);
-
-  /* y35a_batt_smb=0 keeps the source silent. */
-  mock_reset_boot_arg();
-  mock_set_boot_line("y35a_g=10");
-  mock_set_boot_arg("y35a_batt_smb", 0ull, 1);
-  mock_batt_reset_timer_counters();
-  mock_batt_reset_notifier_counters();
-  native_qcom_battery_stats = qcom_battery_driver::DriverStats{};
-  FakeCharger off = f;
-  off.calls = 0;
-  KimitkBatteryPowerSource *q = newDriver();
-  CHECK(q->init(nullptr));
-  q->setChargerSource(fake_charger_sample, &off);
-  CHECK(q->start(nullptr));
-  CHECK_EQ_INT(mock_batt_fire_boot_ready(), 1);
-  for (int i = 0; i < 4; ++i) CHECK_EQ_INT(mock_batt_timer_fire(), 1);
-  CHECK_EQ_INT(off.calls, 0);
-  CHECK_EQ_INT(native_qcom_battery_stats.charger_samples, 0);
-  checkSafeUnknown(q);
-  freeDriver(q);
-  mock_reset_boot_arg();
 }
 
 void case_bitmap_gate() {
@@ -1501,9 +1339,7 @@ int main(int argc, char **argv) {
   case_log_budget();
   case_lifecycle();
   case_refresh_timer();
-  case_refresh_timer_planted_soc();
   case_bitmap_gate();
-  case_smb358_publish();
   case_pd1502_vmbms_gate_closed();
   case_pd1502_all_gates_pinned();
 

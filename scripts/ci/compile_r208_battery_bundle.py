@@ -38,15 +38,11 @@ COMPONENTS = {
         "files": [
             "drivers/QcomBattery/QcomBatteryDriver.cpp",
             "drivers/QcomBattery/QcomBatteryDriver.h",
-            "drivers/QcomBattery/y35a_iopm_powersource_core_v4_v144.h",
-            "drivers/QcomBattery/y35a_batt_verified_inputs_gate_v144.h",
+            "drivers/QcomBattery/y35a_iopm_powersource_core_v2.h",
             "drivers/QcomBattery/y35a_pm8916_charger_bms_core_v2.h",
             "drivers/QcomBattery/y35a_pm8916_battery_ro_v1.h",
             "drivers/QcomBattery/y35a_spmi_pm8916_status_ro_v1.h",
             "drivers/QcomBattery/y35a_batt_stage4_smb358_vmbms_real_ro_v1.h",
-            "drivers/QcomBattery/y35a_batt_smb358_live_v144.h",
-            "drivers/QcomBattery/y35a_smb358_ro_v144.h",
-            "drivers/QcomBattery/y35a_smb358_qup4_ro_v144.h",
             "drivers/QcomBattery/y35a_cmdline_bitmap_v1.h",
             "drivers/QcomBattery/y35a_l51_probe_emit_v144.h",
         ],
@@ -63,13 +59,11 @@ ALLOWED_UNDEFINED_PREFIXES = (
     "_IOLog",
     "_PE_parse_boot_argn",
     "_PE_boot_args",
-    "_IODelay",
     "_kOSBooleanFalse",
     "_kOSBooleanTrue",
     "_gIOKernelConfigTables",
     "___stack_chk_fail",
     "___stack_chk_guard",
-    "_bzero",
 )
 # Read-only contract: every undefined symbol must look like an IOKit/libkern
 # C++ symbol or one of the allowlisted C entry points above.

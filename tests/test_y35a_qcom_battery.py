@@ -19,7 +19,6 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -39,14 +38,11 @@ ROOTS = [HERE, HERE.parent, Path.cwd(), Path.cwd().parent]
 BATTERY_FILES = [
     "QcomBatteryDriver.cpp",
     "QcomBatteryDriver.h",
-    "y35a_iopm_powersource_core_v4_v144.h",
-    "y35a_batt_verified_inputs_gate_v144.h",
+    "y35a_iopm_powersource_core_v2.h",
     "y35a_pm8916_charger_bms_core_v2.h",
     "y35a_pm8916_battery_ro_v1.h",
     "y35a_spmi_pm8916_status_ro_v1.h",
     "y35a_cmdline_bitmap_v1.h",
-    "y35a_smb358_ro_v144.h",
-    "y35a_smb358_qup4_ro_v144.h",
 ]
 FORBIDDEN_TOKENS = [
     "malloc", "calloc", "realloc", "mmap", "writel", "readl", "asm(",
@@ -222,46 +218,6 @@ class TestValidationYamlContract(unittest.TestCase):
         self.assertIn('re.sub(r"//[^\\n]*","",s)', scan)
         self.assertIn("missing battery source", scan)
 
-    def test_smb358_adapter_is_the_only_mmio_file(self):
-        scan = self.step_run(self.contracts, "Battery read-only token scan")
-        self.assertIn("f=y35a_batt_smb358_live_v144.h", scan)
-        root = require(find_artifact(
-            "drivers/QcomBattery/y35a_batt_smb358_live_v144.h"),
-            "smb358 live adapter").parent
-        strip = lambda s: re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", s, flags=re.S))
-        for name in BATTERY_FILES:
-            path = root / name
-            if not path.is_file():
-                continue
-            self.assertIsNone(
-                re.search(r"\bvolatile\b|\bwritel\b|__asm", strip(path.read_text())),
-                name)
-        live = strip((root / "y35a_batt_smb358_live_v144.h").read_text())
-        # One store, in the adapter the transport allow lists sit in front of.
-        self.assertEqual(live.count("reinterpret_cast<volatile uint32_t *>(va) = value"), 1)
-        self.assertEqual(len(re.findall(r"\*reinterpret_cast<volatile", live)), 1)
-
-    def test_smb358_transport_is_a_subset_of_the_live54_probe(self):
-        root = require(find_artifact(
-            "drivers/QcomBattery/y35a_smb358_qup4_ro_v144.h"),
-            "smb358 transport").parents[2]
-        patch = (root / "patches/xnu/native-y35a-order176-live54-qup46-ro-v144.patch").read_text()
-        probe = "\n".join(l[1:] for l in patch.splitlines() if l.startswith("+"))
-        mine = (root / "drivers/QcomBattery/y35a_smb358_qup4_ro_v144.h").read_text()
-        # Transfer engine functions, byte for byte as silicon ran them.
-        for name in ("y35a_q46_rd", "y35a_q46_wr", "y35a_q46_clocks",
-                     "y35a_q46_poll_state", "y35a_q46_set_state",
-                     "y35a_q46_check_status", "y35a_q46_engine_init",
-                     "y35a_q46_drain", "y35a_q46_wait_idle",
-                     "y35a_q46_read_reg", "y35a_q46_clk_ctl",
-                     "y35a_q46_fifo_allowed", "y35a_q46_hw_version_ok"):
-            body = re.search(r"^static inline [^\n]*\b" + name + r"\(.*?^}\n",
-                             mine, flags=re.S | re.M)
-            self.assertIsNotNone(body, name)
-            self.assertIn(body.group(0), probe + "\n", name)
-        for gone in ("y35a_q46_run_tfa9897", "Y35A_Q46_QUP6_CBCR"):
-            self.assertNotIn(gone, mine)
-
     def test_source_closure_and_pytest_steps(self):
         closure = self.step_run(self.contracts, "BatteryBundle source closure")
         self.assertEqual(
@@ -334,15 +290,11 @@ class TestCompileScriptContract(unittest.TestCase):
         self.assertEqual(cfg["files"], [
             "drivers/QcomBattery/QcomBatteryDriver.cpp",
             "drivers/QcomBattery/QcomBatteryDriver.h",
-            "drivers/QcomBattery/y35a_iopm_powersource_core_v4_v144.h",
-            "drivers/QcomBattery/y35a_batt_verified_inputs_gate_v144.h",
+            "drivers/QcomBattery/y35a_iopm_powersource_core_v2.h",
             "drivers/QcomBattery/y35a_pm8916_charger_bms_core_v2.h",
             "drivers/QcomBattery/y35a_pm8916_battery_ro_v1.h",
             "drivers/QcomBattery/y35a_spmi_pm8916_status_ro_v1.h",
             "drivers/QcomBattery/y35a_batt_stage4_smb358_vmbms_real_ro_v1.h",
-            "drivers/QcomBattery/y35a_batt_smb358_live_v144.h",
-            "drivers/QcomBattery/y35a_smb358_ro_v144.h",
-            "drivers/QcomBattery/y35a_smb358_qup4_ro_v144.h",
             "drivers/QcomBattery/y35a_cmdline_bitmap_v1.h",
             "drivers/QcomBattery/y35a_l51_probe_emit_v144.h",
         ])

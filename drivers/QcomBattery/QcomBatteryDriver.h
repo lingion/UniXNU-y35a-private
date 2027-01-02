@@ -25,26 +25,14 @@
 
 #include <IOKit/pwr_mgt/IOPMPowerSource.h>
 
-#include "y35a_iopm_powersource_core_v4_v144.h"
+#include "y35a_iopm_powersource_core_v2.h"
 #include "y35a_pm8916_charger_bms_core_v2.h"
 #include "y35a_batt_stage4_smb358_vmbms_real_ro_v1.h"
-/* Real kernel builds get the MMIO adapter; the mock IOKit host build does not
- * and injects its own charger source. */
-#if !defined(MOCK_IOKIT_IOSERVICE_H)
-#define Y35A_SMB358_LIVE_KERNEL_ADAPTER 1
-#endif
-#include "y35a_batt_smb358_live_v144.h"
 
 namespace qcom_battery_driver {
 
 /* Boot-arg key that opens the gate. Present and non-zero only. */
 #define QCOM_BATTERY_BOOTARG "y35a_batt_ro"
-/* With the gate open, SMB358 sampling is on; "y35a_batt_smb=0" turns it off. */
-#define QCOM_BATTERY_BOOTARG_SMB358 "y35a_batt_smb"
-
-/* One SMB358 sample (external power / charging / full; never a capacity). */
-typedef void (*ChargerSampleFn)(void *ctx, y35a_smb358_ro_state_t *out,
-                                y35a_smb358_live_diag_t *diag);
 
 /* One read-only SPMI callback: y35a_spmi_read_fn signature. The shell never
  * owns a write path; this is the only hardware access point in the driver. */
@@ -61,12 +49,7 @@ enum : uint32_t {
   /* Maximum Y35A-BATT: refresh diagnostic lines per boot. */
   kMaxRefreshLogs = 8u,
   /* Number of steps in the stepped refresh schedule before repeating 60 s. */
-  kRefreshStepCount = 4u,
-  /* Completed refresh ticks before the first SMB358 sample. Tick 1 (+5 s) is
-   * skipped so the sample cannot overlap the boot-time QUP4 probe. */
-  kChargerFirstTick = 1u,
-  /* SMB358 log pairs per boot. */
-  kMaxChargerLogs = 8u
+  kRefreshStepCount = 4u
 };
 
 struct DriverStats {
@@ -87,8 +70,6 @@ struct DriverStats {
   uint32_t unverified_logs;    /* UNVERIFIED lines written */
   uint32_t logs_written;       /* IOLog lines written by this shell */
   uint32_t logs_suppressed;    /* lines past the per-event budget */
-  uint32_t charger_samples;    /* SMB358 samples attempted */
-  uint32_t charger_ok;         /* samples that yielded external power state */
 };
 
 /* Host test only: clears the per-boot log budgets so independent test cases
@@ -167,15 +148,6 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
   /* Refresh updateStatus() after a publish. */
   void commit();
 
-  /* Bind the SMB358 sample source, once. */
-  void setChargerSource(qcom_battery_driver::ChargerSampleFn fn, void *ctx);
-  /* Publish ExternalConnected / IsCharging / FullyCharged from one SMB358
-   * sample over the unknown-capacity state. A failed sample after a good one
-   * falls back to the unknown state so no stale flag survives. Returns 1 when
-   * SMB358 values were published. */
-  int sampleChargerAndPublish();
-  const y35a_smb358_ro_state_t *lastCharger() const { return &_last_charger; }
-
   /* Read back every published key (for y35a_iopm_ps_validate_published). */
   unsigned int readPublished(qcom_battery_driver::PublishedKey *out,
                              unsigned int max) const;
@@ -205,9 +177,6 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
 
  private:
   void failStart();
-  /* The unknown-capacity result both fallback and SMB358 publishing start
-   * from; nothing is published here. */
-  void buildUnverified(y35a_iopm_ps_result_t *res);
   bool publishResult(const y35a_iopm_ps_result_t *r);
   /* The UNVERIFIED fallback path: skips the measured-sample gate (the
    * result is marked by its BRINGUP_PRESENT violation on purpose) but still
@@ -217,11 +186,6 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
   bool budgetAllow();
   bool bindPublished(const y35a_iopm_ps_result_t *r,
                      y35a_iopm_ps_published_key_t *pub, unsigned int *count);
-  /* v2 clear path: removes a CurrentCapacity published earlier. The value lives in the
-   * protected IOPMPowerSource properties dictionary and is mirrored to the IORegistry
-   * only by updateStatus(), so both stores are cleared here. Whether powerd treats an
-   * absent CurrentCapacity as unknown is UNVERIFIED until live-52 real-device bytes. */
-  void clearStaleCurrentCapacity();
   void registerBootNotifier();
   void removeBootNotifier();
   static bool onBootReadyMatch(void *target, void *refCon,
@@ -238,13 +202,6 @@ class KimitkBatteryPowerSource : public IOPMPowerSource {
   void *_smb358_ctx;
   qcom_battery_driver::ReadFn _vmbms_read_fn;
   void *_vmbms_ctx;
-  qcom_battery_driver::ChargerSampleFn _charger_fn;
-  void *_charger_ctx;
-  y35a_smb358_ro_state_t _last_charger;
-  y35a_smb358_live_diag_t _last_charger_diag;
-  uint32_t _charger_logs;
-  uint8_t _charger_enabled;
-  uint8_t _charger_published;
   y35a_batt_stage4_snapshot_t _last_stage4;
   uint8_t _smb358_probe_regs[4];
   unsigned _smb358_probe_count;

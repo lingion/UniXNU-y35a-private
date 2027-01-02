@@ -318,11 +318,6 @@ OSObject *IOService::getProperty(const char *aKey) const {
 
 OSDictionary *IOService::getPropertyTable() const { return _props; }
 
-void IOService::removeProperty(const char *aKey) {
-  if (_props == nullptr || aKey == nullptr) return;
-  _props->removeObject(aKey);
-}
-
 bool IOService::setProperty(const OSSymbol *aKey, OSObject *anObject) {
   if (aKey == nullptr || anObject == nullptr) return false;
   return setProperty(aKey->getCStringNoCopy(), anObject);
@@ -517,25 +512,6 @@ bool OSDictionary::setObject(const OSSymbol *aKey, const OSObject *anObject) {
 bool OSDictionary::setObject(const OSString *aKey, const OSObject *anObject) {
   if (aKey == nullptr) return false;
   return setObject(aKey->getCStringNoCopy(), anObject);
-}
-
-void OSDictionary::removeObject(const char *aKey) {
-  if (aKey == nullptr) return;
-  for (unsigned int i = 0; i < _count; i++) {
-    if (std::strcmp(_keys[i], aKey) == 0) {
-      std::free(_keys[i]);
-      OSObject *removed = _values[i];
-      for (unsigned int j = i + 1; j < _count; j++) {
-        _keys[j - 1] = _keys[j];
-        _values[j - 1] = _values[j];
-      }
-      _count--;
-      _keys[_count] = nullptr;
-      _values[_count] = nullptr;
-      if (removed != nullptr) removed->release();
-      return;
-    }
-  }
 }
 
 OSObject *OSDictionary::getObject(const char *aKey) const {
