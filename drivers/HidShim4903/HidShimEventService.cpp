@@ -701,6 +701,20 @@ IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact
     queued = _ring.push(frame, lift, &notify);
     if (notify) sendNotificationLocked();
 #if HIDSHIM_PHASEC_WIRE12
+    // Dynamic edge mode: feed every changed child to the per-touch latch, even
+    // after a mask has been picked and even with no wire client, so each down
+    // is latched and each lift frees its slot. Identities are never reused, so
+    // a skipped lift would hold its slot until restart. The frame's mask stays
+    // the first non-zero one in child order.
+    uint32_t dynamicEdgeBits = 0;
+    if (!_edgeMaskForced) {
+      for (uint32_t i = 0; i < frame.count; ++i) {
+        const hidphaseb::ChildEvent &ch = frame.child[i];
+        if (!ch.eventMask) continue;
+        const uint32_t bits = _edgeLatch.bitsFor(ch.identity, ch.eventMask, ch.y);
+        if (!dynamicEdgeBits) dynamicEdgeBits = bits;
+      }
+    }
     // Coalesce only an identical held sample still waiting for IOHIDLib.
     // eventMask alone misses pressure changes. Keep the full Phase-B stream.
     const bool held = !frame.eventMask && buildCount == frame.count;
@@ -716,16 +730,7 @@ IOReturn HidShimEventService::dispatchDigitizerEvent(const hidphaseb::RawContact
       // and the common single-finger edge-swipe case; a concurrent second
       // finger at a different edge is out of scope, same as the old
       // single boot-arg-constant-for-the-session design.
-      uint32_t edgeBits = _edgeMask;
-      if (!_edgeMaskForced) {
-        edgeBits = 0;
-        for (uint32_t i = 0; i < frame.count; ++i) {
-          const hidphaseb::ChildEvent &ch = frame.child[i];
-          if (!ch.eventMask) continue;
-          const uint32_t bits = _edgeLatch.bitsFor(ch.identity, ch.eventMask, ch.y);
-          if (bits) { edgeBits = bits; break; }
-        }
-      }
+      const uint32_t edgeBits = _edgeMaskForced ? _edgeMask : dynamicEdgeBits;
       const uint32_t len = hidwire12::serializeFrameEx(frame, _senderID, true, edgeBits, _wireBuf,
                                                        sizeof _wireBuf);
       if (len && _wireClient->queue.enqueueStream(_wireBuf, len, lift, &wakeWire)) {

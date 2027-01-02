@@ -12,6 +12,8 @@ on:
       - 'scripts/build-xnu-4903-native.py'
       - 'tests/test_compile_r208_display_bundle.py'
       - 'tests/test_y35a_qcom_display.py'
+      - 'tests/test_y35a_display_owner_reclaim.py'
+      - 'tests/y35a_display_owner_reclaim_host.cpp'
       - 'tests/test_native_xnu_build_contract.py'
   push:
     paths:
@@ -23,6 +25,8 @@ on:
       - 'scripts/build-xnu-4903-native.py'
       - 'tests/test_compile_r208_display_bundle.py'
       - 'tests/test_y35a_qcom_display.py'
+      - 'tests/test_y35a_display_owner_reclaim.py'
+      - 'tests/y35a_display_owner_reclaim_host.cpp'
       - 'tests/test_native_xnu_build_contract.py'
 
 permissions:
@@ -50,6 +54,13 @@ jobs:
             -fno-sanitize-recover=all -pthread -I drivers/QcomQupI2c/Test \
             drivers/QcomDisplay/Test/display_host.cpp -o "$RUNNER_TEMP/display_host"
           "$RUNNER_TEMP/display_host"
+      - name: Display core F-04/F-05 regression (ASan/UBSan)
+        run: |
+          set -euo pipefail
+          clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=all \
+            drivers/QcomDisplay/Test/display_core_med_fix_host.cpp -o "$RUNNER_TEMP/display_core_med_fix_host"
+          "$RUNNER_TEMP/display_core_med_fix_host"
       - name: IOSurface host suite (ASan/UBSan)
         run: |
           set -euo pipefail
@@ -62,7 +73,7 @@ jobs:
       - name: DisplayBundle contract tests
         run: |
           python -m pip install --quiet pytest
-          python -m pytest -q tests/test_compile_r208_display_bundle.py tests/test_y35a_qcom_display.py
+          python -m pytest -q tests/test_compile_r208_display_bundle.py tests/test_y35a_qcom_display.py tests/test_y35a_display_owner_reclaim.py
 
   display-bundle:
     needs: contracts
