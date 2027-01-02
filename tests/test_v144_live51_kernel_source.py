@@ -24,7 +24,7 @@ def test_live51_keeps_all_parent_patches_and_the_dry_run_writer():
     module = validator()
     result = module.validate(ROOT, ROOT / module.MANIFEST,
                              "ci/aux-libs/libY35aAux-v28.a", module.parent.DIGEST, 1)
-    assert result["patch_count"] == 176
+    assert result["patch_count"] == 177
     assert result["profile"] == "closed-v28-pshold-dry-run"
     assert result["device_run_allowed"] is False
     for enabled in (0, 2):
@@ -32,7 +32,7 @@ def test_live51_keeps_all_parent_patches_and_the_dry_run_writer():
             module.validate(ROOT, ROOT / module.MANIFEST, module.parent.ARCHIVE, module.parent.DIGEST, enabled)
     manifest = json.loads((ROOT / module.MANIFEST).read_text())
     parent = json.loads((ROOT / module.BASE).read_text())
-    assert manifest["patches"][:-7] == parent["patches"]
+    assert manifest["patches"][:-8] == parent["patches"]
     assert manifest["pshold_gate"] == parent["pshold_gate"]
 
 

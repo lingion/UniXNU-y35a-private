@@ -32,7 +32,7 @@ def test_receipt_locates_live51_by_identity_instead_of_tail(proof, tmp_path):
     assert issue(proof, manifest)["status"] == "PASS"
 
 
-@pytest.mark.parametrize("order", [169, 170, 171, 172, 173, 174, 175])
+@pytest.mark.parametrize("order", [169, 170, 171, 172, 173, 174, 175, 176])
 @pytest.mark.parametrize("mutation", ["missing", "sha256", "path", "order",
                                       "target_tree", "duplicate"])
 def test_receipt_rejects_unbound_live51_fg_or_fp(proof, tmp_path, order, mutation):

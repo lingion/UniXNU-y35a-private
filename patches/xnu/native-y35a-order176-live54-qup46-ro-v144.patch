@@ -1,0 +1,1198 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 9ef192e65429..394eb6f03fd3 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1404,6 +1404,47 @@ y35a_live53_bsd_boot_args_cb(void)
+     return PE_boot_args();
+ }
+ 
++/* order 176: SMB358 dump and QUP6/TFA9897 identity, y35a_l53 bits 0x40..0x200. */
++#define Y35A_L54_QUP46_ENABLE 1
++#include "y35a_live54_qup46_ro_v144.h"
++
++static void
++y35a_live54_qup46_delay_us(void *ctx, uint32_t us)
++{
++    (void)ctx;
++    delay((int)us);
++}
++
++static void
++y35a_live54_qup46_emit(void *ctx, const char *line)
++{
++    (void)ctx;
++    (void)y35a_earlylog_diag_emit_line(line);
++}
++
++static void
++y35a_live54_qup46_boot_v144(void)
++{
++    static y35a_q46_mmio_t mmio;
++    static y35a_q46_ops_t ops;
++    uint32_t mask;
++
++    mask = y35a_live53_v6_mask_agreed(PE_boot_args(), Y35A_LIVE53_V6_BOOT_ARGS_CAP,
++        y35a_live53_bsd_parse_bootarg_cb);
++    if ((mask & (Y35A_Q46_MASK_QUP6_CLK | Y35A_Q46_MASK_TFA_ID | Y35A_Q46_MASK_SMB358)) == 0u) {
++        return;
++    }
++    mmio.map = y35a_live53_bsd_io_map;
++    ops.ctx = &mmio;
++    ops.read32 = y35a_q46_mmio_read32;
++    ops.write32 = y35a_q46_mmio_write32;
++    ops.delay_us = y35a_live54_qup46_delay_us;
++    ops.emit = y35a_live54_qup46_emit;
++    (void)y35a_earlylog_diag_set_gate(1);
++    y35a_q46_run(&ops, mask);
++    (void)y35a_earlylog_diag_set_gate(0);
++}
++
+ /* One serialized boot attempt. y35a_l53 bit 0x01 binds GPIO38 (one load).
+  * SPMI observer reads need a CMD store per byte, which is not authorised, so
+  * they are compiled out here. i2c_read8 stays NULL; unbound probes: s=4. */
+@@ -1579,6 +1620,7 @@ bsdinit_task(void)
+ #if defined(Y35A_EARLYLOG_DEFAULT_ON_V144) && Y35A_EARLYLOG_DEFAULT_ON_V144 == 1
+ 	(void)y35a_live53_v6_capture_from_bootargs(y35a_live53_bsd_io_map,
+ 	    y35a_live53_bsd_parse_bootarg_cb, y35a_live53_bsd_boot_args_cb);
++	y35a_live54_qup46_boot_v144();
+ 	y35a_live51_boot_v144();
+ #endif
+ 	y35a_m7_boot_dispatch();
+diff --git a/bsd/kern/y35a_live53_bsd_init_capture_v6.h b/bsd/kern/y35a_live53_bsd_init_capture_v6.h
+index 9f68c443ddc6..a94dbd8c81c5 100644
+--- a/bsd/kern/y35a_live53_bsd_init_capture_v6.h
++++ b/bsd/kern/y35a_live53_bsd_init_capture_v6.h
+@@ -17,7 +17,7 @@
+  *   so the GPIO38 read has no CBCR to test.
+  *
+  * Gates. compile: Y35A_LIVE53_ORDER174_GLUE_ENABLE == 1. runtime: exactly one
+- * token y35a_l53=<1..31> in the boot line, and PE_parse_boot_argn must agree.
++ * token y35a_l53=<1..1023> in the boot line, and PE_parse_boot_argn must agree.
+  * One compact token is used because BOOT_LINE_LENGTH is 256 and the live52b
+  * boot line already uses 221 characters.
+  *
+@@ -66,7 +66,9 @@
+ #define Y35A_LIVE53_V6_MASK_QUP5_CTRL 0x08u
+ #define Y35A_LIVE53_V6_MASK_SPMI_OBS 0x10u /* consumed by the live51 binding */
+ #define Y35A_LIVE53_V6_MASK_MMIO 0x0fu
+-#define Y35A_LIVE53_V6_MASK_MAX 0x1fu
++/* 0x20 is reserved. 0x40..0x200 belong to y35a_live54_qup46_ro_v144.h. */
++#define Y35A_LIVE53_V6_MASK_RESERVED 0x20u
++#define Y35A_LIVE53_V6_MASK_MAX 0x3ffu
+ 
+ #define Y35A_LIVE53_V6_KEY "y35a_l53"
+ #define Y35A_LIVE53_V6_CLK_TAG "Y35A_LIVE53_CLK"
+@@ -91,7 +93,7 @@ extern int y35a_earlylog_diag_set_gate(int open);
+ extern int y35a_earlylog_diag_emit_line(const char *line);
+ 
+ /*
+- * Exactly one "y35a_l53=N" token, N decimal 1..31 without a leading zero.
++ * Exactly one "y35a_l53=N" token, N decimal 1..1023 without a leading zero and without bit 0x20.
+  * Any duplicate, malformed or unterminated form closes every probe.
+  */
+ static inline uint32_t
+@@ -120,7 +122,7 @@ y35a_live53_v6_mask(const char *args, size_t size)
+         if (j != key_size) continue;
+         if (n != key_size && args[start + key_size] != '=') continue;
+         if (++matches != 1u) return 0u;
+-        if (n < key_size + 2u || n > key_size + 3u) return 0u;
++        if (n < key_size + 2u || n > key_size + 5u) return 0u;
+         if (args[start + key_size + 1u] == '0') return 0u;
+         for (j = key_size + 1u; j < n; ++j) {
+             char c = args[start + j];
+@@ -128,6 +130,7 @@ y35a_live53_v6_mask(const char *args, size_t size)
+             value = value * 10u + (uint32_t)(c - '0');
+         }
+         if (value > Y35A_LIVE53_V6_MASK_MAX) return 0u;
++        if ((value & Y35A_LIVE53_V6_MASK_RESERVED) != 0u) return 0u;
+         found = value;
+     }
+     return matches == 1u ? found : 0u;
+diff --git a/bsd/kern/y35a_live54_qup46_ro_v144.h b/bsd/kern/y35a_live54_qup46_ro_v144.h
+new file mode 100644
+index 000000000000..02d047145e04
+--- /dev/null
++++ b/bsd/kern/y35a_live54_qup46_ro_v144.h
+@@ -0,0 +1,1068 @@
++/*
++ * y35a_live54_qup46_ro_v144.h
++ *
++ * Two boot-once probes for PD1502 (vivo Y35A, MSM8916), both default off.
++ * silicon_verified_total = 0: host-tested only, never run on a device.
++ *
++ *   SMB358  charger, 7-bit 0x57 on BLSP1 QUP4 (i2c@78b8000).
++ *           Reads 0x00..0x0F, 0x35..0x39 twice, then 0x3D.
++ *   TFA9897 amplifier, 7-bit 0x34 on BLSP1 QUP6 (i2c@78ba000).
++ *           Runs the QUP6 apps clock from the 19.2 MHz XO, reads
++ *           QUP6_HW_VERSION and, if asked, registers 0x03 and 0x00.
++ *
++ * "Read only" is about the two chips: the only bytes a chip ever receives are
++ * its address and one register pointer. Issuing a read still needs stores into
++ * the QUP controller. The TFA9897 probe also stores into GCC (QUP6 RCG and
++ * CBCR), and into TLMM only when bit 0x200 is set.
++ *
++ * Read side effect: SMB358 0x35..0x39 are interrupt status registers. Reading
++ * them is expected to clear their latched bits (not proven either way).
++ *
++ * Gates (all default closed):
++ *   compile  Y35A_L54_QUP46_ENABLE == 1
++ *   boot     y35a_l53=<decimal mask>, parsed by the order 174 strict parser
++ *     0x040  QUP6 RCG 19.2 MHz + CBCR + HW_VERSION
++ *     0x080  TFA9897 0x03/0x00 (needs 0x040)
++ *     0x100  SMB358 dump
++ *     0x200  allow muxing GPIO22/GPIO23 to I2C6, restored afterwards
++ *            (needs 0x080). Without it the pads are only read.
++ *
++ * The transfer sequence and FIFO tags are those of the QUP5 driver,
++ * drivers/QcomQupI2c/I2cCore.h, with one difference: a state transition must
++ * read back exactly. I2cCore tests only the wanted bits, so PAUSE (3)
++ * satisfies RUN (1) there.
++ */
++#ifndef Y35A_LIVE54_QUP46_RO_V144_H
++#define Y35A_LIVE54_QUP46_RO_V144_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef Y35A_L54_QUP46_ENABLE
++#define Y35A_L54_QUP46_ENABLE 0
++#endif
++#if Y35A_L54_QUP46_ENABLE != 0 && Y35A_L54_QUP46_ENABLE != 1
++#error "Y35A_L54_QUP46_ENABLE must be 0 or 1"
++#endif
++
++#define Y35A_Q46_MASK_QUP6_CLK    0x040u
++#define Y35A_Q46_MASK_TFA_ID      0x080u
++#define Y35A_Q46_MASK_SMB358      0x100u
++#define Y35A_Q46_MASK_TFA_PINMUX  0x200u
++
++#define Y35A_Q46_OK                 0
++#define Y35A_Q46_ERR_DISABLED       (-6200)
++#define Y35A_Q46_ERR_NOT_REQUESTED  (-6201)
++#define Y35A_Q46_ERR_READ           (-6202)
++#define Y35A_Q46_ERR_WRITE          (-6203)
++#define Y35A_Q46_ERR_BUS_CLOCK      (-6204) /* AHB vote or AHB branch */
++#define Y35A_Q46_ERR_APPS_CLOCK     (-6205)
++#define Y35A_Q46_ERR_PINMUX         (-6206)
++#define Y35A_Q46_ERR_HW_VERSION     (-6207)
++#define Y35A_Q46_ERR_BUS_BUSY       (-6208)
++#define Y35A_Q46_ERR_STATE          (-6209)
++#define Y35A_Q46_ERR_IN_TIMEOUT     (-6210)
++#define Y35A_Q46_ERR_NACK           (-6211)
++#define Y35A_Q46_ERR_I2C_STATUS     (-6212)
++#define Y35A_Q46_ERR_BUS_TIMEOUT    (-6213)
++#define Y35A_Q46_ERR_RCG            (-6214)
++#define Y35A_Q46_ERR_CBCR           (-6215)
++#define Y35A_Q46_ERR_REV_UNSTABLE   (-6216)
++#define Y35A_Q46_ERR_REV_MISMATCH   (-6217)
++#define Y35A_Q46_ERR_RESTORE        (-6218)
++#define Y35A_Q46_ERR_NEEDS_CLK      (-6219)
++
++/* GCC (base 0x01800000). APCS_CLOCK_BRANCH_ENA_VOTE is read, never written. */
++#define Y35A_Q46_GCC_AHB_VOTE   0x01845004u
++#define Y35A_Q46_GCC_AHB_CBCR   0x01801008u
++#define Y35A_Q46_QUP4_RCG_CFG   0x01805004u
++#define Y35A_Q46_QUP4_CBCR      0x01805020u
++#define Y35A_Q46_QUP6_RCG_CMD   0x01807000u
++#define Y35A_Q46_QUP6_RCG_CFG   0x01807004u
++#define Y35A_Q46_QUP6_CBCR      0x01807020u
++#define Y35A_Q46_VOTE_BLSP1_AHB 0x00000400u
++#define Y35A_Q46_CBCR_ENABLE    0x00000001u
++#define Y35A_Q46_CBCR_CLK_OFF   0x80000000u
++#define Y35A_Q46_RCG_CFG_XO     0x00000000u /* reset value, XO bypass */
++#define Y35A_Q46_RCG_CFG_XO_D1  0x00000001u /* XO divide by 1: 19.2 MHz */
++#define Y35A_Q46_RCG_UPDATE     0x00000001u
++#define Y35A_Q46_RCG_ROOT_EN    0x00000002u
++#define Y35A_Q46_RCG_DIRTY      0x000000f0u
++
++/* TLMM: one 4 KiB page per pin, CFG at +0. Function field bits [5:2]. */
++#define Y35A_Q46_TLMM_CFG(pin)  (0x01000000u + (uint32_t)(pin) * 0x1000u)
++#define Y35A_Q46_PIN_FUNC_MASK  0x0000003cu
++#define Y35A_Q46_PIN_FUNC_I2C   0x00000008u /* func 2 */
++#define Y35A_Q46_PIN_I2C_CFG    0x00000008u /* func 2, no pull, 2 mA, no OE */
++#define Y35A_Q46_PIN_CFG_BITS   0x000003ffu
++
++#define Y35A_Q46_QUP4_BASE 0x078b8000u
++#define Y35A_Q46_QUP6_BASE 0x078ba000u
++#define Y35A_Q46_SMB_ADDR7 0x57u
++#define Y35A_Q46_TFA_ADDR7 0x34u
++#define Y35A_Q46_TFA_REG_STATUS 0x00u
++#define Y35A_Q46_TFA_REG_REV    0x03u
++#define Y35A_Q46_TFA_FAMILY     0x97u
++
++/* QUP SE registers, offsets from the controller base. */
++#define Y35A_Q46_SE_CONFIG      0x000u
++#define Y35A_Q46_SE_STATE       0x004u
++#define Y35A_Q46_SE_IO_MODE     0x008u
++#define Y35A_Q46_SE_SW_RESET    0x00cu
++#define Y35A_Q46_SE_OPERATIONAL 0x018u
++#define Y35A_Q46_SE_ERR_FLAGS   0x01cu
++#define Y35A_Q46_SE_ERR_EN      0x020u
++#define Y35A_Q46_SE_HW_VERSION  0x030u
++#define Y35A_Q46_SE_OUT_FIFO    0x110u
++#define Y35A_Q46_SE_MX_READ_CNT 0x208u
++#define Y35A_Q46_SE_IN_FIFO     0x218u
++#define Y35A_Q46_SE_CLK_CTL     0x400u
++#define Y35A_Q46_SE_I2C_STATUS  0x404u
++
++#define Y35A_Q46_ST_MASK        0x3u
++#define Y35A_Q46_ST_RUN         0x1u
++#define Y35A_Q46_ST_PAUSE       0x3u
++#define Y35A_Q46_ST_VALID       0x4u
++#define Y35A_Q46_ST_MASTER_GEN  0x10u
++#define Y35A_Q46_OP_IN_NOT_EMPTY (1u << 5)
++#define Y35A_Q46_OP_IN_SVC      (1u << 9)
++#define Y35A_Q46_OP_CLEAR       0xff0u
++#define Y35A_Q46_I2C_BUS_ACTIVE (1u << 8)
++#define Y35A_Q46_I2C_NACK       (1u << 3)
++#define Y35A_Q46_I2C_ERRORS     0x38000fcu
++#define Y35A_Q46_I2C_CLEAR      0xfffffcu
++#define Y35A_Q46_CONFIG_I2C     ((2u << 8) | 0xfu)
++#define Y35A_Q46_IO_PACK        ((1u << 15) | (1u << 14))
++#define Y35A_Q46_TAG_START      (1u << 8)
++#define Y35A_Q46_TAG_DATA       (2u << 8)
++#define Y35A_Q46_TAG_REC        (4u << 8)
++
++#define Y35A_Q46_STATE_POLLS   20000u
++#define Y35A_Q46_IN_POLLS      100000u
++#define Y35A_Q46_IDLE_POLLS    40000u
++#define Y35A_Q46_CLOCK_POLLS   200u  /* x 10 us */
++
++#define Y35A_Q46_SMB_READS 27u
++#define Y35A_Q46_LINE_CAP  121u /* 120 characters, the diag emit limit */
++
++typedef struct y35a_q46_ops {
++    void *ctx;
++    /* Physical address, 32 bit. Return 0 only when the access was made. */
++    int (*read32)(void *ctx, uint32_t pa, uint32_t *value);
++    int (*write32)(void *ctx, uint32_t pa, uint32_t value);
++    void (*delay_us)(void *ctx, uint32_t us);
++    void (*emit)(void *ctx, const char *line);
++} y35a_q46_ops_t;
++
++enum { Y35A_Q46_PROBE_SMB358 = 1, Y35A_Q46_PROBE_TFA9897 = 2 };
++
++typedef struct y35a_q46_run {
++    const y35a_q46_ops_t *ops;
++    int probe;
++    int pinmux_allowed;
++    int pins_saved;        /* pads were rewritten and must be restored */
++    uint32_t saved_cfg[2];
++    uint32_t base;         /* QUP base of this probe */
++    uint8_t addr7;
++    uint8_t len;           /* read length of the armed transfer */
++    uint8_t wire_word;     /* OUT FIFO words accepted for the armed transfer */
++    uint8_t wire_armed;
++    uint8_t se_written;
++    uint32_t writes;
++    uint32_t refused;      /* accesses stopped by the allow lists */
++    uint32_t last_i2c_status;
++} y35a_q46_run_t;
++
++typedef struct y35a_q46_smb_report {
++    int rc;
++    uint32_t n;            /* bytes that arrived */
++    uint8_t value[Y35A_Q46_SMB_READS];
++    uint32_t vote, ahb, apps, rcg, hw_version, i2c_status;
++    uint32_t pin14, pin15;
++} y35a_q46_smb_report_t;
++
++typedef struct y35a_q46_tfa_report {
++    int rc;
++    const char *stage;
++    uint32_t cbcr_before, cbcr_on, rcg_before, rcg_after, hw_version;
++    uint32_t pin22, pin23, i2c_status;
++    uint16_t rev1, rev2, status;
++    uint8_t have_rev1, have_rev2, have_status;
++    uint8_t rcg_written, clock_enabled_by_us, pins_written;
++} y35a_q46_tfa_report_t;
++
++/* Register index of the n-th SMB358 read: 0x00..0x0F, 0x35..0x39 twice, 0x3D. */
++static inline uint8_t y35a_q46_smb_reg(uint32_t i)
++{
++    if (i < 16u) return (uint8_t)i;
++    if (i < 21u) return (uint8_t)(0x35u + (i - 16u));
++    if (i < 26u) return (uint8_t)(0x35u + (i - 21u));
++    return 0x3du;
++}
++
++/* The complete list of register pointers either probe may send. */
++static inline int y35a_q46_pointer_allowed(int probe, uint8_t reg)
++{
++    if (probe == Y35A_Q46_PROBE_SMB358) {
++        return reg <= 0x0fu || (reg >= 0x35u && reg <= 0x39u) || reg == 0x3du;
++    }
++    if (probe == Y35A_Q46_PROBE_TFA9897) {
++        /* The OTP / calibration registers 0x0B, 0x80, 0x62 are not listed. */
++        return reg == Y35A_Q46_TFA_REG_REV || reg == Y35A_Q46_TFA_REG_STATUS;
++    }
++    return 0;
++}
++
++static inline int y35a_q46_se_offset(const y35a_q46_run_t *r, uint32_t pa, uint32_t *off)
++{
++    if (pa < r->base || pa - r->base >= 0x600u) return 0;
++    *off = pa - r->base;
++    return 1;
++}
++
++static inline int y35a_q46_read_allowed(const y35a_q46_run_t *r, uint32_t pa)
++{
++    uint32_t off = 0u;
++
++    if (pa == Y35A_Q46_GCC_AHB_VOTE || pa == Y35A_Q46_GCC_AHB_CBCR) return 1;
++    if (r->probe == Y35A_Q46_PROBE_SMB358) {
++        if (pa == Y35A_Q46_QUP4_RCG_CFG || pa == Y35A_Q46_QUP4_CBCR ||
++            pa == Y35A_Q46_TLMM_CFG(14) || pa == Y35A_Q46_TLMM_CFG(15)) return 1;
++    } else if (pa == Y35A_Q46_QUP6_RCG_CMD || pa == Y35A_Q46_QUP6_RCG_CFG ||
++               pa == Y35A_Q46_QUP6_CBCR || pa == Y35A_Q46_TLMM_CFG(22) ||
++               pa == Y35A_Q46_TLMM_CFG(23)) {
++        return 1;
++    }
++    if (!y35a_q46_se_offset(r, pa, &off)) return 0;
++    return off == Y35A_Q46_SE_STATE || off == Y35A_Q46_SE_OPERATIONAL ||
++           off == Y35A_Q46_SE_ERR_FLAGS || off == Y35A_Q46_SE_HW_VERSION ||
++           off == Y35A_Q46_SE_IN_FIFO || off == Y35A_Q46_SE_I2C_STATUS;
++}
++
++/*
++ * The only legal OUT FIFO stream is two words:
++ *   START(w) DATA(pointer) | START(r) REC(len)
++ * so a chip never receives a data byte after the pointer.
++ */
++static inline int y35a_q46_fifo_allowed(const y35a_q46_run_t *r, uint32_t word)
++{
++    const uint32_t lo = word & 0xffffu;
++    const uint32_t hi = word >> 16;
++    const uint32_t aw = Y35A_Q46_TAG_START | ((uint32_t)r->addr7 << 1);
++
++    if (!r->wire_armed) return 0;
++    if (r->wire_word == 0u) {
++        return lo == aw && (hi & 0xff00u) == Y35A_Q46_TAG_DATA &&
++               y35a_q46_pointer_allowed(r->probe, (uint8_t)hi);
++    }
++    if (r->wire_word == 1u) {
++        return lo == (aw | 1u) && hi == (Y35A_Q46_TAG_REC | (uint32_t)r->len);
++    }
++    return 0;
++}
++
++static inline int y35a_q46_write_allowed(const y35a_q46_run_t *r, uint32_t pa, uint32_t value)
++{
++    uint32_t off = 0u;
++
++    if (r->probe == Y35A_Q46_PROBE_TFA9897) {
++        if (pa == Y35A_Q46_QUP6_RCG_CFG) return value == Y35A_Q46_RCG_CFG_XO_D1;
++        if (pa == Y35A_Q46_QUP6_RCG_CMD) {
++            return value == Y35A_Q46_RCG_UPDATE ||
++                   value == (Y35A_Q46_RCG_UPDATE | Y35A_Q46_RCG_ROOT_EN);
++        }
++        if (pa == Y35A_Q46_QUP6_CBCR) return value == 0u || value == Y35A_Q46_CBCR_ENABLE;
++        if (pa == Y35A_Q46_TLMM_CFG(22) || pa == Y35A_Q46_TLMM_CFG(23)) {
++            const uint32_t saved = r->saved_cfg[pa == Y35A_Q46_TLMM_CFG(23) ? 1 : 0];
++            return r->pinmux_allowed && r->pins_saved &&
++                   (value == Y35A_Q46_PIN_I2C_CFG || value == saved);
++        }
++    }
++    if (!y35a_q46_se_offset(r, pa, &off)) return 0;
++    switch (off) {
++    case Y35A_Q46_SE_CONFIG:
++    case Y35A_Q46_SE_IO_MODE:
++    case Y35A_Q46_SE_SW_RESET:
++    case Y35A_Q46_SE_OPERATIONAL:
++    case Y35A_Q46_SE_ERR_FLAGS:
++    case Y35A_Q46_SE_ERR_EN:
++    case Y35A_Q46_SE_MX_READ_CNT:
++    case Y35A_Q46_SE_CLK_CTL:
++    case Y35A_Q46_SE_I2C_STATUS:
++        return 1;
++    case Y35A_Q46_SE_STATE:
++        return value == Y35A_Q46_ST_RUN || value == Y35A_Q46_ST_PAUSE;
++    case Y35A_Q46_SE_OUT_FIFO:
++        return y35a_q46_fifo_allowed(r, value);
++    default:
++        return 0;
++    }
++}
++
++static inline int y35a_q46_rd(y35a_q46_run_t *r, uint32_t pa, uint32_t *value)
++{
++    *value = 0xffffffffu;
++    if (!y35a_q46_read_allowed(r, pa)) {
++        ++r->refused;
++        return Y35A_Q46_ERR_READ;
++    }
++    if (r->ops->read32(r->ops->ctx, pa, value) != 0) return Y35A_Q46_ERR_READ;
++    return *value == 0xffffffffu ? Y35A_Q46_ERR_READ : Y35A_Q46_OK;
++}
++
++/* The single store path. A refused store is an error, never a silent skip. */
++static inline int y35a_q46_wr(y35a_q46_run_t *r, uint32_t pa, uint32_t value)
++{
++    uint32_t off = 0u;
++
++    if (!y35a_q46_write_allowed(r, pa, value)) {
++        ++r->refused;
++        return Y35A_Q46_ERR_WRITE;
++    }
++    if (y35a_q46_se_offset(r, pa, &off)) {
++        r->se_written = 1u;
++        if (off == Y35A_Q46_SE_OUT_FIFO) ++r->wire_word;
++    }
++    ++r->writes;
++    return r->ops->write32(r->ops->ctx, pa, value) == 0 ? Y35A_Q46_OK : Y35A_Q46_ERR_WRITE;
++}
++
++static inline int y35a_q46_se_rd(y35a_q46_run_t *r, uint32_t off, uint32_t *value)
++{
++    return y35a_q46_rd(r, r->base + off, value);
++}
++
++static inline int y35a_q46_se_wr(y35a_q46_run_t *r, uint32_t off, uint32_t value)
++{
++    return y35a_q46_wr(r, r->base + off, value);
++}
++
++/* AHB vote, AHB branch and apps branch all running. Needed before SE access. */
++static inline int y35a_q46_clocks(y35a_q46_run_t *r, uint32_t apps_pa,
++                                  uint32_t *vote, uint32_t *ahb, uint32_t *apps)
++{
++    int rc = y35a_q46_rd(r, Y35A_Q46_GCC_AHB_VOTE, vote);
++
++    if (rc != Y35A_Q46_OK) return rc;
++    if ((*vote & Y35A_Q46_VOTE_BLSP1_AHB) == 0u) return Y35A_Q46_ERR_BUS_CLOCK;
++    rc = y35a_q46_rd(r, Y35A_Q46_GCC_AHB_CBCR, ahb);
++    if (rc != Y35A_Q46_OK) return rc;
++    if ((*ahb & Y35A_Q46_CBCR_CLK_OFF) != 0u) return Y35A_Q46_ERR_BUS_CLOCK;
++    rc = y35a_q46_rd(r, apps_pa, apps);
++    if (rc != Y35A_Q46_OK) return rc;
++    if ((*apps & Y35A_Q46_CBCR_CLK_OFF) != 0u || (*apps & Y35A_Q46_CBCR_ENABLE) == 0u) {
++        return Y35A_Q46_ERR_APPS_CLOCK;
++    }
++    return Y35A_Q46_OK;
++}
++
++static inline int y35a_q46_poll_state(y35a_q46_run_t *r, uint32_t mask, uint32_t want)
++{
++    uint32_t s = 0u;
++    uint32_t i;
++
++    for (i = 0u; i < Y35A_Q46_STATE_POLLS; ++i) {
++        int rc = y35a_q46_se_rd(r, Y35A_Q46_SE_STATE, &s);
++        if (rc != Y35A_Q46_OK) return rc;
++        if ((s & mask) == want) return Y35A_Q46_OK;
++        r->ops->delay_us(r->ops->ctx, 1u);
++    }
++    return Y35A_Q46_ERR_STATE;
++}
++
++static inline int y35a_q46_set_state(y35a_q46_run_t *r, uint32_t state)
++{
++    int rc = y35a_q46_poll_state(r, Y35A_Q46_ST_VALID, Y35A_Q46_ST_VALID);
++
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_se_wr(r, Y35A_Q46_SE_STATE, state);
++    if (rc != Y35A_Q46_OK) return rc;
++    /* Exact state field: PAUSE must not satisfy a wait for RUN. */
++    return y35a_q46_poll_state(r, Y35A_Q46_ST_VALID | Y35A_Q46_ST_MASK,
++                               Y35A_Q46_ST_VALID | state);
++}
++
++static inline int y35a_q46_check_status(y35a_q46_run_t *r)
++{
++    uint32_t full = 0u;
++    uint32_t flags = 0u;
++    uint32_t bad;
++    int rc = y35a_q46_se_rd(r, Y35A_Q46_SE_I2C_STATUS, &full);
++
++    if (rc != Y35A_Q46_OK) return rc;
++    bad = full & Y35A_Q46_I2C_ERRORS;
++    if (bad == 0u) return Y35A_Q46_OK;
++    r->last_i2c_status = full;
++    rc = y35a_q46_se_wr(r, Y35A_Q46_SE_I2C_STATUS, bad);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_se_rd(r, Y35A_Q46_SE_ERR_FLAGS, &flags);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_se_wr(r, Y35A_Q46_SE_ERR_FLAGS, flags & 0x7fu);
++    if (rc != Y35A_Q46_OK) return rc;
++    return (bad & Y35A_Q46_I2C_NACK) ? Y35A_Q46_ERR_NACK : Y35A_Q46_ERR_I2C_STATUS;
++}
++
++static inline int y35a_q46_engine_init(y35a_q46_run_t *r)
++{
++    static const uint32_t seq[][2] = {
++        {Y35A_Q46_SE_CONFIG, 0u},
++        {Y35A_Q46_SE_OPERATIONAL, Y35A_Q46_OP_CLEAR},
++        {Y35A_Q46_SE_ERR_FLAGS, 0x7fu},
++        {Y35A_Q46_SE_ERR_EN, 0x7cu},
++        {Y35A_Q46_SE_CONFIG, Y35A_Q46_CONFIG_I2C},
++        {Y35A_Q46_SE_CLK_CTL, 0u},
++        {Y35A_Q46_SE_I2C_STATUS, Y35A_Q46_I2C_CLEAR},
++    };
++    uint32_t i;
++    int rc = y35a_q46_se_wr(r, Y35A_Q46_SE_SW_RESET, 1u);
++
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_poll_state(r, Y35A_Q46_ST_VALID, Y35A_Q46_ST_VALID);
++    if (rc != Y35A_Q46_OK) return rc;
++    for (i = 0u; i < sizeof(seq) / sizeof(seq[0]); ++i) {
++        rc = y35a_q46_se_wr(r, seq[i][0], seq[i][1]);
++        if (rc != Y35A_Q46_OK) return rc;
++    }
++    return y35a_q46_poll_state(r, Y35A_Q46_ST_VALID | Y35A_Q46_ST_MASTER_GEN,
++                               Y35A_Q46_ST_VALID | Y35A_Q46_ST_MASTER_GEN);
++}
++
++static inline int y35a_q46_drain(y35a_q46_run_t *r, uint8_t *buf, uint32_t len)
++{
++    uint32_t got = 0u;
++    uint32_t polls = 0u;
++
++    while (got < len) {
++        uint32_t op = 0u;
++        uint32_t word = 0u;
++        int rc = y35a_q46_check_status(r);
++
++        if (rc != Y35A_Q46_OK) return rc;
++        for (;;) {
++            rc = y35a_q46_se_rd(r, Y35A_Q46_SE_OPERATIONAL, &op);
++            if (rc != Y35A_Q46_OK) return rc;
++            if ((op & Y35A_Q46_OP_IN_NOT_EMPTY) != 0u) break;
++            rc = y35a_q46_check_status(r);
++            if (rc != Y35A_Q46_OK) return rc;
++            if (++polls > Y35A_Q46_IN_POLLS) return Y35A_Q46_ERR_IN_TIMEOUT;
++            r->ops->delay_us(r->ops->ctx, 1u);
++        }
++        /* An all-ones IN word is legal data (two 0xFF bytes with tags). */
++        if (!y35a_q46_read_allowed(r, r->base + Y35A_Q46_SE_IN_FIFO) ||
++            r->ops->read32(r->ops->ctx, r->base + Y35A_Q46_SE_IN_FIFO, &word) != 0) {
++            return Y35A_Q46_ERR_READ;
++        }
++        buf[got++] = (uint8_t)word;
++        if (got < len) buf[got++] = (uint8_t)(word >> 16);
++        rc = y35a_q46_se_wr(r, Y35A_Q46_SE_OPERATIONAL, Y35A_Q46_OP_IN_SVC);
++        if (rc != Y35A_Q46_OK) return rc;
++    }
++    return Y35A_Q46_OK;
++}
++
++static inline int y35a_q46_wait_idle(y35a_q46_run_t *r)
++{
++    uint32_t i;
++
++    for (i = 0u; i < Y35A_Q46_IDLE_POLLS; ++i) {
++        uint32_t s = 0u;
++        int rc = y35a_q46_check_status(r);
++
++        if (rc != Y35A_Q46_OK) return rc;
++        rc = y35a_q46_se_rd(r, Y35A_Q46_SE_I2C_STATUS, &s);
++        if (rc != Y35A_Q46_OK) return rc;
++        if ((s & Y35A_Q46_I2C_BUS_ACTIVE) == 0u) return Y35A_Q46_OK;
++        r->ops->delay_us(r->ops->ctx, 1u);
++    }
++    return Y35A_Q46_ERR_BUS_TIMEOUT;
++}
++
++/*
++ * Pointer write, repeated start, read of len (1 or 2) bytes. out is written
++ * only when every step succeeded.
++ */
++static inline int y35a_q46_read_reg(y35a_q46_run_t *r, uint8_t reg, uint32_t len,
++                                    uint32_t clk_ctl, uint8_t *out)
++{
++    const uint32_t aw = Y35A_Q46_TAG_START | ((uint32_t)r->addr7 << 1);
++    uint8_t buf[2] = {0u, 0u};
++    uint32_t i;
++    int rc;
++
++    if (len == 0u || len > 2u || !y35a_q46_pointer_allowed(r->probe, reg)) {
++        ++r->refused;
++        return Y35A_Q46_ERR_WRITE;
++    }
++    r->wire_armed = 0u;
++    rc = y35a_q46_engine_init(r);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_se_wr(r, Y35A_Q46_SE_IO_MODE, Y35A_Q46_IO_PACK);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_se_wr(r, Y35A_Q46_SE_MX_READ_CNT, len);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_set_state(r, Y35A_Q46_ST_RUN);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_se_wr(r, Y35A_Q46_SE_CLK_CTL, clk_ctl);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_set_state(r, Y35A_Q46_ST_PAUSE);
++    if (rc != Y35A_Q46_OK) return rc;
++    r->len = (uint8_t)len;
++    r->wire_word = 0u;
++    r->wire_armed = 1u;
++    rc = y35a_q46_se_wr(r, Y35A_Q46_SE_OUT_FIFO,
++                        aw | ((Y35A_Q46_TAG_DATA | (uint32_t)reg) << 16));
++    if (rc == Y35A_Q46_OK) {
++        rc = y35a_q46_se_wr(r, Y35A_Q46_SE_OUT_FIFO,
++                            (aw | 1u) | ((Y35A_Q46_TAG_REC | len) << 16));
++    }
++    r->wire_armed = 0u;
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_set_state(r, Y35A_Q46_ST_RUN);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_drain(r, buf, len);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_wait_idle(r);
++    if (rc != Y35A_Q46_OK) return rc;
++    for (i = 0u; i < len; ++i) out[i] = buf[i];
++    return Y35A_Q46_OK;
++}
++
++/* Legacy FS divider, as I2cCore::setClock, for a 100 kHz bus. */
++static inline uint32_t y35a_q46_clk_ctl(uint32_t rcg_cfg)
++{
++    /* Anything but XO is treated as the 50 MHz maximum: never above 100 kHz. */
++    const uint32_t src = (rcg_cfg == Y35A_Q46_RCG_CFG_XO || rcg_cfg == Y35A_Q46_RCG_CFG_XO_D1)
++                             ? 19200000u : 50000000u;
++    return (3u << 8) | (((src / 100000u) / 2u - 3u) & 0xffu);
++}
++
++static inline int y35a_q46_hw_version_ok(uint32_t v)
++{
++    /* QUP hardware 2.x; this phone reads 0x20040000 on QUP4, QUP5 and QUP6. */
++    return v >= 0x20010000u && v < 0x30000000u;
++}
++
++/* ---- line formatting (no printf: bounded, no format strings) ------------- */
++typedef struct y35a_q46_line {
++    char text[Y35A_Q46_LINE_CAP];
++    uint32_t len;
++} y35a_q46_line_t;
++
++static inline void y35a_q46_puts(y35a_q46_line_t *l, const char *s)
++{
++    while (*s != '\0' && l->len + 1u < Y35A_Q46_LINE_CAP) l->text[l->len++] = *s++;
++    l->text[l->len] = '\0';
++}
++
++static inline void y35a_q46_hex(y35a_q46_line_t *l, uint32_t value, uint32_t digits)
++{
++    char c[2] = {0, 0};
++
++    while (digits != 0u) {
++        --digits;
++        c[0] = "0123456789abcdef"[(value >> (4u * digits)) & 0xfu];
++        y35a_q46_puts(l, c);
++    }
++}
++
++static inline void y35a_q46_field(y35a_q46_line_t *l, const char *label,
++                                  uint32_t value, uint32_t digits)
++{
++    y35a_q46_puts(l, label);
++    y35a_q46_hex(l, value, digits);
++}
++
++static inline void y35a_q46_dec(y35a_q46_line_t *l, const char *label, int value)
++{
++    char d[12];
++    uint32_t m = value < 0 ? 0u - (uint32_t)value : (uint32_t)value;
++    uint32_t n = 11u;
++
++    d[11] = '\0';
++    do {
++        d[--n] = (char)('0' + (m % 10u));
++        m /= 10u;
++    } while (m != 0u);
++    if (value < 0) d[--n] = '-';
++    y35a_q46_puts(l, label);
++    y35a_q46_puts(l, d + n);
++}
++
++static inline void y35a_q46_smb_bytes(y35a_q46_line_t *l, const y35a_q46_smb_report_t *rep,
++                                      uint32_t first, uint32_t count)
++{
++    uint32_t i;
++
++    for (i = first; i < first + count; ++i) {
++        if (i < rep->n) y35a_q46_hex(l, rep->value[i], 2u);
++        else y35a_q46_puts(l, "--");
++    }
++}
++
++/* One line: the dump when any byte arrived, else why the bus was not used. */
++static inline void y35a_q46_smb_format(y35a_q46_line_t *l, const y35a_q46_smb_report_t *rep)
++{
++    l->len = 0u;
++    y35a_q46_puts(l, "Y35A-SMB358:");
++    y35a_q46_dec(l, " rc=", rep->rc);
++    y35a_q46_dec(l, " n=", (int)rep->n);
++    if (rep->n == 0u) {
++        y35a_q46_field(l, " v=", rep->vote, 8u);
++        y35a_q46_field(l, " a=", rep->ahb, 8u);
++        y35a_q46_field(l, " q=", rep->apps, 8u);
++        y35a_q46_field(l, " rcg=", rep->rcg, 8u);
++        y35a_q46_field(l, " hw=", rep->hw_version, 8u);
++        y35a_q46_field(l, " p=", rep->pin14, 3u);
++        y35a_q46_field(l, "/", rep->pin15, 3u);
++        y35a_q46_field(l, " i2c=", rep->i2c_status, 8u);
++        return;
++    }
++    y35a_q46_puts(l, " r00=");
++    y35a_q46_smb_bytes(l, rep, 0u, 16u);
++    y35a_q46_puts(l, " r35=");
++    y35a_q46_smb_bytes(l, rep, 16u, 5u);
++    y35a_q46_puts(l, "/");
++    y35a_q46_smb_bytes(l, rep, 21u, 5u);
++    y35a_q46_puts(l, " r3d=");
++    y35a_q46_smb_bytes(l, rep, 26u, 1u);
++    if (rep->rc != Y35A_Q46_OK) y35a_q46_field(l, " i2c=", rep->i2c_status, 8u);
++}
++
++static inline void y35a_q46_tfa_format(y35a_q46_line_t *l, const y35a_q46_tfa_report_t *rep,
++                                       int id_requested)
++{
++    l->len = 0u;
++    y35a_q46_puts(l, "Y35A-TFA9897:");
++    y35a_q46_dec(l, " rc=", rep->rc);
++    y35a_q46_puts(l, " st=");
++    y35a_q46_puts(l, rep->stage);
++    y35a_q46_field(l, " cbcr=", rep->cbcr_before, 8u);
++    y35a_q46_field(l, ">", rep->cbcr_on, 8u);
++    y35a_q46_field(l, " rcg=", rep->rcg_before, 8u);
++    y35a_q46_field(l, ">", rep->rcg_after, 8u);
++    y35a_q46_field(l, " hw=", rep->hw_version, 8u);
++    if (!id_requested) return;
++    if (rep->have_rev1) {
++        y35a_q46_field(l, " rev=", rep->rev1, 4u);
++        if (rep->have_rev2) y35a_q46_field(l, "/", rep->rev2, 4u);
++        else y35a_q46_puts(l, "/----");
++        if (rep->have_status) y35a_q46_field(l, " sts=", rep->status, 4u);
++        else y35a_q46_puts(l, " sts=----");
++    } else {
++        y35a_q46_field(l, " p=", rep->pin22, 3u);
++        y35a_q46_field(l, "/", rep->pin23, 3u);
++        y35a_q46_field(l, " i2c=", rep->i2c_status, 8u);
++    }
++}
++
++/* ---- SMB358 -------------------------------------------------------------- */
++static inline int y35a_q46_smb_body(y35a_q46_run_t *r, y35a_q46_smb_report_t *rep)
++{
++    uint32_t clk_ctl;
++    uint32_t i;
++    int rc;
++
++    rc = y35a_q46_clocks(r, Y35A_Q46_QUP4_CBCR, &rep->vote, &rep->ahb, &rep->apps);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_rd(r, Y35A_Q46_QUP4_RCG_CFG, &rep->rcg);
++    if (rc != Y35A_Q46_OK) return rc;
++    clk_ctl = y35a_q46_clk_ctl(rep->rcg);
++    /* The pads are only read. A bus that was never muxed is reported, not fixed. */
++    rc = y35a_q46_rd(r, Y35A_Q46_TLMM_CFG(14), &rep->pin14);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_rd(r, Y35A_Q46_TLMM_CFG(15), &rep->pin15);
++    if (rc != Y35A_Q46_OK) return rc;
++    if ((rep->pin14 & Y35A_Q46_PIN_FUNC_MASK) != Y35A_Q46_PIN_FUNC_I2C ||
++        (rep->pin15 & Y35A_Q46_PIN_FUNC_MASK) != Y35A_Q46_PIN_FUNC_I2C) {
++        return Y35A_Q46_ERR_PINMUX;
++    }
++    rc = y35a_q46_se_rd(r, Y35A_Q46_SE_HW_VERSION, &rep->hw_version);
++    if (rc != Y35A_Q46_OK) return rc;
++    if (!y35a_q46_hw_version_ok(rep->hw_version)) return Y35A_Q46_ERR_HW_VERSION;
++    rc = y35a_q46_se_rd(r, Y35A_Q46_SE_I2C_STATUS, &rep->i2c_status);
++    if (rc != Y35A_Q46_OK) return rc;
++    if ((rep->i2c_status & Y35A_Q46_I2C_BUS_ACTIVE) != 0u) return Y35A_Q46_ERR_BUS_BUSY;
++
++    for (i = 0u; i < Y35A_Q46_SMB_READS; ++i) {
++        uint8_t byte = 0u;
++
++        rc = y35a_q46_clocks(r, Y35A_Q46_QUP4_CBCR, &rep->vote, &rep->ahb, &rep->apps);
++        if (rc != Y35A_Q46_OK) return rc;
++        rc = y35a_q46_read_reg(r, y35a_q46_smb_reg(i), 1u, clk_ctl, &byte);
++        if (rc != Y35A_Q46_OK) {
++            rep->i2c_status = r->last_i2c_status;
++            return rc;
++        }
++        rep->value[i] = byte;
++        rep->n = i + 1u;
++    }
++    return Y35A_Q46_OK;
++}
++
++static inline int y35a_q46_run_smb358(const y35a_q46_ops_t *ops, uint32_t mask,
++                                      y35a_q46_smb_report_t *rep, y35a_q46_run_t *r)
++{
++    static const y35a_q46_smb_report_t empty_report = {0};
++    static const y35a_q46_run_t empty_run = {0};
++
++    if (rep == NULL || r == NULL) return Y35A_Q46_ERR_DISABLED;
++    *rep = empty_report;
++    *r = empty_run;
++#if Y35A_L54_QUP46_ENABLE != 1
++    (void)ops;
++    (void)mask;
++    return rep->rc = Y35A_Q46_ERR_DISABLED;
++#else
++    if (ops == NULL || ops->read32 == NULL || ops->write32 == NULL || ops->delay_us == NULL) {
++        return rep->rc = Y35A_Q46_ERR_DISABLED;
++    }
++    if ((mask & Y35A_Q46_MASK_SMB358) == 0u) return rep->rc = Y35A_Q46_ERR_NOT_REQUESTED;
++    r->ops = ops;
++    r->probe = Y35A_Q46_PROBE_SMB358;
++    r->base = Y35A_Q46_QUP4_BASE;
++    r->addr7 = (uint8_t)Y35A_Q46_SMB_ADDR7;
++    rep->rc = y35a_q46_smb_body(r, rep);
++    /* Leave the controller idle, and only while its clocks are still on. */
++    if (r->se_written) {
++        uint32_t vote = 0u, ahb = 0u, apps = 0u;
++        if (y35a_q46_clocks(r, Y35A_Q46_QUP4_CBCR, &vote, &ahb, &apps) != Y35A_Q46_OK ||
++            y35a_q46_se_wr(r, Y35A_Q46_SE_SW_RESET, 1u) != Y35A_Q46_OK) {
++            if (rep->rc == Y35A_Q46_OK) rep->rc = Y35A_Q46_ERR_RESTORE;
++        }
++    }
++    return rep->rc;
++#endif
++}
++
++/* ---- QUP6 clock and TFA9897 ---------------------------------------------- */
++static inline int y35a_q46_rcg_is_xo(uint32_t cfg)
++{
++    return cfg == Y35A_Q46_RCG_CFG_XO || cfg == Y35A_Q46_RCG_CFG_XO_D1;
++}
++
++/* Root source 19.2 MHz. Reprogrammed only while the branch is off. */
++static inline int y35a_q46_qup6_rcg(y35a_q46_run_t *r, y35a_q46_tfa_report_t *rep,
++                                    int branch_off)
++{
++    uint32_t cmd = 0u;
++    uint32_t cfg = 0u;
++    uint32_t i;
++    int rc = y35a_q46_rd(r, Y35A_Q46_QUP6_RCG_CMD, &cmd);
++
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_rd(r, Y35A_Q46_QUP6_RCG_CFG, &cfg);
++    if (rc != Y35A_Q46_OK) return rc;
++    rep->rcg_before = cfg;
++    rep->rcg_after = cfg;
++    if (y35a_q46_rcg_is_xo(cfg) &&
++        (cmd & (Y35A_Q46_RCG_UPDATE | Y35A_Q46_RCG_DIRTY)) == 0u) {
++        return Y35A_Q46_OK; /* already 19.2 MHz: nothing to write */
++    }
++    if (!branch_off) return Y35A_Q46_ERR_RCG; /* somebody is using this root */
++    rc = y35a_q46_wr(r, Y35A_Q46_QUP6_RCG_CFG, Y35A_Q46_RCG_CFG_XO_D1);
++    if (rc != Y35A_Q46_OK) return rc;
++    rep->rcg_written = 1u;
++    rc = y35a_q46_wr(r, Y35A_Q46_QUP6_RCG_CMD,
++                     (cmd & Y35A_Q46_RCG_ROOT_EN) | Y35A_Q46_RCG_UPDATE);
++    if (rc != Y35A_Q46_OK) return rc;
++    for (i = 0u; i < Y35A_Q46_CLOCK_POLLS; ++i) {
++        rc = y35a_q46_rd(r, Y35A_Q46_QUP6_RCG_CMD, &cmd);
++        if (rc != Y35A_Q46_OK) return rc;
++        if ((cmd & Y35A_Q46_RCG_UPDATE) == 0u) break;
++        r->ops->delay_us(r->ops->ctx, 10u);
++    }
++    if ((cmd & (Y35A_Q46_RCG_UPDATE | Y35A_Q46_RCG_DIRTY)) != 0u) return Y35A_Q46_ERR_RCG;
++    rc = y35a_q46_rd(r, Y35A_Q46_QUP6_RCG_CFG, &rep->rcg_after);
++    if (rc != Y35A_Q46_OK) return rc;
++    return rep->rcg_after == Y35A_Q46_RCG_CFG_XO_D1 ? Y35A_Q46_OK : Y35A_Q46_ERR_RCG;
++}
++
++static inline int y35a_q46_tfa_pins(y35a_q46_run_t *r, y35a_q46_tfa_report_t *rep)
++{
++    uint32_t i;
++    int rc = y35a_q46_rd(r, Y35A_Q46_TLMM_CFG(22), &rep->pin22);
++
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_rd(r, Y35A_Q46_TLMM_CFG(23), &rep->pin23);
++    if (rc != Y35A_Q46_OK) return rc;
++    if ((rep->pin22 & Y35A_Q46_PIN_FUNC_MASK) == Y35A_Q46_PIN_FUNC_I2C &&
++        (rep->pin23 & Y35A_Q46_PIN_FUNC_MASK) == Y35A_Q46_PIN_FUNC_I2C) {
++        return Y35A_Q46_OK;
++    }
++    if (!r->pinmux_allowed) return Y35A_Q46_ERR_PINMUX;
++    /* Take over only a plain GPIO or an already-muxed I2C pad. */
++    for (i = 0u; i < 2u; ++i) {
++        const uint32_t cfg = i == 0u ? rep->pin22 : rep->pin23;
++        const uint32_t func = cfg & Y35A_Q46_PIN_FUNC_MASK;
++        if ((cfg & ~Y35A_Q46_PIN_CFG_BITS) != 0u ||
++            (func != 0u && func != Y35A_Q46_PIN_FUNC_I2C)) {
++            return Y35A_Q46_ERR_PINMUX;
++        }
++        r->saved_cfg[i] = cfg;
++    }
++    r->pins_saved = 1;
++    rep->pins_written = 1u;
++    rc = y35a_q46_wr(r, Y35A_Q46_TLMM_CFG(22), Y35A_Q46_PIN_I2C_CFG);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_wr(r, Y35A_Q46_TLMM_CFG(23), Y35A_Q46_PIN_I2C_CFG);
++    if (rc != Y35A_Q46_OK) return rc;
++    for (i = 0u; i < 2u; ++i) {
++        uint32_t v = 0u;
++        rc = y35a_q46_rd(r, Y35A_Q46_TLMM_CFG(22u + i), &v);
++        if (rc != Y35A_Q46_OK) return rc;
++        if ((v & Y35A_Q46_PIN_FUNC_MASK) != Y35A_Q46_PIN_FUNC_I2C) return Y35A_Q46_ERR_PINMUX;
++    }
++    return Y35A_Q46_OK;
++}
++
++static inline int y35a_q46_tfa_word(y35a_q46_run_t *r, y35a_q46_tfa_report_t *rep,
++                                    uint8_t reg, uint16_t *out, uint8_t *have)
++{
++    uint32_t vote = 0u, ahb = 0u, apps = 0u;
++    uint8_t wire[2] = {0u, 0u};
++    int rc = y35a_q46_clocks(r, Y35A_Q46_QUP6_CBCR, &vote, &ahb, &apps);
++
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_read_reg(r, reg, 2u, y35a_q46_clk_ctl(rep->rcg_after), wire);
++    if (rc != Y35A_Q46_OK) {
++        rep->i2c_status = r->last_i2c_status;
++        return rc;
++    }
++    *out = (uint16_t)(((uint32_t)wire[0] << 8) | wire[1]);
++    *have = 1u;
++    return Y35A_Q46_OK;
++}
++
++static inline int y35a_q46_tfa_body(y35a_q46_run_t *r, uint32_t mask,
++                                    y35a_q46_tfa_report_t *rep)
++{
++    uint32_t vote = 0u, ahb = 0u, apps = 0u;
++    uint32_t i;
++    int rc;
++
++    rep->stage = "gate";
++    rc = y35a_q46_rd(r, Y35A_Q46_GCC_AHB_VOTE, &vote);
++    if (rc != Y35A_Q46_OK) return rc;
++    if ((vote & Y35A_Q46_VOTE_BLSP1_AHB) == 0u) return Y35A_Q46_ERR_BUS_CLOCK;
++    rc = y35a_q46_rd(r, Y35A_Q46_GCC_AHB_CBCR, &ahb);
++    if (rc != Y35A_Q46_OK) return rc;
++    if ((ahb & Y35A_Q46_CBCR_CLK_OFF) != 0u) return Y35A_Q46_ERR_BUS_CLOCK;
++    /* Accept only the two expected branch words before writing near them. */
++    rc = y35a_q46_rd(r, Y35A_Q46_QUP6_CBCR, &rep->cbcr_before);
++    if (rc != Y35A_Q46_OK) return rc;
++    rep->cbcr_on = rep->cbcr_before;
++    if (rep->cbcr_before != Y35A_Q46_CBCR_CLK_OFF &&
++        rep->cbcr_before != Y35A_Q46_CBCR_ENABLE) {
++        return Y35A_Q46_ERR_CBCR;
++    }
++
++    rep->stage = "rcg";
++    rc = y35a_q46_qup6_rcg(r, rep, rep->cbcr_before == Y35A_Q46_CBCR_CLK_OFF);
++    if (rc != Y35A_Q46_OK) return rc;
++
++    rep->stage = "cbcr";
++    if (rep->cbcr_before != Y35A_Q46_CBCR_ENABLE) {
++        rep->clock_enabled_by_us = 1u; /* set first: cleanup always undoes it */
++        rc = y35a_q46_wr(r, Y35A_Q46_QUP6_CBCR, Y35A_Q46_CBCR_ENABLE);
++        if (rc != Y35A_Q46_OK) return rc;
++        for (i = 0u; i < Y35A_Q46_CLOCK_POLLS; ++i) {
++            rc = y35a_q46_rd(r, Y35A_Q46_QUP6_CBCR, &rep->cbcr_on);
++            if (rc != Y35A_Q46_OK) return rc;
++            if ((rep->cbcr_on & Y35A_Q46_CBCR_CLK_OFF) == 0u) break;
++            r->ops->delay_us(r->ops->ctx, 10u);
++        }
++    }
++    rc = y35a_q46_clocks(r, Y35A_Q46_QUP6_CBCR, &vote, &ahb, &apps);
++    if (rc != Y35A_Q46_OK) return rc == Y35A_Q46_ERR_APPS_CLOCK ? Y35A_Q46_ERR_CBCR : rc;
++
++    rep->stage = "hw";
++    rc = y35a_q46_se_rd(r, Y35A_Q46_SE_HW_VERSION, &rep->hw_version);
++    if (rc != Y35A_Q46_OK) return rc;
++    if (!y35a_q46_hw_version_ok(rep->hw_version)) return Y35A_Q46_ERR_HW_VERSION;
++    if ((mask & Y35A_Q46_MASK_TFA_ID) == 0u) return Y35A_Q46_OK;
++
++    rep->stage = "bus";
++    rc = y35a_q46_se_rd(r, Y35A_Q46_SE_I2C_STATUS, &rep->i2c_status);
++    if (rc != Y35A_Q46_OK) return rc;
++    if ((rep->i2c_status & Y35A_Q46_I2C_BUS_ACTIVE) != 0u) return Y35A_Q46_ERR_BUS_BUSY;
++
++    rep->stage = "pin";
++    rc = y35a_q46_tfa_pins(r, rep);
++    if (rc != Y35A_Q46_OK) return rc;
++
++    /* REV twice (the first doubles as the customary dummy read), then STATUS
++     * only if both agree and carry the TFA9897 family byte. */
++    rep->stage = "rev";
++    rc = y35a_q46_tfa_word(r, rep, (uint8_t)Y35A_Q46_TFA_REG_REV, &rep->rev1, &rep->have_rev1);
++    if (rc != Y35A_Q46_OK) return rc;
++    rc = y35a_q46_tfa_word(r, rep, (uint8_t)Y35A_Q46_TFA_REG_REV, &rep->rev2, &rep->have_rev2);
++    if (rc != Y35A_Q46_OK) return rc;
++    if (rep->rev1 != rep->rev2) return Y35A_Q46_ERR_REV_UNSTABLE;
++    if ((rep->rev2 & 0xffu) != Y35A_Q46_TFA_FAMILY) return Y35A_Q46_ERR_REV_MISMATCH;
++
++    rep->stage = "sts";
++    return y35a_q46_tfa_word(r, rep, (uint8_t)Y35A_Q46_TFA_REG_STATUS,
++                             &rep->status, &rep->have_status);
++}
++
++/* Reverse order: controller, pads, branch clock. The RCG stays on XO. */
++static inline int y35a_q46_tfa_cleanup(y35a_q46_run_t *r, const y35a_q46_tfa_report_t *rep)
++{
++    int bad = 0;
++    uint32_t v = 0u;
++
++    if (r->se_written) {
++        uint32_t vote = 0u, ahb = 0u, apps = 0u;
++        if (y35a_q46_clocks(r, Y35A_Q46_QUP6_CBCR, &vote, &ahb, &apps) != Y35A_Q46_OK ||
++            y35a_q46_se_wr(r, Y35A_Q46_SE_SW_RESET, 1u) != Y35A_Q46_OK) {
++            bad = 1;
++        }
++    }
++    if (r->pins_saved) {
++        uint32_t i;
++        for (i = 0u; i < 2u; ++i) {
++            if (y35a_q46_wr(r, Y35A_Q46_TLMM_CFG(22u + i), r->saved_cfg[i]) != Y35A_Q46_OK ||
++                y35a_q46_rd(r, Y35A_Q46_TLMM_CFG(22u + i), &v) != Y35A_Q46_OK ||
++                v != r->saved_cfg[i]) {
++                bad = 1;
++            }
++        }
++    }
++    if (rep->clock_enabled_by_us) {
++        if (y35a_q46_wr(r, Y35A_Q46_QUP6_CBCR, 0u) != Y35A_Q46_OK ||
++            y35a_q46_rd(r, Y35A_Q46_QUP6_CBCR, &v) != Y35A_Q46_OK ||
++            (v & Y35A_Q46_CBCR_ENABLE) != 0u) {
++            bad = 1;
++        }
++    }
++    return bad ? Y35A_Q46_ERR_RESTORE : Y35A_Q46_OK;
++}
++
++static inline int y35a_q46_run_tfa9897(const y35a_q46_ops_t *ops, uint32_t mask,
++                                       y35a_q46_tfa_report_t *rep, y35a_q46_run_t *r)
++{
++    static const y35a_q46_tfa_report_t empty_report = {0};
++    static const y35a_q46_run_t empty_run = {0};
++
++    if (rep == NULL || r == NULL) return Y35A_Q46_ERR_DISABLED;
++    *rep = empty_report;
++    *r = empty_run;
++    rep->stage = "gate";
++#if Y35A_L54_QUP46_ENABLE != 1
++    (void)ops;
++    (void)mask;
++    return rep->rc = Y35A_Q46_ERR_DISABLED;
++#else
++    if (ops == NULL || ops->read32 == NULL || ops->write32 == NULL || ops->delay_us == NULL) {
++        return rep->rc = Y35A_Q46_ERR_DISABLED;
++    }
++    if ((mask & (Y35A_Q46_MASK_QUP6_CLK | Y35A_Q46_MASK_TFA_ID)) == 0u) {
++        return rep->rc = Y35A_Q46_ERR_NOT_REQUESTED;
++    }
++    if ((mask & Y35A_Q46_MASK_QUP6_CLK) == 0u) return rep->rc = Y35A_Q46_ERR_NEEDS_CLK;
++    r->ops = ops;
++    r->probe = Y35A_Q46_PROBE_TFA9897;
++    r->base = Y35A_Q46_QUP6_BASE;
++    r->addr7 = (uint8_t)Y35A_Q46_TFA_ADDR7;
++    r->pinmux_allowed = (mask & Y35A_Q46_MASK_TFA_ID) != 0u &&
++                        (mask & Y35A_Q46_MASK_TFA_PINMUX) != 0u;
++    rep->rc = y35a_q46_tfa_body(r, mask, rep);
++    if (y35a_q46_tfa_cleanup(r, rep) != Y35A_Q46_OK && rep->rc == Y35A_Q46_OK) {
++        rep->rc = Y35A_Q46_ERR_RESTORE;
++    }
++    if (rep->rc == Y35A_Q46_OK) rep->stage = "done";
++    return rep->rc;
++#endif
++}
++
++/* ---- MMIO adapter ---------------------------------------------------------
++ * One mapping per 4 KiB page through the caller's ml_io_map wrapper. Host
++ * tests replace the load and store macros; the kernel keeps them.
++ */
++#ifndef Y35A_Q46_LOAD32
++#define Y35A_Q46_LOAD32(va) (*(const volatile uint32_t *)(va))
++#endif
++#ifndef Y35A_Q46_STORE32
++#if defined(__aarch64__) || defined(__arm64__)
++#define Y35A_Q46_STORE32(va, v) \
++    do { *(volatile uint32_t *)(va) = (v); __asm__ volatile("dsb sy" ::: "memory"); } while (0)
++#else
++#define Y35A_Q46_STORE32(va, v) (*(volatile uint32_t *)(va) = (v))
++#endif
++#endif
++
++#define Y35A_Q46_PAGES 12u /* 4 GCC, 4 TLMM, 2 QUP, 2 spare */
++
++typedef uintptr_t (*y35a_q46_map_fn)(uint32_t phys, uint32_t size);
++
++typedef struct y35a_q46_mmio {
++    y35a_q46_map_fn map;
++    uint32_t pa[Y35A_Q46_PAGES];
++    uintptr_t va[Y35A_Q46_PAGES];
++    uint32_t count;
++} y35a_q46_mmio_t;
++
++static inline uintptr_t y35a_q46_mmio_va(y35a_q46_mmio_t *m, uint32_t pa)
++{
++    const uint32_t page = pa & ~0xfffu;
++    uintptr_t base;
++    uint32_t i;
++
++    if (m == NULL || m->map == NULL || (pa & 3u) != 0u) return 0u;
++    for (i = 0u; i < m->count; ++i) {
++        if (m->pa[i] == page) return m->va[i] + (pa & 0xfffu);
++    }
++    if (m->count >= Y35A_Q46_PAGES) return 0u;
++    base = m->map(page, 0x1000u);
++    if (base == 0u) return 0u;
++    m->pa[m->count] = page;
++    m->va[m->count] = base;
++    ++m->count;
++    return base + (pa & 0xfffu);
++}
++
++static inline int y35a_q46_mmio_read32(void *ctx, uint32_t pa, uint32_t *value)
++{
++    const uintptr_t va = y35a_q46_mmio_va((y35a_q46_mmio_t *)ctx, pa);
++
++    if (va == 0u || value == NULL) return -1;
++    *value = Y35A_Q46_LOAD32(va);
++    return 0;
++}
++
++static inline int y35a_q46_mmio_write32(void *ctx, uint32_t pa, uint32_t value)
++{
++    const uintptr_t va = y35a_q46_mmio_va((y35a_q46_mmio_t *)ctx, pa);
++
++    if (va == 0u) return -1;
++    Y35A_Q46_STORE32(va, value);
++    return 0;
++}
++
++/* Run whatever the mask asks for and emit one line per probe that ran. */
++static inline void y35a_q46_run(const y35a_q46_ops_t *ops, uint32_t mask)
++{
++#if Y35A_L54_QUP46_ENABLE != 1
++    (void)ops;
++    (void)mask;
++#else
++    y35a_q46_run_t r;
++    y35a_q46_line_t line;
++
++    if (ops == NULL || ops->emit == NULL) return;
++    if ((mask & Y35A_Q46_MASK_SMB358) != 0u) {
++        y35a_q46_smb_report_t smb;
++        (void)y35a_q46_run_smb358(ops, mask, &smb, &r);
++        y35a_q46_smb_format(&line, &smb);
++        ops->emit(ops->ctx, line.text);
++    }
++    if ((mask & (Y35A_Q46_MASK_QUP6_CLK | Y35A_Q46_MASK_TFA_ID)) != 0u) {
++        y35a_q46_tfa_report_t tfa;
++        (void)y35a_q46_run_tfa9897(ops, mask, &tfa, &r);
++        y35a_q46_tfa_format(&line, &tfa, (mask & Y35A_Q46_MASK_TFA_ID) != 0u);
++        ops->emit(ops->ctx, line.text);
++    }
++#endif
++}
++
++#endif /* Y35A_LIVE54_QUP46_RO_V144_H */
+diff --git a/osfmk/arm/y35a_earlylog_route_v2_optionb.h b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+index 72eb53bf9f84..16d45bb823df 100644
+--- a/osfmk/arm/y35a_earlylog_route_v2_optionb.h
++++ b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+@@ -160,6 +160,9 @@ static const char *const y35a_route_head_prefixes[] = {
+ 	 * they cannot crowd out the other lines of the lock-once head. */
+ 	"Y35A-SPMI-APID:",
+ 	"Y35A-BATT:",
++	/* One line each per boot (y35a_l53 bits 0x100 and 0x40). */
++	"Y35A-SMB358:",
++	"Y35A-TFA9897:",
+ 	"JAP1 BEGIN",
+ 	"JAP1 TARGET",
+ 	"JAP1 END",

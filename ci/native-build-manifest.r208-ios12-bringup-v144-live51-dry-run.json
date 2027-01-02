@@ -702,6 +702,12 @@
         "path": "patches/xnu/native-y35a-earlylog-head-spmi-batt-v144.patch",
         "sha256": "f514deaa30d2ea981800096ee907d14fc5560d4efb155d4239d48d3333a9ec49",
         "target_tree": "xnu-source"
+      },
+      {
+        "order": 176,
+        "path": "patches/xnu/native-y35a-order176-live54-qup46-ro-v144.patch",
+        "sha256": "dfac600bb4294f83c8db2365f382a18a20f3d7933e811c29810f8cb44219be87",
+        "target_tree": "xnu-source"
       }
     ],
     "base": "r208-ios12-bringup-v144-dry-run",
@@ -1167,7 +1173,7 @@
       "sha256": "1596e9e26085ef4570a939bb344d2e4b4375851daefc027870aa61403b64cc81",
       "target_tree": "xnu-source"
     },
-    "patch_count": 176,
+    "patch_count": 177,
     "replaces": [],
     "tmark_roles": {
       "0xEF": "stxr_wzr_emul_count",
@@ -2294,6 +2300,12 @@
       "path": "patches/xnu/native-y35a-earlylog-head-spmi-batt-v144.patch",
       "sha256": "f514deaa30d2ea981800096ee907d14fc5560d4efb155d4239d48d3333a9ec49",
       "target_tree": "xnu-source"
+    },
+    {
+      "order": 176,
+      "path": "patches/xnu/native-y35a-order176-live54-qup46-ro-v144.patch",
+      "sha256": "dfac600bb4294f83c8db2365f382a18a20f3d7933e811c29810f8cb44219be87",
+      "target_tree": "xnu-source"
     }
   ],
   "phase1_artifact_receipts": {
@@ -2360,7 +2372,7 @@
     "retained_stub": "_y35a_try_pshold.dry_run"
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v144-live51-dry-run.json",
-  "source_provenance_sha256": "759de80a57054e7b57bef6293763bbf4bd3445db91318dfa3acc8ddb476842c1",
+  "source_provenance_sha256": "7a3c77ee87c8ac34a4c65931a916aac7a091b0e05e359a9c3eafdbc71dcb3385",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",
