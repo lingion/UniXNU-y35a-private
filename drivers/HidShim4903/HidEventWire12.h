@@ -488,7 +488,8 @@ class EdgeLatch {
     for (uint32_t i = 0; i < hidphaseb::kMaxContacts; ++i) id_[i] = 0;
   }
   // eventMask 0x27 (down, identity bit set): classify fresh from y and
-  // latch a non-zero result. eventMask 4 (move) / 3 (lift): reuse the
+  // always latch the result, 0 included, so a reused identity never
+  // inherits a stale slot. eventMask 4 (move) / 3 (lift): reuse the
   // latch for this identity if one exists, 0 otherwise; lift then frees
   // the slot. eventMask 0 (held): never annotated, never touches the
   // latch (matches serializeFrameEx's own held-child rule).
@@ -496,10 +497,8 @@ class EdgeLatch {
     if (eventMask == 0 || identity == 0) return 0;
     if (eventMask & hidphaseb::kDigitizerEventIdentity) {
       const uint32_t bits = edgeBandBitsForY(y);
-      if (bits) {
-        const int slot = findOrAlloc(identity);
-        if (slot >= 0) { id_[slot] = identity; bits_[slot] = bits; }
-      }
+      const int slot = findOrAlloc(identity);
+      if (slot >= 0) { id_[slot] = identity; bits_[slot] = bits; }
       return bits;
     }
     const int slot = find(identity);
