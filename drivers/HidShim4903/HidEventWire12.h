@@ -583,6 +583,7 @@ class DataQueueProducer {
     uint32_t *tailp = reinterpret_cast<uint32_t *>(mem_ + kQueueOffTail);
     const uint32_t head = __atomic_load_n(headp, __ATOMIC_ACQUIRE);
     const uint32_t tail = __atomic_load_n(tailp, __ATOMIC_RELAXED);
+    if (queueSize_ == 0 || head > queueSize_ || tail > queueSize_) return fail(isLift);
     if (dataSize > UINT32_MAX - kEntryHeaderBytes) return fail(isLift);
     const uint32_t entrySize = dataSize + kEntryHeaderBytes;
     uint8_t *q = mem_ + kQueueHeaderBytes;
@@ -601,7 +602,7 @@ class DataQueueProducer {
         return fail(isLift);
       }
     } else {
-      if (tail + entrySize < head) {
+      if (entrySize < head - tail) {
         writeEntry(q + tail, data, dataSize);
         newTail = tail + entrySize;
       } else {
