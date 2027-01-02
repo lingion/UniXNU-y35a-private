@@ -160,6 +160,40 @@ static void test_sample_end_to_end(void)
     CHECK(level == Y35A_TSENS_BRIDGE_LEVEL_1);
 }
 
+static void test_bus_fault_sentinel_rejected(void)
+{
+    struct fake_bus bus;
+    y35a_tsens_bridge_io io;
+    y35a_tsens_bridge_coeff coeff = { 1000, 0, 1 };
+    y35a_tsens_bridge_state state;
+    uint16_t raw = 0x155u;
+    int32_t mc = 0x4242;
+    int level = 0x9;
+    memset(&bus, 0, sizeof(bus));
+    io.read32 = fake_read32;
+    io.ctx = &bus;
+    y35a_tsens_bridge_state_init(&state);
+    bus.word = 0xFFFFFFFFu;
+    CHECK(y35a_tsens_bridge_read_code(1, 1, &io, 0, &raw) == Y35A_TSENS_BRIDGE_BUS_FAULT);
+    CHECK(raw == 0x155u);
+    CHECK(bus.calls == 1);
+    CHECK(y35a_tsens_bridge_sample(1, 1, &io, 1, &coeff, &state, &mc, &level) == Y35A_TSENS_BRIDGE_BUS_FAULT);
+    CHECK(mc == 0x4242);
+    CHECK(level == 0x9);
+    CHECK(state.level == Y35A_TSENS_BRIDGE_LEVEL_OK);
+    CHECK(bus.calls == 2);
+    bus.word = 0xFFFFFFFEu;
+    CHECK(y35a_tsens_bridge_read_code(1, 1, &io, 0, &raw) == Y35A_TSENS_BRIDGE_SUCCESS);
+    CHECK(raw == 0x3FEu);
+    bus.word = 0x3FFu;
+    CHECK(y35a_tsens_bridge_read_code(1, 1, &io, 0, &raw) == Y35A_TSENS_BRIDGE_SUCCESS);
+    CHECK(raw == 0x3FFu);
+    bus.word = 35u;
+    CHECK(y35a_tsens_bridge_sample(1, 1, &io, 2, &coeff, &state, &mc, &level) == Y35A_TSENS_BRIDGE_SUCCESS);
+    CHECK(mc == 35000);
+    CHECK(level == Y35A_TSENS_BRIDGE_LEVEL_OK);
+}
+
 int main(void)
 {
     test_gate_default_closed();
@@ -169,6 +203,7 @@ int main(void)
     test_throttle_ramp();
     test_throttle_boundaries();
     test_sample_end_to_end();
+    test_bus_fault_sentinel_rejected();
     if (failures != 0) {
         fprintf(stderr, "FAILED %u of %u checks\n", failures, checks);
         return 1;

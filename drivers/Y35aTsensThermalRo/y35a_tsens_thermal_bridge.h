@@ -30,10 +30,16 @@ enum {
     Y35A_TSENS_BRIDGE_READ_FAILED = -3004,
     Y35A_TSENS_BRIDGE_SLOT_OUT_OF_RANGE = -3005,
     Y35A_TSENS_BRIDGE_CODE_OUT_OF_RANGE = -3006,
-    Y35A_TSENS_BRIDGE_NO_COEFFICIENT = -3007
+    Y35A_TSENS_BRIDGE_NO_COEFFICIENT = -3007,
+    Y35A_TSENS_BRIDGE_BUS_FAULT = -3008
 };
 
 enum { Y35A_TSENS_BRIDGE_SENSOR_COUNT = 5 };
+
+/* 0xFFFFFFFF is the TSENS bus-fault sentinel (same value as
+ * Y35A_PD1502_TSENS_RAW_BUS_FAULT in y35a_pd1502_tsens_ro_v144.h). The whole
+ * 32-bit word is compared before the 10-bit code mask is applied. */
+#define Y35A_TSENS_BRIDGE_RAW_BUS_FAULT 0xFFFFFFFFu
 
 enum {
     Y35A_TSENS_BRIDGE_LEVEL_OK = 0,
@@ -98,6 +104,8 @@ static inline int y35a_tsens_bridge_read_code(int present, uint32_t value,
         return Y35A_TSENS_BRIDGE_UNBOUND;
     if (io->read32(io->ctx, y35a_tsens_bridge_status_address[slot], &word) != 0)
         return Y35A_TSENS_BRIDGE_READ_FAILED;
+    if (word == Y35A_TSENS_BRIDGE_RAW_BUS_FAULT)
+        return Y35A_TSENS_BRIDGE_BUS_FAULT;
     *raw_out = (uint16_t)(word & 0x3FFu);
     return Y35A_TSENS_BRIDGE_SUCCESS;
 }
