@@ -76,6 +76,9 @@ jobs:
             drivers/QcomTouch/Test/leftkey_host.cpp \
             drivers/HidShim4903/Test/hid_phaseb_host.cpp drivers/HidShim4903/Test/hid_wire12_host.cpp \
             drivers/HidShim4903/Test/hid_edge_latch_host.cpp \
+            drivers/HidShim4903/Test/hid_ring_trunc_host.cpp \
+            drivers/HidShim4903/Test/hid_queue_bounds_host.cpp \
+            drivers/QcomTouch/Test/scanpdt_bounds_host.cpp \
             drivers/QcomDisplay/Test/display_host.cpp; do
             out="$RUNNER_TEMP/$(basename "$suite" .cpp)"
             clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
