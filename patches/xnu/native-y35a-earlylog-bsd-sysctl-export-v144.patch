@@ -1,0 +1,258 @@
+diff --git a/osfmk/arm/y35a_earlylog_export_sysctl_v1.h b/osfmk/arm/y35a_earlylog_export_sysctl_v1.h
+index 8a0a0cf..f432d67 100644
+--- a/osfmk/arm/y35a_earlylog_export_sysctl_v1.h
++++ b/osfmk/arm/y35a_earlylog_export_sysctl_v1.h
+@@ -1,61 +1,15 @@
+-/* BQ draft, included once by debug.c inside its CONFIG_EMBEDDED/Y35A guard.
+- * This is a real handler plus registration draft, not proof of an XNU link.
+- * One root-only, read-only, default-off sysctl; no user request is an address.
++/*
++ * Retired in order 172 (native-y35a-earlylog-bsd-sysctl-export-v144.patch).
++ *
++ * Previously this header wrapped SYSCTL_PROC(_kern, OID_AUTO,
++ * y35a_earlylog_snapshot, ...) inside `#if CONFIG_BSD` and was included from
++ * osfmk/kern/debug.c (Mach layer, where CONFIG_BSD is unset/0). Clang dropped
++ * the entire sysctl handler/registration and dead-stripped the static export
++ * helpers from live52-boot3.img.
++ *
++ * Registration now lives in bsd/kern/kern_sysctl.c, calling non-static Mach
++ * export functions defined in osfmk/kern/debug.c.
+  */
+ #ifndef _ARM_Y35A_EARLYLOG_EXPORT_SYSCTL_V1_H_
+ #define _ARM_Y35A_EARLYLOG_EXPORT_SYSCTL_V1_H_
+-#if CONFIG_BSD
+-#include <sys/sysctl.h>
+-#include <sys/errno.h>
+-#include <sys/kauth.h>
+-
+-#define Y35A_EXPORT_SYSCTL_NAME "kern.y35a_earlylog_snapshot"
+-#define Y35A_EXPORT_WIRE_SIZE (8U + Y35A_EARLYLOG_REGION_SIZE)
+-
+-/* No 52 KiB kernel-stack object or heap allocation. Competing requests fail
+- * EAGAIN; this flag is never waited on and is not held by any writer. */
+-static y35a_export_snap_t y35a_earlylog_sysctl_snap;
+-static uint32_t y35a_earlylog_sysctl_busy;
+-
+-static int
+-y35a_earlylog_sysctl_snapshot SYSCTL_HANDLER_ARGS
+-{
+-    uint32_t expected = 0;
+-    uint8_t id_le[8];
+-    unsigned i;
+-    int rc;
+-    (void)oidp; (void)arg1; (void)arg2;
+-    if (req->newptr != 0 || req->newlen != 0) return EPERM;
+-    if (!kauth_cred_issuser(kauth_cred_get())) return EPERM;
+-    if (!y35a_earlylog_export_ready()) return ENXIO;
+-    if (req->oldptr == 0) return SYSCTL_OUT(req, NULL, Y35A_EXPORT_WIRE_SIZE);
+-    /* Exact envelope only. Do not accept the sysctl partial-buffer convention. */
+-    if (req->oldidx > req->oldlen ||
+-        Y35A_EXPORT_WIRE_SIZE > req->oldlen - req->oldidx) return ENOMEM;
+-    if (!__atomic_compare_exchange_n(&y35a_earlylog_sysctl_busy, &expected,
+-            1U, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return EAGAIN;
+-    rc = y35a_earlylog_export_snapshot(&y35a_earlylog_sysctl_snap);
+-    if (rc == Y35A_EXPORT_OK) {
+-        for (i = 0; i < 8; i++)
+-            id_le[i] = (uint8_t)(y35a_earlylog_sysctl_snap.snap_id >> (i * 8U));
+-        rc = SYSCTL_OUT(req, id_le, sizeof(id_le));
+-        if (rc == 0) rc = SYSCTL_OUT(req, y35a_earlylog_sysctl_snap.bytes,
+-                                    Y35A_EARLYLOG_REGION_SIZE);
+-    } else if (rc == Y35A_EXPORT_EGATE) {
+-        rc = ENXIO;
+-    } else if (rc == Y35A_EXPORT_EAGAIN) {
+-        rc = EAGAIN;
+-    } else {
+-        rc = EINVAL;
+-    }
+-    __atomic_store_n(&y35a_earlylog_sysctl_busy, 0U, __ATOMIC_RELEASE);
+-    return rc;
+-}
+-
+-SYSCTL_DECL(_kern);
+-SYSCTL_PROC(_kern, OID_AUTO, y35a_earlylog_snapshot,
+-    CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
+-    0, 0, y35a_earlylog_sysctl_snapshot, "S,y35a_earlylog_snapshot_v1",
+-    "Y35A readonly earlylog: LE64 generation followed by 53332 bytes");
+-#endif /* CONFIG_BSD */
+ #endif
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index 8d2d184..5d93f5e 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -440,7 +440,18 @@ y35a_earlylog_line_unlock(void *context)
+     y35a_earlylog_unlock();
+ }
+ 
+-static int
++_Static_assert(Y35A_EARLYLOG_REGION_SIZE == 53332U,
++    "Option-B region size mismatch with BSD sysctl export");
++_Static_assert(Y35A_EXPORT_OK == 0 && Y35A_EXPORT_EGATE == 1 && Y35A_EXPORT_EAGAIN == 5,
++    "Option-B export status ABI mismatch with BSD sysctl export");
++
++int y35a_earlylog_export_ready(void);
++int y35a_earlylog_export_snapshot(y35a_export_snap_t *snap);
++int y35a_earlylog_export_acquire_snapshot(const uint8_t **out_bytes,
++    size_t *out_len, uint64_t *out_snap_id);
++void y35a_earlylog_export_release_snapshot(void);
++
++int
+ y35a_earlylog_export_ready(void)
+ {
+     return __atomic_load_n(&y35a_earlylog_export_arg, __ATOMIC_ACQUIRE) != 0 &&
+@@ -452,7 +463,7 @@ y35a_earlylog_export_ready(void)
+  * Read/copy committed lines only: pending bytes stay in the sidecar until
+  * newline or a writer finalize checkpoint. Snapshot never writes live RAM;
+  * finalize private CRCs after restoring interrupts. */
+-static int
++int
+ y35a_earlylog_export_snapshot(y35a_export_snap_t *snap)
+ {
+     y35a_export_gate_t gate = {0, {0, 0, 0}};
+@@ -477,7 +488,49 @@ y35a_earlylog_export_snapshot(y35a_export_snap_t *snap)
+     return rc == Y35A_EXPORT_OK ? y35a_export_finish(snap) : rc;
+ }
+ 
+-#include <arm/y35a_earlylog_export_sysctl_v1.h>
++/* Single static RAM staging buffer (zero kernel-stack or heap allocation).
++ * Owned by Mach so BSD (bsd/kern/kern_sysctl.c) needs no osfmk/arm headers.
++ * Competing readers fail EAGAIN; this flag is never waited on and is never
++ * held by any writer. */
++static y35a_export_snap_t y35a_earlylog_export_snap;
++static uint32_t y35a_earlylog_export_busy;
++
++int
++y35a_earlylog_export_acquire_snapshot(const uint8_t **out_bytes,
++    size_t *out_len, uint64_t *out_snap_id)
++{
++    uint32_t expected = 0U;
++    int rc;
++
++    if (out_bytes == NULL || out_len == NULL || out_snap_id == NULL) {
++        return Y35A_EXPORT_EINVAL;
++    }
++    *out_bytes = NULL;
++    *out_len = 0U;
++    *out_snap_id = 0U;
++    if (!y35a_earlylog_export_ready()) {
++        return Y35A_EXPORT_EGATE;
++    }
++    if (!__atomic_compare_exchange_n(&y35a_earlylog_export_busy, &expected,
++            1U, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
++        return Y35A_EXPORT_EAGAIN;
++    }
++    rc = y35a_earlylog_export_snapshot(&y35a_earlylog_export_snap);
++    if (rc != Y35A_EXPORT_OK) {
++        __atomic_store_n(&y35a_earlylog_export_busy, 0U, __ATOMIC_RELEASE);
++        return rc;
++    }
++    *out_bytes = y35a_earlylog_export_snap.bytes;
++    *out_len = Y35A_EARLYLOG_REGION_SIZE;
++    *out_snap_id = y35a_earlylog_export_snap.snap_id;
++    return Y35A_EXPORT_OK;
++}
++
++void
++y35a_earlylog_export_release_snapshot(void)
++{
++    __atomic_store_n(&y35a_earlylog_export_busy, 0U, __ATOMIC_RELEASE);
++}
+ 
+ static void
+ y35a_earlylog_finalize_once_locked(void)
+diff --git a/bsd/kern/kern_sysctl.c b/bsd/kern/kern_sysctl.c
+index e79cf7b..9f5e68e 100644
+--- a/bsd/kern/kern_sysctl.c
++++ b/bsd/kern/kern_sysctl.c
+@@ -3974,6 +3974,92 @@
+ 
+ #endif
+ 
++#if defined(XNU_Y35A_A53) && XNU_Y35A_A53 && !defined(__ARM_16K_PG__)
++/*
++ * Option-B read-only earlylog snapshot (order 172).
++ * Moved here from osfmk/arm/y35a_earlylog_export_sysctl_v1.h because
++ * osfmk/kern/debug.c compiles without CONFIG_BSD, which dropped
++ * SYSCTL_PROC(_kern, OID_AUTO, y35a_earlylog_snapshot, ...) from
++ * live52-boot3.img. BSD does not have osfmk/arm on its include path, so
++ * the Mach layer exports a header-free C ABI.
++ */
++#define Y35A_EARLYLOG_REGION_SIZE_V1  53332U
++#define Y35A_EARLYLOG_WIRE_SIZE_V1    (8U + Y35A_EARLYLOG_REGION_SIZE_V1)
++#define Y35A_EARLYLOG_EXPORT_OK_V1      0
++#define Y35A_EARLYLOG_EXPORT_EGATE_V1   1
++#define Y35A_EARLYLOG_EXPORT_EAGAIN_V1  5
++
++extern int y35a_earlylog_export_ready(void);
++extern int y35a_earlylog_export_acquire_snapshot(const uint8_t **out_bytes,
++    size_t *out_len, uint64_t *out_snap_id);
++extern void y35a_earlylog_export_release_snapshot(void);
++
++STATIC int
++y35a_earlylog_sysctl_snapshot SYSCTL_HANDLER_ARGS
++{
++    const uint8_t *bytes = NULL;
++    size_t bytes_len = 0;
++    uint64_t snap_id = 0;
++    uint8_t id_le[8];
++    unsigned i;
++    int rc;
++
++    (void)oidp;
++    (void)arg1;
++    (void)arg2;
++    if (req->newptr != USER_ADDR_NULL || req->newlen != 0) {
++        return EPERM;
++    }
++    if (req->p == NULL || !proc_is64bit(req->p)) {
++        return EPERM;
++    }
++    if (!kauth_cred_issuser(kauth_cred_get())) {
++        return EPERM;
++    }
++    if (!y35a_earlylog_export_ready()) {
++        return ENXIO;
++    }
++    if (req->oldptr == USER_ADDR_NULL) {
++        return SYSCTL_OUT(req, NULL, Y35A_EARLYLOG_WIRE_SIZE_V1);
++    }
++    /* Exact envelope only. Reject partial-buffer reads. */
++    if (req->oldidx > req->oldlen ||
++        Y35A_EARLYLOG_WIRE_SIZE_V1 > req->oldlen - req->oldidx) {
++        return ENOMEM;
++    }
++    rc = y35a_earlylog_export_acquire_snapshot(&bytes, &bytes_len, &snap_id);
++    if (rc != Y35A_EARLYLOG_EXPORT_OK_V1) {
++        if (rc == Y35A_EARLYLOG_EXPORT_EGATE_V1) {
++            return ENXIO;
++        }
++        if (rc == Y35A_EARLYLOG_EXPORT_EAGAIN_V1) {
++            return EAGAIN;
++        }
++        return EINVAL;
++    }
++    if (bytes == NULL || bytes_len != Y35A_EARLYLOG_REGION_SIZE_V1) {
++        y35a_earlylog_export_release_snapshot();
++        return EINVAL;
++    }
++    for (i = 0; i < 8U; i++) {
++        id_le[i] = (uint8_t)(snap_id >> (i * 8U));
++    }
++    rc = SYSCTL_OUT(req, id_le, sizeof(id_le));
++    if (rc == 0) {
++        rc = SYSCTL_OUT(req, bytes, Y35A_EARLYLOG_REGION_SIZE_V1);
++    }
++    y35a_earlylog_export_release_snapshot();
++    return rc;
++}
++
++SYSCTL_DECL(_kern);
++SYSCTL_PROC(_kern, OID_AUTO, y35a_earlylog_snapshot,
++    CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
++    0, 0, y35a_earlylog_sysctl_snapshot,
++    "S,y35a_earlylog_snapshot_v1",
++    "Y35A readonly earlylog: LE64 generation followed by 53332 bytes");
++#endif /* XNU_Y35A_A53 && !__ARM_16K_PG__ */
++
+ #if CONFIG_EMBEDDED
+ extern int y35a_exec_trace_on(void);
+ 

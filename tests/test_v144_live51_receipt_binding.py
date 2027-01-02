@@ -26,13 +26,13 @@ def issue(proof, manifest):
 
 def test_receipt_locates_live51_by_identity_instead_of_tail(proof, tmp_path):
     document, manifest = altered_manifest(proof, tmp_path)
-    document["patches"].append(dict(order=172, path="future.patch",
+    document["patches"].append(dict(order=173, path="future.patch",
                                     sha256="f" * 64, target_tree="xnu-source"))
     manifest.write_text(json.dumps(document))
     assert issue(proof, manifest)["status"] == "PASS"
 
 
-@pytest.mark.parametrize("order", [169, 170, 171])
+@pytest.mark.parametrize("order", [169, 170, 171, 172])
 @pytest.mark.parametrize("mutation", ["missing", "sha256", "path", "order",
                                       "target_tree", "duplicate"])
 def test_receipt_rejects_unbound_live51_fg_or_fp(proof, tmp_path, order, mutation):
