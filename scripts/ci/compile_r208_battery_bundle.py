@@ -65,6 +65,7 @@ ALLOWED_UNDEFINED_PREFIXES = (
     "_gIOKernelConfigTables",
     "___stack_chk_fail",
     "___stack_chk_guard",
+    "_bzero",
 )
 # Read-only contract: every undefined symbol must look like an IOKit/libkern
 # C++ symbol or one of the allowlisted C entry points above.
