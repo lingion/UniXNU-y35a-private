@@ -237,9 +237,9 @@ unsigned scanPdt(X &x, FnDesc *fns, unsigned max_fns) {
                              // tracked explicitly: reading addr after the
                              // for-step would underflow (0xe9 - 6) when
                              // the very first slot terminates page 0.
-    for (uint16_t addr = PDT_START; addr >= PDT_END; addr -= PDT_ENTRY_SIZE) {
+    for (int addr = PDT_START; addr >= PDT_END; addr -= int(PDT_ENTRY_SIZE)) {
       uint8_t buf[PDT_ENTRY_SIZE + 1];  // byte 6 is the legacy reserved
-      if (!x.readBlock(page_start + addr, buf, PDT_ENTRY_SIZE)) return nfns;
+      if (!x.readBlock(uint16_t(page_start + addr), buf, PDT_ENTRY_SIZE)) return nfns;
       PdtEntry e;
       decodePdt(buf, e);
       if (e.function_number == 0x00 || e.function_number == 0xff) break;
