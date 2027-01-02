@@ -113,6 +113,32 @@ LIVE52D_REBIND = {
 }
 
 
+# live55 supersedes Display (SPMI wait-for-DONE) and Battery (SMB358 sampling).
+# Both bundles were produced from one commit of the live55 branch; the Battery
+# sources of that commit also stand on feat/v144-batt-smb358-xnu-verify.
+LIVE55_REBIND_VERSION = "live55-pin-rebind-v1"
+LIVE55_HEAD = "e048f8ae77299d8235ed6d41d344c8986cca9bbf"
+LIVE55_BRANCH = "feat/v144-live55-batt-spmi-ci"
+LIVE55_REBIND = {
+    "battery": dict(
+        head_sha=LIVE55_HEAD, head_branch=LIVE55_BRANCH,
+        run_id=53298809075, name="r208-battery-bundle-53298809075", artifact_id=18466022787,
+        artifact_zip_digest="sha256:776ad3d4bea675725cdefe60ef58650e3d125b24ef9750f3ddc1b4b8b9eff5a3",
+        artifact_size_bytes=26695, created_at="2027-01-02T12:46:54Z", workflow_name="R208 battery validation",
+        archive=dict(name="libQcomBattery.a", sha256="9c2ab0bb6531408cf09aa2b380e5b79950d283ea0054808eca8cc9cf9dbd2442", size=56512),
+        bundle_manifest=dict(path="driver-bundle.json", sha256="6c8d5107e69252d7037840052c9190a26fc4705a1235de597576108accb820d0", size=15725),
+    ),
+    "display": dict(
+        head_sha=LIVE55_HEAD, head_branch=LIVE55_BRANCH,
+        run_id=53298809158, name="r208-display-bundle-53298809158", artifact_id=18465764877,
+        artifact_zip_digest="sha256:326bd74918b8ffeaa9a158a33a27456be2299bcd8c160e05d3203c0d2cace95e",
+        artifact_size_bytes=80767, created_at="2027-01-02T12:44:13Z", workflow_name="R208 display validation",
+        archive=dict(name="libQcomDisplay.a", sha256="61ed31adcdbe00e9401c3dd9d5bf4c3deea779a489429ff3e1c82c39e1b4b0a2", size=192960),
+        bundle_manifest=dict(path="driver-bundle.json", sha256="f79967d1718844a4ffe4ac79529009c9ca7971bb7c861da7e78719b7bb72a1d9", size=4535),
+    ),
+}
+
+
 def rebind_channel(rebound, channel, pin, head_sha, head_branch):
     artifact = copy.deepcopy(rebound[channel + "_driver_artifact"])
     artifact.update(run_id=pin["run_id"], name=pin["name"], artifact_name=pin["name"],
@@ -147,6 +173,13 @@ def live52d_rebind(document):
     return rebound
 
 
+def live55_rebind(document):
+    rebound = copy.deepcopy(document)
+    for channel, pin in LIVE55_REBIND.items():
+        rebind_channel(rebound, channel, pin, pin["head_sha"], pin["head_branch"])
+    return rebound
+
+
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -175,7 +208,7 @@ def validate(root, manifest, archive, digest, earlylog_default_on):
             required_earlylog_default_on=1, compile_gate="Y35A_LIVE51_RO_PROBES_V144_ENABLE=1",
             runtime_token="y35a_live51_ro=1", read_transports=LIVE51_READ_TRANSPORTS,
             device_run_allowed=False)
-        wanted = live52d_rebind(live52c_rebind(live52_rebind(wanted)))
+        wanted = live55_rebind(live52d_rebind(live52c_rebind(live52_rebind(wanted))))
         if kind == "native-build-manifest":
             wanted["source_provenance_sha256"] = sha(root / PROVENANCE)
         actual = json.loads((root / output).read_text())
@@ -183,7 +216,7 @@ def validate(root, manifest, archive, digest, earlylog_default_on):
             raise ValueError(output + ": differs from the frozen parent plus the live51 extensions")
     return dict(result, patch_count=EXTENSION_COUNT, earlylog_default_on=1, live51_read_transports=LIVE51_READ_TRANSPORTS,
         live52_pin_rebind=LIVE52_REBIND_VERSION, live52c_pin_rebind=LIVE52C_REBIND_VERSION,
-        live52d_pin_rebind=LIVE52D_REBIND_VERSION)
+        live52d_pin_rebind=LIVE52D_REBIND_VERSION, live55_pin_rebind=LIVE55_REBIND_VERSION)
 
 
 def main():

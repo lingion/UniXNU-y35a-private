@@ -95,27 +95,27 @@
   "battery_driver_artifact": {
     "archive": {
       "name": "libQcomBattery.a",
-      "sha256": "333e23efbe157571237057267922fa70970a3769761734f3e5ce6953522aa238",
-      "size": 45352
+      "sha256": "9c2ab0bb6531408cf09aa2b380e5b79950d283ea0054808eca8cc9cf9dbd2442",
+      "size": 56512
     },
-    "artifact_id": 18450928753,
-    "artifact_name": "r208-battery-bundle-53262685909",
-    "artifact_size_bytes": 20548,
-    "artifact_zip_digest": "sha256:e5aebfafb08bc1610863a1eaf4de07d7003e7e0f1210c91a81478d2824231194",
+    "artifact_id": 18466022787,
+    "artifact_name": "r208-battery-bundle-53298809075",
+    "artifact_size_bytes": 26695,
+    "artifact_zip_digest": "sha256:776ad3d4bea675725cdefe60ef58650e3d125b24ef9750f3ddc1b4b8b9eff5a3",
     "bundle_manifest": {
       "path": "driver-bundle.json",
-      "sha256": "66d1152045a2924d4e4bd783e50b02adc7e0fdb3c7042633f021536da6312f69",
-      "size": 15023
+      "sha256": "6c8d5107e69252d7037840052c9190a26fc4705a1235de597576108accb820d0",
+      "size": 15725
     },
     "components": [
       "QcomBattery"
     ],
-    "created_at": "2027-01-02T06:55:20Z",
-    "head_branch": "feat/v144-batt-t1-xnu-verify",
-    "head_sha": "1240691c03772d51dae67528f321d6ed641c8c3b",
-    "name": "r208-battery-bundle-53262685909",
-    "run_id": 53262685909,
-    "source_sha": "1240691c03772d51dae67528f321d6ed641c8c3b",
+    "created_at": "2027-01-02T12:46:54Z",
+    "head_branch": "feat/v144-live55-batt-spmi-ci",
+    "head_sha": "e048f8ae77299d8235ed6d41d344c8986cca9bbf",
+    "name": "r208-battery-bundle-53298809075",
+    "run_id": 53298809075,
+    "source_sha": "e048f8ae77299d8235ed6d41d344c8986cca9bbf",
     "workflow_name": "R208 battery validation"
   },
   "build_policy": {
@@ -170,29 +170,29 @@
   "display_driver_artifact": {
     "archive": {
       "name": "libQcomDisplay.a",
-      "sha256": "74435057e6f005c6d5027a44fc41dd55f12417a56f60331f22d7a77b13e24e56",
-      "size": 190728
+      "sha256": "61ed31adcdbe00e9401c3dd9d5bf4c3deea779a489429ff3e1c82c39e1b4b0a2",
+      "size": 192960
     },
-    "artifact_id": 18459589360,
-    "artifact_name": "r208-display-bundle-53284592268",
-    "artifact_size_bytes": 79950,
-    "artifact_zip_digest": "sha256:1e1985e0529667f455720520c735d87a599cb1e99b0eca732571e080d5d122e2",
+    "artifact_id": 18465764877,
+    "artifact_name": "r208-display-bundle-53298809158",
+    "artifact_size_bytes": 80767,
+    "artifact_zip_digest": "sha256:326bd74918b8ffeaa9a158a33a27456be2299bcd8c160e05d3203c0d2cace95e",
     "bundle_manifest": {
       "path": "driver-bundle.json",
-      "sha256": "f41dcd5ed537321ae7b5e3d7c736a0309b92f672473f6d96bb1f690a0d6a2d4d",
+      "sha256": "f79967d1718844a4ffe4ac79529009c9ca7971bb7c861da7e78719b7bb72a1d9",
       "size": 4535
     },
     "components": [
       "QcomDisplay",
       "QcomIOSurface"
     ],
-    "created_at": "2027-01-02T10:30:31Z",
-    "head_branch": "feat/v144-display-unified-ci-verify",
-    "head_sha": "eaf089d70e8b4ef3ca036b4d4eb12f010930e129",
-    "name": "r208-display-bundle-53284592268",
+    "created_at": "2027-01-02T12:44:13Z",
+    "head_branch": "feat/v144-live55-batt-spmi-ci",
+    "head_sha": "e048f8ae77299d8235ed6d41d344c8986cca9bbf",
+    "name": "r208-display-bundle-53298809158",
     "order": 102,
-    "run_id": 53284592268,
-    "source_sha": "eaf089d70e8b4ef3ca036b4d4eb12f010930e129",
+    "run_id": 53298809158,
+    "source_sha": "e048f8ae77299d8235ed6d41d344c8986cca9bbf",
     "workflow_name": "R208 display validation"
   },
   "driver_artifact": {
@@ -809,13 +809,13 @@
     "driver_pins": {
       "audio_commit": "d8e2b96c54f16668f090826edb07388ed7c7b913",
       "audio_run_id": 53242456015,
-      "battery_commit": "1240691c03772d51dae67528f321d6ed641c8c3b",
-      "battery_run_id": 53262685909,
+      "battery_commit": "e048f8ae77299d8235ed6d41d344c8986cca9bbf",
+      "battery_run_id": 53298809075,
       "camera_commit": "371085883601fafcf59d571bf7561dc4c443caec",
       "camera_run_id": 53121756387,
       "commit": "371085883601fafcf59d571bf7561dc4c443caec",
-      "display_commit": "eaf089d70e8b4ef3ca036b4d4eb12f010930e129",
-      "display_run_id": 53284592268,
+      "display_commit": "e048f8ae77299d8235ed6d41d344c8986cca9bbf",
+      "display_run_id": 53298809158,
       "gpu_commit": "2815049e793ba6a4416a3cac8a3b38bc190cb4c7",
       "gpu_run_id": 53147045029,
       "input_commit": "5948f3aff47d7adc0d15453c1e5e178db2dd900f",
