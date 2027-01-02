@@ -108,6 +108,7 @@ class NativeDisplay : public IOMobileFramebuffer {
   uint8_t clkSetS2Orig = 0, clkSetS2Now = 0;
   uint32_t clkSetMhzBefore = 0, clkSetMhzAfter = 0;
   uint32_t clkSetRcfgNow = 0, clkSetPllStNow = 0;
+  displaycore::SpmiDiag clkSetSpmiDiag = {};
   // Shared concurrent clients (no exclusive open). All guarded by gate.
   uint32_t activeClients = 0;
   IOMobileFramebufferUserClient *clients[kMaxDisplayClients] = {};

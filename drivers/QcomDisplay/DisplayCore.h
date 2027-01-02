@@ -1473,6 +1473,326 @@ inline bool a53VoltageRampSafe(uint32_t s2Uv, uint32_t targetUv, uint32_t l3Uv) 
          targetUv >= s2Uv && l3Uv >= targetUv;
 }
 
+// v145: Stock-aligned SPMI arbiter v2 DONE-first polling + bounded -EBUSY
+// read retry + verify-before-rewrite write contract (AGY-H54 / AGY-H55).
+constexpr uint32_t kSpmiPollLimit = 1000u;
+constexpr uint32_t kSpmiReadMaxRetries = 3u;   // up to 4 total obsrvr reads
+constexpr uint32_t kSpmiWriteMaxRetries = 2u;  // up to 3 total writes
+constexpr uint8_t kSpmiS2MaxVset = 0x49u;      // dtb10 ldoa3 max 1.2875 V
+constexpr uint8_t kSpmiS2MaxStep = 2u;         // max +25 mV per step
+
+enum class SpmiPhase : uint8_t { ReadPmic = 0, Wr = 1, Rb = 2, VregOk = 3 };
+enum class SpmiOutcome : uint8_t { Ok = 0, Denied = 1, Failure = 2, Dropped = 3, Timeout = 4 };
+
+inline const char *spmiPhaseName(SpmiPhase phase) {
+  switch (phase) {
+    case SpmiPhase::ReadPmic: return "rdpmic";
+    case SpmiPhase::Wr: return "wr";
+    case SpmiPhase::Rb: return "rb";
+    case SpmiPhase::VregOk: return "vregok";
+    default: return "unk";
+  }
+}
+
+struct SpmiPollResult {
+  SpmiOutcome outcome = SpmiOutcome::Timeout;
+  uint32_t rawSt32 = 0u;
+  uint32_t polls = 0u;
+  bool done = false;
+};
+
+struct SpmiDiag {
+  SpmiPhase phase = SpmiPhase::Wr;
+  uint32_t step = 0u;
+  uint32_t tryNo = 0u;
+  uint32_t polls = 0u;
+  bool done = false;
+  uint32_t rawSt32 = 0u;
+  uint8_t prevVs = 0u;
+  uint8_t nextVs = 0u;
+  uint8_t hwVs = 0u;
+  bool probeOk = false;
+  bool hwVsetUnknown = false;
+  bool valid = false;
+};
+
+struct SpmiStepResult {
+  uint32_t rc = 0u;         // 0=OK, 0x2x=wr, 0x3x=rb, 0x4x=vregok, 0x52=guard
+  uint8_t rb = 0u;          // measured 0x41 value when probeOk
+  uint8_t st1 = 0u;         // measured 0x08 value when vregok read succeeded
+  bool probeOk = false;
+  bool noRollback = false;
+  SpmiDiag diag = {};
+};
+
+// Matches stock pmic_arb_wait_for_done (0xc04b9f90) priority after bit0 DONE:
+// bit2 DENIED (-EPERM) -> bit1 FAILURE (-EIO) -> bit3 DROPPED (-EBUSY) -> OK.
+inline SpmiOutcome spmiClassifyStatus(bool done, uint32_t rawSt32) {
+  if (!done) return SpmiOutcome::Timeout;
+  if (rawSt32 & 0x4u) return SpmiOutcome::Denied;
+  if (rawSt32 & 0x2u) return SpmiOutcome::Failure;
+  if (rawSt32 & 0x8u) return SpmiOutcome::Dropped;
+  return SpmiOutcome::Ok;
+}
+
+template <typename ReadStatusFn, typename DelayUsFn>
+inline SpmiPollResult spmiPollDone(ReadStatusFn &&readStatus, DelayUsFn &&delayUs,
+                                   uint32_t maxPolls = kSpmiPollLimit) {
+  SpmiPollResult r;
+  for (uint32_t p = 0u; p < maxPolls; ++p) {
+    const uint32_t st = readStatus();
+    r.rawSt32 = st;
+    r.polls = p + 1u;
+    if ((st & 0x1u) != 0u) {
+      r.done = true;
+      r.outcome = spmiClassifyStatus(true, st);
+      return r;
+    }
+    delayUs(1u);
+  }
+  r.done = false;
+  r.outcome = SpmiOutcome::Timeout;
+  return r;
+}
+
+// Strict 0x9 (DONE | DROPPED) only; DENIED (0x4), FAILURE (0x2), and TIMEOUT
+// (bit0 == 0) never retry.
+inline bool spmiIsRetryableBusy(const SpmiPollResult &r) {
+  return r.done && r.outcome == SpmiOutcome::Dropped &&
+         (r.rawSt32 & 0xfu) == 0x9u;
+}
+
+inline uint32_t spmiReadRetryBackoffUs(uint32_t tryNo) {
+  static const uint32_t kBackoff[kSpmiReadMaxRetries] = {50u, 100u, 200u};
+  return (tryNo < kSpmiReadMaxRetries) ? kBackoff[tryNo] : 0u;
+}
+
+inline uint32_t spmiWriteRetryBackoffUs(uint32_t tryNo) {
+  static const uint32_t kBackoff[kSpmiWriteMaxRetries] = {100u, 250u};
+  return (tryNo < kSpmiWriteMaxRetries) ? kBackoff[tryNo] : 0u;
+}
+
+inline bool spmiRewriteGuardOk(uint8_t prevVs, uint8_t nextVs,
+                               uint8_t targetVs, uint32_t l3Uv) {
+  if (nextVs < prevVs) return false;
+  if (nextVs > targetVs) return false;
+  if (targetVs > kSpmiS2MaxVset) return false;
+  if (uint32_t(nextVs - prevVs) > uint32_t(kSpmiS2MaxStep)) return false;
+  const uint32_t targetUv = ultSmpsMicrovolts(0u, targetVs);
+  const uint32_t nextUv = ultSmpsMicrovolts(0u, nextVs);
+  if (targetUv == 0u || nextUv == 0u || l3Uv < targetUv) return false;
+  return true;
+}
+
+template <typename IssueCmdFn, typename ReadStatusFn, typename ReadDataFn,
+          typename DelayUsFn>
+inline SpmiPollResult spmiObsReadWithRetry(
+    SpmiPhase phase, uint32_t step, uint8_t prevVs, uint8_t nextVs,
+    IssueCmdFn &&issueCmd, ReadStatusFn &&readStatus, ReadDataFn &&readData,
+    DelayUsFn &&delayUs, uint8_t &outVal, SpmiDiag *outDiag = nullptr) {
+  SpmiPollResult last;
+  for (uint32_t tryNo = 0u; tryNo <= kSpmiReadMaxRetries; ++tryNo) {
+    issueCmd();
+    last = spmiPollDone(readStatus, delayUs, kSpmiPollLimit);
+    if (outDiag) {
+      outDiag->phase = phase;
+      outDiag->step = step;
+      outDiag->tryNo = tryNo;
+      outDiag->polls = last.polls;
+      outDiag->done = last.done;
+      outDiag->rawSt32 = last.rawSt32;
+      outDiag->prevVs = prevVs;
+      outDiag->nextVs = nextVs;
+      outDiag->valid = true;
+    }
+    if (last.outcome == SpmiOutcome::Ok) {
+      outVal = readData();
+      if (outDiag && phase == SpmiPhase::Rb) {
+        outDiag->hwVs = outVal;
+        outDiag->probeOk = true;
+      }
+      return last;
+    }
+    if (!spmiIsRetryableBusy(last) || tryNo == kSpmiReadMaxRetries) {
+      if (outDiag && phase == SpmiPhase::Rb) {
+        outDiag->probeOk = false;
+        outDiag->hwVsetUnknown = true;
+      }
+      return last;
+    }
+    delayUs(spmiReadRetryBackoffUs(tryNo));
+  }
+  return last;
+}
+
+template <typename WriteVsetFn, typename ReadWrStatusFn, typename IssueObsReadFn,
+          typename ReadObsStatusFn, typename ReadObsDataFn, typename DelayUsFn>
+inline SpmiStepResult spmiWriteVerifyStep(
+    uint32_t step, uint8_t prevVs, uint8_t nextVs, uint8_t targetVs,
+    uint32_t l3Uv, bool allowWriteRetry, WriteVsetFn &&writeVset,
+    ReadWrStatusFn &&readWrStatus, IssueObsReadFn &&issueObsRead,
+    ReadObsStatusFn &&readObsStatus, ReadObsDataFn &&readObsData,
+    DelayUsFn &&delayUs) {
+  SpmiStepResult res;
+  res.diag.phase = SpmiPhase::Wr;
+  res.diag.step = step;
+  res.diag.prevVs = prevVs;
+  res.diag.nextVs = nextVs;
+  res.diag.valid = true;
+
+  if (allowWriteRetry) {
+    if (!spmiRewriteGuardOk(prevVs, nextVs, targetVs, l3Uv)) {
+      res.rc = 0x52u;
+      res.noRollback = true;
+      return res;
+    }
+  } else {
+    if (nextVs > prevVs || prevVs > kSpmiS2MaxVset ||
+        uint32_t(prevVs - nextVs) > uint32_t(kSpmiS2MaxStep)) {
+      res.rc = 0x52u;
+      res.noRollback = true;
+      return res;
+    }
+  }
+
+  const uint32_t maxWrRetries = allowWriteRetry ? kSpmiWriteMaxRetries : 0u;
+  for (uint32_t tryNo = 0u; tryNo <= maxWrRetries; ++tryNo) {
+    writeVset(nextVs);
+    const SpmiPollResult wrRes =
+        spmiPollDone(readWrStatus, delayUs, kSpmiPollLimit);
+    res.diag.phase = SpmiPhase::Wr;
+    res.diag.step = step;
+    res.diag.tryNo = tryNo;
+    res.diag.polls = wrRes.polls;
+    res.diag.done = wrRes.done;
+    res.diag.rawSt32 = wrRes.rawSt32;
+    res.diag.prevVs = prevVs;
+    res.diag.nextVs = nextVs;
+    res.diag.hwVs = 0u;
+    res.diag.probeOk = false;
+    res.diag.hwVsetUnknown = false;
+    res.diag.valid = true;
+
+    if (wrRes.outcome == SpmiOutcome::Ok) {
+      delayUs(50u);
+      uint8_t rbVal = 0u;
+      const SpmiPollResult rbRes = spmiObsReadWithRetry(
+          SpmiPhase::Rb, step, prevVs, nextVs,
+          [&]() { issueObsRead(0x41u); }, readObsStatus, readObsData, delayUs,
+          rbVal, &res.diag);
+      if (rbRes.outcome != SpmiOutcome::Ok) {
+        res.rc = 0x30u | (rbRes.rawSt32 & 0xfu);
+        res.probeOk = false;
+        res.noRollback = true;
+        return res;
+      }
+      res.probeOk = true;
+      res.rb = rbVal;
+      if (rbVal != nextVs) {
+        res.rc = 0x50u;
+        res.noRollback = true;
+        return res;
+      }
+      uint8_t st1Val = 0u;
+      const SpmiPollResult okRes = spmiObsReadWithRetry(
+          SpmiPhase::VregOk, step, prevVs, nextVs,
+          [&]() { issueObsRead(0x08u); }, readObsStatus, readObsData, delayUs,
+          st1Val, &res.diag);
+      res.diag.hwVs = rbVal;
+      res.diag.probeOk = true;
+      if (okRes.outcome != SpmiOutcome::Ok) {
+        res.rc = 0x40u | (okRes.rawSt32 & 0xfu);
+        return res;
+      }
+      res.st1 = st1Val;
+      res.rc = 0u;
+      return res;
+    }
+
+    if (!spmiIsRetryableBusy(wrRes)) {
+      // DENIED (0x4), FAILURE (0x2), TIMEOUT (bit0==0), or mixed error:
+      // hard abort without retry or blind rollback.
+      res.rc = 0x20u | (wrRes.rawSt32 & 0xfu);
+      res.probeOk = false;
+      res.noRollback = true;
+      return res;
+    }
+
+    if (!allowWriteRetry) {
+      res.rc = 0x29u;
+      res.probeOk = false;
+      res.noRollback = true;
+      return res;
+    }
+
+    // Write hit strict 0x29 (DONE | DROPPED): wait 100 us and probe hwVs.
+    delayUs(100u);
+    uint8_t hwVs = 0u;
+    const SpmiPollResult rbRes = spmiObsReadWithRetry(
+        SpmiPhase::Rb, step, prevVs, nextVs,
+        [&]() { issueObsRead(0x41u); }, readObsStatus, readObsData, delayUs,
+        hwVs, &res.diag);
+    if (rbRes.outcome != SpmiOutcome::Ok) {
+      // W4: hardware VSET unknown; hard abort, preserve 0x29, no rewrite/rollback.
+      res.rc = 0x29u;
+      res.probeOk = false;
+      res.noRollback = true;
+      res.diag.hwVsetUnknown = true;
+      return res;
+    }
+    res.probeOk = true;
+    res.rb = hwVs;
+    res.diag.hwVs = hwVs;
+    res.diag.probeOk = true;
+
+    if (hwVs == nextVs) {
+      // W1: write already landed; do not rewrite; verify 0x08 VREG_OK.
+      uint8_t st1Val = 0u;
+      const SpmiPollResult okRes = spmiObsReadWithRetry(
+          SpmiPhase::VregOk, step, prevVs, nextVs,
+          [&]() { issueObsRead(0x08u); }, readObsStatus, readObsData, delayUs,
+          st1Val, &res.diag);
+      res.diag.hwVs = hwVs;
+      res.diag.probeOk = true;
+      if (okRes.outcome != SpmiOutcome::Ok) {
+        res.rc = 0x40u | (okRes.rawSt32 & 0xfu);
+        return res;
+      }
+      res.st1 = st1Val;
+      res.rc = 0u;
+      return res;
+    }
+
+    if (hwVs != prevVs) {
+      // W3: third value observed; hard abort, no rewrite and no rollback.
+      res.rc = 0x29u;
+      res.noRollback = true;
+      return res;
+    }
+
+    // W2: hwVs == prevVs confirmed write did not land.
+    if (tryNo == maxWrRetries) {
+      res.rc = 0x29u;
+      res.diag.phase = SpmiPhase::Wr;
+      res.diag.tryNo = tryNo;
+      res.diag.polls = wrRes.polls;
+      res.diag.done = wrRes.done;
+      res.diag.rawSt32 = wrRes.rawSt32;
+      res.diag.hwVs = hwVs;
+      res.diag.probeOk = true;
+      res.noRollback = false;
+      return res;
+    }
+    if (!spmiRewriteGuardOk(prevVs, nextVs, targetVs, l3Uv)) {
+      res.rc = 0x52u;
+      res.noRollback = true;
+      return res;
+    }
+    delayUs(spmiWriteRetryBackoffUs(tryNo));
+  }
+  return res;
+}
+
 }  // namespace displaycore
 
 #endif  // QCOMDISPLAY_DISPLAYCORE_H
