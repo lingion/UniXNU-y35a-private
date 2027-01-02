@@ -1,0 +1,601 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index bbd18014b65d..6fcf41869911 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1484,6 +1484,35 @@ y35a_live55_boot_v1(void)
+     (void)y35a_earlylog_diag_set_gate(0);
+ }
+ 
++/* order 178: power the Adreno 306 block and read its identity. One token,
++ * y35a_g56=1 (restore afterwards) or y35a_g56=3 (keep on); without it no
++ * register is touched. */
++#define Y35A_G56_GPU_ID_ENABLE 1
++#include "y35a_live56_gpu_id_v1.h"
++
++__attribute__((noinline)) static void
++y35a_live56_boot_v1(void)
++{
++    static y35a_g56_mmio_t mmio;
++    static y35a_g56_ops_t ops;
++    uint32_t mode;
++
++    mode = y35a_g56_mode_agreed(PE_boot_args(), BOOT_LINE_LENGTH,
++        y35a_live55_parse_bootarg_cb);
++    if (mode == 0u) {
++        return;
++    }
++    mmio.map = y35a_live53_bsd_io_map;
++    ops.ctx = &mmio;
++    ops.read32 = y35a_g56_mmio_read32;
++    ops.write32 = y35a_g56_mmio_write32;
++    ops.delay_us = y35a_live54_qup46_delay_us;
++    ops.emit = y35a_live55_emit;
++    (void)y35a_earlylog_diag_set_gate(1);
++    y35a_g56_run(&ops, mode);
++    (void)y35a_earlylog_diag_set_gate(0);
++}
++
+ /* One serialized boot attempt. y35a_l53 bit 0x01 binds GPIO38 (one load).
+  * SPMI observer reads need a CMD store per byte, which is not authorised, so
+  * they are compiled out here. i2c_read8 stays NULL; unbound probes: s=4. */
+@@ -1662,6 +1691,7 @@ bsdinit_task(void)
+ 	y35a_live54_qup46_boot_v144();
+ 	y35a_live51_boot_v144();
+ 	y35a_live55_boot_v1();
++	y35a_live56_boot_v1();
+ #endif
+ 	y35a_m7_boot_dispatch();
+ #endif
+diff --git a/bsd/kern/y35a_live56_gpu_id_v1.h b/bsd/kern/y35a_live56_gpu_id_v1.h
+new file mode 100644
+index 000000000000..4c9e495bdbe0
+--- /dev/null
++++ b/bsd/kern/y35a_live56_gpu_id_v1.h
+@@ -0,0 +1,534 @@
++/*
++ * y35a_live56_gpu_id_v1.h
++ *
++ * order 178: boot-once Adreno 306 power-up and identity read for PD1502
++ * (vivo Y35A, MSM8916). Default off. silicon_verified_total = 0: host-tested
++ * only.
++ *
++ * Gates (all default closed):
++ *   compile  Y35A_G56_GPU_ID_ENABLE == 1
++ *   boot     exactly one token y35a_g56=1 (power, read, restore) or
++ *            y35a_g56=3 (power, read, leave on). Bit 0x1 asks for the run,
++ *            bit 0x2 keeps the block on. Every other value reads nothing.
++ *
++ * Unlike the order 177 probes this one writes. It changes exactly these bits:
++ *   0x01859000 gfx3d RCG CMD_RCGR   bit1 ROOT_EN    (root held on, no rate)
++ *   0x0185901c OXILI GDSCR          bit0 SW_COLLAPSE
++ *   0x01859020 oxili gfx3d CBCR     bit0 CLK_EN
++ *   0x01859024 oxili gmem CBCR      bit0 CLK_EN
++ *   0x01859028 oxili AHB CBCR       bit0 CLK_EN
++ * The RCG source, divider and M/N/D are never written: no frequency is chosen
++ * here, the block runs at whatever the boot chain left selected.
++ *
++ * RBBM_HW_VERSION and RBBM_STATUS are loaded only after GDSCR shows PWR_ON and
++ * all three CBCRs show CLK_OFF clear.
++ *
++ * Sources: GCC offsets, CBCR and CMD_RCGR bits from Linux v6.12
++ * gcc-msm8916.c, clk-rcg2.c and clk-branch.c; GDSC bits and power-up delay
++ * from gdsc.c; the root-clock requirement from the PD1502 vendor device tree
++ * node qcom,gdsc@185901c (qcom,enable-root-clk); GPU base from its
++ * qcom,kgsl-3d0 node; RBBM offsets from a3xx.xml.
++ */
++#ifndef Y35A_LIVE56_GPU_ID_V1_H
++#define Y35A_LIVE56_GPU_ID_V1_H
++
++#include <stddef.h>
++#include <stdint.h>
++#if defined(KERNEL)
++#include <libkern/libkern.h>
++#else
++#include <stdio.h>
++#endif
++
++#ifndef Y35A_G56_GPU_ID_ENABLE
++#define Y35A_G56_GPU_ID_ENABLE 0
++#endif
++#if Y35A_G56_GPU_ID_ENABLE != 0 && Y35A_G56_GPU_ID_ENABLE != 1
++#error "Y35A_G56_GPU_ID_ENABLE must be 0 or 1"
++#endif
++
++#define Y35A_G56_KEY "y35a_g56"
++#define Y35A_G56_MODE_RESTORE 1u
++#define Y35A_G56_MODE_KEEP    3u
++
++#define Y35A_G56_GFX3D_CMD_RCGR 0x01859000u
++#define Y35A_G56_GFX3D_CFG_RCGR 0x01859004u
++#define Y35A_G56_OXILI_BCR      0x01859018u
++#define Y35A_G56_OXILI_GDSCR    0x0185901cu
++#define Y35A_G56_GFX3D_CBCR     0x01859020u
++#define Y35A_G56_GMEM_CBCR      0x01859024u
++#define Y35A_G56_AHB_CBCR       0x01859028u
++#define Y35A_G56_RBBM_HW_VERSION 0x01c00000u
++#define Y35A_G56_RBBM_STATUS     0x01c000c0u
++
++#define Y35A_G56_BCR_ARES         0x00000001u
++#define Y35A_G56_GDSC_SW_COLLAPSE 0x00000001u
++#define Y35A_G56_GDSC_HW_CONTROL  0x00000002u
++#define Y35A_G56_GDSC_SW_OVERRIDE 0x00000004u
++#define Y35A_G56_GDSC_PWR_ON      0x80000000u
++#define Y35A_G56_CBCR_ENABLE      0x00000001u
++#define Y35A_G56_CBCR_CLK_OFF     0x80000000u
++#define Y35A_G56_CMD_UPDATE       0x00000001u
++#define Y35A_G56_CMD_ROOT_EN      0x00000002u
++#define Y35A_G56_CMD_ROOT_OFF     0x80000000u
++
++/* Poll budgets, one microsecond per step. */
++#define Y35A_G56_GDSC_POLLS 2000u /* gdsc.c allows 1500 us */
++#define Y35A_G56_CLK_POLLS  200u  /* clk-branch.c allows 200 steps */
++
++#define Y35A_G56_OK               0
++#define Y35A_G56_ERR_BCR_ASSERTED (-5801) /* block held in reset */
++#define Y35A_G56_ERR_HW_MODE      (-5802) /* GDSC under hardware control */
++#define Y35A_G56_ERR_GDSC_TIMEOUT (-5803) /* PWR_ON never set */
++#define Y35A_G56_ERR_CLOCK_OFF    (-5804) /* a branch stayed halted */
++#define Y35A_G56_ERR_READ         (-5805)
++#define Y35A_G56_ERR_WRITE        (-5806)
++
++#define Y35A_G56_CLOCKS 3u
++#define Y35A_G56_LINE_CAP 121u /* 120 characters, the diag emit limit */
++
++typedef struct y35a_g56_ops {
++    void *ctx;
++    /* Physical address, 32 bit. Return 0 only when the access was made. */
++    int (*read32)(void *ctx, uint32_t pa, uint32_t *value);
++    int (*write32)(void *ctx, uint32_t pa, uint32_t value);
++    void (*delay_us)(void *ctx, uint32_t us);
++    void (*emit)(void *ctx, const char *line);
++} y35a_g56_ops_t;
++
++typedef struct y35a_g56_word {
++    char text[9];
++} y35a_g56_word_t;
++
++/* What was found before the first write, and which bits this run changed. */
++typedef struct y35a_g56_state {
++    uint32_t bcr;
++    uint32_t gdsc;
++    uint32_t cbcr[Y35A_G56_CLOCKS];
++    uint32_t cmd;
++    uint32_t cfg;
++    int did_root;
++    int did_gdsc;
++    int did_clock[Y35A_G56_CLOCKS];
++} y35a_g56_state_t;
++
++/* ---- boot token ---------------------------------------------------------- */
++static inline int y35a_g56_space(char c)
++{
++    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
++}
++
++/* Exactly "y35a_g56=1" or "y35a_g56=3", once, in a terminated line. */
++static inline uint32_t y35a_g56_mode(const char *args, size_t size)
++{
++    static const char key[] = Y35A_G56_KEY;
++    const size_t key_size = sizeof(key) - 1u;
++    size_t i = 0u;
++    size_t end = 0u;
++    uint32_t found = 0u;
++    unsigned matches = 0u;
++
++    if (args == NULL) return 0u;
++    while (end < size && args[end] != '\0') ++end;
++    if (end == size) return 0u;
++    while (i < end) {
++        size_t start;
++        size_t n;
++        size_t j;
++
++        if (y35a_g56_space(args[i])) {
++            ++i;
++            continue;
++        }
++        start = i;
++        while (i < end && !y35a_g56_space(args[i])) ++i;
++        n = i - start;
++        if (n < key_size) continue;
++        for (j = 0u; j < key_size && args[start + j] == key[j]; ++j) {}
++        if (j != key_size) continue;
++        if (n != key_size && args[start + key_size] != '=') continue;
++        if (++matches != 1u) return 0u;
++        if (n != key_size + 2u) return 0u;
++        if (args[start + key_size + 1u] == '1') {
++            found = Y35A_G56_MODE_RESTORE;
++        } else if (args[start + key_size + 1u] == '3') {
++            found = Y35A_G56_MODE_KEEP;
++        } else {
++            return 0u;
++        }
++    }
++    return matches == 1u ? found : 0u;
++}
++
++typedef int (*y35a_g56_parse_fn)(const char *name, void *value, int max_value);
++
++/* The strict token and the kernel parser must give the same value. */
++static inline uint32_t y35a_g56_mode_agreed(const char *args, size_t size,
++                                            y35a_g56_parse_fn parse)
++{
++    uint32_t strict;
++    uint32_t value = 0u;
++
++    if (parse == NULL) return 0u;
++    strict = y35a_g56_mode(args, size);
++    if (strict == 0u) return 0u;
++    if (!parse(Y35A_G56_KEY, &value, (int)sizeof(value))) return 0u;
++    return value == strict ? strict : 0u;
++}
++
++/* ---- access lists -------------------------------------------------------- */
++static inline int y35a_g56_read_allowed(uint32_t pa)
++{
++    return pa == Y35A_G56_GFX3D_CMD_RCGR || pa == Y35A_G56_GFX3D_CFG_RCGR ||
++           pa == Y35A_G56_OXILI_BCR || pa == Y35A_G56_OXILI_GDSCR ||
++           pa == Y35A_G56_GFX3D_CBCR || pa == Y35A_G56_GMEM_CBCR ||
++           pa == Y35A_G56_AHB_CBCR || pa == Y35A_G56_RBBM_HW_VERSION ||
++           pa == Y35A_G56_RBBM_STATUS;
++}
++
++/* The only bits that may differ from what was just loaded, per register. */
++static inline uint32_t y35a_g56_write_bits(uint32_t pa)
++{
++    if (pa == Y35A_G56_GFX3D_CMD_RCGR) return Y35A_G56_CMD_ROOT_EN;
++    if (pa == Y35A_G56_OXILI_GDSCR) return Y35A_G56_GDSC_SW_COLLAPSE;
++    if (pa == Y35A_G56_GFX3D_CBCR || pa == Y35A_G56_GMEM_CBCR ||
++        pa == Y35A_G56_AHB_CBCR) {
++        return Y35A_G56_CBCR_ENABLE;
++    }
++    return 0u;
++}
++
++static inline int y35a_g56_rd(const y35a_g56_ops_t *ops, uint32_t pa,
++                              uint32_t *value)
++{
++    if (!y35a_g56_read_allowed(pa)) return -1;
++    return ops->read32(ops->ctx, pa, value) != 0 ? -1 : 0;
++}
++
++/* Read-modify-write of listed bits. CMD_UPDATE is never written as one. */
++static inline int y35a_g56_update(const y35a_g56_ops_t *ops, uint32_t pa,
++                                  uint32_t set, uint32_t clear)
++{
++    const uint32_t bits = set | clear;
++    uint32_t value = 0u;
++
++    if (bits == 0u || (bits & ~y35a_g56_write_bits(pa)) != 0u) return -1;
++    if (y35a_g56_rd(ops, pa, &value) != 0) return -1;
++    value = (value & ~clear) | set;
++    if (pa == Y35A_G56_GFX3D_CMD_RCGR) value &= ~Y35A_G56_CMD_UPDATE;
++    return ops->write32(ops->ctx, pa, value) != 0 ? -1 : 0;
++}
++
++/* Wait until (word & mask) == want. 0 when seen, -1 when the budget ends. */
++static inline int y35a_g56_poll(const y35a_g56_ops_t *ops, uint32_t pa,
++                                uint32_t mask, uint32_t want, uint32_t steps)
++{
++    uint32_t value = 0u;
++    uint32_t i;
++
++    for (i = 0u; i <= steps; ++i) {
++        if (y35a_g56_rd(ops, pa, &value) == 0 && (value & mask) == want) return 0;
++        if (i < steps) ops->delay_us(ops->ctx, 1u);
++    }
++    return -1;
++}
++
++static inline uint32_t y35a_g56_clock_pa(uint32_t index)
++{
++    /* gfx3d core, gmem, AHB: the order they are printed in. */
++    return index == 0u ? Y35A_G56_GFX3D_CBCR :
++           (index == 1u ? Y35A_G56_GMEM_CBCR : Y35A_G56_AHB_CBCR);
++}
++
++/* ---- output -------------------------------------------------------------- */
++static inline y35a_g56_word_t y35a_g56_hex(int have, uint32_t value)
++{
++    y35a_g56_word_t w = {{'-', '-', '\0', 0, 0, 0, 0, 0, 0}};
++
++    if (have) (void)snprintf(w.text, sizeof(w.text), "%08x", (unsigned)value);
++    return w;
++}
++
++static inline y35a_g56_word_t y35a_g56_now(const y35a_g56_ops_t *ops, uint32_t pa)
++{
++    uint32_t value = 0u;
++    const int have = y35a_g56_rd(ops, pa, &value) == 0;
++
++    return y35a_g56_hex(have, value);
++}
++
++/* ---- sequence ------------------------------------------------------------ */
++__attribute__((noinline, unused)) static int
++y35a_g56_snapshot(const y35a_g56_ops_t *ops, y35a_g56_state_t *s)
++{
++    uint32_t i;
++
++    if (y35a_g56_rd(ops, Y35A_G56_OXILI_BCR, &s->bcr) != 0) return -1;
++    if (y35a_g56_rd(ops, Y35A_G56_OXILI_GDSCR, &s->gdsc) != 0) return -1;
++    for (i = 0u; i < Y35A_G56_CLOCKS; ++i) {
++        if (y35a_g56_rd(ops, y35a_g56_clock_pa(i), &s->cbcr[i]) != 0) return -1;
++    }
++    if (y35a_g56_rd(ops, Y35A_G56_GFX3D_CMD_RCGR, &s->cmd) != 0) return -1;
++    if (y35a_g56_rd(ops, Y35A_G56_GFX3D_CFG_RCGR, &s->cfg) != 0) return -1;
++    return 0;
++}
++
++/* Root clock, then the GDSC, then the three branches (AHB first). */
++__attribute__((noinline, unused)) static int
++y35a_g56_power_up(const y35a_g56_ops_t *ops, y35a_g56_state_t *s)
++{
++    uint32_t n;
++
++    if ((s->cmd & Y35A_G56_CMD_ROOT_EN) == 0u) {
++        if (y35a_g56_update(ops, Y35A_G56_GFX3D_CMD_RCGR,
++                            Y35A_G56_CMD_ROOT_EN, 0u) != 0) {
++            return Y35A_G56_ERR_WRITE;
++        }
++        s->did_root = 1;
++    }
++    /* A root that stays off is not fatal: the GDSC poll decides. */
++    (void)y35a_g56_poll(ops, Y35A_G56_GFX3D_CMD_RCGR, Y35A_G56_CMD_ROOT_OFF,
++                        0u, Y35A_G56_CLK_POLLS);
++
++    if ((s->gdsc & Y35A_G56_GDSC_SW_COLLAPSE) != 0u) {
++        if (y35a_g56_update(ops, Y35A_G56_OXILI_GDSCR, 0u,
++                            Y35A_G56_GDSC_SW_COLLAPSE) != 0) {
++            return Y35A_G56_ERR_WRITE;
++        }
++        s->did_gdsc = 1;
++    }
++    if (y35a_g56_poll(ops, Y35A_G56_OXILI_GDSCR,
++                      Y35A_G56_GDSC_PWR_ON | Y35A_G56_GDSC_SW_COLLAPSE,
++                      Y35A_G56_GDSC_PWR_ON, Y35A_G56_GDSC_POLLS) != 0) {
++        return Y35A_G56_ERR_GDSC_TIMEOUT;
++    }
++    ops->delay_us(ops->ctx, 1u);
++
++    for (n = 0u; n < Y35A_G56_CLOCKS; ++n) {
++        const uint32_t i = Y35A_G56_CLOCKS - 1u - n;
++
++        if ((s->cbcr[i] & Y35A_G56_CBCR_ENABLE) == 0u) {
++            if (y35a_g56_update(ops, y35a_g56_clock_pa(i),
++                                Y35A_G56_CBCR_ENABLE, 0u) != 0) {
++                return Y35A_G56_ERR_WRITE;
++            }
++            s->did_clock[i] = 1;
++        }
++    }
++    for (n = 0u; n < Y35A_G56_CLOCKS; ++n) {
++        if (y35a_g56_poll(ops, y35a_g56_clock_pa(n),
++                          Y35A_G56_CBCR_CLK_OFF | Y35A_G56_CBCR_ENABLE,
++                          Y35A_G56_CBCR_ENABLE, Y35A_G56_CLK_POLLS) != 0) {
++            return Y35A_G56_ERR_CLOCK_OFF;
++        }
++    }
++    return Y35A_G56_OK;
++}
++
++/* Undo only what this run changed: branches, GDSC, then the root. */
++__attribute__((noinline, unused)) static void
++y35a_g56_restore(const y35a_g56_ops_t *ops, const y35a_g56_state_t *s)
++{
++    uint32_t cbcr[Y35A_G56_CLOCKS] = {0u, 0u, 0u};
++    uint32_t gdsc = 0u;
++    uint32_t cmd = 0u;
++    uint32_t i;
++    int ok = 1;
++    char line[Y35A_G56_LINE_CAP];
++
++    for (i = 0u; i < Y35A_G56_CLOCKS; ++i) {
++        if (!s->did_clock[i]) continue;
++        if (y35a_g56_update(ops, y35a_g56_clock_pa(i), 0u,
++                            Y35A_G56_CBCR_ENABLE) != 0) {
++            ok = 0;
++            continue;
++        }
++        (void)y35a_g56_poll(ops, y35a_g56_clock_pa(i), Y35A_G56_CBCR_CLK_OFF,
++                            Y35A_G56_CBCR_CLK_OFF, Y35A_G56_CLK_POLLS);
++    }
++    ops->delay_us(ops->ctx, 1u);
++    if (s->did_gdsc) {
++        if (y35a_g56_update(ops, Y35A_G56_OXILI_GDSCR,
++                            Y35A_G56_GDSC_SW_COLLAPSE, 0u) != 0 ||
++            y35a_g56_poll(ops, Y35A_G56_OXILI_GDSCR, Y35A_G56_GDSC_PWR_ON, 0u,
++                          Y35A_G56_GDSC_POLLS) != 0) {
++            ok = 0;
++        }
++    }
++    if (s->did_root &&
++        y35a_g56_update(ops, Y35A_G56_GFX3D_CMD_RCGR, 0u,
++                        Y35A_G56_CMD_ROOT_EN) != 0) {
++        ok = 0;
++    }
++
++    if (y35a_g56_rd(ops, Y35A_G56_OXILI_GDSCR, &gdsc) != 0 ||
++        ((gdsc ^ s->gdsc) & Y35A_G56_GDSC_SW_COLLAPSE) != 0u) {
++        ok = 0;
++    }
++    for (i = 0u; i < Y35A_G56_CLOCKS; ++i) {
++        if (y35a_g56_rd(ops, y35a_g56_clock_pa(i), &cbcr[i]) != 0 ||
++            ((cbcr[i] ^ s->cbcr[i]) & Y35A_G56_CBCR_ENABLE) != 0u) {
++            ok = 0;
++        }
++    }
++    if (y35a_g56_rd(ops, Y35A_G56_GFX3D_CMD_RCGR, &cmd) != 0 ||
++        ((cmd ^ s->cmd) & Y35A_G56_CMD_ROOT_EN) != 0u) {
++        ok = 0;
++    }
++    (void)snprintf(line, sizeof(line),
++                   "Y35A-GPU56: back=%s gdsc=%08x cbcr=%08x/%08x/%08x cmd=%08x",
++                   ok ? "ok" : "bad", (unsigned)gdsc, (unsigned)cbcr[0],
++                   (unsigned)cbcr[1], (unsigned)cbcr[2], (unsigned)cmd);
++    ops->emit(ops->ctx, line);
++}
++
++/* One result line (rc=) per run. The "pre" line goes out before the first
++ * write and the "on" line before the first GPU load, so a hang at either
++ * point leaves the last good state in the log. */
++__attribute__((noinline, unused)) static void
++y35a_g56_run(const y35a_g56_ops_t *ops, uint32_t mode)
++{
++#if Y35A_G56_GPU_ID_ENABLE != 1
++    (void)ops;
++    (void)mode;
++#else
++    y35a_g56_state_t s = {0u, 0u, {0u, 0u, 0u}, 0u, 0u, 0, 0, {0, 0, 0}};
++    uint32_t hw = 0u;
++    uint32_t status = 0u;
++    int have_hw = 0;
++    int have_status = 0;
++    int touched = 0;
++    int rc;
++    char line[Y35A_G56_LINE_CAP];
++
++    if (ops == NULL || ops->read32 == NULL || ops->write32 == NULL ||
++        ops->delay_us == NULL || ops->emit == NULL) {
++        return;
++    }
++    if (mode != Y35A_G56_MODE_RESTORE && mode != Y35A_G56_MODE_KEEP) return;
++
++    if (y35a_g56_snapshot(ops, &s) != 0) {
++        rc = Y35A_G56_ERR_READ;
++    } else {
++        (void)snprintf(line, sizeof(line),
++                       "Y35A-GPU56: pre mode=%u bcr=%08x gdsc=%08x cbcr=%08x/%08x/%08x rcg=%08x/%08x",
++                       (unsigned)mode, (unsigned)s.bcr, (unsigned)s.gdsc,
++                       (unsigned)s.cbcr[0], (unsigned)s.cbcr[1],
++                       (unsigned)s.cbcr[2], (unsigned)s.cmd, (unsigned)s.cfg);
++        ops->emit(ops->ctx, line);
++        if ((s.bcr & Y35A_G56_BCR_ARES) != 0u) {
++            rc = Y35A_G56_ERR_BCR_ASSERTED;
++        } else if ((s.gdsc & (Y35A_G56_GDSC_HW_CONTROL |
++                              Y35A_G56_GDSC_SW_OVERRIDE)) != 0u) {
++            rc = Y35A_G56_ERR_HW_MODE;
++        } else {
++            touched = 1;
++            rc = y35a_g56_power_up(ops, &s);
++        }
++    }
++    if (rc == Y35A_G56_OK) {
++        (void)snprintf(line, sizeof(line),
++                       "Y35A-GPU56: on gdsc=%s cbcr=%s/%s/%s load=rbbm",
++                       y35a_g56_now(ops, Y35A_G56_OXILI_GDSCR).text,
++                       y35a_g56_now(ops, Y35A_G56_GFX3D_CBCR).text,
++                       y35a_g56_now(ops, Y35A_G56_GMEM_CBCR).text,
++                       y35a_g56_now(ops, Y35A_G56_AHB_CBCR).text);
++        ops->emit(ops->ctx, line);
++        have_hw = y35a_g56_rd(ops, Y35A_G56_RBBM_HW_VERSION, &hw) == 0;
++        if (have_hw) {
++            have_status = y35a_g56_rd(ops, Y35A_G56_RBBM_STATUS, &status) == 0;
++        }
++        if (!have_hw || !have_status) rc = Y35A_G56_ERR_READ;
++    }
++    (void)snprintf(line, sizeof(line),
++                   "Y35A-GPU56: rc=%d mode=%u gdsc=%s cbcr=%s/%s/%s hwver=%s status=%s",
++                   rc, (unsigned)mode,
++                   y35a_g56_now(ops, Y35A_G56_OXILI_GDSCR).text,
++                   y35a_g56_now(ops, Y35A_G56_GFX3D_CBCR).text,
++                   y35a_g56_now(ops, Y35A_G56_GMEM_CBCR).text,
++                   y35a_g56_now(ops, Y35A_G56_AHB_CBCR).text,
++                   y35a_g56_hex(have_hw, hw).text,
++                   y35a_g56_hex(have_status, status).text);
++    ops->emit(ops->ctx, line);
++
++    if (!touched) return;
++    if (rc == Y35A_G56_OK && mode == Y35A_G56_MODE_KEEP) {
++        ops->emit(ops->ctx, "Y35A-GPU56: back=kept");
++        return;
++    }
++    y35a_g56_restore(ops, &s);
++#endif
++}
++
++/* ---- MMIO adapter --------------------------------------------------------
++ * One mapping per 4 KiB page through the caller's ml_io_map wrapper. Host
++ * tests replace the two access macros; the kernel keeps them. */
++#ifndef Y35A_G56_LOAD32
++#define Y35A_G56_LOAD32(va) (*(const volatile uint32_t *)(va))
++#endif
++#ifndef Y35A_G56_STORE32
++#define Y35A_G56_STORE32(va, value)                   \
++    do {                                              \
++        *(volatile uint32_t *)(va) = (value);         \
++        __asm__ volatile("dsb sy" ::: "memory");      \
++    } while (0)
++#endif
++
++#define Y35A_G56_PAGES 2u /* GCC 0x01859000 and GPU 0x01c00000 */
++
++typedef uintptr_t (*y35a_g56_map_fn)(uint32_t phys, uint32_t size);
++
++typedef struct y35a_g56_mmio {
++    y35a_g56_map_fn map;
++    uint32_t pa[Y35A_G56_PAGES];
++    uintptr_t va[Y35A_G56_PAGES];
++    uint32_t count;
++} y35a_g56_mmio_t;
++
++static inline uintptr_t y35a_g56_mmio_va(y35a_g56_mmio_t *m, uint32_t pa)
++{
++    const uint32_t page = pa & ~0xfffu;
++    uintptr_t base = 0u;
++    uint32_t i;
++
++    for (i = 0u; i < m->count; ++i) {
++        if (m->pa[i] == page) base = m->va[i];
++    }
++    if (base == 0u) {
++        if (m->count >= Y35A_G56_PAGES) return 0u;
++        base = m->map(page, 0x1000u);
++        if (base == 0u) return 0u;
++        m->pa[m->count] = page;
++        m->va[m->count] = base;
++        ++m->count;
++    }
++    return base + (pa & 0xfffu);
++}
++
++static inline int y35a_g56_mmio_read32(void *ctx, uint32_t pa, uint32_t *value)
++{
++    y35a_g56_mmio_t *m = (y35a_g56_mmio_t *)ctx;
++    uintptr_t va;
++
++    if (m == NULL || m->map == NULL || value == NULL) return -1;
++    if (!y35a_g56_read_allowed(pa)) return -1;
++    va = y35a_g56_mmio_va(m, pa);
++    if (va == 0u) return -1;
++    *value = Y35A_G56_LOAD32(va);
++    return 0;
++}
++
++static inline int y35a_g56_mmio_write32(void *ctx, uint32_t pa, uint32_t value)
++{
++    y35a_g56_mmio_t *m = (y35a_g56_mmio_t *)ctx;
++    uintptr_t va;
++
++    if (m == NULL || m->map == NULL) return -1;
++    if (y35a_g56_write_bits(pa) == 0u) return -1;
++    va = y35a_g56_mmio_va(m, pa);
++    if (va == 0u) return -1;
++    Y35A_G56_STORE32(va, value);
++    return 0;
++}
++
++#endif /* Y35A_LIVE56_GPU_ID_V1_H */
+diff --git a/osfmk/arm/y35a_earlylog_route_v2_optionb.h b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+index 58a8606d79e0..e2a6a7bb1174 100644
+--- a/osfmk/arm/y35a_earlylog_route_v2_optionb.h
++++ b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+@@ -167,6 +167,8 @@ static const char *const y35a_route_head_prefixes[] = {
+ 	"Y35A-CCI0:",
+ 	"Y35A-SDCC2:",
+ 	"Y35A-GPU:",
++	/* At most four lines per boot (y35a_g56). */
++	"Y35A-GPU56:",
+ 	"JAP1 BEGIN",
+ 	"JAP1 TARGET",
+ 	"JAP1 END",
