@@ -110,6 +110,98 @@ static uint32_t end(Session &s, Fb &fb, const std::vector<uint8_t> &t,
   return call(s, &fb, kSelSwapEnd, nullptr, 0, out, 0, &got, t.data(), bytes);
 }
 
+// Scripted SPMI channel: each CMD write starts the next attempt, and every
+// STATUS read consumes that attempt's script (the last value then repeats).
+struct SpmiFake {
+  std::vector<std::vector<uint32_t>> attempts;
+  uint32_t cmdWrites = 0, wdataWrites = 0, statusReads = 0, barriers = 0;
+  uint32_t lastWdata = 0, lastCmd = 0;
+  size_t pos = 0;
+  uint32_t read32(uint32_t off) {
+    assert(off == kSpmiOffStatus);
+    ++statusReads;
+    assert(cmdWrites >= 1 && cmdWrites <= attempts.size());
+    const std::vector<uint32_t> &a = attempts[cmdWrites - 1];
+    const uint32_t v = a[pos < a.size() ? pos : a.size() - 1];
+    ++pos;
+    return v;
+  }
+  void write32(uint32_t off, uint32_t v) {
+    if (off == kSpmiOffWdata0) {
+      ++wdataWrites;
+      lastWdata = v;
+    } else {
+      assert(off == kSpmiOffCmd);
+      ++cmdWrites;
+      lastCmd = v;
+      pos = 0;
+    }
+  }
+  void barrier() { ++barriers; }
+  void delayUs(uint32_t) {}
+};
+
+static void testSpmiTransact() {
+  const uint8_t vs = 0x40u;
+  const uint32_t cmd = spmiWriteCmdV2(0x41u);
+  auto run = [&](const std::vector<std::vector<uint32_t>> &script, SpmiFake &io) {
+    io.attempts = script;
+    return spmiTransact(io, cmd, &vs);
+  };
+  {  // plain completion after two busy polls
+    SpmiFake io;
+    const SpmiXfer x = run({{0u, 0u, 1u}}, io);
+    assert(x.ok && x.st == 1u && x.drops == 0u);
+    assert(io.cmdWrites == 1 && io.wdataWrites == 1 && io.statusReads == 3);
+    assert(io.lastCmd == cmd && io.lastWdata == vs && io.barriers == 1);
+  }
+  {  // live52d: STATUS 0x8 without DONE must not end the wait
+    SpmiFake io;
+    const SpmiXfer x = run({{8u, 8u, 1u}}, io);
+    assert(x.ok && x.st == 1u && x.drops == 0u);
+    assert(io.cmdWrites == 1 && io.statusReads == 3);
+  }
+  {  // DONE never follows 0x8: re-issue, second attempt completes
+    SpmiFake io;
+    const SpmiXfer x = run({{8u}, {1u}}, io);
+    assert(x.ok && x.st == 1u && x.drops == 1u);
+    assert(io.cmdWrites == 2 && io.wdataWrites == 2);
+    assert(io.statusReads == kSpmiDonePolls + 1u);
+  }
+  {  // DONE|DROPPED: re-issued, bounded
+    SpmiFake io;
+    const SpmiXfer x = run({{9u}, {9u}, {9u}, {9u}, {1u}}, io);
+    assert(!x.ok && x.st == 9u && x.drops == kSpmiMaxAttempts);
+    assert(io.cmdWrites == kSpmiMaxAttempts);
+  }
+  {  // FAILURE and DENIED are final, even next to DROPPED
+    const uint32_t fatal[4] = {3u, 5u, 11u, 2u};
+    for (int i = 0; i < 4; ++i) {
+      SpmiFake io;
+      const SpmiXfer x = run({{fatal[i]}, {1u}}, io);
+      assert(!x.ok && x.st == fatal[i] && io.cmdWrites == 1);
+    }
+  }
+  {  // silent timeout: no re-issue while the command may still be in flight
+    SpmiFake io;
+    const SpmiXfer x = run({{0u}, {1u}}, io);
+    assert(!x.ok && x.st == 0u && x.drops == 0u);
+    assert(io.cmdWrites == 1 && io.statusReads == kSpmiDonePolls);
+  }
+  {  // read command writes no WDATA and issues no barrier
+    SpmiFake io;
+    io.attempts = {{1u}};
+    const SpmiXfer x = spmiTransact(io, spmiReadCmdV2(0x41u), nullptr);
+    assert(x.ok && io.wdataWrites == 0 && io.barriers == 0);
+    assert(io.lastCmd == 0x08000410u);
+  }
+  assert(a53ProbeOnRamp(0x3eu, 0x49u, 0x3eu));
+  assert(a53ProbeOnRamp(0x3eu, 0x49u, 0x49u));
+  assert(!a53ProbeOnRamp(0x3eu, 0x49u, 0x3du));
+  assert(!a53ProbeOnRamp(0x3eu, 0x49u, 0x4au));
+  puts("35. SPMI arbiter wait-for-DONE, bounded DROPPED re-issue, probe range: ok");
+}
+
 int main() {
   // exact-size heap buffer: ASan flags any byte past the retained window.
   std::vector<uint8_t> mem(kSize, 0x5a);
@@ -1341,6 +1433,7 @@ int main() {
     puts("34. v98 logical canvas 1008x1792->720x1280 (RGB/BGR, endpoints, sub-rect, transform fail-closed): ok");
   }
 
+  testSpmiTransact();
   puts("display_host: all passed");
   return 0;
 }

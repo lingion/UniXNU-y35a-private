@@ -1464,6 +1464,65 @@ constexpr uint32_t spmiReadCmdV2(uint8_t reg) {
   return (1u << 27) | (uint32_t(reg) << 4);  // PMIC_ARB_OP_EXT_READL = 1
 }
 
+// SPMI PMIC arbiter v2 channel/observer register offsets and STATUS bits.
+constexpr uint32_t kSpmiOffCmd = 0x00u;
+constexpr uint32_t kSpmiOffStatus = 0x08u;
+constexpr uint32_t kSpmiOffWdata0 = 0x10u;
+constexpr uint32_t kSpmiOffRdata0 = 0x18u;
+constexpr uint32_t kSpmiStDone = 1u;
+constexpr uint32_t kSpmiStFailure = 2u;
+constexpr uint32_t kSpmiStDenied = 4u;
+constexpr uint32_t kSpmiStDropped = 8u;
+constexpr uint32_t kSpmiDonePolls = 1000u;  // 1 us apart; stock polls 101 times
+constexpr uint32_t kSpmiMaxAttempts = 4u;   // first issue + 3 re-issues
+constexpr uint32_t kSpmiBackoffUs = 10u;    // multiplied by the attempt index
+
+struct SpmiXfer {
+  bool ok;         // DONE seen with no FAILURE/DENIED/DROPPED
+  uint8_t st;      // STATUS low nibble of the last attempt (0 = silent timeout)
+  uint8_t drops;   // attempts that ended with DROPPED set
+};
+
+// One single-byte SPMI transaction. Like stock pmic_arb_wait_for_done, the
+// verdict is taken only once DONE is set: a STATUS word carrying just 0x8 is
+// not final, so polling continues. An attempt that ends DROPPED (with or
+// without DONE) is re-issued a bounded number of times; FAILURE, DENIED and a
+// silent timeout are returned at once. Writes carry an absolute value, so a
+// re-issue cannot accumulate. wdata == nullptr means a read command.
+//
+// Io provides read32(off), write32(off, v), barrier() and delayUs(us).
+template <class Io>
+inline SpmiXfer spmiTransact(Io &io, uint32_t cmd, const uint8_t *wdata) {
+  SpmiXfer x = {false, 0u, 0u};
+  for (uint32_t attempt = 0; attempt < kSpmiMaxAttempts; ++attempt) {
+    if (attempt) io.delayUs(kSpmiBackoffUs * attempt);
+    if (wdata) {
+      io.write32(kSpmiOffWdata0, uint32_t(*wdata));
+      io.barrier();
+    }
+    io.write32(kSpmiOffCmd, cmd);
+    uint32_t st = 0;
+    for (uint32_t p = 0; p < kSpmiDonePolls; ++p) {
+      st = io.read32(kSpmiOffStatus);
+      if (st & kSpmiStDone) break;
+      io.delayUs(1u);
+    }
+    x.st = uint8_t(st & 0xfu);
+    if (st & kSpmiStDropped) ++x.drops;
+    if (st & (kSpmiStFailure | kSpmiStDenied)) return x;
+    if (st & kSpmiStDropped) continue;
+    x.ok = (st & kSpmiStDone) != 0u;
+    return x;
+  }
+  return x;
+}
+
+// A post-failure VSET readback is only trusted (and stepped down from) when it
+// lies on the ramp that was being driven.
+inline bool a53ProbeOnRamp(uint8_t origVs, uint8_t targetVs, uint8_t probeVs) {
+  return probeVs >= origVs && probeVs <= targetVs;
+}
+
 // Guard rail before raising 8916_s2 (VDD_APC): require valid NOM/TURBO start
 // voltage, TURBO target inside [1.2125 V, 1.350 V], non-decreasing ramp, and
 // VDD_MX (8916_l3) already at or above the target VDD_APC voltage.

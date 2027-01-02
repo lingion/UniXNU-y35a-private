@@ -106,6 +106,10 @@ class NativeDisplay : public IOMobileFramebuffer {
   bool clkSetRetried = false;          // set by single-shot retry outside gate
   uint32_t clkSetReqL = 0, clkSetRc = 0;
   uint8_t clkSetS2Orig = 0, clkSetS2Now = 0;
+  uint32_t clkSetSpmiDrops = 0;        // SPMI attempts that ended DROPPED
+  uint8_t clkSetS2Probe = 0;           // VSET read back after a failed ramp
+  uint8_t clkSetS2End = 0;             // VSET read back after the rollback
+  uint8_t clkSetProbeMask = 0;         // bit0 probe valid, bit1 end valid
   uint32_t clkSetMhzBefore = 0, clkSetMhzAfter = 0;
   uint32_t clkSetRcfgNow = 0, clkSetPllStNow = 0;
   // Shared concurrent clients (no exclusive open). All guarded by gate.

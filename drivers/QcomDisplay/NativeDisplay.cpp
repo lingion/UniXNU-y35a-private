@@ -241,6 +241,21 @@ static uint32_t measureCpuMhz(uint32_t &outCycles, uint64_t &outNs) {
   return displaycore::estimateMhz(outCycles, ns);
 }
 
+// MMIO adapter for displaycore::spmiTransact over one mapped SPMI channel.
+namespace {
+struct SpmiMmio {
+  uintptr_t va;
+  uint32_t read32(uint32_t off) {
+    return *reinterpret_cast<volatile uint32_t *>(va + off);
+  }
+  void write32(uint32_t off, uint32_t v) {
+    *reinterpret_cast<volatile uint32_t *>(va + off) = v;
+  }
+  void barrier() { __asm__ volatile("dsb sy" ::: "memory"); }
+  void delayUs(uint32_t us) { IODelay(us); }
+};
+}  // namespace
+
 // v92/v95: one-shot MSM8916 A53PLL/RCG/S2/L3/efuse/mem-acc probe and guarded
 // voltage+clock switch. start() runs before QcomQupI2c::rpmProbe(), so if
 // start() hits rc=0x6 (VDD_MX < target VDD_APC), dispatchCall retries once
@@ -249,6 +264,10 @@ static uint32_t measureCpuMhz(uint32_t &outCycles, uint64_t &outNs) {
 void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, bool isRetry) {
   (void)doClkProbe;
   if (isRetry) clkSetRetried = true;
+  clkSetSpmiDrops = 0;
+  clkSetS2Probe = 0;
+  clkSetS2End = 0;
+  clkSetProbeMask = 0;
   cpuClkValid = false;
   s2Valid = false;
   s2Apid = -1;
@@ -295,7 +314,7 @@ void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, 
 
   // Read-only PM8916 peripheral probe via SPMI PMIC arbiter v2 OBSRVR (EE=0).
   auto readPmic = [](uint32_t wantPpid, int &outApid, uint32_t &outOwner,
-                     uint8_t outRegs[6], uint32_t &outErr) {
+                     uint8_t outRegs[6], uint32_t &outErr, uint32_t &outDrops) {
     outApid = -1;
     outOwner = 0;
     outErr = 0;
@@ -349,27 +368,24 @@ void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, 
     }
     const uintptr_t ova = static_cast<uintptr_t>(om->getVirtualAddress());
     static const uint32_t kOffs[6] = {0x04u, 0x05u, 0x08u, 0x40u, 0x41u, 0x46u};
+    SpmiMmio obs = {ova};
     for (unsigned i = 0; i < 6; ++i) {
-      *reinterpret_cast<volatile uint32_t *>(ova + 0x00u) =
-          displaycore::spmiReadCmdV2(uint8_t(kOffs[i]));
-      uint32_t st = 0;
-      for (unsigned polls = 0; polls < 1000u; ++polls) {
-        st = *reinterpret_cast<volatile uint32_t *>(ova + 0x08u);
-        if (st & 0xfu) break;
-      }
-      if (!(st & 1u) || (st & 0xeu)) {
-        outErr = 0x10u | (i << 1) | ((st & 0xeu) ? 1u : 0u);
+      const displaycore::SpmiXfer x = displaycore::spmiTransact(
+          obs, displaycore::spmiReadCmdV2(uint8_t(kOffs[i])), nullptr);
+      outDrops += x.drops;
+      if (!x.ok) {
+        outErr = 0x10u | (i << 1) | ((x.st & 0xeu) ? 1u : 0u);
         break;
       }
-      outRegs[i] = uint8_t(*reinterpret_cast<volatile uint32_t *>(ova + 0x18u) & 0xffu);
+      outRegs[i] = uint8_t(obs.read32(displaycore::kSpmiOffRdata0) & 0xffu);
     }
     om->release();
   };
-  readPmic(0x117u, s2Apid, s2Owner, s2Regs, s2Err);  // 8916_s2 (VDD_APC)
+  readPmic(0x117u, s2Apid, s2Owner, s2Regs, s2Err, clkSetSpmiDrops);  // 8916_s2 (VDD_APC)
   if (!s2Err && s2Regs[0] == 0x22u)
     s2Uv = displaycore::ultSmpsMicrovolts(s2Regs[3], s2Regs[4]);
   s2Valid = true;
-  readPmic(0x142u, l3Apid, l3Owner, l3Regs, l3Err);  // 8916_l3 (VDD_MX)
+  readPmic(0x142u, l3Apid, l3Owner, l3Regs, l3Err, clkSetSpmiDrops);  // 8916_l3 (VDD_MX)
   if (!l3Err && l3Regs[0] == 0x21u)
     l3Uv = displaycore::ultNldoMicrovolts(l3Regs[3], l3Regs[4]);
   l3Valid = true;
@@ -406,42 +422,29 @@ void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, 
     } else if (!displaycore::a53VoltageRampSafe(s2Uv, targetUv, l3Uv)) {
       clkSetRc = 6u;  // VDD_MX < target VDD_APC or out of TURBO range
     } else {
+      auto obsRead = [&](IOMemoryMap *ob, uint8_t reg, uint8_t &val) -> uint32_t {
+        SpmiMmio obs = {static_cast<uintptr_t>(ob->getVirtualAddress())};
+        const displaycore::SpmiXfer x = displaycore::spmiTransact(
+            obs, displaycore::spmiReadCmdV2(reg), nullptr);
+        clkSetSpmiDrops += x.drops;
+        if (!x.ok) return x.st ? uint32_t(x.st) : 0x10u;
+        val = uint8_t(obs.read32(displaycore::kSpmiOffRdata0) & 0xffu);
+        return 0u;
+      };
+      // rc: 0x2X write phase, 0x3X VSET readback, 0x4X status read (X = STATUS
+      // nibble, 0 = no DONE and no error bit within the poll budget).
       auto writeObsRead = [&](IOMemoryMap *ch, IOMemoryMap *ob, uint8_t reg,
                               uint8_t val, uint8_t &rb, uint8_t &st1) -> uint32_t {
-        const uintptr_t cva = static_cast<uintptr_t>(ch->getVirtualAddress());
-        const uintptr_t ova = static_cast<uintptr_t>(ob->getVirtualAddress());
-        *reinterpret_cast<volatile uint32_t *>(cva + 0x10u) = uint32_t(val);
-        __asm__ volatile("dsb sy" ::: "memory");
-        *reinterpret_cast<volatile uint32_t *>(cva + 0x00u) =
-            displaycore::spmiWriteCmdV2(reg);
-        uint32_t st = 0;
-        for (unsigned p = 0; p < 1000u; ++p) {
-          st = *reinterpret_cast<volatile uint32_t *>(cva + 0x08u);
-          if (st & 0xfu) break;
-          IODelay(1);
-        }
-        if (!(st & 1u) || (st & 0xeu)) return 0x20u | (st & 0xfu);
+        SpmiMmio chn = {static_cast<uintptr_t>(ch->getVirtualAddress())};
+        const displaycore::SpmiXfer w = displaycore::spmiTransact(
+            chn, displaycore::spmiWriteCmdV2(reg), &val);
+        clkSetSpmiDrops += w.drops;
+        if (!w.ok) return 0x20u | w.st;
         IODelay(50);
-        *reinterpret_cast<volatile uint32_t *>(ova + 0x00u) =
-            displaycore::spmiReadCmdV2(reg);
-        st = 0;
-        for (unsigned p = 0; p < 1000u; ++p) {
-          st = *reinterpret_cast<volatile uint32_t *>(ova + 0x08u);
-          if (st & 0xfu) break;
-          IODelay(1);
-        }
-        if (!(st & 1u) || (st & 0xeu)) return 0x30u | (st & 0xfu);
-        rb = uint8_t(*reinterpret_cast<volatile uint32_t *>(ova + 0x18u) & 0xffu);
-        *reinterpret_cast<volatile uint32_t *>(ova + 0x00u) =
-            displaycore::spmiReadCmdV2(0x08u);
-        st = 0;
-        for (unsigned p = 0; p < 1000u; ++p) {
-          st = *reinterpret_cast<volatile uint32_t *>(ova + 0x08u);
-          if (st & 0xfu) break;
-          IODelay(1);
-        }
-        if (!(st & 1u) || (st & 0xeu)) return 0x40u | (st & 0xfu);
-        st1 = uint8_t(*reinterpret_cast<volatile uint32_t *>(ova + 0x18u) & 0xffu);
+        uint32_t e = obsRead(ob, reg, rb);
+        if (e) return 0x30u | (e & 0xfu);
+        e = obsRead(ob, 0x08u, st1);
+        if (e) return 0x40u | (e & 0xfu);
         return 0u;
       };
 
@@ -488,7 +491,20 @@ void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, 
           clkSetS2Now = cur;
         }
         if (wrErr != 0u || clkSetS2Now != targetVs) {
+          // A failed step may or may not have reached the PMIC: read the real
+          // VSET (observer, no PMIC write) and step down from what is there.
+          uint8_t probe = 0;
+          if (obsRead(obMm, 0x41u, probe) == 0u) {
+            clkSetS2Probe = probe;
+            clkSetProbeMask |= 1u;
+            if (displaycore::a53ProbeOnRamp(clkSetS2Orig, targetVs, probe))
+              clkSetS2Now = probe;
+          }
           rollbackS2();
+          if (obsRead(obMm, 0x41u, probe) == 0u) {
+            clkSetS2End = probe;
+            clkSetProbeMask |= 2u;
+          }
           clkSetRc = wrErr ? wrErr : 0x51u;
         } else {
           const uintptr_t pva = static_cast<uintptr_t>(pllMm->getVirtualAddress());
@@ -557,6 +573,10 @@ void NativeDisplay::runA53ClkProbeAndSet(uint32_t doClkProbe, uint32_t reqClkL, 
       IOLog("Y35A-CLKSET: retry=0 reqL=%u rc=0x%x s2=%02x->%02x l3Uv=%u mhz=%u->%u rcfg=%08x pllSt=%08x\n",
             clkSetReqL, clkSetRc, unsigned(clkSetS2Orig), unsigned(clkSetS2Now),
             l3Uv, clkSetMhzBefore, clkSetMhzAfter, clkSetRcfgNow, clkSetPllStNow);
+    if (!isRetry)
+      IOLog("Y35A-CLKSET-SPMI: retry=0 drops=%u probe=%02x end=%02x valid=%u\n",
+            clkSetSpmiDrops, unsigned(clkSetS2Probe), unsigned(clkSetS2End),
+            unsigned(clkSetProbeMask));
   }
 }
 
@@ -1596,11 +1616,15 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
     if (reportLate && fuseValid)
       IOLog("Y35A-FUSE: ef1=%08x ef2=%08x macc=%08x\n",
             fuseVals[0], fuseVals[1], fuseVals[2]);
-    if (clkSetActive)
+    if (clkSetActive) {
       IOLog("Y35A-CLKSET: retry=%u reqL=%u rc=0x%x s2=%02x->%02x l3Uv=%u mhz=%u->%u rcfg=%08x pllSt=%08x\n",
             clkSetRetried ? 1u : 0u, clkSetReqL, clkSetRc, unsigned(clkSetS2Orig),
             unsigned(clkSetS2Now), l3Uv, clkSetMhzBefore, clkSetMhzAfter,
             clkSetRcfgNow, clkSetPllStNow);
+      IOLog("Y35A-CLKSET-SPMI: retry=%u drops=%u probe=%02x end=%02x valid=%u\n",
+            clkSetRetried ? 1u : 0u, clkSetSpmiDrops, unsigned(clkSetS2Probe),
+            unsigned(clkSetS2End), unsigned(clkSetProbeMask));
+    }
   }
   if (reportLate) {
     const unsigned hs = (&native_hid_digitizer_started != nullptr)
