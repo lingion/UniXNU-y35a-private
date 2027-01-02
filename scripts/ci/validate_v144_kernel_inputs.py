@@ -31,6 +31,8 @@ QUP46_PATCH = "patches/xnu/native-y35a-order176-live54-qup46-ro-v144.patch"
 QUP46_PATCH_SHA = "dfac600bb4294f83c8db2365f382a18a20f3d7933e811c29810f8cb44219be87"
 L55_PATCH = "patches/xnu/native-y35a-order177-live55-hw-probes-ro-v1.patch"
 L55_PATCH_SHA = "15c58a2d263f1261407220e4b9429af7fbac2dd826c24e22057442f9a43ce14e"
+L56_PATCH = "patches/xnu/native-y35a-order178-live56-tsens-ro-v1.patch"
+L56_PATCH_SHA = "79fa9e0569f84d40cfc7d2d8248f944eba61db63145549b81296d7cbb01b6b7d"
 HEADER_SHA = "65aa32ec99d335fae1258497f2c7fcd08d915d0108d9060c56b00a70db8e00e5"
 
 EXTENSIONS = (
@@ -43,6 +45,7 @@ EXTENSIONS = (
     dict(order=175, target_tree="xnu-source", path=HEADSET_PATCH, sha256=HEADSET_PATCH_SHA),
     dict(order=176, target_tree="xnu-source", path=QUP46_PATCH, sha256=QUP46_PATCH_SHA),
     dict(order=177, target_tree="xnu-source", path=L55_PATCH, sha256=L55_PATCH_SHA),
+    dict(order=178, target_tree="xnu-source", path=L56_PATCH, sha256=L56_PATCH_SHA),
 )
 EXTENSION_COUNT = 169 + len(EXTENSIONS)
 # Order 174 binds live51 callbacks at boot: GPIO38 only, and only on request.

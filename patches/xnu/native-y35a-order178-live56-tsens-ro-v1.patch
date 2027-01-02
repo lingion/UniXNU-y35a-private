@@ -1,0 +1,878 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index bbd1801..18f8337 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1484,6 +1484,43 @@ y35a_live55_boot_v1(void)
+     (void)y35a_earlylog_diag_set_gate(0);
+ }
+ 
++/* order 178: read-only TSENS temperatures. One token, y35a_t56=1; without it
++ * no register is touched. */
++#define Y35A_L56_TSENS_ENABLE 1
++#include "y35a_live56_tsens_ro_v1.h"
++
++static int
++y35a_live56_parse_bootarg_cb(const char *name, void *value, int max_value)
++{
++    return PE_parse_boot_argn(name, value, max_value) ? 1 : 0;
++}
++
++static void
++y35a_live56_emit(void *ctx, const char *line)
++{
++    (void)ctx;
++    (void)y35a_earlylog_diag_emit_line(line);
++}
++
++__attribute__((noinline)) static void
++y35a_live56_boot_v1(void)
++{
++    static y35a_l56_mmio_t mmio;
++    static y35a_l56_ops_t ops;
++
++    if (!y35a_l56_requested_agreed(PE_boot_args(), BOOT_LINE_LENGTH,
++        y35a_live56_parse_bootarg_cb)) {
++        return;
++    }
++    mmio.map = y35a_live53_bsd_io_map;
++    ops.ctx = &mmio;
++    ops.read32 = y35a_l56_mmio_read32;
++    ops.emit = y35a_live56_emit;
++    (void)y35a_earlylog_diag_set_gate(1);
++    y35a_l56_run(&ops);
++    (void)y35a_earlylog_diag_set_gate(0);
++}
++
+ /* One serialized boot attempt. y35a_l53 bit 0x01 binds GPIO38 (one load).
+  * SPMI observer reads need a CMD store per byte, which is not authorised, so
+  * they are compiled out here. i2c_read8 stays NULL; unbound probes: s=4. */
+@@ -1662,6 +1699,7 @@ bsdinit_task(void)
+ 	y35a_live54_qup46_boot_v144();
+ 	y35a_live51_boot_v144();
+ 	y35a_live55_boot_v1();
++	y35a_live56_boot_v1();
+ #endif
+ 	y35a_m7_boot_dispatch();
+ #endif
+diff --git a/bsd/kern/y35a_live56_tsens_ro_v1.h b/bsd/kern/y35a_live56_tsens_ro_v1.h
+new file mode 100644
+index 0000000..9bb68a5
+--- /dev/null
++++ b/bsd/kern/y35a_live56_tsens_ro_v1.h
+@@ -0,0 +1,313 @@
++/*
++ * y35a_live56_tsens_ro_v1.h
++ *
++ * order 178: boot-once, read-only TSENS temperature probe for PD1502 (vivo
++ * Y35A, MSM8916). Default off. silicon_verified_total = 0: host-tested only.
++ * It reports temperatures. It does not throttle and changes no clock or rail.
++ *
++ * Gates (all default closed):
++ *   compile  Y35A_L56_TSENS_ENABLE == 1
++ *   boot     exactly one token y35a_t56=1
++ *   silicon  SROT CTRL bit0 (TSENS_EN) set, as Linux init_common() requires;
++ *            otherwise no fuse word and no status register is read
++ *
++ * Two lines per boot:
++ *   Y35A-TSENS: rc=0 srot=.. sel=.. lo=.. hi=.. q=N
++ *   Y35A-TSENS: rc=.. raw=c0,c1,c2,c4,c5 degC=t0,t1,t2,t4,t5 max=.. lvl=..
++ * q is the weakest calibration quality: 0 fuse read failed, 1 raw only,
++ * 2 estimate, 3 one point, 4 two point. '~' marks an estimated temperature.
++ * A word that was not read, or a value that cannot be derived, prints "--".
++ *
++ * Status words go through the thermal bridge, which rejects the 0xFFFFFFFF
++ * bus-fault sentinel (-3008). Calibration decode is the v2 core. Addresses
++ * follow Linux tsens-v0_1.c and msm8916.dtsi; unverified on PD1502.
++ */
++#ifndef Y35A_LIVE56_TSENS_RO_V1_H
++#define Y35A_LIVE56_TSENS_RO_V1_H
++
++#include <stddef.h>
++#include <stdint.h>
++#if defined(KERNEL)
++#include <libkern/libkern.h>
++#else
++#include <stdio.h>
++#endif
++
++#ifndef Y35A_L56_TSENS_ENABLE
++#define Y35A_L56_TSENS_ENABLE 0
++#endif
++#if Y35A_L56_TSENS_ENABLE != 0 && Y35A_L56_TSENS_ENABLE != 1
++#error "Y35A_L56_TSENS_ENABLE must be 0 or 1"
++#endif
++
++/* The two verified headers are taken byte for byte; the kernel's
++ * -Weverything -Werror is not applied inside them. */
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Weverything"
++#include "y35a_tsens_thermal_bridge.h"
++#include "y35a_tsens_ro_core_v2.h"
++#pragma clang diagnostic pop
++
++#define Y35A_L56_KEY "y35a_t56"
++#define Y35A_L56_SROT_CTRL  0x004a8000u
++#define Y35A_L56_TSENS_EN   0x00000001u
++#define Y35A_L56_QFPROM_SEL 0x0005c0ecu
++#define Y35A_L56_QFPROM_LO  0x0005c0d0u
++#define Y35A_L56_QFPROM_HI  0x0005c0d4u
++#define Y35A_L56_BUS_FAULT  0xffffffffu
++#define Y35A_L56_ERR_DISABLED (-5760) /* SROT unreadable or TSENS_EN clear */
++#define Y35A_L56_LINE_CAP 121u        /* 120 characters, the diag emit limit */
++
++typedef struct y35a_l56_ops {
++    void *ctx;
++    /* Physical address, 32 bit. Return 0 only when the load was made. */
++    int (*read32)(void *ctx, uint32_t pa, uint32_t *value);
++    void (*emit)(void *ctx, const char *line);
++} y35a_l56_ops_t;
++
++/* The first four entries of the allow list are the printed words. */
++enum { Y35A_L56_SROT = 0, Y35A_L56_SEL = 1, Y35A_L56_LO = 2, Y35A_L56_HI = 3,
++       Y35A_L56_WORDS = 4 };
++
++typedef struct y35a_l56_io {
++    const y35a_l56_ops_t *ops;
++    uint32_t seen;
++    uint32_t word[Y35A_L56_WORDS];
++} y35a_l56_io_t;
++
++typedef struct y35a_l56_text {
++    char s[12];
++} y35a_l56_text_t;
++
++/* ---- boot token ---------------------------------------------------------- */
++static inline int y35a_l56_space(char c)
++{
++    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
++}
++
++/* 1 only for a single, exact y35a_t56=1 in a terminated command line. */
++static inline int y35a_l56_requested(const char *args, size_t size)
++{
++    static const char key[] = Y35A_L56_KEY;
++    const size_t key_size = sizeof(key) - 1u;
++    size_t end = 0u;
++    size_t i = 0u;
++    unsigned matches = 0u;
++    int on = 0;
++
++    if (args == NULL) return 0;
++    while (end < size && args[end] != '\0') ++end;
++    if (end == size) return 0;
++    while (i < end) {
++        size_t start;
++        size_t n;
++        size_t j;
++
++        if (y35a_l56_space(args[i])) {
++            ++i;
++            continue;
++        }
++        start = i;
++        while (i < end && !y35a_l56_space(args[i])) ++i;
++        n = i - start;
++        if (n < key_size) continue;
++        for (j = 0u; j < key_size && args[start + j] == key[j]; ++j) {}
++        if (j != key_size) continue;
++        if (n != key_size && args[start + key_size] != '=') continue;
++        if (++matches != 1u) return 0;
++        on = n == key_size + 2u && args[start + key_size + 1u] == '1';
++    }
++    return matches == 1u && on;
++}
++
++typedef int (*y35a_l56_parse_fn)(const char *name, void *value, int max_value);
++
++/* The strict token and the kernel parser must agree. */
++static inline int y35a_l56_requested_agreed(const char *args, size_t size,
++                                            y35a_l56_parse_fn parse)
++{
++    uint32_t value = 0u;
++
++    if (parse == NULL || !y35a_l56_requested(args, size)) return 0;
++    if (!parse(Y35A_L56_KEY, &value, (int)sizeof(value))) return 0;
++    return value == 1u;
++}
++
++/* ---- read path ----------------------------------------------------------- */
++static inline int y35a_l56_slot(uint32_t pa)
++{
++    static const uint32_t allowed[] = {
++        Y35A_L56_SROT_CTRL, Y35A_L56_QFPROM_SEL,
++        Y35A_L56_QFPROM_LO, Y35A_L56_QFPROM_HI,
++        0x004a9030u, 0x004a9034u, 0x004a9038u, 0x004a9040u, 0x004a9044u,
++    };
++    uint32_t i;
++
++    for (i = 0u; i < sizeof(allowed) / sizeof(allowed[0]); ++i) {
++        if (allowed[i] == pa) return (int)i;
++    }
++    return -1;
++}
++
++static inline int y35a_l56_read32(void *ctx, uint32_t pa, uint32_t *value)
++{
++    y35a_l56_io_t *io = (y35a_l56_io_t *)ctx;
++    const int slot = y35a_l56_slot(pa);
++
++    if (slot < 0) return -1;
++    if (io->ops->read32(io->ops->ctx, pa, value) != 0) return -1;
++    if (slot < Y35A_L56_WORDS) {
++        io->word[slot] = *value;
++        io->seen |= 1u << (uint32_t)slot;
++        /* An all-ones fuse word is a bus fault, never a calibration. */
++        if (slot != Y35A_L56_SROT && *value == Y35A_L56_BUS_FAULT) return -1;
++    }
++    return 0;
++}
++
++static inline y35a_l56_text_t y35a_l56_none(void)
++{
++    y35a_l56_text_t t = {{'-', '-', '\0', 0, 0, 0, 0, 0, 0, 0, 0, 0}};
++
++    return t;
++}
++
++static inline y35a_l56_text_t y35a_l56_word(const y35a_l56_io_t *io, uint32_t slot)
++{
++    y35a_l56_text_t t = y35a_l56_none();
++
++    if ((io->seen & (1u << slot)) != 0u) {
++        (void)snprintf(t.s, sizeof(t.s), "%08x", (unsigned)io->word[slot]);
++    }
++    return t;
++}
++
++static inline const char *y35a_l56_level(int32_t mc)
++{
++    if (mc >= 94000) return "C94";
++    if (mc >= 80000) return "T80";
++    if (mc >= 60000) return "T60";
++    return "OK";
++}
++
++/* ---- probe --------------------------------------------------------------- */
++__attribute__((noinline, unused)) static void
++y35a_l56_run(const y35a_l56_ops_t *ops)
++{
++#if Y35A_L56_TSENS_ENABLE != 1
++    (void)ops;
++#else
++    y35a_l56_io_t io = {ops, 0u, {0u, 0u, 0u, 0u}};
++    y35a_tsens_io cal_io;
++    y35a_tsens_bridge_io status_io;
++    y35a_tsens_calibration cal;
++    y35a_tsens_quality quality;
++    y35a_l56_text_t raw_text[Y35A_TSENS_COUNT];
++    y35a_l56_text_t deg_text[Y35A_TSENS_COUNT];
++    y35a_l56_text_t max_text;
++    char line[Y35A_L56_LINE_CAP];
++    const char *level = "--";
++    uint32_t srot = 0u;
++    int32_t max_mc = 0;
++    int have_max = 0;
++    int first_error = 0;
++    unsigned i;
++
++    if (ops == NULL || ops->read32 == NULL || ops->emit == NULL) return;
++    if (y35a_l56_read32(&io, Y35A_L56_SROT_CTRL, &srot) != 0 ||
++        srot == Y35A_L56_BUS_FAULT || (srot & Y35A_L56_TSENS_EN) == 0u) {
++        (void)snprintf(line, sizeof(line), "Y35A-TSENS: rc=%d srot=%s",
++                       Y35A_L56_ERR_DISABLED, y35a_l56_word(&io, Y35A_L56_SROT).s);
++        ops->emit(ops->ctx, line);
++        return;
++    }
++
++    cal_io.read32 = y35a_l56_read32;
++    cal_io.ctx = &io;
++    quality = y35a_tsens_probe(cal_io, &cal);
++    (void)snprintf(line, sizeof(line),
++                   "Y35A-TSENS: rc=0 srot=%s sel=%s lo=%s hi=%s q=%u",
++                   y35a_l56_word(&io, Y35A_L56_SROT).s,
++                   y35a_l56_word(&io, Y35A_L56_SEL).s,
++                   y35a_l56_word(&io, Y35A_L56_LO).s,
++                   y35a_l56_word(&io, Y35A_L56_HI).s, (unsigned)quality);
++    ops->emit(ops->ctx, line);
++
++    status_io.read32 = y35a_l56_read32;
++    status_io.ctx = &io;
++    for (i = 0u; i < (unsigned)Y35A_TSENS_COUNT; ++i) {
++        uint16_t raw = 0u;
++        int32_t mc = 0;
++        const int rc = y35a_tsens_bridge_read_code(1, 1u, &status_io, i, &raw);
++
++        raw_text[i] = y35a_l56_none();
++        deg_text[i] = y35a_l56_none();
++        if (rc != Y35A_TSENS_BRIDGE_SUCCESS) {
++            if (first_error == 0) first_error = rc;
++            continue;
++        }
++        (void)snprintf(raw_text[i].s, sizeof(raw_text[i].s), "%u", (unsigned)raw);
++        if (!y35a_tsens_to_mc(&cal.sensor[i], raw, &mc)) continue;
++        (void)snprintf(deg_text[i].s, sizeof(deg_text[i].s), "%s%d",
++                       cal.sensor[i].quality == Y35A_TSENS_ESTIMATE ? "~" : "",
++                       (int)(mc / 1000));
++        if (!have_max || mc > max_mc) max_mc = mc;
++        have_max = 1;
++    }
++    max_text = y35a_l56_none();
++    if (have_max) {
++        (void)snprintf(max_text.s, sizeof(max_text.s), "%d", (int)(max_mc / 1000));
++        level = y35a_l56_level(max_mc);
++    }
++    (void)snprintf(line, sizeof(line),
++                   "Y35A-TSENS: rc=%d raw=%s,%s,%s,%s,%s degC=%s,%s,%s,%s,%s max=%s lvl=%s",
++                   first_error, raw_text[0].s, raw_text[1].s, raw_text[2].s,
++                   raw_text[3].s, raw_text[4].s, deg_text[0].s, deg_text[1].s,
++                   deg_text[2].s, deg_text[3].s, deg_text[4].s, max_text.s, level);
++    ops->emit(ops->ctx, line);
++#endif
++}
++
++/* ---- MMIO adapter --------------------------------------------------------
++ * Loads only: SROT, TM and QFPROM pages through the caller's ml_io_map
++ * wrapper. Host tests replace the load macro; the kernel keeps it. */
++#ifndef Y35A_L56_LOAD32
++#define Y35A_L56_LOAD32(va) (*(const volatile uint32_t *)(va))
++#endif
++
++#define Y35A_L56_PAGES 3u
++
++typedef uintptr_t (*y35a_l56_map_fn)(uint32_t phys, uint32_t size);
++
++typedef struct y35a_l56_mmio {
++    y35a_l56_map_fn map;
++    uint32_t pa[Y35A_L56_PAGES];
++    uintptr_t va[Y35A_L56_PAGES];
++    uint32_t count;
++} y35a_l56_mmio_t;
++
++static inline int y35a_l56_mmio_read32(void *ctx, uint32_t pa, uint32_t *value)
++{
++    y35a_l56_mmio_t *m = (y35a_l56_mmio_t *)ctx;
++    const uint32_t page = pa & ~0xfffu;
++    uintptr_t base = 0u;
++    uint32_t i;
++
++    if (m == NULL || m->map == NULL || value == NULL || (pa & 3u) != 0u) return -1;
++    if (y35a_l56_slot(pa) < 0) return -1;
++    for (i = 0u; i < m->count; ++i) {
++        if (m->pa[i] == page) base = m->va[i];
++    }
++    if (base == 0u) {
++        if (m->count >= Y35A_L56_PAGES) return -1;
++        base = m->map(page, 0x1000u);
++        if (base == 0u) return -1;
++        m->pa[m->count] = page;
++        m->va[m->count] = base;
++        ++m->count;
++    }
++    *value = Y35A_L56_LOAD32(base + (pa & 0xfffu));
++    return 0;
++}
++
++#endif /* Y35A_LIVE56_TSENS_RO_V1_H */
+diff --git a/bsd/kern/y35a_tsens_ro_core_v2.h b/bsd/kern/y35a_tsens_ro_core_v2.h
+new file mode 100644
+index 0000000..ef4796f
+--- /dev/null
++++ b/bsd/kern/y35a_tsens_ro_core_v2.h
+@@ -0,0 +1,285 @@
++#ifndef Y35A_TSENS_RO_CORE_V2_H
++#define Y35A_TSENS_RO_CORE_V2_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++/* MSM8916 v0.1. The callback returns 0 and a host-order word on success.
++ * Addresses are physical byte addresses, never pointers in this core. */
++typedef int (*y35a_tsens_read32_fn)(void *ctx, uint32_t address, uint32_t *word);
++typedef struct {
++    y35a_tsens_read32_fn read32;
++    void *ctx;
++} y35a_tsens_io;
++
++#ifdef __cplusplus
++#define Y35A_TSENS_ASSERT static_assert
++#else
++#define Y35A_TSENS_ASSERT _Static_assert
++#endif
++Y35A_TSENS_ASSERT(offsetof(y35a_tsens_io, read32) == 0 &&
++                  offsetof(y35a_tsens_io, ctx) == sizeof(y35a_tsens_read32_fn) &&
++                  sizeof(y35a_tsens_io) == sizeof(y35a_tsens_read32_fn) + sizeof(void *),
++                  "TSENS I/O must contain exactly one read callback and its context");
++#undef Y35A_TSENS_ASSERT
++
++enum { Y35A_TSENS_COUNT = 5, Y35A_TSENS_LINE_CAP = 128 };
++/* All arrays use this order. The fourth slot holds hardware sensor 4. */
++static const uint8_t y35a_tsens_hw_ids[Y35A_TSENS_COUNT] = { 0, 1, 2, 4, 5 };
++
++enum {
++    Y35A_TSENS_NO_PT_CALIB = 0, Y35A_TSENS_ONE_PT_CALIB = 1,
++    Y35A_TSENS_ONE_PT_CALIB2 = 2, Y35A_TSENS_TWO_PT_CALIB = 3,
++    Y35A_TSENS_ONE_PT_CALIB2_NO_OFFSET = 6, Y35A_TSENS_TWO_PT_CALIB_NO_OFFSET = 7
++};
++
++typedef enum {
++    Y35A_TSENS_IO_ERROR, Y35A_TSENS_RAW, Y35A_TSENS_ESTIMATE,
++    Y35A_TSENS_ONE_POINT, Y35A_TSENS_TWO_POINT
++} y35a_tsens_quality;
++
++typedef struct {
++    int32_t slope, offset;
++    y35a_tsens_quality quality;
++} y35a_tsens_coeff;
++
++typedef struct {
++    y35a_tsens_coeff sensor[Y35A_TSENS_COUNT];
++} y35a_tsens_calibration;
++
++/* Expanded calibration points. Only an explicit decoded mode can be 6 or 7.
++ * A usable P1 with absent/invalid span still gives a labelled estimate. */
++static inline y35a_tsens_coeff y35a_tsens_fit(uint32_t mode, uint32_t p1, uint32_t p2)
++{
++    const uint32_t max_point = (127u + 31u) << 3;
++    y35a_tsens_coeff c = { 0, 0, Y35A_TSENS_RAW };
++    /* MSM8916 NO_PT ignores both inputs. Only TWO_PT uses P2 for slope. */
++    if (mode == Y35A_TSENS_NO_PT_CALIB) {
++        p1 = 500u;
++        p2 = 780u;
++    }
++    if (p1 > max_point)
++        return c;
++
++    switch (mode) {
++    case Y35A_TSENS_ONE_PT_CALIB:
++    case Y35A_TSENS_ONE_PT_CALIB2:
++    case Y35A_TSENS_ONE_PT_CALIB2_NO_OFFSET:
++        c.quality = Y35A_TSENS_ONE_POINT;
++        break;
++    case Y35A_TSENS_TWO_PT_CALIB:
++    case Y35A_TSENS_TWO_PT_CALIB_NO_OFFSET:
++        if (p2 > p1 && p2 <= max_point) {
++            c.slope = (int32_t)((p2 - p1) * 1000u / 90u);
++            c.quality = Y35A_TSENS_TWO_POINT;
++        } else {
++            c.quality = Y35A_TSENS_ESTIMATE;
++        }
++        break;
++    case Y35A_TSENS_NO_PT_CALIB:
++        c.quality = Y35A_TSENS_ESTIMATE;
++        break;
++    default:
++        return c;
++    }
++    if (!c.slope)
++        c.slope = 3200;
++    c.offset = (int32_t)p1 * 1000 - 30 * c.slope;
++    return c;
++}
++
++/* Probe once. Return the weakest channel quality. A failed probe clears any
++ * previous coefficients, so the next sample can still report raw ADC codes. */
++static inline y35a_tsens_quality y35a_tsens_probe(y35a_tsens_io io,
++                                                  y35a_tsens_calibration *cal)
++{
++    const y35a_tsens_coeff empty = { 0, 0, Y35A_TSENS_RAW };
++    const uint32_t qfprom = 0x0005c000u;
++    uint32_t lo = 0, hi = 0, sel = 0;
++    if (!cal)
++        return Y35A_TSENS_IO_ERROR;
++    for (unsigned i = 0; i < Y35A_TSENS_COUNT; ++i)
++        cal->sensor[i] = empty;
++    /* Read the selector first. Bit 31 overrides both mode bits. */
++    if (!io.read32 || io.read32(io.ctx, qfprom + 0xecu, &sel))
++        return Y35A_TSENS_IO_ERROR;
++    uint32_t mode = (sel >> 29) & 3u;
++    if (sel >> 31)
++        mode = Y35A_TSENS_NO_PT_CALIB;
++    if (mode == Y35A_TSENS_NO_PT_CALIB) {
++        /* fit supplies the fixed pair without either calibration word. */
++        const y35a_tsens_coeff estimate = y35a_tsens_fit(mode, 0, 0);
++        for (unsigned i = 0; i < Y35A_TSENS_COUNT; ++i)
++            cal->sensor[i] = estimate;
++        return estimate.quality;
++    }
++
++    if (io.read32(io.ctx, qfprom + 0xd0u, &lo) ||
++        io.read32(io.ctx, qfprom + 0xd4u, &hi))
++        return Y35A_TSENS_IO_ERROR;
++    if (lo == hi && (lo == 0 || lo == UINT32_MAX))
++        return Y35A_TSENS_RAW;
++
++    const uint32_t base1 = lo & 127u, base2 = hi >> 25;
++    const uint64_t bits = ((uint64_t)hi << 32) | lo;
++    y35a_tsens_quality quality = Y35A_TSENS_TWO_POINT;
++    for (unsigned i = 0; i < Y35A_TSENS_COUNT; ++i) {
++        /* Five consecutive 5+5 bit pairs between the two 7-bit bases. */
++        const unsigned shift = 7u + 10u * i;
++        const uint32_t d1 = (uint32_t)(bits >> shift) & 31u;
++        const uint32_t d2 = (uint32_t)(bits >> (shift + 5u)) & 31u;
++        /* ONE_PT uses an unscaled delta. CALIB2 and TWO_PT scale the sum. */
++        const uint32_t p1 = mode == Y35A_TSENS_ONE_PT_CALIB
++                            ? (base1 << 3) + d1 : (base1 + d1) << 3;
++        const uint32_t p2 = mode == Y35A_TSENS_TWO_PT_CALIB ? (base2 + d2) << 3 : d2;
++        cal->sensor[i] = y35a_tsens_fit(mode, p1, p2);
++        if (cal->sensor[i].quality < quality)
++            quality = cal->sensor[i].quality;
++    }
++    return quality;
++}
++
++/* Linux rounds to whole degrees before scaling. Leave *mc alone on failure. */
++static inline int y35a_tsens_to_mc(const y35a_tsens_coeff *c, uint32_t adc, int32_t *mc)
++{
++    if (!c || !mc || c->quality < Y35A_TSENS_ESTIMATE || c->slope <= 0 || adc > 0x3ffu)
++        return 0;
++    const int64_t den = c->slope;
++    const int64_t num = (int64_t)adc * 1000 - c->offset;
++    const int64_t rounded = (num + (num < 0 ? -den / 2 : den / 2)) / den;
++    const int64_t result = rounded * 1000;
++    if (result < INT32_MIN || result > INT32_MAX)
++        return 0;
++    *mc = (int32_t)result;
++    return 1;
++}
++
++typedef enum {
++    Y35A_TSENS_OK, Y35A_TSENS_THROTTLE60, Y35A_TSENS_THROTTLE80, Y35A_TSENS_CRIT94
++} y35a_tsens_level;
++
++static inline y35a_tsens_level y35a_tsens_classify(int32_t mc)
++{
++    if (mc >= 94000) return Y35A_TSENS_CRIT94;
++    if (mc >= 80000) return Y35A_TSENS_THROTTLE80;
++    if (mc >= 60000) return Y35A_TSENS_THROTTLE60;
++    return Y35A_TSENS_OK;
++}
++
++typedef struct {
++    uint16_t adc;
++    int32_t mc;
++    y35a_tsens_quality quality;
++} y35a_tsens_reading;
++
++typedef struct {
++    y35a_tsens_reading sensor[Y35A_TSENS_COUNT];
++    unsigned valid_count;
++    unsigned max_index;
++    int32_t max_mc; /* Meaningful only with valid_count > 0. Includes estimates. */
++} y35a_tsens_snapshot;
++
++static inline y35a_tsens_snapshot y35a_tsens_sample(y35a_tsens_io io,
++                                                     const y35a_tsens_calibration *cal)
++{
++    y35a_tsens_snapshot s;
++    s.valid_count = 0;
++    s.max_index = 0;
++    s.max_mc = 0;
++    for (unsigned i = 0; i < Y35A_TSENS_COUNT; ++i) {
++        const uint32_t address = 0x004a9030u + 4u * y35a_tsens_hw_ids[i];
++        y35a_tsens_reading *r = &s.sensor[i];
++        uint32_t word = 0;
++        r->adc = 0;
++        r->mc = 0;
++        r->quality = Y35A_TSENS_IO_ERROR;
++        if (!io.read32 || io.read32(io.ctx, address, &word))
++            continue;
++        r->adc = (uint16_t)(word & 0x3ffu);
++        r->quality = Y35A_TSENS_RAW;
++        if (!cal || !y35a_tsens_to_mc(&cal->sensor[i], r->adc, &r->mc))
++            continue;
++        r->quality = cal->sensor[i].quality;
++        if (!s.valid_count || r->mc > s.max_mc) {
++            s.max_mc = r->mc;
++            s.max_index = i;
++        }
++        ++s.valid_count;
++    }
++    return s;
++}
++
++/* Fixed ASCII format, independent of stdio, locale and heap allocation. */
++typedef struct {
++    char *dst;
++    size_t cap, len;
++} y35a_tsens_line;
++
++static inline void y35a_tsens_append(y35a_tsens_line *line, const char *text)
++{
++    while (*text) {
++        if (line->len + 1 < line->cap)
++            line->dst[line->len] = *text;
++        ++line->len;
++        ++text;
++    }
++}
++
++static inline void y35a_tsens_decimal(y35a_tsens_line *line, int32_t value)
++{
++    char digits[12];
++    char *p = digits + sizeof(digits);
++    uint32_t n = (uint32_t)(value < 0 ? -(int64_t)value : value);
++    *--p = '\0';
++    do {
++        *--p = (char)('0' + n % 10u);
++        n /= 10u;
++    } while (n);
++    if (value < 0)
++        *--p = '-';
++    y35a_tsens_append(line, p);
++}
++
++/* Return required bytes including LF, excluding NUL. A null dst measures only.
++ * For cap > 0 the stored prefix is NUL-terminated. '~' marks an estimate. */
++static inline size_t y35a_tsens_format(char *dst, size_t cap, const y35a_tsens_snapshot *s)
++{
++    static const char *const levels[] = { "OK", "THROTTLE60", "THROTTLE80", "CRIT94" };
++    y35a_tsens_line line = { dst, dst ? cap : 0, 0 };
++    y35a_tsens_append(&line, "TSENS ");
++    if (s && s->valid_count) {
++        y35a_tsens_append(&line, levels[y35a_tsens_classify(s->max_mc)]);
++        if (s->valid_count < Y35A_TSENS_COUNT)
++            y35a_tsens_append(&line, " PARTIAL");
++        y35a_tsens_append(&line, " max_mC=");
++        if (s->max_index < Y35A_TSENS_COUNT &&
++            s->sensor[s->max_index].quality == Y35A_TSENS_ESTIMATE)
++            y35a_tsens_append(&line, "~");
++        y35a_tsens_decimal(&line, s->max_mc);
++    } else {
++        y35a_tsens_append(&line, "UNKNOWN");
++    }
++    for (unsigned i = 0; s && i < Y35A_TSENS_COUNT; ++i) {
++        const y35a_tsens_reading *r = &s->sensor[i];
++        y35a_tsens_append(&line, " s");
++        y35a_tsens_decimal(&line, y35a_tsens_hw_ids[i]);
++        y35a_tsens_append(&line, "=");
++        if (r->quality == Y35A_TSENS_IO_ERROR) {
++            y35a_tsens_append(&line, "ERR");
++        } else if (r->quality == Y35A_TSENS_RAW) {
++            y35a_tsens_append(&line, "RAW(");
++            y35a_tsens_decimal(&line, r->adc);
++            y35a_tsens_append(&line, ")");
++        } else {
++            if (r->quality == Y35A_TSENS_ESTIMATE)
++                y35a_tsens_append(&line, "~");
++            y35a_tsens_decimal(&line, r->mc);
++        }
++    }
++    y35a_tsens_append(&line, "\n");
++    if (line.cap)
++        dst[line.len < line.cap ? line.len : line.cap - 1] = '\0';
++    return line.len;
++}
++
++#endif /* Y35A_TSENS_RO_CORE_V2_H */
+diff --git a/bsd/kern/y35a_tsens_thermal_bridge.h b/bsd/kern/y35a_tsens_thermal_bridge.h
+new file mode 100644
+index 0000000..2207e76
+--- /dev/null
++++ b/bsd/kern/y35a_tsens_thermal_bridge.h
+@@ -0,0 +1,193 @@
++/* SPDX-License-Identifier: BSD-2-Clause
++ * Y35A (MSM8916 / PD1502) TSENS thermal telemetry and high-temperature alert bridge.
++ * Header-only, C11 and C++17 compatible. Default-off and read-only by construction.
++ *
++ * The only hardware access is one 32-bit read callback, and only the five TM status
++ * registers in the whitelist below can be requested. No write callback type, MMIO
++ * store path or inline assembly exists here. An unbound read callback
++ * returns Y35A_TSENS_BRIDGE_UNBOUND and never synthesizes a register value.
++ *
++ * Whitelist and ADC-to-mC formula: AWS-msm8916-tsens-ro-regs.md sections 1 and 3
++ * (upstream Linux v6.12 tsens-v0_1.c and tsens.c). Throttle thresholds 60/80/94 C
++ * with 10/10/15 C hysteresis: dtb10-stock.dts node qcom,msm-thermal, lines 7861-7869.
++ * Slope and offset coefficients are supplied by the caller and are not verified here.
++ */
++#ifndef Y35A_TSENS_THERMAL_BRIDGE_H
++#define Y35A_TSENS_THERMAL_BRIDGE_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++enum {
++    Y35A_TSENS_BRIDGE_SUCCESS = 0,
++    Y35A_TSENS_BRIDGE_GATE_CLOSED = -3001,
++    Y35A_TSENS_BRIDGE_BAD_ARGUMENT = -3002,
++    Y35A_TSENS_BRIDGE_UNBOUND = -3003,
++    Y35A_TSENS_BRIDGE_READ_FAILED = -3004,
++    Y35A_TSENS_BRIDGE_SLOT_OUT_OF_RANGE = -3005,
++    Y35A_TSENS_BRIDGE_CODE_OUT_OF_RANGE = -3006,
++    Y35A_TSENS_BRIDGE_NO_COEFFICIENT = -3007,
++    Y35A_TSENS_BRIDGE_BUS_FAULT = -3008
++};
++
++enum { Y35A_TSENS_BRIDGE_SENSOR_COUNT = 5 };
++
++/* 0xFFFFFFFF is the TSENS bus-fault sentinel (same value as
++ * Y35A_PD1502_TSENS_RAW_BUS_FAULT in y35a_pd1502_tsens_ro_v144.h). The whole
++ * 32-bit word is compared before the 10-bit code mask is applied. */
++#define Y35A_TSENS_BRIDGE_RAW_BUS_FAULT 0xFFFFFFFFu
++
++enum {
++    Y35A_TSENS_BRIDGE_LEVEL_OK = 0,
++    Y35A_TSENS_BRIDGE_LEVEL_1 = 1,
++    Y35A_TSENS_BRIDGE_LEVEL_2 = 2,
++    Y35A_TSENS_BRIDGE_LEVEL_3 = 3
++};
++
++enum {
++    Y35A_TSENS_BRIDGE_ENTER_L1_MC = 60000,
++    Y35A_TSENS_BRIDGE_EXIT_L1_MC = 50000,
++    Y35A_TSENS_BRIDGE_ENTER_L2_MC = 80000,
++    Y35A_TSENS_BRIDGE_EXIT_L2_MC = 70000,
++    Y35A_TSENS_BRIDGE_ENTER_L3_MC = 94000,
++    Y35A_TSENS_BRIDGE_EXIT_L3_MC = 79000
++};
++
++static const uint32_t y35a_tsens_bridge_status_address[Y35A_TSENS_BRIDGE_SENSOR_COUNT] = {
++    0x004a9030u, 0x004a9034u, 0x004a9038u, 0x004a9040u, 0x004a9044u
++};
++
++typedef int (*y35a_tsens_bridge_read32_fn)(void *ctx, uint32_t address, uint32_t *word);
++
++typedef struct {
++    y35a_tsens_bridge_read32_fn read32;
++    void *ctx;
++} y35a_tsens_bridge_io;
++
++typedef struct {
++    int32_t slope;
++    int32_t offset;
++    int valid;
++} y35a_tsens_bridge_coeff;
++
++typedef struct {
++    int level;
++} y35a_tsens_bridge_state;
++
++static inline int y35a_tsens_bridge_gate_open(int present, uint32_t value)
++{
++    return present != 0 && value == 1u;
++}
++
++static inline void y35a_tsens_bridge_state_init(y35a_tsens_bridge_state *state)
++{
++    if (state)
++        state->level = Y35A_TSENS_BRIDGE_LEVEL_OK;
++}
++
++static inline int y35a_tsens_bridge_read_code(int present, uint32_t value,
++                                              const y35a_tsens_bridge_io *io,
++                                              unsigned slot, uint16_t *raw_out)
++{
++    uint32_t word = 0;
++    if (!y35a_tsens_bridge_gate_open(present, value))
++        return Y35A_TSENS_BRIDGE_GATE_CLOSED;
++    if (!io || !raw_out)
++        return Y35A_TSENS_BRIDGE_BAD_ARGUMENT;
++    if (slot >= Y35A_TSENS_BRIDGE_SENSOR_COUNT)
++        return Y35A_TSENS_BRIDGE_SLOT_OUT_OF_RANGE;
++    if (!io->read32)
++        return Y35A_TSENS_BRIDGE_UNBOUND;
++    if (io->read32(io->ctx, y35a_tsens_bridge_status_address[slot], &word) != 0)
++        return Y35A_TSENS_BRIDGE_READ_FAILED;
++    if (word == Y35A_TSENS_BRIDGE_RAW_BUS_FAULT)
++        return Y35A_TSENS_BRIDGE_BUS_FAULT;
++    *raw_out = (uint16_t)(word & 0x3FFu);
++    return Y35A_TSENS_BRIDGE_SUCCESS;
++}
++
++static inline int y35a_tsens_bridge_code_to_mc(const y35a_tsens_bridge_coeff *coeff,
++                                               uint32_t raw, int32_t *mc_out)
++{
++    int64_t den;
++    int64_t num;
++    int64_t rounded;
++    int64_t mc;
++    if (!coeff || !mc_out)
++        return Y35A_TSENS_BRIDGE_BAD_ARGUMENT;
++    if (!coeff->valid || coeff->slope <= 0)
++        return Y35A_TSENS_BRIDGE_NO_COEFFICIENT;
++    if (raw > 0x3FFu)
++        return Y35A_TSENS_BRIDGE_CODE_OUT_OF_RANGE;
++    den = coeff->slope;
++    num = (int64_t)raw * 1000 - coeff->offset;
++    rounded = (num + (num < 0 ? -den / 2 : den / 2)) / den;
++    mc = rounded * 1000;
++    if (mc < INT32_MIN || mc > INT32_MAX)
++        return Y35A_TSENS_BRIDGE_CODE_OUT_OF_RANGE;
++    *mc_out = (int32_t)mc;
++    return Y35A_TSENS_BRIDGE_SUCCESS;
++}
++
++static inline int y35a_tsens_bridge_throttle_update(y35a_tsens_bridge_state *state, int32_t mc)
++{
++    int level = state->level;
++    if (mc >= Y35A_TSENS_BRIDGE_ENTER_L3_MC) {
++        level = Y35A_TSENS_BRIDGE_LEVEL_3;
++    } else if (mc >= Y35A_TSENS_BRIDGE_ENTER_L2_MC && level < Y35A_TSENS_BRIDGE_LEVEL_2) {
++        level = Y35A_TSENS_BRIDGE_LEVEL_2;
++    } else if (mc >= Y35A_TSENS_BRIDGE_ENTER_L1_MC && level < Y35A_TSENS_BRIDGE_LEVEL_1) {
++        level = Y35A_TSENS_BRIDGE_LEVEL_1;
++    }
++    for (;;) {
++        if (level == Y35A_TSENS_BRIDGE_LEVEL_3 && mc < Y35A_TSENS_BRIDGE_EXIT_L3_MC) {
++            level = Y35A_TSENS_BRIDGE_LEVEL_2;
++            continue;
++        }
++        if (level == Y35A_TSENS_BRIDGE_LEVEL_2 && mc < Y35A_TSENS_BRIDGE_EXIT_L2_MC) {
++            level = Y35A_TSENS_BRIDGE_LEVEL_1;
++            continue;
++        }
++        if (level == Y35A_TSENS_BRIDGE_LEVEL_1 && mc < Y35A_TSENS_BRIDGE_EXIT_L1_MC) {
++            level = Y35A_TSENS_BRIDGE_LEVEL_OK;
++            continue;
++        }
++        break;
++    }
++    state->level = level;
++    return level;
++}
++
++static inline int y35a_tsens_bridge_sample(int present, uint32_t value,
++                                           const y35a_tsens_bridge_io *io, unsigned slot,
++                                           const y35a_tsens_bridge_coeff *coeff,
++                                           y35a_tsens_bridge_state *state,
++                                           int32_t *mc_out, int *level_out)
++{
++    uint16_t raw = 0;
++    int32_t mc = 0;
++    int status;
++    if (!y35a_tsens_bridge_gate_open(present, value))
++        return Y35A_TSENS_BRIDGE_GATE_CLOSED;
++    if (!state || !mc_out || !level_out)
++        return Y35A_TSENS_BRIDGE_BAD_ARGUMENT;
++    status = y35a_tsens_bridge_read_code(present, value, io, slot, &raw);
++    if (status != Y35A_TSENS_BRIDGE_SUCCESS)
++        return status;
++    status = y35a_tsens_bridge_code_to_mc(coeff, raw, &mc);
++    if (status != Y35A_TSENS_BRIDGE_SUCCESS)
++        return status;
++    *mc_out = mc;
++    *level_out = y35a_tsens_bridge_throttle_update(state, mc);
++    return Y35A_TSENS_BRIDGE_SUCCESS;
++}
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/osfmk/arm/y35a_earlylog_route_v2_optionb.h b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+index 58a8606..66a2bbb 100644
+--- a/osfmk/arm/y35a_earlylog_route_v2_optionb.h
++++ b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+@@ -167,6 +167,8 @@ static const char *const y35a_route_head_prefixes[] = {
+ 	"Y35A-CCI0:",
+ 	"Y35A-SDCC2:",
+ 	"Y35A-GPU:",
++	/* Up to two lines per boot (y35a_t56=1). */
++	"Y35A-TSENS:",
+ 	"JAP1 BEGIN",
+ 	"JAP1 TARGET",
+ 	"JAP1 END",
