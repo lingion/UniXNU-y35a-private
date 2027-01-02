@@ -67,15 +67,6 @@ extern "C" __attribute__((weak)) int native_qup6_tfa9897_pri_prepare(
 }
 #endif
 
-#if Y35A_TFA9897_PRI_ENABLED
-// A strong M0 provider overrides this default. A weak definition also links
-// safely when the optional provider bundle is absent (no unresolved import).
-extern "C" __attribute__((weak)) int native_qup6_tfa9897_pri_prepare(
-    const y35a_tfa_pri_config *config, y35a_tfa_pri_state *state) {
-  return y35a_tfa_pri_prepare(config, nullptr, state);
-}
-#endif
-
 extern "C" {
 qcom_audio_nullsink_driver::DriverStats native_qcom_audio_stats = {};
 }
