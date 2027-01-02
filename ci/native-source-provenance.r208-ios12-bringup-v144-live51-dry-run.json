@@ -69,27 +69,27 @@
   "audio_driver_artifact": {
     "archive": {
       "name": "libQcomAudio.a",
-      "sha256": "69a3b81db16322443105cc4dc3f4b2ec11efa02b8c1b323cafa3e56121e50c73",
-      "size": 136008
+      "sha256": "a712b1ae45aeea097c48d94ca5dbb3e96ba9c1253021ae493def7ed662878597",
+      "size": 136376
     },
-    "artifact_id": 18402610796,
-    "artifact_name": "r208-audio-bundle-53140631759",
-    "artifact_size_bytes": 52275,
-    "artifact_zip_digest": "sha256:10154c56ed7ac971ade21f2b41aef9658a377cb7d338f45439e0cead0fedc218",
+    "artifact_id": 18443726187,
+    "artifact_name": "r208-audio-bundle-53242456015",
+    "artifact_size_bytes": 52489,
+    "artifact_zip_digest": "sha256:c5900e1a89f3a8520697ab46d022eae067e09d62ef36ff9d7d25b734f14fd679",
     "bundle_manifest": {
       "path": "driver-bundle.json",
-      "sha256": "f400cff95e430ebd2ee9848227251bfdc516d7945be856dd28b6674ea54e9302",
-      "size": 15649
+      "sha256": "125421cf8eafa954bcae4d1bda316f50cd976aca9305b32c3d110255736ef8a1",
+      "size": 16079
     },
     "components": [
       "QcomAudio"
     ],
-    "created_at": "2027-01-01T12:47:55Z",
-    "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "415c6fa86b9a04bc633a5bf754172ec69777d391",
-    "name": "r208-audio-bundle-53140631759",
-    "run_id": 53140631759,
-    "source_sha": "415c6fa86b9a04bc633a5bf754172ec69777d391",
+    "created_at": "2027-01-02T03:35:54Z",
+    "head_branch": "feat/v144-live52-silicon-bringup",
+    "head_sha": "d8e2b96c54f16668f090826edb07388ed7c7b913",
+    "name": "r208-audio-bundle-53242456015",
+    "run_id": 53242456015,
+    "source_sha": "d8e2b96c54f16668f090826edb07388ed7c7b913",
     "workflow_name": "R208 audio validation"
   },
   "battery_driver_artifact": {
@@ -98,24 +98,24 @@
       "sha256": "51f6083480ab35843c9897ce045765891f28ca5111981fbd60cc9eb55608315d",
       "size": 45128
     },
-    "artifact_id": 18401978172,
-    "artifact_name": "r208-battery-bundle-53140637481",
-    "artifact_size_bytes": 20333,
-    "artifact_zip_digest": "sha256:692261b57ef96bde4931a9f96d9cd0df97d0caa8a42779af95398616da60c7c2",
+    "artifact_id": 18443880022,
+    "artifact_name": "r208-battery-bundle-53242455912",
+    "artifact_size_bytes": 20396,
+    "artifact_zip_digest": "sha256:3b8fc9716a4406f57f9ac94cc346e1c4ef16a3b8447be96fbc3ef350be6f345a",
     "bundle_manifest": {
       "path": "driver-bundle.json",
-      "sha256": "0192ca0fc78c5f40623622f4ddecaba310d52228bf12f105674bfeb1d7100797",
-      "size": 14563
+      "sha256": "a2b4fbf4c8bb68bf2362d2f7d7d6f3a4222436da5f24c1af26ed31bb7b5202bf",
+      "size": 14778
     },
     "components": [
       "QcomBattery"
     ],
-    "created_at": "2027-01-01T12:47:58Z",
-    "head_branch": "codex/unixnu-ci-package-v2",
-    "head_sha": "415c6fa86b9a04bc633a5bf754172ec69777d391",
-    "name": "r208-battery-bundle-53140637481",
-    "run_id": 53140637481,
-    "source_sha": "415c6fa86b9a04bc633a5bf754172ec69777d391",
+    "created_at": "2027-01-02T03:35:47Z",
+    "head_branch": "feat/v144-live52-silicon-bringup",
+    "head_sha": "d8e2b96c54f16668f090826edb07388ed7c7b913",
+    "name": "r208-battery-bundle-53242455912",
+    "run_id": 53242455912,
+    "source_sha": "d8e2b96c54f16668f090826edb07388ed7c7b913",
     "workflow_name": "R208 battery validation"
   },
   "build_policy": {
@@ -608,6 +608,16 @@
     "source_commit": "b4b8795e1d4030f45efe04947773b265240ce03c",
     "tag": "libpthread-330.250.2"
   },
+  "live51_ro": {
+    "compile_gate": "Y35A_LIVE51_RO_PROBES_V144_ENABLE=1",
+    "device_run_allowed": false,
+    "header_sha256": "65aa32ec99d335fae1258497f2c7fcd08d915d0108d9060c56b00a70db8e00e5",
+    "patch": "patches/xnu/native-y35a-live51-boot-consumer-v144.patch",
+    "patch_sha256": "df057e48cbf9a7a69b8af20c959380d20968ebcc7fa6822c3adc9f3126f41bd9",
+    "read_transports": "not-bound; each probe reports NO_CALLBACK",
+    "required_earlylog_default_on": 1,
+    "runtime_token": "y35a_live51_ro=1"
+  },
   "m7_bringup": {
     "adds": [
       {
@@ -642,21 +652,21 @@
       },
       {
         "order": 169,
-        "target_tree": "xnu-source",
         "path": "patches/xnu/native-y35a-live51-boot-consumer-v144.patch",
-        "sha256": "df057e48cbf9a7a69b8af20c959380d20968ebcc7fa6822c3adc9f3126f41bd9"
+        "sha256": "df057e48cbf9a7a69b8af20c959380d20968ebcc7fa6822c3adc9f3126f41bd9",
+        "target_tree": "xnu-source"
       },
       {
         "order": 170,
-        "target_tree": "xnu-source",
         "path": "patches/xnu/native-y35a-earlylog-smp-line-and-panic-finalize-v144.patch",
-        "sha256": "4d1f82959a696c8da230996a1d99c9e22514c623764d29db2c99d2983dadff47"
+        "sha256": "4d1f82959a696c8da230996a1d99c9e22514c623764d29db2c99d2983dadff47",
+        "target_tree": "xnu-source"
       },
       {
         "order": 171,
-        "target_tree": "xnu-source",
         "path": "patches/xnu/native-y35a-earlylog-per-line-crc-and-smp-v144.patch",
-        "sha256": "f1f193f0b4b39c0f688add71cfc47f76b363e9754a9791e5cc26dfeb84df8cc5"
+        "sha256": "f1f193f0b4b39c0f688add71cfc47f76b363e9754a9791e5cc26dfeb84df8cc5",
+        "target_tree": "xnu-source"
       }
     ],
     "base": "r208-ios12-bringup-v144-dry-run",
@@ -767,10 +777,10 @@
       }
     },
     "driver_pins": {
-      "audio_commit": "415c6fa86b9a04bc633a5bf754172ec69777d391",
-      "audio_run_id": 53140631759,
-      "battery_commit": "415c6fa86b9a04bc633a5bf754172ec69777d391",
-      "battery_run_id": 53140637481,
+      "audio_commit": "d8e2b96c54f16668f090826edb07388ed7c7b913",
+      "audio_run_id": 53242456015,
+      "battery_commit": "d8e2b96c54f16668f090826edb07388ed7c7b913",
+      "battery_run_id": 53242455912,
       "camera_commit": "371085883601fafcf59d571bf7561dc4c443caec",
       "camera_run_id": 53121756387,
       "commit": "371085883601fafcf59d571bf7561dc4c443caec",
@@ -2207,21 +2217,21 @@
     },
     {
       "order": 169,
-      "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-live51-boot-consumer-v144.patch",
-      "sha256": "df057e48cbf9a7a69b8af20c959380d20968ebcc7fa6822c3adc9f3126f41bd9"
+      "sha256": "df057e48cbf9a7a69b8af20c959380d20968ebcc7fa6822c3adc9f3126f41bd9",
+      "target_tree": "xnu-source"
     },
     {
       "order": 170,
-      "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-earlylog-smp-line-and-panic-finalize-v144.patch",
-      "sha256": "4d1f82959a696c8da230996a1d99c9e22514c623764d29db2c99d2983dadff47"
+      "sha256": "4d1f82959a696c8da230996a1d99c9e22514c623764d29db2c99d2983dadff47",
+      "target_tree": "xnu-source"
     },
     {
       "order": 171,
-      "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-earlylog-per-line-crc-and-smp-v144.patch",
-      "sha256": "f1f193f0b4b39c0f688add71cfc47f76b363e9754a9791e5cc26dfeb84df8cc5"
+      "sha256": "f1f193f0b4b39c0f688add71cfc47f76b363e9754a9791e5cc26dfeb84df8cc5",
+      "target_tree": "xnu-source"
     }
   ],
   "phase1_artifact_receipts": {
@@ -2327,15 +2337,5 @@
   "workflow_inputs": {
     "aux_lib_archive": "ci/aux-libs/libY35aAux-v28.a",
     "aux_lib_archive_sha256": "6015e56a34f8923c4a6cb020c5437b1f0667928eafb2a9b2dfc81f85527a4eb7"
-  },
-  "live51_ro": {
-    "patch": "patches/xnu/native-y35a-live51-boot-consumer-v144.patch",
-    "patch_sha256": "df057e48cbf9a7a69b8af20c959380d20968ebcc7fa6822c3adc9f3126f41bd9",
-    "header_sha256": "65aa32ec99d335fae1258497f2c7fcd08d915d0108d9060c56b00a70db8e00e5",
-    "required_earlylog_default_on": 1,
-    "compile_gate": "Y35A_LIVE51_RO_PROBES_V144_ENABLE=1",
-    "runtime_token": "y35a_live51_ro=1",
-    "read_transports": "not-bound; each probe reports NO_CALLBACK",
-    "device_run_allowed": false
   }
 }

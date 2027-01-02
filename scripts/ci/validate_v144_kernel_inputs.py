@@ -28,6 +28,42 @@ EXTENSIONS = (
 )
 EXTENSION_COUNT = 169 + len(EXTENSIONS)
 
+LIVE52_REBIND_VERSION = "live52-pin-rebind-v1"
+LIVE52_REBIND_HEAD = "d8e2b96c54f16668f090826edb07388ed7c7b913"
+LIVE52_REBIND_BRANCH = "feat/v144-live52-silicon-bringup"
+LIVE52_REBIND = {
+    "audio": dict(
+        run_id=53242456015, name="r208-audio-bundle-53242456015", artifact_id=18443726187,
+        artifact_zip_digest="sha256:c5900e1a89f3a8520697ab46d022eae067e09d62ef36ff9d7d25b734f14fd679",
+        artifact_size_bytes=52489, created_at="2027-01-02T03:35:54Z", workflow_name="R208 audio validation",
+        archive=dict(name="libQcomAudio.a", sha256="a712b1ae45aeea097c48d94ca5dbb3e96ba9c1253021ae493def7ed662878597", size=136376),
+        bundle_manifest=dict(path="driver-bundle.json", sha256="125421cf8eafa954bcae4d1bda316f50cd976aca9305b32c3d110255736ef8a1", size=16079),
+    ),
+    "battery": dict(
+        run_id=53242455912, name="r208-battery-bundle-53242455912", artifact_id=18443880022,
+        artifact_zip_digest="sha256:3b8fc9716a4406f57f9ac94cc346e1c4ef16a3b8447be96fbc3ef350be6f345a",
+        artifact_size_bytes=20396, created_at="2027-01-02T03:35:47Z", workflow_name="R208 battery validation",
+        archive=dict(name="libQcomBattery.a", sha256="51f6083480ab35843c9897ce045765891f28ca5111981fbd60cc9eb55608315d", size=45128),
+        bundle_manifest=dict(path="driver-bundle.json", sha256="a2b4fbf4c8bb68bf2362d2f7d7d6f3a4222436da5f24c1af26ed31bb7b5202bf", size=14778),
+    ),
+}
+
+
+def live52_rebind(document):
+    rebound = copy.deepcopy(document)
+    for channel, pin in LIVE52_REBIND.items():
+        artifact = copy.deepcopy(rebound[channel + "_driver_artifact"])
+        artifact.update(run_id=pin["run_id"], name=pin["name"], artifact_name=pin["name"],
+            artifact_id=pin["artifact_id"], artifact_zip_digest=pin["artifact_zip_digest"],
+            artifact_size_bytes=pin["artifact_size_bytes"], head_sha=LIVE52_REBIND_HEAD,
+            source_sha=LIVE52_REBIND_HEAD, head_branch=LIVE52_REBIND_BRANCH, created_at=pin["created_at"],
+            workflow_name=pin["workflow_name"], archive=copy.deepcopy(pin["archive"]),
+            bundle_manifest=copy.deepcopy(pin["bundle_manifest"]))
+        rebound[channel + "_driver_artifact"] = artifact
+        rebound["m7_bringup"]["driver_pins"][channel + "_commit"] = LIVE52_REBIND_HEAD
+        rebound["m7_bringup"]["driver_pins"][channel + "_run_id"] = pin["run_id"]
+    return rebound
+
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -57,12 +93,14 @@ def validate(root, manifest, archive, digest, earlylog_default_on):
             required_earlylog_default_on=1, compile_gate="Y35A_LIVE51_RO_PROBES_V144_ENABLE=1",
             runtime_token="y35a_live51_ro=1", read_transports="not-bound; each probe reports NO_CALLBACK",
             device_run_allowed=False)
+        wanted = live52_rebind(wanted)
         if kind == "native-build-manifest":
             wanted["source_provenance_sha256"] = sha(root / PROVENANCE)
         actual = json.loads((root / output).read_text())
         if actual != wanted:
             raise ValueError(output + ": differs from the frozen parent plus the live51 extensions")
-    return dict(result, patch_count=EXTENSION_COUNT, earlylog_default_on=1, live51_read_transports="not-bound")
+    return dict(result, patch_count=EXTENSION_COUNT, earlylog_default_on=1, live51_read_transports="not-bound",
+        live52_pin_rebind=LIVE52_REBIND_VERSION)
 
 
 def main():
