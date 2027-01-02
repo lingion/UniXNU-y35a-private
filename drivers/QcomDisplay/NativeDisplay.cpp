@@ -669,8 +669,12 @@ bool NativeDisplay::start(IOService *provider) {
   }
 
   // v92/v95: optional MSM8916 A53PLL/RCG/S2/L3/efuse/mem-acc probe and guarded
-  // voltage+clock switch (default 0 = off). Retry once at swaps==1 if start()
-  // saw pre-RPM 8916_l3 < target VDD_APC (rc=0x6).
+  // voltage+clock switch. y35a_a53_clk_set is an explicit boot-arg (0 = off)
+  // and wins when present. When absent, y35aProfileArg supplies the profile
+  // default only under y35a_p=1: 63 (A53PLL 1209.6 MHz, VDD_APC target 0x49 via
+  // a53TargetVsetForL, pinned by Test/display_host.cpp). Without y35a_p the
+  // default is 0 (off). Retry once at swaps==1 if start() saw pre-RPM 8916_l3
+  // < target VDD_APC (rc=0x6).
   uint32_t doClkProbe = 0;
   (void)PE_parse_boot_argn("y35a_cpu_clk_probe", &doClkProbe, sizeof(doClkProbe));
   const uint32_t reqClkL = y35aProfileArg("y35a_a53_clk_set", 63);
@@ -955,7 +959,9 @@ void NativeDisplay::clientGone(IOMobileFramebufferUserClient *uc) {
   }
   // Count only clients that were actually opened through newUserClient.
   if (uc && activeClients) activeClients--;
-  if (activeClients == 0) session.swapCancel();
+  // A client that closes or dies mid-swap must not leave the shared Session
+  // owned: the other connections' SwapBegin would fail with ErrState for good.
+  if (activeClients == 0 || (uc && session.activeOwner == uc)) session.swapCancel();
   const uint32_t active = activeClients;  // copy under gate; IOLog after unlock
   IOLockUnlock(gate);
   if (__atomic_add_fetch(&gCloseLog, 1, __ATOMIC_RELAXED) <= 12)
@@ -1175,7 +1181,15 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   const bool holding = session.heldBlits < session.holdBlits;
   const uint64_t entryTicks =
       call.sel == displaycore::kSelSwapEnd ? mach_absolute_time() : 0ull;
-  const uint32_t rc = displaycore::dispatch(session, &fb, call);
+  // externalMethod may still be running while clientClose clears `owner`. If
+  // clientGone has already reclaimed, a SwapBegin that arrives late must not
+  // hand the swap to the closed client again.
+  const bool closedCaller =
+      call.sel == displaycore::kSelSwapBegin && call.caller &&
+      !static_cast<const IOMobileFramebufferUserClient *>(call.caller)->owner;
+  if (closedCaller) ++session.rejected;
+  const uint32_t rc = closedCaller ? uint32_t(displaycore::ErrState)
+                                   : displaycore::dispatch(session, &fb, call);
   // W36B-2: the SwapEnd blit above wrote the write-combined FB; fence it before
   // the gate is released and the swap is reported complete to userspace.
   if (call.sel == displaycore::kSelSwapEnd) {
