@@ -1,0 +1,451 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 394eb6f..5c5d06c 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1473,6 +1473,38 @@ y35a_live51_boot_v144(void)
+               bind.spmi.cmds_issued, bind.spmi.last_rc);
+     }
+ }
++
++/* order 177: read-only snapshot of the APPS audio path, y35a_a55=1. */
++#define Y35A_L55_AUDIO_RO_ENABLE 1
++#include "y35a_live55_audio_ro_probe_v1.h"
++
++static void
++y35a_live55_audio_emit(void *ctx, const char *line)
++{
++    (void)ctx;
++    (void)y35a_earlylog_diag_emit_line(line);
++}
++
++static void
++y35a_live55_audio_boot_v144(void)
++{
++    static y35a_a55_mmio_t mmio;
++    static y35a_a55_ops_t ops;
++    uint32_t mask;
++
++    mask = y35a_a55_mask_agreed(PE_boot_args(), BOOT_LINE_LENGTH,
++        y35a_live53_bsd_parse_bootarg_cb);
++    if (mask == 0u) {
++        return;
++    }
++    mmio.map = y35a_live53_bsd_io_map;
++    ops.ctx = &mmio;
++    ops.read32 = y35a_a55_mmio_read32;
++    ops.emit = y35a_live55_audio_emit;
++    (void)y35a_earlylog_diag_set_gate(1);
++    y35a_a55_run(&ops, mask);
++    (void)y35a_earlylog_diag_set_gate(0);
++}
+ #endif
+ 
+ static void
+@@ -1622,6 +1654,7 @@ bsdinit_task(void)
+ 	    y35a_live53_bsd_parse_bootarg_cb, y35a_live53_bsd_boot_args_cb);
+ 	y35a_live54_qup46_boot_v144();
+ 	y35a_live51_boot_v144();
++	y35a_live55_audio_boot_v144();
+ #endif
+ 	y35a_m7_boot_dispatch();
+ #endif
+diff --git a/bsd/kern/y35a_live55_audio_ro_probe_v1.h b/bsd/kern/y35a_live55_audio_ro_probe_v1.h
+new file mode 100644
+index 0000000..5501647
+--- /dev/null
++++ b/bsd/kern/y35a_live55_audio_ro_probe_v1.h
+@@ -0,0 +1,381 @@
++/*
++ * y35a_live55_audio_ro_probe_v1.h
++ *
++ * One boot-once, read-only snapshot of the APPS side of the speaker path on
++ * PD1502 (vivo Y35A, MSM8916). Default off. silicon_verified_total = 0:
++ * host-tested only, never run on a device. Register addresses come from
++ * mainline Linux (gcc-msm8916.c, msm8916.dtsi, lpass-lpaif-reg.h) and, for the
++ * two pin-select words, from the vendor kernel; none is confirmed on this board.
++ *
++ * Read only. The ops structure has no store callback, so nothing in this file
++ * can write a register. The amplifier, the I2C buses, SPMI and the PMIC
++ * (including PM8916 L13, shared with the USB PHY) are not accessed at all.
++ *
++ * Gates (all default closed):
++ *   compile  Y35A_L55_AUDIO_RO_ENABLE == 1
++ *   boot     exactly one token y35a_a55=1, and the kernel parser agrees.
++ *            Bit 0x2 is reserved for a later amplifier stage; it is not
++ *            implemented here and any value carrying it closes every access.
++ *   clocks   the LPASS block (0x0770xxxx) is loaded only when the three GCC
++ *            ULTAUDIO bus branches read as enabled and running. An unclocked
++ *            load can stall the bus, so otherwise the line says lp=gated.
++ *
++ * The clock gate cannot detect an XPU / TrustZone rule. If the LPASS loads
++ * trap, this line never appears.
++ *
++ * One line, at most 120 characters:
++ *   Y35A-AUD55: s=S cb=PPQQRRTT hc=HHH ax=CCC/FFFFFF/MMNNDD
++ *               io=a,b,c,d  then  mx=MIC,SPK i=IIII d=DDDD,BBBBBBBB | lp=gated
++ *   s    0 all loaded, 1 LPASS block gated, 2 a load failed
++ *   cb   CBCR of MPORT, SWAY, IXFABRIC, AUX_I2S as (bits 31:28, bits 3:0)
++ *   hc   AHB fabric CMD_RCGR as (bits 31:28, bits 7:0)
++ *   ax   AUX_I2S CMD_RCGR (as hc) / CFG_RCGR bits 23:0 / M N D bits 7:0
++ *   io   TLMM CFG bits 11:0 of GPIO112, 117, 118, 119
++ *   mx   0x07702000 and 0x07702004
++ *   i    LPAIF I2SCTL port 3, bits 15:0
++ *   d    LPAIF RDMA0 CTL bits 15:0 and RDMA0 BASE
++ *   A value that could not be loaded prints as dashes.
++ */
++#ifndef Y35A_LIVE55_AUDIO_RO_PROBE_V1_H
++#define Y35A_LIVE55_AUDIO_RO_PROBE_V1_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef Y35A_L55_AUDIO_RO_ENABLE
++#define Y35A_L55_AUDIO_RO_ENABLE 0
++#endif
++#if Y35A_L55_AUDIO_RO_ENABLE != 0 && Y35A_L55_AUDIO_RO_ENABLE != 1
++#error "Y35A_L55_AUDIO_RO_ENABLE must be 0 or 1"
++#endif
++
++#define Y35A_A55_KEY          "y35a_a55"
++#define Y35A_A55_MASK_STAGE1  0x1u
++
++#define Y35A_A55_OK            0
++#define Y35A_A55_GATED         1
++#define Y35A_A55_READ_FAILED   2
++#define Y35A_A55_DISABLED    (-6300)
++
++#define Y35A_A55_CBCR_ENABLE   0x00000001u
++#define Y35A_A55_CBCR_CLK_OFF  0x80000000u
++
++#define Y35A_A55_LINE_CAP 121u /* 120 characters, the diag emit limit */
++
++/* Table indices. Everything from Y35A_A55_LPASS_FIRST on is clock gated. */
++enum {
++    Y35A_A55_MPORT_CBCR = 0,
++    Y35A_A55_SWAY_CBCR,
++    Y35A_A55_IXFAB_CBCR,
++    Y35A_A55_AUX_CBCR,
++    Y35A_A55_AHB_CMD,
++    Y35A_A55_AUX_CMD,
++    Y35A_A55_AUX_CFG,
++    Y35A_A55_AUX_M,
++    Y35A_A55_AUX_N,
++    Y35A_A55_AUX_D,
++    Y35A_A55_GPIO112,
++    Y35A_A55_GPIO117,
++    Y35A_A55_GPIO118,
++    Y35A_A55_GPIO119,
++    Y35A_A55_MUX_MIC,
++    Y35A_A55_MUX_SPKR,
++    Y35A_A55_I2SCTL3,
++    Y35A_A55_RDMA0_CTL,
++    Y35A_A55_RDMA0_BASE,
++    Y35A_A55_COUNT
++};
++#define Y35A_A55_LPASS_FIRST Y35A_A55_MUX_MIC
++
++/* The complete list of addresses this probe can load. */
++static inline uint32_t y35a_a55_addr(uint32_t index)
++{
++    static const uint32_t table[Y35A_A55_COUNT] = {
++        0x0181c000u, 0x0181c004u, 0x0181c028u, 0x0181c098u,
++        0x0181c010u, 0x0181c084u, 0x0181c088u, 0x0181c08cu,
++        0x0181c090u, 0x0181c094u,
++        0x01070000u, 0x01075000u, 0x01076000u, 0x01077000u,
++        0x07702000u, 0x07702004u,
++        0x0770c000u, 0x07710400u, 0x07710404u
++    };
++    return index < Y35A_A55_COUNT ? table[index] : 0u;
++}
++
++typedef struct y35a_a55_ops {
++    void *ctx;
++    /* Physical address, 32 bit. Return 0 only when the load was made. */
++    int (*read32)(void *ctx, uint32_t pa, uint32_t *value);
++    void (*emit)(void *ctx, const char *line);
++} y35a_a55_ops_t;
++
++typedef struct y35a_a55_report {
++    int rc;
++    uint32_t have; /* bit n set: value[n] was loaded */
++    uint32_t value[Y35A_A55_COUNT];
++} y35a_a55_report_t;
++
++/* ---- boot-arg ------------------------------------------------------------ */
++typedef unsigned int (*y35a_a55_parse_fn)(const char *name, void *value, int max_value);
++
++static inline int y35a_a55_space(char c)
++{
++    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
++}
++
++/*
++ * Exactly one "y35a_a55=N" token, N decimal 1..999 without a leading zero and
++ * with no bit outside Y35A_A55_MASK_STAGE1. Anything else gives 0.
++ */
++static inline uint32_t y35a_a55_mask(const char *args, size_t size)
++{
++    static const char key[] = Y35A_A55_KEY;
++    const size_t key_size = sizeof(key) - 1u;
++    size_t i = 0u;
++    uint32_t found = 0u;
++    unsigned matches = 0u;
++
++    if (args == NULL) return 0u;
++    while (i < size) {
++        size_t start;
++        size_t n;
++        size_t j;
++        uint32_t value = 0u;
++
++        if (args[i] == '\0') break;
++        if (y35a_a55_space(args[i])) { ++i; continue; }
++        start = i;
++        while (i < size && args[i] != '\0' && !y35a_a55_space(args[i])) ++i;
++        n = i - start;
++        if (n < key_size) continue;
++        for (j = 0u; j < key_size && args[start + j] == key[j]; ++j) {}
++        if (j != key_size) continue;
++        if (n != key_size && args[start + key_size] != '=') continue;
++        if (++matches != 1u) return 0u;
++        if (n < key_size + 2u || n > key_size + 4u) return 0u;
++        if (args[start + key_size + 1u] == '0') return 0u;
++        for (j = key_size + 1u; j < n; ++j) {
++            const char c = args[start + j];
++            if (c < '0' || c > '9') return 0u;
++            value = value * 10u + (uint32_t)(c - '0');
++        }
++        if ((value & ~Y35A_A55_MASK_STAGE1) != 0u) return 0u;
++        found = value;
++    }
++    /* An unterminated line is not a boot line. */
++    if (i >= size) return 0u;
++    return matches == 1u ? found : 0u;
++}
++
++/* The strict token and the kernel parser must give the same value. */
++static inline uint32_t y35a_a55_mask_agreed(const char *args, size_t size,
++                                            y35a_a55_parse_fn parse)
++{
++    uint32_t strict;
++    uint32_t value = 0u;
++
++    if (parse == NULL) return 0u;
++    strict = y35a_a55_mask(args, size);
++    if (strict == 0u) return 0u;
++    if (!parse(Y35A_A55_KEY, &value, (int)sizeof(value))) return 0u;
++    return value == strict ? strict : 0u;
++}
++
++/* ---- snapshot ------------------------------------------------------------ */
++static inline int y35a_a55_load(const y35a_a55_ops_t *ops, y35a_a55_report_t *rep,
++                                uint32_t index)
++{
++    uint32_t v = 0u;
++
++    if (ops->read32(ops->ctx, y35a_a55_addr(index), &v) != 0) return -1;
++    rep->value[index] = v;
++    rep->have |= 1u << index;
++    return 0;
++}
++
++static inline int y35a_a55_branch_running(const y35a_a55_report_t *rep, uint32_t index)
++{
++    return (rep->have & (1u << index)) != 0u &&
++           (rep->value[index] & Y35A_A55_CBCR_CLK_OFF) == 0u &&
++           (rep->value[index] & Y35A_A55_CBCR_ENABLE) != 0u;
++}
++
++static inline int y35a_a55_snapshot(const y35a_a55_ops_t *ops, uint32_t mask,
++                                    y35a_a55_report_t *rep)
++{
++    static const y35a_a55_report_t empty = {0};
++
++    if (rep == NULL) return Y35A_A55_DISABLED;
++    *rep = empty;
++#if Y35A_L55_AUDIO_RO_ENABLE != 1
++    (void)ops;
++    (void)mask;
++    return rep->rc = Y35A_A55_DISABLED;
++#else
++    {
++        uint32_t i;
++        int failed = 0;
++
++        if (ops == NULL || ops->read32 == NULL || mask != Y35A_A55_MASK_STAGE1) {
++            return rep->rc = Y35A_A55_DISABLED;
++        }
++        /* GCC and TLMM: always clocked. */
++        for (i = 0u; i < Y35A_A55_LPASS_FIRST; ++i) {
++            if (y35a_a55_load(ops, rep, i) != 0) failed = 1;
++        }
++        if (failed) return rep->rc = Y35A_A55_READ_FAILED;
++        if (!y35a_a55_branch_running(rep, Y35A_A55_MPORT_CBCR) ||
++            !y35a_a55_branch_running(rep, Y35A_A55_SWAY_CBCR) ||
++            !y35a_a55_branch_running(rep, Y35A_A55_IXFAB_CBCR)) {
++            return rep->rc = Y35A_A55_GATED;
++        }
++        for (i = Y35A_A55_LPASS_FIRST; i < Y35A_A55_COUNT; ++i) {
++            if (y35a_a55_load(ops, rep, i) != 0) {
++                return rep->rc = Y35A_A55_READ_FAILED;
++            }
++        }
++        return rep->rc = Y35A_A55_OK;
++    }
++#endif
++}
++
++/* ---- line formatting (no printf: bounded, no format strings) ------------- */
++typedef struct y35a_a55_line {
++    char text[Y35A_A55_LINE_CAP];
++    uint32_t len;
++} y35a_a55_line_t;
++
++static inline void y35a_a55_puts(y35a_a55_line_t *l, const char *s)
++{
++    while (*s != '\0' && l->len + 1u < Y35A_A55_LINE_CAP) l->text[l->len++] = *s++;
++    l->text[l->len] = '\0';
++}
++
++static inline void y35a_a55_hex(y35a_a55_line_t *l, const y35a_a55_report_t *rep,
++                                uint32_t index, uint32_t value, uint32_t digits)
++{
++    char c[2] = {0, 0};
++
++    while (digits != 0u) {
++        --digits;
++        c[0] = (rep->have & (1u << index)) != 0u
++                   ? "0123456789abcdef"[(value >> (4u * digits)) & 0xfu] : '-';
++        y35a_a55_puts(l, c);
++    }
++}
++
++static inline void y35a_a55_cbcr(y35a_a55_line_t *l, const y35a_a55_report_t *rep,
++                                 uint32_t index)
++{
++    const uint32_t v = rep->value[index];
++
++    y35a_a55_hex(l, rep, index, ((v >> 28) << 4) | (v & 0xfu), 2u);
++}
++
++static inline void y35a_a55_cmd(y35a_a55_line_t *l, const y35a_a55_report_t *rep,
++                                uint32_t index)
++{
++    const uint32_t v = rep->value[index];
++
++    y35a_a55_hex(l, rep, index, ((v >> 28) << 8) | (v & 0xffu), 3u);
++}
++
++static inline void y35a_a55_word(y35a_a55_line_t *l, const y35a_a55_report_t *rep,
++                                 const char *label, uint32_t index, uint32_t digits)
++{
++    y35a_a55_puts(l, label);
++    y35a_a55_hex(l, rep, index, rep->value[index], digits);
++}
++
++static inline void y35a_a55_format(y35a_a55_line_t *l, const y35a_a55_report_t *rep)
++{
++    const char state[2] = { (char)('0' + (rep->rc >= 0 && rep->rc <= 2 ? rep->rc : 9)), '\0' };
++    uint32_t i;
++
++    l->len = 0u;
++    y35a_a55_puts(l, "Y35A-AUD55: s=");
++    y35a_a55_puts(l, state);
++    y35a_a55_puts(l, " cb=");
++    for (i = Y35A_A55_MPORT_CBCR; i <= Y35A_A55_AUX_CBCR; ++i) y35a_a55_cbcr(l, rep, i);
++    y35a_a55_puts(l, " hc=");
++    y35a_a55_cmd(l, rep, Y35A_A55_AHB_CMD);
++    y35a_a55_puts(l, " ax=");
++    y35a_a55_cmd(l, rep, Y35A_A55_AUX_CMD);
++    y35a_a55_word(l, rep, "/", Y35A_A55_AUX_CFG, 6u);
++    y35a_a55_word(l, rep, "/", Y35A_A55_AUX_M, 2u);
++    y35a_a55_word(l, rep, "", Y35A_A55_AUX_N, 2u);
++    y35a_a55_word(l, rep, "", Y35A_A55_AUX_D, 2u);
++    y35a_a55_word(l, rep, " io=", Y35A_A55_GPIO112, 3u);
++    y35a_a55_word(l, rep, ",", Y35A_A55_GPIO117, 3u);
++    y35a_a55_word(l, rep, ",", Y35A_A55_GPIO118, 3u);
++    y35a_a55_word(l, rep, ",", Y35A_A55_GPIO119, 3u);
++    if (rep->rc == Y35A_A55_GATED) {
++        y35a_a55_puts(l, " lp=gated");
++        return;
++    }
++    y35a_a55_word(l, rep, " mx=", Y35A_A55_MUX_MIC, 8u);
++    y35a_a55_word(l, rep, ",", Y35A_A55_MUX_SPKR, 8u);
++    y35a_a55_word(l, rep, " i=", Y35A_A55_I2SCTL3, 4u);
++    y35a_a55_word(l, rep, " d=", Y35A_A55_RDMA0_CTL, 4u);
++    y35a_a55_word(l, rep, ",", Y35A_A55_RDMA0_BASE, 8u);
++}
++
++/* ---- MMIO adapter ---------------------------------------------------------
++ * One mapping per 4 KiB page through the caller's ml_io_map wrapper. Host
++ * tests replace the load macro; the kernel keeps it.
++ */
++#ifndef Y35A_A55_LOAD32
++#define Y35A_A55_LOAD32(va) (*(const volatile uint32_t *)(va))
++#endif
++
++#define Y35A_A55_PAGES 8u /* 1 GCC, 4 TLMM, 3 LPASS */
++
++typedef uintptr_t (*y35a_a55_map_fn)(uint32_t phys, uint32_t size);
++
++typedef struct y35a_a55_mmio {
++    y35a_a55_map_fn map;
++    uint32_t pa[Y35A_A55_PAGES];
++    uintptr_t va[Y35A_A55_PAGES];
++    uint32_t count;
++} y35a_a55_mmio_t;
++
++static inline int y35a_a55_mmio_read32(void *ctx, uint32_t pa, uint32_t *value)
++{
++    y35a_a55_mmio_t *m = (y35a_a55_mmio_t *)ctx;
++    const uint32_t page = pa & ~0xfffu;
++    uintptr_t base = 0u;
++    uint32_t i;
++
++    if (m == NULL || m->map == NULL || value == NULL || (pa & 3u) != 0u) return -1;
++    for (i = 0u; i < m->count; ++i) {
++        if (m->pa[i] == page) { base = m->va[i]; break; }
++    }
++    if (base == 0u) {
++        if (m->count >= Y35A_A55_PAGES) return -1;
++        base = m->map(page, 0x1000u);
++        if (base == 0u) return -1;
++        m->pa[m->count] = page;
++        m->va[m->count] = base;
++        ++m->count;
++    }
++    *value = Y35A_A55_LOAD32(base + (pa & 0xfffu));
++    return 0;
++}
++
++/* Take the snapshot and emit its single line. Nothing happens for mask 0. */
++static inline void y35a_a55_run(const y35a_a55_ops_t *ops, uint32_t mask)
++{
++#if Y35A_L55_AUDIO_RO_ENABLE != 1
++    (void)ops;
++    (void)mask;
++#else
++    y35a_a55_report_t rep;
++    y35a_a55_line_t line;
++
++    if (ops == NULL || ops->emit == NULL) return;
++    if (y35a_a55_snapshot(ops, mask, &rep) == Y35A_A55_DISABLED) return;
++    y35a_a55_format(&line, &rep);
++    ops->emit(ops->ctx, line.text);
++#endif
++}
++
++#endif /* Y35A_LIVE55_AUDIO_RO_PROBE_V1_H */
+diff --git a/osfmk/arm/y35a_earlylog_route_v2_optionb.h b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+index 16d45bb..38b5706 100644
+--- a/osfmk/arm/y35a_earlylog_route_v2_optionb.h
++++ b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+@@ -163,6 +163,8 @@ static const char *const y35a_route_head_prefixes[] = {
+ 	/* One line each per boot (y35a_l53 bits 0x100 and 0x40). */
+ 	"Y35A-SMB358:",
+ 	"Y35A-TFA9897:",
++	/* One line per boot (y35a_a55=1). */
++	"Y35A-AUD55:",
+ 	"JAP1 BEGIN",
+ 	"JAP1 TARGET",
+ 	"JAP1 END",
