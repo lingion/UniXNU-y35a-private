@@ -53,6 +53,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* v144 PCM bridge gate (default OFF). At 0 the sink compiles and behaves
+ * exactly like the 3a9aa2f baseline: no hook field, no call, no extra
+ * include. At 1 the shell installs two hooks on the sink; sinkAdvance
+ * publishes the playback frames before clearing them and fills the input
+ * ring with captured frames. */
+#ifndef Y35A_AUDIO_PCM_BRIDGE_ENABLE
+#define Y35A_AUDIO_PCM_BRIDGE_ENABLE 0
+#endif
+
+#if (Y35A_AUDIO_PCM_BRIDGE_ENABLE != 0) && (Y35A_AUDIO_PCM_BRIDGE_ENABLE != 1)
+#error Y35A_AUDIO_PCM_BRIDGE_ENABLE_must_be_zero_or_one
+#endif
+
 namespace qcom_audio_nullsink {
 
 /* ------------------------------------------------------------------ */
@@ -255,6 +268,18 @@ struct Volume {
 /* One output stream of the null sink. The PCM ring belongs to the
  * caller (CoreAudio's io buffer). The sink reads it frame by frame in
  * place; no buffer is copied anywhere. */
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+/* v144 PCM bridge hooks, installed by the shell. The core stays free of
+ * the bridge headers so its freestanding contract is unchanged; a null
+ * hook is a no-op. */
+typedef void (*y35a_pcm_wire_advance_fn)(
+    void *ctx, const uint8_t *out_ring, uint32_t out_ring_frames,
+    uint32_t out_pos, uint32_t frames, uint8_t *in_ring,
+    uint32_t in_ring_frames, uint32_t in_pos, uint32_t capture_active);
+typedef void (*y35a_pcm_wire_volume_fn)(void *ctx, uint32_t level,
+                                        uint32_t muted, uint32_t data_muted);
+#endif
+
 struct Sink {
   const uint8_t *ring;      /* borrowed PCM ring */
   uint32_t ring_frames;     /* capacity in frames */
@@ -273,6 +298,14 @@ struct Sink {
   uint32_t start_io_flags;  /* flags passed to selector 10 */
   Format format;
   Volume volume;
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+  y35a_pcm_wire_advance_fn pcm_wire_advance; /* playback + capture hook */
+  y35a_pcm_wire_volume_fn pcm_wire_volume;   /* volume snapshot hook */
+  void *pcm_wire_ctx;                        /* borrowed bridge */
+  uint8_t *pcm_in_ring;                      /* borrowed input ring */
+  uint32_t pcm_in_ring_frames;               /* input ring capacity */
+  uint32_t pcm_in_active;                    /* input stream active 0/1 */
+#endif
 };
 
 struct Snapshot {
@@ -949,6 +982,14 @@ inline Status sinkInit(Sink *s, const uint8_t *ring, uint32_t ring_frames,
   s->start_io_flags = 0u;
   formatDefault(&s->format);
   volumeInit(&s->volume);
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+  s->pcm_wire_advance = nullptr;
+  s->pcm_wire_volume = nullptr;
+  s->pcm_wire_ctx = nullptr;
+  s->pcm_in_ring = nullptr;
+  s->pcm_in_ring_frames = 0u;
+  s->pcm_in_active = 0u;
+#endif
   return kOk;
 }
 
@@ -1026,6 +1067,16 @@ inline Status sinkAdvance(Sink *s, uint32_t frames, uint64_t host_time) {
     s->drop_frames++;
     return kOk;
   }
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+  /* v144 PCM bridge: publish the playback frames about to be cleared and
+   * fill the input ring with captured frames. A null hook is a no-op. */
+  if (s->pcm_wire_advance != nullptr) {
+    s->pcm_wire_advance(s->pcm_wire_ctx, s->ring, s->ring_frames,
+                        s->read_pos, frames, s->pcm_in_ring,
+                        s->pcm_in_ring_frames, s->read_pos,
+                        s->pcm_in_active);
+  }
+#endif
   for (uint32_t i = 0u; i < frames; ++i) {
     uint8_t *frame = const_cast<uint8_t *>(
         s->ring + static_cast<size_t>(s->read_pos) * kBytesPerFrame);

@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from validate_v144_kernel_inputs import HEADER_SHA, MANIFEST, PATCH_SHA
+from validate_v144_kernel_inputs import EXTENSIONS, HEADER_SHA, MANIFEST, PATCH_SHA
 
 
 def sha(path):
@@ -52,7 +52,13 @@ def build_receipt(run_root, records, evidence, manifest, earlylog_default_on, ru
     require(earlylog_default_on == 1, "receipt requires explicit earlylog_default_on=1")
     require(manifest.as_posix().endswith(MANIFEST), "unexpected live51 manifest")
     doc = json.loads(manifest.read_text())
-    require(doc["patches"][-1]["sha256"] == PATCH_SHA, "live51 consumer patch is not bound")
+    for extension in EXTENSIONS:
+        matches = [patch for patch in doc["patches"]
+                   if patch.get("order") == extension["order"]
+                   or patch.get("path") == extension["path"]]
+        kind = "consumer" if extension["order"] == 169 else "extension"
+        require(matches == [extension],
+                "live51 " + kind + " patch is not bound: " + extension["path"])
     require(doc["pshold_gate"]["profile"] == "closed-v28-pshold-dry-run", "PSHOLD dry-run is mandatory")
     provenance = json.loads((run_root / "build-provenance.json").read_text())
     kernel = run_root / "obj/DEVELOPMENT_ARM64_T7001/mach.development.t7001.unstripped"

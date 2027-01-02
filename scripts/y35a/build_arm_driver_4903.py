@@ -27,6 +27,7 @@ TAG = 'xnu-4903.270.47'
 PATCH = ROOT / 'patches/arm-driver-4903/0001-armdt-ownership.patch'
 CPU_PATCH = PATCH.parent / '0002-armcpu-boot-only.patch'
 CPU_SGI_PATCH = PATCH.parent / '0004-armcpu-sgi-probe-constraints.patch'
+BATTERY_LIVE52_PATCH = PATCH.parent / '0012-qcom-battery-live52-fw-printsites.patch'
 PERSONALITY_PATCH = PATCH.parent / '0003-kernel-personalities.patch'
 SDCC_PERSONALITY_PATCH = PATCH.parent / '0005-qcom-sdcc-personality.patch'
 AUDIO_PERSONALITY_PATCH = PATCH.parent / '0011-qcom-audio-personality.patch'
@@ -74,6 +75,8 @@ COMPONENT_SOURCES = {
                   'QcomAudioNullSinkV3.cpp', 'QcomAudioNullSinkV3.h',
                   'y35a_pm8916_mic_codec_ro_v2.h',
                   'y35a_qcom_audio_input_contract_v1.h',
+                  'y35a_audio_pcm_bridge_v144.h',
+                  'y35a_audio_pcm_bridge_wire_v144.h',
                   'y35a_cmdline_bitmap_v1.h'),
     'QcomBattery': ('QcomBatteryDriver.cpp', 'QcomBatteryDriver.h',
                     'y35a_iopm_powersource_core_v2.h',
@@ -170,6 +173,8 @@ def component_dependency_headers(component: str) -> list[Path]:
     if component == 'QcomTouch':
         return [ROOT / 'drivers/QcomQupI2c' / name
                 for name in ('NativeQupI2c.h', 'I2cCore.h', 'y35a_tfa9897_ro_core.h')]
+    if component == 'QcomBattery':
+        return [ROOT / 'drivers/QcomBattery/y35a_l51_probe_emit_v144.h']
     return []
 
 
@@ -197,7 +202,9 @@ def component_patches(component: str) -> list[Path]:
         return [PATCH]
     if component == 'ArmCpu':
         return [CPU_PATCH, CPU_SGI_PATCH]
-    if component in ('QcomSdcc', 'QcomSdcard', 'QcomAudio', 'QcomBattery', 'QcomGpuA306', 'QcomCamera', 'QcomWcnssWifi') + TOUCH_COMPONENTS:
+    if component == 'QcomBattery':
+        return [BATTERY_LIVE52_PATCH]
+    if component in ('QcomSdcc', 'QcomSdcard', 'QcomAudio', 'QcomGpuA306', 'QcomCamera', 'QcomWcnssWifi') + TOUCH_COMPONENTS:
         return []
     raise ValueError(f'unsupported 4903 driver component: {component}')
 

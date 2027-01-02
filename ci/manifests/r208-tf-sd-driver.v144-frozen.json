@@ -1,0 +1,356 @@
+{
+  "adt": {
+    "contract_test": "scripts/y35a/test_board_adt.py",
+    "contract_test_sha256": "566011fd28ab441672d556cd44c54c1767721f94a849b73fc08fbd1c80892ffa",
+    "script": "scripts/y35a/make_adt.py",
+    "script_sha256": "a4a4e0a40fcef17114be80b835084009bd8ea08babe59babb89f0c731f0d05df",
+    "sdhc1": {
+      "slot": 1
+    },
+    "sdhc2": {
+      "active_low": true,
+      "base": "0x07864000",
+      "bus_width": 4,
+      "card_detect_gpio": 38,
+      "hc": "0x07864900",
+      "poll_only": true,
+      "slot": 2
+    }
+  },
+  "availability_versions": {
+    "repository": "apple-oss-distributions/AvailabilityVersions",
+    "tag": "AvailabilityVersions-33.200.7"
+  },
+  "board_evidence": {
+    "official_capacity": "up to 128GB TF",
+    "official_spec_url": "https://www.vivo.com.cn/vivo/param/y35a",
+    "stock_dts_path": "evidence/y35a-20261102/boot3-20261106/touch-t02-20261109/dtb10-cache/dtb10.dts",
+    "stock_dts_sha256": "4b2a7fda53ab9b4a69aa3bf9c1247feb7f767b577612914b353f076b391a8714"
+  },
+  "build": {
+    "component": "QcomSdcard",
+    "execute": false,
+    "jobs": 4,
+    "mode": "driver-only-plan",
+    "run_root_policy": "new external CI runner temp directory"
+  },
+  "candidate": "R208-tf-sd",
+  "device_run_allowed": false,
+  "driver": {
+    "compile_status": "passed-dual-driver-bundle-ci",
+    "component": "QcomSdcard",
+    "requires_native_headers": true,
+    "role": "tf-storage",
+    "source_sha256": {
+      "drivers/QcomSdcard/NativeSdcard.cpp": "7402e92f3694ebebdfb52026456b200a87960e6c654b9ffdbdf940d057d26f22",
+      "drivers/QcomSdcard/SdCardBus.h": "a174318f3ce17ebb400cfab24eb1fa5ec9ce6a0b637b18b226fabaee6a59f75c",
+      "drivers/QcomSdcard/SdCardCore.h": "7849ca2bb4111f6fde19684e8b442fd0f197ee164093cab917bfc0fe0cd1e7e8",
+      "drivers/QcomSdcard/Test/Model.h": "7e2a87bf866926d076b2210817d901fd293d77e6c34ecdd9c9d72dd5c4732e0b",
+      "drivers/QcomSdcard/Test/sdcard_host.cpp": "c7e9c5708cd5373f0557d87b287adb01773ec7ba16463892ed053586932cca98",
+      "drivers/QcomSdcard/y35a_sd_card_exfat_ro_v1.h": "a59b4e12974923f6fb9f44156d497b6794af56d260d3a9f73c38636bf1f40f3d",
+      "drivers/QcomSdcard/y35a_sd_card_gpt_fat32_ro_v1.h": "7e020d5e2ec22c3c0c775722e50cbab9bac25d87a9bff67bbd14c5446a86109f",
+      "drivers/QcomSdcard/y35a_sd_card_mbr_ro_v1.h": "83aa1e2123f98f26e4f196a288daa39fa876f4c240e7f72607ff6249cd01dff5",
+      "drivers/QcomSdcard/y35a_sdhc2_ro_probe_v1.h": "71425673a559f8e17bc14c641a4f8114b633a1155ca21c4d6442d0a1b3dc6815",
+      "drivers/QcomSdcc/NativeSdcc.cpp": "c91716997ad53367dac43764ce8aa90a92b18d8f5015d18f53a7e2d6d4cee89d",
+      "drivers/QcomSdcc/PersistStore.h": "472e8ca971953bb9d1c846f2cc21c97adecb778ec8e4590ee2b3575dce556753",
+      "drivers/QcomSdcc/SdciCore.h": "e0760120321beee1ed31090bafd1ecc385e6a9bdf5f3bc4edcad6da1cb4a1cdc",
+      "drivers/QcomSdcc/y35a_cache_blk_guard_v2.h": "2508f192f1fb00534254a3ebb9126fc4915c1b1ca4b1ad6e2ea469f754c6e782",
+      "drivers/QcomSdcc/y35a_sdcc_cache_rw_jail_v1.h": "2fb7fa98105947df1925697d9c47a35eedbac4c855f1cb14b05c68600579fb89",
+      "drivers/QcomSdcc/y35a_sdcc_cache_subdev_v1.h": "5a9fd67055153c323080df3623069104daf043e45e5e43abb2dd8d4c3fcd68f4"
+    }
+  },
+  "expected": {
+    "driver_archive_sha256": "6dc60c961d023dbe654029c3f1504abcea78a6c9b7852e092f150094cccfced7",
+    "kernel_sha256": null,
+    "package_sha256": null,
+    "probe_sha256": null
+  },
+  "historical_ci": [
+    {
+      "archive_sha256": "f4a0027dbcd788492d988e47aa50465cb533c5260c880d59f1b5e2ddd37fc4ec",
+      "archive_size": 238552,
+      "artifact_id": 15480347943,
+      "artifact_zip_digest": "sha256:1b1ed8d2fa9cba51cf124face806630efe9c42270c035bae7dbd1c578aee120b",
+      "commit": "2dc124dcd2328873e3f3cb2d42996a67ed315446",
+      "driver_manifest_sha256": "e4e3d490c449d44a8d17a1f456cbb07384cb23280d8cdc5fb3ebdde395ef5684",
+      "run_id": 46634893644,
+      "status": "success"
+    },
+    {
+      "archive_sha256": "182700d6104a922d91febc7bba38a826287a1359651f5ee111596c2ae1edec88",
+      "archive_size": 296304,
+      "artifact_id": 18378405171,
+      "artifact_name": "r208-native-storage-drivers-53080412521",
+      "artifact_size_bytes": 544109,
+      "artifact_zip_digest": "sha256:cea1c189bbeaa1dbb1098e712fdd56f45cee925925487dea3d77c2f73488176d",
+      "bundle_manifest_sha256": "81cd56463760e1a2c1350c8beee1c287fc00d95a0ac61337c28a181cbc159908",
+      "commit": "32026779040fe9d621fb2ff99ad18cd5471fda06",
+      "conclusion": "success",
+      "driver_manifest_path": "QcomSdcard/driver-manifest.json",
+      "driver_manifest_sha256": "974f0838abd4ed6aca35e3d2041aabf78e142c1a0891a7f9252e6a23a24a6643",
+      "drivers": [
+        {
+          "component": "QcomSdcard",
+          "driver_manifest": "QcomSdcard/driver-manifest.json",
+          "driver_manifest_sha256": "974f0838abd4ed6aca35e3d2041aabf78e142c1a0891a7f9252e6a23a24a6643",
+          "object_path": "QcomSdcard/QcomSdcard-IOStorage.o",
+          "object_sha256": "2c9ab93721c07b6ea40b4271d2095de4afba5b376ea0db1e61c671b3e9b56f83",
+          "object_size": 205384,
+          "role": "tf-storage"
+        },
+        {
+          "component": "QcomSdcc",
+          "driver_manifest": "QcomSdcc/driver-manifest.json",
+          "driver_manifest_sha256": "4162dba7280913d20ed8d8e31efa445cc416925c533d1371ec27a97ea2b8c44e",
+          "object_path": "QcomSdcc/NativeSdcc.o",
+          "object_sha256": "b95da17653d5d641a1b8d432105a519424c4b5321a1aff63120d6f492b351b35",
+          "object_size": 77056,
+          "role": "userdata-window"
+        }
+      ],
+      "head_branch": "codex/unixnu-ci-package-v2",
+      "run_id": 53080412521,
+      "source_hash_audit": {
+        "audited_manifest_sha256": "779ae1f1d9ae53425a6ef8fb2fda25270e769ad9016db1c6589bf3a8b076f8ca",
+        "commit": "32026779040fe9d621fb2ff99ad18cd5471fda06",
+        "job": "source-hash-audit",
+        "receipt_backfill": "Only result metadata changed after the successful producer source audit.",
+        "run_id": 53080412521,
+        "status": "success"
+      },
+      "status": "success"
+    },
+    {
+      "archive_sha256": "1814b3590907ca28fce7683ba3ca80b741bea997cbeb5e5c4febac43b0a334bd",
+      "archive_size": 298144,
+      "artifact_id": 18385133722,
+      "artifact_name": "r208-native-storage-drivers-53098534984",
+      "artifact_size_bytes": 547166,
+      "artifact_zip_digest": "sha256:ea9cc8daae82f3f34a83f078bef2330cd954d9656de302e1eea07c70c3933196",
+      "bundle_manifest_sha256": "64c6b27963d95b1cd4de6a9d001280f988d372f323f93b9dc1193a66d06658d1",
+      "commit": "deb2a9732bf6b96c6bce804aa7249dcc5b4c6d63",
+      "conclusion": "success",
+      "driver_manifest_path": "QcomSdcard/driver-manifest.json",
+      "driver_manifest_sha256": "f39bd406c741d96f72d91d0c03c0d6aa315a92ca2c7888bd99929390f77ab021",
+      "drivers": [
+        {
+          "component": "QcomSdcard",
+          "driver_manifest": "QcomSdcard/driver-manifest.json",
+          "driver_manifest_sha256": "f39bd406c741d96f72d91d0c03c0d6aa315a92ca2c7888bd99929390f77ab021",
+          "object_path": "QcomSdcard/QcomSdcard-IOStorage.o",
+          "object_sha256": "2c9ab93721c07b6ea40b4271d2095de4afba5b376ea0db1e61c671b3e9b56f83",
+          "object_size": 205384,
+          "role": "tf-storage"
+        },
+        {
+          "component": "QcomSdcc",
+          "driver_manifest": "QcomSdcc/driver-manifest.json",
+          "driver_manifest_sha256": "8321dd19fc0c3e2d614bf701a48cc6ab366b7933b2c49452732af16e0005f47f",
+          "object_path": "QcomSdcc/NativeSdcc.o",
+          "object_sha256": "283f3c662c68f7685521e6e1c2d4c830994d6ae268938f818f4cdb5113dd9832",
+          "object_size": 78864,
+          "role": "userdata-window"
+        }
+      ],
+      "head_branch": "codex/unixnu-ci-package-v2",
+      "run_id": 53098534984,
+      "source_hash_audit": {
+        "audited_manifest_sha256": "31fdee361fac0dd5b542d03582a8c4b951b4a859cb50da014a1fe0c02a70e8a1",
+        "commit": "deb2a9732bf6b96c6bce804aa7249dcc5b4c6d63",
+        "job": "source-hash-audit",
+        "receipt_backfill": "Only result metadata changes; all producer source maps remain exact.",
+        "run_id": 53098534984,
+        "status": "success"
+      },
+      "status": "success"
+    }
+  ],
+  "host_compat_patches": [
+    {
+      "path": "patches/xnu/local-availability.patch",
+      "sha256": "dd873642eaebf3df84bdff857a13c52764abbf01476bbba61cd6fb3b224a9ab0"
+    }
+  ],
+  "latest_ci": {
+    "archive_sha256": "6dc60c961d023dbe654029c3f1504abcea78a6c9b7852e092f150094cccfced7",
+    "archive_size": 298856,
+    "artifact_id": 18395365807,
+    "artifact_name": "r208-native-storage-drivers-53121779570",
+    "artifact_size_bytes": 548357,
+    "artifact_zip_digest": "sha256:d38c799d4595bf698a90aa2de47b795166dc7dd243370094e8a76d70e362b6e7",
+    "bundle_manifest_sha256": "c159c68df35a258b12401fe80d75ecbbfed7498e6a75fe9b11ab00c91789d16b",
+    "commit": "371085883601fafcf59d571bf7561dc4c443caec",
+    "conclusion": "success",
+    "driver_manifest_path": "QcomSdcard/driver-manifest.json",
+    "driver_manifest_sha256": "cb285dd3e4f28a6dcb5e216dd36d2d8f2282b6a1926e15574c38197c001188e3",
+    "drivers": [
+      {
+        "component": "QcomSdcard",
+        "driver_manifest": "QcomSdcard/driver-manifest.json",
+        "driver_manifest_sha256": "cb285dd3e4f28a6dcb5e216dd36d2d8f2282b6a1926e15574c38197c001188e3",
+        "object_path": "QcomSdcard/QcomSdcard-IOStorage.o",
+        "object_sha256": "2c9ab93721c07b6ea40b4271d2095de4afba5b376ea0db1e61c671b3e9b56f83",
+        "object_size": 205384,
+        "role": "tf-storage"
+      },
+      {
+        "component": "QcomSdcc",
+        "driver_manifest": "QcomSdcc/driver-manifest.json",
+        "driver_manifest_sha256": "fb0f48335e444d407c5c52e377a026ea1f53ff82c180e16d5d1bb9d5c3530b98",
+        "object_path": "QcomSdcc/NativeSdcc.o",
+        "object_sha256": "77d51d9a3c9f354bd89f03b3c9ad5ea934569198d0b83b68c0d222a76f614b87",
+        "object_size": 79592,
+        "role": "userdata-window"
+      }
+    ],
+    "head_branch": "codex/unixnu-ci-package-v2",
+    "run_id": 53121779570,
+    "source_hash_audit": {
+      "audited_manifest_sha256": "be935f8c6c985e597802cc191343e6644299143ee4e8ee094443518ab822f44d",
+      "commit": "371085883601fafcf59d571bf7561dc4c443caec",
+      "job": "source-hash-audit",
+      "receipt_backfill": "Only result metadata changes; all producer source maps remain exact.",
+      "run_id": 53121779570,
+      "status": "success"
+    },
+    "status": "success"
+  },
+  "lk2nd_patch": {
+    "apply_check": "passed",
+    "path": "patches/lk2nd/msm8916-sd-boot.patch",
+    "sha256": "8fffc29599a7bea709d66b8b68672a7eba214b526fcdb5a68341cb4bf7027bdc"
+  },
+  "manifest_revision": "unified-storage-bundle-v142-phase1-source-refresh",
+  "next_stage": "CI-only native kernel build on the exact candidate SHA after source-map and exact-source package gates; package/probe/TF GPT/APFS/root/fallback remain pending",
+  "patches": [
+    {
+      "order": 0,
+      "path": "patches/arm-driver-4903/0006-qcom-sdcard-personality.patch",
+      "sha256": "51a61655b607b10bb913da3b7d969a3e933fffeaad1ff0146cdfb0d2cc33e93d"
+    }
+  ],
+  "root_fallback_contract": {
+    "path": "ci/manifests/r208-root-fallback-contract.json",
+    "script": "scripts/y35a/verify_sd_root_fallback_contract.py",
+    "status": "contract-green-implementation-unverified"
+  },
+  "root_mount": {
+    "requires": "GPT/APFS image, root selection, eMMC fallback, matching package/probe",
+    "status": "unverified"
+  },
+  "schema_version": 1,
+  "source": {
+    "commit": "494ffe1c29d37ca720c37328feb83069c9641b67",
+    "repository": "apple-oss-distributions/xnu",
+    "tag": "xnu-4903.270.47"
+  },
+  "source_files": {
+    ".github/workflows/r208-tf-validation.yml": "5d9e6aa215ce6e6b0cf11612f005bc40046e970e94f7b0800e5c8471757380a7",
+    ".github/workflows/unixnu-native-build.yml": "3e245ba22e0d0f3a772ae89a74ddd1f0faf62ea8f0bab385820c8ded44d8c3a2",
+    "ci/manifests/r208-root-fallback-contract.json": "7aa0d068d3a82c721f34339103d6586d2be4fc8c7eff7bf101f88330ded959d1",
+    "ci/native-build-manifest.r208.json": "b7c47b52ba45c4b0ef0279230ca6c269219e9fe9c7f54b8e294e5fa426d5534f",
+    "ci/native-source-provenance.r208.json": "d6ef567c564340b135d9ad8276ccc23a420f6fd70c31d88f7858a23bdaae6327",
+    "components.toml": "ad92b2c783b208c5d87bbf01edb1edf6eb5dea1c3e3849e446a79862e4262033",
+    "drivers/QcomSdcard/NativeSdcard.cpp": "7402e92f3694ebebdfb52026456b200a87960e6c654b9ffdbdf940d057d26f22",
+    "drivers/QcomSdcard/SdCardBus.h": "a174318f3ce17ebb400cfab24eb1fa5ec9ce6a0b637b18b226fabaee6a59f75c",
+    "drivers/QcomSdcard/SdCardCore.h": "7849ca2bb4111f6fde19684e8b442fd0f197ee164093cab917bfc0fe0cd1e7e8",
+    "drivers/QcomSdcard/y35a_sd_card_exfat_ro_v1.h": "a59b4e12974923f6fb9f44156d497b6794af56d260d3a9f73c38636bf1f40f3d",
+    "drivers/QcomSdcard/y35a_sd_card_gpt_fat32_ro_v1.h": "7e020d5e2ec22c3c0c775722e50cbab9bac25d87a9bff67bbd14c5446a86109f",
+    "drivers/QcomSdcard/y35a_sd_card_mbr_ro_v1.h": "83aa1e2123f98f26e4f196a288daa39fa876f4c240e7f72607ff6249cd01dff5",
+    "drivers/QcomSdcard/y35a_sdhc2_ro_probe_v1.h": "71425673a559f8e17bc14c641a4f8114b633a1155ca21c4d6442d0a1b3dc6815",
+    "drivers/QcomSdcc/NativeSdcc.cpp": "c91716997ad53367dac43764ce8aa90a92b18d8f5015d18f53a7e2d6d4cee89d",
+    "drivers/QcomSdcc/PersistStore.h": "472e8ca971953bb9d1c846f2cc21c97adecb778ec8e4590ee2b3575dce556753",
+    "drivers/QcomSdcc/SdciCore.h": "e0760120321beee1ed31090bafd1ecc385e6a9bdf5f3bc4edcad6da1cb4a1cdc",
+    "drivers/QcomSdcc/y35a_cache_blk_guard_v2.h": "2508f192f1fb00534254a3ebb9126fc4915c1b1ca4b1ad6e2ea469f754c6e782",
+    "drivers/QcomSdcc/y35a_sdcc_cache_rw_jail_v1.h": "2fb7fa98105947df1925697d9c47a35eedbac4c855f1cb14b05c68600579fb89",
+    "drivers/QcomSdcc/y35a_sdcc_cache_subdev_v1.h": "5a9fd67055153c323080df3623069104daf043e45e5e43abb2dd8d4c3fcd68f4",
+    "patches/arm-driver-4903/0006-qcom-sdcard-personality.patch": "51a61655b607b10bb913da3b7d969a3e933fffeaad1ff0146cdfb0d2cc33e93d",
+    "patches/lk2nd/msm8916-sd-boot.patch": "8fffc29599a7bea709d66b8b68672a7eba214b526fcdb5a68341cb4bf7027bdc",
+    "patches/xnu/local-availability.patch": "dd873642eaebf3df84bdff857a13c52764abbf01476bbba61cd6fb3b224a9ab0",
+    "scripts/build-xnu-4903-native.py": "74a78a3b363e3e80a7baea32c5c0caf540300f96564143c8fbbeb9a83432773b",
+    "scripts/build-xnu-4k-baseline.sh": "86a3cba9e7ef4def7c1efe5c55e8c18a5a8a0c0d49c4178bdefa17eafd1b8f9c",
+    "scripts/ci/build_y35a_tf_apfs_image.py": "858abdd27ae74536a0050db7cd327d13874c5beece0f214e79efffc76374f8cb",
+    "scripts/ci/compile_r208_sdcard.py": "285dafa0a485d53dbc82513e1b431f6f598d2f7b66ab06e037c433f43e06de4b",
+    "scripts/ci/patch_xnu_host_tools.py": "a626197ff726a6c5a091be59b5bf775db8168c34e9ae9eccf6e23818c45e078e",
+    "scripts/ci/prepare_native_inputs.py": "0940ee46b9ee703b19f941f83da2771293dc7f3b3529d5d0db94ffe65b1ae4a3",
+    "scripts/ci/run_native_build.py": "33a84d29c2fbeb911d70c2edf4f893fb9137060cce41056f3b7e2c4214cfb128",
+    "scripts/ci/validate_r208_tf_manifest.py": "f595d1771a6e6dcebb84c1ae7a4c4922c6968784ff9d4785f9bc9b748143883c",
+    "scripts/ci/verify_r208_native_kernel.py": "05aad6ca09c2c95582e4114957c07dfd5080f045d81a33e944d2559298707980",
+    "scripts/y35a/build_arm_driver_4903.py": "76ae58c14bc7795b21ca1e5bc2086ac18b3d1bf98fcc8af92fd3f9450b8f91f8",
+    "scripts/y35a/make_adt.py": "a4a4e0a40fcef17114be80b835084009bd8ea08babe59babb89f0c731f0d05df",
+    "scripts/y35a/test_board_adt.py": "566011fd28ab441672d556cd44c54c1767721f94a849b73fc08fbd1c80892ffa",
+    "scripts/y35a/verify_sd_root_fallback_contract.py": "4d2a7e5967f962e6fd70d973c6c4518ebff7e348283fec1b51a42df7d72a521a",
+    "tests/test_ci_native_build_gate.py": "4f4793823a25cbfaff03e05c9492359be25b30e069da49a95549f7e312a854ec",
+    "tests/test_native_xnu_build_contract.py": "72e895a3d8a4d3de1c0b3b5023eae73a7faae60431a7b09d52bdeecb6e06166e",
+    "tests/test_r208_native_kernel_gate.py": "7964c81f75f63ab08df8c581c685194c43a4ec7f3a7cc9cb9498ad55f7a1afa0",
+    "tests/test_r208_storage_abi_contract.py": "770e6bfb4e39db4fc31f9d2b428727468fbc8eecce4b9a6a8601b476eb5d63d8",
+    "tests/test_y35a_sd_root_fallback_contract.py": "5018d7775da8b0ef4d9a9a7c19457fe1c0c842be1f715d1ed9592987f2e07b1e"
+  },
+  "status": "offline-plan-only",
+  "storage_driver_bundle": {
+    "archive": "libQcomStorage.a",
+    "components": [
+      {
+        "component": "QcomSdcard",
+        "order": 0,
+        "required_symbols": [
+          "_native_sdcard_probe_bound",
+          "_native_sdcard_ready",
+          "_native_sdcard_started"
+        ],
+        "role": "tf-storage",
+        "source": "drivers/QcomSdcard/NativeSdcard.cpp",
+        "source_inputs": [
+          "drivers/QcomSdcard/NativeSdcard.cpp",
+          "drivers/QcomSdcard/SdCardBus.h",
+          "drivers/QcomSdcard/SdCardCore.h",
+          "drivers/QcomSdcard/y35a_sdhc2_ro_probe_v1.h",
+          "drivers/QcomSdcard/y35a_sd_card_mbr_ro_v1.h",
+          "drivers/QcomSdcard/y35a_sd_card_gpt_fat32_ro_v1.h",
+          "drivers/QcomSdcard/y35a_sd_card_exfat_ro_v1.h"
+        ]
+      },
+      {
+        "component": "QcomSdcc",
+        "order": 1,
+        "required_symbols": [
+          "_native_sdcc_probe_bound",
+          "_native_sdcc_started",
+          "_native_sdcc_store_attached"
+        ],
+        "role": "userdata-window",
+        "source": "drivers/QcomSdcc/NativeSdcc.cpp",
+        "source_inputs": [
+          "drivers/QcomSdcc/NativeSdcc.cpp",
+          "drivers/QcomSdcc/SdciCore.h",
+          "drivers/QcomSdcc/PersistStore.h",
+          "drivers/QcomSdcc/y35a_sdcc_cache_rw_jail_v1.h",
+          "drivers/QcomSdcc/y35a_cache_blk_guard_v2.h",
+          "drivers/QcomSdcc/y35a_sdcc_cache_subdev_v1.h"
+        ]
+      }
+    ],
+    "device_run_allowed": false,
+    "iostorage_commit": "0e637763592184691a0e51a0995f10fa110f0780",
+    "schema_version": 1
+  },
+  "toolchain": {
+    "build": "16F6",
+    "developer_dir": "/Applications/Xcode_16.4.app/Contents/Developer",
+    "iphoneos_sdk": "18.5",
+    "native_runner": "scripts/build-xnu-4903-native.py",
+    "xcode": "16.4"
+  },
+  "xnu_patch_prerequisites": [
+    {
+      "order": 0,
+      "path": "patches/arm-driver-4903/0003-kernel-personalities.patch",
+      "sha256": "5f89b26aa1c39c79306fa0fcb5e26109b963016487e76d494ffcfdca82ade033"
+    },
+    {
+      "order": 1,
+      "path": "patches/arm-driver-4903/0005-qcom-sdcc-personality.patch",
+      "sha256": "9fac5ea8e9d090a73f974643201cb23d66ba646b2958db4726716a6409d1a8db"
+    }
+  ]
+}

@@ -1,0 +1,325 @@
+--- a/osfmk/arm/y35a_earlylog_route_line_v1.h
++++ b/osfmk/arm/y35a_earlylog_route_line_v1.h
+@@ -83,6 +83,21 @@
+ 
+ typedef void (*y35a_earlylog_line_lock_fn)(void *context);
+ 
++/* Upper bound on CPU indices whose per-CPU accumulator slot is usable.
++ * XNU's arm MAX_CPUS is 1, 2 or CPU_COUNT; Y35A SoCs are 4-8 cores, so 16
++ * slots cover every real configuration and keep the sidecar in static RAM
++ * without any heap. cpu_number() returns 0..ncpu-1; an out-of-range index
++ * is clamped into the shared fallback slot, which is unreachable on real
++ * hardware but keeps the API total. */
++#define Y35A_EARLYLOG_SLOT_CPUS ((size_t)16)
++#define Y35A_EARLYLOG_FALLBACK_SLOT Y35A_EARLYLOG_SLOT_CPUS
++
++typedef struct y35a_earlylog_line_slot {
++	uint8_t pending[Y35A_EARLYLOG_LINE_MAX_BYTES];
++	size_t pending_len;
++	uint8_t tail_only_until_newline;
++} y35a_earlylog_line_slot_t;
++
+ typedef struct y35a_earlylog_line_mutex {
+ 	uint8_t *region;
+ 	size_t region_len;
+@@ -90,9 +105,10 @@
+ 	void *lock_context;
+ 	y35a_earlylog_line_lock_fn lock;
+ 	y35a_earlylog_line_lock_fn unlock;
+-	uint8_t pending[Y35A_EARLYLOG_LINE_MAX_BYTES];
+-	size_t pending_len;
+-	uint8_t tail_only_until_newline;
++	/* One static line accumulator per CPU so concurrent putc producers
++	 * never share a partial line. Slots are protected by lock only while
++	 * one producer drains its slot; other CPUs keep writing their own. */
++	y35a_earlylog_line_slot_t slots[Y35A_EARLYLOG_SLOT_CPUS + 1U];
+ } y35a_earlylog_line_mutex_t;
+ 
+ typedef struct y35a_route_line_state {
+@@ -130,8 +146,7 @@
+ 	adapter->lock_context = lock_context;
+ 	adapter->lock = lock;
+ 	adapter->unlock = unlock;
+-	adapter->pending_len = 0U;
+-	adapter->tail_only_until_newline = 0U;
++	memset(adapter->slots, 0, sizeof(adapter->slots));
+ 	return Y35A_EXPORT_OK;
+ }
+ 
+@@ -146,12 +161,23 @@
+ 	    adapter->region_len == Y35A_EARLYLOG_REGION_SIZE;
+ }
+ 
++static inline y35a_earlylog_line_slot_t *
++y35a_route_line_slot(y35a_earlylog_line_mutex_t *adapter, size_t slot_index)
++{
++	size_t index = slot_index;
++	if (index >= Y35A_EARLYLOG_SLOT_CPUS) {
++		index = Y35A_EARLYLOG_FALLBACK_SLOT;
++	}
++	return &adapter->slots[index];
++}
++
+ /* Caller holds the shared writer lock. */
+ static inline int
+-y35a_route_line_pending_valid_locked(const y35a_earlylog_line_mutex_t *adapter)
++y35a_route_line_slot_valid_locked(const y35a_earlylog_line_slot_t *slot)
+ {
+-	return adapter->pending_len <= Y35A_EARLYLOG_LINE_MAX_BYTES &&
+-	    adapter->tail_only_until_newline <= 1U;
++	return slot != NULL &&
++	    slot->pending_len <= Y35A_EARLYLOG_LINE_MAX_BYTES &&
++	    slot->tail_only_until_newline <= 1U;
+ }
+ 
+ static Y35A_ROUTE_UNUSED void
+@@ -382,21 +408,25 @@
+ 	return rc;
+ }
+ 
+-/* Route-aware byte-stream entry. Buffers one line and commits it through
+- * y35a_route_line_write_locked(), so per-character producers (the console
+- * ring putc hook, the IOLog mirror) are classified by whole line. */
++/* Route-aware byte-stream entry. Buffers one line in the slot for the
++ * calling CPU and commits it through y35a_route_line_write_locked(), so
++ * per-character producers (the console ring putc hook, the IOLog mirror)
++ * are classified by whole line. Concurrent CPUs use different slots and
++ * therefore can never interleave their partial lines. */
+ static inline int
+-y35a_route_line_putc(y35a_earlylog_line_mutex_t *adapter, uint8_t ch,
+-    int mirror_tail, y35a_route_line_state_t *stats)
++y35a_route_line_putc_cpu(y35a_earlylog_line_mutex_t *adapter, size_t slot_index,
++    uint8_t ch, int mirror_tail, y35a_route_line_state_t *stats)
+ {
+ 	int rc;
++	y35a_earlylog_line_slot_t *slot;
+ 
+ 	if (!y35a_earlylog_line_valid(adapter) ||
+ 	    mirror_tail != Y35A_ROUTE_LINE_MIRROR) {
+ 		return Y35A_EXPORT_EINVAL;
+ 	}
++	slot = y35a_route_line_slot(adapter, slot_index);
+ 	adapter->lock(adapter->lock_context);
+-	if (!y35a_route_line_pending_valid_locked(adapter)) {
++	if (!y35a_route_line_slot_valid_locked(slot)) {
+ 		adapter->unlock(adapter->lock_context);
+ 		return Y35A_EXPORT_EINVAL;
+ 	}
+@@ -404,38 +434,38 @@
+ 		adapter->unlock(adapter->lock_context);
+ 		return Y35A_EXPORT_EGATE;
+ 	}
+-	if (adapter->pending_len >= Y35A_EARLYLOG_LINE_MAX_BYTES) {
+-		rc = y35a_route_line_tail_only_locked(adapter, adapter->pending,
+-		                                      adapter->pending_len, stats);
++	if (slot->pending_len >= Y35A_EARLYLOG_LINE_MAX_BYTES) {
++		rc = y35a_route_line_tail_only_locked(adapter, slot->pending,
++		                                      slot->pending_len, stats);
+ 		if (rc != Y35A_EXPORT_OK) {
+ 			adapter->unlock(adapter->lock_context);
+ 			return rc;
+ 		}
+-		adapter->pending_len = 0U;
+-		adapter->tail_only_until_newline = 1U;
++		slot->pending_len = 0U;
++		slot->tail_only_until_newline = 1U;
+ 	}
+-	adapter->pending[adapter->pending_len] = ch;
+-	adapter->pending_len += 1U;
+-	if (ch == (uint8_t)'\n') {
+-		if (adapter->tail_only_until_newline != 0U) {
+-			rc = y35a_route_line_tail_only_locked(adapter, adapter->pending,
+-			    adapter->pending_len, stats);
++	slot->pending[slot->pending_len] = ch;
++	slot->pending_len += 1U;
++	if (ch == (uint8_t)'\n') {
++		if (slot->tail_only_until_newline != 0U) {
++			rc = y35a_route_line_tail_only_locked(adapter, slot->pending,
++			    slot->pending_len, stats);
+ 		} else {
+-			rc = y35a_route_line_write_locked(adapter, adapter->pending,
+-			    adapter->pending_len, mirror_tail, stats);
++			rc = y35a_route_line_write_locked(adapter, slot->pending,
++			    slot->pending_len, mirror_tail, stats);
+ 		}
+ 		if (rc == Y35A_EXPORT_OK) {
+-			adapter->pending_len = 0U;
+-			adapter->tail_only_until_newline = 0U;
++			slot->pending_len = 0U;
++			slot->tail_only_until_newline = 0U;
+ 		}
+-	} else if (adapter->pending_len == Y35A_EARLYLOG_LINE_MAX_BYTES) {
+-		rc = y35a_route_line_tail_only_locked(adapter, adapter->pending,
+-		                                      adapter->pending_len, stats);
++	} else if (slot->pending_len == Y35A_EARLYLOG_LINE_MAX_BYTES) {
++		rc = y35a_route_line_tail_only_locked(adapter, slot->pending,
++		                                      slot->pending_len, stats);
+ 		if (rc == Y35A_EXPORT_OK) {
+-			adapter->pending_len = 0U;
++			slot->pending_len = 0U;
+ 			/* This is still the same physical line, even if its next
+ 			 * fragment begins with a HEAD prefix. */
+-			adapter->tail_only_until_newline = 1U;
++			slot->tail_only_until_newline = 1U;
+ 		}
+ 	} else {
+ 		rc = Y35A_EXPORT_OK;
+@@ -444,28 +474,44 @@
+ 	return rc;
+ }
+ 
+-/* Caller holds adapter->lock. Commits any buffered partial line to the tail
+- * ring. Used at the finalize checkpoints so a panic mid-line keeps its
+- * text. Returns Y35A_EXPORT_OK when nothing was pending. */
++/* Single-slot compatibility entry: equivalent to slot 0. */
+ static inline int
++y35a_route_line_putc(y35a_earlylog_line_mutex_t *adapter, uint8_t ch,
++    int mirror_tail, y35a_route_line_state_t *stats)
++{
++	return y35a_route_line_putc_cpu(adapter, 0U, ch, mirror_tail, stats);
++}
++
++/* Caller holds adapter->lock. Commits any buffered partial line from every
++ * per-CPU slot to the tail ring. Used at the finalize checkpoints so a
++ * panic mid-line keeps its text. Returns Y35A_EXPORT_OK when nothing was
++ * pending or every pending slot was committed. */
++static inline int
+ y35a_route_line_flush_locked(y35a_earlylog_line_mutex_t *adapter,
+     y35a_route_line_state_t *stats)
+ {
+-	int rc;
++	size_t i;
++	int rc = Y35A_EXPORT_OK;
+ 
+-	if (!y35a_earlylog_line_valid(adapter) ||
+-	    !y35a_route_line_pending_valid_locked(adapter)) {
++	if (!y35a_earlylog_line_valid(adapter)) {
+ 		return Y35A_EXPORT_EINVAL;
+ 	}
+-	if (adapter->pending_len == 0U) {
+-		return Y35A_EXPORT_OK;
++	for (i = 0U; i <= Y35A_EARLYLOG_SLOT_CPUS; i += 1U) {
++		y35a_earlylog_line_slot_t *slot = &adapter->slots[i];
++		if (!y35a_route_line_slot_valid_locked(slot)) {
++			return Y35A_EXPORT_EINVAL;
++		}
++		if (slot->pending_len == 0U) {
++			continue;
++		}
++		rc = y35a_route_line_tail_only_locked(adapter, slot->pending,
++		                                      slot->pending_len, stats);
++		if (rc != Y35A_EXPORT_OK) {
++			return rc;
++		}
++		slot->pending_len = 0U;
++		slot->tail_only_until_newline = 1U;
+ 	}
+-	rc = y35a_route_line_tail_only_locked(adapter, adapter->pending,
+-	                                      adapter->pending_len, stats);
+-	if (rc == Y35A_EXPORT_OK) {
+-		adapter->pending_len = 0U;
+-		adapter->tail_only_until_newline = 1U;
+-	}
+ 	return rc;
+ }
+ 
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -379,13 +379,20 @@
+ static volatile uint32_t y35a_earlylog_finalized_for_halt = 0;
+ /* BQ: RAM sidecars, outside the 80-byte wire header. No device I/O.
+  * All v2 writers and raw snapshot copies share this lock. Normal writers
+- * disable local interrupts before spinning; panic/finalize only trylock.
++ * disable local interrupts before spinning; panic/finalize spin with a
++ * bounded retry budget instead of skipping the seal on a transient owner.
+  * No allocation, SYSCTL_OUT, CRC scan or console calls inside reader lock. */
+ static uint32_t y35a_earlylog_writer_lock;
+ static uint32_t y35a_earlylog_export_arg;
+ static y35a_export_seq_t y35a_earlylog_export_seq;
+-/* Static RAM sidecar: no 4 KiB accumulator on the kernel stack. */
++/* Static RAM sidecar: per-CPU line accumulators, no heap, no stack line. */
+ static y35a_earlylog_line_mutex_t y35a_earlylog_line;
++/* Set once a halt finalize has been attempted; a bypass finalize must
++ * never clear a pending slot it could not lock, so it keeps retrying. */
++static volatile uint32_t y35a_earlylog_finalize_bypass = 0;
++_Static_assert(sizeof(y35a_earlylog_line_mutex_t) <=
++    (Y35A_EARLYLOG_SLOT_CPUS + 1U) * 4200U,
++    "per-CPU line sidecar must stay within the static RAM budget");
+ 
+ static int
+ y35a_earlylog_trylock(void)
+@@ -399,6 +406,23 @@
+ y35a_earlylog_unlock(void)
+ {
+     __atomic_store_n(&y35a_earlylog_writer_lock, 0U, __ATOMIC_RELEASE);
++}
++
++/* Bounded spin: panic/finalize must not skip the trailer on a transient
++ * owner, but must never deadlock against a stalled remote CPU either.
++ * Returns 1 when the lock was acquired, 0 when the retry budget expired. */
++#define Y35A_EARLYLOG_SPIN_LIMIT 0x100000U
++static int
++y35a_earlylog_spinlock_bounded(void)
++{
++    uint32_t i;
++
++    for (i = 0U; i < Y35A_EARLYLOG_SPIN_LIMIT; i += 1U) {
++        if (y35a_earlylog_trylock()) {
++            return 1;
++        }
++    }
++    return 0;
+ }
+ 
+ /* The putc caller disables local IRQs before entering this callback. */
+@@ -459,22 +483,27 @@
+ y35a_earlylog_finalize_once_locked(void)
+ {
+     boolean_t irq = ml_set_interrupts_enabled(FALSE);
+-    if (!y35a_earlylog_trylock()) {
+-        ml_set_interrupts_enabled(irq);
+-        return;
+-    }
+-    if (!y35a_earlylog_finalized_for_halt) {
+-        if (y35a_route_line_flush_locked(&y35a_earlylog_line, NULL) != Y35A_EXPORT_OK) {
++
++    if (!__atomic_load_n(&y35a_earlylog_finalized_for_halt, __ATOMIC_ACQUIRE)) {
++        /* Panic path: never skip the seal on a transient owner. Spin with
++         * a bounded budget, then fall back to an unlocked seal that cannot
++         * deadlock even if the lock owner is a stalled remote CPU. */
++        if (y35a_earlylog_spinlock_bounded()) {
++            (void)y35a_route_line_flush_locked(&y35a_earlylog_line, NULL);
++            y35a_export_writer_begin(&y35a_earlylog_export_seq);
++            y35a_earlylog_region_finalize((uint8_t *)((uintptr_t)gPanicBase + Y35A_EARLYLOG_HDR_OFF));
++            y35a_export_writer_end(&y35a_earlylog_export_seq);
++            __atomic_store_n(&y35a_earlylog_finalized_for_halt, 1U, __ATOMIC_RELEASE);
+             y35a_earlylog_unlock();
+-            ml_set_interrupts_enabled(irq);
+-            return;
++        } else {
++            /* Bypass marker: the caller still seals header+trailer from the
++             * bytes already committed, and never clears a pending slot. */
++            __atomic_store_n(&y35a_earlylog_finalize_bypass, 1U, __ATOMIC_RELEASE);
++            y35a_export_writer_begin(&y35a_earlylog_export_seq);
++            y35a_earlylog_region_finalize((uint8_t *)((uintptr_t)gPanicBase + Y35A_EARLYLOG_HDR_OFF));
++            y35a_export_writer_end(&y35a_earlylog_export_seq);
+         }
+-        y35a_export_writer_begin(&y35a_earlylog_export_seq);
+-        y35a_earlylog_region_finalize((uint8_t *)((uintptr_t)gPanicBase + Y35A_EARLYLOG_HDR_OFF));
+-        y35a_export_writer_end(&y35a_earlylog_export_seq);
+-        y35a_earlylog_finalized_for_halt = 1;
+     }
+-    y35a_earlylog_unlock();
+     ml_set_interrupts_enabled(irq);
+ }
+ 
+@@ -505,7 +534,8 @@
+ 			return;
+ 		}
+         boolean_t irq = ml_set_interrupts_enabled(FALSE);
+-        (void)y35a_route_line_putc(&y35a_earlylog_line, (uint8_t)c,
++        size_t slot = (size_t)(unsigned int)cpu_number();
++        (void)y35a_route_line_putc_cpu(&y35a_earlylog_line, slot, (uint8_t)c,
+             Y35A_ROUTE_LINE_MIRROR, NULL);
+         ml_set_interrupts_enabled(irq);
+ 		return;

@@ -49,9 +49,12 @@ DUAL_SHA = '9e907505f5f744972591273897dc8ba765755baa37ee34878546127f9e637b0e'
 BOOT_ARGS_PA = 0xa1400000
 MIN_HEADROOM = 3 * 1024 * 1024
 MAX_CMDLINE = 255
+LIVE52_WDT_PET_RECOMMENDED = '100'
+LIVE52_WDT_PET_ALLOWED = frozenset((LIVE52_WDT_PET_RECOMMENDED, '120', '240'))
 V142_KERNEL_SHA = 'af010f917014b5b2085a3f66c61623f9b01cfb13720c4bdbdc6c49db126f3161'
 EARLYLOG_KEYS = ('y35a_con_ring', 'y35a_con_ring_v2', 'y35a_earlylog_export')
-SAFE_KEYS = frozenset(('serial', 'cpus', 'rd', 'y35a_m7', 'y35a_wdt_pet',
+SAFE_KEYS = frozenset(('serial', 'cpus', 'rd', 'y35a_m7', 'y35a_wdt_pet', 'y35a_live52_ro',
+    'y35a_batt_ro',
     'enable-hactivation-ma', 'y35a_logical_canvas', 'vm_compressor',
     'y35a_hid_edgemask', 'y35a_ctl_inject', 'y35a_g', 'y35a_ms',
     'y35a_phys_buttons', 'y35a_sdcc2_ro', 'y35a_rtc_vib_ro',
@@ -104,8 +107,13 @@ def validate_variant(variant):
     require(tokens.get('y35a_logical_canvas') == '2', 'VARIANT: canvas must be 2')
     require(tokens.get('enable-hactivation-ma') == '1' and tokens.get('vm_compressor') == '2',
             'VARIANT: full baseline requires enable-hactivation-ma=1 and vm_compressor=2')
-    require(tokens.get('y35a_wdt_pet') == ('100' if variant['id'] == 'T1' else '240'),
-            'VARIANT: bounded watchdog required')
+    if 'y35a_live52_ro' in tokens:
+        require(tokens['y35a_live52_ro'] == '1', 'LIVE52: y35a_live52_ro must be literal 1')
+        require(tokens.get('y35a_wdt_pet') in LIVE52_WDT_PET_ALLOWED,
+                'LIVE52: y35a_wdt_pet must be 100, 120 or 240')
+    else:
+        require(tokens.get('y35a_wdt_pet') == ('100' if variant['id'] == 'T1' else '240'),
+                'VARIANT: bounded watchdog required')
     require(tokens.get('y35a_g') in ('177', '1f7'), 'VARIANT: only audited RO gate masks allowed')
     if variant['id'].startswith('T3'):
         require(tokens.get('y35a_hid_edgemask') == '0x0f043800', 'VARIANT: literal edge mask required')

@@ -44,6 +44,7 @@ COMPONENTS = {
             "drivers/QcomBattery/y35a_spmi_pm8916_status_ro_v1.h",
             "drivers/QcomBattery/y35a_batt_stage4_smb358_vmbms_real_ro_v1.h",
             "drivers/QcomBattery/y35a_cmdline_bitmap_v1.h",
+            "drivers/QcomBattery/y35a_l51_probe_emit_v144.h",
         ],
         "symbol": "_native_qcom_battery_stats",
     },

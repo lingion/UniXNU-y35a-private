@@ -1190,6 +1190,11 @@ Status deviceSetInputRing(Device *d, const uint8_t *ring,
   d->has_input_stream = 1u;
   d->input_ring = ring;
   d->input_ring_frames = ring_frames;
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+  /* v144 PCM bridge: the capture direction fills this ring. */
+  d->sink.pcm_in_ring = const_cast<uint8_t *>(ring);
+  d->sink.pcm_in_ring_frames = ring_frames;
+#endif
   return kOk;
 }
 
@@ -1254,6 +1259,9 @@ Status deviceSetStreamActive(Device *d, uint32_t stream_id, uint32_t active) {
   }
   if (d->has_input_stream != 0u && stream_id == d->config.input_stream_id) {
     d->input_stream_active = (active != 0u) ? 1u : 0u;
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+    d->sink.pcm_in_active = d->input_stream_active;
+#endif
     return kOk;
   }
   return kErrStream;
@@ -1328,6 +1336,14 @@ Status deviceTick(Device *d, uint32_t frames, uint64_t host_time) {
     frames = timingFramesForPeriod(d->config.pump_period_us,
                                    d->sink.format.sample_rate_hz);
   }
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+  /* v144 PCM bridge: mirror the sink volume state (read only) before the
+   * advance that publishes playback and captures input. */
+  if (d->sink.pcm_wire_volume != nullptr) {
+    d->sink.pcm_wire_volume(d->sink.pcm_wire_ctx, volumeLevel(&d->sink.volume),
+                            d->sink.volume.muted, d->sink.volume.data_muted);
+  }
+#endif
   sinkAdvance(&d->sink, frames, host_time);
   d->device_clock_ns += timingHostTimeStep(d->config.pump_period_us);
   d->clock_ticks++;

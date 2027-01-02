@@ -66,10 +66,12 @@ FROZEN = {
     "ci/v143-bound-artifacts.json": "16838dbbf4322f30272ec30dfcedbac119442f5a8f1986ebc8495b73d5fbb402",
     "patches/xnu/native-y35a-pshold-v3-default-on.patch": "883f502b7701b5d2913a1fec20fa6410fe3bf2e8988e1c865ba9832d2ac29761",
     "tests/test_v141_native_binding_contract.py": "878baced4f289c3f1de21f2ec95fdd39bcabfab84e51a433a2a4c361f6c0920b",
-    "tests/test_v142_native_binding_contract.py": "5131d68346c6b6efc9cdc6818606aca7125087c835949bcbb6aa74579d25d9af",
+    "tests/test_v142_native_binding_contract.py": "16e3b41635789f6b701869660122afa45c684e237b7eeb2a1c199297c09ef839",
     "tests/test_v143_patch_stack_contract.py": "4ce3be98f46b69525a8a0793f722c8ad894a75e82d9250211a06f6bd9ce01193"
 }
-EXTRA_FROZEN = {'ci/manifests/r208-tf-sd-driver.v142-frozen.json': '8215a7b97331722018ebc50783ac7c370b6fad6bb8c0746755e051dc74f54f6d'}
+EXTRA_FROZEN = {'ci/manifests/r208-tf-sd-driver.v142-frozen.json': '8215a7b97331722018ebc50783ac7c370b6fad6bb8c0746755e051dc74f54f6d',
+    'ci/manifests/r208-tf-sd-driver.v144-frozen.json': 'd7c116b3d01ed4d3af49ea6dc199f169eb2df228b742dc364a8ce0396ab91c68',
+    'scripts/y35a/build_arm_driver_4903.py': '76ae58c14bc7795b21ca1e5bc2086ac18b3d1bf98fcc8af92fd3f9450b8f91f8'}
 
 def load(path):
     return json.loads((ROOT / path).read_text())

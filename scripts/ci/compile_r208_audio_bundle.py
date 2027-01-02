@@ -41,6 +41,8 @@ COMPONENTS = {
             "drivers/QcomAudio/y35a_cmdline_bitmap_v1.h",
             "drivers/QcomAudio/y35a_pm8916_mic_codec_ro_v2.h",
             "drivers/QcomAudio/y35a_qcom_audio_input_contract_v1.h",
+            "drivers/QcomAudio/y35a_audio_pcm_bridge_v144.h",
+            "drivers/QcomAudio/y35a_audio_pcm_bridge_wire_v144.h",
             "drivers/QcomQupI2c/y35a_tfa9897_ro_core.h",
         ],
         "symbol": "_native_qcom_audio_stats",

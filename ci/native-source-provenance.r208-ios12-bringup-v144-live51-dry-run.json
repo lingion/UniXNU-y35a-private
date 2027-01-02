@@ -645,6 +645,18 @@
         "target_tree": "xnu-source",
         "path": "patches/xnu/native-y35a-live51-boot-consumer-v144.patch",
         "sha256": "df057e48cbf9a7a69b8af20c959380d20968ebcc7fa6822c3adc9f3126f41bd9"
+      },
+      {
+        "order": 170,
+        "target_tree": "xnu-source",
+        "path": "patches/xnu/native-y35a-earlylog-smp-line-and-panic-finalize-v144.patch",
+        "sha256": "4d1f82959a696c8da230996a1d99c9e22514c623764d29db2c99d2983dadff47"
+      },
+      {
+        "order": 171,
+        "target_tree": "xnu-source",
+        "path": "patches/xnu/native-y35a-earlylog-per-line-crc-and-smp-v144.patch",
+        "sha256": "f1f193f0b4b39c0f688add71cfc47f76b363e9754a9791e5cc26dfeb84df8cc5"
       }
     ],
     "base": "r208-ios12-bringup-v144-dry-run",
@@ -1110,7 +1122,7 @@
       "sha256": "1596e9e26085ef4570a939bb344d2e4b4375851daefc027870aa61403b64cc81",
       "target_tree": "xnu-source"
     },
-    "patch_count": 170,
+    "patch_count": 172,
     "replaces": [],
     "tmark_roles": {
       "0xEF": "stxr_wzr_emul_count",
@@ -2198,6 +2210,18 @@
       "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-live51-boot-consumer-v144.patch",
       "sha256": "df057e48cbf9a7a69b8af20c959380d20968ebcc7fa6822c3adc9f3126f41bd9"
+    },
+    {
+      "order": 170,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-earlylog-smp-line-and-panic-finalize-v144.patch",
+      "sha256": "4d1f82959a696c8da230996a1d99c9e22514c623764d29db2c99d2983dadff47"
+    },
+    {
+      "order": 171,
+      "target_tree": "xnu-source",
+      "path": "patches/xnu/native-y35a-earlylog-per-line-crc-and-smp-v144.patch",
+      "sha256": "f1f193f0b4b39c0f688add71cfc47f76b363e9754a9791e5cc26dfeb84df8cc5"
     }
   ],
   "phase1_artifact_receipts": {

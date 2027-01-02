@@ -258,6 +258,34 @@ bool budgetAllow(LogKind kind) {
   return true;
 }
 
+#ifndef Y35A_AUDIO_SEL01_6_DIAG
+#define Y35A_AUDIO_SEL01_6_DIAG 0
+#endif
+#if Y35A_AUDIO_SEL01_6_DIAG
+/* R1: the sel=0 (deviceStart) and sel=1 (deviceEnd) log lines and the
+ * sel=6 active line use this own per-boot counter, not g_budgets, so a
+ * budget exhaustion cannot hide them. The cap is finite, so the lines
+ * cannot flood the log. */
+const uint32_t kLifecycleLinesPerBoot = 128u;
+uint32_t g_lifecycleLines = 0u;
+bool lifecycleLineAllow() {
+  return __sync_fetch_and_add(&g_lifecycleLines, 1u) <
+         kLifecycleLinesPerBoot;
+}
+#endif
+
+bool selectorLogAllow(uint32_t selector, LogKind kind) {
+#if Y35A_AUDIO_SEL01_6_DIAG
+  if (selector == qcom_audio_nullsink::kSelectorStart ||
+      selector == qcom_audio_nullsink::kSelectorEnd) {
+    return lifecycleLineAllow();
+  }
+#else
+  (void)selector;
+#endif
+  return budgetAllow(kind);
+}
+
 /* P1: raise a budget; it never shrinks. Returns true when it grew. */
 bool budgetRaise(LogKind kind, uint32_t cap) {
   ensureBudgetsReady();
@@ -569,8 +597,89 @@ bool KimitkAudioNullSinkDevice::init(OSDictionary *dictionary) {
   _pumpArmed = false;
   _pumpTicks = 0u;
   _pumpStatLogged = false;
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+  _pcmBridge = nullptr;
+#endif
   return super::init(dictionary);
 }
+
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+/* v144 PCM bridge hooks. Static so the sink only ever holds plain
+ * function pointers; ctx is the bridge owned by this shell. */
+void pcmWireAdvance(void *ctx, const uint8_t *out_ring, uint32_t out_ring_frames,
+                    uint32_t out_pos, uint32_t frames, uint8_t *in_ring,
+                    uint32_t in_ring_frames, uint32_t in_pos,
+                    uint32_t capture_active) {
+  y35a_pcm_wire_advance(static_cast<y35a_pcm_bridge_t *>(ctx), out_ring,
+                        out_ring_frames, out_pos, frames, in_ring,
+                        in_ring_frames, in_pos, capture_active);
+}
+
+void pcmWireVolume(void *ctx, uint32_t level, uint32_t muted,
+                   uint32_t data_muted) {
+  y35a_pcm_wire_volume_sync(static_cast<y35a_pcm_bridge_t *>(ctx), level,
+                            muted, data_muted);
+}
+
+/* v144 PCM bridge: one IOMalloc block holding the bridge and its two SPSC
+ * rings (playback 65536 B, capture 32768 B). The rings are borrowed by
+ * the bridge and zeroed once here; nothing is reallocated afterwards.
+ * The hooks are installed on the sink only when both rings initialised. */
+bool KimitkAudioNullSinkDevice::wirePcmBridge() {
+  using namespace qcom_audio_nullsink;
+  const size_t total = sizeof(y35a_pcm_bridge_t) + kRingBytes +
+                       kInputRingBytes;
+  uint8_t *block = static_cast<uint8_t *>(IOMalloc(total));
+  uint8_t *out_ring;
+  uint8_t *in_ring;
+  if (block == nullptr) {
+    return false;
+  }
+  for (size_t i = 0u; i < total; ++i) {
+    block[i] = 0u;
+  }
+  _pcmBridge = reinterpret_cast<y35a_pcm_bridge_t *>(block);
+  out_ring = block + sizeof(y35a_pcm_bridge_t);
+  in_ring = out_ring + kRingBytes;
+  if (y35a_pcm_bridge_init(_pcmBridge, out_ring, kIoBufferFrameSize,
+                           kBytesPerFrame, 1) != Y35A_PCM_BRIDGE_OK ||
+      y35a_pcm_bridge_init(_pcmBridge, in_ring, kIoBufferFrameSize,
+                           kInputBytesPerFrame, 0) != Y35A_PCM_BRIDGE_OK) {
+    IOFree(_pcmBridge, total);
+    _pcmBridge = nullptr;
+    return false;
+  }
+  y35a_pcm_volume_init(&_pcmBridge->volume);
+  if (_device != nullptr) {
+    Sink *s = &_device->sink;
+    s->pcm_wire_advance = &pcmWireAdvance;
+    s->pcm_wire_volume = &pcmWireVolume;
+    s->pcm_wire_ctx = _pcmBridge;
+    s->pcm_in_ring = _inputRing;
+    s->pcm_in_ring_frames = _inputRingFrames;
+    s->pcm_in_active = _device->input_stream_active;
+  }
+  return true;
+}
+
+void KimitkAudioNullSinkDevice::freePcmBridge() {
+  using namespace qcom_audio_nullsink;
+  if (_device != nullptr) {
+    Sink *s = &_device->sink;
+    s->pcm_wire_advance = nullptr;
+    s->pcm_wire_volume = nullptr;
+    s->pcm_wire_ctx = nullptr;
+    s->pcm_in_ring = nullptr;
+    s->pcm_in_ring_frames = 0u;
+    s->pcm_in_active = 0u;
+  }
+  if (_pcmBridge != nullptr) {
+    IOFree(_pcmBridge, sizeof(y35a_pcm_bridge_t) + kRingBytes +
+                           kInputRingBytes);
+    _pcmBridge = nullptr;
+  }
+}
+#endif
 
 void KimitkAudioNullSinkDevice::prepareSpeaker() {
   _speaker = y35a_tfa_pri_reset();
@@ -794,6 +903,9 @@ void KimitkAudioNullSinkDevice::setRunningLocked(bool running) {
 void KimitkAudioNullSinkDevice::releaseResources() {
   /* The timer must be gone before the device state it reads is freed. */
   stopPump();
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+  freePcmBridge();
+#endif
   /* Free _device before _statusMem so _device->status_mapped never dangles. */
   if (_device != nullptr) {
     _device->status_mapped = &_device->status;
@@ -927,6 +1039,13 @@ bool KimitkAudioNullSinkDevice::start(IOService *provider) {
   if (deviceSetInputRing(_device, _inputRing, _inputRingFrames) != kOk) {
     return failStart(provider);
   }
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+  /* v144 PCM bridge: default OFF gate is compile time; when it is on the
+   * bridge is allocated once here and its hooks are installed on the sink. */
+  if (!wirePcmBridge()) {
+    return failStart(provider);
+  }
+#endif
   if (qcomAudioNullSinkDescribe(_device) != kOk) {
     return failStart(provider);
   }
@@ -1613,7 +1732,7 @@ IOReturn KimitkAudioNullSinkUserClient::externalMethod(
           static_cast<unsigned>(_notifyPort != MACH_PORT_NULL));
   }
 #endif
-  if (budgetAllow(kLogSelectorStat)) {
+  if (selectorLogAllow(selector, kLogSelectorStat)) {
     IOLog("%ssel=%u in=%u out=%u", kLogPrefix,
           static_cast<unsigned>(selector), static_cast<unsigned>(inCount),
           static_cast<unsigned>(outCount));
@@ -1754,7 +1873,7 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
       _owner->unlockState();
       (void)_owner->startPump();
       native_qcom_audio_stats.selector_ok++;
-      if (budgetAllow(kLogSelectorNote)) {
+      if (selectorLogAllow(selector, kLogSelectorNote)) {
         IOLog("%sselector 0 ok, semantics UNVERIFIED (deviceStart)\n",
               kLogPrefix);
       }
@@ -1766,7 +1885,7 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
       _owner->unlockState();
       _owner->stopPump();
       native_qcom_audio_stats.selector_ok++;
-      if (budgetAllow(kLogSelectorNote)) {
+      if (selectorLogAllow(selector, kLogSelectorNote)) {
         IOLog("%sselector 1 ok, semantics UNVERIFIED (deviceEnd)\n",
               kLogPrefix);
       }
@@ -1779,6 +1898,10 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
         (dev != nullptr) &&
         ((dev->sink.active != 0u) || (dev->input_stream_active != 0u));
     const bool isRunning = (native_qcom_audio_stats.is_running != 0u);
+#if Y35A_AUDIO_SEL01_6_DIAG
+    const uint32_t sel6Active =
+        (isStreamActive && scalarIn >= 2u) ? scalars[1] : 0u;
+#endif
     const bool isControl = (selector == kSelectorSetControlValue) || extended;
     const uint32_t controlId = isControl
         ? (extended ? loadLe32(structureInput)
@@ -1791,6 +1914,12 @@ IOReturn KimitkAudioNullSinkUserClient::dispatchSelector(
         _owner->stopPump();
       }
     }
+#if Y35A_AUDIO_SEL01_6_DIAG
+    if (isStreamActive && lifecycleLineAllow()) {
+      IOLog("%ssel6_diag active=%u\n", kLogPrefix,
+            static_cast<unsigned>(sel6Active));
+    }
+#endif
     native_qcom_audio_stats.selector_ok++;
     if (extended) {
       native_qcom_audio_stats.selector_ext_ok++;

@@ -496,7 +496,13 @@ void testEnabled() {
   /* allocations: one lock, two ring buffers (output + input), one status
    * shared page, one Device (3 IOBufferMemoryDescriptors total) */
   CHECK(mock_iolock_total() == 2u); /* _lock + _pumpLock */
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+  /* bridge=1: wirePcmBridge() adds one IOMalloc of 98480 B (bridge 176 B +
+   * playback ring 65536 B + capture ring 32768 B), so Device + bridge = 2. */
+  CHECK(mock_iomalloc_total() == 2u);
+#else
   CHECK(mock_iomalloc_total() == 1u);
+#endif
   CHECK(mock_buf_total() == 3u);
 
   Device *core = dev->device();
@@ -1713,18 +1719,28 @@ void testEnabled() {
      * all inside the budget. */
     const uint32_t callsNow = native_qcom_audio_stats.external_calls;
     const uint32_t selLines = logLinePrefixCount("Y35A-AUDIO: sel=");
+    CHECK(callsNow > 57u);
+#if Y35A_AUDIO_SEL01_6_DIAG
+    CHECK(selLines == 70u);
+    CHECK(selLines <= 70u);
+#else
     const uint32_t expectSel = (callsNow < kLogLinesSelectorStatBudget)
                                    ? callsNow
                                    : kLogLinesSelectorStatBudget;
-    CHECK(callsNow > 57u);
     CHECK(selLines == expectSel);
     CHECK(selLines <= kLogLinesSelectorStatBudget);
+#endif
     {
       /* log order of the sel= lines equals the call order: the sel=<n>
        * values are the selector sequence of the calls, in order */
       uint32_t seen = 0u;
       const uint32_t total = mock_log_count();
-      for (uint32_t i = 0u; i < total && seen < 64u; ++i) {
+#if Y35A_AUDIO_SEL01_6_DIAG
+      const uint32_t selSeenBound = 70u;
+#else
+      const uint32_t selSeenBound = 64u;
+#endif
+      for (uint32_t i = 0u; i < total && seen < selSeenBound; ++i) {
         const char *line = mock_log_line(i);
         if (std::strncmp(line, "Y35A-AUDIO: sel=", 16) != 0) {
           continue;

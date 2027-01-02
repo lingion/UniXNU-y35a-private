@@ -256,3 +256,65 @@ def test_default_patch_applies_with_normal_context_to_actual_v143_debug_if_avail
     apply(tmp_path, patch, '-R', '--check')
     apply(tmp_path, patch, '-R')
     assert target.read_bytes() == before
+
+
+@pytest.mark.parametrize('language', ['c', 'c++'])
+@pytest.mark.parametrize('prefix', ['Y35A-L51-SMB39:', 'Y35A-L51-VADC:'])
+def test_fp171_head_prefix_survives_tail_wrap_with_current_crcs(tmp_path, language, prefix):
+    extract_headers(tmp_path)
+    for name in (
+        'native-y35a-earlylog-crc-crossing-v144.patch',
+        'native-y35a-earlylog-default-v144.patch',
+        'native-y35a-earlylog-smp-line-and-panic-finalize-v144.patch',
+        'native-y35a-earlylog-per-line-crc-and-smp-v144.patch',
+    ):
+        apply(tmp_path, ROOT / 'patches/xnu' / name, '--include=osfmk/arm/*.h')
+    compiler = shutil.which('clang++' if language == 'c++' else 'clang')
+    assert compiler, 'Clang is required for the FP171 HEAD retention contract'
+    source = tmp_path / ('head_prefix.cpp' if language == 'c++' else 'head_prefix.c')
+    program = PRODUCER.split('int main(void) {', 1)[0] + r'''
+int main(void) {
+    const char line[] = "PREFIX raw=1\n";
+    const char near[] = "NEAR raw=1\n";
+    const size_t length = sizeof line - 1U;
+    uint8_t noise[1024];
+    uint8_t *region = (uint8_t *)(void *)words;
+    y35a_earlylog_hdr_t *h = y35a_earlylog_hdr(region);
+    unsigned i;
+    (void)snap;
+    CHECK(y35a_route_classify(line, length, Y35A_EARLYLOG_HEAD_CAPACITY,
+          Y35A_EARLYLOG_TAIL_CAPACITY) == Y35A_ROUTE_HEAD, "FP171_HEAD_PREFIX_MISSING");
+    CHECK(y35a_route_classify(near, sizeof near - 1U, Y35A_EARLYLOG_HEAD_CAPACITY,
+          Y35A_EARLYLOG_TAIL_CAPACITY) == Y35A_ROUTE_TAIL, "NEAR_PREFIX_PROMOTED");
+    reset();
+    CHECK(y35a_route_line_write(&adapter, (const uint8_t *)line, length,
+          Y35A_ROUTE_LINE_MIRROR, NULL) == 0, "PREFIX_WRITE_FAILED");
+    CHECK(h->head_write_pos == length && h->tail_total_bytes == length, "PREFIX_NOT_MIRRORED");
+    CHECK(memcmp(y35a_earlylog_head(region), line, length) == 0, "PREFIX_HEAD_BYTES");
+    CHECK(sealed(region), "PREFIX_CRC_STALE");
+    memset(noise, 't', sizeof noise);
+    noise[sizeof noise - 1U] = '\n';
+    for (i = 0U; i <= Y35A_EARLYLOG_TAIL_CAPACITY / sizeof noise; ++i)
+        CHECK(y35a_route_line_write(&adapter, noise, sizeof noise,
+              Y35A_ROUTE_LINE_MIRROR, NULL) == 0, "NOISE_WRITE_FAILED");
+    CHECK(h->tail_total_bytes > Y35A_EARLYLOG_TAIL_CAPACITY, "TAIL_NOT_WRAPPED");
+    CHECK(h->head_write_pos == length, "NOISE_PROMOTED_TO_HEAD");
+    CHECK(memcmp(y35a_earlylog_head(region), line, length) == 0, "PREFIX_LOST_AFTER_WRAP");
+    CHECK(sealed(region), "WRAPPED_CRC_STALE");
+    puts("PASS FP171 HEAD prefix, tail wrap and per-line CRCs");
+    return 0;
+}
+'''
+    source.write_text(program.replace('PREFIX raw=', prefix + ' raw=')
+                      .replace('NEAR raw=', prefix[:-1] + 'X: raw='))
+    binary = tmp_path / 'head_prefix'
+    command = [compiler, '-std=c++17' if language == 'c++' else '-std=c11',
+               '-Wall', '-Wextra', '-Werror', '-Wno-unused-function',
+               '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+               '-DXNU_Y35A_A53=1', '-I', str(tmp_path / 'osfmk/arm'),
+               str(source), '-o', str(binary)]
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    result = subprocess.run([str(binary)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'PASS FP171 HEAD prefix, tail wrap and per-line CRCs' in result.stdout

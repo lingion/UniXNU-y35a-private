@@ -31,6 +31,10 @@
 
 #include "QcomAudioNullSinkV3.h"
 #include "../QcomQupI2c/y35a_tfa9897_ro_core.h"
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+#include "y35a_audio_pcm_bridge_v144.h"
+#include "y35a_audio_pcm_bridge_wire_v144.h"
+#endif
 
 namespace qcom_audio_nullsink_driver {
 
@@ -203,6 +207,12 @@ class KimitkAudioNullSinkDevice : public IOAudio2Device {
   /* Speaker state is independent of HAL null-sink volume/mute controls. */
   const y35a_tfa_pri_state &speakerState() const { return _speaker; }
 
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+  /* v144 PCM bridge, read only (host test and diagnostics). NULL when the
+   * bridge was not allocated (gate closed or start failed). */
+  const y35a_pcm_bridge_t *pcmBridge() const { return _pcmBridge; }
+#endif
+
  private:
   bool failStart(IOService *provider);
   bool clientAllowed();
@@ -212,6 +222,13 @@ class KimitkAudioNullSinkDevice : public IOAudio2Device {
   static void onPumpTimer(OSObject *owner, IOTimerEventSource *sender);
   void pumpTick();
   void prepareSpeaker();
+#if Y35A_AUDIO_PCM_BRIDGE_ENABLE
+  /* v144 PCM bridge: one IOMalloc block holding the bridge and both ring
+   * buffers; its hooks are installed on _device->sink. Never reallocated. */
+  bool wirePcmBridge();
+  void freePcmBridge();
+  y35a_pcm_bridge_t *_pcmBridge;
+#endif
   y35a_tfa_pri_state _speaker;
 
   IOLock *_lock;

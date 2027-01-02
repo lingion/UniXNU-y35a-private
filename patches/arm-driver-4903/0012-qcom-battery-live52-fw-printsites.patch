@@ -1,0 +1,59 @@
+diff --git a/QcomBattery/QcomBatteryDriver.cpp b/QcomBattery/QcomBatteryDriver.cpp
+index aa0d971..0bea47f 100644
+--- a/QcomBattery/QcomBatteryDriver.cpp
++++ b/QcomBattery/QcomBatteryDriver.cpp
+@@ -37,6 +37,7 @@
+ 
+ #include "QcomBatteryDriver.h"
+ #include "y35a_cmdline_bitmap_v1.h"
++#include "y35a_l51_probe_emit_v144.h"
+ 
+ extern "C" {
+ qcom_battery_driver::DriverStats native_qcom_battery_stats = {};
+@@ -70,6 +71,17 @@ const char kLogGateOverride[] =
+ const char kLogRefreshTimerFail[] =
+     "refresh timer setup failed: continuing without periodic re-notify";
+ 
++#if Y35A_L51_PROBE_ENABLE
++/* live-51 print sink: the formatter hands over one NUL-terminated line
++ * (LF included); IOLog adds no newline of its own. Compiled out when the
++ * default-closed gate is 0, so a closed build has no extra code or symbol. */
++void l51EmitToIolog(void *ctx, const char *line, size_t length) {
++  (void)ctx;
++  (void)length;
++  IOLog("%s", line);
++}
++#endif
++
+ /* Stepped refresh delays (ms): 5 s -> 15 s -> 30 s -> every 60 s.
+  * Eliminates the powerd early-boot race where IOPMPowerSource::updateStatus()
+  * sends kIOPMMessageBatteryStatusHasChanged (0xe0024100) before powerd attaches
+@@ -453,6 +465,28 @@ void KimitkBatteryPowerSource::refreshTick() {
+     native_qcom_battery_stats.logs_suppressed++;
+   }
+ 
++#if Y35A_L51_PROBE_ENABLE
++  /* live-51 read-only probe family: one-shot per boot, after the
++   * first refresh tick (IOBlockStorageDriver matched, so the
++   * earlylog head zone is the live target). All reads go through
++   * the existing read-only stage-4 callbacks; a missing callback
++   * is reported as s=4 / g9=na, never fabricated. */
++  {
++    static bool g_l51_printed = false;
++    if (!g_l51_printed) {
++      char scratch[Y35A_L51_PROBE_BATT_MAX + 1u];
++      y35a_l51_probe_io_t io = Y35A_L51_PROBE_IO_DEFAULT;
++      g_l51_printed = true;
++      io.i2c_ctx = _smb358_ctx;
++      io.i2c_read = _smb358_read_fn;
++      io.spmi_ctx = _vmbms_ctx;
++      io.spmi_read = _vmbms_read_fn;
++      (void)y35a_l51_probe_capture_and_emit(
++          &io, scratch, sizeof(scratch), &l51EmitToIolog, nullptr);
++    }
++  }
++#endif
++
+   if (_refresh_timer != nullptr && _refresh_stopping == 0u) {
+     (void)_refresh_timer->setTimeoutMS(nextDelayMs);
+   }

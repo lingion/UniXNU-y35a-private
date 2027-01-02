@@ -296,9 +296,44 @@ class TestCompileScriptContract(unittest.TestCase):
             "drivers/QcomBattery/y35a_spmi_pm8916_status_ro_v1.h",
             "drivers/QcomBattery/y35a_batt_stage4_smb358_vmbms_real_ro_v1.h",
             "drivers/QcomBattery/y35a_cmdline_bitmap_v1.h",
+            "drivers/QcomBattery/y35a_l51_probe_emit_v144.h",
         ])
         for prefix in ("__ZN", "__ZNK", "__ZTV", "_IOLog", "_gIOKernelConfigTables"):
             self.assertIn(prefix, self.m.ALLOWED_UNDEFINED_PREFIXES)
+
+    def test_live52_patch_closure_after_apply(self):
+        patch = require(
+            find_artifact("patches/arm-driver-4903/0012-qcom-battery-live52-fw-printsites.patch"),
+            "live52 QcomBattery call-site patch",
+        )
+        driver = require(
+            find_artifact("drivers/QcomBattery/QcomBatteryDriver.cpp"), "QcomBatteryDriver.cpp"
+        )
+        builder = load_module(
+            require(find_artifact("scripts/y35a/build_arm_driver_4903.py"), "4903 driver builder"),
+            "build_arm_driver_4903_live52_under_test",
+        )
+        self.assertEqual(builder.BATTERY_LIVE52_PATCH.resolve(), patch)
+        self.assertEqual(builder.component_patches("QcomBattery"), [builder.BATTERY_LIVE52_PATCH])
+        self.assertEqual(
+            [p.name for p in builder.component_dependency_headers("QcomBattery")],
+            ["y35a_l51_probe_emit_v144.h"],
+        )
+        staged = {Path(rel).name for rel in self.m.COMPONENTS["QcomBattery"]["files"]}
+        self.assertIn("y35a_l51_probe_emit_v144.h", staged)
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            (repo / "QcomBattery").mkdir()
+            source = repo / "QcomBattery" / "QcomBatteryDriver.cpp"
+            shutil.copyfile(driver, source)
+            if '#include "y35a_l51_probe_emit_v144.h"' not in source.read_text(encoding="utf-8"):
+                result = git_apply(repo, patch)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            patched = source.read_text(encoding="utf-8")
+        local = [line[len('#include "'):].split('"')[0]
+                 for line in patched.splitlines() if line.startswith('#include "')]
+        self.assertIn("y35a_l51_probe_emit_v144.h", local)
+        self.assertEqual([name for name in local if name not in staged], [])
 
     def test_build_manifest_from_fake_archive(self):
         with tempfile.TemporaryDirectory() as td:
