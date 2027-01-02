@@ -13,9 +13,12 @@
  * No floating point, no heap, no mutable file-scope state. The caller owns the
  * y35a_wcnss_pwr_seq_t object.
  *
- * Fail-closed rail gate: a rail with min_uv == 0, or max_uv below min_uv, is
- * rejected with Y35A_WCNSS_PWR_ERR_RAIL_UNRESOLVED before any callback runs.
- * This covers corner-indexed rails whose corner-to-uV mapping is not closed.
+ * Fail-closed rail gate: voltage rails reject min_uv == 0 or max_uv < min_uv.
+ * Y35A_WCNSS_RAIL_VDDCX (8916_s1_corner) carries an ordinal corner level
+ * [1, 7] in min_uv/max_uv (NOT microvolts; AGY-H46 B9 fix) and rejects 0,
+ * values above 7, or inverted ranges.
+ * PM8916 L13 (3.075 V) is NOT a WCNSS/BT rail (USB_HSUSB_3P3 + WCD_MICBIAS
+ * only); never bind or pass L13 into this sequencer.
  *
  * Failure path: any failing step, and a fatal SMP2P state during the ready wait,
  * triggers y35a_wcnss_pwr_seq_teardown in reverse bring-up order. A step counts
@@ -51,6 +54,10 @@
 #define Y35A_WCNSS_PD_MX 1u
 #define Y35A_WCNSS_PD_COUNT 2u
 
+/* DTB10 rail mapping (PM8916):
+ *   VDDCX=8916_s1_corner (ordinal 1..7, NOT uV), VDDMX=8916_l3,
+ *   VDDPX/IRIS_VDDXO=8916_l7, IRIS_VDDRFA=8916_s3, IRIS_VDDPA=8916_l9,
+ *   IRIS_VDDDIG=8916_l5. 8916_l13 is NOT a WCNSS/BT rail (USB/WCD only). */
 #define Y35A_WCNSS_RAIL_VDDCX 1u
 #define Y35A_WCNSS_RAIL_VDDMX 2u
 #define Y35A_WCNSS_RAIL_VDDPX 3u
@@ -58,6 +65,9 @@
 #define Y35A_WCNSS_RAIL_IRIS_VDDRFA 5u
 #define Y35A_WCNSS_RAIL_IRIS_VDDPA 6u
 #define Y35A_WCNSS_RAIL_IRIS_VDDDIG 7u
+
+#define Y35A_WCNSS_S1_CORNER_MIN 1u
+#define Y35A_WCNSS_S1_CORNER_MAX 7u
 
 #define Y35A_WCNSS_PMU_PHYS_BASE 0x0A21B000u
 #define Y35A_WCNSS_PMU_CFG_OFF 0x1004u
@@ -169,6 +179,12 @@ static inline int y35a_wcnss_pwr_rail_is_shared_always_on(uint32_t rail_id)
            rail_id == Y35A_WCNSS_RAIL_IRIS_VDDDIG;
 }
 
+/* 8916_s1_corner (VDDCX) uses ordinal corner levels 1..7, not microvolts. */
+static inline int y35a_wcnss_pwr_rail_is_corner(uint32_t rail_id)
+{
+    return rail_id == Y35A_WCNSS_RAIL_VDDCX;
+}
+
 static inline int y35a_wcnss_pwr_rails_check(const y35a_wcnss_rail_t *rails, size_t rail_count)
 {
     size_t idx;
@@ -188,8 +204,16 @@ static inline int y35a_wcnss_pwr_rails_check(const y35a_wcnss_rail_t *rails, siz
             return Y35A_WCNSS_PWR_ERR_ORDER;
         }
         seen_mask |= bit;
-        if (rails[idx].min_uv == 0u || rails[idx].max_uv < rails[idx].min_uv) {
-            return Y35A_WCNSS_PWR_ERR_RAIL_UNRESOLVED;
+        if (y35a_wcnss_pwr_rail_is_corner(id)) {
+            if (rails[idx].min_uv < Y35A_WCNSS_S1_CORNER_MIN ||
+                rails[idx].max_uv > Y35A_WCNSS_S1_CORNER_MAX ||
+                rails[idx].max_uv < rails[idx].min_uv) {
+                return Y35A_WCNSS_PWR_ERR_RAIL_UNRESOLVED;
+            }
+        } else {
+            if (rails[idx].min_uv == 0u || rails[idx].max_uv < rails[idx].min_uv) {
+                return Y35A_WCNSS_PWR_ERR_RAIL_UNRESOLVED;
+            }
         }
     }
     return 0;
@@ -259,8 +283,12 @@ static inline int y35a_wcnss_pwr_seq_pmu_config(const y35a_wcnss_pwr_seq_t *seq)
     uint32_t base;
     uint32_t val;
 
-    /* AGY-H3-05: refuse pronto-v2 PMU/CCU writes unless explicitly enabled for a pronto-v2 target. */
+    /* AGY-H3-05 / AGY-H46 B9: refuse pronto-v2 PMU/spare/CCU writes unless
+     * explicitly enabled for a pronto-v2 target. */
     if (seq->pronto_v2_mode != 1u) {
+        return Y35A_WCNSS_PWR_ERR_XO_PMU;
+    }
+    if (ops->spare_set(ctx, Y35A_WCNSS_PMU_SPARE_OFF, Y35A_WCNSS_SPARE_NVBIN_DLND) != 0) {
         return Y35A_WCNSS_PWR_ERR_XO_PMU;
     }
     /* Read-modify-write: never blindly write 0u to PMU_CFG (0x0a21c004). */
@@ -367,9 +395,6 @@ static inline int y35a_wcnss_pwr_seq_run(y35a_wcnss_pwr_seq_t *seq)
 
     seq->xo_on = 1u;
     if (seq->ops->xo_enable(seq->ctx) != 0) {
-        return y35a_wcnss_pwr_seq_fail(seq, Y35A_WCNSS_PWR_ERR_XO_PMU);
-    }
-    if (seq->ops->spare_set(seq->ctx, Y35A_WCNSS_PMU_SPARE_OFF, Y35A_WCNSS_SPARE_NVBIN_DLND) != 0) {
         return y35a_wcnss_pwr_seq_fail(seq, Y35A_WCNSS_PWR_ERR_XO_PMU);
     }
     ret = y35a_wcnss_pwr_seq_pmu_config(seq);

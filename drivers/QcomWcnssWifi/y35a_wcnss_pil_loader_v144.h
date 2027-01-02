@@ -29,6 +29,14 @@
 #define Y35A_WCNSS_PIL_V144_ERR_SEG_CONFLICT (-5207)
 #define Y35A_WCNSS_PIL_V144_ERR_ALIGN (-5208)
 #define Y35A_WCNSS_PIL_V144_ERR_CALLBACK (-5209)
+#define Y35A_WCNSS_PIL_V144_ERR_LINK_WINDOW (-5199)
+#define Y35A_WCNSS_PIL_V144_ERR_PAS6_WINDOW (-5179)
+
+#define Y35A_WCNSS_PIL_V144_LINK_BASE (0x8b600000u)
+#define Y35A_WCNSS_PIL_V144_LINK_END (0x8bc00000u)
+#define Y35A_WCNSS_PIL_V144_PAS6_BASE (0x8bd00000u)
+#define Y35A_WCNSS_PIL_V144_RESERVE_SIZE (0x00600000u)
+#define Y35A_WCNSS_PIL_V144_SETUP_SIZE (0x005e0000u)
 
 #define Y35A_WCNSS_PIL_V144_ELF_HEADER_SIZE (52u)
 #define Y35A_WCNSS_PIL_V144_PHDR_SIZE (32u)
@@ -193,6 +201,10 @@ static inline int y35a_wcnss_pil_v144_build_plan(
         if (filesz > memsz) {
             return Y35A_WCNSS_PIL_V144_ERR_BAD_PHDR;
         }
+        if ((uint64_t)paddr < Y35A_WCNSS_PIL_V144_LINK_BASE ||
+            (uint64_t)paddr + memsz > Y35A_WCNSS_PIL_V144_LINK_END) {
+            return Y35A_WCNSS_PIL_V144_ERR_LINK_WINDOW;
+        }
         if (align == 0u) {
             align = 1u;
         }
@@ -235,6 +247,9 @@ static inline int y35a_wcnss_pil_v144_build_plan(
 
     span = ((max_end + Y35A_WCNSS_PIL_V144_PAGE_SIZE - 1u) / Y35A_WCNSS_PIL_V144_PAGE_SIZE) *
            Y35A_WCNSS_PIL_V144_PAGE_SIZE - min_paddr;
+    if (span > Y35A_WCNSS_PIL_V144_SETUP_SIZE) {
+        return Y35A_WCNSS_PIL_V144_ERR_PAS6_WINDOW;
+    }
     if ((uint64_t)ctx->mem_phys + span > carve_end) {
         return Y35A_WCNSS_PIL_V144_ERR_OUT_OF_CARVEOUT;
     }
@@ -245,6 +260,12 @@ static inline int y35a_wcnss_pil_v144_build_plan(
         uint64_t dst = (uint64_t)ctx->mem_phys + ((uint64_t)seg->paddr - min_paddr);
         uint64_t dst_end = dst + seg->memsz;
 
+        if (dst < Y35A_WCNSS_PIL_V144_PAS6_BASE) {
+            return Y35A_WCNSS_PIL_V144_ERR_PAS6_WINDOW;
+        }
+        if (dst_end > Y35A_WCNSS_PIL_V144_PAS6_BASE + Y35A_WCNSS_PIL_V144_RESERVE_SIZE) {
+            return Y35A_WCNSS_PIL_V144_ERR_PAS6_WINDOW;
+        }
         if (dst < ctx->carveout_base || dst_end > carve_end) {
             return Y35A_WCNSS_PIL_V144_ERR_OUT_OF_CARVEOUT;
         }

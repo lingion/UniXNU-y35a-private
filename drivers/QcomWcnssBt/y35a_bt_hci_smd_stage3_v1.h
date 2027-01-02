@@ -377,21 +377,32 @@ Y35A_BT_STAGE3_INLINE int y35a_bt_stage3_transport_ready(const y35a_bt_stage3_tr
 #define Y35A_BT_STAGE3_PKT_SCO ((uint8_t)0x03u)
 #define Y35A_BT_STAGE3_PKT_EVT ((uint8_t)0x04u)
 
-/* Header bytes after the indicator, for a known packet type, else 0. */
+/* Bare SMD header bytes (NO H4 indicator byte, matching btqcomsmd.c):
+ * CMD=3 (opcode[2]|plen[1]), ACL=4 (handle[2]|dlen[2]),
+ * SCO=3 (handle[2]|dlen[1]), EVT=2 (event[1]|plen[1]), else 0.
+ * AGY-H46 B3 fix: previous values included the H4 indicator and were
+ * double-counted with `1u + hdr_len` in frame_gate(). */
 Y35A_BT_STAGE3_INLINE size_t y35a_bt_stage3_pkt_hdr_len(uint8_t pkt_type)
 {
     switch (pkt_type) {
     case Y35A_BT_STAGE3_PKT_CMD:
-        return (size_t)4u;
-    case Y35A_BT_STAGE3_PKT_ACL:
-        return (size_t)5u;
-    case Y35A_BT_STAGE3_PKT_SCO:
-        return (size_t)4u;
-    case Y35A_BT_STAGE3_PKT_EVT:
         return (size_t)3u;
+    case Y35A_BT_STAGE3_PKT_ACL:
+        return (size_t)4u;
+    case Y35A_BT_STAGE3_PKT_SCO:
+        return (size_t)3u;
+    case Y35A_BT_STAGE3_PKT_EVT:
+        return (size_t)2u;
     default:
         return (size_t)0u;
     }
+}
+
+/* Standard H4 (UART) header bytes including the 1-byte packet indicator. */
+Y35A_BT_STAGE3_INLINE size_t y35a_bt_stage3_h4_pkt_hdr_len(uint8_t pkt_type)
+{
+    size_t bare = y35a_bt_stage3_pkt_hdr_len(pkt_type);
+    return bare == 0u ? (size_t)0u : (1u + bare);
 }
 
 /*
@@ -467,13 +478,119 @@ Y35A_BT_STAGE3_INLINE int y35a_bt_stage3_frame_gate(y35a_bt_stage3_transport_t *
             t->rejects += 1u;
         return Y35A_BT_STAGE3_ERR_CAPACITY;
     }
-    if (frame_len <= 1u + hdr_len) {
-        /* No room for even one payload byte: truncated or an empty
-         * payload, either way refused (matches y35a_wcn3620_bt_hci_core_v1.h,
-         * which refuses a zero-length payload for all four kinds). */
+    if (frame_len < hdr_len) {
+        /* Shorter than the bare SMD header (e.g. <3B for CMD, so 3B bare
+         * HCI_OP_RESET 03 0C 00 with plen=0 is allowed to reach the hold
+         * ceiling). Truncated frames are refused with ERR_TRUNC. */
         if (t->inited)
             t->rejects += 1u;
         return Y35A_BT_STAGE3_ERR_TRUNC;
+    }
+    if (!t->inited)
+        return Y35A_BT_STAGE3_ERR_NOT_INIT;
+    if (*y35a_bt_stage3__state_slot(t, role) != Y35A_BT_STAGE3_SMD_OPENED) {
+        t->rejects += 1u;
+        return Y35A_BT_STAGE3_ERR_STATE;
+    }
+    t->holds += 1u;
+    return Y35A_BT_STAGE3_ERR_HARDWARE_HOLD;
+}
+
+/*
+ * Byte-level gate distinguishing bare SMD frames (is_h4 == 0, btqcomsmd.c,
+ * e.g. 3B HCI_OP_RESET = 03 0C 00) from standard H4 UART frames (is_h4 == 1,
+ * e.g. 4B HCI_OP_RESET = 01 03 0C 00). Never returns OK: the ceiling stays
+ * Y35A_BT_STAGE3_ERR_HARDWARE_HOLD.
+ */
+Y35A_BT_STAGE3_INLINE int y35a_bt_stage3_frame_gate_bytes(
+    y35a_bt_stage3_transport_t *t,
+    int role,
+    uint8_t pkt_type,
+    const uint8_t *frame,
+    size_t frame_len,
+    size_t cap,
+    unsigned is_h4)
+{
+    size_t bare_hdr;
+    const uint8_t *body;
+    size_t body_len;
+    size_t expected_len;
+
+    if (t == NULL || frame == NULL)
+        return Y35A_BT_STAGE3_ERR_NULL;
+    if (role != Y35A_BT_STAGE3_ROLE_ACL && role != Y35A_BT_STAGE3_ROLE_CMD) {
+        if (t->inited)
+            t->rejects += 1u;
+        return Y35A_BT_STAGE3_ERR_ARG;
+    }
+    bare_hdr = y35a_bt_stage3_pkt_hdr_len(pkt_type);
+    if (bare_hdr == 0u || is_h4 > 1u) {
+        if (t->inited)
+            t->rejects += 1u;
+        return Y35A_BT_STAGE3_ERR_ARG;
+    }
+    if (frame_len == 0u) {
+        if (t->inited)
+            t->rejects += 1u;
+        return Y35A_BT_STAGE3_ERR_ZERO_LEN;
+    }
+    if (frame_len > cap) {
+        if (t->inited)
+            t->rejects += 1u;
+        return Y35A_BT_STAGE3_ERR_CAPACITY;
+    }
+    if (is_h4 != 0u) {
+        if (frame[0] != pkt_type) {
+            if (t->inited)
+                t->rejects += 1u;
+            return Y35A_BT_STAGE3_ERR_ARG;
+        }
+        if (frame_len < 1u + bare_hdr) {
+            if (t->inited)
+                t->rejects += 1u;
+            return Y35A_BT_STAGE3_ERR_TRUNC;
+        }
+        body = frame + 1u;
+        body_len = frame_len - 1u;
+    } else {
+        if (pkt_type == Y35A_BT_STAGE3_PKT_EVT &&
+            (frame[0] == Y35A_BT_STAGE3_PKT_CMD ||
+             frame[0] == Y35A_BT_STAGE3_PKT_ACL ||
+             frame[0] == Y35A_BT_STAGE3_PKT_SCO ||
+             frame[0] == Y35A_BT_STAGE3_PKT_EVT)) {
+            if (t->inited)
+                t->rejects += 1u;
+            return Y35A_BT_STAGE3_ERR_ARG;
+        }
+        if (frame_len < bare_hdr) {
+            if (t->inited)
+                t->rejects += 1u;
+            return Y35A_BT_STAGE3_ERR_TRUNC;
+        }
+        body = frame;
+        body_len = frame_len;
+    }
+    switch (pkt_type) {
+    case Y35A_BT_STAGE3_PKT_CMD:
+    case Y35A_BT_STAGE3_PKT_SCO:
+        expected_len = bare_hdr + (size_t)body[2];
+        break;
+    case Y35A_BT_STAGE3_PKT_ACL:
+        expected_len = bare_hdr +
+                       (size_t)((uint16_t)body[2] | ((uint16_t)body[3] << 8));
+        break;
+    case Y35A_BT_STAGE3_PKT_EVT:
+        expected_len = bare_hdr + (size_t)body[1];
+        break;
+    default:
+        expected_len = 0u;
+        break;
+    }
+    if (body_len != expected_len) {
+        if (t->inited)
+            t->rejects += 1u;
+        return (body_len < expected_len) ? Y35A_BT_STAGE3_ERR_TRUNC
+                                         : Y35A_BT_STAGE3_ERR_ARG;
     }
     if (!t->inited)
         return Y35A_BT_STAGE3_ERR_NOT_INIT;

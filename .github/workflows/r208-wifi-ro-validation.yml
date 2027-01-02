@@ -15,6 +15,7 @@ on:
     paths:
       - '.github/workflows/r208-wifi-ro-validation.yml'
       - 'drivers/QcomWcnssWifi/**'
+      - 'drivers/wcnss/y35a_wcnss_dxe_pil_regs_v2_v144.h'
       - 'scripts/ci/validate_r208_wifi_ro.py'
       - 'scripts/ci/compile_r208_wifi_bundle.py'
       - 'scripts/ci/compile_r208_input_bundle.py'
@@ -28,6 +29,7 @@ on:
     paths:
       - '.github/workflows/r208-wifi-ro-validation.yml'
       - 'drivers/QcomWcnssWifi/**'
+      - 'drivers/wcnss/y35a_wcnss_dxe_pil_regs_v2_v144.h'
       - 'scripts/ci/validate_r208_wifi_ro.py'
       - 'scripts/ci/compile_r208_wifi_bundle.py'
       - 'scripts/ci/compile_r208_input_bundle.py'

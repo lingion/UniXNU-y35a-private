@@ -30,13 +30,16 @@
  * y35a_wcnss_m1_hal_core_v2.h and in the v612 audit notes they cite):
  *   - DXE descriptor: 32 bytes, __packed, field order ctrl, fr_len,
  *     src_addr_l, dst_addr_l, phy_next_l, src_addr_h, dst_addr_h,
- *     phy_next_h. CTRL bits: vld bit0, xtype bits1-2, eop bit3, bdh
- *     bit4, siq bit5, diq bit6, piq bit7, pdu_rel bit8, bthld_sel
- *     bits9-12, prio bits13-15, stop bit16, intr bit17, bdt_idx
- *     bits18-19, swap bit20, endianness bit21. The OWN bit used here is
- *     the descriptor-level `vld` (bit0), matching wcn36xx's use of
- *     vld as the hardware-valid / owned marker. The per-channel control
- *     register has a separate `en` bit0 (channel enable, not ownership).
+ *     phy_next_h. CTRL bits are sourced from y35a_wcnss_dxe_pil_regs_v2_v144.h
+ *     (Linux v6.12 dxe.h macros, NOT the stale upstream comment): vld/en bit0,
+ *     xtype bits1-2, eop bit3, bdh bit4, siq bit5, diq bit6, piq bit7,
+ *     pdu_rel bit8, bthld_sel bits9-12, prio bits13-15, stop bit16,
+ *     ine_ed/intr bit17, ine_err bit18, ine_done bit19, eden bit20,
+ *     edven bit21, sel bits22-25, endianness bit26, abort bit27, dfmt bit28,
+ *     bdt_idx bits29-30, swap bit31. The OWN bit used here is the
+ *     descriptor-level `vld` (bit0), matching wcn36xx's use of vld as the
+ *     hardware-valid / owned marker. The per-channel control register has a
+ *     separate `en` bit0 (channel enable, not ownership).
  *   - DXE ring sizes: TX_LOW 128, TX_HIGH 10, RX_LOW 512, RX_HIGH 40.
  *     Note TX_HIGH (10) and RX_HIGH (40) are NOT powers of two; this
  *     core requires power-of-two ring sizes, so those two must be
@@ -87,6 +90,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+
+#include "../wcnss/y35a_wcnss_dxe_pil_regs_v2_v144.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -522,13 +527,13 @@ Y35A_WCNSS_SD_INLINE int y35a_wcnss_sd_fifo_peek(const y35a_wcnss_sd_fifo_t *f, 
 #define Y35A_WCNSS_SD_DXE_RING_MIN ((uint32_t)4u)
 #define Y35A_WCNSS_SD_DXE_RING_MAX ((uint32_t)4096u)
 
-/* CTRL bit layout, verified against wcn36xx dxe.h (see the file header).
- * OWN is descriptor vld, bit0: 0 = device owns the descriptor, 1 = host
- * owns it. */
+/* CTRL bit layout, aligned to y35a_wcnss_dxe_pil_regs_v2_v144.h (Linux v6.12
+ * dxe.h macros; AGY-H46 B2 fix). OWN is descriptor vld, bit0: 0 = device owns
+ * the descriptor, 1 = host owns it. */
 #define Y35A_WCNSS_SD_DXE_CTRL_VLD_SHIFT 0u
 #define Y35A_WCNSS_SD_DXE_CTRL_VLD_MASK ((uint32_t)0x1u)
-#define Y35A_WCNSS_SD_DXE_CTRL_XTYPE_SHIFT 1u
-#define Y35A_WCNSS_SD_DXE_CTRL_XTYPE_MASK ((uint32_t)0x3u)
+#define Y35A_WCNSS_SD_DXE_CTRL_XTYPE_SHIFT Y35A_WCNSS_CH_CTRL_XTYPE_SHIFT
+#define Y35A_WCNSS_SD_DXE_CTRL_XTYPE_MASK Y35A_WCNSS_CH_CTRL_XTYPE_MASK
 #define Y35A_WCNSS_SD_DXE_CTRL_EOP_SHIFT 3u
 #define Y35A_WCNSS_SD_DXE_CTRL_EOP_MASK ((uint32_t)0x1u)
 #define Y35A_WCNSS_SD_DXE_CTRL_BDH_SHIFT 4u
@@ -541,20 +546,48 @@ Y35A_WCNSS_SD_INLINE int y35a_wcnss_sd_fifo_peek(const y35a_wcnss_sd_fifo_t *f, 
 #define Y35A_WCNSS_SD_DXE_CTRL_PIQ_MASK ((uint32_t)0x1u)
 #define Y35A_WCNSS_SD_DXE_CTRL_PDU_REL_SHIFT 8u
 #define Y35A_WCNSS_SD_DXE_CTRL_PDU_REL_MASK ((uint32_t)0x1u)
-#define Y35A_WCNSS_SD_DXE_CTRL_BTHLD_SEL_SHIFT 9u
-#define Y35A_WCNSS_SD_DXE_CTRL_BTHLD_SEL_MASK ((uint32_t)0xFu)
-#define Y35A_WCNSS_SD_DXE_CTRL_PRIO_SHIFT 13u
-#define Y35A_WCNSS_SD_DXE_CTRL_PRIO_MASK ((uint32_t)0x7u)
+#define Y35A_WCNSS_SD_DXE_CTRL_BTHLD_SEL_SHIFT Y35A_WCNSS_CH_CTRL_BTHLD_SEL_SHIFT
+#define Y35A_WCNSS_SD_DXE_CTRL_BTHLD_SEL_MASK Y35A_WCNSS_CH_CTRL_BTHLD_SEL_MASK
+#define Y35A_WCNSS_SD_DXE_CTRL_PRIO_SHIFT Y35A_WCNSS_CH_CTRL_PRIO_SHIFT
+#define Y35A_WCNSS_SD_DXE_CTRL_PRIO_MASK Y35A_WCNSS_CH_CTRL_PRIO_MASK
 #define Y35A_WCNSS_SD_DXE_CTRL_STOP_SHIFT 16u
 #define Y35A_WCNSS_SD_DXE_CTRL_STOP_MASK ((uint32_t)0x1u)
-#define Y35A_WCNSS_SD_DXE_CTRL_INTR_SHIFT 17u
-#define Y35A_WCNSS_SD_DXE_CTRL_INTR_MASK ((uint32_t)0x1u)
-#define Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_SHIFT 18u
-#define Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_MASK ((uint32_t)0x3u)
-#define Y35A_WCNSS_SD_DXE_CTRL_SWAP_SHIFT 20u
-#define Y35A_WCNSS_SD_DXE_CTRL_SWAP_MASK ((uint32_t)0x1u)
-#define Y35A_WCNSS_SD_DXE_CTRL_ENDIANNESS_SHIFT 21u
+#define Y35A_WCNSS_SD_DXE_CTRL_INE_ED_SHIFT 17u
+#define Y35A_WCNSS_SD_DXE_CTRL_INE_ED_MASK ((uint32_t)0x1u)
+#define Y35A_WCNSS_SD_DXE_CTRL_INTR_SHIFT Y35A_WCNSS_SD_DXE_CTRL_INE_ED_SHIFT
+#define Y35A_WCNSS_SD_DXE_CTRL_INTR_MASK Y35A_WCNSS_SD_DXE_CTRL_INE_ED_MASK
+#define Y35A_WCNSS_SD_DXE_CTRL_INE_ERR_SHIFT 18u
+#define Y35A_WCNSS_SD_DXE_CTRL_INE_ERR_MASK ((uint32_t)0x1u)
+#define Y35A_WCNSS_SD_DXE_CTRL_INE_DONE_SHIFT 19u
+#define Y35A_WCNSS_SD_DXE_CTRL_INE_DONE_MASK ((uint32_t)0x1u)
+#define Y35A_WCNSS_SD_DXE_CTRL_EDEN_SHIFT 20u
+#define Y35A_WCNSS_SD_DXE_CTRL_EDEN_MASK ((uint32_t)0x1u)
+#define Y35A_WCNSS_SD_DXE_CTRL_EDVEN_SHIFT 21u
+#define Y35A_WCNSS_SD_DXE_CTRL_EDVEN_MASK ((uint32_t)0x1u)
+#define Y35A_WCNSS_SD_DXE_CTRL_SEL_SHIFT Y35A_WCNSS_CH_CTRL_SEL_SHIFT
+#define Y35A_WCNSS_SD_DXE_CTRL_SEL_MASK Y35A_WCNSS_CH_CTRL_SEL_MASK
+#define Y35A_WCNSS_SD_DXE_CTRL_ENDIANNESS_SHIFT 26u
 #define Y35A_WCNSS_SD_DXE_CTRL_ENDIANNESS_MASK ((uint32_t)0x1u)
+#define Y35A_WCNSS_SD_DXE_CTRL_ABORT_SHIFT 27u
+#define Y35A_WCNSS_SD_DXE_CTRL_ABORT_MASK ((uint32_t)0x1u)
+#define Y35A_WCNSS_SD_DXE_CTRL_DFMT_SHIFT 28u
+#define Y35A_WCNSS_SD_DXE_CTRL_DFMT_MASK ((uint32_t)0x1u)
+#define Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_SHIFT Y35A_WCNSS_CH_CTRL_BDT_IDX_SHIFT
+#define Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_MASK Y35A_WCNSS_CH_CTRL_BDT_IDX_MASK
+#define Y35A_WCNSS_SD_DXE_CTRL_SWAP_SHIFT 31u
+#define Y35A_WCNSS_SD_DXE_CTRL_SWAP_MASK ((uint32_t)0x1u)
+
+Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_INE_ED_SHIFT) == Y35A_WCNSS_CH_CTRL_INE_ED, "sd dxe ine_ed mismatch");
+Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_INE_ERR_SHIFT) == Y35A_WCNSS_CH_CTRL_INE_ERR, "sd dxe ine_err mismatch");
+Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_INE_DONE_SHIFT) == Y35A_WCNSS_CH_CTRL_INE_DONE, "sd dxe ine_done mismatch");
+Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_EDEN_SHIFT) == Y35A_WCNSS_CH_CTRL_EDEN, "sd dxe eden mismatch");
+Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_EDVEN_SHIFT) == Y35A_WCNSS_CH_CTRL_EDVEN, "sd dxe edven mismatch");
+Y35A_WCNSS_SD_STATIC_ASSERT_CXX(Y35A_WCNSS_SD_DXE_CTRL_SEL_SHIFT == 22u && Y35A_WCNSS_SD_DXE_CTRL_SEL_MASK == 0xFu, "sd dxe sel mismatch");
+Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_ENDIANNESS_SHIFT) == Y35A_WCNSS_CH_CTRL_ENDIANNESS, "sd dxe endianness mismatch");
+Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_ABORT_SHIFT) == Y35A_WCNSS_CH_CTRL_ABORT, "sd dxe abort mismatch");
+Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_DFMT_SHIFT) == Y35A_WCNSS_CH_CTRL_DFMT, "sd dxe dfmt mismatch");
+Y35A_WCNSS_SD_STATIC_ASSERT_CXX(Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_SHIFT == 29u && Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_MASK == 0x3u, "sd dxe bdt_idx mismatch");
+Y35A_WCNSS_SD_STATIC_ASSERT_CXX((1u << Y35A_WCNSS_SD_DXE_CTRL_SWAP_SHIFT) == Y35A_WCNSS_CH_CTRL_SWAP, "sd dxe swap mismatch");
 
 #define Y35A_WCNSS_SD_DXE_OWN_DEVICE ((uint8_t)0u)
 #define Y35A_WCNSS_SD_DXE_OWN_HOST ((uint8_t)1u)
@@ -575,10 +608,17 @@ typedef struct {
     uint8_t bthld_sel;   /* CTRL bits9-12 */
     uint8_t prio;        /* CTRL bits13-15 */
     uint8_t stop;        /* CTRL bit16 */
-    uint8_t intr;        /* CTRL bit17 */
-    uint8_t bdt_idx;     /* CTRL bits18-19 */
-    uint8_t swap;        /* CTRL bit20 */
-    uint8_t endianness;  /* CTRL bit21 */
+    uint8_t intr;        /* CTRL bit17 (INE_ED) */
+    uint8_t bdt_idx;     /* CTRL bits29-30 */
+    uint8_t swap;        /* CTRL bit31 */
+    uint8_t endianness;  /* CTRL bit26 */
+    uint8_t ine_err;     /* CTRL bit18 */
+    uint8_t ine_done;    /* CTRL bit19 */
+    uint8_t eden;        /* CTRL bit20 */
+    uint8_t edven;       /* CTRL bit21 */
+    uint8_t sel;         /* CTRL bits22-25 */
+    uint8_t abort;       /* CTRL bit27 */
+    uint8_t dfmt;        /* CTRL bit28 */
 } y35a_wcnss_sd_dxe_ctrl_t;
 
 /* The 32-byte wire descriptor. Packed to match wcn36xx_dxe_desc exactly. */
@@ -613,9 +653,16 @@ Y35A_WCNSS_SD_INLINE uint32_t y35a_wcnss_sd_dxe_ctrl_pack(const y35a_wcnss_sd_dx
     v |= ((uint32_t)(f->prio & 0x7u)) << Y35A_WCNSS_SD_DXE_CTRL_PRIO_SHIFT;
     v |= ((uint32_t)(f->stop & 0x1u)) << Y35A_WCNSS_SD_DXE_CTRL_STOP_SHIFT;
     v |= ((uint32_t)(f->intr & 0x1u)) << Y35A_WCNSS_SD_DXE_CTRL_INTR_SHIFT;
+    v |= ((uint32_t)(f->ine_err & 0x1u)) << Y35A_WCNSS_SD_DXE_CTRL_INE_ERR_SHIFT;
+    v |= ((uint32_t)(f->ine_done & 0x1u)) << Y35A_WCNSS_SD_DXE_CTRL_INE_DONE_SHIFT;
+    v |= ((uint32_t)(f->eden & 0x1u)) << Y35A_WCNSS_SD_DXE_CTRL_EDEN_SHIFT;
+    v |= ((uint32_t)(f->edven & 0x1u)) << Y35A_WCNSS_SD_DXE_CTRL_EDVEN_SHIFT;
+    v |= ((uint32_t)(f->sel & 0xFu)) << Y35A_WCNSS_SD_DXE_CTRL_SEL_SHIFT;
+    v |= ((uint32_t)(f->endianness & 0x1u)) << Y35A_WCNSS_SD_DXE_CTRL_ENDIANNESS_SHIFT;
+    v |= ((uint32_t)(f->abort & 0x1u)) << Y35A_WCNSS_SD_DXE_CTRL_ABORT_SHIFT;
+    v |= ((uint32_t)(f->dfmt & 0x1u)) << Y35A_WCNSS_SD_DXE_CTRL_DFMT_SHIFT;
     v |= ((uint32_t)(f->bdt_idx & 0x3u)) << Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_SHIFT;
     v |= ((uint32_t)(f->swap & 0x1u)) << Y35A_WCNSS_SD_DXE_CTRL_SWAP_SHIFT;
-    v |= ((uint32_t)(f->endianness & 0x1u)) << Y35A_WCNSS_SD_DXE_CTRL_ENDIANNESS_SHIFT;
     return v;
 }
 
@@ -636,9 +683,16 @@ Y35A_WCNSS_SD_INLINE void y35a_wcnss_sd_dxe_ctrl_unpack(uint32_t v,
     f->prio = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_PRIO_SHIFT) & 0x7u);
     f->stop = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_STOP_SHIFT) & 0x1u);
     f->intr = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_INTR_SHIFT) & 0x1u);
+    f->ine_err = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_INE_ERR_SHIFT) & 0x1u);
+    f->ine_done = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_INE_DONE_SHIFT) & 0x1u);
+    f->eden = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_EDEN_SHIFT) & 0x1u);
+    f->edven = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_EDVEN_SHIFT) & 0x1u);
+    f->sel = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_SEL_SHIFT) & 0xFu);
+    f->endianness = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_ENDIANNESS_SHIFT) & 0x1u);
+    f->abort = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_ABORT_SHIFT) & 0x1u);
+    f->dfmt = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_DFMT_SHIFT) & 0x1u);
     f->bdt_idx = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_BDT_IDX_SHIFT) & 0x3u);
     f->swap = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_SWAP_SHIFT) & 0x1u);
-    f->endianness = (uint8_t)((v >> Y35A_WCNSS_SD_DXE_CTRL_ENDIANNESS_SHIFT) & 0x1u);
 }
 
 Y35A_WCNSS_SD_INLINE int y35a_wcnss_sd_dxe_own_get(const y35a_wcnss_sd_dxe_desc_t *d)

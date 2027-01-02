@@ -6,12 +6,14 @@
  * Invariants:
  *   VALIDATE -> POWER -> LOAD -> PAS6 -> PIL_READY -> SMEM -> SMSM
  *   -> [WIFI_CTRL -> VERSION -> NV -> CBC]
- *   -> [BT_ACL -> BT_CMD -> BT_EVT -> RESET -> RESET_COMPLETE] -> READY.
+ *   -> [BT_ACL -> BT_CMD -> (optional BT_EVT if bt_evt_verified==1) -> RESET -> RESET_COMPLETE] -> READY.
  * WiFi and BT are independent clients of the shared PIL/SMEM lifetime.
  * All hardware effects are supplied by callbacks. No register access,
  * physical-pointer conversion, wire-format invention, allocation or I/O.
  * CTRL and EVT names are requested identities, not DT-proven endpoints.
- * EVT discovery must be explicitly verified before BT can be requested.
+ * AGY-H46 B3 fix: APPS_RIVA_BT_EVT does not exist in DTB10 or Linux
+ * btqcomsmd.c (events arrive on APPS_RIVA_BT_CMD RX); BT_EVT_OPEN is
+ * optional and skipped unless bt_evt_verified == 1u.
  *
  * One caller serializes each instance; separate instances share no state.
  * Callbacks must be bounded, nonblocking and non-reentrant. WAIT means
@@ -386,8 +388,8 @@ static inline int y35a_wcnss_bringup_begin(y35a_wcnss_bringup_t *s,
     if (rc != Y35A_WCNSS_BRINGUP_OK) return rc;
     if (c->layout_verified != 1u || c->firmware_verified != 1u)
         return Y35A_WCNSS_BRINGUP_ERR_FIRMWARE;
-    if (c->bt_enable && c->bt_evt_verified != 1u)
-        return Y35A_WCNSS_BRINGUP_ERR_CHANNEL;
+    if (c->bt_evt_verified > 1u)
+        return Y35A_WCNSS_BRINGUP_ERR_ARG;
     s->config = *c;
     s->ops = *ops;
     s->begin_ms = now_ms;
@@ -421,11 +423,14 @@ static inline int y35a_wcnss_bringup_step(y35a_wcnss_bringup_t *s, uint64_t now_
     s->last_ms = now_ms;
     if (now_ms - s->begin_ms >= s->config.total_timeout_ms)
         return y35a_wcnss_bringup_priv_fail(s, Y35A_WCNSS_BRINGUP_ERR_TIMEOUT);
-    /* Bounded skip: no disabled client's operation can reach apply(). */
+    /* Bounded skip: no disabled client's operation (or unverified optional
+     * APPS_RIVA_BT_EVT port, absent in DTB10 and btqcomsmd.c) reaches apply(). */
     while (s->cursor < (unsigned)Y35A_WCNSS_BRINGUP_OP_COUNT) {
         if ((!s->config.wifi_enable && s->cursor >= (unsigned)Y35A_WCNSS_BRINGUP_WIFI_OPEN &&
              s->cursor <= (unsigned)Y35A_WCNSS_BRINGUP_WIFI_CBC) ||
-            (!s->config.bt_enable && s->cursor >= (unsigned)Y35A_WCNSS_BRINGUP_BT_ACL_OPEN)) {
+            (!s->config.bt_enable && s->cursor >= (unsigned)Y35A_WCNSS_BRINGUP_BT_ACL_OPEN) ||
+            (s->cursor == (unsigned)Y35A_WCNSS_BRINGUP_BT_EVT_OPEN &&
+             s->config.bt_evt_verified != 1u)) {
             ++s->cursor;
             continue;
         }
