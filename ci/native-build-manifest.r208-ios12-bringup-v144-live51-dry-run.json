@@ -95,27 +95,27 @@
   "battery_driver_artifact": {
     "archive": {
       "name": "libQcomBattery.a",
-      "sha256": "51f6083480ab35843c9897ce045765891f28ca5111981fbd60cc9eb55608315d",
-      "size": 45128
+      "sha256": "333e23efbe157571237057267922fa70970a3769761734f3e5ce6953522aa238",
+      "size": 45352
     },
-    "artifact_id": 18443880022,
-    "artifact_name": "r208-battery-bundle-53242455912",
-    "artifact_size_bytes": 20396,
-    "artifact_zip_digest": "sha256:3b8fc9716a4406f57f9ac94cc346e1c4ef16a3b8447be96fbc3ef350be6f345a",
+    "artifact_id": 18450928753,
+    "artifact_name": "r208-battery-bundle-53262685909",
+    "artifact_size_bytes": 20548,
+    "artifact_zip_digest": "sha256:e5aebfafb08bc1610863a1eaf4de07d7003e7e0f1210c91a81478d2824231194",
     "bundle_manifest": {
       "path": "driver-bundle.json",
-      "sha256": "a2b4fbf4c8bb68bf2362d2f7d7d6f3a4222436da5f24c1af26ed31bb7b5202bf",
-      "size": 14778
+      "sha256": "66d1152045a2924d4e4bd783e50b02adc7e0fdb3c7042633f021536da6312f69",
+      "size": 15023
     },
     "components": [
       "QcomBattery"
     ],
-    "created_at": "2027-01-02T03:35:47Z",
-    "head_branch": "feat/v144-live52-silicon-bringup",
-    "head_sha": "d8e2b96c54f16668f090826edb07388ed7c7b913",
-    "name": "r208-battery-bundle-53242455912",
-    "run_id": 53242455912,
-    "source_sha": "d8e2b96c54f16668f090826edb07388ed7c7b913",
+    "created_at": "2027-01-02T06:55:20Z",
+    "head_branch": "feat/v144-batt-t1-xnu-verify",
+    "head_sha": "1240691c03772d51dae67528f321d6ed641c8c3b",
+    "name": "r208-battery-bundle-53262685909",
+    "run_id": 53262685909,
+    "source_sha": "1240691c03772d51dae67528f321d6ed641c8c3b",
     "workflow_name": "R208 battery validation"
   },
   "build": {
@@ -808,8 +808,8 @@
     "driver_pins": {
       "audio_commit": "d8e2b96c54f16668f090826edb07388ed7c7b913",
       "audio_run_id": 53242456015,
-      "battery_commit": "d8e2b96c54f16668f090826edb07388ed7c7b913",
-      "battery_run_id": 53242455912,
+      "battery_commit": "1240691c03772d51dae67528f321d6ed641c8c3b",
+      "battery_run_id": 53262685909,
       "camera_commit": "371085883601fafcf59d571bf7561dc4c443caec",
       "camera_run_id": 53121756387,
       "commit": "371085883601fafcf59d571bf7561dc4c443caec",
@@ -2348,7 +2348,7 @@
     "retained_stub": "_y35a_try_pshold.dry_run"
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v144-live51-dry-run.json",
-  "source_provenance_sha256": "bc56aa8206f019e6c02f95b1cd694d6125edcad98c140f3eab9afd3d322f32fd",
+  "source_provenance_sha256": "b177e3e7e308e74f969f32fda3cf943a63004e5499147958a227327849663eca",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",

@@ -58,19 +58,45 @@ LIVE52_REBIND = {
 }
 
 
+# live52c supersedes single live52 pins. Each channel names its own producer head
+# because the green runs come from separate verification branches.
+LIVE52C_REBIND_VERSION = "live52c-pin-rebind-v1"
+LIVE52C_REBIND = {
+    "battery": dict(
+        head_sha="1240691c03772d51dae67528f321d6ed641c8c3b", head_branch="feat/v144-batt-t1-xnu-verify",
+        run_id=53262685909, name="r208-battery-bundle-53262685909", artifact_id=18450928753,
+        artifact_zip_digest="sha256:e5aebfafb08bc1610863a1eaf4de07d7003e7e0f1210c91a81478d2824231194",
+        artifact_size_bytes=20548, created_at="2027-01-02T06:55:20Z", workflow_name="R208 battery validation",
+        archive=dict(name="libQcomBattery.a", sha256="333e23efbe157571237057267922fa70970a3769761734f3e5ce6953522aa238", size=45352),
+        bundle_manifest=dict(path="driver-bundle.json", sha256="66d1152045a2924d4e4bd783e50b02adc7e0fdb3c7042633f021536da6312f69", size=15023),
+    ),
+}
+
+
+def rebind_channel(rebound, channel, pin, head_sha, head_branch):
+    artifact = copy.deepcopy(rebound[channel + "_driver_artifact"])
+    artifact.update(run_id=pin["run_id"], name=pin["name"], artifact_name=pin["name"],
+        artifact_id=pin["artifact_id"], artifact_zip_digest=pin["artifact_zip_digest"],
+        artifact_size_bytes=pin["artifact_size_bytes"], head_sha=head_sha,
+        source_sha=head_sha, head_branch=head_branch, created_at=pin["created_at"],
+        workflow_name=pin["workflow_name"], archive=copy.deepcopy(pin["archive"]),
+        bundle_manifest=copy.deepcopy(pin["bundle_manifest"]))
+    rebound[channel + "_driver_artifact"] = artifact
+    rebound["m7_bringup"]["driver_pins"][channel + "_commit"] = head_sha
+    rebound["m7_bringup"]["driver_pins"][channel + "_run_id"] = pin["run_id"]
+
+
 def live52_rebind(document):
     rebound = copy.deepcopy(document)
     for channel, pin in LIVE52_REBIND.items():
-        artifact = copy.deepcopy(rebound[channel + "_driver_artifact"])
-        artifact.update(run_id=pin["run_id"], name=pin["name"], artifact_name=pin["name"],
-            artifact_id=pin["artifact_id"], artifact_zip_digest=pin["artifact_zip_digest"],
-            artifact_size_bytes=pin["artifact_size_bytes"], head_sha=LIVE52_REBIND_HEAD,
-            source_sha=LIVE52_REBIND_HEAD, head_branch=LIVE52_REBIND_BRANCH, created_at=pin["created_at"],
-            workflow_name=pin["workflow_name"], archive=copy.deepcopy(pin["archive"]),
-            bundle_manifest=copy.deepcopy(pin["bundle_manifest"]))
-        rebound[channel + "_driver_artifact"] = artifact
-        rebound["m7_bringup"]["driver_pins"][channel + "_commit"] = LIVE52_REBIND_HEAD
-        rebound["m7_bringup"]["driver_pins"][channel + "_run_id"] = pin["run_id"]
+        rebind_channel(rebound, channel, pin, LIVE52_REBIND_HEAD, LIVE52_REBIND_BRANCH)
+    return rebound
+
+
+def live52c_rebind(document):
+    rebound = copy.deepcopy(document)
+    for channel, pin in LIVE52C_REBIND.items():
+        rebind_channel(rebound, channel, pin, pin["head_sha"], pin["head_branch"])
     return rebound
 
 
@@ -102,14 +128,14 @@ def validate(root, manifest, archive, digest, earlylog_default_on):
             required_earlylog_default_on=1, compile_gate="Y35A_LIVE51_RO_PROBES_V144_ENABLE=1",
             runtime_token="y35a_live51_ro=1", read_transports="not-bound; each probe reports NO_CALLBACK",
             device_run_allowed=False)
-        wanted = live52_rebind(wanted)
+        wanted = live52c_rebind(live52_rebind(wanted))
         if kind == "native-build-manifest":
             wanted["source_provenance_sha256"] = sha(root / PROVENANCE)
         actual = json.loads((root / output).read_text())
         if actual != wanted:
             raise ValueError(output + ": differs from the frozen parent plus the live51 extensions")
     return dict(result, patch_count=EXTENSION_COUNT, earlylog_default_on=1, live51_read_transports="not-bound",
-        live52_pin_rebind=LIVE52_REBIND_VERSION)
+        live52_pin_rebind=LIVE52_REBIND_VERSION, live52c_pin_rebind=LIVE52C_REBIND_VERSION)
 
 
 def main():
