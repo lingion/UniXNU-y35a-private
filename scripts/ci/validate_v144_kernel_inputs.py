@@ -23,6 +23,14 @@ BS_PATCH = "patches/xnu/native-y35a-earlylog-bsd-sysctl-export-v144.patch"
 BS_PATCH_SHA = "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b"
 ECMUDP_PATCH = "patches/xnu/native-y35a-earlylog-ecm-udp-ro-v144.patch"
 ECMUDP_PATCH_SHA = "761eb36da373b70dd058897a3bdcd99f453818ef003efe4c881c9f93c7381ceb"
+ORDER174_PATCH = "patches/xnu/native-y35a-order174-bsd-init-diag-v144.patch"
+ORDER174_PATCH_SHA = "7d0b28bc09f20ed42c9b5bb429b25ecaaf137cb7c1eb17b5dd503cba63c2b281"
+VENDOR_HEADERS = (
+    ("headers/vendor/y35a_live52_hw_ro_helpers_unified_v2_draft.h",
+     "dbba02f3418cb68560eb09ab657c3297cbd1f18e59b5ea12f2b451a304343b57"),
+    ("headers/vendor/y35a_live53_bsd_init_wire_v144.h",
+     "1ffbbe3b180f4839081bdbf789b3cff3f942de03cf8e7e56e6685f7c09602829"),
+)
 HEADER_SHA = "65aa32ec99d335fae1258497f2c7fcd08d915d0108d9060c56b00a70db8e00e5"
 
 EXTENSIONS = (
@@ -31,6 +39,7 @@ EXTENSIONS = (
     dict(order=171, target_tree="xnu-source", path=FP_PATCH, sha256=FP_PATCH_SHA),
     dict(order=172, target_tree="xnu-source", path=BS_PATCH, sha256=BS_PATCH_SHA),
     dict(order=173, target_tree="xnu-source", path=ECMUDP_PATCH, sha256=ECMUDP_PATCH_SHA),
+    dict(order=174, target_tree="xnu-source", path=ORDER174_PATCH, sha256=ORDER174_PATCH_SHA),
 )
 EXTENSION_COUNT = 169 + len(EXTENSIONS)
 
@@ -84,6 +93,9 @@ def validate(root, manifest, archive, digest, earlylog_default_on):
     for extension in EXTENSIONS:
         if sha(root / extension["path"]) != extension["sha256"]:
             raise ValueError("live51 extension patch digest mismatch: " + extension["path"])
+    for rel_path, expected_sha in VENDOR_HEADERS:
+        if sha(root / rel_path) != expected_sha:
+            raise ValueError("live51 vendored header digest mismatch: " + rel_path)
     for kind, output in (("native-source-provenance", PROVENANCE), ("native-build-manifest", MANIFEST)):
         source = BASE if kind == "native-build-manifest" else original["source_provenance"]
         wanted = copy.deepcopy(json.loads((root / source).read_text()))
