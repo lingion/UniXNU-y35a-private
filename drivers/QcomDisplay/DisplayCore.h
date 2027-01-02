@@ -793,6 +793,7 @@ inline uint32_t blitTransformed(const Src &s, const Rect &src, Fb &f,
                                 const Rect &dst, uint32_t xf) {
   const uint32_t rc = checkLayerGeometry(s, src, f, dst, xf);
   if (rc != Ok) return rc;
+  if (!rectInside(dst, f.w, f.h)) return ErrBounds;
   if (xf == 0 && src.w == dst.w && src.h == dst.h)
     return blitBGRA(s, src, f, dst.x, dst.y);
   const bool fx = (xf & 1u) != 0, fy = (xf & 2u) != 0, tr = (xf & 4u) != 0;
@@ -1196,7 +1197,7 @@ struct Session {
       }
       if (!fb) continue;
       const SwapLayer &L = fr.layer[i];
-      if (logicalCanvasOn && L.transform != 0) {
+      if ((canvasMode == 2 || logicalCanvasOn) && L.transform != 0) {
         lastWhy = 3;
         rc = ErrArg;
         break;
