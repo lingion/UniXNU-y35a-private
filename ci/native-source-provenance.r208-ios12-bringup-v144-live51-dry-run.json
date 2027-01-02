@@ -670,9 +670,15 @@
       },
       {
         "order": 172,
-        "target_tree": "xnu-source",
         "path": "patches/xnu/native-y35a-earlylog-bsd-sysctl-export-v144.patch",
-        "sha256": "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b"
+        "sha256": "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b",
+        "target_tree": "xnu-source"
+      },
+      {
+        "order": 173,
+        "path": "patches/xnu/native-y35a-earlylog-ecm-udp-ro-v144.patch",
+        "sha256": "761eb36da373b70dd058897a3bdcd99f453818ef003efe4c881c9f93c7381ceb",
+        "target_tree": "xnu-source"
       }
     ],
     "base": "r208-ios12-bringup-v144-dry-run",
@@ -1138,7 +1144,7 @@
       "sha256": "1596e9e26085ef4570a939bb344d2e4b4375851daefc027870aa61403b64cc81",
       "target_tree": "xnu-source"
     },
-    "patch_count": 173,
+    "patch_count": 174,
     "replaces": [],
     "tmark_roles": {
       "0xEF": "stxr_wzr_emul_count",
@@ -2241,9 +2247,15 @@
     },
     {
       "order": 172,
-      "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-earlylog-bsd-sysctl-export-v144.patch",
-      "sha256": "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b"
+      "sha256": "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 173,
+      "path": "patches/xnu/native-y35a-earlylog-ecm-udp-ro-v144.patch",
+      "sha256": "761eb36da373b70dd058897a3bdcd99f453818ef003efe4c881c9f93c7381ceb",
+      "target_tree": "xnu-source"
     }
   ],
   "phase1_artifact_receipts": {

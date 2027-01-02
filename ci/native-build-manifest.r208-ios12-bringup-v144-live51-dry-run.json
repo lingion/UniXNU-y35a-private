@@ -681,9 +681,15 @@
       },
       {
         "order": 172,
-        "target_tree": "xnu-source",
         "path": "patches/xnu/native-y35a-earlylog-bsd-sysctl-export-v144.patch",
-        "sha256": "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b"
+        "sha256": "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b",
+        "target_tree": "xnu-source"
+      },
+      {
+        "order": 173,
+        "path": "patches/xnu/native-y35a-earlylog-ecm-udp-ro-v144.patch",
+        "sha256": "761eb36da373b70dd058897a3bdcd99f453818ef003efe4c881c9f93c7381ceb",
+        "target_tree": "xnu-source"
       }
     ],
     "base": "r208-ios12-bringup-v144-dry-run",
@@ -1149,7 +1155,7 @@
       "sha256": "1596e9e26085ef4570a939bb344d2e4b4375851daefc027870aa61403b64cc81",
       "target_tree": "xnu-source"
     },
-    "patch_count": 173,
+    "patch_count": 174,
     "replaces": [],
     "tmark_roles": {
       "0xEF": "stxr_wzr_emul_count",
@@ -2255,9 +2261,15 @@
     },
     {
       "order": 172,
-      "target_tree": "xnu-source",
       "path": "patches/xnu/native-y35a-earlylog-bsd-sysctl-export-v144.patch",
-      "sha256": "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b"
+      "sha256": "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 173,
+      "path": "patches/xnu/native-y35a-earlylog-ecm-udp-ro-v144.patch",
+      "sha256": "761eb36da373b70dd058897a3bdcd99f453818ef003efe4c881c9f93c7381ceb",
+      "target_tree": "xnu-source"
     }
   ],
   "phase1_artifact_receipts": {
@@ -2324,7 +2336,7 @@
     "retained_stub": "_y35a_try_pshold.dry_run"
   },
   "source_provenance": "ci/native-source-provenance.r208-ios12-bringup-v144-live51-dry-run.json",
-  "source_provenance_sha256": "5b4037f08126f0b54697c53153742da3b109ca68e9c8eae64a0504c7d9d964d0",
+  "source_provenance_sha256": "1e7731ae8d1c4a9a3c9c868b4047a24bc442da99cd53010ae0a3667b5ee6a985",
   "source_ref": "494ffe1c29d37ca720c37328feb83069c9641b67",
   "static_verification": {
     "script": "scripts/ci/verify_r208_native_kernel_v3.py",

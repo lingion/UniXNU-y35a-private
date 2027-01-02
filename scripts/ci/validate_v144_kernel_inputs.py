@@ -21,6 +21,8 @@ FP_PATCH = "patches/xnu/native-y35a-earlylog-per-line-crc-and-smp-v144.patch"
 FP_PATCH_SHA = "f1f193f0b4b39c0f688add71cfc47f76b363e9754a9791e5cc26dfeb84df8cc5"
 BS_PATCH = "patches/xnu/native-y35a-earlylog-bsd-sysctl-export-v144.patch"
 BS_PATCH_SHA = "3fbb808817d1eb162abd2d3f2dc79788184204330e3b29682838a2716022c56b"
+ECMUDP_PATCH = "patches/xnu/native-y35a-earlylog-ecm-udp-ro-v144.patch"
+ECMUDP_PATCH_SHA = "761eb36da373b70dd058897a3bdcd99f453818ef003efe4c881c9f93c7381ceb"
 HEADER_SHA = "65aa32ec99d335fae1258497f2c7fcd08d915d0108d9060c56b00a70db8e00e5"
 
 EXTENSIONS = (
@@ -28,6 +30,7 @@ EXTENSIONS = (
     dict(order=170, target_tree="xnu-source", path=FG_PATCH, sha256=FG_PATCH_SHA),
     dict(order=171, target_tree="xnu-source", path=FP_PATCH, sha256=FP_PATCH_SHA),
     dict(order=172, target_tree="xnu-source", path=BS_PATCH, sha256=BS_PATCH_SHA),
+    dict(order=173, target_tree="xnu-source", path=ECMUDP_PATCH, sha256=ECMUDP_PATCH_SHA),
 )
 EXTENSION_COUNT = 169 + len(EXTENSIONS)
 
