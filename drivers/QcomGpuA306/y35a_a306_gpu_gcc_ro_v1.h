@@ -39,7 +39,7 @@
  *   CBCR bit masks      CLK_OFF bit31, CLK_EN bit0      UNVERIFIED_ON_PD1502
  *   GPU reg window      0x01c00000 size 0x10000         PD1502_DT
  *   RBBM_STATUS         0x01c000c0 (gpu + 0x00c0)       UNVERIFIED_ON_PD1502
- *   RBBM idle mask/val  0x80000002 / 0x00000000         UNVERIFIED_ON_PD1502
+ *   RBBM idle mask/val  0x80000006 / 0x00000000         UNVERIFIED_ON_PD1502 (GPU-H2: fail-closed superset of 0x80000002 matching stage3_cp_init_v6)
  *   RBBM_CHIP_ID        0 (no verified register)        UNVERIFIED_ON_PD1502
  *   CHIPID expected     0x03000600, family 0x030006xx   EXPECTED_ONLY
  *   SMMU/CB addresses   see y35a_a306_cb_ro_verify_v1.h UNVERIFIED_OFFSET
@@ -399,7 +399,7 @@ static inline uint32_t a306_s2_step(a306_s2_context *s, const a306_s2_frame *f,
         if (rc != A306_S2_OK) return a306_s2_fail(s, rc, now);
         if (f->status.offset != A306_S2_STATUS_OFFSET)
             return a306_s2_fail(s, A306_S2_BAD_INPUT, now);
-        if ((f->status.first & 0x80000002u) != 0u)
+        if ((f->status.first & 0x80000006u) != 0u) /* GPU-H2: match stage3_cp_init_v6; UNVERIFIED_ON_PD1502 */
             return a306_s2_fail(s, A306_S2_BUSY, now);
         s->status_checked = 1u; s->status_at = f->at_us;
         a306_s2_enter(s, A306_S2_CHECK_CHIP, now);
@@ -475,11 +475,14 @@ extern "C" {
 #define Y35A_A306_GPU_RO_CBCR_CLK_OFF_MASK 0x80000000u /* UNVERIFIED_ON_PD1502: BIT(31) */
 #define Y35A_A306_GPU_RO_CBCR_CLK_EN_MASK  0x00000001u /* UNVERIFIED_ON_PD1502: BIT(0) */
 
-/* UNVERIFIED_ON_PD1502: RBBM_STATUS offset from upstream a3xx.xml, bit31
- * GPU_BUSY and bit1 CP_ME_BUSY. The idle mask and value are caller
- * overridable because the PD1502 DT carries neither. */
+/* UNVERIFIED_ON_PD1502: RBBM_STATUS offset from upstream a3xx.xml.
+ * GPU-H2: aligned to 0x80000006u (fail-closed superset of 0x80000002u) to
+ * match stage3_cp_init_v6_v144.h (bits 31, 2, 1). Exact bit 1/2 meanings are
+ * NOT verified on PD1502 silicon; do not guess semantics before readback.
+ * The idle mask and value are caller overridable because the PD1502 DT
+ * carries neither. */
 #define Y35A_A306_GPU_RO_RBBM_STATUS_PA            0x01c000c0u /* UNVERIFIED_ON_PD1502 */
-#define Y35A_A306_GPU_RO_RBBM_IDLE_MASK_UNVERIFIED 0x80000002u /* UNVERIFIED_ON_PD1502 */
+#define Y35A_A306_GPU_RO_RBBM_IDLE_MASK_UNVERIFIED 0x80000006u /* UNVERIFIED_ON_PD1502 */
 #define Y35A_A306_GPU_RO_RBBM_IDLE_VALUE_UNVERIFIED 0x00000000u /* UNVERIFIED_ON_PD1502 */
 
 /* UNVERIFIED_ON_PD1502: no RBBM_CHIP_ID register exists in Linux v6.12
@@ -1117,7 +1120,7 @@ static inline y35a_a306_gpu_ro_status y35a_a306_gpu_ro_verify_stage2(
             pair->offset = offset;
             if (phase == 2u) {
                 r->rbbm_status = pair->first; r->rbbm_checked = 1u;
-                r->rbbm_idle = (pair->first & 0x80000002u) == 0u;
+                r->rbbm_idle = (pair->first & 0x80000006u) == 0u; /* GPU-H2: match stage3_cp_init_v6; UNVERIFIED_ON_PD1502 */
             } else {
                 r->chip_id = pair->first; r->chip_id_checked = 1u;
                 r->chip_id_source = Y35A_A306_GPU_RO_CHIP_SOURCE_REGISTER;
