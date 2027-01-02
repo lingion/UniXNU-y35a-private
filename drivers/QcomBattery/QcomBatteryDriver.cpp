@@ -111,6 +111,13 @@ int gateOpenFromBootArg() {
   return y35a_gate_enabled(&state, Y35A_GATE_BATT_RO) ? 1 : 0;
 }
 
+int chargerAllowedByBootArg() {
+  int value = 0;
+  const int present = PE_parse_boot_argn(QCOM_BATTERY_BOOTARG_SMB358, &value,
+                                         sizeof(value));
+  return (present != 0 && value == 0) ? 0 : 1;
+}
+
 /* Byte-wise clear without a libc call and without volatile. */
 void zeroBytes(void *dst, unsigned long n) {
   unsigned char *p = static_cast<unsigned char *>(dst);
@@ -194,6 +201,13 @@ bool KimitkBatteryPowerSource::init(OSDictionary *dictionary) {
   y35a_batt_stage4_snapshot_clear(&_last_stage4);
   qcom_battery_driver::zeroBytes(&_smb358_probe_regs, sizeof(_smb358_probe_regs));
   _smb358_probe_count = 0u;
+  _charger_fn = nullptr;
+  _charger_ctx = nullptr;
+  y35a_smb358_ro_clear(&_last_charger);
+  qcom_battery_driver::zeroBytes(&_last_charger_diag, sizeof(_last_charger_diag));
+  _charger_logs = 0u;
+  _charger_enabled = 0u;
+  _charger_published = 0u;
 #if defined(MOCK_IOKIT_IOSERVICE_H) && !defined(KERNEL) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
   _synthetic_host_source = 0u;
 #endif
@@ -255,6 +269,14 @@ void KimitkBatteryPowerSource::setReadSource(qcom_battery_driver::ReadFn read_fn
   if (_read_fn == nullptr) {
     _read_fn = read_fn;
     _read_ctx = ctx;
+  }
+}
+
+void KimitkBatteryPowerSource::setChargerSource(
+    qcom_battery_driver::ChargerSampleFn fn, void *ctx) {
+  if (_charger_fn == nullptr) {
+    _charger_fn = fn;
+    _charger_ctx = ctx;
   }
 }
 
@@ -409,6 +431,9 @@ void KimitkBatteryPowerSource::refreshTick() {
    * settingsChangedSinceUpdate is true, skipping messageClients(0xe0024100).
    * Force it true here so late-attaching powerd receives the current snapshot
    * without fabricating any battery percentage or touching SPMI. */
+  if (_refresh_ticks >= kChargerFirstTick) {
+    (void)sampleChargerAndPublish();
+  }
   settingsChangedSinceUpdate = true;
   updateStatus();
 
@@ -624,6 +649,11 @@ bool KimitkBatteryPowerSource::start(IOService *provider) {
     failStart();
     return false;
   }
+
+  _charger_enabled = chargerAllowedByBootArg() != 0 ? 1u : 0u;
+#if defined(Y35A_SMB358_LIVE_KERNEL_ADAPTER)
+  setChargerSource(&y35a_smb358_live_kernel_sample, nullptr);
+#endif
 
   __atomic_store_n(&_refresh_stopping, 0u, __ATOMIC_RELEASE);
   __atomic_store_n(&_started, 1u, __ATOMIC_RELEASE);
@@ -1015,7 +1045,7 @@ int KimitkBatteryPowerSource::sampleAndPublish() {
   return 0;
 }
 
-int KimitkBatteryPowerSource::publishUnverified() {
+void KimitkBatteryPowerSource::buildUnverified(y35a_iopm_ps_result_t *out) {
   using namespace qcom_battery_driver;
   /* The explicit UNVERIFIED safe state. It is the core's own read-failure
    * result with the bench bring-up switch set: bms->ok == 0, presence from
@@ -1066,6 +1096,15 @@ int KimitkBatteryPowerSource::publishUnverified() {
    * and capacity is the safe unknown value, never a measured percentage. */
   res.state = Y35A_IOPM_PS_STATE_UNKNOWN;
   (void)y35a_iopm_ps_enforce_invariants(&res.props, &res.status);
+  *out = res;
+}
+
+int KimitkBatteryPowerSource::publishUnverified() {
+  using namespace qcom_battery_driver;
+  y35a_iopm_ps_result_t res;
+  zeroBytes(&res, sizeof(res));
+  buildUnverified(&res);
+  _charger_published = 0u;
   _last_eval = res;
   _last = res;
   _last_status = res.status;
@@ -1079,6 +1118,81 @@ int KimitkBatteryPowerSource::publishUnverified() {
   updateStatus();
   native_qcom_battery_stats.samples_unknown++;
   logNote(kLogGateOverride);
+  return 1;
+}
+
+int KimitkBatteryPowerSource::sampleChargerAndPublish() {
+  using namespace qcom_battery_driver;
+  if (_started == 0u || _charger_enabled == 0u || _charger_fn == nullptr) {
+    return 0;
+  }
+  native_qcom_battery_stats.charger_samples++;
+  y35a_smb358_ro_clear(&_last_charger);
+  zeroBytes(&_last_charger_diag, sizeof(_last_charger_diag));
+  _charger_fn(_charger_ctx, &_last_charger, &_last_charger_diag);
+  const y35a_smb358_ro_state_t &s = _last_charger;
+  const y35a_smb358_live_diag_t &d = _last_charger_diag;
+
+  if (_charger_logs < kMaxChargerLogs) {
+    _charger_logs++;
+    native_qcom_battery_stats.logs_written++;
+    IOLog("%ssmb358 n=%u rc=%d st=%d reads=%u ext=%d chg=%d full=%d ph=%d "
+          "flt=%03x port=%d\n",
+          kLogPrefix,
+          static_cast<unsigned>(native_qcom_battery_stats.charger_samples),
+          d.rc, static_cast<int>(s.status), static_cast<unsigned>(s.reads_done),
+          s.external_known ? static_cast<int>(s.external_connected) : -1,
+          s.charging_known ? static_cast<int>(s.is_charging) : -1,
+          s.full_known ? static_cast<int>(s.fully_charged) : -1,
+          static_cast<int>(s.phase), static_cast<unsigned>(s.faults),
+          static_cast<int>(s.port));
+    /* raw is in read order: 39 30 35 36 37 38 3d 3e 00 01 39 */
+    IOLog("%ssmb358 raw=%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x "
+          "v=%08x a=%08x q=%08x p=%03x/%03x\n",
+          kLogPrefix, s.raw[0], s.raw[1], s.raw[2], s.raw[3], s.raw[4],
+          s.raw[5], s.raw[6], s.raw[7], s.raw[8], s.raw[9], s.raw[10], d.vote,
+          d.ahb, d.apps, d.pin14, d.pin15);
+  } else {
+    native_qcom_battery_stats.logs_suppressed++;
+  }
+
+  if (s.external_known != 1u) {
+    if (_charger_published != 0u) {
+      (void)publishUnverified();
+    }
+    return 0;
+  }
+
+  y35a_iopm_ps_result_t res;
+  zeroBytes(&res, sizeof(res));
+  buildUnverified(&res);
+  res.props.external_connected = s.external_connected != 0u ? 1 : 0;
+  res.props.external_charge_capable =
+      (s.external_connected != 0u &&
+       (s.faults & Y35A_SMB358_RO_FAULT_BLOCKING) == 0u)
+          ? 1
+          : 0;
+  res.props.is_charging = (s.charging_known != 0u && s.is_charging != 0u) ? 1 : 0;
+  res.props.fully_charged = (s.full_known != 0u && s.fully_charged != 0u) ? 1 : 0;
+  /* Capacity stays unknown because there is no fuel gauge read, which is not
+   * the same thing as a failed PMIC read. */
+  res.status &= static_cast<uint16_t>(
+      ~(Y35A_IOPM_PS_STATUS_BMS_READ_FAILED |
+        Y35A_IOPM_PS_STATUS_LBC_READ_FAILED |
+        Y35A_IOPM_PS_STATUS_LBC_ONLINE_UNVERIFIED));
+  res.status |= Y35A_IOPM_PS_STATUS_NO_USABLE_SOC;
+  (void)y35a_iopm_ps_enforce_invariants(&res.props, &res.status);
+  _last_eval = res;
+  if (!publishResultUnchecked(&res)) {
+    logNote(kLogRejected);
+    return 0;
+  }
+  _last = res;
+  _last_status = res.status;
+  _last_unverified = 1u;
+  _charger_published = 1u;
+  native_qcom_battery_stats.charger_ok++;
+  updateStatus();
   return 1;
 }
 
