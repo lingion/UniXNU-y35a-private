@@ -31,6 +31,8 @@ on:
       - 'tests/test_native_xnu_build_contract.py'
       - 'tests/test_y35a_touch_integration.py'
       - 'tests/test_y35a_qcom_display.py'
+      - 'tests/test_y35a_hid_edge_latch.py'
+      - 'tests/y35a_hid_edge_dispatch_host.cpp'
   push:
     paths:
       - '.github/workflows/r208-input-validation.yml'
@@ -46,6 +48,8 @@ on:
       - 'tests/test_native_xnu_build_contract.py'
       - 'tests/test_y35a_touch_integration.py'
       - 'tests/test_y35a_qcom_display.py'
+      - 'tests/test_y35a_hid_edge_latch.py'
+      - 'tests/y35a_hid_edge_dispatch_host.cpp'
 
 permissions:
   contents: read
@@ -71,6 +75,7 @@ jobs:
           for suite in drivers/QcomQupI2c/Test/i2c_host.cpp drivers/QcomTouch/Test/touch_host.cpp \
             drivers/QcomTouch/Test/leftkey_host.cpp \
             drivers/HidShim4903/Test/hid_phaseb_host.cpp drivers/HidShim4903/Test/hid_wire12_host.cpp \
+            drivers/HidShim4903/Test/hid_edge_latch_host.cpp \
             drivers/QcomDisplay/Test/display_host.cpp; do
             out="$RUNNER_TEMP/$(basename "$suite" .cpp)"
             clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
@@ -87,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m unittest -v tests/test_compile_r208_input_bundle.py tests/test_y35a_touch_integration.py
-          python -m pytest -v tests/test_y35a_qcom_display.py
+          python -m pytest -v tests/test_y35a_qcom_display.py tests/test_y35a_hid_edge_latch.py
 
   input-bundle:
     needs: contracts

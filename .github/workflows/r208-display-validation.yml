@@ -12,6 +12,8 @@ on:
       - 'scripts/build-xnu-4903-native.py'
       - 'tests/test_compile_r208_display_bundle.py'
       - 'tests/test_y35a_qcom_display.py'
+      - 'tests/test_y35a_display_owner_reclaim.py'
+      - 'tests/y35a_display_owner_reclaim_host.cpp'
       - 'tests/test_native_xnu_build_contract.py'
   push:
     paths:
@@ -23,6 +25,8 @@ on:
       - 'scripts/build-xnu-4903-native.py'
       - 'tests/test_compile_r208_display_bundle.py'
       - 'tests/test_y35a_qcom_display.py'
+      - 'tests/test_y35a_display_owner_reclaim.py'
+      - 'tests/y35a_display_owner_reclaim_host.cpp'
       - 'tests/test_native_xnu_build_contract.py'
 
 permissions:
@@ -62,7 +66,7 @@ jobs:
       - name: DisplayBundle contract tests
         run: |
           python -m pip install --quiet pytest
-          python -m pytest -q tests/test_compile_r208_display_bundle.py tests/test_y35a_qcom_display.py
+          python -m pytest -q tests/test_compile_r208_display_bundle.py tests/test_y35a_qcom_display.py tests/test_y35a_display_owner_reclaim.py
 
   display-bundle:
     needs: contracts
