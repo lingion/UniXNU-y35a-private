@@ -25,6 +25,8 @@ ECMUDP_PATCH = "patches/xnu/native-y35a-earlylog-ecm-udp-ro-v144.patch"
 ECMUDP_PATCH_SHA = "761eb36da373b70dd058897a3bdcd99f453818ef003efe4c881c9f93c7381ceb"
 CLKGATE_PATCH = "patches/xnu/native-y35a-order174-msm8916-clkgate-l51-v144.patch"
 CLKGATE_PATCH_SHA = "598271e78dcdf2caad9503e531cfb90fe7ce143acbef815e3dcac90733204f5d"
+HEADSET_PATCH = "patches/xnu/native-y35a-earlylog-head-spmi-batt-v144.patch"
+HEADSET_PATCH_SHA = "f514deaa30d2ea981800096ee907d14fc5560d4efb155d4239d48d3333a9ec49"
 HEADER_SHA = "65aa32ec99d335fae1258497f2c7fcd08d915d0108d9060c56b00a70db8e00e5"
 
 EXTENSIONS = (
@@ -34,6 +36,7 @@ EXTENSIONS = (
     dict(order=172, target_tree="xnu-source", path=BS_PATCH, sha256=BS_PATCH_SHA),
     dict(order=173, target_tree="xnu-source", path=ECMUDP_PATCH, sha256=ECMUDP_PATCH_SHA),
     dict(order=174, target_tree="xnu-source", path=CLKGATE_PATCH, sha256=CLKGATE_PATCH_SHA),
+    dict(order=175, target_tree="xnu-source", path=HEADSET_PATCH, sha256=HEADSET_PATCH_SHA),
 )
 EXTENSION_COUNT = 169 + len(EXTENSIONS)
 # Order 174 binds live51 callbacks at boot: GPIO38 only, and only on request.

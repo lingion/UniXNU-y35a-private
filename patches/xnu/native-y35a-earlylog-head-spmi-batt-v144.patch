@@ -1,0 +1,16 @@
+diff --git a/osfmk/arm/y35a_earlylog_route_v2_optionb.h b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+index 6ff0643..72eb53b 100644
+--- a/osfmk/arm/y35a_earlylog_route_v2_optionb.h
++++ b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+@@ -155,6 +155,11 @@ static const char *const y35a_route_head_prefixes[] = {
+ 	"Y35A-L51-TF:",
+ 	"Y35A-L51-SMB39:",
+ 	"Y35A-L51-VADC:",
++	/* Boot-once provider and battery evidence. Both emitters are bounded
++	 * (SPMI-APID probes once; BATT has 8-line note and refresh budgets), so
++	 * they cannot crowd out the other lines of the lock-once head. */
++	"Y35A-SPMI-APID:",
++	"Y35A-BATT:",
+ 	"JAP1 BEGIN",
+ 	"JAP1 TARGET",
+ 	"JAP1 END",
