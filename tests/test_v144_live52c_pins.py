@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ARCHIVES = {
     "battery": "333e23efbe157571237057267922fa70970a3769761734f3e5ce6953522aa238",
     "input": "4dc87aa35a45c80a34d6c2e585913259eaeff7ea215ff88360b5e62d9d6853d7",
+    "display": "2f9f52f4d06adffd39ac944bae8d06e5abf1ce26b10c19d8484de44a26aaccb8",
 }
 
 

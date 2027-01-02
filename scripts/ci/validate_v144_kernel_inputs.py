@@ -78,6 +78,14 @@ LIVE52C_REBIND = {
         archive=dict(name="libQcomInput.a", sha256="4dc87aa35a45c80a34d6c2e585913259eaeff7ea215ff88360b5e62d9d6853d7", size=184928),
         bundle_manifest=dict(path="driver-bundle.json", sha256="f18125bedf4bbbe21d7e34b38cc73c636feb40f2a54075ef87bea0e74fa7d45e", size=9045),
     ),
+    "display": dict(
+        head_sha="bdb918dddc7f3495342d0f550dcc5f854c996b2a", head_branch="feat/v144-ccnc-fix-ci-verify",
+        run_id=53275266587, name="r208-display-bundle-53275266587", artifact_id=18456464155,
+        artifact_zip_digest="sha256:7b4055735d2df444d9fbc937aebb84cd7ff32c9e41b3bae39845c3324cb5696a",
+        artifact_size_bytes=79909, created_at="2027-01-02T09:03:45Z", workflow_name="R208 display validation",
+        archive=dict(name="libQcomDisplay.a", sha256="2f9f52f4d06adffd39ac944bae8d06e5abf1ce26b10c19d8484de44a26aaccb8", size=190680),
+        bundle_manifest=dict(path="driver-bundle.json", sha256="9fb5f602cc634f9ee0561ba61346c3f1271f4344cba7abad92b66560c90d0da4", size=4535),
+    ),
 }
 
 
