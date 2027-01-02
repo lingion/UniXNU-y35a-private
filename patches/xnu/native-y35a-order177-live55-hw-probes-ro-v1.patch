@@ -1,0 +1,1099 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 394eb6f03fd3..bbd18014b65d 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1445,6 +1445,45 @@ y35a_live54_qup46_boot_v144(void)
+     (void)y35a_earlylog_diag_set_gate(0);
+ }
+ 
++/* order 177: read-only CCI0, SDCC2/GPIO38 and GPU probes. One token,
++ * y35a_l55=<1..15>; without it no register is touched. */
++#define Y35A_L55_HW_PROBES_ENABLE 1
++#include "y35a_live55_hw_probes_v1.h"
++
++static int
++y35a_live55_parse_bootarg_cb(const char *name, void *value, int max_value)
++{
++    return PE_parse_boot_argn(name, value, max_value) ? 1 : 0;
++}
++
++static void
++y35a_live55_emit(void *ctx, const char *line)
++{
++    (void)ctx;
++    (void)y35a_earlylog_diag_emit_line(line);
++}
++
++__attribute__((noinline)) static void
++y35a_live55_boot_v1(void)
++{
++    static y35a_l55_mmio_t mmio;
++    static y35a_l55_ops_t ops;
++    uint32_t mask;
++
++    mask = y35a_l55_mask_agreed(PE_boot_args(), BOOT_LINE_LENGTH,
++        y35a_live55_parse_bootarg_cb);
++    if (mask == 0u) {
++        return;
++    }
++    mmio.map = y35a_live53_bsd_io_map;
++    ops.ctx = &mmio;
++    ops.read32 = y35a_l55_mmio_read32;
++    ops.emit = y35a_live55_emit;
++    (void)y35a_earlylog_diag_set_gate(1);
++    y35a_l55_run(&ops, mask);
++    (void)y35a_earlylog_diag_set_gate(0);
++}
++
+ /* One serialized boot attempt. y35a_l53 bit 0x01 binds GPIO38 (one load).
+  * SPMI observer reads need a CMD store per byte, which is not authorised, so
+  * they are compiled out here. i2c_read8 stays NULL; unbound probes: s=4. */
+@@ -1622,6 +1661,7 @@ bsdinit_task(void)
+ 	    y35a_live53_bsd_parse_bootarg_cb, y35a_live53_bsd_boot_args_cb);
+ 	y35a_live54_qup46_boot_v144();
+ 	y35a_live51_boot_v144();
++	y35a_live55_boot_v1();
+ #endif
+ 	y35a_m7_boot_dispatch();
+ #endif
+diff --git a/bsd/kern/y35a_gpu_sdcc2_live_ro_probe_v145.h b/bsd/kern/y35a_gpu_sdcc2_live_ro_probe_v145.h
+new file mode 100644
+index 000000000000..097a59891f01
+--- /dev/null
++++ b/bsd/kern/y35a_gpu_sdcc2_live_ro_probe_v145.h
+@@ -0,0 +1,337 @@
++/* SPDX-License-Identifier: BSD-2-Clause */
++/* v145 draft: default-off, read-only live probe for the Adreno 306 GPU
++ * (OXILI GDSC, core/mem/iface clock gates, RBBM_STATUS) and the SDCC2 TF slot
++ * (sdhci HC window CAPABILITIES and PRESENT_STATE, TLMM GPIO38 card detect).
++ * Header-only, C standard library only, C11 and C++17.
++ * Contract: the I/O struct has no write callback. The only write hook exists
++ * solely when the mutant macro Y35A_V145_MUTANT_ALLOW_WRITE is defined, for
++ * host RED testing. No card command, no clock or power request, no IRQ.
++ * Every MMIO read passes an exact address allowlist before the caller's
++ * read callback runs. Each group is CLOSED unless its Y35A_V145_*_ENABLE
++ * macro is 1, decided at build time.
++ * CHIP_ID: no verified MMIO register exists on PD1502 (UNVERIFIED). Identity
++ * comes from the DT qcom,chipid value 0x03000600 only, with zero MMIO reads.
++ * UNVERIFIED_ON_PD1502: GDSCR bit masks, CBCR offsets, RBBM_STATUS offset,
++ * TLMM GPIO38 address 0x01026004 and GPIO38 polarity. Silicon verified stays 0.
++ */
++#ifndef Y35A_GPU_SDCC2_LIVE_RO_PROBE_V145_H
++#define Y35A_GPU_SDCC2_LIVE_RO_PROBE_V145_H
++
++#include <stddef.h>
++#include <stdint.h>
++/* order 177: the only change to the verified header. The kernel has no
++ * <stdio.h>; snprintf comes from libkern there. */
++#if defined(KERNEL)
++#include <libkern/libkern.h>
++#else
++#include <stdio.h>
++#endif
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#define Y35A_V145_SILICON_VERIFIED 0u
++#define Y35A_V145_LOG_MAX 160u
++
++#if defined(Y35A_V145_MUTANT_DEFAULT_ON)
++#define Y35A_V145_DEFAULT_ENABLE 1
++#else
++#define Y35A_V145_DEFAULT_ENABLE 0
++#endif
++
++#ifndef Y35A_V145_GPU_ENABLE
++#define Y35A_V145_GPU_ENABLE Y35A_V145_DEFAULT_ENABLE
++#endif
++#ifndef Y35A_V145_SDCC2_ENABLE
++#define Y35A_V145_SDCC2_ENABLE Y35A_V145_DEFAULT_ENABLE
++#endif
++#ifndef Y35A_V145_GPIO38_ENABLE
++#define Y35A_V145_GPIO38_ENABLE Y35A_V145_DEFAULT_ENABLE
++#endif
++
++#if Y35A_V145_GPU_ENABLE != 0 && Y35A_V145_GPU_ENABLE != 1
++#error Y35A_V145_GPU_ENABLE_must_be_zero_or_one
++#endif
++#if Y35A_V145_SDCC2_ENABLE != 0 && Y35A_V145_SDCC2_ENABLE != 1
++#error Y35A_V145_SDCC2_ENABLE_must_be_zero_or_one
++#endif
++#if Y35A_V145_GPIO38_ENABLE != 0 && Y35A_V145_GPIO38_ENABLE != 1
++#error Y35A_V145_GPIO38_ENABLE_must_be_zero_or_one
++#endif
++
++#define Y35A_V145_GPU_GDSCR_PA UINT32_C(0x0185901c)
++#define Y35A_V145_GPU_CBCR_CORE_PA UINT32_C(0x01859020)
++#define Y35A_V145_GPU_CBCR_MEM_PA UINT32_C(0x01859024)
++#define Y35A_V145_GPU_CBCR_IFACE_PA UINT32_C(0x01859028)
++#define Y35A_V145_GPU_RBBM_STATUS_PA UINT32_C(0x01c000c0)
++#define Y35A_V145_GPU_DT_CHIP_ID UINT32_C(0x03000600)
++#define Y35A_V145_GDSC_PWR_ON UINT32_C(0x80000000)
++#define Y35A_V145_GDSC_SW_COLLAPSE UINT32_C(0x00000001)
++#define Y35A_V145_GDSC_HW_CONTROL UINT32_C(0x00000002)
++#define Y35A_V145_CBCR_CLK_OFF UINT32_C(0x80000000)
++#define Y35A_V145_CBCR_CLK_EN UINT32_C(0x00000001)
++
++#define Y35A_V145_SDCC2_CAPABILITIES_HC_PA UINT32_C(0x07864940)
++#define Y35A_V145_SDCC2_PRESENT_STATE_HC_PA UINT32_C(0x07864924)
++#if defined(Y35A_V145_MUTANT_CORE_BASE)
++#define Y35A_V145_SDCC2_CAPABILITIES_READ_PA UINT32_C(0x07864040)
++#define Y35A_V145_SDCC2_PRESENT_STATE_READ_PA UINT32_C(0x07864024)
++#else
++#define Y35A_V145_SDCC2_CAPABILITIES_READ_PA Y35A_V145_SDCC2_CAPABILITIES_HC_PA
++#define Y35A_V145_SDCC2_PRESENT_STATE_READ_PA Y35A_V145_SDCC2_PRESENT_STATE_HC_PA
++#endif
++
++#define Y35A_V145_GPIO38_IN_PA UINT32_C(0x01026004)
++#define Y35A_V145_GPIO38_IN_BIT UINT32_C(0)
++
++enum y35a_v145_status {
++    Y35A_V145_OK = 0,
++    Y35A_V145_CLOSED = -14500,
++    Y35A_V145_BAD_ARGUMENT = -14501,
++    Y35A_V145_ADDRESS_REJECTED = -14502,
++    Y35A_V145_READ_ERROR = -14503,
++    Y35A_V145_GPU_POWER_OFF = -14504,
++    Y35A_V145_GPU_CLOCK_GATED = -14505,
++    Y35A_V145_GPU_CHIP_ID_MISMATCH = -14506,
++    Y35A_V145_LOG_TRUNCATED = -14507
++};
++
++typedef int (*y35a_v145_read32_fn)(void *ctx, uint32_t pa, uint32_t *value);
++
++struct y35a_v145_io {
++    y35a_v145_read32_fn read32;
++    void *ctx;
++    uint32_t dt_chip_id;
++    uint32_t reads;
++#if defined(Y35A_V145_MUTANT_ALLOW_WRITE)
++    void (*write32)(void *ctx, uint32_t pa, uint32_t value);
++#endif
++};
++
++struct y35a_v145_result {
++    int gpu_status;
++    uint32_t gdsc;
++    uint32_t cbcr_core;
++    uint32_t cbcr_mem;
++    uint32_t cbcr_iface;
++    uint32_t rbbm_status;
++    int sdcc2_status;
++    uint32_t capabilities;
++    uint32_t present_state;
++    int gpio38_status;
++    uint32_t gpio38_level;
++};
++
++static inline int y35a_v145_read_allowed(uint32_t pa)
++{
++    switch (pa) {
++    case Y35A_V145_GPU_GDSCR_PA:
++    case Y35A_V145_GPU_CBCR_CORE_PA:
++    case Y35A_V145_GPU_CBCR_MEM_PA:
++    case Y35A_V145_GPU_CBCR_IFACE_PA:
++    case Y35A_V145_GPU_RBBM_STATUS_PA:
++    case Y35A_V145_SDCC2_CAPABILITIES_HC_PA:
++    case Y35A_V145_SDCC2_PRESENT_STATE_HC_PA:
++    case Y35A_V145_GPIO38_IN_PA:
++        return 1;
++    default:
++        return 0;
++    }
++}
++
++static inline int y35a_v145_rd32(struct y35a_v145_io *io, uint32_t pa, uint32_t *value)
++{
++    if (io == NULL || io->read32 == NULL || value == NULL) {
++        return Y35A_V145_BAD_ARGUMENT;
++    }
++    if (!y35a_v145_read_allowed(pa)) {
++        return Y35A_V145_ADDRESS_REJECTED;
++    }
++    io->reads += 1u;
++    if (io->read32(io->ctx, pa, value) != 0) {
++        return Y35A_V145_READ_ERROR;
++    }
++    return Y35A_V145_OK;
++}
++
++static inline void y35a_v145_result_clear(struct y35a_v145_result *out)
++{
++    out->gpu_status = Y35A_V145_CLOSED;
++    out->gdsc = 0u;
++    out->cbcr_core = 0u;
++    out->cbcr_mem = 0u;
++    out->cbcr_iface = 0u;
++    out->rbbm_status = 0u;
++    out->sdcc2_status = Y35A_V145_CLOSED;
++    out->capabilities = 0u;
++    out->present_state = 0u;
++    out->gpio38_status = Y35A_V145_CLOSED;
++    out->gpio38_level = 0u;
++}
++
++static inline int y35a_v145_gpu_gdsc_ready(uint32_t gdsc)
++{
++    return ((gdsc & Y35A_V145_GDSC_PWR_ON) != 0u &&
++            (gdsc & Y35A_V145_GDSC_SW_COLLAPSE) == 0u &&
++            (gdsc & Y35A_V145_GDSC_HW_CONTROL) == 0u) ? 1 : 0;
++}
++
++static inline int y35a_v145_cbcr_running(uint32_t cbcr)
++{
++    return ((cbcr & Y35A_V145_CBCR_CLK_OFF) == 0u &&
++            (cbcr & Y35A_V145_CBCR_CLK_EN) != 0u) ? 1 : 0;
++}
++
++static inline int y35a_v145_gpu_probe(struct y35a_v145_io *io, struct y35a_v145_result *out)
++{
++    if (out == NULL) {
++        return Y35A_V145_BAD_ARGUMENT;
++    }
++    out->gpu_status = Y35A_V145_CLOSED;
++    (void)io;
++#if Y35A_V145_GPU_ENABLE == 1
++    int rc;
++    if (io == NULL) {
++        out->gpu_status = Y35A_V145_BAD_ARGUMENT;
++        return out->gpu_status;
++    }
++    if (io->dt_chip_id != Y35A_V145_GPU_DT_CHIP_ID) {
++        out->gpu_status = Y35A_V145_GPU_CHIP_ID_MISMATCH;
++        return out->gpu_status;
++    }
++#if defined(Y35A_V145_MUTANT_UNGATED_GPU)
++    rc = y35a_v145_rd32(io, Y35A_V145_GPU_RBBM_STATUS_PA, &out->rbbm_status);
++    out->gpu_status = rc;
++    return rc;
++#else
++    rc = y35a_v145_rd32(io, Y35A_V145_GPU_GDSCR_PA, &out->gdsc);
++    if (rc != Y35A_V145_OK) {
++        out->gpu_status = rc;
++        return rc;
++    }
++    if (!y35a_v145_gpu_gdsc_ready(out->gdsc)) {
++        out->gpu_status = Y35A_V145_GPU_POWER_OFF;
++        return out->gpu_status;
++    }
++    rc = y35a_v145_rd32(io, Y35A_V145_GPU_CBCR_CORE_PA, &out->cbcr_core);
++    if (rc != Y35A_V145_OK) {
++        out->gpu_status = rc;
++        return rc;
++    }
++    rc = y35a_v145_rd32(io, Y35A_V145_GPU_CBCR_MEM_PA, &out->cbcr_mem);
++    if (rc != Y35A_V145_OK) {
++        out->gpu_status = rc;
++        return rc;
++    }
++    rc = y35a_v145_rd32(io, Y35A_V145_GPU_CBCR_IFACE_PA, &out->cbcr_iface);
++    if (rc != Y35A_V145_OK) {
++        out->gpu_status = rc;
++        return rc;
++    }
++    if (!y35a_v145_cbcr_running(out->cbcr_core) ||
++        !y35a_v145_cbcr_running(out->cbcr_mem) ||
++        !y35a_v145_cbcr_running(out->cbcr_iface)) {
++        out->gpu_status = Y35A_V145_GPU_CLOCK_GATED;
++        return out->gpu_status;
++    }
++    rc = y35a_v145_rd32(io, Y35A_V145_GPU_RBBM_STATUS_PA, &out->rbbm_status);
++    out->gpu_status = rc;
++    return rc;
++#endif
++#endif
++    return out->gpu_status;
++}
++
++static inline int y35a_v145_sdcc2_probe(struct y35a_v145_io *io, struct y35a_v145_result *out)
++{
++    if (out == NULL) {
++        return Y35A_V145_BAD_ARGUMENT;
++    }
++    out->sdcc2_status = Y35A_V145_CLOSED;
++    (void)io;
++#if Y35A_V145_SDCC2_ENABLE == 1
++    int rc;
++    if (io == NULL) {
++        out->sdcc2_status = Y35A_V145_BAD_ARGUMENT;
++        return out->sdcc2_status;
++    }
++#if defined(Y35A_V145_MUTANT_ALLOW_WRITE)
++    if (io->write32 != NULL) {
++        io->write32(io->ctx, Y35A_V145_SDCC2_CAPABILITIES_READ_PA, 0u);
++    }
++#endif
++    rc = y35a_v145_rd32(io, Y35A_V145_SDCC2_CAPABILITIES_READ_PA, &out->capabilities);
++    if (rc != Y35A_V145_OK) {
++        out->sdcc2_status = rc;
++        return rc;
++    }
++    rc = y35a_v145_rd32(io, Y35A_V145_SDCC2_PRESENT_STATE_READ_PA, &out->present_state);
++    out->sdcc2_status = rc;
++    return rc;
++#endif
++    return out->sdcc2_status;
++}
++
++static inline int y35a_v145_gpio38_probe(struct y35a_v145_io *io, struct y35a_v145_result *out)
++{
++    if (out == NULL) {
++        return Y35A_V145_BAD_ARGUMENT;
++    }
++    out->gpio38_status = Y35A_V145_CLOSED;
++    (void)io;
++#if Y35A_V145_GPIO38_ENABLE == 1
++    uint32_t word = 0u;
++    int rc;
++    if (io == NULL) {
++        out->gpio38_status = Y35A_V145_BAD_ARGUMENT;
++        return out->gpio38_status;
++    }
++    rc = y35a_v145_rd32(io, Y35A_V145_GPIO38_IN_PA, &word);
++    if (rc != Y35A_V145_OK) {
++        out->gpio38_status = rc;
++        return rc;
++    }
++    out->gpio38_level = (word >> Y35A_V145_GPIO38_IN_BIT) & 1u;
++    out->gpio38_status = Y35A_V145_OK;
++#endif
++    return out->gpio38_status;
++}
++
++static inline int y35a_v145_run(struct y35a_v145_io *io, struct y35a_v145_result *out)
++{
++    if (io == NULL || out == NULL) {
++        return Y35A_V145_BAD_ARGUMENT;
++    }
++    y35a_v145_result_clear(out);
++    (void)y35a_v145_gpu_probe(io, out);
++    (void)y35a_v145_sdcc2_probe(io, out);
++    (void)y35a_v145_gpio38_probe(io, out);
++    return Y35A_V145_OK;
++}
++
++static inline int y35a_v145_format_line(char *buffer, size_t capacity, const struct y35a_v145_result *in)
++{
++    int written;
++    if (buffer == NULL || in == NULL || capacity == 0u) {
++        return Y35A_V145_BAD_ARGUMENT;
++    }
++    written = snprintf(buffer, capacity,
++                       "v145 gpu=%d gdsc=%08x rbbm=%08x sd=%d caps=%08x ps=%08x gpio=%d lvl=%u",
++                       in->gpu_status, (unsigned)in->gdsc, (unsigned)in->rbbm_status,
++                       in->sdcc2_status, (unsigned)in->capabilities, (unsigned)in->present_state,
++                       in->gpio38_status, (unsigned)in->gpio38_level);
++    if (written < 0) {
++        return Y35A_V145_BAD_ARGUMENT;
++    }
++    if ((size_t)written >= capacity || (size_t)written > Y35A_V145_LOG_MAX) {
++        return Y35A_V145_LOG_TRUNCATED;
++    }
++    return written;
++}
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/bsd/kern/y35a_live55_hw_probes_v1.h b/bsd/kern/y35a_live55_hw_probes_v1.h
+new file mode 100644
+index 000000000000..6ec130f2046a
+--- /dev/null
++++ b/bsd/kern/y35a_live55_hw_probes_v1.h
+@@ -0,0 +1,397 @@
++/*
++ * y35a_live55_hw_probes_v1.h
++ *
++ * order 177: boot-once, read-only hardware probes for PD1502 (vivo Y35A,
++ * MSM8916). All default off. silicon_verified_total = 0: host-tested only.
++ *
++ * Gates (all default closed):
++ *   compile  Y35A_L55_HW_PROBES_ENABLE == 1
++ *   boot     exactly one token y35a_l55=<decimal 1..15>
++ *     0x1  CCI0: four camera clock words; CCI HW_VERSION only if all four
++ *          run; then the S5K5E2 chip-ID probe, which refuses (see below)
++ *     0x2  SDCC2: AHB and apps clock words; HC CAPABILITIES and
++ *          PRESENT_STATE only if both clocks run
++ *     0x4  GPIO38 raw input level (TF card detect, polarity unverified)
++ *     0x8  GPU: GDSCR, then three OXILI clock words, then RBBM_STATUS, each
++ *          step only if the previous one shows power and clock on
++ *
++ * No struct used here has a write callback and the MMIO adapter has no store.
++ *
++ * S5K5E2: nothing in this kernel powers the sensor, starts MCLK or drives the
++ * CCI queues, and the ID register is unverified. The probe is therefore given
++ * mclk_hz=0, power_attested=0 and id_source_verified=0. It returns -5423 with
++ * zero reads. No chip ID can come out of this build.
++ *
++ * The GPU chip ID is the device-tree constant 0x03000600, not a register read.
++ *
++ * Added addresses: GCC offsets from Linux v6.12 gcc-msm8916.c (base
++ * 0x01800000); CCI base and HW_VERSION from msm8916.dtsi and i2c-qcom-cci.c.
++ */
++#ifndef Y35A_LIVE55_HW_PROBES_V1_H
++#define Y35A_LIVE55_HW_PROBES_V1_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef Y35A_L55_HW_PROBES_ENABLE
++#define Y35A_L55_HW_PROBES_ENABLE 0
++#endif
++#if Y35A_L55_HW_PROBES_ENABLE != 0 && Y35A_L55_HW_PROBES_ENABLE != 1
++#error "Y35A_L55_HW_PROBES_ENABLE must be 0 or 1"
++#endif
++
++#define Y35A_S5K5E2_CCI0_RO_PROBE_V144_ENABLED Y35A_L55_HW_PROBES_ENABLE
++#define Y35A_V145_GPU_ENABLE Y35A_L55_HW_PROBES_ENABLE
++#define Y35A_V145_SDCC2_ENABLE Y35A_L55_HW_PROBES_ENABLE
++#define Y35A_V145_GPIO38_ENABLE Y35A_L55_HW_PROBES_ENABLE
++
++/* The two verified headers are taken as they are. With their gates open they
++ * declare after statements and keep an unreachable fallback return, which the
++ * kernel's -Weverything -Werror would reject. */
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeclaration-after-statement"
++#pragma clang diagnostic ignored "-Wunreachable-code"
++#include "y35a_s5k5e2_cci0_ro_probe_v144.h"
++#include "y35a_gpu_sdcc2_live_ro_probe_v145.h"
++#pragma clang diagnostic pop
++
++#define Y35A_L55_KEY "y35a_l55"
++#define Y35A_L55_MASK_CCI    0x1u
++#define Y35A_L55_MASK_SDCC2  0x2u
++#define Y35A_L55_MASK_GPIO38 0x4u
++#define Y35A_L55_MASK_GPU    0x8u
++#define Y35A_L55_MASK_MAX    0xfu
++
++#define Y35A_L55_ERR_SDCC2_CLOCK (-5730) /* AHB or apps branch not running */
++
++#define Y35A_L55_SDCC2_APPS_CBCR      0x01843018u
++#define Y35A_L55_SDCC2_AHB_CBCR       0x0184301cu
++#define Y35A_L55_CAMSS_CCI_CBCR       0x01851018u
++#define Y35A_L55_CAMSS_CCI_AHB_CBCR   0x0185101cu
++#define Y35A_L55_CAMSS_TOP_AHB_CBCR   0x01856004u
++#define Y35A_L55_CAMSS_AHB_CBCR       0x0185a014u
++#define Y35A_L55_CCI_HW_VERSION       0x01b0c000u
++#define Y35A_L55_CBCR_ENABLE          0x00000001u
++#define Y35A_L55_CBCR_CLK_OFF         0x80000000u
++
++#define Y35A_L55_LINE_CAP 121u /* 120 characters, the diag emit limit */
++
++typedef struct y35a_l55_ops {
++    void *ctx;
++    /* Physical address, 32 bit. Return 0 only when the load was made. */
++    int (*read32)(void *ctx, uint32_t pa, uint32_t *value);
++    void (*emit)(void *ctx, const char *line);
++} y35a_l55_ops_t;
++
++/* Every load goes through here, so a printed word is always one that was read. */
++typedef struct y35a_l55_io {
++    const y35a_l55_ops_t *ops;
++    uint32_t seen; /* one bit per allowed address */
++} y35a_l55_io_t;
++
++typedef struct y35a_l55_word {
++    char text[9];
++} y35a_l55_word_t;
++
++/* ---- boot token ---------------------------------------------------------- */
++static inline int y35a_l55_space(char c)
++{
++    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
++}
++
++/* N is 1..15 in decimal without a leading zero. Any duplicate, malformed or
++ * unterminated form closes every probe. */
++static inline uint32_t y35a_l55_mask(const char *args, size_t size)
++{
++    static const char key[] = Y35A_L55_KEY;
++    const size_t key_size = sizeof(key) - 1u;
++    size_t i = 0u;
++    uint32_t found = 0u;
++    unsigned matches = 0u;
++    size_t end = 0u;
++
++    if (args == NULL) return 0u;
++    while (end < size && args[end] != '\0') ++end;
++    if (end == size) return 0u;
++    while (i < end) {
++        size_t start;
++        size_t n;
++        size_t j;
++        uint32_t value = 0u;
++
++        if (y35a_l55_space(args[i])) {
++            ++i;
++            continue;
++        }
++        start = i;
++        while (i < end && !y35a_l55_space(args[i])) ++i;
++        n = i - start;
++        if (n < key_size) continue;
++        for (j = 0u; j < key_size && args[start + j] == key[j]; ++j) {}
++        if (j != key_size) continue;
++        if (n != key_size && args[start + key_size] != '=') continue;
++        if (++matches != 1u) return 0u;
++        if (n < key_size + 2u || n > key_size + 3u) return 0u;
++        if (args[start + key_size + 1u] == '0') return 0u;
++        for (j = key_size + 1u; j < n; ++j) {
++            const char c = args[start + j];
++            if (c < '0' || c > '9') return 0u;
++            value = value * 10u + (uint32_t)(c - '0');
++        }
++        if (value > Y35A_L55_MASK_MAX) return 0u;
++        found = value;
++    }
++    return matches == 1u ? found : 0u;
++}
++
++typedef int (*y35a_l55_parse_fn)(const char *name, void *value, int max_value);
++
++/* The strict token and the kernel parser must give the same value. */
++static inline uint32_t y35a_l55_mask_agreed(const char *args, size_t size,
++                                            y35a_l55_parse_fn parse)
++{
++    uint32_t strict;
++    uint32_t value = 0u;
++
++    if (parse == NULL) return 0u;
++    strict = y35a_l55_mask(args, size);
++    if (strict == 0u) return 0u;
++    if (!parse(Y35A_L55_KEY, &value, (int)sizeof(value))) return 0u;
++    return value == strict ? strict : 0u;
++}
++
++/* ---- read path ----------------------------------------------------------- */
++/* Bit index of an allowed address, -1 for everything else. */
++static inline int y35a_l55_slot(uint32_t pa)
++{
++    static const uint32_t allowed[] = {
++        Y35A_L55_SDCC2_APPS_CBCR,
++        Y35A_L55_SDCC2_AHB_CBCR,
++        Y35A_L55_CAMSS_CCI_CBCR,
++        Y35A_L55_CAMSS_CCI_AHB_CBCR,
++        Y35A_L55_CAMSS_TOP_AHB_CBCR,
++        Y35A_L55_CAMSS_AHB_CBCR,
++        Y35A_L55_CCI_HW_VERSION,
++        Y35A_V145_GPU_GDSCR_PA,
++        Y35A_V145_GPU_CBCR_CORE_PA,
++        Y35A_V145_GPU_CBCR_MEM_PA,
++        Y35A_V145_GPU_CBCR_IFACE_PA,
++        Y35A_V145_GPU_RBBM_STATUS_PA,
++        Y35A_V145_SDCC2_CAPABILITIES_HC_PA,
++        Y35A_V145_SDCC2_PRESENT_STATE_HC_PA,
++        Y35A_V145_GPIO38_IN_PA,
++    };
++    uint32_t i;
++
++    for (i = 0u; i < sizeof(allowed) / sizeof(allowed[0]); ++i) {
++        if (allowed[i] == pa) return (int)i;
++    }
++    return -1;
++}
++
++static inline int y35a_l55_read32(void *ctx, uint32_t pa, uint32_t *value)
++{
++    y35a_l55_io_t *io = (y35a_l55_io_t *)ctx;
++    const int slot = y35a_l55_slot(pa);
++
++    if (slot < 0) return -1;
++    if (io->ops->read32(io->ops->ctx, pa, value) != 0) return -1;
++    io->seen |= 1u << (uint32_t)slot;
++    return 0;
++}
++
++static inline int y35a_l55_seen(const y35a_l55_io_t *io, uint32_t pa)
++{
++    const int slot = y35a_l55_slot(pa);
++
++    return slot >= 0 && (io->seen & (1u << (uint32_t)slot)) != 0u;
++}
++
++/* "--------" is never printed for a word that was loaded. */
++static inline y35a_l55_word_t y35a_l55_hex(int have, uint32_t value)
++{
++    y35a_l55_word_t w = {{'-', '-', '\0', 0, 0, 0, 0, 0, 0}};
++
++    if (have) (void)snprintf(w.text, sizeof(w.text), "%08x", (unsigned)value);
++    return w;
++}
++
++static inline int y35a_l55_clock_running(int have, uint32_t cbcr)
++{
++    return have && (cbcr & Y35A_L55_CBCR_CLK_OFF) == 0u &&
++           (cbcr & Y35A_L55_CBCR_ENABLE) != 0u;
++}
++
++/* ---- CCI0 ---------------------------------------------------------------- */
++__attribute__((noinline, unused)) static void
++y35a_l55_cci(const y35a_l55_ops_t *ops)
++{
++    static const uint32_t clocks[4] = {
++        Y35A_L55_CAMSS_TOP_AHB_CBCR,
++        Y35A_L55_CAMSS_CCI_AHB_CBCR,
++        Y35A_L55_CAMSS_CCI_CBCR,
++        Y35A_L55_CAMSS_AHB_CBCR,
++    };
++    y35a_l55_io_t io = {ops, 0u};
++    y35a_s5k5e2_cci0_ro_req_t req = {
++        Y35A_S5K5E2_CCI0_RO_CCI0_BASE, Y35A_S5K5E2_CCI0_RO_MASTER,
++        Y35A_S5K5E2_CCI0_RO_SLAVE_W8, 0u /* MCLK not started */,
++        Y35A_S5K5E2_CCI0_RO_MCLK_GPIO, 0u /* not powered */,
++        0u /* ID register unverified */};
++    y35a_s5k5e2_cci0_ro_result_t res;
++    uint32_t word[4] = {0u, 0u, 0u, 0u};
++    int have[4] = {0, 0, 0, 0};
++    uint32_t hw = 0u;
++    int running = 1;
++    uint32_t i;
++    char line[Y35A_L55_LINE_CAP];
++
++    for (i = 0u; i < 4u; ++i) {
++        have[i] = y35a_l55_read32(&io, clocks[i], &word[i]) == 0;
++        if (!y35a_l55_clock_running(have[i], word[i])) running = 0;
++    }
++    if (running) (void)y35a_l55_read32(&io, Y35A_L55_CCI_HW_VERSION, &hw);
++    (void)y35a_s5k5e2_cci0_ro_probe(&req, NULL, NULL, &res);
++    (void)snprintf(line, sizeof(line),
++                   "Y35A-CCI0: rc=%d reads=%u id=none top=%s cciahb=%s cci=%s camahb=%s hw=%s",
++                   res.rc, (unsigned)res.reads,
++                   y35a_l55_hex(have[0], word[0]).text,
++                   y35a_l55_hex(have[1], word[1]).text,
++                   y35a_l55_hex(have[2], word[2]).text,
++                   y35a_l55_hex(have[3], word[3]).text,
++                   y35a_l55_hex(y35a_l55_seen(&io, Y35A_L55_CCI_HW_VERSION), hw).text);
++    ops->emit(ops->ctx, line);
++}
++
++/* ---- SDCC2 and GPIO38 ---------------------------------------------------- */
++__attribute__((noinline, unused)) static void
++y35a_l55_sdcc2(const y35a_l55_ops_t *ops, uint32_t mask)
++{
++    y35a_l55_io_t io = {ops, 0u};
++    struct y35a_v145_io v145 = {y35a_l55_read32, &io, Y35A_V145_GPU_DT_CHIP_ID, 0u};
++    struct y35a_v145_result res;
++    uint32_t ahb = 0u;
++    uint32_t apps = 0u;
++    int have_ahb = 0;
++    int have_apps = 0;
++    const char *level = "-";
++    char line[Y35A_L55_LINE_CAP];
++
++    y35a_v145_result_clear(&res);
++    if ((mask & Y35A_L55_MASK_SDCC2) != 0u) {
++        have_ahb = y35a_l55_read32(&io, Y35A_L55_SDCC2_AHB_CBCR, &ahb) == 0;
++        have_apps = y35a_l55_read32(&io, Y35A_L55_SDCC2_APPS_CBCR, &apps) == 0;
++        /* An unclocked HC load can hang the bus: both branches or nothing. */
++        if (y35a_l55_clock_running(have_ahb, ahb) &&
++            y35a_l55_clock_running(have_apps, apps)) {
++            (void)y35a_v145_sdcc2_probe(&v145, &res);
++        } else {
++            res.sdcc2_status = Y35A_L55_ERR_SDCC2_CLOCK;
++        }
++    }
++    if ((mask & Y35A_L55_MASK_GPIO38) != 0u &&
++        y35a_v145_gpio38_probe(&v145, &res) == Y35A_V145_OK) {
++        level = res.gpio38_level != 0u ? "1" : "0";
++    }
++    (void)snprintf(line, sizeof(line),
++                   "Y35A-SDCC2: rc=%d ahb=%s apps=%s caps=%s ps=%s gpio38=%d lvl=%s",
++                   res.sdcc2_status,
++                   y35a_l55_hex(have_ahb, ahb).text,
++                   y35a_l55_hex(have_apps, apps).text,
++                   y35a_l55_hex(y35a_l55_seen(&io, Y35A_V145_SDCC2_CAPABILITIES_HC_PA),
++                                res.capabilities).text,
++                   y35a_l55_hex(y35a_l55_seen(&io, Y35A_V145_SDCC2_PRESENT_STATE_HC_PA),
++                                res.present_state).text,
++                   res.gpio38_status, level);
++    ops->emit(ops->ctx, line);
++}
++
++/* ---- GPU ----------------------------------------------------------------- */
++__attribute__((noinline, unused)) static void
++y35a_l55_gpu(const y35a_l55_ops_t *ops)
++{
++    y35a_l55_io_t io = {ops, 0u};
++    struct y35a_v145_io v145 = {y35a_l55_read32, &io, Y35A_V145_GPU_DT_CHIP_ID, 0u};
++    struct y35a_v145_result res;
++    char line[Y35A_L55_LINE_CAP];
++
++    y35a_v145_result_clear(&res);
++    (void)y35a_v145_gpu_probe(&v145, &res);
++    (void)snprintf(line, sizeof(line),
++                   "Y35A-GPU: rc=%d gdsc=%s core=%s mem=%s iface=%s rbbm=%s dtid=%08x",
++                   res.gpu_status,
++                   y35a_l55_hex(y35a_l55_seen(&io, Y35A_V145_GPU_GDSCR_PA), res.gdsc).text,
++                   y35a_l55_hex(y35a_l55_seen(&io, Y35A_V145_GPU_CBCR_CORE_PA),
++                                res.cbcr_core).text,
++                   y35a_l55_hex(y35a_l55_seen(&io, Y35A_V145_GPU_CBCR_MEM_PA),
++                                res.cbcr_mem).text,
++                   y35a_l55_hex(y35a_l55_seen(&io, Y35A_V145_GPU_CBCR_IFACE_PA),
++                                res.cbcr_iface).text,
++                   y35a_l55_hex(y35a_l55_seen(&io, Y35A_V145_GPU_RBBM_STATUS_PA),
++                                res.rbbm_status).text,
++                   (unsigned)Y35A_V145_GPU_DT_CHIP_ID);
++    ops->emit(ops->ctx, line);
++}
++
++/* Run what the mask asks for, one line per group. The GPU runs last so that
++ * the other lines are already recorded before the deepest read. */
++__attribute__((noinline, unused)) static void
++y35a_l55_run(const y35a_l55_ops_t *ops, uint32_t mask)
++{
++#if Y35A_L55_HW_PROBES_ENABLE != 1
++    (void)ops;
++    (void)mask;
++#else
++    if (ops == NULL || ops->read32 == NULL || ops->emit == NULL) return;
++    if (mask == 0u || mask > Y35A_L55_MASK_MAX) return;
++    if ((mask & Y35A_L55_MASK_CCI) != 0u) y35a_l55_cci(ops);
++    if ((mask & (Y35A_L55_MASK_SDCC2 | Y35A_L55_MASK_GPIO38)) != 0u) {
++        y35a_l55_sdcc2(ops, mask);
++    }
++    if ((mask & Y35A_L55_MASK_GPU) != 0u) y35a_l55_gpu(ops);
++#endif
++}
++
++/* ---- MMIO adapter --------------------------------------------------------
++ * Loads only. One mapping per 4 KiB page through the caller's ml_io_map
++ * wrapper. Host tests replace the load macro; the kernel keeps it. */
++#ifndef Y35A_L55_LOAD32
++#define Y35A_L55_LOAD32(va) (*(const volatile uint32_t *)(va))
++#endif
++
++#define Y35A_L55_PAGES 12u /* 9 are needed */
++
++typedef uintptr_t (*y35a_l55_map_fn)(uint32_t phys, uint32_t size);
++
++typedef struct y35a_l55_mmio {
++    y35a_l55_map_fn map;
++    uint32_t pa[Y35A_L55_PAGES];
++    uintptr_t va[Y35A_L55_PAGES];
++    uint32_t count;
++} y35a_l55_mmio_t;
++
++static inline int y35a_l55_mmio_read32(void *ctx, uint32_t pa, uint32_t *value)
++{
++    y35a_l55_mmio_t *m = (y35a_l55_mmio_t *)ctx;
++    const uint32_t page = pa & ~0xfffu;
++    uintptr_t base = 0u;
++    uint32_t i;
++
++    if (m == NULL || m->map == NULL || value == NULL || (pa & 3u) != 0u) return -1;
++    if (y35a_l55_slot(pa) < 0) return -1;
++    for (i = 0u; i < m->count; ++i) {
++        if (m->pa[i] == page) base = m->va[i];
++    }
++    if (base == 0u) {
++        if (m->count >= Y35A_L55_PAGES) return -1;
++        base = m->map(page, 0x1000u);
++        if (base == 0u) return -1;
++        m->pa[m->count] = page;
++        m->va[m->count] = base;
++        ++m->count;
++    }
++    *value = Y35A_L55_LOAD32(base + (pa & 0xfffu));
++    return 0;
++}
++
++#endif /* Y35A_LIVE55_HW_PROBES_V1_H */
+diff --git a/bsd/kern/y35a_s5k5e2_cci0_ro_probe_v144.h b/bsd/kern/y35a_s5k5e2_cci0_ro_probe_v144.h
+new file mode 100644
+index 000000000000..33e0639f93c1
+--- /dev/null
++++ b/bsd/kern/y35a_s5k5e2_cci0_ro_probe_v144.h
+@@ -0,0 +1,274 @@
++/*
++ * y35a_s5k5e2_cci0_ro_probe_v144.h
++ *
++ * Read-only chip-ID probe for the PD1502 (vivo Y35A) front sensor S5K5E2
++ * (truly_s5k5e2, qcom,eeprom@2 on qcom,camera@1).
++ *
++ * Fixed target, taken from the PD1502 QCDT extract and the v144 r15 overlay:
++ *   CCI0 base 0x01b0c000, master 0 only.
++ *   Slave 0x20 as the 8-bit write form (DTS value 32), 7-bit bus address 0x10.
++ *   MCLK 23880000 Hz with tolerance +/-1000 Hz on GPIO27 (CAMIF_MCLK).
++ *
++ * Gate: Y35A_S5K5E2_CCI0_RO_PROBE_V144_ENABLED defaults to 0. With the gate
++ * closed the probe returns Y35A_S5K5E2_CCI0_RO_ERR_DISABLED before any callback.
++ *
++ * Read-only contract:
++ *   - Only registers 0x0000 and 0x0001 may be read, one byte per transaction.
++ *   - Every transaction passes y35a_s5k5e2_cci0_ro_txn_allowed(). A write
++ *     (is_write != 0) is refused. This header has no write callback.
++ *   - This header never drives GPIO, rails or MCLK. It only checks that the
++ *     caller attested an externally sequenced power and clock state with these
++ *     exact values.
++ *   - The host read callback performs the CCI I2C read. Any CCI queue or command
++ *     register write made there belongs to that callback and is UNVERIFIED on silicon.
++ *
++ * Expected ID 0x5E20 and ID registers 0x0000/0x0001 are UNVERIFIED_EXTERNAL_MISSING
++ * on PD1502. ok=1 is possible only when id_source_verified == 1.
++ * Freestanding: C11 and C++17, includes only <stddef.h> and <stdint.h>.
++ * silicon_verified_total is 0 by design.
++ */
++#ifndef Y35A_S5K5E2_CCI0_RO_PROBE_V144_H
++#define Y35A_S5K5E2_CCI0_RO_PROBE_V144_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#ifndef Y35A_S5K5E2_CCI0_RO_PROBE_V144_ENABLED
++#define Y35A_S5K5E2_CCI0_RO_PROBE_V144_ENABLED 0
++#endif
++#if Y35A_S5K5E2_CCI0_RO_PROBE_V144_ENABLED != 0 && \
++    Y35A_S5K5E2_CCI0_RO_PROBE_V144_ENABLED != 1
++#error Y35A_S5K5E2_CCI0_RO_PROBE_V144_ENABLED_must_be_zero_or_one
++#endif
++
++#if defined(__GNUC__) || defined(__clang__)
++#define Y35A_S5K5E2_CCI0_RO_API static inline __attribute__((unused))
++#else
++#define Y35A_S5K5E2_CCI0_RO_API static inline
++#endif
++
++#define Y35A_S5K5E2_CCI0_RO_CCI0_BASE ((uint32_t)0x01b0c000u)
++#define Y35A_S5K5E2_CCI0_RO_MASTER ((uint32_t)0u)
++#define Y35A_S5K5E2_CCI0_RO_SLAVE_W8 ((uint32_t)0x20u)
++#define Y35A_S5K5E2_CCI0_RO_SLAVE_R7 ((uint32_t)0x10u)
++#define Y35A_S5K5E2_CCI0_RO_MCLK_HZ ((uint32_t)23880000u)
++#define Y35A_S5K5E2_CCI0_RO_MCLK_TOL_HZ ((uint32_t)1000u)
++#define Y35A_S5K5E2_CCI0_RO_MCLK_GPIO ((uint32_t)27u)
++#define Y35A_S5K5E2_CCI0_RO_REG_ID_HI ((uint16_t)0x0000u)
++#define Y35A_S5K5E2_CCI0_RO_REG_ID_LO ((uint16_t)0x0001u)
++#define Y35A_S5K5E2_CCI0_RO_EXPECT_ID ((uint32_t)0x5E20u)
++#define Y35A_S5K5E2_CCI0_RO_SUMMARY_MAX ((size_t)160u)
++
++#define Y35A_S5K5E2_CCI0_RO_OK ((int)0)
++#define Y35A_S5K5E2_CCI0_RO_ERR_DISABLED ((int)-5420)
++#define Y35A_S5K5E2_CCI0_RO_ERR_ARG ((int)-5421)
++#define Y35A_S5K5E2_CCI0_RO_ERR_UNVERIFIED ((int)-5422)
++#define Y35A_S5K5E2_CCI0_RO_ERR_CLOCK ((int)-5423)
++#define Y35A_S5K5E2_CCI0_RO_ERR_PIN ((int)-5424)
++#define Y35A_S5K5E2_CCI0_RO_ERR_POWER ((int)-5425)
++#define Y35A_S5K5E2_CCI0_RO_ERR_WRITE ((int)-5426)
++#define Y35A_S5K5E2_CCI0_RO_ERR_READ ((int)-5427)
++#define Y35A_S5K5E2_CCI0_RO_ERR_ID ((int)-5428)
++#define Y35A_S5K5E2_CCI0_RO_ERR_MISMATCH ((int)-5429)
++
++typedef struct y35a_s5k5e2_cci0_ro_req {
++    uint32_t cci_base;
++    uint32_t cci_master;
++    uint32_t slave_w8;
++    uint32_t mclk_hz;
++    uint32_t mclk_gpio;
++    uint32_t power_attested;
++    uint32_t id_source_verified;
++} y35a_s5k5e2_cci0_ro_req_t;
++
++typedef struct y35a_s5k5e2_cci0_ro_txn {
++    uint32_t is_write;
++    uint32_t slave_r7;
++    uint16_t reg;
++    uint32_t len;
++} y35a_s5k5e2_cci0_ro_txn_t;
++
++typedef int (*y35a_s5k5e2_cci0_ro_read_fn)(
++    void *cookie, const y35a_s5k5e2_cci0_ro_txn_t *txn, uint8_t *out);
++
++typedef struct y35a_s5k5e2_cci0_ro_result {
++    int rc;
++    uint32_t gate;
++    uint32_t reads;
++    uint32_t have_id;
++    uint32_t id;
++    uint32_t ok;
++} y35a_s5k5e2_cci0_ro_result_t;
++
++Y35A_S5K5E2_CCI0_RO_API int y35a_s5k5e2_cci0_ro_txn_allowed(
++    const y35a_s5k5e2_cci0_ro_txn_t *txn) {
++    if (txn == NULL) return Y35A_S5K5E2_CCI0_RO_ERR_ARG;
++    if (txn->is_write != 0u) return Y35A_S5K5E2_CCI0_RO_ERR_WRITE;
++    if (txn->slave_r7 != Y35A_S5K5E2_CCI0_RO_SLAVE_R7) return Y35A_S5K5E2_CCI0_RO_ERR_ARG;
++    if (txn->len != 1u) return Y35A_S5K5E2_CCI0_RO_ERR_ARG;
++    if (txn->reg != Y35A_S5K5E2_CCI0_RO_REG_ID_HI &&
++        txn->reg != Y35A_S5K5E2_CCI0_RO_REG_ID_LO) return Y35A_S5K5E2_CCI0_RO_ERR_ARG;
++    return Y35A_S5K5E2_CCI0_RO_OK;
++}
++
++Y35A_S5K5E2_CCI0_RO_API int y35a_s5k5e2_cci0_ro_mclk_in_tol(uint32_t hz) {
++    uint32_t diff = hz > Y35A_S5K5E2_CCI0_RO_MCLK_HZ ?
++        hz - Y35A_S5K5E2_CCI0_RO_MCLK_HZ : Y35A_S5K5E2_CCI0_RO_MCLK_HZ - hz;
++    return diff <= Y35A_S5K5E2_CCI0_RO_MCLK_TOL_HZ;
++}
++
++Y35A_S5K5E2_CCI0_RO_API int y35a_s5k5e2_cci0_ro_req_check(
++    const y35a_s5k5e2_cci0_ro_req_t *req) {
++    if (req == NULL) return Y35A_S5K5E2_CCI0_RO_ERR_ARG;
++    if (req->cci_base != Y35A_S5K5E2_CCI0_RO_CCI0_BASE ||
++        req->cci_master != Y35A_S5K5E2_CCI0_RO_MASTER) return Y35A_S5K5E2_CCI0_RO_ERR_ARG;
++    if (req->slave_w8 != Y35A_S5K5E2_CCI0_RO_SLAVE_W8) return Y35A_S5K5E2_CCI0_RO_ERR_ARG;
++    if (req->mclk_gpio != Y35A_S5K5E2_CCI0_RO_MCLK_GPIO) return Y35A_S5K5E2_CCI0_RO_ERR_PIN;
++    if (!y35a_s5k5e2_cci0_ro_mclk_in_tol(req->mclk_hz)) return Y35A_S5K5E2_CCI0_RO_ERR_CLOCK;
++    if (req->power_attested != 1u) return Y35A_S5K5E2_CCI0_RO_ERR_POWER;
++    if (req->id_source_verified != 1u) return Y35A_S5K5E2_CCI0_RO_ERR_UNVERIFIED;
++    return Y35A_S5K5E2_CCI0_RO_OK;
++}
++
++Y35A_S5K5E2_CCI0_RO_API int y35a_s5k5e2_cci0_ro_finish(
++    y35a_s5k5e2_cci0_ro_result_t *out, int rc) {
++    out->rc = rc;
++    return rc;
++}
++
++Y35A_S5K5E2_CCI0_RO_API int y35a_s5k5e2_cci0_ro_read_one(
++    y35a_s5k5e2_cci0_ro_result_t *out, y35a_s5k5e2_cci0_ro_read_fn read_fn,
++    void *cookie, uint16_t reg, uint8_t *byte) {
++    y35a_s5k5e2_cci0_ro_txn_t txn;
++    int rc;
++    txn.is_write = 0u;
++    txn.slave_r7 = Y35A_S5K5E2_CCI0_RO_SLAVE_R7;
++    txn.reg = reg;
++    txn.len = 1u;
++    rc = y35a_s5k5e2_cci0_ro_txn_allowed(&txn);
++    if (rc != Y35A_S5K5E2_CCI0_RO_OK) return rc;
++    out->reads = out->reads + 1u;
++    if (read_fn(cookie, &txn, byte) != 0) return Y35A_S5K5E2_CCI0_RO_ERR_READ;
++    return Y35A_S5K5E2_CCI0_RO_OK;
++}
++
++Y35A_S5K5E2_CCI0_RO_API int y35a_s5k5e2_cci0_ro_probe(
++    const y35a_s5k5e2_cci0_ro_req_t *req, y35a_s5k5e2_cci0_ro_read_fn read_fn,
++    void *cookie, y35a_s5k5e2_cci0_ro_result_t *out) {
++    uint8_t hi = 0u;
++    uint8_t lo = 0u;
++    uint32_t id = 0u;
++    int rc;
++    if (out == NULL) return Y35A_S5K5E2_CCI0_RO_ERR_ARG;
++    out->rc = Y35A_S5K5E2_CCI0_RO_ERR_DISABLED;
++    out->gate = (uint32_t)Y35A_S5K5E2_CCI0_RO_PROBE_V144_ENABLED;
++    out->reads = 0u;
++    out->have_id = 0u;
++    out->id = 0u;
++    out->ok = 0u;
++    if (Y35A_S5K5E2_CCI0_RO_PROBE_V144_ENABLED == 0) {
++        return Y35A_S5K5E2_CCI0_RO_ERR_DISABLED;
++    }
++    rc = y35a_s5k5e2_cci0_ro_req_check(req);
++    if (rc != Y35A_S5K5E2_CCI0_RO_OK) return y35a_s5k5e2_cci0_ro_finish(out, rc);
++    if (read_fn == NULL) return y35a_s5k5e2_cci0_ro_finish(out, Y35A_S5K5E2_CCI0_RO_ERR_ARG);
++    rc = y35a_s5k5e2_cci0_ro_read_one(out, read_fn, cookie, Y35A_S5K5E2_CCI0_RO_REG_ID_HI, &hi);
++    if (rc != Y35A_S5K5E2_CCI0_RO_OK) return y35a_s5k5e2_cci0_ro_finish(out, rc);
++    rc = y35a_s5k5e2_cci0_ro_read_one(out, read_fn, cookie, Y35A_S5K5E2_CCI0_RO_REG_ID_LO, &lo);
++    if (rc != Y35A_S5K5E2_CCI0_RO_OK) return y35a_s5k5e2_cci0_ro_finish(out, rc);
++    id = ((uint32_t)hi << 8) | (uint32_t)lo;
++    out->have_id = 1u;
++    out->id = id;
++    if (id == 0x0000u || id == 0xFFFFu) return y35a_s5k5e2_cci0_ro_finish(out, Y35A_S5K5E2_CCI0_RO_ERR_ID);
++    if (id != Y35A_S5K5E2_CCI0_RO_EXPECT_ID) return y35a_s5k5e2_cci0_ro_finish(out, Y35A_S5K5E2_CCI0_RO_ERR_MISMATCH);
++    out->ok = 1u;
++    return y35a_s5k5e2_cci0_ro_finish(out, Y35A_S5K5E2_CCI0_RO_OK);
++}
++
++Y35A_S5K5E2_CCI0_RO_API size_t y35a_s5k5e2_cci0_ro_put(
++    char *buf, size_t cap, size_t pos, const char *text) {
++    while (*text != '\0' && pos + 1u < cap) {
++        buf[pos] = *text;
++        pos = pos + 1u;
++        text = text + 1;
++    }
++    return pos;
++}
++
++Y35A_S5K5E2_CCI0_RO_API size_t y35a_s5k5e2_cci0_ro_put_u32(
++    char *buf, size_t cap, size_t pos, uint32_t value) {
++    char digits[12];
++    size_t count = 0u;
++    uint32_t mag = value;
++    do {
++        digits[count] = (char)('0' + (mag % 10u));
++        count = count + 1u;
++        mag = mag / 10u;
++    } while (mag != 0u && count < sizeof digits);
++    while (count > 0u) {
++        char text[2];
++        count = count - 1u;
++        text[0] = digits[count];
++        text[1] = '\0';
++        pos = y35a_s5k5e2_cci0_ro_put(buf, cap, pos, text);
++    }
++    return pos;
++}
++
++Y35A_S5K5E2_CCI0_RO_API size_t y35a_s5k5e2_cci0_ro_put_int(
++    char *buf, size_t cap, size_t pos, int value) {
++    if (value < 0) {
++        pos = y35a_s5k5e2_cci0_ro_put(buf, cap, pos, "-");
++        return y35a_s5k5e2_cci0_ro_put_u32(buf, cap, pos, (uint32_t)(-(value + 1)) + 1u);
++    }
++    return y35a_s5k5e2_cci0_ro_put_u32(buf, cap, pos, (uint32_t)value);
++}
++
++Y35A_S5K5E2_CCI0_RO_API size_t y35a_s5k5e2_cci0_ro_put_hex4(
++    char *buf, size_t cap, size_t pos, uint32_t value) {
++    static const char hex_digits[] = "0123456789ABCDEF";
++    int shift;
++    pos = y35a_s5k5e2_cci0_ro_put(buf, cap, pos, "0x");
++    for (shift = 12; shift >= 0; shift = shift - 4) {
++        char text[2];
++        text[0] = hex_digits[(value >> shift) & 0xFu];
++        text[1] = '\0';
++        pos = y35a_s5k5e2_cci0_ro_put(buf, cap, pos, text);
++    }
++    return pos;
++}
++
++Y35A_S5K5E2_CCI0_RO_API int y35a_s5k5e2_cci0_ro_summary(
++    const y35a_s5k5e2_cci0_ro_result_t *res, char *buf, size_t cap) {
++    size_t pos = 0u;
++    if (res == NULL || buf == NULL || cap < Y35A_S5K5E2_CCI0_RO_SUMMARY_MAX + 1u) {
++        return Y35A_S5K5E2_CCI0_RO_ERR_ARG;
++    }
++    pos = y35a_s5k5e2_cci0_ro_put(buf, cap, pos, "Y35A-CAM: s5k5e2 cci0-ro rc=");
++    pos = y35a_s5k5e2_cci0_ro_put_int(buf, cap, pos, res->rc);
++    pos = y35a_s5k5e2_cci0_ro_put(buf, cap, pos, " gate=");
++    pos = y35a_s5k5e2_cci0_ro_put_u32(buf, cap, pos, res->gate);
++    pos = y35a_s5k5e2_cci0_ro_put(buf, cap, pos, " id=");
++    if (res->have_id != 0u) {
++        pos = y35a_s5k5e2_cci0_ro_put_hex4(buf, cap, pos, res->id);
++    } else {
++        pos = y35a_s5k5e2_cci0_ro_put(buf, cap, pos, "none");
++    }
++    pos = y35a_s5k5e2_cci0_ro_put(buf, cap, pos, " exp=");
++    pos = y35a_s5k5e2_cci0_ro_put_hex4(buf, cap, pos, Y35A_S5K5E2_CCI0_RO_EXPECT_ID);
++    pos = y35a_s5k5e2_cci0_ro_put(buf, cap, pos, " ok=");
++    pos = y35a_s5k5e2_cci0_ro_put_u32(buf, cap, pos, res->ok);
++    pos = y35a_s5k5e2_cci0_ro_put(buf, cap, pos, " silicon=0");
++    buf[pos] = '\0';
++    return (int)pos;
++}
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/osfmk/arm/y35a_earlylog_route_v2_optionb.h b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+index 16d45bb823df..58a8606d79e0 100644
+--- a/osfmk/arm/y35a_earlylog_route_v2_optionb.h
++++ b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+@@ -163,6 +163,10 @@ static const char *const y35a_route_head_prefixes[] = {
+ 	/* One line each per boot (y35a_l53 bits 0x100 and 0x40). */
+ 	"Y35A-SMB358:",
+ 	"Y35A-TFA9897:",
++	/* One line each per boot (y35a_l55 bits 0x1, 0x2/0x4 and 0x8). */
++	"Y35A-CCI0:",
++	"Y35A-SDCC2:",
++	"Y35A-GPU:",
+ 	"JAP1 BEGIN",
+ 	"JAP1 TARGET",
+ 	"JAP1 END",

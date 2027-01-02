@@ -697,6 +697,12 @@
         "path": "patches/xnu/native-y35a-order176-live54-qup46-ro-v144.patch",
         "sha256": "dfac600bb4294f83c8db2365f382a18a20f3d7933e811c29810f8cb44219be87",
         "target_tree": "xnu-source"
+      },
+      {
+        "order": 177,
+        "path": "patches/xnu/native-y35a-order177-live55-hw-probes-ro-v1.patch",
+        "sha256": "15c58a2d263f1261407220e4b9429af7fbac2dd826c24e22057442f9a43ce14e",
+        "target_tree": "xnu-source"
       }
     ],
     "base": "r208-ios12-bringup-v144-dry-run",
@@ -1162,7 +1168,7 @@
       "sha256": "1596e9e26085ef4570a939bb344d2e4b4375851daefc027870aa61403b64cc81",
       "target_tree": "xnu-source"
     },
-    "patch_count": 177,
+    "patch_count": 178,
     "replaces": [],
     "tmark_roles": {
       "0xEF": "stxr_wzr_emul_count",
@@ -2291,6 +2297,12 @@
       "order": 176,
       "path": "patches/xnu/native-y35a-order176-live54-qup46-ro-v144.patch",
       "sha256": "dfac600bb4294f83c8db2365f382a18a20f3d7933e811c29810f8cb44219be87",
+      "target_tree": "xnu-source"
+    },
+    {
+      "order": 177,
+      "path": "patches/xnu/native-y35a-order177-live55-hw-probes-ro-v1.patch",
+      "sha256": "15c58a2d263f1261407220e4b9429af7fbac2dd826c24e22057442f9a43ce14e",
       "target_tree": "xnu-source"
     }
   ],
