@@ -1,0 +1,2310 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index bbd18014b65d..51ca31183f52 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1484,6 +1484,40 @@ y35a_live55_boot_v1(void)
+     (void)y35a_earlylog_diag_set_gate(0);
+ }
+ 
++/* order 178: PM8916 VADC, VM_BMS and USBIN sample. One token, y35a_b56=1;
++ * without it no register is touched. The VADC conversion registers are the
++ * only PMIC writes. */
++#define Y35A_B56_ENABLE 1
++#include "y35a_live56_bms_vadc_v1.h"
++
++static void
++y35a_live56_delay(void *ctx, uint32_t us)
++{
++    (void)ctx;
++    delay((int)us);
++}
++
++__attribute__((noinline)) static void
++y35a_live56_boot_v1(void)
++{
++    static y35a_b56_mmio_t mmio;
++    static y35a_b56_ops_t ops;
++
++    if (!y35a_b56_enabled(PE_boot_args(), BOOT_LINE_LENGTH,
++        y35a_live55_parse_bootarg_cb)) {
++        return;
++    }
++    mmio.map = y35a_live53_bsd_io_map;
++    ops.ctx = &mmio;
++    ops.load32 = y35a_b56_mmio_load32;
++    ops.store32 = y35a_b56_mmio_store32;
++    ops.delay_us = y35a_live56_delay;
++    ops.emit = y35a_live55_emit;
++    (void)y35a_earlylog_diag_set_gate(1);
++    y35a_b56_run(&ops);
++    (void)y35a_earlylog_diag_set_gate(0);
++}
++
+ /* One serialized boot attempt. y35a_l53 bit 0x01 binds GPIO38 (one load).
+  * SPMI observer reads need a CMD store per byte, which is not authorised, so
+  * they are compiled out here. i2c_read8 stays NULL; unbound probes: s=4. */
+@@ -1662,6 +1696,7 @@ bsdinit_task(void)
+ 	y35a_live54_qup46_boot_v144();
+ 	y35a_live51_boot_v144();
+ 	y35a_live55_boot_v1();
++	y35a_live56_boot_v1();
+ #endif
+ 	y35a_m7_boot_dispatch();
+ #endif
+diff --git a/bsd/kern/y35a_live56_bms_vadc_v1.h b/bsd/kern/y35a_live56_bms_vadc_v1.h
+new file mode 100644
+index 000000000000..f7cbd114020d
+--- /dev/null
++++ b/bsd/kern/y35a_live56_bms_vadc_v1.h
+@@ -0,0 +1,898 @@
++/*
++ * y35a_live56_bms_vadc_v1.h
++ *
++ * order 178: one boot-time PM8916 sample on PD1502 (vivo Y35A, MSM8916):
++ * revid, battery presence, USBIN status, VM_BMS result registers and a few
++ * bounded VADC conversions. silicon_verified_total = 0: host-tested only.
++ *
++ * Gates (all default closed):
++ *   compile  Y35A_B56_ENABLE == 1
++ *   boot     exactly one token y35a_b56=1
++ *
++ * What is written:
++ *   - PMIC: VADC conversion registers of 0x3100 only, and only the exact
++ *     (register, value) pairs of y35a_b56_write_allowed(). VM_BMS, charger,
++ *     revid and comp_id are never written.
++ *   - SoC: the arbiter CMD word of one observer channel per PMIC read, and
++ *     CMD plus WDATA0 of the VADC write channel per PMIC write.
++ *
++ * The conversion order, values and EOC test follow the stock PD1502 kernel
++ * (qpnp_vadc_configure, qpnp_vadc_calib_vref/gnd, conv_seq_request). Reference
++ * channels are converted with decimation 1, the others with the DT value 0.
++ * Conversions and conversion math come from the O57 header, which is unchanged.
++ *
++ * Percentages come from the VM_BMS hardware OCV only. The moment and the load
++ * at which that OCV was latched are unknown, so it is calibrated but not
++ * temperature compensated: an estimate (src=ocv-est). Both PD1502 battery
++ * tables are reported; the fitted cell is not identified. Nothing is ever
++ * defaulted, and the terminal voltage is never turned into a percentage.
++ */
++#ifndef Y35A_LIVE56_BMS_VADC_V1_H
++#define Y35A_LIVE56_BMS_VADC_V1_H
++
++#include <stddef.h>
++#include <stdint.h>
++#if defined(KERNEL)
++#include <libkern/libkern.h>
++#else
++#include <stdio.h>
++#endif
++
++#ifndef Y35A_B56_ENABLE
++#define Y35A_B56_ENABLE 0
++#endif
++#if Y35A_B56_ENABLE != 0 && Y35A_B56_ENABLE != 1
++#error "Y35A_B56_ENABLE must be 0 or 1"
++#endif
++
++#define Y35A_PM8916_BMS_VADC_ENABLE Y35A_B56_ENABLE
++/* The O57 header is taken as it is. It declares after statements, which the
++ * kernel's -Weverything -Werror would reject. */
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeclaration-after-statement"
++#pragma clang diagnostic ignored "-Wunreachable-code"
++#include "y35a_pd1502_pm8916_bms_vadc_abi_v145.h"
++#pragma clang diagnostic pop
++
++#define Y35A_B56_KEY "y35a_b56"
++#define Y35A_B56_LINE_CAP 121u /* 120 characters, the diag emit limit */
++
++#define Y35A_B56_OK 0
++#define Y35A_B56_ERR_MAP (-6561)       /* MMIO mapping or access failed */
++#define Y35A_B56_ERR_ARB_VER (-6562)   /* not a v2 PMIC arbiter */
++#define Y35A_B56_ERR_NO_APID (-6563)   /* peripheral not in the APID table */
++#define Y35A_B56_ERR_TIMEOUT (-6564)   /* arbiter never reported DONE */
++#define Y35A_B56_ERR_DENIED (-6565)
++#define Y35A_B56_ERR_FAILURE (-6566)
++#define Y35A_B56_ERR_DROPPED (-6567)   /* still busy after the bounded retries */
++#define Y35A_B56_ERR_REFUSED (-6568)   /* address or value not on the allowlist */
++#define Y35A_B56_ERR_PMIC (-6569)      /* revid is not a PM8916 */
++#define Y35A_B56_ERR_VADC_VER (-6570)  /* VADC DIG_MAJOR_REV reads 0 */
++#define Y35A_B56_ERR_VADC_BUSY (-6571) /* a conversion request already pending */
++#define Y35A_B56_ERR_EOC (-6572)       /* conversion never completed */
++#define Y35A_B56_ERR_CAL (-6573)       /* reference codes unusable */
++
++#define Y35A_B56_CORE_PA 0x0200f000u
++#define Y35A_B56_CHNLS_PA 0x02400000u
++#define Y35A_B56_OBS_PA 0x02c00000u
++#define Y35A_B56_APID_STRIDE 0x8000u
++#define Y35A_B56_APIDS 128u
++#define Y35A_B56_CH_CMD 0x00u
++#define Y35A_B56_CH_STATUS 0x08u
++#define Y35A_B56_CH_WDATA0 0x10u
++#define Y35A_B56_CH_RDATA0 0x18u
++#define Y35A_B56_CH_RDATA1 0x1cu
++#define Y35A_B56_OP_EXT_WRITEL 0u
++#define Y35A_B56_DONE_POLLS 1000u /* 1 us apart; stock polls 101 times */
++#define Y35A_B56_ATTEMPTS 4u      /* first issue and three re-issues */
++#define Y35A_B56_EOC_POLLS 100u   /* 1 ms apart; stock polls about 20 times */
++
++#define Y35A_B56_USB_CHGPTH_RT_STS 0x1310u /* stock: bit 1 = USBIN valid */
++#define Y35A_B56_USB_VALID_BIT 0x02u
++#define Y35A_B56_USBIN_SCALE 10 /* stock prescale entry 7 is 1/10 */
++
++/* Peripherals, in APID table order. */
++enum {
++    Y35A_B56_P_REVID = 0,
++    Y35A_B56_P_BATIF,
++    Y35A_B56_P_USB,
++    Y35A_B56_P_VADC,
++    Y35A_B56_P_BMS,
++    Y35A_B56_P_COUNT
++};
++
++/* Conversions, in the order they run. */
++enum {
++    Y35A_B56_C_625 = 0,
++    Y35A_B56_C_1250,
++    Y35A_B56_C_DIE,
++    Y35A_B56_C_VBAT,
++    Y35A_B56_C_USB,
++    Y35A_B56_C_GND,
++    Y35A_B56_C_VDD,
++    Y35A_B56_C_BATT,
++    Y35A_B56_C_COUNT
++};
++
++/* Bits of y35a_b56_report_t.have. */
++#define Y35A_B56_H_REV   0x0001u
++#define Y35A_B56_H_PRES  0x0002u
++#define Y35A_B56_H_USB   0x0004u
++#define Y35A_B56_H_ST1   0x0008u
++#define Y35A_B56_H_ST2   0x0010u
++#define Y35A_B56_H_EN    0x0020u
++#define Y35A_B56_H_OCV   0x0040u
++#define Y35A_B56_H_STORE 0x0080u
++#define Y35A_B56_H_FIFO  0x0100u
++#define Y35A_B56_H_CID   0x0200u
++
++typedef struct y35a_b56_ops {
++    void *ctx;
++    /* 32-bit physical MMIO. Return 0 only when the access was made. */
++    int (*load32)(void *ctx, uint32_t pa, uint32_t *value);
++    int (*store32)(void *ctx, uint32_t pa, uint32_t value);
++    void (*delay_us)(void *ctx, uint32_t us);
++    void (*emit)(void *ctx, const char *line);
++} y35a_b56_ops_t;
++
++typedef struct y35a_b56_bus {
++    const y35a_b56_ops_t *ops;
++    int apid[Y35A_B56_P_COUNT]; /* -1 when not mapped */
++    uint32_t dead;              /* set after an arbiter timeout */
++    uint32_t drops;             /* DROPPED completions seen */
++} y35a_b56_bus_t;
++
++typedef struct y35a_b56_report {
++    int rc; /* the first error, Y35A_B56_OK if none */
++    uint32_t have;
++    uint32_t conversions; /* completed, in Y35A_B56_C_* order */
++    uint8_t rev[6];
++    uint8_t pres, usb_sts, st1, st2, en, comp_id, stored_soc, fifo_count;
++    uint16_t ocv_raw, stored_ocv_mv, fifo_avg;
++    uint16_t code[Y35A_B56_C_COUNT]; /* as read, before the stock clamp */
++    uint8_t has_vbat, has_die, has_tbat, has_usbv, has_ocv, has_soc;
++    int32_t vbat_uv, die_mc, tbat_decic, usbv_uv, ocv_uv;
++    int32_t soc_atl, soc_sony;
++} y35a_b56_report_t;
++
++/* ---- boot token ---------------------------------------------------------- */
++static inline int y35a_b56_space(char c)
++{
++    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
++}
++
++/* Only the single token y35a_b56=1 opens. Any duplicate, other value or
++ * unterminated command line closes. */
++static inline int y35a_b56_token(const char *args, size_t size)
++{
++    static const char key[] = Y35A_B56_KEY;
++    const size_t key_size = sizeof(key) - 1u;
++    size_t end = 0u;
++    size_t i = 0u;
++    unsigned matches = 0u;
++    int on = 0;
++
++    if (args == NULL) return 0;
++    while (end < size && args[end] != '\0') ++end;
++    if (end == size) return 0;
++    while (i < end) {
++        size_t start;
++        size_t n;
++        size_t j;
++
++        if (y35a_b56_space(args[i])) {
++            ++i;
++            continue;
++        }
++        start = i;
++        while (i < end && !y35a_b56_space(args[i])) ++i;
++        n = i - start;
++        if (n < key_size) continue;
++        for (j = 0u; j < key_size && args[start + j] == key[j]; ++j) {}
++        if (j != key_size) continue;
++        if (n != key_size && args[start + key_size] != '=') continue;
++        ++matches;
++        on = n == key_size + 2u && args[start + key_size + 1u] == '1';
++    }
++    return matches == 1u && on;
++}
++
++typedef int (*y35a_b56_parse_fn)(const char *name, void *value, int max_value);
++
++/* The strict token and the kernel parser must agree. */
++static inline int y35a_b56_enabled(const char *args, size_t size,
++                                   y35a_b56_parse_fn parse)
++{
++    uint32_t value = 0u;
++
++    if (parse == NULL || !y35a_b56_token(args, size)) return 0;
++    if (!parse(Y35A_B56_KEY, &value, (int)sizeof(value))) return 0;
++    return value == 1u;
++}
++
++/* ---- PMIC allowlists ----------------------------------------------------- */
++static inline int y35a_b56_read_allowed(uint16_t addr, uint8_t len)
++{
++    const uint16_t fifo = (uint16_t)(Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_FIFO_DATA);
++
++    if (addr >= fifo && addr < (uint16_t)(fifo + 16u)) {
++        return len == 2u && ((addr - fifo) & 1u) == 0u;
++    }
++    switch (addr) {
++    case Y35A_PM_REVID_BASE:
++        return len == 6u;
++    case Y35A_PM_BMS_OCV_DATA0 + Y35A_PM_VMBMS_BASE:
++        return len == 2u;
++    case Y35A_PM_BMS_SOC_STORAGE + Y35A_PM_VMBMS_BASE:
++        return len == 3u;
++    case Y35A_PM_BATIF_PRES:
++    case Y35A_B56_USB_CHGPTH_RT_STS:
++    case Y35A_PM_VADC_BASE + Y35A_PM_VADC_DIG_MAJOR_REV:
++    case Y35A_PM_VADC_BASE + Y35A_PM_VADC_STATUS1:
++    case Y35A_PM_VADC_BASE + Y35A_PM_VADC_DATA0:
++    case Y35A_PM_VADC_BASE + Y35A_PM_VADC_DATA1:
++    case Y35A_PM_VADC_BASE + Y35A_PM_VADC_COMP_ID:
++    case Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_STATUS1:
++    case Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_STATUS2:
++    case Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_EN_CTL:
++        return len == 1u;
++    default:
++        return 0;
++    }
++}
++
++/* The complete set of PMIC writes: VADC offset and value. */
++static inline int y35a_b56_write_allowed(uint8_t reg, uint8_t value)
++{
++    switch (reg) {
++    case Y35A_PM_VADC_MODE_CTL:
++        return value == 0x03u;
++    case Y35A_PM_VADC_CH_SEL:
++        return value == Y35A_PM_CH_USB_IN || value == Y35A_PM_CH_VBAT_SNS ||
++               value == Y35A_PM_CH_DIE_TEMP || value == Y35A_PM_CH_REF_625MV ||
++               value == Y35A_PM_CH_REF_1250MV || value == Y35A_PM_CH_REF_GND ||
++               value == Y35A_PM_CH_REF_VDD || value == Y35A_PM_CH_BATT_THERM;
++    case Y35A_PM_VADC_DIG_PARAM:
++        return value == 0x00u || value == 0x08u;
++    case Y35A_PM_VADC_HW_SETTLE:
++        return value == 0x00u || value == 0x0bu;
++    case Y35A_PM_VADC_FAST_AVG:
++    case Y35A_PM_VADC_MEAS_INTERVAL:
++        return value == 0x00u;
++    case Y35A_PM_VADC_EN_CTL1:
++        return value == 0x00u || value == 0x80u;
++    case Y35A_PM_VADC_CONV_REQ:
++        return value == 0x80u;
++    default:
++        return 0;
++    }
++}
++
++/* ---- arbiter ------------------------------------------------------------- */
++static inline int y35a_b56_peripheral(uint16_t addr)
++{
++    switch (addr >> 8) {
++    case 0x01u: return Y35A_B56_P_REVID;
++    case 0x12u: return Y35A_B56_P_BATIF;
++    case 0x13u: return Y35A_B56_P_USB;
++    case 0x31u: return Y35A_B56_P_VADC;
++    case 0x40u: return Y35A_B56_P_BMS;
++    default: return -1;
++    }
++}
++
++/* Reads the APID table once. Loads only. */
++__attribute__((noinline, unused)) static int
++y35a_b56_bus_open(y35a_b56_bus_t *bus, const y35a_b56_ops_t *ops)
++{
++    static const uint16_t base[Y35A_B56_P_COUNT] = {
++        Y35A_PM_REVID_BASE, 0x1200u, 0x1300u, Y35A_PM_VADC_BASE, Y35A_PM_VMBMS_BASE,
++    };
++    uint32_t map[Y35A_B56_APIDS];
++    uint32_t version = 0u;
++    uint32_t i;
++
++    bus->ops = ops;
++    bus->dead = 0u;
++    bus->drops = 0u;
++    for (i = 0u; i < Y35A_B56_P_COUNT; ++i) bus->apid[i] = -1;
++    if (ops->load32(ops->ctx, Y35A_B56_CORE_PA, &version) != 0) return Y35A_B56_ERR_MAP;
++    if (version <= Y35A_PM_ARB_V2_ABOVE || version >= 0x30000000u) {
++        return Y35A_B56_ERR_ARB_VER;
++    }
++    for (i = 0u; i < Y35A_B56_APIDS; ++i) {
++        map[i] = 0u;
++        if (ops->load32(ops->ctx, Y35A_B56_CORE_PA + Y35A_PM_ARB_MAP_OFFSET + 4u * i,
++                        &map[i]) != 0) {
++            return Y35A_B56_ERR_MAP;
++        }
++    }
++    for (i = 0u; i < Y35A_B56_P_COUNT; ++i) {
++        uint8_t apid = 0u;
++
++        if (y35a_pm_apid_resolve(map, Y35A_B56_APIDS,
++                                 Y35A_PM_PPID(Y35A_PM_SID, base[i]), &apid)) {
++            bus->apid[i] = (int)apid;
++        }
++    }
++    return Y35A_B56_OK;
++}
++
++/* One command on one channel: CMD, poll until DONE, bounded re-issue when the
++ * arbiter drops it. Re-issuing is safe: every write stores an absolute value. */
++__attribute__((noinline, unused)) static int
++y35a_b56_xfer(y35a_b56_bus_t *bus, uint32_t channel, uint32_t cmd, const uint8_t *wdata)
++{
++    const y35a_b56_ops_t *ops = bus->ops;
++    uint32_t attempt;
++
++    for (attempt = 0u; attempt < Y35A_B56_ATTEMPTS; ++attempt) {
++        uint32_t status = 0u;
++        uint32_t poll;
++        y35a_pm_status_t decoded;
++
++        if (attempt != 0u) ops->delay_us(ops->ctx, 10u * attempt);
++        if (wdata != NULL &&
++            ops->store32(ops->ctx, channel + Y35A_B56_CH_WDATA0, (uint32_t)*wdata) != 0) {
++            return Y35A_B56_ERR_MAP;
++        }
++        if (ops->store32(ops->ctx, channel + Y35A_B56_CH_CMD, cmd) != 0) {
++            return Y35A_B56_ERR_MAP;
++        }
++        for (poll = 0u; poll < Y35A_B56_DONE_POLLS; ++poll) {
++            if (ops->load32(ops->ctx, channel + Y35A_B56_CH_STATUS, &status) != 0) {
++                return Y35A_B56_ERR_MAP;
++            }
++            if ((status & Y35A_PM_ARB_STATUS_DONE) != 0u) break;
++            ops->delay_us(ops->ctx, 1u);
++        }
++        decoded = y35a_pm_arb_decode(status);
++        if (decoded == Y35A_PM_OK) return Y35A_B56_OK;
++        if (decoded == Y35A_PM_SPMI_DENIED) return Y35A_B56_ERR_DENIED;
++        if (decoded == Y35A_PM_SPMI_FAILURE) return Y35A_B56_ERR_FAILURE;
++        if (decoded != Y35A_PM_SPMI_BUSY) {
++            bus->dead = 1u;
++            return Y35A_B56_ERR_TIMEOUT;
++        }
++        ++bus->drops;
++    }
++    return Y35A_B56_ERR_DROPPED;
++}
++
++/* Extended-register-long read through the observer channel. */
++__attribute__((noinline, unused)) static int
++y35a_b56_read(y35a_b56_bus_t *bus, uint16_t addr, uint8_t *out, uint8_t len)
++{
++    const y35a_b56_ops_t *ops = bus->ops;
++    const int which = y35a_b56_peripheral(addr);
++    uint32_t channel;
++    uint32_t word[2] = {0u, 0u};
++    uint32_t i;
++    int rc;
++
++    if (which < 0 || !y35a_b56_read_allowed(addr, len)) return Y35A_B56_ERR_REFUSED;
++    if (bus->apid[which] < 0) return Y35A_B56_ERR_NO_APID;
++    if (bus->dead != 0u) return Y35A_B56_ERR_TIMEOUT;
++    channel = Y35A_B56_OBS_PA + (uint32_t)bus->apid[which] * Y35A_B56_APID_STRIDE;
++    rc = y35a_b56_xfer(bus, channel, y35a_pm_arb_cmd_read(addr, len), NULL);
++    if (rc != Y35A_B56_OK) return rc;
++    if (ops->load32(ops->ctx, channel + Y35A_B56_CH_RDATA0, &word[0]) != 0) {
++        return Y35A_B56_ERR_MAP;
++    }
++    if (len > 4u &&
++        ops->load32(ops->ctx, channel + Y35A_B56_CH_RDATA1, &word[1]) != 0) {
++        return Y35A_B56_ERR_MAP;
++    }
++    for (i = 0u; i < len; ++i) out[i] = (uint8_t)(word[i / 4u] >> (8u * (i % 4u)));
++    return Y35A_B56_OK;
++}
++
++static inline int y35a_b56_read8(y35a_b56_bus_t *bus, uint16_t addr, uint8_t *out)
++{
++    return y35a_b56_read(bus, addr, out, 1u);
++}
++
++/* The only PMIC write path. It cannot name a peripheral other than the VADC.
++ * After an arbiter timeout only the disable write is still attempted. */
++__attribute__((noinline, unused)) static int
++y35a_b56_vadc_write(y35a_b56_bus_t *bus, uint8_t reg, uint8_t value)
++{
++    const int apid = bus->apid[Y35A_B56_P_VADC];
++    const int disable = reg == Y35A_PM_VADC_EN_CTL1 && value == 0x00u;
++
++    if (!y35a_b56_write_allowed(reg, value)) return Y35A_B56_ERR_REFUSED;
++    if (apid < 0) return Y35A_B56_ERR_NO_APID;
++    if (bus->dead != 0u && !disable) return Y35A_B56_ERR_TIMEOUT;
++    return y35a_b56_xfer(bus,
++                         Y35A_B56_CHNLS_PA + (uint32_t)apid * Y35A_B56_APID_STRIDE,
++                         (Y35A_B56_OP_EXT_WRITEL << 27) | ((uint32_t)reg << 4), &value);
++}
++
++/* ---- one conversion ------------------------------------------------------ */
++__attribute__((noinline, unused)) static int
++y35a_b56_convert(y35a_b56_bus_t *bus, uint8_t channel, uint8_t decimation,
++                 uint8_t settle, uint16_t *code)
++{
++    const uint8_t seq[8][2] = {
++        {Y35A_PM_VADC_MODE_CTL, 0x03u},
++        {Y35A_PM_VADC_CH_SEL, channel},
++        {Y35A_PM_VADC_DIG_PARAM, (uint8_t)(decimation << 3)},
++        {Y35A_PM_VADC_HW_SETTLE, settle},
++        {Y35A_PM_VADC_FAST_AVG, 0x00u},
++        {Y35A_PM_VADC_MEAS_INTERVAL, 0x00u},
++        {Y35A_PM_VADC_EN_CTL1, 0x80u},
++        {Y35A_PM_VADC_CONV_REQ, 0x80u},
++    };
++    uint8_t status = 0u;
++    uint8_t low = 0u;
++    uint8_t high = 0u;
++    uint32_t i;
++    uint32_t enabled = 0u;
++    int rc = Y35A_B56_OK;
++    int off;
++
++    for (i = 0u; i < 8u && rc == Y35A_B56_OK; ++i) {
++        if (seq[i][0] == Y35A_PM_VADC_EN_CTL1) enabled = 1u;
++        rc = y35a_b56_vadc_write(bus, seq[i][0], seq[i][1]);
++    }
++    for (i = 0u; i < Y35A_B56_EOC_POLLS && rc == Y35A_B56_OK; ++i) {
++        rc = y35a_b56_read8(bus, Y35A_PM_VADC_BASE + Y35A_PM_VADC_STATUS1, &status);
++        if (rc != Y35A_B56_OK || (status & 3u) == 1u) break;
++        bus->ops->delay_us(bus->ops->ctx, 1000u);
++    }
++    if (rc == Y35A_B56_OK && (status & 3u) != 1u) rc = Y35A_B56_ERR_EOC;
++    if (rc == Y35A_B56_OK) {
++        rc = y35a_b56_read8(bus, Y35A_PM_VADC_BASE + Y35A_PM_VADC_DATA0, &low);
++    }
++    if (rc == Y35A_B56_OK) {
++        rc = y35a_b56_read8(bus, Y35A_PM_VADC_BASE + Y35A_PM_VADC_DATA1, &high);
++    }
++    if (enabled != 0u) {
++        off = y35a_b56_vadc_write(bus, Y35A_PM_VADC_EN_CTL1, 0x00u);
++        if (off != Y35A_B56_OK) {
++            /* Do not leave the VADC enabled over one failed write. */
++            off = y35a_b56_vadc_write(bus, Y35A_PM_VADC_EN_CTL1, 0x00u);
++        }
++        if (rc == Y35A_B56_OK) rc = off;
++    }
++    if (rc == Y35A_B56_OK) *code = (uint16_t)(low | ((uint32_t)high << 8));
++    return rc;
++}
++
++static inline void y35a_b56_note(y35a_b56_report_t *r, int rc)
++{
++    if (r->rc == Y35A_B56_OK) r->rc = rc;
++}
++
++/* ---- read-only part ------------------------------------------------------ */
++__attribute__((noinline, unused)) static void
++y35a_b56_read_state(y35a_b56_bus_t *bus, y35a_b56_report_t *r)
++{
++    uint8_t b[3] = {0u, 0u, 0u};
++    int rc;
++
++#define Y35A_B56_GET(expr, bit, store)                  \
++    do {                                                \
++        rc = (expr);                                    \
++        if (rc == Y35A_B56_OK) {                        \
++            store;                                      \
++            r->have |= (bit);                           \
++        } else {                                        \
++            y35a_b56_note(r, rc);                       \
++        }                                               \
++    } while (0)
++
++    Y35A_B56_GET(y35a_b56_read(bus, Y35A_PM_REVID_BASE, r->rev, 6u), Y35A_B56_H_REV,
++                 (void)0);
++    if ((r->have & Y35A_B56_H_REV) != 0u &&
++        (r->rev[4] != 0x51u || r->rev[5] != 0x0bu)) {
++        y35a_b56_note(r, Y35A_B56_ERR_PMIC);
++    }
++    Y35A_B56_GET(y35a_b56_read8(bus, Y35A_PM_BATIF_PRES, &r->pres), Y35A_B56_H_PRES,
++                 (void)0);
++    Y35A_B56_GET(y35a_b56_read8(bus, Y35A_B56_USB_CHGPTH_RT_STS, &r->usb_sts),
++                 Y35A_B56_H_USB, (void)0);
++    /* Stock latches STATUS1 by writing 0 first. That write is not made here, so
++     * the value may be stale. */
++    Y35A_B56_GET(y35a_b56_read8(bus, Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_STATUS1, &r->st1),
++                 Y35A_B56_H_ST1, (void)0);
++    Y35A_B56_GET(y35a_b56_read8(bus, Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_STATUS2, &r->st2),
++                 Y35A_B56_H_ST2, (void)0);
++    Y35A_B56_GET(y35a_b56_read8(bus, Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_EN_CTL, &r->en),
++                 Y35A_B56_H_EN, (void)0);
++    Y35A_B56_GET(y35a_b56_read(bus, Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_OCV_DATA0, b, 2u),
++                 Y35A_B56_H_OCV, r->ocv_raw = (uint16_t)(b[0] | ((uint32_t)b[1] << 8)));
++    Y35A_B56_GET(y35a_b56_read(bus, Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_SOC_STORAGE, b, 3u),
++                 Y35A_B56_H_STORE,
++                 (r->stored_soc = b[0],
++                  r->stored_ocv_mv = (uint16_t)(b[1] | ((uint32_t)b[2] << 8))));
++
++    /* FIFO: raw information only, and only while BMS is enabled. */
++    if ((r->have & (Y35A_B56_H_ST2 | Y35A_B56_H_EN)) ==
++            (Y35A_B56_H_ST2 | Y35A_B56_H_EN) &&
++        (r->en & Y35A_PM_BMS_EN_BIT) != 0u && (r->st2 >> 4) <= Y35A_PM_BMS_FIFO_MAX) {
++        const uint32_t count = (uint32_t)(r->st2 >> 4);
++        uint32_t sum = 0u;
++        uint32_t i;
++
++        rc = Y35A_B56_OK;
++        for (i = 0u; i < count && rc == Y35A_B56_OK; ++i) {
++            rc = y35a_b56_read(bus,
++                (uint16_t)(Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_FIFO_DATA + 2u * i), b, 2u);
++            sum += (uint32_t)(b[0] | ((uint32_t)b[1] << 8));
++        }
++        if (rc == Y35A_B56_OK) {
++            r->fifo_count = (uint8_t)count;
++            r->fifo_avg = (uint16_t)(count != 0u ? sum / count : 0u);
++            r->have |= Y35A_B56_H_FIFO;
++        } else {
++            y35a_b56_note(r, rc);
++        }
++    }
++#undef Y35A_B56_GET
++}
++
++/* ---- VADC part ----------------------------------------------------------- */
++/* No write happens unless the PMIC is a PM8916, the VADC reports a version and
++ * no conversion is pending. The first failure ends the sequence. */
++__attribute__((noinline, unused)) static void
++y35a_b56_convert_all(y35a_b56_bus_t *bus, y35a_b56_report_t *r)
++{
++    static const uint8_t plan[Y35A_B56_C_COUNT][3] = {
++        /* channel, decimation, settle code */
++        {Y35A_PM_CH_REF_625MV, 1u, 0u},
++        {Y35A_PM_CH_REF_1250MV, 1u, 0u},
++        {Y35A_PM_CH_DIE_TEMP, 0u, 0u},
++        {Y35A_PM_CH_VBAT_SNS, 0u, 0u},
++        {Y35A_PM_CH_USB_IN, 0u, 0u},
++        {Y35A_PM_CH_REF_GND, 1u, 0u},
++        {Y35A_PM_CH_REF_VDD, 1u, 0u},
++        {Y35A_PM_CH_BATT_THERM, 0u, 0x0bu},
++    };
++    uint8_t dig = 0u;
++    uint8_t status = 0u;
++    uint32_t i;
++    int rc;
++
++    if ((r->have & Y35A_B56_H_REV) == 0u || r->rev[4] != 0x51u || r->rev[5] != 0x0bu) {
++        return;
++    }
++    rc = y35a_b56_read8(bus, Y35A_PM_VADC_BASE + Y35A_PM_VADC_DIG_MAJOR_REV, &dig);
++    if (rc == Y35A_B56_OK && dig == 0u) rc = Y35A_B56_ERR_VADC_VER;
++    if (rc == Y35A_B56_OK) {
++        rc = y35a_b56_read8(bus, Y35A_PM_VADC_BASE + Y35A_PM_VADC_COMP_ID, &r->comp_id);
++        if (rc == Y35A_B56_OK) r->have |= Y35A_B56_H_CID;
++    }
++    if (rc == Y35A_B56_OK) {
++        rc = y35a_b56_read8(bus, Y35A_PM_VADC_BASE + Y35A_PM_VADC_STATUS1, &status);
++    }
++    if (rc == Y35A_B56_OK && (status & 2u) != 0u) rc = Y35A_B56_ERR_VADC_BUSY;
++    for (i = 0u; i < Y35A_B56_C_COUNT && rc == Y35A_B56_OK; ++i) {
++        rc = y35a_b56_convert(bus, plan[i][0], plan[i][1], plan[i][2], &r->code[i]);
++        if (rc == Y35A_B56_OK) r->conversions = i + 1u;
++    }
++    if (rc != Y35A_B56_OK) y35a_b56_note(r, rc);
++}
++
++/* ---- conversion math: no bus access -------------------------------------- */
++__attribute__((noinline, unused)) static void
++y35a_b56_derive(y35a_b56_report_t *r)
++{
++    y35a_pm_abs_cal_t abs_cal = {0u, 0u};
++    y35a_pm_ratio_cal_t ratio_cal = {0u, 0u};
++    const y35a_pm_abs_cal_t *abs = NULL;
++    y35a_pm_volt_t volt;
++    uint8_t ver = 0u;
++    int32_t pin = 0;
++    int32_t mv = 0;
++
++    if ((r->have & Y35A_B56_H_REV) != 0u) ver = y35a_pm_revid_version(r->rev);
++    if (r->conversions > Y35A_B56_C_1250) {
++        abs_cal.code_625mv = y35a_pm_code_clamp(r->code[Y35A_B56_C_625]);
++        abs_cal.code_1250mv = y35a_pm_code_clamp(r->code[Y35A_B56_C_1250]);
++        if (abs_cal.code_1250mv > abs_cal.code_625mv) {
++            abs = &abs_cal;
++        } else {
++            y35a_b56_note(r, Y35A_B56_ERR_CAL);
++        }
++    }
++    if (abs != NULL && r->conversions > Y35A_B56_C_DIE &&
++        y35a_pm_die_temp_mc(y35a_pm_code_clamp(r->code[Y35A_B56_C_DIE]), abs,
++                            &r->die_mc)) {
++        r->has_die = 1u;
++    }
++    if (abs != NULL && r->conversions > Y35A_B56_C_VBAT &&
++        (r->have & Y35A_B56_H_CID) != 0u &&
++        y35a_pm_vbat_sns_to_uv(y35a_pm_code_clamp(r->code[Y35A_B56_C_VBAT]), abs,
++                               r->has_die ? &r->die_mc : NULL, ver, r->comp_id,
++                               &volt) &&
++        y35a_pm_volt_plausible(volt.uv)) {
++        r->has_vbat = 1u;
++        r->vbat_uv = volt.uv;
++    }
++    if (abs != NULL && r->conversions > Y35A_B56_C_USB &&
++        y35a_pm_pin_uv(y35a_pm_code_clamp(r->code[Y35A_B56_C_USB]), abs, &pin) &&
++        pin <= 2000000) {
++        r->has_usbv = 1u;
++        r->usbv_uv = pin * Y35A_B56_USBIN_SCALE;
++    }
++    if (r->conversions > Y35A_B56_C_BATT) {
++        ratio_cal.code_gnd = y35a_pm_code_clamp(r->code[Y35A_B56_C_GND]);
++        ratio_cal.code_vdd = y35a_pm_code_clamp(r->code[Y35A_B56_C_VDD]);
++        if (ratio_cal.code_vdd <= ratio_cal.code_gnd) {
++            y35a_b56_note(r, Y35A_B56_ERR_CAL);
++        } else if (y35a_pm_ratio_mv(y35a_pm_code_clamp(r->code[Y35A_B56_C_BATT]),
++                                    &ratio_cal, &mv) &&
++                   y35a_pm_batt_temp_from_mv(mv, &r->tbat_decic)) {
++            r->has_tbat = 1u;
++        }
++    }
++    /* Hardware OCV: calibrated, origin unknown, so no temperature curve. */
++    if (abs != NULL && (r->have & Y35A_B56_H_OCV) != 0u &&
++        y35a_pm_bms_raw_to_uv(r->ocv_raw, abs, NULL, ver, r->comp_id, 0, &volt) &&
++        volt.calibrated != 0u && y35a_pm_volt_plausible(volt.uv)) {
++        r->has_ocv = 1u;
++        r->ocv_uv = volt.uv;
++    }
++    if (r->has_ocv && r->has_tbat && (r->have & Y35A_B56_H_PRES) != 0u &&
++        (r->pres & 0x80u) != 0u) {
++        r->soc_atl = y35a_pm_soc_from_ocv(Y35A_PM_BATT_ATL_DS, r->tbat_decic, r->ocv_uv);
++        r->soc_sony = y35a_pm_soc_from_ocv(Y35A_PM_BATT_SONY_XWD, r->tbat_decic,
++                                           r->ocv_uv);
++        r->has_soc = r->soc_atl >= 0 && r->soc_sony >= 0;
++    }
++}
++
++/* ---- lines --------------------------------------------------------------- */
++typedef struct y35a_b56_text {
++    char s[16];
++} y35a_b56_text_t;
++
++static inline y35a_b56_text_t y35a_b56_blank(void)
++{
++    y35a_b56_text_t t = {{'-', '-'}};
++
++    return t;
++}
++
++static inline y35a_b56_text_t y35a_b56_hex(int have, uint32_t value, int digits)
++{
++    y35a_b56_text_t t = y35a_b56_blank();
++
++    if (have) (void)snprintf(t.s, sizeof(t.s), "%0*x", digits, (unsigned)value);
++    return t;
++}
++
++static inline y35a_b56_text_t y35a_b56_millivolt(int have, int32_t uv)
++{
++    y35a_b56_text_t t = y35a_b56_blank();
++
++    if (have) (void)snprintf(t.s, sizeof(t.s), "%dmV", (int)((uv + 500) / 1000));
++    return t;
++}
++
++static inline y35a_b56_text_t y35a_b56_celsius(int have, int32_t decic)
++{
++    y35a_b56_text_t t = y35a_b56_blank();
++    const int32_t mag = decic < 0 ? -decic : decic;
++
++    if (have) {
++        (void)snprintf(t.s, sizeof(t.s), "%s%d.%dC", decic < 0 ? "-" : "",
++                       (int)(mag / 10), (int)(mag % 10));
++    }
++    return t;
++}
++
++static inline y35a_b56_text_t y35a_b56_percent(int have, int32_t soc)
++{
++    y35a_b56_text_t t = y35a_b56_blank();
++
++    if (have) (void)snprintf(t.s, sizeof(t.s), "%d%%", (int)soc);
++    return t;
++}
++
++/* Read-only registers. Emitted before the first PMIC write. */
++__attribute__((noinline, unused)) static void
++y35a_b56_line_state(const y35a_b56_bus_t *bus, const y35a_b56_report_t *r, char *line,
++                    size_t cap)
++{
++    const int rev = (r->have & Y35A_B56_H_REV) != 0u;
++    const int store = (r->have & Y35A_B56_H_STORE) != 0u;
++    const int fifo = (r->have & Y35A_B56_H_FIFO) != 0u;
++
++    (void)snprintf(line, cap,
++        "Y35A-BMS56B: rev=%s%s%s apid=%d,%d pres=%s usbsts=%s st1=%s en=%s ocv=%s "
++        "socs=%s ocvs=%s fifo=%s:%s",
++        y35a_b56_hex(rev, (uint32_t)r->rev[0] << 8 | r->rev[1], 4).s,
++        y35a_b56_hex(rev, (uint32_t)r->rev[2] << 8 | r->rev[3], 4).s,
++        y35a_b56_hex(rev, (uint32_t)r->rev[4] << 8 | r->rev[5], 4).s,
++        bus->apid[Y35A_B56_P_VADC], bus->apid[Y35A_B56_P_BMS],
++        y35a_b56_hex((r->have & Y35A_B56_H_PRES) != 0u, r->pres, 2).s,
++        y35a_b56_hex((r->have & Y35A_B56_H_USB) != 0u, r->usb_sts, 2).s,
++        y35a_b56_hex((r->have & Y35A_B56_H_ST1) != 0u, r->st1, 2).s,
++        y35a_b56_hex((r->have & Y35A_B56_H_EN) != 0u, r->en, 2).s,
++        y35a_b56_hex((r->have & Y35A_B56_H_OCV) != 0u, r->ocv_raw, 4).s,
++        y35a_b56_hex(store, r->stored_soc, 2).s,
++        y35a_b56_hex(store, r->stored_ocv_mv, 4).s,
++        y35a_b56_hex(fifo, r->fifo_count, 1).s,
++        y35a_b56_hex(fifo, r->fifo_avg, 4).s);
++}
++
++/* Raw conversion codes, so every number can be recomputed offline. */
++__attribute__((noinline, unused)) static void
++y35a_b56_line_codes(const y35a_b56_bus_t *bus, const y35a_b56_report_t *r, char *line,
++                    size_t cap)
++{
++#define Y35A_B56_CODE(i) y35a_b56_hex(r->conversions > (i), r->code[(i)], 4).s
++    (void)snprintf(line, cap,
++        "Y35A-BMS56R: rc=%d cid=%s n=%u c625=%s c1250=%s gnd=%s vdd=%s vb=%s die=%s "
++        "bt=%s usb=%s drop=%u",
++        r->rc, y35a_b56_hex((r->have & Y35A_B56_H_CID) != 0u, r->comp_id, 2).s,
++        (unsigned)r->conversions,
++        Y35A_B56_CODE(Y35A_B56_C_625), Y35A_B56_CODE(Y35A_B56_C_1250),
++        Y35A_B56_CODE(Y35A_B56_C_GND), Y35A_B56_CODE(Y35A_B56_C_VDD),
++        Y35A_B56_CODE(Y35A_B56_C_VBAT), Y35A_B56_CODE(Y35A_B56_C_DIE),
++        Y35A_B56_CODE(Y35A_B56_C_BATT), Y35A_B56_CODE(Y35A_B56_C_USB),
++        (unsigned)(bus->drops < 99u ? bus->drops : 99u));
++#undef Y35A_B56_CODE
++}
++
++__attribute__((noinline, unused)) static void
++y35a_b56_line_summary(const y35a_b56_report_t *r, char *line, size_t cap)
++{
++    const char *usb = "-";
++
++    if ((r->have & Y35A_B56_H_USB) != 0u) {
++        usb = (r->usb_sts & Y35A_B56_USB_VALID_BIT) != 0u ? "1" : "0";
++    }
++    (void)snprintf(line, cap,
++        "Y35A-BMS56: rc=%d vbat=%s tbat=%s die=%s usb=%s usbv=%s ocv=%s atl=%s "
++        "sony=%s src=%s",
++        r->rc, y35a_b56_millivolt(r->has_vbat, r->vbat_uv).s,
++        y35a_b56_celsius(r->has_tbat, r->tbat_decic).s,
++        y35a_b56_celsius(r->has_die, (r->die_mc + (r->die_mc < 0 ? -50 : 50)) / 100).s, usb,
++        y35a_b56_millivolt(r->has_usbv, r->usbv_uv).s,
++        y35a_b56_millivolt(r->has_ocv, r->ocv_uv).s,
++        y35a_b56_percent(r->has_soc, r->soc_atl).s,
++        y35a_b56_percent(r->has_soc, r->soc_sony).s,
++        r->has_soc ? "ocv-est" : "none");
++}
++
++/* ---- one boot sample ----------------------------------------------------- */
++__attribute__((noinline, unused)) static void
++y35a_b56_run(const y35a_b56_ops_t *ops)
++{
++#if Y35A_B56_ENABLE != 1
++    (void)ops;
++#else
++    y35a_b56_bus_t bus;
++    y35a_b56_report_t r;
++    unsigned char *raw = (unsigned char *)&r;
++    char line[Y35A_B56_LINE_CAP];
++    size_t i;
++    int rc;
++
++    if (ops == NULL || ops->load32 == NULL || ops->store32 == NULL ||
++        ops->delay_us == NULL || ops->emit == NULL) {
++        return;
++    }
++    for (i = 0u; i < sizeof(r); ++i) raw[i] = 0u;
++    rc = y35a_b56_bus_open(&bus, ops);
++    if (rc != Y35A_B56_OK) {
++        y35a_b56_note(&r, rc);
++    } else {
++        y35a_b56_read_state(&bus, &r);
++    }
++    y35a_b56_line_state(&bus, &r, line, sizeof(line));
++    ops->emit(ops->ctx, line);
++    if (rc == Y35A_B56_OK) y35a_b56_convert_all(&bus, &r);
++    y35a_b56_derive(&r);
++    y35a_b56_line_codes(&bus, &r, line, sizeof(line));
++    ops->emit(ops->ctx, line);
++    y35a_b56_line_summary(&r, line, sizeof(line));
++    ops->emit(ops->ctx, line);
++#endif
++}
++
++/* ---- MMIO adapter --------------------------------------------------------
++ * One mapping per 4 KiB page through the caller's ml_io_map wrapper. Loads
++ * reach the arbiter core and channel windows; stores reach channel CMD and
++ * WDATA0 words only. Host tests replace the two access macros. */
++#ifndef Y35A_B56_LOAD32
++#define Y35A_B56_LOAD32(va) (*(const volatile uint32_t *)(va))
++#endif
++#ifndef Y35A_B56_STORE32
++#define Y35A_B56_STORE32(va, v) (*(volatile uint32_t *)(va) = (v))
++#endif
++#if defined(__aarch64__) || defined(__arm64__)
++#define Y35A_B56_BARRIER() __asm__ volatile("dsb sy" ::: "memory")
++#else
++#define Y35A_B56_BARRIER() __asm__ volatile("" ::: "memory")
++#endif
++
++#define Y35A_B56_PAGES 8u /* core, five observer pages, one write page */
++
++typedef uintptr_t (*y35a_b56_map_fn)(uint32_t phys, uint32_t size);
++
++typedef struct y35a_b56_mmio {
++    y35a_b56_map_fn map;
++    uint32_t pa[Y35A_B56_PAGES];
++    uintptr_t va[Y35A_B56_PAGES];
++    uint32_t count;
++} y35a_b56_mmio_t;
++
++static inline int y35a_b56_channel_word(uint32_t pa, uint32_t base, uint32_t *offset)
++{
++    if (pa < base || pa - base >= Y35A_B56_APIDS * Y35A_B56_APID_STRIDE) return 0;
++    *offset = (pa - base) % Y35A_B56_APID_STRIDE;
++    return 1;
++}
++
++static inline uintptr_t y35a_b56_page(y35a_b56_mmio_t *m, uint32_t pa)
++{
++    const uint32_t page = pa & ~0xfffu;
++    uintptr_t base;
++    uint32_t i;
++
++    for (i = 0u; i < m->count; ++i) {
++        if (m->pa[i] == page) return m->va[i] + (pa & 0xfffu);
++    }
++    if (m->count >= Y35A_B56_PAGES) return 0u;
++    base = m->map(page, 0x1000u);
++    if (base == 0u) return 0u;
++    m->pa[m->count] = page;
++    m->va[m->count] = base;
++    ++m->count;
++    return base + (pa & 0xfffu);
++}
++
++static inline int y35a_b56_mmio_load32(void *ctx, uint32_t pa, uint32_t *value)
++{
++    y35a_b56_mmio_t *m = (y35a_b56_mmio_t *)ctx;
++    uint32_t off = 0u;
++    uintptr_t va;
++
++    if (m == NULL || m->map == NULL || value == NULL || (pa & 3u) != 0u) return -1;
++    if (!((pa >= Y35A_B56_CORE_PA && pa < Y35A_B56_CORE_PA + 0x1000u) ||
++          y35a_b56_channel_word(pa, Y35A_B56_OBS_PA, &off) ||
++          y35a_b56_channel_word(pa, Y35A_B56_CHNLS_PA, &off))) {
++        return -1;
++    }
++    va = y35a_b56_page(m, pa);
++    if (va == 0u) return -1;
++    *value = Y35A_B56_LOAD32(va);
++    Y35A_B56_BARRIER();
++    return 0;
++}
++
++static inline int y35a_b56_mmio_store32(void *ctx, uint32_t pa, uint32_t value)
++{
++    y35a_b56_mmio_t *m = (y35a_b56_mmio_t *)ctx;
++    uint32_t off = 0u;
++    uintptr_t va;
++
++    if (m == NULL || m->map == NULL || (pa & 3u) != 0u) return -1;
++    if (y35a_b56_channel_word(pa, Y35A_B56_OBS_PA, &off)) {
++        /* Observer channels take the read command and nothing else. */
++        if (off != Y35A_B56_CH_CMD || (value >> 27) != Y35A_PM_ARB_OP_EXT_READL) return -1;
++    } else if (y35a_b56_channel_word(pa, Y35A_B56_CHNLS_PA, &off)) {
++        if (off == Y35A_B56_CH_CMD) {
++            if ((value >> 27) != Y35A_B56_OP_EXT_WRITEL || (value & 0xfu) != 0u ||
++                (value >> 4) > 0xffu) {
++                return -1;
++            }
++        } else if (off != Y35A_B56_CH_WDATA0 || value > 0xffu) {
++            return -1;
++        }
++    } else {
++        return -1;
++    }
++    va = y35a_b56_page(m, pa);
++    if (va == 0u) return -1;
++    Y35A_B56_BARRIER();
++    Y35A_B56_STORE32(va, value);
++    Y35A_B56_BARRIER();
++    return 0;
++}
++
++#endif /* Y35A_LIVE56_BMS_VADC_V1_H */
+diff --git a/bsd/kern/y35a_pd1502_pm8916_bms_vadc_abi_v145.h b/bsd/kern/y35a_pd1502_pm8916_bms_vadc_abi_v145.h
+new file mode 100644
+index 000000000000..6071c7ca2159
+--- /dev/null
++++ b/bsd/kern/y35a_pd1502_pm8916_bms_vadc_abi_v145.h
+@@ -0,0 +1,1334 @@
++/*
++ * y35a_pd1502_pm8916_bms_vadc_abi_v145.h
++ *
++ * PM8916 VM_BMS and VADC ABI for the vivo PD1502 (Y35A): register map, stock
++ * conversion formulas, temperature compensation, and the PD1502 battery
++ * tables.  Read-only, default-off, fail-closed.  Pure header: no MMIO, no
++ * SPMI controller code, and no write path of any kind.
++ *
++ * silicon_verified_total = 0.  Nothing here has run on a device.
++ *
++ * GENERATED by tools/gen_header.py from tools/header_template.h plus
++ *   dtb_010.dtb  sha256 673f352fc185da46cbe7d7736dc122a252f2904aa9c6a32c681ac54980e467df
++ *   Image.bin    sha256 7fa21208326592150321977a685326d0b16c8541b55411203501ac485279f79b
++ * Do not edit the generated tables by hand.  The origin of the boot image has
++ * no independent record, so this proves what that image does, not what every
++ * PD1502 ships with.
++ *
++ * What read-only access can and cannot give (see CLAUDE-O57-report.md):
++ *   - VM_BMS result registers (OCV, FIFO) are sampled by hardware and can be
++ *     read.
++ *   - A VADC conversion (VBAT_SNS, die_temp, batt_therm, references) has to be
++ *     started by register writes.  This header never starts one.  It only
++ *     decodes raw codes that a separately reviewed VADC driver hands in.
++ *   - Without those codes there is no battery temperature, and without a
++ *     battery temperature there is no percentage.  Nothing is defaulted.
++ *
++ * Result contract: a field whose *_known flag is 0 holds no data.  voltage and
++ * OCV are then 0, percentages are -1.  A consumer must omit the key.  There is
++ * no default percentage anywhere, in particular not 50.
++ */
++#ifndef Y35A_PD1502_PM8916_BMS_VADC_ABI_V145_H
++#define Y35A_PD1502_PM8916_BMS_VADC_ABI_V145_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++/* Compile-time gate.  While 0, y35a_pm_sample never invokes a callback. */
++#ifndef Y35A_PM8916_BMS_VADC_ENABLE
++#define Y35A_PM8916_BMS_VADC_ENABLE 0
++#endif
++#if Y35A_PM8916_BMS_VADC_ENABLE != 0 && Y35A_PM8916_BMS_VADC_ENABLE != 1
++#error "Y35A_PM8916_BMS_VADC_ENABLE must be 0 or 1"
++#endif
++
++/* ---- SPMI addressing [DT] ----------------------------------------------- */
++
++#define Y35A_PM_SID 0u                 /* qcom,pm8916@0 */
++#define Y35A_PM_REVID_BASE 0x0100u     /* PPID 0x001 */
++#define Y35A_PM_BATIF_PRES 0x1208u     /* PPID 0x012, bit 7 battery present */
++#define Y35A_PM_CHG_PRES 0x1008u       /* PPID 0x010 */
++#define Y35A_PM_VADC_BASE 0x3100u      /* PPID 0x031, vadc@3100 */
++#define Y35A_PM_ADC_TM_BASE 0x3400u    /* PPID 0x034 */
++#define Y35A_PM_VMBMS_BASE 0x4000u     /* PPID 0x040, vm-bms@4000 */
++#define Y35A_PM_PPID(sid, addr) \
++  ((uint16_t)((((sid) & 0xfu) << 8) | (((addr) >> 8) & 0xffu)))
++
++/* ---- PMIC arbiter [DT + KRN] -------------------------------------------- */
++
++#define Y35A_PM_ARB_CORE_PHYS 0x0200f000u
++#define Y35A_PM_ARB_CHNLS_PHYS 0x02400000u
++#define Y35A_PM_ARB_OBSRVR_PHYS 0x02c00000u /* v2 kernel reads go here */
++#define Y35A_PM_ARB_EE 0u                   /* qcom,pmic-arb-ee */
++#define Y35A_PM_ARB_MAP_OFFSET 0x800u       /* core + 0x800 + 4*apid */
++#define Y35A_PM_ARB_MAP_ENTRIES 128u
++#define Y35A_PM_ARB_V2_ABOVE 0x2000ffffu    /* core[0] above this means v2 */
++#define Y35A_PM_ARB_REG_CMD 0x00u
++#define Y35A_PM_ARB_REG_STATUS 0x08u
++#define Y35A_PM_ARB_REG_RDATA0 0x18u
++#define Y35A_PM_ARB_REG_RDATA1 0x1cu
++#define Y35A_PM_ARB_OP_EXT_READL 1u
++#define Y35A_PM_ARB_MAX_LEN 8u
++#define Y35A_PM_ARB_STATUS_DONE 0x1u
++#define Y35A_PM_ARB_STATUS_FAILURE 0x2u
++#define Y35A_PM_ARB_STATUS_DENIED 0x4u
++#define Y35A_PM_ARB_STATUS_DROPPED 0x8u /* DONE|DROPPED == 0x9: arbiter busy */
++
++/* The stock kernel does not retry a dropped read.  The bound is our policy. */
++#define Y35A_PM_BUSY_ATTEMPTS_DEFAULT 4u
++#define Y35A_PM_BUSY_ATTEMPTS_MAX 8u
++
++/* ---- VM_BMS registers, offsets from 0x4000 [KRN] ------------------------ */
++
++#define Y35A_PM_BMS_STATUS1 0x08u /* FSM [5:3]; stock writes 0 here first */
++#define Y35A_PM_BMS_STATUS2 0x09u /* FIFO sample count [7:4], 0..8 */
++#define Y35A_PM_BMS_MODE_CTL 0x40u
++#define Y35A_PM_BMS_MASTER_HOLD 0x42u
++#define Y35A_PM_BMS_DATA_CTL2 0x43u
++#define Y35A_PM_BMS_S3_OCV_TOL 0x44u /* units of 300 uV */
++#define Y35A_PM_BMS_EN_CTL 0x46u     /* bit 7 BMS_EN */
++#define Y35A_PM_BMS_FIFO_LENGTH 0x47u /* [3:0] S1, [7:4] S2 */
++#define Y35A_PM_BMS_S1_INTERVAL 0x55u /* ms = reg * 10 */
++#define Y35A_PM_BMS_S2_INTERVAL 0x56u
++#define Y35A_PM_BMS_S3_INTERVAL 0x57u
++#define Y35A_PM_BMS_S1_COUNT 0x5eu /* n = reg & 7; samples = n ? 2 << n : 1 */
++#define Y35A_PM_BMS_S2_COUNT 0x5fu
++#define Y35A_PM_BMS_ACC_DATA0 0x63u /* 0x63..0x65, little endian */
++#define Y35A_PM_BMS_ACC_CNT 0x67u
++#define Y35A_PM_BMS_OCV_DATA0 0x6au /* 0x6a..0x6b, little endian */
++#define Y35A_PM_BMS_SOC_STORAGE 0xb0u  /* (soc + 1) * 2; 0 and 0xff empty */
++#define Y35A_PM_BMS_OCV_STORAGE 0xb1u  /* 2 bytes, mV; 0 and 0xffff empty */
++#define Y35A_PM_BMS_CHARGE_INCREASE 0xb3u /* aging data, 0xff empty */
++#define Y35A_PM_BMS_CHARGE_CYCLES 0xb4u   /* 2 bytes, 0xffff empty */
++#define Y35A_PM_BMS_FIFO_DATA 0xc0u       /* 8 samples x 2 bytes */
++#define Y35A_PM_BMS_FIFO_MAX 8u
++#define Y35A_PM_BMS_EN_BIT 0x80u
++
++/* ---- VADC registers, offsets from 0x3100 [KRN] -------------------------- */
++/*
++ * Stock conversion sequence, for a VADC driver to implement.  W = write.
++ *   W 0x40 = 0x03              mode: normal, ADC trim on
++ *   W 0x48 = channel
++ *   W 0x50 = decimation << 3
++ *   W 0x51 = settle time code
++ *   W 0x5a = fast average code, W 0x59 = 0
++ *   W 0x46 = 0x80              enable
++ *   W 0x52 = 0x80              start
++ *   poll 0x08 until (value & 3) == 1
++ *   read 0x60 (low), 0x61 (high); clamp to [0x6000, 0xa800]
++ *   W 0x46 = 0x00              disable
++ */
++#define Y35A_PM_VADC_DIG_MAJOR_REV 0x01u /* must read non-zero */
++#define Y35A_PM_VADC_STATUS1 0x08u
++#define Y35A_PM_VADC_MODE_CTL 0x40u
++#define Y35A_PM_VADC_EN_CTL1 0x46u
++#define Y35A_PM_VADC_CH_SEL 0x48u
++#define Y35A_PM_VADC_DIG_PARAM 0x50u
++#define Y35A_PM_VADC_HW_SETTLE 0x51u
++#define Y35A_PM_VADC_CONV_REQ 0x52u
++#define Y35A_PM_VADC_MEAS_INTERVAL 0x59u
++#define Y35A_PM_VADC_FAST_AVG 0x5au
++#define Y35A_PM_VADC_DATA0 0x60u
++#define Y35A_PM_VADC_DATA1 0x61u
++#define Y35A_PM_VADC_COMP_ID 0xe1u /* read-only; selects compensation curve */
++
++/* AMUX channels [DT] */
++#define Y35A_PM_CH_USB_IN 0x00u
++#define Y35A_PM_CH_IREG_FB 0x02u
++#define Y35A_PM_CH_VCOIN 0x05u
++#define Y35A_PM_CH_VBAT_SNS 0x06u /* prescale 1/3, absolute */
++#define Y35A_PM_CH_VPH_PWR 0x07u
++#define Y35A_PM_CH_DIE_TEMP 0x08u
++#define Y35A_PM_CH_REF_625MV 0x09u
++#define Y35A_PM_CH_REF_1250MV 0x0au
++#define Y35A_PM_CH_CHG_TEMP 0x0bu
++#define Y35A_PM_CH_REF_GND 0x0eu /* ratiometric calibration */
++#define Y35A_PM_CH_REF_VDD 0x0fu /* ratiometric calibration */
++#define Y35A_PM_CH_BATT_THERM 0x30u /* ratiometric */
++#define Y35A_PM_CH_BATT_ID 0x31u
++#define Y35A_PM_CH_XO_THERM 0x32u
++#define Y35A_PM_CH_PA_THERM0 0x36u
++#define Y35A_PM_CH_XO_THERM_BUF 0x3cu
++
++#define Y35A_PM_ADC_CODE_MIN 0x6000u
++#define Y35A_PM_ADC_CODE_MAX 0xa800u
++#define Y35A_PM_ADC_VDD_MV 1800
++#define Y35A_PM_ADC_LSB_NUM 97656 /* uV = code * 97656 / 1000 */
++#define Y35A_PM_ADC_LSB_DEN 1000
++/* Largest code for which the stock 32-bit multiply does not overflow. */
++#define Y35A_PM_ADC_RAW_MAX 21990u
++
++/* ---- plausibility limits (ours, stricter than stock) --------------------- */
++
++#define Y35A_PM_VBAT_MIN_UV 2000000 /* stock OCV reject threshold */
++#define Y35A_PM_VBAT_MAX_UV 4600000 /* cell maximum is 4360000 */
++#define Y35A_PM_DIE_MIN_MC (-40000)
++#define Y35A_PM_DIE_MAX_MC 150000
++#define Y35A_PM_V_CUTOFF_UV 3400000 /* qcom,v-cutoff-uv [DT] */
++#define Y35A_PM_SHUTDOWN_SOC_LIMIT 65 /* shutdown-soc-valid-limit [DT] */
++
++/* ---- tables ------------------------------------------------------------- */
++
++#define Y35A_PM_LUT_ROWS 31
++#define Y35A_PM_LUT_COLS 6
++#define Y35A_PM_THERM_POINTS 85
++
++/* There is no automatic choice.  Stock selects by battery ID, which needs a
++ * GPIO to be driven; see y35a_pm_profile_from_cms_id. */
++typedef enum {
++  Y35A_PM_BATT_UNSELECTED = 0,
++  Y35A_PM_BATT_ATL_DS = 1,   /* batt-id 100 kohm, 2350 mAh */
++  Y35A_PM_BATT_SONY_XWD = 2  /* batt-id 50 kohm, 2300 mAh */
++} y35a_pm_profile_t;
++
++static const int16_t y35a_pm_temps[Y35A_PM_LUT_COLS] = {
++    -20, 0, 10, 25, 40, 60,
++};
++
++static const uint8_t y35a_pm_pc[Y35A_PM_LUT_ROWS] = {
++    100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45,
++    40, 35, 30, 25, 20, 16, 13, 11, 10, 9, 8, 7,
++    6, 5, 4, 3, 2, 1, 0,
++};
++
++/* pc-temp-ocv-lut, millivolt: [profile - 1][percent row][temperature] */
++static const uint16_t y35a_pm_ocv_mv[2][Y35A_PM_LUT_ROWS][Y35A_PM_LUT_COLS] = {
++    { /* atl-ds */
++        {4320, 4323, 4322, 4306, 4305, 4314}, /* 100% */
++        {4220, 4246, 4250, 4249, 4245, 4247}, /* 95% */
++        {4152, 4189, 4193, 4193, 4189, 4190}, /* 90% */
++        {4096, 4137, 4141, 4140, 4136, 4137}, /* 85% */
++        {4044, 4088, 4092, 4090, 4086, 4086}, /* 80% */
++        {3948, 4037, 4047, 4046, 4040, 4038}, /* 75% */
++        {3912, 3960, 3978, 3986, 3992, 3994}, /* 70% */
++        {3875, 3924, 3942, 3954, 3955, 3955}, /* 65% */
++        {3842, 3890, 3901, 3913, 3914, 3915}, /* 60% */
++        {3819, 3858, 3864, 3868, 3870, 3872}, /* 55% */
++        {3804, 3831, 3836, 3837, 3837, 3837}, /* 50% */
++        {3793, 3809, 3814, 3815, 3815, 3815}, /* 45% */
++        {3782, 3792, 3796, 3798, 3798, 3797}, /* 40% */
++        {3772, 3781, 3783, 3783, 3783, 3782}, /* 35% */
++        {3760, 3772, 3773, 3771, 3767, 3762}, /* 30% */
++        {3746, 3761, 3763, 3757, 3749, 3737}, /* 25% */
++        {3730, 3746, 3747, 3740, 3731, 3717}, /* 20% */
++        {3715, 3727, 3728, 3719, 3710, 3697}, /* 16% */
++        {3701, 3711, 3708, 3698, 3690, 3677}, /* 13% */
++        {3689, 3702, 3698, 3690, 3682, 3670}, /* 11% */
++        {3681, 3699, 3695, 3689, 3681, 3669}, /* 10% */
++        {3672, 3696, 3694, 3687, 3680, 3668}, /* 9% */
++        {3661, 3692, 3691, 3686, 3678, 3666}, /* 8% */
++        {3647, 3688, 3688, 3683, 3675, 3663}, /* 7% */
++        {3629, 3680, 3683, 3674, 3666, 3651}, /* 6% */
++        {3606, 3662, 3664, 3647, 3641, 3622}, /* 5% */
++        {3572, 3624, 3621, 3600, 3595, 3576}, /* 4% */
++        {3520, 3568, 3564, 3537, 3534, 3515}, /* 3% */
++        {3438, 3491, 3488, 3452, 3451, 3432}, /* 2% */
++        {3283, 3346, 3350, 3325, 3333, 3308}, /* 1% */
++        {3000, 3000, 3000, 3100, 3000, 3000}, /* 0% */
++    },
++    { /* sony-xwd */
++        {4330, 4316, 4318, 4314, 4311, 4305}, /* 100% */
++        {4228, 4249, 4254, 4254, 4253, 4248}, /* 95% */
++        {4151, 4192, 4198, 4199, 4198, 4194}, /* 90% */
++        {4087, 4134, 4144, 4145, 4145, 4142}, /* 85% */
++        {4026, 4069, 4091, 4094, 4094, 4092}, /* 80% */
++        {3966, 4016, 4040, 4046, 4047, 4046}, /* 75% */
++        {3910, 3969, 3979, 3999, 4003, 4002}, /* 70% */
++        {3865, 3928, 3935, 3950, 3959, 3961}, /* 65% */
++        {3828, 3890, 3898, 3904, 3911, 3912}, /* 60% */
++        {3799, 3858, 3866, 3870, 3872, 3873}, /* 55% */
++        {3776, 3830, 3838, 3842, 3845, 3846}, /* 50% */
++        {3756, 3805, 3815, 3819, 3823, 3823}, /* 45% */
++        {3738, 3785, 3794, 3800, 3803, 3804}, /* 40% */
++        {3721, 3768, 3776, 3783, 3785, 3786}, /* 35% */
++        {3704, 3753, 3761, 3766, 3765, 3756}, /* 30% */
++        {3686, 3736, 3745, 3747, 3742, 3731}, /* 25% */
++        {3668, 3713, 3722, 3724, 3719, 3708}, /* 20% */
++        {3649, 3687, 3697, 3699, 3693, 3682}, /* 16% */
++        {3629, 3673, 3679, 3680, 3675, 3665}, /* 13% */
++        {3617, 3664, 3671, 3674, 3671, 3661}, /* 11% */
++        {3606, 3658, 3666, 3671, 3668, 3658}, /* 10% */
++        {3594, 3650, 3661, 3667, 3665, 3654}, /* 9% */
++        {3579, 3641, 3654, 3662, 3659, 3649}, /* 8% */
++        {3560, 3629, 3643, 3651, 3647, 3635}, /* 7% */
++        {3588, 3611, 3624, 3627, 3621, 3604}, /* 6% */
++        {3590, 3579, 3586, 3586, 3579, 3562}, /* 5% */
++        {3513, 3530, 3533, 3533, 3526, 3509}, /* 4% */
++        {3423, 3460, 3467, 3466, 3459, 3442}, /* 3% */
++        {3317, 3365, 3378, 3377, 3368, 3355}, /* 2% */
++        {3183, 3230, 3251, 3244, 3234, 3226}, /* 1% */
++        {3000, 3000, 3026, 3000, 3000, 3000}, /* 0% */
++    },
++};
++
++/* rbatt-sf-lut, percent: [profile - 1][percent row][temperature] */
++static const int32_t y35a_pm_rbatt_sf[2][Y35A_PM_LUT_ROWS][Y35A_PM_LUT_COLS] = {
++    { /* atl-ds */
++        {1241, 278, 159, 100, 80, 70}, /* 100% */
++        {1237, 278, 159, 100, 80, 70}, /* 95% */
++        {1138, 284, 163, 101, 80, 70}, /* 90% */
++        {1074, 290, 168, 104, 82, 71}, /* 85% */
++        {1045, 292, 174, 107, 84, 72}, /* 80% */
++        {958, 306, 186, 114, 87, 74}, /* 75% */
++        {959, 268, 177, 114, 89, 76}, /* 70% */
++        {953, 264, 175, 122, 94, 79}, /* 65% */
++        {949, 257, 161, 117, 95, 80}, /* 60% */
++        {963, 251, 151, 101, 85, 75}, /* 55% */
++        {987, 250, 148, 94, 78, 70}, /* 50% */
++        {1025, 250, 149, 95, 79, 71}, /* 45% */
++        {1072, 252, 149, 97, 81, 73}, /* 40% */
++        {1128, 259, 151, 98, 83, 75}, /* 35% */
++        {1190, 269, 154, 98, 82, 73}, /* 30% */
++        {1260, 285, 158, 97, 78, 70}, /* 25% */
++        {1343, 306, 162, 97, 79, 70}, /* 20% */
++        {1419, 327, 166, 98, 79, 70}, /* 16% */
++        {1430, 330, 164, 97, 78, 70}, /* 13% */
++        {1491, 352, 168, 97, 77, 70}, /* 11% */
++        {1521, 368, 171, 98, 79, 71}, /* 10% */
++        {1552, 389, 177, 100, 81, 72}, /* 9% */
++        {1581, 409, 182, 103, 83, 73}, /* 8% */
++        {1614, 440, 191, 106, 84, 75}, /* 7% */
++        {1652, 467, 201, 109, 85, 74}, /* 6% */
++        {1770, 496, 208, 106, 83, 72}, /* 5% */
++        {2011, 530, 211, 107, 83, 73}, /* 4% */
++        {2393, 593, 232, 111, 86, 76}, /* 3% */
++        {3195, 691, 262, 123, 93, 82}, /* 2% */
++        {6248, 2034, 686, 153, 147, 113}, /* 1% */
++        {6248, 2034, 686, 153, 147, 113}, /* 0% */
++    },
++    { /* sony-xwd */
++        {1025, 246, 153, 100, 79, 70}, /* 100% */
++        {1025, 246, 153, 100, 79, 70}, /* 95% */
++        {1031, 259, 166, 106, 84, 72}, /* 90% */
++        {1039, 257, 174, 112, 87, 75}, /* 85% */
++        {1061, 241, 178, 119, 92, 77}, /* 80% */
++        {1074, 243, 178, 125, 95, 79}, /* 75% */
++        {1087, 246, 158, 127, 101, 82}, /* 70% */
++        {1106, 253, 156, 118, 102, 87}, /* 65% */
++        {1128, 256, 160, 104, 90, 78}, /* 60% */
++        {1155, 260, 163, 102, 82, 72}, /* 55% */
++        {1191, 265, 166, 104, 82, 73}, /* 50% */
++        {1231, 271, 171, 107, 86, 75}, /* 45% */
++        {1286, 276, 174, 111, 88, 77}, /* 40% */
++        {1354, 281, 178, 114, 90, 79}, /* 35% */
++        {1447, 287, 183, 114, 87, 74}, /* 30% */
++        {1606, 293, 186, 110, 85, 74}, /* 25% */
++        {1880, 298, 182, 110, 84, 74}, /* 20% */
++        {2097, 302, 175, 106, 83, 74}, /* 16% */
++        {2110, 326, 175, 103, 82, 73}, /* 13% */
++        {1839, 314, 177, 105, 83, 74}, /* 11% */
++        {2089, 324, 181, 107, 84, 74}, /* 10% */
++        {2457, 338, 185, 109, 85, 74}, /* 9% */
++        {2996, 357, 193, 112, 86, 76}, /* 8% */
++        {3807, 381, 202, 114, 86, 75}, /* 7% */
++        {5484, 416, 207, 111, 84, 74}, /* 6% */
++        {1554, 474, 207, 110, 84, 74}, /* 5% */
++        {6573, 585, 222, 113, 86, 75}, /* 4% */
++        {18238, 836, 255, 118, 88, 78}, /* 3% */
++        {47908, 1929, 311, 126, 93, 83}, /* 2% */
++        {106110, 6409, 452, 145, 113, 97}, /* 1% */
++        {173574, 20653, 1682, 458, 1112, 321}, /* 0% */
++    },
++};
++
++static const uint16_t y35a_pm_fcc_temp_mah[2][Y35A_PM_LUT_COLS] = {
++    {2441, 2448, 2448, 2446, 2432, 2437}, /* atl-ds */
++    {2345, 2335, 2325, 2322, 2316, 2297}, /* sony-xwd */
++};
++
++static const uint16_t y35a_pm_fcc_mah[2] = {2350, 2300};
++static const uint16_t y35a_pm_default_rbatt[2] = {152, 169};
++static const uint16_t y35a_pm_batt_id_kohm[2] = {100, 50};
++
++/* adcmap_btm_threshold: {temperature in 0.1 C, millivolt} */
++static const int16_t y35a_pm_therm[Y35A_PM_THERM_POINTS][2] = {
++    {-300, 1666}, {-250, 1620}, {-200, 1564}, {-150, 1496}, {-100, 1418}, {-50, 1331},
++    {10, 1218}, {20, 1199}, {30, 1180}, {40, 1160}, {50, 1141}, {60, 1121},
++    {70, 1102}, {80, 1083}, {90, 1063}, {100, 1044}, {110, 1025}, {120, 1006},
++    {130, 988}, {140, 969}, {150, 951}, {160, 933}, {170, 915}, {180, 898},
++    {190, 881}, {200, 864}, {210, 847}, {220, 831}, {230, 815}, {240, 800},
++    {250, 784}, {260, 769}, {270, 755}, {280, 741}, {290, 727}, {300, 714},
++    {310, 700}, {320, 688}, {330, 675}, {340, 663}, {350, 652}, {360, 640},
++    {370, 629}, {380, 619}, {390, 609}, {400, 599}, {410, 589}, {420, 580},
++    {430, 571}, {440, 562}, {450, 553}, {460, 545}, {470, 537}, {480, 530},
++    {490, 522}, {500, 515}, {510, 508}, {520, 502}, {530, 495}, {540, 489},
++    {550, 483}, {560, 478}, {570, 472}, {580, 467}, {590, 462}, {600, 457},
++    {610, 452}, {620, 448}, {630, 443}, {640, 439}, {650, 435}, {660, 431},
++    {670, 427}, {680, 423}, {690, 420}, {700, 416}, {710, 413}, {720, 410},
++    {730, 407}, {740, 404}, {750, 401}, {760, 399}, {770, 396}, {780, 393},
++    {790, 391},
++};
++
++/* ---- results ------------------------------------------------------------ */
++
++typedef enum {
++  Y35A_PM_OK = 0,
++  Y35A_PM_DISABLED = 1,
++  Y35A_PM_BAD_ARGUMENT = 2,
++  Y35A_PM_SPMI_BUSY = 3,    /* still dropped after the bounded retries */
++  Y35A_PM_SPMI_DENIED = 4,  /* peripheral not owned by this EE */
++  Y35A_PM_SPMI_FAILURE = 5,
++  Y35A_PM_SPMI_TIMEOUT = 6,
++  Y35A_PM_WRONG_PMIC = 7,   /* revid is not a PM8916 (also a floating bus) */
++  Y35A_PM_NO_BATTERY = 8,
++  Y35A_PM_OUT_OF_RANGE = 9,
++  Y35A_PM_UNSTABLE = 10     /* FIFO changed while being read */
++} y35a_pm_status_t;
++
++typedef enum {
++  Y35A_PM_OCV_ORIGIN_UNKNOWN = 0, /* no temperature compensation applied */
++  Y35A_PM_OCV_ORIGIN_PON = 1,     /* latched at power-on: stock PON curve */
++  Y35A_PM_OCV_ORIGIN_LATER = 2    /* later update: stock VBAT curve */
++} y35a_pm_ocv_origin_t;
++
++typedef enum {
++  Y35A_PM_SOC_NONE = 0,
++  Y35A_PM_SOC_HW_OCV = 1,           /* calibrated and compensated */
++  Y35A_PM_SOC_HW_OCV_ESTIMATE = 2   /* only with allow_uncalibrated */
++} y35a_pm_soc_source_t;
++
++typedef enum {
++  Y35A_PM_VOLT_NONE = 0,
++  Y35A_PM_VOLT_VBAT_SNS = 1, /* fresh VADC code supplied by the caller */
++  Y35A_PM_VOLT_BMS_FIFO = 2  /* hardware FIFO average, age unknown */
++} y35a_pm_volt_source_t;
++
++/* ---- SPMI arbiter helpers ------------------------------------------------ */
++
++/* Same priority as pmic_arb_wait_for_done. */
++static inline y35a_pm_status_t y35a_pm_arb_decode(uint32_t s) {
++  if ((s & Y35A_PM_ARB_STATUS_DONE) == 0u) {
++    return Y35A_PM_SPMI_TIMEOUT;
++  }
++  if (s & Y35A_PM_ARB_STATUS_DENIED) {
++    return Y35A_PM_SPMI_DENIED;
++  }
++  if (s & Y35A_PM_ARB_STATUS_FAILURE) {
++    return Y35A_PM_SPMI_FAILURE;
++  }
++  if (s & Y35A_PM_ARB_STATUS_DROPPED) {
++    return Y35A_PM_SPMI_BUSY;
++  }
++  return Y35A_PM_OK;
++}
++
++/* Command word of an extended-register-long read.  The SID is not part of the
++ * v2 command; the channel selects the peripheral. */
++static inline uint32_t y35a_pm_arb_cmd_read(uint16_t addr, uint8_t len) {
++  return ((uint32_t)Y35A_PM_ARB_OP_EXT_READL << 27) |
++         (((uint32_t)addr & 0xffu) << 4) | (((uint32_t)len - 1u) & 7u);
++}
++
++static inline uint32_t y35a_pm_arb_channel_offset(uint32_t ee, uint8_t apid) {
++  return (ee + (uint32_t)apid * 8u) << 12;
++}
++
++/* Resolve the APID from a copy of the core mapping words.  APIDs are assigned
++ * at run time; neither the DT nor the kernel has a static number.  Returns 0
++ * and leaves *apid alone when the peripheral is not mapped (the stock kernel
++ * would silently use APID 0 in that case). */
++static inline int y35a_pm_apid_resolve(const uint32_t *map, size_t words,
++                                       uint16_t ppid, uint8_t *apid) {
++  size_t i;
++  int found = 0;
++  if (map == NULL || apid == NULL) {
++    return 0;
++  }
++  if (words > Y35A_PM_ARB_MAP_ENTRIES) {
++    words = Y35A_PM_ARB_MAP_ENTRIES;
++  }
++  for (i = 0u; i < words; ++i) {
++    if (map[i] != 0u && ((map[i] >> 8) & 0xfffu) == ppid) {
++      *apid = (uint8_t)i; /* later entries win, as in the kernel */
++      found = 1;
++    }
++  }
++  return found;
++}
++
++/* ---- transport ---------------------------------------------------------- */
++
++typedef struct {
++  void *ctx;
++  /* One extended-register-long read of len (1..8) bytes.  Return 0 when the
++   * arbiter finished the transaction and store its STATUS word; buf is used
++   * only when that word decodes to success.  Return non-zero on timeout or any
++   * failure to issue the command.  Never writes a PMIC register. */
++  int (*spmi_read)(void *ctx, uint8_t sid, uint16_t addr, uint8_t *buf,
++                   uint8_t len, uint32_t *arb_status);
++  /* Optional BUSY (0x9) hook, called between attempts.  attempt starts at 1. */
++  void (*busy_backoff)(void *ctx, unsigned attempt);
++  unsigned busy_attempts; /* 0 = default; clamped to the maximum */
++} y35a_pm_transport_t;
++
++static inline y35a_pm_status_t y35a_pm_read(const y35a_pm_transport_t *t,
++                                            uint16_t addr, uint8_t *buf,
++                                            uint8_t len) {
++  unsigned attempt, limit, i;
++  if (t == NULL || t->spmi_read == NULL || buf == NULL || len == 0u ||
++      len > Y35A_PM_ARB_MAX_LEN) {
++    return Y35A_PM_BAD_ARGUMENT;
++  }
++  limit = t->busy_attempts ? t->busy_attempts : Y35A_PM_BUSY_ATTEMPTS_DEFAULT;
++  if (limit > Y35A_PM_BUSY_ATTEMPTS_MAX) {
++    limit = Y35A_PM_BUSY_ATTEMPTS_MAX;
++  }
++  for (attempt = 1u; attempt <= limit; ++attempt) {
++    uint8_t tmp[Y35A_PM_ARB_MAX_LEN];
++    uint32_t status = 0u;
++    y35a_pm_status_t rc;
++    for (i = 0u; i < Y35A_PM_ARB_MAX_LEN; ++i) {
++      tmp[i] = 0u;
++    }
++    if (t->spmi_read(t->ctx, (uint8_t)Y35A_PM_SID, addr, tmp, len, &status) !=
++        0) {
++      return Y35A_PM_SPMI_TIMEOUT;
++    }
++    rc = y35a_pm_arb_decode(status);
++    if (rc == Y35A_PM_OK) {
++      for (i = 0u; i < len; ++i) {
++        buf[i] = tmp[i];
++      }
++      return Y35A_PM_OK;
++    }
++    if (rc != Y35A_PM_SPMI_BUSY) {
++      return rc;
++    }
++    if (attempt < limit && t->busy_backoff != NULL) {
++      t->busy_backoff(t->ctx, attempt);
++    }
++  }
++  return Y35A_PM_SPMI_BUSY;
++}
++
++/* ---- PMIC revision ------------------------------------------------------ */
++
++/* rev = bytes 0x0100..0x0105: rev1, rev2, rev3, rev4, type, subtype.
++ * Returns the stock compensation version 10 (PM8916 v1.0), 11 (v1.1) or
++ * 12 (v2.0), or 0 when stock would not compensate. */
++static inline uint8_t y35a_pm_revid_version(const uint8_t rev[6]) {
++  if (rev == NULL || rev[0] != 0u || rev[1] != 0u || rev[4] != 0x51u ||
++      rev[5] != 0x0bu) {
++    return 0u;
++  }
++  if (rev[2] == 0u && rev[3] == 1u) {
++    return 10u;
++  }
++  if (rev[2] == 1u && rev[3] == 1u) {
++    return 11u;
++  }
++  if (rev[2] == 0u && rev[3] == 2u) {
++    return 12u;
++  }
++  return 0u;
++}
++
++/* ---- VADC math [KRN] ----------------------------------------------------- */
++
++typedef struct {
++  uint16_t code_625mv;  /* channel 0x09 */
++  uint16_t code_1250mv; /* channel 0x0a */
++} y35a_pm_abs_cal_t;
++
++typedef struct {
++  uint16_t code_gnd; /* channel 0x0e */
++  uint16_t code_vdd; /* channel 0x0f */
++} y35a_pm_ratio_cal_t;
++
++static inline uint16_t y35a_pm_code_clamp(uint16_t code) {
++  if (code < Y35A_PM_ADC_CODE_MIN) {
++    return Y35A_PM_ADC_CODE_MIN;
++  }
++  if (code > Y35A_PM_ADC_CODE_MAX) {
++    return Y35A_PM_ADC_CODE_MAX;
++  }
++  return code;
++}
++
++/* vadc_reading_to_uv: offset_free selects the VM_BMS form of the code. */
++static inline int y35a_pm_code_to_uv(uint16_t code, int offset_free,
++                                     int32_t *uv) {
++  uint32_t c = code;
++  if (uv == NULL) {
++    return 0;
++  }
++  if (!offset_free) {
++    c = c > Y35A_PM_ADC_CODE_MIN ? c - Y35A_PM_ADC_CODE_MIN : 0u;
++  }
++  if (c > Y35A_PM_ADC_RAW_MAX) {
++    return 0;
++  }
++  *uv = (int32_t)((int64_t)c * Y35A_PM_ADC_LSB_NUM / Y35A_PM_ADC_LSB_DEN);
++  return 1;
++}
++
++/* qpnp_adc_scale_default, absolute channel, before the prescaler: pin uV. */
++static inline int y35a_pm_pin_uv(uint16_t code, const y35a_pm_abs_cal_t *cal,
++                                 int32_t *uv) {
++  int64_t v;
++  int32_t dy;
++  if (cal == NULL || uv == NULL || cal->code_1250mv <= cal->code_625mv) {
++    return 0;
++  }
++  dy = (int32_t)cal->code_1250mv - (int32_t)cal->code_625mv;
++  v = ((int64_t)code - (int64_t)cal->code_625mv) * 625000 / dy + 625000;
++  if (v < 0) {
++    v = 0;
++  }
++  if (v > 100000000) {
++    return 0;
++  }
++  *uv = (int32_t)v;
++  return 1;
++}
++
++/* qpnp_adc_scale_pmic_therm: 2 mV per kelvin, result in millidegrees C. */
++static inline int y35a_pm_die_temp_mc(uint16_t code,
++                                      const y35a_pm_abs_cal_t *cal,
++                                      int32_t *mc) {
++  int32_t uv, t;
++  if (mc == NULL || !y35a_pm_pin_uv(code, cal, &uv) || uv < 1) {
++    return 0;
++  }
++  t = uv / 2 - 273160;
++  if (t < Y35A_PM_DIE_MIN_MC || t > Y35A_PM_DIE_MAX_MC) {
++    return 0;
++  }
++  *mc = t;
++  return 1;
++}
++
++/* qpnp_adc_scale_ratiometric_calib: millivolts against the 1.8 V reference. */
++static inline int y35a_pm_ratio_mv(uint16_t code,
++                                   const y35a_pm_ratio_cal_t *cal,
++                                   int32_t *mv) {
++  int32_t dy;
++  if (cal == NULL || mv == NULL || cal->code_vdd <= cal->code_gnd) {
++    return 0;
++  }
++  dy = (int32_t)cal->code_vdd - (int32_t)cal->code_gnd;
++  *mv = (int32_t)(((int64_t)code - (int64_t)cal->code_gnd) *
++                  Y35A_PM_ADC_VDD_MV / dy);
++  return 1;
++}
++
++/* adcmap_btm_threshold lookup (qpnp_adc_map_temp_voltage).  A reading at or
++ * beyond either end is refused: an open or shorted thermistor ends there. */
++static inline int y35a_pm_batt_temp_from_mv(int32_t mv, int32_t *decic) {
++  const int n = Y35A_PM_THERM_POINTS;
++  int i;
++  int32_t t0, t1, v0, v1;
++  if (decic == NULL || mv >= y35a_pm_therm[0][1] ||
++      mv <= y35a_pm_therm[n - 1][1]) {
++    return 0;
++  }
++  for (i = 0; i < n; ++i) {
++    if (y35a_pm_therm[i][1] < mv) {
++      break;
++    }
++  }
++  if (i <= 0 || i >= n) {
++    return 0;
++  }
++  t0 = y35a_pm_therm[i - 1][0];
++  v0 = y35a_pm_therm[i - 1][1];
++  t1 = y35a_pm_therm[i][0];
++  v1 = y35a_pm_therm[i][1];
++  *decic = (mv - v0) * (t1 - t0) / (v1 - v0) + t0;
++  return 1;
++}
++
++/* ---- die-temperature compensation [KRN] ---------------------------------- */
++
++/* pon = 0: qpnp_vbat_sns_comp (VBAT_SNS, FIFO, accumulator, later OCV).
++ * pon = 1: the OCV branch of qpnp_vbat_sns_comp_result (power-on OCV).
++ * Returns 1 and updates *uv when ver is 10, 11 or 12, else returns 0. */
++static inline int y35a_pm_compensate(int64_t *uv, uint8_t ver, uint8_t comp_id,
++                                     int32_t die_mc, int pon) {
++  int64_t t = die_mc, num = 0, off = 0, factor;
++  if (uv == NULL || ver < 10u || ver > 12u || *uv < 0 || *uv > 100000000 ||
++      die_mc < Y35A_PM_DIE_MIN_MC || die_mc > Y35A_PM_DIE_MAX_MC) {
++    return 0;
++  }
++  if (!pon) {
++    if (t > 60000) {
++      t = 60000;
++    }
++    if (ver == 10u || (ver == 11u && comp_id == 0u)) {
++      num = (t - 25000) * 5760;
++    } else if (ver == 11u) {
++      off = 7000;
++      if (t > 50000) {
++        num = (t - 25000) * 4080;
++      }
++    } else if (comp_id == 1u) {
++      if (t < 0) {
++        num = t * 2610;
++      } else if (t > 40000) {
++        num = (40000 - t) * 4190;
++      }
++    } else if (comp_id == 2u) {
++      if (t <= 9999) {
++        num = (t - 10000) * 4030;
++      } else if (t > 50000) {
++        num = (50000 - t) * 3230;
++      }
++    } else {
++      if (t <= 19999) {
++        num = (t - 20000) * 3560;
++      } else if (t > 40000) {
++        num = (40000 - t) * 2190;
++      }
++    }
++  } else {
++    const int cold = (t <= 24999);
++    if (ver == 10u) {
++      num = (t - 25000) * (cold ? 7895 : 5658);
++      off = (comp_id == 1u) ? 0 : 5896;
++    } else if (ver == 11u) {
++      if (comp_id == 0u) {
++        num = (t - 25000) * (cold ? 7900 : 5660);
++      } else {
++        num = (t - 25000) * (cold ? 3620 : -1230);
++      }
++    } else if (comp_id == 1u) {
++      off = -5000;
++      if (t < 0) {
++        num = t * 3040;
++      } else if (t > 40000) {
++        num = (40000 - t) * 3850;
++      }
++    } else if (comp_id == 2u) {
++      if (t <= 9999) {
++        num = (t - 10000) * 5800;
++      } else if (t > 50000) {
++        num = (50000 - t) * 2620;
++      }
++    } else {
++      if (t <= 19999) {
++        num = (t - 20000) * 3450;
++      } else if (t > 40000) {
++        num = (40000 - t) * 2120;
++      }
++    }
++  }
++  factor = num / 100000 + 1000000;
++  *uv = (*uv * factor - off) / 1000000;
++  return 1;
++}
++
++/* ---- composed voltage conversions ---------------------------------------- */
++
++typedef struct {
++  int32_t uv;
++  uint8_t calibrated;
++  uint8_t compensated;
++} y35a_pm_volt_t;
++
++/* convert_vbatt_raw_to_uv.  cal, die_mc may be NULL; the flags report which
++ * stock steps were applied. */
++static inline int y35a_pm_bms_raw_to_uv(uint16_t raw,
++                                        const y35a_pm_abs_cal_t *cal,
++                                        const int32_t *die_mc, uint8_t ver,
++                                        uint8_t comp_id, int pon,
++                                        y35a_pm_volt_t *out) {
++  int32_t v, v625 = 0, v1250 = 0;
++  int64_t wide;
++  if (out == NULL) {
++    return 0;
++  }
++  out->uv = 0;
++  out->calibrated = 0u;
++  out->compensated = 0u;
++  if (raw == 0u || !y35a_pm_code_to_uv(raw, 1, &v) || v == 0) {
++    return 0;
++  }
++  if (cal != NULL && y35a_pm_code_to_uv(cal->code_625mv, 0, &v625) &&
++      y35a_pm_code_to_uv(cal->code_1250mv, 0, &v1250) && v625 != 0 &&
++      v1250 > v625) {
++    v = (int32_t)(((int64_t)v - v625) * 625000 / (v1250 - v625) + 625000);
++    out->calibrated = 1u;
++  }
++  wide = (int64_t)v * 3;
++  if (wide <= 0 || wide > 100000000) {
++    out->calibrated = 0u;
++    return 0;
++  }
++  if (die_mc != NULL &&
++      y35a_pm_compensate(&wide, ver, comp_id, *die_mc, pon)) {
++    out->compensated = 1u;
++  }
++  out->uv = (int32_t)wide;
++  return 1;
++}
++
++/* qpnp_vadc_read(VBAT_SNS): absolute scale, prescale 1/3, compensation. */
++static inline int y35a_pm_vbat_sns_to_uv(uint16_t code,
++                                         const y35a_pm_abs_cal_t *cal,
++                                         const int32_t *die_mc, uint8_t ver,
++                                         uint8_t comp_id, y35a_pm_volt_t *out) {
++  int32_t pin;
++  int64_t wide;
++  if (out == NULL) {
++    return 0;
++  }
++  out->uv = 0;
++  out->calibrated = 0u;
++  out->compensated = 0u;
++  if (!y35a_pm_pin_uv(code, cal, &pin)) {
++    return 0;
++  }
++  wide = (int64_t)pin * 3;
++  if (wide <= 0 || wide > 100000000) {
++    return 0;
++  }
++  out->calibrated = 1u;
++  if (die_mc != NULL &&
++      y35a_pm_compensate(&wide, ver, comp_id, *die_mc, 0)) {
++    out->compensated = 1u;
++  }
++  out->uv = (int32_t)wide;
++  return 1;
++}
++
++/* ---- battery model [DT tables, KRN interpolation] ------------------------ */
++
++static inline int32_t y35a_pm_lerp(int32_t y0, int32_t x0, int32_t y1,
++                                   int32_t x1, int32_t x) {
++  if (x == x0 || y0 == y1) {
++    return y0;
++  }
++  if (x1 == x0 || x == x1) {
++    return y1;
++  }
++  return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
++}
++
++static inline int y35a_pm_between(int32_t a, int32_t b, int32_t x) {
++  return (a >= x && x >= b) || (a <= x && x <= b);
++}
++
++static inline int y35a_pm_profile_ok(y35a_pm_profile_t p) {
++  return p == Y35A_PM_BATT_ATL_DS || p == Y35A_PM_BATT_SONY_XWD;
++}
++
++/* interpolate_pc.  Returns -1 for an unselected profile. */
++static inline int32_t y35a_pm_pc_from_ocv(y35a_pm_profile_t p, int32_t decic,
++                                          int32_t ocv_mv) {
++  const int rows = Y35A_PM_LUT_ROWS, cols = Y35A_PM_LUT_COLS;
++  const uint16_t (*d)[Y35A_PM_LUT_COLS];
++  int32_t t, hi = 0, lo = 0;
++  int i, j;
++  if (!y35a_pm_profile_ok(p)) {
++    return -1;
++  }
++  d = y35a_pm_ocv_mv[(int)p - 1];
++  t = (int32_t)y35a_pm_temps[0] * 10;
++  if (t < decic) {
++    t = decic;
++  }
++  if (t >= (int32_t)y35a_pm_temps[cols - 1] * 10) {
++    t = (int32_t)y35a_pm_temps[cols - 1] * 10;
++  }
++  for (j = 0; j < cols - 1; ++j) {
++    if (t <= (int32_t)y35a_pm_temps[j] * 10) {
++      break;
++    }
++  }
++  if (t == (int32_t)y35a_pm_temps[j] * 10) {
++    if (ocv_mv >= d[0][j]) {
++      return y35a_pm_pc[0];
++    }
++    if (ocv_mv <= d[rows - 1][j]) {
++      return y35a_pm_pc[rows - 1];
++    }
++    for (i = 1; i < rows; ++i) {
++      if (ocv_mv >= d[i][j]) {
++        if (ocv_mv == d[i][j]) {
++          return y35a_pm_pc[i];
++        }
++        return y35a_pm_lerp(y35a_pm_pc[i], d[i][j], y35a_pm_pc[i - 1],
++                            d[i - 1][j], ocv_mv);
++      }
++    }
++  }
++  if (ocv_mv >= d[0][j]) {
++    return y35a_pm_pc[0];
++  }
++  if (j == 0 || ocv_mv <= d[rows - 1][j - 1]) {
++    return y35a_pm_pc[rows - 1];
++  }
++  for (i = 0; i < rows - 1; ++i) {
++    if (hi == 0 && y35a_pm_between(d[i][j], d[i + 1][j], ocv_mv)) {
++      hi = y35a_pm_lerp(y35a_pm_pc[i], d[i][j], y35a_pm_pc[i + 1], d[i + 1][j],
++                        ocv_mv);
++    }
++    if (lo == 0 && y35a_pm_between(d[i][j - 1], d[i + 1][j - 1], ocv_mv)) {
++      lo = y35a_pm_lerp(y35a_pm_pc[i], d[i][j - 1], y35a_pm_pc[i + 1],
++                        d[i + 1][j - 1], ocv_mv);
++    }
++    if (hi != 0 && lo != 0) {
++      return y35a_pm_lerp(lo, (int32_t)y35a_pm_temps[j - 1] * 10, hi,
++                          (int32_t)y35a_pm_temps[j] * 10, t);
++    }
++  }
++  if (hi != 0) {
++    return hi;
++  }
++  return lo != 0 ? lo : 100;
++}
++
++/* lookup_soc_ocv without the load correction (ibat-acc-lut), which stock
++ * applies only while its user-space daemon reports a positive current.
++ * Returns -1 when no percentage can be formed. */
++static inline int32_t y35a_pm_soc_from_ocv(y35a_pm_profile_t p, int32_t decic,
++                                           int32_t ocv_uv) {
++  int32_t soc_ocv, cut, n, d, soc;
++  if (!y35a_pm_profile_ok(p) || ocv_uv < Y35A_PM_VBAT_MIN_UV ||
++      ocv_uv > Y35A_PM_VBAT_MAX_UV) {
++    return -1;
++  }
++  soc_ocv = y35a_pm_pc_from_ocv(p, decic, ocv_uv / 1000);
++  cut = y35a_pm_pc_from_ocv(p, decic, Y35A_PM_V_CUTOFF_UV / 1000);
++  if (soc_ocv < 0 || cut < 0 || cut >= 100) {
++    return -1;
++  }
++  n = (soc_ocv - cut) * 100;
++  d = 100 - cut;
++  soc = (n > 0 ? n + d / 2 : n - d / 2) / d;
++  if (soc < 0) {
++    soc = 0;
++  }
++  return soc > 100 ? 100 : soc;
++}
++
++/* get_rbatt: default_rbatt * scaling_factor(temp, percent) / 100, milliohm. */
++static inline int32_t y35a_pm_rbatt_mohm(y35a_pm_profile_t p, int32_t decic,
++                                         int32_t pc) {
++  const int rows = Y35A_PM_LUT_ROWS, cols = Y35A_PM_LUT_COLS;
++  const int32_t (*d)[Y35A_PM_LUT_COLS];
++  int32_t t, t0, t1, a, b, sf;
++  int hi, lo, j, k;
++  if (!y35a_pm_profile_ok(p)) {
++    return -1;
++  }
++  d = y35a_pm_rbatt_sf[(int)p - 1];
++  if (pc > y35a_pm_pc[0]) {
++    hi = lo = 0;
++  } else if (pc < y35a_pm_pc[rows - 1]) {
++    hi = lo = rows - 1;
++  } else {
++    hi = lo = 0;
++    for (k = 0; k < rows; ++k) {
++      if (pc == y35a_pm_pc[k]) {
++        hi = lo = k;
++        break;
++      }
++      if (pc > y35a_pm_pc[k]) {
++        hi = k - 1;
++        lo = k;
++        break;
++      }
++    }
++  }
++  t = decic;
++  if (t < (int32_t)y35a_pm_temps[0] * 10) {
++    t = (int32_t)y35a_pm_temps[0] * 10;
++  }
++  if (t >= (int32_t)y35a_pm_temps[cols - 1] * 10) {
++    t = (int32_t)y35a_pm_temps[cols - 1] * 10;
++  }
++  for (j = 0; j < cols - 1; ++j) {
++    if (t <= (int32_t)y35a_pm_temps[j] * 10) {
++      break;
++    }
++  }
++  t1 = (int32_t)y35a_pm_temps[j] * 10;
++  if (t == t1 || j == 0) {
++    sf = y35a_pm_lerp(d[hi][j], y35a_pm_pc[hi], d[lo][j], y35a_pm_pc[lo], pc);
++  } else {
++    t0 = (int32_t)y35a_pm_temps[j - 1] * 10;
++    a = y35a_pm_lerp(d[hi][j - 1], t0, d[hi][j], t1, t);
++    b = y35a_pm_lerp(d[lo][j - 1], t0, d[lo][j], t1, t);
++    sf = y35a_pm_lerp(a, y35a_pm_pc[hi], b, y35a_pm_pc[lo], pc);
++  }
++  return sf * (int32_t)y35a_pm_default_rbatt[(int)p - 1] / 100;
++}
++
++/* Assumed boot current for adjust_pon_ocv, from table at 0xc0b69c60. */
++static inline int32_t y35a_pm_pon_current_ma(int32_t die_mc) {
++  const int32_t dc = die_mc / 100;
++  if (dc <= -300) {
++    return 15;
++  }
++  if (dc > 849) {
++    return 28;
++  }
++  if (dc > 250) {
++    return y35a_pm_lerp(17, 250, 28, 850, dc);
++  }
++  return y35a_pm_lerp(15, -300, 17, 250, dc);
++}
++
++/* adjust_pon_ocv: stock does this on PM8916 v2.0 (ver 12) on a cold boot. */
++static inline int y35a_pm_adjust_pon_ocv(y35a_pm_profile_t p, int32_t decic,
++                                         int32_t die_mc, int32_t *ocv_uv) {
++  int32_t pc, r;
++  if (ocv_uv == NULL || !y35a_pm_profile_ok(p) ||
++      *ocv_uv < Y35A_PM_VBAT_MIN_UV || *ocv_uv > Y35A_PM_VBAT_MAX_UV ||
++      die_mc < Y35A_PM_DIE_MIN_MC || die_mc > Y35A_PM_DIE_MAX_MC) {
++    return 0;
++  }
++  pc = y35a_pm_pc_from_ocv(p, decic, *ocv_uv / 1000);
++  r = y35a_pm_rbatt_mohm(p, decic, pc < 2 ? 2 : pc);
++  if (r < 0) {
++    return 0;
++  }
++  {
++    const int64_t adjusted =
++        (int64_t)*ocv_uv + (int64_t)y35a_pm_pon_current_ma(die_mc) * r;
++    /* Stock does not bound this; the low end of the table can run away. */
++    if (adjusted > Y35A_PM_VBAT_MAX_UV) {
++      return 0;
++    }
++    *ocv_uv = (int32_t)adjusted;
++  }
++  return 1;
++}
++
++/* Stock boot rule: keep the stored shutdown percentage when it is within 65 of
++ * the computed one.  Not applied automatically: a value stored by an old
++ * Android session says nothing about the battery now. */
++static inline int32_t y35a_pm_stock_boot_soc(int32_t computed,
++                                             int32_t stored) {
++  int32_t diff;
++  if (computed < 0 || computed > 100) {
++    return -1;
++  }
++  if (stored < 0 || stored > 100) {
++    return computed;
++  }
++  diff = computed > stored ? computed - stored : stored - computed;
++  return diff < Y35A_PM_SHUTDOWN_SOC_LIMIT ? stored : computed;
++}
++
++/* Map the ID reported by vivo charger-monitor (bat-det-by-r = 1) to the
++ * profile stock would load.  Stock falls back to sony-xwd for an unknown ID;
++ * this contract refuses instead. */
++static inline y35a_pm_profile_t y35a_pm_profile_from_cms_id(int id) {
++  if (id == 1 || id == 2) {
++    return Y35A_PM_BATT_SONY_XWD;
++  }
++  if (id == 3) {
++    return Y35A_PM_BATT_ATL_DS;
++  }
++  return Y35A_PM_BATT_UNSELECTED;
++}
++
++/* ---- one sample ---------------------------------------------------------- */
++
++/* Zero is "closed".  Nothing in this header sets either member. */
++typedef struct {
++  uint8_t runtime_enabled;    /* boot argument or equivalent */
++  uint8_t transport_verified; /* SPMI read transport proven on this device */
++} y35a_pm_gate_t;
++
++/* Everything that read-only SPMI access cannot provide.  All zero is valid and
++ * yields no percentage. */
++typedef struct {
++  y35a_pm_profile_t profile;
++  y35a_pm_ocv_origin_t ocv_origin;
++  uint8_t has_abs_cal;
++  y35a_pm_abs_cal_t abs_cal;
++  uint8_t has_die_code;
++  uint16_t die_code;
++  uint8_t has_vbat_code;
++  uint16_t vbat_code;
++  uint8_t has_ratio_cal;
++  y35a_pm_ratio_cal_t ratio_cal;
++  uint8_t has_batt_therm_code;
++  uint16_t batt_therm_code;
++  uint8_t allow_uncalibrated;  /* publish SoC without calibration/comp */
++  uint8_t apply_pon_adjust;    /* caller asserts: PON OCV of a cold boot */
++} y35a_pm_inputs_t;
++
++typedef struct {
++  y35a_pm_status_t status;
++  uint8_t pmic_ver;      /* 10, 11, 12 or 0 */
++  uint8_t bms_enabled;   /* EN_CTL bit 7 */
++  uint8_t die_temp_known;
++  int32_t die_temp_mc;
++  uint8_t batt_temp_known;
++  int32_t batt_temp_decic;
++  uint8_t ocv_known;
++  int32_t ocv_uv;
++  uint16_t ocv_raw;
++  uint8_t ocv_calibrated;
++  uint8_t ocv_compensated;
++  uint8_t ocv_pon_adjusted;
++  uint8_t voltage_known; /* terminal voltage, under load or charge */
++  int32_t voltage_uv;
++  y35a_pm_volt_source_t voltage_source;
++  uint8_t voltage_calibrated;
++  uint8_t voltage_compensated;
++  uint8_t soc_known; /* percentage at the time of the OCV, not a live gauge */
++  int16_t soc_percent;
++  y35a_pm_soc_source_t soc_source;
++  uint8_t stored_soc_known; /* last value an OS saved; informational only */
++  int16_t stored_soc_percent;
++  uint8_t stored_ocv_known;
++  int32_t stored_ocv_uv;
++  uint8_t fifo_count;
++} y35a_pm_state_t;
++
++static inline void y35a_pm_clear(y35a_pm_state_t *s) {
++  if (s == NULL) {
++    return;
++  }
++  s->status = Y35A_PM_DISABLED;
++  s->pmic_ver = 0u;
++  s->bms_enabled = 0u;
++  s->die_temp_known = 0u;
++  s->die_temp_mc = 0;
++  s->batt_temp_known = 0u;
++  s->batt_temp_decic = 0;
++  s->ocv_known = 0u;
++  s->ocv_uv = 0;
++  s->ocv_raw = 0u;
++  s->ocv_calibrated = 0u;
++  s->ocv_compensated = 0u;
++  s->ocv_pon_adjusted = 0u;
++  s->voltage_known = 0u;
++  s->voltage_uv = 0;
++  s->voltage_source = Y35A_PM_VOLT_NONE;
++  s->voltage_calibrated = 0u;
++  s->voltage_compensated = 0u;
++  s->soc_known = 0u;
++  s->soc_percent = -1;
++  s->soc_source = Y35A_PM_SOC_NONE;
++  s->stored_soc_known = 0u;
++  s->stored_soc_percent = -1;
++  s->stored_ocv_known = 0u;
++  s->stored_ocv_uv = 0;
++  s->fifo_count = 0u;
++}
++
++static inline y35a_pm_status_t y35a_pm_fail(y35a_pm_state_t *s,
++                                            y35a_pm_status_t why) {
++  y35a_pm_clear(s);
++  if (s != NULL) {
++    s->status = why;
++  }
++  return why;
++}
++
++static inline int y35a_pm_volt_plausible(int32_t uv) {
++  return uv >= Y35A_PM_VBAT_MIN_UV && uv <= Y35A_PM_VBAT_MAX_UV;
++}
++
++/* FIFO average.  Reads the FIFO twice and refuses a sample that moved. */
++static inline y35a_pm_status_t
++y35a_pm_read_fifo(const y35a_pm_transport_t *t, uint16_t *raw,
++                  uint8_t *count) {
++  uint8_t st = 0u, st2 = 0u, b[2], again[2];
++  unsigned i;
++  y35a_pm_status_t rc;
++  *count = 0u;
++  rc = y35a_pm_read(t, Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_STATUS2, &st, 1u);
++  if (rc != Y35A_PM_OK) {
++    return rc;
++  }
++  if ((unsigned)(st >> 4) > Y35A_PM_BMS_FIFO_MAX) {
++    return Y35A_PM_OUT_OF_RANGE;
++  }
++  for (i = 0u; i < (unsigned)(st >> 4); ++i) {
++    const uint16_t a = (uint16_t)(Y35A_PM_VMBMS_BASE +
++                                  Y35A_PM_BMS_FIFO_DATA + 2u * i);
++    rc = y35a_pm_read(t, a, b, 2u);
++    if (rc != Y35A_PM_OK) {
++      return rc;
++    }
++    rc = y35a_pm_read(t, a, again, 2u);
++    if (rc != Y35A_PM_OK) {
++      return rc;
++    }
++    if (b[0] != again[0] || b[1] != again[1]) {
++      return Y35A_PM_UNSTABLE;
++    }
++    raw[i] = (uint16_t)(b[0] | ((unsigned)b[1] << 8));
++  }
++  rc = y35a_pm_read(t, Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_STATUS2, &st2, 1u);
++  if (rc != Y35A_PM_OK) {
++    return rc;
++  }
++  if ((st2 >> 4) != (st >> 4)) {
++    return Y35A_PM_UNSTABLE;
++  }
++  *count = (uint8_t)(st >> 4);
++  return Y35A_PM_OK;
++}
++
++/* One sample, reads only.  Any failed read publishes nothing. */
++static inline y35a_pm_status_t y35a_pm_sample(const y35a_pm_gate_t *gate,
++                                              const y35a_pm_transport_t *t,
++                                              const y35a_pm_inputs_t *in,
++                                              y35a_pm_state_t *out) {
++  uint8_t rev[6], pres = 0u, en = 0u, ocv[2], stored[3], comp_id = 0u;
++  uint16_t fifo[Y35A_PM_BMS_FIFO_MAX];
++  uint8_t count = 0u;
++  const y35a_pm_abs_cal_t *cal;
++  const int32_t *die = NULL;
++  y35a_pm_volt_t v;
++  y35a_pm_status_t rc;
++  unsigned i;
++
++  if (out == NULL) {
++    return Y35A_PM_BAD_ARGUMENT;
++  }
++  y35a_pm_clear(out);
++  if (Y35A_PM8916_BMS_VADC_ENABLE != 1 || gate == NULL ||
++      gate->runtime_enabled != 1u || gate->transport_verified != 1u) {
++    return out->status;
++  }
++  if (t == NULL || t->spmi_read == NULL || in == NULL) {
++    return y35a_pm_fail(out, Y35A_PM_BAD_ARGUMENT);
++  }
++
++#define Y35A_PM_TRY(addr, buf, len)                 \
++  do {                                              \
++    rc = y35a_pm_read(t, (addr), (buf), (len));     \
++    if (rc != Y35A_PM_OK) {                         \
++      return y35a_pm_fail(out, rc);                 \
++    }                                               \
++  } while (0)
++
++  Y35A_PM_TRY((uint16_t)Y35A_PM_REVID_BASE, rev, 6u);
++  if (rev[4] != 0x51u || rev[5] != 0x0bu) {
++    return y35a_pm_fail(out, Y35A_PM_WRONG_PMIC);
++  }
++  out->pmic_ver = y35a_pm_revid_version(rev);
++  Y35A_PM_TRY((uint16_t)Y35A_PM_BATIF_PRES, &pres, 1u);
++  if ((pres & 0x80u) == 0u) {
++    return y35a_pm_fail(out, Y35A_PM_NO_BATTERY);
++  }
++  Y35A_PM_TRY((uint16_t)(Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_EN_CTL), &en, 1u);
++  out->bms_enabled = (en & Y35A_PM_BMS_EN_BIT) ? 1u : 0u;
++  Y35A_PM_TRY((uint16_t)(Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_OCV_DATA0), ocv, 2u);
++  Y35A_PM_TRY((uint16_t)(Y35A_PM_VMBMS_BASE + Y35A_PM_BMS_SOC_STORAGE), stored,
++              3u);
++  if (out->bms_enabled) {
++    rc = y35a_pm_read_fifo(t, fifo, &count);
++    if (rc != Y35A_PM_OK) {
++      return y35a_pm_fail(out, rc);
++    }
++    out->fifo_count = count;
++  }
++  Y35A_PM_TRY((uint16_t)(Y35A_PM_VADC_BASE + Y35A_PM_VADC_COMP_ID), &comp_id,
++              1u);
++#undef Y35A_PM_TRY
++
++  cal = in->has_abs_cal == 1u ? &in->abs_cal : NULL;
++  if (cal != NULL && in->has_die_code == 1u &&
++      y35a_pm_die_temp_mc(y35a_pm_code_clamp(in->die_code), cal,
++                          &out->die_temp_mc)) {
++    out->die_temp_known = 1u;
++    die = &out->die_temp_mc;
++  }
++  if (in->has_ratio_cal == 1u && in->has_batt_therm_code == 1u) {
++    int32_t mv = 0, dc = 0;
++    if (y35a_pm_ratio_mv(y35a_pm_code_clamp(in->batt_therm_code),
++                         &in->ratio_cal, &mv) &&
++        y35a_pm_batt_temp_from_mv(mv, &dc)) {
++      out->batt_temp_known = 1u;
++      out->batt_temp_decic = dc;
++    }
++  }
++
++  /* Stored values: informational. */
++  if (stored[0] != 0u && stored[0] != 0xffu && (stored[0] >> 1) >= 1u &&
++      (stored[0] >> 1) <= 101u) {
++    out->stored_soc_known = 1u;
++    out->stored_soc_percent = (int16_t)((stored[0] >> 1) - 1);
++  }
++  {
++    const uint32_t mv = stored[1] | ((uint32_t)stored[2] << 8);
++    if (mv >= 2000u && mv <= 4600u) {
++      out->stored_ocv_known = 1u;
++      out->stored_ocv_uv = (int32_t)(mv * 1000u);
++    }
++  }
++
++  /* Hardware OCV. */
++  out->ocv_raw = (uint16_t)(ocv[0] | ((unsigned)ocv[1] << 8));
++  if (y35a_pm_bms_raw_to_uv(
++          out->ocv_raw, cal,
++          in->ocv_origin == Y35A_PM_OCV_ORIGIN_PON ||
++                  in->ocv_origin == Y35A_PM_OCV_ORIGIN_LATER
++              ? die
++              : NULL,
++          out->pmic_ver, comp_id, in->ocv_origin == Y35A_PM_OCV_ORIGIN_PON,
++          &v) &&
++      y35a_pm_volt_plausible(v.uv)) {
++    out->ocv_known = 1u;
++    out->ocv_uv = v.uv;
++    out->ocv_calibrated = v.calibrated;
++    out->ocv_compensated = v.compensated;
++    if (in->apply_pon_adjust == 1u &&
++        in->ocv_origin == Y35A_PM_OCV_ORIGIN_PON && out->pmic_ver == 12u &&
++        out->die_temp_known && out->batt_temp_known &&
++        y35a_pm_adjust_pon_ocv(in->profile, out->batt_temp_decic,
++                               out->die_temp_mc, &out->ocv_uv)) {
++      out->ocv_pon_adjusted = 1u;
++    }
++  }
++
++  /* Terminal voltage: a fresh VBAT_SNS code first, else the FIFO average. */
++  if (in->has_vbat_code == 1u &&
++      y35a_pm_vbat_sns_to_uv(y35a_pm_code_clamp(in->vbat_code), cal, die,
++                             out->pmic_ver, comp_id, &v) &&
++      y35a_pm_volt_plausible(v.uv)) {
++    out->voltage_source = Y35A_PM_VOLT_VBAT_SNS;
++    out->voltage_known = 1u;
++    out->voltage_uv = v.uv;
++    out->voltage_calibrated = v.calibrated;
++    out->voltage_compensated = v.compensated;
++  } else if (count > 0u) {
++    int64_t sum = 0;
++    uint8_t calibrated = 1u, compensated = 1u, good = 1u;
++    for (i = 0u; i < count; ++i) {
++      if (!y35a_pm_bms_raw_to_uv(fifo[i], cal, die, out->pmic_ver, comp_id, 0,
++                                 &v) ||
++          !y35a_pm_volt_plausible(v.uv)) {
++        good = 0u;
++        break;
++      }
++      sum += v.uv;
++      calibrated &= v.calibrated;
++      compensated &= v.compensated;
++    }
++    if (good) {
++      out->voltage_source = Y35A_PM_VOLT_BMS_FIFO;
++      out->voltage_known = 1u;
++      out->voltage_uv = (int32_t)(sum / count);
++      out->voltage_calibrated = calibrated;
++      out->voltage_compensated = compensated;
++    }
++  }
++
++  /* Percentage: only from the hardware OCV, never from a terminal voltage. */
++  if (out->ocv_known && out->batt_temp_known) {
++    const int32_t soc =
++        y35a_pm_soc_from_ocv(in->profile, out->batt_temp_decic, out->ocv_uv);
++    const int trusted = out->ocv_calibrated && out->ocv_compensated;
++    if (soc >= 0 && (trusted || in->allow_uncalibrated == 1u)) {
++      out->soc_known = 1u;
++      out->soc_percent = (int16_t)soc;
++      out->soc_source =
++          trusted ? Y35A_PM_SOC_HW_OCV : Y35A_PM_SOC_HW_OCV_ESTIMATE;
++    }
++  }
++  out->status = Y35A_PM_OK;
++  return out->status;
++}
++
++#endif /* Y35A_PD1502_PM8916_BMS_VADC_ABI_V145_H */
+diff --git a/osfmk/arm/y35a_earlylog_route_v2_optionb.h b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+index 58a8606d79e0..d9fc70db1bc3 100644
+--- a/osfmk/arm/y35a_earlylog_route_v2_optionb.h
++++ b/osfmk/arm/y35a_earlylog_route_v2_optionb.h
+@@ -167,6 +167,8 @@ static const char *const y35a_route_head_prefixes[] = {
+ 	"Y35A-CCI0:",
+ 	"Y35A-SDCC2:",
+ 	"Y35A-GPU:",
++	/* Three lines per boot (y35a_b56=1): BMS56B, BMS56R and BMS56. */
++	"Y35A-BMS56",
+ 	"JAP1 BEGIN",
+ 	"JAP1 TARGET",
+ 	"JAP1 END",
