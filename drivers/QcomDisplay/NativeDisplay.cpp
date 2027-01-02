@@ -955,7 +955,9 @@ void NativeDisplay::clientGone(IOMobileFramebufferUserClient *uc) {
   }
   // Count only clients that were actually opened through newUserClient.
   if (uc && activeClients) activeClients--;
-  if (activeClients == 0) session.swapCancel();
+  // A client that closes or dies mid-swap must not leave the shared Session
+  // owned: the other connections' SwapBegin would fail with ErrState for good.
+  if (activeClients == 0 || (uc && session.activeOwner == uc)) session.swapCancel();
   const uint32_t active = activeClients;  // copy under gate; IOLog after unlock
   IOLockUnlock(gate);
   if (__atomic_add_fetch(&gCloseLog, 1, __ATOMIC_RELAXED) <= 12)
@@ -1175,7 +1177,15 @@ IOReturn NativeDisplay::dispatchCall(const displaycore::Call &call) {
   const bool holding = session.heldBlits < session.holdBlits;
   const uint64_t entryTicks =
       call.sel == displaycore::kSelSwapEnd ? mach_absolute_time() : 0ull;
-  const uint32_t rc = displaycore::dispatch(session, &fb, call);
+  // externalMethod may still be running while clientClose clears `owner`. If
+  // clientGone has already reclaimed, a SwapBegin that arrives late must not
+  // hand the swap to the closed client again.
+  const bool closedCaller =
+      call.sel == displaycore::kSelSwapBegin && call.caller &&
+      !static_cast<const IOMobileFramebufferUserClient *>(call.caller)->owner;
+  if (closedCaller) ++session.rejected;
+  const uint32_t rc = closedCaller ? uint32_t(displaycore::ErrState)
+                                   : displaycore::dispatch(session, &fb, call);
   // W36B-2: the SwapEnd blit above wrote the write-combined FB; fence it before
   // the gate is released and the swap is reported complete to userspace.
   if (call.sel == displaycore::kSelSwapEnd) {
